@@ -1244,6 +1244,10 @@ impl TaskFinishGuard {
         self.value = Some(crate::builtins::TaskValue::Bool(value));
     }
 
+    fn set_result_bits(&mut self, value: u64) {
+        self.value = Some(crate::builtins::TaskValue::Bits(value));
+    }
+
     fn mark_failed(&mut self) { self.exit = crate::builtins::TaskBodyExit::WorkerFailed; }
 
     fn mark_refused(&mut self) { self.exit = crate::builtins::TaskBodyExit::Refused; }
@@ -1448,8 +1452,23 @@ fn worker_loop(receive: impl Fn() -> Result<Work, mpsc::RecvError>, _state: Arc<
         let expect_i32_result = result_ret
             == Some(crate::types::Type::Int(crate::types::IntTy::I32));
         let expect_bool_result = result_ret == Some(crate::types::Type::Bool);
+        #[derive(Clone, Copy)]
+        enum NarrowResult {
+            Signed,
+            Unsigned,
+        }
+        let narrow_result = match result_ret {
+            Some(crate::types::Type::Int(crate::types::IntTy::I8 | crate::types::IntTy::I16)) => {
+                Some(NarrowResult::Signed)
+            }
+            Some(crate::types::Type::UInt(
+                crate::types::UIntTy::U8 | crate::types::UIntTy::U16 | crate::types::UIntTy::U32,
+            )) => Some(NarrowResult::Unsigned),
+            _ => None,
+        };
         let mut returned_i32: Option<i32> = None;
         let mut returned_bool: Option<bool> = None;
+        let mut returned_bits: Option<u64> = None;
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let mut owner = body.map(|body| body.start());
             // Preserve the real accepted/running receipt, but never build the
@@ -1525,6 +1544,16 @@ fn worker_loop(receive: impl Fn() -> Result<Work, mpsc::RecvError>, _state: Arc<
                             crate::Value::Bool(v) => returned_bool = Some(v),
                             _ => return Next::Failed,
                         }
+                    } else if let Some(kind) = narrow_result {
+                        match (kind, value) {
+                            (NarrowResult::Signed, crate::Value::Int(n)) => {
+                                returned_bits = Some(n as u64);
+                            }
+                            (NarrowResult::Unsigned, crate::Value::UInt(n)) => {
+                                returned_bits = Some(n);
+                            }
+                            _ => return Next::Failed,
+                        }
                     }
                 }
                 Err(diagnostics) => {
@@ -1553,6 +1582,9 @@ fn worker_loop(receive: impl Fn() -> Result<Work, mpsc::RecvError>, _state: Arc<
                 }
                 if let Some(value) = returned_bool {
                     task_guard.set_result_bool(value);
+                }
+                if let Some(value) = returned_bits {
+                    task_guard.set_result_bits(value);
                 }
             }
             Ok(Next::Failed) => task_guard.mark_failed(),

@@ -578,6 +578,7 @@ pub(crate) enum ResumeJoin {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum TaskValue {
     Bool(bool),
+    Bits(u64),
     I32(i32),
     I64(i64),
     #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
@@ -1715,6 +1716,39 @@ pub(crate) fn task_await_outcome<H: Host>(
     Ok(Value::PayloadEnum(
         std::sync::Arc::from(crate::types::TASK_OUTCOME_VOID_KEY),
         (ordinal + 1) << 32,
+    ))
+}
+
+pub(crate) fn task_await_outcome_lane<H: Host>(
+    vm: &mut Vm<H>,
+    receiver: &Value,
+    module: usize,
+    span: Span,
+    lane: crate::ir::PayloadLane,
+    payload_key: &str,
+) -> R<Value> {
+    let id = handle_id(receiver, "Task")
+        .ok_or_else(|| err(module, span, "expected a Task receiver"))?;
+    let _ = task_join(vm, id, module, span)?;
+    let slot = task_slot(id, module, span)?;
+    let state = slot.state.lock().expect("task state poisoned");
+    let word = match state.terminal {
+        Some(TaskOutcome::Completed) => {
+            let payload = match state.return_value {
+                Some(TaskValue::Bits(bits)) => bits & lane.mask(),
+                Some(TaskValue::I64(bits)) => (bits as u64) & lane.mask(),
+                Some(TaskValue::I32(value)) => (value as u32 as u64) & lane.mask(),
+                _ => 0,
+            };
+            (1u64 << 32) | payload
+        }
+        Some(TaskOutcome::Cancelled) => 2u64 << 32,
+        Some(TaskOutcome::Failed) | None => 3u64 << 32,
+    };
+    drop(state);
+    Ok(Value::PayloadEnum(
+        std::sync::Arc::from(format!("{}{}", crate::types::TASK_OUTCOME_KEY_PREFIX, payload_key)),
+        word,
     ))
 }
 

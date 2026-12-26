@@ -3405,7 +3405,22 @@ impl<H: Host> Vm<H> {
                             Some(Type::Bool) => {
                                 crate::builtins::task_await_outcome_bool(self, &task, module, expr.span)
                             }
-                            _ => crate::builtins::task_await_outcome(self, &task, module, expr.span),
+                            Some(ty) => {
+                                let lane = match ty {
+                                    Type::Int(crate::types::IntTy::I8) => crate::ir::PayloadLane::Int8,
+                                    Type::Int(crate::types::IntTy::I16) => crate::ir::PayloadLane::Int16,
+                                    Type::UInt(crate::types::UIntTy::U8) => crate::ir::PayloadLane::UInt8,
+                                    Type::UInt(crate::types::UIntTy::U16) => crate::ir::PayloadLane::UInt16,
+                                    Type::UInt(crate::types::UIntTy::U32) => crate::ir::PayloadLane::UInt32,
+                                    _ => return Err(crate::interp::RuntimeError::new(
+                                        module, expr.span, "unsupported async task result payload",
+                                    )),
+                                };
+                                crate::builtins::task_await_outcome_lane(
+                                    self, &task, module, expr.span, lane, &ty.key(),
+                                )
+                            }
+                            None => crate::builtins::task_await_outcome(self, &task, module, expr.span),
                         }
                     }
                     Inputs::AwaitTaskJoin(join) => {
@@ -3831,8 +3846,12 @@ impl<H: Host> Vm<H> {
                     project.functions.get(&format!("m{target}::{name}"))
                         .is_some_and(|f| f.is_async
                             && (f.ret == Type::Void
-                                || f.ret == Type::Int(crate::types::IntTy::I32)
-                                || f.ret == Type::Bool))
+                                || matches!(
+                                    f.ret,
+                                    Type::Int(crate::types::IntTy::I8 | crate::types::IntTy::I16 | crate::types::IntTy::I32)
+                                        | Type::UInt(crate::types::UIntTy::U8 | crate::types::UIntTy::U16 | crate::types::UIntTy::U32)
+                                        | Type::Bool
+                                )))
                 });
                 if async_worker {
                     return self.launch_task(

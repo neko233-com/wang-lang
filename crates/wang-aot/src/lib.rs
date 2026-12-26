@@ -2004,8 +2004,18 @@ impl<'a> AotCompiler<'a> {
             || self.checked_leaf_frames.contains(f.key.as_str())
             || (f.is_async
                 && (f.ret == Type::Void
-                    || f.ret == Type::Int(wang_core::types::IntTy::I32)
-                    || f.ret == Type::Bool));
+                    || matches!(
+                        f.ret,
+                        Type::Int(
+                            wang_core::types::IntTy::I8
+                                | wang_core::types::IntTy::I16
+                                | wang_core::types::IntTy::I32
+                        ) | Type::UInt(
+                            wang_core::types::UIntTy::U8
+                                | wang_core::types::UIntTy::U16
+                                | wang_core::types::UIntTy::U32
+                        ) | Type::Bool
+                    )));
         if let Some(plan) = &self.typed_plan {
             if f.key == plan.launch.worker {
                 // Assert(false) records TLS failure and locally unwinds this worker.
@@ -2651,7 +2661,18 @@ impl<'a> AotCompiler<'a> {
             builder.switch_to_block(invoke);
             let tref = self.module.declare_func_in_func(target, builder.func);
             let call = builder.ins().call(tref, &args);
-            if f.ret == Type::Int(wang_core::types::IntTy::I32) || f.ret == Type::Bool {
+            if matches!(
+                f.ret,
+                Type::Int(
+                    wang_core::types::IntTy::I8
+                        | wang_core::types::IntTy::I16
+                        | wang_core::types::IntTy::I32
+                ) | Type::UInt(
+                    wang_core::types::UIntTy::U8
+                        | wang_core::types::UIntTy::U16
+                        | wang_core::types::UIntTy::U32
+                ) | Type::Bool
+            ) {
                 let result = builder.inst_results(call).get(0).copied()
                     .unwrap_or_else(|| builder.ins().iconst(types::I64, 0));
                 let result = if builder.func.dfg.value_type(result) == types::I8 {
@@ -4096,15 +4117,18 @@ impl<'a> AotCompiler<'a> {
                     Inputs::AwaitSync(inner) => self.expr(builder, state, inner)?,
                     Inputs::AwaitOutcome(inner) => {
                         let payload_mask = match self.expr_type(inner.id)? {
-                            Type::AsyncTask(payload)
-                                if payload.as_ref() == &Type::Int(wang_core::types::IntTy::I32) =>
-                            {
-                                Some(0xffff_ffffi64)
-                            }
-                            Type::AsyncTask(payload) if payload.as_ref() == &Type::Bool => Some(1),
-                            Type::AsyncTask(_) => {
-                                return Err("AOT unsupported async task result payload".into());
-                            }
+                            Type::AsyncTask(payload) => match payload.as_ref() {
+                                Type::Int(wang_core::types::IntTy::I32)
+                                | Type::UInt(wang_core::types::UIntTy::U32) => Some(0xffff_ffffi64),
+                                Type::Int(wang_core::types::IntTy::I8)
+                                | Type::UInt(wang_core::types::UIntTy::U8) => Some(0xff),
+                                Type::Int(wang_core::types::IntTy::I16)
+                                | Type::UInt(wang_core::types::UIntTy::U16) => Some(0xffff),
+                                Type::Bool => Some(1),
+                                _ => {
+                                    return Err("AOT unsupported async task result payload".into());
+                                }
+                            },
                             _ => None,
                         };
                         let task = self.expr(builder, state, inner)?;
@@ -5127,8 +5151,18 @@ impl<'a> AotCompiler<'a> {
                 let key = format!("m{module}::{name}");
                 if self.program.functions.get(&key).is_some_and(|f| f.is_async
                     && (f.ret == Type::Void
-                        || f.ret == Type::Int(wang_core::types::IntTy::I32)
-                        || f.ret == Type::Bool))
+                        || matches!(
+                            f.ret,
+                            Type::Int(
+                                wang_core::types::IntTy::I8
+                                    | wang_core::types::IntTy::I16
+                                    | wang_core::types::IntTy::I32
+                            ) | Type::UInt(
+                                wang_core::types::UIntTy::U8
+                                    | wang_core::types::UIntTy::U16
+                                    | wang_core::types::UIntTy::U32
+                            ) | Type::Bool
+                        )))
                 {
                     return self.emit_task_spawn(
                         builder, state, &key, plan.arguments(), None, TaskLaunch::Fallible,

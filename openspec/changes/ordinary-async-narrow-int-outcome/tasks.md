@@ -1,0 +1,6 @@
+- [x] Checker/type/pattern support for narrow integer `Task<T>`/`TaskOutcome<T>`.
+- [x] VM scheduler `TaskValue::Bits` capture and lane await projection.
+- [x] WBC builtins 610–614, signature/register verification and lowering.
+- [x] AOT scalar result storage and lane payload masks.
+- [x] Add VM/WBC/native and rejection tests.
+- [x] Sync docs, foundation scope, changelog, change records and verification.

@@ -85,7 +85,7 @@ use crate::hybrid::bytecode::{
     BUILTIN_TASK_CANCEL, BUILTIN_TASK_IS_DONE, BUILTIN_TASK_IS_CANCELLED,
     BUILTIN_TASK_IS_COMPLETED, BUILTIN_TASK_IS_FAILED, BUILTIN_TASK_JOIN_RESULT,
     BUILTIN_TASK_CANCEL_AND_JOIN, BUILTIN_TASK_AWAIT_I32, BUILTIN_TASK_AWAIT_I64,
-    BUILTIN_TASK_AWAIT_F64, BUILTIN_TASK_AWAIT_REF, BUILTIN_TASK_AWAIT_OUTCOME_I32, BUILTIN_TASK_AWAIT_OUTCOME_BOOL, BUILTIN_TASK_AWAIT_OUTCOME, BUILTIN_TASK_AWAIT_BOOL,
+    BUILTIN_TASK_AWAIT_F64, BUILTIN_TASK_AWAIT_REF, BUILTIN_TASK_AWAIT_OUTCOME_I32, BUILTIN_TASK_AWAIT_OUTCOME_BOOL, BUILTIN_TASK_AWAIT_OUTCOME_INT8, BUILTIN_TASK_AWAIT_OUTCOME_INT16, BUILTIN_TASK_AWAIT_OUTCOME_UINT8, BUILTIN_TASK_AWAIT_OUTCOME_UINT16, BUILTIN_TASK_AWAIT_OUTCOME_UINT32, BUILTIN_TASK_AWAIT_OUTCOME, BUILTIN_TASK_AWAIT_BOOL,
     BUILTIN_CANCEL_TOKEN, BUILTIN_CANCEL_CANCEL, BUILTIN_CANCEL_IS_CANCELLED,
     BUILTIN_CANCEL_THROW_IF_CANCELLED, BUILTIN_TASK_JOIN_ALL,
     BUILTIN_REFLECT_KIND, BUILTIN_REFLECT_FIELDS, BUILTIN_REFLECT_ANNOTATIONS,
@@ -3165,13 +3165,22 @@ impl Lower<'_> {
                 }
                 Inputs::AwaitOutcome(inner) => {
                     let builtin = match project.types.get(inner.id as usize) {
-                        Some(Type::AsyncTask(payload)) if **payload == Type::Int(IntTy::I32) => {
-                            BUILTIN_TASK_AWAIT_OUTCOME_I32
-                        }
-                        Some(Type::AsyncTask(payload)) if **payload == Type::Bool => {
-                            BUILTIN_TASK_AWAIT_OUTCOME_BOOL
-                        }
-                        Some(Type::AsyncTask(_)) => return None,
+                        Some(Type::AsyncTask(payload)) => match **payload {
+                            Type::Int(IntTy::I32) => BUILTIN_TASK_AWAIT_OUTCOME_I32,
+                            Type::Bool => BUILTIN_TASK_AWAIT_OUTCOME_BOOL,
+                            Type::Int(IntTy::I8) => BUILTIN_TASK_AWAIT_OUTCOME_INT8,
+                            Type::Int(IntTy::I16) => BUILTIN_TASK_AWAIT_OUTCOME_INT16,
+                            Type::UInt(crate::types::UIntTy::U8) => {
+                                BUILTIN_TASK_AWAIT_OUTCOME_UINT8
+                            }
+                            Type::UInt(crate::types::UIntTy::U16) => {
+                                BUILTIN_TASK_AWAIT_OUTCOME_UINT16
+                            }
+                            Type::UInt(crate::types::UIntTy::U32) => {
+                                BUILTIN_TASK_AWAIT_OUTCOME_UINT32
+                            }
+                            _ => return None,
+                        },
                         _ => BUILTIN_TASK_AWAIT_OUTCOME,
                     };
                     let task_reg = self.expr(inner)?;
@@ -6265,8 +6274,12 @@ impl Lower<'_> {
                 let target = project.functions.get(&format!("m{module}::{name}"))?;
                 if target.is_async
                     && (target.ret == Type::Void
-                        || target.ret == Type::Int(IntTy::I32)
-                        || target.ret == Type::Bool)
+                        || matches!(
+                            target.ret,
+                            Type::Int(IntTy::I8 | IntTy::I16 | IntTy::I32)
+                                | Type::UInt(crate::types::UIntTy::U8 | crate::types::UIntTy::U16 | crate::types::UIntTy::U32)
+                                | Type::Bool
+                        ))
                 {
                     if !kind_same(kind, Kind::Ref) {
                         return None;

@@ -174,7 +174,12 @@ impl Checker {
         let ready_lane = match payload {
             "void" => PayloadLane::Unit,
             "bool" => PayloadLane::Bool,
+            "int8" => PayloadLane::Int8,
+            "int16" => PayloadLane::Int16,
             "int32" => PayloadLane::Int32,
+            "uint8" => PayloadLane::UInt8,
+            "uint16" => PayloadLane::UInt16,
+            "uint32" => PayloadLane::UInt32,
             _ => return invalid(self, expression.span,
                 "TaskOutcome pattern requires the matching TaskOutcome payload type"),
         };
@@ -200,7 +205,13 @@ impl Checker {
                 PayloadLane::Unit if args.is_empty() => (0usize, PayloadLane::Unit, None),
                 PayloadLane::Unit => return invalid(self, expression.span,
                     "unit TaskOutcome patterns take no payload argument"),
-                PayloadLane::Bool | PayloadLane::Int32 => {
+                PayloadLane::Bool
+                | PayloadLane::Int8
+                | PayloadLane::Int16
+                | PayloadLane::Int32
+                | PayloadLane::UInt8
+                | PayloadLane::UInt16
+                | PayloadLane::UInt32 => {
                     let lane = ready_lane;
                     let [arg] = args.as_slice() else {
                         return invalid(self, expression.span,
@@ -217,7 +228,9 @@ impl Checker {
                     (0usize, lane,
                      (name != "_").then(|| (name.clone(), arg.span)))
                 }
-                _ => return invalid(self, expression.span, "unsupported TaskOutcome Ready pattern"),
+                PayloadLane::Unit => {
+                    return invalid(self, expression.span, "unsupported TaskOutcome Ready pattern")
+                }
             },
             "Cancelled" => {
                 if !args.is_empty() {
