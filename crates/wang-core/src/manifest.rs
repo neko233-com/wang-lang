@@ -69,6 +69,7 @@ pub(crate) mod identity_lock;
 pub(crate) mod store;
 mod install;
 mod update;
+mod version_select;
 
 fn default_version() -> String {
     "0.1.0".to_string()
@@ -100,6 +101,9 @@ pub struct Dependency {
     pub tag: Option<String>,
     pub branch: Option<String>,
     pub path: Option<String>,
+    /// Stable semantic-version requirement used to select a Git tag.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub require: Option<String>,
     /// An explicitly version-checked edge in one declared local workspace.
     /// No legacy selector is populated by this envelope.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -156,7 +160,7 @@ impl Dependency {
         if let Some(local) = &self.local_package {
             if self.path.is_some() || self.git.is_some() || self.tag.is_some()
                 || self.branch.is_some() || self.git_package.is_some()
-                || self.invalid_bare_subdir.is_some()
+                || self.require.is_some() || self.invalid_bare_subdir.is_some()
                 || !valid_local_package_name(name)
                 || !portable_release::range_plan::valid_local_requirement(&local.require)
             {
@@ -166,8 +170,18 @@ impl Dependency {
         if self.invalid_bare_subdir.is_some() {
             return Err(format!("E_GIT_PACKAGE_DECLARATION: use git_package.subdir for dependency {name}"));
         }
+        if let Some(requirement) = &self.require {
+            if self.git.is_none() || self.tag.is_some() || self.branch.is_some()
+                || self.path.is_some() || self.git_package.is_some()
+                || self.local_package.is_some()
+                || !portable_release::range_plan::valid_local_requirement(requirement)
+            {
+                return Err(format!("E_GIT_VERSION_REQUIREMENT: dependency {name} requires one Git origin and a stable requirement without tag, branch, path, member or workspace selector"));
+            }
+        }
         let Some(member) = &self.git_package else { return Ok(()) };
         if self.git.is_some() || self.tag.is_some() || self.branch.is_some() || self.path.is_some()
+            || self.require.is_some()
             || !valid_member_subdir(&member.subdir) || member.origin.is_empty()
             || member.origin.chars().any(char::is_control)
             || (member.tag.is_some() == member.branch.is_some())

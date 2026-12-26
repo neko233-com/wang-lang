@@ -65,6 +65,7 @@ on_fail = "scripts/on_fail.wang"
 | 形态 | 写法 | 说明 |
 |---|---|---|
 | git + tag | `utils = { git = "https://github.com/neko233-com/utils", tag = "v0.2.0" }` | 固定标签，最常用 |
+| git + require | `utils = { git = "https://github.com/neko233-com/utils", require = "^1.2.0" }` | 自动选择满足稳定版本区间的最高标签（`X.Y.Z` 或 `vX.Y.Z`），不能与 `tag`/`branch`/`path`/成员或工作区选择器并用 |
 | git + branch | `netkit = { git = "https://github.com/neko233-com/netkit", branch = "main" }` | 跟踪分支头 |
 | git 无 tag/branch | `raw = { git = "https://github.com/neko233-com/raw" }` | 取仓库默认分支头 |
 | 本地路径 | `shared = { path = "../shared" }` | 本地目录，经 canonicalize 解析 |
@@ -72,6 +73,7 @@ on_fail = "scripts/on_fail.wang"
 ```toml
 [dependencies]
 utils  = { git = "https://github.com/neko233-com/utils", tag = "v0.2.0" }
+versioned = { git = "https://github.com/neko233-com/versioned", require = "^1.2.0" }
 netkit = { git = "https://github.com/neko233-com/netkit", branch = "main" }
 raw    = { git = "https://github.com/neko233-com/raw" }
 shared = { path = "../shared" }
@@ -203,6 +205,7 @@ commit = "..."
 
 - `wang get [PATH]`：递归解析依赖；只有实际使用 Git 的图才写根 `wang.lock`。
 - `wang get --update [PATH]`：对 Git 依赖从 `origin` 精确获取声明的 `refs/tags/<tag>`、`refs/heads/<branch>` 或未指定引用时的远端 `HEAD`。同时声明时标签优先。新克隆与已有缓存都使用本次获取并解析出的完整提交号，检出后核对 `HEAD` 再生成锁记录；不拿本地同名分支或旧检出代替远端结果。
+- `require = "^1.2.0"` 的 Git 依赖按稳定语义版本区间选版：无锁或 `--update` 时经受准传输执行隔离 `git ls-remote --tags --refs`，只考虑合法稳定 `X.Y.Z` / `vX.Y.Z` 标签（忽略非语义标签），选择满足区间的最高版本并写入普通 `selector = "tag"` 锁行；无匹配报 `E_GIT_VERSION_NO_MATCH`，同版本多标签拼写报 `E_GIT_VERSION_AMBIGUOUS`，声明组合或区间非法报 `E_GIT_VERSION_REQUIREMENT`。已有满足区间的锁时普通 `get`/`check`/`run` 离线复用锁定标签与提交，不查询远端；锁标签不再满足当前区间时以 `E_GIT_VERSION_REQUIREMENT` 拒绝，需显式更新。传递依赖的重叠区间收敛到同一标签；不同区间选出不同标签时沿用既有同名同来源锁冲突链显式拒绝，不静默升降级。
 - 普通 `wang get` 已存在 lock 时：保留 lock 里钉住的 `commit`，不随 tag / 分支漂移；解析阶段先按 lock commit 检出，重写 lock 时沿用旧 rev。
 - 已存在但损坏、不可读或版本不受支持的锁文件会拒绝构建和 get。即使本地 path 依赖没有下级依赖，`get` 和 `get --update` 也检查其自己的锁；失败不会改写根锁。源码 watch 会观察根工程与已导入依赖的锁文件，包括原来不存在的路径。
 - 普通解析在本地能观察到引用漂移时告警 `[wang] lock: ... moved; keeping pinned commit ...`，仍以锁为准。分支或默认分支需要显式更新才会前进；同名已锁标签改指的处理见 §5。
@@ -235,7 +238,7 @@ commit = "..."
 
 - 旧根包获取流程执行浅克隆：`git clone --depth 1 --template= --no-recurse-submodules`，带 tag/branch 时追加 `--branch <ref>`。浅克隆限制历史深度，不限制下载或磁盘用量；显式子包首装见 §1.4。
 - 获取、显式更新与锁定提交补齐统一隔离 Git 全局/系统配置与仓库定位变量，禁用 hooks/fsmonitor、终端提示、重定向与 lazy fetch，并清除 `GIT_SSL_NO_VERIFY`/askpass 环境。传输策略显式设置 `GIT_ALLOW_PROTOCOL`：`https://` 默认允许，`file://` 仅在进程策略显式允许 `file` 时允许；其他协议、策略排除的 HTTPS 或未获准的本地 `file://` 在启动 Git 前以 `E_GIT_TRANSPORT` 拒绝。缓存已存在的离线复用不受该准入影响。
-- 真实 TLS 传输本地夹具（`wang-cli/tests/git_https_fixture.rs`）：私有 CA 签发 `127.0.0.1` 服务端证书，经 loopback 上 `git upload-pack --stateless-rpc` 验证空缓存首次 HTTPS 安装、缺少 CA 与继承 `GIT_SSL_NO_VERIFY` 时证书校验拒绝、受信 CA 安装后离线运行以及 `--update` 前进。夹具证明 TLS 准入/证书校验与 smart-HTTP 路径，不代表公网可用性、私有源凭据认证或版本区间求解已关闭。
+- 真实 TLS 传输本地夹具（`wang-cli/tests/git_https_fixture.rs`）：私有 CA 签发 `127.0.0.1` 服务端证书，经 loopback 上 `git upload-pack --stateless-rpc` 验证空缓存首次 HTTPS 安装、缺少 CA 与继承 `GIT_SSL_NO_VERIFY` 时证书校验拒绝、受信 CA 安装后离线运行以及 `--update` 前进。夹具证明 TLS 准入/证书校验、smart-HTTP 路径与 `require` 选版的真实 HTTPS 标签发现/更新；不代表公网可用性或私有源凭据认证。
 - 普通解析优先复用已有 `.git` 缓存；缺少指定提交时可能需要获取。显式 `--update` 总是要求来源可读。
 - `path` 依赖不进缓存，直接 canonicalize 本地路径。
 
@@ -248,7 +251,7 @@ commit = "..."
 
 - 解析时读取工程根 `wang.lock`：对 `git` 依赖，若 lock 中记录了同名、同 URL 的 `commit`，必须把缓存 checkout 到该 commit 才允许编译。
 - 缓存当前 HEAD 与 pin 不一致时，先查本地提交对象，缺少时才尝试获取，再 `git checkout --detach <commit>`；拿不到该 commit 直接报错，不静默使用 tag 新指向。
-- 同名已锁 tag 被移动：`wang get --update` 比较标签最终指向的提交（含附注标签），与同名、同地址、同引用的锁记录不符就拒绝。要升级到新标签，修改 `wang.toml` 的 `tag` 后执行 `wang get --update`；不要删除整个锁。版本 1 的锁不区分同名分支和标签；切换到同名标签时也按这条规则处理。
+- 同名已锁 tag 被移动：`wang get --update` 比较标签最终指向的提交（含附注标签），与同名、同地址、同引用的锁记录不符就拒绝。要升级到新标签，修改 `wang.toml` 的 `tag` 后执行 `wang get --update`；不要删除整个锁。`require` 依赖在区间内出现更高标签时，显式 `--update` 选新标签并写锁；旧锁标签仍满足区间时普通解析保持离线钉住旧标签。版本 1 的锁不区分同名分支和标签；切换到同名标签时也按这条规则处理。
 - 单个直接 Git 依赖按顺序更新时，引用非法、来源缺失、解析不出的提交、上述标签冲突或检出校验失败会在写锁前退出，原锁字节不变。多依赖显式更新发现任一清单/锁/图校验失败或根锁发布失败时，本轮此前改动的缓存检出恢复为更新前提交、`wang.selector-tip` 恢复旧值、新建缓存目录被移除；已取回对象可留存，这不是并发更新、系统写入失败或断电保护。
 - lock 只记录已解析依赖。实际使用 Git 的图在锁缺失时解析 Git 依赖并生成根锁；已存在而不可读、损坏或版本不受支持的锁并不等同于缺失。
 

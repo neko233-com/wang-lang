@@ -143,6 +143,38 @@ impl Selections {
             .map(|(path, _, pin)| (path, pin))
     }
 
+    fn version_tag(
+        &self,
+        name: &str,
+        dep: &Dependency,
+        app: Option<&LockFile>,
+        parent: Option<&LockFile>,
+        mode: Mode,
+    ) -> Result<String, String> {
+        let requirement = dep
+            .require
+            .as_deref()
+            .ok_or_else(|| format!("E_GIT_VERSION_REQUIREMENT: dependency {name} has no stable requirement"))?;
+        let origin = dep
+            .git
+            .as_deref()
+            .ok_or_else(|| format!("E_GIT_VERSION_REQUIREMENT: dependency {name} has no Git origin"))?;
+        if mode != Mode::Update {
+            let project = select_at(app, name, origin, None)?;
+            let declaring = select_at(parent, name, origin, None)?;
+            if project.is_some() || declaring.is_some() {
+                let tag = project.and_then(|row| row.tag.as_deref())
+                    .or_else(|| declaring.and_then(|row| row.tag.as_deref()))
+                    .ok_or_else(|| format!(
+                        "wang.lock reference does not match dependency {name}; align its declaring lock or explicitly update the application lock"
+                    ))?;
+                super::version_select::locked_tag_matches(name, requirement, tag)?;
+                return Ok(tag.to_owned());
+            }
+        }
+        super::version_select::select_tag(name, dep)
+    }
+
     fn edge(
         &mut self,
         root: &Path,
@@ -155,6 +187,14 @@ impl Selections {
         if dep.local_package.is_some() {
             return Err("E_WORKSPACE_LOCAL_SCOPE: a versioned local dependency cannot use the legacy dependency graph".into());
         }
+        let version_dep;
+        let dep = if dep.require.is_some() {
+            let tag = self.version_tag(name, dep, app, parent, mode)?;
+            version_dep = Dependency { tag: Some(tag), require: None, ..dep.clone() };
+            &version_dep
+        } else {
+            dep
+        };
         let member = dep.git_package.as_ref();
         if member.is_some() {
             dep.validate_source(name)?;

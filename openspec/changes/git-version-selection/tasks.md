@@ -1,0 +1,5 @@
+- [x] Add `require` manifest field, declaration validation and stable requirement diagnostics.
+- [x] Implement isolated remote tag discovery, stable version selection and ambiguity/no-match rejection.
+- [x] Normalize lock reuse/update resolution through effective tag dependencies and preserve rollback/offline pin behavior.
+- [x] Add CLI tests for first selection, offline lock reuse, explicit update within range, invalid/no-match rejection, transitive convergence, conflict chain and loopback TLS HTTPS selection.
+- [x] Sync package docs, CHANGELOG and change records with execution evidence.

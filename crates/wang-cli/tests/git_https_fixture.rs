@@ -327,3 +327,90 @@ fn https_origin_installs_verifies_tls_and_updates_over_local_fixture() {
     assert!(run.status.success(), "{run:?}");
     assert_eq!(run.stdout, b"9\n");
 }
+
+#[test]
+fn https_origin_selects_stable_requirement_tag_and_updates_within_range() {
+    let scratch = Scratch::new();
+    fs::write(scratch.0.join("empty.gitconfig"), "").unwrap();
+    let origin = scratch.0.join("origin");
+    fs::create_dir_all(&origin).unwrap();
+    git(&scratch.0, &["init", "-q", "--initial-branch=main", "--template=", origin.to_str().unwrap()]);
+    fs::write(
+        origin.join("wang.toml"),
+        "[package]\nname='library'\nentry='lib.wang'\n",
+    )
+    .unwrap();
+    let release = |answer: i32, tag: &str| {
+        fs::write(origin.join("lib.wang"), format!("pub fn answer() -> int {{ return {answer}; }}\n")).unwrap();
+        git(&origin, &["add", "wang.toml", "lib.wang"]);
+        git(&origin, &["commit", "-qm", tag]);
+        git(&origin, &["tag", tag]);
+    };
+    release(7, "v1.0.0");
+    release(12, "v1.2.0");
+    release(19, "v2.0.0");
+    let served = scratch.0.join("served");
+    fs::create_dir_all(&served).unwrap();
+    git(
+        &scratch.0,
+        &["clone", "-q", "--bare", origin.to_str().unwrap(), served.join("repo.git").to_str().unwrap()],
+    );
+    let server = start_server(served.clone());
+    let ca = scratch.0.join("ca.pem");
+    fs::write(&ca, CA_PEM).unwrap();
+    let ca = ca.to_str().unwrap();
+    let url = format!("https://127.0.0.1:{}/repo.git", server.port);
+    let app = scratch.0.join("app");
+    let home = scratch.0.join("home");
+    fs::create_dir_all(&app).unwrap();
+    fs::write(app.join("empty.gitconfig"), "").unwrap();
+    fs::write(
+        app.join("wang.toml"),
+        format!("[package]\nname='app'\nentry='main.wang'\n[dependencies]\nlib = {{ git = '{url}', require = '^1.0.0' }}\n"),
+    )
+    .unwrap();
+    fs::write(app.join("main.wang"), "import lib;\nfn main() { Io.Println(lib.answer()); }\n").unwrap();
+
+    // Tag discovery obeys the same TLS verification: missing CA fails before
+    // a lock is written, and an inherited no-verify switch is scrubbed.
+    let untrusted = wang(
+        &app,
+        &home,
+        &[("GIT_ALLOW_PROTOCOL", "https"), ("GIT_SSL_NO_VERIFY", "1")],
+        &["get", ".", "--update"],
+    );
+    assert!(!untrusted.status.success(), "{untrusted:?}");
+    assert!(!app.join("wang.lock").exists());
+    let trusted = wang(
+        &app,
+        &home,
+        &[("GIT_ALLOW_PROTOCOL", "https"), ("GIT_SSL_CAINFO", ca)],
+        &["get", ".", "--update"],
+    );
+    assert!(trusted.status.success(), "{trusted:?}");
+    let lock = fs::read_to_string(app.join("wang.lock")).unwrap();
+    assert!(lock.contains("tag = \"v1.2.0\""), "{lock}");
+    let run = wang(&app, &home, &[("GIT_ALLOW_PROTOCOL", "none")], &["run", "main.wang"]);
+    assert!(run.status.success(), "{run:?}");
+    assert_eq!(run.stdout, b"12\n");
+
+    // Publish a new stable tag within the requirement to the served bare repo.
+    release(18, "v1.3.0");
+    let bare = served.join("repo.git");
+    git(
+        &scratch.0,
+        &["--git-dir", bare.to_str().unwrap(), "fetch", "-q", "--tags", "origin", "+refs/heads/main:refs/heads/main"],
+    );
+    let advanced = wang(
+        &app,
+        &home,
+        &[("GIT_ALLOW_PROTOCOL", "https"), ("GIT_SSL_CAINFO", ca)],
+        &["get", ".", "--update"],
+    );
+    assert!(advanced.status.success(), "{advanced:?}");
+    let updated = fs::read_to_string(app.join("wang.lock")).unwrap();
+    assert!(updated.contains("tag = \"v1.3.0\""), "{updated}");
+    let run = wang(&app, &home, &[("GIT_ALLOW_PROTOCOL", "none")], &["run", "main.wang"]);
+    assert!(run.status.success(), "{run:?}");
+    assert_eq!(run.stdout, b"18\n");
+}
