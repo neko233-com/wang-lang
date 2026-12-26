@@ -722,6 +722,14 @@ pub const BUILTIN_HOST_CALL_I32: u32 = 581;
 pub const BUILTIN_HOST_CALL_I64: u32 = 582;
 pub const BUILTIN_HOST_CALL_VOID: u32 = 583;
 pub const BUILTIN_HOST_CALL_F64: u32 = 584;
+/// Owned-sum list operations hosted as shared reference handles (append-only).
+pub const BUILTIN_SEQ_SUM_REMOVE_AT: u32 = 585;
+pub const BUILTIN_SEQ_SUM_ADD_RANGE: u32 = 586;
+pub const BUILTIN_SEQ_SUM_FILL: u32 = 587;
+pub const BUILTIN_SEQ_SUM_TRUNCATE: u32 = 588;
+pub const BUILTIN_SEQ_SUM_SWAP: u32 = 589;
+pub const BUILTIN_SEQ_SUM_REVERSE: u32 = 590;
+pub const BUILTIN_SEQ_SUM_LAST: u32 = 591;
 
 const TYPED_ELEM_REGS: &[RegType] = &[
     RegType::Ref,
@@ -1083,6 +1091,11 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
             BuiltinSig { params: R1, ret: R }
         }
         BUILTIN_SEQ_IS_EMPTY => BuiltinSig { params: R1, ret: I64 },
+        BUILTIN_SEQ_SUM_REMOVE_AT | BUILTIN_SEQ_SUM_LAST => BuiltinSig { params: if id == BUILTIN_SEQ_SUM_LAST { R1 } else { R_I32 }, ret: R },
+        BUILTIN_SEQ_SUM_ADD_RANGE | BUILTIN_SEQ_SUM_FILL => BuiltinSig { params: R2, ret: I64 },
+        BUILTIN_SEQ_SUM_TRUNCATE => BuiltinSig { params: R_I32, ret: I64 },
+        BUILTIN_SEQ_SUM_SWAP => BuiltinSig { params: R_I32_I32, ret: I64 },
+        BUILTIN_SEQ_SUM_REVERSE => BuiltinSig { params: R1, ret: I64 },
         BUILTIN_I32_TO_STRING => BuiltinSig { params: &[I32], ret: R },
         BUILTIN_I64_TO_STRING => BuiltinSig { params: &[I64], ret: R },
         BUILTIN_U32_TO_STRING => BuiltinSig { params: &[I32], ret: R },

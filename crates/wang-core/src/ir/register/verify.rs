@@ -18,7 +18,9 @@ use crate::hybrid::bytecode::{
     BUILTIN_SET_REMOVE_REF, BUILTIN_BYTES_NEW, BUILTIN_BYTES_FROM_STRING,
     BUILTIN_BYTES_SET, BUILTIN_BYTES_SLICE, BUILTIN_BYTES_CLEAR,
     BUILTIN_MAP_KEYS_REF, BUILTIN_MAP_VALUES_REF, BUILTIN_SET_VALUES_REF,
-    BUILTIN_SEQ_IS_EMPTY, BUILTIN_STRING_AS_BYTES, BUILTIN_STRING_CONCAT,
+    BUILTIN_SEQ_IS_EMPTY, BUILTIN_SEQ_SUM_REMOVE_AT, BUILTIN_SEQ_SUM_ADD_RANGE,
+    BUILTIN_SEQ_SUM_FILL, BUILTIN_SEQ_SUM_TRUNCATE, BUILTIN_SEQ_SUM_SWAP,
+    BUILTIN_SEQ_SUM_REVERSE, BUILTIN_SEQ_SUM_LAST, BUILTIN_STRING_AS_BYTES, BUILTIN_STRING_CONCAT,
     BUILTIN_STRING_CONTAINS, BUILTIN_STRING_ENDS_WITH, BUILTIN_STRING_INDEX_OF,
     BUILTIN_STRING_LEN, BUILTIN_STRING_REPLACE, BUILTIN_STRING_SPLIT,
     BUILTIN_STRING_STARTS_WITH, BUILTIN_STRING_SUBSTR, BUILTIN_STRING_TO_F64,
@@ -477,6 +479,12 @@ fn builtin_signature(id: u32) -> Option<(Vec<Kind>, Kind)> {
             (vec![r], r)
         }
         BUILTIN_SEQ_IS_EMPTY => (vec![r], b),
+        BUILTIN_SEQ_SUM_REMOVE_AT => (vec![r, i32k], r),
+        BUILTIN_SEQ_SUM_ADD_RANGE | BUILTIN_SEQ_SUM_FILL => (vec![r, r], i64k),
+        BUILTIN_SEQ_SUM_TRUNCATE => (vec![r, i32k], i64k),
+        BUILTIN_SEQ_SUM_SWAP => (vec![r, i32k, i32k], i64k),
+        BUILTIN_SEQ_SUM_REVERSE => (vec![r], i64k),
+        BUILTIN_SEQ_SUM_LAST => (vec![r], r),
         BUILTIN_I32_TO_STRING | BUILTIN_U32_TO_STRING => (vec![i32k], s),
         BUILTIN_I64_TO_STRING | BUILTIN_U64_TO_STRING => (vec![i64k], s),
         BUILTIN_F64_TO_STRING => (vec![f64k], s),
@@ -734,7 +742,7 @@ fn kind_compatible(actual: Kind, expected: Kind) -> bool {
     actual == expected
         || matches!(
             (actual, expected),
-            (Kind::Str | Kind::Ref, Kind::Str | Kind::Ref)
+            (Kind::Str | Kind::Ref | Kind::InlineSum, Kind::Str | Kind::Ref)
         )
 }
 

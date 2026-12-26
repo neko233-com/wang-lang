@@ -12,6 +12,9 @@ use crate::hybrid::bytecode::{
     BUILTIN_SEQ_GET_I64, BUILTIN_SEQ_GET_REF, BUILTIN_SEQ_INSERT_BOOL,
     BUILTIN_SEQ_INSERT_F64, BUILTIN_SEQ_INSERT_I32, BUILTIN_SEQ_INSERT_I64,
     BUILTIN_SEQ_INSERT_REF, BUILTIN_SEQ_IS_EMPTY, BUILTIN_SEQ_JOIN_REF,
+    BUILTIN_SEQ_SUM_REMOVE_AT, BUILTIN_SEQ_SUM_ADD_RANGE, BUILTIN_SEQ_SUM_FILL,
+    BUILTIN_SEQ_SUM_TRUNCATE, BUILTIN_SEQ_SUM_SWAP, BUILTIN_SEQ_SUM_REVERSE,
+    BUILTIN_SEQ_SUM_LAST,
     BUILTIN_SEQ_POP_BOOL, BUILTIN_SEQ_POP_F64, BUILTIN_SEQ_POP_I32, BUILTIN_SEQ_POP_I64,
     BUILTIN_SEQ_POP_REF, BUILTIN_SEQ_PUSH_BOOL, BUILTIN_SEQ_PUSH_F64, BUILTIN_SEQ_PUSH_I32,
     BUILTIN_SEQ_PUSH_I64, BUILTIN_SEQ_PUSH_REF, BUILTIN_SEQ_SET_BOOL, BUILTIN_SEQ_SET_F64,
@@ -196,6 +199,7 @@ fn static_type_name(ty: &Type) -> Option<&'static str> {
 #[derive(Clone, Copy)]
 enum ElemOps {
     Ref,
+    InlineSum,
     I32,
     I64,
     F64,
@@ -206,6 +210,7 @@ impl ElemOps {
     fn of(ty: &Type) -> Option<Self> {
         match Kind::of(ty)? {
             Kind::Str | Kind::Ref => Some(Self::Ref),
+            Kind::InlineSum => Some(Self::InlineSum),
             Kind::Bool => Some(Self::Bool),
             Kind::Float(crate::types::FloatTy::F64 | crate::types::FloatTy::F32) => {
                 Some(Self::F64)
@@ -221,7 +226,7 @@ impl ElemOps {
     }
     fn push(self) -> u32 {
         match self {
-            Self::Ref => BUILTIN_SEQ_PUSH_REF,
+            Self::Ref | Self::InlineSum => BUILTIN_SEQ_PUSH_REF,
             Self::I32 => BUILTIN_SEQ_PUSH_I32,
             Self::I64 => BUILTIN_SEQ_PUSH_I64,
             Self::F64 => BUILTIN_SEQ_PUSH_F64,
@@ -230,7 +235,7 @@ impl ElemOps {
     }
     fn pop(self) -> u32 {
         match self {
-            Self::Ref => BUILTIN_SEQ_POP_REF,
+            Self::Ref | Self::InlineSum => BUILTIN_SEQ_POP_REF,
             Self::I32 => BUILTIN_SEQ_POP_I32,
             Self::I64 => BUILTIN_SEQ_POP_I64,
             Self::F64 => BUILTIN_SEQ_POP_F64,
@@ -239,7 +244,7 @@ impl ElemOps {
     }
     fn get(self) -> u32 {
         match self {
-            Self::Ref => BUILTIN_SEQ_GET_REF,
+            Self::Ref | Self::InlineSum => BUILTIN_SEQ_GET_REF,
             Self::I32 => BUILTIN_SEQ_GET_I32,
             Self::I64 => BUILTIN_SEQ_GET_I64,
             Self::F64 => BUILTIN_SEQ_GET_F64,
@@ -248,7 +253,7 @@ impl ElemOps {
     }
     fn set(self) -> u32 {
         match self {
-            Self::Ref => BUILTIN_SEQ_SET_REF,
+            Self::Ref | Self::InlineSum => BUILTIN_SEQ_SET_REF,
             Self::I32 => BUILTIN_SEQ_SET_I32,
             Self::I64 => BUILTIN_SEQ_SET_I64,
             Self::F64 => BUILTIN_SEQ_SET_F64,
@@ -257,7 +262,7 @@ impl ElemOps {
     }
     fn insert(self) -> u32 {
         match self {
-            Self::Ref => BUILTIN_SEQ_INSERT_REF,
+            Self::Ref | Self::InlineSum => BUILTIN_SEQ_INSERT_REF,
             Self::I32 => BUILTIN_SEQ_INSERT_I32,
             Self::I64 => BUILTIN_SEQ_INSERT_I64,
             Self::F64 => BUILTIN_SEQ_INSERT_F64,
@@ -266,7 +271,7 @@ impl ElemOps {
     }
     fn contains(self) -> u32 {
         match self {
-            Self::Ref => BUILTIN_SEQ_CONTAINS_REF,
+            Self::Ref | Self::InlineSum => BUILTIN_SEQ_CONTAINS_REF,
             Self::I32 => BUILTIN_SEQ_CONTAINS_I32,
             Self::I64 => BUILTIN_SEQ_CONTAINS_I64,
             Self::F64 => BUILTIN_SEQ_CONTAINS_F64,
@@ -275,7 +280,7 @@ impl ElemOps {
     }
     fn kind(self) -> Kind {
         match self {
-            Self::Ref => Kind::Ref,
+            Self::Ref | Self::InlineSum => match self { Self::InlineSum => Kind::InlineSum, _ => Kind::Ref },
             Self::I32 => Kind::Integer(Integer::Signed(IntTy::I32)),
             Self::I64 => Kind::SIGNED64,
             Self::F64 => Kind::Float(crate::types::FloatTy::F64),
@@ -284,7 +289,7 @@ impl ElemOps {
     }
     fn tag(self) -> u32 {
         match self {
-            Self::Ref => 0,
+            Self::Ref | Self::InlineSum => 0,
             Self::I32 => 1,
             Self::I64 => 2,
             Self::F64 => 3,
@@ -5455,6 +5460,68 @@ impl Lower<'_> {
                                     vec![r, idx, v],
                                     i64_kind,
                                     expr.span,
+                                );
+                            }
+                            "Remove" | "RemoveAt" if call_args.len() == 1
+                                && matches!(ops, ElemOps::InlineSum) => {
+                                let r = self.expr(receiver)?;
+                                let idx = self.index_arg(&call_args[0])?;
+                                return self.emit_builtin_result(
+                                    dst, kind, BUILTIN_SEQ_SUM_REMOVE_AT,
+                                    vec![r, idx], elem_kind, expr.span,
+                                );
+                            }
+                            "AddRange" if call_args.len() == 1
+                                && matches!(ops, ElemOps::InlineSum) => {
+                                let r = self.expr(receiver)?;
+                                let other = self.expr(&call_args[0])?;
+                                return self.emit_builtin_result(
+                                    dst, kind, BUILTIN_SEQ_SUM_ADD_RANGE,
+                                    vec![r, other], i64_kind, expr.span,
+                                );
+                            }
+                            "Fill" if call_args.len() == 1
+                                && matches!(ops, ElemOps::InlineSum) => {
+                                let r = self.expr(receiver)?;
+                                let v = self.expr(&call_args[0])?;
+                                return self.emit_builtin_result(
+                                    dst, kind, BUILTIN_SEQ_SUM_FILL,
+                                    vec![r, v], i64_kind, expr.span,
+                                );
+                            }
+                            "Truncate" if call_args.len() == 1
+                                && matches!(ops, ElemOps::InlineSum) => {
+                                let r = self.expr(receiver)?;
+                                let idx = self.index_arg(&call_args[0])?;
+                                return self.emit_builtin_result(
+                                    dst, kind, BUILTIN_SEQ_SUM_TRUNCATE,
+                                    vec![r, idx], i64_kind, expr.span,
+                                );
+                            }
+                            "Swap" if call_args.len() == 2
+                                && matches!(ops, ElemOps::InlineSum) => {
+                                let r = self.expr(receiver)?;
+                                let a = self.index_arg(&call_args[0])?;
+                                let b = self.index_arg(&call_args[1])?;
+                                return self.emit_builtin_result(
+                                    dst, kind, BUILTIN_SEQ_SUM_SWAP,
+                                    vec![r, a, b], i64_kind, expr.span,
+                                );
+                            }
+                            "Reverse" if call_args.is_empty()
+                                && matches!(ops, ElemOps::InlineSum) => {
+                                let r = self.expr(receiver)?;
+                                return self.emit_builtin_result(
+                                    dst, kind, BUILTIN_SEQ_SUM_REVERSE,
+                                    vec![r], i64_kind, expr.span,
+                                );
+                            }
+                            "Last" if call_args.is_empty()
+                                && matches!(ops, ElemOps::InlineSum) => {
+                                let r = self.expr(receiver)?;
+                                return self.emit_builtin_result(
+                                    dst, kind, BUILTIN_SEQ_SUM_LAST,
+                                    vec![r], elem_kind, expr.span,
                                 );
                             }
                             "Contains" if call_args.len() == 1 => {

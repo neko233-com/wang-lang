@@ -1,0 +1,5 @@
+- [x] Checker admits direct owned Option/Result List/ReadOnlyList elements and rejects other containers/nested/equality-callback methods.
+- [x] WBC lowers owned-sum list operations with hosted clone semantics and append-only builtins.
+- [x] Native AOT retains/releases owned-sum elements across list mutation operations and array/index writes.
+- [x] Add VM/WBC/native parity tests for Option bytes, Result string/bytes, index writes, class fields/globals and rejection tests.
+- [x] Sync language reference, foundation scope, normalized changelog and change records; record verification evidence.

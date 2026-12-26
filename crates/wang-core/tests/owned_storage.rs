@@ -36,11 +36,31 @@ fn owned_storage_closes_reflection_hot_and_container_boundaries() {
             "E_OPTION_CONTEXT",
         ),
         (
-            "fn f(xs: List<Option<string>>) {}\nfn main() {}",
+            "fn f(xs: List<Option<int32>>) {}\nfn main() {}",
             "E_OPTION_CONTEXT",
         ),
         (
-            "fn f(xs: List<Result<string, int32>>) {}\nfn main() {}",
+            "fn f(xs: Set<Option<string>>) {}\nfn main() {}",
+            "E_OPTION_CONTEXT",
+        ),
+        (
+            "fn f(xs: Queue<Result<string, int32>>) {}\nfn main() {}",
+            "E_RESULT_CONTEXT",
+        ),
+        (
+            "fn f(xs: List<List<Option<string>>>) {}\nfn main() {}",
+            "E_OPTION_CONTEXT",
+        ),
+        (
+            "fn f(xs: List<Option<string>>, x: Option<string>) { xs.Contains(x); }\nfn main() {}",
+            "E_OPTION_CONTEXT",
+        ),
+        (
+            "fn f(xs: List<Option<string>>) { xs.Where(xs); }\nfn main() {}",
+            "E_OPTION_CONTEXT",
+        ),
+        (
+            "fn f(xs: List<Result<string, int32>>) { xs.IndexOf(Result.Ok(\"a\")); }\nfn main() {}",
             "E_RESULT_CONTEXT",
         ),
     ];
@@ -54,4 +74,5 @@ fn owned_storage_closes_reflection_hot_and_container_boundaries() {
         );
     }
     check("fn seed() -> Option<string> { return Option.Some(\"g\"); }\nvar g: Option<string> = seed();\nfn main() {}").unwrap();
+    check("fn f(xs: List<Option<string>>, ys: List<Result<string, int32>>) {}\nfn main() {}").unwrap();
 }

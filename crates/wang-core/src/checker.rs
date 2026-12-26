@@ -1689,7 +1689,9 @@ impl Checker {
             if let Some(layout) = ty.inline_sum() {
                 let explicit_class_slot = !decl.is_value && decl.type_params.is_empty()
                     && ty.direct_inline_sum().is_some_and(InlineSum::is_explicit_class_field);
-                if !explicit_class_slot {
+                let owned_list = matches!(&ty, Type::List(inner) | Type::ReadOnlyList(inner)
+                    if inner.direct_inline_sum().is_some_and(InlineSum::has_owned_payload));
+                if !explicit_class_slot && !owned_list {
                     self.reject_sum(module, field.span, layout, "class fields");
                 }
             }
@@ -2574,7 +2576,13 @@ impl Checker {
                     let resolved: Vec<Type> =
                         args.iter().map(|a| self.resolve_slot_type(a, module)).collect();
                     if let Some(family) = resolved.iter().find_map(Type::inline_sum) {
-                        return self.reject_sum(module, tr.span, family, "generic containers or nested sums");
+                        let owned_list = matches!(name.as_str(), "List" | "ReadOnlyList")
+                            && resolved.len() == 1
+                            && resolved.iter().all(|ty| ty.direct_inline_sum()
+                                .is_some_and(|layout| layout.has_owned_payload()));
+                        if !owned_list {
+                            return self.reject_sum(module, tr.span, family, "generic containers or nested sums");
+                        }
                     }
                     if resolved.iter().any(|ty| self.is_record(ty)) {
                         self.error(module, tr.span, "value struct cannot be a generic type argument");
@@ -3369,7 +3377,10 @@ impl Checker {
         if let Some(family) = actual.inline_sum() {
             let context = if self.in_global_init && !family.has_owned_payload() { Some("global initializers") }
                 else if self.async_depth > 0 { Some("async functions") }
-                else if actual.direct_inline_sum().is_none() && self.allow_result_fn_ref == 0 { Some("inferred containers or function values") }
+                else if actual.direct_inline_sum().is_none() && self.allow_result_fn_ref == 0
+                    && !matches!(&actual, Type::List(inner) | Type::ReadOnlyList(inner)
+                        if inner.direct_inline_sum().is_some_and(|layout| layout.has_owned_payload()))
+                { Some("inferred containers or function values") }
                 else if !self.generic_params.is_empty()
                     && (family.owns_rc() || matches!(family.carrier(), crate::types::SumCarrier::SplitU64))
                 {
@@ -3726,7 +3737,13 @@ impl Checker {
                             "Result.IsOk" | "Result.IsErr" | "Result.UnwrapOr" | "Result.ErrorOr" | "Result.ToOption"
                             | "Option.IsSome" | "Option.IsNone" | "Option.UnwrapOr" | "Option.OkOr"))
                     || matches!(self.resolutions.get(e.id as usize), Some(Res::ResultCombinator { .. } | Res::OptionCombinator { .. } | Res::OptionOkOr { .. }));
-                if !direct_wang && !result_combinator {
+                let owned_list_method = matches!(self.resolutions.get(e.id as usize),
+                        Some(Res::Method { .. }))
+                    && matches!(&callee.kind, ExprKind::Field { base, .. }
+                        if self.types.get(base.id as usize).is_some_and(|ty| matches!(ty,
+                            Type::List(inner) | Type::ReadOnlyList(inner)
+                                if inner.direct_inline_sum().is_some_and(|layout| layout.has_owned_payload()))));
+                if !direct_wang && !result_combinator && !owned_list_method {
                     if let Some(family) = self.sum_argument(args) {
                         return self.reject_sum(module, e.span, family, "erased, indirect, builtin or method arguments");
                     }
@@ -4123,9 +4140,17 @@ impl Checker {
                 self.set_type(e.id, Type::Error);
                 return Type::Error;
             }
+            let owned_list_coercion = matches!((&actual, expected),
+                (Type::List(inner) | Type::ReadOnlyList(inner),
+                 Type::List(want) | Type::ReadOnlyList(want))
+                    if inner.is_error() || inner.as_ref() == want.as_ref())
+                && matches!(expected, Type::List(inner) | Type::ReadOnlyList(inner)
+                    if inner.direct_inline_sum().is_some_and(|layout| layout.has_owned_payload()));
             if let Some(family) = actual.inline_sum().or_else(|| expected.inline_sum()) {
-                self.set_type(e.id, Type::Error);
-                return self.reject_sum(module, e.span, family, "implicit conversion or type erasure");
+                if !owned_list_coercion {
+                    self.set_type(e.id, Type::Error);
+                    return self.reject_sum(module, e.span, family, "implicit conversion or type erasure");
+                }
             }
         }
         match (&actual, expected) {
@@ -5052,6 +5077,22 @@ impl Checker {
         call: &Expr,
     ) -> Option<Type> {
         let module = self.current_module;
+        if let Type::List(inner) | Type::ReadOnlyList(inner) = &recv {
+            if let Some(layout) = inner.direct_inline_sum().filter(|layout| layout.has_owned_payload()) {
+                if matches!(name,
+                    "Contains" | "IndexOf" | "CountOf" | "RemoveValue"
+                    | "Where" | "Map" | "Any" | "All" | "Count" | "First")
+                {
+                    self.reject_sum(module, span, layout,
+                        "List operations that need element equality or callbacks");
+                    for arg in args {
+                        self.check_expr(arg, None);
+                    }
+                    self.set_res(call.id, Res::Method { name: name.to_string() });
+                    return Some(Type::Error);
+                }
+            }
+        }
         if matches!(name, "Where" | "Map" | "Any" | "All" | "Count" | "First") {
             if let Type::Array(inner) | Type::List(inner) | Type::ReadOnlyList(inner) = &recv {
                 return Some(self.check_linq_method(&recv, inner, name, args, span, call));

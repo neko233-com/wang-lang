@@ -429,6 +429,14 @@ fn drop_op(ty: &Type) -> Option<i64> {
     }
 }
 
+/// Owned Option/Result elements held by a container need an explicit retain
+/// on transfer-in and release on overwrite/drop, just like class fields.
+fn owned_sum_drop(ty: &Type) -> Option<i64> {
+    ty.direct_inline_sum()
+        .filter(|layout| layout.has_owned_payload())
+        .and_then(|_| drop_op(ty))
+}
+
 fn cl_type(ty: &Type) -> Result<Option<ClTy>, String> {
     simd::check_type(ty)?;
     Ok(Some(match ty {
@@ -3241,6 +3249,10 @@ impl<'a> AotCompiler<'a> {
                 if matches!(base_ty, Type::Bytes | Type::MemView) {
                     self.bytes_call(builder, state, 3, &[base_value, index_value, value])?;
                 } else if let Type::Array(element) | Type::List(element) = &base_ty {
+                    let value = match owned_sum_drop(element) {
+                        Some(drop) => self.own_result(builder, &store.rhs, value, drop)?,
+                        None => value,
+                    };
                     let slot = self.slot_from_value(builder, value, &store.ty);
                     self.emit_fail_loc(builder, state)?;
                     let previous =
@@ -4561,6 +4573,9 @@ impl<'a> AotCompiler<'a> {
             {
                 v = builder.ins().fcvt_from_sint(types::F64, v);
             }
+            if let Some(drop) = owned_sum_drop(&target) {
+                v = self.own_result(builder, item, v, drop)?;
+            }
             let slot = self.slot_from_value(builder, v, &target);
             self.call_runtime(builder, self.runtime.list_push, &[h, slot]);
         }
@@ -5877,6 +5892,10 @@ impl<'a> AotCompiler<'a> {
         let vals = self.eval_args(builder, state, args)?;
         self.emit_fail_loc(builder, state)?;
         let zero = builder.ins().iconst(types::I64, 0);
+        let owned_drop = match recv_ty {
+            Type::Array(t) | Type::List(t) | Type::ReadOnlyList(t) => owned_sum_drop(t),
+            _ => None,
+        };
         match name {
             "Join" if matches!(recv_ty, Type::Array(t) | Type::List(t) | Type::ReadOnlyList(t) if **t == Type::Str) => self
                 .call_runtime(builder, self.runtime.list_join, &[receiver, vals[0]])
@@ -5886,12 +5905,20 @@ impl<'a> AotCompiler<'a> {
                 .ok_or_else(|| "AOT list_len returned no value".to_string()),
             "Push" | "Add" => {
                 let ty = self.expr_type(args[0].id)?;
-                let slot = self.slot_from_value(builder, vals[0], &ty);
+                let value = match owned_drop {
+                    Some(drop) => self.own_result(builder, &args[0], vals[0], drop)?,
+                    None => vals[0],
+                };
+                let slot = self.slot_from_value(builder, value, &ty);
                 self.call_runtime(builder, self.runtime.list_push, &[receiver, slot]);
                 Ok(zero)
             }
             "AddRange" => {
-                self.call_runtime(builder, self.runtime.list_add_range, &[receiver, vals[0]]);
+                if owned_drop.is_some() {
+                    self.emit_owned_sum_add_range(builder, receiver, vals[0])?;
+                } else {
+                    self.call_runtime(builder, self.runtime.list_add_range, &[receiver, vals[0]]);
+                }
                 Ok(zero)
             }
             "Swap" => {
@@ -5907,12 +5934,24 @@ impl<'a> AotCompiler<'a> {
                     Type::Array(t) | Type::List(t) | Type::ReadOnlyList(t) => (**t).clone(),
                     other => return Err(format!("AOT invalid sequence receiver `{other}`")),
                 };
-                let slot = self.slot_from_value(builder, vals[0], &ty);
-                self.call_runtime(builder, self.runtime.list_fill, &[receiver, slot]);
+                let value = match owned_drop {
+                    Some(drop) => self.own_result(builder, &args[0], vals[0], drop)?,
+                    None => vals[0],
+                };
+                if let Some(drop) = owned_drop {
+                    self.emit_owned_sum_fill(builder, receiver, value, drop)?;
+                } else {
+                    let slot = self.slot_from_value(builder, value, &ty);
+                    self.call_runtime(builder, self.runtime.list_fill, &[receiver, slot]);
+                }
                 Ok(zero)
             }
             "Truncate" => {
-                self.call_runtime(builder, self.runtime.list_truncate, &[receiver, vals[0]]);
+                if let Some(drop) = owned_drop {
+                    self.emit_owned_sum_truncate(builder, receiver, vals[0], drop)?;
+                } else {
+                    self.call_runtime(builder, self.runtime.list_truncate, &[receiver, vals[0]]);
+                }
                 Ok(zero)
             }
             "IsEmpty" => self
@@ -5928,7 +5967,10 @@ impl<'a> AotCompiler<'a> {
                     _ => self.call_runtime(builder, self.runtime.list_last, &[receiver]),
                 }
                 .ok_or_else(|| format!("AOT List.{name} returned no value"))?;
-                Ok(self.value_from_slot(builder, slot, &inner))
+                let value = self.value_from_slot(builder, slot, &inner);
+                Ok(if owned_drop.is_some() {
+                    self.own(builder, 240, value, None)
+                } else { value })
             }
             "IndexOf" | "CountOf" | "RemoveValue" => {
                 let ty = match recv_ty {
@@ -5966,11 +6008,20 @@ impl<'a> AotCompiler<'a> {
                     "Remove" | "RemoveAt" => self.call_runtime(builder, self.runtime.list_remove, &[receiver, vals[0]]),
                     _ => self.call_runtime(builder, self.runtime.list_get, &[receiver, vals[0]]),
                 }.ok_or_else(|| format!("AOT List.{name} returned no value"))?;
-                Ok(self.value_from_slot(builder, slot, &inner))
+                let value = self.value_from_slot(builder, slot, &inner);
+                // Get returns a borrowed slot; transfer an owning copy so an
+                // overwrite of the list slot cannot invalidate the reader.
+                Ok(if name == "Get" && owned_drop.is_some() {
+                    self.own(builder, 240, value, None)
+                } else { value })
             }
             "Set" => {
                 let ty = self.expr_type(args[1].id)?;
-                let slot = self.slot_from_value(builder, vals[1], &ty);
+                let value = match owned_drop {
+                    Some(drop) => self.own_result(builder, &args[1], vals[1], drop)?,
+                    None => vals[1],
+                };
+                let slot = self.slot_from_value(builder, value, &ty);
                 let previous = self.call_runtime(builder, self.runtime.list_set, &[receiver, vals[0], slot]);
                 if let Type::Array(element) | Type::List(element) = recv_ty {
                     if let Some(drop) = drop_op(element) {
@@ -5983,7 +6034,11 @@ impl<'a> AotCompiler<'a> {
             }
             "Insert" => {
                 let ty = self.expr_type(args[1].id)?;
-                let slot = self.slot_from_value(builder, vals[1], &ty);
+                let value = match owned_drop {
+                    Some(drop) => self.own_result(builder, &args[1], vals[1], drop)?,
+                    None => vals[1],
+                };
+                let slot = self.slot_from_value(builder, value, &ty);
                 self.call_runtime(builder, self.runtime.list_insert, &[receiver, vals[0], slot]);
                 Ok(zero)
             }
@@ -6009,11 +6064,133 @@ impl<'a> AotCompiler<'a> {
                     .ok_or_else(|| "AOT list_contains returned no value".to_string())
             }
             "Clear" => {
-                self.call_runtime(builder, self.runtime.list_clear, &[receiver]);
+                if let Some(drop) = owned_drop {
+                    self.emit_owned_sum_clear(builder, receiver, drop)?;
+                } else {
+                    self.call_runtime(builder, self.runtime.list_clear, &[receiver]);
+                }
                 Ok(zero)
             }
             other => Err(format!("AOT does not support `List.{}` yet", other)),
         }
+    }
+
+    fn emit_owned_sum_clear(
+        &mut self,
+        builder: &mut FunctionBuilder,
+        receiver: Value,
+        drop: i64,
+    ) -> Result<(), String> {
+        let header = builder.create_block();
+        let body = builder.create_block();
+        let done = builder.create_block();
+        builder.ins().jump(header, &[]);
+        builder.switch_to_block(header);
+        let len = self.call_runtime(builder, self.runtime.list_len, &[receiver])
+            .ok_or("AOT list_len returned no length")?;
+        let empty = builder.ins().icmp_imm_s(IntCC::SignedLessThanOrEqual, len, 0);
+        builder.ins().brif(empty, done, &[], body, &[]);
+        builder.switch_to_block(body);
+        let slot = self.call_runtime(builder, self.runtime.list_pop, &[receiver])
+            .ok_or("AOT list_pop returned no slot")?;
+        self.own(builder, drop, slot, None);
+        builder.ins().jump(header, &[]);
+        builder.switch_to_block(done);
+        Ok(())
+    }
+
+    fn emit_owned_sum_truncate(
+        &mut self,
+        builder: &mut FunctionBuilder,
+        receiver: Value,
+        keep_arg: Value,
+        drop: i64,
+    ) -> Result<(), String> {
+        let zero = builder.ins().iconst(types::I64, 0);
+        let len = self.call_runtime(builder, self.runtime.list_len, &[receiver])
+            .ok_or("AOT list_len returned no length")?;
+        let negative = builder.ins().icmp_imm_s(IntCC::SignedLessThan, keep_arg, 0);
+        let nonnegative = builder.ins().select(negative, zero, keep_arg);
+        let oversized = builder.ins().icmp(IntCC::SignedGreaterThan, nonnegative, len);
+        let keep = builder.ins().select(oversized, len, nonnegative);
+        let header = builder.create_block();
+        let body = builder.create_block();
+        let done = builder.create_block();
+        builder.ins().jump(header, &[]);
+        builder.switch_to_block(header);
+        let current = self.call_runtime(builder, self.runtime.list_len, &[receiver])
+            .ok_or("AOT list_len returned no length")?;
+        let within = builder.ins().icmp(IntCC::SignedLessThanOrEqual, current, keep);
+        builder.ins().brif(within, done, &[], body, &[]);
+        builder.switch_to_block(body);
+        let slot = self.call_runtime(builder, self.runtime.list_pop, &[receiver])
+            .ok_or("AOT list_pop returned no slot")?;
+        self.own(builder, drop, slot, None);
+        builder.ins().jump(header, &[]);
+        builder.switch_to_block(done);
+        Ok(())
+    }
+
+    fn emit_owned_sum_fill(
+        &mut self,
+        builder: &mut FunctionBuilder,
+        receiver: Value,
+        owned: Value,
+        drop: i64,
+    ) -> Result<(), String> {
+        let len = self.call_runtime(builder, self.runtime.list_len, &[receiver])
+            .ok_or("AOT list_len returned no length")?;
+        let header = builder.create_block();
+        let body = builder.create_block();
+        let done = builder.create_block();
+        builder.append_block_param(header, types::I64);
+        let zero = builder.ins().iconst(types::I64, 0);
+        builder.ins().jump(header, &[BlockArg::Value(zero)]);
+        builder.switch_to_block(header);
+        let index = builder.block_params(header)[0];
+        let finished = builder.ins().icmp(IntCC::SignedGreaterThanOrEqual, index, len);
+        builder.ins().brif(finished, done, &[], body, &[]);
+        builder.switch_to_block(body);
+        let retained = self.own(builder, 240, owned, None);
+        let previous = self.call_runtime(builder, self.runtime.list_set, &[receiver, index, retained])
+            .ok_or("AOT list_set returned no previous slot")?;
+        self.own(builder, drop, previous, None);
+        let next = builder.ins().iadd_imm_s(index, 1);
+        builder.ins().jump(header, &[BlockArg::Value(next)]);
+        builder.switch_to_block(done);
+        // The incoming owned strong reference is consumed after all copies
+        // have been retained into the existing slots.
+        self.own(builder, drop, owned, None);
+        Ok(())
+    }
+
+    fn emit_owned_sum_add_range(
+        &mut self,
+        builder: &mut FunctionBuilder,
+        receiver: Value,
+        other: Value,
+    ) -> Result<(), String> {
+        let len = self.call_runtime(builder, self.runtime.list_len, &[other])
+            .ok_or("AOT list_len returned no length")?;
+        let header = builder.create_block();
+        let body = builder.create_block();
+        let done = builder.create_block();
+        builder.append_block_param(header, types::I64);
+        let zero = builder.ins().iconst(types::I64, 0);
+        builder.ins().jump(header, &[BlockArg::Value(zero)]);
+        builder.switch_to_block(header);
+        let index = builder.block_params(header)[0];
+        let finished = builder.ins().icmp(IntCC::SignedGreaterThanOrEqual, index, len);
+        builder.ins().brif(finished, done, &[], body, &[]);
+        builder.switch_to_block(body);
+        let slot = self.call_runtime(builder, self.runtime.list_get, &[other, index])
+            .ok_or("AOT list_get returned no slot")?;
+        let retained = self.own(builder, 240, slot, None);
+        self.call_runtime(builder, self.runtime.list_push, &[receiver, retained]);
+        let next = builder.ins().iadd_imm_s(index, 1);
+        builder.ins().jump(header, &[BlockArg::Value(next)]);
+        builder.switch_to_block(done);
+        Ok(())
     }
 
     fn sequence_contains(

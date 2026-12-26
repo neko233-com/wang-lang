@@ -29,6 +29,9 @@ use crate::hybrid::bytecode::{
     BUILTIN_SEQ_GET_BOOL, BUILTIN_SEQ_GET_F64, BUILTIN_SEQ_GET_I32, BUILTIN_SEQ_GET_I64,
     BUILTIN_SEQ_GET_REF, BUILTIN_SEQ_JOIN_REF, BUILTIN_SEQ_POP_BOOL, BUILTIN_SEQ_POP_F64,
     BUILTIN_SEQ_POP_I32, BUILTIN_SEQ_POP_I64, BUILTIN_SEQ_POP_REF, BUILTIN_SEQ_PUSH_BOOL,
+    BUILTIN_SEQ_SUM_REMOVE_AT, BUILTIN_SEQ_SUM_ADD_RANGE, BUILTIN_SEQ_SUM_FILL,
+    BUILTIN_SEQ_SUM_TRUNCATE, BUILTIN_SEQ_SUM_SWAP, BUILTIN_SEQ_SUM_REVERSE,
+    BUILTIN_SEQ_SUM_LAST,
     BUILTIN_SEQ_PUSH_F64, BUILTIN_SEQ_PUSH_I32, BUILTIN_SEQ_PUSH_I64, BUILTIN_SEQ_PUSH_REF,
     BUILTIN_SEQ_SET_BOOL, BUILTIN_SEQ_SET_F64, BUILTIN_SEQ_SET_I32, BUILTIN_SEQ_SET_I64,
     BUILTIN_SEQ_SET_REF, BUILTIN_SET_ADD_REF, BUILTIN_SET_HAS_REF, BUILTIN_SET_NEW,
@@ -5432,6 +5435,122 @@ impl VmHost for HybridHost<'_> {
                     }
                 };
                 Ok(BcValue::I64(i64::from(empty)))
+            }
+            BUILTIN_SEQ_SUM_REMOVE_AT => {
+                let coll = ref_arg(handles, 0)?;
+                let index = int_arg(1)?;
+                let item = match &coll {
+                    HostValue::Array(items) | HostValue::List(items) => {
+                        let mut items = items.borrow_mut();
+                        if index < 0 || index as usize >= items.len() {
+                            return Err(VmError::Native(format!(
+                                "WBC builtin {builtin} remove index out of bounds (length {})",
+                                items.len()
+                            )));
+                        }
+                        items.remove(index as usize)
+                    }
+                    _ => return Err(VmError::Native(format!(
+                        "WBC builtin {builtin} arg 0: expected array/list"
+                    ))),
+                };
+                Ok(ret_value(handles, item))
+            }
+            BUILTIN_SEQ_SUM_ADD_RANGE => {
+                let coll = ref_arg(handles, 0)?;
+                let other = ref_arg(handles, 1)?;
+                let copied = match &other {
+                    HostValue::Array(items) | HostValue::List(items) => items.borrow().clone(),
+                    _ => return Err(VmError::Native(format!(
+                        "WBC builtin {builtin} arg 1: expected array/list"
+                    ))),
+                };
+                match &coll {
+                    HostValue::Array(items) | HostValue::List(items) => {
+                        items.borrow_mut().extend(copied);
+                    }
+                    _ => return Err(VmError::Native(format!(
+                        "WBC builtin {builtin} arg 0: expected array/list"
+                    ))),
+                }
+                Ok(BcValue::I64(0))
+            }
+            BUILTIN_SEQ_SUM_FILL => {
+                let coll = ref_arg(handles, 0)?;
+                let value = ref_arg(handles, 1)?;
+                match &coll {
+                    HostValue::Array(items) | HostValue::List(items) => {
+                        for slot in items.borrow_mut().iter_mut() {
+                            *slot = value.clone();
+                        }
+                    }
+                    _ => return Err(VmError::Native(format!(
+                        "WBC builtin {builtin} arg 0: expected array/list"
+                    ))),
+                }
+                Ok(BcValue::I64(0))
+            }
+            BUILTIN_SEQ_SUM_TRUNCATE => {
+                let coll = ref_arg(handles, 0)?;
+                let n = int_arg(1)?;
+                match &coll {
+                    HostValue::Array(items) | HostValue::List(items) => {
+                        let mut items = items.borrow_mut();
+                        let keep = n.max(0) as usize;
+                        if keep < items.len() {
+                            items.truncate(keep);
+                        }
+                    }
+                    _ => return Err(VmError::Native(format!(
+                        "WBC builtin {builtin} arg 0: expected array/list"
+                    ))),
+                }
+                Ok(BcValue::I64(0))
+            }
+            BUILTIN_SEQ_SUM_SWAP => {
+                let coll = ref_arg(handles, 0)?;
+                let left = int_arg(1)?;
+                let right = int_arg(2)?;
+                match &coll {
+                    HostValue::Array(items) | HostValue::List(items) => {
+                        let mut items = items.borrow_mut();
+                        if left < 0 || right < 0
+                            || left as usize >= items.len() || right as usize >= items.len()
+                        {
+                            return Err(VmError::Native(format!(
+                                "WBC builtin {builtin} swap index out of bounds (length {})",
+                                items.len()
+                            )));
+                        }
+                        items.swap(left as usize, right as usize);
+                    }
+                    _ => return Err(VmError::Native(format!(
+                        "WBC builtin {builtin} arg 0: expected array/list"
+                    ))),
+                }
+                Ok(BcValue::I64(0))
+            }
+            BUILTIN_SEQ_SUM_REVERSE => {
+                let coll = ref_arg(handles, 0)?;
+                match &coll {
+                    HostValue::Array(items) | HostValue::List(items) => items.borrow_mut().reverse(),
+                    _ => return Err(VmError::Native(format!(
+                        "WBC builtin {builtin} arg 0: expected array/list"
+                    ))),
+                }
+                Ok(BcValue::I64(0))
+            }
+            BUILTIN_SEQ_SUM_LAST => {
+                let coll = ref_arg(handles, 0)?;
+                let item = match &coll {
+                    HostValue::Array(items) | HostValue::List(items) => {
+                        items.borrow().last().cloned()
+                    }
+                    _ => return Err(VmError::Native(format!(
+                        "WBC builtin {builtin} arg 0: expected array/list"
+                    ))),
+                }.ok_or_else(|| VmError::Native("Last on an empty list".into()))?;
+                Ok(ret_value(handles, item))
             }
             BUILTIN_IO_READ_LINE => Ok(ret_str(
                 handles,
