@@ -1824,6 +1824,69 @@ impl Lower<'_> {
         Some(dst)
     }
 
+    fn lower_option_ok_or(
+        &mut self,
+        expr: &Expr,
+        dst: Reg,
+        input: InlineSum,
+        output: InlineSum,
+    ) -> Option<Reg> {
+        let ExprKind::Call { args, .. } = &expr.kind else {
+            return None;
+        };
+        let [receiver, error] = args.as_slice() else {
+            return None;
+        };
+        let subject = self.expr(receiver)?;
+        let error_reg = self.expr(error)?;
+        if self.kinds[subject.index()] != Kind::InlineSum {
+            return None;
+        }
+        let expected_err = Kind::of(&output.payload(InlineVariant::Err)?.ty())?;
+        let error_reg = self.coerce_kind(error_reg, expected_err)?;
+        let test = self.reg(Kind::Bool)?;
+        self.emit(Op::InlineSumVariant {
+            dst: test,
+            input: subject,
+            variant: InlineVariant::Some,
+            layout: input,
+            span: expr.span,
+        })?;
+        let error_jump = self.emit(Op::If {
+            input: test,
+            equals: false,
+            target: usize::MAX,
+        })?;
+        let payload = self.inline_extract(subject, input, InlineVariant::Some, expr.span)?;
+        let expected_ok = Kind::of(&output.payload(InlineVariant::Ok)?.ty())?;
+        let payload = self.coerce_kind(payload, expected_ok)?;
+        let ok_packed = self.reg(Kind::InlineSum)?;
+        self.emit(Op::InlineSumPack {
+            dst: ok_packed,
+            variant: InlineVariant::Ok,
+            layout: output,
+            input: Some(payload),
+            span: expr.span,
+        })?;
+        let ok_packed = self.coerce_kind(ok_packed, Kind::InlineSum)?;
+        self.emit(Op::Copy(dst, ok_packed))?;
+        let join = self.emit(Op::Jump(usize::MAX))?;
+
+        self.patch(error_jump);
+        let err_packed = self.reg(Kind::InlineSum)?;
+        self.emit(Op::InlineSumPack {
+            dst: err_packed,
+            variant: InlineVariant::Err,
+            layout: output,
+            input: Some(error_reg),
+            span: expr.span,
+        })?;
+        let err_packed = self.coerce_kind(err_packed, Kind::InlineSum)?;
+        self.emit(Op::Copy(dst, err_packed))?;
+        self.patch(join);
+        Some(dst)
+    }
+
     fn match_inline_sum(&mut self, plan: MatchPlan<'_>, dst: Reg) -> Option<Reg> {
         let subject_ty = self.project.types.get(plan.subject.id as usize)?.clone();
         let layout = match &subject_ty {
@@ -2956,6 +3019,9 @@ impl Lower<'_> {
                     *callback_module,
                     callback_name,
                 );
+            }
+            Res::OptionOkOr { input, output } => {
+                return self.lower_option_ok_or(expr, dst, *input, *output);
             }
             Res::PayloadConstructor(case) if kind == Kind::PayloadEnum => {
                 let ExprKind::Call { args, .. } = &expr.kind else {

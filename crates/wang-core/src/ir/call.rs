@@ -34,6 +34,10 @@ pub enum CallTarget<'a> {
         callback_module: usize,
         callback_name: &'a str,
     },
+    OptionOkOr {
+        input: InlineSum,
+        output: InlineSum,
+    },
     IntegerShift(IntegerShift),
     Fma32,
     Simd(SimdOp),
@@ -116,6 +120,10 @@ impl<'a> Call<'a> {
                     name, input: *input, output: *output,
                     callback_module: *callback_module, callback_name,
                 },
+            Res::OptionOkOr { input, output } => CallTarget::OptionOkOr {
+                input: *input,
+                output: *output,
+            },
             Res::IntegerShift { op } if op.binds(source, args) => CallTarget::IntegerShift(*op),
             Res::Fma32 { op } if op.binds(source, args) => CallTarget::Fma32,
             Res::Simd { op } => CallTarget::Simd(*op),
@@ -170,6 +178,7 @@ impl<'a> Call<'a> {
             | CallTarget::InterfaceMethod { receiver, .. } => Some(receiver),
             CallTarget::Function { .. } | CallTarget::Builtin(_)
             | CallTarget::ResultCombinator { .. } | CallTarget::OptionCombinator { .. }
+            | CallTarget::OptionOkOr { .. }
             | CallTarget::IntegerShift(_) | CallTarget::Fma32
             | CallTarget::Simd(_) | CallTarget::InlineSum { .. } | CallTarget::PayloadCase(_)
             | CallTarget::ReadWindow { .. } | CallTarget::WriteWindow { .. } => None,

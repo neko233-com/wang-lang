@@ -606,7 +606,7 @@ impl<'a, 'm> Scan<'a, 'm> {
             | CallTarget::OptionCombinator { callback_module, callback_name, .. } => {
                 self.project.functions.get(&format!("m{callback_module}::{callback_name}"))
             }
-            CallTarget::Builtin(_) | CallTarget::BuiltinMethod { .. }
+            CallTarget::Builtin(_) | CallTarget::BuiltinMethod { .. } | CallTarget::OptionOkOr { .. }
             | CallTarget::IntegerShift(_) | CallTarget::Fma32 | CallTarget::Simd(_)
             | CallTarget::InlineSum { .. } | CallTarget::PayloadCase(_) => return CallEffect::NoInvoke,
         };

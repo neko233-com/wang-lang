@@ -4665,6 +4665,60 @@ impl<'a> AotCompiler<'a> {
         let plan = self.call_plan(call_expr)?;
         let args = plan.arguments();
         match plan.target {
+            CallTarget::OptionOkOr { input, output } => {
+                use wang_core::types::{InlineSum, InlineVariant};
+                let [receiver, error] = args else {
+                    return Err("AOT Option.OkOr expects two operands".into());
+                };
+                if !matches!(input, InlineSum::Option(_))
+                    || !matches!(output, InlineSum::Result(..))
+                    || input.has_owned_payload()
+                    || output.has_owned_payload()
+                {
+                    return Err("AOT Option.OkOr requires scalar Option input and scalar Result output".into());
+                }
+                let rty = self.expr_type(receiver.id)?;
+                let raw = self.expr(builder, state, receiver)?;
+                let error_value = self.expr(builder, state, error)?;
+                let release_raw = state.temps.contains(&raw);
+                let release_error = state.temps.contains(&error_value);
+                let out_ty = self
+                    .register_type(&Type::InlineSum(output))?
+                    .ok_or("AOT Option.OkOr has no output register")?;
+                let is_some = inline_sum::is_variant(builder, input, raw, InlineVariant::Some);
+                let some_block = builder.create_block();
+                let none_block = builder.create_block();
+                let done = builder.create_block();
+                builder.append_block_param(done, out_ty.ir());
+                builder.ins().brif(is_some, some_block, &[], none_block, &[]);
+
+                builder.switch_to_block(some_block);
+                let (payload, _) =
+                    inline_sum::payload(builder, input, raw, InlineVariant::Some)?;
+                let ok = inline_sum::pack(builder, output, InlineVariant::Ok, Some(payload))?;
+                let ok = self.coerce_sig_arg(builder, ok, out_ty.ir());
+                builder.ins().jump(done, &[BlockArg::Value(ok)]);
+
+                builder.switch_to_block(none_block);
+                let err = inline_sum::pack(
+                    builder,
+                    output,
+                    InlineVariant::Err,
+                    Some(error_value),
+                )?;
+                let err = self.coerce_sig_arg(builder, err, out_ty.ir());
+                builder.ins().jump(done, &[BlockArg::Value(err)]);
+
+                builder.switch_to_block(done);
+                let result = builder.block_params(done)[0];
+                if release_raw {
+                    self.own(builder, drop_op(&rty).unwrap_or(0), raw, None);
+                }
+                if release_error {
+                    self.free_rt(builder, error_value);
+                }
+                Ok(result)
+            }
             CallTarget::OptionCombinator { name, input, output, .. } => {
                 use wang_core::types::InlineVariant;
                 let [receiver, callback] = args else {
@@ -8371,7 +8425,8 @@ fn collect_calls_expr(expr: &Expr, program: &CheckedProject, calls: &mut BTreeSe
                     }
                 }
                 CallTarget::Builtin(_) | CallTarget::ResultCombinator { .. }
-                | CallTarget::OptionCombinator { .. } | CallTarget::BuiltinMethod { .. }
+                | CallTarget::OptionCombinator { .. } | CallTarget::OptionOkOr { .. }
+                | CallTarget::BuiltinMethod { .. }
                 | CallTarget::IntegerShift(_) | CallTarget::Fma32
                 | CallTarget::Simd(_) | CallTarget::InlineSum { .. } | CallTarget::PayloadCase(_) => {}
             }

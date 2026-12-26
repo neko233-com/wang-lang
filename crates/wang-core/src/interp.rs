@@ -3983,6 +3983,29 @@ impl<H: Host> Vm<H> {
                 let values = self.eval_args(module, scopes, atomic.operands())?;
                 crate::builtins::call_checked_ordered_atomic(self, atomic.op(), &values, module, span)
             }
+            CallTarget::OptionOkOr { input, output } => {
+                let input = input;
+                let output = output;
+                let [receiver, error] = plan.arguments() else {
+                    return Err(RuntimeError::new(module, span, "invalid Option.OkOr operands"));
+                };
+                let value = self.eval(module, scopes, receiver)?;
+                let error_value = self.eval(module, scopes, error)?;
+                if value.inline_layout() != Some(input) {
+                    return Err(RuntimeError::new(module, span, "Option.OkOr input layout mismatch"));
+                }
+                let variant = value.inline_variant()
+                    .ok_or_else(|| RuntimeError::new(module, span, "Option.OkOr expects an Option"))?;
+                if variant == crate::types::InlineVariant::Some {
+                    let payload = value.inline_payload()
+                        .ok_or_else(|| RuntimeError::new(module, span, "Option.OkOr Some payload missing"))?;
+                    Value::sum_value(output, crate::types::InlineVariant::Ok, Some(&payload))
+                        .ok_or_else(|| RuntimeError::new(module, span, "Option.OkOr Ok output layout mismatch"))
+                } else {
+                    Value::sum_value(output, crate::types::InlineVariant::Err, Some(&error_value))
+                        .ok_or_else(|| RuntimeError::new(module, span, "Option.OkOr Error output layout mismatch"))
+                }
+            }
             CallTarget::OptionCombinator { name, input, output, callback_module, callback_name } => {
                 let name = name;
                 let input = input;

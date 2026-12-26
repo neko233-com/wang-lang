@@ -327,9 +327,8 @@ impl<'p> Pass<'p> {
             CallTarget::Function { is_extern: true, .. } | CallTarget::UserMethod { .. }
             | CallTarget::InterfaceMethod { .. } | CallTarget::ReadWindow { .. }
             | CallTarget::WriteWindow { .. } | CallTarget::Fma32
-            | CallTarget::ResultCombinator { .. } | CallTarget::OptionCombinator { .. } => {
-                Err(Declined::Opaque)
-            }
+            | CallTarget::ResultCombinator { .. } | CallTarget::OptionCombinator { .. }
+            | CallTarget::OptionOkOr { .. } => Err(Declined::Opaque),
         }
     }
 

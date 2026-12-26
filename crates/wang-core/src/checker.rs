@@ -320,6 +320,10 @@ pub enum Res {
         callback_module: usize,
         callback_name: String,
     },
+    OptionOkOr {
+        input: crate::types::InlineSum,
+        output: crate::types::InlineSum,
+    },
     Compute { op: crate::ir::Compute },
     IntegerShift { op: IntegerShift },
     Fma32 { op: Fma32 },
@@ -3705,8 +3709,8 @@ impl Checker {
                 let result_combinator = matches!(self.resolutions.get(e.id as usize),
                         Some(Res::Builtin { name }) if matches!(name.as_str(),
                             "Result.IsOk" | "Result.IsErr" | "Result.UnwrapOr" | "Result.ErrorOr" | "Result.ToOption"
-                            | "Option.IsSome" | "Option.IsNone" | "Option.UnwrapOr"))
-                    || matches!(self.resolutions.get(e.id as usize), Some(Res::ResultCombinator { .. } | Res::OptionCombinator { .. }));
+                            | "Option.IsSome" | "Option.IsNone" | "Option.UnwrapOr" | "Option.OkOr"))
+                    || matches!(self.resolutions.get(e.id as usize), Some(Res::ResultCombinator { .. } | Res::OptionCombinator { .. } | Res::OptionOkOr { .. }));
                 if !direct_wang && !result_combinator {
                     if let Some(family) = self.sum_argument(args) {
                         return self.reject_sum(module, e.span, family, "erased, indirect, builtin or method arguments");
@@ -5922,6 +5926,7 @@ impl Checker {
         }
         let mut result_combinator: Option<Res> = None;
         let mut option_combinator: Option<Res> = None;
+        let mut option_ok_or: Option<Res> = None;
         let ret = match name {
             "Io.Print" | "Io.Println" | "Io.Eprintln" => {
                 if args.len() != 1 {
@@ -7254,6 +7259,39 @@ impl Checker {
                         let ft = self.check_expr(fallback, Some(&payload.ty()));
                         if ft.is_error() { Type::Error } else { payload.ty() }
                     }
+                    "Option.OkOr" => {
+                        let [o, error] = args else {
+                            self.error(module, span, format!("`{name}` expects two arguments"));
+                            for arg in args { self.check_expr(arg, None); }
+                            return Some(Type::Error);
+                        };
+                        let ot = self.check_expr(o, None);
+                        let Type::InlineSum(input @ InlineSum::Option(okp)) = ot else {
+                            if !ot.is_error() {
+                                self.error(module, o.span, format!(
+                                    "`{name}` expects a scalar Option operand, found `{ot}`"
+                                ));
+                            }
+                            return Some(Type::Error);
+                        };
+                        let et = self.check_expr(error, None);
+                        if et.is_error() { return Some(Type::Error); }
+                        let et = settle_literal(et);
+                        let Some(output) = InlineSum::from_result_types(&okp.ty(), &et)
+                            .filter(|output| !output.has_owned_payload())
+                        else {
+                            self.error_code(module, error.span, "E_OPTION_OK_OR_PAYLOAD",
+                                format!("`{name}` requires a supported scalar Ok payload and scalar error payload, found `{et}`"));
+                            return Some(Type::Error);
+                        };
+                        if !matches!(et, Type::Bool | Type::Int(_) | Type::UInt(_) | Type::Float(_)) {
+                            self.error_code(module, error.span, "E_OPTION_OK_OR_PAYLOAD",
+                                format!("`{name}` error payload must be a supported scalar, found `{et}`"));
+                            return Some(Type::Error);
+                        }
+                        option_ok_or = Some(Res::OptionOkOr { input, output });
+                        Type::InlineSum(output)
+                    }
                     "Option.Map" | "Option.AndThen" | "Option.OrElse" | "Option.Filter" => {
                         let [o, callback] = args else {
                             self.error(module, span, format!("`{name}` expects two arguments"));
@@ -7370,7 +7408,7 @@ impl Checker {
         {
             self.error(module, span, format!("`{name}` cannot accept SIMD vector arguments (`int32x4` or `float32x4`)"));
         }
-        if let Some(res) = result_combinator.or(option_combinator) {
+        if let Some(res) = result_combinator.or(option_combinator).or(option_ok_or) {
             self.set_res(id, res);
         } else {
             self.set_res(id, Res::Builtin { name: name.to_owned() });

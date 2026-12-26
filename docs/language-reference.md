@@ -908,6 +908,7 @@ let fallback = Option.OrElse(Option.None(), default_option); // fn default_optio
 - `Option.AndThen(value, callback)` 仅在 `Some` 时调用一个具名函数引用，回调返回新的标量 `Option`，`None` 原样短路。
 - `Option.OrElse(value, callback)` 在 `Some` 时原样返回可选值；`None` 时才调用无参具名函数引用以产生同布局 `Option`。
 - `Option.Filter(value, callback)` 仅在 `Some` 时调用一个接收标量载荷、返回 `bool` 的具名函数引用；谓词为真保留原 `Some`（同一载荷），为假返回 `None`，输入为 `None` 时不调用回调。
+- `Option.OkOr(value, error)` 把 `Some(payload)` 转为 `Result.Ok(payload)`、`None` 转为 `Result.Error(error)`；两实参按 receiver 后 error 的顺序各 eager 求值一次。仅支持受支持的标量 Ok/Err 组合（如 `int8`/`int32`/`int64`/`float32` 可作 Ok 且错误为标量；`float64` Ok、`string`/`bytes` 错误仍拒绝）。
 
 回调只接受具名同步函数引用，不接受匿名闭包或动态函数值；载荷仍限制为受支持标量，不接受 `string`、`bytes`、容器、引用、泛型或任务载荷。组合子在 VM、WBC 与 native AOT 走同一份受检 IR，不增加堆包装；非法操作数、错误参数个数、非 `Option` 回调返回或布局不一致在检查期拒绝。见[组合子回归](../tests/OptionCombinators.test.wang)与[检查期正反例](../crates/wang-core/tests/option_combinators.rs)。
 
