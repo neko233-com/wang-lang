@@ -76,7 +76,7 @@ fn invalid_option_operands_and_callbacks_are_rejected_at_check_time() {
         ),
         (
             "fn inc(v: int32) -> int32 { return v + 1; } fn main() { let x = Option.AndThen(Option.Some(1), inc); }",
-            "must return a scalar Option",
+            "must return an Option",
         ),
         (
             "fn inc(v: int32) -> int32 { return v + 1; } fn main() { let x = Option.Filter(Option.Some(1), inc); }",
@@ -91,8 +91,24 @@ fn invalid_option_operands_and_callbacks_are_rejected_at_check_time() {
             "input Option layout",
         ),
         (
-            "fn f(v: string) -> bool { return v.Len() > 0; } fn main() { let o: Option<string> = Option.Some(\"x\"); let r = Option.Filter(o, f); }",
-            "requires scalar Option payloads",
+            "fn f(v: string) -> int32 { return v.Len(); } fn main() { let o: Option<string> = Option.Some(\"x\"); let r = Option.AndThen(o, f); }",
+            "callback must return an Option",
+        ),
+        (
+            "fn f(v: int32) -> int32 { return v; } fn main() { let o: Option<string> = Option.Some(\"x\"); let r = Option.Map(o, f); }",
+            "one payload value",
+        ),
+        (
+            "fn f(v: string) -> Result<string, int32> { return Result.Ok(v); } fn main() { let o: Option<string> = Option.Some(\"x\"); let r = Option.Map(o, f); }",
+            "callback returns unsupported Option payload",
+        ),
+        (
+            "fn f() -> Option<int32> { return Option.Some(1); } fn main() { let o: Option<string> = Option.None(); let r = Option.OrElse(o, f); }",
+            "input Option layout",
+        ),
+        (
+            "fn f(v: string) -> bool { return v.Len() > 0; } fn main() { let o: int32 = 3; let r = Option.Filter(o, f); }",
+            "expects an Option",
         ),
         (
             "fn main() { let o = Result.ToOption(5); }",
@@ -108,7 +124,7 @@ fn invalid_option_operands_and_callbacks_are_rejected_at_check_time() {
         ),
         (
             "fn main() { let r = Option.OkOr(5, 1); }",
-            "expects a scalar Option",
+            "expects an Option",
         ),
         (
             "fn main() { let x = Option.Unknown(1); }",

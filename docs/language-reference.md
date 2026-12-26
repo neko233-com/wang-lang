@@ -891,9 +891,9 @@ fn label(value: Option<bool>) -> string {
 普通同步的 `Option<float32>` / `Option<float64>` 也可传递采样值；例如物理查询没有采样时返回 `None`，采样结果为零、负零或 NaN 时返回 `Some`。它们分别复用已有 32 位载荷加标签、64 位载荷加独立标签的内部载体，匹配后恢复原宽度和受支持的位表示，不改变 `Math.Float32ToBits` / `Math.Float64ToBits` 的现行 NaN 规范化。两个 `None` 相等，`None` 与 `Some` 不相等；两个 `Some` 按已有浮点相等规则比较（正负零相等，NaN 与自身不相等）。需要明确宽度时，用类型上下文或先生成已标注宽度的浮点值。此切片不拓宽 `Result`、存储、引用权限、泛型擦除、任务或外部 ABI。
 
 唯一引用切片是 `Weak<int64>.Upgrade()` 返回的 `Option<rc<int64>>`，存活与过期必须用 `Some` / `None` 区分；不能恢复为裸句柄。它在 Windows x64 的私有调用槽内复用一次保留的 Rc 句柄，缺失另用空槽，不新增包装分配。它仅用于不可变局部和可证明的直接同步函数；不支持用户构造 `Some`、比较或动态/宿主/跨线程边界。
-owned 载荷切片：`Option<string>` 与 `Option<bytes>` 也可用于局部、普通同步函数参数与返回值。构造、`match`/`IsSome`/`IsNone`/`UnwrapOr` 保留完整字符串或字节内容，空串/零长 bytes 与 `None` 明确区分；VM、WBC 与 native AOT 对拍。支持同布局 `==`/`!=` 整值结构比较（比较内容，不比较句柄地址；VM/WBC/AOT 对拍），但 `Map`/`AndThen`/`OrElse`/`Filter`/`OkOr` 等组合子仍仅标量、类字段、全局、容器、无注解类型擦除、异步/任务及 FFI。`Result.ToOption` 也接受 scalar 或 owned Ok/Err 载荷的 Result，`Ok` 映射为相应 Option，形成与 `Option.OkOr` 的双向转换；owned Result/Option 的整值比较按标签与内容结构比较。
+owned 载荷切片：`Option<string>` 与 `Option<bytes>` 可用于局部、普通同步函数参数与返回值。构造、`match`/`IsSome`/`IsNone`/`UnwrapOr` 保留完整字符串或字节内容，空串/零长 bytes 与 `None` 明确区分；VM、WBC 与 native AOT 对拍。支持同布局 `==`/`!=` 整值结构比较（比较内容，不比较句柄地址；VM/WBC/AOT 对拍）。`Map`/`AndThen`/`OrElse`/`Filter` 与 `OkOr` 接受 owned 载荷与具名同步回调（例如 `Option<string> → Option<string>`、`Option<string> → Option<int32>`、`Option<int32> → Option<string>`、`Option<bytes> → Option<bytes>`）；类字段、全局、容器、无注解类型擦除、异步/任务及 FFI 仍拒绝。`Result.ToOption` 也接受 scalar 或 owned Ok/Err 载荷的 Result，`Ok` 映射为相应 Option，形成与 `Option.OkOr` 的双向转换；owned Result/Option 的整值比较按标签与内容结构比较。
 
-普通同步标量 `Option<P>`（`bool`、定宽有/无符号整数、`float32`/`float64`）现提供不分配堆对象的组合子：
+普通同步 `Option<P>`（标量 `bool`、定宽有/无符号整数、`float32`/`float64`，以及 owned `string`/`bytes`）提供组合子；标量路径不分配堆对象，owned 路径使用既有 boxed carrier：
 
 ```wang
 let present: Option<int32> = Option.Some(41);
@@ -904,14 +904,14 @@ let fallback = Option.OrElse(Option.None(), default_option); // fn default_optio
 ```
 
 - `Option.IsSome(value)` / `Option.IsNone(value)` 返回 `bool`，不调用回调。
-- `Option.UnwrapOr(value, fallback)` 在 `Some` 时返回标量载荷，否则返回同型回退值；回退表达式按普通调用实参规则 eager 求值（先 receiver 后 fallback），不因 `Some` 跳过副作用；需要惰性回退时使用 `Option.OrElse`。
-- `Option.Map(value, callback)` 仅在 `Some` 时调用一个具名同步函数引用，把标量载荷映射为另一种受支持标量并返回同输出载荷的 `Option`；`None` 不调用回调。
-- `Option.AndThen(value, callback)` 仅在 `Some` 时调用一个具名函数引用，回调返回新的标量 `Option`，`None` 原样短路。
-- `Option.OrElse(value, callback)` 在 `Some` 时原样返回可选值；`None` 时才调用无参具名函数引用以产生同布局 `Option`。
-- `Option.Filter(value, callback)` 仅在 `Some` 时调用一个接收标量载荷、返回 `bool` 的具名函数引用；谓词为真保留原 `Some`（同一载荷），为假返回 `None`，输入为 `None` 时不调用回调。
+- `Option.UnwrapOr(value, fallback)` 在 `Some` 时返回载荷（标量或 owned `string`/`bytes`），否则返回同型回退值；回退表达式按普通调用实参规则 eager 求值（先 receiver 后 fallback），不因 `Some` 跳过副作用；需要惰性回退时使用 `Option.OrElse`。
+- `Option.Map(value, callback)` 仅在 `Some` 时调用一个具名同步函数引用，把载荷映射为另一种受支持标量/`string`/`bytes` 并返回对应输出载荷的 `Option`；`None` 不调用回调。
+- `Option.AndThen(value, callback)` 仅在 `Some` 时调用一个具名函数引用，回调返回新的受支持 `Option`（标量或 owned），`None` 原样短路。
+- `Option.OrElse(value, callback)` 在 `Some` 时返回同布局可选值（owned 载荷复制到独立 box）；`None` 时才调用无参具名函数引用以产生同布局 `Option`。
+- `Option.Filter(value, callback)` 仅在 `Some` 时调用一个接收载荷、返回 `bool` 的具名函数引用；谓词为真保留原 `Some`（同一载荷），为假返回 `None`，输入为 `None` 时不调用回调。载荷可为标量或 owned `string`/`bytes`。
 - `Option.OkOr(value, error)` 把 `Some(payload)` 转为 `Result.Ok(payload)`、`None` 转为 `Result.Error(error)`；两实参按 receiver 后 error 的顺序各 eager 求值一次。支持标量/string/bytes Ok 与 Err 组合，至多一个 owned 臂（如 `Option<string>` → `Result<string, int32>`、`Option<int32>` + string 错误 → `Result<int32, string>`；两端均 owned、`Option<float64>` 等不支持组合仍拒绝）。
 
-回调只接受具名同步函数引用，不接受匿名闭包或动态函数值；载荷仍限制为受支持标量，不接受 `string`、`bytes`、容器、引用、泛型或任务载荷。组合子在 VM、WBC 与 native AOT 走同一份受检 IR，不增加堆包装；非法操作数、错误参数个数、非 `Option` 回调返回或布局不一致在检查期拒绝。见[组合子回归](../tests/OptionCombinators.test.wang)与[检查期正反例](../crates/wang-core/tests/option_combinators.rs)。
+回调只接受具名同步函数引用，不接受匿名闭包或动态函数值；载荷支持受支持的标量及 owned `string`/`bytes`，不接受列表/容器、引用、泛型或任务载荷。`Map`/`AndThen` 要求回调返回对应受支持的 `Option` 或载荷，`OrElse` 必须返回与输入相同的 `Option` 布局；字段、全局、容器、无注解类型擦除、异步/任务与 FFI 仍拒绝。组合子在 VM、WBC 与 native AOT 走同一份受检 IR；非法操作数、错误参数个数、非 `Option` 回调返回或布局不一致在检查期拒绝。见[组合子回归](../tests/OptionCombinators.test.wang)、[owned Option 回归](../tests/OptionOwnedPayloads.test.wang)与[检查期正反例](../crates/wang-core/tests/option_combinators.rs)。
 
 ### 7.9 可恢复的标量结果 `Result<Ok, Err>` [partial]
 

@@ -103,6 +103,14 @@ fn owned_option_payloads_roundtrip() {
     let scalar_ok_result = Option.OkOr(scalar_some, "failed");
     Assert(Result.IsOk(scalar_ok_result));
     AssertEq(Result.UnwrapOr(scalar_ok_result, 0), 5);
+    let filtered_long = Option.Filter(Option.Some("abcd"), is_long);
+    AssertEq(Option.UnwrapOr(filtered_long, "none"), "abcd");
+    Assert(Option.IsNone(Option.Filter(Option.Some("ab"), is_long)));
+    let none_text_for_filter: Option<string> = Option.None();
+    Assert(Option.IsNone(Option.Filter(none_text_for_filter, is_long)));
+    let filtered_bytes = Option.Filter(Option.Some(b"xy"), nonempty);
+    AssertEq(Option.UnwrapOr(filtered_bytes, b"").Len(), 2);
+    Assert(Option.IsNone(Option.Filter(Option.Some(b""), nonempty)));
     let bytes_a: Option<bytes> = Option.Some(b"ab");
     let bytes_b: Option<bytes> = Option.Some(b"ab");
     let bytes_c: Option<bytes> = Option.Some(b"ac");
@@ -110,7 +118,147 @@ fn owned_option_payloads_roundtrip() {
     Assert(bytes_a != bytes_c);
 }
 
+var opt_calls: int32 = 0;
+
+fn owned_inc(n: int32) -> int32 {
+    opt_calls += 1;
+    return n + 1;
+}
+
+fn owned_len(text: string) -> int32 {
+    opt_calls += 1;
+    return text.Len();
+}
+
+fn owned_shout(text: string) -> string {
+    opt_calls += 1;
+    return text + "!";
+}
+
+fn owned_bytes_len(data: bytes) -> int32 {
+    opt_calls += 1;
+    return data.Len();
+}
+
+fn owned_same_bytes(data: bytes) -> bytes {
+    opt_calls += 1;
+    return data;
+}
+
+fn owned_tail(text: string) -> Option<string> {
+    opt_calls += 1;
+    if (text.Len() <= 1) {
+        return Option.None();
+    }
+    return Option.Some(text.Substr(1, 1));
+}
+
+fn owned_tail_bytes(data: bytes) -> Option<int32> {
+    opt_calls += 1;
+    if (data.Len() == 0) {
+        return Option.None();
+    }
+    return Option.Some(data.Len());
+}
+
+fn owned_positive_label(n: int32) -> Option<string> {
+    opt_calls += 1;
+    if (n > 0) {
+        return Option.Some("positive");
+    }
+    return Option.None();
+}
+
+fn owned_label(n: int32) -> string {
+    opt_calls += 1;
+    if (n == 7) {
+        return "seven";
+    }
+    return "other";
+}
+
+fn owned_fallback_text() -> Option<string> {
+    opt_calls = opt_calls * 10 + 1;
+    return Option.Some("fallback");
+}
+
+fn owned_fallback_none() -> Option<string> {
+    opt_calls += 1;
+    return Option.None();
+}
+
+fn owned_fallback_bytes() -> Option<bytes> {
+    opt_calls += 1;
+    return Option.Some(b"fb");
+}
+
+@Test
+fn owned_option_combinators_roundtrip() {
+    opt_calls = 0;
+    let mapped_len = Option.Map(Option.Some("hello"), owned_len);
+    AssertEq(Option.UnwrapOr(mapped_len, -1), 5);
+    AssertEq(opt_calls, 1);
+    let absent_text: Option<string> = Option.None();
+    let skipped_map = Option.Map(absent_text, owned_len);
+    Assert(Option.IsNone(skipped_map));
+    AssertEq(opt_calls, 1);
+    let empty_mapped = Option.Map(Option.Some(""), owned_len);
+    Assert(Option.IsSome(empty_mapped));
+    AssertEq(Option.UnwrapOr(empty_mapped, -1), 0);
+    AssertEq(opt_calls, 2);
+    let present_text: Option<string> = Option.Some("keep");
+    let shouted = Option.Map(present_text, owned_shout);
+    AssertEq(Option.UnwrapOr(shouted, "none"), "keep!");
+    let mapped_to_text = Option.Map(Option.Some(7), owned_label);
+    AssertEq(Option.UnwrapOr(mapped_to_text, "none"), "seven");
+    let mapped_bytes = Option.Map(Option.Some(b"xy"), owned_bytes_len);
+    AssertEq(Option.UnwrapOr(mapped_bytes, -1), 2);
+    let copied_bytes = Option.Map(Option.Some(b"xy"), owned_same_bytes);
+    AssertEq(Option.UnwrapOr(copied_bytes, b"z").AsString(), "xy");
+
+    opt_calls = 0;
+    let then_text = Option.AndThen(Option.Some("xy"), owned_tail);
+    AssertEq(Option.UnwrapOr(then_text, "none"), "y");
+    AssertEq(opt_calls, 1);
+    let short_tail = Option.AndThen(Option.Some("x"), owned_tail);
+    Assert(Option.IsNone(short_tail));
+    AssertEq(opt_calls, 2);
+    let absent_then = Option.AndThen(absent_text, owned_tail);
+    Assert(Option.IsNone(absent_then));
+    AssertEq(opt_calls, 2);
+    let scalar_then = Option.AndThen(Option.Some(5), owned_positive_label);
+    AssertEq(Option.UnwrapOr(scalar_then, "none"), "positive");
+    let negative_then = Option.AndThen(Option.Some(-2), owned_positive_label);
+    Assert(Option.IsNone(negative_then));
+    let bytes_then = Option.AndThen(Option.Some(b"abc"), owned_tail_bytes);
+    AssertEq(Option.UnwrapOr(bytes_then, -1), 3);
+    let empty_bytes_then = Option.AndThen(Option.Some(b""), owned_tail_bytes);
+    Assert(Option.IsNone(empty_bytes_then));
+
+    opt_calls = 0;
+    let kept = Option.OrElse(present_text, owned_fallback_text);
+    AssertEq(Option.UnwrapOr(kept, "none"), "keep");
+    AssertEq(opt_calls, 0);
+    let recovered = Option.OrElse(absent_text, owned_fallback_text);
+    AssertEq(Option.UnwrapOr(recovered, "none"), "fallback");
+    AssertEq(opt_calls, 1);
+    let still_none = Option.OrElse(absent_text, owned_fallback_none);
+    Assert(Option.IsNone(still_none));
+    AssertEq(opt_calls, 2);
+    let kept_bytes = Option.OrElse(Option.Some(b"keep"), owned_fallback_bytes);
+    AssertEq(Option.UnwrapOr(kept_bytes, b"").AsString(), "keep");
+    let absent_bytes: Option<bytes> = Option.None();
+    let recovered_bytes = Option.OrElse(absent_bytes, owned_fallback_bytes);
+    AssertEq(Option.UnwrapOr(recovered_bytes, b"").AsString(), "fb");
+    AssertEq(opt_calls, 3);
+}
+
+fn nonempty(value: bytes) -> bool {
+    return value.Len() > 0;
+}
+
 fn main() {
     owned_option_payloads_roundtrip();
+    owned_option_combinators_roundtrip();
     Io.Println("option owned payloads passed");
 }

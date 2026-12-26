@@ -4832,11 +4832,17 @@ impl<'a> AotCompiler<'a> {
                         "AOT callback `{key}` must take {expected_params} and return one value"
                     ));
                 }
+                let owned_input = input.has_owned_payload();
+                let owned_output = output.has_owned_payload();
                 let callee = self.module.declare_func_in_func(callee_id, builder.func);
                 let rty = self.expr_type(receiver.id)?;
                 let raw = self.expr(builder, state, receiver)?;
                 let release_raw = state.temps.contains(&raw);
-                let is_some = inline_sum::is_variant(builder, input, raw, InlineVariant::Some);
+                let is_some = if owned_input {
+                    self.result_matches(builder, input, raw, InlineVariant::Some)?
+                } else {
+                    inline_sum::is_variant(builder, input, raw, InlineVariant::Some)
+                };
                 let some_block = builder.create_block();
                 let none_block = builder.create_block();
                 let done = builder.create_block();
@@ -4845,47 +4851,70 @@ impl<'a> AotCompiler<'a> {
                 builder.append_block_param(done, out_ty.ir());
                 builder.ins().brif(is_some, some_block, &[], none_block, &[]);
 
+                let extract_some = |this: &mut Self, builder: &mut FunctionBuilder| -> Result<Value, String> {
+                    Ok(if owned_input {
+                        this.result_payload_typed(builder, input, raw, InlineVariant::Some)?.0
+                    } else {
+                        inline_sum::payload(builder, input, raw, InlineVariant::Some)?.0
+                    })
+                };
+
                 builder.switch_to_block(some_block);
                 if name == "Option.Filter" {
-                    let (payload, _) =
-                        inline_sum::payload(builder, input, raw, InlineVariant::Some)?;
+                    let payload = extract_some(self, builder)?;
                     let arg = self.coerce_sig_arg(builder, payload, sig.params[0].value_type);
                     let call = builder.ins().call(callee, &[arg]);
                     let keep = self.as_bool(builder, builder.inst_results(call)[0]);
                     let keep_block = builder.create_block();
                     builder.ins().brif(keep, keep_block, &[], none_block, &[]);
                     builder.switch_to_block(keep_block);
-                    let kept = inline_sum::pack(
-                        builder,
-                        output,
-                        InlineVariant::Some,
-                        Some(payload),
-                    )?;
+                    let kept = if owned_output {
+                        self.result_pack(builder, output, InlineVariant::Some, Some(payload))?
+                    } else {
+                        inline_sum::pack(builder, output, InlineVariant::Some, Some(payload))?
+                    };
                     let kept = self.coerce_sig_arg(builder, kept, out_ty.ir());
                     builder.ins().jump(done, &[BlockArg::Value(kept)]);
                     builder.switch_to_block(none_block);
-                    let dropped = inline_sum::pack(builder, output, InlineVariant::None, None)?;
+                    let dropped = if owned_output {
+                        self.result_pack(builder, output, InlineVariant::None, None)?
+                    } else {
+                        inline_sum::pack(builder, output, InlineVariant::None, None)?
+                    };
                     let dropped = self.coerce_sig_arg(builder, dropped, out_ty.ir());
                     builder.ins().jump(done, &[BlockArg::Value(dropped)]);
                 } else {
                     let some_result = match name {
                         "Option.Map" => {
-                            let (payload, _) =
-                                inline_sum::payload(builder, input, raw, InlineVariant::Some)?;
+                            let payload = extract_some(self, builder)?;
                             let arg = self.coerce_sig_arg(builder, payload, sig.params[0].value_type);
                             let call = builder.ins().call(callee, &[arg]);
                             let mapped = builder.inst_results(call)[0];
-                            inline_sum::pack(builder, output, InlineVariant::Some, Some(mapped))?
+                            let packed = if owned_output {
+                                self.result_pack(builder, output, InlineVariant::Some, Some(mapped))?
+                            } else {
+                                inline_sum::pack(builder, output, InlineVariant::Some, Some(mapped))?
+                            };
+                            self.coerce_sig_arg(builder, packed, out_ty.ir())
                         }
                         "Option.AndThen" => {
-                            let (payload, _) =
-                                inline_sum::payload(builder, input, raw, InlineVariant::Some)?;
+                            let payload = extract_some(self, builder)?;
                             let arg = self.coerce_sig_arg(builder, payload, sig.params[0].value_type);
                             let call = builder.ins().call(callee, &[arg]);
                             let mapped = builder.inst_results(call)[0];
                             self.coerce_sig_arg(builder, mapped, out_ty.ir())
                         }
-                        "Option.OrElse" => self.coerce_sig_arg(builder, raw, out_ty.ir()),
+                        "Option.OrElse" => {
+                            if owned_output {
+                                let payload = extract_some(self, builder)?;
+                                let packed = self.result_pack(
+                                    builder, output, InlineVariant::Some, Some(payload),
+                                )?;
+                                self.coerce_sig_arg(builder, packed, out_ty.ir())
+                            } else {
+                                self.coerce_sig_arg(builder, raw, out_ty.ir())
+                            }
+                        }
                         _ => return Err("AOT unknown Option combinator".into()),
                     };
                     builder.ins().jump(done, &[BlockArg::Value(some_result)]);
@@ -4893,7 +4922,12 @@ impl<'a> AotCompiler<'a> {
                     builder.switch_to_block(none_block);
                     let none_result = match name {
                         "Option.Map" | "Option.AndThen" => {
-                            inline_sum::pack(builder, output, InlineVariant::None, None)?
+                            let packed = if owned_output {
+                                self.result_pack(builder, output, InlineVariant::None, None)?
+                            } else {
+                                inline_sum::pack(builder, output, InlineVariant::None, None)?
+                            };
+                            self.coerce_sig_arg(builder, packed, out_ty.ir())
                         }
                         "Option.OrElse" => {
                             let call = builder.ins().call(callee, &[]);

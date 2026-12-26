@@ -7230,7 +7230,7 @@ impl Checker {
                             _ if actual.is_error() => Type::Error,
                             _ => {
                                 self.error(module, o.span, format!(
-                                    "`{name}` expects a scalar Option operand, found `{actual}`"
+                                    "`{name}` expects an Option operand, found `{actual}`"
                                 ));
                                 Type::Error
                             }
@@ -7246,7 +7246,7 @@ impl Checker {
                         let Type::InlineSum(InlineSum::Option(payload)) = ot else {
                             if !ot.is_error() {
                                 self.error(module, o.span, format!(
-                                    "`{name}` expects a scalar Option operand, found `{ot}`"
+                                    "`{name}` expects an Option operand, found `{ot}`"
                                 ));
                             }
                             return Some(Type::Error);
@@ -7264,7 +7264,7 @@ impl Checker {
                         let Type::InlineSum(input @ InlineSum::Option(okp)) = ot else {
                             if !ot.is_error() {
                                 self.error(module, o.span, format!(
-                                    "`{name}` expects a scalar Option operand, found `{ot}`"
+                                    "`{name}` expects an Option operand, found `{ot}`"
                                 ));
                             }
                             return Some(Type::Error);
@@ -7295,16 +7295,11 @@ impl Checker {
                         let Type::InlineSum(input @ InlineSum::Option(payload)) = ot else {
                             if !ot.is_error() {
                                 self.error(module, o.span, format!(
-                                    "`{name}` expects a scalar Option operand, found `{ot}`"
+                                    "`{name}` expects an Option operand, found `{ot}`"
                                 ));
                             }
                             return Some(Type::Error);
                         };
-                        if input.has_owned_payload() {
-                            self.error_code(module, span, "E_OPTION_COMBINATOR_OWNED",
-                                format!("`{name}` currently requires scalar Option payloads; match owned string/bytes payloads explicitly"));
-                            return Some(Type::Error);
-                        }
                         self.allow_result_fn_ref += 1;
                         let ct = self.check_expr(callback, None);
                         self.allow_result_fn_ref -= 1;
@@ -7346,7 +7341,7 @@ impl Checker {
                             "Option.AndThen" => {
                                 let Type::InlineSum(output @ InlineSum::Option(_)) = *cret.clone() else {
                                     self.error(module, callback.span, format!(
-                                        "`{name}` callback must return a scalar Option, found `{cret}`"
+                                        "`{name}` callback must return an Option, found `{cret}`"
                                     ));
                                     return Some(Type::Error);
                                 };
