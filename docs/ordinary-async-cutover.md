@@ -1,6 +1,6 @@
 # 普通 async 单向切换：源码账本与放行条件
 
-**实施计划，不是当前可用语义。** 按生产基线 `0c71460` 复核。独立 int32 实验的源码、历史冷归档和默认 PE 样例一致（旧源码归档已移除；当前为 `WANGWBC1` WBC 容器），只说明该窄路径能运行，不足以切换默认。历史盘点见[原提案](ordinary-async-migration-proposal.md)；本页接替其中的待迁清单。
+**实施计划，不是当前可用语义。** 按生产基线 `0c71460` 复核。进度（2026-12-27）：同步调用方迁移已完成——旧同步示例移至 `examples/SyncCalls.wang`，`examples/Async.wang` 改为受检续体真挂起示例，`tests/TypedTaskAwait.test.wang` 与相关 Rust 断言改为普通同步调用；剩余 29 个续体夹具与默认切换尚未执行。独立 int32 实验的源码、历史冷归档和默认 PE 样例一致（旧源码归档已移除；当前为 `WANGWBC1` WBC 容器），只说明该窄路径能运行，不足以切换默认。历史盘点见[原提案](ordinary-async-migration-proposal.md)；本页接替其中的待迁清单。
 
 ## 只留一条公开规则
 

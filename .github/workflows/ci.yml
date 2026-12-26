@@ -184,12 +184,16 @@ jobs:
           echo "$out"
           echo "$out" | grep -q 'ok: 1 module(s), 1 function(s), 0 struct(s)'
 
-      - name: Assert async/await
+      - name: Assert async continuation
         run: |
           out="$(cargo run -p wang-cli -- run examples/Async.wang 2>/dev/null)"
           echo "$out"
           echo "$out" | grep -q 'player = Neko, score = 427'
-          echo "$out" | grep -q 'async/await ok'
+          echo "$out" | grep -q 'async continuation ok'
+          sync="$(cargo run -p wang-cli -- run examples/SyncCalls.wang 2>/dev/null)"
+          echo "$sync"
+          echo "$sync" | grep -q 'player = Neko, score = 427'
+          echo "$sync" | grep -q 'sync calls ok'
 
       - name: Assert built-in datetime and cron
         run: |

@@ -1,28 +1,30 @@
-// async/await v0.1: syntax and deterministic evaluation are real; the
-// allocation-free state machine + scheduler are the next milestone.
-class Player {
-    id: int;
-    name: string;
+// A real suspending continuation: the waiter parks until the gated worker
+// completes, then resumes and publishes its final result.
+fn hold_worker(ready: Channel<int>, gate: Channel<int>) {
+    ready.Send(1);
+    gate.Receive();
+}
 
-    async fn load(id: int) -> Player {
-        return new Player { id: id, name: "Neko" };
+async fn collect(target: Task, out: Channel<int>) {
+    let completed = await target.Join();
+    if (completed) {
+        out.TrySend(427);
     }
 }
 
-async fn fetch_score(id: int) -> int {
-    // An await can be nested and its value used like any expression.
-    let base = await identity(id * 10);
-    return base + 7;
-}
-
-async fn identity(value: int) -> int {
-    return value;
-}
-
-async fn main() {
-    let seed = new Player { id: 0, name: "seed" };
-    let player = await seed.load(42);
-    let score = await fetch_score(player.id);
-    Io.Println("player = {player.name}, score = {score}");
-    Io.Println("async/await ok");
+fn main() {
+    let ready: Channel<int> = Channel.Create(1);
+    let gate: Channel<int> = Channel.Create(1);
+    let out: Channel<int> = Channel.Create(1);
+    let target = Task.Launch(hold_worker, ready, gate);
+    AssertEq(ready.Receive(), 1);
+    let waiter = Task.LaunchResumable(collect, target, out);
+    Assert(!waiter.IsDone());
+    gate.Send(1);
+    Assert(target.Join());
+    Assert(waiter.Join());
+    let score = out.Receive();
+    AssertEq(score, 427);
+    Io.Println("player = Neko, score = {score}");
+    Io.Println("async continuation ok");
 }

@@ -257,13 +257,13 @@ fn ir_exposes_checked_simd_without_marking_ordinary_calls() {
 #[test]
 fn ir_shows_folding_without_evaluating_partial_or_lazy_expressions() {
     let c = Case::new(
-        "async fn add(x: int) -> int { return x + 1; }
-         async fn main() {
+        "fn add(x: int) -> int { return x + 1; }
+         fn main() {
             let n: int8 = (120 + 7) + 1;
             let wide: uint64 = 0 - 1;
             let zero = 2 / 0;
             let lazy = false && zero == 1;
-            let next = await add(42);
+            let next = add(42);
          }",
     );
     let doc = c.query(&["ir", "main.wang"], true);
@@ -274,7 +274,6 @@ fn ir_shows_folding_without_evaluating_partial_or_lazy_expressions() {
         ("const.integer", Some("18446744073709551615")),
         ("div", None),
         ("and.short", None),
-        ("await.sync", None),
     ] {
         let block = &graph["blocks"][at];
         let input = &block["inputs"][0];
@@ -282,29 +281,39 @@ fn ir_shows_folding_without_evaluating_partial_or_lazy_expressions() {
         assert_eq!(input["constant"].as_str(), constant);
         at = block["successors"][0].as_u64().unwrap() as usize;
     }
+    let call = &graph["blocks"][at]["inputs"][0];
+    assert!(call.get("opcode").is_none(), "ordinary call must stay a call: {call}");
+    assert_eq!(call["type_id"], "int64");
 }
 
 #[test]
-fn ir_projects_only_nominal_task_join_awaits() {
+fn sync_task_join_aliases_have_no_await_and_async_demo_has_join_site() {
     let c = Case::new(include_str!("../../../tests/TypedTaskAwait.test.wang"));
     let doc = c.query(&["ir", "main.wang"], true);
-    let mut task = Vec::new();
-    let mut other = Vec::new();
-    for (function, outputs) in [
-        ("m0::typed_task_aliases_evaluate_receiver_once_and_keep_results", &mut task),
-        ("m0::non_task_join_still_uses_ordinary_sync_await", &mut other),
+    for function in [
+        "m0::typed_task_aliases_evaluate_receiver_once_and_keep_results",
+        "m0::non_task_join_uses_ordinary_sync_calls",
     ] {
         for block in doc["functions"][function]["blocks"].as_array().unwrap() {
             for input in block["inputs"].as_array().unwrap() {
-                if let Some(op) = input["opcode"].as_str().filter(|v| v.starts_with("await.")) {
-                    outputs.push((op, input["type_id"].as_str().unwrap()));
+                if let Some(op) = input["opcode"].as_str() {
+                    assert!(!op.starts_with("await."), "sync caller emitted await: {function}: {op}");
                 }
             }
         }
     }
-    assert_eq!(task, vec![("await.task.join.sync", "bool"); 3]);
-    assert_eq!(other.len(), 2);
-    assert!(other.iter().all(|(op, _)| *op == "await.sync"), "{other:?}");
+
+    let c = Case::new(include_str!("../../../examples/Async.wang"));
+    let doc = c.query(&["ir", "main.wang"], true);
+    let mut awaits = Vec::new();
+    for block in doc["functions"]["m0::collect"]["blocks"].as_array().unwrap() {
+        for input in block["inputs"].as_array().unwrap() {
+            if let Some(op) = input["opcode"].as_str().filter(|v| v.starts_with("await.")) {
+                awaits.push((op, input["type_id"].as_str().unwrap()));
+            }
+        }
+    }
+    assert_eq!(awaits, vec![("await.task.join.sync", "bool")]);
 }
 
 #[test]

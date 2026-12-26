@@ -181,14 +181,14 @@ fn main() {
 }
 
 #[test]
-fn async_await_evaluates_in_order() {
+fn ordinary_calls_evaluate_in_order() {
     let source = r#"
-async fn add(a: int, b: int) -> int {
+fn add(a: int, b: int) -> int {
     return a + b;
 }
 
-async fn main() {
-    let value = await add(20, 22);
+fn main() {
+    let value = add(20, 22);
     Io.Println("value={value}");
 }
 "#;

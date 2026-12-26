@@ -40,7 +40,7 @@
 - 约束 2：嵌套 `await` 的结果可作为普通表达式参与算术与传参；语法归属对齐 [`../language-core/spec.md`](../language-core/spec.md) R11。
 
 #### Scenario: R1-syntax 场景
-- **Given** `examples\Async.wang`（类内 `async fn load`、嵌套 `await identity(id*10)`、`async fn main`），**When** 执行 `wang run examples\Async.wang`，**Then** stdout 输出 `player = Neko, score = 427` 与 `async/await ok`。
+- **Given** `examples\Async.wang`（受检挂起 `await target.Join()` 的续体与同步 main 收口），**When** 执行 `wang run examples\Async.wang`，**Then** stdout 输出 `player = Neko, score = 427` 与 `async continuation ok`；同步调用样例 `examples\SyncCalls.wang` 输出 `sync calls ok`。
 - **Given** 自由函数、类方法、入口三种 `async fn` 形态，**When** 检查期解析，**Then** 三者均识别为 async 声明，不报错。
 
 ### Requirement: R2-sync-eval — v0.1 确定性同步求值：不切线程、不挂起 [implemented]（截至 2026-12-06 22:10 构建实测）

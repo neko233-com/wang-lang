@@ -116,10 +116,11 @@ cargo test
 - **站点门禁**：改 `site/` 后必须本地起 HTTP 服务检查首页、`/docs/`、`/playground/` 无 404，并跑 `node tests\site_smoke.mjs`。部署只允许 `cf` CLI 的 assets-only Worker（`.\scripts\deploy-site.ps1` / `cf deploy wang`），禁止 wrangler；cf 1.0 已移除 legacy Pages 的 `pages deploy`。发布后 `.\scripts\sync-releases.ps1` 刷新 `site/releases.json`，保证 GitHub API 限流时下载区仍可用。
 
 - **交叉编译门禁**：发布前 Linux 必须是静态自包含产物（Rust 发布构建使用 `x86_64-unknown-linux-musl` 与 `aarch64-unknown-linux-musl` 只是实现方式，不是用户可选变体）；Windows 为 `x86_64-pc-windows-msvc` 与 `aarch64-pc-windows-msvc`；macOS 同时出 `aarch64-apple-darwin` 与 `x86_64-apple-darwin`。静态验证用 `file`，必须显示 `statically linked` 或 `static-pie linked`；禁止发布依赖 glibc 的 Linux 二进制。Windows ARM64 资产从 v0.1.1 起纳入矩阵，v0.1.0 仅有五个平台。用户侧 `--target linux` / `linux-arm64` 默认即静态自包含，不暴露 musl 变体；glibc 目标仅在实际引用 `dlopen` 解析符号或插件宿主时动态链接 libc（防止双 glibc 崩溃），纯 CLI 仍静态。
-- **async 冒烟**：改动语言语义后，`run examples\Async.wang` 必须输出 `player = Neko, score = 427` 与 `async/await ok`：
+- **async 续体冒烟**：`run examples\Async.wang` 运行受检挂起/恢复续体，必须输出 `player = Neko, score = 427` 与 `async continuation ok`；`run examples\SyncCalls.wang` 保留同步调用输出 `sync calls ok`：
 
   ```powershell
   .\target\debug\wang.exe run examples\Async.wang
+  .\target\debug\wang.exe run examples\SyncCalls.wang
   ```
 
 - **`.wanglib` 冒烟**：`build-lib` / `build --mode lib` 产出 WBC 库归档（`WANGWBC1`，不导出 `main`）；可执行 WBC 包使用 `build-bin --backend vm`（测试夹具通过 `support::wbc_archive_to` 构造含 `main` 的可执行归档）。`examples/hotpatch` 库归档的格式与 sidecar 由 `crates/wang-cli/tests/cli_tools.rs::build_lib_mode_writes_archive_and_manifest` 验证，可执行 WBC 输出 `server room-42 generation=1`：

@@ -1211,49 +1211,52 @@ fn main() {
 
 ### 13.1 可用形态
 
-- `async fn`：顶层异步函数，也可作为类内方法（见 `examples/Async.wang` 的 `Player.load`）。
+- `async fn`：顶层异步函数，也可作为类内方法；普通调用当前仍同步求值，受检续体的显式挂起/恢复见下。
 - `await expr`：异步求值表达式，可嵌套；`await` 的返回值可像普通表达式一样参与后续计算。
 - `async fn main`：入口函数同样可以是 async。
 
 有返回值的顶层 `async fn` 必须直接调用。比如 `async fn score(n:int32) -> int32 { return n; }` 可以写 `let value = score(7);`。不能把 `score` 保存成普通函数值或传给 `Task.Launch`、`Task.LaunchWith`，也不能写 `wang func score(7);`。这些入口无法保留异步结果，检查器会在目标处报 `E_ASYNC_RESULT_ERASURE`。若本意是同步回调，请改用 `fn`。现有 `Task.LaunchResumable` 仍只接受经过续体检查的无返回值异步函数；普通调用目前仍同步求值，不产生 `Task<int32>`。
 
-真实可跑示例：`examples/Async.wang`
+受检续体可跑示例：`examples/Async.wang`（真实挂起等待受门控 worker，恢复后投递结果）；同步调用迁移样例见 `examples/SyncCalls.wang`。
 
 ```wang
-class Player {
-    id: int;
-    name: string;
+fn hold_worker(ready: Channel<int>, gate: Channel<int>) {
+    ready.Send(1);
+    gate.Receive();
+}
 
-    async fn load(id: int) -> Player {
-        return new Player { id: id, name: "Neko" };
+async fn collect(target: Task, out: Channel<int>) {
+    let completed = await target.Join();
+    if (completed) {
+        out.TrySend(427);
     }
 }
 
-async fn fetch_score(id: int) -> int {
-    let base = await identity(id * 10);
-    return base + 7;
-}
-
-async fn identity(value: int) -> int {
-    return value;
-}
-
-async fn main() {
-    let seed = new Player { id: 0, name: "seed" };
-    let player = await seed.load(42);
-    let score = await fetch_score(player.id);
-    Io.Println("player = {player.name}, score = {score}");
-    Io.Println("async/await ok");
+fn main() {
+    let ready: Channel<int> = Channel.Create(1);
+    let gate: Channel<int> = Channel.Create(1);
+    let out: Channel<int> = Channel.Create(1);
+    let target = Task.Launch(hold_worker, ready, gate);
+    AssertEq(ready.Receive(), 1);
+    let waiter = Task.LaunchResumable(collect, target, out);
+    Assert(!waiter.IsDone());
+    gate.Send(1);
+    Assert(target.Join());
+    Assert(waiter.Join());
+    let score = out.Receive();
+    AssertEq(score, 427);
+    Io.Println("player = Neko, score = {score}");
+    Io.Println("async continuation ok");
 }
 ```
 
-探测命令：`target\debug\wang.exe run examples\Async.wang`
+探测命令：`target\debug\wang.exe run examples/Async.wang`
 
 实测输出：
 
 ```text
 player = Neko, score = 427
-async/await ok
+async continuation ok
 ```
 
 ### 13.2 求值语义

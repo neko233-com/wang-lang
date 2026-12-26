@@ -1,0 +1,4 @@
+- [x] Move old synchronous demo to examples/SyncCalls.wang with plain fn calls.
+- [x] Replace examples/Async.wang with gated LaunchResumable continuation demo.
+- [x] Convert tests/TypedTaskAwait.test.wang and Rust IR/language assertions.
+- [x] Update CI, developer gates, language reference, async spec and ledger docs.
