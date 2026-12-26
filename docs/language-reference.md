@@ -1261,7 +1261,7 @@ async continuation ok
 
 ### 13.2 求值语义
 
-- 当前 `await` 是**确定性同步求值**：不切换线程、不挂起执行流、不注册回调，语义等价于直接调用该函数并取返回值。检查过的 Task Join/Await 在两端执行同一 typed 等待操作 `await.task.join.sync`，仍同步等待；集合或自定义的同名方法保持普通 `await.sync`。等待者被取消时停止求值而不是收到普通的 `false`；目标取消或失败时，未取消的等待者仍收到 `false`。
+- 当前 `await` 是**确定性同步求值**：不切换线程、不挂起执行流、不注册回调，语义等价于直接调用该函数并取返回值。检查过的 Task Join/Await 在两端执行同一 typed 等待操作 `await.task.join.sync`，仍同步等待；集合或自定义的同名方法保持普通 `await.sync`。等待者被取消时停止求值而不是收到普通的 `false`；目标取消或失败时，未取消的等待者仍收到 `false`。WBC 对 `await task.Join()` / `await Task.Join(task)` 的布尔结果表示目标是否完成（失败/取消为 `false`，不把目标返回值或抛出差错误当成布尔），与 VM/native 对齐。
 - 普通 `await` 不表达并发，不切线程，不分配 Future 对象。只有通过实验性的 [`Task.LaunchResumable`](resumable-task-join.md) 启动特定 async 入口，其中至多八个受检 Task Join 位置才真正挂起（含已检查的顺序条件分支、两层嵌套词法路径、各自的汇合点、单个受限计数回边、一个单条件 break，一个受检标量累加器及两个由有限归纳谓词选择的 Task 目标；源代码 VM、Windows x64 MSVC，以及本地 hosted macOS/Linux-glibc 原生共享同一 WResume 调度池）；其余入口保持旧行为，任意挂起位置和通用多点状态机尚未实现。
 
 ### 13.3 合法性约束

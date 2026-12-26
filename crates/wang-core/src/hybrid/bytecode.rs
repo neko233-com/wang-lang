@@ -3404,11 +3404,18 @@ fn run_wbc_task_builtin(
             };
             host.inline_sum_make(layout_code, variant_high, Some(payload))
         }
+        BUILTIN_TASK_AWAIT_BOOL => {
+            // `await task.Join()`/`await Task.Join(task)` observes the checked
+            // completion boolean; failure/cancellation returns false instead
+            // of throwing, matching the interpreter and native backends.
+            let id = task_arg(0)?;
+            let (state, _, _) = join_wbc_task(id, unit, host, ctx, method_codes, depth)?;
+            Ok(Value::Bool(state == WbcTaskState::Completed))
+        }
         BUILTIN_TASK_AWAIT_I32
         | BUILTIN_TASK_AWAIT_I64
         | BUILTIN_TASK_AWAIT_F64
-        | BUILTIN_TASK_AWAIT_REF
-        | BUILTIN_TASK_AWAIT_BOOL => {
+        | BUILTIN_TASK_AWAIT_REF => {
             let id = task_arg(0)?;
             let (state, result, thrown) =
                 join_wbc_task(id, unit, host, ctx, method_codes, depth)?;
@@ -3418,8 +3425,7 @@ fn run_wbc_task_builtin(
                         BUILTIN_TASK_AWAIT_I32 => RegType::I32,
                         BUILTIN_TASK_AWAIT_I64 => RegType::I64,
                         BUILTIN_TASK_AWAIT_F64 => RegType::F64,
-                        BUILTIN_TASK_AWAIT_REF => RegType::Ref,
-                        _ => RegType::Bool,
+                        _ => RegType::Ref,
                     };
                     coerce_task_result(result.unwrap_or(Value::I64(0)), expected)
                 }

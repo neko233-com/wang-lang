@@ -73,6 +73,25 @@ fn every_example_program_completes_wbc_lowering() {
 }
 
 #[test]
+fn async_continuation_example_matches_vm_and_wbc() {
+    let scratch = Scratch::new();
+    let example = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/Async.wang");
+    let vm = cli(&scratch.0, &["run", example.to_str().unwrap()]);
+    assert!(vm.status.success(), "{vm:?}");
+    assert_eq!(vm.stdout, b"player = Neko, score = 427\nasync continuation ok\n");
+    let build = cli(
+        &scratch.0,
+        &["build-bin", example.to_str().unwrap(), "--backend", "vm", "--no-plugins", "-o", "wbc"],
+    );
+    assert!(build.status.success(), "{build:?}");
+    let exe = scratch.0.join("wbc").join(format!("Async{}", std::env::consts::EXE_SUFFIX));
+    let wbc = Command::new(&exe).current_dir(&scratch.0).output().unwrap();
+    assert!(wbc.status.success(), "{wbc:?}");
+    assert_eq!(wbc.stdout, vm.stdout);
+    assert!(wbc.stderr.is_empty(), "{wbc:?}");
+}
+
+#[test]
 fn repeated_scoped_bindings_narrow_globals_and_float_literals_match_vm_and_wbc() {
     let scratch = Scratch::new();
     let mut source = String::from("let CHUNK = 65536;\nfn main() {\n    var total: int64 = 0;\n");
