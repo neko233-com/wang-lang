@@ -1,0 +1,6 @@
+- [x] Checker/type/pattern support for inferred `Task<bool>` and `TaskOutcome<bool>`.
+- [x] VM scheduler bool result capture and await outcome projection.
+- [x] WBC builtin 609/result encoding and scalar register lowering.
+- [x] AOT bool result storage and await payload mask.
+- [x] Add VM/WBC/native and rejection tests.
+- [x] Sync docs, foundation scope, changelog, change records and verification.

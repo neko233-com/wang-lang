@@ -1,6 +1,6 @@
 # 普通 async 单向切换：源码账本与放行条件
 
-**实施计划，不是完整默认切换的最终状态。** 按生产基线 `0c71460` 复核。进度（2026-12-27）：同步调用方迁移已完成——旧同步示例移至 `examples/SyncCalls.wang`，`examples/Async.wang` 改为受检续体真挂起示例，`tests/TypedTaskAwait.test.wang` 与相关 Rust 断言改为普通同步调用；普通 unit `async fn` 直接调用返回 `Task`、`await task` 交付 `TaskOutcome<void>`（`AsyncUnitOutcome.test.wang` 等），以及顶层 int32 返回值 `async fn` 直接调用返回 `Task<int32>`、`await task` 交付 `TaskOutcome<int32>`（`AsyncI32Outcome.test.wang`、`wbc_async_i32_outcome`、`async_i32_outcome`，WBC hosted 任务作用域聚合与 Join 子任务等待同步对齐）两个三后端切片已落地；其余返回值类型 `Task<T>` 结果载荷、29 个续体夹具迁移与完整默认切换尚未执行。独立 int32 实验的源码、历史冷归档和默认 PE 样例一致（旧源码归档已移除；当前为 `WANGWBC1` WBC 容器），只说明该窄路径能运行，不足以切换默认。历史盘点见[原提案](ordinary-async-migration-proposal.md)；本页接替其中的待迁清单。
+**实施计划，不是完整默认切换的最终状态。** 按生产基线 `0c71460` 复核。进度（2026-12-27）：同步调用方迁移已完成——旧同步示例移至 `examples/SyncCalls.wang`，`examples/Async.wang` 改为受检续体真挂起示例，`tests/TypedTaskAwait.test.wang` 与相关 Rust 断言改为普通同步调用；普通 unit `async fn` 直接调用返回 `Task`、`await task` 交付 `TaskOutcome<void>`（`AsyncUnitOutcome.test.wang` 等），顶层 int32 返回值 `async fn` 直接调用返回 `Task<int32>`、`await task` 交付 `TaskOutcome<int32>`（`AsyncI32Outcome.test.wang`、`wbc_async_i32_outcome`、`async_i32_outcome`，WBC hosted 任务作用域聚合与 Join 子任务等待同步对齐），以及顶层 bool 返回值 `async fn` 直接调用返回 `Task<bool>`、`await task` 交付 `TaskOutcome<bool>`（`AsyncBoolOutcome.test.wang`、`wbc_async_bool_outcome`、`async_bool_outcome`）三个三后端切片已落地；其余返回值类型 `Task<T>` 结果载荷、29 个续体夹具迁移与完整默认切换尚未执行。独立 int32 实验的源码、历史冷归档和默认 PE 样例一致（旧源码归档已移除；当前为 `WANGWBC1` WBC 容器），只说明该窄路径能运行，不足以切换默认。历史盘点见[原提案](ordinary-async-migration-proposal.md)；本页接替其中的待迁清单。
 
 ## 只留一条公开规则
 

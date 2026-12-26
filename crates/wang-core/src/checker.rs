@@ -67,7 +67,7 @@ fn direct_call_result(f: &FnDef) -> Type {
         if f.ret == Type::Void {
             return Type::Task;
         }
-        if f.ret == Type::Int(IntTy::I32) {
+        if f.ret == Type::Int(IntTy::I32) || f.ret == Type::Bool {
             return Type::AsyncTask(Box::new(f.ret.clone()));
         }
     }

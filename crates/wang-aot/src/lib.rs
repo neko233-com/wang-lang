@@ -2002,7 +2002,10 @@ impl<'a> AotCompiler<'a> {
         state.cancel_block = Some(cancel_bb);
         state.fallible_task_frame = self.program.may_unwind_fallible_task(&f.key)
             || self.checked_leaf_frames.contains(f.key.as_str())
-            || (f.is_async && (f.ret == Type::Void || f.ret == Type::Int(wang_core::types::IntTy::I32)));
+            || (f.is_async
+                && (f.ret == Type::Void
+                    || f.ret == Type::Int(wang_core::types::IntTy::I32)
+                    || f.ret == Type::Bool));
         if let Some(plan) = &self.typed_plan {
             if f.key == plan.launch.worker {
                 // Assert(false) records TLS failure and locally unwinds this worker.
@@ -2648,9 +2651,14 @@ impl<'a> AotCompiler<'a> {
             builder.switch_to_block(invoke);
             let tref = self.module.declare_func_in_func(target, builder.func);
             let call = builder.ins().call(tref, &args);
-            if f.ret == Type::Int(wang_core::types::IntTy::I32) {
+            if f.ret == Type::Int(wang_core::types::IntTy::I32) || f.ret == Type::Bool {
                 let result = builder.inst_results(call).get(0).copied()
                     .unwrap_or_else(|| builder.ins().iconst(types::I64, 0));
+                let result = if builder.func.dfg.value_type(result) == types::I8 {
+                    builder.ins().uextend(types::I64, result)
+                } else {
+                    result
+                };
                 self.call_runtime(&mut builder, self.runtime.task_store_result, &[result]);
             }
             builder.ins().jump(release, &[]);
@@ -4087,8 +4095,18 @@ impl<'a> AotCompiler<'a> {
                     Inputs::Constant(bits) => builder.ins().iconst(types::I64, bits),
                     Inputs::AwaitSync(inner) => self.expr(builder, state, inner)?,
                     Inputs::AwaitOutcome(inner) => {
-                        let i32_payload = matches!(self.expr_type(inner.id)?,
-                            Type::AsyncTask(payload) if payload.as_ref() == &Type::Int(wang_core::types::IntTy::I32));
+                        let payload_mask = match self.expr_type(inner.id)? {
+                            Type::AsyncTask(payload)
+                                if payload.as_ref() == &Type::Int(wang_core::types::IntTy::I32) =>
+                            {
+                                Some(0xffff_ffffi64)
+                            }
+                            Type::AsyncTask(payload) if payload.as_ref() == &Type::Bool => Some(1),
+                            Type::AsyncTask(_) => {
+                                return Err("AOT unsupported async task result payload".into());
+                            }
+                            _ => None,
+                        };
                         let task = self.expr(builder, state, inner)?;
                         let joined = self.call_runtime(builder, self.runtime.task_join, &[task])
                             .ok_or("AOT task_join returned no status")?;
@@ -4097,10 +4115,10 @@ impl<'a> AotCompiler<'a> {
                         let cancelled = self.call_runtime(builder, self.runtime.task_cancelled, &[task])
                             .ok_or("AOT task_cancelled returned no status")?;
                         let ready_tag = builder.ins().iconst(types::I64, 1i64 << 32);
-                        let ready = if i32_payload {
+                        let ready = if let Some(mask_bits) = payload_mask {
                             let raw = self.call_runtime(builder, self.runtime.task_result, &[task])
                                 .ok_or("AOT task_result returned no value")?;
-                            let mask = builder.ins().iconst(types::I64, 0xffff_ffff);
+                            let mask = builder.ins().iconst(types::I64, mask_bits);
                             let payload = builder.ins().band(raw, mask);
                             builder.ins().bor(ready_tag, payload)
                         } else {
@@ -5109,7 +5127,8 @@ impl<'a> AotCompiler<'a> {
                 let key = format!("m{module}::{name}");
                 if self.program.functions.get(&key).is_some_and(|f| f.is_async
                     && (f.ret == Type::Void
-                        || f.ret == Type::Int(wang_core::types::IntTy::I32)))
+                        || f.ret == Type::Int(wang_core::types::IntTy::I32)
+                        || f.ret == Type::Bool))
                 {
                     return self.emit_task_spawn(
                         builder, state, &key, plan.arguments(), None, TaskLaunch::Fallible,

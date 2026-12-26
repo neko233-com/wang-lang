@@ -173,6 +173,7 @@ impl Checker {
             .unwrap_or("");
         let ready_lane = match payload {
             "void" => PayloadLane::Unit,
+            "bool" => PayloadLane::Bool,
             "int32" => PayloadLane::Int32,
             _ => return invalid(self, expression.span,
                 "TaskOutcome pattern requires the matching TaskOutcome payload type"),
@@ -199,10 +200,11 @@ impl Checker {
                 PayloadLane::Unit if args.is_empty() => (0usize, PayloadLane::Unit, None),
                 PayloadLane::Unit => return invalid(self, expression.span,
                     "unit TaskOutcome patterns take no payload argument"),
-                PayloadLane::Int32 => {
+                PayloadLane::Bool | PayloadLane::Int32 => {
+                    let lane = ready_lane;
                     let [arg] = args.as_slice() else {
                         return invalid(self, expression.span,
-                            "TaskOutcome.Ready() for int32 requires one payload binding or _");
+                            &format!("TaskOutcome.Ready() for {payload} requires one payload binding or _"));
                     };
                     let ExprKind::Ident(name) = &arg.kind else {
                         return invalid(self, arg.span,
@@ -212,7 +214,7 @@ impl Checker {
                         self.error_code(self.current_module, arg.span, "E_TASK_OUTCOME_PATTERN",
                             format!("TaskOutcome payload binding `{name}` cannot shadow a visible local or parameter"));
                     }
-                    (0usize, PayloadLane::Int32,
+                    (0usize, lane,
                      (name != "_").then(|| (name.clone(), arg.span)))
                 }
                 _ => return invalid(self, expression.span, "unsupported TaskOutcome Ready pattern"),

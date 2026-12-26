@@ -3393,13 +3393,19 @@ impl<H: Host> Vm<H> {
                     Inputs::Constant(bits) => Ok(int_value(bits, &ty)),
                     Inputs::AwaitSync(inner) => self.eval(module, scopes, inner),
                     Inputs::AwaitOutcome(inner) => {
-                        let i32_task = matches!(self.expr_type(inner.id),
-                            Type::AsyncTask(payload) if payload.as_ref() == &Type::Int(crate::types::IntTy::I32));
+                        let payload = match self.expr_type(inner.id) {
+                            Type::AsyncTask(payload) => Some(*payload),
+                            _ => None,
+                        };
                         let task = self.eval(module, scopes, inner)?;
-                        if i32_task {
-                            crate::builtins::task_await_outcome_i32(self, &task, module, expr.span)
-                        } else {
-                            crate::builtins::task_await_outcome(self, &task, module, expr.span)
+                        match payload.as_ref() {
+                            Some(Type::Int(crate::types::IntTy::I32)) => {
+                                crate::builtins::task_await_outcome_i32(self, &task, module, expr.span)
+                            }
+                            Some(Type::Bool) => {
+                                crate::builtins::task_await_outcome_bool(self, &task, module, expr.span)
+                            }
+                            _ => crate::builtins::task_await_outcome(self, &task, module, expr.span),
                         }
                     }
                     Inputs::AwaitTaskJoin(join) => {
@@ -3824,7 +3830,9 @@ impl<H: Host> Vm<H> {
                 let async_worker = self.project.as_deref().is_some_and(|project| {
                     project.functions.get(&format!("m{target}::{name}"))
                         .is_some_and(|f| f.is_async
-                            && (f.ret == Type::Void || f.ret == Type::Int(crate::types::IntTy::I32)))
+                            && (f.ret == Type::Void
+                                || f.ret == Type::Int(crate::types::IntTy::I32)
+                                || f.ret == Type::Bool))
                 });
                 if async_worker {
                     return self.launch_task(

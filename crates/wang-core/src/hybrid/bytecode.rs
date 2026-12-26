@@ -750,6 +750,8 @@ pub const BUILTIN_SEQ_COUNT_OF_BOOL: u32 = 606;
 pub const BUILTIN_TASK_AWAIT_OUTCOME: u32 = 607;
 /// Await an int32 Task and deliver encoded TaskOutcome<int32>.
 pub const BUILTIN_TASK_AWAIT_OUTCOME_I32: u32 = 608;
+/// Await a bool Task and deliver encoded TaskOutcome<bool>.
+pub const BUILTIN_TASK_AWAIT_OUTCOME_BOOL: u32 = 609;
 
 const TYPED_ELEM_REGS: &[RegType] = &[
     RegType::Ref,
@@ -913,7 +915,8 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_TASK_JOIN_RESULT => BuiltinSig { params: &[R, I64], ret: R },
         BUILTIN_TASK_AWAIT_I32 => BuiltinSig { params: R1, ret: I32 },
         BUILTIN_TASK_AWAIT_I64 | BUILTIN_TASK_AWAIT_BOOL
-        | BUILTIN_TASK_AWAIT_OUTCOME | BUILTIN_TASK_AWAIT_OUTCOME_I32 => {
+        | BUILTIN_TASK_AWAIT_OUTCOME | BUILTIN_TASK_AWAIT_OUTCOME_I32
+        | BUILTIN_TASK_AWAIT_OUTCOME_BOOL => {
             BuiltinSig { params: R1, ret: I64 }
         }
         BUILTIN_TASK_AWAIT_F64 => BuiltinSig { params: R1, ret: F64 },
@@ -3572,19 +3575,26 @@ fn run_wbc_task_builtin(
             let (state, _, _) = join_wbc_task(id, unit, host, ctx, method_codes, depth)?;
             Ok(Value::Bool(state == WbcTaskState::Completed))
         }
-        BUILTIN_TASK_AWAIT_OUTCOME | BUILTIN_TASK_AWAIT_OUTCOME_I32 => {
+        BUILTIN_TASK_AWAIT_OUTCOME
+        | BUILTIN_TASK_AWAIT_OUTCOME_I32
+        | BUILTIN_TASK_AWAIT_OUTCOME_BOOL => {
             let id = task_arg(0)?;
             let (state, result, _) = join_wbc_task(id, unit, host, ctx, method_codes, depth)?;
             let word: u64 = match state {
                 WbcTaskState::Completed => {
-                    let payload = if builtin == BUILTIN_TASK_AWAIT_OUTCOME_I32 {
-                        match result {
+                    let payload = match builtin {
+                        BUILTIN_TASK_AWAIT_OUTCOME_I32 => match result {
                             Some(Value::I32(v)) => u64::from(v as u32),
                             Some(Value::I64(v)) => u64::from(v as u32),
                             _ => 0,
-                        }
-                    } else {
-                        0
+                        },
+                        BUILTIN_TASK_AWAIT_OUTCOME_BOOL => match result {
+                            Some(Value::Bool(v)) => u64::from(v),
+                            Some(Value::I64(v)) => u64::from(v != 0),
+                            Some(Value::I32(v)) => u64::from(v != 0),
+                            _ => 0,
+                        },
+                        _ => 0,
                     };
                     (1u64 << 32) | payload
                 }
@@ -3678,7 +3688,9 @@ fn run_builtin_with_callbacks(
     depth: &mut usize,
 ) -> Result<Value, VmError> {
     if (BUILTIN_TASK_AFTER_MS..=BUILTIN_TASK_JOIN_ALL).contains(&builtin)
-        || matches!(builtin, BUILTIN_TASK_AWAIT_OUTCOME | BUILTIN_TASK_AWAIT_OUTCOME_I32)
+        || matches!(builtin, BUILTIN_TASK_AWAIT_OUTCOME
+            | BUILTIN_TASK_AWAIT_OUTCOME_I32
+            | BUILTIN_TASK_AWAIT_OUTCOME_BOOL)
     {
         return run_wbc_task_builtin(unit, builtin, args, host, ctx, method_codes, depth);
     }
