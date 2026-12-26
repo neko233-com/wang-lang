@@ -57,12 +57,55 @@ fn repeated_parameter_fields_infer_and_return_exact_slots() {
     AssertEq(logged.second, true);
 }
 
+class Tagged<T> {
+    readonly value: T;
+    readonly label: string;
+    readonly code: int32;
+    readonly enabled: bool;
+
+    fn Value() -> T {
+        return self.value;
+    }
+
+    fn Label() -> string {
+        return self.label;
+    }
+
+    fn Code() -> int32 {
+        return self.code;
+    }
+
+    fn Enabled() -> bool {
+        return self.enabled;
+    }
+}
+
+fn concrete_scalar_fields_coexist_with_parameter_slots() {
+    let tagged = new Tagged { value: 5, label: "tag", code: 7, enabled: true };
+    AssertEq(tagged.Value(), 5);
+    AssertEq(tagged.Label(), "tag");
+    AssertEq(tagged.Code(), 7);
+    Assert(tagged.Enabled());
+    AssertEq(tagged.value + tagged.code, 12);
+    AssertEq(tagged.code, 7);
+    AssertEq(tagged.label, "tag");
+
+    let flagged: Tagged<bool> = new Tagged<bool> { value: false, label: "flag", code: -3, enabled: true };
+    Assert(!flagged.Value());
+    AssertEq(flagged.Label(), "flag");
+    AssertEq(flagged.Code(), -3);
+    Assert(flagged.Enabled());
+    Assert(!flagged.value);
+}
+
 @Test
 fn generic_repeated_fields_test() {
     repeated_parameter_fields_infer_and_return_exact_slots();
+    concrete_scalar_fields_coexist_with_parameter_slots();
 }
 
 fn main() {
     repeated_parameter_fields_infer_and_return_exact_slots();
+    concrete_scalar_fields_coexist_with_parameter_slots();
     Io.Println("generic repeated fields passed");
 }

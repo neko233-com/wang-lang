@@ -65,6 +65,37 @@ fn repeated_fields_build_exact_layouts_and_getter_slots() {
 }
 
 #[test]
+fn concrete_scalar_fields_mix_with_parameter_slots() {
+    let project = check(SOURCE).unwrap();
+    let tagged = project.structs.values()
+        .filter(|def| def.generic_instance.as_ref().is_some_and(|origin| origin.template == "m0::Tagged"))
+        .collect::<Vec<_>>();
+    assert_eq!(tagged.len(), 2);
+    for def in &tagged {
+        let origin = def.generic_instance.as_ref().unwrap();
+        assert_eq!(origin.concrete_types.len(), 1);
+        assert_eq!(def.fields.len(), 4);
+        assert_eq!(def.fields[0].1, origin.concrete_types[0]);
+        assert_eq!(def.fields[1].1, Type::Str);
+        assert_eq!(def.fields[2].1, Type::Int(IntTy::I32));
+        assert_eq!(def.fields[3].1, Type::Bool);
+        let value_getter = &project.functions[&format!("{}::Value", def.key)];
+        assert_eq!(value_getter.ret, origin.concrete_types[0]);
+        assert_eq!(project.functions[&format!("{}::Label", def.key)].ret, Type::Str);
+        assert_eq!(project.functions[&format!("{}::Code", def.key)].ret, Type::Int(IntTy::I32));
+        assert_eq!(project.functions[&format!("{}::Enabled", def.key)].ret, Type::Bool);
+    }
+    rejects(
+        "class Tagged<T> { readonly value:T; readonly label:string; }\nfn main(){ let t = new Tagged { value:1, label:2 }; }",
+        "E_GENERIC_CLASS_INFERENCE",
+    );
+    rejects(
+        "class Tagged<T> { readonly value:T; readonly label:string; }\nfn main(){ let t = new Tagged { value:1, label:\"x\", extra:true }; }",
+        "E_GENERIC_CLASS_INFERENCE",
+    );
+}
+
+#[test]
 fn repeated_fields_execute_and_reject_mismatched_or_unused_slots() {
     let mut vm = Vm::new(BufferHost::default());
     vm.load(check(SOURCE).unwrap(), false).unwrap();

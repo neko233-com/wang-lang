@@ -41,11 +41,27 @@ struct ClassTemplate {
     fields: Vec<ClassField>,
 }
 
+#[derive(Clone, PartialEq, Eq)]
+enum ClassFieldKind {
+    Param(usize),
+    Scalar(Type),
+}
+
 #[derive(Clone)]
 struct ClassField {
     name: String,
-    ordinal: usize,
+    kind: ClassFieldKind,
     getter: Option<FnDecl>,
+}
+
+fn field_kind(ty: &TypeRef, params: &[String]) -> Option<ClassFieldKind> {
+    let TypeRefKind::Named { module: None, name, args } = &ty.kind else { return None };
+    if !args.is_empty() { return None; }
+    if let Some(index) = params.iter().position(|param| param == name) {
+        return Some(ClassFieldKind::Param(index));
+    }
+    let scalar = Type::from_name(name)?;
+    scalar_slot(&scalar).then_some(ClassFieldKind::Scalar(scalar))
 }
 
 fn prove_template(decl: &StructDecl) -> Option<ClassTemplate> {
@@ -62,15 +78,15 @@ fn prove_template(decl: &StructDecl) -> Option<ClassTemplate> {
     }
     let mut fields: Vec<ClassField> = Vec::with_capacity(arity);
     for field in &decl.fields {
-        let ordinal = super::specialization::bare_slot(&decl.type_params, &field.ty)?;
+        let kind = field_kind(&field.ty, &decl.type_params)?;
         if !field.readonly || !field.annotations.is_empty()
             || fields.iter().any(|prior| prior.name == field.name)
         {
             return None;
         }
-        fields.push(ClassField { name: field.name.clone(), ordinal, getter: None });
+        fields.push(ClassField { name: field.name.clone(), kind, getter: None });
     }
-    if !(0..arity).all(|ordinal| fields.iter().any(|field| field.ordinal == ordinal)) {
+    if !(0..arity).all(|ordinal| fields.iter().any(|field| field.kind == ClassFieldKind::Param(ordinal))) {
         return None;
     }
     for method in &decl.methods {
@@ -82,7 +98,7 @@ fn prove_template(decl: &StructDecl) -> Option<ClassTemplate> {
         }
         // Prove the symbolic return slot before inference. Even if K and V
         // happen to be int32 at this call, a V getter cannot return a K field.
-        let ordinal = super::specialization::bare_slot(&decl.type_params, method.ret.as_ref()?)?;
+        let kind = field_kind(method.ret.as_ref()?, &decl.type_params)?;
         let [Stmt::Return { value: Some(value), .. }] = method.body.as_ref()?.stmts.as_slice() else {
             return None;
         };
@@ -91,7 +107,7 @@ fn prove_template(decl: &StructDecl) -> Option<ClassTemplate> {
             return None;
         }
         let field = fields.iter_mut()
-            .find(|field| field.name == *name && field.ordinal == ordinal)?;
+            .find(|field| field.name == *name && field.kind == kind)?;
         if field.getter.is_some() {
             return None;
         }
@@ -167,7 +183,11 @@ impl Checker {
         let def = self.structs.get_mut(key).expect("prefilled generic class");
         def.fields = template.fields.iter().map(|field| (
             field.name.clone(),
-            Type::GenericSlot { declaration: key.to_owned(), ordinal: field.ordinal },
+            match &field.kind {
+                ClassFieldKind::Param(ordinal) =>
+                    Type::GenericSlot { declaration: key.to_owned(), ordinal: *ordinal },
+                ClassFieldKind::Scalar(ty) => ty.clone(),
+            },
             Vec::new(),
         )).collect();
         def.readonly_fields = template.fields.iter().map(|field| field.name.clone()).collect();
@@ -341,7 +361,23 @@ impl Checker {
                 return Type::Error;
             }
             seen[index] = true;
-            let required = requested.as_ref().map(|tuple| &tuple[field.ordinal]);
+            if let ClassFieldKind::Scalar(expected) = &field.kind {
+                let literal_context = (matches!(expected, Type::Int(_) | Type::UInt(_))
+                    && bare_integer_literal(value)).then_some(expected);
+                let actual = self.check_expr(value, literal_context);
+                if actual.is_error() {
+                    return Type::Error;
+                }
+                if !self.assignable_to(&actual, expected) {
+                    self.error_code(self.current_module, value.span, "E_GENERIC_CLASS_INFERENCE",
+                        format!("generic class field `{name}` requires `{expected}`, found `{actual}`"));
+                    return Type::Error;
+                }
+                continue;
+            }
+            let ClassFieldKind::Param(ordinal) = &field.kind else { unreachable!() };
+            let ordinal = *ordinal;
+            let required = requested.as_ref().map(|tuple| &tuple[ordinal]);
             // Only a bare integer literal has no independently chosen width.
             // Ordinary literal checking decides the value/range; a written
             // tuple cannot convert a typed binding, expression, or float.
@@ -371,14 +407,14 @@ impl Checker {
             if actual != concrete && self.coerce(value, actual, &concrete).is_error() {
                 return Type::Error;
             }
-            if let Some(previous) = &inferred[field.ordinal] {
+            if let Some(previous) = &inferred[ordinal] {
                 if previous != &concrete {
                     self.error_code(self.current_module, value.span, "E_GENERIC_CLASS_INFERENCE",
                         format!("generic class fields sharing one type parameter infer `{previous}` and `{concrete}`"));
                     return Type::Error;
                 }
             } else {
-                inferred[field.ordinal] = Some(concrete);
+                inferred[ordinal] = Some(concrete);
             }
         }
         // Repeated parameter fields share one concrete slot. Preserve
@@ -403,7 +439,10 @@ impl Checker {
             instance.type_params.clear();
             instance.is_pub = false;
             for ((_, ty, _), field) in instance.fields.iter_mut().zip(&template.fields) {
-                *ty = concrete_types[field.ordinal].clone();
+                *ty = match &field.kind {
+                    ClassFieldKind::Param(ordinal) => concrete_types[*ordinal].clone(),
+                    ClassFieldKind::Scalar(ty) => ty.clone(),
+                };
             }
             instance.generic_instance = Some(GenericInstance {
                 template: key.to_owned(),
@@ -431,7 +470,10 @@ impl Checker {
                         template: format!("{key}::{}", getter.name),
                         concrete_types: concrete_types.clone(),
                     }),
-                    ret: concrete_types[field.ordinal].clone(),
+                    ret: match &field.kind {
+                        ClassFieldKind::Param(ordinal) => concrete_types[*ordinal].clone(),
+                        ClassFieldKind::Scalar(ty) => ty.clone(),
+                    },
                     body: Some(body),
                     statements: Default::default(),
                     annotations: Vec::new(),
