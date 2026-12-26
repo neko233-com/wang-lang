@@ -204,6 +204,11 @@ impl Scan<'_> {
         if self.resume_sites.contains(&e.id) {
             return Ok(()); // checked Task join is supplied by the scheduler, never called
         }
+        if matches!(self.project.resolutions.get(e.id as usize),
+            Some(Res::PayloadPattern { .. }))
+        {
+            return Ok(()); // nominal pattern constructor, never evaluated at runtime
+        }
         let ty = &self.project.types[e.id as usize];
         let res = &self.project.resolutions[e.id as usize];
         if let Some(start) = self.deadline_start {

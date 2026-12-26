@@ -24,7 +24,12 @@ fn impure_direct_capture_falls_back_to_ordinary_async_without_plan() {
         fn empty() {}
         fn pass(task: Task) -> Task { return task; }
         async fn waiter(target: Task) {
-            let ok = await target.Join();
+            let outcome = await target;
+            let ok = match (outcome) {
+                TaskOutcome.Ready() => true,
+                TaskOutcome.Cancelled() => false,
+                TaskOutcome.Failed() => false,
+            };
             Assert(ok);
         }
         fn main() {
@@ -43,4 +48,46 @@ fn impure_direct_capture_falls_back_to_ordinary_async_without_plan() {
     vm.load(project, false).unwrap();
     assert_eq!(vm.run().unwrap(), 0);
     assert_eq!(vm.host().take_out(), "");
+}
+
+#[test]
+fn resumed_await_refuses_an_ancestor_cycle_without_fabricating_outcome() {
+    let source = r#"
+        fn empty() {}
+        async fn child(own: Task, out: Channel<int>) {
+            let outcome = await own;
+            let ok = match (outcome) {
+                TaskOutcome.Ready() => true,
+                TaskOutcome.Cancelled() => false,
+                TaskOutcome.Failed() => false,
+            };
+            if (ok) { out.TrySend(1); }
+        }
+        fn parent(ready: Task, selves: Channel<Task>, out: Channel<int>) {
+            let own = selves.Receive();
+            child(own, out);
+        }
+        fn main() {
+            let stable = Task.Launch(empty);
+            Assert(stable.Join());
+            let selves: Channel<Task> = Channel.Create(1);
+            let out: Channel<int> = Channel.Create(1);
+            let scope = Task.LaunchScoped(parent, stable, selves, out);
+            selves.Send(scope);
+            Assert(!scope.Join());
+            Assert(scope.IsFailed());
+            AssertEq(out.Len(), 0);
+            Io.Println("ancestor refused");
+        }
+    "#;
+    let project = build_sources(
+        "main.wang",
+        &[("main.wang".into(), source.into())],
+    )
+    .unwrap();
+    assert!(project.continuation("m0::child").is_some());
+    let mut vm = Vm::new(BufferHost::default());
+    vm.load(project, false).unwrap();
+    assert_eq!(vm.run().unwrap(), 0);
+    assert_eq!(vm.host().take_out(), "ancestor refused\n");
 }

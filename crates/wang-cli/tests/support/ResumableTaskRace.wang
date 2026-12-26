@@ -9,7 +9,12 @@ fn release(gate: Channel<int>, fire: Channel<int>) {
 }
 
 async fn waiter(target: Task, out: Channel<int>, shared: Arc<int>) {
-    let completed = await target.Join();
+    let wait_outcome_0 = await target;
+    let completed = match (wait_outcome_0) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     if (completed) {
         out.TrySend(shared.Get());
     }

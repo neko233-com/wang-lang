@@ -14,36 +14,76 @@ fn must(value: bool) {
 }
 
 async fn chain(first: Task, left: Task, right: Task, owner: Arc<int>) {
-    let a = await first.Join();
+    let wait_outcome_0 = await first;
+    let a = match (wait_outcome_0) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     let held = owner.Clone();
     let value = held.Get();
     if (predicate(a, 10, value)) {
-        let selected = await left.Join();
+        let wait_outcome_1 = await left;
+        let selected = match (wait_outcome_1) {
+            TaskOutcome.Ready() => true,
+            TaskOutcome.Cancelled() => false,
+            TaskOutcome.Failed() => false,
+        };
         let local = held.Clone();
         must(selected && local.Get() == value);
         Io.Println(11);
     } else {
-        let selected = await Task.Join(right);
+        let wait_outcome_7 = await right;
+        let selected = match (wait_outcome_7) {
+            TaskOutcome.Ready() => true,
+            TaskOutcome.Cancelled() => false,
+            TaskOutcome.Failed() => false,
+        };
         let local = held.Clone();
         must(selected && local.Get() == value);
         Io.Println(12);
     }
-    let b = await first.Await();
+    let wait_outcome_2 = await first;
+    let b = match (wait_outcome_2) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     let another = owner.Clone();
     let subtotal = held.Get() + another.Get();
     if (predicate(!b, 20, value)) {
-        let selected = await left.Join();
+        let wait_outcome_3 = await left;
+        let selected = match (wait_outcome_3) {
+            TaskOutcome.Ready() => true,
+            TaskOutcome.Cancelled() => false,
+            TaskOutcome.Failed() => false,
+        };
         let local = another.Clone();
         must(selected && local.Get() == value);
         Io.Println(21);
     } else {
-        let selected = await right.Join();
+        let wait_outcome_4 = await right;
+        let selected = match (wait_outcome_4) {
+            TaskOutcome.Ready() => true,
+            TaskOutcome.Cancelled() => false,
+            TaskOutcome.Failed() => false,
+        };
         let local = another.Clone();
         must(selected && local.Get() == value);
         Io.Println(22);
     }
-    let c = await first.Join();
-    let d = await first.Join();
+    let wait_outcome_5 = await first;
+    let c = match (wait_outcome_5) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
+    let wait_outcome_6 = await first;
+    let d = match (wait_outcome_6) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     must(a == b && b == c && c == d);
     must(subtotal == held.Get() + another.Get());
     Io.Println(subtotal);

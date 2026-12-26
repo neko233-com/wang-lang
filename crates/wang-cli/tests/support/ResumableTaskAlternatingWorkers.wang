@@ -18,21 +18,36 @@ fn must(value: bool) {
 }
 
 async fn alternate(first: Task, left: Task, right: Task, last: Task) {
-    let start = await first.Join();
+    let wait_outcome_1 = await first;
+    let start = match (wait_outcome_1) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     must(start);
     var sum = 0;
     Io.Println("even target pending");
     for i in 0..4 {
-        let ready = await Task.Join(match (i % 2 == 0) {
+        let wait_outcome_0 = await (match (i % 2 == 0) {
             true => left,
             false => right,
         });
+        let ready = match (wait_outcome_0) {
+            TaskOutcome.Ready() => true,
+            TaskOutcome.Cancelled() => false,
+            TaskOutcome.Failed() => false,
+        };
         let value = score(ready, i);
         sum += value;
         Io.Println(value);
         mark_next(i);
     }
-    let done = await last.Join();
+    let wait_outcome_2 = await last;
+    let done = match (wait_outcome_2) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     must(done && sum == 2);
     Io.Println("alternating converged");
 }

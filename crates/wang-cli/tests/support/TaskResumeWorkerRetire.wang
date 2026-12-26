@@ -11,10 +11,20 @@ fn signed(ok: bool, value: int64) -> int64 {
 }
 
 async fn stages(first: Task, second: Task, observations: Channel<int64>, owner: Arc<int64>) {
-    let a = await first.Join();
+    let wait_outcome_0 = await first;
+    let a = match (wait_outcome_0) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     let retained = owner.Clone();
     observations.TrySend(signed(a, retained.Get()));
-    let b = await second.Join();
+    let wait_outcome_1 = await second;
+    let b = match (wait_outcome_1) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     observations.TrySend(signed(b, retained.Get() + 1));
 }
 

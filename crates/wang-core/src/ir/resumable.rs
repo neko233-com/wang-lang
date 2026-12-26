@@ -960,6 +960,13 @@ impl ContinuationPlan {
             return Err("await or middle binding shadows a capture or local".into());
         }
         let ty = settle_literal(project.types[init.id as usize].clone());
+        if matches!(init.kind, ExprKind::Await(_))
+            && ty == crate::types::task_outcome_type(&Type::Void)
+        {
+            // The nominal outcome is consumed by the immediately following
+            // checked match; only its scalar bindings may cross an await.
+            return Ok(None);
+        }
         if mutable && !scalar(&ty) {
             return Err("a resumable accumulator must be a checked scalar".into());
         }
@@ -1046,16 +1053,21 @@ impl ContinuationPlan {
         } else {
             "sequential binding must be a checked Task join await"
         };
-        if project.types[init.id as usize] != Type::Bool {
-            return Err(error.into());
-        }
+        let init_ty = project.types.get(init.id as usize).cloned();
         let Res::Compute { op } = project.resolutions[init.id as usize] else {
             return Err(error.into());
         };
-        let Inputs::AwaitTaskJoin(join) = op.bind(init)? else {
-            return Err(error.into());
-        };
-        Ok(join.task)
+        let bind = op.bind(init)?;
+        match (init_ty, bind) {
+            (Some(Type::Bool), Inputs::AwaitTaskJoin(join)) => Ok(join.task),
+            (Some(ty), Inputs::AwaitOutcome(inner))
+                if ty == crate::types::task_outcome_type(&Type::Void)
+                    && project.types.get(inner.id as usize) == Some(&Type::Task) =>
+            {
+                Ok(inner)
+            }
+            _ => Err(error.into()),
+        }
     }
 
     fn capture_index(

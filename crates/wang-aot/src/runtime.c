@@ -2426,7 +2426,10 @@ static fs_i64 fs_resume_invoke(FsResume *frame) {
     case FS_RESUME_FAILED:
     case FS_RESUME_CYCLE:
         if (frame->pc < 1 || frame->pc > frame->sites) return -1;
-        return frame->entry(frame->slots, frame->pc, delivery == FS_RESUME_COMPLETED);
+        return frame->entry(frame->slots, frame->pc,
+            delivery == FS_RESUME_COMPLETED ? 0
+            : delivery == FS_RESUME_CANCELLED ? 1
+            : delivery == FS_RESUME_FAILED ? 3 : 4);
     default:
         return -1; /* dormant, duplicate or unknown delivery: never call the body */
     }
@@ -4389,7 +4392,7 @@ static void wang_task_finish(WTask *task, WResume **ready) {
         while (waiter != NULL) {
             WResume *next = waiter->next;
             wang_resume_unindex(waiter);
-            waiter->result = !task->cancelled && !task->failed;
+            waiter->result = task->failed ? 3 : task->cancelled ? 1 : 0;
             waiter->next = *ready;
             *ready = waiter;
             waiter = next;
@@ -4418,7 +4421,8 @@ static void wang_resume_arm(WResume *frame, WResume **ready) {
         if (scope == target) { cycle = 1; break; }
     }
     if (cycle || target->done || wang_task_cancel_requested(frame->task)) {
-        frame->result = !cycle && target->done && !target->cancelled && !target->failed;
+        frame->result = cycle ? 4
+            : target->done ? (target->failed ? 3 : target->cancelled ? 1 : 0) : 0;
         frame->next = *ready;
         *ready = frame;
     } else {

@@ -14,16 +14,36 @@ fn arm(ready: bool, out: Channel<int>, marker: int) {
 }
 
 async fn branch(first: Task, left: Task, right: Task, out: Channel<int>) {
-    let choice = await first.Join();
+    let wait_outcome_0 = await first;
+    let choice = match (wait_outcome_0) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     out.TrySend(1);
     if (choice) {
-        let ready = await left.Join();
+        let wait_outcome_1 = await left;
+        let ready = match (wait_outcome_1) {
+            TaskOutcome.Ready() => true,
+            TaskOutcome.Cancelled() => false,
+            TaskOutcome.Failed() => false,
+        };
         arm(ready, out, 2);
     } else {
-        let ready = await right.Join();
+        let wait_outcome_2 = await right;
+        let ready = match (wait_outcome_2) {
+            TaskOutcome.Ready() => true,
+            TaskOutcome.Cancelled() => false,
+            TaskOutcome.Failed() => false,
+        };
         arm(ready, out, -2);
     }
-    let done = await first.Join();
+    let wait_outcome_3 = await first;
+    let done = match (wait_outcome_3) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     out.TrySend(3);
 }
 

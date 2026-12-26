@@ -3375,19 +3375,56 @@ impl<H: Host> Vm<H> {
                     && !matches!(self.await_delivery, AwaitDelivery::Ordinary)
                 {
                     let invalid = || RuntimeError::new(module, expr.span, "invalid checked resume delivery");
-                    let Inputs::AwaitTaskJoin(join) = inputs else { return Err(invalid()); };
-                    self.check_cancelled(module, join.join_span)?;
-                    let AwaitDelivery::Armed(id, delivery) =
-                        std::mem::replace(&mut self.await_delivery, AwaitDelivery::Closed)
-                    else { return Err(invalid()); };
-                    if id != expr.id || ty != Type::Bool {
-                        return Err(invalid());
+                    match inputs {
+                        Inputs::AwaitTaskJoin(join) => {
+                            self.check_cancelled(module, join.join_span)?;
+                            let AwaitDelivery::Armed(id, delivery) =
+                                std::mem::replace(&mut self.await_delivery, AwaitDelivery::Closed)
+                            else { return Err(invalid()); };
+                            if id != expr.id || ty != Type::Bool {
+                                return Err(invalid());
+                            }
+                            // The checked Join alone projects the frozen outcome to bool.
+                            return Ok(Value::Bool(matches!(
+                                delivery,
+                                crate::builtins::ResumeJoin::Terminal(crate::builtins::TaskOutcome::Completed)
+                            )));
+                        }
+                        Inputs::AwaitOutcome(inner) => {
+                            self.check_cancelled(module, expr.span)?;
+                            let AwaitDelivery::Armed(id, delivery) =
+                                std::mem::replace(&mut self.await_delivery, AwaitDelivery::Closed)
+                            else { return Err(invalid()); };
+                            let Type::PayloadEnum(key) = &ty else { return Err(invalid()); };
+                            if id != expr.id || self.expr_type(inner.id) != Type::Task
+                                || key.as_str() != crate::types::TASK_OUTCOME_VOID_KEY
+                            {
+                                return Err(invalid());
+                            }
+                            let ordinal: u64 = match delivery {
+                                crate::builtins::ResumeJoin::Terminal(
+                                    crate::builtins::TaskOutcome::Completed,
+                                ) => 1,
+                                crate::builtins::ResumeJoin::Terminal(
+                                    crate::builtins::TaskOutcome::Cancelled,
+                                ) => 2,
+                                crate::builtins::ResumeJoin::Terminal(
+                                    crate::builtins::TaskOutcome::Failed,
+                                ) => 3,
+                                crate::builtins::ResumeJoin::Cycle => {
+                                    return Err(RuntimeError::new(
+                                        module, expr.span,
+                                        "awaiting an ancestor Task is not allowed",
+                                    ));
+                                }
+                            };
+                            return Ok(Value::PayloadEnum(
+                                std::sync::Arc::from(key.clone()),
+                                ordinal << 32,
+                            ));
+                        }
+                        _ => return Err(invalid()),
                     }
-                    // The checked Join alone projects the frozen outcome to bool.
-                    return Ok(Value::Bool(matches!(
-                        delivery,
-                        crate::builtins::ResumeJoin::Terminal(crate::builtins::TaskOutcome::Completed)
-                    )));
                 }
                 match inputs {
                     Inputs::Constant(bits) => Ok(int_value(bits, &ty)),

@@ -14,25 +14,60 @@ fn must(value: bool) {
 }
 
 async fn nested(first: Task, outer: Task, inner: Task, merge: Task) {
-    let a = await first.Join();
+    let wait_outcome_0 = await first;
+    let a = match (wait_outcome_0) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     if (decide(a, 1)) {
-        let b = await outer.Join();
+        let wait_outcome_1 = await outer;
+        let b = match (wait_outcome_1) {
+            TaskOutcome.Ready() => true,
+            TaskOutcome.Cancelled() => false,
+            TaskOutcome.Failed() => false,
+        };
         let local = 23;
         if (decide(b, 2)) {
-            let c = await inner.Join();
+            let wait_outcome_2 = await inner;
+            let c = match (wait_outcome_2) {
+                TaskOutcome.Ready() => true,
+                TaskOutcome.Cancelled() => false,
+                TaskOutcome.Failed() => false,
+            };
             must(c && local == 23);
             Io.Println("inner arm completed");
         } else {
-            let c = await first.Join();
+            let wait_outcome_3 = await first;
+            let c = match (wait_outcome_3) {
+                TaskOutcome.Ready() => true,
+                TaskOutcome.Cancelled() => false,
+                TaskOutcome.Failed() => false,
+            };
             Panic("wrong nested arm");
         }
-        let joined = await merge.Join();
+        let wait_outcome_4 = await merge;
+        let joined = match (wait_outcome_4) {
+            TaskOutcome.Ready() => true,
+            TaskOutcome.Cancelled() => false,
+            TaskOutcome.Failed() => false,
+        };
         must(joined && local == 23);
     } else {
-        let other = await inner.Join();
+        let wait_outcome_5 = await inner;
+        let other = match (wait_outcome_5) {
+            TaskOutcome.Ready() => true,
+            TaskOutcome.Cancelled() => false,
+            TaskOutcome.Failed() => false,
+        };
         Panic("wrong outer arm");
     }
-    let z = await first.Join();
+    let wait_outcome_6 = await first;
+    let z = match (wait_outcome_6) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     must(z);
     Io.Println("nested converged");
 }

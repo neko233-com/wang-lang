@@ -18,15 +18,30 @@ fn use_inner(value: int) {
 }
 
 async fn nested(first: Task, middle: Task, other: Task, owner: Arc<int>) {
-    let a = await first.Join();
+    let wait_outcome_0 = await first;
+    let a = match (wait_outcome_0) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     let held = owner.Clone();
     let value = held.Get();
     if (decide(a, 10, value)) {
-        let b = await middle.Join();
+        let wait_outcome_1 = await middle;
+        let b = match (wait_outcome_1) {
+            TaskOutcome.Ready() => true,
+            TaskOutcome.Cancelled() => false,
+            TaskOutcome.Failed() => false,
+        };
         let value = 100 + value;
         let scale = 1.5;
         if (decide(b, 20, held.Get())) {
-            let yes = await other.Await();
+            let wait_outcome_2 = await other;
+            let yes = match (wait_outcome_2) {
+                TaskOutcome.Ready() => true,
+                TaskOutcome.Cancelled() => false,
+                TaskOutcome.Failed() => false,
+            };
             let ephemeral = held.Clone();
             let value = 1000 + value;
             must(yes && scale > 1.0);
@@ -34,24 +49,49 @@ async fn nested(first: Task, middle: Task, other: Task, owner: Arc<int>) {
             Io.Println(value);
             Io.Println(ephemeral.Get());
         } else {
-            let no = await Task.Join(first);
+            let wait_outcome_7 = await first;
+            let no = match (wait_outcome_7) {
+                TaskOutcome.Ready() => true,
+                TaskOutcome.Cancelled() => false,
+                TaskOutcome.Failed() => false,
+            };
             let ephemeral = held.Clone();
             must(no && scale < 2.0);
             Io.Println(value + 2000);
             Io.Println(ephemeral.Get());
         }
-        let converged = await other.Join();
+        let wait_outcome_3 = await other;
+        let converged = match (wait_outcome_3) {
+            TaskOutcome.Ready() => true,
+            TaskOutcome.Cancelled() => false,
+            TaskOutcome.Failed() => false,
+        };
         let scoped = held.Clone();
         must(converged && scale > 1.0 && value == 100 + scoped.Get());
         Io.Println(value);
     } else {
-        let fallback = await other.Join();
+        let wait_outcome_4 = await other;
+        let fallback = match (wait_outcome_4) {
+            TaskOutcome.Ready() => true,
+            TaskOutcome.Cancelled() => false,
+            TaskOutcome.Failed() => false,
+        };
         let scoped = held.Clone();
         must(fallback);
         Io.Println(scoped.Get() + 3);
     }
-    let joined = await first.Join();
-    let final = await first.Join();
+    let wait_outcome_5 = await first;
+    let joined = match (wait_outcome_5) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
+    let wait_outcome_6 = await first;
+    let final = match (wait_outcome_6) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     must(joined == a && final == joined && value == held.Get());
     Io.Println(value);
 }

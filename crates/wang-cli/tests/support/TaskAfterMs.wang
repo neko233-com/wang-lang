@@ -8,13 +8,23 @@ fn must(result: bool) {
 }
 
 async fn deadline_success(upstream: Task) {
-    let success = await upstream.Join();
+    let wait_outcome_0 = await upstream;
+    let success = match (wait_outcome_0) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     must(success);
     Io.Println("deadline ready");
 }
 
 async fn deadline_cancelled(upstream: Task) {
-    let success = await Task.Join(upstream);
+    let wait_outcome_1 = await upstream;
+    let success = match (wait_outcome_1) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     must(!success);
     Io.Println("deadline cancelled");
 }

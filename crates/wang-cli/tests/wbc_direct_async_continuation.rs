@@ -16,7 +16,12 @@ fn gated(ready: Channel<int>, gate: Channel<int>) {
     gate.Receive();
 }
 async fn waiter(target: Task, out: Channel<int>) {
-    let ok = await target.Join();
+    let outcome = await target;
+    let ok = match (outcome) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     if (ok) { out.TrySend(7); }
 }
 fn main() {

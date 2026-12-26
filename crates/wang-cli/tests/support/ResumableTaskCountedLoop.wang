@@ -14,16 +14,31 @@ fn must(value: bool) {
 }
 
 async fn counted(first: Task, step: Task, last: Task, owner: Arc<int>) {
-    let start = await first.Join();
+    let wait_outcome_0 = await first;
+    let start = match (wait_outcome_0) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     let held = owner.Clone();
     let i = held.Get();
     Io.Println("enter counted range");
     for i in 0..8 {
-        let ready = await step.Join();
+        let wait_outcome_1 = await step;
+        let ready = match (wait_outcome_1) {
+            TaskOutcome.Ready() => true,
+            TaskOutcome.Cancelled() => false,
+            TaskOutcome.Failed() => false,
+        };
         let lexical = held.Clone();
         observe(i, lexical.Get(), ready);
     }
-    let done = await last.Join();
+    let wait_outcome_2 = await last;
+    let done = match (wait_outcome_2) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     must(start && done && i == held.Get());
     Io.Println(i);
 }

@@ -8,7 +8,12 @@ fn must(value: bool) {
 }
 
 async fn observe_failure(timer: Task) {
-    let ok = await timer.Join();
+    let wait_outcome_0 = await timer;
+    let ok = match (wait_outcome_0) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     must(!ok);
     must(Task.DeadlineFailureCode(timer) == 1);
     Io.Println("resumable received range rejection");

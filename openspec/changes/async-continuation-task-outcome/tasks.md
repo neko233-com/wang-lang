@@ -1,0 +1,6 @@
+- [x] Extend `ContinuationPlan` for unit Task `AwaitOutcome` and outcome spill handling.
+- [x] VM Arming delivery for `TaskOutcome<void>` and Cycle error.
+- [x] AOT runtime terminal-code delivery and ready-await TaskOutcome materialization.
+- [x] Migrate 110 fixture await sites to `await task` + three-state match; retain one legacy ancestor control.
+- [x] Add ancestor refusal test; verify VM/native/WBC targeted tests and resumable_task_parity.
+- [x] Sync docs, foundation scope, changelog, change records and verification.

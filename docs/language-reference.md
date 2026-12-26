@@ -1206,14 +1206,14 @@ fn main() {
 
 ## 13. 异步 async/await
 
-> 状态：`[partial]`：unit 与返回 `int8`/`int16`/`int32`/`uint8`/`uint16`/`uint32`/`bool` 的顶层 `async fn` 直接调用和 `await` 交付对应 `TaskOutcome<T>` 已在 VM/WBC/native AOT 对拍；其余返回值 `Task<T>` 载荷、29 个续体夹具迁移与通用非阻塞状态机仍待完成。
+> 状态：`[partial]`：unit 与返回 `int8`/`int16`/`int32`/`uint8`/`uint16`/`uint32`/`bool` 的顶层 `async fn` 直接调用和 `await` 交付对应 `TaskOutcome<T>` 已在 VM/WBC/native AOT 对拍；普通 `void async fn` 的受检续体直接调用支持 `await task` 三态交付并完成 30 个 support 夹具的 110 处等待迁移（仅 1 处祖先旧布尔对照保留）；其余 `Task<T>` 值类型、旧 `await task.Join()` 清理与通用非阻塞状态机仍待完成。
 > 规格：[`../openspec/specs/async-await/spec.md`](../openspec/specs/async-await/spec.md)。
 
 ### 13.1 可用形态
 
 - `async fn`：顶层异步函数，也可作为类内方法。返回 `void` 的顶层 `async fn` 直接调用时从左到右各求值一次参数，挂接到当前任务作用域（无父任务时为根任务）并排队，返回 `Task`（unit 任务）；返回 `int8`/`int16`/`int32`/`uint8`/`uint16`/`uint32`/`bool` 的顶层 `async fn` 同样排队执行并返回推断的 `Task<T>`，函数体在 worker 中完成终态后由 `await` 交付 `TaskOutcome<T>` 的 `Ready(v)` 载荷（按精确宽度/符号性绑定）；函数体仍在 worker 中执行，不内联。其他返回值类型的 `async fn` 暂时保持既有同步直接调用语义，`Task<T>` 载荷与其余类型迁移待后续切片。
 - `await task`：当 `task` 类型为 `Task` 时等待目标终态并交付名义 `TaskOutcome<void>`，当 `task` 为 `Task<T>`（`T` 为 `int8`/`int16`/`int32`/`uint8`/`uint16`/`uint32`/`bool`）时交付名义 `TaskOutcome<T>`，仅在 `async fn` 内合法。unit 结果的三态以 `TaskOutcome.Ready()`、`TaskOutcome.Cancelled()`、`TaskOutcome.Failed()` 匹配；标量载荷结果的 `Ready` 必须携带一个载荷绑定：`TaskOutcome.Ready(v) => ...` 或 `TaskOutcome.Ready(_) => ...`，绑定类型保持精确的 `int8`/`int16`/`int32`/`uint8`/`uint16`/`uint32`/`bool`；取消/失败仍为 `TaskOutcome.Cancelled()`/`TaskOutcome.Failed()`。`Ready` 表示目标成功完成并交付结果，`Cancelled` 表示目标取消，`Failed` 表示目标失败/panic。没有 `Pending` 或伪造值。
-- 旧前缀等待 `await task.Join()` / `await target.Await()` / `await Task.Join(target)` 仍按既有同步布尔等待执行，等待续体夹具迁移；新的 unit 异步代码应直接 `await task` 并匹配三态。
+- 旧前缀等待 `await task.Join()` / `await target.Await()` / `await Task.Join(target)` 仅保留给 `ResumableTaskScope.wang` 的祖先环旧布尔对照及显式 API 回归；新的 unit 异步代码（包括 30 个 support 续体夹具的其余 110 处等待）应直接 `await task` 并匹配三态。
 - `async fn main`：入口函数同样可以是 async。
 
 顶层 `async fn` 必须直接调用。比如 `async fn score(n:int32) -> int32 { return n; }` 直接调用得到推断的 `Task<int32>`：在 async 上下文中写 `let outcome = await score(7);` 再用 `TaskOutcome.Ready(v)` 匹配读出 `int32`（`Ready(_)` 可用于忽略载荷）；返回 `int8`/`int16`/`uint8`/`uint16`/`uint32` 的顶层 `async fn` 得到对应 `Task<T>`/`TaskOutcome<T>`，`Ready(v)` 绑定保持精确宽度与符号性（`uint32` 全范围 0..4294967295 以低位载荷编码）。不能把 `score` 保存成普通函数值或传给 `Task.Launch`、`Task.LaunchWith`，也不能写 `wang func score(7);`。这些入口无法保留异步结果，检查器会在目标处报 `E_ASYNC_RESULT_ERASURE`。若本意是同步回调，请改用 `fn`。现有 `Task.LaunchResumable` 仍只接受经过续体检查的无返回值异步函数；返回 `int8`/`int16`/`int32`/`uint8`/`uint16`/`uint32`/`bool` 的旧同步直接调用方（如把调用结果直接当标量或 `await` 结果直接参与运算/条件）已迁移为 `Task<T>` + `TaskOutcome<T>` 三态匹配。
@@ -1263,8 +1263,8 @@ async continuation ok
 ### 13.2 求值语义
 
 - `await task`（unit `Task` 或标量结果 `Task<T>`）现在执行真实任务等待并产出对应名义 `TaskOutcome<T>`：调用方等待目标 `TaskSlot`/WBC/AOT 任务终态，成功交付 `Ready(...)`（unit 无载荷，标量按精确宽度/符号性交付返回的 `int8`/`int16`/`int32`/`uint8`/`uint16`/`uint32`/`bool`）、取消交付 `Cancelled`、失败交付 `Failed`；目标取消/失败不会把结果伪造为 `false`、`void` 或默认标量。失败任务仍向父作用域聚合失败，失败优先于取消；匹配 `Failed` 不会抹掉父作用域的失败状态。WBC hosted 任务已补齐父作用域子任务计数、`Failed>Cancel>Completed` 聚合与等待全部子任务后发布终态，与 VM/native 的任务作用域语义一致。当前首切片的等待实现会占用调用线程等待目标终态，尚不是通用零 worker 占用的挂起状态机，不能外推到任意 `await` 控制流。
-- 既有 `await task.Join()` / `await Task.Join(task)` 的布尔同步语义保留给未迁移续体夹具：等待者被取消时停止求值，目标取消或失败时返回 `false`；WBC 对布尔结果同样只投影 `Completed`，与 VM/native 对齐。集合或自定义的 `Join`/`Await` 方法继续使用普通 `await.sync`。
-- 顶层 `void async fn` 的普通直接调用如果函数体通过受检有界续体证明（straight-line/条件/受检计数循环至多 8 个等待点，见 [续体文档](resumable-task-join.md)），且该函数所有直接调用实参均为受检局部或标量字面量，检查器会自动登记 `ContinuationPlan`；VM 与 native AOT 的直接调用路径复用同一非阻塞续体调度/帧池/容量/取消/排空语义，无需显式写 `Task.LaunchResumable`。任一直接调用含非纯捕获或函数体未通过证明时回退普通 async 任务路径（当前仍阻塞等待）；WBC 暂未接入同一非阻塞帧调度，仍按既有 WBC 任务等待执行（导出的就绪路径可对拍），`Task.AfterMs` 的平台限制沿用现有规则。30 个 `crates/wang-cli/tests/support/` 续体夹具的 59 处 `Task.LaunchResumable` 启动已迁移为普通直接调用，夹具内 `await ...Join()` 的 `TaskOutcome` 迁移仍待后续切片。
+- 既有 `await task.Join()` / `await Task.Join(task)` 的布尔同步语义只保留给 `ResumableTaskScope.wang` 的祖先环对照与显式 API 回归：等待者被取消时停止求值，目标取消或失败时返回 `false`；WBC 对布尔结果同样只投影 `Completed`，与 VM/native 对齐。集合或自定义的 `Join`/`Await` 方法继续使用普通 `await.sync`。
+- 顶层 `void async fn` 的普通直接调用如果函数体通过受检有界续体证明（straight-line/条件/受检计数循环至多 8 个等待点，见 [续体文档](resumable-task-join.md)），且该函数所有直接调用实参均为受检局部或标量字面量，检查器会自动登记 `ContinuationPlan`；VM 与 native AOT 的直接调用路径复用同一非阻塞续体调度/帧池/容量/取消/排空语义，无需显式写 `Task.LaunchResumable`。等待交付同时支持旧布尔和 unit `TaskOutcome<void>`：续体帧收到目标终态码后，VM/AOT 将 `Completed`/`Cancelled`/`Failed` 映射为 `Ready()`/`Cancelled()`/`Failed()` 名义值，`Cycle` 明确拒绝祖先等待而非伪造结果。任一直接调用含非纯捕获或函数体未通过证明时回退普通 async 任务路径（当前仍阻塞等待）；WBC 暂未接入同一非阻塞帧调度，仍按既有 WBC 任务等待执行（导出的就绪路径可对拍），`Task.AfterMs` 的平台限制沿用现有规则。30 个 `crates/wang-cli/tests/support/` 续体夹具的 59 处 `Task.LaunchResumable` 启动与 110 处 `await ...Join()/Await()/Task.Join()` 等待已迁移为普通直接调用和 `await task` 三态匹配，仅 `ResumableTaskScope.wang` 保留 1 处祖先旧布尔对照。
 - 普通 `async fn` 返回 void 或标量（`int8`/`int16`/`int32`/`uint8`/`uint16`/`uint32`/`bool`）的直接调用由三后端统一降低为任务启动（VM `launch_task`、WBC `TaskLaunch`、AOT `task_spawn_fallible`），并以 `TaskLaunch::Fallible`/fallible worker 将 Panic 转成任务终态 `Failed`；返回值在终态发布时冻结并按精确 lane 宽度/符号性编码为 `TaskOutcome<T>` 的 `Ready(v)` 低位载荷（WBC 新增 `BUILTIN_TASK_AWAIT_OUTCOME_INT8/INT16/UINT8/UINT16/UINT32` 610–614），取消/失败清空结果。目标为非异步函数或同步调用不带此转换。只有通过实验性的 [`Task.LaunchResumable`](resumable-task-join.md) 启动特定 async 入口，其中至多八个受检 Task Join 位置才真正以 `WResume` 挂起；其余入口仍使用当前普通任务等待。
 
 ### 13.3 合法性约束

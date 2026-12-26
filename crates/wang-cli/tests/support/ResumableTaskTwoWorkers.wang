@@ -4,10 +4,20 @@ fn gated(ready: Channel<int>, gate: Channel<int>) {
 }
 
 async fn middle(first: Task, second: Task, out: Channel<int>, owner: Arc<int>) {
-    let a = await first.Join();
+    let wait_outcome_0 = await first;
+    let a = match (wait_outcome_0) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     let retained = owner.Clone();
     out.TrySend(retained.Get());
-    let b = await second.Join();
+    let wait_outcome_1 = await second;
+    let b = match (wait_outcome_1) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     Io.Println("unexpected second resume");
 }
 

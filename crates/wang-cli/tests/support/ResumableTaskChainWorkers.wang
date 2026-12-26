@@ -4,11 +4,26 @@ fn gated(ready: Channel<int>, gate: Channel<int>) {
 }
 
 async fn parked(first: Task, second: Task, third: Task, out: Channel<int>) {
-    let a = await first.Join();
+    let wait_outcome_0 = await first;
+    let a = match (wait_outcome_0) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     out.TrySend(1);
-    let b = await second.Join();
+    let wait_outcome_1 = await second;
+    let b = match (wait_outcome_1) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     out.TrySend(2);
-    let c = await third.Join();
+    let wait_outcome_2 = await third;
+    let c = match (wait_outcome_2) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     Io.Println("unexpected PC3 body");
 }
 

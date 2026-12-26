@@ -18,27 +18,62 @@ fn choose_second(value: bool) -> bool {
 }
 
 async fn graph(first: Task, left: Task, right: Task, last: Task) {
-    let a = await first.Join();
+    let wait_outcome_0 = await first;
+    let a = match (wait_outcome_0) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     if (choose_first(a)) {
-        let ready = await left.Join();
+        let wait_outcome_1 = await left;
+        let ready = match (wait_outcome_1) {
+            TaskOutcome.Ready() => true,
+            TaskOutcome.Cancelled() => false,
+            TaskOutcome.Failed() => false,
+        };
         must(ready);
         Io.Println("first left completed");
     } else {
-        let ready = await right.Join();
+        let wait_outcome_2 = await right;
+        let ready = match (wait_outcome_2) {
+            TaskOutcome.Ready() => true,
+            TaskOutcome.Cancelled() => false,
+            TaskOutcome.Failed() => false,
+        };
         must(ready);
         Io.Println("first right completed");
     }
-    let b = await first.Join();
+    let wait_outcome_3 = await first;
+    let b = match (wait_outcome_3) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     if (choose_second(!b)) {
-        let ready = await left.Join();
+        let wait_outcome_4 = await left;
+        let ready = match (wait_outcome_4) {
+            TaskOutcome.Ready() => true,
+            TaskOutcome.Cancelled() => false,
+            TaskOutcome.Failed() => false,
+        };
         must(ready);
         Io.Println("second left completed");
     } else {
-        let ready = await right.Join();
+        let wait_outcome_5 = await right;
+        let ready = match (wait_outcome_5) {
+            TaskOutcome.Ready() => true,
+            TaskOutcome.Cancelled() => false,
+            TaskOutcome.Failed() => false,
+        };
         must(ready);
         Io.Println("second right completed");
     }
-    let c = await last.Join();
+    let wait_outcome_6 = await last;
+    let c = match (wait_outcome_6) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     must(c);
     Io.Println("graph converged");
 }

@@ -9,13 +9,28 @@ fn sign(ok: bool, value: int) -> int {
 }
 
 async fn chain(first: Task, second: Task, third: Task, out: Channel<int>) {
-    let a = await first.Join();
+    let wait_outcome_0 = await first;
+    let a = match (wait_outcome_0) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     let x = sign(a, 1);
     out.TrySend(x);
-    let b = await Task.Join(second);
+    let wait_outcome_5 = await second;
+    let b = match (wait_outcome_5) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     let y = sign(b, 2);
     out.TrySend(y);
-    let c = await third.Await();
+    let wait_outcome_1 = await third;
+    let c = match (wait_outcome_1) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     out.TrySend(x + y + sign(c, 4));
 }
 
@@ -82,12 +97,27 @@ fn consume(x: int, y: int) {
 }
 
 async fn spill_failure(first: Task, next: Task, owner: Arc<int>, before_third: bool) {
-    let a = await first.Join();
+    let wait_outcome_2 = await first;
+    let a = match (wait_outcome_2) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     let held1 = owner.Clone();
-    let b = await next.Join();
+    let wait_outcome_3 = await next;
+    let b = match (wait_outcome_3) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     let held2 = owner.Clone();
     let saved = divide(asNumber(!before_third));
-    let c = await first.Join();
+    let wait_outcome_4 = await first;
+    let c = match (wait_outcome_4) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     consume(divide(saved + held1.Get() + held2.Get() - 169), never());
 }
 

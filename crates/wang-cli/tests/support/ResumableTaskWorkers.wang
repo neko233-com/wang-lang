@@ -4,7 +4,12 @@ fn gate_worker(ready: Channel<int>, gate: Channel<int>) {
 }
 
 async fn dormant(target: Task, shared: Arc<int>) {
-    let completed = await target.Join();
+    let wait_outcome_0 = await target;
+    let completed = match (wait_outcome_0) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     Io.Println("unexpected resume");
 }
 

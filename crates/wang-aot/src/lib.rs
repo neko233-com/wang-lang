@@ -2790,7 +2790,7 @@ impl<'a> AotCompiler<'a> {
             let invalid = builder.create_block();
             builder.ins().brif(discard, release, &[], validity, &[]);
             builder.switch_to_block(validity);
-            let boolean = builder.ins().icmp_imm_u(IntCC::UnsignedLessThanOrEqual, result, 1);
+            let boolean = builder.ins().icmp_imm_u(IntCC::UnsignedLessThanOrEqual, result, 4);
             builder.ins().brif(boolean, check, &[], invalid, &[]);
             builder.switch_to_block(check);
             builder.ins().store(MemFlagsData::trusted(), zero, raw, Self::RESUME_ACTION);
@@ -4127,6 +4127,27 @@ impl<'a> AotCompiler<'a> {
                     Inputs::Constant(bits) => builder.ins().iconst(types::I64, bits),
                     Inputs::AwaitSync(inner) => self.expr(builder, state, inner)?,
                     Inputs::AwaitOutcome(inner) => {
+                        if let Some((_, result)) = state.ready_await.filter(|(id, _)| *id == expr.id) {
+                            self.emit_cancel_check(builder, state)?;
+                            if ty != wang_core::types::task_outcome_type(&Type::Void) {
+                                return Err("AOT resumed TaskOutcome requires a unit task".into());
+                            }
+                            let cycle = builder.ins().icmp_imm_s(IntCC::Equal, result, 4);
+                            let ok = builder.create_block();
+                            let refused = builder.create_block();
+                            builder.ins().brif(cycle, refused, &[], ok, &[]);
+                            builder.switch_to_block(refused);
+                            self.emit_fail(builder, "awaiting an ancestor Task is not allowed")?;
+                            builder.ins().trap(cranelift_codegen::ir::TrapCode::user(1).expect("valid trap code"));
+                            builder.switch_to_block(ok);
+                            let ready_word = builder.ins().iconst(types::I64, 1i64 << 32);
+                            let cancel_word = builder.ins().iconst(types::I64, 2i64 << 32);
+                            let failed_word = builder.ins().iconst(types::I64, 3i64 << 32);
+                            let is_ready = builder.ins().icmp_imm_s(IntCC::Equal, result, 0);
+                            let is_cancel = builder.ins().icmp_imm_s(IntCC::Equal, result, 1);
+                            let non_ready = builder.ins().select(is_cancel, cancel_word, failed_word);
+                            return Ok(builder.ins().select(is_ready, ready_word, non_ready));
+                        }
                         let payload_mask = match self.expr_type(inner.id)? {
                             Type::AsyncTask(payload) => match payload.as_ref() {
                                 Type::Int(wang_core::types::IntTy::I32)
@@ -4169,8 +4190,9 @@ impl<'a> AotCompiler<'a> {
                     Inputs::AwaitTaskJoin(join) => {
                         if let Some((_, result)) = state.ready_await.filter(|(id, _)| *id == expr.id) {
                             // A resumed Bool is still a cancellation delivery boundary.
+                            // Delivery codes: 0 completed, 1 cancelled, 3 failed, 4 cycle.
                             self.emit_cancel_check(builder, state)?;
-                            result
+                            builder.ins().icmp_imm_s(IntCC::Equal, result, 0)
                         } else {
                             let task = self.expr(builder, state, join.task)?;
                             self.task_method(builder, state, "Join", task, &[])?

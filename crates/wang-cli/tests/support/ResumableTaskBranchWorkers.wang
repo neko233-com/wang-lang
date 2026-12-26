@@ -11,17 +11,37 @@ fn choose(selected: bool) -> bool {
 fn must(value: bool) { if (!value) { Panic("invalid delivery"); } }
 
 async fn branch(first: Task, left: Task, right: Task, last: Task) {
-    let initial = await first.Join();
+    let wait_outcome_0 = await first;
+    let initial = match (wait_outcome_0) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     if (choose(initial)) {
-        let ready = await left.Join();
+        let wait_outcome_1 = await left;
+        let ready = match (wait_outcome_1) {
+            TaskOutcome.Ready() => true,
+            TaskOutcome.Cancelled() => false,
+            TaskOutcome.Failed() => false,
+        };
         must(ready);
         Io.Println("true arm completed");
     } else {
-        let ready = await right.Join();
+        let wait_outcome_2 = await right;
+        let ready = match (wait_outcome_2) {
+            TaskOutcome.Ready() => true,
+            TaskOutcome.Cancelled() => false,
+            TaskOutcome.Failed() => false,
+        };
         must(ready);
         Io.Println("false arm completed");
     }
-    let finish = await last.Join();
+    let wait_outcome_3 = await last;
+    let finish = match (wait_outcome_3) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     must(finish);
     Io.Println("branch convergence completed");
 }

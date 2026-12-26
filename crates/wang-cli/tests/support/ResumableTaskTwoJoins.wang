@@ -13,11 +13,21 @@ fn signed(ok: bool, value: int) -> int {
 }
 
 async fn work(first: Task, second: Task, out: Channel<int>, owner: Arc<int>) {
-    let first_ok = await first.Join();
+    let wait_outcome_0 = await first;
+    let first_ok = match (wait_outcome_0) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     let retained = owner.Clone();
     let saved = signed(first_ok, retained.Get() + 1);
     out.TrySend(saved);
-    let second_ok = await second.Await();
+    let wait_outcome_1 = await second;
+    let second_ok = match (wait_outcome_1) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     out.TrySend(signed(second_ok, saved + retained.Get()));
 }
 
@@ -35,25 +45,55 @@ fn consume(a: int, b: int, c: int) {
 }
 
 async fn partial(first: Task, second: Task, owner: Arc<int>, divisor: int) {
-    let a = await first.Join();
+    let wait_outcome_2 = await first;
+    let a = match (wait_outcome_2) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     let held = owner.Clone();
     let saved = divide(divisor);
-    let b = await Task.Join(second);
+    let wait_outcome_6 = await second;
+    let b = match (wait_outcome_6) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     Io.Println("unexpected-middle-continuation");
 }
 
 async fn final_trap(first: Task, second: Task, owner: Arc<int>, divisor: int) {
-    let a = await Task.Join(first);
+    let wait_outcome_7 = await first;
+    let a = match (wait_outcome_7) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     let held = owner.Clone();
     let saved = held.Get() + 3;
-    let b = await second.Join();
+    let wait_outcome_3 = await second;
+    let b = match (wait_outcome_3) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     consume(saved, divide(divisor), never());
 }
 
 async fn drain_two(first: Task, second: Task, out: Channel<int>) {
-    let started = await first.Join();
+    let wait_outcome_4 = await first;
+    let started = match (wait_outcome_4) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     out.TrySend(1);
-    let finished = await second.Join();
+    let wait_outcome_5 = await second;
+    let finished = match (wait_outcome_5) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     if (started && finished) {
         Io.Println("second-drained");
     }

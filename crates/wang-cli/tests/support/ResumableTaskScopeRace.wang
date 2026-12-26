@@ -9,7 +9,12 @@ fn release(fire: Channel<int>, gate: Channel<int>) {
 }
 
 async fn continuation(target: Task, effects: Channel<int>) {
-    let ok = await target.Join();
+    let wait_outcome_0 = await target;
+    let ok = match (wait_outcome_0) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     if (ok) {
         effects.TrySend(1);
     }
