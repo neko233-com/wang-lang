@@ -1,0 +1,56 @@
+// Inferred generic value structs with concrete scalar layouts.
+
+struct ScalarPair<T> {
+    x: T;
+    y: T;
+}
+
+struct MixedShape<A, B> {
+    head: A;
+    flag: int32;
+    tail: B;
+}
+
+struct Scaled<T> {
+    value: T;
+    scale: float32;
+}
+
+fn generic_value_struct_body() {
+    var pair = new ScalarPair { x: 11, y: 22 };
+    let snapshot = pair;
+    pair = new ScalarPair { x: 33, y: 44 };
+    AssertEq(pair.x, 33);
+    AssertEq(pair.y, 44);
+    AssertEq(snapshot.x, 11);
+    AssertEq(snapshot.y, 22);
+    let explicit = new ScalarPair<int64> { x: 9007199254740993, y: 4 };
+    AssertEq(explicit.x + explicit.y, 9007199254740997);
+    let narrow = new ScalarPair<int32> { x: -128, y: 127 };
+    AssertEq(narrow.x, -128);
+
+    let fraction: float32 = 2.5;
+    let mixed = new MixedShape { head: 1, flag: 7, tail: fraction };
+    AssertEq(mixed.head, 1);
+    AssertEq(mixed.flag, 7);
+    AssertEq(mixed.tail, 2.5);
+    let words = new MixedShape { head: 1, flag: 2, tail: 3 };
+    AssertEq(words.head + words.tail, 4);
+    let wide = new MixedShape<uint64, int32> { head: 18446744073709551615, flag: 1, tail: 2 };
+    AssertEq(wide.head, 18446744073709551615);
+    AssertEq(wide.flag + wide.tail, 3);
+
+    let scaled = new Scaled { value: 5, scale: 2.5 };
+    AssertEq(scaled.value, 5);
+    AssertEq(scaled.scale, 2.5);
+}
+
+@Test
+fn generic_value_struct_test() {
+    generic_value_struct_body();
+}
+
+fn main() {
+    generic_value_struct_body();
+    Io.Println("generic value structs passed");
+}

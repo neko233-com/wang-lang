@@ -1627,12 +1627,39 @@ impl Checker {
             return;
         }
         let key = format!("m{}::{}", module, decl.name);
+        if decl.is_value && !decl.type_params.is_empty() {
+            if !(1..=4).contains(&decl.fields.len()) {
+                self.error(module, decl.span, "value struct requires 1 to 4 fields");
+            }
+            if !decl.methods.is_empty() || !decl.implements.is_empty() || !decl.annotations.is_empty() {
+                self.error(module, decl.span, "generic value struct cannot have methods, interfaces or annotations");
+            }
+            self.structs.insert(
+                key.clone(),
+                StructDef {
+                    key: key.clone(),
+                    module,
+                    name: decl.name.clone(),
+                    is_value: true,
+                    type_params: decl.type_params.clone(),
+                    generic_instance: None,
+                    implements: Vec::new(),
+                    fields: Vec::new(),
+                    readonly_fields: Vec::new(),
+                    annotations: decl.annotations.clone(),
+                    span: decl.span,
+                    is_pub: decl.is_pub,
+                },
+            );
+            self.register_generic_class(&key, &decl);
+            return;
+        }
         if decl.is_value {
             if !(1..=4).contains(&decl.fields.len()) {
                 self.error(module, decl.span, "value struct requires 1 to 4 fields");
             }
-            if !decl.type_params.is_empty() || !decl.methods.is_empty() || !decl.implements.is_empty() {
-                self.error(module, decl.span, "value struct cannot have generics, methods or interfaces");
+            if !decl.methods.is_empty() || !decl.implements.is_empty() {
+                self.error(module, decl.span, "value struct cannot have methods or interfaces");
             }
         }
         if self.enums.contains_key(&key) || self.interfaces.contains_key(&key) {

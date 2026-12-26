@@ -55,7 +55,7 @@ fn record_declarations_and_literals_are_checked() {
             "struct Big { a: int32; b: int32; c: int32; d: int32; e: int32; }",
             "1 to 4",
         ),
-        ("struct Bad<T> { n: int32; }", "generics"),
+        ("struct Bad<T> { n: int32; }", "generic value struct"),
         (
             "struct Bad { n: int32; fn read() -> int32 { return self.n; } }",
             "methods",

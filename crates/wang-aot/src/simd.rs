@@ -97,6 +97,9 @@ impl AotCompiler<'_> {
             // Value struct fields are not runtime object slots. The checker
             // already proved an inline, reference-free four-word layout.
             if def.is_value {
+                if !def.type_params.is_empty() {
+                    continue;
+                }
                 if self.program.value_layout(&def.key).is_none() {
                     return Err(format!("AOT missing checked layout for value struct {}", def.key));
                 }

@@ -537,7 +537,6 @@ fn build_lib2_inner(
         .filter(|(key, def)| {
             def.is_value
                 && def.type_params.is_empty()
-                && def.generic_instance.is_none()
                 && project.value_layout(key).is_some_and(|layout| layout.is_pod())
         })
         .map(|(key, _)| key.clone())

@@ -1,6 +1,7 @@
 //! Closed, constructor-inferred generic class instances.
 use super::{settle_literal, Checker, FnDef, GenericInstance, Res};
 use crate::ast::{Expr, ExprKind, FnDecl, Stmt, StructDecl, TypeRef, TypeRefKind, UnOp};
+use crate::types::IntTy;
 use crate::{Span, Type};
 use std::collections::HashMap;
 
@@ -65,10 +66,22 @@ fn field_kind(ty: &TypeRef, params: &[String]) -> Option<ClassFieldKind> {
     scalar_slot(&scalar).then_some(ClassFieldKind::Scalar(scalar))
 }
 
+fn value_scalar(ty: &Type) -> bool {
+    matches!(
+        ty,
+        Type::Int(IntTy::I32 | IntTy::I64)
+            | Type::UInt(crate::types::UIntTy::U32 | crate::types::UIntTy::U64)
+            | Type::Float(crate::types::FloatTy::F32)
+    )
+}
+
 fn prove_template(decl: &StructDecl) -> Option<ClassTemplate> {
     let arity = decl.type_params.len();
     if !(1..=2).contains(&arity) || decl.fields.len() < arity
-        || decl.methods.len() > decl.fields.len() || !decl.implements.is_empty()
+        || decl.fields.len() > 4
+        || (!decl.is_value && decl.methods.len() > decl.fields.len())
+        || (decl.is_value && (!decl.methods.is_empty() || !decl.annotations.is_empty()))
+        || !decl.implements.is_empty()
     {
         return None;
     }
@@ -80,6 +93,11 @@ fn prove_template(decl: &StructDecl) -> Option<ClassTemplate> {
     let mut fields: Vec<ClassField> = Vec::with_capacity(arity);
     for field in &decl.fields {
         let kind = field_kind(&field.ty, &decl.type_params)?;
+        if let ClassFieldKind::Scalar(ty) = &kind {
+            if decl.is_value && !value_scalar(ty) {
+                return None;
+            }
+        }
         if !field.annotations.is_empty()
             || fields.iter().any(|prior| prior.name == field.name)
         {
@@ -180,7 +198,13 @@ impl Checker {
                 "recursive generic classes are not supported: a generic class field cannot reference the declaring class");
             return;
         }
-        let Some(template) = prove_template(decl) else { return };
+        let Some(template) = prove_template(decl) else {
+            if decl.is_value {
+                self.error_code(module, decl.span, "E_GENERIC_CLASS_DECL",
+                    "generic value struct requires every declared parameter in 1 to 4 fields of int32/int64/uint32/uint64/float32 or bare parameters, without methods, interfaces or annotations");
+            }
+            return;
+        };
         let def = self.structs.get_mut(key).expect("prefilled generic class");
         def.fields = template.fields.iter().map(|field| (
             field.name.clone(),
@@ -237,7 +261,7 @@ impl Checker {
         let Type::Struct(key) = actual else { return false };
         let Some(def) = self.structs.get(key) else { return false };
         let Some(origin) = &def.generic_instance else { return false };
-        if def.is_value || def.is_pub || !def.type_params.is_empty()
+        if def.is_pub || !def.type_params.is_empty()
             || origin.template != template || !(1..=2).contains(&written.len())
             || written.len() != origin.concrete_types.len()
         {
@@ -347,6 +371,16 @@ impl Checker {
             let Some(tuple) =
                 self.explicit_scalar_constructor_tuple(whole.span, type_args, template.arity)
             else { return Type::Error };
+            if self.structs.get(key).is_some_and(|def| def.is_value)
+                && !tuple.iter().all(|ty| matches!(ty,
+                    Type::Int(IntTy::I32 | IntTy::I64)
+                        | Type::UInt(crate::types::UIntTy::U32 | crate::types::UIntTy::U64)
+                        | Type::Float(crate::types::FloatTy::F32)))
+            {
+                self.error_code(self.current_module, whole.span, "E_GENERIC_CLASS_ARGS",
+                    "explicit generic value struct type arguments must be int32, int64, uint32, uint64 or float32");
+                return Type::Error;
+            }
             Some(tuple)
         };
         let mut inferred: Vec<Option<Type>> = vec![None; template.arity];
@@ -365,8 +399,11 @@ impl Checker {
             }
             seen[index] = true;
             if let ClassFieldKind::Scalar(expected) = &field.kind {
-                let literal_context = (matches!(expected, Type::Int(_) | Type::UInt(_))
-                    && bare_integer_literal(value)).then_some(expected);
+                let numeric_literal = (matches!(expected, Type::Int(_) | Type::UInt(_))
+                    && bare_integer_literal(value))
+                    || (matches!(expected, Type::Float(_))
+                        && matches!(value.kind, ExprKind::Float(_)));
+                let literal_context = numeric_literal.then_some(expected);
                 let actual = self.check_expr(value, literal_context);
                 if actual.is_error() {
                     return Type::Error;
@@ -391,8 +428,16 @@ impl Checker {
                 return Type::Error;
             }
             let concrete = settle_literal(actual.clone());
-            if !scalar_slot(&concrete) && !self.is_scalar_class_reference(&concrete) {
-                let message = if matches!(concrete, Type::Struct(_)) {
+            let is_value_struct = self.structs.get(key).is_some_and(|def| def.is_value);
+            let concrete_ok = if is_value_struct {
+                value_scalar(&concrete)
+            } else {
+                scalar_slot(&concrete) || self.is_scalar_class_reference(&concrete)
+            };
+            if !concrete_ok {
+                let message = if is_value_struct {
+                    "generic value struct fields require int32, int64, uint32, uint64 or float32 values"
+                } else if matches!(concrete, Type::Struct(_)) {
                     "generic class reference field requires a closed scalar-only inferred readonly class instance"
                 } else {
                     "generic class field must determine an exact concrete bool, integer, float or string type"

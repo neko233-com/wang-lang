@@ -1,0 +1,4 @@
+- [x] Parse/route generic value struct templates and infer concrete parameter types.
+- [x] Compute concrete POD layouts, copy semantics and explicit tuple support; update WBC value metadata and AOT template checks.
+- [x] Add VM/WBC/native layout/execution/rejection tests.
+- [x] Sync docs, language reference, foundation scope, changelog, records and verification.

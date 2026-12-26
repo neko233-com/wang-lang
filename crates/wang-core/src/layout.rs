@@ -422,7 +422,9 @@ fn resolve<'a>(
 }
 
 pub(crate) fn check(project: &mut CheckedProject) -> Vec<Diagnostic> {
-    let mut defs: Vec<_> = project.structs.values().filter(|d| d.is_value).collect();
+    let mut defs: Vec<_> = project.structs.values()
+        .filter(|d| d.is_value && d.type_params.is_empty())
+        .collect();
     defs.sort_by_key(|d| &d.key);
     let mut diagnostics = Vec::new();
     for def in defs {
