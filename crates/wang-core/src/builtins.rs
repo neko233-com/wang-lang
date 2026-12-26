@@ -2727,6 +2727,26 @@ pub fn call_builtin<H: Host>(
             let is_ok = variant == InlineVariant::Ok;
             Ok(Value::Bool(if name == "Result.IsOk" { is_ok } else { !is_ok }))
         }
+        "Result.ToOption" => {
+            let result = arg(&args, 0, module, span)?;
+            let Some(variant) = result.inline_variant() else {
+                return Err(err(module, span, "`Result.ToOption` expects a Result operand"));
+            };
+            let Some(crate::types::InlineSum::Result(okp, _)) = result.inline_layout() else {
+                return Err(err(module, span, "`Result.ToOption` expects a scalar Result layout"));
+            };
+            let output = crate::types::InlineSum::Option(okp);
+            if variant == InlineVariant::Ok {
+                let Some(payload) = result.inline_payload() else {
+                    return Err(err(module, span, "`Result.ToOption` Ok payload missing"));
+                };
+                Value::sum_value(output, InlineVariant::Some, Some(&payload))
+                    .ok_or_else(|| err(module, span, "`Result.ToOption` Option layout mismatch"))
+            } else {
+                Value::sum_value(output, InlineVariant::None, None)
+                    .ok_or_else(|| err(module, span, "`Result.ToOption` Option layout mismatch"))
+            }
+        }
         "Result.UnwrapOr" => {
             let result = arg(&args, 0, module, span)?;
             let fallback = arg(&args, 1, module, span)?;

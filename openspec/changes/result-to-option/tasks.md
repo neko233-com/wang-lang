@@ -1,0 +1,3 @@
+- [x] Add `Result.ToOption` checker, VM builtin, register lowering and AOT emission.
+- [x] Add VM/WBC/native parity test and owned/non-Result rejection cases.
+- [x] Sync language reference and add spec delta.

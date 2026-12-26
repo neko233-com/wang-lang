@@ -2,4 +2,4 @@
 - [x] Normalize narrow payload extraction in WBC lowering; add VM/WBC/native parity fixture.
 - [x] Reject duplicate exports, duplicate fields and missing interface handles in WBC image validation.
 - [x] Sync version/docs/evidence; fast-check 6/6 passed; Kiri Stable `9c17f21f` passed (56878/2 skipped/native 56878).
-- [ ] Final release publication evidence.
+- [x] Release withheld/canceled per user instruction to aggregate all remaining features before publishing; final gates must rerun on the aggregate candidate.

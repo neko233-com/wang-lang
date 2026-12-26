@@ -3618,6 +3618,7 @@ impl Lower<'_> {
                 if matches!(
                     name.as_str(),
                     "Result.IsOk" | "Result.IsErr" | "Result.UnwrapOr" | "Result.ErrorOr"
+                    | "Result.ToOption"
                     | "Option.IsSome" | "Option.IsNone" | "Option.UnwrapOr"
                 ) {
                     let option = name.starts_with("Option.");
@@ -3668,6 +3669,65 @@ impl Lower<'_> {
                             return None;
                         }
                         self.emit(Op::Copy(dst, test))?;
+                        return Some(dst);
+                    }
+                    if name == "Result.ToOption" {
+                        let [receiver] = args.as_slice() else {
+                            return None;
+                        };
+                        let Some(Type::InlineSum(input @ InlineSum::Result(okp, _))) =
+                            project.types.get(receiver.id as usize).cloned()
+                        else {
+                            return None;
+                        };
+                        if input.has_owned_payload() || kind != Kind::InlineSum {
+                            return None;
+                        };
+                        let output = InlineSum::Option(okp);
+                        let subject = self.expr(receiver)?;
+                        if self.kinds[subject.index()] != Kind::InlineSum {
+                            return None;
+                        }
+                        let test = self.reg(Kind::Bool)?;
+                        self.emit(Op::InlineSumVariant {
+                            dst: test,
+                            input: subject,
+                            variant: InlineVariant::Ok,
+                            layout: input,
+                            span: expr.span,
+                        })?;
+                        let err_jump = self.emit(Op::If {
+                            input: test,
+                            equals: false,
+                            target: usize::MAX,
+                        })?;
+                        let payload =
+                            self.inline_extract(subject, input, InlineVariant::Ok, expr.span)?;
+                        let expected = Kind::of(&output.payload(InlineVariant::Some)?.ty())?;
+                        let payload = self.coerce_kind(payload, expected)?;
+                        let packed = self.reg(Kind::InlineSum)?;
+                        self.emit(Op::InlineSumPack {
+                            dst: packed,
+                            variant: InlineVariant::Some,
+                            layout: output,
+                            input: Some(payload),
+                            span: expr.span,
+                        })?;
+                        let packed = self.coerce_kind(packed, Kind::InlineSum)?;
+                        self.emit(Op::Copy(dst, packed))?;
+                        let join = self.emit(Op::Jump(usize::MAX))?;
+                        self.patch(err_jump);
+                        let none = self.reg(Kind::InlineSum)?;
+                        self.emit(Op::InlineSumPack {
+                            dst: none,
+                            variant: InlineVariant::None,
+                            layout: output,
+                            input: None,
+                            span: expr.span,
+                        })?;
+                        let none = self.coerce_kind(none, Kind::InlineSum)?;
+                        self.emit(Op::Copy(dst, none))?;
+                        self.patch(join);
                         return Some(dst);
                     }
                     let [receiver, fallback] = args.as_slice() else {

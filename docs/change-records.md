@@ -20,7 +20,7 @@
 | `1.0.2` | 2026-12-26 | `v1.0.2`（`8a05566f`） | 已发布 | Release 工作流 `51935460200` 全绿（6 目标构建 + Draft Release）；15 个资产，SHA256SUMS 校验全部 OK；macOS arm64 与 Kiri Linux x64 资产实跑 `wang 1.0.2`/`Hello.wang` 通过；`site/releases.json` 已同步 |
 | `1.0.3` | 2026-12-26 | `v1.0.3`（`f203d059`） | 已发布 | Release 工作流 `51944729907` 全绿（6 目标构建 + Draft Release）；15 个资产，SHA256SUMS 14/14 OK；macOS arm64 与 Kiri Linux x64 资产实跑 `wang 1.0.3`/`Hello.wang` 通过；`site/releases.json` 已同步；Kiri Stable 在 `1bed9f49` 56875/2 skipped/native 56875 0 unsupported |
 | `1.0.4` | 2026-12-26 | `v1.0.4`（`91b3d877`） | 已发布 | Release 工作流 `51953233589` 全绿（6 目标构建 + Draft Release）；15 个资产，SHA256SUMS 14/14 OK；macOS arm64 与 Kiri Linux x64 资产实跑 `wang 1.0.4`/`Hello.wang` 通过；`site/releases.json` 已同步；Kiri Stable 在 `77c0adf8` 56877/2 skipped/native 56877 0 unsupported |
-| `1.0.5` | 2026-12-26 | `v1.0.5`（待发布） | 门禁通过，待发布 | 本地 `fast-check -Batch` 6/6；Kiri Stable 在 `9c17f21f` 通过（VM 串行/并行 56878 passed/2 skipped、native 56878 passed/0 unsupported、matched true）；含载荷枚举窄宽度、WBC 归一化/图像校验与 WBC Arc 计数测试范围修复 |
+| `1.0.5` | 2026-12-26 | 未发布（`v1.0.5` 标签/工作流已取消） | 聚合开发中 | 用户要求剩余所有功能落地后再统一发布；`v1.0.3`/`v1.0.4` 已在收到该指示前发布；`fast-check` 6/6 与 Kiri Stable `9c17f21f`（56878/2 skipped/native 56878）仅供参考，后续新增功能后须重验 |
 
 ## 3. 改革记录（不可逆地基）
 
@@ -47,6 +47,7 @@
 |---|---|---|---|---|---|
 | CR-1.0.5-01 | Feature | 命名载荷枚举 | 载荷 lane 扩展到 `int8`/`int16`/`uint8`/`uint16`（保留 bool/int32/uint32），构造与模式绑定检查/恢复精确宽度；64 位、浮点、字符串仍拒绝；VM/WBC/AOT 对拍 | 纯新增可表示类型；既有载荷枚举不变；不扩 ABI/布局 | `tests/PayloadEnumWidths.test.wang` VM/native 1/1、`wbc_payload_enum_widths` 1/1、`crates/wang-core/tests/payload_enums.rs` 5/5、`docs/language-reference.md` §4.7 |
 | CR-1.0.5-02 | Fix | WBC 图像/字节码 | WBC `PayloadExtract` 对窄有符号/无符号 lane 归一化，修复 WBC 读出 `128/32768` 与 VM/AOT `-128/-32768` 不一致；`WangImage::validate` 拒绝重复导出名、重复字段名与缺失 interface TypeHandle | 修复窄载荷错误值；畸形元数据此前可加载，现在显式拒绝；合法旧归档不变 | `crates/wang-core/src/hybrid/lower.rs`、`crates/wang-core/src/hybrid/image.rs`、`cargo test -p wang-core --lib hybrid::image::tests` 7/7、`cargo test -p wang-core --lib` 486 passed |
+| CR-1.0.5-05 | Feature | Result/Option 转换 | 新增 `Result.ToOption(result)`：`Ok(payload)`→`Option.Some`、`Error(_)`→`Option.None()`；标量无 owned 载荷限制，VM/WBC/native AOT 对拍；owned string/bytes 与非 Result 拒绝 | 纯新增转换 API；既有 Result/Option/ABI 不变 | `tests/OptionCombinators.test.wang` 7/7 VM/native、`wbc_option_combinators` 1/1、`crates/wang-core/tests/option_combinators.rs` 2/2、`docs/language-reference.md` §7.9 |
 | CR-1.0.5-04 | Test/Fix | WBC 并发测试 | `wbc_ownership` 的 OwnershipArc `main_count` 范围从 1..=16 放宽为 1..=8009（覆盖 8×1000 在途循环 clone + 8 capture + base），保留确定性字段与数值范围验证 | 仅测试夹具；不改变 Arc 语义 | `crates/wang-cli/tests/wbc_ownership.rs`；Kiri Linux x86_64 复验 |
 | CR-1.0.5-03 | Release/Docs | 版本同步 | Cargo workspace/lock、AOT 运行时版本常量、`RuntimeInfo`、README/README-cn/i18n/install/OpenIDEA 指引与语言参考同步到 `1.0.5`；重建 Win64 `runtime-types-x64-windows.obj` | 仅版本标识与文档 | `Cargo.toml`、`Cargo.lock`、`crates/wang-aot/src/{posix_os.inc,runtime_types.c}`、`crates/wang-aot/assets/runtime-types-x64-windows.obj`、`tests/RuntimeInfo.test.wang` |
 

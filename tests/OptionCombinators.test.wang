@@ -172,6 +172,23 @@ fn bump_fallback() -> int32 {
 }
 
 @Test
+fn result_to_option_discards_error_and_preserves_ok_payload() {
+    let ok: Result<int32, int32> = Result.Ok(42);
+    let some = Result.ToOption(ok);
+    Assert(Option.IsSome(some));
+    AssertEq(Option.UnwrapOr(some, 0), 42);
+
+    let error: Result<int32, int32> = Result.Error(-7);
+    Assert(Option.IsNone(Result.ToOption(error)));
+
+    let flag: Result<bool, int32> = Result.Ok(true);
+    AssertEq(Option.UnwrapOr(Result.ToOption(flag), false), true);
+
+    let wide: Result<int64, int32> = Result.Ok(10000000000);
+    AssertEq(Option.UnwrapOr(Result.ToOption(wide), 0), 10000000000);
+}
+
+@Test
 fn unwrap_or_evaluates_fallback_eagerly_in_argument_order() {
     calls = 0;
     let present: Option<int32> = Option.Some(5);
@@ -201,5 +218,6 @@ fn main() {
     or_else_invokes_zero_argument_fallback_only_for_none();
     filter_keeps_some_payload_only_when_predicate_is_true();
     unwrap_or_evaluates_fallback_eagerly_in_argument_order();
+    result_to_option_discards_error_and_preserves_ok_payload();
     Io.Println("option combinators passed");
 }

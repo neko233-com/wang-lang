@@ -7,9 +7,11 @@
 ## [1.0.5] - 2026-12-26
 
 ### Release
-- Kiri Stable 在 `9c17f21f` 通过：VM 串行/并行 `56878 passed, 2 skipped, 0 failed`；native `56878 passed, 0 failed, 0 unsupported`；`matched: true`（证据 `build/local-ci/kiri/9c17f21fb00745c8672bd9e3549f8a83bf6f335f/.../result.json`）。六平台资产与发布结果待 Release 工作流后回填。
+- **尚未发布**：按用户要求停止按小功能增量发布，剩余所有功能落地并统一复验后再发布；已取消并删除 `v1.0.5` 临时标签/Release 工作流，无公开资产。
+- Kiri Stable 在 `9c17f21f` 通过：VM 串行/并行 `56878 passed, 2 skipped, 0 failed`；native `56878 passed, 0 failed, 0 unsupported`；`matched: true`（证据 `build/local-ci/kiri/9c17f21fb00745c8672bd9e3549f8a83bf6f335f/.../result.json`），但后续又有新功能，最终候选需重新跑全部门禁。
 
 ### Added
+- 新增 `Result.ToOption(result)`：标量 `Ok(payload)` → `Option.Some(payload)`，`Error(_)` → `Option.None()`；VM/WBC/native AOT 一致，owned string/bytes 与非 Result 操作数显式拒绝。
 - 命名载荷枚举新增 `int8` / `int16` / `uint8` / `uint16` 标量载荷（与既有 `bool`/`int32`/`uint32` 并列）：构造按精确类型与位宽检查，匹配绑定恢复有符号/无符号值；VM、WBC 与 native AOT 结果一致，`int64`/`uint64`/浮点/字符串仍检查期拒绝。
 
 ### Fixed

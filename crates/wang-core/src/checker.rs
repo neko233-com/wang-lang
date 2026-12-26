@@ -3704,7 +3704,7 @@ impl Checker {
                     Some(Res::Fn { is_extern: false, .. }));
                 let result_combinator = matches!(self.resolutions.get(e.id as usize),
                         Some(Res::Builtin { name }) if matches!(name.as_str(),
-                            "Result.IsOk" | "Result.IsErr" | "Result.UnwrapOr" | "Result.ErrorOr"
+                            "Result.IsOk" | "Result.IsErr" | "Result.UnwrapOr" | "Result.ErrorOr" | "Result.ToOption"
                             | "Option.IsSome" | "Option.IsNone" | "Option.UnwrapOr"))
                     || matches!(self.resolutions.get(e.id as usize), Some(Res::ResultCombinator { .. } | Res::OptionCombinator { .. }));
                 if !direct_wang && !result_combinator {
@@ -7036,6 +7036,34 @@ impl Checker {
             }
             name if name.starts_with("Result.") => {
                 match name {
+                    "Result.ToOption" => {
+                        let [r] = args else {
+                            self.error(module, span, format!("`{name}` expects one argument"));
+                            for arg in args { self.check_expr(arg, None); }
+                            return Some(Type::Error);
+                        };
+                        let rt = self.check_expr(r, None);
+                        let Type::InlineSum(input @ InlineSum::Result(okp, _)) = rt else {
+                            if !rt.is_error() {
+                                self.error(module, r.span, format!(
+                                    "`{name}` expects a Result operand, found `{rt}`"
+                                ));
+                            }
+                            return Some(Type::Error);
+                        };
+                        if input.has_owned_payload() {
+                            self.error_code(module, span, "E_RESULT_TO_OPTION_OWNED",
+                                format!("`{name}` requires scalar Result payloads; Option cannot carry owned string/bytes"));
+                            return Some(Type::Error);
+                        }
+                        let Some(output) = InlineSum::from_option_type(&okp.ty()) else {
+                            self.error(module, span, format!(
+                                "`{name}` Ok payload `{}` has no supported scalar Option layout", okp.ty()
+                            ));
+                            return Some(Type::Error);
+                        };
+                        Type::InlineSum(output)
+                    }
                     "Result.IsOk" | "Result.IsErr" => {
                         let [r] = args else {
                             self.error(module, span, format!("`{name}` expects one argument"));

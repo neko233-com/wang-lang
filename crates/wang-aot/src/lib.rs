@@ -6274,6 +6274,46 @@ fn map_method(
             let zero = builder.ins().iconst(types::I64, 0);
             return Ok(self.own(builder, 228, zero, None));
         }
+        if name == "Result.ToOption" {
+            use wang_core::types::{InlineSum, InlineVariant};
+            let [r] = args else {
+                return Err("AOT `Result.ToOption` expects one operand".into());
+            };
+            let rty = self.expr_type(r.id)?;
+            let Type::InlineSum(input @ InlineSum::Result(okp, _)) = rty else {
+                return Err(format!("AOT `Result.ToOption` expects a scalar Result, found `{rty}`"));
+            };
+            if input.has_owned_payload() {
+                return Err("AOT `Result.ToOption` requires scalar Result payloads".into());
+            }
+            let output = InlineSum::Option(okp);
+            let out_ty = self
+                .register_type(&Type::InlineSum(output))?
+                .ok_or("AOT `Result.ToOption` has no output register")?;
+            let rv = self.expr(builder, state, r)?;
+            let release_rv = state.temps.contains(&rv);
+            let matched = inline_sum::is_variant(builder, input, rv, InlineVariant::Ok);
+            let some_block = builder.create_block();
+            let none_block = builder.create_block();
+            let done = builder.create_block();
+            builder.append_block_param(done, out_ty.ir());
+            builder.ins().brif(matched, some_block, &[], none_block, &[]);
+            builder.switch_to_block(some_block);
+            let (payload, _) = inline_sum::payload(builder, input, rv, InlineVariant::Ok)?;
+            let some = inline_sum::pack(builder, output, InlineVariant::Some, Some(payload))?;
+            let some = self.coerce_sig_arg(builder, some, out_ty.ir());
+            builder.ins().jump(done, &[BlockArg::Value(some)]);
+            builder.switch_to_block(none_block);
+            let none = inline_sum::pack(builder, output, InlineVariant::None, None)?;
+            let none = self.coerce_sig_arg(builder, none, out_ty.ir());
+            builder.ins().jump(done, &[BlockArg::Value(none)]);
+            builder.switch_to_block(done);
+            let result = builder.block_params(done)[0];
+            if release_rv {
+                self.own(builder, drop_op(&rty).unwrap_or(0), rv, None);
+            }
+            return Ok(result);
+        }
         if matches!(
             name,
             "Result.IsOk" | "Result.IsErr" | "Result.UnwrapOr" | "Result.ErrorOr"

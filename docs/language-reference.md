@@ -935,6 +935,8 @@ Ok 和 Error 可独立选用 `bool` 或有符号/无符号 8、16、32、64 位�
 
 另支持一个明确的数值布局 `Result<float32, int32>`：`Ok` 手中是原宽度的 binary32 数值，`Err` 仍是有符号 32 位错误码。先比较变体，再比较该变体的值：`Ok(+0)` 和 `Ok(-0)` 相等但保留各自的位型，`Ok(NaN)` 与自身不相等，`Ok(0)` 与 `Err(0)` 不相等。此布局复用 32 位载荷加标签的内部载体；其他浮点 `Result` 组合及原有的存储、擦除、任务、ABI、拥有者临时借用限制不变。
 
+`Result.ToOption(result)` 把标量 `Result<Ok, Err>` 转为 `Option<Ok>`：`Ok(payload)` 返回同载荷的 `Option.Some(payload)`，`Error(_)` 丢弃错误载荷并返回 `Option.None()`。只接受无 owned `string`/`bytes` 载荷的受检标量 Result（Option 不承载 owned 载荷）；`Ok` 臂的受支持宽度映射为对应 Option 布局，VM、WBC 与 native AOT 一致。见[Option 组合子回归](../tests/OptionCombinators.test.wang)。
+
 `let value = Result.Try(input);`（也可用局部 `var`）在返回内联 Result 的非泛型同步函数中显式传播错误，并且只求值 `input` 一次。用于局部变量时必须是整个初始化式，`Ok` 绑定原有载荷类型；声明类型时必须完全相同。`Error` 臂保留原来的错误载荷，以当前函数的返回布局重新编码，然后像普通 `return` 一样清理作用域并返回。输入和返回的错误类型必须相同，成功类型可不同；窄错误可跨打包和宽布局传播，例如 `Result<int32, int32>` → `Result<int64, int32>`；64 位错误保持原符号和完整位宽。
 
 ```wang

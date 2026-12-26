@@ -91,6 +91,14 @@ fn invalid_option_operands_and_callbacks_are_rejected_at_check_time() {
             "input Option layout",
         ),
         (
+            "fn main() { let r: Result<string, int32> = Result.Ok(\"x\"); let o = Result.ToOption(r); }",
+            "requires scalar Result payloads",
+        ),
+        (
+            "fn main() { let o = Result.ToOption(5); }",
+            "expects a Result operand",
+        ),
+        (
             "fn main() { let x = Option.Unknown(1); }",
             "has no function",
         ),
