@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Owned Option string/bytes payloads
-Checked `Option<string>` and `Option<bytes>` MUST be usable as local values and ordinary synchronous function parameters/returns. Construction, matching, `IsSome`/`IsNone` and `UnwrapOr` MUST preserve owned text/bytes and distinguish empty values from `None` across VM, WBC and native AOT. Scalar-only combinators, fields/globals/containers/async/task/FFI MUST be rejected explicitly; same-layout whole-value `==`/`!=` on owned sums MUST compare tags and payload contents structurally across VM, WBC and native AOT. `Result.ToOption` MUST accept owned Ok/Err scalar Results and map Ok to the corresponding owned or scalar Option.
+Checked `Option<string>` and `Option<bytes>` MUST be usable as local values and ordinary synchronous function parameters/returns. Construction, matching, `IsSome`/`IsNone` and `UnwrapOr` MUST preserve owned text/bytes and distinguish empty values from `None` across VM, WBC and native AOT. Scalar-only combinators, fields/globals/containers/async/task/FFI MUST be rejected explicitly; same-layout whole-value `==`/`!=` on owned sums MUST compare tags and payload contents structurally across VM, WBC and native AOT. `Result.ToOption` MUST accept owned Ok/Err Results and map Ok to the corresponding owned or scalar Option; `Option.OkOr` MUST support scalar or one-owned-arm Result outputs (e.g. `Option<string>` to `Result<string, int32>` and `Option<int32>` with string error) across VM, WBC and AOT.
 
 #### Scenario: Empty text is Some not None
 - **WHEN** `Option.Some("")` is matched or tested

@@ -9,3 +9,4 @@
 - Owned Option/Result structural equality covered by `tests/OptionOwnedPayloads.test.wang` across VM, WBC archive (`wbc_option_owned`) and native AOT.
 
 - `pwsh -NoProfile -File ./scripts/fast-check.ps1 -Batch`: 6/6 passed (`build/fast-check/20261226-233914.log`).
+- `Option.OkOr` owned Ok/error arm cases covered by `tests/OptionOwnedPayloads.test.wang` VM/WBC/native.

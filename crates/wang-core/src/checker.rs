@@ -7272,16 +7272,14 @@ impl Checker {
                         let et = self.check_expr(error, None);
                         if et.is_error() { return Some(Type::Error); }
                         let et = settle_literal(et);
-                        let Some(output) = InlineSum::from_result_types(&okp.ty(), &et)
-                            .filter(|output| !output.has_owned_payload())
-                        else {
+                        let Some(output) = InlineSum::from_result_types(&okp.ty(), &et) else {
                             self.error_code(module, error.span, "E_OPTION_OK_OR_PAYLOAD",
-                                format!("`{name}` requires a supported scalar Ok payload and scalar error payload, found `{et}`"));
+                                format!("`{name}` requires supported scalar/string/bytes Ok and Err payloads (at most one owned arm), found `{et}`"));
                             return Some(Type::Error);
                         };
-                        if !matches!(et, Type::Bool | Type::Int(_) | Type::UInt(_) | Type::Float(_)) {
+                        if !matches!(et, Type::Bool | Type::Int(_) | Type::UInt(_) | Type::Str | Type::Bytes) {
                             self.error_code(module, error.span, "E_OPTION_OK_OR_PAYLOAD",
-                                format!("`{name}` error payload must be a supported scalar, found `{et}`"));
+                                format!("`{name}` error payload must be a supported scalar/string/bytes value, found `{et}`"));
                             return Some(Type::Error);
                         }
                         option_ok_or = Some(Res::OptionOkOr { input, output });

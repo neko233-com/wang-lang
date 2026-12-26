@@ -99,12 +99,12 @@ fn invalid_option_operands_and_callbacks_are_rejected_at_check_time() {
             "expects a Result operand",
         ),
         (
-            "fn main() { let o: Option<int32> = Option.Some(1); let r = Option.OkOr(o, \"bad\"); }",
-            "scalar error payload",
+            "fn main() { let o: Option<string> = Option.Some(\"a\"); let r = Option.OkOr(o, \"bad\"); }",
+            "at most one owned arm",
         ),
         (
             "fn main() { let o: Option<float64> = Option.Some(1.0); let r = Option.OkOr(o, 1); }",
-            "scalar error payload",
+            "requires supported scalar/string/bytes",
         ),
         (
             "fn main() { let r = Option.OkOr(5, 1); }",

@@ -2,3 +2,4 @@
 - [x] Make WBC register lowering and AOT result tag/pattern/unwrap/ToOption family-aware for owned Option.
 - [x] Add VM/WBC/native owned Option and Result.ToOption parity tests plus rejection cases.
 - [x] Support structural equality for owned Option/Result across VM/WBC/AOT with tag/payload comparisons.
+- [x] Extend owned `Option.OkOr` (one-owned-arm Result outputs) with VM/WBC/AOT parity tests.
