@@ -1,0 +1,35 @@
+// Scalar float32 list/read-only queries and WBC lowering.
+
+@Test
+fn float32_list_literals_and_queries_match_across_backends() {
+    let xs: List<float32> = [1.5, 2.5];
+    Assert(!xs.IsEmpty());
+    AssertEq(xs.Len(), 2);
+    AssertEq(xs.Get(0), 1.5);
+    AssertEq(xs.Last(), 2.5);
+    AssertEq(xs.IndexOf(2.5), 1);
+    AssertEq(xs.IndexOf(9.0), -1);
+    AssertEq(xs.CountOf(1.5), 1);
+    Assert(xs.Contains(2.5));
+    xs.Set(0, 3.5);
+    AssertEq(xs[0], 3.5);
+    xs.Insert(1, 4.5);
+    AssertEq(xs.Len(), 3);
+    xs[2] = 5.5;
+    AssertEq(xs[2], 5.5);
+    let popped = xs.Pop();
+    AssertEq(popped, 5.5);
+
+    let ro: ReadOnlyList<float32> = xs;
+    AssertEq(ro.Last(), 4.5);
+    AssertEq(ro.IndexOf(4.5), 1);
+    AssertEq(ro.CountOf(3.5), 1);
+    Assert(ro.Contains(3.5));
+    xs.Clear();
+    Assert(xs.IsEmpty());
+}
+
+fn main() {
+    float32_list_literals_and_queries_match_across_backends();
+    Io.Println("float32 list containers passed");
+}

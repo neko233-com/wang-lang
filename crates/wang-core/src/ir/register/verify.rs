@@ -767,6 +767,31 @@ fn kind_compatible(actual: Kind, expected: Kind) -> bool {
         )
 }
 
+fn seq_float_builtin(builtin: u32) -> bool {
+    matches!(
+        builtin,
+        BUILTIN_SEQ_PUSH_F64
+            | BUILTIN_SEQ_POP_F64
+            | BUILTIN_SEQ_GET_F64
+            | BUILTIN_SEQ_SET_F64
+            | BUILTIN_SEQ_INSERT_F64
+            | BUILTIN_SEQ_CONTAINS_F64
+            | BUILTIN_SEQ_LAST_F64
+            | BUILTIN_SEQ_INDEX_OF_F64
+            | BUILTIN_SEQ_COUNT_OF_F64
+    )
+}
+
+fn builtin_kind_compatible(builtin: u32, actual: Kind, expected: Kind) -> bool {
+    kind_compatible(actual, expected)
+        || (seq_float_builtin(builtin)
+            && matches!(
+                (actual, expected),
+                (Kind::Float(crate::types::FloatTy::F32), Kind::Float(crate::types::FloatTy::F64))
+                    | (Kind::Float(crate::types::FloatTy::F64), Kind::Float(crate::types::FloatTy::F32))
+            ))
+}
+
 /// Only the matching latch of a closed checked loop can create a backward edge. A must-write
 /// fixed point then checks reads against every incoming path, not just the
 /// first predecessor or the source's lexical order.
@@ -1494,7 +1519,9 @@ impl Program {
                         read(*reg)?;
                     }
                 } else {
-                    if args.len() != params.len() || !kind_compatible(kind(dst)?, returned) {
+                    if args.len() != params.len()
+                        || !builtin_kind_compatible(builtin, kind(dst)?, returned)
+                    {
                         return None;
                     }
                     for (index, (&reg, expected)) in args.iter().zip(params).enumerate() {
@@ -1520,7 +1547,9 @@ impl Program {
                                 Kind::Integer(Integer::Signed(IntTy::I64))
                             )
                         );
-                        if !any_arg && !kind_compatible(actual, expected) && !unsigned_display {
+                        if !any_arg && !builtin_kind_compatible(builtin, actual, expected)
+                            && !unsigned_display
+                        {
                             return None;
                         }
                     }

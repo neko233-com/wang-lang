@@ -1,0 +1,3 @@
+- [x] Preserve F32 element kind in ElemOps and route to existing f64 builtins.
+- [x] Relax verifier compatibility only for scalar sequence F64 builtins.
+- [x] Add VM/WBC/native float32 list tests and docs/records.

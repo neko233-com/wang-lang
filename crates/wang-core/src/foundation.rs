@@ -96,7 +96,7 @@ pub const CONTRACTS: &[Contract] = &[
         id: "containers",
         priority: "P0",
         status: "signed",
-        scope: "已有 bytes、按列连续 int32、受限局部紧密记录数组及显式的局部 PackedList<float32>（Win64 与 hosted macOS/Linux 扩容与分配已验）；通用 List 为显式装箱 `Vec<Value>`，不承诺紧密存储；`ReadOnlyList` 只读查询 `IsEmpty`/`Last`/`IndexOf`/`CountOf`（含 owned 元素）在 VM/WBC/native 对拍，WBC 补齐标量序列查询 builtin；`Map`/`ReadOnlyMap`/`Set`/`ReadOnlySet`/`Queue` 也支持 `IsEmpty()` 三后端对拍（tests/ReadOnlyListQueries.test.wang 1/1、wbc_readonly_list_queries 1/1、readonly_list_queries 2/2、CollectionIsEmpty.test.wang 1/1、wbc_collection_is_empty 1/1、collection_is_empty 2/2）。",
+        scope: "已有 bytes、按列连续 int32、受限局部紧密记录数组及显式的局部 PackedList<float32>（Win64 与 hosted macOS/Linux 扩容与分配已验）；通用 List 为显式装箱 `Vec<Value>`，不承诺紧密存储；`ReadOnlyList` 只读查询 `IsEmpty`/`Last`/`IndexOf`/`CountOf`（含 owned 元素）在 VM/WBC/native 对拍，WBC 补齐标量序列查询 builtin；`Map`/`ReadOnlyMap`/`Set`/`ReadOnlySet`/`Queue` 也支持 `IsEmpty()` 三后端对拍；普通 `List<float32>`/`[float32]` 字面量基础读写与只读查询在 VM/WBC/native 对拍，WBC 标量列表 builtin 放宽 float32/float64 私有载体类型格（tests/ReadOnlyListQueries.test.wang 1/1、wbc_readonly_list_queries 1/1、readonly_list_queries 2/2、CollectionIsEmpty.test.wang 1/1、wbc_collection_is_empty 1/1、collection_is_empty 2/2、Float32ListContainers.test.wang 1/1、wbc_float32_list 1/1、float32_list_lowering 2/2）。",
     },
     Contract {
         id: "simd",

@@ -207,6 +207,7 @@ enum ElemOps {
     InlineSum,
     I32,
     I64,
+    F32,
     F64,
     Bool,
 }
@@ -217,9 +218,8 @@ impl ElemOps {
             Kind::Str | Kind::Ref => Some(Self::Ref),
             Kind::InlineSum => Some(Self::InlineSum),
             Kind::Bool => Some(Self::Bool),
-            Kind::Float(crate::types::FloatTy::F64 | crate::types::FloatTy::F32) => {
-                Some(Self::F64)
-            }
+            Kind::Float(crate::types::FloatTy::F32) => Some(Self::F32),
+            Kind::Float(crate::types::FloatTy::F64) => Some(Self::F64),
             Kind::Integer(
                 Integer::Signed(IntTy::I32) | Integer::Unsigned(crate::types::UIntTy::U32),
             ) => Some(Self::I32),
@@ -234,7 +234,7 @@ impl ElemOps {
             Self::Ref | Self::InlineSum => BUILTIN_SEQ_PUSH_REF,
             Self::I32 => BUILTIN_SEQ_PUSH_I32,
             Self::I64 => BUILTIN_SEQ_PUSH_I64,
-            Self::F64 => BUILTIN_SEQ_PUSH_F64,
+            Self::F32 | Self::F64 => BUILTIN_SEQ_PUSH_F64,
             Self::Bool => BUILTIN_SEQ_PUSH_BOOL,
         }
     }
@@ -243,7 +243,7 @@ impl ElemOps {
             Self::Ref | Self::InlineSum => BUILTIN_SEQ_POP_REF,
             Self::I32 => BUILTIN_SEQ_POP_I32,
             Self::I64 => BUILTIN_SEQ_POP_I64,
-            Self::F64 => BUILTIN_SEQ_POP_F64,
+            Self::F32 | Self::F64 => BUILTIN_SEQ_POP_F64,
             Self::Bool => BUILTIN_SEQ_POP_BOOL,
         }
     }
@@ -252,7 +252,7 @@ impl ElemOps {
             Self::Ref | Self::InlineSum => BUILTIN_SEQ_GET_REF,
             Self::I32 => BUILTIN_SEQ_GET_I32,
             Self::I64 => BUILTIN_SEQ_GET_I64,
-            Self::F64 => BUILTIN_SEQ_GET_F64,
+            Self::F32 | Self::F64 => BUILTIN_SEQ_GET_F64,
             Self::Bool => BUILTIN_SEQ_GET_BOOL,
         }
     }
@@ -261,7 +261,7 @@ impl ElemOps {
             Self::Ref | Self::InlineSum => BUILTIN_SEQ_SET_REF,
             Self::I32 => BUILTIN_SEQ_SET_I32,
             Self::I64 => BUILTIN_SEQ_SET_I64,
-            Self::F64 => BUILTIN_SEQ_SET_F64,
+            Self::F32 | Self::F64 => BUILTIN_SEQ_SET_F64,
             Self::Bool => BUILTIN_SEQ_SET_BOOL,
         }
     }
@@ -270,7 +270,7 @@ impl ElemOps {
             Self::Ref | Self::InlineSum => BUILTIN_SEQ_INSERT_REF,
             Self::I32 => BUILTIN_SEQ_INSERT_I32,
             Self::I64 => BUILTIN_SEQ_INSERT_I64,
-            Self::F64 => BUILTIN_SEQ_INSERT_F64,
+            Self::F32 | Self::F64 => BUILTIN_SEQ_INSERT_F64,
             Self::Bool => BUILTIN_SEQ_INSERT_BOOL,
         }
     }
@@ -279,7 +279,7 @@ impl ElemOps {
             Self::Ref | Self::InlineSum => BUILTIN_SEQ_CONTAINS_REF,
             Self::I32 => BUILTIN_SEQ_CONTAINS_I32,
             Self::I64 => BUILTIN_SEQ_CONTAINS_I64,
-            Self::F64 => BUILTIN_SEQ_CONTAINS_F64,
+            Self::F32 | Self::F64 => BUILTIN_SEQ_CONTAINS_F64,
             Self::Bool => BUILTIN_SEQ_CONTAINS_BOOL,
         }
     }
@@ -288,6 +288,7 @@ impl ElemOps {
             Self::Ref | Self::InlineSum => match self { Self::InlineSum => Kind::InlineSum, _ => Kind::Ref },
             Self::I32 => Kind::Integer(Integer::Signed(IntTy::I32)),
             Self::I64 => Kind::SIGNED64,
+            Self::F32 => Kind::Float(crate::types::FloatTy::F32),
             Self::F64 => Kind::Float(crate::types::FloatTy::F64),
             Self::Bool => Kind::Bool,
         }
@@ -297,7 +298,7 @@ impl ElemOps {
             Self::Ref | Self::InlineSum => 0,
             Self::I32 => 1,
             Self::I64 => 2,
-            Self::F64 => 3,
+            Self::F32 | Self::F64 => 3,
             Self::Bool => 4,
         }
     }
@@ -5548,7 +5549,7 @@ impl Lower<'_> {
                                     ElemOps::InlineSum | ElemOps::Ref => BUILTIN_SEQ_SUM_LAST,
                                     ElemOps::I32 => BUILTIN_SEQ_LAST_I32,
                                     ElemOps::I64 => BUILTIN_SEQ_LAST_I64,
-                                    ElemOps::F64 => BUILTIN_SEQ_LAST_F64,
+                                    ElemOps::F32 | ElemOps::F64 => BUILTIN_SEQ_LAST_F64,
                                     ElemOps::Bool => BUILTIN_SEQ_LAST_BOOL,
                                 };
                                 return self.emit_builtin_result(
@@ -5580,8 +5581,8 @@ impl Lower<'_> {
                                     (ElemOps::I32, _) => BUILTIN_SEQ_COUNT_OF_I32,
                                     (ElemOps::I64, "IndexOf") => BUILTIN_SEQ_INDEX_OF_I64,
                                     (ElemOps::I64, _) => BUILTIN_SEQ_COUNT_OF_I64,
-                                    (ElemOps::F64, "IndexOf") => BUILTIN_SEQ_INDEX_OF_F64,
-                                    (ElemOps::F64, _) => BUILTIN_SEQ_COUNT_OF_F64,
+                                    (ElemOps::F32 | ElemOps::F64, "IndexOf") => BUILTIN_SEQ_INDEX_OF_F64,
+                                    (ElemOps::F32 | ElemOps::F64, _) => BUILTIN_SEQ_COUNT_OF_F64,
                                     (ElemOps::Bool, "IndexOf") => BUILTIN_SEQ_INDEX_OF_BOOL,
                                     (ElemOps::Bool, _) => BUILTIN_SEQ_COUNT_OF_BOOL,
                                 };
