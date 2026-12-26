@@ -4198,7 +4198,7 @@ impl Checker {
                 return Type::Error;
             }
             let owned_list_coercion = match (&actual, expected) {
-                (Type::List(inner) | Type::ReadOnlyList(inner),
+                (Type::Array(inner) | Type::List(inner) | Type::ReadOnlyList(inner),
                  Type::List(want) | Type::ReadOnlyList(want))
                 | (Type::Queue(inner), Type::Queue(want))
                 | (Type::Set(inner) | Type::ReadOnlySet(inner),

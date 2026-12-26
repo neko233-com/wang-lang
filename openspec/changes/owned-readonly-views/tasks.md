@@ -1,0 +1,3 @@
+- [x] Fix owned Array → ReadOnlyList conversion guard.
+- [x] Verify owned List/Array/Map/Set read-only view conversions and write rejection on VM/native/WBC.
+- [x] Update docs, Foundation scope, changelog, records, and verification.

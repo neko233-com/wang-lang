@@ -1,0 +1,67 @@
+// Read-only owned container views preserve element ownership and reject mutation.
+
+fn count_options(items: ReadOnlyList<Option<string>>) -> int32 {
+    return items.Len();
+}
+
+fn first_option(items: ReadOnlyList<Option<string>>) -> Option<string> {
+    return items[0];
+}
+
+@Test
+fn owned_list_and_array_coerce_to_readonly_views() {
+    let list: List<Option<string>> = List.New();
+    list.Push(Option.Some("list"));
+    let read_list: ReadOnlyList<Option<string>> = list;
+    AssertEq(count_options(read_list), 1);
+    AssertEq(Option.UnwrapOr(first_option(list), "x"), "list");
+    list.Push(Option.Some("more"));
+    AssertEq(read_list.Len(), 2);
+    AssertEq(Option.UnwrapOr(read_list[1], "x"), "more");
+
+    let array: Array<Option<string>> = [Option.Some("first"), Option.None()];
+    let read_array: ReadOnlyList<Option<string>> = array;
+    AssertEq(count_options(read_array), 2);
+    AssertEq(Option.UnwrapOr(first_option(array), "x"), "first");
+    Assert(Option.IsNone(read_array[1]));
+
+    let literal_view: ReadOnlyList<Option<string>> = [Option.Some("literal")];
+    AssertEq(Option.UnwrapOr(first_option(literal_view), "x"), "literal");
+    let bracket: [Option<string>] = [Option.Some("bracket"), Option.None()];
+    let bracket_view: ReadOnlyList<Option<string>> = bracket;
+    AssertEq(bracket_view.Len(), 2);
+
+    let results: Array<Result<string, int32>> = [Result.Ok("ok"), Result.Error(5)];
+    let read_results: ReadOnlyList<Result<string, int32>> = results;
+    AssertEq(Option.UnwrapOr(Result.ToOption(read_results[0]), "x"), "ok");
+    AssertEq(Result.ErrorOr(read_results[1], 0), 5);
+}
+
+@Test
+fn owned_map_and_set_coerce_to_readonly_views() {
+    let map: Map<string, Option<string>> = Map.New();
+    map.Set("k", Option.Some("value"));
+    map.Set("empty", Option.None());
+    let read_map: ReadOnlyMap<string, Option<string>> = map;
+    AssertEq(read_map.Len(), 2);
+    AssertEq(Option.UnwrapOr(read_map.Get("k"), "x"), "value");
+    Assert(Option.IsNone(read_map.Get("empty")));
+    map.Set("k", Option.Some("changed"));
+    AssertEq(Option.UnwrapOr(read_map.Get("k"), "x"), "changed");
+
+    let set: Set<Option<string>> = Set.New();
+    Assert(set.Add(Option.Some("alpha")));
+    Assert(set.Add(Option.None()));
+    let read_set: ReadOnlySet<Option<string>> = set;
+    AssertEq(read_set.Len(), 2);
+    Assert(read_set.Has(Option.Some("alpha")));
+    Assert(read_set.Has(Option.None()));
+    Assert(set.Remove(Option.None()));
+    AssertEq(read_set.Len(), 1);
+}
+
+fn main() {
+    owned_list_and_array_coerce_to_readonly_views();
+    owned_map_and_set_coerce_to_readonly_views();
+    Io.Println("owned readonly views passed");
+}
