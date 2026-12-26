@@ -1698,6 +1698,25 @@ fn task_join_slot<H: Host>(vm: &mut Vm<H>, slot: &TaskSlot, module: usize, span:
     }
 }
 
+pub(crate) fn task_await_outcome<H: Host>(
+    vm: &mut Vm<H>, receiver: &Value, module: usize, span: Span,
+) -> R<Value> {
+    let id = handle_id(receiver, "Task")
+        .ok_or_else(|| err(module, span, "expected a Task receiver"))?;
+    let _ = task_join(vm, id, module, span)?;
+    let slot = task_slot(id, module, span)?;
+    let terminal = slot.state.lock().expect("task state poisoned").terminal;
+    let ordinal = match terminal {
+        Some(TaskOutcome::Completed) => 0u64,
+        Some(TaskOutcome::Cancelled) => 1,
+        Some(TaskOutcome::Failed) | None => 2,
+    };
+    Ok(Value::PayloadEnum(
+        std::sync::Arc::from(crate::types::TASK_OUTCOME_VOID_KEY),
+        (ordinal + 1) << 32,
+    ))
+}
+
 pub(crate) fn task_object(id: i64) -> Value {
     Value::obj(Obj {
         key: Obj::TASK_KEY.to_string(),

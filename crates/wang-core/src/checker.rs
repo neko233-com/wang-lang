@@ -62,6 +62,14 @@ fn full_type_spelling(name: &str) -> Option<&'static str> {
     })
 }
 
+fn direct_call_result(f: &FnDef) -> Type {
+    if f.is_async && f.ret == Type::Void && f.key.split("::").count() == 2 {
+        Type::Task
+    } else {
+        f.ret.clone()
+    }
+}
+
 fn owned_sum_map(ty: &Type) -> bool {
     matches!(ty, Type::Map(_, value) | Type::ReadOnlyMap(_, value)
         if value.direct_inline_sum().is_some_and(InlineSum::has_owned_payload))
@@ -3407,7 +3415,9 @@ impl Checker {
             self.set_type(e.id, Type::Error);
             return Type::Error;
         }
-        if actual.contains_payload_enum()
+        let task_outcome_value = matches!(&actual, Type::PayloadEnum(key)
+            if crate::types::is_task_outcome_key(key));
+        if actual.contains_payload_enum() && !task_outcome_value
             && (self.in_global_init || !self.payload_function || !matches!(actual, Type::PayloadEnum(_)))
         {
             self.set_type(e.id, Type::Error);
@@ -3677,7 +3687,10 @@ impl Checker {
                         "`await` is only allowed inside an `async fn`",
                     );
                 }
-                let ty = self.check_expr(inner, expected);
+                let ty = self.check_expr(inner, None);
+                if ty == Type::Task {
+                    return crate::types::task_outcome_type(&Type::Void);
+                }
                 if ty == Type::Void {
                     self.error(module, inner.span, "cannot await a `void` expression");
                 }
@@ -4701,7 +4714,7 @@ impl Checker {
                             mutable_params: f.mutable_params.clone(),
                         },
                     );
-                    return f.ret;
+                    return direct_call_result(&f);
                 }
             }
         }
@@ -4791,7 +4804,7 @@ impl Checker {
                                     mutable_params: f.mutable_params.clone(),
                                 },
                             );
-                            return f.ret;
+                            return direct_call_result(&f);
                         }
                         self.error(
                             module,
@@ -4848,7 +4861,7 @@ impl Checker {
                             owner: key.clone(),
                         },
                     );
-                    return f.ret;
+                    return direct_call_result(&f);
                 }
                 if let Some(interface) = self.interfaces.get(key).cloned() {
                     if let Some(method) = interface.method(name).cloned() {
@@ -4904,7 +4917,7 @@ impl Checker {
                         mutable_params: f.mutable_params.clone(),
                     },
                 );
-                return f.ret;
+                return direct_call_result(&f);
             }
             if let Some(ret) = self.check_builtin(call.id, name, args, call.span) {
                 // Only a resolved free builtin counts, never a user function or typo.

@@ -85,7 +85,7 @@ use crate::hybrid::bytecode::{
     BUILTIN_TASK_CANCEL, BUILTIN_TASK_IS_DONE, BUILTIN_TASK_IS_CANCELLED,
     BUILTIN_TASK_IS_COMPLETED, BUILTIN_TASK_IS_FAILED, BUILTIN_TASK_JOIN_RESULT,
     BUILTIN_TASK_CANCEL_AND_JOIN, BUILTIN_TASK_AWAIT_I32, BUILTIN_TASK_AWAIT_I64,
-    BUILTIN_TASK_AWAIT_F64, BUILTIN_TASK_AWAIT_REF, BUILTIN_TASK_AWAIT_BOOL,
+    BUILTIN_TASK_AWAIT_F64, BUILTIN_TASK_AWAIT_REF, BUILTIN_TASK_AWAIT_OUTCOME, BUILTIN_TASK_AWAIT_BOOL,
     BUILTIN_CANCEL_TOKEN, BUILTIN_CANCEL_CANCEL, BUILTIN_CANCEL_IS_CANCELLED,
     BUILTIN_CANCEL_THROW_IF_CANCELLED, BUILTIN_TASK_JOIN_ALL,
     BUILTIN_REFLECT_KIND, BUILTIN_REFLECT_FIELDS, BUILTIN_REFLECT_ANNOTATIONS,
@@ -3162,6 +3162,20 @@ impl Lower<'_> {
                     self.emit(Op::Copy(dst, value))?;
                     return Some(dst);
                 }
+                Inputs::AwaitOutcome(inner) => {
+                    let task_reg = self.expr(inner)?;
+                    if self.kinds[task_reg.index()] != Kind::Ref {
+                        return None;
+                    }
+                    return self.emit_builtin_result(
+                        dst,
+                        kind,
+                        BUILTIN_TASK_AWAIT_OUTCOME,
+                        vec![task_reg],
+                        Kind::PayloadEnum,
+                        expr.span,
+                    );
+                }
                 Inputs::AwaitTaskJoin(join) => {
                     let task_reg = self.expr(join.task)?;
                     if self.kinds[task_reg.index()] != Kind::Ref {
@@ -6220,6 +6234,30 @@ impl Lower<'_> {
                     return None;
                 };
                 let target = project.functions.get(&format!("m{module}::{name}"))?;
+                if target.is_async && target.ret == Type::Void {
+                    if !kind_same(kind, Kind::Ref) {
+                        return None;
+                    }
+                    let func = self.reg(Kind::Ref)?;
+                    self.emit(Op::FnRef {
+                        dst: func,
+                        module,
+                        name: name.into(),
+                        span: expr.span,
+                    })?;
+                    let mut args = Vec::with_capacity(call.arguments().len());
+                    for arg in call.arguments() {
+                        args.push(self.expr(arg)?);
+                    }
+                    self.emit(Op::TaskLaunch {
+                        dst,
+                        func,
+                        args: args.into_boxed_slice(),
+                        token: None,
+                        span: expr.span,
+                    })?;
+                    return Some(dst);
+                }
                 let (params, ret) = if is_extern {
                     let params = target
                         .params

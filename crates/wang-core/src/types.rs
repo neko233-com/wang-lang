@@ -647,6 +647,19 @@ impl PackedElement {
 }
 
 /// Semantic type. Literal types are resolved before code generation.
+
+/// Synthetic nominal payload-enum key for `TaskOutcome<T>` values produced by `await`.
+pub const TASK_OUTCOME_KEY_PREFIX: &str = "$taskoutcome:";
+pub const TASK_OUTCOME_VOID_KEY: &str = "$taskoutcome:void";
+
+pub fn task_outcome_type(payload: &Type) -> Type {
+    Type::PayloadEnum(format!("{TASK_OUTCOME_KEY_PREFIX}{}", payload.key()))
+}
+
+pub fn is_task_outcome_key(key: &str) -> bool {
+    key.starts_with(TASK_OUTCOME_KEY_PREFIX)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Type {
     Void,

@@ -3392,6 +3392,10 @@ impl<H: Host> Vm<H> {
                 match inputs {
                     Inputs::Constant(bits) => Ok(int_value(bits, &ty)),
                     Inputs::AwaitSync(inner) => self.eval(module, scopes, inner),
+                    Inputs::AwaitOutcome(inner) => {
+                        let task = self.eval(module, scopes, inner)?;
+                        crate::builtins::task_await_outcome(self, &task, module, expr.span)
+                    }
                     Inputs::AwaitTaskJoin(join) => {
                         let task = self.eval(module, scopes, join.task)?;
                         crate::builtins::call_task_method(self, "Join", &task, module, join.join_span)
@@ -3810,6 +3814,15 @@ impl<H: Host> Vm<H> {
                         }
                     }
                     values.push(self.eval(module, scopes, operand)?);
+                }
+                let async_worker = self.project.as_deref().is_some_and(|project| {
+                    project.functions.get(&format!("m{target}::{name}"))
+                        .is_some_and(|f| f.is_async && f.ret == Type::Void)
+                });
+                if async_worker {
+                    return self.launch_task(
+                        module, Value::fn_ref(target, name), values, None, true, true, span,
+                    );
                 }
                 let owns_rc = |operand: &Expr| self.expr_type(operand.id).owns_rc_handle();
                 let checked = plan.requires_checked_direct_call() || owns_rc(expr) || plan.operands().any(owns_rc)

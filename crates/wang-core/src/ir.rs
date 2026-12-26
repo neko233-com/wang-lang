@@ -765,6 +765,7 @@ pub enum Code {
     ToFloat32(Float32Cast),
     AwaitSync,
     AwaitTaskJoin(TaskJoinForm),
+    AwaitOutcome,
 }
 
 /// Borrow the checked operand trees, without cloning them into a second AST.
@@ -781,6 +782,7 @@ pub enum Inputs<'a> {
     ToFloat32(Float32Cast, &'a Expr),
     AwaitSync(&'a Expr),
     AwaitTaskJoin(TaskJoinOperand<'a>),
+    AwaitOutcome(&'a Expr),
 }
 
 impl Compute {
@@ -811,6 +813,8 @@ impl Compute {
             ExprKind::Unary { op, .. } => Code::Unary(*op),
             ExprKind::Await(inner)
                 if matches!(types.get(inner.id as usize), Some(Type::TaskResult(_))) => return None,
+            ExprKind::Await(inner)
+                if matches!(types.get(inner.id as usize), Some(Type::Task)) => Code::AwaitOutcome,
             ExprKind::Await(inner) => TaskJoinForm::classify(inner, types, resolutions)
                 .map_or(Code::AwaitSync, Code::AwaitTaskJoin),
             ExprKind::Cast { expr, .. } if integer.is_some()
@@ -894,6 +898,7 @@ impl Compute {
             (Code::AwaitTaskJoin(form), ExprKind::Await(inner)) => {
                 Inputs::AwaitTaskJoin(form.bind(inner).ok_or("invalid checked Task join operand")?)
             }
+            (Code::AwaitOutcome, ExprKind::Await(inner)) => Inputs::AwaitOutcome(inner),
             _ => return Err("invalid checked instruction operands"),
         })
     }
@@ -909,6 +914,7 @@ impl Compute {
             Code::Cast | Code::BooleanToInteger | Code::IntegerToBoolean(_) | Code::ToFloat32(_) => "cast",
             Code::AwaitSync => "await.sync",
             Code::AwaitTaskJoin(_) => "await.task.join.sync",
+            Code::AwaitOutcome => "await.outcome",
             Code::Float32Arithmetic(op) => op.opcode(),
             Code::Binary(op) => match op {
                 Add => "add",

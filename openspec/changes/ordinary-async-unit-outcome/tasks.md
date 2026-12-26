@@ -1,0 +1,5 @@
+- [x] Switch unit async direct calls to Task and await Task -> TaskOutcome<void> in checker.
+- [x] Add pattern and exhaustiveness checking for TaskOutcome three states.
+- [x] Implement VM/WBC/AOT await outcome lowering/runtime and worker failure recording.
+- [x] Add VM/WBC/native tests and rejection tests; verify full fast-check.
+- [x] Sync docs, foundation scope, changelog, change records, and verification.

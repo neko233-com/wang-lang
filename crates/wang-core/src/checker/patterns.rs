@@ -120,6 +120,9 @@ impl Checker {
             }
             MatchPattern::Constant(e) => {
                 if let Type::PayloadEnum(key) = ty {
+                    if crate::types::is_task_outcome_key(key) {
+                        return self.task_outcome_pattern(e, key);
+                    }
                     return self.payload_pattern(e, key);
                 }
                 let expected = matches!(e.kind, ExprKind::WideInt(_)).then_some(ty);
@@ -158,6 +161,50 @@ impl Checker {
                 key
             }
         }
+    }
+
+    fn task_outcome_pattern(&mut self, expression: &Expr, key: &str) -> Key {
+        use crate::ir::{PayloadCase, PayloadLane};
+        let invalid = |checker: &mut Self, span: crate::Span, message: &str| {
+            checker.error_code(checker.current_module, span, "E_TASK_OUTCOME_PATTERN", message);
+            Key::Invalid
+        };
+        if key != crate::types::TASK_OUTCOME_VOID_KEY {
+            return invalid(self, expression.span,
+                "TaskOutcome pattern requires the matching TaskOutcome payload type");
+        }
+        let ExprKind::Call { callee, args } = &expression.kind else {
+            return invalid(self, expression.span,
+                "use TaskOutcome.Ready(), TaskOutcome.Cancelled() or TaskOutcome.Failed() as the pattern");
+        };
+        let ExprKind::Field { base, name } = &callee.kind else {
+            return invalid(self, expression.span, "invalid TaskOutcome pattern");
+        };
+        let ExprKind::Ident(owner) = &base.kind else {
+            return invalid(self, expression.span, "invalid TaskOutcome pattern");
+        };
+        if owner != "TaskOutcome" || self.is_local(owner)
+            || self.modules[self.current_module].aliases.contains_key(owner)
+            || self.lookup_global(self.current_module, owner).is_some()
+        {
+            return invalid(self, expression.span,
+                "TaskOutcome pattern must use the built-in TaskOutcome namespace");
+        }
+        if !args.is_empty() {
+            return invalid(self, expression.span,
+                "unit TaskOutcome patterns take no payload argument");
+        }
+        let ordinal = match name.as_str() {
+            "Ready" => 0usize,
+            "Cancelled" => 1,
+            "Failed" => 2,
+            _ => return invalid(self, expression.span, "unknown TaskOutcome variant"),
+        };
+        let Some(case) = PayloadCase::new(self.current_module, key, ordinal, PayloadLane::Unit) else {
+            return invalid(self, expression.span, "invalid TaskOutcome pattern case");
+        };
+        self.set_res(expression.id, Res::PayloadPattern { case, binding: None });
+        Key::Payload(ordinal as u8)
     }
 
     fn payload_pattern(&mut self, expression: &Expr, key: &str) -> Key {
@@ -203,6 +250,12 @@ impl Checker {
             Type::RcOption(_) => InlineFamily::Option.variants().into_iter()
                 .filter(|variant| !covered.contains(&Key::InlineSum(*variant)))
                 .map(|variant| variant.pattern_name().into()).collect(),
+            Type::PayloadEnum(key) if crate::types::is_task_outcome_key(key) => {
+                ["TaskOutcome.Ready", "TaskOutcome.Cancelled", "TaskOutcome.Failed"]
+                    .into_iter().enumerate()
+                    .filter(|(ordinal, _)| !covered.contains(&Key::Payload(*ordinal as u8)))
+                    .map(|(_, name)| name.to_owned()).collect()
+            }
             Type::PayloadEnum(key) => {
                 let def = &self.enums[key];
                 def.variants.iter().enumerate()
@@ -230,6 +283,7 @@ impl Checker {
         }
         let finite = match &ty {
             Type::Bool | Type::InlineSum(_) | Type::RcOption(_) => Some(2),
+            Type::PayloadEnum(key) if crate::types::is_task_outcome_key(key) => Some(3),
             Type::Enum(key) | Type::PayloadEnum(key) => self.enums.get(key).map(|e| e.variants.len()),
             _ => None,
         };

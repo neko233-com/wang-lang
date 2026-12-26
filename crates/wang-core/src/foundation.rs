@@ -120,7 +120,7 @@ pub const CONTRACTS: &[Contract] = &[
         id: "tasks",
         priority: "P0",
         status: "signed",
-        scope: "普通 Task/Scoped/With/Fallible 与 LaunchResumable 共用同一 `TaskSlot` 终态机（Completed/Cancelled/Failed 不可变、父链按 Failed>Cancel >Completed 上卷、等待者经同一终态唤醒）",
+        scope: "普通 Task/Scoped/With/Fallible 与 LaunchResumable 共用同一 `TaskSlot` 终态机（Completed/Cancelled/Failed 不可变、父链按 Failed>Cancel >Completed 上卷、等待者经同一终态唤醒）；普通 unit `async fn` 直接调用返回 `Task` 并由 VM/WBC/AOT 启动任务，`await task` 交付名义 `TaskOutcome<void>` 三态匹配（VM/WBC/native 对拍，tests/AsyncUnitOutcome.test.wang 1/1、wbc_async_unit_outcome 1/1、async_unit_outcome 2/2）；有返回值 `Task<T>` 载荷与 29 个续体夹具迁移待完成",
     },
     Contract {
         id: "schema",

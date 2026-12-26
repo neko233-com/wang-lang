@@ -746,6 +746,8 @@ pub const BUILTIN_SEQ_COUNT_OF_I32: u32 = 603;
 pub const BUILTIN_SEQ_COUNT_OF_I64: u32 = 604;
 pub const BUILTIN_SEQ_COUNT_OF_F64: u32 = 605;
 pub const BUILTIN_SEQ_COUNT_OF_BOOL: u32 = 606;
+/// Await a unit Task and deliver the encoded nominal TaskOutcome<void>.
+pub const BUILTIN_TASK_AWAIT_OUTCOME: u32 = 607;
 
 const TYPED_ELEM_REGS: &[RegType] = &[
     RegType::Ref,
@@ -908,7 +910,8 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         }
         BUILTIN_TASK_JOIN_RESULT => BuiltinSig { params: &[R, I64], ret: R },
         BUILTIN_TASK_AWAIT_I32 => BuiltinSig { params: R1, ret: I32 },
-        BUILTIN_TASK_AWAIT_I64 | BUILTIN_TASK_AWAIT_BOOL => {
+        BUILTIN_TASK_AWAIT_I64 | BUILTIN_TASK_AWAIT_BOOL
+        | BUILTIN_TASK_AWAIT_OUTCOME => {
             BuiltinSig { params: R1, ret: I64 }
         }
         BUILTIN_TASK_AWAIT_F64 => BuiltinSig { params: R1, ret: F64 },
@@ -3441,6 +3444,16 @@ fn run_wbc_task_builtin(
             let (state, _, _) = join_wbc_task(id, unit, host, ctx, method_codes, depth)?;
             Ok(Value::Bool(state == WbcTaskState::Completed))
         }
+        BUILTIN_TASK_AWAIT_OUTCOME => {
+            let id = task_arg(0)?;
+            let (state, _, _) = join_wbc_task(id, unit, host, ctx, method_codes, depth)?;
+            let ordinal: u64 = match state {
+                WbcTaskState::Completed => 0,
+                WbcTaskState::Cancelled => 1,
+                WbcTaskState::Failed | WbcTaskState::Pending => 2,
+            };
+            Ok(Value::I64(((ordinal + 1) << 32) as i64))
+        }
         BUILTIN_TASK_AWAIT_I32
         | BUILTIN_TASK_AWAIT_I64
         | BUILTIN_TASK_AWAIT_F64
@@ -3525,7 +3538,9 @@ fn run_builtin_with_callbacks(
     method_codes: &HashMap<MethodHandle, u32>,
     depth: &mut usize,
 ) -> Result<Value, VmError> {
-    if (BUILTIN_TASK_AFTER_MS..=BUILTIN_TASK_JOIN_ALL).contains(&builtin) {
+    if (BUILTIN_TASK_AFTER_MS..=BUILTIN_TASK_JOIN_ALL).contains(&builtin)
+        || builtin == BUILTIN_TASK_AWAIT_OUTCOME
+    {
         return run_wbc_task_builtin(unit, builtin, args, host, ctx, method_codes, depth);
     }
     let Some((shape, input_tag, output_tag)) = linq_builtin_shape(builtin) else {

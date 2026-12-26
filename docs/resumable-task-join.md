@@ -61,7 +61,7 @@ Windows x64 MSVC VM 可直接运行；原生用 `wang build --no-plugins` 走默
 
 Windows x64 MSVC 源码 VM、冷启动 `.wanglib` 和默认自链接 PE 可在同一个
 受检帧里开始执行、创建一个局部定时 Task，随后释放 worker 等待它。普通
-`async fn` 直接调用不改变。
+`async fn` 直接调用的 unit 默认切换已落地为 `Task`/`TaskOutcome<void>` 首切片（见语言参考 §13），但定时续体夹具仍以 `Task.LaunchResumable` 显式启动。
 
 ~~~wang
 async fn wave(delay: int32) {

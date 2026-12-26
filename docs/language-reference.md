@@ -1206,16 +1206,17 @@ fn main() {
 
 ## 13. 异步 async/await
 
-> 状态：`[implemented]`（截至 2026-12-06 构建实测：语法 + 确定性求值）。
+> 状态：`[partial]`：unit `async fn` 直接调用与 `await` 交付 `TaskOutcome<void>` 已在 VM/WBC/native AOT 对拍；有返回值 async fn、`Task<T>` 结果载荷、29 个续体夹具迁移与通用非阻塞状态机仍待完成。
 > 规格：[`../openspec/specs/async-await/spec.md`](../openspec/specs/async-await/spec.md)。
 
 ### 13.1 可用形态
 
-- `async fn`：顶层异步函数，也可作为类内方法；普通调用当前仍同步求值，受检续体的显式挂起/恢复见下。
-- `await expr`：异步求值表达式，可嵌套；`await` 的返回值可像普通表达式一样参与后续计算。
+- `async fn`：顶层异步函数，也可作为类内方法。返回 `void` 的顶层 `async fn` 当前直接调用时从左到右各求值一次参数，挂接到当前任务作用域（无父任务时为根任务）并排队，返回 `Task`（unit 任务）；函数体仍在 worker 中执行，不内联。有返回值的 `async fn` 仍保持既有同步直接调用语义，`Task<T>` 结果交付待下一阶段切换。
+- `await task`：当 `task` 类型为 `Task` 时等待目标终态并交付名义 `TaskOutcome<void>`，仅在 `async fn` 内合法。三态以 `TaskOutcome.Ready()`、`TaskOutcome.Cancelled()`、`TaskOutcome.Failed()` 匹配；`Ready` 表示目标成功完成，`Cancelled` 表示目标取消，`Failed` 表示目标失败/panic。没有 `Pending` 或伪造值。
+- 旧前缀等待 `await task.Join()` / `await target.Await()` / `await Task.Join(target)` 仍按既有同步布尔等待执行，等待续体夹具迁移；新的 unit 异步代码应直接 `await task` 并匹配三态。
 - `async fn main`：入口函数同样可以是 async。
 
-有返回值的顶层 `async fn` 必须直接调用。比如 `async fn score(n:int32) -> int32 { return n; }` 可以写 `let value = score(7);`。不能把 `score` 保存成普通函数值或传给 `Task.Launch`、`Task.LaunchWith`，也不能写 `wang func score(7);`。这些入口无法保留异步结果，检查器会在目标处报 `E_ASYNC_RESULT_ERASURE`。若本意是同步回调，请改用 `fn`。现有 `Task.LaunchResumable` 仍只接受经过续体检查的无返回值异步函数；普通调用目前仍同步求值，不产生 `Task<int32>`。
+有返回值的顶层 `async fn` 必须直接调用。比如 `async fn score(n:int32) -> int32 { return n; }` 可以写 `let value = score(7);`。不能把 `score` 保存成普通函数值或传给 `Task.Launch`、`Task.LaunchWith`，也不能写 `wang func score(7);`。这些入口无法保留异步结果，检查器会在目标处报 `E_ASYNC_RESULT_ERASURE`。若本意是同步回调，请改用 `fn`。现有 `Task.LaunchResumable` 仍只接受经过续体检查的无返回值异步函数。
 
 受检续体可跑示例：`examples/Async.wang`（真实挂起等待受门控 worker，恢复后投递结果）；同步调用迁移样例见 `examples/SyncCalls.wang`。
 
@@ -1261,8 +1262,9 @@ async continuation ok
 
 ### 13.2 求值语义
 
-- 当前 `await` 是**确定性同步求值**：不切换线程、不挂起执行流、不注册回调，语义等价于直接调用该函数并取返回值。检查过的 Task Join/Await 在两端执行同一 typed 等待操作 `await.task.join.sync`，仍同步等待；集合或自定义的同名方法保持普通 `await.sync`。等待者被取消时停止求值而不是收到普通的 `false`；目标取消或失败时，未取消的等待者仍收到 `false`。WBC 对 `await task.Join()` / `await Task.Join(task)` 的布尔结果表示目标是否完成（失败/取消为 `false`，不把目标返回值或抛出差错误当成布尔），与 VM/native 对齐。
-- 普通 `await` 不表达并发，不切线程，不分配 Future 对象。只有通过实验性的 [`Task.LaunchResumable`](resumable-task-join.md) 启动特定 async 入口，其中至多八个受检 Task Join 位置才真正挂起（含已检查的顺序条件分支、两层嵌套词法路径、各自的汇合点、单个受限计数回边、一个单条件 break，一个受检标量累加器及两个由有限归纳谓词选择的 Task 目标；源代码 VM、Windows x64 MSVC，以及本地 hosted macOS/Linux-glibc 原生共享同一 WResume 调度池）；其余入口保持旧行为，任意挂起位置和通用多点状态机尚未实现。
+- `await task`（unit `Task`）现在执行真实任务等待并产出 `TaskOutcome<void>`：调用方等待目标 `TaskSlot`/WBC/AOT 任务终态，成功交付 `Ready`、取消交付 `Cancelled`、失败交付 `Failed`；目标取消/失败不会把结果伪造为 `false` 或 `void`。失败任务仍向父作用域聚合失败；匹配 `Failed` 不会抹掉父作用域的失败状态。当前首切片的等待实现会占用调用线程等待目标终态，尚不是通用零 worker 占用的挂起状态机，不能外推到任意 `await` 控制流。
+- 既有 `await task.Join()` / `await Task.Join(task)` 的布尔同步语义保留给未迁移续体夹具：等待者被取消时停止求值，目标取消或失败时返回 `false`；WBC 对布尔结果同样只投影 `Completed`，与 VM/native 对齐。集合或自定义的 `Join`/`Await` 方法继续使用普通 `await.sync`。
+- 普通 `async fn` 返回 void 的直接调用由三后端统一降低为任务启动（VM `launch_task`、WBC `TaskLaunch`、AOT `task_spawn_fallible`），并以 `TaskLaunch::Fallible`/fallible worker 将 Panic 转成任务终态 `Failed`；目标为非异步函数或同步调用不带此转换。只有通过实验性的 [`Task.LaunchResumable`](resumable-task-join.md) 启动特定 async 入口，其中至多八个受检 Task Join 位置才真正以 `WResume` 挂起；其余入口仍使用当前普通任务等待。
 
 ### 13.3 合法性约束
 
@@ -1272,7 +1274,8 @@ async continuation ok
 error: `await` is only allowed inside an `async fn`
 ```
 
-- 不能 `await` 一个 `void` 表达式（检查期报错 `cannot await a \`void\` expression`）。
+- 不能 `await` 一个 `void` 表达式（检查期报错 `cannot await a \`void\` expression`）；`await` unit `Task` 返回的是 `TaskOutcome<void>`，不是 `void` 值。
+- `TaskOutcome` 只能作为局部值/`match` 主题使用，模式必须是 `TaskOutcome.Ready()`、`TaskOutcome.Cancelled()`、`TaskOutcome.Failed()` 三者穷尽（或 `_` 兜底）；不带载荷参数、未知 case、非穷尽匹配分别报 `E_TASK_OUTCOME_PATTERN` / `E_MATCH_MISSING`。当前不支持在字段、全局、容器、回调或 FFI 中保存 `TaskOutcome`。
 
 ### 13.4 后续项（`[planned]`）
 
@@ -1317,7 +1320,7 @@ error: `await` is only allowed inside an `async fn`
 | hot var + 解释器热重载 | `[implemented]` | `wang run -w`，`preserve_hot` 保留 hot 全局值 |
 | 模块级热卸载 / 增量装载 | `[partial]` | loader 全量重解析 + VM 重装，无按模块替换 |
 | `wang func` 协程 | `[implemented]`（基础） | native 为可增长 M:N 工作线程池（运行到完成，`Task.Join` 阻塞时扩容；通道/休眠阻塞仍占用 worker）；wasm32 为单线程 FIFO 协作队列；`Channel` / `Task` / `CancellationToken` 与协作取消已接入，见 §12 / §12.1 |
-| `async/await` | `[implemented]`（语法 + 普通同步求值）；有界顺序挂起点为实验 | 普通 `async fn`/`await` 保持同步求值；[受限非阻塞 Task Join](resumable-task-join.md) 只通过显式启动；通用状态机、调度、组合子 `[planned]`，见 §13 |
+| `async/await` | `[partial]`（unit 普通 async 调用返回 Task、await TaskOutcome）；有界顺序挂起点为实验 | 返回值 async 直接调用仍同步；[受限非阻塞 Task Join](resumable-task-join.md) 只通过显式启动；通用状态机、调度、组合子 `[planned]`，见 §13 |
 | Cranelift AOT | `[partial]` | `wang build` 与 `wang build-bin --backend native` 均严格生成原生可执行文件；`build-bin --backend vm` 显式打包解释器。见 [AOT](aot.md)。 |
 | Wasm 目标 | `[experimental]` | `wang build --target wasm` 产出 web bundle（`index.html` / `wang_wasm.wasm` / `bundle.json`） |
 | 并行测试 `wang test` | `[implemented]`（基础） | `@test` 收集 + `-j` 并发，见 §14 |

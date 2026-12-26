@@ -1997,7 +1997,8 @@ impl<'a> AotCompiler<'a> {
         let cancel_bb = builder.create_block();
         state.cancel_block = Some(cancel_bb);
         state.fallible_task_frame = self.program.may_unwind_fallible_task(&f.key)
-            || self.checked_leaf_frames.contains(f.key.as_str());
+            || self.checked_leaf_frames.contains(f.key.as_str())
+            || (f.is_async && f.ret == Type::Void);
         if let Some(plan) = &self.typed_plan {
             if f.key == plan.launch.worker {
                 // Assert(false) records TLS failure and locally unwinds this worker.
@@ -4067,6 +4068,22 @@ impl<'a> AotCompiler<'a> {
                 let value = match op.bind(expr)? {
                     Inputs::Constant(bits) => builder.ins().iconst(types::I64, bits),
                     Inputs::AwaitSync(inner) => self.expr(builder, state, inner)?,
+                    Inputs::AwaitOutcome(inner) => {
+                        let task = self.expr(builder, state, inner)?;
+                        let joined = self.call_runtime(builder, self.runtime.task_join, &[task])
+                            .ok_or("AOT task_join returned no status")?;
+                        let failed = self.call_runtime(builder, self.runtime.task_failed, &[task])
+                            .ok_or("AOT task_failed returned no status")?;
+                        let cancelled = self.call_runtime(builder, self.runtime.task_cancelled, &[task])
+                            .ok_or("AOT task_cancelled returned no status")?;
+                        let ready = builder.ins().iconst(types::I64, 1i64 << 32);
+                        let cancelled_word = builder.ins().iconst(types::I64, 2i64 << 32);
+                        let failed_word = builder.ins().iconst(types::I64, 3i64 << 32);
+                        let failed_check = builder.ins().icmp_imm_s(IntCC::NotEqual, failed, 0);
+                        let non_ready = builder.ins().select(failed_check, failed_word, cancelled_word);
+                        let joined_check = builder.ins().icmp_imm_s(IntCC::NotEqual, joined, 0);
+                        builder.ins().select(joined_check, ready, non_ready)
+                    }
                     Inputs::AwaitTaskJoin(join) => {
                         if let Some((_, result)) = state.ready_await.filter(|(id, _)| *id == expr.id) {
                             // A resumed Bool is still a cancellation delivery boundary.
@@ -5060,6 +5077,14 @@ impl<'a> AotCompiler<'a> {
             }
             CallTarget::Function { module, name, .. }
             | CallTarget::Extension { module, name, .. } => {
+                let key = format!("m{module}::{name}");
+                if self.program.functions.get(&key)
+                    .is_some_and(|f| f.is_async && f.ret == Type::Void)
+                {
+                    return self.emit_task_spawn(
+                        builder, state, &key, plan.arguments(), None, TaskLaunch::Fallible,
+                    );
+                }
                 if let Some(proof) = wang_core::ir::checked_direct_temporary_call(self.program, call_expr) {
                     return self.emit_direct_call(
                         builder, state, proof.call, proof.module, proof.name, &proof.owned,
