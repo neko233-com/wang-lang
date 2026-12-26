@@ -27,7 +27,7 @@
 
 ### Audits
 - `wang test tests/PayloadEnumWidths.test.wang`: VM 1/1；`--strict --native`: 1/1；`wbc_payload_enum_widths`: 1/1；`build-bin --vm` 与 native 可执行文件均输出 `payload enum widths passed`。
-- `tests/OptionOwnedPayloads.test.wang`：VM 1/1、native 1/1；`wbc_option_owned` 1/1；`OptionCombinators` 8/8；`cargo test -p wang-core --test payload_enums`: 5/5；`cargo test -p wang-core --lib hybrid::image::tests`: 7/7；`cargo test -p wang-core --lib`: 486 passed, 0 failed, 3 ignored。
+- `tests/OptionOwnedPayloads.test.wang`：VM 1/1、native 1/1；`wbc_option_owned` 1/1；`OptionCombinators` 8/8；`fast-check -Batch` 6/6（`build/fast-check/20261226-233914.log`）；`cargo test -p wang-core --test payload_enums`: 5/5；`cargo test -p wang-core --lib hybrid::image::tests`: 7/7；`cargo test -p wang-core --lib`: 486 passed, 0 failed, 3 ignored。
 
 ## [1.0.4] - 2026-12-26
 
