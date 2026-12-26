@@ -6332,21 +6332,54 @@ fn map_method(
         let vals = self.eval_args(builder, state, args)?;
         let zero = builder.ins().iconst(types::I64, 0);
         let Type::Queue(inner) = recv_ty else { return Err("AOT expected a queue receiver".into()) };
+        let owned_drop = owned_sum_drop(inner);
         match name {
             "Len" => self
                 .call_runtime(builder, self.runtime.queue_len, &[receiver])
                 .ok_or_else(|| "AOT queue_len returned no value".to_string()),
             "Push" | "Enqueue" => {
-                let slot = self.slot_from_value(builder, vals[0], inner);
+                let value = match owned_drop {
+                    Some(drop) => self.own_result(builder, &args[0], vals[0], drop)?,
+                    None => vals[0],
+                };
+                let slot = self.slot_from_value(builder, value, inner);
                 self.call_runtime(builder, self.runtime.queue_push, &[receiver, slot]);
                 Ok(zero)
             }
             "Clear" => {
-                self.call_runtime(builder, self.runtime.list_clear, &[receiver]);
+                if let Some(drop) = owned_drop {
+                    self.emit_owned_sum_queue_clear(builder, receiver, drop)?;
+                } else {
+                    self.call_runtime(builder, self.runtime.list_clear, &[receiver]);
+                }
                 Ok(zero)
             }
             other => Err(format!("AOT does not support `Queue.{}` yet", other)),
         }
+    }
+
+    fn emit_owned_sum_queue_clear(
+        &mut self,
+        builder: &mut FunctionBuilder,
+        receiver: Value,
+        drop: i64,
+    ) -> Result<(), String> {
+        let header = builder.create_block();
+        let body = builder.create_block();
+        let done = builder.create_block();
+        builder.ins().jump(header, &[]);
+        builder.switch_to_block(header);
+        let len = self.call_runtime(builder, self.runtime.queue_len, &[receiver])
+            .ok_or("AOT queue_len returned no length")?;
+        let empty = builder.ins().icmp_imm_s(IntCC::SignedLessThanOrEqual, len, 0);
+        builder.ins().brif(empty, done, &[], body, &[]);
+        builder.switch_to_block(body);
+        let slot = self.call_runtime(builder, self.runtime.queue_pop, &[receiver])
+            .ok_or("AOT queue_pop returned no slot")?;
+        self.own(builder, drop, slot, None);
+        builder.ins().jump(header, &[]);
+        builder.switch_to_block(done);
+        Ok(())
     }
 
     fn string_case_table(&mut self, builder: &mut FunctionBuilder) -> Result<Value, String> {

@@ -1,0 +1,4 @@
+- [x] Allow Queue<Option<string/bytes>> and Queue<Result<...>> direct owned elements in checker, class fields and globals.
+- [x] Support FIFO Push/Enqueue, Peek, Pop/Dequeue, Clear, Len in VM/WBC/native AOT with retained/transferred semantics.
+- [x] Add VM/WBC/native parity and rejection tests for queues.
+- [x] Sync language reference, foundation scope, normalized changelog and change records.

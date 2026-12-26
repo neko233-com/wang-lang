@@ -44,7 +44,11 @@ fn owned_storage_closes_reflection_hot_and_container_boundaries() {
             "E_OPTION_CONTEXT",
         ),
         (
-            "fn f(xs: Queue<Result<string, int32>>) {}\nfn main() {}",
+            "fn f(xs: Queue<Option<int32>>) {}\nfn main() {}",
+            "E_OPTION_CONTEXT",
+        ),
+        (
+            "fn f(xs: Map<string, Result<string, int32>>) {}\nfn main() {}",
             "E_RESULT_CONTEXT",
         ),
         (
@@ -74,5 +78,5 @@ fn owned_storage_closes_reflection_hot_and_container_boundaries() {
         );
     }
     check("fn seed() -> Option<string> { return Option.Some(\"g\"); }\nvar g: Option<string> = seed();\nfn main() {}").unwrap();
-    check("fn f(xs: List<Option<string>>, ys: List<Result<string, int32>>) {}\nfn main() {}").unwrap();
+    check("fn f(xs: List<Option<string>>, ys: List<Result<string, int32>>, q: Queue<Result<string, int32>>) {}\nfn main() {}").unwrap();
 }

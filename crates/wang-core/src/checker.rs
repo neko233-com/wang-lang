@@ -62,6 +62,11 @@ fn full_type_spelling(name: &str) -> Option<&'static str> {
     })
 }
 
+fn owned_sum_container(ty: &Type) -> bool {
+    matches!(ty, Type::List(inner) | Type::ReadOnlyList(inner) | Type::Queue(inner)
+        if inner.direct_inline_sum().is_some_and(InlineSum::has_owned_payload))
+}
+
 pub fn is_builtin_namespace(name: &str) -> bool {
     matches!(
         name,
@@ -1689,9 +1694,7 @@ impl Checker {
             if let Some(layout) = ty.inline_sum() {
                 let explicit_class_slot = !decl.is_value && decl.type_params.is_empty()
                     && ty.direct_inline_sum().is_some_and(InlineSum::is_explicit_class_field);
-                let owned_list = matches!(&ty, Type::List(inner) | Type::ReadOnlyList(inner)
-                    if inner.direct_inline_sum().is_some_and(InlineSum::has_owned_payload));
-                if !explicit_class_slot && !owned_list {
+                if !explicit_class_slot && !owned_sum_container(&ty) {
                     self.reject_sum(module, field.span, layout, "class fields");
                 }
             }
@@ -2576,7 +2579,7 @@ impl Checker {
                     let resolved: Vec<Type> =
                         args.iter().map(|a| self.resolve_slot_type(a, module)).collect();
                     if let Some(family) = resolved.iter().find_map(Type::inline_sum) {
-                        let owned_list = matches!(name.as_str(), "List" | "ReadOnlyList")
+                        let owned_list = matches!(name.as_str(), "List" | "ReadOnlyList" | "Queue")
                             && resolved.len() == 1
                             && resolved.iter().all(|ty| ty.direct_inline_sum()
                                 .is_some_and(|layout| layout.has_owned_payload()));
@@ -3378,8 +3381,7 @@ impl Checker {
             let context = if self.in_global_init && !family.has_owned_payload() { Some("global initializers") }
                 else if self.async_depth > 0 { Some("async functions") }
                 else if actual.direct_inline_sum().is_none() && self.allow_result_fn_ref == 0
-                    && !matches!(&actual, Type::List(inner) | Type::ReadOnlyList(inner)
-                        if inner.direct_inline_sum().is_some_and(|layout| layout.has_owned_payload()))
+                    && !owned_sum_container(&actual)
                 { Some("inferred containers or function values") }
                 else if !self.generic_params.is_empty()
                     && (family.owns_rc() || matches!(family.carrier(), crate::types::SumCarrier::SplitU64))
@@ -3740,9 +3742,7 @@ impl Checker {
                 let owned_list_method = matches!(self.resolutions.get(e.id as usize),
                         Some(Res::Method { .. }))
                     && matches!(&callee.kind, ExprKind::Field { base, .. }
-                        if self.types.get(base.id as usize).is_some_and(|ty| matches!(ty,
-                            Type::List(inner) | Type::ReadOnlyList(inner)
-                                if inner.direct_inline_sum().is_some_and(|layout| layout.has_owned_payload()))));
+                        if self.types.get(base.id as usize).is_some_and(owned_sum_container));
                 if !direct_wang && !result_combinator && !owned_list_method {
                     if let Some(family) = self.sum_argument(args) {
                         return self.reject_sum(module, e.span, family, "erased, indirect, builtin or method arguments");
@@ -4140,12 +4140,13 @@ impl Checker {
                 self.set_type(e.id, Type::Error);
                 return Type::Error;
             }
-            let owned_list_coercion = matches!((&actual, expected),
+            let owned_list_coercion = match (&actual, expected) {
                 (Type::List(inner) | Type::ReadOnlyList(inner),
                  Type::List(want) | Type::ReadOnlyList(want))
-                    if inner.is_error() || inner.as_ref() == want.as_ref())
-                && matches!(expected, Type::List(inner) | Type::ReadOnlyList(inner)
-                    if inner.direct_inline_sum().is_some_and(|layout| layout.has_owned_payload()));
+                | (Type::Queue(inner), Type::Queue(want)) =>
+                    inner.is_error() || inner.as_ref() == want.as_ref(),
+                _ => false,
+            } && owned_sum_container(expected);
             if let Some(family) = actual.inline_sum().or_else(|| expected.inline_sum()) {
                 if !owned_list_coercion {
                     self.set_type(e.id, Type::Error);

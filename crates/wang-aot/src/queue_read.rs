@@ -29,6 +29,12 @@ impl AotCompiler<'_> {
         };
         let slot = self.call_runtime(builder, read, &[receiver])
             .ok_or("AOT checked Queue reader returned no value")?;
-        Ok(self.value_from_slot(builder, slot, element))
+        let value = self.value_from_slot(builder, slot, element);
+        // Peek borrows the queue's slot; Pop transfers it to the reader.
+        Ok(if op == QueueReadOp::Peek && owned_sum_drop(element).is_some() {
+            self.own(builder, 240, value, None)
+        } else {
+            value
+        })
     }
 }

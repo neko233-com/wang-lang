@@ -1,0 +1,68 @@
+// checked Queue elements carrying owned Option/Result payloads
+
+class QueueBag {
+    items: Queue<Option<string>>;
+}
+
+var global_queue: Queue<Option<string>> = Queue.New();
+
+fn drain_front(items: Queue<Option<string>>) -> string {
+    return Option.UnwrapOr(items.Pop(), "empty");
+}
+
+@Test
+fn owned_option_queue_fifo_and_mutation() {
+    let items: Queue<Option<string>> = Queue.New();
+    items.Push(Option.Some("first"));
+    items.Enqueue(Option.None());
+    items.Push(Option.Some(""));
+    AssertEq(items.Len(), 3);
+    let peek = items.Peek();
+    AssertEq(Option.UnwrapOr(peek, "x"), "first");
+    items.Pop();
+    Assert(Option.IsNone(items.Peek()));
+    Assert(Option.IsNone(items.Dequeue()));
+    AssertEq(drain_front(items), "");
+    AssertEq(items.Len(), 0);
+
+    items.Push(Option.Some("saved"));
+    let kept = items.Peek();
+    items.Clear();
+    AssertEq(items.Len(), 0);
+    AssertEq(Option.UnwrapOr(kept, "x"), "saved");
+
+    let bytes: Queue<Option<bytes>> = Queue.New();
+    bytes.Push(Option.Some(b""));
+    bytes.Push(Option.Some(b"xy"));
+    AssertEq(Option.UnwrapOr(bytes.Peek(), b"z").Len(), 0);
+    bytes.Pop();
+    AssertEq(Option.UnwrapOr(bytes.Pop(), b"z").AsString(), "xy");
+}
+
+@Test
+fn owned_result_queue_preserves_arm_and_field_global_access() {
+    let results: Queue<Result<string, int32>> = Queue.New();
+    results.Push(Result.Ok("ok"));
+    results.Push(Result.Error(8));
+    let saved = results.Peek();
+    AssertEq(Option.UnwrapOr(Result.ToOption(saved), "x"), "ok");
+    AssertEq(Option.UnwrapOr(Result.ToOption(results.Peek()), "x"), "ok");
+    results.Pop();
+    AssertEq(Result.ErrorOr(results.Peek(), 0), 8);
+    results.Pop();
+
+    global_queue.Push(Option.Some("g"));
+    let bag = new QueueBag { items: global_queue };
+    AssertEq(Option.UnwrapOr(bag.items.Peek(), "x"), "g");
+    bag.items.Pop();
+    bag.items.Push(Option.Some("changed"));
+    AssertEq(Option.UnwrapOr(global_queue.Peek(), "x"), "changed");
+    global_queue.Clear();
+    AssertEq(bag.items.Len(), 0);
+}
+
+fn main() {
+    owned_option_queue_fifo_and_mutation();
+    owned_result_queue_preserves_arm_and_field_global_access();
+    Io.Println("owned option/result queues passed");
+}
