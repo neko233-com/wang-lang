@@ -455,7 +455,7 @@ fn cl_type(ty: &Type) -> Result<Option<ClTy>, String> {
         Type::Float(_) | Type::LitFloat(_) => ClTy::F64,
         Type::Str | Type::Ptr => ClTy::I64,
         t if drop_op(t).is_some() => ClTy::I64,
-        Type::Channel(_) | Type::Task | Type::Cancellation => ClTy::I64,
+        Type::Channel(_) | Type::Task | Type::TaskResult(_) | Type::AsyncTask(_) | Type::Cancellation => ClTy::I64,
         other if is_handle_type(other) => ClTy::I64,
         other => {
             return Err(format!(
@@ -648,6 +648,8 @@ struct Runtime {
     task_failed: RuntimeId,
     task_failure_pending: RuntimeId,
     task_record_panic: RuntimeId,
+    task_store_result: RuntimeId,
+    task_result: RuntimeId,
     token_new: RuntimeId,
     token_cancel: RuntimeId,
     token_cancelled: RuntimeId,
@@ -943,6 +945,8 @@ impl Runtime {
             task_failed: declare("wang_task_failed", &[types::I64], &[types::I64])?,
             task_failure_pending: declare("wang_task_failure_pending", &[], &[types::I64])?,
             task_record_panic: declare("wang_task_record_panic", &[ptr, types::I64], &[types::I64])?,
+            task_store_result: declare("wang_task_store_result", &[types::I64], &[types::I64])?,
+            task_result: declare("wang_task_result", &[types::I64], &[types::I64])?,
             token_new: declare("wang_token_new", &[], &[types::I64])?,
             token_cancel: declare("wang_token_cancel", &[types::I64], &[types::I64])?,
             token_cancelled: declare("wang_token_cancelled", &[types::I64], &[types::I64])?,
@@ -1998,7 +2002,7 @@ impl<'a> AotCompiler<'a> {
         state.cancel_block = Some(cancel_bb);
         state.fallible_task_frame = self.program.may_unwind_fallible_task(&f.key)
             || self.checked_leaf_frames.contains(f.key.as_str())
-            || (f.is_async && f.ret == Type::Void);
+            || (f.is_async && (f.ret == Type::Void || f.ret == Type::Int(wang_core::types::IntTy::I32)));
         if let Some(plan) = &self.typed_plan {
             if f.key == plan.launch.worker {
                 // Assert(false) records TLS failure and locally unwinds this worker.
@@ -2643,12 +2647,23 @@ impl<'a> AotCompiler<'a> {
             builder.ins().brif(cancelled, release, &[], invoke, &[]);
             builder.switch_to_block(invoke);
             let tref = self.module.declare_func_in_func(target, builder.func);
-            builder.ins().call(tref, &args);
+            let call = builder.ins().call(tref, &args);
+            if f.ret == Type::Int(wang_core::types::IntTy::I32) {
+                let result = builder.inst_results(call).get(0).copied()
+                    .unwrap_or_else(|| builder.ins().iconst(types::I64, 0));
+                self.call_runtime(&mut builder, self.runtime.task_store_result, &[result]);
+            }
             builder.ins().jump(release, &[]);
             builder.switch_to_block(release);
             for ((_, ty), &arg) in f.params.iter().zip(&args) {
-                if matches!(ty, Type::Arc(_)) {
-                    self.own(&mut builder, 222, arg, None);
+                match ty {
+                    Type::Arc(_) | Type::RcOption(_) => {
+                        self.own(&mut builder, 222, arg, None);
+                    }
+                    Type::Weak(_) => {
+                        self.own(&mut builder, 224, arg, None);
+                    }
+                    _ => {}
                 }
             }
             builder.ins().return_(&[]);
@@ -2936,8 +2951,11 @@ impl<'a> AotCompiler<'a> {
             let strong = match owner {
                 Some(CaptureOwner::RetainArc) => Some(self.own(builder, 221, value, None)),
                 Some(CaptureOwner::MoveArcResult) => Some(value),
-                None if matches!(ty, Type::Arc(_)) => {
+                None if matches!(ty, Type::Arc(_) | Type::RcOption(_)) => {
                     Some(self.own_result(builder, arg, value, 222)?)
+                }
+                None if matches!(ty, Type::Weak(_)) => {
+                    Some(self.own_result(builder, arg, value, 224)?)
                 }
                 None if drop_op(ty).is_some() => {
                     return Err("AOT does not support non-Arc handles in a worker".into());
@@ -4069,6 +4087,8 @@ impl<'a> AotCompiler<'a> {
                     Inputs::Constant(bits) => builder.ins().iconst(types::I64, bits),
                     Inputs::AwaitSync(inner) => self.expr(builder, state, inner)?,
                     Inputs::AwaitOutcome(inner) => {
+                        let i32_payload = matches!(self.expr_type(inner.id)?,
+                            Type::AsyncTask(payload) if payload.as_ref() == &Type::Int(wang_core::types::IntTy::I32));
                         let task = self.expr(builder, state, inner)?;
                         let joined = self.call_runtime(builder, self.runtime.task_join, &[task])
                             .ok_or("AOT task_join returned no status")?;
@@ -4076,7 +4096,16 @@ impl<'a> AotCompiler<'a> {
                             .ok_or("AOT task_failed returned no status")?;
                         let cancelled = self.call_runtime(builder, self.runtime.task_cancelled, &[task])
                             .ok_or("AOT task_cancelled returned no status")?;
-                        let ready = builder.ins().iconst(types::I64, 1i64 << 32);
+                        let ready_tag = builder.ins().iconst(types::I64, 1i64 << 32);
+                        let ready = if i32_payload {
+                            let raw = self.call_runtime(builder, self.runtime.task_result, &[task])
+                                .ok_or("AOT task_result returned no value")?;
+                            let mask = builder.ins().iconst(types::I64, 0xffff_ffff);
+                            let payload = builder.ins().band(raw, mask);
+                            builder.ins().bor(ready_tag, payload)
+                        } else {
+                            ready_tag
+                        };
                         let cancelled_word = builder.ins().iconst(types::I64, 2i64 << 32);
                         let failed_word = builder.ins().iconst(types::I64, 3i64 << 32);
                         let failed_check = builder.ins().icmp_imm_s(IntCC::NotEqual, failed, 0);
@@ -5078,8 +5107,9 @@ impl<'a> AotCompiler<'a> {
             CallTarget::Function { module, name, .. }
             | CallTarget::Extension { module, name, .. } => {
                 let key = format!("m{module}::{name}");
-                if self.program.functions.get(&key)
-                    .is_some_and(|f| f.is_async && f.ret == Type::Void)
+                if self.program.functions.get(&key).is_some_and(|f| f.is_async
+                    && (f.ret == Type::Void
+                        || f.ret == Type::Int(wang_core::types::IntTy::I32)))
                 {
                     return self.emit_task_spawn(
                         builder, state, &key, plan.arguments(), None, TaskLaunch::Fallible,
@@ -5447,7 +5477,7 @@ impl<'a> AotCompiler<'a> {
                         if name == "Get" { self.json_root(builder, result) } else { Ok(result) }
                     }
                     Type::Channel(_) => self.channel_method(builder, state, name, receiver, args),
-                    Type::Task => self.task_method(builder, state, name, receiver, args),
+                    Type::Task | Type::AsyncTask(_) => self.task_method(builder, state, name, receiver, args),
                     Type::Cancellation => self.token_method(builder, state, name, receiver, args),
                     Type::List(_) | Type::Array(_) | Type::ReadOnlyList(_) => {
                         self.list_method(builder, state, name, receiver, &recv_ty, args)

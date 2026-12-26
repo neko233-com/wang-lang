@@ -1717,6 +1717,32 @@ pub(crate) fn task_await_outcome<H: Host>(
     ))
 }
 
+pub(crate) fn task_await_outcome_i32<H: Host>(
+    vm: &mut Vm<H>, receiver: &Value, module: usize, span: Span,
+) -> R<Value> {
+    let id = handle_id(receiver, "Task")
+        .ok_or_else(|| err(module, span, "expected a Task receiver"))?;
+    let _ = task_join(vm, id, module, span)?;
+    let slot = task_slot(id, module, span)?;
+    let state = slot.state.lock().expect("task state poisoned");
+    let word = match state.terminal {
+        Some(TaskOutcome::Completed) => {
+            let payload = match state.return_value {
+                Some(TaskValue::I32(value)) => u64::from(value as u32),
+                _ => 0,
+            };
+            (1u64 << 32) | payload
+        }
+        Some(TaskOutcome::Cancelled) => 2u64 << 32,
+        Some(TaskOutcome::Failed) | None => 3u64 << 32,
+    };
+    drop(state);
+    Ok(Value::PayloadEnum(
+        std::sync::Arc::from(format!("{}int32", crate::types::TASK_OUTCOME_KEY_PREFIX)),
+        word,
+    ))
+}
+
 pub(crate) fn task_object(id: i64) -> Value {
     Value::obj(Obj {
         key: Obj::TASK_KEY.to_string(),

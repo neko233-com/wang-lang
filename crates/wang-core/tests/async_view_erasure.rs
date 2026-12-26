@@ -15,13 +15,38 @@ fn output(source: &str, expected: &str) {
 const NEGATIVE: &str = r#"
     fn forward(value: any) -> any { return value; }
     async fn increment(value: int32) -> int32 { return value + 1; }
-    async fn probe(bytes: byte[]) -> int32 {
+    async fn probe() -> int32 {
+        let bytes = b"ABC";
         let held = prepare(bytes);
-        let step = await increment(1);
+        let step = match (await increment(1)) {
+            TaskOutcome.Ready(v) => v,
+            TaskOutcome.Cancelled() => -1,
+            TaskOutcome.Failed() => -2,
+        };
         AssertEq(held, held);
         return step;
     }
-    fn main() { Io.Println(probe(b"ABC")); }
+    async fn main() {
+        let outcome = await probe();
+        Io.Println(match (outcome) {
+            TaskOutcome.Ready(v) => v,
+            TaskOutcome.Cancelled() => -1,
+            TaskOutcome.Failed() => -2,
+        });
+    }
+"#;
+
+const SYNCHRONOUS: &str = r#"
+    fn forward(value: any) -> any { return value; }
+    fn increment(value: int32) -> int32 { return value + 1; }
+    fn probe() -> int32 {
+        let bytes = b"ABC";
+        let held = prepare(bytes);
+        let step = increment(1);
+        AssertEq(held, held);
+        return step;
+    }
+    fn main() { Io.Println(probe()); }
 "#;
 
 #[test]
@@ -41,9 +66,7 @@ fn synchronous_erasure_and_exact_generic_forwarding_cannot_enter_async() {
         assert_eq!(&file.text[span.start as usize..span.end as usize], "prepare(bytes)");
         // The same opaque value can be observed synchronously without any
         // unchecked cast back to the concrete raw view.
-        let synchronous = source.replace("async fn probe", "fn probe")
-            .replace("await increment", "increment");
-        output(&synchronous, "2\n");
+        output(&format!("{producer}\n{SYNCHRONOUS}"), "2\n");
     }
 }
 
@@ -69,9 +92,7 @@ fn exact_immutable_any_return_does_not_hide_raw_views_from_async() {
         let span = d.span.unwrap();
         assert_eq!(&file.text[span.start as usize..span.end as usize], "prepare(bytes)");
 
-        let synchronous = source.replace("async fn probe", "fn probe")
-            .replace("await increment", "increment");
-        output(&synchronous, "2\n");
+        output(&format!("{producer}\n{SYNCHRONOUS}"), "2\n");
     }
 
     for producer in [
@@ -97,16 +118,28 @@ fn copied_bytes_and_unrelated_erased_scalars_still_cross_an_ordinary_await() {
         fn copy(b: byte[]) -> byte[] { return b.Slice(1, 2); }
         fn score(b: byte[]) -> int32 { return b.View().Sub(1, 2).Get(0); }
         async fn increment(value: int32) -> int32 { return value + 1; }
-        async fn probe(bytes: byte[]) -> int32 {
+        async fn probe() -> int32 {
+            let bytes = b"ABC";
             let snapshot = copy(bytes);
             let opaque = forward(score(bytes));
             let expected: any = 66 as int32;
             let scalar = pick(snapshot.Get(0));
-            let step = await increment(1);
+            let step = match (await increment(1)) {
+                TaskOutcome.Ready(v) => v,
+                TaskOutcome.Cancelled() => -1,
+                TaskOutcome.Failed() => -2,
+            };
             AssertEq(opaque, expected);
             return scalar + step;
         }
-        fn main() { Io.Println(probe(b"ABC")); }
+        async fn main() {
+            let outcome = await probe();
+            Io.Println(match (outcome) {
+                TaskOutcome.Ready(v) => v,
+                TaskOutcome.Cancelled() => -1,
+                TaskOutcome.Failed() => -2,
+            });
+        }
         "#,
         "68\n",
     );

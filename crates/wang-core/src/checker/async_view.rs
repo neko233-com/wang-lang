@@ -111,7 +111,7 @@ fn visible<'a>(ty: &'a Type, class: &mut impl FnMut(&'a str) -> bool) -> bool {
         Map(k, v) | ReadOnlyMap(k, v) => visible(k, class) || visible(v, class),
         Fn(_, _) | Any | TypeParam | GenericSlot { .. } | Ptr | Void | Bool | Int(_)
         | UInt(_) | Float(_) | Int32x4 | Float32x4 | LitInt(_) | LitFloat(_) | Str
-        | Json | Bytes | InlineSum(_) | FixedFieldArray(_) | Arena | Task | TaskResult(_) | Cancellation
+        | Json | Bytes | InlineSum(_) | FixedFieldArray(_) | Arena | Task | TaskResult(_) | AsyncTask(_) | Cancellation
         | Enum(_) | PayloadEnum(_) | Error => false,
     }
 }

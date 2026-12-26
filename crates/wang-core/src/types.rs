@@ -723,6 +723,8 @@ pub enum Type {
     Task,
     /// Nominal checked task with a result, never the legacy status handle.
     TaskResult(Box<Type>),
+    /// Ordinary async function task carrying a future `TaskOutcome<T>` result.
+    AsyncTask(Box<Type>),
     /// Cooperative cancellation token.
     Cancellation,
     /// Raw FFI pointer (`ptr`). Only valid inside an `extern` DLL binding;
@@ -878,7 +880,7 @@ impl Type {
         use Type::*;
         match self {
             Struct(_) | Enum(_) | PayloadEnum(_) | Fn(_, _) | Rc(_) | Arc(_)
-            | Weak(_) | RcOption(_) | ArenaRef(_) | Channel(_) | TaskResult(_) | Arena | Task
+            | Weak(_) | RcOption(_) | ArenaRef(_) | Channel(_) | TaskResult(_) | AsyncTask(_) | Arena | Task
             | Cancellation | Ptr | MemView => true,
             Array(t) | List(t) | ReadOnlyList(t) | Set(t) | ReadOnlySet(t) | Queue(t) => {
                 t.carries_checked_identity()
@@ -906,7 +908,8 @@ impl Type {
                 match wanted {
                     Fn(_, _) => true,
                     Array(t) | List(t) | ReadOnlyList(t) | Set(t) | ReadOnlySet(t) | Queue(t)
-                    | Rc(t) | Arc(t) | Weak(t) | RcOption(t) | ArenaRef(t) | Channel(t) | TaskResult(t) => {
+                    | Rc(t) | Arc(t) | Weak(t) | RcOption(t) | ArenaRef(t) | Channel(t)
+                    | TaskResult(t) | AsyncTask(t) => {
                         t.carries_checked_identity()
                     }
                     Map(k, v) | ReadOnlyMap(k, v) => {
@@ -1050,6 +1053,7 @@ impl Type {
             Arena => "arena".into(),
             Task => "task".into(),
             TaskResult(t) => unary("task-result", t),
+            AsyncTask(t) => unary("async-task", t),
             Cancellation => "cancellation".into(),
             Ptr => "ptr".into(),
             Any => "any".into(),
@@ -1111,7 +1115,7 @@ impl fmt::Display for Type {
             Type::Arena => write!(f, "arena"),
             Type::ArenaRef(inner) => write!(f, "arenaref<{}>", inner),
             Type::Task => write!(f, "Task"),
-            Type::TaskResult(result) => write!(f, "Task<{result}>"),
+            Type::TaskResult(result) | Type::AsyncTask(result) => write!(f, "Task<{result}>"),
             Type::Cancellation => write!(f, "Cancellation"),
             Type::Struct(key) => write!(f, "{}", key.rsplit("::").next().unwrap_or(key)),
             Type::Enum(key) | Type::PayloadEnum(key) => write!(f, "enum {}", key.rsplit("::").next().unwrap_or(key)),

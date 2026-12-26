@@ -1,0 +1,6 @@
+- [x] Checker/type/pattern support for inferred `Task<int32>` and `TaskOutcome<int32>`.
+- [x] VM scheduler result capture and int32 await outcome projection.
+- [x] WBC builtin 608/result encoding and hosted WBC parent-scope task aggregation parity.
+- [x] AOT task result runtime storage and int32 fallible worker frames.
+- [x] Migrate affected async fixtures/Rust tests; add VM/WBC/native and rejection tests.
+- [x] Sync docs, foundation scope, changelog, change records and verification.

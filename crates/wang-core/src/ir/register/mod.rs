@@ -72,6 +72,7 @@ impl Kind {
             | Type::Json
             | Type::Task
             | Type::TaskResult(_)
+            | Type::AsyncTask(_)
             | Type::Cancellation
             | Type::Channel(_) => Some(Self::Ref),
             Type::Void => Some(Self::Void),

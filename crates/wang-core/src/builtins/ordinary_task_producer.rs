@@ -22,7 +22,11 @@ impl Producer {
     }
 
     pub(crate) fn finish(self, exit: TaskBodyExit) {
-        task_finish_slot_with_body(Some(self.id), Some(self.slot), None, exit, |_, _| {});
+        self.finish_with_value(exit, None);
+    }
+
+    pub(crate) fn finish_with_value(self, exit: TaskBodyExit, value: Option<TaskValue>) {
+        task_finish_slot_with_body(Some(self.id), Some(self.slot), value, exit, |_, _| {});
     }
 }
 

@@ -5,13 +5,25 @@ fn direct_erased_array_literal_rejects_only_the_proven_raw_element() {
     const BODY: &str = r#"
 fn forward(value: any) -> any { return value; }
 async fn step(n: int32) -> int32 { return n + 1; }
-async fn inspect(b: byte[]) -> int32 {
+async fn inspect() -> int32 {
+    let b = b"ABC";
     let held = offer(b);
-    let increment = await step(1);
+    let increment = match (await step(1)) {
+        TaskOutcome.Ready(v) => v,
+        TaskOutcome.Cancelled() => -1,
+        TaskOutcome.Failed() => -2,
+    };
     b.Set(1, 90);
     return sample(held) + increment;
 }
-fn main() { Io.Println(inspect(b"ABC")); }
+async fn main() {
+    let outcome = await inspect();
+    Io.Println(match (outcome) {
+        TaskOutcome.Ready(v) => v,
+        TaskOutcome.Cancelled() => -1,
+        TaskOutcome.Failed() => -2,
+    });
+}
 "#;
     let source = |payload: &str, read_type: &str| {
         format!(

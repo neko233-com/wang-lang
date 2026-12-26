@@ -11,15 +11,26 @@ async fn measure(seed: int32) -> int32 {
     let bytes = b"ABC";
     let snapshot = bytes.Slice(0, 3);
     let score = second(snapshot);
-    return await increment(score + seed);
+    let outcome = await increment(score + seed);
+    return match (outcome) {
+        TaskOutcome.Ready(v) => v,
+        TaskOutcome.Cancelled() => -1,
+        TaskOutcome.Failed() => -2,
+    };
 }
 
 @Test
-fn only_a_scalar_leaves_the_sync_helper() {
-    AssertEq(measure(2), 69);
+async fn only_a_scalar_leaves_the_sync_helper() {
+    let outcome = await measure(2);
+    let value = match (outcome) {
+        TaskOutcome.Ready(v) => v,
+        TaskOutcome.Cancelled() => -1,
+        TaskOutcome.Failed() => -2,
+    };
+    AssertEq(value, 69);
 }
 
 fn main() {
-    only_a_scalar_leaves_the_sync_helper();
+    Assert(only_a_scalar_leaves_the_sync_helper().Join());
     Io.Println("async view boundary passed");
 }

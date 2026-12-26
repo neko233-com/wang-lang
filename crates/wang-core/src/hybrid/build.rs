@@ -101,6 +101,7 @@ fn signature_type_ref(
         | Type::Float32x4
         | Type::Task
         | Type::TaskResult(_)
+        | Type::AsyncTask(_)
         | Type::Cancellation
         | Type::Channel(_)
         | Type::InlineSum(_)
@@ -280,6 +281,7 @@ fn global_reg_code(ty: &Type) -> Option<u8> {
         | Type::Float32x4
         | Type::Task
         | Type::TaskResult(_)
+        | Type::AsyncTask(_)
         | Type::Cancellation
         | Type::Channel(_)
         | Type::Rc(_)
@@ -3481,7 +3483,13 @@ pub async fn task_run() -> int {\n\
     Assert(Task.Cancel(u));\n\
     Assert(Task.IsCancelled(u));\n\
     Assert(!Task.Join(u));\n\
-    AssertEq(await async_add(3), 5);\n\
+    let added = async_add(3);\n\
+    let outcome = await added;\n\
+    AssertEq(match (outcome) {\n\
+        TaskOutcome.Ready(v) => v,\n\
+        TaskOutcome.Cancelled() => -1,\n\
+        TaskOutcome.Failed() => -2,\n\
+    }, 5);\n\
     let token = Cancel.Token();\n\
     Assert(!token.IsCancelled());\n\
     token.Cancel();\n\

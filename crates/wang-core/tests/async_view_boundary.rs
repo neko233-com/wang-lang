@@ -62,7 +62,14 @@ fn a_user_method_named_view_and_a_sync_raw_parameter_are_not_suspension_sites() 
                let c = new Counter { n: 7 };
                return c.View() + count();
            }
-           fn main() { AssertEq(measure(), 10); }"#,
+           async fn main() {
+               let outcome = await measure();
+               AssertEq(match (outcome) {
+                   TaskOutcome.Ready(v) => v,
+                   TaskOutcome.Cancelled() => -1,
+                   TaskOutcome.Failed() => -2,
+               }, 10);
+           }"#,
     )
     .unwrap();
 }

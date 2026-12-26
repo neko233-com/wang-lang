@@ -63,11 +63,15 @@ fn full_type_spelling(name: &str) -> Option<&'static str> {
 }
 
 fn direct_call_result(f: &FnDef) -> Type {
-    if f.is_async && f.ret == Type::Void && f.key.split("::").count() == 2 {
-        Type::Task
-    } else {
-        f.ret.clone()
+    if f.is_async && f.key.split("::").count() == 2 {
+        if f.ret == Type::Void {
+            return Type::Task;
+        }
+        if f.ret == Type::Int(IntTy::I32) {
+            return Type::AsyncTask(Box::new(f.ret.clone()));
+        }
     }
+    f.ret.clone()
 }
 
 fn owned_sum_map(ty: &Type) -> bool {
@@ -3691,6 +3695,9 @@ impl Checker {
                 if ty == Type::Task {
                     return crate::types::task_outcome_type(&Type::Void);
                 }
+                if let Type::AsyncTask(payload) = &ty {
+                    return crate::types::task_outcome_type(payload);
+                }
                 if ty == Type::Void {
                     self.error(module, inner.span, "cannot await a `void` expression");
                 }
@@ -5268,7 +5275,7 @@ impl Checker {
                 );
                 (vec![], Type::Error)
             }
-            Type::Task => match name {
+            Type::Task | Type::AsyncTask(_) => match name {
                 "Cancel" => (vec![], Type::Bool),
                 "Join" | "Await" => (vec![], Type::Bool),
                 "IsDone" | "IsCompleted" => (vec![], Type::Bool),

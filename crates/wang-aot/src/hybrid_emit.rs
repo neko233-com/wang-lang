@@ -66,6 +66,7 @@ impl AotCompiler<'_> {
             | Type::ArenaRef(_)
             | Type::Task
             | Type::TaskResult(_)
+            | Type::AsyncTask(_)
             | Type::Channel(_)
             | Type::Cancellation => AbiType::Ref,
             Type::Struct(_) => {

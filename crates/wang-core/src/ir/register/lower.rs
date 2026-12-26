@@ -85,7 +85,7 @@ use crate::hybrid::bytecode::{
     BUILTIN_TASK_CANCEL, BUILTIN_TASK_IS_DONE, BUILTIN_TASK_IS_CANCELLED,
     BUILTIN_TASK_IS_COMPLETED, BUILTIN_TASK_IS_FAILED, BUILTIN_TASK_JOIN_RESULT,
     BUILTIN_TASK_CANCEL_AND_JOIN, BUILTIN_TASK_AWAIT_I32, BUILTIN_TASK_AWAIT_I64,
-    BUILTIN_TASK_AWAIT_F64, BUILTIN_TASK_AWAIT_REF, BUILTIN_TASK_AWAIT_OUTCOME, BUILTIN_TASK_AWAIT_BOOL,
+    BUILTIN_TASK_AWAIT_F64, BUILTIN_TASK_AWAIT_REF, BUILTIN_TASK_AWAIT_OUTCOME_I32, BUILTIN_TASK_AWAIT_OUTCOME, BUILTIN_TASK_AWAIT_BOOL,
     BUILTIN_CANCEL_TOKEN, BUILTIN_CANCEL_CANCEL, BUILTIN_CANCEL_IS_CANCELLED,
     BUILTIN_CANCEL_THROW_IF_CANCELLED, BUILTIN_TASK_JOIN_ALL,
     BUILTIN_REFLECT_KIND, BUILTIN_REFLECT_FIELDS, BUILTIN_REFLECT_ANNOTATIONS,
@@ -3164,6 +3164,8 @@ impl Lower<'_> {
                     return Some(dst);
                 }
                 Inputs::AwaitOutcome(inner) => {
+                    let i32_task = matches!(project.types.get(inner.id as usize),
+                        Some(Type::AsyncTask(payload)) if payload.as_ref() == &Type::Int(IntTy::I32));
                     let task_reg = self.expr(inner)?;
                     if self.kinds[task_reg.index()] != Kind::Ref {
                         return None;
@@ -3171,7 +3173,7 @@ impl Lower<'_> {
                     return self.emit_builtin_result(
                         dst,
                         kind,
-                        BUILTIN_TASK_AWAIT_OUTCOME,
+                        if i32_task { BUILTIN_TASK_AWAIT_OUTCOME_I32 } else { BUILTIN_TASK_AWAIT_OUTCOME },
                         vec![task_reg],
                         Kind::PayloadEnum,
                         expr.span,
@@ -6146,7 +6148,7 @@ impl Lower<'_> {
                             _ => return None,
                         }
                     }
-                    Type::Task => {
+                    Type::Task | Type::AsyncTask(_) => {
                         if !call_args.is_empty() {
                             return None;
                         }
@@ -6253,7 +6255,9 @@ impl Lower<'_> {
                     return None;
                 };
                 let target = project.functions.get(&format!("m{module}::{name}"))?;
-                if target.is_async && target.ret == Type::Void {
+                if target.is_async
+                    && (target.ret == Type::Void || target.ret == Type::Int(IntTy::I32))
+                {
                     if !kind_same(kind, Kind::Ref) {
                         return None;
                     }

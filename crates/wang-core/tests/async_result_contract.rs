@@ -65,12 +65,20 @@ fn detached_call_uses_the_resolved_module_not_the_short_name() {
 fn direct_results_and_existing_unit_continuations_keep_their_contract() {
     let source = format!(
         "{WORKER}
-        async fn nested(n:int32) -> int32 {{ return await score(n); }}
+        async fn nested(n:int32) -> int32 {{
+            return match (await score(n)) {{
+                TaskOutcome.Ready(v) => v,
+                TaskOutcome.Cancelled() => -1,
+                TaskOutcome.Failed() => -2,
+            }};
+        }}
         async fn wait_for(task:Task) {{ let done = await task.Join(); }}
         fn unit() {{}}
         fn main() {{
-            let low:int32 = nested(-2147483648);
-            let high:int32 = score(2147483647);
+            let low = nested(-2147483648);
+            let high = score(2147483647);
+            Assert(low.Join());
+            Assert(high.Join());
             let task = Task.Launch(unit);
             let child = Task.LaunchResumable(wait_for, task);
             child.Join();

@@ -814,7 +814,7 @@ impl Compute {
             ExprKind::Await(inner)
                 if matches!(types.get(inner.id as usize), Some(Type::TaskResult(_))) => return None,
             ExprKind::Await(inner)
-                if matches!(types.get(inner.id as usize), Some(Type::Task)) => Code::AwaitOutcome,
+                if matches!(types.get(inner.id as usize), Some(Type::Task | Type::AsyncTask(_))) => Code::AwaitOutcome,
             ExprKind::Await(inner) => TaskJoinForm::classify(inner, types, resolutions)
                 .map_or(Code::AwaitSync, Code::AwaitTaskJoin),
             ExprKind::Cast { expr, .. } if integer.is_some()

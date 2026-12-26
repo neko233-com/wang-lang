@@ -3393,8 +3393,14 @@ impl<H: Host> Vm<H> {
                     Inputs::Constant(bits) => Ok(int_value(bits, &ty)),
                     Inputs::AwaitSync(inner) => self.eval(module, scopes, inner),
                     Inputs::AwaitOutcome(inner) => {
+                        let i32_task = matches!(self.expr_type(inner.id),
+                            Type::AsyncTask(payload) if payload.as_ref() == &Type::Int(crate::types::IntTy::I32));
                         let task = self.eval(module, scopes, inner)?;
-                        crate::builtins::task_await_outcome(self, &task, module, expr.span)
+                        if i32_task {
+                            crate::builtins::task_await_outcome_i32(self, &task, module, expr.span)
+                        } else {
+                            crate::builtins::task_await_outcome(self, &task, module, expr.span)
+                        }
                     }
                     Inputs::AwaitTaskJoin(join) => {
                         let task = self.eval(module, scopes, join.task)?;
@@ -3817,7 +3823,8 @@ impl<H: Host> Vm<H> {
                 }
                 let async_worker = self.project.as_deref().is_some_and(|project| {
                     project.functions.get(&format!("m{target}::{name}"))
-                        .is_some_and(|f| f.is_async && f.ret == Type::Void)
+                        .is_some_and(|f| f.is_async
+                            && (f.ret == Type::Void || f.ret == Type::Int(crate::types::IntTy::I32)))
                 });
                 if async_worker {
                     return self.launch_task(
@@ -4671,7 +4678,7 @@ fn checked_any_cast(
         Type::Weak(_) => matches!(value, Value::WeakRc(_) | Value::WeakArc(_)),
         Type::Arena => matches!(value, Value::Arena(_)),
         Type::ArenaRef(_) => matches!(value, Value::ArenaRef(_)),
-        Type::TaskResult(_) => false,
+        Type::TaskResult(_) | Type::AsyncTask(_) => false,
         Type::Task => match &value {
             Value::Obj(obj) => obj.borrow().name == "Task",
             _ => false,
@@ -4825,7 +4832,7 @@ fn default_value(ty: &Type) -> Value {
         Type::Map(_, _) => Value::map(Vec::new()),
         Type::Set(_) => Value::set(Vec::new()),
         Type::Queue(_) => Value::queue(std::collections::VecDeque::new()),
-        Type::Channel(_) | Type::Task | Type::TaskResult(_) | Type::Cancellation => Value::Void,
+        Type::Channel(_) | Type::Task | Type::TaskResult(_) | Type::AsyncTask(_) | Type::Cancellation => Value::Void,
         Type::Rc(_) | Type::Arc(_) | Type::Weak(_) | Type::RcOption(_) | Type::Arena | Type::ArenaRef(_) => {
             Value::Void
         }

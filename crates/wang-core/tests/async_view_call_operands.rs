@@ -3,20 +3,40 @@ use wang_core::driver::build_sources;
 
 const HELPER: &str = r#"
 async fn step() -> int32 { return 1; }
-async fn accept(value: any) -> int32 { return await step(); }
-async fn accept_array(value: [any]) -> int32 { return await step(); }
-async fn accept_packet(value: Packet) -> int32 { return await step(); }
+async fn accept(value: any) -> int32 { return match (await step()) {
+        TaskOutcome.Ready(v) => v,
+        TaskOutcome.Cancelled() => -1,
+        TaskOutcome.Failed() => -2,
+    }; }
+async fn accept_array(value: [any]) -> int32 { return match (await step()) {
+        TaskOutcome.Ready(v) => v,
+        TaskOutcome.Cancelled() => -1,
+        TaskOutcome.Failed() => -2,
+    }; }
+async fn accept_packet(value: Packet) -> int32 { return match (await step()) {
+        TaskOutcome.Ready(v) => v,
+        TaskOutcome.Cancelled() => -1,
+        TaskOutcome.Failed() => -2,
+    }; }
 async fn unit(value: any) {}
 fn identity(value: any) -> any { return value; }
 fn erase(bytes: byte[]) -> any { return bytes.View(); }
 class Observer {
     ready: bool;
-    async fn Take(value: any) -> int32 { return await step(); }
+    async fn Take(value: any) -> int32 { return match (await step()) {
+        TaskOutcome.Ready(v) => v,
+        TaskOutcome.Cancelled() => -1,
+        TaskOutcome.Failed() => -2,
+    }; }
 }
 class Packet {
     data: any;
     readonly stamp: int32;
-    async fn Hold() -> int32 { return await step(); }
+    async fn Hold() -> int32 { return match (await step()) {
+        TaskOutcome.Ready(v) => v,
+        TaskOutcome.Cancelled() => -1,
+        TaskOutcome.Failed() => -2,
+    }; }
 }
 "#;
 

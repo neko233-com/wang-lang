@@ -1944,6 +1944,7 @@ struct FsTaskRec {
     fs_i32 terminal_failed;
     fs_i32 deadline_reason;
     FsResume *waiters;
+    fs_i64 result;
 
     FsTaskRec *registry_next;
 };
@@ -2264,6 +2265,7 @@ static fs_i64 fs_task_start(fs_i64 entry, fs_ptr ctx, fs_i32 detached, fs_i64 to
     t->terminal_failed = 0;
     t->deadline_reason = 0;
     t->waiters = 0;
+    t->result = 0;
 
     t->registry_next = 0;
     t->thread = 0;
@@ -2741,6 +2743,24 @@ fs_i64 wang_task_failed(fs_i64 h) {
     int failed = t->done && t->terminal_failed;
     fs_heap_leave();
     return failed;
+}
+
+fs_i64 wang_task_store_result(fs_i64 value) {
+    FsTaskRec *t = fs_cur_task();
+    if (t == 0) return 0;
+    fs_heap_enter();
+    t->result = value;
+    fs_heap_leave();
+    return 1;
+}
+
+fs_i64 wang_task_result(fs_i64 h) {
+    FsTaskRec *t = (FsTaskRec *)(fs_size_t)h;
+    if (t == 0) return 0;
+    fs_heap_enter();
+    fs_i64 value = t->result;
+    fs_heap_leave();
+    return value;
 }
 
 fs_i64 wang_task_failure_pending(void) {
@@ -4041,6 +4061,7 @@ typedef struct WTask {
 
     WResume *waiters;
     WResume *ready_resume;
+    int64_t result;
     struct WTask *registry_next;
 } WTask;
 
@@ -4862,6 +4883,23 @@ int64_t wang_task_failed(int64_t handle) {
     int failed = task->done && task->failed;
     w_mutex_unlock(&task->mu);
     return failed;
+}
+
+int64_t wang_task_store_result(int64_t value) {
+    WTask *task = wang_current_task;
+    if (task == NULL) return 0;
+    w_mutex_lock(&task->mu);
+    task->result = value;
+    w_mutex_unlock(&task->mu);
+    return 1;
+}
+
+int64_t wang_task_result(int64_t handle) {
+    WTask *task = wang_task(handle);
+    w_mutex_lock(&task->mu);
+    int64_t value = task->result;
+    w_mutex_unlock(&task->mu);
+    return value;
 }
 
 int64_t wang_task_failure_pending(void) {

@@ -409,7 +409,7 @@ mod tests {
         for source in [
             "fn value() -> any { return Json.Order.New(); } fn main() { let v = value(); }",
             "let root = Json.Order.New(); fn main() {}",
-            "async fn worker() -> int32 { let d = Json.Order.New(); return 1; } fn main() { let t: int32 = worker(); }",
+            "async fn worker() -> int32 { let d = Json.Order.New(); return 1; } fn main() { let t = worker(); }",
         ] {
             refuse(source, ESCAPE);
         }

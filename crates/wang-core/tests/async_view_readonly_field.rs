@@ -19,14 +19,42 @@ class Packet { readonly data: any; }
 fn forward(value: any) -> any { return value; }
 
 async fn step(n: int32) -> int32 { return n + 1; }
-async fn inspect(b: byte[]) -> int32 {
+async fn inspect() -> int32 {
+    let b = b"ABC";
     let held = offer(b);
-    let increment = await step(1);
+    let increment = match (await step(1)) {
+        TaskOutcome.Ready(v) => v,
+        TaskOutcome.Cancelled() => -1,
+        TaskOutcome.Failed() => -2,
+    };
     b.Set(1, 90);
     return sample(held) + increment;
 }
-fn main() { Io.Println(inspect(b"ABC")); }
+async fn main() {
+    let outcome = await inspect();
+    Io.Println(match (outcome) {
+        TaskOutcome.Ready(v) => v,
+        TaskOutcome.Cancelled() => -1,
+        TaskOutcome.Failed() => -2,
+    });
+}
 "#;
+
+
+fn sync_control(source: &str) -> String {
+    source
+        .replace("async fn step", "fn step")
+        .replace("async fn inspect", "fn inspect")
+        .replace("async fn main", "fn main")
+        .replace(
+            "    let increment = match (await step(1)) {\n        TaskOutcome.Ready(v) => v,\n        TaskOutcome.Cancelled() => -1,\n        TaskOutcome.Failed() => -2,\n    };",
+            "    let increment = step(1);",
+        )
+        .replace(
+            "    let outcome = await inspect();\n    Io.Println(match (outcome) {\n        TaskOutcome.Ready(v) => v,\n        TaskOutcome.Cancelled() => -1,\n        TaskOutcome.Failed() => -2,\n    });",
+            "    Io.Println(inspect());",
+        )
+}
 
 const RAW: &str = r#"
 fn view(b: byte[]) -> any { return b.View().Sub(1, 2); }
@@ -53,10 +81,7 @@ fn readonly_constructor_carries_only_the_actual_erased_value_into_async() {
 
     // Same producer, cast and field read are valid synchronously. The view
     // observes the owner change, unlike the copy in the async control.
-    let synchronous = raw
-        .replace("async fn inspect", "fn inspect")
-        .replace("await step", "step");
-    expect_output(&synchronous, "92\n");
+    expect_output(&sync_control(&raw), "92\n");
     expect_output(&format!("{BODY}\n{COPY}"), "68\n");
 }
 
@@ -81,8 +106,7 @@ fn readonly_constructor_traces_only_the_exact_immutable_erased_alias() {
     let span = diagnostic.span.expect("locate the readonly carrier-producing call");
     assert_eq!(&source.text[span.start as usize..span.end as usize], "offer(b)");
 
-    let synchronous = raw.replace("async fn inspect", "fn inspect").replace("await step", "step");
-    expect_output(&synchronous, "92\n");
+    expect_output(&sync_control(&raw), "92\n");
     expect_output(
         &fixture("b.Slice(1, 2)", "let copy = p.data as byte[]; return copy.Get(0);"),
         "68\n",
@@ -110,8 +134,7 @@ fn readonly_scalar_metadata_cannot_hide_an_erased_raw_view() {
     let span = diagnostic.span.unwrap();
     assert_eq!(&file.text[span.start as usize..span.end as usize], "offer(b)");
 
-    let synchronous = source.replace("async fn inspect", "fn inspect").replace("await step", "step");
-    expect_output(&synchronous, "92\n");
+    expect_output(&sync_control(&source), "92\n");
     expect_output(&format!("{body}\n{copy}"), "68\n");
 }
 
@@ -138,9 +161,7 @@ fn readonly_signed_neg_literal_metadata_preserves_raw_view_proof() {
 
     // The same raw view remains valid in the synchronous control.
     let raw = RAW.replace("data: forward(view(b))", "tag: -2147483648, data: forward(view(b))");
-    let synchronous = format!("{body}\n{raw}").replace("async fn inspect", "fn inspect")
-        .replace("await step", "step");
-    expect_output(&synchronous, "92\n");
+    expect_output(&sync_control(&format!("{body}\n{raw}")), "92\n");
 }
 
 #[test]
@@ -150,12 +171,24 @@ class Packet { data: any; readonly tag: int32; }
 
 fn forward(value: any) -> any { return value; }
 async fn step(n: int32) -> int32 { return n + 1; }
-async fn inspect(b: byte[]) -> int32 {
+async fn inspect() -> int32 {
+    let b = b"ABC";
     let held = offer(b);
-    let increment = await step(1);
+    let increment = match (await step(1)) {
+        TaskOutcome.Ready(v) => v,
+        TaskOutcome.Cancelled() => -1,
+        TaskOutcome.Failed() => -2,
+    };
     return sample(held) + increment;
 }
-fn main() { Io.Println(inspect(b"ABC")); }
+async fn main() {
+    let outcome = await inspect();
+    Io.Println(match (outcome) {
+        TaskOutcome.Ready(v) => v,
+        TaskOutcome.Cancelled() => -1,
+        TaskOutcome.Failed() => -2,
+    });
+}
 "#;
     let fixture = |value: &str, read: &str| {
         format!(

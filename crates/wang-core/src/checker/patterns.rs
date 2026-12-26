@@ -169,13 +169,17 @@ impl Checker {
             checker.error_code(checker.current_module, span, "E_TASK_OUTCOME_PATTERN", message);
             Key::Invalid
         };
-        if key != crate::types::TASK_OUTCOME_VOID_KEY {
-            return invalid(self, expression.span,
-                "TaskOutcome pattern requires the matching TaskOutcome payload type");
-        }
+        let payload = key.strip_prefix(crate::types::TASK_OUTCOME_KEY_PREFIX)
+            .unwrap_or("");
+        let ready_lane = match payload {
+            "void" => PayloadLane::Unit,
+            "int32" => PayloadLane::Int32,
+            _ => return invalid(self, expression.span,
+                "TaskOutcome pattern requires the matching TaskOutcome payload type"),
+        };
         let ExprKind::Call { callee, args } = &expression.kind else {
             return invalid(self, expression.span,
-                "use TaskOutcome.Ready(), TaskOutcome.Cancelled() or TaskOutcome.Failed() as the pattern");
+                "use TaskOutcome.Ready(...), TaskOutcome.Cancelled() or TaskOutcome.Failed() as the pattern");
         };
         let ExprKind::Field { base, name } = &callee.kind else {
             return invalid(self, expression.span, "invalid TaskOutcome pattern");
@@ -190,20 +194,49 @@ impl Checker {
             return invalid(self, expression.span,
                 "TaskOutcome pattern must use the built-in TaskOutcome namespace");
         }
-        if !args.is_empty() {
-            return invalid(self, expression.span,
-                "unit TaskOutcome patterns take no payload argument");
-        }
-        let ordinal = match name.as_str() {
-            "Ready" => 0usize,
-            "Cancelled" => 1,
-            "Failed" => 2,
+        let (ordinal, lane, binding) = match name.as_str() {
+            "Ready" => match ready_lane {
+                PayloadLane::Unit if args.is_empty() => (0usize, PayloadLane::Unit, None),
+                PayloadLane::Unit => return invalid(self, expression.span,
+                    "unit TaskOutcome patterns take no payload argument"),
+                PayloadLane::Int32 => {
+                    let [arg] = args.as_slice() else {
+                        return invalid(self, expression.span,
+                            "TaskOutcome.Ready() for int32 requires one payload binding or _");
+                    };
+                    let ExprKind::Ident(name) = &arg.kind else {
+                        return invalid(self, arg.span,
+                            "TaskOutcome.Ready() pattern payload must be a binding name or _");
+                    };
+                    if name != "_" && self.lookup_local(name).is_some() {
+                        self.error_code(self.current_module, arg.span, "E_TASK_OUTCOME_PATTERN",
+                            format!("TaskOutcome payload binding `{name}` cannot shadow a visible local or parameter"));
+                    }
+                    (0usize, PayloadLane::Int32,
+                     (name != "_").then(|| (name.clone(), arg.span)))
+                }
+                _ => return invalid(self, expression.span, "unsupported TaskOutcome Ready pattern"),
+            },
+            "Cancelled" => {
+                if !args.is_empty() {
+                    return invalid(self, expression.span,
+                        "TaskOutcome.Cancelled() takes no payload argument");
+                }
+                (1usize, PayloadLane::Unit, None)
+            }
+            "Failed" => {
+                if !args.is_empty() {
+                    return invalid(self, expression.span,
+                        "TaskOutcome.Failed() takes no payload argument");
+                }
+                (2usize, PayloadLane::Unit, None)
+            }
             _ => return invalid(self, expression.span, "unknown TaskOutcome variant"),
         };
-        let Some(case) = PayloadCase::new(self.current_module, key, ordinal, PayloadLane::Unit) else {
+        let Some(case) = PayloadCase::new(self.current_module, key, ordinal, lane) else {
             return invalid(self, expression.span, "invalid TaskOutcome pattern case");
         };
-        self.set_res(expression.id, Res::PayloadPattern { case, binding: None });
+        self.set_res(expression.id, Res::PayloadPattern { case, binding });
         Key::Payload(ordinal as u8)
     }
 

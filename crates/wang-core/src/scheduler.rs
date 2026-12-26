@@ -1224,6 +1224,7 @@ impl Drop for FinishGuard {
 struct TaskFinishGuard {
     producer: Option<crate::builtins::ordinary_task_producer::Producer>,
     exit: crate::builtins::TaskBodyExit,
+    value: Option<crate::builtins::TaskValue>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -1232,7 +1233,11 @@ impl TaskFinishGuard {
         let producer = id.map(|id| crate::builtins::ordinary_task_producer::Producer::pin(
             id, scheduler, cancel.expect("ordinary offer has cancellation"),
         ));
-        Self { producer, exit: crate::builtins::TaskBodyExit::Completed }
+        Self { producer, exit: crate::builtins::TaskBodyExit::Completed, value: None }
+    }
+
+    fn set_result_i32(&mut self, value: i32) {
+        self.value = Some(crate::builtins::TaskValue::I32(value));
     }
 
     fn mark_failed(&mut self) { self.exit = crate::builtins::TaskBodyExit::WorkerFailed; }
@@ -1250,7 +1255,7 @@ impl TaskFinishGuard {
 impl Drop for TaskFinishGuard {
     fn drop(&mut self) {
         if let Some(producer) = self.producer.take() {
-            producer.finish(self.exit);
+            producer.finish_with_value(self.exit, self.value.take());
         }
     }
 }
@@ -1433,6 +1438,10 @@ fn worker_loop(receive: impl Fn() -> Result<Work, mpsc::RecvError>, _state: Arc<
             #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
             ParkReceive(ordinary_receive::Prepared),
         }
+        let expect_i32_result = program.functions.get(&format!("m{module}::{name}"))
+            .is_some_and(|f| f.is_async
+                && f.ret == crate::types::Type::Int(crate::types::IntTy::I32));
+        let mut returned_i32: Option<i32> = None;
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let mut owner = body.map(|body| body.start());
             // Preserve the real accepted/running receipt, but never build the
@@ -1493,26 +1502,43 @@ fn worker_loop(receive: impl Fn() -> Result<Work, mpsc::RecvError>, _state: Arc<
             vm.set_fallible_task(fallible);
 
             let args = args.into_iter().map(SendValue::into_value).collect();
-            if let Err(diagnostics) = vm.run_function(module, &name, args) {
-                if !cancelled() {
-                    for diagnostic in diagnostics {
-                        if diagnostic.code.as_deref() == Some("E_TASK_PANIC") {
-                            continue;
+            match vm.run_function(module, &name, args) {
+                Ok(value) => {
+                    if expect_i32_result {
+                        match value {
+                            crate::Value::Int(n) => match i32::try_from(n) {
+                                Ok(v) => returned_i32 = Some(v),
+                                Err(_) => return Next::Failed,
+                            },
+                            _ => return Next::Failed,
                         }
-                        eprintln!(
-                            "[wang] coroutine `{}` failed: {}",
-                            name, diagnostic.message
-                        );
                     }
                 }
-                if fallible {
-                    return Next::Failed;
+                Err(diagnostics) => {
+                    if !cancelled() {
+                        for diagnostic in diagnostics {
+                            if diagnostic.code.as_deref() == Some("E_TASK_PANIC") {
+                                continue;
+                            }
+                            eprintln!(
+                                "[wang] coroutine `{}` failed: {}",
+                                name, diagnostic.message
+                            );
+                        }
+                    }
+                    if fallible {
+                        return Next::Failed;
+                    }
                 }
             }
             Next::Finished
         }));
         match result {
-            Ok(Next::Finished) => {}
+            Ok(Next::Finished) => {
+                if let Some(value) = returned_i32 {
+                    task_guard.set_result_i32(value);
+                }
+            }
             Ok(Next::Failed) => task_guard.mark_failed(),
             #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
             Ok(Next::ParkJoin(park)) => {

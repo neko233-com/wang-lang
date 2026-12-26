@@ -56,7 +56,7 @@ mod tests {
             fn score(x:int32, y:int32) -> int32 { return x - y; }
             async fn unit() {}
             fn main() {
-                let wide:int64 = remote.score(9, 4);
+                let task = remote.score(9, 4);
                 unit();
                 score(7, 1);
             }"#;
@@ -76,7 +76,10 @@ mod tests {
         let Statement::Bind { init, .. } = &body.instructions[0].op else {
             panic!()
         };
-        assert_eq!(project.types[init.id as usize], Type::Int(IntTy::I64));
+        assert_eq!(
+            project.types[init.id as usize],
+            Type::AsyncTask(Box::new(Type::Int(IntTy::I32)))
+        );
         let call = Call::lower(init, &project.resolutions[init.id as usize]).unwrap();
         assert_eq!(
             call.async_result(&project.functions),
