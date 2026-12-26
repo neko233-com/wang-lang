@@ -15,7 +15,11 @@ use crate::hybrid::bytecode::{
     BUILTIN_SEQ_SUM_REMOVE_AT, BUILTIN_SEQ_SUM_ADD_RANGE, BUILTIN_SEQ_SUM_FILL,
     BUILTIN_SEQ_SUM_TRUNCATE, BUILTIN_SEQ_SUM_SWAP, BUILTIN_SEQ_SUM_REVERSE,
     BUILTIN_SEQ_SUM_LAST, BUILTIN_SEQ_SUM_INDEX_OF, BUILTIN_SEQ_SUM_COUNT_OF,
-    BUILTIN_SEQ_SUM_REMOVE_VALUE,
+    BUILTIN_SEQ_SUM_REMOVE_VALUE, BUILTIN_SEQ_LAST_I32, BUILTIN_SEQ_LAST_I64,
+    BUILTIN_SEQ_LAST_F64, BUILTIN_SEQ_LAST_BOOL, BUILTIN_SEQ_INDEX_OF_I32,
+    BUILTIN_SEQ_INDEX_OF_I64, BUILTIN_SEQ_INDEX_OF_F64, BUILTIN_SEQ_INDEX_OF_BOOL,
+    BUILTIN_SEQ_COUNT_OF_I32, BUILTIN_SEQ_COUNT_OF_I64, BUILTIN_SEQ_COUNT_OF_F64,
+    BUILTIN_SEQ_COUNT_OF_BOOL,
     BUILTIN_SEQ_POP_BOOL, BUILTIN_SEQ_POP_F64, BUILTIN_SEQ_POP_I32, BUILTIN_SEQ_POP_I64,
     BUILTIN_SEQ_POP_REF, BUILTIN_SEQ_PUSH_BOOL, BUILTIN_SEQ_PUSH_F64, BUILTIN_SEQ_PUSH_I32,
     BUILTIN_SEQ_PUSH_I64, BUILTIN_SEQ_PUSH_REF, BUILTIN_SEQ_SET_BOOL, BUILTIN_SEQ_SET_F64,
@@ -5517,11 +5521,24 @@ impl Lower<'_> {
                                     vec![r], i64_kind, expr.span,
                                 );
                             }
-                            "Last" if call_args.is_empty()
-                                && matches!(ops, ElemOps::InlineSum) => {
+                            "IsEmpty" if call_args.is_empty() => {
                                 let r = self.expr(receiver)?;
                                 return self.emit_builtin_result(
-                                    dst, kind, BUILTIN_SEQ_SUM_LAST,
+                                    dst, kind, BUILTIN_SEQ_IS_EMPTY,
+                                    vec![r], Kind::Bool, expr.span,
+                                );
+                            }
+                            "Last" if call_args.is_empty() => {
+                                let r = self.expr(receiver)?;
+                                let builtin = match ops {
+                                    ElemOps::InlineSum | ElemOps::Ref => BUILTIN_SEQ_SUM_LAST,
+                                    ElemOps::I32 => BUILTIN_SEQ_LAST_I32,
+                                    ElemOps::I64 => BUILTIN_SEQ_LAST_I64,
+                                    ElemOps::F64 => BUILTIN_SEQ_LAST_F64,
+                                    ElemOps::Bool => BUILTIN_SEQ_LAST_BOOL,
+                                };
+                                return self.emit_builtin_result(
+                                    dst, kind, builtin,
                                     vec![r], elem_kind, expr.span,
                                 );
                             }
@@ -5537,14 +5554,22 @@ impl Lower<'_> {
                                     expr.span,
                                 );
                             }
-                            "IndexOf" | "CountOf" if call_args.len() == 1
-                                && matches!(ops, ElemOps::InlineSum) => {
+                            "IndexOf" | "CountOf" if call_args.len() == 1 => {
                                 let r = self.expr(receiver)?;
                                 let v = self.expr(&call_args[0])?;
-                                let builtin = if name == "IndexOf" {
-                                    BUILTIN_SEQ_SUM_INDEX_OF
-                                } else {
-                                    BUILTIN_SEQ_SUM_COUNT_OF
+                                let builtin = match (ops, name.as_str()) {
+                                    (ElemOps::InlineSum | ElemOps::Ref, "IndexOf") =>
+                                        BUILTIN_SEQ_SUM_INDEX_OF,
+                                    (ElemOps::InlineSum | ElemOps::Ref, _) =>
+                                        BUILTIN_SEQ_SUM_COUNT_OF,
+                                    (ElemOps::I32, "IndexOf") => BUILTIN_SEQ_INDEX_OF_I32,
+                                    (ElemOps::I32, _) => BUILTIN_SEQ_COUNT_OF_I32,
+                                    (ElemOps::I64, "IndexOf") => BUILTIN_SEQ_INDEX_OF_I64,
+                                    (ElemOps::I64, _) => BUILTIN_SEQ_COUNT_OF_I64,
+                                    (ElemOps::F64, "IndexOf") => BUILTIN_SEQ_INDEX_OF_F64,
+                                    (ElemOps::F64, _) => BUILTIN_SEQ_COUNT_OF_F64,
+                                    (ElemOps::Bool, "IndexOf") => BUILTIN_SEQ_INDEX_OF_BOOL,
+                                    (ElemOps::Bool, _) => BUILTIN_SEQ_COUNT_OF_BOOL,
                                 };
                                 return self.emit_builtin_result(
                                     dst, kind, builtin, vec![r, v], i32_kind, expr.span,

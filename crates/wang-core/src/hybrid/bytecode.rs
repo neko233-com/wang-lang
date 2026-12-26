@@ -733,6 +733,19 @@ pub const BUILTIN_SEQ_SUM_LAST: u32 = 591;
 pub const BUILTIN_SEQ_SUM_INDEX_OF: u32 = 592;
 pub const BUILTIN_SEQ_SUM_COUNT_OF: u32 = 593;
 pub const BUILTIN_SEQ_SUM_REMOVE_VALUE: u32 = 594;
+/// Scalar sequence last/index/count queries (append-only).
+pub const BUILTIN_SEQ_LAST_I32: u32 = 595;
+pub const BUILTIN_SEQ_LAST_I64: u32 = 596;
+pub const BUILTIN_SEQ_LAST_F64: u32 = 597;
+pub const BUILTIN_SEQ_LAST_BOOL: u32 = 598;
+pub const BUILTIN_SEQ_INDEX_OF_I32: u32 = 599;
+pub const BUILTIN_SEQ_INDEX_OF_I64: u32 = 600;
+pub const BUILTIN_SEQ_INDEX_OF_F64: u32 = 601;
+pub const BUILTIN_SEQ_INDEX_OF_BOOL: u32 = 602;
+pub const BUILTIN_SEQ_COUNT_OF_I32: u32 = 603;
+pub const BUILTIN_SEQ_COUNT_OF_I64: u32 = 604;
+pub const BUILTIN_SEQ_COUNT_OF_F64: u32 = 605;
+pub const BUILTIN_SEQ_COUNT_OF_BOOL: u32 = 606;
 
 const TYPED_ELEM_REGS: &[RegType] = &[
     RegType::Ref,
@@ -1068,13 +1081,24 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_SEQ_INSERT_I64 => BuiltinSig { params: p(7)?, ret: I64 },
         BUILTIN_SEQ_INSERT_F64 => BuiltinSig { params: p(8)?, ret: I64 },
         BUILTIN_SEQ_INSERT_BOOL => BuiltinSig { params: p(7)?, ret: I64 },
-        BUILTIN_SEQ_CONTAINS_REF | BUILTIN_SEQ_CONTAINS_I32 => {
-            BuiltinSig { params: p(0)?, ret: I64 }
-        }
+        BUILTIN_SEQ_CONTAINS_REF => BuiltinSig { params: p(0)?, ret: I64 },
+        BUILTIN_SEQ_CONTAINS_I32 => BuiltinSig { params: p(1)?, ret: I64 },
         BUILTIN_SEQ_CONTAINS_I64 | BUILTIN_SEQ_CONTAINS_BOOL => {
             BuiltinSig { params: p(2)?, ret: I64 }
         }
         BUILTIN_SEQ_CONTAINS_F64 => BuiltinSig { params: p(3)?, ret: I64 },
+        BUILTIN_SEQ_LAST_I32 => BuiltinSig { params: R1, ret: I32 },
+        BUILTIN_SEQ_LAST_I64 => BuiltinSig { params: R1, ret: I64 },
+        BUILTIN_SEQ_LAST_F64 => BuiltinSig { params: R1, ret: F64 },
+        BUILTIN_SEQ_LAST_BOOL => BuiltinSig { params: R1, ret: I64 },
+        BUILTIN_SEQ_INDEX_OF_I32 | BUILTIN_SEQ_COUNT_OF_I32 => {
+            BuiltinSig { params: p(1)?, ret: I32 }
+        }
+        BUILTIN_SEQ_INDEX_OF_I64 | BUILTIN_SEQ_COUNT_OF_I64 | BUILTIN_SEQ_INDEX_OF_BOOL
+        | BUILTIN_SEQ_COUNT_OF_BOOL => BuiltinSig { params: p(2)?, ret: I32 },
+        BUILTIN_SEQ_INDEX_OF_F64 | BUILTIN_SEQ_COUNT_OF_F64 => {
+            BuiltinSig { params: p(3)?, ret: I32 }
+        }
         BUILTIN_COLLECTION_CLEAR => BuiltinSig { params: R1, ret: I64 },
         BUILTIN_SEQ_JOIN_REF => BuiltinSig { params: R2, ret: R },
         BUILTIN_MAP_SET_REF => BuiltinSig { params: p(4)?, ret: I64 },

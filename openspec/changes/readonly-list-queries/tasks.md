@@ -1,0 +1,4 @@
+- [x] Add ReadOnlyList query methods in checker.
+- [x] Implement scalar WBC sequence queries and fix CONTAINS_I32 signature.
+- [x] Add VM/native/WBC tests and mutation rejection tests.
+- [x] Sync docs, foundation scope, changelog, records, verification.

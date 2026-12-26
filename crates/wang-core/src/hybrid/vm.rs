@@ -32,7 +32,11 @@ use crate::hybrid::bytecode::{
     BUILTIN_SEQ_SUM_REMOVE_AT, BUILTIN_SEQ_SUM_ADD_RANGE, BUILTIN_SEQ_SUM_FILL,
     BUILTIN_SEQ_SUM_TRUNCATE, BUILTIN_SEQ_SUM_SWAP, BUILTIN_SEQ_SUM_REVERSE,
     BUILTIN_SEQ_SUM_LAST, BUILTIN_SEQ_SUM_INDEX_OF, BUILTIN_SEQ_SUM_COUNT_OF,
-    BUILTIN_SEQ_SUM_REMOVE_VALUE,
+    BUILTIN_SEQ_SUM_REMOVE_VALUE, BUILTIN_SEQ_LAST_I32, BUILTIN_SEQ_LAST_I64,
+    BUILTIN_SEQ_LAST_F64, BUILTIN_SEQ_LAST_BOOL, BUILTIN_SEQ_INDEX_OF_I32,
+    BUILTIN_SEQ_INDEX_OF_I64, BUILTIN_SEQ_INDEX_OF_F64, BUILTIN_SEQ_INDEX_OF_BOOL,
+    BUILTIN_SEQ_COUNT_OF_I32, BUILTIN_SEQ_COUNT_OF_I64, BUILTIN_SEQ_COUNT_OF_F64,
+    BUILTIN_SEQ_COUNT_OF_BOOL,
     BUILTIN_SEQ_PUSH_F64, BUILTIN_SEQ_PUSH_I32, BUILTIN_SEQ_PUSH_I64, BUILTIN_SEQ_PUSH_REF,
     BUILTIN_SEQ_SET_BOOL, BUILTIN_SEQ_SET_F64, BUILTIN_SEQ_SET_I32, BUILTIN_SEQ_SET_I64,
     BUILTIN_SEQ_SET_REF, BUILTIN_SET_ADD_REF, BUILTIN_SET_HAS_REF, BUILTIN_SET_NEW,
@@ -5552,6 +5556,63 @@ impl VmHost for HybridHost<'_> {
                     ))),
                 }.ok_or_else(|| VmError::Native("Last on an empty list".into()))?;
                 Ok(ret_value(handles, item))
+            }
+            BUILTIN_SEQ_LAST_I32 | BUILTIN_SEQ_LAST_I64 | BUILTIN_SEQ_LAST_F64
+            | BUILTIN_SEQ_LAST_BOOL => {
+                let coll = ref_arg(handles, 0)?;
+                let item = match &coll {
+                    HostValue::Array(items) | HostValue::List(items) => {
+                        items.borrow().last().cloned()
+                    }
+                    _ => return Err(VmError::Native(format!(
+                        "WBC builtin {builtin} arg 0: expected array/list"
+                    ))),
+                }.ok_or_else(|| VmError::Native("Last on an empty list".into()))?;
+                let value = match (builtin, item) {
+                    (BUILTIN_SEQ_LAST_I32, HostValue::Int(v)) => BcValue::I32(v as i32),
+                    (BUILTIN_SEQ_LAST_I32, HostValue::UInt(v)) => BcValue::I32(v as i32),
+                    (BUILTIN_SEQ_LAST_I64, HostValue::Int(v)) => BcValue::I64(v),
+                    (BUILTIN_SEQ_LAST_I64, HostValue::UInt(v)) => BcValue::I64(v as i64),
+                    (BUILTIN_SEQ_LAST_F64, HostValue::Float(v)) => BcValue::F64(v),
+                    (BUILTIN_SEQ_LAST_BOOL, HostValue::Bool(v)) => BcValue::I64(i64::from(v)),
+                    (BUILTIN_SEQ_LAST_BOOL, HostValue::Int(v)) => BcValue::I64(i64::from(v != 0)),
+                    _ => return Err(VmError::Native(format!(
+                        "WBC builtin {builtin}: element kind mismatch"
+                    ))),
+                };
+                Ok(value)
+            }
+            BUILTIN_SEQ_INDEX_OF_I32 | BUILTIN_SEQ_INDEX_OF_I64
+            | BUILTIN_SEQ_INDEX_OF_F64 | BUILTIN_SEQ_INDEX_OF_BOOL
+            | BUILTIN_SEQ_COUNT_OF_I32 | BUILTIN_SEQ_COUNT_OF_I64
+            | BUILTIN_SEQ_COUNT_OF_F64 | BUILTIN_SEQ_COUNT_OF_BOOL => {
+                let coll = ref_arg(handles, 0)?;
+                let tag = match builtin {
+                    BUILTIN_SEQ_INDEX_OF_I32 | BUILTIN_SEQ_COUNT_OF_I32 => 1,
+                    BUILTIN_SEQ_INDEX_OF_I64 | BUILTIN_SEQ_COUNT_OF_I64 => 2,
+                    BUILTIN_SEQ_INDEX_OF_F64 | BUILTIN_SEQ_COUNT_OF_F64 => 3,
+                    _ => 4,
+                };
+                let needle = typed_elem_to_host(
+                    args.get(1).ok_or_else(|| VmError::Native("missing query value".into()))?,
+                    handles,
+                    tag,
+                )?;
+                let items = match &coll {
+                    HostValue::Array(items) | HostValue::List(items) => items,
+                    _ => return Err(VmError::Native(format!(
+                        "WBC builtin {builtin} arg 0: expected array/list"
+                    ))),
+                };
+                let is_index = matches!(builtin, BUILTIN_SEQ_INDEX_OF_I32
+                    | BUILTIN_SEQ_INDEX_OF_I64 | BUILTIN_SEQ_INDEX_OF_F64
+                    | BUILTIN_SEQ_INDEX_OF_BOOL);
+                let result = if is_index {
+                    items.borrow().iter().position(|v| values_equal(v, &needle)).map_or(-1, |i| i as i32)
+                } else {
+                    items.borrow().iter().filter(|v| values_equal(v, &needle)).count() as i32
+                };
+                Ok(BcValue::I32(result))
             }
             BUILTIN_SEQ_SUM_INDEX_OF => {
                 let coll = ref_arg(handles, 0)?;

@@ -5165,6 +5165,11 @@ impl Checker {
             Type::ReadOnlyList(inner) => match name {
                 "Len" => (vec![], Type::Int(IntTy::I32)),
                 "Get" => (vec![Type::Int(IntTy::I32)], (**inner).clone()),
+                "IsEmpty" => (vec![], Type::Bool),
+                "Last" => (vec![], (**inner).clone()),
+                "IndexOf" | "CountOf" => {
+                    (vec![(**inner).clone()], Type::Int(IntTy::I32))
+                }
                 "Contains" => (vec![(**inner).clone()], Type::Bool),
                 "Join" if **inner == Type::Str => (vec![Type::Str], Type::Str),
                 "Push" | "Pop" | "Set" | "Insert" | "Remove" | "Clear" => {
