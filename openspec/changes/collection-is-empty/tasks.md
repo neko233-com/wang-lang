@@ -1,0 +1,3 @@
+- [x] Add checker signatures for Map/Set/Queue/ReadOnly views IsEmpty.
+- [x] Implement VM/WBC/AOT IsEmpty and rejection tests.
+- [x] Update docs/foundation/changelog/records/verification.

@@ -5628,6 +5628,12 @@ impl Lower<'_> {
                         let ops = ElemOps::of(inner)?;
                         let elem_kind = ops.kind();
                         match name.as_str() {
+                            "IsEmpty" if call_args.is_empty() => {
+                                let r = self.expr(receiver)?;
+                                return self.emit_builtin_result(
+                                    dst, kind, BUILTIN_SEQ_IS_EMPTY, vec![r], Kind::Bool, expr.span,
+                                );
+                            }
                             "Len" if call_args.is_empty() => {
                                 let r = self.expr(receiver)?;
                                 return self.emit_builtin_result(
@@ -5832,6 +5838,12 @@ impl Lower<'_> {
                                     expr.span,
                                 );
                             }
+                            "IsEmpty" if call_args.is_empty() => {
+                                let r = self.expr(receiver)?;
+                                return self.emit_builtin_result(
+                                    dst, kind, BUILTIN_SEQ_IS_EMPTY, vec![r], Kind::Bool, expr.span,
+                                );
+                            }
                             "Get" if call_args.len() == 1 => {
                                 let r = self.expr(receiver)?;
                                 let k = self.expr(&call_args[0])?;
@@ -5910,6 +5922,12 @@ impl Lower<'_> {
                                 let r = self.expr(receiver)?;
                                 return self.emit_builtin_result(
                                     dst, kind, BUILTIN_COLLECTION_LEN, vec![r], i32_kind, expr.span,
+                                );
+                            }
+                            "IsEmpty" if call_args.is_empty() => {
+                                let r = self.expr(receiver)?;
+                                return self.emit_builtin_result(
+                                    dst, kind, BUILTIN_SEQ_IS_EMPTY, vec![r], Kind::Bool, expr.span,
                                 );
                             }
                             "Add" if call_args.len() == 1 => {

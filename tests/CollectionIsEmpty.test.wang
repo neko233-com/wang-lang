@@ -1,0 +1,50 @@
+// Empty checks for Map/Set/Queue and their read-only views.
+
+class Store {
+    items: Set<Option<string>>;
+    queue: Queue<Option<string>>;
+}
+
+@Test
+fn map_set_queue_and_readonly_views_report_empty() {
+    let map: Map<string, Option<string>> = Map.New();
+    Assert(map.IsEmpty());
+    let read_map: ReadOnlyMap<string, Option<string>> = map;
+    Assert(read_map.IsEmpty());
+    map.Set("k", Option.Some("v"));
+    Assert(!map.IsEmpty());
+    Assert(!read_map.IsEmpty());
+    map.Clear();
+    Assert(map.IsEmpty());
+
+    let set: Set<Option<string>> = Set.New();
+    Assert(set.IsEmpty());
+    let read_set: ReadOnlySet<Option<string>> = set;
+    Assert(read_set.IsEmpty());
+    Assert(set.Add(Option.None()));
+    Assert(!set.IsEmpty());
+    Assert(!read_set.IsEmpty());
+    Assert(set.Remove(Option.None()));
+    Assert(set.IsEmpty());
+
+    let queue: Queue<Option<string>> = Queue.New();
+    Assert(queue.IsEmpty());
+    queue.Push(Option.Some("first"));
+    Assert(!queue.IsEmpty());
+    let popped = queue.Pop();
+    AssertEq(Option.UnwrapOr(popped, "x"), "first");
+    Assert(queue.IsEmpty());
+
+    let store = new Store { items: set, queue: queue };
+    Assert(store.items.IsEmpty());
+    Assert(store.queue.IsEmpty());
+    store.queue.Enqueue(Option.Some("second"));
+    Assert(!store.queue.IsEmpty());
+    store.queue.Clear();
+    Assert(store.queue.IsEmpty());
+}
+
+fn main() {
+    map_set_queue_and_readonly_views_report_empty();
+    Io.Println("collection empty checks passed");
+}

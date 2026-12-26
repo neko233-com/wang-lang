@@ -5200,6 +5200,7 @@ impl Checker {
             },
             Type::ReadOnlyMap(key_ty, value_ty) => match name {
                 "Len" => (vec![], Type::Int(IntTy::I32)),
+                "IsEmpty" => (vec![], Type::Bool),
                 "Get" => (vec![(**key_ty).clone()], (**value_ty).clone()),
                 "GetOr" => (
                     vec![(**key_ty).clone(), (**value_ty).clone()],
@@ -5223,6 +5224,7 @@ impl Checker {
             },
             Type::ReadOnlySet(inner) => match name {
                 "Len" => (vec![], Type::Int(IntTy::I32)),
+                "IsEmpty" => (vec![], Type::Bool),
                 "Has" => (vec![(**inner).clone()], Type::Bool),
                 "Values" => (vec![], Type::Array(inner.clone())),
                 "Add" | "Remove" | "Clear" => {
@@ -5344,6 +5346,7 @@ impl Checker {
             },
             Type::Map(key_ty, value_ty) => match name {
                 "Len" => (vec![], Type::Int(IntTy::I32)),
+                "IsEmpty" => (vec![], Type::Bool),
                 "Set" => (vec![(**key_ty).clone(), (**value_ty).clone()], Type::Void),
                 "Get" => (vec![(**key_ty).clone()], (**value_ty).clone()),
                 "GetOr" => (
@@ -5359,6 +5362,7 @@ impl Checker {
             },
             Type::Set(inner) => match name {
                 "Len" => (vec![], Type::Int(IntTy::I32)),
+                "IsEmpty" => (vec![], Type::Bool),
                 "Add" => (vec![(**inner).clone()], Type::Bool),
                 "Has" => (vec![(**inner).clone()], Type::Bool),
                 "Remove" => (vec![(**inner).clone()], Type::Bool),
@@ -5368,6 +5372,7 @@ impl Checker {
             },
             Type::Queue(inner) => match name {
                 "Len" => (vec![], Type::Int(IntTy::I32)),
+                "IsEmpty" => (vec![], Type::Bool),
                 "Push" | "Enqueue" => (vec![(**inner).clone()], Type::Void),
                 method if crate::ir::QueueReadOp::from_method(method).is_some() => {
                     (vec![], (**inner).clone())

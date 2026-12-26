@@ -4905,6 +4905,7 @@ fn call_map_method(
     }
     match name {
         "Len" => Ok(Value::Int(map.borrow().len() as i64)),
+        "IsEmpty" => Ok(Value::Bool(map.borrow().is_empty())),
         "Set" => {
             let key = arg(&args, 0, module, span)?;
             let value = arg(&args, 1, module, span)?;
@@ -5023,6 +5024,7 @@ fn call_set_method(
 ) -> R<Value> {
     match name {
         "Len" => Ok(Value::Int(set.borrow().len() as i64)),
+        "IsEmpty" => Ok(Value::Bool(set.borrow().is_empty())),
         "Add" => {
             let value = arg(&args, 0, module, span)?;
             let mut set = set.borrow_mut();
@@ -5090,6 +5092,7 @@ fn call_queue_method(
     }
     match name {
         "Len" => Ok(Value::Int(queue.borrow().len() as i64)),
+        "IsEmpty" => Ok(Value::Bool(queue.borrow().is_empty())),
         "Push" | "Enqueue" => {
             queue.borrow_mut().push_back(arg(&args, 0, module, span)?);
             Ok(Value::Void)

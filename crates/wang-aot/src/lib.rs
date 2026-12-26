@@ -6338,6 +6338,11 @@ fn map_method(
             None => zero,
         };
         match name {
+            "IsEmpty" => {
+                let len = self.call_runtime(builder, self.runtime.map_len, &[receiver])
+                    .ok_or_else(|| "AOT map_len returned no value".to_string())?;
+                Ok(builder.ins().icmp_imm_s(IntCC::Equal, len, 0))
+            }
             "Len" => self
                 .call_runtime(builder, self.runtime.map_len, &[receiver])
                 .ok_or_else(|| "AOT map_len returned no value".to_string()),
@@ -6445,6 +6450,11 @@ fn map_method(
         }
         let tag = builder.ins().iconst(types::I64, Self::coll_key_tag(recv_ty));
         match name {
+            "IsEmpty" => {
+                let len = self.call_runtime(builder, self.runtime.set_len, &[receiver])
+                    .ok_or_else(|| "AOT set_len returned no value".to_string())?;
+                Ok(builder.ins().icmp_imm_s(IntCC::Equal, len, 0))
+            }
             "Len" => self
                 .call_runtime(builder, self.runtime.set_len, &[receiver])
                 .ok_or_else(|| "AOT set_len returned no value".to_string()),
@@ -6610,6 +6620,11 @@ fn map_method(
         let Type::Queue(inner) = recv_ty else { return Err("AOT expected a queue receiver".into()) };
         let owned_drop = owned_sum_drop(inner);
         match name {
+            "IsEmpty" => {
+                let len = self.call_runtime(builder, self.runtime.queue_len, &[receiver])
+                    .ok_or_else(|| "AOT queue_len returned no value".to_string())?;
+                Ok(builder.ins().icmp_imm_s(IntCC::Equal, len, 0))
+            }
             "Len" => self
                 .call_runtime(builder, self.runtime.queue_len, &[receiver])
                 .ok_or_else(|| "AOT queue_len returned no value".to_string()),
