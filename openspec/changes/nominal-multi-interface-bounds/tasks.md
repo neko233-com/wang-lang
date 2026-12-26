@@ -1,0 +1,4 @@
+- [x] Parse `T: A + B` bounds into ordered type-parameter bound entries.
+- [x] Implement union body interface, duplicate bound/method validation and per-site real-interface rebinding.
+- [x] Add VM/native/WBC parity fixture and parser/checker rejection tests.
+- [x] Sync specialized generics docs, language reference, foundation scope, changelog and change records.

@@ -19,7 +19,11 @@ pub(super) struct NominalBounds {
 }
 
 struct Template {
-    interface: String,
+    /// Real interfaces required by the concrete class, in declaration order.
+    interfaces: Vec<String>,
+    /// Original interface for one bound, or an internal union interface key
+    /// used while checking the template body for multiple bounds.
+    body_interface: String,
     sites: Vec<ExprId>,
     proven: bool,
 }
@@ -34,7 +38,11 @@ struct ConcreteCall {
 
 impl NominalBounds {
     pub(super) fn interface(&self, key: &str) -> Option<&str> {
-        self.templates.get(key).map(|t| t.interface.as_str())
+        self.templates.get(key).map(|t| t.body_interface.as_str())
+    }
+
+    pub(super) fn interfaces(&self, key: &str) -> Option<&[String]> {
+        self.templates.get(key).map(|t| t.interfaces.as_slice())
     }
 }
 
@@ -141,10 +149,14 @@ impl Checker {
         &mut self, module: usize, key: &str, decl: &FnDecl,
         params: &[(String, Type)], result: &Type,
     ) -> bool {
-        let [(0, bound)] = decl.type_bounds.as_slice() else {
-            self.error_code(module, decl.span, DECL, "only one declared interface bound on the only type parameter is supported");
+        if decl.type_bounds.is_empty()
+            || decl.type_bounds.iter().any(|(index, bound)|
+                *index != 0 || !matches!(&bound.kind, TypeRefKind::Named { args, .. } if args.is_empty()))
+        {
+            self.error_code(module, decl.span, DECL,
+                "interface bounds must name one or more exact interfaces on the only type parameter");
             return false;
-        };
+        }
         if !self.ordinary_nominal_bounds
             || decl.type_params.len() != 1 || decl.is_async || decl.name == "main"
             || !decl.annotations.is_empty() || decl.body.is_none()
@@ -156,16 +168,56 @@ impl Checker {
                 "an interface-bounded function needs a synchronous ordinary body, bare bounded inputs and otherwise concrete scalar signature");
             return false;
         }
-        if !matches!(&bound.kind, TypeRefKind::Named { args, .. } if args.is_empty()) {
-            self.error_code(module, bound.span, DECL, "the bound must name one exact interface");
-            return false;
-        }
-        let interface = match self.resolve_type(bound, module) {
-            Type::Struct(interface) if self.interfaces.contains_key(&interface) => interface,
-            _ => {
-                self.error_code(module, bound.span, DECL, "the bound must resolve to a visible nominal interface");
+        let mut interfaces = Vec::new();
+        for (_, bound) in &decl.type_bounds {
+            let interface = match self.resolve_type(bound, module) {
+                Type::Struct(interface) if self.interfaces.contains_key(&interface) => interface,
+                _ => {
+                    self.error_code(module, bound.span, DECL,
+                        "each bound must resolve to a visible nominal interface");
+                    return false;
+                }
+            };
+            if interfaces.contains(&interface) {
+                self.error_code(module, bound.span, DECL,
+                    "duplicate interface bound on the same type parameter");
                 return false;
             }
+            interfaces.push(interface);
+        }
+        // Multiple interfaces are checked through one private union signature.
+        // Duplicate method names would make a template call ambiguous; reject
+        // them at declaration even if the body never calls that method.
+        if interfaces.len() > 1 {
+            let mut seen = HashSet::new();
+            for interface in &interfaces {
+                for method in &self.interfaces[interface].methods {
+                    if !seen.insert(method.name.clone()) {
+                        self.error_code(module, decl.span, DECL,
+                            format!("bounded interfaces declare duplicate method `{}`", method.name));
+                        return false;
+                    }
+                }
+            }
+        }
+        let body_interface = if interfaces.len() == 1 {
+            interfaces[0].clone()
+        } else {
+            let union_key = format!("{key}#bounds");
+            let mut methods = Vec::new();
+            for interface in &interfaces {
+                methods.extend(self.interfaces[interface].methods.iter().cloned());
+            }
+            self.interfaces.insert(union_key.clone(), crate::checker::InterfaceDef {
+                key: union_key.clone(),
+                module,
+                name: format!("{} bounds", decl.name),
+                methods,
+                annotations: Vec::new(),
+                span: decl.span,
+                is_pub: false,
+            });
+            union_key
         };
         let sites = match BodyShape::inspect(key, params, decl.body.as_ref().unwrap()) {
             Ok(sites) => sites,
@@ -176,14 +228,16 @@ impl Checker {
             }
         };
         for (_, method, span) in &sites {
-            if !self.interfaces[&interface].method(method).is_some_and(contract_method) {
+            if !self.interfaces[&body_interface].method(method).is_some_and(contract_method) {
                 self.error_code(module, *span, BODY,
-                    "bounded calls must name a plain scalar method of the declared interface");
+                    "bounded calls must name a plain scalar method of a declared interface");
                 return false;
             }
         }
         let sites = sites.into_iter().map(|(id, _, _)| id).collect();
-        self.nominal_bounds.templates.insert(key.to_owned(), Template { interface, sites, proven: false });
+        self.nominal_bounds.templates.insert(key.to_owned(), Template {
+            interfaces, body_interface, sites, proven: false,
+        });
         true
     }
 
@@ -201,16 +255,17 @@ impl Checker {
 
     pub(super) fn prove_nominal_bound(&mut self, f: &FnDef, prior_errors: usize) {
         if self.diagnostics.len() != prior_errors { return; }
-        let Some(template) = self.nominal_bounds.templates.get(&f.key) else { return };
-        let interface = &template.interface;
-        let accepted = template.sites.iter().all(|id| matches!(self.resolutions.get(*id as usize),
-            Some(Res::InterfaceMethod { interface: resolved, method }) if resolved == interface
-                && self.interfaces[interface].method(method).is_some_and(contract_method)));
+        let Some((body_interface, sites)) = self.nominal_bounds.templates.get(&f.key)
+            .map(|template| (template.body_interface.clone(), template.sites.clone()))
+        else { return };
+        let accepted = sites.iter().all(|id| matches!(self.resolutions.get(*id as usize),
+            Some(Res::InterfaceMethod { interface: resolved, method }) if resolved == &body_interface
+                && self.interfaces[&body_interface].method(method).is_some_and(contract_method)));
         if accepted {
             self.nominal_bounds.templates.get_mut(&f.key).unwrap().proven = true;
         } else {
             self.error_code(f.module, f.span, BODY,
-                "bounded calls must resolve to a plain scalar method of the declared interface");
+                "bounded calls must resolve to a plain scalar method of a declared interface");
         }
     }
 
@@ -224,7 +279,7 @@ impl Checker {
         }
         let Some(bound) = self.nominal_bounds.templates.get(&template.key) else { return Type::Error };
         if !bound.proven { return Type::Error; }
-        let interface = bound.interface.clone();
+        let interfaces = bound.interfaces.clone();
         if args.len() != template.params.len() {
             self.error_code(self.current_module, span, ARG, "bounded call arity differs from its declaration");
             return Type::Error;
@@ -238,7 +293,8 @@ impl Checker {
             let ty = self.check_expr(arg, None);
             let valid = matches!(&ty, Type::Struct(key) if self.structs.get(key).is_some_and(|class|
                 !class.is_value && class.key == *key && class.type_params.is_empty()
-                    && class.generic_instance.is_none() && class.implements.contains(&interface)));
+                    && class.generic_instance.is_none()
+                    && interfaces.iter().all(|interface| class.implements.contains(interface))));
             if !valid || concrete.as_ref().is_some_and(|other| other != &ty) {
                 self.error_code(self.current_module, arg.span, ARG,
                     "bounded inputs must be one exact concrete class declaring the required interface");
@@ -259,16 +315,21 @@ impl Checker {
     ) -> bool {
         let Some(bound) = self.nominal_bounds.templates.get(&template.key) else { return true };
         let [receiver] = concrete else { return false };
+        let body_interface = bound.body_interface.clone();
+        let interfaces = bound.interfaces.clone();
+        let expected = bound.sites.clone();
         // The compiler just cloned and renumbered this very body. Walk the
         // same admitted tree in source order; never infer a site by name/span.
         let rows = BodyShape::inspect(&template.key, &template.params, instance.body.as_ref().unwrap())
-            .ok().filter(|sites| sites.len() == bound.sites.len()).and_then(|sites| {
-                bound.sites.iter().zip(sites).map(|(origin, (fresh, source_name, _))| {
+            .ok().filter(|sites| sites.len() == expected.len()).and_then(|sites| {
+                expected.iter().zip(sites).map(|(origin, (fresh, source_name, _))| {
                     let Res::InterfaceMethod { interface, method } = self.resolutions.get(*origin as usize)?
                         else { return None };
-                    if *interface != bound.interface || *method != source_name { return None; }
+                    if *interface != body_interface || *method != source_name { return None; }
+                    let real = interfaces.iter().find(|interface|
+                        self.interfaces.get(*interface).and_then(|def| def.method(method)).is_some())?;
                     Some((fresh, ConcreteCall {
-                        template: template.key.clone(), interface: interface.clone(),
+                        template: template.key.clone(), interface: real.clone(),
                         receiver: receiver.clone(), method: method.clone(),
                     }))
                 }).collect::<Option<Vec<_>>>()

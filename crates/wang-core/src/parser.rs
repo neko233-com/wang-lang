@@ -506,7 +506,12 @@ impl Parser {
                     self.error(span, format!("duplicate type parameter `{}`", param));
                 }
                 if self.eat(&TokenKind::Colon).is_some() {
-                    type_bounds.push((type_params.len(), self.parse_type()));
+                    loop {
+                        type_bounds.push((type_params.len(), self.parse_type()));
+                        if self.eat(&TokenKind::Plus).is_none() {
+                            break;
+                        }
+                    }
                 }
                 type_params.push(param);
                 if self.eat(&TokenKind::Comma).is_none() {

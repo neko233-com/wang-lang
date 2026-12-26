@@ -1,0 +1,6 @@
+## Design
+
+- `parser::parse_fn_signature` parses one or more `+`-joined bounds after `:` and stores `(type_param_index, TypeRef)` entries for the single type parameter.
+- `checker::nominal_bound::Template` stores `interfaces: Vec<String>` plus `body_interface`. For one bound, `body_interface` is the original interface; for multiple bounds a private `mN::Fn#bounds` `InterfaceDef` unions all scalar/other methods after duplicate-name rejection. The template parameter is bound to `Type::Struct(body_interface)` so ordinary interface resolution checks body calls; `prove_nominal_bound` accepts only scalar contract calls resolving to that body interface.
+- `specialize_nominal_bound` validates the single concrete class implements all required interfaces. `rebase_nominal_bound` maps each template call back to the real interface declaring its method (duplicate names were rejected so unique) and records `ConcreteCall { interface, method, receiver }`. Existing `check_nominal_bound_call` verifies class/interface method accessibility/signature at each concrete call.
+- Error codes remain `E_GENERIC_BOUND_DECL`, `E_GENERIC_BOUND_ARGUMENT`, `E_GENERIC_BOUND_BODY`. No signature sum/erasure/ABI changes.

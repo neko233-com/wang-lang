@@ -1,0 +1,49 @@
+// Multiple nominal interface bounds on one generic type parameter.
+interface IAdd {
+    fn Add(extra: int32) -> int32;
+}
+
+interface IMul {
+    fn Mul(extra: int32) -> int32;
+}
+
+class First implements IAdd, IMul {
+    readonly bias: int32;
+
+    fn Add(extra: int32) -> int32 {
+        return self.bias + extra;
+    }
+
+    fn Mul(extra: int32) -> int32 {
+        return self.bias * extra;
+    }
+}
+
+class Second implements IAdd, IMul {
+    readonly base: int32;
+
+    fn Add(extra: int32) -> int32 {
+        return self.base + extra;
+    }
+
+    fn Mul(extra: int32) -> int32 {
+        return self.base * extra;
+    }
+}
+
+fn Combine<T: IAdd + IMul>(x: T, n: int32) -> int32 {
+    return x.Mul(x.Add(n));
+}
+
+@Test
+fn multi_bound_dispatches_each_concrete_class() {
+    let first = new First { bias: 3 };
+    AssertEq(Combine(first, 4), 21);
+    let second = new Second { base: 5 };
+    AssertEq(Combine(second, 2), 35);
+}
+
+fn main() {
+    multi_bound_dispatches_each_concrete_class();
+    Io.Println("multi-bound generics passed");
+}
