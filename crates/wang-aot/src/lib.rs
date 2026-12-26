@@ -6075,6 +6075,33 @@ impl<'a> AotCompiler<'a> {
         }
     }
 
+    fn emit_owned_sum_retain_all(
+        &mut self,
+        builder: &mut FunctionBuilder,
+        list: Value,
+    ) -> Result<(), String> {
+        let len = self.call_runtime(builder, self.runtime.list_len, &[list])
+            .ok_or("AOT list_len returned no length")?;
+        let header = builder.create_block();
+        let body = builder.create_block();
+        let done = builder.create_block();
+        builder.append_block_param(header, types::I64);
+        let zero = builder.ins().iconst(types::I64, 0);
+        builder.ins().jump(header, &[BlockArg::Value(zero)]);
+        builder.switch_to_block(header);
+        let index = builder.block_params(header)[0];
+        let end = builder.ins().icmp(IntCC::SignedGreaterThanOrEqual, index, len);
+        builder.ins().brif(end, done, &[], body, &[]);
+        builder.switch_to_block(body);
+        let slot = self.call_runtime(builder, self.runtime.list_get, &[list, index])
+            .ok_or("AOT list_get returned no slot")?;
+        self.own(builder, 240, slot, None);
+        let next = builder.ins().iadd_imm_s(index, 1);
+        builder.ins().jump(header, &[BlockArg::Value(next)]);
+        builder.switch_to_block(done);
+        Ok(())
+    }
+
     fn emit_owned_sum_clear(
         &mut self,
         builder: &mut FunctionBuilder,
@@ -6258,9 +6285,15 @@ fn map_method(
             "Keys" => self
                 .call_runtime(builder, self.runtime.map_keys, &[receiver])
                 .ok_or_else(|| "AOT map_keys returned no value".to_string()),
-            "Values" => self
-                .call_runtime(builder, self.runtime.map_values, &[receiver])
-                .ok_or_else(|| "AOT map_values returned no value".to_string()),
+            "Values" => {
+                let snapshot = self
+                    .call_runtime(builder, self.runtime.map_values, &[receiver])
+                    .ok_or_else(|| "AOT map_values returned no value".to_string())?;
+                if owned_drop.is_some() {
+                    self.emit_owned_sum_retain_all(builder, snapshot)?;
+                }
+                Ok(snapshot)
+            }
             "Clear" => {
                 if let Some(drop) = owned_drop {
                     let snapshot = self.call_runtime(builder, self.runtime.map_values, &[receiver])
@@ -6356,9 +6389,15 @@ fn map_method(
             "Len" => self
                 .call_runtime(builder, self.runtime.set_len, &[receiver])
                 .ok_or_else(|| "AOT set_len returned no value".to_string()),
-            "Values" => self
-                .call_runtime(builder, self.runtime.set_values, &[receiver])
-                .ok_or_else(|| "AOT set_values returned no value".to_string()),
+            "Values" => {
+                let snapshot = self
+                    .call_runtime(builder, self.runtime.set_values, &[receiver])
+                    .ok_or_else(|| "AOT set_values returned no value".to_string())?;
+                if owned_drop.is_some() {
+                    self.emit_owned_sum_retain_all(builder, snapshot)?;
+                }
+                Ok(snapshot)
+            }
             "Clear" => {
                 if let Some(drop) = owned_drop {
                     self.emit_owned_sum_clear(builder, receiver, drop)?;

@@ -1,0 +1,4 @@
+- [x] Admit inferred Type::Array<owned> and Map/Set Values snapshots in checker.
+- [x] Implement AOT retain-all on Map/Set snapshots and verify array mutation ownership paths.
+- [x] Add VM/WBC/native parity fixture for array literals, operations and snapshots; update rejection tests.
+- [x] Sync language reference, foundation scope, changelog and change records.

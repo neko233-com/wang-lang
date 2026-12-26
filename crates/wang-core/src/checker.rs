@@ -68,7 +68,7 @@ fn owned_sum_map(ty: &Type) -> bool {
 }
 
 fn owned_sum_container(ty: &Type) -> bool {
-    matches!(ty, Type::List(inner) | Type::ReadOnlyList(inner)
+    matches!(ty, Type::Array(inner) | Type::List(inner) | Type::ReadOnlyList(inner)
         | Type::Queue(inner) | Type::Set(inner) | Type::ReadOnlySet(inner)
         if inner.direct_inline_sum().is_some_and(InlineSum::has_owned_payload))
         || owned_sum_map(ty)
@@ -5097,35 +5097,7 @@ impl Checker {
         call: &Expr,
     ) -> Option<Type> {
         let module = self.current_module;
-        if let Type::Set(inner) | Type::ReadOnlySet(inner) = &recv {
-            if name == "Values" {
-                if let Some(layout) = inner.direct_inline_sum().filter(|layout| layout.has_owned_payload()) {
-                    self.reject_sum(module, span, layout,
-                        "Set.Values snapshots of owned Option/Result values");
-                    for arg in args {
-                        self.check_expr(arg, None);
-                    }
-                    self.set_res(call.id, Res::Method { name: name.to_string() });
-                    return Some(Type::Error);
-                }
-            }
-        }
-        if owned_sum_map(&recv) && name == "Values" {
-            let owned = match &recv {
-                Type::Map(_, value) | Type::ReadOnlyMap(_, value) => value.direct_inline_sum(),
-                _ => None,
-            };
-            if let Some(layout) = owned {
-                self.reject_sum(module, span, layout,
-                    "Map.Values snapshots of owned Option/Result values");
-                for arg in args {
-                    self.check_expr(arg, None);
-                }
-                self.set_res(call.id, Res::Method { name: name.to_string() });
-                return Some(Type::Error);
-            }
-        }
-        if let Type::List(inner) | Type::ReadOnlyList(inner) = &recv {
+        if let Type::Array(inner) | Type::List(inner) | Type::ReadOnlyList(inner) = &recv {
             if let Some(layout) = inner.direct_inline_sum().filter(|layout| layout.has_owned_payload()) {
                 if matches!(name,
                     "Contains" | "IndexOf" | "CountOf" | "RemoveValue"

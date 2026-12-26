@@ -1,0 +1,73 @@
+// inferred Array<Option/Result> snapshots and literals
+
+@Test
+fn owned_option_and_result_array_literals_and_ops() {
+    let xs = [Option.Some("a"), Option.None(), Option.Some("")];
+    AssertEq(xs.Len(), 3);
+    AssertEq(Option.UnwrapOr(xs[0], "x"), "a");
+    Assert(Option.IsNone(xs[1]));
+    AssertEq(Option.UnwrapOr(xs[2], "x"), "");
+    let saved = xs[0];
+    xs[0] = Option.Some("b");
+    AssertEq(Option.UnwrapOr(saved, "x"), "a");
+    AssertEq(Option.UnwrapOr(xs[0], "x"), "b");
+    xs.Push(Option.Some("c"));
+    xs.Insert(1, Option.Some("d"));
+    AssertEq(xs.Len(), 5);
+    AssertEq(Option.UnwrapOr(xs[1], "x"), "d");
+    xs.Fill(Option.Some("z"));
+    AssertEq(Option.UnwrapOr(saved, "x"), "a");
+    AssertEq(Option.UnwrapOr(xs[0], "x"), "z");
+    xs.Truncate(2);
+    AssertEq(xs.Len(), 2);
+    let removed = xs.Pop();
+    AssertEq(Option.UnwrapOr(removed, "x"), "z");
+    xs.Clear();
+    AssertEq(xs.Len(), 0);
+
+    let ok: Result<string, int32> = Result.Ok("ok");
+    let err: Result<string, int32> = Result.Error(7);
+    let rs = [ok, err];
+    let keep = rs[0];
+    rs[0] = Result.Error(9);
+    AssertEq(Option.UnwrapOr(Result.ToOption(keep), "x"), "ok");
+    AssertEq(Result.ErrorOr(rs[0], 0), 9);
+}
+
+@Test
+fn owned_map_and_set_values_snapshots() {
+    let m: Map<string, Option<string>> = Map.New();
+    let a = "a";
+    let b = "b";
+    m.Set(a, Option.Some("x"));
+    m.Set(b, Option.None());
+    let vs = m.Values();
+    AssertEq(vs.Len(), 2);
+    AssertEq(Option.UnwrapOr(vs[0], "z"), "x");
+    Assert(Option.IsNone(vs[1]));
+    m.Set(a, Option.Some("changed"));
+    m.Clear();
+    AssertEq(Option.UnwrapOr(vs[0], "z"), "x");
+    AssertEq(vs.Len(), 2);
+
+    let s: Set<Result<string, int32>> = Set.New();
+    Assert(s.Add(Result.Ok("ok")));
+    Assert(s.Add(Result.Error(7)));
+    let sv = s.Values();
+    AssertEq(sv.Len(), 2);
+    AssertEq(Option.UnwrapOr(Result.ToOption(sv[0]), "z"), "ok");
+    AssertEq(Result.ErrorOr(sv[1], 0), 7);
+    s.Clear();
+    AssertEq(Option.UnwrapOr(Result.ToOption(sv[0]), "z"), "ok");
+
+    let bytes = [Option.Some(b""), Option.Some(b"xy")];
+    AssertEq(bytes.Len(), 2);
+    AssertEq(Option.UnwrapOr(bytes[0], b"z").Len(), 0);
+    AssertEq(Option.UnwrapOr(bytes[1], b"z").AsString(), "xy");
+}
+
+fn main() {
+    owned_option_and_result_array_literals_and_ops();
+    owned_map_and_set_values_snapshots();
+    Io.Println("owned option/result arrays passed");
+}
