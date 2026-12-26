@@ -6246,6 +6246,7 @@ fn map_method(
             Type::Map(k, v) | Type::ReadOnlyMap(k, v) => (k.as_ref(), v.as_ref()),
             _ => return Err("AOT expected a map receiver".into()),
         };
+        let owned_drop = owned_sum_drop(value_ty);
         let key = match vals.first() {
             Some(v) => self.slot_from_value(builder, *v, key_ty),
             None => zero,
@@ -6261,19 +6262,68 @@ fn map_method(
                 .call_runtime(builder, self.runtime.map_values, &[receiver])
                 .ok_or_else(|| "AOT map_values returned no value".to_string()),
             "Clear" => {
+                if let Some(drop) = owned_drop {
+                    let snapshot = self.call_runtime(builder, self.runtime.map_values, &[receiver])
+                        .ok_or("AOT map_values returned no snapshot")?;
+                    self.emit_owned_sum_clear(builder, snapshot, drop)?;
+                }
                 self.call_runtime(builder, self.runtime.map_clear, &[receiver]);
                 Ok(zero)
             }
             "Set" => {
-                let slot = self.slot_from_value(builder, vals[1], value_ty);
+                let value = match owned_drop {
+                    Some(drop) => self.own_result(builder, &args[1], vals[1], drop)?,
+                    None => vals[1],
+                };
+                if let Some(drop) = owned_drop {
+                    let present = self
+                        .call_runtime(builder, self.runtime.map_has, &[receiver, key, tag])
+                        .ok_or("AOT map_has returned no flag")?;
+                    let present = builder.ins().icmp_imm_s(IntCC::NotEqual, present, 0);
+                    let replace = builder.create_block();
+                    let done = builder.create_block();
+                    builder.ins().brif(present, replace, &[], done, &[]);
+                    builder.switch_to_block(replace);
+                    let old = self
+                        .call_runtime(builder, self.runtime.map_get, &[receiver, key, tag])
+                        .ok_or("AOT map_get returned no slot")?;
+                    self.own(builder, drop, old, None);
+                    builder.ins().jump(done, &[]);
+                    builder.switch_to_block(done);
+                }
+                let slot = self.slot_from_value(builder, value, value_ty);
                 self.call_runtime(builder, self.runtime.map_set_copy, &[receiver, key, slot, tag]);
                 Ok(zero)
             }
             "GetOr" => {
-                let fallback = self.slot_from_value(builder, vals[1], value_ty);
-                let slot = self.call_runtime(builder, self.runtime.map_get_or, &[receiver, key, tag, fallback])
-                    .ok_or("AOT Map.GetOr returned no value")?;
-                Ok(self.value_from_slot(builder, slot, value_ty))
+                if let Some(drop) = owned_drop {
+                    let fallback = self.own_result(builder, &args[1], vals[1], drop)?;
+                    let present = self
+                        .call_runtime(builder, self.runtime.map_has, &[receiver, key, tag])
+                        .ok_or("AOT map_has returned no flag")?;
+                    let present = builder.ins().icmp_imm_s(IntCC::NotEqual, present, 0);
+                    let existing = builder.create_block();
+                    let missing = builder.create_block();
+                    let done = builder.create_block();
+                    builder.append_block_param(done, types::I64);
+                    builder.ins().brif(present, existing, &[], missing, &[]);
+                    builder.switch_to_block(existing);
+                    let old = self
+                        .call_runtime(builder, self.runtime.map_get, &[receiver, key, tag])
+                        .ok_or("AOT map_get returned no slot")?;
+                    let retained = self.own(builder, 240, old, None);
+                    self.own(builder, drop, fallback, None);
+                    builder.ins().jump(done, &[BlockArg::Value(retained)]);
+                    builder.switch_to_block(missing);
+                    builder.ins().jump(done, &[BlockArg::Value(fallback)]);
+                    builder.switch_to_block(done);
+                    Ok(builder.block_params(done)[0])
+                } else {
+                    let fallback = self.slot_from_value(builder, vals[1], value_ty);
+                    let slot = self.call_runtime(builder, self.runtime.map_get_or, &[receiver, key, tag, fallback])
+                        .ok_or("AOT Map.GetOr returned no value")?;
+                    Ok(self.value_from_slot(builder, slot, value_ty))
+                }
             }
             "Has" => self
                 .call_runtime(builder, self.runtime.map_has, &[receiver, key, tag])

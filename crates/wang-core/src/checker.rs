@@ -62,9 +62,15 @@ fn full_type_spelling(name: &str) -> Option<&'static str> {
     })
 }
 
+fn owned_sum_map(ty: &Type) -> bool {
+    matches!(ty, Type::Map(_, value) | Type::ReadOnlyMap(_, value)
+        if value.direct_inline_sum().is_some_and(InlineSum::has_owned_payload))
+}
+
 fn owned_sum_container(ty: &Type) -> bool {
     matches!(ty, Type::List(inner) | Type::ReadOnlyList(inner) | Type::Queue(inner)
         if inner.direct_inline_sum().is_some_and(InlineSum::has_owned_payload))
+        || owned_sum_map(ty)
 }
 
 pub fn is_builtin_namespace(name: &str) -> bool {
@@ -2583,7 +2589,12 @@ impl Checker {
                             && resolved.len() == 1
                             && resolved.iter().all(|ty| ty.direct_inline_sum()
                                 .is_some_and(|layout| layout.has_owned_payload()));
-                        if !owned_list {
+                        let owned_map = matches!(name.as_str(), "Map" | "ReadOnlyMap")
+                            && resolved.len() == 2
+                            && resolved[0].inline_sum().is_none()
+                            && resolved[1].direct_inline_sum()
+                                .is_some_and(|layout| layout.has_owned_payload());
+                        if !owned_list && !owned_map {
                             return self.reject_sum(module, tr.span, family, "generic containers or nested sums");
                         }
                     }
@@ -4145,6 +4156,10 @@ impl Checker {
                  Type::List(want) | Type::ReadOnlyList(want))
                 | (Type::Queue(inner), Type::Queue(want)) =>
                     inner.is_error() || inner.as_ref() == want.as_ref(),
+                (Type::Map(ak, av), Type::Map(wk, wv))
+                | (Type::Map(ak, av) | Type::ReadOnlyMap(ak, av), Type::ReadOnlyMap(wk, wv)) =>
+                    (ak.is_error() || ak.as_ref() == wk.as_ref())
+                        && (av.is_error() || av.as_ref() == wv.as_ref()),
                 _ => false,
             } && owned_sum_container(expected);
             if let Some(family) = actual.inline_sum().or_else(|| expected.inline_sum()) {
@@ -5078,6 +5093,21 @@ impl Checker {
         call: &Expr,
     ) -> Option<Type> {
         let module = self.current_module;
+        if owned_sum_map(&recv) && name == "Values" {
+            let owned = match &recv {
+                Type::Map(_, value) | Type::ReadOnlyMap(_, value) => value.direct_inline_sum(),
+                _ => None,
+            };
+            if let Some(layout) = owned {
+                self.reject_sum(module, span, layout,
+                    "Map.Values snapshots of owned Option/Result values");
+                for arg in args {
+                    self.check_expr(arg, None);
+                }
+                self.set_res(call.id, Res::Method { name: name.to_string() });
+                return Some(Type::Error);
+            }
+        }
         if let Type::List(inner) | Type::ReadOnlyList(inner) = &recv {
             if let Some(layout) = inner.direct_inline_sum().filter(|layout| layout.has_owned_payload()) {
                 if matches!(name,

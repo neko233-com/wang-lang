@@ -1,0 +1,4 @@
+- [x] Admit Map/ReadOnlyMap with scalar/string/bytes keys and direct owned Option/Result values; reject owned keys/nested/scalar sums/Map.Values.
+- [x] Implement retained Get/GetOr, overwrite release, transferred Remove and per-slot Clear in native AOT; verify VM/WBC cloning semantics.
+- [x] Add VM/WBC/native parity and rejection tests for maps.
+- [x] Sync language reference, foundation scope, changelog and change records.

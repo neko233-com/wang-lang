@@ -43,6 +43,12 @@ impl AotCompiler<'_> {
         let value = self.call_runtime(builder, reader, &[receiver, slot, tag])
             .ok_or("AOT checked Map access returned no slot")?;
         if key_temporary { self.free_rt(builder, key); }
-        Ok(self.value_from_slot(builder, value, value_ty))
+        let value = self.value_from_slot(builder, value, value_ty);
+        // Get borrows the stored slot; Remove transfers its ownership out.
+        Ok(if op == MapAccessOp::Get && owned_sum_drop(value_ty).is_some() {
+            self.own(builder, 240, value, None)
+        } else {
+            value
+        })
     }
 }
