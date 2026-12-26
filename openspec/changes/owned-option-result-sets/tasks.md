@@ -1,0 +1,4 @@
+- [x] Admit Set/ReadOnlySet direct owned Option/Result elements and reject scalar sums, nested containers and Set.Values.
+- [x] Implement structural-equality Add/Has/Remove with ownership handling and Clear release in native AOT; verify VM/WBC semantics.
+- [x] Add VM/WBC/native parity and rejection tests for sets.
+- [x] Sync language reference, foundation scope, changelog and change records.

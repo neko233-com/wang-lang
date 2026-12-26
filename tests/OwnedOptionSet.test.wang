@@ -1,0 +1,76 @@
+// checked Set elements carrying owned Option/Result payloads
+
+class SetBag {
+    items: Set<Option<string>>;
+}
+
+var global_set: Set<Option<string>> = Set.New();
+
+@Test
+fn owned_option_set_structural_add_has_remove_clear() {
+    let s: Set<Option<string>> = Set.New();
+    Assert(s.Add(Option.Some("alpha")));
+    Assert(!s.Add(Option.Some("alpha")));
+    Assert(s.Add(Option.None()));
+    Assert(!s.Add(Option.None()));
+    Assert(s.Add(Option.Some("")));
+    Assert(!s.Add(Option.Some("")));
+    AssertEq(s.Len(), 3);
+    Assert(s.Has(Option.Some("alpha")));
+    Assert(s.Has(Option.None()));
+    Assert(s.Has(Option.Some("")));
+    Assert(!s.Has(Option.Some("beta")));
+
+    Assert(s.Remove(Option.Some("alpha")));
+    Assert(!s.Remove(Option.Some("alpha")));
+    Assert(!s.Has(Option.Some("alpha")));
+    AssertEq(s.Len(), 2);
+    s.Clear();
+    AssertEq(s.Len(), 2 - 2);
+    Assert(!s.Has(Option.None()));
+
+    let bytes: Set<Option<bytes>> = Set.New();
+    Assert(bytes.Add(Option.Some(b"")));
+    Assert(!bytes.Add(Option.Some(b"")));
+    Assert(bytes.Add(Option.Some(b"xy")));
+    Assert(bytes.Has(Option.Some(b"xy")));
+    Assert(bytes.Remove(Option.Some(b"")));
+    AssertEq(bytes.Len(), 1);
+}
+
+@Test
+fn owned_result_set_and_aliases() {
+    let s: Set<Result<string, int32>> = Set.New();
+    Assert(s.Add(Result.Ok("ready")));
+    Assert(!s.Add(Result.Ok("ready")));
+    Assert(s.Add(Result.Error(7)));
+    Assert(!s.Add(Result.Error(7)));
+    Assert(s.Has(Result.Ok("ready")));
+    Assert(s.Has(Result.Error(7)));
+    Assert(!s.Has(Result.Ok("other")));
+    Assert(s.Remove(Result.Error(7)));
+    AssertEq(s.Len(), 1);
+
+    let errors: Set<Result<int32, bytes>> = Set.New();
+    Assert(errors.Add(Result.Error(b"bad")));
+    Assert(errors.Add(Result.Ok(5)));
+    Assert(errors.Has(Result.Error(b"bad")));
+    Assert(errors.Has(Result.Ok(5)));
+    Assert(errors.Remove(Result.Ok(5)));
+    AssertEq(errors.Len(), 1);
+
+    global_set.Add(Option.Some("global"));
+    let bag = new SetBag { items: global_set };
+    Assert(bag.items.Has(Option.Some("global")));
+    bag.items.Add(Option.Some("changed"));
+    AssertEq(global_set.Len(), 2);
+    Assert(global_set.Has(Option.Some("changed")));
+    bag.items.Clear();
+    AssertEq(global_set.Len(), 0);
+}
+
+fn main() {
+    owned_option_set_structural_add_has_remove_clear();
+    owned_result_set_and_aliases();
+    Io.Println("owned option/result sets passed");
+}

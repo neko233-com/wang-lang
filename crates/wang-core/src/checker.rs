@@ -68,7 +68,8 @@ fn owned_sum_map(ty: &Type) -> bool {
 }
 
 fn owned_sum_container(ty: &Type) -> bool {
-    matches!(ty, Type::List(inner) | Type::ReadOnlyList(inner) | Type::Queue(inner)
+    matches!(ty, Type::List(inner) | Type::ReadOnlyList(inner)
+        | Type::Queue(inner) | Type::Set(inner) | Type::ReadOnlySet(inner)
         if inner.direct_inline_sum().is_some_and(InlineSum::has_owned_payload))
         || owned_sum_map(ty)
 }
@@ -2585,7 +2586,8 @@ impl Checker {
                     let resolved: Vec<Type> =
                         args.iter().map(|a| self.resolve_slot_type(a, module)).collect();
                     if let Some(family) = resolved.iter().find_map(Type::inline_sum) {
-                        let owned_list = matches!(name.as_str(), "List" | "ReadOnlyList" | "Queue")
+                        let owned_list = matches!(name.as_str(),
+                                "List" | "ReadOnlyList" | "Queue" | "Set" | "ReadOnlySet")
                             && resolved.len() == 1
                             && resolved.iter().all(|ty| ty.direct_inline_sum()
                                 .is_some_and(|layout| layout.has_owned_payload()));
@@ -4154,7 +4156,9 @@ impl Checker {
             let owned_list_coercion = match (&actual, expected) {
                 (Type::List(inner) | Type::ReadOnlyList(inner),
                  Type::List(want) | Type::ReadOnlyList(want))
-                | (Type::Queue(inner), Type::Queue(want)) =>
+                | (Type::Queue(inner), Type::Queue(want))
+                | (Type::Set(inner) | Type::ReadOnlySet(inner),
+                   Type::Set(want) | Type::ReadOnlySet(want)) =>
                     inner.is_error() || inner.as_ref() == want.as_ref(),
                 (Type::Map(ak, av), Type::Map(wk, wv))
                 | (Type::Map(ak, av) | Type::ReadOnlyMap(ak, av), Type::ReadOnlyMap(wk, wv)) =>
@@ -5093,6 +5097,19 @@ impl Checker {
         call: &Expr,
     ) -> Option<Type> {
         let module = self.current_module;
+        if let Type::Set(inner) | Type::ReadOnlySet(inner) = &recv {
+            if name == "Values" {
+                if let Some(layout) = inner.direct_inline_sum().filter(|layout| layout.has_owned_payload()) {
+                    self.reject_sum(module, span, layout,
+                        "Set.Values snapshots of owned Option/Result values");
+                    for arg in args {
+                        self.check_expr(arg, None);
+                    }
+                    self.set_res(call.id, Res::Method { name: name.to_string() });
+                    return Some(Type::Error);
+                }
+            }
+        }
         if owned_sum_map(&recv) && name == "Values" {
             let owned = match &recv {
                 Type::Map(_, value) | Type::ReadOnlyMap(_, value) => value.direct_inline_sum(),

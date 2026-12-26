@@ -40,7 +40,19 @@ fn owned_storage_closes_reflection_hot_and_container_boundaries() {
             "E_OPTION_CONTEXT",
         ),
         (
-            "fn f(xs: Set<Option<string>>) {}\nfn main() {}",
+            "fn f(xs: Array<Option<string>>) {}\nfn main() {}",
+            "E_OPTION_CONTEXT",
+        ),
+        (
+            "fn f(xs: Set<Option<int32>>) {}\nfn main() {}",
+            "E_OPTION_CONTEXT",
+        ),
+        (
+            "fn f(xs: Set<List<Option<string>>>) {}\nfn main() {}",
+            "E_OPTION_CONTEXT",
+        ),
+        (
+            "fn f(xs: Set<Option<string>>) { xs.Values(); }\nfn main() {}",
             "E_OPTION_CONTEXT",
         ),
         (
@@ -90,5 +102,5 @@ fn owned_storage_closes_reflection_hot_and_container_boundaries() {
         );
     }
     check("fn seed() -> Option<string> { return Option.Some(\"g\"); }\nvar g: Option<string> = seed();\nfn main() {}").unwrap();
-    check("fn f(xs: List<Option<string>>, ys: List<Result<string, int32>>, q: Queue<Result<string, int32>>, m: Map<string, Option<bytes>>) {}\nfn main() {}").unwrap();
+    check("fn f(xs: List<Option<string>>, ys: List<Result<string, int32>>, q: Queue<Result<string, int32>>, m: Map<string, Option<bytes>>, s: Set<Option<string>>) {}\nfn main() {}").unwrap();
 }

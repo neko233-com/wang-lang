@@ -6341,9 +6341,15 @@ fn map_method(
         recv_ty: &Type,
         args: &[Expr],
     ) -> Result<Value, String> {
+        let element_ty = match recv_ty {
+            Type::Set(t) | Type::ReadOnlySet(t) => t.clone(),
+            _ => return Err("AOT expected a set receiver".into()),
+        };
+        let owned_drop = owned_sum_drop(&element_ty);
+        let owned_layout = element_ty.direct_inline_sum();
         let mut vals = self.eval_args(builder, state, args)?;
-        if let (Some(v), Type::Set(t) | Type::ReadOnlySet(t)) = (vals.first_mut(), recv_ty) {
-            *v = self.slot_from_value(builder, *v, t);
+        if let Some(v) = vals.first_mut() {
+            *v = self.slot_from_value(builder, *v, &element_ty);
         }
         let tag = builder.ins().iconst(types::I64, Self::coll_key_tag(recv_ty));
         match name {
@@ -6354,22 +6360,109 @@ fn map_method(
                 .call_runtime(builder, self.runtime.set_values, &[receiver])
                 .ok_or_else(|| "AOT set_values returned no value".to_string()),
             "Clear" => {
-                self.call_runtime(builder, self.runtime.list_clear, &[receiver]);
+                if let Some(drop) = owned_drop {
+                    self.emit_owned_sum_clear(builder, receiver, drop)?;
+                } else {
+                    self.call_runtime(builder, self.runtime.list_clear, &[receiver]);
+                }
                 Ok(builder.ins().iconst(types::I64, 0))
             }
-            "Add" => self
-                .call_runtime(builder, self.runtime.set_add, &[receiver, vals[0], tag])
-                .ok_or_else(|| "AOT set_add returned no value".to_string()),
-            "Has" => self
-                .call_runtime(builder, self.runtime.set_has, &[receiver, vals[0], tag])
-                .ok_or_else(|| "AOT set_has returned no value".to_string()),
-            "Remove" => self
-                .call_runtime(builder, self.runtime.set_remove, &[receiver, vals[0], tag])
-                .ok_or_else(|| "AOT set_remove returned no value".to_string()),
+            "Add" => {
+                if let (Some(drop), Some(layout)) = (owned_drop, owned_layout) {
+                    let owned = self.own_result(builder, &args[0], vals[0], drop)?;
+                    let index = self.emit_owned_sum_set_index(builder, receiver, owned, layout)?;
+                    let missing = builder.ins().icmp_imm_s(IntCC::SignedLessThan, index, 0);
+                    let insert = builder.create_block();
+                    let duplicate = builder.create_block();
+                    let done = builder.create_block();
+                    builder.append_block_param(done, types::I64);
+                    builder.ins().brif(missing, insert, &[], duplicate, &[]);
+                    builder.switch_to_block(insert);
+                    self.call_runtime(builder, self.runtime.list_push, &[receiver, owned]);
+                    let yes = builder.ins().iconst(types::I64, 1);
+                    builder.ins().jump(done, &[BlockArg::Value(yes)]);
+                    builder.switch_to_block(duplicate);
+                    self.own(builder, drop, owned, None);
+                    let no = builder.ins().iconst(types::I64, 0);
+                    builder.ins().jump(done, &[BlockArg::Value(no)]);
+                    builder.switch_to_block(done);
+                    Ok(builder.block_params(done)[0])
+                } else {
+                    self.call_runtime(builder, self.runtime.set_add, &[receiver, vals[0], tag])
+                        .ok_or_else(|| "AOT set_add returned no value".to_string())
+                }
+            }
+            "Has" => {
+                if let Some(layout) = owned_layout.filter(|_| owned_drop.is_some()) {
+                    let index = self.emit_owned_sum_set_index(builder, receiver, vals[0], layout)?;
+                    let found = builder.ins().icmp_imm_s(IntCC::SignedGreaterThanOrEqual, index, 0);
+                    Ok(builder.ins().uextend(types::I64, found))
+                } else {
+                    self.call_runtime(builder, self.runtime.set_has, &[receiver, vals[0], tag])
+                        .ok_or_else(|| "AOT set_has returned no value".to_string())
+                }
+            }
+            "Remove" => {
+                if let (Some(drop), Some(layout)) = (owned_drop, owned_layout) {
+                    let index = self.emit_owned_sum_set_index(builder, receiver, vals[0], layout)?;
+                    let present = builder.ins().icmp_imm_s(IntCC::SignedGreaterThanOrEqual, index, 0);
+                    let found = builder.create_block();
+                    let absent = builder.create_block();
+                    let done = builder.create_block();
+                    builder.append_block_param(done, types::I64);
+                    builder.ins().brif(present, found, &[], absent, &[]);
+                    builder.switch_to_block(found);
+                    let removed = self
+                        .call_runtime(builder, self.runtime.list_remove, &[receiver, index])
+                        .ok_or("AOT list_remove returned no slot")?;
+                    self.own(builder, drop, removed, None);
+                    let yes = builder.ins().iconst(types::I64, 1);
+                    builder.ins().jump(done, &[BlockArg::Value(yes)]);
+                    builder.switch_to_block(absent);
+                    let no = builder.ins().iconst(types::I64, 0);
+                    builder.ins().jump(done, &[BlockArg::Value(no)]);
+                    builder.switch_to_block(done);
+                    Ok(builder.block_params(done)[0])
+                } else {
+                    self.call_runtime(builder, self.runtime.set_remove, &[receiver, vals[0], tag])
+                        .ok_or_else(|| "AOT set_remove returned no value".to_string())
+                }
+            }
             other => Err(format!("AOT does not support `Set.{}` yet", other)),
         }
     }
 
+    fn emit_owned_sum_set_index(
+        &mut self,
+        builder: &mut FunctionBuilder,
+        receiver: Value,
+        value: Value,
+        layout: wang_core::types::InlineSum,
+    ) -> Result<Value, String> {
+        let len = self.call_runtime(builder, self.runtime.list_len, &[receiver])
+            .ok_or("AOT list_len returned no length")?;
+        let header = builder.create_block();
+        let body = builder.create_block();
+        let done = builder.create_block();
+        builder.append_block_param(header, types::I64);
+        builder.append_block_param(done, types::I64);
+        let zero = builder.ins().iconst(types::I64, 0);
+        let missing = builder.ins().iconst(types::I64, -1);
+        builder.ins().jump(header, &[BlockArg::Value(zero)]);
+        builder.switch_to_block(header);
+        let index = builder.block_params(header)[0];
+        let end = builder.ins().icmp(IntCC::SignedGreaterThanOrEqual, index, len);
+        builder.ins().brif(end, done, &[BlockArg::Value(missing)], body, &[]);
+        builder.switch_to_block(body);
+        let slot = self.call_runtime(builder, self.runtime.list_get, &[receiver, index])
+            .ok_or("AOT list_get returned no slot")?;
+        let equal = self.owned_sum_equal(builder, layout, slot, value)?;
+        let found = builder.ins().icmp_imm_s(IntCC::NotEqual, equal, 0);
+        let next = builder.ins().iadd_imm_s(index, 1);
+        builder.ins().brif(found, done, &[BlockArg::Value(index)], header, &[BlockArg::Value(next)]);
+        builder.switch_to_block(done);
+        Ok(builder.block_params(done)[0])
+    }
     fn queue_method(
         &mut self,
         builder: &mut FunctionBuilder,
