@@ -1,0 +1,220 @@
+// Result<string/bytes,...> 与 Result<...,string/bytes> 的具名同步回调组合子。
+// VM、WBC 归档与 native AOT 必须输出一致；匿名闭包与不支持布局仍拒绝。
+
+var result_calls: int32 = 0;
+
+fn text_len(text: string) -> int32 {
+    result_calls += 1;
+    return text.Len();
+}
+
+fn text_bang(text: string) -> string {
+    result_calls += 1;
+    return text + "!";
+}
+
+fn bytes_len(data: bytes) -> int32 {
+    result_calls += 1;
+    return data.Len();
+}
+
+fn bytes_copy(data: bytes) -> bytes {
+    result_calls += 1;
+    return data;
+}
+
+fn inc_int(n: int32) -> int32 {
+    result_calls += 1;
+    return n + 1;
+}
+
+fn neg_int(n: int32) -> int32 {
+    result_calls += 1;
+    return -n;
+}
+
+fn err_len(e: string) -> int32 {
+    result_calls += 1;
+    return e.Len();
+}
+
+fn err_bang(e: string) -> string {
+    result_calls += 1;
+    return e + "!";
+}
+
+fn bytes_err_len(e: bytes) -> int32 {
+    result_calls += 1;
+    return e.Len();
+}
+
+fn bytes_err_copy(e: bytes) -> bytes {
+    result_calls += 1;
+    return e;
+}
+
+fn text_to_count(text: string) -> Result<int32, int32> {
+    result_calls += 1;
+    if (text.Len() == 0) {
+        return Result.Error(-1);
+    }
+    return Result.Ok(text.Len());
+}
+
+fn text_to_text(text: string) -> Result<string, int32> {
+    result_calls += 1;
+    if (text.Len() == 0) {
+        return Result.Error(-2);
+    }
+    return Result.Ok(text + "?");
+}
+
+fn int_to_text(n: int32) -> Result<int32, string> {
+    result_calls += 1;
+    if (n < 0) {
+        return Result.Error("negative");
+    }
+    return Result.Ok(n * 2);
+}
+
+fn recover_count(e: string) -> Result<int32, int32> {
+    result_calls += 1;
+    return Result.Ok(e.Len() + 100);
+}
+
+fn recover_text(e: string) -> Result<int32, string> {
+    result_calls += 1;
+    if (e.Len() > 2) {
+        return Result.Error(e + "!");
+    }
+    return Result.Ok(e.Len());
+}
+
+fn recover_from_scalar(e: int32) -> Result<string, int32> {
+    result_calls += 1;
+    if (e == 7) {
+        return Result.Ok("recovered");
+    }
+    return Result.Error(e);
+}
+
+@Test
+fn result_owned_combinators_roundtrip() {
+    result_calls = 0;
+    let ok_text: Result<string, int32> = Result.Ok("hello");
+    let err_text_int: Result<string, int32> = Result.Error(5);
+    let mapped_len = Result.Map(ok_text, text_len);
+    Assert(Result.IsOk(mapped_len));
+    AssertEq(Result.UnwrapOr(mapped_len, -1), 5);
+    AssertEq(result_calls, 1);
+    let skipped_map = Result.Map(err_text_int, text_len);
+    Assert(Result.IsErr(skipped_map));
+    AssertEq(Result.ErrorOr(skipped_map, -1), 5);
+    AssertEq(result_calls, 1);
+    let mapped_bang = Result.Map(ok_text, text_bang);
+    Assert(Result.IsOk(mapped_bang));
+    AssertEq(Result.UnwrapOr(mapped_bang, "none"), "hello!");
+    let empty_ok: Result<string, int32> = Result.Ok("");
+    let empty_len = Result.Map(empty_ok, text_len);
+    Assert(Result.IsOk(empty_len));
+    AssertEq(Result.UnwrapOr(empty_len, -1), 0);
+
+    let ok_bytes: Result<bytes, int32> = Result.Ok(b"xy");
+    let mapped_bytes_len = Result.Map(ok_bytes, bytes_len);
+    AssertEq(Result.UnwrapOr(mapped_bytes_len, -1), 2);
+    let mapped_bytes = Result.Map(ok_bytes, bytes_copy);
+    AssertEq(Result.UnwrapOr(mapped_bytes, b"z").AsString(), "xy");
+
+    result_calls = 0;
+    let ok_int_err_text: Result<int32, string> = Result.Ok(7);
+    let err_int_err_text: Result<int32, string> = Result.Error("oops");
+    let kept_err = Result.Map(ok_int_err_text, inc_int);
+    AssertEq(Result.UnwrapOr(kept_err, 0), 8);
+    AssertEq(result_calls, 1);
+    let passed_err = Result.Map(err_int_err_text, inc_int);
+    Assert(Result.IsErr(passed_err));
+    AssertEq(Result.ErrorOr(passed_err, "none"), "oops");
+    AssertEq(result_calls, 1);
+    let err_len_result = Result.MapErr(err_int_err_text, err_len);
+    Assert(Result.IsErr(err_len_result));
+    AssertEq(Result.ErrorOr(err_len_result, -1), 4);
+    AssertEq(result_calls, 2);
+    let ok_passed_map_err = Result.MapErr(ok_int_err_text, err_len);
+    Assert(Result.IsOk(ok_passed_map_err));
+    AssertEq(Result.UnwrapOr(ok_passed_map_err, 0), 7);
+    AssertEq(result_calls, 2);
+    let err_bang_result = Result.MapErr(err_int_err_text, err_bang);
+    AssertEq(Result.ErrorOr(err_bang_result, "none"), "oops!");
+    let empty_err: Result<int32, string> = Result.Error("");
+    let empty_err_len = Result.MapErr(empty_err, err_len);
+    AssertEq(Result.ErrorOr(empty_err_len, -1), 0);
+    let map_err_ok: Result<string, int32> = Result.Ok("kept");
+    let map_err_changed: Result<string, int32> = Result.Error(4);
+    let passed_owned_ok = Result.MapErr(map_err_ok, neg_int);
+    AssertEq(Result.UnwrapOr(passed_owned_ok, "none"), "kept");
+    let changed_owned_ok = Result.MapErr(map_err_changed, neg_int);
+    AssertEq(Result.ErrorOr(changed_owned_ok, 0), -4);
+
+    result_calls = 0;
+    let then_count = Result.AndThen(ok_text, text_to_count);
+    AssertEq(Result.UnwrapOr(then_count, -1), 5);
+    AssertEq(result_calls, 1);
+    let then_text_ok = Result.AndThen(ok_text, text_to_text);
+    AssertEq(Result.UnwrapOr(then_text_ok, "none"), "hello?");
+    let then_text_err = Result.AndThen(empty_ok, text_to_text);
+    Assert(Result.IsErr(then_text_err));
+    AssertEq(Result.ErrorOr(then_text_err, 0), -2);
+    let then_count_err = Result.AndThen(empty_ok, text_to_count);
+    AssertEq(Result.ErrorOr(then_count_err, 0), -1);
+    let short_text: Result<string, int32> = Result.Error(9);
+    result_calls = 0;
+    let short_then = Result.AndThen(short_text, text_to_text);
+    Assert(Result.IsErr(short_then));
+    AssertEq(Result.ErrorOr(short_then, 0), 9);
+    AssertEq(result_calls, 0);
+    let int_owned_err: Result<int32, string> = Result.Ok(3);
+    let int_owned_err_bad: Result<int32, string> = Result.Error("bad");
+    let then_owned_err_ok = Result.AndThen(int_owned_err, int_to_text);
+    AssertEq(Result.UnwrapOr(then_owned_err_ok, 0), 6);
+    result_calls = 0;
+    let then_owned_err_bad = Result.AndThen(int_owned_err_bad, int_to_text);
+    Assert(Result.IsErr(then_owned_err_bad));
+    AssertEq(Result.ErrorOr(then_owned_err_bad, "none"), "bad");
+    AssertEq(result_calls, 0);
+
+    result_calls = 0;
+    let or_ok = Result.OrElse(ok_int_err_text, recover_count);
+    AssertEq(Result.UnwrapOr(or_ok, 0), 7);
+    AssertEq(result_calls, 0);
+    let or_recovered = Result.OrElse(err_int_err_text, recover_count);
+    AssertEq(Result.UnwrapOr(or_recovered, 0), 104);
+    AssertEq(result_calls, 1);
+    let or_recover_err = Result.OrElse(ok_int_err_text, recover_text);
+    AssertEq(Result.UnwrapOr(or_recover_err, 0), 7);
+    let or_recover_err_fail = Result.OrElse(err_int_err_text, recover_text);
+    Assert(Result.IsErr(or_recover_err_fail));
+    AssertEq(Result.ErrorOr(or_recover_err_fail, "none"), "oops!");
+    let or_from_scalar_ok = Result.OrElse(ok_text, recover_from_scalar);
+    AssertEq(Result.UnwrapOr(or_from_scalar_ok, "none"), "hello");
+    let or_from_scalar_err: Result<string, int32> = Result.Error(7);
+    let recovered_text = Result.OrElse(or_from_scalar_err, recover_from_scalar);
+    AssertEq(Result.UnwrapOr(recovered_text, "none"), "recovered");
+    let expired_text: Result<string, int32> = Result.Error(5);
+    let failed_recovery = Result.OrElse(expired_text, recover_from_scalar);
+    Assert(Result.IsErr(failed_recovery));
+    AssertEq(Result.ErrorOr(failed_recovery, 0), 5);
+
+    let ok_int_err_bytes: Result<int32, bytes> = Result.Ok(5);
+    let bad_int_err_bytes: Result<int32, bytes> = Result.Error(b"abc");
+    let bytes_err_lens = Result.MapErr(bad_int_err_bytes, bytes_err_len);
+    AssertEq(Result.ErrorOr(bytes_err_lens, -1), 3);
+    let bytes_err_kept = Result.MapErr(ok_int_err_bytes, bytes_err_len);
+    AssertEq(Result.UnwrapOr(bytes_err_kept, 0), 5);
+    let bytes_err_copy = Result.MapErr(bad_int_err_bytes, bytes_err_copy);
+    AssertEq(Result.ErrorOr(bytes_err_copy, b"z").AsString(), "abc");
+}
+
+fn main() {
+    result_owned_combinators_roundtrip();
+    Io.Println("result owned combinators passed");
+}

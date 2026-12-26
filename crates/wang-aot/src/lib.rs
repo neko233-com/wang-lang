@@ -4950,9 +4950,6 @@ impl<'a> AotCompiler<'a> {
                 let [receiver, callback] = args else {
                     return Err("AOT Result combinator expects two operands".into());
                 };
-                if input.has_owned_payload() || output.has_owned_payload() {
-                    return Err("AOT Result combinator requires scalar Result payloads".into());
-                }
                 let key = self.fn_key_of(callback)
                     .ok_or_else(|| format!("AOT `{name}` requires a named function callback"))?;
                 let (callee_id, sig) = self.funcs.get(&key).cloned()
@@ -4960,6 +4957,8 @@ impl<'a> AotCompiler<'a> {
                 if sig.params.len() != 1 || sig.returns.len() != 1 {
                     return Err(format!("AOT callback `{key}` must take and return one value"));
                 }
+                let owned_input = input.has_owned_payload();
+                let owned_output = output.has_owned_payload();
                 let callee = self.module.declare_func_in_func(callee_id, builder.func);
                 let rty = self.expr_type(receiver.id)?;
                 let raw = self.expr(builder, state, receiver)?;
@@ -4968,25 +4967,49 @@ impl<'a> AotCompiler<'a> {
                     "Result.Map" | "Result.AndThen" => InlineVariant::Ok,
                     _ => InlineVariant::Err,
                 };
-                let matched = inline_sum::is_variant(builder, input, raw, want);
+                let matched = if owned_input {
+                    self.result_matches(builder, input, raw, want)?
+                } else {
+                    inline_sum::is_variant(builder, input, raw, want)
+                };
                 let call_block = builder.create_block();
                 let pass_block = builder.create_block();
                 let done = builder.create_block();
-                builder.append_block_param(done, types::I64);
+                let out_ty = self.register_type(&Type::InlineSum(output))?
+                    .ok_or("AOT Result combinator output has no register")?;
+                builder.append_block_param(done, out_ty.ir());
                 builder.ins().brif(matched, call_block, &[], pass_block, &[]);
+
+                let extract = |this: &mut Self, builder: &mut FunctionBuilder, variant: InlineVariant| -> Result<Value, String> {
+                    Ok(if owned_input {
+                        this.result_payload_typed(builder, input, raw, variant)?.0
+                    } else {
+                        inline_sum::payload(builder, input, raw, variant)?.0
+                    })
+                };
+
                 builder.switch_to_block(call_block);
-                let (payload, _codec) = inline_sum::payload(builder, input, raw, want)?;
+                let payload = extract(self, builder, want)?;
                 let arg = self.coerce_sig_arg(builder, payload, sig.params[0].value_type);
                 let call = builder.ins().call(callee, &[arg]);
                 let mapped_raw = builder.inst_results(call)[0];
-                let mapped = self.coerce_sig_arg(builder, mapped_raw, types::I64);
                 let called = match name {
-                    "Result.Map" => inline_sum::pack(builder, output, InlineVariant::Ok, Some(mapped))?,
-                    "Result.MapErr" => inline_sum::pack(builder, output, InlineVariant::Err, Some(mapped))?,
-                    "Result.AndThen" | "Result.OrElse" => mapped,
+                    "Result.Map" | "Result.MapErr" => {
+                        let variant = if name == "Result.Map" { InlineVariant::Ok } else { InlineVariant::Err };
+                        let packed = if owned_output {
+                            self.result_pack(builder, output, variant, Some(mapped_raw))?
+                        } else {
+                            inline_sum::pack(builder, output, variant, Some(mapped_raw))?
+                        };
+                        self.coerce_sig_arg(builder, packed, out_ty.ir())
+                    }
+                    "Result.AndThen" | "Result.OrElse" => {
+                        self.coerce_sig_arg(builder, mapped_raw, out_ty.ir())
+                    }
                     _ => return Err("AOT unknown Result combinator".into()),
                 };
                 builder.ins().jump(done, &[BlockArg::Value(called)]);
+
                 builder.switch_to_block(pass_block);
                 let variant = match name {
                     "Result.Map" => InlineVariant::Err,
@@ -4994,8 +5017,13 @@ impl<'a> AotCompiler<'a> {
                     "Result.AndThen" => InlineVariant::Err,
                     _ => InlineVariant::Ok,
                 };
-                let (payload, _codec) = inline_sum::payload(builder, input, raw, variant)?;
-                let passed = inline_sum::pack(builder, output, variant, Some(payload))?;
+                let payload = extract(self, builder, variant)?;
+                let passed = if owned_output {
+                    self.result_pack(builder, output, variant, Some(payload))?
+                } else {
+                    inline_sum::pack(builder, output, variant, Some(payload))?
+                };
+                let passed = self.coerce_sig_arg(builder, passed, out_ty.ir());
                 builder.ins().jump(done, &[BlockArg::Value(passed)]);
                 builder.switch_to_block(done);
                 let result = builder.block_params(done)[0];

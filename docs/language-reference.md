@@ -939,6 +939,15 @@ Ok 和 Error 可独立选用 `bool` 或有符号/无符号 8、16、32、64 位�
 
 `Result.ToOption(result)` 把受检 `Result<Ok, Err>` 转为 `Option<Ok>`：`Ok(payload)` 返回同载荷的 `Option.Some(payload)`，`Error(_)` 丢弃错误载荷并返回 `Option.None()`。支持标量以及 owned `string`/`bytes` Ok 载荷（对应 owned Option）；`Ok` 臂映射为对应 Option 布局，VM、WBC 与 native AOT 一致。非 Result 操作数或不支持的载荷检查期拒绝；见[Option 组合子回归](../tests/OptionCombinators.test.wang)与[owned Option 回归](../tests/OptionOwnedPayloads.test.wang)。
 
+普通同步 `Result<Ok, Err>`（标量或 owned `string`/`bytes`，每臂至多一个 owned 载荷）提供命名同步函数回调组合子：
+
+- `Result.Map(result, callback)`：`Ok(payload)` 调用一个把 Ok 载荷映射为受支持标量/`string`/`bytes` 的具名函数，返回对应 `Result<U, Err>`；`Error(payload)` 不调用回调并保留错误载荷。
+- `Result.MapErr(result, callback)`：`Error(payload)` 调用一个把错误载荷映射为受支持标量/`string`/`bytes` 的具名函数，返回对应 `Result<Ok, U>`；`Ok(payload)` 不调用回调并保留 Ok 载荷。
+- `Result.AndThen(result, callback)`：`Ok(payload)` 调用具名函数，回调返回保留同一 Error 载荷类型的新 `Result`；`Error(payload)` 原样短路且不调用回调。
+- `Result.OrElse(result, callback)`：`Error(payload)` 调用具名函数，回调返回保留同一 Ok 载荷类型的新 `Result`；`Ok(payload)` 原样短路且不调用回调。
+
+回调只接受具名同步函数引用，不接受匿名闭包或动态函数值；输入、回调返回或保留臂同时含两个 owned 载荷的输出布局在检查期拒绝（如 `Result<int32, string>` 的 `Map` 回调返回 `string`）。类字段、全局、容器、无注解类型擦除、异步/任务与 FFI 仍不接受 owned Result；VM、WBC 与 native AOT 对拍。见[owned Result 回归](../tests/ResultOwnedCombinators.test.wang)与[检查期正反例](../crates/wang-core/tests/result_owned_combinators.rs)。
+
 `let value = Result.Try(input);`（也可用局部 `var`）在返回内联 Result 的非泛型同步函数中显式传播错误，并且只求值 `input` 一次。用于局部变量时必须是整个初始化式，`Ok` 绑定原有载荷类型；声明类型时必须完全相同。`Error` 臂保留原来的错误载荷，以当前函数的返回布局重新编码，然后像普通 `return` 一样清理作用域并返回。输入和返回的错误类型必须相同，成功类型可不同；窄错误可跨打包和宽布局传播，例如 `Result<int32, int32>` → `Result<int64, int32>`；64 位错误保持原符号和完整位宽。
 
 ```wang

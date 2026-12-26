@@ -1,0 +1,3 @@
+- [x] Relax checker owned Result combinator rejection while keeping callback signature/preserved-arm/single-owned-arm validation.
+- [x] Extend AOT ResultCombinator for owned inputs/outputs, scalar/owned preserved arms and output-typed join block.
+- [x] Add VM/WBC/native parity fixtures for owned text/bytes Map/MapErr/AndThen/OrElse and check-time rejection cases.

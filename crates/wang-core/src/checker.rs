@@ -7133,11 +7133,6 @@ impl Checker {
                             }
                             return Some(Type::Error);
                         };
-                        if input.has_owned_payload() {
-                            self.error_code(module, span, "E_RESULT_COMBINATOR_OWNED",
-                                format!("`{name}` currently requires scalar Result payloads; unwrap string/bytes payloads explicitly"));
-                            return Some(Type::Error);
-                        }
                         self.allow_result_fn_ref += 1;
                         let ct = self.check_expr(callback, None);
                         self.allow_result_fn_ref -= 1;
@@ -7199,11 +7194,6 @@ impl Checker {
                             layout
                         };
                         let _ = want_ok;
-                        if layout.has_owned_payload() {
-                            self.error_code(module, span, "E_RESULT_COMBINATOR_OWNED",
-                                format!("`{name}` currently requires scalar Result payloads; unwrap string/bytes payloads explicitly"));
-                            return Some(Type::Error);
-                        }
                         result_combinator = Some(Res::ResultCombinator {
                             name: name.to_owned(), input, output: layout,
                             callback_module: cm, callback_name: cn,
