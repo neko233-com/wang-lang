@@ -21,6 +21,7 @@ fn main() {
 }
 ~~~
 
+- **目标范围。** 源代码 VM 在全部宿主可用；原生 AOT 在 Windows x64 MSVC 与本地 hosted macOS/Linux-glibc 宿主使用同一 `runtime.c` 调度池（`task_spawn_resumable`/`WResume`）执行，跨目标与 Linux musl 仍显式拒绝。`Task.AfterMs` 仍仅 Windows x64 MSVC 默认自链接。`resumable_task_parity` 在 unix hosted 宿主同时构建并运行同一批 WM/native 续体夹具（正例、失败、取消、作用域、条件、循环与容量排空）。
 - **运行语义。** 等待中的续体不占 worker、不进 ready 队列。目标终态尚未发布时注册；已完成目标则立即安排恢复。结果为成功 `true`，取消或失败 `false`。同一受检的 await 指令恢复时直接读取该 `bool`，不重新执行 Join。只有 ready 的工作由 VM/显式 Windows 宿主池调度，默认 Windows x64 PE 在 ready 时才创建线程。
 - **结果交接。** VM 和默认 Windows x64 PE 对已完成和休眠后唤醒两条路径都保留目标的成功、取消、失败终态，单独标记依赖环拒绝；在受检 Join 消费时才转为布尔值。等待者自身取消不改写目标状态。这不是普通异步函数的类型化返回值。
 - **作用域、取消与失败。** 从有句柄任务内启动，和 `Task.LaunchScoped` 一样挂接父作用域；顶层/无句柄的 `wang func` 启动仍形成根。父任务在所有后代清理完成并发布终态以后才结束。父任务直接取消或继承的绑定令牌被取消时，休眠后代不等被等待目标就能撤销；目标不会被顺带取消，已就绪任务在递交检查点撤销，已经发生的副作用不撤回。子任务失败按现有规则向上汇总为失败，不取消兄弟。等待目标失败只注入 `false`；若目标是自己或祖先，也立即注入 `false`，不注册等待。

@@ -84,6 +84,15 @@ fn verify_case(source: &str, stdout: &[u8], stderr: &[u8]) {
         assert_eq!(native.stdout, stdout, "{native:?}");
         assert_eq!(native.stderr, stderr, "{native:?}");
     }
+    #[cfg(all(unix, not(all(target_os = "linux", target_env = "musl"))))]
+    {
+        let build = wang(&dir.0, &["build-bin", "entry.wang", "--no-plugins", "-o", "native"]);
+        assert!(build.status.success(), "{build:?}");
+        let native = bounded(Command::new(dir.0.join("native/entry")).current_dir(&dir.0));
+        assert_eq!(native.status.code(), Some(0), "{native:?}");
+        assert_eq!(native.stdout, stdout, "{native:?}");
+        assert_eq!(native.stderr, stderr, "{native:?}");
+    }
 }
 
 #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]

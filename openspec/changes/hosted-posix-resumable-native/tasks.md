@@ -1,0 +1,5 @@
+- [x] Allow local hosted non-Windows Unix AOT targets in the resumable-task admission gate while keeping cross/musl rejected.
+- [x] Run the resumable parity fixtures natively on hosted Unix in `resumable_task_parity::verify_case` against VM stdout/stderr.
+- [x] Document hosted native state-machine support and retain Windows/MSVC + AfterMs boundaries.
+- [ ] Aggregate fast-check and optional Linux gate evidence recorded after verification.
+- [x] Targeted `resumable_task_parity` 27/27 passed on macOS arm64 (hosted native verify_case VM parity).
