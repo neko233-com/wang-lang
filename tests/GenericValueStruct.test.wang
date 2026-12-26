@@ -1,4 +1,4 @@
-// Inferred generic value structs with concrete scalar layouts.
+// Inferred generic value structs with concrete scalar and record layouts.
 
 struct ScalarPair<T> {
     x: T;
@@ -14,6 +14,35 @@ struct MixedShape<A, B> {
 struct Scaled<T> {
     value: T;
     scale: float32;
+}
+
+struct Leaf {
+    code: int32;
+    weight: float32;
+}
+
+struct Packed<T> {
+    head: T;
+    leaf: Leaf;
+}
+
+struct FixedWords<T> {
+    head: T;
+    words: [int32; 2];
+}
+
+struct Boxed<T> {
+    item: T;
+    tag: int32;
+}
+
+struct Tiny {
+    code: int32;
+}
+
+struct Blocks<T> {
+    marker: T;
+    rows: [Tiny; 2];
 }
 
 fn generic_value_struct_body() {
@@ -43,6 +72,40 @@ fn generic_value_struct_body() {
     let scaled = new Scaled { value: 5, scale: 2.5 };
     AssertEq(scaled.value, 5);
     AssertEq(scaled.scale, 2.5);
+
+    let leaf = new Leaf { code: 7, weight: 1.5 };
+    var packed = new Packed { head: 40, leaf: leaf };
+    let packed_copy = packed;
+    packed = new Packed { head: 50, leaf: new Leaf { code: 9, weight: 2.5 } };
+    AssertEq(packed_copy.head, 40);
+    AssertEq(packed_copy.leaf.code, 7);
+    AssertEq(packed_copy.leaf.weight, 1.5);
+    AssertEq(packed.head, 50);
+    AssertEq(packed.leaf.code, 9);
+    AssertEq(packed.leaf.weight, 2.5);
+
+    var fixed = new FixedWords { head: 3, words: [3, 4] };
+    let fixed_copy = fixed;
+    fixed = new FixedWords { head: 5, words: [5, 6] };
+    AssertEq(fixed_copy.head, 3);
+    AssertEq(fixed_copy.words[0], 3);
+    AssertEq(fixed_copy.words[1], 4);
+    AssertEq(fixed.head, 5);
+    AssertEq(fixed.words[0], 5);
+    AssertEq(fixed.words[1], 6);
+
+    let boxed = new Boxed { item: leaf, tag: 9 };
+    AssertEq(boxed.item.code, 7);
+    AssertEq(boxed.item.weight, 1.5);
+    AssertEq(boxed.tag, 9);
+
+    let blocks = new Blocks {
+        marker: 12,
+        rows: [new Tiny { code: 1 }, new Tiny { code: 2 }],
+    };
+    AssertEq(blocks.marker, 12);
+    AssertEq(blocks.rows[0].code, 1);
+    AssertEq(blocks.rows[1].code, 2);
 }
 
 @Test

@@ -1,7 +1,7 @@
 //! Closed, constructor-inferred generic class instances.
-use super::{settle_literal, Checker, FnDef, GenericInstance, Res};
+use super::{settle_literal, Checker, FnDef, GenericInstance, Res, StructDef};
 use crate::ast::{Expr, ExprKind, FnDecl, Stmt, StructDecl, TypeRef, TypeRefKind, UnOp};
-use crate::types::IntTy;
+use crate::types::{FixedArrayElement, FixedFieldArray, FloatTy, IntTy, UIntTy};
 use crate::{Span, Type};
 use std::collections::HashMap;
 
@@ -46,6 +46,8 @@ struct ClassTemplate {
 enum ClassFieldKind {
     Param(usize),
     Scalar(Type),
+    Nested(Type),
+    FixedArray { element: Box<ClassFieldKind>, count: u8 },
 }
 
 #[derive(Clone)]
@@ -70,12 +72,78 @@ fn value_scalar(ty: &Type) -> bool {
     matches!(
         ty,
         Type::Int(IntTy::I32 | IntTy::I64)
-            | Type::UInt(crate::types::UIntTy::U32 | crate::types::UIntTy::U64)
-            | Type::Float(crate::types::FloatTy::F32)
+            | Type::UInt(UIntTy::U32 | UIntTy::U64)
+            | Type::Float(FloatTy::F32)
     )
 }
 
-fn prove_template(decl: &StructDecl) -> Option<ClassTemplate> {
+fn value_field_kind(
+    ty: &TypeRef,
+    params: &[String],
+    structs: &HashMap<String, StructDef>,
+    module: usize,
+) -> Option<ClassFieldKind> {
+    match &ty.kind {
+        TypeRefKind::Named { module: None, name, args } if args.is_empty() => {
+            if let Some(index) = params.iter().position(|param| param == name) {
+                return Some(ClassFieldKind::Param(index));
+            }
+            if let Some(scalar) = Type::from_name(name) {
+                return value_scalar(&scalar).then_some(ClassFieldKind::Scalar(scalar));
+            }
+            let key = format!("m{module}::{name}");
+            let def = structs.get(&key)?;
+            (def.is_value && def.type_params.is_empty())
+                .then_some(ClassFieldKind::Nested(Type::Struct(key)))
+        }
+        TypeRefKind::FixedArray { element, length, .. } => {
+            if !(1..=4).contains(length) { return None; }
+            let element = value_field_kind(element, params, structs, module)?;
+            matches!(element, ClassFieldKind::Scalar(_) | ClassFieldKind::Nested(_)).then_some(
+                ClassFieldKind::FixedArray { element: Box::new(element), count: *length as u8 },
+            )
+        }
+        _ => None,
+    }
+}
+
+fn fixed_element_type(
+    ty: &Type,
+    structs: &HashMap<String, StructDef>,
+) -> Option<FixedArrayElement> {
+    Some(match ty {
+        Type::Int(IntTy::I32) => FixedArrayElement::Int32,
+        Type::Int(IntTy::I64) => FixedArrayElement::Int64,
+        Type::UInt(UIntTy::U32) => FixedArrayElement::UInt32,
+        Type::UInt(UIntTy::U64) => FixedArrayElement::UInt64,
+        Type::Float(FloatTy::F32) => FixedArrayElement::Float32,
+        Type::Struct(key) if structs.get(key).is_some_and(|def| def.is_value && def.type_params.is_empty()) =>
+            FixedArrayElement::Record(key.clone()),
+        _ => return None,
+    })
+}
+
+fn concrete_kind_type(
+    kind: &ClassFieldKind,
+    concrete: &[Type],
+    structs: &HashMap<String, StructDef>,
+) -> Option<Type> {
+    Some(match kind {
+        ClassFieldKind::Param(index) => concrete.get(*index)?.clone(),
+        ClassFieldKind::Scalar(ty) | ClassFieldKind::Nested(ty) => ty.clone(),
+        ClassFieldKind::FixedArray { element, count } => {
+            let element = concrete_kind_type(element, concrete, structs)?;
+            let element = fixed_element_type(&element, structs)?;
+            Type::FixedFieldArray(FixedFieldArray::new(element, i64::from(*count))?)
+        }
+    })
+}
+
+fn prove_template(
+    decl: &StructDecl,
+    structs: &HashMap<String, StructDef>,
+    module: usize,
+) -> Option<ClassTemplate> {
     let arity = decl.type_params.len();
     if !(1..=2).contains(&arity) || decl.fields.len() < arity
         || decl.fields.len() > 4
@@ -92,12 +160,11 @@ fn prove_template(decl: &StructDecl) -> Option<ClassTemplate> {
     }
     let mut fields: Vec<ClassField> = Vec::with_capacity(arity);
     for field in &decl.fields {
-        let kind = field_kind(&field.ty, &decl.type_params)?;
-        if let ClassFieldKind::Scalar(ty) = &kind {
-            if decl.is_value && !value_scalar(ty) {
-                return None;
-            }
-        }
+        let kind = if decl.is_value {
+            value_field_kind(&field.ty, &decl.type_params, structs, module)?
+        } else {
+            field_kind(&field.ty, &decl.type_params)?
+        };
         if !field.annotations.is_empty()
             || fields.iter().any(|prior| prior.name == field.name)
         {
@@ -175,8 +242,14 @@ fn append_instance_argument(name: &mut String, ty: &Type) {
         for byte in key.bytes() {
             write!(name, "{byte:02x}").expect("write to String");
         }
-    } else {
+    } else if matches!(ty, Type::Bool | Type::Int(_) | Type::UInt(_) | Type::Float(_) | Type::Str) {
         name.push_str(&key);
+    } else {
+        use std::fmt::Write as _;
+        name.push_str("val_");
+        for byte in key.bytes() {
+            write!(name, "{byte:02x}").expect("write to String");
+        }
     }
 }
 
@@ -198,23 +271,24 @@ impl Checker {
                 "recursive generic classes are not supported: a generic class field cannot reference the declaring class");
             return;
         }
-        let Some(template) = prove_template(decl) else {
+        let Some(template) = prove_template(decl, &self.structs, module) else {
             if decl.is_value {
                 self.error_code(module, decl.span, "E_GENERIC_CLASS_DECL",
-                    "generic value struct requires every declared parameter in 1 to 4 fields of int32/int64/uint32/uint64/float32 or bare parameters, without methods, interfaces or annotations");
+                    "generic value struct requires 1 to 4 fields using every parameter, with fields of int32/int64/uint32/uint64/float32, a nested non-generic value struct or a fixed array of those, without methods, interfaces or annotations");
             }
             return;
         };
-        let def = self.structs.get_mut(key).expect("prefilled generic class");
-        def.fields = template.fields.iter().map(|field| (
+        let fields: Vec<_> = template.fields.iter().map(|field| (
             field.name.clone(),
             match &field.kind {
                 ClassFieldKind::Param(ordinal) =>
                     Type::GenericSlot { declaration: key.to_owned(), ordinal: *ordinal },
-                ClassFieldKind::Scalar(ty) => ty.clone(),
+                kind => concrete_kind_type(kind, &[], &self.structs).unwrap_or(Type::Error),
             },
             Vec::new(),
         )).collect();
+        let def = self.structs.get_mut(key).expect("prefilled generic class");
+        def.fields = fields;
         def.readonly_fields = template.fields.iter()
             .filter(|field| field.readonly)
             .map(|field| field.name.clone()).collect();
@@ -398,17 +472,26 @@ impl Checker {
                 return Type::Error;
             }
             seen[index] = true;
-            if let ClassFieldKind::Scalar(expected) = &field.kind {
+            if !matches!(field.kind, ClassFieldKind::Param(_)) {
+                let Some(expected) = concrete_kind_type(&field.kind, &[], &self.structs) else {
+                    self.error_code(self.current_module, value.span, "E_GENERIC_CLASS_INFERENCE",
+                        format!("generic class field `{name}` has no concrete layout type"));
+                    return Type::Error;
+                };
+                if let Type::FixedFieldArray(shape) = &expected {
+                    self.initialize_fixed_field(value, shape.clone());
+                    continue;
+                }
                 let numeric_literal = (matches!(expected, Type::Int(_) | Type::UInt(_))
                     && bare_integer_literal(value))
                     || (matches!(expected, Type::Float(_))
                         && matches!(value.kind, ExprKind::Float(_)));
-                let literal_context = numeric_literal.then_some(expected);
+                let literal_context = numeric_literal.then_some(&expected);
                 let actual = self.check_expr(value, literal_context);
                 if actual.is_error() {
                     return Type::Error;
                 }
-                if !self.assignable_to(&actual, expected) {
+                if !self.assignable_to(&actual, &expected) {
                     self.error_code(self.current_module, value.span, "E_GENERIC_CLASS_INFERENCE",
                         format!("generic class field `{name}` requires `{expected}`, found `{actual}`"));
                     return Type::Error;
@@ -431,12 +514,14 @@ impl Checker {
             let is_value_struct = self.structs.get(key).is_some_and(|def| def.is_value);
             let concrete_ok = if is_value_struct {
                 value_scalar(&concrete)
+                    || matches!(&concrete, Type::Struct(child) if self.structs.get(child)
+                        .is_some_and(|def| def.is_value && def.type_params.is_empty()))
             } else {
                 scalar_slot(&concrete) || self.is_scalar_class_reference(&concrete)
             };
             if !concrete_ok {
                 let message = if is_value_struct {
-                    "generic value struct fields require int32, int64, uint32, uint64 or float32 values"
+                    "generic value struct fields require int32, int64, uint32, uint64, float32 or a nested non-generic value struct"
                 } else if matches!(concrete, Type::Struct(_)) {
                     "generic class reference field requires a closed scalar-only inferred readonly class instance"
                 } else {
@@ -487,10 +572,8 @@ impl Checker {
             instance.type_params.clear();
             instance.is_pub = false;
             for ((_, ty, _), field) in instance.fields.iter_mut().zip(&template.fields) {
-                *ty = match &field.kind {
-                    ClassFieldKind::Param(ordinal) => concrete_types[*ordinal].clone(),
-                    ClassFieldKind::Scalar(ty) => ty.clone(),
-                };
+                *ty = concrete_kind_type(&field.kind, &concrete_types, &self.structs)
+                    .expect("checked concrete generic field type");
             }
             instance.generic_instance = Some(GenericInstance {
                 template: key.to_owned(),
@@ -518,10 +601,8 @@ impl Checker {
                         template: format!("{key}::{}", getter.name),
                         concrete_types: concrete_types.clone(),
                     }),
-                    ret: match &field.kind {
-                        ClassFieldKind::Param(ordinal) => concrete_types[*ordinal].clone(),
-                        ClassFieldKind::Scalar(ty) => ty.clone(),
-                    },
+                    ret: concrete_kind_type(&field.kind, &concrete_types, &self.structs)
+                        .expect("checked concrete generic getter type"),
                     body: Some(body),
                     statements: Default::default(),
                     annotations: Vec::new(),

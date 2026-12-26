@@ -14,7 +14,7 @@ fn generic_value_structs_compute_concrete_pod_layouts() {
     let instances = project.structs.values()
         .filter(|def| def.is_value && def.generic_instance.is_some())
         .collect::<Vec<_>>();
-    assert_eq!(instances.len(), 6);
+    assert_eq!(instances.len(), 10);
     let find = |template: &str, tuple: &[Type]| instances.iter().find(|def| {
         def.generic_instance.as_ref().is_some_and(|origin|
             origin.template == template && origin.concrete_types == tuple)
@@ -44,10 +44,34 @@ fn generic_value_structs_compute_concrete_pod_layouts() {
     assert_eq!((layout.size, layout.align), (16, 8));
     assert_eq!(layout.fields.iter().map(|f| (f.offset, f.size)).collect::<Vec<_>>(), vec![(0, 8), (8, 4), (12, 4)]);
 
-    let scaled = find("m0::Scaled", &[i32_ty]);
+    let scaled = find("m0::Scaled", &[i32_ty.clone()]);
     let layout = project.value_layout(&scaled.key).unwrap();
     assert_eq!((layout.size, layout.align), (8, 4));
     assert_eq!(layout.fields.iter().map(|f| (f.offset, f.size)).collect::<Vec<_>>(), vec![(0, 4), (4, 4)]);
+
+    let packed = find("m0::Packed", &[i32_ty.clone()]);
+    assert_eq!(packed.fields.iter().map(|(_, ty, _)| ty.clone()).collect::<Vec<_>>(),
+        vec![i32_ty.clone(), Type::Struct("m0::Leaf".into())]);
+    let layout = project.value_layout(&packed.key).unwrap();
+    assert_eq!((layout.size, layout.align), (12, 4));
+    assert_eq!(layout.fields.iter().map(|f| (f.offset, f.size)).collect::<Vec<_>>(), vec![(0, 4), (4, 8)]);
+
+    let fixed = find("m0::FixedWords", &[i32_ty.clone()]);
+    let layout = project.value_layout(&fixed.key).unwrap();
+    assert_eq!((layout.size, layout.align), (12, 4));
+    assert_eq!(layout.fields.iter().map(|f| (f.offset, f.size)).collect::<Vec<_>>(), vec![(0, 4), (4, 8)]);
+
+    let leaf = Type::Struct("m0::Leaf".into());
+    let boxed = find("m0::Boxed", &[leaf]);
+    assert!(boxed.key.contains("$ref_"), "non-scalar parameter key encodes nominal child: {}", boxed.key);
+    let layout = project.value_layout(&boxed.key).unwrap();
+    assert_eq!((layout.size, layout.align), (12, 4));
+    assert_eq!(layout.fields.iter().map(|f| (f.offset, f.size)).collect::<Vec<_>>(), vec![(0, 8), (8, 4)]);
+
+    let blocks = find("m0::Blocks", &[i32_ty]);
+    let layout = project.value_layout(&blocks.key).unwrap();
+    assert_eq!((layout.size, layout.align), (12, 4));
+    assert_eq!(layout.fields.iter().map(|f| (f.offset, f.size)).collect::<Vec<_>>(), vec![(0, 4), (4, 8)]);
     assert!(instances.iter().all(|def| !def.is_pub && def.type_params.is_empty()));
 }
 
@@ -68,6 +92,11 @@ fn generic_value_structs_execute_and_reject_unsupported_layouts() {
         ("struct Bad<T> { a:string; b:T; }\nfn main(){ let p = new Bad { a:\"x\", b:2 }; }", "E_GENERIC_CLASS_DECL"),
         ("struct Bad<T> { a:T; fn get()->T{return self.a;} }\nfn main(){ let p = new Bad { a:2 }; }", "E_VALUE_LAYOUT"),
         ("struct Missing<A,B> { a:A; }\nfn main(){ let p = new Missing { a:2 }; }", "E_GENERIC_CLASS_DECL"),
+        ("class Ref { n:int32; }\nstruct Bad<T> { a:T; b:Ref; }\nfn main(){ let r = new Ref { n:1 }; let p = new Bad { a:2, b:r }; }", "E_GENERIC_CLASS_DECL"),
+        ("struct Bad<T> { a:T; b:[T; 2]; }\nfn main(){ let p = new Bad { a:2, b:[1,2] }; }", "E_GENERIC_CLASS_DECL"),
+        ("struct Bad<T> { a:T; b:[string; 2]; }\nfn main(){ let p = new Bad { a:2, b:[\"x\",\"y\"] }; }", "E_GENERIC_CLASS_DECL"),
+        ("struct Leaf { code:int32; }\nstruct Bad<T> { a:T; b:Leaf; }\nfn main(){ let p = new Bad { a:2, b:3 }; }", "E_GENERIC_CLASS_INFERENCE"),
+        ("struct Bad<T> { a:T; b:[int32; 2]; }\nfn main(){ let p = new Bad { a:2, b:[1] }; }", "E_FIXED_ARRAY_INIT"),
     ] {
         let errors = check(source).expect_err("expected rejection");
         assert!(errors.iter().any(|error| error.code.as_deref() == Some(code)
