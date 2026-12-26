@@ -31,7 +31,8 @@ use crate::hybrid::bytecode::{
     BUILTIN_SEQ_POP_I32, BUILTIN_SEQ_POP_I64, BUILTIN_SEQ_POP_REF, BUILTIN_SEQ_PUSH_BOOL,
     BUILTIN_SEQ_SUM_REMOVE_AT, BUILTIN_SEQ_SUM_ADD_RANGE, BUILTIN_SEQ_SUM_FILL,
     BUILTIN_SEQ_SUM_TRUNCATE, BUILTIN_SEQ_SUM_SWAP, BUILTIN_SEQ_SUM_REVERSE,
-    BUILTIN_SEQ_SUM_LAST,
+    BUILTIN_SEQ_SUM_LAST, BUILTIN_SEQ_SUM_INDEX_OF, BUILTIN_SEQ_SUM_COUNT_OF,
+    BUILTIN_SEQ_SUM_REMOVE_VALUE,
     BUILTIN_SEQ_PUSH_F64, BUILTIN_SEQ_PUSH_I32, BUILTIN_SEQ_PUSH_I64, BUILTIN_SEQ_PUSH_REF,
     BUILTIN_SEQ_SET_BOOL, BUILTIN_SEQ_SET_F64, BUILTIN_SEQ_SET_I32, BUILTIN_SEQ_SET_I64,
     BUILTIN_SEQ_SET_REF, BUILTIN_SET_ADD_REF, BUILTIN_SET_HAS_REF, BUILTIN_SET_NEW,
@@ -5551,6 +5552,46 @@ impl VmHost for HybridHost<'_> {
                     ))),
                 }.ok_or_else(|| VmError::Native("Last on an empty list".into()))?;
                 Ok(ret_value(handles, item))
+            }
+            BUILTIN_SEQ_SUM_INDEX_OF => {
+                let coll = ref_arg(handles, 0)?;
+                let needle = ref_arg(handles, 1)?;
+                let items = match &coll {
+                    HostValue::Array(items) | HostValue::List(items) => items,
+                    _ => return Err(VmError::Native(format!(
+                        "WBC builtin {builtin} arg 0: expected array/list"
+                    ))),
+                };
+                let found = items.borrow().iter().position(|v| values_equal(v, &needle));
+                Ok(BcValue::I32(found.map_or(-1, |index| index as i32)))
+            }
+            BUILTIN_SEQ_SUM_COUNT_OF => {
+                let coll = ref_arg(handles, 0)?;
+                let needle = ref_arg(handles, 1)?;
+                let items = match &coll {
+                    HostValue::Array(items) | HostValue::List(items) => items,
+                    _ => return Err(VmError::Native(format!(
+                        "WBC builtin {builtin} arg 0: expected array/list"
+                    ))),
+                };
+                let count = items.borrow().iter().filter(|v| values_equal(v, &needle)).count();
+                Ok(BcValue::I32(count as i32))
+            }
+            BUILTIN_SEQ_SUM_REMOVE_VALUE => {
+                let coll = ref_arg(handles, 0)?;
+                let needle = ref_arg(handles, 1)?;
+                let items = match &coll {
+                    HostValue::Array(items) | HostValue::List(items) => items,
+                    _ => return Err(VmError::Native(format!(
+                        "WBC builtin {builtin} arg 0: expected array/list"
+                    ))),
+                };
+                let mut items = items.borrow_mut();
+                let Some(index) = items.iter().position(|v| values_equal(v, &needle)) else {
+                    return Ok(BcValue::I64(0));
+                };
+                items.remove(index);
+                Ok(BcValue::I64(1))
             }
             BUILTIN_IO_READ_LINE => Ok(ret_str(
                 handles,

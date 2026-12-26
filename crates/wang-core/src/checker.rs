@@ -5100,11 +5100,10 @@ impl Checker {
         if let Type::Array(inner) | Type::List(inner) | Type::ReadOnlyList(inner) = &recv {
             if let Some(layout) = inner.direct_inline_sum().filter(|layout| layout.has_owned_payload()) {
                 if matches!(name,
-                    "Contains" | "IndexOf" | "CountOf" | "RemoveValue"
-                    | "Where" | "Map" | "Any" | "All" | "Count" | "First")
+                    "Where" | "Map" | "Any" | "All" | "Count" | "First")
                 {
                     self.reject_sum(module, span, layout,
-                        "List operations that need element equality or callbacks");
+                        "List callbacks over owned Option/Result elements");
                     for arg in args {
                         self.check_expr(arg, None);
                     }

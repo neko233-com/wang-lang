@@ -5892,10 +5892,12 @@ impl<'a> AotCompiler<'a> {
         let vals = self.eval_args(builder, state, args)?;
         self.emit_fail_loc(builder, state)?;
         let zero = builder.ins().iconst(types::I64, 0);
-        let owned_drop = match recv_ty {
-            Type::Array(t) | Type::List(t) | Type::ReadOnlyList(t) => owned_sum_drop(t),
+        let owned_element = match recv_ty {
+            Type::Array(t) | Type::List(t) | Type::ReadOnlyList(t) => Some(t.as_ref()),
             _ => None,
         };
+        let owned_drop = owned_element.and_then(owned_sum_drop);
+        let owned_layout = owned_element.and_then(|t| t.direct_inline_sum());
         match name {
             "Join" if matches!(recv_ty, Type::Array(t) | Type::List(t) | Type::ReadOnlyList(t) if **t == Type::Str) => self
                 .call_runtime(builder, self.runtime.list_join, &[receiver, vals[0]])
@@ -5977,6 +5979,33 @@ impl<'a> AotCompiler<'a> {
                     Type::Array(t) | Type::List(t) | Type::ReadOnlyList(t) => (**t).clone(),
                     other => return Err(format!("AOT invalid sequence receiver `{other}`")),
                 };
+                if let (Some(drop), Some(layout)) = (owned_drop, owned_layout) {
+                    let index = self.emit_owned_sum_set_index(builder, receiver, vals[0], layout)?;
+                    if name == "IndexOf" {
+                        return Ok(index);
+                    }
+                    if name == "CountOf" {
+                        return self.emit_owned_sum_count(builder, receiver, vals[0], layout);
+                    }
+                    let present = builder.ins().icmp_imm_s(IntCC::SignedGreaterThanOrEqual, index, 0);
+                    let found = builder.create_block();
+                    let absent = builder.create_block();
+                    let done = builder.create_block();
+                    builder.append_block_param(done, types::I64);
+                    builder.ins().brif(present, found, &[], absent, &[]);
+                    builder.switch_to_block(found);
+                    let removed = self
+                        .call_runtime(builder, self.runtime.list_remove, &[receiver, index])
+                        .ok_or("AOT list_remove returned no slot")?;
+                    self.own(builder, drop, removed, None);
+                    let yes = builder.ins().iconst(types::I64, 1);
+                    builder.ins().jump(done, &[BlockArg::Value(yes)]);
+                    builder.switch_to_block(absent);
+                    let no = builder.ins().iconst(types::I64, 0);
+                    builder.ins().jump(done, &[BlockArg::Value(no)]);
+                    builder.switch_to_block(done);
+                    return Ok(builder.block_params(done)[0]);
+                }
                 // The runtime compares slots: numbers by value, strings by bytes,
                 // everything else by identity. Classes and records would need field
                 // comparison that the VM has and this backend does not, so refuse
@@ -6044,6 +6073,11 @@ impl<'a> AotCompiler<'a> {
             }
             "Contains" => {
                 let ty = self.expr_type(args[0].id)?;
+                if let Some(layout) = owned_layout.filter(|_| owned_drop.is_some()) {
+                    let index = self.emit_owned_sum_set_index(builder, receiver, vals[0], layout)?;
+                    let found = builder.ins().icmp_imm_s(IntCC::SignedGreaterThanOrEqual, index, 0);
+                    return Ok(builder.ins().uextend(types::I64, found));
+                }
                 if is_win64_msvc(self.module.isa().triple()) {
                     let element = match recv_ty {
                         Type::Array(t) | Type::List(t) | Type::ReadOnlyList(t) => Some(t.as_ref()),
@@ -6502,6 +6536,41 @@ fn map_method(
         builder.switch_to_block(done);
         Ok(builder.block_params(done)[0])
     }
+
+    fn emit_owned_sum_count(
+        &mut self,
+        builder: &mut FunctionBuilder,
+        receiver: Value,
+        value: Value,
+        layout: wang_core::types::InlineSum,
+    ) -> Result<Value, String> {
+        let len = self.call_runtime(builder, self.runtime.list_len, &[receiver])
+            .ok_or("AOT list_len returned no length")?;
+        let header = builder.create_block();
+        let body = builder.create_block();
+        let done = builder.create_block();
+        builder.append_block_param(header, types::I64);
+        builder.append_block_param(header, types::I64);
+        builder.append_block_param(done, types::I64);
+        let zero = builder.ins().iconst(types::I64, 0);
+        builder.ins().jump(header, &[BlockArg::Value(zero), BlockArg::Value(zero)]);
+        builder.switch_to_block(header);
+        let index = builder.block_params(header)[0];
+        let count = builder.block_params(header)[1];
+        let end = builder.ins().icmp(IntCC::SignedGreaterThanOrEqual, index, len);
+        builder.ins().brif(end, done, &[BlockArg::Value(count)], body, &[]);
+        builder.switch_to_block(body);
+        let slot = self.call_runtime(builder, self.runtime.list_get, &[receiver, index])
+            .ok_or("AOT list_get returned no slot")?;
+        let equal = self.owned_sum_equal(builder, layout, slot, value)?;
+        let increment = builder.ins().uextend(types::I64, equal);
+        let next_count = builder.ins().iadd(count, increment);
+        let next = builder.ins().iadd_imm_s(index, 1);
+        builder.ins().jump(header, &[BlockArg::Value(next), BlockArg::Value(next_count)]);
+        builder.switch_to_block(done);
+        Ok(builder.block_params(done)[0])
+    }
+
     fn queue_method(
         &mut self,
         builder: &mut FunctionBuilder,

@@ -730,6 +730,9 @@ pub const BUILTIN_SEQ_SUM_TRUNCATE: u32 = 588;
 pub const BUILTIN_SEQ_SUM_SWAP: u32 = 589;
 pub const BUILTIN_SEQ_SUM_REVERSE: u32 = 590;
 pub const BUILTIN_SEQ_SUM_LAST: u32 = 591;
+pub const BUILTIN_SEQ_SUM_INDEX_OF: u32 = 592;
+pub const BUILTIN_SEQ_SUM_COUNT_OF: u32 = 593;
+pub const BUILTIN_SEQ_SUM_REMOVE_VALUE: u32 = 594;
 
 const TYPED_ELEM_REGS: &[RegType] = &[
     RegType::Ref,
@@ -1096,6 +1099,8 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_SEQ_SUM_TRUNCATE => BuiltinSig { params: R_I32, ret: I64 },
         BUILTIN_SEQ_SUM_SWAP => BuiltinSig { params: R_I32_I32, ret: I64 },
         BUILTIN_SEQ_SUM_REVERSE => BuiltinSig { params: R1, ret: I64 },
+        BUILTIN_SEQ_SUM_INDEX_OF | BUILTIN_SEQ_SUM_COUNT_OF => BuiltinSig { params: R2, ret: I32 },
+        BUILTIN_SEQ_SUM_REMOVE_VALUE => BuiltinSig { params: R2, ret: I64 },
         BUILTIN_I32_TO_STRING => BuiltinSig { params: &[I32], ret: R },
         BUILTIN_I64_TO_STRING => BuiltinSig { params: &[I64], ret: R },
         BUILTIN_U32_TO_STRING => BuiltinSig { params: &[I32], ret: R },

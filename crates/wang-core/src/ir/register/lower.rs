@@ -14,7 +14,8 @@ use crate::hybrid::bytecode::{
     BUILTIN_SEQ_INSERT_REF, BUILTIN_SEQ_IS_EMPTY, BUILTIN_SEQ_JOIN_REF,
     BUILTIN_SEQ_SUM_REMOVE_AT, BUILTIN_SEQ_SUM_ADD_RANGE, BUILTIN_SEQ_SUM_FILL,
     BUILTIN_SEQ_SUM_TRUNCATE, BUILTIN_SEQ_SUM_SWAP, BUILTIN_SEQ_SUM_REVERSE,
-    BUILTIN_SEQ_SUM_LAST,
+    BUILTIN_SEQ_SUM_LAST, BUILTIN_SEQ_SUM_INDEX_OF, BUILTIN_SEQ_SUM_COUNT_OF,
+    BUILTIN_SEQ_SUM_REMOVE_VALUE,
     BUILTIN_SEQ_POP_BOOL, BUILTIN_SEQ_POP_F64, BUILTIN_SEQ_POP_I32, BUILTIN_SEQ_POP_I64,
     BUILTIN_SEQ_POP_REF, BUILTIN_SEQ_PUSH_BOOL, BUILTIN_SEQ_PUSH_F64, BUILTIN_SEQ_PUSH_I32,
     BUILTIN_SEQ_PUSH_I64, BUILTIN_SEQ_PUSH_REF, BUILTIN_SEQ_SET_BOOL, BUILTIN_SEQ_SET_F64,
@@ -5534,6 +5535,28 @@ impl Lower<'_> {
                                     vec![r, v],
                                     Kind::Bool,
                                     expr.span,
+                                );
+                            }
+                            "IndexOf" | "CountOf" if call_args.len() == 1
+                                && matches!(ops, ElemOps::InlineSum) => {
+                                let r = self.expr(receiver)?;
+                                let v = self.expr(&call_args[0])?;
+                                let builtin = if name == "IndexOf" {
+                                    BUILTIN_SEQ_SUM_INDEX_OF
+                                } else {
+                                    BUILTIN_SEQ_SUM_COUNT_OF
+                                };
+                                return self.emit_builtin_result(
+                                    dst, kind, builtin, vec![r, v], i32_kind, expr.span,
+                                );
+                            }
+                            "RemoveValue" if call_args.len() == 1
+                                && matches!(ops, ElemOps::InlineSum) => {
+                                let r = self.expr(receiver)?;
+                                let v = self.expr(&call_args[0])?;
+                                return self.emit_builtin_result(
+                                    dst, kind, BUILTIN_SEQ_SUM_REMOVE_VALUE,
+                                    vec![r, v], Kind::Bool, expr.span,
                                 );
                             }
                             "Clear" if call_args.is_empty() => {

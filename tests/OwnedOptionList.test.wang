@@ -67,6 +67,47 @@ fn owned_result_lists_preserve_tag_and_payload() {
     AssertEq(Option.UnwrapOr(bytes_list.Get(2), b"x").AsString(), "data");
 }
 
+@Test
+fn owned_list_structural_membership_operations() {
+    let items: List<Option<string>> = List.New();
+    items.Push(Option.Some("alpha"));
+    items.Push(Option.None());
+    items.Push(Option.Some("alpha"));
+    items.Push(Option.Some(""));
+    Assert(items.Contains(Option.Some("alpha")));
+    Assert(items.Contains(Option.None()));
+    Assert(items.Contains(Option.Some("")));
+    Assert(!items.Contains(Option.Some("beta")));
+    AssertEq(items.IndexOf(Option.Some("alpha")), 0);
+    AssertEq(items.IndexOf(Option.None()), 1);
+    AssertEq(items.IndexOf(Option.Some("beta")), -1);
+    AssertEq(items.CountOf(Option.Some("alpha")), 2);
+    AssertEq(items.CountOf(Option.None()), 1);
+    AssertEq(items.CountOf(Option.Some("beta")), 0);
+    let saved = items.Get(0);
+    Assert(items.RemoveValue(Option.None()));
+    Assert(!items.RemoveValue(Option.None()));
+    AssertEq(items.Len(), 3);
+    AssertEq(Option.UnwrapOr(saved, "x"), "alpha");
+    Assert(items.RemoveValue(Option.Some("alpha")));
+    AssertEq(items.IndexOf(Option.Some("alpha")), 0);
+    AssertEq(items.CountOf(Option.Some("alpha")), 1);
+    AssertEq(items.Len(), 2);
+
+    let results: List<Result<string, int32>> = List.New();
+    results.Push(Result.Ok("ready"));
+    results.Push(Result.Error(7));
+    results.Push(Result.Ok("ready"));
+    Assert(results.Contains(Result.Ok("ready")));
+    Assert(results.Contains(Result.Error(7)));
+    Assert(!results.Contains(Result.Error(8)));
+    AssertEq(results.IndexOf(Result.Error(7)), 1);
+    AssertEq(results.CountOf(Result.Ok("ready")), 2);
+    Assert(results.RemoveValue(Result.Error(7)));
+    AssertEq(results.Len(), 2);
+    AssertEq(results.IndexOf(Result.Error(7)), -1);
+}
+
 class Bag {
     items: List<Option<string>>;
 }
@@ -128,6 +169,7 @@ fn owned_list_class_field_and_global_share_references() {
 }
 
 fn main() {
+    owned_list_structural_membership_operations();
     owned_option_list_push_get_set_pop_and_clear();
     owned_result_lists_preserve_tag_and_payload();
     owned_list_mutation_operations_preserve_slots();

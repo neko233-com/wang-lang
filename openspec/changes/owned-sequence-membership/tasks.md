@@ -1,0 +1,4 @@
+- [x] Open structural Contains/IndexOf/CountOf/RemoveValue for owned sequences in checker and keep Linq callbacks rejected.
+- [x] Add WBC hosted bulk builtins with values_equal behavior.
+- [x] Add AOT structural scan/count/remove-release lowering.
+- [x] Extend VM/WBC/native parity and rejection tests; sync docs, changelog, records and verification.
