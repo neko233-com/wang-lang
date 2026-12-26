@@ -96,7 +96,6 @@ fn readonly_pairs_reject_mismatched_getter_slots_before_equal_types_can_hide_the
     for members in [
         "readonly x:A; readonly y:A;",
         "readonly x:A; readonly x:B;",
-        "readonly x:A; y:B;",
         "readonly x:A; readonly y:[B];",
         "readonly x:A; readonly y:B; fn a()->A{return self.x;} fn b()->A{return self.x;}",
         "readonly x:A; readonly y:B; fn a()->A{return self.x;} fn a()->B{return self.y;}",

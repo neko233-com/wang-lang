@@ -106,7 +106,7 @@ fn erased_class_mismatch_and_other_unsupported_paths_do_not_execute() {
     vm.load(annotated, false).unwrap();
     assert_eq!(vm.run().unwrap(), 0);
     assert_eq!(vm.host().take_out(), "7\n");
-    rejects("class Bad<T> { value:T; } fn main() { let h = new Bad { value:1 }; }", "E_GENERIC_CLASS_DECL");
+    assert!(check("class Mutable<T> { value:T; } fn main() { let h = new Mutable { value:1 }; h.value = 2; }").is_ok());
     assert!(check("enum Clash { A } class Clash<T> { readonly value:T; }").is_err());
     rejects("class Bad<T> { readonly value:T; fn get()->T { return 7; } } fn main() { let h = new Bad { value:1 }; }", "E_GENERIC_CLASS_DECL");
 }

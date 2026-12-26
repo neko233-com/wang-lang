@@ -1,0 +1,4 @@
+- [x] Accept readonly and mutable fields in inferred generic class templates while preserving layout and getter rules.
+- [x] Preserve concrete field types for mutable assignments and reject readonly/mismatched writes.
+- [x] Add VM/WBC/native parity and rejection tests for mutable generic fields.
+- [x] Sync docs, language reference, foundation scope, changelog, records and verification.

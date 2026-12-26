@@ -51,6 +51,7 @@ enum ClassFieldKind {
 struct ClassField {
     name: String,
     kind: ClassFieldKind,
+    readonly: bool,
     getter: Option<FnDecl>,
 }
 
@@ -79,12 +80,12 @@ fn prove_template(decl: &StructDecl) -> Option<ClassTemplate> {
     let mut fields: Vec<ClassField> = Vec::with_capacity(arity);
     for field in &decl.fields {
         let kind = field_kind(&field.ty, &decl.type_params)?;
-        if !field.readonly || !field.annotations.is_empty()
+        if !field.annotations.is_empty()
             || fields.iter().any(|prior| prior.name == field.name)
         {
             return None;
         }
-        fields.push(ClassField { name: field.name.clone(), kind, getter: None });
+        fields.push(ClassField { name: field.name.clone(), kind, readonly: field.readonly, getter: None });
     }
     if !(0..arity).all(|ordinal| fields.iter().any(|field| field.kind == ClassFieldKind::Param(ordinal))) {
         return None;
@@ -190,7 +191,9 @@ impl Checker {
             },
             Vec::new(),
         )).collect();
-        def.readonly_fields = template.fields.iter().map(|field| field.name.clone()).collect();
+        def.readonly_fields = template.fields.iter()
+            .filter(|field| field.readonly)
+            .map(|field| field.name.clone()).collect();
         self.class_specialization.templates.insert(key.to_owned(), template);
     }
 
@@ -330,7 +333,7 @@ impl Checker {
         }
         let Some(template) = self.class_specialization.templates.get(key).cloned() else {
             self.error_code(self.current_module, whole.span, "E_GENERIC_CLASS_DECL",
-                "generic class inference requires one or two distinct parameters and one or more readonly fields using every parameter, each with at most one direct getter");
+                "generic class inference requires one or two distinct parameters and one or more fields using every parameter, each with at most one direct getter");
             return Type::Error;
         };
         if fields.len() != template.fields.len() {
