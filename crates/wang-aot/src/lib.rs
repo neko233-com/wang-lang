@@ -3184,11 +3184,11 @@ impl<'a> AotCompiler<'a> {
                 let address = self.global_address(builder, &format!("m{module}::{name}"))?;
                 let target_ct = self.register_type(&store.ty)?.ok_or("AOT void global")?;
                 if let Some(drop) = drop_op(&store.ty) {
-                    let previous = builder.ins().load(types::I64, MemFlagsData::trusted(), address, 0);
-                    self.own(builder, drop, previous, None);
                     let raw = self.assignment_value(builder, state, store)?;
                     let value = self.own_result(builder, &store.rhs, raw, drop)?;
                     let value = self.coerce(builder, value, target_ct);
+                    let previous = builder.ins().load(types::I64, MemFlagsData::trusted(), address, 0);
+                    self.own(builder, drop, previous, None);
                     builder.ins().store(MemFlagsData::trusted(), value, address, 0);
                 } else {
                     let value = self.assignment_value(builder, state, store)?;
@@ -4348,11 +4348,15 @@ impl<'a> AotCompiler<'a> {
             .unwrap_or(obj);
         for field in plan.initializers() {
             let field = field?;
-            let value = self.expr(builder, state, field.expression)?;
+            let mut value = self.expr(builder, state, field.expression)?;
             let ty = self.expr_type(field.expression.id)?;
             Self::check_class_slot(field.ty, Some(builder.func.dfg.value_type(value)))?;
             if field.ty.direct_inline_sum().is_some() && &ty != field.ty {
                 return Err("AOT explicit class field initializer has a different Option layout".into());
+            }
+            if field.ty.direct_inline_sum().is_some_and(|layout| layout.has_owned_payload()) {
+                let op = drop_op(field.ty).ok_or("AOT owned class field lacks drop operation")?;
+                value = self.own_result(builder, field.expression, value, op)?;
             }
             let slot = self.slot_from_value(builder, value, &ty);
             let index = builder.ins().iconst(types::I64, field.index as i64);

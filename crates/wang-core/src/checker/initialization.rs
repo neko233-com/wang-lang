@@ -27,6 +27,11 @@ use crate::types::Type;
 use super::{CheckedProject, FnDef, GlobalDef, Res, StructDef};
 
 pub(super) fn requires_initializer(ty: &Type) -> bool {
+    if let Type::InlineSum(layout) = ty {
+        if layout.has_owned_payload() {
+            return true;
+        }
+    }
     matches!(
         ty,
         // An erased slot has no initial value of its own. This is not recursive:

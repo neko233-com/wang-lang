@@ -1,0 +1,4 @@
+- [x] Admit owned Option/Result layouts for ordinary class fields and non-hot module globals with explicit initializer requirement.
+- [x] Preserve ownership across AOT constructor field copies, field writes/self-assignment, global writes/self-assignment and WBC global metadata.
+- [x] Add VM/native/WBC parity fixture and Rust boundary tests for reflection/hot/container rejection.
+- [x] Sync language reference, capability scopes, CHANGELOG and change records.

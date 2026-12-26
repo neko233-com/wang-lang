@@ -82,7 +82,7 @@ fn late_bound_and_erased_reflection_cannot_change_a_checked_option_cell() {
         ("erased", vec![cell.clone()]),
     ] {
         let problems = vm.run_function(0, name, arguments).unwrap_err();
-        assert!(problems.iter().any(|problem| problem.message.contains("cannot write explicit Option field")),
+        assert!(problems.iter().any(|problem| problem.message.contains("cannot write explicit Option/Result field")),
             "{name}: {problems:?}");
         assert!(matches!(vm.run_function(0, "verify", vec![cell.clone()]).unwrap(), Value::Int(1)));
     }

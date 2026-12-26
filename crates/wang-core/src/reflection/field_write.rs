@@ -25,7 +25,7 @@ pub struct FieldWrite<'a> {
 
 impl<'a> FieldWrite<'a> {
     pub fn explicit_only_error(field: &str) -> String {
-        format!("Reflect.FieldSet cannot write explicit Option field `{field}`; use a typed field assignment")
+        format!("Reflect.FieldSet cannot write explicit Option/Result field `{field}`; use a typed field assignment")
     }
 
     pub fn resolve(definition: &'a StructDef, name: &str) -> Option<Self> {

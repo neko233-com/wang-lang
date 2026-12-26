@@ -42,7 +42,7 @@ pub const CONTRACTS: &[Contract] = &[
         id: "nullability",
         priority: "P0",
         status: "signed",
-        scope: "默认非空；内联标量 Option 有穷尽匹配、合法解包与命名函数回调组合子 IsSome/IsNone/UnwrapOr/Map/AndThen/OrElse/Filter/OkOr（VM/WBC/native AOT 对拍，tests/OptionCombinators.test.wang 8/8）；Option<string>/Option<bytes> owned 载荷支持局部/参数/返回值构造、匹配、IsSome/IsNone/UnwrapOr、owned Map/AndThen/OrElse/Filter（具名同步回调，tests/OptionOwnedPayloads.test.wang 2/2、wbc_option_owned 1/1）；读取前所有入边须确定初始化，分支漏赋、零次循环、未完成构造在检查期拒绝；字段/全局/容器/异步/任务/FFI、owned 整值结构比较已支持（VM/WBC/AOT），匿名闭包回调仍未开放。"
+        scope: "默认非空；内联标量 Option 有穷尽匹配、合法解包与命名函数回调组合子 IsSome/IsNone/UnwrapOr/Map/AndThen/OrElse/Filter/OkOr（VM/WBC/native AOT 对拍，tests/OptionCombinators.test.wang 8/8）；Option<string>/Option<bytes> owned 载荷支持局部/参数/返回值构造、匹配、IsSome/IsNone/UnwrapOr、owned Map/AndThen/OrElse/Filter（具名同步回调，tests/OptionOwnedPayloads.test.wang 2/2、wbc_option_owned 1/1）；读取前所有入边须确定初始化，分支漏赋、零次循环、未完成构造在检查期拒绝；普通非泛型类字段与非热全局 owned Option/Result 支持（含复制/覆写/自赋值与反射/热全局拒绝，tests/OwnedStorageFieldsGlobals.test.wang 2/2、wbc_owned_storage 1/1、owned_storage 2/2）；容器/擦除/异步/任务/FFI、owned 整值结构比较已支持（VM/WBC/AOT），匿名闭包回调仍未开放。"
     },
     Contract {
         id: "errors",

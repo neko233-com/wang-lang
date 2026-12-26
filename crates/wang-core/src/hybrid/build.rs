@@ -296,6 +296,7 @@ fn global_reg_code(ty: &Type) -> Option<u8> {
         | Type::ReadOnlySet(_)
         | Type::Queue(_)
         | Type::Json => 3,
+        Type::InlineSum(layout) if layout.has_owned_payload() => 3,
         _ => return None,
     })
 }

@@ -1,0 +1,126 @@
+// owned Option<string/bytes> / Result<string/bytes, ...> class fields and module globals.
+
+class Boxed {
+    text: Option<string>;
+    data: Option<bytes>;
+    ok: Result<string, int32>;
+    err: Result<int32, string>;
+
+    fn text_or(fallback: string) -> string {
+        return Option.UnwrapOr(self.text, fallback);
+    }
+
+    fn error_or(fallback: string) -> string {
+        return Result.ErrorOr(self.err, fallback);
+    }
+}
+
+var global_text: Option<string> = Option.Some("global");
+var global_bytes: Option<bytes> = Option.None();
+var global_result: Result<string, int32> = Result.Ok("ready");
+var global_error: Result<int32, string> = Result.Error("bad");
+
+@Test
+fn owned_class_fields_preserve_copy_replace_and_self_assignment() {
+    let source_text: Option<string> = Option.Some("borrowed");
+    let source_bytes: Option<bytes> = Option.Some(b"xy");
+    let source_ok: Result<string, int32> = Result.Ok("ok");
+    let source_err: Result<int32, string> = Result.Error("oops");
+    let box = new Boxed {
+        text: source_text,
+        data: source_bytes,
+        ok: source_ok,
+        err: source_err,
+    };
+    Assert(Option.IsSome(box.text));
+    AssertEq(Option.UnwrapOr(box.text, "none"), "borrowed");
+    AssertEq(box.text_or("none"), "borrowed");
+    AssertEq(Option.UnwrapOr(box.data, b"z").AsString(), "xy");
+    AssertEq(Option.UnwrapOr(Result.ToOption(box.ok), "none"), "ok");
+    AssertEq(Result.ErrorOr(box.err, "none"), "oops");
+    AssertEq(box.error_or("none"), "oops");
+
+    let saved = box.text;
+    let saved_bytes = box.data;
+    let saved_ok = box.ok;
+    box.text = Option.Some("");
+    Assert(Option.IsSome(saved));
+    Assert(Option.IsSome(box.text));
+    AssertEq(Option.UnwrapOr(saved, "x"), "borrowed");
+    AssertEq(Option.UnwrapOr(box.text, "x"), "");
+    box.text = Option.None();
+    Assert(Option.IsNone(box.text));
+    AssertEq(Option.UnwrapOr(saved, "x"), "borrowed");
+    AssertEq(box.text_or("empty"), "empty");
+
+    // Field writes evaluate/copy the right-hand side before releasing the old slot.
+    box.ok = box.ok;
+    AssertEq(Option.UnwrapOr(Result.ToOption(box.ok), "none"), "ok");
+    box.ok = box.ok;
+    AssertEq(Option.UnwrapOr(Result.ToOption(saved_ok), "none"), "ok");
+    box.ok = Result.Error(5);
+    Assert(Result.IsErr(box.ok));
+    AssertEq(Result.ErrorOr(box.ok, 0), 5);
+    AssertEq(Option.UnwrapOr(Result.ToOption(saved_ok), "none"), "ok");
+
+    box.err = Result.Ok(9);
+    Assert(Result.IsOk(box.err));
+    AssertEq(Result.UnwrapOr(box.err, 0), 9);
+    AssertEq(box.error_or("none"), "none");
+    box.err = box.err;
+    Assert(Result.IsOk(box.err));
+    AssertEq(Result.UnwrapOr(box.err, 0), 9);
+
+    box.data = Option.Some(b"");
+    Assert(Option.IsSome(box.data));
+    AssertEq(Option.UnwrapOr(box.data, b"z").Len(), 0);
+    AssertEq(Option.UnwrapOr(saved_bytes, b"z").AsString(), "xy");
+    box.data = Option.None();
+    Assert(Option.IsNone(box.data));
+
+    // A class reference alias observes the same owned field slots.
+    let alias = box;
+    box.text = Option.Some("alias");
+    AssertEq(alias.text_or("none"), "alias");
+}
+
+@Test
+fn owned_globals_initialize_copy_and_reassign() {
+    Assert(Option.IsSome(global_text));
+    AssertEq(Option.UnwrapOr(global_text, "none"), "global");
+    Assert(Option.IsNone(global_bytes));
+    AssertEq(Option.UnwrapOr(Result.ToOption(global_result), "none"), "ready");
+    AssertEq(Result.ErrorOr(global_error, "none"), "bad");
+
+    let saved = global_text;
+    global_text = Option.Some("next");
+    AssertEq(Option.UnwrapOr(saved, "none"), "global");
+    AssertEq(Option.UnwrapOr(global_text, "none"), "next");
+    global_text = global_text;
+    AssertEq(Option.UnwrapOr(global_text, "none"), "next");
+    global_text = Option.Some("");
+    Assert(Option.IsSome(global_text));
+    AssertEq(Option.UnwrapOr(global_text, "none"), "");
+    global_text = Option.None();
+    Assert(Option.IsNone(global_text));
+
+    global_bytes = Option.Some(b"bytes");
+    AssertEq(Option.UnwrapOr(global_bytes, b"").AsString(), "bytes");
+    global_bytes = global_bytes;
+    AssertEq(Option.UnwrapOr(global_bytes, b"").AsString(), "bytes");
+
+    global_result = Result.Error(7);
+    Assert(Result.IsErr(global_result));
+    AssertEq(Result.ErrorOr(global_result, 0), 7);
+    global_result = global_result;
+    Assert(Result.IsErr(global_result));
+    global_error = Result.Ok(42);
+    Assert(Result.IsOk(global_error));
+    AssertEq(Result.UnwrapOr(global_error, 0), 42);
+}
+
+fn main() {
+    owned_class_fields_preserve_copy_replace_and_self_assignment();
+    owned_globals_initialize_copy_and_reassign();
+    Io.Println("owned fields and globals passed");
+}

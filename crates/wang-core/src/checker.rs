@@ -2104,6 +2104,19 @@ impl Checker {
         if decl.hot && !decl.mutable {
             self.error(module, decl.span, "`hot` globals must be mutable");
         }
+        if decl.hot {
+            if let Some(layout) = declared.as_ref().and_then(Type::direct_inline_sum)
+                .filter(|layout| layout.has_owned_payload())
+            {
+                let code = if matches!(layout, crate::types::InlineSum::Result(..)) {
+                    "E_RESULT_CONTEXT"
+                } else {
+                    "E_OPTION_CONTEXT"
+                };
+                self.error_code(module, decl.span, code,
+                    "hot globals cannot store owned Option/Result payloads; use a local, class field or non-hot global");
+            }
+        }
         if declared.is_none() && decl.init.is_none() {
             self.error(
                 module,
@@ -2172,8 +2185,10 @@ impl Checker {
             {
                 self.error(g.module, g.span, "globals cannot contain a value struct");
             }
-            if let Some(family) = ty.inline_sum().or_else(|| g.ty.inline_sum()) {
-                self.reject_sum(g.module, g.span, family, "global storage");
+            for family in [ty.inline_sum(), g.ty.inline_sum()].into_iter().flatten() {
+                if !family.has_owned_payload() {
+                    self.reject_sum(g.module, g.span, family, "global storage");
+                }
             }
             if ty.contains_simd128() || g.ty.contains_simd128() {
                 self.error(g.module, g.span, "globals cannot contain SIMD vectors (`int32x4` or `float32x4`)");
@@ -3352,7 +3367,7 @@ impl Checker {
             return Type::Error;
         }
         if let Some(family) = actual.inline_sum() {
-            let context = if self.in_global_init { Some("global initializers") }
+            let context = if self.in_global_init && !family.has_owned_payload() { Some("global initializers") }
                 else if self.async_depth > 0 { Some("async functions") }
                 else if actual.direct_inline_sum().is_none() && self.allow_result_fn_ref == 0 { Some("inferred containers or function values") }
                 else if !self.generic_params.is_empty()

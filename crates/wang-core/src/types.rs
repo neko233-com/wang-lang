@@ -320,7 +320,7 @@ impl InlineSum {
     pub const fn is_explicit_class_field(self) -> bool {
         matches!(self, Self::Option(
             SumPayload::Bool | SumPayload::Signed(SumWidth::W32) | SumPayload::Unsigned(SumWidth::W32)
-        ))
+        )) || self.has_owned_payload()
     }
 
     pub const fn owns_rc(self) -> bool { matches!(self, Self::RcOptionI64) }
