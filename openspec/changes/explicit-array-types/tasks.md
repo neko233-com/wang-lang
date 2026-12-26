@@ -1,0 +1,4 @@
+- [x] Add explicit `Array<T>` type resolution and shared array element checks.
+- [x] Allow owned Option/Result elements in explicit dynamic array type positions.
+- [x] Add VM/native/WBC and checker positive/rejection tests.
+- [x] Update language reference, Foundation scopes, changelog, records, and verification.

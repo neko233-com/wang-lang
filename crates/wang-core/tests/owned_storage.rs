@@ -40,7 +40,7 @@ fn owned_storage_closes_reflection_hot_and_container_boundaries() {
             "E_OPTION_CONTEXT",
         ),
         (
-            "fn f(xs: Array<Option<string>>) {}\nfn main() {}",
+            "fn f(xs: Array<Option<int32>>) {}\nfn main() {}",
             "E_OPTION_CONTEXT",
         ),
         (
@@ -90,5 +90,5 @@ fn owned_storage_closes_reflection_hot_and_container_boundaries() {
         );
     }
     check("fn seed() -> Option<string> { return Option.Some(\"g\"); }\nvar g: Option<string> = seed();\nfn main() {}").unwrap();
-    check("fn f(xs: List<Option<string>>, ys: List<Result<string, int32>>, q: Queue<Result<string, int32>>, m: Map<string, Option<bytes>>, s: Set<Option<string>>) {\n    let snapshot = m.Values();\n    let set_snapshot = s.Values();\n    let array = [Option.Some(\"x\"), Option.None()];\n    xs.Contains(Option.None());\n    xs.IndexOf(Option.None());\n    xs.CountOf(Option.None());\n    xs.RemoveValue(Option.None());\n    ys.Contains(Result.Error(1));\n}\nfn main() {}").unwrap();
+    check("fn f(xs: List<Option<string>>, ys: List<Result<string, int32>>, q: Queue<Result<string, int32>>, m: Map<string, Option<bytes>>, s: Set<Option<string>>, a: Array<Option<string>>) {\n    let snapshot = m.Values();\n    let set_snapshot = s.Values();\n    let array = [Option.Some(\"x\"), Option.None()];\n    xs.Contains(Option.None());\n    xs.IndexOf(Option.None());\n    xs.CountOf(Option.None());\n    xs.RemoveValue(Option.None());\n    ys.Contains(Result.Error(1));\n}\nfn main() {}").unwrap();
 }

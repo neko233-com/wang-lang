@@ -1,0 +1,59 @@
+// Explicit Array<T> and [T] spellings for dynamic arrays, including owned elements.
+
+class Bag {
+    items: Array<Option<string>>;
+}
+
+var saved: Array<Option<string>> = [Option.Some("g"), Option.None()];
+
+fn total(xs: Array<int32>) -> int32 {
+    var sum = 0;
+    for i in 0..xs.Len() {
+        sum += xs[i];
+    }
+    return sum;
+}
+
+fn append(xs: Array<Option<string>>) -> Array<Option<string>> {
+    xs.Push(Option.Some("tail"));
+    return xs;
+}
+
+@Test
+fn explicit_and_bracket_arrays_share_behavior() {
+    let numbers: Array<int32> = [1, 2, 3];
+    AssertEq(total(numbers), 6);
+    let ones: [int32] = [4, 5];
+    AssertEq(total(ones), 9);
+    let empty: Array<int32> = [0];
+    empty[0] = 7;
+    AssertEq(total(empty), 7);
+
+    let owned: Array<Option<string>> = [Option.Some("a"), Option.None()];
+    let more = append(owned);
+    AssertEq(more.Len(), 3);
+    AssertEq(Option.UnwrapOr(more[0], "x"), "a");
+    Assert(Option.IsNone(more[1]));
+    AssertEq(Option.UnwrapOr(more[2], "x"), "tail");
+
+    let bracket: [Option<string>] = [Option.Some("b"), Option.None()];
+    bracket[1] = Option.Some("c");
+    AssertEq(Option.UnwrapOr(bracket[0], "x"), "b");
+    AssertEq(Option.UnwrapOr(bracket[1], "x"), "c");
+
+    let results: Array<Result<string, int32>> = [Result.Ok("ok"), Result.Error(4)];
+    AssertEq(Result.ErrorOr(results[0], 0), 0);
+    AssertEq(Result.ErrorOr(results[1], 0), 4);
+
+    let box = new Bag { items: [Option.Some("boxed"), Option.None()] };
+    AssertEq(Option.UnwrapOr(box.items[0], "x"), "boxed");
+    AssertEq(Option.UnwrapOr(saved[0], "x"), "g");
+    saved = [Option.Some("h")];
+    AssertEq(saved.Len(), 1);
+    AssertEq(Option.UnwrapOr(saved[0], "x"), "h");
+}
+
+fn main() {
+    explicit_and_bracket_arrays_share_behavior();
+    Io.Println("explicit arrays passed");
+}

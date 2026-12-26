@@ -2540,6 +2540,29 @@ impl Checker {
         }
     }
 
+    fn array_type(&mut self, module: usize, span: Span, inner_ty: Type) -> Type {
+        if inner_ty.owns_rc_handle() {
+            self.error_code(module, span, "E_OPTION_CONTEXT",
+                "a fixed array stores inline scalar slots without retain/release on overwrite; \
+                 keep an optional strong reference in a List, class field or global instead");
+            return Type::Error;
+        }
+        if let Some(layout) = inner_ty.inline_sum() {
+            if !layout.has_owned_payload() {
+                return self.reject_sum(module, span, layout, "arrays");
+            }
+        }
+        if self.is_record(&inner_ty) {
+            self.error(module, span, "arrays cannot contain a value struct");
+            return Type::Error;
+        }
+        if inner_ty.contains_simd128() {
+            self.error(module, span, "arrays cannot contain SIMD vectors (`int32x4` or `float32x4`)");
+            return Type::Error;
+        }
+        Type::Array(Box::new(inner_ty))
+    }
+
     fn resolve_type_inner(&mut self, tr: &TypeRef, module: usize) -> Type {
         match &tr.kind {
             TypeRefKind::FixedArray { .. } => {
@@ -2549,27 +2572,10 @@ impl Checker {
             }
             TypeRefKind::Array(inner) => {
                 let inner_ty = self.resolve_slot_type(inner, module);
-                if inner_ty.owns_rc_handle() {
-                    self.error_code(module, tr.span, "E_OPTION_CONTEXT",
-                        "a fixed array stores inline scalar slots without retain/release on overwrite; \
-                         keep an optional strong reference in a List, class field or global instead");
-                    return Type::Error;
-                }
-                if let Some(family) = inner_ty.inline_sum() {
-                    return self.reject_sum(module, tr.span, family, "arrays");
-                }
-                if self.is_record(&inner_ty) {
-                    self.error(module, tr.span, "arrays cannot contain a value struct");
-                    return Type::Error;
-                }
-                if inner_ty.contains_simd128() {
-                    self.error(module, tr.span, "arrays cannot contain SIMD vectors (`int32x4` or `float32x4`)");
-                    return Type::Error;
-                }
                 if inner_ty.is_error() {
                     Type::Error
                 } else {
-                    Type::Array(Box::new(inner_ty))
+                    self.array_type(module, tr.span, inner_ty)
                 }
             }
             TypeRefKind::Named {
@@ -2612,6 +2618,17 @@ impl Checker {
                     }
                     let resolved: Vec<Type> =
                         args.iter().map(|a| self.resolve_slot_type(a, module)).collect();
+                    if name == "Array" {
+                        if resolved.len() != 1 {
+                            self.error(module, tr.span, "`Array` takes exactly one type argument");
+                            return Type::Error;
+                        }
+                        let inner = resolved[0].clone();
+                        if inner.is_error() {
+                            return Type::Error;
+                        }
+                        return self.array_type(module, tr.span, inner);
+                    }
                     if let Some(family) = resolved.iter().find_map(Type::inline_sum) {
                         let owned_list = matches!(name.as_str(),
                                 "List" | "ReadOnlyList" | "Queue" | "Set" | "ReadOnlySet")
