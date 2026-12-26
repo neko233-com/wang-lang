@@ -8,7 +8,7 @@ async fn activate(delay: int32, shared: Arc<int64>, effects: Channel<int64>) {
 }
 
 fn scene(delay: int32, shared: Arc<int64>, effects: Channel<int64>, report: Channel<Task>) {
-    let activation = Task.LaunchResumable(activate, delay, shared, effects);
+    let activation = activate(delay, shared, effects);
     report.Send(activation);
 }
 

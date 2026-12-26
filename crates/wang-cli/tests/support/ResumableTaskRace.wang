@@ -25,7 +25,7 @@ fn main() {
         let fire: Channel<int> = Channel.Create(1);
         let target = Task.Launch(gate_worker, ready, gate);
         AssertEq(ready.Receive(), 1);
-        let suspended = Task.LaunchResumable(waiter, target, out, shared);
+        let suspended = waiter(target, out, shared);
         let racer = Task.Launch(release, gate, fire);
         fire.Send(1);
         let accepted = suspended.Cancel();

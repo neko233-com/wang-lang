@@ -1,0 +1,49 @@
+// Ordinary async direct calls reuse the checked nonblocking continuation
+// scheduler when the worker has a proven bounded Task-join shape.
+
+fn gated(ready: Channel<int>, gate: Channel<int>) {
+    ready.Send(1);
+    gate.Receive();
+}
+
+async fn waiter(target: Task, out: Channel<int>) {
+    let ok = await target.Join();
+    if (ok) {
+        out.TrySend(7);
+    } else {
+        out.TrySend(3);
+    }
+}
+
+@Test
+fn direct_call_parks_without_losing_cancellation_or_completion() {
+    let ready: Channel<int> = Channel.Create(1);
+    let gate: Channel<int> = Channel.Create(1);
+    let out: Channel<int> = Channel.Create(2);
+
+    let target = Task.Launch(gated, ready, gate);
+    AssertEq(ready.Receive(), 1);
+    let pending = waiter(target, out);
+    Assert(!pending.IsDone());
+    gate.Send(1);
+    Assert(target.Join());
+    Assert(pending.Join());
+    AssertEq(out.Receive(), 7);
+
+    let ready2: Channel<int> = Channel.Create(1);
+    let gate2: Channel<int> = Channel.Create(1);
+    let target2 = Task.Launch(gated, ready2, gate2);
+    AssertEq(ready2.Receive(), 1);
+    let cancelled = waiter(target2, out);
+    Assert(cancelled.Cancel());
+    Assert(!cancelled.Join());
+    Assert(cancelled.IsCancelled());
+    gate2.Send(1);
+    Assert(target2.Join());
+    AssertEq(out.Len(), 0);
+}
+
+fn main() {
+    direct_call_parks_without_losing_cancellation_or_completion();
+    Io.Println("direct async continuation passed");
+}

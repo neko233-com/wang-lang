@@ -43,7 +43,7 @@ fn drive(limit: int, complete_step: bool) {
     ready.Receive();
     let owner = Arc.New(limit);
     let baseline = owner.StrongCount();
-    let worker = Task.LaunchResumable(work, a, b, c, owner);
+    let worker = work(a, b, c, owner);
     ga.Send(1);
     if (complete_step) {
         gb.Send(1);

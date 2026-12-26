@@ -21,7 +21,7 @@ fn main() {
         Time.SleepMs(2);
     }
     for i in 0..128 {
-        let frame = Task.LaunchResumable(dormant, target, shared);
+        let frame = dormant(target, shared);
         Assert(!frame.IsDone());
         entries.Send(frame);
     }

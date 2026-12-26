@@ -16,7 +16,7 @@ async fn continuation(target: Task, effects: Channel<int>) {
 }
 
 fn parent(target: Task, children: Channel<Task>, effects: Channel<int>) {
-    children.Send(Task.LaunchResumable(continuation, target, effects));
+    children.Send(continuation(target, effects));
 }
 
 fn main() {

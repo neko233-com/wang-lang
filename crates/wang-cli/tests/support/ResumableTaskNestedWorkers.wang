@@ -51,7 +51,7 @@ fn main() {
     ready.Receive();
     ready.Receive();
     ready.Receive();
-    let worker = Task.LaunchResumable(nested, a, b, c, d);
+    let worker = nested(a, b, c, d);
     Io.Println("nested baseline");
     while (!Fs.Exists("nested-release-first")) { Time.SleepMs(2); }
     ga.Send(1);

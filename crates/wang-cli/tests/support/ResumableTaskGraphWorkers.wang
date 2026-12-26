@@ -57,7 +57,7 @@ fn main() {
     ready.Receive();
     ready.Receive();
     ready.Receive();
-    let worker = Task.LaunchResumable(graph, a, l, r, z);
+    let worker = graph(a, l, r, z);
     Io.Println("graph baseline");
     while (!Fs.Exists("graph-release-first")) { Time.SleepMs(2); }
     let right_first = Fs.Exists("graph-right-first");

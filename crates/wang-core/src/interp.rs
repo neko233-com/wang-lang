@@ -3854,6 +3854,18 @@ impl<H: Host> Vm<H> {
                                 )))
                 });
                 if async_worker {
+                    let target_key = format!("m{target}::{name}");
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if self.project.as_deref().is_some_and(|project| {
+                        project.continuation(&target_key).is_some()
+                            && project.functions.get(&target_key).is_some_and(|f| {
+                                f.is_async && f.ret == Type::Void
+                            })
+                    }) {
+                        return self.launch_resumable(
+                            module, Value::fn_ref(target, name), values.into_iter(), span,
+                        );
+                    }
                     return self.launch_task(
                         module, Value::fn_ref(target, name), values, None, true, true, span,
                     );

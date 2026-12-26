@@ -25,11 +25,11 @@ fn main() {
     Io.Println("zero ready");
 
     let short = Task.AfterMs(40);
-    let delivered = Task.LaunchResumable(deadline_success, short);
+    let delivered = deadline_success(short);
     Assert(delivered.Join());
 
     let long = Task.AfterMs(60000);
-    let waiting = Task.LaunchResumable(deadline_cancelled, long);
+    let waiting = deadline_cancelled(long);
     Assert(!long.IsDone());
     Assert(long.Cancel());
     Assert(!long.Join());
@@ -47,5 +47,5 @@ fn main() {
 
     Io.Println("main released final handle");
     let final_timer = Task.AfterMs(40);
-    Task.LaunchResumable(deadline_success, final_timer);
+    deadline_success(final_timer);
 }

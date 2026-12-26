@@ -2868,9 +2868,20 @@ impl<'a> AotCompiler<'a> {
     fn emit_resume_launch(
         &mut self, builder: &mut FunctionBuilder, state: &mut FnState, args: &[Expr],
     ) -> Result<Value, String> {
-        use wang_core::ir::{ResumeSlot, RESUME_SLOTS};
         let (worker, captures) = args.split_first().ok_or("missing checked async worker")?;
         let key = self.fn_key_of(worker).ok_or("unresolved resumable worker")?;
+        self.emit_resume_launch_key(builder, state, &key, captures)
+    }
+
+    fn emit_resume_launch_key(
+        &mut self,
+        builder: &mut FunctionBuilder,
+        state: &mut FnState,
+        key: &str,
+        captures: &[Expr],
+    ) -> Result<Value, String> {
+        use wang_core::ir::{ResumeSlot, RESUME_SLOTS};
+        let key = key.to_owned();
         let plan = self.program.continuation(&key).cloned().ok_or("missing checked resume plan")?;
         let params = self.program.functions[&key].params.clone();
         if captures.len() != plan.slots.len() { return Err("resumable capture count mismatch".into()); }
@@ -5164,6 +5175,13 @@ impl<'a> AotCompiler<'a> {
                             ) | Type::Bool
                         )))
                 {
+                    if self.program.functions.get(&key).is_some_and(|f| {
+                        f.is_async && f.ret == Type::Void
+                    }) && self.program.continuation(&key).is_some() {
+                        return self.emit_resume_launch_key(
+                            builder, state, &key, plan.arguments(),
+                        );
+                    }
                     return self.emit_task_spawn(
                         builder, state, &key, plan.arguments(), None, TaskLaunch::Fallible,
                     );

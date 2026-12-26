@@ -25,7 +25,7 @@ fn main() {
     ready.Receive();
     ready.Receive();
     Io.Println("baseline");
-    let probe = Task.LaunchResumable(parked, a, b, c, out);
+    let probe = parked(a, b, c, out);
     Io.Println("pc1 dormant");
     while (!Fs.Exists("resume-stage-one")) { Time.SleepMs(2); }
     ga.Send(1);

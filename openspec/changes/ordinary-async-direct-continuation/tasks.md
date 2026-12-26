@@ -1,0 +1,6 @@
+- [x] Auto-prove pure direct-call continuation candidates in checker post-pass.
+- [x] Route VM and AOT direct calls through existing nonblocking resumable scheduler.
+- [x] Allow proven direct child continuation calls in scoped_failure.
+- [x] Migrate 30 support fixture files (59 launch sites) to ordinary direct calls.
+- [x] Add direct-continuation VM/native/WBC tests; verify resumable_task_parity 27/27.
+- [x] Sync docs, foundation scope, changelog, change records and verification.

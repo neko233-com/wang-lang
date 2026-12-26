@@ -41,7 +41,7 @@ fn drive(value: int) {
     ready.Receive();
     let owner = Arc.New(value);
     let baseline = owner.StrongCount();
-    let task = Task.LaunchResumable(counted, a, b, c, owner);
+    let task = counted(a, b, c, owner);
     fa.Send(1);
     fb.Send(1);
     if (value > 0) {

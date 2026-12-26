@@ -52,7 +52,7 @@ fn drive(take_left: bool, value: int) {
     AssertEq(ready.Receive(), 1);
     AssertEq(ready.Receive(), 1);
     AssertEq(ready.Receive(), 1);
-    let continuation = Task.LaunchResumable(run, a, left, right, owner);
+    let continuation = run(a, left, right, owner);
     if (take_left) {
         ga.Send(1);
         gl.Send(1);

@@ -70,7 +70,7 @@ fn main() {
     let b = Task.Launch(gated, ready, g2);
     ready.Receive();
     ready.Receive();
-    let both = Task.LaunchResumable(work, a, b, out, owner);
+    let both = work(a, b, out, owner);
     Assert(!both.IsDone());
     g1.Send(1);
     Io.Println(out.Receive());
@@ -84,7 +84,7 @@ fn main() {
     Assert(immediate.Join());
     let pending = Task.Launch(gated, ready, g1);
     ready.Receive();
-    let parked = Task.LaunchResumable(work, immediate, pending, out, owner);
+    let parked = work(immediate, pending, out, owner);
     Io.Println(out.Receive());
     Assert(!parked.IsDone());
     Assert(pending.Cancel());
@@ -95,21 +95,21 @@ fn main() {
 
     let late = Task.Launch(gated, ready, g1);
     ready.Receive();
-    let second_already = Task.LaunchResumable(work, late, immediate, out, owner);
+    let second_already = work(late, immediate, out, owner);
     Assert(late.Cancel());
     Assert(!late.Join());
     Assert(second_already.Join());
     Io.Println(out.Receive());
     Io.Println(out.Receive());
 
-    let same = Task.LaunchResumable(work, immediate, immediate, out, owner);
+    let same = work(immediate, immediate, out, owner);
     Assert(same.Join());
     Io.Println(out.Receive());
     Io.Println(out.Receive());
 
     let hold = Task.Launch(gated, ready, g1);
     ready.Receive();
-    let cancelled = Task.LaunchResumable(work, immediate, hold, out, owner);
+    let cancelled = work(immediate, hold, out, owner);
     AssertEq(out.Receive(), 21);
     Assert(cancelled.Cancel());
     Assert(!cancelled.Join());
@@ -120,11 +120,11 @@ fn main() {
     Assert(hold.Join());
     AssertEq(out.Len(), 0);
 
-    let fail_mid = Task.LaunchResumable(partial, immediate, immediate, owner, 0);
+    let fail_mid = partial(immediate, immediate, owner, 0);
     Assert(!fail_mid.Join());
     Assert(fail_mid.IsFailed());
     AssertEq(owner.StrongCount(), base);
-    let fail_end = Task.LaunchResumable(final_trap, immediate, immediate, owner, 0);
+    let fail_end = final_trap(immediate, immediate, owner, 0);
     Assert(!fail_end.Join());
     Assert(fail_end.IsFailed());
     AssertEq(owner.StrongCount(), base);
@@ -132,7 +132,7 @@ fn main() {
 
     let unjoined = Task.Launch(gated, ready, g2);
     ready.Receive();
-    Task.LaunchResumable(drain_two, immediate, unjoined, out);
+    drain_two(immediate, unjoined, out);
     AssertEq(out.Receive(), 1);
     Io.Println("main-return");
     g2.Send(1);

@@ -13,7 +13,7 @@ async fn suspended(target: Task, owner: Arc<int>, out: Channel<int>) {
 }
 
 fn parent(target: Task, owner: Arc<int>, out: Channel<int>, children: Channel<Task>) {
-    let child = Task.LaunchResumable(suspended, target, owner, out);
+    let child = suspended(target, owner, out);
     children.Send(child);
 }
 
@@ -73,7 +73,7 @@ async fn nested_panic(target: Task) {
 async fn resumed_parent(first: Task, target: Task) {
     let ok = await first.Join();
     if (ok) {
-        Task.LaunchResumable(nested_panic, target);
+        nested_panic(target);
     }
 }
 
@@ -82,7 +82,7 @@ fn unaffected(gate: Channel<int>) {
 }
 
 fn failure_tree(first: Task, target: Task, siblings: Channel<int>, children: Channel<Task>) {
-    children.Send(Task.LaunchResumable(resumed_parent, first, target));
+    children.Send(resumed_parent(first, target));
     children.Send(Task.LaunchScoped(unaffected, siblings));
 }
 
@@ -127,7 +127,7 @@ async fn constrained(ready: Task, ancestor: Task, answer: Channel<int>) {
 
 fn ancestor_parent(ready: Task, selves: Channel<Task>, children: Channel<Task>, answer: Channel<int>) {
     let own = selves.Receive();
-    children.Send(Task.LaunchResumable(constrained, ready, own, answer));
+    children.Send(constrained(ready, own, answer));
 }
 
 fn exercise_ancestor() {
@@ -155,13 +155,13 @@ async fn drain_leaf(target: Task) {
 async fn drain_parent(started: Task, target: Task, announced: Channel<int>) {
     let ready = await started.Join();
     if (ready) {
-        Task.LaunchResumable(drain_leaf, target);
+        drain_leaf(target);
         announced.TrySend(1);
     }
 }
 
 fn drain_scope(started: Task, target: Task, announced: Channel<int>) {
-    Task.LaunchResumable(drain_parent, started, target, announced);
+    drain_parent(started, target, announced);
 }
 
 fn main() {

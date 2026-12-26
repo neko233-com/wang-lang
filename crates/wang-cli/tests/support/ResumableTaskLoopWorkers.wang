@@ -38,7 +38,7 @@ fn main() {
     ready.Receive();
     ready.Receive();
     ready.Receive();
-    let worker = Task.LaunchResumable(counted, a, b, c);
+    let worker = counted(a, b, c);
     Io.Println("loop baseline");
     while (!Fs.Exists("loop-release-first")) { Time.SleepMs(2); }
     ga.Send(1);

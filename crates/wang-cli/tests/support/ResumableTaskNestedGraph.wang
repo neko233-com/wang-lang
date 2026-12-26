@@ -69,7 +69,7 @@ fn drive(outer: bool, inner: bool, value: int) {
     ready.Receive();
     ready.Receive();
     ready.Receive();
-    let worker = Task.LaunchResumable(nested, a, b, c, owner);
+    let worker = nested(a, b, c, owner);
     if (outer) {
         ga.Send(1);
         if (inner) {

@@ -523,6 +523,15 @@ impl ArcTaskHandoffSite {
     fn arity(&self) -> usize { 1 + usize::from(self.second_owner.is_some()) }
 }
 
+#[derive(Clone)]
+struct ResumeDirectCandidate {
+    target: String,
+    module: usize,
+    span: Span,
+    call_id: ExprId,
+    eligible: bool,
+}
+
 #[derive(Clone, Debug)]
 pub struct CheckedProject {
     derive_requests: std::collections::BTreeMap<String, derive::Origin>,
@@ -1007,6 +1016,7 @@ fn check_profile(
         failure_roots: Vec::new(),
         resume_roots: Vec::new(),
         resume_target_operands: std::collections::BTreeSet::new(),
+        resume_direct_candidates: Vec::new(),
         deferred_async_deadlines: Vec::new(),
         checked_task_leaf_candidates: Vec::new(),
         #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
@@ -1037,6 +1047,7 @@ fn check_profile(
     let mut failure_roots = std::mem::take(&mut checker.failure_roots);
     let resume_roots = std::mem::take(&mut checker.resume_roots);
     let resume_target_operands = std::mem::take(&mut checker.resume_target_operands);
+    let resume_direct_candidates = std::mem::take(&mut checker.resume_direct_candidates);
     let deferred_async_deadlines = std::mem::take(&mut checker.deferred_async_deadlines);
     let checked_task_leaf_candidates = std::mem::take(&mut checker.checked_task_leaf_candidates);
     #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
@@ -1078,6 +1089,48 @@ fn check_profile(
         }).collect();
     }
     let mut resume_errors = Vec::new();
+    let mut resume_direct_operands = std::collections::BTreeSet::new();
+    {
+        let mut groups: std::collections::BTreeMap<String, Vec<ResumeDirectCandidate>> =
+            std::collections::BTreeMap::new();
+        for candidate in resume_direct_candidates {
+            groups.entry(candidate.target.clone()).or_default().push(candidate);
+        }
+        for (target, candidates) in groups {
+            if !candidates.iter().all(|candidate| candidate.eligible) {
+                continue;
+            }
+            let Some(worker) = project.functions.get(&target).cloned() else { continue };
+            if !worker.is_async || worker.ret != Type::Void
+                || !worker.type_params.is_empty()
+                || !worker.take_params.is_empty()
+                || !worker.mutable_params.is_empty()
+                || worker.is_extern
+            {
+                continue;
+            }
+            let (plan, fresh) = match project.continuation(&target).cloned() {
+                Some(plan) => (plan, false),
+                None => match crate::ir::ContinuationPlan::check(&project, &worker) {
+                    Ok(plan) => (plan, true),
+                    Err(_) => continue,
+                },
+            };
+            if fresh {
+                let first = &candidates[0];
+                failure_roots.push(crate::scoped_failure::Root {
+                    module: first.module,
+                    span: first.span,
+                    target: target.clone(),
+                    resume_sites: plan.sites.iter().map(|site| site.await_id).collect(),
+                });
+                project.resumable_tasks.insert(target.clone(), plan);
+            }
+            for candidate in candidates {
+                resume_direct_operands.insert(candidate.call_id);
+            }
+        }
+    }
     for mut root in resume_roots {
         let worker = &project.functions[&root.target];
         match crate::ir::ContinuationPlan::check(&project, worker) {
@@ -1115,7 +1168,8 @@ fn check_profile(
         for (index, resolution) in project.resolutions.iter().enumerate() {
             let (module, name) = match resolution {
                 Res::FnRef { module, name } if !resume_target_operands.contains(&(index as ExprId)) => (module, name),
-                Res::Fn { module, name, .. } | Res::Extension { module, name } => (module, name),
+                Res::Fn { module, name, .. } if !resume_direct_operands.contains(&(index as ExprId)) => (module, name),
+                Res::Extension { module, name, .. } => (module, name),
                 _ => continue,
             };
             let key = format!("m{module}::{name}");
@@ -1257,6 +1311,7 @@ struct Checker {
     failure_roots: Vec<crate::scoped_failure::Root>,
     resume_roots: Vec<crate::scoped_failure::Root>,
     resume_target_operands: std::collections::BTreeSet<ExprId>,
+    resume_direct_candidates: Vec<ResumeDirectCandidate>,
     deferred_async_deadlines: Vec<(ExprId, usize, Span)>,
     checked_task_leaf_candidates: Vec<(ExprId, CheckedTaskLeafSite)>,
     #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
@@ -4929,6 +4984,30 @@ impl Checker {
                         mutable_params: f.mutable_params.clone(),
                     },
                 );
+                if !self.in_global_init
+                    && f.is_async
+                    && matches!(AsyncResult::of(&f), Some(AsyncResult::Unit))
+                    && f.type_params.is_empty()
+                    && f.take_params.is_empty()
+                    && f.mutable_params.is_empty()
+                    && !f.is_extern
+                {
+                    let eligible = args.len() == f.params.len()
+                        && args.iter().zip(&f.params).all(|(arg, (_, ty))| {
+                            crate::ir::ContinuationPlan::slot(ty).is_some()
+                                && crate::ir::ContinuationPlan::pure_capture(
+                                    arg,
+                                    &self.resolutions[arg.id as usize],
+                                )
+                        });
+                    self.resume_direct_candidates.push(ResumeDirectCandidate {
+                        target: f.key.clone(),
+                        module,
+                        span: call.span,
+                        call_id: call.id,
+                        eligible,
+                    });
+                }
                 return direct_call_result(&f);
             }
             if let Some(ret) = self.check_builtin(call.id, name, args, call.span) {

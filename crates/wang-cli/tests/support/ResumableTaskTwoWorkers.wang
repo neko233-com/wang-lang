@@ -26,7 +26,7 @@ fn main() {
     while (!Fs.Exists("resume-stage-one")) {
         Time.SleepMs(2);
     }
-    let frame = Task.LaunchResumable(middle, t1, t2, out, owner);
+    let frame = middle(t1, t2, out, owner);
     Io.Println("first dormant");
     while (!Fs.Exists("resume-stage-two")) {
         Time.SleepMs(2);

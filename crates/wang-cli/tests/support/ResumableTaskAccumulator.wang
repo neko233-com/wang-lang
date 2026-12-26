@@ -64,7 +64,7 @@ fn drive(value: int) {
     ready.Receive();
     let owner = Arc.New(value);
     let baseline = owner.StrongCount();
-    let tally_task = Task.LaunchResumable(tally, a, b, c, owner);
+    let tally_task = tally(a, b, c, owner);
     ga.Send(1);
     gb.Send(1);
     if (value >= 0) {

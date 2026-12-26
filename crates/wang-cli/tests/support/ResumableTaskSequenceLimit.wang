@@ -29,5 +29,5 @@ async fn maximum(target: Task) {
 fn main() {
     let upstream = Task.Launch(empty);
     Assert(upstream.Join());
-    Task.LaunchResumable(maximum, upstream);
+    maximum(upstream);
 }

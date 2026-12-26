@@ -253,8 +253,46 @@ impl Scan<'_> {
                     CallTarget::Function { module, name, is_extern: false } => {
                         let key = format!("m{module}::{name}");
                         let target = self.project.functions.get(&key).ok_or("unresolved helper")?;
-                        if target.is_async || (!self.resume_sites.is_empty()
-                            && (!target.take_params.is_empty() || !target.mutable_params.is_empty()))
+                        if target.is_async {
+                            let plan = (!self.resume_sites.is_empty()
+                                && target.ret == Type::Void
+                                && target.type_params.is_empty()
+                                && target.take_params.is_empty()
+                                && target.mutable_params.is_empty())
+                                .then(|| self.project.continuation(&key))
+                                .flatten();
+                            let Some(plan) = plan else {
+                                return Err("async, take or var-parameter helper is outside this closed return graph".into());
+                            };
+                            let captures = call.arguments();
+                            if captures.len() != plan.slots.len() {
+                                return Err("direct continuation call capture count mismatch".into());
+                            }
+                            for (capture, slot) in captures.iter().zip(&plan.slots) {
+                                let ty = &self.project.types[capture.id as usize];
+                                let valid = match slot {
+                                    crate::ir::ResumeSlot::Scalar => crate::ir::ContinuationPlan::slot(ty)
+                                        == Some(crate::ir::ResumeSlot::Scalar),
+                                    crate::ir::ResumeSlot::Task => *ty == Type::Task,
+                                    crate::ir::ResumeSlot::Channel => matches!(ty, Type::Channel(_)),
+                                    crate::ir::ResumeSlot::RetainedArc => matches!(ty, Type::Arc(_)),
+                                };
+                                if !valid
+                                    || !crate::ir::ContinuationPlan::pure_capture(
+                                        capture,
+                                        &self.project.resolutions[capture.id as usize],
+                                    )
+                                {
+                                    return Err("direct continuation call requires pure checked captures".into());
+                                }
+                            }
+                            for capture in captures {
+                                self.expr(capture, false)?;
+                            }
+                            return Ok(());
+                        }
+                        if !self.resume_sites.is_empty()
+                            && (!target.take_params.is_empty() || !target.mutable_params.is_empty())
                         {
                             return Err("async, take or var-parameter helper is outside this closed return graph".into());
                         }

@@ -16,11 +16,11 @@ fn main() {
     let baseline = owner.StrongCount();
     let target = Task.Launch(blocked, gate);
     for i in 0..256 {
-        let frame = Task.LaunchResumable(dropped_handle, target, owner, i);
+        let frame = dropped_handle(target, owner, i);
         Assert(!frame.IsDone());
         frames.Send(frame);
     }
-    let excess = Task.LaunchResumable(dropped_handle, target, owner, 91);
+    let excess = dropped_handle(target, owner, 91);
     Assert(excess.IsFailed());
     Assert(!excess.Join());
     Assert(!excess.Cancel());
@@ -31,7 +31,7 @@ fn main() {
         Assert(frame.IsCancelled());
     }
     AssertEq(owner.StrongCount(), baseline);
-    Task.LaunchResumable(dropped_handle, target, owner, 2);
+    dropped_handle(target, owner, 2);
     Io.Println("main-return");
     gate.Send(1);
     // Do not join the target or the continuation; program exit must drain both.

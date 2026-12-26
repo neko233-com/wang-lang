@@ -31,7 +31,7 @@ fn drive(cancel_pc: int) {
     AssertEq(ready.Receive(), 1);
     AssertEq(ready.Receive(), 1);
     AssertEq(ready.Receive(), 1);
-    let worker = Task.LaunchResumable(chain, a, b, c, out);
+    let worker = chain(a, b, c, out);
     Assert(!worker.IsDone());
     if (cancel_pc > 1) {
         ga.Send(1);
@@ -105,11 +105,11 @@ fn main() {
     let before = owner.StrongCount();
     let ready = Task.Launch(empty);
     Assert(ready.Join());
-    let partial = Task.LaunchResumable(spill_failure, ready, ready, owner, true);
+    let partial = spill_failure(ready, ready, owner, true);
     Assert(!partial.Join());
     Assert(partial.IsFailed());
     AssertEq(owner.StrongCount(), before);
-    let after = Task.LaunchResumable(spill_failure, ready, ready, owner, false);
+    let after = spill_failure(ready, ready, owner, false);
     Assert(!after.Join());
     Assert(after.IsFailed());
     AssertEq(owner.StrongCount(), before);

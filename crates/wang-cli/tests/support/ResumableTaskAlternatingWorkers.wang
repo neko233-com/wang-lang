@@ -51,7 +51,7 @@ fn main() {
     ready.Receive();
     ready.Receive();
     ready.Receive();
-    let pending = Task.LaunchResumable(alternate, a, l, r, z);
+    let pending = alternate(a, l, r, z);
     Io.Println("alternating baseline");
     while (!Fs.Exists("alternating-release-first")) { Time.SleepMs(2); }
     ga.Send(1);

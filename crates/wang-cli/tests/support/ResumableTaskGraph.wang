@@ -62,7 +62,7 @@ fn drive(take_left: bool, value: int) {
     ready.Receive();
     ready.Receive();
     ready.Receive();
-    let worker = Task.LaunchResumable(chain, a, l, r, owner);
+    let worker = chain(a, l, r, owner);
     if (take_left) {
         ga.Send(1);
         Assert(a.Join());

@@ -29,7 +29,7 @@ async fn branch(first: Task, left: Task, right: Task, out: Channel<int>) {
 
 fn parent(first: Task, left: Task, pipe: Channel<Task>, out: Channel<int>) {
     let right = pipe.Receive();
-    pipe.Send(Task.LaunchResumable(branch, first, left, right, out));
+    pipe.Send(branch(first, left, right, out));
     out.Send(10);
 }
 
