@@ -12,6 +12,7 @@
 
 ### Added
 - 新增 `Result.ToOption(result)`：标量 `Ok(payload)` → `Option.Some(payload)`，`Error(_)` → `Option.None()`；VM/WBC/native AOT 一致，owned string/bytes 与非 Result 操作数显式拒绝。
+- 新增 `Option.OkOr(value, error)`：`Some(payload)` → `Result.Ok(payload)`，`None` → `Result.Error(error)`；两实参 eager 求值，仅标量 Ok/Err 组合，VM/WBC/native AOT 对拍。
 - 命名载荷枚举新增 `int8` / `int16` / `uint8` / `uint16` 标量载荷（与既有 `bool`/`int32`/`uint32` 并列）：构造按精确类型与位宽检查，匹配绑定恢复有符号/无符号值；VM、WBC 与 native AOT 结果一致，`int64`/`uint64`/浮点/字符串仍检查期拒绝。
 
 ### Fixed
@@ -47,7 +48,7 @@
 
 ### Audits
 - `cargo test -p wang-core --lib hybrid::` 170/170；WBC CLI 套件（dynamic_channel/examples_corpus/mock/net/ownership/sys_dominance/sys_server/view_generation/option_combinators）全绿。
-- `tests/OptionCombinators.test.wang` VM 6/6、`--strict --native` 6/6；`option_combinators` 2/2；`wbc_option_combinators` 1/1；native 可执行文件运行通过。
+- `tests/OptionCombinators.test.wang` VM 8/8、`--strict --native` 8/8；`option_combinators` 2/2；`wbc_option_combinators` 1/1；native 可执行文件运行通过。
 
 ## [1.0.3] - 2026-12-26
 
