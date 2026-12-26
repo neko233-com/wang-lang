@@ -1,0 +1,3 @@
+- [x] Add per-cache update rollback snapshots for HEAD, symbolic ref, selector-tip and newly created slots.
+- [x] Arm rollback in `Selections::edge` for update mode and disarm only after successful graph/lock commit.
+- [x] Add Unix `file://` multi-dependency update failure tests covering validation failure rollback, retry success, and first-update new clone cleanup.

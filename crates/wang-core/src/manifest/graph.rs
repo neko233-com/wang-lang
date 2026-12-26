@@ -47,6 +47,7 @@ pub(crate) struct Selections {
     by_key: HashMap<(String, String, Option<String>), PathBuf>,
     member_locations: HashMap<MemberKey, PathBuf>,
     prepared_source: Option<(ExactSource, PathBuf)>,
+    updates: update::UpdateRollback,
 }
 
 pub(super) fn conflict(name: &str) -> String {
@@ -122,6 +123,11 @@ impl Selections {
     }
 
     pub(crate) fn is_installed_only(&self) -> bool { self.installed_only }
+
+    /// Disarm cache rollback only after the graph and lock publish succeed.
+    pub(super) fn commit_updates(&mut self) {
+        self.updates.commit();
+    }
 
     /// The loader supplies the same validated snapshots it uses for watch
     /// baselines. An edge from the application has no separate parent lock.
@@ -225,6 +231,11 @@ impl Selections {
         let source = (mode == Mode::Update)
             .then(|| update::remote_ref(name, dep))
             .transpose()?;
+        if mode == Mode::Update && source.is_some() {
+            // Snapshot before clone/checkout/fetch. Any later validation,
+            // graph or lock-publish failure restores the prior cache states.
+            self.updates.watch(&cache)?;
+        }
         let path = if named && mode != Mode::Update {
             // No acquiring resolver here: a vanished or unsafe slot is an
             // offline refusal, not a reason to clone or use an ancestor Git dir.
@@ -352,9 +363,15 @@ pub(super) fn direct(
         return resolve_dependency(root, dep);
     }
     let mode = if update { Mode::Update } else { Mode::Load };
-    Selections::default()
-        .edge(root, name, dep, load_lock(root)?.as_ref(), None, mode)
-        .map(|v| v.0)
+    let app = load_lock(root)?;
+    let mut selections = Selections::default();
+    let result = selections
+        .edge(root, name, dep, app.as_ref(), None, mode)
+        .map(|v| v.0);
+    if result.is_ok() {
+        selections.commit_updates();
+    }
+    result
 }
 
 /// Exact named routes and the already validated declaring manifests. Ordinary
@@ -603,8 +620,9 @@ pub(super) fn collect(project: &Project, update: bool) -> Result<Vec<PathBuf>, S
     if installed_only {
         walk.verify_installed_entries()?;
     }
-    // The only write follows graph validation and serialization. This
-    // does not roll back cache fetches/checkouts or promise crash durability.
+    // The only write follows graph validation and serialization. Cache
+    // checkouts are rolled back on any earlier failure; lock publication stays
+    // atomic and crash durability is not promised.
     if walk.rows.iter().any(|row| row.git.is_some()) {
         let lock = LockFile {
             version: if walk.rows.iter().any(|row| row.subdir.is_some()) { MEMBER_LOCK_VERSION } else { LOCK_VERSION },
@@ -617,6 +635,7 @@ pub(super) fn collect(project: &Project, update: bool) -> Result<Vec<PathBuf>, S
             write_root_lock(root, before.as_ref().map(|(_, text)| text.as_bytes()), &text)?;
         }
     }
+    walk.selections.commit_updates();
     Ok(walk.packages)
 }
 

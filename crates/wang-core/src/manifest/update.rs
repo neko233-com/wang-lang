@@ -258,6 +258,192 @@ pub(super) fn require_installed_pin(repo: &Path, name: &str, origin: &str, pin: 
     }
 }
 
+
+/// Transactional guard for explicit `--update` cache mutations. Snapshots are
+/// captured before the first mutation to a cache repository and restored on
+/// drop unless the whole dependency/lock transaction commits. This covers
+/// validation, graph and lock-publication failures; it is not a filesystem or
+/// crash-durability guarantee.
+#[derive(Default)]
+pub(super) struct UpdateRollback {
+    entries: Vec<RollbackEntry>,
+    committed: bool,
+}
+
+struct RollbackEntry {
+    repo: PathBuf,
+    snapshot: RepoSnapshot,
+}
+
+enum RepoSnapshot {
+    Missing,
+    ExistingNonGit,
+    Existing {
+        named: bool,
+        symbolic: Option<String>,
+        commit: String,
+        selector_tip: Vec<String>,
+    },
+}
+
+fn rollback_git(repo: &Path) -> Command {
+    let mut git = Command::new("git");
+    git.current_dir(repo);
+    super::configure_named_git(&mut git);
+    git.env("GIT_ALLOW_PROTOCOL", "")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .env("GIT_NO_REPLACE_OBJECTS", "1")
+        .args(["-c", "core.untrackedCache=false", "--git-dir=.git", "--work-tree=."]);
+    git
+}
+
+fn rollback_output(repo: &Path, named: bool, args: &[&str], step: &str) -> Result<Vec<u8>, String> {
+    let output = rollback_git(repo).args(args).output()
+        .map_err(|e| format!("cannot run rollback Git {step}: {e}"))?;
+    if !output.status.success() {
+        return Err(format!("cannot {step} cache repository {}", repo.display()));
+    }
+    Ok(output.stdout)
+}
+
+fn snapshot_existing(repo: &Path, named: bool) -> Result<RepoSnapshot, String> {
+    let raw = rollback_output(repo, named, &["rev-parse", "--verify", "HEAD^{commit}"], "read HEAD")?;
+    let commit = std::str::from_utf8(&raw).ok().map(str::trim)
+        .filter(|id| is_commit_id(id))
+        .ok_or_else(|| format!("invalid cache HEAD for rollback in {}", repo.display()))?
+        .to_owned();
+    let symbolic = rollback_git(repo)
+        .args(["symbolic-ref", "--quiet", "HEAD"])
+        .output()
+        .map_err(|e| format!("cannot read symbolic HEAD for rollback: {e}"))?;
+    let symbolic = if symbolic.status.success() {
+        Some(std::str::from_utf8(&symbolic.stdout).map_err(|_| "invalid symbolic HEAD ref")?.trim().to_owned())
+            .filter(|name| !name.is_empty())
+    } else {
+        None
+    };
+    let selector_tip = if named {
+        let output = rollback_git(repo)
+            .args(["config", "--local", "--no-includes", "--get-all", "wang.selector-tip"])
+            .output()
+            .map_err(|e| format!("cannot read selector tip for rollback: {e}"))?;
+        if output.status.success() {
+            let text = std::str::from_utf8(&output.stdout)
+                .map_err(|_| "invalid selector tip configuration")?;
+            text.lines().map(str::to_owned).collect()
+        } else if output.status.code() == Some(1) {
+            Vec::new()
+        } else {
+            return Err(format!("cannot read selector tip for rollback in {}", repo.display()));
+        }
+    } else {
+        Vec::new()
+    };
+    Ok(RepoSnapshot::Existing { named, symbolic, commit, selector_tip })
+}
+
+impl UpdateRollback {
+    /// Record the pre-update state of a cache path once, before any mutation
+    /// (`clone`, fetch, checkout or selector stamp write).
+    pub(super) fn watch(&mut self, repo: &Path) -> Result<(), String> {
+        if self.committed || self.entries.iter().any(|entry| entry.repo == repo) {
+            return Ok(());
+        }
+        let snapshot = if !repo.exists() {
+            RepoSnapshot::Missing
+        } else if !repo.join(".git").is_dir() {
+            RepoSnapshot::ExistingNonGit
+        } else {
+            let named = typed_slot_name(repo).is_ok();
+            snapshot_existing(repo, named)?
+        };
+        self.entries.push(RollbackEntry { repo: repo.to_owned(), snapshot });
+        Ok(())
+    }
+
+    pub(super) fn commit(&mut self) {
+        self.committed = true;
+        self.entries.clear();
+    }
+}
+
+impl RollbackEntry {
+    fn restore(&self) -> Result<(), String> {
+        match &self.snapshot {
+            RepoSnapshot::Missing => {
+                if self.repo.exists() {
+                    if !self.repo.join(".git").is_dir() {
+                        return Err(format!("rollback refuses to remove a non-Git cache path {}", self.repo.display()));
+                    }
+                    fs::remove_dir_all(&self.repo)
+                        .map_err(|e| format!("cannot remove new cache {} during rollback: {e}", self.repo.display()))?;
+                }
+                Ok(())
+            }
+            RepoSnapshot::ExistingNonGit => Ok(()),
+            RepoSnapshot::Existing { named, symbolic, commit, selector_tip } => {
+                if let Some(reference) = symbolic {
+                    let output = rollback_git(&self.repo)
+                        .args(["symbolic-ref", "HEAD", reference])
+                        .output()
+                        .map_err(|e| format!("cannot restore symbolic HEAD during rollback: {e}"))?;
+                    if !output.status.success() {
+                        // If HEAD is already detached at the old commit, the
+                        // subsequent reset still restores the exact worktree.
+                        let detached = rollback_git(&self.repo)
+                            .args(["rev-parse", "--verify", "HEAD^{commit}"])
+                            .output()
+                            .ok()
+                            .and_then(|out| out.status.success().then_some(out.stdout))
+                            .and_then(|out| String::from_utf8(out).ok())
+                            .map(|out| out.trim() == commit)
+                            .unwrap_or(false);
+                        if !detached {
+                            return Err(format!("cannot restore symbolic HEAD for {}", self.repo.display()));
+                        }
+                    }
+                }
+                let output = rollback_git(&self.repo)
+                    .args(["reset", "--hard", commit])
+                    .output()
+                    .map_err(|e| format!("cannot reset cache during rollback: {e}"))?;
+                if !output.status.success() {
+                    return Err(format!("cannot reset cache {} to {commit} during rollback", self.repo.display()));
+                }
+                if *named {
+                    let _ = rollback_git(&self.repo)
+                        .args(["config", "--local", "--unset-all", "wang.selector-tip"])
+                        .output();
+                    for value in selector_tip {
+                        let output = rollback_git(&self.repo)
+                            .args(["config", "--local", "--add", "wang.selector-tip", value])
+                            .output()
+                            .map_err(|e| format!("cannot restore selector tip during rollback: {e}"))?;
+                        if !output.status.success() {
+                            return Err(format!("cannot restore selector tip for {}", self.repo.display()));
+                        }
+                    }
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+impl Drop for UpdateRollback {
+    fn drop(&mut self) {
+        if self.committed {
+            return;
+        }
+        while let Some(entry) = self.entries.pop() {
+            if let Err(error) = entry.restore() {
+                eprintln!("[wang] update rollback: {error}");
+            }
+        }
+    }
+}
+
 pub(super) fn ensure_named_pin(repo: &Path, name: &str, origin: &str, pin: &str) -> Result<(), String> {
     check_named_origin(repo, name, origin)?;
     if detached_head(repo).as_deref() == Some(pin) { return Ok(()); }
