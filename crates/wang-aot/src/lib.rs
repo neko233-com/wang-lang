@@ -3466,7 +3466,7 @@ impl<'a> AotCompiler<'a> {
                 let ok = builder.create_block();
                 let err = builder.create_block();
                 let failed = if owned {
-                    self.result_matches(builder, raw, InlineVariant::Err)?
+                    self.result_matches(builder, plan.input(), raw, InlineVariant::Err)?
                 } else {
                     inline_sum::is_variant(builder, plan.input(), raw, InlineVariant::Err)
                 };
@@ -3730,6 +3730,11 @@ impl<'a> AotCompiler<'a> {
     ) -> Result<Value, String> {
         use wang_core::types::InlineVariant;
         let codec = layout.payload(variant);
+        if layout.family() == wang_core::types::InlineFamily::Option
+            && variant == InlineVariant::None
+        {
+            return Ok(builder.ins().iconst(types::I64, 0));
+        }
         let slot = match (codec, payload) {
             (None, None) => builder.ins().iconst(types::I64, 0),
             (Some(codec), Some(value)) => {
@@ -3742,7 +3747,11 @@ impl<'a> AotCompiler<'a> {
             }
             _ => return Err("AOT invalid owned-result payload".into()),
         };
-        let tag = builder.ins().iconst(types::I64, i64::from(variant == InlineVariant::Err));
+        let error_tag = match layout.family() {
+            wang_core::types::InlineFamily::Option => variant == InlineVariant::None,
+            wang_core::types::InlineFamily::Result => variant == InlineVariant::Err,
+        };
+        let tag = builder.ins().iconst(types::I64, i64::from(error_tag));
         self.call_runtime(builder, self.runtime.result_new, &[tag, slot])
             .ok_or_else(|| "AOT result_new returned no handle".into())
     }
@@ -3750,13 +3759,18 @@ impl<'a> AotCompiler<'a> {
     fn result_matches(
         &mut self,
         builder: &mut FunctionBuilder,
+        layout: wang_core::types::InlineSum,
         value: Value,
         variant: wang_core::types::InlineVariant,
     ) -> Result<Value, String> {
         use wang_core::types::InlineVariant;
         let tag = self.call_runtime(builder, self.runtime.result_tag, &[value])
             .ok_or("AOT result_tag returned no tag")?;
-        let expected = i64::from(variant == InlineVariant::Err);
+        let error_tag = match layout.family() {
+            wang_core::types::InlineFamily::Option => variant == InlineVariant::None,
+            wang_core::types::InlineFamily::Result => variant == InlineVariant::Err,
+        };
+        let expected = i64::from(error_tag);
         Ok(builder.ins().icmp_imm_s(IntCC::Equal, tag, expected))
     }
 
@@ -3788,6 +3802,79 @@ impl<'a> AotCompiler<'a> {
             _ => Self::normalize_number(builder, raw, &codec.ty()),
         };
         Ok((typed, codec))
+    }
+
+    fn owned_sum_variant_equal(
+        &mut self,
+        builder: &mut FunctionBuilder,
+        layout: wang_core::types::InlineSum,
+        variant: wang_core::types::InlineVariant,
+        lhs: Value,
+        rhs: Value,
+    ) -> Result<Value, String> {
+        use wang_core::types::InlineVariant;
+        let Some(codec) = layout.payload(variant) else {
+            return Ok(builder.ins().iconst(types::I8, 1));
+        };
+        let left = self
+            .call_runtime(builder, self.runtime.result_payload, &[lhs])
+            .ok_or("AOT result_payload returned no payload")?;
+        let right = self
+            .call_runtime(builder, self.runtime.result_payload, &[rhs])
+            .ok_or("AOT result_payload returned no payload")?;
+        if codec.is_owned() {
+            let eq = self
+                .call_runtime(builder, self.runtime.str_eq, &[left, right])
+                .ok_or("AOT owned payload equality returned no value")?;
+            Ok(builder.ins().icmp_imm_s(IntCC::NotEqual, eq, 0))
+        } else {
+            Ok(builder.ins().icmp(IntCC::Equal, left, right))
+        }
+    }
+
+    fn owned_sum_equal(
+        &mut self,
+        builder: &mut FunctionBuilder,
+        layout: wang_core::types::InlineSum,
+        lhs: Value,
+        rhs: Value,
+    ) -> Result<Value, String> {
+        use wang_core::types::{InlineFamily, InlineVariant};
+        let ltag = self
+            .call_runtime(builder, self.runtime.result_tag, &[lhs])
+            .ok_or("AOT result_tag returned no tag")?;
+        let rtag = self
+            .call_runtime(builder, self.runtime.result_tag, &[rhs])
+            .ok_or("AOT result_tag returned no tag")?;
+        let same = builder.ins().icmp(IntCC::Equal, ltag, rtag);
+        let compare = builder.create_block();
+        let unequal = builder.create_block();
+        let tag0 = builder.create_block();
+        let tag1 = builder.create_block();
+        let done = builder.create_block();
+        builder.append_block_param(done, types::I8);
+        builder.ins().brif(same, compare, &[], unequal, &[]);
+
+        builder.switch_to_block(unequal);
+        let no = builder.ins().iconst(types::I8, 0);
+        builder.ins().jump(done, &[BlockArg::Value(no)]);
+
+        builder.switch_to_block(compare);
+        let is_zero = builder.ins().icmp_imm_s(IntCC::Equal, ltag, 0);
+        builder.ins().brif(is_zero, tag0, &[], tag1, &[]);
+
+        let (variant0, variant1) = match layout.family() {
+            InlineFamily::Option => (InlineVariant::Some, InlineVariant::None),
+            InlineFamily::Result => (InlineVariant::Ok, InlineVariant::Err),
+        };
+        builder.switch_to_block(tag0);
+        let eq0 = self.owned_sum_variant_equal(builder, layout, variant0, lhs, rhs)?;
+        builder.ins().jump(done, &[BlockArg::Value(eq0)]);
+        builder.switch_to_block(tag1);
+        let eq1 = self.owned_sum_variant_equal(builder, layout, variant1, lhs, rhs)?;
+        builder.ins().jump(done, &[BlockArg::Value(eq1)]);
+        builder.switch_to_block(done);
+        Ok(builder.block_params(done)[0])
     }
 
     fn emit_propagated_return(
@@ -6337,28 +6424,42 @@ fn map_method(
             let Type::InlineSum(input @ InlineSum::Result(okp, _)) = rty else {
                 return Err(format!("AOT `Result.ToOption` expects a scalar Result, found `{rty}`"));
             };
-            if input.has_owned_payload() {
-                return Err("AOT `Result.ToOption` requires scalar Result payloads".into());
-            }
             let output = InlineSum::Option(okp);
             let out_ty = self
                 .register_type(&Type::InlineSum(output))?
                 .ok_or("AOT `Result.ToOption` has no output register")?;
             let rv = self.expr(builder, state, r)?;
             let release_rv = state.temps.contains(&rv);
-            let matched = inline_sum::is_variant(builder, input, rv, InlineVariant::Ok);
+            let owned = input.has_owned_payload();
+            let matched = if owned {
+                self.result_matches(builder, input, rv, InlineVariant::Ok)?
+            } else {
+                inline_sum::is_variant(builder, input, rv, InlineVariant::Ok)
+            };
             let some_block = builder.create_block();
             let none_block = builder.create_block();
             let done = builder.create_block();
             builder.append_block_param(done, out_ty.ir());
             builder.ins().brif(matched, some_block, &[], none_block, &[]);
             builder.switch_to_block(some_block);
-            let (payload, _) = inline_sum::payload(builder, input, rv, InlineVariant::Ok)?;
-            let some = inline_sum::pack(builder, output, InlineVariant::Some, Some(payload))?;
+            let payload = if owned {
+                self.result_payload_typed(builder, input, rv, InlineVariant::Ok)?.0
+            } else {
+                inline_sum::payload(builder, input, rv, InlineVariant::Ok)?.0
+            };
+            let some = if output.has_owned_payload() {
+                self.result_pack(builder, output, InlineVariant::Some, Some(payload))?
+            } else {
+                inline_sum::pack(builder, output, InlineVariant::Some, Some(payload))?
+            };
             let some = self.coerce_sig_arg(builder, some, out_ty.ir());
             builder.ins().jump(done, &[BlockArg::Value(some)]);
             builder.switch_to_block(none_block);
-            let none = inline_sum::pack(builder, output, InlineVariant::None, None)?;
+            let none = if output.has_owned_payload() {
+                self.result_pack(builder, output, InlineVariant::None, None)?
+            } else {
+                inline_sum::pack(builder, output, InlineVariant::None, None)?
+            };
             let none = self.coerce_sig_arg(builder, none, out_ty.ir());
             builder.ins().jump(done, &[BlockArg::Value(none)]);
             builder.switch_to_block(done);
@@ -6391,7 +6492,7 @@ fn map_method(
                 return Err(format!("AOT `{name}` expects a scalar Option/Result operand, found `{rty}`"));
             }
             let rv = self.expr(builder, state, r)?;
-            let owned = !option && layout.has_owned_payload();
+            let owned = layout.has_owned_payload();
             let fallback = match name {
                 "Result.IsOk" | "Result.IsErr" | "Option.IsSome" | "Option.IsNone" => None,
                 _ => Some(rest.first().ok_or_else(|| {
@@ -6407,7 +6508,7 @@ fn map_method(
                         _ => InlineVariant::None,
                     };
                     let want = if name == "Result.IsOk" { InlineVariant::Ok } else { want };
-                    if owned { self.result_matches(builder, rv, want)? }
+                    if owned { self.result_matches(builder, layout, rv, want)? }
                     else { inline_sum::is_variant(builder, layout, rv, want) }
                 }
                 "Result.UnwrapOr" | "Result.ErrorOr" | "Option.UnwrapOr" => {
@@ -6426,7 +6527,7 @@ fn map_method(
                         inline_sum::payload(builder, layout, rv, want)?
                     };
                     let want_match = if owned {
-                        self.result_matches(builder, rv, want)?
+                        self.result_matches(builder, layout, rv, want)?
                     } else {
                         inline_sum::is_variant(builder, layout, rv, want)
                     };
@@ -7485,6 +7586,17 @@ fn map_method(
                 return Err("AOT binary32 Result only supports same-layout equality".into());
             }
             return inline_sum::compare_float32_result(builder, layout, lhs, rhs, op == BinOp::Eq);
+        }
+        if let Some(layout) = lhs_ty.direct_inline_sum().filter(|layout| layout.has_owned_payload()) {
+            if lhs_ty != rhs_ty || !matches!(op, BinOp::Eq | BinOp::Ne) {
+                return Err("owned Option/Result only supports same-layout == and !=".into());
+            }
+            let equal = self.owned_sum_equal(builder, layout, lhs, rhs)?;
+            return Ok(if op == BinOp::Eq {
+                equal
+            } else {
+                builder.ins().icmp_imm_s(IntCC::Equal, equal, 0)
+            });
         }
         if inline_sum::uses_split_carrier(lhs_ty) || inline_sum::uses_split_carrier(rhs_ty) {
             if lhs_ty != rhs_ty || !matches!(op, BinOp::Eq | BinOp::Ne) {

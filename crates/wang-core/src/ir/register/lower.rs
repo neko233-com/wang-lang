@@ -3746,7 +3746,7 @@ impl Lower<'_> {
                         else {
                             return None;
                         };
-                        if input.has_owned_payload() || kind != Kind::InlineSum {
+                        if kind != Kind::InlineSum {
                             return None;
                         };
                         let output = InlineSum::Option(okp);

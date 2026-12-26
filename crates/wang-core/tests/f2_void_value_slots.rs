@@ -107,7 +107,7 @@ fn incomplete_returns_or_constructors_and_missing_option_arms_stay_errors() {
         ("fn f(a: Option<int64>) -> int64 { return match (a) { Option.Some(x) => x }; }", "E_MATCH_MISSING"),
         ("fn f() -> any { return Option.None(); }", "E_OPTION_CONTEXT"),
         ("fn touch() {} fn f() { let x = Option.Some(touch()); }", "E_OPTION_PAYLOAD"),
-        ("fn f() -> Option<string> { return Option.None(); }", "E_OPTION_PAYLOAD"),
+        ("fn f() -> Option<List<int32>> { return Option.None(); }", "E_OPTION_PAYLOAD"),
     ] {
         let issues = check(source).unwrap_err();
         assert!(issues.iter().any(|d| d.code.as_deref() == Some(code)), "{source}: {issues:?}");

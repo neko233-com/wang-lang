@@ -7048,7 +7048,7 @@ impl Checker {
                             return Some(Type::Error);
                         };
                         let rt = self.check_expr(r, None);
-                        let Type::InlineSum(input @ InlineSum::Result(okp, _)) = rt else {
+                        let Type::InlineSum(InlineSum::Result(okp, _)) = rt else {
                             if !rt.is_error() {
                                 self.error(module, r.span, format!(
                                     "`{name}` expects a Result operand, found `{rt}`"
@@ -7056,11 +7056,6 @@ impl Checker {
                             }
                             return Some(Type::Error);
                         };
-                        if input.has_owned_payload() {
-                            self.error_code(module, span, "E_RESULT_TO_OPTION_OWNED",
-                                format!("`{name}` requires scalar Result payloads; Option cannot carry owned string/bytes"));
-                            return Some(Type::Error);
-                        }
                         let Some(output) = InlineSum::from_option_type(&okp.ty()) else {
                             self.error(module, span, format!(
                                 "`{name}` Ok payload `{}` has no supported scalar Option layout", okp.ty()
@@ -7307,6 +7302,11 @@ impl Checker {
                             }
                             return Some(Type::Error);
                         };
+                        if input.has_owned_payload() {
+                            self.error_code(module, span, "E_OPTION_COMBINATOR_OWNED",
+                                format!("`{name}` currently requires scalar Option payloads; match owned string/bytes payloads explicitly"));
+                            return Some(Type::Error);
+                        }
                         self.allow_result_fn_ref += 1;
                         let ct = self.check_expr(callback, None);
                         self.allow_result_fn_ref -= 1;

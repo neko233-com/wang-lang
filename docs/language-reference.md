@@ -891,6 +891,7 @@ fn label(value: Option<bool>) -> string {
 普通同步的 `Option<float32>` / `Option<float64>` 也可传递采样值；例如物理查询没有采样时返回 `None`，采样结果为零、负零或 NaN 时返回 `Some`。它们分别复用已有 32 位载荷加标签、64 位载荷加独立标签的内部载体，匹配后恢复原宽度和受支持的位表示，不改变 `Math.Float32ToBits` / `Math.Float64ToBits` 的现行 NaN 规范化。两个 `None` 相等，`None` 与 `Some` 不相等；两个 `Some` 按已有浮点相等规则比较（正负零相等，NaN 与自身不相等）。需要明确宽度时，用类型上下文或先生成已标注宽度的浮点值。此切片不拓宽 `Result`、存储、引用权限、泛型擦除、任务或外部 ABI。
 
 唯一引用切片是 `Weak<int64>.Upgrade()` 返回的 `Option<rc<int64>>`，存活与过期必须用 `Some` / `None` 区分；不能恢复为裸句柄。它在 Windows x64 的私有调用槽内复用一次保留的 Rc 句柄，缺失另用空槽，不新增包装分配。它仅用于不可变局部和可证明的直接同步函数；不支持用户构造 `Some`、比较或动态/宿主/跨线程边界。
+owned 载荷切片：`Option<string>` 与 `Option<bytes>` 也可用于局部、普通同步函数参数与返回值。构造、`match`/`IsSome`/`IsNone`/`UnwrapOr` 保留完整字符串或字节内容，空串/零长 bytes 与 `None` 明确区分；VM、WBC 与 native AOT 对拍。支持同布局 `==`/`!=` 整值结构比较（比较内容，不比较句柄地址；VM/WBC/AOT 对拍），但 `Map`/`AndThen`/`OrElse`/`Filter`/`OkOr` 等组合子仍仅标量、类字段、全局、容器、无注解类型擦除、异步/任务及 FFI。`Result.ToOption` 也接受 scalar 或 owned Ok/Err 载荷的标量 Result，`Ok` 映射为相应 Option；owned Result/Option 的整值比较同样显式拒绝。
 
 普通同步标量 `Option<P>`（`bool`、定宽有/无符号整数、`float32`/`float64`）现提供不分配堆对象的组合子：
 
@@ -936,7 +937,7 @@ Ok 和 Error 可独立选用 `bool` 或有符号/无符号 8、16、32、64 位�
 
 另支持一个明确的数值布局 `Result<float32, int32>`：`Ok` 手中是原宽度的 binary32 数值，`Err` 仍是有符号 32 位错误码。先比较变体，再比较该变体的值：`Ok(+0)` 和 `Ok(-0)` 相等但保留各自的位型，`Ok(NaN)` 与自身不相等，`Ok(0)` 与 `Err(0)` 不相等。此布局复用 32 位载荷加标签的内部载体；其他浮点 `Result` 组合及原有的存储、擦除、任务、ABI、拥有者临时借用限制不变。
 
-`Result.ToOption(result)` 把标量 `Result<Ok, Err>` 转为 `Option<Ok>`：`Ok(payload)` 返回同载荷的 `Option.Some(payload)`，`Error(_)` 丢弃错误载荷并返回 `Option.None()`。只接受无 owned `string`/`bytes` 载荷的受检标量 Result（Option 不承载 owned 载荷）；`Ok` 臂的受支持宽度映射为对应 Option 布局，VM、WBC 与 native AOT 一致。见[Option 组合子回归](../tests/OptionCombinators.test.wang)。
+`Result.ToOption(result)` 把受检 `Result<Ok, Err>` 转为 `Option<Ok>`：`Ok(payload)` 返回同载荷的 `Option.Some(payload)`，`Error(_)` 丢弃错误载荷并返回 `Option.None()`。支持标量以及 owned `string`/`bytes` Ok 载荷（对应 owned Option）；`Ok` 臂映射为对应 Option 布局，VM、WBC 与 native AOT 一致。非 Result 操作数或不支持的载荷检查期拒绝；见[Option 组合子回归](../tests/OptionCombinators.test.wang)与[owned Option 回归](../tests/OptionOwnedPayloads.test.wang)。
 
 `let value = Result.Try(input);`（也可用局部 `var`）在返回内联 Result 的非泛型同步函数中显式传播错误，并且只求值 `input` 一次。用于局部变量时必须是整个初始化式，`Ok` 绑定原有载荷类型；声明类型时必须完全相同。`Error` 臂保留原来的错误载荷，以当前函数的返回布局重新编码，然后像普通 `return` 一样清理作用域并返回。输入和返回的错误类型必须相同，成功类型可不同；窄错误可跨打包和宽布局传播，例如 `Result<int32, int32>` → `Result<int64, int32>`；64 位错误保持原符号和完整位宽。
 

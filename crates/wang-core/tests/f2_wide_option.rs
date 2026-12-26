@@ -46,7 +46,7 @@ fn wide_option_is_still_an_internal_inline_scalar() {
         ("async fn f(x:Option<uint64>) {}", "E_OPTION_CONTEXT"),
         ("extern fn f(x:Option<uint64>);", "E_OPTION_CONTEXT"),
         ("fn f(x:Result<uint64,float64>) {}", "E_RESULT_PAYLOAD"),
-        ("fn f(x:Option<string>) {}", "E_OPTION_PAYLOAD"),
+        ("fn f(x:Option<List<int32>>) {}", "E_OPTION_PAYLOAD"),
     ] {
         let errors =
             build_sources("main.wang", &[("main.wang".into(), source.into())]).expect_err(source);
@@ -148,7 +148,7 @@ fn inferred_some_literals_keep_the_ordinary_scalar_width_and_payload_bits() {
         ("fn f(){ let x = Option.Some(18446744073709551615); }", "E_INT_LITERAL_RANGE"),
         ("fn f()->Option<uint32> { return Option.Some(-1); }", "E_INT_LITERAL_RANGE"),
         ("fn f(){ let x:any = Option.Some(1.5); }", "E_OPTION_CONTEXT"),
-        ("fn f(){ let x = Option.Some(b\"x\"); }", "E_OPTION_PAYLOAD"),
+        ("fn f(){ let x: Option<List<int32>> = Option.None(); }", "E_OPTION_PAYLOAD"),
     ] {
         let errors = build_sources("main.wang", &[("main.wang".into(), invalid.into())]).unwrap_err();
         if code == "E_INT_LITERAL_RANGE" {

@@ -99,7 +99,7 @@ fn scoped_wang_calls_match_using_checked_payload_domains() {
 fn unsupported_shapes_erasure_aliases_and_shadowed_payloads_are_rejected() {
     for source in [
         "fn f(x:Option< Arc<int64> >) {}",
-        "fn f(x:Option<string>) {}",
+        "fn f(x:Option<List<int32>>) {}",
         "class Alias { value: int32; } fn f(x:Option<Alias>) {}",
         "fn f<T>(x:Option<T>) {}",
     ] {

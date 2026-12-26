@@ -1,0 +1,101 @@
+// Option<string>/Option<bytes>：owned 载荷的构造、匹配、UnwrapOr、谓词与跨调用返回。
+// VM、WBC 归档与 native AOT 必须输出一致；字段/全局/容器仍按既有边界拒绝。
+
+fn maybe_text(ok: bool) -> Option<string> {
+    if (ok) {
+        return Option.Some("hello");
+    }
+    return Option.None();
+}
+
+fn maybe_bytes(ok: bool) -> Option<bytes> {
+    if (ok) {
+        return Option.Some(b"ab");
+    }
+    return Option.None();
+}
+
+fn relay_text(value: Option<string>) -> Option<string> {
+    return value;
+}
+
+fn is_long(text: string) -> bool {
+    return text.Len() > 3;
+}
+
+fn append_if_long(value: Option<string>) -> Option<string> {
+    return match (value) {
+        Option.Some(text) if (is_long(text)) => Option.Some(text + "!"),
+        Option.Some(_) => Option.None(),
+        Option.None() => Option.None(),
+    };
+}
+
+@Test
+fn owned_option_payloads_roundtrip() {
+    let a = maybe_text(true);
+    let b = maybe_text(false);
+    Assert(Option.IsSome(a));
+    Assert(Option.IsNone(b));
+    AssertEq(Option.UnwrapOr(a, "fallback"), "hello");
+    AssertEq(Option.UnwrapOr(b, "fallback"), "fallback");
+    let text = match (a) {
+        Option.Some(v) => v + "!",
+        Option.None() => "none",
+    };
+    AssertEq(text, "hello!");
+    let bytes = match (maybe_bytes(true)) {
+        Option.Some(v) => v.Len(),
+        Option.None() => -1,
+    };
+    AssertEq(bytes, 2);
+    let inferred = Option.Some(b"xy");
+    AssertEq(Option.UnwrapOr(inferred, b"z").AsString(), "xy");
+    let relayed = relay_text(Option.Some("kept"));
+    AssertEq(Option.UnwrapOr(relayed, "none"), "kept");
+    let empty: Option<string> = Option.Some("");
+    Assert(Option.IsSome(empty));
+    AssertEq(Option.UnwrapOr(empty, "fallback"), "");
+    let grown = append_if_long(Option.Some("abcd"));
+    AssertEq(Option.UnwrapOr(grown, "none"), "abcd!");
+    Assert(Option.IsNone(append_if_long(Option.Some("ab"))));
+    Assert(Option.IsNone(append_if_long(Option.None())));
+    let ok_result: Result<string, int32> = Result.Ok("yes");
+    let ok_option = Result.ToOption(ok_result);
+    Assert(Option.IsSome(ok_option));
+    AssertEq(Option.UnwrapOr(ok_option, "none"), "yes");
+    let err_result: Result<string, int32> = Result.Error(7);
+    Assert(Option.IsNone(Result.ToOption(err_result)));
+    let ok_scalar: Result<int32, string> = Result.Ok(42);
+    let scalar_option = Result.ToOption(ok_scalar);
+    Assert(Option.IsSome(scalar_option));
+    AssertEq(Option.UnwrapOr(scalar_option, 0), 42);
+    let err_text: Result<int32, string> = Result.Error("bad");
+    Assert(Option.IsNone(Result.ToOption(err_text)));
+    let same_text: Option<string> = Option.Some("same");
+    let other_text: Option<string> = Option.Some("same");
+    let different_text: Option<string> = Option.Some("different");
+    let empty_none: Option<string> = Option.None();
+    Assert(same_text == other_text);
+    Assert(same_text != different_text);
+    Assert(same_text != empty_none);
+    let none_text: Option<string> = Option.None();
+    Assert(empty_none == none_text);
+    let same_result: Result<string, int32> = Result.Ok("same");
+    let other_result: Result<string, int32> = Result.Ok("same");
+    let err_compare: Result<string, int32> = Result.Error(7);
+    let err_other: Result<string, int32> = Result.Error(7);
+    Assert(same_result == other_result);
+    Assert(same_result != err_compare);
+    Assert(err_compare == err_other);
+    let bytes_a: Option<bytes> = Option.Some(b"ab");
+    let bytes_b: Option<bytes> = Option.Some(b"ab");
+    let bytes_c: Option<bytes> = Option.Some(b"ac");
+    Assert(bytes_a == bytes_b);
+    Assert(bytes_a != bytes_c);
+}
+
+fn main() {
+    owned_option_payloads_roundtrip();
+    Io.Println("option owned payloads passed");
+}

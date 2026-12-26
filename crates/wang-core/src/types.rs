@@ -160,6 +160,8 @@ impl SumPayload {
     pub fn from_option_scalar(ty: &Type) -> Option<Self> {
         match ty {
             Type::Float(width) => Some(Self::Float(*width)),
+            Type::Str => Some(Self::OwnedStr),
+            Type::Bytes => Some(Self::OwnedBytes),
             _ => Self::from_type(ty),
         }
     }
@@ -360,7 +362,11 @@ impl InlineSum {
     }
 
     pub const fn has_owned_payload(self) -> bool {
-        matches!(self, Self::Result(ok, err) if ok.is_owned() || err.is_owned())
+        match self {
+            Self::Option(payload) => payload.is_owned(),
+            Self::Result(ok, err) => ok.is_owned() || err.is_owned(),
+            Self::RcOptionI64 => false,
+        }
     }
 
     pub const fn is_owned_result(self) -> bool {
@@ -382,6 +388,7 @@ impl InlineSum {
     /// Which Result tag owns a heap payload (0 = Ok, 1 = Err), if any.
     pub const fn owned_payload_tag(self) -> Option<i64> {
         match self {
+            Self::Option(payload) if payload.is_owned() => Some(0),
             Self::Result(ok, _) if ok.is_owned() => Some(0),
             Self::Result(_, err) if err.is_owned() => Some(1),
             _ => None,
@@ -390,6 +397,8 @@ impl InlineSum {
 
     pub const fn owned_result_kind(self) -> Option<u8> {
         match self {
+            Self::Option(SumPayload::OwnedStr) => Some(1),
+            Self::Option(SumPayload::OwnedBytes) => Some(2),
             Self::Result(SumPayload::OwnedStr, _) => Some(1),
             Self::Result(SumPayload::OwnedBytes, _) => Some(2),
             Self::Result(_, SumPayload::OwnedStr) => Some(1),
@@ -409,6 +418,7 @@ impl InlineSum {
 
     pub fn carrier(self) -> SumCarrier {
         let width = match self {
+            Self::Option(payload) if payload.is_owned() => return SumCarrier::OwnedResult,
             Self::Option(payload) => payload.bits(),
             Self::RcOptionI64 => return SumCarrier::RcNiche,
             Self::Result(ok, err) if ok.is_owned() || err.is_owned() => return SumCarrier::OwnedResult,
@@ -462,9 +472,6 @@ impl InlineSum {
             let Some(payload) = SumPayload::from_code(code - 1) else {
                 return None;
             };
-            if payload.is_owned() {
-                return None;
-            }
             return Some(Self::Option(payload));
         }
         if code == 14 {

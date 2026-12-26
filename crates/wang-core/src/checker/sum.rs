@@ -147,7 +147,7 @@ impl Checker {
     fn reject_sum_payload(&mut self, module: usize, span: Span, family: InlineFamily) -> Type {
         let (code, message) = match family {
             InlineFamily::Option => ("E_OPTION_PAYLOAD",
-                "Option<P> requires bool, an integer or float payload, or the local rc<int64> produced by Weak.Upgrade"),
+                "Option<P> requires bool, an integer, float, string or bytes payload, or the local rc<int64> produced by Weak.Upgrade"),
             InlineFamily::Result => ("E_RESULT_PAYLOAD",
                 "Result requires bool or a signed/unsigned 8-, 16-, 32-, or 64-bit integer in each arm, or exactly Result<float32, int32>"),
         };

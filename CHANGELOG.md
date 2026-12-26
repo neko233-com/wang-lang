@@ -12,6 +12,7 @@
 
 ### Added
 - 新增 `Result.ToOption(result)`：标量 `Ok(payload)` → `Option.Some(payload)`，`Error(_)` → `Option.None()`；VM/WBC/native AOT 一致，owned string/bytes 与非 Result 操作数显式拒绝。
+- `Option<string>` / `Option<bytes>` owned 载荷支持局部、普通同步函数参数/返回、构造、匹配、`IsSome`/`IsNone`/`UnwrapOr`（含空敏感值）；`Result.ToOption` 同时支持 owned Ok/Err 载荷，VM/WBC/AOT 对拍；owned Option/Result 支持同布局整值 `==`/`!=` 结构比较（VM/WBC/AOT 对拍），组合子仍限标量。
 - 新增 `Option.OkOr(value, error)`：`Some(payload)` → `Result.Ok(payload)`，`None` → `Result.Error(error)`；两实参 eager 求值，仅标量 Ok/Err 组合，VM/WBC/native AOT 对拍。
 - 命名载荷枚举新增 `int8` / `int16` / `uint8` / `uint16` 标量载荷（与既有 `bool`/`int32`/`uint32` 并列）：构造按精确类型与位宽检查，匹配绑定恢复有符号/无符号值；VM、WBC 与 native AOT 结果一致，`int64`/`uint64`/浮点/字符串仍检查期拒绝。
 
@@ -26,7 +27,7 @@
 
 ### Audits
 - `wang test tests/PayloadEnumWidths.test.wang`: VM 1/1；`--strict --native`: 1/1；`wbc_payload_enum_widths`: 1/1；`build-bin --vm` 与 native 可执行文件均输出 `payload enum widths passed`。
-- `cargo test -p wang-core --test payload_enums`: 5/5；`cargo test -p wang-core --lib hybrid::image::tests`: 7/7；`cargo test -p wang-core --lib`: 486 passed, 0 failed, 3 ignored。
+- `tests/OptionOwnedPayloads.test.wang`：VM 1/1、native 1/1；`wbc_option_owned` 1/1；`OptionCombinators` 8/8；`cargo test -p wang-core --test payload_enums`: 5/5；`cargo test -p wang-core --lib hybrid::image::tests`: 7/7；`cargo test -p wang-core --lib`: 486 passed, 0 failed, 3 ignored。
 
 ## [1.0.4] - 2026-12-26
 

@@ -23,7 +23,7 @@ impl AotCompiler<'_> {
                     .filter(|sum| sum.family() == variant.family())
                     .ok_or("AOT invalid checked inline-sum pattern")?;
                 let matched = if layout.has_owned_payload() {
-                    self.result_matches(builder, subject, variant)?
+                    self.result_matches(builder, layout, subject, variant)?
                 } else {
                     inline_sum::is_variant(builder, layout, subject, variant)
                 };
