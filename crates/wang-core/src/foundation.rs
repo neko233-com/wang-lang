@@ -36,7 +36,7 @@ pub const CONTRACTS: &[Contract] = &[
         id: "generics",
         priority: "P0",
         status: "signed",
-        scope: "按限定模板命名空间与有序具体类型序列按需实例化；模块同名隔离、标量类各 64 实例上限、实例私有且反射/符号/stable 排除；普通同步自由函数支持单一或联合 `T: A + B` 标称接口约束（全部接口精确实现、重复方法/实参/声明显式拒绝，VM/WBC/native 对拍），其余通用约束与递归显式拒绝。",
+        scope: "按限定模板命名空间与有序具体类型序列按需实例化；模块同名隔离、标量类各 64 实例上限、实例私有且反射/符号/stable 排除；普通同步自由函数支持单一或联合 `T: A + B` 标称接口约束（全部接口精确实现、重复方法/实参/声明显式拒绝，VM/WBC/native 对拍）；推断泛型类支持同一类型参数重复出现在多个只读字段和逐字段 getter（构造值须统一具体类型，VM/WBC/native 对拍，tests/GenericRepeatedFields.test.wang 1/1、wbc_generic_repeated 1/1、generic_class_repeated 2/2）；其余通用约束与递归显式拒绝。",
     },
     Contract {
         id: "nullability",

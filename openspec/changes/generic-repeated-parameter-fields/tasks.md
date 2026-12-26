@@ -1,0 +1,4 @@
+- [x] Allow repeated type-parameter readonly fields and multi-field generic class layouts in checker.
+- [x] Bind getters by field name with parameter-slot verification and shared concrete-type inference checks.
+- [x] Add VM/WBC/native parity and rejection tests for repeated/mixed generic layouts.
+- [x] Sync specialized generics/language reference/foundation docs, changelog, records and verification.

@@ -35,6 +35,7 @@ pub(super) struct ClassSpecialization {
 
 #[derive(Clone)]
 struct ClassTemplate {
+    arity: usize,
     // Declaration order drives ConstructorPlan. The slot ordinal, not
     // that order or the call site's spelling, indexes concrete_types.
     fields: Vec<ClassField>,
@@ -49,8 +50,8 @@ struct ClassField {
 
 fn prove_template(decl: &StructDecl) -> Option<ClassTemplate> {
     let arity = decl.type_params.len();
-    if !(1..=2).contains(&arity) || decl.fields.len() != arity
-        || decl.methods.len() > arity || !decl.implements.is_empty()
+    if !(1..=2).contains(&arity) || decl.fields.len() < arity
+        || decl.methods.len() > decl.fields.len() || !decl.implements.is_empty()
     {
         return None;
     }
@@ -63,11 +64,14 @@ fn prove_template(decl: &StructDecl) -> Option<ClassTemplate> {
     for field in &decl.fields {
         let ordinal = super::specialization::bare_slot(&decl.type_params, &field.ty)?;
         if !field.readonly || !field.annotations.is_empty()
-            || fields.iter().any(|prior| prior.name == field.name || prior.ordinal == ordinal)
+            || fields.iter().any(|prior| prior.name == field.name)
         {
             return None;
         }
         fields.push(ClassField { name: field.name.clone(), ordinal, getter: None });
+    }
+    if !(0..arity).all(|ordinal| fields.iter().any(|field| field.ordinal == ordinal)) {
+        return None;
     }
     for method in &decl.methods {
         if method.is_async || !method.type_params.is_empty() || !method.params.is_empty()
@@ -79,18 +83,21 @@ fn prove_template(decl: &StructDecl) -> Option<ClassTemplate> {
         // Prove the symbolic return slot before inference. Even if K and V
         // happen to be int32 at this call, a V getter cannot return a K field.
         let ordinal = super::specialization::bare_slot(&decl.type_params, method.ret.as_ref()?)?;
-        let field = fields.iter_mut().find(|field| field.ordinal == ordinal)?;
         let [Stmt::Return { value: Some(value), .. }] = method.body.as_ref()?.stmts.as_slice() else {
             return None;
         };
-        if field.getter.is_some() || !matches!(&value.kind, ExprKind::Field { base, name }
-            if name == &field.name && matches!(&base.kind, ExprKind::Ident(id) if id == "self"))
-        {
+        let ExprKind::Field { base, name } = &value.kind else { return None };
+        if !matches!(&base.kind, ExprKind::Ident(id) if id == "self") {
+            return None;
+        }
+        let field = fields.iter_mut()
+            .find(|field| field.name == *name && field.ordinal == ordinal)?;
+        if field.getter.is_some() {
             return None;
         }
         field.getter = Some(method.clone());
     }
-    Some(ClassTemplate { fields })
+    Some(ClassTemplate { arity, fields })
 }
 
 fn scalar_slot(ty: &Type) -> bool {
@@ -256,7 +263,7 @@ impl Checker {
         // or object carrier. A nested instance cannot itself be embedded.
         !def.is_value && !def.is_pub && def.type_params.is_empty()
             && self.class_specialization.templates.get(&origin.template).is_some_and(|template| {
-                template.fields.len() == origin.concrete_types.len()
+                template.arity == origin.concrete_types.len()
                     && origin.concrete_types.iter().all(scalar_slot)
             })
     }
@@ -303,7 +310,7 @@ impl Checker {
         }
         let Some(template) = self.class_specialization.templates.get(key).cloned() else {
             self.error_code(self.current_module, whole.span, "E_GENERIC_CLASS_DECL",
-                "generic class inference requires one or two distinct parameters, one readonly field per parameter and at most one direct getter per field");
+                "generic class inference requires one or two distinct parameters and one or more readonly fields using every parameter, each with at most one direct getter");
             return Type::Error;
         };
         if fields.len() != template.fields.len() {
@@ -315,22 +322,25 @@ impl Checker {
             None
         } else {
             let Some(tuple) =
-                self.explicit_scalar_constructor_tuple(whole.span, type_args, template.fields.len())
+                self.explicit_scalar_constructor_tuple(whole.span, type_args, template.arity)
             else { return Type::Error };
             Some(tuple)
         };
-        let mut inferred = [None, None];
+        let mut inferred: Vec<Option<Type>> = vec![None; template.arity];
+        let mut seen = vec![false; template.fields.len()];
         for (name, value) in fields {
-            let Some(field) = template.fields.iter().find(|field| &field.name == name) else {
+            let Some(index) = template.fields.iter().position(|field| &field.name == name) else {
                 self.error_code(self.current_module, value.span, "E_GENERIC_CLASS_INFERENCE",
                     format!("unknown generic class field `{name}`"));
                 return Type::Error;
             };
-            if inferred[field.ordinal].is_some() {
+            let field = &template.fields[index];
+            if seen[index] {
                 self.error_code(self.current_module, value.span, "E_GENERIC_CLASS_INFERENCE",
                     format!("generic class field `{name}` is initialized more than once"));
                 return Type::Error;
             }
+            seen[index] = true;
             let required = requested.as_ref().map(|tuple| &tuple[field.ordinal]);
             // Only a bare integer literal has no independently chosen width.
             // Ordinary literal checking decides the value/range; a written
@@ -361,11 +371,19 @@ impl Checker {
             if actual != concrete && self.coerce(value, actual, &concrete).is_error() {
                 return Type::Error;
             }
-            inferred[field.ordinal] = Some(concrete);
+            if let Some(previous) = &inferred[field.ordinal] {
+                if previous != &concrete {
+                    self.error_code(self.current_module, value.span, "E_GENERIC_CLASS_INFERENCE",
+                        format!("generic class fields sharing one type parameter infer `{previous}` and `{concrete}`"));
+                    return Type::Error;
+                }
+            } else {
+                inferred[field.ordinal] = Some(concrete);
+            }
         }
-        // Distinct fields cover all slots once. Preserve existing scalar
-        // key bytes; append each argument in declared parameter order.
-        let concrete_types: Vec<_> = inferred.into_iter().take(fields.len())
+        // Repeated parameter fields share one concrete slot. Preserve
+        // existing scalar key bytes; append each parameter in declaration order.
+        let concrete_types: Vec<_> = inferred.into_iter()
             .map(|ty| ty.expect("verified generic class slot has a named initializer")).collect();
         let def = &self.structs[key];
         let mut name = format!("{PREFIX}{}", def.name);
