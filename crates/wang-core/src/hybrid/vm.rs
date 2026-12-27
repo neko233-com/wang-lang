@@ -1561,6 +1561,39 @@ fn validate_program_tables(lib: &Lib2Image) -> Result<(), VmModuleError> {
                 lib.code.methods.len()
             )))
     };
+    for entry in &program.functions {
+        if entry.code_index != u32::MAX {
+            let mc = lib
+                .code
+                .methods
+                .get(entry.code_index as usize)
+                .ok_or_else(|| bad(format!(
+                    "function {} code index {} out of {}",
+                    entry.id, entry.code_index, lib.code.methods.len()
+                )))?;
+            if entry.num_regs as usize != mc.num_regs as usize {
+                return Err(bad(format!(
+                    "function {} registers {} != code frame {}",
+                    entry.id, entry.num_regs, mc.num_regs
+                )));
+            }
+            if entry.param_regs.iter().any(|&reg| reg as usize >= mc.num_regs as usize) {
+                return Err(bad(format!(
+                    "function {} parameter register outside frame {}",
+                    entry.id, mc.num_regs
+                )));
+            }
+        }
+        if entry.exception_table != u32::MAX {
+            let table = &program.exceptions[entry.exception_table as usize];
+            if table.function != entry.id {
+                return Err(bad(format!(
+                    "function {} exception table belongs to function {}",
+                    entry.id, table.function
+                )));
+            }
+        }
+    }
     for table in &program.exceptions {
         let mc = method_for(table.function)?;
         let len = mc.code.len();
@@ -1610,6 +1643,23 @@ fn validate_program_tables(lib: &Lib2Image) -> Result<(), VmModuleError> {
             return Err(bad(format!(
                 "function {} resume live slot outside frame {}",
                 resume.function, mc.num_regs
+            )));
+        }
+        let mut live = std::collections::HashSet::new();
+        if resume.live_slots.iter().any(|slot| !live.insert(*slot)) {
+            return Err(bad(format!(
+                "function {} resume repeats a live slot",
+                resume.function
+            )));
+        }
+    }
+    for import in &program.imports {
+        if import.target != u32::MAX
+            && lib.image.method_by_handle(crate::hybrid::abi::MethodHandle(import.target)).is_none()
+        {
+            return Err(bad(format!(
+                "import {} target method {} is not in the image",
+                import.index, import.target
             )));
         }
     }
@@ -7606,6 +7656,86 @@ pub fn add(a: int, b: int) -> int { return a + b; }\nfn main() { let _x = add(1,
             LoadedLib::from_image(bad_resume),
             Err(VmModuleError::BadImage(message)) if message.contains("resume await pc")
         ));
+
+        let mut duplicate_resume = Lib2Image::decode(&bytes).unwrap();
+        let program = duplicate_resume.program.as_mut().unwrap();
+        let first_code = program
+            .functions
+            .iter()
+            .find(|f| f.code_index != u32::MAX)
+            .unwrap()
+            .clone();
+        program.resumes.push(crate::hybrid::program::AsyncResume {
+            function: first_code.id,
+            await_pc: 0,
+            live_slots: vec![0, 0],
+            result_slot: u8::MAX,
+            cancelable: false,
+        });
+        assert!(matches!(
+            LoadedLib::from_image(duplicate_resume),
+            Err(VmModuleError::BadImage(message)) if message.contains("repeats a live slot")
+        ));
+
+        let mut bad_regs = Lib2Image::decode(&bytes).unwrap();
+        bad_regs.program.as_mut().unwrap().functions[0].num_regs += 1;
+        assert!(matches!(
+            LoadedLib::from_image(bad_regs),
+            Err(VmModuleError::BadImage(message)) if message.contains("registers")
+        ));
+
+        let mut bad_table_owner = Lib2Image::decode(&bytes).unwrap();
+        let program = bad_table_owner.program.as_mut().unwrap();
+        let function = program
+            .functions
+            .iter()
+            .find(|f| f.code_index != u32::MAX)
+            .unwrap()
+            .clone();
+        program.exceptions.push(crate::hybrid::program::ExceptionTable {
+            function: function.id,
+            handlers: vec![crate::hybrid::program::ExceptionHandler {
+                catch_type: u32::MAX,
+                try_start: 0,
+                try_end: 1,
+                handler_pc: 0,
+                cleanup_pc: u32::MAX,
+            }],
+        });
+        let other = program
+            .functions
+            .iter_mut()
+            .find(|f| f.id != function.id && f.code_index != u32::MAX)
+            .map(|f| f.id);
+        if let Some(other) = other {
+            program.functions[other as usize].exception_table = program.exceptions.len() as u32 - 1;
+            assert!(matches!(
+                LoadedLib::from_image(bad_table_owner),
+                Err(VmModuleError::BadImage(message)) if message.contains("belongs to function")
+            ));
+        }
+
+        let mut bad_import = Lib2Image::decode(&bytes).unwrap();
+        bad_import.program.as_mut().unwrap().imports.push(
+            crate::hybrid::program::ImportEntry {
+                index: 0,
+                capability: "host.io".into(),
+                symbol: "missing".into(),
+                signature_hash: 1,
+                capability_version: 1,
+                target: u32::MAX,
+            },
+        );
+        let mut with_target = bad_import;
+        let last = with_target.program.as_mut().unwrap().imports.last_mut().unwrap();
+        last.index = 1;
+        last.target = 999;
+        let err = LoadedLib::from_image(with_target).err();
+        assert!(
+            matches!(&err, Some(VmModuleError::BadImage(message))
+                if message.contains("import 1 target method 999")),
+            "{err:?}"
+        );
     }
 
     #[test]

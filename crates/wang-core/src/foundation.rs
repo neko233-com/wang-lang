@@ -66,7 +66,7 @@ pub const CONTRACTS: &[Contract] = &[
         id: "reload",
         priority: "P0",
         status: "signed",
-        scope: "稳定符号、布局指纹与持久化 schema 分离；依赖重排后 hot 槽身份不变，布局冲突或迁移失败时旧模块继续服务并支持回滚；WBC 安装/激活前强制精确 safepoint 覆盖（跨边界调用/抛出/任务启动/异常处理器入口与清理 PC，缺失/多余/重叠重复均拒绝）及 program 异常表/resume 表边界与 catch 类型校验（VM 加载期，malformed_stackmaps/program_section 用例）。",
+        scope: "稳定符号、布局指纹与持久化 schema 分离；依赖重排后 hot 槽身份不变，布局冲突或迁移失败时旧模块继续服务并支持回滚；WBC 安装/激活前强制精确 safepoint 覆盖（跨边界调用/抛出/任务启动/异常处理器入口与清理 PC，缺失/多余/重叠重复均拒绝）及 program 异常表/resume 表边界与 catch 类型、param_regs/num_regs 帧匹配、exception_table 归属、import target、常量 handle 与 debug_index 校验（VM 加载期，malformed_stackmaps/program_section 用例，program.rs 4 例 + vm load test）。",
     },
     Contract {
         id: "numbers",

@@ -1,0 +1,4 @@
+- [x] Extend program-level reference/frame/debug validation in `WbcProgram::validate`.
+- [x] Extend image-aware program validation in `LoadedLib::from_image`.
+- [x] Add unit and load-time rejection tests.
+- [x] Sync docs, foundation scope, changelog, change records and verification.

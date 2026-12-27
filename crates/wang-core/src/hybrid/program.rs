@@ -28,6 +28,13 @@ pub enum ProgramError {
     HandlerOutOfRange { function: u32, pc: u32 },
     ResumePcOutOfRange { function: u32, pc: u32 },
     ImportTargetOutOfRange { import: u32, target: u32 },
+    DuplicateImport(u32),
+    TypeInterfaceOutOfRange { owner: u32, target: u32 },
+    FunctionParamRegOutOfRange { function: u32, reg: u8 },
+    DuplicateParamReg { function: u32, reg: u8 },
+    ConstantTypeOutOfRange(u32),
+    ConstantFunctionOutOfRange(u32),
+    DuplicateResumeSlot { function: u32, slot: u8 },
     DebugPcOutOfRange { function: u32, pc: u32 },
     GlobalSlotOutOfRange { global: u32, slot: u32 },
     DuplicateGlobalSlot(u32),
@@ -243,6 +250,16 @@ impl WbcProgram {
                 return Err(ProgramError::DuplicateType(t.id.0));
             }
         }
+        for t in &self.types {
+            for i in &t.interfaces {
+                if !type_ids.contains(&i.0) {
+                    return Err(ProgramError::TypeInterfaceOutOfRange {
+                        owner: t.id.0,
+                        target: i.0,
+                    });
+                }
+            }
+        }
         let mut func_ids = std::collections::HashSet::new();
         for f in &self.functions {
             if !func_ids.insert(f.id) {
@@ -254,8 +271,17 @@ impl WbcProgram {
             if f.code_index != u32::MAX && f.code_index >= method_count {
                 return Err(ProgramError::FunctionCodeOutOfRange { function: f.id, code: f.code_index });
             }
-            if f.param_regs.len() > f.num_regs as usize {
+            if f.num_regs as usize > 256 || f.param_regs.len() > f.num_regs as usize {
                 return Err(ProgramError::FunctionCodeOutOfRange { function: f.id, code: f.num_regs as u32 });
+            }
+            let mut params = std::collections::HashSet::new();
+            for &reg in &f.param_regs {
+                if reg as usize >= f.num_regs as usize {
+                    return Err(ProgramError::FunctionParamRegOutOfRange { function: f.id, reg });
+                }
+                if !params.insert(reg) {
+                    return Err(ProgramError::DuplicateParamReg { function: f.id, reg });
+                }
             }
         }
         for table in &self.exceptions {
@@ -274,6 +300,12 @@ impl WbcProgram {
         for r in &self.resumes {
             if r.function as usize >= self.functions.len() {
                 return Err(ProgramError::ResumePcOutOfRange { function: r.function, pc: r.await_pc });
+            }
+            let mut live = std::collections::HashSet::new();
+            for &slot in &r.live_slots {
+                if !live.insert(slot) {
+                    return Err(ProgramError::DuplicateResumeSlot { function: r.function, slot });
+                }
             }
         }
         for (index, g) in self.globals.iter().enumerate() {
@@ -309,10 +341,53 @@ impl WbcProgram {
                 return Err(ProgramError::DuplicateGlobalSlot(g.slot));
             }
         }
-        if let Some(debug) = &self.debug {
-            for line in &debug.lines {
-                if line.pc == u32::MAX {
-                    return Err(ProgramError::DebugPcOutOfRange { function: 0, pc: line.pc });
+        let mut import_ids = std::collections::HashSet::new();
+        for import in &self.imports {
+            if !import_ids.insert(import.index) {
+                return Err(ProgramError::DuplicateImport(import.index));
+            }
+            if import.target != u32::MAX && !func_ids.contains(&import.target) {
+                return Err(ProgramError::ImportTargetOutOfRange {
+                    import: import.index,
+                    target: import.target,
+                });
+            }
+        }
+        for constant in &self.constants {
+            match constant {
+                ProgramConst::TypeHandleConst(handle) if !type_ids.contains(&handle.0) => {
+                    return Err(ProgramError::ConstantTypeOutOfRange(handle.0));
+                }
+                ProgramConst::FuncHandleConst(handle) if !func_ids.contains(&handle.0) => {
+                    return Err(ProgramError::ConstantFunctionOutOfRange(handle.0));
+                }
+                _ => {}
+            }
+        }
+        match &self.debug {
+            Some(debug) => {
+                for line in &debug.lines {
+                    if line.pc == u32::MAX {
+                        return Err(ProgramError::DebugPcOutOfRange { function: 0, pc: line.pc });
+                    }
+                }
+                for f in &self.functions {
+                    if f.debug_index != u32::MAX
+                        && f.debug_index as usize >= debug.lines.len()
+                    {
+                        return Err(ProgramError::DebugPcOutOfRange {
+                            function: f.id,
+                            pc: f.debug_index,
+                        });
+                    }
+                }
+            }
+            None => {
+                if let Some(f) = self.functions.iter().find(|f| f.debug_index != u32::MAX) {
+                    return Err(ProgramError::DebugPcOutOfRange {
+                        function: f.id,
+                        pc: f.debug_index,
+                    });
                 }
             }
         }
@@ -731,6 +806,53 @@ mod tests {
         let mut dup = sample();
         dup.modules.push(dup.modules[0].clone());
         assert!(matches!(dup.validate(2), Err(ProgramError::DuplicateModule(0))));
+    }
+
+    #[test]
+    fn rejects_internal_identity_and_reference_ranges() {
+        let mut p = sample();
+        p.types[0].interfaces.push(TypeHandle(99));
+        assert!(matches!(p.validate(1), Err(ProgramError::TypeInterfaceOutOfRange { owner: 1, target: 99 })));
+
+        let mut p = sample();
+        p.functions[0].param_regs = vec![0, 5];
+        assert!(matches!(p.validate(1), Err(ProgramError::FunctionParamRegOutOfRange { function: 0, reg: 5 })));
+
+        let mut p = sample();
+        p.functions[0].param_regs = vec![0, 0];
+        assert!(matches!(p.validate(1), Err(ProgramError::DuplicateParamReg { function: 0, reg: 0 })));
+
+        let mut p = sample();
+        p.functions[0].num_regs = 257;
+        assert!(matches!(p.validate(1), Err(ProgramError::FunctionCodeOutOfRange { function: 0, .. })));
+
+        let mut p = sample();
+        p.imports.push(p.imports[0].clone());
+        assert!(matches!(p.validate(1), Err(ProgramError::DuplicateImport(0))));
+
+        let mut p = sample();
+        p.imports[0].target = 9;
+        assert!(matches!(p.validate(1), Err(ProgramError::ImportTargetOutOfRange { import: 0, target: 9 })));
+
+        let mut p = sample();
+        p.constants.push(ProgramConst::TypeHandleConst(TypeHandle(99)));
+        assert!(matches!(p.validate(1), Err(ProgramError::ConstantTypeOutOfRange(99))));
+
+        let mut p = sample();
+        p.constants.push(ProgramConst::FuncHandleConst(MethodHandle(99)));
+        assert!(matches!(p.validate(1), Err(ProgramError::ConstantFunctionOutOfRange(99))));
+
+        let mut p = sample();
+        p.resumes[0].live_slots = vec![1, 1];
+        assert!(matches!(p.validate(1), Err(ProgramError::DuplicateResumeSlot { function: 0, slot: 1 })));
+
+        let mut p = sample();
+        p.functions[0].debug_index = 7;
+        assert!(matches!(p.validate(1), Err(ProgramError::DebugPcOutOfRange { function: 0, pc: 7 })));
+
+        let mut p = sample();
+        p.debug = None;
+        assert!(matches!(p.validate(1), Err(ProgramError::DebugPcOutOfRange { function: 0, pc: 0 })));
     }
 
     #[test]
