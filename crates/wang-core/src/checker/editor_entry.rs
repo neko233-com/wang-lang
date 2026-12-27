@@ -20,7 +20,8 @@ const REQUEST: &str = "#editor_request";
 const MODEL: &str = "#editor_instance";
 const FORM: &[&str] = &["Editor.Inspector", "Editor.ProjectSettings"];
 const METHOD: &[&str] = &["Editor.Button", "Editor.Toolbar"];
-const EVENT: &[&str] = &[
+const FUNCTION_ROLE: &[&str] = &[
+    "Editor.Host",
     "Editor.Button",
     "Editor.Toolbar",
     "Editor.Preview",
@@ -32,6 +33,14 @@ type ResultOf<T> = Result<T, Diagnostic>;
 fn error(m: &ModuleUnit, s: Span, message: impl Into<String>) -> Diagnostic {
     Diagnostic::error_code(Some(m.source.clone()), s, "E_EDITOR_ENTRY", message)
 }
+fn origin(m: &ModuleUnit, a: &Annotation) -> String {
+    let (line, column) = m.source.line_col(a.span.start);
+    format!(
+        "@{} declared at {}:{line}:{column}",
+        a.name,
+        m.source.display_path()
+    )
+}
 fn one<'a>(
     m: &ModuleUnit,
     attrs: &'a [Annotation],
@@ -39,16 +48,37 @@ fn one<'a>(
 ) -> ResultOf<Option<&'a Annotation>> {
     let mut matching = attrs.iter().filter(|a| names.contains(&a.name.as_str()));
     let first = matching.next();
-    if let Some(extra) = matching.next() {
+    if let (Some(first), Some(extra)) = (first, matching.next()) {
         return Err(error(
             m,
             extra.span,
-            format!("only one of {} is allowed here", names.join(", ")),
-        ));
+            format!(
+                "@{} conflicts with @{} on the same declaration",
+                extra.name, first.name
+            ),
+        )
+        .with_note(origin(m, first)));
     }
     Ok(first)
 }
-fn checked_handler(m: &ModuleUnit, f: &FnDecl, imported: bool, condition: bool) -> ResultOf<()> {
+fn checked_handler(
+    m: &ModuleUnit,
+    f: &FnDecl,
+    imported: bool,
+    condition: bool,
+    binding: Span,
+) -> ResultOf<()> {
+    if let Some(host) = f.annotations.iter().find(|a| a.name == "Editor.Host") {
+        return Err(error(
+            m,
+            binding,
+            format!(
+                "the @Editor.Host factory '{}' cannot also be an editor callback",
+                f.name
+            ),
+        )
+        .with_note(origin(m, host)));
+    }
     if f.is_extern()
         || f.is_async
         || !f.type_params.is_empty()
@@ -69,43 +99,53 @@ enum Site {
     Class,
     Field,
     Method,
+    Other,
 }
 
-fn placement(m: &ModuleUnit, attrs: &[Annotation], site: Site) -> ResultOf<()> {
+// Enforce binding sites in every direct dependency. Short annotations on
+// ordinary dependency declarations belong to their own libraries.
+fn placement(
+    m: &ModuleUnit,
+    attrs: &[Annotation],
+    site: Site,
+    require_prefix: bool,
+) -> ResultOf<()> {
     let hidden = attrs.iter().any(|a| a.name == "Editor.HideInInspector");
     let button = attrs.iter().any(|a| a.name == "Editor.Button");
     for a in attrs {
-        if matches!(
-            a.name.as_str(),
-            "Inspector"
-                | "ProjectSettings"
-                | "Toolbar"
-                | "Preview"
-                | "Button"
-                | "Inspect"
-                | "Register"
-                | "OnChanged"
-                | "Predicate"
-                | "ShowIf"
-                | "HideIf"
-                | "DisableIf"
-                | "EnableIf"
-                | "OnValueChanged"
-                | "Label"
-                | "Tooltip"
-                | "Range"
-                | "Min"
-                | "Max"
-                | "Step"
-                | "ReadOnly"
-                | "Group"
-                | "Required"
-                | "Order"
-                | "HideInInspector"
-                | "Dropdown"
-                | "FormerlySerializedAs"
-                | "Default"
-        ) {
+        if require_prefix
+            && matches!(
+                a.name.as_str(),
+                "Inspector"
+                    | "ProjectSettings"
+                    | "Toolbar"
+                    | "Preview"
+                    | "Button"
+                    | "Inspect"
+                    | "Register"
+                    | "OnChanged"
+                    | "Predicate"
+                    | "ShowIf"
+                    | "HideIf"
+                    | "DisableIf"
+                    | "EnableIf"
+                    | "OnValueChanged"
+                    | "Label"
+                    | "Tooltip"
+                    | "Range"
+                    | "Min"
+                    | "Max"
+                    | "Step"
+                    | "ReadOnly"
+                    | "Group"
+                    | "Required"
+                    | "Order"
+                    | "HideInInspector"
+                    | "Dropdown"
+                    | "FormerlySerializedAs"
+                    | "Default"
+            )
+        {
             return Err(error(
                 m,
                 a.span,
@@ -327,6 +367,21 @@ impl Plan {
             .iter()
             .map(|f| (f.name.as_str(), f))
             .collect::<BTreeMap<_, _>>();
+        // The annotation checker resolves module aliases before class names.
+        // Do not check an imported function and then invoke a local member.
+        let form_reference = |a: &Annotation, key: &str| -> ResultOf<Option<String>> {
+            let path = reference(a, key);
+            if let Some((base, member)) = path.as_deref().and_then(|p| p.split_once('.')) {
+                if base == owner && m.aliases.contains_key(base) {
+                    return Err(error(
+                        m,
+                        a.span,
+                        format!("'{base}' names both the form and an import alias. Rename the alias or use '{member}' for the local member"),
+                    ));
+                }
+            }
+            Ok(path)
+        };
         let resolve = |path: &str, span: Span, condition: bool| -> ResultOf<Expr> {
             let member = path.strip_prefix(&format!("{owner}.")).unwrap_or(path);
             let (f, base) = if let Some(f) = methods.get(member) {
@@ -353,7 +408,7 @@ impl Plan {
                     format!("editor callback '{path}' must belong to {owner}"),
                 ));
             };
-            checked_handler(m, f, alias.is_some(), condition)?;
+            checked_handler(m, f, alias.is_some(), condition, span)?;
             let p = site(span);
             let args = if f.params.is_empty() {
                 vec![]
@@ -365,7 +420,7 @@ impl Plan {
         let mut conditions = |attrs: &[Annotation]| -> ResultOf<()> {
             for name in ["Editor.ShowIf", "Editor.EnableIf"] {
                 if let Some(a) = one(m, attrs, &[name])? {
-                    let path = reference(a, "0").ok_or_else(|| {
+                    let path = form_reference(a, "0")?.ok_or_else(|| {
                         error(m, a.span, format!("@{name} needs a declaration reference"))
                     })?;
                     let key = path.rsplit('.').next().unwrap_or("");
@@ -394,7 +449,7 @@ impl Plan {
             Ok(())
         };
         for field in &s.fields {
-            placement(m, &field.annotations, Site::Field)?;
+            placement(m, &field.annotations, Site::Field, true)?;
             if !field
                 .annotations
                 .iter()
@@ -424,7 +479,7 @@ impl Plan {
             }
             conditions(&field.annotations)?;
             if let Some(a) = one(m, &field.annotations, &["Editor.OnValueChanged"])? {
-                let target = reference(a, "0")
+                let target = form_reference(a, "0")?
                     .ok_or_else(|| error(m, a.span, "@Editor.OnValueChanged needs a handler"))?;
                 let p = site(a.span);
                 handlers.push(p.guard(
@@ -435,7 +490,7 @@ impl Plan {
             }
         }
         for method in &s.methods {
-            placement(m, &method.annotations, Site::Method)?;
+            placement(m, &method.annotations, Site::Method, true)?;
             let Some(a) = one(m, &method.annotations, METHOD)? else {
                 continue;
             };
@@ -447,7 +502,7 @@ impl Plan {
                 "Method",
                 vec![p.text(owner), p.text(&method.name), p.text(&id)],
             )));
-            let target = reference(a, "onClick").unwrap_or_else(|| method.name.clone());
+            let target = form_reference(a, "onClick")?.unwrap_or_else(|| method.name.clone());
             handlers.push(p.guard(
                 p.host("Matches", vec![p.text(&id)]),
                 vec![Stmt::Expr(resolve(&target, a.span, false)?)],
@@ -511,7 +566,7 @@ impl Plan {
         a: &Annotation,
         at: At,
     ) -> ResultOf<()> {
-        checked_handler(m, f, alias.is_some(), false)?;
+        checked_handler(m, f, alias.is_some(), false, a.span)?;
         if a.name == "Editor.Preview" {
             let suffix = a.get_arg("0").unwrap_or_default();
             let priority = a
@@ -543,7 +598,7 @@ impl Plan {
                     "a top-level button needs a function from its own module",
                 )
             })?;
-            checked_handler(m, handler, alias.is_some(), false)?;
+            checked_handler(m, handler, alias.is_some(), false, a.span)?;
             handler
         } else {
             f
@@ -567,7 +622,7 @@ fn entry(modules: &[ModuleUnit], entry: usize) -> ResultOf<Option<FnDecl>> {
         return Ok(None);
     };
     let mut inputs = vec![(root, None, Span::default())];
-    let mut hosts = vec![];
+    let mut host = None;
     let mut seen = BTreeSet::new();
     for item in &root.ast.items {
         let Item::Import(import) = item else { continue };
@@ -589,8 +644,8 @@ fn entry(modules: &[ModuleUnit], entry: usize) -> ResultOf<Option<FnDecl>> {
         };
         for decl in &m.ast.items {
             if let Item::Fn(f) = decl {
-                if f.annotations.iter().any(|a| a.name == "Editor.Host") {
-                    one(m, &f.annotations, &["Editor.Host"])?;
+                if let Some(mark) = f.annotations.iter().find(|a| a.name == "Editor.Host") {
+                    one(m, &f.annotations, FUNCTION_ROLE)?;
                     if !f.is_pub
                         || f.is_async
                         || f.is_extern()
@@ -604,7 +659,15 @@ fn entry(modules: &[ModuleUnit], entry: usize) -> ResultOf<Option<FnDecl>> {
                             "@Editor.Host requires a public synchronous factory with no parameters",
                         ));
                     }
-                    hosts.push((alias, f, import.span));
+                    if let Some((_, _, _, first_module, first_mark)) = host {
+                        return Err(error(
+                            m,
+                            mark.span,
+                            "import exactly one editor SDK exposing @Editor.Host",
+                        )
+                        .with_note(origin(first_module, first_mark)));
+                    }
+                    host = Some((alias, f, import.span, m, mark));
                 }
             }
         }
@@ -612,10 +675,21 @@ fn entry(modules: &[ModuleUnit], entry: usize) -> ResultOf<Option<FnDecl>> {
             inputs.push((m, Some(alias), import.span));
         }
     }
-    if hosts.is_empty() && !editor_entry_required() {
+    if host.is_none() && !editor_entry_required() {
         return Ok(None);
     }
-    let [(alias, factory, span)] = hosts.as_slice() else {
+    for item in &root.ast.items {
+        if let Item::Fn(f) = item {
+            if let Some(mark) = f.annotations.iter().find(|a| a.name == "Editor.Host") {
+                return Err(error(
+                    root,
+                    mark.span,
+                    "move @Editor.Host from the editor entry to a directly imported SDK",
+                ));
+            }
+        }
+    }
+    let Some((alias, factory, span, _, _)) = host else {
         return Err(error(root,Span::default(),
         "import exactly one editor SDK exposing @Editor.Host; use @Editor.* declarations instead of a manual main"));
     };
@@ -631,7 +705,7 @@ fn entry(modules: &[ModuleUnit], entry: usize) -> ResultOf<Option<FnDecl>> {
             }
         }
     }
-    let start = At(*span);
+    let start = At(span);
     let mut plan = Plan {
         ids: BTreeSet::new(),
         owners: BTreeSet::new(),
@@ -666,14 +740,15 @@ fn entry(modules: &[ModuleUnit], entry: usize) -> ResultOf<Option<FnDecl>> {
                             "remove manual main: the @Editor.Host import provides a checked entry",
                         ));
                     }
-                    if imported.is_none()
-                        || f.annotations
-                            .iter()
-                            .any(|a| EVENT.contains(&a.name.as_str()))
-                    {
-                        placement(m, &f.annotations, Site::Function)?;
-                    }
-                    if let Some(a) = one(m, &f.annotations, EVENT)? {
+                    let event =
+                        one(m, &f.annotations, FUNCTION_ROLE)?.filter(|a| a.name != "Editor.Host");
+                    placement(
+                        m,
+                        &f.annotations,
+                        Site::Function,
+                        imported.is_none() || event.is_some(),
+                    )?;
+                    if let Some(a) = event {
                         if function_counts.get(f.name.as_str()) != Some(&1) {
                             return Err(error(
                                 m,
@@ -691,14 +766,13 @@ fn entry(modules: &[ModuleUnit], entry: usize) -> ResultOf<Option<FnDecl>> {
                     }
                 }
                 Item::Struct(s) => {
-                    if imported.is_none()
-                        || s.annotations
-                            .iter()
-                            .any(|a| FORM.contains(&a.name.as_str()))
-                    {
-                        placement(m, &s.annotations, Site::Class)?;
+                    let form = one(m, &s.annotations, FORM)?;
+                    let require_prefix = imported.is_none() || form.is_some();
+                    placement(m, &s.annotations, Site::Class, require_prefix)?;
+                    for method in &s.associated {
+                        placement(m, &method.annotations, Site::Other, require_prefix)?;
                     }
-                    if let Some(a) = one(m, &s.annotations, FORM)? {
+                    if let Some(a) = form {
                         if counts.get(s.name.as_str()) != Some(&1) {
                             return Err(error(
                                 m,
@@ -712,19 +786,32 @@ fn entry(modules: &[ModuleUnit], entry: usize) -> ResultOf<Option<FnDecl>> {
                             s,
                             At(if imported.is_none() { a.span } else { site }),
                         )?;
-                    } else if imported.is_none() {
+                    } else {
                         for method in &s.methods {
-                            placement(m, &method.annotations, Site::Method)?;
+                            placement(m, &method.annotations, Site::Method, require_prefix)?;
                             if let Some(a) = one(m, &method.annotations, METHOD)? {
                                 return Err(error(m,a.span,"editor method needs @Editor.Inspector or @Editor.ProjectSettings on its class"));
                             }
                         }
                         for field in &s.fields {
-                            placement(m, &field.annotations, Site::Field)?;
+                            placement(m, &field.annotations, Site::Field, require_prefix)?;
                         }
                     }
                 }
-                _ => {}
+                Item::Global(g) => placement(m, &g.annotations, Site::Other, false)?,
+                Item::Enum(e) => {
+                    placement(m, &e.annotations, Site::Other, false)?;
+                    for variant in &e.variants {
+                        placement(m, &variant.annotations, Site::Other, false)?;
+                    }
+                }
+                Item::Interface(i) => {
+                    placement(m, &i.annotations, Site::Other, false)?;
+                    for method in &i.methods {
+                        placement(m, &method.annotations, Site::Other, false)?;
+                    }
+                }
+                Item::Import(_) => {}
             }
         }
     }
@@ -743,9 +830,9 @@ fn entry(modules: &[ModuleUnit], entry: usize) -> ResultOf<Option<FnDecl>> {
         annotations: vec![],
         params: vec![],
         ret: None,
-        body: Some(Block { stmts, span: *span }),
+        body: Some(Block { stmts, span }),
         dll: None,
-        span: *span,
+        span,
     }))
 }
 

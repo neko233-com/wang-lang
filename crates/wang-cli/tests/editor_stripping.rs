@@ -143,6 +143,58 @@ fn player_cannot_request_editor_execution() {
 }
 
 #[test]
+fn precompiled_archives_reject_source_only_editor_flags_before_execution() {
+    let dir = support::exclusive_temp_dir("editor-archive-flags");
+    fs::write(
+        dir.join("main.wang"),
+        r#"@Editor.Only fn Tool(){ Io.Println("archive ran"); } fn main(){ Tool(); }"#,
+    )
+    .unwrap();
+    let archive = support::wbc_archive(&dir, "main.wang", "game.wanglib");
+    for flag in ["--editor-entry", "--strip-editor"] {
+        for options in [
+            &[][..],
+            &["--watch"],
+            &["--watch", "--watch-batch"],
+            &["--error-format", "json"],
+            &["--watch", "--error-format", "json"],
+        ] {
+            let out = wang()
+                .arg("run")
+                .arg(&archive)
+                .args(options)
+                .arg(flag)
+                .output()
+                .unwrap();
+            let message = String::from_utf8_lossy(&out.stderr);
+            assert!(
+                !out.status.success() && out.stdout.is_empty(),
+                "{flag} {options:?}: {out:?}"
+            );
+            assert!(
+                message.contains(flag) && message.contains(".wanglib"),
+                "{message}"
+            );
+            assert!(!message.contains("[wanglib] watching"));
+            if options.contains(&"json") {
+                serde_json::from_str::<serde_json::Value>(&message).unwrap();
+            }
+        }
+    }
+    // Arguments after the separator still belong to the archived program.
+    for options in [&[][..], &["--", "--editor-entry", "--strip-editor"]] {
+        let out = wang()
+            .arg("run")
+            .arg(&archive)
+            .args(options)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "archive ran");
+    }
+}
+
+#[test]
 fn callback_references_are_selected_by_namespace_and_argument_slot() {
     let dir = support::exclusive_temp_dir("callback-slots");
     let file = dir.join("main.wang");

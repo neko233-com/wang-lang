@@ -41,6 +41,12 @@
 
 ## 4. 变更记录
 
+### 1.0.7（编辑器入口修复）
+
+- 直接导入的文件和入口使用一致的编辑器角色检查。禁止工厂重复派发、错误的声明位置，以及与模块别名歧义的接收者。将方法移到表单类、使用独立的宿主工厂或修改导入别名后重新检查。第三方短注解保留原有元数据语义。
+- `wang run` 在加载预编译 WBC 之前拒绝源码专用的入口与裁剪选项，覆盖普通、watch、watch-batch 和 JSON 路径。对归档使用这些选项曾经直接运行程序而未验证入口。
+- 覆盖范围见 `openspec/changes/enforce-editor-binding-sites`。回归入口为 `cargo test --locked -p wang-core --test editor_entry --test annotation_callbacks --test name_queries` 及 `cargo test --locked -p wang-cli --test editor_stripping`。
+
 ### 1.0.6（SDK 补丁候选）
 
 - 2026-12-27 · macOS 原生绘制性能。每次 `Ptr.Resolve` 都会调用 dyld，改为按线程和运行时持有的库句柄缓存不超过 63 字节的导出名。每线程 128 项，冲突仍校验完整名称。无需修改调用代码。长名保持直接解析，内嵌 NUL 报错。显式打开和卸载的库不参与缓存。

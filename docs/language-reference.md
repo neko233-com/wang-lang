@@ -1149,6 +1149,10 @@ SDK 只需提供本次入口实际调用的公开方法。例如只有顶层工�
 | `Predicate(owner, name, value: bool)` | 在 `Finish` 后对每个条件函数求值并报告结果。直接引用字段的条件由宿主根据元数据判断。 |
 | `Trigger(name, id) -> bool` | 对每个顶层命令询问宿主，返回真时调用对应函数。 |
 
+直接导入的模块和入口都要检查编辑器注解的位置。表单按钮方法所属的类必须声明表单。宿主工厂只能由编译器创建请求时调用一次，不能兼作按钮、条件或字段修改回调。如果模块别名与类名相同，请修改别名，或在同一个类内使用无歧义的短方法名。
+
+运行 `.wanglib` 时，编译阶段已结束。请在编译 Wang 源码时选择 `--editor-entry` 或 `--strip-editor`。直接将这些选项用于归档会在执行前失败，`--watch` 和 JSON 诊断模式也遵守这一规则。分隔符 `--` 后的参数仍传给程序。
+
 ### 玩家构建移除编辑器声明
 
 共享游戏代码中的编辑器注解统一使用 `@Editor.*`。普通检查、构建和运行保留编辑元数据，玩家构建显式传入 `--strip-editor`，例如 `wang build-bin examples/player-annotations/Main.wang --strip-editor --backend native`。也可将此开关用于 `check`、`run`、`build-lib` 或 `build --target wasm`。

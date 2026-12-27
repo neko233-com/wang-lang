@@ -42,16 +42,30 @@ fn run(program: &str) -> Result<String, String> {
     run_with(program, HOST, "")
 }
 
-fn run_with(program: &str, host: &str, other: &str) -> Result<String, String> {
-    let files = [
+fn sources(program: &str, host: &str, other: &str) -> [(String, String); 3] {
+    [
         (
             "main.wang".to_string(),
             format!("import \"api.wang\" as app;\n{program}"),
         ),
         ("api.wang".to_string(), host.to_string()),
         ("controls.wang".to_string(), other.to_string()),
-    ];
-    let p = build_sources("main.wang", &files).map_err(|errors| {
+    ]
+}
+
+fn entry_error(program: &str, host: &str, other: &str) -> wang_core::Diagnostic {
+    let errors = build_sources("main.wang", &sources(program, host, other))
+        .err()
+        .unwrap_or_else(|| panic!("unexpectedly accepted {program}\n{host}\n{other}"));
+    errors
+        .iter()
+        .find(|d| d.code.as_deref() == Some("E_EDITOR_ENTRY"))
+        .unwrap_or_else(|| panic!("unexpected diagnostics: {errors:?}"))
+        .clone()
+}
+
+fn run_with(program: &str, host: &str, other: &str) -> Result<String, String> {
+    let p = build_sources("main.wang", &sources(program, host, other)).map_err(|errors| {
         errors
             .iter()
             .map(|e| format!("{:?} {}", e.code, e.message))
@@ -63,6 +77,110 @@ fn run_with(program: &str, host: &str, other: &str) -> Result<String, String> {
     vm.run()
         .map_err(|diagnostics| format!("unexpected execution: {}", diagnostics[0].message))?;
     Ok(vm.host().take_out())
+}
+
+#[test]
+fn misplaced_bindings_are_rejected_on_their_own_span_in_both_modules() {
+    for decl in [
+        "pub class Tool { @Editor.Button pub fn Run(){} }",
+        "pub class Tool { @Editor.Toolbar pub fn Run(){} }",
+        "pub class Tool { @Editor.Inspect value:int32; }",
+        "@Editor.Inspector pub fn Run(){}",
+        "@Editor.Toolbar pub class Tool { value:int32; }",
+        "@Editor.Button let label:string=\"test\";",
+        "@Editor.Inspector enum Mode { Off = 0 }",
+        "enum Mode { @Editor.Preview(\".off\") Off = 0 }",
+        "@Editor.ProjectSettings interface Tool { fn Run(); }",
+        "interface Tool { @Editor.Button fn Run(); }",
+    ] {
+        for (program, other, path) in [
+            (decl, "", "main.wang"),
+            (
+                "import \"controls.wang\" as controls;",
+                decl,
+                "controls.wang",
+            ),
+        ] {
+            let issue = entry_error(program, HOST, other);
+            let file = issue.file.unwrap();
+            assert!(file.path.ends_with(path));
+            assert_eq!(
+                issue.span.unwrap().start as usize,
+                file.text.find("@Editor.").unwrap()
+            );
+        }
+    }
+}
+
+#[test]
+fn qualified_form_callbacks_cannot_resolve_to_an_import_instead_of_the_receiver() {
+    let import = "import \"controls.wang\" as Level;";
+    let other = "pub fn Reset(){} pub fn Ready()->bool{return true;}";
+    for binding in [
+        "@Editor.Button(onClick=Level.Reset) fn Apply(){}",
+        "@Editor.OnValueChanged(nameof(Level.Reset)) amount:int32;",
+        "@Editor.ShowIf(Level.Ready) amount:int32;",
+    ] {
+        let program = format!(
+            "{import} @Editor.Inspector class Level {{
+            fn Reset(){{}} fn Ready()->bool{{return true;}} {binding} }}"
+        );
+        let issue = entry_error(&program, HOST, other);
+        assert!(issue.message.contains("import alias"), "{}", issue.message);
+        let short = program.replace("Level.", "");
+        build_sources("main.wang", &sources(&short, HOST, other)).unwrap();
+    }
+}
+
+#[test]
+fn sdk_factory_cannot_be_selected_twice_or_reused_as_a_handler() {
+    let factory = "@Editor.Host pub fn Extra()->int32{return 1;}";
+    let issue = entry_error(factory, HOST, "");
+    assert!(issue.message.contains("@Editor.Host"));
+    assert!(issue.file.unwrap().path.ends_with("main.wang"));
+    for host in [
+        HOST.replace("@Editor.Host", "@Editor.Host\n@Editor.Toolbar(id=\"check\")"),
+        HOST.replace("@Editor.Host", "@Editor.Preview(\".tool\")\n@Editor.Host"),
+        format!("{HOST}\n@Editor.Button(id=\"check\",onClick=Open) pub fn Wrong(){{}}"),
+        format!("{HOST}\n@Editor.Inspector pub class Panel {{ @Editor.OnValueChanged(Open) amount:int32; }}"),
+    ] {
+        let issue = entry_error("", &host, "");
+        assert!(issue.message.contains("@Editor.Host"), "{}", issue.message);
+    }
+}
+
+#[test]
+fn duplicate_roles_report_both_locations_even_in_direct_imports() {
+    let other = "// 测试 🐾\n@Editor.Toolbar\n@Editor.Button pub fn Run(){}";
+    let issue = entry_error("import \"controls.wang\" as controls;", HOST, other);
+    assert_eq!(
+        issue.span.unwrap().start as usize,
+        other.find("@Editor.Button").unwrap()
+    );
+    assert!(issue.message.contains("@Editor.Button") && issue.message.contains("@Editor.Toolbar"));
+    assert!(issue
+        .notes
+        .iter()
+        .any(|note| note.contains("controls.wang:2:1")));
+}
+
+#[test]
+fn direct_dependencies_preserve_opaque_metadata_and_custom_sdk_options() {
+    let other = r#"
+        @Button("vendor") pub fn ThirdParty(){}
+        @Inspector pub class Ordinary {
+            @Range(0, 3) amount:int32;
+            @Button pub fn Change(){}
+        }
+        @Editor.Toolbar("Run", id="check", vendorOption=true)
+        pub fn Run(){ Io.Println("custom"); }
+    "#;
+    assert_eq!(
+        run_with("import \"controls.wang\" as c;", HOST, other)
+            .unwrap()
+            .trim(),
+        "custom"
+    );
 }
 
 #[test]

@@ -710,6 +710,16 @@ fn main() {
         Command::Script(options) => exit(script::run(options)),
         Command::HotSession { trusted_stdio } => exit(hot_session::run(trusted_stdio)),
         Command::Run { path, workspace_member, watch, watch_batch, args, profile, error_format } => {
+            // WBC is already lowered. Reject source-only modes before any
+            // archive reader, watcher or JSON runner can dispatch its main.
+            if (cli.strip_editor || cli.editor_entry) && is_archive_run(&path, workspace_member.as_deref()) {
+                let flag = if cli.strip_editor { "--strip-editor" } else { "--editor-entry" };
+                let diagnostic = wang_core::Diagnostic::error_plain(format!(
+                    "{flag} requires Wang source. Apply it when compiling the .wanglib archive."
+                ));
+                emit_diagnostics(&[diagnostic], &error_format);
+                exit(1);
+            }
             if watch_batch {
                 run_batch_watch::run(&path, args, &error_format)
             } else {
@@ -1126,6 +1136,10 @@ fn check_cli_run_source(
     }
 }
 
+fn is_archive_run(path: &Path, workspace_member: Option<&str>) -> bool {
+    workspace_member.is_none() && path.extension().is_some_and(|extension| extension == "wanglib")
+}
+
 fn cmd_run(
     path: &Path,
     workspace_member: Option<&str>,
@@ -1137,7 +1151,7 @@ fn cmd_run(
     if watch && workspace_member.is_some() {
         return Err("--workspace-member cannot be combined with --watch".into());
     }
-    if workspace_member.is_none() && path.extension().and_then(|e| e.to_str()) == Some("wanglib") {
+    if is_archive_run(path, workspace_member) {
         if !watch && error_format == "json" {
             run_diagnostics::run_archive(path, args);
             return Ok(());
