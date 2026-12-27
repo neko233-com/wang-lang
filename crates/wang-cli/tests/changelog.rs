@@ -8,16 +8,32 @@ fn run(args: &[&str]) -> std::process::Output {
         .unwrap()
 }
 
+fn current_release_date() -> &'static str {
+    let heading = format!("## [{}] - ", env!("CARGO_PKG_VERSION"));
+    let date = include_str!("../../../CHANGELOG.md")
+        .lines()
+        .find_map(|line| line.strip_prefix(&heading))
+        .expect("missing current version in CHANGELOG.md");
+    assert_eq!(date.len(), 10, "expected YYYY-MM-DD, got {date}");
+    assert!(date.bytes().enumerate().all(|(i, b)| match i {
+        4 | 7 => b == b'-',
+        _ => b.is_ascii_digit(),
+    }));
+    date
+}
+
 #[test]
 fn prints_current_release_notes_for_humans() {
     let output = run(&["changelog"]);
     assert!(output.status.success(), "{output:?}");
     assert!(output.stderr.is_empty());
     let stdout = String::from_utf8(output.stdout).unwrap();
-    assert!(
-        stdout.starts_with(&format!("Wang {} (2026-12-26)", env!("CARGO_PKG_VERSION"))),
-        "{stdout}"
+    let header = format!(
+        "Wang {} ({})",
+        env!("CARGO_PKG_VERSION"),
+        current_release_date()
     );
+    assert_eq!(stdout.lines().next(), Some(header.as_str()), "{stdout}");
     assert!(stdout.contains("Release\n"));
     assert!(stdout.lines().any(|line| line.starts_with("  - ")));
 }
@@ -33,6 +49,7 @@ fn json_mode_exposes_structured_releases() {
     let releases = doc["releases"].as_array().unwrap();
     assert!(releases.len() >= 4);
     assert_eq!(releases[0]["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(releases[0]["date"], current_release_date());
     assert_eq!(releases[0]["current"], true);
     let one_zero_one = releases
         .iter()
@@ -77,5 +94,8 @@ fn all_shows_history_and_unknown_version_fails() {
     assert!(!missing.status.success());
     assert!(missing.stdout.is_empty());
     let stderr = String::from_utf8(missing.stderr).unwrap();
-    assert!(stderr.contains("unknown changelog version `9.9.9`"), "{stderr}");
+    assert!(
+        stderr.contains("unknown changelog version `9.9.9`"),
+        "{stderr}"
+    );
 }
