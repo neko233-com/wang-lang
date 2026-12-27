@@ -8,7 +8,7 @@ Portable read-only source provenance and explicit checked symbol identities with
 
 ### Requirement: SI1-explicit-checked-export — Explicit checked source identities only
 
-The versioned stable-symbol query MUST consume checked public top-level source declarations which opt in via named `@WangSymbol(id = ...)` and an actual manifest with `[package].stable_id`. It MUST reject malformed, private, unsupported or colliding marks and MUST NOT synthesize identity from a short name, local path or transient module ID.
+The versioned stable-symbol query MUST consume checked public top-level source declarations which opt in via named `@WangSymbol(id = ...)` and an actual manifest with `[package].stable_id`, plus explicit public fields and methods of public top-level class/struct/interface declarations that opt in the same way. It MUST reject malformed, private, unsupported, owner-unmarked or colliding marks and MUST NOT synthesize identity from a short name, local path or transient module ID.
 
 #### Scenario: A public declaration opts into the new query
 - **WHEN** a checked package opts into stable identity and marks a public source symbol
@@ -45,3 +45,15 @@ The same `wang-stable-symbols/1` response MUST include `schemas` for checked `@W
 #### Scenario: Namespace separation
 - **WHEN** two checked packages declare the same explicit schema ID under different package stable namespaces
 - **THEN** their schema and field identities MUST be distinct.
+
+### Requirement: SI5-explicit-member-identities — Explicit owner-scoped member identities
+
+The `symbols` array MUST include public fields and public methods (including interface methods) marked with a valid `@WangSymbol(id = ...)` on a public top-level class, struct or interface that carries its own valid `@WangSymbol`. A member `wsym1:` identity MUST be derived from the package binding ID, canonical module path, member kind (`field`/`method`), explicit member ID and the owner's stable symbol ID; it MUST NOT depend on display names, declaration order, layout or type keys. Duplicate explicit member IDs within one owner MUST be rejected, while the same member ID under different owners or top-level MUST remain distinct. Private methods, members of private/unmarked owners and other non-public declarations MUST be rejected.
+
+#### Scenario: Member rename and field reorder preserve identity
+- **WHEN** a marked class, its marked field/method or their owner is renamed, and marked fields are reordered without changing owner/member explicit IDs or package/module
+- **THEN** the surviving member `wsym1:` identities remain unchanged and the emitted `symbols` rows keep their `kind`, `name` and owner-scoped distinctness
+
+#### Scenario: Invalid member marks are rejected
+- **WHEN** a field or method is marked on a public owner without its own `@WangSymbol`, on a non-public owner, or a private method is marked, or two members of one owner claim the same explicit ID
+- **THEN** ordinary check or the stable-symbol query fails with `E_STABLE_SYMBOL` and emits no partial identity result

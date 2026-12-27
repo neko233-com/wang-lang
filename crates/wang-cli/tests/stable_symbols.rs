@@ -406,7 +406,19 @@ fn marked_ids_require_public_unambiguous_source_declarations() {
         ),
         (
             r#"pub class Room { @WangSymbol(id = "field") value: int; }"#,
-            "public top-level",
+            "requires its class owner to also declare @WangSymbol",
+        ),
+        (
+            r#"class hidden { @WangSymbol(id = "field") value: int; }"#,
+            "requires a public top-level owner",
+        ),
+        (
+            r#"@WangSymbol(id = "room") pub class Room { @WangSymbol(id = "hidden") fn touch() {} }"#,
+            "requires a public member",
+        ),
+        (
+            r#"@WangSymbol(id = "room") pub class Room { @WangSymbol(id = "same") value: int; @WangSymbol(id = "same") pub fn bump() {} }"#,
+            "duplicate stable symbol id",
         ),
     ] {
         write(&module, &format!("{source}\nfn main() {{}}"));
@@ -564,4 +576,134 @@ fn main() {}
         field_v1(&other_room, 1)["field_id"],
         health_id.as_str()
     );
+}
+
+#[test]
+fn member_symbols_bind_explicit_owner_and_id_across_renames() {
+    let scratch = root("member-identity");
+    write(&scratch.join("wang.toml"), &root_manifest(""));
+    let first = r#"
+@WangSymbol(id = "room")
+pub class Room {
+    @WangSymbol(id = "health") health: int;
+    @WangSymbol(id = "method") pub fn Touch() {}
+}
+@WangSymbol(id = "api")
+pub interface Api {
+    @WangSymbol(id = "read") fn Read() -> int;
+}
+@WangSymbol(id = "other")
+pub class Other {
+    @WangSymbol(id = "health") other_health: int;
+    @WangSymbol(id = "method") pub fn Poke() {}
+}
+fn main() {}
+"#;
+    write(&scratch.join("src/main.wang"), first);
+    let a = stable(&scratch, &scratch.join("home"));
+    let rows = |doc: &Value| {
+        doc["symbols"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| {
+                (
+                    row["symbol_id"].as_str().unwrap().to_string(),
+                    row["declared_id"].as_str().unwrap().to_string(),
+                    row["kind"].as_str().unwrap().to_string(),
+                    row["name"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let a_rows = rows(&a);
+    assert_eq!(a_rows.len(), 8, "{a}");
+    assert_eq!(
+        a_rows.iter().filter(|row| row.2 == "field").count(),
+        2,
+        "{a}"
+    );
+    assert_eq!(
+        a_rows.iter().filter(|row| row.2 == "method").count(),
+        3,
+        "{a}"
+    );
+    let ids = |declared: &str, kind: &str| {
+        a_rows
+            .iter()
+            .filter(|row| row.1 == declared && row.2 == kind)
+            .map(|row| row.0.clone())
+            .collect::<Vec<_>>()
+    };
+    let health = ids("health", "field");
+    assert_eq!(health.len(), 2);
+    assert_ne!(health[0], health[1], "owner must distinguish member identity");
+    let methods = ids("method", "method");
+    assert_eq!(methods.len(), 2);
+    assert_ne!(methods[0], methods[1]);
+    assert!(a_rows.iter().filter(|row| row.2 == "field" || row.2 == "method")
+        .all(|row| row.0.starts_with("wsym1:")));
+    let exact = |declared: &str, kind: &str, name: &str| {
+        a["symbols"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| {
+                row["declared_id"] == declared && row["kind"] == kind && row["name"] == name
+            })
+            .unwrap_or_else(|| panic!("missing {declared} {kind} {name}: {a}"))
+            .clone()
+    };
+    assert_eq!(
+        exact("room", "class", "Room")["symbol_id"],
+        "wsym1:06fe3f24a56f3f0910a25e59bb61a7607e90397d74b5cb1b06151cf8d60834d9"
+    );
+    assert_eq!(
+        exact("health", "field", "health")["symbol_id"],
+        "wsym1:48ec709dceda5180e596871f37723f0e1fa3d431e36e032f261d199b769bbb29"
+    );
+    assert_eq!(
+        exact("method", "method", "Touch")["symbol_id"],
+        "wsym1:9ea6d8d37eaed943fd6c5a494e14d7865fe1db2bb0f8aac4fd9a8225c4b4cf68"
+    );
+    assert_eq!(
+        exact("health", "field", "other_health")["symbol_id"],
+        "wsym1:cfcb787f2a1101de37b4984e5806667bf15ab142c48c2774526ed5917023648c"
+    );
+
+    let second = r#"
+@WangSymbol(id = "other")
+pub class RenamedOther {
+    @WangSymbol(id = "method") pub fn Shine() {}
+    @WangSymbol(id = "health") renamed_health: int;
+}
+@WangSymbol(id = "room")
+pub class Chamber {
+    @WangSymbol(id = "method") pub fn Shine() {}
+    @WangSymbol(id = "health") hp: int;
+}
+@WangSymbol(id = "api")
+pub interface Api {
+    @WangSymbol(id = "read") fn Take() -> int;
+}
+fn main() {}
+"#;
+    write(&scratch.join("src/main.wang"), second);
+    let b = stable(&scratch, &scratch.join("home"));
+    let b_rows = rows(&b);
+    let mut a_ids = a_rows.iter().map(|row| row.0.clone()).collect::<Vec<_>>();
+    let mut b_ids = b_rows.iter().map(|row| row.0.clone()).collect::<Vec<_>>();
+    a_ids.sort();
+    b_ids.sort();
+    assert_eq!(a_ids, b_ids, "rename and reorder must keep member identities");
+    let b_health = b_rows
+        .iter()
+        .filter(|row| row.1 == "health" && row.2 == "field")
+        .map(|row| (row.0.clone(), row.3.clone()))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    assert_eq!(b_health.len(), 2);
+    assert!(b_health.values().any(|name| name == "hp"));
+    assert!(b_health.values().any(|name| name == "renamed_health"));
+    assert_eq!(b_rows.iter().filter(|row| row.1 == "method" && row.2 == "method" && row.3 == "Shine").count(), 2);
+    assert_eq!(b_rows.iter().filter(|row| row.1 == "read" && row.2 == "method" && row.3 == "Take").count(), 1);
 }

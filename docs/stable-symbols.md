@@ -17,16 +17,25 @@ pub fn UpdateRoom() -> int {
 }
 ```
 
-`@WangSymbol` 支持顶层公开的 Wang 函数、class、struct、interface、enum 及全局变量，不接受方法、字段、私有声明、外部函数或重复标记。名字改成 `TickRoom` 不改变 ID；同一绑定包和模块内不能重复使用显式 ID。类/字段布局、ABI 或签名是否兼容必须另行判断。语法保持现有注解语法；普通 `wang check` 已强制 `@WangSymbol` 形态与重复标记，并保留包 `stable_id`/Git 锁来源校验给查询入口。
+`@WangSymbol` 支持顶层公开的 Wang 函数、class、struct、interface、enum 及全局变量，也支持公开顶层 class/struct/interface 上显式标注的公开字段与方法（含 interface 方法及 `pub`/大写公开方法）。成员标注要求所属类型自身公开且带 `@WangSymbol`，并拒绝私有成员、未标记所有者、外部函数、其他非公开声明与重复标记。名字改成 `TickRoom` 不改变 ID；顶层显式 ID 在同一绑定包和模块内唯一，成员显式 ID 在同一所有者内唯一。类/字段布局、ABI 或签名是否兼容必须另行判断。语法保持现有注解语法；普通 `wang check` 已强制 `@WangSymbol` 形态与重复标记，并保留包 `stable_id`/Git 锁来源校验给查询入口。
+
+```wang
+@WangSymbol(id = "room")
+pub class Room {
+    @WangSymbol(id = "health") health: int;
+    @WangSymbol(id = "damage") pub fn Apply() {}
+}
+```
 
 ## 身份元组
 
 - **包绑定**：显式 `[package].stable_id` 是作者登记的 namespace；加版本、Git origin 和完整锁定 commit。根项目的两个 Git 字段为空。同名库不合并；同 namespace 但不同版本或 commit 是不同绑定。显示包名、入口显示名、缓存路径及编译器版本不参与。根包 namespace 由作者自行管理，查询不提供中央注册、签名或域名所有权证明。
 - **模块**：经检查的源文件相对于其实际包根的 UTF-8 规范路径，分隔符为 `/`；不使用任何导入别名、遍历序号或绝对检出路径。两个包根试图拥有同一物理模块时拒绝。
-- **公共声明**：包绑定 ID、规范模块、声明种类及 `@WangSymbol(id = "...")` 的显式 ID。不混入显示名称、偏移、内存布局或类型键。移动到另一个模块或改变类型声明种类会变更 ID；不同包版本/commit 不承诺保持同一绑定。
+- **公共顶层声明**：包绑定 ID、规范模块、声明种类（`fn`/`class`/`struct`/`interface`/`enum`/`global`）及 `@WangSymbol(id = "...")` 的显式 ID。不混入显示名称、偏移、内存布局或类型键。移动到另一个模块或改变类型声明种类会变更 ID；不同包版本/commit 不承诺保持同一绑定。
+- **公开成员声明**：包绑定 ID、规范模块、成员种类（`field`/`method`）、`@WangSymbol(id = "...")` 的显式成员 ID，以及所属类型的稳定符号 ID（由上述顶层元组计算）。不混入所有者或成员显示名称、字段顺序、偏移或类型键。成员改名、所有者改名、字段重排保持 ID；移动模块、改变所有者种类/显式 ID 或成员种类会变更 ID。同一显式成员 ID 可在不同所有者或顶层复用且身份不同，同一所有者内重复则拒绝。
 - namespace 和显式 ID 是 1–128 ASCII 字符（字母、数字、点、连字符、下划线）。版本使用清单解析出的准确版本（包括 Wang 的清单默认值），查询接受 1–128 个 ASCII 字母、数字、点、连字符、下划线或 `+`，不做版本推断或区间选择。
 
-两个 ID 都用 SHA-256：固定前缀字节 `WANG-PACKAGE\x01` 或 `WANG-SYMBOL\x01`，随后每个元组成员按上述顺序写入 `u64` little-endian UTF-8 字节长度与原始字节。输出为 `wpkg1:` 或 `wsym1:` 加小写十六进制。结果按稳定符号 ID 排序；机器协议为 `wang-stable-symbols/1`，失败输出对应诊断和非零退出码，不输出部分 ID。
+两个 ID 都用 SHA-256：固定前缀字节 `WANG-PACKAGE\x01` 或 `WANG-SYMBOL\x01`，随后每个元组成员按上述顺序写入 `u64` little-endian UTF-8 字节长度与原始字节。输出为 `wpkg1:` 或 `wsym1:` 加小写十六进制；成员声明使用五元组（顶层四元组的字段后附加所属类型稳定 ID）计算 `wsym1:`。结果按稳定符号 ID 排序，`symbols` 中成员行以 `kind: "field"`/`"method"` 和 `name` 显示；机器协议为 `wang-stable-symbols/1`，失败输出对应诊断和非零退出码，不输出部分 ID。
 
 ## SchemaId 与 FieldId
 
@@ -65,4 +74,4 @@ pub fn UpdateRoom() -> int {
 - 普通 `.wanglib` 返回 `E_STABLE_SYMBOL_ARCHIVE`：稳定符号身份只从源项目生成。新归档可在 `.pack.json` sidecar 携带[可选来源声明](./archive-provenance.md)，但声明未认证，不能凭归档中的值生成持久 ID；`--verify-source` 旧归档核验已移除。旧 `wang symbols` 的 `mN` 键只在单次检查有效；VM 热更中的模块路径/入口角色也不是持久 ID。
 - 稳定符号查询不会修改既有归档、执行键或 C ABI，也不承诺设备消费、签名或从无证明的历史产物恢复身份。
 
-复现：`cargo test --locked --offline -p wang-cli --test stable_symbols`（含 schema/field ID 跨版本稳定、类改名、字段重排与跨 namespace 区分用例）。依赖仓库和锁都在隔离测试目录通过本机 Git 构造；不会触达生成地址。
+复现：`cargo test --locked --offline -p wang-cli --test stable_symbols`（含字段/方法跨所有者身份、改名/字段重排稳定、缺少所有者标记/私有成员/同所有者重复 ID 拒绝，以及 schema/field ID 跨版本稳定、类改名、字段重排与跨 namespace 区分用例）。依赖仓库和锁都在隔离测试目录通过本机 Git 构造；不会触达生成地址。

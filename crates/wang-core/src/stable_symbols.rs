@@ -178,26 +178,45 @@ fn package_identity(
     })
 }
 
+#[derive(Clone, Copy)]
+struct Owner<'a> {
+    kind: &'static str,
+    module: usize,
+    is_pub: bool,
+    annotations: &'a [Annotation],
+}
+
 struct Decl<'a> {
     function: Option<&'a FnDef>,
     kind: &'static str,
     name: &'a str,
     module: usize,
     public_top_level: bool,
+    member_public: bool,
+    owner: Option<Owner<'a>>,
     annotations: &'a [Annotation],
 }
 
 fn declarations(project: &CheckedProject) -> Vec<Decl<'_>> {
     let mut result = Vec::new();
     for def in project.structs.values().filter(|def| def.generic_instance.is_none()) {
+        let kind = if def.is_value { "struct" } else { "class" };
         result.push(Decl {
             function: None,
-            kind: if def.is_value { "struct" } else { "class" },
+            kind,
             name: &def.name,
             module: def.module,
             public_top_level: def.is_pub,
+            member_public: false,
+            owner: None,
             annotations: &def.annotations,
         });
+        let owner = Owner {
+            kind,
+            module: def.module,
+            is_pub: def.is_pub,
+            annotations: &def.annotations,
+        };
         for (name, _, annotations) in &def.fields {
             result.push(Decl {
                 function: None,
@@ -205,20 +224,48 @@ fn declarations(project: &CheckedProject) -> Vec<Decl<'_>> {
                 name,
                 module: def.module,
                 public_top_level: false,
+                member_public: true,
+                owner: Some(owner),
                 annotations,
             });
         }
     }
     for def in project.functions.values().filter(|def| def.generic_instance.is_none() && !project.is_associated_backing(&def.key)) {
         let top_level = def.key == format!("m{}::{}", def.module, def.name);
-        result.push(Decl {
-            function: Some(def),
-            kind: "fn",
-            name: &def.name,
-            module: def.module,
-            public_top_level: def.is_pub && top_level && !def.is_extern,
-            annotations: &def.annotations,
-        });
+        if top_level {
+            result.push(Decl {
+                function: Some(def),
+                kind: "fn",
+                name: &def.name,
+                module: def.module,
+                public_top_level: def.is_pub && !def.is_extern,
+                member_public: false,
+                owner: None,
+                annotations: &def.annotations,
+            });
+        } else {
+            let mut parts = def.key.split("::");
+            let owner = parts.next().and_then(|_| parts.next()).and_then(|class| {
+                let owner_key = format!("m{}::{}", def.module, class);
+                project.structs.get(&owner_key).map(|owner| Owner {
+                    kind: if owner.is_value { "struct" } else { "class" },
+                    module: owner.module,
+                    is_pub: owner.is_pub,
+                    annotations: &owner.annotations,
+                })
+            });
+            let method_name = def.key.rsplit("::").next().unwrap_or(&def.name);
+            result.push(Decl {
+                function: Some(def),
+                kind: "method",
+                name: method_name,
+                module: def.module,
+                public_top_level: false,
+                member_public: def.is_pub,
+                owner,
+                annotations: &def.annotations,
+            });
+        }
     }
     for def in project.interfaces.values() {
         result.push(Decl {
@@ -227,8 +274,16 @@ fn declarations(project: &CheckedProject) -> Vec<Decl<'_>> {
             name: &def.name,
             module: def.module,
             public_top_level: def.is_pub,
+            member_public: false,
+            owner: None,
             annotations: &def.annotations,
         });
+        let owner = Owner {
+            kind: "interface",
+            module: def.module,
+            is_pub: def.is_pub,
+            annotations: &def.annotations,
+        };
         for method in &def.methods {
             result.push(Decl {
                 function: None,
@@ -236,6 +291,8 @@ fn declarations(project: &CheckedProject) -> Vec<Decl<'_>> {
                 name: &method.name,
                 module: method.module,
                 public_top_level: false,
+                member_public: true,
+                owner: Some(owner),
                 annotations: &method.annotations,
             });
         }
@@ -247,6 +304,8 @@ fn declarations(project: &CheckedProject) -> Vec<Decl<'_>> {
             name: &def.name,
             module: def.module,
             public_top_level: def.is_pub,
+            member_public: false,
+            owner: None,
             annotations: &def.annotations,
         });
     }
@@ -257,28 +316,21 @@ fn declarations(project: &CheckedProject) -> Vec<Decl<'_>> {
             name: &def.name,
             module: def.module,
             public_top_level: def.is_pub,
+            member_public: false,
+            owner: None,
             annotations: &def.annotations,
         });
     }
     result
 }
 
-fn annotation<'a>(decl: &Decl<'a>) -> Result<Option<(&'a str, Span)>, (Span, String)> {
-    let mut annotations = decl.annotations.iter().filter(|a| a.name == ANNOTATION);
+fn parse_annotation(annotations: &[Annotation]) -> Result<Option<(&str, Span)>, (Span, String)> {
+    let mut annotations = annotations.iter().filter(|a| a.name == ANNOTATION);
     let Some(anno) = annotations.next() else {
         return Ok(None);
     };
     if let Some(duplicate) = annotations.next() {
         return Err((duplicate.span, "duplicate @WangSymbol annotation".into()));
-    }
-    if !decl.public_top_level {
-        return Err((
-            anno.span,
-            format!(
-                "@WangSymbol requires a public top-level Wang declaration; found {} {}",
-                decl.kind, decl.name
-            ),
-        ));
     }
     match anno.args.as_slice() {
         [AnnoArg::Named(name, AnnoValue::Str(id))] if name == "id" && valid_id(id) => {
@@ -289,6 +341,53 @@ fn annotation<'a>(decl: &Decl<'a>) -> Result<Option<(&'a str, Span)>, (Span, Str
             "@WangSymbol requires a single named ASCII id string".into(),
         )),
     }
+}
+
+fn annotation<'a>(decl: &Decl<'a>) -> Result<Option<(&'a str, Span)>, (Span, String)> {
+    let Some((id, decl_span)) = parse_annotation(decl.annotations)? else {
+        return Ok(None);
+    };
+    if let Some(owner) = decl.owner {
+        if !decl.member_public {
+            return Err((
+                decl.annotations.iter().find(|a| a.name == ANNOTATION).map_or(decl_span, |a| a.span),
+                format!("@WangSymbol on {} {} requires a public member", decl.kind, decl.name),
+            ));
+        }
+        if !owner.is_pub {
+            return Err((
+                decl.annotations.iter().find(|a| a.name == ANNOTATION).map_or(decl_span, |a| a.span),
+                format!(
+                    "@WangSymbol on {} {} requires a public top-level owner carrying @WangSymbol",
+                    decl.kind, decl.name
+                ),
+            ));
+        }
+        match parse_annotation(owner.annotations) {
+            Ok(Some(_)) => {}
+            Ok(None) => {
+                return Err((
+                    decl.annotations.iter().find(|a| a.name == ANNOTATION).map_or(decl_span, |a| a.span),
+                    format!(
+                        "@WangSymbol on {} {} requires its {} owner to also declare @WangSymbol",
+                        decl.kind, decl.name, owner.kind
+                    ),
+                ));
+            }
+            Err((span, message)) => return Err((span, message)),
+        }
+        return Ok(Some((id, decl_span)));
+    }
+    if !decl.public_top_level {
+        return Err((
+            decl.annotations.iter().find(|a| a.name == ANNOTATION).map_or(decl_span, |a| a.span),
+            format!(
+                "@WangSymbol requires a public top-level Wang declaration; found {} {}",
+                decl.kind, decl.name
+            ),
+        ));
+    }
+    Ok(Some((id, decl_span)))
 }
 
 pub(crate) fn schema_identity_id(namespace: &str, kind: &str, declared: &str) -> String {
@@ -478,15 +577,50 @@ fn collect_checked<'a>(
             .entry(decl.module)
             .or_insert_with(|| location(module));
         let (pkg, relative) = match resolved {
-            Ok(value) => value,
+            Ok(value) => value.clone(),
             Err(reason) => {
                 errors.push(diag(span, reason.clone()));
                 continue;
             }
         };
+        let owner_iid = match decl.owner {
+            Some(owner) => {
+                let owner_location = locations
+                    .entry(owner.module)
+                    .or_insert_with(|| location(&checked.modules[owner.module]));
+                let (owner_pkg, owner_relative) = match owner_location {
+                    Ok(value) => value.clone(),
+                    Err(reason) => {
+                        errors.push(diag(span, reason.clone()));
+                        continue;
+                    }
+                };
+                let owner_declared = match parse_annotation(owner.annotations) {
+                    Ok(Some((id, _))) => id,
+                    Ok(None) => {
+                        errors.push(diag(span, format!(
+                            "@WangSymbol on {} {} requires its {} owner to also declare @WangSymbol",
+                            decl.kind, decl.name, owner.kind
+                        )));
+                        continue;
+                    }
+                    Err((_, message)) => {
+                        errors.push(diag(span, message));
+                        continue;
+                    }
+                };
+                Some(identity(
+                    b"WANG-SYMBOL\x01",
+                    "wsym1:",
+                    &[&owner_pkg.package_id, &owner_relative, owner.kind, owner_declared],
+                ))
+            }
+            None => None,
+        };
+        let scope = owner_iid.clone().unwrap_or_default();
         if tags
             .insert(
-                (pkg.package_id.clone(), relative.clone(), declared),
+                (pkg.package_id.clone(), relative.clone(), scope, declared),
                 decl.name,
             )
             .is_some()
@@ -497,17 +631,26 @@ fn collect_checked<'a>(
             ));
             continue;
         }
-        let iid = identity(
-            b"WANG-SYMBOL\x01",
-            "wsym1:",
-            &[&pkg.package_id, relative, decl.kind, declared],
-        );
+        let iid = match &owner_iid {
+            Some(owner_iid) => identity(
+                b"WANG-SYMBOL\x01",
+                "wsym1:",
+                &[&pkg.package_id, &relative, decl.kind, declared, owner_iid],
+            ),
+            None => identity(
+                b"WANG-SYMBOL\x01",
+                "wsym1:",
+                &[&pkg.package_id, &relative, decl.kind, declared],
+            ),
+        };
         if identifiers.contains_key(&iid) {
             errors.push(diag(span, "stable symbol identity collision".to_string()));
             continue;
         }
-        if let Some(def) = decl.function {
-            bind(&iid, def);
+        if decl.kind == "fn" {
+            if let Some(def) = decl.function {
+                bind(&iid, def);
+            }
         }
         identifiers.insert(
             iid.clone(),

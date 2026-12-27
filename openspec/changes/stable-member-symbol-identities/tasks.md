@@ -1,0 +1,5 @@
+- [x] Extend `@WangSymbol` shape validation to public fields/methods of marked public owners.
+- [x] Add owner-scoped `wsym1:` member identity derivation and duplicate checks.
+- [x] Keep trusted-session export binding limited to top-level functions.
+- [x] Add positive/rename/reorder and rejection tests in core and CLI suites.
+- [x] Sync docs, foundation capability scope, changelog, change records and verification.
