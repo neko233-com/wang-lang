@@ -43,10 +43,14 @@
 ## 5. 跨平台与全量套件
 
 - 本机 macOS arm64：`pwsh -NoProfile -File ./scripts/fast-check.ps1 -Batch` 6/6（commit 基线日志见 `build/fast-check/`），含格式、`cargo check/test --workspace --all-targets`、stdlib/tests/examples 严格 VM 套件。
+- iOS Simulator（`aarch64-apple-ios-sim`，iPhone 17 Pro / iOS 26.1 booted）：`pwsh -NoProfile -File ./scripts/verify-ios-simulator.ps1` 通过（`iOS_SIMULATOR_WBC_OK`；`IOSSIMULATOR` LC_BUILD_VERSION、`build-lib ios` 严格移动拒收 exit 1、WBC bundle/archive/CLI script=42、退出码 7 传播、无 main 拒收、`WBC loop` ms=[55,54,53] 对 host=[58,54,53]、payload=2519 bytes sha256 `31f71493...`；日志 `build/local-ci/ios-simulator/793b725c.log`，候选提交 `793b725c`）。
+- Android Emulator（`aarch64-linux-android`，`wang-debug-android` AVD，Android 15 / sdk 35，`sdk_gphone64_arm64`）：`pwsh -NoProfile -File ./scripts/verify-android-emulator.ps1` 通过（`ANDROID_EMULATOR_WBC_OK`；ELF AArch64 预检、`build-lib android` 严格移动拒收 exit 1、WBC bundle/archive/CLI script=42、退出码 7 传播、无 main 拒收、`WBC loop` ms=[129,269,121] 对 host=[76,72,100]、payload=2519 bytes sha256 `31f71493...`；脚本自启并停止 headless emulator-5554；日志 `build/local-ci/android/emulator-793b725c.log`，候选提交 `793b725c`）。
+- Android APK/JNI（`aarch64-linux-android`，`wang-debug-android` AVD / Android 15 sdk 35）：`pwsh -NoProfile -File ./scripts/verify-android-apk.ps1` 与 `verify-android-jni.ps1` 通过（`ANDROID_APK_JNI_OK`、`ANDROID_EMULATOR_JNI_OK`；debug 签名 APK `53920561` bytes sha256 `e098de75...`、`com.neko233.wang.jniproof` `arm64-v8a`；Activity 运行 WBC app rc=0 `hello wang, total = 10`、退出码 7 传播、legacy `WANGLIB\x01` 拒绝 rc=2、无 main 库拒绝 rc=3；JNI `wangHostAbiVersion`=1、`wangHostRun` app/exit/protection 全通过、拒绝 rc=2/3；日志 `build/local-ci/android/{apk,jni}-793b725c.log`，候选提交 `793b725c`）。
+- 交叉结构产物：`cargo test -p wang-cli --test cross_windows --test cross_posix --test cross_linux_zig --offline` 5/5（Win64 PE/COFF/wanglib 结构/逐字节可重复、macOS 原生与 x64 构建执行、默认纯 AOT Linux musl/gnu zig 交叉及 glibc 2.39 符号版本）。
 - Linux x86_64 musl（Kiri，隔离无外网容器）：本轮 `verify-kiri.ps1 -Scope Stable` 结果待填/另见变更台账；首次运行暴露 Alpine musl 无 `renameat2` 导出导致链接失败，已改为直接 `syscall(SYS_renameat2)` 并加 Unix 单测后重跑。
-- Windows x64、macOS x64、Linux arm64、iOS Simulator、Android Emulator/APK/JNI 的最终候选矩阵与产物/签名证据仍按发布门禁单独复验；上述单平台结果不冒充其他平台已通过。
+- Windows x64、macOS x64、Linux arm64 的最终候选矩阵与产物/签名证据仍按发布门禁单独复验；上述单平台结果不冒充其他平台已通过。
 
 ## 6. 剩余门禁边界
 
 - 长稳 72 小时级别服务运行、跨进程断电恢复和物理设备/商店签名不在本轮本地证据范围（按协议本机/Kiri/模拟器可复现证据即可满足 1.0.0 门禁；更长期 soak 可作为发布后加固）。
-- WBC native slab 热点命中构建接线、AOT profiler/OTel、移动端最终候选复验仍为待补项。
+- WBC native slab 热点命中构建接线、AOT profiler/OTel 仍为待补项；移动端 iOS Simulator / Android Emulator+APK+JNI 已在 `793b725c` 通过，最终冻结候选需复跑。
