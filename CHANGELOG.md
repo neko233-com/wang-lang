@@ -14,6 +14,9 @@
 - 修复显式泛型调用误读比较条件的问题。包含 `a < b && b > (limit)` 的代码和 ByteMsg233、JsonWire 等内置库恢复正常解析，无需改写条件。
 
 ### Added
+- 运行 `wang run examples/MatchSnapshot.wang` 可重放七种对局快照。客户端和服务端共用同一份校验与排名逻辑，同分时按玩家编号决定排名。
+- 支持 `for slot, item in items`。索引从零开始，序列只求值一次。编辑器可以分别跳转和重命名索引、元素、回调形参，也能跳转到显式泛型调用的声明。
+- [无捕获映射回调](docs/lambda-calls.md)可以直接读取字段，调用具体方法、普通同步函数和签名明确的内建方法。外层局部与全局同名时，捕获会报 `E_LAMBDA_CONTEXT`。依赖局部值的代码请改用显式循环。
 - 支持泛型函数/具体类泛型方法的显式类型实参 `identity<int32>(...)`/`picker.Choose<int64>(...)`：解析器在 `<...>(` 前瞻生成 `ExprKind::TypeApply`（`wang ast`/`references` 支持），检查器按模板槽位校验显式类型数量/域/实参类型并复用既有私有特化实例与预算；显式类型实参不改省略时的推断，非泛型/错误个数/域/标称接口约束泛型显式报 `E_GENERIC_INFERENCE`。同时修复特化泛型方法实例名丢失 `Owner.` 前缀导致 WBC 将方法误判为非类方法的 lowering 缺口，VM/WBC/native 对拍；新增 `ExplicitTypeArguments.test.wang`/`ExplicitTypeArgumentMethods.test.wang` VM/native/WBC 1/1、`explicit_type_arguments` 2/2。
 - `Task.Launch` / `Task.LaunchScoped` / `Task.LaunchFallible` / `Task.LaunchWith` 支持无捕获零参数匿名回调 `() => expr`：检查器合成私有同步 void 函数（表达式语句为 body，读写模块全局可用，外层局部捕获在检查期报未知变量，带参数 lambda 报 `E_LAMBDA_CONTEXT`），复用既有 `Res::FnRef`/任务启动 lowering；VM、WBC 与 native AOT 对拍，新增 `tests/TaskLambda.test.wang` VM/native 1/1、`wbc_task_lambdas` 2/2（四种启动、格式化与拒绝用例）。
 - 支持 `for x in sequence` 迭代形态（`List<T>`/`Array<T>`/`ReadOnlyList<T>`）：解析期降糖为一次性不可变绑定与内部 `0..Len()` 索引循环，序列只求值一次、长度进入循环时固定、元素按不可变 `let` 复制；支持 `break`/`continue`/`return`、嵌套循环、外层同名遮蔽与循环体 `let` 再遮蔽；`string`/`Map`/`Queue` 等不可下标序列在检查期显式拒绝（不可标量报 ``has no method `Len` ``, 字符串报 `cannot index`）。VM、WBC、native AOT 与 `wang format` 对拍，新增 `tests/ForEachIteration.test.wang` VM/native 2/2、`wbc_for_each_iteration` 2/2（含不可下标与不可变绑定拒绝）。

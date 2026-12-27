@@ -43,6 +43,11 @@
 
 ### 4.1 `1.0.5`（2026-12-26，补丁候选）
 
+- 2026-12-27 · [对局快照](../examples/MatchSnapshot.wang)。`cargo test -p wang-cli --test wbc_examples_corpus match_snapshot` 1/1，VM、WBC、无插件原生可执行程序输出逐字节相同。覆盖同分乱序、旧帧、重复 ID、非法分数、空输入及 16/17 人边界。仅使用本地输入。
+
+- 2026-12-27 · [带索引的序列循环](../openspec/changes/indexed-sequence-loops/verification.md)与编辑器。保留原区间和单变量语义，拒绝区间双绑定、同名和写入。修复 `$wang_for_iter_*` 无源码位置导致整份文档无法索引的问题，补齐泛型调用、循环和 lambda 形参的 UTF-16 引用。
+- 2026-12-27 · [回调推断](lambda-calls.md)。共享普通同步函数、具体类和内建签名检查。修复同名局部捕获被静默解释成全局读取的问题，需要捕获时改显式循环。私有、返回借用视图、异步及无法推断的调用继续拒绝。`tests/LambdaCalls.test.wang` VM/native 各 3 项通过。三后端与负例见 `cargo test -p wang-cli --test wbc_lambda_maps --test wbc_predicate_lambdas --test wbc_task_lambdas`。
+
 2026-12-27 · 泛型调用消歧。复现 ByteMsg233.wang:126 和跨逻辑运算符、语句的错误前瞻后复用类型解析器。既有调用无需迁移，空类型列表、非法具体类型和超深嵌套继续拒绝。macOS arm64 上 `cargo test -p wang-cli --test explicit_type_arguments` 2/2，`wang format . --check` 1,211 文件，标准库 VM 4,326 通过、1 跳过。详见[验收](../openspec/changes/distinguish-generic-calls/verification.md)。
 
 | ID | 类型 | 范围 | 变更 | 兼容/迁移 | 验证与证据 |

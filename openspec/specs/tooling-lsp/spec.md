@@ -238,3 +238,10 @@ The shared formatter MUST preserve the original bytes of an ordinary, interpolat
 - **WHEN** 普通归档返回用户选择的退出码，包括非零状态
 - **THEN** CLI 保留该退出码，不为此合成错误记录
 - **AND** 该选项不转换程序自己的 stderr，也不更改文本模式、监视事件或嵌入式执行入口
+
+### Requirement: Navigation in sequence queries
+Local editor indexing MUST preserve source bindings across iteration, callback bodies and explicitly specialized calls. It MUST NOT expose loop temporaries, merge shadowed parameters or report generated uses as source edits.
+
+#### Scenario: Shadowed element names
+- **WHEN** the same spelling occurs outside a query, as its lambda parameter and as a loop element
+- **THEN** renaming a parameter or element changes only its own source occurrences, and navigation to a generic callee resolves the declaration.

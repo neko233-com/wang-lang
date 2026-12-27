@@ -33,6 +33,8 @@ fn exported_name(name: &str, explicit_pub: bool) -> bool {
 pub(crate) const MAX_SYNTAX_DEPTH: usize = 32;
 const MAX_EXPR_HEIGHT: u8 = 64;
 const I64_MIN_MAGNITUDE: u64 = i64::MIN.unsigned_abs();
+// Reserved for sequence lowering. '$' cannot start a source identifier.
+pub(crate) const FOR_TEMP_PREFIX: &str = "$wang_for_";
 
 struct Parser {
     depth: usize,
@@ -1194,21 +1196,35 @@ impl Parser {
 
     fn parse_for(&mut self) -> Stmt {
         let start = self.advance().span;
-        let (var, var_span) = self.expect_ident("loop variable");
+        let first = self.expect_ident("loop variable");
+        let (index, (var, var_span)) = if self.eat(&TokenKind::Comma).is_some() {
+            let element = self.expect_ident("loop element");
+            if element.0 == first.0 {
+                self.error(element.1, "loop index and element must be distinct");
+            }
+            (Some(first), element)
+        } else {
+            (None, first)
+        };
         self.expect(&TokenKind::In, "expected `in` after loop variable");
         let iterable = self.parse_expression();
         let body = self.parse_block();
         let span = start.join(self.prev_span());
         let (start_expr, end_expr) = match iterable.kind {
-            ExprKind::Range { start, end } => (start, end),
+            ExprKind::Range { start, end } => {
+                if index.is_some() {
+                    self.error(var_span, "range loops accept one binding");
+                }
+                (start, end)
+            }
             _ => {
                 // `for x in xs { ... }` iterates an indexable sequence once,
                 // lowering to the same bounded index loop used by VM/WBC/AOT:
                 //   { let $iter = xs; for $i in 0..$iter.Len() {
-                //       let x = $iter[$i]; { original body } } }
+                //       [let index = $i;] let x = $iter[$i]; { original body } } }
                 let iter_span = iterable.span;
-                let iter_name = format!("$wang_for_iter_{}", start.start);
-                let index_name = format!("$wang_for_idx_{}", start.start);
+                let iter_name = format!("{FOR_TEMP_PREFIX}iter_{}", start.start);
+                let index_name = format!("{FOR_TEMP_PREFIX}idx_{}", start.start);
                 let iter_ident = |parser: &mut Self, span: Span| Expr {
                     id: parser.alloc_id(),
                     kind: ExprKind::Ident(iter_name.clone()),
@@ -1254,15 +1270,26 @@ impl Parser {
                     },
                     span: var_span,
                 };
-                let bind_element = Stmt::Let {
+                let mut stmts = Vec::with_capacity(2 + usize::from(index.is_some()));
+                if let Some((name, span)) = index {
+                    stmts.push(Stmt::Let {
+                        name,
+                        mutable: false,
+                        ty: None,
+                        init: index_ident(self, span),
+                        span,
+                    });
+                }
+                stmts.push(Stmt::Let {
                     name: var,
                     mutable: false,
                     ty: None,
                     init: element,
                     span: var_span,
-                };
+                });
+                stmts.push(Stmt::Block(body));
                 let loop_body = Block {
-                    stmts: vec![bind_element, Stmt::Block(body)],
+                    stmts,
                     span: iter_span.join(span),
                 };
                 let index_loop = Stmt::For {

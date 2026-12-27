@@ -584,7 +584,11 @@ impl Builder {
                         Some(t) => self.local_type_hint(t),
                         None => inferred,
                     };
-                    self.declare(name, "local", *span, hint, None)?;
+                    // The initializer may contain user references even when
+                    // the sequence itself is held by a compiler temporary.
+                    if !name.starts_with(parser::FOR_TEMP_PREFIX) {
+                        self.declare(name, "local", *span, hint, None)?;
+                    }
                 }
                 Stmt::For {
                     var,
@@ -596,7 +600,9 @@ impl Builder {
                     self.expr(start);
                     self.expr(end);
                     self.scopes.push(HashMap::new());
-                    self.declare(var, "loop", *span, None, None)?;
+                    if !var.starts_with(parser::FOR_TEMP_PREFIX) {
+                        self.declare(var, "loop", *span, None, None)?;
+                    }
                     self.block(body)?;
                     self.scopes.pop();
                 }
@@ -678,10 +684,28 @@ impl Builder {
                     }
                 }
             }
+            ExprKind::Lambda { param, body } => {
+                self.scopes.push(HashMap::new());
+                if !param.is_empty() && self.declare(param, "parameter", e.span, None, None).is_err() {
+                    // Never bind an unresolved parameter to an outer declaration.
+                    self.scopes.last_mut().unwrap().insert(param.clone(), None);
+                }
+                self.expr(body);
+                self.scopes.pop();
+            }
             ExprKind::Call { callee, args } => {
                 for arg in args {
                     self.expr(arg);
                 }
+                let callee = match &callee.kind {
+                    ExprKind::TypeApply { callee, type_args } => {
+                        for ty in type_args {
+                            self.type_ref(ty);
+                        }
+                        callee
+                    }
+                    _ => callee,
+                };
                 if let ExprKind::Ident(name) = &callee.kind {
                     // A bare call follows the checker's module-function lookup,
                     // not the lexical lookup used when reading a value.
@@ -916,6 +940,39 @@ mod tests {
         text.match_indices(word)
             .map(|(start, _)| text[..start].encode_utf16().count())
             .collect()
+    }
+
+    #[test]
+    fn sequence_query_parameters_and_explicit_calls_have_separate_bindings() {
+        let src = "// 🎲\nfn identity<T>(n: T) -> T { return n; } fn main() { let slot = 7; let rows = [1, 2]; let scores = rows.Map(slot => slot + 1); for i, slot in scores { Io.Println(identity<int32>(slot)); } Io.Println(slot); }";
+        let idx = Index::new(src).unwrap();
+        let slots = occurrences(src, "slot");
+        assert_eq!(idx.query(slots[2], Some("points")).unwrap().offsets, slots[1..3]);
+        assert_eq!(idx.query(slots[4], Some("item")).unwrap().offsets, slots[3..5]);
+        assert_eq!(idx.query(slots[5], None).unwrap().offsets, [slots[0], slots[5]]);
+        let calls = occurrences(src, "identity");
+        assert_eq!(idx.query(calls[1], None).unwrap().offsets, calls);
+        assert!(idx.query(calls[1], Some("item")).is_err());
+    }
+
+    #[test]
+    fn sequence_loops_index_only_source_identifiers() {
+        for header in ["slot", "offset, slot"] {
+            let src = format!("// 🎲\nfn f(rows: List<int32>) {{ let slot = 9; for {header} in rows {{ Io.Println(slot); {} }} Io.Println(slot); }}",
+                if header.contains(',') { "Io.Println(offset);" } else { "" });
+            let idx = Index::new(&src).unwrap();
+            assert!(idx.symbols.iter().all(|symbol| !symbol.name.starts_with('$')));
+            let slots = occurrences(&src, "slot");
+            assert_eq!(idx.query(slots[2], Some("item")).unwrap().offsets, slots[1..3]);
+            assert_eq!(idx.query(slots[3], None).unwrap().offsets, [slots[0], slots[3]]);
+            let offsets = occurrences(&src, "offset");
+            if let Some(at) = offsets.last() {
+                assert_eq!(idx.query(*at, Some("position")).unwrap().offsets, offsets);
+                assert!(idx.query(*at, Some("slot")).is_err());
+            }
+            let rows = occurrences(&src, "rows");
+            assert_eq!(idx.query(rows[1], None).unwrap().offsets, rows);
+        }
     }
 
     #[test]

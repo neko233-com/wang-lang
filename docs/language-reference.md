@@ -727,7 +727,7 @@ while (i < 10) {
 
 ### 6.5 `for` 区间与迭代循环
 
-`for` 支持两种形态：区间 `for 变量 in 起始..结束 { ... }`（**左闭右开**）与序列迭代 `for 变量 in 序列 { ... }`。
+`for` 支持左闭右开区间 `for 变量 in 起始..结束 { ... }`。遍历序列时可单独取值，也可用 `for 索引, 值 in 序列` 同时取得从零开始的位置。
 
 ```wang
 var sum: int = 0;
@@ -741,11 +741,17 @@ for value in rows {
     sum += value;
 }
 // sum = 10 + 1 + 2 + 3 = 16
+for slot, value in rows {
+    if (slot == 0) { continue; }
+    sum += slot * value;
+}
+// sum = 16 + 1 * 2 + 2 * 3 = 24
 ```
 
 - 区间形态：起点和终点按顺序各求值一次，即使循环体不会运行。按边界的共同整数类型比较，包括无符号高位；循环变量仅在循环体中可见。
 - 迭代形态：`for 变量 in 序列` 的序列表达式先求值一次并绑定到内部迭代器；长度在进入循环时确定一次，随后按索引顺序读取每个元素并复制到不可变循环变量（`let` 语义，不能对循环变量赋值；同名外层局部可被循环变量遮蔽，循环体可用 `let` 再次遮蔽）。支持 `List<T>`、`Array<T>` 与 `ReadOnlyList<T>` 等可用 `Len()` 与下标 `[i]` 的序列；`string`/`Map`/`Queue` 等不可下标序列在检查期显式报错（如 ``type `int32` has no method `Len` `` / ``cannot index a value of type `string` ``）。
-- 两种形态共用 `break`/`continue`/`return`、嵌套循环仅退出最近一层、作用域清理与三后端对拍；迭代语法在解析期降糖为一次性绑定 + `0..Len()` 内部索引循环，VM、WBC 与 native AOT 无需新增运行时路径；`wang ast` 展示内部展开节点。格式化按源码原样保留 `for x in xs`。
+- 索引和元素都是只读局部变量，名称必须不同。区间只接受一个变量。追加元素不延长本轮循环，修改尚未读取的元素会影响随后读到的值。缩短序列后仍会检查下标边界。
+- 两种形态共用 `break`、`continue`、`return` 和作用域清理。解析器将序列迭代展开为一次绑定和内部索引循环。`wang ast` 展示展开节点。格式化保留源码写法，编辑器导航和重命名只处理源码中的名字。
 - 下标 `xs[i]` 适用于数组与 `List<T>`（读 / 写均可）；`Map` 用 `get` / `set` 方法。 读取按接收者、索引顺序各求值一次，具体数组与列表保留各自的[类型与索引计划](checked-sequence-execution.md)。
 
 ### 6.6 `break` / `continue` / `return`
@@ -916,7 +922,7 @@ let fallback = Option.OrElse(Option.None(), default_option); // fn default_optio
 
 - `Option.IsSome(value)` / `Option.IsNone(value)` 返回 `bool`，不调用回调。
 - `Option.UnwrapOr(value, fallback)` 在 `Some` 时返回载荷（标量或 owned `string`/`bytes`），否则返回同型回退值；回退表达式按普通调用实参规则 eager 求值（先 receiver 后 fallback），不因 `Some` 跳过副作用；需要惰性回退时使用 `Option.OrElse`。
-- `Option.Map(value, callback)` 仅在 `Some` 时调用一个具名同步函数引用或单参数无捕获匿名回调 `x => expr`，把载荷映射为另一种受支持标量/`string`/`bytes` 并返回对应输出载荷的 `Option`；匿名回调结果类型由字面量/参数/算术/比较/转换/模块全局保守推断（不可推断的复杂调用或捕获需改用具名函数），`None` 不调用回调。
+- `Option.Map(value, callback)` 仅在 `Some` 时调用一个具名同步函数引用或单参数无捕获匿名回调 `x => expr`，把载荷映射为另一种受支持标量/`string`/`bytes` 并返回对应输出载荷的 `Option`；匿名回调可通过[已知签名](lambda-calls.md)推断同步调用的结果类型，`None` 不调用回调。
 - `Option.AndThen(value, callback)` 仅在 `Some` 时调用一个具名函数引用或单参数无捕获匿名回调 `v => Option.Some(...)` / `v => Option.None()`（结果类型由构造器与输入载荷推断），回调返回新的受支持 `Option`（标量或 owned），`None` 原样短路。
 - `Option.OrElse(value, callback)` 在 `Some` 时返回同布局可选值（owned 载荷复制到独立 box）；`None` 时才调用无参具名函数引用或无捕获匿名回调 `() => Option...` 以产生同布局 `Option`。
 - `Option.Filter(value, callback)` 仅在 `Some` 时调用一个接收载荷、返回 `bool` 的具名函数引用或单参数、无捕获的匿名谓词 `x => expr`；谓词为真保留原 `Some`（同一载荷），为假返回 `None`，输入为 `None` 时不调用回调。载荷可为标量或 owned `string`/`bytes`。
@@ -957,7 +963,7 @@ Ok 和 Error 可独立选用 `bool` 或有符号/无符号 8、16、32、64 位�
 - `Result.AndThen(result, callback)`：`Ok(payload)` 调用具名函数或单参数无捕获匿名回调（`v => Result.Ok(...)` / `v => Result.Error(...)` 由构造器和输入另一臂类型推断），回调返回保留同一 Error 载荷类型的新 `Result`；`Error(payload)` 原样短路且不调用回调。
 - `Result.OrElse(result, callback)`：`Error(payload)` 调用具名函数或单参数无捕获匿名回调（由构造器与输入 Ok 载荷推断新 Error 类型），回调返回保留同一 Ok 载荷类型的新 `Result`；`Ok(payload)` 原样短路且不调用回调。
 
-回调接受具名同步函数引用；`Result.Map`/`Result.MapErr` 接受单参数无捕获匿名回调 `x => expr`（结果类型保守推断，复杂调用/捕获需具名函数），`Result.AndThen`/`Result.OrElse` 还接受构造器返回 `Result.Ok(...)`/`Result.Error(...)` 的无捕获匿名回调；不支持动态函数值；输入、回调返回或保留臂同时含两个 owned 载荷的输出布局在检查期拒绝（如 `Result<int32, string>` 的 `Map` 回调返回 `string`）。普通非泛型类字段与非热模块全局已支持 owned `Result<string/bytes, ...>` 与 `Result<..., string/bytes>`（复制/覆写保留引用计数，初始化必须显式给出；`Reflect.New`/`Reflect.FieldSet` 与热全局仍拒绝）；容器、无注解类型擦除、异步/任务与 FFI 仍不接受 owned Result；VM、WBC 与 native AOT 对拍。见[owned Result 回归](../tests/ResultOwnedCombinators.test.wang)与[检查期正反例](../crates/wang-core/tests/result_owned_combinators.rs)。
+回调接受具名同步函数引用；`Result.Map`/`Result.MapErr` 接受单参数无捕获匿名回调 `x => expr`（可调用[签名明确的同步函数](lambda-calls.md)，需要捕获时改用显式循环），`Result.AndThen`/`Result.OrElse` 还接受构造器返回 `Result.Ok(...)`/`Result.Error(...)` 的无捕获匿名回调；不支持动态函数值；输入、回调返回或保留臂同时含两个 owned 载荷的输出布局在检查期拒绝（如 `Result<int32, string>` 的 `Map` 回调返回 `string`）。普通非泛型类字段与非热模块全局已支持 owned `Result<string/bytes, ...>` 与 `Result<..., string/bytes>`（复制/覆写保留引用计数，初始化必须显式给出；`Reflect.New`/`Reflect.FieldSet` 与热全局仍拒绝）；容器、无注解类型擦除、异步/任务与 FFI 仍不接受 owned Result；VM、WBC 与 native AOT 对拍。见[owned Result 回归](../tests/ResultOwnedCombinators.test.wang)与[检查期正反例](../crates/wang-core/tests/result_owned_combinators.rs)。
 
 `let value = Result.Try(input);`（也可用局部 `var`）在返回内联 Result 的非泛型同步函数中显式传播错误，并且只求值 `input` 一次。用于局部变量时必须是整个初始化式，`Ok` 绑定原有载荷类型；声明类型时必须完全相同。`Error` 臂保留原来的错误载荷，以当前函数的返回布局重新编码，然后像普通 `return` 一样清理作用域并返回。输入和返回的错误类型必须相同，成功类型可不同；窄错误可跨打包和宽布局传播，例如 `Result<int32, int32>` → `Result<int64, int32>`；64 位错误保持原符号和完整位宽。
 
@@ -1416,7 +1422,7 @@ fn main() {
 
 边界：
 
-- `Where` / `Any` / `All` / `Count(pred)` / `First(pred)` 的谓词可为**命名函数引用**或单参数、无捕获匿名谓词 `x => expr`；`Map` / `Option.Map` / `Option.AndThen` / `Result.Map` / `Result.MapErr` / `Result.AndThen` / `Result.OrElse` 接受单参数无捕获匿名回调 `x => expr`（结果类型由字面量、参数、算术/比较、转换、模块全局与 `Option.Some/None`、`Result.Ok/Error` 构造器保守推断；捕获外层局部或含方法/函数/字段调用的复杂体报 `E_LAMBDA_CONTEXT` 并需改用具名函数）；`Option.OrElse` 还接受无参无捕获匿名回调 `() => expr`。匿名回调在检查期合成私有同步函数（谓词 `expr` 必须为 `bool`，`OrElse` 必须返回同布局 `Option`），仅可读模块全局，不得引用外层局部/参数或捕获环境；非回调上下文（如 `let f = x => x > 0`、`Map` 或参数不匹配的 `xs.Any(() => true)`）报 `E_LAMBDA_CONTEXT`。闭包捕获与任意一等函数值仍为 `[planned]`。
+- `Where` / `Any` / `All` / `Count(pred)` / `First(pred)` 的谓词可为**命名函数引用**或单参数、无捕获匿名谓词 `x => expr`；`Map` / `Option.Map` / `Option.AndThen` / `Result.Map` / `Result.MapErr` / `Result.AndThen` / `Result.OrElse` 接受单参数无捕获匿名回调 `x => expr`（结果类型由字面量、参数、算术/比较、转换、模块全局与 `Option.Some/None`、`Result.Ok/Error` 构造器保守推断；还支持[具体字段、方法与同步函数调用](lambda-calls.md)。同名局部遮蔽全局时仍按捕获拒绝）；`Option.OrElse` 还接受无参无捕获匿名回调 `() => expr`。匿名回调在检查期合成私有同步函数（谓词 `expr` 必须为 `bool`，`OrElse` 必须返回同布局 `Option`），仅可读模块全局，不得引用外层局部/参数或捕获环境；非回调上下文（如 `let f = x => x > 0`、参数不匹配的 `xs.Any(() => true)`）报 `E_LAMBDA_CONTEXT`。闭包捕获与任意一等函数值仍为 `[planned]`。
 - 函数引用不可捕获局部变量，不能作为 `wang func` 的参数传递。
 - 原生路径将命名函数查询与匿名谓词查询编译为循环，不提供任意函数值装箱。
 - 不可变局部别名保留命名函数来源，可直接调用或继续传递：`let f = isEven; f(4); xs.Where(f)`（VM、WBC、原生输出一致）。`var` 别名、重绑定或来源不明的值不获得调用资格；别名仍是编译期命名引用，不是匿名闭包、一等函数指针或可捕获环境。

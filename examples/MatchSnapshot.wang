@@ -1,0 +1,80 @@
+// Replay the same local frame on a server and a client with
+// wang run examples/MatchSnapshot.wang
+class Player {
+    id: int32;
+    kills: int32;
+    assists: int32;
+    connected: bool;
+
+    fn Points() -> int32 {
+        return self.kills * 2 + self.assists;
+    }
+}
+
+// Advance the caller's frame number only after an accepted snapshot.
+fn Leader(frame: int32, last: int32, players: ReadOnlyList<Player>) -> Result<int32, string> {
+    if (frame <= last) {
+        return Result.Error("stale");
+    }
+    if (players.Len() > 16) {
+        return Result.Error("too many players");
+    }
+    for i, p in players {
+        if (p.id <= 0 || p.kills < 0 || p.kills > 999 || p.assists < 0 || p.assists > 999) {
+            return Result.Error("invalid player");
+        }
+        for j in 0..i {
+            if (players[j].id == p.id) {
+                return Result.Error("duplicate");
+            }
+        }
+    }
+
+    let active = players.Where(p => p.connected);
+    if (active.Len() == 0) {
+        return Result.Error("no active players");
+    }
+    let scores = active.Map(p => p.Points());
+    var best = 0;
+    for i, score in scores {
+        if (score > scores[best] || (score == scores[best] && active[i].id < active[best].id)) {
+            best = i;
+        }
+    }
+    return Result.Ok(active[best].id);
+}
+
+fn Report(frame: int32, last: int32, players: ReadOnlyList<Player>) -> string {
+    return match (Leader(frame, last, players)) {
+        Result.Ok(id) => "frame {frame} leader {id}",
+        Result.Error(reason) => "frame {frame} rejected {reason}",
+    };
+}
+
+fn main() {
+    let a = new Player { id: 9, kills: 4, assists: 0, connected: true };
+    let b = new Player { id: 7, kills: 3, assists: 2, connected: true };
+    let offline = new Player { id: 4, kills: 12, assists: 1, connected: false };
+    let invalid = new Player { id: 3, kills: -1, assists: 0, connected: false };
+    let roster: List<Player> = [a, offline, b];
+    let reordered: List<Player> = [b, offline, a];
+    let duplicate: List<Player> = [a, a];
+    let malformed: List<Player> = [a, invalid];
+    let empty: List<Player> = [];
+    let accepted = Report(42, 41, roster);
+    AssertEq(accepted, Report(42, 41, reordered));
+    AssertEq(roster[0].id, 9);
+    Io.Println(accepted);
+    Io.Println(Report(41, 42, roster));
+    Io.Println(Report(43, 42, duplicate));
+    Io.Println(Report(44, 42, malformed));
+    Io.Println(Report(45, 42, empty));
+
+    let full: List<Player> = [];
+    for id in 1..17 {
+        full.Add(new Player { id: id, kills: id, assists: 0, connected: true });
+    }
+    Io.Println(Report(46, 42, full));
+    full.Add(new Player { id: 17, kills: 0, assists: 0, connected: true });
+    Io.Println(Report(47, 46, full));
+}

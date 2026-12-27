@@ -52,8 +52,87 @@ fn lambda_maps_match_vm_native_and_wbc() {
 }
 
 #[test]
+fn lambda_calls_match_vm_native_and_wbc() {
+    let scratch = Scratch::new();
+    let source = include_str!("../../../tests/LambdaCalls.test.wang");
+    fs::write(scratch.0.join("main.wang"), source).unwrap();
+    let vm = cli(&scratch.0, &["run", "main.wang"]);
+    assert!(vm.status.success(), "{vm:?}");
+    assert_eq!(vm.stdout, b"lambda calls passed\n");
+    support::wbc_archive(&scratch.0, "main.wang", "calls.wanglib");
+    let wbc = cli(&scratch.0, &["run", "calls.wanglib"]);
+    assert!(wbc.status.success(), "{wbc:?}");
+    assert_eq!(wbc.stdout, vm.stdout);
+    let native = cli(&scratch.0, &["test", "main.wang", "--strict", "--native"]);
+    assert!(native.status.success(), "{native:?}");
+    assert!(String::from_utf8_lossy(&native.stdout).contains("3 passed"));
+}
+
+#[test]
+fn lambda_helpers_respect_module_visibility_and_local_shadowing() {
+    let scratch = Scratch::new();
+    fs::write(
+        scratch.0.join("score.wang"),
+        "pub fn Scale(n: int32) -> int32 { return n * 3; } fn hidden(n: int32) -> int32 { return n; }",
+    ).unwrap();
+    let source = r#"import "score.wang" as scoring;
+fn main() {
+    let n = 10;
+    let xs: List<int32> = [1, 3];
+    let ys = xs.Map(n => scoring.Scale(n));
+    AssertEq(n, 10);
+    Io.Println(ys[1]);
+}
+"#;
+    fs::write(scratch.0.join("main.wang"), source).unwrap();
+    let vm = cli(&scratch.0, &["run", "main.wang"]);
+    assert!(vm.status.success(), "{vm:?}");
+    assert_eq!(vm.stdout, b"9\n");
+    support::wbc_archive(&scratch.0, "main.wang", "module.wanglib");
+    let wbc = cli(&scratch.0, &["run", "module.wanglib"]);
+    assert!(wbc.status.success(), "{wbc:?}");
+    assert_eq!(wbc.stdout, vm.stdout);
+    fs::write(scratch.0.join("main.wang"), source.replace("Scale", "hidden")).unwrap();
+    let private = cli(&scratch.0, &["check", "main.wang"]);
+    assert!(!private.status.success(), "{private:?}");
+    assert!(String::from_utf8_lossy(&private.stderr).contains("is private"), "{private:?}");
+}
+
+#[test]
 fn lambda_map_rejections_keep_inference_boundary() {
     let cases = [
+        (
+            "var bonus: int32 = 1; fn main() { let bonus = 7; let xs: List<int32> = [1]; Assert(xs.Any(x => x == bonus)); }",
+            "E_LAMBDA_CONTEXT",
+        ),
+        (
+            "var bonus: int32 = 1; fn main() { let bonus = 7; let task = Task.Launch(() => Io.Println(bonus)); }",
+            "E_LAMBDA_CONTEXT",
+        ),
+        (
+            "var bonus: int32 = 1; fn Score(v: int32) -> int32 { return v; } fn main() { let bonus = 7; let xs: List<int32> = [1]; let ys = xs.Map(x => Score(x + bonus)); }",
+            "E_LAMBDA_CONTEXT",
+        ),
+        (
+            "fn Score(v: int32) -> int32 { return v; } fn main() { let xs: List<string> = [\"ok\"]; let ys = xs.Map(x => Score(x)); }",
+            "expected `int32`",
+        ),
+        (
+            "fn Sink(v: int32) { Io.Println(v); } fn main() { let xs: List<int32> = [1]; let ys = xs.Map(x => Sink(x)); }",
+            "E_LAMBDA_CONTEXT",
+        ),
+        (
+            "fn main() { let xs: List<bytes> = [b\"data\"]; let ys = xs.Map(x => x.View()); }",
+            "E_LAMBDA_CONTEXT",
+        ),
+        (
+            "fn main() { let xs: List<string> = [\"a\"]; let ys = xs.Map(x => x.Trim(1)); }",
+            "expects 0 argument",
+        ),
+        (
+            "async fn Fetch(v: int32) -> int32 { return v; } fn main() { let xs: List<int32> = [1]; let ys = xs.Map(x => Fetch(x)); }",
+            "E_LAMBDA_CONTEXT",
+        ),
         (
             "fn main() { let k = 2; let xs: List<int32> = [1]; let ys = xs.Map(x => x + k); Io.Println(ys); }\n",
             "E_LAMBDA_CONTEXT",

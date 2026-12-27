@@ -237,13 +237,13 @@ MUST 支持十进制整数、带小数点的浮点、指数形式；`..` MUST �
 块内 MUST 支持：`let`、`var`、赋值与复合赋值（`= += -= *= /= %=`）、表达式语句、`if/else`、`while`、`for v in a..b`、`break`、`continue`、`return [expr]`、裸块。
 
 - 依据：`crates/wang-core/src/ast.rs`（`Stmt`、`AssignOp`）、`parser.rs`
-- 约束：`for` MUST 只支持 `变量 in 起..止` 形式（左闭右开），MUST NOT 支持 for-each。
+- 约束：`for` MUST 支持单变量左闭右开区间和下文的单变量、双变量序列迭代。
 - 约束：语句分隔符 `;` MAY 省略，但 MUST NOT 因此改变语义。
 - 约束：`if`、`else if` 和 `while` 的完整条件 MUST 用圆括号包裹。仅包裹部分运算对象或调用的实参不满足要求。对其余语法正确但缺少外层括号的条件，解析器 MUST 报 `E_CONDITION_PARENS`，范围从条件首个词法单元到末个词法单元，不含关键字和块。合法分组不得改变短路、求值顺序或类型检查。
 
 #### Scenario: R10-stmt 场景
 - **Given** `for i in 1..4 { total += i; }`，**When** 运行，**Then** `total` 增加 `1+2+3`。
-- **Given** `for x in xs { }`（`xs` 为 List），**When** 检查，**Then** 报语法诊断（不支持 for-each）。
+- **Given** `for x in xs { }`（`xs` 为 List），**When** 检查，**Then** 绑定不可变元素。
 
 #### Scenario: 整个条件必须位于一对配对的圆括号内
 - **WHEN** 解析 `if (a) {} else if ((b) && c()) {}` 或 `while (a || b) {}`
@@ -838,3 +838,18 @@ The parser MUST accept explicit type arguments on function and method calls. Onl
 #### Scenario: Comparison and generic call in one condition
 - **WHEN** parsing `a < b && b > (id<int32>(a))`
 - **THEN** both comparisons remain binary operators and only `id` has a type application.
+
+### Requirement: Indexed sequence traversal
+Wang MUST accept `for value in sequence` and `for index, value in sequence` for List, Array and ReadOnlyList. Evaluate the sequence once, fix its length at entry, read elements in order and bind an optional immutable zero-based index and the immutable current element. Preserve body-local shadowing, cleanup and control flow across VM, WBC and native AOT.
+
+#### Scenario: Iterating game slots
+- **WHEN** a loop skips one slot, observes later updates or exits early
+- **THEN** each index denotes the original position and the element is read at that iteration.
+
+#### Scenario: Invalid bindings
+- **WHEN** pair names coincide, the input is a range or not indexable, or a binding is assigned
+- **THEN** the compiler MUST reject the program.
+
+#### Scenario: Navigation
+- **WHEN** looking up or renaming either source binding
+- **THEN** local navigation MUST report only real source occurrences in that scope.

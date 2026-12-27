@@ -5396,6 +5396,93 @@ impl Checker {
         Type::ArenaRef(Box::new(payload))
     }
 
+    fn numeric_signature(name: &str) -> Option<(&'static [Type], Type)> {
+        const I64: Type = Type::Int(IntTy::I64);
+        const F64: Type = Type::Float(FloatTy::F64);
+        const F32: Type = Type::Float(FloatTy::F32);
+        const U64: Type = Type::UInt(UIntTy::U64);
+        const U32: Type = Type::UInt(UIntTy::U32);
+        Some(match name {
+            "Math.Float64ToBits" => (&[F64], U64),
+            "Math.Float64FromBits" => (&[U64], F64),
+            "Math.Float32ToBits" => (&[F32], U32),
+            "Math.Float32FromBits" => (&[U32], F32),
+            "Math.Abs" | "Math.Sqrt" | "Math.Floor" | "Math.Ceil" | "Math.Round" | "Math.Sin"
+            | "Math.Cos" | "Math.Tan" | "Math.Log" | "Math.Exp" => (&[F64], F64),
+            "Math.Atan2" | "Math.Pow" | "Math.Min" | "Math.Max" => (&[F64, F64], F64),
+            "Math.Iabs" => (&[I64], I64),
+            "Math.Imin" | "Math.Imax" => (&[I64, I64], I64),
+            "Math.Pi" | "Math.Random" => (&[], F64),
+            "ParseI32" => (&[Type::Str], Type::Int(IntTy::I32)),
+            "ParseI64" => (&[Type::Str], I64),
+            "ParseF64" => (&[Type::Str], F64),
+            _ => return None,
+        })
+    }
+
+    fn text_signature(recv: &Type, name: &str) -> Option<(Vec<Type>, Type)> {
+        Some(match recv {
+            Type::Str => match name {
+                "Len" => (vec![], Type::Int(IntTy::I32)),
+                "Contains" => (vec![Type::Str], Type::Bool),
+                "StartsWith" | "EndsWith" => (vec![Type::Str], Type::Bool),
+                "Substr" => (
+                    vec![Type::Int(IntTy::I32), Type::Int(IntTy::I32)],
+                    Type::Str,
+                ),
+                "Split" => (vec![Type::Str], Type::Array(Box::new(Type::Str))),
+                "Trim" | "ToUpper" | "ToLower" => (vec![], Type::Str),
+                "ToInt" => (vec![], Type::Int(IntTy::I32)),
+                "ToI64" => (vec![], Type::Int(IntTy::I64)),
+                "ToF64" => (vec![], Type::Float(FloatTy::F64)),
+                "Replace" => (vec![Type::Str, Type::Str], Type::Str),
+                "IndexOf" => (vec![Type::Str], Type::Int(IntTy::I32)),
+                "AsBytes" => (vec![], Type::Bytes),
+                _ => return None,
+            },
+            Type::Bytes => match name {
+                "Len" => (vec![], Type::Int(IntTy::I32)),
+                "Get" => (vec![Type::Int(IntTy::I32)], Type::Int(IntTy::I32)),
+                "Set" => (vec![Type::Int(IntTy::I32), Type::Int(IntTy::I32)], Type::Void),
+                "Slice" => (
+                    vec![Type::Int(IntTy::I32), Type::Int(IntTy::I32)],
+                    Type::Bytes,
+                ),
+                "View" => (vec![], Type::MemView),
+                "AsString" => (vec![], Type::Str),
+                "Clear" => (vec![], Type::Void),
+                _ => return None,
+            },
+            Type::MemView => match name {
+                "Len" => (vec![], Type::Int(IntTy::I32)),
+                "Get" => (vec![Type::Int(IntTy::I32)], Type::Int(IntTy::I32)),
+                "Set" => (vec![Type::Int(IntTy::I32), Type::Int(IntTy::I32)], Type::Void),
+                "Sub" => (
+                    vec![Type::Int(IntTy::I32), Type::Int(IntTy::I32)],
+                    Type::MemView,
+                ),
+                "AsString" => (vec![], Type::Str),
+                _ => return None,
+            },
+            Type::Json => match name {
+                "Get" => (vec![Type::Str], Type::Json),
+                "Stringify" | "Pretty" | "AsString" | "TypeName" => (vec![], Type::Str),
+                "AsI64" => (vec![], Type::Int(IntTy::I64)),
+                "AsF64" => (vec![], Type::Float(FloatTy::F64)),
+                "AsBool" => (vec![], Type::Bool),
+                "Len" => (vec![], Type::Int(IntTy::I32)),
+                "Keys" => (vec![], Type::Array(Box::new(Type::Str))),
+                "Has" => (vec![Type::Str], Type::Bool),
+                "Set" => (vec![Type::Str, Type::Json], Type::Void),
+                "Push" => (vec![Type::Json], Type::Void),
+                "Put" => (vec![Type::Str, Type::Json], Type::Void),
+                "Remove" => (vec![Type::Str], Type::Void),
+                _ => return None,
+            },
+            _ => return None,
+        })
+    }
+
     fn check_method(
         &mut self,
         recv: Type,
@@ -5631,63 +5718,7 @@ impl Checker {
                 "Clear" => (vec![], Type::Void),
                 _ => return None,
             },
-            Type::Str => match name {
-                "Len" => (vec![], Type::Int(IntTy::I32)),
-                "Contains" => (vec![Type::Str], Type::Bool),
-                "StartsWith" | "EndsWith" => (vec![Type::Str], Type::Bool),
-                "Substr" => (
-                    vec![Type::Int(IntTy::I32), Type::Int(IntTy::I32)],
-                    Type::Str,
-                ),
-                "Split" => (vec![Type::Str], Type::Array(Box::new(Type::Str))),
-                "Trim" | "ToUpper" | "ToLower" => (vec![], Type::Str),
-                "ToInt" => (vec![], Type::Int(IntTy::I32)),
-                "ToI64" => (vec![], Type::Int(IntTy::I64)),
-                "ToF64" => (vec![], Type::Float(FloatTy::F64)),
-                "Replace" => (vec![Type::Str, Type::Str], Type::Str),
-                "IndexOf" => (vec![Type::Str], Type::Int(IntTy::I32)),
-                "AsBytes" => (vec![], Type::Bytes),
-                _ => return None,
-            },
-            Type::Bytes => match name {
-                "Len" => (vec![], Type::Int(IntTy::I32)),
-                "Get" => (vec![Type::Int(IntTy::I32)], Type::Int(IntTy::I32)),
-                "Set" => (vec![Type::Int(IntTy::I32), Type::Int(IntTy::I32)], Type::Void),
-                "Slice" => (
-                    vec![Type::Int(IntTy::I32), Type::Int(IntTy::I32)],
-                    Type::Bytes,
-                ),
-                "View" => (vec![], Type::MemView),
-                "AsString" => (vec![], Type::Str),
-                "Clear" => (vec![], Type::Void),
-                _ => return None,
-            },
-            Type::MemView => match name {
-                "Len" => (vec![], Type::Int(IntTy::I32)),
-                "Get" => (vec![Type::Int(IntTy::I32)], Type::Int(IntTy::I32)),
-                "Set" => (vec![Type::Int(IntTy::I32), Type::Int(IntTy::I32)], Type::Void),
-                "Sub" => (
-                    vec![Type::Int(IntTy::I32), Type::Int(IntTy::I32)],
-                    Type::MemView,
-                ),
-                "AsString" => (vec![], Type::Str),
-                _ => return None,
-            },
-            Type::Json => match name {
-                "Get" => (vec![Type::Str], Type::Json),
-                "Stringify" | "Pretty" | "AsString" | "TypeName" => (vec![], Type::Str),
-                "AsI64" => (vec![], Type::Int(IntTy::I64)),
-                "AsF64" => (vec![], Type::Float(FloatTy::F64)),
-                "AsBool" => (vec![], Type::Bool),
-                "Len" => (vec![], Type::Int(IntTy::I32)),
-                "Keys" => (vec![], Type::Array(Box::new(Type::Str))),
-                "Has" => (vec![Type::Str], Type::Bool),
-                "Set" => (vec![Type::Str, Type::Json], Type::Void),
-                "Push" => (vec![Type::Json], Type::Void),
-                "Put" => (vec![Type::Str, Type::Json], Type::Void),
-                "Remove" => (vec![Type::Str], Type::Void),
-                _ => return None,
-            },
+            Type::Str | Type::Bytes | Type::MemView | Type::Json => Self::text_signature(&recv, name)?,
             _ => return None,
         };
         if param_tys.len() != args.len() {
@@ -5752,6 +5783,12 @@ impl Checker {
                 "lambda parameter list does not match this callback position (use x => expr or () => expr as required)");
             return None;
         }
+        if let Some((name, span)) = self.lambda_capture(expr, &mut Vec::new()) {
+            self.error_code(module, span, "E_LAMBDA_CONTEXT",
+                format!("unknown variable `{name}` in lambda: capturing outer locals is not supported"));
+            self.set_type(expr.id, Type::Error);
+            return None;
+        }
         let params: Vec<(String, Type)> = if param_types.is_empty() {
             Vec::new()
         } else {
@@ -5806,10 +5843,58 @@ impl Checker {
         self.make_lambda(expr, vec![param_ty.clone()], Type::Bool)
     }
 
-    /// Conservative result-type inference for non-capturing single-parameter
-    /// map callbacks. The synthesized function body is fully checked later;
-    /// this only gives `Map`/`Option.Map`/`Result.Map` a concrete result type
-    /// for scalar, string, bytes, cast and arithmetic expressions.
+    // Inspect argument expressions too. Once the body moves to its module
+    // helper, a shadowed local would silently resolve to the global instead.
+    fn lambda_capture<'a>(&self, e: &'a Expr, bound: &mut Vec<&'a str>) -> Option<(&'a str, Span)> {
+        match &e.kind {
+            ExprKind::Ident(name) => (!bound.contains(&name.as_str()) && self.is_local(name))
+                .then_some((name, e.span)),
+            ExprKind::Unary { expr, .. } | ExprKind::Cast { expr, .. }
+            | ExprKind::Await(expr) | ExprKind::Field { base: expr, .. }
+            | ExprKind::TypeApply { callee: expr, .. } => self.lambda_capture(expr, bound),
+            ExprKind::Binary { left, right, .. } | ExprKind::Range { start: left, end: right }
+            | ExprKind::Index { base: left, index: right } =>
+                self.lambda_capture(left, bound).or_else(|| self.lambda_capture(right, bound)),
+            ExprKind::Call { callee, args } => self.lambda_capture(callee, bound)
+                .or_else(|| args.iter().find_map(|arg| self.lambda_capture(arg, bound))),
+            ExprKind::Str(segments) => segments.iter().find_map(|seg| match seg {
+                StrSeg::Expr(expr) => self.lambda_capture(expr, bound),
+                StrSeg::Text(_) => None,
+            }),
+            ExprKind::Array(items) => items.iter().find_map(|item| self.lambda_capture(item, bound)),
+            ExprKind::StructLit { fields, .. } =>
+                fields.iter().find_map(|(_, value)| self.lambda_capture(value, bound)),
+            ExprKind::Lambda { param, body } => {
+                bound.push(param);
+                let captured = self.lambda_capture(body, bound);
+                bound.pop();
+                captured
+            }
+            ExprKind::Match { subject, arms } => self.lambda_capture(subject, bound)
+                .or_else(|| arms.iter().find_map(|arm| {
+                    let depth = bound.len();
+                    if let MatchPattern::InlineSum { binding: Some((name, _)), .. } = &arm.pattern {
+                        bound.push(name);
+                    }
+                    let captured = arm.guard.as_ref().and_then(|g| self.lambda_capture(g, bound))
+                        .or_else(|| self.lambda_capture(&arm.result, bound));
+                    bound.truncate(depth);
+                    captured
+                })),
+            ExprKind::Int(_) | ExprKind::WideInt(_) | ExprKind::Float(_) | ExprKind::Bool(_)
+            | ExprKind::BytesLit(_) | ExprKind::EnumVariant { .. } => None,
+        }
+    }
+
+    // Do not check argument expressions in the enclosing scope. Ordinary
+    // checking of the synthesized helper owns all call-site side effects,
+    // including specialization, conversions, privacy and lifetime checks.
+    fn lambda_call_result(&self, key: &str) -> Option<Type> {
+        let f = self.functions.get(key)?;
+        (!f.is_async && !f.is_extern && !f.is_specialization_template()).then(|| f.ret.clone())
+    }
+
+    /// Infer only the signature required to type a mapper's result.
     fn infer_lambda_body_type(
         &mut self,
         body: &Expr,
@@ -5861,15 +5946,55 @@ impl Checker {
                     }
                 }
             },
-            ExprKind::Call { callee, args } => {
-                let ExprKind::Field { base, name } = &callee.kind else { return None };
-                let ExprKind::Ident(namespace) = &base.kind else { return None };
-                if self.lookup_local(namespace).is_some()
-                    || self.modules[module].aliases.contains_key(namespace)
-                    || self.lookup_global(module, namespace).is_some()
-                {
-                    return None;
+            ExprKind::Field { base, name } => {
+                if let ExprKind::Ident(alias) = &base.kind {
+                    if alias != param {
+                        if let Some(&target) = self.modules[module].aliases.get(alias) {
+                            return self.lookup_global(target, name).map(|g| g.ty.clone());
+                        }
+                    }
                 }
+                let recv = self.infer_lambda_body_type(base, param, param_ty, &LambdaReturnHint::Unconstrained)?;
+                let Type::Struct(key) = recv else { return None };
+                self.lookup_struct(&key)?.field_type(name).cloned()
+            }
+            ExprKind::Call { callee, args } => {
+                if let ExprKind::Ident(name) = &callee.kind {
+                    if name == param { return None; }
+                    let key = format!("m{module}::{name}");
+                    if self.functions.contains_key(&key) {
+                        return self.lambda_call_result(&key);
+                    }
+                    return match name.as_str() {
+                        "Len" => Some(Type::Int(IntTy::I32)),
+                        "ToString" => Some(Type::Str),
+                        _ => Self::numeric_signature(name).map(|(_, ret)| ret),
+                    };
+                }
+                let ExprKind::Field { base, name } = &callee.kind else { return None };
+                let namespace = match &base.kind {
+                    ExprKind::Ident(alias) if alias != param => {
+                        if let Some(target) = self.modules[module].aliases.get(alias) {
+                            return self.lambda_call_result(&format!("m{target}::{name}"));
+                        }
+                        if alias == "Math" {
+                            return Self::numeric_signature(&format!("Math.{name}")).map(|(_, ret)| ret);
+                        }
+                        if matches!(alias.as_str(), "Option" | "Result") && self.lookup_global(module, alias).is_none() {
+                            Some(alias)
+                        } else {
+                            None
+                        }
+                    }
+                    _ => None,
+                };
+                let Some(namespace) = namespace else {
+                    let recv = self.infer_lambda_body_type(base, param, param_ty, &LambdaReturnHint::Unconstrained)?;
+                    return match recv {
+                        Type::Struct(key) => self.lambda_call_result(&format!("{key}::{name}")),
+                        _ => Self::text_signature(&recv, name).map(|(_, ret)| ret),
+                    };
+                };
                 match (namespace.as_str(), name.as_str()) {
                     ("Option", "Some") if args.len() == 1 => {
                         let inner = self.infer_lambda_body_type(
@@ -5965,7 +6090,12 @@ impl Checker {
         };
         let module = self.current_module;
         let before = self.diagnostics.len();
-        let Some(inferred) = self.infer_lambda_body_type(body, param, param_ty, &hint) else {
+        let inferred = self.infer_lambda_body_type(body, param, param_ty, &hint);
+        let Some(inferred) = inferred.filter(|ty| {
+            !matches!(body.kind, ExprKind::Call { .. } | ExprKind::Field { .. }) || matches!(ty,
+                Type::Int(_) | Type::UInt(_) | Type::Float(_) | Type::Bool | Type::Str
+                | Type::Bytes | Type::Struct(_) | Type::Enum(_) | Type::InlineSum(_))
+        }) else {
             if self.diagnostics.len() == before {
                 self.error_code(module, expr.span, "E_LAMBDA_CONTEXT",
                     "cannot infer anonymous lambda result type; use a named function reference for captures or complex bodies");
@@ -6740,52 +6870,6 @@ impl Checker {
             "Math.ShiftLeft" | "Math.ShiftRight" => {
                 return Some(self.check_integer_shift(id, name, args, span));
             }
-            "Math.Float64ToBits" => simple(
-                self,
-                args,
-                &[Type::Float(FloatTy::F64)],
-                Type::UInt(crate::types::UIntTy::U64),
-            ),
-            "Math.Float64FromBits" => simple(
-                self,
-                args,
-                &[Type::UInt(crate::types::UIntTy::U64)],
-                Type::Float(FloatTy::F64),
-            ),
-            "Math.Float32ToBits" => simple(
-                self,
-                args,
-                &[Type::Float(FloatTy::F32)],
-                Type::UInt(crate::types::UIntTy::U32),
-            ),
-            "Math.Float32FromBits" => simple(
-                self,
-                args,
-                &[Type::UInt(crate::types::UIntTy::U32)],
-                Type::Float(FloatTy::F32),
-            ),
-            "Math.Abs" | "Math.Sqrt" | "Math.Floor" | "Math.Ceil" | "Math.Round" | "Math.Sin"
-            | "Math.Cos" | "Math.Tan" | "Math.Log" | "Math.Exp" => simple(
-                self,
-                args,
-                &[Type::Float(FloatTy::F64)],
-                Type::Float(FloatTy::F64),
-            ),
-            "Math.Atan2" | "Math.Pow" | "Math.Min" | "Math.Max" => simple(
-                self,
-                args,
-                &[Type::Float(FloatTy::F64), Type::Float(FloatTy::F64)],
-                Type::Float(FloatTy::F64),
-            ),
-            "Math.Iabs" | "Math.Imin" | "Math.Imax" => {
-                let params = if name == "Math.Iabs" {
-                    vec![Type::Int(IntTy::I64)]
-                } else {
-                    vec![Type::Int(IntTy::I64), Type::Int(IntTy::I64)]
-                };
-                simple(self, args, &params, Type::Int(IntTy::I64))
-            }
-            "Math.Pi" | "Math.Random" => simple(self, args, &[], Type::Float(FloatTy::F64)),
             "Time.NowMs" => simple(self, args, &[], Type::Int(IntTy::I64)),
             "Time.NowUs" => simple(self, args, &[], Type::Int(IntTy::I64)),
             "Time.SleepMs" => simple(self, args, &[Type::Int(IntTy::I32)], Type::Void),
@@ -7040,9 +7124,6 @@ impl Checker {
                 }
                 Type::Str
             }
-            "ParseI32" => simple(self, args, &[Type::Str], Type::Int(IntTy::I32)),
-            "ParseI64" => simple(self, args, &[Type::Str], Type::Int(IntTy::I64)),
-            "ParseF64" => simple(self, args, &[Type::Str], Type::Float(FloatTy::F64)),
             "Panic" => simple(self, args, &[Type::Str], Type::Void),
             "Assert" => simple(self, args, &[Type::Bool], Type::Void),
             "AssertEq" | "AssertNe" => {
@@ -8059,7 +8140,10 @@ impl Checker {
                     }
                 }
             }
-            _ => return None,
+            _ => {
+                let (params, ret) = Self::numeric_signature(name)?;
+                simple(self, args, params, ret)
+            }
         };
         if args.iter().filter_map(|arg| self.types.get(arg.id as usize))
             .any(generic_class::carries_instance_type)

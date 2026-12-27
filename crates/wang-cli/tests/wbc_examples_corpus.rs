@@ -73,6 +73,31 @@ fn every_example_program_completes_wbc_lowering() {
 }
 
 #[test]
+fn match_snapshot_replays_the_same_decisions_on_all_backends() {
+    let scratch = Scratch::new();
+    let example = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/MatchSnapshot.wang");
+    fs::copy(example, scratch.0.join("main.wang")).unwrap();
+    let expected = b"frame 42 leader 7\nframe 41 rejected stale\nframe 43 rejected duplicate\n\
+                     frame 44 rejected invalid player\nframe 45 rejected no active players\n\
+                     frame 46 leader 16\nframe 47 rejected too many players\n";
+    let vm = cli(&scratch.0, &["run", "main.wang"]);
+    assert!(vm.status.success(), "{vm:?}");
+    assert_eq!(vm.stdout, expected);
+
+    support::wbc_archive(&scratch.0, "main.wang", "match.wanglib");
+    let wbc = cli(&scratch.0, &["run", "match.wanglib"]);
+    assert!(wbc.status.success(), "{wbc:?}");
+    assert_eq!(wbc.stdout, expected);
+
+    let build = cli(&scratch.0, &["build", "main.wang", "--no-plugins", "-o", "native"]);
+    assert!(build.status.success(), "{build:?}");
+    let exe = scratch.0.join("native").join(format!("main{}", std::env::consts::EXE_SUFFIX));
+    let native = Command::new(exe).current_dir(&scratch.0).output().unwrap();
+    assert!(native.status.success(), "{native:?}");
+    assert_eq!(native.stdout, expected);
+}
+
+#[test]
 fn async_continuation_example_matches_vm_and_wbc() {
     let scratch = Scratch::new();
     let example = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/Async.wang");

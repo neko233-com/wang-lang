@@ -1,0 +1,88 @@
+class Player {
+    hp: int32;
+    armor: int32;
+
+    fn Score(bonus: int32) -> int32 {
+        return self.hp + self.armor + bonus;
+    }
+}
+
+var projectionCalls: int32 = 0;
+
+fn DoubleScore(value: int32) -> int32 {
+    projectionCalls += 1;
+    return value * 2;
+}
+
+fn Reward(value: int32) -> Result<int32, int32> {
+    return Result.Ok(DoubleScore(value));
+}
+
+@Test
+fn project_players() {
+    let players: List<Player> = [new Player { hp: 10, armor: 3 }, new Player { hp: 5, armor: 2 }];
+    let same = players.Map(p => p);
+    AssertEq(same[1].hp, 5);
+    let health = players.Map(p => p.hp);
+    AssertEq(health[0], 10);
+    AssertEq(health[1], 5);
+    let scores = players.Map(p => p.Score(1));
+    AssertEq(scores[0], 14);
+    AssertEq(scores[1], 8);
+    projectionCalls = 0;
+    let doubled = players.Map(p => DoubleScore(p.Score(1)) + p.armor);
+    AssertEq(doubled[0], 31);
+    AssertEq(doubled[1], 18);
+    AssertEq(projectionCalls, 2);
+    let empty: List<int32> = [];
+    AssertEq(empty.Map(p => DoubleScore(p)).Len(), 0);
+    AssertEq(projectionCalls, 2);
+}
+
+@Test
+fn project_messages() {
+    let words: List<string> = ["  ok  ", "hello ", " "];
+    let widths = words.Map(w => w.Trim().Len());
+    AssertEq(widths[0], 2);
+    AssertEq(widths[1], 5);
+    AssertEq(widths[2], 0);
+    let values: [float64] = [-1.0, 2.5, 9.0];
+    let bounded = values.Map(x => Math.Min(4.0, Math.Max(x, 0.0)));
+    AssertEq(bounded[0], 0.0);
+    AssertEq(bounded[1], 2.5);
+    AssertEq(bounded[2], 4.0);
+    let digits: List<string> = ["7", "42"];
+    let numbers = digits.Map(d => ParseI32(d));
+    AssertEq(numbers[1], 42);
+    let roundtrip = numbers.Map(n => ToString(n));
+    AssertEq(roundtrip[0], "7");
+    let msg: Option<string> = Option.Some("  ready  ");
+    let normalized = Option.Map(msg, s => s.Trim().ToUpper());
+    AssertEq(Option.UnwrapOr(normalized, ""), "READY");
+}
+
+@Test
+fn project_outcomes() {
+    projectionCalls = 0;
+    let absent: Option<int32> = Option.None();
+    Assert(Option.IsNone(Option.Map(absent, n => DoubleScore(n))));
+    let failed: Result<int32, int32> = Result.Error(9);
+    AssertEq(Result.ErrorOr(Result.AndThen(failed, n => Reward(n)), 0), 9);
+    AssertEq(projectionCalls, 0);
+    let score: Option<int32> = Option.Some(7);
+    let next = Option.AndThen(score, n => Option.Some(DoubleScore(n)));
+    AssertEq(Option.UnwrapOr(next, 0), 14);
+    let ok: Result<int32, int32> = Result.Ok(4);
+    AssertEq(Result.UnwrapOr(Result.Map(ok, n => DoubleScore(n)), 0), 8);
+    AssertEq(Result.ErrorOr(Result.MapErr(failed, n => DoubleScore(n)), 0), 18);
+    AssertEq(Result.UnwrapOr(Result.AndThen(ok, n => Reward(n)), 0), 8);
+    AssertEq(Result.UnwrapOr(Result.OrElse(failed, n => Reward(n)), 0), 18);
+    AssertEq(projectionCalls, 5);
+}
+
+fn main() {
+    project_players();
+    project_messages();
+    project_outcomes();
+    Io.Println("lambda calls passed");
+}

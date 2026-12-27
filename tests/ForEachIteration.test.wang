@@ -85,8 +85,66 @@ fn for_each_evaluates_iterable_once() {
     AssertEq(make_calls, 1);
 }
 
+fn first_slot(rows: ReadOnlyList<int32>, minimum: int32) -> int32 {
+    for offset, value in rows {
+        if (value >= minimum) {
+            return offset;
+        }
+    }
+    return -1;
+}
+
+@Test
+fn indexed_iteration_preserves_positions_and_lifetime() {
+    make_calls = 0;
+    let offset = 91;
+    let value = 92;
+    var total = 0;
+    for offset, value in make_values() {
+        if (offset == 1) {
+            continue;
+        }
+        total += (offset + 1) * value;
+    }
+    AssertEq(total, 20);
+    AssertEq(make_calls, 1);
+    AssertEq(offset, 91);
+    AssertEq(value, 92);
+
+    let slots: List<int32> = [1, 2, 3];
+    var count = 0;
+    for idx, current in slots {
+        if (idx == 0) {
+            slots[1] = 7;
+            slots.Add(11);
+        }
+        count += current;
+    }
+    AssertEq(count, 11);
+    AssertEq(first_slot(slots, 5), 1);
+    let empty: List<int32> = [];
+    AssertEq(first_slot(empty, 0), -1);
+
+    let labels: [string] = ["a", "b", "c"];
+    var output = "";
+    for i, label in labels {
+        if (i == 2) {
+            break;
+        }
+        for j, other in labels {
+            if (j == i) {
+                output = output + label + other;
+            }
+        }
+        let label = "!";
+        output = output + label;
+    }
+    AssertEq(output, "aa!bb!");
+}
+
 fn main() {
     for_each_iterates_sequences_with_break_continue_and_shadowing();
     for_each_evaluates_iterable_once();
+    indexed_iteration_preserves_positions_and_lifetime();
     Io.Println("foreach passed");
 }

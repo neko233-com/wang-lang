@@ -1,0 +1,1 @@
+Bind the sequence once, iterate its initial length, bind the private counter and current element to two source locals with exact spans, and keep the body in a nested scope. Hidden names use a reserved, lexically unspellable prefix. The editor visits the source initializer but skips declaring compiler temporaries. No synthetic index use may appear in rename results.

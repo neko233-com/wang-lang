@@ -42,7 +42,14 @@ fn for_each_matches_vm_native_and_wbc() {
 
     let native = cli(&scratch.0, &["test", "main.wang", "--strict", "--native"]);
     assert!(native.status.success(), "{native:?}");
-    assert!(String::from_utf8_lossy(&native.stdout).contains("2 passed"));
+    assert!(String::from_utf8_lossy(&native.stdout).contains("3 passed"));
+
+    let built = cli(&scratch.0, &["build-bin", "main.wang", "--backend", "native", "--no-plugins", "-o", "out"]);
+    assert!(built.status.success(), "{built:?}");
+    let exe = scratch.0.join("out").join(format!("main{}", std::env::consts::EXE_SUFFIX));
+    let run = Command::new(exe).current_dir(&scratch.0).output().unwrap();
+    assert!(run.status.success(), "{run:?}");
+    assert_eq!(run.stdout, vm.stdout);
 
     let formatted = cli(&scratch.0, &["format", "--check", "main.wang"]);
     assert!(formatted.status.success(), "{formatted:?}");
@@ -51,6 +58,12 @@ fn for_each_matches_vm_native_and_wbc() {
 #[test]
 fn for_each_rejects_non_indexable_and_immutable_binding() {
     let cases = [
+        ("fn main() { for i, i in [1] {} }", "loop index and element must be distinct"),
+        ("fn main() { for i, x in 0..3 {} }", "range loops accept one binding"),
+        ("fn main() { for i, x in [1] { i = 2; } }", "cannot assign to immutable variable `i`"),
+        ("fn main() { for i, x in [1] { x = 2; } }", "cannot assign to immutable variable `x`"),
+        ("fn main() { for i, x in [1] {} Io.Println(i); }", "unknown variable `i`"),
+        ("fn main() { for i, x in 5 {} }", "`int32` has no method `Len`"),
         (
             "fn main() { for x in 5 { Io.Println(x); } }\n",
             "`int32` has no method `Len`",

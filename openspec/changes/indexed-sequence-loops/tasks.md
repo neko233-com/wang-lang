@@ -1,0 +1,3 @@
+- [x] Reproduce rejected pair loops and editor navigation for existing loops.
+- [x] Implement pair bindings, duplicate/range diagnostics and editor indexing.
+- [x] Compare VM, WBC and native output. Check formatting, negative cases and rename.
