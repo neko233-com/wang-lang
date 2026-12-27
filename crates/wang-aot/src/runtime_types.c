@@ -2516,8 +2516,9 @@ static const char t_yaml_unsupported[] =
 static int bytes_valid_utf8(const unsigned char *s, t_u64 n);
 
 static int t_yaml_eq(const char *s, int64_t n, const char *word) {
-    int64_t w = (int64_t)strlen(word);
-    return n == w && memcmp(s, word, (size_t)n) == 0;
+    int64_t i = 0;
+    while (i < n && word[i] && s[i] == word[i]) ++i;
+    return i == n && word[i] == 0;
 }
 
 static int t_yaml_numeric_like(const char *s, int64_t n) {
@@ -2549,7 +2550,9 @@ static int t_yaml_plain_safe(const char *s, int64_t n) {
     static const char *indicators = "-?:,[]{}#&*!|>'\"%@`";
     unsigned char first = (unsigned char)s[0], last = (unsigned char)s[n - 1];
     if (first == ' ' || first == '\t' || last == ' ' || last == '\t') return 0;
-    if (strchr(indicators, first) != 0) return 0;
+    for (const char *p = indicators; *p; ++p) {
+        if (first == (unsigned char)*p) return 0;
+    }
     for (int64_t i = 0; i < n; ++i) {
         unsigned char c = (unsigned char)s[i];
         if (c < 0x20 || c == 0x7f) return 0;
@@ -4911,7 +4914,9 @@ double wang_math_round(double a) {
  * shifts 13, 7, 17, matching the interpreter's explicit seed contract. The
  * native process seeds once from the wall clock on the first draw. A small
  * spin lock keeps concurrent AOT workers from repeating or tearing draws. */
-#if defined(_WIN32)
+/* Use the compiler's atomic intrinsics. Windows GNU-mode compilers do not
+ * provide MSVC's underscored intrinsics as linkable runtime functions. */
+#if defined(_MSC_VER)
 extern int64_t _InterlockedCompareExchange64(volatile int64_t *, int64_t, int64_t);
 extern int64_t _InterlockedExchange64(volatile int64_t *, int64_t);
 #pragma intrinsic(_InterlockedCompareExchange64)
@@ -4922,7 +4927,7 @@ static volatile int64_t t_random_lock = 0;
 static uint64_t t_random_state = 0;
 
 static void t_random_enter(void) {
-#if defined(_WIN32)
+#if defined(_MSC_VER)
     while (_InterlockedCompareExchange64(&t_random_lock, 1, 0) != 0) {}
 #else
     while (__sync_lock_test_and_set(&t_random_lock, 1) != 0) {}
@@ -4930,7 +4935,7 @@ static void t_random_enter(void) {
 }
 
 static void t_random_leave(void) {
-#if defined(_WIN32)
+#if defined(_MSC_VER)
     _InterlockedExchange64(&t_random_lock, 0);
 #else
     __sync_lock_release(&t_random_lock);
@@ -7514,21 +7519,12 @@ static slot_t t_sys_symlink(const TWangStr *source, const TWangStr *link) {
     return err ? err : t_sys_ok(0);
 }
 
-static int t_win_str_less(const void *a, const void *b) {
-    const TWangStr *x = *(const TWangStr *const *)a;
-    const TWangStr *y = *(const TWangStr *const *)b;
-    return strcmp(x->data, y->data);
-}
-
 slot_t wang_win_fs(int64_t op, slot_t a, slot_t b, slot_t c) {
     if (op >= T_DIRECT_FS_READ_TO_STRING && op <= T_DIRECT_FS_CANONICALIZE) {
-        static const char *unsupported[] = {
-            0, 0, 0, 0, 0, 0,
-            "[E_NATIVE_UNSUPPORTED] Fs.Canonicalize is not supported on native Windows"
-        };
         if (op == T_DIRECT_FS_CANONICALIZE) {
-            wang_fail(unsupported[op - T_DIRECT_FS_READ_TO_STRING],
-                      (int64_t)strlen(unsupported[op - T_DIRECT_FS_READ_TO_STRING]));
+            static const char unsupported[] =
+                "[E_NATIVE_UNSUPPORTED] Fs.Canonicalize is not supported on native Windows";
+            wang_fail(unsupported, sizeof(unsupported) - 1);
             return 0;
         }
         static const int64_t mapped[] = {
@@ -7545,21 +7541,16 @@ slot_t wang_win_fs(int64_t op, slot_t a, slot_t b, slot_t c) {
             slot_t value = wang_json_get(envelope, (slot_t)(intptr_t)t_wstr_new("value", 5));
             if (op != T_DIRECT_FS_LIST_DIR) return value;
             WangSeq *walk = (WangSeq *)(intptr_t)value;
-            TWangStr **items = walk && walk->len
-                ? (TWangStr **)t_alloc((uint64_t)walk->len * sizeof(TWangStr *)) : 0;
-            if (walk && walk->len && !items) {
-                wang_fail("[E_TRAP_IO_UNAVAILABLE] fs.list_dir: allocation failed", 53);
-                return 0;
-            }
-            int64_t count = 0;
+            /* t_sys_tree already ordered siblings by UTF-8 bytes. Dropping
+             * descendants preserves this order without a second sort. */
+            slot_t out = (slot_t)(intptr_t)wang_list_new();
             for (int64_t i = 0; walk && i < walk->len; ++i) {
                 TWangStr *entry = (TWangStr *)(intptr_t)walk->items[i];
-                if (entry && entry->data && !strchr(entry->data, '/')) items[count++] = entry;
+                if (!entry || !entry->data) continue;
+                t_u64 j = 0;
+                while (j < entry->len && entry->data[j] != '/') ++j;
+                if (j == entry->len) wang_list_push(out, (intptr_t)entry);
             }
-            if (count > 1) qsort(items, (size_t)count, sizeof(TWangStr *), t_win_str_less);
-            slot_t out = (slot_t)(intptr_t)wang_list_new();
-            for (int64_t i = 0; i < count; ++i) wang_list_push(out, (intptr_t)items[i]);
-            if (items) t_free(items);
             return out;
         }
         TWangStr *message = (TWangStr *)(intptr_t)wang_json_get(
@@ -7569,7 +7560,7 @@ slot_t wang_win_fs(int64_t op, slot_t a, slot_t b, slot_t c) {
         if (op == T_DIRECT_FS_READ_TO_STRING) t_buf_puts(&b, "[E_TRAP_IO_UNAVAILABLE] ", 24);
         t_buf_puts(&b, "fs.", 3);
         const char *name = names[op - T_DIRECT_FS_READ_TO_STRING];
-        t_buf_puts(&b, name, (int64_t)strlen(name));
+        t_buf_puts(&b, name, t_sys_len(name));
         t_buf_putc(&b, '(');
         if (path) t_buf_puts(&b, path->data, (int64_t)path->len);
         t_buf_puts(&b, "): ", 3);

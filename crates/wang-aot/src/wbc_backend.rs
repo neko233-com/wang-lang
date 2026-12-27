@@ -24,7 +24,8 @@ use cranelift_codegen::settings::{self, Configurable};
 use cranelift_codegen::Context;
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_module::{default_libcall_names, FuncId, Linkage, Module};
-use cranelift_object::{ObjectBuilder, ObjectModule};
+use cranelift_object::ObjectBuilder;
+use crate::native_object::NativeObject;
 use target_lexicon::Triple;
 use wang_core::hybrid::bytecode::{
     verify_method_types, verify_unit, CodeUnit, MethodCode, Op, PoolConst, RegType, VerifyContext,
@@ -826,7 +827,7 @@ pub fn compile_wbc_unit_for_target(
     let call_conv = isa.default_call_conv();
     let ptr_ty = isa.pointer_type();
     let frontend_config = isa.frontend_config();
-    let mut module = ObjectModule::new(
+    let mut module = NativeObject::new(
         ObjectBuilder::new(isa, "wang_wbc_aot", default_libcall_names())
             .map_err(|e| WbcAotError::Codegen(e.to_string()))?,
     );
@@ -877,7 +878,6 @@ pub fn compile_wbc_unit_for_target(
     }
 
     module
-        .finish()
         .emit()
         .map_err(|e| WbcAotError::Codegen(format!("object emit: {e}")))
 }

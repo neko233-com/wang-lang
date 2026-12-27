@@ -24,7 +24,9 @@ use cranelift_codegen::settings::{self, Configurable};
 use cranelift_codegen::Context;
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
 use cranelift_module::{default_libcall_names, DataDescription, FuncId, Linkage, Module};
-use cranelift_object::{ObjectBuilder, ObjectModule};
+use cranelift_object::ObjectBuilder;
+mod native_object;
+use native_object::NativeObject;
 use target_lexicon::{BinaryFormat, Environment, OperatingSystem, Triple};
 use targets::{is_clang_family, is_win64_msvc, parse_target, target_cc, target_label};
 pub mod targets;
@@ -1430,7 +1432,7 @@ struct AotCompiler<'a> {
     metadata: MetadataEvidence,
     meta_tables: HashMap<Vec<u8>, cranelift_module::DataId>,
     unicode_case_data: Option<cranelift_module::DataId>,
-    module: ObjectModule,
+    module: NativeObject,
     call_conv: CallConv,
     funcs: HashMap<String, (FuncId, Signature)>,
     global_slots: HashMap<String, cranelift_module::DataId>,
@@ -1648,7 +1650,7 @@ impl<'a> AotCompiler<'a> {
             .finish(settings::Flags::new(flag_builder))
             .map_err(|e| format!("cannot build target ISA: {}", e))?;
         let call_conv = isa.default_call_conv();
-        let module = ObjectModule::new(
+        let module = NativeObject::new(
             ObjectBuilder::new(isa, "wang_aot", default_libcall_names())
                 .map_err(|e| format!("cannot create object module: {}", e))?,
         );
@@ -1970,8 +1972,7 @@ impl<'a> AotCompiler<'a> {
         self.module
             .define_data(whm_slot, &whm_desc)
             .map_err(|e| format!("cannot define hybrid meta data: {e}"))?;
-        let product = self.module.finish();
-        let bytes = product
+        let bytes = self.module
             .emit()
             .map_err(|e| format!("cannot emit AOT object: {}", e))?;
         Ok((bytes, self.metadata, whm))
@@ -10142,8 +10143,8 @@ fn cross_cc_command(target: &Triple) -> Result<(Command, String), AotError> {
         }
         return Ok((command, cc));
     }
-    // 2. Linux cross targets: zero-preinstalled-toolchain `zig cc` bootstrap.
-    if target.operating_system == OperatingSystem::Linux && zig_cc::zig_target_string(target).is_some() {
+    // 2. Hosted targets with a bundled C toolchain route.
+    if zig_cc::zig_target_string(target).is_some() {
         let (zig, ztarget) = zig_cc::resolve(target)?;
         let mut command = Command::new(&zig);
         command.arg("cc").arg("-target").arg(&ztarget);

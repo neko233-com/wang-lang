@@ -43,6 +43,8 @@
 
 ### 4.1 `1.0.5`（2026-12-27，补丁候选）
 
+- 2026-12-27 · [Windows ARM64 COFF](../openspec/changes/emit-windows-arm64-coff/verification.md)。Cranelift 保留 MSVC 目标，以原生 COFF 记录表达 ADRP/ADD。未知重定位和无效指令拒绝输出。跨宿主的运行时编译和链接默认用 Zig，已有 C 驱动优先。同步修复自包含 x64 类型对象的未声明 CRT 调用。18 项对象与工具链测试、6 项内建和随机数回归通过。Windows ARM64 已交叉链接并核对 PE 导入，未在该平台运行。
+
 - 2026-12-27 · [WBC 作用域所有权](ownership.md)。修复循环局部克隆滞留和 helper 返回后弱引用仍能升级的问题。内建 636–638 执行绑定、释放和临时值清理。先升级宿主，旧运行时拒绝未知内建。重复释放、过时代际、调用方借用、热更新失败与挂起丢弃有拒绝或清理用例。macOS arm64 上 `hybrid::` 180 项、`wbc_backend` 9 项、`wbc_hot_schema` 10 项、`wbc_ownership` 1 项、`wbc_resumable_frames` 4 项、`resumable_task_parity` 27 项通过。[扩展标准库](builtin-package-audit.md)运行 65 文件、4,321 项通过，另有两份原生裸指针文件明确拒绝。
 
 - 2026-12-27 · [原生局部所有权](../openspec/changes/drop-current-aot-local-owner/tasks.md)。重赋值先取得新值再释放旧值，退出边读取当前 SSA 变量。强计数观察期间实际保留接收者。调用方式不变，旧代码若手工补 1 应删去修正。`AotCurrentOwner.test.wang` 三后端各 3 项、`native_case_tests::` 和 `local_strong::` 30 项、`f2_weak_local_upgrade` 与 `wbc_resumable_frames` 各 4 项通过。覆盖自赋值、分支、循环退出与弱引用失效。

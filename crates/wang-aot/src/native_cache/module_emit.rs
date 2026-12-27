@@ -151,7 +151,7 @@ pub(crate) fn emit_or_reuse_plain_owner<'a>(
     // This is the same actual backend frame/reloc proof used by the existing
     // scalar bank. No fragment is loaded or reused to manufacture this object.
     let frame = Fragment::from_backend(&cx).ok_or(SHAPE)?;
-    let object = compiler.module.finish().emit().map_err(|e| format!("cannot emit checked module COFF: {e}"))?;
+    let object = compiler.module.emit().map_err(|e| format!("cannot emit checked module COFF: {e}"))?;
     require_exact_object(&object, &symbol, &frame).ok_or(SHAPE)?;
     if let Some((store, key)) = cache {
         let row = PartitionRow { object, frame };

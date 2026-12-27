@@ -114,6 +114,8 @@ wang build examples/Hello.wang --mode lib --target windows -o build/lib
 
 Win64 MSVC/GNU 跨宿主默认不读 `TARGET_CC`，使用内嵌运行时对象与 in-tree PE 链接器（零外部工具链）；显式设置 `WANG_AOT_CC` 才切回宿主工具链。
 
+Windows ARM64 的纯 AOT 交叉构建可直接运行 `wang build-bin examples/MatchSnapshot.wang --target windows-arm64 --no-plugins -o build/snapshot-win-arm64`。Cranelift 使用 Windows ARM64 MSVC 目标，直接写入 COFF 的页基址和低位偏移重定位。显式 `TARGET_CC` / `CC_aarch64_pc_windows_msvc` 优先。缺少指定驱动时，复用下述 Zig 引导器，以 `aarch64-windows-gnu` 编译宿主 C 运行时并静态链接工具链支持库，最终 PE 依赖 Windows 系统库和系统 CRT。原生 Windows 发布的 CLI 仍由 MSVC 构建。
+
 Linux 交叉目标（`--target linux` 静态 musl、`linux-arm64`、`x86_64-unknown-linux-gnu` 等）在**默认纯 AOT（无插件宿主）**下支持零预装交叉 C 工具链：`TARGET_CC` / `CC_<triple>` 均未设置时，Wang 按顺序解析 `zig cc`：环境变量 `WANG_ZIG`/`ZIG` → PATH 上的 `zig` → `~/.wang/tools/zig/` 下缓存的 Zig 0.14.1 → 自动下载官方 Zig 0.14.1（硬编码 SHA-256 校验，系统 `tar` 解包，缓存复用；`WANG_ZIG_AUTO_DOWNLOAD=0` 关闭联网下载；`WANG_ZIG_BASE_URL` 可指向自建镜像目录或直链 tarball URL 以加速下载；自动下载使用系统自带 `curl` 与 `tar`：支持 Range 且包体 ≥4 MB 时默认 16 路并发分块下载（逐块长度校验 + 合并后 SHA-256 强校验，任一失败回退单连接），并在 Windows 下为子进程设 `CREATE_NO_WINDOW` 避免弹控制台）。gnu 交叉目标在自动 `zig cc` 模式下显式传 `-target <arch>-linux-gnu.2.39`，保证 glibc 最低基线为 **Ubuntu 24.04 LTS（glibc 2.39）**，产物为动态 glibc（需目标宿主有 `/lib64/ld-linux-x86-64.so.2`）；该模式追加 `-Wl,-z,norelro`，因为 Zig/Lld 会把 `.bss` 放到 RELRO 之后的独立零文件长度 `PT_LOAD`，Rosetta 会以 `bss_size overflow` 拒绝加载。`--target linux`（musl）产物始终静态自包含，可在任意 Linux 发行版运行。
 
 显式指定交叉 C 编译器的查找顺序：非空 `TARGET_CC` → 非空 `CC_<规范三元组，非字母数字换成 _>` → 自动 `zig cc`（Linux）→ 命令 `cc`。`CC` 用于相应本机宿主路径，不是交叉路径的环境变量。
@@ -127,7 +129,7 @@ $env:CC_aarch64_linux_android = "$env:ANDROID_NDK\...\aarch64-linux-android21-cl
 
 编译器为 clang 族（路径含 `clang`，或 macOS 默认的 `cc` 包装器）时自动补 `--target=<三元组>`；gcc 交叉工具链（如 `x86_64-linux-musl-gcc`）不需要额外参数。链接参数按目标自动追加：Linux musl 目标始终 `-static -no-pie -Wl,--gc-sections -lm -ldl -lpthread`；glibc Linux 目标默认同样 `-static`，仅当程序引用 `wang_ptr_resolve`/`wang_ffi_resolve` 或启用插件/嵌入宿主时省略 `-static` 动态链接 glibc（此类产物依赖目标机动态加载器与 libc.so.6，交叉 gnu GUI 已验证）；Android `-no-pie`；Windows 交叉 `-static -lkernel32 -lws2_32`。macOS 目标必须在搭载 Darwin SDK 的 macOS 宿主上链接，clang 默认架构标志由 `--target=<三元组>` 推断。
 
-交叉架构（`linux-arm64`、`android`、`ios`、`windows-arm64`）需要已安装的对应交叉工具链；宿主默认 `cc` 是本机编译器时，交叉链接会在目标文件格式/重定位阶段失败。按上面的 `TARGET_CC` / `CC_<triple>` 指定交叉编译器包装器，否则该方向只保证 Cranelift 目标文件可发射，不承诺链接出可执行文件。
+其他交叉目标（`android`、`ios`）需要已安装的对应交叉工具链；宿主默认 `cc` 是本机编译器时，交叉链接会在目标文件格式/重定位阶段失败。按上面的 `TARGET_CC` / `CC_<triple>` 指定交叉编译器包装器，否则该方向只保证 Cranelift 目标文件可发射，不承诺链接出可执行文件。
 
 默认构建即纯 AOT（无插件宿主），交叉无需额外 flag；显式 `--plugins` 与 `--target` 交叉同传会被拒绝（跨架构不复用宿主插件 ABI，不静默降级）。
 

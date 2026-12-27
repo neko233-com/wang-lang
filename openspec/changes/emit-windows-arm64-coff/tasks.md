@@ -1,0 +1,3 @@
+- [x] Reproduce the cross-target panic with game code.
+- [x] Emit and validate ARM64 page references.
+- [x] Test COFF format, instruction/relocation alignment, symbol resolution, rejection and cross-link behavior.

@@ -1,4 +1,4 @@
-//! Zero-preinstalled-toolchain cross C compiler for Linux targets (`zig cc`).
+//! Cross C driver for Linux and hosted Windows ARM64 targets (`zig cc`).
 //!
 //! Resolution order:
 //! 1. Explicit `TARGET_CC` / `CC_<triple>` are handled by the caller and never
@@ -121,6 +121,16 @@ fn find_on_path(name: &str) -> Option<PathBuf> {
 /// Map a Linux Rust triple to a `zig cc -target` string.
 /// GNU targets pin glibc 2.39 so cross products meet the Ubuntu 24.04 LTS baseline.
 pub(crate) fn zig_target_string(target: &Triple) -> Option<String> {
+    // This selects the hosted C runtime and linker only. Cranelift emits
+    // Windows ARM64 COFF with the original MSVC triple. No Windows x64
+    // target should bypass the freestanding PE linker through this path.
+    if target.operating_system == OperatingSystem::Windows
+        && target.environment == Environment::Msvc
+        && matches!(target.architecture, target_lexicon::Architecture::Aarch64(_))
+        && target.binary_format == target_lexicon::BinaryFormat::Coff
+    {
+        return Some("aarch64-windows-gnu".into());
+    }
     if target.operating_system != OperatingSystem::Linux {
         return None;
     }
@@ -468,6 +478,15 @@ fn download_and_extract(root: &Path, dist: &ZigDist) -> Result<(), AotError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_arm64_uses_the_hosted_cross_driver_only_for_msvc_arm64() {
+        let target = "aarch64-pc-windows-msvc".parse::<Triple>().unwrap();
+        assert_eq!(zig_target_string(&target).as_deref(), Some("aarch64-windows-gnu"));
+        for other in ["x86_64-pc-windows-msvc", "aarch64-apple-darwin", "x86_64-pc-windows-gnu"] {
+            assert!(zig_target_string(&other.parse::<Triple>().unwrap()).is_none());
+        }
+    }
 
     #[test]
     fn zig_target_pins_gnu_2_39_and_musl() {

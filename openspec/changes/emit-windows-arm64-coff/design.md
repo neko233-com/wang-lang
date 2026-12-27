@@ -1,0 +1,1 @@
+Use Cranelift's compiled function bytes and relocation records on ARM64 COFF. Pass ordinary relocations through to the object module. Attach the two page-relative relocations after function and data symbols have final section offsets. Check target, encoding, addend and bounds before writing the object. Other platforms retain the normal object module path.

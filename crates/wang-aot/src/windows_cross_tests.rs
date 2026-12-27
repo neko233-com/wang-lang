@@ -10,6 +10,53 @@ use crate::AotCompiler;
 use cranelift_object::object::{self, Object, ObjectSection, ObjectSymbol, RelocationTarget};
 use std::collections::BTreeSet;
 
+#[test]
+fn freestanding_windows_types_do_not_require_host_sort_or_c_string_search() {
+    let types = include_bytes!("../assets/runtime-types-x64-windows.obj");
+    let imports = undefined_symbols(types);
+    for name in ["qsort", "strcmp", "strchr"] {
+        assert!(!imports.contains(name), "unavailable freestanding import: {name}");
+    }
+}
+
+#[test]
+fn win_arm64_snapshot_emits_real_page_relocations() {
+    let build = in_memory_build(include_str!("../../../examples/MatchSnapshot.wang"));
+    let compiler = AotCompiler::new(&build, false, Some("windows-arm64"), Vec::new(), false).unwrap();
+    let (bytes, _, _) = compiler.compile().unwrap();
+    let file = object::File::parse(bytes.as_slice()).unwrap();
+    assert_eq!(file.format(), object::BinaryFormat::Coff);
+    assert_eq!(file.architecture(), object::Architecture::Aarch64);
+    let mut pages = BTreeSet::new();
+    let mut offsets = BTreeSet::new();
+    for section in file.sections() {
+        for (at, reloc) in section.relocations() {
+            let object::RelocationFlags::Coff { typ } = reloc.flags() else { panic!() };
+            let mask = match typ {
+                object::pe::IMAGE_REL_ARM64_PAGEBASE_REL21 => 0x9f00_0000,
+                object::pe::IMAGE_REL_ARM64_PAGEOFFSET_12A => 0xffc0_0000,
+                _ => continue,
+            };
+            assert_eq!(at % 4, 0);
+            let data = section.data().unwrap();
+            let op = u32::from_le_bytes(data[at as usize..][..4].try_into().unwrap());
+            let RelocationTarget::Symbol(index) = reloc.target() else { panic!() };
+            let name = file.symbol_by_index(index).unwrap().name().unwrap();
+            assert!(!name.is_empty());
+            if typ == object::pe::IMAGE_REL_ARM64_PAGEBASE_REL21 {
+                assert_eq!(op & mask, 0x9000_0000);
+                pages.insert(index.0);
+            } else {
+                assert_eq!(op & mask, 0x9100_0000);
+                offsets.insert(index.0);
+            }
+        }
+    }
+    assert!(!pages.is_empty());
+    assert_eq!(pages, offsets);
+    assert!(!undefined_symbols(&bytes).is_empty());
+}
+
 fn win64_object(source: &str) -> Vec<u8> {
     let build = in_memory_build(source);
     let compiler = AotCompiler::new(

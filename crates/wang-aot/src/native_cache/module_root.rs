@@ -182,6 +182,6 @@ fn emit_root<'a, 'source>(
     // No definition is emitted for imported; the ordinary entry wrapper,
     // metadata, verifier flags and FS startup remain on the stock backend.
     compiler.emit_main()?;
-    let object = compiler.module.finish().emit().map_err(|err| format!("cannot emit partition root: {err}"))?;
+    let object = compiler.module.emit().map_err(|err| format!("cannot emit partition root: {err}"))?;
     Ok((VerifiedRoot { object, caller: root_label, caller_code, call_operand, owner }, compiler.metadata))
 }
