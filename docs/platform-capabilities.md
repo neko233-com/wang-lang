@@ -37,7 +37,7 @@
 
 ## 4. 标准库非 partial 收口清单（发布门禁）
 
-所有 34 个 `libraries/libraries.json` 内置包已从 `partial` 收口为 `implemented`；逐项审计与证据见 `docs/change-records.md` §5。收口内容：
+所有 34 个 `libraries/libraries.json` 内置包已从 `partial` 收口为 `implemented`；逐项源码/测试/文档与当前 VM/native 计数见 [builtin-package-audit.md](builtin-package-audit.md)，变更台账见 `docs/change-records.md` §5。收口内容：
 
 | 包 | 已收口内容 | 验收证据 |
 |---|---|---|

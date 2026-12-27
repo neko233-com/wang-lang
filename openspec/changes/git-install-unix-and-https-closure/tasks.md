@@ -1,0 +1,4 @@
+- [x] Implement Unix OwnedStage custody and no-replace publication.
+- [x] Admit explicit decimal ports on exact HTTPS install origins.
+- [x] Add HTTPS transitive requirement and subpackage install fixture tests.
+- [x] Sync docs, PLAN, changelog, change records and verification.

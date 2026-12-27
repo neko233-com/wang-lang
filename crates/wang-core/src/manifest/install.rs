@@ -133,7 +133,20 @@ impl ExactSource {
         };
         if let Some(url) = self.origin.strip_prefix("https://") {
             let (host, path) = url.split_once('/').ok_or("E_GIT_INSTALL_ORIGIN: invalid HTTPS Git origin")?;
-            if host.is_empty() || !host.bytes().all(|byte| byte.is_ascii_alphanumeric() || b".-".contains(&byte))
+            // Allow an explicit decimal port for loopback/self-hosted HTTPS.
+            let (hostname, port_ok) = match host.split_once(':') {
+                Some((name, port)) => {
+                    let valid_port = !port.is_empty()
+                        && port.len() <= 5
+                        && port.bytes().all(|byte| byte.is_ascii_digit())
+                        && port.parse::<u16>().is_ok_and(|value| value != 0);
+                    (name, valid_port)
+                }
+                None => (host, true),
+            };
+            if hostname.is_empty()
+                || !port_ok
+                || !hostname.bytes().all(|byte| byte.is_ascii_alphanumeric() || b".-".contains(&byte))
                 || path.split('/').any(|segment| segment.is_empty() || segment == "." || segment == ".."
                     || !segment.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte)))
                 || (policy.is_some() && !allowed("https"))
@@ -239,10 +252,10 @@ fn shared_child(parent: &LocalWorkspaceRoot, name: &str) -> Result<LocalWorkspac
 }
 
 pub(super) fn require_stage_platform() -> Result<(), String> {
-    if cfg!(windows) {
+    if cfg!(any(windows, unix)) {
         Ok(())
     } else {
-        Err("E_GIT_INSTALL_SCOPE: exact Git first install is currently supported only on Windows".into())
+        Err("E_GIT_INSTALL_SCOPE: exact Git first install is unavailable on this target".into())
     }
 }
 

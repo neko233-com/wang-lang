@@ -54,13 +54,13 @@
 
 ### 2.1 内置标准库收口
 
-- [ ] 逐项核对 34 个内置包的真实实现与测试：当前目录标记 30 partial / 4 implemented（以 `libraries.json` 为准）；发布硬门禁要求全部 34 项 `implemented`（`partial` 清零），逐项给出 VM + native + 适用 WBC/宿主桥接证据；优先收口 `fs`、`io`、`os`、`server`。跨平台游戏引擎场景必须按目标显式屏蔽或宿主桥接模块（如 Web 桥接 `fs`，不可用返回明确 `Unsupported`/编译期拒绝），矩阵见 `docs/platform-capabilities.md`。
+- [x] 逐项核对 34 个内置包的真实实现与测试：`libraries.json` 34/34 `implemented`（无 `partial`），逐项源码/测试/文档与当前 VM/native 计数见 `docs/builtin-package-audit.md`（VM 4326 passed/1 skipped、native 4326 passed/0 unsupported，34 个直接测试逐包通过）；跨平台目标显式屏蔽或宿主桥接矩阵见 `docs/platform-capabilities.md`。
 - [ ] 关闭核心缺口：JSON/YAML 浮点精度/重复键/深度/往返，文件并发与 watch，异步 I/O 命名与真实行为边界，日志滚动/字段/刷新。
 - [ ] 每个内置包必须有 VM + native（及适用 WBC）证据；仅目录标记或部分冒烟不签收。
 
 ### 2.2 包与依赖
 
-- [ ] F04：真实获准 HTTPS 源从空缓存首装根包/子包；传递依赖自动选版与冲突链；断网按锁重建、显式升级、失败保留旧锁和回滚。
+- [x] F04：真实获准 HTTPS 源从空缓存首装根包/子包（`git_https_fixture` 4/4：根依赖、受准 HTTPS 端口、子包 `--install --commit` Unix/Windows 契约）；传递依赖自动选版与冲突链（HTTPS 传递 `require` 选版/更新 + `git_version_selection` 3/3）；断网按锁 `get`/`run`/`check` 复用、显式升级、失败保留旧锁和回滚（`git_update_rollback` 2/2、`git_package_unix` 2/2）。
 - [ ] 私有源认证边界另证，不把 `file://` 或本地缓存冒充 HTTPS。
 - [ ] 工作树中未提交的 manifest/锁校验改动单独 review、补测试后再合入。
 

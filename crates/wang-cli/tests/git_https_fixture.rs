@@ -414,3 +414,224 @@ fn https_origin_selects_stable_requirement_tag_and_updates_within_range() {
     assert!(run.status.success(), "{run:?}");
     assert_eq!(run.stdout, b"18\n");
 }
+
+#[test]
+fn https_transitive_requirement_selection_and_offline_lock_rebuild() {
+    let scratch = Scratch::new();
+    fs::write(scratch.0.join("empty.gitconfig"), "").unwrap();
+    let served = scratch.0.join("served");
+    fs::create_dir_all(&served).unwrap();
+    let server = start_server(served.clone());
+    let ca = scratch.0.join("ca.pem");
+    fs::write(&ca, CA_PEM).unwrap();
+    let ca = ca.to_str().unwrap();
+    let base = format!("https://127.0.0.1:{}", server.port);
+
+    let shared_origin = scratch.0.join("shared-origin");
+    fs::create_dir_all(&shared_origin).unwrap();
+    git(
+        &scratch.0,
+        &["init", "-q", "--initial-branch=main", "--template=", shared_origin.to_str().unwrap()],
+    );
+    fs::write(
+        shared_origin.join("wang.toml"),
+        "[package]\nname='shared'\nentry='lib.wang'\n",
+    )
+    .unwrap();
+    let release = |answer: i32, tag: &str| {
+        fs::write(
+            shared_origin.join("lib.wang"),
+            format!("pub fn answer() -> int {{ return {answer}; }}\n"),
+        )
+        .unwrap();
+        git(&shared_origin, &["add", "wang.toml", "lib.wang"]);
+        git(&shared_origin, &["commit", "-qm", tag]);
+        git(&shared_origin, &["tag", tag]);
+    };
+    release(100, "v1.0.0");
+    release(120, "v1.2.0");
+    release(200, "v2.0.0");
+    git(
+        &scratch.0,
+        &[
+            "clone", "-q", "--bare", shared_origin.to_str().unwrap(),
+            served.join("shared.git").to_str().unwrap(),
+        ],
+    );
+
+    let parent_origin = scratch.0.join("parent-origin");
+    fs::create_dir_all(&parent_origin).unwrap();
+    git(
+        &scratch.0,
+        &["init", "-q", "--initial-branch=main", "--template=", parent_origin.to_str().unwrap()],
+    );
+    fs::write(
+        parent_origin.join("wang.toml"),
+        format!(
+            "[package]\nname='parent'\nentry='lib.wang'\n[dependencies]\nshared = {{ git = '{base}/shared.git', require = '^1.0.0' }}\n"
+        ),
+    )
+    .unwrap();
+    fs::write(
+        parent_origin.join("lib.wang"),
+        "import shared;\npub fn answer() -> int { return shared.answer() + 1; }\n",
+    )
+    .unwrap();
+    git(&parent_origin, &["add", "wang.toml", "lib.wang"]);
+    git(&parent_origin, &["commit", "-qm", "parent v1"]);
+    git(
+        &scratch.0,
+        &[
+            "clone", "-q", "--bare", parent_origin.to_str().unwrap(),
+            served.join("parent.git").to_str().unwrap(),
+        ],
+    );
+
+    let app = scratch.0.join("app");
+    let home = scratch.0.join("home");
+    fs::create_dir_all(&app).unwrap();
+    fs::write(app.join("empty.gitconfig"), "").unwrap();
+    fs::write(
+        app.join("wang.toml"),
+        format!(
+            "[package]\nname='app'\nentry='main.wang'\n[dependencies]\nparent = {{ git = '{base}/parent.git', branch = 'main' }}\n"
+        ),
+    )
+    .unwrap();
+    fs::write(
+        app.join("main.wang"),
+        "import parent;\nfn main() { Io.Println(parent.answer()); }\n",
+    )
+    .unwrap();
+
+    let first = wang(
+        &app,
+        &home,
+        &[("GIT_ALLOW_PROTOCOL", "https"), ("GIT_SSL_CAINFO", ca)],
+        &["get", ".", "--update"],
+    );
+    assert!(first.status.success(), "{first:?}");
+    let lock = fs::read(app.join("wang.lock")).unwrap();
+    let lock_text = String::from_utf8_lossy(&lock);
+    assert!(lock_text.contains("tag = \"v1.2.0\""), "{lock_text}");
+    assert!(!lock_text.contains("v2.0.0"), "{lock_text}");
+    let run = wang(&app, &home, &[("GIT_ALLOW_PROTOCOL", "none")], &["run", "main.wang"]);
+    assert!(run.status.success(), "{run:?}");
+    assert_eq!(run.stdout, b"121\n");
+
+    // The lock alone is enough for ordinary offline get/run/check from the installed cache.
+    let offline = wang(&app, &home, &[("GIT_ALLOW_PROTOCOL", "none")], &["get", "."]);
+    assert!(offline.status.success(), "{offline:?}");
+    assert_eq!(fs::read(app.join("wang.lock")).unwrap(), lock);
+    let check = wang(&app, &home, &[("GIT_ALLOW_PROTOCOL", "none")], &["check", "."]);
+    assert!(check.status.success(), "{check:?}");
+
+    // Publish a new tag in the transitive HTTPS dependency and update explicitly.
+    release(130, "v1.3.0");
+    let bare = served.join("shared.git");
+    git(
+        &scratch.0,
+        &[
+            "--git-dir", bare.to_str().unwrap(),
+            "fetch", "-q", "--tags", "origin", "+refs/heads/main:refs/heads/main",
+        ],
+    );
+    let advanced = wang(
+        &app,
+        &home,
+        &[("GIT_ALLOW_PROTOCOL", "https"), ("GIT_SSL_CAINFO", ca)],
+        &["get", ".", "--update"],
+    );
+    assert!(advanced.status.success(), "{advanced:?}");
+    let updated = fs::read_to_string(app.join("wang.lock")).unwrap();
+    assert!(updated.contains("tag = \"v1.3.0\""), "{updated}");
+    let run = wang(&app, &home, &[("GIT_ALLOW_PROTOCOL", "none")], &["run", "main.wang"]);
+    assert!(run.status.success(), "{run:?}");
+    assert_eq!(run.stdout, b"131\n");
+}
+
+#[test]
+fn https_subpackage_first_install_and_offline_lock_reuse() {
+    let scratch = Scratch::new();
+    fs::write(scratch.0.join("empty.gitconfig"), "").unwrap();
+    let served = scratch.0.join("served");
+    fs::create_dir_all(&served).unwrap();
+    let server = start_server(served.clone());
+    let ca = scratch.0.join("ca.pem");
+    fs::write(&ca, CA_PEM).unwrap();
+    let ca = ca.to_str().unwrap();
+    let base = format!("https://127.0.0.1:{}", server.port);
+
+    let studio_origin = scratch.0.join("studio-origin");
+    fs::create_dir_all(studio_origin.join("libs/render")).unwrap();
+    git(
+        &scratch.0,
+        &["init", "-q", "--initial-branch=main", "--template=", studio_origin.to_str().unwrap()],
+    );
+    fs::write(
+        studio_origin.join("libs/render/wang.toml"),
+        "[package]\nname='render'\nentry='lib.wang'\n",
+    )
+    .unwrap();
+    fs::write(
+        studio_origin.join("libs/render/lib.wang"),
+        "pub fn answer() -> int { return 42; }\n",
+    )
+    .unwrap();
+    git(&studio_origin, &["add", "libs/render/wang.toml", "libs/render/lib.wang"]);
+    git(&studio_origin, &["commit", "-qm", "render v1"]);
+    let commit = git(&studio_origin, &["rev-parse", "HEAD"]);
+    git(
+        &scratch.0,
+        &[
+            "clone", "-q", "--bare", studio_origin.to_str().unwrap(),
+            served.join("studio.git").to_str().unwrap(),
+        ],
+    );
+
+    let app = scratch.0.join("app");
+    let home = scratch.0.join("home");
+    fs::create_dir_all(&app).unwrap();
+    fs::write(app.join("empty.gitconfig"), "").unwrap();
+    fs::write(
+        app.join("wang.toml"),
+        format!(
+            "[package]\nname='app'\nentry='main.wang'\n[dependencies]\nrender = {{ git_package = {{ origin = '{base}/studio.git', branch = 'main', subdir = 'libs/render' }} }}\n"
+        ),
+    )
+    .unwrap();
+    fs::write(
+        app.join("main.wang"),
+        "import render;\nfn main() { Io.Println(render.answer()); }\n",
+    )
+    .unwrap();
+
+    let untrusted = wang(
+        &app,
+        &home,
+        &[("GIT_ALLOW_PROTOCOL", "https"), ("GIT_SSL_NO_VERIFY", "1")],
+        &["get", ".", "--install", "render", "--commit", &commit],
+    );
+    assert!(!untrusted.status.success(), "{untrusted:?}");
+    assert!(!app.join("wang.lock").exists());
+
+    let installed = wang(
+        &app,
+        &home,
+        &[("GIT_ALLOW_PROTOCOL", "https"), ("GIT_SSL_CAINFO", ca)],
+        &["get", ".", "--install", "render", "--commit", &commit],
+    );
+    assert!(installed.status.success(), "{installed:?}");
+    let lock = fs::read(app.join("wang.lock")).unwrap();
+    let text = String::from_utf8_lossy(&lock);
+    assert!(text.contains("version = 3"), "{text}");
+    assert!(text.contains("subdir = \"libs/render\""), "{text}");
+    let run = wang(&app, &home, &[("GIT_ALLOW_PROTOCOL", "none")], &["run", "."]);
+    assert!(run.status.success(), "{run:?}");
+    assert_eq!(run.stdout, b"42\n");
+    let offline = wang(&app, &home, &[("GIT_ALLOW_PROTOCOL", "none")], &["get", "."]);
+    assert!(offline.status.success(), "{offline:?}");
+    assert_eq!(fs::read(app.join("wang.lock")).unwrap(), lock);
+    let check = wang(&app, &home, &[("GIT_ALLOW_PROTOCOL", "none")], &["check", "."]);
+    assert!(check.status.success(), "{check:?}");
+}

@@ -251,7 +251,123 @@ mod platform {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(unix)]
+mod platform {
+    use std::{
+        ffi::CString,
+        fs::{self, File},
+        io,
+        os::{
+            raw::{c_char, c_int},
+            unix::{ffi::OsStrExt, fs::MetadataExt},
+        },
+        path::{Path, PathBuf},
+    };
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    pub(super) struct Identity(u64, u64);
+
+    pub(super) struct HeldDirectory {
+        _file: File,
+        identity: Identity,
+        path: PathBuf,
+    }
+
+    fn identity_checked(path: &Path) -> io::Result<Identity> {
+        let lstat = fs::symlink_metadata(path)?;
+        if !lstat.file_type().is_dir() {
+            return Err(io::Error::other("expected an ordinary stage directory"));
+        }
+        let file = File::open(path)?;
+        let opened = file.metadata()?;
+        if !opened.is_dir() || opened.dev() != lstat.dev() || opened.ino() != lstat.ino() {
+            return Err(io::Error::other("expected an ordinary stage directory"));
+        }
+        Ok(Identity(opened.dev(), opened.ino()))
+    }
+
+    impl HeldDirectory {
+        pub(super) fn open(path: &Path) -> io::Result<Self> {
+            let identity = identity_checked(path)?;
+            let file = File::open(path)?;
+            let opened = file.metadata()?;
+            if !opened.is_dir() || Identity(opened.dev(), opened.ino()) != identity {
+                return Err(io::Error::other("expected an ordinary stage directory"));
+            }
+            Ok(Self { _file: file, identity, path: path.to_path_buf() })
+        }
+
+        pub(super) fn identity(&self) -> Identity { self.identity }
+
+        pub(super) fn check(&self, path: &Path) -> io::Result<()> {
+            if identity_checked(path)? != self.identity {
+                return Err(io::Error::other("stage pathname no longer identifies its held directory"));
+            }
+            Ok(())
+        }
+
+        pub(super) fn mark_remove(&self) -> io::Result<()> {
+            if identity_checked(&self.path)? != self.identity {
+                return Err(io::Error::other("stage pathname no longer identifies its held directory"));
+            }
+            fs::remove_dir(&self.path)
+        }
+    }
+
+    pub(super) fn identity_at(path: &Path) -> io::Result<Identity> {
+        identity_checked(path)
+    }
+
+    pub(super) fn ordinary_directory(path: &Path) -> io::Result<bool> {
+        let meta = fs::symlink_metadata(path)?;
+        if meta.file_type().is_symlink() {
+            return Err(io::Error::other("unverified symlink entry in owned checkout"));
+        }
+        Ok(meta.file_type().is_dir())
+    }
+
+    pub(super) fn rename_no_replace(source: &Path, target: &Path) -> bool {
+        let Some(from) = CString::new(source.as_os_str().as_bytes()).ok() else { return false };
+        let Some(to) = CString::new(target.as_os_str().as_bytes()).ok() else { return false };
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        {
+            const AT_FDCWD: c_int = -100;
+            const RENAME_NOREPLACE: u32 = 1;
+            extern "C" {
+                fn renameat2(
+                    olddirfd: c_int,
+                    oldpath: *const c_char,
+                    newdirfd: c_int,
+                    newpath: *const c_char,
+                    flags: u32,
+                ) -> c_int;
+            }
+            // SAFETY: both C strings are NUL-terminated and live for the call.
+            unsafe { renameat2(AT_FDCWD, from.as_ptr(), AT_FDCWD, to.as_ptr(), RENAME_NOREPLACE) == 0 }
+        }
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        {
+            const RENAME_EXCL: u32 = 0x0000_0004;
+            extern "C" {
+                fn renamex_np(old: *const c_char, new: *const c_char, flags: u32) -> c_int;
+            }
+            // SAFETY: both C strings are NUL-terminated and live for the call.
+            unsafe { renamex_np(from.as_ptr(), to.as_ptr(), RENAME_EXCL) == 0 }
+        }
+        #[cfg(not(any(
+            target_os = "linux",
+            target_os = "android",
+            target_os = "macos",
+            target_os = "ios"
+        )))]
+        {
+            let _ = (from, to);
+            false
+        }
+    }
+}
+
+#[cfg(not(any(windows, unix)))]
 mod platform {
     use std::{io, path::Path};
 

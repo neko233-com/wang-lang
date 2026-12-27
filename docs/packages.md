@@ -94,7 +94,7 @@ input  = { git_package = { origin = "https://example.org/studio/game", branch = 
 
 每个子包读自己的 `[package].entry`、声明的依赖和绑定的锁。相同仓库和命名引用可以共享一份精确 checkout，但不会把仓库根清单、其他包源码或本地路径当成子包。必须选一个 `branch` 或 `tag`，没有默认 HEAD 或版本范围。根项目显式声明子包后，该依赖图中的 Git 引用都必须已安装并且是命名引用；锁定后不自动取得或切换 checkout。该已安装 Git 图目前不混用 `path` 依赖；普通本地工作区仍可独立使用本地 `path`。源码导入前先验证图中所有声明的包；即使还没有按名字导入某个子包，也不能用文件相对路径跨入它。
 
-目前 Windows 上的首次安装可以显式选择一个当前包直接声明的 `git_package`，并提供该命名引用应指向的完整提交 ID。例如 `wang get . --install render --commit <完整提交 ID>`。这个入口也支持没有根 `wang.toml` 的仓库，只要求实际选中的子包各自有清单。同一仓库和命名引用下的其他子包可以使用这份 checkout；不同仓库或引用需要已有精确锁来选择可用快照，或使用已有的旧式命名缓存。命令只取得这一个引用；实际提交不符、依赖图不完整或应用清单发生改变时，不替换已有锁。安装不会前移已经锁定的提交，也不接受默认 HEAD。当前可用的获取入口仅接收普通 HTTPS 地址或显式允许的本机文件来源，不承诺交互式私库认证、全图自动首次安装或网络传输配额。
+Windows、macOS 与 Linux 上的首次安装可以显式选择一个当前包直接声明的 `git_package`，并提供该命名引用应指向的完整提交 ID。例如 `wang get . --install render --commit <完整提交 ID>`。这个入口也支持没有根 `wang.toml` 的仓库，只要求实际选中的子包各自有清单。同一仓库和命名引用下的其他子包可以使用这份 checkout；不同仓库或引用需要已有精确锁来选择可用快照，或使用已有的旧式命名缓存。命令只取得这一个引用；实际提交不符、依赖图不完整或应用清单发生改变时，不替换已有锁。安装不会前移已经锁定的提交，也不接受默认 HEAD。当前可用的获取入口仅接收普通 HTTPS 地址或显式允许的本机文件来源，不承诺交互式私库认证、全图自动首次安装或网络传输配额。
 
 若已有旧式根包流程准备好的精确 checkout，也可以直接使用同一个 `WANG_HOME`，无需重新安装。在应用里运行：
 
@@ -238,7 +238,7 @@ commit = "..."
 
 - 旧根包获取流程执行浅克隆：`git clone --depth 1 --template= --no-recurse-submodules`，带 tag/branch 时追加 `--branch <ref>`。浅克隆限制历史深度，不限制下载或磁盘用量；显式子包首装见 §1.4。
 - 获取、显式更新与锁定提交补齐统一隔离 Git 全局/系统配置与仓库定位变量，禁用 hooks/fsmonitor、终端提示、重定向与 lazy fetch，并清除 `GIT_SSL_NO_VERIFY`/askpass 环境。传输策略显式设置 `GIT_ALLOW_PROTOCOL`：`https://` 默认允许，`file://` 仅在进程策略显式允许 `file` 时允许；其他协议、策略排除的 HTTPS 或未获准的本地 `file://` 在启动 Git 前以 `E_GIT_TRANSPORT` 拒绝。缓存已存在的离线复用不受该准入影响。
-- 真实 TLS 传输本地夹具（`wang-cli/tests/git_https_fixture.rs`）：私有 CA 签发 `127.0.0.1` 服务端证书，经 loopback 上 `git upload-pack --stateless-rpc` 验证空缓存首次 HTTPS 安装、缺少 CA 与继承 `GIT_SSL_NO_VERIFY` 时证书校验拒绝、受信 CA 安装后离线运行以及 `--update` 前进。夹具证明 TLS 准入/证书校验、smart-HTTP 路径与 `require` 选版的真实 HTTPS 标签发现/更新；不代表公网可用性或私有源凭据认证。
+- 真实 TLS 传输本地夹具（`wang-cli/tests/git_https_fixture.rs`）：私有 CA 签发 `127.0.0.1` 服务端证书，经 loopback 上 `git upload-pack --stateless-rpc` 验证空缓存首次 HTTPS 安装（含显式端口的受准 HTTPS origin）、缺少 CA 与继承 `GIT_SSL_NO_VERIFY` 时证书校验拒绝、受信 CA 安装后离线运行、`--update` 前进、传递依赖 `require` 选版/更新、锁定后离线 `get`/`run`/`check` 与子包 `--install --commit` 首装/离线复用（Unix held-directory 无替换发布，Windows 同一契约）。夹具证明 TLS 准入/证书校验、smart-HTTP 路径与 `require` 选版真实 HTTPS 行为；不代表公网可用性或私有源凭据认证。
 - 普通解析优先复用已有 `.git` 缓存；缺少指定提交时可能需要获取。显式 `--update` 总是要求来源可读。
 - `path` 依赖不进缓存，直接 canonicalize 本地路径。
 
