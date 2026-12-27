@@ -94,6 +94,12 @@ pub fn parse_target(raw: &str) -> Result<Triple, String> {
         .map_err(|e| format!("invalid AOT target `{}`: {}", raw, e))
 }
 
+pub(crate) fn supports_resumable_tasks(host: &Triple, target: &Triple) -> bool {
+    // A local static musl link uses the same pthread WResume runtime as
+    // other hosted POSIX builds. Cross builds need the proven MSVC route.
+    target == host || (is_win64_msvc(target) && target.environment == Environment::Msvc)
+}
+
 pub(crate) fn is_win64_msvc(target: &Triple) -> bool {
     // The freestanding Win64 runtime and in-tree PE linker use the Windows
     // x64 ABI and COFF/PE format; both the MSVC and GNU spellings of that
@@ -179,6 +185,30 @@ pub fn target_tooling(raw: &str) -> Result<TargetTooling, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resumable_tasks_use_the_actual_host_or_the_windows_x64_runtime() {
+        let linux = parse_target("x86_64-unknown-linux-musl").unwrap();
+        let arm = parse_target("aarch64-unknown-linux-musl").unwrap();
+        let glibc = parse_target("x86_64-unknown-linux-gnu").unwrap();
+        let darwin = parse_target("aarch64-apple-darwin").unwrap();
+        let win = parse_target("x86_64-pc-windows-msvc").unwrap();
+        let win_arm = parse_target("aarch64-pc-windows-msvc").unwrap();
+        for host in [&linux, &arm, &glibc, &darwin] {
+            assert!(supports_resumable_tasks(host, host), "{host}");
+            assert!(supports_resumable_tasks(host, &win));
+        }
+        for (host, target) in [
+            (&linux, &arm),
+            (&arm, &linux),
+            (&linux, &glibc),
+            (&glibc, &linux),
+            (&darwin, &linux),
+            (&win, &win_arm),
+        ] {
+            assert!(!supports_resumable_tasks(host, target), "{host} -> {target}");
+        }
+    }
     use std::collections::{BTreeMap, BTreeSet};
 
     #[test]

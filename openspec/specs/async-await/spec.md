@@ -18,7 +18,7 @@
 | R5-combinators-cancel | Future 组合子、取消与超时 | [planned] |
 | R6-hot-continuation | 跨 `await` 点的模块热更续接 | [planned] |
 | R7-typed-task-await | 类型化同步 Task Join | [implemented] |
-| R8-resumable-task-join | 显式启动的首个 Task Join 休眠续体 | [experimental: VM + Win64 MSVC] |
+| R8-resumable-task-join | 显式启动的首个 Task Join 休眠续体 | [experimental: VM、Win64 MSVC、本机 hosted] |
 | R9-bounded-second-task-join | 受限两次 Task Join 与固定保存槽 | [experimental: VM + Win64 MSVC] |
 | R10-sequential-task-joins | 参数化顺序 PC 与有界保存槽 | [experimental: VM + Win64 MSVC] |
 | R11-scoped-resumable-forks | 现有任务作用域、继承取消和祖先 Join | [experimental: VM + Win64 MSVC] |
@@ -146,7 +146,14 @@ VM and Cranelift MUST consume the same checked Task join operand when prefix awa
 #### Scenario: Unproved code or unsupported host
 
 - **WHEN** captures, control flow or the runtime cannot support this experiment
-- **THEN** the checker or target SHALL reject the use explicitly, with no blocking fallback. The verified native target is Windows x64 MSVC; the threaded VM path does not imply support for WebAssembly or hot reload.
+- **THEN** the checker or target SHALL reject the use explicitly, with no blocking fallback. WebAssembly and hot reload remain unsupported.
+
+#### Scenario: Static Linux host and cross targets
+
+- **WHEN** the native triple equals the compiler host, including Linux musl
+- **THEN** the hosted runtime uses the same bounded continuation scheduler. Cancellation and successful completion must match VM output.
+- **WHEN** host and target triples differ
+- **THEN** only the Windows x64 MSVC route is admitted. A different architecture or libc on Linux is a cross target. The independent restrictions on `Task.AfterMs` and `Channel.Select` remain in force.
 
 ### Requirement: R9-bounded-second-task-join — Ordered second wait
 

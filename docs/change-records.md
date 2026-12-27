@@ -41,7 +41,9 @@
 
 ## 4. 变更记录
 
-### 未发布
+### 4.1 `1.0.5`（2026-12-27，补丁候选）
+
+- 2026-12-27 · [Linux musl 本机续体](../openspec/changes/enable-hosted-musl-continuations/proposal.md)。Kiri Stable 在 `19b7244b` 的 AsyncUnitOutcome 和 DirectAsyncContinuation 拒绝两个原生文件。以完整宿主三元组判定本机，复用 WResume，跨 CPU 或 libc 拒绝，Windows x64 MSVC 跨目标例外保留。源码无需迁移，AfterMs 和 Select 限制不变。目标矩阵、`cargo test -p wang-cli --test resumable_task_parity` 27 项及两个原生文件在 macOS 通过。Kiri 签收另记。
 
 - 2026-12-27 · Windows 原生代码生成。构建 `1be8f903` 时 `native_typed_frame` 出现两处 E0425。给它和同样使用该类型的 deadline fixture 显式导入 `cranelift_object::ObjectModule`。静态检查通过，无 API 迁移，Windows 以重跑的原生发行构建为准。
 
@@ -50,8 +52,6 @@
 - 2026-12-27 · [注解回调与玩家投影](language-reference.md#注解里的函数与方法引用)。`@Button(onClick = Handler)` 等回调槽校验目标和参数，字符串可用于显式晚绑定。玩家构建添加 `--strip-editor`，共享代码用 `@Editor.*` 标明只供编辑的注解、方法和 `@EditorOnly` 专有声明，禁止依赖 `Editor/`。验证入口为 `cargo test --locked -p wang-core --test annotation_callbacks` 和 `cargo test --locked -p wang-cli --test editor_stripping`。macOS arm64 示例 `examples/player-annotations/Main.wang` 的普通与玩家模式在源码、AOT、VM 包分别输出 4 与 1，玩家 WBC 包与 Web 源码扫描未发现专属标记。
 
 - 2026-12-27 · [受检名称查询](language-reference.md#编译期名称与类型)。将名称字符串按需迁到 `nameof(Type.field)`、`typeof(Type)`。保留同名函数和原有反射歧义检查，注解只接受声明路径。未知符号、错误形状和不可见成员拒绝。共享检查器折叠为现有字符串表示，布局与运行时 ABI 不变。macOS arm64 已通过 `cargo check --locked --workspace --all-targets`、`cargo test --locked -p wang-core --test name_queries`。Release 对 `tests/NameQueries.test.wang` 解释与原生执行各 3/3，通过 `examples/name-queries/Main.wang` 的运行、纯 AOT 和 VM 包验证，同名入口/模块函数与字段注解均输出 `Review.rate if enabled`。未做跨平台发布验收。
-
-### 4.1 `1.0.5`（2026-12-27，补丁候选）
 
 - 2026-12-27 · [Windows ARM64 COFF](../openspec/changes/emit-windows-arm64-coff/verification.md)。Cranelift 保留 MSVC 目标，以原生 COFF 记录表达 ADRP/ADD。未知重定位和无效指令拒绝输出。跨宿主的运行时编译和链接默认用 Zig，已有 C 驱动优先。同步修复自包含 x64 类型对象的未声明 CRT 调用。18 项对象与工具链测试、6 项内建和随机数回归通过。Windows ARM64 已交叉链接并核对 PE 导入，未在该平台运行。
 

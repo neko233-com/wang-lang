@@ -1285,6 +1285,8 @@ fn main() {
 
 ## 13. 异步 async/await
 
+在 Linux musl 本机运行 `wang test tests/DirectAsyncContinuation.test.wang --native --strict` 可验证等待、取消和完成。通过检查的 `Task.LaunchResumable` 及复用该调度路径的普通异步调用，均可在本机使用原生运行时。Linux 目标的 CPU 架构和 libc 必须与宿主一致。跨目标仅开放 Windows x64 MSVC。此范围不扩展 `Task.AfterMs`、`Channel.Select`、WebAssembly 或监听热更。
+
 > 状态：`[partial]`：unit 与返回 `int8`/`int16`/`int32`/`uint8`/`uint16`/`uint32`/`bool`/`float32` 的顶层 `async fn` 直接调用和 `await` 交付对应 `TaskOutcome<T>` 已在 VM/WBC/native AOT 对拍；普通 `void async fn` 的受检续体直接调用支持 `await task` 三态交付并完成 30 个 support 夹具的 111 处等待全部迁移（祖先环新 await 显式失败、独立同步 Join 对照保留）；WBC 已具备通用非阻塞挂起/恢复帧：任意 async 任务在 `await` 处保存 PC/寄存器并释放 worker，支持多等待点、运行期实例化/分支/循环、取消同步丢弃帧、失败/祖先拒绝、256 容量与退出根任务排空（`wbc_resumable_frames` 4/4、`resumable_task_parity` 27/27 含 VM/native/WBC stdout/stderr 对拍）；WBC 热更已按 section 13 持久 SchemaId/FieldId 迁移 `@WangSchema` 类实例（保留字段编号跨改名/重排、别名共享、新增字段按可选 section 14 已解析 `@Default` 标量/字符串字面量或类型零值、非法默认值/墓碑与演化拒绝、失败回滚句柄与旧代）；其余 `Task<T>` 值类型与旧 `await task.Join()` 清理仍待完成。
 > 规格：[`../openspec/specs/async-await/spec.md`](../openspec/specs/async-await/spec.md)。
 

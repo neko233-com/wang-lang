@@ -1570,19 +1570,8 @@ impl<'a> AotCompiler<'a> {
             Some(raw) => parse_target(raw)?,
             None => host.clone(),
         };
-        if program.uses_resumable_tasks() {
-            let win64 = target.operating_system == OperatingSystem::Windows
-                && target.architecture == target_lexicon::Architecture::X86_64
-                && target.environment == target_lexicon::Environment::Msvc;
-            // Local hosted POSIX targets use the same runtime.c WResume pool
-            // as Windows, while cross targets and musl static packaging remain
-            // explicit-only until their C runtime route is separately proved.
-            let local_hosted = target == host && !win64
-                && !(target.operating_system == OperatingSystem::Linux
-                    && target.environment == target_lexicon::Environment::Musl);
-            if !win64 && !local_hosted {
-                return Err("Task.LaunchResumable native execution is only supported on Windows x64 MSVC or the local hosted target".into());
-            }
+        if program.uses_resumable_tasks() && !targets::supports_resumable_tasks(&host, &target) {
+            return Err("Task.LaunchResumable native execution is only supported on Windows x64 MSVC or the local hosted target".into());
         }
         let cross = target != host;
         let local_win64 = !cross && is_win64_msvc(&target);

@@ -4,16 +4,6 @@
 
 机器读取请使用 `wang changelog --json`（`wang-changelog/1`）。破坏性变化会明确标注迁移方式；未完成的计划项不会写成已发布能力。
 
-## 未发布
-
-- 修复 Windows x64 原生代码生成器在构建时未导入 Cranelift 对象模块的问题。
-
-- 修复 Windows x64 CLI 在检查 Lambda 和显式泛型参数时无法编译的问题。这两种表达式不参与根任务快速执行证明，不改变普通程序的写法。
-
-- 支持[注解回调与玩家裁剪](docs/language-reference.md#注解里的函数与方法引用)。`@ShowIf(Work.CanEdit)`、`@Button(onClick = Reset)` 和 `@OnValueChanged(Work.Validate)` 可静态校验函数或方法。游戏构建显式使用 `--strip-editor`，移除编辑器专有声明及注解，保留普通数据字段与第三方短名元数据。
-
-- 支持 [`nameof` 和 `typeof`](docs/language-reference.md#编译期名称与类型)。可以在代码和注解里直接引用声明的名称，避免在重命名后继续使用过期字符串。已知字段、方法或类型拼写错误会在检查时报告。
-
 ## [1.0.5] - 2026-12-27
 
 ### Release
@@ -21,6 +11,9 @@
 - 桌面安装流程在创建草稿前验证候选包激活、回滚、恢复和对局快照。发布后按同一版本下载并校验安装脚本。移动平台保留目标设计，语言发布默认跳过 iOS 和 Android 平台验证。
 
 ### Fixed
+- Linux musl 本机可以运行通过检查的异步续体。修复 `Task.LaunchResumable` 和复用该路径的普通异步调用被原生构建拒绝的问题。跨架构或跨 libc 的 Linux 构建仍明确拒绝该能力。
+- 修复 Windows x64 原生代码生成器在构建时未导入 Cranelift 对象模块的问题。
+- 修复 Windows x64 CLI 在检查 Lambda 和显式泛型参数时无法编译的问题。这两种表达式不参与根任务快速执行证明，不改变普通程序的写法。
 - 修复 `--target windows-arm64` 生成 ARM64 COFF 地址重定位时的编译器崩溃。交叉链接默认复用 Zig，支持显式指定 C 驱动。Windows x64 独立运行时去掉了 YAML 和目录枚举对缺失 CRT 函数的依赖。
 - WBC 在循环退出、局部变量替换、函数返回和失败时及时释放拥有的引用。最后一个强引用消失后，弱引用升级返回空。**先升级宿主，再部署新镜像**。使用内建 636–638 的镜像会被旧宿主拒绝。
 - 原生代码在作用域退出时释放变量当前持有的对象，避免重赋值后重复释放旧对象和泄漏新对象。`Rc` 与 `Arc` 的 `StrongCount()` 在调用期间计入接收者的临时强引用，现与 VM 和 WBC 一致。
@@ -30,6 +23,8 @@
 - 修复显式泛型调用误读比较条件的问题。包含 `a < b && b > (limit)` 的代码和 ByteMsg233、JsonWire 等内置库恢复正常解析，无需改写条件。
 
 ### Added
+- 支持[注解回调与玩家裁剪](docs/language-reference.md#注解里的函数与方法引用)。`@ShowIf(Work.CanEdit)`、`@Button(onClick = Reset)` 和 `@OnValueChanged(Work.Validate)` 可静态校验函数或方法。游戏构建显式使用 `--strip-editor`，移除编辑器专有声明及注解，保留普通数据字段与第三方短名元数据。
+- 支持 [`nameof` 和 `typeof`](docs/language-reference.md#编译期名称与类型)。可以在代码和注解里直接引用声明的名称，避免在重命名后继续使用过期字符串。已知字段、方法或类型拼写错误会在检查时报告。
 - 运行 `wang run examples/MatchSnapshot.wang` 可重放七种对局快照。客户端和服务端共用同一份校验与排名逻辑，同分时按玩家编号决定排名。
 - 支持 `for slot, item in items`。索引从零开始，序列只求值一次。编辑器可以分别跳转和重命名索引、元素、回调形参，也能跳转到显式泛型调用的声明。
 - [无捕获映射回调](docs/lambda-calls.md)可以直接读取字段，调用具体方法、普通同步函数和签名明确的内建方法。外层局部与全局同名时，捕获会报 `E_LAMBDA_CONTEXT`。依赖局部值的代码请改用显式循环。

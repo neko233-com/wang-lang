@@ -91,7 +91,7 @@ fn verify_case(source: &str, stdout: &[u8], stderr: &[u8]) {
         assert_eq!(native.stdout, stdout, "{native:?}");
         assert_eq!(native.stderr, stderr, "{native:?}");
     }
-    #[cfg(all(unix, not(all(target_os = "linux", target_env = "musl"))))]
+    #[cfg(unix)]
     {
         let build = wang(&dir.0, &["build-bin", "entry.wang", "--no-plugins", "-o", "native"]);
         assert!(build.status.success(), "{build:?}");
@@ -1138,7 +1138,11 @@ fn unsupported_runtime_targets_are_explicit_errors() {
                 "build-bin",
                 "entry.wang",
                 "--target",
-                "x86_64-unknown-linux-musl",
+                if cfg!(target_arch = "x86_64") {
+                    "aarch64-unknown-linux-musl"
+                } else {
+                    "x86_64-unknown-linux-musl"
+                },
                 "--no-plugins",
                 "-o",
                 "linux",
