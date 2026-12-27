@@ -45,16 +45,23 @@ fn parse_document(options: &Options) -> Result<Value, Vec<Diagnostic>> {
     if has_error {
         return Err(diagnostics);
     }
+    let mut source = json!({
+        "path": meta.display_path,
+        "bytes": meta.bytes,
+        "utf8": true,
+    });
+    let ast = if wang_core::checker::is_player_projection() {
+        let (file, projected) = wang_core::checker::player_source(&file, &ast)?
+            .unwrap_or((file, ast));
+        source["player_text"] = json!(file.text);
+        projected
+    } else { ast };
     let items = serialize_items(&ast);
     Ok(json!({
         "format": FORMAT,
         "ok": true,
         "scope": "single-source-file-ast",
-        "source": {
-            "path": meta.display_path,
-            "bytes": meta.bytes,
-            "utf8": true,
-        },
+        "source": source,
         "diagnostics": crate::inspect::query_diagnostics(&diagnostics),
         "items": items,
     }))
@@ -188,6 +195,8 @@ fn anno_value(value: &AnnoValue) -> Value {
         AnnoValue::Float(v) => json!({ "kind": "float", "text": v.to_string() }),
         AnnoValue::Str(v) => json!({ "kind": "string", "text": v }),
         AnnoValue::Bool(v) => json!({ "kind": "bool", "value": v }),
+        AnnoValue::Query { operator, path, .. } => json!({ "kind": "name_query", "operator": operator, "path": path }),
+        AnnoValue::FunctionRef { path, .. } => json!({ "kind": "function_ref", "text": path.join("."), "path": path }),
     }
 }
 

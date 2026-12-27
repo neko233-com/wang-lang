@@ -26,6 +26,9 @@ mod specialization;
 mod derive;
 pub(crate) mod derive_selector;
 mod nominal_bound;
+mod name_queries;
+mod editor_strip;
+pub use editor_strip::{is_player_projection, player_source, select_player_projection};
 mod sum;
 
 pub use generic_class::is_generic_class_instance_key;
@@ -971,6 +974,8 @@ fn check_profile(
     selector: Option<&derive_selector::DeriveSelector>,
 ) -> Result<CheckedProject, Vec<Diagnostic>> {
     debug_assert!(watch.is_none() || profile == ExecutorProfile::Ordinary);
+    if is_player_projection() { editor_strip::project(&mut modules, entry)?; }
+    let annotation_queries = name_queries::prepare_annotations(&mut modules);
     let requests = derive::expand(&mut modules, entry, filesystem_derives, selector)?;
     debug_assert!(requests.is_empty() || watch.is_none());
     let mut next_id: ExprId = 0;
@@ -984,6 +989,7 @@ fn check_profile(
     let total = next_id as usize;
     let payload_non_file_modules = payload_enum::non_file_modules(&modules);
     let mut checker = Checker {
+        name_queries: Default::default(),
         profile,
         ordinary_nominal_bounds: profile == ExecutorProfile::Ordinary || stock_ordinary_branch,
         typed_tasks: Default::default(),
@@ -1039,6 +1045,8 @@ fn check_profile(
         allowed: allowed.cloned(),
     };
     checker.run(watch);
+    checker.validate_annotation_queries(annotation_queries);
+    checker.fold_name_queries();
     checker.check_payload_signatures();
     if checker
         .diagnostics
@@ -1287,6 +1295,7 @@ enum ExprContext {
 }
 
 struct Checker {
+    name_queries: HashMap<ExprId, String>,
     profile: ExecutorProfile,
     ordinary_nominal_bounds: bool,
     typed_tasks: typed_tasks::Sites,
@@ -3910,6 +3919,13 @@ impl Checker {
                 Type::Error
             }
             ExprKind::Call { callee, args } => {
+                if let ExprKind::Ident(op) = &callee.kind {
+                    if matches!(op.as_str(), "nameof" | "typeof") && !self.is_local(op)
+                        && !self.functions.contains_key(&format!("m{module}::{op}"))
+                    {
+                        return self.check_name_query(e, op, args);
+                    }
+                }
                 let result = self.check_call(e, callee, args, expected);
                 let direct_wang = matches!(self.resolutions.get(e.id as usize),
                     Some(Res::Fn { is_extern: false, .. }));
@@ -5979,7 +5995,7 @@ impl Checker {
                     }
                     return match name.as_str() {
                         "Len" => Some(Type::Int(IntTy::I32)),
-                        "ToString" => Some(Type::Str),
+                        "ToString" | "nameof" | "typeof" => Some(Type::Str),
                         _ => Self::numeric_signature(name).map(|(_, ret)| ret),
                     };
                 }
@@ -7172,7 +7188,7 @@ impl Checker {
             "Reflect.IsType" => {
                 let result = simple(self, args, &[Type::Any, Type::Str], Type::Bool);
                 if let [_, target] = args {
-                    if let Some(name) = crate::reflection::literal(target) {
+                    if let Some(name) = self.query_literal(target) {
                         if let Err(message) = crate::reflection::type_probe::resolve(
                             &name, &self.structs, &self.interfaces,
                         ) {
@@ -7195,7 +7211,7 @@ impl Checker {
                 };
                 let result = simple(self, args, &[Type::Str, Type::Str, Type::Str, Type::Str][..arity], ret);
                 if args.len() == arity {
-                    if let Some(target) = crate::reflection::literal(&args[0]) {
+                    if let Some(target) = self.query_literal(&args[0]) {
                         if !crate::reflection::field_target::unambiguous(&target, self.structs.values()) {
                             self.error_code(module, args[0].span, "E_REFLECT_AMBIGUOUS_TYPE",
                                 format!("ambiguous class name `{target}` in {name}"));
@@ -7205,9 +7221,10 @@ impl Checker {
                 result
             }
             "Reflect.New" => {
-                use crate::reflection::{literal, ConstructorError, DefaultConstructor};
+                use crate::reflection::{ConstructorError, DefaultConstructor};
+                let result = simple(self, args, &[Type::Str], Type::Any);
                 if let Some(arg) = args.first() {
-                    if let Some(target) = literal(arg) {
+                    if let Some(target) = self.query_literal(arg) {
                         match DefaultConstructor::resolve(&target, self.structs.values()) {
                             Ok(_) => {}
                             Err(err @ ConstructorError::UnknownClass(_)) => self.error_code(
@@ -7225,16 +7242,16 @@ impl Checker {
                         }
                     }
                 }
-                simple(self, args, &[Type::Str], Type::Any)
+                result
             }
             "Reflect.FieldSet" => {
-                use crate::reflection::{literal, FieldWrite, FieldWriteSlot};
+                use crate::reflection::{FieldWrite, FieldWriteSlot};
                 if let [receiver, field, value] = args {
                     let receiver_ty = self.check_expr(receiver, None);
                     self.check_expr(field, Some(&Type::Str));
                     let slot = match &receiver_ty {
                         Type::Struct(key) => self.lookup_struct(key)
-                            .and_then(|definition| FieldWrite::resolve(definition, &literal(field)?))
+                            .and_then(|definition| FieldWrite::resolve(definition, &self.query_literal(field)?))
                             .map(|plan| plan.slot),
                         _ => None,
                     };

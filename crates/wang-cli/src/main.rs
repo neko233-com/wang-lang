@@ -81,6 +81,9 @@ mod workspace_target_tests;
     about = "Wang: a game-first programming language with Cranelift AOT and a reference VM"
 )]
 struct Cli {
+    /// Exclude @Editor.* metadata and editor-only declarations from player outputs.
+    #[arg(long, global = true)]
+    strip_editor: bool,
     #[command(subcommand)]
     command: Command,
 }
@@ -693,6 +696,7 @@ fn main() {
     }
 
     let cli = Cli::parse();
+    if cli.strip_editor { wang_core::checker::select_player_projection(); }
     let result = match cli.command {
         Command::Script(options) => exit(script::run(options)),
         Command::HotSession { trusted_stdio } => exit(hot_session::run(trusted_stdio)),

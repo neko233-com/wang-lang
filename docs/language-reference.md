@@ -1050,6 +1050,68 @@ fn main(args: [string]) {
 
 ## 11. 注解与反射
 
+### 编译期名称与类型
+
+`nameof(x)` 返回声明的短名称，`typeof(x)` 返回静态类型名称。两者的结果都是 `string`，可直接传给反射 API。编译器检查操作数，但不会执行其中的函数调用、索引或分配。查询实际对象的运行时类型仍用 `Reflect.TypeOf(value)`。
+
+```wang
+@Inspector(title = typeof(Review))
+class Review {
+    enabled: bool;
+    @ShowIf(nameof(Review.enabled))
+    rate: int32;
+}
+
+fn main() {
+    let rates: List<int32> = List.New();
+    AssertEq(typeof(rates.Get(99)), "int32");
+    AssertEq(typeof(Review.rate), "int32");
+    AssertEq(Reflect.FieldGet(typeof(Review), nameof(Review.rate), "ShowIf", "0"), "enabled");
+}
+```
+
+- `nameof` 只接受一个有名称的目标，如局部、参数、全局、函数、类、值结构、枚举、字段或方法。`nameof(lib.Review.rate)` 得到 `"rate"`。整数、算术表达式或直接调用（如 `nameof(F())`）没有可选取的名称。
+- `typeof` 接受一个类型名、已声明成员或可推断类型的表达式。例如 `typeof(int)` 为 `"int64"`，`typeof(1)` 为 `"int32"`，`typeof(rates)` 为 `"List<int32>"`。名义类型使用源码短名，不携带模块路径。泛型容器可通过已声明的变量查询。
+- 注解只使用声明路径，如 `@ShowIf(nameof(Review.enabled))` 和 `@Inspector(owner = typeof(lib.Review))`。可以引用后声明的字段，不能在注解内调用任意函数。编译器拒绝拼写错误、私有导入目标和不合法的参数数量。
+- `nameof` 和 `typeof` 没有占用新的保留字。同名局部或用户函数维持原先解析。短名称不具备跨模块唯一性，使用反射时仍须满足目标唯一、默认构造与字段可写性等要求。
+
+### 注解里的函数与方法引用
+
+把回调名写成声明路径，编译器会验证拼写、可见性和方法签名。注解本身不执行回调。编辑器可通过 `wang ast 文件 --json` 得到 `function_ref` 的路径和文本，再生成普通的、由编译器检查的调用代码。
+
+```wang
+class Work {
+    enabled: bool;
+    @Editor.ShowIf(Work.CanEdit)
+    @Editor.OnValueChanged(Work.Validate)
+    score: int32;
+
+    @Editor.Predicate
+    fn CanEdit() -> bool { return self.enabled; }
+
+    @Editor.OnChanged
+    fn Validate() { self.score = Math.Imax(0, self.score) as int32; }
+
+    @Editor.Button(label = "重置")
+    fn Reset() { self.score = 0; }
+}
+```
+
+- `@ShowIf`、`@HideIf`、`@EnableIf`、`@DisableIf` 的首项或 `condition`、`predicate`、`value` 要求无参、返回 `bool` 的同步方法或函数。已有的 `@ShowIf(enabled)` 字段条件和 `@ShowIf(nameof(Work.enabled))` 继续有效。
+- `@Button(onClick = Reset)`、`@OnValueChanged(Validate)` 和 `@OnChanged(Validate)` 允许零个或一个普通参数。隐式 `self` 不计入参数数量。调用桥负责提供与签名相符的接收者和参数。
+- 以上短名和显式 `Editor.` 前缀识别同样的回调位置。反射时保留注解原名。裸回调名先找所属类型，再找同一模块的顶层函数。也可写 `Work.Reset`、`lib.Work.Reset`、`lib.Reset`，跨模块的类型和回调必须可见。拒绝泛型、异步、外部函数以及 `take` 或 `var` 参数。
+- `Reflect.FieldGet("Work", "score", "Editor.ShowIf", "0")` 返回 `"Work.CanEdit"`。使用 `nameof(Work.CanEdit)` 时返回短名 `"CanEdit"`。引号字符串继续为普通字面量，`@Button(Reset)` 的裸位置参数仍为按钮标题。未知或不匹配的函数引用报告 `E_ANNOTATION_CALLBACK`。
+
+### 玩家构建移除编辑器声明
+
+在共享游戏代码中使用 `@Editor.*` 或 `@EditorOnly`。普通检查、构建和运行保留编辑元数据，应用构建显式传入 `--strip-editor`。例如 `wang build-bin examples/player-annotations/Main.wang --strip-editor --backend native`。入口也可使用 `check`、`run`、`build-lib` 或 `build --target wasm`。
+
+- 删除 `@Editor.*` 注解以及带 `@EditorOnly` 的类型、函数、方法和全局。带 `@Editor.Button`、`@Editor.Toolbar`、`@Editor.Preview`、`@Editor.Predicate`、`@Editor.OnChanged` 或 `@Editor.OnValueChanged` 的函数和方法也完整删除。字段上的编辑器标志只移除元数据，保留数据和布局。
+- 不删除普通 `@Button`、`@ShowIf` 或第三方注解。共享源码应显式采用 `Editor.` 前缀。保留的游戏代码若继续调用已剔除方法，检查失败。禁止将 `Editor/` 目录中的模块导入玩家程序。
+- 裁剪发生在签名收集、反射和代码生成之前。源码型 Web 包中的相应声明也会被清空。`wang ast 文件 --strip-editor --json` 输出的 `source.player_text` 是相同的投影源码，保留原始字节长度和换行。普通语法查询没有此字段。此开关不检查游戏中自行书写的普通字符串、注释或额外拷贝的资产，项目打包流程仍应排除编辑器资源和脚本。
+
+### 运行时反射
+
 类、字段、函数和全局的注解可在运行期通过 `Reflect` 查询。 `Reflect.New` 只构造每个字段都有有效默认值的具体类。需要显式初始化的字段不会填入 `void` 或机器零；已知类名报 `E_REFLECT_INIT_REQUIRED`，VM 的动态类名在构造前校验。值结构不进入对象反射表；查询字段偏移、大小或对齐请使用 §18 的 `wang layout`，不要用 `Reflect.New` 构造值结构。
 
 | 函数 | 用途 |

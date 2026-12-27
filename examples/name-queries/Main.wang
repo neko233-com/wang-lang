@@ -1,0 +1,22 @@
+import "EditorApi.wang" as ui;
+@Version("1")
+
+@Button(label = "Preview")
+fn Preview() {}
+
+fn Sample() -> ui.Review {
+    Panic("typeof must never evaluate this operand");
+    return new ui.Review { enabled: true, rate: 5 };
+}
+
+fn main() {
+    Assert(Reflect.Has("fn:" + nameof(Preview), "Button"));
+    AssertEq(nameof(ui.Preview), "Preview");
+    AssertEq(typeof(Sample()), typeof(ui.Review));
+    let fields = Reflect.Fields(typeof(ui.Review));
+    AssertEq(fields.Len(), 2);
+    AssertEq(fields[1], nameof(ui.Review.rate));
+    let key = Reflect.FieldGet(typeof(ui.Review), nameof(ui.Review.rate), "ShowIf", "0");
+    AssertEq(key, nameof(ui.Review.enabled));
+    Io.Println(typeof(ui.Review) + "." + nameof(ui.Review.rate) + " if " + key);
+}

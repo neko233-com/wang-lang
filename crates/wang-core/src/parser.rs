@@ -374,10 +374,11 @@ impl Parser {
                             &TokenKind::Eq,
                             "expected `=` after annotation argument name",
                         );
-                        let value = self.parse_anno_value();
+                        let value = self.parse_anno_value(callback_role(&name, Some(&key), args.is_empty()).is_some());
                         args.push(AnnoArg::Named(key, value));
                     } else {
-                        args.push(AnnoArg::Pos(self.parse_anno_value()));
+                        let binding = callback_role(&name, None, args.is_empty()).is_some();
+                        args.push(AnnoArg::Pos(self.parse_anno_value(binding)));
                     }
                     if self.eat(&TokenKind::Comma).is_none() {
                         break;
@@ -394,7 +395,7 @@ impl Parser {
         annotations
     }
 
-    fn parse_anno_value(&mut self) -> AnnoValue {
+    fn parse_anno_value(&mut self, binding: bool) -> AnnoValue {
         let negative = self.eat(&TokenKind::Minus).is_some();
         let token = self.advance();
         let value = match token.kind {
@@ -425,6 +426,26 @@ impl Parser {
             }
             TokenKind::True => AnnoValue::Bool(true),
             TokenKind::False => AnnoValue::Bool(false),
+            TokenKind::Ident(operator)
+                if matches!(operator.as_str(), "nameof" | "typeof")
+                    && self.eat(&TokenKind::LParen).is_some() =>
+            {
+                if negative { self.error(token.span, "a name query cannot be negated"); }
+                let mut path = vec![self.expect_ident("declaration name").0];
+                while self.eat(&TokenKind::Dot).is_some() {
+                    path.push(self.expect_ident("member name").0);
+                }
+                let end = self.expect(&TokenKind::RParen, "expected closing parenthesis after declaration path");
+                AnnoValue::Query { operator, path, span: token.span.join(end.span) }
+            }
+            TokenKind::Ident(name) if binding || self.at(&TokenKind::Dot) => {
+                if negative { self.error(token.span, "a callback reference cannot be negated"); }
+                let mut path = vec![name];
+                while self.eat(&TokenKind::Dot).is_some() {
+                    path.push(self.expect_ident("callback member name").0);
+                }
+                AnnoValue::FunctionRef { path, span: token.span.join(self.prev_span()) }
+            }
             TokenKind::Ident(name) => AnnoValue::Str(name),
             other => {
                 self.error(

@@ -1,0 +1,11 @@
+@Version("1")
+
+@Inspector(title = typeof(Review))
+pub class Review {
+    enabled: bool;
+    @ShowIf(nameof(Review.enabled))
+    @Range(min = 1, max = 20)
+    rate: int32;
+}
+
+pub fn Preview() {}

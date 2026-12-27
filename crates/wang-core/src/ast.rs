@@ -172,12 +172,35 @@ pub enum AnnoArg {
     Named(String, AnnoValue),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CallbackRole { Condition, Action, Custom }
+
+/// Only callback positions reinterpret a bare identifier. In particular
+/// @Button(Reset) remains a caption, unlike @Button(onClick = Reset).
+pub(crate) fn callback_role(name: &str, key: Option<&str>, first: bool) -> Option<CallbackRole> {
+    let name = name.strip_prefix("Editor.").unwrap_or(name);
+    let positional = first && key.is_none();
+    match name {
+        "ShowIf" | "HideIf" | "EnableIf" | "DisableIf"
+            if positional || matches!(key, Some("condition" | "predicate" | "value")) =>
+                Some(CallbackRole::Condition),
+        "OnValueChanged" | "OnChanged"
+            if positional || matches!(key, Some("callback" | "method" | "value" | "onChange")) =>
+                Some(CallbackRole::Action),
+        "Button" if matches!(key, Some("onClick" | "callback")) => Some(CallbackRole::Action),
+        _ => None,
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum AnnoValue {
     Int(i64),
     Float(f64),
     Str(String),
     Bool(bool),
+    /// Parser-only declaration reference. Checked modules carry ordinary strings.
+    Query { operator: String, path: Vec<String>, span: Span },
+    FunctionRef { path: Vec<String>, span: Span },
 }
 
 impl AnnoValue {
@@ -187,6 +210,8 @@ impl AnnoValue {
             AnnoValue::Float(v) => v.to_string(),
             AnnoValue::Str(s) => s.clone(),
             AnnoValue::Bool(b) => b.to_string(),
+            AnnoValue::Query { operator, path, .. } => format!("{operator}({})", path.join(".")),
+            AnnoValue::FunctionRef { path, .. } => path.join("."),
         }
     }
 }
@@ -421,12 +446,12 @@ impl MatchPattern {
         }
     }
 
-    fn renumber(&mut self, next: &mut ExprId, observe: &mut impl FnMut(&Expr)) {
+    fn visit_mut(&mut self, visit: &mut impl FnMut(&mut Expr)) {
         match self {
             Self::Any | Self::InlineSum { .. } => {}
-            Self::Constant(e) => renumber_expr(e, next, observe),
+            Self::Constant(e) => visit_expr_mut(e, visit),
             Self::Sequence { items, .. } => {
-                for item in items { item.renumber(next, observe); }
+                for item in items { item.visit_mut(visit); }
             }
         }
     }
@@ -611,101 +636,117 @@ pub(crate) fn renumber_block(block: &mut Block, next: &mut ExprId) {
 }
 
 fn renumber_block_observed(block: &mut Block, next: &mut ExprId, observe: &mut impl FnMut(&Expr)) {
+    visit_block_mut(block, &mut |expr| {
+        expr.id = *next;
+        *next += 1;
+        observe(expr);
+    });
+}
+
+fn renumber_expr(expr: &mut Expr, next: &mut ExprId, observe: &mut impl FnMut(&Expr)) {
+    visit_expr_mut(expr, &mut |expr| {
+        expr.id = *next;
+        *next += 1;
+        observe(expr);
+    });
+}
+
+// Stable pre-order traversal for ID assignment and checked constant folding.
+// A replacement participates in traversal in place of its original children.
+pub(crate) fn visit_block_mut(block: &mut Block, visit: &mut impl FnMut(&mut Expr)) {
     for stmt in &mut block.stmts {
         match stmt {
-            Stmt::Let { init, .. } => renumber_expr(init, next, observe),
+            Stmt::Let { init, .. } => visit_expr_mut(init, visit),
             Stmt::Assign { target, value, .. } => {
-                renumber_expr(target, next, observe);
-                renumber_expr(value, next, observe);
+                visit_expr_mut(target, visit);
+                visit_expr_mut(value, visit);
             }
-            Stmt::Expr(e) => renumber_expr(e, next, observe),
+            Stmt::Expr(e) => visit_expr_mut(e, visit),
             Stmt::If {
                 cond,
                 then_block,
                 else_block,
                 ..
             } => {
-                renumber_expr(cond, next, observe);
-                renumber_block_observed(then_block, next, observe);
+                visit_expr_mut(cond, visit);
+                visit_block_mut(then_block, visit);
                 if let Some(b) = else_block {
-                    renumber_block_observed(b, next, observe);
+                    visit_block_mut(b, visit);
                 }
             }
             Stmt::While { cond, body, .. } => {
-                renumber_expr(cond, next, observe);
-                renumber_block_observed(body, next, observe);
+                visit_expr_mut(cond, visit);
+                visit_block_mut(body, visit);
             }
             Stmt::For {
                 start, end, body, ..
             } => {
-                renumber_expr(start, next, observe);
-                renumber_expr(end, next, observe);
-                renumber_block_observed(body, next, observe);
+                visit_expr_mut(start, visit);
+                visit_expr_mut(end, visit);
+                visit_block_mut(body, visit);
             }
             Stmt::Break(_) | Stmt::Continue(_) | Stmt::Return { value: None, .. } => {}
-            Stmt::Return { value: Some(e), .. } => renumber_expr(e, next, observe),
-            Stmt::Spawn { call, .. } => renumber_expr(call, next, observe),
-            Stmt::Block(b) => renumber_block_observed(b, next, observe),
+            Stmt::Return { value: Some(e), .. } => visit_expr_mut(e, visit),
+            Stmt::Spawn { call, .. } => visit_expr_mut(call, visit),
+            Stmt::Block(b) => visit_block_mut(b, visit),
         }
     }
 }
 
-fn renumber_expr(expr: &mut Expr, next: &mut ExprId, observe: &mut impl FnMut(&Expr)) {
-    expr.id = *next;
-    *next += 1;
-    observe(expr);
+pub(crate) fn visit_expr_mut(expr: &mut Expr, visit: &mut impl FnMut(&mut Expr)) {
+    visit(expr);
     match &mut expr.kind {
         ExprKind::Int(_) | ExprKind::WideInt(_) | ExprKind::Float(_) | ExprKind::Bool(_) | ExprKind::Ident(_)
         | ExprKind::BytesLit(_) => {}
         ExprKind::Str(segs) => {
             for seg in segs {
                 if let StrSeg::Expr(e) = seg {
-                    renumber_expr(e, next, observe);
+                    visit_expr_mut(e, visit);
                 }
             }
         }
-        ExprKind::Unary { expr, .. } => renumber_expr(expr, next, observe),
-        ExprKind::Await(expr) => renumber_expr(expr, next, observe),
-        ExprKind::Lambda { body, .. } => renumber_expr(body, next, observe),
+        ExprKind::Unary { expr, .. } => visit_expr_mut(expr, visit),
+        ExprKind::Await(expr) => visit_expr_mut(expr, visit),
+        ExprKind::Lambda { body, .. } => visit_expr_mut(body, visit),
         ExprKind::Match { subject, arms } => {
-            renumber_expr(subject, next, observe);
+            visit_expr_mut(subject, visit);
             for arm in arms {
-                arm.pattern.renumber(next, observe);
-                if let Some(guard) = &mut arm.guard { renumber_expr(guard, next, observe); }
-                renumber_expr(&mut arm.result, next, observe);
+                arm.pattern.visit_mut(visit);
+                if let Some(guard) = &mut arm.guard { visit_expr_mut(guard, visit); }
+                visit_expr_mut(&mut arm.result, visit);
             }
         }
         ExprKind::Binary { left, right, .. } => {
-            renumber_expr(left, next, observe);
-            renumber_expr(right, next, observe);
+            visit_expr_mut(left, visit);
+            visit_expr_mut(right, visit);
         }
         ExprKind::Range { start, end } => {
-            renumber_expr(start, next, observe);
-            renumber_expr(end, next, observe);
+            visit_expr_mut(start, visit);
+            visit_expr_mut(end, visit);
         }
         ExprKind::Call { callee, args } => {
-            renumber_expr(callee, next, observe);
+            visit_expr_mut(callee, visit);
             for arg in args {
-                renumber_expr(arg, next, observe);
+                visit_expr_mut(arg, visit);
             }
         }
-        ExprKind::TypeApply { callee, .. } => renumber_expr(callee, next, observe),
-        ExprKind::Field { base, .. } => renumber_expr(base, next, observe),
+        ExprKind::TypeApply { callee, .. } => visit_expr_mut(callee, visit),
+        ExprKind::Field { base, .. } => visit_expr_mut(base, visit),
         ExprKind::EnumVariant { .. } => {}
         ExprKind::Index { base, index } => {
-            renumber_expr(base, next, observe);
-            renumber_expr(index, next, observe);
+            visit_expr_mut(base, visit);
+            visit_expr_mut(index, visit);
         }
         ExprKind::Array(items) => {
             for item in items {
-                renumber_expr(item, next, observe);
+                visit_expr_mut(item, visit);
             }
         }
         ExprKind::StructLit { fields, .. } => {
             for (_, e) in fields {
-                renumber_expr(e, next, observe);
+                visit_expr_mut(e, visit);
             }
         }
-        ExprKind::Cast { expr, .. } => renumber_expr(expr, next, observe),
+        ExprKind::Cast { expr, .. } => visit_expr_mut(expr, visit),
     }
 }

@@ -4,6 +4,12 @@
 
 机器读取请使用 `wang changelog --json`（`wang-changelog/1`）。破坏性变化会明确标注迁移方式；未完成的计划项不会写成已发布能力。
 
+## 未发布
+
+- 支持[注解回调与玩家裁剪](docs/language-reference.md#注解里的函数与方法引用)。`@ShowIf(Work.CanEdit)`、`@Button(onClick = Reset)` 和 `@OnValueChanged(Work.Validate)` 可静态校验函数或方法。游戏构建显式使用 `--strip-editor`，移除编辑器专有声明及注解，保留普通数据字段与第三方短名元数据。
+
+- 支持 [`nameof` 和 `typeof`](docs/language-reference.md#编译期名称与类型)。可以在代码和注解里直接引用声明的名称，避免在重命名后继续使用过期字符串。已知字段、方法或类型拼写错误会在检查时报告。
+
 ## [1.0.5] - 2026-12-27
 
 ### Release

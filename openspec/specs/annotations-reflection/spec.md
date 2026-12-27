@@ -28,7 +28,7 @@
 注解 MUST 写作 `@name` 或 `@name(args)`；参数值 MUST 仅限四种：整数 `Int(i64)`、浮点 `Float(f64)`、字符串 `Str(String)`、布尔 `Bool(bool)`；命名参数 `k = v` 与位置参数 MUST 允许混用。
 
 - 依据：`crates/wang-core/src/ast.rs`（`Annotation`、`AnnoArg::Pos/Named`、`AnnoValue`）
-- 约束：`AnnoValue::as_string` 将四种值统一渲染为字符串：整数/浮点按数字文本、布尔为 `true`/`false`、字符串去引号；注解参数不允许表达式、标识符或容器字面量。
+- 约束：`AnnoValue::as_string` 将四种值统一渲染为字符串：整数/浮点按数字文本、布尔为 `true`/`false`、字符串去引号；普通标识符仍作字符串。允许下述受检名称查询，拒绝一般表达式与容器字面量。
 
 #### Scenario: R1-annotation-syntax 场景
 - **Given** `@tag("a", 1, true, 1.5) fn f() {}`，**When** 用 `Reflect.Annotations("f")` 与位置参数读取，**Then** 依次得到 `a`、`1`、`true`、`1.5` 的字符串形式。
@@ -161,3 +161,55 @@ For a dynamic `Reflect.FieldSet` in the VM, the receiver's checked class key MUS
 
 - **WHEN** an embedding value has an unknown class key or lacks the declared field at its expected position
 - **THEN** the VM reports an error without modifying the object.
+
+### Requirement: Checked compile-time name queries
+
+Wang MUST check the single operand of `nameof` and `typeof` and return an ordinary string without evaluating the operand. `nameof` MUST return the selected declaration or member spelling. `typeof` MUST return the declared or inferred static type. The checker MUST reject unresolved, inaccessible or malformed targets. Ordinary annotations MUST admit declaration paths for `nameof` and named types for `typeof`. No runtime query opcode or new annotation metadata value is required.
+
+#### Scenario: An imported class exposes a field used by inspector metadata
+
+- **WHEN** source contains `@ShowIf(nameof(lib.Review.enabled))` and lib.Review declares enabled
+- **THEN** reflection reads the string enabled, and a misspelled or private declaration is rejected.
+
+#### Scenario: A query contains an index or function call
+
+- **WHEN** `typeof(items.Get(99))` is checked for an empty list of int32
+- **THEN** the result is int32 and no access or bounds trap occurs.
+
+#### Scenario: Reflection retains guardrails
+
+- **WHEN** `Reflect.New(typeof(Cell))` selects a short name shared by two classes
+- **THEN** the same ambiguity diagnostic is emitted as for a direct string literal.
+
+### Requirement: Checked function references in annotations
+
+Unquoted callback paths MUST name accessible synchronous functions or methods. ShowIf, HideIf, EnableIf and DisableIf accept a field or a zero-argument bool callback. Button(onClick=...) and OnValueChanged accept at most one explicit argument. Metadata MUST preserve spelling without executing a callback. Quoted strings and plain button captions keep their literal meaning.
+
+#### Scenario: A method on the current class
+
+- **WHEN** `@ShowIf(Work.CanEdit)` refers to a synchronous parameterless bool method on Work
+- **THEN** reflection returns Work.CanEdit and no method is invoked.
+
+#### Scenario: Missing or ineligible target
+
+- **WHEN** an action is missing, private to an imported module or has two parameters
+- **THEN** compilation reports E_ANNOTATION_CALLBACK.
+
+#### Scenario: Existing field condition
+
+- **WHEN** `@ShowIf(enabled)` occurs on a field of a class with an enabled field
+- **THEN** the existing field spelling is preserved.
+
+### Requirement: Explicit player projection
+
+The compiler MUST strip Editor-prefixed annotations and EditorOnly declarations when --strip-editor is selected. It MUST also drop functions and methods carrying Editor.Button, Editor.Toolbar, Editor.Preview, Editor.Predicate, Editor.OnChanged or Editor.OnValueChanged. Field storage and unrelated metadata MUST survive. Imports from Editor directories MUST be refused. The same projection MUST be applied before metadata generation and source-bearing Web output.
+
+#### Scenario: A shared player class includes an editor method and an annotated game field
+
+- **WHEN** compiling a player with --strip-editor
+- **THEN** the method body and Editor annotations are absent while the ordinary field and third-party labels survive.
+
+#### Scenario: A player still refers to a removed method
+
+- **WHEN** live game code calls an editor-only method
+- **THEN** normal checking fails before publication.

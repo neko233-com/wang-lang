@@ -1,0 +1,30 @@
+@Version("1")
+@Editor.Panel(title = "PlayerStripMarker42")
+pub class Work {
+    enabled: bool;
+    @Editor.ShowIf(Work.CanEdit)
+    @Editor.OnValueChanged(Work.Validate)
+    @Editor.Range(min = 0, max = 100)
+    @Button(label = "ThirdParty")
+    score: int32;
+
+    @Editor.Predicate
+    fn CanEdit() -> bool { return self.enabled; }
+
+    @Editor.OnChanged
+    fn Validate() { self.score = Math.Imax(0, self.score) as int32; }
+
+    @Editor.Button(label = "PlayerStripMarker42")
+    fn ResetScore() { self.score = 0; }
+}
+
+@EditorOnly
+class FormDraft {
+    label: string;
+}
+
+@Editor.Toolbar(label = "PlayerStripMarker42")
+fn AddTool() { Io.Println("PlayerStripMarker42"); }
+
+@Editor.Preview
+fn DrawMeter() { Io.Println("PlayerStripMarker42"); }

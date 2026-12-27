@@ -1,0 +1,32 @@
+@Version("1")
+
+var calls: int32 = 0;
+fn CanPlay() -> bool { calls += 1; return true; }
+fn Play() { calls += 1; }
+
+class Playback {
+    enabled: bool;
+    @ShowIf(Playback.CanEdit)
+    @Button(onClick = Playback.Reset)
+    rate: int32;
+    @ShowIf(enabled)
+    @Button(onClick = Play)
+    title: string;
+    @ShowIf(CanPlay)
+    @Button(onClick = Reset)
+    local: bool;
+
+    fn CanEdit() -> bool { calls += 1; return self.enabled; }
+    fn Reset() { calls += 1; self.rate = 1; }
+}
+
+@Test
+fn CallbackReferencesRemainDataUntilDispatch() {
+    AssertEq(Reflect.FieldGet(typeof(Playback), nameof(Playback.rate), "ShowIf", "0"), "Playback.CanEdit");
+    AssertEq(Reflect.FieldGet(typeof(Playback), nameof(Playback.rate), "Button", "onClick"), "Playback.Reset");
+    AssertEq(Reflect.FieldGet(typeof(Playback), nameof(Playback.title), "ShowIf", "0"), "enabled");
+    AssertEq(Reflect.FieldGet(typeof(Playback), nameof(Playback.title), "Button", "onClick"), "Play");
+    AssertEq(Reflect.FieldGet(typeof(Playback), nameof(Playback.local), "ShowIf", "0"), "CanPlay");
+    AssertEq(Reflect.FieldGet(typeof(Playback), nameof(Playback.local), "Button", "onClick"), "Reset");
+    AssertEq(calls, 0);
+}
