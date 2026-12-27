@@ -1,0 +1,92 @@
+// for-each 迭代（List/Array/ReadOnlyList）在 VM/WBC/native 的降糖一致性。
+var make_calls: int32 = 0;
+
+fn make_values() -> List<int32> {
+    make_calls += 1;
+    return [2, 4, 6];
+}
+
+@Test
+fn for_each_iterates_sequences_with_break_continue_and_shadowing() {
+    let xs: List<int32> = [1, 2, 3, 4];
+    var sum: int32 = 0;
+    for x in xs {
+        sum += x;
+    }
+    AssertEq(sum, 10);
+
+    var first: int32 = 0;
+    for x in xs {
+        first = x;
+        break;
+    }
+    AssertEq(first, 1);
+
+    var evens: int32 = 0;
+    for x in xs {
+        if (x % 2 == 1) {
+            continue;
+        }
+        evens += 1;
+    }
+    AssertEq(evens, 2);
+
+    let arr: [int32] = [5, 6];
+    var total: int32 = 0;
+    for v in arr {
+        total += v;
+    }
+    AssertEq(total, 11);
+
+    let view: ReadOnlyList<int32> = xs;
+    var count: int32 = 0;
+    for v in view {
+        count += 1;
+    }
+    AssertEq(count, 4);
+
+    let words: List<string> = ["a", "bc"];
+    var joined: string = "";
+    for w in words {
+        joined = joined + w;
+    }
+    AssertEq(joined, "abc");
+
+    let x = 99;
+    var seen: int32 = 0;
+    for x in xs {
+        seen += x;
+    }
+    AssertEq(seen, 10);
+    AssertEq(x, 99);
+
+    let outer: List<int32> = [1, 2];
+    let inner: List<int32> = [10, 20];
+    var nested: int32 = 0;
+    for a in outer {
+        for b in inner {
+            if (b == 20) {
+                break;
+            }
+            nested += a * b;
+        }
+    }
+    AssertEq(nested, 30);
+}
+
+@Test
+fn for_each_evaluates_iterable_once() {
+    make_calls = 0;
+    var sum: int32 = 0;
+    for v in make_values() {
+        sum += v;
+    }
+    AssertEq(sum, 12);
+    AssertEq(make_calls, 1);
+}
+
+fn main() {
+    for_each_iterates_sequences_with_break_continue_and_shadowing();
+    for_each_evaluates_iterable_once();
+    Io.Println("foreach passed");
+}

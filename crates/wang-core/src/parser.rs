@@ -1194,35 +1194,103 @@ impl Parser {
 
     fn parse_for(&mut self) -> Stmt {
         let start = self.advance().span;
-        let (var, _) = self.expect_ident("loop variable");
+        let (var, var_span) = self.expect_ident("loop variable");
         self.expect(&TokenKind::In, "expected `in` after loop variable");
-        let range = self.parse_expression();
-        let (start_expr, end_expr) = match range.kind {
+        let iterable = self.parse_expression();
+        let body = self.parse_block();
+        let span = start.join(self.prev_span());
+        let (start_expr, end_expr) = match iterable.kind {
             ExprKind::Range { start, end } => (start, end),
             _ => {
-                self.error(range.span, "expected a range such as `0..10` after `in`");
-                let dummy = Expr {
+                // `for x in xs { ... }` iterates an indexable sequence once,
+                // lowering to the same bounded index loop used by VM/WBC/AOT:
+                //   { let $iter = xs; for $i in 0..$iter.Len() {
+                //       let x = $iter[$i]; { original body } } }
+                let iter_span = iterable.span;
+                let iter_name = format!("$wang_for_iter_{}", start.start);
+                let index_name = format!("$wang_for_idx_{}", start.start);
+                let iter_ident = |parser: &mut Self, span: Span| Expr {
+                    id: parser.alloc_id(),
+                    kind: ExprKind::Ident(iter_name.clone()),
+                    span,
+                };
+                let index_ident = |parser: &mut Self, span: Span| Expr {
+                    id: parser.alloc_id(),
+                    kind: ExprKind::Ident(index_name.clone()),
+                    span,
+                };
+                let len_receiver = iter_ident(self, iter_span);
+                let len_field = Expr {
+                    id: self.parent_id(iter_span, [&len_receiver]),
+                    kind: ExprKind::Field {
+                        base: Box::new(len_receiver),
+                        name: "Len".to_string(),
+                    },
+                    span: iter_span,
+                };
+                let len_call = Expr {
+                    id: self.parent_id(iter_span, [&len_field]),
+                    kind: ExprKind::Call {
+                        callee: Box::new(len_field),
+                        args: Vec::new(),
+                    },
+                    span: iter_span,
+                };
+                let zero = Expr {
                     id: self.alloc_id(),
                     kind: ExprKind::Int(0),
-                    span: range.span,
+                    span: var_span,
                 };
-                (
-                    Box::new(dummy),
-                    Box::new(Expr {
-                        id: self.alloc_id(),
-                        kind: ExprKind::Int(0),
-                        span: range.span,
-                    }),
-                )
+                let index_receiver = iter_ident(self, iter_span);
+                let index_expr = index_ident(self, var_span);
+                let element = Expr {
+                    id: self.parent_id(
+                        var_span.join(iter_span),
+                        [&index_receiver, &index_expr],
+                    ),
+                    kind: ExprKind::Index {
+                        base: Box::new(index_receiver),
+                        index: Box::new(index_expr),
+                    },
+                    span: var_span,
+                };
+                let bind_element = Stmt::Let {
+                    name: var,
+                    mutable: false,
+                    ty: None,
+                    init: element,
+                    span: var_span,
+                };
+                let loop_body = Block {
+                    stmts: vec![bind_element, Stmt::Block(body)],
+                    span: iter_span.join(span),
+                };
+                let index_loop = Stmt::For {
+                    var: index_name,
+                    start: zero,
+                    end: len_call,
+                    body: loop_body,
+                    span,
+                };
+                let bind_iterable = Stmt::Let {
+                    name: iter_name,
+                    mutable: false,
+                    ty: None,
+                    init: iterable,
+                    span: iter_span,
+                };
+                return Stmt::Block(Block {
+                    stmts: vec![bind_iterable, index_loop],
+                    span,
+                });
             }
         };
-        let body = self.parse_block();
         Stmt::For {
             var,
             start: *start_expr,
             end: *end_expr,
             body,
-            span: start.join(self.prev_span()),
+            span,
         }
     }
 

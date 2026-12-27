@@ -107,6 +107,8 @@
 
 | CR-1.0.5-54 | Fix/Test | WBC HTTP 测试夹具 EINTR 竞态 | 定位 Kiri `wbc_net::http_client_and_fetch_builtins_match_vm_and_wbc` 在 `Net.HttpFetch` 返回 `MISSING` 的根因：`HttpOrigin` 非阻塞 accept 的测试服务器在读取请求时把 `ErrorKind::Interrupted` 当成 EOF，未读取请求即发送 404 `MISSING`；accept/header/body 读取循环改为重试 `Interrupted`，并保留请求行诊断以定位分歧。Kiri 隔离容器连续 40/40 轮 `wbc_net` 全绿 | 仅测试夹具健壮性与诊断；不改变 WBC `Net.HttpFetch`/生产 HTTP 路径、ABI 或归档格式；此前失败为测试竞态而非 WBC 语义缺陷 | `crates/wang-cli/tests/wbc_net.rs`、`build/local-ci/kiri/wbc_net_eintr_40x.log`、`cargo test -p wang-cli --test wbc_net --offline`（本地 5/5，Kiri 40 轮 5/5）、`pwsh -NoProfile -File ./scripts/fast-check.ps1 -Batch` 6/6（`build/fast-check/20261227-141124.log`） |
 
+| CR-1.0.5-55 | Feature/Language | `for x in sequence` 迭代循环 | 解析器 `parse_for` 识别非 Range 序列表达式并降糖为 `Stmt::Block`（一次性 `let $wang_for_iter = sequence` + `for $wang_for_idx in 0..$wang_for_iter.Len()`，循环体先 `let x = $wang_for_iter[$wang_for_idx]` 再包原始 body 的独立块） | 新增 `for x in xs` 迭代语法；既有 `for i in 0..n` 区间循环、语义、布局/ABI/归档格式不变；`Map`/`Queue`/`string` 等不可下标序列检查期显式错误；`wang ast` 展示内部展开节点，格式化保留源写法；VM/WBC/AOT 共用既有路径 | `crates/wang-core/src/parser.rs`、`tests/ForEachIteration.test.wang` VM/native 2/2、`crates/wang-cli/tests/wbc_for_each_iteration.rs` 2/2（VM/WBC/native 输出一致、格式化、不可下标/不可变绑定拒绝）、`docs/language-reference.md` §6.5、`openspec/changes/foreach-iteration/` |
+
 ### 4.2 `1.0.4`（2026-12-26，补丁）
 
 | ID | 类型 | 范围 | 变更 | 兼容/迁移 | 验证与证据 |

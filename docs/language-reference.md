@@ -724,9 +724,9 @@ while (i < 10) {
 }
 ```
 
-### 6.5 `for` 区间循环
+### 6.5 `for` 区间与迭代循环
 
-唯一的 `for` 形态：`for 变量 in 起始..结束 { ... }`，区间**左闭右开**。
+`for` 支持两种形态：区间 `for 变量 in 起始..结束 { ... }`（**左闭右开**）与序列迭代 `for 变量 in 序列 { ... }`。
 
 ```wang
 var sum: int = 0;
@@ -734,10 +734,17 @@ for i in 0..5 {
     sum += i;
 }
 // sum = 0+1+2+3+4 = 10
+
+let rows: List<int32> = [1, 2, 3];
+for value in rows {
+    sum += value;
+}
+// sum = 10 + 1 + 2 + 3 = 16
 ```
 
-- 起点和终点按顺序各求值一次，即使循环体不会运行。按边界的共同整数类型比较，包括无符号高位；循环变量仅在循环体中可见。
-- **没有** for-each，也不支持 `for x in list`。遍历 List / 数组用索引区间：`for i in 0..xs.len()`。
+- 区间形态：起点和终点按顺序各求值一次，即使循环体不会运行。按边界的共同整数类型比较，包括无符号高位；循环变量仅在循环体中可见。
+- 迭代形态：`for 变量 in 序列` 的序列表达式先求值一次并绑定到内部迭代器；长度在进入循环时确定一次，随后按索引顺序读取每个元素并复制到不可变循环变量（`let` 语义，不能对循环变量赋值；同名外层局部可被循环变量遮蔽，循环体可用 `let` 再次遮蔽）。支持 `List<T>`、`Array<T>` 与 `ReadOnlyList<T>` 等可用 `Len()` 与下标 `[i]` 的序列；`string`/`Map`/`Queue` 等不可下标序列在检查期显式报错（如 ``type `int32` has no method `Len` `` / ``cannot index a value of type `string` ``）。
+- 两种形态共用 `break`/`continue`/`return`、嵌套循环仅退出最近一层、作用域清理与三后端对拍；迭代语法在解析期降糖为一次性绑定 + `0..Len()` 内部索引循环，VM、WBC 与 native AOT 无需新增运行时路径；`wang ast` 展示内部展开节点。格式化按源码原样保留 `for x in xs`。
 - 下标 `xs[i]` 适用于数组与 `List<T>`（读 / 写均可）；`Map` 用 `get` / `set` 方法。 读取按接收者、索引顺序各求值一次，具体数组与列表保留各自的[类型与索引计划](checked-sequence-execution.md)。
 
 ### 6.6 `break` / `continue` / `return`

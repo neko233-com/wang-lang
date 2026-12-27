@@ -1,0 +1,3 @@
+- [x] Implement parser desugaring for `for x in sequence`.
+- [x] Add `tests/ForEachIteration.test.wang` and `crates/wang-cli/tests/wbc_for_each_iteration.rs`.
+- [x] Sync docs/language-reference, CHANGELOG, change-records and OpenSpec; verify targeted VM/WBC/native/format.
