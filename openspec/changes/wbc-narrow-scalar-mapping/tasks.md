@@ -1,0 +1,3 @@
+- [x] Align ABI/field narrow signed register mapping with scalar register lowerer.
+- [x] Add VM/native/WBC narrow class fields and methods fixture.
+- [x] Update docs/changelog and run fast-check.

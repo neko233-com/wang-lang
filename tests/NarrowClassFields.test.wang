@@ -1,0 +1,55 @@
+// Narrow signed/unsigned class fields, construction, reads/writes and method calls.
+
+class Narrow {
+    a: int8;
+    b: int16;
+    c: uint8;
+    d: uint16;
+
+    fn echo8(x: int8) -> int8 { return x; }
+    fn echo16(x: int16) -> int16 { return x; }
+    fn echo_u8(x: uint8) -> uint8 { return x; }
+    fn echo_u16(x: uint16) -> uint16 { return x; }
+    fn bump_a() -> int8 { self.a += 1; return self.a; }
+    fn bump_c() -> uint8 { self.c += 1; return self.c; }
+}
+
+@Test
+fn narrow_class_fields_and_methods_match() {
+    let n = new Narrow { a: -128, b: -32768, c: 255, d: 65535 };
+    AssertEq(n.a, -128);
+    AssertEq(n.b, -32768);
+    AssertEq(n.c, 255);
+    AssertEq(n.d, 65535);
+    AssertEq(n.echo8(-128), -128);
+    AssertEq(n.echo8(127), 127);
+    AssertEq(n.echo16(-32768), -32768);
+    AssertEq(n.echo16(32767), 32767);
+    AssertEq(n.echo_u8(0), 0);
+    AssertEq(n.echo_u8(255), 255);
+    AssertEq(n.echo_u16(0), 0);
+    AssertEq(n.echo_u16(65535), 65535);
+
+    n.a = 127;
+    AssertEq(n.bump_a(), -128);
+    AssertEq(n.a, -128);
+    n.a = -1;
+    n.a += 1;
+    AssertEq(n.a, 0);
+    n.c = 254;
+    n.c += 1;
+    AssertEq(n.c, 255);
+    n.c += 1;
+    AssertEq(n.c, 0);
+    n.d = 65535;
+    n.d += 1;
+    AssertEq(n.d, 0);
+    n.b = -32768;
+    n.b -= 1;
+    AssertEq(n.b, 32767);
+}
+
+fn main() {
+    narrow_class_fields_and_methods_match();
+    Io.Println("narrow class fields passed");
+}

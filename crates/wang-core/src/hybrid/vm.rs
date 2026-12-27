@@ -293,9 +293,14 @@ fn abi_type_to_reg(ty: AbiType) -> RegType {
         AbiType::Void => RegType::Void,
         AbiType::Scalar(AbiScalar::Bool) => RegType::I64,
         AbiType::Scalar(s) if s.is_float() => RegType::F64,
-        AbiType::Scalar(AbiScalar::I32 | AbiScalar::U8 | AbiScalar::U16 | AbiScalar::U32) => {
-            RegType::I32
-        }
+        AbiType::Scalar(
+            AbiScalar::I8
+            | AbiScalar::I16
+            | AbiScalar::I32
+            | AbiScalar::U8
+            | AbiScalar::U16
+            | AbiScalar::U32,
+        ) => RegType::I32,
         AbiType::Scalar(_) => RegType::I64,
         AbiType::Ref | AbiType::Aggregate { .. } => RegType::Ref,
     }
@@ -306,8 +311,13 @@ fn type_ref_to_reg(ty: &TypeRef) -> RegType {
         TypeRef::Void => RegType::Void,
         TypeRef::Bool => RegType::I64,
         TypeRef::F32 | TypeRef::F64 => RegType::F64,
-        TypeRef::I32 | TypeRef::U8 | TypeRef::U16 | TypeRef::U32 => RegType::I32,
-        TypeRef::I64 | TypeRef::U64 | TypeRef::I8 | TypeRef::I16 => RegType::I64,
+        TypeRef::I8
+        | TypeRef::I16
+        | TypeRef::I32
+        | TypeRef::U8
+        | TypeRef::U16
+        | TypeRef::U32 => RegType::I32,
+        TypeRef::I64 | TypeRef::U64 => RegType::I64,
         TypeRef::Ref(_) | TypeRef::Array(_) | TypeRef::FixedArray(_, _) | TypeRef::Generic(_) => {
             RegType::Ref
         }
