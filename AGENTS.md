@@ -8,7 +8,7 @@
 - **官方模块全量落地**：用 `scripts/sync-libraries.ps1` 拉取 `libraries/libraries.json` 中可访问的官方外部库到兄弟目录 `libraries/<name>`；所有库迁到最新 Wang 语法（`@Test`、`if (cond)`、PascalCase API、`.test.wang`），并跑 VM、native、AOT 三模式全功能套件；单个数字输出或只跑一个用例不算验收。
 - **无 legacy**：旧写法、旧 API、旧测试命名一律升级；不保留兼容分支。嵌入 C ABI（`wang-embed`）同样只留当前版本（当前 v2），不保留旧版结构/入口/版本探测兼容双轨；直到 1.0.0 第一版正式语言前，不背历史包袱。
 - **Kiri 即真机**：Kiri 容器（`linux/amd64`、MinGW/Wine 等）的验证结果按对应 Linux/Windows x86_64 真机验证记账，不因物理硬件再标“未验证”。
-- **本机可验证即可（2026-12-22 修订）**：不要求物理真机、实体设备、Google Play/商店签名或付费云设备。本机、Kiri 容器、Wine、iOS Simulator、Android Emulator/APK/JNI、交叉构建结构检查与可复现本地夹具均可作为验收证据；按目标平台如实记账，不得以“缺物理设备/缺商店签名”阻塞发布，也不得伪造未执行的证据。物理设备与商店签名如未来具备，只作为额外加固，不是 1.0.0 门禁。
+- **本机可验证，移动端按需（2026-12-27 修订）**：不要求物理真机、实体设备、Google Play/商店签名或付费云设备。本机、Kiri 容器、Wine、交叉构建结构检查与可复现本地夹具均可作为验收证据。语言开发与后续发布默认不跑 iOS、Android 平台验证，不以此阻塞交付。保留移动平台设计、目标能力和宿主桥接契约，仅在用户要求时另验；按目标平台如实记账，不得以“缺物理设备/缺商店签名”阻塞发布，也不得伪造未执行的证据。物理设备与商店签名如未来具备，只作为额外加固，不是 1.0.0 门禁。
 - **超快编译与并行/SIMD**：workspace 多成员构建默认并行（`WANG_BUILD_JOBS` 可调）；热点字节/字符串扫描优先 SSE2/NEON 等真实 SIMD（解释器 `simd_bytes` 与 AOT C 运行时同步维护）；打包速度改动必须给出实测前后耗时。
 - **100% 落地 PLAN 与引擎能力**：Wang 语言、官方库、BlackEngine 引擎与最新能力配套推进；不以规划代替实测。
 
@@ -35,7 +35,7 @@
 
 - **TDD 驱动开发**：功能/修复一律先写可失败的测试（正例、边界、拒绝、资源/所有权），确认失败原因后再做最小实现，最后重构并跑定向回归。修 bug 必须先有复现用例；禁止先改实现后补测试。纯机械删除旧代码可先删，但必须同步删除/迁移测试并证明无活跃引用与定向回归通过。
 - **无 GC 与内存安全**：任何涉及引用计数、热更代际、worker 所有权、Channel/Task 取消、slab 桥接的改动，必须同时覆盖释放/悬垂/重复释放/取消竞态/代际失配的拒绝或安全路径测试；不得用“以后清理”换取通过。
-- **1.0.0 发布门禁**：只有以下证据全部齐备才允许把版本标为 `1.0.0`：无 GC/无 legacy 格式审计通过；WBC lowering/runtime 覆盖清单无未解释缺口；VM/native/AOT/Hybrid 与 host/embed/CLI 全量定向套件通过；Windows/Linux/macOS/iOS/Android 目标验证有可复现日志（本机/Kiri/Wine/Simulator/Emulator/交叉构建结构检查即可，不要求物理真机或商店签名）；内存/并发/热更/回滚/签名安全用例通过；规格、语言参考、迁移文档与变更日志同步。禁止用本地单测或单平台结果冒充全平台发布验收；不因缺物理设备或商店签名阻塞。
+- **1.0.0 发布门禁**：只有以下证据全部齐备才允许把版本标为 `1.0.0`：无 GC/无 legacy 格式审计通过；WBC lowering/runtime 覆盖清单无未解释缺口；VM/native/AOT/Hybrid 与 host/embed/CLI 全量定向套件通过；Windows/Linux/macOS 目标验证有可复现日志（本机/Kiri/Wine/交叉构建结构检查即可，不要求物理真机或商店签名）；内存/并发/热更/回滚/签名安全用例通过；规格、语言参考、迁移文档与变更日志同步。禁止用本地单测或单平台结果冒充全平台发布验收；不因缺物理设备或商店签名阻塞。
 - **自动提交与发布授权（2026-12-22）**：用户已长期授权 Agent 在本地验证通过后自动执行 `git commit`、`git push`、打标签与发布，无需逐次确认；commit message 使用清晰的 conventional commit，禁止把用户凭据、认证材料或构建临时文件提交入库。仍不得绕过门禁、不得伪造测试结果。
 - **分阶段 push 与版本发布规则（2026-12-26）**：验证门禁通过后按功能阶段 push，不攒到最后一次推送。发布必须等到明确的一组功能落地并通过门禁；发布版本号只能是补丁小版本（如 `1.0.1`），中版本（minor）和大版本（major）必须事先获得用户明确确认。
 - **变更日志与完整台账（2026-12-26）**：任何行为/兼容性/发布改动必须同步更新 `CHANGELOG.md`（用户可读）与 `docs/change-records.md`（变更/改革/审核证据台账），并记录迁移方式、拒绝边界与验证命令；原生 `wang changelog [--json]` 读取内嵌日志，供人类与 Agent 使用。不得用旧证据或未执行结果冒充本轮验收。
@@ -66,12 +66,14 @@
 - Agent 查询优先使用 `wang capabilities --json`，以及 `wang check|layout|symbols|ir <file> --json` 中对应子命令；核对 format、ok、退出码和诊断。不要从 IR 视图推断执行路径，不把能力声明当作实机证据。不具备的命令标为 [planned]。
 - **语言基座重构期以本地 `main` 为最终集成主线。** 先确认工作树与分支，不切换或清理他人的工作区。并行按文件划分，公共接口统一协调。整批功能、规格、回归用例齐备后集中验收，失败统一修复并复验。零语言错误才分阶段提交本批文件。不要逐项开分支或跑测试。
 - 开发中用受影响的 Rust 测试过滤或 Wang 测试文件／局部组，按需核对真实 PE、归档、ABI 和对应规格。不运行整仓 `verify-main.ps1`。Windows 功能与计划内重构全部落地后，才在 Foshan 运行 `pwsh -NoProfile -File ./scripts/verify-main.ps1 -Stable`、最终所需的 Deep 与发布护栏。
-- **主线先做 Wang 语言，开发机为 Foshan。** 按 [交付流程](docs/parallel-delivery.md) 局部验证、审查后正常快进；阶段提交不是生产稳定版。Windows 完整签收后再用 Kiri/Docker 验 Linux、用本机 macOS 验 Darwin，随后用本机 Simulator/Emulator/Kiri 验移动目标（不要求物理真机或商店签名）。Wang 达生产稳定后才做 BlackEngine 与 Windows Editor；不维护 BlackEngine-Hub。不强推、不绕保护、不启动日常 GitHub Actions；门禁通过后自动 commit/push、打标签与发布，无需逐次授权，凭据不入库。
+- **主线先做 Wang 语言，开发机为 Foshan。** 按 [交付流程](docs/parallel-delivery.md) 局部验证、审查后正常快进；阶段提交不是生产稳定版。Windows 完整签收后再用 Kiri/Docker 验 Linux、用本机 macOS 验 Darwin，移动端验证按 §0 执行。Wang 达生产稳定后才做 BlackEngine 与 Windows Editor；不维护 BlackEngine-Hub。不强推、不绕保护、不启动日常 GitHub Actions；门禁通过后自动 commit/push、打标签与发布，无需逐次授权，凭据不入库。
 - 交付报告区分已写待验、本机通过、CI 通过、合入、发布。每次稳定推送按 PLAN §0 报总进度估算、Windows 语言核心和其他平台本轮正式验收；不以用例通过数冒充进度。写明破坏性变化、迁移命令、未覆盖的消费者和回滚点。用户凭据、认证材料、构建临时文件不得写入仓库。
 
 - Windows 启动的构建、watch 和测试进程都要有期限，从取得的进程句柄／验证过的 PID 与启动时间追踪归属；异常也清理并等待本批进程树。验完复核残留，不按进程名批量终止，不碰他人的工作。重型 Cargo 本地组默认 -j 2，再按资源调度。
 
-## Shell 规范（2026-12-11）
+## Shell 规范（2026-12-27）
+
+- 继承仓库工作目录，使用相对路径。仅在确需不同工作目录时传入工作目录参数。日常命令不重复写 `cd` 或仓库绝对路径。批量检查保留日志，只输出失败摘要和汇总计数。
 
 - 宿主命令、脚本和文档使用 **pwsh（PowerShell 7）**，不使用 Windows PowerShell 5.1 的 `powershell.exe`。隔离的 Linux 镜像内可用镜像自带的 POSIX 工具。
 - 本机已实测 `pwsh 7.7.1`；缺失时安装：`winget install --id Microsoft.PowerShell --source winget`。

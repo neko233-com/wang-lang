@@ -4,11 +4,11 @@
 
 机器读取请使用 `wang changelog --json`（`wang-changelog/1`）。破坏性变化会明确标注迁移方式；未完成的计划项不会写成已发布能力。
 
-## [1.0.5] - 2026-12-26
+## [1.0.5] - 2026-12-27
 
 ### Release
-- **尚未发布**：按用户要求停止按小功能增量发布，剩余所有功能落地并统一复验后再发布；已取消并删除 `v1.0.5` 临时标签/Release 工作流，无公开资产。
-- Kiri Stable 在 `9c17f21f` 通过：VM 串行/并行 `56878 passed, 2 skipped, 0 failed`；native `56878 passed, 0 failed, 0 unsupported`；`matched: true`（证据 `build/local-ci/kiri/9c17f21fb00745c8672bd9e3549f8a83bf6f335f/.../result.json`），但后续又有新功能，最终候选需重新跑全部门禁。
+- 本次补丁集中交付对局快照、查询与遍历、泛型、异步和 WBC 一致性改进。安装包覆盖 Windows、Linux、macOS 的 x64 和 ARM64，资产状态以 [GitHub Releases](https://github.com/neko233-com/wang-mig/releases) 为准。
+- 桌面安装流程在创建草稿前验证候选包激活、回滚、恢复和对局快照。发布后按同一版本下载并校验安装脚本。移动平台保留目标设计，语言发布默认跳过 iOS 和 Android 平台验证。
 
 ### Fixed
 - `AssertEq(a < b, c > (d))` 中的逗号会分开两个比较。多个普通名字用作显式类型实参时，请把左尖括号紧贴函数名。回调里的裸函数调用也与普通代码一致，同名标量不会挡住函数调用。

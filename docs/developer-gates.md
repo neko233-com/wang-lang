@@ -131,7 +131,7 @@ cargo test
   .\build\pack-vm\Hello.exe
   ```
 
-- **`.wanglib` target 门禁**：`--target android` / `--target ios` 必须把目标写入 `WANGWBC1` 头部 target 字段并通过严格完整 WBC 降低（`ExecutionContract::require_strict_wbc`）；未知 target 必须报错且无输出。移动端宿主桥接（JNI / Objective-C）的本地 Simulator/Emulator/APK/JNI 证据可作为验收；物理真机/Play 签名不作为门禁，文档不得把本地证据写成商店已上架。`--format` 已移除，作为未知参数拒绝。
+- **`.wanglib` target 门禁**：`--target android` / `--target ios` 必须把目标写入 `WANGWBC1` 头部 target 字段并通过严格完整 WBC 降低（`ExecutionContract::require_strict_wbc`）；未知 target 必须报错且无输出。保留移动目标的格式、能力屏蔽和宿主桥接契约。从 2026-12-27 起语言开发与发布默认跳过 iOS、Android 构建、模拟器和设备验证，只有用户明确要求时单独执行。不得将桌面测试推定为移动平台实跑。`--format` 已移除，作为未知参数拒绝。
 
 - **docker 冒烟**：`wang docker init` 只写 `Dockerfile` / `.dockerignore`，不得覆盖已有 Dockerfile；`wang docker build` / `run` 仅调外部 `docker`。测试生成物不得提交。
 
@@ -277,7 +277,7 @@ feat(aot): align native codegen output with interpreter
   4. 文档中的特性状态与矩阵一致，无把 `partial` / `planned` 写成已可用
   5. 版本号、`CHANGELOG.md`、`docs/change-records.md` 与 tag 对齐；`wang changelog --json` 的 `current_version` 与 workspace 版本一致
   6. draft release 中六目标产物齐全（Windows 为 x64 / ARM64 两个 MSI；v0.1.0 为五平台 zip 历史产物），`SHA256SUMS` 可校验
-  7. 三平台安装脚本各实跑一次，`-List` / `--use` 回滚切换成功；发布后用 `gh workflow run verify-release.yml -f tag=vX.Y.Z` 复验（Windows x64 / macOS arm64 / Linux x64，发布事件也会自动触发）
+  7. Release 构建矩阵在起草前执行桌面三平台候选包激活、版本列表、回退上一正式版和恢复候选。Windows 使用离线 MSI，Unix 解包到隔离版本目录并运行安装脚本 `--use`。发布后用 `gh workflow run verify-release.yml -f tag=vX.Y.Z` 复验（Windows x64 / macOS arm64 / Linux x64，发布事件也会自动触发）
   8. `site/` 首页、docs、playground 与下载版本选择器在 `wang.neko233.com` 验证通过
   9. Linux 产物为静态 musl；三平台产物在 workflow 产物中可见
   10. 官方库清单与状态和 `libraries.json` / `docs/libraries.md` / 官网一致；宣布为 implemented 的库测试与 AOT smoke 全过

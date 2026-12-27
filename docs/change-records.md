@@ -20,7 +20,7 @@
 | `1.0.2` | 2026-12-26 | `v1.0.2`（`8a05566f`） | 已发布 | Release 工作流 `51935460200` 全绿（6 目标构建 + Draft Release）；15 个资产，SHA256SUMS 校验全部 OK；macOS arm64 与 Kiri Linux x64 资产实跑 `wang 1.0.2`/`Hello.wang` 通过；`site/releases.json` 已同步 |
 | `1.0.3` | 2026-12-26 | `v1.0.3`（`f203d059`） | 已发布 | Release 工作流 `51944729907` 全绿（6 目标构建 + Draft Release）；15 个资产，SHA256SUMS 14/14 OK；macOS arm64 与 Kiri Linux x64 资产实跑 `wang 1.0.3`/`Hello.wang` 通过；`site/releases.json` 已同步；Kiri Stable 在 `1bed9f49` 56875/2 skipped/native 56875 0 unsupported |
 | `1.0.4` | 2026-12-26 | `v1.0.4`（`91b3d877`） | 已发布 | Release 工作流 `51953233589` 全绿（6 目标构建 + Draft Release）；15 个资产，SHA256SUMS 14/14 OK；macOS arm64 与 Kiri Linux x64 资产实跑 `wang 1.0.4`/`Hello.wang` 通过；`site/releases.json` 已同步；Kiri Stable 在 `77c0adf8` 56877/2 skipped/native 56877 0 unsupported |
-| `1.0.5` | 2026-12-26 | 未发布（`v1.0.5` 标签/工作流已取消） | 聚合开发中 | 用户要求剩余所有功能落地后再统一发布；`v1.0.3`/`v1.0.4` 已在收到该指示前发布；`fast-check` 6/6 与 Kiri Stable `9c17f21f`（56878/2 skipped/native 56878）仅供参考，后续新增功能后须重验 |
+| `1.0.5` | 2026-12-27 | 等待候选验证 | 未发布 | 12 月 26 日的临时标签和工作流已取消。本轮按用户指示聚合语言功能并复验，历史 Kiri Stable `9c17f21f` 不作为本次证据。 |
 
 ## 3. 改革记录（不可逆地基）
 
@@ -41,7 +41,9 @@
 
 ## 4. 变更记录
 
-### 4.1 `1.0.5`（2026-12-26，补丁候选）
+### 4.1 `1.0.5`（2026-12-27，补丁候选）
+
+- 2026-12-27 · [桌面交付](../openspec/changes/verify-desktop-install-before-draft/tasks.md)。版本与标签须一致，六个资产缺一即失败。新增三平台候选激活、快照和回滚验证，发布后用同版安装脚本与 SHA256SUMS 复验。原站点的两个安装脚本与本地候选不同。两份 YAML 及 19 个命令块静态检查、macOS 隔离切换、坏摘要拒绝已通过，真实资产及工作流另行记账。用户调整后默认不做 iOS / Android 平台验证，保留目标约束及桌面矩阵。继承工作目录，批量输出摘要。
 
 - 2026-12-27 · 参数和数组中的两个比较曾被识别成一次泛型调用，现已消歧。内建实参允许原有空格，歧义的多名字泛型写作 `f<A,B>(...)`。裸函数调用忽略同名普通标量，值读取及函数别名仍拒绝捕获。`cargo test -p wang-cli --test explicit_type_arguments --test wbc_examples_corpus` 7/7，回调三组 8/8，`LambdaCalls.test.wang` VM/native 各 4/4。
 

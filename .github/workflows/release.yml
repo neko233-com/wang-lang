@@ -12,7 +12,7 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 # 发布纪律：
 #   1. tag 只负责产出 draft release，不会直接对用户可见。
@@ -24,13 +24,22 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.meta.outputs.version }}
+      previous: ${{ steps.meta.outputs.previous }}
     steps:
       - uses: actions/checkout@v4
       - name: Extract version
         id: meta
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           version="$(cargo metadata --no-deps --format-version 1 \
             | jq -r '.packages[] | select(.name == "wang-cli") | .version')"
+          [[ "$TAG" == "v$version" ]] || { echo "::error::tag and workspace version differ"; exit 1; }
+          previous="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
+          [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$previous" != "$TAG" ]] || exit 1
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "resolved version: $version"
 
@@ -222,6 +231,76 @@ jobs:
             ls -la "${name}.tar.gz"
           fi
 
+      - name: Install desktop packages, roll back and restore the candidate
+        if: matrix.target == 'x86_64-unknown-linux-musl' || matrix.target == 'aarch64-apple-darwin' || matrix.target == 'x86_64-pc-windows-msvc'
+        shell: pwsh
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+          PREVIOUS: ${{ needs.version.outputs.previous }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $root = Join-Path $env:RUNNER_TEMP 'wang-releases'
+          $prefix = Join-Path $env:RUNNER_TEMP 'wang-prefix'
+          $previous = $env:PREVIOUS
+          $candidate = "v$env:VERSION"
+          $suffix = if ($IsWindows) { 'msi' } else { 'tar.gz' }
+          $old = Join-Path $root $previous
+          $asset = "wang-$($previous.Substring(1))-$env:TARGET.$suffix"
+          gh release download $previous --repo $env:GITHUB_REPOSITORY --dir $old --pattern $asset --pattern SHA256SUMS
+          Remove-Item Env:GH_TOKEN
+          $hash = (Get-FileHash (Join-Path $old $asset) -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ((Get-Content (Join-Path $old 'SHA256SUMS')) -cnotcontains "$hash  $asset") {
+              throw "Previous package checksum mismatch for $asset"
+          }
+          if ($IsWindows) {
+              $cli = Join-Path $prefix 'current/wang.exe'
+              $dir = New-Item -ItemType Directory -Path (Join-Path $root $candidate)
+              $msi = "wang-$env:VERSION-$env:TARGET.msi"
+              Copy-Item -LiteralPath $msi -Destination $dir.FullName
+              $digest = (Get-FileHash $msi -Algorithm SHA256).Hash.ToLowerInvariant()
+              Set-Content (Join-Path $dir.FullName 'SHA256SUMS') "$digest  $msi" -Encoding ascii
+          } else {
+              $env:HOME = Join-Path $env:RUNNER_TEMP 'wang-home'
+              $cli = Join-Path $prefix 'current/wang'
+          }
+          foreach ($tag in $previous, $candidate) {
+              if ($IsWindows) {
+                  pwsh -NoProfile -File scripts/install.ps1 -Prefix $prefix -OfflineReleaseRoot $root -Version $tag
+              } else {
+                  $package = if ($tag -eq $previous) { Join-Path $old $asset } else { "wang-$env:VERSION-$env:TARGET.tar.gz" }
+                  $dir = New-Item -ItemType Directory -Path (Join-Path $prefix "versions/$tag") -Force
+                  tar -xzf $package -C $dir.FullName
+                  sh scripts/install.sh --prefix $prefix --use $tag
+              }
+              if ((& $cli version) -cne "wang $($tag.Substring(1))") { throw "Activation failed for $tag" }
+          }
+          if ((& $cli run examples/Hello.wang) -cne 'hello wang, total = 10') { throw 'Unexpected desktop output' }
+          $frame = & $cli run examples/MatchSnapshot.wang
+          if ($frame.Count -ne 7 -or $frame[0] -cne 'frame 42 leader 7' -or
+              $frame[-1] -cne 'frame 47 rejected too many players') { throw 'Unexpected snapshot replay' }
+          $list = if ($IsWindows) {
+              pwsh -NoProfile -File scripts/install.ps1 -Prefix $prefix -List
+          } else {
+              sh scripts/install.sh --prefix $prefix --list
+          }
+          if ($list -cnotcontains "* $candidate" -or $list -cnotcontains "  $previous") { throw "Unexpected versions $list" }
+          if ($IsWindows) {
+              pwsh -NoProfile -File scripts/install.ps1 -Prefix $prefix -Rollback $previous
+          } else {
+              sh scripts/install.sh --prefix $prefix --rollback $previous
+          }
+          if ((& $cli version) -cne "wang $($previous.Substring(1))") { throw 'Rollback failed' }
+          if ($IsWindows) {
+              pwsh -NoProfile -File scripts/install.ps1 -Prefix $prefix -Use $candidate
+          } else {
+              sh scripts/install.sh --prefix $prefix --use $candidate
+          }
+          if ((& $cli version) -cne "wang $env:VERSION") { throw 'Candidate restore failed' }
+
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
@@ -230,6 +309,7 @@ jobs:
             *.msi
             *.tar.gz
           retention-days: 30
+          if-no-files-found: error
 
   editors:
     uses: ./.github/workflows/editors.yml
@@ -239,6 +319,8 @@ jobs:
   release:
     name: Draft GitHub Release
     needs: [version, build, editors]
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -250,12 +332,19 @@ jobs:
           path: dist
 
       - name: Add installers and checksums
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
           set -euo pipefail
+          for target in x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-apple-darwin aarch64-apple-darwin x86_64-pc-windows-msvc aarch64-pc-windows-msvc; do
+            ext=tar.gz
+            if [[ "$target" == *-windows-msvc ]]; then ext=msi; fi
+            test -s "dist/wang-$VERSION-$target.$ext" || { echo "::error::missing package for $target"; exit 1; }
+          done
           cp scripts/install.ps1 dist/
           cp scripts/install.sh dist/
           cp LICENSE dist/
-          (cd dist && sha256sum * > SHA256SUMS)
+          (cd dist && sha256sum * > SHA256SUMS && sha256sum --strict -c SHA256SUMS)
           ls -la dist
           cat dist/SHA256SUMS
 

@@ -6,7 +6,7 @@ on:
       tag:
         description: Release tag to verify
         required: true
-        default: v0.1.0
+        type: string
   release:
     types: [published]
 
@@ -24,8 +24,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
           ver="${TAG#v}"
-          base="https://github.com/neko233-com/wang/releases/download/${TAG}"
+          base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG"
           curl -fsSL -o SHA256SUMS "$base/SHA256SUMS"
           targets="x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-pc-windows-msvc aarch64-apple-darwin x86_64-apple-darwin"
           if [ "$TAG" = "v0.1.0" ]; then
@@ -34,7 +35,12 @@ jobs:
             targets="$targets aarch64-pc-windows-msvc"
           fi
           for target in $targets; do
-            if ! grep -q "  wang-${ver}-${target}\." SHA256SUMS; then
+            ext=tar.gz
+            if [[ "$target" == *-windows-msvc ]]; then
+              ext=msi
+              if [[ "$TAG" == v0.1.0 ]]; then ext=zip; fi
+            fi
+            if ! awk -v asset="wang-$ver-$target.$ext" '$2 == asset { n++ } END { exit n != 1 }' SHA256SUMS; then
               echo "::error::missing asset for ${target} in SHA256SUMS"
               exit 1
             fi
@@ -43,6 +49,7 @@ jobs:
 
   unix:
     name: Verify ${{ matrix.os }}
+    needs: assets
     strategy:
       fail-fast: false
       matrix:
@@ -63,51 +70,63 @@ jobs:
             Darwin-x86_64) target=x86_64-apple-darwin ;;
             *) echo "unsupported runner: $(uname -s)-$(uname -m)"; exit 1 ;;
           esac
-          base="https://github.com/neko233-com/wang/releases/download/${TAG}"
+          base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG"
           asset="wang-${ver}-${target}.tar.gz"
           curl -fsSL -o "$asset" "$base/$asset"
           curl -fsSL -o SHA256SUMS "$base/SHA256SUMS"
-          if command -v sha256sum >/dev/null; then
-            grep "  ${asset}$" SHA256SUMS | sha256sum -c -
-          else
-            grep "  ${asset}$" SHA256SUMS | shasum -a 256 -c -
-          fi
+          curl -fsSL -o install.sh "$base/install.sh"
+          for file in "$asset" install.sh; do
+            expected="$(awk -v file="$file" '$2 == file {print $1}' SHA256SUMS)"
+            if command -v sha256sum >/dev/null; then
+              actual="$(sha256sum "$file" | awk '{print $1}')"
+            else
+              actual="$(shasum -a 256 "$file" | awk '{print $1}')"
+            fi
+            test "$expected" = "$actual"
+          done
           mkdir -p bin
           tar -xzf "$asset" -C bin
-          ./bin/wang version
-          printf 'fn main() { io.println("release ok"); }\n' > hello.wang
-          ./bin/wang run hello.wang
+          actual="$(./bin/wang version)"
+          test "$actual" = "wang $ver"
+          printf 'fn main() { Io.Println("release ok"); }\n' > hello.wang
+          actual="$(./bin/wang run hello.wang)"
+          test "$actual" = 'release ok'
 
           prefix="$RUNNER_TEMP/wang-prefix"
-          curl -fsSL https://wang.neko233.com/install.sh | sh -s -- --version "$TAG" --prefix "$prefix"
-          "$prefix/current/wang" version
+          sh ./install.sh --version "$TAG" --prefix "$prefix" --mirror github
+          actual="$("$prefix/current/wang" version)"
+          test "$actual" = "wang $ver"
+          actual="$("$prefix/current/wang" run hello.wang)"
+          test "$actual" = 'release ok'
 
   windows:
     name: Verify windows-latest
+    needs: assets
     runs-on: windows-latest
     env:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      GITHUB_TOKEN: ${{ github.token }}
     steps:
       - name: Download, checksum, run, install
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
           $ver = $env:TAG.TrimStart("v")
           $target = "x86_64-pc-windows-msvc"
-          $base = "https://github.com/neko233-com/wang/releases/download/$env:TAG"
+          $base = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/download/$env:TAG"
           $asset = "wang-$ver-$target.msi"
-          try {
-            Invoke-WebRequest -UseBasicParsing "$base/$asset" -OutFile $asset
-          } catch {
-            # Historical releases before the MSI switch.
+          if ($env:TAG -ceq 'v0.1.0') {
             $asset = "wang-$ver-$target.zip"
-            Invoke-WebRequest -UseBasicParsing "$base/$asset" -OutFile $asset
           }
+          Invoke-WebRequest -UseBasicParsing "$base/$asset" -OutFile $asset
           Invoke-WebRequest -UseBasicParsing "$base/SHA256SUMS" -OutFile SHA256SUMS
-          $line = Get-Content SHA256SUMS | Where-Object { $_ -match [regex]::Escape($asset) + '$' }
-          $expected = ($line -split '\s+')[0]
-          $actual = (Get-FileHash $asset -Algorithm SHA256).Hash.ToLower()
-          if ($expected -ne $actual) { throw "sha256 mismatch for $asset" }
+          Invoke-WebRequest -UseBasicParsing "$base/install.ps1" -OutFile install.ps1
+          foreach ($file in $asset, 'install.ps1') {
+            $actual = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
+            $entries = @(Get-Content SHA256SUMS | Where-Object { $_.EndsWith("  $file") })
+            if ($entries.Count -ne 1 -or $entries[0] -cne "$actual  $file") { throw "sha256 mismatch for $file" }
+          }
           New-Item -ItemType Directory -Force -Path bin | Out-Null
           if ($asset.EndsWith(".msi")) {
             $proc = Start-Process msiexec.exe -ArgumentList @("/a", "`"$PWD\$asset`"", "/qn", "TARGETDIR=`"$PWD\bin`"") -Wait -PassThru
@@ -117,11 +136,11 @@ jobs:
           }
           $exe = Get-ChildItem -LiteralPath bin -Filter wang.exe -Recurse | Select-Object -First 1
           if (-not $exe) { throw "wang.exe missing from $asset" }
-          & $exe.FullName version
-          Set-Content -Encoding utf8 hello.wang 'fn main() { io.println("release ok"); }'
-          & $exe.FullName run hello.wang
+          if ((& $exe.FullName version) -cne "wang $ver") { throw 'Unexpected package version' }
+          Set-Content -Encoding utf8 hello.wang 'fn main() { Io.Println("release ok"); }'
+          if ((& $exe.FullName run hello.wang) -cne 'release ok') { throw 'Unexpected package output' }
 
-          Invoke-WebRequest -UseBasicParsing https://wang.neko233.com/install.ps1 -OutFile install.ps1
-          $env:GITHUB_TOKEN = "${{ github.token }}"
-          & .\install.ps1 -Version $env:TAG -Prefix "$env:RUNNER_TEMP\wang-prefix"
-          & "$env:RUNNER_TEMP\wang-prefix\current\wang.exe" version
+          pwsh -NoProfile -File .\install.ps1 -Version $env:TAG -Prefix "$env:RUNNER_TEMP\wang-prefix" -Mirror github
+          $installed = "$env:RUNNER_TEMP\wang-prefix\current\wang.exe"
+          if ((& $installed version) -cne "wang $ver") { throw 'Unexpected installed version' }
+          if ((& $installed run hello.wang) -cne 'release ok') { throw 'Unexpected installed output' }
