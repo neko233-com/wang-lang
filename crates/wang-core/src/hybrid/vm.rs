@@ -37,6 +37,10 @@ use crate::hybrid::bytecode::{
     BUILTIN_SEQ_INDEX_OF_I64, BUILTIN_SEQ_INDEX_OF_F64, BUILTIN_SEQ_INDEX_OF_BOOL,
     BUILTIN_SEQ_COUNT_OF_I32, BUILTIN_SEQ_COUNT_OF_I64, BUILTIN_SEQ_COUNT_OF_F64,
     BUILTIN_SEQ_COUNT_OF_BOOL,
+    BUILTIN_SEQ_FILL_I32, BUILTIN_SEQ_FILL_I64, BUILTIN_SEQ_FILL_F64, BUILTIN_SEQ_FILL_BOOL,
+    BUILTIN_SEQ_REMOVE_VALUE_I32, BUILTIN_SEQ_REMOVE_VALUE_I64, BUILTIN_SEQ_REMOVE_VALUE_F64,
+    BUILTIN_SEQ_REMOVE_VALUE_BOOL, BUILTIN_SEQ_REMOVE_AT_I32, BUILTIN_SEQ_REMOVE_AT_I64,
+    BUILTIN_SEQ_REMOVE_AT_F64, BUILTIN_SEQ_REMOVE_AT_BOOL,
     BUILTIN_SEQ_PUSH_F64, BUILTIN_SEQ_PUSH_I32, BUILTIN_SEQ_PUSH_I64, BUILTIN_SEQ_PUSH_REF,
     BUILTIN_SEQ_SET_BOOL, BUILTIN_SEQ_SET_F64, BUILTIN_SEQ_SET_I32, BUILTIN_SEQ_SET_I64,
     BUILTIN_SEQ_SET_REF, BUILTIN_SET_ADD_REF, BUILTIN_SET_HAS_REF, BUILTIN_SET_NEW,
@@ -6576,6 +6580,136 @@ impl VmHost for HybridHost<'_> {
                 };
                 items.remove(index);
                 Ok(BcValue::I64(1))
+            }
+            BUILTIN_SEQ_FILL_I32
+            | BUILTIN_SEQ_FILL_I64
+            | BUILTIN_SEQ_FILL_F64
+            | BUILTIN_SEQ_FILL_BOOL => {
+                let coll = ref_arg(handles, 0)?;
+                let value = match builtin {
+                    BUILTIN_SEQ_FILL_I32 => HostValue::Int(match args.get(1) {
+                        Some(BcValue::I32(v)) => i64::from(*v),
+                        Some(BcValue::I64(v)) => *v,
+                        _ => {
+                            return Err(VmError::Native(format!(
+                                "WBC builtin {builtin} arg 1: expected i32"
+                            )))
+                        }
+                    }),
+                    BUILTIN_SEQ_FILL_I64 => HostValue::Int(int_arg(1)?),
+                    BUILTIN_SEQ_FILL_F64 => match args.get(1) {
+                        Some(BcValue::F64(v)) => HostValue::Float(*v),
+                        _ => {
+                            return Err(VmError::Native(format!(
+                                "WBC builtin {builtin} arg 1: expected f64"
+                            )))
+                        }
+                    },
+                    _ => HostValue::Bool(int_arg(1)? != 0),
+                };
+                match &coll {
+                    HostValue::Array(items) | HostValue::List(items) => {
+                        for slot in items.borrow_mut().iter_mut() {
+                            *slot = value.clone();
+                        }
+                    }
+                    _ => {
+                        return Err(VmError::Native(format!(
+                            "WBC builtin {builtin} arg 0: expected array/list"
+                        )))
+                    }
+                }
+                Ok(BcValue::I64(0))
+            }
+            BUILTIN_SEQ_REMOVE_VALUE_I32
+            | BUILTIN_SEQ_REMOVE_VALUE_I64
+            | BUILTIN_SEQ_REMOVE_VALUE_F64
+            | BUILTIN_SEQ_REMOVE_VALUE_BOOL => {
+                let coll = ref_arg(handles, 0)?;
+                let tag = match builtin {
+                    BUILTIN_SEQ_REMOVE_VALUE_I32 => 1,
+                    BUILTIN_SEQ_REMOVE_VALUE_I64 => 2,
+                    BUILTIN_SEQ_REMOVE_VALUE_F64 => 3,
+                    _ => 4,
+                };
+                let needle = typed_elem_to_host(
+                    args.get(1)
+                        .ok_or_else(|| VmError::Native("missing remove value".into()))?,
+                    handles,
+                    tag,
+                )?;
+                let items = match &coll {
+                    HostValue::Array(items) | HostValue::List(items) => items,
+                    _ => {
+                        return Err(VmError::Native(format!(
+                            "WBC builtin {builtin} arg 0: expected array/list"
+                        )))
+                    }
+                };
+                let mut items = items.borrow_mut();
+                let Some(index) = items.iter().position(|v| values_equal(v, &needle)) else {
+                    return Ok(BcValue::I64(0));
+                };
+                items.remove(index);
+                Ok(BcValue::I64(1))
+            }
+            BUILTIN_SEQ_REMOVE_AT_I32
+            | BUILTIN_SEQ_REMOVE_AT_I64
+            | BUILTIN_SEQ_REMOVE_AT_F64
+            | BUILTIN_SEQ_REMOVE_AT_BOOL => {
+                let coll = ref_arg(handles, 0)?;
+                let index = int_arg(1)?;
+                let item = match &coll {
+                    HostValue::Array(items) | HostValue::List(items) => {
+                        let mut items = items.borrow_mut();
+                        if index < 0 || index as usize >= items.len() {
+                            return Err(VmError::Native("remove index out of bounds".into()));
+                        }
+                        items.remove(index as usize)
+                    }
+                    _ => {
+                        return Err(VmError::Native(format!(
+                            "WBC builtin {builtin} arg 0: expected array/list"
+                        )))
+                    }
+                };
+                Ok(match builtin {
+                    BUILTIN_SEQ_REMOVE_AT_I32 => match item {
+                        HostValue::Int(v) => BcValue::I32(v as i32),
+                        HostValue::UInt(v) => BcValue::I32(v as i32),
+                        _ => {
+                            return Err(VmError::Native(
+                                "WBC remove_at: expected integer element".into(),
+                            ))
+                        }
+                    },
+                    BUILTIN_SEQ_REMOVE_AT_I64 => match item {
+                        HostValue::Int(v) => BcValue::I64(v),
+                        HostValue::UInt(v) => BcValue::I64(v as i64),
+                        _ => {
+                            return Err(VmError::Native(
+                                "WBC remove_at: expected integer element".into(),
+                            ))
+                        }
+                    },
+                    BUILTIN_SEQ_REMOVE_AT_F64 => match item {
+                        HostValue::Float(v) => BcValue::F64(v),
+                        _ => {
+                            return Err(VmError::Native(
+                                "WBC remove_at: expected float element".into(),
+                            ))
+                        }
+                    },
+                    _ => match item {
+                        HostValue::Bool(v) => BcValue::I64(i64::from(v)),
+                        HostValue::Int(v) => BcValue::I64(i64::from(v != 0)),
+                        _ => {
+                            return Err(VmError::Native(
+                                "WBC remove_at: expected bool element".into(),
+                            ))
+                        }
+                    },
+                })
             }
             BUILTIN_IO_READ_LINE => Ok(ret_str(
                 handles,

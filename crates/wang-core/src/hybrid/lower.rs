@@ -20,6 +20,7 @@ use crate::hybrid::bytecode::{
     BUILTIN_RECORD_GET_REF, BUILTIN_RECORD_SET_F64, BUILTIN_RECORD_SET_I32,
     BUILTIN_RECORD_SET_I64, BUILTIN_RECORD_SET_REF, BUILTIN_REF_EQUALS,
     BUILTIN_FLOAT32_FROM_BITS, BUILTIN_FLOAT32_TO_BITS,
+    BUILTIN_F32_ADD, BUILTIN_F32_SUB, BUILTIN_F32_MUL, BUILTIN_F32_DIV,
 };
 use crate::ir::{
     Integer, IntegerShiftOp, ScalarRegisterGraph, ScalarRegisterKind, ScalarRegisterOp,
@@ -245,6 +246,20 @@ pub fn lower_scalar_graph_mapped(
                     &mut scratch_patterns,
                     &mut scratch_total,
                     vec![RegType::Ref, RegType::Ref],
+                );
+            }
+            ScalarRegisterOp::Binary {
+                operator: BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div,
+                left,
+                right,
+                ..
+            } if matches!(kinds[left.index()], ScalarRegisterKind::Float(FloatTy::F32))
+                && matches!(kinds[right.index()], ScalarRegisterKind::Float(FloatTy::F32)) =>
+            {
+                intern_scratch_pattern(
+                    &mut scratch_patterns,
+                    &mut scratch_total,
+                    vec![RegType::F64, RegType::F64],
                 );
             }
             ScalarRegisterOp::RangeCheck { .. } => has_range = true,
@@ -1307,6 +1322,29 @@ pub fn lower_scalar_graph_mapped(
                     } else {
                         Op::OrI64
                     })
+                } else if matches!(kl, ScalarRegisterKind::Float(FloatTy::F32))
+                    && matches!(kr, ScalarRegisterKind::Float(FloatTy::F32))
+                    && matches!(kd, ScalarRegisterKind::Float(FloatTy::F32))
+                {
+                    let builtin = match operator {
+                        BinOp::Add => BUILTIN_F32_ADD,
+                        BinOp::Sub => BUILTIN_F32_SUB,
+                        BinOp::Mul => BUILTIN_F32_MUL,
+                        BinOp::Div => BUILTIN_F32_DIV,
+                        _ => return Err(LowerError::UnsupportedBinary("f32 operator")),
+                    };
+                    let base = scratch_window(&[RegType::F64, RegType::F64]);
+                    emit(&mut code, Op::Mov, base as u8, left.index() as u8, 0, 0);
+                    emit(&mut code, Op::Mov, (base + 1) as u8, right.index() as u8, 0, 0);
+                    emit(
+                        &mut code,
+                        Op::CallBuiltin,
+                        dst.index() as u8,
+                        base as u8,
+                        2,
+                        builtin,
+                    );
+                    continue;
                 } else if matches!(kl, ScalarRegisterKind::Float(FloatTy::F32 | FloatTy::F64))
                     && matches!(kr, ScalarRegisterKind::Float(FloatTy::F32 | FloatTy::F64))
                     && matches!(kd, ScalarRegisterKind::Float(FloatTy::F32 | FloatTy::F64))

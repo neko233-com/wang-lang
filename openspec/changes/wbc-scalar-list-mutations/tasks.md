@@ -1,0 +1,5 @@
+- [x] Add typed scalar list mutation builtins and verify signatures.
+- [x] Lower scalar list mutations across element kinds and implement WBC runtime handlers.
+- [x] Support float32 compound arithmetic and loops via F32 builtins with binary32 rounding.
+- [x] Add VM/native/WBC parity and rejection tests.
+- [x] Sync docs/changelog/capability scope and run fast-check.

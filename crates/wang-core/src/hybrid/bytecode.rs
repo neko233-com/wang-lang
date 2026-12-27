@@ -774,6 +774,19 @@ pub const BUILTIN_CHANNEL_SEND_U64: u32 = 621;
 pub const BUILTIN_CHANNEL_TRY_SEND_U64: u32 = 622;
 /// Await a float32 Task and deliver encoded TaskOutcome<float32>.
 pub const BUILTIN_TASK_AWAIT_OUTCOME_FLOAT32: u32 = 623;
+/// Typed scalar sequence mutation helpers (append-only 624..=635).
+pub const BUILTIN_SEQ_FILL_I32: u32 = 624;
+pub const BUILTIN_SEQ_FILL_I64: u32 = 625;
+pub const BUILTIN_SEQ_FILL_F64: u32 = 626;
+pub const BUILTIN_SEQ_FILL_BOOL: u32 = 627;
+pub const BUILTIN_SEQ_REMOVE_VALUE_I32: u32 = 628;
+pub const BUILTIN_SEQ_REMOVE_VALUE_I64: u32 = 629;
+pub const BUILTIN_SEQ_REMOVE_VALUE_F64: u32 = 630;
+pub const BUILTIN_SEQ_REMOVE_VALUE_BOOL: u32 = 631;
+pub const BUILTIN_SEQ_REMOVE_AT_I32: u32 = 632;
+pub const BUILTIN_SEQ_REMOVE_AT_I64: u32 = 633;
+pub const BUILTIN_SEQ_REMOVE_AT_F64: u32 = 634;
+pub const BUILTIN_SEQ_REMOVE_AT_BOOL: u32 = 635;
 /// Target tag values for `BUILTIN_ANY_CAST_INT`: 0..=3 signed i8/i16/i32/i64,
 /// 4..=7 unsigned u8/u16/u32/u64.
 pub const ANY_CAST_INT_TAG_I8: i32 = 0;
@@ -1184,6 +1197,19 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_SEQ_SUM_REVERSE => BuiltinSig { params: R1, ret: I64 },
         BUILTIN_SEQ_SUM_INDEX_OF | BUILTIN_SEQ_SUM_COUNT_OF => BuiltinSig { params: R2, ret: I32 },
         BUILTIN_SEQ_SUM_REMOVE_VALUE => BuiltinSig { params: R2, ret: I64 },
+        BUILTIN_SEQ_FILL_I32 => BuiltinSig { params: p(1)?, ret: I64 },
+        BUILTIN_SEQ_FILL_I64 | BUILTIN_SEQ_FILL_BOOL => BuiltinSig { params: p(2)?, ret: I64 },
+        BUILTIN_SEQ_FILL_F64 => BuiltinSig { params: p(3)?, ret: I64 },
+        BUILTIN_SEQ_REMOVE_VALUE_I32 => BuiltinSig { params: p(1)?, ret: I64 },
+        BUILTIN_SEQ_REMOVE_VALUE_I64 | BUILTIN_SEQ_REMOVE_VALUE_BOOL => {
+            BuiltinSig { params: p(2)?, ret: I64 }
+        }
+        BUILTIN_SEQ_REMOVE_VALUE_F64 => BuiltinSig { params: p(3)?, ret: I64 },
+        BUILTIN_SEQ_REMOVE_AT_I32 => BuiltinSig { params: R_I32, ret: I32 },
+        BUILTIN_SEQ_REMOVE_AT_I64 | BUILTIN_SEQ_REMOVE_AT_BOOL => {
+            BuiltinSig { params: R_I32, ret: I64 }
+        }
+        BUILTIN_SEQ_REMOVE_AT_F64 => BuiltinSig { params: R_I32, ret: F64 },
         BUILTIN_I32_TO_STRING => BuiltinSig { params: &[I32], ret: R },
         BUILTIN_I64_TO_STRING => BuiltinSig { params: &[I64], ret: R },
         BUILTIN_U32_TO_STRING => BuiltinSig { params: &[I32], ret: R },

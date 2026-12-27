@@ -26,6 +26,10 @@ use crate::hybrid::bytecode::{
     BUILTIN_SEQ_LAST_BOOL, BUILTIN_SEQ_INDEX_OF_I32, BUILTIN_SEQ_INDEX_OF_I64,
     BUILTIN_SEQ_INDEX_OF_F64, BUILTIN_SEQ_INDEX_OF_BOOL, BUILTIN_SEQ_COUNT_OF_I32,
     BUILTIN_SEQ_COUNT_OF_I64, BUILTIN_SEQ_COUNT_OF_F64, BUILTIN_SEQ_COUNT_OF_BOOL,
+    BUILTIN_SEQ_FILL_I32, BUILTIN_SEQ_FILL_I64, BUILTIN_SEQ_FILL_F64, BUILTIN_SEQ_FILL_BOOL,
+    BUILTIN_SEQ_REMOVE_VALUE_I32, BUILTIN_SEQ_REMOVE_VALUE_I64, BUILTIN_SEQ_REMOVE_VALUE_F64,
+    BUILTIN_SEQ_REMOVE_VALUE_BOOL, BUILTIN_SEQ_REMOVE_AT_I32, BUILTIN_SEQ_REMOVE_AT_I64,
+    BUILTIN_SEQ_REMOVE_AT_F64, BUILTIN_SEQ_REMOVE_AT_BOOL,
     BUILTIN_STRING_AS_BYTES, BUILTIN_STRING_CONCAT,
     BUILTIN_STRING_CONTAINS, BUILTIN_STRING_ENDS_WITH, BUILTIN_STRING_INDEX_OF,
     BUILTIN_STRING_LEN, BUILTIN_STRING_REPLACE, BUILTIN_STRING_SPLIT,
@@ -515,6 +519,18 @@ fn builtin_signature(id: u32) -> Option<(Vec<Kind>, Kind)> {
         BUILTIN_SEQ_SUM_LAST => (vec![r], r),
         BUILTIN_SEQ_SUM_INDEX_OF | BUILTIN_SEQ_SUM_COUNT_OF => (vec![r, r], i32k),
         BUILTIN_SEQ_SUM_REMOVE_VALUE => (vec![r, r], b),
+        BUILTIN_SEQ_FILL_I32 => (vec![r, i32k], i64k),
+        BUILTIN_SEQ_FILL_I64 => (vec![r, i64k], i64k),
+        BUILTIN_SEQ_FILL_F64 => (vec![r, f64k], i64k),
+        BUILTIN_SEQ_FILL_BOOL => (vec![r, b], i64k),
+        BUILTIN_SEQ_REMOVE_VALUE_I32 => (vec![r, i32k], b),
+        BUILTIN_SEQ_REMOVE_VALUE_I64 => (vec![r, i64k], b),
+        BUILTIN_SEQ_REMOVE_VALUE_F64 => (vec![r, f64k], b),
+        BUILTIN_SEQ_REMOVE_VALUE_BOOL => (vec![r, b], b),
+        BUILTIN_SEQ_REMOVE_AT_I32 => (vec![r, i32k], i32k),
+        BUILTIN_SEQ_REMOVE_AT_I64 => (vec![r, i32k], i64k),
+        BUILTIN_SEQ_REMOVE_AT_F64 => (vec![r, i32k], f64k),
+        BUILTIN_SEQ_REMOVE_AT_BOOL => (vec![r, i32k], b),
         BUILTIN_SEQ_LAST_I32 => (vec![r], i32k),
         BUILTIN_SEQ_LAST_I64 => (vec![r], i64k),
         BUILTIN_SEQ_LAST_F64 => (vec![r], f64k),
@@ -801,6 +817,9 @@ fn seq_float_builtin(builtin: u32) -> bool {
             | BUILTIN_SEQ_LAST_F64
             | BUILTIN_SEQ_INDEX_OF_F64
             | BUILTIN_SEQ_COUNT_OF_F64
+            | BUILTIN_SEQ_FILL_F64
+            | BUILTIN_SEQ_REMOVE_VALUE_F64
+            | BUILTIN_SEQ_REMOVE_AT_F64
     )
 }
 
@@ -1693,6 +1712,11 @@ impl Program {
                         | BinOp::Div
                         | BinOp::Mod,
                         Kind::Float(crate::types::FloatTy::F64),
+                        None,
+                    ) => input,
+                    (
+                        BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div,
+                        Kind::Float(crate::types::FloatTy::F32),
                         None,
                     ) => input,
                     (BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge, Kind::Integer(_), None)

@@ -20,6 +20,10 @@ use crate::hybrid::bytecode::{
     BUILTIN_SEQ_INDEX_OF_I64, BUILTIN_SEQ_INDEX_OF_F64, BUILTIN_SEQ_INDEX_OF_BOOL,
     BUILTIN_SEQ_COUNT_OF_I32, BUILTIN_SEQ_COUNT_OF_I64, BUILTIN_SEQ_COUNT_OF_F64,
     BUILTIN_SEQ_COUNT_OF_BOOL,
+    BUILTIN_SEQ_FILL_I32, BUILTIN_SEQ_FILL_I64, BUILTIN_SEQ_FILL_F64, BUILTIN_SEQ_FILL_BOOL,
+    BUILTIN_SEQ_REMOVE_VALUE_I32, BUILTIN_SEQ_REMOVE_VALUE_I64, BUILTIN_SEQ_REMOVE_VALUE_F64,
+    BUILTIN_SEQ_REMOVE_VALUE_BOOL, BUILTIN_SEQ_REMOVE_AT_I32, BUILTIN_SEQ_REMOVE_AT_I64,
+    BUILTIN_SEQ_REMOVE_AT_F64, BUILTIN_SEQ_REMOVE_AT_BOOL,
     BUILTIN_SEQ_POP_BOOL, BUILTIN_SEQ_POP_F64, BUILTIN_SEQ_POP_I32, BUILTIN_SEQ_POP_I64,
     BUILTIN_SEQ_POP_REF, BUILTIN_SEQ_PUSH_BOOL, BUILTIN_SEQ_PUSH_F64, BUILTIN_SEQ_PUSH_I32,
     BUILTIN_SEQ_PUSH_I64, BUILTIN_SEQ_PUSH_REF, BUILTIN_SEQ_SET_BOOL, BUILTIN_SEQ_SET_F64,
@@ -5574,17 +5578,22 @@ impl Lower<'_> {
                                     expr.span,
                                 );
                             }
-                            "Remove" | "RemoveAt" if call_args.len() == 1
-                                && matches!(ops, ElemOps::InlineSum) => {
+                            "Remove" | "RemoveAt" if call_args.len() == 1 => {
                                 let r = self.expr(receiver)?;
                                 let idx = self.index_arg(&call_args[0])?;
+                                let builtin = match ops {
+                                    ElemOps::Ref | ElemOps::InlineSum => BUILTIN_SEQ_SUM_REMOVE_AT,
+                                    ElemOps::I32 => BUILTIN_SEQ_REMOVE_AT_I32,
+                                    ElemOps::I64 => BUILTIN_SEQ_REMOVE_AT_I64,
+                                    ElemOps::F32 | ElemOps::F64 => BUILTIN_SEQ_REMOVE_AT_F64,
+                                    ElemOps::Bool => BUILTIN_SEQ_REMOVE_AT_BOOL,
+                                };
                                 return self.emit_builtin_result(
-                                    dst, kind, BUILTIN_SEQ_SUM_REMOVE_AT,
+                                    dst, kind, builtin,
                                     vec![r, idx], elem_kind, expr.span,
                                 );
                             }
-                            "AddRange" if call_args.len() == 1
-                                && matches!(ops, ElemOps::InlineSum) => {
+                            "AddRange" if call_args.len() == 1 => {
                                 let r = self.expr(receiver)?;
                                 let other = self.expr(&call_args[0])?;
                                 return self.emit_builtin_result(
@@ -5592,17 +5601,22 @@ impl Lower<'_> {
                                     vec![r, other], i64_kind, expr.span,
                                 );
                             }
-                            "Fill" if call_args.len() == 1
-                                && matches!(ops, ElemOps::InlineSum) => {
+                            "Fill" if call_args.len() == 1 => {
                                 let r = self.expr(receiver)?;
                                 let v = self.expr(&call_args[0])?;
+                                let builtin = match ops {
+                                    ElemOps::Ref | ElemOps::InlineSum => BUILTIN_SEQ_SUM_FILL,
+                                    ElemOps::I32 => BUILTIN_SEQ_FILL_I32,
+                                    ElemOps::I64 => BUILTIN_SEQ_FILL_I64,
+                                    ElemOps::F32 | ElemOps::F64 => BUILTIN_SEQ_FILL_F64,
+                                    ElemOps::Bool => BUILTIN_SEQ_FILL_BOOL,
+                                };
                                 return self.emit_builtin_result(
-                                    dst, kind, BUILTIN_SEQ_SUM_FILL,
+                                    dst, kind, builtin,
                                     vec![r, v], i64_kind, expr.span,
                                 );
                             }
-                            "Truncate" if call_args.len() == 1
-                                && matches!(ops, ElemOps::InlineSum) => {
+                            "Truncate" if call_args.len() == 1 => {
                                 let r = self.expr(receiver)?;
                                 let idx = self.index_arg(&call_args[0])?;
                                 return self.emit_builtin_result(
@@ -5610,8 +5624,7 @@ impl Lower<'_> {
                                     vec![r, idx], i64_kind, expr.span,
                                 );
                             }
-                            "Swap" if call_args.len() == 2
-                                && matches!(ops, ElemOps::InlineSum) => {
+                            "Swap" if call_args.len() == 2 => {
                                 let r = self.expr(receiver)?;
                                 let a = self.index_arg(&call_args[0])?;
                                 let b = self.index_arg(&call_args[1])?;
@@ -5620,8 +5633,7 @@ impl Lower<'_> {
                                     vec![r, a, b], i64_kind, expr.span,
                                 );
                             }
-                            "Reverse" if call_args.is_empty()
-                                && matches!(ops, ElemOps::InlineSum) => {
+                            "Reverse" if call_args.is_empty() => {
                                 let r = self.expr(receiver)?;
                                 return self.emit_builtin_result(
                                     dst, kind, BUILTIN_SEQ_SUM_REVERSE,
@@ -5682,12 +5694,18 @@ impl Lower<'_> {
                                     dst, kind, builtin, vec![r, v], i32_kind, expr.span,
                                 );
                             }
-                            "RemoveValue" if call_args.len() == 1
-                                && matches!(ops, ElemOps::InlineSum) => {
+                            "RemoveValue" if call_args.len() == 1 => {
                                 let r = self.expr(receiver)?;
                                 let v = self.expr(&call_args[0])?;
+                                let builtin = match ops {
+                                    ElemOps::Ref | ElemOps::InlineSum => BUILTIN_SEQ_SUM_REMOVE_VALUE,
+                                    ElemOps::I32 => BUILTIN_SEQ_REMOVE_VALUE_I32,
+                                    ElemOps::I64 => BUILTIN_SEQ_REMOVE_VALUE_I64,
+                                    ElemOps::F32 | ElemOps::F64 => BUILTIN_SEQ_REMOVE_VALUE_F64,
+                                    ElemOps::Bool => BUILTIN_SEQ_REMOVE_VALUE_BOOL,
+                                };
                                 return self.emit_builtin_result(
-                                    dst, kind, BUILTIN_SEQ_SUM_REMOVE_VALUE,
+                                    dst, kind, builtin,
                                     vec![r, v], Kind::Bool, expr.span,
                                 );
                             }
