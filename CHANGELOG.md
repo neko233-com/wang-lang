@@ -7,6 +7,7 @@
 ## [1.0.7] - 2026-12-27
 
 ### Release
+- [Wang 1.0.7](https://github.com/neko233-com/wang-mig/releases/tag/v1.0.7) 提供 Windows、macOS 和 Linux 的 x64、ARM64 安装包或归档，以及 Windows x64 和浏览器 Embed SDK。
 - 编辑器入口检查覆盖主文件与直接导入的模块。涉及两处冲突的诊断会标明相应声明，便于从编辑器定位源码。
 
 ### Fixed

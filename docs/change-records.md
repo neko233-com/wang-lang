@@ -43,6 +43,10 @@
 
 ### 1.0.7（编辑器入口与测试运行器修复）
 
+- 2026-12-27 发布提交 [619fab35](https://github.com/neko233-com/wang-mig/commit/619fab352b5380875c4fbd72a1813f03cfedec5a)。[发布流水线](https://github.com/neko233-com/wang-mig/actions/runs/52116096156) 的 12 项工作通过。六个桌面目标完成构建，Windows x64、macOS arm64 和 Linux x64 另验安装、回退及恢复。其余三种架构未在本轮实装。
+- [公开发布](https://github.com/neko233-com/wang-mig/releases/tag/v1.0.7) 共 17 个文件。已复核所有下载文件的大小、GitHub 摘要、16 项 SHA256SUMS、两个 SDK 的来源和内部文件摘要。SHA256SUMS 文件本身的 SHA-256 为 `391e491746fc03f804dcae66052923cbfc0414c5b4d793618eeeff49a1d6c9be`。
+- macOS arm64 上 `cargo test --workspace --all-targets --locked --offline` 通过 2,777 项，文档测试通过。Kiri Linux x64 的 Wang 1.0.7 编译器运行发布快照，VM 通过 56,951 项，跳过 2 项，失败 0。原生另验 Hello 和 Channels 示例。验证日志见 `target/rc107/rc-workspace.log`、`linux-rc-vm.log` 和 `linux-sample.log`。
+
 - `examples/Channels.wang` 在空读与检查关闭状态之间遇到最后一批写入会提前结束。工作区复现总和 3，固定时序夹具复现总和 0，正确值 10。示例改用关闭后检查剩余队列，保留通道本身的关闭语义。原动态 `Reflect.IsType` 探测不能直接用于原生构建，改用严格负值哨兵和 `ReceiveOr(-1)`，保留原 VM 与 WBC 的动态通道用例。用 `cargo test -p wang-cli --test wbc_dynamic_channel` 同时验证原例及固定时序的 VM 与 WBC 输出。
 - 并发回归中，根测试调用 `Time.SleepMs(30)` 在 0 毫秒内返回，工作线程却实际等待。现以测试专用宿主保留 I/O 隔离，本机根线程使用原生等待。新增 `tests/RunnerSleep.test.wang`，保留 `CheckedAtomicOrders` 的 16 轮握手和原有重试上限。
 
