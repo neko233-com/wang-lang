@@ -1270,7 +1270,7 @@ fn main() {
 | `TryReceive()` / `TryRecv()` | 不阻塞，无数据返回 `void` |
 | `ReceiveOr(fallback)` | 无数据时返回默认值 |
 | `Close()` | 关闭发送端，已关闭仍可读完剩余值 |
-| `IsClosed()` / `IsClosedForSend()` / `IsClosedForReceive()` | 关闭状态 |
+| `IsClosed()` / `IsClosedForSend()` / `IsClosedForReceive()` | 关闭状态。关闭后队列仍可能有值。非阻塞消费者在空读后用 `ch.IsClosed() && ch.Len() == 0` 判断结束，见 `examples/Channels.wang` |
 | `Len()` / `Size()` / `Capacity()` | 当前长度与容量 |
 | `Channel.Select([left, right])` | 同一种整数负载的两个通道；并列时返回首个就绪下标，不消费。关闭视为就绪。普通根线程和受检 `Task.LaunchFallible` 允许同步等待；其他 worker 不等待、返回 `-1` |
 

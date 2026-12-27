@@ -1,4 +1,4 @@
-// Channel, Task and cancellation in one program.
+// Drain a bounded channel until its producer has closed it.
 fn producer(ch: Channel<int>) {
     for i in 0..5 {
         ch.Send(i);
@@ -11,9 +11,12 @@ fn main() {
     let task: Task = Task.Launch(producer, ch);
     var total: int64 = 0;
     while (true) {
-        let value = ch.TryReceive();
-        if (Reflect.IsType(value, "void")) {
-            if (ch.IsClosed()) {
+        // This producer sends only non-negative integers.
+        let value = ch.ReceiveOr(-1);
+        if (value == -1) {
+            // A final batch can arrive between the poll and the close check.
+            // Once closed, no sender can enqueue after this length check.
+            if (ch.IsClosed() && ch.Len() == 0) {
                 break;
             }
             Time.SleepMs(1);

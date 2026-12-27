@@ -14,6 +14,15 @@
 - **WHEN** 一个实例只有读取权、另一个无权限，两者轮流改变授权后同时派发任务
 - **THEN** 子任务和所属根 VM 看到相同的授权；无权一方的实际读取请求返回 PermissionDenied，不依赖被读取文件是否存在。
 
+### Requirement: Drain after a concurrent close
+
+通道示例 MUST 在观察关闭后确认队列已经排空。单次非阻塞空读不能证明紧随其后的关闭操作没有附带新消息。
+
+#### Scenario: Close between an empty poll and the state check
+
+- **WHEN** 消费者在空读之后、读取关闭状态之前遇到生产者写入 0 到 4 并关闭通道
+- **THEN** VM 与 WBC 均输出 `total=10 completed=true`，所有元素恰好处理一次。
+
 ### Requirement: Bounded communication and cooperative cancellation
 
 单生产者与多生产者发送 MUST 无丢失或重复，每个生产者的消息次序不变。通道填满、关闭和协作取消 MUST 可观察。测试驱动程序必须有进度截止，超时或任一失败直接判失败，不得重试。

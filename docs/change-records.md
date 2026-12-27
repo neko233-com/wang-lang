@@ -43,13 +43,18 @@
 
 ### 1.0.7（编辑器入口与测试运行器修复）
 
+- `examples/Channels.wang` 在空读与检查关闭状态之间遇到最后一批写入会提前结束。工作区复现总和 3，固定时序夹具复现总和 0，正确值 10。示例改用关闭后检查剩余队列，保留通道本身的关闭语义。原动态 `Reflect.IsType` 探测不能直接用于原生构建，改用严格负值哨兵和 `ReceiveOr(-1)`，保留原 VM 与 WBC 的动态通道用例。用 `cargo test -p wang-cli --test wbc_dynamic_channel` 同时验证原例及固定时序的 VM 与 WBC 输出。
 - 并发回归中，根测试调用 `Time.SleepMs(30)` 在 0 毫秒内返回，工作线程却实际等待。现以测试专用宿主保留 I/O 隔离，本机根线程使用原生等待。新增 `tests/RunnerSleep.test.wang`，保留 `CheckedAtomicOrders` 的 16 轮握手和原有重试上限。
 
 - 直接导入的文件和入口使用一致的编辑器角色检查。禁止工厂重复派发、错误的声明位置，以及与模块别名歧义的接收者。将方法移到表单类、使用独立的宿主工厂或修改导入别名后重新检查。第三方短注解保留原有元数据语义。
 - `wang run` 在加载预编译 WBC 之前拒绝源码专用的入口与裁剪选项，覆盖普通、watch、watch-batch 和 JSON 路径。对归档使用这些选项曾经直接运行程序而未验证入口。
 - 覆盖范围见 `openspec/changes/enforce-editor-binding-sites`。回归入口为 `cargo test --locked -p wang-core --test editor_entry --test annotation_callbacks --test name_queries` 及 `cargo test --locked -p wang-cli --test editor_stripping`。
 
-### 1.0.6（SDK 补丁候选）
+- 2026-12-27 macOS arm64 验证记录保存在 `target/rc107/`。VM 严格测试通过 56,948，跳过 5。原生通过 56,948，未支持 0。AOT 一致性覆盖 27 个样例和 32 个工作线程。通道回归 5 项通过，修复后的示例连续运行 50 次原生程序，总和均为 10。移动端未执行。
+
+### 1.0.6（SDK 补丁）
+
+- [发布流水线](https://github.com/neko233-com/wang-mig/actions/runs/52111714754)通过，已核对 [1.0.6 正式版](https://github.com/neko233-com/wang-mig/releases/tag/v1.0.6) 的 17 个文件和 16 项 SHA-256。
 
 - 2026-12-27 · macOS 原生绘制性能。每次 `Ptr.Resolve` 都会调用 dyld，改为按线程和运行时持有的库句柄缓存不超过 63 字节的导出名。每线程 128 项，冲突仍校验完整名称。无需修改调用代码。长名保持直接解析，内嵌 NUL 报错。显式打开和卸载的库不参与缓存。
 

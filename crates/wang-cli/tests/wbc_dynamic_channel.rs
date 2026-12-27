@@ -26,10 +26,10 @@ fn cli(dir: &PathBuf, args: &[&str]) -> Output {
         .unwrap()
 }
 
-#[test]
-fn dynamic_channel_try_receive_and_any_cast_match_vm_and_wbc() {
+const EXAMPLE: &str = include_str!("../../../examples/Channels.wang");
+
+fn assert_totals(source: &str) {
     let scratch = Scratch::new();
-    let source = include_str!("../../../examples/Channels.wang");
     fs::write(scratch.0.join("main.wang"), source).unwrap();
     let expected = b"total=10 completed=true\n";
     let vm = cli(&scratch.0, &["run", "main.wang"]);
@@ -40,6 +40,37 @@ fn dynamic_channel_try_receive_and_any_cast_match_vm_and_wbc() {
     let wbc = cli(&scratch.0, &["run", "channels.wanglib"]);
     assert!(wbc.status.success(), "{wbc:?}");
     assert_eq!(wbc.stdout, expected);
+}
+
+#[test]
+fn typed_channel_matches_vm_and_wbc() {
+    assert_totals(EXAMPLE);
+}
+
+#[test]
+fn dynamic_channel_try_receive_and_any_cast_match_vm_and_wbc() {
+    let source = EXAMPLE
+        .replace("ch.ReceiveOr(-1)", "ch.TryReceive()")
+        .replace("value == -1", r#"Reflect.IsType(value, "void")"#);
+    assert!(source.contains("ch.TryReceive()") && source.contains("Reflect.IsType"));
+    assert_totals(&source);
+}
+
+#[test]
+fn close_after_empty_poll_preserves_final_batch() {
+    // Force the only racy interleaving without a scheduling delay. Flush a
+    // full batch after the consumer observed an empty queue, before its
+    // first close check. Keep exercising the real example's drain loop.
+    let source = EXAMPLE
+        .replace("Channel.Create(2)", "Channel.Create(5)")
+        .replace("Task.Launch(producer, ch)", "Task.Launch(idle, ch)")
+        .replace(
+            "if (value == -1) {",
+            "if (value == -1) { if (!ch.IsClosed()) { producer(ch); }",
+        );
+    assert!(source.contains("producer(ch);"));
+    let source = format!("fn idle(ch: Channel<int>) {{}}\n{source}");
+    assert_totals(&source);
 }
 
 #[test]
