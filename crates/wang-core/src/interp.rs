@@ -3321,6 +3321,10 @@ impl<H: Host> Vm<H> {
                     format!("unknown variable `{}`", name),
                 ))
             }
+            ExprKind::Lambda { .. } => match self.resolution(expr.id) {
+                Res::FnRef { module, name } => Ok(Value::fn_ref(module, name)),
+                _ => Err(RuntimeError::new(module, expr.span, "unchecked lambda expression")),
+            },
             ExprKind::EnumVariant { value, .. } => Ok(Value::Int(*value)),
             ExprKind::Match { subject: source, .. } => {
                 let subject_type = self.expr_type(source.id);

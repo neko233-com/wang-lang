@@ -470,6 +470,12 @@ pub enum ExprKind {
         expr: Box<Expr>,
     },
     Await(Box<Expr>),
+    /// Expression lambda used in checked callbacks; an empty `param` is the
+    /// zero-argument form `() => expr`.
+    Lambda {
+        param: String,
+        body: Box<Expr>,
+    },
     Match {
         subject: Box<Expr>,
         arms: Vec<MatchArm>,
@@ -655,6 +661,7 @@ fn renumber_expr(expr: &mut Expr, next: &mut ExprId, observe: &mut impl FnMut(&E
         }
         ExprKind::Unary { expr, .. } => renumber_expr(expr, next, observe),
         ExprKind::Await(expr) => renumber_expr(expr, next, observe),
+        ExprKind::Lambda { body, .. } => renumber_expr(body, next, observe),
         ExprKind::Match { subject, arms } => {
             renumber_expr(subject, next, observe);
             for arm in arms {

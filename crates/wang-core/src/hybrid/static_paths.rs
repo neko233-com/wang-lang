@@ -257,6 +257,7 @@ fn visit_expr(expr: &Expr, visit_call: &mut impl FnMut(&Expr, &[Expr])) {
         ExprKind::Unary { expr, .. } | ExprKind::Await(expr) | ExprKind::Cast { expr, .. } => {
             visit_expr(expr, visit_call);
         }
+        ExprKind::Lambda { body, .. } => visit_expr(body, visit_call),
         ExprKind::Match { subject, arms } => {
             visit_expr(subject, visit_call);
             for arm in arms {

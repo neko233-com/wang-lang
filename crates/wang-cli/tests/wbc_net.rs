@@ -119,6 +119,7 @@ struct HttpOrigin {
     port: u16,
     stop: Arc<AtomicBool>,
     served: Arc<AtomicUsize>,
+    requests: Arc<std::sync::Mutex<Vec<String>>>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -129,8 +130,10 @@ impl HttpOrigin {
         let port = listener.local_addr().unwrap().port();
         let stop = Arc::new(AtomicBool::new(false));
         let served = Arc::new(AtomicUsize::new(0));
+        let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
         let thread_stop = Arc::clone(&stop);
         let thread_served = Arc::clone(&served);
+        let thread_requests = Arc::clone(&requests);
         let thread = std::thread::spawn(move || {
             let deadline = Instant::now() + Duration::from_secs(20);
             while !thread_stop.load(Ordering::SeqCst) && Instant::now() < deadline {
@@ -172,6 +175,9 @@ impl HttpOrigin {
                         }
                         let text = String::from_utf8_lossy(&raw);
                         let line = text.lines().next().unwrap_or("");
+                        if let Ok(mut log) = thread_requests.lock() {
+                            log.push(line.to_string());
+                        }
                         let (status, body) = if line.starts_with("GET /get ") {
                             ("200 OK", "GETBODY")
                         } else if line.starts_with("POST /post ") && text.ends_with("hello") {
@@ -196,7 +202,7 @@ impl HttpOrigin {
                 }
             }
         });
-        Self { port, stop, served, thread: Some(thread) }
+        Self { port, stop, served, requests, thread: Some(thread) }
     }
 }
 
@@ -232,7 +238,11 @@ fn http_client_and_fetch_builtins_match_vm_and_wbc() {
     support::wbc_archive(&scratch.0, "main.wang", "http.wanglib");
     let wbc = cli(&scratch.0, &["run", "http.wanglib"]);
     assert!(wbc.status.success(), "{wbc:?}");
-    assert_eq!(wbc.stdout, expected);
+    assert_eq!(
+        wbc.stdout, expected,
+        "WBC HTTP requests observed: {:?}",
+        origin.requests.lock().map(|log| log.clone()).unwrap_or_default(),
+    );
     assert_eq!(origin.served.load(Ordering::SeqCst), 6);
 }
 

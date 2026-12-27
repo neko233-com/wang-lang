@@ -286,7 +286,8 @@ impl Scan {
                 for x in items { self.expression(p, x, false)?; }
             }
             ExprKind::Int(_) | ExprKind::WideInt(_) | ExprKind::Bool(_) | ExprKind::Float(_)
-            | ExprKind::Ident(_) | ExprKind::BytesLit(_) | ExprKind::EnumVariant { .. } => {}
+            | ExprKind::Ident(_) | ExprKind::BytesLit(_) | ExprKind::EnumVariant { .. }
+            | ExprKind::Lambda { .. } => {}
         }
         Ok(())
     }

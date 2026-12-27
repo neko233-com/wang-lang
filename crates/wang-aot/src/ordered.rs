@@ -290,6 +290,7 @@ impl<'a> Check<'a> {
                     self.ordinary(e)?;
                 }
             }
+            ExprKind::Lambda { .. } => {}
             ExprKind::Match { .. } => {
                 let plan = MatchPlan::checked(expr, &program.resolutions).ok_or(SOURCE)?;
                 self.ordinary(plan.subject)?;

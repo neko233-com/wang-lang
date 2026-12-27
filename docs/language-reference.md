@@ -910,11 +910,11 @@ let fallback = Option.OrElse(Option.None(), default_option); // fn default_optio
 - `Option.UnwrapOr(value, fallback)` 在 `Some` 时返回载荷（标量或 owned `string`/`bytes`），否则返回同型回退值；回退表达式按普通调用实参规则 eager 求值（先 receiver 后 fallback），不因 `Some` 跳过副作用；需要惰性回退时使用 `Option.OrElse`。
 - `Option.Map(value, callback)` 仅在 `Some` 时调用一个具名同步函数引用，把载荷映射为另一种受支持标量/`string`/`bytes` 并返回对应输出载荷的 `Option`；`None` 不调用回调。
 - `Option.AndThen(value, callback)` 仅在 `Some` 时调用一个具名函数引用，回调返回新的受支持 `Option`（标量或 owned），`None` 原样短路。
-- `Option.OrElse(value, callback)` 在 `Some` 时返回同布局可选值（owned 载荷复制到独立 box）；`None` 时才调用无参具名函数引用以产生同布局 `Option`。
-- `Option.Filter(value, callback)` 仅在 `Some` 时调用一个接收载荷、返回 `bool` 的具名函数引用；谓词为真保留原 `Some`（同一载荷），为假返回 `None`，输入为 `None` 时不调用回调。载荷可为标量或 owned `string`/`bytes`。
+- `Option.OrElse(value, callback)` 在 `Some` 时返回同布局可选值（owned 载荷复制到独立 box）；`None` 时才调用无参具名函数引用或无捕获匿名回调 `() => Option...` 以产生同布局 `Option`。
+- `Option.Filter(value, callback)` 仅在 `Some` 时调用一个接收载荷、返回 `bool` 的具名函数引用或单参数、无捕获的匿名谓词 `x => expr`；谓词为真保留原 `Some`（同一载荷），为假返回 `None`，输入为 `None` 时不调用回调。载荷可为标量或 owned `string`/`bytes`。
 - `Option.OkOr(value, error)` 把 `Some(payload)` 转为 `Result.Ok(payload)`、`None` 转为 `Result.Error(error)`；两实参按 receiver 后 error 的顺序各 eager 求值一次。支持标量/string/bytes Ok 与 Err 组合，至多一个 owned 臂（如 `Option<string>` → `Result<string, int32>`、`Option<int32>` + string 错误 → `Result<int32, string>`；两端均 owned、`Option<float64>` 等不支持组合仍拒绝）。
 
-回调只接受具名同步函数引用，不接受匿名闭包或动态函数值；载荷支持受支持的标量及 owned `string`/`bytes`，不接受列表/容器、引用、泛型或任务载荷。`Map`/`AndThen` 要求回调返回对应受支持的 `Option` 或载荷，`OrElse` 必须返回与输入相同的 `Option` 布局；字段、全局、容器、无注解类型擦除、异步/任务与 FFI 仍拒绝。组合子在 VM、WBC 与 native AOT 走同一份受检 IR；非法操作数、错误参数个数、非 `Option` 回调返回或布局不一致在检查期拒绝。见[组合子回归](../tests/OptionCombinators.test.wang)、[owned Option 回归](../tests/OptionOwnedPayloads.test.wang)与[检查期正反例](../crates/wang-core/tests/option_combinators.rs)。
+回调接受具名同步函数引用，或 `Option.Filter` 的单参数无捕获匿名谓词 `x => expr`，以及 `Option.OrElse` 的无参无捕获匿名回调 `() => expr`（匿名体不得引用外层局部，但可读模块全局；其他组合子与其他上下文拒绝匿名闭包，也不支持动态函数值）；载荷支持受支持的标量及 owned `string`/`bytes`，不接受列表/容器、引用、泛型或任务载荷。`Map`/`AndThen` 要求回调返回对应受支持的 `Option` 或载荷，`OrElse` 必须返回与输入相同的 `Option` 布局；字段、全局、容器、无注解类型擦除、异步/任务与 FFI 仍拒绝。组合子在 VM、WBC 与 native AOT 走同一份受检 IR；非法操作数、错误参数个数、非 `Option` 回调返回或布局不一致在检查期拒绝。见[组合子回归](../tests/OptionCombinators.test.wang)、[owned Option 回归](../tests/OptionOwnedPayloads.test.wang)与[检查期正反例](../crates/wang-core/tests/option_combinators.rs)。
 
 ### 7.9 可恢复的标量结果 `Result<Ok, Err>` [partial]
 
@@ -1401,14 +1401,16 @@ fn main() {
     Io.Println(evens);
     Io.Println(evens.Map(square));
     Io.Println(xs.Count(is_even));
+    let big = xs.Where(x => x > 2);
+    Io.Println(big);
 }
 ```
 
 边界：
 
-- 谓词是**命名函数引用**，不是匿名 lambda；`xs.Where(x => x > 0)` 当前不支持（闭包 `[planned]`）。
+- `Where` / `Any` / `All` / `Count(pred)` / `First(pred)` 的谓词可为**命名函数引用**或单参数、无捕获匿名谓词 `x => expr`；`Option.OrElse` 还接受无参无捕获匿名回调 `() => expr`。匿名回调在检查期合成私有同步函数（谓词 `expr` 必须为 `bool`，`OrElse` 必须返回同布局 `Option`），仅可读模块全局，不得引用外层局部/参数或捕获环境；非回调上下文（如 `let f = x => x > 0`、`Map` 或参数不匹配的 `xs.Any(() => true)`）报 `E_LAMBDA_CONTEXT`。闭包捕获与任意一等函数值仍为 `[planned]`。
 - 函数引用不可捕获局部变量，不能作为 `wang func` 的参数传递。
-- 原生路径将命名函数查询编译为循环，不提供任意函数值装箱。
+- 原生路径将命名函数查询与匿名谓词查询编译为循环，不提供任意函数值装箱。
 - 不可变局部别名保留命名函数来源，可直接调用或继续传递：`let f = isEven; f(4); xs.Where(f)`（VM、WBC、原生输出一致）。`var` 别名、重绑定或来源不明的值不获得调用资格；别名仍是编译期命名引用，不是匿名闭包、一等函数指针或可捕获环境。
 
 ## 18. 参考命令

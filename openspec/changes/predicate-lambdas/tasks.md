@@ -1,0 +1,5 @@
+- [x] AST/parser: `ExprKind::Lambda` (`x => expr` and `() => expr`), match-pattern lookahead guard, renumber/format/query walkers.
+- [x] Checker: synthetic predicate functions for list queries and `Option.Filter`, zero-arg callback for `Option.OrElse`, fixed-point pending drain, `E_LAMBDA_CONTEXT` registration and context rejection.
+- [x] VM/WBC/AOT lowering reuse named function references and exhaustive traversal arms.
+- [x] Add `tests/PredicateLambdas.test.wang` and `crates/wang-cli/tests/wbc_predicate_lambdas.rs` positive/rejection coverage.
+- [x] Sync docs/language-reference, CHANGELOG, docs/change-records and run fast-check + capability-doc check.

@@ -49,6 +49,9 @@ struct Parser {
     script_return: bool,
     // Only a control header borrows these statement delimiters for recovery.
     condition_header: Option<&'static str>,
+    // Match patterns parse through parse_unary; `ident =>` there is the arm
+    // arrow, not a lambda expression.
+    allow_lambda: bool,
 }
 
 impl Parser {
@@ -65,6 +68,7 @@ impl Parser {
             script_body: false,
             script_return: false,
             condition_header: None,
+            allow_lambda: true,
         }
     }
 
@@ -1378,6 +1382,56 @@ impl Parser {
 
     fn parse_unary(&mut self) -> Expr {
         let start = self.peek_span();
+        let lambda = if self.allow_lambda {
+            if let (
+                Some(crate::lexer::Token { kind: TokenKind::Ident(param), span: param_span, .. }),
+                Some(crate::lexer::Token { kind: TokenKind::Eq, span: eq_span, .. }),
+                Some(crate::lexer::Token { kind: TokenKind::Gt, span: gt_span, .. }),
+            ) = (
+                self.tokens.get(self.pos),
+                self.tokens.get(self.pos + 1),
+                self.tokens.get(self.pos + 2),
+            ) {
+                if eq_span.end == gt_span.start {
+                    Some((param.clone(), *param_span, 3))
+                } else {
+                    None
+                }
+            } else if let (
+                Some(crate::lexer::Token { kind: TokenKind::LParen, span: lp_span, .. }),
+                Some(crate::lexer::Token { kind: TokenKind::RParen, span: rp_span, .. }),
+                Some(crate::lexer::Token { kind: TokenKind::Eq, span: eq_span, .. }),
+                Some(crate::lexer::Token { kind: TokenKind::Gt, span: gt_span, .. }),
+            ) = (
+                self.tokens.get(self.pos),
+                self.tokens.get(self.pos + 1),
+                self.tokens.get(self.pos + 2),
+                self.tokens.get(self.pos + 3),
+            ) {
+                if eq_span.end == gt_span.start {
+                    Some((String::new(), *lp_span, 4))
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        if let Some((param, span_start, advance)) = lambda {
+            for _ in 0..advance {
+                self.advance();
+            }
+            let body = self.parse_expression();
+            let span = span_start.join(body.span);
+            let id = self.parent_id(span, [&body]);
+            return Expr {
+                id,
+                kind: ExprKind::Lambda { param, body: Box::new(body) },
+                span,
+            };
+        }
         if self.eat(&TokenKind::Await).is_some() {
             let expr = self.nested(Self::parse_unary);
             let span = start.join(expr.span);
@@ -1454,7 +1508,10 @@ impl Parser {
             return MatchPattern::Sequence { items, rest };
         }
         // Keep a signed constant intact for checking against narrow types.
+        let prior_allow_lambda = self.allow_lambda;
+        self.allow_lambda = false;
         let mut value = self.parse_unary();
+        self.allow_lambda = prior_allow_lambda;
         if let ExprKind::Call { callee, args } = &value.kind {
             if let ExprKind::Field { base, name } = &callee.kind {
                 if let ExprKind::Ident(owner) = &base.kind {

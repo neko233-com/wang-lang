@@ -267,7 +267,7 @@ impl Scan<'_> {
             ExprKind::Str(parts) => parts.iter().all(|part| match part {
                 StrSeg::Text(_) => true, StrSeg::Expr(value) => self.expr(value, next),
             }),
-            ExprKind::Await(_) | ExprKind::Match { .. } => false,
+            ExprKind::Await(_) | ExprKind::Match { .. } | ExprKind::Lambda { .. } => false,
             ExprKind::Int(_) | ExprKind::WideInt(_) | ExprKind::Float(_) | ExprKind::Bool(_)
             | ExprKind::BytesLit(_) | ExprKind::EnumVariant { .. } => true,
         }

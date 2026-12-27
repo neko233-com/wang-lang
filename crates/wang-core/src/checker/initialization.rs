@@ -936,7 +936,8 @@ impl<'a, 'm> Scan<'a, 'm> {
             | ExprKind::Bool(_)
             | ExprKind::BytesLit(_)
             | ExprKind::Ident(_)
-            | ExprKind::EnumVariant { .. } => {}
+            | ExprKind::EnumVariant { .. }
+            | ExprKind::Lambda { .. } => {}
             ExprKind::Str(parts) => {
                 for part in parts {
                     if let StrSeg::Expr(expr) = part {

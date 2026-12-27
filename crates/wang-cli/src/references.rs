@@ -531,6 +531,17 @@ fn walk_expr(
                 });
             }
         }
+        ExprKind::Lambda { param, body } => {
+            if param == symbol && !param.is_empty() {
+                declarations.push(Site {
+                    role: "binding".into(),
+                    name: param.clone(),
+                    span: ref_name_span(source, expr.span, param),
+                });
+            } else {
+                walk_expr(body, source, symbol, declarations, references);
+            }
+        }
         ExprKind::Unary { expr, .. } => walk_expr(expr, source, symbol, declarations, references),
         ExprKind::Await(expr) => walk_expr(expr, source, symbol, declarations, references),
         ExprKind::Match { subject, arms } => {
@@ -1024,6 +1035,11 @@ fn walk_project_expr(
                     resolved: local,
                     ambiguous,
                 });
+            }
+        }
+        ExprKind::Lambda { param, body } => {
+            if param.is_empty() || param != symbol {
+                walk_project_expr(body, file, module, aliases, def_keys, by_name, symbol, references);
             }
         }
         ExprKind::Unary { expr, .. } => walk_project_expr(expr, file, module, aliases, def_keys, by_name, symbol, references),

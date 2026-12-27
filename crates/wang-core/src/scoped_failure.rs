@@ -415,6 +415,9 @@ impl Scan<'_> {
             | ExprKind::BytesLit(_)
             | ExprKind::Ident(_)
             | ExprKind::EnumVariant { .. } => {}
+            ExprKind::Lambda { .. } => {
+                return Err("anonymous lambda is outside the checked synchronous closure".into())
+            }
         }
         Ok(())
     }

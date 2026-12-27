@@ -988,6 +988,8 @@ fn check_profile(
         ordinary_nominal_bounds: profile == ExecutorProfile::Ordinary || stock_ordinary_branch,
         typed_tasks: Default::default(),
         allow_result_fn_ref: 0,
+        lambda_counter: 0,
+        pending_lambdas: Vec::new(),
         modules,
         entry,
         types: vec![Type::Void; total],
@@ -1330,6 +1332,8 @@ struct Checker {
     class_specialization: generic_class::ClassSpecialization,
     checking_channel_payload: bool,
     allow_result_fn_ref: usize,
+    lambda_counter: usize,
+    pending_lambdas: Vec<String>,
 }
 
 impl Checker {
@@ -2363,9 +2367,23 @@ impl Checker {
         }
         // Each concrete identity is queued only once. Rechecking may discover
         // its proven downstream clone, while the shared budget bounds the queue.
-        while let Some(key) = self.scalar_specialization.pending.pop_front() {
-            let instance = self.functions[&key].clone();
-            self.check_function_body(&instance, watch.as_deref_mut());
+        // Lambdas can instantiate specializations and vice versa, so drain both
+        // queues to a fixed point.
+        loop {
+            let mut progressed = false;
+            while let Some(key) = self.scalar_specialization.pending.pop_front() {
+                let instance = self.functions[&key].clone();
+                self.check_function_body(&instance, watch.as_deref_mut());
+                progressed = true;
+            }
+            while let Some(key) = self.pending_lambdas.pop() {
+                let lambda = self.functions[&key].clone();
+                self.check_function_body(&lambda, watch.as_deref_mut());
+                progressed = true;
+            }
+            if !progressed {
+                break;
+            }
         }
         if let (Some(session), Some(start)) = (watch, start) {
             session.stats.elapsed_us = start.elapsed().as_micros().min(u64::MAX as u128) as u64;
@@ -3611,6 +3629,12 @@ impl Checker {
     fn check_expr_inner(&mut self, e: &Expr, expected: Option<&Type>, context: ExprContext) -> Type {
         let module = self.current_module;
         match &e.kind {
+            ExprKind::Lambda { .. } => {
+                self.error_code(module, e.span, "E_LAMBDA_CONTEXT",
+                    "anonymous lambda is only supported as a predicate callback in Where/Any/All/Count/First or Option.Filter, or a zero-argument callback in Option.OrElse; captures are not supported");
+                self.set_type(e.id, Type::Error);
+                Type::Error
+            }
             ExprKind::Int(v) => Type::LitInt(*v),
             ExprKind::WideInt(_) if matches!(expected, Some(Type::UInt(UIntTy::U64))) => {
                 Type::UInt(UIntTy::U64)
@@ -5578,6 +5602,79 @@ impl Checker {
         Some(ret)
     }
 
+    /// Synthesize a module-level synchronous helper from a checked lambda.
+    /// `param_types` is empty for `() => expr` and one type for `x => expr`.
+    fn make_lambda(&mut self, expr: &Expr, param_types: Vec<Type>, ret: Type) -> Option<Type> {
+        let ExprKind::Lambda { param, body } = &expr.kind else { return None };
+        let module = self.current_module;
+        let arity_ok = match param_types.len() {
+            0 => param.is_empty(),
+            1 => !param.is_empty(),
+            _ => false,
+        };
+        if !arity_ok {
+            self.error_code(module, expr.span, "E_LAMBDA_CONTEXT",
+                "lambda parameter list does not match this callback position (use x => expr or () => expr as required)");
+            return None;
+        }
+        let params: Vec<(String, Type)> = if param_types.is_empty() {
+            Vec::new()
+        } else {
+            vec![(param.clone(), param_types[0].clone())]
+        };
+        let name = loop {
+            let candidate = format!("$wang-lambda${}", self.lambda_counter);
+            self.lambda_counter += 1;
+            if !self.functions.contains_key(&format!("m{module}::{candidate}")) {
+                break candidate;
+            }
+        };
+        let key = format!("m{module}::{name}");
+        let lambda = FnDef {
+            key: key.clone(),
+            module,
+            name: name.clone(),
+            type_params: Vec::new(),
+            params,
+            take_params: Default::default(),
+            mutable_params: Default::default(),
+            generic_instance: None,
+            ret: ret.clone(),
+            body: Some(Block {
+                stmts: vec![Stmt::Return {
+                    value: Some((**body).clone()),
+                    span: body.span,
+                }],
+                span: expr.span,
+            }),
+            statements: Default::default(),
+            annotations: Vec::new(),
+            span: expr.span,
+            is_pub: false,
+            is_extern: false,
+            is_async: false,
+            dll: None,
+        };
+        self.functions.insert(key.clone(), lambda);
+        self.pending_lambdas.push(key);
+        self.set_res(expr.id, Res::FnRef { module, name });
+        let ty = Type::Fn(param_types, Box::new(ret));
+        self.set_type(expr.id, ty.clone());
+        Some(ty)
+    }
+
+    fn make_predicate_lambda(&mut self, expr: &Expr, param_ty: &Type) -> Option<Type> {
+        self.make_lambda(expr, vec![param_ty.clone()], Type::Bool)
+    }
+
+    fn check_predicate_arg(&mut self, arg: &Expr, inner: &Type) -> Type {
+        if matches!(&arg.kind, ExprKind::Lambda { .. }) {
+            self.make_predicate_lambda(arg, inner).unwrap_or(Type::Error)
+        } else {
+            self.check_expr(arg, None)
+        }
+    }
+
     fn check_linq_method(
         &mut self,
         recv: &Type,
@@ -5612,7 +5709,7 @@ impl Checker {
                     set_method(self);
                     return Type::Bool;
                 }
-                let actual = self.check_expr(&args[0], None);
+                let actual = self.check_predicate_arg(&args[0], inner);
                 if !actual.is_error() {
                     let ok = match &actual {
                         Type::Fn(params, ret) => {
@@ -5678,7 +5775,7 @@ impl Checker {
                     self.error(module, span, "method `count` expects 0 or 1 argument");
                 }
                 if let Some(arg) = args.first() {
-                    let actual = self.check_expr(arg, None);
+                    let actual = self.check_predicate_arg(arg, inner);
                     if !actual.is_error() {
                         let ok = match &actual {
                             Type::Fn(params, ret) => {
@@ -5708,7 +5805,7 @@ impl Checker {
                     self.error(module, span, "method `first` expects 0 or 1 argument");
                 }
                 if let Some(arg) = args.first() {
-                    let actual = self.check_expr(arg, None);
+                    let actual = self.check_predicate_arg(arg, inner);
                     if !actual.is_error() {
                         let ok = match &actual {
                             Type::Fn(params, ret) => {
@@ -7525,7 +7622,19 @@ impl Checker {
                             return Some(Type::Error);
                         };
                         self.allow_result_fn_ref += 1;
-                        let ct = self.check_expr(callback, None);
+                        let ct = if name == "Option.Filter"
+                            && matches!(&callback.kind, ExprKind::Lambda { .. })
+                        {
+                            self.make_predicate_lambda(callback, &payload.ty()).unwrap_or(Type::Error)
+                        } else if name == "Option.OrElse"
+                            && matches!(&callback.kind,
+                                ExprKind::Lambda { param, .. } if param.is_empty())
+                        {
+                            self.make_lambda(callback, Vec::new(), Type::InlineSum(input))
+                                .unwrap_or(Type::Error)
+                        } else {
+                            self.check_expr(callback, None)
+                        };
                         self.allow_result_fn_ref -= 1;
                         let Type::Fn(cparams, cret) = ct.clone() else {
                             self.error(module, callback.span, format!(

@@ -480,6 +480,11 @@ fn serialize_expr(expr: &Expr) -> Value {
             "expr": serialize_expr(expr),
         }),
         ExprKind::Await(expr) => json!({ "kind": "await", "expr": serialize_expr(expr) }),
+        ExprKind::Lambda { param, body } => json!({
+            "kind": "lambda",
+            "param": param,
+            "body": serialize_expr(body),
+        }),
         ExprKind::Match { subject, arms } => {
             let arms: Vec<Value> = arms
                 .iter()

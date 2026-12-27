@@ -442,7 +442,8 @@ impl Analysis<'_> {
             | ExprKind::Float(_)
             | ExprKind::Bool(_)
             | ExprKind::BytesLit(_)
-            | ExprKind::EnumVariant { .. } => {}
+            | ExprKind::EnumVariant { .. }
+            | ExprKind::Lambda { .. } => {}
             ExprKind::Str(segments) => {
                 for seg in segments {
                     if let StrSeg::Expr(inner) = seg {

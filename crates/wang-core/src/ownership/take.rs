@@ -780,7 +780,8 @@ impl Proof<'_> {
             | ExprKind::Float(_)
             | ExprKind::Bool(_)
             | ExprKind::BytesLit(_)
-            | ExprKind::EnumVariant { .. } => {}
+            | ExprKind::EnumVariant { .. }
+            | ExprKind::Lambda { .. } => {}
         }
     }
 }
