@@ -11,6 +11,7 @@
 - Kiri Stable 在 `9c17f21f` 通过：VM 串行/并行 `56878 passed, 2 skipped, 0 failed`；native `56878 passed, 0 failed, 0 unsupported`；`matched: true`（证据 `build/local-ci/kiri/9c17f21fb00745c8672bd9e3549f8a83bf6f335f/.../result.json`），但后续又有新功能，最终候选需重新跑全部门禁。
 
 ### Fixed
+- `AssertEq(a < b, c > (d))` 中的逗号会分开两个比较。多个普通名字用作显式类型实参时，请把左尖括号紧贴函数名。回调里的裸函数调用也与普通代码一致，同名标量不会挡住函数调用。
 - WBC 的 `Random.Int`、`Random.Float`、`Math.Random` 改用所属实例的随机流。不同房间互不干扰，热更失败不会消耗旧代的随机数。旧版 WBC 的隐式序列会改变。需要重放时请在[宿主](docs/embedding.md)保存非零种子和调用顺序。
 - 修复 WBC 的整数转换与提升、浮点 NaN 位型和 `while` 条件中的类与接口方法调用。34 个内置包的 350 个直接用例已分别通过 VM、原生和 WBC [逐包验证](docs/builtin-package-audit.md)。
 - 修复显式泛型调用误读比较条件的问题。包含 `a < b && b > (limit)` 的代码和 ByteMsg233、JsonWire 等内置库恢复正常解析，无需改写条件。

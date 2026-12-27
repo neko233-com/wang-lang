@@ -839,6 +839,10 @@ The parser MUST accept explicit type arguments on function and method calls. Onl
 - **WHEN** parsing `a < b && b > (id<int32>(a))`
 - **THEN** both comparisons remain binary operators and only `id` has a type application.
 
+#### Scenario: Independent comparisons in argument and array lists
+- **WHEN** a list contains `a < b, c > (d)`
+- **THEN** the comma separates two comparisons. In ambiguous multi-argument applications the opening angle bracket MUST touch the callee, as in `pair<int32, bool>(a, true)`.
+
 ### Requirement: Indexed sequence traversal
 Wang MUST accept `for value in sequence` and `for index, value in sequence` for List, Array and ReadOnlyList. Evaluate the sequence once, fix its length at entry, read elements in order and bind an optional immutable zero-based index and the immutable current element. Preserve body-local shadowing, cleanup and control flow across VM, WBC and native AOT.
 

@@ -65,7 +65,7 @@ fn lambda_calls_match_vm_native_and_wbc() {
     assert_eq!(wbc.stdout, vm.stdout);
     let native = cli(&scratch.0, &["test", "main.wang", "--strict", "--native"]);
     assert!(native.status.success(), "{native:?}");
-    assert!(String::from_utf8_lossy(&native.stdout).contains("3 passed"));
+    assert!(String::from_utf8_lossy(&native.stdout).contains("4 passed"));
 }
 
 #[test]
@@ -96,11 +96,28 @@ fn main() {
     let private = cli(&scratch.0, &["check", "main.wang"]);
     assert!(!private.status.success(), "{private:?}");
     assert!(String::from_utf8_lossy(&private.stderr).contains("is private"), "{private:?}");
+    let shadowed = source.replace("let n = 10;", "let n = 10; let scoring = 1;");
+    fs::write(scratch.0.join("main.wang"), shadowed).unwrap();
+    let captured = cli(&scratch.0, &["check", "main.wang"]);
+    assert!(!captured.status.success(), "{captured:?}");
+    assert!(String::from_utf8_lossy(&captured.stderr).contains("E_LAMBDA_CONTEXT"), "{captured:?}");
 }
 
 #[test]
 fn lambda_map_rejections_keep_inference_boundary() {
     let cases = [
+        (
+            "fn Next(n: int32) -> int32 { return n + 1; } fn main() { let Next = 8; let xs: List<int32> = [1]; let ys = xs.Map(x => Next(Next)); }",
+            "E_LAMBDA_CONTEXT",
+        ),
+        (
+            "fn Copy(n: int32) -> int32 { return n; } fn Next(n: int32) -> int32 { return n + 1; } fn main() { let Next = Copy; let xs: List<int32> = [1]; let ys = xs.Map(x => Next(x)); }",
+            "E_LAMBDA_CONTEXT",
+        ),
+        (
+            "fn Copy(n: int32) -> int32 { return n; } fn Next(n: int32) -> int32 { return n + 1; } fn main() { var Next = Copy; let xs: List<int32> = [1]; Assert(xs.Any(x => Next(x) > 0)); }",
+            "E_LAMBDA_CONTEXT",
+        ),
         (
             "var bonus: int32 = 1; fn main() { let bonus = 7; let xs: List<int32> = [1]; Assert(xs.Any(x => x == bonus)); }",
             "E_LAMBDA_CONTEXT",

@@ -1684,9 +1684,19 @@ impl Parser {
             Some(TokenKind::Ident(_) | TokenKind::LBracket | TokenKind::Gt) => {}
             _ => return None,
         }
+        let attached = self.prev_span().end == self.peek_span().start;
         let diagnostics = self.diagnostics.len();
         let args = self.parse_type_arguments();
-        if self.at(&TokenKind::LParen) && (self.diagnostics.len() == diagnostics || args.is_empty()) {
+        // "a < b, c > (d)" is two expressions. Keep spaced specializations
+        // with explicit built-in types, and use adjacency to disambiguate
+        // lists of otherwise ordinary names without consulting local scopes.
+        let comparison_list = !attached && args.len() > 1 && args.iter().all(|arg| {
+            matches!(&arg.kind, TypeRefKind::Named { name, args, .. }
+                if args.is_empty() && crate::types::Type::from_name(name).is_none())
+        });
+        if !comparison_list && self.at(&TokenKind::LParen)
+            && (self.diagnostics.len() == diagnostics || args.is_empty())
+        {
             return Some(args);
         }
         if !self.depth_error() {

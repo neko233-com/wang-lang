@@ -43,6 +43,8 @@
 
 ### 4.1 `1.0.5`（2026-12-26，补丁候选）
 
+- 2026-12-27 · 参数和数组中的两个比较曾被识别成一次泛型调用，现已消歧。内建实参允许原有空格，歧义的多名字泛型写作 `f<A,B>(...)`。裸函数调用忽略同名普通标量，值读取及函数别名仍拒绝捕获。`cargo test -p wang-cli --test explicit_type_arguments --test wbc_examples_corpus` 7/7，回调三组 8/8，`LambdaCalls.test.wang` VM/native 各 4/4。
+
 - 2026-12-27 · WBC 随机状态从进程共享改为实例持有。种子 2 的首个抽样修复前为 VM 11、WBC 35。跨实例、跨挂起、拒绝签名提交及初始化回滚见[53 项定向验证](../openspec/changes/isolate-wbc-random-streams/tasks.md)。旧 WBC 随机序列改变，重放用 `Vm::with_random_seed` 或 `HybridRegistry::with_random_seed` 和相同调用次序。原生进程仅验证区间语义。未修改 WyABI 或 WBC 文件格式。
 - 2026-12-27 · [34 包审计](builtin-package-audit.md)修复显式整数转换、窄位折叠再提升、binary64 NaN 规范化和循环条件方法调用。无需修改 Wang 代码，未完整降低时仍拒绝构建。`cargo test -p wang-core --test wbc_builtin_suites -- --nocapture` 逐例执行，三后端各 350 项，额外 `WbcNumericGuards.test.wang` 3 项、`scalar_register_vm` 21 项、`ir::register::tests` 10 项通过。逐包门禁不替代整个目录的补充套件。
 

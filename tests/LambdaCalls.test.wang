@@ -18,6 +18,26 @@ fn Reward(value: int32) -> Result<int32, int32> {
     return Result.Ok(DoubleScore(value));
 }
 
+fn Next(value: int32) -> int32 {
+    return value + 1;
+}
+
+@Test
+fn bare_calls_do_not_read_same_named_scalar_bindings() {
+    let Next = 17;
+    let ParseI32 = 18;
+    let xs: List<int32> = [2, 3];
+    let digits: List<string> = ["42"];
+    let advanced = xs.Map(x => Next(x));
+    let repeated = xs.Map(Next => Next(Next));
+    let parsed = digits.Map(s => ParseI32(s));
+    AssertEq(advanced[0], Next(2));
+    AssertEq(repeated[1], 4);
+    AssertEq(parsed[0], 42);
+    Assert(xs.Any(x => Next(x) == 4));
+    AssertEq(Next + ParseI32, 35);
+}
+
 @Test
 fn project_players() {
     let players: List<Player> = [new Player { hp: 10, armor: 3 }, new Player { hp: 5, armor: 2 }];
@@ -81,6 +101,7 @@ fn project_outcomes() {
 }
 
 fn main() {
+    bare_calls_do_not_read_same_named_scalar_bindings();
     project_players();
     project_messages();
     project_outcomes();

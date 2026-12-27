@@ -20,6 +20,13 @@ fn explicit_type_arguments_instantiate_scalar_generics() {
     Assert(end > (start));
     Assert(start < identity<int32>(end));
     Assert(identity<int32>(start) < end);
+    let left = 7;
+    let right = 4;
+    AssertEq(start < end, left > (right));
+    let conditions = [start < end, left > (right + 1)];
+    Assert(conditions[0] && conditions[1]);
+    AssertEq(identity <int32> (left), 7);
+    AssertEq(pair <int32, bool> (left, true), 7);
     AssertEq(identity<int32>(7), 7);
     AssertEq(identity<int64>(9000000000), 9000000000);
     AssertEq(identity<bool>(true), true);

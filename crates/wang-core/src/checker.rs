@@ -5855,8 +5855,21 @@ impl Checker {
             ExprKind::Binary { left, right, .. } | ExprKind::Range { start: left, end: right }
             | ExprKind::Index { base: left, index: right } =>
                 self.lambda_capture(left, bound).or_else(|| self.lambda_capture(right, bound)),
-            ExprKind::Call { callee, args } => self.lambda_capture(callee, bound)
-                .or_else(|| args.iter().find_map(|arg| self.lambda_capture(arg, bound))),
+            ExprKind::Call { callee, args } => {
+                // Like check_call, a bare call looks up a module function or
+                // builtin even when a scalar has the same name. Function
+                // values and restricted packed bindings must stay lexical.
+                let target = match &callee.kind {
+                    ExprKind::TypeApply { callee, .. } => callee,
+                    _ => callee,
+                };
+                let captured = match &target.kind {
+                    ExprKind::Ident(name) if !self.lookup_local(name).is_some_and(|local|
+                        matches!(local.ty, Type::Fn(..)) || local.packed.is_some()) => None,
+                    _ => self.lambda_capture(target, bound),
+                };
+                captured.or_else(|| args.iter().find_map(|arg| self.lambda_capture(arg, bound)))
+            }
             ExprKind::Str(segments) => segments.iter().find_map(|seg| match seg {
                 StrSeg::Expr(expr) => self.lambda_capture(expr, bound),
                 StrSeg::Text(_) => None,
@@ -5960,7 +5973,6 @@ impl Checker {
             }
             ExprKind::Call { callee, args } => {
                 if let ExprKind::Ident(name) = &callee.kind {
-                    if name == param { return None; }
                     let key = format!("m{module}::{name}");
                     if self.functions.contains_key(&key) {
                         return self.lambda_call_result(&key);
