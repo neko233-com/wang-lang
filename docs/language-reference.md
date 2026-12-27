@@ -1335,7 +1335,7 @@ error: `await` is only allowed inside an `async fn`
 | 泛型容器 List/Map/Set/Queue | `[implemented]` | `types.rs` + `builtins.rs` |
 | 用户自定义泛型 | `[partial]` | 返回自身类型参数的普通自由函数以限定槽推断具体实例；一至两个参数各自对应一个只读字段的泛型类按构造实参实例化；不支持的类用法直接拒绝。其余普通函数签名仍有擦除。`@Specialize` 支持受限自由函数、具体类方法和已证明转发；普通同步自由函数支持单接口与多接口联合 `T: A + B` 约束特化。其余通用约束与通用实例化未完成。 |
 | 内存管理 | `[partial]` | 现状为 `Rc<RefCell<..>>` 引用计数即时回收，无收集器；环引用为设计内泄漏；目标值类型 + 所有权/借用 + 显式堆/arena，见 §15 |
-| LSP / 语法服务器 | `[planned]` | 暂无 |
+| LSP / 语法服务器 | `[partial]` | `wang lsp` 单文档 stdio LSP：full sync、解析/词法诊断发布、definition、references、局部 rename、hover、documentSymbol、formatting；UTF-16 位置校验；跨文件/项目语义、补全与检查器实时类型诊断仍 `[planned]` |
 
 ## 17. 扩展方法与集合查询
 

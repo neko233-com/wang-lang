@@ -66,6 +66,7 @@ mod schema_diff;
 mod update;
 mod retention;
 mod script;
+mod lsp;
 mod workspace_output;
 #[cfg(all(windows, target_arch = "x86_64", target_env = "msvc"))]
 mod workspace_affected;
@@ -307,6 +308,8 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Run the single-document stdio Language Server Protocol server.
+    Lsp,
     /// Inspect a symbol in a stdin buffer at a zero-based UTF-16 offset.
     Editor {
         #[arg(long)]
@@ -790,6 +793,7 @@ fn main() {
         }
         Command::Ir(input) => return inspect::query(input, inspect::View::Ir),
         Command::Capabilities { json } => return inspect::capabilities(json),
+        Command::Lsp => lsp::run(),
         Command::Editor { offset, rename } => (|| -> Result<(), String> {
             let text = std::io::read_to_string(std::io::stdin()).map_err(|e| e.to_string())?;
             let index = wang_core::editor::Index::new(&text)?;

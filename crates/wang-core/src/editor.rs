@@ -21,6 +21,13 @@ pub struct Symbol {
     match_payload: bool,
 }
 
+impl Symbol {
+    /// Optional source-level type/declaration hint for editor hover/detail.
+    pub fn detail(&self) -> Option<&str> {
+        self.ty.as_deref()
+    }
+}
+
 #[derive(Default, Serialize)]
 pub struct Index {
     pub symbols: Vec<Symbol>,

@@ -1,0 +1,4 @@
+- [x] Add stdio LSP framing and lifecycle methods.
+- [x] Publish parser/lexer diagnostics with UTF-16 ranges.
+- [x] Implement definition/references/local rename/hover/documentSymbol/formatting.
+- [x] Add stdio integration test and docs/changelog records.

@@ -13,6 +13,7 @@ Wang CLI 默认输出面向人类可读；给 Agent/CI 的操作使用单份带 
 | 符号与 CFG | `wang symbols PATH --json` / `wang stable-symbols PATH --json` / `wang ir PATH --json` | `wang-symbols/1` / `wang-stable-symbols/1` / `wang-ir/1`；`stable-symbols` 同时返回 `symbols`（`wsym1:`）、`schemas`（`wsch1:`）与字段（`wfld1:`），内部编号不是持久身份 |
 | 诊断解释 | `wang explain CODE` | 注册码的严重度、摘要、修复建议；未注册码明确报告 |
 | 单文档符号查询 | stdin + `wang editor --offset N [--rename NAME]` | UTF-16 偏移；只验证候选名，不写文件 |
+| 编辑器 LSP | `wang lsp`（stdio JSON-RPC） | 单文档全量同步：initialize/shutdown/exit、didOpen/didChange/didClose、发布解析器诊断、definition、references、rename（局部）、hover、documentSymbol、formatting；不跨文件，不写源码 |
 | 语义重命名计划 | `wang refactor find-usages ...`、`rename ...`、`rename-patch ... --multi-file` | `wang-refactor-*/1`；先校验快照摘要，只读计划/补丁，不写源码 |
 | 测试发现/结果 | `wang test PATH --list --json`、`wang test PATH --result-json` | 机器可读测试清单与执行结果 |
 | 性能/分析 | `wang pprof PATH --json`、`wang analysis PATH --json` | `wang-pprof/1` / `wang-analysis/1`（解释器范围） |
