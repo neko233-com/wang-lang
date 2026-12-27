@@ -3486,10 +3486,9 @@ impl<'a> AotCompiler<'a> {
                     return Err("AOT cannot bind a void value".to_string());
                 };
                 let value = self.expr(builder, state, init)?;
-                let value = if let Some(op) = drop_op(&ty) {
-                    let owned = self.own_result(builder, init, value, op)?;
-                    state.drops.push(Cleanup::Fixed(owned, op));
-                    owned
+                let release = drop_op(&ty);
+                let value = if let Some(op) = release {
+                    self.own_result(builder, init, value, op)?
                 } else { value };
                 // Resolve an alias before installing the new lexical binding.
                 let origin = state.integer_binding(self.program, init, &ty, value);
@@ -3503,6 +3502,11 @@ impl<'a> AotCompiler<'a> {
                 let var = state.bind_typed(builder, name, ct, ty.clone());
                 let stored = self.coerce(builder, value, ct);
                 builder.def_var(var, stored);
+                if let Some(op) = release {
+                    // Assignment releases the displaced owner immediately.
+                    // Each exit must retire the value reaching that edge.
+                    state.drops.push(Cleanup::LocalOwner { variable: var, op });
+                }
                 if let Some(kind) = container_kind {
                     state.tracked_containers.insert(var.as_u32(), kind);
                     state.drops.push(Cleanup::OwnedContainer { variable: var, kind });
@@ -5582,6 +5586,15 @@ impl<'a> AotCompiler<'a> {
                         let payload = if let Some(arg) = args.first() {
                             Some(self.ownership_payload(builder, state, arg)?)
                         } else { None };
+                        // VM method dispatch owns its receiver while reading the
+                        // count. Retain a borrowed strong receiver, or consume
+                        // an already-owned call result, then release it once.
+                        if op == 226 && matches!(ty, Type::Rc(_) | Type::Arc(_)) {
+                            let observed = self.own_result(builder, base, receiver, 222)?;
+                            let result = self.own(builder, op, observed, payload);
+                            self.own(builder, 222, observed, None);
+                            return Ok(result);
+                        }
                         let result = self.own(builder, op, receiver, payload);
                         if matches!(base.kind, ExprKind::Call { .. } | ExprKind::Match { .. }) {
                             self.own(builder, drop_op(&recv_ty).unwrap(), receiver, None);

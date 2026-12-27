@@ -12,7 +12,10 @@ pub(super) enum ContainerKind {
 
 #[derive(Clone, Copy)]
 pub(super) enum Cleanup {
+    /// An acquired temporary that cannot be reassigned.
     Fixed(Value, i64),
+    /// A lexical binding can hold different owners on different exit edges.
+    LocalOwner { variable: Variable, op: i64 },
     /// Previously evaluated, still-owned text while a later operand may fail.
     TemporaryText(Value),
     PackedList { owner: PackedPlace, handle: Value },
@@ -80,6 +83,10 @@ impl AotCompiler<'_> {
         for &entry in state.drops[start..].iter().rev() {
             match entry {
                 Cleanup::Fixed(value, op) => { self.own(builder, op, value, None); }
+                Cleanup::LocalOwner { variable, op } => {
+                    let current = builder.use_var(variable);
+                    self.own(builder, op, current, None);
+                }
                 Cleanup::LocalArena { handle, .. } => {
                     self.own(builder, local_arena::RELEASE, handle, None);
                 }

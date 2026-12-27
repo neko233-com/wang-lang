@@ -43,6 +43,8 @@
 
 ### 4.1 `1.0.5`（2026-12-27，补丁候选）
 
+- 2026-12-27 · [原生局部所有权](../openspec/changes/drop-current-aot-local-owner/tasks.md)。重赋值先取得新值再释放旧值，退出边读取当前 SSA 变量。强计数观察期间实际保留接收者。调用方式不变，旧代码若手工补 1 应删去修正。`AotCurrentOwner.test.wang` 三后端各 3 项、`native_case_tests::` 和 `local_strong::` 30 项、`f2_weak_local_upgrade` 与 `wbc_resumable_frames` 各 4 项通过。覆盖自赋值、分支、循环退出与弱引用失效。
+
 - 2026-12-27 · [桌面交付](../openspec/changes/verify-desktop-install-before-draft/tasks.md)。版本与标签须一致，六个资产缺一即失败。新增三平台候选激活、快照和回滚验证，发布后用同版安装脚本与 SHA256SUMS 复验。原站点的两个安装脚本与本地候选不同。两份 YAML 及 19 个命令块静态检查、macOS 隔离切换、坏摘要拒绝已通过，真实资产及工作流另行记账。用户调整后默认不做 iOS / Android 平台验证，保留目标约束及桌面矩阵。继承工作目录，批量输出摘要。
 
 - 2026-12-27 · 参数和数组中的两个比较曾被识别成一次泛型调用，现已消歧。内建实参允许原有空格，歧义的多名字泛型写作 `f<A,B>(...)`。裸函数调用忽略同名普通标量，值读取及函数别名仍拒绝捕获。`cargo test -p wang-cli --test explicit_type_arguments --test wbc_examples_corpus` 7/7，回调三组 8/8，`LambdaCalls.test.wang` VM/native 各 4/4。

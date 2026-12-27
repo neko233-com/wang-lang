@@ -244,6 +244,85 @@ fn direct_strong_observers_use_the_same_owners_on_success_and_checked_exit() {
 }
 
 #[test]
+fn reassigned_owners_release_the_live_slot_on_success_and_checked_failure() {
+    // Extra strong handles keep the weak case observable.
+    // Inspect both exits without executing a deliberately failing test image.
+    for (init, next, acquire, release) in [
+        ("Rc.New(11)", "Rc.New(12)", 220, 222),
+        ("Arc.New(11)", "Arc.New(12)", 220, 222),
+        ("first.Downgrade()", "second.Downgrade()", 223, 224),
+    ] {
+        let (body, imports) = lower(&format!(
+            r#"
+            @Test fn replace() {{
+                let first: Rc<int> = Rc.New(1);
+                let second: Rc<int> = Rc.New(2);
+                var current = {init};
+                current = {next};
+                Assert(false);
+            }}
+            "#
+        ));
+        let ops = |op| {
+            body.layout.blocks().flat_map(|b| body.layout.block_insts(b))
+                .filter(|&inst| ownership_op(&body, imports["wang_ownership"], inst) == Some(op))
+                .collect::<Vec<_>>()
+        };
+        let acquired = ops(acquire);
+        let previous = body.dfg.inst_results(acquired[acquired.len() - 2])[0];
+        let replacement = *acquired.last().unwrap();
+        let current = body.dfg.inst_results(replacement)[0];
+        let assert_drops = |block, expected| {
+            let drops = body.layout.block_insts(block)
+                .filter(|&inst| ownership_op(&body, imports["wang_ownership"], inst) == Some(release))
+                .map(|inst| body.dfg.resolve_aliases(body.dfg.inst_args(inst)[1]))
+                .filter(|&slot| slot == previous || slot == current)
+                .collect::<Vec<_>>();
+            assert_eq!(drops, [expected], "{init} -> {next} in {block}\n{body}");
+        };
+        // RHS failure cleans up the old local. Success retires that same
+        // value immediately after publishing the replacement.
+        let assignment = destinations(&body, body.layout.inst_block(replacement).unwrap());
+        assert_eq!(assignment.len(), 2);
+        for edge in assignment {
+            assert_drops(edge, previous);
+        }
+        let fail = body.layout.blocks().find(|&block| body.layout.block_insts(block)
+            .any(|inst| calls(&body, inst, imports["wang_fail"]))).unwrap();
+        let exits = destinations(&body, destinations(&body, fail)[0]);
+        assert_eq!(exits.len(), 2);
+        for exit in exits {
+            assert_drops(exit, current);
+        }
+    }
+}
+
+#[test]
+fn current_owner_regression_matches_source_and_wbc() {
+    let source = include_str!("../../../tests/AotCurrentOwner.test.wang");
+    let source = format!(
+        "{source}\nfn main() {{\n\
+         conditional_replacement_and_self_assignment_expire_on_return();\n\
+         current_owner_drops_on_continue_break_and_fallthrough();\n\
+         borrowed_receiver_lives_during_count_only();\n\
+         }}"
+    );
+    let build = crate::tests::in_memory_build(&source);
+    let mut vm = wang_core::Vm::new(wang_core::BufferHost::new());
+    vm.load(build.program.clone(), false).unwrap();
+    assert_eq!(vm.run().unwrap(), 0);
+    let (_, bytes, _) = wang_core::hybrid::build::build_wbc_executable(
+        &build, wang_core::wanglib::ArchiveTarget::Server,
+    ).unwrap();
+    let mut wbc = wang_core::Vm::new(wang_core::BufferHost::new());
+    wbc.load_hybrid_module(&bytes).unwrap();
+    let entry = wbc.hybrid_exports().into_iter()
+        .find(|name| name == "main" || name.ends_with(".main")).unwrap();
+    wbc.call_hybrid_export(&entry, &[]).unwrap();
+    assert_eq!(wbc.hybrid_handle_count(), 0);
+}
+
+#[test]
 fn failed_case_releases_only_the_initialized_owner() {
     let (body, imports) = lower(
         r#"

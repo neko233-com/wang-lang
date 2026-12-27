@@ -1,0 +1,63 @@
+fn observe_replacement(change: bool) -> Weak<int> {
+    let peer: Arc<int> = Arc.New(23);
+    var current: Arc<int> = Arc.New(7);
+    let before = current.Downgrade();
+    if (change) {
+        current = peer.Clone();
+        AssertEq(before.StrongCount(), 0);
+    }
+    current = current;
+    let witness = current.Downgrade();
+    {
+        let alias = current;
+        AssertEq(alias.Get(), current.Get());
+    }
+    return witness;
+}
+
+@Test
+fn conditional_replacement_and_self_assignment_expire_on_return() {
+    let changed = observe_replacement(true);
+    let unchanged = observe_replacement(false);
+    AssertEq(changed.StrongCount(), 0);
+    AssertEq(unchanged.StrongCount(), 0);
+    Assert(match (changed.Upgrade()) {
+        Option.None() => true,
+        Option.Some(_) => false,
+    });
+}
+
+@Test
+fn current_owner_drops_on_continue_break_and_fallthrough() {
+    let live = Rc.New(17);
+    let watch = live.Downgrade();
+    for i in 0..5 {
+        AssertEq(watch.StrongCount(), 1);
+        var item = Rc.New(i);
+        let old = item.Downgrade();
+        item = live;
+        AssertEq(old.StrongCount(), 0);
+        AssertEq(watch.StrongCount(), 2);
+        if (i == 0) { continue; }
+        if (i == 3) { break; }
+    }
+    AssertEq(watch.StrongCount(), 1);
+}
+
+@Test
+fn borrowed_receiver_lives_during_count_only() {
+    let owner = Arc.New(41);
+    let weak = owner.Downgrade();
+    AssertEq(owner.StrongCount(), 2);
+    AssertEq(weak.StrongCount(), 1);
+    {
+        let alias = owner;
+        AssertEq(alias.StrongCount(), 3);
+        AssertEq(weak.StrongCount(), 2);
+    }
+    AssertEq(weak.StrongCount(), 1);
+    let local = Rc.New(19);
+    AssertEq(local.StrongCount(), 2);
+    let watch = local.Downgrade();
+    AssertEq(watch.StrongCount(), 1);
+}
