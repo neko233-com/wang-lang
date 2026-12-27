@@ -4,7 +4,10 @@
 
 机器读取请使用 `wang changelog --json`（`wang-changelog/1`）。破坏性变化会明确标注迁移方式；未完成的计划项不会写成已发布能力。
 
-## 未发布
+## [1.0.6] - 2026-12-27
+
+### Release
+- Windows x64 Embed SDK 增加受保护的签名 WBC 接管。浏览器 Embed SDK 通过独立的 wasm32 暂存区传递 WBC 调用参数。两份 SDK 与 CLI 内置的 Web 运行时从同一源码提交构建。
 
 - macOS 原生运行时按线程复用常用的动态库导出地址，减少编辑器绘制期间重复访问系统加载器的开销。
 

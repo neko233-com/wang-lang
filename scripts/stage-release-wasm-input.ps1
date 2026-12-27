@@ -1,4 +1,4 @@
-#Requires -Version 7.7
+#Requires -Version 7.4
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$InputDirectory,
