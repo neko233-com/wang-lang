@@ -18,7 +18,8 @@ use crate::hybrid::abi::{
 };
 use crate::hybrid::bytecode::CodeUnit;
 use crate::hybrid::container::{
-    Lib2Error, Lib2Image, WbcSchemaFieldIdentity, WbcSchemaIdentity,
+    Lib2Error, Lib2Image, WbcSchemaDefaultEntry, WbcSchemaDefaultValue, WbcSchemaFieldIdentity,
+    WbcSchemaIdentity,
 };
 use crate::hybrid::image::{
     compute_struct_layout, layout_hash, CodeRef, ExportEntry, ExportKind, FieldDef,
@@ -393,10 +394,82 @@ fn logical_module_path(build: &Build, module: &crate::checker::CheckedModule) ->
     relative.to_string_lossy().replace('\\', "/")
 }
 
+fn annotation_literal_default(
+    ty: &Type,
+    literal: &crate::ast::AnnoValue,
+) -> Result<WbcSchemaDefaultValue, String> {
+    match (ty, literal) {
+        (Type::Bool, crate::ast::AnnoValue::Bool(value)) => {
+            Ok(WbcSchemaDefaultValue::Bool(*value))
+        }
+        (Type::Int(bits), crate::ast::AnnoValue::Int(value)) if bits.wrap(*value) == *value => {
+            Ok(WbcSchemaDefaultValue::Int(*value))
+        }
+        (Type::UInt(bits), crate::ast::AnnoValue::Int(value))
+            if *value >= 0 && (*value as u64) <= bits.max() =>
+        {
+            Ok(WbcSchemaDefaultValue::UInt(*value as u64))
+        }
+        (Type::Float(bits), crate::ast::AnnoValue::Float(_) | crate::ast::AnnoValue::Int(_)) => {
+            let value = match literal {
+                crate::ast::AnnoValue::Float(value) => *value,
+                crate::ast::AnnoValue::Int(value) => *value as f64,
+                _ => unreachable!(),
+            };
+            let value = if *bits == FloatTy::F32 {
+                (value as f32) as f64
+            } else {
+                value
+            };
+            if value.is_finite() {
+                Ok(WbcSchemaDefaultValue::Float(value))
+            } else {
+                Err(format!("@Default literal exceeds {ty}"))
+            }
+        }
+        (Type::Str, crate::ast::AnnoValue::Str(text)) => {
+            Ok(WbcSchemaDefaultValue::Str(text.clone()))
+        }
+        _ => Err(format!(
+            "@Default literal `{}` does not match field type {ty}",
+            literal.as_string()
+        )),
+    }
+}
+
+fn schema_field_default(
+    ty: &Type,
+    annotations: &[crate::ast::Annotation],
+) -> Result<WbcSchemaDefaultValue, String> {
+    let mut defaults = annotations
+        .iter()
+        .filter(|a| a.name == crate::ast::HOT_FIELD_DEFAULT_ANNOTATION);
+    let Some(anno) = defaults.next() else {
+        return Ok(match ty {
+            Type::Bool => WbcSchemaDefaultValue::Bool(false),
+            Type::Int(bits) => WbcSchemaDefaultValue::Int(bits.wrap(0)),
+            Type::UInt(bits) => WbcSchemaDefaultValue::UInt(bits.wrap(0)),
+            Type::Float(_) => WbcSchemaDefaultValue::Float(0.0),
+            Type::Str => WbcSchemaDefaultValue::Str(String::new()),
+            _ => WbcSchemaDefaultValue::Invalid(format!("no implicit default for {ty}")),
+        });
+    };
+    let literal = match anno.args.as_slice() {
+        [crate::ast::AnnoArg::Pos(value)] if defaults.next().is_none() => value,
+        [crate::ast::AnnoArg::Named(name, value)]
+            if name == "value" && defaults.next().is_none() =>
+        {
+            value
+        }
+        _ => return Err("expected one @Default literal matching the field type".into()),
+    };
+    annotation_literal_default(ty, literal)
+}
+
 /// Collect checked schema/field identities that have an author-declared
 /// package namespace. Builds without a readable manifest or stable_id simply
 /// omit persistent metadata; archive encoding never invents an identity.
-fn collect_wbc_schema_identities(build: &Build) -> Vec<WbcSchemaIdentity> {
+fn collect_wbc_schema_metadata(build: &Build) -> (Vec<WbcSchemaIdentity>, Vec<WbcSchemaDefaultEntry>) {
     let project = build.program.as_ref();
     let mut namespaces: HashMap<PathBuf, Option<String>> = HashMap::new();
     let mut defs: Vec<_> = project
@@ -406,6 +479,7 @@ fn collect_wbc_schema_identities(build: &Build) -> Vec<WbcSchemaIdentity> {
         .collect();
     defs.sort_by_key(|def| (def.module, def.span.start));
     let mut entries = Vec::new();
+    let mut defaults = Vec::new();
     for def in defs {
         let module = &project.modules[def.module];
         let namespace = namespaces
@@ -425,7 +499,7 @@ fn collect_wbc_schema_identities(build: &Build) -> Vec<WbcSchemaIdentity> {
         ] {
             let Ok(Some(schema)) = parsed else { continue };
             let schema_id = crate::stable_symbols::schema_identity_id(&namespace, kind, schema.id);
-            let fields = schema
+            let fields: Vec<_> = schema
                 .fields
                 .iter()
                 .map(|(id, field)| WbcSchemaFieldIdentity {
@@ -436,6 +510,30 @@ fn collect_wbc_schema_identities(build: &Build) -> Vec<WbcSchemaIdentity> {
                     wire: None,
                 })
                 .collect();
+            if kind == "hot" {
+                for (id, field) in &schema.fields {
+                    let Some((_, _, annotations)) = def
+                        .fields
+                        .iter()
+                        .find(|(name, _, _)| name == field.name)
+                    else {
+                        continue;
+                    };
+                    if !annotations
+                        .iter()
+                        .any(|a| a.name == crate::ast::HOT_FIELD_DEFAULT_ANNOTATION)
+                    {
+                        continue;
+                    }
+                    let value = schema_field_default(field.ty, annotations)
+                        .unwrap_or_else(WbcSchemaDefaultValue::Invalid);
+                    defaults.push(WbcSchemaDefaultEntry {
+                        schema_id: schema_id.clone(),
+                        declared_id: *id,
+                        value,
+                    });
+                }
+            }
             let reserved = schema
                 .reserved
                 .iter()
@@ -461,7 +559,10 @@ fn collect_wbc_schema_identities(build: &Build) -> Vec<WbcSchemaIdentity> {
         }
     }
     entries.sort_by(|a, b| a.schema_id.cmp(&b.schema_id));
-    entries
+    defaults.sort_by(|a, b| {
+        (&a.schema_id, a.declared_id).cmp(&(&b.schema_id, b.declared_id))
+    });
+    (entries, defaults)
 }
 
 pub fn build_lib2(
@@ -1127,7 +1228,9 @@ fn build_lib2_inner(
         .map_err(|e| format!("E_HYBRID_PROGRAM: {e}"))?;
     let mut lib = Lib2Image::new(target, image, code, stackmaps, None, Some(program))
         .map_err(|e: Lib2Error| format!("E_HYBRID_IMAGE: {e}"))?;
-    lib.schema_identities = collect_wbc_schema_identities(build);
+    let (schema_identities, schema_defaults) = collect_wbc_schema_metadata(build);
+    lib.schema_identities = schema_identities;
+    lib.schema_defaults = schema_defaults;
     let mut capabilities: Vec<String> = project
         .required_capabilities()
         .chain(project.referenced_capabilities())

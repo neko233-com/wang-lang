@@ -1,0 +1,5 @@
+- [x] Add section 14 container types, validation, encode/decode and unit tests.
+- [x] Collect resolved schema `@Default` values during WBC build.
+- [x] Use defaults in WBC hot migration with explicit invalid-default rejection and rollback.
+- [x] Add integration tests for scalar/string defaults and invalid annotation rejection.
+- [x] Sync docs, changelog and capability scopes.

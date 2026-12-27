@@ -39,8 +39,12 @@ const SECTION_PROFILE: u8 = 11;
 const SECTION_STATIC_PATHS: u8 = 12;
 /// 可选持久 schema/字段身份段（检查期显式标注的 `@WangSchema`/`@WangRecord`）。
 const SECTION_IDENTITY: u8 = 13;
+/// 可选 schema 字段默认值段（用于 WBC 热更新增字段按源码 `@Default`/默认构造迁移）。
+const SECTION_SCHEMA_DEFAULTS: u8 = 14;
 const MAX_SCHEMA_IDENTITIES: usize = 4096;
 const MAX_SCHEMA_FIELDS: usize = 4096;
+const MAX_SCHEMA_DEFAULTS: usize = 65_536;
+const MAX_SCHEMA_DEFAULT_DEPTH: usize = 32;
 const MAX_IDENTITY_TEXT_BYTES: usize = 4096;
 /// profile 名上限（字节）。
 const MAX_PROFILE_NAME_BYTES: usize = 256;
@@ -75,6 +79,7 @@ pub enum Lib2Error {
     InvalidProfile(String),
     InvalidStaticPaths(String),
     InvalidSchemaIdentities(String),
+    InvalidSchemaDefaults(String),
 }
 
 impl From<WireError> for Lib2Error {
@@ -197,6 +202,174 @@ fn validate_schema_identity(entry: &WbcSchemaIdentity) -> Result<(), Lib2Error> 
         }
     }
     Ok(())
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum WbcSchemaDefaultValue {
+    Bool(bool),
+    Int(i64),
+    UInt(u64),
+    Float(f64),
+    Str(String),
+    /// 源码中的 `@Default` 注解非法或无法解析；迁移到该字段时显式拒绝。
+    Invalid(String),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WbcSchemaDefaultEntry {
+    pub schema_id: String,
+    pub declared_id: u32,
+    pub value: WbcSchemaDefaultValue,
+}
+
+fn validate_schema_default_value(
+    value: &WbcSchemaDefaultValue,
+    _depth: usize,
+    nodes: &mut usize,
+) -> Result<(), Lib2Error> {
+    let bad = |message: &str| Lib2Error::InvalidSchemaDefaults(message.to_string());
+    *nodes = nodes.checked_add(1).ok_or_else(|| bad("schema default node count overflow"))?;
+    if *nodes > MAX_SCHEMA_DEFAULTS {
+        return Err(bad("schema default node count exceeds limit"));
+    }
+    match value {
+        WbcSchemaDefaultValue::Bool(_) | WbcSchemaDefaultValue::Int(_) | WbcSchemaDefaultValue::UInt(_) => {}
+        WbcSchemaDefaultValue::Float(f) => {
+            if !f.is_finite() {
+                return Err(bad("schema default float must be finite"));
+            }
+        }
+        WbcSchemaDefaultValue::Str(text) => {
+            if text.len() > MAX_IDENTITY_TEXT_BYTES {
+                return Err(bad("schema default string exceeds limit"));
+            }
+        }
+        WbcSchemaDefaultValue::Invalid(text) => {
+            if text.is_empty() || text.len() > MAX_IDENTITY_TEXT_BYTES {
+                return Err(bad("schema default invalid reason is empty or too long"));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_schema_defaults(
+    entries: &[WbcSchemaDefaultEntry],
+    identities: &[WbcSchemaIdentity],
+) -> Result<(), Lib2Error> {
+    let bad = |message: &str| Lib2Error::InvalidSchemaDefaults(message.to_string());
+    if entries.len() > MAX_SCHEMA_DEFAULTS {
+        return Err(bad("schema default entry count exceeds limit"));
+    }
+    let mut prior: Option<(&str, u32)> = None;
+    let mut nodes = 0usize;
+    for entry in entries {
+        if !valid_identity_hex_id(&entry.schema_id, "wsch1:") {
+            return Err(bad("invalid schema default schema id"));
+        }
+        if entry.declared_id == 0 {
+            return Err(bad("schema default declared id must be positive"));
+        }
+        if prior.is_some_and(|previous| previous >= (entry.schema_id.as_str(), entry.declared_id)) {
+            return Err(bad("schema defaults must be unique and sorted by schema_id and declared_id"));
+        }
+        prior = Some((entry.schema_id.as_str(), entry.declared_id));
+        validate_schema_default_value(&entry.value, 0, &mut nodes)?;
+        let Some(schema) = identities.iter().find(|schema| schema.schema_id == entry.schema_id) else {
+            return Err(bad("schema default references unknown schema id"));
+        };
+        if !schema.fields.iter().any(|field| field.declared_id == entry.declared_id) {
+            return Err(bad("schema default references unknown active field id"));
+        }
+    }
+    Ok(())
+}
+
+fn encode_schema_default_value(
+    w: &mut Writer,
+    value: &WbcSchemaDefaultValue,
+) -> Result<(), Lib2Error> {
+    match value {
+        WbcSchemaDefaultValue::Bool(v) => {
+            w.u8(0);
+            w.u8(u8::from(*v));
+        }
+        WbcSchemaDefaultValue::Int(v) => {
+            w.u8(1);
+            w.u64(*v as u64);
+        }
+        WbcSchemaDefaultValue::UInt(v) => {
+            w.u8(2);
+            w.u64(*v);
+        }
+        WbcSchemaDefaultValue::Float(v) => {
+            w.u8(3);
+            w.u64(v.to_bits());
+        }
+        WbcSchemaDefaultValue::Str(text) => {
+            w.u8(4);
+            w.str(text);
+        }
+        WbcSchemaDefaultValue::Invalid(reason) => {
+            w.u8(5);
+            w.str(reason);
+        }
+    }
+    Ok(())
+}
+
+fn decode_schema_default_value(
+    r: &mut Reader,
+    _depth: usize,
+    nodes: &mut usize,
+) -> Result<WbcSchemaDefaultValue, Lib2Error> {
+    let bad = |message: &str| Lib2Error::InvalidSchemaDefaults(message.to_string());
+    *nodes = nodes
+        .checked_add(1)
+        .ok_or_else(|| bad("schema default node count overflow"))?;
+    if *nodes > MAX_SCHEMA_DEFAULTS {
+        return Err(bad("schema default node count exceeds limit"));
+    }
+    match r.u8()? {
+        0 => match r.u8()? {
+            0 => Ok(WbcSchemaDefaultValue::Bool(false)),
+            1 => Ok(WbcSchemaDefaultValue::Bool(true)),
+            _ => Err(bad("invalid schema default bool")),
+        },
+        1 => Ok(WbcSchemaDefaultValue::Int(r.u64()? as i64)),
+        2 => Ok(WbcSchemaDefaultValue::UInt(r.u64()?)),
+        3 => {
+            let value = f64::from_bits(r.u64()?);
+            if !value.is_finite() {
+                return Err(bad("schema default float must be finite"));
+            }
+            Ok(WbcSchemaDefaultValue::Float(value))
+        }
+        4 => Ok(WbcSchemaDefaultValue::Str(r.str()?)),
+        5 => Ok(WbcSchemaDefaultValue::Invalid(r.str()?)),
+        _ => Err(bad("invalid schema default value tag")),
+    }
+}
+
+impl WbcSchemaDefaultEntry {
+    pub fn encode(&self) -> Result<Vec<u8>, Lib2Error> {
+        let mut w = Writer::new();
+        w.str(&self.schema_id);
+        w.u32(self.declared_id);
+        encode_schema_default_value(&mut w, &self.value)?;
+        Ok(w.buf)
+    }
+
+    pub fn decode(r: &mut Reader, nodes: &mut usize) -> Result<Self, Lib2Error> {
+        let schema_id = r.str()?;
+        let declared_id = r.u32()?;
+        let value = decode_schema_default_value(r, 0, nodes)?;
+        Ok(Self {
+            schema_id,
+            declared_id,
+            value,
+        })
+    }
 }
 
 fn validate_schema_identities(entries: &[WbcSchemaIdentity]) -> Result<(), Lib2Error> {
@@ -346,6 +519,8 @@ pub struct Lib2Image {
     pub static_paths: Vec<String>,
     /// 包限定持久 schema/字段身份（按 schema_id 排序）；从显式标注构建，空表示没有可发布身份。
     pub schema_identities: Vec<WbcSchemaIdentity>,
+    /// 与持久 schema 字段对应的已解析默认值（用于 WBC 热更新增字段迁移）。
+    pub schema_defaults: Vec<WbcSchemaDefaultEntry>,
 }
 
 impl Lib2Image {
@@ -381,6 +556,7 @@ impl Lib2Image {
             selected_profile: None,
             static_paths: Vec::new(),
             schema_identities: Vec::new(),
+            schema_defaults: Vec::new(),
         })
     }
 
@@ -502,6 +678,16 @@ impl Lib2Image {
             }
             sections.push((SECTION_IDENTITY, payload.buf));
         }
+        if !self.schema_defaults.is_empty() {
+            validate_schema_defaults(&self.schema_defaults, &self.schema_identities)?;
+            let mut payload = Writer::new();
+            payload.u32(self.schema_defaults.len() as u32);
+            for entry in &self.schema_defaults {
+                let bytes = entry.encode()?;
+                payload.bytes(&bytes);
+            }
+            sections.push((SECTION_SCHEMA_DEFAULTS, payload.buf));
+        }
 
         let mut out = Vec::new();
         out.extend_from_slice(WBC_MAGIC);
@@ -565,7 +751,8 @@ impl Lib2Image {
         let mut profile_bytes: Option<Vec<u8>> = None;
         let mut static_paths_bytes: Option<Vec<u8>> = None;
         let mut identity_bytes: Option<Vec<u8>> = None;
-        let mut seen = [false; 14];
+        let mut defaults_bytes: Option<Vec<u8>> = None;
+        let mut seen = [false; 15];
         while r.remaining() > 0 {
             let id = r.u8()?;
             if id == 0 || id as usize >= seen.len() {
@@ -595,6 +782,7 @@ impl Lib2Image {
                 SECTION_PROFILE => profile_bytes = Some(payload.to_vec()),
                 SECTION_STATIC_PATHS => static_paths_bytes = Some(payload.to_vec()),
                 SECTION_IDENTITY => identity_bytes = Some(payload.to_vec()),
+                SECTION_SCHEMA_DEFAULTS => defaults_bytes = Some(payload.to_vec()),
                 // 可选段：assets 未识别时跳过，不参与校验。
                 SECTION_ASSETS => {}
                 _ => return Err(Lib2Error::UnknownSection(id)),
@@ -711,6 +899,34 @@ impl Lib2Image {
             }
             validate_schema_identities(&entries)?;
             lib.schema_identities = entries;
+        }
+        if let Some(bytes) = defaults_bytes {
+            let mut dr = Reader::new(&bytes);
+            let count = dr.u32()? as usize;
+            if count > MAX_SCHEMA_DEFAULTS {
+                return Err(Lib2Error::InvalidSchemaDefaults(format!(
+                    "schema default count {count} exceeds limit {MAX_SCHEMA_DEFAULTS}"
+                )));
+            }
+            let mut entries = Vec::with_capacity(count.min(64));
+            let mut nodes = 0usize;
+            for _ in 0..count {
+                let mut er = Reader::new(dr.bytes()?);
+                let entry = WbcSchemaDefaultEntry::decode(&mut er, &mut nodes)?;
+                if er.remaining() != 0 {
+                    return Err(Lib2Error::InvalidSchemaDefaults(
+                        "trailing schema default bytes".into(),
+                    ));
+                }
+                entries.push(entry);
+            }
+            if dr.remaining() != 0 {
+                return Err(Lib2Error::InvalidSchemaDefaults(
+                    "trailing schema defaults section bytes".into(),
+                ));
+            }
+            validate_schema_defaults(&entries, &lib.schema_identities)?;
+            lib.schema_defaults = entries;
         }
         Ok(lib)
     }
@@ -982,6 +1198,75 @@ mod tests {
         let mut bad = sample();
         bad.schema_identities = vec![unsorted, entry];
         assert!(matches!(bad.encode(), Err(Lib2Error::InvalidSchemaIdentities(_))));
+    }
+
+    #[test]
+    fn schema_defaults_section_roundtrips_and_rejects_invalid_entries() {
+        let schema_id = format!("wsch1:{:064x}", 1u8);
+        let identity = WbcSchemaIdentity {
+            schema_id: schema_id.clone(),
+            package_namespace: "test.app".into(),
+            module: "src/main.wang".into(),
+            kind: "hot".into(),
+            declared_id: "game.room".into(),
+            version: 2,
+            class: "Room".into(),
+            fields: vec![WbcSchemaFieldIdentity {
+                field_id: format!("wfld1:{:064x}", 2u8),
+                declared_id: 1,
+                name: Some("hp".into()),
+                ty: Some("int".into()),
+                wire: None,
+            }],
+            reserved: vec![],
+        };
+        let entry = WbcSchemaDefaultEntry {
+            schema_id: schema_id.clone(),
+            declared_id: 1,
+            value: WbcSchemaDefaultValue::Int(12),
+        };
+        let mut lib = sample();
+        lib.schema_identities = vec![identity.clone()];
+        lib.schema_defaults = vec![entry.clone()];
+        let bytes = lib.encode().unwrap();
+        let decoded = Lib2Image::decode(&bytes).unwrap();
+        assert_eq!(decoded.schema_defaults, vec![entry]);
+
+        let mut unknown_schema = sample();
+        unknown_schema.schema_identities = vec![identity.clone()];
+        unknown_schema.schema_defaults = vec![WbcSchemaDefaultEntry {
+            schema_id: format!("wsch1:{:064x}", 9u8),
+            declared_id: 1,
+            value: WbcSchemaDefaultValue::Bool(true),
+        }];
+        assert!(matches!(
+            unknown_schema.encode(),
+            Err(Lib2Error::InvalidSchemaDefaults(_))
+        ));
+
+        let mut unknown_field = sample();
+        unknown_field.schema_identities = vec![identity.clone()];
+        unknown_field.schema_defaults = vec![WbcSchemaDefaultEntry {
+            schema_id,
+            declared_id: 2,
+            value: WbcSchemaDefaultValue::Bool(true),
+        }];
+        assert!(matches!(
+            unknown_field.encode(),
+            Err(Lib2Error::InvalidSchemaDefaults(_))
+        ));
+
+        let mut non_finite = sample();
+        non_finite.schema_identities = vec![identity];
+        non_finite.schema_defaults = vec![WbcSchemaDefaultEntry {
+            schema_id: format!("wsch1:{:064x}", 1u8),
+            declared_id: 1,
+            value: WbcSchemaDefaultValue::Float(f64::NAN),
+        }];
+        assert!(matches!(
+            non_finite.encode(),
+            Err(Lib2Error::InvalidSchemaDefaults(_))
+        ));
     }
 
     #[test]

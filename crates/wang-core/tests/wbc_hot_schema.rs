@@ -317,3 +317,110 @@ fn failed_migration_restores_handle_table_and_generation() {
     assert_eq!(registry.handles().live(), handles);
     assert_eq!(call_int(&mut registry, "hp"), 41);
 }
+
+
+#[test]
+fn new_schema_fields_migrate_with_declared_defaults() {
+    let root = make_root("declared-defaults");
+    let v1 = r#"
+@WangSchema(id = "game.box", version = 1)
+class Box {
+    @WangField(id = 1) value: int;
+}
+hot var box: Box = new Box { value: 23 };
+pub fn box_value() -> int { return box.value; }
+"#;
+    let v2 = r#"
+@WangSchema(id = "game.box", version = 2)
+class Box {
+    @WangField(id = 1) value: int;
+    @WangField(id = 2) @Default(5) level: int;
+    @WangField(id = 3) @Default(true) open: bool;
+    @WangField(id = 4) @Default(4294967295) mask: uint32;
+    @WangField(id = 5) @Default(1.5) ratio: float32;
+    @WangField(id = 6) @Default("hello") label: string;
+}
+hot var box: Box = new Box { value: -1, level: 99, open: false, mask: 1, ratio: 2.0, label: "new" };
+pub fn box_value() -> int { return box.value; }
+pub fn defaults_ok() -> int {
+    if (box.value == 23
+        && box.level == 5
+        && box.open
+        && box.mask == 4294967295
+        && box.ratio == 1.5
+        && box.label == "hello") {
+        return 1;
+    }
+    return 0;
+}
+"#;
+    let mut registry = HybridRegistry::new();
+    registry.load(&compile(&root, v1)).unwrap();
+    assert_eq!(call_int(&mut registry, "box_value"), 23);
+    let bytes = compile(&root, v2);
+    let lib = LoadedLib::decode(&bytes).unwrap();
+    assert_eq!(lib.schema_defaults().len(), 5);
+    registry.load(&bytes).unwrap();
+    assert_eq!(call_int(&mut registry, "box_value"), 23);
+    assert_eq!(call_int(&mut registry, "defaults_ok"), 1);
+}
+
+#[test]
+fn invalid_declared_defaults_reject_migration_and_keep_old_generation() {
+    let root = make_root("invalid-defaults");
+    let v1 = r#"
+@WangSchema(id = "game.bad", version = 1)
+class Box {
+    @WangField(id = 1) value: int;
+}
+hot var box: Box = new Box { value: 31 };
+pub fn box_value() -> int { return box.value; }
+"#;
+    let cases = [
+        (
+            r#"
+@WangSchema(id = "game.bad", version = 2)
+class Box {
+    @WangField(id = 1) value: int;
+    @WangField(id = 2) @Default("bad") level: int;
+}
+hot var box: Box = new Box { value: -1, level: 0 };
+pub fn box_value() -> int { return box.value; }
+"#,
+            "does not match field type int",
+        ),
+        (
+            r#"
+@WangSchema(id = "game.bad", version = 2)
+class Box {
+    @WangField(id = 1) value: int;
+    @WangField(id = 2) @Default(-1) mask: uint32;
+}
+hot var box: Box = new Box { value: -1, mask: 0 };
+pub fn box_value() -> int { return box.value; }
+"#,
+            "does not match field type uint32",
+        ),
+        (
+            r#"
+@WangSchema(id = "game.bad", version = 2)
+class Box {
+    @WangField(id = 1) value: int;
+    @WangField(id = 2) @Default(3) @Default(4) level: int;
+}
+hot var box: Box = new Box { value: -1, level: 0 };
+pub fn box_value() -> int { return box.value; }
+"#,
+            "expected one @Default literal",
+        ),
+    ];
+    for (source, expected) in cases {
+        let mut registry = HybridRegistry::new();
+        registry.load(&compile(&root, v1)).unwrap();
+        let bytes = compile(&root, source);
+        let error = format!("{:?}", registry.load(&bytes).unwrap_err());
+        assert!(error.contains("E_HOT_SCHEMA_INCOMPATIBLE"), "{expected}: {error}");
+        assert!(error.contains(expected), "expected `{expected}` in {error}");
+        assert_eq!(call_int(&mut registry, "box_value"), 31);
+    }
+}

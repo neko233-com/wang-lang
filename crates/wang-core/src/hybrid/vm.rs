@@ -1537,6 +1537,8 @@ pub struct LoadedLib {
     global_init: Option<MethodHandle>,
     /// 显式 @WangSchema/@WangRecord 持久身份（来自 section 13；无 stable_id 时为空）。
     schema_identities: Vec<crate::hybrid::container::WbcSchemaIdentity>,
+    /// 与持久 schema 字段对应的已解析默认值（来自可选 section 14）。
+    schema_defaults: Vec<crate::hybrid::container::WbcSchemaDefaultEntry>,
     /// 可选首发包 native slab（热更准入拒绝携带 slab 的包）。
     native_slab: Option<NativeSlab>,
     /// 方法级 native/WBC 回退表。
@@ -1923,6 +1925,7 @@ impl LoadedLib {
             .validate(mode, lib.native_slab.as_ref())
             .map_err(VmModuleError::Slab)?;
         let schema_identities = lib.schema_identities.clone();
+        let schema_defaults = lib.schema_defaults.clone();
         Ok(Self {
             target: lib.target,
             image: lib.image,
@@ -1934,6 +1937,7 @@ impl LoadedLib {
             globals,
             global_init,
             schema_identities,
+            schema_defaults,
             native_slab: lib.native_slab,
             fallback,
             exports,
@@ -1950,6 +1954,10 @@ impl LoadedLib {
 
     pub fn schema_identities(&self) -> &[crate::hybrid::container::WbcSchemaIdentity] {
         &self.schema_identities
+    }
+
+    pub fn schema_defaults(&self) -> &[crate::hybrid::container::WbcSchemaDefaultEntry] {
+        &self.schema_defaults
     }
 
     pub fn global_init(&self) -> Option<MethodHandle> {
@@ -2279,6 +2287,23 @@ fn wbc_schema_default(ty: &str) -> Option<HostValue> {
     })
 }
 
+fn wbc_schema_default_to_host(
+    value: &crate::hybrid::container::WbcSchemaDefaultValue,
+    path: &str,
+) -> Result<HostValue, VmModuleError> {
+    use crate::hybrid::container::WbcSchemaDefaultValue as V;
+    Ok(match value {
+        V::Bool(value) => HostValue::Bool(*value),
+        V::Int(value) => HostValue::Int(*value),
+        V::UInt(value) => HostValue::UInt(*value),
+        V::Float(value) => HostValue::Float(*value),
+        V::Str(text) => HostValue::str(text.clone()),
+        V::Invalid(reason) => {
+            return Err(hot_schema_bad(format!("`{path}`: {reason}")));
+        }
+    })
+}
+
 fn hot_schema_for_class<'a>(
     lib: &'a LoadedLib,
     class: &str,
@@ -2568,11 +2593,19 @@ fn migrate_wbc_hot_ref(
             })?
         } else {
             let ty = field.ty.as_deref().unwrap_or("");
-            wbc_schema_default(ty).ok_or_else(|| {
-                hot_schema_bad(format!(
-                    "`{path}`: new hot field `{name}` has no implicit default for `{ty}`"
-                ))
-            })?
+            if let Some(entry) = new_lib.schema_defaults().iter().find(|entry| {
+                entry.schema_id == new_schema.schema_id
+                    && entry.declared_id == field.declared_id
+            }) {
+                let field_path = format!("{path}.{name}");
+                wbc_schema_default_to_host(&entry.value, &field_path)?
+            } else {
+                wbc_schema_default(ty).ok_or_else(|| {
+                    hot_schema_bad(format!(
+                        "`{path}`: new hot field `{name}` has no implicit default for `{ty}`"
+                    ))
+                })?
+            }
         };
         fields.push((name.to_string(), value));
     }

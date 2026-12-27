@@ -43,6 +43,8 @@ wanglib/1 section 规划：
 | 10 | policy | 已有（可选） | `Lib2Image.policy: Option<ModulePolicy>` JSON 快照：`build.allowed_modules` 为 `Some` 时写出排序 allow 与排序裁剪 deny（显式空 profile 通过 `profiles.default` 保留）；非法 JSON 以 `Lib2Error::InvalidPolicy` 拒绝；VM/Embed 在安装前按 `effective_allow(None)` 强制（`E_MODULE_DENIED` / `Compile` 3） |
 | 11 | profile | 已有（可选） | `Lib2Image.selected_profile: Option<String>` UTF-8 所选构建 profile 名（非空、≤ 256 字节，尾随字节以 `Lib2Error::InvalidProfile` 拒绝）；VM/Embed 在归档 profile 策略拒绝时给出 `module <X> not allowed by profile <Y>`；pack sidecar 写出 `module_profile` |
 | 12 | static_paths | 已有（可选） | `Lib2Image.static_paths: Vec<String>` 构建期可静态判定的 `Fs` 路径字面量/常量拼接（排序去重，非空唯一且 ≤4096 条、单条 ≤4096 字节，非法以 `Lib2Error::InvalidStaticPaths` 拒绝）；Embed 安装前按 `allowed_paths` 预检，`wang-host` `HostPolicy` 在 open/apply 预检；pack sidecar 写出 `static_paths` |
+| 13 | schema identities | 已有（可选） | `Lib2Image.schema_identities`：`@WangSchema`/`@WangRecord` 的包限定 `wsch1:`/`wfld1:` 持久身份（排序唯一校验），供 WBC 热更字段迁移 |
+| 14 | schema defaults | 已有（可选） | `Lib2Image.schema_defaults: Vec<WbcSchemaDefaultEntry>`：`@WangSchema` 活动字段的已解析 `@Default` 布尔/整数/浮点/字符串字面量或显式非法原因；校验引用 schema+活动字段、排序唯一、有限浮点与文本上限，非法默认值在 WBC 热更迁移时以 `E_HOT_SCHEMA_INCOMPATIBLE` 拒绝整代 |
 
 容器内签名 section 仍未实现且未占用 section ID；当前签名更新由独立 `hybrid::update` 封套承担（feature `publisher-archives`，生产信任提供者/受保护会话已落地；本机/模拟器验收即可，物理设备另计）。
 
@@ -108,7 +110,7 @@ WBC 不能只覆盖算术循环。达到 Tour 和真实游戏逻辑至少需要�
 1. [基础已有，持续校验] 固化 `wbc-program/1` wire schema、版本协商、错误码和容器 section；继续增加结构/摘要/未知 section/边界与拒绝用例。
 2. [进行中] 建立 IR → WBC lowering 的函数级框架和差分测试 harness；先覆盖纯函数、控制流、类字段和集合，再补异常/闭包/泛型/async/跨模块。
 3. [进行中] 把标准库/宿主能力改为显式 import 绑定，避免 WBC 解释器反向依赖整个 CLI；section 10 profile 策略快照、section 11 profile 名诊断、section 12 静态路径清单、extern 宿主回调、`wang-host` `HostPolicy` 与 `with_modules` / `wang_host_run_with_policy` / `wang_host_session_create_with_modules` / `wang_host_session_create_with_policy` 准入已落地。
-4. [进行中] 迁移 async/异常/闭包/泛型和热更状态，逐类替换当前高层 IR 解释执行；WBC 热更已按 section 13 持久 `SchemaId`/`FieldId` 对 `@WangSchema` 类实例执行字段级迁移（改名/重排保留、别名共享、新增类型零值、墓碑与演化兼容性校验、失败恢复句柄表与旧代；`crates/wang-core/tests/wbc_hot_schema.rs` 7/7），无标记类仍按普通 `hot var` 复制；源码 `@Default` 注解未进入 WBC 归档。
+4. [进行中] 迁移 async/异常/闭包/泛型和热更状态，逐类替换当前高层 IR 解释执行；WBC 热更已按 section 13 持久 `SchemaId`/`FieldId` 对 `@WangSchema` 类实例执行字段级迁移（改名/重排保留、别名共享、新增字段按 section 14 已解析 `@Default` 字面量或类型零值、非法默认值/墓碑与演化兼容性校验、失败恢复句柄表与旧代；`crates/wang-core/tests/wbc_hot_schema.rs` 9/9），无标记类仍按普通 `hot var` 复制；`@Default(member)`/嵌套 class 默认仍仅源码热更。
 5. [待推进] 接入 native slab 与 Cranelift parity；保留 WBC fallback，并把原生段限制在随 App 发布的签名基线内。
 6. [部分] 移动 release 严格模式与模拟器 CI 已有；受保护 rollback 存储与签名更新生产信任提供者已落地；完整 `benchmarks/run.ps1` 多平台基准与包体/吞吐基准仍待。
 7. [已完成] 删除公开 format1、section 5 源码载荷和端上二次 parse/typecheck 路径。

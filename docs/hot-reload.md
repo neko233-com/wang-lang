@@ -140,7 +140,7 @@ WBC 装载语义（`Vm::reload_hybrid_module` / `HybridRegistry::load`）：
 
 - 新代方法表绑定新 WBC 实现，导出名映射重建到当前代；旧代库归档至在途 WBC 帧退出后由 `drain_archived` 回收，旧代导出不再作为新调用目标。
 - 候选全局按新代入口/初始化表达式建立；旧代 `hot var` 按 `(module, name)` 与精确 `RegType` 从旧 `GlobalStorage` 复制（`copy_hot_from`），同 `image_id` 才复制；非 hot 全局不保留。
-- WBC 路径按归档 section 13 的持久 `SchemaId`/`FieldId` 对带 `@WangSchema` 的类实例执行字段级迁移：保留字段编号按字段 ID 迁移（改名/重排稳定），新增编号取类型零值（`0`/`0.0`/空串/空 bytes/JSON null），退役编号必须声明 `@WangReservedField`；同版本仅允许重排，换名/增删/墓碑复用/删除/类型或类/模块变更/降级/标记切换/热全局类型变化在候选初始化前以 `E_HOT_SCHEMA_INCOMPATIBLE` 拒绝整代，旧库、旧全局、句柄表与代际保持不变，同一旧对象在多个 hot 全局中的别名在迁移后仍共享一个新对象。WBC 归档不携带源码 `@Default` 注解，新增字段只取类型零值；需要 `@Default` 表达式/枚举成员默认值时仍用源码热更路径或冷启动。无标记类与普通 `hot var` 继续按原逻辑复制或回退默认值。
+- WBC 路径按归档 section 13 的持久 `SchemaId`/`FieldId` 对带 `@WangSchema` 的类实例执行字段级迁移：保留字段编号按字段 ID 迁移（改名/重排稳定），新增编号取类型零值（`0`/`0.0`/空串/空 bytes/JSON null），退役编号必须声明 `@WangReservedField`；同版本仅允许重排，换名/增删/墓碑复用/删除/类型或类/模块变更/降级/标记切换/热全局类型变化在候选初始化前以 `E_HOT_SCHEMA_INCOMPATIBLE` 拒绝整代，旧库、旧全局、句柄表与代际保持不变，同一旧对象在多个 hot 全局中的别名在迁移后仍共享一个新对象。WBC 归档通过可选 section 14 携带 `@WangSchema` 活动字段的已解析 `@Default` 布尔/整数/浮点（含 float32 规范化）/字符串字面量（`Lib2Image.schema_defaults`、`LoadedLib.schema_defaults()`）；新增字段有默认值时按该值迁移，无默认值或未携带 section 14 时取类型零值，非法 `@Default` 注解在迁移实际构造新字段时以 `E_HOT_SCHEMA_INCOMPATIBLE` 拒绝整代。`@WangSchema` 字段类型本身不含枚举或 class，`@Default(member = ...)` 与嵌套 class 默认构造仍仅源码热更路径支持。无标记类与普通 `hot var` 继续按原逻辑复制或回退默认值。
 - 方法表提交失败恢复已改绑槽位快照；句柄表跨 reload 不清空，旧句柄/旧代载荷按代际规则拒绝。不做 C# `partial` 式新旧同名类型共存。
 
 回归测试 `crates/wang-core/tests/language.rs::reload_unloads_old_module_code` 验证：第一版源码定义 `old_only` 与 `hot var generation = 1`，运行输出 `a:1:1`；第二版源码定义 `new_only` 与 `generation = 2`，替换后输出 `b:1:2`（hot 值保留 1、新代码执行 2），并断言 `old_only` 已从 `project.functions` 消失、`new_only` 存在。
@@ -223,7 +223,7 @@ class Room {
 - 字段换名、增删、新增保留 ID 需要提高版本；只重排不需要。已保留的 ID 不得再用或移除。相同 ID 的字段类型必须保持一致，不支持自动类型转换。已安装的类不能在热更中删除、整类改名、更改依赖路径、换 schema ID，或由有标记切换为无标记（反之亦然）。
 - 即使当前没有这个类的实例，也会在运行候选初始化器之前拒绝不兼容换装（`E_HOT_SCHEMA_INCOMPATIBLE`）。无标记的类继续按旧规则迁移。冷加载开启新一段历史；不能保证跨进程持久化，也不生成持久化格式或原生 ABI，不支持用户迁移钩子。
 
-同一 VM 的源码热重载进程内验证：`cargo test -p wang-core --test f4_stable_field_ids`。WBC `.wanglib` 热更对 `@WangSchema` 类实例按 section 13 的持久 `SchemaId`/`FieldId` 执行字段级迁移、别名共享、新增字段类型零值与兼容性拒绝/句柄回滚（`cargo test -p wang-core --test wbc_hot_schema` 7/7），无标记类仍按普通 `hot var` 复制或回退默认值；WBC 归档不携带源码 `@Default` 注解。这些测试不替代真实 BlackEngine、APK、iOS 或 Web 宿主验收。
+同一 VM 的源码热重载进程内验证：`cargo test -p wang-core --test f4_stable_field_ids`。WBC `.wanglib` 热更对 `@WangSchema` 类实例按 section 13 的持久 `SchemaId`/`FieldId` 执行字段级迁移、别名共享、section 14 `@Default` 字面量/类型零值新增与兼容性拒绝/句柄回滚（`cargo test -p wang-core --test wbc_hot_schema` 9/9），无标记类仍按普通 `hot var` 复制或回退默认值。这些测试不替代真实 BlackEngine、APK、iOS 或 Web 宿主验收。
 
 ### 1.7 原生插件宿主的边界
 
