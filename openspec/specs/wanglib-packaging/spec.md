@@ -117,7 +117,11 @@ Packaging a bare filename MUST use its working directory as the project root whe
 
 ### Requirement: R4-load-takeover — 运行中整模块替换：旧代退出 + 新代码接管 + 重新进入入口 [implemented]
 
-源码热更与 `.wanglib` 热更共享“校验后发布候选、VM 在安全点提交、失败保留旧代”的原则，但使用不同的装载路径：
+源码热更与 `.wanglib` 热更 MUST 先校验候选，再由 VM 在安全点提交，失败保留旧代。
+
+#### Scenario: 选择与输入类型对应的监听器
+- **WHEN** `wang run` 在 `--watch` 下接收源码或 WBC 归档
+- **THEN** 命令按输入类型选择以下路径，归档失败不能回退到源码执行。
 
 - 源码：`wang run <src> --watch` 通过 `Vm::reload_slot()` / `publish_reload()` 发布 `CheckedProject`，VM 在语句安全点对整工程 `load(new, true)`，抛 reload 信号回卷到 `run()` 顶层并重新进入 `main`；旧栈帧丢弃、新代码完全接管。
 - WBC `.wanglib`：`wang run <file>.wanglib --watch` 使用 `WbcArchiveWatch` 每 200 ms 比较归档内容 SHA-256；只有内容变化且 `Lib2Image::decode` 通过的新字节才发布到 `Vm::hybrid_reload_slot()`。VM 在 WBC 安全点（语句边界 `Op::Nop` 的 `poll_reload`）消费候选，调用 `HybridRegistry::load`：先校验与执行候选全局初始化，再以严格递增 generation 改绑方法槽（`MethodTable::rebind`），归档旧代库供在途帧退出前解析旧代码；随后 `run_hybrid_main_watch` 重新进入入口导出。
@@ -143,6 +147,10 @@ Packaging a bare filename MUST use its working directory as the project root whe
 
 基础校验 MUST 在安装前拒绝旧魔数、ABI 不匹配、未知 target、摘要/section/镜像/程序/栈图/slab/capability/policy 不一致的容器。下载型热更的签名鉴权、严格 WBC/目标/ABI/防回滚校验通过 `wang_core::hybrid::update` 提供 API，但生产信任提供者（`TrustProvider`）、durable `FileRollbackStore` 与 `ProtectedUpdateSession` 已落地；平台验收仍属后续证据。
 
+#### Scenario: 装载器验证容器，受保护会话验证封套
+- **WHEN** 一个候选进入安装流程
+- **THEN** 基础装载器检查容器。签名下载入口还须验证独立封套和回滚存储。任何检查失败都要保留旧代。
+
 - 依据：`crates/wang-core/src/hybrid/container.rs::Lib2Image::decode`、`hybrid/update.rs`、`hybrid/vm.rs::{HybridRegistry::load_signed_update,LoadSummary}`、`wanglib/target.rs`
 - 约束 1（基础校验 implemented）：`Lib2Error` 区分 `BadMagic` / `UnsupportedVersion(u8)`（`WANGLIB` 前缀旧版本）/ `AbiMismatch` / `BadTarget` / `DuplicateSection` / `UnknownSection` / `SectionHashMismatch` / `DigestMismatch` / `TrailingBytes` / `MissingMeta` / `MissingCode` / `MissingStackMap` / `Wire` / `Image` / `Code` / `StackMap` / `Program` / `Slab` / `Unit` / `InvalidCapabilities` / `InvalidPolicy`。宿主/嵌入/CLI 对 `WANGLIB` 魔数报 legacy 拒绝信息，不安装、不执行。
 - 约束 2（签名更新 partial）：`hybrid::update` 提供 `admit_wbc_update` / `admit_and_commit`、`FileRollbackStore` 与 `RollbackStore`；`publisher-archives` feature 下的 `update::signed` 提供 Ed25519 整包封套（域 `WANG.wbc-hot-update.v1\0`，覆盖 product/channel/target/security_epoch/wbc_abi/完整 payload）、`seal_payload`/`open_payload` AES-256-GCM 封套与 `verify_envelope`。`Vm::/HybridRegistry::load_signed_update` 在验签后检查非零 epoch 不低回滚、target 精确匹配、WBC ABI 精确匹配、禁止 native slab/FullAot、iOS 纯解释约束、严格完整 WBC；先完成装载预检再提交 rollback epoch，任何失败保留旧代与旧 epoch。生产签名密钥管理、可信公钥分发与受保护 rollback 存储接线已由 `TrustProvider`/`FileRollbackStore`/`ProtectedUpdateSession` 覆盖；本机/模拟器/Kiri 验收即可，物理设备与商店验收非门禁，不得按已上架商店系统宣传。
@@ -158,8 +166,12 @@ Packaging a bare filename MUST use its working directory as the project root whe
 
 `.wanglib` WBC 热更 MUST 明确内存边界：被替换代际的方法表与旧代库随在途帧退出处置；持有跨代对象引用经句柄表与显式所有权管理，不得让旧版本状态机继续驱动。直接替换原生机器码当前不支持。
 
+#### Scenario: 回收被替换的代际
+- **WHEN** 最后一个在途帧退出
+- **THEN** 旧代库可回收，跨代引用仍遵守句柄表和显式所有权规则。
+
 - 依据：`hybrid/vm.rs`（旧代 `archived` 库与 inflight 计数、`HostHandleTable` 代际）、[`../gc-memory/spec.md`](../gc-memory/spec.md) R3/R4、[`../ownership-memory/spec.md`](../ownership-memory/spec.md) R4
-- 约束 1：热更包 MUST NOT 依赖进程内残留的旧模块私有状态跨版本存活；当前实现的 WBC `hot var` 仅复制匹配的同名同类型全局，复杂状态迁移与内存生命周期硬化仍为后续工作。
+- 约束 1：热更包 MUST NOT 依赖残留的旧模块私有状态。普通热全局按模块和名称匹配。`@WangSchema` 类的持久字段迁移见[热更 R7](../hot-reload-modules/spec.md)，任意对象图迁移仍未实现。
 - 约束 2：具备[插件宿主](../aot-plugin-host/spec.md)的原生程序可以由 VM 替换外部 WBC `.wanglib`；原生机器码和 `build-bin --backend vm` 的内嵌 payload 不能靠此机制原地替换。
 - 约束 3：运行时不提供 tracing GC、mark-sweep 或 `gc.collect`；旧代对象按引用计数与句柄表处置，强引用环为设计内泄漏，显式 arena/所有权规则落地前不得宣称自动回收。
 

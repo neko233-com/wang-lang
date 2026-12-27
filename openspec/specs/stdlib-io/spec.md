@@ -67,8 +67,20 @@
 
 `io` 门面 MUST NOT 弱化 `fs` containment：越界路径返回 `SandboxViolation`；未授权能力返回 `PermissionDenied`。
 
+#### Scenario: 沙箱越界与能力不足分别拒绝
+
+- **WHEN** 通过 `io` 所用的 `Sys.FsReadText` 读取 `../secret` 或沙箱外的绝对路径
+- **THEN** 返回的错误信封中 `ok` 为 `false`，`kind` 为 `SandboxViolation`
+- **AND** 对沙箱内缺少读取授权的路径，错误种类为 `PermissionDenied`
+
 ### Requirement: R6-boundary — 平台与宿主桥接边界 [implemented]
 
 - VM / native / AOT 目标 MUST 通过 `Io.test.wang` 的 VM 与 native 套件；WBC/宿主沿用统一 `sys.fs_*` 原语。
 - Web/Wasm 与游戏引擎目标遵循 `docs/platform-capabilities.md`：经宿主 VFS 桥接（`Host::sys_fs_bridge` / 宿主 VFS）或按目标 profile 屏蔽；不可用操作返回明确 `Unsupported`，不静默回退到本机磁盘。
 - 本包不提供 `rw` 模式、OS 文件事件订阅或内置异步调度器；这些不是残缺 API 或 partial 承诺。
+
+#### Scenario: 宿主文件操作不可用
+
+- **WHEN** Web 或游戏引擎目标通过宿主 VFS 请求一项宿主不支持的文件操作
+- **THEN** 该操作明确返回 `Unsupported`，不得改读写本机磁盘
+- **AND** 若目标 profile 已屏蔽模块，构建或装载阶段直接拒绝访问

@@ -27,9 +27,12 @@
 
 WBC 容器 MUST 携带 target 标签；`Lib2Image::decode` MUST 用 `ArchiveTarget::parse_tag` 解析并在装载前拒绝未知 target（`Lib2Error::BadTarget`）。`wang_host_run` / `wang_host_run_watch`（及 `with_modules` 变体）与通用 Embed 入口 MUST 只接受 `WANGWBC1`，并在安装前拒绝 `WANGLIB` 魔数。签名 WBC 更新 MUST 在安装前由 `admit_wbc_update` 核对载荷 target 与 `HotUpdateHost.target` 精确一致。
 
-当前缺口 [planned]：通用 `wang_host_run[_watch]`（含 `with_modules` 变体）、`HostedArchiveSession` 与 `wang-embed` 的 WBC 安装路径尚未按宿主角色拒绝“合法但目标不匹配”的已知 target（例如把 `android` 容器交给桌面宿主）。
+#### Scenario: 监听期间出现未通过校验的归档
+- **WHEN** 通用宿主或受保护会话监听 WBC 更新
+- **THEN** 已知标签和签名更新的目标检查遵循上述各自的准入范围。
+- 当前缺口 [planned]：通用 `wang_host_run[_watch]`（含 `with_modules` 变体）、`HostedArchiveSession` 与 `wang-embed` 的 WBC 安装路径尚未按宿主角色拒绝“合法但目标不匹配”的已知 target（例如把 `android` 容器交给桌面宿主）。
 
-监听线程只能把通过校验的候选发往 VM，不得提前报告迁移成功；宿主入口返回前 MUST 停止并回收监听线程，包含运行失败路径。
+- **AND** 监听线程只能把通过校验的候选发往 VM，不得提前报告迁移成功；宿主入口返回前 MUST 停止并回收监听线程，包含运行失败路径。
 
 #### Scenario: 错误的移动目标
 - **WHEN** 向签名更新 admission 提供 Android 载荷而已配置 iOS 宿主目标
@@ -44,6 +47,10 @@ WBC 容器 MUST 携带 target 标签；`Lib2Image::decode` MUST 用 `ArchiveTarg
 
 `wang build-lib --target server|android|ios` MUST 把目标平台写入 `WANGWBC1` 头部的 target 标签（大小写不敏感接受 `server` / `android` / `ios`，`app` 与编译三元组被拒绝）；未知 target MUST 报错并拒绝打包。`android` / `ios` 构建 MUST 通过严格完整 WBC 门禁（`ExecutionContract::for_wbc_build(...).require_strict_wbc()`），存在未降低或跳过函数时不得写出归档或 sidecar。
 
+#### Scenario: 检查移动部署标签与载荷
+- **WHEN** `build-lib` 的部署标签是 `android` 或 `ios`
+- **THEN** 标签只表明目标宿主。产物必须通过完整性检查，下载包不得包含原生代码。
+
 - 依据：`hybrid/container.rs`（头部 target 字符串 / `ArchiveTarget::tag/parse_tag`）、`wanglib/target.rs::ArchiveTarget::parse_library_option`、`hybrid/execution.rs::require_strict_wbc`、`crates/wang-cli/src/main.rs::cmd_build_lib_lib2`
 - 约束：`android` / `ios` 标记只表示“该归档面向该平台宿主”，不是原生二进制签名；移动端包禁止携带 native slab，下载热更由 `admit_wbc_update` 拒绝 native slab/非完整 WBC。
 - 实测口径：`build_lib2_format.rs::mobile_release_requires_complete_wbc_lowering` 断言不完整 lowering 以 `E_WBC_INCOMPLETE` 失败且无输出；`mobile_release_accepts_complete_wbc_lowering` 断言完整 lowering 输出 `target=wanglib-android`、`archive_format=1`、`wbc_complete=true`；`archive_target_wire_and_cli_names_remain_different` 覆盖 CLI 名称与 wire tag 拒绝。
@@ -56,9 +63,13 @@ WBC 容器 MUST 携带 target 标签；`Lib2Image::decode` MUST 用 `ArchiveTarg
 
 `.wanglib` MUST 为 `WANGWBC1` WBC 程序容器：保存 `wangmeta`、WBC 字节码、栈图与可选 `wbc-program/1` 程序段；不存源码归档 JSON 头或源码载荷，不存原生机器码（可选 native slab 仅首发，热更禁止）。加载新归档 MUST 校验容器后以整代替换方式改绑方法槽，保留同 `(module, name)`、同 `RegType` 的 `hot var` 全局值；加载失败 MUST 保留旧代、旧全局与旧方法表，不进入半更新状态。
 
+#### Scenario: 迁移热状态并保留在途调用
+- **WHEN** 新代归档替换已装载的模块
+- **THEN** 兼容的热全局按下列规则迁移，任何准入或迁移失败均保持原代。
+
 - 依据：`crates/wang-core/src/hybrid/container.rs::Lib2Image`、`hybrid/vm.rs::{HybridRegistry::load,prepare_load,install_prepared,GlobalStorage::copy_hot_from}`、`interp.rs::{load_hybrid_module,reload_hybrid_module}`、`hybrid/update.rs`、`hybrid/vm.rs::load_signed_update`
 - 约束：替换是整代 WBC 模块级，不做函数级增量补丁，不保留旧代导出作为新调用目标；旧代库仅为在途帧保留至 `drain_archived`；方法表 `rebind` 的 generation MUST 严格递增。
-- 约束：WBC 路径仅复制匹配的同名同类型 `hot var`，不执行源码 VM 的 class/容器字段级 schema 迁移；不兼容字段迁移需要源码热更或冷启动。
+- 约束：按模块与名称匹配热全局，类型不兼容时拒绝候选。`@WangSchema` 类可按持久编号迁移字段并应用 section 14 的字面量默认值，范围见[热更 R7](../hot-reload-modules/spec.md)。不支持任意嵌套 class 或容器迁移。
 - 约束：签名下载更新走 `wang_core::hybrid::update`：Ed25519 封套鉴权（feature `publisher-archives`）、严格完整 WBC/禁止 native slab、target/ABI 精确匹配、security epoch 单调防回滚；先装载预检再提交 epoch，任何失败保留旧代与旧 epoch。密钥分发/轮换、受保护持久存储接线、下载编排与移动商店验收仍属宿主和平台证据。
 - 测试证据：`interp/hybrid.rs::main_vm_loads_calls_and_reloads_hybrid_module`、`hybrid_watch_reloads_and_restarts_main_preserving_hot_globals`、`hybrid/vm.rs` 的 signed update transactional/list rollback 用例、`wang-cli/tests/watch_archive.rs`、`wang-embed/tests/d07_client_archive.rs`。
 
@@ -108,9 +119,11 @@ iOS App Store 默认方案 MUST 将改变功能的 Wang 代码随已审核应用
 
 ### Requirement: R7-typed-archive-deployment — WBC 部署标签、consumer admission 与拒绝顺序
 
-The WBC writer, CLI, VM, native plugin and Embed MUST share checked deployment roles without treating native compiler triples as archive tags. The CLI library command keeps case-insensitive `server` / `android` / `ios` names, rejects `app` and native triples, and records canonical target metadata in the pack sidecar. Container decode MUST validate magic, ABI, target tag, section hashes and whole-image digest before installation; legacy `WANGLIB` magic and invalid ABI/target MUST be rejected before any installation attempt.
+The writer, CLI, VM, native plugin and Embed MUST distinguish WBC deployment tags from native triples. The CLI accepts `server`, `android` and `ios` case-insensitively, rejects `app` and triples, and records the canonical sidecar target. Decode MUST check magic, ABI, target, section hashes and whole-image digest before install. Signed updates MUST match the host target.
 
-Current admitted deployment scope [partial/planned]: the container decode validates known tags, and signed WBC updates enforce exact payload target == host target. General host/Embed admission of known-but-mismatched targets before install is not yet implemented and must not be claimed as a complete target gate.
+#### Scenario: General admission of a known target
+- **WHEN** a valid archive declares a known deployment tag for a different host role
+- **THEN** unsigned general host and Embed entry points do not currently enforce role equality. Rejection by role remains planned.
 
 #### Scenario: Decode rejects legacy magic, bad ABI or unknown target before install
 - **WHEN** a candidate has `WANGLIB` magic, mismatched WyABI/WBC ABI, unknown target tag, section hash mismatch or digest mismatch

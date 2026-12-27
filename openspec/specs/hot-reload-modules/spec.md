@@ -16,7 +16,7 @@
 | R3-watch-loop-source | `-w` 内容轮询、重装与日志 | [implemented]（源码路径） |
 | R4-state-fate | 重载后状态命运表 | [implemented]（源码路径；WBC 路径按 R6/R7） |
 | R5-type-compat | hot 全局类型兼容校验 | [implemented]（源码路径；不兼容即拒绝+回滚） |
-| R5b-schema-migrate | 字段级 schema 迁移（新增/删除/递归迁移/@Default） | [implemented]（源码路径单测 + 端到端实测；WBC 路径不做字段级迁移） |
+| R5b-schema-migrate | 字段级 schema 迁移（新增/删除/递归迁移/@Default） | [implemented]（源码路径单测 + 端到端实测；WBC 的 `@WangSchema` 子集见 R7） |
 | R6-wanglib-archive | `.wanglib` WBC 容器打包与装载 | [implemented]（WBC `WANGWBC1`；全语言 lowering 缺口见 wanglib-packaging R1） |
 | R7-wanglib-hot-swap | `.wanglib` WBC 监听替换、代际改绑、失败回滚 | [implemented]（CLI/宿主/Embed 测试实测；拒绝时旧代继续服务） |
 | R8-version-signature-closure | WBC 签名更新、防回滚与依赖闭包 | 签名更新 [partial]（`hybrid::update` API + `publisher-archives` 夹具）；依赖闭包/生产信任 [planned] |
@@ -158,7 +158,7 @@ CLI source and archive launchers and the native plugin host MUST transfer their 
 
 ### Requirement: R5b-schema-migrate — 字段级 schema 迁移 [implemented]（源码 `Vm::load` 路径；2026-12-07 单测 + 端到端实测）
 
-> 适用范围：本项规则适用于源码热更 / 源码 VM 的 `Vm::load(new, true)` 路径。`WANGWBC1` WBC 热更只按 `(module, name)` 与精确 `RegType` 复制 `hot` 全局，不做 class/容器字段级迁移；对 WBC 归档需要字段迁移时应走源码热更或冷启动。
+> 本项描述源码 VM 的 `Vm::load(new, true)`。WBC 使用 R7 的持久字段编号和归档声明的字面量默认值，不支持递归 class 或任意容器迁移。
 
 `hot var` 持有 class 实例 / List / Map 时，未声明稳定字段 ID 时 MUST 按字段名递归迁移，而非整对象丢弃：
 
@@ -317,9 +317,19 @@ Opted-in hot objects MUST retain values by field ID and drop retired IDs. Only n
 装载语义 MUST 为整代替换：
 
 - 旧代方法实现整体归档并停止作为新调用目标；新代方法表绑定新 WBC 方法实现，导出名映射重建到当前代。
-- 新代全局存储按新入口初始化表达式建立；旧代 `hot var` 仅在同 `module`、同 `name`、同 `RegType` 时复制到新代；非 hot 全局不保留。
-- WBC 路径不做源码 VM 的 class/字段级 schema 迁移，也不按类型不兼容拒绝全局迁移（不匹配时采用新代初始化值）；需要字段迁移或严格热 schema 时走源码 `Vm::load` 路径。
+- 先初始化候选全局，再按模块名和全局名匹配双方的 `hot var`。新增全局保留初始化值，匹配项的寄存器类型或槽类型不兼容时拒绝候选。
+- 匹配的标量复制原值。`@WangSchema` 类按 section 13 的 `SchemaId` / `FieldId` 迁移，多个全局共享的旧对象在新代仍只有一个实例。此规则不涵盖源码 VM 的任意嵌套 class 或容器。
 - 旧模块独有导出不得在新代继续可调用（导出映射重建）；旧代仅对既有在途帧/旧方法句柄可用。
+
+#### Scenario: 归档中新增、退役和重排字段
+- **WHEN** 新代提升 schema 版本，保留字段编号但改名或重排，新增可用字面量初始化的字段，并用 `@WangReservedField` 标记退役编号
+- **THEN** 旧值按编号保留。新增字段优先使用 section 14 的 `@Default` 字面量，缺少该段或默认值时使用类型零值。版本不变时只允许重排。
+
+#### Scenario: 不兼容的字段变更拒绝整代
+- **WHEN** 候选降级，丢失或复用保留编号，改变字段类型、类、模块、标记或热全局类型，或在迁移中遇到无效的新增字段默认值
+- **THEN** 以 `E_HOT_SCHEMA_INCOMPATIBLE` 拒绝，恢复旧代、全局和句柄。回归见 `cargo test -p wang-core --test wbc_hot_schema`。
+
+**装载与迁移依据**
 
 - 依据：`crates/wang-cli/src/main.rs`（`cmd_run_lib` watch 循环）、`wang-core/src/wanglib/watch.rs`、`hybrid/vm.rs::{HybridRegistry::load,prepare_load,install_prepared,copy_hot_from,drain_archived}`、`interp.rs::{reload_hybrid_module,run_hybrid_main_watch}`、`interp/hybrid.rs`、`crates/wang-host/src/lib.rs`（`wang_host_run_watch`）
 - 回归证据：`crates/wang-core/src/interp/hybrid.rs::hybrid_watch_reloads_and_restarts_main_preserving_hot_globals`、`main_vm_loads_calls_and_reloads_hybrid_module`；`crates/wang-cli/tests/watch_archive.rs`（内容观测、拒绝保留旧代、失败初始化恢复、恢复已安装镜像）；`crates/wang-host/tests/wbc_watch.rs`（`watch_reloads_validated_wbc_replacement_and_stops_when_main_exits`、legacy 拒绝）；`crates/wang-embed/tests/embed_test.rs` 与 `d07_client_archive.rs`。
@@ -327,7 +337,11 @@ Opted-in hot objects MUST retain values by field ID and drop retired IDs. Only n
 
 ### Requirement: R8-version-signature-closure — WBC 签名更新、防回滚与依赖闭包 [签名更新 partial；依赖闭包 planned]
 
-下载型 WBC 热更 MUST 支持宿主侧签名鉴权、严格 WBC 完整性与防降级 admission；当前实现位于 `wang_core::hybrid::update`，生产信任提供者/受保护会话已落地，设备/商店验收另计。
+下载型 WBC 热更 MUST 在宿主侧验证发布者签名、载荷完整性、目标、ABI 和防回滚版本。`wang_core::hybrid::update` 提供信任策略与受保护会话。
+
+#### Scenario: 校验和提交签名更新
+- **WHEN** 宿主收到待替换的下载归档
+- **THEN** 只有验签、准入和装载预检成功才能提交 epoch。失败时保留旧代和旧 epoch。
 
 - 依据：`crates/wang-core/src/hybrid/update.rs`（`HotUpdateHost`、`HotUpdateFacts`、`admit_wbc_update`、`admit_and_commit`、`RollbackStore` / `FileRollbackStore`、`HotUpdateError`）、`update::signed`（`UpdateSigningPolicy`、`transcript`、`verify_envelope`、`seal_payload`、`open_payload`，feature `publisher-archives`，Ed25519 + AES-256-GCM，域 `WANG.wbc-hot-update.v1\0`）、`hybrid/vm.rs::HybridRegistry::load_signed_update`
 - 已实现 [partial]：封套鉴权覆盖 product/channel/target/`security_epoch`/`wbc_abi`/完整 payload；`admit_wbc_update` 拒绝零/倒退 epoch（`E_UPDATE_ROLLBACK`）、目标不匹配（`E_UPDATE_TARGET`）、ABI 不匹配（`E_UPDATE_ABI`）、native slab/FullAot/非完整 WBC（`E_UPDATE_NATIVE_FORBIDDEN` / `E_WBC_INCOMPLETE`）以及 iOS 非纯解释策略（`E_APPLE_W_X`）；`load_signed_update` 在预检/装载失败或 rollback store 提交失败时保持旧代与旧 epoch，且不提前推进 epoch。
@@ -451,13 +465,16 @@ During preserving hot initialization of an installed VM, dispatching `Sys.Fs*`, 
 
 ### Requirement: R14-plugin-capability-gating — WBC 能力元数据与装载前校验 [partial]
 
-旧源码归档 header 的 `required` / `policy` 字段与 `LibPackage::check_capabilities` 已随 `WANGLIB\x01` 格式物理删除。当前 `WANGWBC1` 容器以可选 section 9 `capabilities` 承载 `Lib2Image.required_capabilities`：`hybrid::build::build_lib2_inner` 从 `project.required_capabilities() ∪ referenced_capabilities()` 收集（含模块根与 `Ffi` / `NativePointer`），排序去重写出；`encode` / `decode` 校验名称非空、唯一且数量 ≤ 4096，非法载荷以 `Lib2Error::InvalidCapabilities` 拒绝。可选 section 10 `policy` 承载 `Lib2Image.policy: Option<ModulePolicy>` JSON 快照：`build_lib2_inner` 在 `build.allowed_modules` 为 `Some` 时写出排序 allow 与排序裁剪 deny（显式空 profile 通过 `profiles.default` 保留），非法 JSON 以 `Lib2Error::InvalidPolicy` 拒绝。
+WBC 装载与热更 MUST 遵守[模块准入 M7 和 M10](../module-gating/spec.md)，同时满足宿主授权与归档构建策略，拒绝时旧代继续服务。`WANGWBC1` 使用 section 9–12 表示能力、策略、profile 名和静态路径。旧源码归档 header 和 `LibPackage::check_capabilities` 已删除。
 
-已落地准入：`Vm::load_hybrid_module` / `reload_hybrid_module` / watch 热更用 `check_wbc_capabilities` 同时校验宿主 `allowed_modules`（设置时）与归档内 profile 策略（非默认快照按 `effective_allow(None)`），越界以 `E_MODULE_DENIED`（无 profile 名时文案 `exceeds the archive profile policy`，有 section 11 所选 profile 名时文案 `module <X> not allowed by profile <Y>`）在装载前拒绝；`wang-embed::WangEngine::install_archive` 解码 `Lib2Image` 后以 `admit_wbc_capabilities` 按 `allow_ffi` / `allow_native_pointer`、非空 `host.allowed_modules` 与归档内 profile 策略校验，拒绝返回 `Compile` 3 且保留旧镜像。目标契约（已落地）：pack sidecar 记录策略快照、`module_profile` 与 `static_paths`；宿主 manifest 策略通过 `HostPolicy` / `wang_host_run_with_policy` / `wang_host_session_create_with_policy` 预安装检查；按 profile 名诊断 `module <X> not allowed by profile <Y>` 通过 section 11/宿主 profile 落地；拒绝时旧代继续服务，并复用 R5/R7 的拒绝/回滚路径。
+#### Scenario: 同一归档在 VM 与 Embed 中被拒绝
+- **WHEN** 宿主或 section 10 快照禁止候选请求的能力
+- **THEN** `Vm::load_hybrid_module`、`reload_hybrid_module` 和 watch 在提交前报告 `E_MODULE_DENIED`。`WangEngine::install_archive` 返回 `Compile` 3。两条路径均保留旧镜像，复用 R5/R7 的回滚规则。
+- **AND** 归档及宿主的 profile 名可用于定位拒绝。pack sidecar 记录构建策略、`module_profile` 与 `static_paths`。
 
 - 依据（现状）：`hybrid/container.rs`（section 9 `SECTION_CAPABILITIES` / section 10 `SECTION_POLICY` / section 11 `SECTION_PROFILE` 与 `InvalidCapabilities` / `InvalidPolicy` / `InvalidProfile`）、`hybrid/build.rs`（写出 `required_capabilities`、`policy` 快照与 `selected_profile`）、`interp.rs::check_wbc_capabilities`、`wang-embed/src/engine.rs::admit_wbc_capabilities`；测试 `wbc_memory_lifecycle::vm_hybrid_load_enforces_wbc_capability_policy`、`wbc_memory_lifecycle::wbc_extern_call_lowers_to_call_native_and_dispatches_registered_native`、`wbc_memory_lifecycle::wbc_archive_profile_policy_snapshot_is_enforced_before_load`、`embed_test::wbc_capability_metadata_enforces_host_allow_list_before_install`、`embed_test::wbc_extern_callback_binds_and_dispatches`、`embed_test::wbc_archive_profile_policy_snapshot_is_enforced_by_embed`、`wang-host/tests/wbc_modules.rs`（4 项）与 `container.rs` capability/policy 编解码正反例
 - 现状与剩余缺口：容器在 section 11 携带所选 profile 名（归档策略拒绝时给出 `module <X> not allowed by profile <Y>` 诊断），在 section 12 携带静态路径清单（宿主 `allowed_paths` 安装前预检）；`wang-host` 路径式 C ABI 的 `with_modules` 入口与 C 会话 ABI `wang_host_session_create_with_modules` 已提供模块 allow-list 预安装准入，未传名单的默认入口保持不限制；WBC extern 宿主回调在安装时绑定 `EmbedHost` 回调并由 `register_host_fn` 刷新，未绑定调用返回运行时错误；归档策略拒绝诊断已带 section 11 profile 名
-- 约束：构建期 `--profile` 检查只能保证被检查工程不引用禁用模块（见 [`../module-gating/spec.md`](../module-gating/spec.md) M7/M10）；归档 section 10 快照按 `effective_allow(None)` 强制，section 11 记录所选 profile 名并用于 `module <X> not allowed by profile <Y>` 诊断；MUST NOT 宣称 `.wanglib` 能按宿主 manifest 的完整 profile 策略复核。
+- 约束：构建期 `--profile` 无法替代安装前检查。WBC 只携带构建时的策略快照和所选 profile 名。装载器 MUST NOT 将其视为宿主 manifest 的全部策略。
 
 #### Scenario: R14-plugin-capability-gating 场景（部分成立）
 - **Given** 归档声明需要 `gpu` capability、宿主 `allowed_modules` 仅允许 `core`（或归档 section 10 策略不允许 `gpu`），**When** 装载或热更，**Then** VM/Embed 在安装前以 `E_MODULE_DENIED` / `Compile` 3 拒绝，旧模块继续服务；归档策略拒绝时按 section 11 所选 profile 名给出 `module <X> not allowed by profile <Y>` 诊断；静态路径清单（section 12）与宿主 `HostPolicy` 已落地。

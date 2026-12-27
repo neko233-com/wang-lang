@@ -121,7 +121,7 @@ For int64 and bool atomics the VM and standalone Windows x64 runtime MUST apply 
 ### Requirement: R7-parallel — 并行迭代器范围说明
 
 - `par_for(n, fn)` 与 `parallel(range)` 不是本包 API，也不作为计划承诺；真实扇出使用 `Task.Launch` + `Channel`/`WaitGroup` 手动分块，示例见 `docs/sync.md` §6 与 `examples/ParForManual.wang`。
-- 文档或代码注释不得声称存在内置线程池并行迭代器。
+- 文档和代码注释 MUST NOT 声称存在内置线程池并行迭代器。
 
 **非目标**
 

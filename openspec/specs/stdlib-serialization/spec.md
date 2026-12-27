@@ -113,7 +113,7 @@ YAML MUST 先解析为 `serde_yaml::Value`，再转换为 `serde_json::Value` �
 - **Given** `let cfg = Yaml.Parse("engine: wang\nhot: true\n");`，**When** 运行 `examples\Tour.wang`，**Then** 输出 `yaml engine=wang`；`cfg.get("engine").as_string()` 返回 `wang`。
 
 ### Requirement: R7-ordering — 序列化与容器顺序 [implemented]
-Wang 原生 `Map` 以 `Vec<(Value, Value)>` 存储并保持插入顺序；普通 `json` 对象按字典序规范化（稳定、确定性 diff/输出契约），需要插入序时使用独立 `Json.Order` 模型（`wang_core::json_order::WangJson`）。
+Wang 原生 `Map` 和独立的 `Json.Order` 模型（`wang_core::json_order::WangJson`）MUST 保持键的插入顺序。普通 `json` 对象输出 MUST 按键的字典序规范化，以保证确定性输出。
 
 - 依据：`value.rs::Value::Map`（`Rc<RefCell<Vec<(Value, Value)>>>`）；`Cargo.toml`（`serde_json = "1"`，无 `preserve_order`）
 - 约束 1：普通 json 输出按字典序规范化，保序输出由 `Json.Order` 提供（`WangJson` 插入序）；两类句柄共享可变语义。

@@ -28,6 +28,9 @@
 
 AOT 宿主 SHALL 在启动时通过 `WANG_PLUGIN` 安装 WBC `.wanglib`，并通过 `wang_host_run_watch` 监听整代替换；`WANG_PLUGIN_ONCE=1` 只安装一次。`.wanglib` MUST 以 `WANGWBC1` 容器解码通过魔数/ABI/target/摘要/镜像/程序/栈图/slab 校验；旧 `WANGLIB` 魔数或损坏候选必须拒绝并返回诊断，不得安装或执行源码。通用路径当前对合法但目标不匹配的已知 target 尚无宿主角色准入（见 [移动宿主 R6/R7](../mobile-hot-update/spec.md)）；签名更新由 `hybrid::update` 单独核对目标。显式 `install/replace/uninstall/list` C ABI 为后续扩展。
 
+#### Scenario: 安装桌面插件时的宿主依赖
+- **WHEN** 独立 AOT 程序通过 `WANG_PLUGIN` 装载业务模块
+- **THEN** 宿主在进程内完成校验和安装，损坏的候选返回诊断。
 - 依据：`crates/wang-aot/src/lib.rs`、`crates/wang-aot/src/runtime.c`、`crates/wang-host/src/lib.rs`、`crates/wang-core/src/hybrid/{container,vm}.rs`、`crates/wang-core/src/wanglib/{target,watch}.rs`。
 - 约束：AOT 产物不得依赖外部 `wang` CLI 才能热更。
 - 约束：模块槽至少支持一个业务模块；多模块隔离为后续扩展。
@@ -78,6 +81,9 @@ WBC 热更时 SHALL 在存在同 `image_id` 旧库时复制 `(module, name)` 与
 
 `.wanglib` WBC 容器 MUST 带 `WANGWBC1` 魔数、WyABI 版本、target 标签、section 哈希与整包 SHA-256；装载器 `Lib2Image::decode` MUST 校验魔数/版本/ABI/target/section 哈希/整体摘要、`WangImage`、栈图数量与内容、可选 `wbc-program/1` 与 native slab（target/ABI）。未知 ABI、损坏摘要/段/镜像/程序/栈图 MUST 拒绝且不安装。通用 host/Embed 入口当前未按宿主角色拒绝已解码的已知 target 偏差（签名更新 admission 会精确核对 target）；旧 `WANGLIB\x01/\x02` 魔数拒绝。WBC 容器不承载包名/版本/签名段；签名与防回滚由 `hybrid::update` 的独立更新封套承担（feature `publisher-archives`，生产信任提供者已落地，平台验收另计）。
 
+#### Scenario: 宿主选择是否接入签名更新
+- **WHEN** 通用装载入口收到一个完整的 WBC 容器
+- **THEN** 必须验证容器完整性，只有签名更新入口可据独立封套判定发布者和回滚状态。
 - 依据：`crates/wang-core/src/hybrid/container.rs::Lib2Image::decode`、`hybrid/update.rs`、`wanglib/watch.rs`、`crates/wang-host/src/lib.rs`
 - 约束：完整性校验默认开启；不得静默忽略损坏包或回退到源码归档。
 - 约束：签名/防回滚不是默认 `wang_host_run` 行为，宿主必须显式接入可信验签与 rollback store。
@@ -89,8 +95,11 @@ WBC 热更时 SHALL 在存在同 `image_id` 旧库时复制 `(module, name)` 与
 
 ### Requirement: R4-safety — 活跃帧保护与代际切换 [partial]
 
-watch 线程只把通过 `Lib2Image::decode` 的 WBC 候选发布到 `WbcReloadSlot`；VM 在 WBC 语句边界安全点（`Op::Nop` 的 `poll_reload`）取候选。`HybridRegistry::load` 在提交前完成导入解析、候选全局初始化与装载预检；提交时方法表逐槽 `bind`/`rebind`（generation 严格递增），失败恢复已改绑槽位快照。旧代库归档至 inflight 帧退出后由 `drain_archived` 回收；句柄表跨 reload 保持，旧代句柄或由其他引擎/已释放句柄按代际拒绝。
+watch 线程 MUST 只把通过 `Lib2Image::decode` 的 WBC 候选发布到 `WbcReloadSlot`；VM 在 WBC 语句边界安全点（`Op::Nop` 的 `poll_reload`）取候选。`HybridRegistry::load` 在提交前完成导入解析、候选全局初始化与装载预检；提交时方法表逐槽 `bind`/`rebind`（generation 严格递增），失败恢复已改绑槽位快照。旧代库归档至 inflight 帧退出后由 `drain_archived` 回收；句柄表跨 reload 保持，旧代句柄或由其他引擎/已释放句柄按代际拒绝。
 
+#### Scenario: 调用期间提交或拒绝新代
+- **WHEN** watch 提交候选时旧代仍有嵌套调用
+- **THEN** 在途调用继续使用旧代，后续调用只观察到已提交的方法表。
 - 依据：`crates/wang-core/src/hybrid/vm.rs::{HybridRegistry::load,prepare_load,install_prepared,drain_archived,poll_reload}`、`hybrid/bytecode.rs`（`Op::Nop`）、`crates/wang-core/src/wanglib/watch.rs`
 - 约束：不得在 WBC 调用中途替换；嵌套宿主调用仍按原代完成。
 - 约束：失败候选不得改变当前方法表、全局存储或已观测指纹；拒绝后旧模块继续服务。

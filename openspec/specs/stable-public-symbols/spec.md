@@ -36,7 +36,7 @@ The query MUST verify unique pins and actual installed Git origin and commit wit
 
 ### Requirement: SI4-persistent-schema-fields — Package-scoped schema and field identities
 
-The same `wang-stable-symbols/1` response MUST include `schemas` for checked `@WangSchema` and `@WangRecord` class declarations. A `wsch1:` SchemaId MUST be derived from the package namespace, contract kind and explicit schema ID without package version, module path, class name or field ordering. A `wfld1:` FieldId MUST be derived from that SchemaId and the declared numeric field ID, remaining stable across renames and preserving reserved tombstones without permitting reuse. The query MUST fail without partial output if an included package cannot prove its source identity.
+The `wang-stable-symbols/1` query MUST return `schemas` for checked `@WangSchema` and `@WangRecord` classes. Their `wsch1:` SchemaId MUST use only the package namespace, contract kind and explicit schema ID. The `wfld1:` FieldId MUST use that SchemaId and numeric field ID. Reserved IDs stay reserved across renames. If any included package lacks proven source identity the query MUST fail without partial output.
 
 #### Scenario: Version, rename and reorder preserve identities
 - **WHEN** a schema increments version, renames its class or fields, reorders fields, and converts a removed field to a reserved field
@@ -48,11 +48,12 @@ The same `wang-stable-symbols/1` response MUST include `schemas` for checked `@W
 
 ### Requirement: SI5-explicit-member-identities — Explicit owner-scoped member identities
 
-The `symbols` array MUST include public fields and public methods (including interface methods) marked with a valid `@WangSymbol(id = ...)` on a public top-level class, struct or interface that carries its own valid `@WangSymbol`. A member `wsym1:` identity MUST be derived from the package binding ID, canonical module path, member kind (`field`/`method`), explicit member ID and the owner's stable symbol ID; it MUST NOT depend on display names, declaration order, layout or type keys. Duplicate explicit member IDs within one owner MUST be rejected, while the same member ID under different owners or top-level MUST remain distinct. Private methods, members of private/unmarked owners and other non-public declarations MUST be rejected.
+The `symbols` array MUST include public fields and methods (including interface methods) with valid `@WangSymbol(id = ...)` on a public top-level class, struct or interface with its own valid mark. A member `wsym1:` ID MUST use only the package binding ID, canonical module path, kind (`field`/`method`), explicit member ID and stable owner ID. Marks on non-public declarations or members of unmarked owners MUST fail.
 
 #### Scenario: Member rename and field reorder preserve identity
 - **WHEN** a marked class, its marked field/method or their owner is renamed, and marked fields are reordered without changing owner/member explicit IDs or package/module
 - **THEN** the surviving member `wsym1:` identities remain unchanged and the emitted `symbols` rows keep their `kind`, `name` and owner-scoped distinctness
+- **AND** layout, type keys, display names and declaration order do not contribute to the ID. Reusing a member ID under another owner or at top level yields distinct identities.
 
 #### Scenario: Invalid member marks are rejected
 - **WHEN** a field or method is marked on a public owner without its own `@WangSymbol`, on a non-public owner, or a private method is marked, or two members of one owner claim the same explicit ID

@@ -125,17 +125,29 @@ Wang 层 panic 风格函数失败时抛出 `[kind] message: path`；需要代码
 
 ### Requirement: R6-boundary — 平台与宿主边界 [implemented]
 
-- **native 解释器**：R1–R5 全量可用。
-- **Wasm / 游戏引擎目标**：按 [平台能力矩阵](../../docs/platform-capabilities.md) 经宿主桥接（`Host::sys_fs_bridge` / 宿主 VFS）或按 profile 屏蔽；未桥接不支持操作返回明确 `Unsupported`，不直连本机文件系统。
-- **Cranelift 原生 [implemented]**：Windows x64 / Linux x86_64 / macOS arm64 通过原生文件、流、锁与进程套件；未接入的 `Sys` 原语显式拒绝，不返回伪成功或暗中改用 VM。
-- **跨进程文件锁 [implemented]**：Windows 使用共享模式伴随锁文件，POSIX 使用 `flock(LOCK_EX | LOCK_NB)`；跨进程争用返回 `AlreadyExists`，释放保留锁文件。
-- **宿主 VFS [implemented（钩子）]**：Rust 宿主重写 `Host::sys_fs_bridge` 拦截全部 `Sys.Fs*`；Web/Unity 引擎场景走宿主虚拟文件系统或 profile mask，不得静默直连真实磁盘。
-- **locale**：采用宿主/环境注入契约（`LC_ALL`/`LC_MESSAGES`/`LANG`，缺省 `C`）；不承诺 OS UI 语言 API。
+文件系统操作 MUST 遵守[平台能力矩阵](../../../docs/platform-capabilities.md)和宿主授权。native 解释器提供 R1–R5 的全部能力。Cranelift 对未接入的 `Sys` 原语 MUST 显式拒绝，不得返回伪成功或暗中改用 VM。Wasm 和游戏引擎目标 MUST 经宿主 VFS 桥接或按 profile 屏蔽。
+
+#### Scenario: 宿主接管虚拟文件系统
+
+- **WHEN** Rust 宿主重写 `Host::sys_fs_bridge`
+- **THEN** 该钩子可拦截全部 `Sys.Fs*` 操作
+- **AND** Web 或 Unity 目标对未桥接且不支持的操作返回 `Unsupported`，不得静默访问本机磁盘
+
+#### Scenario: 两个进程争用同一文件锁
+
+- **WHEN** Windows 通过共享模式伴随锁文件或 POSIX 通过 `flock(LOCK_EX | LOCK_NB)` 持锁时，另一进程尝试获取该锁
+- **THEN** 争用者收到 `AlreadyExists`，持有者释放锁后保留锁文件
+
+#### Scenario: 宿主区域设置
+
+- **WHEN** 查询 locale
+- **THEN** 按宿主或环境注入契约读取 `LC_ALL`、`LC_MESSAGES`、`LANG`，缺省为 `C`
+- **AND** 该值不保证与操作系统的界面语言一致
 
 #### Scenario: 按后端报告可用性
 
-- **WHEN** 按后端报告可用性
-- **THEN** 不得把 native 解释器的实现当作所有宿主均已实现。
+- **WHEN** 报告 Cranelift 原生文件、流、锁与进程套件的通过结果
+- **THEN** 注明现有证据覆盖 Windows x64、Linux x86_64 和 macOS arm64，不得把 native 解释器的实现当作所有宿主均已实现
 
 **R6-boundary 约束与验证依据**
 
