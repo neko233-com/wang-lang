@@ -3,6 +3,7 @@
 //! the original physical owner and separately qualified retirement runtime.
 
 use super::*;
+use cranelift_object::ObjectModule;
 
 use wang_core::driver::FreestandingWin64Source;
 use wang_core::ir::{

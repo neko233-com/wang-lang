@@ -43,6 +43,8 @@
 
 ### 未发布
 
+- 2026-12-27 · Windows 原生代码生成。构建 `1be8f903` 时 `native_typed_frame` 出现两处 E0425。给它和同样使用该类型的 deadline fixture 显式导入 `cranelift_object::ObjectModule`。静态检查通过，无 API 迁移，Windows 以重跑的原生发行构建为准。
+
 - 2026-12-27 · Windows x64 CLI 根任务资格检查。修复 `0009e2ab` 构建暴露的非穷尽匹配，Lambda 与 TypeApply 无法证明调用目标时拒绝快路径，无需迁移。macOS 先复现 E0004，再运行 `cargo test --locked -j 2 -p wang-core --lib interp::root_eligibility::tests`，6 项通过。Windows 以独立原生构建验收。
 
 - 2026-12-27 · [注解回调与玩家投影](language-reference.md#注解里的函数与方法引用)。`@Button(onClick = Handler)` 等回调槽校验目标和参数，字符串可用于显式晚绑定。玩家构建添加 `--strip-editor`，共享代码用 `@Editor.*` 标明只供编辑的注解、方法和 `@EditorOnly` 专有声明，禁止依赖 `Editor/`。验证入口为 `cargo test --locked -p wang-core --test annotation_callbacks` 和 `cargo test --locked -p wang-cli --test editor_stripping`。macOS arm64 示例 `examples/player-annotations/Main.wang` 的普通与玩家模式在源码、AOT、VM 包分别输出 4 与 1，玩家 WBC 包与 Web 源码扫描未发现专属标记。

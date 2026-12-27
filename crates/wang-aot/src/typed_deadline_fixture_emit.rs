@@ -1,6 +1,7 @@
 //! Opt-in lowering from closed authored typed-deadline source certificates.
 //! No generic task/await lowering, caller-supplied COFF, or ordinary cache participates.
 use super::*;
+use cranelift_object::ObjectModule;
 use wang_core::ast::ExprId;
 #[cfg(all(test, feature = "private-win64-deadline-fixture"))]
 use wang_core::driver::FreestandingWin64DeadlineFixture;
