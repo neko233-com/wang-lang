@@ -373,3 +373,59 @@ replaced with an insertion-ordered open-addressing hash index (`index` +
 run in ~59 ms. Regression: `tests/MapHashIndex.test.wang` (VM + native AOT
 2/2 passed). Win64 COFF runtime assets were regenerated with
 `scripts/build-aot-runtime-cross.sh`.
+
+## WBC / VM / native benchmark on macOS arm64 (2026-12-27)
+
+Candidate `37589d1f`, macOS 27.3 Darwin arm64 (Apple M4, 10 logical CPUs, 24 GB RAM),
+release CLI (`cargo build --release -p wang-cli`), rustc 1.100.1. Same
+`ComputeInt.wang` source as the 2026-12-22 probe: 2,000,000-iteration int64
+recurrence loop with 100,000-iteration warm-up; all three paths print
+`sum=-957708482148625247` and `ms=<internal>`.
+
+| Path | Build command | Internal ms (5-run median/range) | Min wall ms | Peak RSS | Artifact bytes |
+|---|---|---:|---:|---:|---:|
+| Source VM | `wang run ComputeInt.wang` | 524 (524–524) | 546.4 | 8.98 MB | — |
+| WBC executable | `wang build-bin ComputeInt.wang --backend vm --no-plugins` | 45 (45–45) | 49.2 | 6.59 MB | 22,565,895 |
+| Native AOT | `wang build-bin ComputeInt.wang --backend native --no-plugins` | 5 (5–5) | 6.4 | 1.41 MB | 228,168 |
+
+Startup probe (`HelloTime.wang`, prints `hello`; 7 runs, external wall clock):
+
+| Path | Startup median | Range | Artifact bytes |
+|---|---:|---:|---:|
+| Source VM (`wang run`) | 4.4 ms | 3.9–5.1 ms | CLI 22,563,152 |
+| WBC executable | 4.2 ms | 3.8–198.1 ms | 22,564,003 |
+| Native AOT | 2.2 ms | 1.9–247.0 ms | 228,024 |
+
+The WBC path is ~11.6× faster than the source VM on this loop and the native
+AOT path is ~9× faster than WBC. WBC executables carry the full interpreter
+runtime; native AOT stays ~0.23 MB. Short-lived startup runs can under-sample
+peak RSS (process exits before the first poll), so peak RSS above is reported
+from the longer compute runs. **AOT hit rate is not yet measurable**: section 7
+native-slab codec and fallback table exist, but the build-side native-slab
+packing/hot-hit path is not wired into the release executable, so no AOT-hit
+number is claimed.
+
+Reproduce (from repo root after `cargo build --release -p wang-cli`):
+
+```sh
+mkdir -p build/bench-check
+cat > build/bench-check/ComputeInt.wang <<'WANG'
+fn main() {
+    var n: int64 = 2000000;
+    var sum: int64 = 0;
+    for i in 0..100000 {
+        sum = sum * 31 + (i % 10007);
+    }
+    let start = Time.NowMs();
+    for i in 0..n {
+        sum = sum * 31 + (i % 10007);
+    }
+    Io.Println("compute n={n} sum={sum} ms={Time.NowMs() - start}");
+}
+WANG
+./target/release/wang run build/bench-check/ComputeInt.wang
+./target/release/wang build-bin build/bench-check/ComputeInt.wang --backend vm --no-plugins -o build/bench-check/wbc-int
+./build/bench-check/wbc-int/ComputeInt
+./target/release/wang build-bin build/bench-check/ComputeInt.wang --backend native --no-plugins -o build/bench-check/native-int
+./build/bench-check/native-int/ComputeInt
+```

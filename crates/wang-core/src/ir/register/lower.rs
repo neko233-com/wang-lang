@@ -823,7 +823,15 @@ impl Lower<'_> {
                 match store.value_plan() {
                     StoreValue::Set(rhs) => {
                         let src = self.expr(rhs)?;
-                        let src = self.coerce_kind(src, dst_kind)?;
+                        let src = if matches!(
+                            self.project.resolutions.get(rhs.id as usize),
+                            Some(Res::Global { .. })
+                        ) && !kind_same(self.kinds[src.index()], dst_kind)
+                        {
+                            self.coerce_global_widen(src, dst_kind)?
+                        } else {
+                            self.coerce_kind(src, dst_kind)?
+                        };
                         self.emit(Op::Copy(dst, src))?;
                     }
                     StoreValue::Compound {
@@ -2228,6 +2236,30 @@ impl Lower<'_> {
         None
     }
 
+    fn coerce_global_widen(&mut self, reg: Reg, want: Kind) -> Option<Reg> {
+        let have = self.kinds[reg.index()];
+        if kind_same(have, want) {
+            return Some(reg);
+        }
+        let widening = match (have, want) {
+            (
+                Kind::Integer(Integer::Signed(from)),
+                Kind::Integer(Integer::Signed(to)),
+            ) => from.bits() <= to.bits(),
+            (
+                Kind::Integer(Integer::Unsigned(from)),
+                Kind::Integer(Integer::Unsigned(to)),
+            ) => from.bits() <= to.bits(),
+            _ => false,
+        };
+        if !widening {
+            return None;
+        }
+        let dst = self.reg(want)?;
+        self.emit(Op::CastInteger { dst, input: reg })?;
+        Some(dst)
+    }
+
     fn coerce_literal(&mut self, expr: &Expr, reg: Reg, want: Kind) -> Option<Reg> {
         let have = self.kinds[reg.index()];
         if kind_same(have, want) {
@@ -3212,9 +3244,7 @@ impl Lower<'_> {
                         name: name.clone().into_boxed_str(),
                         span: expr.span,
                     }
-                } else if kind == Kind::SIGNED64
-                    && gkind == Kind::Integer(Integer::Signed(IntTy::I32))
-                {
+                } else {
                     let tmp = self.reg(gkind)?;
                     self.emit(Op::GlobalGet {
                         dst: tmp,
@@ -3222,10 +3252,9 @@ impl Lower<'_> {
                         name: name.clone().into_boxed_str(),
                         span: expr.span,
                     })?;
-                    self.emit(Op::CastInteger { dst, input: tmp })?;
+                    let converted = self.coerce_global_widen(tmp, kind)?;
+                    self.emit(Op::Copy(dst, converted))?;
                     return Some(dst);
-                } else {
-                    return None;
                 }
             }
             Res::Compute { op } => match op.bind(expr).ok()? {

@@ -1,0 +1,67 @@
+// Narrow signed/unsigned and float32 module globals across VM/native/WBC.
+
+var g_i8: int8 = -128;
+var g_i16: int16 = -32768;
+var g_u8: uint8 = 255;
+var g_u16: uint16 = 65535;
+var g_f32: float32 = 1.5;
+
+@Test
+fn narrow_globals_roundtrip_and_wrap() {
+    AssertEq(g_i8, -128);
+    AssertEq(g_i16, -32768);
+    AssertEq(g_u8, 255);
+    AssertEq(g_u16, 65535);
+    AssertEq(g_f32, 1.5);
+
+    g_i8 += 1;
+    AssertEq(g_i8, -127);
+    g_i8 = 127;
+    g_i8 += 1;
+    AssertEq(g_i8, -128);
+    g_i8 = -1;
+    g_i8 += 1;
+    AssertEq(g_i8, 0);
+
+    g_i16 = -1;
+    g_i16 += 1;
+    AssertEq(g_i16, 0);
+    g_i16 = 32767;
+    g_i16 += 1;
+    AssertEq(g_i16, -32768);
+
+    g_u8 = 254;
+    g_u8 += 1;
+    AssertEq(g_u8, 255);
+    g_u8 += 1;
+    AssertEq(g_u8, 0);
+
+    g_u16 = 65535;
+    g_u16 += 1;
+    AssertEq(g_u16, 0);
+    g_u16 = 100;
+    g_u16 -= 101;
+    AssertEq(g_u16, 65535);
+
+    g_f32 += 0.25;
+    AssertEq(g_f32, 1.75);
+    var local: float32 = 0.0;
+    for i in 0..3 {
+        local += g_f32;
+    }
+    AssertEq(local, 5.25);
+    g_i8 = -128;
+    AssertEq(widen_i8_to_i32(), -128);
+    g_i16 = -32768;
+    let widened: int32 = g_i16;
+    AssertEq(widened, -32768);
+}
+
+fn widen_i8_to_i32() -> int32 {
+    return g_i8;
+}
+
+fn main() {
+    narrow_globals_roundtrip_and_wrap();
+    Io.Println("narrow globals passed");
+}

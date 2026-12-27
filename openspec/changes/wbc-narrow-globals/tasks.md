@@ -1,0 +1,4 @@
+- [x] Extend GlobalEntry reg_type codes and GlobalStorage mapping.
+- [x] Lower narrow/float32 globals and targeted lossless global widening.
+- [x] Add VM/native/WBC fixture plus hot reload type-change rejection.
+- [x] Sync docs/changelog/openspec and run fast-check.

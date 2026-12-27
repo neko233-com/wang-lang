@@ -272,6 +272,11 @@ fn global_reg_code(ty: &Type) -> Option<u8> {
         Type::Int(IntTy::I32) | Type::UInt(UIntTy::U32) => 0,
         Type::Int(IntTy::I64) | Type::UInt(UIntTy::U64) | Type::Bool | Type::Enum(_) => 1,
         Type::Float(FloatTy::F64) => 2,
+        Type::Int(IntTy::I8) => 4,
+        Type::Int(IntTy::I16) => 5,
+        Type::UInt(UIntTy::U8) => 6,
+        Type::UInt(UIntTy::U16) => 7,
+        Type::Float(FloatTy::F32) => 8,
         Type::Any
         | Type::Str
         | Type::Fn(_, _)
@@ -1896,19 +1901,23 @@ fn main() {}\n";
     }
 
     #[test]
-    fn unsupported_global_type_disables_globals_and_dependents_are_aot_only() {
+    fn narrow_and_float32_globals_lower_with_dependents() {
         let source = "let ratio: float32 = 1.0;\n\
+let small: int8 = -7;\n\
 pub fn read_it() -> float32 { return ratio; }\n\
+pub fn read_small() -> int8 { return small; }\n\
 pub fn pure(a: int) -> int { return a + 1; }\n\
 fn main() {}\n";
         let project = build_sources("main.wang", &[("main.wang".into(), source.into())]).unwrap();
         let (lib, _bytes, report) = build_lib2_project(project, "demo").unwrap();
         let program = lib.program.as_ref().unwrap();
-        assert!(program.globals.is_empty());
-        assert_eq!(program.global_init, u32::MAX);
-        assert!(report.lowered.contains(&"m0::pure".to_string()));
-        assert!(!report.lowered.contains(&"m0::read_it".to_string()));
-        assert!(report.aot_only.iter().any(|u| u.key == "m0::read_it"));
+        assert_eq!(program.globals.len(), 2);
+        assert_eq!(program.globals[0].reg_type, 8);
+        assert_eq!(program.globals[1].reg_type, 4);
+        assert_ne!(program.global_init, u32::MAX);
+        for key in ["m0::pure", "m0::read_it", "m0::read_small"] {
+            assert!(report.lowered.contains(&key.to_string()), "missing {key}");
+        }
     }
 
     #[test]

@@ -2136,9 +2136,9 @@ fn map_run_err(e: VmError) -> VmModuleError {
 
 fn global_reg_type(code: u8) -> Option<RegType> {
     Some(match code {
-        0 => RegType::I32,
+        0 | 4 | 5 | 6 | 7 => RegType::I32,
         1 => RegType::I64,
-        2 => RegType::F64,
+        2 | 8 => RegType::F64,
         3 => RegType::Ref,
         _ => return None,
     })

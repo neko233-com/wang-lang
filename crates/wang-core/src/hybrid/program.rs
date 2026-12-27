@@ -176,7 +176,8 @@ pub struct DebugSection {
 }
 
 /// 模块级全局变量元数据。`slot` 是宿主全局槽位，必须从 0 连续编号；
-/// `reg_type` 编码：0=I32, 1=I64（含 bool）, 2=F64, 3=Ref。
+/// `reg_type` 编码：0=I32, 1=I64（含 bool/enum）, 2=F64, 3=Ref,
+/// 4=I8, 5=I16, 6=U8, 7=U16, 8=F32（窄类型与 F32 共享物理寄存器，但保留类型身份供热更拒绝类型变化）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GlobalEntry {
     pub slot: u32,
@@ -315,7 +316,7 @@ impl WbcProgram {
                     slot: g.slot,
                 });
             }
-            if g.reg_type > 3 {
+            if g.reg_type > 8 {
                 return Err(ProgramError::GlobalSlotOutOfRange {
                     global: index as u32,
                     slot: g.slot,

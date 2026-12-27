@@ -424,3 +424,16 @@ pub fn box_value() -> int { return box.value; }
         assert_eq!(call_int(&mut registry, "box_value"), 31);
     }
 }
+
+#[test]
+fn hot_narrow_global_type_change_is_rejected() {
+    let root = make_root("narrow-global-type");
+    let v1 = "hot var g: int8 = -5;\npub fn value() -> int8 { return g; }\n";
+    let v2 = "hot var g: int16 = -5;\npub fn value() -> int16 { return g; }\n";
+    let mut registry = HybridRegistry::new();
+    registry.load(&compile(&root, v1)).unwrap();
+    assert_eq!(call_int(&mut registry, "value"), -5);
+    let error = format!("{:?}", registry.load(&compile(&root, v2)).unwrap_err());
+    assert!(error.contains("E_HOT_SCHEMA_INCOMPATIBLE") || error.contains("type changed"), "{error}");
+    assert_eq!(call_int(&mut registry, "value"), -5);
+}
