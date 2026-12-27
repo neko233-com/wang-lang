@@ -1644,27 +1644,29 @@ impl Parser {
         }
     }
 
-    fn type_application_ahead(&self) -> bool {
-        let mut depth = 0usize;
-        let mut index = self.pos;
-        while let Some(token) = self.tokens.get(index) {
-            match token.kind {
-                TokenKind::Lt => depth += 1,
-                TokenKind::Gt => {
-                    depth = depth.saturating_sub(1);
-                    if depth == 0 {
-                        return matches!(
-                            self.tokens.get(index + 1).map(|token| &token.kind),
-                            Some(TokenKind::LParen)
-                        );
-                    }
-                }
-                TokenKind::Eof => return false,
-                _ => {}
-            }
-            index += 1;
+    fn try_call_type_arguments(&mut self) -> Option<Vec<TypeRef>> {
+        // Most comparisons can be ruled out without consuming a token.
+        // A type parse only changes the cursor and diagnostics. Reuse it so
+        // the lookahead cannot drift from qualified/nested/array type syntax.
+        let start = self.pos;
+        match self.tokens.get(start + 1).map(|token| &token.kind) {
+            Some(TokenKind::Ident(_)) if !matches!(
+                self.tokens.get(start + 2).map(|token| &token.kind),
+                Some(TokenKind::Gt | TokenKind::Lt | TokenKind::Comma | TokenKind::Dot | TokenKind::LBracket)
+            ) => return None,
+            Some(TokenKind::Ident(_) | TokenKind::LBracket | TokenKind::Gt) => {}
+            _ => return None,
         }
-        false
+        let diagnostics = self.diagnostics.len();
+        let args = self.parse_type_arguments();
+        if self.at(&TokenKind::LParen) && (self.diagnostics.len() == diagnostics || args.is_empty()) {
+            return Some(args);
+        }
+        if !self.depth_error() {
+            self.pos = start;
+            self.diagnostics.truncate(diagnostics);
+        }
+        None
     }
 
     fn parse_postfix(&mut self) -> Expr {
@@ -1672,11 +1674,10 @@ impl Parser {
         loop {
             match self.peek().clone() {
                 TokenKind::Lt
-                    if matches!(expr.kind, ExprKind::Ident(_) | ExprKind::Field { .. })
-                        && self.type_application_ahead() =>
+                    if matches!(expr.kind, ExprKind::Ident(_) | ExprKind::Field { .. }) =>
                 {
                     let start = expr.span;
-                    let type_args = self.parse_type_arguments();
+                    let Some(type_args) = self.try_call_type_arguments() else { break };
                     let span = start.join(self.prev_span());
                     let id = self.parent_id(span, [&expr]);
                     expr = Expr {

@@ -43,6 +43,8 @@
 
 ### 4.1 `1.0.5`（2026-12-26，补丁候选）
 
+2026-12-27 · 泛型调用消歧。复现 ByteMsg233.wang:126 和跨逻辑运算符、语句的错误前瞻后复用类型解析器。既有调用无需迁移，空类型列表、非法具体类型和超深嵌套继续拒绝。macOS arm64 上 `cargo test -p wang-cli --test explicit_type_arguments` 2/2，`wang format . --check` 1,211 文件，标准库 VM 4,326 通过、1 跳过。详见[验收](../openspec/changes/distinguish-generic-calls/verification.md)。
+
 | ID | 类型 | 范围 | 变更 | 兼容/迁移 | 验证与证据 |
 |---|---|---|---|---|---|
 | CR-1.0.5-01 | Feature | 命名载荷枚举 | 载荷 lane 扩展到 `int8`/`int16`/`uint8`/`uint16`（保留 bool/int32/uint32），构造与模式绑定检查/恢复精确宽度；64 位、浮点、字符串仍拒绝；VM/WBC/AOT 对拍 | 纯新增可表示类型；既有载荷枚举不变；不扩 ABI/布局 | `tests/PayloadEnumWidths.test.wang` VM/native 1/1、`wbc_payload_enum_widths` 1/1、`crates/wang-core/tests/payload_enums.rs` 5/5、`docs/language-reference.md` §4.7 |

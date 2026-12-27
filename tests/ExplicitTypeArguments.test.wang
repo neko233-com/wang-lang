@@ -13,6 +13,13 @@ fn pair<A, B>(first: A, second: B) -> A {
 
 @Test
 fn explicit_type_arguments_instantiate_scalar_generics() {
+    let start = 1;
+    let end = 3;
+    Assert(start < end && end > (start + 1));
+    Assert(start < 2);
+    Assert(end > (start));
+    Assert(start < identity<int32>(end));
+    Assert(identity<int32>(start) < end);
     AssertEq(identity<int32>(7), 7);
     AssertEq(identity<int64>(9000000000), 9000000000);
     AssertEq(identity<bool>(true), true);

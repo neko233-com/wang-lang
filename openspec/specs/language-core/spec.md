@@ -831,3 +831,10 @@ For ordinary checked synchronous Wang, `Result<float32, int32>` SHALL reuse the 
 
 - **WHEN** `soa_float.dot` and `soa_float.dot_bits` receive two ordinary float32 row windows
 - **THEN** both retain the same left-fold reduction, bounds error precedence and read-only input. The first returns the numeric score; the second applies the existing float32-to-bits conversion only on success.
+
+### Requirement: Generic call disambiguation
+The parser MUST accept explicit type arguments on function and method calls. Only a complete type list followed by `(` selects this production. A comparison MUST NOT consume unrelated statements or logical operators. The normal type depth limit and empty-list rejection still apply.
+
+#### Scenario: Comparison and generic call in one condition
+- **WHEN** parsing `a < b && b > (id<int32>(a))`
+- **THEN** both comparisons remain binary operators and only `id` has a type application.

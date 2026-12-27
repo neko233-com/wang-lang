@@ -60,6 +60,14 @@ fn explicit_type_arguments_match_vm_native_and_wbc() {
 fn explicit_type_argument_rejections_are_stable() {
     let cases = [
         (
+            "fn main() { let y = identity<>(1); }\n",
+            "generic type arguments cannot be empty",
+        ),
+        (
+            "fn identity<T>(value: T) -> T { return value; } fn main() { let y = identity<List<List<int32>>>(1); }\n",
+            "must be a concrete bool, integer, float or string type",
+        ),
+        (
             "fn plain(x: int32) -> int32 { return x; } fn main() { let y = plain<int32>(1); Io.Println(y); }\n",
             "E_GENERIC_INFERENCE",
         ),

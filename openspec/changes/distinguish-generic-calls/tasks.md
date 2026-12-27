@@ -1,0 +1,2 @@
+- [x] Reproduce comparisons across statements and operators before generic calls.
+- [x] Reuse the type parser, verify the standard library and all three backends.

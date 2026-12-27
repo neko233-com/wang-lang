@@ -10,6 +10,9 @@
 - **尚未发布**：按用户要求停止按小功能增量发布，剩余所有功能落地并统一复验后再发布；已取消并删除 `v1.0.5` 临时标签/Release 工作流，无公开资产。
 - Kiri Stable 在 `9c17f21f` 通过：VM 串行/并行 `56878 passed, 2 skipped, 0 failed`；native `56878 passed, 0 failed, 0 unsupported`；`matched: true`（证据 `build/local-ci/kiri/9c17f21fb00745c8672bd9e3549f8a83bf6f335f/.../result.json`），但后续又有新功能，最终候选需重新跑全部门禁。
 
+### Fixed
+- 修复显式泛型调用误读比较条件的问题。包含 `a < b && b > (limit)` 的代码和 ByteMsg233、JsonWire 等内置库恢复正常解析，无需改写条件。
+
 ### Added
 - 支持泛型函数/具体类泛型方法的显式类型实参 `identity<int32>(...)`/`picker.Choose<int64>(...)`：解析器在 `<...>(` 前瞻生成 `ExprKind::TypeApply`（`wang ast`/`references` 支持），检查器按模板槽位校验显式类型数量/域/实参类型并复用既有私有特化实例与预算；显式类型实参不改省略时的推断，非泛型/错误个数/域/标称接口约束泛型显式报 `E_GENERIC_INFERENCE`。同时修复特化泛型方法实例名丢失 `Owner.` 前缀导致 WBC 将方法误判为非类方法的 lowering 缺口，VM/WBC/native 对拍；新增 `ExplicitTypeArguments.test.wang`/`ExplicitTypeArgumentMethods.test.wang` VM/native/WBC 1/1、`explicit_type_arguments` 2/2。
 - `Task.Launch` / `Task.LaunchScoped` / `Task.LaunchFallible` / `Task.LaunchWith` 支持无捕获零参数匿名回调 `() => expr`：检查器合成私有同步 void 函数（表达式语句为 body，读写模块全局可用，外层局部捕获在检查期报未知变量，带参数 lambda 报 `E_LAMBDA_CONTEXT`），复用既有 `Res::FnRef`/任务启动 lowering；VM、WBC 与 native AOT 对拍，新增 `tests/TaskLambda.test.wang` VM/native 1/1、`wbc_task_lambdas` 2/2（四种启动、格式化与拒绝用例）。

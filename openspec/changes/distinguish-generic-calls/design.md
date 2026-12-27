@@ -1,0 +1,1 @@
+Use the existing type production for the tentative parse. Restore the cursor and speculative diagnostics on a comparison. Type parsing creates no expression IDs or declarations. Reuse the parsed arguments on success. Preserve the empty-list and depth diagnostics.
