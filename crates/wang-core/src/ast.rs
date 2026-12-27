@@ -493,6 +493,11 @@ pub enum ExprKind {
         callee: Box<Expr>,
         args: Vec<Expr>,
     },
+    /// Explicit type arguments attached to a generic function/method callee.
+    TypeApply {
+        callee: Box<Expr>,
+        type_args: Vec<TypeRef>,
+    },
     Field {
         base: Box<Expr>,
         name: String,
@@ -684,6 +689,7 @@ fn renumber_expr(expr: &mut Expr, next: &mut ExprId, observe: &mut impl FnMut(&E
                 renumber_expr(arg, next, observe);
             }
         }
+        ExprKind::TypeApply { callee, .. } => renumber_expr(callee, next, observe),
         ExprKind::Field { base, .. } => renumber_expr(base, next, observe),
         ExprKind::EnumVariant { .. } => {}
         ExprKind::Index { base, index } => {

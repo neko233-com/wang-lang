@@ -3422,7 +3422,8 @@ impl<'a> AotCompiler<'a> {
             | ExprKind::Bool(_)
             | ExprKind::BytesLit(_)
             | ExprKind::EnumVariant { .. }
-            | ExprKind::Lambda { .. } => {}
+            | ExprKind::Lambda { .. }
+            | ExprKind::TypeApply { .. } => {}
         }
     }
 
@@ -4071,7 +4072,7 @@ impl<'a> AotCompiler<'a> {
         ty: Type,
     ) -> Result<Value, String> {
         match &expr.kind {
-            ExprKind::Lambda { .. } => Ok(builder.ins().iconst(types::I64, 0)),
+            ExprKind::Lambda { .. } | ExprKind::TypeApply { .. } => Ok(builder.ins().iconst(types::I64, 0)),
             ExprKind::Int(value) => Ok(match ty {
                 Type::Float(width) => {
                     let literal = wang_core::ir::integer_literal_as_float(*value, width);
@@ -9331,7 +9332,8 @@ fn collect_calls_expr(expr: &Expr, program: &CheckedProject, calls: &mut BTreeSe
         | ExprKind::Ident(_)
         | ExprKind::EnumVariant { .. }
         | ExprKind::BytesLit(_)
-        | ExprKind::Lambda { .. } => {}
+        | ExprKind::Lambda { .. }
+        | ExprKind::TypeApply { .. } => {}
     }
 }
 pub fn build_bin(

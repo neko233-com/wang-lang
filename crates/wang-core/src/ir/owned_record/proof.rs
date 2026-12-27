@@ -285,6 +285,7 @@ impl Scan {
             ExprKind::Array(items) => {
                 for x in items { self.expression(p, x, false)?; }
             }
+            ExprKind::TypeApply { callee, .. } => self.expression(p, callee, false)?,
             ExprKind::Int(_) | ExprKind::WideInt(_) | ExprKind::Bool(_) | ExprKind::Float(_)
             | ExprKind::Ident(_) | ExprKind::BytesLit(_) | ExprKind::EnumVariant { .. }
             | ExprKind::Lambda { .. } => {}

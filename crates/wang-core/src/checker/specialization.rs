@@ -712,6 +712,97 @@ impl Checker {
         result_type
     }
 
+    pub(super) fn specialize_call_explicit(
+        &mut self,
+        template: &FnDef,
+        call: ExprId,
+        args: &[Expr],
+        type_args: &[TypeRef],
+        span: Span,
+    ) -> Type {
+        if self.nominal_bounds.interface(&template.key).is_some() {
+            self.error_code(self.current_module, span, "E_GENERIC_INFERENCE",
+                "bounded nominal generic calls require argument inference; explicit type arguments are not supported");
+            for arg in args { self.check_expr(arg, None); }
+            return Type::Error;
+        }
+        let owner_key = method_owner(template);
+        let Some(slots) = self.scalar_specialization.verified.get(&template.key).cloned() else {
+            return Type::Error;
+        };
+        if self.in_global_init {
+            self.error_code(self.current_module, span, "E_GENERIC_TARGET",
+                "specialized generic calls are not supported in global initializers");
+            for arg in args { self.check_expr(arg, None); }
+            return Type::Error;
+        }
+        if self.scalar_specialization.checking_template.is_some() {
+            self.error_code(self.current_module, span, "E_GENERIC_INFERENCE",
+                "generic templates cannot call another generic function with explicit type arguments");
+            for arg in args { self.check_expr(arg, None); }
+            return Type::Error;
+        }
+        if template.params.len() != args.len() {
+            self.error_code(self.current_module, span, "E_GENERIC_INFERENCE", format!(
+                "expected {} generic call operands, found {}", template.params.len(), args.len()
+            ));
+            for arg in args { self.check_expr(arg, None); }
+            return Type::Error;
+        }
+        if type_args.len() != template.type_params.len() {
+            self.error_code(self.current_module, span, "E_GENERIC_INFERENCE", format!(
+                "expected {} explicit type argument(s), found {}",
+                template.type_params.len(), type_args.len()
+            ));
+            for arg in args { self.check_expr(arg, None); }
+            return Type::Error;
+        }
+        let mut concrete = Vec::with_capacity(type_args.len());
+        for (index, ty_ref) in type_args.iter().enumerate() {
+            let ty = self.resolve_type(ty_ref, self.current_module);
+            if ty.is_error() {
+                for arg in args { self.check_expr(arg, None); }
+                return Type::Error;
+            }
+            let ty = settle_literal(ty);
+            if !slots.domain.accepts(&ty) {
+                self.error_code(self.current_module, ty_ref.span, "E_GENERIC_INFERENCE", format!(
+                    "explicit type argument `{}` for `{}` must be a {}",
+                    ty, template.type_params[index], slots.domain.inference_description()
+                ));
+                for arg in args { self.check_expr(arg, None); }
+                return Type::Error;
+            }
+            concrete.push(ty);
+        }
+        for ((arg, (_, param_ty)), slot) in args.iter().zip(&template.params).zip(&slots.params) {
+            let expected = match slot {
+                Some(slot) => concrete[*slot].clone(),
+                None => param_ty.clone(),
+            };
+            let actual = self.check_expr(arg, Some(&expected));
+            if actual.is_error() {
+                return Type::Error;
+            }
+            if actual != expected && self.coerce(arg, actual, &expected).is_error() {
+                return Type::Error;
+            }
+        }
+        let result_type = slots.result.resolve(&concrete);
+        let Some(name) = self.enqueue_specialization(template, &slots.params, concrete, &result_type, span) else {
+            return Type::Error;
+        };
+        let (namespace, _) = template.key.rsplit_once("::").expect("checked template key");
+        let key = format!("{namespace}::{name}");
+        let resolution = if let Some(owner) = owner_key {
+            Res::UserMethod { key, owner: owner.to_owned() }
+        } else {
+            direct_resolution(template.module, name)
+        };
+        self.set_res(call, resolution);
+        result_type
+    }
+
     pub(super) fn enqueue_specialization(
         &mut self, template: &FnDef, slots: &[Option<usize>], concrete: Vec<Type>,
         result_type: &Type, span: Span,
@@ -741,7 +832,10 @@ impl Checker {
             self.scalar_specialization.instances += 1;
             let mut instance = template.clone();
             instance.key = key.clone();
-            instance.name = name.clone();
+            instance.name = match template.name.rsplit_once('.') {
+                Some((owner, _)) => format!("{owner}.{name}"),
+                None => name.clone(),
+            };
             instance.type_params.clear();
             instance.annotations.clear();
             instance.is_pub = false;

@@ -1,0 +1,4 @@
+- [x] Parser/AST TypeApply and traversal support.
+- [x] Checker explicit generic call resolution and specialization checks.
+- [x] Preserve specialized method owner name prefix and unwrap TypeApply in call/register lowering.
+- [x] Add explicit generic function/method fixtures, rejections, docs and OpenSpec; targeted tests pass.

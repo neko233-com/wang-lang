@@ -531,6 +531,9 @@ fn walk_expr(
                 });
             }
         }
+        ExprKind::TypeApply { callee, .. } => {
+            walk_expr(callee, source, symbol, declarations, references);
+        }
         ExprKind::Lambda { param, body } => {
             if param == symbol && !param.is_empty() {
                 declarations.push(Site {
@@ -1036,6 +1039,9 @@ fn walk_project_expr(
                     ambiguous,
                 });
             }
+        }
+        ExprKind::TypeApply { callee, .. } => {
+            walk_project_expr(callee, file, module, aliases, def_keys, by_name, symbol, references);
         }
         ExprKind::Lambda { param, body } => {
             if param.is_empty() || param != symbol {

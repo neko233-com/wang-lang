@@ -3646,6 +3646,12 @@ impl Checker {
                 self.set_type(e.id, Type::Error);
                 Type::Error
             }
+            ExprKind::TypeApply { .. } => {
+                self.error_code(module, e.span, "E_GENERIC_INFERENCE",
+                    "explicit type arguments are only valid on a generic function or method call");
+                self.set_type(e.id, Type::Error);
+                Type::Error
+            }
             ExprKind::Int(v) => Type::LitInt(*v),
             ExprKind::WideInt(_) if matches!(expected, Some(Type::UInt(UIntTy::U64))) => {
                 Type::UInt(UIntTy::U64)
@@ -4780,7 +4786,125 @@ impl Checker {
     // Calls
     // ------------------------------------------------------------------
 
+    fn check_explicit_generic_call(
+        &mut self,
+        call: &Expr,
+        callee: &Expr,
+        args: &[Expr],
+        type_args: &[TypeRef],
+    ) -> Type {
+        let module = self.current_module;
+        let reject = |checker: &mut Self| -> Type {
+            checker.error_code(module, call.span, "E_GENERIC_INFERENCE",
+                "explicit type arguments require a generic function or method");
+            for arg in args {
+                checker.check_expr(arg, None);
+            }
+            Type::Error
+        };
+        match &callee.kind {
+            ExprKind::Ident(name) => {
+                let key = format!("m{module}::{name}");
+                let Some(function) = self.functions.get(&key).cloned() else {
+                    return reject(self);
+                };
+                if !function.is_specialization_template() {
+                    return reject(self);
+                }
+                if self.reject_stock_record_call(&function, callee.span) {
+                    return Type::Error;
+                }
+                if !self.check_payload_direct_call(&function, None, callee.span) {
+                    return Type::Error;
+                }
+                let result = self.specialize_call_explicit(
+                    &function, call.id, args, type_args, callee.span,
+                );
+                if !result.is_error() {
+                    self.note_async_view_operands(&function, None, args);
+                }
+                result
+            }
+            ExprKind::Field { base, name } => {
+                if let ExprKind::Ident(alias) = &base.kind {
+                    if !self.is_local(alias) {
+                        if is_builtin_namespace(alias) {
+                            return reject(self);
+                        }
+                        if let Some(&target) = self.modules[module].aliases.get(alias) {
+                            let key = format!("m{target}::{name}");
+                            if let Some(function) = self.functions.get(&key).cloned() {
+                                if !function.is_specialization_template() {
+                                    return reject(self);
+                                }
+                                if !function.is_pub && target != module {
+                                    self.error(
+                                        module,
+                                        callee.span,
+                                        format!("function `{}.{}` is private", alias, name),
+                                    );
+                                    return Type::Error;
+                                }
+                                if self.reject_stock_record_call(&function, callee.span) {
+                                    return Type::Error;
+                                }
+                                if !self.check_payload_direct_call(&function, Some(alias), callee.span) {
+                                    return Type::Error;
+                                }
+                                let result = self.specialize_call_explicit(
+                                    &function, call.id, args, type_args, callee.span,
+                                );
+                                if !result.is_error() {
+                                    self.note_async_view_operands(&function, None, args);
+                                }
+                                return result;
+                            }
+                            return reject(self);
+                        }
+                    }
+                }
+                let base_ty = self.check_expr(base, None);
+                if base_ty.is_error() {
+                    for arg in args {
+                        self.check_expr(arg, None);
+                    }
+                    return Type::Error;
+                }
+                if let Type::Struct(key) = &base_ty {
+                    let method_key = format!("{}::{}", key, name);
+                    if let Some(function) = self.functions.get(&method_key).cloned() {
+                        if function.is_specialization_template() {
+                            if function.module != module && !function.is_pub {
+                                self.error(
+                                    module, callee.span,
+                                    format!("method `{}` is private", name),
+                                );
+                                return Type::Error;
+                            }
+                            let result = self.specialize_call_explicit(
+                                &function, call.id, args, type_args, callee.span,
+                            );
+                            if !result.is_error() {
+                                self.note_async_view_operands(&function, Some(base.as_ref()), args);
+                            }
+                            return result;
+                        }
+                    }
+                }
+                reject(self)
+            }
+            _ => reject(self),
+        }
+    }
+
     fn check_call(&mut self, call: &Expr, callee: &Expr, args: &[Expr], expected: Option<&Type>) -> Type {
+        let (callee, explicit_type_args) = match &callee.kind {
+            ExprKind::TypeApply { callee, type_args } => (callee.as_ref(), Some(type_args.as_slice())),
+            _ => (callee, None),
+        };
+        if let Some(type_args) = explicit_type_args {
+            return self.check_explicit_generic_call(call, callee, args, type_args);
+        }
         if let Some(result) = self.check_packed_span_call(call, callee, args) {
             return result;
         }

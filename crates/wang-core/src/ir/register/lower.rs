@@ -186,6 +186,18 @@ fn host_call_variant(want: Kind) -> (u32, Kind) {
     }
 }
 
+fn call_receiver_and_args(expr: &Expr) -> Option<(&Expr, &[Expr])> {
+    let ExprKind::Call { callee, args } = &expr.kind else { return None };
+    let callee = match &callee.kind {
+        ExprKind::TypeApply { callee, .. } => callee.as_ref(),
+        _ => callee.as_ref(),
+    };
+    match &callee.kind {
+        ExprKind::Field { base, .. } => Some((base.as_ref(), args.as_slice())),
+        _ => None,
+    }
+}
+
 fn kind_same(a: Kind, b: Kind) -> bool {
     a == b
         || matches!((a, b), (Kind::Str | Kind::Ref, Kind::Str | Kind::Ref))
@@ -3765,13 +3777,7 @@ impl Lower<'_> {
                 _ => return None,
             },
             Res::UserMethod { key, .. } => {
-                let (base, args_expr) = match &expr.kind {
-                    ExprKind::Call { callee, args } => match &callee.kind {
-                        ExprKind::Field { base, .. } => (base.as_ref(), args.as_slice()),
-                        _ => return None,
-                    },
-                    _ => return None,
-                };
+                let (base, args_expr) = call_receiver_and_args(expr)?;
                 let target = project.functions.get(key)?;
                 if target.params.len() + 1 != args_expr.len() + 1
                     || !kind_same(kind, Kind::of(&target.ret)?)
@@ -3795,13 +3801,7 @@ impl Lower<'_> {
                 }
             }
             Res::InterfaceMethod { interface, method } => {
-                let (base, args_expr) = match &expr.kind {
-                    ExprKind::Call { callee, args } => match &callee.kind {
-                        ExprKind::Field { base, .. } => (base.as_ref(), args.as_slice()),
-                        _ => return None,
-                    },
-                    _ => return None,
-                };
+                let (base, args_expr) = call_receiver_and_args(expr)?;
                 let iface = project.interfaces.get(interface)?;
                 let target = iface.method(method)?;
                 if target.params.len() != args_expr.len()
@@ -5414,13 +5414,7 @@ impl Lower<'_> {
                 );
             }
             Res::Method { name } => {
-                let (receiver, call_args) = match &expr.kind {
-                    ExprKind::Call { callee, args } => match &callee.kind {
-                        ExprKind::Field { base, .. } => (base.as_ref(), args.as_slice()),
-                        _ => return None,
-                    },
-                    _ => return None,
-                };
+                let (receiver, call_args) = call_receiver_and_args(expr)?;
                 let receiver_ty = project.types.get(receiver.id as usize)?;
                 let s_kind = Kind::Str;
                 let i32_kind = Kind::Integer(Integer::Signed(IntTy::I32));

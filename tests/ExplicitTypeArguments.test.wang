@@ -1,0 +1,30 @@
+// 显式类型实参：自由泛型函数与泛型实例化规则。
+fn identity<T>(value: T) -> T {
+    return value;
+}
+
+fn sum<T>(a: T, b: T) -> T {
+    return a + b;
+}
+
+fn pair<A, B>(first: A, second: B) -> A {
+    return first;
+}
+
+@Test
+fn explicit_type_arguments_instantiate_scalar_generics() {
+    AssertEq(identity<int32>(7), 7);
+    AssertEq(identity<int64>(9000000000), 9000000000);
+    AssertEq(identity<bool>(true), true);
+    AssertEq(identity<string>("text"), "text");
+    AssertEq(identity<float64>(1.25), 1.25);
+    AssertEq(sum<int32>(2, 3), 5);
+    AssertEq(sum<int64>(9000000000, 1), 9000000001);
+    AssertEq(pair<int32, string>(4, "tail"), 4);
+    AssertEq(pair<string, int32>("head", 9), "head");
+}
+
+fn main() {
+    explicit_type_arguments_instantiate_scalar_generics();
+    Io.Println("explicit type arguments passed");
+}

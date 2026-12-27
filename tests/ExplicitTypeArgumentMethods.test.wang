@@ -1,0 +1,19 @@
+// 泛型方法的显式类型实参实例化（VM/native；WBC 针对泛型方法见既有边界）。
+class Picker {
+    fn Choose<T>(a: T, b: T) -> T {
+        return b;
+    }
+}
+
+@Test
+fn explicit_type_arguments_instantiate_generic_methods() {
+    let picker = new Picker {};
+    AssertEq(picker.Choose<int32>(3, 4), 4);
+    AssertEq(picker.Choose<int64>(9000000000, 2), 2);
+    AssertEq(picker.Choose<string>("x", "y"), "y");
+}
+
+fn main() {
+    explicit_type_arguments_instantiate_generic_methods();
+    Io.Println("explicit type argument methods passed");
+}

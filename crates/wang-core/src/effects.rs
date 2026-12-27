@@ -421,7 +421,8 @@ impl Scan<'_> {
             | ExprKind::Float(_)
             | ExprKind::Bool(_)
             | ExprKind::EnumVariant { .. }
-            | ExprKind::Lambda { .. } => {}
+            | ExprKind::Lambda { .. }
+            | ExprKind::TypeApply { .. } => {}
             ExprKind::Ident(_) if matches!(resolution, Res::None) => {}
             ExprKind::Field { .. } if matches!(resolution, Res::EnumVariant { .. }) => {}
             ExprKind::Field { base, name }

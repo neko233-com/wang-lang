@@ -258,7 +258,7 @@ impl Scan<'_> {
                 }
                 self.expr(callee, next) && args.iter().all(|arg| self.expr(arg, next))
             }
-            ExprKind::Field { base, .. } => self.expr(base, next),
+            ExprKind::Field { base, .. } | ExprKind::TypeApply { callee: base, .. } => self.expr(base, next),
             ExprKind::Unary { expr, .. } | ExprKind::Cast { expr, .. } => self.expr(expr, next),
             ExprKind::Index { base: a, index: b } | ExprKind::Binary { left: a, right: b, .. }
             | ExprKind::Range { start: a, end: b } => self.expr(a, next) && self.expr(b, next),

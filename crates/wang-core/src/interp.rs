@@ -3325,6 +3325,9 @@ impl<H: Host> Vm<H> {
                 Res::FnRef { module, name } => Ok(Value::fn_ref(module, name)),
                 _ => Err(RuntimeError::new(module, expr.span, "unchecked lambda expression")),
             },
+            ExprKind::TypeApply { .. } => Err(RuntimeError::new(
+                module, expr.span, "unchecked type application expression",
+            )),
             ExprKind::EnumVariant { value, .. } => Ok(Value::Int(*value)),
             ExprKind::Match { subject: source, .. } => {
                 let subject_type = self.expr_type(source.id);

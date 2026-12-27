@@ -418,6 +418,7 @@ impl Scan<'_> {
             ExprKind::Lambda { .. } => {
                 return Err("anonymous lambda is outside the checked synchronous closure".into())
             }
+            ExprKind::TypeApply { callee, .. } => self.expr(callee, false)?,
         }
         Ok(())
     }

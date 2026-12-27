@@ -518,6 +518,11 @@ fn serialize_expr(expr: &Expr) -> Value {
             "callee": serialize_expr(callee),
             "args": args.iter().map(serialize_expr).collect::<Vec<_>>(),
         }),
+        ExprKind::TypeApply { callee, type_args } => json!({
+            "kind": "type-apply",
+            "callee": serialize_expr(callee),
+            "type_args": type_args.iter().map(|ty| ty.display()).collect::<Vec<_>>(),
+        }),
         ExprKind::Field { base, name } => json!({
             "kind": "field",
             "base": serialize_expr(base),

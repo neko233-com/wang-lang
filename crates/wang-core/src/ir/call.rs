@@ -94,6 +94,10 @@ impl<'a> Call<'a> {
         let ExprKind::Call { callee, args } = &source.kind else {
             return None;
         };
+        let callee = match &callee.kind {
+            ExprKind::TypeApply { callee, .. } => callee.as_ref(),
+            _ => callee.as_ref(),
+        };
         let receiver = || match &callee.kind {
             ExprKind::Field { base, .. } => Some(base.as_ref()),
             _ => None,

@@ -1644,10 +1644,50 @@ impl Parser {
         }
     }
 
+    fn type_application_ahead(&self) -> bool {
+        let mut depth = 0usize;
+        let mut index = self.pos;
+        while let Some(token) = self.tokens.get(index) {
+            match token.kind {
+                TokenKind::Lt => depth += 1,
+                TokenKind::Gt => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        return matches!(
+                            self.tokens.get(index + 1).map(|token| &token.kind),
+                            Some(TokenKind::LParen)
+                        );
+                    }
+                }
+                TokenKind::Eof => return false,
+                _ => {}
+            }
+            index += 1;
+        }
+        false
+    }
+
     fn parse_postfix(&mut self) -> Expr {
         let mut expr = self.parse_primary();
         loop {
             match self.peek().clone() {
+                TokenKind::Lt
+                    if matches!(expr.kind, ExprKind::Ident(_) | ExprKind::Field { .. })
+                        && self.type_application_ahead() =>
+                {
+                    let start = expr.span;
+                    let type_args = self.parse_type_arguments();
+                    let span = start.join(self.prev_span());
+                    let id = self.parent_id(span, [&expr]);
+                    expr = Expr {
+                        id,
+                        kind: ExprKind::TypeApply {
+                            callee: Box::new(expr),
+                            type_args,
+                        },
+                        span,
+                    };
+                }
                 TokenKind::LParen => {
                     self.advance();
                     let mut args = Vec::new();
