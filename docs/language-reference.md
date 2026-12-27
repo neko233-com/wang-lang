@@ -241,7 +241,7 @@ fn main() {
 - 类实例等可装箱的值可隐式赋给 `any`：`let boxed: any = player;`。值结构和 SIMD 向量不能装入 `any`，也不能通过 `as` 从 `any` 取出。
 - `any` 不能隐式流回具体类型：`let hp: int = boxed;` 是类型错误。
 - 下转必须显式 `as`：`let player = boxed as Player;`
-- 语言要求下转校验真实类型，失败报 `cannot cast ...`，不能静默变成 `0` 或空值。VM 在运行时检查。
+- 语言要求下转校验真实类型，失败报 `cannot cast ...`，不能静默变成 `0` 或空值。VM 与 `WANGWBC1` 运行时都检查真实类型与整数宽度/符号性；原生 AOT 另受下面的来源证明限制。
 - 下转前可用 `Reflect.TypeOf(value)` 或 `Reflect.IsType(value, "Player")` 探测。
 
 **原生限制**：当前原生 `any as string` 只接受同一函数中实际构造的无插值字符串字面量（含空串）和仍指向同一编译器内部值的局部别名。例如 `let a: any = "ok"; let b: any = a; let s = b as string;`。类型检查通过不等于可以原生构建。参数、容器取值、重新赋为非文本或不同值的分支合流不能提供此证明，原生构建报 `E_NATIVE_ANY_STRING: cannot cast ...`。需要跨这些边界保留字符串时，用明确的 `string`；依赖动态检查时显式使用 VM。此限制不改变普通字符串调用，也不表示其他下转或 Wasm 已实现同样检查。
@@ -1148,6 +1148,8 @@ fn main() {
 通道可跨协程传参，也可放进 `[Channel<int>]` 数组。负载支持标量、字符串、数组，以及 `Channel` / `Task` / `CancellationToken` 句柄；普通 `class`、`Map`、`Set` 仍不能跨协程传递。
 
 `Channel<T>` 的载荷类型由检查器确定，不会随运行时句柄保留。相同 `T` 的别名和转为 `any` 都不复制通道；若还需要按 `T` 收发，请保留原来的类型化别名。不能从 `any` 或未解析的泛型中恢复 `Channel<T>`，也不能通过包含通道的数组、只读视图或所有权包装间接恢复。普通检查会在擦除的操作数上报 `E_CHANNEL_ERASURE`，运行与归档加载同样拒绝。
+
+`TryReceive()` / `TryRecv()` 返回 `any`；下转为整数时按目标宽度与符号性精确恢复，`bool`、`string` 与可精确表示的 `float32`/`float64` 也在运行时校验，错误动态类型或越界恢复报统一的 `cannot cast `any` holding ...`。VM 与 `WANGWBC1` 行为对拍；原生 AOT 的 `any` 下转仍按上文来源证明限制。
 
 **Task**
 

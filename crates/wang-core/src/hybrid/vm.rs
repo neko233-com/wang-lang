@@ -144,6 +144,11 @@ use crate::hybrid::bytecode::{
     BUILTIN_CHANNEL_RECEIVE_OR_BOOL, BUILTIN_CHANNEL_TRY_RECEIVE_OPTION_I64,
     BUILTIN_CHANNEL_TRY_RECEIVE_OPTION_U64,
     BUILTIN_CHANNEL_TRY_RECEIVE_ANY, BUILTIN_ANY_AS_I64,
+    BUILTIN_ANY_CAST_INT, BUILTIN_ANY_CAST_BOOL, BUILTIN_ANY_CAST_F64,
+    BUILTIN_ANY_CAST_STR, ANY_CAST_INT_TAG_I8, ANY_CAST_INT_TAG_I16,
+    ANY_CAST_INT_TAG_I32, ANY_CAST_INT_TAG_I64, ANY_CAST_INT_TAG_U8,
+    ANY_CAST_INT_TAG_U16, ANY_CAST_INT_TAG_U32, ANY_CAST_INT_TAG_U64,
+    ANY_CAST_FLOAT_TAG_F32, ANY_CAST_FLOAT_TAG_F64,
     BUILTIN_OWNERSHIP_REF, BUILTIN_OWNERSHIP_I32, BUILTIN_OWNERSHIP_I64, BUILTIN_OWNERSHIP_F64,
     BUILTIN_MOCK_REF, BUILTIN_MOCK_I64,
     BUILTIN_RUNTIME_PLATFORM, BUILTIN_RUNTIME_CPU, BUILTIN_RUNTIME_MEMORY,
@@ -1169,6 +1174,30 @@ pub fn bc_to_host(value: BcValue, handles: &HostHandleTable) -> HostValue {
     }
 }
 
+fn any_int_cast_target(tag: i32) -> Option<crate::types::Type> {
+    use crate::types::{IntTy, Type, UIntTy};
+    Some(match tag {
+        ANY_CAST_INT_TAG_I8 => Type::Int(IntTy::I8),
+        ANY_CAST_INT_TAG_I16 => Type::Int(IntTy::I16),
+        ANY_CAST_INT_TAG_I32 => Type::Int(IntTy::I32),
+        ANY_CAST_INT_TAG_I64 => Type::Int(IntTy::I64),
+        ANY_CAST_INT_TAG_U8 => Type::UInt(UIntTy::U8),
+        ANY_CAST_INT_TAG_U16 => Type::UInt(UIntTy::U16),
+        ANY_CAST_INT_TAG_U32 => Type::UInt(UIntTy::U32),
+        ANY_CAST_INT_TAG_U64 => Type::UInt(UIntTy::U64),
+        _ => return None,
+    })
+}
+
+fn any_float_cast_target(tag: i32) -> Option<crate::types::Type> {
+    use crate::types::{FloatTy, Type};
+    Some(match tag {
+        ANY_CAST_FLOAT_TAG_F32 => Type::Float(FloatTy::F32),
+        ANY_CAST_FLOAT_TAG_F64 => Type::Float(FloatTy::F64),
+        _ => return None,
+    })
+}
+
 fn wbc_mock_call(
     name: &str,
     args: &[BcValue],
@@ -1275,6 +1304,13 @@ fn wbc_host_call_values(
         "Http.Response" => Ok(HostValue::Str(
             crate::builtins::http_response_text(integer(0)?, text(1)?, text(2)?).into(),
         )),
+        "Http.Get" | "Http.Post" => crate::builtins::http_get_or_post_values(
+            op,
+            args,
+            0,
+            Default::default(),
+        )
+        .map_err(|error| VmError::Native(error.message)),
         other => Err(VmError::Native(format!(
             "WBC host builtin `{other}` is not supported"
         ))),
@@ -1863,6 +1899,15 @@ impl LoadedLib {
         self.exports.keys().cloned().collect()
     }
 
+    fn program_function_by_name(&self, name: &str) -> Option<MethodHandle> {
+        self.program
+            .as_ref()?
+            .functions
+            .iter()
+            .find(|f| f.name == name && f.code_index != u32::MAX)
+            .map(|f| MethodHandle(f.id))
+    }
+
     pub fn find_export(&self, name: &str) -> Option<(MethodHandle, ExportKind)> {
         self.exports.get(name).copied()
     }
@@ -2113,6 +2158,8 @@ pub struct HybridHost<'a> {
     reload_slot: Option<WbcReloadSlot>,
     /// 网络/WS 句柄注册表，与 WBC 宿主同代存活。
     net: Option<NetRegistryArc>,
+    /// 当前执行库，用于 `Http.Serve` 等需要回调受检函数的宿主调用。
+    lib: Option<&'a LoadedLib>,
 }
 
 impl<'a> HybridHost<'a> {
@@ -2129,7 +2176,13 @@ impl<'a> HybridHost<'a> {
             host_args: None,
             reload_slot: None,
             net: None,
+            lib: None,
         }
+    }
+
+    pub(crate) fn with_lib(mut self, lib: &'a LoadedLib) -> Self {
+        self.lib = Some(lib);
+        self
     }
 
     pub(crate) fn with_net(mut self, net: Option<NetRegistryArc>) -> Self {
@@ -2161,6 +2214,7 @@ impl<'a> HybridHost<'a> {
             host_args: None,
             reload_slot: None,
             net: None,
+            lib: None,
         }
     }
 
@@ -2409,6 +2463,109 @@ fn typed_collection_op(id: u32) -> Option<(u8, u32, u32)> {
     }
     None
 }
+
+fn serve_http_wbc(host: &mut HybridHost<'_>, args: &[BcValue]) -> Result<BcValue, VmError> {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        let port = match args.get(1).copied() {
+            Some(BcValue::I32(v)) => i64::from(v),
+            Some(BcValue::I64(v)) => v,
+            _ => return Err(VmError::Native("http.serve expects an integer port".into())),
+        };
+        let handler = match args.get(2).copied() {
+            Some(BcValue::Ref(h)) => match host.handles.resolve(h) {
+                Some(HostValue::Str(name)) => name.to_string(),
+                _ => return Err(VmError::Native("http.serve expects a handler name string".into())),
+            },
+            _ => return Err(VmError::Native("http.serve expects a handler name string".into())),
+        };
+        if !(1..=65535).contains(&port) {
+            return Err(VmError::Native("http.serve: port must be in 1..=65535".into()));
+        }
+        let Some(lib) = host.lib else {
+            return Err(VmError::Native(
+                "WBC http.serve requires a loaded program context".into(),
+            ));
+        };
+        let Some(handle) = lib.program_function_by_name(&handler) else {
+            return Err(VmError::Native(format!(
+                "http.serve: unknown handler `{handler}`"
+            )));
+        };
+        let listener = TcpListener::bind(("0.0.0.0", port as u16))
+            .map_err(|e| VmError::Native(format!("http.serve: cannot bind port {port}: {e}")))?;
+        for incoming in listener.incoming() {
+            let mut stream = match incoming {
+                Ok(stream) => stream,
+                Err(_) => continue,
+            };
+            let mut raw = Vec::new();
+            let mut buf = [0u8; 4096];
+            let header_end = loop {
+                match stream.read(&mut buf) {
+                    Ok(0) => break None,
+                    Ok(n) => {
+                        raw.extend_from_slice(&buf[..n]);
+                        if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                            break Some(pos + 4);
+                        }
+                        if raw.len() > 1024 * 1024 {
+                            break None;
+                        }
+                    }
+                    Err(_) => break None,
+                }
+            };
+            let Some(header_end) = header_end else {
+                continue;
+            };
+            let header_text = String::from_utf8_lossy(&raw[..header_end]).to_string();
+            let content_length = header_text
+                .lines()
+                .find_map(|line| {
+                    let (key, value) = line.split_once(':')?;
+                    key.eq_ignore_ascii_case("content-length")
+                        .then(|| value.trim().parse::<usize>().ok())
+                        .flatten()
+                })
+                .unwrap_or(0);
+            let mut body = raw[header_end..].to_vec();
+            while body.len() < content_length {
+                match stream.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => body.extend_from_slice(&buf[..n]),
+                }
+            }
+            body.truncate(content_length);
+            let request = format!(
+                "{}{}",
+                header_text,
+                String::from_utf8_lossy(&body)
+            );
+            let req_handle = host.handles.intern_string(&request);
+            let response = match lib.call_method(handle, &[BcValue::Ref(req_handle)], host) {
+                Ok(value) => match bc_to_host(value, &host.handles) {
+                    HostValue::Str(text) => text.to_string(),
+                    other => other.display(),
+                },
+                Err(error) => format!(
+                    "HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n{error}"
+                ),
+            };
+            let response = if response.starts_with("HTTP/") {
+                response
+            } else {
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\n\r\n{}",
+                    response.len(),
+                    response
+                )
+            };
+            let _ = stream.write_all(response.as_bytes());
+            let _ = stream.flush();
+        }
+        Ok(BcValue::I64(0))
+    }
 
 impl VmHost for HybridHost<'_> {
     fn call_native(
@@ -2691,7 +2848,19 @@ impl VmHost for HybridHost<'_> {
             .insert(HostValue::bytes(value.to_vec()), TypeHandle(0)))
     }
 
+
     fn call_builtin(&mut self, builtin: u32, args: &[BcValue]) -> Result<BcValue, VmError> {
+        if (BUILTIN_HOST_CALL_REF..=BUILTIN_HOST_CALL_F64).contains(&builtin) {
+            if let Some(BcValue::Ref(h)) = args.first().copied() {
+                let is_http_serve = matches!(
+                    self.handles.resolve(h),
+                    Some(HostValue::Str(text)) if text.as_ref() == "Http.Serve"
+                );
+                if is_http_serve {
+                    return serve_http_wbc(self, args);
+                }
+            }
+        }
         let symbols = self.symbols;
         let host_args = self.host_args.clone();
         let handles = &mut *self.handles;
@@ -3104,6 +3273,114 @@ impl VmHost for HybridHost<'_> {
                     }
                 };
                 Ok(BcValue::I64(number))
+            }
+            BUILTIN_ANY_CAST_INT => {
+                let value = match args.first().copied() {
+                    Some(BcValue::Ref(0)) | None => HostValue::Void,
+                    Some(BcValue::Ref(h)) => handles
+                        .resolve(h)
+                        .cloned()
+                        .ok_or_else(|| VmError::Native("invalid any reference handle".into()))?,
+                    Some(other) => return Err(VmError::Native(format!(
+                        "any cast expected a reference, found {:?}",
+                        other.reg_type()
+                    ))),
+                };
+                let tag = int_arg(1)? as i32;
+                let target = any_int_cast_target(tag)
+                    .ok_or_else(|| VmError::Native(format!("unknown any integer cast tag {tag}")))?;
+                let Some(target_int) = crate::ir::Integer::of(&target) else {
+                    return Err(VmError::Native("invalid any integer cast target".into()));
+                };
+                let payload = match &value {
+                    HostValue::Int(v) => Some(crate::ir::IntegerPayload::Signed(*v)),
+                    HostValue::UInt(v) => Some(crate::ir::IntegerPayload::Unsigned(*v)),
+                    _ => None,
+                };
+                let Some(recovered) = payload.and_then(|p| p.recover(target_int)) else {
+                    return Err(VmError::Native(format!(
+                        "cannot cast `any` holding `{}` to `{}`",
+                        value.type_name(),
+                        target
+                    )));
+                };
+                let bits = match recovered {
+                    crate::ir::IntegerPayload::Signed(v) => v,
+                    crate::ir::IntegerPayload::Unsigned(v) => v as i64,
+                };
+                Ok(BcValue::I64(bits))
+            }
+            BUILTIN_ANY_CAST_BOOL => {
+                let value = match args.first().copied() {
+                    Some(BcValue::Ref(0)) | None => HostValue::Void,
+                    Some(BcValue::Ref(h)) => handles
+                        .resolve(h)
+                        .cloned()
+                        .ok_or_else(|| VmError::Native("invalid any reference handle".into()))?,
+                    Some(other) => return Err(VmError::Native(format!(
+                        "any cast expected a reference, found {:?}",
+                        other.reg_type()
+                    ))),
+                };
+                match value {
+                    HostValue::Bool(v) => Ok(BcValue::I64(i64::from(v))),
+                    other => Err(VmError::Native(format!(
+                        "cannot cast `any` holding `{}` to `bool`",
+                        other.type_name()
+                    ))),
+                }
+            }
+            BUILTIN_ANY_CAST_F64 => {
+                let value = match args.first().copied() {
+                    Some(BcValue::Ref(0)) | None => HostValue::Void,
+                    Some(BcValue::Ref(h)) => handles
+                        .resolve(h)
+                        .cloned()
+                        .ok_or_else(|| VmError::Native("invalid any reference handle".into()))?,
+                    Some(other) => return Err(VmError::Native(format!(
+                        "any cast expected a reference, found {:?}",
+                        other.reg_type()
+                    ))),
+                };
+                let tag = int_arg(1)? as i32;
+                let target = any_float_cast_target(tag)
+                    .ok_or_else(|| VmError::Native(format!("unknown any float cast tag {tag}")))?;
+                let HostValue::Float(v) = value else {
+                    return Err(VmError::Native(format!(
+                        "cannot cast `any` holding `{}` to `{}`",
+                        value.type_name(),
+                        target
+                    )));
+                };
+                let exact = tag == ANY_CAST_FLOAT_TAG_F64 || v == (v as f32) as f64;
+                if !exact {
+                    return Err(VmError::Native(format!(
+                        "cannot cast `any` holding `{}` to `{}`",
+                        value.type_name(),
+                        target
+                    )));
+                }
+                Ok(BcValue::F64(v))
+            }
+            BUILTIN_ANY_CAST_STR => {
+                let value = match args.first().copied() {
+                    Some(BcValue::Ref(0)) | None => HostValue::Void,
+                    Some(BcValue::Ref(h)) => handles
+                        .resolve(h)
+                        .cloned()
+                        .ok_or_else(|| VmError::Native("invalid any reference handle".into()))?,
+                    Some(other) => return Err(VmError::Native(format!(
+                        "any cast expected a reference, found {:?}",
+                        other.reg_type()
+                    ))),
+                };
+                match value {
+                    HostValue::Str(text) => Ok(ret_str(handles, text.to_string())),
+                    other => Err(VmError::Native(format!(
+                        "cannot cast `any` holding `{}` to `string`",
+                        other.type_name()
+                    ))),
+                }
             }
             id if (BUILTIN_HOST_CALL_REF..=BUILTIN_HOST_CALL_F64).contains(&id) => {
                 #[cfg(not(target_arch = "wasm32"))]
@@ -6469,6 +6746,7 @@ impl HybridRegistry {
                 Some(&symbols),
                 Some(Arc::clone(&storage)),
             )
+            .with_lib(&lib)
             .with_host_args(self.host_args.clone())
             .with_net(Some(self.net.clone()));
             lib.call_method(init, &[], &mut host)?;
@@ -6675,6 +6953,7 @@ impl HybridRegistry {
                 Some(&symbols),
                 storage,
             )
+            .with_lib(&lib)
             .with_reload_slot(Some(self.reload_slot.clone()))
             .with_host_args(self.host_args.clone())
             .with_net(Some(self.net.clone()));

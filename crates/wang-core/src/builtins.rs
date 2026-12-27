@@ -2469,6 +2469,94 @@ fn serve_http<H: Host>(
     Ok(Value::Void)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn http_get_or_post_values(
+    name: &str,
+    args: &[Value],
+    module: usize,
+    span: Span,
+) -> R<Value> {
+    let url = as_str(&arg(args, 0, module, span)?, module, span)?;
+    let request = if name == "Http.Post" {
+        let body = as_str(&arg(args, 1, module, span)?, module, span)?;
+        ureq::post(&url)
+            .set("content-type", "text/plain; charset=utf-8")
+            .send_string(&body)
+    } else {
+        ureq::get(&url).call()
+    };
+    let response = match request {
+        Ok(response) => response,
+        Err(ureq::Error::Status(_, response)) => response,
+        Err(e) => {
+            return Err(err(module, span, format!("{} failed: {}", name, e)));
+        }
+    };
+    let status = response.status();
+    let mut headers = JsonMap::new();
+    for header in response.headers_names() {
+        let values = response.all(&header).join(", ");
+        headers.insert(header, JsonValue::String(values));
+    }
+    let body = response
+        .into_string()
+        .map_err(|e| err(module, span, format!("{}: cannot read body: {}", name, e)))?;
+    let mut object = JsonMap::new();
+    object.insert("status".to_string(), JsonValue::from(status));
+    object.insert("headers".to_string(), JsonValue::Object(headers));
+    object.insert("body".to_string(), JsonValue::String(body));
+    Ok(Value::json(JsonValue::Object(object)))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn net_http_fetch_values(args: &[Value], module: usize, span: Span) -> R<Value> {
+    let url = as_str(&arg(args, 0, module, span)?, module, span)?;
+    let mut options = serde_json::json!({});
+    if args.len() >= 2 {
+        let raw = arg(args, 1, module, span)?;
+        options = match raw {
+            Value::Void => serde_json::json!({}),
+            Value::Str(text) => serde_json::from_str(text.as_ref()).map_err(|e| {
+                err(module, span, format!("Net.HttpFetch options JSON invalid: {e}"))
+            })?,
+            Value::Json(json) => json.borrow().clone(),
+            other => wang_data_to_json(&other).map_err(|e| {
+                err(module, span, format!("Net.HttpFetch options unsupported: {e}"))
+            })?,
+        };
+        if !options.is_object() {
+            return Err(err(module, span, "Net.HttpFetch options must be an object"));
+        }
+    }
+    let request = crate::httpc::request_from_json(url.to_string(), &options)
+        .map_err(|e| err(module, span, e.to_string()))?;
+    let mut object = JsonMap::new();
+    match crate::httpc::send(&request) {
+        Ok(response) => {
+            let mut headers = JsonMap::new();
+            for (k, v) in response.headers {
+                headers.insert(k.to_ascii_lowercase(), JsonValue::String(v));
+            }
+            let body = String::from_utf8_lossy(&response.body).into_owned();
+            object.insert("Ok".to_string(), JsonValue::Bool(true));
+            object.insert("Status".to_string(), JsonValue::from(response.status));
+            object.insert("Version".to_string(), JsonValue::String(response.version.to_string()));
+            object.insert("Headers".to_string(), JsonValue::Object(headers));
+            object.insert("Body".to_string(), JsonValue::String(body));
+            object.insert("Error".to_string(), JsonValue::String(String::new()));
+        }
+        Err(e) => {
+            object.insert("Ok".to_string(), JsonValue::Bool(false));
+            object.insert("Status".to_string(), JsonValue::from(0u16));
+            object.insert("Version".to_string(), JsonValue::Null);
+            object.insert("Headers".to_string(), JsonValue::Object(JsonMap::new()));
+            object.insert("Body".to_string(), JsonValue::String(String::new()));
+            object.insert("Error".to_string(), JsonValue::String(e.to_string()));
+        }
+    }
+    Ok(Value::json(JsonValue::Object(object)))
+}
+
 fn simd_memory(op: SimdOp, memory: SimdMemory, args: &[Value], module: usize, span: Span) -> R<Value> {
     let bounds = || err(module, span, format!("{}: byte range out of bounds", op.name()));
     let bad_args = || err(module, span, format!("invalid operands for {}", op.name()));
@@ -4125,36 +4213,7 @@ pub fn call_builtin<H: Host>(
             }
             #[cfg(not(target_arch = "wasm32"))]
             {
-                let url = as_str(&arg(&args, 0, module, span)?, module, span)?;
-                let request = if name == "Http.Post" {
-                    let body = as_str(&arg(&args, 1, module, span)?, module, span)?;
-                    ureq::post(&url)
-                        .set("content-type", "text/plain; charset=utf-8")
-                        .send_string(&body)
-                } else {
-                    ureq::get(&url).call()
-                };
-                let response = match request {
-                    Ok(response) => response,
-                    Err(ureq::Error::Status(_, response)) => response,
-                    Err(e) => {
-                        return Err(err(module, span, format!("{} failed: {}", name, e)));
-                    }
-                };
-                let status = response.status();
-                let mut headers = JsonMap::new();
-                for header in response.headers_names() {
-                    let values = response.all(&header).join(", ");
-                    headers.insert(header, JsonValue::String(values));
-                }
-                let body = response
-                    .into_string()
-                    .map_err(|e| err(module, span, format!("{}: cannot read body: {}", name, e)))?;
-                let mut object = JsonMap::new();
-                object.insert("status".to_string(), JsonValue::from(status));
-                object.insert("headers".to_string(), JsonValue::Object(headers));
-                object.insert("body".to_string(), JsonValue::String(body));
-                Ok(Value::json(JsonValue::Object(object)))
+                return http_get_or_post_values(name, &args, module, span);
             }
         }
         "Net.HttpFetch" => {
@@ -4168,51 +4227,7 @@ pub fn call_builtin<H: Host>(
             }
             #[cfg(not(target_arch = "wasm32"))]
             {
-                let url = as_str(&arg(&args, 0, module, span)?, module, span)?;
-                let mut options = serde_json::json!({});
-                if args.len() >= 2 {
-                    let raw = arg(&args, 1, module, span)?;
-                    options = match raw {
-                        Value::Void => serde_json::json!({}),
-                        Value::Str(text) => serde_json::from_str(text.as_ref()).map_err(|e| {
-                            err(module, span, format!("Net.HttpFetch options JSON invalid: {e}"))
-                        })?,
-                        Value::Json(json) => json.borrow().clone(),
-                        other => wang_data_to_json(&other).map_err(|e| {
-                            err(module, span, format!("Net.HttpFetch options unsupported: {e}"))
-                        })?,
-                    };
-                    if !options.is_object() {
-                        return Err(err(module, span, "Net.HttpFetch options must be an object"));
-                    }
-                }
-                let request = crate::httpc::request_from_json(url.to_string(), &options)
-                    .map_err(|e| err(module, span, e.to_string()))?;
-                let mut object = JsonMap::new();
-                match crate::httpc::send(&request) {
-                    Ok(response) => {
-                        let mut headers = JsonMap::new();
-                        for (k, v) in response.headers {
-                            headers.insert(k.to_ascii_lowercase(), JsonValue::String(v));
-                        }
-                        let body = String::from_utf8_lossy(&response.body).into_owned();
-                        object.insert("Ok".to_string(), JsonValue::Bool(true));
-                        object.insert("Status".to_string(), JsonValue::from(response.status));
-                        object.insert("Version".to_string(), JsonValue::String(response.version.to_string()));
-                        object.insert("Headers".to_string(), JsonValue::Object(headers));
-                        object.insert("Body".to_string(), JsonValue::String(body));
-                        object.insert("Error".to_string(), JsonValue::String(String::new()));
-                    }
-                    Err(e) => {
-                        object.insert("Ok".to_string(), JsonValue::Bool(false));
-                        object.insert("Status".to_string(), JsonValue::from(0u16));
-                        object.insert("Version".to_string(), JsonValue::Null);
-                        object.insert("Headers".to_string(), JsonValue::Object(JsonMap::new()));
-                        object.insert("Body".to_string(), JsonValue::String(String::new()));
-                        object.insert("Error".to_string(), JsonValue::String(e.to_string()));
-                    }
-                }
-                Ok(Value::json(JsonValue::Object(object)))
+                return net_http_fetch_values(&args, module, span);
             }
         }
         other => Err(err(module, span, format!("unknown builtin `{}`", other))),
@@ -8265,6 +8280,23 @@ pub(crate) fn net_call_registry(
             let handle = as_i64(&arg(&args, 0, module, span)?, module, span)?;
             Ok(Value::str(net.peer_addr(handle).map_err(map_err)?))
         }
+        "Net.TcpSendWindow" => {
+            let socket = as_i64(&arg(args, 0, module, span)?, module, span)?;
+            let Value::Bytes(owner) = arg(args, 1, module, span)? else {
+                return Err(err(module, span, "invalid checked TCP send window operands"));
+            };
+            let start = as_i64(&arg(args, 2, module, span)?, module, span)?;
+            let end = as_i64(&arg(args, 3, module, span)?, module, span)?;
+            let data = owner
+                .try_borrow()
+                .map_err(|_| err(module, span, "byte owner is still mutably borrowed"))?;
+            let range = tcp_send_window_range(start, end, data.len())
+                .ok_or_else(|| err(module, span, "read window range out of bounds"))?;
+            net.tcp_send_bytes(socket, &data[range])
+                .map(|sent| Value::Int(i64::from(sent)))
+                .map_err(map_err)
+        }
+        "Net.HttpFetch" => net_http_fetch_values(args, module, span),
         "WebsocketConnect" => {
             let url = as_str(&arg(args, 0, module, span)?, module, span)?;
             Ok(Value::Int(net.ws_connect(&url).map_err(map_err)?))

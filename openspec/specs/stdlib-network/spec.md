@@ -181,7 +181,7 @@ Windows x64 和 Linux x86_64 原生网络 MUST 使用有类型、递增且关闭
 
 ### Requirement: Checked synchronous TCP send windows
 
-A checked `Net.TcpSendWindow` MUST require Net and Bytes, a direct unexposed local `Bytes.New` owner, and a synchronous immutable function-body binding. Operands are evaluated once from left to right. Both bounds and the signed 32-bit length are checked before any send. The owner is held through synchronous consumption without exposing a Wang view or copying payload bytes.
+A checked `Net.TcpSendWindow` MUST require Net and Bytes, a direct unexposed local `Bytes.New` owner, and a synchronous immutable function-body binding. Operands are evaluated once from left to right. Both bounds and the signed 32-bit length are checked before any send. The owner is held through synchronous consumption without exposing a Wang view or copying payload bytes. WBC host dispatch MUST route `Net.TcpSendWindow` to the same checked window range and synchronous send path, and `Net.HttpFetch`/WebSocket operations MUST reuse the same registry semantics as the VM.
 
 #### Scenario: Initialized subwindow only
 - **GIVEN** a local owner filled by direct checked `Net.TcpRecvInto` and containing bytes outside the requested half-open window.

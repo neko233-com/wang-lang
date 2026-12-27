@@ -1,0 +1,4 @@
+- [x] Implement WBC host dispatch for Net.TcpSendWindow, Http.Get/Post, Net.HttpFetch and Http.Serve.
+- [x] Add WBC dynamic any-cast builtins 615–618 and lowering for all scalar targets.
+- [x] Add VM/WBC parity and rejection tests for dynamic casts, Net/HTTP/Serve, WebSocket and Sys.Sync.
+- [x] Sync docs, foundation capability scope, specs, changelog and change records.

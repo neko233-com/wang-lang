@@ -758,6 +758,25 @@ pub const BUILTIN_TASK_AWAIT_OUTCOME_INT16: u32 = 611;
 pub const BUILTIN_TASK_AWAIT_OUTCOME_UINT8: u32 = 612;
 pub const BUILTIN_TASK_AWAIT_OUTCOME_UINT16: u32 = 613;
 pub const BUILTIN_TASK_AWAIT_OUTCOME_UINT32: u32 = 614;
+/// Runtime-checked casts out of `any` with exact VM recovery semantics.
+/// `ANY_CAST_INT` / `ANY_CAST_F64` carry an I32 target tag as their second argument.
+pub const BUILTIN_ANY_CAST_INT: u32 = 615;
+pub const BUILTIN_ANY_CAST_BOOL: u32 = 616;
+pub const BUILTIN_ANY_CAST_F64: u32 = 617;
+pub const BUILTIN_ANY_CAST_STR: u32 = 618;
+/// Target tag values for `BUILTIN_ANY_CAST_INT`: 0..=3 signed i8/i16/i32/i64,
+/// 4..=7 unsigned u8/u16/u32/u64.
+pub const ANY_CAST_INT_TAG_I8: i32 = 0;
+pub const ANY_CAST_INT_TAG_I16: i32 = 1;
+pub const ANY_CAST_INT_TAG_I32: i32 = 2;
+pub const ANY_CAST_INT_TAG_I64: i32 = 3;
+pub const ANY_CAST_INT_TAG_U8: i32 = 4;
+pub const ANY_CAST_INT_TAG_U16: i32 = 5;
+pub const ANY_CAST_INT_TAG_U32: i32 = 6;
+pub const ANY_CAST_INT_TAG_U64: i32 = 7;
+/// Target tag values for `BUILTIN_ANY_CAST_F64`: 0=float32, 1=float64.
+pub const ANY_CAST_FLOAT_TAG_F32: i32 = 0;
+pub const ANY_CAST_FLOAT_TAG_F64: i32 = 1;
 
 const TYPED_ELEM_REGS: &[RegType] = &[
     RegType::Ref,
@@ -1002,6 +1021,10 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         | BUILTIN_CHANNEL_TRY_RECEIVE_OPTION_U64 => BuiltinSig { params: R1, ret: R },
         BUILTIN_CHANNEL_TRY_RECEIVE_ANY => BuiltinSig { params: R1, ret: R },
         BUILTIN_ANY_AS_I64 => BuiltinSig { params: R1, ret: I64 },
+        BUILTIN_ANY_CAST_INT => BuiltinSig { params: &[R, I32], ret: I64 },
+        BUILTIN_ANY_CAST_BOOL => BuiltinSig { params: R1, ret: I64 },
+        BUILTIN_ANY_CAST_F64 => BuiltinSig { params: &[R, I32], ret: F64 },
+        BUILTIN_ANY_CAST_STR => BuiltinSig { params: R1, ret: R },
         BUILTIN_OWNERSHIP_REF => BuiltinSig { params: &[], ret: R },
         BUILTIN_OWNERSHIP_I32 => BuiltinSig { params: &[], ret: I32 },
         BUILTIN_OWNERSHIP_I64 => BuiltinSig { params: &[], ret: I64 },

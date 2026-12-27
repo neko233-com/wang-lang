@@ -45,3 +45,77 @@ fn sys_builtin_op_names_are_dominating_across_branches() {
     assert!(wbc.status.success(), "{wbc:?}");
     assert_eq!(vm.stdout, wbc.stdout);
 }
+
+#[test]
+fn sync_primitives_match_vm_and_wbc() {
+    let scratch = Scratch::new();
+    let source = r#"
+fn ok(v: json) -> bool { return Json.AsBool(Json.Get(v, "ok")); }
+fn num(v: json) -> int64 { return Json.AsI64(Json.Get(v, "value")); }
+fn flag(v: json) -> bool { return Json.AsBool(Json.Get(v, "value")); }
+
+fn main() {
+    let wg = num(Sys.SyncWgNew());
+    Assert(ok(Sys.SyncWgAdd(wg, 1)));
+    Assert(!flag(Sys.SyncWgWait(wg, 0)));
+    Assert(ok(Sys.SyncWgDone(wg)));
+    Assert(flag(Sys.SyncWgWait(wg, 0)));
+
+    let m = num(Sys.SyncMutexNew());
+    Assert(flag(Sys.SyncMutexLock(m, 0)));
+    Assert(ok(Sys.SyncMutexUnlock(m)));
+
+    let rw = num(Sys.SyncRwlockNew());
+    Assert(flag(Sys.SyncRlock(rw, 0)));
+    Assert(ok(Sys.SyncRunlock(rw)));
+    Assert(flag(Sys.SyncWlock(rw, 0)));
+    Assert(ok(Sys.SyncWunlock(rw)));
+
+    let sem = num(Sys.SyncSemNew(1));
+    Assert(flag(Sys.SyncSemAcquire(sem, 0)));
+    Assert(!flag(Sys.SyncSemAcquire(sem, 0)));
+    Assert(ok(Sys.SyncSemRelease(sem, 1)));
+    Assert(flag(Sys.SyncSemAcquire(sem, 0)));
+
+    let once = num(Sys.SyncOnceNew());
+    Assert(flag(Sys.SyncOnceEnter(once)));
+    Assert(!flag(Sys.SyncOnceEnter(once)));
+    Assert(flag(Sys.SyncOnceDone(once)));
+
+    let cond = num(Sys.SyncCondNew());
+    let cm = num(Sys.SyncMutexNew());
+    Assert(flag(Sys.SyncMutexLock(cm, 0)));
+    Assert(!flag(Sys.SyncCondWait(cond, cm, 0)));
+    Assert(ok(Sys.SyncCondSignal(cond)));
+    Assert(ok(Sys.SyncCondBroadcast(cond)));
+    Assert(ok(Sys.SyncMutexUnlock(cm)));
+
+    let barrier = num(Sys.SyncBarrierNew(1));
+    Sys.SyncBarrierWait(barrier, 0);
+
+    let atom = num(Sys.SyncAtomI64New(3));
+    AssertEq(num(Sys.SyncAtomI64Add(atom, 4)), 3);
+    AssertEq(num(Sys.SyncAtomI64Load(atom)), 7);
+    AssertEq(num(Sys.SyncAtomI64Sub(atom, 2)), 7);
+    AssertEq(num(Sys.SyncAtomI64Load(atom)), 5);
+    Assert(ok(Sys.SyncAtomI64Store(atom, 11)));
+    Assert(flag(Sys.SyncAtomI64Cas(atom, 11, 12)));
+    AssertEq(num(Sys.SyncAtomI64Load(atom)), 12);
+    let bits = num(Sys.SyncAtomBoolNew(false));
+    Assert(!flag(Sys.SyncAtomBoolLoad(bits)));
+    Assert(ok(Sys.SyncAtomBoolStore(bits, true)));
+    Assert(flag(Sys.SyncAtomBoolLoad(bits)));
+    Assert(flag(Sys.SyncAtomBoolCas(bits, true, false)));
+    Assert(!flag(Sys.SyncAtomBoolLoad(bits)));
+    Io.Println("sync-ok");
+}
+"#;
+    fs::write(scratch.0.join("main.wang"), source).unwrap();
+    let vm = cli(&scratch.0, &["run", "main.wang"]);
+    assert!(vm.status.success(), "{vm:?}");
+    assert_eq!(vm.stdout, b"sync-ok\n");
+    support::wbc_archive(&scratch.0, "main.wang", "sync.wanglib");
+    let wbc = cli(&scratch.0, &["run", "sync.wanglib"]);
+    assert!(wbc.status.success(), "{wbc:?}");
+    assert_eq!(wbc.stdout, vm.stdout);
+}

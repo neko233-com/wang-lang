@@ -117,6 +117,11 @@ use crate::hybrid::bytecode::{
     BUILTIN_CHANNEL_RECEIVE_OR_BOOL, BUILTIN_CHANNEL_TRY_RECEIVE_OPTION_I64,
     BUILTIN_CHANNEL_TRY_RECEIVE_OPTION_U64,
     BUILTIN_CHANNEL_TRY_RECEIVE_ANY, BUILTIN_ANY_AS_I64,
+    BUILTIN_ANY_CAST_INT, BUILTIN_ANY_CAST_BOOL, BUILTIN_ANY_CAST_F64,
+    BUILTIN_ANY_CAST_STR, ANY_CAST_INT_TAG_I8, ANY_CAST_INT_TAG_I16,
+    ANY_CAST_INT_TAG_I32, ANY_CAST_INT_TAG_I64, ANY_CAST_INT_TAG_U8,
+    ANY_CAST_INT_TAG_U16, ANY_CAST_INT_TAG_U32, ANY_CAST_INT_TAG_U64,
+    ANY_CAST_FLOAT_TAG_F32, ANY_CAST_FLOAT_TAG_F64,
     BUILTIN_OWNERSHIP_REF, BUILTIN_OWNERSHIP_I32, BUILTIN_OWNERSHIP_I64, BUILTIN_OWNERSHIP_F64,
     BUILTIN_MOCK_REF, BUILTIN_MOCK_I64,
     BUILTIN_RUNTIME_PLATFORM, BUILTIN_RUNTIME_CPU, BUILTIN_RUNTIME_MEMORY,
@@ -2503,44 +2508,105 @@ impl Lower<'_> {
         }
         if let ExprKind::Cast { expr: inner, .. } = &expr.kind {
             let inner_ty = project.types.get(inner.id as usize)?;
-            if *inner_ty == Type::Any && kind == Kind::Ref {
+            if *inner_ty == Type::Any {
                 let src = self.lower_erased_value(inner)?;
                 if self.kinds[src.index()] != Kind::Ref {
                     return None;
                 }
-                let dst = self.reg(Kind::Ref)?;
-                self.emit(Op::Copy(dst, src))?;
-                return Some(dst);
-            }
-            if *inner_ty == Type::Any
-                && matches!(
-                    kind,
-                    Kind::Integer(Integer::Signed(IntTy::I32 | IntTy::I64))
-                        | Kind::Integer(Integer::Unsigned(
-                            crate::types::UIntTy::U32 | crate::types::UIntTy::U64
-                        ))
-                )
-            {
-                let src = self.lower_erased_value(inner)?;
-                if self.kinds[src.index()] != Kind::Ref {
-                    return None;
-                }
-                let wide = self.reg(Kind::SIGNED64)?;
-                self.emit(Op::Builtin {
-                    dst: wide,
-                    builtin: BUILTIN_ANY_AS_I64,
-                    args: vec![src].into_boxed_slice(),
-                    span: expr.span,
-                })?;
-                return match kind {
-                    Kind::Integer(Integer::Signed(IntTy::I64))
-                    | Kind::Integer(Integer::Unsigned(crate::types::UIntTy::U64)) => Some(wide),
-                    _ => {
+                match kind {
+                    Kind::Ref => {
+                        let dst = self.reg(Kind::Ref)?;
+                        self.emit(Op::Copy(dst, src))?;
+                        return Some(dst);
+                    }
+                    Kind::Str => {
+                        let dst = self.reg(kind)?;
+                        return self.emit_builtin_result(
+                            dst,
+                            Kind::Str,
+                            BUILTIN_ANY_CAST_STR,
+                            vec![src],
+                            Kind::Str,
+                            expr.span,
+                        );
+                    }
+                    Kind::Bool => {
+                        let dst = self.reg(kind)?;
+                        return self.emit_builtin_result(
+                            dst,
+                            Kind::Bool,
+                            BUILTIN_ANY_CAST_BOOL,
+                            vec![src],
+                            Kind::Bool,
+                            expr.span,
+                        );
+                    }
+                    Kind::Integer(width) => {
+                        let tag = match width {
+                            Integer::Signed(IntTy::I8) => ANY_CAST_INT_TAG_I8,
+                            Integer::Signed(IntTy::I16) => ANY_CAST_INT_TAG_I16,
+                            Integer::Signed(IntTy::I32) => ANY_CAST_INT_TAG_I32,
+                            Integer::Signed(IntTy::I64) => ANY_CAST_INT_TAG_I64,
+                            Integer::Unsigned(crate::types::UIntTy::U8) => ANY_CAST_INT_TAG_U8,
+                            Integer::Unsigned(crate::types::UIntTy::U16) => ANY_CAST_INT_TAG_U16,
+                            Integer::Unsigned(crate::types::UIntTy::U32) => ANY_CAST_INT_TAG_U32,
+                            Integer::Unsigned(crate::types::UIntTy::U64) => ANY_CAST_INT_TAG_U64,
+                        };
+                        let i32k = Kind::Integer(Integer::Signed(IntTy::I32));
+                        let tag_reg = self.reg(i32k)?;
+                        self.emit(Op::Const(tag_reg, i64::from(tag)))?;
+                        let wide = self.reg(Kind::SIGNED64)?;
+                        self.emit(Op::Builtin {
+                            dst: wide,
+                            builtin: BUILTIN_ANY_CAST_INT,
+                            args: vec![src, tag_reg].into_boxed_slice(),
+                            span: expr.span,
+                        })?;
+                        if kind == Kind::SIGNED64 {
+                            return Some(wide);
+                        }
                         let dst = self.reg(kind)?;
                         self.emit(Op::CastInteger { dst, input: wide })?;
-                        Some(dst)
+                        return Some(dst);
                     }
-                };
+                    Kind::Float(crate::types::FloatTy::F64) => {
+                        let i32k = Kind::Integer(Integer::Signed(IntTy::I32));
+                        let tag_reg = self.reg(i32k)?;
+                        self.emit(Op::Const(tag_reg, i64::from(ANY_CAST_FLOAT_TAG_F64)))?;
+                        let dst = self.reg(kind)?;
+                        return self.emit_builtin_result(
+                            dst,
+                            Kind::Float(crate::types::FloatTy::F64),
+                            BUILTIN_ANY_CAST_F64,
+                            vec![src, tag_reg],
+                            Kind::Float(crate::types::FloatTy::F64),
+                            expr.span,
+                        );
+                    }
+                    Kind::Float(crate::types::FloatTy::F32) => {
+                        let f64k = Kind::Float(crate::types::FloatTy::F64);
+                        let i32k = Kind::Integer(Integer::Signed(IntTy::I32));
+                        let tag_reg = self.reg(i32k)?;
+                        self.emit(Op::Const(tag_reg, i64::from(ANY_CAST_FLOAT_TAG_F32)))?;
+                        let temp = self.reg(f64k)?;
+                        self.emit(Op::Builtin {
+                            dst: temp,
+                            builtin: BUILTIN_ANY_CAST_F64,
+                            args: vec![src, tag_reg].into_boxed_slice(),
+                            span: expr.span,
+                        })?;
+                        let dst = self.reg(kind)?;
+                        return self.emit_builtin_result(
+                            dst,
+                            kind,
+                            BUILTIN_F32_FROM_F64,
+                            vec![temp],
+                            kind,
+                            expr.span,
+                        );
+                    }
+                    _ => return None,
+                }
             }
         }
         let dst = self.reg(kind)?;

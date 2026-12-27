@@ -85,6 +85,7 @@
 - 约束：只允许 http/https；其他 scheme MUST 报错。
 - 约束：TLS 必须校验证书链；不得关闭校验。
 - 约束：`Http.Serve` 只提供单连接串行处理；提供 `Http.Method/path/query/header/response` 基础路由 helper，不提供路由表/HTTP2/streaming/超时参数。
+- 约束：WBC 宿主调用 MUST 复用同一 `Http.Get/Post`、`Net.HttpFetch`、`Net.TcpSendWindow` 与 `Http.Serve` 行为；WBC `Http.Serve` 通过已加载程序方法表解析命名 handler 并保持单连接串行响应包装，缺少加载上下文或未知 handler 显式失败。
 - 约束：Wasm 不提供 HTTP 网络请求。Cranelift 的 `Http.Response` 仅构造响应文本，不提供 `Http.Get`、`Http.Post` 或 `Http.Serve`；这些调用 MUST 在构建期显式失败。未来开放明文 HTTP 后仍须显式拒绝未实现的 TLS，不能用明文请求替代。
 
 ### Requirement: R4-response — exact in-memory response bytes

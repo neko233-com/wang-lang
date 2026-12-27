@@ -1,0 +1,6 @@
+## Design
+
+- `builtins::net_call_registry` gains `Net.TcpSendWindow` (same `tcp_send_window_range` + `tcp_send_bytes` path as `send_checked_tcp_window`) and `Net.HttpFetch`; `Http.Get/Post` and `Net.HttpFetch` logic is extracted into shared `pub(crate)` helpers used by the VM call table and WBC `wbc_host_call_values`.
+- `HybridHost` carries an optional `&LoadedLib` context supplied by `HybridRegistry` in method/global-init calls. `Http.Serve` host calls are intercepted in `HybridHost::call_builtin`; the helper resolves a top-level program function by name, binds the raw request string into a handle, calls it reentrantly on the same host and writes the same response bytes as `builtins::serve_http`.
+- Any cast lowering emits new builtins with explicit target tags. `ANY_CAST_INT` recovers `HostValue::Int/UInt` with `IntegerPayload::recover(Integer::of(target))` and lowers via `CastInteger` after validating fit; `ANY_CAST_BOOL` requires `HostValue::Bool`; `ANY_CAST_F64` checks `Value::Float` and exact float32 roundtrip for tag 0; `ANY_CAST_STR` validates and interns string. Error text matches `checked_any_cast`.
+- Tests cover both positive outputs and negative boundaries with exact VM/WBC stdout/stderr parity; WBC backend family classification recognizes IDs 615–618 as `any-cast`.
