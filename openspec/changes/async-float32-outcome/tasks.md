@@ -1,0 +1,5 @@
+- [x] Add float32 async direct-call/await typing and pattern checks.
+- [x] Add VM scheduler/interpreter payload capture and lane delivery.
+- [x] Add WBC builtin 623 + lowering/verifier/backend classification.
+- [x] Add AOT thunk result store/await mask/fallible frame.
+- [x] Add VM/native/WBC tests and sync docs/changelog.

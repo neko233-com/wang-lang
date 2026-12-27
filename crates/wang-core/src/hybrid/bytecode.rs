@@ -772,6 +772,8 @@ pub const BUILTIN_CHANNEL_SEND_U32: u32 = 619;
 pub const BUILTIN_CHANNEL_TRY_SEND_U32: u32 = 620;
 pub const BUILTIN_CHANNEL_SEND_U64: u32 = 621;
 pub const BUILTIN_CHANNEL_TRY_SEND_U64: u32 = 622;
+/// Await a float32 Task and deliver encoded TaskOutcome<float32>.
+pub const BUILTIN_TASK_AWAIT_OUTCOME_FLOAT32: u32 = 623;
 /// Target tag values for `BUILTIN_ANY_CAST_INT`: 0..=3 signed i8/i16/i32/i64,
 /// 4..=7 unsigned u8/u16/u32/u64.
 pub const ANY_CAST_INT_TAG_I8: i32 = 0;
@@ -954,7 +956,8 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         | BUILTIN_TASK_AWAIT_OUTCOME_INT16
         | BUILTIN_TASK_AWAIT_OUTCOME_UINT8
         | BUILTIN_TASK_AWAIT_OUTCOME_UINT16
-        | BUILTIN_TASK_AWAIT_OUTCOME_UINT32 => {
+        | BUILTIN_TASK_AWAIT_OUTCOME_UINT32
+        | BUILTIN_TASK_AWAIT_OUTCOME_FLOAT32 => {
             BuiltinSig { params: R1, ret: I64 }
         }
         BUILTIN_TASK_AWAIT_F64 => BuiltinSig { params: R1, ret: F64 },
@@ -3474,6 +3477,7 @@ fn is_suspendable_await(builtin: u32) -> bool {
             | BUILTIN_TASK_AWAIT_OUTCOME_UINT8
             | BUILTIN_TASK_AWAIT_OUTCOME_UINT16
             | BUILTIN_TASK_AWAIT_OUTCOME_UINT32
+            | BUILTIN_TASK_AWAIT_OUTCOME_FLOAT32
             | BUILTIN_TASK_AWAIT_I32
             | BUILTIN_TASK_AWAIT_I64
             | BUILTIN_TASK_AWAIT_F64
@@ -4186,7 +4190,8 @@ fn run_wbc_task_builtin(
         | BUILTIN_TASK_AWAIT_OUTCOME_INT16
         | BUILTIN_TASK_AWAIT_OUTCOME_UINT8
         | BUILTIN_TASK_AWAIT_OUTCOME_UINT16
-        | BUILTIN_TASK_AWAIT_OUTCOME_UINT32 => {
+        | BUILTIN_TASK_AWAIT_OUTCOME_UINT32
+        | BUILTIN_TASK_AWAIT_OUTCOME_FLOAT32 => {
             let id = task_arg(0)?;
             let (state, result) = match join_wbc_task(id, unit, host, ctx, method_codes, depth)? {
                 WbcJoined::Cycle => {
@@ -4216,6 +4221,12 @@ fn run_wbc_task_builtin(
                         BUILTIN_TASK_AWAIT_OUTCOME_INT16
                         | BUILTIN_TASK_AWAIT_OUTCOME_UINT16 => raw & 0xffff,
                         BUILTIN_TASK_AWAIT_OUTCOME_UINT32 => raw & 0xffff_ffff,
+                        BUILTIN_TASK_AWAIT_OUTCOME_FLOAT32 => match result {
+                            Some(Value::F64(v)) => {
+                                u64::from(crate::builtins::numeric_f32_bits(v))
+                            }
+                            _ => 0,
+                        },
                         _ => 0,
                     };
                     (1u64 << 32) | payload
@@ -4325,7 +4336,8 @@ fn run_builtin_with_callbacks(
             | BUILTIN_TASK_AWAIT_OUTCOME_INT16
             | BUILTIN_TASK_AWAIT_OUTCOME_UINT8
             | BUILTIN_TASK_AWAIT_OUTCOME_UINT16
-            | BUILTIN_TASK_AWAIT_OUTCOME_UINT32)
+            | BUILTIN_TASK_AWAIT_OUTCOME_UINT32
+            | BUILTIN_TASK_AWAIT_OUTCOME_FLOAT32)
     {
         return run_wbc_task_builtin(unit, builtin, args, host, ctx, method_codes, depth);
     }

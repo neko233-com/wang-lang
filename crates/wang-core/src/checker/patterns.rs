@@ -180,6 +180,7 @@ impl Checker {
             "uint8" => PayloadLane::UInt8,
             "uint16" => PayloadLane::UInt16,
             "uint32" => PayloadLane::UInt32,
+            "float32" => PayloadLane::Float32,
             _ => return invalid(self, expression.span,
                 "TaskOutcome pattern requires the matching TaskOutcome payload type"),
         };

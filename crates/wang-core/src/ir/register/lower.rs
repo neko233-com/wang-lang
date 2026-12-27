@@ -85,7 +85,7 @@ use crate::hybrid::bytecode::{
     BUILTIN_TASK_CANCEL, BUILTIN_TASK_IS_DONE, BUILTIN_TASK_IS_CANCELLED,
     BUILTIN_TASK_IS_COMPLETED, BUILTIN_TASK_IS_FAILED, BUILTIN_TASK_JOIN_RESULT,
     BUILTIN_TASK_CANCEL_AND_JOIN, BUILTIN_TASK_AWAIT_I32, BUILTIN_TASK_AWAIT_I64,
-    BUILTIN_TASK_AWAIT_F64, BUILTIN_TASK_AWAIT_REF, BUILTIN_TASK_AWAIT_OUTCOME_I32, BUILTIN_TASK_AWAIT_OUTCOME_BOOL, BUILTIN_TASK_AWAIT_OUTCOME_INT8, BUILTIN_TASK_AWAIT_OUTCOME_INT16, BUILTIN_TASK_AWAIT_OUTCOME_UINT8, BUILTIN_TASK_AWAIT_OUTCOME_UINT16, BUILTIN_TASK_AWAIT_OUTCOME_UINT32, BUILTIN_TASK_AWAIT_OUTCOME, BUILTIN_TASK_AWAIT_BOOL,
+    BUILTIN_TASK_AWAIT_F64, BUILTIN_TASK_AWAIT_REF, BUILTIN_TASK_AWAIT_OUTCOME_I32, BUILTIN_TASK_AWAIT_OUTCOME_BOOL, BUILTIN_TASK_AWAIT_OUTCOME_INT8, BUILTIN_TASK_AWAIT_OUTCOME_INT16, BUILTIN_TASK_AWAIT_OUTCOME_UINT8, BUILTIN_TASK_AWAIT_OUTCOME_UINT16, BUILTIN_TASK_AWAIT_OUTCOME_UINT32, BUILTIN_TASK_AWAIT_OUTCOME_FLOAT32, BUILTIN_TASK_AWAIT_OUTCOME, BUILTIN_TASK_AWAIT_BOOL,
     BUILTIN_CANCEL_TOKEN, BUILTIN_CANCEL_CANCEL, BUILTIN_CANCEL_IS_CANCELLED,
     BUILTIN_CANCEL_THROW_IF_CANCELLED, BUILTIN_TASK_JOIN_ALL,
     BUILTIN_REFLECT_KIND, BUILTIN_REFLECT_FIELDS, BUILTIN_REFLECT_ANNOTATIONS,
@@ -3247,6 +3247,9 @@ impl Lower<'_> {
                             Type::UInt(crate::types::UIntTy::U32) => {
                                 BUILTIN_TASK_AWAIT_OUTCOME_UINT32
                             }
+                            Type::Float(crate::types::FloatTy::F32) => {
+                                BUILTIN_TASK_AWAIT_OUTCOME_FLOAT32
+                            }
                             _ => return None,
                         },
                         _ => BUILTIN_TASK_AWAIT_OUTCOME,
@@ -6366,6 +6369,7 @@ impl Lower<'_> {
                             Type::Int(IntTy::I8 | IntTy::I16 | IntTy::I32)
                                 | Type::UInt(crate::types::UIntTy::U8 | crate::types::UIntTy::U16 | crate::types::UIntTy::U32)
                                 | Type::Bool
+                                | Type::Float(crate::types::FloatTy::F32)
                         ))
                 {
                     if !kind_same(kind, Kind::Ref) {

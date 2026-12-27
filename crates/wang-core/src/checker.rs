@@ -72,6 +72,7 @@ fn direct_call_result(f: &FnDef) -> Type {
             Type::Int(IntTy::I8 | IntTy::I16 | IntTy::I32)
                 | Type::UInt(crate::types::UIntTy::U8 | crate::types::UIntTy::U16 | crate::types::UIntTy::U32)
                 | Type::Bool
+                | Type::Float(crate::types::FloatTy::F32)
         ) {
             return Type::AsyncTask(Box::new(f.ret.clone()));
         }

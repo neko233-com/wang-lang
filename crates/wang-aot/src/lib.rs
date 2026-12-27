@@ -2014,7 +2014,7 @@ impl<'a> AotCompiler<'a> {
                             wang_core::types::UIntTy::U8
                                 | wang_core::types::UIntTy::U16
                                 | wang_core::types::UIntTy::U32
-                        ) | Type::Bool
+                        ) | Type::Bool | Type::Float(wang_core::types::FloatTy::F32)
                     )));
         if let Some(plan) = &self.typed_plan {
             if f.key == plan.launch.worker {
@@ -2661,7 +2661,14 @@ impl<'a> AotCompiler<'a> {
             builder.switch_to_block(invoke);
             let tref = self.module.declare_func_in_func(target, builder.func);
             let call = builder.ins().call(tref, &args);
-            if matches!(
+            if f.ret == Type::Float(wang_core::types::FloatTy::F32) {
+                let result = builder.inst_results(call).get(0).copied()
+                    .unwrap_or_else(|| builder.ins().f64const(0.0));
+                let single = builder.ins().fdemote(types::F32, result);
+                let bits = builder.ins().bitcast(types::I32, MemFlagsData::new(), single);
+                let wide = builder.ins().uextend(types::I64, bits);
+                self.call_runtime(&mut builder, self.runtime.task_store_result, &[wide]);
+            } else if matches!(
                 f.ret,
                 Type::Int(
                     wang_core::types::IntTy::I8
@@ -4160,6 +4167,9 @@ impl<'a> AotCompiler<'a> {
                                 Type::Int(wang_core::types::IntTy::I16)
                                 | Type::UInt(wang_core::types::UIntTy::U16) => Some(0xffff),
                                 Type::Bool => Some(1),
+                                Type::Float(wang_core::types::FloatTy::F32) => {
+                                    Some(0xffff_ffff)
+                                }
                                 _ => {
                                     return Err("AOT unsupported async task result payload".into());
                                 }
@@ -5197,7 +5207,7 @@ impl<'a> AotCompiler<'a> {
                                 wang_core::types::UIntTy::U8
                                     | wang_core::types::UIntTy::U16
                                     | wang_core::types::UIntTy::U32
-                            ) | Type::Bool
+                            ) | Type::Bool | Type::Float(wang_core::types::FloatTy::F32)
                         )))
                 {
                     if self.program.functions.get(&key).is_some_and(|f| {

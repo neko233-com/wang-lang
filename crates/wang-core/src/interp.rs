@@ -3467,6 +3467,7 @@ impl<H: Host> Vm<H> {
                                     Type::UInt(crate::types::UIntTy::U8) => crate::ir::PayloadLane::UInt8,
                                     Type::UInt(crate::types::UIntTy::U16) => crate::ir::PayloadLane::UInt16,
                                     Type::UInt(crate::types::UIntTy::U32) => crate::ir::PayloadLane::UInt32,
+                                    Type::Float(crate::types::FloatTy::F32) => crate::ir::PayloadLane::Float32,
                                     _ => return Err(crate::interp::RuntimeError::new(
                                         module, expr.span, "unsupported async task result payload",
                                     )),
@@ -3906,6 +3907,7 @@ impl<H: Host> Vm<H> {
                                     Type::Int(crate::types::IntTy::I8 | crate::types::IntTy::I16 | crate::types::IntTy::I32)
                                         | Type::UInt(crate::types::UIntTy::U8 | crate::types::UIntTy::U16 | crate::types::UIntTy::U32)
                                         | Type::Bool
+                                        | Type::Float(crate::types::FloatTy::F32)
                                 )))
                 });
                 if async_worker {

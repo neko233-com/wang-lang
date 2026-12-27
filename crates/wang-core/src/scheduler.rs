@@ -1452,6 +1452,8 @@ fn worker_loop(receive: impl Fn() -> Result<Work, mpsc::RecvError>, _state: Arc<
         let expect_i32_result = result_ret
             == Some(crate::types::Type::Int(crate::types::IntTy::I32));
         let expect_bool_result = result_ret == Some(crate::types::Type::Bool);
+        let expect_f32_result = result_ret
+            == Some(crate::types::Type::Float(crate::types::FloatTy::F32));
         #[derive(Clone, Copy)]
         enum NarrowResult {
             Signed,
@@ -1542,6 +1544,15 @@ fn worker_loop(receive: impl Fn() -> Result<Work, mpsc::RecvError>, _state: Arc<
                     } else if expect_bool_result {
                         match value {
                             crate::Value::Bool(v) => returned_bool = Some(v),
+                            _ => return Next::Failed,
+                        }
+                    } else if expect_f32_result {
+                        match value {
+                            crate::Value::Float(v) => {
+                                returned_bits = Some(u64::from(
+                                    crate::builtins::numeric_f32_bits(v),
+                                ));
+                            }
                             _ => return Next::Failed,
                         }
                     } else if let Some(kind) = narrow_result {
