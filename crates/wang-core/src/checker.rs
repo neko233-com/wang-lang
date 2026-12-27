@@ -3636,8 +3636,13 @@ impl Checker {
         let module = self.current_module;
         match &e.kind {
             ExprKind::Lambda { .. } => {
+                if matches!(self.resolutions.get(e.id as usize), Some(Res::FnRef { .. })) {
+                    if let Some(ty) = self.types.get(e.id as usize).cloned() {
+                        return ty;
+                    }
+                }
                 self.error_code(module, e.span, "E_LAMBDA_CONTEXT",
-                    "anonymous lambda is only supported in Where/Any/All/Count/First, Option.Filter, List/Array/ReadOnlyList.Map, Option.Map or Result.Map/MapErr, or as a zero-argument callback in Option.OrElse; captures are not supported");
+                    "anonymous lambda is only supported in callback positions such as Where/Any/All/Count/First, Option.Filter/Map/AndThen/OrElse, List/Array/ReadOnlyList.Map, Result.Map/MapErr/AndThen/OrElse or Task.Launch; captures are not supported");
                 self.set_type(e.id, Type::Error);
                 Type::Error
             }
@@ -5647,10 +5652,14 @@ impl Checker {
             generic_instance: None,
             ret: ret.clone(),
             body: Some(Block {
-                stmts: vec![Stmt::Return {
-                    value: Some((**body).clone()),
-                    span: body.span,
-                }],
+                stmts: if ret == Type::Void {
+                    vec![Stmt::Expr((**body).clone())]
+                } else {
+                    vec![Stmt::Return {
+                        value: Some((**body).clone()),
+                        span: body.span,
+                    }]
+                },
                 span: expr.span,
             }),
             statements: Default::default(),
@@ -5809,6 +5818,12 @@ impl Checker {
             (LitInt(_), Float(t)) | (Float(t), LitInt(_)) => Float(t),
             _ => return None,
         })
+    }
+
+    fn make_void_task_lambda(&mut self, expr: &Expr) {
+        if matches!(&expr.kind, ExprKind::Lambda { .. }) {
+            self.make_lambda(expr, Vec::new(), Type::Void);
+        }
     }
 
     fn make_inferred_lambda(&mut self, expr: &Expr, param_ty: &Type) -> Type {
@@ -6694,6 +6709,8 @@ impl Checker {
             "Task.Launch" => {
                 if args.is_empty() {
                     self.error(module, span, "`task.launch` expects a function and optional args");
+                } else {
+                    self.make_void_task_lambda(&args[0]);
                 }
                 self.check_ordinary_task_capture_literals(args, 0);
                 self.check_task_capture_safety(module, &args[1..]);
@@ -6804,6 +6821,7 @@ impl Checker {
             }
             "Task.LaunchScoped" | "Task.LaunchFallible" => {
                 if let Some((target, workers)) = args.split_first() {
+                    self.make_void_task_lambda(target);
                     self.check_expr(target, None);
                     let function = match self.resolutions.get(target.id as usize) {
                         Some(Res::FnRef { module, name }) => {
@@ -6844,6 +6862,8 @@ impl Checker {
                         span,
                         "`task.launch_with` expects a cancellation token, a function and optional args",
                     );
+                } else {
+                    self.make_void_task_lambda(&args[1]);
                 }
                 self.check_ordinary_task_capture_literals(args, 1);
                 self.check_task_capture_safety(module, &args[2..]);

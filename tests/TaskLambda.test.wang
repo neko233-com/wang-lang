@@ -1,0 +1,18 @@
+// 零参数无捕获 lambda 作为 Task.Launch/Scoped/Fallible/With 的同步 void worker。
+@Test
+fn task_launch_zero_arg_lambdas_run() {
+    let direct = Task.Launch(() => Io.Println("task-lambda-direct"));
+    Assert(direct.Join());
+    let scoped = Task.LaunchScoped(() => Io.Println("task-lambda-scoped"));
+    Assert(scoped.Join());
+    let fallible = Task.LaunchFallible(() => Io.Println("task-lambda-fallible"));
+    Assert(fallible.Join());
+    let token = Cancel.Token();
+    let with_token = Task.LaunchWith(token, () => Io.Println("task-lambda-with"));
+    Assert(with_token.Join());
+}
+
+fn main() {
+    task_launch_zero_arg_lambdas_run();
+    Io.Println("task lambda passed");
+}

@@ -109,6 +109,8 @@
 
 | CR-1.0.5-55 | Feature/Language | `for x in sequence` 迭代循环 | 解析器 `parse_for` 识别非 Range 序列表达式并降糖为 `Stmt::Block`（一次性 `let $wang_for_iter = sequence` + `for $wang_for_idx in 0..$wang_for_iter.Len()`，循环体先 `let x = $wang_for_iter[$wang_for_idx]` 再包原始 body 的独立块） | 新增 `for x in xs` 迭代语法；既有 `for i in 0..n` 区间循环、语义、布局/ABI/归档格式不变；`Map`/`Queue`/`string` 等不可下标序列检查期显式错误；`wang ast` 展示内部展开节点，格式化保留源写法；VM/WBC/AOT 共用既有路径 | `crates/wang-core/src/parser.rs`、`tests/ForEachIteration.test.wang` VM/native 2/2、`crates/wang-cli/tests/wbc_for_each_iteration.rs` 2/2（VM/WBC/native 输出一致、格式化、不可下标/不可变绑定拒绝）、`docs/language-reference.md` §6.5、`openspec/changes/foreach-iteration/` |
 
+| CR-1.0.5-56 | Feature/Language | Task 启动匿名零参数回调 | 检查器为 `Task.Launch`/`Task.LaunchScoped`/`Task.LaunchFallible`/`Task.LaunchWith` 的目标位置接受无捕获零参数 lambda `() => expr`，合成私有同步 void 函数（body 为表达式语句）并复用既有 `Res::FnRef`/TaskLaunch lowering；已预解析 lambda 在二次 `check_expr` 返回原类型；捕获外层局部报未知变量、带参数 lambda 报 `E_LAMBDA_CONTEXT` | 新增非捕获零参数任务 lambda；既有具名 worker、`Task.LaunchResumable` 具名异步函数约束、ABI/归档与后端任务语义不变；捕获/带参数/异步匿名 worker 仍拒绝 | `crates/wang-core/src/checker.rs`、`tests/TaskLambda.test.wang` VM/native 1/1、`crates/wang-cli/tests/wbc_task_lambdas.rs` 2/2（VM/WBC/native、格式化、捕获/参数拒绝）、`docs/language-reference.md` §13、`openspec/changes/task-launch-lambdas/` |
+
 ### 4.2 `1.0.4`（2026-12-26，补丁）
 
 | ID | 类型 | 范围 | 变更 | 兼容/迁移 | 验证与证据 |

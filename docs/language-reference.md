@@ -1163,10 +1163,10 @@ fn main() {
 
 | 成员 | 语义 |
 |---|---|
-| `Task.Launch(fn, args...)` | 启动一个任务，返回 `Task` |
+| `Task.Launch(fn, args...)` | 启动一个任务，返回 `Task`；`fn` 可为模块级函数引用或无捕获零参数 lambda `() => expr` |
 | `Task.LaunchWith(token, fn, args...)` | 绑定取消令牌后启动 |
-| `Task.LaunchScoped(fn, args...)` | 显式挂到当前有句柄的任务；顶层和 `wang func` 中形成新的任务树 |
-| `Task.LaunchFallible(fn, args...)` | 同样挂接；指定的同步调用闭包可捕获语言 `Panic(string)`、断言失败、已检查的数值错误和索引读取越界 |
+| `Task.LaunchScoped(fn, args...)` | 显式挂到当前有句柄的任务；顶层和 `wang func` 中形成新的任务树；同样接受无捕获零参数 lambda |
+| `Task.LaunchFallible(fn, args...)` | 同样挂接；指定的同步调用闭包或零参数无捕获 lambda 可捕获语言 `Panic(string)`、断言失败、已检查的数值错误和索引读取越界 |
 | `Task.LaunchResumable(fn, args...)` | [实验] 挂接当前有句柄的任务，使用固定帧休眠等待，不占 worker；见 [非阻塞 Task Join](resumable-task-join.md) |
 | `Task.AfterMs(ms)` | [实验] Windows x64 MSVC 下用单调时钟建立可取消的定时任务；接收受检 `int32` 表达式，范围 0–60,000。原生用 `wang build --no-plugins`，见 [受检定时任务](resumable-task-join.md#受检定时任务) |
 | `Task.DeadlineFailureCode(task)` | [实验] 返回本定时任务的 `int32` 失败原因：0 无，1 时长越界，2 容量耗尽，3 服务不可用 |
@@ -1209,7 +1209,7 @@ fn main() {
 
 **边界**
 
-- `Task.Launch` 接受模块级函数引用；匿名闭包尚未支持。
+- `Task.Launch` / `Task.LaunchWith` / `Task.LaunchScoped` / `Task.LaunchFallible` 接受模块级函数引用或无捕获零参数匿名回调 `() => expr`（表达式语句作为同步 void worker；不得捕获外层局部，只可读写模块全局；有参数或捕获的 lambda 继续检查期拒绝，匿名闭包捕获与 `Task.LaunchResumable` 匿名 worker 仍未支持）。
 - native 的 `join()` 会占用当前 worker；在并行度为 1 的池里，协程 join 自己启动的另一个协程会死锁。主流程 join 不受影响。
 - Channel registry 目前不自动回收；长期运行且频繁创建通道的进程应复用/关闭通道，后续提供显式释放或容量上限，不依赖 GC。
 - Cranelift `build-bin` 已原生 lowering `Channel` / `Task` / `Cancellation` 与 `Task.Launch`（见 [`aot-cranelift.md`](aot-cranelift.md)）。不支持的语言构造必须报错，不能通过 VM 回退掩盖。

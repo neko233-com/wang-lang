@@ -1,0 +1,4 @@
+- [x] Support void-bodied synthetic lambdas and pre-resolved lambda recheck.
+- [x] Wire Task.Launch/LaunchScoped/LaunchFallible/LaunchWith worker positions.
+- [x] Add `tests/TaskLambda.test.wang` and `crates/wang-cli/tests/wbc_task_lambdas.rs` positive/rejection coverage.
+- [x] Sync docs/CHANGELOG/change-records/OpenSpec; targeted VM/WBC/native tests pass.
