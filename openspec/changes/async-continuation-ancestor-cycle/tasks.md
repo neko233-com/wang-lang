@@ -1,0 +1,5 @@
+- [x] VM Cycle uses task panic capture/E_TASK_PANIC for consistent output.
+- [x] AOT Cycle path records fallible task failure before fail/trap.
+- [x] Migrate final ResumableTaskScope ancestor await and keep sync Join control.
+- [x] Update parity outputs and verify all 111 fixture awaits use TaskOutcome.
+- [x] Sync docs, foundation scope, changelog, change records and verification.

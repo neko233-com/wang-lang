@@ -137,7 +137,12 @@ async fn constrained(ready: Task, ancestor: Task, answer: Channel<int>) {
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
     };
-    let b = await ancestor.Await();
+    let wait_outcome_6 = await ancestor;
+    let b = match (wait_outcome_6) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     if (a && !b) {
         answer.TrySend(1);
     } else {
@@ -150,19 +155,42 @@ fn ancestor_parent(ready: Task, selves: Channel<Task>, children: Channel<Task>, 
     children.Send(constrained(ready, own, answer));
 }
 
+fn ancestor_sync_parent(ready: Task, selves: Channel<Task>, answer: Channel<int>) {
+    let own = selves.Receive();
+    let joined = own.Join();
+    if (!joined) {
+        answer.TrySend(1);
+    } else {
+        answer.TrySend(0);
+    }
+}
+
 fn exercise_ancestor() {
     let stable = Task.Launch(empty);
     Assert(stable.Join());
+
+    // Synchronous Join still recognizes an ancestor and returns false without waiting.
+    let sync_selves: Channel<Task> = Channel.Create(1);
+    let sync_answer: Channel<int> = Channel.Create(1);
+    let sync_scope = Task.LaunchScoped(ancestor_sync_parent, stable, sync_selves, sync_answer);
+    sync_selves.Send(sync_scope);
+    Assert(sync_scope.Join());
+    AssertEq(sync_answer.Receive(), 1);
+    Io.Println("ancestor join delivered false");
+
+    // Ordinary await on the ancestor is refused as task failure, not a fabricated outcome.
     let selves: Channel<Task> = Channel.Create(1);
     let children: Channel<Task> = Channel.Create(1);
     let answer: Channel<int> = Channel.Create(1);
     let scope = Task.LaunchScoped(ancestor_parent, stable, selves, children, answer);
     selves.Send(scope);
     let child = children.Receive();
-    Assert(scope.Join());
-    Assert(child.Join());
-    AssertEq(answer.Receive(), 1);
-    Io.Println("ancestor join delivered false");
+    Assert(!scope.Join());
+    Assert(scope.IsFailed());
+    Assert(!child.Join());
+    Assert(child.IsFailed());
+    AssertEq(answer.Len(), 0);
+    Io.Println("ancestor await refused");
 }
 
 async fn drain_leaf(target: Task) {

@@ -4137,6 +4137,9 @@ impl<'a> AotCompiler<'a> {
                             let refused = builder.create_block();
                             builder.ins().brif(cycle, refused, &[], ok, &[]);
                             builder.switch_to_block(refused);
+                            self.emit_checked_task_failure(
+                                builder, state, "awaiting an ancestor Task is not allowed",
+                            )?;
                             self.emit_fail(builder, "awaiting an ancestor Task is not allowed")?;
                             builder.ins().trap(cranelift_codegen::ir::TrapCode::user(1).expect("valid trap code"));
                             builder.switch_to_block(ok);

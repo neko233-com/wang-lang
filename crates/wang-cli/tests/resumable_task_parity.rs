@@ -1103,8 +1103,8 @@ fn ninth_site_and_thirteenth_spill_are_rejected_without_blocking_fallback() {
 fn scoped_continuations_wait_and_propagate_terminal_events_without_waking_siblings() {
     verify_case(
         include_str!("support/ResumableTaskScope.wang"),
-        b"parent drained child\nparent woke dormant child\ntoken woke dormant child\nfailure propagated without cancelling sibling\nancestor join delivered false\nmain-return before scope\nscope drained nested frame\n",
-        b"wang: task panic: nested-resumable-fault\n",
+        b"parent drained child\nparent woke dormant child\ntoken woke dormant child\nfailure propagated without cancelling sibling\nancestor join delivered false\nancestor await refused\nmain-return before scope\nscope drained nested frame\n",
+        b"wang: task panic: nested-resumable-fault\nwang: task panic: awaiting an ancestor Task is not allowed\n",
     );
     verify_case(
         include_str!("support/ResumableTaskScopeRace.wang"),

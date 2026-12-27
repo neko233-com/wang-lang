@@ -3412,10 +3412,12 @@ impl<H: Host> Vm<H> {
                                     crate::builtins::TaskOutcome::Failed,
                                 ) => 3,
                                 crate::builtins::ResumeJoin::Cycle => {
-                                    return Err(RuntimeError::new(
-                                        module, expr.span,
-                                        "awaiting an ancestor Task is not allowed",
-                                    ));
+                                    let message = "awaiting an ancestor Task is not allowed";
+                                    let mut error = RuntimeError::new(
+                                        module, expr.span, message,
+                                    );
+                                    error.captured_task_panic = self.capture_task_panic(message);
+                                    return Err(error);
                                 }
                             };
                             return Ok(Value::PayloadEnum(
