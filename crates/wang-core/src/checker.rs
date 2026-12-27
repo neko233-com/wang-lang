@@ -1267,6 +1267,12 @@ fn check_profile(
     }
 }
 
+enum LambdaReturnHint {
+    Unconstrained,
+    OptionPayload(Option<Type>),
+    ResultParts { ok: Option<Type>, err: Option<Type> },
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ExprContext {
     Value,
@@ -5671,7 +5677,13 @@ impl Checker {
     /// map callbacks. The synthesized function body is fully checked later;
     /// this only gives `Map`/`Option.Map`/`Result.Map` a concrete result type
     /// for scalar, string, bytes, cast and arithmetic expressions.
-    fn infer_lambda_body_type(&mut self, body: &Expr, param: &str, param_ty: &Type) -> Option<Type> {
+    fn infer_lambda_body_type(
+        &mut self,
+        body: &Expr,
+        param: &str,
+        param_ty: &Type,
+        hint: &LambdaReturnHint,
+    ) -> Option<Type> {
         let module = self.current_module;
         match &body.kind {
             ExprKind::Int(value) => Some(Type::LitInt(*value)),
@@ -5691,7 +5703,7 @@ impl Checker {
             }
             ExprKind::Unary { op: UnOp::Not, .. } => Some(Type::Bool),
             ExprKind::Unary { op: UnOp::Neg, expr } => {
-                let inner = self.infer_lambda_body_type(expr, param, param_ty)?;
+                let inner = self.infer_lambda_body_type(expr, param, param_ty, &LambdaReturnHint::Unconstrained)?;
                 match settle_literal(inner) {
                     ty @ (Type::Int(_) | Type::UInt(_) | Type::Float(_)) => Some(ty),
                     _ => None,
@@ -5705,8 +5717,8 @@ impl Checker {
                 BinOp::And | BinOp::Or | BinOp::Eq | BinOp::Ne
                 | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => Some(Type::Bool),
                 BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod => {
-                    let left = self.infer_lambda_body_type(left, param, param_ty)?;
-                    let right = self.infer_lambda_body_type(right, param, param_ty)?;
+                    let left = self.infer_lambda_body_type(left, param, param_ty, &LambdaReturnHint::Unconstrained)?;
+                    let right = self.infer_lambda_body_type(right, param, param_ty, &LambdaReturnHint::Unconstrained)?;
                     if *op == BinOp::Add && left == Type::Str && right == Type::Str {
                         Some(Type::Str)
                     } else if *op == BinOp::Add && (left == Type::Str || right == Type::Str) {
@@ -5716,6 +5728,49 @@ impl Checker {
                     }
                 }
             },
+            ExprKind::Call { callee, args } => {
+                let ExprKind::Field { base, name } = &callee.kind else { return None };
+                let ExprKind::Ident(namespace) = &base.kind else { return None };
+                if self.lookup_local(namespace).is_some()
+                    || self.modules[module].aliases.contains_key(namespace)
+                    || self.lookup_global(module, namespace).is_some()
+                {
+                    return None;
+                }
+                match (namespace.as_str(), name.as_str()) {
+                    ("Option", "Some") if args.len() == 1 => {
+                        let inner = self.infer_lambda_body_type(
+                            &args[0], param, param_ty, &LambdaReturnHint::Unconstrained,
+                        )?;
+                        InlineSum::from_option_type(&settle_literal(inner)).map(Type::InlineSum)
+                    }
+                    ("Option", "None") if args.is_empty() => match hint {
+                        LambdaReturnHint::OptionPayload(Some(payload)) => {
+                            InlineSum::from_option_type(payload).map(Type::InlineSum)
+                        }
+                        _ => None,
+                    },
+                    ("Result", "Ok") if args.len() == 1 => {
+                        let ok = settle_literal(self.infer_lambda_body_type(
+                            &args[0], param, param_ty, &LambdaReturnHint::Unconstrained,
+                        )?);
+                        let LambdaReturnHint::ResultParts { err: Some(err), .. } = hint else {
+                            return None;
+                        };
+                        InlineSum::from_result_types(&ok, err).map(Type::InlineSum)
+                    }
+                    ("Result", "Error") if args.len() == 1 => {
+                        let err = settle_literal(self.infer_lambda_body_type(
+                            &args[0], param, param_ty, &LambdaReturnHint::Unconstrained,
+                        )?);
+                        let LambdaReturnHint::ResultParts { ok: Some(ok), .. } = hint else {
+                            return None;
+                        };
+                        InlineSum::from_result_types(ok, &err).map(Type::InlineSum)
+                    }
+                    _ => None,
+                }
+            }
             _ => None,
         }
     }
@@ -5757,12 +5812,21 @@ impl Checker {
     }
 
     fn make_inferred_lambda(&mut self, expr: &Expr, param_ty: &Type) -> Type {
+        self.make_inferred_lambda_hinted(expr, param_ty, LambdaReturnHint::Unconstrained)
+    }
+
+    fn make_inferred_lambda_hinted(
+        &mut self,
+        expr: &Expr,
+        param_ty: &Type,
+        hint: LambdaReturnHint,
+    ) -> Type {
         let ExprKind::Lambda { param, body } = &expr.kind else {
             return Type::Error;
         };
         let module = self.current_module;
         let before = self.diagnostics.len();
-        let Some(inferred) = self.infer_lambda_body_type(body, param, param_ty) else {
+        let Some(inferred) = self.infer_lambda_body_type(body, param, param_ty, &hint) else {
             if self.diagnostics.len() == before {
                 self.error_code(module, expr.span, "E_LAMBDA_CONTEXT",
                     "cannot infer anonymous lambda result type; use a named function reference for captures or complex bodies");
@@ -7575,12 +7639,21 @@ impl Checker {
                             }
                             return Some(Type::Error);
                         };
+                        let callback_param = match name {
+                            "Result.Map" | "Result.AndThen" => okp.ty(),
+                            _ => errp.ty(),
+                        };
                         self.allow_result_fn_ref += 1;
-                        let ct = if matches!(name, "Result.Map" | "Result.MapErr")
-                            && matches!(&callback.kind, ExprKind::Lambda { .. })
-                        {
-                            let param_ty = if name == "Result.Map" { okp.ty() } else { errp.ty() };
-                            self.make_inferred_lambda(callback, &param_ty)
+                        let ct = if matches!(&callback.kind, ExprKind::Lambda { .. }) {
+                            let hint = if matches!(name, "Result.AndThen" | "Result.OrElse") {
+                                LambdaReturnHint::ResultParts {
+                                    ok: Some(okp.ty()),
+                                    err: Some(errp.ty()),
+                                }
+                            } else {
+                                LambdaReturnHint::Unconstrained
+                            };
+                            self.make_inferred_lambda_hinted(callback, &callback_param, hint)
                         } else {
                             self.check_expr(callback, None)
                         };
@@ -7744,6 +7817,15 @@ impl Checker {
                             && matches!(&callback.kind, ExprKind::Lambda { .. })
                         {
                             self.make_inferred_lambda(callback, &payload.ty())
+                        } else if name == "Option.AndThen"
+                            && matches!(&callback.kind, ExprKind::Lambda { .. })
+                        {
+                            let payload_ty = payload.ty();
+                            self.make_inferred_lambda_hinted(
+                                callback,
+                                &payload_ty,
+                                LambdaReturnHint::OptionPayload(Some(payload_ty.clone())),
+                            )
                         } else if name == "Option.Filter"
                             && matches!(&callback.kind, ExprKind::Lambda { .. })
                         {

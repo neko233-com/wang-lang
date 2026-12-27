@@ -45,7 +45,7 @@ fn lambda_maps_match_vm_native_and_wbc() {
         &["test", "main.wang", "--strict", "--native"],
     );
     assert!(native.status.success(), "{native:?}");
-    assert!(String::from_utf8_lossy(&native.stdout).contains("2 passed"));
+    assert!(String::from_utf8_lossy(&native.stdout).contains("3 passed"));
 
     let formatted = cli(&scratch.0, &["format", "--check", "main.wang"]);
     assert!(formatted.status.success(), "{formatted:?}");
@@ -65,6 +65,14 @@ fn lambda_map_rejections_keep_inference_boundary() {
         (
             "fn main() { let xs: List<int32> = [1]; let ys = xs.Map(() => 1); Io.Println(ys.Len()); }\n",
             "E_LAMBDA_CONTEXT",
+        ),
+        (
+            "fn main() { let o: Option<int32> = Option.Some(1); let n = Option.AndThen(o, () => Option.Some(2)); Io.Println(n); }\n",
+            "E_LAMBDA_CONTEXT",
+        ),
+        (
+            "fn main() { let r: Result<int32, int32> = Result.Ok(1); let n = Result.AndThen(r, v => Result.Error(\"bad\")); Io.Println(n); }\n",
+            "must preserve the input Error payload type",
         ),
     ];
     for (index, (source, expected)) in cases.into_iter().enumerate() {

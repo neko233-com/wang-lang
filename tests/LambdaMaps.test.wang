@@ -63,8 +63,41 @@ fn option_and_result_map_lambdas_transform_payloads() {
     AssertEq(Result.UnwrapOr(passthrough, "no"), "yes");
 }
 
+@Test
+fn option_and_result_chain_lambdas() {
+    let some: Option<int32> = Option.Some(4);
+    let next = Option.AndThen(some, v => Option.Some(v + 1));
+    Assert(Option.IsSome(next));
+    AssertEq(Option.UnwrapOr(next, 0), 5);
+    let dropped = Option.AndThen(some, v => Option.None());
+    Assert(Option.IsNone(dropped));
+    let absent: Option<int32> = Option.None();
+    Assert(Option.IsNone(Option.AndThen(absent, v => Option.Some(v + 1))));
+
+    let ok: Result<int32, int32> = Result.Ok(4);
+    let chained = Result.AndThen(ok, v => Result.Ok(v * 2));
+    Assert(Result.IsOk(chained));
+    AssertEq(Result.UnwrapOr(chained, 0), 8);
+    let err: Result<int32, int32> = Result.Error(7);
+    let recovered = Result.OrElse(err, e => Result.Ok(e + 1));
+    Assert(Result.IsOk(recovered));
+    AssertEq(Result.UnwrapOr(recovered, 0), 8);
+    let ok2: Result<int32, int32> = Result.Ok(4);
+    let kept = Result.OrElse(ok2, e => Result.Ok(e + 1));
+    AssertEq(Result.UnwrapOr(kept, 0), 4);
+    let fail: Result<int32, int32> = Result.Error(3);
+    let changed = Result.OrElse(fail, e => Result.Error(e * 2));
+    Assert(Result.IsErr(changed));
+    AssertEq(Result.ErrorOr(changed, 0), 6);
+    let fail2: Result<int32, int32> = Result.Error(3);
+    let passthrough = Result.AndThen(fail2, v => Result.Ok(v + 1));
+    Assert(Result.IsErr(passthrough));
+    AssertEq(Result.ErrorOr(passthrough, 0), 3);
+}
+
 fn main() {
     list_map_lambda_infers_scalar_bool_and_string_results();
     option_and_result_map_lambdas_transform_payloads();
+    option_and_result_chain_lambdas();
     Io.Println("lambda maps passed");
 }

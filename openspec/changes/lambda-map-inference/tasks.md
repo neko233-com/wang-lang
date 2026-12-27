@@ -1,4 +1,4 @@
 - [x] Add conservative lambda result-type inference and synthetic function creation.
-- [x] Wire `List`/`Array`/`ReadOnlyList.Map`, `Option.Map`, `Result.Map`/`Result.MapErr`.
+- [x] Wire `List`/`Array`/`ReadOnlyList.Map`, `Option.Map`/`Option.AndThen`, `Result.Map`/`MapErr`/`AndThen`/`OrElse` and constructor hints.
 - [x] Add `tests/LambdaMaps.test.wang` and `crates/wang-cli/tests/wbc_lambda_maps.rs` positive/rejection coverage.
 - [x] Sync language reference, diagnostic help, CHANGELOG, change-records and OpenSpec; run fast-check.
