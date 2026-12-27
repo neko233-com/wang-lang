@@ -472,6 +472,15 @@ fn is_integer_literal_expr(expr: &Expr) -> bool {
     }
 }
 
+// The checker may widen an operand at its use site. Its recorded operation
+// still computes in the original width, including any wrap before promotion.
+fn integer_widens(from: Integer, to: Integer) -> bool {
+    matches!(
+        (from, to),
+        (Integer::Signed(_), Integer::Signed(_)) | (Integer::Unsigned(_), Integer::Unsigned(_))
+    ) && from.bits() <= to.bits()
+}
+
 /// 为模块级全局初始化合成一个内部 WBC 方法体（无参数，返回 i64）。
 pub(crate) fn compile_global_inits(
     project: &CheckedProject,
@@ -2253,18 +2262,7 @@ impl Lower<'_> {
         if kind_same(have, want) {
             return Some(reg);
         }
-        let widening = match (have, want) {
-            (
-                Kind::Integer(Integer::Signed(from)),
-                Kind::Integer(Integer::Signed(to)),
-            ) => from.bits() <= to.bits(),
-            (
-                Kind::Integer(Integer::Unsigned(from)),
-                Kind::Integer(Integer::Unsigned(to)),
-            ) => from.bits() <= to.bits(),
-            _ => false,
-        };
-        if !widening {
+        if !integer_widens(have.integer()?, want.integer()?) {
             return None;
         }
         let dst = self.reg(want)?;
@@ -3437,11 +3435,18 @@ impl Lower<'_> {
                     }
                     return Some(dst);
                 }
-                Inputs::Constant(bits)
-                    if (op.integer.is_some() && op.integer == kind.integer())
-                        || (kind == Kind::Float(crate::types::FloatTy::F64)
-                            && op.float_result == Some(crate::types::FloatTy::F64)) =>
-                {
+                Inputs::Constant(bits) => {
+                    if let Some(width) = op.integer {
+                        // Folded bits are already normalized in the narrower
+                        // lane. A same-sign extension preserves their i64 value.
+                        if !integer_widens(width, kind.integer()?) || width.wrap(bits) != bits {
+                            return None;
+                        }
+                    } else if kind != Kind::Float(crate::types::FloatTy::F64)
+                        || op.float_result != Some(crate::types::FloatTy::F64)
+                    {
+                        return None;
+                    }
                     Op::Const(dst, bits)
                 }
                 Inputs::Cast(input) => {
@@ -3462,7 +3467,6 @@ impl Lower<'_> {
                     } else if kind == Kind::Float(crate::types::FloatTy::F64) {
                         if op.float_result != Some(crate::types::FloatTy::F64)
                             || ty != &crate::Type::Float(crate::types::FloatTy::F64)
-                            || is_literal
                             || !matches!(
                                 from_kind,
                                 Kind::Integer(
@@ -3497,12 +3501,12 @@ impl Lower<'_> {
                     // to `int` at the use site): perform the checked target cast
                     // first, then promote the result to the outer register kind.
                     let to = op.integer?;
-                    if matches!(&input.kind, ExprKind::Int(_) | ExprKind::WideInt(_)) {
-                        return None;
-                    }
-                    let integer_source = Integer::of(source_ty);
-                    let valid_integer_cast =
-                        integer_source.is_some_and(|from| from_kind == Kind::Integer(from));
+                    // Uncontextualized signed literals (including -1) have
+                    // a checked i64 carrier. Wide literals are checked u64.
+                    let valid_integer_cast = matches!(
+                        source_ty,
+                        Type::Int(_) | Type::UInt(_) | Type::LitInt(_)
+                    );
                     let valid_float_to_integer = matches!(
                         (from_kind, to),
                         (
@@ -3521,15 +3525,7 @@ impl Lower<'_> {
                     let target_kind = Kind::Integer(to);
                     let expression_integer = kind.integer()?;
                     let promote = expression_integer != to;
-                    if promote
-                        && !matches!(
-                            (target_kind, kind),
-                            (
-                                Kind::Integer(Integer::Signed(IntTy::I32)),
-                                Kind::Integer(Integer::Signed(IntTy::I64))
-                            )
-                        )
-                    {
+                    if promote && !integer_widens(to, expression_integer) {
                         return None;
                     }
                     let input_reg = self.expr(input)?;
@@ -3546,8 +3542,7 @@ impl Lower<'_> {
                         input: input_reg,
                     })?;
                     if promote {
-                        let converted = self.coerce_kind(cast_dst, kind)?;
-                        self.emit(Op::Copy(dst, converted))?;
+                        self.emit(Op::CastInteger { dst, input: cast_dst })?;
                     }
                     return Some(dst);
                 }

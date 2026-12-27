@@ -3062,6 +3062,7 @@ pub(crate) enum WbcFrameValue {
 pub(crate) struct WbcResumeFrame {
     pub(crate) pc: usize,
     pub(crate) target: u64,
+    pub(crate) random: crate::interp::GameRandom,
     pub(crate) regs: Vec<WbcFrameValue>,
     pub(crate) shared: Vec<crate::interp::SendValue>,
 }

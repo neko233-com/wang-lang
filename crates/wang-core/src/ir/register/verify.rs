@@ -1064,6 +1064,8 @@ impl Program {
                                 | Op::If { .. }
                                 | Op::Jump(_)
                                 | Op::Call { .. }
+                                | Op::CallMethod { .. }
+                                | Op::CallInterface { .. }
                                 | Op::Builtin { .. }
                                 | Op::FnRef { .. }
                                 | Op::GlobalGet { .. }

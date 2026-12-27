@@ -237,3 +237,15 @@ The optional Windows D3D12 Canvas probe MUST use real rows from the pinned Demo2
 - **WHEN** the actual staged Canvas emitter advances to ticks 8, 32 and 56 using its default validation configuration
 - **THEN** the live counts and hashes match the original Windows reference, and hidden D3D12 pixels obey the tint and initial position bounds
 - **AND** reproducing the first burst matches its previous rows and BGRA, while an empty overlay restores all background bytes
+
+### Requirement: VM-local game random stream
+
+The interpreter MUST use one per-VM xorshift64 stream (shifts 13, 7, 17) across source and WBC calls. Explicit seeds MUST be nonzero and used exactly. A worker MUST have its own stream and retain it across suspension.
+
+#### Scenario: Interleaved rooms
+- **WHEN** identically seeded VMs interleave source and WBC Random.Int, Random.Float, Math.Random and UUID calls
+- **THEN** their draws match the source reference independently, with the top 53 bits used for unit floats, two draws per UUID and no draw for a non-increasing integer interval
+
+#### Scenario: Candidate rejection
+- **WHEN** a WBC initializer draws and the candidate fails admission or initialization
+- **THEN** subsequent calls see the old stream and exports, while successful replacement commits its draws exactly once

@@ -587,6 +587,41 @@ pub struct OwnedWorkerShutdown {
     pub panicked: usize,
 }
 
+/// Copyable xorshift64 cursor for source and WBC execution. An unseeded
+/// standalone WBC host consults the clock only on its first draw.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct GameRandom(Option<std::num::NonZeroU64>);
+
+impl GameRandom {
+    pub(crate) fn seeded(seed: std::num::NonZeroU64) -> Self {
+        Self(Some(seed))
+    }
+
+    fn clock_seed() -> std::num::NonZeroU64 {
+        #[cfg(not(target_arch = "wasm32"))]
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0x9e3779b97f4a7c15);
+        #[cfg(target_arch = "wasm32")]
+        let seed = 0x9e3779b97f4a7c15u64;
+        std::num::NonZeroU64::new(seed | 1).expect("odd VM seed")
+    }
+
+    pub(crate) fn draw(&mut self) -> u64 {
+        let mut x = self.0.unwrap_or_else(Self::clock_seed).get();
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.0 = std::num::NonZeroU64::new(x);
+        x
+    }
+
+    pub(crate) fn unit(&mut self) -> f64 {
+        (self.draw() >> 11) as f64 / ((1u64 << 53) as f64)
+    }
+}
+
 pub struct Vm<H: Host> {
     project: Option<Arc<CheckedProject>>,
     host: H,
@@ -618,7 +653,6 @@ pub struct Vm<H: Host> {
     #[cfg(all(test, feature = "private-win64-managed-task-vm", target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
     managed_task_witness: Option<Vec<std::sync::Weak<crate::builtins::TaskSlot>>>,    #[cfg(not(target_arch = "wasm32"))]
     await_delivery: AwaitDelivery,
-    rng_state: u64,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fs_grants: Arc<crate::builtins::FsGrants>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -653,18 +687,11 @@ pub struct Vm<H: Host> {
 
 impl<H: Host> Vm<H> {
     pub fn new(host: H) -> Self {
-        #[cfg(not(target_arch = "wasm32"))]
-        let seed = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos() as u64)
-            .unwrap_or(0x9e3779b97f4a7c15);
-        #[cfg(target_arch = "wasm32")]
-        let seed = 0x9e3779b97f4a7c15u64;
-        Self::with_random_seed(host, std::num::NonZeroU64::new(seed | 1).expect("odd VM seed"))
+        Self::with_random_seed(host, GameRandom::clock_seed())
     }
 
     /// Start this VM's shared Random.Int, Random.Float and Math.Random
-    /// xorshift64 stream at an exact nonzero seed.
+    /// xorshift64 stream at an exact nonzero seed, including WBC exports.
     ///
     /// This does not seed worker VMs or control clocks, I/O, scheduling, or
     /// native programs. It is not a cryptographic random generator.
@@ -701,7 +728,6 @@ impl<H: Host> Vm<H> {
             managed_task_witness: None,
             #[cfg(not(target_arch = "wasm32"))]
             await_delivery: AwaitDelivery::Ordinary,
-            rng_state: seed.get(),
             #[cfg(not(target_arch = "wasm32"))]
             fs_grants: Arc::default(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -728,7 +754,7 @@ impl<H: Host> Vm<H> {
             net: NetRegistry::new(),
             allowed_modules: None,
             host_profile: None,
-            hybrid: crate::hybrid::vm::HybridRegistry::new(),
+            hybrid: crate::hybrid::vm::HybridRegistry::with_random_seed(seed),
         }
     }
 
@@ -1300,16 +1326,11 @@ impl<H: Host> Vm<H> {
     }
 
     pub(crate) fn random_u64(&mut self) -> u64 {
-        let mut x = self.rng_state;
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        self.rng_state = x;
-        x
+        self.hybrid.random.draw()
     }
 
     pub(crate) fn random_f64(&mut self) -> f64 {
-        (self.random_u64() >> 11) as f64 / ((1u64 << 53) as f64)
+        self.hybrid.random.unit()
     }
 
     /// Load a checked project. Hot globals keep their previous values when the
@@ -1552,7 +1573,7 @@ impl<H: Host> Vm<H> {
         };
         let old_project = self.project.replace(project.clone());
         let old_globals = std::mem::replace(&mut self.globals, globals);
-        let old_rng = self.rng_state;
+        let old_rng = self.hybrid.random;
         #[cfg(target_arch = "wasm32")]
         let old_coroutines = std::mem::take(&mut self.coroutines);
         let previous_phase = self.publication_phase;
@@ -1643,7 +1664,7 @@ impl<H: Host> Vm<H> {
             if let Some(previous) = old_policy {
                 self.allowed_modules = previous;
             }
-            self.rng_state = old_rng;
+            self.hybrid.random = old_rng;
             self.candidate_arenas = previous_candidate_arenas;
             self.publication_phase = previous_phase;
             #[cfg(target_arch = "wasm32")]

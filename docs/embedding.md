@@ -336,9 +336,13 @@ Windows 独立 C/DLL 复现：`cargo build --locked --offline -p wang-embed`，�
 
 ## Reproducible VM random stream
 
-Rust hosts can use `Vm::with_random_seed(host, NonZeroU64::new(seed).unwrap())` when a replay has a recorded nonzero seed. This sets the exact starting state for the current VM's shared `Random.Int`, `Random.Float` and `Math.Random` stream (xorshift64 shifts 13, 7, 17). The default constructor keeps its existing seed policy. `Random.Int(min, max)` still returns `min` without consuming a draw when `max <= min`.
+Rust hosts can use `Vm::with_random_seed(host, seed)` with a recorded `NonZeroU64`. For a standalone WBC registry, use `HybridRegistry::with_random_seed(seed)`. The VM uses one xorshift64 stream (shifts 13, 7, 17) across source calls and WBC exports. Each VM or standalone registry owns its stream, so drawing in one room cannot advance another room's sequence.
 
-The seed does not control host clock values, timers, worker VM random streams, native AOT, external I/O or scheduling. `Time.NowMs` continues to use the host clock. A failed preserving VM load restores the original stream even if its initializer drew from it; successful preserving loads continue from the current state, including any draws made by successful initializers.
+`Random.Int(min, max)` returns `min` without drawing when `max <= min`. Otherwise it consumes one draw. `Random.Float` and `Math.Random` both use the high 53 bits of the next draw. `Uuid.New` and `Uuid.V7` each consume two draws. Version 7 also reads wall time. Repeating a seed can repeat IDs. Keep game replays separate from production ID generation.
+
+A rejected source or WBC reload leaves the original stream intact. Successful loads commit initialization draws once. Ordinary calls consume draws even if they trap. Workers have independent streams and a suspended WBC worker keeps its own position on resume. The VM seed does not control timers, worker seeds, native AOT process seeding, external I/O or scheduling.
+
+As of 1.0.5, WBC results differ from the prior process-wide counters. Record a nonzero seed and replay the same call order to reproduce a session. Wang call signatures and the WBC container stay unchanged.
 
 ### Bounded scalar frame replay
 

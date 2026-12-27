@@ -1303,6 +1303,10 @@ error: `await` is only allowed inside an `async fn`
 
 设计参照：C# ETTask、Rust Future；目标是无 GC、可池化、零分配的异步模型，对后端热更友好。
 
+### 对局随机流与回放
+
+同一 VM 内的源码与 WBC 调用共享一条随机流，`Random.Int`、`Random.Float`、`Math.Random` 按调用顺序取值。不同实例相互独立。需要逐次复现时，由[嵌入宿主](embedding.md)传入相同的非零种子，并保持相同的调用顺序。生成 UUID 也会消耗随机数。独立 worker 有自己的随机流，原生进程使用进程播种，不能据此保证跨线程或原生进程的逐位重放。
+
 ## 14. 测试与任务运行器（基础）
 
 在 `@test` 函数前可加一个 `@platform("windows")`、`@platform("linux")` 或 `@platform("macos")`。不匹配宿主时，解释器报告 `skipped`，native 与 `@skip` 一样不生成该测试入口。文件仍参与检查；平台拼写错误、重复注解均为测试错误。`--strict` 仍要求至少一个用例实际执行。

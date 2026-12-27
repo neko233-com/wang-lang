@@ -1,0 +1,61 @@
+interface StepSource {
+    fn Advance() -> bool;
+}
+
+class StepCounter implements StepSource {
+    turns: int32;
+    fn Advance() -> bool {
+        self.turns += 1;
+        return self.turns < 4;
+    }
+}
+
+fn consume_steps(source: StepSource) -> int32 {
+    var count: int32 = 0;
+    while (source.Advance()) {
+        count += 1;
+    }
+    return count;
+}
+
+@Test
+fn method_guards_are_fresh_and_short_circuit() {
+    let counter = new StepCounter { turns: 0 };
+    while (counter.turns < 2 && counter.Advance()) {
+        continue;
+    }
+    AssertEq(counter.turns, 2);
+    AssertEq(consume_steps(counter), 1);
+    AssertEq(counter.turns, 4);
+    AssertEq(consume_steps(counter), 0);
+    AssertEq(counter.turns, 5);
+}
+
+@Test
+fn integer_literals_and_folded_subexpressions_keep_checked_widths() {
+    let high = 4294967295 as uint32;
+    let all = (-1) as uint64;
+    let wide = 18446744073709551615 as uint64;
+    AssertEq(high as int64, 4294967295);
+    AssertEq(all, wide);
+    AssertEq(257 as uint8, 1 as uint8);
+    AssertEq(255 as int8, -1 as int8);
+    let widened = (255 as int8) + (0 as int64);
+    AssertEq(widened, -1);
+    let unsigned = (257 as uint8) + (0 as uint64);
+    AssertEq(unsigned, 1 as uint64);
+    let wrapped = (0 as int64) + 2147483647 * 2;
+    AssertEq(wrapped, -2);
+    AssertEq(1099511627776 as float64, 1099511627776.0);
+    let mixed = (b"ab".Len() as int64) * 8 + 160 * 3;
+    AssertEq(mixed, 496);
+}
+
+@Test
+fn binary64_bits_preserve_signed_zero_and_normalize_nan() {
+    let negative_zero = 9223372036854775808 as uint64;
+    AssertEq(Math.Float64ToBits(Math.Float64FromBits(negative_zero)), negative_zero);
+    let signed_nan = 18442240474082181121 as uint64;
+    let canonical = 9221120237041090560 as uint64;
+    AssertEq(Math.Float64ToBits(Math.Float64FromBits(signed_nan)), canonical);
+}

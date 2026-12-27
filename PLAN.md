@@ -7,7 +7,7 @@
 1. **契约“已签收”是限定范围，不等于全语言完成。** 基础契约已完成的是受证子集；`wang capabilities` 中的 signed 不能外推到通用泛型、完整借用、通用异步、全部 AOT 内建或任意反射/动态入口。
 2. **原计划范围过宽。** 原生代码保护（D07）、大型工程打包（D08）、36 个外部库、BlackEngine/编辑器、OTel/网站/编辑器插件等不是语言语义必要项，移到独立产品/生态轨道，不阻塞语言核心。
 3. **Linux 链接口径已变更，必须更正。** `bd2822e5` 后：musl 目标与纯 glibc 程序保持 `-static`；glibc 目标在链接插件宿主（appended host）或程序引用 `wang_ptr_resolve` / `wang_ffi_resolve`（`dlopen` 路径）时改为动态链接，避免静态 glibc 再加载第二份 libc 导致 SIGSEGV。不能再写“Linux 永远 `-static`”。
-4. **目录数字需按现清单核对。** `libraries/libraries.json` 当前：内置包 34（目录标记 30 partial / 4 implemented），外部库 36（19 implemented / 17 partial）；旧计划写的“27 库”已过时。目录标记不是验收证据。
+4. **目录与验证分开记录。** 2026-12-27 内置包 34 项均为 implemented，逐包 VM / native / WBC 各 350 项通过，见[审计表](docs/builtin-package-audit.md)。外部库作为独立仓库验收。
 5. **最近已落地的新能力不在旧计划中：** 原生 trap 位置可移植（`7d7f4a07`）、有界桌面文件操作/深路径/并行 HTTP 包导入/`wang-fetch`/Zlib 与 JsonWire 数字处理（`2dc64018`）、Linux glibc dlopen 链接修正（`bd2822e5`）。工作树另有未提交的 manifest/锁校验改动，单独验收，不计入本页已完成。
 
 ## 1. P0 · 语言语义与运行时（必须闭合）
@@ -46,7 +46,8 @@
 
 ### 1.6 原生后端与标准库语义一致性
 
-- [ ] Cranelift AOT 与 VM 的剩余差异逐项清零或明确拒绝：闭包/泛型/异步/接口、反射与动态入口、`Math.Random` 等仍不支持的 builtin、日志完整能力、容器/视图边界。
+- [x] `Math.Random`、`Random.Int`、`Random.Float` 三后端区间语义与 VM/WBC 实例种子重放。原生进程仍独立播种，见[定向验证](openspec/changes/isolate-wbc-random-streams/tasks.md)。
+- [ ] Cranelift AOT 与 VM 的剩余差异逐项清零或明确拒绝，包括闭包、泛型、异步、接口、反射与动态入口、日志和容器视图边界。
 - [ ] 每个拒绝路径有稳定错误码/诊断，不静默退回 VM，不把 unsupported 算通过。
 - [ ] 完整运行 VM/native/WBC 对应严格套件并记录 unsupported 清单变化。
 
@@ -56,7 +57,7 @@
 
 - [x] 逐项核对 34 个内置包的真实实现与测试：`libraries.json` 34/34 `implemented`（无 `partial`），逐项源码/测试/文档与当前 VM/native 计数见 `docs/builtin-package-audit.md`（VM 4326 passed/1 skipped、native 4326 passed/0 unsupported，34 个直接测试逐包通过）；跨平台目标显式屏蔽或宿主桥接矩阵见 `docs/platform-capabilities.md`。
 - [ ] 关闭核心缺口：JSON/YAML 浮点精度/重复键/深度/往返，文件并发与 watch，异步 I/O 命名与真实行为边界，日志滚动/字段/刷新。
-- [ ] 每个内置包必须有 VM + native（及适用 WBC）证据；仅目录标记或部分冒烟不签收。
+- [x] 34 包清单指定的每个直接测试文件逐例执行 VM、native、WBC，见[审计表](docs/builtin-package-audit.md)及 `cargo test -p wang-core --test wbc_builtin_suites`。其他跨包回归单列。
 
 ### 2.2 包与依赖
 

@@ -15,37 +15,49 @@ are imported like any module but require **no `wang.toml` dependency**, and the
 same Wang source is used by the interpreter, native AOT, Wasm bundles, and
 `.wanglib` archives.
 
-| Package | Import | Source | Tests | Status |
-|---|---|---|---|---|
-| [soa](soa.md) | `import soa;` | `crates/wang-core/stdlib/Soa.wang` | `crates/wang-core/stdlib/tests/Soa.test.wang` | int32 columns, VM + native; Wasm not verified |
-| `bigint` | `import bigint;` | `crates/wang-core/stdlib/BigInt.wang` | `crates/wang-core/stdlib/tests/BigInt.test.wang` | partial (written, not run) |
-| `decimal` | `import decimal;` | `crates/wang-core/stdlib/Decimal.wang` | `crates/wang-core/stdlib/tests/Decimal.test.wang` | partial (written, not run) |
-| `yamlconfig` | `import yamlconfig;` | `crates/wang-core/stdlib/YamlConfig.wang` | `crates/wang-core/stdlib/tests/YamlConfig.test.wang` | partial (written, not run) |
-| `flags` | `import flags;` | `crates/wang-core/stdlib/Flags.wang` | `crates/wang-core/stdlib/tests/Flags.test.wang` | partial (written, not run) |
-| `heap` | `import heap;` | `crates/wang-core/stdlib/Heap.wang` | `crates/wang-core/stdlib/tests/Heap.test.wang` | partial (written, not run) |
-| `timer` | `import timer;` | `crates/wang-core/stdlib/Timer.wang` | `crates/wang-core/stdlib/tests/Timer.test.wang` | partial (written, not run) |
-| `csvstream` | `import csvstream;` | `crates/wang-core/stdlib/CsvStream.wang` | `crates/wang-core/stdlib/tests/CsvStream.test.wang` | partial (written, not run) |
-| `utf8` | `import utf8;` | `crates/wang-core/stdlib/Utf8.wang` | `crates/wang-core/stdlib/tests/Utf8.test.wang` | partial (written, not run) |
-| `uri` | `import uri;` | `crates/wang-core/stdlib/Uri.wang` | `crates/wang-core/stdlib/tests/Uri.test.wang` | partial (written, not run) |
-| `binary` | `import binary;` | `crates/wang-core/stdlib/Binary.wang` | `crates/wang-core/stdlib/tests/Binary.test.wang` | partial (extensions pending) |
-| `framing` | `import framing;` | `crates/wang-core/stdlib/Framing.wang` | `crates/wang-core/stdlib/tests/Framing.test.wang` | partial (written, not run) |
-| `baseenc` | `import baseenc;` | `crates/wang-core/stdlib/BaseEnc.wang` | `crates/wang-core/stdlib/tests/BaseEnc.test.wang` | partial (written, not run) |
-| `checksum` | `import checksum;` | `crates/wang-core/stdlib/Checksum.wang` | `crates/wang-core/stdlib/tests/Checksum.test.wang` | partial (written, not run) |
-| [png](png.md) | `import png;` | `crates/wang-core/stdlib/Png.wang` | `crates/wang-core/stdlib/tests/Png.test.wang` | RGBA8 export only; Windows x64 VM, archive and native verified |
-| [minstd](minstd.md) | `import minstd;` | `crates/wang-core/stdlib/MinStd.wang` | `crates/wang-core/stdlib/tests/MinStd.test.wang` | non-secure replay; Windows x64 VM, archive and native verified |
-| [hit2d](hit2d.md) | `import hit2d;` | `crates/wang-core/stdlib/Hit2D.wang` | `crates/wang-core/stdlib/tests/Hit2D.test.wang` | integer geometry; Windows x64 VM, archive and native verified |
-| [wav](wav.md) | `import wav;` | `crates/wang-core/stdlib/Wav.wang` | `crates/wang-core/stdlib/tests/Wav.test.wang` | PCM16 inspection and export; Windows x64 VM, archive and native verified |
-| `datetime` | `import datetime;` | `crates/wang-core/stdlib/DateTime.wang` | `crates/wang-core/stdlib/tests/DateTime.test.wang` | implemented |
-| `cron` | `import cron;` | `crates/wang-core/stdlib/Cron.wang` | `crates/wang-core/stdlib/tests/Cron.test.wang` | implemented |
-| `cli` | `import cli;` | `crates/wang-core/stdlib/Cli.wang` | `crates/wang-core/stdlib/tests/Cli.test.wang` | implemented |
-| `stopwatch` | `import stopwatch;` | `crates/wang-core/stdlib/Stopwatch.wang` | `crates/wang-core/stdlib/tests/Stopwatch.test.wang` | implemented |
-| `fs` | `import fs;` | `crates/wang-core/stdlib/Fs.wang` | `crates/wang-core/stdlib/tests/Fs.test.wang` | partial |
-| `io` | `import io;` | `crates/wang-core/stdlib/Io.wang` | `crates/wang-core/stdlib/tests/Io.test.wang` | partial |
-| `os` | `import os;` | `crates/wang-core/stdlib/Os.wang` | `crates/wang-core/stdlib/tests/Os.test.wang` | partial |
-| `sync` | `import sync;` | `crates/wang-core/stdlib/Sync.wang` | `crates/wang-core/stdlib/tests/Sync.test.wang` | partial |
-| `server` | `import server;` | `crates/wang-core/stdlib/Server.wang` | `crates/wang-core/stdlib/tests/Server.test.wang` | partial |
+The 34 built-in packages share the workspace version. All are marked `implemented` in
+[`libraries.json`](../libraries/libraries.json). The [package audit](builtin-package-audit.md)
+lists each source file and test suite. All 350 direct cases passed on each of the
+interpreter, native AOT and WBC on macOS arm64. For target restrictions and
+required host bridges, see [platform capabilities](platform-capabilities.md).
+Wasm is experimental. External packages have separate release checks.
 
-The built-in packages share the workspace version. Historical VM and Windows x64 Cranelift results cover older suites, not the new bigint, decimal, yamlconfig, flags, heap, timer, csvstream, utf8, uri, framing, baseenc and checksum packages, the changes to binary and server or the current candidate. In `libraries.json`, a false backend flag is not a passing result; it may indicate a pending check. Wasm is experimental. External libraries require independent verification.
+| Package | Import | Source | Tests |
+|---|---|---|---|
+| [baseenc](./baseenc.md) | `import baseenc;` | [BaseEnc.wang](../crates/wang-core/stdlib/BaseEnc.wang) | [BaseEnc.test.wang](../crates/wang-core/stdlib/tests/BaseEnc.test.wang) |
+| [jsonwire](./jsonwire.md) | `import jsonwire;` | [JsonWire.wang](../crates/wang-core/stdlib/JsonWire.wang) | [JsonWire.test.wang](../crates/wang-core/stdlib/tests/JsonWire.test.wang) |
+| [csvbytes](./csvbytes.md) | `import csvbytes;` | [CsvBytes.wang](../crates/wang-core/stdlib/CsvBytes.wang) | [CsvBytes.test.wang](../crates/wang-core/stdlib/tests/CsvBytes.test.wang) |
+| [png_compressed](./png-compressed.md) | `import png_compressed;` | [PngCompressed.wang](../crates/wang-core/stdlib/PngCompressed.wang) | [PngCompressed.test.wang](../crates/wang-core/stdlib/tests/PngCompressed.test.wang) |
+| [ticktrace](./ticktrace.md) | `import ticktrace;` | [TickTrace.wang](../crates/wang-core/stdlib/TickTrace.wang) | [TickTrace.test.wang](../crates/wang-core/stdlib/tests/TickTrace.test.wang) |
+| [zlib](./zlib.md) | `import zlib;` | [Zlib.wang](../crates/wang-core/stdlib/Zlib.wang) | [Zlib.test.wang](../crates/wang-core/stdlib/tests/Zlib.test.wang) |
+| [checksum](./checksum.md) | `import checksum;` | [Checksum.wang](../crates/wang-core/stdlib/Checksum.wang) | [Checksum.test.wang](../crates/wang-core/stdlib/tests/Checksum.test.wang) |
+| [utf8](./utf8.md) | `import utf8;` | [Utf8.wang](../crates/wang-core/stdlib/Utf8.wang) | [Utf8.test.wang](../crates/wang-core/stdlib/tests/Utf8.test.wang) |
+| [uri](./uri.md) | `import uri;` | [Uri.wang](../crates/wang-core/stdlib/Uri.wang) | [Uri.test.wang](../crates/wang-core/stdlib/tests/Uri.test.wang) |
+| [csvstream](./csvstream.md) | `import csvstream;` | [CsvStream.wang](../crates/wang-core/stdlib/CsvStream.wang) | [CsvStream.test.wang](../crates/wang-core/stdlib/tests/CsvStream.test.wang) |
+| [heap](./heap.md) | `import heap;` | [Heap.wang](../crates/wang-core/stdlib/Heap.wang) | [Heap.test.wang](../crates/wang-core/stdlib/tests/Heap.test.wang) |
+| [timer](./timer.md) | `import timer;` | [Timer.wang](../crates/wang-core/stdlib/Timer.wang) | [Timer.test.wang](../crates/wang-core/stdlib/tests/Timer.test.wang) |
+| [flags](./flags.md) | `import flags;` | [Flags.wang](../crates/wang-core/stdlib/Flags.wang) | [Flags.test.wang](../crates/wang-core/stdlib/tests/Flags.test.wang) |
+| [yamlconfig](./yamlconfig.md) | `import yamlconfig;` | [YamlConfig.wang](../crates/wang-core/stdlib/YamlConfig.wang) | [YamlConfig.test.wang](../crates/wang-core/stdlib/tests/YamlConfig.test.wang) |
+| [decimal](./decimal.md) | `import decimal;` | [Decimal.wang](../crates/wang-core/stdlib/Decimal.wang) | [Decimal.test.wang](../crates/wang-core/stdlib/tests/Decimal.test.wang) |
+| [bigint](./bigint.md) | `import bigint;` | [BigInt.wang](../crates/wang-core/stdlib/BigInt.wang) | [BigInt.test.wang](../crates/wang-core/stdlib/tests/BigInt.test.wang) |
+| [soa](./soa.md) | `import soa;` | [Soa.wang](../crates/wang-core/stdlib/Soa.wang) | [Soa.test.wang](../crates/wang-core/stdlib/tests/Soa.test.wang) |
+| [soa_float](./soa-float.md) | `import soa_float;` | [SoaFloat.wang](../crates/wang-core/stdlib/SoaFloat.wang) | [SoaFloat.test.wang](../crates/wang-core/stdlib/tests/SoaFloat.test.wang) |
+| [binary](./binary.md) | `import binary;` | [Binary.wang](../crates/wang-core/stdlib/Binary.wang) | [Binary.test.wang](../crates/wang-core/stdlib/tests/Binary.test.wang) |
+| [binary_float](./binary-float.md) | `import binary_float;` | [BinaryFloat.wang](../crates/wang-core/stdlib/BinaryFloat.wang) | [BinaryFloat.test.wang](../crates/wang-core/stdlib/tests/BinaryFloat.test.wang) |
+| [framing](./framing.md) | `import framing;` | [Framing.wang](../crates/wang-core/stdlib/Framing.wang) | [Framing.test.wang](../crates/wang-core/stdlib/tests/Framing.test.wang) |
+| [datetime](./datetime.md) | `import datetime;` | [DateTime.wang](../crates/wang-core/stdlib/DateTime.wang) | [DateTime.test.wang](../crates/wang-core/stdlib/tests/DateTime.test.wang) |
+| [cron](./cron.md) | `import cron;` | [Cron.wang](../crates/wang-core/stdlib/Cron.wang) | [Cron.test.wang](../crates/wang-core/stdlib/tests/Cron.test.wang) |
+| [cli](./cli.md) | `import cli;` | [Cli.wang](../crates/wang-core/stdlib/Cli.wang) | [Cli.test.wang](../crates/wang-core/stdlib/tests/Cli.test.wang) |
+| [stopwatch](./stopwatch.md) | `import stopwatch;` | [Stopwatch.wang](../crates/wang-core/stdlib/Stopwatch.wang) | [Stopwatch.test.wang](../crates/wang-core/stdlib/tests/Stopwatch.test.wang) |
+| [fs](./fs.md) | `import fs;` | [Fs.wang](../crates/wang-core/stdlib/Fs.wang) | [Fs.test.wang](../crates/wang-core/stdlib/tests/Fs.test.wang) |
+| [io](./io.md) | `import io;` | [Io.wang](../crates/wang-core/stdlib/Io.wang) | [Io.test.wang](../crates/wang-core/stdlib/tests/Io.test.wang) |
+| [os](./os.md) | `import os;` | [Os.wang](../crates/wang-core/stdlib/Os.wang) | [Os.test.wang](../crates/wang-core/stdlib/tests/Os.test.wang) |
+| [sync](./sync.md) | `import sync;` | [Sync.wang](../crates/wang-core/stdlib/Sync.wang) | [Sync.test.wang](../crates/wang-core/stdlib/tests/Sync.test.wang) |
+| [server](./server.md) | `import server;` | [Server.wang](../crates/wang-core/stdlib/Server.wang) | [Server.test.wang](../crates/wang-core/stdlib/tests/Server.test.wang) |
+| [png](./png.md) | `import png;` | [Png.wang](../crates/wang-core/stdlib/Png.wang) | [Png.test.wang](../crates/wang-core/stdlib/tests/Png.test.wang) |
+| [minstd](./minstd.md) | `import minstd;` | [MinStd.wang](../crates/wang-core/stdlib/MinStd.wang) | [MinStd.test.wang](../crates/wang-core/stdlib/tests/MinStd.test.wang) |
+| [hit2d](./hit2d.md) | `import hit2d;` | [Hit2D.wang](../crates/wang-core/stdlib/Hit2D.wang) | [Hit2D.test.wang](../crates/wang-core/stdlib/tests/Hit2D.test.wang) |
+| [wav](./wav.md) | `import wav;` | [Wav.wang](../crates/wang-core/stdlib/Wav.wang) | [Wav.test.wang](../crates/wang-core/stdlib/tests/Wav.test.wang) |
 
 ```wang
 import datetime;
@@ -60,9 +72,10 @@ fn main() {
 }
 ```
 
-The registry is `crates/wang-core/src/builtin_packages.rs`. For `import name;`, the project policy is checked against the declared package name before choosing the embedded source or a declared dependency. Use a quoted path for a local file. Explicit archive links resolve the bundled package source, not the current compiler's version.
-
-Details: [baseenc](./baseenc.md), [checksum](./checksum.md), [framing](./framing.md), [binary](./binary.md), [server](./server.md), [utf8](./utf8.md), [uri](./uri.md), [csvstream](./csvstream.md), [heap](./heap.md), [timer](./timer.md), [flags](./flags.md), [yamlconfig](./yamlconfig.md), [decimal](./decimal.md), [bigint](./bigint.md), [`datetime.md`](./datetime.md), [`cron.md`](./cron.md), [`cli.md`](./cli.md).
+The [registry](../crates/wang-core/src/builtin_packages.rs) maps package names to embedded Wang sources.
+For `import name;`, the project policy checks the declared package name before
+the loader selects the embedded source or a declared dependency. Use a quoted path
+for a local file. WBC archives carry the compiled bytecode for their dependencies.
 
 ## 2. External libraries
 

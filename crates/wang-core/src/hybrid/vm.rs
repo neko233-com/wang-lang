@@ -15,6 +15,7 @@ use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
+use crate::interp::GameRandom;
 use crate::hybrid::abi::{
     AbiError, AbiScalar, AbiType, FieldHandle, ImageId, MethodHandle, MethodImpl, MethodKey,
     MethodTable, TypeHandle, WY_ABI_VERSION,
@@ -921,6 +922,7 @@ fn serialize_wbc_regs(
     Some(WbcResumeFrame {
         pc: suspend.pc,
         target: suspend.target,
+        random: host.random,
         regs,
         shared,
     })
@@ -1235,16 +1237,6 @@ fn wbc_channel_to_bc(
             _ => return Err(VmError::Native("channel element is not bool".into())),
         },
     })
-}
-
-fn next_wbc_random_u64() -> u64 {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static SEED: AtomicU64 = AtomicU64::new(0x9E37_79B9_7F4A_7C15);
-    let mut x = SEED.fetch_add(0x9E37_79B9_7F4A_7C15, Ordering::Relaxed);
-    x ^= x >> 12;
-    x ^= x << 25;
-    x ^= x >> 27;
-    x.wrapping_mul(0x2545_F491_4F6C_DD1D)
 }
 
 fn check_memview(view: &crate::value::MemView) -> Result<(), VmError> {
@@ -2643,6 +2635,7 @@ pub type WbcReloadSlot = Arc<Mutex<Option<Vec<u8>>>>;
 
 pub struct HybridHost<'a> {
     handles: &'a mut HostHandleTable,
+    random: GameRandom,
     natives: Option<Arc<Mutex<HashMap<MethodHandle, RegisteredNative>>>>,
     symbols: Option<&'a LoadedSymbols>,
     /// 与主调用及同代 worker 共享的全局槽位状态。
@@ -2661,16 +2654,7 @@ impl<'a> HybridHost<'a> {
         natives: Option<Arc<Mutex<HashMap<MethodHandle, RegisteredNative>>>>,
         symbols: Option<&'a LoadedSymbols>,
     ) -> Self {
-        Self {
-            handles,
-            natives,
-            symbols,
-            globals: None,
-            host_args: None,
-            reload_slot: None,
-            net: None,
-            lib: None,
-        }
+        Self::new_with_globals(handles, natives, symbols, None, GameRandom::default())
     }
 
     pub(crate) fn with_lib(mut self, lib: &'a LoadedLib) -> Self {
@@ -2698,9 +2682,11 @@ impl<'a> HybridHost<'a> {
         natives: Option<Arc<Mutex<HashMap<MethodHandle, RegisteredNative>>>>,
         symbols: Option<&'a LoadedSymbols>,
         globals: Option<Arc<Mutex<GlobalStorage>>>,
+        random: GameRandom,
     ) -> Self {
         Self {
             handles,
+            random,
             natives,
             symbols,
             globals,
@@ -3149,7 +3135,7 @@ impl VmHost for HybridHost<'_> {
             let resume_method_codes = method_codes.clone();
             Some(Arc::new(move |frame| {
             use crate::hybrid::bytecode::WbcFrameValue;
-            let crate::hybrid::bytecode::WbcResumeFrame { pc, regs, shared, .. } = frame;
+            let crate::hybrid::bytecode::WbcResumeFrame { pc, regs, shared, random, .. } = frame;
             let mut handles = HostHandleTable::default();
             let mut shared_handles = Vec::with_capacity(shared.len());
             for value in shared {
@@ -3171,6 +3157,7 @@ impl VmHost for HybridHost<'_> {
                 resume_natives.clone(),
                 Some(&resume_symbols),
                 resume_globals.clone(),
+                random,
             )
             .with_host_args(resume_host_args.clone())
             .with_net(resume_net.clone());
@@ -3221,6 +3208,7 @@ impl VmHost for HybridHost<'_> {
                     natives.clone(),
                     Some(&symbols),
                     globals.clone(),
+                    GameRandom::default(),
                 )
                 .with_host_args(host_args.clone())
                 .with_net(net.clone());
@@ -3649,17 +3637,7 @@ impl VmHost for HybridHost<'_> {
                         }
                         Ok(BcValue::I64(i64::from(matches)))
                     }
-                    BUILTIN_MATH_RANDOM => {
-                        use std::sync::atomic::{AtomicU64, Ordering};
-                        static SEED: AtomicU64 = AtomicU64::new(0x9E37_79B9_7F4A_7C15);
-                        let mut x = SEED.fetch_add(0x9E37_79B9_7F4A_7C15, Ordering::Relaxed);
-                        x ^= x >> 12;
-                        x ^= x << 25;
-                        x ^= x >> 27;
-                        let r = x.wrapping_mul(0x2545_F491_4F6C_DD1D);
-                        let value = f64::from_bits(0x3FF0_0000_0000_0000 | (r >> 12)) - 1.0;
-                        Ok(BcValue::F64(value))
-                    }
+                    BUILTIN_MATH_RANDOM => Ok(BcValue::F64(self.random.unit())),
                     BUILTIN_TIME_NOW_MS => {
                         let ms = std::time::SystemTime::now()
                             .duration_since(std::time::UNIX_EPOCH)
@@ -4507,13 +4485,10 @@ impl VmHost for HybridHost<'_> {
                             return Ok(BcValue::I32(min));
                         }
                         let range = (i64::from(max) - i64::from(min)) as u64;
-                        let value = next_wbc_random_u64() % range;
-                        Ok(BcValue::I32(min.wrapping_add(value as i32)))
+                        let value = self.random.draw() % range;
+                        Ok(BcValue::I32((i64::from(min) + value as i64) as i32))
                     }
-                    BUILTIN_RANDOM_FLOAT => {
-                        let value = (next_wbc_random_u64() >> 11) as f64 / ((1u64 << 53) as f64);
-                        Ok(BcValue::F64(value))
-                    }
+                    BUILTIN_RANDOM_FLOAT => Ok(BcValue::F64(self.random.unit())),
                     BUILTIN_FS_READ_TO_STRING => {
                         let path = text_arg(handles, 0)?;
                         let text = std::fs::read_to_string(&path).map_err(|e| {
@@ -4593,7 +4568,7 @@ impl VmHost for HybridHost<'_> {
                     BUILTIN_UUID_NEW | BUILTIN_UUID_V7 => {
                         let mut bytes = [0u8; 16];
                         for chunk in bytes.chunks_mut(8) {
-                            chunk.copy_from_slice(&next_wbc_random_u64().to_le_bytes());
+                            chunk.copy_from_slice(&self.random.draw().to_le_bytes());
                         }
                         if id == BUILTIN_UUID_V7 {
                             let millis = std::time::SystemTime::now()
@@ -5159,11 +5134,15 @@ impl VmHost for HybridHost<'_> {
             id if (BUILTIN_FLOAT64_TO_BITS..=BUILTIN_FLOAT32_FROM_BITS).contains(&id) => {
                 match id {
                     BUILTIN_FLOAT64_TO_BITS => match args.first() {
-                        Some(BcValue::F64(v)) => Ok(BcValue::I64(v.to_bits() as i64)),
+                        Some(BcValue::F64(v)) => Ok(BcValue::I64(
+                            crate::ir::canonical_f64_bits(v.to_bits()) as i64,
+                        )),
                         _ => Err(VmError::Native("Float64ToBits expects float64".into())),
                     },
                     BUILTIN_FLOAT64_FROM_BITS => match args.first() {
-                        Some(BcValue::I64(v)) => Ok(BcValue::F64(f64::from_bits(*v as u64))),
+                        Some(BcValue::I64(v)) => Ok(BcValue::F64(f64::from_bits(
+                            crate::ir::canonical_f64_bits(*v as u64),
+                        ))),
                         _ => Err(VmError::Native("Float64FromBits expects uint64".into())),
                     },
                     BUILTIN_FLOAT32_TO_BITS => match args.first() {
@@ -7150,11 +7129,14 @@ struct PreparedLoad {
     lib: LoadedLib,
     generation: u32,
     storage: Arc<Mutex<GlobalStorage>>,
+    random: GameRandom,
 }
 
 /// 主 VM 持有的 hybrid 模块注册表。
 #[derive(Default)]
 pub struct HybridRegistry {
+    /// One cursor per VM, shared by its source interpreter and WBC exports.
+    pub(crate) random: GameRandom,
     table: MethodTable,
     libs: HashMap<u32, LoadedLib>,
     exports: HashMap<String, (u32, MethodHandle, ExportKind)>,
@@ -7181,6 +7163,14 @@ pub struct HybridRegistry {
 impl HybridRegistry {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Start the registry's WBC random stream at the exact replay seed.
+    pub fn with_random_seed(seed: std::num::NonZeroU64) -> Self {
+        Self {
+            random: GameRandom::seeded(seed),
+            ..Self::default()
+        }
     }
 
     pub fn set_host_args(&mut self, args: Vec<String>) {
@@ -7484,6 +7474,8 @@ impl HybridRegistry {
         // 初始化全局槽位（在提交方法表前执行；失败不污染当前代）。
         let generation = lib.generation();
         let storage = Arc::new(Mutex::new(GlobalStorage::from_entries(lib.globals())));
+        // Stage draws until admission, migration and method binding all succeed.
+        let mut random = self.random;
         if let Some(init) = lib.global_init() {
             let symbols = lib.symbols().clone();
             let mut host = HybridHost::new_with_globals(
@@ -7491,11 +7483,13 @@ impl HybridRegistry {
                 Some(self.natives.clone()),
                 Some(&symbols),
                 Some(Arc::clone(&storage)),
+                random,
             )
             .with_lib(&lib)
             .with_host_args(self.host_args.clone())
             .with_net(Some(self.net.clone()));
             lib.call_method(init, &[], &mut host)?;
+            random = host.random;
         }
         if preserve_hot {
             if let Some(old) = self.libs.get(&image_id).cloned() {
@@ -7519,6 +7513,7 @@ impl HybridRegistry {
             lib,
             generation,
             storage,
+            random,
         })
     }
 
@@ -7527,6 +7522,7 @@ impl HybridRegistry {
             lib,
             generation,
             storage,
+            random,
         } = prepared;
         let image_id = lib.image_id();
         let mut rebound = 0usize;
@@ -7580,6 +7576,7 @@ impl HybridRegistry {
         let method_count = lib.image.methods.len();
         self.globals.insert((image_id, generation), storage);
         self.libs.insert(image_id, lib);
+        self.random = random;
         Ok(LoadSummary {
             image_id,
             generation,
@@ -7698,12 +7695,15 @@ impl HybridRegistry {
                 Some(self.natives.clone()),
                 Some(&symbols),
                 storage,
+                self.random,
             )
             .with_lib(&lib)
             .with_reload_slot(Some(self.reload_slot.clone()))
             .with_host_args(self.host_args.clone())
             .with_net(Some(self.net.clone()));
-            lib.call_method(handle, args, &mut host)
+            let result = lib.call_method(handle, args, &mut host);
+            self.random = host.random;
+            result
         };
         self.exit_frame();
         result
@@ -7763,6 +7763,32 @@ pub fn add(a: int, b: int) -> int { return a + b; }\nfn main() { let _x = add(1,
             .find(|n| n.ends_with(".add"))
             .unwrap();
         (bytes, fib, add)
+    }
+
+    #[test]
+    fn random_stream_moves_with_a_suspended_worker() {
+        let mut handles = HostHandleTable::new();
+        let seed = std::num::NonZeroU64::new(2).unwrap();
+        let mut worker = HybridHost::new_with_globals(
+            &mut handles, None, None, None, GameRandom::seeded(seed),
+        );
+        assert_eq!(
+            worker.call_builtin(BUILTIN_RANDOM_INT, &[BcValue::I32(-7), BcValue::I32(41)]).unwrap(),
+            BcValue::I32(11)
+        );
+        let frame = serialize_wbc_regs(&mut worker, crate::hybrid::bytecode::WbcSuspend {
+            pc: 1,
+            target: 2,
+            regs: vec![],
+        }).unwrap();
+        let mut next_handles = HostHandleTable::new();
+        let mut resumed = HybridHost::new_with_globals(
+            &mut next_handles, None, None, None, frame.random,
+        );
+        assert_eq!(
+            resumed.call_builtin(BUILTIN_MATH_RANDOM, &[]).unwrap(),
+            BcValue::F64(f64::from_bits(0x3fc0_0041_060c_0014))
+        );
     }
 
     #[test]
@@ -9214,7 +9240,9 @@ pub fn launch() -> int {
             payload
         };
         let first_payload = payload("pub fn version() -> int { return 1; } fn main() {}");
-        let next_payload = payload("pub fn version() -> int { return 2; } fn main() {}");
+        let next_payload = payload(
+            "let roll: float64 = Random.Float(); pub fn version() -> int { return 2; } fn main() {}",
+        );
 
         let key = Ed25519KeyPair::from_seed_unchecked(&[73; 32]).unwrap();
         let public = key.public_key().as_ref().try_into().unwrap();
@@ -9233,7 +9261,9 @@ pub fn launch() -> int {
             pure_interpreter_only: false,
         };
 
-        let mut registry = HybridRegistry::new();
+        let seed = std::num::NonZeroU64::new(2).unwrap();
+        let mut registry = HybridRegistry::with_random_seed(seed);
+        let mut expected = GameRandom::seeded(seed);
         registry.load(&first_payload).unwrap();
         let version = registry
             .export_names()
@@ -9263,6 +9293,8 @@ pub fn launch() -> int {
             registry.call_export(&version, &[]).unwrap(),
             BcValue::I64(1)
         );
+
+        assert_eq!(registry.random.draw(), expected.draw(), "failed commit consumed a draw");
 
         // A payload that passes envelope/container decoding but fails load
         // preflight must not install or advance the rollback epoch.
@@ -9308,6 +9340,8 @@ pub fn launch() -> int {
             )
             .unwrap();
         assert_eq!(recording.load().unwrap(), 7);
+        expected.draw();
+        assert_eq!(registry.random.draw(), expected.draw(), "committed initializer");
         assert_eq!(
             registry.call_export(&version, &[]).unwrap(),
             BcValue::I64(2)

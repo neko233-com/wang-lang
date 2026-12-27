@@ -43,6 +43,9 @@
 
 ### 4.1 `1.0.5`（2026-12-26，补丁候选）
 
+- 2026-12-27 · WBC 随机状态从进程共享改为实例持有。种子 2 的首个抽样修复前为 VM 11、WBC 35。跨实例、跨挂起、拒绝签名提交及初始化回滚见[53 项定向验证](../openspec/changes/isolate-wbc-random-streams/tasks.md)。旧 WBC 随机序列改变，重放用 `Vm::with_random_seed` 或 `HybridRegistry::with_random_seed` 和相同调用次序。原生进程仅验证区间语义。未修改 WyABI 或 WBC 文件格式。
+- 2026-12-27 · [34 包审计](builtin-package-audit.md)修复显式整数转换、窄位折叠再提升、binary64 NaN 规范化和循环条件方法调用。无需修改 Wang 代码，未完整降低时仍拒绝构建。`cargo test -p wang-core --test wbc_builtin_suites -- --nocapture` 逐例执行，三后端各 350 项，额外 `WbcNumericGuards.test.wang` 3 项、`scalar_register_vm` 21 项、`ir::register::tests` 10 项通过。逐包门禁不替代整个目录的补充套件。
+
 - 2026-12-27 · [对局快照](../examples/MatchSnapshot.wang)。`cargo test -p wang-cli --test wbc_examples_corpus match_snapshot` 1/1，VM、WBC、无插件原生可执行程序输出逐字节相同。覆盖同分乱序、旧帧、重复 ID、非法分数、空输入及 16/17 人边界。仅使用本地输入。
 
 - 2026-12-27 · [带索引的序列循环](../openspec/changes/indexed-sequence-loops/verification.md)与编辑器。保留原区间和单变量语义，拒绝区间双绑定、同名和写入。修复 `$wang_for_iter_*` 无源码位置导致整份文档无法索引的问题，补齐泛型调用、循环和 lambda 形参的 UTF-16 引用。
