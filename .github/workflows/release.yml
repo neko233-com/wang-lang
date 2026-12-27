@@ -48,6 +48,88 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "resolved version: $version"
 
+  windows-sdk:
+    name: Verify protected Windows x64 SDK
+    needs: version
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.commit }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: protected-sdk-x64
+      - name: Verify and package protected Windows x64 Embed SDK
+        shell: pwsh
+        timeout-minutes: 20
+        env:
+          WANG_RELEASE_SOURCE: ${{ needs.version.outputs.commit }}
+          WANG_RELEASE_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $fixture = (New-Item -ItemType Directory "$env:RUNNER_TEMP/wang-signed-fixture").FullName
+          $env:WANG_EMBED_SIGNED_FIXTURE_DIR = $fixture
+          cargo test --locked -p wang-embed --features publisher-archives --test signed_update --target x86_64-pc-windows-msvc
+          $log = @(cargo rustc --color never --locked --release --lib -p wang-embed --features publisher-archives --target x86_64-pc-windows-msvc -- --print=native-static-libs 2>&1 | ForEach-Object { "$_" -replace '\x1b\[[0-9;]*m','' })
+          $note = $log | Select-String '^note: native-static-libs:\s+(.+)$' | Select-Object -Last 1
+          if (!$note) { $log | Select-Object -Last 32; throw 'Missing Rust static library dependencies' }
+          $libs = foreach ($token in ($note.Matches[0].Groups[1].Value.Trim() -split '\s+')) {
+            if ($token -match '^[-/]defaultlib:(msvcrt|libcmt)(?:\.lib)?$') { $Matches[1]+'.lib' }
+            elseif ($token -match '^[a-z0-9_]+\.lib$') { $token }
+            else { throw "Unknown static library requirement $([Convert]::ToHexString([Text.Encoding]::UTF8.GetBytes($token)))" }
+          }
+          Write-Host "MSVC library inputs: $($libs -join ' ')"
+          $build = (Resolve-Path 'target/x86_64-pc-windows-msvc/release').Path
+          $inputs = (New-Item -ItemType Directory "$env:RUNNER_TEMP/wang-embed-sdk-inputs").FullName
+          Copy-Item -LiteralPath 'examples/embed/wang_embed.h','LICENSE' -Destination $inputs
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1
+          if (!$vs) { throw 'MSVC x64 build tools are unavailable' }
+          Import-Module "$vs/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+          $vc = Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64'
+          & "$vc/dumpbin.exe" /nologo /exports "$build/wang_embed.dll"
+          # Bind the public DLL and import library to the exact exported names
+          # in the tagged header, independently of Cargo's output basename.
+          $header = Get-Content -LiteralPath "$inputs/wang_embed.h" -Raw
+          $source = [regex]::Replace($header,'/\*[\s\S]*?\*/|//[^\r\n]*',' ')
+          $exports = @([regex]::Matches($source,'\b(wang_embed_[a-z0-9_]+)\s*\(') | ForEach-Object { $_.Groups[1].Value })
+          if ($exports.Count -ne 31 -or @($exports | Sort-Object -Unique).Count -ne $exports.Count) { throw 'Unexpected signed ABI declaration set' }
+          $def = Join-Path $fixture 'wang_embed.def'
+          @('LIBRARY wang_embed.dll','EXPORTS') + $exports | Set-Content -LiteralPath $def -Encoding ascii
+          & "$vc/link.exe" /nologo /dll /machine:x64 /opt:ref /opt:icf /dynamicbase /nxcompat "/def:$def" "/out:$fixture/wang_embed.dll" "/implib:$fixture/wang_embed.dll.lib" "$build/wang_embed.lib" @libs
+          Copy-Item -LiteralPath "$fixture/wang_embed.dll","$fixture/wang_embed.dll.lib" -Destination $inputs
+          & "$vc/dumpbin.exe" /nologo /exports "$inputs/wang_embed.dll"
+          $test = Join-Path $inputs 'signed-abi.exe'
+          $state = (New-Item -ItemType Directory "$fixture/state").FullName
+          & "$vc/cl.exe" /nologo /std:c11 /TC /UNDEBUG /MD "/I$inputs" "/Fo$fixture/client.obj" "/Fe$test" crates/wang-embed/tests/signed_update_abi.c "$inputs/wang_embed.dll.lib"
+          $proof = & $test "$fixture/player-base.wanglib" "$fixture/player-candidate.signed-wbc" "$fixture/player-incompatible.signed-wbc" "$fixture/player-test.public" $state
+          if ($proof -cne 'wang-embed signed C ABI activated with a pinned Session') { throw 'Native signed ABI fixture failed' }
+          Write-Host $proof
+          Remove-Item -LiteralPath $test
+          $hashes = [ordered]@{}
+          foreach ($file in Get-ChildItem -LiteralPath $inputs -File | Sort-Object Name) {
+              $hashes[$file.Name] = (Get-FileHash -LiteralPath $file.FullName).Hash
+          }
+          $pins = "$env:RUNNER_TEMP/wang-embed-sdk-inputs.json"
+          [ordered]@{
+              format='wang-embed-sdk-inputs/1'; source=$env:WANG_RELEASE_SOURCE; version=$env:WANG_RELEASE_VERSION
+              target='x86_64-pc-windows-msvc'; abi_version=2; sha256=$hashes
+          } | ConvertTo-Json -Depth 4 -Compress | Set-Content -LiteralPath $pins -Encoding utf8NoBOM
+          pwsh -NoProfile -File scripts/package-windows-embed-sdk.ps1 -InputDir $inputs -ApprovedInputs $pins -ApprovedInputsSha256 (Get-FileHash -LiteralPath $pins).Hash -OutputDir (Get-Location).Path
+
+      - name: Upload protected native SDK candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: wang-${{ needs.version.outputs.version }}-windows-embed-sdk
+          path: wang-embed-sdk-*-x86_64-pc-windows-msvc.zip
+          if-no-files-found: error
+
   wasm-sdk:
     name: Build matching browser runtimes
     needs: version
@@ -299,66 +381,6 @@ jobs:
               throw 'unexpected native hello result'
           }
 
-      - name: Verify and package protected Windows x64 Embed SDK
-        if: matrix.target == 'x86_64-pc-windows-msvc'
-        shell: pwsh
-        timeout-minutes: 20
-        env:
-          WANG_RELEASE_SOURCE: ${{ needs.version.outputs.commit }}
-          WANG_RELEASE_VERSION: ${{ needs.version.outputs.version }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          $fixture = (New-Item -ItemType Directory "$env:RUNNER_TEMP/wang-signed-fixture").FullName
-          $env:WANG_EMBED_SIGNED_FIXTURE_DIR = $fixture
-          cargo test --locked -p wang-embed --features publisher-archives --test signed_update --target x86_64-pc-windows-msvc
-          $log = @(cargo rustc --locked --release --lib -p wang-embed --features publisher-archives --target x86_64-pc-windows-msvc -- --print=native-static-libs 2>&1 | ForEach-Object { "$_" })
-          $note = $log | Select-String 'native-static-libs: (.+)$' | Select-Object -Last 1
-          if (!$note) { $log | Select-Object -Last 32; throw 'Missing Rust static library dependencies' }
-          $libs = foreach ($token in $note.Matches[0].Groups[1].Value.Trim().Split(' ',[StringSplitOptions]::RemoveEmptyEntries)) {
-            if ($token -match '^[-/]defaultlib:([a-z0-9_]+)(?:\.lib)?$') { $Matches[1]+'.lib' }
-            elseif ($token -match '^[a-z0-9_]+\.lib$') { $token }
-            else { throw "Unknown static library requirement $token" }
-          }
-          $build = (Resolve-Path 'target/x86_64-pc-windows-msvc/release').Path
-          $inputs = (New-Item -ItemType Directory "$env:RUNNER_TEMP/wang-embed-sdk-inputs").FullName
-          Copy-Item -LiteralPath 'examples/embed/wang_embed.h','LICENSE' -Destination $inputs
-          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
-          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1
-          if (!$vs) { throw 'MSVC x64 build tools are unavailable' }
-          Import-Module "$vs/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
-          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
-          $vc = Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64'
-          & "$vc/dumpbin.exe" /nologo /exports "$build/wang_embed.dll"
-          # Bind the public DLL and import library to the exact exported names
-          # in the tagged header, independently of Cargo's output basename.
-          $header = Get-Content -LiteralPath "$inputs/wang_embed.h" -Raw
-          $source = [regex]::Replace($header,'/\*[\s\S]*?\*/|//[^\r\n]*',' ')
-          $exports = @([regex]::Matches($source,'\b(wang_embed_[a-z0-9_]+)\s*\(') | ForEach-Object { $_.Groups[1].Value })
-          if ($exports.Count -ne 31 -or @($exports | Sort-Object -Unique).Count -ne $exports.Count) { throw 'Unexpected signed ABI declaration set' }
-          $def = Join-Path $fixture 'wang_embed.def'
-          @('LIBRARY wang_embed.dll','EXPORTS') + $exports | Set-Content -LiteralPath $def -Encoding ascii
-          & "$vc/link.exe" /nologo /dll /machine:x64 /opt:ref /opt:icf /dynamicbase /nxcompat "/def:$def" "/out:$fixture/wang_embed.dll" "/implib:$fixture/wang_embed.dll.lib" "$build/wang_embed.lib" @libs
-          Copy-Item -LiteralPath "$fixture/wang_embed.dll","$fixture/wang_embed.dll.lib" -Destination $inputs
-          & "$vc/dumpbin.exe" /nologo /exports "$inputs/wang_embed.dll"
-          $test = Join-Path $inputs 'signed-abi.exe'
-          $state = (New-Item -ItemType Directory "$fixture/state").FullName
-          & "$vc/cl.exe" /nologo /std:c11 /TC /UNDEBUG /MD "/I$inputs" "/Fo$fixture/client.obj" "/Fe$test" crates/wang-embed/tests/signed_update_abi.c "$inputs/wang_embed.dll.lib"
-          $proof = & $test "$fixture/player-base.wanglib" "$fixture/player-candidate.signed-wbc" "$fixture/player-incompatible.signed-wbc" "$fixture/player-test.public" $state
-          if ($proof -cne 'wang-embed signed C ABI activated with a pinned Session') { throw 'Native signed ABI fixture failed' }
-          Write-Host $proof
-          Remove-Item -LiteralPath $test
-          $hashes = [ordered]@{}
-          foreach ($file in Get-ChildItem -LiteralPath $inputs -File | Sort-Object Name) {
-              $hashes[$file.Name] = (Get-FileHash -LiteralPath $file.FullName).Hash
-          }
-          $pins = "$env:RUNNER_TEMP/wang-embed-sdk-inputs.json"
-          [ordered]@{
-              format='wang-embed-sdk-inputs/1'; source=$env:WANG_RELEASE_SOURCE; version=$env:WANG_RELEASE_VERSION
-              target='x86_64-pc-windows-msvc'; abi_version=2; sha256=$hashes
-          } | ConvertTo-Json -Depth 4 -Compress | Set-Content -LiteralPath $pins -Encoding utf8NoBOM
-          pwsh -NoProfile -File scripts/package-windows-embed-sdk.ps1 -InputDir $inputs -ApprovedInputs $pins -ApprovedInputsSha256 (Get-FileHash -LiteralPath $pins).Hash -OutputDir (Get-Location).Path
-
       - name: Install WiX Toolset
         if: runner.os == 'Windows'
         shell: pwsh
@@ -505,7 +527,6 @@ jobs:
           path: |
             *.msi
             *.tar.gz
-            wang-embed-sdk-*-x86_64-pc-windows-msvc.zip
           retention-days: 30
           if-no-files-found: error
 
@@ -518,7 +539,7 @@ jobs:
 
   release:
     name: Draft GitHub Release
-    needs: [version, wasm-sdk, test, build, editors]
+    needs: [version, wasm-sdk, windows-sdk, test, build, editors]
     permissions:
       contents: write
     runs-on: ubuntu-latest
