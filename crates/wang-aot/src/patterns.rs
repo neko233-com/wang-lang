@@ -132,6 +132,10 @@ impl AotCompiler<'_> {
                 let payload = if ty == Type::Bool {
                     // The matched case has proved that the low byte is 0 or 1.
                     builder.ins().ireduce(types::I8, input)
+                } else if ty == Type::Float(wang_core::types::FloatTy::F32) {
+                    let low = builder.ins().ireduce(types::I32, input);
+                    let single = builder.ins().bitcast(types::F32, MemFlagsData::new(), low);
+                    builder.ins().fpromote(types::F64, single)
                 } else {
                     Self::normalize_number(builder, input, &ty)
                 };

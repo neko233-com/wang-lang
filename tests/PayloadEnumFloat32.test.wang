@@ -1,0 +1,52 @@
+// Named payload enum float32 lane: exact binary32 bits roundtrip.
+enum FloatBox {
+    Empty(),
+    Value(float32),
+}
+
+fn bits_of(value: float32) -> uint32 {
+    return match (FloatBox.Value(value)) {
+        FloatBox.Value(x) => Math.Float32ToBits(x),
+        _ => 1,
+    };
+}
+
+fn from_bits(bits: uint32) -> float32 {
+    let value = Math.Float32FromBits(bits);
+    return match (FloatBox.Value(value)) {
+        FloatBox.Value(x) => x,
+        _ => 0.0,
+    };
+}
+
+fn empty_matches() -> bool {
+    let empty = FloatBox.Empty();
+    return match (empty) {
+        FloatBox.Empty() => true,
+        _ => false,
+    };
+}
+
+fn check_float32_payload() {
+    AssertEq(bits_of(0.0), 0);
+    AssertEq(bits_of(-0.0), 2147483648);
+    AssertEq(bits_of(1.5), 1069547520);
+    AssertEq(from_bits(0), 0.0);
+    AssertEq(Math.Float32ToBits(from_bits(2147483648)), 2147483648);
+    AssertEq(Math.Float32ToBits(from_bits(1069547520)), 1069547520);
+    AssertEq(Math.Float32ToBits(from_bits(1)), 1);
+    AssertEq(Math.Float32ToBits(from_bits(2139095040)), 2139095040);
+    AssertEq(Math.Float32ToBits(from_bits(2139095039)), 2139095039);
+    AssertEq(Math.Float32ToBits(from_bits(2139099700)), 2143289344);
+    Assert(empty_matches());
+}
+
+@Test
+fn float32_payload_preserves_exact_bits() {
+    check_float32_payload();
+}
+
+fn main() {
+    check_float32_payload();
+    Io.Println("float32 payload enum passed");
+}

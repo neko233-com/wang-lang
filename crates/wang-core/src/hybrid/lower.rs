@@ -19,6 +19,7 @@ use crate::hybrid::bytecode::{
     BUILTIN_RECORD_GET_F64, BUILTIN_RECORD_GET_I32, BUILTIN_RECORD_GET_I64,
     BUILTIN_RECORD_GET_REF, BUILTIN_RECORD_SET_F64, BUILTIN_RECORD_SET_I32,
     BUILTIN_RECORD_SET_I64, BUILTIN_RECORD_SET_REF, BUILTIN_REF_EQUALS,
+    BUILTIN_FLOAT32_FROM_BITS, BUILTIN_FLOAT32_TO_BITS,
 };
 use crate::ir::{
     Integer, IntegerShiftOp, ScalarRegisterGraph, ScalarRegisterKind, ScalarRegisterOp,
@@ -265,7 +266,14 @@ pub fn lower_scalar_graph_mapped(
     });
     let range_tmp = kinds.len() + scratch_total;
     let payload_tmp = range_tmp + usize::from(has_range);
-    let total_regs = payload_tmp + if has_payload || has_narrow || has_shift { 4 } else { 0 };
+    let total_regs = payload_tmp
+        + if has_payload {
+            5
+        } else if has_narrow || has_shift {
+            4
+        } else {
+            0
+        };
     if total_regs > MAX_REGS {
         return Err(LowerError::TooManyRegisters(total_regs));
     }
@@ -650,6 +658,41 @@ pub fn lower_scalar_graph_mapped(
                             0,
                         );
                     }
+                    RegType::F64 => {
+                        let raw_reg = (payload_tmp + 4) as u8;
+                        emit(
+                            &mut code,
+                            Op::CallBuiltin,
+                            raw_reg,
+                            input.index() as u8,
+                            1,
+                            BUILTIN_FLOAT32_TO_BITS,
+                        );
+                        emit(
+                            &mut code,
+                            Op::WidenI32ToI64,
+                            value_reg,
+                            raw_reg,
+                            0,
+                            0,
+                        );
+                        emit(
+                            &mut code,
+                            Op::AndI64,
+                            value_reg,
+                            value_reg,
+                            mask_reg,
+                            0,
+                        );
+                        emit(
+                            &mut code,
+                            Op::OrI64,
+                            dst.index() as u8,
+                            value_reg,
+                            tag_reg,
+                            0,
+                        );
+                    }
                     _ => return Err(LowerError::UnsupportedOp("payload pack input")),
                 }
             }
@@ -727,6 +770,33 @@ pub fn lower_scalar_graph_mapped(
                             dst.index() as u8,
                             kinds[dst.index()],
                             payload_tmp as u8,
+                        );
+                    }
+                    RegType::F64 => {
+                        let raw_reg = (payload_tmp + 4) as u8;
+                        emit(
+                            &mut code,
+                            Op::AndI64,
+                            masked_reg,
+                            input.index() as u8,
+                            mask_reg,
+                            0,
+                        );
+                        emit(
+                            &mut code,
+                            Op::TruncI64ToI32,
+                            raw_reg,
+                            masked_reg,
+                            0,
+                            0,
+                        );
+                        emit(
+                            &mut code,
+                            Op::CallBuiltin,
+                            dst.index() as u8,
+                            raw_reg,
+                            1,
+                            BUILTIN_FLOAT32_FROM_BITS,
                         );
                     }
                     _ => return Err(LowerError::UnsupportedOp("payload extract output")),

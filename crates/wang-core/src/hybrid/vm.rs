@@ -5121,14 +5121,15 @@ impl VmHost for HybridHost<'_> {
                     },
                     BUILTIN_FLOAT32_TO_BITS => match args.first() {
                         Some(BcValue::F64(v)) => {
-                            Ok(BcValue::I32((*v as f32).to_bits() as i32))
+                            let bits = crate::builtins::numeric_f32_bits(*v);
+                            Ok(BcValue::I32(bits as i32))
                         }
                         _ => Err(VmError::Native("Float32ToBits expects float32".into())),
                     },
                     BUILTIN_FLOAT32_FROM_BITS => match args.first() {
-                        Some(BcValue::I32(v)) => {
-                            Ok(BcValue::F64(f64::from(f32::from_bits(*v as u32))))
-                        }
+                        Some(BcValue::I32(v)) => Ok(BcValue::F64(
+                            crate::builtins::numeric_f32_value(*v as u32),
+                        )),
                         _ => Err(VmError::Native("Float32FromBits expects uint32".into())),
                     },
                     _ => unreachable!(),

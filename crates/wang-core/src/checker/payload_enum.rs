@@ -16,6 +16,7 @@ fn payload_lane(signature: Option<&EnumCaseSignature>) -> Option<PayloadLane> {
             "uint8" => Some(PayloadLane::UInt8),
             "uint16" => Some(PayloadLane::UInt16),
             "uint32" => Some(PayloadLane::UInt32),
+            "float32" => Some(PayloadLane::Float32),
             _ => None,
         },
         _ => None,
@@ -102,7 +103,7 @@ impl Checker {
                 Some(PayloadLane::Unit) => {}
                 Some(_) => has_value = true,
                 None => self.error_code(module, variant.span, "E_PAYLOAD_ENUM_DECL",
-                    "use explicit Case(), Case(bool), Case(int8|int16|int32) or Case(uint8|uint16|uint32); other payload types and integral enum values are unsupported here"),
+                    "use explicit Case(), Case(bool), Case(float32), Case(int8|int16|int32) or Case(uint8|uint16|uint32); other payload types and integral enum values are unsupported here"),
             }
         }
         if !has_value {
@@ -110,7 +111,7 @@ impl Checker {
                 module,
                 decl.span,
                 "E_PAYLOAD_ENUM_DECL",
-                "a named value enum needs a bool, int8/16/32 or uint8/16/32 payload case",
+                "a named value enum needs a bool, float32, int8/16/32 or uint8/16/32 payload case",
             );
         }
     }

@@ -78,7 +78,7 @@ fn constructors_require_exact_typed_values_and_checked_literal_ranges() {
 fn new_lanes_do_not_relax_declarations_nominal_matching_or_unguarded_coverage() {
     for decl in [
         "enum Wider { Pending(), Sample(uint64) }",
-        "enum Floating { Pending(), Sample(float32) }",
+        "enum WideFloat { Pending(), Sample(float64) }",
         "enum Textual { Pending(), Sample(string) }",
         "enum Nested { Pending(), Sample(Option<bool>) }",
         "enum Mixed { Pending = 2, Sample(bool) }",

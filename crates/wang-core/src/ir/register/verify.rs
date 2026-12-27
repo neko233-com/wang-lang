@@ -760,6 +760,7 @@ fn bit(reg: Reg) -> Mask {
 fn payload_lane_bits(kind: Kind) -> Option<u32> {
     match kind {
         Kind::Bool => Some(1),
+        Kind::Float(crate::types::FloatTy::F32) => Some(32),
         Kind::Integer(Integer::Signed(IntTy::I8 | IntTy::I16 | IntTy::I32))
         | Kind::Integer(Integer::Unsigned(crate::types::UIntTy::U8 | crate::types::UIntTy::U16 | crate::types::UIntTy::U32)) => {
             Some(kind.integer()?.bits())

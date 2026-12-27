@@ -347,7 +347,7 @@ fn main() {
 
 同一枚举可用 `==` / `!=` 比较；不同枚举即使值相同也不能直接比较、赋值，不能直接传整数代替枚举。全局枚举变量必须初始化。上例预期输出 `true` 与 `2`，显示的是整数而非名称。热更保留标量枚举时，原类型、成员名和值必须一致，否则回滚。带数据的变体、模式穷尽检查和跨 FFI 传递不在此范围。
 
-**命名载荷枚举。** 用括号声明无载荷变体，或带单个 `bool`、`int8`/`int16`/`int32`、`uint8`/`uint16`/`uint32` 标量的变体：
+**命名载荷枚举。** 用括号声明无载荷变体，或带单个 `bool`、`float32`、`int8`/`int16`/`int32`、`uint8`/`uint16`/`uint32` 标量的变体：
 
 ```wang
 enum EnumMotion { Idle(), Move(int32) }
@@ -360,7 +360,7 @@ fn distance(value: EnumMotion) -> int32 {
 }
 ```
 
-用 `EnumMotion.Idle()`、`EnumMotion.Move(4)` 构造；`EnumMotion.Move(0)` 与无载荷的 `Idle()` 是不同变体。每个声明可有 2–16 个变体，至少一个无载荷、一个恰好含受支持的标量载荷；不能与整数枚举的 `= 值` 声明混写。只能传入准确类型，整数文字也必须适合声明的位宽（如 `int8` 接受 `-128..127`、`uint8` 接受 `0..255`）；`false` 不等于无载荷，`uint32` 可保存 `4294967295`。64 位整数、浮点和字符串载荷仍不支持。匹配时先检查变体，再把载荷绑定为其准确类型或用 `_` 忽略。见[类型化载荷实机证据](../openspec/changes/type-named-enum-bool-uint32-payloads/verification.md)。守卫为真才会选中分支，带守卫的分支不计入穷尽覆盖；分支类型必须满足原有匹配约束。
+用 `EnumMotion.Idle()`、`EnumMotion.Move(4)` 构造；`EnumMotion.Move(0)` 与无载荷的 `Idle()` 是不同变体。每个声明可有 2–16 个变体，至少一个无载荷、一个恰好含受支持的标量载荷；不能与整数枚举的 `= 值` 声明混写。只能传入准确类型，整数文字也必须适合声明的位宽（如 `int8` 接受 `-128..127`、`uint8` 接受 `0..255`）；`false` 不等于无载荷，`uint32` 可保存 `4294967295`。`float32` 载荷保留精确 binary32 位型（含 ±0、次正规、无穷和规范 NaN），匹配绑定类型为 `float32`。64 位整数、`float64` 和字符串载荷仍不支持。匹配时先检查变体，再把载荷绑定为其准确类型或用 `_` 忽略。见[类型化载荷实机证据](../openspec/changes/type-named-enum-bool-uint32-payloads/verification.md)。守卫为真才会选中分支，带守卫的分支不计入穷尽覆盖；分支类型必须满足原有匹配约束。
 
 普通同步自由函数可以用局部变量持有枚举。源码可见的顶层同步自由函数也可通过项目内的直接文件导入按值传递命名载荷枚举，其他值槽仅支持布尔值或数字标量。返回标量或无返回值时，参数最多可用两种不同的命名载荷枚举；返回载荷枚举时，整条签名仍只允许一种。调用方和定义函数的模块都必须直接看到签名中每种枚举的声明；即使调用只返回该枚举，也不会隐式转导类型。例如在 `physics.wang` 中声明 `pub fn step(s: model.EnumMotion, delta: int32) -> model.EnumMotion` 后，另一个文件须直接导入 `physics.wang` 和声明 `EnumMotion` 的文件，才可调用 `physics.step(...)`。源码可见不等于宿主或 FFI 导出；函数值、任务及带注解的这类签名仍不支持。见[跨文件调用实机证据](../openspec/changes/call-source-public-payload-enums/verification.md)。
 

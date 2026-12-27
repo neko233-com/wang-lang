@@ -211,7 +211,8 @@ impl Checker {
                 | PayloadLane::Int32
                 | PayloadLane::UInt8
                 | PayloadLane::UInt16
-                | PayloadLane::UInt32 => {
+                | PayloadLane::UInt32
+                | PayloadLane::Float32 => {
                     let lane = ready_lane;
                     let [arg] = args.as_slice() else {
                         return invalid(self, expression.span,

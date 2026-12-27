@@ -154,7 +154,7 @@ fn narrow_payload_enum_widths_check_ranges_and_reject_other_payloads() {
         "enum E { Empty(), A(uint16) } fn main() { let v = E.A(65536); }",
         "enum E { Empty(), A(int64) } fn main() {}",
         "enum E { Empty(), A(uint64) } fn main() {}",
-        "enum E { Empty(), A(float32) } fn main() {}",
+        "enum E { Empty(), A(float64) } fn main() {}",
         "enum E { Empty(), A(string) } fn main() {}",
     ] {
         let diagnostics = build_sources("main.wang", &[("main.wang".into(), invalid.into())])
@@ -164,4 +164,19 @@ fn narrow_payload_enum_widths_check_ranges_and_reject_other_payloads() {
             || d.code.as_deref() == Some("E_PAYLOAD_ENUM_CASE")
             || d.message.contains("does not fit")), "{invalid}: {diagnostics:?}");
     }
+}
+
+
+#[test]
+fn float32_payload_enum_roundtrips_bits_across_vm_and_wbc_contract() {
+    let source = include_str!("../../../tests/PayloadEnumFloat32.test.wang");
+    let project = build_sources(
+        "main.wang",
+        &[("main.wang".into(), source.into())],
+    )
+    .unwrap();
+    let mut vm = Vm::new(BufferHost::new());
+    vm.load(project, false).unwrap();
+    assert_eq!(vm.run().unwrap(), 0);
+    assert_eq!(vm.host().out, "float32 payload enum passed\n");
 }

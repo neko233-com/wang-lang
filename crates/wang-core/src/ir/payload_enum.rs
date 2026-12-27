@@ -16,6 +16,7 @@ pub enum PayloadLane {
     UInt8,
     UInt16,
     UInt32,
+    Float32,
 }
 
 impl PayloadLane {
@@ -29,15 +30,22 @@ impl PayloadLane {
             Self::UInt8 => Some(SumPayload::Unsigned(SumWidth::W8)),
             Self::UInt16 => Some(SumPayload::Unsigned(SumWidth::W16)),
             Self::UInt32 => Some(SumPayload::Unsigned(SumWidth::W32)),
+            Self::Float32 => None,
         }
     }
 
     pub fn ty(self) -> Option<Type> {
-        self.scalar().map(SumPayload::ty)
+        match self {
+            Self::Float32 => Some(Type::Float(crate::types::FloatTy::F32)),
+            other => other.scalar().map(SumPayload::ty),
+        }
     }
 
     pub fn mask(self) -> u64 {
-        self.scalar().map_or(0, SumPayload::mask)
+        match self {
+            Self::Float32 => 0xffff_ffff,
+            other => other.scalar().map_or(0, SumPayload::mask),
+        }
     }
 }
 
@@ -106,6 +114,7 @@ impl PayloadCase {
             (PayloadLane::UInt8, Some(Value::UInt(value))) => u64::from(u8::try_from(value).ok()?),
             (PayloadLane::UInt16, Some(Value::UInt(value))) => u64::from(u16::try_from(value).ok()?),
             (PayloadLane::UInt32, Some(Value::UInt(value))) => u64::from(u32::try_from(value).ok()?),
+            (PayloadLane::Float32, Some(Value::Float(value))) => u64::from((value as f32).to_bits()),
             _ => return None,
         };
         Some(Value::PayloadEnum(
@@ -134,6 +143,7 @@ impl PayloadCase {
             PayloadLane::Int16 => Value::Int(i64::from(bits as u16 as i16)),
             PayloadLane::Int32 => Value::Int(i64::from(bits as u32 as i32)),
             PayloadLane::UInt8 | PayloadLane::UInt16 | PayloadLane::UInt32 => Value::UInt(bits),
+            PayloadLane::Float32 => Value::Float(f64::from(f32::from_bits(bits as u32))),
         })
     }
 }

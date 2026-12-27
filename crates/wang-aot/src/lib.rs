@@ -5258,17 +5258,24 @@ impl<'a> AotCompiler<'a> {
                             return Err("invalid checked named enum payload type".into());
                         }
                         let value = self.expr(builder, state, arg)?;
-                        let wide = match (ty == Type::Bool, builder.func.dfg.value_type(value)) {
-                            (true, types::I8) => builder.ins().uextend(types::I64, value),
-                            (true, types::I64) => {
-                                // An already checked Bool may be returned by the runtime in a word.
-                                // Normalize before applying the case mask; do not use its low bit
-                                // as a predicate or extend the set of admitted payload types.
-                                let flag = builder.ins().icmp_imm_s(IntCC::NotEqual, value, 0);
-                                builder.ins().uextend(types::I64, flag)
+                        let single = ty == Type::Float(wang_core::types::FloatTy::F32);
+                        let wide = if single {
+                            let narrowed = builder.ins().fdemote(types::F32, value);
+                            let bits = builder.ins().bitcast(types::I32, MemFlagsData::new(), narrowed);
+                            builder.ins().uextend(types::I64, bits)
+                        } else {
+                            match (ty == Type::Bool, builder.func.dfg.value_type(value)) {
+                                (true, types::I8) => builder.ins().uextend(types::I64, value),
+                                (true, types::I64) => {
+                                    // An already checked Bool may be returned by the runtime in a word.
+                                    // Normalize before applying the case mask; do not use its low bit
+                                    // as a predicate or extend the set of admitted payload types.
+                                    let flag = builder.ins().icmp_imm_s(IntCC::NotEqual, value, 0);
+                                    builder.ins().uextend(types::I64, flag)
+                                }
+                                (false, types::I64) => value,
+                                _ => return Err("invalid checked named enum payload register".into()),
                             }
-                            (false, types::I64) => value,
-                            _ => return Err("invalid checked named enum payload register".into()),
                         };
                         let lane = builder.ins().band_imm_u(wide, case.lane().mask() as i64);
                         Ok(builder.ins().bor(tag, lane))

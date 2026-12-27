@@ -1,0 +1,4 @@
+- [x] Add Float32 payload lane and checker support.
+- [x] Add scalar IR verifier + WBC lowering with dedicated temp and NaN bit canonicalization.
+- [x] Add Cranelift AOT constructor and pattern binding lowering.
+- [x] Add exact-bit fixture and VM/native/WBC tests; sync docs/changelog.
