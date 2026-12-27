@@ -107,7 +107,7 @@ jobs:
           & "$vc/dumpbin.exe" /nologo /exports "$inputs/wang_embed.dll"
           $test = Join-Path $inputs 'signed-abi.exe'
           $state = (New-Item -ItemType Directory "$fixture/state").FullName
-          & "$vc/cl.exe" /nologo /std:c11 /TC /UNDEBUG /MD "/I$inputs" "/Fo$fixture/client.obj" "/Fe$test" crates/wang-embed/tests/signed_update_abi.c "$inputs/wang_embed.dll.lib"
+          & "$vc/cl.exe" /nologo /std:c11 /UNDEBUG /MD "/I$inputs" "/Fo$fixture/client.obj" "/Fe$test" crates/wang-embed/tests/signed_update_abi.c /link "$inputs/wang_embed.dll.lib"
           $proof = & $test "$fixture/player-base.wanglib" "$fixture/player-candidate.signed-wbc" "$fixture/player-incompatible.signed-wbc" "$fixture/player-test.public" $state
           if ($proof -cne 'wang-embed signed C ABI activated with a pinned Session') { throw 'Native signed ABI fixture failed' }
           Write-Host $proof
