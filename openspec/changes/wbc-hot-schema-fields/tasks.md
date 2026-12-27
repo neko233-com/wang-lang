@@ -1,0 +1,5 @@
+- [x] Carry `schema_identities` on `LoadedLib`.
+- [x] Validate schema evolution and reject incompatible candidates before init.
+- [x] Migrate hot schema class instances by durable field IDs, aliases and defaults.
+- [x] Roll back host handles on failed candidate loads.
+- [x] Add positive/boundary/rejection reload tests and sync docs.

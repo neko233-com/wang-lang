@@ -1535,6 +1535,8 @@ pub struct LoadedLib {
     globals: Vec<GlobalEntry>,
     /// 全局初始化方法句柄。
     global_init: Option<MethodHandle>,
+    /// 显式 @WangSchema/@WangRecord 持久身份（来自 section 13；无 stable_id 时为空）。
+    schema_identities: Vec<crate::hybrid::container::WbcSchemaIdentity>,
     /// 可选首发包 native slab（热更准入拒绝携带 slab 的包）。
     native_slab: Option<NativeSlab>,
     /// 方法级 native/WBC 回退表。
@@ -1920,6 +1922,7 @@ impl LoadedLib {
         fallback
             .validate(mode, lib.native_slab.as_ref())
             .map_err(VmModuleError::Slab)?;
+        let schema_identities = lib.schema_identities.clone();
         Ok(Self {
             target: lib.target,
             image: lib.image,
@@ -1930,6 +1933,7 @@ impl LoadedLib {
             program: lib.program,
             globals,
             global_init,
+            schema_identities,
             native_slab: lib.native_slab,
             fallback,
             exports,
@@ -1942,6 +1946,10 @@ impl LoadedLib {
 
     pub fn globals(&self) -> &[GlobalEntry] {
         &self.globals
+    }
+
+    pub fn schema_identities(&self) -> &[crate::hybrid::container::WbcSchemaIdentity] {
+        &self.schema_identities
     }
 
     pub fn global_init(&self) -> Option<MethodHandle> {
@@ -2184,9 +2192,12 @@ impl GlobalStorage {
     }
 
     /// 热更新时按逻辑模块路径 + 名称保留标记为 `hot` 且类型一致的全局值。
-    /// 类型冲突必须拒绝候选，而不是静默丢弃状态。
+    /// 带 `@WangSchema` 的类实例按 section 13 的持久 SchemaId/FieldId/声明编号
+    /// 迁移字段：保留编号取旧字段值、新增编号取类型零值、退役编号丢弃；标记类
+    /// 的版本/保留编号/类型不兼容必须拒绝候选，而不是静默丢弃状态。
     fn copy_hot_from(
         &mut self,
+        handles: &mut HostHandleTable,
         old: &GlobalStorage,
         old_lib: &LoadedLib,
         new_lib: &LoadedLib,
@@ -2201,6 +2212,7 @@ impl GlobalStorage {
                         .map(|def| def.name.clone())
                 })
         };
+        let mut migrated: HashMap<u64, u64> = HashMap::new();
         for new in new_lib.globals() {
             if !new.hot {
                 continue;
@@ -2228,11 +2240,352 @@ impl GlobalStorage {
                         new.name
                     )));
                 }
-                self.slots[new_slot] = value;
+                let migrated_value = if old_entry.reg_type == 3 {
+                    migrate_wbc_hot_ref(
+                        handles,
+                        &mut migrated,
+                        value,
+                        self.slots[new_slot],
+                        old_lib,
+                        new_lib,
+                        module_name(old_lib, old_entry.module).as_deref(),
+                        &format!("{new_module}::{}", new.name),
+                    )?
+                } else {
+                    value
+                };
+                self.slots[new_slot] = migrated_value;
             }
         }
         Ok(())
     }
+}
+
+fn hot_schema_bad(detail: String) -> VmModuleError {
+    VmModuleError::BadImage(format!("E_HOT_SCHEMA_INCOMPATIBLE: {detail}"))
+}
+
+fn wbc_schema_default(ty: &str) -> Option<HostValue> {
+    Some(match ty {
+        "bool" => HostValue::Bool(false),
+        "int8" | "int16" | "int32" | "int64" | "uint8" | "uint16" | "uint32" | "uint64" => {
+            HostValue::Int(0)
+        }
+        "float32" | "float64" => HostValue::Float(0.0),
+        "string" => HostValue::str(""),
+        "byte[]" | "bytes" => HostValue::bytes(Vec::new()),
+        "json" => HostValue::json(serde_json::Value::Null),
+        _ => return None,
+    })
+}
+
+fn hot_schema_for_class<'a>(
+    lib: &'a LoadedLib,
+    class: &str,
+    module: Option<&str>,
+) -> Result<Option<&'a crate::hybrid::container::WbcSchemaIdentity>, VmModuleError> {
+    let candidates: Vec<_> = lib
+        .schema_identities()
+        .iter()
+        .filter(|schema| schema.kind == "hot" && schema.class == class)
+        .collect();
+    match candidates.as_slice() {
+        [] => Ok(None),
+        [only] => Ok(Some(*only)),
+        many => {
+            if let Some(module) = module {
+                if let Some(found) = many.iter().find(|schema| schema.module == module) {
+                    return Ok(Some(*found));
+                }
+            }
+            Err(hot_schema_bad(format!(
+                "hot class `{class}` matches multiple schema identities; load cold"
+            )))
+        }
+    }
+}
+
+fn validate_hot_schema_evolution(old_lib: &LoadedLib, new_lib: &LoadedLib) -> Result<(), VmModuleError> {
+    use std::collections::BTreeMap;
+    for old in old_lib.schema_identities().iter().filter(|schema| schema.kind == "hot") {
+        let Some(new) = new_lib
+            .schema_identities()
+            .iter()
+            .find(|schema| schema.kind == "hot" && schema.schema_id == old.schema_id)
+        else {
+            return Err(hot_schema_bad(format!(
+                "hot schema `{}` on class `{}` was removed or changed identity",
+                old.declared_id, old.class
+            )));
+        };
+        if new.class != old.class {
+            return Err(hot_schema_bad(format!(
+                "hot class `{}` cannot be renamed to `{}`; load cold",
+                old.class, new.class
+            )));
+        }
+        if new.module != old.module {
+            return Err(hot_schema_bad(format!(
+                "hot class `{}` module changed from `{}` to `{}`; load cold",
+                old.class, old.module, new.module
+            )));
+        }
+        if new.version < old.version {
+            return Err(hot_schema_bad(format!(
+                "hot schema `{}` version {} cannot downgrade to {}",
+                old.declared_id, old.version, new.version
+            )));
+        }
+        let active = |schema: &crate::hybrid::container::WbcSchemaIdentity| {
+            schema
+                .fields
+                .iter()
+                .map(|field| {
+                    (
+                        field.declared_id,
+                        (
+                            field.name.clone().unwrap_or_default(),
+                            field.ty.clone().unwrap_or_default(),
+                        ),
+                    )
+                })
+                .collect::<BTreeMap<_, _>>()
+        };
+        let reserved = |schema: &crate::hybrid::container::WbcSchemaIdentity| {
+            schema
+                .reserved
+                .iter()
+                .map(|field| (field.declared_id, field.wire.clone()))
+                .collect::<BTreeMap<_, _>>()
+        };
+        let old_active = active(old);
+        let new_active = active(new);
+        let old_reserved = reserved(old);
+        let new_reserved = reserved(new);
+        if new.version == old.version
+            && (old_active != new_active || old_reserved != new_reserved)
+        {
+            return Err(hot_schema_bad(format!(
+                "hot schema `{}` changed fields without incrementing version {}",
+                old.declared_id, old.version
+            )));
+        }
+        for (id, (_, old_ty)) in &old_active {
+            match new_active.get(id) {
+                Some((_, new_ty)) if old_ty == new_ty => {}
+                Some((_, new_ty)) => {
+                    return Err(hot_schema_bad(format!(
+                        "hot schema `{}` field {id} type changed from `{old_ty}` to `{new_ty}`",
+                        old.declared_id
+                    )));
+                }
+                None if !new_reserved.contains_key(id) => {
+                    return Err(hot_schema_bad(format!(
+                        "hot schema `{}` removed field {id} without @WangReservedField",
+                        old.declared_id
+                    )));
+                }
+                None => {}
+            }
+        }
+        for (id, old_wire) in &old_reserved {
+            if new_active.contains_key(id) {
+                return Err(hot_schema_bad(format!(
+                    "hot schema `{}` reused reserved field id {id}",
+                    old.declared_id
+                )));
+            }
+            match new_reserved.get(id) {
+                Some(new_wire) if old_wire == new_wire => {}
+                Some(_) => {
+                    return Err(hot_schema_bad(format!(
+                        "hot schema `{}` reserved field {id} changed wire type",
+                        old.declared_id
+                    )));
+                }
+                None => {
+                    return Err(hot_schema_bad(format!(
+                        "hot schema `{}` removed reserved field id {id}",
+                        old.declared_id
+                    )));
+                }
+            }
+        }
+    }
+    for new in new_lib.schema_identities().iter().filter(|schema| schema.kind == "hot") {
+        if old_lib
+            .schema_identities()
+            .iter()
+            .any(|old| old.kind == "hot" && old.schema_id == new.schema_id)
+        {
+            continue;
+        }
+        if old_lib
+            .image()
+            .types
+            .iter()
+            .any(|ty| ty.kind == crate::hybrid::image::TypeKind::Class && ty.name == new.class)
+        {
+            return Err(hot_schema_bad(format!(
+                "hot schema marking cannot be added to existing class `{}`; load cold",
+                new.class
+            )));
+        }
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn migrate_wbc_hot_ref(
+    handles: &mut HostHandleTable,
+    migrated: &mut HashMap<u64, u64>,
+    old_value: BcValue,
+    new_default: BcValue,
+    old_lib: &LoadedLib,
+    new_lib: &LoadedLib,
+    old_module: Option<&str>,
+    path: &str,
+) -> Result<BcValue, VmModuleError> {
+    let BcValue::Ref(old_handle) = old_value else {
+        return Ok(old_value);
+    };
+    if old_handle == 0 {
+        return Ok(old_value);
+    }
+    let Some(old_host) = handles.resolve(old_handle).cloned() else {
+        return Ok(old_value);
+    };
+    let new_default_class: Option<Result<String, String>> = match new_default {
+        BcValue::Ref(handle) if handle != 0 => match handles.resolve(handle) {
+            Some(HostValue::Obj(obj)) => Some(Ok(obj.borrow().name.clone())),
+            Some(other) => Some(Err(other.type_name().to_string())),
+            None => Some(Err("invalid reference".into())),
+        },
+        BcValue::Ref(_) => None,
+        _ => Some(Err("non-reference value".into())),
+    };
+    let HostValue::Obj(old_obj_rc) = &old_host else {
+        if let Some(Ok(new_class)) = &new_default_class {
+            if new_lib
+                .schema_identities()
+                .iter()
+                .any(|schema| schema.kind == "hot" && schema.class == *new_class)
+            {
+                return Err(hot_schema_bad(format!(
+                    "`{path}`: hot global type changed to schema class `{new_class}`"
+                )));
+            }
+        }
+        return Ok(old_value);
+    };
+    let (old_key, old_fields) = {
+        let old_obj = old_obj_rc.borrow();
+        (old_obj.name.clone(), old_obj.clone())
+    };
+    let Some(old_schema) = hot_schema_for_class(old_lib, &old_key, old_module)? else {
+        if new_lib
+            .schema_identities()
+            .iter()
+            .any(|schema| schema.kind == "hot" && schema.class == old_key)
+        {
+            return Err(hot_schema_bad(format!(
+                "`{path}`: hot schema marking cannot be added to existing class `{old_key}`; load cold"
+            )));
+        }
+        return Ok(old_value);
+    };
+    let new_schema = new_lib
+        .schema_identities()
+        .iter()
+        .find(|schema| schema.kind == "hot" && schema.schema_id == old_schema.schema_id)
+        .ok_or_else(|| {
+            hot_schema_bad(format!(
+                "`{path}`: hot schema `{}` on class `{}` was removed",
+                old_schema.declared_id, old_schema.class
+            ))
+        })?;
+    match &new_default_class {
+        Some(Ok(new_name)) if new_name == &new_schema.class => {}
+        Some(Ok(new_name)) => {
+            return Err(hot_schema_bad(format!(
+                "`{path}`: hot class type changed from `{}` to `{new_name}`",
+                old_schema.class
+            )));
+        }
+        Some(Err(found)) => {
+            return Err(hot_schema_bad(format!(
+                "`{path}`: hot global type changed from class `{}` to {found}",
+                old_schema.class
+            )));
+        }
+        None => {
+            return Err(hot_schema_bad(format!(
+                "`{path}`: hot global no longer initializes class `{}`",
+                old_schema.class
+            )));
+        }
+    }
+    if let Some(&handle) = migrated.get(&old_handle) {
+        return Ok(BcValue::Ref(handle));
+    }
+    let def = {
+        let matches: Vec<_> = new_lib
+            .image()
+            .types
+            .iter()
+            .filter(|ty| ty.kind == crate::hybrid::image::TypeKind::Class && ty.name == new_schema.class)
+            .collect();
+        match matches.as_slice() {
+            [only] => (*only).clone(),
+            _ => {
+                return Err(hot_schema_bad(format!(
+                    "`{path}`: new hot class `{}` is missing or ambiguous in the image",
+                    new_schema.class
+                )));
+            }
+        }
+    };
+    let mut fields = Vec::with_capacity(new_schema.fields.len());
+    for field in &new_schema.fields {
+        let name = field.name.as_deref().ok_or_else(|| {
+            hot_schema_bad(format!("`{path}`: active schema field {} has no name", field.declared_id))
+        })?;
+        let value = if let Some(old_field) = old_schema
+            .fields
+            .iter()
+            .find(|old| old.declared_id == field.declared_id)
+        {
+            let old_name = old_field.name.as_deref().ok_or_else(|| {
+                hot_schema_bad(format!(
+                    "`{path}`: old schema field {} has no name",
+                    old_field.declared_id
+                ))
+            })?;
+            old_fields.get(old_name).cloned().ok_or_else(|| {
+                hot_schema_bad(format!(
+                    "`{path}`: missing retained hot field `{old_name}`"
+                ))
+            })?
+        } else {
+            let ty = field.ty.as_deref().unwrap_or("");
+            wbc_schema_default(ty).ok_or_else(|| {
+                hot_schema_bad(format!(
+                    "`{path}`: new hot field `{name}` has no implicit default for `{ty}`"
+                ))
+            })?
+        };
+        fields.push((name.to_string(), value));
+    }
+    let handle = handles.insert(
+        HostValue::obj(crate::value::Obj {
+            key: new_schema.class.clone(),
+            name: new_schema.class.clone(),
+            fields,
+        }),
+        def.id,
+    );
+    migrated.insert(old_handle, handle);
+    Ok(BcValue::Ref(handle))
 }
 
 // ------------------------- 宿主适配 -------------------------
@@ -2730,6 +3083,15 @@ impl VmHost for HybridHost<'_> {
                 scalar => worker_inputs.push(WorkerInput::Scalar(*scalar)),
             }
         }
+        let worker_inputs = Arc::new(Mutex::new(Some(worker_inputs)));
+        let runner_inputs = Arc::clone(&worker_inputs);
+        let drop_slot = Arc::clone(&worker_inputs);
+        let drop_inputs = Box::new(move || {
+            drop_slot
+                .lock()
+                .map(|mut slot| slot.take().is_some())
+                .unwrap_or(false)
+        });
         let resumer: Option<crate::hybrid::bytecode::WbcResumer> = if resumable {
             let resume_symbols = symbols.clone();
             let resume_globals = globals.clone();
@@ -2784,6 +3146,15 @@ impl VmHost for HybridHost<'_> {
             args,
             token,
             move || {
+                let Some(worker_inputs) = runner_inputs
+                    .lock()
+                    .ok()
+                    .and_then(|mut slot| slot.take())
+                else {
+                    return crate::hybrid::bytecode::WbcStepOutcome::Done(Err(
+                        VmError::Native("operation cancelled".into()),
+                    ));
+                };
                 let mut handles = HostHandleTable::default();
                 let worker_args: Vec<BcValue> = worker_inputs
                     .into_iter()
@@ -2818,6 +3189,7 @@ impl VmHost for HybridHost<'_> {
             },
             resumer,
             resumable,
+            Some(drop_inputs),
         ))
     }
 
@@ -6897,8 +7269,24 @@ impl HybridRegistry {
 
     /// 解码、解析外部符号并执行全局初始化；不提交方法表或替换当前库代。
     fn prepare_load(&mut self, bytes: &[u8], preserve_hot: bool) -> Result<PreparedLoad, VmModuleError> {
+        let handles_before = self.handles.clone();
+        match self.prepare_load_inner(bytes, preserve_hot) {
+            Ok(prepared) => Ok(prepared),
+            Err(error) => {
+                self.handles = handles_before;
+                Err(error)
+            }
+        }
+    }
+
+    fn prepare_load_inner(&mut self, bytes: &[u8], preserve_hot: bool) -> Result<PreparedLoad, VmModuleError> {
         let lib = LoadedLib::decode(bytes)?;
         let image_id = lib.image_id();
+        if preserve_hot {
+            if let Some(old) = self.libs.get(&image_id) {
+                validate_hot_schema_evolution(old, &lib)?;
+            }
+        }
 
         // 外部符号解析：镜像 imports 声明的 MethodKey 必须能在本库方法表或既有槽表中解析；
         // 未知符号拒绝装载。
@@ -6932,9 +7320,9 @@ impl HybridRegistry {
             lib.call_method(init, &[], &mut host)?;
         }
         if preserve_hot {
-            if let Some(old) = self.libs.get(&image_id) {
+            if let Some(old) = self.libs.get(&image_id).cloned() {
                 let old_gen = old.generation();
-                if let Some(old_storage) = self.globals.get(&(image_id, old_gen)) {
+                if let Some(old_storage) = self.globals.get(&(image_id, old_gen)).cloned() {
                     let old_guard = old_storage.lock().map_err(|_| {
                         VmModuleError::Run(VmError::Native(
                             "hybrid registry: old global storage lock poisoned".into(),
@@ -6945,7 +7333,7 @@ impl HybridRegistry {
                             "hybrid registry: new global storage lock poisoned".into(),
                         ))
                     })?;
-                    new_guard.copy_hot_from(&old_guard, old, &lib)?;
+                    new_guard.copy_hot_from(&mut self.handles, &old_guard, &old, &lib)?;
                 }
             }
         }

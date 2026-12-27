@@ -44,7 +44,7 @@ pub class Room {
 - **SchemaId** 用前缀 `WANG-SCHEMA\x01` 与 `wsch1:`，哈希元组为 `(package.namespace, kind, declared schema id)`。它有意不包含包版本、Git commit、模块路径、类名或字段顺序：同一作者 namespace 下的 `game.room` schema 从 `version = 1` 升到 `version = 2`、类改名或字段重排后 `SchemaId` 不变；换 namespace 的 `game.room` 是不同身份。`@WangSchema` 与 `@WangRecord` 保留独立契约域（`hot` / `record`）。
 - **FieldId** 用前缀 `WANG-FIELD\x01` 与 `wfld1:`，哈希元组为 `(SchemaId, 声明的 u32 数字字段 id)`。因此改名不改变 `FieldId`，删除后保留为 `@WangReservedField` 的编号仍保持同一 `FieldId` 而不能被新字段复用；带旧类型约束的墓碑还把 `wire` 类型带回查询结果。
 - `SchemaId`/`FieldId` 是检查期持久身份，不复用对象偏移、内存布局、加载序号或类名。跨版本/跨进程的实际读写仍须按 [便携记录](portable-records.md) 与 [热更 schema](hot-reload.md) 的版本/迁移规则验证；查询本身不执行代码、不写锁、不推断历史或认证来源。
-- 由带 `[package].stable_id` 的源码项目构建的 `WANGWBC1`（`wanglib/1`）容器会把这些条目写入可选 section 13；`Lib2Image::decode` 校验排序、唯一性、前缀和字段形状后通过 `schema_identities` 暴露 `schema_id`、`package_namespace`、`module`、`kind`、`declared_id`、`version`、`class` 及字段/墓碑 ID。无 `stable_id` 的构建不写该段，不从归档路径/显示名合成身份；该段不代替签名、来源核验、热更字段迁移执行或跨版本自动迁移链。
+- 由带 `[package].stable_id` 的源码项目构建的 `WANGWBC1`（`wanglib/1`）容器会把这些条目写入可选 section 13；`Lib2Image::decode` 校验排序、唯一性、前缀和字段形状后通过 `schema_identities` 暴露 `schema_id`、`package_namespace`、`module`、`kind`、`declared_id`、`version`、`class` 及字段/墓碑 ID，`LoadedLib::schema_identities()` 保留同一数据供热更迁移使用。无 `stable_id` 的构建不写该段，不从归档路径/显示名合成身份；该段不代替签名、来源核验或跨版本自动迁移链。WBC 热更现已使用该段对 `@WangSchema` 类实例按持久字段 ID 迁移（保留编号跨改名/重排保留值、新增编号取类型零值、退役编号须保留墓碑、演化不兼容拒绝整代并回滚句柄/代际）；无标记类仍不迁移，V1 归档不携带源码 `@Default` 注解。
 
 示例输出（节选）：
 

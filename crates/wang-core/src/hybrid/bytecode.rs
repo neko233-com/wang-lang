@@ -3079,6 +3079,8 @@ struct WbcTask {
     suspended: Option<WbcResumeFrame>,
     resuming: bool,
     resumable: bool,
+    /// Releases not-yet-claimed worker inputs synchronously on cancellation.
+    drop_inputs: Option<Box<dyn FnOnce() -> bool + Send>>,
 }
 
 fn wbc_task_table() -> &'static Mutex<HashMap<u64, WbcTask>> {
@@ -3174,6 +3176,7 @@ fn finalize_wbc_tasks(table: &mut HashMap<u64, WbcTask>, start: u64) {
             task.resumer = None;
             task.suspended = None;
             task.resuming = false;
+            task.drop_inputs = None;
             match outcome {
                 WbcTaskState::Completed => {
                     task.thrown = None;
@@ -3308,6 +3311,7 @@ fn create_wbc_task(
                 suspended: None,
                 resuming: false,
                 resumable: true,
+                drop_inputs: None,
             },
         );
         finalize_wbc_tasks(&mut table, id);
@@ -3338,6 +3342,7 @@ fn create_wbc_task(
             suspended: None,
             resuming: false,
             resumable,
+            drop_inputs: None,
         },
     );
     handle
@@ -3350,6 +3355,7 @@ pub(crate) fn spawn_wbc_task_with<F>(
     runner: F,
     resumer: Option<WbcResumer>,
     resumable: bool,
+    drop_inputs: Option<Box<dyn FnOnce() -> bool + Send>>,
 ) -> u64
 where
     F: FnOnce() -> WbcStepOutcome + Send + 'static,
@@ -3386,6 +3392,7 @@ where
                     suspended: None,
                     resuming: false,
                     resumable: true,
+                    drop_inputs: None,
                 },
             );
             finalize_wbc_tasks(&mut table, id);
@@ -3418,6 +3425,7 @@ where
                 suspended: None,
                 resuming: false,
                 resumable,
+                drop_inputs,
             },
         );
     }
@@ -3735,6 +3743,7 @@ fn create_wbc_after_ms_task(delay_ms: i64) -> u64 {
                 suspended: None,
                 resuming: false,
                 resumable: false,
+                drop_inputs: None,
             },
         );
     } else {
@@ -3763,6 +3772,7 @@ fn create_wbc_after_ms_task(delay_ms: i64) -> u64 {
                 suspended: None,
                 resuming: false,
                 resumable: false,
+                drop_inputs: None,
             },
         );
         finalize_wbc_tasks(&mut table, id);
@@ -3942,7 +3952,7 @@ fn run_wbc_task_builtin(
         }
         BUILTIN_TASK_CANCEL => {
             let id = task_arg(0)?;
-            let (accepted, token, dropped_frame) = {
+            let (accepted, token, mut dropped_frame, drop_inputs) = {
                 let mut table = wbc_task_table().lock().expect("task table poisoned");
                 refresh_wbc_deadline(&mut table, id);
                 let Some(task) = table.get_mut(&id) else {
@@ -3950,6 +3960,7 @@ fn run_wbc_task_builtin(
                 };
                 let accepted = task.state == WbcTaskState::Pending && !task.cancel_requested;
                 let mut dropped_frame = false;
+                let mut drop_inputs = None;
                 if accepted {
                     task.cancel_requested = true;
                     if !task.resuming && task.suspended.is_some() {
@@ -3959,15 +3970,30 @@ fn run_wbc_task_builtin(
                         task.body_done = true;
                         task.body_cancelled_before_run = true;
                         dropped_frame = true;
+                    } else if task.suspended.is_none() && !task.resuming {
+                        drop_inputs = task.drop_inputs.take();
                     }
                 }
-                (accepted, task.token, dropped_frame)
+                (accepted, task.token, dropped_frame, drop_inputs)
             };
             if let Some(handle) = token {
                 let cancel_id = handle & 0xFFFF_FFFF;
                 let mut cancels = wbc_cancel_table().lock().expect("cancel table poisoned");
                 if let Some(flag) = cancels.get_mut(&cancel_id) {
                     *flag = true;
+                }
+            }
+            if let Some(drop_inputs) = drop_inputs {
+                if drop_inputs() {
+                    let mut table = wbc_task_table().lock().expect("task table poisoned");
+                    if let Some(task) = table.get_mut(&id) {
+                        if !task.body_done {
+                            task.body_done = true;
+                            task.body_cancelled_before_run = true;
+                        }
+                    }
+                    finalize_wbc_tasks(&mut table, id);
+                    dropped_frame = true;
                 }
             }
             if dropped_frame {
@@ -4020,11 +4046,12 @@ fn run_wbc_task_builtin(
         }
         BUILTIN_TASK_CANCEL_AND_JOIN => {
             let id = task_arg(0)?;
-            let (token, dropped_frame) = {
+            let (token, mut dropped_frame, drop_inputs) = {
                 let mut table = wbc_task_table().lock().expect("task table poisoned");
                 refresh_wbc_deadline(&mut table, id);
                 let mut token = None;
                 let mut dropped_frame = false;
+                let mut drop_inputs = None;
                 if let Some(task) = table.get_mut(&id) {
                     if task.state == WbcTaskState::Pending {
                         task.cancel_requested = true;
@@ -4034,14 +4061,29 @@ fn run_wbc_task_builtin(
                             task.body_done = true;
                             task.body_cancelled_before_run = true;
                             dropped_frame = true;
+                        } else if task.suspended.is_none() && !task.resuming {
+                            drop_inputs = task.drop_inputs.take();
                         }
                     }
                 }
                 if dropped_frame {
                     finalize_wbc_tasks(&mut table, id);
                 }
-                (token, dropped_frame)
+                (token, dropped_frame, drop_inputs)
             };
+            if let Some(drop_inputs) = drop_inputs {
+                if drop_inputs() {
+                    let mut table = wbc_task_table().lock().expect("task table poisoned");
+                    if let Some(task) = table.get_mut(&id) {
+                        if !task.body_done {
+                            task.body_done = true;
+                            task.body_cancelled_before_run = true;
+                        }
+                    }
+                    finalize_wbc_tasks(&mut table, id);
+                    dropped_frame = true;
+                }
+            }
             if dropped_frame {
                 wbc_task_condvar().notify_all();
             }
