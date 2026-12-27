@@ -331,19 +331,52 @@ mod platform {
         let Some(to) = CString::new(target.as_os_str().as_bytes()).ok() else { return false };
         #[cfg(any(target_os = "linux", target_os = "android"))]
         {
+            use std::os::raw::{c_long, c_uint};
             const AT_FDCWD: c_int = -100;
-            const RENAME_NOREPLACE: u32 = 1;
-            extern "C" {
-                fn renameat2(
-                    olddirfd: c_int,
-                    oldpath: *const c_char,
-                    newdirfd: c_int,
-                    newpath: *const c_char,
-                    flags: u32,
-                ) -> c_int;
+            const RENAME_NOREPLACE: c_uint = 1;
+            #[cfg(target_arch = "x86_64")]
+            const SYS_RENAMEAT2: c_long = 316;
+            #[cfg(target_arch = "aarch64")]
+            const SYS_RENAMEAT2: c_long = 276;
+            #[cfg(target_arch = "x86")]
+            const SYS_RENAMEAT2: c_long = 353;
+            #[cfg(target_arch = "arm")]
+            const SYS_RENAMEAT2: c_long = 382;
+            #[cfg(any(
+                target_arch = "x86_64",
+                target_arch = "aarch64",
+                target_arch = "x86",
+                target_arch = "arm"
+            ))]
+            {
+                extern "C" {
+                    fn syscall(number: c_long, ...) -> c_long;
+                }
+                // SAFETY: both C strings are NUL-terminated and live for the call.
+                // Calling the syscall directly avoids relying on a libc
+                // `renameat2` wrapper (musl exposes the kernel operation only
+                // through `syscall`).
+                unsafe {
+                    syscall(
+                        SYS_RENAMEAT2,
+                        AT_FDCWD as c_long,
+                        from.as_ptr(),
+                        AT_FDCWD as c_long,
+                        to.as_ptr(),
+                        RENAME_NOREPLACE as c_long,
+                    ) == 0
+                }
             }
-            // SAFETY: both C strings are NUL-terminated and live for the call.
-            unsafe { renameat2(AT_FDCWD, from.as_ptr(), AT_FDCWD, to.as_ptr(), RENAME_NOREPLACE) == 0 }
+            #[cfg(not(any(
+                target_arch = "x86_64",
+                target_arch = "aarch64",
+                target_arch = "x86",
+                target_arch = "arm"
+            )))]
+            {
+                let _ = (from, to);
+                false
+            }
         }
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         {
@@ -390,4 +423,49 @@ mod platform {
     pub(super) fn identity_at(_path: &Path) -> io::Result<Identity> { Err(unsupported()) }
     pub(super) fn ordinary_directory(_path: &Path) -> io::Result<bool> { Err(unsupported()) }
     pub(super) fn rename_no_replace(_source: &Path, _target: &Path) -> bool { false }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::platform;
+    use super::NEXT_STAGE;
+    use std::fs;
+    use std::path::PathBuf;
+    use std::sync::atomic::Ordering;
+
+    fn scratch() -> PathBuf {
+        let base = std::env::temp_dir();
+        loop {
+            let path = base.join(format!(
+                "wang-stage-test-{}-{}",
+                std::process::id(),
+                NEXT_STAGE.fetch_add(1, Ordering::Relaxed)
+            ));
+            match fs::create_dir(&path) {
+                Ok(()) => return path,
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => panic!("create scratch: {error}"),
+            }
+        }
+    }
+
+    #[test]
+    fn rename_no_replace_moves_new_target_and_keeps_existing_target() {
+        let root = scratch();
+        let source = root.join("source");
+        let target = root.join("target");
+        fs::create_dir(&source).unwrap();
+        fs::write(source.join("marker"), b"new").unwrap();
+        assert!(platform::rename_no_replace(&source, &target));
+        assert!(!source.exists());
+        assert_eq!(fs::read(target.join("marker")).unwrap(), b"new");
+
+        let second = root.join("second");
+        fs::create_dir(&second).unwrap();
+        fs::write(second.join("marker"), b"other").unwrap();
+        assert!(!platform::rename_no_replace(&second, &target));
+        assert_eq!(fs::read(target.join("marker")).unwrap(), b"new");
+        assert_eq!(fs::read(second.join("marker")).unwrap(), b"other");
+        fs::remove_dir_all(root).unwrap();
+    }
 }

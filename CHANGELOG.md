@@ -63,6 +63,7 @@
 - 普通 async 切换前置迁移：`examples/Async.wang` 改为真实受检挂起/恢复续体示例（门控 worker + `Task.LaunchResumable` + `await target.Join()`，输出 `player = Neko, score = 427` / `async continuation ok`）；旧同步调用示例迁至 `examples/SyncCalls.wang`（输出 `sync calls ok`）；`tests/TypedTaskAwait.test.wang` 改为普通 `fn` 同步调用，`foundation.rs` 与 `language.rs` 的旧 `await.sync` 断言改为普通调用无 await 指令并用新异步样例断言 `await.task.join.sync`。默认 `async fn` 直接调用返回 `Task<T>` / `await` 交付 `TaskOutcome<T>` 的切换尚未执行。
 
 ### Fixed
+- Linux musl 静态链接修复：`manifest/install/stage.rs` 的 `rename_no_replace` 不再直接声明链接 libc `renameat2` 符号（Alpine musl 无该导出，Kiri Stable 构建链接失败），改为按架构 syscall 号（x86_64 316 / aarch64 276 / x86 353 / arm 382）调用 `syscall(SYS_renameat2, AT_FDCWD, ..., RENAME_NOREPLACE)`；未知 Linux 架构显式返回 false。保留不覆盖已有目标的原子发布语义与 macOS/iOS `renamex_np` 路径；新增 stage 单测 `rename_no_replace_moves_new_target_and_keeps_existing_target`。同时将 `scripts/server_load.ps1` 路径与临时日志跨平台化，可在 macOS/Linux 运行服务长稳/吞吐探针。
 - WBC `await task.Join()` / `await Task.Join(task)` 的布尔交付改为目标是否完成（失败/取消返回 `false`），不再把目标 worker 的返回槽强制转换为布尔；修复 `examples/Async.wang` 及续体条件分支在 WBC bundle 中因 false 跳过发送而挂起的问题，VM/WBC/native 对拍输出一致（`wbc_examples_corpus::async_continuation_example_matches_vm_and_wbc` 1/1）。
 - 修复 WBC `PayloadExtract` 对窄有符号/无符号载荷未做归一化的问题，窄 lane 在 WBC 与 VM/AOT 现在得到相同的符号/零扩展结果。
 - 修复 `wbc_ownership` 对 OwnershipArc 并发读 `main_count` 的过窄上限（1..=16）：调度较慢时未退出 worker 仍持有最多 8016 个在途 clone，现按确定字段与 1..=8009 范围校验，保留非确定性边界的原意。

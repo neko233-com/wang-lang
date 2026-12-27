@@ -15,7 +15,8 @@ param(
     [int]$DurationSec = 60,
     [switch]$Stability,
     [string]$TargetHost = "127.0.0.1",
-    [int]$Port = 18777
+    [int]$Port = 18777,
+    [string]$Wang = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -160,12 +161,16 @@ public static class ServerLoad
 Add-Type -TypeDefinition $csharp -Language CSharp
 
 $repo = Split-Path -Parent $PSScriptRoot
-$exe = Join-Path $repo "target\debug\wang.exe"
-$target = Join-Path $repo "examples\ServerLoadTarget.wang"
+if (-not $Wang) {
+    $exeName = if ($IsWindows) { "wang.exe" } else { "wang" }
+    $Wang = Join-Path $repo "target/debug/$exeName"
+}
+if (-not (Test-Path -LiteralPath $Wang)) { throw "missing $Wang; build the CLI first" }
+$target = Join-Path $repo "examples/ServerLoadTarget.wang"
+$outLog = Join-Path ([IO.Path]::GetTempPath()) "wang-server-load-$PID.out"
+$errLog = Join-Path ([IO.Path]::GetTempPath()) "wang-server-load-$PID.err"
 
-if (-not (Test-Path $exe)) { throw "missing $exe; build the CLI first" }
-
-$proc = Start-Process -FilePath $exe -ArgumentList "run", $target -PassThru -NoNewWindow -RedirectStandardOutput "$env:TEMP\wang-server-load.out" -RedirectStandardError "$env:TEMP\wang-server-load.err"
+$proc = Start-Process -FilePath $Wang -ArgumentList "run", $target -PassThru -NoNewWindow -RedirectStandardOutput $outLog -RedirectStandardError $errLog
 
 try {
     # Wait for the listener to come up.
@@ -194,4 +199,5 @@ try {
 }
 finally {
     if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+    Remove-Item -LiteralPath $outLog, $errLog -ErrorAction SilentlyContinue
 }
