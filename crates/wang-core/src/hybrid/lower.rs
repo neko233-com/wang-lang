@@ -488,6 +488,7 @@ pub fn lower_scalar_graph_mapped(
                 func,
                 ref args,
                 token,
+                resumable,
                 ..
             } => {
                 let mut pattern = Vec::with_capacity(args.len() + usize::from(token.is_some()));
@@ -521,9 +522,16 @@ pub fn lower_scalar_graph_mapped(
                         0,
                     );
                 }
+                let op = if token.is_some() {
+                    Op::TaskLaunchWith
+                } else if *resumable {
+                    Op::TaskLaunchAsync
+                } else {
+                    Op::TaskLaunch
+                };
                 emit(
                     &mut code,
-                    if token.is_some() { Op::TaskLaunchWith } else { Op::TaskLaunch },
+                    op,
                     dst.index() as u8,
                     func.index() as u8,
                     total as u8,

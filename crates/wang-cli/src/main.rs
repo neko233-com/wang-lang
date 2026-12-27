@@ -1327,6 +1327,9 @@ fn run_wbc_payload(payload: &[u8], args: Vec<String>) -> Result<i32, String> {
     let value = vm
         .call_hybrid_export(&entry, &main_args)
         .map_err(|error| format!("WBC main failed: {}", error.message))?;
+    // Process-exit drain: every task spawned by this WBC root must settle
+    // before the CLI reports the root exit status.
+    wang_core::hybrid::bytecode::drain_wbc_tasks();
     Ok(match value {
         wang_core::Value::Int(value) => value as i32,
         wang_core::Value::UInt(value) => value as i32,
@@ -1398,6 +1401,9 @@ fn cmd_run_lib(path: &Path, watch: bool, args: Vec<String>) -> Result<(), String
     let code = vm
         .run_hybrid_main_watch(&entry, &main_args)
         .map_err(|error| error.message)?;
+    if code == 0 {
+        wang_core::hybrid::bytecode::drain_wbc_tasks();
+    }
     if code != 0 {
         exit(code);
     }

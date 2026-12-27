@@ -71,6 +71,13 @@ fn verify_case(source: &str, stdout: &[u8], stderr: &[u8]) {
     assert_eq!(vm.stdout, stdout, "{vm:?}");
     assert_eq!(vm.stderr, stderr, "{vm:?}");
 
+    let archive = support::try_wbc_archive_to(&dir.0, "entry.wang", "case.wanglib", "server")
+        .expect("parity case must lower to WBC");
+    let wbc = wang(&dir.0, &["run", archive.to_str().unwrap()]);
+    assert_eq!(wbc.status.code(), Some(0), "WBC {wbc:?}");
+    assert_eq!(wbc.stdout, stdout, "WBC {wbc:?}");
+    assert_eq!(wbc.stderr, stderr, "WBC {wbc:?}");
+
     #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
     {
         let build = wang(&dir.0, &["build", "entry.wang", "-o", "pe", "--no-plugins"]);

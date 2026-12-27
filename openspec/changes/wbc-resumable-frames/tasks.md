@@ -1,0 +1,5 @@
+- [x] Add `TaskLaunchAsync` opcode 111 and resumable lowering flag.
+- [x] Implement deduplicated owned WBC suspension frames and resume scheduler.
+- [x] Enforce capacity, synchronous cancellation, ancestor-cycle semantics and task panic stderr.
+- [x] Drain root tasks at normal WBC exit and add VM/WBC parity coverage for all 27 continuation fixtures.
+- [x] Sync docs, specs, changelog and change records.

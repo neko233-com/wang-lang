@@ -216,6 +216,22 @@ impl SendValue {
     pub(crate) fn from_value(value: &Value) -> Result<Self, String> {
         PayloadCopy::new().copy(value)
     }
+
+    /// Transfer an owned value into a cross-thread frame slot without adding
+    /// a reference count for `Arc`/`CancellationToken` values.
+    pub(crate) fn take_value(value: Value) -> Result<Self, Value> {
+        Ok(match value {
+            Value::Void => Self::Void,
+            Value::Bool(v) => Self::Bool(v),
+            Value::Int(v) => Self::Int(v),
+            Value::UInt(v) => Self::UInt(v),
+            Value::Float(v) => Self::Float(v),
+            Value::Str(v) => Self::Str(v.to_string()),
+            Value::CancellationToken(token) => Self::CancellationToken(token),
+            Value::Arc(inner) => Self::Arc(inner),
+            other => return Err(other),
+        })
+    }
 }
 
 const MAX_PAYLOAD_DEPTH: usize = 32;

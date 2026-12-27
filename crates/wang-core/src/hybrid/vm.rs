@@ -549,6 +549,22 @@ impl HostHandleTable {
         self.slot(handle).map(|slot| &slot.value)
     }
 
+    /// Remove a slot and transfer ownership of its value to the caller.
+    fn take(&mut self, handle: u64) -> Option<HostValue> {
+        let (index, generation) = unpack_handle(handle);
+        let slot = self.slots.get_mut(index as usize)?;
+        if !slot.occupied || slot.generation != generation {
+            return None;
+        }
+        slot.occupied = false;
+        slot.pinned = false;
+        let value = std::mem::replace(&mut slot.value, HostValue::Void);
+        self.live -= 1;
+        self.free.push(index);
+        self.strings.retain(|_, cached| *cached != handle);
+        Some(value)
+    }
+
     /// 返回有效句柄登记时的静态类型。
     pub fn type_of(&self, handle: u64) -> Option<TypeHandle> {
         self.slot(handle).map(|slot| slot.ty)
@@ -850,6 +866,67 @@ fn unpack_typed_record(
 
 const WBC_CHANNEL_HANDLE_TAG: u32 = 0xFFFF_FFFD;
 const WBC_CHANNEL_HANDLE_BASE: u64 = (WBC_CHANNEL_HANDLE_TAG as u64) << 32;
+
+fn wbc_process_handle(handle: u64) -> bool {
+    matches!(
+        (handle >> 32) as u32,
+        WBC_CHANNEL_HANDLE_TAG | 0xFFFF_FFFE | 0xFFFF_FFFF
+    )
+}
+
+fn serialize_wbc_regs(
+    host: &mut HybridHost<'_>,
+    suspend: crate::hybrid::bytecode::WbcSuspend,
+) -> Option<crate::hybrid::bytecode::WbcResumeFrame> {
+    use crate::hybrid::bytecode::{WbcFrameValue, WbcResumeFrame};
+    let mut regs = Vec::with_capacity(suspend.regs.len());
+    let mut shared = Vec::new();
+    let mut seen = HashMap::new();
+    for value in suspend.regs {
+        match value {
+            BcValue::Ref(0) => regs.push(WbcFrameValue::RawHandle(0)),
+            BcValue::Ref(handle) if wbc_process_handle(handle) => {
+                regs.push(WbcFrameValue::RawHandle(handle))
+            }
+            BcValue::Ref(handle) => {
+                let index = if let Some(&index) = seen.get(&handle) {
+                    index
+                } else {
+                    let owned = host.handles.take(handle)?;
+                    let copied = crate::interp::SendValue::take_value(owned).ok()?;
+                    let index = shared.len();
+                    shared.push(copied);
+                    seen.insert(handle, index);
+                    index
+                };
+                regs.push(WbcFrameValue::Shared(index));
+            }
+            scalar => regs.push(WbcFrameValue::Scalar(scalar)),
+        }
+    }
+    Some(WbcResumeFrame {
+        pc: suspend.pc,
+        target: suspend.target,
+        regs,
+        shared,
+    })
+}
+
+fn wbc_step_outcome(
+    host: &mut HybridHost<'_>,
+    result: Result<BcValue, VmError>,
+) -> crate::hybrid::bytecode::WbcStepOutcome {
+    use crate::hybrid::bytecode::WbcStepOutcome;
+    match result {
+        Err(VmError::Suspend(suspend)) => match serialize_wbc_regs(host, *suspend) {
+            Some(frame) => WbcStepOutcome::Suspended(frame),
+            None => WbcStepOutcome::Done(Err(VmError::Native(
+                "cannot capture resumable WBC frame".into(),
+            ))),
+        },
+        other => WbcStepOutcome::Done(other),
+    }
+}
 static WBC_CHANNEL_NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 #[derive(Clone, Debug)]
@@ -2614,6 +2691,7 @@ impl VmHost for HybridHost<'_> {
         token: Option<u64>,
         unit: &CodeUnit,
         method_codes: &HashMap<MethodHandle, u32>,
+        resumable: bool,
     ) -> Option<u64> {
         let symbols = self.symbols?.clone();
         let globals = self.globals.clone();
@@ -2652,6 +2730,55 @@ impl VmHost for HybridHost<'_> {
                 scalar => worker_inputs.push(WorkerInput::Scalar(*scalar)),
             }
         }
+        let resumer: Option<crate::hybrid::bytecode::WbcResumer> = if resumable {
+            let resume_symbols = symbols.clone();
+            let resume_globals = globals.clone();
+            let resume_host_args = host_args.clone();
+            let resume_natives = natives.clone();
+            let resume_net = net.clone();
+            let resume_unit = unit.clone();
+            let resume_method_codes = method_codes.clone();
+            Some(Arc::new(move |frame| {
+            use crate::hybrid::bytecode::WbcFrameValue;
+            let crate::hybrid::bytecode::WbcResumeFrame { pc, regs, shared, .. } = frame;
+            let mut handles = HostHandleTable::default();
+            let mut shared_handles = Vec::with_capacity(shared.len());
+            for value in shared {
+                shared_handles.push(handles.insert(value.into_value(), TypeHandle(0)));
+            }
+            let regs = regs
+                .into_iter()
+                .map(|value| match value {
+                    WbcFrameValue::Scalar(value) => value,
+                    WbcFrameValue::RawHandle(handle) => BcValue::Ref(handle),
+                    WbcFrameValue::Shared(index) => BcValue::Ref(shared_handles[index]),
+                })
+                .collect();
+            let natives_map = HashMap::new();
+            let fields = HashMap::new();
+            let ctx = VerifyContext { natives: &natives_map, fields: &fields };
+            let mut host = HybridHost::new_with_globals(
+                &mut handles,
+                resume_natives.clone(),
+                Some(&resume_symbols),
+                resume_globals.clone(),
+            )
+            .with_host_args(resume_host_args.clone())
+            .with_net(resume_net.clone());
+            let result = crate::hybrid::bytecode::run_worker_method_from(
+                &resume_unit,
+                local as usize,
+                regs,
+                pc,
+                &mut host,
+                &ctx,
+                &resume_method_codes,
+            );
+            wbc_step_outcome(&mut host, result)
+            }))
+        } else {
+            None
+        };
         Some(crate::hybrid::bytecode::spawn_wbc_task_with(
             method,
             args,
@@ -2679,15 +2806,18 @@ impl VmHost for HybridHost<'_> {
                 )
                 .with_host_args(host_args.clone())
                 .with_net(net.clone());
-                crate::hybrid::bytecode::run_worker_method(
+                let result = crate::hybrid::bytecode::run_worker_method(
                     &unit,
                     local as usize,
                     &worker_args,
                     &mut host,
                     &ctx,
                     &method_codes,
-                )
+                );
+                wbc_step_outcome(&mut host, result)
             },
+            resumer,
+            resumable,
         ))
     }
 
@@ -2864,6 +2994,27 @@ impl VmHost for HybridHost<'_> {
             .insert(HostValue::bytes(value.to_vec()), TypeHandle(0)))
     }
 
+
+    fn can_suspend_regs(&self, regs: &[BcValue]) -> bool {
+        regs.iter().all(|value| match value {
+            BcValue::Ref(0) => true,
+            BcValue::Ref(handle) if wbc_process_handle(*handle) => true,
+            BcValue::Ref(handle) => self.handles.resolve(*handle).is_some_and(|resolved| {
+                matches!(
+                    resolved,
+                    HostValue::Void
+                        | HostValue::Bool(_)
+                        | HostValue::Int(_)
+                        | HostValue::UInt(_)
+                        | HostValue::Float(_)
+                        | HostValue::Str(_)
+                        | HostValue::Arc(_)
+                        | HostValue::CancellationToken(_)
+                )
+            }),
+            _ => true,
+        })
+    }
 
     fn call_builtin(&mut self, builtin: u32, args: &[BcValue]) -> Result<BcValue, VmError> {
         if (BUILTIN_HOST_CALL_REF..=BUILTIN_HOST_CALL_F64).contains(&builtin) {
@@ -7046,6 +7197,81 @@ pub fn add(a: int, b: int) -> int { return a + b; }\nfn main() { let _x = add(1,
             .find(|n| n.ends_with(".add"))
             .unwrap();
         (bytes, fib, add)
+    }
+
+    #[test]
+    fn resumable_wbc_frame_suspends_and_resumes_across_tasks() {
+        let source = r#"
+fn gated(ready: Channel<int>, gate: Channel<int>) {
+    ready.Send(1);
+    gate.Receive();
+}
+async fn waiter(first: Task, second: Task, started: Channel<int>, middle: Channel<int>, out: Channel<int>) {
+    started.TrySend(1);
+    let a = await first;
+    let ok1 = match (a) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
+    middle.TrySend(1);
+    let b = await second;
+    let ok2 = match (b) {
+        TaskOutcome.Ready() => true,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
+    if (ok1 && ok2) { out.TrySend(7); }
+}
+pub fn launch() -> int {
+    let ready1: Channel<int> = Channel.Create(1);
+    let gate1: Channel<int> = Channel.Create(1);
+    let first = Task.Launch(gated, ready1, gate1);
+    AssertEq(ready1.Receive(), 1);
+    let ready2: Channel<int> = Channel.Create(1);
+    let gate2: Channel<int> = Channel.Create(1);
+    let second = Task.Launch(gated, ready2, gate2);
+    AssertEq(ready2.Receive(), 1);
+    let started: Channel<int> = Channel.Create(1);
+    let middle: Channel<int> = Channel.Create(1);
+    let out: Channel<int> = Channel.Create(1);
+    let pending = waiter(first, second, started, middle, out);
+    AssertEq(started.Receive(), 1);
+    Time.SleepMs(20);
+    Assert(!pending.IsDone());
+    gate1.Send(1);
+    Assert(first.Join());
+    AssertEq(middle.Receive(), 1);
+    Time.SleepMs(20);
+    Assert(!pending.IsDone());
+    gate2.Send(1);
+    Assert(second.Join());
+    Assert(pending.Join());
+    return out.Receive();
+}
+"#;
+        let project = crate::driver::build_sources(
+            "main.wang",
+            &[("main.wang".into(), source.into())],
+        )
+        .unwrap();
+        let (_lib, bytes, _report) =
+            crate::hybrid::build::build_lib2_project(project, "resume-demo").unwrap();
+        let launch = LoadedLib::decode(&bytes)
+            .unwrap()
+            .export_names()
+            .into_iter()
+            .find(|name| name.ends_with(".launch"))
+            .expect("launch export");
+        let before = crate::hybrid::bytecode::wbc_suspension_count();
+        let mut registry = HybridRegistry::new();
+        registry.load(&bytes).unwrap();
+        assert_eq!(registry.call_export(&launch, &[]).unwrap(), BcValue::I64(7));
+        let suspended = crate::hybrid::bytecode::wbc_suspension_count() - before;
+        assert!(
+            suspended >= 2,
+            "each await transition must suspend its WBC frame, saw {suspended}"
+        );
     }
 
     #[test]

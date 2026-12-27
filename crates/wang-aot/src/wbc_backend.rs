@@ -113,6 +113,7 @@ fn opcode_name(op: Op) -> &'static str {
         SumPayload => "sum.payload", SumEquals => "sum.equals",
         TaskLaunch => "task.launch",
         TaskLaunchWith => "task.launch.with",
+        TaskLaunchAsync => "task.launch.async",
         Rethrow => "rethrow",
         FinallyEnd => "finally.end",
     }
@@ -136,7 +137,7 @@ fn is_supported(op: Op, ret: RegType) -> bool {
         | EqRef | NeRef | CallBuiltin | CallVirtual | MakeFn | GetGlobalI32 | GetGlobalI64
         | GetGlobalF64 | GetGlobalRef | SetGlobalI32 | SetGlobalI64 | SetGlobalF64
         | SetGlobalRef | SumMake | SumVariant | SumPayload | SumEquals | TaskLaunch
-        | TaskLaunchWith | Rethrow | FinallyEnd => false,
+        | TaskLaunchWith | TaskLaunchAsync | Rethrow | FinallyEnd => false,
     }
 }
 
@@ -1029,6 +1030,7 @@ mod tests {
         for (op, name) in [
             (Op::TaskLaunch, "task.launch"),
             (Op::TaskLaunchWith, "task.launch.with"),
+            (Op::TaskLaunchAsync, "task.launch.async"),
             (Op::Rethrow, "rethrow"),
             (Op::FinallyEnd, "finally.end"),
         ] {
@@ -1040,6 +1042,7 @@ mod tests {
         assert_eq!(Op::Rethrow as u8, 108);
         assert_eq!(Op::FinallyEnd as u8, 109);
         assert_eq!(Op::TaskLaunchWith as u8, 110);
+        assert_eq!(Op::TaskLaunchAsync as u8, 111);
     }
 
     #[test]

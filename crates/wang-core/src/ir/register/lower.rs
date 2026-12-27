@@ -5069,11 +5069,13 @@ impl Lower<'_> {
                         };
                         args.push(reg);
                     }
+                    let resumable = name == "Task.LaunchResumable";
                     self.emit(Op::TaskLaunch {
                         dst,
                         func,
                         args: args.into_boxed_slice(),
                         token: token_reg,
+                        resumable,
                         span: expr.span,
                     })?;
                     return Some(dst);
@@ -6385,6 +6387,7 @@ impl Lower<'_> {
                         func,
                         args: args.into_boxed_slice(),
                         token: None,
+                        resumable: true,
                         span: expr.span,
                     })?;
                     return Some(dst);

@@ -183,6 +183,9 @@ pub enum Op {
         func: Reg,
         args: Box<[Reg]>,
         token: Option<Reg>,
+        /// Direct async calls and `Task.LaunchResumable` occupy the bounded
+        /// resumable-frame pool and may suspend/release their worker.
+        resumable: bool,
         span: Span,
     },
     /// 读取模块级全局变量。
