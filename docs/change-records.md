@@ -20,7 +20,7 @@
 | `1.0.2` | 2026-12-26 | `v1.0.2`（`8a05566f`） | 已发布 | Release 工作流 `51935460200` 全绿（6 目标构建 + Draft Release）；15 个资产，SHA256SUMS 校验全部 OK；macOS arm64 与 Kiri Linux x64 资产实跑 `wang 1.0.2`/`Hello.wang` 通过；`site/releases.json` 已同步 |
 | `1.0.3` | 2026-12-26 | `v1.0.3`（`f203d059`） | 已发布 | Release 工作流 `51944729907` 全绿（6 目标构建 + Draft Release）；15 个资产，SHA256SUMS 14/14 OK；macOS arm64 与 Kiri Linux x64 资产实跑 `wang 1.0.3`/`Hello.wang` 通过；`site/releases.json` 已同步；Kiri Stable 在 `1bed9f49` 56875/2 skipped/native 56875 0 unsupported |
 | `1.0.4` | 2026-12-26 | `v1.0.4`（`91b3d877`） | 已发布 | Release 工作流 `51953233589` 全绿（6 目标构建 + Draft Release）；15 个资产，SHA256SUMS 14/14 OK；macOS arm64 与 Kiri Linux x64 资产实跑 `wang 1.0.4`/`Hello.wang` 通过；`site/releases.json` 已同步；Kiri Stable 在 `77c0adf8` 56877/2 skipped/native 56877 0 unsupported |
-| `1.0.5` | 2026-12-27 | 等待候选验证 | 未发布 | 12 月 26 日的临时标签和工作流已取消。本轮按用户指示聚合语言功能并复验，历史 Kiri Stable `9c17f21f` 不作为本次证据。 |
+| `1.0.5` | 2026-12-27 | [`v1.0.5`](https://github.com/neko233-com/wang-mig/releases/tag/v1.0.5)（`10f7ca07`） | 已发布 | [Release 52091511359](https://github.com/neko233-com/wang-mig/actions/runs/52091511359) 10 项通过，六目标共 15 个资产，SHA256SUMS 14/14 一致。 |
 
 ## 3. 改革记录（不可逆地基）
 
@@ -41,7 +41,12 @@
 
 ## 4. 变更记录
 
-### 4.1 `1.0.5`（2026-12-27，补丁候选）
+### 4.1 `1.0.5`（2026-12-27，补丁）
+
+- `10f7ca07` 本机通过 `cargo check --locked --workspace --all-targets`、`cargo test --locked --workspace --all-targets`（2,749 通过，5 忽略）、文档测试、VM 和原生各 56,947 项以及 AOT 27 样例和 32 个 worker。macOS、Linux 两种架构重放对局结果一致。Windows ARM64 已验证 PE 架构和产物，未在该架构运行。未做移动平台验收。
+- `pwsh -NoProfile -File scripts/verify-kiri.ps1 -Commit 10f7ca07 -Scope Stable -Jobs 4` 通过。Linux x64 musl 的串行 VM、并行 VM 与原生各 56,950 项，原生无不支持项。两个异步文件均已通过。
+- 首次工作流 `52089987853` 复制示例运行时时磁盘不足。提交 `2fca95d5` 改为逐例清理目录、云端定向复验、六目标并行打包。`gh workflow run release.yml --ref main -f tag=v1.0.5` 固定产物源码为原标签。Windows x64、Linux x64 与 macOS ARM64 均验证激活、回退至 v1.0.4 和恢复。热更回退时使用匹配的上一版宿主与镜像。
+- 公开校验清单 HTTP 200，与草稿校验清单逐字节一致。macOS ARM64 安装包报告 `wang 1.0.5`。仓库的 `verify-release.yml` 为手动禁用，未改开关，发布后独立工作流不计通过。已用 `pwsh -NoProfile -File scripts/sync-releases.ps1` 更新站点清单并通过 `node tests/site_smoke.mjs`，未部署 Cloudflare 站点。
 
 - 2026-12-27 · [Linux musl 本机续体](../openspec/changes/enable-hosted-musl-continuations/proposal.md)。Kiri Stable 在 `19b7244b` 的 AsyncUnitOutcome 和 DirectAsyncContinuation 拒绝两个原生文件。以完整宿主三元组判定本机，复用 WResume，跨 CPU 或 libc 拒绝，Windows x64 MSVC 跨目标例外保留。源码无需迁移，AfterMs 和 Select 限制不变。目标矩阵、`cargo test -p wang-cli --test resumable_task_parity` 27 项及两个原生文件在 macOS 通过。Kiri 签收另记。
 

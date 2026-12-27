@@ -7,8 +7,8 @@
 ## [1.0.5] - 2026-12-27
 
 ### Release
-- 本次补丁集中交付对局快照、查询与遍历、泛型、异步和 WBC 一致性改进。安装包覆盖 Windows、Linux、macOS 的 x64 和 ARM64，资产状态以 [GitHub Releases](https://github.com/neko233-com/wang-mig/releases) 为准。
-- 桌面安装流程在创建草稿前验证候选包激活、回滚、恢复和对局快照。发布后按同一版本下载并校验安装脚本。移动平台保留目标设计，语言发布默认跳过 iOS 和 Android 平台验证。
+- [Wang v1.0.5 正式版](https://github.com/neko233-com/wang-mig/releases/tag/v1.0.5) 已发布，提供 Windows、Linux、macOS 的 x64 和 ARM64 安装包。15 个资产中，14 个文件均通过 [SHA-256 校验](https://github.com/neko233-com/wang-mig/releases/download/v1.0.5/SHA256SUMS)。
+- Windows x64、Linux x64 和 macOS ARM64 已验证安装、回退到 v1.0.4、恢复和对局快照。六个目标并行打包，示例用完即释放临时文件。移动平台保留目标设计，语言发布默认跳过 iOS 和 Android 平台验证。
 
 ### Fixed
 - Linux musl 本机可以运行通过检查的异步续体。修复 `Task.LaunchResumable` 和复用该路径的普通异步调用被原生构建拒绝的问题。跨架构或跨 libc 的 Linux 构建仍明确拒绝该能力。
