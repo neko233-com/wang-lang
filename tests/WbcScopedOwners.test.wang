@@ -1,0 +1,60 @@
+fn escape_weak() -> Weak<int> {
+    let owner = Rc.New(7);
+    let alias = owner.Clone();
+    return alias.Downgrade();
+}
+
+fn returned_clone(owner: Arc<int>) -> Arc<int> {
+    let first = owner.Clone();
+    let second = first.Clone();
+    return second;
+}
+
+@Test
+fn weak_expires_at_helper_return() {
+    let watch = escape_weak();
+    AssertEq(watch.StrongCount(), 0);
+    Assert(match (watch.Upgrade()) {
+        Option.Some(_) => false,
+        Option.None() => true,
+    });
+}
+
+@Test
+fn reassignment_and_aliases_transfer_exactly_one_owner() {
+    let peer: Arc<int> = Arc.New(73);
+    let baseline = peer.StrongCount();
+    {
+        var current: Arc<int> = Arc.New(11);
+        let previous = current.Downgrade();
+        current = returned_clone(peer);
+        AssertEq(previous.StrongCount(), 0);
+        AssertEq(current.Get(), 73);
+        AssertEq(peer.StrongCount(), baseline + 1);
+        {
+            let alias = current;
+            AssertEq(alias.Get(), 73);
+        }
+        AssertEq(current.Get(), 73);
+    }
+    AssertEq(peer.StrongCount(), baseline);
+}
+
+@Test
+fn nested_exits_drop_inner_owners_only() {
+    let owner: Rc<int> = Rc.New(9);
+    let before = owner.StrongCount();
+    for i in 0..6 {
+        let outer = owner.Clone();
+        for j in 0..6 {
+            let inner = outer.Clone();
+            AssertEq(inner.Get(), 9);
+            if (j == 0) { continue; }
+            if (j == 1) { break; }
+        }
+        AssertEq(owner.StrongCount(), before + 1);
+        if (i == 1) { continue; }
+        if (i == 4) { break; }
+    }
+    AssertEq(owner.StrongCount(), before);
+}

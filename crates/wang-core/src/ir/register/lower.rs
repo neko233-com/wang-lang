@@ -129,6 +129,7 @@ use crate::hybrid::bytecode::{
     ANY_CAST_INT_TAG_U16, ANY_CAST_INT_TAG_U32, ANY_CAST_INT_TAG_U64,
     ANY_CAST_FLOAT_TAG_F32, ANY_CAST_FLOAT_TAG_F64,
     BUILTIN_OWNERSHIP_REF, BUILTIN_OWNERSHIP_I32, BUILTIN_OWNERSHIP_I64, BUILTIN_OWNERSHIP_F64,
+    BUILTIN_OWNER_BIND, BUILTIN_OWNER_RELEASE, BUILTIN_OWNER_END_TEMPS,
     BUILTIN_MOCK_REF, BUILTIN_MOCK_I64,
     BUILTIN_RUNTIME_PLATFORM, BUILTIN_RUNTIME_CPU, BUILTIN_RUNTIME_MEMORY,
     BUILTIN_RUNTIME_DISKS, BUILTIN_RUNTIME_GPUS, BUILTIN_RUNTIME_INFO,
@@ -352,6 +353,8 @@ pub(super) fn compile(
         result,
         scopes: vec![scope],
         scope_pinned: vec![Vec::new()],
+        owners: vec![Vec::new()],
+        owner_expressions: 0,
         ops: Vec::new(),
         loops: Vec::new(),
         reflect_new_table: None,
@@ -434,6 +437,8 @@ struct Lower<'a> {
     scopes: Vec<HashMap<String, Reg>>,
     /// Pinned binding registers introduced in each lexical scope, released on pop.
     scope_pinned: Vec<Vec<Reg>>,
+    owners: Vec<Vec<Reg>>,
+    owner_expressions: usize,
     ops: Vec<Op>,
     loops: Vec<LoopEdges>,
     reflect_new_table: Option<Reg>,
@@ -445,8 +450,13 @@ struct Lower<'a> {
 
 struct LoopEdges {
     id: LoopId,
+    outer_scopes: usize,
     breaks: Vec<usize>,
     continues: Vec<usize>,
+}
+
+fn is_scoped_owner(ty: &Type) -> bool {
+    matches!(ty, Type::Rc(_) | Type::Arc(_) | Type::Weak(_) | Type::RcOption(_))
 }
 
 fn record_slot_kind(kind: ValueFieldKind) -> Option<Kind> {
@@ -494,6 +504,8 @@ pub(crate) fn compile_global_inits(
         result: Kind::SIGNED64,
         scopes: vec![HashMap::new()],
         scope_pinned: vec![Vec::new()],
+        owners: vec![Vec::new()],
+        owner_expressions: 0,
         ops: Vec::new(),
         loops: Vec::new(),
         reflect_new_table: None,
@@ -600,10 +612,12 @@ impl Lower<'_> {
     fn push_scope(&mut self) {
         self.scopes.push(HashMap::new());
         self.scope_pinned.push(Vec::new());
+        self.owners.push(Vec::new());
     }
 
     fn pop_scope(&mut self) -> Option<()> {
         self.scopes.pop()?;
+        self.owners.pop()?;
         for reg in self.scope_pinned.pop()? {
             if let Some(pinned) = self.pinned.get_mut(reg.index()) {
                 if *pinned {
@@ -612,6 +626,38 @@ impl Lower<'_> {
                     self.free.push((kind, reg));
                 }
             }
+        }
+        Some(())
+    }
+
+    fn owner_op(&mut self, builtin: u32, reg: Reg, span: Span) -> Option<()> {
+        self.emit(Op::Builtin {
+            dst: reg,
+            builtin,
+            args: Box::new([reg]),
+            span,
+        })?;
+        Some(())
+    }
+
+    fn end_scopes(&mut self, from: usize, span: Span) -> Option<()> {
+        for i in (from..self.owners.len()).rev() {
+            for j in (0..self.owners[i].len()).rev() {
+                self.owner_op(BUILTIN_OWNER_RELEASE, self.owners[i][j], span)?;
+            }
+        }
+        Some(())
+    }
+
+    fn end_owner_temps(&mut self, start: usize, span: Span) -> Option<()> {
+        if self.owner_expressions != start {
+            let dst = self.reg(Kind::SIGNED64)?;
+            self.emit(Op::Builtin {
+                dst,
+                builtin: BUILTIN_OWNER_END_TEMPS,
+                args: Box::new([]),
+                span,
+            })?;
         }
         Some(())
     }
@@ -696,9 +742,14 @@ impl Lower<'_> {
             }
             self.emit(Op::Statement(body.span))?;
             self.frames.push(Vec::new());
+            let owners_before = self.owner_expressions;
             let next_live = match &stmt.op {
                 Statement::Bind { name, init } => {
                     let reg = self.expr(init)?;
+                    if is_scoped_owner(self.project.types.get(init.id as usize)?) {
+                        self.owner_op(BUILTIN_OWNER_BIND, reg, stmt.span)?;
+                        self.owners.last_mut()?.push(reg);
+                    }
                     self.pin(reg);
                     self.scope_pinned.last_mut()?.push(reg);
                     self.scopes.last_mut()?.insert(name.clone(), reg);
@@ -726,6 +777,7 @@ impl Lower<'_> {
                     true
                 }
                 Statement::Jump(jump) => {
+                    self.end_scopes(self.loops.last()?.outer_scopes, stmt.span)?;
                     let at = self.emit(Op::Jump(usize::MAX))?;
                     let target = self.loops.last_mut()?;
                     if target.id != jump.loop_id() {
@@ -790,6 +842,7 @@ impl Lower<'_> {
                     if_false,
                 } => {
                     let input = self.expr(condition)?;
+                    self.end_owner_temps(owners_before, stmt.span)?;
                     let otherwise = self.emit(Op::If {
                         input,
                         equals: false,
@@ -815,6 +868,11 @@ impl Lower<'_> {
                 }
                 _ => return None,
             };
+            if next_live && !matches!(stmt.op, Statement::Branch { .. } | Statement::Scope(_)
+                | Statement::Range { .. } | Statement::While { .. })
+            {
+                self.end_owner_temps(owners_before, stmt.span)?;
+            }
             let frame = self.frames.pop()?;
             self.release_frame(frame);
             live = next_live;
@@ -823,6 +881,9 @@ impl Lower<'_> {
             }
         }
         if child {
+            if live {
+                self.end_scopes(self.owners.len() - 1, body.span)?;
+            }
             self.pop_scope()?;
         }
         Some(live)
@@ -853,6 +914,12 @@ impl Lower<'_> {
                         } else {
                             self.coerce_kind(src, dst_kind)?
                         };
+                        if is_scoped_owner(&store.ty) && self.owners.iter().any(|s| s.contains(&dst)) {
+                            // Evaluate and adopt first, including when the RHS
+                            // borrows the slot being overwritten.
+                            self.owner_op(BUILTIN_OWNER_BIND, src, span)?;
+                            self.owner_op(BUILTIN_OWNER_RELEASE, dst, span)?;
+                        }
                         self.emit(Op::Copy(dst, src))?;
                     }
                     StoreValue::Compound {
@@ -1152,7 +1219,9 @@ impl Lower<'_> {
             exit: usize::MAX,
             span: condition.span,
         })?;
+        let owners_before = self.owner_expressions;
         let input = self.expr(condition)?;
+        self.end_owner_temps(owners_before, condition.span)?;
         let pc = self.emit(Op::WhileCheck { input, header })?;
         let Op::WhileHead { check, .. } = &mut self.ops[header] else {
             unreachable!("lowerer just emitted the header")
@@ -1166,6 +1235,7 @@ impl Lower<'_> {
     fn loop_body(&mut self, id: LoopId, header: usize, body: &Body) -> Option<Vec<usize>> {
         self.loops.push(LoopEdges {
             id,
+            outer_scopes: self.owners.len(),
             breaks: Vec::new(),
             continues: Vec::new(),
         });
@@ -2493,6 +2563,9 @@ impl Lower<'_> {
         let project = self.project;
         let id = expr.id as usize;
         let ty = project.types.get(id)?;
+        if is_scoped_owner(ty) && !matches!(expr.kind, ExprKind::Ident(_)) {
+            self.owner_expressions += 1;
+        }
         let resolution = project.resolutions.get(id)?;
         let kind = if matches!(ty, Type::Any)
             && matches!(

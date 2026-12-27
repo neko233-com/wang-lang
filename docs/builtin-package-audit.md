@@ -59,3 +59,15 @@ cargo test -p wang-core -j 2 --test wbc_builtin_suites -- --nocapture
 - 此前 `wang test crates/wang-core/stdlib/tests --strict -q -j 4` 的目录基线为 VM 4326 通过、1 跳过，增加 `--native` 为 4326 通过、0 不支持。该目录含上表直接测试及其他共享回归，共 67 个文件。
 - 平台屏蔽/桥接矩阵见 [platform-capabilities.md](platform-capabilities.md)；模块/宿主策略拒绝路径由 `capability_*`、`host_policy_admission` 与归档能力准入回归覆盖。
 - 本表是逐项审计证据索引，不把单平台/单后端结果外推为未执行的平台验证。
+
+## WBC 扩展验收
+
+日常命令还会运行 `Ownership.test.wang`、`OwnershipArc.test.wang` 和两份独立边界夹具。发布候选需要覆盖整个标准库测试目录，可在单次命令里开启全量模式。
+
+```powershell
+pwsh -NoProfile -Command '$env:WANG_WBC_STDLIB_FULL="1"; cargo test -p wang-core -j 2 --test wbc_builtin_suites -- --nocapture'
+```
+
+2026-12-27 的 macOS arm64 结果为 **65 个文件、4321 个用例通过**，其中 350 个为表内直接用例，3971 个为补充用例。无全局变量的生成向量可在同一文件内复用已验证的镜像，每个向量使用独立调用帧。其他用例逐例重建实例。目录外的数值与所有权夹具各 3 个用例，未加到目录总数。
+
+`Ptr.test.wang` 和 `PtrCall.test.wang` 涉及原生裸指针和 DLL 间接调用，严格 WBC 构建以 `E_WBC_INCOMPLETE` 拒绝这两个文件。两者覆盖本机 5 个可运行测试和 1 个 Windows 专项。拒绝文件与执行通过数分开记录，禁止用 VM 或 AOT 替代其 WBC 结果。

@@ -168,7 +168,7 @@ fn builtin_family(id: u32) -> Option<&'static str> {
         566..=570 => "seq-insert",
         571 => "channel",
         572 => "any-cast",
-        573..=576 => "ownership",
+        573..=576 | 636..=638 => "ownership",
         577..=578 => "mock",
         579..=584 => "host-call",
         585..=594 => "seq-sum",
@@ -1099,7 +1099,7 @@ mod tests {
         assert_eq!(builtin_family(594), Some("seq-sum"));
         assert_eq!(builtin_family(595), Some("seq-query"));
         assert_eq!(builtin_family(606), Some("seq-query"));
-        for id in 0..=635 {
+        for id in 0..=638 {
             assert!(builtin_sig(id).is_some(), "WBC verifier missing builtin {id}");
             assert!(builtin_family(id).is_some(), "missing WBC builtin {id}");
         }
@@ -1111,7 +1111,10 @@ mod tests {
             assert!(builtin_sig(id).is_some(), "WBC verifier missing builtin {id}");
             assert_eq!(builtin_family(id), Some("channel"));
         }
-        for id in [636, 1024, u32::MAX] {
+        for id in 636..=638 {
+            assert_eq!(builtin_family(id), Some("ownership"));
+        }
+        for id in [639, 1024, u32::MAX] {
             assert_eq!(builtin_sig(id), None, "unexpected WBC builtin {id}");
             assert_eq!(builtin_family(id), None, "unknown builtin {id} must be rejected");
         }
@@ -1120,7 +1123,7 @@ mod tests {
     #[test]
     fn rejects_new_builtin_ids_with_classified_family() {
         use wang_core::hybrid::bytecode::{builtin_sig, BUILTIN_SYS_NATIVE_CALL};
-        for id in 548..=635 {
+        for id in 548..=638 {
             let builtin = builtin_sig(id).expect("known WBC builtin");
             let variadic = id == BUILTIN_SYS_NATIVE_CALL || (573..=584).contains(&id);
             let (sig, code) = if variadic {

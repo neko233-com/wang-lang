@@ -11,7 +11,7 @@
 //!   映射回主 VM 引用；外部原生方法经闭包/钩子回跳。
 
 use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
@@ -157,6 +157,7 @@ use crate::hybrid::bytecode::{
     BUILTIN_CHANNEL_SEND_U32, BUILTIN_CHANNEL_TRY_SEND_U32,
     BUILTIN_CHANNEL_SEND_U64, BUILTIN_CHANNEL_TRY_SEND_U64,
     BUILTIN_OWNERSHIP_REF, BUILTIN_OWNERSHIP_I32, BUILTIN_OWNERSHIP_I64, BUILTIN_OWNERSHIP_F64,
+    BUILTIN_OWNER_BIND, BUILTIN_OWNER_RELEASE,
     BUILTIN_MOCK_REF, BUILTIN_MOCK_I64,
     BUILTIN_RUNTIME_PLATFORM, BUILTIN_RUNTIME_CPU, BUILTIN_RUNTIME_MEMORY,
     BUILTIN_RUNTIME_DISKS, BUILTIN_RUNTIME_GPUS, BUILTIN_RUNTIME_INFO,
@@ -496,6 +497,21 @@ struct HostSlot {
     ty: TypeHandle,
 }
 
+#[derive(Debug, Default, Clone)]
+struct OwnerFrame {
+    depth: usize,
+    temps: HashSet<u64>,
+    locals: HashSet<u64>,
+}
+
+fn scoped_owner(value: &HostValue) -> bool {
+    matches!(
+        value,
+        HostValue::Rc(_) | HostValue::Arc(_) | HostValue::RcFromArc(_)
+            | HostValue::WeakRc(_) | HostValue::WeakArc(_) | HostValue::LocalRcOption(_)
+    )
+}
+
 /// 代际句柄表：主 VM 引用值穿过 WBC 边界的存放处。
 ///
 /// 句柄 = 低 32 位槽下标 | 高 32 位代际；槽位复用时代际递增，旧句柄自动失效（ABA 防护）。
@@ -509,6 +525,8 @@ pub struct HostHandleTable {
     strings: HashMap<String, u64>,
     /// Test-only mock registry backing WBC `Mock.*` builtins.
     mocks: HashMap<String, HostValue>,
+    owner_frames: Vec<OwnerFrame>,
+    owner_depth: usize,
 }
 
 impl HostHandleTable {
@@ -527,6 +545,15 @@ impl HostHandleTable {
     }
 
     fn insert_with_pin(&mut self, value: HostValue, ty: TypeHandle, pinned: bool) -> u64 {
+        let track = !pinned && self.owner_depth > 0 && scoped_owner(&value);
+        let handle = self.insert_slot(value, ty, pinned);
+        if track {
+            self.active_owners().temps.insert(handle);
+        }
+        handle
+    }
+
+    fn insert_slot(&mut self, value: HostValue, ty: TypeHandle, pinned: bool) -> u64 {
         self.live += 1;
         if let Some(index) = self.free.pop() {
             let slot = &mut self.slots[index as usize];
@@ -546,6 +573,36 @@ impl HostHandleTable {
             ty,
         });
         pack_handle(index, 1)
+    }
+
+    // Scalar-only invocations update a depth counter, without allocating a
+    // frame or touching any parent's local handles.
+    fn active_owners(&mut self) -> &mut OwnerFrame {
+        debug_assert!(self.owner_depth > 0);
+        if self.owner_frames.last().is_none_or(|f| f.depth != self.owner_depth) {
+            self.owner_frames.push(OwnerFrame { depth: self.owner_depth, ..OwnerFrame::default() });
+        }
+        self.owner_frames.last_mut().unwrap()
+    }
+
+    fn bind_owner(&mut self, handle: u64) -> Result<u64, VmError> {
+        if self.owner_depth == 0 {
+            return Err(VmError::Native("missing WBC owner frame".into()));
+        }
+        let value = self.resolve(handle).filter(|v| scoped_owner(v))
+            .ok_or_else(|| VmError::Native("invalid WBC owner handle".into()))?;
+        let local = if self.owner_frames.last().is_some_and(|f| {
+            f.depth == self.owner_depth && f.temps.contains(&handle)
+        }) {
+            handle
+        } else {
+            // A caller, another binding or a global still owns the source.
+            self.insert_slot(value.clone(), TypeHandle(0), false)
+        };
+        let frame = self.active_owners();
+        frame.temps.remove(&local);
+        frame.locals.insert(local);
+        Ok(local)
     }
 
     /// 驻留不可变字符串常量，命中有效句柄时不重复分配。
@@ -897,6 +954,7 @@ fn serialize_wbc_regs(
     let mut regs = Vec::with_capacity(suspend.regs.len());
     let mut shared = Vec::new();
     let mut seen = HashMap::new();
+    let mut owners = Vec::new();
     for value in suspend.regs {
         match value {
             BcValue::Ref(0) => regs.push(WbcFrameValue::RawHandle(0)),
@@ -910,6 +968,13 @@ fn serialize_wbc_regs(
                     let owned = host.handles.take(handle)?;
                     let copied = crate::interp::SendValue::take_value(owned).ok()?;
                     let index = shared.len();
+                    if let Some(frame) = host.handles.owner_frames.last() {
+                        if frame.locals.contains(&handle) {
+                            owners.push((index, true));
+                        } else if frame.temps.contains(&handle) {
+                            owners.push((index, false));
+                        }
+                    }
                     shared.push(copied);
                     seen.insert(handle, index);
                     index
@@ -925,6 +990,7 @@ fn serialize_wbc_regs(
         random: host.random,
         regs,
         shared,
+        owners,
     })
 }
 
@@ -2649,6 +2715,17 @@ pub struct HybridHost<'a> {
 }
 
 impl<'a> HybridHost<'a> {
+    fn release_scoped_owner(&mut self, handle: u64) {
+        // Fields and containers hold cloned host values. A global slot holds
+        // the handle itself and keeps it live beyond this method invocation.
+        if self.handles.is_pinned(handle) || self.globals.as_ref().is_some_and(|globals| {
+            globals.lock().map(|s| s.slots.contains(&BcValue::Ref(handle))).unwrap_or(true)
+        }) {
+            return;
+        }
+        self.handles.remove(handle);
+    }
+
     pub fn new(
         handles: &'a mut HostHandleTable,
         natives: Option<Arc<Mutex<HashMap<MethodHandle, RegisteredNative>>>>,
@@ -3047,6 +3124,51 @@ fn serve_http_wbc(host: &mut HybridHost<'_>, args: &[BcValue]) -> Result<BcValue
     }
 
 impl VmHost for HybridHost<'_> {
+    fn enter_owner_frame(&mut self, _resumed: bool) {
+        self.handles.owner_depth += 1;
+    }
+
+    fn leave_owner_frame(&mut self, result: &Result<BcValue, VmError>) {
+        let escape = match result {
+            Err(VmError::Suspend(_)) => return,
+            Ok(BcValue::Ref(h)) | Err(VmError::Thrown(BcValue::Ref(h))) => Some(*h),
+            _ => None,
+        };
+        let depth = self.handles.owner_depth;
+        self.handles.owner_depth -= 1;
+        if self.handles.owner_frames.last().is_none_or(|f| f.depth != depth) {
+            return;
+        }
+        let frame = self.handles.owner_frames.pop().unwrap();
+        for handle in frame.locals.into_iter().chain(frame.temps) {
+            if Some(handle) == escape {
+                if self.handles.owner_depth != 0 {
+                    self.handles.active_owners().temps.insert(handle);
+                }
+            } else {
+                self.release_scoped_owner(handle);
+            }
+        }
+    }
+
+    fn end_owner_temporaries(&mut self, regs: &mut [BcValue]) -> Result<(), VmError> {
+        let Some(frame) = self.handles.owner_frames.last_mut()
+            .filter(|f| f.depth == self.handles.owner_depth) else { return Ok(()) };
+        if frame.temps.is_empty() {
+            return Ok(());
+        }
+        let temps = std::mem::take(&mut frame.temps);
+        for reg in regs {
+            if matches!(*reg, BcValue::Ref(h) if temps.contains(&h)) {
+                *reg = BcValue::Ref(0);
+            }
+        }
+        for h in temps {
+            self.release_scoped_owner(h);
+        }
+        Ok(())
+    }
+
     fn call_native(
         &mut self,
         method: MethodHandle,
@@ -3135,11 +3257,23 @@ impl VmHost for HybridHost<'_> {
             let resume_method_codes = method_codes.clone();
             Some(Arc::new(move |frame| {
             use crate::hybrid::bytecode::WbcFrameValue;
-            let crate::hybrid::bytecode::WbcResumeFrame { pc, regs, shared, random, .. } = frame;
+            let crate::hybrid::bytecode::WbcResumeFrame { pc, regs, shared, random, owners, .. } = frame;
             let mut handles = HostHandleTable::default();
             let mut shared_handles = Vec::with_capacity(shared.len());
             for value in shared {
                 shared_handles.push(handles.insert(value.into_value(), TypeHandle(0)));
+            }
+            if !owners.is_empty() {
+                let mut restored = OwnerFrame { depth: 1, ..OwnerFrame::default() };
+                for (index, bound) in owners {
+                    let handle = shared_handles[index];
+                    if bound {
+                        restored.locals.insert(handle);
+                    } else {
+                        restored.temps.insert(handle);
+                    }
+                }
+                handles.owner_frames.push(restored);
             }
             let regs = regs
                 .into_iter()
@@ -3424,6 +3558,24 @@ impl VmHost for HybridHost<'_> {
     }
 
     fn call_builtin(&mut self, builtin: u32, args: &[BcValue]) -> Result<BcValue, VmError> {
+        if matches!(builtin, BUILTIN_OWNER_BIND | BUILTIN_OWNER_RELEASE) {
+            let [BcValue::Ref(handle)] = args else {
+                return Err(VmError::Native("WBC ownership requires one reference".into()));
+            };
+            if builtin == BUILTIN_OWNER_BIND {
+                return self.handles.bind_owner(*handle).map(BcValue::Ref);
+            }
+            let depth = self.handles.owner_depth;
+            if !self.handles.resolve(*handle).is_some_and(scoped_owner)
+                || !self.handles.owner_frames.last_mut().is_some_and(|f| {
+                    f.depth == depth && f.locals.remove(handle)
+                })
+            {
+                return Err(VmError::Native("invalid or borrowed WBC owner release".into()));
+            }
+            self.release_scoped_owner(*handle);
+            return Ok(BcValue::Ref(0));
+        }
         if (BUILTIN_HOST_CALL_REF..=BUILTIN_HOST_CALL_F64).contains(&builtin) {
             if let Some(BcValue::Ref(h)) = args.first().copied() {
                 let is_http_serve = matches!(
@@ -7986,6 +8138,136 @@ pub fn launch() -> int {
     }
 
     // ---- 句柄表：稳定、代际回收、跨 reload 不悬垂 ----
+
+    #[test]
+    fn scoped_owner_calls_have_verified_stack_maps() {
+        use crate::hybrid::bytecode::BUILTIN_OWNER_END_TEMPS;
+        let source = r#"
+pub fn run() -> int {
+    let root = Rc.New(18);
+    { let other = root.Clone(); AssertEq(other.Get(), 18); }
+    return root.Get();
+}
+"#;
+        let project = crate::driver::build_sources("main.wang", &[("main.wang".into(), source.into())]).unwrap();
+        let (_, bytes, report) = crate::hybrid::build::build_lib2_project(project, "scope").unwrap();
+        assert!(report.aot_only.is_empty(), "{report:?}");
+        let lib = Lib2Image::decode(&bytes).unwrap();
+        let mut found = HashSet::new();
+        for (method, stack) in lib.code.methods.iter().zip(&lib.stackmaps) {
+            for (pc, ins) in method.code.iter().enumerate() {
+                if ins.op == Op::CallBuiltin && matches!(
+                    ins.imm, BUILTIN_OWNER_BIND | BUILTIN_OWNER_RELEASE | BUILTIN_OWNER_END_TEMPS
+                ) {
+                    let point = stack.at(pc as u32).expect("missing owner safepoint");
+                    assert_eq!(point.slots.len(), method.num_regs as usize);
+                    if ins.imm != BUILTIN_OWNER_END_TEMPS {
+                        assert!(point.slots[ins.b as usize].is_ref());
+                        assert!(point.slots[ins.a as usize].is_ref());
+                    }
+                    found.insert(ins.imm);
+                }
+            }
+        }
+        assert_eq!(found.len(), 3);
+    }
+
+    #[test]
+    fn scoped_owner_global_survives_rebind_and_rejected_candidate() {
+        let source = r#"
+hot var active: Arc<int> = Arc.New(7);
+pub fn publish() -> int {
+    { let replacement: Arc<int> = Arc.New(91); active = replacement; }
+    return active.Get();
+}
+pub fn read() -> int { return active.Get(); }
+"#;
+        let project = crate::driver::build_sources("main.wang", &[("main.wang".into(), source.into())]).unwrap();
+        let (_, bytes, report) = crate::hybrid::build::build_lib2_project(project, "scope").unwrap();
+        assert!(report.aot_only.is_empty(), "{report:?}");
+        let mut registry = HybridRegistry::new();
+        let summary = registry.load(&bytes).unwrap();
+        let entry = |suffix: &str| summary.exports.iter().find(|e| e.ends_with(suffix)).unwrap().clone();
+        let read = entry(".read");
+        assert_eq!(registry.call_export(&read, &[]).unwrap(), BcValue::I64(7));
+        assert_eq!(registry.call_export(&entry(".publish"), &[]).unwrap(), BcValue::I64(91));
+        let next = registry.load(&bytes).unwrap();
+        assert!(next.rebound > 0);
+        registry.drain_archived();
+        assert_eq!(registry.call_export(&read, &[]).unwrap(), BcValue::I64(91));
+
+        let mut bad = Lib2Image::decode(&bytes).unwrap();
+        let call = bad.code.methods.iter_mut().flat_map(|m| &mut m.code)
+            .find(|i| i.op == Op::CallBuiltin && i.imm == BUILTIN_OWNER_BIND).unwrap();
+        call.imm = u32::MAX;
+        let count = registry.handle_count();
+        assert!(registry.load(&bad.encode().unwrap()).is_err());
+        assert_eq!(registry.handle_count(), count);
+        assert_eq!(registry.call_export(&read, &[]).unwrap(), BcValue::I64(91));
+    }
+
+    #[test]
+    fn scalar_invocations_need_no_owner_frame_storage() {
+        let mut table = HostHandleTable::new();
+        let mut host = HybridHost::new(&mut table, None, None);
+        for _ in 0..64 {
+            host.enter_owner_frame(false);
+        }
+        for _ in 0..64 {
+            host.leave_owner_frame(&Ok(BcValue::I64(1)));
+        }
+        assert_eq!(table.owner_frames.capacity(), 0);
+    }
+
+    #[test]
+    fn scoped_owners_keep_aliases_once_across_suspension_and_drop_on_cancel() {
+        let mut table = HostHandleTable::new();
+        let mut host = HybridHost::new(&mut table, None, None);
+        host.enter_owner_frame(false);
+        let value = Arc::new(Mutex::new(crate::value::Shared::from_value(&HostValue::Int(97)).unwrap()));
+        let handle = host.handles.insert(HostValue::Arc(value.clone()), TypeHandle(0));
+        let bound = host.call_builtin(BUILTIN_OWNER_BIND, &[BcValue::Ref(handle)]).unwrap();
+        let frame = serialize_wbc_regs(&mut host, crate::hybrid::bytecode::WbcSuspend {
+            pc: 2,
+            target: 3,
+            regs: vec![bound, bound],
+        }).unwrap();
+        assert_eq!(frame.shared.len(), 1);
+        assert_eq!(frame.owners, vec![(0, true)]);
+        assert_eq!(Arc::strong_count(&value), 2);
+        drop(frame);
+        assert_eq!(Arc::strong_count(&value), 1);
+        assert_eq!(table.live(), 0);
+    }
+
+    #[test]
+    fn scoped_owners_reject_borrowed_stale_and_duplicate_release() {
+        let mut table = HostHandleTable::new();
+        let value = Rc::new(RefCell::new(HostValue::Int(9)));
+        let pin = table.insert_pinned(HostValue::Rc(value.clone()), TypeHandle(0));
+        let mut host = HybridHost::new(&mut table, None, None);
+        host.enter_owner_frame(false);
+        let pinned = BcValue::Ref(pin);
+        assert!(host.call_builtin(BUILTIN_OWNER_RELEASE, &[pinned]).is_err());
+        let first = host.call_builtin(BUILTIN_OWNER_BIND, &[pinned]).unwrap();
+        assert_ne!(first, pinned);
+        host.enter_owner_frame(false);
+        assert!(host.call_builtin(BUILTIN_OWNER_RELEASE, &[first]).is_err());
+        let nested = host.call_builtin(BUILTIN_OWNER_BIND, &[first]).unwrap();
+        assert_ne!(first, nested);
+        host.leave_owner_frame(&Err(VmError::NullReference));
+        assert_eq!(Rc::strong_count(&value), 3);
+        host.call_builtin(BUILTIN_OWNER_RELEASE, &[first]).unwrap();
+        assert!(host.call_builtin(BUILTIN_OWNER_RELEASE, &[first]).is_err());
+        let second = host.call_builtin(BUILTIN_OWNER_BIND, &[pinned]).unwrap();
+        assert_ne!(second, first);
+        assert!(host.call_builtin(BUILTIN_OWNER_RELEASE, &[first]).is_err());
+        assert_eq!(Rc::strong_count(&value), 3);
+        host.leave_owner_frame(&Ok(BcValue::I64(0)));
+        assert_eq!(Rc::strong_count(&value), 2);
+        assert!(table.is_pinned(pin));
+        assert_eq!(table.live(), 1);
+    }
 
     #[test]
     fn handle_table_generation_rejects_stale_and_reuses_slots() {

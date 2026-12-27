@@ -787,6 +787,11 @@ pub const BUILTIN_SEQ_REMOVE_AT_I32: u32 = 632;
 pub const BUILTIN_SEQ_REMOVE_AT_I64: u32 = 633;
 pub const BUILTIN_SEQ_REMOVE_AT_F64: u32 = 634;
 pub const BUILTIN_SEQ_REMOVE_AT_BOOL: u32 = 635;
+/// A checked binding adopts a new owner or copies a borrowed one. Releasing a
+/// binding requires the same invocation and generation that acquired it.
+pub const BUILTIN_OWNER_BIND: u32 = 636;
+pub const BUILTIN_OWNER_RELEASE: u32 = 637;
+pub const BUILTIN_OWNER_END_TEMPS: u32 = 638;
 /// Target tag values for `BUILTIN_ANY_CAST_INT`: 0..=3 signed i8/i16/i32/i64,
 /// 4..=7 unsigned u8/u16/u32/u64.
 pub const ANY_CAST_INT_TAG_I8: i32 = 0;
@@ -1055,6 +1060,8 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_CHANNEL_SEND_U64 | BUILTIN_CHANNEL_TRY_SEND_U64 => {
             BuiltinSig { params: &[R, I64], ret: I64 }
         }
+        BUILTIN_OWNER_BIND | BUILTIN_OWNER_RELEASE => BuiltinSig { params: R1, ret: R },
+        BUILTIN_OWNER_END_TEMPS => BuiltinSig { params: &[], ret: I64 },
         BUILTIN_OWNERSHIP_REF => BuiltinSig { params: &[], ret: R },
         BUILTIN_OWNERSHIP_I32 => BuiltinSig { params: &[], ret: I32 },
         BUILTIN_OWNERSHIP_I64 => BuiltinSig { params: &[], ret: I64 },
@@ -1637,6 +1644,13 @@ impl From<BytecodeError> for VmError {
 
 /// 宿主接口：对象与外部方法由宿主实现；VM 只持有引用键（`u64`）。
 pub trait VmHost {
+    /// New WBC calls borrow their argument handles. An owned return or throw
+    /// transfers to the caller; a parked task takes its frame along instead.
+    fn enter_owner_frame(&mut self, _resumed: bool) {}
+    fn leave_owner_frame(&mut self, _result: &Result<Value, VmError>) {}
+    fn end_owner_temporaries(&mut self, _regs: &mut [Value]) -> Result<(), VmError> {
+        Err(VmError::Native("WBC host does not support scoped owners".into()))
+    }
     fn call_native(&mut self, method: MethodHandle, args: &[Value]) -> Result<Value, VmError>;
     fn new_object(&mut self, ty: TypeHandle) -> Result<u64, VmError>;
     fn get_field(&mut self, object: u64, field: FieldHandle) -> Result<Value, VmError>;
@@ -3065,6 +3079,8 @@ pub(crate) struct WbcResumeFrame {
     pub(crate) random: crate::interp::GameRandom,
     pub(crate) regs: Vec<WbcFrameValue>,
     pub(crate) shared: Vec<crate::interp::SendValue>,
+    /// Indices in shared, with true marking a lexical binding (false: temporary).
+    pub(crate) owners: Vec<(usize, bool)>,
 }
 
 pub(crate) enum WbcStepOutcome {
@@ -4530,7 +4546,9 @@ fn run_method_state(
         *depth -= 1;
         return Err(VmError::CallDepthExceeded);
     }
+    host.enter_owner_frame(resumed.is_some());
     let result = run_body(unit, method_index, args, resumed, host, ctx, method_codes, depth);
+    host.leave_owner_frame(&result);
     *depth -= 1;
     result
 }
@@ -4921,6 +4939,12 @@ fn run_body(
                 }
             }
             Op::CallBuiltin => {
+                if ins.imm == BUILTIN_OWNER_END_TEMPS {
+                    host.end_owner_temporaries(&mut regs)?;
+                    regs[a] = Value::I64(0);
+                    pc += 1;
+                    continue;
+                }
                 let call_args = regs[b..b + c].to_vec();
                 if resume_skip == Some(pc) {
                     resume_skip = None;
@@ -4965,7 +4989,18 @@ fn run_body(
                     method_codes,
                     depth,
                 ) {
-                    Ok(value) => regs[a] = value,
+                    Ok(value) => {
+                        if ins.imm == BUILTIN_OWNER_RELEASE {
+                            // The argument window may still contain copies of
+                            // the consumed handle when execution next suspends.
+                            for reg in &mut regs {
+                                if *reg == call_args[0] {
+                                    *reg = Value::Ref(0);
+                                }
+                            }
+                        }
+                        regs[a] = value;
+                    }
                     Err(VmError::Thrown(thrown)) => {
                         if dispatch_thrown(
                             mc,
@@ -5170,6 +5205,33 @@ mod tests {
         let bytes = unit.encode();
         let back = CodeUnit::decode(&bytes).unwrap();
         assert_eq!(unit, back);
+    }
+
+    #[test]
+    fn scoped_owner_helpers_require_ref_slots_and_exact_arity() {
+        let (natives, fields) = empty_ctx();
+        let ctx = VerifyContext { natives: &natives, fields: &fields };
+        for builtin in [BUILTIN_OWNER_BIND, BUILTIN_OWNER_RELEASE] {
+            let method = |ty, argc| MethodCode {
+                sig: MethodSig::new(vec![ty], RegType::Ref),
+                num_regs: 2,
+                code: vec![
+                    Instruction::new(Op::CallBuiltin, 1, 0, argc, builtin),
+                    Instruction::new(Op::Ret, 1, 1, 0, 0),
+                ],
+                pool: vec![],
+                handlers: vec![],
+            };
+            assert!(verify_unit(&[method(RegType::Ref, 1)], &ctx).is_ok());
+            assert!(matches!(
+                verify_unit(&[method(RegType::I64, 1)], &ctx),
+                Err(BytecodeError::TypeMismatch { expected: RegType::Ref, .. })
+            ));
+            assert!(matches!(
+                verify_unit(&[method(RegType::Ref, 0)], &ctx),
+                Err(BytecodeError::UnknownBuiltin { .. })
+            ));
+        }
     }
 
     #[test]

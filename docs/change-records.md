@@ -43,6 +43,8 @@
 
 ### 4.1 `1.0.5`（2026-12-27，补丁候选）
 
+- 2026-12-27 · [WBC 作用域所有权](ownership.md)。修复循环局部克隆滞留和 helper 返回后弱引用仍能升级的问题。内建 636–638 执行绑定、释放和临时值清理。先升级宿主，旧运行时拒绝未知内建。重复释放、过时代际、调用方借用、热更新失败与挂起丢弃有拒绝或清理用例。macOS arm64 上 `hybrid::` 180 项、`wbc_backend` 9 项、`wbc_hot_schema` 10 项、`wbc_ownership` 1 项、`wbc_resumable_frames` 4 项、`resumable_task_parity` 27 项通过。[扩展标准库](builtin-package-audit.md)运行 65 文件、4,321 项通过，另有两份原生裸指针文件明确拒绝。
+
 - 2026-12-27 · [原生局部所有权](../openspec/changes/drop-current-aot-local-owner/tasks.md)。重赋值先取得新值再释放旧值，退出边读取当前 SSA 变量。强计数观察期间实际保留接收者。调用方式不变，旧代码若手工补 1 应删去修正。`AotCurrentOwner.test.wang` 三后端各 3 项、`native_case_tests::` 和 `local_strong::` 30 项、`f2_weak_local_upgrade` 与 `wbc_resumable_frames` 各 4 项通过。覆盖自赋值、分支、循环退出与弱引用失效。
 
 - 2026-12-27 · [桌面交付](../openspec/changes/verify-desktop-install-before-draft/tasks.md)。版本与标签须一致，六个资产缺一即失败。新增三平台候选激活、快照和回滚验证，发布后用同版安装脚本与 SHA256SUMS 复验。原站点的两个安装脚本与本地候选不同。两份 YAML 及 19 个命令块静态检查、macOS 隔离切换、坏摘要拒绝已通过，真实资产及工作流另行记账。用户调整后默认不做 iOS / Android 平台验证，保留目标约束及桌面矩阵。继承工作目录，批量输出摘要。
