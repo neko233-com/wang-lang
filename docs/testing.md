@@ -18,6 +18,8 @@ wang test examples/Tests.test.wang --list
 
 ## 执行与分组
 
+本机 `wang test` 的测试主线程和工作线程都遵守 `Time.SleepMs`。测量间隔请用 `Time.NowUs()`。根测试的 `Time.NowMs()` 保持隔离的测试时钟。输出捕获、浏览器协作式调度与嵌入方的 `BufferHost` 行为保持不变。
+
 系统专用的 `@test` 函数可附一个 `@platform("windows")`、`@platform("linux")` 或 `@platform("macos")`。匹配的是执行测试的宿主，不是编译目标。文件仍要通过检查；不匹配时 VM 报告 skipped，native 不生成测试入口。拼写错误、重复标注和 `--strict` 下零执行均返回非零。示例见 `crates/wang-core/stdlib/tests/PtrCall.test.wang`：只有调用 kernel32 的用例限于 Windows。
 
 每个文件是一个叶组，目录是父组，每个无参 `@test fn` 是一条独立用例。例如在 `tests/conformance` 下，`codec` 包括 `codec/sha1` 和 `codec/sha256` 等子组；后者对应 `codec/sha256.test.wang`。不需要额外注册。父组按路径段匹配，`math` 不匹配 `math2`。

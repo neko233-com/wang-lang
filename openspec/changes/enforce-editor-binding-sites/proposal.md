@@ -12,6 +12,8 @@ Check declaration roles across direct imports before synthesizing the entry and 
 
 - `annotations-reflection` covers editor roles and callback resolution.
 
+- `testing-runner` keeps native waits consistent in the root and worker tasks of a test.
+
 ## Impact
 
 Editor diagnostics and previously ambiguous project scripts. No changes to player data or the host ABI.

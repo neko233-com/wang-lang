@@ -191,3 +191,12 @@ Windows x64 的 `watch_source`、`watch_archive` 集成夹具 MUST 在子进程�
 
 - **WHEN** 监视中的兼容版本最后自行返回
 - **THEN** 必须保留两路输出各自的行序并确认真实成功退出，不能将主动停止或清理未完成判为自然成功。
+
+### Requirement: Native root test sleep
+
+The native VM test runner MUST honor a requested positive Time.SleepMs interval in the test root, as in a native application worker. Captured output, the isolated wall clock and the default nonblocking BufferHost MUST remain independent of this policy.
+
+#### Scenario: A worker publishes a value to an awaiting test
+
+- **WHEN** a test sleeps between atomic acquire loads
+- **THEN** each requested wait permits other native threads to make progress without exhausting the loop as a busy poll.

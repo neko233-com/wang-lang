@@ -4,11 +4,29 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use crate::driver::{build_project, Build};
-use crate::host::BufferHost;
+use crate::host::{BufferHost, Host};
 use crate::manifest::Project;
 use crate::source::render_diagnostics;
 use crate::value::Value;
 use crate::Vm;
+
+// Preserve the isolated input/output and deterministic wall clock of a
+// captured test. Native root tests must honor SleepMs just like workers.
+// BufferHost itself remains nonblocking for embedders and browser VMs.
+#[derive(Default)]
+struct TestHost(BufferHost);
+
+impl Host for TestHost {
+    fn print(&mut self, text: &str) { self.0.print(text); }
+    fn eprint(&mut self, text: &str) { self.0.eprint(text); }
+    fn now_ms(&mut self) -> i64 { self.0.now_ms() }
+    fn read_line(&mut self) -> Option<String> { self.0.read_line() }
+    fn args(&self) -> Vec<String> { self.0.args() }
+    fn env(&self, key: &str) -> Option<String> { self.0.env(key) }
+
+    #[cfg(target_arch = "wasm32")]
+    fn sleep_ms(&mut self, ms: u64) { self.0.sleep_ms(ms); }
+}
 
 mod member;
 pub use member::{prepare_member_tests, ExcludedMemberCase, PreparedMemberTests};
@@ -587,7 +605,7 @@ fn run_checked_file(
             let _read = (!changes_cwd).then(|| CWD.read().unwrap());
             let _restore = changes_cwd.then(|| RestoreCwd(std::env::current_dir().unwrap()));
             let started = Instant::now();
-            let mut vm = Vm::new(BufferHost::new());
+            let mut vm = Vm::new(TestHost::default());
             if let Some(allowed) = allowed.as_ref() { vm.set_allowed_modules(Some(allowed)); }
             let (passed, error) = match vm.load(program.clone(), false) {
                 Ok(()) => match vm.run_function(case.module, &case.name, Vec::<Value>::new()) {
@@ -597,9 +615,9 @@ fn run_checked_file(
                 Err(diags) => (false, render_diagnostics(&diags)),
             };
             let elapsed_ms = started.elapsed().as_millis();
-            let out = vm.host().out.clone();
-            let err = vm.host().err.clone();
-            let output = format!("{}{}", out, err);
+            let host = &mut vm.host().0;
+            let mut output = host.take_out();
+            output.push_str(&host.err);
             results.lock().unwrap().push(TestResult {
                 name: case.name,
                 passed,
