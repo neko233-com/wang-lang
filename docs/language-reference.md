@@ -75,8 +75,8 @@ let e = 1e-3;
 ```wang
 let name = "wang";
 let scores: Map<string, int> = Map.New();
-scores.set("wang", 100);
-Io.Println("hello {name}, score={scores.get("wang")}");
+scores.Set("wang", 100);
+Io.Println("hello {name}, score={scores.Get("wang")}");
 ```
 
 ### 2.5 Raw string
@@ -172,9 +172,9 @@ let shader = r"vec3 p = position;";
 | `Map<K, V>` | 键值映射，`Map.New()` 构造 |
 | `Set<T>` | 去重集合，`Set.New()` 构造 |
 | `Queue<T>` | 先进先出队列，`Queue.New()` 构造 |
-| `ReadOnlyList<T>` | 只读列表契约；`List<T>` / `Array<T>` / `[T]` 可赋值进来，支持 `Len/Get/IsEmpty/Last/IndexOf/CountOf/Contains/Join`，拒绝 `push/add/pop/set/insert/remove/removeAt/clear/fill/truncate/swap/reverse/addRange/removeValue` 等写入 |
-| `ReadOnlyMap<K, V>` | 只读映射契约；`Map<K, V>` 可赋值进来，拒绝 `set/remove/clear` |
-| `ReadOnlySet<T>` | 只读集合契约；`Set<T>` 可赋值进来，拒绝 `add/remove/clear` |
+| `ReadOnlyList<T>` | 只读列表契约。`List<T>` / `Array<T>` / `[T]` 可赋值进来，支持 `Len/Get/IsEmpty/Last/IndexOf/CountOf/Contains/Join`，拒绝 `Push/Add/Pop/Set/Insert/Remove/RemoveAt/Clear/Fill/Truncate/Swap/Reverse/AddRange/RemoveValue` 等写入 |
+| `ReadOnlyMap<K, V>` | 只读映射契约。`Map<K, V>` 可赋值进来，拒绝 `Set/Remove/Clear` |
+| `ReadOnlySet<T>` | 只读集合契约。`Set<T>` 可赋值进来，拒绝 `Add/Remove/Clear` |
 | 类型名 | 用户声明的 `class`、`struct`、接口或枚举，按声明身份区分 |
 
 **名称与类型键。** 两个模块可以各自声明 `Point`。即使显示名、字段和布局相同，它们也不是同一类型。`wang symbols` 中的 `qualified_name`（如 `m0::Point`）用于在本次工程内定位声明；`type_id` 是类型键，区分类型类别、限定声明，并递归编码容器元素、键值或函数签名中的类型。不要把显示名当作类型键，也不要将模块编号、类型键或布局指纹当作跨构建稳定的存档 ID。见[语言基础](foundation.md)。
@@ -289,24 +289,24 @@ fn main() {
 ```wang
 fn average(values: ReadOnlyList<int>) -> float64 {
     var total: int = 0;
-    for i in 0..values.len() {
+    for i in 0..values.Len() {
         total += values[i];
     }
-    return total as float64 / values.len() as float64;
+    return total as float64 / values.Len() as float64;
 }
 
 fn main() {
     let xs: List<int> = List.New();
-    xs.push(10);
-    xs.push(20);
+    xs.Push(10);
+    xs.Push(20);
     let view: ReadOnlyList<int> = xs;
     Io.Println(average(view));
 }
 ```
 
 - `List<T>` / `[T]` 可赋给 `ReadOnlyList<T>`；`ReadOnlyList` 元素类型协变。
-- 读取面：`len/get/contains/join/where/map/any/all/count/first` 与索引 `values[i]`。
-- `push/pop/set/insert/remove/clear` 在只读类型上直接编译错误：`mutates a ReadOnlyList`。
+- 支持 `Len/Get/Contains/Join/Where/Map/Any/All/Count/First` 与索引 `values[i]`。
+- 对只读类型调用 `Push/Pop/Set/Insert/Remove/Clear` 会触发编译错误 `mutates a ReadOnlyList`。
 - 可变列表的常用面：`Add`（`Push` 的别名）、`AddRange(other)`（把另一列表的元素追加进来，`AddRange(self)` 按调用前的长度追加一趟）、`Insert(i, v)`、`RemoveAt(i)`（`Remove` 的别名）、`RemoveValue(v)`（删除第一个等值元素，返回是否删到）、`Swap(i, j)`、`Reverse()`、`Fill(v)`（只改写已有元素，长度不变）、`Truncate(n)`（`n <= 0` 清空，超过长度是无操作）、`Clear()`。
 - 与元素无关的读取面：`IsEmpty()`、`Last()`、`IndexOf(v)`（找不到返回 `-1`）、`CountOf(v)`。`First()`、`Count(pred)`、`First(pred)` 仍是查询面语义，`Count` 不接受元素值，按值计数请用 `CountOf`。
 - 判等口径与 `Contains` 一致：`IndexOf` / `CountOf` / `RemoveValue` 不会和 `Contains` 给出互相矛盾的结论。数字、枚举、`string` 按值比较；`class` / `record` 元素在 VM 上按字段值判等（与 `==` 一致），Win64 AOT 对这种元素直接拒绝编译（后端只能做身份比较），不会静默给出与 VM 不同的答案。
@@ -561,7 +561,7 @@ class Calc {
 规则：
 
 - **隐式 `self`**：方法体内直接可用 `self`，**不写显式 `self` 参数**；把 `self` 列为形参将报错 `` `self` is implicit in methods and cannot be a parameter ``。
-- **方法默认 public**：解析器强制 `method.is_pub = true`，便于包对外暴露行为；方法上即使写 `pub` 也不改变这一点。
+- **方法可见性**遵循 §5.7。首字母大写的方法公开，小写的方法限本模块使用，显式写 `pub` 可公开小写方法。
 - 方法调用：`a.describe()`；解释器在方法作用域第 0 层注入 `self`（`interp.rs`）。
 - 方法形参参与算术（`x * 2`、`a + b` 等）实机通过；`self.field` 读写、带类型局部变量、字符串拼接均通过，且已由回归测试覆盖。
 
@@ -816,7 +816,7 @@ let px = p.x;                 // 字段访问
 let first = xs[0];           // 索引
 ```
 
-链式后缀调用按从左到右结合：`xs.get(0).to_string()`。
+链式后缀调用从左到右结合。例如对字符串列表执行 `xs.Get(0).ToUpper()` 会先取首项，再将其转换为大写。
 
 ### 7.5 数组与结构体字面量
 
@@ -1037,14 +1037,14 @@ fn main() {
 
 ## 10. 程序入口
 
-- 入口函数为 `fn main()`，两种合法签名：
+- 普通程序的入口函数为 `fn main()`。编辑器扩展使用[原生编辑器入口](#原生编辑器入口)。普通程序有两种合法签名。
   - `fn main()`：无参数。
   - `fn main(args: [string])`：接收命令行参数（`wang run -- arg1 arg2` 传入，运行期经 `Os.Args()` 可取）。
 - 解释器 `Vm::run` 返回 int 退出码；`main` 签名不合法时报 `` `main` must take zero parameters or one `[string]` parameter ``；入口模块找不到 `main` 时报 `` no `fn main()` found in the entry module ``。
 
 ```wang
 fn main(args: [string]) {
-    Io.Println("argc={args.len()}");
+    Io.Println("argc={args.Len()}");
 }
 ```
 
@@ -1055,10 +1055,10 @@ fn main(args: [string]) {
 `nameof(x)` 返回声明的短名称，`typeof(x)` 返回静态类型名称。两者的结果都是 `string`，可直接传给反射 API。编译器检查操作数，但不会执行其中的函数调用、索引或分配。查询实际对象的运行时类型仍用 `Reflect.TypeOf(value)`。
 
 ```wang
-@Inspector(title = typeof(Review))
+@Editor.Inspector("review", typeof(Review))
 class Review {
     enabled: bool;
-    @ShowIf(nameof(Review.enabled))
+    @Editor.ShowIf(nameof(Review.enabled))
     rate: int32;
 }
 
@@ -1066,48 +1066,96 @@ fn main() {
     let rates: List<int32> = List.New();
     AssertEq(typeof(rates.Get(99)), "int32");
     AssertEq(typeof(Review.rate), "int32");
-    AssertEq(Reflect.FieldGet(typeof(Review), nameof(Review.rate), "ShowIf", "0"), "enabled");
+    AssertEq(Reflect.FieldGet(typeof(Review), nameof(Review.rate), "Editor.ShowIf", "0"), "enabled");
 }
 ```
 
 - `nameof` 只接受一个有名称的目标，如局部、参数、全局、函数、类、值结构、枚举、字段或方法。`nameof(lib.Review.rate)` 得到 `"rate"`。整数、算术表达式或直接调用（如 `nameof(F())`）没有可选取的名称。
 - `typeof` 接受一个类型名、已声明成员或可推断类型的表达式。例如 `typeof(int)` 为 `"int64"`，`typeof(1)` 为 `"int32"`，`typeof(rates)` 为 `"List<int32>"`。名义类型使用源码短名，不携带模块路径。泛型容器可通过已声明的变量查询。
-- 注解只使用声明路径，如 `@ShowIf(nameof(Review.enabled))` 和 `@Inspector(owner = typeof(lib.Review))`。可以引用后声明的字段，不能在注解内调用任意函数。编译器拒绝拼写错误、私有导入目标和不合法的参数数量。
+- 注解中的 `nameof` 和 `typeof` 只接受声明路径，例如 `nameof(Review.enabled)` 和 `typeof(lib.Review)`。可以引用后声明的字段，不能在注解内调用任意函数。编译器拒绝拼写错误、私有导入目标和不合法的参数数量。
 - `nameof` 和 `typeof` 没有占用新的保留字。同名局部或用户函数维持原先解析。短名称不具备跨模块唯一性，使用反射时仍须满足目标唯一、默认构造与字段可写性等要求。
 
 ### 注解里的函数与方法引用
 
-把回调名写成声明路径，编译器会验证拼写、可见性和方法签名。注解本身不执行回调。编辑器可通过 `wang ast 文件 --json` 得到 `function_ref` 的路径和文本，再生成普通的、由编译器检查的调用代码。
+回调直接引用声明。编译器检查拼写、可见性和签名，读取注解不会执行回调。下例中，`score` 的显示条件由 `CanEdit` 计算，用户修改字段后由 `Validate` 修正负数，点击按钮调用 `Reset`。
 
 ```wang
+@Editor.Inspector("work")
 class Work {
     enabled: bool;
     @Editor.ShowIf(Work.CanEdit)
     @Editor.OnValueChanged(Work.Validate)
     score: int32;
 
-    @Editor.Predicate
+    @Editor.Only
     fn CanEdit() -> bool { return self.enabled; }
 
-    @Editor.OnChanged
+    @Editor.Only
     fn Validate() { self.score = Math.Imax(0, self.score) as int32; }
 
-    @Editor.Button(label = "重置")
+    @Editor.EnableIf(nameof(Work.enabled))
+    @Editor.Button("重置", id = "reset")
     fn Reset() { self.score = 0; }
 }
 ```
 
-- `@ShowIf`、`@HideIf`、`@EnableIf`、`@DisableIf` 的首项或 `condition`、`predicate`、`value` 要求无参、返回 `bool` 的同步方法或函数。已有的 `@ShowIf(enabled)` 字段条件和 `@ShowIf(nameof(Work.enabled))` 继续有效。
-- `@Button(onClick = Reset)`、`@OnValueChanged(Validate)` 和 `@OnChanged(Validate)` 允许零个或一个普通参数。隐式 `self` 不计入参数数量。调用桥负责提供与签名相符的接收者和参数。
-- 以上短名和显式 `Editor.` 前缀识别同样的回调位置。反射时保留注解原名。裸回调名先找所属类型，再找同一模块的顶层函数。也可写 `Work.Reset`、`lib.Work.Reset`、`lib.Reset`，跨模块的类型和回调必须可见。拒绝泛型、异步、外部函数以及 `take` 或 `var` 参数。
-- `Reflect.FieldGet("Work", "score", "Editor.ShowIf", "0")` 返回 `"Work.CanEdit"`。使用 `nameof(Work.CanEdit)` 时返回短名 `"CanEdit"`。引号字符串继续为普通字面量，`@Button(Reset)` 的裸位置参数仍为按钮标题。未知或不匹配的函数引用报告 `E_ANNOTATION_CALLBACK`。
+| 注解 | 回调参数 | 绑定规则 |
+|---|---|---|
+| `@Editor.ShowIf`、`@Editor.EnableIf` | 第一个位置参数 | 可见字段写 `nameof(Work.enabled)` 或 `enabled`，方法写 `Work.CanEdit`。条件函数或方法必须无参且返回 `bool`。第二个位置参数可指定期望值，例如 `@Editor.ShowIf(nameof(Work.enabled), false)`。 |
+| `@Editor.OnValueChanged` | 唯一的位置参数 | 在字段上写 `@Editor.OnValueChanged(Work.Validate)`。动作接受零个或一个普通参数。 |
+| `@Editor.Button` | 命名参数 `onClick` | 默认调用带注解的函数或方法。也可以用 `onClick = Work.Reset` 指定另一个动作。首个位置参数是按钮标题。 |
+
+回调参数接受声明引用或对该声明的 `nameof` 查询。字符串、`typeof` 结果、错误的签名和未解析的目标会触发 `E_ANNOTATION_CALLBACK`。条件和动作都要求同步、非泛型的 Wang 函数或方法，禁止 `extern`、`take`、`var`。隐式 `self` 不计入参数数量。请用上表中的位置和参数名，旧的命名参数 `condition`、`predicate`、`callback`、`method`、`onChange` 均会报错。需要反向条件时，将 `@Editor.ShowIf` 或 `@Editor.EnableIf` 的第二个位置参数设为 `false`。
+
+未限定的回调名优先查找所属类的方法，再查找同模块的顶层函数。普通注解可以引用可见的 `lib.Work.Reset` 或 `lib.Reset`。原生编辑器入口对回调归属还有下节的限制。`Reflect.FieldGet("Work", "score", "Editor.ShowIf", "0")` 返回 `"Work.CanEdit"`。写成 `nameof(Work.CanEdit)` 时，反射结果为 `"CanEdit"`，编译器仍用完整声明路径绑定。工具可通过 `wang ast 文件 --json` 查看 `function_ref`。
+
+### 原生编辑器入口
+
+在入口文件直接写 `import "Host.wang" as ui;`。导入的 SDK 用 `@Editor.Host` 标记一个公开、同步、非泛型、无参的 Wang 顶层函数，例如 `pub fn Open() -> Request`。工厂返回供本次调用共用的请求对象。编译器在内存中构造入口，所有调用都经过普通类型检查。扩展作者无需生成源码或手写分发逻辑。
+
+直接导入宿主会自动启用这个入口。建议扩展构建命令显式传入 `--editor-entry`，让编译器在漏掉宿主导入时也报错。宿主必须恰好有一个，入口文件不得再声明 `main`。`--editor-entry` 与 `--strip-editor` 互斥。
+
+可以在 Wang 仓库根目录运行独立的[入口示例](../examples/editor-entry/Main.wang)和[宿主 SDK](../examples/editor-entry/Host.wang)。每次运行模拟一次请求。
+
+```sh
+wang check examples/editor-entry/Main.wang --editor-entry --ownership
+wang run examples/editor-entry/Main.wang --editor-entry -- list
+wang run examples/editor-entry/Main.wang --editor-entry -- edit
+wang run examples/editor-entry/Main.wang --editor-entry -- reset
+wang run examples/editor-entry/Main.wang --editor-entry -- check
+```
+
+`list` 列出 `Level.Reset` 和工具栏命令 `Verify`。`edit` 模拟将 `amount` 改成 42，校验方法把它限制到 10，输出 `amount=10` 和 `Level.Visible=true`。`reset` 把它归零，输出 `Level.Visible=false`。`check` 将请求对象传给工具栏函数，输出 `check Level.amount`。
+
+**声明与分发**
+
+- 编译器收集入口文件及其直接导入的源码文件中的扩展声明。仅经其他模块间接导入的宿主或扩展不会注册。跨模块使用的类、函数和方法必须公开，表单类和顶层命令的短名各自必须唯一。
+- `@Editor.Inspector` 和 `@Editor.ProjectSettings` 标在非泛型的具体类上。可见字段支持 `string`、`bool`、`int`、`int32`、`int64`、`float`、`float32`、`float64`。`@Editor.HideInInspector` 字段不从宿主读取，也不回写。显示和启用条件可标在可见字段及按钮方法上。
+- `@Editor.Button` 和 `@Editor.Toolbar` 可标在表单方法或顶层函数上。`@Editor.Register`、`@Editor.Inspect`、`@Editor.Preview` 只标在顶层函数上。预览器的后缀以 `.` 开头，`priority` 范围为 0 到 999，默认 50，同一后缀和优先级组合必须唯一。
+- 表单方法使用当前表单实例。条件或动作可引用本类方法或同模块的顶层函数。顶层按钮的 `onClick` 只指向同模块的顶层函数。动作有一个参数时，编译器传入工厂返回的请求对象，并检查类型兼容性。
+- 命令 ID 默认由函数名或 `类名.方法名` 派生，改标题或调整声明顺序不会改变 ID。若要在重命名后继续使用同一 ID，可显式指定 `id = "reset"`。ID 必须唯一、符合 `[a-z][a-z0-9_]{0,31}`，并避开保留名 `be_evaluate`。
+
+**请求对象的 SDK 契约**
+
+SDK 只需提供本次入口实际调用的公开方法。例如只有顶层工具栏函数的扩展只需工厂和 `Trigger`。下表的 `owner` 是类的短名，`name` 是声明名，`key` 是字段名。除特别注明外，参数类型均为 `string`，无箭头的方法无需返回值。
+
+| 请求方法 | 何时调用 |
+|---|---|
+| `Declare(owner, buttons: bool)`、`Method(owner, name, id)` | 先登记表单及其是否包含按钮，再登记该表单的方法命令。 |
+| `Hooks()` | 全部登记完成后，若存在字段变更回调或需要求值的条件函数，则调用一次。 |
+| `Active(owner) -> bool`、`Read(owner, key) -> string` | 有动作或条件函数的表单激活后，逐个读取可见字段，按声明类型转换并构造本次请求的表单实例。 |
+| `Edited(owner, key) -> bool`、`Matches(id) -> bool` | 先检查字段编辑事件，再检查方法命令。只有结果为真时才调用对应动作。 |
+| `Change(key, value)`、`Finish(owner)` | 对比动作前后的值，只回传发生变化的可见字段。值以字符串传递，最后通知宿主该表单处理完毕。 |
+| `Predicate(owner, name, value: bool)` | 在 `Finish` 后对每个条件函数求值并报告结果。直接引用字段的条件由宿主根据元数据判断。 |
+| `Trigger(name, id) -> bool` | 对每个顶层命令询问宿主，返回真时调用对应函数。 |
 
 ### 玩家构建移除编辑器声明
 
-在共享游戏代码中使用 `@Editor.*` 或 `@EditorOnly`。普通检查、构建和运行保留编辑元数据，应用构建显式传入 `--strip-editor`。例如 `wang build-bin examples/player-annotations/Main.wang --strip-editor --backend native`。入口也可使用 `check`、`run`、`build-lib` 或 `build --target wasm`。
+共享游戏代码中的编辑器注解统一使用 `@Editor.*`。普通检查、构建和运行保留编辑元数据，玩家构建显式传入 `--strip-editor`，例如 `wang build-bin examples/player-annotations/Main.wang --strip-editor --backend native`。也可将此开关用于 `check`、`run`、`build-lib` 或 `build --target wasm`。
 
-- 删除 `@Editor.*` 注解以及带 `@EditorOnly` 的类型、函数、方法和全局。带 `@Editor.Button`、`@Editor.Toolbar`、`@Editor.Preview`、`@Editor.Predicate`、`@Editor.OnChanged` 或 `@Editor.OnValueChanged` 的函数和方法也完整删除。字段上的编辑器标志只移除元数据，保留数据和布局。
-- 不删除普通 `@Button`、`@ShowIf` 或第三方注解。共享源码应显式采用 `Editor.` 前缀。保留的游戏代码若继续调用已剔除方法，检查失败。禁止将 `Editor/` 目录中的模块导入玩家程序。
+- `@Editor.Only` 是唯一显式标记工具专用声明的注解。用它标记仅供编辑器使用的类型、函数、方法或全局，例如上例的 `CanEdit` 和 `Validate`。只引用回调不会自动删除它。旧的 `@Editor.Predicate`、`@Editor.OnChanged`、`@EditorOnly` 均会报错，请统一改为 `@Editor.Only`。
+- 裁剪时完整移除这些专用声明，以及带 `@Editor.Host`、`@Editor.Register`、`@Editor.Inspect`、`@Editor.Button`、`@Editor.Toolbar` 或 `@Editor.Preview` 的函数和方法。其余声明只删除 `@Editor.*` 元数据，保留字段数据与布局。
+- 普通程序中的第三方注解不参与编辑器绑定或裁剪。编辑器入口中的内置注解必须使用 `Editor.` 前缀。保留的游戏代码若继续调用已剔除方法，检查失败。禁止将 `Editor/` 目录中的模块导入玩家程序。
 - 裁剪发生在签名收集、反射和代码生成之前。源码型 Web 包中的相应声明也会被清空。`wang ast 文件 --strip-editor --json` 输出的 `source.player_text` 是相同的投影源码，保留原始字节长度和换行。普通语法查询没有此字段。此开关不检查游戏中自行书写的普通字符串、注释或额外拷贝的资产，项目打包流程仍应排除编辑器资源和脚本。
 
 ### 运行时反射
@@ -1193,14 +1241,14 @@ API 方向是 Kotlin 风格：用工厂函数创建、用方法操作，不暴�
 
 ```wang
 fn worker(ch: Channel<int>) {
-    ch.send(41);
+    ch.Send(41);
 }
 
 fn main() {
     let ch: Channel<int> = Channel.Create(1);
     let task: Task = Task.Launch(worker, ch);
-    let value = ch.receive();
-    let completed = Task.Join();
+    let value = ch.Receive();
+    let completed = task.Join();
     Io.Println("{value} {completed}");
 }
 ```
@@ -1212,14 +1260,14 @@ fn main() {
 | `Channel.Create(capacity)` / `Channel.Buffered(capacity)` | 有界通道，容量至少 1 |
 | `Channel.Unlimited()` | 近似无界（容量 1,000,000） |
 | `Channel.Rendezvous()` | 当前按容量 1 实现，不是严格同步交接 |
-| `send(v)` / `sendBlocking(v)` | 队列满时阻塞，直到可写或被取消 |
+| `Send(v)` / `SendBlocking(v)` | 队列满时阻塞，直到可写或被取消 |
 | `TrySend(v) -> bool` | 不等待空位；成功时恰好入队一次并返回 `true`；已满或已关闭时返回 `false`，不改变队列 |
-| `receive()` / `recv()` | 队列空时阻塞；关闭且空时报错 |
-| `tryReceive()` / `tryRecv()` | 不阻塞；无数据返回 `void` |
-| `receiveOr(fallback)` | 无数据时返回默认值 |
-| `close()` | 关闭发送端；已关闭仍可读完剩余值 |
-| `isClosed()` / `isClosedForSend()` / `isClosedForReceive()` | 关闭状态 |
-| `Len()` / `size()` / `capacity()` | 当前长度与容量 |
+| `Receive()` / `Recv()` | 队列空时阻塞，关闭且空时报错 |
+| `TryReceive()` / `TryRecv()` | 不阻塞，无数据返回 `void` |
+| `ReceiveOr(fallback)` | 无数据时返回默认值 |
+| `Close()` | 关闭发送端，已关闭仍可读完剩余值 |
+| `IsClosed()` / `IsClosedForSend()` / `IsClosedForReceive()` | 关闭状态 |
+| `Len()` / `Size()` / `Capacity()` | 当前长度与容量 |
 | `Channel.Select([left, right])` | 同一种整数负载的两个通道；并列时返回首个就绪下标，不消费。关闭视为就绪。普通根线程和受检 `Task.LaunchFallible` 允许同步等待；其他 worker 不等待、返回 `-1` |
 
 通道可跨协程传参，也可放进 `[Channel<int>]` 数组。负载支持标量、字符串、数组，以及 `Channel` / `Task` / `CancellationToken` 句柄；普通 `class`、`Map`、`Set` 仍不能跨协程传递。
@@ -1239,16 +1287,16 @@ fn main() {
 | `Task.LaunchResumable(fn, args...)` | [实验] 挂接当前有句柄的任务，使用固定帧休眠等待，不占 worker；见 [非阻塞 Task Join](resumable-task-join.md) |
 | `Task.AfterMs(ms)` | [实验] Windows x64 MSVC 下用单调时钟建立可取消的定时任务；接收受检 `int32` 表达式，范围 0–60,000。原生用 `wang build --no-plugins`，见 [受检定时任务](resumable-task-join.md#受检定时任务) |
 | `Task.DeadlineFailureCode(task)` | [实验] 返回本定时任务的 `int32` 失败原因：0 无，1 时长越界，2 容量耗尽，3 服务不可用 |
-| `cancel() -> bool` | 只请求取消该任务，不取消共享令牌；已结束或已请求取消返回 `false` |
-| `join()` / `await() -> bool` | 等待终态；已记录为完成 `true`，取消或失败 `false` |
-| `isDone()` | 已结束 |
-| `isCompleted()` | 终态被记录为完成，未取消且未记录失败；普通任务的当前限制见下 |
-| `isCancelled()` | 正在运行时有取消请求；结束后返回保存的结果 |
-| `isFailed()` | 终态被记录为失败；不是取消 |
+| `Cancel() -> bool` | 只请求取消该任务，不取消共享令牌。已结束或已请求取消返回 `false` |
+| `Join()` / `Await() -> bool` | 等待终态。已记录为完成返回 `true`，取消或失败返回 `false` |
+| `IsDone()` | 已结束 |
+| `IsCompleted()` | 终态被记录为完成，未取消且未记录失败。普通任务的当前限制见下 |
+| `IsCancelled()` | 正在运行时有取消请求，结束后返回保存的结果 |
+| `IsFailed()` | 终态被记录为失败 |
 
 **CancellationToken**
 
-`Cancel.Token()` / `Cancellation.Token()` 创建令牌；`cancel()` 置位，`isCancelled()` 查询，`throwIfCancelled()` 在已取消时抛错。多个任务可以共享同一个令牌，一次取消通知所有仍在运行的绑定任务。任务结束时冻结结果，之后的令牌取消不会改变 Join 或状态查询。
+`Cancel.Token()` / `Cancellation.Token()` 创建令牌。`Cancel()` 置位，`IsCancelled()` 查询，`ThrowIfCancelled()` 在已取消时抛错。多个任务可以共享同一个令牌，一次取消通知所有仍在运行的绑定任务。任务结束时冻结结果，之后的令牌取消不会改变 Join 或状态查询。
 
 **任务树**
 
@@ -1271,15 +1319,15 @@ fn main() {
 
 **取消语义**
 
-- 协作式取消：worker VM 在执行语句、`while` / `for` 循环、阻塞的 `Channel.send` / `receive` 时检查取消标志；不抢占、不强制终止任意指令。
+- worker VM 在执行语句、`while` / `for` 循环、阻塞的 `Channel.Send` / `Channel.Receive` 时检查取消标志，不抢占或强制终止任意指令。
 - 纯计算且没有任何语句边界的死循环无法被立即打断；在循环体里放 `Time.SleepMs(1)` 或任意语句即可获得检查点。
-- 被取消的任务不打印协程失败日志；`join()` 返回 `false`。
-- wasm 单线程：`join()` 会先排空协作队列；若任务仍无法推进则报“would block”，不会卡死浏览器。`receive()` 在无数据且无可运行协程时同样报错，而不是死等。
+- 被取消的任务不打印协程失败日志，`Join()` 返回 `false`。
+- wasm 单线程下，`Join()` 会先排空协作队列，若任务仍无法推进则报“would block”。`Receive()` 在无数据且无可运行协程时同样报错。
 
 **边界**
 
 - `Task.Launch` / `Task.LaunchWith` / `Task.LaunchScoped` / `Task.LaunchFallible` 接受模块级函数引用或无捕获零参数匿名回调 `() => expr`（表达式语句作为同步 void worker；不得捕获外层局部，只可读写模块全局；有参数或捕获的 lambda 继续检查期拒绝，匿名闭包捕获与 `Task.LaunchResumable` 匿名 worker 仍未支持）。
-- native 的 `join()` 会占用当前 worker；在并行度为 1 的池里，协程 join 自己启动的另一个协程会死锁。主流程 join 不受影响。
+- native VM 中，普通协程调用 `Join()` 等待子任务时仍占用当前 worker。调度器可以按需增加 worker，初始并行度为 1 时也能执行子任务。避免让任务互相等待。
 - Channel registry 目前不自动回收；长期运行且频繁创建通道的进程应复用/关闭通道，后续提供显式释放或容量上限，不依赖 GC。
 - Cranelift `build-bin` 已原生 lowering `Channel` / `Task` / `Cancellation` 与 `Task.Launch`（见 [`aot-cranelift.md`](aot-cranelift.md)）。不支持的语言构造必须报错，不能通过 VM 回退掩盖。
 
@@ -1402,7 +1450,7 @@ error: `await` is only allowed inside an `async fn`
 | class + 字段 + 注解 | `[implemented]` | `examples/Class.wang` |
 | struct 数值副本 | `[partial]` | 可嵌套，最多 4 个 `int32` / `float32` 叶字段；见 §5.3 与 [回归用例](../tests/NestedValueStruct.test.wang) |
 | class 方法（隐式 self，形参参与运算） | `[implemented]` | 21:25 实测 `dbl=8`、`add=3`，回归测试 `class_methods_dispatch_with_field_mutation`，见 §5.5 |
-| 注解反射 `reflect.*` | `[implemented]` | 实机 `has/get/fields/field_type` 通过 |
+| 注解反射 `Reflect.*` | `[implemented]` | 实机 `Has/Get/Fields/FieldType` 通过 |
 | hot var + 解释器热重载 | `[implemented]` | `wang run -w`，`preserve_hot` 保留 hot 全局值 |
 | 模块级热卸载 / 增量装载 | `[partial]` | loader 全量重解析 + VM 重装，无按模块替换 |
 | `wang func` 协程 | `[implemented]`（基础） | native 为可增长 M:N 工作线程池（运行到完成，`Task.Join` 阻塞时扩容；通道/休眠阻塞仍占用 worker）；wasm32 为单线程 FIFO 协作队列；`Channel` / `Task` / `CancellationToken` 与协作取消已接入，见 §12 / §12.1 |
@@ -1436,7 +1484,7 @@ fn greet(player: Player) -> string {
 }
 
 fn shout(text: string) -> string {
-    return text.to_upper() + "!";
+    return text.ToUpper() + "!";
 }
 
 fn main() {

@@ -7,6 +7,7 @@ use crate::{
 use serde::Serialize;
 
 pub mod refactor;
+mod annotation_paths;
 use std::collections::{HashMap, HashSet};
 
 #[derive(Serialize, Debug)]
@@ -62,6 +63,7 @@ pub fn highlights(text: &str) -> Vec<(usize, usize, &'static str)> {
     let mut result = vec![];
     let mut last = 0;
     let mut previous = "";
+    let mut annotation_name = false;
     for t in tokens {
         let (a, b) = (t.span.start as usize, t.span.end as usize);
         let gap = &text[last..a];
@@ -74,7 +76,7 @@ pub fn highlights(text: &str) -> Vec<(usize, usize, &'static str)> {
         let word = &text[a..b];
         let kind = match t.kind {
             K::Ident(_) if previous == "fn" => "function",
-            K::Ident(_) if previous == "@" => "annotation",
+            K::Ident(_) if previous == "@" || (annotation_name && previous == ".") => "annotation",
             K::Ident(_)
                 if matches!(
                     previous,
@@ -96,6 +98,7 @@ pub fn highlights(text: &str) -> Vec<(usize, usize, &'static str)> {
             _ => "operator",
         };
         result.push((a, b, kind));
+        annotation_name = kind == "annotation" || (annotation_name && word == ".");
         previous = word;
     }
     result
@@ -245,6 +248,7 @@ impl Index {
             }
         }
         for (order, item) in module.items.iter().enumerate() {
+            b.annotation_references(item);
             match item {
                 Item::Fn(f) => b.function(f)?,
                 Item::Global(g) => {
@@ -694,6 +698,9 @@ impl Builder {
                 self.scopes.pop();
             }
             ExprKind::Call { callee, args } => {
+                if self.name_query(callee, args) {
+                    return Some("string".into());
+                }
                 for arg in args {
                     self.expr(arg);
                 }
@@ -940,6 +947,78 @@ mod tests {
         text.match_indices(word)
             .map(|(start, _)| text[..start].encode_utf16().count())
             .collect()
+    }
+
+    #[test]
+    fn editor_annotation_paths_use_declarations_and_skip_caption_strings() {
+        let source = concat!(
+            "// 波形 🐾\r\nimport \"EditorApi.wang\" as ui;\r\n",
+            "@Editor.Inspector(\"wave\", \"Waveform\", \"波形\")\r\n",
+            "class Wave {\r\n",
+            "    @Editor.ShowIf(Wave.CanEdit) @Editor.EnableIf(nameof(Wave.enabled))\r\n",
+            "    @Editor.OnValueChanged(Recalculate) level:int32;\r\n",
+            "    enabled:bool;\r\n",
+            "    fn CanEdit()->bool { return self.enabled; }\r\n",
+            "    @Editor.Button(\"Recalculate\") fn Recalculate(){ self.level=1; }\r\n",
+            "    fn Inspect(){ let name=nameof(Wave.level); let ty=typeof(Wave); }\r\n",
+            "}\r\n",
+        );
+        let idx = Index::new(source).unwrap();
+        assert!(!idx.symbols.iter().any(|s| s.name == "main"));
+        for (word, count) in [("CanEdit", 2), ("Recalculate", 2), ("enabled", 3), ("level", 3), ("Wave", 5)] {
+            let positions = occurrences(source, word);
+            let first = if word == "Wave" { 1 } else { 0 };
+            let symbol = idx.query(positions[first], None).unwrap();
+            assert_eq!(symbol.name, word);
+            assert_eq!(symbol.offsets.len(), count, "{word}");
+            assert!(idx.query(positions[first], Some("Renamed")).is_err());
+            for offset in &symbol.offsets {
+                assert_eq!(idx.query(*offset, None).unwrap().offsets, symbol.offsets);
+            }
+        }
+        assert!(idx.query(occurrences(source, "Recalculate")[1], None).is_err());
+        assert!(idx.query(occurrences(source, "Waveform")[0], None).is_err());
+        assert_eq!(idx.query(occurrences(source, "CanEdit")[0], None).unwrap().offsets[0],
+            occurrences(source, "CanEdit")[1]);
+    }
+
+    #[test]
+    fn editor_annotation_callbacks_respect_owner_kind_imports_and_local_shadowing() {
+        let source = concat!(
+            "import \"Peer.wang\" as peer;\n",
+            "fn Open(){} fn Ready()->bool{return true;}\n",
+            "class Ui { @Editor.ShowIf(Ready) mark:int32; Ready:bool;\n",
+            "    @Editor.Button(onClick=Open) fn Apply(){}\n",
+            "    @Editor.ShowIf(peer.Ui.Ready) @Vendor.Info(\"Ready\") id:int32;\n",
+            "    fn Probe(){let Ui=2; let a=nameof(Ui); let b=typeof(Ui);}\n",
+            "}\n",
+            "@Info(owner=typeof(Ui)) fn Inspect(){let a=nameof(Ui.Apply);}\n",
+        );
+        let idx = Index::new(source).unwrap();
+        let ready = occurrences(source, "Ready");
+        assert_eq!(idx.query(ready[1], None).unwrap().offsets, [ready[2], ready[1]]);
+        assert_eq!(idx.query(ready[0], None).unwrap().offsets, [ready[0]]);
+        assert!(idx.query(ready[3], None).is_err());
+        assert!(idx.query(ready[4], None).is_err());
+        assert_eq!(idx.query(occurrences(source, "Open")[1], None).unwrap().kind, "function");
+        let positions = occurrences(source, "Ui");
+        assert!(idx.query(positions[1], None).is_err());
+        assert_eq!(idx.query(positions[3], Some("other")).unwrap().offsets, positions[2..5]);
+        assert_eq!(idx.query(positions[5], None).unwrap().offsets, [positions[0], positions[5], positions[6]]);
+    }
+
+    #[test]
+    fn editor_annotation_highlighting_tracks_qualified_names_only() {
+        let text = "@Editor.ShowIf(nameof(Wave.ready)) @Vendor.Meta\nfn f() { let a = thing.Button(); } @Editor.Ran";
+        let spans = highlights(text);
+        let annotations = spans.iter()
+            .filter(|(_, _, kind)| *kind == "annotation")
+            .map(|&(a, b, _)| &text[a..b])
+            .collect::<Vec<_>>();
+        assert_eq!(annotations, ["@", "Editor", "ShowIf", "@", "Vendor", "Meta", "@", "Editor", "Ran"]);
+        for word in ["nameof", "Button"] {
+            assert!(spans.iter().any(|&(a, b, k)| &text[a..b] == word && k == "function"));
+        }
     }
 
     #[test]

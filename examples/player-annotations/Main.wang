@@ -4,6 +4,6 @@ import "Work.wang" as model;
 fn main() {
     let work = new model.Work { enabled: true, score: 6 };
     AssertEq(work.score, 6);
-    AssertEq(Reflect.FieldGet(typeof(model.Work), nameof(model.Work.score), "Button", "label"), "ThirdParty");
+    AssertEq(Reflect.FieldGet(typeof(model.Work), nameof(model.Work.score), "Game.Caption", "label"), "ThirdParty");
     Io.Println(Reflect.FieldAnnotations(typeof(model.Work), nameof(model.Work.score)).Len());
 }

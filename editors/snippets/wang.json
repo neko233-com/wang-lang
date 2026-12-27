@@ -1,0 +1,75 @@
+{
+  "Editor inspector entry": {
+    "prefix": "wang-inspector",
+    "description": "Start an Editor/Extensions.wang entry with the project SDK, a conditional field and a button.",
+    "body": [
+      "import \"EditorApi.wang\" as ui;",
+      "",
+      "@Editor.Inspector(\"${1:wave}\", \"${2:Waveform}\", \"${3:波形}\")",
+      "class ${4:Wave} {",
+      "    @Editor.Default(true)",
+      "    ${5:enabled}:bool;",
+      "",
+      "    @Editor.Range(0, 2) @Editor.Default(1.0)",
+      "    @Editor.ShowIf(nameof($4.$5))",
+      "    ${6:gain}:float64;",
+      "",
+      "    fn CanEdit()->bool { return self.$5; }",
+      "",
+      "    @Editor.Button(\"Reset\", \"复位\") @Editor.EnableIf($4.CanEdit)",
+      "    fn Reset() { self.$6 = 1.0; }",
+      "}$0"
+    ]
+  },
+  "Editor project settings": {
+    "prefix": "wang-settings",
+    "description": "Add project-wide settings to the current editor entry.",
+    "body": [
+      "@Editor.ProjectSettings(\"${1:review}\", \"${2:Review}\", \"${3:审查}\")",
+      "class ${4:Review} {",
+      "    @Editor.Dropdown(\"0.25|0.5|0.75\") @Editor.Default(\"0.5\")",
+      "    ${5:rate}:string;",
+      "}$0"
+    ]
+  },
+  "Editor method button": {
+    "prefix": "wang-button",
+    "description": "Add a button method inside an editor form.",
+    "body": [
+      "@Editor.Button(\"${1:Apply}\", \"${2:应用}\")",
+      "fn ${3:Apply}() {",
+      "    $0",
+      "}"
+    ]
+  },
+  "Editor toolbar callback": {
+    "prefix": "wang-toolbar",
+    "description": "Add a play-bar callback to a file importing EditorApi.wang as ui.",
+    "body": [
+      "@Editor.Toolbar(\"${1:Slow}\", \"${2:慢放}\", zone=\"${3:play-after}\")",
+      "fn ${4:Slow}() {",
+      "    ui.TimeScale(\"${5:0.5}\");$0",
+      "}"
+    ]
+  },
+  "Editor preview callback": {
+    "prefix": "wang-preview",
+    "description": "Draw an asset preview in a file importing EditorApi.wang as ui.",
+    "body": [
+      "@Editor.Preview(\"${1:.badge}\", \"${2:Badge}\", \"${3:徽章}\")",
+      "fn ${4:DrawBadge}() {",
+      "    ui.Circle(500, 500, 340, \"${5:75C5FF}\");$0",
+      "}"
+    ]
+  },
+  "Checked declaration name": {
+    "prefix": "nameof",
+    "description": "Get a declaration's short name without evaluating the operand.",
+    "body": ["nameof(${1:Wave.gain})$0"]
+  },
+  "Static type name": {
+    "prefix": "typeof",
+    "description": "Get the static type name without evaluating the operand.",
+    "body": ["typeof(${1:Wave})$0"]
+  }
+}

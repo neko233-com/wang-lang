@@ -53,7 +53,8 @@ fn native_cache_key(
 ) -> Result<String, String> {
     let mut hash = Sha256::new();
     hash.update(b"wang-native-test-cache/1\0");
-    if wang_core::checker::is_player_projection() { hash.update(b"strip-editor/v1\0"); }
+    if wang_core::checker::is_player_projection() { hash.update(b"strip-editor/v2\0"); }
+    if wang_core::checker::editor_entry_required() { hash.update(b"editor-entry/v1\0"); }
     hash.update(std::env::consts::OS.as_bytes());
     hash.update(b"\0");
     hash.update(std::env::consts::ARCH.as_bytes());

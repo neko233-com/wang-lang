@@ -43,6 +43,10 @@
 
 ### 未发布
 
+- 2026-12-27 · macOS 原生绘制性能。每次 `Ptr.Resolve` 都会调用 dyld，改为按线程和运行时持有的库句柄缓存不超过 63 字节的导出名。每线程 128 项，冲突仍校验完整名称。无需修改调用代码。长名保持直接解析，内嵌 NUL 报错。显式打开和卸载的库不参与缓存。
+
+- 2026-12-27 · [编译器原生编辑器入口](language-reference.md#原生编辑器入口)。旧的手写 main、按位置分配按钮和字符串回调迁移为直接文件导入的 `@Editor.Host`、`@Editor.*` 注解和声明引用。工具专用标记统一为 `@Editor.Only`。在 [Editor 示例](../examples/editor-entry/Main.wang) 运行 `wang check --editor-entry examples/editor-entry/Main.wang --ownership` 可检查入口。无宿主、重复或歧义目标、手写 main 和旧标记会报错。普通第三方注解维持数据语义。签名、调用、字段改动回传与条件计算共用现有类型检查和执行路径。
+
 - 2026-12-27 · [浏览器 Embed SDK](embedding.md#24-浏览器-embed-sdk)及发布接入。ABI 2 保持不变，wasm32 暂存区单独探测修订 1，用于同实例内的有界 ABI 参数存储。发布工作流从同一固定提交生成配套 Wasm 输入和浏览器 SDK，Windows x64 SDK 要求原生签名测试、DLL 导出、导入库和头文件相互核对。macOS arm64 本机的原生签名及旧调用共 4 项通过。实际 wasm32 模块通过 Node WBC 调用、UTF-8、暂存区上限和实例隔离，70 个方法完整降低为 WBC。用重新构建的浏览器 runtime 执行 JsonWire 通过。修改输入哈希后暂存拒绝且原产物保持不变。正式工作流、Windows 包及 Linux、移动端分发未在本批执行。
 
 - 2026-12-27 · [Embed 签名 WBC](mobile-hot-update.md#protected-embed-channels)。宿主选择 `wang-embed/publisher-archives`，使用独立私有目录与编译时发布者公钥。验证发布者、产品、渠道、内外归档目标、ABI、导出与持有对象布局，再事务接管。失败候选保留旧代，已提交归档支持冷启动复验。macOS arm64 的 `cargo test --offline --locked -p wang-embed --features publisher-archives --test signed_update --test d07_client_archive` 通过 4 项。离线签发示例接受 OpenSSL 的 Ed25519 PKCS#8 DER 密钥，拒绝错投和覆盖现有输出。独立 C 夹具激活新签名产物，保留活动 Session，并拒绝布局变化。尚未验收 Windows、Linux 和移动端分发。
@@ -285,6 +289,8 @@ adba18a3 fix(test): serve local HTTPS Git fixture with upload-pack for Alpine pa
 
 | 日期 | 范围/提交 | 类型 | 命令/夹具 | 结果 | 证据路径 / 备注 |
 |---|---|---|---|---|---|
+| 2026-12-27 | macOS AOT 动态库解析 | Apple M4，1920×953 客户区，47 个节点 | `cargo test --locked -p wang-aot --test macos_symbol_lookup`，BlackEngine `editor/tests/preferences.ps1 -Measure` | 1 项通过。相同紧凑布局各预热 4 次，12 次完整绘制的中位数由 138.65 ms 降至 7.33 ms。另一轮为 8.81 ms。未测其他机型 | `build/editor-entry/{integrated,final-workspace,runtime-tests}.log`。BlackEngine `build/entry-qa/{measure,measure3,measured}.log`。Wang 的 8 项用例在 VM 和原生各自通过，无跳过 |
+| 2026-12-27 | lower-editor-entries | macOS arm64 | `cargo check --workspace --all-targets --locked -j 2`、wang-core 的 editor_entry、annotation_callbacks、name_queries 与 wang-cli 的 editor_stripping | 通过，29 项通过，无失败、无跳过。BlackEngine 的 8 类请求在解释、VM 包、原生包中均一致 | 本地 `build/editor-entry/{workspace,complete,release2}.log`，`build/editor-bindings/`。插件采用固定源码快照编译，无子模块变更。Rider 图形界面、Windows 和 Linux 未验证 |
 | 2026-12-26 | `adba18a3`（v1.0.1） | 平台门禁（Linux x86_64） | `pwsh -NoProfile -File ./scripts/verify-kiri.ps1` | VM 串行/并行 `56871 passed, 2 skipped, 0 failed`；native `56871 passed, 0 failed, 0 unsupported`；`matched: true` | `build/local-ci/kiri/adba18a39a747183a4a1a2327a54f4fadd8ea6ec/wang-kiri-ci-898ae4b0eaad49e2b1950f9eaedf4cba/result.json` |
 | 2026-12-26 | `v1.0.1` 标签 / run `51922865510` | Release 工作流 | GitHub Actions `v1.0.1 Release` | **失败**：`editors / packages` 在 `wasm32-unknown-unknown` 编译 `wang-core` 失败（`crate::net` 未按 wasm cfg 隔离）；`Build x86_64-pc-windows-msvc` 在 MSVC 编译 `runtime_types.c` 时因函数内 `#pragma intrinsic` 报 `C2156`（第 4920/4930 行）；无 release 资产发布 | `ddfbd3ac` + CR-1.0.2-07 修复；`v1.0.1` 被 `1.0.2` 取代 |
 | 2026-12-26 | `ddfbd3ac`（含 1.0.1 后修复） | 本地全量快检 | `pwsh -NoProfile -File ./scripts/fast-check.ps1 -Batch` | 6 passed, 0 failed（format；cargo check/test all-targets；wang test stdlib/tests/examples） | `build/fast-check/20261226-165425.log` |

@@ -6,6 +6,198 @@ fn wang() -> Command {
     Command::new(env!("CARGO_BIN_EXE_wang"))
 }
 
+const EDITOR_HOST: &str = r#"
+    @Editor.Host
+    pub fn Open() -> Request {
+        return new Request { message: "callback ran" };
+    }
+    pub class Request {
+        message: string;
+        pub fn Trigger(name: string, id: string) -> bool {
+            return name == "Preview" && id == "preview";
+        }
+    }
+"#;
+
+#[test]
+fn explicit_and_inferred_editor_entries_dispatch_without_writing_sources() {
+    let dir = support::exclusive_temp_dir("editor-host");
+    let file = dir.join("Extensions.wang");
+    let sdk = dir.join("Api.wang");
+    let source = r#"
+        import "Api.wang" as ui;
+        @Editor.Toolbar("Preview", id="preview")
+        fn Preview(r:ui.Request) { Io.Println(r.message); }
+        @Editor.Toolbar("Other", id="other")
+        fn Other() { Panic("unselected callback executed"); }
+    "#;
+    fs::write(&sdk, EDITOR_HOST).unwrap();
+    fs::write(&file, source).unwrap();
+    for explicit in [false, true] {
+        let mut cmd = wang();
+        cmd.arg("run").arg(&file);
+        if explicit {
+            // Arguments after -- belong to the program, even when spelled like flags.
+            cmd.args(["--editor-entry", "--", "--strip-editor"]);
+        }
+        let out = cmd.output().unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "callback ran");
+    }
+    assert_eq!(fs::read_to_string(&sdk).unwrap(), EDITOR_HOST);
+    assert_eq!(fs::read_to_string(&file).unwrap(), source);
+    let sources = fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "wang"))
+        .count();
+    assert_eq!(sources, 2);
+}
+
+#[test]
+fn button_uses_the_bound_handlers_signature() {
+    let dir = support::exclusive_temp_dir("editor-handler-arity");
+    let file = dir.join("Extensions.wang");
+    fs::write(dir.join("Api.wang"), EDITOR_HOST).unwrap();
+    fs::write(
+        &file,
+        r#"
+        import "Api.wang" as ui;
+        @Editor.Button("Preview", id="preview", onClick=Handle)
+        fn Preview() { Panic("must use the bound handler"); }
+        fn Handle(request:ui.Request) { Io.Println(request.message); }
+        "#,
+    )
+    .unwrap();
+    let out = wang()
+        .args(["--editor-entry", "run"])
+        .arg(&file)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "callback ran");
+}
+
+#[test]
+fn required_host_and_manual_main_are_mutually_exclusive() {
+    let dir = support::exclusive_temp_dir("editor-main");
+    let file = dir.join("Extensions.wang");
+    fs::write(dir.join("Api.wang"), EDITOR_HOST).unwrap();
+    for import in ["", r#"import "Api.wang" as ui;"#] {
+        fs::write(
+            &file,
+            format!(
+                r#"{import}
+            fn main() {{ Io.Println("manual main ran"); }}"#
+            ),
+        )
+        .unwrap();
+        let out = wang()
+            .arg("run")
+            .arg(&file)
+            .arg("--editor-entry")
+            .output()
+            .unwrap();
+        let message = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && message.contains("Editor.Host"),
+            "{message}"
+        );
+        assert!(out.stdout.is_empty());
+    }
+}
+
+#[test]
+fn player_cannot_request_editor_execution() {
+    let dir = support::exclusive_temp_dir("incompatible-editor-flags");
+    let file = dir.join("main.wang");
+    fs::write(&file, r#"fn main() { Io.Println("unexpected"); }"#).unwrap();
+    for (first, second) in [
+        ("--editor-entry", "--strip-editor"),
+        ("--strip-editor", "--editor-entry"),
+    ] {
+        for before in 0..=2 {
+            let mut cmd = wang();
+            let flags = [first, second];
+            cmd.args(&flags[..before])
+                .arg("run")
+                .arg(&file)
+                .args(&flags[before..]);
+            let out = cmd.output().unwrap();
+            let message = String::from_utf8_lossy(&out.stderr);
+            assert!(
+                !out.status.success() && message.contains(first) && message.contains(second),
+                "flags before subcommand={before}: {message}"
+            );
+            assert!(out.stdout.is_empty());
+        }
+    }
+}
+
+#[test]
+fn callback_references_are_selected_by_namespace_and_argument_slot() {
+    let dir = support::exclusive_temp_dir("callback-slots");
+    let file = dir.join("main.wang");
+    fs::write(
+        &file,
+        r#"
+        @ShowIf(VendorFlag)
+        @Button(onClick=VendorHandler)
+        @Editor.ShowIf(Visible)
+        @Editor.EnableIf(Visible)
+        @Editor.Button(Reset, onClick=Execute)
+        @Editor.OnValueChanged(Execute)
+        class Gauge { x:int32; }
+        fn Visible()->bool{return true;}
+        fn Execute(){}
+        fn main(){}
+    "#,
+    )
+    .unwrap();
+    let result = wang().arg("ast").arg(&file).arg("--json").output().unwrap();
+    assert!(result.status.success());
+    let ast: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    let tags = &ast["items"][0]["annotations"];
+    let kind = |tag: usize, arg: usize| &tags[tag]["args"][arg]["value"]["kind"];
+    assert_eq!(kind(0, 0), "string");
+    assert_eq!(kind(1, 0), "string");
+    assert_eq!(kind(2, 0), "function_ref");
+    assert_eq!(kind(3, 0), "function_ref");
+    assert_eq!(kind(4, 0), "string");
+    assert_eq!(kind(4, 1), "function_ref");
+    assert_eq!(kind(5, 0), "function_ref");
+}
+
+#[test]
+fn retired_marker_is_rejected_instead_of_leaking_into_a_player() {
+    let dir = support::exclusive_temp_dir("retired-editor-marker");
+    let file = dir.join("main.wang");
+    for marker in ["EditorOnly", "Editor.Predicate", "Editor.OnChanged"] {
+        fs::write(&file, format!("@{marker} fn Hook() {{}} fn main() {{}}")).unwrap();
+        for stripped in [false, true] {
+            let mut cmd = wang();
+            cmd.arg("check").arg(&file);
+            if stripped {
+                cmd.arg("--strip-editor");
+            }
+            let out = cmd.output().unwrap();
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert!(
+                !out.status.success() && err.contains("Editor.Only"),
+                "{err}"
+            );
+        }
+    }
+}
+
 #[test]
 fn player_is_opt_in_and_drops_metadata_code_and_globals() {
     let dir = support::exclusive_temp_dir("player-strip");
@@ -13,25 +205,30 @@ fn player_is_opt_in_and_drops_metadata_code_and_globals() {
     fs::write(
         &file,
         r#"
-        pub @EditorOnly class PrivateTool { code: string; }
-        @EditorOnly let editorSecret: string = "PrivateEditorMarker";
-        @ThirdParty("kept") @Editor.Panel("PrivateEditorMarker")
+        pub @Editor.Only class PrivateTool { code: string; }
+        @Editor.Only let editorSecret: string = "PrivateEditorMarker";
+        @ThirdParty("kept") @Editor.Inspector("gauge","PrivateEditorMarker")
         class Gauge {
-            @EditorOnly @Editor.Range(1, 7) @Button(label="Game")
+            @Editor.Only @Editor.Range(1, 7) @Button(label="Game", onClick=ApplicationCode)
+            @ShowIf(VendorCondition)
             value:int32;
             @Editor.ShowIf(Gauge.Visible) active:bool;
-            @Editor.Button(label="PrivateEditorMarker") fn Reset() { self.value = 1; }
-            @Editor.Predicate fn Visible() -> bool { return self.active; }
+            @Editor.Button("PrivateEditorMarker") fn Reset() { self.value = 1; }
+            @Editor.Only fn Visible() -> bool { return self.active; }
         }
-        @Editor.Toolbar fn Tool() { Io.Println(editorSecret); }
-        @Editor.Preview fn Picture() { Io.Println("PrivateEditorMarker"); }
-        @Editor.OnChanged fn Changed() { Io.Println("PrivateEditorMarker"); }
+        @Editor.Toolbar("Tool") fn Tool() { Io.Println(editorSecret); }
+        @Editor.Preview(".gauge","Picture") fn Picture() { Io.Println("PrivateEditorMarker"); }
+        @Editor.Register fn RegisterGauge() { Io.Println(editorSecret); }
+        @Editor.Inspect fn InspectGauge() { Io.Println(editorSecret); }
+        @Editor.Only fn Changed() { Io.Println("PrivateEditorMarker"); }
         fn main() {
             let g = new Gauge {value: 2, active: true};
             AssertEq(g.value, 2);
-            AssertEq(Reflect.Get("Gauge", "ThirdParty", "0"), "kept");
-            AssertEq(Reflect.FieldGet("Gauge", "value", "Button", "label"), "Game");
-            Io.Println(Reflect.Has("Gauge", "Editor.Panel"));
+            AssertEq(Reflect.Get(typeof(Gauge), "ThirdParty", "0"), "kept");
+            AssertEq(Reflect.FieldGet(typeof(Gauge), nameof(Gauge.value), "Button", "label"), "Game");
+            AssertEq(Reflect.FieldGet(typeof(Gauge), nameof(Gauge.value), "Button", "onClick"), "ApplicationCode");
+            AssertEq(Reflect.FieldGet(typeof(Gauge), nameof(Gauge.value), "ShowIf", "0"), "VendorCondition");
+            Io.Println(Reflect.Has(typeof(Gauge), "Editor.Inspector"));
         }
     "#,
     )
@@ -71,6 +268,8 @@ fn player_is_opt_in_and_drops_metadata_code_and_globals() {
         "Reset",
         "Visible",
         "Picture",
+        "RegisterGauge",
+        "InspectGauge",
         "Changed",
         "editorSecret",
         "PrivateEditorMarker",
@@ -86,7 +285,7 @@ fn editor_imports_and_references_from_game_are_rejected() {
     fs::create_dir(dir.join("EDiTor")).unwrap();
     fs::write(dir.join("EDiTor/Tools.wang"), "pub fn Tool() {}").unwrap();
     for text in [
-        "@EditorOnly fn Edit() {} fn main(){ Edit(); }",
+        "@Editor.Only fn Edit() {} fn main(){ Edit(); }",
         "import \"EDiTor/Tools.wang\" as t; fn main(){t.Tool();}",
     ] {
         fs::write(&file, text).unwrap();
@@ -115,13 +314,13 @@ fn wasm_and_ast_project_the_same_editor_free_source() {
     fs::create_dir(&root).unwrap();
     let file = root.join("main.wang");
     let src = r#"
-        pub @EditorOnly fn RemovedMethod(){ Io.Println("SecretPrivateMarker"); }
-        @EditorOnly let removedValue: string = "hiddenUnicode中文";
+        pub @Editor.Only fn RemovedMethod(){ Io.Println("SecretPrivateMarker"); }
+        @Editor.Only let removedValue: string = "hiddenUnicode中文";
         class Data {
-            @Editor.Title("SecretPrivateMarker") @Editor.ShowIf(Data.HasData)
+            @Editor.Label("SecretPrivateMarker") @Editor.ShowIf(Data.HasData)
             @ThirdParty("keepThis")
             value: int32;
-            @Editor.Predicate fn HasData()->bool{return self.value>0;}
+            @Editor.Only fn HasData()->bool{return self.value>0;}
         }
         fn main(){Io.Println("ok");}
     "#;
@@ -163,7 +362,7 @@ fn wasm_and_ast_project_the_same_editor_free_source() {
             "RemovedMethod",
             "HasData",
             "removedValue",
-            "Editor.Title",
+            "Editor.Label",
         ] {
             assert!(!artifact.contains(marker), "{marker}");
         }

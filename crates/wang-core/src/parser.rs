@@ -352,7 +352,9 @@ impl Parser {
                 name.push_str(&part);
                 name_span = name_span.join(part_span);
             }
-            let replacement = if name == "extension" {
+            let replacement = if matches!(name.as_str(), "EditorOnly" | "Editor.Predicate" | "Editor.OnChanged") {
+                Some("Editor.Only")
+            } else if name == "extension" {
                 Some(EXTENSION_ANNOTATION)
             } else {
                 test_annotation::replacement_for_retired(&name)

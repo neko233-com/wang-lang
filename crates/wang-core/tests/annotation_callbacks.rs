@@ -46,18 +46,20 @@ fn imported_methods_and_functions() {
     check(
         r#"
         import "lib.wang" as lib;
-        @Button(onClick=lib.Gauge.Run)
-        @ShowIf(lib.Gauge.CanRun)
-        @OnChange(lib.Run)
-        @Label(message=ready)
+        @Editor.Button(onClick=lib.Gauge.Run)
+        @Editor.ShowIf(lib.Gauge.CanRun)
+        @Editor.EnableIf(nameof(lib.Gauge.enabled))
+        @Editor.OnValueChanged(lib.Run)
+        @Editor.Label("Ready")
         @Hint("lib.Gauge.Missing")
         class Entry { flag: bool; }
         fn main() {
-            AssertEq(Reflect.Get("Entry", "ShowIf", "0"), "lib.Gauge.CanRun");
-            AssertEq(Reflect.Get("Entry", "Button", "onClick"), "lib.Gauge.Run");
-            AssertEq(Reflect.Get("Entry", "OnChange", "0"), "lib.Run");
-            AssertEq(Reflect.Get("Entry", "Label", "message"), "ready");
-            AssertEq(Reflect.Get("Entry", "Hint", "0"), "lib.Gauge.Missing");
+            AssertEq(Reflect.Get(typeof(Entry), "Editor.ShowIf", "0"), "lib.Gauge.CanRun");
+            AssertEq(Reflect.Get(typeof(Entry), "Editor.EnableIf", "0"), "enabled");
+            AssertEq(Reflect.Get(typeof(Entry), "Editor.Button", "onClick"), "lib.Gauge.Run");
+            AssertEq(Reflect.Get(typeof(Entry), "Editor.OnValueChanged", "0"), "lib.Run");
+            AssertEq(Reflect.Get(typeof(Entry), "Editor.Label", "0"), "Ready");
+            AssertEq(Reflect.Get(typeof(Entry), "Hint", "0"), "lib.Gauge.Missing");
         }
     "#,
     )
@@ -67,16 +69,18 @@ fn imported_methods_and_functions() {
 #[test]
 fn callable_validation_rejects_misspellings_fields_private_and_wrong_predicates() {
     for annotation in [
-        "Button(onClick=Missing)",
-        "Button(onClick=Gauge.enabled)",
-        "ShowIf(Gauge.Missing)",
-        "ShowIf(Gauge.Mark)",
-        "HideIf(Gauge.Mark)",
-        "Button(onClick=lib.Gauge.hidden)",
-        "Button(onClick=lib.secret.Run)",
-        "OnChange(lib.local)",
-        "OnChange(missing.Fn)",
-        "OnChange(lib.Unknown)",
+        "Editor.Button(onClick=Missing)",
+        "Editor.Button(onClick=Gauge.enabled)",
+        "Editor.ShowIf(Gauge.Missing)",
+        "Editor.ShowIf(Gauge.Mark)",
+        "Editor.EnableIf(Gauge.Mark)",
+        "Editor.Button(onClick=lib.Gauge.hidden)",
+        "Editor.Button(onClick=lib.secret.Run)",
+        "Editor.EnableIf(nameof(lib.Gauge.missing))",
+        "Editor.OnValueChanged(lib.local)",
+        "Editor.OnValueChanged(missing.Fn)",
+        "Editor.OnValueChanged(lib.Unknown)",
+        "ThirdParty.Link(missing.Fn)",
     ] {
         let source = format!(
             r#"import "lib.wang" as lib;
@@ -95,9 +99,9 @@ fn callable_validation_rejects_misspellings_fields_private_and_wrong_predicates(
 #[test]
 fn annotation_expressions_cannot_invoke_functions() {
     for annotation in [
-        "@Button(onClick=Gauge.Execute())",
-        "@ShowIf(CanPlay())",
-        "@OnChange(1 + 1)",
+        "@Editor.Button(onClick=Gauge.Execute())",
+        "@Editor.ShowIf(CanPlay())",
+        "@Editor.OnValueChanged(1 + 1)",
     ] {
         let source = format!("{annotation} fn Entry() {{}} fn main() {{}}");
         assert!(check(&source).is_err(), "{annotation}");
@@ -117,12 +121,12 @@ fn predicate_and_action_shapes_are_checked_even_with_nameof() {
         }
     "#;
     for annotation in [
-        "ShowIf(nameof(Work.NotBoolean))",
-        "EnableIf(Work.TakesArg)",
-        "DisableIf(Work.Change)",
-        "OnValueChanged(Work.TwoArgs)",
-        "Button(onClick=Work.TwoArgs)",
-        "OnValueChanged(Typo)",
+        "Editor.ShowIf(nameof(Work.NotBoolean))",
+        "Editor.EnableIf(Work.TakesArg)",
+        "Editor.ShowIf(Work.Change)",
+        "Editor.OnValueChanged(Work.TwoArgs)",
+        "Editor.Button(onClick=Work.TwoArgs)",
+        "Editor.OnValueChanged(Typo)",
     ] {
         let source = format!("{names} @{annotation} fn Entry() {{}} fn main() {{}}");
         assert!(check(&source)
@@ -130,18 +134,67 @@ fn predicate_and_action_shapes_are_checked_even_with_nameof() {
             .contains("E_ANNOTATION_CALLBACK"));
     }
     let good = r#"
-        @ShowIf(nameof(Work.Enabled))
-        @HideIf("Unknown")
-        @EnableIf(Work.Enabled)
-        @Button(label=Restore, onClick=Work.Change)
-        @OnValueChanged(Work.Change)
+        @Editor.ShowIf(nameof(Work.Enabled))
+        @Editor.EnableIf(Work.Enabled)
+        @Editor.Button(Restore, onClick=Work.Change)
+        @Editor.OnValueChanged(Work.Change)
         fn Entry() {}
         fn main() {
-            AssertEq(Reflect.Get("Entry", "ShowIf", "0"), "Enabled");
-            AssertEq(Reflect.Get("Entry", "HideIf", "0"), "Unknown");
-            AssertEq(Reflect.Get("Entry", "Button", "label"), "Restore");
-            AssertEq(Reflect.Get("Entry", "OnValueChanged", "0"), "Work.Change");
+            let target = "fn:" + nameof(Entry);
+            AssertEq(Reflect.Get(target, "Editor.ShowIf", "0"), "Enabled");
+            AssertEq(Reflect.Get(target, "Editor.EnableIf", "0"), "Work.Enabled");
+            AssertEq(Reflect.Get(target, "Editor.Button", "0"), "Restore");
+            AssertEq(Reflect.Get(target, "Editor.OnValueChanged", "0"), "Work.Change");
         }
     "#;
     check(&format!("{names} {good}")).unwrap();
+}
+
+#[test]
+fn third_party_captions_and_bare_values_stay_opaque() {
+    check(
+        r#"
+        @ShowIf(VendorFlag)
+        @EnableIf(VendorMode)
+        @OnValueChanged(VendorUpdate)
+        @Button(onClick=VendorAction)
+        @Editor.Button(Reset)
+        @ThirdParty.Link(Gauge.Label)
+        class Gauge { fn Label() -> string { return "gauge"; } }
+        fn main() {
+            let target = typeof(Gauge);
+            AssertEq(Reflect.Get(target, "ShowIf", "0"), "VendorFlag");
+            AssertEq(Reflect.Get(target, "EnableIf", "0"), "VendorMode");
+            AssertEq(Reflect.Get(target, "OnValueChanged", "0"), "VendorUpdate");
+            AssertEq(Reflect.Get(target, "Button", "onClick"), "VendorAction");
+            AssertEq(Reflect.Get(target, "Editor.Button", "0"), "Reset");
+            AssertEq(Reflect.Get(target, "ThirdParty.Link", "0"), "Gauge.Label");
+        }
+    "#,
+    )
+    .unwrap();
+}
+
+#[test]
+fn callback_slots_reject_quoted_names_even_for_existing_targets() {
+    for annotation in [
+        r#"Editor.ShowIf("Unknown")"#,
+        r#"Editor.EnableIf("Work.Visible")"#,
+        r#"Editor.Button(onClick="Work.Reset")"#,
+        r#"Editor.OnValueChanged("Work.Reset")"#,
+    ] {
+        let source = format!(
+            r#"class Work {{
+                @{annotation} value: int32;
+                fn Visible() -> bool {{ return true; }}
+                fn Reset() {{ self.value = 0; }}
+            }}
+            fn main() {{}}"#
+        );
+        let error = check(&source).expect_err(annotation);
+        assert!(
+            error.contains("E_ANNOTATION_CALLBACK"),
+            "{annotation}: {error}"
+        );
+    }
 }

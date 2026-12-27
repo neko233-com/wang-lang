@@ -853,6 +853,37 @@ static void *ptr_find_library(const char *name) {
     return 0;
 }
 
+#if defined(__APPLE__) && !defined(WANG_FREESTANDING)
+/* dyld lookup is expensive in the drawing loop. Only the handles retained
+ * by ptr_libraries have process lifetime. Never share dlsym results between
+ * threads (a symbol may address thread-local storage), or keep a WangStr
+ * borrow. Fixed storage needs neither a teardown hook nor another lock. */
+typedef struct {
+    void *library;
+    void *address;
+    char symbol[64];
+} PtrExport;
+
+static PtrExport *ptr_export_slot(void *library, const char *name, int *hit) {
+    static _Thread_local PtrExport slots[128];
+    unsigned hash = (unsigned)((uintptr_t)library >> 3);
+    *hit = 0;
+    for (size_t i = 0; name[i]; ++i) {
+        if (i >= sizeof(slots[0].symbol) - 1) return NULL;
+        hash = (hash ^ (unsigned char)name[i]) * 16777619u;
+    }
+    for (unsigned i = 0; i < 4; ++i) {
+        PtrExport *slot = &slots[(hash + i) % 128];
+        if (!slot->library) return slot;
+        if (slot->library == library && !strcmp(name, slot->symbol)) {
+            *hit = 1;
+            return slot;
+        }
+    }
+    return &slots[hash % 128];
+}
+#endif
+
 void *wang_ffi_resolve(const char *dll, const char *fn) {
     ptr_enter();
     void *h = ptr_find_library(dll);
@@ -917,7 +948,19 @@ void *wang_ffi_resolve(const char *dll, const char *fn) {
 #if defined(WANG_FREESTANDING) || defined(_WIN32)
     void *p = (void *)GetProcAddress(h, fn);
 #else
+#if defined(__APPLE__)
+    int hit;
+    PtrExport *slot = ptr_export_slot(h, fn, &hit);
+    if (hit) return slot->address;
+#endif
     void *p = dlsym(h, fn);
+#if defined(__APPLE__)
+    if (slot && p) {
+        memcpy(slot->symbol, fn, strlen(fn) + 1);
+        slot->address = p;
+        slot->library = h;
+    }
+#endif
 #endif
     if (!p) {
         ptr_err_text("wang: ffi: cannot resolve `");

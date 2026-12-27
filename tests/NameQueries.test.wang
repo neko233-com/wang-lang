@@ -1,8 +1,8 @@
 @Version("1")
 
-@Inspector(title = typeof(Review))
+@Editor.Inspector("review", typeof(Review))
 class Review {
-    @ShowIf(nameof(Review.enabled))
+    @Editor.ShowIf(nameof(Review.enabled))
     rate: int32;
     enabled: bool;
     fn Caption() -> string { return nameof(self.rate); }
@@ -50,8 +50,8 @@ fn StaticTypesIgnoreRuntimeState() {
 
 @Test
 fn AnnotationsAndReflectionUseTheSameNames() {
-    AssertEq(Reflect.Get(typeof(Review), "Inspector", "title"), nameof(Review));
-    AssertEq(Reflect.FieldGet(typeof(Review), nameof(Review.rate), "ShowIf", "0"), nameof(Review.enabled));
+    AssertEq(Reflect.Get(typeof(Review), "Editor.Inspector", "1"), nameof(Review));
+    AssertEq(Reflect.FieldGet(typeof(Review), nameof(Review.rate), "Editor.ShowIf", "0"), nameof(Review.enabled));
     let tile = new Review { rate: 9, enabled: false };
     Assert(Reflect.FieldSet(tile, nameof(Review.rate), 14));
     AssertEq(tile.rate, 14);

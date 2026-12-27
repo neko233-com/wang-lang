@@ -168,7 +168,7 @@ Wang MUST check the single operand of `nameof` and `typeof` and return an ordina
 
 #### Scenario: An imported class exposes a field used by inspector metadata
 
-- **WHEN** source contains `@ShowIf(nameof(lib.Review.enabled))` and lib.Review declares enabled
+- **WHEN** source contains `@Editor.ShowIf(nameof(lib.Review.enabled))` and lib.Review declares enabled
 - **THEN** reflection reads the string enabled, and a misspelled or private declaration is rejected.
 
 #### Scenario: A query contains an index or function call
@@ -183,11 +183,11 @@ Wang MUST check the single operand of `nameof` and `typeof` and return an ordina
 
 ### Requirement: Checked function references in annotations
 
-Unquoted callback paths MUST name accessible synchronous functions or methods. ShowIf, HideIf, EnableIf and DisableIf accept a field or a zero-argument bool callback. Button(onClick=...) and OnValueChanged accept at most one explicit argument. Metadata MUST preserve spelling without executing a callback. Quoted strings and plain button captions keep their literal meaning.
+Unquoted callback paths MUST name accessible synchronous functions or methods. Editor.ShowIf and Editor.EnableIf accept a field or a zero-argument bool callback. Editor.Button(onClick=...) and Editor.OnValueChanged accept at most one explicit argument. Metadata MUST preserve spelling without executing a callback. Callback slots reject quoted strings. Plain button captions and unrelated metadata keep their literal meaning.
 
 #### Scenario: A method on the current class
 
-- **WHEN** `@ShowIf(Work.CanEdit)` refers to a synchronous parameterless bool method on Work
+- **WHEN** `@Editor.ShowIf(Work.CanEdit)` refers to a synchronous parameterless bool method on Work
 - **THEN** reflection returns Work.CanEdit and no method is invoked.
 
 #### Scenario: Missing or ineligible target
@@ -197,12 +197,12 @@ Unquoted callback paths MUST name accessible synchronous functions or methods. S
 
 #### Scenario: Existing field condition
 
-- **WHEN** `@ShowIf(enabled)` occurs on a field of a class with an enabled field
+- **WHEN** `@Editor.ShowIf(enabled)` occurs on a field of a class with an enabled field
 - **THEN** the existing field spelling is preserved.
 
 ### Requirement: Explicit player projection
 
-The compiler MUST strip Editor-prefixed annotations and EditorOnly declarations when --strip-editor is selected. It MUST also drop functions and methods carrying Editor.Button, Editor.Toolbar, Editor.Preview, Editor.Predicate, Editor.OnChanged or Editor.OnValueChanged. Field storage and unrelated metadata MUST survive. Imports from Editor directories MUST be refused. The same projection MUST be applied before metadata generation and source-bearing Web output.
+The compiler MUST strip Editor-prefixed annotations and Editor.Only declarations when --strip-editor is selected. It MUST also drop functions and methods carrying Editor.Host, Editor.Register, Editor.Inspect, Editor.Button, Editor.Toolbar or Editor.Preview. Field storage and unrelated metadata MUST survive. Imports from Editor directories MUST be refused. The same projection MUST be applied before metadata generation and source-bearing Web output.
 
 #### Scenario: A shared player class includes an editor method and an annotated game field
 
@@ -213,3 +213,22 @@ The compiler MUST strip Editor-prefixed annotations and EditorOnly declarations 
 
 - **WHEN** live game code calls an editor-only method
 - **THEN** normal checking fails before publication.
+
+### Requirement: Native editor entry construction
+
+Wang MUST lower one directly imported public, synchronous, parameterless `@Editor.Host` factory to ordinary typed calls in memory. It MUST reject manual main, multiple hosts, ambiguous or duplicate callbacks and quoted conditions. With `--editor-entry` a missing host MUST fail. Ordinary programs without a host MUST keep their entry. The player projection MUST never generate an editor entry.
+
+#### Scenario: An editor form binds a method
+
+- **WHEN** a host is imported and a class declares fields, a condition, a change handler and a button
+- **THEN** the checker constructs a typed receiver from the host, dispatches the named functions through ordinary calls and reports changed fields and predicate results to the host.
+
+#### Scenario: A project reorders methods
+
+- **WHEN** an unrelated method is added or moved
+- **THEN** action identity remains stable and the old identifier cannot silently invoke a different method.
+
+#### Scenario: A legacy hand-written entry is supplied
+
+- **WHEN** a user imports an editor host and also declares main, or requests an editor entry for an ordinary program
+- **THEN** checking fails with an actionable diagnostic and no code runs.

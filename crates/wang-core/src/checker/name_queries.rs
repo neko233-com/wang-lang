@@ -15,18 +15,55 @@ pub(super) struct AnnotationQuery {
 // Keep the existing four literal kinds in checked annotation metadata. Stage
 // validation until every declaration is known, including later classes and
 // references from directly imported modules. Never reparse source strings.
-pub(super) fn prepare_annotations(modules: &mut [ModuleUnit]) -> Vec<AnnotationQuery> {
+pub(super) fn prepare_annotations(modules: &mut [ModuleUnit]) -> Result<Vec<AnnotationQuery>, Vec<Diagnostic>> {
+    let mut errors = Vec::new();
     let mut pending = Vec::new();
     for unit in modules {
         let module = unit.id;
         let mut prepare = |owner: Option<&str>, annotations: &mut [Annotation]| {
             for annotation in annotations {
+                if annotation.name.starts_with("Editor.") {
+                    let args = annotation.args.as_slice();
+                    let name = annotation.name.as_str();
+                    let mut keys = std::collections::BTreeSet::new();
+                    let invalid_shape = match name {
+                        "Editor.ShowIf" | "Editor.EnableIf" => !matches!(args,
+                            [AnnoArg::Pos(_)] | [AnnoArg::Pos(_), AnnoArg::Pos(_)]),
+                        "Editor.OnValueChanged" => !matches!(args, [AnnoArg::Pos(_)]),
+                        "Editor.HideIf" | "Editor.DisableIf" => true,
+                        "Editor.Host" | "Editor.Only" => !args.is_empty(),
+                        _ => false,
+                    };
+                    if invalid_shape || args.iter().any(|arg| match arg {
+                        AnnoArg::Named(k, _) => !keys.insert(k) || match k.as_str() {
+                            "onClick" => name != "Editor.Button",
+                            "callback" | "onChange" | "predicate" | "condition" | "method" => true,
+                            _ => false,
+                        },
+                        _ => false,
+                    }) {
+                        errors.push(Diagnostic::error_code(
+                            Some(unit.source.clone()), annotation.span, "E_ANNOTATION_CALLBACK",
+                            format!("invalid @{name} arguments: use @Editor.Button(onClick=Handler), @Editor.OnValueChanged(Handler) or a positional @Editor.ShowIf / @Editor.EnableIf target")
+                        ));
+                        continue;
+                    }
+                }
                 for (index, arg) in annotation.args.iter_mut().enumerate() {
                     let (key, value) = match arg {
                         AnnoArg::Pos(value) => (None, value),
                         AnnoArg::Named(key, value) => (Some(key.as_str()), value),
                     };
                     let role = callback_role(&annotation.name, key, index == 0);
+                    if role.is_some() && !matches!(value, AnnoValue::FunctionRef { .. })
+                        && !matches!(value, AnnoValue::Query { operator, .. } if operator == "nameof")
+                    {
+                        errors.push(Diagnostic::error_code(
+                            Some(unit.source.clone()), annotation.span, "E_ANNOTATION_CALLBACK",
+                            format!("@{} requires a declaration reference, not a string or evaluated value",annotation.name)
+                        ));
+                        continue;
+                    }
                     if let AnnoValue::FunctionRef { path, span } = value {
                         let text = path.join(".");
                         pending.push(AnnotationQuery {
@@ -97,7 +134,7 @@ pub(super) fn prepare_annotations(modules: &mut [ModuleUnit]) -> Vec<AnnotationQ
             }
         }
     }
-    pending
+    if errors.is_empty() { Ok(pending) } else { Err(errors) }
 }
 
 fn signature(f: &FnDef) -> Type {

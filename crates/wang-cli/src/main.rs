@@ -84,6 +84,9 @@ struct Cli {
     /// Exclude @Editor.* metadata and editor-only declarations from player outputs.
     #[arg(long, global = true)]
     strip_editor: bool,
+    /// Require a checked @Editor.Host entry. Reject ordinary main functions.
+    #[arg(long, global = true, conflicts_with = "strip_editor")]
+    editor_entry: bool,
     #[command(subcommand)]
     command: Command,
 }
@@ -696,7 +699,13 @@ fn main() {
     }
 
     let cli = Cli::parse();
+    // Clap resolves global options across subcommands after local conflicts.
+    if cli.strip_editor && cli.editor_entry {
+        eprintln!("error: --editor-entry conflicts with --strip-editor");
+        exit(2);
+    }
     if cli.strip_editor { wang_core::checker::select_player_projection(); }
+    if cli.editor_entry { wang_core::checker::require_editor_entry(); }
     let result = match cli.command {
         Command::Script(options) => exit(script::run(options)),
         Command::HotSession { trusted_stdio } => exit(hot_session::run(trusted_stdio)),

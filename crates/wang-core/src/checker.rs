@@ -28,6 +28,8 @@ pub(crate) mod derive_selector;
 mod nominal_bound;
 mod name_queries;
 mod editor_strip;
+mod editor_entry;
+pub use editor_entry::{require_editor_entry, editor_entry_required};
 pub use editor_strip::{is_player_projection, player_source, select_player_projection};
 mod sum;
 
@@ -975,7 +977,12 @@ fn check_profile(
 ) -> Result<CheckedProject, Vec<Diagnostic>> {
     debug_assert!(watch.is_none() || profile == ExecutorProfile::Ordinary);
     if is_player_projection() { editor_strip::project(&mut modules, entry)?; }
-    let annotation_queries = name_queries::prepare_annotations(&mut modules);
+    // Resolve receivers while declaration paths still carry their owner.
+    // The metadata pass then folds nameof to its public short spelling.
+    if !is_player_projection() {
+        editor_entry::expand(&mut modules, entry)?;
+    }
+    let annotation_queries = name_queries::prepare_annotations(&mut modules)?;
     let requests = derive::expand(&mut modules, entry, filesystem_derives, selector)?;
     debug_assert!(requests.is_empty() || watch.is_none());
     let mut next_id: ExprId = 0;

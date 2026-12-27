@@ -44,7 +44,6 @@ $npm = Get-Content "$ts/package.json" -Raw | ConvertFrom-Json
 $npm.version = $version
 $npm | ConvertTo-Json -Depth 10 | Set-Content "$stage/typescript/package.json"
 npm pack "$stage/typescript" --ignore-scripts --pack-destination $out
-node editors/test-vscode.cjs $cli
 
 # VS Code and Rider share the grammar, but Rider never executes extension.js.
 $null = New-Item -ItemType Directory -Path "$stage/vscode"
@@ -52,20 +51,40 @@ foreach ($file in 'extension.js','language-configuration.json','LICENSE','README
     Copy-Item "editors/vscode/$file" "$stage/vscode" -Recurse
 }
 Copy-Item "$ts/dist" "$stage/vscode/language" -Recurse
+Copy-Item "$PSScriptRoot/snippets" "$stage/vscode/snippets" -Recurse
+# Both clients use the pinned grammar. Consume a query's own closing paren
+# before resuming the outer annotation, including named arguments.
+$grammarPath="$stage/vscode/syntaxes/wang.tmLanguage.json"
+$grammar=Get-Content -Raw -LiteralPath $grammarPath | ConvertFrom-Json
+$query=[ordered]@{
+    name='meta.annotation.query.wang'
+    begin='\b(nameof|typeof)\s*(\()'
+    beginCaptures=@{'1'=@{name='entity.name.function.call.wang'}; '2'=@{name='punctuation.separator.wang'}}
+    end='\)'
+    endCaptures=@{'0'=@{name='punctuation.separator.wang'}}
+    patterns=@(@{include='#types'},@{include='#builtins'},@{include='#identifier'})
+}
+$values=$grammar.repository.'anno-values'
+$values.patterns=@($query)+$values.patterns
+$grammar | ConvertTo-Json -Depth 32 | Set-Content -LiteralPath $grammarPath
 $pkg = Get-Content editors/vscode/package.json -Raw | ConvertFrom-Json
+$pkg.contributes | Add-Member -NotePropertyName snippets -NotePropertyValue @(
+    [pscustomobject]@{language='wang'; path='./snippets/wang.json'}
+)
 $pkg.version = $version
 $pkg | ConvertTo-Json -Depth 15 | Set-Content "$stage/vscode/package.json"
+node editors/test-vscode.cjs $cli "$ts/dist" "$stage/vscode"
 $vsix = "wang-lang-$version.vsix"
 Push-Location "$stage/vscode"
 try {
     npx --yes @vscode/vsce@3.9.2 package --no-dependencies --out "$stage/$vsix"
 } finally { Pop-Location }
-Pack '' $vsix @('extension/package.json', 'extension/extension.js', 'extension/syntaxes/wang.tmLanguage.json','extension/language/wang.wasm')
+Pack '' $vsix @('extension/package.json', 'extension/extension.js', 'extension/syntaxes/wang.tmLanguage.json','extension/language/wang.wasm','extension/snippets/wang.json')
 
 $plugin = "$stage/jetbrains/Wang"
 $classes = "$stage/classes"
 $null = New-Item -ItemType Directory -Path "$plugin/lib", "$plugin/bundle", "$classes/META-INF" -Force
-Copy-Item "$stage/vscode/syntaxes", "$stage/vscode/language-configuration.json" "$plugin/bundle" -Recurse
+Copy-Item "$stage/vscode/syntaxes", "$stage/vscode/snippets", "$stage/vscode/language-configuration.json" "$plugin/bundle" -Recurse
 $pkg.PSObject.Properties.Remove('main')
 $pkg | ConvertTo-Json -Depth 15 | Set-Content "$plugin/bundle/package.json"
 $xml = (Get-Content editors/jetbrains/META-INF/plugin.xml -Raw).Replace('@VERSION@', $version)
@@ -78,7 +97,7 @@ jar --create --file "$plugin/lib/wang.jar" -C $classes .
 javac -proc:none --release 21 -encoding UTF-8 -cp $classes -d $classes editors/jetbrains/test/FormatTest.java
 java -cp $classes com.neko233.wang.FormatTest $cli
 $zip = "wang-jetbrains-$version.zip"
-Pack "$stage/jetbrains" $zip @('Wang/lib/wang.jar','Wang/bundle/package.json','Wang/bundle/syntaxes/wang.tmLanguage.json')
+Pack "$stage/jetbrains" $zip @('Wang/lib/wang.jar','Wang/bundle/package.json','Wang/bundle/syntaxes/wang.tmLanguage.json','Wang/bundle/snippets/wang.json')
 $descriptor = ([xml]$xml).'idea-plugin'
 $download = "https://github.com/neko233-com/wang/releases/download/v$version/$zip"
 @"

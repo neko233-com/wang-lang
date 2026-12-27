@@ -1,0 +1,28 @@
+import "Host.wang" as ui;
+@Version("1")
+
+@Editor.Inspector("level", typeof(Level))
+class Level {
+    enabled: bool;
+
+    @Editor.ShowIf(Level.Visible)
+    @Editor.OnValueChanged(Level.Clamp)
+    amount: int32;
+
+    @Editor.Only
+    fn Visible() -> bool { return self.enabled && self.amount > 0; }
+
+    @Editor.Only
+    fn Clamp() {
+        if (self.amount > 10) { self.amount = 10; }
+    }
+
+    @Editor.EnableIf(nameof(Level.enabled))
+    @Editor.Button("Reset", id = "reset")
+    fn Reset() { self.amount = 0; }
+}
+
+@Editor.Toolbar("Check", id = "check")
+fn Verify(request: ui.Request) {
+    Io.Println(request.command + " " + typeof(Level) + "." + nameof(Level.amount));
+}

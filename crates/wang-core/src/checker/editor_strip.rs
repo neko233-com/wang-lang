@@ -25,23 +25,23 @@ fn editor_dir(path: &str) -> bool {
 
 fn remove_item(annotations: &[Annotation], executable: bool) -> bool {
     annotations.iter().any(|attr| {
-        attr.name == "EditorOnly"
+        attr.name == "Editor.Only"
             || executable
                 && matches!(
                     attr.name.as_str(),
-                    "Editor.Button"
+                    "Editor.Host"
+                        | "Editor.Register"
+                        | "Editor.Inspect"
+                        | "Editor.Button"
                         | "Editor.Toolbar"
                         | "Editor.Preview"
-                        | "Editor.Predicate"
-                        | "Editor.OnChanged"
-                        | "Editor.OnValueChanged"
                 )
     })
 }
 
 fn metadata(spans: &mut Vec<(Span, bool)>, attrs: &[Annotation]) {
     for attr in attrs {
-        if attr.name == "EditorOnly" || attr.name.starts_with("Editor.") {
+        if attr.name.starts_with("Editor.") {
             spans.push((attr.span, false));
         }
     }

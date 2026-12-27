@@ -1,0 +1,64 @@
+import os;
+@Version("1")
+
+// One CLI invocation models one request from the editor.
+@Editor.Host
+pub fn Open() -> Request {
+    let args = os.args();
+    var command = "reset";
+    if (args.Len() > 0) { command = args.Get(0); }
+    if (command != "list" && command != "edit" && command != "reset" && command != "check") {
+        Panic("Expected list, edit, reset or check");
+    }
+    return new Request { command: command };
+}
+
+@Editor.Only
+pub class Request {
+    command: string;
+
+    pub fn Declare(owner: string, buttons: bool) {
+        if (self.command == "list") {
+            Io.Println(owner + " buttons=" + ToString(buttons));
+        }
+    }
+
+    pub fn Method(owner: string, name: string, id: string) {
+        if (self.command == "list") { Io.Println(owner + "." + name + " id=" + id); }
+    }
+
+    pub fn Hooks() {
+        if (self.command == "list") { Io.Println("hooks enabled"); }
+    }
+
+    pub fn Active(owner: string) -> bool {
+        return owner == "Level" && (self.command == "edit" || self.command == "reset");
+    }
+
+    // A real host would read the selected object's current field values.
+    pub fn Read(owner: string, key: string) -> string {
+        if (key == "enabled") { return "true"; }
+        if (key == "amount") { return "42"; }
+        Panic("Unknown field " + owner + "." + key);
+        return "";
+    }
+
+    pub fn Edited(owner: string, key: string) -> bool {
+        return self.command == "edit" && owner == "Level" && key == "amount";
+    }
+
+    pub fn Matches(id: string) -> bool { return self.command == id; }
+
+    pub fn Change(key: string, value: string) { Io.Println(key + "=" + value); }
+
+    pub fn Finish(owner: string) { Io.Println("finished " + owner); }
+
+    pub fn Predicate(owner: string, name: string, value: bool) {
+        Io.Println(owner + "." + name + "=" + ToString(value));
+    }
+
+    pub fn Trigger(name: string, id: string) -> bool {
+        if (self.command == "list") { Io.Println(name + " id=" + id); }
+        return self.command == id;
+    }
+}

@@ -6,27 +6,33 @@ fn Play() { calls += 1; }
 
 class Playback {
     enabled: bool;
-    @ShowIf(Playback.CanEdit)
-    @Button(onClick = Playback.Reset)
+    @Editor.ShowIf(Playback.CanEdit)
+    @Editor.Button(onClick = Playback.Reset)
+    @Editor.OnValueChanged(Playback.Reset)
     rate: int32;
-    @ShowIf(enabled)
-    @Button(onClick = Play)
+    @Editor.ShowIf(enabled)
+    @Editor.Button(onClick = Play)
     title: string;
-    @ShowIf(CanPlay)
-    @Button(onClick = Reset)
+    @Editor.ShowIf(CanPlay)
+    @Editor.EnableIf(CanEdit)
+    @Editor.Button(onClick = Reset)
     local: bool;
 
+    @Editor.Only
     fn CanEdit() -> bool { calls += 1; return self.enabled; }
+    @Editor.Button("Reset")
     fn Reset() { calls += 1; self.rate = 1; }
 }
 
 @Test
 fn CallbackReferencesRemainDataUntilDispatch() {
-    AssertEq(Reflect.FieldGet(typeof(Playback), nameof(Playback.rate), "ShowIf", "0"), "Playback.CanEdit");
-    AssertEq(Reflect.FieldGet(typeof(Playback), nameof(Playback.rate), "Button", "onClick"), "Playback.Reset");
-    AssertEq(Reflect.FieldGet(typeof(Playback), nameof(Playback.title), "ShowIf", "0"), "enabled");
-    AssertEq(Reflect.FieldGet(typeof(Playback), nameof(Playback.title), "Button", "onClick"), "Play");
-    AssertEq(Reflect.FieldGet(typeof(Playback), nameof(Playback.local), "ShowIf", "0"), "CanPlay");
-    AssertEq(Reflect.FieldGet(typeof(Playback), nameof(Playback.local), "Button", "onClick"), "Reset");
+    AssertEq(Reflect.FieldGet(typeof(Playback), nameof(Playback.rate), "Editor.ShowIf", "0"), "Playback.CanEdit");
+    AssertEq(Reflect.FieldGet(typeof(Playback), nameof(Playback.rate), "Editor.Button", "onClick"), "Playback.Reset");
+    AssertEq(Reflect.FieldGet(typeof(Playback), nameof(Playback.rate), "Editor.OnValueChanged", "0"), "Playback.Reset");
+    AssertEq(Reflect.FieldGet(typeof(Playback), nameof(Playback.title), "Editor.ShowIf", "0"), "enabled");
+    AssertEq(Reflect.FieldGet(typeof(Playback), nameof(Playback.title), "Editor.Button", "onClick"), "Play");
+    AssertEq(Reflect.FieldGet(typeof(Playback), nameof(Playback.local), "Editor.ShowIf", "0"), "CanPlay");
+    AssertEq(Reflect.FieldGet(typeof(Playback), nameof(Playback.local), "Editor.EnableIf", "0"), "CanEdit");
+    AssertEq(Reflect.FieldGet(typeof(Playback), nameof(Playback.local), "Editor.Button", "onClick"), "Reset");
     AssertEq(calls, 0);
 }

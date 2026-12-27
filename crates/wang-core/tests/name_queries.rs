@@ -37,19 +37,19 @@ fn declarations_and_imports() {
         r#"
         import "lib.wang" as lib;
         @Widget(key = nameof(lib.Gauge.level), editor = typeof(lib.Gauge))
-        class Options { @Range(min = 1) level: int32; }
-        @Tool(id = "here") fn Preview() {}
+        class Options { @Editor.Range(1, 10) level: int32; }
+        @Editor.Toolbar("Preview") fn Preview() {}
         fn main() {
-            Assert(Reflect.Has("fn:" + nameof(Preview), "Tool"));
+            Assert(Reflect.Has("fn:" + nameof(Preview), "Editor.Toolbar"));
             AssertEq(nameof(lib.Preview), "Preview");
             AssertEq(Reflect.Fields(typeof(Options))[0], nameof(Options.level));
-            AssertEq(Reflect.FieldGet(typeof(Options), nameof(Options.level), "Range", "min"), "1");
+            AssertEq(Reflect.FieldGet(typeof(Options), nameof(Options.level), "Editor.Range", "0"), "1");
             AssertEq(nameof(lib.Gauge), "Gauge");
             AssertEq(typeof(lib.Gauge), "Gauge");
             AssertEq(nameof(lib.Gauge.Value), "Value");
             AssertEq(nameof(lib.Read), "Read");
             AssertEq(Reflect.Get(typeof(Options), "Widget", "key"), "level");
-            AssertEq(Reflect.Get("Options", "Widget", "editor"), "Gauge");
+            AssertEq(Reflect.Get(typeof(Options), "Widget", "editor"), "Gauge");
             let Gauge = 4;
             AssertEq(typeof(Gauge), "int32");
         }

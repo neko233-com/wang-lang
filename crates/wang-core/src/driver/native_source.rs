@@ -58,7 +58,8 @@ fn seal_native_source(
     let build = check_loaded(project, profile, loaded)?;
     let mut input = Framed(Sha256::new());
     input.bytes(b"wang-checked-native-source-v2");
-    if crate::checker::is_player_projection() { input.bytes(b"strip-editor/v1"); }
+    if crate::checker::is_player_projection() { input.bytes(b"strip-editor/v2"); }
+    if crate::checker::editor_entry_required() { input.bytes(b"editor-entry/v1"); }
     input.bytes(build.root.as_os_str().as_encoded_bytes());
     input.text(&build.name);
     input.text(&build.package_version);

@@ -175,19 +175,13 @@ pub enum AnnoArg {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CallbackRole { Condition, Action, Custom }
 
-/// Only callback positions reinterpret a bare identifier. In particular
-/// @Button(Reset) remains a caption, unlike @Button(onClick = Reset).
+/// Only these editor callback slots reinterpret a bare identifier.
+/// @Editor.Button(Reset) is a caption. @Button belongs to the caller.
 pub(crate) fn callback_role(name: &str, key: Option<&str>, first: bool) -> Option<CallbackRole> {
-    let name = name.strip_prefix("Editor.").unwrap_or(name);
-    let positional = first && key.is_none();
-    match name {
-        "ShowIf" | "HideIf" | "EnableIf" | "DisableIf"
-            if positional || matches!(key, Some("condition" | "predicate" | "value")) =>
-                Some(CallbackRole::Condition),
-        "OnValueChanged" | "OnChanged"
-            if positional || matches!(key, Some("callback" | "method" | "value" | "onChange")) =>
-                Some(CallbackRole::Action),
-        "Button" if matches!(key, Some("onClick" | "callback")) => Some(CallbackRole::Action),
+    match (name, key) {
+        ("Editor.ShowIf" | "Editor.EnableIf", None) if first => Some(CallbackRole::Condition),
+        ("Editor.OnValueChanged", None) if first => Some(CallbackRole::Action),
+        ("Editor.Button", Some("onClick")) => Some(CallbackRole::Action),
         _ => None,
     }
 }

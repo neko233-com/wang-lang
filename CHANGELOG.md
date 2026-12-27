@@ -6,6 +6,10 @@
 
 ## 未发布
 
+- macOS 原生运行时按线程复用常用的动态库导出地址，减少编辑器绘制期间重复访问系统加载器的开销。
+
+- [Wang 编辑器入口](docs/language-reference.md#原生编辑器入口)由编译器直接绑定。项目导入带 `@Editor.Host` 的 SDK 后可用 `@Editor.Inspector`、`@Editor.ProjectSettings`、`@Editor.Toolbar` 和 `@Editor.Preview`，移除手写 main 和字符串回调。按钮、条件和字段变更在编译期校验。编辑器专用声明统一改为 `@Editor.Only`。更新 IDE 的注解片段、查询高亮与定义跳转。
+
 - Embed 可选启用[签名 WBC 更新](docs/mobile-hot-update.md#protected-embed-channels)。兼容候选在同一 VM 内接管，保留未变更布局的宿主持有对象。可信存储持久化已验签归档和版本，启动时恢复该代码版本。SDK 提供离线 Ed25519 PKCS#8 签发示例。
 - [浏览器 Embed SDK](docs/embedding.md#24-浏览器-embed-sdk)新增有界 wasm32 暂存区及完整 WBC 调用验证。发布构建以同一提交提供浏览器 SDK、CLI 内嵌的 Web runtime 和支持签名接管的 Windows x64 Embed SDK。wasm32 明确拒绝原生签名接管配置。
 
