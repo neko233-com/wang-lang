@@ -4974,8 +4974,9 @@ fn default_value(ty: &Type) -> Value {
 
 mod hot_key_collisions;
 mod hot_snapshot;
-// Entry eligibility for fresh non-watch source or rechecked archive runs.
-#[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+// The proof also compiles in desktop tests so new expression variants
+// cannot break the Windows-only fast path unnoticed on other hosts.
+#[cfg(any(all(test, not(target_arch = "wasm32")), all(target_os = "windows", target_arch = "x86_64", target_env = "msvc")))]
 mod root_eligibility;
 #[cfg(all(test, target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
 mod owned_workers;

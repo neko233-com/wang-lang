@@ -43,6 +43,8 @@
 
 ### 未发布
 
+- 2026-12-27 · Windows x64 CLI 根任务资格检查。修复 `0009e2ab` 构建暴露的非穷尽匹配，Lambda 与 TypeApply 无法证明调用目标时拒绝快路径，无需迁移。macOS 先复现 E0004，再运行 `cargo test --locked -j 2 -p wang-core --lib interp::root_eligibility::tests`，6 项通过。Windows 以独立原生构建验收。
+
 - 2026-12-27 · [注解回调与玩家投影](language-reference.md#注解里的函数与方法引用)。`@Button(onClick = Handler)` 等回调槽校验目标和参数，字符串可用于显式晚绑定。玩家构建添加 `--strip-editor`，共享代码用 `@Editor.*` 标明只供编辑的注解、方法和 `@EditorOnly` 专有声明，禁止依赖 `Editor/`。验证入口为 `cargo test --locked -p wang-core --test annotation_callbacks` 和 `cargo test --locked -p wang-cli --test editor_stripping`。macOS arm64 示例 `examples/player-annotations/Main.wang` 的普通与玩家模式在源码、AOT、VM 包分别输出 4 与 1，玩家 WBC 包与 Web 源码扫描未发现专属标记。
 
 - 2026-12-27 · [受检名称查询](language-reference.md#编译期名称与类型)。将名称字符串按需迁到 `nameof(Type.field)`、`typeof(Type)`。保留同名函数和原有反射歧义检查，注解只接受声明路径。未知符号、错误形状和不可见成员拒绝。共享检查器折叠为现有字符串表示，布局与运行时 ABI 不变。macOS arm64 已通过 `cargo check --locked --workspace --all-targets`、`cargo test --locked -p wang-core --test name_queries`。Release 对 `tests/NameQueries.test.wang` 解释与原生执行各 3/3，通过 `examples/name-queries/Main.wang` 的运行、纯 AOT 和 VM 包验证，同名入口/模块函数与字段注解均输出 `Review.rate if enabled`。未做跨平台发布验收。

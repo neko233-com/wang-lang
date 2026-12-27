@@ -236,6 +236,9 @@ impl<'p> Pass<'p> {
         let resolution = self.project.resolutions.get(expression.id as usize).ok_or(Declined::Identity)?;
         match &expression.kind {
             ExprKind::Call { .. } => self.call(expression, mode, next),
+            // A callback body is not an evaluated operand. A bare type
+            // application has no checked call target to prove here either.
+            ExprKind::Lambda { .. } | ExprKind::TypeApply { .. } => Err(Declined::Opaque),
             ExprKind::Int(_) | ExprKind::WideInt(_) | ExprKind::Float(_) | ExprKind::Bool(_)
             | ExprKind::BytesLit(_) | ExprKind::Ident(_) | ExprKind::EnumVariant { .. } => Ok(()),
             ExprKind::Str(parts) => {

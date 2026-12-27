@@ -117,3 +117,25 @@ fn legitimate_reentry_and_opaque_callbacks_do_not_become_empty_edges() {
         }
     "#, Declined::Opaque);
 }
+
+#[test]
+fn unproven_callback_and_type_application_are_opaque_operands() {
+    use super::{Expr, ExprKind, Mode, Pass, MAX_NODES};
+    let project = checked("fn main() { let n = 1; }");
+    assert!(Eligibility::prove(&project).is_ok());
+    let mut pass = Pass {
+        project: &project, remaining: MAX_NODES, seen: Default::default(), staged_deadline: false,
+        #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+        helper_calls: Default::default(),
+        #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+        linked: None,
+    };
+    let ident = || Box::new(Expr { id: 0, span: Default::default(), kind: ExprKind::Ident("x".into()) });
+    for kind in [
+        ExprKind::Lambda { param: "x".into(), body: ident() },
+        ExprKind::TypeApply { callee: ident(), type_args: vec![crate::ast::TypeRef::named("int32", Default::default())] },
+    ] {
+        let operand = Expr { id: 0, span: Default::default(), kind };
+        assert_eq!(pass.expr(&operand, Mode::Root, 0), Err(Declined::Opaque));
+    }
+}

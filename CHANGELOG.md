@@ -6,6 +6,8 @@
 
 ## 未发布
 
+- 修复 Windows x64 CLI 在检查 Lambda 和显式泛型参数时无法编译的问题。这两种表达式不参与根任务快速执行证明，不改变普通程序的写法。
+
 - 支持[注解回调与玩家裁剪](docs/language-reference.md#注解里的函数与方法引用)。`@ShowIf(Work.CanEdit)`、`@Button(onClick = Reset)` 和 `@OnValueChanged(Work.Validate)` 可静态校验函数或方法。游戏构建显式使用 `--strip-editor`，移除编辑器专有声明及注解，保留普通数据字段与第三方短名元数据。
 
 - 支持 [`nameof` 和 `typeof`](docs/language-reference.md#编译期名称与类型)。可以在代码和注解里直接引用声明的名称，避免在重命名后继续使用过期字符串。已知字段、方法或类型拼写错误会在检查时报告。
