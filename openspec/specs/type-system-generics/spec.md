@@ -361,7 +361,7 @@ on this concrete receiver.
 **R10-any 约束与验证依据**
 
 - 任意类型 MUST 可隐式赋给 `any`。
-- VM 与 `WANGWBC1` 运行时下转 MUST 校验真实动态类型：整数按目标位宽与符号性精确恢复，`bool`、`string` 与 `float32` 精确表示受限，失败 MUST 报同一 `cannot cast `any` holding ...` 诊断；原生 AOT 仍按来源证明子集显式拒绝。
+- VM 与 `WANGWBC1` 运行时下转 MUST 校验真实动态类型：整数按目标位宽与符号性精确恢复，`bool`、`string` 与 `float32` 精确表示受限，失败 MUST 报同一 `cannot cast `any` holding ...` 诊断；原生 AOT 仍按来源证明子集显式拒绝。 无符号及窄整数通道在 WBC 中 MUST 保留无符号/宽度载荷标记并支持动态下转，不得把 `uint` 高位或负值错误折叠为有符号值。
 - `any` MUST NOT 隐式赋给具体类型；必须写 `value as T`。
 - `any -> T` 下转 MUST 在运行期校验真实类型；失败 MUST 抛 `cannot cast ...`，不得静默变 `0` / 空串。原生只静态证明上述字符串字面量和类构造子集；其余字符串、类或接口下转的构建期拒绝不是完整动态检查。
 - `Reflect.IsType(value, "T")` SHALL 作为下转前探测；支持原始类型、容器、`ReadOnly*`、类名、接口名与 `"any"`。

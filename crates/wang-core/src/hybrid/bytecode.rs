@@ -764,6 +764,12 @@ pub const BUILTIN_ANY_CAST_INT: u32 = 615;
 pub const BUILTIN_ANY_CAST_BOOL: u32 = 616;
 pub const BUILTIN_ANY_CAST_F64: u32 = 617;
 pub const BUILTIN_ANY_CAST_STR: u32 = 618;
+/// Unsigned-channel transfer variants preserve unsigned payload tags for
+/// dynamic TryReceive/any recovery. 619 is not used to keep U32 try/send pairs.
+pub const BUILTIN_CHANNEL_SEND_U32: u32 = 619;
+pub const BUILTIN_CHANNEL_TRY_SEND_U32: u32 = 620;
+pub const BUILTIN_CHANNEL_SEND_U64: u32 = 621;
+pub const BUILTIN_CHANNEL_TRY_SEND_U64: u32 = 622;
 /// Target tag values for `BUILTIN_ANY_CAST_INT`: 0..=3 signed i8/i16/i32/i64,
 /// 4..=7 unsigned u8/u16/u32/u64.
 pub const ANY_CAST_INT_TAG_I8: i32 = 0;
@@ -1025,6 +1031,12 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_ANY_CAST_BOOL => BuiltinSig { params: R1, ret: I64 },
         BUILTIN_ANY_CAST_F64 => BuiltinSig { params: &[R, I32], ret: F64 },
         BUILTIN_ANY_CAST_STR => BuiltinSig { params: R1, ret: R },
+        BUILTIN_CHANNEL_SEND_U32 | BUILTIN_CHANNEL_TRY_SEND_U32 => {
+            BuiltinSig { params: &[R, I32], ret: I64 }
+        }
+        BUILTIN_CHANNEL_SEND_U64 | BUILTIN_CHANNEL_TRY_SEND_U64 => {
+            BuiltinSig { params: &[R, I64], ret: I64 }
+        }
         BUILTIN_OWNERSHIP_REF => BuiltinSig { params: &[], ret: R },
         BUILTIN_OWNERSHIP_I32 => BuiltinSig { params: &[], ret: I32 },
         BUILTIN_OWNERSHIP_I64 => BuiltinSig { params: &[], ret: I64 },

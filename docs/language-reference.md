@@ -1149,7 +1149,7 @@ fn main() {
 
 `Channel<T>` 的载荷类型由检查器确定，不会随运行时句柄保留。相同 `T` 的别名和转为 `any` 都不复制通道；若还需要按 `T` 收发，请保留原来的类型化别名。不能从 `any` 或未解析的泛型中恢复 `Channel<T>`，也不能通过包含通道的数组、只读视图或所有权包装间接恢复。普通检查会在擦除的操作数上报 `E_CHANNEL_ERASURE`，运行与归档加载同样拒绝。
 
-`TryReceive()` / `TryRecv()` 返回 `any`；下转为整数时按目标宽度与符号性精确恢复，`bool`、`string` 与可精确表示的 `float32`/`float64` 也在运行时校验，错误动态类型或越界恢复报统一的 `cannot cast `any` holding ...`。VM 与 `WANGWBC1` 行为对拍；原生 AOT 的 `any` 下转仍按上文来源证明限制。
+`TryReceive()` / `TryRecv()` 返回 `any`；下转为整数时按目标宽度与符号性精确恢复，`bool`、`string` 与可精确表示的 `float32`/`float64` 也在运行时校验，错误动态类型或越界恢复报统一的 `cannot cast `any` holding ...`。无符号通道（含 `uint8/uint16/uint32/uint64`）及窄有符号通道在 WBC 中保留带符号性载荷，支持 `Send`/`Receive`/`TrySend`/`ReceiveOr`/`TryReceive` 与动态下转对拍；VM 与 `WANGWBC1` 行为一致，原生 AOT 的 `any` 下转仍按上文来源证明限制。
 
 **Task**
 

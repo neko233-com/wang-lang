@@ -66,7 +66,7 @@ pub const CONTRACTS: &[Contract] = &[
         id: "reload",
         priority: "P0",
         status: "signed",
-        scope: "稳定符号、布局指纹与持久化 schema 分离；依赖重排后 hot 槽身份不变，布局冲突或迁移失败时旧模块继续服务并支持回滚；WBC 安装/激活前强制精确 safepoint 覆盖（跨边界调用/抛出/任务启动/异常处理器入口与清理 PC，缺失/多余/重叠重复均拒绝）及 program 异常表/resume 表边界与 catch 类型、param_regs/num_regs 帧匹配、exception_table 归属、import target、常量 handle 与 debug_index 校验（VM 加载期，malformed_stackmaps/program_section 用例，program.rs 4 例 + vm load test）；WBC host 调用补齐 Net.TcpSendWindow、Http.Get/Post、Net.HttpFetch、Http.Serve（加载程序回调）与 Websocket*/Sys.Sync* 分发，动态 Channel.TryReceive 的 any 标量下转（615–618：整数全宽度/符号性精确恢复、bool、float32 精确性、string）与 VM 拒绝边界对拍（wbc_net 5/5、wbc_sys_dominance 2/2、wbc_dynamic_channel 3/3、wbc_backend::tests 9/9）。",
+        scope: "稳定符号、布局指纹与持久化 schema 分离；依赖重排后 hot 槽身份不变，布局冲突或迁移失败时旧模块继续服务并支持回滚；WBC 安装/激活前强制精确 safepoint 覆盖（跨边界调用/抛出/任务启动/异常处理器入口与清理 PC，缺失/多余/重叠重复均拒绝）及 program 异常表/resume 表边界与 catch 类型、param_regs/num_regs 帧匹配、exception_table 归属、import target、常量 handle 与 debug_index 校验（VM 加载期，malformed_stackmaps/program_section 用例，program.rs 4 例 + vm load test）；WBC host 调用补齐 Net.TcpSendWindow、Http.Get/Post、Net.HttpFetch、Http.Serve（加载程序回调）与 Websocket*/Sys.Sync* 分发，动态 Channel.TryReceive 的 any 标量下转（615–618：整数全宽度/符号性精确恢复、bool、float32 精确性、string）与无符号/窄整数通道传输（619–622：保留 UInt 标记与精确宽度，修复 Channel<uint8/uint32/uint64/int8> 的 Send/Receive/TryReceive）VM 拒绝边界对拍（wbc_net 5/5、wbc_sys_dominance 2/2、wbc_dynamic_channel 3/3、wbc_backend::tests 9/9）。",
     },
     Contract {
         id: "numbers",

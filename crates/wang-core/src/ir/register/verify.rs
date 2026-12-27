@@ -130,7 +130,8 @@ use crate::hybrid::bytecode::{
     BUILTIN_CHANNEL_TRY_RECEIVE_OPTION_U64,
     BUILTIN_CHANNEL_TRY_RECEIVE_ANY, BUILTIN_ANY_AS_I64,
     BUILTIN_ANY_CAST_INT, BUILTIN_ANY_CAST_BOOL, BUILTIN_ANY_CAST_F64,
-    BUILTIN_ANY_CAST_STR,
+    BUILTIN_ANY_CAST_STR, BUILTIN_CHANNEL_SEND_U32, BUILTIN_CHANNEL_TRY_SEND_U32,
+    BUILTIN_CHANNEL_SEND_U64, BUILTIN_CHANNEL_TRY_SEND_U64,
     BUILTIN_OWNERSHIP_REF, BUILTIN_OWNERSHIP_I32, BUILTIN_OWNERSHIP_I64, BUILTIN_OWNERSHIP_F64,
     BUILTIN_MOCK_REF, BUILTIN_MOCK_I64, BUILTIN_HOST_CALL_REF, BUILTIN_HOST_CALL_STR,
     BUILTIN_HOST_CALL_I32, BUILTIN_HOST_CALL_I64, BUILTIN_HOST_CALL_VOID, BUILTIN_HOST_CALL_F64,
@@ -400,6 +401,10 @@ fn builtin_signature(id: u32) -> Option<(Vec<Kind>, Kind)> {
         BUILTIN_ANY_CAST_BOOL => (vec![r], b),
         BUILTIN_ANY_CAST_F64 => (vec![r, i32k], f64k),
         BUILTIN_ANY_CAST_STR => (vec![r], s),
+        BUILTIN_CHANNEL_SEND_U32 => (vec![r, i32k], i64k),
+        BUILTIN_CHANNEL_TRY_SEND_U32 => (vec![r, i32k], b),
+        BUILTIN_CHANNEL_SEND_U64 => (vec![r, i64k], i64k),
+        BUILTIN_CHANNEL_TRY_SEND_U64 => (vec![r, i64k], b),
         BUILTIN_RUNTIME_PLATFORM
         | BUILTIN_RUNTIME_CPU
         | BUILTIN_RUNTIME_MEMORY
@@ -797,6 +802,36 @@ fn seq_float_builtin(builtin: u32) -> bool {
     )
 }
 
+fn integer_register_class(kind: Kind) -> Option<u8> {
+    match kind {
+        Kind::Integer(Integer::Signed(IntTy::I8 | IntTy::I16 | IntTy::I32))
+        | Kind::Integer(Integer::Unsigned(crate::types::UIntTy::U8
+            | crate::types::UIntTy::U16
+            | crate::types::UIntTy::U32)) => Some(32),
+        Kind::Integer(Integer::Signed(IntTy::I64))
+        | Kind::Integer(Integer::Unsigned(crate::types::UIntTy::U64)) => Some(64),
+        _ => None,
+    }
+}
+
+fn channel_integer_builtin(builtin: u32) -> bool {
+    matches!(
+        builtin,
+        BUILTIN_CHANNEL_SEND_I32
+            | BUILTIN_CHANNEL_SEND_I64
+            | BUILTIN_CHANNEL_TRY_SEND_I32
+            | BUILTIN_CHANNEL_TRY_SEND_I64
+            | BUILTIN_CHANNEL_RECEIVE_I32
+            | BUILTIN_CHANNEL_RECEIVE_I64
+            | BUILTIN_CHANNEL_RECEIVE_OR_I32
+            | BUILTIN_CHANNEL_RECEIVE_OR_I64
+            | BUILTIN_CHANNEL_SEND_U32
+            | BUILTIN_CHANNEL_TRY_SEND_U32
+            | BUILTIN_CHANNEL_SEND_U64
+            | BUILTIN_CHANNEL_TRY_SEND_U64
+    )
+}
+
 fn builtin_kind_compatible(builtin: u32, actual: Kind, expected: Kind) -> bool {
     kind_compatible(actual, expected)
         || (seq_float_builtin(builtin)
@@ -804,6 +839,11 @@ fn builtin_kind_compatible(builtin: u32, actual: Kind, expected: Kind) -> bool {
                 (actual, expected),
                 (Kind::Float(crate::types::FloatTy::F32), Kind::Float(crate::types::FloatTy::F64))
                     | (Kind::Float(crate::types::FloatTy::F64), Kind::Float(crate::types::FloatTy::F32))
+            ))
+        || (channel_integer_builtin(builtin)
+            && matches!(
+                (integer_register_class(actual), integer_register_class(expected)),
+                (Some(actual), Some(expected)) if actual == expected
             ))
 }
 

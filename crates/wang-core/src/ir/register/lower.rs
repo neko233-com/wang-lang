@@ -118,7 +118,9 @@ use crate::hybrid::bytecode::{
     BUILTIN_CHANNEL_TRY_RECEIVE_OPTION_U64,
     BUILTIN_CHANNEL_TRY_RECEIVE_ANY, BUILTIN_ANY_AS_I64,
     BUILTIN_ANY_CAST_INT, BUILTIN_ANY_CAST_BOOL, BUILTIN_ANY_CAST_F64,
-    BUILTIN_ANY_CAST_STR, ANY_CAST_INT_TAG_I8, ANY_CAST_INT_TAG_I16,
+    BUILTIN_ANY_CAST_STR, BUILTIN_CHANNEL_SEND_U32, BUILTIN_CHANNEL_TRY_SEND_U32,
+    BUILTIN_CHANNEL_SEND_U64, BUILTIN_CHANNEL_TRY_SEND_U64,
+    ANY_CAST_INT_TAG_I8, ANY_CAST_INT_TAG_I16,
     ANY_CAST_INT_TAG_I32, ANY_CAST_INT_TAG_I64, ANY_CAST_INT_TAG_U8,
     ANY_CAST_INT_TAG_U16, ANY_CAST_INT_TAG_U32, ANY_CAST_INT_TAG_U64,
     ANY_CAST_FLOAT_TAG_F32, ANY_CAST_FLOAT_TAG_F64,
@@ -6080,12 +6082,29 @@ impl Lower<'_> {
                                 BUILTIN_CHANNEL_RECEIVE_REF,
                                 BUILTIN_CHANNEL_RECEIVE_OR_REF,
                             ),
-                            Kind::Integer(Integer::Signed(IntTy::I32))
-                            | Kind::Integer(Integer::Unsigned(crate::types::UIntTy::U32)) => (
+                            Kind::Integer(Integer::Signed(
+                                IntTy::I8 | IntTy::I16 | IntTy::I32,
+                            )) => (
                                 BUILTIN_CHANNEL_SEND_I32,
                                 BUILTIN_CHANNEL_TRY_SEND_I32,
                                 BUILTIN_CHANNEL_RECEIVE_I32,
                                 BUILTIN_CHANNEL_RECEIVE_OR_I32,
+                            ),
+                            Kind::Integer(Integer::Unsigned(
+                                crate::types::UIntTy::U8
+                                | crate::types::UIntTy::U16
+                                | crate::types::UIntTy::U32,
+                            )) => (
+                                BUILTIN_CHANNEL_SEND_U32,
+                                BUILTIN_CHANNEL_TRY_SEND_U32,
+                                BUILTIN_CHANNEL_RECEIVE_I32,
+                                BUILTIN_CHANNEL_RECEIVE_OR_I32,
+                            ),
+                            Kind::Integer(Integer::Unsigned(crate::types::UIntTy::U64)) => (
+                                BUILTIN_CHANNEL_SEND_U64,
+                                BUILTIN_CHANNEL_TRY_SEND_U64,
+                                BUILTIN_CHANNEL_RECEIVE_I64,
+                                BUILTIN_CHANNEL_RECEIVE_OR_I64,
                             ),
                             Kind::Integer(_) => (
                                 BUILTIN_CHANNEL_SEND_I64,

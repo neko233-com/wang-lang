@@ -149,6 +149,8 @@ use crate::hybrid::bytecode::{
     ANY_CAST_INT_TAG_I32, ANY_CAST_INT_TAG_I64, ANY_CAST_INT_TAG_U8,
     ANY_CAST_INT_TAG_U16, ANY_CAST_INT_TAG_U32, ANY_CAST_INT_TAG_U64,
     ANY_CAST_FLOAT_TAG_F32, ANY_CAST_FLOAT_TAG_F64,
+    BUILTIN_CHANNEL_SEND_U32, BUILTIN_CHANNEL_TRY_SEND_U32,
+    BUILTIN_CHANNEL_SEND_U64, BUILTIN_CHANNEL_TRY_SEND_U64,
     BUILTIN_OWNERSHIP_REF, BUILTIN_OWNERSHIP_I32, BUILTIN_OWNERSHIP_I64, BUILTIN_OWNERSHIP_F64,
     BUILTIN_MOCK_REF, BUILTIN_MOCK_I64,
     BUILTIN_RUNTIME_PLATFORM, BUILTIN_RUNTIME_CPU, BUILTIN_RUNTIME_MEMORY,
@@ -854,6 +856,7 @@ static WBC_CHANNEL_NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::Atomi
 enum WbcChannelValue {
     I32(i32),
     I64(i64),
+    UInt(u64),
     F64(f64),
     Bool(bool),
     Str(String),
@@ -962,7 +965,7 @@ fn wbc_channel_send_value(
                         Some(HostValue::Str(text)) => WbcChannelValue::Str(text.to_string()),
                         Some(HostValue::Bytes(bytes)) => WbcChannelValue::Bytes(bytes.borrow().clone()),
                         Some(HostValue::Int(value)) => WbcChannelValue::I64(*value),
-                        Some(HostValue::UInt(value)) => WbcChannelValue::I64(*value as i64),
+                        Some(HostValue::UInt(value)) => WbcChannelValue::UInt(*value),
                         Some(HostValue::Float(value)) => WbcChannelValue::F64(*value),
                         Some(HostValue::Bool(value)) => WbcChannelValue::Bool(*value),
                         Some(_) => WbcChannelValue::Ref(handle),
@@ -990,6 +993,16 @@ fn wbc_channel_send_value(
         BUILTIN_CHANNEL_SEND_F64 | BUILTIN_CHANNEL_TRY_SEND_F64 => match arg {
             BcValue::F64(v) => WbcChannelValue::F64(v),
             _ => return Err(VmError::Native("channel send expects f64".into())),
+        },
+        BUILTIN_CHANNEL_SEND_U32 | BUILTIN_CHANNEL_TRY_SEND_U32 => match arg {
+            BcValue::I32(v) => WbcChannelValue::UInt(u64::from(v as u32)),
+            BcValue::I64(v) => WbcChannelValue::UInt(u64::from(v as u32)),
+            _ => return Err(VmError::Native("channel send expects u32".into())),
+        },
+        BUILTIN_CHANNEL_SEND_U64 | BUILTIN_CHANNEL_TRY_SEND_U64 => match arg {
+            BcValue::I64(v) => WbcChannelValue::UInt(v as u64),
+            BcValue::I32(v) => WbcChannelValue::UInt(u64::from(v as u32)),
+            _ => return Err(VmError::Native("channel send expects u64".into())),
         },
         _ => match arg {
             BcValue::Bool(v) => WbcChannelValue::Bool(v),
@@ -1104,17 +1117,20 @@ fn wbc_channel_to_bc(
             WbcChannelValue::Bytes(bytes) => BcValue::Ref(handles.insert(HostValue::bytes(bytes), TypeHandle(0))),
             WbcChannelValue::I32(v) => BcValue::Ref(handles.insert(HostValue::Int(i64::from(v)), TypeHandle(0))),
             WbcChannelValue::I64(v) => BcValue::Ref(handles.insert(HostValue::Int(v), TypeHandle(0))),
+            WbcChannelValue::UInt(v) => BcValue::Ref(handles.insert(HostValue::UInt(v), TypeHandle(0))),
             WbcChannelValue::F64(v) => BcValue::Ref(handles.insert(HostValue::Float(v), TypeHandle(0))),
             WbcChannelValue::Bool(v) => BcValue::Ref(handles.insert(HostValue::Bool(v), TypeHandle(0))),
         },
         BUILTIN_CHANNEL_RECEIVE_I32 | BUILTIN_CHANNEL_RECEIVE_OR_I32 => match value {
             WbcChannelValue::I32(v) => BcValue::I32(v),
             WbcChannelValue::I64(v) => BcValue::I32(v as i32),
+            WbcChannelValue::UInt(v) => BcValue::I32(v as i32),
             _ => return Err(VmError::Native("channel element is not i32".into())),
         },
         BUILTIN_CHANNEL_RECEIVE_I64 | BUILTIN_CHANNEL_RECEIVE_OR_I64 => match value {
             WbcChannelValue::I64(v) => BcValue::I64(v),
             WbcChannelValue::I32(v) => BcValue::I64(i64::from(v)),
+            WbcChannelValue::UInt(v) => BcValue::I64(v as i64),
             _ => return Err(VmError::Native("channel element is not i64".into())),
         },
         BUILTIN_CHANNEL_RECEIVE_F64 | BUILTIN_CHANNEL_RECEIVE_OR_F64 => match value {
@@ -3435,7 +3451,8 @@ impl VmHost for HybridHost<'_> {
                 Ok(host_field_to_bc(value, ty, handles))
             }
             id if (BUILTIN_CHANNEL_CREATE..=BUILTIN_CHANNEL_TRY_RECEIVE_OPTION_U64).contains(&id)
-                || id == BUILTIN_CHANNEL_TRY_RECEIVE_ANY =>
+                || id == BUILTIN_CHANNEL_TRY_RECEIVE_ANY
+                || (BUILTIN_CHANNEL_SEND_U32..=BUILTIN_CHANNEL_TRY_SEND_U64).contains(&id) =>
             {
                 let channel_of = |args: &[BcValue]| -> Result<Arc<WbcChannel>, VmError> {
                     let value = args.first().copied().unwrap_or(BcValue::Ref(0));
@@ -3451,8 +3468,18 @@ impl VmHost for HybridHost<'_> {
                         let handle = create_wbc_channel(capacity as usize);
                         Ok(BcValue::Ref(handle))
                     }
-                    id if (BUILTIN_CHANNEL_SEND_REF..=BUILTIN_CHANNEL_TRY_SEND_BOOL).contains(&id) => {
-                        let try_only = id >= BUILTIN_CHANNEL_TRY_SEND_REF;
+                    id if (BUILTIN_CHANNEL_SEND_REF..=BUILTIN_CHANNEL_TRY_SEND_BOOL).contains(&id)
+                        || (BUILTIN_CHANNEL_SEND_U32..=BUILTIN_CHANNEL_TRY_SEND_U64).contains(&id) => {
+                        let try_only = matches!(
+                            id,
+                            BUILTIN_CHANNEL_TRY_SEND_REF
+                                | BUILTIN_CHANNEL_TRY_SEND_I32
+                                | BUILTIN_CHANNEL_TRY_SEND_I64
+                                | BUILTIN_CHANNEL_TRY_SEND_F64
+                                | BUILTIN_CHANNEL_TRY_SEND_BOOL
+                                | BUILTIN_CHANNEL_TRY_SEND_U32
+                                | BUILTIN_CHANNEL_TRY_SEND_U64
+                        );
                         let channel = channel_of(args)?;
                         let value = wbc_channel_send_value(id, args, handles)?;
                         let accepted = wbc_channel_send(&channel, value, try_only)?;
@@ -3536,11 +3563,13 @@ impl VmHost for HybridHost<'_> {
                             let payload = maybe.map(|value| match value {
                                 WbcChannelValue::I64(v) => HostValue::Int(v),
                                 WbcChannelValue::I32(v) => HostValue::Int(i64::from(v)),
+                                WbcChannelValue::UInt(v) => HostValue::Int(v as i64),
                                 _ => HostValue::Int(0),
                             });
                             (InlineSum::Option(SumPayload::Signed(SumWidth::W64)), payload)
                         } else {
                             let payload = maybe.map(|value| match value {
+                                WbcChannelValue::UInt(v) => HostValue::UInt(v),
                                 WbcChannelValue::I64(v) => HostValue::UInt(v as u64),
                                 WbcChannelValue::I32(v) => HostValue::UInt(v as u32 as u64),
                                 _ => HostValue::UInt(0),

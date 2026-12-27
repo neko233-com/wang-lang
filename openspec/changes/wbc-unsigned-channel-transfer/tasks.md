@@ -1,0 +1,4 @@
+- [x] Add unsigned channel send builtins 619–622 and `UInt` channel value.
+- [x] Update lowering and scalar IR channel integer compatibility.
+- [x] Add unsigned/narrow positive and rejection VM/WBC parity tests.
+- [x] Sync docs, specs, changelog and change records.
