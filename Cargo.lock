@@ -2127,6 +2127,7 @@ dependencies = [
 name = "wang-embed"
 version = "1.0.5"
 dependencies = [
+ "ring",
  "sha2",
  "wang-core",
 ]

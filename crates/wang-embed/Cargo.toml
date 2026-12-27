@@ -9,6 +9,16 @@ authors.workspace = true
 [lib]
 crate-type = ["cdylib", "staticlib", "rlib"]
 
+[features]
+publisher-archives = ["wang-core/publisher-archives"]
+
 [dependencies]
 wang-core = { path = "../wang-core" }
 sha2 = "0.10"
+
+[dev-dependencies]
+ring = "=0.17.14"
+
+[[example]]
+name = "sign_wbc_update"
+required-features = ["publisher-archives"]

@@ -7513,7 +7513,7 @@ impl HybridRegistry {
     /// Verify a signed WBC hot-update envelope, enforce strict WBC / target /
     /// ABI / pure-interpreter / anti-rollback admission, then install the
     /// payload and commit the security epoch.
-    #[cfg(feature = "publisher-archives")]
+    #[cfg(all(feature = "publisher-archives", not(target_arch = "wasm32")))]
     pub fn load_signed_update(
         &mut self,
         envelope: &[u8],
@@ -7528,7 +7528,7 @@ impl HybridRegistry {
 
     /// Install an envelope already verified by a [`TrustProvider`]. The caller
     /// must only pass a `VerifiedEnvelope` produced by a trusted provider.
-    #[cfg(feature = "publisher-archives")]
+    #[cfg(all(feature = "publisher-archives", not(target_arch = "wasm32")))]
     pub(crate) fn load_verified_update(
         &mut self,
         verified: &crate::hybrid::update::signed::VerifiedEnvelope<'_>,
@@ -9472,7 +9472,7 @@ pub fn read() -> int { return active.Get(); }
         assert!(registry.native_sig(fib_handle).is_some());
     }
 
-    #[cfg(feature = "publisher-archives")]
+    #[cfg(all(feature = "publisher-archives", not(target_arch = "wasm32")))]
     #[test]
     fn signed_update_is_transactional_on_commit_and_preflight_failure() {
         use crate::driver::{build_sources, Build};

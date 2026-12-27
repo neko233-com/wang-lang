@@ -1,0 +1,11 @@
+import jsonwire;
+
+pub fn sample(value: int64) -> int64 {
+    let increment = jsonwire.read_i64_window(b"7", 0, 1);
+    Assert(increment.ok);
+    return value + increment.value;
+}
+
+pub fn mirror(value: string) -> string {
+    return value;
+}

@@ -50,6 +50,59 @@ The mobile app owns the worker thread, packaging and lifecycle. The simulator /
 emulator evidence scripts are documented in the change tasks; physical device
 and Play signing acceptance still require dedicated devices and credentials.
 
+### Protected Embed channels
+
+Build `wang-embed` with the optional `publisher-archives` feature for a
+distribution profile that permits remote interpreted code. After loading the
+reviewed base bytecode, configure `wang_embed_enable_signed_updates` with the
+compiled publisher key, product, channel, reviewed base epoch and a private
+directory already created by the host. Check the returned status before
+calling project exports. The loaded base and the authenticated archive must
+match the runtime target, image identity and compiler ABI.
+
+The Windows x64 SDK release job compiles this feature, tests protected
+activation on the target host, and checks the AMD64 DLL and named import
+library against the native C header before packaging. Browser Embed uses
+its own [wasm32 scratch ABI](embedding.md#24-浏览器-embed-sdk). Requesting
+`publisher-archives` for wasm32 is a build error.
+
+Apply signed wire with `wang_embed_apply_signed_update` between frames on the
+engine's owner thread. The runtime disables source evaluation and unsigned
+loads on the protected engine. It preserves compatible `hot var` state in the
+same VM. While the host owns a Wang value handle, a candidate must preserve
+the object's layout. A process restart authenticates the accepted wire from
+its app-private store and initializes a fresh game session. The app owns
+restoring persisted gameplay checkpoints.
+
+The protected store holds the signed wire and its epoch in one atomic file
+replacement. Failed admission or storage writes before replacement leave
+the incumbent running. If publication completes with an indeterminate
+durability or activation result, the engine stops serving calls and a fresh
+engine authenticates the committed wire. Protect the directory from other
+writers and local rollback with platform storage controls. The engine holds
+an exclusive writer lease during the session. Publisher approval and the
+effects of project code are outside the VM rollback. Keep initializers free
+of externally visible side effects.
+
+### Offline publisher example
+
+Build the candidate with the reviewed base's archive target and compiler, and
+validate its public gameplay contract before signing. On the publisher host,
+run the opt-in SDK example against an Ed25519 PKCS#8 DER private key.
+
+```powershell
+cargo run --offline --locked -p wang-embed --features publisher-archives --example sign_wbc_update -- ./candidate.wanglib ./publisher.pkcs8.der my-game stable server 2 ./candidate.signed-wbc ./publisher.public
+```
+
+The example uses `UpdateSigningPolicy::transcript` and the existing Ed25519
+envelope. It checks the result with the same archive verifier used by Embed
+before writing outputs. It accepts `server`, `android`, or `ios`. Use the target
+of the already-built WBC archive. The optional public-key output contains
+32 raw bytes for the Player configuration. Output files must be new. Use an
+offline publisher directory and keep the private key outside release assets.
+Direct desktop, mobile device, and app-store delivery require separate
+acceptance.
+
 ## Distribution profiles
 
 - For iOS App Store release, bundle feature-changing Wang code with the reviewed

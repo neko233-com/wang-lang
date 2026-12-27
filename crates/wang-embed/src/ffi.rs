@@ -18,6 +18,9 @@ use crate::abi::{
 use crate::engine::{EmbedPolicy, WangEngine};
 use crate::host::EmbedHost;
 
+#[cfg(feature = "publisher-archives")]
+use crate::abi::WangProtectedUpdateConfig;
+
 /// Read a pointer + length string. Length 0 means NUL-terminated.
 ///
 /// # Safety
@@ -281,6 +284,88 @@ pub extern "C" fn wang_embed_load_bytecode(
         Err(status) => return status.as_i32(),
     };
     engine.load_archive(bytes).as_i32()
+}
+
+/// Enable the trusted publisher channel on an idle engine after its reviewed
+/// base archive was loaded. On success, any accepted local wire is restored.
+///
+/// # Safety
+/// The config and all its sized inputs must be live, initialized and readable
+/// for the synchronous call. See the Wang Embed owner thread requirements.
+#[cfg(feature = "publisher-archives")]
+#[no_mangle]
+pub unsafe extern "C" fn wang_embed_enable_signed_updates(
+    engine: *mut WangEngine,
+    config: *const WangProtectedUpdateConfig,
+) -> i32 {
+    let mut frame = match EngineFrame::enter(engine) {
+        Ok(frame) => frame,
+        Err(status) => return status.as_i32(),
+    };
+    if config.is_null() {
+        return WangStatus::Null.as_i32();
+    }
+    if !sized_input_fits::<WangProtectedUpdateConfig>(config as usize, 1) {
+        return WangStatus::Invalid.as_i32();
+    }
+    if unsafe { config.cast::<u32>().read() } as usize != std::mem::size_of::<WangProtectedUpdateConfig>() {
+        return WangStatus::Invalid.as_i32();
+    }
+    let cfg = unsafe { &*config };
+    if cfg.reserved != 0 || cfg.minimum_epoch == 0 || cfg.public_key_len != 32
+        || !(1..=63).contains(&cfg.product_len) || !(1..=63).contains(&cfg.channel_len)
+        || !(1..=4096).contains(&cfg.state_directory_len)
+    {
+        return WangStatus::Invalid.as_i32();
+    }
+    let read_config = || -> Result<_, WangStatus> {
+        let key = unsafe { archive_bytes(cfg.public_key, cfg.public_key_len) }?
+            .try_into().map_err(|_| WangStatus::Invalid)?;
+        let product = unsafe { read_str(cfg.product, cfg.product_len) }?;
+        let channel = unsafe { read_str(cfg.channel, cfg.channel_len) }?;
+        let directory = unsafe { read_str(cfg.state_directory, cfg.state_directory_len) }?;
+        if product.is_empty() || channel.is_empty() || directory.is_empty() {
+            return Err(WangStatus::Invalid);
+        }
+        Ok((key, product, channel, std::path::Path::new(directory)))
+    };
+    let (key, product, channel, directory) = match read_config() {
+        Ok(config) => config,
+        Err(status) => return status.as_i32(),
+    };
+    unsafe { frame.borrow_mut() }
+        .enable_signed_updates(key, product, channel, directory, cfg.minimum_epoch).as_i32()
+}
+
+/// Apply a complete publisher-signed wire while the current engine is idle.
+#[cfg(feature = "publisher-archives")]
+#[no_mangle]
+pub extern "C" fn wang_embed_apply_signed_update(
+    engine: *mut WangEngine, envelope: *const u8, envelope_len: usize,
+) -> i32 {
+    let mut frame = match EngineFrame::enter(engine) {
+        Ok(frame) => frame,
+        Err(status) => return status.as_i32(),
+    };
+    if envelope_len == 0 || envelope_len > crate::signed_update::MAX_WIRE {
+        return WangStatus::Invalid.as_i32();
+    }
+    let wire = match unsafe { archive_bytes(envelope, envelope_len) } {
+        Ok(bytes) => bytes,
+        Err(status) => return status.as_i32(),
+    };
+    unsafe { frame.borrow_mut() }.apply_signed_update(wire).as_i32()
+}
+
+/// Accepted epoch, or zero when the engine cannot serve a protected session.
+#[cfg(feature = "publisher-archives")]
+#[no_mangle]
+pub extern "C" fn wang_embed_signed_update_epoch(engine: *mut WangEngine) -> u64 {
+    let mut frame = match EngineFrame::enter(engine) {
+        Ok(frame) => frame,
+        Err(_) => return 0,
+    };
+    unsafe { frame.borrow_mut() }.signed_update_epoch()
 }
 
 /// Read an argument vector after rejecting layouts that cannot form a slice.

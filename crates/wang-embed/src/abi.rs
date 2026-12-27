@@ -22,6 +22,24 @@ pub(crate) fn sized_input_fits<T>(address: usize, count: usize) -> bool {
 /// retain a legacy layout track.
 pub const WANG_EMBED_ABI_VERSION: u32 = 2;
 
+/// Host-provisioned configuration for the optional publisher archive API.
+/// Text inputs contain exact UTF-8 byte counts. The public key is 32 bytes.
+#[cfg(feature = "publisher-archives")]
+#[repr(C)]
+pub struct WangProtectedUpdateConfig {
+    pub struct_size: u32,
+    pub reserved: u32,
+    pub minimum_epoch: u64,
+    pub public_key: *const u8,
+    pub public_key_len: usize,
+    pub product: *const std::ffi::c_char,
+    pub product_len: usize,
+    pub channel: *const std::ffi::c_char,
+    pub channel_len: usize,
+    pub state_directory: *const std::ffi::c_char,
+    pub state_directory_len: usize,
+}
+
 /// Status codes returned by every `wang_embed_*` entry point.
 #[repr(i32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

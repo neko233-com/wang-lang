@@ -47,6 +47,14 @@ pub struct WangEngine {
     // Replay identity, not publisher trust. ValueOrigin is a weak program
     // identity and never keeps a retired checked program alive.
     installed_archive: Option<([u8; 32], ValueOrigin)>,
+    #[cfg(feature = "publisher-archives")]
+    archive_surface: Option<crate::signed_update::ArchiveSurface>,
+    #[cfg(feature = "publisher-archives")]
+    signed_updates: Option<crate::signed_update::SignedUpdateState>,
+    #[cfg(feature = "publisher-archives")]
+    signed_required: bool,
+    #[cfg(feature = "publisher-archives")]
+    signed_blocked: bool,
     error_cb: WangErrorCb,
     error_user: *mut c_void,
     last: LastDiag,
@@ -80,6 +88,14 @@ impl WangEngine {
             vm: Vm::new(host),
             package_ceiling,
             installed_archive: None,
+            #[cfg(feature = "publisher-archives")]
+            archive_surface: None,
+            #[cfg(feature = "publisher-archives")]
+            signed_updates: None,
+            #[cfg(feature = "publisher-archives")]
+            signed_required: false,
+            #[cfg(feature = "publisher-archives")]
+            signed_blocked: false,
             error_cb,
             error_user,
             last: LastDiag::default(),
@@ -410,12 +426,18 @@ impl WangEngine {
             status
         })?;
         self.installed_archive = None;
+        #[cfg(feature = "publisher-archives")]
+        { self.archive_surface = None; }
         Ok(())
     }
 
     /// Compile and run an in-memory source string; `out` receives `main`'s
     /// return value (void when the program has no `main`).
     pub fn eval(&mut self, src: &str, out: *mut WangValue) -> WangStatus {
+        #[cfg(feature = "publisher-archives")]
+        if self.signed_required {
+            return self.signed_failure("source evaluation is disabled in a protected update session");
+        }
         let program = match self.compile_source(src) {
             Ok(program) => program,
             Err(status) => return status,
@@ -459,6 +481,15 @@ impl WangEngine {
     }
 
     fn install_archive(&mut self, bytes: &[u8], preserve_hot: bool) -> WangStatus {
+        #[cfg(feature = "publisher-archives")]
+        if self.signed_required {
+            return self.signed_failure("unsigned archives are disabled in a protected update session");
+        }
+        #[cfg(feature = "publisher-archives")]
+        let protected_base_eligible = !preserve_hot
+            && self.installed_archive.is_none()
+            && self.vm.project().is_none()
+            && self.vm.hybrid_exports().is_empty();
         if !bytes.starts_with(wang_core::hybrid::WBC_MAGIC) {
             let message = if bytes.starts_with(b"WANGLIB") {
                 "legacy WANGLIB source archives are not supported; embed accepts only WANGWBC1 images"
@@ -502,6 +533,11 @@ impl WangEngine {
         match result {
             Ok(_) => {
                 self.installed_archive = Some((digest, ValueOrigin::from_project(None)));
+                #[cfg(feature = "publisher-archives")]
+                {
+                    self.archive_surface = protected_base_eligible
+                        .then(|| crate::signed_update::ArchiveSurface::from_image(&image));
+                }
                 WangStatus::Ok
             }
             Err(error) => {
@@ -522,6 +558,105 @@ impl WangEngine {
     /// replay of the installed archive in the same generation is a no-op.
     pub fn hot_reload(&mut self, bytes: &[u8]) -> WangStatus {
         self.install_archive(bytes, true)
+    }
+
+    #[cfg(feature = "publisher-archives")]
+    fn signed_failure(&mut self, message: impl Into<String>) -> WangStatus {
+        self.report(WangStatus::Invalid, "", "", message);
+        WangStatus::Invalid
+    }
+
+    #[cfg(feature = "publisher-archives")]
+    pub(crate) fn enable_signed_updates(
+        &mut self, key: [u8; 32], product: &str, channel: &str,
+        directory: &std::path::Path, minimum_epoch: u64,
+    ) -> WangStatus {
+        use crate::signed_update::SignedUpdateState;
+        if self.signed_required {
+            return self.signed_failure("signed updates have already been configured");
+        }
+        let target = match self.archive_surface.as_ref() {
+            Some(surface) => match surface.host_target() {
+                Ok(target) => target,
+                Err(error) => return self.signed_failure(error),
+            },
+            None => return self.signed_failure("load the reviewed base archive before enabling signed updates"),
+        };
+        self.signed_required = true;
+        self.signed_blocked = true;
+        let (mut state, cached) = match SignedUpdateState::open(key, product, channel, target, directory, minimum_epoch) {
+            Ok(result) => result,
+            Err(error) => return self.signed_failure(error),
+        };
+        let result = match cached {
+            Some(wire) => self.install_signed(&mut state, &wire, true),
+            None => WangStatus::Ok,
+        };
+        self.signed_updates = Some(state);
+        self.signed_blocked = result != WangStatus::Ok;
+        result
+    }
+
+    #[cfg(feature = "publisher-archives")]
+    pub(crate) fn apply_signed_update(&mut self, wire: &[u8]) -> WangStatus {
+        if self.signed_blocked {
+            return self.signed_failure("signed update custody requires a fresh engine");
+        }
+        let Some(mut state) = self.signed_updates.take() else {
+            return self.signed_failure("signed updates are not configured");
+        };
+        let result = self.install_signed(&mut state, wire, false);
+        self.signed_updates = Some(state);
+        result
+    }
+
+    #[cfg(feature = "publisher-archives")]
+    fn install_signed(
+        &mut self, state: &mut crate::signed_update::SignedUpdateState,
+        wire: &[u8], recovering: bool,
+    ) -> WangStatus {
+        let candidate = match state.authenticate(wire) {
+            Ok(candidate) => candidate,
+            Err(error) => return self.signed_failure(error),
+        };
+        let image = candidate.image();
+        let Some(base) = &self.archive_surface else {
+            return self.signed_failure("missing reviewed base archive");
+        };
+        let next_surface = match base.check_candidate(image, !self.values.is_empty()) {
+            Ok(surface) => surface,
+            Err(error) => return self.signed_failure(error),
+        };
+        if let Err(status) = self.admit_wbc_capabilities(image) {
+            return status;
+        }
+        if let Err(error) = self.vm.host().admit_static_paths(&image.static_paths) {
+            return self.signed_failure(error);
+        }
+        let epoch = candidate.epoch();
+        let store = match state.store(wire, epoch) {
+            Ok(store) => store,
+            Err(error) => return self.signed_failure(error),
+        };
+        if store.same_wire && !recovering {
+            return WangStatus::Ok;
+        }
+        if let Err(error) = self.vm.reload_protected_hybrid_module(&candidate, &store) {
+            self.signed_blocked |= store.published.get();
+            return self.signed_failure(format!("signed WBC activation failed: {}", error.message));
+        }
+        state.record(epoch, wire);
+        self.archive_surface = Some(next_surface);
+        self.installed_archive = Some((Sha256::digest(candidate.envelope_payload()).into(), ValueOrigin::from_project(None)));
+        WangStatus::Ok
+    }
+
+    #[cfg(feature = "publisher-archives")]
+    pub(crate) fn signed_update_epoch(&self) -> u64 {
+        if self.signed_blocked {
+            return 0;
+        }
+        self.signed_updates.as_ref().map_or(0, crate::signed_update::SignedUpdateState::epoch)
     }
 
     // ---- portable host records -------------------------------------------
@@ -613,6 +748,10 @@ impl WangEngine {
         args: &[WangValue],
         out: *mut WangValue,
     ) -> WangStatus {
+        #[cfg(feature = "publisher-archives")]
+        if self.signed_blocked {
+            return self.signed_failure("signed update custody requires a fresh engine");
+        }
         if self.vm.project().is_none() && !self.vm.hybrid_exports().is_empty() {
             return self.call_hybrid_wbc(module, func, args, out);
         }

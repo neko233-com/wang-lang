@@ -15,6 +15,9 @@ use crate::hybrid::ExecutionContract;
 use crate::wanglib::ArchiveTarget;
 use std::path::{Path, PathBuf};
 
+#[cfg(all(feature = "publisher-archives", target_arch = "wasm32"))]
+compile_error!("publisher-archives requires a native target; build the browser Embed SDK without this feature");
+
 /// 持久化 anti-rollback 计数器。宿主 App 负责把文件放进受保护目录
 /// （iOS Application Support + Keychain 保护、Android 私有目录）。
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -200,6 +203,72 @@ impl std::fmt::Display for HotUpdateError {
 
 impl std::error::Error for HotUpdateError {}
 
+/// A publisher-authenticated WBC image, tied to the borrowed wire bytes.
+/// The host can check package and ABI compatibility before committing it.
+#[cfg(all(feature = "publisher-archives", not(target_arch = "wasm32")))]
+pub struct VerifiedProtectedArchive<'a> {
+    wire: signed::VerifiedEnvelope<'a>,
+    image: crate::hybrid::Lib2Image,
+}
+
+#[cfg(all(feature = "publisher-archives", not(target_arch = "wasm32")))]
+impl<'a> VerifiedProtectedArchive<'a> {
+    pub fn verify(
+        trust: &signed::TrustProvider,
+        bytes: &'a [u8],
+        target: ArchiveTarget,
+    ) -> Result<Self, HotUpdateError> {
+        let wire = trust.verify(bytes)
+            .map_err(|error| HotUpdateError::Trust(format!("{error:?}")))?;
+        if wire.target != target {
+            return Err(HotUpdateError::WrongTarget { offered: wire.target, host: target });
+        }
+        let image = crate::hybrid::Lib2Image::decode(wire.payload)
+            .map_err(|error| HotUpdateError::IncompleteWbc(error.to_string()))?;
+        if image.target != target {
+            return Err(HotUpdateError::WrongTarget { offered: image.target, host: target });
+        }
+        if image.native_slab.is_some() {
+            return Err(HotUpdateError::NativeCodeForbidden);
+        }
+        if image.source.is_some() || image.program.is_none() || image.code.methods.is_empty() {
+            return Err(HotUpdateError::IncompleteWbc("expected executable bytecode and method metadata".into()));
+        }
+        use crate::hybrid::image::{MethodFlags, TypeKind};
+        let interfaces = image.image.types.iter()
+            .filter(|definition| definition.kind == TypeKind::Interface)
+            .map(|definition| definition.id)
+            .collect::<std::collections::BTreeSet<_>>();
+        if image.image.methods.iter().any(|method| {
+            method.code.is_none()
+                && (!interfaces.contains(&method.owner) || method.flags.contains(MethodFlags::EXPORTED))
+        }) {
+            return Err(HotUpdateError::IncompleteWbc("archive has undeclared executable method bodies".into()));
+        }
+        let wbc_abi = crate::hybrid::slab::WBC_ABI_VERSION;
+        if wire.wbc_abi != wbc_abi {
+            return Err(HotUpdateError::WrongAbi { offered: wire.wbc_abi, host: wbc_abi });
+        }
+        Ok(Self { wire, image })
+    }
+
+    pub fn image(&self) -> &crate::hybrid::Lib2Image {
+        &self.image
+    }
+
+    pub fn epoch(&self) -> u64 {
+        self.wire.security_epoch
+    }
+
+    pub fn envelope_payload(&self) -> &'a [u8] {
+        self.wire.payload
+    }
+
+    pub(crate) fn envelope(&self) -> &signed::VerifiedEnvelope<'a> {
+        &self.wire
+    }
+}
+
 /// Admit an already authenticated and parsed WBC update against local state.
 ///
 /// Signature verification is deliberately separate: call
@@ -258,7 +327,7 @@ pub fn admit_wbc_update(
     })
 }
 
-#[cfg(feature = "publisher-archives")]
+#[cfg(all(feature = "publisher-archives", not(target_arch = "wasm32")))]
 pub mod signed {
     //! Exact-byte Ed25519 envelope for WBC update payloads.
     //!
@@ -701,7 +770,7 @@ pub mod signed {
 /// audience keys, decoded as strict WBC, preflighted before the rollback epoch
 /// advances, installed atomically, and the epoch is committed durably. Any
 /// rejection leaves the previous generation and stored epoch untouched.
-#[cfg(feature = "publisher-archives")]
+#[cfg(all(feature = "publisher-archives", not(target_arch = "wasm32")))]
 pub struct ProtectedUpdateSession {
     registry: crate::hybrid::vm::HybridRegistry,
     trust: signed::TrustProvider,
@@ -709,7 +778,7 @@ pub struct ProtectedUpdateSession {
     store: Box<dyn RollbackStore>,
 }
 
-#[cfg(feature = "publisher-archives")]
+#[cfg(all(feature = "publisher-archives", not(target_arch = "wasm32")))]
 impl ProtectedUpdateSession {
     pub fn new(
         trust: signed::TrustProvider,
@@ -925,7 +994,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[cfg(feature = "publisher-archives")]
+    #[cfg(all(feature = "publisher-archives", not(target_arch = "wasm32")))]
     #[test]
     fn signed_envelope_authenticates_exact_wbc_payload() {
         use ring::signature::{Ed25519KeyPair, KeyPair};
@@ -987,7 +1056,7 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "publisher-archives")]
+    #[cfg(all(feature = "publisher-archives", not(target_arch = "wasm32")))]
     #[test]
     fn signed_update_loader_enforces_admission_and_rollback() {
         use crate::driver::{build_sources, Build};
@@ -1079,7 +1148,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[cfg(feature = "publisher-archives")]
+    #[cfg(all(feature = "publisher-archives", not(target_arch = "wasm32")))]
     #[test]
     fn trust_provider_rotates_keys_and_protected_session_commits_atomically() {
         use crate::driver::{build_sources, Build};

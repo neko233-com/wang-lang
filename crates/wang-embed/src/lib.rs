@@ -18,6 +18,10 @@ pub mod values;
 pub mod values_abi;
 
 mod ffi;
+#[cfg(target_arch = "wasm32")]
+mod web_scratch;
+#[cfg(feature = "publisher-archives")]
+mod signed_update;
 
 pub use abi::*;
 pub use engine::WangEngine;

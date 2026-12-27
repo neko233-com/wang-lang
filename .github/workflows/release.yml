@@ -48,9 +48,68 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "resolved version: $version"
 
+  wasm-sdk:
+    name: Build matching browser runtimes
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.commit }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-wasm-sdk
+      - name: Build browser bundle runtime and Web Embed SDK
+        run: cargo build --locked --release --lib -p wang-wasm -p wang-embed --target wasm32-unknown-unknown
+      - name: Record provenance and package browser SDK
+        shell: pwsh
+        env:
+          WANG_RELEASE_SOURCE: ${{ needs.version.outputs.commit }}
+          WANG_RELEASE_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $built = 'target/wasm32-unknown-unknown/release'
+          $runtimeDir = (New-Item -ItemType Directory "$env:RUNNER_TEMP/wang-wasm-input").FullName
+          $sdkDir = (New-Item -ItemType Directory "$env:RUNNER_TEMP/wang-web-sdk").FullName
+          $runtime = Copy-Item -LiteralPath "$built/wang_wasm.wasm" -Destination $runtimeDir -PassThru
+          $embed = Copy-Item -LiteralPath "$built/wang_embed.wasm" -Destination $sdkDir -PassThru
+          if ($runtime.Length -lt 8 -or $runtime.Length -gt 16MB -or $embed.Length -lt 8 -or $embed.Length -gt 12MB) {
+              throw 'A browser runtime is outside its size budget.'
+          }
+          [ordered]@{
+              format='wang.release-wasm-input/1'; source=$env:WANG_RELEASE_SOURCE
+              bytes=$runtime.Length; sha256=(Get-FileHash -LiteralPath $runtime.FullName).Hash.ToLowerInvariant()
+          } | ConvertTo-Json -Compress | Set-Content -LiteralPath "$runtimeDir/wang-wasm-input.json" -Encoding utf8NoBOM
+          Copy-Item -LiteralPath 'LICENSE','examples/embed/wang_embed.h','examples/embed/wang_embed_web.h' -Destination $sdkDir
+          $files = [ordered]@{}
+          foreach ($file in Get-ChildItem -LiteralPath $sdkDir -File | Sort-Object Name) {
+              $files[$file.Name] = @{ bytes=$file.Length; sha256=(Get-FileHash -LiteralPath $file.FullName).Hash.ToLowerInvariant() }
+          }
+          [ordered]@{
+              format='wang-web-embed-sdk/1'; source=$env:WANG_RELEASE_SOURCE; version=$env:WANG_RELEASE_VERSION
+              target='wasm32-unknown-unknown'; abi_version=2; scratch_version=1; files=$files
+          } | ConvertTo-Json -Depth 4 -Compress | Set-Content -LiteralPath "$sdkDir/manifest.json" -Encoding utf8NoBOM
+          Compress-Archive -LiteralPath (Get-ChildItem -LiteralPath $sdkDir -File).FullName -DestinationPath "wang-web-embed-sdk-$($env:WANG_RELEASE_VERSION)-wasm32-unknown-unknown.zip"
+      - name: Upload internal compiler input
+        uses: actions/upload-artifact@v4
+        with:
+          name: wang-internal-wasm-input
+          path: ${{ runner.temp }}/wang-wasm-input/
+          if-no-files-found: error
+      - name: Upload browser SDK candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: wang-web-embed-sdk
+          path: wang-web-embed-sdk-*-wasm32-unknown-unknown.zip
+          if-no-files-found: error
+
   test:
     name: Release gates
-    needs: version
+    needs: [version, wasm-sdk]
     runs-on: ubuntu-latest
     env:
       CARGO_INCREMENTAL: '0'
@@ -61,6 +120,16 @@ jobs:
         with:
           ref: ${{ needs.version.outputs.commit }}
           persist-credentials: false
+      - name: Download matching compiler Wasm input
+        uses: actions/download-artifact@v4
+        with:
+          name: wang-internal-wasm-input
+          path: ${{ runner.temp }}/wang-wasm-input
+      - name: Check and stage compiler Wasm input
+        shell: pwsh
+        env:
+          WANG_RELEASE_SOURCE: ${{ needs.version.outputs.commit }}
+        run: pwsh -NoProfile -File scripts/stage-release-wasm-input.ps1 -InputDirectory "$env:RUNNER_TEMP/wang-wasm-input" -ExpectedCommit $env:WANG_RELEASE_SOURCE
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
       - name: Cache cargo artifacts
@@ -72,7 +141,9 @@ jobs:
       - name: Check bundled changelog and WBC example corpus
         run: cargo test --locked -p wang-cli --test changelog --test wbc_examples_corpus
       - name: cargo build release CLI
-        run: cargo build --release -p wang-cli
+        run: cargo build --locked --release -p wang-cli
+      - name: Protected Embed regression on native Linux
+        run: cargo test --locked -p wang-embed --features publisher-archives --test signed_update --test d07_client_archive
       - name: Wang conformance tests
         run: ./target/release/wang test examples/Tests.test.wang -j 8
       - name: Built-in package tests
@@ -88,12 +159,51 @@ jobs:
           node tests/wasm_smoke.mjs dist-wasm
           ./target/release/wang build examples/StdlibCli.wang --target wasm -o dist-wasm-cli
           node tests/wasm_smoke.mjs dist-wasm-cli
+          ./target/release/wang build crates/wang-embed/tests/fixtures/WebBundleSdk.wang --target wasm -o dist-wasm-sdk
+          output="$(node tests/wasm_smoke.mjs dist-wasm-sdk)"
+          test "$output" = "Wang browser JsonWire ok"
+      - name: Download browser SDK candidate
+        uses: actions/download-artifact@v4
+        with:
+          name: wang-web-embed-sdk
+          path: ${{ runner.temp }}/wang-browser-sdk-archive
+      - name: Verify browser Embed SDK with the release compiler
+        shell: pwsh
+        env:
+          WANG_RELEASE_SOURCE: ${{ needs.version.outputs.commit }}
+          WANG_RELEASE_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $archive = "$env:RUNNER_TEMP/wang-browser-sdk-archive/wang-web-embed-sdk-$($env:WANG_RELEASE_VERSION)-wasm32-unknown-unknown.zip"
+          $sdk = "$env:RUNNER_TEMP/wang-browser-sdk"
+          Expand-Archive -LiteralPath $archive -DestinationPath $sdk
+          $meta = Get-Content -LiteralPath "$sdk/manifest.json" -Raw | ConvertFrom-Json -AsHashtable
+          if ($meta.source -cne $env:WANG_RELEASE_SOURCE -or $meta.version -cne $env:WANG_RELEASE_VERSION -or
+              $meta.format -cne 'wang-web-embed-sdk/1' -or $meta.target -cne 'wasm32-unknown-unknown' -or
+              $meta.abi_version -ne 2 -or $meta.scratch_version -ne 1 -or $meta.files.Count -ne 4) {
+              throw 'Unexpected browser SDK provenance or ABI.'
+          }
+          foreach ($leaf in 'LICENSE','wang_embed.h','wang_embed_web.h','wang_embed.wasm') {
+              $file = Get-Item -LiteralPath "$sdk/$leaf" -Force
+              $declared = $meta.files[$leaf]
+              if ($file.LinkType -or $file.PSIsContainer -or $declared.bytes -ne $file.Length -or
+                  (Get-FileHash -LiteralPath $file.FullName).Hash.ToLowerInvariant() -cne $declared.sha256) {
+                  throw "Browser SDK file differs from its manifest: $leaf"
+              }
+          }
+          ./target/release/wang build-lib crates/wang-embed/tests/fixtures/WebSdk.wang --target server -o "$sdk/sdk-fixture.wanglib"
+          $wbc = Get-Content -LiteralPath "$sdk/sdk-fixture.pack.json" -Raw | ConvertFrom-Json
+          if ($wbc.archive -cne 'wanglib/1' -or !$wbc.execution.wbc_complete -or $wbc.execution.native_slab_present) {
+              throw 'Browser ABI fixture is not complete interpreted WBC.'
+          }
+          node crates/wang-embed/tests/web_sdk.mjs "$sdk/wang_embed.wasm" "$sdk/sdk-fixture.wanglib"
       - name: Site smoke
         run: node tests/site_smoke.mjs
 
   build:
     name: Build ${{ matrix.target }}
-    needs: version
+    needs: [version, wasm-sdk]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -123,6 +233,17 @@ jobs:
           ref: ${{ needs.version.outputs.commit }}
           persist-credentials: false
 
+      - name: Download matching compiler Wasm input
+        uses: actions/download-artifact@v4
+        with:
+          name: wang-internal-wasm-input
+          path: ${{ runner.temp }}/wang-wasm-input
+      - name: Check and stage compiler Wasm input
+        shell: pwsh
+        env:
+          WANG_RELEASE_SOURCE: ${{ needs.version.outputs.commit }}
+        run: pwsh -NoProfile -File scripts/stage-release-wasm-input.ps1 -InputDirectory "$env:RUNNER_TEMP/wang-wasm-input" -ExpectedCommit $env:WANG_RELEASE_SOURCE
+
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -148,9 +269,9 @@ jobs:
         shell: bash
         run: |
           if [ "${{ matrix.cross }}" = "true" ]; then
-            cross build --release -p wang-cli -p wang-host --target ${{ matrix.target }}
+            cross build --locked --release -p wang-cli -p wang-host --target ${{ matrix.target }}
           else
-            cargo build --release -p wang-cli -p wang-host --target ${{ matrix.target }}
+            cargo build --locked --release -p wang-cli -p wang-host --target ${{ matrix.target }}
           fi
 
       - name: Require a working Windows x64 self-linker before packaging
@@ -177,6 +298,32 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or ($hello -join "`n") -cne 'hello wang, total = 10') {
               throw 'unexpected native hello result'
           }
+
+      - name: Verify and package protected Windows x64 Embed SDK
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        shell: pwsh
+        timeout-minutes: 20
+        env:
+          WANG_RELEASE_SOURCE: ${{ needs.version.outputs.commit }}
+          WANG_RELEASE_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          cargo test --locked -p wang-embed --features publisher-archives --test signed_update --target x86_64-pc-windows-msvc
+          cargo build --locked --release --lib -p wang-embed --features publisher-archives --target x86_64-pc-windows-msvc
+          $build = 'target/x86_64-pc-windows-msvc/release'
+          $inputs = (New-Item -ItemType Directory "$env:RUNNER_TEMP/wang-embed-sdk-inputs").FullName
+          Copy-Item -LiteralPath "$build/wang_embed.dll","$build/wang_embed.dll.lib",'examples/embed/wang_embed.h','LICENSE' -Destination $inputs
+          $hashes = [ordered]@{}
+          foreach ($file in Get-ChildItem -LiteralPath $inputs -File | Sort-Object Name) {
+              $hashes[$file.Name] = (Get-FileHash -LiteralPath $file.FullName).Hash
+          }
+          $pins = "$env:RUNNER_TEMP/wang-embed-sdk-inputs.json"
+          [ordered]@{
+              format='wang-embed-sdk-inputs/1'; source=$env:WANG_RELEASE_SOURCE; version=$env:WANG_RELEASE_VERSION
+              target='x86_64-pc-windows-msvc'; abi_version=2; sha256=$hashes
+          } | ConvertTo-Json -Depth 4 -Compress | Set-Content -LiteralPath $pins -Encoding utf8NoBOM
+          pwsh -NoProfile -File scripts/package-windows-embed-sdk.ps1 -InputDir $inputs -ApprovedInputs $pins -ApprovedInputsSha256 (Get-FileHash -LiteralPath $pins).Hash -OutputDir (Get-Location).Path
 
       - name: Install WiX Toolset
         if: runner.os == 'Windows'
@@ -324,6 +471,7 @@ jobs:
           path: |
             *.msi
             *.tar.gz
+            wang-embed-sdk-*-x86_64-pc-windows-msvc.zip
           retention-days: 30
           if-no-files-found: error
 
@@ -336,7 +484,7 @@ jobs:
 
   release:
     name: Draft GitHub Release
-    needs: [version, test, build, editors]
+    needs: [version, wasm-sdk, test, build, editors]
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -354,10 +502,21 @@ jobs:
           current="$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)"
           test "$(git rev-parse HEAD)" = "$current"
 
-      - name: Download all build artifacts
+      - name: Download desktop and native SDK candidates
         uses: actions/download-artifact@v4
         with:
+          pattern: wang-${{ needs.version.outputs.version }}-*
           merge-multiple: true
+          path: dist
+      - name: Download verified browser SDK candidate
+        uses: actions/download-artifact@v4
+        with:
+          name: wang-web-embed-sdk
+          path: dist
+      - name: Download editor plug-in candidates
+        uses: actions/download-artifact@v4
+        with:
+          name: wang-editor-packages
           path: dist
 
       - name: Add installers and checksums
@@ -370,6 +529,8 @@ jobs:
             if [[ "$target" == *-windows-msvc ]]; then ext=msi; fi
             test -s "dist/wang-$VERSION-$target.$ext" || { echo "::error::missing package for $target"; exit 1; }
           done
+          test -s "dist/wang-embed-sdk-$VERSION-x86_64-pc-windows-msvc.zip"
+          test -s "dist/wang-web-embed-sdk-$VERSION-wasm32-unknown-unknown.zip"
           cp scripts/install.ps1 dist/
           cp scripts/install.sh dist/
           cp LICENSE dist/

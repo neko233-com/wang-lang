@@ -41,6 +41,12 @@
 
 ## 4. 变更记录
 
+### 未发布
+
+- 2026-12-27 · [浏览器 Embed SDK](embedding.md#24-浏览器-embed-sdk)及发布接入。ABI 2 保持不变，wasm32 暂存区单独探测修订 1，用于同实例内的有界 ABI 参数存储。发布工作流从同一固定提交生成配套 Wasm 输入和浏览器 SDK，Windows x64 SDK 要求原生签名测试、DLL 导出、导入库和头文件相互核对。macOS arm64 本机的原生签名及旧调用共 4 项通过。实际 wasm32 模块通过 Node WBC 调用、UTF-8、暂存区上限和实例隔离，70 个方法完整降低为 WBC。用重新构建的浏览器 runtime 执行 JsonWire 通过。修改输入哈希后暂存拒绝且原产物保持不变。正式工作流、Windows 包及 Linux、移动端分发未在本批执行。
+
+- 2026-12-27 · [Embed 签名 WBC](mobile-hot-update.md#protected-embed-channels)。宿主选择 `wang-embed/publisher-archives`，使用独立私有目录与编译时发布者公钥。验证发布者、产品、渠道、内外归档目标、ABI、导出与持有对象布局，再事务接管。失败候选保留旧代，已提交归档支持冷启动复验。macOS arm64 的 `cargo test --offline --locked -p wang-embed --features publisher-archives --test signed_update --test d07_client_archive` 通过 4 项。离线签发示例接受 OpenSSL 的 Ed25519 PKCS#8 DER 密钥，拒绝错投和覆盖现有输出。独立 C 夹具激活新签名产物，保留活动 Session，并拒绝布局变化。尚未验收 Windows、Linux 和移动端分发。
+
 ### 4.1 `1.0.5`（2026-12-27，补丁）
 
 - `10f7ca07` 本机通过 `cargo check --locked --workspace --all-targets`、`cargo test --locked --workspace --all-targets`（2,749 通过，5 忽略）、文档测试、VM 和原生各 56,947 项以及 AOT 27 样例和 32 个 worker。macOS、Linux 两种架构重放对局结果一致。Windows ARM64 已验证 PE 架构和产物，未在该架构运行。未做移动平台验收。

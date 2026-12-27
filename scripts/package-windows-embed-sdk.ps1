@@ -96,7 +96,7 @@ function Confirm-SdkDll([byte[]]$Bytes) {
 function Get-SdkDeclaredImports([string]$Header, [string]$Prefix = "wang_embed_") {
     # This is a check for our authenticated, size-bounded public SDK header,
     # not a C parser. Every wang_embed_ identifier must be a recognized
-    # public declaration using the v1 header's existing return shapes.
+    # public declaration using the SDK header's supported return shapes.
     $regex = [Text.RegularExpressions.RegexOptions]::CultureInvariant
     $timeout = [TimeSpan]::FromSeconds(1)
     $source = [regex]::Replace($Header, '/\*[\s\S]*?\*/|//[^\r\n]*', ' ', $regex, $timeout)
@@ -229,7 +229,7 @@ function Get-HostSdkExportString([byte[]]$Bytes, [long]$Table, [int]$Count, [lon
     throw 'Host DLL export identity is too long.'
 }
 
-function Confirm-HostSdkExports([byte[]]$Bytes, [string[]]$Expected) {
+function Confirm-SdkExports([byte[]]$Bytes, [string[]]$Expected, [string]$Dll) {
     # Confirm-SdkDll has already checked PE32+, AMD64, the optional-header
     # extent and DLL characteristics. This adds exact named entry points.
     $pe = [long][BitConverter]::ToUInt32($Bytes, 60)
@@ -239,16 +239,16 @@ function Confirm-HostSdkExports([byte[]]$Bytes, [string[]]$Expected) {
     $table = $optional + $optSize
     if ($optSize -lt 120 -or $count -lt 1 -or $count -gt 96 -or $table + 40L * $count -gt $Bytes.Length -or
         [BitConverter]::ToUInt32($Bytes, $optional + 108) -lt 1) {
-        throw 'Unsupported host DLL section or export layout.'
+        throw 'Unsupported SDK DLL section or export layout.'
     }
     $exportRva = [long][BitConverter]::ToUInt32($Bytes, $optional + 112)
     $exportSize = [long][BitConverter]::ToUInt32($Bytes, $optional + 116)
-    if ($exportSize -lt 40) { throw 'Host DLL lacks its export directory.' }
+    if ($exportSize -lt 40) { throw 'SDK DLL lacks its export directory.' }
     $dir = Get-HostSdkRva $Bytes $table $count $exportRva $exportSize
     if ([BitConverter]::ToUInt32($Bytes, $dir + 20) -ne $Expected.Length -or
         [BitConverter]::ToUInt32($Bytes, $dir + 24) -ne $Expected.Length -or
-        (Get-HostSdkExportString $Bytes $table $count ([BitConverter]::ToUInt32($Bytes, $dir + 12))) -cne 'wang_host.dll') {
-        throw 'Host DLL export role differs from the pinned SDK roster.'
+        (Get-HostSdkExportString $Bytes $table $count ([BitConverter]::ToUInt32($Bytes, $dir + 12))) -cne $Dll) {
+        throw 'DLL export role differs from the pinned SDK roster.'
     }
     $functions = Get-HostSdkRva $Bytes $table $count ([BitConverter]::ToUInt32($Bytes, $dir + 28)) (4 * $Expected.Length)
     $names = Get-HostSdkRva $Bytes $table $count ([BitConverter]::ToUInt32($Bytes, $dir + 32)) (4 * $Expected.Length)
@@ -260,17 +260,17 @@ function Confirm-HostSdkExports([byte[]]$Bytes, [string[]]$Expected) {
         $name = Get-HostSdkExportString $Bytes $table $count ([BitConverter]::ToUInt32($Bytes, $names + $i * 4))
         $position = [int][BitConverter]::ToUInt16($Bytes, $ordinals + $i * 2)
         if ($name -cnotin $Expected -or !$unique.Add($name) -or $position -ge $Expected.Length -or !$ord.Add($position)) {
-            throw 'Unexpected or repeated host DLL export name or ordinal.'
+            throw 'Unexpected or repeated SDK DLL export name or ordinal.'
         }
         # The PE loader locates a named export by binary search of the
         # lexical name-pointer table. This roster is strictly ASCII.
         if ($i -gt 0 -and [StringComparer]::Ordinal.Compare($previous, $name) -ge 0) {
-            throw 'Host DLL name-pointer table is not in strict ASCII lexical order.'
+            throw 'SDK DLL name-pointer table is not in strict ASCII lexical order.'
         }
         $previous = $name
         $function = [long][BitConverter]::ToUInt32($Bytes, $functions + 4 * $position)
         if ($function -ge $exportRva -and $function -lt $exportRva + $exportSize) {
-            throw 'Host SDK does not admit forwarded exports.'
+            throw 'SDK DLL does not admit forwarded exports.'
         }
         $null = Get-HostSdkRva $Bytes $table $count $function 1 -Executable
     }
@@ -343,7 +343,7 @@ if ($Flavor -eq 'HostSession') {
         'wang_host_session_apply', 'wang_host_session_drop')
     $all = [string[]](@('wang_host_abi_version', 'wang_host_run', 'wang_host_run_watch') + $session)
     Confirm-SdkDll $payload['wang_host.dll']
-    Confirm-HostSdkExports $payload['wang_host.dll'] $all
+    Confirm-SdkExports $payload['wang_host.dll'] $all 'wang_host.dll'
     $header = $utf8.GetString($payload['wang_host_session.h'])
     if ($header -cnotmatch '(?m)^#define WANG_HOST_SESSION_H\r?$' -or
         $header -cnotmatch '(?m)^typedef uint64_t wang_host_session;\r?$') {
@@ -359,7 +359,9 @@ if ($Flavor -eq 'HostSession') {
     $header = $utf8.GetString($payload['wang_embed.h'])
     if ($header -cnotmatch '(?m)^#define WANG_EMBED_ABI_VERSION 2\r?$' -or
         $header -cnotmatch '(?m)^int32_t wang_embed_init\(') { throw 'Expected the final public Wang C ABI header.' }
-    Confirm-SdkImportLibrary $payload['wang_embed.dll.lib'] (Get-SdkDeclaredImports $header)
+    $declared = Get-SdkDeclaredImports $header
+    Confirm-SdkExports $payload['wang_embed.dll'] $declared 'wang_embed.dll'
+    Confirm-SdkImportLibrary $payload['wang_embed.dll.lib'] $declared 'wang_embed.dll' 'wang_embed_' $declared
 }
 $license = $utf8.GetString($payload['LICENSE'])
 if (!$license.StartsWith('MIT License',[StringComparison]::Ordinal) -or

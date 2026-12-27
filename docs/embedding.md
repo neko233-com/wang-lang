@@ -126,6 +126,14 @@ let value = vm.run_function(0, "score", args)?;
 - `call_extern` 注册引擎导出的原生函数（查询实体、播放音效、改 UI 等），Wang 侧用 `extern fn` 声明；
 - `sleep_ms` 不阻塞主线程，按引擎帧调度实现。
 
+### 2.4 浏览器 Embed SDK
+
+浏览器可以在独立的 `wasm32-unknown-unknown` 实例中使用 Embed ABI 2 加载随应用打包的完整 `WANGWBC1`。浏览器专用头文件 [wang_embed_web.h](../examples/embed/wang_embed_web.h) 声明暂存区修订 1。宿主先核对两个 ABI 版本，再申请最多 16 MiB 的 8 字节对齐暂存区。零字节或越界申请失败时保留原缓冲。申请成功后重新获取线性内存视图，完整初始化参数，再调用 Embed。清除暂存区后，已加载的 VM 和其拥有的对象句柄继续由宿主管理。
+
+浏览器 SDK 关闭原生 `publisher-archives`。网页应用可使用随包提供的 WBC 解释数据，线上资源签名及存储由应用负责。原生受保护代码更新见 [Embed 签名频道](mobile-hot-update.md#protected-embed-channels)。
+
+发布流程使用同一不可变源码提交构建浏览器 SDK 和 CLI 内嵌的 Web runtime。浏览器 SDK ZIP 带来源提交、ABI 版本和逐文件 SHA-256。CLI 的嵌入输入在测试及打包阶段分别复核来源、大小和哈希。发布检查编译完整 WBC 并运行 [浏览器 ABI 夹具](../crates/wang-embed/tests/web_sdk.mjs)，同时使用匹配的内嵌 runtime 执行 JsonWire 例程。
+
 ## 3. 诊断接入编辑器 [implemented]
 
 - `build` 失败时返回 `Vec<Diagnostic>`；每条诊断含 `severity`（`Error` / `Warning`）、`message`、`file: Option<Arc<SourceFile>>`、`span: Option<Span>`、`notes: Vec<String>`。

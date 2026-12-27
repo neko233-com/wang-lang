@@ -1863,6 +1863,29 @@ impl<H: Host> Vm<H> {
         Ok(summary)
     }
 
+    /// Install a publisher-authenticated update in the same VM, retaining
+    /// compatible globals. Admission and durable commit stay in the
+    /// registry's protected load path so a failed commit cannot install code.
+    #[cfg(all(feature = "publisher-archives", not(target_arch = "wasm32")))]
+    pub fn reload_protected_hybrid_module(
+        &mut self,
+        candidate: &crate::hybrid::update::VerifiedProtectedArchive<'_>,
+        store: &dyn crate::hybrid::update::RollbackStore,
+    ) -> Result<crate::hybrid::vm::LoadSummary, RuntimeError> {
+        self.hybrid.set_host_args(self.host.args());
+        let verified = candidate.envelope();
+        self.check_wbc_capabilities(verified.payload)?;
+        let host = crate::hybrid::update::HotUpdateHost {
+            target: candidate.image().target,
+            wbc_abi: crate::hybrid::slab::WBC_ABI_VERSION,
+            pure_interpreter_only: true,
+        };
+        let summary = self.hybrid.load_verified_update(verified, host, Some(store)).map_err(hybrid_err)?;
+        self.release_new_hybrid_handles();
+        self.hybrid.drain_archived();
+        Ok(summary)
+    }
+
     fn check_wbc_capabilities(&self, bytes: &[u8]) -> Result<(), RuntimeError> {
         let image = crate::hybrid::Lib2Image::decode(bytes).map_err(|error| {
             RuntimeError::new(0, Span::default(), format!("WBC decode failed: {error}"))

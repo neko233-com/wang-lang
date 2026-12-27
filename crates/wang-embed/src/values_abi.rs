@@ -71,6 +71,11 @@ pub struct ValueRegistry {
 }
 
 impl ValueRegistry {
+    #[cfg(feature = "publisher-archives")]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
     /// Register a value and return its host-facing handle.
     pub fn register(&mut self, value: Value) -> Result<WangValueHandle, WangStatus> {
         self.register_from(value, ValueOrigin::default())
