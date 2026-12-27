@@ -163,13 +163,16 @@ impl HttpOrigin {
                                             .unwrap_or(0);
                                         while raw.len() < pos + 4 + content_length {
                                             match stream.read(&mut buf) {
-                                                Ok(0) | Err(_) => break,
+                                                Ok(0) => break,
                                                 Ok(n) => raw.extend_from_slice(&buf[..n]),
+                                                Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+                                                Err(_) => break,
                                             }
                                         }
                                         break;
                                     }
                                 }
+                                Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
                                 Err(_) => break,
                             }
                         }
@@ -195,6 +198,7 @@ impl HttpOrigin {
                         let _ = stream.flush();
                         thread_served.fetch_add(1, Ordering::SeqCst);
                     }
+                    Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
                     Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
                         std::thread::sleep(Duration::from_millis(2));
                     }
@@ -234,7 +238,11 @@ fn http_client_and_fetch_builtins_match_vm_and_wbc() {
     let expected = b"get=GETBODY\npost=POSTBODY\nfetch=FETCHBODY\n";
     let vm = cli(&scratch.0, &["run", "main.wang"]);
     assert!(vm.status.success(), "{vm:?}");
-    assert_eq!(vm.stdout, expected);
+    assert_eq!(
+        vm.stdout, expected,
+        "VM HTTP requests observed: {:?}",
+        origin.requests.lock().map(|log| log.clone()).unwrap_or_default(),
+    );
     support::wbc_archive(&scratch.0, "main.wang", "http.wanglib");
     let wbc = cli(&scratch.0, &["run", "http.wanglib"]);
     assert!(wbc.status.success(), "{wbc:?}");

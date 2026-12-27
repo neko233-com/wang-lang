@@ -3631,7 +3631,7 @@ impl Checker {
         match &e.kind {
             ExprKind::Lambda { .. } => {
                 self.error_code(module, e.span, "E_LAMBDA_CONTEXT",
-                    "anonymous lambda is only supported as a predicate callback in Where/Any/All/Count/First or Option.Filter, or a zero-argument callback in Option.OrElse; captures are not supported");
+                    "anonymous lambda is only supported in Where/Any/All/Count/First, Option.Filter, List/Array/ReadOnlyList.Map, Option.Map or Result.Map/MapErr, or as a zero-argument callback in Option.OrElse; captures are not supported");
                 self.set_type(e.id, Type::Error);
                 Type::Error
             }
@@ -5667,6 +5667,113 @@ impl Checker {
         self.make_lambda(expr, vec![param_ty.clone()], Type::Bool)
     }
 
+    /// Conservative result-type inference for non-capturing single-parameter
+    /// map callbacks. The synthesized function body is fully checked later;
+    /// this only gives `Map`/`Option.Map`/`Result.Map` a concrete result type
+    /// for scalar, string, bytes, cast and arithmetic expressions.
+    fn infer_lambda_body_type(&mut self, body: &Expr, param: &str, param_ty: &Type) -> Option<Type> {
+        let module = self.current_module;
+        match &body.kind {
+            ExprKind::Int(value) => Some(Type::LitInt(*value)),
+            ExprKind::WideInt(_) => Some(Type::UInt(UIntTy::U64)),
+            ExprKind::Float(literal) => Some(Type::LitFloat(literal.binary64().to_bits())),
+            ExprKind::Bool(_) => Some(Type::Bool),
+            ExprKind::Str(_) => Some(Type::Str),
+            ExprKind::BytesLit(_) => Some(Type::Bytes),
+            ExprKind::Ident(name) => {
+                if name == param && !param.is_empty() {
+                    Some(param_ty.clone())
+                } else if self.lookup_local(name).is_some() {
+                    None
+                } else {
+                    self.lookup_global(module, name).map(|global| global.ty.clone())
+                }
+            }
+            ExprKind::Unary { op: UnOp::Not, .. } => Some(Type::Bool),
+            ExprKind::Unary { op: UnOp::Neg, expr } => {
+                let inner = self.infer_lambda_body_type(expr, param, param_ty)?;
+                match settle_literal(inner) {
+                    ty @ (Type::Int(_) | Type::UInt(_) | Type::Float(_)) => Some(ty),
+                    _ => None,
+                }
+            }
+            ExprKind::Cast { ty, .. } => {
+                let resolved = self.resolve_type(ty, module);
+                (resolved != Type::Error).then_some(resolved)
+            }
+            ExprKind::Binary { op, left, right } => match op {
+                BinOp::And | BinOp::Or | BinOp::Eq | BinOp::Ne
+                | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => Some(Type::Bool),
+                BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod => {
+                    let left = self.infer_lambda_body_type(left, param, param_ty)?;
+                    let right = self.infer_lambda_body_type(right, param, param_ty)?;
+                    if *op == BinOp::Add && left == Type::Str && right == Type::Str {
+                        Some(Type::Str)
+                    } else if *op == BinOp::Add && (left == Type::Str || right == Type::Str) {
+                        None
+                    } else {
+                        Self::infer_lambda_numeric_type(left, right)
+                    }
+                }
+            },
+            _ => None,
+        }
+    }
+
+    fn infer_lambda_numeric_type(left: Type, right: Type) -> Option<Type> {
+        use Type::*;
+        Some(match (left, right) {
+            (LitInt(a), LitInt(b)) => {
+                if a >= i32::MIN as i64 && a <= i32::MAX as i64
+                    && b >= i32::MIN as i64 && b <= i32::MAX as i64
+                {
+                    Int(IntTy::I32)
+                } else {
+                    Int(IntTy::I64)
+                }
+            }
+            (LitInt(v), Int(t)) | (Int(t), LitInt(v)) => {
+                if v < t.min() || v > t.max() { return None; }
+                Int(t)
+            }
+            (LitInt(v), UInt(t)) | (UInt(t), LitInt(v)) => {
+                if v < 0 || v as u64 > t.max() { return None; }
+                UInt(t)
+            }
+            (Int(a), Int(b)) => Int(if a.bits() >= b.bits() { a } else { b }),
+            (UInt(a), UInt(b)) => UInt(if a.bits() >= b.bits() { a } else { b }),
+            (LitFloat(_), LitFloat(_)) => Float(FloatTy::F64),
+            (LitFloat(_), Float(t)) | (Float(t), LitFloat(_)) => Float(t),
+            (Float(a), Float(b)) => {
+                if a == FloatTy::F64 || b == FloatTy::F64 {
+                    Float(FloatTy::F64)
+                } else {
+                    Float(FloatTy::F32)
+                }
+            }
+            (LitInt(_), Float(t)) | (Float(t), LitInt(_)) => Float(t),
+            _ => return None,
+        })
+    }
+
+    fn make_inferred_lambda(&mut self, expr: &Expr, param_ty: &Type) -> Type {
+        let ExprKind::Lambda { param, body } = &expr.kind else {
+            return Type::Error;
+        };
+        let module = self.current_module;
+        let before = self.diagnostics.len();
+        let Some(inferred) = self.infer_lambda_body_type(body, param, param_ty) else {
+            if self.diagnostics.len() == before {
+                self.error_code(module, expr.span, "E_LAMBDA_CONTEXT",
+                    "cannot infer anonymous lambda result type; use a named function reference for captures or complex bodies");
+            }
+            self.set_type(expr.id, Type::Error);
+            return Type::Error;
+        };
+        let ret = settle_literal(inferred);
+        self.make_lambda(expr, vec![param_ty.clone()], ret).unwrap_or(Type::Error)
+    }
+
     fn check_predicate_arg(&mut self, arg: &Expr, inner: &Type) -> Type {
         if matches!(&arg.kind, ExprKind::Lambda { .. }) {
             self.make_predicate_lambda(arg, inner).unwrap_or(Type::Error)
@@ -5747,7 +5854,11 @@ impl Checker {
                     set_method(self);
                     return make_container(Type::Error);
                 }
-                let actual = self.check_expr(&args[0], None);
+                let actual = if matches!(&args[0].kind, ExprKind::Lambda { .. }) {
+                    self.make_inferred_lambda(&args[0], inner)
+                } else {
+                    self.check_expr(&args[0], None)
+                };
                 set_method(self);
                 match actual {
                     Type::Fn(params, ret) if params.len() == 1 && assignable(inner, &params[0]) => {
@@ -7465,7 +7576,14 @@ impl Checker {
                             return Some(Type::Error);
                         };
                         self.allow_result_fn_ref += 1;
-                        let ct = self.check_expr(callback, None);
+                        let ct = if matches!(name, "Result.Map" | "Result.MapErr")
+                            && matches!(&callback.kind, ExprKind::Lambda { .. })
+                        {
+                            let param_ty = if name == "Result.Map" { okp.ty() } else { errp.ty() };
+                            self.make_inferred_lambda(callback, &param_ty)
+                        } else {
+                            self.check_expr(callback, None)
+                        };
                         self.allow_result_fn_ref -= 1;
                         let Type::Fn(cparams, cret) = ct.clone() else {
                             self.error(module, callback.span, format!(
@@ -7622,7 +7740,11 @@ impl Checker {
                             return Some(Type::Error);
                         };
                         self.allow_result_fn_ref += 1;
-                        let ct = if name == "Option.Filter"
+                        let ct = if name == "Option.Map"
+                            && matches!(&callback.kind, ExprKind::Lambda { .. })
+                        {
+                            self.make_inferred_lambda(callback, &payload.ty())
+                        } else if name == "Option.Filter"
                             && matches!(&callback.kind, ExprKind::Lambda { .. })
                         {
                             self.make_predicate_lambda(callback, &payload.ty()).unwrap_or(Type::Error)

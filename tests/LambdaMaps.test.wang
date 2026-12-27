@@ -1,0 +1,70 @@
+// 匿名 Map 回调（单参数、无捕获、保守类型推断）在 List/Array/Option/Result 的三后端契约。
+@Test
+fn list_map_lambda_infers_scalar_bool_and_string_results() {
+    let xs: List<int32> = [1, 2, 3];
+    let doubled = xs.Map(x => x * 2);
+    AssertEq(doubled.Len(), 3);
+    AssertEq(doubled[0], 2);
+    AssertEq(doubled[1], 4);
+    AssertEq(doubled[2], 6);
+    let flags = xs.Map(x => x >= 2);
+    Assert(!flags[0]);
+    Assert(flags[1]);
+    Assert(flags[2]);
+    let inverted = xs.Map(x => -x);
+    AssertEq(inverted[0], -1);
+    AssertEq(inverted[2], -3);
+
+    let wide: List<int64> = [10000000000, 20000000000];
+    let plus = wide.Map(x => x + 5);
+    AssertEq(plus[0], 10000000005);
+    AssertEq(plus[1], 20000000005);
+
+    let words: List<string> = ["a", "bc"];
+    let same = words.Map(s => s);
+    AssertEq(same[0], "a");
+    AssertEq(same[1], "bc");
+
+    let arr: [int32] = [4, 5];
+    let arr_map = arr.Map(x => x + 1);
+    AssertEq(arr_map[0], 5);
+    AssertEq(arr_map[1], 6);
+}
+
+@Test
+fn option_and_result_map_lambdas_transform_payloads() {
+    let present: Option<int32> = Option.Some(4);
+    let mapped = Option.Map(present, v => v + 1);
+    Assert(Option.IsSome(mapped));
+    AssertEq(Option.UnwrapOr(mapped, 0), 5);
+    let absent: Option<int32> = Option.None();
+    Assert(Option.IsNone(Option.Map(absent, v => v + 1)));
+
+    let text: Option<string> = Option.Some("hello");
+    let same_text = Option.Map(text, s => s);
+    AssertEq(Option.UnwrapOr(same_text, "none"), "hello");
+
+    let measured: Option<float64> = Option.Some(2.0);
+    let scaled = Option.Map(measured, v => v * 2.0);
+    AssertEq(Option.UnwrapOr(scaled, 0.0), 4.0);
+
+    let ok: Result<int32, int32> = Result.Ok(4);
+    let inc = Result.Map(ok, v => v + 1);
+    Assert(Result.IsOk(inc));
+    AssertEq(Result.UnwrapOr(inc, 0), 5);
+    let err: Result<int32, int32> = Result.Error(4);
+    let err_inc = Result.MapErr(err, e => e * 3);
+    Assert(Result.IsErr(err_inc));
+    AssertEq(Result.ErrorOr(err_inc, 0), 12);
+    let ok_text: Result<string, int32> = Result.Ok("yes");
+    let unchanged = Result.Map(ok_text, s => s);
+    AssertEq(Result.UnwrapOr(unchanged, "no"), "yes");
+    let passthrough = Result.MapErr(ok_text, e => e + 1);
+    AssertEq(Result.UnwrapOr(passthrough, "no"), "yes");
+}
+
+fn main() {
+    list_map_lambda_infers_scalar_bool_and_string_results();
+    option_and_result_map_lambdas_transform_payloads();
+    Io.Println("lambda maps passed");
+}
