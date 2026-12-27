@@ -126,7 +126,7 @@ pub const CONTRACTS: &[Contract] = &[
         id: "schema",
         priority: "P0",
         status: "signed",
-        scope: "显式标量记录 C ABI 与热更字段采用独立版本和稳定字段 ID；wang stable-symbols 的 symbols 支持显式 @WangSymbol 公开顶层声明及其公开字段/方法（成员 ID 绑定所属类型稳定身份、同一所有者内唯一、改名/重排稳定；stable_symbols 6/6、wang_symbol_check 1/1），schemas 统一输出包限定 wsch1:/wfld1: 持久身份（跨版本/改名/重排稳定，墓碑 ID 不复用）；WANGWBC1 section 13 内嵌同源元数据（Lib2Image.schema_identities，解码校验；LoadedLib 保留并供 WBC 热更按字段 ID 迁移 @WangSchema 类实例，wbc_hot_schema 7/7）；自动跨进程/跨版本任意迁移链仍未开放。",
+        scope: "显式标量记录 C ABI 与热更字段采用独立版本和稳定字段 ID；wang stable-symbols 的 symbols 支持显式 @WangSymbol 公开顶层声明、公开字段/方法及公开 enum 变体成员（kind variant，成员 ID 绑定所属类型稳定身份、同一所有者内唯一、改名/重排稳定、跨所有者可复用；stable_symbols 7/7、wang_symbol_check 1/1），schemas 统一输出包限定 wsch1:/wfld1: 持久身份（跨版本/改名/重排稳定，墓碑 ID 不复用）；WANGWBC1 section 13 内嵌同源元数据（Lib2Image.schema_identities，解码校验；LoadedLib 保留并供 WBC 热更按字段 ID 迁移 @WangSchema 类实例，wbc_hot_schema 7/7）；自动跨进程/跨版本任意迁移链仍未开放。",
     },
     Contract {
         id: "capabilities",

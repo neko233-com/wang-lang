@@ -717,6 +717,7 @@ impl Parser {
         self.expect(&TokenKind::LBrace, "expected `{` after enum name");
         let mut variants = Vec::new();
         while !self.at(&TokenKind::RBrace) && !self.at_eof() {
+            let annotations = self.parse_annotations();
             let (variant_name, variant_span) = self.expect_ident("enum variant name");
             let (value, case_signature) = if self.eat(&TokenKind::Eq).is_some() {
                 (self.parse_enum_value(), None)
@@ -740,6 +741,7 @@ impl Parser {
             };
             variants.push(EnumVariant {
                 name: variant_name,
+                annotations,
                 value,
                 case_signature,
                 span: variant_span,

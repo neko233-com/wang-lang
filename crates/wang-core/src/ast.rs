@@ -31,6 +31,8 @@ pub struct EnumDecl {
 #[derive(Debug, Clone)]
 pub struct EnumVariant {
     pub name: String,
+    /// Variant-level annotations (for example `@WangSymbol`).
+    pub annotations: Vec<Annotation>,
     /// Integral enums have no parenthesized case signature.
     pub value: i64,
     pub case_signature: Option<EnumCaseSignature>,

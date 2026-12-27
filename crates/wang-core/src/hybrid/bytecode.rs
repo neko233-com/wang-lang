@@ -3983,6 +3983,7 @@ fn run_wbc_task_builtin(
                     *flag = true;
                 }
             }
+            let mut claimed_inputs = false;
             if let Some(drop_inputs) = drop_inputs {
                 if drop_inputs() {
                     let mut table = wbc_task_table().lock().expect("task table poisoned");
@@ -3994,6 +3995,43 @@ fn run_wbc_task_builtin(
                     }
                     finalize_wbc_tasks(&mut table, id);
                     dropped_frame = true;
+                } else {
+                    claimed_inputs = true;
+                }
+            }
+            if claimed_inputs && accepted {
+                // A worker that already claimed its input snapshot is in the
+                // bounded startup/await path. Give it a short cooperative
+                // window to observe cancellation and drop captures; long
+                // running bodies still return immediately after the window.
+                let deadline = std::time::Instant::now() + std::time::Duration::from_millis(100);
+                let mut table = wbc_task_table().lock().expect("task table poisoned");
+                loop {
+                    let pending = table.get(&id).is_some_and(|task| {
+                        task.state == WbcTaskState::Pending
+                            && task.suspended.is_none()
+                    });
+                    if !pending || std::time::Instant::now() >= deadline {
+                        break;
+                    }
+                    let (next, _) = wbc_task_condvar()
+                        .wait_timeout(table, std::time::Duration::from_millis(1))
+                        .expect("task table poisoned");
+                    table = next;
+                }
+                if let Some(task) = table.get_mut(&id) {
+                    if task.state == WbcTaskState::Pending
+                        && task.suspended.is_some()
+                        && !task.resuming
+                    {
+                        task.suspended = None;
+                        task.body_done = true;
+                        task.body_cancelled_before_run = true;
+                        dropped_frame = true;
+                    }
+                }
+                if dropped_frame {
+                    finalize_wbc_tasks(&mut table, id);
                 }
             }
             if dropped_frame {

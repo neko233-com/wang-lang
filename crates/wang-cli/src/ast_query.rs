@@ -273,6 +273,7 @@ fn serialize_enum(e: &EnumDecl) -> Value {
                 "kind": "variant",
                 "span": span_json(v.span),
                 "name": v.name,
+                "annotations": v.annotations.iter().map(serialize_annotation).collect::<Vec<_>>(),
                 "value": v.value,
                 "case_signature": signature,
             })

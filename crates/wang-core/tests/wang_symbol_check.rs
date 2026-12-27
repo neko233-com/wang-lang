@@ -20,6 +20,18 @@ fn ordinary_check_enforces_wang_symbol_shape() {
             "requires a public top-level owner",
         ),
         (
+            "@WangSymbol(id = \"same\") enum hidden { @WangSymbol(id = \"field\") A = 1 }",
+            "requires a public top-level owner",
+        ),
+        (
+            "@WangSymbol(id = \"e\") pub enum E { @WangSymbol(2) A = 1 }",
+            "single named ASCII",
+        ),
+        (
+            "@WangSymbol(id = \"e\") pub enum E { @WangSymbol(id = \"a\") @WangSymbol(id = \"b\") A = 1 }",
+            "duplicate @WangSymbol",
+        ),
+        (
             "@WangSymbol(id = \"room\") pub class Room { @WangSymbol(id = \"hidden\") fn touch() {} }",
             "requires a public member",
         ),
@@ -49,6 +61,11 @@ fn ordinary_check_enforces_wang_symbol_shape() {
 }
 @WangSymbol(id = "api") pub interface Api {
     @WangSymbol(id = "read") fn Read() -> int;
+}
+@WangSymbol(id = "state") pub enum State {
+    @WangSymbol(id = "ready") Ready = 1,
+    @WangSymbol(id = "done") Done = 2,
+    Idle = 0,
 }
 fn main() {}"#
             .to_string(),

@@ -308,6 +308,24 @@ fn declarations(project: &CheckedProject) -> Vec<Decl<'_>> {
             owner: None,
             annotations: &def.annotations,
         });
+        let owner = Owner {
+            kind: "enum",
+            module: def.module,
+            is_pub: def.is_pub,
+            annotations: &def.annotations,
+        };
+        for variant in &def.variants {
+            result.push(Decl {
+                function: None,
+                kind: "variant",
+                name: &variant.name,
+                module: def.module,
+                public_top_level: false,
+                member_public: true,
+                owner: Some(owner),
+                annotations: &variant.annotations,
+            });
+        }
     }
     for def in project.globals.values() {
         result.push(Decl {

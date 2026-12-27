@@ -1,0 +1,4 @@
+- [x] Parse/store annotations on enum variants and expose in AST JSON.
+- [x] Add enum variant member declarations and owner-scoped validation to stable symbols.
+- [x] Add positive stability/cross-owner tests and malformed/duplicate/private rejection tests.
+- [x] Sync docs, specs, changelog and change records.

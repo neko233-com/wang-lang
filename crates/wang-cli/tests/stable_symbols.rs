@@ -420,6 +420,14 @@ fn marked_ids_require_public_unambiguous_source_declarations() {
             r#"@WangSymbol(id = "room") pub class Room { @WangSymbol(id = "same") value: int; @WangSymbol(id = "same") pub fn bump() {} }"#,
             "duplicate stable symbol id",
         ),
+        (
+            r#"@WangSymbol(id = "e") pub enum E { @WangSymbol(id = "same") A = 1, @WangSymbol(id = "same") B = 2 }"#,
+            "duplicate stable symbol id",
+        ),
+        (
+            r#"enum hidden { @WangSymbol(id = "v") A = 1 }"#,
+            "requires a public top-level owner",
+        ),
     ] {
         write(&module, &format!("{source}\nfn main() {{}}"));
         rejects(&workspace, &workspace, ".", "E_STABLE_SYMBOL", message);
@@ -706,4 +714,82 @@ fn main() {}
     assert!(b_health.values().any(|name| name == "renamed_health"));
     assert_eq!(b_rows.iter().filter(|row| row.1 == "method" && row.2 == "method" && row.3 == "Shine").count(), 2);
     assert_eq!(b_rows.iter().filter(|row| row.1 == "read" && row.2 == "method" && row.3 == "Take").count(), 1);
+}
+
+
+#[test]
+fn enum_variant_symbols_are_member_scoped_and_rename_stable() {
+    let workspace = root("enum-variants");
+    write(&workspace.join("wang.toml"), &root_manifest(""));
+    let module = workspace.join("src/main.wang");
+    let query = |source: &str| {
+        write(&module, source);
+        stable(&workspace, &workspace)
+    };
+    let variant = |doc: &Value, declared: &str| -> Value {
+        doc["symbols"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|symbol| symbol["kind"] == "variant" && symbol["declared_id"] == declared)
+            .cloned()
+            .unwrap_or_else(|| panic!("missing variant {declared}: {doc}"))
+    };
+    let status_only = query(
+        r#"@WangSymbol(id = "status") pub enum Status {
+    @WangSymbol(id = "ready") Ready = 1,
+    @WangSymbol(id = "done") Done = 2,
+    Idle = 0,
+}
+fn main() {}"#,
+    );
+    let ready = variant(&status_only, "ready");
+    let done = variant(&status_only, "done");
+    assert!(ready["symbol_id"].as_str().unwrap().starts_with("wsym1:"));
+    assert_eq!(ready["name"], "Ready");
+    assert_eq!(ready["kind"], "variant");
+
+    let shared_id = query(
+        r#"@WangSymbol(id = "status") pub enum Status {
+    @WangSymbol(id = "ready") Ready = 1,
+    @WangSymbol(id = "done") Done = 2,
+}
+@WangSymbol(id = "other") pub enum Other {
+    @WangSymbol(id = "ready") Ready = 1,
+}
+fn main() {}"#,
+    );
+    let ready_owners = shared_id["symbols"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|symbol| symbol["kind"] == "variant" && symbol["declared_id"] == "ready")
+        .cloned()
+        .collect::<Vec<_>>();
+    assert_eq!(ready_owners.len(), 2, "{shared_id}");
+    assert_ne!(ready_owners[0]["symbol_id"], ready_owners[1]["symbol_id"]);
+    assert!(ready_owners
+        .iter()
+        .any(|symbol| symbol["symbol_id"] == ready["symbol_id"]));
+
+    let v2 = query(
+        r#"@WangSymbol(id = "status") pub enum State {
+    @WangSymbol(id = "done") Complete = 2,
+    @WangSymbol(id = "ready") Open = 1,
+    Idle = 0,
+}
+fn main() {}"#,
+    );
+    assert_eq!(variant(&v2, "ready")["symbol_id"], ready["symbol_id"]);
+    assert_eq!(variant(&v2, "done")["symbol_id"], done["symbol_id"]);
+    assert_eq!(variant(&v2, "ready")["name"], "Open");
+
+    let changed_owner = query(
+        r#"@WangSymbol(id = "changed") pub enum State {
+    @WangSymbol(id = "ready") Open = 1,
+    @WangSymbol(id = "done") Complete = 2,
+}
+fn main() {}"#,
+    );
+    assert_ne!(variant(&changed_owner, "ready")["symbol_id"], ready["symbol_id"]);
 }
