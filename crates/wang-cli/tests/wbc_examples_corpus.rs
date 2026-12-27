@@ -32,7 +32,6 @@ fn cli(dir: &PathBuf, args: &[&str]) -> Output {
 
 #[test]
 fn every_example_program_completes_wbc_lowering() {
-    let scratch = Scratch::new();
     let examples =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples");
     let mut files: Vec<PathBuf> = fs::read_dir(&examples)
@@ -44,9 +43,11 @@ fn every_example_program_completes_wbc_lowering() {
     assert!(files.len() >= 67, "expected the full example corpus");
     let mut failures = Vec::new();
     for file in files {
+        // The VM package includes a full copy of the CLI. Drop each one
+        // before building the next example, even on a rejected build.
+        let scratch = Scratch::new();
         let name = file.file_name().unwrap().to_string_lossy().to_string();
-        let out = scratch.0.join(format!("out-{}", name.replace('.', "_")));
-        let _ = fs::remove_dir_all(&out);
+        let out = scratch.0.join("out");
         let res = cli(
             &scratch.0,
             &[

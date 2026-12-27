@@ -25,8 +25,12 @@ jobs:
     outputs:
       version: ${{ steps.meta.outputs.version }}
       previous: ${{ steps.meta.outputs.previous }}
+      commit: ${{ steps.meta.outputs.commit }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          persist-credentials: false
       - name: Extract version
         id: meta
         env:
@@ -37,6 +41,7 @@ jobs:
           version="$(cargo metadata --no-deps --format-version 1 \
             | jq -r '.packages[] | select(.name == "wang-cli") | .version')"
           [[ "$TAG" == "v$version" ]] || { echo "::error::tag and workspace version differ"; exit 1; }
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           previous="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
           [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$previous" != "$TAG" ]] || exit 1
           echo "previous=$previous" >> "$GITHUB_OUTPUT"
@@ -45,9 +50,17 @@ jobs:
 
   test:
     name: Release gates
+    needs: version
     runs-on: ubuntu-latest
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_PROFILE_TEST_STRIP: symbols
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.commit }}
+          persist-credentials: false
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
       - name: Cache cargo artifacts
@@ -56,8 +69,8 @@ jobs:
           key: workspace-test
       - name: Ensure C++ compiler
         run: command -v g++ || (sudo apt-get update && sudo apt-get install -y g++)
-      - name: cargo test
-        run: cargo test --workspace
+      - name: Check bundled changelog and WBC example corpus
+        run: cargo test --locked -p wang-cli --test changelog --test wbc_examples_corpus
       - name: cargo build release CLI
         run: cargo build --release -p wang-cli
       - name: Wang conformance tests
@@ -80,7 +93,7 @@ jobs:
 
   build:
     name: Build ${{ matrix.target }}
-    needs: [version, test]
+    needs: version
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -106,6 +119,9 @@ jobs:
             cross: false
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.commit }}
+          persist-credentials: false
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -312,18 +328,31 @@ jobs:
           if-no-files-found: error
 
   editors:
+    needs: version
     uses: ./.github/workflows/editors.yml
     with:
       tag: ${{ github.event.inputs.tag || github.ref_name }}
+      commit: ${{ needs.version.outputs.commit }}
 
   release:
     name: Draft GitHub Release
-    needs: [version, build, editors]
+    needs: [version, test, build, editors]
     permissions:
       contents: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.commit }}
+          persist-credentials: false
+      - name: Ensure the release tag still points to the tested commit
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          current="$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)"
+          test "$(git rev-parse HEAD)" = "$current"
 
       - name: Download all build artifacts
         uses: actions/download-artifact@v4

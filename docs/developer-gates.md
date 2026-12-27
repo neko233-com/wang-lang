@@ -269,6 +269,7 @@ feat(aot): align native codegen output with interpreter
 
 - 打 tag `vX.Y.Z` 触发 `.github/workflows/release.yml`，产物覆盖 Windows / macOS / Linux 三平台。工作流只创建 **draft release**，不会立刻对外可见。
 - 版本号来源：workspace version（`Cargo.toml` 的 `[workspace.package] version`）；tag 必须与该版本一致。
+- 同一提交的工作区全量测试与 Kiri 证据只收集一次。发布工作流复核日志、WBC 示例、AOT、Wasm、站点和安装回退，六目标构建与发布检查并行，全部成功才创建草稿。因构建环境失败需要重试时，可用 `gh workflow run release.yml --ref main -f tag=vX.Y.Z`，所有产物都从该标签解析出的同一提交构建，起草前再核对标签指向。不得移动标签或覆盖已发布资产。
 - 发布节奏必须慢：所有门禁、文档、站点、安装脚本三平台实跑全部完成前，禁止发布 draft。禁止“先发再补”。
 - 发布前 checklist：
   1. `cargo check --workspace` 与 `cargo test --workspace` 通过

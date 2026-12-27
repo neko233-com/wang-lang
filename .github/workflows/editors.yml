@@ -6,6 +6,9 @@ on:
       tag:
         type: string
         required: true
+      commit:
+        type: string
+        required: true
 
 
 permissions:
@@ -21,6 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: ${{ inputs.commit || github.sha }}
           submodules: true
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
