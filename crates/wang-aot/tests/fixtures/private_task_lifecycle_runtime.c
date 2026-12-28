@@ -74,6 +74,18 @@ void wang_println_str(const WangStr *text) {
     wang_probe_original_println_str(text);
     if (matches_text(text, "task-lifecycle-held")) {
         snapshot_tasks("held");
+    } else if (matches_text(text, "task-lifecycle-return")) {
+        /* Physical leases may still be settling. Count the externally
+         * observable records, independent of OS scheduling at this point. */
+        fs_u64 observers = 0;
+        fs_heap_enter();
+        for (const FsTaskRec *t = fs_task_registry; t; t = t->registry_next) {
+            if (!t->observer_dropped) ++observers;
+        }
+        fs_heap_leave();
+        const char *result = observers == 1 ? "task-lifecycle/1 last-alias=1\n"
+                                            : "task-lifecycle/1 unexpected observers\n";
+        fs_write_to(FS_STD_ERROR, result, wang_strlen(result));
     } else if (matches_text(text, "task-scope-held")) {
         scope_probe = 1;
         snapshot_scope("held");

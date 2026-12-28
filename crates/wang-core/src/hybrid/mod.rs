@@ -18,6 +18,7 @@ pub mod execution;
 pub mod image;
 pub mod lower;
 pub mod program;
+mod resource;
 pub mod slab;
 pub mod stackmap;
 mod static_paths;

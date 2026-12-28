@@ -12,6 +12,8 @@ pub(super) enum ContainerKind {
 
 #[derive(Clone, Copy)]
 pub(super) enum Cleanup {
+    /// Last use proved across the full lexical suffix, including all exits.
+    ScopedResource { variable: Variable, dispose: RuntimeId },
     /// An acquired temporary that cannot be reassigned.
     Fixed(Value, i64),
     /// A lexical binding can hold different owners on different exit edges.
@@ -82,6 +84,10 @@ impl AotCompiler<'_> {
     pub(super) fn cleanup(&mut self, builder: &mut FunctionBuilder, state: &FnState, start: usize) {
         for &entry in state.drops[start..].iter().rev() {
             match entry {
+                Cleanup::ScopedResource { variable, dispose } => {
+                    let current = builder.use_var(variable);
+                    self.call_runtime(builder, dispose, &[current]);
+                }
                 Cleanup::Fixed(value, op) => { self.own(builder, op, value, None); }
                 Cleanup::LocalOwner { variable, op } => {
                     let current = builder.use_var(variable);

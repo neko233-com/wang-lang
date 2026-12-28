@@ -1,0 +1,65 @@
+// No worker may lose access merely because a producer's lexical scope ended.
+fn mark(q: Channel<int>) {
+    q.Send(41);
+    q.Close();
+}
+
+fn finish() {}
+
+fn escaped() -> Channel<int> {
+    let original: Channel<int> = Channel.Create(3);
+    let alias = original;
+    alias.Send(37);
+    original.Close();
+    return alias;
+}
+
+fn escapedTask() -> Task {
+    let task = Task.Launch(finish);
+    let alias = task;
+    return alias;
+}
+
+fn main() {
+    let outer = escaped();
+    let observer = escapedTask();
+    for i in 0..1024 {
+        let q: Channel<int> = Channel.Create(4096);
+        Assert(q.TrySend(i));
+        q.Close();
+        Assert(q.IsClosed());
+        Assert(!q.TrySend(88));
+        AssertEq(q.Len(),1);
+        AssertEq(q.ReceiveOr(-1),i);
+        AssertEq(q.ReceiveOr(-1),-1);
+        AssertEq(q.Capacity(),4096);
+        q.Close();
+    }
+    for i in 0..256 {
+        let q: Channel<int> = Channel.Create(4);
+        q.Send(i);
+        if(i%2==0){continue;}
+        AssertEq(q.Receive(),i);
+    }
+    for i in 0..192 {
+        let t=Task.Launch(finish);
+        Assert(t.Join());
+        Assert(t.IsCompleted());
+        Assert(!t.Cancel());
+        Assert(t.Join());
+    }
+    let shared:Channel<int> = Channel.Create(2);
+    let alias = shared;
+    let task=Task.Launch(mark,shared);
+    Assert(task.Join());
+    AssertEq(alias.Receive(),41);
+    Assert(alias.IsClosed());
+    AssertEq(alias.ReceiveOr(101),101);
+    let received = outer.Receive();
+    AssertEq(received,37);
+    Assert(outer.IsClosed());
+    AssertEq(outer.Capacity(),3);
+    Assert(observer.Join());
+    Assert(observer.IsCompleted());
+    Io.Println(received);
+}

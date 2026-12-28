@@ -30,6 +30,11 @@ fn parse_releases(source: &str) -> Result<Vec<Release>, String> {
     let mut releases: Vec<Release> = Vec::new();
     for (number, raw) in source.lines().enumerate() {
         let line = raw.trim_end();
+        // A leading development section has no date and is not a release.
+        // Its entries are ignored until the first dated release below.
+        if releases.is_empty() && line == "## [Unreleased]" {
+            continue;
+        }
         if let Some(rest) = line.strip_prefix("## [") {
             let (head, tail) = rest
                 .split_once(']')
@@ -85,6 +90,17 @@ fn parse_releases(source: &str) -> Result<Vec<Release>, String> {
         return Err("CHANGELOG.md contains no released version heading".into());
     }
     Ok(releases)
+}
+
+#[test]
+fn leading_unreleased_notes_do_not_mask_the_published_changelog() {
+    let releases = parse_releases(
+        "## [Unreleased]\n### Changed\n- draft\n## [1.2.3] - 2026-12-28\n### Release\n- shipped",
+    ).unwrap();
+    assert_eq!(releases.len(), 1);
+    assert_eq!(releases[0].sections[0].items, ["shipped"]);
+    assert!(parse_releases("## [Unreleased]").is_err());
+    assert!(parse_releases("## [1.2.3]").is_err());
 }
 
 fn to_json(release: &Release, current: &str) -> Value {

@@ -178,6 +178,9 @@ static FsOrdinaryReap fs_ordinary_reap_one(fs_dword limit) {
 #if defined(WANG_PRIVATE_ORDINARY_WORKER_RETIRE_PROBE)
         ++fs_ordinary_test_detached_frees;
 #endif
+    } else {
+        t->task.worker_retired = 1;
+        fs_drop_terminal_locked(&t->task);
     }
     --fs_ordinary_debt;
     FsOrdinaryReap out = fs_ordinary_fault ? FS_ORDINARY_REAP_HELD : FS_ORDINARY_REAP_PROGRESS;

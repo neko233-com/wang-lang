@@ -16,6 +16,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 use crate::interp::GameRandom;
+use super::resource::{self, Pin};
 use crate::hybrid::abi::{
     AbiError, AbiScalar, AbiType, FieldHandle, ImageId, MethodHandle, MethodImpl, MethodKey,
     MethodTable, TypeHandle, WY_ABI_VERSION,
@@ -518,6 +519,8 @@ fn scoped_owner(value: &HostValue) -> bool {
 /// 句柄表随注册表存活，热更 reload 不清空，已在册句柄跨代际保持有效。
 #[derive(Debug, Default, Clone)]
 pub struct HostHandleTable {
+    // Stable process handles escaping an exported call belong to this host.
+    process_roots: HashMap<u64, Pin>,
     slots: Vec<HostSlot>,
     free: Vec<u32>,
     live: usize,
@@ -555,9 +558,10 @@ impl HostHandleTable {
 
     fn insert_slot(&mut self, value: HostValue, ty: TypeHandle, pinned: bool) -> u64 {
         self.live += 1;
-        if let Some(index) = self.free.pop() {
+        while let Some(index) = self.free.pop() {
             let slot = &mut self.slots[index as usize];
-            slot.generation = slot.generation.wrapping_add(1).max(1);
+            if slot.generation >= WBC_CHANNEL_HANDLE_TAG - 1 { continue; }
+            slot.generation += 1;
             slot.occupied = true;
             slot.pinned = pinned;
             slot.value = value;
@@ -662,6 +666,7 @@ impl HostHandleTable {
 
     /// 显式释放句柄；返回是否命中在册槽位。
     pub fn remove(&mut self, handle: u64) -> bool {
+        if self.process_roots.remove(&handle).is_some() { return true; }
         let (index, generation) = unpack_handle(handle);
         let Some(slot) = self.slots.get_mut(index as usize) else {
             return false;
@@ -684,7 +689,7 @@ impl HostHandleTable {
     }
 
     pub fn live(&self) -> usize {
-        self.live
+        self.live + self.process_roots.len()
     }
 
     /// 返回当前仍在册的有效句柄（含槽下标与代际）。
@@ -696,6 +701,7 @@ impl HostHandleTable {
                 slot.occupied
                     .then(|| pack_handle(index as u32, slot.generation))
             })
+            .chain(self.process_roots.keys().copied())
             .collect()
     }
 
@@ -985,6 +991,7 @@ fn serialize_wbc_regs(
         }
     }
     Some(WbcResumeFrame {
+        pins: suspend.pins,
         pc: suspend.pc,
         target: suspend.target,
         random: host.random,
@@ -1020,7 +1027,7 @@ enum WbcChannelValue {
     Bool(bool),
     Str(String),
     Bytes(Vec<u8>),
-    Ref(u64),
+    Ref(u64, Option<Pin>),
 }
 
 struct WbcChannelState {
@@ -1072,8 +1079,14 @@ fn wbc_channel_table() -> &'static Mutex<HashMap<u64, Arc<WbcChannel>>> {
     TABLE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn create_wbc_channel(capacity: usize) -> u64 {
-    let id = WBC_CHANNEL_NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+pub(super) fn release_channel(id: u64) {
+    let removed = wbc_channel_table().lock().expect("channel table poisoned").remove(&id);
+    drop(removed);
+}
+
+fn create_wbc_channel(capacity: usize) -> Result<u64,VmError> {
+    let id = resource::next_id(&WBC_CHANNEL_NEXT)
+        .ok_or_else(||VmError::Native("WBC Channel ID space exhausted".into()))?;
     let channel = Arc::new(WbcChannel {
         state: Mutex::new(WbcChannelState {
             capacity,
@@ -1087,7 +1100,7 @@ fn create_wbc_channel(capacity: usize) -> u64 {
         .lock()
         .expect("channel table poisoned")
         .insert(id, channel);
-    WBC_CHANNEL_HANDLE_BASE | id
+    Ok(resource::publish(WBC_CHANNEL_HANDLE_BASE | id))
 }
 
 fn wbc_channel_lookup(value: BcValue) -> Result<Arc<WbcChannel>, VmError> {
@@ -1114,11 +1127,12 @@ fn wbc_channel_send_value(
     let arg = args.get(1).copied().unwrap_or(BcValue::I64(0));
     Ok(match id {
         BUILTIN_CHANNEL_SEND_REF | BUILTIN_CHANNEL_TRY_SEND_REF => match arg {
-            BcValue::Ref(0) => WbcChannelValue::Ref(0),
+            BcValue::Ref(0) => WbcChannelValue::Ref(0,None),
             BcValue::Ref(handle) => {
                 let tag = (handle >> 32) as u32;
                 if tag == 0xFFFF_FFFF || tag == 0xFFFF_FFFE || tag == 0xFFFF_FFFD {
-                    WbcChannelValue::Ref(handle)
+                    let pin=resource::borrow(arg).ok_or_else(||VmError::Native("invalid process handle".into()))?;
+                    WbcChannelValue::Ref(handle,Some(pin))
                 } else {
                     match handles.resolve(handle) {
                         Some(HostValue::Str(text)) => WbcChannelValue::Str(text.to_string()),
@@ -1127,7 +1141,7 @@ fn wbc_channel_send_value(
                         Some(HostValue::UInt(value)) => WbcChannelValue::UInt(*value),
                         Some(HostValue::Float(value)) => WbcChannelValue::F64(*value),
                         Some(HostValue::Bool(value)) => WbcChannelValue::Bool(*value),
-                        Some(_) => WbcChannelValue::Ref(handle),
+                        Some(_) => WbcChannelValue::Ref(handle,None),
                         None => return Err(VmError::Native("invalid channel ref".into())),
                     }
                 }
@@ -1271,7 +1285,13 @@ fn wbc_channel_to_bc(
 ) -> Result<BcValue, VmError> {
     Ok(match id {
         BUILTIN_CHANNEL_RECEIVE_REF | BUILTIN_CHANNEL_RECEIVE_OR_REF => match value {
-            WbcChannelValue::Ref(handle) => BcValue::Ref(handle),
+            WbcChannelValue::Ref(handle, pin) => {
+                if let Some(pin)=pin {
+                    if handles.owner_depth==0 { handles.process_roots.insert(handle,pin); }
+                    else { resource::handoff(Some(pin)); }
+                }
+                BcValue::Ref(handle)
+            },
             WbcChannelValue::Str(text) => BcValue::Ref(handles.insert(HostValue::str(text), TypeHandle(0))),
             WbcChannelValue::Bytes(bytes) => BcValue::Ref(handles.insert(HostValue::bytes(bytes), TypeHandle(0))),
             WbcChannelValue::I32(v) => BcValue::Ref(handles.insert(HostValue::Int(i64::from(v)), TypeHandle(0))),
@@ -2215,6 +2235,7 @@ fn default_global_value(ty: RegType) -> BcValue {
 /// 每个已加载代库的全局变量槽位状态。
 #[derive(Debug, Clone)]
 pub(crate) struct GlobalStorage {
+    process_pins: HashMap<usize, Pin>,
     slots: Vec<BcValue>,
     kinds: Vec<RegType>,
 }
@@ -2222,6 +2243,7 @@ pub(crate) struct GlobalStorage {
 impl GlobalStorage {
     pub(crate) fn from_entries(entries: &[GlobalEntry]) -> Self {
         let mut storage = Self {
+            process_pins: HashMap::new(),
             slots: Vec::with_capacity(entries.len()),
             kinds: Vec::with_capacity(entries.len()),
         };
@@ -2267,6 +2289,8 @@ impl GlobalStorage {
                 found,
             });
         }
+        if let Some(pin)=resource::borrow(value) { self.process_pins.insert(index,pin); }
+        else { self.process_pins.remove(&index); }
         self.slots[index] = value;
         Ok(())
     }
@@ -2334,7 +2358,7 @@ impl GlobalStorage {
                 } else {
                     value
                 };
-                self.slots[new_slot] = migrated_value;
+                self.set(new.slot, migrated_value).map_err(VmModuleError::Run)?;
             }
         }
         Ok(())
@@ -3136,6 +3160,13 @@ impl VmHost for HybridHost<'_> {
         };
         let depth = self.handles.owner_depth;
         self.handles.owner_depth -= 1;
+        if depth == 1 && !crate::hybrid::bytecode::in_task() {
+            if let Some(handle)=escape {
+                if let Some(pin)=resource::claim(BcValue::Ref(handle)){
+                    self.handles.process_roots.insert(handle,pin);
+                }
+            }
+        }
         if self.handles.owner_frames.last().is_none_or(|f| f.depth != depth) {
             return;
         }
@@ -3257,7 +3288,7 @@ impl VmHost for HybridHost<'_> {
             let resume_method_codes = method_codes.clone();
             Some(Arc::new(move |frame| {
             use crate::hybrid::bytecode::WbcFrameValue;
-            let crate::hybrid::bytecode::WbcResumeFrame { pc, regs, shared, random, owners, .. } = frame;
+            let crate::hybrid::bytecode::WbcResumeFrame { pc, regs, shared, random, owners, pins: _pins, .. } = frame;
             let mut handles = HostHandleTable::default();
             let mut shared_handles = Vec::with_capacity(shared.len());
             for value in shared {
@@ -3309,7 +3340,7 @@ impl VmHost for HybridHost<'_> {
         } else {
             None
         };
-        Some(crate::hybrid::bytecode::spawn_wbc_task_with(
+        crate::hybrid::bytecode::spawn_wbc_task_with(
             method,
             args,
             token,
@@ -3359,7 +3390,7 @@ impl VmHost for HybridHost<'_> {
             resumer,
             resumable,
             Some(drop_inputs),
-        ))
+        )
     }
 
     fn resolve_virtual(
@@ -4165,7 +4196,12 @@ impl VmHost for HybridHost<'_> {
                         } else {
                             int_arg(0)?.max(1)
                         };
-                        let handle = create_wbc_channel(capacity as usize);
+                        let handle = create_wbc_channel(capacity as usize)?;
+                        if handles.owner_depth==0 {
+                            if let Some(pin)=resource::claim(BcValue::Ref(handle)){
+                                handles.process_roots.insert(handle,pin);
+                            }
+                        }
                         Ok(BcValue::Ref(handle))
                     }
                     id if (BUILTIN_CHANNEL_SEND_REF..=BUILTIN_CHANNEL_TRY_SEND_BOOL).contains(&id)
@@ -7007,7 +7043,13 @@ impl VmHost for HybridHost<'_> {
         let storage = globals.lock().map_err(|_| {
             VmError::Native("hybrid host: global storage lock poisoned".into())
         })?;
-        storage.get(slot, expected)
+        let value = storage.get(slot, expected)?;
+        if let Some(pin)=resource::borrow(value){
+            if self.handles.owner_depth==0 {
+                if let BcValue::Ref(raw)=value { self.handles.process_roots.insert(raw,pin); }
+            } else { resource::handoff(Some(pin)); }
+        }
+        Ok(value)
     }
 
     fn set_global(&mut self, slot: u32, value: BcValue) -> Result<(), VmError> {
@@ -7929,6 +7971,7 @@ pub fn add(a: int, b: int) -> int { return a + b; }\nfn main() { let _x = add(1,
             BcValue::I32(11)
         );
         let frame = serialize_wbc_regs(&mut worker, crate::hybrid::bytecode::WbcSuspend {
+            pins: vec![],
             pc: 1,
             target: 2,
             regs: vec![],
@@ -8228,6 +8271,7 @@ pub fn read() -> int { return active.Get(); }
         let handle = host.handles.insert(HostValue::Arc(value.clone()), TypeHandle(0));
         let bound = host.call_builtin(BUILTIN_OWNER_BIND, &[BcValue::Ref(handle)]).unwrap();
         let frame = serialize_wbc_regs(&mut host, crate::hybrid::bytecode::WbcSuspend {
+            pins: vec![],
             pc: 2,
             target: 3,
             regs: vec![bound, bound],

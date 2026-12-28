@@ -66,6 +66,7 @@ mod contract_reject_tests;
 mod fallible_inline_result_tests;
 mod logging;
 mod ordinary_task;
+mod scoped_resource;
 mod ordinary_control;
 mod thread_yield;
 mod ordered;
@@ -616,6 +617,10 @@ struct Runtime {
     print_bool: RuntimeId,
     println_bool: RuntimeId,
     channel_create: RuntimeId,
+    channel_local_drop: RuntimeId,
+    channel_domain_drop: RuntimeId,
+    task_local_drop: RuntimeId,
+    task_domain_drop: RuntimeId,
     channel_send: RuntimeId,
     channel_try_send: RuntimeId,
     channel_receive: RuntimeId,
@@ -865,6 +870,10 @@ impl Runtime {
             print_bool: declare("wang_print_bool", &[types::I64], &[])?,
             println_bool: declare("wang_println_bool", &[types::I64], &[])?,
             channel_create: declare("wang_channel_create", &[types::I64], &[types::I64])?,
+            channel_local_drop: declare("wang_channel_local_drop", &[types::I64], &[])?,
+            channel_domain_drop: declare("wang_channel_domain_drop", &[], &[])?,
+            task_local_drop: declare("wang_task_local_drop", &[types::I64], &[])?,
+            task_domain_drop: declare("wang_task_domain_drop", &[], &[])?,
             channel_send: declare(
                 "wang_channel_send",
                 &[types::I64, types::I64],
@@ -2353,6 +2362,7 @@ impl<'a> AotCompiler<'a> {
             // Typed observe already retired the only permitted physical worker.
             if self.typed_plan.is_none() { self.drain_workers(&mut builder); }
             self.release_globals(&mut builder)?;
+            self.retire_resource_domains(&mut builder);
             builder.ins().return_(&[code]);
             builder.seal_all_blocks();
             builder.finalize(self.module.target_config());
@@ -2416,6 +2426,7 @@ impl<'a> AotCompiler<'a> {
                 self.drain_workers(&mut builder);
                 acc = builder.ins().bor(acc, status);
             }
+            self.retire_resource_domains(&mut builder);
             builder.ins().return_(&[acc]);
             builder.seal_all_blocks();
             builder.finalize(self.module.target_config());
@@ -2491,12 +2502,13 @@ impl<'a> AotCompiler<'a> {
     ) -> Result<(), String> {
         let start = state.drops.len();
         let prior_loans = state.packed_loans;
-        for instruction in block.executable_prefix() {
+        for (position, instruction) in block.executable_prefix().iter().enumerate() {
             if is_terminated(builder) {
                 break;
             }
             state.temps.clear();
             self.compile_stmt(builder, state, &instruction.op)?;
+            self.track_scoped_resource(state, block, position);
         }
         if !is_terminated(builder) { self.cleanup(builder, state, start); }
         state.drops.truncate(start);
@@ -3588,6 +3600,9 @@ impl<'a> AotCompiler<'a> {
             Statement::Evaluate(expr) => {
                 self.mark_escape_expr(state, expr);
                 let value = self.expr(builder, state, expr)?;
+                if let Some(dispose) = self.local_disposer(expr) {
+                    self.call_runtime(builder, dispose, &[value]);
+                }
                 self.release_scalar_text_input(builder, state, expr, value)?;
                 let ty = self.expr_type(expr.id)?;
                 if let Some(op) = drop_op(&ty) {
@@ -10344,7 +10359,16 @@ fn jump_if_open(builder: &mut FunctionBuilder, target: Block) {
 
 fn plain(path: &Path) -> String {
     let text = path.to_string_lossy();
-    text.strip_prefix("\\\\?\\").unwrap_or(&text).to_string()
+    // cmd /C treats the first forward slash in a relative batch filename
+    // as the start of an option ("target/..." becomes the command "target").
+    text.strip_prefix("\\\\?\\").unwrap_or(&text).replace('/', "\\")
+}
+
+#[cfg(test)]
+#[test]
+fn hosted_msvc_batch_filenames_use_command_separators() {
+    assert_eq!(plain(Path::new("target/sub dir/link.bat")), r"target\sub dir\link.bat");
+    assert_eq!(plain(Path::new(r"\\?\D:\tmp/out.obj")), r"D:\tmp\out.obj");
 }
 
 fn spawn_error(
@@ -10526,6 +10550,42 @@ mod tests {
             &[("main.wang".into(), source.into())],
         ).unwrap();
         Build::from_checked(program, PathBuf::new(), "registers", "0.1.0")
+    }
+
+    #[test]
+    fn lexical_resource_cleanup_is_only_emitted_for_proved_local_observers() {
+        use cranelift_object::object::{Object, ObjectSymbol};
+        let imports = |source: &str| {
+            let build = in_memory_build(source);
+            let compiler = AotCompiler::new(&build, false, None, Vec::new(), false).unwrap();
+            let (bytes, _, _) = compiler.compile().unwrap();
+            object::File::parse(bytes.as_slice()).unwrap().symbols()
+                .filter(|s| s.is_undefined())
+                .filter_map(|s| s.name().ok().map(str::to_owned))
+                .collect::<BTreeSet<_>>()
+        };
+        let local = imports(include_str!("../tests/fixtures/ScopedChannelTask.wang"));
+        for symbol in ["wang_channel_local_drop", "wang_task_local_drop",
+                       "wang_channel_domain_drop", "wang_task_domain_drop"] {
+            assert!(local.contains(symbol), "missing {symbol}");
+        }
+        let escape = imports(r#"
+            fn work() {}
+            fn give() -> Task { let t = Task.Launch(work); return t; }
+            fn pair() -> Channel<int> {
+                let a: Channel<int> = Channel.Create(2);
+                let b = a;
+                if (true) { return b; }
+                return a;
+            }
+            fn main() { let t = give(); let x = pair(); x.Close(); Assert(t.Join()); }
+        "#);
+        assert!(!escape.contains("wang_task_local_drop"));
+        assert!(!escape.contains("wang_channel_local_drop"));
+        assert!(escape.contains("wang_task_domain_drop"));
+        assert!(escape.contains("wang_channel_domain_drop"));
+        let unused = imports("fn main() {}");
+        assert!(!unused.iter().any(|symbol| symbol.ends_with("_domain_drop")));
     }
 
     #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]

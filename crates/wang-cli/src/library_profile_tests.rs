@@ -247,7 +247,8 @@ fn no_pair_staging(fixture: &Fixture) {
 fn library_pair_locked_report_preserves_sidecar_until_retry() {
     use std::os::windows::fs::OpenOptionsExt;
     for direct in [true, false] {
-        let fixture = Fixture::new("fn main() { let value = 11; }", "");
+        // Change exported bytecode, not a dead local in an AOT-only main.
+        let fixture = Fixture::new("pub fn value() -> int64 { return 11; }", "");
         let manifest = fixture.archive().with_extension("pack.json");
         publish_pair(&fixture, direct).unwrap();
         let before = checked_outputs(&fixture, &["main.wang"]);
@@ -256,7 +257,7 @@ fn library_pair_locked_report_preserves_sidecar_until_retry() {
             "[package]\nname='proof_b'\nentry='main.wang'\n",
         )
         .unwrap();
-        fs::write(fixture.0.join("main.wang"), "fn main() { let value = 22; }").unwrap();
+        fs::write(fixture.0.join("main.wang"), "pub fn value() -> int64 { return 22; }").unwrap();
 
         let reader = fs::File::options()
             .read(true)
@@ -327,7 +328,7 @@ fn library_pair_replaces_the_sidecar_without_mutating_a_hard_linked_sibling() {
     let manifest = fixture.archive().with_extension("pack.json");
     let sibling = fixture.0.join("also.json");
     fs::hard_link(&manifest, &sibling).unwrap();
-    fs::write(fixture.0.join("main.wang"), "fn main() { let value = 2; }").unwrap();
+    fs::write(fixture.0.join("main.wang"), "pub fn value() -> int64 { return 2; }").unwrap();
     publish_pair(&fixture, false).unwrap();
     assert_eq!(fs::read(&sibling).unwrap(), before.1);
     let after = checked_outputs(&fixture, &["main.wang"]);

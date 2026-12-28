@@ -10,7 +10,17 @@
 - 发布版本号只允许补丁小版本（`1.0.x`）自动推进；中版本与大版本必须用户事先确认。标签必须与 `Cargo.toml` 版本、`CHANGELOG.md` 当前节、Release 资产一致。
 - 历史边界：`v0.1.0..v1.0.0` 的 3723 个提交与 456 份 OpenSpec 验证/验证记录作为 1.0 基座归档在 Git 与 [EVIDENCE.md](../EVIDENCE.md) / `openspec/changes/*`；从 `1.0.0` 起的每次发布和每个可观察改动逐项登记在本文件。所有提交的权威完整列表始终是 `git log`（可用 `git log --reverse v1.0.0..` 导出）。
 
-## 2026-12-28 · 源码 VM 无环句柄退役与按需补偿（主线候选，未发布）
+## 2026-12-28 · 1.0.8 运行时与本地工作流检查
+
+- 在 `3ebf5b0e` 上复现 Win64 私有调度器的旧 `await` 夹具失败。改用检查后的 `TaskOutcome<int32>`，仅 Ready 载荷可以驱动加法。取消、失败、拒绝或过期执行计划不能运行后缀。`cargo test --locked -j 2 -p wang-core --lib linked_checked_int32_releases_one_worker_and_drains_once` 由失败转为 1 通过，0 失败、0 跳过。
+- WBC 进程句柄从注册表永久持有改为跟随寄存器、任务、消息和宿主。Windows x64 的 `hybrid::` 190 通过，0 失败、0 跳过。另用 8 线程重复 35 轮，每轮 12 通过。命令和边界见 [WBC 所有权](wbc-handle-lifetime.md)。宿主应使用 `release_handle`，裸数字不能保持资源存活。强引用环需要应用显式解除。
+- 原生局部 Channel 和 Task 只在检查后的使用方式可证安全时提前释放，传参、捕获或逃逸的句柄保留至运行域结束。关闭后仍可接收排队值。Windows x64 复核命令为 `pwsh -NoProfile -File scripts/verify-windows-private-task-lifecycle.ps1`。原生 1024 轮测试的分配峰值由 33,838,224 B 降到 33,496 B。退出时计量 128 B，与仅执行相同打印的对照一致。该数据限此工作负载。多级父任务可能延后到域结束才清理，独立定时器与可恢复任务继续使用各自的生命周期。未改变 WBC 格式和 C ABI。
+- CLI 新增 [离线工作流检查与显式 Kiri 验证](local-ci.md)。旧版拒绝 `actions`。用 `cargo test --locked -p wang-cli --bin wang actions::` 覆盖正常依赖、错误步骤、重复 ID、缺少依赖和环。四个本仓工作流均通过静态检查，发布验收以实际工作流和下载记录为准。另修复开头存在未发布段时四个 changelog 集成用例共同失败的问题，保留无日期版本拒绝。
+- Windows x64 的内置库全量回归用 `wang test crates/wang-core/stdlib/tests --strict -q -j 4` 和同命令追加 `--native`，各 4327 通过，无失败或跳过。设置 `WANG_WBC_STDLIB_FULL=1` 执行 `cargo test --locked -j 2 -p wang-core --test wbc_builtin_suites -- --nocapture`，34 包 350 项与补充 3971 项通过，两个裸指针测试套件按契约拒绝。
+
+- Windows hosted MSVC 的批处理路径统一使用反斜杠，避免相对输出目录的正斜杠被 cmd 解析为选项。回归对应 hosted_msvc_batch_filenames_use_command_separators。另将两个 Windows 文件替换夹具改成实际改变 WBC 导出的函数，继续断言锁定报告、硬链接和重试写入前后的内容。
+
+## 2026-12-28 · 源码 VM 无环句柄退役与按需补偿
 
 - 旧行为：Task 和 Channel 注册表长期强持有历史槽，阻塞时每次新增线程。新行为：对象和跨 worker 载荷携带同一观察权。通道无引用时摘除，任务还须完成终态发布。阻塞补偿同时要求全部 worker 正在受支持的等待中、队列有待运行项。已有补偿线程复用到执行器退出。
 - 兼容：Wang 调用不变。Rust 内层 `Value::Obj` 载体改为含独立观察权的 `ObjectCell`，仍可借用和检查字段。宿主使用 `Value::obj` 构造普通对象，不用数值 ID 重新构造资源。强引用闭环仍须主动断开。未更改原生、WBC、嵌入 ABI。

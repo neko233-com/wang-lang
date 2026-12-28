@@ -4,7 +4,15 @@
 
 机器读取请使用 `wang changelog --json`（`wang-changelog/1`）。破坏性变化会明确标注迁移方式；未完成的计划项不会写成已发布能力。
 
-## [Unreleased]
+## [1.0.8] - 2026-12-28
+
+### Release
+- 新增 `wang actions check --json` 离线检查 GitHub Actions 工作流，`wang actions kiri` 显式调用受信仓库的 Linux 验证脚本。详见[本地验证](docs/local-ci.md)。
+
+### Fixed
+- Windows hosted 构建接受使用正斜杠的相对输出目录。
+- `wang changelog` 忽略开头尚未发布的变更段，继续检查已发布版本的日期与分节。
+- WBC 跟踪寄存器、队列与宿主持有的资源。原生后端在可证明安全的局部作用域退出时回收通道与任务存储，保留尚在使用的别名。未改变 WBC 格式和嵌入 ABI。
 
 - 源码 VM 及时回收无环 Channel 和已终止 Task 的无主注册记录，跨线程捕获与排队别名保持有效。工作池按当前阻塞与排队需要补偿线程，避免反复等待累积线程。参见 [生命周期](docs/stdlib.md#源码-vm-的通道与任务句柄生命周期)。
 

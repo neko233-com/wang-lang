@@ -109,7 +109,7 @@ try {
         throw 'The observed PE must use the same generated Wang COFF as the default PE.'
     }
     $probe = Invoke-ProbeProcess (Join-Path $base 'private_task_lifecycle.exe') @() 15
-    $metrics = "task-lifecycle/1 held pending=1 running=1 terminal=0${nl}task-lifecycle/1 drained pending=0 running=0 terminal=129${nl}"
+    $metrics = "task-lifecycle/1 held pending=1 running=1 terminal=0${nl}task-lifecycle/1 last-alias=1${nl}task-lifecycle/1 drained pending=0 running=0 terminal=0${nl}"
     if ($ScopeEdges) {
         $metrics = "task-scope/1 held live=2 terminal=0${nl}task-scope/1 leaf-finished live=1 terminal=0${nl}${diagnostic}task-scope/1 drained live=0 terminal=0${nl}"
     }
@@ -117,6 +117,42 @@ try {
         throw "Invalid observed PE stdout or private metrics: $($probe.Out)$($probe.Err)"
     }
     if ((Get-FileHash -LiteralPath $runtime).Hash -cne $runtimeHash) { throw 'The ordinary COFF changed.' }
+    if (!$ScopeEdges) {
+        $stress = Join-Path $base 'scoped.wang'
+        [IO.File]::Copy((Join-Path $root 'crates/wang-aot/tests/fixtures/ScopedChannelTask.wang'), $stress, $false)
+        $sourceRun = Invoke-ProbeProcess $wang @('run', $stress) 30
+        $release = Join-Path $base 'scoped'
+        $null = Invoke-ProbeProcess $wang @('build', $stress, '--no-plugins', '-o', $release) 45
+        $observed = Invoke-ProbeProcess (Join-Path $release 'scoped.exe') @() 30 @{ WANG_AOT_MEMSTATS='1' }
+        # Numeric Io.Println itself keeps its formatting pair. Charge it
+        # separately instead of treating its allocations as task/channel debt.
+        $controlSource = Join-Path $base 'formatting.wang'
+        [IO.File]::Copy((Join-Path $root 'crates/wang-aot/tests/fixtures/ScopedChannelTaskOutput.wang'), $controlSource, $false)
+        $controlDir = Join-Path $base 'formatting'
+        $null = Invoke-ProbeProcess $wang @('build', $controlSource, '--no-plugins', '-o', $controlDir) 45
+        $control = Invoke-ProbeProcess (Join-Path $controlDir 'formatting.exe') @() 30 @{ WANG_AOT_MEMSTATS='1' }
+        $counter = '\Awang-memstats alloc_n=(\d+) alloc_bytes=(\d+) free_n=(\d+) free_bytes=(\d+) cur_bytes=(\d+) peak_bytes=(\d+)\r?\n\z'
+        if ($control.Out -cne $sourceRun.Out -or $control.Err -cnotmatch $counter) { throw 'Missing output control.' }
+        $baseCount = [long]$Matches[1] - [long]$Matches[3]
+        $baseBytes = [long]$Matches[2] - [long]$Matches[4]
+        if ($baseBytes -ne [long]$Matches[5] -or $baseBytes -gt 4096) { throw 'Unbounded output control.' }
+        if ($sourceRun.Out -cne "37${nl}" -or $sourceRun.Err -or
+            $observed.Out -cne $sourceRun.Out -or $observed.Err -cnotmatch $counter -or
+            ([long]$Matches[1] - [long]$Matches[3]) -ne $baseCount -or
+            ([long]$Matches[2] - [long]$Matches[4]) -ne $baseBytes -or
+            [long]$Matches[5] -ne $baseBytes -or [long]$Matches[6] -gt 1048576) {
+            throw "Unbounded local handles or divergent native result: $($observed.Out)$($observed.Err)"
+        }
+        $hostProbe = Join-Path $base 'hosted-retirement.exe'
+        $hostObject = Join-Path $base 'hosted-retirement.obj'
+        $hostSource = Join-Path $root 'crates/wang-aot/tests/fixtures/hosted_channel_task_retire.c'
+        $null = Invoke-ProbeProcess (Get-Command cl.exe).Source @('/nologo','/O2','/Gy','/Gw','/std:c11',
+            '/TC',$hostSource,"/Fo$hostObject","/Fe$hostProbe",'/link','/OPT:REF','Ws2_32.lib') 45
+        $hostResult = Invoke-ProbeProcess $hostProbe @() 45
+        if ($hostResult.Out.Trim() -cne 'hosted-channel-task-retire-ok' -or $hostResult.Err) {
+            throw 'Hosted queue and task observer retirement failed.'
+        }
+    }
     "Ordinary source VM and default PE: identical stdout and successful exit. Private VM and PE snapshots:"
     $metrics.TrimEnd()
     "Same generated Wang object SHA-256: $codeHash"

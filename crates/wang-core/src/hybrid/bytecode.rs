@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 use crate::hybrid::abi::{FieldHandle, MethodHandle, TypeHandle};
+use super::resource::{self, Pin};
 use crate::types::{InlineSum, InlineVariant, SumPayload, SumWidth};
 
 pub const MAX_REGS: usize = 256;
@@ -1614,6 +1615,7 @@ pub(crate) struct WbcSuspend {
     pub(crate) pc: usize,
     pub(crate) target: u64,
     pub(crate) regs: Vec<Value>,
+    pub(super) pins: Vec<Pin>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -2931,6 +2933,7 @@ pub fn run_with_methods(
     ctx: &VerifyContext,
     method_codes: &HashMap<MethodHandle, u32>,
 ) -> Result<Value, VmError> {
+    let _transfer = resource::TransferScope::enter();
     verify_unit(&unit.methods, ctx)?;
     let method = unit.methods.get(entry).ok_or(VmError::EntryOutOfRange(entry))?;
     if args.len() != method.sig.params.len() {
@@ -2975,13 +2978,17 @@ fn dispatch_thrown(
     regs: &mut [Value],
     next_pc: &mut usize,
     pending: &mut Option<PendingUnwind>,
+    pins: &mut resource::Registers,
 ) -> bool {
+    pins.exception = resource::claim(thrown);
     if let Some(handler) = find_exception_handler(mc, pc, &thrown, host) {
         if handler.cleanup_pc != u32::MAX {
             *pending = Some(PendingUnwind::Catch(handler, thrown));
             *next_pc = handler.cleanup_pc as usize;
         } else {
             regs[handler.exception_reg as usize] = thrown;
+            pins.write(handler.exception_reg as usize, thrown);
+            pins.exception = None;
             *next_pc = handler.handler_pc as usize;
         }
         return true;
@@ -3074,6 +3081,7 @@ pub(crate) enum WbcFrameValue {
 
 #[derive(Clone, Debug)]
 pub(crate) struct WbcResumeFrame {
+    pub(super) pins: Vec<Pin>,
     pub(crate) pc: usize,
     pub(crate) target: u64,
     pub(crate) random: crate::interp::GameRandom,
@@ -3103,6 +3111,9 @@ enum WbcTaskState {
 }
 
 struct WbcTask {
+    retire_on_terminal: bool,
+    captures: Vec<Pin>,
+    result_pin: Option<Pin>,
     method: u64,
     args: Vec<Value>,
     token: Option<u64>,
@@ -3186,6 +3197,49 @@ fn wbc_cancel_table() -> &'static Mutex<HashMap<u64, bool>> {
     TABLE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+pub(super) fn release_token(id: u64) {
+    wbc_cancel_table().lock().expect("cancel table poisoned").remove(&id);
+}
+
+pub(super) fn in_task() -> bool { wbc_current_task_id().is_some() }
+
+fn argument_pins(args: &[Value], token: Option<u64>) -> Vec<Pin> {
+    args.iter().copied().chain(token.map(Value::Ref)).filter_map(resource::borrow).collect()
+}
+
+// Dropping suspended frames or task captures can release another Task under
+// the task table lock. Transfer only those exact IDs to the resume service.
+static RETIRING: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+
+pub(super) fn release_task(id: u64) {
+    if let Ok(mut table) = wbc_task_table().try_lock() {
+        retire_task(&mut table, id);
+    } else {
+        RETIRING.lock().unwrap().push(id);
+        ensure_wbc_resume_scheduler();
+        wbc_task_condvar().notify_all();
+    }
+}
+
+fn retire_task(table: &mut HashMap<u64, WbcTask>, id: u64) {
+    let Some(task) = table.get_mut(&id) else { return };
+    if task.state != WbcTaskState::Pending {
+        table.remove(&id);
+        return;
+    }
+    task.retire_on_terminal = true;
+    if task.deadline_at.is_some() {
+        ensure_wbc_resume_scheduler();
+    } else if !task.started && !task.spawned && !task.body_done {
+        // The last observer of a lazy, never-started fallback has gone.
+        // Settle the parent obligation as the ordinary drain would.
+        task.body_done = true;
+        task.body_error = true;
+        finalize_wbc_tasks(table, id);
+        wbc_task_condvar().notify_all();
+    }
+}
+
 fn wbc_attach_parent(table: &mut HashMap<u64, WbcTask>, current: Option<u64>) -> Option<u64> {
     let parent = current.filter(|id| table.contains_key(id));
     if let Some(parent_id) = parent {
@@ -3223,6 +3277,9 @@ fn finalize_wbc_tasks(table: &mut HashMap<u64, WbcTask>, start: u64) {
             task.suspended = None;
             task.resuming = false;
             task.drop_inputs = None;
+            task.args.clear();
+            task.captures.clear();
+            task.token = None;
             match outcome {
                 WbcTaskState::Completed => {
                     task.thrown = None;
@@ -3230,17 +3287,20 @@ fn finalize_wbc_tasks(table: &mut HashMap<u64, WbcTask>, start: u64) {
                 WbcTaskState::Failed => {
                     task.result = None;
                     if task.thrown.is_none() {
+                        task.result_pin = None;
                         task.thrown = Some(Value::I64(0));
                     }
                 }
                 WbcTaskState::Cancelled => {
                     task.result = None;
                     task.thrown = None;
+                    task.result_pin = None;
                 }
                 WbcTaskState::Pending => unreachable!(),
             }
-            task.parent
+            task.parent.take()
         };
+        if table[&id].retire_on_terminal { table.remove(&id); }
         if let Some(parent_id) = parent {
             if let Some(parent) = table.get_mut(&parent_id) {
                 parent.children = parent.children.saturating_sub(1);
@@ -3295,6 +3355,10 @@ fn store_wbc_task_body(
     }
     let Some(task) = table.get_mut(&id) else { return };
     task.body_done = true;
+    task.result_pin = match &outcome {
+        Ok(value) | Err(VmError::Thrown(value)) => resource::claim(*value),
+        _ => None,
+    };
     match outcome {
         Ok(value) => {
             task.body_error = false;
@@ -3325,8 +3389,8 @@ fn create_wbc_task(
     args: Vec<Value>,
     token: Option<u64>,
     resumable: bool,
-) -> u64 {
-    let id = WBC_TASK_NEXT.fetch_add(1, Ordering::Relaxed);
+) -> Result<u64, VmError> {
+    let id = next_task_id()?;
     let handle = WBC_TASK_HANDLE_BASE | id;
     let current = wbc_current_task_id();
     let mut table = wbc_task_table().lock().expect("task table poisoned");
@@ -3335,6 +3399,9 @@ fn create_wbc_task(
         table.insert(
             id,
             WbcTask {
+                retire_on_terminal: false,
+                captures: Vec::new(),
+                result_pin: None,
                 method: function,
                 args: Vec::new(),
                 token: None,
@@ -3361,11 +3428,14 @@ fn create_wbc_task(
             },
         );
         finalize_wbc_tasks(&mut table, id);
-        return handle;
+        return Ok(resource::publish(handle));
     }
     table.insert(
         id,
         WbcTask {
+            retire_on_terminal: false,
+            captures: argument_pins(&args, token),
+            result_pin: None,
             method: function,
             args,
             token,
@@ -3391,7 +3461,11 @@ fn create_wbc_task(
             drop_inputs: None,
         },
     );
-    handle
+    Ok(resource::publish(handle))
+}
+
+fn next_task_id()->Result<u64,VmError>{
+    resource::next_id(&WBC_TASK_NEXT).ok_or_else(|| VmError::Native("WBC Task/token ID space exhausted".into()))
 }
 
 pub(crate) fn spawn_wbc_task_with<F>(
@@ -3402,11 +3476,11 @@ pub(crate) fn spawn_wbc_task_with<F>(
     resumer: Option<WbcResumer>,
     resumable: bool,
     drop_inputs: Option<Box<dyn FnOnce() -> bool + Send>>,
-) -> u64
+) -> Option<u64>
 where
     F: FnOnce() -> WbcStepOutcome + Send + 'static,
 {
-    let id = WBC_TASK_NEXT.fetch_add(1, Ordering::Relaxed);
+    let id = resource::next_id(&WBC_TASK_NEXT)?;
     let handle = WBC_TASK_HANDLE_BASE | id;
     let current = wbc_current_task_id();
     {
@@ -3416,6 +3490,9 @@ where
             table.insert(
                 id,
                 WbcTask {
+                    retire_on_terminal: false,
+                    captures: Vec::new(),
+                    result_pin: None,
                     method,
                     args: Vec::new(),
                     token: None,
@@ -3444,11 +3521,14 @@ where
             finalize_wbc_tasks(&mut table, id);
             // Dropping `runner` here releases every captured argument before
             // returning the already-failed handle.
-            return handle;
+            return Some(resource::publish(handle));
         }
         table.insert(
             id,
             WbcTask {
+                retire_on_terminal: false,
+                captures: argument_pins(&args, token),
+                result_pin: None,
                 method,
                 args,
                 token,
@@ -3475,12 +3555,12 @@ where
             },
         );
     }
-    ensure_wbc_resume_scheduler();
     let spawned = std::thread::Builder::new()
         .name(format!("wang-wbc-task-{id}"))
         .spawn(move || {
+            let _transfer = resource::TransferScope::enter();
             WBC_CURRENT_TASK.with(|slot| slot.set(Some(id)));
-            let outcome = runner();
+            let outcome = run_task_step(runner);
             let mut table = wbc_task_table().lock().expect("task table poisoned");
             match outcome {
                 WbcStepOutcome::Done(result) => store_wbc_task_body(&mut table, id, result),
@@ -3488,6 +3568,7 @@ where
                     if let Some(task) = table.get_mut(&id) {
                         task.suspended = Some(frame);
                         task.resuming = false;
+                        ensure_wbc_resume_scheduler();
                     }
                 }
             }
@@ -3506,7 +3587,7 @@ where
         drop(table);
         wbc_task_condvar().notify_all();
     }
-    handle
+    Some(resource::publish(handle))
 }
 
 fn is_suspendable_await(builtin: u32) -> bool {
@@ -3585,23 +3666,38 @@ fn wbc_task_cycle(target: u64) -> bool {
     wbc_task_is_ancestor(&table, target, current)
 }
 
-static WBC_RESUME_SCHEDULER: OnceLock<()> = OnceLock::new();
-
-fn ensure_wbc_resume_scheduler() {
-    let _ = WBC_RESUME_SCHEDULER.get_or_init(|| {
-        let _ = std::thread::Builder::new()
-            .name("wang-wbc-resumer".into())
-            .spawn(|| loop {
-                wbc_resume_tick();
-            });
-    });
+fn run_task_step(f: impl FnOnce() -> WbcStepOutcome) -> WbcStepOutcome {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| {
+        WbcStepOutcome::Done(Err(VmError::Native("WBC worker panicked".into())))
+    })
 }
 
-fn wbc_resume_tick() {
+static WBC_RESUME_SCHEDULER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn ensure_wbc_resume_scheduler() {
+    if WBC_RESUME_SCHEDULER.swap(true, Ordering::AcqRel) { return; }
+    if std::thread::Builder::new().name("wang-wbc-resumer".into()).spawn(|| {
+        while wbc_resume_tick() {}
+    }).is_err() {
+        WBC_RESUME_SCHEDULER.store(false, Ordering::Release);
+    }
+}
+
+fn needs_resumer(task:&WbcTask)->bool {
+    task.suspended.is_some() || task.resuming || (task.deadline_at.is_some() && task.retire_on_terminal)
+}
+
+fn wbc_resume_tick() -> bool {
     let mut jobs = Vec::new();
-    let mut has_suspended = false;
+    let has_suspended;
     {
         let mut table = wbc_task_table().lock().expect("task table poisoned");
+        let retired = std::mem::take(&mut *RETIRING.lock().unwrap());
+        for id in retired { retire_task(&mut table,id); }
+        let deadlines: Vec<_> = table.iter().filter_map(|(&id, task)| {
+            (task.retire_on_terminal && task.deadline_at.is_some()).then_some(id)
+        }).collect();
+        for id in deadlines { refresh_wbc_deadline(&mut table,id); }
         let targets: Vec<u64> = table
             .values()
             .filter_map(|task| task.suspended.as_ref().map(|frame| frame.target))
@@ -3667,8 +3763,9 @@ fn wbc_resume_tick() {
         let spawned = std::thread::Builder::new()
             .name(format!("wang-wbc-resume-{id}"))
             .spawn(move || {
+                let _transfer = resource::TransferScope::enter();
                 WBC_CURRENT_TASK.with(|slot| slot.set(Some(id)));
-                let outcome = resumer(frame);
+                let outcome = run_task_step(||resumer(frame));
                 let mut table = wbc_task_table().lock().expect("task table poisoned");
                 if let Some(task) = table.get_mut(&id) {
                     task.resuming = false;
@@ -3705,7 +3802,15 @@ fn wbc_resume_tick() {
     } else {
         std::time::Duration::from_millis(20)
     };
-    let _ = wbc_task_condvar().wait_timeout(guard, wait);
+    let (table, _) = wbc_task_condvar().wait_timeout(guard, wait).expect("task table poisoned");
+    // Hold both admission gates while relinquishing the thread. A publisher
+    // racing this boundary must start a new resumer or be observed here.
+    let retiring=RETIRING.lock().unwrap();
+    if retiring.is_empty() && !table.values().any(needs_resumer) {
+        WBC_RESUME_SCHEDULER.store(false, Ordering::Release);
+        return false;
+    }
+    true
 }
 
 /// Wait for every root task spawned by the current WBC program to reach a
@@ -3755,8 +3860,8 @@ pub fn drain_wbc_tasks() {
     }
 }
 
-fn create_wbc_after_ms_task(delay_ms: i64) -> u64 {
-    let id = WBC_TASK_NEXT.fetch_add(1, Ordering::Relaxed);
+fn create_wbc_after_ms_task(delay_ms: i64) -> Result<u64,VmError> {
+    let id = next_task_id()?;
     let handle = WBC_TASK_HANDLE_BASE | id;
     let current = wbc_current_task_id();
     let mut table = wbc_task_table().lock().expect("task table poisoned");
@@ -3765,6 +3870,9 @@ fn create_wbc_after_ms_task(delay_ms: i64) -> u64 {
         table.insert(
             id,
             WbcTask {
+                retire_on_terminal: false,
+                captures: Vec::new(),
+                result_pin: None,
                 method: u64::MAX,
                 args: Vec::new(),
                 token: None,
@@ -3797,6 +3905,9 @@ fn create_wbc_after_ms_task(delay_ms: i64) -> u64 {
         table.insert(
             id,
             WbcTask {
+                retire_on_terminal: false,
+                captures: Vec::new(),
+                result_pin: None,
                 method: u64::MAX,
                 args: Vec::new(),
                 token: None,
@@ -3824,7 +3935,7 @@ fn create_wbc_after_ms_task(delay_ms: i64) -> u64 {
         );
         finalize_wbc_tasks(&mut table, id);
     }
-    handle
+    Ok(resource::publish(handle))
 }
 
 fn refresh_wbc_deadline(table: &mut HashMap<u64, WbcTask>, id: u64) {
@@ -3981,7 +4092,7 @@ fn run_wbc_task_builtin(
         )
     };
     match builtin {
-        BUILTIN_TASK_AFTER_MS => Ok(Value::Ref(create_wbc_after_ms_task(int_arg(0)?))),
+        BUILTIN_TASK_AFTER_MS => Ok(Value::Ref(create_wbc_after_ms_task(int_arg(0)?)?)),
         BUILTIN_TASK_DEADLINE_FAILURE_CODE => {
             let id = task_arg(0)?;
             let table = wbc_task_table().lock().expect("task table poisoned");
@@ -4308,12 +4419,12 @@ fn run_wbc_task_builtin(
             }
         }
         BUILTIN_CANCEL_TOKEN => {
-            let id = WBC_TASK_NEXT.fetch_add(1, Ordering::Relaxed);
+            let id = next_task_id()?;
             wbc_cancel_table()
                 .lock()
                 .expect("cancel table poisoned")
                 .insert(id, false);
-            Ok(Value::Ref(WBC_CANCEL_HANDLE_BASE | id))
+            Ok(Value::Ref(resource::publish(WBC_CANCEL_HANDLE_BASE | id)))
         }
         BUILTIN_CANCEL_CANCEL => {
             let id = wbc_cancel_id(args.first().copied().unwrap_or(Value::Ref(0)))?;
@@ -4547,7 +4658,13 @@ fn run_method_state(
         return Err(VmError::CallDepthExceeded);
     }
     host.enter_owner_frame(resumed.is_some());
-    let result = run_body(unit, method_index, args, resumed, host, ctx, method_codes, depth);
+    let mut pins = resource::Registers::default();
+    let result = run_body(unit, method_index, args, resumed, host, ctx, method_codes, depth, &mut pins);
+    if let Ok(value) | Err(VmError::Thrown(value)) = &result {
+        if let Some(pin) = resource::claim(*value) {
+            resource::handoff(Some(pin));
+        }
+    }
     host.leave_owner_frame(&result);
     *depth -= 1;
     result
@@ -4562,6 +4679,7 @@ fn run_body(
     ctx: &VerifyContext,
     method_codes: &HashMap<MethodHandle, u32>,
     depth: &mut usize,
+    pins: &mut resource::Registers,
 ) -> Result<Value, VmError> {
     let mc = &unit.methods[method_index];
     if wbc_current_task_cancelled() {
@@ -4586,6 +4704,7 @@ fn run_body(
         }
     };
     let mut pending_unwind: Option<PendingUnwind> = None;
+    for (index, &value) in regs.iter().enumerate() { pins.write(index, value); }
     while pc < mc.code.len() {
         let ins = mc.code[pc];
         let a = ins.a as usize;
@@ -4890,6 +5009,7 @@ fn run_body(
                             &mut regs,
                             &mut pc,
                             &mut pending_unwind,
+                            pins,
                         ) {
                             continue;
                         }
@@ -4927,6 +5047,7 @@ fn run_body(
                                 &mut regs,
                                 &mut pc,
                                 &mut pending_unwind,
+                                pins,
                             ) {
                                 continue;
                             }
@@ -4942,6 +5063,7 @@ fn run_body(
                 if ins.imm == BUILTIN_OWNER_END_TEMPS {
                     host.end_owner_temporaries(&mut regs)?;
                     regs[a] = Value::I64(0);
+                    pins.write(a, regs[a]);
                     pc += 1;
                     continue;
                 }
@@ -4974,6 +5096,7 @@ fn run_body(
                                 return Err(VmError::Suspend(Box::new(WbcSuspend {
                                     pc,
                                     target,
+                                    pins: regs.iter().copied().filter_map(resource::borrow).collect(),
                                     regs,
                                 })));
                             }
@@ -5010,6 +5133,7 @@ fn run_body(
                             &mut regs,
                             &mut pc,
                             &mut pending_unwind,
+                            pins,
                         ) {
                             continue;
                         }
@@ -5035,9 +5159,7 @@ fn run_body(
                         method_codes,
                         resumable,
                     )
-                    .unwrap_or_else(|| {
-                        create_wbc_task(function, worker_args, None, resumable)
-                    });
+                    .map(Ok).unwrap_or_else(|| create_wbc_task(function, worker_args, None, resumable))?;
                 regs[a] = Value::Ref(handle);
             }
             Op::TaskLaunchWith => {
@@ -5057,7 +5179,7 @@ fn run_body(
                         method_codes,
                         false,
                     )
-                    .unwrap_or_else(|| create_wbc_task(function, worker_args, token, false));
+                    .map(Ok).unwrap_or_else(|| create_wbc_task(function, worker_args, token, false))?;
                 regs[a] = Value::Ref(handle);
             }
             Op::GetGlobalI32 => {
@@ -5130,6 +5252,7 @@ fn run_body(
                     &mut regs,
                     &mut pc,
                     &mut pending_unwind,
+                    pins,
                 ) {
                     continue;
                 }
@@ -5139,6 +5262,8 @@ fn run_body(
                 None => {}
                 Some(PendingUnwind::Catch(handler, thrown)) => {
                     regs[handler.exception_reg as usize] = thrown;
+                    pins.write(handler.exception_reg as usize, thrown);
+                    pins.exception = None;
                     pc = handler.handler_pc as usize;
                     continue;
                 }
@@ -5148,6 +5273,7 @@ fn run_body(
             },
             Op::Halt => return Ok(Value::I64(0)),
         }
+        if let Some(&value) = regs.get(a) { pins.write(a, value); }
         pc += 1;
     }
     Err(VmError::NoReturn)
@@ -5839,3 +5965,7 @@ mod tests {
         ));
     }
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "handle_lifetime_tests.rs"]
+pub(super) mod handle_lifetime_tests;

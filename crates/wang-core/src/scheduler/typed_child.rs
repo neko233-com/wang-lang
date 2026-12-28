@@ -14,7 +14,8 @@ use crate::builtins::typed_result::{
     RetirementProducer, RootThread, WorkerExit,
 };
 use crate::checker::{CheckedProject, FnDef, Res};
-use crate::ir::{Call, CallTarget, Code, Inputs, Integer, Statement, TypedTaskKind, executable_body};
+use crate::ir::{Call, CallTarget, Code, Inputs, Integer, MatchPlan, PatternPlan,
+    PayloadLane, Statement, TypedTaskKind, executable_body};
 use crate::source::SourceFile;
 use crate::types::{IntTy, Type};
 use std::sync::{Arc, Mutex, Weak};
@@ -166,16 +167,17 @@ fn inspect(project: &CheckedProject, parent: &str) -> Option<Shape> {
     if body.instructions.len() != 2 { return None; }
     let (Statement::Bind { name: actual, init: wait }, Statement::Return(Some(ret))) =
         (&binding.op, &return_row.op) else { return None; };
+    let outcome = crate::types::task_outcome_type(&I32);
     if name != actual || name.as_str() == arg || source_wait.id != wait.id || source_ret.id != ret.id
-        || ty(project, wait)? != &I32
+        || ty(project, wait)? != &outcome || ty(project, ret)? != &I32
     {
         return None;
     }
     let Res::Compute { op } = resolution(project, wait)? else { return None; };
-    let Inputs::AwaitSync(invoke) = op.bind(wait).ok()? else { return None; };
+    let Inputs::AwaitOutcome(invoke) = op.bind(wait).ok()? else { return None; };
     let ExprKind::Call { callee, .. } = &invoke.kind else { return None; };
     let ExprKind::Ident(spelled) = &callee.kind else { return None; };
-    if ty(project, invoke)? != &I32 { return None; }
+    if ty(project, invoke)? != &Type::AsyncTask(Box::new(I32)) { return None; }
     let call = Call::lower(invoke, resolution(project, invoke)?)?;
     let (CallTarget::Function { module, name: target, is_extern: false }, [argument]) =
         (call.target, call.arguments()) else { return None; };
@@ -186,7 +188,33 @@ fn inspect(project: &CheckedProject, parent: &str) -> Option<Shape> {
     }
     let child = inspect_leaf(project, &format!("m{module}::{target}"))?;
     if child.key == f.key || child.key == main.key { return None; }
-    let suffix = Addition::read(project, ret, name)?;
+    // The suffix consumes only the checked Ready binding. The enclosing
+    // linked scope settles failure/cancellation before a suffix can run.
+    let plan = MatchPlan::checked(ret, &project.resolutions)?;
+    if ty(project, plan.subject)? != &outcome
+        || !matches!(&plan.subject.kind, ExprKind::Ident(id) if id == name)
+        || !matches!(resolution(project, plan.subject), Some(Res::None)) {
+        return None;
+    }
+    let mut arms = plan.arms();
+    let ready = arms.next()?;
+    let PatternPlan::PayloadCase(case, Some(value)) = ready.pattern else { return None; };
+    let Type::PayloadEnum(outcome_key) = outcome else { return None; };
+    if case.enum_key() != outcome_key || case.ordinal() != 0 || case.lane() != PayloadLane::Int32
+        || case.owner_module() != f.module || ready.guard.is_some() {
+        return None;
+    }
+    let suffix = Addition::read(project, ready.result, value)?;
+    for expected in [1, 2] {
+        let arm = arms.next()?;
+        let PatternPlan::PayloadCase(case, None) = arm.pattern else { return None; };
+        if case.enum_key() != outcome_key || case.ordinal() != expected || case.lane() != PayloadLane::Unit
+            || case.owner_module() != f.module || arm.guard.is_some()
+            || literal(project, arm.result) != Some(0) {
+            return None;
+        }
+    }
+    if arms.next().is_some() { return None; }
     Some(Shape { parent: f.key.clone(), await_site: wait.id, call_site: invoke.id,
         argument: argument.id, suffix, child })
 }
@@ -474,7 +502,11 @@ mod tests {
         async fn child(n:int32) -> int32 { return n + 1; }
         async fn parent(n:int32) -> int32 {
             let observed = await child(n);
-            return observed + 1;
+            return match (observed) {
+                TaskOutcome.Ready(v) => v + 1,
+                TaskOutcome.Cancelled() => 0,
+                TaskOutcome.Failed() => 0,
+            };
         }
         fn main() {}
     "#;
@@ -482,7 +514,11 @@ mod tests {
         async fn child(n:int32) -> int32 { Assert(n == 8); return n + 1; }
         async fn parent(n:int32) -> int32 {
             let observed = await child(n);
-            return observed + 1;
+            return match (observed) {
+                TaskOutcome.Ready(v) => v + 1,
+                TaskOutcome.Cancelled() => 0,
+                TaskOutcome.Failed() => 0,
+            };
         }
         fn main() {}
     "#;
@@ -526,8 +562,14 @@ mod tests {
         let a = SourcePlan::parse(PLAIN, "parent").unwrap();
         let b = SourcePlan::parse(PLAIN, "parent").unwrap();
         assert!(!a.sealed.rebind(&b.checked), "identical source is not an identical active generation");
-        assert!(SourcePlan::parse(&PLAIN.replace("return observed + 1;",
-            "let twice = await child(n); return twice + 1;"), "parent").is_err());
+        for invalid in [
+            PLAIN.replace("return match (observed)", "let twice = await child(n); return match (twice)"),
+            PLAIN.replace("v + 1", "n + 1"),
+            PLAIN.replace("Cancelled() => 0", "Cancelled() => 1"),
+            PLAIN.replace("Ready(v)", "Ready(_)"),
+        ] {
+            assert!(SourcePlan::parse(&invalid, "parent").is_err());
+        }
 
         for case in [Case::Ready, Case::Cancel, Case::Hard, Case::Rejected] {
             let pool = super::super::OwnedScheduler::new(1, Arc::default());

@@ -244,7 +244,9 @@ static fs_ptr fs_alloc_raw_unlocked(fs_size_t n, int kind) {
         h = fs_obj_list;
         if (h != 0) {
             fs_obj_list = h->next;
-            fs_record_alloc(n);
+            /* A reused block carries the same header as a fresh allocation.
+             * Its matching free always accounts for that header too. */
+            fs_record_alloc(sizeof(FsHdr) + h->size);
             return (fs_ptr)(h + 1);
         }
     } else {
@@ -252,7 +254,7 @@ static fs_ptr fs_alloc_raw_unlocked(fs_size_t n, int kind) {
         h = fs_buf_list[c];
         if (h != 0) {
             fs_buf_list[c] = h->next;
-            fs_record_alloc(n);
+            fs_record_alloc(sizeof(FsHdr) + h->size);
             return (fs_ptr)(h + 1);
         }
     }
@@ -1684,9 +1686,47 @@ typedef struct FsChan {
     volatile fs_i64 cancelled_ok;
     fs_i64 *data;
     fs_i64 cs[8]; /* opaque RTL_CRITICAL_SECTION (40 bytes, 8-aligned) */
+    struct FsChan *next, **link;
 } FsChan;
 
 static FsChan *fs_chan(fs_i64 h) { return (FsChan *)(fs_size_t)h; }
+static FsChan *fs_channels;
+extern void DeleteCriticalSection(fs_ptr cs);
+
+/* Closed is not the last owner. Keep the handle, capacity and queued
+ * words observable by every alias. Only the exhausted buffer can go. */
+static void fs_release_ring(FsChan *ch) {
+    if (!ch->data) return;
+    if (ch->cap <= 32) {
+        wang_rt_free(ch->data);
+    } else {
+        /* The general freestanding arena does not recycle >256-byte
+         * allocations. Large queues own an individually releasable region. */
+        if (!VirtualFree(ch->data, 0, FS_MEM_RELEASE)) return;
+        fs_heap_enter();
+        fs_record_free((fs_size_t)ch->cap * sizeof(fs_i64));
+        fs_heap_leave();
+    }
+    ch->data = 0;
+}
+
+/* Called only for a lexical owner that cannot be captured or aliased,
+ * or after the standalone root has drained every worker. */
+void wang_channel_local_drop(fs_i64 handle) {
+    FsChan *ch = fs_chan(handle);
+    if (!ch) return;
+    fs_heap_enter();
+    *ch->link = ch->next;
+    if (ch->next) ch->next->link = ch->link;
+    fs_heap_leave();
+    fs_release_ring(ch);
+    DeleteCriticalSection((fs_ptr)ch->cs);
+    wang_rt_free(ch);
+}
+
+void wang_channel_domain_drop(void) {
+    while (fs_channels) wang_channel_local_drop((fs_i64)(fs_size_t)fs_channels);
+}
 
 /* Bounded ordinary pair observation. The generation gate is never held
  * while taking a channel or task (heap) gate. Mutation publishes its pulse
@@ -1765,12 +1805,21 @@ fs_i64 wang_channel_create(fs_i64 c) {
     ch->head = 0;
     ch->closed = 0;
     ch->cancelled_ok = 0;
-    ch->data = (fs_i64 *)wang_rt_alloc((fs_size_t)c * sizeof(fs_i64));
+    fs_size_t bytes = (fs_size_t)c * sizeof(fs_i64);
+    ch->data = c <= 32 ? (fs_i64 *)wang_rt_alloc(bytes) :
+        (fs_i64 *)VirtualAlloc(0, bytes, FS_MEM_COMMIT | FS_MEM_RESERVE, FS_PAGE_READWRITE);
     if (ch->data == 0) {
         wang_rt_free(ch);
         return 0;
     }
     InitializeCriticalSection((fs_ptr)ch->cs);
+    fs_heap_enter();
+    if (c > 32) fs_record_alloc(bytes);
+    ch->link = &fs_channels;
+    ch->next = fs_channels;
+    if (ch->next) ch->next->link = &ch->next;
+    fs_channels = ch;
+    fs_heap_leave();
     return (fs_i64)(fs_size_t)ch;
 }
 
@@ -1826,6 +1875,7 @@ static fs_i64 fs_channel_try_pop(fs_i64 h, fs_i64 *out) {
         *out = ch->data[ch->head];
         ch->head = (ch->head + 1) % ch->cap;
         ch->len -= 1;
+        if (ch->closed && !ch->len) fs_release_ring(ch);
     }
     LeaveCriticalSection((fs_ptr)ch->cs);
     return present;
@@ -1853,6 +1903,7 @@ fs_i64 wang_channel_receive(fs_i64 h) {
             fs_i64 value = ch->data[ch->head];
             ch->head = (ch->head + 1) % ch->cap;
             ch->len -= 1;
+            if (ch->closed && !ch->len) fs_release_ring(ch);
             LeaveCriticalSection((fs_ptr)ch->cs);
             return value;
         }
@@ -1880,6 +1931,7 @@ fs_i64 wang_channel_receive_or(fs_i64 h, fs_i64 fb) {
         got = ch->data[ch->head];
         ch->head = (ch->head + 1) % ch->cap;
         ch->len -= 1;
+        if (ch->closed && !ch->len) fs_release_ring(ch);
     }
     LeaveCriticalSection((fs_ptr)ch->cs);
     return has ? got : fb;
@@ -1892,6 +1944,7 @@ fs_i64 wang_channel_close(fs_i64 h) {
     }
     EnterCriticalSection((fs_ptr)ch->cs);
     ch->closed = 1;
+    if (!ch->len) fs_release_ring(ch);
     LeaveCriticalSection((fs_ptr)ch->cs);
     fs_channel_notify_selectors();
     return 1;
@@ -1990,6 +2043,8 @@ struct FsTaskRec {
     fs_i64 result;
 
     FsTaskRec *registry_next;
+    fs_i32 observer_dropped;
+    fs_i32 worker_retired;
 };
 
 /* Blocking primitives return to generated cancellation checks. Never exit
@@ -2002,7 +2057,7 @@ static fs_i64 fs_pending_workers = 0; /* includes dormant resume tickets */
 static fs_i64 fs_next_worker_id = 2;
 static fs_i64 fs_live_resume = 0;
 static FsResume *fs_dormant_resumes = 0;
-static FsTaskRec *fs_task_registry = 0; /* handled tasks already live for the process */
+static FsTaskRec *fs_task_registry = 0;
 #define WANG_MAX_RESUMABLE_TASKS 256
 
 extern fs_handle CreateEventA(fs_ptr attributes, fs_bool manual, fs_bool signalled, const char *name);
@@ -2037,6 +2092,42 @@ static void fs_local_io_join_stopped(void) {
     }
 }
 #endif
+
+/* Logical completion, the last compiler-proved observer, and the real
+ * worker receipt may arrive in any order. Only the final edge owns free.
+ * A timer/resume record never receives this ordinary worker receipt. */
+static void fs_drop_terminal_locked(FsTaskRec *task) {
+    if (!task->worker_retired || !task->observer_dropped || !task->done) return;
+    FsTaskRec **link = &fs_task_registry;
+    while (*link && *link != task) link = &(*link)->registry_next;
+    if (!*link) return;
+    *link = task->registry_next;
+    fs_free_unlocked(task->ctx);
+    fs_free_unlocked(task);
+}
+
+void wang_task_local_drop(fs_i64 handle) {
+    if (!handle) return;
+    fs_heap_enter();
+    FsTaskRec *task = (FsTaskRec *)(fs_size_t)handle;
+    task->observer_dropped = 1;
+    fs_drop_terminal_locked(task);
+    fs_heap_leave();
+}
+
+/* Unlike Join/drain this is exclusive to the final standalone root.
+ * Entry, all callbacks and all global uses have already ended. */
+void wang_task_domain_drop(void) {
+    fs_heap_enter();
+    FsTaskRec *task = fs_task_registry;
+    while (task) {
+        FsTaskRec *next = task->registry_next;
+        task->observer_dropped = 1;
+        fs_drop_terminal_locked(task);
+        task = next;
+    }
+    fs_heap_leave();
+}
 
 #include "ordinary_worker_retire_fs.inc"
 #include "resume_worker_retire_fs.inc"
@@ -2221,7 +2312,10 @@ static void fs_task_finish(FsTaskRec *t, FsResume **ready) {
         }
         t->done = 1;
         FsTaskRec *parent = t->parent;
-        if (parent == 0) return;
+        if (parent == 0) {
+            fs_drop_terminal_locked(t);
+            return;
+        }
         parent->children--;
         parent->child_cancelled |= t->terminal_cancelled;
         parent->child_failed |= t->terminal_failed;
@@ -2311,6 +2405,8 @@ static fs_i64 fs_task_start(fs_i64 entry, fs_ptr ctx, fs_i32 detached, fs_i64 to
     t->result = 0;
 
     t->registry_next = 0;
+    t->observer_dropped = 0;
+    t->worker_retired = 0;
     t->thread = 0;
     worker->lease = (FsOrdinaryWorkerLease){0};
     /* Allocate the record before the OS call and publish every successful
@@ -4083,6 +4179,7 @@ typedef struct WChannel {
     size_t len;
     size_t head;
     int closed;
+    struct WChannel *next, **link;
 } WChannel;
 
 typedef struct WResume WResume;
@@ -4109,6 +4206,9 @@ typedef struct WTask {
     WResume *ready_resume;
     int64_t result;
     struct WTask *registry_next;
+    int observer_dropped;
+    int worker_retired;
+    int had_children;
 } WTask;
 
 typedef struct WPoolNode {
@@ -4142,6 +4242,7 @@ typedef struct WPool {
     WPoolNode *tail;
     int idle;
     int threads;
+    int starting;
     int queued;
     int resumable;
     WResume *dormant;
@@ -4194,6 +4295,7 @@ double wang_bits_f64(int64_t bits) {
     return value;
 }
 
+static WChannel *wang_channels;
 int64_t wang_channel_create(int64_t capacity) {
     if (capacity < 1) capacity = 1;
     if (capacity > 1000000) capacity = 1000000;
@@ -4204,7 +4306,39 @@ int64_t wang_channel_create(int64_t capacity) {
     if (ch->data == NULL) wang_runtime_error("out of memory creating channel buffer");
     w_mutex_init(&ch->mu);
     w_cond_init(&ch->cv);
+    wang_pool_init();
+    w_mutex_lock(&wang_pool.mu);
+    ch->link = &wang_channels;
+    ch->next = wang_channels;
+    if (ch->next) ch->next->link = &ch->next;
+    wang_channels = ch;
+    w_mutex_unlock(&wang_pool.mu);
     return (int64_t)(intptr_t)ch;
+}
+
+static void wang_retire_ring_if_drained(WChannel *ch) {
+    if (ch->closed && !ch->len) { free(ch->data); ch->data = NULL; }
+}
+
+void wang_channel_local_drop(int64_t handle) {
+    WChannel *ch = (WChannel *)(intptr_t)handle;
+    if (!ch) return;
+    w_mutex_lock(&wang_pool.mu);
+    *ch->link = ch->next;
+    if (ch->next) ch->next->link = ch->link;
+    w_mutex_unlock(&wang_pool.mu);
+#if defined(_WIN32)
+    DeleteCriticalSection(&ch->mu);
+#else
+    pthread_cond_destroy(&ch->cv);
+    pthread_mutex_destroy(&ch->mu);
+#endif
+    free(ch->data);
+    free(ch);
+}
+
+void wang_channel_domain_drop(void) {
+    while (wang_channels) wang_channel_local_drop((int64_t)(intptr_t)wang_channels);
 }
 
 static WChannel *wang_channel(int64_t handle) {
@@ -4310,6 +4444,7 @@ int64_t wang_channel_receive(int64_t handle) {
     int64_t value = ch->data[ch->head];
     ch->head = (ch->head + 1) % ch->cap;
     ch->len -= 1;
+    wang_retire_ring_if_drained(ch);
     w_cond_broadcast(&ch->cv);
     w_mutex_unlock(&ch->mu);
     return value;
@@ -4325,6 +4460,7 @@ int64_t wang_channel_try_receive(int64_t handle) {
     int64_t value = ch->data[ch->head];
     ch->head = (ch->head + 1) % ch->cap;
     ch->len -= 1;
+    wang_retire_ring_if_drained(ch);
     w_cond_broadcast(&ch->cv);
     w_mutex_unlock(&ch->mu);
     return value;
@@ -4340,6 +4476,7 @@ int64_t wang_channel_receive_or(int64_t handle, int64_t fallback) {
     int64_t value = ch->data[ch->head];
     ch->head = (ch->head + 1) % ch->cap;
     ch->len -= 1;
+    wang_retire_ring_if_drained(ch);
     w_cond_broadcast(&ch->cv);
     w_mutex_unlock(&ch->mu);
     return value;
@@ -4349,6 +4486,7 @@ int64_t wang_channel_close(int64_t handle) {
     WChannel *ch = wang_channel(handle);
     w_mutex_lock(&ch->mu);
     ch->closed = 1;
+    wang_retire_ring_if_drained(ch);
     w_cond_broadcast(&ch->cv);
     w_mutex_unlock(&ch->mu);
     return 1;
@@ -4444,9 +4582,10 @@ static void wang_task_finish(WTask *task, WResume **ready) {
         task->done = 1;
         child_cancelled = task->cancelled;
         child_failed = task->failed;
+        WTask *parent = task->parent;
         w_cond_broadcast(&task->cv);
         w_mutex_unlock(&task->mu);
-        task = task->parent;
+        task = parent;
         body = 0;
     }
 }
@@ -4559,6 +4698,49 @@ void wang_task_drain(void) {
     w_mutex_unlock(&wang_pool.mu);
 }
 
+/* task->mu then pool.mu matches waiter registration. Child tasks can
+ * retain parent cancellation paths; their parents remain domain-owned. */
+static void wang_drop_task_locked(WTask *task) {
+    if (!task->observer_dropped || !task->worker_retired || !task->done || task->had_children) {
+        w_mutex_unlock(&task->mu);
+        return;
+    }
+    w_mutex_lock(&wang_pool.mu);
+    WTask **link = &wang_pool.registry;
+    while (*link && *link != task) link = &(*link)->registry_next;
+    if (*link) *link = task->registry_next;
+    w_mutex_unlock(&wang_pool.mu);
+    w_mutex_unlock(&task->mu);
+#if defined(_WIN32)
+    DeleteCriticalSection(&task->mu);
+#else
+    pthread_cond_destroy(&task->cv);
+    pthread_mutex_destroy(&task->mu);
+#endif
+    free(task->ctx);
+    free(task);
+}
+
+void wang_task_local_drop(int64_t handle) {
+    WTask *task = (WTask *)(intptr_t)handle;
+    if (!task) return;
+    w_mutex_lock(&task->mu);
+    task->observer_dropped = 1;
+    wang_drop_task_locked(task);
+}
+
+void wang_task_domain_drop(void) {
+    WTask *task = wang_pool.registry;
+    while (task) {
+        WTask *next = task->registry_next;
+        w_mutex_lock(&task->mu);
+        task->observer_dropped = 1;
+        task->had_children = 0;
+        wang_drop_task_locked(task);
+        task = next;
+    }
+}
+
 static void wang_pool_run(WPoolNode *node) {
     WTask *task = node->task;
     if (task->ready_resume == NULL) free(node);
@@ -4573,6 +4755,10 @@ static void wang_pool_run(WPoolNode *node) {
         free(task->ctx);
         free(task->token);
         free(task);
+    } else {
+        w_mutex_lock(&task->mu);
+        task->worker_retired = 1;
+        wang_drop_task_locked(task);
     }
     w_mutex_lock(&wang_pool.mu);
     if (--wang_pool.pending == 0) w_cond_broadcast(&wang_pool.cv);
@@ -4598,11 +4784,17 @@ static void wang_pool_spawn_worker_locked(void) {
     }
     pthread_detach(thread);
 #endif
+    /* The pool mutex prevents a new worker from claiming its startup
+     * ticket before the OS has accepted the thread. */
+    ++wang_pool.starting;
 }
 
 #if defined(_WIN32)
 static DWORD WINAPI wang_pool_worker(LPVOID raw) {
     wang_worker_id = (int64_t)(uintptr_t)raw;
+    w_mutex_lock(&wang_pool.mu);
+    --wang_pool.starting;
+    w_mutex_unlock(&wang_pool.mu);
     for (;;) {
         w_mutex_lock(&wang_pool.mu);
         while (wang_pool.head == NULL) {
@@ -4622,6 +4814,9 @@ static DWORD WINAPI wang_pool_worker(LPVOID raw) {
 #else
 static void *wang_pool_worker(void *raw) {
     wang_worker_id = (int64_t)(uintptr_t)raw;
+    w_mutex_lock(&wang_pool.mu);
+    --wang_pool.starting;
+    w_mutex_unlock(&wang_pool.mu);
     for (;;) {
         w_mutex_lock(&wang_pool.mu);
         while (wang_pool.head == NULL) {
@@ -4734,7 +4929,7 @@ static void wang_pool_submit(WTask *task) {
 static void wang_pool_grow_if_blocked(void) {
     wang_pool_init();
     w_mutex_lock(&wang_pool.mu);
-    if (wang_pool.idle == 0 && wang_pool.queued > 0) {
+    if (wang_pool.idle == 0 && wang_pool.queued > wang_pool.starting) {
         wang_pool_spawn_worker_locked();
     }
     w_mutex_unlock(&wang_pool.mu);
@@ -4764,6 +4959,7 @@ static int64_t wang_submit_task(int64_t entry, int64_t ctx, int64_t token_handle
     if (scoped && wang_current_task != NULL && !wang_current_task->detached) {
         task->parent = wang_current_task;
         w_mutex_lock(&task->parent->mu);
+        task->parent->had_children = 1;
         task->parent->children++;
         w_mutex_unlock(&task->parent->mu);
     }
@@ -4838,6 +5034,7 @@ int64_t wang_task_spawn_resumable(int64_t entry, int64_t sites, int64_t targets,
     if (parent != NULL && !parent->detached) {
         task->parent = parent;
         w_mutex_lock(&parent->mu);
+        parent->had_children = 1;
         ++parent->children;
         w_mutex_unlock(&parent->mu);
     }

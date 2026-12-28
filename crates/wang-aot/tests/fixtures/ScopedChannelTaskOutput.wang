@@ -1,0 +1,2 @@
+// Same numeric formatting allocations as the stress case, without resources.
+fn main() { Io.Println(37); }

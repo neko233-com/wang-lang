@@ -22,6 +22,7 @@ use wang_core::Vm;
 #[cfg(test)]
 mod library_profile_tests;
 mod analysis_transport;
+mod actions;
 mod ast_query;
 mod references;
 mod bench;
@@ -613,6 +614,11 @@ enum Command {
         #[arg(default_value = ".")]
         path: PathBuf,
     },
+    /// Check local GitHub workflows or explicitly run the trusted Kiri gate.
+    Actions {
+        #[command(subcommand)]
+        action: actions::Action,
+    },
     /// Generate and run container workflows through Docker.
     Docker {
         #[command(subcommand)]
@@ -996,6 +1002,7 @@ fn main() {
             project,
         } => cmd_add(&project, &name, git, tag, path),
         Command::Clean { path } => cmd_clean(&path),
+        Command::Actions { action } => actions::run(action),
         Command::Docker { action } => match action {
             DockerAction::Init { path, runtime } => cmd_docker_init(&path, &runtime),
             DockerAction::Build { path, tag } => cmd_docker_build(&path, &tag),
