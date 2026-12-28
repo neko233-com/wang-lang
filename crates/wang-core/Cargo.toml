@@ -66,3 +66,7 @@ dotenvy="0.15"
 wait-timeout="0.2"
 dunce="1"
 url = "2"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+rcgen = { version = "0.13.2", default-features = false, features = ["ring", "pem"] }
+time = "0.3"

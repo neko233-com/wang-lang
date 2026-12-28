@@ -1,16 +1,12 @@
 //! Real loopback clients with a private CA, no global trust changes.
 use super::*;
 use crate::httpc;
-use base64::{engine::general_purpose::STANDARD, Engine};
+use rcgen::{BasicConstraints, CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose, IsCa, KeyPair, KeyUsagePurpose};
 use std::{
     fs,
     path::{Path, PathBuf},
     thread,
 };
-
-const CA: &str = include_str!("../../../wang-cli/tests/fixtures/https/ca.pem");
-const CERT: &[u8] = include_bytes!("../../../wang-cli/tests/fixtures/https/server.der");
-const KEY: &[u8] = include_bytes!("../../../wang-cli/tests/fixtures/https/server.key.der");
 
 struct TestRoot(PathBuf);
 impl Drop for TestRoot {
@@ -19,14 +15,31 @@ impl Drop for TestRoot {
         let _ = fs::remove_dir_all(&self.0);
     }
 }
-fn pem(path: &Path, kind: &str, data: &[u8]) {
-    let mut text = format!("-----BEGIN {kind}-----\n");
-    for line in STANDARD.encode(data).as_bytes().chunks(64) {
-        text.push_str(std::str::from_utf8(line).unwrap());
-        text.push('\n');
-    }
-    text.push_str(&format!("-----END {kind}-----\n"));
-    fs::write(path, text).unwrap();
+// Use a fresh, short-lived loopback identity with explicit server usage.
+// No private keys are committed and platform verification stays enabled.
+fn loopback_identity(cert: &Path, key: &Path) -> String {
+    let now = time::OffsetDateTime::now_utc();
+    let mut issuer = CertificateParams::default();
+    issuer.distinguished_name = DistinguishedName::new();
+    issuer.distinguished_name.push(DnType::CommonName, "Wang loopback test CA");
+    issuer.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    issuer.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
+    issuer.not_before = now - time::Duration::days(1);
+    issuer.not_after = now + time::Duration::days(7);
+    let signer = KeyPair::generate().unwrap();
+    let ca = issuer.self_signed(&signer).unwrap();
+    let mut server = CertificateParams::new(vec!["localhost".into(), "127.0.0.1".into()]).unwrap();
+    server.distinguished_name = DistinguishedName::new();
+    server.distinguished_name.push(DnType::CommonName, "localhost");
+    server.not_before = now - time::Duration::hours(1);
+    server.not_after = now + time::Duration::days(1);
+    server.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
+    server.key_usages = vec![KeyUsagePurpose::DigitalSignature];
+    let pair = KeyPair::generate().unwrap();
+    let leaf = server.signed_by(&pair, &ca, &signer).unwrap();
+    fs::write(cert, leaf.pem()).unwrap();
+    fs::write(key, pair.serialize_pem()).unwrap();
+    ca.pem()
 }
 fn call(name: &str, data: V) -> V {
     let op = super::super::operation(name).expect("registered Wang primitive");
@@ -35,14 +48,14 @@ fn call(name: &str, data: V) -> V {
 fn fetch(
     port: u64,
     proto: &str,
-    secure: bool,
+    ca: Option<&str>,
     path: &str,
     mut opts: V,
 ) -> thread::JoinHandle<httpc::HttpResponse> {
     opts["proto"] = json!(proto);
     opts["timeoutMs"] = json!(6000);
-    let scheme = if secure {
-        opts["caPem"] = json!(CA);
+    let scheme = if let Some(pem) = ca {
+        opts["caPem"] = json!(pem);
         "https"
     } else {
         "http"
@@ -65,8 +78,7 @@ fn tcp_loopback_tls_plain_streaming_and_shutdown() {
     let fixture = TestRoot(root);
     let cert = fixture.0.join("cert.pem");
     let key = fixture.0.join("key.pem");
-    pem(&cert, "CERTIFICATE", CERT);
-    pem(&key, "PRIVATE KEY", KEY);
+    let ca = loopback_identity(&cert, &key);
     let mut config = json!({"address":"127.0.0.1:0","cert":cert,"key":key,
         "maxConnections":12,"maxStreams":2,"timeoutMs":5000});
     let mut bad = config.clone();
@@ -88,7 +100,7 @@ fn tcp_loopback_tls_plain_streaming_and_shutdown() {
     let first = fetch(
         port,
         "2",
-        true,
+        Some(&ca),
         "/items?q=%E9%9B%AA",
         json!({"method":"POST","body":"{\"id\":7}"}),
     );
@@ -107,14 +119,14 @@ fn tcp_loopback_tls_plain_streaming_and_shutdown() {
     let second = fetch(
         port,
         "1.1",
-        true,
+        Some(&ca),
         "/range",
         json!({"headers":{"Range":"bytes=4-151001"}}),
     );
     let get = call("Sys.Http2Accept", json!(4000));
     assert_eq!(get["protocol"], "HTTP/1.1");
     assert_eq!(get["headers"]["range"], "bytes=4-151001");
-    let overload = fetch(port, "2", true, "/full", json!({})).join().unwrap();
+    let overload = fetch(port, "2", Some(&ca), "/full", json!({})).join().unwrap();
     assert_eq!(overload.status, 503);
     assert_eq!(
         call(
@@ -148,7 +160,7 @@ fn tcp_loopback_tls_plain_streaming_and_shutdown() {
     let form = fetch(
         clear,
         "2",
-        false,
+        None,
         "/form",
         json!({"method":"POST","headers":{
         "Content-Type":"multipart/form-data; boundary=abc","Content-Length":multipart.len().to_string()},"body":multipart}),
@@ -174,7 +186,7 @@ fn tcp_loopback_tls_plain_streaming_and_shutdown() {
     let pending = fetch(
         clear,
         "1.1",
-        false,
+        None,
         "/pending",
         json!({"method":"POST","body":"{\"key\":23}"}),
     );

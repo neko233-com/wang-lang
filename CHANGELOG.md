@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [1.0.8] - 2026-12-28
+
 ### Added
 
 - Wasm ABI v2 新增 `wang_load_bundle`、`wang_run_loaded` 和 `wang_unload`。逐帧宿主可一次加载后重复运行并保留全局状态。原有 `wang_run_bundle` 每次仍从初始状态运行。
@@ -15,7 +17,6 @@
 - `@ReturnsSelf` 校验同步 class 方法的接收者身份。严格检查沿调用链跟踪借用，结果转交给新变量后再访问旧变量会报 `E_MOVE_USE`。不合法的声明会报 `E_RETURNS_SELF`。
 - `stopwatch` 保留原地链式调用。`baseenc` 流式解码在校验成功后写入独立结果，拒绝时保留上一次成功提交的状态。
 
-## [1.0.8] - 2026-12-28
 
 ### Release
 - [服务端网络](docs/service.md) 增加异步 HTTP/1.1 和 HTTP/2、HTTP/3、QUIC 双向流、TLS 证书校验、Brotli/gzip 协商；源码 VM 的 server TCP 使用事件循环。

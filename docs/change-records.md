@@ -10,6 +10,15 @@
 - 发布版本号只允许补丁小版本（`1.0.x`）自动推进；中版本与大版本必须用户事先确认。标签必须与 `Cargo.toml` 版本、`CHANGELOG.md` 当前节、Release 资产一致。
 - 历史边界：`v0.1.0..v1.0.0` 的 3723 个提交与 456 份 OpenSpec 验证/验证记录作为 1.0 基座归档在 Git 与 [EVIDENCE.md](../EVIDENCE.md) / `openspec/changes/*`；从 `1.0.0` 起的每次发布和每个可观察改动逐项登记在本文件。所有提交的权威完整列表始终是 `git log`（可用 `git log --reverse v1.0.0..` 导出）。
 
+## 2026-12-28 · macOS arm64 发布候选的跨平台测试修复
+
+以 `a2351d1e` 为基线，保留已有运行时和安全约束。
+
+- `cargo check --workspace --all-targets --locked` 通过。首轮工作区测试定位到 4 个失败用例。Mach-O 的外部 C 符号有一个前导下划线。仅在该格式下去掉修饰后，`cargo test --locked -p wang-aot --lib lexical_resource_cleanup_is_only_emitted_for_proved_local_observers` 通过 1 项。
+- `cargo test --locked -p wang-cli --test fallible_task_parity` 通过 5 项。保留 Windows x64 MSVC 的受检普通任务失败断言，其他目标核对现行 VM 的返回值和错误输出。
+- `cargo test --locked -p wang-core --lib -- service::sendfile::tests service::tcp_http::tests --test-threads=1` 通过 2 项。解析系统临时目录的物理路径，保留拒绝软链接的检查。HTTP 测试使用临时的短期服务器证书，包含回环 IP、域名和服务器用途。未受信连接仍必须失败。
+- 此次定向复测合计 8 项通过，0 失败，0 跳过。以上结果仅代表 Apple Silicon 开发机，不替代 Kiri、Windows 或 GitHub 的发布证据。
+
 ## 2026-12-28 · 1.0.8 运行时与本地工作流检查
 
 - Windows 低负载回归运行 `cargo test -p wang-core --lib -- service:: httpc:: server::tests --test-threads=1`，18 通过、0 失败、2 个外网用例忽略。另运行 `tests/ServiceNio.wang`、服务模式的 ServiceAio、ServiceArchive 和 ServiceHttp3。HTTP/3 通过受信测试 CA 与 TLS 回环，QUIC 完成二进制请求响应。归档的 8 个格式名通过，ZIP、tar 与系统工具互通，gzip 和 Brotli 与 .NET 互通。爬虫声明 CLI 集成用例 1 项通过。

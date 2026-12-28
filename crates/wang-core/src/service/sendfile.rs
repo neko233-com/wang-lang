@@ -97,7 +97,13 @@ mod tests {
 
     #[test]
     fn transfer_uses_the_requested_extent_and_reports_the_real_path() {
-        let root = std::env::temp_dir().join(format!("wang-send-{}", hex::encode(random(10))));
+        // On macOS the system temporary directory starts with the /var
+        // symlink. Resolve the trusted test root before exercising the same
+        // no-symlink policy as production.
+        let base = std::env::temp_dir();
+        #[cfg(unix)]
+        let base = base.canonicalize().unwrap();
+        let root = base.join(format!("wang-send-{}", hex::encode(random(10))));
         fs::create_dir(&root).unwrap();
         let bytes = random(CHUNK * 3 + 13);
         fs::write(root.join("part"), &bytes).unwrap();

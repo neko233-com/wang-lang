@@ -171,14 +171,19 @@ fn fallible_compilation_does_not_change_ordinary_call_fatality() {
     "#,
     )
     .unwrap();
-    // Both backends report worker failure, even when the same function
-    // appears at another launch site. A direct invocation still aborts.
+    // A LaunchFallible site must not change how another site is lowered.
+    // Only Win64 MSVC gives this ordinary launch a checked task-leaf plan.
     let vm = wang(&dir.0, &["run", "entry.wang"]);
     assert_eq!(vm.status.code(), Some(0), "{vm:?}");
-    assert_eq!(vm.stdout, b"false\n");
-    assert_eq!(vm.stderr, b"wang: task panic: legacy-panic\n", "{vm:?}");
-    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    #[cfg(not(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc")))]
     {
+        assert_eq!(vm.stdout, b"true\n", "{vm:?}");
+        assert_eq!(vm.stderr, b"[wang] coroutine `worker` failed: runtime error: legacy-panic\n", "{vm:?}");
+    }
+    #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+    {
+        assert_eq!(vm.stdout, b"false\n", "{vm:?}");
+        assert_eq!(vm.stderr, b"wang: task panic: legacy-panic\n", "{vm:?}");
         let build = wang(
             &dir.0,
             &["build", "entry.wang", "-o", "bin", "--no-plugins"],

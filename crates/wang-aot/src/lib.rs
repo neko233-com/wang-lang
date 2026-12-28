@@ -10569,14 +10569,20 @@ mod tests {
 
     #[test]
     fn lexical_resource_cleanup_is_only_emitted_for_proved_local_observers() {
-        use cranelift_object::object::{Object, ObjectSymbol};
+        use cranelift_object::object::{BinaryFormat, Object, ObjectSymbol};
         let imports = |source: &str| {
             let build = in_memory_build(source);
             let compiler = AotCompiler::new(&build, false, None, Vec::new(), false).unwrap();
             let (bytes, _, _) = compiler.compile().unwrap();
-            object::File::parse(bytes.as_slice()).unwrap().symbols()
+            let file = object::File::parse(bytes.as_slice()).unwrap();
+            let macho = file.format() == BinaryFormat::MachO;
+            file.symbols()
                 .filter(|s| s.is_undefined())
-                .filter_map(|s| s.name().ok().map(str::to_owned))
+                .filter_map(|s| s.name().ok())
+                // Mach-O decorates external C symbols with one leading underscore.
+                // Compare the same ABI names in the local, escaping and unused cases.
+                .map(|name| if macho { name.strip_prefix('_').unwrap_or(name) } else { name })
+                .map(str::to_owned)
                 .collect::<BTreeSet<_>>()
         };
         let local = imports(include_str!("../tests/fixtures/ScopedChannelTask.wang"));
