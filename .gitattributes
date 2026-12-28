@@ -29,3 +29,5 @@ _headers text eol=lf
 *.ico binary
 *.zip binary
 *.gz binary
+/site/docs/api/**/*.html linguist-generated=true
+/site/docs/api/search.json linguist-generated=true
