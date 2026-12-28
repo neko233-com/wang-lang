@@ -48,20 +48,20 @@ real service receipt passed. The initial health-gate root cause is unknown.
 | [wang-prometheus 3b1a0fc5](https://github.com/neko233-com/wang-prometheus/commit/3b1a0fc546330613f52bc163f3f0ff6508d0a8dc) | Prometheus text exposition registry with snapshotted/escaped labels, collision-safe label identity, validated family names/HELP/kind, histogram bucket consistency and finite updates. 11 VM / 11 native tests; deterministic bilingual HTML of 7 functions. | Registry remains single-owner; cardinality/output memory bounds, actual scrape server, remote write, TLS and newer exposition formats are separate. |
 | [wang-websocket ddf1fe0](https://github.com/neko233-com/wang-websocket/commit/ddf1fe0) | Bounded RFC6455 handshake-key/frame/message codec, mask role, canonical lengths, validated UTF-8/control/fragmentation, poison on error. 7 VM / 7 native tests; golden and invalid vectors. | No live endpoint, HTTP upgrade, fresh cryptographic mask/nonce generation, socket layer, TLS/extensions or automatic control replies. |
 
-### Local implementations, not published in this snapshot
+### Wave 1 implementations subsequently published (main-only)
 
-These local commits are complete within their stated narrow scopes and await
-repository visibility/publication approval. Do not add remote URLs, fake tags,
-dependency hashes, or list them as downloadable. The public catalog should
-only be updated after their actual repository visibility, main SHA, manifest,
-license, and verified dependency route have been checked.
+The owner approved public visibility and main publication for six new
+repositories. The following four earlier local-only implementations are now
+verified public GitHub repositories, default branch main, at these exact
+commit pins. Publication does not add a release tag, broader test result, or
+production approval. Catalog/schema integration remains a separate gate.
 
-| Name / local commit | Implementation and local receipt | Boundary |
+| Repository / exact public main commit | Implementation and local receipt | Boundary |
 |---|---|---|
-| wang-nats `f9a90a8` | Binary-safe synchronous Core NATS CONNECT/INFO/PING/PONG, PUB/SUB/UNSUB, bounded MSG and dedicated request/reply. 8 VM / 8 native tests with local TCP mock. | No real NATS broker, TLS/auth/NKey, headers/HMSG, JetStream, reconnect, async dispatch, or production backpressure. |
-| wang-config `fbd3f96` | Deterministic flat config layers: defaults → file → allowlisted supplied environment snapshot → explicit overrides. Typed int/bool/string and redacted fixed diagnostics. 5 VM / 5 native tests. | No actual environment I/O, nested schema, encryption or full parser replacement; raw config remains sensitive. |
-| wang-jobs `d480500` | Single-owner in-memory scheduler: deterministic ordering, idempotency, leases, stale-token rejection, retry limits and explicit forgetting. 5 VM / 5 native tests. | No Redis, storage, recovery, distributed consumer coordination, cross-task safety, or host clock. |
-| wang-elasticsearch `b57aed1` | Bounded plaintext HTTP/JSON Get/Index/Search; percent-encoded IDs, checked framing and object/size limits. 6 VM / 6 native tests with local TCP peer. | No real cluster, TLS/credentials, redirects, streaming bulk, pooling, compression or production timeout/retry contract. Modern defaults require TLS/auth. |
+| [wang-nats f9a90a8e392439523c86c1d9d8cd450e558d1c4e](https://github.com/neko233-com/wang-nats/commit/f9a90a8e392439523c86c1d9d8cd450e558d1c4e) | Binary-safe synchronous Core NATS CONNECT/INFO/PING/PONG, PUB/SUB/UNSUB, bounded MSG and dedicated request/reply. 8 VM / 8 native tests with local TCP mock. | No real NATS broker, TLS/auth/NKey, headers/HMSG, JetStream, reconnect, async dispatch, or production backpressure. |
+| [wang-config fbd3f9688461b2d218fa9f2eadda56f7678ec4c3](https://github.com/neko233-com/wang-config/commit/fbd3f9688461b2d218fa9f2eadda56f7678ec4c3) | Deterministic flat config layers: defaults → file → allowlisted supplied environment snapshot → explicit overrides. Typed int/bool/string and redacted fixed diagnostics. 5 VM / 5 native tests. | No actual environment I/O, nested schema, encryption or full parser replacement; raw config remains sensitive. |
+| [wang-jobs d480500e283bbf55a2c8a9ff81f73e8891920d55](https://github.com/neko233-com/wang-jobs/commit/d480500e283bbf55a2c8a9ff81f73e8891920d55) | Single-owner in-memory scheduler: deterministic ordering, idempotency, leases, stale-token rejection, retry limits and explicit forgetting. 5 VM / 5 native tests. | No Redis, storage, recovery, distributed consumer coordination, cross-task safety, or host clock. |
+| [wang-elasticsearch b57aed15c6c6616b69e44dc5a1084aca0ee33801](https://github.com/neko233-com/wang-elasticsearch/commit/b57aed15c6c6616b69e44dc5a1084aca0ee33801) | Bounded plaintext HTTP/JSON Get/Index/Search; percent-encoded IDs, checked framing and object/size limits. 6 VM / 6 native tests with local TCP peer. | No real cluster, TLS/credentials, redirects, streaming bulk, pooling, compression or production timeout/retry contract. Modern defaults require TLS/auth. |
 
 ### Wave 2 · Verified increments and current integration anchor
 
@@ -87,12 +87,13 @@ authenticated TLS, release or deployment acceptance is inferred. No new CI.
 | [wang-jwt 2f02447a99796069405d276add74696b95b559fe](https://github.com/neko233-com/wang-jwt/commit/2f02447a99796069405d276add74696b95b559fe) | 11 VM / 11 native strict, 0 unsupported: RFC7515 A.1 and malformed cases; exact HS256, canonical base64url, bounded JSON with duplicate decoded-key rejection, binary signature hex, keys at least 32 bytes, exact exp/iss/aud plus nbf/iat and bounded leeway. Established HMAC with fixed 32-byte full-work comparison, not a constant-time timing guarantee. No network or real credentials. | Runtime gateway authorization, secure key lifecycle, TLS and implementation timing audit. |
 | [wang-mig 898c10931b61b710e3668eca9a880b3e67fc7837](https://github.com/neko233-com/wang-mig/commit/898c10931b61b710e3668eca9a880b3e67fc7837) | Core agent CLI: checked local free-function context with UTF-8 ranges, source hash, snapshot-specific symbol ID, bounded usages/source bytes and omission counts; stale snapshot fails closed. 2 context + 6 reference tests, all-target workspace check. | Persistent incremental index, cross-package/method/generic resolution, affected verification and runtime/debug evidence. |
 
-Wave 2 also completed local-only optional wang-ai SDK at
-f13d6e4960bde737a708f3a849063a9b1f013e92: 8 VM / 8 native, six bilingual API
-entries. Bounded text/tool requests, response usage, caller authorization
-check, SSE bytes, finish/DONE and duplicate-key validation; no provider
-transport or paid service call. It joins four earlier unpublished repositories
-and must not be listed as downloadable until visibility and public pins are verified.
+Wave 2 also completed the optional MIT-licensed
+[wang-ai SDK](https://github.com/neko233-com/wang-ai/commit/f13d6e4960bde737a708f3a849063a9b1f013e92),
+now verified public main f13d6e4960bde737a708f3a849063a9b1f013e92 after owner
+approval: 8 VM / 8 native, six bilingual API entries. Bounded text/tool
+requests, response usage, caller authorization check, SSE bytes,
+finish/DONE and duplicate-key validation; no provider transport or paid
+service call. Main-only; no release tag.
 
 ### Wave 3 · Go-like runtime foundations and reverse-proxy performance
 
@@ -108,7 +109,7 @@ in the local Kiri linux/amd64 container; Win64 was cross-linked only, not run.
 | [wang-mig 8883c00fedb324165b72d5e99a14532ac1344843](https://github.com/neko233-com/wang-mig/commit/8883c00fedb324165b72d5e99a14532ac1344843) | Net.TcpPoll with caller-owned preallocated readiness records, up to 256 per call; no native per-call heap allocation, POSIX O(n) descriptor dup/close. Mac 2 VM / 2 native plus strict ownership negative case, actual static Kiri x64, Win64 cross-link. | Native event backend scalability and scheduler integration; no measured general epoll/kqueue/IOCP parity. |
 | [wang-pool 7ad1f46fd27ef7fd152f519816d525a331050f46](https://github.com/neko233-com/wang-pool/commit/7ad1f46fd27ef7fd152f519816d525a331050f46) | Duplicate release defect fixed; bounded single-owner generation-token leases, 8 VM / 8 native focused tests. | Raw IDs do not protect against ABA; concurrent pool lifecycle and synchronization remain separate. |
 
-#### Local-only proxysss-wang benchmark receipt
+#### proxysss-wang benchmark receipt (now public main)
 
 Source commit 5ca0d17e7addc3110875b3649dbbed3b8f8408b0 uses core
 8883c00fedb324165b72d5e99a14532ac1344843. Exact compiler SHA-256:
@@ -140,18 +141,21 @@ or claim Wang outperforms Go or Rust generally.
 
 The explicit benchmark above is preserved at source 5ca0d17e with its
 benchmark receipt recorded in f95ffd3f8844495cc8b75228d39b4da30bbf0a06.
-Final local proxy main is 510852283255c4702ab52804bac97158988f36bd: default
+Final public proxy main is [510852283255c4702ab52804bac97158988f36bd](https://github.com/neko233-com/proxysss-wang/commit/510852283255c4702ab52804bac97158988f36bd): default
 entry now uses event mode/32 slots, with only configuration constants
 changed after that explicit benchmark. The final defaults passed tiny Mac
 no-flags and slow-peer smoke, strict ownership and 4 VM / 4 native tests;
 serial mode remains opt-in. The numerical benchmark is not rerun evidence
 for this final default-entry revision.
-proxysss-wang is a separate local repository pending explicit visibility;
-the separate local gateway project also awaits visibility. Neither is a
-published/downloadable module. No remote URL, catalog pin or release
-tag is asserted for either. The proxy is a real workload for exercising
-runtime improvements, not justification to copy all Go internals without
-measurement.
+[proxysss-wang](https://github.com/neko233-com/proxysss-wang) is now public
+with verified default main at the exact final revision above, following
+owner approval. Its separate application repository has no LICENSE at this
+revision; public visibility does not establish an open-source license. It is
+not a library catalog entry or a release/deployed binary. The separate local
+gateway project remains outside this publication. The proxy is a real
+workload for exercising runtime improvements, not justification to copy all
+Go internals without measurement.
+
 ## 2. Reuse first; avoid duplicate libraries
 
 The current owner repository-name audit returned roughly 95 Wang-named
@@ -167,7 +171,7 @@ metric; check each public repository and current revision separately.
 | Data/validation/configuration | wang-json, wang-jsonc, wang-jsonpath, wang-json-schema, wang-toml, wang-yaml, wang-ini, wang-validation; built-in Json, jsonwire, yamlconfig, Uri, Flags |
 | Security and identifiers | wang-jwt, wang-crypto, wang-kdf, wang-uuid, wang-id; built-in Crypto only where its security contract is verified. Non-CSPRNG UUID randomness is not key or salt material. |
 | Reliability and operations | wang-retry, wang-pool, wang-ringbuffer, wang-bloom, wang-guava; built-in sync, timer, heap, datetime, cron; wang-log, wang-otel and wang-prometheus |
-| Mail and analytical data | wang-mail, wang-clickhouse; wang-elasticsearch local candidate; no second HTTP transport or duplicate JSON parser |
+| Mail and analytical data | wang-mail, wang-clickhouse; wang-elasticsearch (public main-only); no second HTTP transport or duplicate JSON parser |
 
 Do not create another Redis/cache/ORM/router/logging/metrics library merely
 to wrap existing APIs. Create new independent repositories only after search,
@@ -188,7 +192,7 @@ product need and secure transport contract exist.
   audience/issuer; keep auth behind verified TLS.
 - [x] proxysss-wang initial 32-slot readiness-driven local benchmark at
   exact 5ca0d17/core 8883c00; see wave 3 performance evidence and failure
-  history. Local-only, narrowly measured, no Go-wide parity claim.
+  history. Public main-only, narrowly measured, no Go-wide parity claim.
 - [ ] Broader reverse-proxy runtime and performance acceptance: HTTP
   keep-alive, streaming and backpressure, routing, auth/observability, TLS,
   HTTP/2 and HTTP/3 where justified; measure with bounded concurrent and
@@ -310,7 +314,7 @@ product need and secure transport contract exist.
 
 ### P1 · Messaging, observability and distributed operation
 
-- [ ] NATS: after publication approval, tag verified revision; real local
+- [ ] NATS: public main verified; release qualification and real local
   Core broker handshake/publish/subscribe/request-reply, reconnect/lifecycle,
   auth/TLS, bounded consumers, backpressure and cancellation. JetStream is
   separate durable-message functionality, not a Core NATS synonym.
@@ -318,12 +322,12 @@ product need and secure transport contract exist.
   routing, groups/heartbeat/rebalance/offset commit, TLS/SASL, retry semantics
   that never duplicate non-idempotent writes. Validate localhost broker
   fixture with explicit lifecycle and low resources.
-- [ ] Jobs: after publication approval, define a durable queue adapter over
+- [ ] Jobs: public main verified; define a durable queue adapter over
   one existing store/broker, preserve idempotency keys, lease/token ownership,
   expiry, retry limits and recovery; include concurrent claims, crash/restart
   and poison-job handling. Keep the in-memory implementation explicitly
   single-owner and separate.
-- [ ] Configuration: approve publication; compose existing parsers with
+- [ ] Configuration: public main verified; compose existing parsers with
   schema/typed conversion, allowlisted host env injection, immutable layered
   snapshots, validation and redacted diagnostic paths. Do not duplicate
   JSON/TOML/YAML parsers or add automatic full-environment collection.
@@ -347,7 +351,7 @@ product need and secure transport contract exist.
 - [ ] ClickHouse: real authenticated tiny table fixture; verify HTTP/typed
   binding result types, late errors and TLS/redirect boundaries. Add bounded
   streaming and pooling only if real workload requires it.
-- [ ] Elasticsearch: after publication approval, real small local authenticated
+- [ ] Elasticsearch: public main verified; real small local authenticated
   cluster fixture with TLS, safe API key/header handling, typed result/error,
   bounded pagination and bulk. Use common HTTP once its security/framing
   contract is complete; avoid a second divergent HTTP stack.
@@ -424,6 +428,21 @@ product need and secure transport contract exist.
   processes, keep necessary receipts and clean attributable temporary files
   after exit. Avoid full-disk scans, deleting shared caches or altering other
   engine/compiler instances.
+- [x] Owner-approved six public main-only sources verified: wang-nats,
+  wang-elasticsearch, wang-config, wang-jobs, wang-ai and proxysss-wang;
+  exact pins and test boundaries above. No tags, release, CI run or deploy
+  created through publication. Previously public OpenAPI and ClickHouse
+  receipts remain recorded.
+- [ ] Catalog main-only schema migration: current libraries/libraries.json
+  contains 36 external rows, while scripts/preflight_library_inputs.py
+  enforces exactly 27 and requires a nonempty string tag for public entries
+  (both the catalog validation and source-pin gate); null tag is reserved
+  for local-only. Existing sync scripts consume remote/path without requiring
+  a tag. Do not silently add public entries with null tags, invent tags or
+  mislabel them local-only. Update schema, exact source pin validation,
+  consumers and focused compatibility tests together, then add verified
+  public library rows and matching README/docs. Keep the proxy application
+  outside the library catalog.
 - [ ] Reconcile central `libraries/libraries.json`, library README, current
   capability docs and sync/verify targets only with verified public repos
   and pins. Mark local-only separately; no fabricated releases or tags.
