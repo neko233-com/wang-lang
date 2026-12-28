@@ -1,0 +1,55 @@
+// Run with wang run tests/fixtures/SourceHandleChurn.wang -- <mode> <iterations>.
+// Each branch uses an identical unit payload. The caller can sample the process
+// externally during the measured loop and the final idle period.
+import os;
+
+fn signal(done: Channel<int64>) {
+    done.Send(1);
+}
+
+fn consumer(input: Channel<int64>, done: Channel<int64>) {
+    while (true) {
+        let value = input.Receive();
+        if (value < 0) { return; }
+        done.Send(value);
+    }
+}
+
+fn main() {
+    let args = os.args();
+    AssertEq(args.Len(), 2);
+    let mode = args.Get(0);
+    let rounds = args.Get(1).ToI64();
+    Assert(rounds > 0 && rounds <= 10000000);
+    Assert(mode == "control" || mode == "channels" || mode == "tasks" || mode == "batch" || mode == "idle");
+    let shared: Channel<int64> = Channel.Create(16);
+    let input: Channel<int64> = Channel.Create(1);
+    if (mode == "idle") { wang func consumer(input, shared); }
+    for i in 0..rounds {
+        if (mode == "control") {
+            signal(shared);
+            AssertEq(shared.Receive(), 1);
+        } else if (mode == "channels") {
+            let done: Channel<int64> = Channel.Create(16);
+            signal(done);
+            AssertEq(done.Receive(), 1);
+            done.Close();
+        } else if (mode == "tasks") {
+            let task = Task.Launch(signal, shared);
+            AssertEq(shared.Receive(), 1);
+            Assert(task.Join());
+        } else if (mode == "batch") {
+            let done: Channel<int64> = Channel.Create(16);
+            for j in 0..4 { let item = Task.Launch(signal, done); }
+            for j in 0..4 { AssertEq(done.Receive(), 1); }
+        } else {
+            Time.SleepMs(15);
+            input.Send(i);
+            AssertEq(shared.Receive(), i);
+        }
+        if (i % 2000 == 0) { Time.SleepMs(15); }
+    }
+    if (mode == "idle") { input.Send(-1); }
+    Io.Println(mode + " complete " + ToString(rounds));
+    Time.SleepMs(1000);
+}

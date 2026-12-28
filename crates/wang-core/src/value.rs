@@ -35,6 +35,20 @@ pub struct Obj {
     pub fields: Vec<(String, Value)>,
 }
 
+/// VM object storage. A runtime handle owns a lease outside the public,
+/// mutable object fields; copying visible fields cannot mint another lease.
+#[derive(Debug)]
+#[doc(hidden)]
+pub struct ObjectCell {
+    inner: RefCell<Obj>,
+    pub(crate) lease: Option<Arc<crate::builtins::HandleLease>>,
+}
+
+impl std::ops::Deref for ObjectCell {
+    type Target = RefCell<Obj>;
+    fn deref(&self) -> &Self::Target { &self.inner }
+}
+
 impl Obj {
     // Only the runtime constructors mint these exact, unqualified keys.
     // Checked classes have module-qualified keys; host-built objects have
@@ -419,7 +433,7 @@ pub enum Value {
     Map(Rc<RefCell<Vec<(Value, Value)>>>),
     Set(Rc<RefCell<Vec<Value>>>),
     Queue(Rc<RefCell<std::collections::VecDeque<Value>>>),
-    Obj(Rc<RefCell<Obj>>),
+    Obj(Rc<ObjectCell>),
     #[doc(hidden)]
     CancellationToken(CancellationToken),
     #[cfg(all(feature = "private-win64-managed-task-vm", target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
@@ -543,7 +557,11 @@ impl Value {
     }
 
     pub fn obj(object: Obj) -> Value {
-        let handle = Rc::new(RefCell::new(object));
+        Self::leased_obj(object, None)
+    }
+
+    pub(crate) fn leased_obj(object: Obj, lease: Option<Arc<crate::builtins::HandleLease>>) -> Value {
+        let handle = Rc::new(ObjectCell { inner: RefCell::new(object), lease });
         track(HeapSlot::Obj(Rc::downgrade(&handle)));
         Value::Obj(handle)
     }
@@ -785,7 +803,7 @@ enum HeapSlot {
     Map(Weak<RefCell<Vec<(Value, Value)>>>),
     Set(Weak<RefCell<Vec<Value>>>),
     Queue(Weak<RefCell<VecDeque<Value>>>),
-    Obj(Weak<RefCell<Obj>>),
+    Obj(Weak<ObjectCell>),
     Bytes(Weak<RefCell<Vec<u8>>>),
 }
 

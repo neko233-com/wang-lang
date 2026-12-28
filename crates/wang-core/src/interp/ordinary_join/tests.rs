@@ -200,7 +200,7 @@ fn ordinary_join_close_after_ready_cancels_before_suffix_and_waits_for_handoff()
 
     let observed = catch_unwind(AssertUnwindSafe(|| {
         until(|| peers.snapshot().2.contains(&Event::Running(target_id)));
-        let observer = call(&mut vm, "begin", vec![target, output.clone()]);
+        let observer = call(&mut vm, "begin", vec![target.clone(), output.clone()]);
         let observer_id = id(&observer);
         until(|| probe_resume(target_id).0 == 1);
         assert!(owned.snapshot().2.contains(&Event::JoinParked(observer_id)));
@@ -245,7 +245,7 @@ fn ordinary_join_close_after_ready_cancels_before_suffix_and_waits_for_handoff()
         assert!(!events.contains(&Event::Retired(observer_id)));
         assert!(!controller.as_ref().unwrap().is_finished());
 
-        (observer_id, other_id)
+        (observer_id, other_id, observer)
     }));
 
     // Always unblock the real fixture endpoints and tail, even if the
@@ -259,7 +259,7 @@ fn ordinary_join_close_after_ready_cancels_before_suffix_and_waits_for_handoff()
     });
     until(|| peers.snapshot().1 == 0 && owned.snapshot().1 == 0);
     assert_eq!(vm.finish_owned_workers(), Some(OwnedWorkerShutdown { joined: 2, panicked: 0 }));
-    let (observer_id, other_id) = observed.unwrap_or_else(|failure| resume_unwind(failure));
+    let (observer_id, other_id, observer) = observed.unwrap_or_else(|failure| resume_unwind(failure));
 
     let drained = drained.expect("real close controller");
     assert_eq!(drained.status, DrainStatus::Quiet);
@@ -290,6 +290,9 @@ fn ordinary_join_close_after_ready_cancels_before_suffix_and_waits_for_handoff()
     assert!(terminal.max(once(Event::BodyRetired(observer_id))) < retired);
     assert_eq!(probe_scope(observer_id), (0, true, true));
     assert_eq!(probe_resume(target_id), (0, false, false));
+    drop((observer, target));
+    assert!(crate::builtins::probe_task_slot_weak(observer_id).is_none());
+    assert!(crate::builtins::probe_task_slot_weak(target_id).is_none());
     assert!(matches!(call(&mut peer, "length", vec![output]), Value::Int(0)));
     let peer_events = peers.snapshot().2;
     for id in [target_id, other_id] {

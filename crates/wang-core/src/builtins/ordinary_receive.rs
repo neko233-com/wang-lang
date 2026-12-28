@@ -35,7 +35,7 @@ impl Offer {
         cancel: &Arc<TaskCancellation>,
     ) -> Option<Self> {
         let channel = |value: &SendValue| match value {
-            SendValue::Handle { name, id } if name.as_str() == Obj::CHANNEL_KEY => channel_slot(*id),
+            SendValue::Handle { name, id, .. } if name.as_str() == Obj::CHANNEL_KEY => channel_slot(*id),
             _ => None,
         };
         let input = channel(input)?;
@@ -276,6 +276,12 @@ impl Registration {
 #[cfg(test)]
 pub(crate) fn probe(task: i64) -> Option<Weak<Registration>> {
     parked().lock().expect("ordinary receive index").get(&task).map(Arc::downgrade)
+}
+
+#[cfg(test)]
+pub(crate) fn probe_input_detached(input: &crate::Value) -> bool {
+    let id = super::handle_id(input, Obj::CHANNEL_KEY).unwrap();
+    channel_slot(id).unwrap().state.lock().unwrap().receive_listener.is_none()
 }
 
 #[cfg(test)]

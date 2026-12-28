@@ -513,7 +513,8 @@ fn fresh_main_cancel_linked_join_observer_retires_without_touching_peer() {
                     // The target's one linked waiter, in this two-task fixture, is
                     // the observer. The probe calls the existing Task.Cancel path.
                     if probe_resume(*peer).0 == 1 {
-                        return Some((*peer, *observer, cancel_resume_probe(*observer)));
+                        let pins = [*peer, *observer].map(crate::builtins::probe_live_task);
+                        return Some((*peer, *observer, pins, cancel_resume_probe(*observer)));
                     }
                 }
                 std::thread::sleep(Duration::from_millis(1));
@@ -526,7 +527,7 @@ fn fresh_main_cancel_linked_join_observer_retires_without_touching_peer() {
         let result = root.invoke().finish(ROOT_ERROR_GRACE);
         (result, controller.join().expect("owned cancellation controller"))
     });
-    let (peer, observer, accepted) = cancelled.expect("no actual linked fresh-main waiter");
+    let (peer, observer, [peer_pin, observer_pin], accepted) = cancelled.expect("no actual linked fresh-main waiter");
     assert!(accepted, "the linked observer did not accept cancellation");
     assert_eq!(result.expect("fresh main fixture did not finish cleanly"), 0);
 
@@ -562,13 +563,13 @@ fn fresh_main_cancel_linked_join_observer_retires_without_touching_peer() {
         assert!(once(Event::Running(id)) < terminal.min(body));
         assert!(terminal.max(body) < retired);
     }
-    assert_eq!(probe_resume(peer), (0, false, false));
-    assert_eq!(probe_resume(observer), (0, true, false));
+    crate::builtins::assert_retired_task(peer, peer_pin, TaskOutcome::Completed);
+    crate::builtins::assert_retired_task(observer, observer_pin, TaskOutcome::Cancelled);
 }
 
 #[test]
 fn fresh_main_alias_waiters_release_exact_pins_after_one_cancel_and_one_delivery() {
-    use crate::builtins::{cancel_resume_probe, probe_fresh_join_links, probe_resume, TaskOutcome};
+    use crate::builtins::{cancel_resume_probe, probe_fresh_join_links, TaskOutcome};
     use crate::scheduler::ordinary_ownership::{Event, Origin, Route};
     use std::time::Instant;
 
@@ -599,7 +600,8 @@ fn fresh_main_alias_waiters_release_exact_pins_after_one_cancel_and_one_delivery
                         // Require actual weak backlinks and their matching
                         // owning index entries, not merely dispatch.
                         if let Some(links) = probe_fresh_join_links(*peer, *first, *second) {
-                            return Some((*peer, *first, *second, links, cancel_resume_probe(*first)));
+                            let pins = [*peer, *first, *second].map(crate::builtins::probe_live_task);
+                            return Some((*peer, *first, *second, links, pins, cancel_resume_probe(*first)));
                         }
                     }
                     std::thread::sleep(Duration::from_millis(1));
@@ -611,7 +613,7 @@ fn fresh_main_alias_waiters_release_exact_pins_after_one_cancel_and_one_delivery
             let result = root.invoke().finish(ROOT_ERROR_GRACE);
             (result, controller.join().expect("owned controller"))
         });
-        let (peer, first, second, links, accepted) =
+        let (peer, first, second, links, [peer_pin, first_pin, second_pin], accepted) =
             observation.expect("both live ordinary aliases must park on the exact peer");
         assert!(accepted);
         assert_eq!(result.expect("lawful joined outcomes"), 0);
@@ -647,9 +649,9 @@ fn fresh_main_alias_waiters_release_exact_pins_after_one_cancel_and_one_delivery
         for (task, terminal) in [(peer, p), (first, a), (second, b)] {
             assert!(terminal.max(once(Event::BodyRetired(task))) < once(Event::Retired(task)));
         }
-        assert_eq!(probe_resume(peer), (0, false, false));
-        assert_eq!(probe_resume(first), (0, true, false));
-        assert_eq!(probe_resume(second), (0, false, false));
+        crate::builtins::assert_retired_task(peer, peer_pin, TaskOutcome::Completed);
+        crate::builtins::assert_retired_task(first, first_pin, TaskOutcome::Cancelled);
+        crate::builtins::assert_retired_task(second, second_pin, TaskOutcome::Completed);
     }
 }
 
@@ -801,7 +803,7 @@ fn ordinary_error_retains_and_reaps_the_original_timer_and_worker_pool() {
 
 #[test]
 fn quiet_fresh_root_error_joins_its_ordinary_worker_pool() {
-    use crate::builtins::{probe_resume, TaskOutcome};
+    use crate::builtins::TaskOutcome;
     use crate::scheduler::ordinary_ownership::{Event, Origin, Route};
 
     let checked = source(include_str!(concat!(
@@ -821,6 +823,7 @@ fn quiet_fresh_root_error_joins_its_ordinary_worker_pool() {
     }).collect::<Vec<_>>();
     let [worker] = worker.as_slice() else { panic!("expected one owned ordinary worker") };
     assert!(pending.contains(&Event::Running(*worker)));
+    let pin = crate::builtins::probe_live_task(*worker);
 
     // Keep a non-owner reference: dropping the last Arc cannot masquerade
     // as closing the sender and joining actual OS worker handles.
@@ -846,7 +849,7 @@ fn quiet_fresh_root_error_joins_its_ordinary_worker_pool() {
     let terminal = once(Event::Terminal(*worker, TaskOutcome::Cancelled));
     let body = once(Event::BodyRetired(*worker));
     assert!(terminal < body && body < once(Event::Retired(*worker)));
-    assert_eq!(probe_resume(*worker), (0, true, false));
+    crate::builtins::assert_retired_task(*worker, pin, TaskOutcome::Cancelled);
 }
 
 #[test]
@@ -1044,6 +1047,7 @@ fn fresh_ordinary_empty_channel_close_wakes_the_armed_relay_once() {
         assert_eq!((output_len, output_backing, output_limit, output_closed), (0, 0, 2, false));
 
         // This VM owns no relay admission. Normal checked Close alone wakes it;
+        let relay_pin = crate::builtins::probe_live_task(relay);
         // the fixture never enqueues a payload or cancels an outstanding job.
         assert!(matches!(peer.call_function(0, "close_peer", vec![input.clone()],
             Span::default()).unwrap(), Value::Void));
@@ -1052,7 +1056,7 @@ fn fresh_ordinary_empty_channel_close_wakes_the_armed_relay_once() {
 
         assert_eq!(probe_channel_backing(input), Some((input_id, 0, 0, 2, true)));
         assert_eq!(probe_channel_backing(output), Some((output_id, 0, 0, 2, false)));
-        assert_eq!(ordinary_receive::probe_links(input, relay, &registration), Some((None, None)));
+        assert!(ordinary_receive::probe_input_detached(input));
         assert!(ordinary_receive::probe(relay).is_none());
         assert!(registration.upgrade().is_none(), "registration was still retained");
 
@@ -1069,7 +1073,7 @@ fn fresh_ordinary_empty_channel_close_wakes_the_armed_relay_once() {
         // The checked suffix diagnostic becomes Failed only after the suffix
         // leaves. Independent main's result is unchanged.
         let done = once(Event::Terminal(relay, TaskOutcome::Failed));
-        assert_eq!(crate::builtins::probe_resume(relay), (0, false, true));
+        crate::builtins::assert_retired_task(relay, relay_pin, TaskOutcome::Failed);
         assert!(armed < once(Event::Running(marker)) && once(Event::Retired(marker)) < queued);
         assert!(queued < claim && claim < done);
         assert!(done.max(once(Event::BodyRetired(relay))) < once(Event::Retired(relay)));
@@ -1090,7 +1094,7 @@ fn fresh_ordinary_empty_channel_close_wakes_the_armed_relay_once() {
 // Use the same benign accepted program for source and ABI2. The per-VM
 // witness never upgrades during execution and cannot extend the slot's life.
 #[test]
-fn discarded_fresh_task_releases_only_producer_record_after_terminal() {
+fn discarded_fresh_task_and_dropped_observer_release_after_terminal() {
     const FIXTURE: &str = include_str!("../../../../../tests/fixtures/ObserverlessFreshTask.wang");
     let original = source(FIXTURE);
     let archive = cold(&original);
@@ -1116,15 +1120,14 @@ fn discarded_fresh_task_releases_only_producer_record_after_terminal() {
 
         assert_eq!(weak.strong_count(), 0, "exact private slot remained owned");
         assert!(probe_task_slot_weak(*discarded).is_none(), "private registry entry remained");
-        assert_eq!(probe_task_registry(queue), (0, 1, 0, 0), "keep only the real observed Task");
+        assert_eq!(probe_task_registry(queue), (0, 0, 0, 0), "neither Task escapes main");
         let ids: Vec<_> = events.iter().filter_map(|event| match event {
             Event::Bound(id, Origin::Entry, None, Route::Ordinary) => Some(*id),
             _ => None,
         }).collect();
         let [first, control] = ids.as_slice() else { panic!("two ordinary Task records") };
         assert_eq!(first, discarded);
-        let control_slot = probe_task_slot_weak(*control).expect("observed slot is still in registry");
-        assert!(control_slot.strong_count() > 0);
+        assert!(probe_task_slot_weak(*control).is_none(), "the real observer was dropped on return");
         for id in ids {
             let index = |event| {
                 let hits: Vec<_> = events.iter().enumerate()
@@ -1473,8 +1476,8 @@ fn successful_fresh_root_joins_owned_pool_after_join_delivery() {
             exactly_once(Event::BodyRetired(id));
             exactly_once(Event::Retired(id));
         }
-        // Worker ownership is not the lifetime of observed task handles.
-        assert_eq!(probe_task_registry(identity), (0, 3, 0, 0));
+        // No observed handle escapes this fixture.
+        assert_eq!(probe_task_registry(identity), (0, 0, 0, 0));
     }
 }
 

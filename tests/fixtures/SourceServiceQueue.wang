@@ -1,0 +1,28 @@
+// Source VM only: wang run --service tests/fixtures/SourceServiceQueue.wang
+// A late producer is submitted after every original worker entered Accept.
+fn occupy(ready: Channel<int>) {
+    ready.Send(1);
+    let req = Sys.HttpAccept(Json.FromI64(5000));
+    AssertEq(Json.Type(req), "null");
+}
+
+fn producer(done: Channel<int>) {
+    done.Send(101);
+}
+
+fn main() {
+    let n = Thread.AvailableParallelism();
+    let port = Sys.HttpListen(Json.FromString("127.0.0.1:0"));
+    AssertEq(Json.Type(port), "int");
+    let ready: Channel<int> = Channel.Create(n as int32);
+    let done: Channel<int> = Channel.Create(1);
+    for i in 0..n { wang func occupy(ready); }
+    for i in 0..n { AssertEq(ready.Receive(), 1); }
+    Time.SleepMs(150);
+    let start = Time.NowMs();
+    wang func producer(done);
+    AssertEq(done.Receive(), 101);
+    let elapsed = Time.NowMs() - start;
+    Io.Println("occupiers=" + ToString(n) + " producer_ms=" + ToString(elapsed));
+    Assert(elapsed < 3000);
+}

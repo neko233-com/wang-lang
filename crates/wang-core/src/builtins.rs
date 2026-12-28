@@ -32,6 +32,11 @@ type R<T> = Result<T, RuntimeError>;
 
 #[cfg(test)]
 mod cancellation_token_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod handle_lifetime_tests;
+
+mod handle_lifetime;
+pub(crate) use handle_lifetime::HandleLease;
 
 #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
 pub(crate) mod ordinary_receive;
@@ -153,14 +158,14 @@ fn handle_id(value: &Value, expected: &str) -> Option<i64> {
 }
 
 fn channel_object(id: i64, capacity: i64) -> Value {
-    Value::obj(Obj {
+    Value::leased_obj(Obj {
         key: Obj::CHANNEL_KEY.to_string(),
         name: Obj::CHANNEL_KEY.to_string(),
         fields: vec![
             ("id".to_string(), Value::Int(id)),
             ("capacity".to_string(), Value::Int(capacity)),
         ],
-    })
+    }, Some(Arc::new(HandleLease::Channel(id))))
 }
 
 fn wake_channel_waiters() {
@@ -244,12 +249,10 @@ fn channel_send_value<H: Host>(
     if !blocking && (state.closed || state.queue.len() >= capacity) {
         return Ok(false);
     }
-    if blocking && state.queue.len() >= capacity && !state.closed {
-        // A worker blocked on a full channel must not starve the producer
-        // queued behind it on the same fixed scheduler pool.
-        #[cfg(not(target_arch = "wasm32"))]
-        vm.grow_scheduler();
-    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _wait = if blocking && state.queue.len() >= capacity && !state.closed {
+        vm.grow_scheduler()
+    } else { None };
     while state.queue.len() >= capacity && !state.closed {
         if vm.is_cancelled() {
             return Err(err(module, span, "coroutine cancelled"));
@@ -385,7 +388,7 @@ fn channel_recv_value<H: Host>(
     let slot = channel_slot(id)
         .ok_or_else(|| err(module, span, format!("unknown channel id {id}")))?;
     #[cfg(not(target_arch = "wasm32"))]
-    let mut grew = false;
+    let mut waiting = None;
     #[cfg(all(test, target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
     let mut waited = false;
     loop {
@@ -444,11 +447,7 @@ fn channel_recv_value<H: Host>(
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            if !grew {
-                // Grow before blocking so a queued producer can run.
-                vm.grow_scheduler();
-                grew = true;
-            }
+            waiting.get_or_insert_with(|| vm.grow_scheduler());
             let state = slot.state.lock().expect("channel poisoned");
             let _ = slot
                 .ready
@@ -587,6 +586,8 @@ pub(crate) enum TaskValue {
 
 #[derive(Default)]
 struct TaskState {
+    // Only set when the final Wang observer was released before publication.
+    retire_on_terminal: Option<i64>,
     // None is running; a terminal result is immutable.
     terminal: Option<TaskOutcome>,
     #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -993,6 +994,7 @@ fn task_finish_slot_with_body(
             probe.observe(outcome);
         }
         state.terminal = Some(outcome);
+        let retire_on_terminal = state.retire_on_terminal.take();
         let parent = state.parent.take();
         #[cfg(not(target_arch = "wasm32"))]
         let waiters = std::mem::take(&mut state.waiters);
@@ -1006,6 +1008,7 @@ fn task_finish_slot_with_body(
         // outside the state gate. A genuine execution pin can outlive it.
         drop(cancellation);
         slot.finished.notify_all();
+        if let Some(id) = retire_on_terminal { retire_task_slot(id, &slot); }
         #[cfg(not(target_arch = "wasm32"))]
         for waiter in waiters.into_values().filter_map(WaiterLink::into_registration) {
             waiter.resolve(Some(ResumeJoin::Terminal(outcome)));
@@ -1020,7 +1023,7 @@ fn task_finish_slot_with_body(
             // needed after terminal publication and the normal waiter pass.
             // Finalize the record before acknowledging terminal ownership
             // and before the worker/queue-refusal path drops pending/body.
-            if let Some(id) = indexed { retire_producer_slot(id, &slot); }
+            if let Some(id) = indexed { retire_task_slot(id, &slot); }
         }
         #[cfg(all(test, target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
         if slot.private_observer.is_some() {
@@ -1043,8 +1046,7 @@ fn task_finish_slot_with_body(
     }
 }
 
-#[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
-fn retire_producer_slot(id: i64, slot: &Arc<TaskSlot>) {
+fn retire_task_slot(id: i64, slot: &Arc<TaskSlot>) {
     use std::collections::hash_map::Entry;
     let removed = {
         let mut table = task_table().lock().expect("task table poisoned");
@@ -1507,6 +1509,22 @@ pub(crate) fn probe_resume(task: i64) -> (usize, bool, bool) {
     (state.waiters.len(), state.terminal == Some(TaskOutcome::Cancelled), state.terminal == Some(TaskOutcome::Failed))
 }
 
+// Pin the exact slot while a test still knows it is pending. Do not mint a
+// Wang observer: publication and the registry lifetime remain unmodified.
+#[cfg(all(test, target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+pub(crate) fn probe_live_task(id: i64) -> Arc<TaskSlot> {
+    task_record(id).expect("live task before test releases its gate")
+}
+
+#[cfg(all(test, target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+pub(crate) fn assert_retired_task(id: i64, pin: Arc<TaskSlot>, outcome: TaskOutcome) {
+    assert!(task_record(id).is_none(), "dead observer retained in process registry");
+    let state = pin.state.lock().unwrap();
+    assert_eq!(state.terminal, Some(outcome));
+    assert!(state.body_finished && state.children == 0 && state.parent.is_none());
+    assert!(state.waiters.is_empty() && state.receive_waiter.is_none());
+}
+
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) fn cancel_resume_probe(task: i64) -> bool { task_cancel(task) }
 
@@ -1679,7 +1697,7 @@ fn task_join_slot<H: Host>(vm: &mut Vm<H>, slot: &TaskSlot, module: usize, span:
     #[cfg(not(target_arch = "wasm32"))]
     {
         let mut state = slot.state.lock().expect("task state poisoned");
-        let mut waiting = false;
+        let mut waiting = None;
         loop {
             // A result already available is still a cooperative delivery
             // boundary; do not hand it to a cancelled waiter.
@@ -1687,10 +1705,7 @@ fn task_join_slot<H: Host>(vm: &mut Vm<H>, slot: &TaskSlot, module: usize, span:
             if let Some(outcome) = state.terminal {
                 return Ok(outcome == TaskOutcome::Completed);
             }
-            if !waiting {
-                vm.grow_scheduler();
-                waiting = true;
-            }
+            waiting.get_or_insert_with(|| vm.grow_scheduler());
             state = slot
                 .finished
                 .wait_timeout(state, std::time::Duration::from_millis(5))
@@ -1804,12 +1819,24 @@ pub(crate) fn task_await_outcome_i32<H: Host>(
     ))
 }
 
-pub(crate) fn task_object(id: i64) -> Value {
-    Value::obj(Obj {
+fn task_metadata(id: i64) -> Obj {
+    Obj {
         key: Obj::TASK_KEY.to_string(),
         name: Obj::TASK_KEY.to_string(),
         fields: vec![("id".to_string(), Value::Int(id))],
-    })
+    }
+}
+
+/// Called exactly once when a source operation publishes its new handle.
+pub(crate) fn publish_task(id: i64) -> Value {
+    Value::leased_obj(task_metadata(id), Some(Arc::new(HandleLease::Task(id))))
+}
+
+// Internal tests also synthesize numeric lookups for scheduler-owned slots.
+// These do not publish a new Wang owner.
+#[cfg(test)]
+pub(crate) fn task_object(id: i64) -> Value {
+    Value::obj(task_metadata(id))
 }
 
 pub(crate) fn token_flag_value(value: &Value) -> Option<Arc<AtomicBool>> {
@@ -2031,6 +2058,8 @@ pub(crate) fn channel_select_pair<H: Host>(
     };
     let (a, left) = resolve(left)?;
     let (b, right) = resolve(right)?;
+    #[cfg(not(target_arch = "wasm32"))]
+    let mut waiting = None;
     loop {
         let observed = channel_version();
         vm.check_cancelled(module, span)?;
@@ -2054,6 +2083,8 @@ pub(crate) fn channel_select_pair<H: Host>(
         }
         // Never hold a channel/task lock while sleeping. Publishers advance
         // the shared stamp, so a pulse between this scan and wait is not lost.
+        #[cfg(not(target_arch = "wasm32"))]
+        waiting.get_or_insert_with(|| vm.grow_scheduler());
         wait_channel_change(observed, vm.poll_owned_channel_pair());
     }
 }
@@ -2066,8 +2097,12 @@ mod channel_pair_tests {
 
     #[test]
     fn cancelling_a_parked_channel_pair_does_not_require_a_channel_mutation() {
-        let a = handle_id(&channel_create(1), "Channel").unwrap();
-        let b = handle_id(&channel_create(1), "Channel").unwrap();
+        let left = channel_create(1);
+        let right = channel_create(1);
+        let a = handle_id(&left, "Channel").unwrap();
+        let b = handle_id(&right, "Channel").unwrap();
+        let left_pin = SendValue::from_value(&left).unwrap();
+        let right_pin = SendValue::from_value(&right).unwrap();
         let (parent, _) = create_task_state(None, None, 0);
         let (child, flag) = create_task_state(None, Some(parent), 0);
         task_finish(parent);
@@ -2077,8 +2112,8 @@ mod channel_pair_tests {
             vm.mark_worker();
             vm.enter_task(Some(child), flag);
             vm.set_fallible_task(true);
-            let left = channel_object(a, 1);
-            let right = channel_object(b, 1);
+            let left = left_pin.into_value();
+            let right = right_pin.into_value();
             let result = channel_select_pair(&vm, &left, &right, 0, Span::default());
             task_finish(child);
             send.send(result.map(|value| value.display())).unwrap();
@@ -3376,6 +3411,9 @@ pub fn call_builtin<H: Host>(
         #[cfg(not(target_arch = "wasm32"))]
         op if crate::service::known(op) => {
             let input = as_json(&arg(&args, 0, module, span)?, module, span)?;
+            let _wait = matches!(op, "Sys.HttpAccept" | "Sys.HttpBody" | "Sys.HttpForm"
+                | "Sys.HttpReply" | "Sys.ServiceExec" | "Sys.ServiceZip")
+                .then(|| vm.grow_scheduler());
             let value = crate::service::invoke(op, &input.borrow()).ok_or_else(||
                 err(module, span, "trusted service primitive requires wang run --service")
                     .with_code("E_MODULE_DENIED"))?;
@@ -6347,7 +6385,7 @@ fn sys_call_sync<H: Host>(
     module: usize,
     span: Span,
 ) -> R<Value> {
-    if matches!(
+    let _wait = if matches!(
         op,
         "Sys.SyncMutexLock"
             | "Sys.SyncRlock"
@@ -6359,8 +6397,8 @@ fn sys_call_sync<H: Host>(
     ) {
         // A worker blocking on a sync primitive must not starve the party
         // queued behind it on the same fixed scheduler pool.
-        vm.grow_scheduler();
-    }
+        vm.grow_scheduler()
+    } else { None };
     sys_call_sync_values(op, args, module, span)
 }
 

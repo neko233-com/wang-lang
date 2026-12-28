@@ -202,7 +202,7 @@ pub(crate) enum SendValue {
     Array(Vec<SendValue>),
     List(Vec<SendValue>),
     /// Opaque registry-backed channel or task.
-    Handle { name: String, id: i64 },
+    Handle { name: String, id: i64, lease: Option<Arc<crate::builtins::HandleLease>> },
     /// A queue or worker capture owns the same cancellation flag as the sender.
     CancellationToken(CancellationToken),
     #[cfg(all(feature = "private-win64-managed-task-vm", target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
@@ -317,8 +317,8 @@ impl PayloadCopy {
                     SendValue::Array(copied)
                 }
             }
-            Value::Obj(object) => {
-                let object = object.try_borrow()
+            Value::Obj(cell) => {
+                let object = cell.try_borrow()
                     .map_err(|_| "worker or channel payload object is already mutably borrowed")?;
                 if matches!(object.key.as_str(), Obj::CHANNEL_KEY | Obj::TASK_KEY) {
                     if let Some((_, Value::Int(id))) =
@@ -327,6 +327,7 @@ impl PayloadCopy {
                         return Ok(SendValue::Handle {
                             name: self.copy_text(&object.key)?,
                             id: *id,
+                            lease: cell.lease.clone(),
                         });
                     }
                 }
@@ -364,11 +365,11 @@ impl SendValue {
             SendValue::List(items) => {
                 Value::list(items.into_iter().map(SendValue::into_value).collect())
             }
-            SendValue::Handle { name, id } => Value::obj(crate::value::Obj {
+            SendValue::Handle { name, id, lease } => Value::leased_obj(crate::value::Obj {
                 key: name.clone(),
                 name,
                 fields: vec![("id".to_string(), Value::Int(id))],
-            }),
+            }, lease),
             #[cfg(all(feature = "private-win64-managed-task-vm", target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
             SendValue::ManagedTask(observer) => Value::ManagedTask(observer),
             SendValue::CancellationToken(token) => Value::CancellationToken(token),
@@ -824,12 +825,9 @@ impl<H: Host> Vm<H> {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn grow_scheduler(&self) {
-        if self.in_worker {
-            if let Some(scheduler) = &self.scheduler {
-                scheduler.queue().grow();
-            }
-        }
+    pub(crate) fn grow_scheduler(&self) -> Option<crate::scheduler::BlockingWorker> {
+        if !self.in_worker { return None; }
+        Some(self.scheduler.as_ref()?.queue().blocking())
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -2985,7 +2983,7 @@ impl<H: Host> Vm<H> {
                 None => None,
             };
             let task = scheduler.produce_deadline(self.current_task, delay, reserved);
-            Ok(crate::builtins::task_object(task))
+            Ok(crate::builtins::publish_task(task))
         }
         #[cfg(not(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc")))]
         {
@@ -3038,7 +3036,7 @@ impl<H: Host> Vm<H> {
                     (SendValue::Int(_) | SendValue::UInt(_) | SendValue::Float(_) | SendValue::Bool(_), ResumeSlot::Scalar)
                     | (SendValue::Arc(_), ResumeSlot::RetainedArc) => true,
                     (SendValue::Handle { name, .. }, ResumeSlot::Task) => name == "Task",
-                    (SendValue::Handle { name, id }, ResumeSlot::Channel) => name == "Channel" && *id > 0,
+                    (SendValue::Handle { name, id, .. }, ResumeSlot::Channel) => name == "Channel" && *id > 0,
                     _ => false,
                 };
                 if !valid {
@@ -3084,7 +3082,7 @@ impl<H: Host> Vm<H> {
                 crate::builtins::task_finish(id);
                 drop(ownership);
             }
-            Ok(crate::builtins::task_object(id))
+            Ok(crate::builtins::publish_task(id))
         }
     }
 
@@ -3187,7 +3185,7 @@ impl<H: Host> Vm<H> {
                 cancel: Some(flag),
                 fallible,
             });
-            Ok(crate::builtins::task_object(task_id))
+            Ok(crate::builtins::publish_task(task_id))
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -3241,7 +3239,7 @@ impl<H: Host> Vm<H> {
                     program, target.module, target.name.clone(), values,
                     task_id, flag, ordinary, self.profile_for_worker(), park,
                 );
-                return Ok(crate::builtins::task_object(task_id));
+                return Ok(crate::builtins::publish_task(task_id));
             }
             #[cfg(all(test, target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
             if matches!(transport, TaskTransport::MoveArc | TaskTransport::MoveArcPair) {
@@ -3263,7 +3261,7 @@ impl<H: Host> Vm<H> {
                 ordinary,
                 self.profile_for_worker(),
             );
-            Ok(crate::builtins::task_object(task_id))
+            Ok(crate::builtins::publish_task(task_id))
         }
     }
 

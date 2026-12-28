@@ -10,6 +10,14 @@
 - 发布版本号只允许补丁小版本（`1.0.x`）自动推进；中版本与大版本必须用户事先确认。标签必须与 `Cargo.toml` 版本、`CHANGELOG.md` 当前节、Release 资产一致。
 - 历史边界：`v0.1.0..v1.0.0` 的 3723 个提交与 456 份 OpenSpec 验证/验证记录作为 1.0 基座归档在 Git 与 [EVIDENCE.md](../EVIDENCE.md) / `openspec/changes/*`；从 `1.0.0` 起的每次发布和每个可观察改动逐项登记在本文件。所有提交的权威完整列表始终是 `git log`（可用 `git log --reverse v1.0.0..` 导出）。
 
+## 2026-12-28 · 源码 VM 无环句柄退役与按需补偿（主线候选，未发布）
+
+- 旧行为：Task 和 Channel 注册表长期强持有历史槽，阻塞时每次新增线程。新行为：对象和跨 worker 载荷携带同一观察权。通道无引用时摘除，任务还须完成终态发布。阻塞补偿同时要求全部 worker 正在受支持的等待中、队列有待运行项。已有补偿线程复用到执行器退出。
+- 兼容：Wang 调用不变。Rust 内层 `Value::Obj` 载体改为含独立观察权的 `ObjectCell`，仍可借用和检查字段。宿主使用 `Value::obj` 构造普通对象，不用数值 ID 重新构造资源。强引用闭环仍须主动断开。未更改原生、WBC、嵌入 ABI。
+- Windows x64，基线 `af99d5fe`。三项生命周期新断言原先均失败，修复后通过。`cargo check --workspace --all-targets --locked -j 2` 和 `cargo test -p wang-core --test task_executor_parity --locked -j 2` 通过。库测试以 `cargo test -p wang-core --lib --locked -j 2 -- handle_lifetime_tests ordinary_ownership_tests scheduler:: root_cli_bridge channel_select ordinary_task_producer ordinary_join cancellation task_ --test-threads=1 --skip scheduler::typed_child::tests` 验收，107 通过、4 忽略、0 失败。独立补跑 `--ignored private_ordinary_task_lifecycle_vm_baseline` 1/1；补偿与就绪交接三项连续 35 轮通过。12 个 Wang 文件共 30/30，含 `tests/SourceHandleLifetime.test.wang`、Task*、Channel*、CheckedAssertionExits、NumericTaskTraps。
+- `cargo build -p wang-cli --release --locked -j 2` 后以 `wang run tests/fixtures/SourceHandleChurn.wang -- 模式 轮数` 实测，进程退出前空闲期的私有内存（十进制 MB）为 channels 600000 轮 178.89 → 2.35、tasks 168325 轮 47.39 → 6.64、batch 117171 轮 162.60 → 7.07；idle 240 轮末线程数 277 → 36。32 个线程同时阻塞时 `wang run --service tests/fixtures/SourceServiceQueue.wang` 的后到生产者等待从 4848 毫秒降至 0 毫秒（毫秒分辨率）。这些样本不是容量上限承诺。
+- 未覆盖：Linux、Darwin、Wasm、AOT、WBC 未做本项跨平台签收。独立的 `scheduler::typed_child::tests::linked_checked_int32_releases_one_worker_and_drains_once` 在干净基线与本候选均失败，`typed_child.rs` 私有夹具将已返回 TaskOutcome 的 await 表达式作为 int32 相加，构造 SourcePlan 时拒绝，未执行本次调度路径。该问题不纳入本项通过数。
+
 ## 2026-12-28 · 可信服务原语（主线候选，未发布）
 
 - Windows x64 源码 VM 新增显式 `wang run --service`，普通运行拒绝服务权限。HTTP、SQLite、目录通知和带超时的进程调用见 [服务契约](service.md)。不向 AOT、WBC、Wasm 暴露此能力。

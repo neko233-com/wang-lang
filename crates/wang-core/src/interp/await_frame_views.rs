@@ -127,7 +127,7 @@ struct Walk {
     edges: usize,
 }
 
-fn ptr<T>(cell: &Rc<RefCell<T>>) -> *const () {
+fn ptr<T>(cell: &Rc<T>) -> *const () {
     Rc::as_ptr(cell).cast()
 }
 

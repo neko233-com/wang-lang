@@ -954,3 +954,13 @@ fn main() {
 - `frame_le / frame_be / frame_varint(payload: bytes) -> bytes`，前缀为无符号四字节小端、大端或变长长度。
 - `decoder(format: string, max_payload: int32) -> Decoder`：格式为 `le`、`be`、`varint`，上限非负，错误配置 Panic。
 - `Decoder.next(chunk: bytes, offset: int32) -> Step`，字段为 ok、ready、code、next、payload。一次最多返回一帧。`Decoder.finish() -> string` 返回空串表示成功，否则为错误码。
+
+### 源码 VM 的通道与任务句柄生命周期
+
+源码解释器中，局部别名、工作线程捕获和已排队的消息共同持有同一观察权。关闭通道仍允许排空旧消息，等待任务成功后仍可通过另一别名再次等待、读取状态或尝试取消。最后一份观察权释放时无环通道退役。已发布的任务还要等终态通知就绪，包含结构化子任务完成。未结束的任务不会因为调用方丢弃返回值而自动取消。
+
+`Channel<any>` 可以发送自身或互相发送形成强引用环。当前类型检查不会拒绝这类入队。关闭不清空消息，需显式接收并断开强引用环；引用计数不做循环回收。普通业务优先选择具体的无环负载类型。
+
+长期服务中的阻塞补偿同时观察当前阻塞工作线程和队列中的可运行任务。顺序等待复用已有线程，后到的依赖任务也能触发补偿。新增线程保留到执行器退出，仍受平台资源和 1024 个线程上限约束。未计入的外部阻塞或不返回的用户计算不在此进度承诺内。
+
+Windows x64 的源码 VM 定向测试见 [SourceHandleLifetime](../tests/SourceHandleLifetime.test.wang)。未变更 Wang 语法、WBC 数据格式、嵌入 ABI 和原生运行时的句柄模型。直接依赖 Rust 内部值布局的宿主请用 `Value::obj(Obj { ... })` 构造普通对象，保留分发的整个 `Value`，不要从数值 ID 重建资源。

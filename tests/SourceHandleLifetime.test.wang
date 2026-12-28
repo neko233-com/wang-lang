@@ -1,0 +1,60 @@
+// The producer may publish before or after its local handle leaves scope.
+fn handle_leaf(queue: Channel<int>) {
+    queue.Send(71);
+}
+
+fn transfer_handle(queue: Channel<int>, reports: Channel<Task>) {
+    let leaf = Task.Launch(handle_leaf, queue);
+    reports.Send(leaf);
+}
+
+@Test
+fn source_observers_survive_queued_transfer_and_repeat_join() {
+    let queue: Channel<int> = Channel.Create(1);
+    let reports: Channel<Task> = Channel.Create(1);
+    let producer = Task.Launch(transfer_handle, queue, reports);
+    Assert(producer.Join());
+    reports.Close();
+    Assert(reports.IsClosed());
+    let handle = reports.Receive();
+    let alias = handle;
+    Assert(handle.Join());
+    Assert(alias.Join());
+    Assert(alias.IsCompleted());
+    Assert(!alias.Cancel());
+    let other: Channel<int> = Channel.Create(1);
+    queue.Close();
+    Assert(queue.IsClosed());
+    AssertEq(queue.Receive(), 71);
+    Assert(!queue.TrySend(99));
+    Assert(other.TrySend(52));
+    AssertEq(other.Receive(), 52);
+}
+
+@Test
+fn source_detached_worker_keeps_queued_capture() {
+    let q: Channel<int> = Channel.Create(1);
+    let alias = q;
+    wang func handle_leaf(q);
+    AssertEq(alias.Receive(), 71);
+    alias.Close();
+    Assert(q.IsClosed());
+}
+
+@Test
+fn source_channel_cycle_requires_explicit_drain() {
+    let left: Channel<any> = Channel.Create(1);
+    let right: Channel<any> = Channel.Create(1);
+    Assert(left.TrySend(left));
+    left.Receive();
+    Assert(left.TrySend(right));
+    Assert(right.TrySend(left));
+    left.Close();
+    right.Close();
+    AssertEq(left.Len(), 1);
+    AssertEq(right.Len(), 1);
+    left.Receive();
+    right.Receive();
+    AssertEq(left.Len(), 0);
+    AssertEq(right.Len(), 0);
+}

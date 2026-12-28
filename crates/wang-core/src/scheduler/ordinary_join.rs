@@ -49,7 +49,7 @@ impl Prepared {
         {
             return None;
         }
-        let [SendValue::Handle { name, id }, SendValue::Handle { name: output, .. }, rest @ ..] = args.as_slice()
+        let [SendValue::Handle { name, id, .. }, SendValue::Handle { name: output, .. }, rest @ ..] = args.as_slice()
         else { return None };
         if name.as_str() != Obj::TASK_KEY || output.as_str() != Obj::CHANNEL_KEY {
             return None;

@@ -225,7 +225,7 @@ fn deadline_receipt_retires_after_service_active_decrement() {
         let claimed = index(&events, Event::DeadlineClaimed(owned));
         let terminal = index(&events, Event::Terminal(owned, TaskOutcome::Completed));
         assert!(bound < queued && queued < claimed && claimed < terminal);
-        assert!(crate::builtins::probe_scope(owned).2, "real Task terminal published");
+        assert!(crate::builtins::probe_task_slot_weak(owned).is_none(), "completed timer has no observer");
         assert!(!events.contains(&Event::BodyRetired(owned)));
         assert!(!events.contains(&Event::Retired(owned)));
         assert!(matches!(call(&mut control, "done", vec![foreign.clone()]), Value::Bool(false)));

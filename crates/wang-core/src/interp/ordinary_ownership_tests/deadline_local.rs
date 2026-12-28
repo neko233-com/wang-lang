@@ -157,6 +157,7 @@ fn owned_deadline_local_releases_the_only_worker_before_scope_close() {
             matches!(call(&mut control, "read_output", vec![signal.clone()]), Value::Int(91))
         });
         assert_eq!(probe_resume(child).0, 1);
+        let child_pin = crate::builtins::probe_live_task(child);
         assert!(!probe_scope(child).2);
         let before = ledger.snapshot().2;
         assert!(before.iter().any(|event| matches!(event, Event::Running(_))));
@@ -180,7 +181,7 @@ fn owned_deadline_local_releases_the_only_worker_before_scope_close() {
         assert!(matches!(call(&mut control, "is_done", vec![waiter]), Value::Bool(true)));
         assert!(matches!(call(&mut control, "read_output", vec![output]), Value::Int(0)));
         assert!(matches!(call(&mut control, "is_done", vec![foreign.clone()]), Value::Bool(false)));
-        assert_eq!(probe_resume(child), (0, true, false));
+        crate::builtins::assert_retired_task(child, child_pin, TaskOutcome::Cancelled);
         assert_eq!(Arc::strong_count(&owner), 1);
         let (offered, live, after) = ledger.snapshot();
         assert_eq!((offered, live), (0, 0));

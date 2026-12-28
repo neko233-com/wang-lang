@@ -181,7 +181,7 @@ fn checked_pc0_creates_one_real_deadline_child_with_an_independent_tail() {
         let [child] = children.as_slice() else { panic!("missing the real PC0 child: {events:?}") };
         let child = *child;
         assert!(events.contains(&Event::Terminal(child, crate::builtins::TaskOutcome::Completed)));
-        assert!(probe_scope(child).2);
+        assert!(crate::builtins::probe_task_slot_weak(child).is_none(), "internal deadline was consumed");
         until("armed timer did not deliver PC1", || ledger.snapshot().2.contains(&Event::Retired(id)));
         assert_eq!(turns(&ledger, id), [None, Some(1)]);
         assert!(matches!(call(&mut control, "read", vec![output.clone()]), Value::Int(17)));

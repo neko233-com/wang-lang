@@ -49,6 +49,9 @@ type WorkerExitFence = (mpsc::Sender<std::thread::ThreadId>, mpsc::Receiver<()>)
 #[cfg(not(target_arch = "wasm32"))]
 struct State {
     pending: AtomicUsize,
+    // Includes only work sent to the ordinary pool and not yet dequeued.
+    // Pending also counts dormant continuations and is not a readiness hint.
+    queued: AtomicUsize,
     lock: Mutex<()>,
     done: Condvar,
     #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
@@ -82,6 +85,7 @@ pub(crate) struct Scheduler {
     state: Arc<State>,
     parallelism: usize,
     workers: AtomicUsize,
+    blocking_workers: AtomicUsize,
     resumable: AtomicUsize,
     #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
     ordinary_joins: AtomicUsize,
@@ -90,6 +94,18 @@ pub(crate) struct Scheduler {
     timers: std::sync::OnceLock<Arc<TimerQueue>>,
     #[cfg(all(test, target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
     local_io: std::sync::OnceLock<Arc<LocalIoService>>,
+}
+
+/// One live worker blocked in a cooperative host wait. The guard covers
+/// retries and is dropped on success, rejection, cancellation and unwind.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) struct BlockingWorker(Arc<Scheduler>);
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for BlockingWorker {
+    fn drop(&mut self) {
+        self.0.blocking_workers.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 // Only a VM that created this pool can consume this terminal authority.
@@ -123,7 +139,8 @@ impl OwnedScheduler {
     pub(crate) fn try_linked_one_worker(fs_grants: Arc<crate::builtins::FsGrants>) -> std::io::Result<Self> {
         let (sender, receiver) = mpsc::channel::<Work>();
         let state = Arc::new(State {
-            pending: AtomicUsize::new(0), lock: Mutex::new(()), done: Condvar::new(),
+            pending: AtomicUsize::new(0), queued: AtomicUsize::new(0),
+            lock: Mutex::new(()), done: Condvar::new(),
             fixed_admission: Some(Mutex::new(true)),
             #[cfg(test)]
             worker_exit_fence: Mutex::new(None),
@@ -158,7 +175,8 @@ impl OwnedScheduler {
         })?;
         Ok(Self(Arc::new(Scheduler {
             fs_grants, pool: Mutex::new(WorkerPool { sender: Some(sender), threads: vec![worker] }),
-            rx: None, state, parallelism: 1, workers: AtomicUsize::new(1), resumable: AtomicUsize::new(0),
+            rx: None, state, parallelism: 1, workers: AtomicUsize::new(1),
+            blocking_workers: AtomicUsize::new(0), resumable: AtomicUsize::new(0),
             ordinary_joins: AtomicUsize::new(0), identity: next_scheduler_identity(),
             timers: std::sync::OnceLock::new(),
             #[cfg(test)]
@@ -449,7 +467,7 @@ impl ResumeJob {
                         None
                     };
                     let produced = scheduler.produce_deadline(Some(self.id), delay, reserved);
-                    let value = crate::builtins::task_object(produced);
+                    let value = crate::builtins::publish_task(produced);
                     match crate::builtins::resume_target(&value, scheduler.identity(), self.module, crate::Span::default()) {
                         Ok(target) => crate::builtins::register_resume(target, self.id, self),
                         Err(_) => self.discard(true),
@@ -638,6 +656,7 @@ impl Scheduler {
         let (tx, rx) = mpsc::channel::<Work>();
         let state = Arc::new(State {
             pending: AtomicUsize::new(0),
+            queued: AtomicUsize::new(0),
             lock: Mutex::new(()),
             done: Condvar::new(),
             #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
@@ -660,6 +679,7 @@ impl Scheduler {
             state,
             parallelism,
             workers: AtomicUsize::new(workers),
+            blocking_workers: AtomicUsize::new(0),
             resumable: AtomicUsize::new(0),
             #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
             ordinary_joins: AtomicUsize::new(0),
@@ -863,14 +883,38 @@ impl Scheduler {
         self.state.pending.load(Ordering::SeqCst)
     }
 
-    /// Grow the worker pool when a coroutine blocks in `task.join`. A fixed
-    /// pool can deadlock when every worker is a parent waiting for a child
-    /// that is still queued; Go grows its M set for the same reason.
+    /// Both wait arrival and successful enqueue recheck the other side.
+    /// Waiting alone is not runnable work (e.g. an idle HTTP server).
+    pub(crate) fn blocking(self: &Arc<Self>) -> BlockingWorker {
+        let guard = BlockingWorker(self.clone());
+        self.blocking_workers.fetch_add(1, Ordering::SeqCst);
+        self.compensate();
+        guard
+    }
+
+    fn compensate(&self) {
+        if self.state.queued.load(Ordering::SeqCst) != 0
+            && self.blocking_workers.load(Ordering::SeqCst) >= self.active_workers()
+        {
+            self.grow_if_needed(false);
+        }
+    }
+
+    #[cfg(test)]
     pub(crate) fn grow(&self) {
+        self.grow_if_needed(true);
+    }
+
+    fn grow_if_needed(&self, force: bool) {
         let Some(receiver) = &self.rx else { return; };
         let mut pool = self.pool.lock().expect("worker pool poisoned");
         let index = pool.threads.len();
         if pool.sender.is_none() || index >= 1024 {
+            return;
+        }
+        if !force && (self.state.queued.load(Ordering::SeqCst) == 0
+            || self.blocking_workers.load(Ordering::SeqCst) < index)
+        {
             return;
         }
         if let Ok(worker) = spawn_worker(receiver.clone(), self.state.clone(), index) {
@@ -1104,7 +1148,13 @@ impl Scheduler {
             if fixed { Some(job) } else {
             let pool = self.pool.lock().expect("worker pool poisoned");
             match (pool.sender.as_ref(), pool.threads.is_empty()) {
-                (Some(sender), false) => sender.send(job).err().map(|failure| failure.0),
+                (Some(sender), false) => {
+                    self.state.queued.fetch_add(1, Ordering::SeqCst);
+                    sender.send(job).err().map(|failure| {
+                        self.state.queued.fetch_sub(1, Ordering::SeqCst);
+                        failure.0
+                    })
+                }
                 _ => Some(job),
             }
             }
@@ -1112,6 +1162,7 @@ impl Scheduler {
         // Rejection can publish task outcomes and enqueue their waiters;
         // never hold the pool gate across that path.
         let Some(rejected) = rejected else {
+            self.compensate();
             if let Some(observation) = observation {
                 observation.accepted();
             }
@@ -1283,7 +1334,11 @@ fn spawn_worker(
         .stack_size(crate::testing::TEST_WORKER_STACK_BYTES)
         .spawn(move || {
             crate::builtins::set_worker_thread_id(index as i64 + 2);
-            worker_loop(|| rx.lock().expect("scheduler receiver poisoned").recv(), state, index)
+            worker_loop(|| {
+                let item = rx.lock().expect("scheduler receiver poisoned").recv()?;
+                state.queued.fetch_sub(1, Ordering::SeqCst);
+                Ok(item)
+            }, state.clone(), index)
         })
 }
 
@@ -1860,7 +1915,7 @@ mod resume_tests {
         impl crate::Host for Observer {
             fn print(&mut self, text: &str) {
                 self.stdout.push_str(text);
-                if text == "task-lifecycle-held\n" {
+                if matches!(text, "task-lifecycle-held\n" | "task-lifecycle-return\n") {
                     self.held.push(snapshot(&self.scheduler));
                 } else if matches!(text, "task-scope-held\n" | "task-scope-leaf-finished\n") {
                     let (_, _, live, terminal) = crate::builtins::probe_task_registry(self.scheduler.identity());
@@ -1889,8 +1944,12 @@ mod resume_tests {
         let host = vm.host();
         assert_eq!(host.stdout, "task-lifecycle-held\ntask-lifecycle-return\n");
         assert!(host.stderr.is_empty(), "{}", host.stderr);
-        assert_eq!(host.held, [(1, 1, 0)]);
-        assert_eq!(snapshot(&scheduler), (0, 0, 129));
+        let [initial, before_return] = host.held.as_slice() else { panic!("missing lifetime probe") };
+        assert_eq!(*initial, (1, 1, 0));
+        // The first alias is still reachable. The 128 loop locals have left
+        // scope; a worker may still owe its independent completion receipt.
+        assert_eq!((before_return.1, before_return.2), (0, 1));
+        assert_eq!(snapshot(&scheduler), (0, 0, 0));
 
         // A live ancestor remains attached while a completed leaf alias is
         // already observable. Both samples are held by source-owned channels.
@@ -1912,7 +1971,7 @@ mod resume_tests {
         assert_eq!(host.stdout, "task-scope-held\ntask-scope-leaf-finished\ntask-scope-return\n");
         assert_eq!(host.scope_links, [(2, 0), (1, 0)]);
         assert_eq!(scoped.state.pending.load(Ordering::SeqCst), 0);
-        assert_eq!(crate::builtins::probe_task_registry(scoped.identity()), (0, 7, 0, 0));
+        assert_eq!(crate::builtins::probe_task_registry(scoped.identity()), (0, 0, 0, 0));
     }
 
     #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
@@ -2005,8 +2064,9 @@ mod resume_tests {
             assert_eq!(probe_resume(parent), (0, true, false));
             assert_eq!(scheduler.resumable.load(Ordering::SeqCst), 0);
             assert_eq!(Arc::strong_count(&owner), 1);
-            let registered = if phase == "before-start" { 2 } else { 3 };
-            assert_eq!(crate::builtins::probe_task_registry(scheduler.identity()), (0, registered, 0, 0));
+            // The two fixture-owned numeric slots remain. Internal deadlines
+            // drop their transient observable handle after registration.
+            assert_eq!(crate::builtins::probe_task_registry(scheduler.identity()), (0, 2, 0, 0));
             assert!(matches!(vm.run_function(0, "count", vec![output]).unwrap(), crate::value::Value::Int(0)));
         }
     }
@@ -2858,4 +2918,45 @@ fn typed_queue_rejection_retires_without_an_observer() {
     assert_eq!((reserved, active), (0, 0));
     assert_eq!(events.iter().filter(|e| matches!(e, Event::Rejected(_))).count(), 1);
     assert_eq!(events.iter().filter(|e| matches!(e, Event::Retired(_))).count(), 1);
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[test]
+fn blocked_worker_releases_capacity_and_accepts_late_work() {
+    let owner = OwnedScheduler::new(1, Arc::default());
+    let queue = &owner.0;
+    let bound = std::time::Duration::from_secs(3);
+    for _ in 0..24 {
+        let (entered, ready) = mpsc::sync_channel(2);
+        let (release, blocked) = mpsc::channel();
+        let blocked = Arc::new(Mutex::new(blocked));
+        let workers = queue.active_workers();
+        assert!(workers <= 2);
+        for _ in 0..workers {
+            let queue_ref = queue.clone();
+            let entered = entered.clone();
+            let blocked = blocked.clone();
+            queue.enqueue(Work::Probe(Box::new(move || {
+                let _guard = queue_ref.blocking();
+                entered.send(()).unwrap();
+                blocked.lock().unwrap().recv_timeout(bound).unwrap();
+            })));
+        }
+        for _ in 0..workers { ready.recv_timeout(bound).unwrap(); }
+        assert_eq!(queue.blocking_workers.load(Ordering::SeqCst), workers);
+        assert_eq!(queue.active_workers(), workers, "idle waits alone do not require a new worker");
+        if workers == 1 {
+            let (ran, result) = mpsc::sync_channel(1);
+            queue.enqueue(Work::Probe(Box::new(move || ran.send(()).unwrap())));
+            result.recv_timeout(bound).unwrap();
+        }
+        for _ in 0..workers { release.send(()).unwrap(); }
+        let until = std::time::Instant::now() + bound;
+        while queue.blocking_workers.load(Ordering::SeqCst) != 0 {
+            assert!(std::time::Instant::now() < until);
+            std::thread::yield_now();
+        }
+        assert_eq!(queue.active_workers(), 2);
+        assert_eq!(queue.state.queued.load(Ordering::SeqCst), 0);
+    }
 }
