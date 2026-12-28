@@ -11,16 +11,22 @@ copies must not be treated as interchangeable.
 生产级后端，再扩展消息中间件、检索、可观测性与开发效率。编解码测试、实际
 localhost 协议模拟、真实中间件测试和生产部署验收必须分开记账。
 
-## 1. Verified work and publication status
+**Current owner priority:** Web and game servers first. Extend existing
+[server-game-any](https://github.com/neko233-com/server-game-any) as the
+integration anchor rather than creating another generic game server.
+AI-native language tooling is a separate core priority; an optional AI
+provider SDK must not block the Web/game server path.
 
-The public repositories below have the specified main commits. Verification
+## 1. Verified work and publication status (historical wave 1 + wave 2)
+
+The historical wave 1 public repositories below had the specified main commits. Verification
 counts are the repository's recorded local Wang 1.0.9 macOS arm64 receipts
 unless expressly stated otherwise; a VM/native unit receipt does not imply
 network execution in both backends or a real database server. No new release
 tag, production benchmark, or cross-platform receipt is inferred from a push.
 The Redis, MariaDB, PostgreSQL and MongoDB live VM receipts used exact isolated
 cached containers and small local temporary fixtures; owned container/temp cleanup
-was verified. No native real database run, TLS, remote service, or production
+was verified. For these wave 1 receipts, no native real database run, TLS, remote service, or production
 load is implied. MongoDB's initial health gate failed before any query; a later
 real service receipt passed. The initial health-gate root cause is unknown.
 
@@ -57,6 +63,37 @@ license, and verified dependency route have been checked.
 | wang-jobs `d480500` | Single-owner in-memory scheduler: deterministic ordering, idempotency, leases, stale-token rejection, retry limits and explicit forgetting. 5 VM / 5 native tests. | No Redis, storage, recovery, distributed consumer coordination, cross-task safety, or host clock. |
 | wang-elasticsearch `b57aed1` | Bounded plaintext HTTP/JSON Get/Index/Search; percent-encoded IDs, checked framing and object/size limits. 6 VM / 6 native tests with local TCP peer. | No real cluster, TLS/credentials, redirects, streaming bulk, pooling, compression or production timeout/retry contract. Modern defaults require TLS/auth. |
 
+### Wave 2 · Verified increments and current integration anchor
+
+These stage receipts extend the historical rows above, which remain valid
+for their exact revisions. Verification is Wang 1.0.9 on macOS arm64,
+unless otherwise specified. Unit/localhost mock and real isolated service
+counts are separate. No full ecosystem, production, Windows/Linux, WBC,
+authenticated TLS, release or deployment acceptance is inferred. No new CI.
+
+| Repository / exact stage commit | Delivered and verified | Remaining gate |
+|---|---|---|
+| [wang-http d259eceed9c815f174cc575f38d0fa8bc788cc7d](https://github.com/neko233-com/wang-http/commit/d259eceed9c815f174cc575f38d0fa8bc788cc7d) | 26 VM / 26 native: outbound injection rejection, Host validation, same-origin redirect and cross-origin 307 refused before second connection. | TLS, SSRF policy/allowlist, total deadlines and transport lifecycle. |
+| [wang-clickhouse 218f251cf208799a64a1af0f92858c465b7f323f](https://github.com/neko233-com/wang-clickhouse/commit/218f251cf208799a64a1af0f92858c465b7f323f) | 7 VM / 7 native: bounded byte-window TSV reader, column batches/NULL, two-event telemetry batch against localhost mock. | Real authenticated/TLS service; byte-window parsing is not transport streaming. |
+| [wang-redis 4f270a15c0556c617fb14e3f5c9d88229478483e](https://github.com/neko233-com/wang-redis/commit/4f270a15c0556c617fb14e3f5c9d88229478483e) | 10 VM / 10 native plus actual isolated Redis 8.0.2 live 3 VM / 3 native: atomic lease, persistent fencing counter including 2^53+1, stale-token renewal/release rejection, claim-once idempotency. | Single-primary only; downstream fencing/business transaction dedup, auth/TLS, failover/deadline. |
+| [wang-pg 64556c672ae264b763304ee7257bc68037376693](https://github.com/neko233-com/wang-pg/commit/64556c672ae264b763304ee7257bc68037376693) | 11 VM / 11 native plus actual PG16 live 2 VM / 2 native: connected bound queries, rollback/error handling, transaction state, UTF-8 and SQL-looking bound literal/NULL. Local trust startup. | SCRAM/TLS, remote auth, typed binary results, safe pooling. |
+| [wang-retry f6b172143b6b68025df6ab823f88ab5d449bf387](https://github.com/neko233-com/wang-retry/commit/f6b172143b6b68025df6ab823f88ab5d449bf387) | 7 VM / 7 native, bounded schedules up to 65,536, logarithmic growth and integer boundaries; 7 bilingual API entries. | Deadline/cancellation integration; mutation retries require explicit idempotency. |
+| [wang-csv 36bb8e9c83ca8330c0ac0ac21632c4643c2de1f7](https://github.com/neko233-com/wang-csv/commit/36bb8e9c83ca8330c0ac0ac21632c4643c2de1f7) | 10 VM / 10 native: strict bounded CSV objects/projection on built-in stream, invalid headers/ragged rows rejected. | Typed telemetry/bulk-import schema and real input transport. |
+| [wang-kafka 1f66da2f6a2e65320d120631f9c6011887ba59d8](https://github.com/neko233-com/wang-kafka/commit/1f66da2f6a2e65320d120631f9c6011887ba59d8) | 17 VM / 17 native exact localhost peers: ProduceDurable acks=-1, FetchRecords v4 CRC32C and nullable bytes/offsets, uncompressed nontransactional magic-v2. | Actual cluster, TLS/auth, broker routing/groups and idempotent delivery/recovery. |
+| [hrouter-wang cddea17d2a439535b9033c5db2bcf61828284914](https://github.com/neko233-com/hrouter-wang/commit/cddea17d2a439535b9033c5db2bcf61828284914) | 8 VM / 8 native (6 router/2 resources), examples smoke and 17 bilingual API entries; static > parameter > wildcard, registration-time inherited middleware IDs/validated detached chain, sorted method-miss and encoded-delimiter checks. | Runtime middleware execution and HTTP service integration. |
+| [wang-openapi b940b1aae1592c752cf517cb68c93cc5f907cc97](https://github.com/neko233-com/wang-openapi/commit/b940b1aae1592c752cf517cb68c93cc5f907cc97) | 9 VM / 9 native, HTML: request/response flat schema, bearer/API key schemes, OR-of-AND and roles metadata. Own borrow diagnostic fixed; 6 historical ownership diagnostics remain in pinned wang-json v0.1.0 dependency (baseline 7). | Strict dependency gate, schema/component/reference composition, independent validator, runtime auth. |
+| [server-game-any e09e30c7f18f3a606b0749344457702675698c4f](https://github.com/neko233-com/server-game-any/commit/e09e30c7f18f3a606b0749344457702675698c4f) | 17 tracked Wang files migrated to canonical syntax, strict 13 VM / 13 native, 0 unsupported. Actual native localhost smoke passes room lockstep/snapshot/rejoin, KV restart/CAS/history, gateway JSON/ByteMsg233/Protobuf/upstream failure/CORS. No wire, persistence or auth semantic changes. | Packaging deliberately waits for verified Wang 1.0.9 release; real DB/fenced distributed state, auth and delivery contracts. |
+| [wang-mysql 614aefe5813fba8d54c67e9d552e3623bbc5e488](https://github.com/neko233-com/wang-mysql/commit/614aefe5813fba8d54c67e9d552e3623bbc5e488) | 6 VM / 6 native, strict ownership: one-shot bounded COM_STMT_PREPARE/EXECUTE/CLOSE with text/int64/bool/NULL, exact count and explicit Begin/Commit/Rollback; no interpolation or escaping handles. Actual cached MariaDB11 ARM64 live VM PreparedDml 1/1: injection-shaped UTF-8, negative/BOOL/NULL, error recovery, commit/rollback/disconnect rollback observed by new connection. Owned container/temp cleaned. | Binary result sets, cached handles, TLS/modern auth, native real MySQL. |
+| [wang-jwt 2f02447a99796069405d276add74696b95b559fe](https://github.com/neko233-com/wang-jwt/commit/2f02447a99796069405d276add74696b95b559fe) | 11 VM / 11 native strict, 0 unsupported: RFC7515 A.1 and malformed cases; exact HS256, canonical base64url, bounded JSON with duplicate decoded-key rejection, binary signature hex, keys at least 32 bytes, exact exp/iss/aud plus nbf/iat and bounded leeway. Established HMAC with fixed 32-byte full-work comparison, not a constant-time timing guarantee. No network or real credentials. | Runtime gateway authorization, secure key lifecycle, TLS and implementation timing audit. |
+| [wang-mig 898c10931b61b710e3668eca9a880b3e67fc7837](https://github.com/neko233-com/wang-mig/commit/898c10931b61b710e3668eca9a880b3e67fc7837) | Core agent CLI: checked local free-function context with UTF-8 ranges, source hash, snapshot-specific symbol ID, bounded usages/source bytes and omission counts; stale snapshot fails closed. 2 context + 6 reference tests, all-target workspace check. | Persistent incremental index, cross-package/method/generic resolution, affected verification and runtime/debug evidence. |
+
+Wave 2 also completed local-only optional wang-ai SDK at
+f13d6e4960bde737a708f3a849063a9b1f013e92: 8 VM / 8 native, six bilingual API
+entries. Bounded text/tool requests, response usage, caller authorization
+check, SSE bytes, finish/DONE and duplicate-key validation; no provider
+transport or paid service call. It joins four earlier unpublished repositories
+and must not be listed as downloadable until visibility and public pins are verified.
+
 ## 2. Reuse first; avoid duplicate libraries
 
 The current owner repository-name audit returned roughly 95 Wang-named
@@ -80,6 +117,49 @@ scope, dependency and adoption review. Defer RabbitMQ/MQTT/S3 until an actual
 product need and secure transport contract exist.
 
 ## 3. Production acceptance checklist (ordered by dependency)
+
+### P0 · Integrated Web/game service acceptance (primary owner path)
+
+- [x] Existing server-game-any syntax and native localhost integration:
+  exact e09e30c7 (13 VM / 13 native strict; gateway, room lockstep,
+  snapshot/rejoin and KV restart/CAS/history). Migration/smoke subset only.
+- [ ] One runnable gateway/service composition with actual middleware:
+  route/method validation, auth/authorization, bounded request body and
+  backpressure, health, graceful shutdown, typed upstream failures and
+  redacted diagnostics. Reject missing/expired/forged tokens and wrong
+  audience/issuer; keep auth behind verified TLS.
+- [ ] Owner-requested separate proxysss-wang reverse proxy: use the shared
+  transport/framing/TLS policy as a real runtime and performance acceptance
+  consumer; measure bounded sustained throughput, latency/backpressure,
+  routing and failure behavior against tiny reproducible local peers. This
+  is a planned project, not an implemented or measured receipt.
+- [ ] Extend room/lockstep with bounded queues, tick ordering, replay/rejoin/
+  snapshot, disconnect/restart, explicit room ownership and stale-owner
+  rejection. Use a tiny deterministic multi-client run. No competing generic
+  game server; current in-memory room ownership is not horizontally durable.
+- [ ] Connect actual typed bound DB transactions (no SQL interpolation)
+  with real Redis lease/fence and persistent state. Expire and reacquire
+  lease, enforce greater fencing token at the downstream store, reject
+  stale writer, recover on restart, verify transaction rollback.
+- [ ] Connect one broker adapter with stable event IDs and deduplicated
+  delivery. Lost/repeated acknowledgment and restart must not repeat
+  state mutations. Broker delivery or a Redis claim alone does not guarantee
+  exactly-once business effects; document durable transaction boundaries.
+- [ ] Each module owns manifest, dependency constraints/lock, exact
+  compiler/library versions, API/ABI compatibility and reproducible
+  build/test command. Exercise Git root/subdirectory modules, local/private
+  dependencies, configurable shared cache, offline install and dependency
+  conflict reporting. Packaging requires an actual verified release.
+- [ ] High-value Java/Go-style backend gaps: finish existing typed validation,
+  dependency/config lifecycle, transaction/pool ownership, cache, clocks/
+  cancellation, retry and structured logging first. Source audit of wang-pool
+  at 8dc7afb suggests duplicate IdPool release can issue duplicate IDs; add a
+  focused reproduction and owner/generation or equivalent release guard
+  before pool promotion. Test unverified; not a confirmed runtime failure.
+- [ ] Integrate game telemetry with bounded event-count/byte batches, stable
+  event schema/IDs, redaction, queue/drop policy, replay deduplication and
+  small ClickHouse insert/query receipt; validate CSV projections and batch
+  limits using tiny fixtures, not giant files.
 
 ### P0-A · Host networking, ownership and security
 
@@ -113,16 +193,19 @@ product need and secure transport contract exist.
   Connect hrouter-wang group/middleware to the HTTP service with an explicit
   dispatch contract; use OpenAPI descriptors for request/response schema.
 - [x] MySQL wire subset on actual MariaDB 11: exact f3417e0, isolated VM 1/1; native-password synthetic credentials, SELECT/create/Unicode insert/find/drop and exact 300 affected rows. No Oracle MySQL/TLS or native live result.
-- [ ] MySQL: actual typed prepared statement and bound parameters, SQL NULL
-  distinct from empty value, safe pooling, transaction rollback/close,
-  modern SHA-2 auth and TLS. Test one real disposable server using random
-  local-only credentials and a tiny insert/query/update/delete fixture;
-  check same client/statement against VM and native.
+- [x] MySQL one-shot prepared DML and transaction subset: 614aefe, 6 VM /
+  6 native strict ownership, actual MariaDB11 VM 1/1; text/int64/bool/NULL,
+  exact parameter count, commit/rollback/disconnect rollback and error recovery.
+- [ ] MySQL: binary result sets and typed row decoding (including NULL/empty),
+  safe pooling/cached handles, modern SHA-2 auth and TLS; real service test
+  on native and Oracle MySQL as separate wire compatibility evidence.
 - [x] PostgreSQL 16 wire fixture: exact ac59db7, isolated VM 1/1; trust startup and extended-query frame exchange, injected-looking UTF-8 bound separately, NULL vs empty retained. No SCRAM/TLS or native live result.
-- [ ] PostgreSQL: execute existing extended frames over a connected client;
-  verify startup/SCRAM/SQLSTATE, typed parameter/nulls, command boundaries,
-  transaction rollback and pool. Exercise small actual server fixture,
-  including errors and malformed/disconnected paths.
+- [x] PostgreSQL connected bound-query and transaction subset: 64556c6,
+  11 VM / 11 native; actual PG16 live 2 VM / 2 native, trust startup only.
+  Bound UTF-8/NULL, rollback/error recovery.
+- [ ] PostgreSQL: authenticated startup/SCRAM/TLS, complete SQLSTATE and
+  typed binary result semantics, statement/pool lifecycle, malformed and
+  remote/disconnected paths.
 - [ ] SQLite: preserve exact bound arguments, transaction and rollback
   semantics; validate Service-only host boundary, migration/backup and
   explicit non-native limitations. Do not label the current wrapper a
@@ -133,6 +216,9 @@ product need and secure transport contract exist.
   migrations with explicit version/checksum and no implicit destructive
   DDL. Keep wang-dborm's pool boundary if useful; do not duplicate an ORM.
 - [x] Redis: exact 47dd823 disposable cached redis:7-alpine Kiri VM smoke 1/1 (SET/GET/EXISTS/DEL/INCR/hash; dynamic port, no host volume).
+- [x] Redis lease/fencing and claim-once subset: 4f270a1, 10 VM / 10 native,
+  actual Redis 8.0.2 live 3 VM / 3 native; single-primary, stale token and
+  full-width fence. Downstream enforcement remains open.
 - [ ] Redis: extend real local RESP2 server tests for binary data, nil/empty,
   authentication over verified private transport, correct pipelines and
   transaction semantics only when enabled. Retain checked framing, avoid
@@ -193,14 +279,38 @@ product need and secure transport contract exist.
   cluster fixture with TLS, safe API key/header handling, typed result/error,
   bounded pagination and bulk. Use common HTTP once its security/framing
   contract is complete; avoid a second divergent HTTP stack.
-- [ ] OpenAPI: request bodies, components/ref resolution, security metadata,
-  schema binding and router adapter; independent OpenAPI validator and
+- [x] OpenAPI flat request/response schema and security descriptor subset:
+  b940b1a, 9 VM / 9 native; six pinned dependency ownership diagnostics
+  remain, not strict closure or runtime authorization.
+- [ ] OpenAPI: components/ref resolution, expanded schema binding and router
+  adapter; strict dependency ownership, independent OpenAPI validator and
   deterministic golden document. Keep generator a descriptive contract,
   not a security middleware or automatic runtime API implementation.
 - [ ] Consider RabbitMQ/MQTT/S3, advanced search, stream/consumer groups,
   distributed job durability only after measurable demand and P0 security/
   transport gates. Do not implement broad protocol surfaces solely for
   catalog counts.
+
+### Separate AI-native developer tooling / optional service protocol
+
+- [x] Initial checked agent context query exact core 898c109:
+  wang refactor context . --file Main.wang --at-byte 42 --max-usages 16
+  --max-source-bytes 4096 [--expect-snapshot SHA].
+  JSON format wang-refactor-context/1 exposes exact UTF-8 ranges, excerpts,
+  source hashes, snapshot-specific symbol ID, total and omitted usages;
+  stale/unsupported query rejects without executing or writing code.
+  Same snapshot/symbol guards pin rename preview. Limits: 64 local source
+  files/4 MiB, single file 1 MiB, 2,047 proven direct calls, default/max
+  16/64 call excerpts, 4,096/32,768 decoded source bytes, 512 per caller.
+  JSON metadata/escaping not included in source byte budget.
+- [ ] Extend persistent checked indexing with measured incremental cache
+  invalidation/hits, cross-package/method/generic contexts, bounded batched
+  diagnostics and verified edit previews, affected verification and debug/
+  coverage evidence pinned to source snapshots. Reuse CLI/LSP contracts.
+- [ ] Keep optional AI provider SDK independent of compiler/game server:
+  actual transport streaming, explicit caller-authorized tools, deadline/
+  cancellation, bounded input/output and credentials redaction with local
+  fixtures. No paid external API or automatic tool execution requirement.
 
 ## 4. Local evidence, release and documentation gates
 
@@ -250,8 +360,11 @@ product need and secure transport contract exist.
   record separate feature/validation/platform progress against real checklist
   gates rather than arbitrary percentages.
 
-**Next batch:** resolve P0-A recoverable transport/TLS/deadline/secret
-contracts, then live MySQL/PostgreSQL/Redis and the minimal bound-ORM/HTTP
-service composition. Work that does not depend on those contracts
-(e.g. schema descriptors, protobuf golden vectors and deterministic docs)
-can proceed in parallel without claiming the blockers are closed.
+**Next batch:** execute integrated Web/game P0 from server-game-any, with
+shared recoverable transport/TLS/deadline/secret gates, connected typed DB
+transactions, Redis-fenced state and message dedup. Complete high-value
+pool/validation/telemetry gaps in parallel; prefer one real small reproducible
+end-to-end receipt over standalone wrappers. Independent AI CLI/index and
+schema/golden-vector work can proceed without claiming P0 closed. Track
+feature, validation and platform evidence separately; stage verified source
+pins, not imaginary release tags.
