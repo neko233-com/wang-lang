@@ -46,7 +46,7 @@ for (const page of pages) {
   const local = [...html.matchAll(/(?:href|src)="(\/(?!\/)[^"#?]*)/g)].map((m) => m[1]);
   for (const link of new Set(local)) {
     if (link === "/") continue;
-    let target = join(root, link);
+    let target = join(root, link.split("?")[0]);
     if (link.endsWith("/")) target = join(target, "index.html");
     if (!existsSync(target)) {
       console.error(`broken local link in ${page}: ${link}`);

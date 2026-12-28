@@ -1,9 +1,9 @@
 (() => {
   "use strict";
 
-  const REPO = "neko233-com/wang";
+  const REPO = "neko233-com/wang-mig";
   const API = `https://api.github.com/repos/${REPO}/releases?per_page=30`;
-  const CACHE_KEY = "wang.releases.v1";
+  const CACHE_KEY = "wang.releases.v2";
   const MIRROR_KEY = "wang.mirror.v1";
   const FALLBACK_VERSION = "v1.0.9";
 
