@@ -1,6 +1,7 @@
 name: Publish Wang website
 
 on:
+  workflow_dispatch:
   release:
     types: [published]
 
@@ -13,7 +14,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.event.release.prerelease == false
+    if: github.event_name == 'workflow_dispatch' || github.event.release.prerelease == false
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
