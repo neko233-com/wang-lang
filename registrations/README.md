@@ -14,8 +14,20 @@ and [reference](../docs/language-reference.md) are the primary project links.
 | [chroma](https://github.com/neko233-com/chroma/tree/codex/add-wang) | Fork: lexer XML, generated index and fixtures | [Chroma #1636](https://github.com/alecthomas/chroma/pull/1636) |
 | [highlight.js](https://github.com/neko233-com/highlight.js/tree/codex/add-wang) | Fork: third-party listing only; the grammar lives in wang-highlighters | [Highlight.js #4652](https://github.com/highlightjs/highlight.js/pull/4652) |
 
-Requests without a maintained fork: [Compiler Explorer #10107](https://github.com/compiler-explorer/compiler-explorer/issues/10107)
-and [WinGet #505418](https://github.com/microsoft/winget-pkgs/issues/505418).
+## GitHub language detection
+
+[Linguist PR #8446](https://github.com/github-linguist/linguist/pull/8446) proposes
+`.wang` detection and the `source.wang` TextMate grammar. The
+[contribution branch](https://github.com/neko233-com/linguist/tree/add-wang)
+pins the same grammar revision as [editors/vscode](../editors/vscode/).
+The samples come from BlackEngine-Charts and the Wang standard library.
+GitHub support depends on upstream review and deployment.
+
+## Other integrations
+
+Compiler Explorer merged [Wang support #10309](https://github.com/compiler-explorer/compiler-explorer/pull/10309)
+following [request #10107](https://github.com/compiler-explorer/compiler-explorer/issues/10107).
+See also [WinGet #505418](https://github.com/microsoft/winget-pkgs/issues/505418).
 Follow the upstream links for live status. A request is not an integration.
 For release-specific examples and binary versions use the corresponding
 [release tag](https://github.com/neko233-com/wang/releases), not the version on main.
