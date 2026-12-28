@@ -1,0 +1,22 @@
+[package]
+name = "wang_tls_static_proof"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Isolated static rustls C ABI feasibility proof; not linked into Wang"
+[lib]
+crate-type = ["staticlib"]
+[dependencies]
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std"] }
+ring = "=0.17.14"
+rustls-webpki = { version = "=0.103.15", default-features = false, features = ["ring", "std"] }
+[profile.release]
+panic = "abort"
+debug = false
+incremental = false
+codegen-units = 8
+opt-level = 2
+
+[workspace]
+resolver = "2"
