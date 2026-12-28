@@ -243,7 +243,7 @@ try {
     $cli = (Get-Item -LiteralPath (Join-Path $target 'debug/wang.exe')).FullName
     Step 'Capability docs' { pwsh -NoProfile -File scripts/check-capability-docs.ps1 -Wang $cli }
     Step 'Wang format' { & $cli format . --check }
-    Step 'Rust tests' { cargo test --workspace --all-targets --locked --offline -j $CargoJobs }
+    Step 'Rust tests' { cargo test --workspace --all-targets --locked --offline --no-fail-fast -j $CargoJobs }
     Step 'Rust doctests' { cargo test --workspace --doc --locked --offline -j $CargoJobs }
     if ($Stable) {
         Step 'Embedded COFF metadata' { python -B scripts/test_merge_chkstk.py }

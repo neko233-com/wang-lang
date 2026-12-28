@@ -50,7 +50,7 @@ test "$(cat "$out/smoke-native.out")" = 'hello wang, total = 10'
 if [ "$scope" = Smoke ]; then exit 0; fi
 test "$scope" = Stable
 
-step rust cargo test --locked --offline --target "$triple" -p wang-core -p wang-aot -p wang-cli --all-targets
+step rust cargo test --locked --offline --no-fail-fast --target "$triple" -p wang-core -p wang-aot -p wang-cli --all-targets
 step byte-window-build cc -std=c11 -O2 -Wall -static crates/wang-aot/tests/fixtures/read_window_runtime.c -o /tmp/wang-ci-window
 step byte-window-runtime /tmp/wang-ci-window
 step discover "$bin" test . --list --json

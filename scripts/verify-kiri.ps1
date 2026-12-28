@@ -8,6 +8,9 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
+# ValidateSet accepts lower case from the CLI. The shell and case manifest
+# checks share the same case-sensitive scope name.
+$Scope = if ($Scope -ieq 'Stable') { 'Stable' } else { 'Smoke' }
 $root = (Resolve-Path "$PSScriptRoot/..").Path
 $registryVolume='wang-kiri-ci-cargo-registry-v1'
 $name='wang-kiri-ci-' + [guid]::NewGuid().ToString('n')
