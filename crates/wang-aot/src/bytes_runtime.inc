@@ -59,11 +59,13 @@ int64_t wang_win_recv_into(int64_t op, int64_t a, int64_t b, int64_t c, int64_t 
     TWangStr *dst = (TWangStr *)(intptr_t)b;
     if (!dst || c < 0 || d < 0 || d > 2147483647 || (t_u64)c > dst->len ||
         (t_u64)d > dst->len - (t_u64)c) return t_net_bad_window(c, d, dst ? dst->len : 0);
-    t_u64 socket = t_net_lookup(a, op == 10 ? TN_STREAM : TN_UDP, 0, 1);
+    int nonblocking = 0;
+    t_u64 socket = t_net_lookup_mode(a, op == 10 ? TN_STREAM : TN_UDP, 0, 1, &nonblocking);
     if (!socket || (!d && op == 10)) return 0;
     int n = op == 10 ? recv(socket, dst->data + c, (int)d, 0)
                      : recvfrom(socket, dst->data + c, (int)d, 0, 0, 0);
     if (n < 0 && op == 11 && WSAGetLastError() == T_WSAEMSGSIZE) return d;
+    if (n < 0 && op == 10 && nonblocking && WSAGetLastError() == T_WSAEWOULDBLOCK) return -1;
     if (n < 0) BYTES_ERROR("[E_TRAP_IO_UNAVAILABLE] net: recv_into failed");
     return n;
 }

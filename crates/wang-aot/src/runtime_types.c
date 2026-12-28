@@ -6348,6 +6348,7 @@ enum {
     T_SYS_NET_TRY_EXCHANGE = 66 /* recoverable connect+send+recv -> boxed Result<string,int32> */,
     T_SYS_NET_TRY_SEND = 67 /* recoverable send -> packed Result<int32,int32> */,
     T_SYS_NET_TRY_RECV = 68 /* recoverable receive -> boxed Result<string,int32> */,
+    T_SYS_NET_SET_NONBLOCKING = 69,
     /* Direct legacy `Os.*` / `Fs.*` builtins: raw Wang values, trap on failure. */
     T_DIRECT_OS_PLATFORM = 217,
     T_DIRECT_OS_GETENV,
@@ -6390,6 +6391,7 @@ static slot_t t_net_bad_window(int64_t off, int64_t len, uint64_t cap) {
  * winsock2 is imported directly and buffers come from the shared arena. */
 extern int WSAStartup(unsigned short version, void *data);
 extern int WSAGetLastError(void);
+extern int ioctlsocket(t_u64, long, unsigned long *);
 extern unsigned long long socket(int af, int type, int protocol);
 extern int closesocket(unsigned long long s);
 extern int connect(unsigned long long s, const void *name, int namelen);
@@ -6413,6 +6415,8 @@ extern const char *inet_ntop(int af, const void *addr, char *dst, int size);
 #define T_SOL_SOCKET 0xFFFF
 #define T_SO_RCVTIMEO 0x1006
 #define T_WSAEMSGSIZE 10040
+#define T_WSAEWOULDBLOCK 10035
+#define T_FIONBIO ((long)0x8004667eUL)
 #define T_NET_INVALID (~0ULL)
 
 extern void AcquireSRWLockExclusive(void **);
@@ -6423,6 +6427,7 @@ typedef struct TNetHandle {
     int64_t id;
     t_u64 socket;
     enum TNetKind kind;
+    int nonblocking;
 } TNetHandle;
 
 static void *t_net_lock;
@@ -6463,18 +6468,20 @@ static int64_t t_net_add(t_u64 socket, enum TNetKind kind) {
     entry->id = id;
     entry->socket = socket;
     entry->kind = kind;
+    entry->nonblocking = 0;
     entry->next = t_net_handles;
     t_net_handles = entry;
     ReleaseSRWLockExclusive(&t_net_lock);
     return id;
 }
 
-static t_u64 t_net_lookup(int64_t id, enum TNetKind expected, enum TNetKind *actual, int trap) {
+static t_u64 t_net_lookup_mode(int64_t id, enum TNetKind expected, enum TNetKind *actual, int trap, int *nonblocking) {
     AcquireSRWLockExclusive(&t_net_lock);
     TNetHandle *entry = t_net_handles;
     while (entry && entry->id != id) entry = entry->next;
     t_u64 socket = entry ? entry->socket : 0;
     enum TNetKind kind = entry ? entry->kind : TN_ANY;
+    if (nonblocking) *nonblocking = entry ? entry->nonblocking : 0;
     ReleaseSRWLockExclusive(&t_net_lock);
     if (actual) *actual = kind;
     if (!kind) {
@@ -6486,6 +6493,54 @@ static t_u64 t_net_lookup(int64_t id, enum TNetKind expected, enum TNetKind *act
         return 0;
     }
     return socket;
+}
+
+static t_u64 t_net_lookup(int64_t id, enum TNetKind expected, enum TNetKind *actual, int trap) {
+    return t_net_lookup_mode(id, expected, actual, trap, 0);
+}
+
+/* Opt-in per owned logical handle. Mode changes and socket close/use must
+ * be serialized by the handle's owner. Never reinterpret blocking timeouts. */
+static slot_t t_net_set_nonblocking(int64_t id, int enabled) {
+    AcquireSRWLockExclusive(&t_net_lock);
+    TNetHandle *entry = t_net_handles;
+    while (entry && entry->id != id) entry = entry->next;
+    enum TNetKind kind = entry ? entry->kind : TN_ANY;
+    if (kind != TN_STREAM && kind != TN_LISTENER) {
+        ReleaseSRWLockExclusive(&t_net_lock);
+        t_net_handle_error(id, kind == TN_ANY ? 0 : " is not a TCP handle");
+        return 0;
+    }
+    unsigned long mode = enabled != 0;
+    int error = ioctlsocket(entry->socket, T_FIONBIO, &mode);
+    if (!error) entry->nonblocking = enabled != 0;
+    ReleaseSRWLockExclusive(&t_net_lock);
+    if (error) t_net_fail("net: set_nonblocking failed");
+    return 0;
+}
+
+/* Returns a count (possibly -1 for explicit would-block) or signals error
+ * in a separate out param so the checked Result and trapping paths agree. */
+static int64_t t_net_write(t_u64 socket, const char *data, int64_t n, int nonblocking, int *error) {
+    *error = 0;
+    if (nonblocking) {
+        if (!n) return 0;
+        int put = send(socket, data, n > 2147483647LL ? 2147483647 : (int)n, 0);
+        if (put < 0) {
+            if (WSAGetLastError() == T_WSAEWOULDBLOCK) return -1;
+            *error = 1;
+            return 0;
+        }
+        return put;
+    }
+    int64_t sent = 0;
+    while (sent < n) {
+        int64_t remaining = n - sent;
+        int put = send(socket, data + sent, remaining > 2147483647LL ? 2147483647 : (int)remaining, 0);
+        if (put <= 0) { *error = 1; return sent; }
+        sent += put;
+    }
+    return sent;
 }
 
 static void t_net_drop(int64_t id) {
@@ -8345,17 +8400,15 @@ slot_t wang_win_net(int64_t op, slot_t a, slot_t b, slot_t c) {
         /* Recoverable transport probes: connect/send/recv failures return a
          * checked Result value instead of crossing the trap boundary. */
         if (op == T_SYS_NET_TRY_SEND) {
-            t_u64 s = t_net_lookup(a, TN_STREAM, 0, 0);
+            int nonblocking = 0;
+            t_u64 s = t_net_lookup_mode(a, TN_STREAM, 0, 0, &nonblocking);
             if (!s) return (slot_t)((1LL << 32) | 2);
             const char *data = sb != 0 ? sb->data : "";
             int64_t n = sb != 0 ? (int64_t)sb->len : 0;
-            int64_t sent = 0;
-            while (sent < n) {
-                int put = send(s, data + sent, (int)(n - sent), 0);
-                if (put <= 0) return (slot_t)((1LL << 32) | 2);
-                sent += put;
-            }
-            return (slot_t)sent;
+            int error = 0;
+            int64_t sent = t_net_write(s, data, n, nonblocking, &error);
+            if (error) return (slot_t)((1LL << 32) | 2);
+            return (slot_t)((uint64_t)sent & 0xFFFFFFFFULL);
         }
         if (op == T_SYS_NET_TRY_RECV) {
             t_u64 s = t_net_lookup(a, TN_STREAM, 0, 0);
@@ -8427,9 +8480,13 @@ slot_t wang_win_net(int64_t op, slot_t a, slot_t b, slot_t c) {
         closesocket(s);
         return wang_result_new(1, 1);
     }
+    else if (op == T_SYS_NET_SET_NONBLOCKING) {
+        return t_net_set_nonblocking(a, b != 0);
+    }
     else if (op == T_SYS_NET_ACCEPT) {
         {
-            t_u64 s = t_net_lookup(a, TN_LISTENER, 0, 1);
+            int nonblocking = 0;
+            t_u64 s = t_net_lookup_mode(a, TN_LISTENER, 0, 1, &nonblocking);
             if (!s) return 0;
             char addr[16];
             for (int i = 0; i < 16; ++i) {
@@ -8438,8 +8495,17 @@ slot_t wang_win_net(int64_t op, slot_t a, slot_t b, slot_t c) {
             int len = 16;
             unsigned long long c = accept(s, addr, &len);
             if (c == T_NET_INVALID) {
+                if (nonblocking && WSAGetLastError() == T_WSAEWOULDBLOCK) return -1;
                 t_net_fail("net: accept failed");
                 return 0;
+            }
+            if (nonblocking) {
+                unsigned long blocking = 0;
+                if (ioctlsocket(c, T_FIONBIO, &blocking)) {
+                    closesocket(c);
+                    t_net_fail("net: cannot restore accepted socket blocking mode");
+                    return 0;
+                }
             }
             int64_t id = t_net_add(c, TN_STREAM);
             if (id < 0) {
@@ -8450,32 +8516,25 @@ slot_t wang_win_net(int64_t op, slot_t a, slot_t b, slot_t c) {
         }
     }
     else if (op == T_SYS_NET_SEND || op == T_SYS_NET_SEND_HEX) {
-        {
-            t_u64 s = t_net_lookup(a, TN_STREAM, 0, 1);
-            if (!s) return 0;
-            const char *data = sb != 0 ? sb->data : "";
-            int64_t n = sb != 0 ? (int64_t)sb->len : 0;
-            if (op == T_SYS_NET_SEND_HEX) {
-                char *decoded = t_net_hex_decode(data, &n);
-                if (decoded == 0) {
-                    t_net_fail("net: tcp_send_hex expects hex digits");
-                    return 0;
-                }
-                data = decoded;
+        int nonblocking = 0;
+        t_u64 s = t_net_lookup_mode(a, TN_STREAM, 0, 1, &nonblocking);
+        if (!s) return 0;
+        const char *data = sb != 0 ? sb->data : "";
+        int64_t n = sb != 0 ? (int64_t)sb->len : 0;
+        char *decoded = 0;
+        if (op == T_SYS_NET_SEND_HEX) {
+            decoded = t_net_hex_decode(data, &n);
+            if (!decoded) {
+                t_net_fail("net: tcp_send_hex expects hex digits");
+                return 0;
             }
-            int64_t sent = 0;
-            while (sent < n) {
-                int put = send(s, data + sent, (int)(n - sent), 0);
-                if (put <= 0) {
-                    if (op == T_SYS_NET_SEND_HEX) t_free((void *)data);
-                    t_net_fail("net: send failed");
-                    if (op == T_SYS_NET_SEND_HEX) t_free((void *)data);
-            return (slot_t)sent;
-                }
-                sent += put;
-            }
-            return (slot_t)sent;
+            data = decoded;
         }
+        int error = 0;
+        int64_t sent = t_net_write(s, data, n, nonblocking, &error);
+        if (decoded) t_free(decoded);
+        if (error) t_net_fail("net: send failed");
+        return (slot_t)sent;
     }
     else if (op == T_SYS_NET_RECV || op == T_SYS_NET_RECV_HEX) {
         {

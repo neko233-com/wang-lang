@@ -2,7 +2,9 @@
 
 ## TCP 非阻塞模式
 
-源码 VM 默认保持已有阻塞语义。调用 `Net.TcpSetNonblocking(handle, true)` 后，该监听器的 `Net.TcpAccept`、该流的 `Net.TcpRecvInto` 和 `Net.TcpSendBytes` 遇到暂不可读写返回 -1。接收非空缓冲区时，0 表示对端结束发送。非阻塞写可以只写入前缀，调用者须从实际进度继续。新接入的连接保持阻塞模式，可单独切换。用 false 还原。
+源码 VM 和 native AOT 默认保持已有阻塞语义。调用 `Net.TcpSetNonblocking(handle, true)` 后，该监听器的 `Net.TcpAccept`、该流的 `Net.TcpRecvInto` 和 `Net.TcpSendBytes` 遇到暂不可读写返回 -1。接收非空缓冲区时，0 表示对端结束发送。非阻塞写可以只写入前缀，调用者须从实际进度继续。新接入的连接保持阻塞模式，可单独切换。用 false 还原。阻塞 socket 的超时不会被误认为 -1；只有显式非阻塞模式的 WouldBlock 才返回 -1。空接收窗口返回 0，不能据此判断 EOF。当前句柄使用者必须串行切换模式、收发和关闭；这不是网络协程调度器。
+
+定向验证：2026-12-28 macOS arm64 VM/native 各 3/3（空闲 accept/recv、EOF、已接入连接保持阻塞、单个 64KiB 缓冲的背压）；Linux x64 静态 ELF 的 ServiceNio 在本机 Kiri 容器通过；Windows x64 PE 仅交叉编译和结构检查，尚未运行。
 
 优先用 `server` 的事件循环或 HTTP 监听器处理长连接。只有需要掌握每段传输时再用非阻塞端口，等待期间应让出执行时间。每个 Net 句柄属于创建它的 VM。用 `Net.Close` 关闭句柄。示例为 [ServiceNio.wang](../tests/ServiceNio.wang)。
 

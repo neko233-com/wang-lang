@@ -69,6 +69,21 @@ static int pn_borrow(int64_t id, enum PxSocketKind expected, enum PxSocketKind *
     return fd;
 }
 
+/* Duplicated descriptors share the owned socket's file status flags; only
+ * an explicit mode change on that handle may turn would-block into -1. */
+static int pn_is_nonblocking(int fd) {
+    int flags = fcntl(fd, F_GETFL);
+    return flags >= 0 && (flags & O_NONBLOCK);
+}
+static int pn_set_mode(int fd, int enabled) {
+    int flags = fcntl(fd, F_GETFL);
+    if (flags < 0) return -1;
+    return fcntl(fd, F_SETFL, enabled ? flags | O_NONBLOCK : flags & ~O_NONBLOCK);
+}
+static int pn_would_block(int error) {
+    return error == EAGAIN || error == EWOULDBLOCK;
+}
+
 static slot_t pn_close(int64_t id) {
     pthread_mutex_lock(&pn_guard);
     PxSocket **link = &pn_list;
@@ -213,6 +228,25 @@ static int pn_send_full(int fd, const char *data, size_t len) {
     return 0;
 }
 
+static ssize_t pn_send_count(int fd, const char *data, size_t len, int *error) {
+    *error = 0;
+    if (!pn_is_nonblocking(fd)) {
+        *error = pn_send_full(fd, data, len);
+        return *error ? 0 : (ssize_t)len;
+    }
+    if (!len) return 0;
+    if (len > INT32_MAX) len = INT32_MAX;
+    ssize_t n;
+    do {
+#if defined(MSG_NOSIGNAL)
+        n = send(fd, data, len, MSG_NOSIGNAL);
+#else
+        n = send(fd, data, len, 0);
+#endif
+    } while (n < 0 && errno == EINTR);
+    if (n < 0 && !pn_would_block(errno)) *error = errno;
+    return n;
+}
 static ssize_t pn_recv(int fd, char *data, size_t len) {
     ssize_t n;
     do { n = recv(fd, data, len, 0); } while (n < 0 && errno == EINTR);
@@ -221,14 +255,19 @@ static ssize_t pn_recv(int fd, char *data, size_t len) {
 
 /* One receive, not read_exact. UDP returns just the first datagram and
  * discards a truncated tail. TCP permits the caller to assemble a frame. */
-static ssize_t pn_read(int64_t id, int udp, char *dst, size_t size) {
+static ssize_t pn_read(int64_t id, int udp, char *dst, size_t size, int allow_would_block) {
     int fd = pn_borrow(id, udp ? PX_UDP : PX_STREAM, NULL, 1);
-    if (fd < 0) return -1;
+    if (fd < 0) return allow_would_block ? 0 : -1;
+    int nonblocking = !udp && allow_would_block && pn_is_nonblocking(fd);
     ssize_t count = size || udp ? pn_recv(fd, dst, size) : 0;
     int error = errno;
     close(fd);
-    if (count < 0) pn_fail("%srecv on handle %lld: %s", udp ? "udp " : "",
-                           (long long)id, strerror(error));
+    if (count < 0 && nonblocking && pn_would_block(error)) return -1;
+    if (count < 0) {
+        pn_fail("%srecv on handle %lld: %s", udp ? "udp " : "",
+                (long long)id, strerror(error));
+        return allow_would_block ? 0 : -1;
+    }
     return count;
 }
 
@@ -238,8 +277,8 @@ slot_t wang_posix_recv_into(int64_t op, slot_t id, slot_t bytes, slot_t offset, 
         (uint64_t)length > buf->len - (uint64_t)offset) {
         return t_net_bad_window(offset, length, buf ? buf->len : 0);
     }
-    ssize_t n = pn_read(id, op == 11, buf->data + offset, (size_t)length);
-    return n < 0 ? 0 : n;
+    ssize_t n = pn_read(id, op == 11, buf->data + offset, (size_t)length, 1);
+    return n;
 }
 
 static slot_t pn_tcp_send(int64_t id, int hex, TWangStr *buf) {
@@ -261,11 +300,12 @@ static slot_t pn_tcp_send(int64_t id, int hex, TWangStr *buf) {
     }
     int fd = pn_borrow(id, PX_STREAM, NULL, 1);
     if (fd < 0) { free(decoded); return 0; }
-    int error = pn_send_full(fd, data, n);
+    int error = 0;
+    ssize_t count = pn_send_count(fd, data, n, &error);
     close(fd);
     free(decoded);
     if (error) return pn_fail("send on handle %lld: %s", (long long)id, strerror(error));
-    return (int64_t)n;
+    return (int64_t)count;
 }
 
 static slot_t pn_udp_send(int64_t id, const char *addr, TWangStr *buf) {
@@ -350,10 +390,11 @@ slot_t wang_posix_net(int64_t op, slot_t a, slot_t b, slot_t c) {
             if (fd < 0) return (slot_t)((1LL << 32) | 2);
             const char *pdata = payload ? payload->data : "";
             size_t plen = payload ? payload->len : 0;
-            int error = pn_send_full(fd, pdata, plen);
+            int error = 0;
+            ssize_t count = pn_send_count(fd, pdata, plen, &error);
             close(fd);
             if (error) return (slot_t)((1LL << 32) | 2);
-            return (slot_t)(plen & 0xFFFFFFFFLL);
+            return (slot_t)((uint64_t)count & 0xFFFFFFFFULL);
         }
         case T_SYS_NET_TRY_RECV: {
             /* Recoverable stream receive. Failure builds Err(3); Ok reply is
@@ -376,13 +417,32 @@ slot_t wang_posix_net(int64_t op, slot_t a, slot_t b, slot_t c) {
             if (n < 0) return wang_result_new(1, 3);
             return wang_result_new(0, reply);
         }
+        case T_SYS_NET_SET_NONBLOCKING: {
+            enum PxSocketKind kind;
+            int fd = pn_borrow(a, PX_ANY, &kind, 1);
+            if (fd < 0) return 0;
+            if (kind != PX_STREAM && kind != PX_LISTENER) {
+                close(fd);
+                return pn_fail("expected TCP handle, got %lld", (long long)a);
+            }
+            int error = pn_set_mode(fd, b != 0) ? errno : 0;
+            close(fd);
+            return error ? pn_fail("set_nonblocking on handle %lld: %s", (long long)a, strerror(error)) : 0;
+        }
         case T_SYS_NET_ACCEPT: {
             int fd = pn_borrow(a, PX_LISTENER, NULL, 1);
             if (fd < 0) return 0;
+            int nonblocking = pn_is_nonblocking(fd);
             int client = pn_accept(fd);
             int error = errno;
             close(fd);
+            if (client < 0 && nonblocking && pn_would_block(error)) return -1;
             if (client < 0) return pn_fail("accept on handle %lld: %s", (long long)a, strerror(error));
+            if (nonblocking && pn_set_mode(client, 0)) {
+                error = errno;
+                close(client);
+                return pn_fail("reset accepted socket: %s", strerror(error));
+            }
             return pn_register(client, PX_STREAM);
         }
         case T_SYS_NET_CLOSE: return pn_close(a);
@@ -422,7 +482,7 @@ slot_t wang_posix_net(int64_t op, slot_t a, slot_t b, slot_t c) {
             size = size < 1 ? 1 : size > limit ? limit : size;
             char *buf = malloc(size);
             if (!buf) return pn_fail("net: receive allocation failed");
-            ssize_t n = pn_read(a, udp, buf, size);
+            ssize_t n = pn_read(a, udp, buf, size, 0);
             slot_t result = 0;
             if (n >= 0) result = op == T_SYS_NET_RECV_HEX ?
                 t_sys_hex_enc((const unsigned char *)buf, n) : t_utf8_lossy((TStrBuf){buf, n, size});

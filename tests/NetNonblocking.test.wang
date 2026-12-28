@@ -1,0 +1,93 @@
+@Test
+fn WouldBlockAndEofStaySeparate() {
+    const listener = Net.TcpListen("127.0.0.1:0");
+    Net.TcpSetNonblocking(listener, true);
+    AssertEq(Net.TcpAccept(listener), -1);
+    const client = Net.TcpConnect(Net.LocalAddr(listener));
+    var peer = Net.TcpAccept(listener);
+    var left = 500;
+    while (peer == -1 && left > 0) {
+        Time.SleepMs(1);
+        peer = Net.TcpAccept(listener);
+        left -= 1;
+    }
+    Assert(peer > 0);
+    Net.TcpSetNonblocking(peer, true);
+    const buffer = Bytes.New(8);
+    AssertEq(Net.TcpRecvInto(peer, buffer, 1, 4), -1);
+    AssertEq(Net.TcpRecvInto(peer, buffer, 0, 0), 0);
+    AssertEq(Net.TcpSendBytes(client, b"pong"), 4);
+    var count = Net.TcpRecvInto(peer, buffer, 1, 4);
+    while (count == -1 && left > 0) {
+        Time.SleepMs(1);
+        count = Net.TcpRecvInto(peer, buffer, 1, 4);
+        left -= 1;
+    }
+    AssertEq(count, 4);
+    AssertEq(buffer[0], 0);
+    AssertEq(buffer[1], 112);
+    AssertEq(buffer[4], 103);
+    Net.Close(client);
+    var eof = Net.TcpRecvInto(peer, buffer, 0, 1);
+    while (eof == -1 && left > 0) {
+        Time.SleepMs(1);
+        eof = Net.TcpRecvInto(peer, buffer, 0, 1);
+        left -= 1;
+    }
+    AssertEq(eof, 0);
+    Net.TcpSetNonblocking(peer, false);
+    Net.Close(peer);
+    Net.Close(listener);
+}
+fn DelayedClient(address: string, connected: Channel<int>, complete: Channel<int>) {
+    const client = Net.TcpConnect(address);
+    connected.Send(1);
+    Time.SleepMs(40);
+    Net.TcpSendBytes(client, b"x");
+    Net.Close(client);
+    complete.Send(1);
+}
+@Test
+fn AcceptedStreamStaysBlocking() {
+    const listener = Net.TcpListen("127.0.0.1:0");
+    Net.TcpSetNonblocking(listener, true);
+    const connected: Channel<int> = Channel.Create(1);
+    const complete: Channel<int> = Channel.Create(1);
+    wang func DelayedClient(Net.LocalAddr(listener), connected, complete);
+    AssertEq(connected.Receive(), 1);
+    var peer = Net.TcpAccept(listener);
+    var left = 500;
+    while (peer == -1 && left > 0) {
+        Time.SleepMs(1);
+        peer = Net.TcpAccept(listener);
+        left -= 1;
+    }
+    Assert(peer > 0);
+    Net.SetTimeout(peer, 2000);
+    const buffer = Bytes.New(1);
+    AssertEq(Net.TcpRecvInto(peer, buffer, 0, 1), 1);
+    AssertEq(buffer[0], 120);
+    AssertEq(complete.Receive(), 1);
+    Net.Close(peer);
+    Net.Close(listener);
+}
+@Test
+fn NonblockingWriteReportsBackpressureWithOneReusableBuffer() {
+    const listener = Net.TcpListen("127.0.0.1:0");
+    const client = Net.TcpConnect(Net.LocalAddr(listener));
+    const peer = Net.TcpAccept(listener);
+    Net.TcpSetNonblocking(client, true);
+    const buffer = Bytes.New(65536);
+    var calls = 0;
+    var backpressure = false;
+    while (calls < 128 && !backpressure) {
+        var count = Net.TcpSendBytes(client, buffer);
+        Assert(count == -1 || (count > 0 && count <= 65536));
+        backpressure = count == -1 || count < 65536;
+        calls += 1;
+    }
+    Assert(backpressure);
+    Net.Close(client);
+    Net.Close(peer);
+    Net.Close(listener);
+}
