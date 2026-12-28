@@ -220,12 +220,17 @@ fn decl_name_span(
             kind,
             TokenKind::Pub | TokenKind::Async | TokenKind::Extern | TokenKind::Readonly
                 | TokenKind::Hot | TokenKind::Fn | TokenKind::Struct | TokenKind::Class
-                | TokenKind::Enum | TokenKind::Interface | TokenKind::Var
+                | TokenKind::Enum | TokenKind::Interface | TokenKind::Const | TokenKind::Var
         )
     };
     tokens
         .iter()
-        .skip_while(|token| modifiers(&token.kind))
+        .enumerate()
+        .skip_while(|(index, token)| {
+            let next = tokens.get(index + 1).map(|next| &next.kind);
+            modifiers(&token.kind) || token.kind.is_public_modifier_before(next) || token.kind.is_static_modifier_before(next)
+        })
+        .map(|(_, token)| token)
         .find(|token| matches!(&token.kind, TokenKind::Ident(value) if value == name))
         .map(|token| token.span)
         .unwrap_or(span)

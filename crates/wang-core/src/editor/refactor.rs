@@ -178,10 +178,9 @@ fn decl_span(source: &Arc<SourceFile>, decl: &FnDecl) -> Option<Span> {
     let end = decl.body.as_ref().map_or(end, |body| body.span.start as usize);
     let (tokens, diagnostics) = lexer::lex_range(source.clone(), start, end);
     if has_errors(&diagnostics) { return None; }
-    let tokens = match tokens.first()?.kind {
-        TokenKind::Pub => &tokens[1..],
-        _ => tokens.as_slice(),
-    };
+    let tokens = if tokens.first()?.kind.is_public_modifier_before(tokens.get(1).map(|token| &token.kind)) {
+        &tokens[1..]
+    } else { tokens.as_slice() };
     let [f, name, ..] = tokens else { return None; };
     (matches!(f.kind, TokenKind::Fn) && matches!(&name.kind, TokenKind::Ident(value) if value == &decl.name))
         .then_some(name.span)

@@ -12,7 +12,7 @@
 |---|---|---|
 | R1-file | 源文件与编码 | [implemented] |
 | R2-lex-comments | 注释 | [implemented] |
-| R3-lex-keywords | 30 个保留拼写；`go` 不是关键字 | [implemented] |
+| R3-lex-keywords | 28 个保留拼写；`go` 不是关键字 | [implemented] |
 | R4-lex-strings | 字符串、插值、raw string | [implemented] |
 | R4a-string-units | 不可变 UTF-8 与标量位置 | [Windows x64 受检入口已验](../../changes/check-string-scalar-contract/verification.md)；[公开路径文本](../../changes/require-utf8-win64-fs-paths/verification.md)返回合法 UTF-8，仍用窄 API 的入口要求无损投影，否则拒绝；不含递归删除的内部遍历。 |
 | R5-lex-numbers | 数字字面量 | [implemented] |
@@ -57,16 +57,16 @@ Wang 源文件 MUST 使用扩展名 `.wang`，内容 MUST 为 UTF-8 文本，单
 
 ### Requirement: R3-lex-keywords — 关键字集合 [implemented]
 
-词法分析器 MUST 区分大小写，且只保留下列 30 个拼写：
+词法分析器 MUST 区分大小写，且只保留下列 28 个拼写：
 
 ```
 as async await break class continue else enum extern false fn for hot if
-implements import in interface const new pub public readonly return static struct true var wang while
+implements import in interface const new pub readonly return struct true var wang while
 ```
 
 - 依据：`crates/wang-core/src/lexer.rs`（`TokenKind` 映射与 `TokenKind::describe`）
 - `const` 唯一声明不可变绑定；旧 `let` 和 `val` 不再是声明关键字。`async` 与 `await` 是两个独立 token；`await` 只在 async 上下文合法。
-- `func` 与 `match` 仅由语法在特定位置识别；`go`、`self`、`nil`、`null` 都保持标识符。`self` 是方法内的隐式绑定。
+- `func`、`match`、`public` 与 `static` 仅由语法在特定位置识别；`public`、`static` 保持普通标识符合法；`go`、`self`、`nil`、`null` 都保持标识符。`self` 是方法内的隐式绑定。
 
 #### Scenario: R3-lex-keywords 场景
 - **WHEN** 解析顶层的 `hot var` 或 `enum`

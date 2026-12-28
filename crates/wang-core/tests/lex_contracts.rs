@@ -56,8 +56,6 @@ keyword_cases! {
     token_import => ("import", Import),
     token_as => ("as", As),
     token_pub => ("pub", Pub),
-    token_public => ("public", Pub),
-    token_static => ("static", Static),
     token_readonly => ("readonly", Readonly),
     token_extern => ("extern", Extern),
     token_const => ("const", Const),
@@ -141,7 +139,7 @@ fn every_reserved_spelling_rejects_a_binding_but_not_identifier_neighbors() {
         let span = Span::new(start, start + word.len());
         let (_, errors) = parse_file(SourceFile::new("probe.wang", text));
         let first = errors.first().expect("reserved binding must fail");
-        let name = if *word == "public" { "pub" } else { word };
+        let name = word;
         assert_eq!(first.span, Some(span), "{word}: {errors:?}");
         assert_eq!(first.message, format!("expected variable name, found `{name}`"));
         assert_eq!(kind.describe(), format!("`{name}`"));
@@ -161,7 +159,7 @@ fn every_reserved_spelling_rejects_a_binding_but_not_identifier_neighbors() {
 #[test]
 fn contextual_words_and_numeric_short_spellings_are_not_keywords() {
     let names = ["go", "func", "match", "self", "nil", "null", "impl", "trait", "switch",
-                 "take", "inout"];
+                 "take", "inout", "public", "static"];
     for name in names.into_iter().chain(SHORT_NUMBERS.iter().map(|&(short, _)| short)) {
         let (tokens, errors) = lex(SourceFile::new("probe.wang", name));
         assert!(errors.is_empty(), "{name}: {errors:?}");

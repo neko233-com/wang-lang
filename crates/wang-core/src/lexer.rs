@@ -26,7 +26,6 @@ pub enum TokenKind {
     Import,
     As,
     Pub,
-    Static,
     Readonly,
     Extern,
     Const,
@@ -81,6 +80,24 @@ pub enum TokenKind {
 }
 
 impl TokenKind {
+    /// `public` is contextual; `pub` is a reserved keyword. The following
+    /// declaration token distinguishes `public static` from a field/local name.
+    pub fn is_public_modifier_before(&self, next: Option<&TokenKind>) -> bool {
+        matches!(self, TokenKind::Pub)
+            || matches!(self, TokenKind::Ident(name) if name == "public")
+                && (matches!(next, Some(TokenKind::Fn | TokenKind::Async | TokenKind::Extern
+                    | TokenKind::Struct | TokenKind::Class | TokenKind::Enum | TokenKind::Interface
+                    | TokenKind::Const | TokenKind::Var | TokenKind::Hot | TokenKind::At))
+                    || matches!(next, Some(TokenKind::Ident(name)) if name == "static"))
+    }
+
+    /// `static` is contextual before a declaration, never reserved as a name.
+    pub fn is_static_modifier_before(&self, next: Option<&TokenKind>) -> bool {
+        matches!(self, TokenKind::Ident(name) if name == "static")
+            && matches!(next, Some(TokenKind::Fn | TokenKind::Const | TokenKind::Var | TokenKind::Hot))
+    }
+
+
     pub fn describe(&self) -> String {
         match self {
             TokenKind::Ident(s) => format!("identifier `{}`", s),
@@ -108,7 +125,6 @@ impl TokenKind {
             TokenKind::Import => "import",
             TokenKind::As => "as",
             TokenKind::Pub => "pub",
-            TokenKind::Static => "static",
             TokenKind::Readonly => "readonly",
             TokenKind::Extern => "extern",
             TokenKind::Const => "const",
@@ -389,8 +405,7 @@ impl Lexer {
             "await" => TokenKind::Await,
             "import" => TokenKind::Import,
             "as" => TokenKind::As,
-            "pub" | "public" => TokenKind::Pub,
-            "static" => TokenKind::Static,
+            "pub" => TokenKind::Pub,
             "readonly" => TokenKind::Readonly,
             "extern" => TokenKind::Extern,
             "const" => TokenKind::Const,

@@ -66,3 +66,48 @@ fn main() {
     assert_eq!(actual, expected);
     assert_eq!(canonicalize_legacy_declarations_and_annotations(SourceFile::new("Migration.wang", actual)).unwrap(), expected);
 }
+
+#[test]
+fn contextual_public_and_static_preserve_ordinary_identifiers_and_associated_functions() {
+    use wang_core::{ast::Item, parser::parse_file, SourceFile};
+    let (parsed, diagnostics) = parse_file(SourceFile::new("Associated.wang", r#"
+        @Default class First {
+            static: bool;
+            public: int32;
+            public static fn Default() -> First { return new First { static: true, public: 7 }; }
+        }
+        @Default class Second {
+            Number: int32;
+            pub static fn Default() -> Second { return new Second { Number: 9 }; }
+        }
+    "#));
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    let Item::Struct(first) = &parsed.items[0] else { panic!("expected First") };
+    let Item::Struct(second) = &parsed.items[1] else { panic!("expected Second") };
+    assert_eq!(first.fields.iter().map(|field| field.name.as_str()).collect::<Vec<_>>(), ["static", "public"]);
+    for decl in [first, second] {
+        assert_eq!(decl.associated.len(), 1);
+        assert_eq!(decl.associated[0].name, "Default");
+        assert!(decl.associated[0].is_pub);
+        assert!(decl.methods.is_empty());
+    }
+    // The public in-memory compiler deliberately excludes built-in derive expansion.
+    // Verify ordinary identifiers independently; the filesystem CLI covers @Default.
+    run(r#"
+        class Flags { static: bool; public: int32; }
+        public static const GlobalName: string = "xxx";
+        public static var GlobalCount: int32 = 0;
+        fn main() {
+            const public = 3;
+            var static = 2;
+            static = static + public;
+            const first = new Flags { static: true, public: 7 };
+            Assert(first.static);
+            AssertEq(first.public, 7);
+            AssertEq(static, 5);
+            AssertEq(GlobalName, "xxx");
+            GlobalCount = public;
+            AssertEq(GlobalCount, 3);
+        }
+    "#).unwrap();
+}

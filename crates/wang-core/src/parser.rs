@@ -158,6 +158,20 @@ impl Parser {
         self.peek() == kind
     }
 
+    fn at_public_modifier(&self) -> bool {
+        self.peek().is_public_modifier_before(self.tokens.get(self.pos + 1).map(|token| &token.kind))
+    }
+
+    fn consume_public_modifier(&mut self) -> bool {
+        if self.at_public_modifier() { self.advance(); true } else { false }
+    }
+
+    fn at_static_global_modifier(&self) -> bool {
+        matches!(self.peek(), TokenKind::Ident(name) if name == "static")
+            && matches!(self.tokens.get(self.pos + 1).map(|token| &token.kind),
+                Some(TokenKind::Const | TokenKind::Var | TokenKind::Hot))
+    }
+
     fn at_eof(&self) -> bool {
         matches!(self.peek(), TokenKind::Eof)
     }
@@ -248,13 +262,9 @@ impl Parser {
 
     fn parse_item(&mut self) -> Option<Item> {
         let mut annotations = self.parse_annotations();
-        let is_pub = self.eat(&TokenKind::Pub).is_some();
+        let is_pub = self.consume_public_modifier();
         annotations.extend(self.parse_annotations());
-        if let Some(token) = self.eat(&TokenKind::Static) {
-            if !matches!(self.peek(), TokenKind::Const | TokenKind::Var | TokenKind::Hot) {
-                self.error(token.span, "`static` qualifies module-level `const` or `var` declarations only");
-            }
-        }
+        if self.at_static_global_modifier() { self.advance(); }
         match self.peek().clone() {
             TokenKind::Fn => Some(Item::Fn(self.parse_fn(false, is_pub, annotations))),
             TokenKind::Async => {
@@ -494,6 +504,7 @@ impl Parser {
 
     fn synchronize_item(&mut self) {
         while !self.at_eof() {
+            if self.at_public_modifier() || self.at_static_global_modifier() { return; }
             match self.peek() {
                 TokenKind::Fn
                 | TokenKind::Struct
@@ -502,7 +513,6 @@ impl Parser {
                 | TokenKind::Import
                 | TokenKind::Extern
                 | TokenKind::Pub
-                | TokenKind::Static
                 | TokenKind::Readonly
                 | TokenKind::Const
                 | TokenKind::Var
@@ -658,7 +668,7 @@ impl Parser {
         let mut associated = Vec::new();
         while !self.at(&TokenKind::RBrace) && !self.at_eof() {
             let member_annotations = self.parse_annotations();
-            let member_pub = self.eat(&TokenKind::Pub).is_some();
+            let member_pub = self.consume_public_modifier();
             if matches!(self.peek(), TokenKind::Ident(name) if name == "static")
                 && self.tokens.get(self.pos + 1).is_some_and(|token| token.kind == TokenKind::Fn)
             {
@@ -855,7 +865,7 @@ impl Parser {
         let mut methods = Vec::new();
         while !self.at(&TokenKind::RBrace) && !self.at_eof() {
             let member_annotations = self.parse_annotations();
-            let member_pub = self.eat(&TokenKind::Pub).is_some();
+            let member_pub = self.consume_public_modifier();
             if self.at(&TokenKind::Async) {
                 let span = self.advance().span;
                 self.diagnostics.push(Diagnostic::error_code(

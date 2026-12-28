@@ -138,7 +138,7 @@ pub fn player_source(
             // Keep hidden modifiers from changing the next declaration.
             let start = tokens.partition_point(|t| t.span.end <= span.start);
             if let Some(token) = start.checked_sub(1).and_then(|i| tokens.get(i)) {
-                if matches!(token.kind, TokenKind::Pub) {
+                if token.kind.is_public_modifier_before(tokens.get(start).map(|next| &next.kind)) {
                     span.start = token.span.start;
                 }
             }

@@ -103,7 +103,7 @@ const shader = r"vec3 p = position;";
 
 ## 3. 关键字表
 
-下表为 `lexer.rs` 的全部 **30** 个区分大小写的保留拼写。
+下表为 `lexer.rs` 的全部 **28** 个区分大小写的保留拼写。
 
 | 关键字 | 语义 | 状态 |
 |---|---|---|
@@ -118,8 +118,6 @@ const shader = r"vec3 p = position;";
 | `extern` | 声明外部函数（无函数体，以 `;` 结束） | `[implemented]` |
 | `pub` | 标记顶层项跨模块可见 | `[implemented]` |
 | `const` | 声明不可变绑定 | `[implemented]` |
-| `public` | 显式公开（同 `pub`）；全局字段建议使用 `public static` | `[implemented]` |
-| `static` | 标记模块级存储的 `const` 或 `var` 全局字段 | `[implemented]` |
 | `var` | 声明可变绑定 | `[implemented]` |
 | `hot` | 标记热更全局（只能搭配 `var`） | `[implemented]`，见 [`./hot-reload.md`](./hot-reload.md) |
 | `if` | 条件分支 | `[implemented]` |
@@ -138,7 +136,7 @@ const shader = r"vec3 p = position;";
 | `wang` | 启动协程；`func` 是可选的上下文标记 | `[implemented]`（基础，见 §12） |
 | `readonly` | 只读字段修饰符（见 §5.4） | `[implemented]` |
 
-**非保留字**：`go`、`func`、`match`、`impl`、`trait`、`switch`、`nil`、`null` 与 `self`。`func` 和 `match` 只在对应语法上下文发挥作用；`self` 是方法体内隐式绑定的名字。
+**非保留字**：`go`、`func`、`match`、`impl`、`trait`、`switch`、`nil`、`null` 与 `self`。`func`、`match`、`public` 和 `static` 只在对应语法上下文发挥作用；`public`、`static` 仍可用作普通变量与字段标识符；`self` 是方法体内隐式绑定的名字。
 
 ### 源码迁移 / Source migration
 

@@ -63,14 +63,13 @@ impl Parser {
                     | TokenKind::Async
                     | TokenKind::Extern
                     | TokenKind::Pub
-                    | TokenKind::Static
                     | TokenKind::At
                     | TokenKind::Class
                     | TokenKind::Struct
                     | TokenKind::Enum
                     | TokenKind::Interface
                     | TokenKind::Hot
-            );
+            ) || self.at_public_modifier() || self.at_static_global_modifier();
             self.script_body = !declaration || self.at(&TokenKind::Import);
             if declaration {
                 if let Some(item) = self.parse_item() {
