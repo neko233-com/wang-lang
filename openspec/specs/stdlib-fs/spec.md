@@ -396,3 +396,18 @@ Windows x64 自链接程序首次取根时 MUST 严格读取普通盘符绝对�
 
 - **WHEN** 路径含 NUL，或临时前缀超过内部缓冲区，或测试根输入不合法
 - **THEN** 拒绝该请求，临时名错误不创建父目录，根更新错误保留已固定的旧根。
+
+### Requirement: Windows native subprocess switches
+Windows native os.exec MUST deliver standalone slash-letter switches without wrapping those switches in double quotes. It MUST preserve CRT quoting for image paths and arguments containing whitespace, backslashes or quotes.
+
+#### Scenario: Process exit and redirected output
+- **WHEN** a caller explicitly executes cmd with /C or /D and /c
+- **THEN** the actual exit status and separate stdout and stderr are returned
+
+#### Scenario: Empty and quoted arguments
+- **WHEN** a child receives an empty string, spaces, a literal quote and a trailing backslash
+- **THEN** the original arguments reach the program without extra delimiters
+
+#### Scenario: Missing executable
+- **WHEN** the requested program cannot be started
+- **THEN** the result has code -1 and a diagnostic

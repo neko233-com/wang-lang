@@ -44,7 +44,8 @@ fn native_exec_arguments_cwd_and_two_streams() {
     AssertEq(Json.AsString(Json.Get(probe, "stderr")), "");
 
     let err_args: List<string> = List.New();
-    err_args.Push("/C");
+    err_args.Push("/D");
+    err_args.Push("/c");
     err_args.Push("echo boom 1>&2");
     let err_result = os.exec("cmd", err_args, "");
     AssertEq(Json.AsI64(Json.Get(err_result, "code")), 0);

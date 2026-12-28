@@ -7,9 +7,11 @@
 ## [1.0.8] - 2026-12-28
 
 ### Release
+- OpenSpec 作为可选设计和审计工具，Windows 本地验收不再依赖它。保留编译、VM、原生执行、互操作和回滚验证。
 - 新增 `wang actions check --json` 离线检查 GitHub Actions 工作流，`wang actions kiri` 显式调用受信仓库的 Linux 验证脚本。详见[本地验证](docs/local-ci.md)。
 
 ### Fixed
+- 修复 Windows 原生 `os.exec` 将 `/C` 解释成路径的问题，保留空参数、引号、Unicode 与独立输出流。
 - Windows hosted 构建接受使用正斜杠的相对输出目录。
 - `wang changelog` 忽略开头尚未发布的变更段，继续检查已发布版本的日期与分节。
 - WBC 跟踪寄存器、队列与宿主持有的资源。原生后端在可证明安全的局部作用域退出时回收通道与任务存储，保留尚在使用的别名。未改变 WBC 格式和嵌入 ABI。

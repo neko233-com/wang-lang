@@ -6853,6 +6853,14 @@ static int t_exec_quote(TExecBuf *cmd, const TWangStr *arg, int image) {
         return 0; /* shell scripts do not obey CRT argument quoting */
     }
     if (!image) t_exec_add(cmd, " ", 1);
+    /* cmd.exe parses "/C" as a path, not a switch. A slash followed by
+     * one ASCII letter is also an unambiguous CRT argv token. Leave
+     * only those tokens bare, never the command string or image path. */
+    if (!image && n == 2 && s[0] == '/' &&
+        ((s[1] >= 'A' && s[1] <= 'Z') || (s[1] >= 'a' && s[1] <= 'z'))) {
+        t_exec_add(cmd, s, n);
+        return !cmd->failed;
+    }
     t_exec_add(cmd, "\"", 1);
     int64_t slashes = 0;
     for (int64_t i = 0; i < n; ++i) {

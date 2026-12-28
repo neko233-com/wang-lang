@@ -68,6 +68,10 @@ fn main() {
 - **native AOT 产物**（`build-bin --backend native`，Windows x64）：进程 argv 为 `[product.exe, a, b]`，`Os.Args()` 返回 `[a, b]`（`skip(1)`，只跳过自身 exe）。
 - Windows freestanding 从 `GetCommandLineA` 解析命令行。Linux hosted 在执行模块初始化前从 `main(argc, argv)` 采集，跳过自身。Kiri 已实测空串、含空格参数和中文。
 
+### Windows 子进程
+
+`os.exec` 直接启动指定程序。原生后端将单个斜杠加一个英文字母的参数原样传递，确保显式调用 `cmd` 时能识别 `/D`、`/C`。其他参数仍按 Windows CRT 的引号与反斜杠规则处理。仅把可信命令交给显式启动的 shell。
+
 ### Linux 子进程
 
 `os.exec(program, argv, cwd)` 在 Linux musl native 使用 `posix_spawnp`，不经过 shell；空 cwd 表示继承。标准输入接空设备，同时读取 stdout/stderr，返回 `{code, stdout, stderr}`。启动失败返回 -1 和诊断，非零退出码不改写。原生每路上限 16 MiB，超出继续排空并报错；没有超时。仅运行可信程序，子进程可使用宿主权限。macOS native 已接入同一路径，指定 cwd 需要 macOS 10.15+，实机验证待补。
