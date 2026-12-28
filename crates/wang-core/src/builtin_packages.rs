@@ -12,8 +12,7 @@ pub struct BuiltinPackage {
     pub name: &'static str,
     pub version: &'static str,
     pub source: &'static str,
-    #[cfg(test)]
-    physical_file: &'static str,
+    pub physical_file: &'static str,
 }
 
 macro_rules! builtin {
@@ -22,7 +21,6 @@ macro_rules! builtin {
             name: $name,
             version: env!("CARGO_PKG_VERSION"),
             source: include_str!(concat!("../stdlib/", $file)),
-            #[cfg(test)]
             physical_file: $file,
         }
     };

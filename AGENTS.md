@@ -15,6 +15,12 @@
 - **超快编译与并行/SIMD**：workspace 多成员构建默认并行（`WANG_BUILD_JOBS` 可调）；热点字节/字符串扫描优先 SSE2/NEON 等真实 SIMD（解释器 `simd_bytes` 与 AOT C 运行时同步维护）；打包速度改动必须给出实测前后耗时。
 - **100% 落地 PLAN 与引擎能力**：Wang 语言、官方库、BlackEngine 引擎与最新能力配套推进；不以规划代替实测。
 
+## 0.0.1 Language and API reference
+
+- Use English-first identifiers, source comments, and diagnostic text for new compiler, standard-library, editor, and tooling code. Preserve intentional localized sample strings, translation assets, Unicode cases, and tests. Do not mass-translate existing fixtures.
+- Generate the English and Simplified Chinese API reference from a single compiler-derived declaration inventory plus keyed bilingual semantic metadata. Signatures and stable IDs belong to the compiler; translations never define an independent signature. Keep metadata gaps explicit and distinguish structural generation from curated semantic descriptions. Run `pwsh -NoProfile -File ./scripts/build-site.ps1 -DocsOnly` locally; `scripts/build-api-reference.ps1 -Audit` reports missing locale entries and strict build/check rejects them. See [API reference guide](docs/api/README.md).
+- GitHub Linguist recognition is a separate upstream review and deployment: keep `source.wang` grammar updated, submit real licensed samples and honest usage evidence in the existing [Linguist PR #8446](https://github.com/github-linguist/linguist/pull/8446). English-first source and bilingual docs are Wang conventions, not Linguist acceptance requirements. Do not count generated references as language adoption.
+
 ## 0.1 混合 AOT 与 WangLib 规范（2026-12-22，最终版热更方案，不可逆地基）
 
 - **最终版热更方案**：AOT 原生 + 内嵌 WangVM 解释执行 **WBC**（`WANGWBC1` / `wanglib/1` / `wbc/1`）就是最终版热更，不存在「第二代/二代热更」之类分期或替代方案；Hybrid AOT/WBC 是唯一正式热更路径，原生优先、按最高性能设计（寄存器字节码、WyABI 零封送、精确 safepoint 栈图、热点可选 native 化）。旧 `WANGLIB\x01` 源码归档与 `WANGLIB\x02` 冷启动线格式均已废弃并物理删除，不保留读取/写入/兼容分支。

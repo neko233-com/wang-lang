@@ -1,0 +1,330 @@
+// Deterministic bilingual API reference renderer. Requires a local Wang CLI.
+import fs;
+import io;
+
+fn Require(condition: bool, message: string) {
+    if (!condition) { Panic(message); }
+}
+
+fn Text(row: json, key: string) -> string {
+    const value = Json.Get(row, key);
+    Require(Json.Type(value) == "string", "Expected string: " + key);
+    const text = Json.AsString(value);
+    Require(text.Trim().Len() > 0, "Empty string: " + key);
+    return text;
+}
+
+fn EscapeHtml(text: string) -> string {
+    return text.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;").Replace("'", "&#39;");
+}
+
+// Hash the entire canonical source identity, not its display name, locale,
+// source offset, or build-local module number. Preserve the full digest.
+fn Anchor(id: string) -> string {
+    return "api-" + Crypto.Sha256(id);
+}
+
+fn Item(rows: json, index: int64) -> json {
+    return Json.Get(rows, "[" + ToString(index) + "]");
+}
+
+fn Collect(rows: json) -> Map<string, int64> {
+    Require(Json.Type(rows) == "array", "Expected entries array");
+    const index: Map<string, int64> = Map.New();
+    var i: int64 = 0;
+    while (i < Json.Len(rows)) {
+        const id = Text(Item(rows, i), "id");
+        Require(!index.Has(id), "Duplicate id: " + id);
+        index.Set(id, i);
+        i += 1;
+    }
+    return index;
+}
+
+fn Localized(row: json, locale: string) -> json {
+    // Use an explicit path because zh-CN is a literal, fixed schema key.
+    const value = Json.Get(row, locale);
+    Require(Json.Type(value) == "object", "Missing locale: " + locale);
+    Text(value, "summary");
+    Text(value, "details");
+    return value;
+}
+
+fn HasText(row: json, key: string) -> bool {
+    const value = Json.Get(row, key);
+    if (Json.Type(value) != "string") { return false; }
+    return Json.AsString(value).Trim().Len() > 0;
+}
+
+fn CheckLocale(row: json, locale: string) -> bool {
+    const value = Json.Get(row, locale);
+    return Json.Type(value) == "object" && HasText(value, "summary") && HasText(value, "details");
+}
+
+fn KeysAsJson(value: json) -> json {
+    const out = Json.Array();
+    const keys = Json.Keys(value);
+    var i = 0;
+    while (i < keys.Len()) {
+        Json.Push(out, Json.FromString(keys.Get(i)));
+        i += 1;
+    }
+    return out;
+}
+
+fn Audit(rows: json, translations: json, rowIndex: Map<string, int64>, translationIndex: Map<string, int64>, version: string, coverage: string) -> json {
+    const missing = Json.Object();
+    const extra = Json.Object();
+    const incomplete = Json.Object();
+    var translated: int64 = 0;
+    var i: int64 = 0;
+    while (i < Json.Len(rows)) {
+        const id = Text(Item(rows, i), "id");
+        if (!translationIndex.Has(id)) {
+            Json.Put(missing, id, Json.FromBool(true));
+        } else {
+            const prose = Item(translations, translationIndex.Get(id));
+            const enOk = CheckLocale(prose, "en");
+            const zhOk = CheckLocale(prose, "zh-CN");
+            if (enOk && zhOk) { translated += 1; }
+            else {
+                if (!enOk) { Json.Put(incomplete, id + "@en", Json.FromBool(true)); }
+                if (!zhOk) { Json.Put(incomplete, id + "@zh-CN", Json.FromBool(true)); }
+            }
+        }
+        i += 1;
+    }
+    i = 0;
+    while (i < Json.Len(translations)) {
+        const id = Text(Item(translations, i), "id");
+        if (!rowIndex.Has(id)) { Json.Put(extra, id, Json.FromBool(true)); }
+        i += 1;
+    }
+    const report = Json.Object();
+    Json.Put(report, "format", Json.FromString("wang-api-coverage/1"));
+    Json.Put(report, "version", Json.FromString(version));
+    Json.Put(report, "coverage", Json.FromString(coverage));
+    Json.Put(report, "inventoryCount", Json.FromI64(Json.Len(rows)));
+    Json.Put(report, "translatedCount", Json.FromI64(translated));
+    Json.Put(report, "missingMetadataIds", KeysAsJson(missing));
+    Json.Put(report, "incompleteLocaleIds", KeysAsJson(incomplete));
+    Json.Put(report, "extraMetadataIds", KeysAsJson(extra));
+    return report;
+}
+
+fn TranslationCount(locale: string, counts: json) -> string {
+    const total = ToString(Json.AsI64(Json.Get(counts, "inventoryCount")));
+    const translated = ToString(Json.AsI64(Json.Get(counts, "translatedCount")));
+    if (locale == "zh-CN") { return "人工维护双语语义说明：" + translated + " / " + total + "；其余仅提供编译器声明结构。"; }
+    return "Curated bilingual semantic descriptions: " + translated + " / " + total + ". Remaining entries show declaration structure only.";
+}
+
+fn KindName(kind: string, locale: string) -> string {
+    if (locale == "en") { return kind; }
+    if (kind == "function") { return "函数"; }
+    if (kind == "method") { return "方法"; }
+    if (kind == "associated-function") { return "静态函数"; }
+    if (kind == "interface-method") { return "接口方法"; }
+    if (kind == "class") { return "类"; }
+    if (kind == "struct") { return "值结构"; }
+    if (kind == "interface") { return "接口"; }
+    if (kind == "enum") { return "枚举"; }
+    if (kind == "enum-variant") { return "枚举成员"; }
+    if (kind == "field") { return "字段"; }
+    if (kind == "global") { return "全局声明"; }
+    return kind;
+}
+
+fn DisplayProse(entry: json, prose: json, locale: string) -> json {
+    if (CheckLocale(prose, locale)) { return Localized(prose, locale); }
+    const row = Json.Object();
+    const kind = KindName(Text(entry, "kind"), locale);
+    var summary = "Public Wang " + kind + " declaration.";
+    var details = "Compiler-derived signature and source location only. Curated semantic documentation is not yet available.";
+    if (locale == "zh-CN") {
+        summary = "Wang 公共" + kind + "声明。";
+        details = "仅提供编译器提取的签名与源码位置；语义说明尚未补全。";
+    }
+    Json.Put(row, "summary", Json.FromString(summary));
+    Json.Put(row, "details", Json.FromString(details));
+    return row;
+}
+
+fn BuildHeader(locale: string, version: string, coverage: string, counts: json) -> string {
+    var title = "Wang API Reference";
+    var other = "中文";
+    var otherLocale = "zh-CN";
+    var notice = "Coverage: " + coverage + ". A fixture is not the complete public API.";
+    if (coverage == "stdlib") { notice = "Source-derived standard-library declarations only; host primitives and external packages are not covered."; }
+    if (locale == "zh-CN") {
+        title = "Wang API 参考手册";
+        other = "English";
+        otherLocale = "en";
+        notice = "覆盖范围：" + coverage + "。夹具并非完整公共 API。";
+        if (coverage == "stdlib") { notice = "仅覆盖从源码提取的标准库声明，不含宿主原语与外部依赖包。"; }
+    }
+    return "<!doctype html>\n<html lang=\"" + locale + "\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>" + title + "</title><link rel=\"alternate\" hreflang=\"en\" href=\"../en/\"><link rel=\"alternate\" hreflang=\"zh-CN\" href=\"../zh-CN/\"><style>body\{font:16px/1.6 system-ui,sans-serif;max-width:74rem;margin:0 auto;padding:2rem;color:#20252f\}a\{color:#2258a5\}pre\{white-space:pre-wrap;padding:1rem;background:#edf2f7;border-radius:6px\}article\{padding:1rem 0;border-top:1px solid #ddd\}code\{overflow-wrap:anywhere\}nav\{display:flex;gap:.7rem;flex-wrap:wrap\}</style></head><body><nav><a href=\"../../\">Wang docs</a><a href=\"../" + otherLocale + "/\">" + other + "</a></nav><h1>" + title + "</h1><p>Wang " + EscapeHtml(version) + "</p><p>" + EscapeHtml(notice) + "</p><p>" + TranslationCount(locale, counts) + "</p>\n";
+}
+
+fn PackageName(id: string) -> string {
+    const split = id.IndexOf("::");
+    Require(split > 0, "Missing package-qualified identity: " + id);
+    return id.Substr(0, split);
+}
+
+fn PackageAnchor(name: string) -> string {
+    return "package-" + Crypto.Sha256(name);
+}
+
+fn BuildPackageNav(ids: [string], locale: string) -> string {
+    var label = "Packages";
+    if (locale == "zh-CN") { label = "标准库包"; }
+    var result = "<h2>" + label + "</h2><nav>\n";
+    var previous = "";
+    var i = 0;
+    while (i < ids.Len()) {
+        const name = PackageName(ids.Get(i));
+        if (name != previous) {
+            result += "<a href=\"#" + PackageAnchor(name) + "\">" + EscapeHtml(name) + "</a> ";
+            previous = name;
+        }
+        i += 1;
+    }
+    return result + "</nav>\n";
+}
+
+fn SourceLocation(entry: json) -> string {
+    var text = Text(entry, "source");
+    const span = Json.Get(entry, "span");
+    if (Json.Type(span) == "object") {
+        text += " [" + ToString(Json.AsI64(Json.Get(span, "start"))) + ", " + ToString(Json.AsI64(Json.Get(span, "end"))) + ")";
+    }
+    return text;
+}
+
+fn Article(entry: json, localized: json, anchor: string, locale: string) -> string {
+    var sourceLabel = "Source";
+    var otherLocale = "zh-CN";
+    if (locale == "zh-CN") { sourceLabel = "源码"; otherLocale = "en"; }
+    return "<article id=\"" + anchor + "\"><h2>" + EscapeHtml(Text(entry, "name")) + " <a href=\"#" + anchor + "\" aria-label=\"Permalink\">#</a></h2><pre><code>" + EscapeHtml(Text(entry, "signature")) + "</code></pre><p>" + EscapeHtml(Text(localized, "summary")) + "</p><p>" + EscapeHtml(Text(localized, "details")) + "</p><p>" + sourceLabel + ": <code>" + EscapeHtml(SourceLocation(entry)) + "</code> · <a href=\"../" + otherLocale + "/#" + anchor + "\">" + otherLocale + "</a></p></article>\n";
+}
+
+fn WriteOrCheck(path: string, text: string, check: bool) {
+    if (check) {
+        Require(fs.exists(path), "Missing output: " + path);
+        Require(io.read_all(path) == text, "Stale output: " + path);
+    } else {
+        io.write_all(path, text);
+    }
+}
+
+fn SearchRow(entry: json, enProse: json, zhProse: json, anchor: string, semantic: bool) -> json {
+    const row = Json.Object();
+    Json.Put(row, "id", Json.FromString(Text(entry, "id")));
+    Json.Put(row, "name", Json.FromString(Text(entry, "name")));
+    Json.Put(row, "signature", Json.FromString(Text(entry, "signature")));
+    Json.Put(row, "kind", Json.FromString(Text(entry, "kind")));
+    Json.Put(row, "source", Json.FromString(Text(entry, "source")));
+    Json.Put(row, "en", enProse);
+    Json.Put(row, "zh-CN", zhProse);
+    Json.Put(row, "semanticMetadata", Json.FromBool(semantic));
+    if (Json.Type(Json.Get(entry, "span")) == "object") { Json.Put(row, "span", Json.Get(entry, "span")); }
+    Json.Put(row, "enHref", Json.FromString("en/#" + anchor));
+    Json.Put(row, "zhCNHref", Json.FromString("zh-CN/#" + anchor));
+    return row;
+}
+
+Require(args.Len() == 4, "Usage: renderer <inventory|-> <metadata> <output-dir> <build|check|audit|preview|check-preview>");
+var inventoryText = input;
+if (args[0] != "-") { inventoryText = io.read_all(args[0]); }
+const inventory = Json.Parse(inventoryText);
+const metadata = Json.Parse(io.read_all(args[1]));
+Require(Text(inventory, "format") == "wang-api-inventory/1", "Unsupported inventory format");
+Require(Text(metadata, "format") == "wang-api-metadata/1", "Unsupported metadata format");
+const version = Text(inventory, "version");
+const coverage = Text(inventory, "coverage");
+Require(coverage == "fixture" || coverage == "stdlib" || coverage == "compiler", "Unknown coverage");
+const rows = Json.Get(inventory, "entries");
+const translations = Json.Get(metadata, "entries");
+const rowIndex = Collect(rows);
+const translationIndex = Collect(translations);
+Require(rowIndex.Len() > 0, "Empty inventory");
+const mode = args[3];
+Require(mode == "build" || mode == "check" || mode == "audit" || mode == "preview" || mode == "check-preview", "Unknown mode: " + mode);
+const counts = Audit(rows, translations, rowIndex, translationIndex, version, coverage);
+if (mode == "audit") {
+    Io.Println(Json.Stringify(counts));
+    return 0;
+}
+const preview = mode == "preview" || mode == "check-preview";
+if (!preview) { Require(rowIndex.Len() == translationIndex.Len(), "Inventory/translation count mismatch"); }
+const sortKeys = Json.Object();
+const anchorIndex: Map<string, bool> = Map.New();
+var i: int64 = 0;
+while (i < Json.Len(rows)) {
+    const entry = Item(rows, i);
+    const id = Text(entry, "id");
+    Text(entry, "name");
+    Text(entry, "kind");
+    Text(entry, "signature");
+    Text(entry, "source");
+    if (!preview) {
+        Require(translationIndex.Has(id), "Missing metadata: " + id);
+        const prose = Item(translations, translationIndex.Get(id));
+        Localized(prose, "en");
+        Localized(prose, "zh-CN");
+    }
+    const anchor = Anchor(id);
+    Require(!anchorIndex.Has(anchor), "Duplicate anchor: " + anchor);
+    anchorIndex.Set(anchor, true);
+    Json.Put(sortKeys, id, Json.FromBool(true));
+    i += 1;
+}
+// Ordinary JSON object keys are sorted by the Wang runtime.
+const ids = Json.Keys(sortKeys);
+var en = BuildHeader("en", version, coverage, counts) + BuildPackageNav(ids, "en");
+var zh = BuildHeader("zh-CN", version, coverage, counts) + BuildPackageNav(ids, "zh-CN");
+var previousPackage = "";
+const searchRows = Json.Array();
+i = 0;
+while (i < ids.Len()) {
+    const id = ids.Get(i as int32);
+    const entry = Item(rows, rowIndex.Get(id));
+    var prose = Json.Null();
+    if (translationIndex.Has(id)) { prose = Item(translations, translationIndex.Get(id)); }
+    const semantic = CheckLocale(prose, "en") && CheckLocale(prose, "zh-CN");
+    const enProse = DisplayProse(entry, prose, "en");
+    const zhProse = DisplayProse(entry, prose, "zh-CN");
+    const anchor = Anchor(id);
+    const package = PackageName(id);
+    if (package != previousPackage) {
+        const heading = "<h2 id=\"" + PackageAnchor(package) + "\">" + EscapeHtml(package) + "</h2>\n";
+        en += heading;
+        zh += heading;
+        previousPackage = package;
+    }
+    en += Article(entry, enProse, anchor, "en");
+    zh += Article(entry, zhProse, anchor, "zh-CN");
+    Json.Push(searchRows, SearchRow(entry, enProse, zhProse, anchor, semantic));
+    i += 1;
+}
+en += "</body></html>\n";
+zh += "</body></html>\n";
+const search = Json.Object();
+Json.Put(search, "format", Json.FromString("wang-api-search/1"));
+Json.Put(search, "version", Json.FromString(version));
+Json.Put(search, "coverage", Json.FromString(coverage));
+Json.Put(search, "entries", searchRows);
+Json.Put(search, "translationCoverage", counts);
+const landing = "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Wang API Reference</title></head><body><h1>Wang API Reference</h1><p>Wang " + EscapeHtml(version) + " · " + EscapeHtml(coverage) + "</p><ul><li><a href=\"en/\" lang=\"en\">English</a></li><li><a href=\"zh-CN/\" lang=\"zh-CN\">简体中文</a></li></ul><p><a href=\"search.json\">Search index (JSON)</a> · <a href=\"../\">Wang documentation</a></p></body></html>\n";
+const output = args[2];
+const check = mode == "check" || mode == "check-preview";
+if (!check) {
+    fs.mkdir_all(output + "/en");
+    fs.mkdir_all(output + "/zh-CN");
+}
+WriteOrCheck(output + "/index.html", landing, check);
+WriteOrCheck(output + "/en/index.html", en, check);
+WriteOrCheck(output + "/zh-CN/index.html", zh, check);
+WriteOrCheck(output + "/search.json", Json.Stringify(search) + "\n", check);
+Io.Println("API reference " + mode + ": " + ToString(ids.Len()) + " entries, " + ToString(Json.AsI64(Json.Get(counts, "translatedCount"))) + " curated bilingual descriptions, coverage=" + coverage);

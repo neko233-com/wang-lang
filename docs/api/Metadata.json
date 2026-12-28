@@ -1,0 +1,203 @@
+{
+  "format": "wang-api-metadata/1",
+  "entries": [
+    {
+      "id": "checksum::Adler32",
+      "en": {
+        "summary": "Incremental Adler-32 checksum state.",
+        "details": "Use new_adler32() for a fresh state and reset() to reuse it."
+      },
+      "zh-CN": {
+        "summary": "Adler-32 增量校验状态。",
+        "details": "使用 new_adler32() 创建状态，使用 reset() 复用。"
+      }
+    },
+    {
+      "id": "checksum::Adler32.reset()",
+      "en": {
+        "summary": "Reset the Adler-32 state.",
+        "details": "Sets the two running residues to their initial values, 1 and 0."
+      },
+      "zh-CN": {
+        "summary": "重置 Adler-32 状态。",
+        "details": "将两个累积余数恢复到初始值 1 和 0。"
+      }
+    },
+    {
+      "id": "checksum::Adler32.write_window(bytes,int32,int32)",
+      "en": {
+        "summary": "Append the specified byte window to the Adler-32 state.",
+        "details": "Return false for an invalid range without changing the state."
+      },
+      "zh-CN": {
+        "summary": "向 Adler-32 状态追加指定字节范围。",
+        "details": "范围无效时返回 false，且不修改状态。"
+      }
+    },
+    {
+      "id": "checksum::Adler32.write(bytes)",
+      "en": {
+        "summary": "Append all input bytes to the Adler-32 state.",
+        "details": "The running checksum can be read using sum()."
+      },
+      "zh-CN": {
+        "summary": "向 Adler-32 状态追加全部输入字节。",
+        "details": "通过 sum() 读取累计校验值。"
+      }
+    },
+    {
+      "id": "checksum::Adler32.sum()",
+      "en": {
+        "summary": "Read the current Adler-32 checksum.",
+        "details": "Returns the nonnegative 32-bit residue without changing state."
+      },
+      "zh-CN": {
+        "summary": "读取当前 Adler-32 校验值。",
+        "details": "返回非负 32 位余数，不修改状态。"
+      }
+    },
+    {
+      "id": "checksum::Adler32.combine(int64,int64)",
+      "en": {
+        "summary": "Compute the checksum after concatenating a suffix described by its Adler-32 and byte length.",
+        "details": "Returns -1 for invalid arguments; does not mutate the state."
+      },
+      "zh-CN": {
+        "summary": "根据后缀的 Adler-32 校验值和字节长度计算拼接后的校验值。",
+        "details": "非法参数返回 -1；不修改原状态。"
+      }
+    },
+    {
+      "id": "checksum::new_adler32()",
+      "en": {
+        "summary": "Create a fresh Adler-32 state.",
+        "details": "The checksum of an empty input is 1."
+      },
+      "zh-CN": {
+        "summary": "创建新的 Adler-32 状态。",
+        "details": "空输入的校验值为 1。"
+      }
+    },
+    {
+      "id": "checksum::adler32(bytes)",
+      "en": {
+        "summary": "Compute the Adler-32 checksum of raw bytes.",
+        "details": "The result is the unsigned 32-bit residue represented as a nonnegative int64."
+      },
+      "zh-CN": {
+        "summary": "计算原始字节的 Adler-32 校验值。",
+        "details": "返回以非负 int64 表示的无符号 32 位余数。"
+      }
+    },
+    {
+      "id": "checksum::Crc32",
+      "en": {
+        "summary": "Incremental CRC checksum state.",
+        "details": "Create an IEEE or Castagnoli state with new_crc32() or new_crc32c()."
+      },
+      "zh-CN": {
+        "summary": "CRC 增量校验状态。",
+        "details": "使用 new_crc32() 或 new_crc32c() 创建 IEEE 或 Castagnoli 状态。"
+      }
+    },
+    {
+      "id": "checksum::Crc32.reset()",
+      "en": {
+        "summary": "Reset the CRC accumulator.",
+        "details": "Preserves the selected polynomial and restores the all-ones initial word."
+      },
+      "zh-CN": {
+        "summary": "重置 CRC 累计值。",
+        "details": "保留所选多项式，并恢复全 1 的初始字。"
+      }
+    },
+    {
+      "id": "checksum::Crc32.write_window(bytes,int32,int32)",
+      "en": {
+        "summary": "Append the specified byte window to the CRC state.",
+        "details": "Return false for an invalid range without changing the state."
+      },
+      "zh-CN": {
+        "summary": "向 CRC 状态追加指定字节范围。",
+        "details": "范围无效时返回 false，且不修改状态。"
+      }
+    },
+    {
+      "id": "checksum::Crc32.write(bytes)",
+      "en": {
+        "summary": "Append all input bytes to the CRC state.",
+        "details": "The selected polynomial is preserved."
+      },
+      "zh-CN": {
+        "summary": "向 CRC 状态追加全部输入字节。",
+        "details": "保留所选多项式。"
+      }
+    },
+    {
+      "id": "checksum::Crc32.sum()",
+      "en": {
+        "summary": "Read the current finalized CRC checksum.",
+        "details": "Returns the nonnegative 32-bit residue without changing state."
+      },
+      "zh-CN": {
+        "summary": "读取当前已终结的 CRC 校验值。",
+        "details": "返回非负 32 位余数，不修改状态。"
+      }
+    },
+    {
+      "id": "checksum::Crc32.combine(int64,int64)",
+      "en": {
+        "summary": "Compute the CRC of concatenated data from the suffix checksum and byte length.",
+        "details": "Use the same polynomial for the suffix; invalid arguments return -1 and the original state is unchanged."
+      },
+      "zh-CN": {
+        "summary": "根据后缀的校验值和字节长度计算拼接后的 CRC。",
+        "details": "后缀必须使用相同多项式；非法参数返回 -1，且原状态不变。"
+      }
+    },
+    {
+      "id": "checksum::new_crc32()",
+      "en": {
+        "summary": "Create a fresh IEEE CRC-32 state.",
+        "details": "The checksum of an empty input is 0."
+      },
+      "zh-CN": {
+        "summary": "创建新的 IEEE CRC-32 状态。",
+        "details": "空输入的校验值为 0。"
+      }
+    },
+    {
+      "id": "checksum::new_crc32c()",
+      "en": {
+        "summary": "Create a fresh Castagnoli CRC-32C state.",
+        "details": "The checksum of an empty input is 0."
+      },
+      "zh-CN": {
+        "summary": "创建新的 Castagnoli CRC-32C 状态。",
+        "details": "空输入的校验值为 0。"
+      }
+    },
+    {
+      "id": "checksum::crc32(bytes)",
+      "en": {
+        "summary": "Compute the IEEE CRC-32 checksum of raw bytes.",
+        "details": "The result is the unsigned 32-bit residue represented as a nonnegative int64."
+      },
+      "zh-CN": {
+        "summary": "计算原始字节的 IEEE CRC-32 校验值。",
+        "details": "返回以非负 int64 表示的无符号 32 位余数。"
+      }
+    },
+    {
+      "id": "checksum::crc32c(bytes)",
+      "en": {
+        "summary": "Compute the Castagnoli CRC-32C checksum of raw bytes.",
+        "details": "The result is the unsigned 32-bit residue represented as a nonnegative int64."
+      },
+      "zh-CN": {
+        "summary": "计算原始字节的 Castagnoli CRC-32C 校验值。",
+        "details": "返回以非负 int64 表示的无符号 32 位余数。"
+      }
+    }
+  ]
+}

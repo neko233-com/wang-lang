@@ -1,12 +1,16 @@
 # Build the static site, including a fresh Wasm playground and installer copies.
-# Usage: .\scripts\build-site.ps1 [-SkipWasm]
+# Usage: .\scripts\build-site.ps1 [-SkipWasm | -DocsOnly]
 [CmdletBinding()]
-param([switch]$SkipWasm)
+param([switch]$SkipWasm, [switch]$DocsOnly)
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Push-Location $root
 try {
+    if ($DocsOnly) {
+        & "$root\scripts\build-api-reference.ps1" -Preview
+        return
+    }
     if (-not $SkipWasm) {
         Write-Host "[site] building wasm runtime" -ForegroundColor Cyan
         cargo build -p wang-wasm --target wasm32-unknown-unknown --release
@@ -17,6 +21,8 @@ try {
     $wangName = if ($IsWindows) { "wang.exe" } else { "wang" }
     $wang = Join-Path $root "target\debug\$wangName"
     if (-not (Test-Path -LiteralPath $wang)) { throw "missing $wang; run cargo build -p wang-cli" }
+
+    & "$root\scripts\build-api-reference.ps1" -Wang $wang -Preview
 
     $playground = Join-Path $root "site\playground"
     if (Test-Path -LiteralPath $playground) { Remove-Item -LiteralPath $playground -Recurse -Force }

@@ -33,6 +33,7 @@ mod build_plan;
 mod bytemsg233;
 mod hot_session;
 mod inspect;
+mod api_reference;
 mod native_build_session;
 mod native_release_publish;
 mod private_symbol_build;
@@ -215,6 +216,15 @@ enum Command {
     },
     /// List checked declarations and their project-local identities.
     Symbols(inspect::Input),
+    /// Export public declarations from embedded standard-library source; no execution.
+    ApiReference {
+        /// Optionally select one builtin Wang package.
+        #[arg(long)]
+        package: Option<String>,
+        /// Compact JSON instead of pretty JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// Parse one source file into a machine-readable AST; no check, no execution.
     Ast {
         /// Single .wang source file to parse.
@@ -796,6 +806,7 @@ fn main() {
             exit(schema_diff::run(&schema_diff::Options { a, b, profile, json }))
         }
         Command::Symbols(input) => return inspect::query(input, inspect::View::Symbols),
+        Command::ApiReference { package, json } => return api_reference::run(package.as_deref(), json),
         Command::Ast { path, json } => {
             return ast_query::run(ast_query::Options { path, json })
         }

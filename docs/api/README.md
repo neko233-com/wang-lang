@@ -1,0 +1,42 @@
+# API reference generator | API 参考生成器
+
+The compiler emits the source-declared public API inventory of its embedded standard library:
+
+```powershell
+wang api-reference --json
+wang api-reference --package checksum --json
+```
+
+The renderer is written in Wang. Run locally from the repository root with a compiler implementing the current syntax:
+
+```powershell
+# Render the complete source-declared stdlib inventory, with missing semantic prose explicitly marked.
+pwsh -NoProfile -File ./scripts/build-site.ps1 -DocsOnly
+pwsh -NoProfile -File ./scripts/build-api-reference.ps1 -Preview -Check
+# Read-only translation gap report, sorted by stable ID.
+pwsh -NoProfile -File ./scripts/build-api-reference.ps1 -Audit
+# Strict reference build/check, fails until every declaration has curated bilingual metadata.
+pwsh -NoProfile -File ./scripts/build-api-reference.ps1
+pwsh -NoProfile -File ./scripts/build-api-reference.ps1 -Check
+# Small complete fixture for renderer regression tests, use a separate output directory.
+pwsh -NoProfile -File ./scripts/build-api-reference.ps1 -Inventory docs/api/Inventory.json -Output site/docs/api-fixture
+```
+
+Use `-Wang` to select a local compiler, `-Package` to select a builtin package, or `-Inventory` to supply a versioned snapshot. The default is the current compiler inventory, not the fixture. These commands do not deploy, build Wasm, execute examples, or start CI. The reference builder writes only the four documented output files to the requested output directory; check mode compares exact bytes without writing.
+
+## Input contract (version 1)
+
+Machine-readable schemas: [Inventory.schema.json](Inventory.schema.json) and [Metadata.schema.json](Metadata.schema.json). The renderer rejects whitespace-only required strings and duplicate IDs. Strict mode also rejects missing, incomplete, or extra translation records.
+
+- Inventory JSON: `format=wang-api-inventory/1`, `version`, `coverage` (`fixture`, `stdlib`, or `compiler`), `entries` array. Each entry has nonempty `id`, `name`, `kind`, `signature`, `source` strings. Compiler entries include half-open UTF-8 byte spans. The implemented `stdlib` scope covers source-declared items of the registered embedded packages, not host primitives, generated/synthesized symbols, or external packages. Compiler ownership of IDs and signatures is independent of prose; anchor IDs use package::Owner.Member(parameter-types) and include type arity/modes, not transient module indices or source offsets.
+- Metadata JSON: `format=wang-api-metadata/1`, `entries` array with ID and nonempty `summary`, `details` in both `en` and `zh-CN`. Curated data must have a verified source meaning; do not copy a signature into prose and count it as semantic translation.
+- Preview mode includes all source declarations and generates localized structural labels for uncurated entries, clearly marked as missing semantic documentation. Audit reports all missing, incomplete, and extra IDs; preview coverage does not imply complete semantic documentation. Strict mode cross-checks exact inventory/translation correspondence.
+- New identifiers, source comments and diagnostics use English-first style; preserve intentional Chinese examples, localization data, and Unicode fixtures. Linguist acceptance requires upstream grammar, license, and genuine adoption evidence, not particular source-comment languages.
+
+## Output
+
+`site/docs/api/index.html` links to both locales; `en/index.html` and `zh-CN/index.html` have package navigation, compiler-derived signatures, source byte spans and identical SHA-256 API permalinks. `search.json` includes stable order, signatures, both locale fields, semantic metadata status, locale-specific links and an exact translation coverage report. All HTML data are escaped and all files are UTF-8.
+
+## 中文说明
+
+`-DocsOnly` 在本机重新生成双语 HTML 和 JSON 搜索索引，不构建 Wasm、不发布站点。默认清单从编译器内嵌的标准库源码提取公共声明，不包含宿主原语、合成符号及外部仓库。预览模式对未补全语义说明的 API 明确标注，仅展示真实签名和本地化结构说明；`-Audit` 输出待补全 ID，严格构建与检查会拒绝缺失、重复或多余的元数据。不要将结构化页面数量冒充人工双语语义说明数量，也不要将 GitHub Linguist 提交冒充已被 GitHub 收录。
