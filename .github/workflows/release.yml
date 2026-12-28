@@ -350,10 +350,20 @@ jobs:
       - name: Build release binary
         shell: bash
         run: |
+          set -euo pipefail
+          # Keep the 32 MiB limit on the extracted compiler. Scope size
+          # optimization to desktop packaging, leaving SDK builds alone.
+          target="${{ matrix.target }}"
+          flags=(--locked --release -p wang-cli -p wang-host --target "$target")
+          case "$target" in
+            x86_64-*|*-pc-windows-msvc)
+              flags+=(--config 'profile.release.opt-level="z"')
+              ;;
+          esac
           if [ "${{ matrix.cross }}" = "true" ]; then
-            cross build --locked --release -p wang-cli -p wang-host --target ${{ matrix.target }}
+            cross build "${flags[@]}"
           else
-            cargo build --locked --release -p wang-cli -p wang-host --target ${{ matrix.target }}
+            cargo build "${flags[@]}"
           fi
 
       - name: Require a working Windows x64 self-linker before packaging
