@@ -407,7 +407,7 @@ impl<'p> Pass<'p> {
             // Canonical VM operations known not to enter another Wang body or
             // admit work. This is neither a checker rule nor a no-block proof.
             "Assert" | "AssertEq" | "AssertNe" | "Panic" | "Io.Print" | "Io.Println"
-            | "Time.NowMs" | "Cancel.Token" | "Arc.New" | "Channel.Create"
+            | "Time.NowMs" | "Cancel.Token" | "Cancel.WithTimeout" | "Cancellation.WithTimeout" | "Arc.New" | "Channel.Create"
             | "Channel.Buffered" | "Channel.Rendezvous" | "Channel.Unlimited" | "Channel.Select"
             | "Task.Join" | "Task.IsDone" | "Task.IsCancelled" | "Task.DeadlineFailureCode" => Ok(()),
             _ => Err(Declined::Opaque),

@@ -19,7 +19,7 @@ use crate::ir::{AtomicAccess, OrderedAtomicOp};
 use crate::logging::{self, Appender, Format, Level};
 use crate::source::Span;
 use crate::types::InlineVariant;
-use crate::value::{values_equal, ArenaRefInner, CancellationToken, Float32x4, FnValue, Int32x4, LocalRcOption, MemView, Obj, Value};
+use crate::value::{values_equal, ArenaRefInner, CancellationState, CancellationToken, Float32x4, FnValue, Int32x4, LocalRcOption, MemView, Obj, Value};
 use base64::Engine as _;
 use flate2::write::{GzDecoder, GzEncoder, ZlibDecoder, ZlibEncoder};
 use flate2::Compression;
@@ -614,7 +614,7 @@ struct TaskState {
 
 pub(crate) struct TaskCancellation {
     requested: AtomicBool,
-    token: Option<Arc<AtomicBool>>,
+    token: Option<Arc<CancellationState>>,
     parent: Option<Arc<TaskCancellation>>,
     #[cfg(not(target_arch = "wasm32"))]
     scope_close: Option<std::sync::Weak<AtomicBool>>,
@@ -637,6 +637,14 @@ impl TaskCancellation {
             .is_some_and(|flag| flag.load(Ordering::SeqCst))
     }
 
+    pub(crate) fn has_deadline(&self) -> bool {
+        let mut node = Some(self);
+        while let Some(task) = node {
+            if task.token.as_ref().is_some_and(|t| t.has_deadline()) { return true; }
+            node = task.parent.as_deref();
+        }
+        false
+    }
     pub(crate) fn is_cancelled(&self) -> bool {
         // Ownership is direct membership, not the structural parent chain.
         // Unowned descendants still inherit the old requested/user-token
@@ -648,7 +656,7 @@ impl TaskCancellation {
         let mut node = Some(self);
         while let Some(task) = node {
             if task.requested.load(Ordering::SeqCst)
-                || task.token.as_ref().is_some_and(|t| t.load(Ordering::SeqCst))
+                || task.token.as_ref().is_some_and(|t| t.is_cancelled())
             {
                 return true;
             }
@@ -719,7 +727,7 @@ fn link_task_parent(candidate: Option<i64>) -> Option<LinkedTaskParent> {
 }
 
 pub(crate) fn create_task_state(
-    token: Option<Arc<AtomicBool>>,
+    token: Option<Arc<CancellationState>>,
     parent_id: Option<i64>,
     #[cfg(not(target_arch = "wasm32"))] scheduler: u64,
 ) -> (i64, Arc<TaskCancellation>) {
@@ -740,7 +748,7 @@ pub(crate) fn create_task_state(
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn create_owned_task_state(
-    token: Option<Arc<AtomicBool>>,
+    token: Option<Arc<CancellationState>>,
     parent_id: Option<i64>,
     scheduler: u64,
     reserved: Option<crate::scheduler::ordinary_ownership::Reservation>,
@@ -766,7 +774,7 @@ pub(crate) fn create_producer_only_task_state(
 
 #[cfg(not(target_arch = "wasm32"))]
 fn create_owned_task_state_inner(
-    token: Option<Arc<AtomicBool>>,
+    token: Option<Arc<CancellationState>>,
     parent_id: Option<i64>,
     scheduler: u64,
     reserved: Option<crate::scheduler::ordinary_ownership::Reservation>,
@@ -794,7 +802,7 @@ fn create_owned_task_state_inner(
 
 fn create_task_state_at(
     id: i64,
-    token: Option<Arc<AtomicBool>>,
+    token: Option<Arc<CancellationState>>,
     parent: Option<LinkedTaskParent>,
     #[cfg(not(target_arch = "wasm32"))] scheduler: u64,
     #[cfg(not(target_arch = "wasm32"))]
@@ -821,7 +829,7 @@ fn create_task_state_at(
 }
 
 fn task_slot_parts(
-    token: Option<Arc<AtomicBool>>,
+    token: Option<Arc<CancellationState>>,
     parent: Option<LinkedTaskParent>,
     #[cfg(not(target_arch = "wasm32"))] scheduler: u64,
     #[cfg(not(target_arch = "wasm32"))]
@@ -1839,9 +1847,9 @@ pub(crate) fn task_object(id: i64) -> Value {
     Value::obj(task_metadata(id))
 }
 
-pub(crate) fn token_flag_value(value: &Value) -> Option<Arc<AtomicBool>> {
+pub(crate) fn token_state_value(value: &Value) -> Option<Arc<CancellationState>> {
     let Value::CancellationToken(token) = value else { return None };
-    Some(Arc::clone(token.flag()))
+    Some(Arc::clone(token.state()))
 }
 
 pub(crate) fn call_task_method<H: Host>(
@@ -1888,17 +1896,17 @@ fn call_token_method(
     let Value::CancellationToken(token) = receiver else {
         return Err(err(module, span, "expected a CancellationToken receiver"));
     };
-    let flag = token.flag();
+    let state = token.state();
     match name {
         "Cancel" => {
-            let _was_cancelled = flag.swap(true, Ordering::SeqCst);
+            let _accepted = state.request();
             #[cfg(not(target_arch = "wasm32"))]
-            if !_was_cancelled { wake_cancelled_resumes(); }
+            if _accepted { wake_cancelled_resumes(); }
             Ok(Value::Void)
         }
-        "IsCancelled" => Ok(Value::Bool(flag.load(Ordering::Relaxed))),
+        "IsCancelled" => Ok(Value::Bool(state.is_cancelled())),
         "ThrowIfCancelled" => {
-            if flag.load(Ordering::Relaxed) {
+            if state.is_cancelled() {
                 Err(err(module, span, "cancellation token was cancelled"))
             } else {
                 Ok(Value::Void)
@@ -3207,6 +3215,16 @@ pub fn call_builtin<H: Host>(
             call_task_method(vm, "IsCancelled", &arg(&args, 0, module, span)?, module, span)
         }
         "Cancel.Token" | "Cancellation.Token" => Ok(new_token()),
+        "Cancel.WithTimeout" | "Cancellation.WithTimeout" => {
+            let delay = as_i64(&arg(&args, 0, module, span)?, module, span)?;
+            if !(0..=60_000).contains(&delay) {
+                return Err(err(module, span, "cancellation timeout must be between 0 and 60000 milliseconds"));
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            { Ok(Value::CancellationToken(CancellationToken::with_timeout(next_task_id(), delay as u64))) }
+            #[cfg(target_arch = "wasm32")]
+            { Err(err(module, span, "deadline cancellation token unavailable on wasm32")) }
+        }
         "Cancel.Cancel" | "Cancellation.Cancel" => {
             call_token_method("Cancel", &arg(&args, 0, module, span)?, module, span)
         }

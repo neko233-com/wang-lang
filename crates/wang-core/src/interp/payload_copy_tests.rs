@@ -75,7 +75,7 @@ fn ordinary_owned_offer_rolls_back_before_admission_when_later_handle_is_borrowe
 
     let kept = Arc::new(Mutex::new(Shared::Int(41)));
     let token = CancellationToken::new(71);
-    let token_owner = Arc::downgrade(token.flag());
+    let token_owner = Arc::downgrade(token.state());
     let borrowed = object.borrow_mut();
     let result = vm.launch_task(0, Value::fn_ref(0, "consume"),
         vec![Value::Arc(kept.clone()), Value::CancellationToken(token), channel.clone()],

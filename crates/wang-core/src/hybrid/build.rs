@@ -3629,6 +3629,20 @@ fn main() {}\n";
     }
 
     #[test]
+    fn runs_deadline_token_ordinary_waits_in_wbc() {
+        let source = include_str!("../../../../tests/TaskDeadlineToken.test.wang");
+        let project = build_sources("main.wang", &[("main.wang".into(), source.into())]).unwrap();
+        let (_lib, bytes, report) = build_lib2_project(project, "deadline_token").unwrap();
+        let key = "m0::RunDeadlineTokenFixtures";
+        assert!(report.lowered.contains(&key.to_string()), "missing {key}: {:?}", report.aot_only);
+        let mut registry = crate::hybrid::vm::HybridRegistry::new();
+        registry.load(&bytes).unwrap();
+        let name = registry.export_names().into_iter()
+            .find(|n| n.ends_with(".RunDeadlineTokenFixtures")).unwrap();
+        assert_eq!(registry.call_export(&name, &[]).unwrap(), Value::I64(1));
+    }
+
+    #[test]
     fn runs_scoped_token_tasks_with_linked_wbc_cancellation() {
         let source = include_str!("../../../../tests/TaskScopedWithToken.test.wang");
         let project = build_sources("main.wang", &[("main.wang".into(), source.into())]).unwrap();

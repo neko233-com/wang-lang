@@ -3192,7 +3192,7 @@ impl<H: Host> Vm<H> {
         }
         #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
         let has_explicit_token = token.is_some();
-        let cancel = token.as_ref().and_then(crate::builtins::token_flag_value);
+        let cancel = token.as_ref().and_then(crate::builtins::token_state_value);
         // The ordinary submission needs only the independently pinned flag,
         // not the evaluated LaunchWith value as a second caller-side owner.
         #[cfg(not(target_arch = "wasm32"))]

@@ -3873,7 +3873,20 @@ impl VmHost for HybridHost<'_> {
                     BUILTIN_TIME_SLEEP_MS => {
                         let ms = int_arg(0)?;
                         if ms > 0 {
-                            std::thread::sleep(std::time::Duration::from_millis(ms as u64));
+                            if super::bytecode::wbc_current_task_has_deadline() {
+                                let mut remaining = ms as u64;
+                                loop {
+                                    if super::bytecode::wbc_current_task_cancelled() {
+                                        return Err(VmError::Native("task cancelled".into()));
+                                    }
+                                    if remaining == 0 { break; }
+                                    let slice = remaining.min(10);
+                                    std::thread::sleep(std::time::Duration::from_millis(slice));
+                                    remaining -= slice;
+                                }
+                            } else {
+                                std::thread::sleep(std::time::Duration::from_millis(ms as u64));
+                            }
                         }
                         Ok(BcValue::I64(0))
                     }

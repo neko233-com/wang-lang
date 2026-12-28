@@ -20,6 +20,20 @@ impl Vm<StdHost> {
 
 impl<H: Host> Vm<H> {
     pub(crate) fn sleep_builtin(&mut self, ms: i64, module: usize, span: Span) -> Result<(), RuntimeError> {
+        // Ordinary deadline-bearing workers must observe inherited token
+        // deadlines within a bounded sleep checkpoint. Other host calls keep
+        // the existing semantics; this is not a parked scheduler wait.
+        #[cfg(not(target_arch = "wasm32"))]
+        if ms > 0 && self.in_worker && self.cancel_flag.as_ref().is_some_and(|c| c.has_deadline()) {
+            let mut remaining = ms as u64;
+            loop {
+                self.check_cancelled(module, span)?;
+                if remaining == 0 { return Ok(()); }
+                let slice = remaining.min(10);
+                self.host.sleep_ms(slice);
+                remaining -= slice;
+            }
+        }
         #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
         if ms > 0 && i32::try_from(ms).is_ok() && self.in_worker {
             if let (Some(id), Some(owner), Some(cancel)) =

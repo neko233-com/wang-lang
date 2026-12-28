@@ -1315,6 +1315,16 @@ fn main() {
 
 `Cancel.Token()` / `Cancellation.Token()` 创建令牌。`Cancel()` 置位，`IsCancelled()` 查询，`ThrowIfCancelled()` 在已取消时抛错。多个任务可以共享同一个令牌，一次取消通知所有仍在运行的绑定任务。任务结束时冻结结果，之后的令牌取消不会改变 Join 或状态查询。
 
+### Deadline-bearing cancellation tokens / 带期限的取消令牌
+
+`Cancel.WithTimeout(ms: int32)` (also `Cancellation.WithTimeout`) creates a shared cancellation token with an immutable process-local monotonic deadline. Accepted durations are 0–60,000 milliseconds; zero is already cancelled, invalid constants are rejected by the checker, and an invalid computed duration reports a runtime error. There is no background thread or timer per token. Manual cancellation is independent of expiration; aliases and ordinary linked descendants observe the same deadline, and terminal task results remain frozen after late expiry. Use `Task.LaunchScopedWith` for structured parent membership.
+
+The current contract covers ordinary task execution checkpoints, bounded channel/Join waits and ordinary deadline-bearing sleep (up to 10ms sleep slices, OS scheduling latency may add delay). It does not asynchronously wake an arbitrarily suspended/resumable frame, interrupt blocking FFI/socket calls, or guarantee real-time cancellation; do not attach indefinite suspended work to this deadline contract. General scheduler-owned deadline wakeup and portable network readiness suspension are separate next gates. No per-token background thread is created. WASM deadline tokens are not supported in this stage.
+
+`Cancel.WithTimeout(ms: int32)` 创建同一进程内的单调时钟绝对期限令牌，0 立即取消，允许 0–60,000 毫秒，非法常量编译期拒绝、非法动态时长运行期报错。手动取消与自动到期独立，别名共享状态，普通挂接子任务继承期限，已结束任务不受之后到期影响。建议配合 `Task.LaunchScopedWith` 形成任务树。本阶段仅提供普通协作检查点、通道和 Join 有界等待，以及期限 worker 的 10ms 分段睡眠检查。尚不支持任意挂起帧自动唤醒、任意 FFI/阻塞网络调用中断或实时调度保证；不得将尚未受支持的无限期挂起任务视为期限已生效。无每令牌线程；WASM 暂不支持。
+
+Focused verification / 定向验证: [TaskDeadlineToken.test.wang](../tests/TaskDeadlineToken.test.wang) macOS arm64 source VM/native 3/3 each and strict ownership; WBC HybridRegistry runs the same three fixture functions; Linux x64 static native runs in cached Kiri. A 3s sleep under a 300ms token is cancelled within the bounded 2s fixture assertion, not a production latency guarantee. Negative constant and computed runtime timeout verified on Mac. Win64 freestanding COFF rebuilt with repository clang/chkstk recipe, no prior `wang_*` exported symbols lost; cross-link only, no Windows runtime sign-off.
+
 **任务树**
 
 - 父任务结束时同时等待显式挂接子任务及其后代；`Task.LaunchScopedWith` 在同一父链上绑定共享令牌。普通 `Task.Launch` 和 `Task.LaunchWith` 仍不挂接。

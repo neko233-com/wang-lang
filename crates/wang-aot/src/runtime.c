@@ -2250,10 +2250,15 @@ fs_i64 wang_available_parallelism(void) {
     return value > 0 ? value : 1;
 }
 
+typedef struct { fs_i64 flag, deadline_us; } FsCancelToken;
+fs_i64 wang_now_us(void);
+static int fs_token_expired(FsCancelToken *token) {
+    return token->flag || (token->deadline_us >= 0 && wang_now_us() >= token->deadline_us);
+}
 /* The heap lock protects ancestor links through terminal publication. */
 static int fs_task_cancel_requested(FsTaskRec *t) {
     for (; t != 0; t = t->parent) {
-        if (t->requested || (t->tok != 0 && *(fs_i64 *)(fs_size_t)t->tok != 0)) return 1;
+        if (t->requested || (t->tok != 0 && fs_token_expired((FsCancelToken *)(fs_size_t)t->tok))) return 1;
     }
     return 0;
 }
@@ -2980,15 +2985,23 @@ static fs_dword fs_task_tramp_owned_ctx(fs_ptr raw) {
     return fs_task_tramp_impl(raw, 1);
 }
 
-/* A token is a single 64-bit flag on the shared arena: 0 = live, 1 = cancelled.
- * Every task launched with it polls the flag at its blocking safe points. */
-fs_i64 wang_token_new(void) {
-    fs_i64 *flag = (fs_i64 *)wang_rt_alloc(sizeof(fs_i64));
-    if (flag == 0) {
+/* Manual flag + immutable absolute deadline. Existing task/handle ABI stays
+ * a word-sized token pointer; no timer/thread is allocated for deadlines. */
+static fs_i64 fs_token_new(fs_i64 deadline_us) {
+    FsCancelToken *token = (FsCancelToken *)wang_rt_alloc(sizeof(FsCancelToken));
+    if (token == 0) return 0;
+    token->flag = 0;
+    token->deadline_us = deadline_us;
+    return (fs_i64)(fs_size_t)token;
+}
+fs_i64 wang_token_new(void) { return fs_token_new(-1); }
+fs_i64 wang_token_new_deadline(fs_i64 ms) {
+    if (ms < 0 || ms > 60000) {
+        static const char message[] = "cancellation timeout must be between 0 and 60000 milliseconds";
+        wang_fail(message, sizeof(message) - 1);
         return 0;
     }
-    *flag = 0;
-    return (fs_i64)(fs_size_t)flag;
+    return fs_token_new(wang_now_us() + ms * 1000);
 }
 
 fs_i64 wang_token_cancel(fs_i64 h) {
@@ -2996,9 +3009,9 @@ fs_i64 wang_token_cancel(fs_i64 h) {
         return 0;
     }
     fs_heap_enter();
-    fs_i64 *flag = (fs_i64 *)(fs_size_t)h;
-    int accepted = *flag == 0;
-    *flag = 1;
+    FsCancelToken *token = (FsCancelToken *)(fs_size_t)h;
+    int accepted = token->flag == 0;
+    token->flag = 1;
     FsResume *discard = accepted ? fs_resume_collect_cancelled() : 0;
     fs_heap_leave();
     fs_resume_discard_batch(discard);
@@ -3010,7 +3023,7 @@ fs_i64 wang_token_cancelled(fs_i64 h) {
         return 0;
     }
     fs_heap_enter();
-    int cancelled = *(fs_i64 *)(fs_size_t)h != 0;
+    int cancelled = fs_token_expired((FsCancelToken *)(fs_size_t)h);
     fs_heap_leave();
     return cancelled;
 }
@@ -3020,7 +3033,7 @@ fs_i64 wang_token_check(fs_i64 h) {
         return 0;
     }
     fs_heap_enter();
-    int cancelled = *(fs_i64 *)(fs_size_t)h != 0;
+    int cancelled = fs_token_expired((FsCancelToken *)(fs_size_t)h);
     FsTaskRec *t = fs_cur_task();
     FsResume *discard = 0;
     if (cancelled && t != 0 && !t->requested) {
@@ -4137,7 +4150,12 @@ static int w_cancel_set(WCancelFlag *flag) { return atomic_exchange(flag, 1) == 
 
 typedef struct WToken {
     WCancelFlag flag;
+    int64_t deadline_us;
 } WToken;
+int64_t wang_now_us(void);
+static int w_token_expired(WToken *token) {
+    return w_cancel_get(&token->flag) || (token->deadline_us >= 0 && wang_now_us() >= token->deadline_us);
+}
 
 #if defined(_WIN32)
 typedef CRITICAL_SECTION WMutex;
@@ -4348,7 +4366,7 @@ static WChannel *wang_channel(int64_t handle) {
 
 static int wang_task_cancel_requested(WTask *task) {
     for (; task != NULL; task = task->parent) {
-        if (w_cancel_get(&task->requested) || (task->token != NULL && w_cancel_get(&task->token->flag))) return 1;
+        if (w_cancel_get(&task->requested) || (task->token != NULL && w_token_expired(task->token))) return 1;
     }
     return 0;
 }
@@ -4513,10 +4531,19 @@ int64_t wang_channel_capacity(int64_t handle) {
     return (int64_t)ch->cap;
 }
 
-int64_t wang_token_new(void) {
+static int64_t w_token_new(int64_t deadline_us) {
     WToken *token = (WToken *)calloc(1, sizeof(WToken));
     if (token == NULL) wang_runtime_error("out of memory creating cancellation token");
+    token->deadline_us = deadline_us;
     return (int64_t)(intptr_t)token;
+}
+int64_t wang_token_new(void) { return w_token_new(-1); }
+int64_t wang_token_new_deadline(int64_t ms) {
+    if (ms < 0 || ms > 60000) {
+        wang_runtime_error("cancellation timeout must be between 0 and 60000 milliseconds");
+        return 0;
+    }
+    return w_token_new(wang_now_us() + ms * 1000);
 }
 
 static WToken *wang_token(int64_t handle) {
@@ -4538,12 +4565,17 @@ int64_t wang_token_cancel(int64_t handle) {
 }
 
 int64_t wang_token_cancelled(int64_t handle) {
-    return w_cancel_get(&wang_token(handle)->flag);
+    return w_token_expired(wang_token(handle));
 }
 
 int64_t wang_token_check(int64_t handle) {
-    if (w_cancel_get(&wang_token(handle)->flag)) return wang_cancel_check();
-    return 0;
+    if (!w_token_expired(wang_token(handle))) return 0;
+    if (wang_current_task == NULL) {
+        wang_runtime_error("cancellation token was cancelled");
+        return 1;
+    }
+    w_cancel_set(&wang_current_task->requested);
+    return wang_cancel_check();
 }
 
 static void wang_task_finish(WTask *task, WResume **ready) {

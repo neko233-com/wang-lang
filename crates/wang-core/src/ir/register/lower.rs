@@ -90,7 +90,7 @@ use crate::hybrid::bytecode::{
     BUILTIN_TASK_IS_COMPLETED, BUILTIN_TASK_IS_FAILED, BUILTIN_TASK_JOIN_RESULT,
     BUILTIN_TASK_CANCEL_AND_JOIN, BUILTIN_TASK_AWAIT_I32, BUILTIN_TASK_AWAIT_I64,
     BUILTIN_TASK_AWAIT_F64, BUILTIN_TASK_AWAIT_REF, BUILTIN_TASK_AWAIT_OUTCOME_I32, BUILTIN_TASK_AWAIT_OUTCOME_BOOL, BUILTIN_TASK_AWAIT_OUTCOME_INT8, BUILTIN_TASK_AWAIT_OUTCOME_INT16, BUILTIN_TASK_AWAIT_OUTCOME_UINT8, BUILTIN_TASK_AWAIT_OUTCOME_UINT16, BUILTIN_TASK_AWAIT_OUTCOME_UINT32, BUILTIN_TASK_AWAIT_OUTCOME_FLOAT32, BUILTIN_TASK_AWAIT_OUTCOME, BUILTIN_TASK_AWAIT_BOOL,
-    BUILTIN_CANCEL_TOKEN, BUILTIN_CANCEL_CANCEL, BUILTIN_CANCEL_IS_CANCELLED,
+    BUILTIN_CANCEL_TOKEN, BUILTIN_CANCEL_WITH_TIMEOUT, BUILTIN_CANCEL_CANCEL, BUILTIN_CANCEL_IS_CANCELLED,
     BUILTIN_CANCEL_THROW_IF_CANCELLED, BUILTIN_TASK_JOIN_ALL,
     BUILTIN_REFLECT_KIND, BUILTIN_REFLECT_FIELDS, BUILTIN_REFLECT_ANNOTATIONS,
     BUILTIN_REFLECT_HAS, BUILTIN_REFLECT_GET, BUILTIN_REFLECT_FIELD_TYPE,
@@ -5480,6 +5480,8 @@ impl Lower<'_> {
                     name.as_str(),
                     "Cancel.Token"
                         | "Cancellation.Token"
+                        | "Cancel.WithTimeout"
+                        | "Cancellation.WithTimeout"
                         | "Cancel.Cancel"
                         | "Cancellation.Cancel"
                         | "Cancel.IsCancelled"
@@ -5487,6 +5489,13 @@ impl Lower<'_> {
                         | "Cancel.ThrowIfCancelled"
                         | "Cancellation.ThrowIfCancelled"
                 ) {
+                    if name.ends_with(".WithTimeout") {
+                        let [delay] = call_args else { return None; };
+                        let reg = self.expr(delay)?;
+                        let reg = self.coerce_literal(delay, reg, i32_kind)?;
+                        if self.kinds[reg.index()] != i32_kind { return None; }
+                        return self.emit_builtin_result(dst, kind, BUILTIN_CANCEL_WITH_TIMEOUT, vec![reg], Kind::Ref, expr.span);
+                    }
                     if name.ends_with(".Token") {
                         if !call_args.is_empty() {
                             return None;

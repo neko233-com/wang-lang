@@ -7139,6 +7139,32 @@ impl Checker {
             "Task.IsDone" => simple(self, args, &[Type::Task], Type::Bool),
             "Task.IsCancelled" => simple(self, args, &[Type::Task], Type::Bool),
             "Cancel.Token" | "Cancellation.Token" => simple(self, args, &[], Type::Cancellation),
+            "Cancel.WithTimeout" | "Cancellation.WithTimeout" => {
+                if let [arg] = args {
+                    let actual = self.check_expr(arg, None);
+                    let want = Type::Int(IntTy::I32);
+                    if settle_literal(actual.clone()) == want {
+                        let known = match (&actual, &self.resolutions[arg.id as usize]) {
+                            (Type::LitInt(ms), _) => Some(*ms),
+                            (_, Res::Compute { op }) if op.integer == Some(crate::ir::Integer::Signed(IntTy::I32)) => {
+                                if let crate::ir::Code::Constant(bits) = op.code { Some(IntTy::I32.wrap(bits)) } else { None }
+                            }
+                            _ => None,
+                        };
+                        if known.is_some_and(|ms| crate::ir::task_delay_ms(ms).is_none()) {
+                            self.error_code(module, arg.span, "E_CANCEL_DEADLINE_RANGE",
+                                "cancellation timeout must be between 0 and 60000 milliseconds");
+                        }
+                        self.set_type(arg.id, want);
+                    } else if !actual.is_error() {
+                        self.error(module, arg.span, format!("Cancel.WithTimeout requires a concrete int32 duration, found {actual}"));
+                    }
+                } else {
+                    for arg in args { self.check_expr(arg, None); }
+                    self.error(module, span, "Cancel.WithTimeout expects one int32 duration");
+                }
+                Type::Cancellation
+            }
             "Cancel.Cancel" | "Cancellation.Cancel" => {
                 simple(self, args, &[Type::Cancellation], Type::Void)
             }

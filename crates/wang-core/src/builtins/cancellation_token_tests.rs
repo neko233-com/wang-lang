@@ -26,7 +26,7 @@ fn main() {
     assert_eq!(vm.host().take_out(), "cancelled aliases\n");
 
     let original = vm.run_function(project.entry, "make", vec![]).unwrap();
-    let weak = Arc::downgrade(&token_flag_value(&original).unwrap());
+    let weak = Arc::downgrade(&token_state_value(&original).unwrap());
     let transfer = SendValue::from_value(&original).unwrap();
     let restored = transfer.clone().into_value();
     assert!(values_equal(&original, &restored));
@@ -38,7 +38,7 @@ fn main() {
     assert!(weak.upgrade().is_some(), "only the queued transfer still owns the flag");
     let restored = transfer.into_value();
     let (slot, consumer) = task_slot_parts(
-        token_flag_value(&restored), None,
+        token_state_value(&restored), None,
         #[cfg(not(target_arch = "wasm32"))]
         0,
         #[cfg(not(target_arch = "wasm32"))]
@@ -65,6 +65,6 @@ fn main() {
         name: Obj::TOKEN_KEY.into(),
         fields: vec![("id".into(), Value::Int(1))],
     });
-    assert!(token_flag_value(&bare).is_none());
+    assert!(token_state_value(&bare).is_none());
     assert!(SendValue::from_value(&bare).is_err());
 }

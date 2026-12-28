@@ -386,23 +386,54 @@ pub struct OwnedRecord {
     pub(crate) first: Option<Arc<Mutex<Shared>>>,
 }
 
-/// In-process cancellation token. The numeric label is only for its
-/// existing display; all live copies own the same cancellation flag.
+/// Shared manual cancellation state and optional immutable process-local deadline.
+/// Deadlines do not create threads or timers; ordinary cancellation checkpoints
+/// observe them. Suspended-task deadline notification is a separate contract.
+#[derive(Debug)]
+pub(crate) struct CancellationState {
+    requested: AtomicBool,
+    #[cfg(not(target_arch = "wasm32"))]
+    deadline: Option<std::time::Instant>,
+}
+impl CancellationState {
+    pub(crate) fn new() -> Self {
+        Self { requested: AtomicBool::new(false), #[cfg(not(target_arch = "wasm32"))] deadline: None }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn with_timeout(ms: u64) -> Self {
+        Self { requested: AtomicBool::new(false), deadline: Some(std::time::Instant::now() + std::time::Duration::from_millis(ms)) }
+    }
+    pub(crate) fn has_deadline(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        { self.deadline.is_some() }
+        #[cfg(target_arch = "wasm32")]
+        { false }
+    }
+    pub(crate) fn request(&self) -> bool { !self.requested.swap(true, Ordering::SeqCst) }
+    pub(crate) fn is_cancelled(&self) -> bool {
+        if self.requested.load(Ordering::SeqCst) { return true; }
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.deadline.is_some_and(|d| std::time::Instant::now() >= d) { return true; }
+        false
+    }
+}
+/// In-process cancellation token. Numeric label is only for display;
+/// all live copies own the same cancellation state.
 #[doc(hidden)]
 #[derive(Clone, Debug)]
 pub struct CancellationToken {
     id: i64,
-    flag: Arc<AtomicBool>,
+    state: Arc<CancellationState>,
 }
-
 impl CancellationToken {
     pub(crate) fn new(id: i64) -> Self {
-        Self { id, flag: Arc::new(AtomicBool::new(false)) }
+        Self { id, state: Arc::new(CancellationState::new()) }
     }
-
-    pub(crate) fn flag(&self) -> &Arc<AtomicBool> {
-        &self.flag
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn with_timeout(id: i64, ms: u64) -> Self {
+        Self { id, state: Arc::new(CancellationState::with_timeout(ms)) }
     }
+    pub(crate) fn state(&self) -> &Arc<CancellationState> { &self.state }
 }
 
 #[derive(Clone, Debug)]
@@ -1052,7 +1083,7 @@ fn equal_depth(a: &Value, b: &Value, depth: usize) -> bool {
                         .unwrap_or(false)
                 })
         }
-        (Value::CancellationToken(a), Value::CancellationToken(b)) => Arc::ptr_eq(a.flag(), b.flag()),
+        (Value::CancellationToken(a), Value::CancellationToken(b)) => Arc::ptr_eq(a.state(), b.state()),
         (Value::Fn(a), Value::Fn(b)) => a.module == b.module && a.name == b.name,
         (Value::Bytes(a), Value::Bytes(b)) => {
             if Rc::ptr_eq(a, b) {

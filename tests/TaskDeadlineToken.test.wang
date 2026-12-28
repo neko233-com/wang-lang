@@ -1,0 +1,83 @@
+fn WaitDeadline(ready: Channel<int>, release: Channel<int>, output: Channel<int>) {
+    ready.Send(1);
+    output.Send(release.Receive());
+}
+fn DeadlineParent(ready: Channel<int>, release: Channel<int>, output: Channel<int>, handles: Channel<Task>) {
+    handles.Send(Task.LaunchScoped(WaitDeadline, ready, release, output));
+}
+fn DeadlineSleep(ready: Channel<int>, output: Channel<int>) {
+    ready.Send(1);
+    Time.SleepMs(3000);
+    output.Send(1);
+}
+fn CompleteDeadline() {}
+@Test
+fn DeadlineTokenZeroManualAndAlias() {
+    const zero = Cancel.WithTimeout(0);
+    Assert(zero.IsCancelled());
+    const manual = Cancellation.WithTimeout(60000);
+    const alias: CancellationToken = manual;
+    Assert(!manual.IsCancelled());
+    alias.Cancel();
+    Assert(manual.IsCancelled());
+    const regular = Cancel.Token();
+    Assert(!regular.IsCancelled());
+}
+@Test
+fn SharedAndInheritedDeadlinesInterruptOrdinaryWaits() {
+    const token = Cancel.WithTimeout(500);
+    const ready: Channel<int> = Channel.Create(2);
+    const release: Channel<int> = Channel.Create(2);
+    const output: Channel<int> = Channel.Create(2);
+    const first = Task.LaunchScopedWith(token, WaitDeadline, ready, release, output);
+    const second = Task.LaunchScopedWith(token, WaitDeadline, ready, release, output);
+    AssertEq(ready.Receive(), 1);
+    AssertEq(ready.Receive(), 1);
+    Assert(!first.Join());
+    Assert(!second.Join());
+    Assert(first.IsCancelled());
+    Assert(second.IsCancelled());
+    Assert(token.IsCancelled());
+    AssertEq(output.Len(), 0);
+    const inherited = Cancel.WithTimeout(500);
+    const children: Channel<Task> = Channel.Create(1);
+    const parent = Task.LaunchScopedWith(inherited, DeadlineParent, ready, release, output, children);
+    const child = children.Receive();
+    AssertEq(ready.Receive(), 1);
+    Assert(!parent.Join());
+    Assert(!child.Join());
+    Assert(parent.IsCancelled());
+    Assert(child.IsCancelled());
+    AssertEq(output.Len(), 0);
+}
+@Test
+fn DeadlineChecksSleepAndFrozenTerminal() {
+    const token = Cancel.WithTimeout(300);
+    const ready: Channel<int> = Channel.Create(1);
+    const output: Channel<int> = Channel.Create(1);
+    const started = Time.NowUs();
+    const task = Task.LaunchScopedWith(token, DeadlineSleep, ready, output);
+    AssertEq(ready.Receive(), 1);
+    Assert(!task.Join());
+    Assert(Time.NowUs() - started < 2000000);
+    Assert(task.IsCancelled());
+    AssertEq(output.Len(), 0);
+    const late = Cancel.WithTimeout(300);
+    const completed = Task.LaunchScopedWith(late, CompleteDeadline);
+    Assert(completed.Join());
+    Assert(completed.IsCompleted());
+    Time.SleepMs(350);
+    Assert(late.IsCancelled());
+    Assert(completed.Join());
+    Assert(completed.IsCompleted());
+    Assert(!completed.IsCancelled());
+}
+pub fn RunDeadlineTokenFixtures() -> int {
+    DeadlineTokenZeroManualAndAlias();
+    SharedAndInheritedDeadlinesInterruptOrdinaryWaits();
+    DeadlineChecksSleepAndFrozenTerminal();
+    return 1;
+}
+fn main() {
+    AssertEq(RunDeadlineTokenFixtures(), 1);
+}

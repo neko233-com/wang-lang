@@ -83,7 +83,8 @@ fn ordinary_startup_failure_and_precancellation_retire_exact_offered_captures() 
     for (cancelled, outcome) in [(false, TaskOutcome::Failed), (true, TaskOutcome::Cancelled)] {
         let argument = Arc::new(Mutex::new(Shared::Int(91)));
         let profile = Profiler::new().shared();
-        let token = Arc::new(AtomicBool::new(cancelled));
+        let token = Arc::new(crate::value::CancellationState::new());
+        if cancelled { token.request(); }
         let (id, cancel, body) = builtins::create_owned_task_state(
             Some(token), None, queue.identity(), Some(entry.reserve().unwrap()), Route::Ordinary,
         );

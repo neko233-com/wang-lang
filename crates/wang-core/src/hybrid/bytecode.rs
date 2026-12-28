@@ -795,6 +795,8 @@ pub const BUILTIN_OWNER_RELEASE: u32 = 637;
 pub const BUILTIN_OWNER_END_TEMPS: u32 = 638;
 /// UTF-8 lexical order, returning -1, 0 or 1. Older readers reject this ID.
 pub const BUILTIN_STRING_COMPARE: u32 = 639;
+/// Explicit bounded deadline cancellation token, existing handle encoding unchanged.
+pub const BUILTIN_CANCEL_WITH_TIMEOUT: u32 = 640;
 /// Target tag values for `BUILTIN_ANY_CAST_INT`: 0..=3 signed i8/i16/i32/i64,
 /// 4..=7 unsigned u8/u16/u32/u64.
 pub const ANY_CAST_INT_TAG_I8: i32 = 0;
@@ -985,6 +987,7 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_TASK_AWAIT_F64 => BuiltinSig { params: R1, ret: F64 },
         BUILTIN_TASK_AWAIT_REF => BuiltinSig { params: R1, ret: R },
         BUILTIN_CANCEL_TOKEN => BuiltinSig { params: R0, ret: R },
+        BUILTIN_CANCEL_WITH_TIMEOUT => BuiltinSig { params: &[I32], ret: R },
         BUILTIN_CANCEL_CANCEL | BUILTIN_CANCEL_IS_CANCELLED
         | BUILTIN_CANCEL_THROW_IF_CANCELLED => BuiltinSig { params: R1, ret: I64 },
         BUILTIN_TASK_JOIN_ALL => BuiltinSig { params: R2, ret: R },
@@ -3199,7 +3202,7 @@ fn wbc_cancelled_locked(table: &HashMap<u64, WbcTask>, id: u64) -> bool {
         }
         if let Some(handle) = task.token {
             let cancel_id = handle & 0xFFFF_FFFF;
-            if *cancels.get(&cancel_id).unwrap_or(&true) {
+            if cancels.get(&cancel_id).is_none_or(|state| state.is_cancelled()) {
                 return true;
             }
         }
@@ -3227,8 +3230,22 @@ pub(crate) fn wbc_current_task_cancelled() -> bool {
     })
 }
 
-fn wbc_cancel_table() -> &'static Mutex<HashMap<u64, bool>> {
-    static TABLE: OnceLock<Mutex<HashMap<u64, bool>>> = OnceLock::new();
+pub(crate) fn wbc_current_task_has_deadline() -> bool {
+    let table = wbc_task_table().lock().expect("task table poisoned");
+    let cancels = wbc_cancel_table().lock().expect("cancel table poisoned");
+    let mut cursor = wbc_current_task_id();
+    while let Some(id) = cursor {
+        let Some(task) = table.get(&id) else { return false; };
+        if task.token.is_some_and(|handle| cancels.get(&(handle & 0xFFFF_FFFF)).is_some_and(|token| token.has_deadline())) {
+            return true;
+        }
+        cursor = task.parent;
+    }
+    false
+}
+
+fn wbc_cancel_table() -> &'static Mutex<HashMap<u64, crate::value::CancellationState>> {
+    static TABLE: OnceLock<Mutex<HashMap<u64, crate::value::CancellationState>>> = OnceLock::new();
     TABLE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
@@ -4184,7 +4201,7 @@ fn run_wbc_task_builtin(
                 let cancel_id = handle & 0xFFFF_FFFF;
                 let mut cancels = wbc_cancel_table().lock().expect("cancel table poisoned");
                 if let Some(flag) = cancels.get_mut(&cancel_id) {
-                    *flag = true;
+                    flag.request();
                 }
             }
             let mut claimed_inputs = false;
@@ -4336,7 +4353,7 @@ fn run_wbc_task_builtin(
                     .expect("cancel table poisoned")
                     .get_mut(&cancel_id)
                 {
-                    *flag = true;
+                    flag.request();
                 }
             }
             match join_wbc_task(id, unit, host, ctx, method_codes, depth)? {
@@ -4464,31 +4481,41 @@ fn run_wbc_task_builtin(
                 WbcTaskState::Pending => Err(VmError::Native("task did not complete".into())),
             }
         }
-        BUILTIN_CANCEL_TOKEN => {
+        BUILTIN_CANCEL_TOKEN | BUILTIN_CANCEL_WITH_TIMEOUT => {
+            let state = if builtin == BUILTIN_CANCEL_WITH_TIMEOUT {
+                let ms = expect_i32(*args.first().ok_or_else(|| VmError::Native("missing cancellation timeout".into()))?)?;
+                if !(0..=60_000).contains(&ms) {
+                    return Err(VmError::Native("cancellation timeout must be between 0 and 60000 milliseconds".into()));
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                { crate::value::CancellationState::with_timeout(ms as u64) }
+                #[cfg(target_arch = "wasm32")]
+                { return Err(VmError::Native("deadline cancellation token unavailable on wasm32".into())); }
+            } else { crate::value::CancellationState::new() };
             let id = next_task_id()?;
             wbc_cancel_table()
                 .lock()
                 .expect("cancel table poisoned")
-                .insert(id, false);
+                .insert(id, state);
             Ok(Value::Ref(resource::publish(WBC_CANCEL_HANDLE_BASE | id)))
         }
         BUILTIN_CANCEL_CANCEL => {
             let id = wbc_cancel_id(args.first().copied().unwrap_or(Value::Ref(0)))?;
             let mut table = wbc_cancel_table().lock().expect("cancel table poisoned");
             if let Some(flag) = table.get_mut(&id) {
-                *flag = true;
+                flag.request();
             }
             Ok(Value::I64(0))
         }
         BUILTIN_CANCEL_IS_CANCELLED => {
             let id = wbc_cancel_id(args.first().copied().unwrap_or(Value::Ref(0)))?;
             let table = wbc_cancel_table().lock().expect("cancel table poisoned");
-            Ok(Value::I64(i64::from(*table.get(&id).unwrap_or(&true))))
+            Ok(Value::I64(i64::from(table.get(&id).is_none_or(|state| state.is_cancelled()))))
         }
         BUILTIN_CANCEL_THROW_IF_CANCELLED => {
             let id = wbc_cancel_id(args.first().copied().unwrap_or(Value::Ref(0)))?;
             let table = wbc_cancel_table().lock().expect("cancel table poisoned");
-            if *table.get(&id).unwrap_or(&true) {
+            if table.get(&id).is_none_or(|state| state.is_cancelled()) {
                 return Err(VmError::Native("operation cancelled".into()));
             }
             Ok(Value::I64(0))
@@ -4528,7 +4555,7 @@ fn run_builtin_with_callbacks(
     method_codes: &HashMap<MethodHandle, u32>,
     depth: &mut usize,
 ) -> Result<Value, VmError> {
-    if (BUILTIN_TASK_AFTER_MS..=BUILTIN_TASK_JOIN_ALL).contains(&builtin)
+    if builtin == BUILTIN_CANCEL_WITH_TIMEOUT || (BUILTIN_TASK_AFTER_MS..=BUILTIN_TASK_JOIN_ALL).contains(&builtin)
         || matches!(builtin, BUILTIN_TASK_AWAIT_OUTCOME
             | BUILTIN_TASK_AWAIT_OUTCOME_I32
             | BUILTIN_TASK_AWAIT_OUTCOME_BOOL

@@ -153,7 +153,7 @@ fn accepted_reservation_binds_late_and_preserves_foreign_task_and_token() {
     assert_eq!(report.diagnostics[1].code.as_deref(), Some("E_ROOT_DRAIN_TIMEOUT"));
     assert!(entry.reserve().is_none());
 
-    let token = Arc::new(AtomicBool::new(false));
+    let token = Arc::new(crate::value::CancellationState::new());
     let (owned, cancel, body) = create_owned_task_state(
         Some(token.clone()), None, queue.identity(), Some(reservation), Route::Ordinary,
     );
@@ -162,13 +162,13 @@ fn accepted_reservation_binds_late_and_preserves_foreign_task_and_token() {
     let (foreign, foreign_cancel) = create_task_state(Some(token.clone()), Some(owned), queue.identity());
     assert!(cancel.is_cancelled());
     assert!(!foreign_cancel.is_cancelled());
-    assert!(!token.load(Ordering::SeqCst));
+    assert!(!token.is_cancelled());
     task_finish(foreign);
     queue.submit_task(vm.project().unwrap().clone(), 0, "idle".into(), vec![], owned, cancel, false, body, None);
     finish(vm);
     assert_eq!(probe_resume(foreign), (0, false, false));
     assert_eq!(probe_resume(owned), (0, true, false));
-    assert!(!token.load(Ordering::SeqCst));
+    assert!(!token.is_cancelled());
     let (reserved, live, events) = ledger.snapshot();
     assert_eq!((reserved, live), (0, 0));
     assert!(events.contains(&Event::Retired(owned)));

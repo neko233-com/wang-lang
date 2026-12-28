@@ -662,6 +662,7 @@ struct Runtime {
     task_store_result: RuntimeId,
     task_result: RuntimeId,
     token_new: RuntimeId,
+    token_new_deadline: RuntimeId,
     token_cancel: RuntimeId,
     token_cancelled: RuntimeId,
     token_check: RuntimeId,
@@ -963,6 +964,7 @@ impl Runtime {
             task_store_result: declare("wang_task_store_result", &[types::I64], &[types::I64])?,
             task_result: declare("wang_task_result", &[types::I64], &[types::I64])?,
             token_new: declare("wang_token_new", &[], &[types::I64])?,
+            token_new_deadline: declare("wang_token_new_deadline", &[types::I64], &[types::I64])?,
             token_cancel: declare("wang_token_cancel", &[types::I64], &[types::I64])?,
             token_cancelled: declare("wang_token_cancelled", &[types::I64], &[types::I64])?,
             token_check: declare("wang_token_check", &[types::I64], &[types::I64])?,
@@ -7923,7 +7925,15 @@ fn map_method(
                 .call_runtime(builder, self.runtime.channel_create, &[cap])
                 .ok_or_else(|| "AOT `channel.create` returned no handle".to_string());
         }
-        if name == "Cancel.Token" {
+        if matches!(name, "Cancel.WithTimeout" | "Cancellation.WithTimeout") {
+            let [arg] = args else { return Err("Cancel.WithTimeout expects a duration".into()); };
+            let ms = self.expr(builder, state, arg)?;
+            let ms = self.coerce_sig_arg(builder, ms, types::I64);
+            self.emit_fail_loc(builder, state)?;
+            return self.call_runtime(builder, self.runtime.token_new_deadline, &[ms])
+                .ok_or_else(|| "Cancel.WithTimeout returned no token".to_string());
+        }
+        if matches!(name, "Cancel.Token" | "Cancellation.Token") {
             return self
                 .call_runtime(builder, self.runtime.token_new, &[])
                 .ok_or_else(|| "AOT `cancel.token` returned no handle".to_string());

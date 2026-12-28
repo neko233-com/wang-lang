@@ -6,7 +6,7 @@ struct Slots(Vec<i64>);
 
 impl Slots {
     fn new_task(
-        &mut self, token: Option<Arc<AtomicBool>>, parent: Option<i64>,
+        &mut self, token: Option<Arc<CancellationState>>, parent: Option<i64>,
     ) -> (i64, Arc<TaskCancellation>) {
         let (id, cancel) = create_task_state(token, parent, 0);
         self.0.push(id);
@@ -27,7 +27,7 @@ impl Drop for Slots {
 #[test]
 fn terminal_slots_release_the_active_graph_after_the_last_producer_pin() {
     let mut tasks = Slots::default();
-    let token = Arc::new(AtomicBool::new(false));
+    let token = Arc::new(CancellationState::new());
     let token_probe = Arc::downgrade(&token);
     let (root, root_flag) = tasks.new_task(Some(token), None);
     let root_probe = Arc::downgrade(&root_flag);
