@@ -1,6 +1,6 @@
 # Wang — OpenSpec 项目上下文
 
-> 本文件是 Wang 语言规格体系的入口。任何语法、语义、运行时、工具链改动，先改规格，再改代码。
+> 本目录供设计讨论和查阅历史。开发和验证遵循 [AGENTS.md §3](../AGENTS.md)。可以先写测试和实现，再按需要更新相关设计。
 > 事实来源：`crates/wang-core/src/*` 与 `crates/wang-cli/src/main.rs` 的实际实现（2026-12 基线）。
 
 ## 0. 规格治理
@@ -127,7 +127,7 @@ capability 之间不重叠；一条需求只归属一个 capability，跨领域�
 3. 每个场景必须是可观测的：Given 给输入文件内容，When 给命令，Then 给输出/退出码/诊断文本片段。
 4. 状态必须与源码一致；不确定时降级为 `[partial]` 并写明缺口。
 5. 禁止写"性能优秀""易用"这类不可判定描述；性能需求必须给可测量指标与测量命令。
-6. 变更流程：`openspec/changes/<change-id>/` 下 `proposal.md`（为什么/影响）、`design.md`（怎么做/取舍）、`tasks.md`（可勾选任务，含验收命令），需求增量写入 `specs/<capability>/spec.md`，按 ADDED、MODIFIED 或 REMOVED Requirements 分组。运行 `openspec validate --all --strict --no-interactive`，实际验证和评审通过后再用 `openspec archive <change-id>` 合入基线并归档。
+6. 可选流程见 [专项手册](../docs/developer-gates.md)。只有选择使用 OpenSpec 的提案才需要增量格式。
 
 ## 5. 与其它文档的关系
 

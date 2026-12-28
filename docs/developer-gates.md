@@ -5,7 +5,7 @@
 ## 改动纪律
 
 - **发布前标准库硬门禁（2026-12-26）**：所有内置标准库（34 项）必须从 `partial` 收口为 `implemented`，且每项具备适用后端的正反例证据；跨平台目标必须按 [平台能力矩阵](platform-capabilities.md) 显式屏蔽或宿主桥接模块（如 Web 的 `fs` 桥接），不得静默回退或伪装可用。未满足时禁止推送发布标签/发布资产。
-- 任何语法 / 语义改动必须同步五处：`openspec/specs/` 规格、`docs/` 文档、测试用例、用户可读 `CHANGELOG.md` 与 `docs/change-records.md` 台账。只改源码不改记录，不予合入；行为/兼容性/迁移/拒绝边界与审计证据必须能在台账中追溯。原生查询可用 `wang changelog --json` 核对当前版本日志。
+- 遵循 [AGENTS.md §3](../AGENTS.md)。公开行为变化同步测试、使用文档和版本日志。按需单独运行 `openspec validate <id> --type change --strict --no-interactive` 检查一份提案。需要盘点历史时可运行 `openspec validate --all --strict --no-interactive`，不占用构建或发布流程。
 - **语言风格基线**：类型名用 Go 风格全称（`int` / `int64` / `byte` / `float64`），不再新增短名兼容；class 和 struct 字段以 `;` 结束；`if` / `while` 条件写括号；代码格式化命令是 `wang format`，禁止写 `fmt` 或新增 `fmt` 子命令。
 - **解释器语义是基准**：`crates/wang-core/src/interp.rs` 的行为定义语言语义；Cranelift 原生产物必须与解释器对齐。
 - **AOT 验收标准**：同一 `.wang` 在解释器与 AOT 产物下 stdout 逐字节一致——退出码、`io` 输出、全局状态（含 hot var 重载后的值）逐项比对；任一不一致即验收失败。含时间戳的日志输出（如 `examples/Logging.wang`）按去掉 ISO 时间戳后的文本比对。并发示例（如 `examples/Coroutine.wang`）允许线程交错顺序不同，按“每个 worker 的事件序列 + 全部事件集合”比对。
@@ -54,13 +54,13 @@
 
 **当前 Foshan Windows 功能优先**：开发只运行受影响的局部测试组；待 Windows 功能和计划内重构全部落地，再对同一精确提交执行[整仓门禁](local-ci.md)。Windows 签收之前不启动跨平台门禁。局部失败、非预期跳过或 unsupported 均需查清，不用阶段结果冒充生产稳定。
 
-Windows x64 使用 VS 开发者 pwsh 7.5+、MSVC Rust、Windows SDK、Python、OpenSpec 及缓存的 Cargo 依赖。下方仅用于 Windows 功能和重构全部落地后的整仓验收，不需要 GitHub：
+Windows x64 使用 VS 开发者 pwsh 7.5+、MSVC Rust、Windows SDK、Python 及缓存的 Cargo 依赖。下方仅用于 Windows 功能和重构全部落地后的整仓验收，不需要 GitHub：
 
 ```powershell
 pwsh -NoProfile -File ./scripts/verify-main.ps1 -Jobs 8 -Stable
 ```
 
-默认重建运行时与 CLI，检查工作区、Rust 测试（含所有目标和文档测试）、规格、Wang 格式以及严格 VM/native。稳定候选用 `wang test . --list --json` 核对一轮 VM 与一轮 native 的相对路径及函数名，写入 `build/stability/cases-<id>/`；同时查生成用例、README、样例和真实 Windows 宿主。Windows 功能完成或专项风险需要时显式传 `-Stable -Deep`，追加 VM 串行复核、重复一致性和[输入鲁棒性](input-robustness.md)，任务竞争从一轮增至五轮。VM 和 native 通过数必须一致；Windows 跳过清单只含一个显式跳过示例和三个 Linux 专项。按影响加跑本页专项门禁。脚本不改 Git 状态；运行时对象由构建脚本重建，提交前须核对差异。通过不代表跨平台、外部库、引擎或发布验收。
+默认重建运行时与 CLI，检查工作区、Rust 测试（含所有目标和文档测试）、Wang 格式以及严格 VM/native。稳定候选用 `wang test . --list --json` 核对一轮 VM 与一轮 native 的相对路径及函数名，写入 `build/stability/cases-<id>/`；同时查生成用例、README、样例和真实 Windows 宿主。Windows 功能完成或专项风险需要时显式传 `-Stable -Deep`，追加 VM 串行复核、重复一致性和[输入鲁棒性](input-robustness.md)，任务竞争从一轮增至五轮。VM 和 native 通过数必须一致；Windows 跳过清单只含一个显式跳过示例和三个 Linux 专项。按影响加跑本页专项门禁。脚本不改 Git 状态；运行时对象由构建脚本重建，提交前须核对差异。通过不代表跨平台、外部库、引擎或发布验收。
 
 手动检查时，除上面各项外不要遗漏基础检查：
 

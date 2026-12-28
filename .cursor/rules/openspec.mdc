@@ -4,8 +4,6 @@ alwaysApply: true
 
 Read AGENTS.md, docs/implementation-policy.md and PLAN.md first. Prioritize real apps and Wang libraries. “自托管” (formerly “自举”) means Wang-written libraries and apps, not a compiler rewrite.
 
-## OpenSpec
+## Development
 
-- Read `openspec/project.md` and the relevant `openspec/specs/<capability>/spec.md` first.
-- Use `openspec new change <id>`, `openspec status --change <id>` and `openspec instructions <artifact> --change <id>` for proposals, designs, deltas and tasks. Keep ownership and dependencies explicit.
-- Run `openspec validate --all --strict` and the repository gates. Archive with `openspec archive <id>` only after verification. Never depend on the CLI at build or runtime.
+Follow AGENTS.md §3. Start with the affected code and regression tests. Update user documentation for public behavior changes. OpenSpec is optional for design review and independent audits.

@@ -10,14 +10,14 @@
 
 #### Scenario: Offline candidate
 - **WHEN** 在依赖已缓存的 Windows x64 开发环境运行 verify-main.ps1 -Stable
-- **THEN** 执行本地 Rust、规格、Wang 格式、VM、严格 native 检查和生成用例、样例、文档、一致性复核；成功不触发远端操作或发布。
+- **THEN** 即使未安装 OpenSpec，仍执行本地 Rust、Wang 格式、VM、严格 native、生成用例、样例、文档和一致性检查。成功不触发远端操作或发布。
 
 #### Scenario: Invalid evidence
 - **WHEN** 子命令失败、严格套件结果缺失、零通过、出现失败、意外跳过、VM/native 通过数不同或 native 报 unsupported
 - **THEN** 脚本以非零退出，不把旧二进制或历史结果当作成功，保留诊断供本地修复。
 
 ### Requirement: Change and audit records
-行为、兼容性、发布或验证相关的改动 MUST 同步更新 `CHANGELOG.md`、`docs/change-records.md`、对应规格/文档/测试，并记录实际执行的命令、结果、平台范围与未覆盖项。原生只读 `wang changelog [--version VERSION] [--all] [--json]` MUST 从内嵌 `CHANGELOG.md` 暴露 `wang-changelog/1`；不得把旧提交、单平台或未执行结果写成当前门禁通过。
+面向用户的变化 MUST 同步使用文档、回归测试与 `CHANGELOG.md`。发布批次在 `docs/change-records.md` 中记录平台范围、命令和缺口。OpenSpec 单独按需维护。`wang changelog [--version VERSION] [--all] [--json]` MUST 从内嵌日志提供 `wang-changelog/1`。
 
 #### Scenario: Current version changelog is queryable
 - **WHEN** 在任意目录执行 `wang changelog --json`

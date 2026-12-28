@@ -199,6 +199,8 @@ function Suite([switch]$Native, [switch]$Serial) {
 }
 
 $callerCargoJobs = $env:CARGO_BUILD_JOBS
+$callerTemp = $env:TEMP
+$callerTmp = $env:TMP
 Push-Location (Split-Path $PSScriptRoot -Parent)
 try {
     $candidate = $null
@@ -220,13 +222,15 @@ try {
     # Direct steps also pass -j. The default reaches child scripts that call
     # Cargo themselves, such as the Deep input-robustness compile.
     $env:CARGO_BUILD_JOBS = [string]$CargoJobs
-    $env:OPENSPEC_TELEMETRY = '0'
+    # Windows can supply an 8.3 alias here. Fixtures that hold directory
+    # handles must see the same spelling as the canonical source root.
+    if ($callerTemp) { $env:TEMP = (Get-Item -LiteralPath $callerTemp).FullName }
+    if ($callerTmp) { $env:TMP = (Get-Item -LiteralPath $callerTmp).FullName }
     $env:RUSTUP_TOOLCHAIN ??= 'stable-x86_64-pc-windows-msvc'
     $env:CARGO_PROFILE_DEV_DEBUG ??= '0'
     $env:CARGO_PROFILE_TEST_DEBUG ??= '0'
     Initialize-LocalTools
     $target = $env:CARGO_TARGET_DIR ?? 'target'
-    Step 'OpenSpec' { openspec validate --all --strict --no-interactive }
     Step 'Windows runtime' { pwsh -NoProfile -File scripts/build-aot-runtime.ps1 -Force }
     if ($Stable) {
         Assert-StableRuntimeObject $candidateRuntimeBlob 'After regeneration, before Cargo'
@@ -315,6 +319,8 @@ try {
     }
     Write-Host 'Local Windows x64 checks passed. No remote actions.'
 } finally {
+    $env:TEMP = $callerTemp
+    $env:TMP = $callerTmp
     $env:CARGO_BUILD_JOBS = $callerCargoJobs
     Pop-Location
 }

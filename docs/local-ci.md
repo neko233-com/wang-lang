@@ -6,6 +6,10 @@
 
 仅在受信的 Wang 源码检出中运行 `wang actions kiri --scope smoke` 或 `wang actions kiri --scope stable --jobs 4`。此命令通过 PowerShell 7.5 调用本仓 `scripts/verify-kiri.ps1`，固定当前 HEAD 和 kiri 上下文。运行前确保脚本可信、Docker 能连接 Kiri，且本地已有要验证的提交。失败直接返回非零，不触发云端重试。这里执行的是 Wang 的 Linux 门禁，不能模拟托管的 Windows、macOS 或发布作业。
 
+## 独立的规格审计
+
+开发、Stable 和 Deep 均可在没有 OpenSpec 的环境运行。修复先复现并补回归，公开接口变化同时更新相关使用文档。需要评审复杂变更时可使用 OpenSpec，单独检查对应条目，见[专项手册](developer-gates.md)。历史提案不会阻断编译和运行时测试。
+
 ## 稳定验收
 
 当前先在 Foshan 完成 Windows x64 语言和宿主功能。功能或重构还没全部落地时，只跑受影响的局部测试组，不跑整仓脚本；下面的命令是最终验收入口。Windows 签收后再启动 Kiri Linux/Windows x86_64（自包含静态打包）、macOS 与移动平台验证。Kiri 容器验证视为对应目标平台真机验证，不再以物理设备/硬件真机作为必要条件。GitHub Actions 不承担日常验证。
