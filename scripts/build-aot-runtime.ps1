@@ -26,6 +26,7 @@
 [CmdletBinding(DefaultParameterSetName = 'All')]
 param(
     [Parameter(ParameterSetName = 'All')][switch]$Force,
+    [Parameter(ParameterSetName = 'All')][switch]$Verify,
     [Parameter(ParameterSetName = 'Types')][switch]$TypesOnly
 )
 
@@ -251,6 +252,20 @@ function Build-Types($entry) {
     }
 }
 
+if ($Verify) {
+    # MSVC embeds the output path in the COFF object. Rebuild at the real
+    # location and compare every byte before preserving any input timestamp.
+    if ($sources.Count -ne 4) { throw 'Expected four runtime objects.' }
+    $baseline = foreach ($entry in $sources) {
+        $file = Get-Item -LiteralPath $entry.Object
+        if ($file.LinkType -or $file.PSIsContainer) { throw "Invalid runtime input: $file" }
+        [pscustomobject]@{
+            Path = $file.FullName
+            Hash = (Get-FileHash -LiteralPath $file.FullName).Hash
+            Modified = $file.LastWriteTimeUtc
+        }
+    }
+}
 foreach ($entry in $sources) {
     if (-not (Test-Path -LiteralPath $entry.Source)) {
         throw "runtime source missing: $($entry.Source)"
@@ -307,4 +322,17 @@ if (!$TypesOnly -and (Test-Path -LiteralPath $chkstkAsm)) {
         $fsObj, $hash, $sizeMB)
 }
 
+if ($Verify) {
+    foreach ($inputFile in $baseline) {
+        if ((Get-FileHash -LiteralPath $inputFile.Path).Hash -cne $inputFile.Hash) {
+            throw "Runtime differs from the checkout: $($inputFile.Path). Inspect the rebuilt candidate."
+        }
+    }
+    # Cargo includes the objects in every CLI integration test. Avoid
+    # relinking the entire suite for identical compiler output.
+    foreach ($inputFile in $baseline) {
+        [IO.File]::SetLastWriteTimeUtc($inputFile.Path, $inputFile.Modified)
+    }
+    Write-Host '[build-aot-runtime] all four fresh COFF objects match the checkout.'
+}
 Write-Host '[build-aot-runtime] done.'

@@ -233,7 +233,10 @@ try {
     $env:CARGO_PROFILE_TEST_DEBUG ??= '0'
     Initialize-LocalTools
     $target = $env:CARGO_TARGET_DIR ?? 'target'
-    Step 'Windows runtime' { pwsh -NoProfile -File scripts/build-aot-runtime.ps1 -Force }
+    Step 'Windows runtime' {
+        if ($Stable) { pwsh -NoProfile -File scripts/build-aot-runtime.ps1 -Force -Verify }
+        else { pwsh -NoProfile -File scripts/build-aot-runtime.ps1 -Force }
+    }
     if ($Stable) {
         Assert-StableRuntimeObject $candidateRuntimeBlob 'After regeneration, before Cargo'
         if ((git rev-parse --verify HEAD) -cne $candidate -or (git -c core.fsmonitor=false status --porcelain=v1 --untracked-files=no)) {
