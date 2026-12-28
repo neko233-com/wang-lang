@@ -138,6 +138,14 @@ Do not hide earlier failed designs, extrapolate to high concurrency, long
 soaks, real x64 hardware, HTTP keep-alive/streaming, TLS, HTTP/2 or HTTP/3,
 or claim Wang outperforms Go or Rust generally.
 
+The explicit benchmark above is preserved at source 5ca0d17e with its
+benchmark receipt recorded in f95ffd3f8844495cc8b75228d39b4da30bbf0a06.
+Final local proxy main is 510852283255c4702ab52804bac97158988f36bd: default
+entry now uses event mode/32 slots, with only configuration constants
+changed after that explicit benchmark. The final defaults passed tiny Mac
+no-flags and slow-peer smoke, strict ownership and 4 VM / 4 native tests;
+serial mode remains opt-in. The numerical benchmark is not rerun evidence
+for this final default-entry revision.
 proxysss-wang is a separate local repository pending explicit visibility;
 the separate local gateway project also awaits visibility. Neither is a
 published/downloadable module. No remote URL, catalog pin or release
