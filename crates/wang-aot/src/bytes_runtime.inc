@@ -73,7 +73,7 @@ int64_t wang_win_recv_into(int64_t op, int64_t a, int64_t b, int64_t c, int64_t 
             if (!handle || !interests) continue;
             enum TNetKind kind = TN_ANY;
             t_u64 sock = t_net_lookup_mode(handle, TN_ANY, &kind, 0, NULL);
-            if (!sock || (kind != TN_LISTENER && kind != TN_STREAM) || (interests & ~3U)) {
+            if (!sock || (kind != TN_LISTENER && kind != TN_STREAM && !(kind == TN_PENDING && interests == 2)) || (interests & ~3U)) {
                 rpc_store(record+12, 16, 4); ++ready_count; continue;
             }
             fds[used] = (RpcPollFd){sock, (short)((interests & 1 ? 0x0100 : 0) | (interests & 2 ? 0x0010 : 0)), 0};

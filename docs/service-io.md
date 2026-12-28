@@ -28,6 +28,16 @@ Readiness is advisory: the subsequent nonblocking try operation may still report
 
 Focused verification / 定向验证: macOS arm64 VM/native 2/2 each; strict single-owner check clean, static Linux x64 fixture executed with local Kiri; Windows x64 PE cross-link only. [NetTcpPoll.test.wang](../tests/NetTcpPoll.test.wang).
 
+## Nonblocking connect lifecycle / 非阻塞连接生命周期
+
+`Net.TryTcpOpenStart(address: string, timeoutMs: int32) -> int64` starts a connection to a numeric IPv4 address with nonzero port and monotonic timeout of 1–60000 ms. It never waits for the handshake: -2 means immediate failure (nothing to close), a positive value is an owned **pending** handle, even if the handshake completed immediately. Until promoted, a pending handle is valid only for WRITE interest (2) in `Net.TcpPoll`, `Net.TryTcpOpenFinish`, and `Net.Close`. Read/write windows return -2 on pending or failed handles.
+
+`Net.TryTcpOpenFinish(handle: int64) -> int32` performs a zero-wait readiness check and verifies the socket error and connected peer. It returns 0 pending, 1 connected, -2 failed/invalid/expired. Success promotes the same handle to a nonblocking stream; calling finish again on a connected stream returns 1. The stored monotonic deadline is checked before and after readiness; a finish first observed after that deadline fails even if the handshake had completed. Native time resolution is OS-dependent. Failed or expired handles remain logically owned and terminal; **close them exactly once**, including cancellation of a still-pending connection. Repeated finish on a failed/closed handle returns -2. Do not retry the same failed ID. The caller must bound its `TcpPoll` wait by the nearest deadline and call finish or close: this API is not a background timer, DNS/TLS resolver or coroutine scheduler. Existing blocking `TryTcpOpen` remains unchanged.
+
+开始接口立即返回，不阻塞等待握手；IPv4 数字地址，端口非零，期限 1–60000 毫秒。正数是待连接的自有句柄，立即失败 -2 无需关闭。待连接状态只允许 WRITE(2) 就绪订阅、Finish 或 Close；收发窗口返回 -2。Finish 零等待检查，0 待完成、1 已连接、-2 失败/无效/超时。成功保留同一 ID，转换为非阻塞流，重复 Finish 返回 1。连接完成但首次观察已过期限亦视为失败，原生时钟粒度取决于系统。失败或超时后 ID 不可恢复，仍须调用者关闭一次；取消即关闭待连接句柄。调用者应以最近期限限制 TCP poll 等待，主动 Finish 或 Close，而非依赖后台定时器。不涉及 DNS/TLS 或 M:N 协程。
+
+Focused verification / 定向验证: macOS arm64 VM/native 2/2 each, strict ownership check clean; static Linux x64 fixture executes in cached Kiri with no external network; Windows x64 PE cross-link only. [NetAsyncConnect.test.wang](../tests/NetAsyncConnect.test.wang).
+
 ## 文件异步操作
 
 受信任的 `wang run --service` 提供 `Sys.Aio`。传入 JSON 对象，`op` 可取 `read`、`stat` 或 `write`。立即返回含随机 job 的票据，调用方可继续处理其他请求。提交被拒绝时返回 null。

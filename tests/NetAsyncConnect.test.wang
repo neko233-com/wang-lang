@@ -1,0 +1,84 @@
+@Test
+fn PendingConnectPollsAndPromotesSameHandle() {
+    const listener = Net.TcpListen("127.0.0.1:0");
+    const client = Net.TryTcpOpenStart(Net.LocalAddr(listener), 2000);
+    Assert(client > 0);
+    const data = Bytes.New(4);
+    AssertEq(Net.TryTcpSendWindow(client, data, 0, 1), -2);
+    AssertEq(Net.TryTcpRecvInto(client, data, 0, 1), -2);
+    const records = Bytes.New(16);
+    var id = client;
+    var i: int64 = 0;
+    while (i < 8) {
+        records[i] = (id % 256) as int32;
+        id /= 256;
+        i += 1;
+    }
+    records[8] = 1;
+    AssertEq(Net.TcpPoll(records, 0, 1, 0), 1);
+    AssertEq(records[12], 16);
+    records[8] = 2;
+    var result = 0;
+    var attempts = 0;
+    while (result == 0 && attempts < 10) {
+        const ready = Net.TcpPoll(records, 0, 1, 100);
+        Assert(ready >= 0);
+        result = Net.TryTcpOpenFinish(client);
+        attempts += 1;
+    }
+    AssertEq(result, 1);
+    AssertEq(Net.TryTcpOpenFinish(client), 1);
+    const peer = Net.TcpAccept(listener);
+    Assert(peer > 0);
+    AssertEq(Net.TryTcpRecvInto(client, data, 0, 1), -1);
+    data[0] = 97;
+    AssertEq(Net.TryTcpSendWindow(client, data, 0, 1), 1);
+    AssertEq(Net.TryTcpRecvInto(peer, data, 0, 1), 1);
+    AssertEq(data[0], 97);
+    Net.Close(client);
+    AssertEq(Net.TryTcpOpenFinish(client), -2);
+    Net.Close(peer);
+    Net.Close(listener);
+}
+@Test
+fn RefusalAndDeadlineKeepCloseableHandle() {
+    const temporary = Net.TcpListen("127.0.0.1:0");
+    const address = Net.LocalAddr(temporary);
+    Net.Close(temporary);
+    const refused = Net.TryTcpOpenStart(address, 500);
+    if (refused > 0) {
+        var result = Net.TryTcpOpenFinish(refused);
+        var attempts = 0;
+        while (result == 0 && attempts < 100) {
+            Time.SleepMs(1);
+            result = Net.TryTcpOpenFinish(refused);
+            attempts += 1;
+        }
+        AssertEq(result, -2);
+        AssertEq(Net.TryTcpOpenFinish(refused), -2);
+        Net.Close(refused);
+    } else {
+        AssertEq(refused, -2);
+    }
+    const listener = Net.TcpListen("127.0.0.1:0");
+    const expired = Net.TryTcpOpenStart(Net.LocalAddr(listener), 1);
+    Assert(expired > 0);
+    Time.SleepMs(30);
+    AssertEq(Net.TryTcpOpenFinish(expired), -2);
+    AssertEq(Net.TryTcpOpenFinish(expired), -2);
+    const data = Bytes.New(1);
+    AssertEq(Net.TryTcpSendWindow(expired, data, 0, 1), -2);
+    Net.Close(expired);
+    const cancelled = Net.TryTcpOpenStart(Net.LocalAddr(listener), 100);
+    Assert(cancelled > 0);
+    Net.Close(cancelled);
+    AssertEq(Net.TryTcpOpenFinish(cancelled), -2);
+    Net.Close(listener);
+    AssertEq(Net.TryTcpOpenStart("localhost:80", 100), -2);
+    AssertEq(Net.TryTcpOpenStart("127.0.0.1:80", 0), -2);
+    AssertEq(Net.TryTcpOpenStart("127.0.0.1:80", 60001), -2);
+}
+fn main() {
+    PendingConnectPollsAndPromotesSameHandle();
+    RefusalAndDeadlineKeepCloseableHandle();
+}

@@ -6350,6 +6350,8 @@ enum {
     T_SYS_NET_TRY_RECV = 68 /* recoverable receive -> boxed Result<string,int32> */,
     T_SYS_NET_SET_NONBLOCKING = 69,
     T_SYS_NET_TRY_OPEN = 70,
+    T_SYS_NET_TRY_OPEN_START = 71,
+    T_SYS_NET_TRY_OPEN_FINISH = 72,
     /* Direct legacy `Os.*` / `Fs.*` builtins: raw Wang values, trap on failure. */
     T_DIRECT_OS_PLATFORM = 217,
     T_DIRECT_OS_GETENV,
@@ -6454,13 +6456,14 @@ extern const char *inet_ntop(int af, const void *addr, char *dst, int size);
 
 extern void AcquireSRWLockExclusive(void **);
 extern void ReleaseSRWLockExclusive(void **);
-enum TNetKind { TN_ANY, TN_LISTENER, TN_STREAM, TN_UDP };
+enum TNetKind { TN_ANY, TN_LISTENER, TN_STREAM, TN_UDP, TN_PENDING, TN_FAILED };
 typedef struct TNetHandle {
     struct TNetHandle *next;
     int64_t id;
     t_u64 socket;
     enum TNetKind kind;
     int nonblocking;
+    t_u64 deadline_ms;
 } TNetHandle;
 
 static void *t_net_lock;
@@ -6493,7 +6496,7 @@ static int t_net_init(void) {
     return ready ? 0 : -1;
 }
 
-static int64_t t_net_add(t_u64 socket, enum TNetKind kind) {
+static int64_t t_net_add_deadline(t_u64 socket, enum TNetKind kind, t_u64 deadline_ms) {
     TNetHandle *entry = (TNetHandle *)t_alloc(sizeof(*entry));
     if (!entry) { closesocket(socket); return -1; }
     AcquireSRWLockExclusive(&t_net_lock);
@@ -6501,11 +6504,16 @@ static int64_t t_net_add(t_u64 socket, enum TNetKind kind) {
     entry->id = id;
     entry->socket = socket;
     entry->kind = kind;
-    entry->nonblocking = 0;
+    entry->nonblocking = kind == TN_PENDING;
+    entry->deadline_ms = deadline_ms;
     entry->next = t_net_handles;
     t_net_handles = entry;
     ReleaseSRWLockExclusive(&t_net_lock);
     return id;
+}
+
+static int64_t t_net_add(t_u64 socket, enum TNetKind kind) {
+    return t_net_add_deadline(socket, kind, 0);
 }
 
 static t_u64 t_net_lookup_mode(int64_t id, enum TNetKind expected, enum TNetKind *actual, int trap, int *nonblocking) {
@@ -8384,13 +8392,40 @@ slot_t wang_win_net(int64_t op, slot_t a, slot_t b, slot_t c) {
     t_sys_wstr *sa = t_sys_arg_str(a);
     t_sys_wstr *sb = t_sys_arg_str(b);
     t_sys_wstr *sc = t_sys_arg_str(c);
-    if (op == T_SYS_NET_TRY_OPEN) {
+    if (op == T_SYS_NET_TRY_OPEN_FINISH) {
+        AcquireSRWLockExclusive(&t_net_lock);
+        TNetHandle *entry = t_net_handles;
+        while (entry && entry->id != a) entry = entry->next;
+        slot_t result = -2;
+        if (!entry) goto open_finish;
+        if (entry->kind == TN_STREAM) { result = 1; goto open_finish; }
+        if (entry->kind != TN_PENDING) goto open_finish;
+        if (GetTickCount64() >= entry->deadline_ms) { entry->kind = TN_FAILED; goto open_finish; }
+        RpcPollFd fd = {entry->socket, 0x0010, 0};
+        int status = WSAPoll(&fd, 1, 0);
+        if (GetTickCount64() >= entry->deadline_ms) { entry->kind = TN_FAILED; goto open_finish; }
+        if (!status) { result = 0; goto open_finish; }
+        int error = 0, size = sizeof(error);
+        unsigned char peer[128];
+        int peer_len = sizeof(peer);
+        if (status < 0 || getsockopt(entry->socket, T_SOL_SOCKET, T_SO_ERROR, (char *)&error, &size) || error ||
+            getpeername(entry->socket, peer, &peer_len)) { entry->kind = TN_FAILED; goto open_finish; }
+        int yes = 1;
+        setsockopt(entry->socket, 6, 1, (const char *)&yes, sizeof(yes));
+        entry->kind = TN_STREAM;
+        result = 1;
+open_finish:
+        ReleaseSRWLockExclusive(&t_net_lock);
+        return result;
+    }
+    if (op == T_SYS_NET_TRY_OPEN || op == T_SYS_NET_TRY_OPEN_START) {
         unsigned char ip[4];
         unsigned port = 0;
         if (!sa || b < 1 || b > 60000 || !t_net_ipv4_literal(sa->data, sa->len, ip, &port) || t_net_init() != 0)
             return -2;
         unsigned char addr[16] = {2, 0, (unsigned char)(port >> 8), (unsigned char)port,
             ip[0], ip[1], ip[2], ip[3], 0,0,0,0,0,0,0,0};
+        t_u64 deadline = GetTickCount64() + (t_u64)b;
         t_u64 sock = socket(T_AF_INET, T_SOCK_STREAM, 0);
         if (sock == T_NET_INVALID) return -2;
         unsigned long mode = 1;
@@ -8400,6 +8435,9 @@ slot_t wang_win_net(int64_t op, slot_t a, slot_t b, slot_t c) {
             if (error != T_WSAEWOULDBLOCK && error != 10036 && error != 10037) {
                 closesocket(sock); return -2;
             }
+            if (op == T_SYS_NET_TRY_OPEN_START) {
+                int64_t id = t_net_add_deadline(sock, TN_PENDING, deadline); return id < 0 ? -2 : id;
+            }
             RpcPollFd fd = {sock, 0x0010, 0};
             if (WSAPoll(&fd, 1, (int)b) <= 0) { closesocket(sock); return -2; }
             error = 0;
@@ -8407,6 +8445,9 @@ slot_t wang_win_net(int64_t op, slot_t a, slot_t b, slot_t c) {
             if (getsockopt(sock, T_SOL_SOCKET, T_SO_ERROR, (char *)&error, &size) || error) {
                 closesocket(sock); return -2;
             }
+        }
+        if (op == T_SYS_NET_TRY_OPEN_START) {
+            int64_t id = t_net_add_deadline(sock, TN_PENDING, deadline); return id < 0 ? -2 : id;
         }
         mode = 0;
         if (ioctlsocket(sock, T_FIONBIO, &mode)) { closesocket(sock); return -2; }
@@ -8636,7 +8677,7 @@ slot_t wang_win_net(int64_t op, slot_t a, slot_t b, slot_t c) {
             enum TNetKind kind;
             t_u64 s = t_net_lookup(a, TN_ANY, &kind, 1);
             if (!s) return 0;
-            if (kind == TN_LISTENER) {
+            if (kind != TN_STREAM && kind != TN_UDP) {
                 t_net_handle_error(a, " does not support timeouts");
                 return 0;
             }
@@ -8651,6 +8692,7 @@ slot_t wang_win_net(int64_t op, slot_t a, slot_t b, slot_t c) {
             enum TNetKind kind;
             t_u64 s = t_net_lookup(a, TN_ANY, &kind, 1);
             if (!s) return 0;
+            if (kind == TN_PENDING || kind == TN_FAILED) { t_net_handle_error(a, " TCP connect not finished"); return 0; }
             if (kind == TN_LISTENER && op == T_SYS_NET_PEER_ADDR) return t_sys_str("", 0);
             return t_net_addr_str(s, op == T_SYS_NET_PEER_ADDR);
         }

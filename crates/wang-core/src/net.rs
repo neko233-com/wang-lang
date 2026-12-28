@@ -20,6 +20,7 @@ fn recv_datagram(socket: &UdpSocket, dst: &mut [u8]) -> std::io::Result<usize> {
 pub enum NetHandle {
     TcpListener(TcpListener),
     TcpStream(TcpStream),
+    TcpPending { stream: TcpStream, deadline: std::time::Instant, failed: bool },
     Udp(UdpSocket),
     WsListener(TcpListener),
     Ws(Box<WebSocket<MaybeTlsStream<TcpStream>>>),
@@ -116,6 +117,72 @@ impl NetRegistry {
         Ok(self.insert(NetHandle::TcpStream(stream)))
     }
 
+    /// Start a literal IPv4 connect without waiting for handshake completion.
+    #[cfg(any(unix, windows))]
+    pub(crate) fn tcp_open_start(&mut self, addr: &str, timeout: i32) -> i64 {
+        if !(1..=60_000).contains(&timeout) ||
+            !addr.rsplit_once(':').is_some_and(|(_, port)| (1..=5).contains(&port.len()) && port.bytes().all(|b| b.is_ascii_digit())) {
+            return -2;
+        }
+        let Ok(address) = addr.parse::<std::net::SocketAddrV4>() else { return -2; };
+        if address.port() == 0 { return -2; }
+        let deadline = std::time::Instant::now() + Duration::from_millis(timeout as u64);
+        let Ok(socket) = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, Some(socket2::Protocol::TCP)) else { return -2; };
+        if socket.set_nonblocking(true).is_err() { return -2; }
+        if let Err(e) = socket.connect(&std::net::SocketAddr::V4(address).into()) {
+            let raw = e.raw_os_error().unwrap_or(0);
+            #[cfg(unix)]
+            let pending = matches!(raw, libc::EINPROGRESS | libc::EALREADY | libc::EINTR) || e.kind() == std::io::ErrorKind::WouldBlock;
+            #[cfg(windows)]
+            let pending = matches!(raw, 10035 | 10036 | 10037);
+            if !pending { return -2; }
+        }
+        let stream: TcpStream = socket.into();
+        self.insert(NetHandle::TcpPending { stream, deadline, failed: false })
+    }
+    #[cfg(not(any(unix, windows)))]
+    pub(crate) fn tcp_open_start(&mut self, _addr: &str, _timeout: i32) -> i64 { -2 }
+
+    /// Nonblocking completion. Failure retains the logical owning handle.
+    #[cfg(any(unix, windows))]
+    pub(crate) fn tcp_open_finish(&mut self, id: i64) -> i32 {
+        let Some(handle) = self.handles.get_mut(&id) else { return -2; };
+        if matches!(handle, NetHandle::TcpStream(_)) { return 1; }
+        let NetHandle::TcpPending { stream, deadline, failed } = handle else { return -2; };
+        if *failed { return -2; }
+        if std::time::Instant::now() >= *deadline { *failed = true; return -2; }
+        #[cfg(unix)]
+        let status = {
+            use std::os::fd::AsRawFd;
+            let mut fd = libc::pollfd { fd: stream.as_raw_fd(), events: libc::POLLOUT, revents: 0 };
+            unsafe { libc::poll(&mut fd, 1, 0) }
+        };
+        #[cfg(windows)]
+        let status = {
+            use std::os::windows::io::AsRawSocket;
+            use windows_sys::Win32::Networking::WinSock::{WSAPOLLFD, WSAPoll, POLLOUT};
+            let mut fd = WSAPOLLFD { fd: stream.as_raw_socket() as usize, events: POLLOUT, revents: 0 };
+            unsafe { WSAPoll(&mut fd, 1, 0) }
+        };
+        if std::time::Instant::now() >= *deadline { *failed = true; return -2; }
+        if status == 0 { return 0; }
+        #[cfg(unix)]
+        if status < 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted { return 0; }
+        if status < 0 || !matches!(stream.take_error(), Ok(None)) || stream.peer_addr().is_err() {
+            *failed = true; return -2;
+        }
+        let _ = stream.set_nodelay(true);
+        // Move without duplicating the underlying connection. The placeholder
+        // can only exist inside this exclusive mutable registry borrow.
+        let old = self.handles.remove(&id).expect("pending handle");
+        let NetHandle::TcpPending { stream, .. } = old else { unreachable!() };
+        self.handles.insert(id, NetHandle::TcpStream(stream));
+        self.nonblocking.insert(id);
+        1
+    }
+    #[cfg(not(any(unix, windows)))]
+    pub(crate) fn tcp_open_finish(&mut self, _id: i64) -> i32 { -2 }
+
     /// Bounded advisory readiness for caller-owned 16-byte records.
     #[cfg(any(unix, windows))]
     pub(crate) fn tcp_poll(&self, window: &mut [u8], timeout_ms: i32) -> i32 {
@@ -150,10 +217,14 @@ impl NetRegistry {
                 Some(NetHandle::TcpStream(s)) => Some(s.as_raw_fd()),
                 #[cfg(unix)]
                 Some(NetHandle::TcpListener(s)) => Some(s.as_raw_fd()),
+                #[cfg(unix)]
+                Some(NetHandle::TcpPending { stream, failed: false, .. }) if interests == 2 => Some(stream.as_raw_fd()),
                 #[cfg(windows)]
                 Some(NetHandle::TcpStream(s)) => Some(s.as_raw_socket() as usize),
                 #[cfg(windows)]
                 Some(NetHandle::TcpListener(s)) => Some(s.as_raw_socket() as usize),
+                #[cfg(windows)]
+                Some(NetHandle::TcpPending { stream, failed: false, .. }) if interests == 2 => Some(stream.as_raw_socket() as usize),
                 _ => None,
             };
             if let Some(fd) = raw.filter(|_| interests & !3 == 0) {
@@ -344,6 +415,7 @@ impl NetRegistry {
             Some(NetHandle::TcpStream(s)) => s.local_addr().map(|a| a.to_string()).map_err(|e| e.to_string()),
             Some(NetHandle::Udp(u)) => u.local_addr().map(|a| a.to_string()).map_err(|e| e.to_string()),
             Some(NetHandle::Ws(_)) => Ok(String::new()),
+            Some(NetHandle::TcpPending { .. }) => Err("TCP connect not finished".to_owned()),
             None => Err(format!("unknown network handle {}", id)),
         }
     }
@@ -353,6 +425,7 @@ impl NetRegistry {
             Some(NetHandle::TcpStream(s)) => s.peer_addr().map(|a| a.to_string()).map_err(|e| e.to_string()),
             Some(NetHandle::Udp(u)) => u.peer_addr().map(|a| a.to_string()).map_err(|e| e.to_string()),
             Some(NetHandle::TcpListener(_)) | Some(NetHandle::WsListener(_)) | Some(NetHandle::Ws(_)) => Ok(String::new()),
+            Some(NetHandle::TcpPending { .. }) => Err("TCP connect not finished".to_owned()),
             None => Err(format!("unknown network handle {}", id)),
         }
     }

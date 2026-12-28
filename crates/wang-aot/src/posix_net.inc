@@ -14,12 +14,13 @@
  * build the boxed Result cell before that definition is reached. */
 int64_t wang_result_new(int64_t tag, slot_t payload);
 
-enum PxSocketKind { PX_ANY, PX_LISTENER, PX_STREAM, PX_UDP };
+enum PxSocketKind { PX_ANY, PX_LISTENER, PX_STREAM, PX_UDP, PX_PENDING, PX_FAILED };
 typedef struct PxSocket {
     struct PxSocket *next;
     int64_t id;
     int fd;
     enum PxSocketKind kind;
+    int64_t deadline_ms;
 } PxSocket;
 static pthread_mutex_t pn_guard = PTHREAD_MUTEX_INITIALIZER;
 static PxSocket *pn_list;
@@ -39,15 +40,18 @@ static int64_t pn_fail(const char *format, ...) {
     return 0;
 }
 
-static int64_t pn_register_checked(int fd, enum PxSocketKind kind, int trap) {
+static int64_t pn_register_deadline(int fd, enum PxSocketKind kind, int trap, int64_t deadline_ms) {
     PxSocket *s = malloc(sizeof(*s));
     if (!s) { close(fd); return trap ? pn_fail("net: cannot allocate handle") : -2; }
     pthread_mutex_lock(&pn_guard);
     int64_t id = ++pn_next;
-    *s = (PxSocket){pn_list, id, fd, kind};
+    *s = (PxSocket){pn_list, id, fd, kind, deadline_ms};
     pn_list = s;
     pthread_mutex_unlock(&pn_guard);
     return id;
+}
+static int64_t pn_register_checked(int fd, enum PxSocketKind kind, int trap) {
+    return pn_register_deadline(fd, kind, trap, 0);
 }
 static int64_t pn_register(int fd, enum PxSocketKind kind) {
     return pn_register_checked(fd, kind, 1);
@@ -190,6 +194,65 @@ static int64_t pn_monotonic_ms(void) {
     if (clock_gettime(CLOCK_MONOTONIC, &now)) return -1;
     return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
 }
+static slot_t pn_try_open_start(slot_t address, slot_t timeout) {
+    TWangStr *text = (TWangStr *)(intptr_t)address;
+    unsigned char ip[4];
+    unsigned port;
+    if (!text || timeout < 1 || timeout > 60000 || !t_net_ipv4_literal(text->data, text->len, ip, &port)) return -2;
+    int64_t start = pn_monotonic_ms();
+    if (start < 0) return -2;
+    struct sockaddr_in addr = {0};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons((uint16_t)port);
+    memcpy(&addr.sin_addr, ip, 4);
+    int type = SOCK_STREAM;
+#if defined(__linux__)
+    type |= SOCK_CLOEXEC;
+#endif
+    int fd = pn_setup(socket(AF_INET, type, 0));
+    if (fd < 0) return -2;
+    if (pn_set_mode(fd, 1)) { close(fd); return -2; }
+    if (connect(fd, (struct sockaddr *)&addr, sizeof(addr))) {
+        int error = errno;
+        if (error != EINPROGRESS && error != EALREADY && error != EINTR && !pn_would_block(error)) {
+            close(fd); return -2;
+        }
+    }
+    return pn_register_deadline(fd, PX_PENDING, 0, start + timeout);
+}
+static slot_t pn_try_open_finish(slot_t id) {
+    /* The bounded zero-wait operation keeps the registry mutex; closing
+     * or descriptor reuse cannot race the pending-to-connected transition. */
+    pthread_mutex_lock(&pn_guard);
+    PxSocket *s = pn_list;
+    while (s && s->id != id) s = s->next;
+    slot_t result = -2;
+    if (!s) goto finish;
+    if (s->kind == PX_STREAM) { result = 1; goto finish; }
+    if (s->kind != PX_PENDING) goto finish;
+    int64_t now = pn_monotonic_ms();
+    if (now < 0 || now >= s->deadline_ms) { s->kind = PX_FAILED; goto finish; }
+    struct pollfd event = {s->fd, POLLOUT, 0};
+    int status = poll(&event, 1, 0);
+    int poll_error = errno;
+    now = pn_monotonic_ms();
+    if (now < 0 || now >= s->deadline_ms) { s->kind = PX_FAILED; goto finish; }
+    if (!status || (status < 0 && poll_error == EINTR)) { result = 0; goto finish; }
+    int error = 0;
+    socklen_t size = sizeof(error);
+    struct sockaddr_storage peer;
+    socklen_t peer_len = sizeof(peer);
+    if (status < 0 || getsockopt(s->fd, SOL_SOCKET, SO_ERROR, &error, &size) || error ||
+        getpeername(s->fd, (struct sockaddr *)&peer, &peer_len)) { s->kind = PX_FAILED; goto finish; }
+    int yes = 1;
+    setsockopt(s->fd, IPPROTO_TCP, TCP_NODELAY, &yes, sizeof(yes));
+    s->kind = PX_STREAM;
+    result = 1;
+finish:
+    pthread_mutex_unlock(&pn_guard);
+    return result;
+}
+
 static slot_t pn_try_open(slot_t address, slot_t timeout) {
     TWangStr *text = (TWangStr *)(intptr_t)address;
     unsigned char ip[4];
@@ -343,7 +406,7 @@ slot_t wang_posix_recv_into(int64_t op, slot_t id, slot_t bytes, slot_t offset, 
             if (!handle || !interests) continue;
             enum PxSocketKind kind = PX_ANY;
             int fd = (interests & ~3U) ? -1 : pn_borrow(handle, PX_ANY, &kind, 0);
-            if (fd < 0 || (kind != PX_LISTENER && kind != PX_STREAM)) {
+            if (fd < 0 || (kind != PX_LISTENER && kind != PX_STREAM && !(kind == PX_PENDING && interests == 2))) {
                 if (fd >= 0) close(fd);
                 rpc_store(record+12, 16, 4); ++ready_count; continue;
             }
@@ -460,6 +523,8 @@ static slot_t pn_udp_send(int64_t id, const char *addr, TWangStr *buf) {
 slot_t wang_posix_net(int64_t op, slot_t a, slot_t b, slot_t c) {
     switch (op) {
         case T_SYS_NET_TRY_OPEN: return pn_try_open(a, b);
+        case T_SYS_NET_TRY_OPEN_START: return pn_try_open_start(a, b);
+        case T_SYS_NET_TRY_OPEN_FINISH: return pn_try_open_finish(a);
         case T_SYS_NET_CONNECT: case T_SYS_NET_LISTEN: case T_SYS_NET_UDP_BIND: {
             enum PxSocketKind kind = op == T_SYS_NET_CONNECT ? PX_STREAM :
                 op == T_SYS_NET_LISTEN ? PX_LISTENER : PX_UDP;
@@ -575,6 +640,7 @@ slot_t wang_posix_net(int64_t op, slot_t a, slot_t b, slot_t c) {
             enum PxSocketKind kind;
             int fd = pn_borrow(a, PX_ANY, &kind, 1);
             if (fd < 0) return 0;
+            if (kind == PX_PENDING || kind == PX_FAILED) { close(fd); return pn_fail("TCP connect not finished"); }
             int peer = op == T_SYS_NET_PEER_ADDR;
             slot_t result = peer && kind == PX_LISTENER ? px_string("") : pn_address(fd, peer);
             int error = errno;
@@ -585,7 +651,7 @@ slot_t wang_posix_net(int64_t op, slot_t a, slot_t b, slot_t c) {
             enum PxSocketKind kind;
             int fd = pn_borrow(a, PX_ANY, &kind, 1);
             if (fd < 0) return 0;
-            if (kind == PX_LISTENER) {
+            if (kind != PX_STREAM && kind != PX_UDP) {
                 close(fd);
                 return pn_fail("handle %lld does not support timeouts", (long long)a);
             }

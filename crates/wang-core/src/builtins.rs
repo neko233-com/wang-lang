@@ -3466,7 +3466,7 @@ pub fn call_builtin<H: Host>(
         | "Net.TcpSendHex" | "Net.TcpRecv" | "Net.TcpRecvHex" | "Net.UdpBind"
         | "Net.UdpSend" | "Net.UdpRecv" | "Net.Close" | "Net.SetTimeout" | "Net.LocalAddr"
         | "Net.PeerAddr" | "Net.TcpSendBytes" | "Net.TcpRecvInto" | "Net.UdpSendBytes"
-        | "Net.UdpRecvInto" | "Net.TcpSetNonblocking" | "Net.TryTcpOpen" | "Net.TryTcpRecvInto" | "Net.TryTcpSendWindow" | "Net.TcpPoll" => net_call(vm, name, &args, module, span),
+        | "Net.UdpRecvInto" | "Net.TcpSetNonblocking" | "Net.TryTcpOpen" | "Net.TryTcpRecvInto" | "Net.TryTcpSendWindow" | "Net.TcpPoll" | "Net.TryTcpOpenStart" | "Net.TryTcpOpenFinish" => net_call(vm, name, &args, module, span),
         "WebsocketConnect" | "WebsocketListen" | "WebsocketAccept" | "WebsocketSend" | "WebsocketRecv" | "WebsocketDisconnect" => {
             net_call(vm, name, &args, module, span)
         }
@@ -8104,6 +8104,15 @@ pub(crate) fn net_call_registry(
             let Ok(mut data) = owner.try_borrow_mut() else { return Ok(Value::Int(-2)); };
             let Some(window) = data.get_mut(start..end) else { return Ok(Value::Int(-2)); };
             Ok(Value::Int(i64::from(net.tcp_poll(window, timeout as i32))))
+        }
+        "Net.TryTcpOpenStart" => {
+            let addr = as_str(&arg(args, 0, module, span)?, module, span)?;
+            let ms = as_i64(&arg(args, 1, module, span)?, module, span)?;
+            Ok(Value::Int(i32::try_from(ms).map(|ms| net.tcp_open_start(&addr, ms)).unwrap_or(-2)))
+        }
+        "Net.TryTcpOpenFinish" => {
+            let id = as_i64(&arg(args, 0, module, span)?, module, span)?;
+            Ok(Value::Int(i64::from(net.tcp_open_finish(id))))
         }
         "Net.TryTcpOpen" => {
             let addr = as_str(&arg(args, 0, module, span)?, module, span)?;
