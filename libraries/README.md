@@ -62,6 +62,7 @@ tracks `main`; submodules make that awkward. `wang.toml` already supports public
 Git tags (and local paths), so each library is consumed like a Go module.
 
 Catalog entries do not imply local availability or current verification. Historical tags do not contain local edits.
+The machine-readable current catalog is [libraries.json](libraries.json) (43 rows). The older table below is historical; its old publication labels must not be used instead of the current JSON.
 
 | Repository | Tag | Status | AOT | Purpose |
 |---|---|---|---|---|
@@ -93,6 +94,38 @@ Catalog entries do not imply local availability or current verification. Histori
 | `wang-uuid` | local-only | implemented | yes | UUID validation, version/variant inspection and generator wrappers |
 | `wang-http` | local-only | partial | yes | Request/response builders, segment router and descriptors; no live socket |
 
+### Current public main-only entries (2026-12-28)
+
+The following seven entries are public, default branch main, with exact
+reviewed main commit evidence and no published catalog release tag. The
+partial status and partial AOT flag are intentional: scoped macOS VM/native
+unit and localhost receipts are not complete production, standalone AOT
+smoke, actual service or cross-platform gates. See the
+[backend ecosystem plan](../docs/backend-ecosystem-plan.md) for specific limits.
+
+| Library / verified main pin | VM / native focused tests | Boundary |
+|---|---:|---|
+| [wang-nats f9a90a8e](https://github.com/neko233-com/wang-nats/commit/f9a90a8e392439523c86c1d9d8cd450e558d1c4e) | 8 / 8 | Bounded Core NATS localhost peer; no real broker/TLS/auth/JetStream. |
+| [wang-elasticsearch b57aed15](https://github.com/neko233-com/wang-elasticsearch/commit/b57aed15c6c6616b69e44dc5a1084aca0ee33801) | 6 / 6 | Plaintext HTTP/JSON local peer; no authenticated cluster. |
+| [wang-config fbd3f968](https://github.com/neko233-com/wang-config/commit/fbd3f9688461b2d218fa9f2eadda56f7678ec4c3) | 5 / 5 | Flat typed layers and supplied environment snapshot. |
+| [wang-jobs d480500e](https://github.com/neko233-com/wang-jobs/commit/d480500e283bbf55a2c8a9ff81f73e8891920d55) | 5 / 5 | Single-owner in-memory lease/retry scheduler; no durable adapter. |
+| [wang-ai f13d6e49](https://github.com/neko233-com/wang-ai/commit/f13d6e4960bde737a708f3a849063a9b1f013e92) | 8 / 8 | Bounded text/tool protocol and SSE; no provider transport or paid calls. |
+| [wang-openapi b940b1aa](https://github.com/neko233-com/wang-openapi/commit/b940b1aae1592c752cf517cb68c93cc5f907cc97) | 9 / 9 | Flat request/response and security descriptors; six pinned dependency ownership diagnostics remain. |
+| [wang-clickhouse 218f251c](https://github.com/neko233-com/wang-clickhouse/commit/218f251cf208799a64a1af0f92858c465b7f323f) | 7 / 7 | Typed HTTP parameters, TSV batches and local telemetry mock; no actual authenticated service. |
+
+Catalog publication is exclusive: a tagged row has a nonempty tag and no
+published_main field; a public main-only row has tag:null, local_only:false
+(or omitted) and a nonzero lowercase 40-hex published_main commit; a local-only
+row has local_only:true, tag:null and no published_main. The main-only hash is
+a snapshot, not a tag or release. Existing sync scripts intentionally clone
+the floating default branch and optionally fast-forward; they do not check
+out the catalog pin. For reproducibility use an explicitly commit-pinned
+dependency/lock or independent reviewed checkout. The source preflight accepts
+a public main-only control only when the separately approved commit exactly
+matches published_main; a tagged control still matches its independently
+approved exact commit, not a tag attestation. Source admission and VM/native/
+AOT/real-service gates remain independent. No release tags are fabricated.
+
 ### Verification
 
 Historical snapshot, 2026-12-13: four worktrees present. The C++ exporter used in this snapshot is retired; current smoke uses Cranelift. Strict VM and native tests on Windows x64
@@ -102,8 +135,9 @@ in all three modes. The other 23 entries are missing here, including Kafka;
 their catalog descriptions are not verification. All complete catalog gates
 therefore exit nonzero. [Reproduction and boundaries](../docs/libraries.md#verification).
 
-`local-only` means there is no published tag in this catalog. A separate
-checkout is required. Do not create an empty repository to satisfy a gate.
+Local-only means no public publication evidence in the catalog, not merely
+absence of a tag. A separate checkout is required. Do not create an empty
+repository to satisfy a gate.
 
 ## Sync
 

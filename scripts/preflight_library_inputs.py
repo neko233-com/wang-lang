@@ -9,10 +9,11 @@ absolute git.exe, and --sha256 from an independent review of the UTF-8 JSON:
     "license_sha256":"<64 lowercase hex>","lock_sha256":null}}}
 Use reviewed-private for private revisions. A public-control must identify a
 published catalog row; it matches a reviewed public revision, not a tag attestation.
+For a main-only catalog row the approved commit must equal published_main exactly.
 Clean means Git-reported status in quiescent clones, not a byte-for-byte checkout
 audit or a guarantee against concurrent changes. Origins are literal credential-free
 HTTPS URLs. Digests cover exact checkout bytes; null requires absent wang.lock.
-Never derive approvals from the candidate. Exit 0 only for all 27 source pins;
+Never derive approvals from the candidate. Exit 0 only for all current catalog source pins;
 1 incomplete, 2 invalid inputs. No tag resolution, sync, execution of Wang,
 offline restore, licensing judgment or test verdict. Recheck before consumption.
 """
@@ -69,16 +70,52 @@ def read(path, digest=None):
     return data
 
 
+def commit_sha(value):
+    return type(value) is str and re.fullmatch("[0-9a-f]{40}", value) is not None and int(value, 16) != 0
+
+
+def publication_kind(row):
+    """Exclusive catalog publication evidence, never an online tag attestation."""
+    check(type(row) is dict and type(row.get("local_only", False)) is bool and "tag" in row)
+    tag = row["tag"]
+    has_main = "published_main" in row
+    if row.get("local_only", False):
+        check(tag is None and not has_main, "invalid-catalog-publication")
+        return "local-only"
+    if has_main:
+        check(tag is None and commit_sha(row["published_main"]), "invalid-catalog-publication")
+        return "published-main"
+    check(type(tag) is str and bool(tag.strip()), "invalid-catalog-publication")
+    return "tagged"
+
+
+def catalog_rows(rows):
+    # The input file is already capped at 1 MiB; also bound row count.
+    check(type(rows) is list and 0 < len(rows) <= 4096)
+    names = {}
+    for row in rows:
+        check(type(row) is dict)
+        name = row["name"]
+        check(type(name) is str and re.fullmatch("wang-[a-z0-9-]+", name)
+              and name not in names and row["path"] == "libraries/" + name)
+        check(type(row["remote"]) is str and bool(row["remote"].strip()))
+        publication_kind(row)
+        names[name] = row
+    return names
+
+
 def validate(name, pin, catalog_row):
     check(type(pin) is dict and pin.keys() == set(
         "kind origin commit package version manifest_sha256 license_file license_sha256 lock_sha256".split()))
     check(pin["kind"] in ("public-control", "reviewed-private"))
     check(re.fullmatch(r"https://[A-Za-z0-9.-]+(?:/[A-Za-z0-9_.-]+)+", pin["origin"]))
+    check(commit_sha(pin["commit"]))
     if pin["kind"] == "public-control":
-        check(catalog_row.get("local_only", False) is False and type(catalog_row["tag"]) is str
-              and catalog_row["tag"].strip(), "no-catalog-publication")
+        kind = publication_kind(catalog_row)
+        check(kind != "local-only", "no-catalog-publication")
         check(pin["origin"] == catalog_row["remote"] == f"https://github.com/neko233-com/{name}.git")
-    check(re.fullmatch("[0-9a-f]{40}", pin["commit"]) and int(pin["commit"], 16))
+        if kind == "published-main":
+            check(pin["commit"] == catalog_row["published_main"], "catalog-commit-mismatch")
     for key in ("package", "version"):
         check(type(pin[key]) is str and pin[key].strip())
     check(re.fullmatch(r"(?i)(LICENSE|LICENCE|COPYING)(\.(md|txt))?", pin["license_file"]))
@@ -169,16 +206,7 @@ def main():
     check(approved.keys() == {"root", "schema", "libraries"} and approved["schema"] == "wang-library-inputs/1")
     check(approved["root"] == str(root))
     catalog = json.loads(read(local(project / "libraries/libraries.json")), object_pairs_hook=unique)
-    rows = catalog["libraries"]
-    check(len(rows) == 27)
-    names = {}
-    for row in rows:
-        name = row["name"]
-        check(re.fullmatch("wang-[a-z0-9-]+", name) and name not in names and row["path"] == "libraries/" + name)
-        check(type(row["remote"]) is str and type(row.get("local_only", False)) is bool)
-        check((row["tag"] is None) if row.get("local_only", False)
-              else (type(row["tag"]) is str and bool(row["tag"].strip())))
-        names[name] = row
+    names = catalog_rows(catalog["libraries"])
     selected = approved["libraries"]
     check(type(selected) is dict and selected.keys() <= names.keys())
     for name, pin in selected.items():

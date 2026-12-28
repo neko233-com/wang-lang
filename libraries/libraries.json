@@ -1,7 +1,7 @@
 {
   "version": 2,
   "published": true,
-  "note": "Catalog metadata is not a verification result. Local working copies can differ from tags and local_only entries can be absent. External libraries are published on GitHub with main branches and tags. Entries marked \"local_only\": true have no reachable remote yet (404 or not pushed); their \"tag\" is null and the version lives in each library's own wang.toml. The packages in builtin_packages are built-in packages embedded in the compiler, not external libraries; legacy copies under libraries/wang-datetime, libraries/wang-cron and libraries/wang-cli are frozen mirrors and are not synced.",
+  "note": "Catalog metadata is not a verification result. Local working copies can differ from tags and local_only entries can be absent. External publication evidence is exclusive: tagged entries have a nonempty tag, main-only public entries have tag:null and an exact published_main commit, and local_only:true entries have tag:null and no published_main. Published main is a reviewed snapshot, not a tag/release; sync clones or pulls the floating default branch. Local-only entries can be absent, and the version lives in each library's own wang.toml. The packages in builtin_packages are built-in packages embedded in the compiler, not external libraries; legacy copies under libraries/wang-datetime, libraries/wang-cron and libraries/wang-cli are frozen mirrors and are not synced.",
   "builtin_packages": [
     {
       "name": "baseenc",
@@ -727,6 +727,90 @@
       "aot": true,
       "tests": 6,
       "description": "ASEprite binary sprite parser: frames/layers/cels/tags/palette/slices, zlib cel decode, tilemap cels with flip flags and RGBA compositing with separable blend modes"
+    },
+    {
+      "name": "wang-nats",
+      "path": "libraries/wang-nats",
+      "remote": "https://github.com/neko233-com/wang-nats.git",
+      "tag": null,
+      "published_main": "f9a90a8e392439523c86c1d9d8cd450e558d1c4e",
+      "local_only": false,
+      "status": "partial",
+      "aot": "partial",
+      "tests": 8,
+      "description": "Bounded synchronous Core NATS client and binary-safe wire codec; local TCP peer only, no real broker, TLS/auth or JetStream"
+    },
+    {
+      "name": "wang-elasticsearch",
+      "path": "libraries/wang-elasticsearch",
+      "remote": "https://github.com/neko233-com/wang-elasticsearch.git",
+      "tag": null,
+      "published_main": "b57aed15c6c6616b69e44dc5a1084aca0ee33801",
+      "local_only": false,
+      "status": "partial",
+      "aot": "partial",
+      "tests": 6,
+      "description": "Bounded plaintext HTTP/JSON get/index/search; local peer only, no authenticated cluster or TLS"
+    },
+    {
+      "name": "wang-config",
+      "path": "libraries/wang-config",
+      "remote": "https://github.com/neko233-com/wang-config.git",
+      "tag": null,
+      "published_main": "fbd3f9688461b2d218fa9f2eadda56f7678ec4c3",
+      "local_only": false,
+      "status": "partial",
+      "aot": "partial",
+      "tests": 5,
+      "description": "Deterministic flat typed configuration layers and redacted diagnostics; supplied environment snapshot, no host environment I/O"
+    },
+    {
+      "name": "wang-jobs",
+      "path": "libraries/wang-jobs",
+      "remote": "https://github.com/neko233-com/wang-jobs.git",
+      "tag": null,
+      "published_main": "d480500e283bbf55a2c8a9ff81f73e8891920d55",
+      "local_only": false,
+      "status": "partial",
+      "aot": "partial",
+      "tests": 5,
+      "description": "Single-owner in-memory jobs with idempotency, lease and retry limits; no durable/distributed scheduler"
+    },
+    {
+      "name": "wang-ai",
+      "path": "libraries/wang-ai",
+      "remote": "https://github.com/neko233-com/wang-ai.git",
+      "tag": null,
+      "published_main": "f13d6e4960bde737a708f3a849063a9b1f013e92",
+      "local_only": false,
+      "status": "partial",
+      "aot": "partial",
+      "tests": 8,
+      "description": "Bounded optional text/tool-call protocol SDK and SSE parsing; no provider transport or paid API call"
+    },
+    {
+      "name": "wang-openapi",
+      "path": "libraries/wang-openapi",
+      "remote": "https://github.com/neko233-com/wang-openapi.git",
+      "tag": null,
+      "published_main": "b940b1aae1592c752cf517cb68c93cc5f907cc97",
+      "local_only": false,
+      "status": "partial",
+      "aot": "partial",
+      "tests": 9,
+      "description": "OpenAPI 3.1 flat request/response and security descriptors; no runtime auth or full strict dependency validation"
+    },
+    {
+      "name": "wang-clickhouse",
+      "path": "libraries/wang-clickhouse",
+      "remote": "https://github.com/neko233-com/wang-clickhouse.git",
+      "tag": null,
+      "published_main": "218f251cf208799a64a1af0f92858c465b7f323f",
+      "local_only": false,
+      "status": "partial",
+      "aot": "partial",
+      "tests": 7,
+      "description": "Typed HTTP query parameters and bounded TSV column batches; local mock only, no real authenticated server"
     }
   ]
 }

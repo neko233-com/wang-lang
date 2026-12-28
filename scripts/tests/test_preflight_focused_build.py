@@ -1,5 +1,6 @@
-"""Small source fixtures for the read-only focused preflight companion."""
+"""Small source fixtures for the read-only focused build and library preflights."""
 import hashlib
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import preflight_focused_build as proof
+import preflight_library_inputs as libraries
 
 
 class FocusedPreflight(unittest.TestCase):
@@ -66,6 +68,76 @@ class FocusedPreflight(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "not a literal repository path"):
                 proof.relative(value)
 
+
+class LibraryCatalogPreflight(unittest.TestCase):
+    def row(self, name="wang-fixture", **fields):
+        return dict(name=name, path="libraries/" + name,
+                    remote=f"https://github.com/neko233-com/{name}.git",
+                    **fields)
+
+    def pin(self, row, **overrides):
+        pin = dict(kind="public-control", origin=row["remote"], commit="1" * 40,
+                   package=row["name"], version="0.1.0", manifest_sha256="2" * 64,
+                   license_file="LICENSE", license_sha256="3" * 64, lock_sha256=None)
+        pin.update(overrides)
+        return pin
+
+    def test_tagged_main_only_and_local_are_distinct(self):
+        tagged = self.row("wang-tagged", tag="v0.1.0")
+        main = self.row("wang-main", tag=None, published_main="1" * 40, local_only=False)
+        local = self.row("wang-local", tag=None, local_only=True)
+        rows = libraries.catalog_rows([tagged, main, local])
+        self.assertEqual([libraries.publication_kind(row) for row in rows.values()],
+                         ["tagged", "published-main", "local-only"])
+        libraries.validate(tagged["name"], self.pin(tagged, commit="4" * 40), tagged)
+        libraries.validate(main["name"], self.pin(main), main)
+        with self.assertRaisesRegex(libraries.Rejected, "no-catalog-publication"):
+            libraries.validate(local["name"], self.pin(local), local)
+        libraries.validate(local["name"], self.pin(local, kind="reviewed-private"), local)
+
+    def test_public_main_requires_reviewed_exact_commit_and_origin(self):
+        main = self.row(tag=None, published_main="1" * 40)
+        for changes in ({"commit": "2" * 40}, {"origin": "https://github.com/other/wang-fixture.git"},
+                        {"commit": "0" * 40}, {"commit": "1" * 39}):
+            with self.subTest(changes=changes), self.assertRaises(libraries.Rejected):
+                libraries.validate(main["name"], self.pin(main, **changes), main)
+        with self.assertRaisesRegex(libraries.Rejected, "catalog-commit-mismatch"):
+            libraries.validate(main["name"], self.pin(main, commit="2" * 40), main)
+
+    def test_ambiguous_or_malformed_publication_rejected(self):
+        for fields in ({"tag": None}, {"tag": ""},
+                       {"tag": None, "published_main": "0" * 40},
+                       {"tag": None, "published_main": "A" * 40},
+                       {"tag": None, "published_main": None},
+                       {"tag": None, "published_main": "1" * 39},
+                       {"tag": "v0.1.0", "published_main": "1" * 40},
+                       {"tag": "v0.1.0", "local_only": True},
+                       {"tag": None, "published_main": "1" * 40, "local_only": True},
+                       {"tag": None, "local_only": "true"}):
+            with self.subTest(fields=fields), self.assertRaises(libraries.Rejected):
+                libraries.catalog_rows([self.row(**fields)])
+
+    def test_catalog_is_dynamic_and_rejects_bad_identity(self):
+        rows = [self.row(f"wang-fixture-{i}", tag="v0.1.0") for i in range(43)]
+        self.assertEqual(len(libraries.catalog_rows(rows)), len(rows))
+        for bad in ([], [rows[0], rows[0]], [dict(rows[0], path="../outside")],
+                    [dict(rows[0], name="Wang-name")]):
+            with self.subTest(bad=bad), self.assertRaises(libraries.Rejected):
+                libraries.catalog_rows(bad)
+
+    def test_checked_in_catalog_exposes_seven_exact_main_only_rows(self):
+        catalog_path = Path(__file__).resolve().parents[2] / "libraries/libraries.json"
+        catalog = json.loads(catalog_path.read_text(encoding="utf-8"),
+                             object_pairs_hook=libraries.unique)
+        rows = libraries.catalog_rows(catalog["libraries"])
+        self.assertGreater(len(rows), 27)
+        names = {"wang-nats", "wang-elasticsearch", "wang-config", "wang-jobs",
+                 "wang-ai", "wang-openapi", "wang-clickhouse"}
+        for name in names:
+            row = rows[name]
+            self.assertEqual(libraries.publication_kind(row), "published-main")
+            libraries.validate(name, self.pin(row, commit=row["published_main"]), row)
+        self.assertNotIn("proxysss-wang", rows)
 
 if __name__ == "__main__":
     unittest.main()

@@ -96,7 +96,7 @@ branches, and local paths, so the parent repository only needs a catalog.
 
 ### Catalog
 
-This table is a catalog, not a test report. A `local-only` entry may be absent from a checkout. See the verification section for current working-copy evidence; tags do not include unpublished edits.
+The current machine-readable catalog has 43 rows; use [libraries.json](../libraries/libraries.json) for current publication metadata. The historical rows below retain older descriptions and labels. This table is not a test report. A `local-only` entry may be absent from a checkout. See the verification section for current working-copy evidence; tags do not include unpublished edits.
 
 | Repository | Tag | Status | Interpreter | AOT | Purpose |
 |---|---|---|---|---|---|
@@ -166,6 +166,38 @@ fn main() {
 private registry and no opaque protocol; any reachable Git server works,
 including an intranet Gitea/GitLab.
 
+### Current public main-only entries (2026-12-28)
+
+The following seven entries are public, default branch main, with exact
+reviewed main commit evidence and no published catalog release tag. The
+partial status and partial AOT flag are intentional: scoped macOS VM/native
+unit and localhost receipts are not complete production, standalone AOT
+smoke, actual service or cross-platform gates. See the
+[backend ecosystem plan](backend-ecosystem-plan.md) for specific limits.
+
+| Library / verified main pin | VM / native focused tests | Boundary |
+|---|---:|---|
+| [wang-nats f9a90a8e](https://github.com/neko233-com/wang-nats/commit/f9a90a8e392439523c86c1d9d8cd450e558d1c4e) | 8 / 8 | Bounded Core NATS localhost peer; no real broker/TLS/auth/JetStream. |
+| [wang-elasticsearch b57aed15](https://github.com/neko233-com/wang-elasticsearch/commit/b57aed15c6c6616b69e44dc5a1084aca0ee33801) | 6 / 6 | Plaintext HTTP/JSON local peer; no authenticated cluster. |
+| [wang-config fbd3f968](https://github.com/neko233-com/wang-config/commit/fbd3f9688461b2d218fa9f2eadda56f7678ec4c3) | 5 / 5 | Flat typed layers and supplied environment snapshot. |
+| [wang-jobs d480500e](https://github.com/neko233-com/wang-jobs/commit/d480500e283bbf55a2c8a9ff81f73e8891920d55) | 5 / 5 | Single-owner in-memory lease/retry scheduler; no durable adapter. |
+| [wang-ai f13d6e49](https://github.com/neko233-com/wang-ai/commit/f13d6e4960bde737a708f3a849063a9b1f013e92) | 8 / 8 | Bounded text/tool protocol and SSE; no provider transport or paid calls. |
+| [wang-openapi b940b1aa](https://github.com/neko233-com/wang-openapi/commit/b940b1aae1592c752cf517cb68c93cc5f907cc97) | 9 / 9 | Flat request/response and security descriptors; six pinned dependency ownership diagnostics remain. |
+| [wang-clickhouse 218f251c](https://github.com/neko233-com/wang-clickhouse/commit/218f251cf208799a64a1af0f92858c465b7f323f) | 7 / 7 | Typed HTTP parameters, TSV batches and local telemetry mock; no actual authenticated service. |
+
+Catalog publication is exclusive: a tagged row has a nonempty tag and no
+published_main field; a public main-only row has tag:null, local_only:false
+(or omitted) and a nonzero lowercase 40-hex published_main commit; a local-only
+row has local_only:true, tag:null and no published_main. The main-only hash is
+a snapshot, not a tag or release. Existing sync scripts intentionally clone
+the floating default branch and optionally fast-forward; they do not check
+out the catalog pin. For reproducibility use an explicitly commit-pinned
+dependency/lock or independent reviewed checkout. The source preflight accepts
+a public main-only control only when the separately approved commit exactly
+matches published_main; a tagged control still matches its independently
+approved exact commit, not a tag attestation. Source admission and VM/native/
+AOT/real-service gates remain independent. No release tags are fabricated.
+
 ### Sync
 
 The parent repository does not vendor library contents.
@@ -187,10 +219,11 @@ The parent repository does not vendor library contents.
 ```
 
 Each child directory is a normal Git repository with its own `origin`. The
-external repositories published on GitHub carry `main` and a version tag; the
-rest are local-only until their first authorized push. Consumers can pin a tag,
-a commit, or a local `path`. A missing remote still produces a warning and
-leaves local work intact.
+external repositories may carry a tagged release or only a verified public
+main commit. Local-only means no public publication evidence. Consumers can
+pin a tag, a commit, or a local path. Sync remains a floating clone/pull, not
+a reproducible pin checkout. A missing remote produces a warning and leaves
+local work intact.
 
 ### Library rules
 
@@ -218,7 +251,7 @@ wang task native-libraries
 wang task aot-libraries
 ```
 
-All three external gates read the same 27-entry catalog. Each reports every
+All three external gates read the same current catalog (43 entries at this snapshot). Each reports every
 absent checkout and continues with the rest, then fails if any entry was
 missing or failed. The VM and native suites require actual passing tests.
 For parallel worktrees, `scripts/verify-libraries.ps1 -LibraryRoot <checkout-directory>` can point at the existing independent library checkouts without changing the catalog.
@@ -233,8 +266,11 @@ verification, run the read-only `scripts/preflight_library_inputs.py`
 a separately approved local checkout root (`--root`), an independently
 reviewed JSON pin manifest (`--pins`), and its reviewed digest (`--sha256`).
 The script header documents the manifest format. The preflight does not run
-tests, sync checkouts, or verify a tag. Only 27 exact source matches admit
-the full catalog; a subset, including the four public controls, does not.
+tests, sync checkouts, or verify a tag. Only exact source matches for every
+current catalog row admit the full catalog (43 at this snapshot); a subset,
+including the four historical public controls, does not. Public main-only
+controls must match their exact catalog published_main commit and independently
+reviewed source digest. No Windows source admission was run for this update.
 VM/native/AOT, consumer integration, and offline dependency restoration
 remain separate gates.
 

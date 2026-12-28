@@ -433,16 +433,15 @@ product need and secure transport contract exist.
   exact pins and test boundaries above. No tags, release, CI run or deploy
   created through publication. Previously public OpenAPI and ClickHouse
   receipts remain recorded.
-- [ ] Catalog main-only schema migration: current libraries/libraries.json
-  contains 36 external rows, while scripts/preflight_library_inputs.py
-  enforces exactly 27 and requires a nonempty string tag for public entries
-  (both the catalog validation and source-pin gate); null tag is reserved
-  for local-only. Existing sync scripts consume remote/path without requiring
-  a tag. Do not silently add public entries with null tags, invent tags or
-  mislabel them local-only. Update schema, exact source pin validation,
-  consumers and focused compatibility tests together, then add verified
-  public library rows and matching README/docs. Keep the proxy application
-  outside the library catalog.
+- [x] Catalog main-only schema migration: the old preflight hardcoded 27 rows
+  and required a nonempty public tag. The current catalog has 43 external rows
+  (seven verified main-only libraries added); source admission distinguishes
+  tagged, exact published_main and local-only rows, with independent reviewed
+  commit pins. Public main-only controls must match the catalog commit.
+  7/7 exact remote default main SHAs verified and existing small preflight
+  fixture suite passed (8 tests, including 5 catalog tests). Sync clones/pulls
+  floating branches rather than pin checkout; no full Windows source gate,
+  library test rerun or tag. Proxy app excluded from the library catalog.
 - [ ] Reconcile central `libraries/libraries.json`, library README, current
   capability docs and sync/verify targets only with verified public repos
   and pins. Mark local-only separately; no fabricated releases or tags.
