@@ -56,6 +56,23 @@ static void wang_view_require_fresh(const TWangStr *v) {
 }
 #if defined(_WIN32)
 int64_t wang_win_recv_into(int64_t op, int64_t a, int64_t b, int64_t c, int64_t d) {
+    if (op == 17 || op == 18) {
+        TWangStr *buf = (TWangStr *)(intptr_t)b;
+        if (!buf || (buf->owner && buf->owner != buf) || c < 0 || d < 0 || d > 2147483647 ||
+            (t_u64)c > buf->len || (t_u64)d > buf->len - (t_u64)c) return -2;
+        int nonblocking = 0;
+        t_u64 socket = t_net_lookup_mode(a, TN_STREAM, 0, 0, &nonblocking);
+        if (!socket) return -2;
+        if (!d) return 0;
+        if (op == 18) {
+            int error = 0;
+            int64_t count = t_net_write(socket, buf->data + c, d, nonblocking, &error);
+            return error || !count ? -2 : count;
+        }
+        int count = recv(socket, buf->data + c, (int)d, 0);
+        if (count < 0) return nonblocking && WSAGetLastError() == T_WSAEWOULDBLOCK ? -1 : -2;
+        return count;
+    }
     TWangStr *dst = (TWangStr *)(intptr_t)b;
     if (!dst || c < 0 || d < 0 || d > 2147483647 || (t_u64)c > dst->len ||
         (t_u64)d > dst->len - (t_u64)c) return t_net_bad_window(c, d, dst ? dst->len : 0);

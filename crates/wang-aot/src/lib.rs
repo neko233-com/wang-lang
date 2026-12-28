@@ -320,6 +320,7 @@ fn sys_op(name: &str) -> Option<(i64, usize)> {
         "Net.Close" => (53, 1),
         "Net.SetTimeout" => (54, 2),
         "Net.TcpSetNonblocking" => (69, 2),
+        "Net.TryTcpOpen" => (70, 2),
         "Net.LocalAddr" => (55, 1),
         "Net.PeerAddr" => (56, 1),
         "Net.UdpBind" => (57, 1),
@@ -4626,7 +4627,7 @@ impl<'a> AotCompiler<'a> {
         }
         // Routing socket windows through bytes_op would retain the socket
         // runtime even in a program that only indexes a byte array.
-        let entry = if matches!(op, 10 | 11) {
+        let entry = if matches!(op, 10 | 11 | 17 | 18) {
             let name = if self.module.isa().triple().operating_system == OperatingSystem::Windows {
                 "wang_win_recv_into"
             } else {
@@ -7312,6 +7313,7 @@ fn map_method(
             "Bytes.New" => Some(0), "Bytes.FromString" => Some(7),
             "Crypto.HexDecodeBytes" => Some(8),
             "Net.TcpRecvInto" => Some(10), "Net.UdpRecvInto" => Some(11),
+            "Net.TryTcpRecvInto" => Some(17), "Net.TryTcpSendWindow" => Some(18),
             _ => None,
         };
         if let Some(op) = byte_op {
@@ -7587,7 +7589,7 @@ fn map_method(
                 206..=209 => "wang_frame_codec",
                 200..=205 => if windows { "wang_win_server" } else { "wang_posix_server" },
                 100..=133 => if windows { "wang_win_sync" } else { "wang_posix_sync" },
-                46..=59 | 65..=69 => if windows { "wang_win_net" } else { "wang_posix_net" },
+                46..=59 | 65..=70 => if windows { "wang_win_net" } else { "wang_posix_net" },
                 61 if windows => "wang_win_exec",
                 61 if platform == OperatingSystem::Linux => "wang_linux_exec",
                 61 if matches!(platform, OperatingSystem::Darwin(_) | OperatingSystem::MacOSX(_)) => "wang_darwin_exec",

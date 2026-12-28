@@ -1,0 +1,79 @@
+@Test
+fn ConnectRefusalDoesNotTrapOrLeakProbe() {
+    const temporary = Net.TcpListen("127.0.0.1:0");
+    const address = Net.LocalAddr(temporary);
+    Net.Close(temporary);
+    AssertEq(Net.TryTcpOpen(address, 100), -2);
+    AssertEq(Net.TryTcpOpen("localhost:80", 100), -2);
+    AssertEq(Net.TryTcpOpen("127.0.0.1:0", 100), -2);
+    AssertEq(Net.TryTcpOpen("127.0.0.1:80", 0), -2);
+}
+@Test
+fn RecoverableWindowRoundtripDistinguishesProgressEofAndError() {
+    const listener = Net.TcpListen("127.0.0.1:0");
+    const client = Net.TryTcpOpen(Net.LocalAddr(listener), 2000);
+    Assert(client > 0);
+    const peer = Net.TcpAccept(listener);
+    Net.TcpSetNonblocking(peer, true);
+    const buffer = Bytes.New(8);
+    AssertEq(Net.TryTcpRecvInto(peer, buffer, 1, 4), -1);
+    AssertEq(Net.TryTcpRecvInto(-999, buffer, 0, 1), -2);
+    AssertEq(Net.TryTcpSendWindow(-999, buffer, 0, 1), -2);
+    AssertEq(Net.TryTcpSendWindow(client, buffer, 7, 2), -2);
+    AssertEq(Net.TryTcpRecvInto(peer, buffer, -1, 1), -2);
+    AssertEq(Net.TryTcpRecvInto(peer, buffer, 0, 0), 0);
+    AssertEq(Net.TryTcpSendWindow(client, buffer, 0, 0), 0);
+    buffer[1] = 112;
+    buffer[2] = 111;
+    buffer[3] = 110;
+    buffer[4] = 103;
+    AssertEq(Net.TryTcpSendWindow(client, buffer, 1, 4), 4);
+    var count = Net.TryTcpRecvInto(peer, buffer, 1, 4);
+    var left = 500;
+    while (count == -1 && left > 0) {
+        Time.SleepMs(1);
+        count = Net.TryTcpRecvInto(peer, buffer, 1, 4);
+        left -= 1;
+    }
+    AssertEq(count, 4);
+    AssertEq(buffer[0], 0);
+    AssertEq(buffer[1], 112);
+    AssertEq(buffer[4], 103);
+    Net.Close(client);
+    var eof = Net.TryTcpRecvInto(peer, buffer, 0, 1);
+    while (eof == -1 && left > 0) {
+        Time.SleepMs(1);
+        eof = Net.TryTcpRecvInto(peer, buffer, 0, 1);
+        left -= 1;
+    }
+    AssertEq(eof, 0);
+    Net.Close(peer);
+    AssertEq(Net.TryTcpRecvInto(peer, buffer, 0, 1), -2);
+    Net.Close(listener);
+}
+@Test
+fn RecoverableSendWindowReportsBoundedBackpressure() {
+    const listener = Net.TcpListen("127.0.0.1:0");
+    const client = Net.TryTcpOpen(Net.LocalAddr(listener), 2000);
+    Assert(client > 0);
+    const peer = Net.TcpAccept(listener);
+    Net.TcpSetNonblocking(client, true);
+    const buffer = Bytes.New(65537);
+    var calls = 0;
+    var backpressure = false;
+    while (calls < 128 && !backpressure) {
+        var count = Net.TryTcpSendWindow(client, buffer, 1, 65536);
+        Assert(count == -1 || (count > 0 && count <= 65536));
+        backpressure = count == -1 || count < 65536;
+        calls += 1;
+    }
+    Assert(backpressure);
+    Net.Close(client);
+    Net.Close(peer);
+    Net.Close(listener);
+}
+fn main() {
+    ConnectRefusalDoesNotTrapOrLeakProbe();
+    RecoverableWindowRoundtripDistinguishesProgressEofAndError();
+    RecoverableSendWindowReportsBoundedBackpressure();
+}

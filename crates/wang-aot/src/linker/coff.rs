@@ -189,7 +189,7 @@ fn dll_for(symbol: &str) -> &'static str {
     match symbol {
         "WSAStartup" | "WSACleanup" | "socket" | "closesocket" | "connect" | "bind" | "listen"
         | "shutdown" | "ioctlsocket"
-        | "accept" | "send" | "recv" | "sendto" | "recvfrom" | "setsockopt" | "getsockname"
+        | "accept" | "send" | "recv" | "sendto" | "recvfrom" | "setsockopt" | "getsockopt" | "getsockname"
         | "getpeername" | "inet_ntop" | "getaddrinfo" | "freeaddrinfo" | "htons" | "htonl"
         | "ntohs" | "WSAGetLastError" | "WSAPoll" => "ws2_32.dll",
         "MessageBoxA" | "MessageBoxW" | "GetDesktopWindow" | "GetForegroundWindow"

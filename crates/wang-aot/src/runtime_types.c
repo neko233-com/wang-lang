@@ -6349,6 +6349,7 @@ enum {
     T_SYS_NET_TRY_SEND = 67 /* recoverable send -> packed Result<int32,int32> */,
     T_SYS_NET_TRY_RECV = 68 /* recoverable receive -> boxed Result<string,int32> */,
     T_SYS_NET_SET_NONBLOCKING = 69,
+    T_SYS_NET_TRY_OPEN = 70,
     /* Direct legacy `Os.*` / `Fs.*` builtins: raw Wang values, trap on failure. */
     T_DIRECT_OS_PLATFORM = 217,
     T_DIRECT_OS_GETENV,
@@ -6360,6 +6361,36 @@ enum {
     T_DIRECT_FS_CWD,
     T_DIRECT_FS_CANONICALIZE
 };
+
+/* Strict literal IPv4:decimal-port. No DNS or embedded NUL is allowed:
+ * timeout applies only after this bounded numeric parse. */
+static int t_net_ipv4_literal(const char *text, uint64_t len, unsigned char ip[4], unsigned *port) {
+    if (!text || len < 9 || len > 21) return 0;
+    uint64_t pos = 0;
+    for (int part = 0; part < 4; ++part) {
+        uint64_t start = pos;
+        unsigned value = 0;
+        while (pos < len && text[pos] >= '0' && text[pos] <= '9') {
+            value = value * 10 + (unsigned)(text[pos++] - '0');
+            if (value > 255 || pos - start > 3) return 0;
+        }
+        if (pos == start || (pos - start > 1 && text[start] == '0')) return 0;
+        if (pos >= len || text[pos++] != (part == 3 ? ':' : '.')) return 0;
+        ip[part] = (unsigned char)value;
+    }
+    if (pos == len) return 0;
+    unsigned value = 0;
+    uint64_t start = pos;
+    while (pos < len) {
+        char c = text[pos++];
+        if (c < '0' || c > '9' || pos - start > 5) return 0;
+        value = value * 10 + (unsigned)(c - '0');
+        if (value > 65535) return 0;
+    }
+    if (!value) return 0;
+    *port = value;
+    return 1;
+}
 
 static slot_t t_net_bad_window(int64_t off, int64_t len, uint64_t cap) {
     TStrBuf msg = {0};
@@ -6403,6 +6434,7 @@ extern int bind(unsigned long long s, const void *name, int namelen);
 extern int listen(unsigned long long s, int backlog);
 extern unsigned long long accept(unsigned long long s, void *addr, int *addrlen);
 extern int setsockopt(unsigned long long s, int level, int optname, const char *optval, int optlen);
+extern int getsockopt(unsigned long long s, int level, int optname, char *optval, int *optlen);
 extern int getsockname(unsigned long long s, void *name, int *namelen);
 extern int getpeername(unsigned long long s, void *name, int *namelen);
 extern int getaddrinfo(const char *node, const char *service, const void *hints, void **res);
@@ -6414,6 +6446,7 @@ extern const char *inet_ntop(int af, const void *addr, char *dst, int size);
 #define T_SOCK_DGRAM 2
 #define T_SOL_SOCKET 0xFFFF
 #define T_SO_RCVTIMEO 0x1006
+#define T_SO_ERROR 0x1007
 #define T_WSAEMSGSIZE 10040
 #define T_WSAEWOULDBLOCK 10035
 #define T_FIONBIO ((long)0x8004667eUL)
@@ -8351,6 +8384,37 @@ slot_t wang_win_net(int64_t op, slot_t a, slot_t b, slot_t c) {
     t_sys_wstr *sa = t_sys_arg_str(a);
     t_sys_wstr *sb = t_sys_arg_str(b);
     t_sys_wstr *sc = t_sys_arg_str(c);
+    if (op == T_SYS_NET_TRY_OPEN) {
+        unsigned char ip[4];
+        unsigned port = 0;
+        if (!sa || b < 1 || b > 60000 || !t_net_ipv4_literal(sa->data, sa->len, ip, &port) || t_net_init() != 0)
+            return -2;
+        unsigned char addr[16] = {2, 0, (unsigned char)(port >> 8), (unsigned char)port,
+            ip[0], ip[1], ip[2], ip[3], 0,0,0,0,0,0,0,0};
+        t_u64 sock = socket(T_AF_INET, T_SOCK_STREAM, 0);
+        if (sock == T_NET_INVALID) return -2;
+        unsigned long mode = 1;
+        if (ioctlsocket(sock, T_FIONBIO, &mode)) { closesocket(sock); return -2; }
+        if (connect(sock, addr, 16)) {
+            int error = WSAGetLastError();
+            if (error != T_WSAEWOULDBLOCK && error != 10036 && error != 10037) {
+                closesocket(sock); return -2;
+            }
+            RpcPollFd fd = {sock, 0x0010, 0};
+            if (WSAPoll(&fd, 1, (int)b) <= 0) { closesocket(sock); return -2; }
+            error = 0;
+            int size = sizeof(error);
+            if (getsockopt(sock, T_SOL_SOCKET, T_SO_ERROR, (char *)&error, &size) || error) {
+                closesocket(sock); return -2;
+            }
+        }
+        mode = 0;
+        if (ioctlsocket(sock, T_FIONBIO, &mode)) { closesocket(sock); return -2; }
+        int yes = 1;
+        setsockopt(sock, 6, 1, (const char *)&yes, sizeof(yes)); /* TCP_NODELAY */
+        int64_t id = t_net_add(sock, TN_STREAM);
+        return id < 0 ? -2 : id;
+    }
     if (op == T_SYS_NET_CONNECT || op == T_SYS_NET_LISTEN || op == T_SYS_NET_UDP_BIND) {
         {
             const char *spec = sa != 0 ? sa->data : "";

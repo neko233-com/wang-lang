@@ -39,15 +39,18 @@ static int64_t pn_fail(const char *format, ...) {
     return 0;
 }
 
-static int64_t pn_register(int fd, enum PxSocketKind kind) {
+static int64_t pn_register_checked(int fd, enum PxSocketKind kind, int trap) {
     PxSocket *s = malloc(sizeof(*s));
-    if (!s) { close(fd); return pn_fail("net: cannot allocate handle"); }
+    if (!s) { close(fd); return trap ? pn_fail("net: cannot allocate handle") : -2; }
     pthread_mutex_lock(&pn_guard);
     int64_t id = ++pn_next;
     *s = (PxSocket){pn_list, id, fd, kind};
     pn_list = s;
     pthread_mutex_unlock(&pn_guard);
     return id;
+}
+static int64_t pn_register(int fd, enum PxSocketKind kind) {
+    return pn_register_checked(fd, kind, 1);
 }
 
 static int pn_borrow(int64_t id, enum PxSocketKind expected, enum PxSocketKind *actual, int trap) {
@@ -180,6 +183,56 @@ static int pn_open_recoverable(slot_t address, enum PxSocketKind kind) {
     return fd;
 }
 
+/* Only numeric IPv4; bounded nonblocking connect and blocking-mode
+ * restoration before publishing the owned connected handle. */
+static int64_t pn_monotonic_ms(void) {
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now)) return -1;
+    return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
+static slot_t pn_try_open(slot_t address, slot_t timeout) {
+    TWangStr *text = (TWangStr *)(intptr_t)address;
+    unsigned char ip[4];
+    unsigned port = 0;
+    if (!text || timeout < 1 || timeout > 60000 || !t_net_ipv4_literal(text->data, text->len, ip, &port)) return -2;
+    struct sockaddr_in addr = {0};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons((uint16_t)port);
+    memcpy(&addr.sin_addr, ip, 4);
+    int type = SOCK_STREAM;
+#if defined(__linux__)
+    type |= SOCK_CLOEXEC;
+#endif
+    int fd = pn_setup(socket(AF_INET, type, 0));
+    if (fd < 0) return -2;
+    if (pn_set_mode(fd, 1)) { close(fd); return -2; }
+    int64_t start = pn_monotonic_ms();
+    if (start < 0) { close(fd); return -2; }
+    if (connect(fd, (struct sockaddr *)&addr, sizeof(addr))) {
+        int error = errno;
+        if (error != EINPROGRESS && error != EALREADY && error != EINTR && !pn_would_block(error)) {
+            close(fd); return -2;
+        }
+        struct pollfd event = {fd, POLLOUT, 0};
+        int status;
+        do {
+            int64_t now = pn_monotonic_ms();
+            if (now < 0 || now - start >= timeout) { close(fd); return -2; }
+            status = poll(&event, 1, (int)(timeout - (now - start)));
+        } while (status < 0 && errno == EINTR);
+        if (status <= 0) { close(fd); return -2; }
+        error = 0;
+        socklen_t size = sizeof(error);
+        if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &size) || error) {
+            close(fd); return -2;
+        }
+    }
+    if (pn_set_mode(fd, 0)) { close(fd); return -2; }
+    int yes = 1;
+    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &yes, sizeof(yes));
+    return pn_register_checked(fd, PX_STREAM, 0);
+}
+
 static int pn_open(slot_t address, enum PxSocketKind kind) {
     const char *addr = px_text(address);
     const char *action = kind == PX_STREAM ? "connect" : kind == PX_UDP ? "bind udp" : "bind";
@@ -272,6 +325,26 @@ static ssize_t pn_read(int64_t id, int udp, char *dst, size_t size, int allow_wo
 }
 
 slot_t wang_posix_recv_into(int64_t op, slot_t id, slot_t bytes, slot_t offset, slot_t length) {
+    if (op == 17 || op == 18) {
+        TWangStr *buf = (TWangStr *)(intptr_t)bytes;
+        if (!buf || (buf->owner && buf->owner != buf) || offset < 0 || length < 0 || length > 2147483647 ||
+            (uint64_t)offset > buf->len || (uint64_t)length > buf->len - (uint64_t)offset) return -2;
+        int fd = pn_borrow(id, PX_STREAM, NULL, 0);
+        if (fd < 0) return -2;
+        if (!length) { close(fd); return 0; }
+        if (op == 18) {
+            int error = 0;
+            ssize_t count = pn_send_count(fd, buf->data + offset, (size_t)length, &error);
+            close(fd);
+            return error || !count ? -2 : count;
+        }
+        int nonblocking = pn_is_nonblocking(fd);
+        ssize_t count = pn_recv(fd, buf->data + offset, (size_t)length);
+        int error = errno;
+        close(fd);
+        if (count < 0) return nonblocking && pn_would_block(error) ? -1 : -2;
+        return count;
+    }
     TWangStr *buf = (TWangStr *)(intptr_t)bytes;
     if (!buf || offset < 0 || length < 0 || (uint64_t)offset > buf->len ||
         (uint64_t)length > buf->len - (uint64_t)offset) {
@@ -335,6 +408,7 @@ static slot_t pn_udp_send(int64_t id, const char *addr, TWangStr *buf) {
 
 slot_t wang_posix_net(int64_t op, slot_t a, slot_t b, slot_t c) {
     switch (op) {
+        case T_SYS_NET_TRY_OPEN: return pn_try_open(a, b);
         case T_SYS_NET_CONNECT: case T_SYS_NET_LISTEN: case T_SYS_NET_UDP_BIND: {
             enum PxSocketKind kind = op == T_SYS_NET_CONNECT ? PX_STREAM :
                 op == T_SYS_NET_LISTEN ? PX_LISTENER : PX_UDP;

@@ -3466,7 +3466,7 @@ pub fn call_builtin<H: Host>(
         | "Net.TcpSendHex" | "Net.TcpRecv" | "Net.TcpRecvHex" | "Net.UdpBind"
         | "Net.UdpSend" | "Net.UdpRecv" | "Net.Close" | "Net.SetTimeout" | "Net.LocalAddr"
         | "Net.PeerAddr" | "Net.TcpSendBytes" | "Net.TcpRecvInto" | "Net.UdpSendBytes"
-        | "Net.UdpRecvInto" | "Net.TcpSetNonblocking" => net_call(vm, name, &args, module, span),
+        | "Net.UdpRecvInto" | "Net.TcpSetNonblocking" | "Net.TryTcpOpen" | "Net.TryTcpRecvInto" | "Net.TryTcpSendWindow" => net_call(vm, name, &args, module, span),
         "WebsocketConnect" | "WebsocketListen" | "WebsocketAccept" | "WebsocketSend" | "WebsocketRecv" | "WebsocketDisconnect" => {
             net_call(vm, name, &args, module, span)
         }
@@ -8092,6 +8092,40 @@ pub(crate) fn net_call_registry(
         "Net.TcpConnect" => {
             let addr = as_str(&arg(args, 0, module, span)?, module, span)?;
             Ok(Value::Int(net.tcp_connect(&addr).map_err(map_err)?))
+        }
+        "Net.TryTcpOpen" => {
+            let addr = as_str(&arg(args, 0, module, span)?, module, span)?;
+            let ms = as_i64(&arg(args, 1, module, span)?, module, span)?;
+            Ok(Value::Int(i32::try_from(ms).ok()
+                .and_then(|ms| net.tcp_open_timeout(&addr, ms).ok()).unwrap_or(-2)))
+        }
+        "Net.TryTcpRecvInto" | "Net.TryTcpSendWindow" => {
+            let handle = as_i64(&arg(args, 0, module, span)?, module, span)?;
+            let Value::Bytes(owner) = arg(args, 1, module, span)? else {
+                return Ok(Value::Int(-2));
+            };
+            let off = as_i64(&arg(args, 2, module, span)?, module, span)?;
+            let len = as_i64(&arg(args, 3, module, span)?, module, span)?;
+            let (Ok(start), Ok(count)) = (usize::try_from(off), usize::try_from(len)) else {
+                return Ok(Value::Int(-2));
+            };
+            if count > i32::MAX as usize { return Ok(Value::Int(-2)); }
+            let Some(end) = start.checked_add(count) else { return Ok(Value::Int(-2)); };
+            let value = if name == "Net.TryTcpRecvInto" {
+                let Ok(mut data) = owner.try_borrow_mut() else { return Ok(Value::Int(-2)); };
+                let Some(window) = data.get_mut(start..end) else { return Ok(Value::Int(-2)); };
+                net.tcp_recv_into(handle, window)
+            } else {
+                let Ok(data) = owner.try_borrow() else { return Ok(Value::Int(-2)); };
+                let Some(window) = data.get(start..end) else { return Ok(Value::Int(-2)); };
+                net.tcp_send_bytes(handle, window)
+            };
+            let count_written = match value {
+                Ok(0) if name == "Net.TryTcpSendWindow" && count != 0 => -2,
+                Ok(n) => n,
+                Err(_) => -2,
+            };
+            Ok(Value::Int(i64::from(count_written)))
         }
         "Net.TryTcpConnect" => {
             use crate::types::{InlineSum, InlineVariant, SumPayload, SumWidth};

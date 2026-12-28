@@ -99,6 +99,23 @@ impl NetRegistry {
         }
     }
 
+    /// Recoverable bounded connection to a literal IPv4 endpoint.
+    /// DNS is deliberately excluded from this deadline contract.
+    pub(crate) fn tcp_open_timeout(&mut self, addr: &str, timeout_ms: i32) -> Result<i64, String> {
+        if !addr.rsplit_once(':').is_some_and(|(_, port)| (1..=5).contains(&port.len()) && port.bytes().all(|b| b.is_ascii_digit())) {
+            return Err("expected literal IPv4:decimal-port".to_owned());
+        }
+        let address: std::net::SocketAddrV4 = addr.parse()
+            .map_err(|_| "expected literal IPv4:port".to_owned())?;
+        if address.port() == 0 || !(1..=60_000).contains(&timeout_ms) {
+            return Err("invalid connect timeout or port".to_owned());
+        }
+        let stream = TcpStream::connect_timeout(&address.into(), Duration::from_millis(timeout_ms as u64))
+            .map_err(|e| format!("connect {addr}: {e}"))?;
+        let _ = stream.set_nodelay(true);
+        Ok(self.insert(NetHandle::TcpStream(stream)))
+    }
+
     pub fn tcp_connect(&mut self, addr: &str) -> Result<i64, String> {
         let stream = TcpStream::connect(addr).map_err(|e| format!("connect {}: {}", addr, e))?;
         let _ = stream.set_nodelay(true);
