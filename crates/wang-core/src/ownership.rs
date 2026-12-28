@@ -17,6 +17,7 @@ use crate::types::Type;
 mod arena;
 mod borrowed;
 mod read_only;
+pub(crate) mod returns_self;
 mod take;
 pub(crate) use take::{check_explicit_parameters, ByteGrowth, TcpSendWindow};
 
@@ -214,6 +215,7 @@ fn check_with(project: &CheckedProject, strict: bool) -> Vec<Diagnostic> {
             reported: HashSet::new(),
             reported_borrows: HashSet::new(),
             reported_writes: HashSet::new(),
+            returns_self: returns_self::marked(def),
             strict,
             check_writes,
             stores,
@@ -230,6 +232,7 @@ struct Analysis<'a> {
     reported: HashSet<ExprId>,
     reported_borrows: HashSet<ExprId>,
     reported_writes: HashSet<ExprId>,
+    returns_self: bool,
     strict: bool,
     check_writes: bool,
     stores: HashMap<ExprId, &'a Expr>,
@@ -333,7 +336,9 @@ impl Analysis<'_> {
             Stmt::Return { value, .. } => {
                 if let Some(value) = value {
                     self.expression(value, &mut state, false);
-                    if borrowed::retains_input(self.project, &state, value) {
+                    if !(self.returns_self && returns_self::is_self(value))
+                        && borrowed::retains_input(self.project, &state, value)
+                    {
                         self.report_borrow_escape(
                             value,
                             "returned value may retain a borrowed parameter or receiver",
@@ -452,7 +457,10 @@ impl Analysis<'_> {
                     }
                 }
             }
-            ExprKind::Unary { expr, .. } | ExprKind::Await(expr) | ExprKind::Cast { expr, .. } => {
+            // A cast does not create a new owner. Keep the transfer even if
+            // an intermediate conversion erases the receiver type to any.
+            ExprKind::Cast { expr, .. } => self.expression(expr, state, transfer),
+            ExprKind::Unary { expr, .. } | ExprKind::Await(expr) => {
                 self.expression(expr, state, false);
             }
             ExprKind::Binary { left, right, .. }
@@ -473,6 +481,11 @@ impl Analysis<'_> {
                         if read_only::origin(self.project, state, base).here {
                             self.report_borrow_write(base);
                         }
+                    }
+                }
+                if self.strict && transfer {
+                    if let Some(base) = returns_self::receiver(self.project, expr) {
+                        returns_self::transfer(self.project, base, state);
                     }
                 }
                 for arg in borrowed::retaining_arguments(self.project, expr, callee, args) {

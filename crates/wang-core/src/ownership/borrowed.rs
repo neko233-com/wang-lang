@@ -86,6 +86,9 @@ pub(super) fn retains_input(project: &CheckedProject, state: &State, expr: &Expr
         ExprKind::Array(items) => items.iter().any(carries),
         ExprKind::StructLit { fields, .. } => fields.iter().any(|(_, value)| carries(value)),
         ExprKind::Call { callee, args } => {
+            if let Some(receiver) = super::returns_self::receiver(project, expr) {
+                return carries(receiver);
+            }
             let Some(Res::Method { name }) = project.resolutions.get(expr.id as usize) else {
                 return false;
             };

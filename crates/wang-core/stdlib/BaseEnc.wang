@@ -10,6 +10,39 @@ pub class Decoded {
     code: string;
     at: int32;
     data: bytes;
+
+    fn put_quantum(at: int32, count: int32, value: int64, bits: int32) {
+        var i: int32 = 0;
+        var place = power2(bits - 8);
+        while (i < count) {
+            self.data[at + i] = ((value / place) % 256) as int32;
+            place = place / 256;
+            i += 1;
+        }
+    }
+
+    // The trial cursor validated this snapshot and sized the output.
+    // Start with the previous partial group. The trial keeps the new tail.
+    fn emit_groups(decoder: Decoder, input: bytes) {
+        var digits = decoder.state.digits;
+        var value = decoder.state.value;
+        let bits = decoder.quantum * decoder.width;
+        let stride = bits / 8;
+        var index: int32 = 0;
+        var at: int32 = 0;
+        while (at < self.data.Len()) {
+            while (digits < decoder.quantum) {
+                let digit = decoder.lookup[input[index] as int32] as int32;
+                value = value * decoder.radix + ((digit - 1) as int64);
+                digits += 1;
+                index += 1;
+            }
+            self.put_quantum(at, stride, value, bits);
+            digits = 0;
+            value = 0;
+            at += stride;
+        }
+    }
 }
 
 fn failed(code: string, at: int32) -> Decoded {
@@ -56,64 +89,62 @@ fn encode_success(text: string) -> Encoded {
     return new Encoded { ok: true, code: "", text: text };
 }
 
-fn put_digits(out: bytes, offset: int32, count: int32, value: int64, radix: int64, first: int64, letters: bytes) {
-    var place = first;
-    var index: int32 = 0;
-    while (index < count) {
-        out[offset + index] = letters[((value / place) % radix) as int32] as int32;
-        place = place / radix;
-        index += 1;
-    }
-}
-
 // At rest at most four pending input bytes; the largest temporary value is
 // one five-byte quantum (40 bits). No input or output buffers are retained.
 class EncodeCarry {
     count: int32;
     value: int64;
 
-    fn groups(input: bytes, offset: int32, length: int32, out: bytes, letters: bytes) -> int32 {
+    // A push budgets complete groups only. A final window also budgets
+    // the remaining digits and padding. Only this call owns the output.
+    fn encode(input: bytes, offset: int32, length: int32, size: int32, letters: bytes) -> string {
+        let out = Bytes.New(size);
         let radix = letters.Len() as int64;
         var quantum: int32 = 5;
         var digits: int32 = 8;
+        var width: int32 = 5;
         var first: int64 = 34359738368; // 32^7
         if (radix == 64) {
             quantum = 3;
             digits = 4;
+            width = 6;
             first = 262144; // 64^3
         }
         let end = offset + length;
         var cursor = offset;
         var written: int32 = 0;
-        while (cursor < end) {
-            self.value = self.value * 256 + (input[cursor] as int64);
-            self.count += 1;
-            if (self.count == quantum) {
-                put_digits(out, written, digits, self.value, radix, first, letters);
-                self.count = 0;
-                self.value = 0;
-                written += digits;
+        while (cursor < end || written < size) {
+            while (cursor < end && self.count < quantum) {
+                self.value = self.value * 256 + (input[cursor] as int64);
+                self.count += 1;
+                cursor += 1;
             }
-            cursor += 1;
+            if (written == size) { break; }
+            if (self.count < quantum) {
+                let bits = self.count * 8;
+                digits = (bits + width - 1) / width;
+                self.value *= power2(digits * width - bits);
+                first = power2((digits - 1) * width);
+            }
+            let value = self.value;
+            var place = first;
+            var index: int32 = 0;
+            while (index < digits) {
+                out[written] = letters[((value / place) % radix) as int32] as int32;
+                place = place / radix;
+                index += 1;
+                written += 1;
+            }
+            self.count = 0;
+            self.value = 0;
+            if (cursor == end) {
+                while (written < size) {
+                    out[written] = 61;
+                    written += 1;
+                }
+            }
         }
-        return written;
-    }
-
-    // The caller supplies an exactly sized final window, including any pad.
-    fn tail(out: bytes, offset: int32, letters: bytes) {
-        let radix = letters.Len() as int64;
-        var width: int32 = 5;
-        if (radix == 64) { width = 6; }
-        let bits = self.count * 8;
-        let digits = (bits + width - 1) / width;
-        let padded_bits = digits * width;
-        let aligned = self.value * power2(padded_bits - bits);
-        put_digits(out, offset, digits, aligned, radix, power2(padded_bits - width), letters);
-        var i = offset + digits;
-        while (i < out.Len()) {
-            out[i] = 61;
-            i += 1;
-        }
+        return out.AsString();
     }
 }
 
@@ -152,12 +183,11 @@ pub class Encoder {
         // Compare whole groups before and after this push. Both lengths
         // fit int32 and the result cannot exceed the admitted wire size.
         let size = (next / quantum - self.accepted / quantum) * digits;
-        let out = Bytes.New(size);
         let letters = alphabet(self.six, self.alternate);
-        let written = self.carry.groups(data, offset, length, out, letters);
+        let text = self.carry.encode(data, offset, length, size, letters);
         self.accepted = next;
-        self.emitted += written;
-        return encode_success(out.AsString());
+        self.emitted += size;
+        return encode_success(text);
     }
 
     pub fn finish() -> Encoded {
@@ -166,12 +196,10 @@ pub class Encoder {
         let size = encoded_size(self.accepted, self.six, self.padded) - self.emitted;
         self.finished = true;
         if (size == 0) { return encode_success(""); }
-        let out = Bytes.New(size);
-        self.carry.tail(out, 0, alphabet(self.six, self.alternate));
+        let letters = alphabet(self.six, self.alternate);
+        let text = self.carry.encode(b"", 0, 0, size, letters);
         self.emitted += size;
-        self.carry.count = 0;
-        self.carry.value = 0;
-        return encode_success(out.AsString());
+        return encode_success(text);
     }
 }
 
@@ -190,10 +218,7 @@ pub class Codec {
         if (size < 0) { return encode_error("too_large"); }
         let carry = new EncodeCarry { count: 0, value: 0 };
         let letters = alphabet(self.six, self.alternate);
-        let output = Bytes.New(size);
-        let written = carry.groups(data, offset, length, output, letters);
-        if (written < size) { carry.tail(output, written, letters); }
-        return encode_success(output.AsString());
+        return encode_success(carry.encode(data, offset, length, size, letters));
     }
 
     // One ordered raw-byte stream. Finish-time padding counts against the
@@ -351,10 +376,44 @@ class DecodeCursor {
             pads: self.pads, value: self.value
         };
     }
+
+    fn validate(decoder: Decoder, input: bytes) -> string {
+        var i: int32 = 0;
+        while (i < input.Len()) {
+            let octet = input[i] as int32;
+            if (octet == 61) {
+                if (!decoder.padded || self.digits == 0 || self.pads == decoder.quantum - self.digits) {
+                    return "invalid_padding";
+                }
+                let bytes_here = self.digits * decoder.width / 8;
+                if ((bytes_here * 8 + decoder.width - 1) / decoder.width != self.digits) {
+                    return "invalid_length";
+                }
+                self.pads += 1;
+            } else {
+                if (self.pads > 0) { return "invalid_padding"; }
+                let digit = decoder.lookup[octet] as int32;
+                if (digit == 0) { return "invalid_character"; }
+                self.digits += 1;
+                self.value = self.value * decoder.radix + ((digit - 1) as int64);
+                let bits = self.digits * decoder.width;
+                let bytes_here = bits / 8;
+                if (bytes_here > decoder.output_limit - self.emitted) { return "decoded_limit_exceeded"; }
+                if (self.digits == decoder.quantum) {
+                    self.emitted += bytes_here;
+                    self.digits = 0;
+                    self.value = 0;
+                }
+            }
+            self.wire += 1;
+            i += 1;
+        }
+        return "";
+    }
 }
 
-fn stream_done(data: bytes) -> Decoded {
-    return new Decoded { ok: true, code: "", at: -1, data: data };
+fn stream_output(size: int32) -> Decoded {
+    return new Decoded { ok: true, code: "", at: -1, data: Bytes.New(size) };
 }
 
 fn power2(bits: int32) -> int64 {
@@ -362,16 +421,6 @@ fn power2(bits: int32) -> int64 {
     var out: int64 = 1;
     while (n < bits) { out *= 2; n += 1; }
     return out;
-}
-
-fn put_quantum(out: bytes, at: int32, count: int32, value: int64, bits: int32) {
-    var i: int32 = 0;
-    var place = power2(bits - 8);
-    while (i < count) {
-        out[at + i] = ((value / place) % 256) as int32;
-        place = place / 256;
-        i += 1;
-    }
 }
 
 // An ordered, single-consumer decoder. Every push returns its own bytes;
@@ -399,42 +448,6 @@ pub class Decoder {
         return failed(code, at);
     }
 
-    fn feed(cursor: DecodeCursor, input: bytes, out: bytes, writing: bool) -> string {
-        let out_base = cursor.emitted;
-        var i: int32 = 0;
-        while (i < input.Len()) {
-            let octet = input[i] as int32;
-            if (octet == 61) {
-                if (!self.padded || cursor.digits == 0 || cursor.pads == self.quantum - cursor.digits) {
-                    return "invalid_padding";
-                }
-                let bytes_here = cursor.digits * self.width / 8;
-                if ((bytes_here * 8 + self.width - 1) / self.width != cursor.digits) {
-                    return "invalid_length";
-                }
-                cursor.pads += 1;
-            } else {
-                if (cursor.pads > 0) { return "invalid_padding"; }
-                let digit = self.lookup[octet] as int32;
-                if (digit == 0) { return "invalid_character"; }
-                cursor.digits += 1;
-                cursor.value = cursor.value * self.radix + ((digit - 1) as int64);
-                let bits = cursor.digits * self.width;
-                let bytes_here = bits / 8;
-                if (bytes_here > self.output_limit - cursor.emitted) { return "decoded_limit_exceeded"; }
-                if (cursor.digits == self.quantum) {
-                    if (writing) { put_quantum(out, cursor.emitted - out_base, bytes_here, cursor.value, bits); }
-                    cursor.emitted += bytes_here;
-                    cursor.digits = 0;
-                    cursor.value = 0;
-                }
-            }
-            cursor.wire += 1;
-            i += 1;
-        }
-        return "";
-    }
-
     // Bad caller windows permit retry. Bad wire and exceeded limits are
     // sticky; neither success counts nor output from the failed push commit.
     pub fn push(data: bytes, offset: int32, length: int32) -> Decoded {
@@ -444,35 +457,29 @@ pub class Decoder {
         if (length > self.wire_limit - self.state.wire) {
             return self.reject("wire_limit_exceeded", self.wire_limit);
         }
-        if (length == 0) { return stream_done(Bytes.New(0)); }
+        if (length == 0) { return stream_output(0); }
         // Work on one private snapshot so validation and emission see exactly
         // the same bytes. Admit the cumulative input bound before copying.
         let input = data.Slice(offset, offset + length);
         let trial = self.state.copy();
-        let code = self.feed(trial, input, Bytes.New(0), false);
+        let code = trial.validate(self, input);
         if (code != "") { return self.reject(code, trial.wire); }
         let size = trial.emitted - self.state.emitted;
-        let out = Bytes.New(size);
-        if (size > 0) {
-            let emit = self.state.copy();
-            let emitted_code = self.feed(emit, input, out, true);
-            if (emitted_code != "" || emit.wire != trial.wire || emit.emitted != trial.emitted) {
-                return self.reject("internal_decode", self.state.wire);
-            }
-        }
+        let result = stream_output(size);
+        if (size > 0) { result.emit_groups(self, input); }
         self.state = trial;
-        return stream_done(out);
+        return result;
     }
 
     // Return the validated short tail once. Subsequent finishes succeed with
     // empty output; further pushes are refused. Sticky errors retain position.
     pub fn finish() -> Decoded {
         if (self.failure != "") { return failed(self.failure, self.failure_at); }
-        if (self.finished) { return stream_done(Bytes.New(0)); }
+        if (self.finished) { return stream_output(0); }
         let n = self.state.digits;
         if (n == 0) {
             self.finished = true;
-            return stream_done(Bytes.New(0));
+            return stream_output(0);
         }
         let bits = n * self.width;
         let size = bits / 8;
@@ -486,14 +493,14 @@ pub class Decoder {
         if (self.state.value % power2(bits - size * 8) != 0) {
             return self.reject("non_canonical", end - self.state.pads - 1);
         }
-        let out = Bytes.New(size);
-        put_quantum(out, 0, size, self.state.value, bits);
+        let result = stream_output(size);
+        result.put_quantum(0, size, self.state.value, bits);
         self.state.emitted += size;
         self.state.digits = 0;
         self.state.pads = 0;
         self.state.value = 0;
         self.finished = true;
-        return stream_done(out);
+        return result;
     }
 }
 

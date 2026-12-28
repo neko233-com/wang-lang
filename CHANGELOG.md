@@ -4,6 +4,13 @@
 
 机器读取请使用 `wang changelog --json`（`wang-changelog/1`）。破坏性变化会明确标注迁移方式；未完成的计划项不会写成已发布能力。
 
+## [Unreleased]
+
+### Changed
+
+- `@ReturnsSelf` 校验同步 class 方法的接收者身份。严格检查沿调用链跟踪借用，结果转交给新变量后再访问旧变量会报 `E_MOVE_USE`。不合法的声明会报 `E_RETURNS_SELF`。
+- `stopwatch` 保留原地链式调用。`baseenc` 流式解码在校验成功后写入独立结果，拒绝时保留上一次成功提交的状态。
+
 ## [1.0.8] - 2026-12-28
 
 ### Release

@@ -148,6 +148,23 @@ fn encoded_lengths_use_wide_intermediates() {
     AssertEq(baseenc.base32hex(false).encoded_len(2147483647), -1);
 }
 
+@Test
+fn streamed_outputs_own_independent_buffers() {
+    let decoder = baseenc.base64(true).decoder(12, 7);
+    let wire = Bytes.FromString("Zm9vYmFyIQ==");
+    let first = decoder.push(wire, 0, 4);
+    let second = decoder.push(wire, 4, 8);
+    first.data[0] = 70;
+    wire[8] = 65;
+    let tail = decoder.finish();
+    AssertEq(first.data.AsString(), "Foo");
+    AssertEq(second.data.AsString(), "bar");
+    AssertEq(tail.data.AsString(), "!");
+    AssertEq(decoder.output_count(), 7);
+    AssertEq(decoder.finish().data.Len(), 0);
+    failure(decoder.push(wire, 0, 0), "finished", 12);
+}
+
 fn stream_vector(codec: baseenc.Codec, wire: bytes, plain: bytes) {
     var split: int32 = 0;
     while (split <= wire.Len()) {
@@ -176,6 +193,8 @@ fn stream_vector(codec: baseenc.Codec, wire: bytes, plain: bytes) {
 
 @Test
 fn decode_incremental_base_vectors_and_reused_windows() {
+    stream_vector(baseenc.base64(true), b"Zm9vYmFyIQ==", b"foobar!");
+    stream_vector(baseenc.base32(true), b"MZXW6YTBMZXW6YTBOI======", b"foobafoobar");
     stream_vector(baseenc.base64(true), b"Zm9vYmE=", b"fooba");
     let binary = Bytes.New(2);
     binary[0] = 251;
@@ -283,6 +302,8 @@ fn encode_stream_vector(codec: baseenc.Codec, raw: bytes, expected: string) {
 
 @Test
 fn encode_incremental_matches_known_quantums_for_all_alphabets() {
+    encode_stream_vector(baseenc.base64(true), b"foobar!", "Zm9vYmFyIQ==");
+    encode_stream_vector(baseenc.base32(true), b"foobafoobar", "MZXW6YTBMZXW6YTBOI======");
     encode_stream_vector(baseenc.base64(true), b"fooba", "Zm9vYmE=");
     encode_stream_vector(baseenc.base64(false), b"fooba", "Zm9vYmE");
     encode_stream_vector(baseenc.base32(true), b"foobar", "MZXW6YTBOI======");
@@ -358,6 +379,7 @@ fn main() {
     reject_malformed_and_alternate_spellings();
     bounded_windows_and_absolute_offsets();
     encoded_lengths_use_wide_intermediates();
+    streamed_outputs_own_independent_buffers();
     decode_incremental_base_vectors_and_reused_windows();
     decode_incremental_base_limits_and_failed_feed_are_atomic();
     decode_incremental_base_terminal_wire_is_strict();

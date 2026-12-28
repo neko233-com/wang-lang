@@ -10,6 +10,7 @@ pub class Stopwatch {
     running: bool;
     last_lap: int64;
 
+    @ReturnsSelf
     pub fn start() -> Stopwatch {
         if (!self.running) {
             // While stopped, started_at is the frozen end of the last run.
@@ -22,6 +23,7 @@ pub class Stopwatch {
         return self;
     }
 
+    @ReturnsSelf
     pub fn stop() -> Stopwatch {
         if (self.running) {
             let now = Time.NowMs();
@@ -32,6 +34,7 @@ pub class Stopwatch {
         return self;
     }
 
+    @ReturnsSelf
     pub fn reset() -> Stopwatch {
         self.started_at = 0;
         self.accumulated = 0;
@@ -40,9 +43,11 @@ pub class Stopwatch {
         return self;
     }
 
+    @ReturnsSelf
     pub fn restart() -> Stopwatch {
         self.reset();
-        return self.start();
+        self.start();
+        return self;
     }
 
     pub fn elapsed_ms() -> int64 {

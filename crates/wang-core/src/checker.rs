@@ -1564,6 +1564,9 @@ impl Checker {
         let mut methods = Vec::new();
         let mut seen = std::collections::HashSet::new();
         for method in decl.methods {
+            if let Some((at, message)) = crate::ownership::returns_self::validate(&method, None) {
+                self.error_code(module, at, crate::ownership::returns_self::ERROR, message);
+            }
             if !seen.insert(method.name.clone()) {
                 self.error(
                     module,
@@ -2023,6 +2026,11 @@ impl Checker {
             .map(|t| self.resolve_free_signature_type(t, module, slot_scope))
             .unwrap_or(Type::Void);
         self.generic_params = outer;
+        if let Some((at, message)) = crate::ownership::returns_self::validate(
+            decl, Some((&self.structs[&owner_key], &ret)),
+        ) {
+            self.error_code(module, at, crate::ownership::returns_self::ERROR, message);
+        }
         self.async_views.note(&key, decl);
         if (decl.body.is_none() || !method_type_params.is_empty() || decl.is_async)
             && (self.is_record(&ret) || params.iter().any(|(_, ty)| self.is_record(ty)))
@@ -2077,6 +2085,9 @@ impl Checker {
     }
 
     fn register_fn(&mut self, module: usize, decl: FnDecl) {
+        if let Some((at, message)) = crate::ownership::returns_self::validate(&decl, None) {
+            self.error_code(module, at, crate::ownership::returns_self::ERROR, message);
+        }
         let key = format!("m{}::{}", module, decl.name);
         if self.functions.contains_key(&key) {
             self.error(

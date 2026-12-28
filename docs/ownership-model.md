@@ -152,6 +152,7 @@ fn inspect() {
 | `E_OWNED_RECORD` | 强成员来源、局部作用域或用途未获证明；不合规声明另报 `E_VALUE_LAYOUT` | 普通检查 |
 | `E_MOVE_USE` | 使用已移动的值 | 已实现（v0，`--ownership`） |
 | `E_BORROW_ESCAPE` | 逃逸显式 `var` 借用；返回或显式存储保留可追踪的默认输入借用 | 显式 `var` 普通检查；默认输入部分实现（`--ownership`） |
+| `E_RETURNS_SELF` | 接收者返回约定的声明或返回表达式不符合要求 | 普通检查 |
 | `E_BORROW_WRITE` | 通过已追踪的只读参数借用写入字段、索引或已识别的内置修改操作 | 部分实现（`--ownership`） |
 | `E_VAR_SIGNATURE` | 可变借用的函数签名或类型不支持 | 普通检查 |
 | `E_VAR_TARGET` | 试图间接调用可变借用函数，或作为任务入口、全局初始化调用 | 普通检查 |
@@ -167,6 +168,26 @@ fn inspect() {
 `E_BORROW_ESCAPE` 检查返回值是否保留可追踪的参数或 class 接收者 `self` 引用。来源随局部变量、分支/循环、透明字段/下标/转换、`match` 结果、直接构造及部分已解析的内置投影传播。已知来源即使赋给 `any` 局部也会保留；返回字段中的标量、独立新对象或 `Bytes.Slice` 拷贝可以通过，直接返回输入的 `View().Sub(...)` 不可。另检查显式的全局/字段/下标赋值和指定的内置容器保留参数。它不覆盖构造时存储、任意调用副作用、已擦除的未知输入、异步/跨线程和 arena。见 [诊断回归](../crates/wang-core/tests/f2_borrowed_returns.rs) 与 [双后端正例](../tests/F2BorrowedReturns.test.wang)。
 写入检查见 [拒绝位置回归](../crates/wang-core/tests/f2_borrow_retention.rs) 与 [双后端复制正例](../tests/F2BorrowRetention.test.wang)。容器方法使用已解析的类型与操作身份，用户类同名方法没有自动的保留语义。
 ---
+
+### 链式方法的接收者
+
+`@ReturnsSelf` 适用于同步、非泛型、未实现接口的具体 class。方法的返回类型必须是所属 class，每个返回点都要直接写 `return self;`，也不能遮蔽 `self`。编译器在普通模式下就会检查这个约定。该标注不引入新对象或额外的引用计数包装。
+
+```wang
+class Counter {
+    value: int32;
+    @ReturnsSelf
+    fn step() -> Counter { self.value += 1; return self; }
+}
+fn example() -> int32 {
+    let a = new Counter { value: 0 };
+    a.step().step();
+    let b = a.step();
+    return b.value;
+}
+```
+
+开启 `--ownership` 后，忽略结果仍可继续使用 `a`。把结果绑定给 `b` 会移动原本由 `a` 持有的对象。若接收者来自借用参数，结果沿用相同的借用和只读来源，不能返回或保存进容器。普通方法、同名方法和返回字段的表达式继续执行原检查。
 
 ### 可选只读写入检查
 

@@ -76,6 +76,9 @@ pub(super) fn origin(project: &CheckedProject, state: &State, expr: &Expr) -> Or
             else {
                 return Origin::default();
             };
+            if let Some(receiver) = super::returns_self::receiver(project, expr) {
+                return source(receiver);
+            }
             let CallTarget::BuiltinMethod { name, receiver } = call.target else {
                 return Origin::default();
             };
