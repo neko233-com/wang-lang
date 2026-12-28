@@ -110,6 +110,7 @@ pub(super) fn origin(project: &CheckedProject, state: &State, expr: &Expr) -> Or
 pub(super) fn mutated_base<'a>(project: &'a CheckedProject, expr: &'a Expr) -> Option<&'a Expr> {
     let call = Call::lower(expr, project.resolutions.get(expr.id as usize)?)?;
     match call.target {
+        CallTarget::Builtin("Net.TcpPoll") => call.arguments().first(),
         CallTarget::Simd(op) if op.memory().is_some_and(|window| window.writes) => {
             call.arguments().first()
         }

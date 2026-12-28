@@ -116,6 +116,91 @@ impl NetRegistry {
         Ok(self.insert(NetHandle::TcpStream(stream)))
     }
 
+    /// Bounded advisory readiness for caller-owned 16-byte records.
+    #[cfg(any(unix, windows))]
+    pub(crate) fn tcp_poll(&self, window: &mut [u8], timeout_ms: i32) -> i32 {
+        #[cfg(unix)]
+        use std::os::fd::AsRawFd;
+        #[cfg(windows)]
+        use std::os::windows::io::AsRawSocket;
+        #[cfg(unix)]
+        use libc::{pollfd as PollFd, POLLIN, POLLOUT, POLLERR, POLLHUP, POLLNVAL};
+        #[cfg(windows)]
+        use windows_sys::Win32::Networking::WinSock::{
+            WSAPOLLFD as PollFd, POLLRDNORM as POLLIN, POLLOUT, POLLERR, POLLHUP, POLLNVAL,
+        };
+        if window.len() % 16 != 0 || window.len() > 16 * 256 || !(0..=1000).contains(&timeout_ms) {
+            return -2;
+        }
+        #[cfg(unix)]
+        let blank = PollFd { fd: -1, events: 0, revents: 0 };
+        #[cfg(windows)]
+        let blank = PollFd { fd: usize::MAX, events: 0, revents: 0 };
+        let mut fds = [blank; 256];
+        let mut indices = [0usize; 256];
+        let mut used = 0usize;
+        let mut ready_count = 0i32;
+        for (i, record) in window.chunks_exact_mut(16).enumerate() {
+            let handle = i64::from_le_bytes(record[..8].try_into().unwrap());
+            let interests = u32::from_le_bytes(record[8..12].try_into().unwrap());
+            record[12..16].fill(0);
+            if handle == 0 || interests == 0 { continue; }
+            let raw = match self.handles.get(&handle) {
+                #[cfg(unix)]
+                Some(NetHandle::TcpStream(s)) => Some(s.as_raw_fd()),
+                #[cfg(unix)]
+                Some(NetHandle::TcpListener(s)) => Some(s.as_raw_fd()),
+                #[cfg(windows)]
+                Some(NetHandle::TcpStream(s)) => Some(s.as_raw_socket() as usize),
+                #[cfg(windows)]
+                Some(NetHandle::TcpListener(s)) => Some(s.as_raw_socket() as usize),
+                _ => None,
+            };
+            if let Some(fd) = raw.filter(|_| interests & !3 == 0) {
+                fds[used] = PollFd { fd, events: (if interests & 1 != 0 { POLLIN } else { 0 })
+                    | (if interests & 2 != 0 { POLLOUT } else { 0 }), revents: 0 };
+                indices[used] = i;
+                used += 1;
+            } else {
+                record[12] = 16;
+                ready_count += 1;
+            }
+        }
+        if used == 0 { return ready_count; }
+        let wait = if ready_count > 0 { 0 } else { timeout_ms };
+        #[cfg(unix)]
+        let status = {
+            let start = std::time::Instant::now();
+            loop {
+                let remaining = wait.saturating_sub(start.elapsed().as_millis().min(i32::MAX as u128) as i32).max(0);
+                // Registry is borrowed for the duration; descriptors cannot
+                // be removed/reused by another operation in this VM.
+                let result = unsafe { libc::poll(fds.as_mut_ptr(), used as libc::nfds_t, remaining) };
+                if result >= 0 || std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+                    break result;
+                }
+                if remaining == 0 { break 0; }
+            }
+        };
+        #[cfg(windows)]
+        let status = unsafe { windows_sys::Win32::Networking::WinSock::WSAPoll(fds.as_mut_ptr(), used as u32, wait) };
+        if status < 0 { return -2; }
+        if status == 0 { return ready_count; }
+        for (fd, i) in fds[..used].iter().zip(&indices[..used]) {
+            let event = fd.revents;
+            let ready = (if event & POLLIN != 0 { 1u32 } else { 0 })
+                | (if event & POLLOUT != 0 { 2 } else { 0 })
+                | (if event & POLLHUP != 0 { 4 } else { 0 })
+                | (if event & POLLERR != 0 { 8 } else { 0 })
+                | (if event & POLLNVAL != 0 { 16 } else { 0 });
+            window[i*16+12..i*16+16].copy_from_slice(&ready.to_le_bytes());
+            if ready != 0 { ready_count += 1; }
+        }
+        ready_count
+    }
+    #[cfg(not(any(unix, windows)))]
+    pub(crate) fn tcp_poll(&self, _window: &mut [u8], _timeout_ms: i32) -> i32 { -2 }
+
     pub fn tcp_connect(&mut self, addr: &str) -> Result<i64, String> {
         let stream = TcpStream::connect(addr).map_err(|e| format!("connect {}: {}", addr, e))?;
         let _ = stream.set_nodelay(true);

@@ -1,0 +1,190 @@
+@Test
+fn PollAcceptReadWriteAndEof() {
+    const listener = Net.TcpListen("127.0.0.1:0");
+    Net.TcpSetNonblocking(listener, true);
+    const table = Bytes.New(50);
+    table[0] = 101;
+    table[1] = 102;
+    {
+        var id = listener;
+        var i: int64 = 0;
+        while (i < 8) {
+            table[2 + i] = (id % 256) as int32;
+            id = id / 256;
+            i += 1;
+        }
+        table[2 + 8] = 1;
+        table[2 + 12] = 255;
+        table[2 + 13] = 255;
+        table[2 + 14] = 255;
+        table[2 + 15] = 255;
+    }
+    {
+        var id = 0;
+        var i: int64 = 0;
+        while (i < 8) {
+            table[18 + i] = (id % 256) as int32;
+            id = id / 256;
+            i += 1;
+        }
+        table[18 + 8] = 1;
+        table[18 + 12] = 255;
+        table[18 + 13] = 255;
+        table[18 + 14] = 255;
+        table[18 + 15] = 255;
+    }
+    {
+        var id = listener;
+        var i: int64 = 0;
+        while (i < 8) {
+            table[34 + i] = (id % 256) as int32;
+            id = id / 256;
+            i += 1;
+        }
+        table[34 + 8] = 0;
+        table[34 + 12] = 255;
+        table[34 + 13] = 255;
+        table[34 + 14] = 255;
+        table[34 + 15] = 255;
+    }
+    AssertEq(Net.TcpPoll(table, 2, 3, 5), 0);
+    AssertEq(table[14], 0);
+    AssertEq(table[15], 0);
+    AssertEq(table[30], 0);
+    AssertEq(table[46], 0);
+    AssertEq(table[0], 101);
+    AssertEq(table[1], 102);
+    const client = Net.TryTcpOpen(Net.LocalAddr(listener), 2000);
+    Assert(client > 0);
+    AssertEq(Net.TcpPoll(table, 2, 3, 500), 1);
+    AssertEq(table[14], 1);
+    const peer = Net.TcpAccept(listener);
+    Assert(peer > 0);
+    Net.TcpSetNonblocking(peer, true);
+    Net.TcpSetNonblocking(client, true);
+    {
+        var id = peer;
+        var i: int64 = 0;
+        while (i < 8) {
+            table[2 + i] = (id % 256) as int32;
+            id = id / 256;
+            i += 1;
+        }
+        table[2 + 8] = 1;
+        table[2 + 12] = 255;
+        table[2 + 13] = 255;
+        table[2 + 14] = 255;
+        table[2 + 15] = 255;
+    }
+    {
+        var id = client;
+        var i: int64 = 0;
+        while (i < 8) {
+            table[18 + i] = (id % 256) as int32;
+            id = id / 256;
+            i += 1;
+        }
+        table[18 + 8] = 2;
+        table[18 + 12] = 255;
+        table[18 + 13] = 255;
+        table[18 + 14] = 255;
+        table[18 + 15] = 255;
+    }
+    AssertEq(Net.TcpPoll(table, 2, 3, 100), 1);
+    AssertEq(table[14], 0);
+    AssertEq(table[30], 2);
+    const payload = Bytes.New(1);
+    payload[0] = 97;
+    AssertEq(Net.TryTcpSendWindow(client, payload, 0, 1), 1);
+    {
+        var id = client;
+        var i: int64 = 0;
+        while (i < 8) {
+            table[18 + i] = (id % 256) as int32;
+            id = id / 256;
+            i += 1;
+        }
+        table[18 + 8] = 0;
+        table[18 + 12] = 255;
+        table[18 + 13] = 255;
+        table[18 + 14] = 255;
+        table[18 + 15] = 255;
+    }
+    AssertEq(Net.TcpPoll(table, 2, 3, 500), 1);
+    AssertEq(table[14], 1);
+    payload[0] = 0;
+    AssertEq(Net.TryTcpRecvInto(peer, payload, 0, 1), 1);
+    AssertEq(payload[0], 97);
+    Net.Close(client);
+    AssertEq(Net.TcpPoll(table, 2, 3, 500), 1);
+    Assert(table[14] % 2 == 1 || table[14] / 4 % 2 == 1);
+    AssertEq(Net.TryTcpRecvInto(peer, payload, 0, 1), 0);
+    Net.Close(peer);
+    Net.Close(listener);
+}
+@Test
+fn PollRejectsBoundsAndReportsInvalidRecords() {
+    const table = Bytes.New(48);
+    const listener = Net.TcpListen("127.0.0.1:0");
+    const udp = Net.UdpBind("127.0.0.1:0");
+    {
+        var id = listener;
+        var i: int64 = 0;
+        while (i < 8) {
+            table[0 + i] = (id % 256) as int32;
+            id = id / 256;
+            i += 1;
+        }
+        table[0 + 8] = 1;
+        table[0 + 12] = 255;
+        table[0 + 13] = 255;
+        table[0 + 14] = 255;
+        table[0 + 15] = 255;
+    }
+    {
+        var id = udp;
+        var i: int64 = 0;
+        while (i < 8) {
+            table[16 + i] = (id % 256) as int32;
+            id = id / 256;
+            i += 1;
+        }
+        table[16 + 8] = 1;
+        table[16 + 12] = 255;
+        table[16 + 13] = 255;
+        table[16 + 14] = 255;
+        table[16 + 15] = 255;
+    }
+    {
+        var id = listener;
+        var i: int64 = 0;
+        while (i < 8) {
+            table[32 + i] = (id % 256) as int32;
+            id = id / 256;
+            i += 1;
+        }
+        table[32 + 8] = 4;
+        table[32 + 12] = 255;
+        table[32 + 13] = 255;
+        table[32 + 14] = 255;
+        table[32 + 15] = 255;
+    }
+    AssertEq(Net.TcpPoll(table, 0, 3, 1000), 2);
+    AssertEq(table[12], 0);
+    AssertEq(table[28], 16);
+    AssertEq(table[44], 16);
+    Net.Close(listener);
+    Net.Close(udp);
+    AssertEq(Net.TcpPoll(table, 0, 3, 0), 3);
+    AssertEq(table[12], 16);
+    AssertEq(Net.TcpPoll(table, -1, 1, 0), -2);
+    AssertEq(Net.TcpPoll(table, 1, 3, 0), -2);
+    AssertEq(Net.TcpPoll(table, 0, 257, 0), -2);
+    AssertEq(Net.TcpPoll(table, 0, -1, 0), -2);
+    AssertEq(Net.TcpPoll(table, 0, 1, 1001), -2);
+    AssertEq(Net.TcpPoll(table, 48, 0, 0), 0);
+}
+fn main() {
+    PollAcceptReadWriteAndEof();
+    PollRejectsBoundsAndReportsInvalidRecords();
+}

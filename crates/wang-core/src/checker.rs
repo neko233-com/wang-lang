@@ -7325,6 +7325,9 @@ impl Checker {
             "Net.TcpListen" | "Net.TcpConnect" | "Net.UdpBind" => {
                 simple(self, args, &[Type::Str], Type::Int(IntTy::I64))
             }
+            "Net.TcpPoll" => simple(
+                self, args, &[Type::Bytes, Type::Int(IntTy::I64), Type::Int(IntTy::I32), Type::Int(IntTy::I32)],
+                Type::Int(IntTy::I32)),
             "Net.TryTcpOpen" => simple(
                 self, args, &[Type::Str, Type::Int(IntTy::I32)], Type::Int(IntTy::I64)),
             "Net.TryTcpRecvInto" | "Net.TryTcpSendWindow" => simple(

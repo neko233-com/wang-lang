@@ -56,6 +56,42 @@ static void wang_view_require_fresh(const TWangStr *v) {
 }
 #if defined(_WIN32)
 int64_t wang_win_recv_into(int64_t op, int64_t a, int64_t b, int64_t c, int64_t d) {
+    if (op == 19) {
+        TWangStr *buf = (TWangStr *)(intptr_t)a;
+        if (!buf || (buf->owner && buf->owner != buf) || b < 0 || c < 0 || c > 256 || d < 0 || d > 1000 ||
+            (t_u64)b > buf->len || (t_u64)c * 16 > buf->len - (t_u64)b) return -2;
+        RpcPollFd fds[256];
+        unsigned short indices[256];
+        unsigned used = 0;
+        int ready_count = 0;
+        char *base = buf->data + b;
+        for (int i = 0; i < c; ++i) {
+            char *record = base + i*16;
+            int64_t handle = (int64_t)rpc_load(record, 8);
+            unsigned interests = (unsigned)rpc_load(record+8, 4);
+            rpc_store(record+12, 0, 4);
+            if (!handle || !interests) continue;
+            enum TNetKind kind = TN_ANY;
+            t_u64 sock = t_net_lookup_mode(handle, TN_ANY, &kind, 0, NULL);
+            if (!sock || (kind != TN_LISTENER && kind != TN_STREAM) || (interests & ~3U)) {
+                rpc_store(record+12, 16, 4); ++ready_count; continue;
+            }
+            fds[used] = (RpcPollFd){sock, (short)((interests & 1 ? 0x0100 : 0) | (interests & 2 ? 0x0010 : 0)), 0};
+            indices[used++] = (unsigned short)i;
+        }
+        if (!used) return ready_count;
+        int status = WSAPoll(fds, used, ready_count ? 0 : (int)d);
+        if (status < 0) return -2;
+        if (!status) return ready_count;
+        for (unsigned i = 0; i < used; ++i) {
+            short event = fds[i].revents;
+            unsigned ready = (event & 0x0100 ? 1 : 0) | (event & 0x0010 ? 2 : 0) |
+                (event & 0x0002 ? 4 : 0) | (event & 0x0001 ? 8 : 0) | (event & 0x0004 ? 16 : 0);
+            rpc_store(base+indices[i]*16+12, ready, 4);
+            if (ready) ++ready_count;
+        }
+        return ready_count;
+    }
     if (op == 17 || op == 18) {
         TWangStr *buf = (TWangStr *)(intptr_t)b;
         if (!buf || (buf->owner && buf->owner != buf) || c < 0 || d < 0 || d > 2147483647 ||

@@ -325,6 +325,57 @@ static ssize_t pn_read(int64_t id, int udp, char *dst, size_t size, int allow_wo
 }
 
 slot_t wang_posix_recv_into(int64_t op, slot_t id, slot_t bytes, slot_t offset, slot_t length) {
+    if (op == 19) {
+        TWangStr *buf = (TWangStr *)(intptr_t)id;
+        if (!buf || (buf->owner && buf->owner != buf) || bytes < 0 || offset < 0 || offset > 256 ||
+            length < 0 || length > 1000 || (uint64_t)bytes > buf->len ||
+            (uint64_t)offset * 16 > buf->len - (uint64_t)bytes) return -2;
+        struct pollfd fds[256];
+        unsigned short indices[256];
+        unsigned used = 0;
+        int ready_count = 0;
+        char *base = buf->data + bytes;
+        for (int i = 0; i < offset; ++i) {
+            char *record = base + i*16;
+            int64_t handle = (int64_t)rpc_load(record, 8);
+            unsigned interests = (unsigned)rpc_load(record+8, 4);
+            rpc_store(record+12, 0, 4);
+            if (!handle || !interests) continue;
+            enum PxSocketKind kind = PX_ANY;
+            int fd = (interests & ~3U) ? -1 : pn_borrow(handle, PX_ANY, &kind, 0);
+            if (fd < 0 || (kind != PX_LISTENER && kind != PX_STREAM)) {
+                if (fd >= 0) close(fd);
+                rpc_store(record+12, 16, 4); ++ready_count; continue;
+            }
+            fds[used] = (struct pollfd){fd, (short)((interests & 1 ? POLLIN : 0) | (interests & 2 ? POLLOUT : 0)), 0};
+            indices[used++] = (unsigned short)i;
+        }
+        if (!used) return ready_count;
+        int wait = ready_count ? 0 : (int)length;
+        int64_t start = pn_monotonic_ms();
+        int status = -1;
+        if (start >= 0) {
+            int remaining = wait;
+            do {
+                status = poll(fds, used, remaining);
+                if (status >= 0 || errno != EINTR) break;
+                if (!remaining) { status = 0; break; }
+                int64_t now = pn_monotonic_ms();
+                if (now < 0) break;
+                remaining = now - start >= wait ? 0 : wait - (int)(now - start);
+            } while (1);
+        }
+        for (unsigned i = 0; i < used; ++i) {
+            close(fds[i].fd);
+            if (status <= 0) continue;
+            short event = fds[i].revents;
+            unsigned ready = (event & POLLIN ? 1 : 0) | (event & POLLOUT ? 2 : 0) |
+                (event & POLLHUP ? 4 : 0) | (event & POLLERR ? 8 : 0) | (event & POLLNVAL ? 16 : 0);
+            rpc_store(base+indices[i]*16+12, ready, 4);
+            if (ready) ++ready_count;
+        }
+        return status < 0 ? -2 : ready_count;
+    }
     if (op == 17 || op == 18) {
         TWangStr *buf = (TWangStr *)(intptr_t)bytes;
         if (!buf || (buf->owner && buf->owner != buf) || offset < 0 || length < 0 || length > 2147483647 ||

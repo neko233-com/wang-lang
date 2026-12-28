@@ -18,6 +18,16 @@
 
 Focused verification / 定向验证: macOS arm64 source VM and native 3/3 each, strict single-owner check clean; static Linux x64 executable runs the same fixture's three assertions in cached local Kiri. Windows x64 PE cross-link only, execution unverified. [NetRecoverableWindow.test.wang](../tests/NetRecoverableWindow.test.wang).
 
+## Bounded TCP readiness / 有界 TCP 就绪检测
+
+`Net.TcpPoll(window: bytes, offset: int64, count: int32, timeoutMs: int32) -> int32` waits on at most 256 caller-owned records (0–1000 ms). Each 16-byte little-endian record holds handle:i64 at byte 0, interests:u32 at byte 8, and ready:u32 at byte 12. Input READ/ACCEPT = 1 and WRITE = 2; output additionally HUP = 4, ERROR = 8 and INVALID = 16. Bits may combine. Handle 0 or interest 0 disables a record. Unknown interests, non-TCP or stale handles are INVALID records; they make the remaining valid poll nonblocking. Ready fields are overwritten on valid batches; disabled records are cleared. Returns the number of records with nonzero ready bits, 0 on timeout or empty/disabled batch, -2 for invalid window/count/timeout or OS polling failure. Duplicate records are independently checked. For an input validation failure the window remains untouched; on OS failure do not consume ready bits.
+
+Readiness is advisory: the subsequent nonblocking try operation may still report would-block. EOF is established by a receive count of 0 on a nonempty window, not a particular HUP bit. Only subscribe to WRITE when a send is pending. Serialize handle use and closure; use a dedicated event loop with a bounded deadline. Native polling uses stack tables, no per-call heap allocation, and the POSIX registry duplicates and closes each active descriptor for safe lifetime. This is O(n) poll plus descriptor borrow overhead, not a persistent epoll/kqueue/IOCP reactor or general coroutine scheduler. The source VM holds its registry borrow throughout polling. Reuse a concrete owned byte buffer rather than mutating a read-only borrowed parameter.
+
+每条记录固定 16 字节，小端：0 处句柄 i64、8 处兴趣 u32、12 处结果 u32。READ/ACCEPT=1，WRITE=2，输出额外 HUP=4、ERROR=8、INVALID=16，可组合。最多 256 条，等待 0–1000 毫秒，句柄或兴趣为 0 则禁用。无效或非 TCP 句柄、未知兴趣输出 INVALID，其余有效记录立即轮询。返回就绪记录数、超时/空批次 0 或非法参数/系统失败 -2。结果每次覆盖，禁用项清零。相同句柄的不同记录分别检查。就绪仅为提示，实际非阻塞 I/O 仍可能暂不可用；EOF 必须由非空读返回 0 判定。仅有待写数据时订阅 WRITE。原生栈表无每次堆分配，POSIX 每次借用并关闭重复文件描述符，尚非持久事件反应器或者 M:N 协程调度器。需按句柄串行使用并关闭，复用独立拥有的 bytes 缓冲及有界截止时间。
+
+Focused verification / 定向验证: macOS arm64 VM/native 2/2 each; strict single-owner check clean, static Linux x64 fixture executed with local Kiri; Windows x64 PE cross-link only. [NetTcpPoll.test.wang](../tests/NetTcpPoll.test.wang).
+
 ## 文件异步操作
 
 受信任的 `wang run --service` 提供 `Sys.Aio`。传入 JSON 对象，`op` 可取 `read`、`stat` 或 `write`。立即返回含随机 job 的票据，调用方可继续处理其他请求。提交被拒绝时返回 null。

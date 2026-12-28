@@ -4627,7 +4627,7 @@ impl<'a> AotCompiler<'a> {
         }
         // Routing socket windows through bytes_op would retain the socket
         // runtime even in a program that only indexes a byte array.
-        let entry = if matches!(op, 10 | 11 | 17 | 18) {
+        let entry = if matches!(op, 10 | 11 | 17 | 18 | 19) {
             let name = if self.module.isa().triple().operating_system == OperatingSystem::Windows {
                 "wang_win_recv_into"
             } else {
@@ -7313,7 +7313,7 @@ fn map_method(
             "Bytes.New" => Some(0), "Bytes.FromString" => Some(7),
             "Crypto.HexDecodeBytes" => Some(8),
             "Net.TcpRecvInto" => Some(10), "Net.UdpRecvInto" => Some(11),
-            "Net.TryTcpRecvInto" => Some(17), "Net.TryTcpSendWindow" => Some(18),
+            "Net.TryTcpRecvInto" => Some(17), "Net.TryTcpSendWindow" => Some(18), "Net.TcpPoll" => Some(19),
             _ => None,
         };
         if let Some(op) = byte_op {

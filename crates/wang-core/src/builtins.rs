@@ -3466,7 +3466,7 @@ pub fn call_builtin<H: Host>(
         | "Net.TcpSendHex" | "Net.TcpRecv" | "Net.TcpRecvHex" | "Net.UdpBind"
         | "Net.UdpSend" | "Net.UdpRecv" | "Net.Close" | "Net.SetTimeout" | "Net.LocalAddr"
         | "Net.PeerAddr" | "Net.TcpSendBytes" | "Net.TcpRecvInto" | "Net.UdpSendBytes"
-        | "Net.UdpRecvInto" | "Net.TcpSetNonblocking" | "Net.TryTcpOpen" | "Net.TryTcpRecvInto" | "Net.TryTcpSendWindow" => net_call(vm, name, &args, module, span),
+        | "Net.UdpRecvInto" | "Net.TcpSetNonblocking" | "Net.TryTcpOpen" | "Net.TryTcpRecvInto" | "Net.TryTcpSendWindow" | "Net.TcpPoll" => net_call(vm, name, &args, module, span),
         "WebsocketConnect" | "WebsocketListen" | "WebsocketAccept" | "WebsocketSend" | "WebsocketRecv" | "WebsocketDisconnect" => {
             net_call(vm, name, &args, module, span)
         }
@@ -8092,6 +8092,18 @@ pub(crate) fn net_call_registry(
         "Net.TcpConnect" => {
             let addr = as_str(&arg(args, 0, module, span)?, module, span)?;
             Ok(Value::Int(net.tcp_connect(&addr).map_err(map_err)?))
+        }
+        "Net.TcpPoll" => {
+            let Value::Bytes(owner) = arg(args, 0, module, span)? else { return Ok(Value::Int(-2)); };
+            let offset = as_i64(&arg(args, 1, module, span)?, module, span)?;
+            let count = as_i64(&arg(args, 2, module, span)?, module, span)?;
+            let timeout = as_i64(&arg(args, 3, module, span)?, module, span)?;
+            let Ok(start) = usize::try_from(offset) else { return Ok(Value::Int(-2)); };
+            if !(0..=256).contains(&count) || !(0..=1000).contains(&timeout) { return Ok(Value::Int(-2)); }
+            let Some(end) = start.checked_add(count as usize * 16) else { return Ok(Value::Int(-2)); };
+            let Ok(mut data) = owner.try_borrow_mut() else { return Ok(Value::Int(-2)); };
+            let Some(window) = data.get_mut(start..end) else { return Ok(Value::Int(-2)); };
+            Ok(Value::Int(i64::from(net.tcp_poll(window, timeout as i32))))
         }
         "Net.TryTcpOpen" => {
             let addr = as_str(&arg(args, 0, module, span)?, module, span)?;
