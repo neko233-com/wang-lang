@@ -7800,6 +7800,8 @@ impl Checker {
                 for arg in args { self.check_expr(arg, None); }
                 if name == "Runtime.Version" { Type::Str } else { Type::Json }
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            name if crate::service::known(name) => simple(self, args, &[Type::Json], Type::Json),
             name if name.starts_with("Sys.") => {
                 for arg in args {
                     self.check_expr(arg, None);

@@ -35,6 +35,8 @@ pub mod project_shards;
 pub mod record;
 pub mod reflection;
 pub mod scheduler;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod service;
 // Private Windows owned-handle completion experiment; no Wang API.
 #[cfg(all(test, target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
 mod local_io;

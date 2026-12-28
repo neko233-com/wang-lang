@@ -105,6 +105,9 @@ enum Command {
     },
     /// Run a Wang program with the interpreter.
     Run {
+        /// Allow a trusted source program process-level file, process, database and HTTP access.
+        #[arg(long, conflicts_with_all = ["watch", "profile", "workspace_member"])]
+        service: bool,
         /// File or package directory; with --workspace-member, the explicit workspace root.
         #[arg(default_value = ".")]
         path: PathBuf,
@@ -709,7 +712,14 @@ fn main() {
     let result = match cli.command {
         Command::Script(options) => exit(script::run(options)),
         Command::HotSession { trusted_stdio } => exit(hot_session::run(trusted_stdio)),
-        Command::Run { path, workspace_member, watch, watch_batch, args, profile, error_format } => {
+        Command::Run { path, workspace_member, watch, watch_batch, args, profile, error_format, service } => {
+            if service {
+                if is_archive_run(&path, workspace_member.as_deref()) {
+                    eprintln!("--service requires trusted Wang source");
+                    exit(1);
+                }
+                wang_core::service::enable_for_process();
+            }
             // WBC is already lowered. Reject source-only modes before any
             // archive reader, watcher or JSON runner can dispatch its main.
             if (cli.strip_editor || cli.editor_entry) && is_archive_run(&path, workspace_member.as_deref()) {

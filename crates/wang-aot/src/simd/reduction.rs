@@ -77,6 +77,21 @@ mod tests {
         *value
     }
 
+    // This inspects pre-optimization CLIF. The SIMD builtin promotes its final
+    // lane once, then expr() applies round_scalar for the float32 result.
+    fn assert_f32_return(body: &Function, tail: &[Inst], reduced: Value) {
+        let [promote, demote, widen, ret] = tail else {
+            panic!("expected SIMD promotion, scalar normalization and return: {}", body.display());
+        };
+        let carrier = result(body, *promote, Opcode::Fpromote, &[reduced], types::F64);
+        let rounded = result(body, *demote, Opcode::Fdemote, &[carrier], types::F32);
+        let returned = result(body, *widen, Opcode::Fpromote, &[rounded], types::F64);
+        assert_eq!(body.dfg.insts[*ret].opcode(), Opcode::Return);
+        assert_eq!(body.dfg.inst_args(*ret), [returned]);
+        assert!(body.layout.blocks().flat_map(|b| body.layout.block_insts(b))
+            .all(|inst| inst == *demote || body.dfg.insts[inst].opcode() != Opcode::Fdemote));
+    }
+
     #[test]
     fn sum_wide_int32_sign_extends_then_reduces_with_baseline_sse2() {
         let build = crate::tests::in_memory_build(
@@ -213,14 +228,14 @@ fn main() { Io.Println(reduce(Simd.Float32x4(1.0, 2.0, 3.0, 4.0))); }
         assert!(dom.is_reachable(entry));
         assert!(!dom.is_reachable(abort) && flow.pred_iter(abort).next().is_none());
         let normal: Vec<_> = body.layout.block_insts(entry).collect();
-        let [e0, e1, e2, e3, pair, triple, total, promote, ret] = normal.as_slice() else {
-            panic!("four extracts, three scalar fadds, one boundary promote and one return: {normal:?}");
+        let [e0, e1, e2, e3, pair, triple, total, tail @ ..] = normal.as_slice() else {
+            panic!("expected four extracts and three scalar fadds: {normal:?}");
         };
         let param = body.dfg.block_params(entry);
         let extract = |inst: &Inst, index: u8| -> Value {
             assert_eq!(body.dfg.insts[*inst].opcode(), Opcode::Extractlane);
             assert_eq!(body.dfg.inst_args(*inst), param);
-            assert!(matches!(body.dfg.insts[*inst], InstructionData::BinaryImm8 { imm, .. } if *imm == index));
+            assert!(matches!(body.dfg.insts[*inst], InstructionData::BinaryImm8 { imm, .. } if imm == index));
             let [lane] = body.dfg.inst_results(*inst) else { panic!("one extracted lane"); };
             assert_eq!(body.dfg.value_type(*lane), types::F32);
             *lane
@@ -239,12 +254,7 @@ fn main() { Io.Println(reduce(Simd.Float32x4(1.0, 2.0, 3.0, 4.0))); }
         let p = fadd(pair, &[l0, l1]);
         let t = fadd(triple, &[p, l2]);
         let sum = fadd(total, &[t, l3]);
-        assert_eq!(body.dfg.insts[*promote].opcode(), Opcode::Fpromote);
-        assert_eq!(body.dfg.inst_args(*promote), [sum]);
-        let [promoted] = body.dfg.inst_results(*promote) else { panic!("one promoted sum"); };
-        assert_eq!(body.dfg.value_type(*promoted), types::F64);
-        assert_eq!(body.dfg.insts[*ret].opcode(), Opcode::Return);
-        assert_eq!(body.dfg.inst_args(*ret), [*promoted]);
+        assert_f32_return(&body, tail, sum);
 
         for forbidden in [
             Opcode::Call,
@@ -252,7 +262,6 @@ fn main() { Io.Println(reduce(Simd.Float32x4(1.0, 2.0, 3.0, 4.0))); }
             Opcode::Load,
             Opcode::Store,
             Opcode::Insertlane,
-            Opcode::Fdemote,
         ] {
             assert!(
                 !body.layout.blocks().flat_map(|b| body.layout.block_insts(b))
@@ -295,14 +304,14 @@ fn main() {{ Io.Println(reduce(Simd.Float32x4(1.0, 2.0, 3.0, 4.0))); }}
             assert!(dom.is_reachable(entry));
             assert!(!dom.is_reachable(abort) && flow.pred_iter(abort).next().is_none());
             let normal: Vec<_> = body.layout.block_insts(entry).collect();
-            let [e0, e1, e2, e3, first, second, third, promote, ret] = normal.as_slice() else {
-                panic!("four extracts, three scalar extremes, one boundary promote and one return: {normal:?}");
+            let [e0, e1, e2, e3, first, second, third, tail @ ..] = normal.as_slice() else {
+                panic!("expected four extracts and three scalar extremes: {normal:?}");
             };
             let param = body.dfg.block_params(entry);
             let extract = |inst: &Inst, index: u8| -> Value {
                 assert_eq!(body.dfg.insts[*inst].opcode(), Opcode::Extractlane);
                 assert_eq!(body.dfg.inst_args(*inst), param);
-                assert!(matches!(body.dfg.insts[*inst], InstructionData::BinaryImm8 { imm, .. } if *imm == index));
+                assert!(matches!(body.dfg.insts[*inst], InstructionData::BinaryImm8 { imm, .. } if imm == index));
                 let [lane] = body.dfg.inst_results(*inst) else { panic!("one extracted lane"); };
                 assert_eq!(body.dfg.value_type(*lane), types::F32);
                 *lane
@@ -326,12 +335,7 @@ fn main() {{ Io.Println(reduce(Simd.Float32x4(1.0, 2.0, 3.0, 4.0))); }}
             let a = extreme(first, &[l0, l1]);
             let b = extreme(second, &[a, l2]);
             let c = extreme(third, &[b, l3]);
-            assert_eq!(body.dfg.insts[*promote].opcode(), Opcode::Fpromote);
-            assert_eq!(body.dfg.inst_args(*promote), [c]);
-            let [promoted] = body.dfg.inst_results(*promote) else { panic!("one promoted extreme"); };
-            assert_eq!(body.dfg.value_type(*promoted), types::F64);
-            assert_eq!(body.dfg.insts[*ret].opcode(), Opcode::Return);
-            assert_eq!(body.dfg.inst_args(*ret), [*promoted]);
+            assert_f32_return(&body, tail, c);
 
             for forbidden in [
                 Opcode::Call,
@@ -339,7 +343,6 @@ fn main() {{ Io.Println(reduce(Simd.Float32x4(1.0, 2.0, 3.0, 4.0))); }}
                 Opcode::Load,
                 Opcode::Store,
                 Opcode::Insertlane,
-                Opcode::Fdemote,
             ] {
                 assert!(
                     !body.layout.blocks().flat_map(|b| body.layout.block_insts(b))

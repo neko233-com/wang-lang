@@ -3373,6 +3373,14 @@ pub fn call_builtin<H: Host>(
             }
         }
         "Sys.Exec" => sys_exec(&args, module, span),
+        #[cfg(not(target_arch = "wasm32"))]
+        op if crate::service::known(op) => {
+            let input = as_json(&arg(&args, 0, module, span)?, module, span)?;
+            let value = crate::service::invoke(op, &input.borrow()).ok_or_else(||
+                err(module, span, "trusted service primitive requires wang run --service")
+                    .with_code("E_MODULE_DENIED"))?;
+            Ok(Value::json(value))
+        }
         name if name.starts_with("Sys.Sync") => {
             #[cfg(not(target_arch = "wasm32"))]
             {

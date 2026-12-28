@@ -4,6 +4,10 @@
 
 机器读取请使用 `wang changelog --json`（`wang-changelog/1`）。破坏性变化会明确标注迁移方式；未完成的计划项不会写成已发布能力。
 
+## [Unreleased]
+
+- 增加源码解释器可信服务模式 wang run --service，支持二进制 HTTP 流、文件监听、SQLite 参数查询和有界进程调用。接口与权限见 [service](docs/service.md)。未启用时默认拒绝。
+
 ## [1.0.7] - 2026-12-27
 
 ### Release

@@ -1,0 +1,20 @@
+// Run with the explicit trusted service capability.
+fn main() {
+    Assert(Sys.HttpListen(Json.FromString("127.0.0.1:0")).AsI64() > 0);
+    AssertEq(Json.Type(Sys.HttpAccept(Json.FromI64(5))), "null");
+    AssertEq(Json.Type(Sys.HttpReply(Json.Object())), "null");
+    AssertEq(Json.Type(Sys.ServiceParse(Json.FromString("broken"))), "null");
+    let value = Json.FromString("雪原");
+    let put = Json.Object();
+    Json.Set(put,"key",Json.FromString("fixture"));
+    Json.Set(put,"value",value);
+    Assert(Json.AsBool(Sys.ServiceSet(put)));
+    AssertEq(Json.AsString(Sys.ServiceGet(Json.FromString("fixture"))),"雪原");
+    Assert(Json.AsBool(Sys.SqlOpen(Json.FromString(":memory:"))));
+    let query = Json.Parse(r#"{"sql":"SELECT ? AS label","args":["17"]}"#);
+    let rows = Sys.SqlQuery(query);
+    AssertEq(Json.AsString(Json.Get(rows,"[0].label")),"17");
+    Json.Set(query,"sql",Json.FromString("not sql"));
+    AssertEq(Json.Type(Sys.SqlQuery(query)),"null");
+    Io.Println("service primitives ok");
+}

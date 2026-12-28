@@ -1041,7 +1041,7 @@ mod tests {
         let (bytes, _, _) = compiler.compile().unwrap();
         let object = object::File::parse(bytes.as_slice()).unwrap();
         assert_eq!(object.architecture(), Architecture::X86_64);
-        for (name, _, _) in cases {
+        for (name, _, _, _) in cases {
             let label = symbol_for(&format!("m{}::{name}", build.program.entry));
             assert!(object.symbols().any(|s| s.is_definition() && s.name().ok() == Some(label.as_str())));
         }

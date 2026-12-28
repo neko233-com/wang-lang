@@ -427,6 +427,8 @@ fn publishes_atomic_state(name: &str) -> bool {
 // Even read-like Sys file/OS calls enter the shared lazy registry. The five
 // raw Fs observations do not publish a handle or mutate persistent VM state.
 fn requires_io_commit(name: &str) -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    if crate::service::known(name) { return true; }
     match name {
         "Fs.ReadToString" | "Fs.Exists" | "Fs.ListDir" | "Fs.Cwd" | "Fs.Canonicalize" => false,
         // The checked VM's flush is a no-op; level only reads the current policy.

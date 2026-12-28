@@ -10,6 +10,12 @@
 - 发布版本号只允许补丁小版本（`1.0.x`）自动推进；中版本与大版本必须用户事先确认。标签必须与 `Cargo.toml` 版本、`CHANGELOG.md` 当前节、Release 资产一致。
 - 历史边界：`v0.1.0..v1.0.0` 的 3723 个提交与 456 份 OpenSpec 验证/验证记录作为 1.0 基座归档在 Git 与 [EVIDENCE.md](../EVIDENCE.md) / `openspec/changes/*`；从 `1.0.0` 起的每次发布和每个可观察改动逐项登记在本文件。所有提交的权威完整列表始终是 `git log`（可用 `git log --reverse v1.0.0..` 导出）。
 
+## 2026-12-28 · 可信服务原语（主线候选，未发布）
+
+- Windows x64 源码 VM 新增显式 `wang run --service`，普通运行拒绝服务权限。HTTP、SQLite、目录通知和带超时的进程调用见 [服务契约](service.md)。不向 AOT、WBC、Wasm 暴露此能力。
+- 定向验收：`cargo check --workspace --all-targets --locked -j 2` 通过。CLI 权限门禁 1/1、HTTP 原语 3/3、wang-http 真实回环 9/9。夹具见 tests/ServiceRuntime.wang 和 crates/wang-cli/tests/service_mode.rs。Linux 和 macOS 尚未验收新增服务原语。
+- 修复既有 AOT 测试中元数据元组位置、SIMD lane 立即数绑定及浮点归一化尾部指令检查，定向测试 4/4。未执行发布门禁或创建语言发布标签。
+
 ## 2. 发布台账
 
 | 版本 | 日期 | 标签 | 状态 | 说明 / 证据 |

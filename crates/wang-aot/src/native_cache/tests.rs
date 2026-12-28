@@ -741,7 +741,7 @@ fn main() { Io.Println(value.Dep(3) + tools.Independent(4)); }
     let whole_before = key(&store, &before, &compiler);
     let leaves = leaf_key(&store, &before, &compiler);
     let mut cold = fragments::Bank::open(&store, leaves);
-    let (before_object, _, metadata) = compiler.compile_with_leaf_cache(Some(&mut cold)).unwrap();
+    let (before_object, metadata, _) = compiler.compile_with_leaf_cache(Some(&mut cold)).unwrap();
     assert_eq!((cold.compiled, cold.reused), (2, 0));
     let obj = fixture.0.join("relink.obj");
     let exe = fixture.0.join("relink.exe");

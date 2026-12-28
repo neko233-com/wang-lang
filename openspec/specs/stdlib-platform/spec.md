@@ -145,3 +145,20 @@ For valid encodings, `Crypto.HexDecode` and `Crypto.Base64Decode` MUST decode th
 #### Scenario: Empty or valid text
 - **WHEN** decoding empty text or an encoding of EF BB BF 00
 - **THEN** the respective results are the empty string and U+FEFF followed by U+0000, not a missing value or a trimmed string
+
+## Requirement: trusted service mode
+
+The source interpreter SHALL require an explicit standalone `run --service` grant before a trusted program may use service primitives. Calls accept one JSON argument. Failed I/O returns null, and lack of the grant MUST be denied before any service side effect. No Wang FFI or custom host ABI is required.
+
+### Scenario: file and transport ownership
+
+- GIVEN a trusted service using the HTTP runtime
+- WHEN it reads multipart form data and replies with a file
+- THEN it owns completed staged files and must send one response for each request ID
+- AND an invalid response, an ambiguous request or an incomplete part cannot be treated as a successful upload.
+
+### Scenario: isolated service access
+
+- GIVEN a source program calling Sys.HttpListen or Sys.SqlOpen
+- WHEN the CLI is invoked without the service grant
+- THEN execution fails before binding or opening the database.
