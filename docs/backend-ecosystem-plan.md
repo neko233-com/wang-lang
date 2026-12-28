@@ -232,6 +232,42 @@ Serial TE rejected 400 and subsequent Content-Length recovered. This is
 limited bare chunked relay, not chunk extensions/trailers, HEAD TE support,
 HTTP/2, TLS or full throughput regression.
 
+Final subsequent proxy main
+[ea059466b09b1fcc24e382f1897141109ea381a2](https://github.com/neko233-com/proxysss-wang/commit/ea059466b09b1fcc24e382f1897141109ea381a2)
+adds deterministic Wang-native bilingual generated API HTML, 21 rows and 23
+anchors, SHA-256 20209b9102f95cc6c33b201a4094abb66e35ceeb1a9c095b12341d4a48ea4c92.
+Only generated HTML is marked Linguist-generated. Docs-only follow-up,
+not a new runtime or performance receipt.
+
+### Wave 4 follow-up · Static TLS bridge feasibility (isolated proof)
+
+Exact Wang main
+[693fcbb9c7cde5e1feebdb4ca2c8907b037f038b](https://github.com/neko233-com/wang-mig/commit/693fcbb9c7cde5e1feebdb4ca2c8907b037f038b)
+adds [crates/wang-tls-runtime](https://github.com/neko233-com/wang-mig/tree/693fcbb9c7cde5e1feebdb4ca2c8907b037f038b/crates/wang-tls-runtime),
+a source-only separate nested Rust workspace, not a default manifest/lock
+member, Wang builtin/native AOT entrypoint or production TLS stack. All 25
+registry dependencies are exact-pinned and locked/offline from cache, not
+new root dependencies; Rustls 0.23.46, ring 0.17.14 and rustls-webpki 0.103.15.
+The standalone trusted C proof drives a static Rust TLS state machine with
+checked 16 KiB windows, 8 configs/16 session registry cap, no socket calls,
+and explicit ciphertext/plaintext transfer. Raw pointer caller contract
+does not establish safety of a future general Wang FFI boundary.
+
+Actual Linux amd64 Kiri static ELF, network disabled, 128 MiB/1 CPU:
+TLS 1.3 DNS and IP SAN verification, ALPN HTTP/1.1, wrong hostname/private
+unknown CA and premature EOF rejected; authenticated close-notify; 32 KiB
+each direction over 97-byte ciphertext fragments; stale IDs rejected and
+registry live count returned to zero. With 64 KiB outgoing buffer limit,
+65,390 plaintext bytes accepted then -1/no progress, exact bytes drained.
+This is a specific backpressure observation, not a bound on every TLS
+internal allocation. Earlier stripped standalone ELF ~1.6 MiB, SHA-256
+8c7a29972287d47e82976c65d1f6d7eda02a65a678eebfbc1fb06b76a2867bc8.
+Offline reproducer rerun 9.82 s, same six checks passed; ~96 MiB temporary
+target cleaned, no private fixture keys, binaries or cache tracked.
+Dependency/license inventory is recorded; final distribution/SBOM review
+is still a separate gate. No actual Wang-native TLS ingress/egress, H2/H3,
+Win/Mac bridge link execution or performance result is implied.
+
 OpenSpine is a distinct local project with its own plan. It is not a backend
 library catalog entry and is not published pending owner visibility approval.
 Original rigid 2D animation/mesh/IK work does not establish external Spine
@@ -348,11 +384,17 @@ product need and secure transport contract exist.
   Current source audit: VM/--service uses reqwest/rustls HTTP/1 and HTTP/2,
   quinn/HTTP/3 host path; Sys.Http2Listen TLS 1.3 ALPN and HTTP/3 fixture are
   host/service evidence, not native AOT, and stdlib docs reject AOT HTTPS.
-  Candidate only: opt-in static Rust C bridge around existing pinned
-  rustls 0.23.46 / ring 0.17.14 / webpki 0.103.15, with reviewed licenses/SBOM,
-  certificate and SNI verification, bounded plaintext/ciphertext windows,
-  static musl Kiri first and Windows COFF link/run as separate receipts.
-  No homemade cryptography or implementation/interop claim from this audit.
+- [x] Isolated opt-in static Rustls C-ABI feasibility probe: 693fcbb9,
+  actual Kiri static proof and offline rerun above. Not integrated into
+  Wang native AOT or the default build.
+- [ ] Implement the checked Wang-native context/session interface and
+  concrete byte windows, C-ABI import/archive selection and native AOT
+  link, then real TLS ingress/egress over nonblocking socket readiness with
+  cancellation/deadlines and bounded backpressure. Verify certificate
+  trust/SNI/ALPN, credential lifecycle, checked ownership and teardown,
+  license/SBOM review; Windows COFF and Mac native link/run separate.
+  HTTP/2 and HTTP/3 interoperability use established protocol stacks only.
+  No homemade cryptography or production claim from the feasibility probe.
 - [ ] Establish CSPRNG and secure credential/secret retrieval/redaction;
   never derive salts, session tokens or keys from replay/UUID helpers unless
   explicitly audited cryptographic randomness is guaranteed. Use established
@@ -556,7 +598,8 @@ async connect, structured cancellation and deadline tokens: actual parked
 readiness/timer suspension, bounded M:N scheduling, DNS, cancellation
 lifecycle and transport scalability. Extend strict bare chunked acceptance
 only where justified; qualify sustained mixed keep-alive/streaming/pool/rate
-workloads, TLS and newer protocols with real workload evidence. Extend
+workloads; integrate the isolated static TLS bridge as checked Wang-native
+AOT ABI/link and nonblocking ingress/egress before newer protocols. Extend
 server-game-any Web/game P0 with authenticated routing,
 observability, connected typed DB transactions, Redis-fenced state and
 message dedup. Complete high-value validation/pool/telemetry gaps in parallel;
