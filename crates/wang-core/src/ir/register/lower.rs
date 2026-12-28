@@ -5312,12 +5312,13 @@ impl Lower<'_> {
                         | "Task.LaunchScoped"
                         | "Task.LaunchFallible"
                         | "Task.LaunchWith"
+                        | "Task.LaunchScopedWith"
                         | "Task.LaunchResumable"
                 ) {
                     if kind != Kind::Ref {
                         return None;
                     }
-                    let (token_reg, worker_expr, worker_args) = if name == "Task.LaunchWith" {
+                    let (token_reg, worker_expr, worker_args) = if matches!(name.as_str(), "Task.LaunchWith" | "Task.LaunchScopedWith") {
                         let [token, worker, rest @ ..] = call_args else {
                             return None;
                         };

@@ -7073,8 +7073,18 @@ impl Checker {
                 }
                 Type::Task
             }
-            "Task.LaunchScoped" | "Task.LaunchFallible" => {
-                if let Some((target, workers)) = args.split_first() {
+            "Task.LaunchScoped" | "Task.LaunchScopedWith" | "Task.LaunchFallible" => {
+                let with_token = name == "Task.LaunchScopedWith";
+                let worker_args = if with_token {
+                    if let Some(token) = args.first() {
+                        let ty = self.check_expr(token, Some(&Type::Cancellation));
+                        if !ty.is_error() && ty != Type::Cancellation {
+                            self.error(module, token.span, format!("Task.LaunchScopedWith requires a CancellationToken, found {ty}"));
+                        }
+                    }
+                    args.get(1..).unwrap_or(&[])
+                } else { args };
+                if let Some((target, workers)) = worker_args.split_first() {
                     self.make_void_task_lambda(target);
                     self.check_expr(target, None);
                     let function = match self.resolutions.get(target.id as usize) {
@@ -7091,7 +7101,7 @@ impl Checker {
                             self.failure_roots.push(crate::scoped_failure::Root {
                                 module, span, target: function.key, resume_sites: Vec::new(),
                             });
-                        } else {
+                        } else if name == "Task.LaunchScoped" {
                             self.note_task_leaf(id, args, CheckedTaskLeafLink::Linked);
                         }
                     } else {

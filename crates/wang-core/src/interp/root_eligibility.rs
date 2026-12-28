@@ -361,12 +361,12 @@ impl<'p> Pass<'p> {
                 (Mode::Frame(Some(site)), [_]) if site == source.id => Ok(()),
                 _ => Err(Declined::UnownedProducer),
             },
-            "Task.Launch" | "Task.LaunchScoped" | "Task.LaunchWith"
+            "Task.Launch" | "Task.LaunchScoped" | "Task.LaunchWith" | "Task.LaunchScopedWith"
             | "Task.LaunchFallible" | "Task.LaunchResumable" => {
                 if !mode.admits_ordinary() {
                     return Err(Declined::UnownedProducer);
                 }
-                let target_index = usize::from(name == "Task.LaunchWith");
+                let target_index = usize::from(matches!(name, "Task.LaunchWith" | "Task.LaunchScopedWith"));
                 let [target, captured @ ..] = args.get(target_index..).ok_or(Declined::Identity)? else {
                     return Err(Declined::Identity);
                 };

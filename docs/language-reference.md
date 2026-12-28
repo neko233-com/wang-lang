@@ -1299,6 +1299,7 @@ fn main() {
 | `Task.Launch(fn, args...)` | 启动一个任务，返回 `Task`；`fn` 可为模块级函数引用或无捕获零参数 lambda `() => expr` |
 | `Task.LaunchWith(token, fn, args...)` | 绑定取消令牌后启动 |
 | `Task.LaunchScoped(fn, args...)` | 显式挂到当前有句柄的任务；顶层和 `wang func` 中形成新的任务树；同样接受无捕获零参数 lambda |
+| `Task.LaunchScopedWith(token, fn, args...)` | 同时绑定显式取消令牌与当前父任务；父任务等子树完成，令牌取消通知所有绑定任务；取消单个子任务不取消令牌或兄弟任务 |
 | `Task.LaunchFallible(fn, args...)` | 同样挂接；指定的同步调用闭包或零参数无捕获 lambda 可捕获语言 `Panic(string)`、断言失败、已检查的数值错误和索引读取越界 |
 | `Task.LaunchResumable(fn, args...)` | [实验] 挂接当前有句柄的任务，使用固定帧休眠等待，不占 worker；见 [非阻塞 Task Join](resumable-task-join.md) |
 | `Task.AfterMs(ms)` | [实验] Windows x64 MSVC 下用单调时钟建立可取消的定时任务；接收受检 `int32` 表达式，范围 0–60,000。原生用 `wang build --no-plugins`，见 [受检定时任务](resumable-task-join.md#受检定时任务) |
@@ -1316,10 +1317,14 @@ fn main() {
 
 **任务树**
 
-- 父任务结束时同时等待显式挂接子任务及其后代；普通 `Task.Launch` 和 `Task.LaunchWith` 仍不挂接。
+- 父任务结束时同时等待显式挂接子任务及其后代；`Task.LaunchScopedWith` 在同一父链上绑定共享令牌。普通 `Task.Launch` 和 `Task.LaunchWith` 仍不挂接。
 - 取消父任务会被挂接后代在检查点观察到。取消子任务会让树根最终的 `Join` 返回 `false`，但不主动取消兄弟任务。
 - 自己或后代对祖先调用 `Join` 会立即返回 `false`，不改变任何任务状态。任意相互等待环、未捕获错误的统一传播和抢占未纳入此契约。
-- `Task.LaunchScoped` 接受一个具名、同步、非泛型、返回 `void` 的 Wang 函数，目前最多四个实参。
+- `Task.LaunchScoped` 和 `Task.LaunchScopedWith` 接受一个具名、同步、非泛型、返回 `void` 的 Wang 函数，目前最多四个实参（令牌不计）。后者要求明确的 CancellationToken，不能用普通整数或 any 代替。
+
+`Task.LaunchScopedWith(token, worker, args...)` combines structured parent membership with a shared cancellation token; it does not change the existing detached launch APIs. One child cancel does not cancel the shared token or siblings; cancellation of the token notifies all bound live children, parent cancel cascades down the linked tree, and completion remains frozen after late token cancellation. Parent terminal cancellation reflects a cancelled child after the remaining descendants complete. Only the checked synchronous worker shape above is covered. No background deadline, preemption, arbitrary FFI cancellation or general nonblocking scheduler is implied. Existing detached WBC token cancellation behavior is not silently migrated by this API.
+
+定向验证：同一 [TaskScopedWithToken.test.wang](../tests/TaskScopedWithToken.test.wang) 在 macOS arm64 源码 VM/native 各 3/3，严格所有权检查通过；WBC HybridRegistry 实际执行同一组断言通过；Linux x64 静态原生在本机 Kiri 运行通过；Windows x64 PE 只交叉编译，未实机运行。期限型令牌和通用 I/O 挂起调度属于后续独立契约。
 
 **显式任务失败**
 

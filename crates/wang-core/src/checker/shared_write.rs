@@ -24,7 +24,7 @@ const SYNCHRONIZED: &str = "Synchronized";
 
 /// Ordinary task launch builtins whose first (or second, for `With`) argument
 /// resolves to the worker function reference.
-const LAUNCH_CALLS: [&str; 3] = ["Task.Launch", "Task.LaunchScoped", "Task.LaunchWith"];
+const LAUNCH_CALLS: [&str; 4] = ["Task.Launch", "Task.LaunchScoped", "Task.LaunchWith", "Task.LaunchScopedWith"];
 
 /// Mutating container methods that write through a captured handle.
 const MUTATING_METHODS: &[&str] = &[

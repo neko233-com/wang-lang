@@ -4176,7 +4176,9 @@ fn run_wbc_task_builtin(
                         drop_inputs = task.drop_inputs.take();
                     }
                 }
-                (accepted, task.token, dropped_frame, drop_inputs)
+                // Scoped token tasks are independently cancellable; only
+                // preserve the existing detached Task.LaunchWith WBC behavior.
+                (accepted, if task.detached { task.token } else { None }, dropped_frame, drop_inputs)
             };
             if let Some(handle) = token {
                 let cancel_id = handle & 0xFFFF_FFFF;
@@ -4295,7 +4297,7 @@ fn run_wbc_task_builtin(
                 if let Some(task) = table.get_mut(&id) {
                     if task.state == WbcTaskState::Pending {
                         task.cancel_requested = true;
-                        token = task.token;
+                        token = if task.detached { task.token } else { None };
                         if !task.resuming && task.suspended.is_some() {
                             task.suspended = None;
                             task.body_done = true;

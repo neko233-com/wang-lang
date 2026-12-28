@@ -7993,15 +7993,16 @@ fn map_method(
         if name == "Task.LaunchResumable" {
             return self.emit_resume_launch(builder, state, args);
         }
-        if matches!(name, "Task.Launch" | "Task.LaunchWith" | "Task.LaunchScoped" | "Task.LaunchFallible") {
-            let fn_pos = if name == "Task.LaunchWith" { 1 } else { 0 };
+        if matches!(name, "Task.Launch" | "Task.LaunchWith" | "Task.LaunchScoped" | "Task.LaunchScopedWith" | "Task.LaunchFallible") {
+            let with_token = matches!(name, "Task.LaunchWith" | "Task.LaunchScopedWith");
+            let fn_pos = usize::from(with_token);
             let fn_arg = args
                 .get(fn_pos)
                 .ok_or_else(|| format!("AOT `{}` requires a named function", name))?;
             let key = self
                 .fn_key_of(fn_arg)
                 .ok_or_else(|| format!("AOT `{}` requires a named function", name))?;
-            let token = if name == "Task.LaunchWith" {
+            let token = if with_token {
                 let token_expr = args
                     .first()
                     .ok_or_else(|| "AOT `task.launch_with` requires a token".to_string())?;
@@ -8010,7 +8011,7 @@ fn map_method(
                 None
             };
             let launch = match name {
-                "Task.LaunchScoped" => TaskLaunch::Scoped,
+                "Task.LaunchScoped" | "Task.LaunchScopedWith" => TaskLaunch::Scoped,
                 "Task.LaunchFallible" => TaskLaunch::Fallible,
                 "Task.Launch" => TaskLaunch::Ordinary(Some(fn_arg)),
                 _ => TaskLaunch::Ordinary(None),

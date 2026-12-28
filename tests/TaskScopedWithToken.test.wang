@@ -1,0 +1,102 @@
+fn WaitScoped(ready: Channel<int>, release: Channel<int>, result: Channel<int>) {
+    ready.Send(1);
+    result.Send(release.Receive());
+}
+fn LaunchScopedChild(token: CancellationToken, ready: Channel<int>, release: Channel<int>, result: Channel<int>) {
+    Task.LaunchScopedWith(token, WaitScoped, ready, release, result);
+}
+fn HoldChild(release: Channel<int>) {
+    release.Receive();
+}
+fn LaunchTwoScoped(token: CancellationToken, left: Channel<int>, right: Channel<int>, handles: Channel<Task>) {
+    handles.Send(Task.LaunchScopedWith(token, HoldChild, left));
+    handles.Send(Task.LaunchScopedWith(token, HoldChild, right));
+}
+fn CompleteScoped() {}
+@Test
+fn ScopedTokenWaitsForChildWithoutExplicitJoin() {
+    const token = Cancel.Token();
+    const ready: Channel<int> = Channel.Create(1);
+    const release: Channel<int> = Channel.Create(1);
+    const result: Channel<int> = Channel.Create(1);
+    const parent = Task.LaunchScoped(LaunchScopedChild, token, ready, release, result);
+    AssertEq(ready.Receive(), 1);
+    Assert(!parent.IsDone());
+    release.Send(42);
+    Assert(parent.Join());
+    Assert(parent.IsCompleted());
+    AssertEq(result.Receive(), 42);
+    token.Cancel();
+    Assert(parent.Join());
+    Assert(!parent.IsCancelled());
+}
+@Test
+fn SharedTokenCancellationAndScopedChildCancellationAreSeparate() {
+    const token = Cancel.Token();
+    const left: Channel<int> = Channel.Create(1);
+    const right: Channel<int> = Channel.Create(1);
+    const handles: Channel<Task> = Channel.Create(2);
+    const parent = Task.LaunchScoped(LaunchTwoScoped, token, left, right, handles);
+    const child = handles.Receive();
+    const sibling = handles.Receive();
+    Assert(child.Cancel());
+    Assert(!child.Join());
+    Assert(child.IsCancelled());
+    Assert(!token.IsCancelled());
+    Assert(!sibling.IsCancelled());
+    Assert(!parent.IsDone());
+    right.Send(1);
+    Assert(sibling.Join());
+    Assert(!parent.Join());
+    Assert(parent.IsCancelled());
+    Assert(!parent.IsFailed());
+    Assert(sibling.IsCompleted());
+    Assert(!sibling.Cancel());
+    Assert(!token.IsCancelled());
+    token.Cancel();
+    Assert(sibling.Join());
+    Assert(!sibling.IsCancelled());
+}
+@Test
+fn SharedTokenReachesBothChildrenAndAncestorCancelDoesNotCancelToken() {
+    const token = Cancel.Token();
+    const left: Channel<int> = Channel.Create(1);
+    const right: Channel<int> = Channel.Create(1);
+    const handles: Channel<Task> = Channel.Create(2);
+    const parent = Task.LaunchScoped(LaunchTwoScoped, token, left, right, handles);
+    const first = handles.Receive();
+    const second = handles.Receive();
+    token.Cancel();
+    Assert(!first.Join());
+    Assert(!second.Join());
+    Assert(!parent.Join());
+    Assert(first.IsCancelled());
+    Assert(second.IsCancelled());
+    Assert(parent.IsCancelled());
+    const another = Cancel.Token();
+    const nextHandles: Channel<Task> = Channel.Create(2);
+    const nextParent = Task.LaunchScoped(LaunchTwoScoped, another, left, right, nextHandles);
+    const nextFirst = nextHandles.Receive();
+    const nextSecond = nextHandles.Receive();
+    Assert(nextParent.Cancel());
+    Assert(!nextParent.Join());
+    Assert(!nextFirst.Join());
+    Assert(!nextSecond.Join());
+    Assert(!another.IsCancelled());
+    const completed = Task.LaunchScopedWith(another, CompleteScoped);
+    Assert(completed.Join());
+    Assert(!completed.Cancel());
+    another.Cancel();
+    Assert(completed.Join());
+    Assert(completed.IsCompleted());
+    Assert(!completed.IsCancelled());
+}
+pub fn RunScopedWithTokenFixtures() -> int {
+    ScopedTokenWaitsForChildWithoutExplicitJoin();
+    SharedTokenCancellationAndScopedChildCancellationAreSeparate();
+    SharedTokenReachesBothChildrenAndAncestorCancelDoesNotCancelToken();
+    return 1;
+}
+fn main() {
+    AssertEq(RunScopedWithTokenFixtures(), 1);
+}

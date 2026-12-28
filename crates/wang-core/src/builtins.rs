@@ -3192,11 +3192,11 @@ pub fn call_builtin<H: Host>(
             let function = args.next().ok_or_else(|| err(module, span, "missing argument #1"))?;
             vm.launch_task(module, function, args.collect(), None, name != "Task.Launch", name == "Task.LaunchFallible", span)
         }
-        "Task.LaunchWith" => {
+        "Task.LaunchWith" | "Task.LaunchScopedWith" => {
             let mut args = args.into_iter();
             let token = args.next().ok_or_else(|| err(module, span, "missing argument #1"))?;
             let function = args.next().ok_or_else(|| err(module, span, "missing argument #2"))?;
-            vm.launch_task(module, function, args.collect(), Some(token), false, false, span)
+            vm.launch_task(module, function, args.collect(), Some(token), name == "Task.LaunchScopedWith", false, span)
         }
         "Task.Cancel" => call_task_method(vm, "Cancel", &arg(&args, 0, module, span)?, module, span),
         "Task.Join" => call_task_method(vm, "Join", &arg(&args, 0, module, span)?, module, span),
