@@ -6,6 +6,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- `wang refactor context` returns a bounded checked symbol declaration and direct call excerpts with source byte ranges, SHA-256, snapshot-specific identity, and omitted counts. It is read-only and compatible with pinned rename previews.
+- Agent 精确上下文查询：一次返回带快照、文件校验、字节区间及限额的声明与调用点，不执行或修改源码。
+
 ### Breaking
 
 - `const` replaces `let` and `val` for immutable bindings (runtime initializers remain valid); `var` remains mutable. Module fields can be declared `public static const` / `public static var`. Annotations require PascalCase in each segment (`@Test`, `@Editor.Button`). Use `wang refactor migrate-syntax File.wang` for a read-only source migration preview; check reflection metadata strings separately.

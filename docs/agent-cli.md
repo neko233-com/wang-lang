@@ -14,6 +14,7 @@ Wang CLI 默认输出面向人类可读；给 Agent/CI 的操作使用单份带 
 | 诊断解释 | `wang explain CODE` | 注册码的严重度、摘要、修复建议；未注册码明确报告 |
 | 单文档符号查询 | stdin + `wang editor --offset N [--rename NAME]` | UTF-16 偏移；只验证候选名，不写文件 |
 | 编辑器 LSP | `wang lsp`（stdio JSON-RPC） | 单文档全量同步：initialize/shutdown/exit、didOpen/didChange/didClose、发布解析器诊断、definition、references、rename（局部）、hover、documentSymbol、formatting；不跨文件，不写源码 |
+| 精确符号上下文 | `wang refactor context . --file Main.wang --at-byte 42` | `wang-refactor-context/1`；单次返回声明与受限直接调用源码、快照 ID、遗漏数量；不执行、不写入 |
 | 语义重命名计划 | `wang refactor find-usages ...`、`rename ...`、`rename-patch ... --multi-file` | `wang-refactor-*/1`；先校验快照摘要，只读计划/补丁，不写源码 |
 | 测试发现/结果 | `wang test PATH --list --json`、`wang test PATH --result-json` | 机器可读测试清单与执行结果 |
 | 性能/分析 | `wang pprof PATH --json`、`wang analysis PATH --json` | `wang-pprof/1` / `wang-analysis/1`（解释器范围） |
@@ -26,3 +27,15 @@ Wang CLI 默认输出面向人类可读；给 Agent/CI 的操作使用单份带 
 - 破坏性改动不保留兼容层：字段分隔符只用 `;`，类型名只用 Go 风格全称，旧 `WANGLIB` 归档明确拒绝。
 - 变更与审计证据同时面向人类维护：用户读 [CHANGELOG.md](../CHANGELOG.md)，完整改革/变更/审核台账见 [change-records.md](change-records.md)。
 - 本页是查询入口说明，不新增语言契约（`wang capabilities` 仍列出 24 项基础契约）；所有命令的具体输出字段以对应规格/测试为准。
+
+## Agent symbol context / 精确符号上下文
+
+```sh
+wang refactor context . --file Main.wang --at-byte 42 --max-usages 16 --max-source-bytes 4096
+```
+
+Select a declaration or direct call by its UTF-8 byte offset. The one compact JSON frame reports an exact checked local symbol, snapshot SHA-256 and snapshot-specific symbol ID, declaration and caller excerpts with source SHA-256 and original byte ranges, total/omitted usage counts, and truncation flags. The default source-text budget is 4,096 UTF-8 bytes (range 128–32,768); at most 16 call excerpts (range 0–64), with each caller excerpt capped at 512 bytes. The budget counts decoded source text, not JSON escaping/metadata. `--max-usages 0` retrieves only the declaration. Reuse `--expect-snapshot` and the reported `snapshot_symbol_id` when invoking `refactor rename --expect-snapshot ... --expect-symbol ...`; a stale input or ambiguous unsupported target produces one refusal with `report:null` rather than partial results.
+
+一次 CLI 查询获取已经检查的符号源码（不需要 Agent 逐个打开文件）。同一份不可变快照生成声明与调用点片段，返回文件哈希、原始字节区间及已省略调用数；超出范围或输入变动直接拒绝。只允许现有语义重构所证明的本地文件导入图：最多 64 个源码文件、合计 4 MiB（单文件 1 MiB），普通函数、最多 2,047 个经证明的直接调用。泛型、方法、动态引用、任意跨包图和持久化全工程索引不在此命令范围内；不把此快照身份冒充 `wsym1:` 持久 ID。
+
+**Remaining AI-native roadmap:** persistent module/symbol indexes with measured incremental invalidation; cross-package and method/generic semantic context; bounded batch diagnostics with verifiable edit previews; affected-test planning across hosts; debugger/coverage evidence tied to source snapshots; shared CLI/LSP contracts. These are separate milestones, not implied by this initial local context lane.

@@ -4,7 +4,8 @@ use clap::Subcommand;
 use serde_json::json;
 use wang_core::editor::refactor::{
     find_usages, plan_rename, plan_rename_with_symbol, rename_patch, rename_patch_multi,
-    rename_patch_with_plan, FORMAT, USAGES_FORMAT,
+    rename_patch_with_plan, symbol_context, FORMAT, USAGES_FORMAT, CONTEXT_FORMAT,
+    DEFAULT_CONTEXT_USAGES, DEFAULT_CONTEXT_SOURCE_BYTES,
 };
 #[cfg(all(windows, target_arch = "x86_64", target_env = "msvc"))]
 use wang_core::editor::refactor::{export_navigation_index, navigation_hints, navigation_site};
@@ -95,6 +96,26 @@ pub(crate) enum Command {
         /// Exact ASCII function name.
         #[arg(long)]
         name: String,
+    },
+    /// Emit bounded checked source excerpts for a selected ordinary free function. Never writes or executes.
+    Context {
+        /// Explicit package root containing wang.toml.
+        project: PathBuf,
+        /// Exact slash-separated .wang path relative to the package root.
+        #[arg(long)]
+        file: String,
+        /// Zero-based UTF-8 byte offset within the declaration or direct call token.
+        #[arg(long)]
+        at_byte: usize,
+        /// Refuse if the checked graph no longer matches this snapshot.
+        #[arg(long)]
+        expect_snapshot: Option<String>,
+        /// Maximum direct call excerpts (0..=64).
+        #[arg(long, default_value_t = DEFAULT_CONTEXT_USAGES)]
+        max_usages: usize,
+        /// Shared UTF-8 source byte budget (128..=32768).
+        #[arg(long, default_value_t = DEFAULT_CONTEXT_SOURCE_BYTES)]
+        max_source_bytes: usize,
     },
     /// Locate one checked free-function declaration and its direct calls before renaming.
     FindUsages {
@@ -205,6 +226,12 @@ pub(crate) fn run(command: Command) -> i32 {
             match checked {
                 Ok(plan) => (json!({ "format": FORMAT, "ok": true, "plan": plan, "diagnostics": [] }), 0),
                 Err(error) => (json!({ "format": FORMAT, "ok": false, "plan": null, "diagnostics": [error] }), 1),
+            }
+        }
+        Command::Context { project, file, at_byte, expect_snapshot, max_usages, max_source_bytes } => {
+            match symbol_context(&project, &file, at_byte, expect_snapshot.as_deref(), max_usages, max_source_bytes) {
+                Ok(report) => (json!({ "format": CONTEXT_FORMAT, "ok": true, "report": report, "diagnostics": [] }), 0),
+                Err(error) => (json!({ "format": CONTEXT_FORMAT, "ok": false, "report": null, "diagnostics": [error] }), 1),
             }
         }
         Command::FindUsages { project, file, at_byte, expect_snapshot } => {

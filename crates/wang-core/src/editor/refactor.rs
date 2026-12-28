@@ -28,6 +28,13 @@ const MAX_EDITS: usize = 2048;
 const MAX_NAME_BYTES: usize = 128;
 pub const FORMAT: &str = "wang-refactor-rename/1";
 pub const USAGES_FORMAT: &str = "wang-refactor-usages/1";
+pub const CONTEXT_FORMAT: &str = "wang-refactor-context/1";
+pub const DEFAULT_CONTEXT_USAGES: usize = 16;
+pub const DEFAULT_CONTEXT_SOURCE_BYTES: usize = 4096;
+const MAX_CONTEXT_USAGES: usize = 64;
+const MAX_CONTEXT_SOURCE_BYTES: usize = 32768;
+const MIN_CONTEXT_SOURCE_BYTES: usize = MAX_NAME_BYTES;
+const MAX_CALL_CONTEXT_BYTES: usize = 512;
 const LOCAL_SCOPE: &str = "checked-local-file-import-graph";
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -85,6 +92,41 @@ pub struct UsageReport {
     pub name: String,
     pub declaration: SymbolSite,
     pub usages: Vec<SymbolSite>,
+}
+
+/// An exact UTF-8 slice of a checked source snapshot, not a rewritten summary.
+#[derive(Debug, Serialize)]
+pub struct SourceExcerpt {
+    pub start: usize,
+    pub end: usize,
+    pub source_sha256: String,
+    pub text: String,
+    pub truncated_before: bool,
+    pub truncated_after: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ContextSite {
+    pub site: SymbolSite,
+    pub excerpt: SourceExcerpt,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ContextReport {
+    pub scope: &'static str,
+    pub execution: &'static str,
+    pub snapshot_sha256: String,
+    pub snapshot_symbol_id: String,
+    pub name: String,
+    pub is_public: bool,
+    pub snapshot_input_count: usize,
+    pub declaration: ContextSite,
+    pub usages: Vec<ContextSite>,
+    pub usage_count: usize,
+    pub omitted_usage_count: usize,
+    pub source_bytes: usize,
+    pub max_source_bytes: usize,
+    pub max_usages: usize,
 }
 
 struct Snapshot {
@@ -453,15 +495,8 @@ fn proven_call_ids(base: &Snapshot, symbol: &SelectedSymbol) -> Result<BTreeSet<
     Ok(ids)
 }
 
-/// Find precisely the declaration and direct calls that a complete rename
-/// would need to edit in this graph. No replacement is guessed or checked.
-pub fn find_usages(
-    project: &Path, file: &str, offset: usize, expected: Option<&str>,
-) -> Result<UsageReport, Refusal> {
-    if path_label(Path::new(file)).as_deref() != Some(file) { return Err(INPUT); }
-    let (root, base) = open_snapshot(project, expected)?;
-    let symbol = select_symbol(&base, file, offset)?;
-    let ids = proven_call_ids(&base, &symbol)?;
+fn usage_sites(base: &Snapshot, symbol: &SelectedSymbol) -> Result<(SymbolSite, Vec<SymbolSite>), Refusal> {
+    let ids = proven_call_ids(base, symbol)?;
     let site_at = |module: usize, span: Span| SymbolSite {
         path: base.names[module].clone(), start: span.start as usize, end: span.end as usize,
     };
@@ -477,12 +512,110 @@ pub fn find_usages(
     {
         return Err(SCOPE);
     }
+    Ok((declaration, usages))
+}
+
+/// Find precisely the declaration and direct calls that a complete rename
+/// would need to edit in this graph. No replacement is guessed or checked.
+pub fn find_usages(
+    project: &Path, file: &str, offset: usize, expected: Option<&str>,
+) -> Result<UsageReport, Refusal> {
+    if path_label(Path::new(file)).as_deref() != Some(file) { return Err(INPUT); }
+    let (root, base) = open_snapshot(project, expected)?;
+    let symbol = select_symbol(&base, file, offset)?;
+    let (declaration, usages) = usage_sites(&base, &symbol)?;
     ensure_current(project, &root, &base)?;
     let inputs = snapshot_inputs(&base);
     let snapshot_symbol_id = snapshot_symbol_id(&base, &symbol);
     Ok(UsageReport {
         scope: LOCAL_SCOPE, snapshot_sha256: base.sha, snapshot_symbol_id,
         inputs, name: symbol.name, declaration, usages,
+    })
+}
+
+fn context_excerpt(
+    text: &str, extent: Span, site: SymbolSite, budget: usize, source_sha256: String,
+) -> Result<ContextSite, Refusal> {
+    let lower = extent.start as usize;
+    let upper = extent.end as usize;
+    if lower > site.start || site.start >= site.end || site.end > upper || upper > text.len()
+        || [lower, upper, site.start, site.end].iter().any(|offset| !text.is_char_boundary(*offset))
+        || site.end - site.start > budget
+    {
+        return Err(BOUNDS);
+    }
+    let mut start = lower;
+    if upper - lower > budget {
+        let spare = budget - (site.end - site.start);
+        start = site.start.saturating_sub(spare / 3).max(lower);
+        // When near the end of an extent, use the unused right budget on the left.
+        if upper - start < budget { start = upper.saturating_sub(budget).max(lower); }
+        while !text.is_char_boundary(start) { start += 1; }
+    }
+    let mut end = (start + budget).min(upper);
+    while !text.is_char_boundary(end) { end -= 1; }
+    if start > site.start || end < site.end { return Err(BOUNDS); }
+    Ok(ContextSite { site, excerpt: SourceExcerpt {
+        start, end, source_sha256, text: text[start..end].to_owned(),
+        truncated_before: start > lower, truncated_after: end < upper,
+    } })
+}
+
+/// Return bounded source context from the same proven graph as find-usages.
+/// The caller can reuse the snapshot and symbol IDs for a rename preview.
+/// No source is read separately from the existing immutable checked snapshot.
+pub fn symbol_context(
+    project: &Path, file: &str, offset: usize, expected: Option<&str>,
+    max_usages: usize, max_source_bytes: usize,
+) -> Result<ContextReport, Refusal> {
+    if max_usages > MAX_CONTEXT_USAGES || !(MIN_CONTEXT_SOURCE_BYTES..=MAX_CONTEXT_SOURCE_BYTES).contains(&max_source_bytes) {
+        return Err(BOUNDS);
+    }
+    if path_label(Path::new(file)).as_deref() != Some(file) { return Err(INPUT); }
+    let (root, base) = open_snapshot(project, expected)?;
+    let symbol = select_symbol(&base, file, offset)?;
+    let (decl_site, use_sites) = usage_sites(&base, &symbol)?;
+    let usage_count = use_sites.len();
+    let owner = &base.loaded.modules[symbol.owner];
+    let extent = owner.ast.items.iter().find_map(|item| {
+        let Item::Fn(decl) = item else { return None; };
+        if decl.name != symbol.name { return None; }
+        decl.body.as_ref().map(|body| Span { start: decl.span.start, end: body.span.end })
+    }).ok_or(SCOPE)?;
+    let mut hashes = BTreeMap::new();
+    let declaration_budget = if max_usages == 0 || usage_count == 0 {
+        max_source_bytes
+    } else {
+        (max_source_bytes / 2).max(decl_site.end - decl_site.start)
+    };
+    let owner_hash = hex(&Sha256::digest(owner.source.text.as_bytes()));
+    hashes.insert(symbol.owner, owner_hash.clone());
+    let declaration = context_excerpt(&owner.source.text, extent, decl_site, declaration_budget, owner_hash)?;
+    let mut source_bytes = declaration.excerpt.text.len();
+    let mut usages = Vec::new();
+    for site in use_sites.into_iter().take(max_usages) {
+        let left = max_source_bytes - source_bytes;
+        if left < site.end - site.start { break; }
+        let module = base.names.iter().position(|name| name == &site.path).ok_or(SCOPE)?;
+        let text = &base.loaded.modules[module].source.text;
+        if site.start >= site.end || site.end > text.len() || !text.is_char_boundary(site.start) || !text.is_char_boundary(site.end) {
+            return Err(BOUNDS);
+        }
+        let lower = text[..site.start].rfind('\n').map_or(0, |index| index + 1);
+        let upper = text[site.end..].find('\n').map_or(text.len(), |index| site.end + index);
+        let budget = left.min(MAX_CALL_CONTEXT_BYTES).max(site.end - site.start);
+        let hash = hashes.entry(module).or_insert_with(|| hex(&Sha256::digest(text.as_bytes()))).clone();
+        let row = context_excerpt(text, Span::new(lower, upper), site, budget, hash)?;
+        source_bytes += row.excerpt.text.len();
+        usages.push(row);
+    }
+    ensure_current(project, &root, &base)?;
+    let snapshot_symbol_id = snapshot_symbol_id(&base, &symbol);
+    Ok(ContextReport {
+        scope: LOCAL_SCOPE, execution: "none", snapshot_sha256: base.sha, snapshot_symbol_id,
+        name: symbol.name, is_public: symbol.is_pub, snapshot_input_count: base.names.len() + 2,
+        declaration, omitted_usage_count: usage_count - usages.len(), usages, usage_count,
+        source_bytes, max_source_bytes, max_usages,
     })
 }
 
