@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "site");
 const required = [
   "index.html",
+  "engine/index.html",
   "styles.css",
   "app.js",
   "docs/index.html",
@@ -38,7 +39,7 @@ for (const rel of required) {
   }
 }
 
-const pages = ["index.html", "docs/index.html", "tutorial/index.html", "highlight/index.html", "404.html"];
+const pages = ["index.html", "engine/index.html", "docs/index.html", "tutorial/index.html", "highlight/index.html", "404.html"];
 for (const page of pages) {
   const path = join(root, page);
   if (!existsSync(path)) continue;
@@ -126,9 +127,15 @@ for (const page of highlightPages) {
   assert.ok(html.includes(label), `stale version label on ${page}`);
 }
 assert.ok(app.includes(`FALLBACK_VERSION = "v${current}"`));
+const engine = readFileSync(join(root, "engine/index.html"), "utf8");
+assert.ok(engine.includes("BlackEngine 0.4.13"));
+assert.ok(engine.includes("https://github.com/neko233-com/BlackEngine"));
 const installer = readFileSync(join(root, "install.sh"), "utf8");
 assert.ok(installer.includes("aarch64-apple-darwin"));
 assert.ok(!installer.includes("x86_64-apple-darwin"));
+const releaseSync = readFileSync(join(repoRoot, "scripts", "sync-releases.ps1"), "utf8");
+assert.ok(releaseSync.includes("repos/neko233-com/wang-mig/releases"));
+assert.ok(!releaseSync.includes("repos/neko233-com/wang/releases"));
 for (const probe of ["api.github.com", "releases.json", "ghfast.top", "gh-proxy.com", "versionSelect"]) {
   if (!app.includes(probe)) {
     console.error(`app.js missing expected download logic: ${probe}`);

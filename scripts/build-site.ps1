@@ -14,13 +14,14 @@ try {
         cargo build -p wang-cli
     }
 
-    $wang = Join-Path $root "target\debug\wang.exe"
+    $wangName = if ($IsWindows) { "wang.exe" } else { "wang" }
+    $wang = Join-Path $root "target\debug\$wangName"
     if (-not (Test-Path -LiteralPath $wang)) { throw "missing $wang; run cargo build -p wang-cli" }
 
     $playground = Join-Path $root "site\playground"
     if (Test-Path -LiteralPath $playground) { Remove-Item -LiteralPath $playground -Recurse -Force }
     New-Item -ItemType Directory -Force -Path $playground | Out-Null
-    & $wang build "examples\Tour.wang" --target wasm -o $playground
+    & $wang build "examples/Tour.wang" --target wasm -o $playground
     if ($LASTEXITCODE -ne 0) { throw "wasm playground build failed" }
 
     Copy-Item "scripts\install.ps1" "site\install.ps1" -Force

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>游戏引擎 — BlackEngine 与 Wang</title>
+  <meta name="description" content="BlackEngine 由 Wang 编写，提供游戏引擎、原生编辑器和面向 Agent 的命令行工具。">
+  <meta name="theme-color" content="#08090b">
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+  <style>
+    .engine-page{max-width:1120px;margin:0 auto;padding:150px 36px 100px}
+    .engine-page h1{font-size:clamp(42px,8vw,88px);line-height:.98;letter-spacing:-.06em;margin:22px 0}
+    .engine-page .lead{max-width:720px;color:var(--muted);font-size:19px;line-height:1.7}
+    .engine-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:46px 0}
+    .engine-card{border:1px solid var(--line);background:var(--panel);padding:24px;min-height:190px}
+    .engine-card h2{font-size:18px;margin:0 0 12px}
+    .engine-card p{color:var(--muted);line-height:1.65}
+    .engine-actions{display:flex;flex-wrap:wrap;gap:12px}
+    @media(max-width:720px){.engine-page{padding:125px 20px 72px}.engine-cards{grid-template-columns:1fr}.engine-page .lead{font-size:16px}}
+  </style>
+</head>
+<body class="docs-body">
+  <div class="noise" aria-hidden="true"></div>
+  <header class="site-header scrolled">
+    <a class="brand" href="/" aria-label="Wang 首页"><svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M3 6l6.5 20L16 10l6.5 16L29 6" fill="none" stroke="currentColor" stroke-width="3.2"/></svg><span>WANG</span></a>
+    <nav class="nav" aria-label="主导航">
+      <a href="/#runtime">运行时</a><a href="/#reload">热重载</a><a href="/#language">语言</a><a href="/#stdlib">标准库</a><a href="/#libraries">官方库</a><a href="/#download">下载</a><a href="/tutorial/">教程</a><a href="/docs/">文档</a><a href="/engine/" aria-current="page">游戏引擎</a>
+    </nav>
+    <div class="header-actions"><a class="version-pill" href="https://github.com/neko233-com/BlackEngine/releases/tag/v0.4.13">BlackEngine 0.4.13</a></div>
+  </header>
+  <main class="engine-page">
+    <p class="section-no">GAME ENGINE · BLACKENGINE 0.4.13</p>
+    <h1>用 Wang 构建<br>游戏。</h1>
+    <p class="lead">BlackEngine 是用 Wang 编写的游戏引擎、原生编辑器和命令行工具。Agent 可以通过代码与 CLI 创建项目、编辑场景、导入资源、运行测试并生成发行包。引擎依赖 Wang 1.0.9。</p>
+    <div class="engine-actions">
+      <a class="btn btn-primary btn-xl" href="https://github.com/neko233-com/BlackEngine/releases/tag/v0.4.13">下载 BlackEngine 0.4.13 ↗</a>
+      <a class="btn btn-xl" href="https://github.com/neko233-com/BlackEngine">查看引擎源码 ↗</a>
+    </div>
+    <section class="engine-cards" aria-label="BlackEngine 能力">
+      <article class="engine-card"><h2>项目和 Studio</h2><p>项目管理、2D、3D、地形、像素和视觉效果 Studio 与引擎代码放在同一仓库。命令行支持 Agent 脚本化操作。</p></article>
+      <article class="engine-card"><h2>Wang 工具链</h2><p>以 Wang 编写构建、测试和资源工具。桌面发行使用 Apple Silicon macOS 与 Windows x64，Web 运行库可按需安装。</p></article>
+      <article class="engine-card"><h2>Spine2D</h2><p>Spine2D 是独立维护的 Wang 库，支持 JSON、SKEL、ATLAS、动画、约束、物理和 Mac GPU 绘制。</p><a href="https://github.com/neko233-com/BlackEngine-Spine2D">查看独立库 ↗</a></article>
+    </section>
+    <p class="lead">官网介绍 Wang 语言与工具链。BlackEngine 的源代码、版本记录和安装包由独立引擎仓库维护。</p>
+  </main>
+</body>
+</html>

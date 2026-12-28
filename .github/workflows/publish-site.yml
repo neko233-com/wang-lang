@@ -1,0 +1,55 @@
+name: Publish Wang website
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wang-website-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event.release.prerelease == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CF_SEND_TELEMETRY: "false"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Sync published releases and build latest site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File ./scripts/sync-releases.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Release catalogue sync failed.' }
+          pwsh -NoProfile -File ./scripts/build-site.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Website build failed.' }
+          node tests/site_smoke.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Website smoke check failed.' }
+      - name: Install the pinned Cloudflare CLI
+        run: npm install --global cf@1.4.0
+      - name: Publish Worker assets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: pwsh
+        run: |
+          if (!$env:CLOUDFLARE_API_TOKEN -or !$env:CLOUDFLARE_ACCOUNT_ID) {
+            throw 'Configure CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in GitHub Actions secrets.'
+          }
+          pwsh -NoProfile -File ./scripts/deploy-site.ps1 -SkipBuild -SkipReleaseSync
+          if ($LASTEXITCODE -ne 0) { throw 'Cloudflare deployment failed.' }
