@@ -17,7 +17,7 @@ integration anchor rather than creating another generic game server.
 AI-native language tooling is a separate core priority; an optional AI
 provider SDK must not block the Web/game server path.
 
-## 1. Verified work and publication status (historical wave 1 + wave 2)
+## 1. Verified work and publication status (waves 1–3)
 
 The historical wave 1 public repositories below had the specified main commits. Verification
 counts are the repository's recorded local Wang 1.0.9 macOS arm64 receipts
@@ -94,6 +94,56 @@ check, SSE bytes, finish/DONE and duplicate-key validation; no provider
 transport or paid service call. It joins four earlier unpublished repositories
 and must not be listed as downloadable until visibility and public pins are verified.
 
+### Wave 3 · Go-like runtime foundations and reverse-proxy performance
+
+The following public stages are targeted runtime/pool increments, not a
+general scheduler, HTTP server, production deployment or all-platform gate.
+Mac receipts are macOS arm64. Linux receipts are actual static ELF execution
+in the local Kiri linux/amd64 container; Win64 was cross-linked only, not run.
+
+| Repository / exact stage commit | Delivered and verified | Remaining gate |
+|---|---|---|
+| [wang-mig 705abe71e318fd6227afb549c7adcd4dd5fb2554](https://github.com/neko233-com/wang-mig/commit/705abe71e318fd6227afb549c7adcd4dd5fb2554) | Native nonblocking TCP progress semantics aligned with VM; Mac 3 VM / 3 native focused checks, existing Net 5/5, actual static Kiri ServiceNio, Win64 cross-link. | General deadlines, cancellation, scheduler integration and secure transports. |
+| [wang-mig 3ff4e5472750c2dcc750813c295a71847f12da1c](https://github.com/neko233-com/wang-mig/commit/3ff4e5472750c2dcc750813c295a71847f12da1c) | Recoverable IPv4 TCP open and checked zero-copy receive/send windows; Mac 3 VM / 3 native, actual static Kiri, Win64 cross-link. | Asynchronous connect/DNS, full deadline and ownership/scheduler contracts. |
+| [wang-mig 8883c00fedb324165b72d5e99a14532ac1344843](https://github.com/neko233-com/wang-mig/commit/8883c00fedb324165b72d5e99a14532ac1344843) | Net.TcpPoll with caller-owned preallocated readiness records, up to 256 per call; no native per-call heap allocation, POSIX O(n) descriptor dup/close. Mac 2 VM / 2 native plus strict ownership negative case, actual static Kiri x64, Win64 cross-link. | Native event backend scalability and scheduler integration; no measured general epoll/kqueue/IOCP parity. |
+| [wang-pool 7ad1f46fd27ef7fd152f519816d525a331050f46](https://github.com/neko233-com/wang-pool/commit/7ad1f46fd27ef7fd152f519816d525a331050f46) | Duplicate release defect fixed; bounded single-owner generation-token leases, 8 VM / 8 native focused tests. | Raw IDs do not protect against ABA; concurrent pool lifecycle and synchronization remain separate. |
+
+#### Local-only proxysss-wang benchmark receipt
+
+Source commit 5ca0d17e7addc3110875b3649dbbed3b8f8408b0 uses core
+8883c00fedb324165b72d5e99a14532ac1344843. Exact compiler SHA-256:
+aaad051724189c61a20a7616f1b6b698f2d3014e2a0221e47723fec3805f1723.
+Exact static ELF SHA-256:
+e6f9f2d61dcb0be25c8c7aaf8acf8beecb91cc0a2889b572a160780d65808f88.
+
+This is a bounded 32-slot readiness-driven reverse-proxy experiment, not
+a Go-equivalent general M:N scheduler. Both implementations were run in an
+emulated linux/amd64 Kiri container with 2 vCPU, 384 MiB, using 1 KiB
+close-only workload, 2-second measurement at each concurrency. All reported
+runs had zero errors. Latency is ms, RSS KiB.
+
+| Concurrency | Wang QPS | Go QPS | Wang P95 / P99 | Go P95 / P99 | Wang RSS | Go RSS |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 6,917 | 6,279 | 0.180 / 0.273 | 0.214 / 0.451 | 15,356 | 56,364 |
+| 8 | 15,443 | 13,361 | 0.830 / 1.087 | 1.163 / 2.345 | 15,356 | 56,676 |
+| 32 | 16,540 | 13,684 | 3.100 / 4.643 | 4.242 / 6.275 | 15,356 | 56,480 |
+
+Additional scoped checks: 5,000 exact sequential requests, RSS 15,360 KiB
+unchanged; cgroup zero events; with slow peer, normal request 0.694 ms and
+timeout recovery. The initial static FFI attempt could not use dlopen; dynamic
+attempt failed high concurrency; serial static implementation passed its
+limited workload; earlier fixed-sleep event loop failed low concurrency.
+The current readiness-driven implementation passed the listed bounded tests.
+Do not hide earlier failed designs, extrapolate to high concurrency, long
+soaks, real x64 hardware, HTTP keep-alive/streaming, TLS, HTTP/2 or HTTP/3,
+or claim Wang outperforms Go or Rust generally.
+
+proxysss-wang is a separate local repository pending explicit visibility;
+the separate local gateway project also awaits visibility. Neither is a
+published/downloadable module. No remote URL, catalog pin or release
+tag is asserted for either. The proxy is a real workload for exercising
+runtime improvements, not justification to copy all Go internals without
+measurement.
 ## 2. Reuse first; avoid duplicate libraries
 
 The current owner repository-name audit returned roughly 95 Wang-named
@@ -128,11 +178,13 @@ product need and secure transport contract exist.
   backpressure, health, graceful shutdown, typed upstream failures and
   redacted diagnostics. Reject missing/expired/forged tokens and wrong
   audience/issuer; keep auth behind verified TLS.
-- [ ] Owner-requested separate proxysss-wang reverse proxy: use the shared
-  transport/framing/TLS policy as a real runtime and performance acceptance
-  consumer; measure bounded sustained throughput, latency/backpressure,
-  routing and failure behavior against tiny reproducible local peers. This
-  is a planned project, not an implemented or measured receipt.
+- [x] proxysss-wang initial 32-slot readiness-driven local benchmark at
+  exact 5ca0d17/core 8883c00; see wave 3 performance evidence and failure
+  history. Local-only, narrowly measured, no Go-wide parity claim.
+- [ ] Broader reverse-proxy runtime and performance acceptance: HTTP
+  keep-alive, streaming and backpressure, routing, auth/observability, TLS,
+  HTTP/2 and HTTP/3 where justified; measure with bounded concurrent and
+  sustained workloads including cancellation and slow-peer recovery.
 - [ ] Extend room/lockstep with bounded queues, tick ordering, replay/rejoin/
   snapshot, disconnect/restart, explicit room ownership and stale-owner
   rejection. Use a tiny deterministic multi-client run. No competing generic
@@ -152,10 +204,12 @@ product need and secure transport contract exist.
   conflict reporting. Packaging requires an actual verified release.
 - [ ] High-value Java/Go-style backend gaps: finish existing typed validation,
   dependency/config lifecycle, transaction/pool ownership, cache, clocks/
-  cancellation, retry and structured logging first. Source audit of wang-pool
-  at 8dc7afb suggests duplicate IdPool release can issue duplicate IDs; add a
-  focused reproduction and owner/generation or equivalent release guard
-  before pool promotion. Test unverified; not a confirmed runtime failure.
+  cancellation, retry and structured logging first. Keep pool/thread ownership,
+  cancellation and resource cleanup explicit.
+- [x] IdPool duplicate release and bounded single-owner generation-token
+  leases: exact wang-pool 7ad1f46, 8 VM / 8 native. Supersedes the earlier
+  source-audit candidate at 8dc7afb. Raw IDs remain ABA-unsafe, so do not
+  infer safe concurrent pool ownership from this result.
 - [ ] Integrate game telemetry with bounded event-count/byte batches, stable
   event schema/IDs, redaction, queue/drop policy, replay deduplication and
   small ClickHouse insert/query receipt; validate CSV projections and batch
@@ -163,6 +217,16 @@ product need and secure transport contract exist.
 
 ### P0-A · Host networking, ownership and security
 
+- [x] Initial native TCP progress, recoverable IPv4 and caller-owned
+  readiness/window foundations: exact 705abe71, 3ff4e547 and 8883c00,
+  focused Mac VM/native and static Kiri x64 receipts. Win64 cross-link only.
+- [ ] Go-like general runtime scheduler: M:N task scheduling, bounded
+  concurrent queues, cancellation and monotonic deadlines across blocking
+  I/O and asynchronous TCP connect/DNS. Measure fairness, task allocation,
+  wake-up latency, lifecycle and long-lived resource recovery with small
+  reproducible workloads. Adopt native epoll/kqueue/IOCP only when actual
+  scalability workloads show the portable O(n) readiness path is limiting;
+  do not equate the fixed 32-slot proxy experiment with general scheduling.
 - [ ] Unify VM/native/WBC error handling for bounded binary TCP/UDP, maximum
   wire length before allocation, full writes, fragmented reads, EOF and
   explicit idempotent close. Transport failures must return a documented
@@ -360,11 +424,14 @@ product need and secure transport contract exist.
   record separate feature/validation/platform progress against real checklist
   gates rather than arbitrary percentages.
 
-**Next batch:** execute integrated Web/game P0 from server-game-any, with
-shared recoverable transport/TLS/deadline/secret gates, connected typed DB
-transactions, Redis-fenced state and message dedup. Complete high-value
-pool/validation/telemetry gaps in parallel; prefer one real small reproducible
-end-to-end receipt over standalone wrappers. Independent AI CLI/index and
-schema/golden-vector work can proceed without claiming P0 closed. Track
-feature, validation and platform evidence separately; stage verified source
-pins, not imaginary release tags.
+**Next batch:** grow the shared Go-like runtime contract from measured
+proxysss-wang readiness (general M:N scheduling, cancellation/deadlines,
+async connect, transport scalability and resource lifecycle), then HTTP
+keep-alive/streaming/TLS and newer protocol coverage with real workload
+evidence. Extend server-game-any Web/game P0 with authenticated routing,
+observability, connected typed DB transactions, Redis-fenced state and
+message dedup. Complete high-value validation/pool/telemetry gaps in parallel;
+prefer small reproducible end-to-end receipts over standalone wrappers.
+Independent AI CLI/index and schema/golden-vector work can proceed without
+claiming P0 closed. Track feature, validation and platform evidence separately;
+stage verified source pins, not imaginary release tags.
