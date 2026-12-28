@@ -2,7 +2,7 @@
 
 @Test
 fn float32_list_literals_and_queries_match_across_backends() {
-    let xs: List<float32> = [1.5, 2.5];
+    const xs: List<float32> = [1.5, 2.5];
     Assert(!xs.IsEmpty());
     AssertEq(xs.Len(), 2);
     AssertEq(xs.Get(0), 1.5);
@@ -17,10 +17,10 @@ fn float32_list_literals_and_queries_match_across_backends() {
     AssertEq(xs.Len(), 3);
     xs[2] = 5.5;
     AssertEq(xs[2], 5.5);
-    let popped = xs.Pop();
+    const popped = xs.Pop();
     AssertEq(popped, 5.5);
 
-    let ro: ReadOnlyList<float32> = xs;
+    const ro: ReadOnlyList<float32> = xs;
     AssertEq(ro.Last(), 4.5);
     AssertEq(ro.IndexOf(4.5), 1);
     AssertEq(ro.CountOf(3.5), 1);

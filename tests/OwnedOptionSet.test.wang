@@ -8,7 +8,7 @@ var global_set: Set<Option<string>> = Set.New();
 
 @Test
 fn owned_option_set_structural_add_has_remove_clear() {
-    let s: Set<Option<string>> = Set.New();
+    const s: Set<Option<string>> = Set.New();
     Assert(s.Add(Option.Some("alpha")));
     Assert(!s.Add(Option.Some("alpha")));
     Assert(s.Add(Option.None()));
@@ -29,7 +29,7 @@ fn owned_option_set_structural_add_has_remove_clear() {
     AssertEq(s.Len(), 2 - 2);
     Assert(!s.Has(Option.None()));
 
-    let bytes: Set<Option<bytes>> = Set.New();
+    const bytes: Set<Option<bytes>> = Set.New();
     Assert(bytes.Add(Option.Some(b"")));
     Assert(!bytes.Add(Option.Some(b"")));
     Assert(bytes.Add(Option.Some(b"xy")));
@@ -40,7 +40,7 @@ fn owned_option_set_structural_add_has_remove_clear() {
 
 @Test
 fn owned_result_set_and_aliases() {
-    let s: Set<Result<string, int32>> = Set.New();
+    const s: Set<Result<string, int32>> = Set.New();
     Assert(s.Add(Result.Ok("ready")));
     Assert(!s.Add(Result.Ok("ready")));
     Assert(s.Add(Result.Error(7)));
@@ -51,7 +51,7 @@ fn owned_result_set_and_aliases() {
     Assert(s.Remove(Result.Error(7)));
     AssertEq(s.Len(), 1);
 
-    let errors: Set<Result<int32, bytes>> = Set.New();
+    const errors: Set<Result<int32, bytes>> = Set.New();
     Assert(errors.Add(Result.Error(b"bad")));
     Assert(errors.Add(Result.Ok(5)));
     Assert(errors.Has(Result.Error(b"bad")));
@@ -60,7 +60,7 @@ fn owned_result_set_and_aliases() {
     AssertEq(errors.Len(), 1);
 
     global_set.Add(Option.Some("global"));
-    let bag = new SetBag { items: global_set };
+    const bag = new SetBag { items: global_set };
     Assert(bag.items.Has(Option.Some("global")));
     bag.items.Add(Option.Some("changed"));
     AssertEq(global_set.Len(), 2);

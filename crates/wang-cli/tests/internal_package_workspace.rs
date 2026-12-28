@@ -369,11 +369,11 @@ fn stock_two_input_payload_families_keep_nominal_owners() {
             import "Motion.wang" as motion;
             import "Action.wang" as action;
             pub fn Mix(state: motion.Motion, event: action.Action) -> int32 {
-                let left = match (state) {
+                const left = match (state) {
                     motion.Motion.Idle() => 0 as int32,
                     motion.Motion.Speed(value) => value,
                 };
-                let right = match (event) {
+                const right = match (event) {
                     action.Action.Idle() => 0 as int32,
                     action.Action.Fire(value) => value,
                 };
@@ -463,8 +463,8 @@ fn Target(rule: Rule) -> uint32 {
 }
 
 fn main() {
-    let rule = new Rule { toggle: Option.None(), target: Option.Some(4294967295) };
-    let alias = rule;
+    const rule = new Rule { toggle: Option.None(), target: Option.Some(4294967295) };
+    const alias = rule;
     Io.Println(Toggle(rule));
     Io.Println(Target(rule));
     alias.toggle = Option.Some(false);

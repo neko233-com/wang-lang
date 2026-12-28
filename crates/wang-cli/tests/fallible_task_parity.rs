@@ -131,8 +131,8 @@ fn ordinary_check_rejects_unproven_fallible_return_edges() {
     let dir = Scratch::new();
     let cases = [
         ("extern fn external(); fn intermediate() { external(); } fn target() { intermediate(); }", "foreign"),
-        ("fn bump(n: int) -> int { return n + 1; } fn target() { let xs = [1, 2]; let ys = xs.Map(bump); }", "Map"),
-        ("class C { fn call() {} } fn target() { let object = new C {}; object.call(); }", "method-dispatch"),
+        ("fn bump(n: int) -> int { return n + 1; } fn target() { const xs = [1, 2]; const ys = xs.Map(bump); }", "Map"),
+        ("class C { fn call() {} } fn target() { const object = new C {}; object.call(); }", "method-dispatch"),
         ("fn target() { wang func target(); }", "detached"),
     ];
     for (body, fragment) in cases {
@@ -165,7 +165,7 @@ fn fallible_compilation_does_not_change_ordinary_call_fatality() {
             if (Time.NowMs() < 0) {
                 Task.LaunchFallible(worker);
             }
-            let task = Task.Launch(worker);
+            const task = Task.Launch(worker);
             Io.Println(task.Join());
         }
     "#,

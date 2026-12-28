@@ -16,13 +16,13 @@ class FakeGreeter implements Greeter {
 
 @Test
 fn mock_replaces_dependency() {
-    let greeter: Greeter = new FakeGreeter {};
+    const greeter: Greeter = new FakeGreeter {};
     AssertEq(greeter.greet("wang"), "fake:wang");
 }
 
 @Test
 fn real_dependency_still_works() {
-    let greeter: Greeter = new RealGreeter {};
+    const greeter: Greeter = new RealGreeter {};
     AssertEq(greeter.greet("wang"), "hello, wang");
 }
 

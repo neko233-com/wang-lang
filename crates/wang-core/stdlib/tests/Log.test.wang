@@ -9,15 +9,15 @@ fn fresh_log_dir(tag: string) -> string {
 @Test
 fn placeholders_substitute_in_pattern_layout() {
     Log.SetClock(1765372800000);
-    let dir = fresh_log_dir("placeholder");
-    let path = fs.join(dir, "app.log");
+    const dir = fresh_log_dir("placeholder");
+    const path = fs.join(dir, "app.log");
     Log.Configure(path, "info", 10485760, 7);
     Log.SetAppender("file");
     Log.SetFormat("pattern");
 
     Log.Info("player \{\} scored \{\}", "Neko", 427);
 
-    let text = fs.read_text(path);
+    const text = fs.read_text(path);
     Assert(text.Contains("player Neko scored 427"));
     Assert(text.Contains("INFO"));
     Assert(text.Contains("Z"));
@@ -26,15 +26,15 @@ fn placeholders_substitute_in_pattern_layout() {
 @Test
 fn json_layout_emits_fixed_field_set() {
     Log.SetClock(1765372800000);
-    let dir = fresh_log_dir("json");
-    let path = fs.join(dir, "app.log");
+    const dir = fresh_log_dir("json");
+    const path = fs.join(dir, "app.log");
     Log.Configure(path, "info", 10485760, 7);
     Log.SetAppender("file");
     Log.SetFormat("json");
 
     Log.Warn("disk pressure \{}%", 91);
 
-    let text = fs.read_text(path);
+    const text = fs.read_text(path);
     Assert(text.Contains("\"timestamp\""));
     Assert(text.Contains("\"level\":\"WARN\""));
     Assert(text.Contains("\"logger\""));
@@ -48,8 +48,8 @@ fn json_layout_emits_fixed_field_set() {
 @Test
 fn count_based_rotation_publishes_fixed_sequence() {
     Log.SetClock(1765372800000);
-    let dir = fresh_log_dir("rotate");
-    let path = fs.join(dir, "app.log");
+    const dir = fresh_log_dir("rotate");
+    const path = fs.join(dir, "app.log");
     Log.Configure(path, "info", 10485760, 7);
     Log.SetAppender("file");
     Log.SetMaxLines(2);
@@ -58,12 +58,12 @@ fn count_based_rotation_publishes_fixed_sequence() {
     Log.Info("line \{}", 2);
     Log.Info("line \{}", 3);
 
-    let files = fs.walk(dir);
+    const files = fs.walk(dir);
     var rotated: bool = false;
     var i: int64 = 0;
-    let n: int64 = files.Len();
+    const n: int64 = files.Len();
     while (i < n) {
-        let name = files.Get(i as int32);
+        const name = files.Get(i as int32);
         if (name.Contains("app-") && name.Contains(".log")) {
             rotated = true;
         }
@@ -75,8 +75,8 @@ fn count_based_rotation_publishes_fixed_sequence() {
 @Test
 fn size_based_rotation_respects_byte_budget() {
     Log.SetClock(1765372800000);
-    let dir = fresh_log_dir("size");
-    let path = fs.join(dir, "app.log");
+    const dir = fresh_log_dir("size");
+    const path = fs.join(dir, "app.log");
     Log.Configure(path, "info", 128, 2);
     Log.SetAppender("file");
 
@@ -86,16 +86,16 @@ fn size_based_rotation_respects_byte_budget() {
         i += 1;
     }
 
-    let files = fs.walk(dir);
-    let n: int64 = files.Len();
+    const files = fs.walk(dir);
+    const n: int64 = files.Len();
     var count: int64 = 0;
     var j: int64 = 0;
     while (j < n) {
-        let name = files.Get(j as int32);
+        const name = files.Get(j as int32);
         if (name.EndsWith(".log") || name.Contains(".log.")) {
-            let full = fs.join(dir, name);
-            let meta = fs.stat(full, false);
-            let size = Json.AsI64(Json.Get(meta, "size"));
+            const full = fs.join(dir, name);
+            const meta = fs.stat(full, false);
+            const size = Json.AsI64(Json.Get(meta, "size"));
             Assert(size <= 128);
             count += 1;
         }
@@ -107,15 +107,15 @@ fn size_based_rotation_respects_byte_budget() {
 @Test
 fn level_gate_filters_below_threshold() {
     Log.SetClock(1765372800000);
-    let dir = fresh_log_dir("level");
-    let path = fs.join(dir, "app.log");
+    const dir = fresh_log_dir("level");
+    const path = fs.join(dir, "app.log");
     Log.Configure(path, "warn", 10485760, 7);
     Log.SetAppender("file");
 
     Log.Debug("hidden debug line");
     Log.Error("visible error line");
 
-    let text = fs.read_text(path);
+    const text = fs.read_text(path);
     Assert(!text.Contains("hidden debug line"));
     Assert(text.Contains("visible error line"));
 }
@@ -123,8 +123,8 @@ fn level_gate_filters_below_threshold() {
 @Test
 fn structured_fields_and_flush_emit_exact_json_records() {
     Log.SetClock(1765372800000);
-    let dir = fresh_log_dir("fields-json");
-    let path = fs.join(dir, "app.log");
+    const dir = fresh_log_dir("fields-json");
+    const path = fs.join(dir, "app.log");
     Log.Configure(path, "info", 10485760, 7);
     Log.SetAppender("file");
     Log.SetFormat("json");
@@ -136,16 +136,16 @@ fn structured_fields_and_flush_emit_exact_json_records() {
     Log.Event("error", "failed", Json.Parse(r#"{"code":"E_IO"}"#));
     Log.Flush();
 
-    let lines = fs.read_text(path).Split("\n");
+    const lines = fs.read_text(path).Split("\n");
     AssertEq(lines.Len(), 3);
-    let first = Json.Parse(lines.Get(0));
+    const first = Json.Parse(lines.Get(0));
     AssertEq(Json.AsString(Json.Get(first, "level")), "INFO");
     AssertEq(Json.AsString(Json.Get(first, "logger")), "audit");
     AssertEq(Json.AsString(Json.Get(first, "message")), "joined");
     AssertEq(Json.AsString(Json.Get(first, "fields.player")), "Neko");
     AssertEq(Json.AsI64(Json.Get(first, "fields.level")), 42);
     AssertEq(Json.Type(Json.Get(first, "stack")), "null");
-    let second = Json.Parse(lines.Get(1));
+    const second = Json.Parse(lines.Get(1));
     AssertEq(Json.AsString(Json.Get(second, "level")), "ERROR");
     AssertEq(Json.AsString(Json.Get(second, "message")), "failed");
     AssertEq(Json.AsString(Json.Get(second, "fields.code")), "E_IO");
@@ -155,8 +155,8 @@ fn structured_fields_and_flush_emit_exact_json_records() {
 @Test
 fn structured_fields_append_key_value_suffix_in_pattern_layout() {
     Log.SetClock(1765372800000);
-    let dir = fresh_log_dir("fields-pattern");
-    let path = fs.join(dir, "app.log");
+    const dir = fresh_log_dir("fields-pattern");
+    const path = fs.join(dir, "app.log");
     Log.Configure(path, "info", 10485760, 7);
     Log.SetAppender("file");
     Log.SetFormat("pattern");
@@ -166,15 +166,15 @@ fn structured_fields_append_key_value_suffix_in_pattern_layout() {
     Log.InfoFields("joined", Json.Parse(r#"{"player":"Neko","level":42}"#));
     Log.Flush();
 
-    let text = fs.read_text(path);
+    const text = fs.read_text(path);
     Assert(text.Contains(r#"joined level=42 player="Neko""#));
 }
 
 @Test
 fn count_rotation_enforces_max_files_retention() {
     Log.SetClock(1765372800000);
-    let dir = fresh_log_dir("retention");
-    let path = fs.join(dir, "app.log");
+    const dir = fresh_log_dir("retention");
+    const path = fs.join(dir, "app.log");
     Log.Configure(path, "info", 10485760, 2);
     Log.SetAppender("file");
     Log.SetFormat("pattern");
@@ -188,14 +188,14 @@ fn count_rotation_enforces_max_files_retention() {
     }
     Log.Flush();
 
-    let files = fs.walk(dir);
+    const files = fs.walk(dir);
     AssertEq(files.Len(), 3);
     Assert(fs.read_text(path).Contains("line 5"));
     var first: string = "";
     var second: string = "";
     var j: int64 = 0;
     while (j < files.Len()) {
-        let name = files.Get(j as int32);
+        const name = files.Get(j as int32);
         if (name.Contains(".1.log")) { first = fs.read_text(fs.join(dir, name)); }
         if (name.Contains(".2.log")) { second = fs.read_text(fs.join(dir, name)); }
         j += 1;
@@ -207,8 +207,8 @@ fn count_rotation_enforces_max_files_retention() {
 @Test
 fn event_respects_level_gate_and_flush_is_idempotent() {
     Log.SetClock(1765372800000);
-    let dir = fresh_log_dir("event-level");
-    let path = fs.join(dir, "app.log");
+    const dir = fresh_log_dir("event-level");
+    const path = fs.join(dir, "app.log");
     Log.Configure(path, "warn", 10485760, 7);
     Log.SetAppender("file");
     Log.SetFormat("json");
@@ -220,9 +220,9 @@ fn event_respects_level_gate_and_flush_is_idempotent() {
     Log.Flush();
     Log.Flush();
 
-    let lines = fs.read_text(path).Split("\n");
+    const lines = fs.read_text(path).Split("\n");
     AssertEq(lines.Len(), 2);
-    let record = Json.Parse(lines.Get(0));
+    const record = Json.Parse(lines.Get(0));
     AssertEq(Json.AsString(Json.Get(record, "level")), "WARN");
     AssertEq(Json.AsString(Json.Get(record, "message")), "visible");
     AssertEq(Json.AsI64(Json.Get(record, "fields.k")), 2);

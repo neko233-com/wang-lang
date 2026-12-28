@@ -37,9 +37,9 @@ fn Combine<T: IAdd + IMul>(x: T, n: int32) -> int32 {
 
 @Test
 fn multi_bound_dispatches_each_concrete_class() {
-    let first = new First { bias: 3 };
+    const first = new First { bias: 3 };
     AssertEq(Combine(first, 4), 21);
-    let second = new Second { base: 5 };
+    const second = new Second { base: 5 };
     AssertEq(Combine(second, 2), 35);
 }
 

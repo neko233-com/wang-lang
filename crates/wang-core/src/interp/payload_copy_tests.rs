@@ -59,7 +59,7 @@ fn ordinary_owned_offer_rolls_back_before_admission_when_later_handle_is_borrowe
 
     let source = r#"
         fn channel() -> Channel<int64> {
-            let data: Channel<int64> = Channel.Create(2);
+            const data: Channel<int64> = Channel.Create(2);
             return data;
         }
         fn consume(value: Arc<int64>, token: CancellationToken, out: Channel<int64>) {}

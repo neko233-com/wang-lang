@@ -47,7 +47,7 @@ fn scoped_window_match_checks_each_syntactic_arm_not_just_live_ones() {
 var outside: int32 = 4;
 fn delegate(w: memview) -> int32 { return w.Get(0); }
 "#;
-    let caller = r#"fn main() { let owner = b"DA"; Bytes.WithReadWindow(owner, 0, 2, reader); }"#;
+    let caller = r#"fn main() { const owner = b"DA"; Bytes.WithReadWindow(owner, 0, 2, reader); }"#;
     for (matched, offender) in [
         ("match (outside) { 1 => w[0], _ => 0 }", "outside)"),
         (
@@ -93,9 +93,9 @@ fn reader(w: memview) -> int32 {
     return match (w[0]) { 68 => 4, _ => 0 };
 }
 "#;
-    for exposure in ["let alias = owner;", "let alias = owner.View();"] {
+    for exposure in ["const alias = owner;", "const alias = owner.View();"] {
         let source = format!(
-            r#"{shape} fn main() {{ let owner = b"DA"; {exposure} Bytes.WithReadWindow(owner, 0, 2, reader); }}"#
+            r#"{shape} fn main() {{ const owner = b"DA"; {exposure} Bytes.WithReadWindow(owner, 0, 2, reader); }}"#
         );
         let diagnostics = build_sources("main.wang", &[("main.wang".into(), source)]).unwrap_err();
         assert!(

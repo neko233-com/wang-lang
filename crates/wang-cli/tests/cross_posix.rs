@@ -61,9 +61,9 @@ fn worker(results: Channel<int>) {
 }
 
 fn main() {
-    let results: Channel<int> = Channel.Create(1);
-    let task: Task = Task.Launch(worker, results);
-    let value: int = results.Receive();
+    const results: Channel<int> = Channel.Create(1);
+    const task: Task = Task.Launch(worker, results);
+    const value: int = results.Receive();
     task.Join();
     Io.Println("got={value}");
 }

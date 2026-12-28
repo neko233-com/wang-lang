@@ -78,14 +78,14 @@ fn gated(ready: Channel<int>, gate: Channel<int>) {
 }
 async fn waiter(first: Task, second: Task, started: Channel<int>, out: Channel<int>) {
     started.TrySend(1);
-    let a = await first;
-    let ok1 = match (a) {
+    const a = await first;
+    const ok1 = match (a) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
     };
-    let b = await second;
-    let ok2 = match (b) {
+    const b = await second;
+    const ok2 = match (b) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
@@ -93,17 +93,17 @@ async fn waiter(first: Task, second: Task, started: Channel<int>, out: Channel<i
     if (ok1 && ok2) { out.TrySend(9); }
 }
 fn main() {
-    let r1: Channel<int> = Channel.Create(1);
-    let g1: Channel<int> = Channel.Create(1);
-    let t1 = Task.Launch(gated, r1, g1);
+    const r1: Channel<int> = Channel.Create(1);
+    const g1: Channel<int> = Channel.Create(1);
+    const t1 = Task.Launch(gated, r1, g1);
     AssertEq(r1.Receive(), 1);
-    let r2: Channel<int> = Channel.Create(1);
-    let g2: Channel<int> = Channel.Create(1);
-    let t2 = Task.Launch(gated, r2, g2);
+    const r2: Channel<int> = Channel.Create(1);
+    const g2: Channel<int> = Channel.Create(1);
+    const t2 = Task.Launch(gated, r2, g2);
     AssertEq(r2.Receive(), 1);
-    let started: Channel<int> = Channel.Create(1);
-    let out: Channel<int> = Channel.Create(1);
-    let w = waiter(t1, t2, started, out);
+    const started: Channel<int> = Channel.Create(1);
+    const out: Channel<int> = Channel.Create(1);
+    const w = waiter(t1, t2, started, out);
     AssertEq(started.Receive(), 1);
     Assert(!w.IsDone());
     g1.Send(1);
@@ -128,8 +128,8 @@ fn gated(ready: Channel<int>, gate: Channel<int>) {
 }
 async fn waiter(target: Task, started: Channel<int>, out: Channel<int>) {
     started.TrySend(1);
-    let outcome = await target;
-    let ok = match (outcome) {
+    const outcome = await target;
+    const ok = match (outcome) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
@@ -137,12 +137,12 @@ async fn waiter(target: Task, started: Channel<int>, out: Channel<int>) {
     if (ok) { out.TrySend(1); }
 }
 fn main() {
-    let ready: Channel<int> = Channel.Create(1);
-    let gate: Channel<int> = Channel.Create(1);
-    let target = Task.Launch(gated, ready, gate);
+    const ready: Channel<int> = Channel.Create(1);
+    const gate: Channel<int> = Channel.Create(1);
+    const target = Task.Launch(gated, ready, gate);
     AssertEq(ready.Receive(), 1);
-    let started: Channel<int> = Channel.Create(16);
-    let out: Channel<int> = Channel.Create(16);
+    const started: Channel<int> = Channel.Create(16);
+    const out: Channel<int> = Channel.Create(16);
 "#);
     for i in 0..16 {
         source.push_str(&format!("    let w{i} = waiter(target, started, out);\n"));
@@ -170,8 +170,8 @@ fn gated(ready: Channel<int>, gate: Channel<int>) {
 }
 async fn waiter(target: Task, started: Channel<int>, out: Channel<int>) {
     started.TrySend(1);
-    let outcome = await target;
-    let code = match (outcome) {
+    const outcome = await target;
+    const code = match (outcome) {
         TaskOutcome.Ready() => 1,
         TaskOutcome.Cancelled() => 2,
         TaskOutcome.Failed() => 3,
@@ -180,19 +180,19 @@ async fn waiter(target: Task, started: Channel<int>, out: Channel<int>) {
 }
 async fn quiet(target: Task, started: Channel<int>) {
     started.TrySend(1);
-    let _ = await target;
+    const _ = await target;
 }
 fn boom() {
     Panic("frame-fail");
 }
 fn main() {
-    let ready: Channel<int> = Channel.Create(1);
-    let gate: Channel<int> = Channel.Create(1);
-    let target = Task.Launch(gated, ready, gate);
+    const ready: Channel<int> = Channel.Create(1);
+    const gate: Channel<int> = Channel.Create(1);
+    const target = Task.Launch(gated, ready, gate);
     AssertEq(ready.Receive(), 1);
-    let started: Channel<int> = Channel.Create(1);
-    let out: Channel<int> = Channel.Create(1);
-    let failed = waiter(target, started, out);
+    const started: Channel<int> = Channel.Create(1);
+    const out: Channel<int> = Channel.Create(1);
+    const failed = waiter(target, started, out);
     AssertEq(started.Receive(), 1);
     Assert(!failed.IsDone());
     gate.Send(1);
@@ -201,12 +201,12 @@ fn main() {
     AssertEq(out.Receive(), 1);
     Assert(!failed.IsCancelled() && !failed.IsFailed());
 
-    let r2: Channel<int> = Channel.Create(1);
-    let g2: Channel<int> = Channel.Create(1);
-    let wake = Task.Launch(gated, r2, g2);
+    const r2: Channel<int> = Channel.Create(1);
+    const g2: Channel<int> = Channel.Create(1);
+    const wake = Task.Launch(gated, r2, g2);
     AssertEq(r2.Receive(), 1);
-    let s2: Channel<int> = Channel.Create(1);
-    let cancelled = quiet(wake, s2);
+    const s2: Channel<int> = Channel.Create(1);
+    const cancelled = quiet(wake, s2);
     AssertEq(s2.Receive(), 1);
     Assert(!cancelled.IsDone());
     Assert(cancelled.Cancel());
@@ -216,10 +216,10 @@ fn main() {
     g2.Send(1);
     Assert(wake.Join());
 
-    let failing = Task.LaunchFallible(boom);
-    let s3: Channel<int> = Channel.Create(1);
-    let o3: Channel<int> = Channel.Create(1);
-    let observed = waiter(failing, s3, o3);
+    const failing = Task.LaunchFallible(boom);
+    const s3: Channel<int> = Channel.Create(1);
+    const o3: Channel<int> = Channel.Create(1);
+    const observed = waiter(failing, s3, o3);
     AssertEq(s3.Receive(), 1);
     Assert(!failing.Join());
     Assert(failing.IsFailed());
@@ -250,18 +250,18 @@ async fn waiter(
     owner: Arc<int>
 ) {
     started.TrySend(1);
-    let a = await first;
-    let aok = match (a) {
+    const a = await first;
+    const aok = match (a) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
     };
-    let alias = owner.Clone();
-    let same_label = label == "frame-label";
-    let midpoint = enabled && same_label && aok;
+    const alias = owner.Clone();
+    const same_label = label == "frame-label";
+    const midpoint = enabled && same_label && aok;
     if (midpoint) { middle.TrySend(1); }
-    let b = await second;
-    let bok = match (b) {
+    const b = await second;
+    const bok = match (b) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
@@ -271,20 +271,20 @@ async fn waiter(
     }
 }
 fn main() {
-    let r1: Channel<int> = Channel.Create(1);
-    let g1: Channel<int> = Channel.Create(1);
-    let first = Task.Launch(gated, r1, g1);
+    const r1: Channel<int> = Channel.Create(1);
+    const g1: Channel<int> = Channel.Create(1);
+    const first = Task.Launch(gated, r1, g1);
     AssertEq(r1.Receive(), 1);
-    let r2: Channel<int> = Channel.Create(1);
-    let g2: Channel<int> = Channel.Create(1);
-    let second = Task.Launch(gated, r2, g2);
+    const r2: Channel<int> = Channel.Create(1);
+    const g2: Channel<int> = Channel.Create(1);
+    const second = Task.Launch(gated, r2, g2);
     AssertEq(r2.Receive(), 1);
-    let started: Channel<int> = Channel.Create(1);
-    let middle: Channel<int> = Channel.Create(1);
-    let out: Channel<int> = Channel.Create(1);
-    let owner = Arc.New(77);
-    let base = owner.StrongCount();
-    let pending = waiter(
+    const started: Channel<int> = Channel.Create(1);
+    const middle: Channel<int> = Channel.Create(1);
+    const out: Channel<int> = Channel.Create(1);
+    const owner = Arc.New(77);
+    const base = owner.StrongCount();
+    const pending = waiter(
         first, second, started, middle, out, "frame-label", true, owner
     );
     AssertEq(started.Receive(), 1);
@@ -310,8 +310,8 @@ fn timer_await_frame_matches_vm_and_wbc() {
     let source = r#"
 async fn wait_deadline(deadline: Task, started: Channel<int>, out: Channel<int>) {
     started.TrySend(1);
-    let outcome = await deadline;
-    let ready = match (outcome) {
+    const outcome = await deadline;
+    const ready = match (outcome) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
@@ -319,10 +319,10 @@ async fn wait_deadline(deadline: Task, started: Channel<int>, out: Channel<int>)
     if (ready) { out.TrySend(5); }
 }
 fn main() {
-    let deadline = Task.AfterMs(30);
-    let started: Channel<int> = Channel.Create(1);
-    let out: Channel<int> = Channel.Create(1);
-    let pending = wait_deadline(deadline, started, out);
+    const deadline = Task.AfterMs(30);
+    const started: Channel<int> = Channel.Create(1);
+    const out: Channel<int> = Channel.Create(1);
+    const pending = wait_deadline(deadline, started, out);
     AssertEq(started.Receive(), 1);
     Assert(!pending.IsDone());
     Assert(pending.Join());

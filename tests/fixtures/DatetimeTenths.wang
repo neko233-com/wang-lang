@@ -1,10 +1,10 @@
 import datetime;
 
 fn show_precision(epoch_ms: int64, offset: int32) {
-    let value = datetime.from_epoch_ms_at(epoch_ms, offset);
-    let tenths = "yyyy-MM-dd HH:mm:ss.S";
-    let hundredths = "yyyy-MM-dd HH:mm:ss.SS";
-    let millis = "yyyy-MM-dd HH:mm:ss.SSS";
+    const value = datetime.from_epoch_ms_at(epoch_ms, offset);
+    const tenths = "yyyy-MM-dd HH:mm:ss.S";
+    const hundredths = "yyyy-MM-dd HH:mm:ss.SS";
+    const millis = "yyyy-MM-dd HH:mm:ss.SSS";
     Io.Println(datetime.parse_at(value.format(tenths), tenths, offset).to_epoch_ms());
     Io.Println(datetime.parse_at(value.format(hundredths), hundredths, offset).to_epoch_ms());
     Io.Println(datetime.parse_at(value.format(millis), millis, offset).to_epoch_ms());
@@ -29,7 +29,7 @@ fn main() {
     show_precision(86399999, 345);
     show_precision(1709210096789, 480);
 
-    let pattern = "yyyy-MM-dd HH:mm:ss.S'7'ZZ";
+    const pattern = "yyyy-MM-dd HH:mm:ss.S'7'ZZ";
     Io.Println(datetime.parse("1970-01-01 05:30:00.97+05:30", pattern).to_epoch_ms());
     Io.Println(datetime.parse("S1", "'S'S").to_epoch_ms());
 }

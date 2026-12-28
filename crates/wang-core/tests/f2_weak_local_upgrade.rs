@@ -28,14 +28,14 @@ fn weak_upgrade_uses_an_owning_inline_option() {
 #[test]
 fn an_optional_weak_result_is_not_a_bare_rc_or_a_task_transport() {
     for source in [
-        "fn f(weak: Weak<int64>) { let local: Rc<int64> = weak.Upgrade(); }",
-        "fn f(weak: Weak<int64>) { let erased: any = weak.Upgrade(); }",
-        "fn f(weak: Weak<int64>) { let list = [weak.Upgrade()]; }",
+        "fn f(weak: Weak<int64>) { const local: Rc<int64> = weak.Upgrade(); }",
+        "fn f(weak: Weak<int64>) { const erased: any = weak.Upgrade(); }",
+        "fn f(weak: Weak<int64>) { const list = [weak.Upgrade()]; }",
         "extern fn f(x: Option<rc<int64>>);",
         "class Holder { handle: Option<rc<int64>>; }",
         "fn worker(incoming: Option<rc<int64>>) {} fn f(weak: Weak<int64>) { Task.Launch(worker, weak.Upgrade()); }",
-        "fn f(weak: Weak<int64>) { let r = weak.Upgrade(); AssertEq(r, r); }",
-        "fn f(weak: Weak<int64>) { let r = weak.Upgrade(); let same = r == r; }",
+        "fn f(weak: Weak<int64>) { const r = weak.Upgrade(); AssertEq(r, r); }",
+        "fn f(weak: Weak<int64>) { const r = weak.Upgrade(); const same = r == r; }",
     ] {
         let diagnostics = build_sources("main.wang", &[("main.wang".into(), source.into())]).unwrap_err();
         assert!(diagnostics.iter().any(|d| d.code.as_deref() == Some("E_OPTION_CONTEXT")),
@@ -62,11 +62,11 @@ fn an_optional_weak_result_is_not_a_bare_rc_or_a_task_transport() {
 fn supports_only_proven_weak_some_and_immutable_optional_slots() {
     for (source, code) in [
         (
-            "fn f(weak: Weak<string>) { let v = weak.Upgrade(); }",
+            "fn f(weak: Weak<string>) { const v = weak.Upgrade(); }",
             "E_WEAK_UPGRADE_PAYLOAD",
         ),
         (
-            "fn f(weak: Weak<int32>) { let v = weak.Upgrade(); }",
+            "fn f(weak: Weak<int32>) { const v = weak.Upgrade(); }",
             "E_WEAK_UPGRADE_PAYLOAD",
         ),
         (
@@ -74,7 +74,7 @@ fn supports_only_proven_weak_some_and_immutable_optional_slots() {
             "E_OPTION_RC_MUTABLE",
         ),
         (
-            "fn f(value: Rc<int64>) { let v = Option.Some(value); }",
+            "fn f(value: Rc<int64>) { const v = Option.Some(value); }",
             "E_OPTION_RC_PRODUCER",
         ),
         (
@@ -96,9 +96,9 @@ fn supports_only_proven_weak_some_and_immutable_optional_slots() {
 fn a_proven_live_payload_still_uses_the_existing_vm_rc_cast() {
     let source = r#"
         fn main() {
-            let owner: Arc<int64> = Arc.New(42);
-            let weak = owner.Downgrade();
-            let value = match (weak.Upgrade()) {
+            const owner: Arc<int64> = Arc.New(42);
+            const weak = owner.Downgrade();
+            const value = match (weak.Upgrade()) {
                 Option.Some(local) => inspect(local),
                 Option.None() => 0,
             };
@@ -106,8 +106,8 @@ fn a_proven_live_payload_still_uses_the_existing_vm_rc_cast() {
             AssertEq(weak.StrongCount(), 1);
         }
         fn inspect(local: Rc<int64>) -> int64 {
-            let erased: any = local;
-            let checked = erased as Rc<int64>;
+            const erased: any = local;
+            const checked = erased as Rc<int64>;
             return checked.Get();
         }
     "#;

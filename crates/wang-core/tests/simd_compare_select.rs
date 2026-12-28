@@ -19,22 +19,22 @@ fn moving_boxes_execute_the_checked_simd_pair() {
 fn checked_pair_refuses_mixed_types_and_unproven_execution_modes() {
     let restrict = [
         (r#"fn main() {
-            let i = Simd.Int32x4(0, 0, 0, 0);
-            let f = Simd.Float32x4(0.0, 0.0, 0.0, 0.0);
-            let m = Simd.LessFloat32(i, f);
+            const i = Simd.Int32x4(0, 0, 0, 0);
+            const f = Simd.Float32x4(0.0, 0.0, 0.0, 0.0);
+            const m = Simd.LessFloat32(i, f);
         }"#, "type mismatch"),
         (r#"fn main() {
-            let f = Simd.Float32x4(0.0, 0.0, 0.0, 0.0);
-            let m = Simd.SelectFloat32(f, f, f);
+            const f = Simd.Float32x4(0.0, 0.0, 0.0, 0.0);
+            const m = Simd.SelectFloat32(f, f, f);
         }"#, "type mismatch"),
         (r#"fn main() {
-            let m = Simd.Int32x4(0, 0, 0, 0);
-            let f = Simd.Float32x4(0.0, 0.0, 0.0, 0.0);
-            let v = Simd.SelectFloat32(m, f, m);
+            const m = Simd.Int32x4(0, 0, 0, 0);
+            const f = Simd.Float32x4(0.0, 0.0, 0.0, 0.0);
+            const v = Simd.SelectFloat32(m, f, m);
         }"#, "type mismatch"),
         (r#"fn main() {
-            let f = Simd.Float32x4(0.0, 0.0, 0.0, 0.0);
-            let v = Simd.LessFloat32(f);
+            const f = Simd.Float32x4(0.0, 0.0, 0.0, 0.0);
+            const v = Simd.LessFloat32(f);
         }"#, "expects 2 argument"),
         (r#"@NoPanic fn cannot_prove(a: float32x4, b: float32x4) -> int32x4 {
             return Simd.LessFloat32(a, b);
@@ -45,8 +45,8 @@ fn checked_pair_refuses_mixed_types_and_unproven_execution_modes() {
         }
         fn main() {}"#, "unverified builtin"),
         (r#"fn worker() {
-            let a = Simd.Float32x4(0.0, 0.0, 0.0, 0.0);
-            let m = Simd.LessFloat32(a, a);
+            const a = Simd.Float32x4(0.0, 0.0, 0.0, 0.0);
+            const m = Simd.LessFloat32(a, a);
         }
         fn main() { Task.LaunchFallible(worker); }"#, "outside checked scoped task execution"),
     ];

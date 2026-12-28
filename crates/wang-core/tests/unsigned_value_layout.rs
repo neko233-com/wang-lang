@@ -141,7 +141,7 @@ fn signed_sources_width_changes_and_nonliteral_lanes_are_not_implicit() {
     );
     for (kind, value) in [("uint32", "4294967296"), ("uint32", "signed"), ("uint64", "signed"), ("uint64", "-1")] {
         reject(&format!(
-            "struct R {{ x: {kind}; }} fn main() {{ let signed: int32 = 3; let r = new R {{ x: {value} }}; }}"
+            "struct R {{ x: {kind}; }} fn main() {{ const signed: int32 = 3; const r = new R {{ x: {value} }}; }}"
         ), "E_VALUE_UNSIGNED_INIT", Some(value));
     }
     for index in ["lane", "2", "-1", "lane + 1"] {
@@ -175,7 +175,7 @@ fn unproved_ownership_or_call_boundaries_do_not_accept_aligned_records() {
     reject(&format!("{base} fn f(take x: S) {{}} fn main() {{}}"), "E_TAKE_SIGNATURE", None);
     reject("class C { n: uint32; } struct R { x: uint64; owner: C; } fn main() {}", "E_VALUE_LAYOUT", None);
     reject("struct R { x: uint64; owner: Rc<int>; } fn main() {}", "E_VALUE_LAYOUT", None);
-    reject(&format!("{base} async fn f() {{ let s = new S {{ x: 2 }}; }} fn main() {{}}"), "E_VALUE_LAYOUT", None);
+    reject(&format!("{base} async fn f() {{ const s = new S {{ x: 2 }}; }} fn main() {{}}"), "E_VALUE_LAYOUT", None);
     for tail in [
         r#"extern "example.dll" { fn take_record(s: S); } fn main() {}"#,
         "fn main(value: S) {}",

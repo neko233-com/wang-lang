@@ -8,11 +8,11 @@ fn tail(p: ptr, offset: int64) -> ptr {
 
 @Test
 fn native_pointer_storage_and_widths() {
-    let p = Ptr.Alloc(32);
-    let b = new BufferSlot { base: p };
+    const p = Ptr.Alloc(32);
+    const b = new BufferSlot { base: p };
     Assert(!Ptr.IsNull(b.base));
     Assert(Ptr.IsNull(Ptr.LoadPtr(b.base)));
-    let q = tail(p, 8);
+    const q = tail(p, 8);
     Ptr.StorePtr(p, q);
     Ptr.StoreI32(Ptr.LoadPtr(p), -2);
     AssertEq(Ptr.LoadU8(q), 254);
@@ -29,8 +29,8 @@ fn native_pointer_storage_and_widths() {
 
 @Test
 fn native_c_string_is_owned_and_independent() {
-    let suffix = "世界";
-    let text = Ptr.ToCstr("engine " + suffix);
+    const suffix = "世界";
+    const text = Ptr.ToCstr("engine " + suffix);
     AssertEq(Ptr.ReadCstr(text), "engine 世界");
     AssertEq(Ptr.LoadU8(Ptr.Add(text, 13)), 0);
     Ptr.Free(text);
@@ -38,10 +38,10 @@ fn native_c_string_is_owned_and_independent() {
 
 @Test
 fn native_pointer_pool_is_zeroed_after_reuse() {
-    let slots: List<ptr> = List.New();
+    const slots: List<ptr> = List.New();
     var i: int64 = 0;
     while (i < 300) {
-        let p = Ptr.Alloc(8);
+        const p = Ptr.Alloc(8);
         AssertEq(Ptr.LoadI64(p), 0);
         Ptr.StoreI64(p, i);
         slots.Push(p);
@@ -49,7 +49,7 @@ fn native_pointer_pool_is_zeroed_after_reuse() {
     }
     while (i > 0) {
         i -= 1;
-        let p = slots.Pop();
+        const p = slots.Pop();
         AssertEq(Ptr.LoadI64(p), i);
         Ptr.Free(p);
     }

@@ -44,7 +44,7 @@ fn field_set_win64_requires_a_literal_name() {
         }
 
         fn main() {
-            let score = new Score { points: 1 };
+            const score = new Score { points: 1 };
             Io.Println(Reflect.FieldSet(score, selected_name(), 9));
         }
     "#;

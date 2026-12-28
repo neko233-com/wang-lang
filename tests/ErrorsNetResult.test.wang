@@ -6,16 +6,16 @@
 
 @Test
 fn try_tcp_connect_recovers_on_refused_and_loopback_without_trap() {
-    let listener = Net.TcpListen("127.0.0.1:0");
-    let addr = Net.LocalAddr(listener);
+    const listener = Net.TcpListen("127.0.0.1:0");
+    const addr = Net.LocalAddr(listener);
 
-    let ok = Net.TryTcpConnect(addr);
+    const ok = Net.TryTcpConnect(addr);
     Assert(Result.IsOk(ok));
     AssertEq(Result.UnwrapOr(ok, false), true);
 
     Net.Close(listener);
 
-    let refused = Net.TryTcpConnect("127.0.0.1:1");
+    const refused = Net.TryTcpConnect("127.0.0.1:1");
     Assert(!Result.IsOk(refused));
     Assert(Result.IsErr(refused));
 }

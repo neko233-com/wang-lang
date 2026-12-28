@@ -24,8 +24,8 @@ fn impure_direct_capture_falls_back_to_ordinary_async_without_plan() {
         fn empty() {}
         fn pass(task: Task) -> Task { return task; }
         async fn waiter(target: Task) {
-            let outcome = await target;
-            let ok = match (outcome) {
+            const outcome = await target;
+            const ok = match (outcome) {
                 TaskOutcome.Ready() => true,
                 TaskOutcome.Cancelled() => false,
                 TaskOutcome.Failed() => false,
@@ -33,8 +33,8 @@ fn impure_direct_capture_falls_back_to_ordinary_async_without_plan() {
             Assert(ok);
         }
         fn main() {
-            let task = Task.Launch(empty);
-            let pending = waiter(pass(task));
+            const task = Task.Launch(empty);
+            const pending = waiter(pass(task));
             Assert(pending.Join());
         }
     "#;
@@ -55,8 +55,8 @@ fn resumed_await_refuses_an_ancestor_cycle_without_fabricating_outcome() {
     let source = r#"
         fn empty() {}
         async fn child(own: Task, out: Channel<int>) {
-            let outcome = await own;
-            let ok = match (outcome) {
+            const outcome = await own;
+            const ok = match (outcome) {
                 TaskOutcome.Ready() => true,
                 TaskOutcome.Cancelled() => false,
                 TaskOutcome.Failed() => false,
@@ -64,15 +64,15 @@ fn resumed_await_refuses_an_ancestor_cycle_without_fabricating_outcome() {
             if (ok) { out.TrySend(1); }
         }
         fn parent(ready: Task, selves: Channel<Task>, out: Channel<int>) {
-            let own = selves.Receive();
+            const own = selves.Receive();
             child(own, out);
         }
         fn main() {
-            let stable = Task.Launch(empty);
+            const stable = Task.Launch(empty);
             Assert(stable.Join());
-            let selves: Channel<Task> = Channel.Create(1);
-            let out: Channel<int> = Channel.Create(1);
-            let scope = Task.LaunchScoped(parent, stable, selves, out);
+            const selves: Channel<Task> = Channel.Create(1);
+            const out: Channel<int> = Channel.Create(1);
+            const scope = Task.LaunchScoped(parent, stable, selves, out);
             selves.Send(scope);
             Assert(!scope.Join());
             Assert(scope.IsFailed());

@@ -11,11 +11,11 @@ fn append_rows(result: List<string>, batch: csvstream.Batch) {
 
 @Test
 fn csv_every_cut_including_crlf_and_double_quotes() {
-    let text = "\u{feff}id,note,\r\n01,\"中\"\"文\r\n🧾\",\r02,x,\n03,\"\",end";
+    const text = "\u{feff}id,note,\r\n01,\"中\"\"文\r\n🧾\",\r02,x,\n03,\"\",end";
     var i: int32 = 0;
     while (i <= text.Len()) {
-        let decoder = csvstream.reader(",", 3, 32, 4);
-        let result: List<string> = List.New();
+        const decoder = csvstream.reader(",", 3, 32, 4);
+        const result: List<string> = List.New();
         append_rows(result, decoder.feed(""));
         append_rows(result, decoder.feed(text.Substr(0, i)));
         append_rows(result, decoder.feed(""));
@@ -34,9 +34,9 @@ fn csv_every_cut_including_crlf_and_double_quotes() {
 
 @Test
 fn csv_feed_one_character_at_a_time() {
-    let decoder = csvstream.reader(";", 2, 20, 3);
-    let symbols = "a;\"b\"\"c\"\r\n;\n\"\";".Split("");
-    let result: List<string> = List.New();
+    const decoder = csvstream.reader(";", 2, 20, 3);
+    const symbols = "a;\"b\"\"c\"\r\n;\n\"\";".Split("");
+    const result: List<string> = List.New();
     var i: int32 = 0;
     while (i < symbols.Len()) {
         append_rows(result, decoder.feed(symbols[i]));
@@ -50,9 +50,9 @@ fn csv_feed_one_character_at_a_time() {
 fn csv_empty_records_and_storage_are_independent() {
     AssertEq(csvstream.parse("", ",", 1, 1, 1).rows.Len(), 0);
     AssertEq(csvstream.parse("\u{feff}", ",", 1, 1, 1).rows.Len(), 0);
-    let d = csvstream.reader(",", 2, 4, 4);
-    let first = d.feed("\r");
-    let second = d.feed("\n,\n  ,\r\nx");
+    const d = csvstream.reader(",", 2, 4, 4);
+    const first = d.feed("\r");
+    const second = d.feed("\n,\n  ,\r\nx");
     AssertEq(first.rows.Len(), 1);
     AssertEq(first.rows.Get(0).fields.Len(), 1);
     AssertEq(first.rows.Get(0).fields.Get(0), "");
@@ -65,16 +65,16 @@ fn csv_empty_records_and_storage_are_independent() {
 
 @Test
 fn csv_encoding_preserves_literal_data() {
-    let fields: List<string> = List.New();
+    const fields: List<string> = List.New();
     fields.Push("\u{feff}0001");
     fields.Push("a界b\"c");
     fields.Push(" \r\n ");
     fields.Push("");
-    let encoded = csvstream.encode_row(fields, "界");
+    const encoded = csvstream.encode_row(fields, "界");
     AssertEq(encoded, "\"\u{feff}0001\"界\"a界b\"\"c\"界\" \r\n \"界\"\"\r\n");
-    let decoded = csvstream.parse(encoded, "界", 4, 80, 1);
+    const decoded = csvstream.parse(encoded, "界", 4, 80, 1);
     Assert(decoded.ok);
-    let row = decoded.rows.Get(0).fields;
+    const row = decoded.rows.Get(0).fields;
     AssertEq(row.Len(), fields.Len());
     var i: int32 = 0;
     while (i < fields.Len()) {
@@ -86,14 +86,14 @@ fn csv_encoding_preserves_literal_data() {
 
 @Test
 fn csv_encode_rows_preserves_gameplay_fields_and_order() {
-    let text = "0001,\"Village, east\",\"Report \"\"ready\"\"\r\nbring map\",\r\n0020,林地,🧾\n";
-    let expected = "\"0001\",\"Village, east\",\"Report \"\"ready\"\"\r\nbring map\",\"\"\r\n\"0020\",\"林地\",\"🧾\"\r\n";
-    let parsed = csvstream.parse(text, ",", 4, 100, 2);
+    const text = "0001,\"Village, east\",\"Report \"\"ready\"\"\r\nbring map\",\r\n0020,林地,🧾\n";
+    const expected = "\"0001\",\"Village, east\",\"Report \"\"ready\"\"\r\nbring map\",\"\"\r\n\"0020\",\"林地\",\"🧾\"\r\n";
+    const parsed = csvstream.parse(text, ",", 4, 100, 2);
     Assert(parsed.ok);
     AssertEq(parsed.rows.Len(), 2);
-    let first = parsed.rows.Get(0);
-    let second = parsed.rows.Get(1);
-    let encoded = csvstream.encode_rows(parsed.rows, ",");
+    const first = parsed.rows.Get(0);
+    const second = parsed.rows.Get(1);
+    const encoded = csvstream.encode_rows(parsed.rows, ",");
     AssertEq(encoded, expected);
     AssertEq(encoded, csvstream.encode_row(first.fields, ",") + csvstream.encode_row(second.fields, ","));
     AssertEq(parsed.rows.Len(), 2);
@@ -106,7 +106,7 @@ fn csv_encode_rows_preserves_gameplay_fields_and_order() {
     AssertEq(second.fields.Get(0), "0020");
     AssertEq(second.fields.Get(1), "林地");
     AssertEq(second.fields.Get(2), "🧾");
-    let decoded = csvstream.parse(encoded, ",", 4, 100, 2);
+    const decoded = csvstream.parse(encoded, ",", 4, 100, 2);
     Assert(decoded.ok);
     AssertEq(decoded.rows.Len(), 2);
     AssertEq(decoded.rows.Get(0).fields.Join("|"), first.fields.Join("|"));
@@ -115,11 +115,11 @@ fn csv_encode_rows_preserves_gameplay_fields_and_order() {
 
 @Test
 fn csv_encode_rows_distinguishes_empty_table_and_one_empty_field() {
-    let empty: List<csvstream.Row> = List.New();
+    const empty: List<csvstream.Row> = List.New();
     AssertEq(csvstream.encode_rows(empty, ";"), "");
-    let parsed = csvstream.parse("\r\n", ";", 1, 2, 1);
+    const parsed = csvstream.parse("\r\n", ";", 1, 2, 1);
     Assert(parsed.ok);
-    let row = parsed.rows.Get(0);
+    const row = parsed.rows.Get(0);
     AssertEq(csvstream.encode_rows([row], ";"), "\"\"\r\n");
     AssertEq(row.fields.Len(), 1);
     AssertEq(row.fields.Get(0), "");
@@ -127,13 +127,13 @@ fn csv_encode_rows_distinguishes_empty_table_and_one_empty_field() {
 
 @Test
 fn csv_encode_rows_reuses_the_single_row_non_ascii_delimiter() {
-    let parsed = csvstream.parse("\"a🧾b\"🧾x\r\n中🧾\n", "🧾", 2, 20, 2);
+    const parsed = csvstream.parse("\"a🧾b\"🧾x\r\n中🧾\n", "🧾", 2, 20, 2);
     Assert(parsed.ok);
     AssertEq(parsed.rows.Len(), 2);
-    let encoded = csvstream.encode_rows(parsed.rows, "🧾");
+    const encoded = csvstream.encode_rows(parsed.rows, "🧾");
     AssertEq(encoded, "\"a🧾b\"🧾\"x\"\r\n\"中\"🧾\"\"\r\n");
     AssertEq(encoded, csvstream.encode_row(parsed.rows.Get(0).fields, "🧾") + csvstream.encode_row(parsed.rows.Get(1).fields, "🧾"));
-    let roundtrip = csvstream.parse(encoded, "🧾", 2, 20, 2);
+    const roundtrip = csvstream.parse(encoded, "🧾", 2, 20, 2);
     Assert(roundtrip.ok);
     AssertEq(roundtrip.rows.Len(), 2);
     AssertEq(roundtrip.rows.Get(0).fields.Get(0), "a🧾b");
@@ -160,11 +160,11 @@ fn assert_clean_csv_end(batch: csvstream.Batch) {
 
 @Test
 fn csv_late_feed_does_not_replace_successful_finish() {
-    let decoder = csvstream.reader(",", 2, 64, 3);
-    let first = decoder.feed("0001,Scout\r\n0002,\"Village, east\"");
+    const decoder = csvstream.reader(",", 2, 64, 3);
+    const first = decoder.feed("0001,Scout\r\n0002,\"Village, east\"");
     Assert(first.ok);
     AssertEq(first.rows.Len(), 1);
-    let tail = decoder.finish();
+    const tail = decoder.finish();
     Assert(tail.ok);
     AssertEq(tail.rows.Len(), 1);
     AssertEq(tail.rows.Get(0).fields.Join("|"), "0002|Village, east");
@@ -176,7 +176,7 @@ fn csv_late_feed_does_not_replace_successful_finish() {
     AssertEq(first.rows.Get(0).fields.Join("|"), "0001|Scout");
     AssertEq(tail.rows.Get(0).fields.Join("|"), "0002|Village, east");
 
-    let empty = csvstream.reader(",", 2, 64, 3);
+    const empty = csvstream.reader(",", 2, 64, 3);
     assert_clean_csv_end(empty.finish());
     failure(empty.feed(""), "finished", 1, 1);
     assert_clean_csv_end(empty.finish());
@@ -184,13 +184,13 @@ fn csv_late_feed_does_not_replace_successful_finish() {
 
 @Test
 fn csv_limits_include_syntax_but_not_outer_crlf() {
-    let d = csvstream.reader(",", 2, 5, 2);
+    const d = csvstream.reader(",", 2, 5, 2);
     Assert(d.feed("\u{feff}\"🧾\",a\r").ok);
     Assert(d.feed("\n\"\r\n\",\r").ok);
     Assert(d.feed("\n").ok);
     failure(d.feed("\n"), "too_many_records", 3, 1);
     failure(d.finish(), "too_many_records", 3, 1);
-    let small = csvstream.reader(",", 2, 4, 1);
+    const small = csvstream.reader(",", 2, 4, 1);
     Assert(small.feed("a,\"b").ok);
     failure(small.feed("\""), "record_too_long", 1, 2);
     failure(small.finish(), "record_too_long", 1, 2);
@@ -201,8 +201,8 @@ fn csv_limits_include_syntax_but_not_outer_crlf() {
 
 @Test
 fn csv_bad_quotes_and_terminal_errors() {
-    let d = csvstream.reader(",", 2, 50, 5);
-    let batch = d.feed("x,y\n1,\"secret\" trailing\nz,w");
+    const d = csvstream.reader(",", 2, 50, 5);
+    const batch = d.feed("x,y\n1,\"secret\" trailing\nz,w");
     AssertEq(batch.rows.Len(), 1);
     AssertEq(batch.rows.Get(0).fields.Join("|"), "x|y");
     AssertEq(batch.code, "after_quote");
@@ -211,7 +211,7 @@ fn csv_bad_quotes_and_terminal_errors() {
     failure(csvstream.parse("ok\nx\"y", ",", 2, 50, 5), "unexpected_quote", 2, 1);
     failure(csvstream.parse("ok\n\"a\nb\",x\n\"z\" ", ",", 2, 50, 5), "after_quote", 3, 1);
     failure(csvstream.parse("ok\nx,\"a\"\"", ",", 2, 50, 5), "unterminated_quote", 2, 2);
-    let open = csvstream.reader(",", 2, 50, 5);
+    const open = csvstream.reader(",", 2, 50, 5);
     AssertEq(open.feed("ok\nx,\"a").rows.Len(), 1);
     Assert(open.feed("\nb").ok);
     failure(open.finish(), "unterminated_quote", 2, 2);
@@ -221,13 +221,13 @@ fn csv_bad_quotes_and_terminal_errors() {
 
 @Test
 fn csv_chunk_budget_precedes_bom_and_line_endings() {
-    let d = csvstream.reader(",", 2, 6, 1);
-    let text = "\u{feff}01,\"🧾\"\r\n";
+    const d = csvstream.reader(",", 2, 6, 1);
+    const text = "\u{feff}01,\"🧾\"\r\n";
     AssertEq(text.Len(), 9);
     failure(d.feed_limited("", -1), "invalid_chunk_limit", 1, 1);
     failure(d.feed_limited(text, 8), "chunk_too_long", 1, 1);
     assert_clean_csv_end(d.feed_limited("", 0));
-    let exact = d.feed_limited(text, 9);
+    const exact = d.feed_limited(text, 9);
     Assert(exact.ok);
     AssertEq(exact.rows.Len(), 1);
     AssertEq(exact.rows.Get(0).fields.Join("|"), "01|🧾");
@@ -238,14 +238,14 @@ fn csv_chunk_budget_precedes_bom_and_line_endings() {
 
 @Test
 fn csv_chunk_retry_preserves_crlf_and_quoted_field_state() {
-    let d = csvstream.reader(",", 2, 16, 2);
-    let first = d.feed("ok,y\r");
+    const d = csvstream.reader(",", 2, 16, 2);
+    const first = d.feed("ok,y\r");
     AssertEq(first.rows.Len(), 1);
     failure(d.feed_limited("\n1,\"a\"", 5), "chunk_too_long", 2, 1);
     assert_clean_csv_end(d.feed_limited("\n1,\"a\"", 6));
     failure(d.feed_limited("\"b\"\n", 3), "chunk_too_long", 2, 2);
     failure(d.feed_limited("x", -1), "invalid_chunk_limit", 2, 2);
-    let second = d.feed_limited("\"b\"\n", 4);
+    const second = d.feed_limited("\"b\"\n", 4);
     Assert(second.ok);
     AssertEq(second.rows.Len(), 1);
     AssertEq(second.rows.Get(0).fields.Join("|"), "1|a\"b");
@@ -255,10 +255,10 @@ fn csv_chunk_retry_preserves_crlf_and_quoted_field_state() {
 
 @Test
 fn csv_chunk_rejection_precedes_parsing_but_not_terminal_failure() {
-    let d = csvstream.reader(",", 2, 10, 5);
-    let chunk = "x,y\n1,a,b\n";
+    const d = csvstream.reader(",", 2, 10, 5);
+    const chunk = "x,y\n1,a,b\n";
     failure(d.feed_limited(chunk, 0), "chunk_too_long", 1, 1);
-    let failed = d.feed_limited(chunk, chunk.Len());
+    const failed = d.feed_limited(chunk, chunk.Len());
     Assert(!failed.ok);
     AssertEq(failed.code, "too_many_columns");
     AssertEq(failed.record, 2);
@@ -272,23 +272,23 @@ fn csv_chunk_rejection_precedes_parsing_but_not_terminal_failure() {
 
 @Test
 fn csv_output_budget_counts_escaping_and_multibyte_delimiters() {
-    let fields: List<string> = List.New();
+    const fields: List<string> = List.New();
     fields.Push("A\"B");
     fields.Push("\r\n🧾");
     fields.Push("");
-    let expected = "\"A\"\"B\"界\"\r\n🧾\"界\"\"\r\n";
+    const expected = "\"A\"\"B\"界\"\r\n🧾\"界\"\"\r\n";
     AssertEq(expected.Len(), 17);
     var cap: int32 = 0;
     while (cap < expected.Len()) {
         AssertEq(csvstream.encode_row_limited(fields, "界", cap), "");
         cap += 1;
     }
-    let text = csvstream.encode_row_limited(fields, "界", expected.Len());
+    const text = csvstream.encode_row_limited(fields, "界", expected.Len());
     AssertEq(text, expected);
     AssertEq(text, csvstream.encode_row(fields, "界"));
     AssertEq(csvstream.encode_row_limited(fields, "界", 2147483647), expected);
-    let d = csvstream.reader("界", 3, 15, 1);
-    let result = d.feed_limited(text, 17);
+    const d = csvstream.reader("界", 3, 15, 1);
+    const result = d.feed_limited(text, 17);
     Assert(result.ok);
     AssertEq(result.rows.Len(), 1);
     AssertEq(result.rows.Get(0).fields.Join("|"), "A\"B|\r\n🧾|");

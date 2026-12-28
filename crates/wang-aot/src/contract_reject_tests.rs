@@ -102,12 +102,12 @@ fn removed_result_err_name_is_rejected_constructor_and_pattern() {
 #[test]
 fn result_is_unsupported_in_storage_erasure_extern_async_and_channel() {
     for source in [
-        "let global: Result<int32, int32> = Result.Ok(0);",
+        "const global: Result<int32, int32> = Result.Ok(0);",
         "class T { v: Result<int32, int32>; }",
-        "fn f() { let packed = [Result.Ok(0)]; }",
-        "fn f() { let erased: any = Result.Error(0); }",
+        "fn f() { const packed = [Result.Ok(0)]; }",
+        "fn f() { const erased: any = Result.Error(0); }",
         "extern fn f(x: Result<int32, int32>);",
-        "async fn f() { let r = Result.Ok(0); }",
+        "async fn f() { const r = Result.Ok(0); }",
         "fn f(v: Channel<Result<int32, int32>>) {}",
     ] {
         rejects_code(source, "E_RESULT_CONTEXT");
@@ -119,7 +119,7 @@ fn rejected_shift_and_result_context_diagnostics_keep_code_span_and_file() {
     let shift = reject_located("fn bad(n: int64) { Math.ShiftRight(n, 64); }", "E_SHIFT_COUNT");
     assert_eq!(shift.severity, wang_core::source::Severity::Error);
     reject_located("fn bad(n: int8) { Math.ShiftLeft(n, 8); }", "E_SHIFT_COUNT");
-    reject_located("fn f() { let packed = [Result.Ok(0)]; }", "E_RESULT_CONTEXT");
+    reject_located("fn f() { const packed = [Result.Ok(0)]; }", "E_RESULT_CONTEXT");
     reject_located("class T { v: Result<int32, int32>; }", "E_RESULT_CONTEXT");
     let result = reject_located("class T { v: Result<int32, int32>; }", "E_RESULT_CONTEXT");
     assert_eq!(result.severity, wang_core::source::Severity::Error);
@@ -128,7 +128,7 @@ fn rejected_shift_and_result_context_diagnostics_keep_code_span_and_file() {
 #[test]
 fn simd_ordered_compare_in_fallible_worker_is_rejected() {
     rejects_code(
-        "fn worker(out: Channel<int32>) { let a = Simd.Float32x4(1.0, 2.0, 3.0, 4.0); let b = Simd.Float32x4(5.0, 6.0, 7.0, 8.0); Simd.LessFloat32(a, b); } fn launch() { let out: Channel<int32> = Channel.Create(4); Task.LaunchFallible(worker, out); }",
+        "fn worker(out: Channel<int32>) { const a = Simd.Float32x4(1.0, 2.0, 3.0, 4.0); const b = Simd.Float32x4(5.0, 6.0, 7.0, 8.0); Simd.LessFloat32(a, b); } fn launch() { const out: Channel<int32> = Channel.Create(4); Task.LaunchFallible(worker, out); }",
         "E_TASK_FAILURE_UNPROVEN",
     );
 }
@@ -139,23 +139,23 @@ fn hosted_backend_accepts_simd_reductions_and_packed_lists() {
     for source in [
         r#"
 fn reduce(v: int32x4) -> int64 { return Simd.SumWideInt32(v); }
-fn main() { let v = Simd.Int32x4(1, 2, 3, 4); reduce(v); }
+fn main() { const v = Simd.Int32x4(1, 2, 3, 4); reduce(v); }
 "#,
         r#"
 fn reduce(v: float32x4) -> float32 { return Simd.SumFloat32(v); }
-fn main() { let v = Simd.Float32x4(1.0, 2.0, 3.0, 4.0); reduce(v); }
+fn main() { const v = Simd.Float32x4(1.0, 2.0, 3.0, 4.0); reduce(v); }
 "#,
         r#"
 fn reduce(v: float32x4) -> float32 { return Simd.MinFloat32(v); }
-fn main() { let v = Simd.Float32x4(1.0, 2.0, 3.0, 4.0); reduce(v); }
+fn main() { const v = Simd.Float32x4(1.0, 2.0, 3.0, 4.0); reduce(v); }
 "#,
         r#"
 fn reduce(v: float32x4) -> float32 { return Simd.MaxFloat32(v); }
-fn main() { let v = Simd.Float32x4(1.0, 2.0, 3.0, 4.0); reduce(v); }
+fn main() { const v = Simd.Float32x4(1.0, 2.0, 3.0, 4.0); reduce(v); }
 "#,
         r#"
 fn exercise() {
-    let samples: PackedList<float32> = List.NewPackedFloat32(1);
+    const samples: PackedList<float32> = List.NewPackedFloat32(1);
     Assert(samples.TryPush(1.5));
 }
 fn main() { exercise(); }
@@ -179,7 +179,7 @@ fn kernel(a: float32x4, b: float32x4) -> float32x4 {
     return Simd.AddFloat32Canonical(a, b);
 }
 fn main() {
-    let v = Simd.Float32x4(1.0, 2.0, 3.0, 4.0);
+    const v = Simd.Float32x4(1.0, 2.0, 3.0, 4.0);
     Io.Println(Simd.LaneFloat32(kernel(v, v), 0));
 }
 "#,
@@ -205,7 +205,7 @@ fn inner(value: int32) -> Result<int32, int16> {
 }
 
 fn outer(input: Result<int32, int16>) -> Result<int32, int16> {
-    let passed = Result.Try(input);
+    const passed = Result.Try(input);
     return Result.Ok(passed + 1);
 }
 
@@ -217,8 +217,8 @@ fn read_int(result: Result<int32, int16>) -> int32 {
 }
 
 fn main() {
-    let ok = outer(inner(5));
-    let err = outer(inner(-3));
+    const ok = outer(inner(5));
+    const err = outer(inner(-3));
     AssertEq(read_int(ok), 11);
     AssertEq(read_int(err), -7);
 }

@@ -9,8 +9,8 @@ const ORDERS: [&str; 2] = [
     r#"import "left.wang" as left; import "right.wang" as right;"#,
     r#"import "right.wang" as right; import "left.wang" as left;"#,
 ];
-const LEFT: &str = r#"@entity("left") pub class Cell { a: int32; }"#;
-const RIGHT: &str = r#"@label("right") pub class Cell { b: int32; }"#;
+const LEFT: &str = r#"@Entity("left") pub class Cell { a: int32; }"#;
+const RIGHT: &str = r#"@Label("right") pub class Cell { b: int32; }"#;
 
 #[test]
 fn class_metadata_literals_reject_before_annotation_filters() {
@@ -18,12 +18,12 @@ fn class_metadata_literals_reject_before_annotation_filters() {
         for (op, tail) in [
             ("Kind", ""),
             ("Annotations", ""),
-            ("Has", r#", "entity""#),
+            ("Has", r#", "Entity""#),
             ("Get", r#", "missing", "value""#),
         ] {
             for target in ["Cell", "type:Cell"] {
                 let source = format!(
-                    "{imports}\n// 元数据\nfn main() {{ let row = Reflect.{op}(\"{target}\"{tail}); }}"
+                    "{imports}\n// 元数据\nfn main() {{ const row = Reflect.{op}(\"{target}\"{tail}); }}"
                 );
                 let errors = build_sources("main.wang", &[
                     ("main.wang".into(), source.clone()),
@@ -51,11 +51,11 @@ fn class_metadata_exact_and_prefixed_targets_do_not_fall_through() {
         let p = build_sources("main.wang", &[
             ("main.wang".into(), format!(r#"{imports}
                 import "globals.wang" as globals;
-                @route("handler") fn Cell() {{}}
+                @Route("handler") fn Cell() {{}}
                 fn main() {{}}"#)),
             ("left.wang".into(), LEFT.into()),
             ("right.wang".into(), RIGHT.into()),
-            ("globals.wang".into(), r#"@scope("config") var Cell: int32 = 0;"#.into()),
+            ("globals.wang".into(), r#"@Scope("config") var Cell: int32 = 0;"#.into()),
         ]).unwrap();
         let meta = &p.reflection;
         for target in ["Cell", "type:Cell"] {
@@ -63,12 +63,12 @@ fn class_metadata_exact_and_prefixed_targets_do_not_fall_through() {
             assert!(meta.find_type(target).is_none());
             assert!(meta.target_annotations(target).is_none());
             assert_eq!(meta.kind_of(target), "");
-            assert!(!meta.has(target, "route"));
-            assert_eq!(meta.get(target, "scope", "value"), "");
+            assert!(!meta.has(target, "Route"));
+            assert_eq!(meta.get(target, "Scope", "value"), "");
         }
         for (target, kind, tag, answer) in [
-            ("fn:Cell", "fn", "route", "handler"),
-            ("global:Cell", "global", "scope", "config"),
+            ("fn:Cell", "fn", "Route", "handler"),
+            ("global:Cell", "global", "Scope", "config"),
         ] {
             assert_eq!(meta.kind_of(target), kind);
             assert_eq!(meta.get(target, tag, "value"), answer);
@@ -79,7 +79,7 @@ fn class_metadata_exact_and_prefixed_targets_do_not_fall_through() {
         }
         assert_eq!(meta.types.len(), 2);
         for ty in &meta.types {
-            let (tag, answer) = if ty.fields[0].name == "a" { ("entity", "left") } else { ("label", "right") };
+            let (tag, answer) = if ty.fields[0].name == "a" { ("Entity", "left") } else { ("Label", "right") };
             for target in [ty.key.clone(), format!("type:{}", ty.key)] {
                 assert_eq!(meta.kind_of(&target), "type");
                 assert_eq!(meta.get(&target, tag, "value"), answer);
@@ -100,9 +100,9 @@ fn class_metadata_dynamic_empty_rows_retain_only_participating_classes() {
             include_str!("../../../../../tests/fixtures/reflect-distinct-classes/Right.wang").into()),
     ]).unwrap();
     let meta = &p.reflection;
-    assert_eq!(meta.annotation_names("type:Report"), vec!["entity", "entity"]);
-    assert_eq!(meta.get("Report", "entity", "+001"), "units");
-    assert_eq!(meta.get("Missing", "entity", "value"), "");
+    assert_eq!(meta.annotation_names("type:Report"), vec!["Entity", "Entity"]);
+    assert_eq!(meta.get("Report", "Entity", "+001"), "units");
+    assert_eq!(meta.get("Missing", "Entity", "value"), "");
     let name = Expr { id: 0, kind: ExprKind::Ident("name".into()), span: Default::default() };
     let plan = project(&p, "Reflect.Has", &[name.clone(), text("absent")]).unwrap();
     assert!(plan.rows.is_empty());

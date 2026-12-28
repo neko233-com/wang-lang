@@ -27,7 +27,7 @@
 服务句柄 MUST 以 `i64` 暴露；底层 `ServerRegistry` 用 `HashMap<i64, Arc<Mutex<ServerInner>>>` 保管，编号从 1 递增。
 
 #### Scenario: S1-lifecycle 场景
-- **Given** 解释器执行 `let srv = server.bind("127.0.0.1:0")`，**When** 求值，**Then** `srv` 为正整数句柄，`server.addr(srv)` 返回 `127.0.0.1:port`。
+- **Given** 解释器执行 `const srv = server.bind("127.0.0.1:0")`，**When** 求值，**Then** `srv` 为正整数句柄，`server.addr(srv)` 返回 `127.0.0.1:port`。
 - **Given** 对未知句柄调用 `server.count(9999)`，**When** 求值，**Then** 返回错误信封，不含崩溃栈。
 
 **S1-lifecycle 约束与验证依据**

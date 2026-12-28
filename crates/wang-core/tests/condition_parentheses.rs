@@ -56,8 +56,8 @@ fn driver_reports_each_bad_header_once_without_swallowing_an_else_or_body() {
 #[test]
 fn malformed_operands_do_not_eat_control_delimiters_or_hide_neighboring_headers() {
     use wang_core::ast::{Item, Stmt};
-    let src = "fn main() { if () { let a = 1; } else if (true && ) { let b = 2; } \
-               while { let c = 3; } if true {} } fn tail() {}";
+    let src = "fn main() { if () { const a = 1; } else if (true && ) { const b = 2; } \
+               while { const c = 3; } if true {} } fn tail() {}";
     let (ast, errors) = parse_file(SourceFile::new("main.wang", src));
     assert_eq!(errors.len(), 4, "{errors:?}");
     for (diag, (marker, offset)) in errors.iter().zip([("if ()", 4), ("&& )", 3), ("while {", 6)]) {
@@ -81,7 +81,7 @@ fn malformed_operands_do_not_eat_control_delimiters_or_hide_neighboring_headers(
 #[test]
 fn missing_control_openers_do_not_absorb_else_or_following_statements() {
     use wang_core::ast::{Item, Stmt};
-    let src = "fn main() { if (true) else { let retained = 1; } while (false) let sibling = 2; } fn tail() {}";
+    let src = "fn main() { if (true) else { const retained = 1; } while (false) const sibling = 2; } fn tail() {}";
     let (ast, errors) = parse_file(SourceFile::new("main.wang", src));
     assert_eq!(errors.len(), 2, "{errors:?}");
     for (diag, marker) in errors.iter().zip(["else", "let sibling"]) {
@@ -103,7 +103,7 @@ fn incomplete_condition_operand_keeps_following_statement_tokens() {
     use wang_core::ast::{Item, Stmt};
     let src = concat!(
         "\u{feff}fn main() {\r\n",
-        "    if (true && /* \u{5165}\u{53e3} */ let retained = 1;\r\n",
+        "    if (true && /* \u{5165}\u{53e3} */ const retained = 1;\r\n",
         "    while (false || return;\r\n",
         "    if false {}\r\n",
         "}\r\n",
@@ -154,7 +154,7 @@ fn existing_guard_grouping_syntax_and_bool_type_diagnostics_survive() {
     for (src, expected) in [
         ("fn main() { if (ok {} }", "expected `)` after expression"),
         (
-            "fn main() { let n = match (ok) { true if ready => 1, _ => 0, }; }",
+            "fn main() { const n = match (ok) { true if ready => 1, _ => 0, }; }",
             "expected `(` before match guard",
         ),
     ] {

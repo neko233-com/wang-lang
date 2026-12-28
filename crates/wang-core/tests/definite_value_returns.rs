@@ -18,7 +18,7 @@ fn complete_class_and_option_paths_return_real_values() {
 fn proven_paths_compose_with_outer_fallbacks_and_lexical_blocks() {
     for body in [
         "if (true) { return 1; }",
-        "if (false && flag) { let n = 2; } else { return 3; }",
+        "if (false && flag) { const n = 2; } else { return 3; }",
         "if (flag) { return 1; } { if (!false) { return 2; } }",
         "while (true) { if (false) { break; } if (flag) { return 1; } return 2; }",
         "for i in 0..2 { return 1; }",

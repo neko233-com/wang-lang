@@ -41,7 +41,7 @@ fn checker_rejects_invalid_calls_and_detached_targets() {
             "supports free functions",
         ),
         (
-            "class W { fn work() {} } fn main() { let w = new W {}; wang func w.work(); }",
+            "class W { fn work() {} } fn main() { const w = new W {}; wang func w.work(); }",
             "supports free functions",
         ),
         ("fn main() { wang func 1 + 2; }", "expects a function call"),

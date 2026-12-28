@@ -99,11 +99,11 @@ fn multi_bound_declarations_and_unrelated_classes_are_rejected() {
     "#;
     for (declaration, code) in [
         (
-            "fn Combine<T: IAdd + IMul>(x: T, n: int32) -> int32 { return x.Mul(x.Add(n)); }\nfn main() { let x = new OnlyAdd { bias: 1 }; Combine(x, 2); }",
+            "fn Combine<T: IAdd + IMul>(x: T, n: int32) -> int32 { return x.Mul(x.Add(n)); }\nfn main() { const x = new OnlyAdd { bias: 1 }; Combine(x, 2); }",
             "E_GENERIC_BOUND_ARGUMENT",
         ),
         (
-            "fn Combine<T: IAdd + IMul>(x: T, n: int32) -> int32 { return x.Mul(x.Add(n)); }\nfn main() { let x = new BothDup { }; Combine(x, 2); }",
+            "fn Combine<T: IAdd + IMul>(x: T, n: int32) -> int32 { return x.Mul(x.Add(n)); }\nfn main() { const x = new BothDup { }; Combine(x, 2); }",
             "E_GENERIC_BOUND_ARGUMENT",
         ),
         (

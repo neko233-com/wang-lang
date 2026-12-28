@@ -100,7 +100,7 @@ mod tests {
     fn module_task_cancellation_does_not_substitute_token_and_task_types() {
         for invalid in [
             "Task.Cancel(Cancel.Token());",
-            "let job = Task.Launch(worker); Cancellation.IsCancelled(job);",
+            "const job = Task.Launch(worker); Cancellation.IsCancelled(job);",
         ] {
             let src = format!("fn worker() {{}} fn main() {{ {invalid} }}");
             let result = wang_core::driver::build_sources(

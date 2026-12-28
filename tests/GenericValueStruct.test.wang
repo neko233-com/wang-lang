@@ -47,35 +47,35 @@ struct Blocks<T> {
 
 fn generic_value_struct_body() {
     var pair = new ScalarPair { x: 11, y: 22 };
-    let snapshot = pair;
+    const snapshot = pair;
     pair = new ScalarPair { x: 33, y: 44 };
     AssertEq(pair.x, 33);
     AssertEq(pair.y, 44);
     AssertEq(snapshot.x, 11);
     AssertEq(snapshot.y, 22);
-    let explicit = new ScalarPair<int64> { x: 9007199254740993, y: 4 };
+    const explicit = new ScalarPair<int64> { x: 9007199254740993, y: 4 };
     AssertEq(explicit.x + explicit.y, 9007199254740997);
-    let narrow = new ScalarPair<int32> { x: -128, y: 127 };
+    const narrow = new ScalarPair<int32> { x: -128, y: 127 };
     AssertEq(narrow.x, -128);
 
-    let fraction: float32 = 2.5;
-    let mixed = new MixedShape { head: 1, flag: 7, tail: fraction };
+    const fraction: float32 = 2.5;
+    const mixed = new MixedShape { head: 1, flag: 7, tail: fraction };
     AssertEq(mixed.head, 1);
     AssertEq(mixed.flag, 7);
     AssertEq(mixed.tail, 2.5);
-    let words = new MixedShape { head: 1, flag: 2, tail: 3 };
+    const words = new MixedShape { head: 1, flag: 2, tail: 3 };
     AssertEq(words.head + words.tail, 4);
-    let wide = new MixedShape<uint64, int32> { head: 18446744073709551615, flag: 1, tail: 2 };
+    const wide = new MixedShape<uint64, int32> { head: 18446744073709551615, flag: 1, tail: 2 };
     AssertEq(wide.head, 18446744073709551615);
     AssertEq(wide.flag + wide.tail, 3);
 
-    let scaled = new Scaled { value: 5, scale: 2.5 };
+    const scaled = new Scaled { value: 5, scale: 2.5 };
     AssertEq(scaled.value, 5);
     AssertEq(scaled.scale, 2.5);
 
-    let leaf = new Leaf { code: 7, weight: 1.5 };
+    const leaf = new Leaf { code: 7, weight: 1.5 };
     var packed = new Packed { head: 40, leaf: leaf };
-    let packed_copy = packed;
+    const packed_copy = packed;
     packed = new Packed { head: 50, leaf: new Leaf { code: 9, weight: 2.5 } };
     AssertEq(packed_copy.head, 40);
     AssertEq(packed_copy.leaf.code, 7);
@@ -85,7 +85,7 @@ fn generic_value_struct_body() {
     AssertEq(packed.leaf.weight, 2.5);
 
     var fixed = new FixedWords { head: 3, words: [3, 4] };
-    let fixed_copy = fixed;
+    const fixed_copy = fixed;
     fixed = new FixedWords { head: 5, words: [5, 6] };
     AssertEq(fixed_copy.head, 3);
     AssertEq(fixed_copy.words[0], 3);
@@ -94,12 +94,12 @@ fn generic_value_struct_body() {
     AssertEq(fixed.words[0], 5);
     AssertEq(fixed.words[1], 6);
 
-    let boxed = new Boxed { item: leaf, tag: 9 };
+    const boxed = new Boxed { item: leaf, tag: 9 };
     AssertEq(boxed.item.code, 7);
     AssertEq(boxed.item.weight, 1.5);
     AssertEq(boxed.tag, 9);
 
-    let blocks = new Blocks {
+    const blocks = new Blocks {
         marker: 12,
         rows: [new Tiny { code: 1 }, new Tiny { code: 2 }],
     };

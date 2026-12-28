@@ -326,7 +326,7 @@ pub fn value(seed: int) -> int { return quiet(seed); }
     assert_eq!(warm.program.resolutions, cold.program.resolutions);
     assert_eq!(output(cold), "19\n");
 
-    fixture.write("value.wang", r#"pub fn get() -> int { let a = "a" + "b"; return 12; }"#);
+    fixture.write("value.wang", r#"pub fn get() -> int { const a = "a" + "b"; return 12; }"#);
     let fail = |errors: Vec<wang_core::Diagnostic>| {
         errors.into_iter().filter_map(|diag| diag.code).collect::<Vec<_>>()
     };

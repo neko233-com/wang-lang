@@ -302,7 +302,7 @@ fn missing_call_result_slot_does_not_dispatch_or_replace_the_last_handle() {
         fn seen() -> int64 { return calls; }
         fn publish() -> [int64] {
             calls += 1;
-            let mark = observe(3);
+            const mark = observe(3);
             return [mark];
         }
     "#);

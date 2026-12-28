@@ -57,7 +57,7 @@ fn stage() -> int {
     counter += 100;
     return candidate.prepare(counter);
 }
-let startup = stage();
+const startup = stage();
 fn probe() -> int { return -1; }
 "#
                 .into(),
@@ -67,7 +67,7 @@ fn probe() -> int { return -1; }
                 r#"
 extern fn publish_host(value: int) -> int;
 pub fn prepare(value: int) -> int {
-    let sent = publish_host(value);
+    const sent = publish_host(value);
     Panic("candidate failure after a host callback");
     return sent;
 }
@@ -85,7 +85,7 @@ fn prepare(should_publish: bool) -> int {
     if (should_publish) { return publish_host(-1); }
     return 8;
 }
-let startup = prepare(false);
+const startup = prepare(false);
 fn probe() -> int { return counter + startup; }
 fn publish_after_commit() -> int { return publish_host(probe()); }
 "#,
@@ -136,7 +136,7 @@ fn ordinary_cold_load_and_first_preserving_load_keep_existing_host_bindings() {
     let project = checked(
         r#"
 extern fn publish_host(value: int) -> int;
-let published = publish_host(31);
+const published = publish_host(31);
 fn probe() -> int { return published; }
 "#,
     );
@@ -210,7 +210,7 @@ fn stage() -> int {
     Fs.WriteString(FILE_PATH, "staged");
     return visits;
 }
-let startup = stage();
+const startup = stage();
 fn main() {}
 "#,
         );
@@ -238,8 +238,8 @@ fn stage(write: bool) -> int {
     return 999;
 }
 hot var visits: int = stage(true);
-let skipped = stage(false);
-let prior = Fs.ReadToString(FILE_PATH);
+const skipped = stage(false);
+const prior = Fs.ReadToString(FILE_PATH);
 fn main() {
     Io.Println(prior);
     Io.Println(visits);
@@ -269,7 +269,7 @@ fn prepare() -> int {
     storage.write_text(FILE_PATH, "staged");
     return 3;
 }
-let startup = prepare();
+const startup = prepare();
 "#,
         );
         let diagnostics = vm.load(alias, true).unwrap_err();
@@ -286,7 +286,7 @@ let startup = prepare();
 fn first() -> string { Panic("first operand"); return ""; }
 fn second() -> string { Panic("second operand"); return ""; }
 fn prepare() -> int { Fs.WriteString(first(), second()); return 0; }
-let startup = prepare();
+const startup = prepare();
 "#,
         );
         let diagnostics = vm.load(arg_error, true).unwrap_err();
@@ -303,7 +303,7 @@ let startup = prepare();
             &[
                 ("main.wang".into(), r#"
 import "local.wang" as Fs;
-let value = Fs.WriteString("a", "b");
+const value = Fs.WriteString("a", "b");
 fn probe() -> int { return value; }
 "#.into()),
                 ("local.wang".into(), "pub fn WriteString(a: string, b: string) -> int { return 42; }".into()),
@@ -319,7 +319,7 @@ fn probe() -> int { return value; }
         let mut vm = Vm::new(EffectHost::default());
         let source = r#"
 fn prepare() -> int { Fs.WriteString(FILE_PATH, "initialized"); return 30; }
-let startup = prepare();
+const startup = prepare();
 fn probe() -> int { return startup; }
 "#;
         for preserve in [true, false] {

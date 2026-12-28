@@ -14,7 +14,7 @@ fn direct_strong_observers_balance_on_vm_cold_and_native() {
     let source = original.replacen(
         "    direct_observers();",
         r#"    direct_observers();
-    let args = Os.Args();
+    const args = Os.Args();
     var rounds: int32 = 32;
     if (args.Len() == 1 && args[0] == "64") { rounds = 64; }
     var total: int32 = 0;

@@ -8044,7 +8044,7 @@ mod tests {
 
     fn demo_lib() -> (Vec<u8>, String, String) {
         let source = "pub fn fib(n: int) -> int { if (n < 2) { return n; } return fib(n - 1) + fib(n - 2); }\n\
-pub fn add(a: int, b: int) -> int { return a + b; }\nfn main() { let _x = add(1, 2); }";
+pub fn add(a: int, b: int) -> int { return a + b; }\nfn main() { const _x = add(1, 2); }";
         let project = crate::driver::build_sources(
             "main.wang",
             &[("main.wang".into(), source.into())],
@@ -8102,15 +8102,15 @@ fn gated(ready: Channel<int>, gate: Channel<int>) {
 }
 async fn waiter(first: Task, second: Task, started: Channel<int>, middle: Channel<int>, out: Channel<int>) {
     started.TrySend(1);
-    let a = await first;
-    let ok1 = match (a) {
+    const a = await first;
+    const ok1 = match (a) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
     };
     middle.TrySend(1);
-    let b = await second;
-    let ok2 = match (b) {
+    const b = await second;
+    const ok2 = match (b) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
@@ -8118,18 +8118,18 @@ async fn waiter(first: Task, second: Task, started: Channel<int>, middle: Channe
     if (ok1 && ok2) { out.TrySend(7); }
 }
 pub fn launch() -> int {
-    let ready1: Channel<int> = Channel.Create(1);
-    let gate1: Channel<int> = Channel.Create(1);
-    let first = Task.Launch(gated, ready1, gate1);
+    const ready1: Channel<int> = Channel.Create(1);
+    const gate1: Channel<int> = Channel.Create(1);
+    const first = Task.Launch(gated, ready1, gate1);
     AssertEq(ready1.Receive(), 1);
-    let ready2: Channel<int> = Channel.Create(1);
-    let gate2: Channel<int> = Channel.Create(1);
-    let second = Task.Launch(gated, ready2, gate2);
+    const ready2: Channel<int> = Channel.Create(1);
+    const gate2: Channel<int> = Channel.Create(1);
+    const second = Task.Launch(gated, ready2, gate2);
     AssertEq(ready2.Receive(), 1);
-    let started: Channel<int> = Channel.Create(1);
-    let middle: Channel<int> = Channel.Create(1);
-    let out: Channel<int> = Channel.Create(1);
-    let pending = waiter(first, second, started, middle, out);
+    const started: Channel<int> = Channel.Create(1);
+    const middle: Channel<int> = Channel.Create(1);
+    const out: Channel<int> = Channel.Create(1);
+    const pending = waiter(first, second, started, middle, out);
     AssertEq(started.Receive(), 1);
     Time.SleepMs(20);
     Assert(!pending.IsDone());
@@ -8294,8 +8294,8 @@ pub fn launch() -> int {
         use crate::hybrid::bytecode::BUILTIN_OWNER_END_TEMPS;
         let source = r#"
 pub fn run() -> int {
-    let root = Rc.New(18);
-    { let other = root.Clone(); AssertEq(other.Get(), 18); }
+    const root = Rc.New(18);
+    { const other = root.Clone(); AssertEq(other.Get(), 18); }
     return root.Get();
 }
 "#;
@@ -8327,7 +8327,7 @@ pub fn run() -> int {
         let source = r#"
 hot var active: Arc<int> = Arc.New(7);
 pub fn publish() -> int {
-    { let replacement: Arc<int> = Arc.New(91); active = replacement; }
+    { const replacement: Arc<int> = Arc.New(91); active = replacement; }
     return active.Get();
 }
 pub fn read() -> int { return active.Get(); }
@@ -9674,7 +9674,7 @@ pub fn read() -> int { return active.Get(); }
         };
         let first_payload = payload("pub fn version() -> int { return 1; } fn main() {}");
         let next_payload = payload(
-            "let roll: float64 = Random.Float(); pub fn version() -> int { return 2; } fn main() {}",
+            "const roll: float64 = Random.Float(); pub fn version() -> int { return 2; } fn main() {}",
         );
 
         let key = Ed25519KeyPair::from_seed_unchecked(&[73; 32]).unwrap();

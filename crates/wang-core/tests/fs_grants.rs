@@ -7,7 +7,7 @@ fn grants_belong_to_one_vm_and_its_workers() {
     let source = r#"
 import fs;
 fn standard() {
-    let caps = fs.caps();
+    const caps = fs.caps();
     AssertEq(caps.Len(), 3);
     AssertEq(caps.Get(0), "read");
     AssertEq(caps.Get(1), "write");
@@ -21,7 +21,7 @@ fn worker() {
     if (fs.caps().Len() == 4) { fs.revoke("delete"); }
 }
 fn dispatch() {
-    let t: Task = Task.Launch(worker);
+    const t: Task = Task.Launch(worker);
     t.Join();
     standard();
 }

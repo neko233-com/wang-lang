@@ -71,19 +71,19 @@ fn zero_iteration_loop_read_of_required_global_is_rejected() {
 fn unfinished_construction_is_rejected_before_execution() {
     for (source, message) in [
         (
-            "class Data { first: int32; second: int32; } fn main() { let d = new Data { first: 1 }; }",
+            "class Data { first: int32; second: int32; } fn main() { const d = new Data { first: 1 }; }",
             "missing field `second`",
         ),
         (
-            "class Data { first: int32; second: int32; } fn main() { let d = new Data { first: 1, first: 2, second: 3 }; }",
+            "class Data { first: int32; second: int32; } fn main() { const d = new Data { first: 1, first: 2, second: 3 }; }",
             "field `first` is initialized more than once",
         ),
         (
-            "class Data { first: int32; second: int32; } fn main() { let d = new Data { first: 1, absent: 3 }; }",
+            "class Data { first: int32; second: int32; } fn main() { const d = new Data { first: 1, absent: 3 }; }",
             "has no field `absent`",
         ),
         (
-            "class Data { first: int32; second: int32; } fn main() { let d = new Data { first: 1, second: false }; }",
+            "class Data { first: int32; second: int32; } fn main() { const d = new Data { first: 1, second: false }; }",
             "type mismatch",
         ),
     ] {
@@ -112,10 +112,10 @@ fn pick(present: bool) -> Option<int32> {
     return Option.None();
 }
 fn main() {
-    let a = pick(true);
-    let none: Option<int32> = Option.None();
-    let b = pick(false);
-    let n = match (a) { Option.Some(x) => x, Option.None() => 0 };
+    const a = pick(true);
+    const none: Option<int32> = Option.None();
+    const b = pick(false);
+    const n = match (a) { Option.Some(x) => x, Option.None() => 0 };
     AssertEq(n, 7);
     Assert(b == none);
     Assert(a == Option.Some(7));
@@ -145,7 +145,7 @@ fn classify(value: Option<int32>) -> int32 {
 fn main() {
     AssertEq(classify(pick(true)), 7);
     AssertEq(classify(pick(false)), -1);
-    let none: Option<int32> = Option.None();
+    const none: Option<int32> = Option.None();
     Assert(pick(false) == none);
     Assert(pick(true) != none);
     Io.Println("optional variants round trip");

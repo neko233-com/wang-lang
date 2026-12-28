@@ -10,8 +10,8 @@ fn one_million_rows_are_a_single_four_megabyte_byte_payload() {
     let program = checked(
         r#"
 import soa;
-let packed = soa.float32_column(1000000);
-let backing = packed.data;
+const packed = soa.float32_column(1000000);
+const backing = packed.data;
 fn main() {
     packed.set_bits(0, 1069547520);
     packed.set_bits(999999, 4290847557);
@@ -59,7 +59,7 @@ fn invalid_rows_and_count_cannot_write_the_backing_payload() {
         ("soa.float32_column(536870912)", "", "soa: table too large"),
     ] {
         let source =
-            format!("import soa; fn main() {{ let packed = {table}; {access} Io.Println(123); }}");
+            format!("import soa; fn main() {{ const packed = {table}; {access} Io.Println(123); }}");
         let mut vm = Vm::new(BufferHost::new());
         vm.load(checked(&source), false).unwrap();
         let issues = vm.run().expect_err(&source);
@@ -72,8 +72,8 @@ fn invalid_rows_and_count_cannot_write_the_backing_payload() {
 fn bad_write_leaves_an_already_published_column_unchanged() {
     let source = r#"
 import soa;
-let packed = soa.float32_column(2);
-let backing = packed.data;
+const packed = soa.float32_column(2);
+const backing = packed.data;
 fn main() {
     packed.set_bits(0, 1069547520);
     packed.set_bits(2, 4294967295);

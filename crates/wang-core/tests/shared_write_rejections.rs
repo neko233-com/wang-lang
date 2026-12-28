@@ -36,7 +36,7 @@ fn worker_writing_a_mutable_global_is_rejected() {
              counter += 1;
          }
          fn main() {
-             let t = Task.Launch(g_worker);
+             const t = Task.Launch(g_worker);
              t.Join();
          }",
         "global",
@@ -50,7 +50,7 @@ fn worker_writing_a_captured_array_element_is_rejected() {
              nums[0] = 2;
          }
          fn main() {
-             let t = Task.Launch(arr_worker, [1, 2]);
+             const t = Task.Launch(arr_worker, [1, 2]);
              t.Join();
          }",
         "handle",
@@ -65,7 +65,7 @@ fn shared_write_gate_applies_to_scoped_and_launched_with_workers() {
              counter += 1;
          }
          fn main() {
-             let t = Task.LaunchScoped(g_worker);
+             const t = Task.LaunchScoped(g_worker);
              t.Join();
          }",
         "global",
@@ -76,8 +76,8 @@ fn shared_write_gate_applies_to_scoped_and_launched_with_workers() {
              counter += 1;
          }
          fn main() {
-             let token = Cancel.Token();
-             let t = Task.LaunchWith(token, g_worker);
+             const token = Cancel.Token();
+             const t = Task.LaunchWith(token, g_worker);
              t.Join();
          }",
         "global",

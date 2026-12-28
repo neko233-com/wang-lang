@@ -12,13 +12,13 @@ fn ok() -> Result<int32, int16> { return Result.Ok(42); }
 fn bad() -> Result<int32, int16> { return Result.Error(-7); }
 
 fn main() {
-    let a = ok();
+    const a = ok();
     Assert(Result.IsOk(a));
     Assert(!Result.IsErr(a));
     AssertEq(Result.UnwrapOr(a, 0), 42);
     AssertEq(Result.ErrorOr(a, -1), -1);
 
-    let b = bad();
+    const b = bad();
     Assert(!Result.IsOk(b));
     Assert(Result.IsErr(b));
     AssertEq(Result.UnwrapOr(b, 0), 0);
@@ -37,7 +37,7 @@ fn combinators_select_ok_payload_and_fallback_on_vm() {
 
 #[test]
 fn non_result_operand_is_rejected_at_check_time() {
-    let source = "fn main() { let x = Result.IsOk(5); }";
+    let source = "fn main() { const x = Result.IsOk(5); }";
     let Err(errors) = build_sources("main.wang", &[("main.wang".into(), source.into())]) else {
         panic!("non-Result operand should be rejected");
     };
@@ -49,7 +49,7 @@ fn non_result_operand_is_rejected_at_check_time() {
 fn arity_mismatch_is_rejected_at_check_time() {
     let source = r#"
 fn ok() -> Result<int32, int16> { return Result.Ok(1); }
-fn main() { let x = Result.UnwrapOr(ok()); }
+fn main() { const x = Result.UnwrapOr(ok()); }
 "#;
     let Err(errors) = build_sources("main.wang", &[("main.wang".into(), source.into())]) else {
         panic!("arity mismatch should be rejected");

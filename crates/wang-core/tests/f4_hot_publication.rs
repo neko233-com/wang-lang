@@ -64,7 +64,7 @@ fn write_atom(handle: int, value: int) {
     Assert(Json.AsBool(Json.Get(Sys.SyncAtomI64Store(handle, value, "seq_cst"), "ok")));
 }
 fn see(handle: int, expected: int) {
-    let deadline = Time.NowMs() + 4500;
+    const deadline = Time.NowMs() + 4500;
     while (read_atom(handle) != expected) {
         Assert(Time.NowMs() < deadline);
         Time.SleepMs(1);
@@ -93,7 +93,7 @@ fn main() {
     see(result, 101);
     Io.Println(read_atom(result));
 
-    let later = Task.Launch(proxy, ready, gate, result);
+    const later = Task.Launch(proxy, ready, gate, result);
     Assert(later.Join());
     Io.Println(read_atom(result));
 }
@@ -114,7 +114,7 @@ fn main() {
     gate = new_atom();
     ready = new_atom();
     result = new_atom();
-    let early = Task.Launch(proxy, ready, gate, result);
+    const early = Task.Launch(proxy, ready, gate, result);
     see(ready, 1);
     serve();
     Panic("watcher should publish before the next root statement");
@@ -222,7 +222,7 @@ fn write_shared(mark: int, owner: Arc<int>) {
 }
 fn fail_closed() { Panic("checked fallible body"); }
 fn start_after_commit() -> int {
-    let job = Task.Launch(write_shared, marker, shared);
+    const job = Task.Launch(write_shared, marker, shared);
     Assert(job.Join());
     return read_atom(marker);
 }
@@ -238,9 +238,9 @@ fn main() {}
     let references = Arc::strong_count(&owner);
 
     let bad: Vec<_> = [
-        "let task = Task.Launch(write_shared, marker, shared); Assert(task.Join());",
-        "let task = Task.LaunchScoped(write_shared, marker, shared); Assert(task.Join());",
-        "let task = Task.LaunchFallible(fail_closed); Assert(!task.Join());",
+        "const task = Task.Launch(write_shared, marker, shared); Assert(task.Join());",
+        "const task = Task.LaunchScoped(write_shared, marker, shared); Assert(task.Join());",
+        "const task = Task.LaunchFallible(fail_closed); Assert(!task.Join());",
         "wang func write_shared(marker, shared); see(marker, 17);",
     ]
     .into_iter()
@@ -300,8 +300,8 @@ fn cold_initializer_keeps_existing_task_admission() {
 fn worker(mark: int) {{ write_atom(mark, 42); }}
 fn cold_boot() -> int {{
     if (Thread.Id() != 1) {{ return 0; }}
-    let marker = new_atom();
-    let task = Task.Launch(worker, marker);
+    const marker = new_atom();
+    const task = Task.Launch(worker, marker);
     Assert(task.Join());
     return read_atom(marker);
 }}
@@ -333,7 +333,7 @@ fn main() { visits += 1; Io.Println(visits); }
     let failing = checked(r#"
 hot var visits: int = 999;
 fn fail() -> int { Panic("candidate-policy-init"); return 0; }
-let failed: int = fail();
+const failed: int = fail();
 fn main() { visits += 1; Io.Println(visits); }
 "#);
     Vm::<BufferHost>::publish_source_reload(&slot, failing, tight());
@@ -349,7 +349,7 @@ fn main() { visits += 1; Io.Println(visits); }
     let bytes = checked(r#"
 hot var visits: int = 999;
 fn main() {
-    let payload = Bytes.New(2);
+    const payload = Bytes.New(2);
     Assert(payload.Len() == 2);
     visits += 1;
     Io.Println(visits);

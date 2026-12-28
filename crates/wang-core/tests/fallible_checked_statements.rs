@@ -15,8 +15,8 @@ fn rejected(source: &str) -> Vec<Diagnostic> {
 const LAUNCH: &str = "
 fn open() {}
 fn main() {
-    let target = Task.Launch(open);
-    let pending = Task.LaunchResumable(worker, target);
+    const target = Task.Launch(open);
+    const pending = Task.LaunchResumable(worker, target);
     pending.Join();
 }
 ";
@@ -35,32 +35,32 @@ fn full_resume_proof_still_checks_write_places_in_roots_and_helpers() {
     let cases = [
         (
             "var tally: int = 0; async fn worker(task: Task) {
-                let done = await task.Join(); tally = 7;
+                const done = await task.Join(); tally = 7;
             }",
             "::worker",
         ),
         (
             "import \"state.wang\" as state; async fn worker(task: Task) {
-                let done = await task.Join(); state.tally = 7;
+                const done = await task.Join(); state.tally = 7;
             }",
             "::worker",
         ),
         (
             "fn make() -> [int] { return [1]; }
              fn set_slot(data: [int]) { data[0] = 7; }
-             fn bridge() { let data = make(); set_slot(data); }
-             async fn worker(task: Task) { let done = await task.Join(); bridge(); }",
+             fn bridge() { const data = make(); set_slot(data); }
+             async fn worker(task: Task) { const done = await task.Join(); bridge(); }",
             "::set_slot",
         ),
         (
             "var tally: int = 0; async fn worker(task: Task) {
-                let done = await task.Join(); return; tally = 7;
+                const done = await task.Join(); return; tally = 7;
             }",
             "::worker",
         ),
         (
             "var tally: int = 0; fn helper() { return; tally = 7; }
-             async fn worker(task: Task) { let done = await task.Join(); helper(); }",
+             async fn worker(task: Task) { const done = await task.Join(); helper(); }",
             "::helper",
         ),
     ];
@@ -75,13 +75,13 @@ fn full_resume_proof_still_checks_write_places_in_roots_and_helpers() {
 fn resume_proof_does_not_skip_unapproved_await_locations() {
     for worker in [
         "async fn worker(task: Task) {
-            let done = await task.Join();
-            if (done) { let again = await task.Await(); }
+            const done = await task.Join();
+            if (done) { const again = await task.Await(); }
         }",
         "async fn worker(task: Task) {
-            let done = await task.Join();
+            const done = await task.Join();
             return;
-            let again = await task.Await();
+            const again = await task.Await();
         }",
     ] {
         assert_resume_rejected(&format!("{worker}\n{LAUNCH}"), "::worker", "await");
@@ -89,7 +89,7 @@ fn resume_proof_does_not_skip_unapproved_await_locations() {
     assert_resume_rejected(
         &format!(
             "async fn ordinary() -> bool {{ return true; }}
-             async fn worker(task: Task) {{ let done = await ordinary(); }}
+             async fn worker(task: Task) {{ const done = await ordinary(); }}
              {LAUNCH}"
         ),
         "Task.LaunchResumable",
@@ -103,12 +103,12 @@ fn a_prior_legacy_proof_does_not_mask_a_stricter_resumable_helper_rejection() {
         r#"
         fn shared_check() { Assert(true); }
         fn ordinary_worker() { shared_check(); }
-        async fn worker(task: Task) { let done = await task.Join(); shared_check(); }
+        async fn worker(task: Task) { const done = await task.Join(); shared_check(); }
         fn open() {}
         fn main() {
-            let legacy = Task.LaunchFallible(ordinary_worker);
-            let target = Task.Launch(open);
-            let suspended = Task.LaunchResumable(worker, target);
+            const legacy = Task.LaunchFallible(ordinary_worker);
+            const target = Task.Launch(open);
+            const suspended = Task.LaunchResumable(worker, target);
         }
         "#,
         "::shared_check",
@@ -121,18 +121,18 @@ fn legacy_still_checks_live_branches_return_values_and_all_launch_sites() {
     for (source, through) in [
         (
             "fn worker(flag: bool) { if (flag) { return; } Math.Abs(1.0); }
-             fn main() { let task = Task.LaunchFallible(worker, true); }",
+             fn main() { const task = Task.LaunchFallible(worker, true); }",
             "::worker",
         ),
         (
             "fn result() -> float64 { return Math.Abs(1.0); }
-             fn worker() { let value = result(); }
-             fn main() { let task = Task.LaunchFallible(worker); }",
+             fn worker() { const value = result(); }
+             fn main() { const task = Task.LaunchFallible(worker); }",
             "::result",
         ),
         (
             "fn worker() { Math.Abs(1.0); }
-             fn main() { return; let task = Task.LaunchFallible(worker); }",
+             fn main() { return; const task = Task.LaunchFallible(worker); }",
             "::worker",
         ),
     ] {
@@ -144,8 +144,8 @@ fn legacy_still_checks_live_branches_return_values_and_all_launch_sites() {
     }
 
     let errors = rejected(
-        "fn worker() { return; let bad: int = true; }
-         fn main() { let task = Task.LaunchFallible(worker); }",
+        "fn worker() { return; const bad: int = true; }
+         fn main() { const task = Task.LaunchFallible(worker); }",
     );
     assert!(errors.iter().any(|d| d.message.contains("type mismatch")), "{errors:?}");
 }

@@ -22,9 +22,9 @@ fn mutable_generic_fields_layout_and_type_boundaries() {
         assert!(def.readonly_fields.is_empty());
     }
     for (source, code) in [
-        ("class Cell<T> { value:T; } fn main(){ let c = new Cell { value:1 }; c.value = \"x\"; }", None),
-        ("class Fixed<T> { readonly value:T; } fn main(){ let c = new Fixed { value:1 }; c.value = 2; }", None),
-        ("class Cell<T> { value:T; } fn main(){ let c = new Cell { value:1 }; c.value = [1]; }", None),
+        ("class Cell<T> { value:T; } fn main(){ const c = new Cell { value:1 }; c.value = \"x\"; }", None),
+        ("class Fixed<T> { readonly value:T; } fn main(){ const c = new Fixed { value:1 }; c.value = 2; }", None),
+        ("class Cell<T> { value:T; } fn main(){ const c = new Cell { value:1 }; c.value = [1]; }", None),
     ] {
         let errors = check(source).unwrap_err();
         assert!(!errors.is_empty(), "{source}");

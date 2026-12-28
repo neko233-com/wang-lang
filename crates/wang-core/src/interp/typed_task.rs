@@ -1125,8 +1125,8 @@ mod tests {
             let text = format!(r#"
                 async fn echo(n: int32) -> int32 {{ Assert(n >= 0); return n + 1; }}
                 fn main() -> int32 {{
-                    let pending: Task<int32> = Task.Launch(echo, {capture});
-                    let result: int32 = await pending;
+                    const pending: Task<int32> = Task.Launch(echo, {capture});
+                    const result: int32 = await pending;
                     return result;
                 }}
             "#);
@@ -1167,8 +1167,8 @@ mod tests {
             let text = format!(r#"
                 async fn echo(n: int32) -> int32 {{ {check} return {expr}; }}
                 fn main() -> int32 {{
-                    let pending: Task<int32> = Task.Launch(echo, {n});
-                    let result: int32 = await pending;
+                    const pending: Task<int32> = Task.Launch(echo, {n});
+                    const result: int32 = await pending;
                     return result;
                 }}
             "#);

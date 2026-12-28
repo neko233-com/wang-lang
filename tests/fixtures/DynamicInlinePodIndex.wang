@@ -32,21 +32,21 @@ fn index_once(trace: List<int32>, tag: int32, index: int32) -> int32 {
 }
 
 fn main() {
-    let trace: List<int32> = List.New();
+    const trace: List<int32> = List.New();
     Io.Println(Math.Float32ToBits(receiver_once(trace).samples[index_once(trace, 20, 0)]));
-    let packed = new Lanes { cells: [-12, 5, -9, 37] };
+    const packed = new Lanes { cells: [-12, 5, -9, 37] };
     var lane: int32 = 0;
     while (lane < 4) {
         Io.Println(packed.cells[lane]);
         lane += 1;
     }
-    let wide = new Wide { words: [9223372036854775813, 18446744073709551615] };
-    let first: int32 = 0;
-    let second: int32 = 1;
+    const wide = new Wide { words: [9223372036854775813, 18446744073709551615] };
+    const first: int32 = 0;
+    const second: int32 = 1;
     Io.Println(wide.words[first]);
     Io.Println(wide.words[second]);
-    let segment = new Segment { points: [new Pair { x: 4294967295, y: -19 }, new Pair { x: 7, y: 4 }] };
-    let point = segment.points[index_once(trace, 30, 0)];
+    const segment = new Segment { points: [new Pair { x: 4294967295, y: -19 }, new Pair { x: 7, y: 4 }] };
+    const point = segment.points[index_once(trace, 30, 0)];
     Io.Println(point.x);
     Io.Println(point.y);
     Io.Println(segment.points[1].x);

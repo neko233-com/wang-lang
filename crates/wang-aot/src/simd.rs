@@ -693,8 +693,8 @@ mod tests {
             fn upper(a: int32x4, b: int32x4) -> int32x4 { return Simd.MaxInt32(a, b); }
             fn limit(a: int32x4, lo: int32x4, hi: int32x4) -> int32x4 { return Simd.ClampInt32(a, lo, hi); }
             fn main() {
-                let a = Simd.Int32x4(-7, 4, 5, 8);
-                let b = Simd.Int32x4(9, -1, 0, 3);
+                const a = Simd.Int32x4(-7, 4, 5, 8);
+                const b = Simd.Int32x4(9, -1, 0, 3);
                 Io.Println(Simd.Lane(lower(a, b), 0));
                 Io.Println(Simd.Lane(upper(a, b), 1));
                 Io.Println(Simd.Lane(limit(a, b, a), 2));
@@ -793,8 +793,8 @@ mod tests {
             fn lsr_words(a: int32x4) -> int32x4 { return Simd.ShiftRightLogicalInt32(a, 31); }
             fn asr_words(a: int32x4) -> int32x4 { return Simd.ShiftRightArithmeticInt32(a, 31); }
             fn main() {
-                let a = Simd.Int32x4(1, -2, 3, 4);
-                let b = Simd.Int32x4(4, 3, 2, 1);
+                const a = Simd.Int32x4(1, -2, 3, 4);
+                const b = Simd.Int32x4(4, 3, 2, 1);
                 Io.Println(Simd.Lane(and_words(a, b), 0));
                 Io.Println(Simd.Lane(or_words(a, b), 0));
                 Io.Println(Simd.Lane(xor_words(a, b), 0));
@@ -923,8 +923,8 @@ mod tests {
             fn perm_i(v: int32x4) -> int32x4 { return Simd.PermuteInt32(v, 2, 0, 3, 1); }
             fn perm_f(v: float32x4) -> float32x4 { return Simd.PermuteFloat32(v, 1, 3, 0, 1); }
             fn main() {
-                let f = Simd.Float32x4(1.0, 2.0, 3.0, 4.0);
-                let i = Simd.Int32x4(5, 6, 7, 8);
+                const f = Simd.Float32x4(1.0, 2.0, 3.0, 4.0);
+                const i = Simd.Int32x4(5, 6, 7, 8);
                 Io.Println(Simd.Lane(perm_i(i), 0));
                 Io.Println(Simd.LaneFloat32(perm_f(f), 0));
             }
@@ -1059,8 +1059,8 @@ mod tests {
             fn to_raw(v: float32x4) -> int32x4 { return Simd.Float32x4ToRawBits(v); }
             fn from_raw(v: int32x4) -> float32x4 { return Simd.Float32x4FromRawBits(v); }
             fn main() {
-                let f = Simd.Float32x4(1.0, 2.0, 3.0, 4.0);
-                let i = Simd.Int32x4(0, 1, -1, 2147483647);
+                const f = Simd.Float32x4(1.0, 2.0, 3.0, 4.0);
+                const i = Simd.Int32x4(0, 1, -1, 2147483647);
                 Io.Println(Simd.Lane(to_raw(f), 0));
                 Io.Println(Simd.LaneFloat32(from_raw(i), 0));
             }
@@ -1207,7 +1207,7 @@ mod tests {
                 return Simd.AddFloat32Canonical(Simd.MulFloat32Canonical(a, b), c);
             }
             fn main() {
-                let v = Simd.Float32x4(1.0, 2.0, 3.0, 4.0);
+                const v = Simd.Float32x4(1.0, 2.0, 3.0, 4.0);
                 Io.Println(Simd.LaneFloat32(add_plain(v, v), 0));
                 Io.Println(Simd.LaneFloat32(mul_plain(v, v), 0));
                 Io.Println(Simd.LaneFloat32(add_canonical(v, v), 0));
@@ -1337,8 +1337,8 @@ mod tests {
                 Simd.StoreFloat32Tail(b, i, n, v);
             }
             fn main() {
-                let b = Bytes.New(17);
-                let v = read_tail(b, 1, 4);
+                const b = Bytes.New(17);
+                const v = read_tail(b, 1, 4);
                 write_tail(b, 1, 3, v);
             }
         "#, types::F32X4);
@@ -1355,8 +1355,8 @@ mod tests {
                 Simd.StoreInt32Tail(b, i, n, v);
             }
             fn main() {
-                let b = Bytes.New(17);
-                let v = read_tail(b, 1, 4);
+                const b = Bytes.New(17);
+                const v = read_tail(b, 1, 4);
                 write_tail(b, 1, 3, v);
             }
         "#, types::I32X4);
@@ -1492,8 +1492,8 @@ mod tests {
                 return Simd.MaskBits(Simd.SelectInt32(Simd.LessInt32(a, b), yes, no));
             }
             fn main() {
-                let a = Simd.Int32x4(-1, 2, 0, 9);
-                let b = Simd.Int32x4( 1, 2, 3, 4);
+                const a = Simd.Int32x4(-1, 2, 0, 9);
+                const b = Simd.Int32x4( 1, 2, 3, 4);
                 Io.Println(kernel(a, b, a, b));
             }
         "#);
@@ -1591,7 +1591,7 @@ mod tests {
             fn integer(a: int32x4) -> int32x4 { return a; }
             fn wide(a: Option<uint64>) -> Option<uint64> { return a; }
             fn main() {
-                let result = vector_sum(Simd.Float32x4(1.0, 2.0, 3.0, 4.0), Simd.Float32x4(1.0, 1.0, 1.0, 1.0));
+                const result = vector_sum(Simd.Float32x4(1.0, 2.0, 3.0, 4.0), Simd.Float32x4(1.0, 1.0, 1.0, 1.0));
                 Io.Println(Simd.LaneFloat32(result, 3));
                 integer(Simd.Int32x4(1, 2, 3, 4));
                 wide(Option.Some(1 as uint64));
@@ -1620,10 +1620,10 @@ mod tests {
                 return Simd.Sub(Simd.Mul(a, b), Simd.Add(a, b));
             }
             fn main() {
-                let data = Bytes.New(17);
-                let v = Simd.Int32x4(1, 2, 3, 4);
+                const data = Bytes.New(17);
+                const v = Simd.Int32x4(1, 2, 3, 4);
                 Simd.Store(data, 1, mix(v, v));
-                let loaded = Simd.Load(data, 1);
+                const loaded = Simd.Load(data, 1);
                 Io.Println(Simd.Lane(loaded, 0));
                 Io.Println(loaded == v);
                 Io.Println(loaded);
@@ -1683,7 +1683,7 @@ mod tests {
     fn simd_pruning_checks_reachable_instructions_only() {
         for (entry, rejected) in [("use_vector();", true), ("", false)] {
             let mut build = crate::tests::in_memory_build(&format!(
-                "fn use_vector() {{ let v = Simd.Int32x4(1, 2, 3, 4); }} fn main() {{ {entry} }}"
+                "fn use_vector() {{ const v = Simd.Int32x4(1, 2, 3, 4); }} fn main() {{ {entry} }}"
             ));
             build.prune_modules(&HashSet::from(["SiMd".to_string()]));
             let compiler = AotCompiler::new(&build, false, None, Vec::new(), false).unwrap();

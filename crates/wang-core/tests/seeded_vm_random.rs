@@ -63,7 +63,7 @@ fn fail_after_draw(sample: float64) -> int64 {{
     if (sample >= 0.0) {{ Panic("candidate drew and failed"); }}
     return 0;
 }}
-let failed: int64 = fail_after_draw(Random.Float());
+const failed: int64 = fail_after_draw(Random.Float());
 {PROGRAM}
 "#));
     let errors = vm.load(bad, true).unwrap_err();

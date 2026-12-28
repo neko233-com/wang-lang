@@ -42,19 +42,19 @@ New-Item -ItemType Directory -Force -Path $work | Out-Null
 # set/update-then-remove key order. Output is the deterministic parity stream.
 $sample = @'
 fn main() {
-    let src = r#"{"b":1,"nested":{"y":9,"x":8},"tags":["one","two"],"pi":3.14,"ok":true,"quote":"he said \"hi\"","emoji":"你好 🎮"}"#;
-    let o = json.order.parse(src);
-    let keys = json.order.keys(o);
+    const src = r#"{"b":1,"nested":{"y":9,"x":8},"tags":["one","two"],"pi":3.14,"ok":true,"quote":"he said \"hi\"","emoji":"你好 🎮"}"#;
+    const o = json.order.parse(src);
+    const keys = json.order.keys(o);
     for i in 0..keys.len() {
         io.println("key:" + keys.get(i));
     }
-    let once = json.order.stringify(o);
+    const once = json.order.stringify(o);
     io.println("once:" + once);
-    let twice = json.order.stringify(json.order.parse(once));
+    const twice = json.order.stringify(json.order.parse(once));
     io.println("stable:");
     io.println(once == twice);
-    let nested = json.order.get(o, "nested");
-    let nk = json.order.keys(nested);
+    const nested = json.order.get(o, "nested");
+    const nk = json.order.keys(nested);
     io.println("nested:" + nk.get(0) + "," + nk.get(1));
     io.println("tags:" + json.order.stringify(json.order.get(o, "tags")));
     io.println("pi:");
@@ -62,7 +62,7 @@ fn main() {
     io.println("ok:");
     io.println(json.order.as_bool(json.order.get(o, "ok")));
 
-    let cfg = json.order.new();
+    const cfg = json.order.new();
     json.order.set(cfg, "host", "127.0.0.1");
     json.order.set(cfg, "port", 7770);
     json.order.set(cfg, "debug", true);

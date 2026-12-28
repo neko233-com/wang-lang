@@ -11,8 +11,8 @@ fn pick(present: bool, payload: int32) -> Option<int32> {
 
 @Test
 fn match_unwraps_some_and_defaults_none() {
-    let some = pick(true, 21);
-    let none: Option<int32> = pick(false, 99);
+    const some = pick(true, 21);
+    const none: Option<int32> = pick(false, 99);
     AssertEq(match (some) { Option.Some(x) => x, Option.None() => 0 }, 21);
     AssertEq(match (none) { Option.Some(x) => x, Option.None() => -1 }, -1);
     Assert(some == Option.Some(21));

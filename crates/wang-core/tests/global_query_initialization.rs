@@ -22,10 +22,10 @@ fn each_named_query_callback_can_observe_a_required_global() {
         let query = format!("items.{method}(matches_size)");
         let source = format!(
             r#"
-let items: [int32] = [1, 2];
-let observed = {query};
-let later_src = b"ok";
-let later: memview = later_src.View();
+const items: [int32] = [1, 2];
+const observed = {query};
+const later_src = b"ok";
+const later: memview = later_src.View();
 fn matches_size(value: int32) -> bool {{ return value == later.Len(); }}
 fn main() {{}}
 "#
@@ -39,12 +39,12 @@ fn transitive_query_preserves_the_root_call_and_actual_reader() {
     for receiver in ["List<int32>", "ReadOnlyList<int32>"] {
         let source = format!(
             r#"
-let observed = inspect();
-let later_src = b"ok";
-let later: memview = later_src.View();
+const observed = inspect();
+const later_src = b"ok";
+const later: memview = later_src.View();
 fn inspect() -> int32 {{
-    let items: List<int32> = [1, 2];
-    let rows: {receiver} = items;
+    const items: List<int32> = [1, 2];
+    const rows: {receiver} = items;
     return rows.Count(select_row);
 }}
 fn select_row(id: int32) -> bool {{ return id == width(); }}
@@ -60,14 +60,14 @@ fn main() {{}}
 fn only_reachable_resolved_invocations_count() {
     let entry = r#"
 import "ready.wang" as data;
-let observed = data.total();
-let safe = inspect();
-let later_src = b"abc";
-let later: memview = later_src.View();
+const observed = data.total();
+const safe = inspect();
+const later_src = b"abc";
+const later: memview = later_src.View();
 fn selected(value: int32) -> bool { return later.Len() == value; }
 fn inspect() -> int32 {
-    let items = [1, 2];
-    let saved = selected;
+    const items = [1, 2];
+    const saved = selected;
     if (false && items.Any(selected)) { return 0; }
     return items.Count() + items.First();
 }
@@ -76,7 +76,7 @@ fn main() {}
     let dependency = r#"
 fn selected(value: int32) -> bool { return value > 0; }
 pub fn total() -> int32 {
-    let items = [1, 2];
+    const items = [1, 2];
     return items.Count(selected);
 }
 "#;

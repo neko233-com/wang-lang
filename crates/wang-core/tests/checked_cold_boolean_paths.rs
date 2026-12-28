@@ -5,18 +5,18 @@ class Config { value: int32; }
 var unknown: bool = false;
 fn unready() -> bool { return later.value > 0; }
 "#;
-const END: &str = "let later: Config = new Config { value: 99 };";
+const END: &str = "const later: Config = new Config { value: 99 };";
 
 #[test]
 fn checked_boolean_paths_keep_only_possible_required_global_edges() {
     let code = format!(r#"{PREFIX}
-let skipped = ((511 as uint8) == (0 as uint8)) && unready();
-let chosen: Config = match ((!true) == false) {{
+const skipped = ((511 as uint8) == (0 as uint8)) && unready();
+const chosen: Config = match ((!true) == false) {{
     true if ((0 as int32) as bool) => later,
     true => new Config {{ value: 42 }},
     _ => later,
 }};
-let branch = compute();
+const branch = compute();
 {END}
 fn compute() -> int32 {{
     while ((0 as int32) > (1 as int32)) {{ return later.value; }}
@@ -38,7 +38,7 @@ fn selected_reads_mutable_condition_and_required_left_operand_still_fail() {
         ("let result", "((0 as uint8) == (0 as uint8)) && unready()"),
         ("let result", "unready() && ((0 as uint8) == (1 as uint8))"),
         ("let result", "unknown || unready()"),
-        ("let result: Config",
+        ("const result: Config",
          "match ((0 as int32) < (1 as int32)) { true => later, _ => new Config { value: 1 } }"),
     ] {
         // Admission-only negatives: these initializers are never executed.

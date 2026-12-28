@@ -11,8 +11,8 @@ fn retire(t: Task) -> bool { return t.Join(); }
 
 fn make_packet(bytes: byte[], raw: bool) -> Parcel {
     Io.Println("prefix");
-    let packet = new Packet { data: 0 };
-    let parcel = new Parcel { nested: packet };
+    const packet = new Packet { data: 0 };
+    const parcel = new Parcel { nested: packet };
     if (raw) {
         packet.data = bytes.View().Sub(1, 2);
     } else {
@@ -33,21 +33,21 @@ fn finish(bytes: byte[], parcel: Parcel, joined: bool, replacement: int32, raw: 
     Assert(joined);
     AssertEq(replacement, 90);
     bytes.Set(1, 90);
-    let packet = parcel.nested as Packet;
+    const packet = parcel.nested as Packet;
     if (raw) {
-        let view = packet.data as memview;
+        const view = packet.data as memview;
         return view.Get(0);
     }
-    let copy = packet.data as byte[];
+    const copy = packet.data as byte[];
     return copy.Get(0);
 }
 
 async fn terminal(t: Task) -> bool {
-    let joined = await Task.Join(t);
+    const joined = await Task.Join(t);
     return joined;
 }
 async fn inner_relay(t: Task) -> bool {
-    let joined = match (await terminal(t)) {
+    const joined = match (await terminal(t)) {
         TaskOutcome.Ready(v) => v,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
@@ -55,7 +55,7 @@ async fn inner_relay(t: Task) -> bool {
     return joined;
 }
 async fn outer_relay(t: Task) -> bool {
-    let joined = match (await inner_relay(t)) {
+    const joined = match (await inner_relay(t)) {
         TaskOutcome.Ready(v) => v,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
@@ -65,7 +65,7 @@ async fn outer_relay(t: Task) -> bool {
 
 async fn pure_terminal(t: Task) -> bool { return true; }
 async fn pure_relay(t: Task) -> bool {
-    let result = match (await pure_terminal(t)) {
+    const result = match (await pure_terminal(t)) {
         TaskOutcome.Ready(v) => v,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
@@ -74,7 +74,7 @@ async fn pure_relay(t: Task) -> bool {
 }
 
 async fn retained_by_oldest(t: Task, raw: bool) -> int32 {
-    let bytes = b"ABC";
+    const bytes = b"ABC";
     return finish(bytes, make_packet(bytes, raw), match (await outer_relay(observed(t))) {
         TaskOutcome.Ready(v) => v,
         TaskOutcome.Cancelled() => false,
@@ -82,7 +82,7 @@ async fn retained_by_oldest(t: Task, raw: bool) -> int32 {
     }, suffix(), raw);
 }
 async fn pure_same_stack(t: Task) -> int32 {
-    let bytes = b"ABC";
+    const bytes = b"ABC";
     return finish(bytes, make_packet(bytes, true), match (await pure_relay(observed(t))) {
         TaskOutcome.Ready(v) => v,
         TaskOutcome.Cancelled() => false,

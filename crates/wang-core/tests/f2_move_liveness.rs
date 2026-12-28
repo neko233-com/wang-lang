@@ -32,8 +32,8 @@ fn reject(program: &str, expected_sites: &[&str]) {
 fn return_reads_the_binding() {
     reject(
         "fn lost() -> Cell {
-            let before = new Cell { n: 5 };
-            let owned = before;
+            const before = new Cell { n: 5 };
+            const owned = before;
             return before;
         }",
         &["before;\n        }"],
@@ -45,7 +45,7 @@ fn only_real_branches_restore_a_moved_owner() {
     reject(
         "fn lost(flag: bool) -> int {
             var before = new Cell { n: 5 };
-            let owned = before;
+            const owned = before;
             if (flag) { before = new Cell { n: 6 }; }
             return before.n;
         }",
@@ -54,7 +54,7 @@ fn only_real_branches_restore_a_moved_owner() {
     reject(
         "fn lost(flag: bool) -> int {
             var before = new Cell { n: 5 };
-            let owned = before;
+            const owned = before;
             while (flag) { before = new Cell { n: 6 }; break; }
             return before.n;
         }",
@@ -66,10 +66,10 @@ fn only_real_branches_restore_a_moved_owner() {
 fn shadow_does_not_reinitialize_an_outer_owner() {
     reject(
         "fn lost() -> int {
-            let before = new Cell { n: 5 };
+            const before = new Cell { n: 5 };
             {
-                let owned = before;
-                let before = new Cell { n: 6 };
+                const owned = before;
+                const before = new Cell { n: 6 };
             }
             return before.n;
         }",
@@ -81,18 +81,18 @@ fn shadow_does_not_reinitialize_an_outer_owner() {
 fn live_on_first_iteration_is_not_enough() {
     reject(
         "fn lost(limit: int) {
-            let before = new Cell { n: 5 };
+            const before = new Cell { n: 5 };
             for k in 0..limit {
-                let owned = before; // for-back
+                const owned = before; // for-back
             }
         }",
         &["before; // for-back"],
     );
     reject(
         "fn lost(stop: bool) {
-            let before = new Cell { n: 5 };
+            const before = new Cell { n: 5 };
             while (before.n > 0) {
-                let owned = before; // while-back
+                const owned = before; // while-back
                 if (stop) { break; }
                 continue;
             }
@@ -101,9 +101,9 @@ fn live_on_first_iteration_is_not_enough() {
     );
     reject(
         "fn lost(stop: bool) -> int {
-            let before = new Cell { n: 5 };
+            const before = new Cell { n: 5 };
             while (stop) {
-                let owned = before;
+                const owned = before;
                 break;
             }
             return before.n;

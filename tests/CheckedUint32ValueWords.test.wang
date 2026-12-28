@@ -54,11 +54,11 @@ fn replace_row(index: int, value: MaskRow) -> MaskRow {
     new MaskRow { top: 0, bits: [1, 2] },
     new MaskRow { top: 3, bits: [4, 5] },
     ];
-    let old = rows[index];
+    const old = rows[index];
     rows[index] = value;
-    let neighbor = rows[1 - index];
-    let three: uint32 = 3;
-    let two: uint32 = 2;
+    const neighbor = rows[1 - index];
+    const three: uint32 = 3;
+    const two: uint32 = 2;
     AssertEq(old.top, three);
     AssertEq(neighbor.bits[1], two);
     return rows[index];
@@ -81,26 +81,26 @@ fn position() -> Vector3 {
 }
 
 fn mixed(emit: bool) {
-    let v = position();
+    const v = position();
     AssertEq(v.x, 1.0);
     AssertEq(v.y, 2.0);
     AssertEq(v.z, 3.0);
-    let number: uint64 = 9223372039021348199;
-    let max: uint64 = 18446744073709551615;
-    let wide: uint64 = 4294967295;
-    let high: uint32 = 2147483648;
-    let full: uint32 = 4294967295;
+    const number: uint64 = 9223372039021348199;
+    const max: uint64 = 18446744073709551615;
+    const wide: uint64 = 4294967295;
+    const high: uint32 = 2147483648;
+    const full: uint32 = 4294967295;
     var original = header(number);
-    let snapshot = relay(original);
+    const snapshot = relay(original);
     original = header(0);
     AssertEq(snapshot.tag, high);
     AssertEq(snapshot.count.bits, number);
     AssertEq(original.count.bits, 0 as uint64);
-    let tail = stamp(number);
+    const tail = stamp(number);
     AssertEq(tail.count, number);
     AssertEq(tail.tag, full);
-    let one = new Frame { serial: 18446744073709551615, ids: [2147483648, 4294967295] };
-    let two = new Frame { ids: [0, one.ids[1]], serial: one.ids[1] };
+    const one = new Frame { serial: 18446744073709551615, ids: [2147483648, 4294967295] };
+    const two = new Frame { ids: [0, one.ids[1]], serial: one.ids[1] };
     AssertEq(one.serial, max);
     AssertEq(one.ids[0], high);
     AssertEq(two.ids[1], full);
@@ -115,30 +115,30 @@ fn mixed(emit: bool) {
 
 fn exercise(emit: bool) {
     trace = 0;
-    let high: uint32 = 2147483648;
-    let full: uint32 = 4294967295;
-    let zero: uint32 = 0;
-    let first = new MaskRow { bits: [marked(2, 0), marked(3, 4294967295)], top: marked(1, 2147483648) };
+    const high: uint32 = 2147483648;
+    const full: uint32 = 4294967295;
+    const zero: uint32 = 0;
+    const first = new MaskRow { bits: [marked(2, 0), marked(3, 4294967295)], top: marked(1, 2147483648) };
     AssertEq(trace, 123);
-    let packet = new Packet { row: replace_row(1, first), signed: -2147483648 };
-    let upper = observe(packet).row.bits[1];
+    const packet = new Packet { row: replace_row(1, first), signed: -2147483648 };
+    const upper = observe(packet).row.bits[1];
     AssertEq(trace, 1234);
     AssertEq(upper, full);
     AssertEq(packet.row.top, high);
     AssertEq(packet.row.bits[0], zero);
     AssertEq(packet.signed, -2147483648);
     var copy = packet.row;
-    let octet: uint8 = 255;
-    let small: uint16 = 65535;
+    const octet: uint8 = 255;
+    const small: uint16 = 65535;
     copy = new MaskRow { top: octet, bits: [small, octet + 1] };
-    let widened: uint32 = 255;
-    let wide_short: uint32 = 65535;
+    const widened: uint32 = 255;
+    const wide_short: uint32 = 65535;
     AssertEq(copy.top, widened);
     AssertEq(copy.bits[0], wide_short);
     AssertEq(copy.bits[1], zero);
     AssertEq(packet.row.bits[1], full);
     AssertEq(first.top, high);
-    let block = new Block { lanes: [0, 2147483648, 4294967295, (-1) as uint32] };
+    const block = new Block { lanes: [0, 2147483648, 4294967295, (-1) as uint32] };
     AssertEq(block.lanes[0], zero);
     AssertEq(block.lanes[1], high);
     AssertEq(block.lanes[2], full);

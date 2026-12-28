@@ -8,11 +8,11 @@ async fn idle() -> int32 {
 }
 
 async fn consume() -> int32 {
-    let a = Rc.New(new A { n: 7 });
-    let w = a.Downgrade();
-    let x = w.Upgrade();
-    let outcome = await idle();
-    let idle_value = match (outcome) {
+    const a = Rc.New(new A { n: 7 });
+    const w = a.Downgrade();
+    const x = w.Upgrade();
+    const outcome = await idle();
+    const idle_value = match (outcome) {
         TaskOutcome.Ready(v) => v,
         TaskOutcome.Cancelled() => -1,
         TaskOutcome.Failed() => -2,
@@ -27,8 +27,8 @@ async fn consume() -> int32 {
 
 @Test
 async fn probe_async() {
-    let outcome = await consume();
-    let v = match (outcome) {
+    const outcome = await consume();
+    const v = match (outcome) {
         TaskOutcome.Ready(v) => v,
         TaskOutcome.Cancelled() => -1,
         TaskOutcome.Failed() => -2,

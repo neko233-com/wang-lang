@@ -6,9 +6,9 @@ fn direct_erased_array_literal_rejects_only_the_proven_raw_element() {
 fn forward(value: any) -> any { return value; }
 async fn step(n: int32) -> int32 { return n + 1; }
 async fn inspect() -> int32 {
-    let b = b"ABC";
-    let held = offer(b);
-    let increment = match (await step(1)) {
+    const b = b"ABC";
+    const held = offer(b);
+    const increment = match (await step(1)) {
         TaskOutcome.Ready(v) => v,
         TaskOutcome.Cancelled() => -1,
         TaskOutcome.Failed() => -2,
@@ -17,7 +17,7 @@ async fn inspect() -> int32 {
     return sample(held) + increment;
 }
 async fn main() {
-    let outcome = await inspect();
+    const outcome = await inspect();
     Io.Println(match (outcome) {
         TaskOutcome.Ready(v) => v,
         TaskOutcome.Cancelled() => -1,
@@ -31,7 +31,7 @@ async fn main() {
             fn payload(b: byte[]) -> any {{ return {payload}; }}\n\
             fn offer(b: byte[]) -> [any] {{ return [0 as int32, forward(payload(b))]; }}\n\
             fn sample(p: [any]) -> int32 {{\n\
-                let value = p[1] as {read_type};\n\
+                const value = p[1] as {read_type};\n\
                 return value.Get(0);\n\
             }}\n"
         )

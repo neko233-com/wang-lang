@@ -12,4 +12,4 @@ pub enum Tag {
     Ready = 90,
 }
 
-pub let Shared: Cell = new Cell { score: 61, ratio: 1.0 };
+pub const Shared: Cell = new Cell { score: 61, ratio: 1.0 };

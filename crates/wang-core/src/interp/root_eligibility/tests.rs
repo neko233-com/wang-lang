@@ -15,16 +15,16 @@ fn assert_declines(source: &str, reason: Declined) {
 
 const ORDINARY: &str = r#"
 fn initial() -> int64 { return 19; }
-let initial_value: int64 = initial();
+const initial_value: int64 = initial();
 
 fn leaf(out: Channel<int64>) { out.TrySend(initial_value); }
 fn worker(out: Channel<int64>) {
-    let child = Task.LaunchScoped(leaf, out);
+    const child = Task.LaunchScoped(leaf, out);
     Assert(child.Join());
 }
 fn main() {
-    let out: Channel<int64> = Channel.Create(1);
-    let parent = Task.LaunchWith(Cancel.Token(), worker, out);
+    const out: Channel<int64> = Channel.Create(1);
+    const parent = Task.LaunchWith(Cancel.Token(), worker, out);
     Assert(parent.Join());
 }
 "#;
@@ -44,21 +44,21 @@ fn actual_fallible_frame_and_locally_produced_deadline_sites_are_closed() {
     let project = checked(r#"
         fn leaf() { Assert(true); }
         async fn observe(target: Task) {
-            let ready = await target.Join();
+            const ready = await target.Join();
         }
         async fn local(ms: int32, output: Channel<int64>, owner: Arc<int64>) {
-            let d = Task.AfterMs(ms);
-            let ready = await d.Join();
+            const d = Task.AfterMs(ms);
+            const ready = await d.Join();
             if (ready) { output.TrySend(owner.Get()); }
         }
         fn main() {
-            let finite = Task.LaunchFallible(leaf);
-            let resumed = Task.LaunchResumable(observe, finite);
-            let out: Channel<int64> = Channel.Create(1);
-            let value: int64 = 17;
-            let ms: int32 = 0;
-            let owner = Arc.New(value);
-            let taken = Task.LaunchResumable(local, ms, out, owner);
+            const finite = Task.LaunchFallible(leaf);
+            const resumed = Task.LaunchResumable(observe, finite);
+            const out: Channel<int64> = Channel.Create(1);
+            const value: int64 = 17;
+            const ms: int32 = 0;
+            const owner = Arc.New(value);
+            const taken = Task.LaunchResumable(local, ms, out, owner);
             Assert(resumed.Join() && taken.Join());
         }
     "#);
@@ -72,14 +72,14 @@ fn a_known_work_producer_may_run_in_main_but_not_in_a_replayed_initializer() {
     const VALUES: &str = r#"
         fn leaf() {}
         fn setup() -> int64 {
-            let child = Task.Launch(leaf);
+            const child = Task.Launch(leaf);
             return 9;
         }
     "#;
-    let owned = checked(&format!("{VALUES}\nfn main() {{ let value = setup(); }}"));
+    let owned = checked(&format!("{VALUES}\nfn main() {{ const value = setup(); }}"));
     assert!(Eligibility::prove(&owned).is_ok());
     assert_declines(
-        &format!("{VALUES}\nlet early: int64 = setup();\nfn main() {{ let value = setup(); }}"),
+        &format!("{VALUES}\nlet early: int64 = setup();\nfn main() {{ const value = setup(); }}"),
         Declined::UnownedProducer,
     );
 }
@@ -107,13 +107,13 @@ fn legitimate_reentry_and_opaque_callbacks_do_not_become_empty_edges() {
     "#, Declined::Reentry);
     assert_declines(r#"
         extern fn host_value() -> int64;
-        fn main() { let value = host_value(); }
+        fn main() { const value = host_value(); }
     "#, Declined::Opaque);
     assert_declines(r#"
         fn transform(value: int32) -> int32 { return value + 1; }
         fn main() {
-            let values: List<int32> = [1, 2];
-            let result = values.Map(transform);
+            const values: List<int32> = [1, 2];
+            const result = values.Map(transform);
         }
     "#, Declined::Opaque);
 }
@@ -121,7 +121,7 @@ fn legitimate_reentry_and_opaque_callbacks_do_not_become_empty_edges() {
 #[test]
 fn unproven_callback_and_type_application_are_opaque_operands() {
     use super::{Expr, ExprKind, Mode, Pass, MAX_NODES};
-    let project = checked("fn main() { let n = 1; }");
+    let project = checked("fn main() { const n = 1; }");
     assert!(Eligibility::prove(&project).is_ok());
     let mut pass = Pass {
         project: &project, remaining: MAX_NODES, seen: Default::default(), staged_deadline: false,

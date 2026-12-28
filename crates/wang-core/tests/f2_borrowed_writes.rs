@@ -26,8 +26,8 @@ class Cell { value:int32; }
 fn field(x:Cell) { x.value += 5; }
 fn index(xs:[int32]) { xs[0] = 8; }
 fn main() {
-    let cell = new Cell {value:1};
-    let xs:[int32] = [1,2];
+    const cell = new Cell {value:1};
+    const xs:[int32] = [1,2];
     field(cell);
     index(xs);
     Io.Println(cell.value);
@@ -49,9 +49,9 @@ fn read_only_is_on_the_projected_storage_not_an_owned_wrapper() {
 class Cell { value:int32; }
 class Wrapper { inner:Cell; other:int32; }
 fn write(x:Cell) {
-    let local = new Wrapper { inner:x, other:0 };
+    const local = new Wrapper { inner:x, other:0 };
     local.other = 9;
-    let field_alias = local.inner;
+    const field_alias = local.inner;
     field_alias.value = 7;
 }
 fn main() { write(new Cell {value:1}); }
@@ -118,24 +118,24 @@ class Cell {
 }
 fn user_method(c:Cell) { c.Set(8); }
 fn bytes_helper(xs:bytes) {
-    let sub = xs.View().Sub(0,2);
+    const sub = xs.View().Sub(0,2);
     sub.Set(0,99);
 }
 fn copy(xs:bytes) {
-    let local = xs.Slice(0,2);
+    const local = xs.Slice(0,2);
     local.Set(0,99);
 }
 fn list_helper(xs:List<int32>) { xs.Push(1); }
 fn reborrow(xs:List<int32>) { list_helper(xs); }
 fn unused(xs:bytes) { xs.Set(0,55); }
 fn main() {
-    let cell = new Cell {value:0};
+    const cell = new Cell {value:0};
     cell.Set(5);
     user_method(cell);
-    let b = b"ab";
+    const b = b"ab";
     bytes_helper(b);
     copy(b);
-    let xs:List<int32> = List.New();
+    const xs:List<int32> = List.New();
     reborrow(xs);
 }
 "#,
@@ -170,7 +170,7 @@ fn checked_nominal_interface_dispatch_visits_read_only_view_writes() {
 
     let concrete = borrowed
         .replace("dispatch(action: ViewAction,", "dispatch(action: Reader,")
-        .replace("let action: ViewAction", "let action: Reader");
+        .replace("const action: ViewAction", "const action: Reader");
     let concrete = checked(&concrete);
     let dispatch = &concrete.functions["m0::dispatch"];
     let Stmt::Return { value: Some(call), .. } = &dispatch.body.as_ref().unwrap().stmts[0] else {
@@ -197,7 +197,7 @@ pub interface ViewAction {
 }
 class Different implements ViewAction {
     fn apply(view: memview) -> int32 {
-        let unrelated = view.Sub(0, 1);
+        const unrelated = view.Sub(0, 1);
         unrelated.Set(0, 0);
         return 0;
     }

@@ -4,10 +4,10 @@ import binary;
 import png;
 
 fn main() {
-    let tile = Crypto.HexDecodeBytes("ff0000ff00ff00ff0000ff80ffffffff");
-    let atlas = Bytes.New(32);
+    const tile = Crypto.HexDecodeBytes("ff0000ff00ff00ff0000ff80ffffffff");
+    const atlas = Bytes.New(32);
     if (!binary.copy_rows(atlas, 4, 16, tile, 0, 8, 8, 2)) { Panic("invalid atlas"); }
-    let image = png.encode_rgba8(atlas, 4, 2, 2, 16, 1024);
+    const image = png.encode_rgba8(atlas, 4, 2, 2, 16, 1024);
     if (!image.ok) { Panic(image.code); }
     Io.Println(Crypto.HexEncode(image.data));
 }

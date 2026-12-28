@@ -50,7 +50,7 @@
 ### 受检的同步发送窗口
 
 在普通同步函数体中，先将 `Bytes.New` 绑定到未暴露的不可变本地变量，
-然后用顶层 `let` 绑定 `Net.TcpSendWindow` 的发送字节数。直接受检的
+然后用顶层 `const` 绑定 `Net.TcpSendWindow` 的发送字节数。直接受检的
 `Net.TcpRecvInto` 可以填充这个缓冲区，不会发布它；这不会放宽既有
 `Bytes.TryGrow` 或 `Bytes.WithReadWindow` 的规则。四个操作数按从左到右
 各求值一次。发送前验证 `0 <= start <= end <= owner.Len()` 与有符号
@@ -139,21 +139,21 @@ Wang 分析器当前**没有暴露堆分配计数器**，无法给出逐次分�
 ```wang
 // examples/NetEchoBytes.wang
 fn main() {
-    let listener = Net.TcpListen("127.0.0.1:0");
-    let addr = Net.LocalAddr(listener);
-    let client = Net.TcpConnect(addr);
-    let server = Net.TcpAccept(listener);
+    const listener = Net.TcpListen("127.0.0.1:0");
+    const addr = Net.LocalAddr(listener);
+    const client = Net.TcpConnect(addr);
+    const server = Net.TcpAccept(listener);
 
-    let sent: bytes = b"hello";
-    let n_send = Net.TcpSendBytes(client, sent);
+    const sent: bytes = b"hello";
+    const n_send = Net.TcpSendBytes(client, sent);
 
-    let recv: bytes = Bytes.New(16);
-    let n_recv = Net.TcpRecvInto(server, recv, 0, 16);
-    let n_echo = Net.TcpSendWindow(server, recv, 0, n_recv);
+    const recv: bytes = Bytes.New(16);
+    const n_recv = Net.TcpRecvInto(server, recv, 0, 16);
+    const n_echo = Net.TcpSendWindow(server, recv, 0, n_recv);
     AssertEq(n_echo, n_recv);
 
-    let reply: bytes = Bytes.New(16);
-    let n_reply = Net.TcpRecvInto(client, reply, 0, 16);
+    const reply: bytes = Bytes.New(16);
+    const n_reply = Net.TcpRecvInto(client, reply, 0, 16);
     Io.Println("sent={n_send} recv={n_recv} reply={n_reply}");
 }
 ```

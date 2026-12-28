@@ -27,15 +27,15 @@ fn one_boolean(value: state.Grounding) -> int32 {
 }
 
 fn exercise(emit: bool) {
-    let pending = state.Contact.Pending();
-    let off = physics.step(physics.Sample(false));
-    let on = physics.step(physics.Sample(true));
-    let zero = also.Contact.LayerMask(0);
-    let high_arg: uint32 = 0x80000000;
-    let high = physics.MakeMask(high_arg);
-    let full = also.Contact.LayerMask(4294967295);
-    let delta = state.Contact.Correction(-2147483648);
-    let boolean_only = physics.GroundOnly(false);
+    const pending = state.Contact.Pending();
+    const off = physics.step(physics.Sample(false));
+    const on = physics.step(physics.Sample(true));
+    const zero = also.Contact.LayerMask(0);
+    const high_arg: uint32 = 0x80000000;
+    const high = physics.MakeMask(high_arg);
+    const full = also.Contact.LayerMask(4294967295);
+    const delta = state.Contact.Correction(-2147483648);
+    const boolean_only = physics.GroundOnly(false);
 
     AssertEq(ground_code(pending), -1);
     AssertEq(ground_code(off), 0);
@@ -43,8 +43,8 @@ fn exercise(emit: bool) {
     Assert(physics.HasMask(zero));
     Assert(!physics.HasMask(pending));
     Assert(!physics.HasMask(off));
-    let zero_word: uint32 = 0;
-    let full_word: uint32 = 4294967295;
+    const zero_word: uint32 = 0;
+    const full_word: uint32 = 4294967295;
     AssertEq(physics.ReadMask(zero), zero_word);
     AssertEq(physics.ReadMask(high), high_arg);
     AssertEq(physics.ReadMask(full), full_word);

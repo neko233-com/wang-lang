@@ -6,7 +6,7 @@
 import yamlconfig;
 
 fn main() {
-    let cfg = yamlconfig.parse("shop:\n  currency: CNY\n  price: '19.99'\n");
+    const cfg = yamlconfig.parse("shop:\n  currency: CNY\n  price: '19.99'\n");
     Io.Println(Json.AsString(Json.Get(cfg, "shop.price")));
 }
 ```
@@ -32,7 +32,7 @@ fn main() {
 import yamlconfig;
 
 fn main() {
-    let result = yamlconfig.parse_number_text("price: 4.20\ncount: 18446744073709551616", 64, 32);
+    const result = yamlconfig.parse_number_text("price: 4.20\ncount: 18446744073709551616", 64, 32);
     Assert(result.ok);
     AssertEq(Json.AsString(Json.Get(result.value, "price")), "4.20");
     AssertEq(Json.AsString(Json.Get(result.value, "count")), "18446744073709551616");

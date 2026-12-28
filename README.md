@@ -69,7 +69,7 @@ Run an expression, a UTF-8 file or a stream without creating a project or writin
 ```powershell
 wang script -e '6 * 7'
 '{"id":42}' | wang script --input -e 'Json.Order.Get(Json.Order.Parse(input), "id")'
-wang script -e 'let who = args[0]; "Hello, {who}!"' -- Wang
+wang script -e 'const who = args[0]; "Hello, {who}!"' -- Wang
 wang script scripts/WangSourceReport.script.wang -- crates/wang-core/stdlib
 ' one ', ' two ' | wang script --each -e '"{lineNo}: {line.Trim()}"'
 ```
@@ -149,7 +149,7 @@ struct Vector3 {
 fn twice(n: int32) -> int32 { return n + n; }
 
 fn main() {
-    let p = new Vector3 { x: 1.0, y: 2.0, z: 3.0 };
+    const p = new Vector3 { x: 1.0, y: 2.0, z: 3.0 };
     var q = p;
     q = new Vector3 { x: 9.0, y: p.y, z: p.z };
     Io.Println(p.x);
@@ -166,7 +166,7 @@ The checker follows ordinary function calls for `@Pure`, `@NoAlloc`, `@NoBlock`,
 - `fn`, `class`, fields, methods with implicit `self`, `new Class { ... }`.
 - `interface` + `implements` + runtime dispatch, including cross-module interfaces.
 - Java-style annotations on class/field/method/global; `reflect.type_of`, `kind`, `fields`, `annotations`, `has`, `get`, `field_type`, `field_annotations`, `field_get`.
-- `let` / `var`, `if` / `else`, `while`, `for i in 0..n`, `break`, `continue`, `return`.
+- `const` / `var`, `if` / `else`, `while`, `for i in 0..n`, `break`, `continue`, `return`.
 - `wang func f(args);` coroutines: native uses a growable M:N worker pool (initial size = available parallelism, grows up to 1024 when a coroutine blocks in `task.join`) with an isolated VM per task; wasm32 uses a single-threaded FIFO task queue drained at `time.sleep_ms`, `thread.yield_now()`, and exit. `go` is not a Wang keyword.
 - `Channel<T>`, `Task`, and `CancellationToken` with Kotlin-style factories and methods: `channel.create/buffered/unlimited/rendezvous/select`, `send/trySend/receive/tryReceive/receiveOr/close`, `task.launch/launch_with/cancel/join/isDone/isCompleted/isCancelled`, `cancel.token/cancel/isCancelled/throwIfCancelled`. Cancellation is cooperative at statement, loop, and blocking-channel checkpoints.
 - `thread.id`, `thread.available_parallelism`, and `thread.yield_now` for runtime/thread probing; wasm reports `0` / `1` / cooperative yield. There is no raw `thread.create`.
@@ -291,7 +291,7 @@ class FakeGreeter implements Greeter {
 
 @Test
 fn mock_replaces_dependency() {
-    let greeter: Greeter = new FakeGreeter {};
+    const greeter: Greeter = new FakeGreeter {};
     assert_eq(greeter.greet("wang"), "fake:wang");
 }
 ```
@@ -346,8 +346,8 @@ import cli;
 import stopwatch;
 
 fn main() {
-    let watch = stopwatch.start_new();
-    let now = datetime.now();
+    const watch = stopwatch.start_new();
+    const now = datetime.now();
     Io.Println(now.format("yyyy-MM-dd HH:mm:ss"));
     Io.Println(cron.next("*/15 * * * *", now.to_epoch_ms()));
     Io.Println(cli.bold("wang"));
@@ -650,16 +650,16 @@ fn greet(p: Player) -> string {
 }
 
 fn main() {
-    let p = new Player { name: "Neko", hp: 100 };
+    const p = new Player { name: "Neko", hp: 100 };
     io.println(greet(p));
 
-    let xs: List<int> = list.new();
+    const xs: List<int> = list.new();
     for i in 1..6 {
         xs.push(i * i);
     }
     io.println("list len={xs.len()}");
 
-    let doc = json.parse(r#"{"name":"wang","stars":5}"#);
+    const doc = json.parse(r#"{"name":"wang","stars":5}"#);
     io.println("json name={json.as_string(json.get(doc, "name"))}");
 }
 ```

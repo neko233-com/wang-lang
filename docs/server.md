@@ -52,8 +52,8 @@ payload = 方法参数字节（按方法约定解释）
 ```wang
 import server;
 
-let client = server.rpc_client(server.addr(srv));
-let reply = client.call(payload);   // 发一帧、读一帧
+const client = server.rpc_client(server.addr(srv));
+const reply = client.call(payload);   // 发一帧、读一帧
 client.close();
 ```
 
@@ -64,9 +64,9 @@ client.close();
 当协议明确知道回复应有多大时，用 `client.call_limited(payload: bytes, max_reply_bytes: int32) -> RpcReply`。例如 `add` 的正常请求为 16 字节，回复为 8 字节：
 
 ```wang
-let client = server.rpc_client(server.addr(srv));
+const client = server.rpc_client(server.addr(srv));
 Net.SetTimeout(client.handle, 3000);
-let reply = client.call_limited(server.pack_i64(40, 2), 8);
+const reply = client.call_limited(server.pack_i64(40, 2), 8);
 client.close();
 if (reply.ok && reply.length == 8) {
     Io.Println(server.unpack_i64(reply.payload));
@@ -170,28 +170,28 @@ connected=10000/10000 drops=0 errors=0 peak-rss=350.07MB held=60s
 import server;
 
 fn main() {
-    let srv = server.bind("127.0.0.1:0");
+    const srv = server.bind("127.0.0.1:0");
     server.start(srv, "echo");
-    let addr = server.addr(srv);
+    const addr = server.addr(srv);
 
-    let client = server.rpc_client(addr);
-    let payload: bytes = b"hello-wang";
-    let reply = client.call(payload);
+    const client = server.rpc_client(addr);
+    const payload: bytes = b"hello-wang";
+    const reply = client.call(payload);
     // reply 与 payload 逐字节一致
 
     client.close();
-    let drain_us = server.shutdown(srv, 1000);
+    const drain_us = server.shutdown(srv, 1000);
 }
 ```
 
 ```wang
 // examples/ServerRpc.wang
-let srv = server.bind("127.0.0.1:0");
+const srv = server.bind("127.0.0.1:0");
 server.start(srv, "add");
-let client = server.rpc_client(server.addr(srv));
-let params: bytes = server.pack_i64(40, 2);
-let reply = client.call(params);
-let sum = server.unpack_i64(reply);   // 42
+const client = server.rpc_client(server.addr(srv));
+const params: bytes = server.pack_i64(40, 2);
+const reply = client.call(params);
+const sum = server.unpack_i64(reply);   // 42
 ```
 
 ## 回归

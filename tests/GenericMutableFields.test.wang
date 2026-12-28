@@ -14,14 +14,14 @@ class Cell<T> {
 }
 
 fn mutable_generic_fields_body() {
-    let cell = new Cell { value: 1, count: 2 };
+    const cell = new Cell { value: 1, count: 2 };
     AssertEq(cell.Get(), 1);
     AssertEq(cell.count, 2);
     cell.value = 41;
     cell.count += 1;
     AssertEq(cell.Get(), 41);
     AssertEq(cell.Count(), 3);
-    let word = new Cell { value: "alpha", count: 0 };
+    const word = new Cell { value: "alpha", count: 0 };
     word.value = "beta";
     word.count = 7;
     AssertEq(word.Get(), "beta");

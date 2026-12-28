@@ -130,7 +130,7 @@ fn nominal_probe_never_equates_an_inferred_instance_with_its_template() {
     let source = r#"
         interface Quantity { fn amount() -> int32; }
         class Cell<T> { readonly value: T; }
-        fn main() { let cell = new Cell { value: 42 }; }
+        fn main() { const cell = new Cell { value: 42 }; }
     "#;
     let project = build_sources("main.wang", &[("main.wang".into(), source.into())]).unwrap();
     let lookup = |name: &str| resolve(name, &project.structs, &project.interfaces);

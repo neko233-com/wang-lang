@@ -201,7 +201,7 @@ fn main() {
         fail("sleep did not degrade as required for single-thread mode");
     }
 
-    let ping_src = "fn ping() -> int64 { let ch: Channel<int64> = Channel.Create(2); ch.Send(1); ch.Send(2); let a = ch.TryReceive(); let b = ch.TryReceive(); return (a as int64) + (b as int64); }";
+    let ping_src = "fn ping() -> int64 { const ch: Channel<int64> = Channel.Create(2); ch.Send(1); ch.Send(2); const a = ch.TryReceive(); const b = ch.TryReceive(); return (a as int64) + (b as int64); }";
     if engine.eval(ping_src, std::ptr::null_mut()) != WangStatus::Ok {
         fail("channel ping source failed to compile");
     }

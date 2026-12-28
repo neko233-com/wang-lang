@@ -11,15 +11,15 @@ fn check_readonly(xs: ReadOnlyList<int32>) -> bool {
 
 @Test
 fn readonly_list_queries_cover_scalar_string_and_owned_elements() {
-    let xs: List<int32> = List.New();
+    const xs: List<int32> = List.New();
     Assert(xs.IsEmpty());
     xs.Push(1);
     xs.Push(2);
     xs.Push(3);
     Assert(check_readonly(xs));
 
-    let array: Array<int32> = [4, 5, 4];
-    let view: ReadOnlyList<int32> = array;
+    const array: Array<int32> = [4, 5, 4];
+    const view: ReadOnlyList<int32> = array;
     AssertEq(view.Len(), 3);
     Assert(!view.IsEmpty());
     AssertEq(view.Last(), 4);
@@ -27,29 +27,29 @@ fn readonly_list_queries_cover_scalar_string_and_owned_elements() {
     AssertEq(view.CountOf(4), 2);
     Assert(view.Contains(5));
 
-    let strings: List<string> = List.New();
+    const strings: List<string> = List.New();
     strings.Push("a");
     strings.Push("b");
-    let string_view: ReadOnlyList<string> = strings;
+    const string_view: ReadOnlyList<string> = strings;
     AssertEq(string_view.Last(), "b");
     AssertEq(string_view.IndexOf("a"), 0);
     AssertEq(string_view.CountOf("b"), 1);
 
-    let floats: List<float64> = List.New();
+    const floats: List<float64> = List.New();
     floats.Push(1.5);
     floats.Push(2.5);
     AssertEq(floats.Last(), 2.5);
     AssertEq(floats.IndexOf(2.5), 1);
     AssertEq(floats.CountOf(1.5), 1);
 
-    let flags: List<bool> = List.New();
+    const flags: List<bool> = List.New();
     flags.Push(true);
     flags.Push(false);
     AssertEq(flags.Last(), false);
     AssertEq(flags.IndexOf(true), 0);
     AssertEq(flags.CountOf(false), 1);
 
-    let owned: ReadOnlyList<Option<string>> = [Option.Some("x"), Option.None()];
+    const owned: ReadOnlyList<Option<string>> = [Option.Some("x"), Option.None()];
     Assert(!owned.IsEmpty());
     Assert(Option.IsNone(owned.Last()));
     AssertEq(owned.IndexOf(Option.None()), 1);

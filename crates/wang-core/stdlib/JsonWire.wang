@@ -74,7 +74,7 @@ class Scanner {
     }
 
     fn punctuation(kind: string) -> bool {
-        let start = self.pos;
+        const start = self.pos;
         self.pos += 1;
         return self.emit(kind, start);
     }
@@ -83,7 +83,7 @@ class Scanner {
         var value: int32 = 0;
         var i: int32 = 0;
         while (i < 4) {
-            let part = hex(self.peek());
+            const part = hex(self.peek());
             if (part < 0) {
                 self.fail("invalid_escape", self.pos);
                 return -1;
@@ -96,22 +96,22 @@ class Scanner {
     }
 
     fn string_token(kind: string) -> bool {
-        let start = self.pos;
+        const start = self.pos;
         self.pos += 1;
         while (self.pos < self.data.Len()) {
-            let at = self.pos;
-            let value = self.peek();
+            const at = self.pos;
+            const value = self.peek();
             self.pos += 1;
             if (value == 34) { return self.emit(kind, start); }
             if (value < 32) { self.fail("string_control", at); return false; }
             if (value != 92) { continue; }
-            let escaped = self.peek();
+            const escaped = self.peek();
             if (escaped == -1) { self.fail("invalid_escape", self.pos); return false; }
             self.pos += 1;
             if (escaped == 34 || escaped == 92 || escaped == 47 || escaped == 98 ||
             escaped == 102 || escaped == 110 || escaped == 114 || escaped == 116) { continue; }
             if (escaped != 117) { self.fail("invalid_escape", self.pos - 1); return false; }
-            let high = self.unicode_word();
+            const high = self.unicode_word();
             if (high < 0) { return false; }
             if (high >= 56320 && high <= 57343) { self.fail("unpaired_surrogate", at); return false; }
             if (high >= 55296 && high <= 56319) {
@@ -119,7 +119,7 @@ class Scanner {
                     self.fail("unpaired_surrogate", at); return false;
                 }
                 self.pos += 2;
-                let low = self.unicode_word();
+                const low = self.unicode_word();
                 if (low < 0) { return false; }
                 if (low < 56320 || low > 57343) { self.fail("unpaired_surrogate", at); return false; }
             }
@@ -137,9 +137,9 @@ class Scanner {
     }
 
     fn number_token() -> bool {
-        let start = self.pos;
+        const start = self.pos;
         if (self.peek() == 45) { self.pos += 1; }
-        let first = self.peek();
+        const first = self.peek();
         if (first == 48) {
             self.pos += 1;
             if (digit(self.peek())) { self.fail("invalid_number", self.pos); return false; }
@@ -152,10 +152,10 @@ class Scanner {
             if (!digit(self.peek())) { self.fail("invalid_number", self.pos); return false; }
             self.digits();
         }
-        let e = self.peek();
+        const e = self.peek();
         if (e == 69 || e == 101) {
             self.pos += 1;
-            let sign = self.peek();
+            const sign = self.peek();
             if (sign == 43 || sign == 45) { self.pos += 1; }
             if (!digit(self.peek())) { self.fail("invalid_number", self.pos); return false; }
             self.digits();
@@ -164,7 +164,7 @@ class Scanner {
     }
 
     fn literal(expected: bytes, kind: string) -> bool {
-        let start = self.pos;
+        const start = self.pos;
         var i: int32 = 0;
         while (i < expected.Len()) {
             if (self.peek() != expected[i] as int32) { self.fail("invalid_literal", self.pos); return false; }
@@ -175,7 +175,7 @@ class Scanner {
     }
 
     fn value() -> bool {
-        let item = self.peek();
+        const item = self.peek();
         if (item == 123 || item == 91) {
             // Frame zero is the root; every container is one more frame.
             if (self.frames.Len() - 1 == self.max_depth) { self.fail("depth_limit", self.pos); return false; }
@@ -210,9 +210,9 @@ class Scanner {
         self.frames.Push(0);
         while (true) {
             self.white();
-            let at = self.frames.Len() - 1;
-            let state = self.frames.Get(at);
-            let item = self.peek();
+            const at = self.frames.Len() - 1;
+            const state = self.frames.Get(at);
+            const item = self.peek();
             if (state == 1) {
                 if (item != -1) { self.fail("trailing_input", self.pos); return false; }
                 return true;
@@ -269,11 +269,11 @@ pub fn scan_window(data: bytes, offset: int32, length: int32, max_input: int32, 
     if (max_input < 0 || max_depth < 0 || max_depth > 256 || max_tokens < 0) { return refused("invalid_limit", -1); }
     if (offset < 0 || length < 0 || offset > data.Len() - length) { return refused("invalid_window", -1); }
     if (length > max_input) { return refused("input_limit", -1); }
-    let owned = data.Slice(offset, offset + length);
-    let invalid = utf8.first_error(owned);
+    const owned = data.Slice(offset, offset + length);
+    const invalid = utf8.first_error(owned);
     if (invalid >= 0) { return refused("invalid_utf8", invalid); }
 
-    let scan = new Scanner { data: owned, pos: 0, tokens: List.New(), frames: List.New(),
+    const scan = new Scanner { data: owned, pos: 0, tokens: List.New(), frames: List.New(),
         max_depth: max_depth, max_tokens: max_tokens, code: "", at: -1 };
     if (!scan.walk()) { return refused(scan.code, scan.at); }
     return new Scan { ok: true, code: "", at: -1, data: owned, tokens: scan.tokens };
@@ -290,8 +290,8 @@ pub fn read_i64_window(data: bytes, offset: int32, length: int32) -> Integer {
     if (length == 0) { return bad_integer("invalid_integer"); }
     // No valid int64 spelling is longer than 20 bytes including the sign.
     if (length > 20) { return bad_integer("integer_width"); }
-    let captured = data.Slice(offset, offset + length);
-    let negative = captured[0] == 45;
+    const captured = data.Slice(offset, offset + length);
+    const negative = captured[0] == 45;
     var pos: int32 = 0;
     if (negative) { pos += 1; }
     if (pos == length || (captured[pos] == 48 && length - pos > 1)) { return bad_integer("invalid_integer"); }
@@ -305,14 +305,14 @@ pub fn read_i64_window(data: bytes, offset: int32, length: int32) -> Integer {
     }
     var limit: int64 = -9223372036854775807;
     if (negative) { limit -= 1; }
-    let cutoff = limit / 10;
+    const cutoff = limit / 10;
     var value: int64 = 0;
     while (pos < length) {
-        let n = captured[pos] as int32;
+        const n = captured[pos] as int32;
         // Accumulate negatively so INT64_MIN is representable throughout.
         if (value < cutoff) { return bad_integer("integer_range"); }
         value *= 10;
-        let part = (n - 48) as int64;
+        const part = (n - 48) as int64;
         if (value < limit + part) { return bad_integer("integer_range"); }
         value -= part;
         pos += 1;
@@ -347,10 +347,10 @@ fn escape_byte(code: int32) -> int32 {
 // private exact-sized output; it never reads caller-owned input again.
 fn decode_string_body(scan: Scanner, output: bytes, limit: int32, write: bool) -> int32 {
     scan.pos = 1;
-    let end = scan.data.Len() - 1;
+    const end = scan.data.Len() - 1;
     var dst: int32 = 0;
     while (scan.pos < end) {
-        let origin = scan.pos;
+        const origin = scan.pos;
         var value = scan.peek();
         scan.pos += 1;
         var scalar = false;
@@ -359,12 +359,12 @@ fn decode_string_body(scan: Scanner, output: bytes, limit: int32, write: bool) -
             value = scan.peek();
             scan.pos += 1;
             if (value == 117) {
-                let high = scan.unicode_word();
+                const high = scan.unicode_word();
                 if (high < 0) { return -1; }
                 value = high;
                 if (high >= 55296 && high <= 56319) {
                     scan.pos += 2; // already checked literal backslash-u
-                    let low = scan.unicode_word();
+                    const low = scan.unicode_word();
                     if (low < 0) { return -1; }
                     value = 65536 + (high - 55296) * 1024 + (low - 56320);
                 }
@@ -400,18 +400,18 @@ pub fn decode_string_window(data: bytes, offset: int32, length: int32, max_input
     if (max_input < 0 || max_output < 0) { return string_refused("invalid_limit", -1); }
     if (offset < 0 || length < 0 || offset > data.Len() - length) { return string_refused("invalid_window", -1); }
     if (length > max_input) { return string_refused("input_limit", -1); }
-    let owned = data.Slice(offset, offset + length);
-    let invalid = utf8.first_error(owned);
+    const owned = data.Slice(offset, offset + length);
+    const invalid = utf8.first_error(owned);
     if (invalid >= 0) { return string_refused("invalid_utf8", invalid); }
-    let scan = new Scanner { data: owned, pos: 0, tokens: List.New(), frames: List.New(),
+    const scan = new Scanner { data: owned, pos: 0, tokens: List.New(), frames: List.New(),
         max_depth: 0, max_tokens: 1, code: "", at: -1 };
     if (scan.peek() != 34) { return string_refused("expected_string", 0); }
     if (!scan.string_token("string")) { return string_refused(scan.code, scan.at); }
     if (scan.pos != length) { return string_refused("trailing_input", scan.pos); }
 
-    let size = decode_string_body(scan, Bytes.New(0), max_output, false);
+    const size = decode_string_body(scan, Bytes.New(0), max_output, false);
     if (size < 0) { return string_refused(scan.code, scan.at); }
-    let output = Bytes.New(size);
+    const output = Bytes.New(size);
     if (decode_string_body(scan, output, size, true) != size) {
         if (scan.code != "") { return string_refused(scan.code, scan.at); }
         return string_refused("invalid_scalar", scan.pos);
@@ -463,14 +463,14 @@ fn capture_quote(data: bytes, offset: int32, length: int32, max_input: int32, ma
     if (offset < 0 || length < 0 || offset > data.Len() - length) { return no_quote_plan("invalid_window", -1); }
     if (length > max_input) { return no_quote_plan("input_limit", -1); }
     if (max_output < 2 || length > max_output - 2) { return no_quote_plan("output_limit", -1); }
-    let source = data.Slice(offset, offset + length);
-    let invalid = utf8.first_error(source);
+    const source = data.Slice(offset, offset + length);
+    const invalid = utf8.first_error(source);
     if (invalid >= 0) { return no_quote_plan("invalid_utf8", invalid); }
 
     var remaining = max_output - 2 - length;
     var at: int32 = 0;
     while (at < length) {
-        let value = source[at] as int32;
+        const value = source[at] as int32;
         var extra: int32 = 0;
         if (short_escape(value) >= 0) { extra = 1; }
         else if (value < 32) { extra = 5; }
@@ -492,8 +492,8 @@ fn emit_quote(plan: QuotePlan, dst: bytes, offset: int32) {
     var put = offset + 1;
     var i: int32 = 0;
     while (i < plan.source.Len()) {
-        let value = plan.source[i] as int32;
-        let escaped = short_escape(value);
+        const value = plan.source[i] as int32;
+        const escaped = short_escape(value);
         if (escaped >= 0) {
             dst[put] = 92;
             dst[put + 1] = escaped;
@@ -517,9 +517,9 @@ fn emit_quote(plan: QuotePlan, dst: bytes, offset: int32) {
 
 // Quote valid raw UTF-8 as one JSON string; no Unicode normalization.
 pub fn quote_string_window(data: bytes, offset: int32, length: int32, max_input: int32, max_output: int32) -> EncodedJson {
-    let plan = capture_quote(data, offset, length, max_input, max_output);
+    const plan = capture_quote(data, offset, length, max_input, max_output);
     if (plan.code != "") { return no_json_output(plan.code, plan.at); }
-    let output = Bytes.New(plan.size);
+    const output = Bytes.New(plan.size);
     emit_quote(plan, output, 0);
     return new EncodedJson { ok: true, code: "", at: -1, data: output };
 }
@@ -533,7 +533,7 @@ length: int32, max_input: int32, max_output: int32) -> QuoteWrite {
     }
     var limit = max_output;
     if (capacity < limit) { limit = capacity; }
-    let plan = capture_quote(data, start, length, max_input, limit);
+    const plan = capture_quote(data, start, length, max_input, limit);
     if (plan.code != "") { return new QuoteWrite { ok: false, code: plan.code, at: plan.at, written: 0 }; }
     emit_quote(plan, dst, offset);
     return new QuoteWrite { ok: true, code: "", at: -1, written: plan.size };
@@ -544,23 +544,23 @@ length: int32, max_input: int32, max_output: int32) -> QuoteWrite {
 pub fn compact_window(data: bytes, offset: int32, length: int32, max_input: int32, max_depth: int32,
 max_tokens: int32, max_output: int32) -> EncodedJson {
     if (max_output < 0) { return no_json_output("invalid_limit", -1); }
-    let scan = scan_window(data, offset, length, max_input, max_depth, max_tokens);
+    const scan = scan_window(data, offset, length, max_input, max_depth, max_tokens);
     if (!scan.ok) { return no_json_output(scan.code, scan.at); }
     var size: int32 = 0;
     var i: int32 = 0;
     while (i < scan.tokens.Len()) {
-        let token = scan.tokens.Get(i);
-        let width = token.end - token.start;
+        const token = scan.tokens.Get(i);
+        const width = token.end - token.start;
         if (width > max_output - size) { return no_json_output("output_limit", token.start); }
         size += width;
         i += 1;
     }
     if (size == scan.data.Len()) { return new EncodedJson { ok: true, code: "", at: -1, data: scan.data }; }
-    let output = Bytes.New(size);
+    const output = Bytes.New(size);
     var at: int32 = 0;
     i = 0;
     while (i < scan.tokens.Len()) {
-        let token = scan.tokens.Get(i);
+        const token = scan.tokens.Get(i);
         var src = token.start;
         while (src < token.end) {
             output[at] = scan.data[src];

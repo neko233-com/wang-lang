@@ -245,15 +245,15 @@ mod tests {
         // Only the checker runs. The sources below are lawful existing
         // List operations that must retain their generic representation.
         for (sig, tail) in [
-            ("", "let removed = rows.Pop();"),
+            ("", "const removed = rows.Pop();"),
             ("", "var alias = rows; alias.Push(9);"),
-            ("", "let alias = rows; let selected = alias[0];"),
-            ("", "{ let rows: List<int32> = [2]; rows.Push(3); }"),
-            ("", "let dynamic: any = rows;"),
+            ("", "const alias = rows; const selected = alias[0];"),
+            ("", "{ const rows: List<int32> = [2]; rows.Push(3); }"),
+            ("", "const dynamic: any = rows;"),
             (" -> List<int32>", "return rows;"),
         ] {
             let source = format!(
-                "fn holder(){sig} {{ let rows: List<int32> = List.New(); rows.Push(1); {tail} }} fn main() {{}}"
+                "fn holder(){sig} {{ const rows: List<int32> = List.New(); rows.Push(1); {tail} }} fn main() {{}}"
             );
             let project = project(&source);
             let f = &project.functions[&format!("m{}::holder", project.entry)];

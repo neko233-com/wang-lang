@@ -20,7 +20,7 @@ const WIN64: Option<&str> = Some("x86_64-pc-windows-msvc");
 fn fixture() -> &'static str {
     r#"
 fn owned_push() -> int32 {
-    let samples: PackedList<float32> = List.NewPackedFloat32(1);
+    const samples: PackedList<float32> = List.NewPackedFloat32(1);
     Assert(samples.TryPush(1.5));
     Assert(samples.TryPush(-12.5));
     samples.Set(0, -3.5);

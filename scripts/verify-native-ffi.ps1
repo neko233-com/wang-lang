@@ -38,17 +38,17 @@ Check-Fixture widths 'extern "kernel32.dll" {
     fn GetCurrentProcessId() -> uint32;
 }
 fn main() {
-    let kernel = "kernel32" + ".dll";
-    let s = Ptr.ToCstr("engine probe");
-    let f = Ptr.Resolve(kernel, "lstrlenA");
-    let len = Ptr.CallI32(f, s);
+    const kernel = "kernel32" + ".dll";
+    const s = Ptr.ToCstr("engine probe");
+    const f = Ptr.Resolve(kernel, "lstrlenA");
+    const len = Ptr.CallI32(f, s);
     AssertEq(len, 12);
     AssertEq(lstrlenA(s), 12);
     Assert(GetCurrentProcessId() > 0);
-    let dst = Ptr.Alloc(16);
+    const dst = Ptr.Alloc(16);
     Ptr.CallVoid(Ptr.Resolve(kernel, "RtlMoveMemory"), dst, s, 13);
     AssertEq(Ptr.ReadCstr(dst), "engine probe");
-    let mod = Ptr.CallPtr(Ptr.Resolve(kernel, "GetModuleHandleA"), Ptr.Null());
+    const mod = Ptr.CallPtr(Ptr.Resolve(kernel, "GetModuleHandleA"), Ptr.Null());
     Assert(!Ptr.IsNull(mod));
     Assert(Ptr.CallI64(Ptr.Resolve(kernel, "GetTickCount64")) > 0);
     Io.Println(Ptr.ReadCstr(dst));
@@ -67,7 +67,7 @@ fn main() {
 Check-Fixture nullcall 'fn main() { Ptr.CallVoid(Ptr.Null()); }' 'null function pointer'
 Check-Fixture nullread 'fn main() { Ptr.LoadI32(Ptr.Null()); }' 'null pointer dereference'
 Check-Fixture shortbuf 'fn main() { Ptr.StoreI64(Ptr.Alloc(4), 10); }' 'access out of bounds'
-Check-Fixture doublefree 'fn main() { let p = Ptr.Alloc(4); Ptr.Free(p); Ptr.Free(p); }' 'not owned'
+Check-Fixture doublefree 'fn main() { const p = Ptr.Alloc(4); Ptr.Free(p); Ptr.Free(p); }' 'not owned'
 Check-Fixture zerobuf 'fn main() { Ptr.Alloc(0); }' 'positive integer'
 Check-Fixture symbol 'fn main() { Ptr.Resolve("kernel32.dll","WangMissingSymbol"); }' 'WangMissingSymbol'
 Check-Fixture unbound 'extern fn native_add(a: int) -> int; fn main() { Io.Println(native_add(1)); }' 'native_add.*not bound' -CompileError

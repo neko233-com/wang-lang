@@ -12,27 +12,27 @@ fn peer(release: Channel<bool>, acknowledged: Channel<bool>) {
 }
 
 fn observe(target: Task, report: Channel<bool>) {
-    let joined = target.Join();
+    const joined = target.Join();
     report.Send(joined);
 }
 
 fn main() {
-    let release: Channel<bool> = Channel.Create(1);
-    let acknowledged: Channel<bool> = Channel.Create(1);
-    let first_report: Channel<bool> = Channel.Create(1);
-    let second_report: Channel<bool> = Channel.Create(1);
-    let target = Task.Launch(peer, release, acknowledged);
-    let alias = target;
-    let first = Task.Launch(observe, target, first_report);
-    let second = Task.Launch(observe, alias, second_report);
+    const release: Channel<bool> = Channel.Create(1);
+    const acknowledged: Channel<bool> = Channel.Create(1);
+    const first_report: Channel<bool> = Channel.Create(1);
+    const second_report: Channel<bool> = Channel.Create(1);
+    const target = Task.Launch(peer, release, acknowledged);
+    const alias = target;
+    const first = Task.Launch(observe, target, first_report);
+    const second = Task.Launch(observe, alias, second_report);
 
     // The bounded controller cancels only the first linked observer.
     // Regardless of its outcome, release before any assertion.
-    let first_result = first.Join();
-    let peer_pending = !alias.IsDone();
-    let released = release.TrySend(true);
-    let target_result = alias.Join();
-    let second_result = second.Join();
+    const first_result = first.Join();
+    const peer_pending = !alias.IsDone();
+    const released = release.TrySend(true);
+    const target_result = alias.Join();
+    const second_result = second.Join();
 
     Assert(released);
     Assert(peer_pending);

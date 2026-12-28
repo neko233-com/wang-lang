@@ -15,7 +15,7 @@ fn select_return(trace: List<int>, branch: bool) -> int {
 
 @Test
 fn branches_return_and_skip_operands() {
-    let trace: List<int> = List.New();
+    const trace: List<int> = List.New();
     AssertEq(select_return(trace, true), 2);
     AssertEq(select_return(trace, false), 3);
     AssertEq(trace.Len(), 3);
@@ -26,7 +26,7 @@ fn branches_return_and_skip_operands() {
 
 @Test
 fn nested_break_continue_target_the_right_loop() {
-    let trace: List<int> = List.New();
+    const trace: List<int> = List.New();
     var counter = 0;
     var tally = 0;
     while (record(trace, counter) < 4) {
@@ -56,12 +56,12 @@ fn nested_break_continue_target_the_right_loop() {
 
 @Test
 fn range_bounds_evaluate_once_and_binding_does_not_escape() {
-    let trace: List<int> = List.New();
+    const trace: List<int> = List.New();
     var i = 99;
     var sum = 0;
     for i in record(trace, 1)..record(trace, 4) {
         {
-            let i = 20;
+            const i = 20;
             AssertEq(i, 20);
         }
         sum += i;
@@ -80,27 +80,27 @@ fn range_bounds_evaluate_once_and_binding_does_not_escape() {
 
 @Test
 fn unsigned_ranges_compare_across_the_sign_bit() {
-    let center = 9223372036854775807 as uint64;
-    let first = center - 1;
-    let limit = center + 2;
+    const center = 9223372036854775807 as uint64;
+    const first = center - 1;
+    const limit = center + 2;
     var count = 0;
     for cursor in first..limit {
         AssertEq(cursor, first + (count as uint64));
         count += 1;
     }
     AssertEq(count, 3);
-    let max = (-1) as uint64;
-    let last_pair = max - 2;
+    const max = (-1) as uint64;
+    const last_pair = max - 2;
     for cursor in last_pair..max {
         Assert(cursor < max);
         count += 1;
     }
     AssertEq(count, 5);
-    let zero: uint64 = 0;
+    const zero: uint64 = 0;
     for cursor in max..zero {
         Assert(false);
     }
-    let narrow: int8 = 126;
+    const narrow: int8 = 126;
     for cursor in narrow..127 {
         AssertEq(cursor, 126);
         count += 1;

@@ -117,9 +117,9 @@ fn worker(mutex_h: int64, counter_h: int64, ch: Channel<int>) {
 }
 
 fn main() {
-    let mtx = sync.mutex();
-    let counter = sync.atomic_i64(0);
-    let ch: Channel<int> = Channel.Create(4);
+    const mtx = sync.mutex();
+    const counter = sync.atomic_i64(0);
+    const ch: Channel<int> = Channel.Create(4);
     ...
 }
 ```

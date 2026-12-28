@@ -56,8 +56,8 @@ fn source_and_archive_cwd_match_for_isolated_and_default_roots() {
 import os;
 
 fn reject(path: string, kind: string) {
-    let before = os.cwd();
-    let result = Sys.OsSetCwd(path);
+    const before = os.cwd();
+    const result = Sys.OsSetCwd(path);
     Assert(!Json.AsBool(Json.Get(result, "ok")));
     AssertEq(Json.AsString(Json.Get(result, "kind")), kind);
     Assert(Json.AsString(Json.Get(result, "message")).Len() > 0);
@@ -67,11 +67,11 @@ fn reject(path: string, kind: string) {
 }
 
 fn main() {
-    let args = os.args();
+    const args = os.args();
     os.set_cwd("一 号");
-    let first = os.cwd();
+    const first = os.cwd();
     Assert(first.EndsWith("一 号"));
-    let moved = Sys.OsSetCwd("一 号/../second");
+    const moved = Sys.OsSetCwd("一 号/../second");
     Assert(Json.AsBool(Json.Get(moved, "ok")));
     AssertEq(Json.Type(Json.Get(moved, "value")), "null");
     Assert(os.cwd().EndsWith("second"));

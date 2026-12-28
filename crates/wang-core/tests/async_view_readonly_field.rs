@@ -20,9 +20,9 @@ fn forward(value: any) -> any { return value; }
 
 async fn step(n: int32) -> int32 { return n + 1; }
 async fn inspect() -> int32 {
-    let b = b"ABC";
-    let held = offer(b);
-    let increment = match (await step(1)) {
+    const b = b"ABC";
+    const held = offer(b);
+    const increment = match (await step(1)) {
         TaskOutcome.Ready(v) => v,
         TaskOutcome.Cancelled() => -1,
         TaskOutcome.Failed() => -2,
@@ -31,7 +31,7 @@ async fn inspect() -> int32 {
     return sample(held) + increment;
 }
 async fn main() {
-    let outcome = await inspect();
+    const outcome = await inspect();
     Io.Println(match (outcome) {
         TaskOutcome.Ready(v) => v,
         TaskOutcome.Cancelled() => -1,
@@ -47,11 +47,11 @@ fn sync_control(source: &str) -> String {
         .replace("async fn inspect", "fn inspect")
         .replace("async fn main", "fn main")
         .replace(
-            "    let increment = match (await step(1)) {\n        TaskOutcome.Ready(v) => v,\n        TaskOutcome.Cancelled() => -1,\n        TaskOutcome.Failed() => -2,\n    };",
-            "    let increment = step(1);",
+            "    const increment = match (await step(1)) {\n        TaskOutcome.Ready(v) => v,\n        TaskOutcome.Cancelled() => -1,\n        TaskOutcome.Failed() => -2,\n    };",
+            "    const increment = step(1);",
         )
         .replace(
-            "    let outcome = await inspect();\n    Io.Println(match (outcome) {\n        TaskOutcome.Ready(v) => v,\n        TaskOutcome.Cancelled() => -1,\n        TaskOutcome.Failed() => -2,\n    });",
+            "    const outcome = await inspect();\n    Io.Println(match (outcome) {\n        TaskOutcome.Ready(v) => v,\n        TaskOutcome.Cancelled() => -1,\n        TaskOutcome.Failed() => -2,\n    });",
             "    Io.Println(inspect());",
         )
 }
@@ -59,13 +59,13 @@ fn sync_control(source: &str) -> String {
 const RAW: &str = r#"
 fn view(b: byte[]) -> any { return b.View().Sub(1, 2); }
 fn offer(b: byte[]) -> Packet { return new Packet { data: forward(view(b)) }; }
-fn sample(p: Packet) -> int32 { let raw = p.data as memview; return raw.Get(0); }
+fn sample(p: Packet) -> int32 { const raw = p.data as memview; return raw.Get(0); }
 "#;
 
 const COPY: &str = r#"
 fn copy(b: byte[]) -> any { return b.Slice(1, 2); }
 fn offer(b: byte[]) -> Packet { return new Packet { data: forward(copy(b)) }; }
-fn sample(p: Packet) -> int32 { let copy = p.data as byte[]; return copy.Get(0); }
+fn sample(p: Packet) -> int32 { const copy = p.data as byte[]; return copy.Get(0); }
 "#;
 
 #[test]
@@ -92,13 +92,13 @@ fn readonly_constructor_traces_only_the_exact_immutable_erased_alias() {
             "{BODY}\n\
             fn prepare(b: byte[]) -> any {{ return {producer}; }}\n\
             fn offer(b: byte[]) -> Packet {{\n\
-                let payload: any = forward(prepare(b));\n\
+                const payload: any = forward(prepare(b));\n\
                 return new Packet {{ data: payload }};\n\
             }}\n\
             fn sample(p: Packet) -> int32 {{ {read} }}\n"
         )
     };
-    let raw = fixture("b.View().Sub(1, 2)", "let raw = p.data as memview; return raw.Get(0);");
+    let raw = fixture("b.View().Sub(1, 2)", "const raw = p.data as memview; return raw.Get(0);");
     let errors = checked(&raw).expect_err("the exact local stores the owner's view across await");
     let [diagnostic] = errors.as_slice() else { panic!("{errors:?}") };
     assert_eq!(diagnostic.code.as_deref(), Some("E_VIEW_ASYNC"), "{errors:?}");
@@ -108,7 +108,7 @@ fn readonly_constructor_traces_only_the_exact_immutable_erased_alias() {
 
     expect_output(&sync_control(&raw), "92\n");
     expect_output(
-        &fixture("b.Slice(1, 2)", "let copy = p.data as byte[]; return copy.Get(0);"),
+        &fixture("b.Slice(1, 2)", "const copy = p.data as byte[]; return copy.Get(0);"),
         "68\n",
     );
     expect_output(&fixture("66 as int32", "return p.data as int32;"), "68\n");
@@ -172,9 +172,9 @@ class Packet { data: any; readonly tag: int32; }
 fn forward(value: any) -> any { return value; }
 async fn step(n: int32) -> int32 { return n + 1; }
 async fn inspect() -> int32 {
-    let b = b"ABC";
-    let held = offer(b);
-    let increment = match (await step(1)) {
+    const b = b"ABC";
+    const held = offer(b);
+    const increment = match (await step(1)) {
         TaskOutcome.Ready(v) => v,
         TaskOutcome.Cancelled() => -1,
         TaskOutcome.Failed() => -2,
@@ -182,7 +182,7 @@ async fn inspect() -> int32 {
     return sample(held) + increment;
 }
 async fn main() {
-    let outcome = await inspect();
+    const outcome = await inspect();
     Io.Println(match (outcome) {
         TaskOutcome.Ready(v) => v,
         TaskOutcome.Cancelled() => -1,
@@ -214,7 +214,7 @@ async fn main() {
     assert_eq!(&file.text[span.start as usize..span.end as usize], "offer(b)");
 
     expect_output(
-        &fixture("b.Slice(1, 2)", "let copy = p.data as byte[]; return copy.Get(0);"),
+        &fixture("b.Slice(1, 2)", "const copy = p.data as byte[]; return copy.Get(0);"),
         "68\n",
     );
     expect_output(&fixture("66 as int32", "return p.data as int32;"), "68\n");

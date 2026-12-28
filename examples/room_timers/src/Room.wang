@@ -35,23 +35,23 @@ pub class Room {
     }
 
     fn save(skipped: int64) {
-        let now = self.timers.now_ms();
-        let players = Json.Array();
-        let ids = self.members.Keys();
+        const now = self.timers.now_ms();
+        const players = Json.Array();
+        const ids = self.members.Keys();
         var i: int32 = 0;
         while (i < ids.Len()) {
-            let id = ids[i];
+            const id = ids[i];
             i += 1;
-            let due = self.members.Get(id);
+            const due = self.members.Get(id);
             if (due >= 0 && due <= now) { continue; }
             var grace: int64 = -1;
             if (due >= 0) { grace = due - now; }
-            let player = Json.Object();
+            const player = Json.Object();
             Json.Put(player, "grace_ms", Json.FromI64(grace));
             Json.Put(player, "id", Json.FromString(id));
             Json.Push(players, player);
         }
-        let data = Json.Object();
+        const data = Json.Object();
         Json.Put(data, "at_ms", Json.FromI64(now));
         Json.Put(data, "players", players);
         Json.Put(data, "skipped", Json.FromI64(skipped));
@@ -60,14 +60,14 @@ pub class Room {
     }
 
     pub fn frame(now_ms: int64, budget: int32) -> timer.Batch {
-        let batch = self.timers.advance(now_ms, budget);
+        const batch = self.timers.advance(now_ms, budget);
         var i: int32 = 0;
         while (i < batch.events.Len()) {
-            let event = batch.events.Get(i);
+            const event = batch.events.Get(i);
             if (event.key == "save") {
                 self.save(event.skipped);
             } else {
-                let id = event.key.Substr(5, event.key.Len() - 5);
+                const id = event.key.Substr(5, event.key.Len() - 5);
                 self.members.Remove(id);
             }
             i += 1;
@@ -78,7 +78,7 @@ pub class Room {
 
 pub fn create(start_ms: int64, limit: int32, save_interval_ms: int64) -> Room {
     if (limit <= 0 || limit == 2147483647) { Panic("room: invalid player limit"); }
-    let tasks = timer.schedule(start_ms, limit + 1);
+    const tasks = timer.schedule(start_ms, limit + 1);
     if (!tasks.every("save", save_interval_ms, save_interval_ms)) {
         Panic("room: invalid save interval");
     }

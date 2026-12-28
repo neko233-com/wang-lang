@@ -44,9 +44,9 @@ fn native_regular_enum_equality_preserves_provenance_and_reflection_denials() {
         enum State { Ready = 4294967297 }
         class Ticket { state: State; }
         fn main() {
-            let a = new Ticket { state: State.Ready };
-            let b = new Ticket { state: State.Ready };
-            let erased: any = a;
+            const a = new Ticket { state: State.Ready };
+            const b = new Ticket { state: State.Ready };
+            const erased: any = a;
             AssertEq(a, b);
             Reflect.FieldSet(erased, "state", 17);
         }
@@ -64,8 +64,8 @@ fn native_class_equality_rejects_unproved_layout_or_origin() {
             class Quote { cents: int32; }
             class Cart { quote: Quote; }
             fn main() {
-                let a = new Cart { quote: new Quote { cents: 18 } };
-                let b = new Cart { quote: new Quote { cents: 18 } };
+                const a = new Cart { quote: new Quote { cents: 18 } };
+                const b = new Cart { quote: new Quote { cents: 18 } };
                 Io.Println(a == b);
             }
         "#,
@@ -81,16 +81,16 @@ fn native_class_equality_rejects_unproved_layout_or_origin() {
             fn main() {
                 var a = new Quote { cents: 18 };
                 a = new Quote { cents: 19 };
-                let b = new Quote { cents: 18 };
+                const b = new Quote { cents: 18 };
                 AssertNe(a, b);
             }
         "#,
         r#"
             class Quote { cents: int32; }
             fn main() {
-                let a = new Quote { cents: 18 };
-                let erased: any = a;
-                let restored = erased as Quote;
+                const a = new Quote { cents: 18 };
+                const erased: any = a;
+                const restored = erased as Quote;
                 Io.Println(restored != a);
             }
         "#,
@@ -100,9 +100,9 @@ fn native_class_equality_rejects_unproved_layout_or_origin() {
                 f: bool; g: bool; h: bool; i: bool;
             }
             fn main() {
-                let a = new Quote { a: true, b: true, c: true, d: true, e: true,
+                const a = new Quote { a: true, b: true, c: true, d: true, e: true,
                     f: true, g: true, h: true, i: true };
-                let b = a;
+                const b = a;
                 Io.Println(a == b);
             }
         "#,
@@ -112,10 +112,10 @@ fn native_class_equality_rejects_unproved_layout_or_origin() {
     let unchecked_write = r#"
         class Quote { cents: int32; }
         fn main() {
-            let a = new Quote { cents: 18 };
-            let b = new Quote { cents: 18 };
+            const a = new Quote { cents: 18 };
+            const b = new Quote { cents: 18 };
             Io.Println(a == b);
-            let erased: any = a;
+            const erased: any = a;
             Reflect.FieldSet(erased, "cents", 18);
         }
     "#;
@@ -130,8 +130,8 @@ fn native_class_equality_never_matches_short_names() {
             import "left.wang" as left;
             import "right.wang" as right;
             fn main() {
-                let a = new left.Quote { cents: 18 };
-                let b = new right.Quote { cents: 18 };
+                const a = new left.Quote { cents: 18 };
+                const b = new right.Quote { cents: 18 };
                 Io.Println(a == b);
             }
         "#.into()),

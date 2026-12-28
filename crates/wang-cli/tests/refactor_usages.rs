@@ -16,7 +16,7 @@ const MANIFEST: &str = "[package]\nname = \"uses-fixture\"\nentry = \"main.wang\
 const MAIN: &str = concat!(
     "import \"util.wang\" as logic;\r\nimport \"other.wang\" as other;\r\n",
     "// 🌱 Score is not a use\r\n",
-    "fn main() { let label = \"é🌱 Score\"; Io.Println(logic.Score() + other.Score()); }\r\n",
+    "fn main() { const label = \"é🌱 Score\"; Io.Println(logic.Score() + other.Score()); }\r\n",
 );
 const UTIL: &str = "fn Score() -> int32 { return 7; }\r\nfn again() -> int32 { return Score(); }\r\n";
 const OTHER: &str = "fn Score() -> int32 { return 8; }\r\n";

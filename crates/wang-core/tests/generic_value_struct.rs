@@ -83,20 +83,20 @@ fn generic_value_structs_execute_and_reject_unsupported_layouts() {
     assert_eq!(vm.host().take_out(), "generic value structs passed\n");
 
     for (source, code) in [
-        ("struct Pair<T> { a:T; b:T; }\nfn main(){ let a:int32=1; let b:int64=2; let p = new Pair { a:a, b:b }; }", "E_GENERIC_CLASS_INFERENCE"),
-        ("struct Pair<T> { a:T; b:T; }\nfn main(){ let p = new Pair { a:true, b:false }; }", "E_GENERIC_CLASS_INFERENCE"),
-        ("struct Pair<T> { a:T; b:T; }\nfn main(){ let p = new Pair { a:\"x\", b:\"y\" }; }", "E_GENERIC_CLASS_INFERENCE"),
-        ("struct Pair<T> { a:T; b:T; }\nfn main(){ let f:float64=1.0; let p = new Pair { a:f, b:f }; }", "E_GENERIC_CLASS_INFERENCE"),
-        ("struct Pair<T> { a:T; b:T; }\nfn main(){ let p = new Pair<int64,int32> { a:1, b:2 }; }", "E_GENERIC_CLASS_ARGS"),
-        ("struct Pair<T> { a:T; b:T; }\nfn main(){ let wide:int64=1; let p = new Pair<int32> { a:wide, b:2 }; }", "E_GENERIC_CLASS_ARGS"),
-        ("struct Bad<T> { a:string; b:T; }\nfn main(){ let p = new Bad { a:\"x\", b:2 }; }", "E_GENERIC_CLASS_DECL"),
-        ("struct Bad<T> { a:T; fn get()->T{return self.a;} }\nfn main(){ let p = new Bad { a:2 }; }", "E_VALUE_LAYOUT"),
-        ("struct Missing<A,B> { a:A; }\nfn main(){ let p = new Missing { a:2 }; }", "E_GENERIC_CLASS_DECL"),
-        ("class Ref { n:int32; }\nstruct Bad<T> { a:T; b:Ref; }\nfn main(){ let r = new Ref { n:1 }; let p = new Bad { a:2, b:r }; }", "E_GENERIC_CLASS_DECL"),
-        ("struct Bad<T> { a:T; b:[T; 2]; }\nfn main(){ let p = new Bad { a:2, b:[1,2] }; }", "E_GENERIC_CLASS_DECL"),
-        ("struct Bad<T> { a:T; b:[string; 2]; }\nfn main(){ let p = new Bad { a:2, b:[\"x\",\"y\"] }; }", "E_GENERIC_CLASS_DECL"),
-        ("struct Leaf { code:int32; }\nstruct Bad<T> { a:T; b:Leaf; }\nfn main(){ let p = new Bad { a:2, b:3 }; }", "E_GENERIC_CLASS_INFERENCE"),
-        ("struct Bad<T> { a:T; b:[int32; 2]; }\nfn main(){ let p = new Bad { a:2, b:[1] }; }", "E_FIXED_ARRAY_INIT"),
+        ("struct Pair<T> { a:T; b:T; }\nfn main(){ const a:int32=1; const b:int64=2; const p = new Pair { a:a, b:b }; }", "E_GENERIC_CLASS_INFERENCE"),
+        ("struct Pair<T> { a:T; b:T; }\nfn main(){ const p = new Pair { a:true, b:false }; }", "E_GENERIC_CLASS_INFERENCE"),
+        ("struct Pair<T> { a:T; b:T; }\nfn main(){ const p = new Pair { a:\"x\", b:\"y\" }; }", "E_GENERIC_CLASS_INFERENCE"),
+        ("struct Pair<T> { a:T; b:T; }\nfn main(){ const f:float64=1.0; const p = new Pair { a:f, b:f }; }", "E_GENERIC_CLASS_INFERENCE"),
+        ("struct Pair<T> { a:T; b:T; }\nfn main(){ const p = new Pair<int64,int32> { a:1, b:2 }; }", "E_GENERIC_CLASS_ARGS"),
+        ("struct Pair<T> { a:T; b:T; }\nfn main(){ const wide:int64=1; const p = new Pair<int32> { a:wide, b:2 }; }", "E_GENERIC_CLASS_ARGS"),
+        ("struct Bad<T> { a:string; b:T; }\nfn main(){ const p = new Bad { a:\"x\", b:2 }; }", "E_GENERIC_CLASS_DECL"),
+        ("struct Bad<T> { a:T; fn get()->T{return self.a;} }\nfn main(){ const p = new Bad { a:2 }; }", "E_VALUE_LAYOUT"),
+        ("struct Missing<A,B> { a:A; }\nfn main(){ const p = new Missing { a:2 }; }", "E_GENERIC_CLASS_DECL"),
+        ("class Ref { n:int32; }\nstruct Bad<T> { a:T; b:Ref; }\nfn main(){ const r = new Ref { n:1 }; const p = new Bad { a:2, b:r }; }", "E_GENERIC_CLASS_DECL"),
+        ("struct Bad<T> { a:T; b:[T; 2]; }\nfn main(){ const p = new Bad { a:2, b:[1,2] }; }", "E_GENERIC_CLASS_DECL"),
+        ("struct Bad<T> { a:T; b:[string; 2]; }\nfn main(){ const p = new Bad { a:2, b:[\"x\",\"y\"] }; }", "E_GENERIC_CLASS_DECL"),
+        ("struct Leaf { code:int32; }\nstruct Bad<T> { a:T; b:Leaf; }\nfn main(){ const p = new Bad { a:2, b:3 }; }", "E_GENERIC_CLASS_INFERENCE"),
+        ("struct Bad<T> { a:T; b:[int32; 2]; }\nfn main(){ const p = new Bad { a:2, b:[1] }; }", "E_FIXED_ARRAY_INIT"),
     ] {
         let errors = check(source).expect_err("expected rejection");
         assert!(errors.iter().any(|error| error.code.as_deref() == Some(code)

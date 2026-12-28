@@ -9,13 +9,13 @@ fn checked(source: &str) -> Arc<CheckedProject> {
 fn window_is_an_eight_byte_value_and_existing_view_shares_the_same_payload() {
     let source = r#"
 import soa;
-let raw = Bytes.New(60);
-let table = soa.wrap_int32(soa.int32_layout(5, 3), raw);
+const raw = Bytes.New(60);
+const table = soa.wrap_int32(soa.int32_layout(5, 3), raw);
 fn make() -> memview {
-    let window = table.column_window(1, 2, 3);
+    const window = table.column_window(1, 2, 3);
     return table.data.View().Sub(window.start_byte, window.end_byte);
 }
-let view: memview = make();
+const view: memview = make();
 fn main() {
     view.Set(0, 41);
     AssertEq(table.get(1, 2), 41);
@@ -70,7 +70,7 @@ fn invalid_shapes_or_ranges_fail_instead_of_returning_empty_offsets() {
         ),
     ] {
         let source = format!(
-            "import soa; fn main() {{              let table = {table};              let window = table.column_window({range});              Io.Println(window.end_byte);              }}"
+            "import soa; fn main() {{              const table = {table};              const window = table.column_window({range});              Io.Println(window.end_byte);              }}"
         );
         let mut vm = Vm::new(BufferHost::new());
         vm.load(checked(&source), false).unwrap();

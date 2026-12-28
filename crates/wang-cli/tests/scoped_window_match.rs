@@ -90,11 +90,11 @@ fn decode(window: memview) -> int32 {
     };
 }
 fn main() {
-    let owner = Bytes.New(5);
+    const owner = Bytes.New(5);
     owner.Set(1, 68);
     owner.Set(2, 65);
     var score: int32 = 0;
-    let n: int64 = 64;
+    const n: int64 = 64;
     for iteration in 0..n {
         score += Bytes.WithReadWindow(owner, 1, 4, decode);
     }

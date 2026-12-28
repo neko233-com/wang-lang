@@ -25,7 +25,7 @@ class Wrap {
 }
 
 fn score_worker(s: Arc<Score>, reply: Channel<int64>) {
-    let snap = s.Get();
+    const snap = s.Get();
     reply.Send(snap.base + snap.tags[0]);
 }
 
@@ -35,29 +35,29 @@ fn wrap_worker(w: Arc<Wrap>, reply: Channel<int64>) {
 
 @Test
 fn frozen_thread_safe_records_cross_task_boundaries() {
-    let reply: Channel<int64> = Channel.Create(8);
+    const reply: Channel<int64> = Channel.Create(8);
 
-    let score: Arc<Score> = Arc.New(new Score { base: 40, tags: [1, 2] });
-    let before = score.StrongCount();
+    const score: Arc<Score> = Arc.New(new Score { base: 40, tags: [1, 2] });
+    const before = score.StrongCount();
 
-    let a = Task.Launch(score_worker, score, reply);
+    const a = Task.Launch(score_worker, score, reply);
     AssertEq(reply.Receive(), 41);
 
-    let wrap: Arc<Wrap> = Arc.New(new Wrap { inner: Arc.New(77) });
-    let b = Task.Launch(wrap_worker, wrap, reply);
+    const wrap: Arc<Wrap> = Arc.New(new Wrap { inner: Arc.New(77) });
+    const b = Task.Launch(wrap_worker, wrap, reply);
     AssertEq(reply.Receive(), 77);
 
     // Scoped and With workers admit the same frozen handle.
-    let c = Task.LaunchScoped(score_worker, score, reply);
+    const c = Task.LaunchScoped(score_worker, score, reply);
     AssertEq(reply.Receive(), 41);
 
-    let token = Cancel.Token();
-    let d = Task.LaunchWith(token, score_worker, score, reply);
+    const token = Cancel.Token();
+    const d = Task.LaunchWith(token, score_worker, score, reply);
     AssertEq(reply.Receive(), 41);
 
     // A second reader over the same handle proves the snapshot is shared, not
     // copied per capture.
-    let e = Task.Launch(score_worker, score, reply);
+    const e = Task.Launch(score_worker, score, reply);
     AssertEq(reply.Receive(), 41);
 
     Assert(a.Join());

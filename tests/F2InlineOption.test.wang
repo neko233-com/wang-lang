@@ -34,7 +34,7 @@ fn inline_optional_values() {
     subjects = 0;
     guards = 0;
     var local: Option<bool> = Option.None();
-    let copy = local;
+    const copy = local;
     local = pass(pick(true, false));
     AssertEq(classify(local), 1);
     AssertEq(classify(copy), 0);
@@ -58,9 +58,9 @@ fn move_cell(take cell: Cell) -> int32 {
 
 @Test
 fn match_payload_does_not_interfere_with_unrelated_moves() {
-    let handle = new Cell { value: 6 };
-    let option = Option.Some(false);
-    let number: int32 = match (option) {
+    const handle = new Cell { value: 6 };
+    const option = Option.Some(false);
+    const number: int32 = match (option) {
         Option.Some(payload) if (payload) => 0,
         Option.Some(_) => move_cell(handle),
         Option.None() => 3,
@@ -75,8 +75,8 @@ fn bump(var cell: Cell) -> int32 {
 
 @Test
 fn match_payload_does_not_interfere_with_unrelated_mutable_borrows() {
-    let handle = new Cell { value: 9 };
-    let number: int32 = match (Option.Some(true)) {
+    const handle = new Cell { value: 9 };
+    const number: int32 = match (Option.Some(true)) {
         Option.Some(flag) if (flag) => bump(handle),
         _ => 0,
     };

@@ -56,10 +56,11 @@ keyword_cases! {
     token_import => ("import", Import),
     token_as => ("as", As),
     token_pub => ("pub", Pub),
+    token_public => ("public", Pub),
+    token_static => ("static", Static),
     token_readonly => ("readonly", Readonly),
     token_extern => ("extern", Extern),
-    token_let => ("let", Let),
-    token_val => ("val", Let),
+    token_const => ("const", Const),
     token_var => ("var", Var),
     token_hot => ("hot", Hot),
     token_if => ("if", If),
@@ -135,12 +136,12 @@ const SHORT_NUMBERS: &[(&str, &str)] = &[
 #[test]
 fn every_reserved_spelling_rejects_a_binding_but_not_identifier_neighbors() {
     for (word, kind) in KEYWORDS {
-        let text = format!("fn main() {{ let {word} = 1; }}");
-        let start = text.find("let ").unwrap() + "let ".len();
+        let text = format!("fn main() {{ const {word} = 1; }}");
+        let start = text.find("const ").unwrap() + "const ".len();
         let span = Span::new(start, start + word.len());
         let (_, errors) = parse_file(SourceFile::new("probe.wang", text));
         let first = errors.first().expect("reserved binding must fail");
-        let name = if *word == "val" { "let" } else { word };
+        let name = if *word == "public" { "pub" } else { word };
         assert_eq!(first.span, Some(span), "{word}: {errors:?}");
         assert_eq!(first.message, format!("expected variable name, found `{name}`"));
         assert_eq!(kind.describe(), format!("`{name}`"));
@@ -173,7 +174,7 @@ fn contextual_words_and_numeric_short_spellings_are_not_keywords() {
 #[test]
 fn all_ten_unbound_short_numeric_types_report_their_full_spelling() {
     for (short, full) in SHORT_NUMBERS {
-        let text = format!("fn main() {{ let value: {short} = 1; }}");
+        let text = format!("fn main() {{ const value: {short} = 1; }}");
         let start = text.find(short).unwrap();
         let diagnostics = build_sources("probe.wang", &[("probe.wang".into(), text)])
             .expect_err("short spelling is not a builtin type");
@@ -209,7 +210,7 @@ fn both_active_documents_match_the_full_reserved_spelling_table() {
 
 #[test]
 fn unexpected_scalar_recovers_later_declarations_and_diagnostics() {
-    let text = "\u{feff}fn 先() {}\r\n/*前*/ 🦀\r\nfn 后() {}\r\nfn tail() { let if = 1; }\r\n";
+    let text = "\u{feff}fn 先() {}\r\n/*前*/ 🦀\r\nfn 后() {}\r\nfn tail() { const if = 1; }\r\n";
     let file = SourceFile::new("probe.wang", text);
     let (tokens, lex_errors) = lex(file.clone());
     let crab = text.find('🦀').unwrap();
@@ -239,7 +240,7 @@ fn unexpected_scalar_recovers_later_declarations_and_diagnostics() {
 
 #[test]
 fn invalid_interpolation_scalar_is_not_a_trailing_expression_boundary() {
-    let text = "fn main() { let word = \"前{1🦀 2}\"; }\nfn 后() {}";
+    let text = "fn main() { const word = \"前{1🦀 2}\"; }\nfn 后() {}";
     let (module, diagnostics) = parse_file(SourceFile::new("probe.wang", text));
     let crab = text.find('🦀').unwrap();
     let trailing = text.find("2}").unwrap();
@@ -263,9 +264,9 @@ fn lexical_recovery_does_not_fuse_tokens_or_admit_bad_sources() {
     assert_eq!(errors.len(), 1);
     assert_eq!(errors[0].code.as_deref(), Some("E_LEX_CHARACTER"));
 
-    let healthy = "fn main() -> int32 { let 猫2: int32 = 42; let 字 = \"🦀\"; return 猫2; }";
+    let healthy = "fn main() -> int32 { const 猫2: int32 = 42; const 字 = \"🦀\"; return 猫2; }";
     assert!(build_sources("probe.wang", &[("probe.wang".into(), healthy.into())]).is_ok());
-    let invalid = healthy.replace("let 猫2", "🦀 let 猫2");
+    let invalid = healthy.replace("const 猫2", "🦀 const 猫2");
     let errors = build_sources("probe.wang", &[("probe.wang".into(), invalid)])
         .expect_err("lexical recovery must not permit compilation of invalid source");
     assert_eq!(errors.len(), 1);

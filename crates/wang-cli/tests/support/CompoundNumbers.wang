@@ -22,7 +22,7 @@ fn main() {
     x += 16777217;
     Io.Println(Math.Float32ToBits(x));
     x = -16777216.0;
-    let delta: float64 = 16777217.0;
+    const delta: float64 = 16777217.0;
     x += delta;
     Io.Println(Math.Float32ToBits(x));
 
@@ -38,13 +38,13 @@ fn main() {
 
     // Both operations would trap if the right operand were narrowed first.
     var n: uint8 = 255;
-    let divisor: uint16 = 256;
+    const divisor: uint16 = 256;
     n /= divisor;
     Io.Println(n);
     n -= 1;
     n %= divisor;
     Io.Println(n);
-    let one: uint8 = 1;
+    const one: uint8 = 1;
     n += one;
     Io.Println(n);
 
@@ -60,7 +60,7 @@ fn main() {
     var score = new Score { points: 2147483647 };
     score.points += bonus();
     Io.Println(score.points);
-    let signed: int32 = 3;
+    const signed: int32 = 3;
     n += signed as uint8;
     Io.Println(n);
     var name = "wa";

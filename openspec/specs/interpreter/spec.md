@@ -42,8 +42,8 @@
 运行时值 MUST 为 `Value` 枚举，包含 `Record([u32; 4])`、`Int32x4`、`Void`、`Bool(bool)`、`Int(i64)`、`UInt(u64)`、`Float(f64)`、`Str(Rc<str>)`、`Json(Rc<RefCell<serde_json::Value>>)`、`Array`、`List`、`Map`、`Set`、`Queue`、`Obj(Rc<RefCell<Obj>>)`；容器内部为 `Rc<RefCell<..>>` 共享可变结构。`struct` 使用不可变 `Record`，按声明顺序保存字段位型；内部未用槽不计入数据布局。
 
 #### Scenario: R2-value-repr 场景
-- **Given** `let xs = [1, 2, 3];`，**When** 求值并 `Reflect.TypeOf(xs)`，**Then** 返回 `array`；`display()` 渲染为 `[1, 2, 3]`。
-- **Given** `let doc = Json.Parse(r#"{"a":1}"#);`，**When** 求值，**Then** 持有 `Value::Json`，`type_name()` 为 `json`。
+- **Given** `const xs = [1, 2, 3];`，**When** 求值并 `Reflect.TypeOf(xs)`，**Then** 返回 `array`；`display()` 渲染为 `[1, 2, 3]`。
+- **Given** `const doc = Json.Parse(r#"{"a":1}"#);`，**When** 求值，**Then** 持有 `Value::Json`，`type_name()` 为 `json`。
 
 **R2-value-repr 约束与验证依据**
 
@@ -60,7 +60,7 @@
 
 #### Scenario: R3-scopes-self 场景
 - **Given** `class A { n: int; fn get() -> int { return self.n; } }` 与 `new A { n: 7 }`，**When** 调用 `a.get()`，**Then** `self` 指向该对象并返回 `7`。
-- **Given** 块内 `let k = 3;`，**When** 块外引用 `k`，**Then** 报 `unknown variable \`k\``。
+- **Given** 块内 `const k = 3;`，**When** 块外引用 `k`，**Then** 报 `unknown variable \`k\``。
 
 ### Requirement: R4-error-model — `RuntimeError` 与调用栈 note [implemented]
 

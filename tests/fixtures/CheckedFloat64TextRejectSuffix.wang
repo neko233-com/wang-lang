@@ -4,7 +4,7 @@ fn observed_invalid() -> string {
 }
 
 fn main() {
-    let value = observed_invalid().ToF64();
+    const value = observed_invalid().ToF64();
     Io.Println(value == 0.0);
     Io.Println("after");
 }

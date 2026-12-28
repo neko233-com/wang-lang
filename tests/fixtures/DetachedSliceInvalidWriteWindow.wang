@@ -9,8 +9,8 @@ fn must_not_enter(var view: memview) -> int32 {
 }
 
 fn main() {
-    let original = b"ABC";
-    let saved = original.Slice(1, 2);
+    const original = b"ABC";
+    const saved = original.Slice(1, 2);
     Bytes.WithWriteWindow(saved, bound(1, 0), bound(2, 2), must_not_enter);
     Io.Println("unreachable after invalid write window");
 }

@@ -43,24 +43,24 @@ fn unused_declarations_also_need_a_real_element_type() {
 #[test]
 fn typed_any_and_array_inference_do_not_hide_void_calls() {
     for declaration in [
-        "let global: any = touch();",
-        "fn f() { let item: any = touch(); }",
+        "const global: any = touch();",
+        "fn f() { const item: any = touch(); }",
         "fn f() { var item: any = 0; item = touch(); }",
-        "fn f() { let item = touch() as any; }",
-        "fn f() { let items = [touch()]; }",
-        "fn f() { let items = [1, touch()]; }",
-        "fn f() { let items = [[touch()]]; }",
-        "fn f() { let items: List<any> = [touch()]; }",
-        "fn f() { let items: List<any> = []; items.Push(touch()); }",
-        "fn f() { let items: Map<string, any> = Map.New(); items.Set(\"x\", touch()); }",
+        "fn f() { const item = touch() as any; }",
+        "fn f() { const items = [touch()]; }",
+        "fn f() { const items = [1, touch()]; }",
+        "fn f() { const items = [[touch()]]; }",
+        "fn f() { const items: List<any> = [touch()]; }",
+        "fn f() { const items: List<any> = []; items.Push(touch()); }",
+        "fn f() { const items: Map<string, any> = Map.New(); items.Set(\"x\", touch()); }",
         "fn f() { take_any(touch()); }",
         "fn consume<T>(x: T) {} fn f() { consume(touch()); }",
         "fn f() -> any { return touch(); }",
         "fn main(args: [string]) -> any { return touch(); }",
         "fn f(hit: bool) -> any { if (hit) { return 1; } else { return touch(); } }",
         "fn f(hit: bool) -> any { while (hit) { return touch(); } return 0; }",
-        "fn f() { let p = new Packet { id: 1, note: touch() }; }",
-        "fn f(hit: bool) { let x: any = match (hit) { true => 1, false => touch() }; }",
+        "fn f() { const p = new Packet { id: 1, note: touch() }; }",
+        "fn f(hit: bool) { const x: any = match (hit) { true => 1, false => touch() }; }",
     ] {
         let source = format!(
             "// 物品\nfn touch() {{}} fn take_any(x: any) {{}} \
@@ -73,15 +73,15 @@ fn typed_any_and_array_inference_do_not_hide_void_calls() {
 #[test]
 fn implicit_storage_consumers_validate_the_producer_not_the_wrapper() {
     for statement in [
-        "let a = Rc.New(touch());",
-        "let b = Arc.New(touch());",
-        "let frame = Arena.Begin(); frame.Alloc(touch()); frame.End();",
-        "let object = Json.Order.New(); Json.Order.Set(object, \"id\", touch());",
+        "const a = Rc.New(touch());",
+        "const b = Arc.New(touch());",
+        "const frame = Arena.Begin(); frame.Alloc(touch()); frame.End();",
+        "const object = Json.Order.New(); Json.Order.Set(object, \"id\", touch());",
     ] {
         rejects_at(&format!("fn touch() {{}} fn f() {{ {statement} }}"), "touch()");
     }
     rejects_at(
-        "fn consume(n: int32) {} fn f() { let items = [1, 2]; let bad = items.Map(consume); }",
+        "fn consume(n: int32) {} fn f() { const items = [1, 2]; const bad = items.Map(consume); }",
         "consume",
     );
 }
@@ -106,7 +106,7 @@ fn incomplete_returns_or_constructors_and_missing_option_arms_stay_errors() {
     for (source, code) in [
         ("fn f(a: Option<int64>) -> int64 { return match (a) { Option.Some(x) => x }; }", "E_MATCH_MISSING"),
         ("fn f() -> any { return Option.None(); }", "E_OPTION_CONTEXT"),
-        ("fn touch() {} fn f() { let x = Option.Some(touch()); }", "E_OPTION_PAYLOAD"),
+        ("fn touch() {} fn f() { const x = Option.Some(touch()); }", "E_OPTION_PAYLOAD"),
         ("fn f() -> Option<List<int32>> { return Option.None(); }", "E_OPTION_PAYLOAD"),
     ] {
         let issues = check(source).unwrap_err();
@@ -134,7 +134,7 @@ fn only_the_synthesized_script_echo_can_consume_a_void_return() {
     for source in [
         "fn main(args: [string]) -> any { return Io.Println(1); }",
         "fn hidden() -> any { return Io.Println(1); }\nIo.Println(2)",
-        "let x: any = Io.Println(1)\nIo.Println(2)",
+        "const x: any = Io.Println(1)\nIo.Println(2)",
     ] {
         let issues = script(source).err().expect("only the exact implicit tail is exempt");
         let issue = issues.iter().find(|d| d.code.as_deref() == Some("E_VOID_VALUE"))
@@ -149,10 +149,10 @@ fn real_dynamic_scalar_and_container_values_round_trip_in_the_vm() {
     let program = check(r#"
 fn identity(data: any) -> any { return data; }
 fn main() {
-    let scalar: any = identity(41);
-    let items = [2, 7];
-    let sequence: any = identity(items);
-    let recovered = sequence as [int32];
+    const scalar: any = identity(41);
+    const items = [2, 7];
+    const sequence: any = identity(items);
+    const recovered = sequence as [int32];
     Io.Println((scalar as int32) + recovered[1]);
 }
 "#).unwrap();

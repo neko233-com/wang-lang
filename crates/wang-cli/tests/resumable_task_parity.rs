@@ -186,12 +186,12 @@ fn checked_ordinary_task_nonexact_width_preserves_existing_arc_borrow() {
             }
 
             fn main() {
-                let narrow: int32 = -7;
-                let owner: Arc<int64> = Arc.New(42);
-                let before = owner.StrongCount();
-                let first = Task.Launch(report_width, narrow, owner);
+                const narrow: int32 = -7;
+                const owner: Arc<int64> = Arc.New(42);
+                const before = owner.StrongCount();
+                const first = Task.Launch(report_width, narrow, owner);
                 Assert(first.Join() && owner.StrongCount() == before);
-                let second = Task.Launch(report_width, 17, owner);
+                const second = Task.Launch(report_width, 17, owner);
                 Assert(second.Join() && owner.StrongCount() == before);
                 Assert(owner.Get() == 42);
             }
@@ -216,15 +216,15 @@ fn windows_checked_ordinary_leaf_publishes_failure_without_linking() {
 fn windows_checked_ordinary_leaf_drops_only_initialized_arc_slots() {
     const TEMPLATE: &str = r#"
         fn worker() {
-            let value: int64 = 11;
+            const value: int64 = 11;
             BEFORE
             Assert(false);
-            let never: Arc<int64> = Arc.New(value);
+            const never: Arc<int64> = Arc.New(value);
             Io.Println("BAD-later-owner");
         }
 
         fn main() {
-            let task = Task.Launch(worker);
+            const task = Task.Launch(worker);
             Assert(!task.Join() && task.IsFailed() && !task.IsCancelled());
             Io.Println("failure drained");
         }
@@ -250,7 +250,7 @@ fn windows_checked_ordinary_leaf_drops_only_initialized_arc_slots() {
     };
 
     let control = stats("");
-    let initialized = stats("let live: Arc<int64> = Arc.New(value);");
+    let initialized = stats("const live: Arc<int64> = Arc.New(value);");
     // The freestanding allocator accounts reused blocks and fresh blocks
     // differently in byte counters. Compare exact allocation/free calls.
     assert_eq!(initialized["alloc_n"], control["alloc_n"] + 1, "{initialized:?} vs {control:?}");
@@ -263,7 +263,7 @@ fn windows_checked_ordinary_leaf_does_not_change_alias_or_direct_call() {
     const TEMPLATE: &str = r#"
         fn worker() { Panic("ordinary invocation control"); }
         fn main() {
-            let checked = Task.Launch(worker);
+            const checked = Task.Launch(worker);
             Assert(!checked.Join() && checked.IsFailed());
             Io.Println("checked failure observed");
             AFTER
@@ -295,8 +295,8 @@ fn windows_checked_ordinary_leaf_does_not_change_alias_or_direct_call() {
         .contains("checked ordinary task leaves require the default Windows x64 MSVC self-linker"), "{hosted:?}");
 
     fs::write(&entry, TEMPLATE.replace("AFTER", r#"
-        let alias = worker;
-        let legacy = Task.Launch(alias);
+        const alias = worker;
+        const legacy = Task.Launch(alias);
         Assert(!legacy.Join() && !legacy.IsCompleted() && legacy.IsFailed());
         Io.Println("alias kept ordinary behavior");
     "#)).unwrap();
@@ -330,9 +330,9 @@ fn windows_checked_scoped_leaf_preserves_unproved_launch_and_target_guards() {
     fs::write(&entry, r#"
         fn helper() { Panic("scoped legacy control"); }
         fn worker() { helper(); }
-        fn force_proof() { let checked = Task.LaunchFallible(worker); checked.Join(); }
+        fn force_proof() { const checked = Task.LaunchFallible(worker); checked.Join(); }
         fn main() {
-            let legacy = Task.LaunchScoped(worker);
+            const legacy = Task.LaunchScoped(worker);
             Assert(!legacy.Join() && !legacy.IsCompleted() && legacy.IsFailed());
             Io.Println("legacy VM continued");
         }
@@ -352,8 +352,8 @@ fn windows_checked_scoped_leaf_preserves_unproved_launch_and_target_guards() {
     fs::write(&entry, r#"
         fn worker() { Assert(false); }
         fn main() {
-            let alias = worker;
-            let task = Task.LaunchScoped(alias);
+            const alias = worker;
+            const task = Task.LaunchScoped(alias);
             Assert(!task.Join() && task.IsFailed());
         }
     "#).unwrap();
@@ -371,7 +371,7 @@ fn windows_checked_scoped_leaf_preserves_unproved_launch_and_target_guards() {
 
     fs::write(&entry, r#"
         fn worker() { Assert(false); }
-        fn main() { let checked = Task.LaunchScoped(worker); checked.Join(); }
+        fn main() { const checked = Task.LaunchScoped(worker); checked.Join(); }
     "#).unwrap();
     let hosted = bounded(Command::new(env!("CARGO_BIN_EXE_wang")).current_dir(&dir.0)
         .args(["build", "entry.wang", "-o", "hosted", "--no-plugins"])
@@ -405,13 +405,13 @@ fn local_deadline_proof_refuses_escape_blocking_entry_and_hosted_override() {
     let file = dir.0.join("entry.wang");
     let source = r#"
         async fn worker(ms: int32) {
-            let d = Task.AfterMs(ms);
-            let ready = await d.Join();
+            const d = Task.AfterMs(ms);
+            const ready = await d.Join();
             TAIL
         }
         fn main() {
-            let ms: int32 = 1;
-            let active = Task.LaunchResumable(worker, ms);
+            const ms: int32 = 1;
+            const active = Task.LaunchResumable(worker, ms);
             ENTRY
             active.Join();
         }
@@ -423,8 +423,8 @@ fn local_deadline_proof_refuses_escape_blocking_entry_and_hosted_override() {
     assert!(direct.status.success() && direct.stdout.is_empty() && direct.stderr.is_empty(), "{direct:?}");
     for (tail, entry, code, detail) in [
         ("d.IsDone();", "", "E_TASK_RESUME_UNPROVEN", "cannot escape"),
-        ("", "let alias = worker;", "E_TASK_RESUME_ENTRY", "continuation-only"),
-        ("let second = await d.Join();", "", "E_TASK_RESUME_UNPROVEN", "await is outside"),
+        ("", "const alias = worker;", "E_TASK_RESUME_ENTRY", "continuation-only"),
+        ("const second = await d.Join();", "", "E_TASK_RESUME_UNPROVEN", "await is outside"),
     ] {
         fs::write(&file, source.replace("TAIL", tail).replace("ENTRY", entry)).unwrap();
         let checked = wang(&dir.0, &["check", "entry.wang", "--json"]);
@@ -435,8 +435,8 @@ fn local_deadline_proof_refuses_escape_blocking_entry_and_hosted_override() {
     }
 
     for ordinary_entry in [
-        "async fn main() { let d = Task.AfterMs(0); let ok = await d.Join(); } fn start() { Task.LaunchResumable(main); }",
-        "@Test async fn worker() { let d = Task.AfterMs(0); let ok = await d.Join(); } fn main() { Task.LaunchResumable(worker); }",
+        "async fn main() { const d = Task.AfterMs(0); const ok = await d.Join(); } fn start() { Task.LaunchResumable(main); }",
+        "@Test async fn worker() { const d = Task.AfterMs(0); const ok = await d.Join(); } fn main() { Task.LaunchResumable(worker); }",
     ] {
         fs::write(&file, ordinary_entry).unwrap();
         let check = wang(&dir.0, &["check", "entry.wang", "--json"]);
@@ -571,15 +571,15 @@ fn scheduled_task_selection_rejects_unproved_selectors_and_slots() {
                 fn through(task: Task) -> Task {{ return task; }}
                 fn choose(i: int) -> bool {{ return i == 0; }}
                 async fn worker(left: Task, right: Task) {{
-                    let first = await left.Join();
+                    const first = await left.Join();
                     for i in 0..{trips} {{
-                        let ready = await Task.Join(match ({subject}) {{ {arms} }});
+                        const ready = await Task.Join(match ({subject}) {{ {arms} }});
                     }}
-                    let done = await right.Join();
+                    const done = await right.Join();
                 }}
                 fn main() {{
-                    let a = Task.Launch(empty);
-                    let b = Task.Launch(empty);
+                    const a = Task.Launch(empty);
+                    const b = Task.Launch(empty);
                     Task.LaunchResumable(worker, a, b);
                 }}
             "#
@@ -607,15 +607,15 @@ fn alternating_task_registration_refuses_aliasing_actual_handles() {
         r#"
         fn empty() {}
         async fn worker(left: Task, right: Task) {
-            let first = await left.Join();
+            const first = await left.Join();
             Io.Println("must not execute worker");
             for i in 0..2 {
-                let ready = await Task.Join(match (i % 2 == 0) { true => left, false => right, });
+                const ready = await Task.Join(match (i % 2 == 0) { true => left, false => right, });
             }
-            let done = await right.Join();
+            const done = await right.Join();
         }
         fn main() {
-            let t = Task.Launch(empty);
+            const t = Task.Launch(empty);
             Assert(t.Join());
             Task.LaunchResumable(worker, t, t);
             Io.Println("must not publish a handle");
@@ -676,7 +676,7 @@ fn checked_resume_accumulator_rejects_unproved_destinations_and_types() {
         ),
         (
             "var sum = 0;",
-            "sum += i; let sum = 7;",
+            "sum += i; const sum = 7;",
             "cannot shadow its mutable outer accumulator",
         ),
         (
@@ -691,13 +691,13 @@ fn checked_resume_accumulator_rejects_unproved_destinations_and_types() {
                 r#"
                 var external: int = 0;
                 async fn worker(t: Task) {{
-                    let a = await t.Join();
+                    const a = await t.Join();
                     {prelude}
-                    for i in 0..2 {{ let ready = await t.Join(); {step} }}
-                    let done = await t.Join();
+                    for i in 0..2 {{ const ready = await t.Join(); {step} }}
+                    const done = await t.Join();
                 }}
                 fn empty() {{}}
-                fn main() {{ let t = Task.Launch(empty); Task.LaunchResumable(worker, t); }}
+                fn main() {{ const t = Task.Launch(empty); Task.LaunchResumable(worker, t); }}
             "#
             ),
         )
@@ -752,12 +752,12 @@ fn checked_guarded_break_rejects_other_iteration_transfers() {
             format!(
                 r#"
                 async fn worker(t: Task) {{
-                    let a = await t.Join();
-                    for i in 0..2 {{ let ready = await t.Join(); {body} }}
-                    let done = await t.Join();
+                    const a = await t.Join();
+                    for i in 0..2 {{ const ready = await t.Join(); {body} }}
+                    const done = await t.Join();
                 }}
                 fn empty() {{}}
-                fn main() {{ let t = Task.Launch(empty); Task.LaunchResumable(worker, t); }}
+                fn main() {{ const t = Task.Launch(empty); Task.LaunchResumable(worker, t); }}
             "#
             ),
         )
@@ -788,24 +788,24 @@ fn checked_counted_resume_repeats_without_replaying_or_leaking() {
 fn checked_counted_resume_rejects_unbounded_or_lexically_unproved_loops() {
     let dir = Scratch::new();
     for (body, reason) in [
-        ("for i in 0..9 { let b = await t.Join(); } let c = await t.Join();", "one to eight iterations"),
-        ("for i in 0..0 { let b = await t.Join(); } let c = await t.Join();", "one to eight iterations"),
-        ("let bound = 3; for i in 0..bound { let b = await t.Join(); } let c = await t.Join();", "literal bounds 0..N"),
-        ("for i in 1..3 { let b = await t.Join(); } let c = await t.Join();", "literal bounds 0..N"),
-        ("for i in 0..2 { let b = await t.Join(); break; } let c = await t.Join();", "straight-line immutable"),
-        ("for i in 0..2 { let b = await t.Join(); let d = await t.Join(); } let c = await t.Join();", "one leading await"),
-        ("for i in 0..2 { let b = await t.Join(); let i = 7; } let c = await t.Join();", "without induction shadowing"),
-        ("for i in 0..2 { let b = await t.Join(); }", "immediately following top-level await"),
-        ("for i in 0..2 { let b = await t.Join(); } let c = await t.Join(); for i in 0..2 { let b = await t.Join(); } let d = await t.Join();", "only one checked top-level resumable range"),
-        ("if (a) { let b = await t.Join(); for i in 0..2 { let q = await t.Join(); } let r = await t.Join(); } else { let b = await t.Join(); } let c = await t.Join();", "only one checked top-level resumable range"),
-        ("while (a) { let b = await t.Join(); }", "await is outside"),
+        ("for i in 0..9 { const b = await t.Join(); } const c = await t.Join();", "one to eight iterations"),
+        ("for i in 0..0 { const b = await t.Join(); } const c = await t.Join();", "one to eight iterations"),
+        ("const bound = 3; for i in 0..bound { const b = await t.Join(); } const c = await t.Join();", "literal bounds 0..N"),
+        ("for i in 1..3 { const b = await t.Join(); } const c = await t.Join();", "literal bounds 0..N"),
+        ("for i in 0..2 { const b = await t.Join(); break; } const c = await t.Join();", "straight-line immutable"),
+        ("for i in 0..2 { const b = await t.Join(); const d = await t.Join(); } const c = await t.Join();", "one leading await"),
+        ("for i in 0..2 { const b = await t.Join(); const i = 7; } const c = await t.Join();", "without induction shadowing"),
+        ("for i in 0..2 { const b = await t.Join(); }", "immediately following top-level await"),
+        ("for i in 0..2 { const b = await t.Join(); } const c = await t.Join(); for i in 0..2 { const b = await t.Join(); } const d = await t.Join();", "only one checked top-level resumable range"),
+        ("if (a) { const b = await t.Join(); for i in 0..2 { const q = await t.Join(); } const r = await t.Join(); } else { const b = await t.Join(); } const c = await t.Join();", "only one checked top-level resumable range"),
+        ("while (a) { const b = await t.Join(); }", "await is outside"),
     ] {
         fs::write(
             dir.0.join("entry.wang"),
             format!(r#"
-                async fn worker(t: Task) {{ let a = await t.Join(); {body} }}
+                async fn worker(t: Task) {{ const a = await t.Join(); {body} }}
                 fn empty() {{}}
-                fn main() {{ let t = Task.Launch(empty); Task.LaunchResumable(worker, t); }}
+                fn main() {{ const t = Task.Launch(empty); Task.LaunchResumable(worker, t); }}
             "#),
         ).unwrap();
         let output = wang(&dir.0, &["check", "entry.wang", "--json"]);
@@ -832,28 +832,28 @@ fn checked_nested_graph_fails_closed_for_owned_spill_and_missing_lexical_join() 
     let dir = Scratch::new();
     for (body, reason) in [
         (
-            "if (a) { let b = await t.Join(); let retained = owner.Clone(); if (b) { let c = await t.Join(); } else { let c = await t.Join(); } let d = await t.Join(); Io.Println(retained.Get()); } else { let b = await t.Join(); } let e = await t.Join();",
+            "if (a) { const b = await t.Join(); const retained = owner.Clone(); if (b) { const c = await t.Join(); } else { const c = await t.Join(); } const d = await t.Join(); Io.Println(retained.Get()); } else { const b = await t.Join(); } const e = await t.Join();",
             "only scalars may cross a suspension from a lexical arm",
         ),
         (
-            "if (a) { let b = await t.Join(); if (b) { let c = await t.Join(); } else { let c = await t.Join(); } } else { let b = await t.Join(); } let e = await t.Join();",
+            "if (a) { const b = await t.Join(); if (b) { const c = await t.Join(); } else { const c = await t.Join(); } } else { const b = await t.Join(); } const e = await t.Join();",
             "immediately following await in its lexical arm",
         ),
         (
-            "if (a) { let b = await t.Join(); if (b) { let c = await t.Join(); if (c) { let g = await t.Join(); } else { let g = await t.Join(); } let h = await t.Join(); } else { let c = await t.Join(); } let d = await t.Join(); } else { let b = await t.Join(); } let e = await t.Join();",
+            "if (a) { const b = await t.Join(); if (b) { const c = await t.Join(); if (c) { const g = await t.Join(); } else { const g = await t.Join(); } const h = await t.Join(); } else { const c = await t.Join(); } const d = await t.Join(); } else { const b = await t.Join(); } const e = await t.Join();",
             "at most two nested lexical suspension levels",
         ),
         (
-            "if (a) { let b = await t.Join(); if (b && await t.Join()) { let c = await t.Join(); } else { let c = await t.Join(); } let d = await t.Join(); } else { let b = await t.Join(); } let e = await t.Join();",
+            "if (a) { const b = await t.Join(); if (b && await t.Join()) { const c = await t.Join(); } else { const c = await t.Join(); } const d = await t.Join(); } else { const b = await t.Join(); } const e = await t.Join();",
             "await is outside",
         ),
     ] {
         fs::write(
             dir.0.join("entry.wang"),
             format!(r#"
-                async fn worker(t: Task, owner: Arc<int>) {{ let a = await t.Join(); {body} }}
+                async fn worker(t: Task, owner: Arc<int>) {{ const a = await t.Join(); {body} }}
                 fn empty() {{}}
-                fn main() {{ let t = Task.Launch(empty); let owner = Arc.New(4); Task.LaunchResumable(worker, t, owner); }}
+                fn main() {{ const t = Task.Launch(empty); const owner = Arc.New(4); Task.LaunchResumable(worker, t, owner); }}
             "#),
         ).unwrap();
         let rejected = wang(&dir.0, &["check", "entry.wang", "--json"]);
@@ -871,44 +871,44 @@ fn unsafe_conditional_continuation_shapes_fail_during_check() {
     let dir = Scratch::new();
     for (body, reason) in [
         (
-            "if (a) { let b = await t.Join(); } else { let b = await t.Join(); }",
+            "if (a) { const b = await t.Join(); } else { const b = await t.Join(); }",
             "immediately following top-level await",
         ),
         (
-            "if (a) { Io.Println(a); let b = await t.Join(); } else { let b = await t.Join(); } let c = await t.Join();",
+            "if (a) { Io.Println(a); const b = await t.Join(); } else { const b = await t.Join(); } const c = await t.Join();",
             "must start with a checked Task join await",
         ),
         (
-            "if (a) { let b = await t.Join(); let d = await t.Join(); } else { let b = await t.Join(); } let c = await t.Join();",
+            "if (a) { const b = await t.Join(); const d = await t.Join(); } else { const b = await t.Join(); } const c = await t.Join();",
             "after the arm await only straight-line",
         ),
         (
-            "if (a) { let b = await t.Join(); return; } else { let b = await t.Join(); } let c = await t.Join();",
+            "if (a) { const b = await t.Join(); return; } else { const b = await t.Join(); } const c = await t.Join();",
             "after the arm await only straight-line",
         ),
         (
-            "if (a) { let b = await t.Join(); if (b) { let c = await t.Join(); } } else { let b = await t.Join(); } let d = await t.Join();",
+            "if (a) { const b = await t.Join(); if (b) { const c = await t.Join(); } } else { const b = await t.Join(); } const d = await t.Join();",
             "requires an explicit else arm",
         ),
         (
-            "if (a) { let b = await t.Join(); } else { let b = await t.Join(); } let c = await t.Join(); if (c) { let b = await t.Join(); } else { let b = await t.Join(); } let d = await t.Join(); let e = await t.Join(); let f = await t.Join();",
+            "if (a) { const b = await t.Join(); } else { const b = await t.Join(); } const c = await t.Join(); if (c) { const b = await t.Join(); } else { const b = await t.Join(); } const d = await t.Join(); const e = await t.Join(); const f = await t.Join();",
             "at most eight checked Task awaits",
         ),
         (
-            "while (a) { let b = await t.Join(); }",
+            "while (a) { const b = await t.Join(); }",
             "await is outside",
         ),
         (
-            "if (a) { let b = await t.Join(); } else { let b = await t.Join(); } let c = await t.Join(); Io.Println(b);",
+            "if (a) { const b = await t.Join(); } else { const b = await t.Join(); } const c = await t.Join(); Io.Println(b);",
             "unknown",
         ),
     ] {
         fs::write(
             dir.0.join("entry.wang"),
             format!(r#"
-                async fn worker(t: Task) {{ let a = await t.Join(); {body} }}
+                async fn worker(t: Task) {{ const a = await t.Join(); {body} }}
                 fn empty() {{}}
-                fn main() {{ let t = Task.Launch(empty); Task.LaunchResumable(worker, t); }}
+                fn main() {{ const t = Task.Launch(empty); Task.LaunchResumable(worker, t); }}
             "#),
         ).unwrap();
         let rejected = wang(&dir.0, &["check", "entry.wang", "--json"]);
@@ -935,15 +935,15 @@ fn unproven_continuations_fail_in_ordinary_check() {
     let dir = Scratch::new();
     let cases = [
         ("fn worker(t: Task) {}", "t", "named non-generic async Wang worker"),
-        ("async fn worker(t: Task) { let x = true; let y = await t.Join(); }", "t", "first binding"),
-        ("class C { fn Join() -> bool { return true; } } async fn worker(t: Task) { let x = await new C {}.Join(); }", "t", "first binding"),
-        ("async fn worker(t: Task) { let a = await t.Join(); if (a) { let b = await t.Join(); } }", "t", "await is outside"),
-        ("async fn worker(t: Task) { let a = await t.Join(); } fn indirect(t: Task) -> Task { return t; }", "indirect(t)", "unsupported resumable capture"),
+        ("async fn worker(t: Task) { const x = true; const y = await t.Join(); }", "t", "first binding"),
+        ("class C { fn Join() -> bool { return true; } } async fn worker(t: Task) { const x = await new C {}.Join(); }", "t", "first binding"),
+        ("async fn worker(t: Task) { const a = await t.Join(); if (a) { const b = await t.Join(); } }", "t", "await is outside"),
+        ("async fn worker(t: Task) { const a = await t.Join(); } fn indirect(t: Task) -> Task { return t; }", "indirect(t)", "unsupported resumable capture"),
 
-        ("async fn worker(t: Task, items: [int]) { let a = await t.Join(); }", "t, [1]", "unsupported resumable capture"),
-        ("async fn worker(t: Task) { let a = await t.Join(); extern_helper(); } extern fn extern_helper();", "t", "foreign"),
-        ("var value: int = 7; fn helper() -> int { return value; } async fn worker(t: Task) { let a = await t.Join(); helper(); }", "t", "globals"),
-        ("async fn worker(t: Task, c: Channel<int>) { let b = await t.Join(); c.Receive(); }", "t, c", "Receive"),
+        ("async fn worker(t: Task, items: [int]) { const a = await t.Join(); }", "t, [1]", "unsupported resumable capture"),
+        ("async fn worker(t: Task) { const a = await t.Join(); extern_helper(); } extern fn extern_helper();", "t", "foreign"),
+        ("var value: int = 7; fn helper() -> int { return value; } async fn worker(t: Task) { const a = await t.Join(); helper(); }", "t", "globals"),
+        ("async fn worker(t: Task, c: Channel<int>) { const b = await t.Join(); c.Receive(); }", "t, c", "Receive"),
     ];
     for (worker, captures, fragment) in cases {
         fs::write(
@@ -953,8 +953,8 @@ fn unproven_continuations_fail_in_ordinary_check() {
             {worker}
             fn target() {{}}
             fn main() {{
-                let t = Task.Launch(target);
-                let c: Channel<int> = Channel.Create(1);
+                const t = Task.Launch(target);
+                const c: Channel<int> = Channel.Create(1);
                 Task.LaunchResumable(worker, {captures});
             }}
         "#
@@ -980,36 +980,36 @@ fn second_pc_rejects_unproven_spill_and_control_flow_at_check_time() {
     let dir = Scratch::new();
     let cases = [
         (
-            "let a = await first.Join(); if (a) { let b = await second.Join(); }",
+            "const a = await first.Join(); if (a) { const b = await second.Join(); }",
             "await is outside",
         ),
         (
-            "let a = await first.Join(); let b = await second.Join(); if (b) { let c = await first.Join(); }",
+            "const a = await first.Join(); const b = await second.Join(); if (b) { const c = await first.Join(); }",
             "await is outside",
         ),
 
         (
-            "let a = await first.Join(); let values = [1]; let b = await second.Join();",
+            "const a = await first.Join(); const values = [1]; const b = await second.Join();",
             "spill must be a scalar",
         ),
         (
-            "let a = await first.Join(); let owned = Arc.New(4); let b = await second.Join();",
+            "const a = await first.Join(); const owned = Arc.New(4); const b = await second.Join();",
             "must clone",
         ),
         (
-            "let a = await first.Join(); let a = 2; let b = await second.Join();",
+            "const a = await first.Join(); const a = 2; const b = await second.Join();",
             "already declared",
         ),
         (
-            "let a = await first.Join(); var x = 3; let b = await second.Join();",
+            "const a = await first.Join(); var x = 3; const b = await second.Join();",
             "straight-line immutable",
         ),
         (
-            "let a = await first.Join(); let b = await task_get(second).Join();",
+            "const a = await first.Join(); const b = await task_get(second).Join();",
             "captured parameter",
         ),
         (
-            "let a = await first.Join(); let x: any = 3; let b = await second.Join();",
+            "const a = await first.Join(); const x: any = 3; const b = await second.Join();",
             "straight-line immutable",
         ),
     ];
@@ -1022,7 +1022,7 @@ fn second_pc_rejects_unproven_spill_and_control_flow_at_check_time() {
             fn task_get(t: Task) -> Task {{ return t; }}
             async fn worker(first: Task, second: Task) {{ {body} }}
             fn main() {{
-                let t = Task.Launch(ordinary);
+                const t = Task.Launch(ordinary);
                 Task.LaunchResumable(worker, t, t);
             }}
         "#
@@ -1049,13 +1049,13 @@ fn second_pc_rejects_unproven_spill_and_control_flow_at_check_time() {
         r#"
         class Payload { value: int; }
         async fn worker(first: Task, second: Task, var borrowed: Payload) {
-            let a = await first.Join();
-            let b = await second.Join();
+            const a = await first.Join();
+            const b = await second.Join();
         }
         fn empty() {}
         fn main() {
-            let t = Task.Launch(empty);
-            let p = new Payload { value: 0 };
+            const t = Task.Launch(empty);
+            const p = new Payload { value: 0 };
             Task.LaunchResumable(worker, t, t, p);
         }
     "#,
@@ -1093,7 +1093,7 @@ fn ninth_site_and_thirteenth_spill_are_rejected_without_blocking_fallback() {
     let scalars = (0..12)
         .map(|n| format!("let s{n} = {n};"))
         .collect::<String>();
-    let spills = format!("let first = await task.Join(); {scalars} let last = await task.Join();");
+    let spills = format!("const first = await task.Join(); {scalars} const last = await task.Join();");
     for (body, reason) in [(sites, "at most eight"), (spills, "twelve spill slots")] {
         fs::write(
             dir.0.join("entry.wang"),
@@ -1102,7 +1102,7 @@ fn ninth_site_and_thirteenth_spill_are_rejected_without_blocking_fallback() {
             fn done() {{}}
             async fn worker(task: Task) {{ {body} }}
             fn main() {{
-                let t = Task.Launch(done);
+                const t = Task.Launch(done);
                 Task.LaunchResumable(worker, t);
             }}
         "#
@@ -1263,17 +1263,17 @@ fn after_ms_check_refuses_wrong_types_constants_async_and_global_initializers() 
     let dir = Scratch::new();
     for (source, code, message) in [
         (
-            "fn main() { let delay: int64 = 40; Task.AfterMs(delay); }",
+            "fn main() { const delay: int64 = 40; Task.AfterMs(delay); }",
             "E_TASK_DEADLINE",
             "requires a concrete int32",
         ),
         (
-            "fn main() { let delay: uint32 = 40; Task.AfterMs(delay); }",
+            "fn main() { const delay: uint32 = 40; Task.AfterMs(delay); }",
             "E_TASK_DEADLINE",
             "requires a concrete int32",
         ),
         (
-            "fn main() { let delay: any = 40; Task.AfterMs(delay); }",
+            "fn main() { const delay: any = 40; Task.AfterMs(delay); }",
             "E_TASK_DEADLINE",
             "requires a concrete int32",
         ),
@@ -1293,7 +1293,7 @@ fn after_ms_check_refuses_wrong_types_constants_async_and_global_initializers() 
             "only allowed directly inside ordinary non-initializer functions",
         ),
         (
-            "let deadline = Task.AfterMs(0); fn main() {}",
+            "const deadline = Task.AfterMs(0); fn main() {}",
             "E_TASK_DEADLINE",
             "only allowed directly inside ordinary non-initializer functions",
         ),
@@ -1316,11 +1316,11 @@ fn after_ms_check_refuses_wrong_types_constants_async_and_global_initializers() 
         fn end() {}
         fn schedule() { Task.AfterMs(0); }
         async fn observer(t: Task) {
-            let ready = await t.Join();
+            const ready = await t.Join();
             schedule();
         }
         fn main() {
-            let t = Task.Launch(end);
+            const t = Task.Launch(end);
             Task.LaunchResumable(observer, t);
             Task.LaunchFallible(schedule);
         }
@@ -1343,7 +1343,7 @@ fn after_ms_unsupported_routes_reject_before_native_object_or_wasm_emission() {
     let dir = Scratch::new();
     fs::write(
         dir.0.join("entry.wang"),
-        "fn main() { let due = Task.AfterMs(0); Assert(due.Join()); }",
+        "fn main() { const due = Task.AfterMs(0); Assert(due.Join()); }",
     )
     .unwrap();
     for (args, message, output) in [
@@ -1405,12 +1405,12 @@ fn channel_select_pair_observes_both_channels_and_cancels_without_publishing_ind
 #[test]
 fn channel_select_pair_refuses_wider_erased_or_noninteger_shapes() {
     let dir = Scratch::new();
-    let prefix = "fn main() { let a: Channel<int32> = Channel.Create(1); let b: Channel<uint32> = Channel.Create(1); let f: Channel<float32> = Channel.Create(1);";
+    let prefix = "fn main() { const a: Channel<int32> = Channel.Create(1); const b: Channel<uint32> = Channel.Create(1); const f: Channel<float32> = Channel.Create(1);";
     for bad in [
         "Channel.Select([a]);",
         "Channel.Select([a, a, a]);",
-        "let erased: any = [a, a]; Channel.Select(erased);",
-        "let list: [Channel<int32>] = [a, a]; Channel.Select(list);",
+        "const erased: any = [a, a]; Channel.Select(erased);",
+        "const list: [Channel<int32>] = [a, a]; Channel.Select(list);",
         "Channel.Select([a, b]);",
         "Channel.Select([f, f]);",
         "Channel.Select([a, 2]);",
@@ -1426,7 +1426,7 @@ fn channel_select_pair_refuses_wider_erased_or_noninteger_shapes() {
 #[test]
 fn channel_select_pair_unavailable_routes_fail_before_emitting_an_artifact() {
     let dir = Scratch::new();
-    fs::write(dir.0.join("entry.wang"), "fn main() { let a: Channel<int32> = Channel.Create(1); Channel.Select([a, a]); }").unwrap();
+    fs::write(dir.0.join("entry.wang"), "fn main() { const a: Channel<int32> = Channel.Create(1); Channel.Select([a, a]); }").unwrap();
     for (args, text, output) in [
         (vec!["run", "entry.wang", "--watch"], "does not support hot reload", "no-watch"),
         (vec!["build", "entry.wang", "--target", "wasm", "-o", "web"], "unavailable for WebAssembly", "web"),

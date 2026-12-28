@@ -38,16 +38,16 @@ fn signed_decimal_matches_standalone_cranelift_on_success_and_failure() {
     fs::write(dir.join("main.wang"), r#"
         import "positive.wang" as good;
         fn main() {
-            let args = Os.Args();
+            const args = Os.Args();
             if (args.Len() == 0) {
                 good.signed_decimal_boundaries_and_single_evaluation();
                 return;
             }
-            let cases = ["", "\u{A0}\u{3000}", "+", "-", "12tail", "12\0", "12\u{FEFF}",
+            const cases = ["", "\u{A0}\u{3000}", "+", "-", "12tail", "12\0", "12\u{FEFF}",
                 "12\u{200B}", "１２", "1\u{202F}2", "1_000", "0x10", "2147483648",
                 "-2147483649", "9223372036854775808", "-9223372036854775809",
                 "18446744073709551616", "922337203685477580799999999999999999999999"];
-            let text = cases[ParseI32(args[1])];
+            const text = cases[ParseI32(args[1])];
             if (args[0] == "method32") {
                 Io.Println(text.ToInt());
             } else if (args[0] == "method64") {
@@ -99,7 +99,7 @@ fn signed_decimal_matches_standalone_cranelift_on_success_and_failure() {
     }
 
     fs::write(dir.join("worker.wang"), r#"
-        fn worker() { let value = ParseI32("1"); }
+        fn worker() { const value = ParseI32("1"); }
         fn main() { Task.LaunchFallible(worker); }
     "#).unwrap();
     let rejected = wang(dir, &["check", "worker.wang", "--json"]);

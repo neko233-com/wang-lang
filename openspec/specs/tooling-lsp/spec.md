@@ -114,7 +114,7 @@ SHALL 提供 `wang format [PATH]` 按固定风格格式化 `.wang` 源文件；�
 #### Scenario: R5-formatter 场景
 - **Given** 缩进错误的 `.wang` 文件，**When** 执行 `wang format file.wang`，**Then** 文件按 4 空格缩进重写，字符串、原始字符串与注释原样保留。
 - **Given** 含多行 `r#"..."#` 的文件，**When** 执行 `wang format`，**Then** 字面量内部每行字节不变，运行输出前后一致。
-- **Given** 语法错误文件 `let a = ;`，**When** 执行 `wang format`，**Then** 输出 `refusing to format unparsable source`，退出码非 0，文件内容不变。
+- **Given** 语法错误文件 `const a = ;`，**When** 执行 `wang format`，**Then** 输出 `refusing to format unparsable source`，退出码非 0，文件内容不变。
 - **Given** 已格式化目录，**When** 执行 `wang format . --check`，**Then** 输出 `0 formatted` 并以 0 退出。
 
 **R5-formatter 约束与验证依据**

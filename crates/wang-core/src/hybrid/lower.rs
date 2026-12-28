@@ -1785,7 +1785,7 @@ fn main() {}";
 
     #[test]
     fn lowers_i64_bool_and_casts() {
-        let source = "fn mix(n: int64, flag: bool) -> int64 { var acc: int64 = n; if (!flag) { acc = acc - 1; } let small: int32 = acc as int32; let back: int64 = small as int64; return acc + back; } fn main() {}";
+        let source = "fn mix(n: int64, flag: bool) -> int64 { var acc: int64 = n; if (!flag) { acc = acc - 1; } const small: int32 = acc as int32; const back: int64 = small as int64; return acc + back; } fn main() {}";
         let project = load(source);
         let method = lower_named(&project, "m0::mix", &HashMap::new());
         let unit = crate::hybrid::bytecode::CodeUnit {

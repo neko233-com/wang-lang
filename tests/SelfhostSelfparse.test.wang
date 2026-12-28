@@ -8,25 +8,25 @@ import "../selfhost/ParseOnly.wang" as po;
 
 fn snippet() -> string {
     return "import os;\n" +
-    "@version(\"1\")\n" +
+    "@Version(\"1\")\n" +
     "pub class P \{ x: int32; pub fn get() -> int32 \{ return self.x; \} \}\n" +
-    "let xs = list.new();\n" +
+    "const xs = list.new();\n" +
     "xs.push(1);\n" +
-    "let a = xs[0];\n" +
+    "const a = xs[0];\n" +
     "var s: string = \"a\\nb\";\n" +
     "if (a == 1 && s != \"\") \{ a \} else if (a == 2) \{ 0 \} else \{ 1 \}\n";
 }
 
 @Test
 fn selfparse_token_extensions() {
-    let toks = lex.tokenize(snippet());
+    const toks = lex.tokenize(snippet());
     var and: int32 = 0;
     var bracket: int32 = 0;
     var at: int32 = 0;
     var escaped: int32 = 0;
     var i: int32 = 0;
     while (i < toks.Len()) {
-        let t = toks.Get(i);
+        const t = toks.Get(i);
         if (lex.is_sym(t, "&&")) { and += 1; }
         if (lex.is_sym(t, "[")) { bracket += 1; }
         if (lex.is_sym(t, "@")) { at += 1; }
@@ -41,15 +41,15 @@ fn selfparse_token_extensions() {
 
 @Test
 fn selfparse_ast_summary() {
-    let src = snippet();
-    let nodes = parser.parse_program(src);
+    const src = snippet();
+    const nodes = parser.parse_program(src);
     Assert(nodes.Len() == 8);
     AssertEq(po.token_count(src), 90);
     AssertEq(po.stmt_count(src), 14);
     AssertEq(po.func_count(src), 1);
     AssertEq(po.struct_count(src), 1);
     AssertEq(po.string_count(src), 3);
-    let expected = "tokens=90 stmts=14 funcs=1 structs=1 strings=3 strhash=2779151551";
+    const expected = "tokens=90 stmts=14 funcs=1 structs=1 strings=3 strhash=2779151551";
     AssertEq(po.summarize(src), expected);
     AssertEq(po.summarize(src), expected);
     AssertEq(po.string_summary_hash(src), 2779151551);
@@ -57,6 +57,6 @@ fn selfparse_ast_summary() {
 
 @Test
 fn selfparse_eval_boundary() {
-    let nodes = parser.parse_program("let a = 1; a + 2");
+    const nodes = parser.parse_program("const a = 1; a + 2");
     AssertEq(eval.eval_program(nodes), 3);
 }

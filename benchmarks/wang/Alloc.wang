@@ -6,18 +6,18 @@ fn main() {
     var n: int64 = 200000;
     var sink: int64 = 0;
     for i in 0..2000 {
-        let xs: List<int> = List.New();
-        let m: Map<string, int> = Map.New();
-        let s = "item-{i}";
+        const xs: List<int> = List.New();
+        const m: Map<string, int> = Map.New();
+        const s = "item-{i}";
         xs.Push(i);
         m.Set(s, i);
         sink += xs[0] + m.Get(s);
     }
-    let start = Time.NowMs();
+    const start = Time.NowMs();
     for i in 0..n {
-        let xs: List<int> = List.New();
-        let m: Map<string, int> = Map.New();
-        let s = "item-{i}";
+        const xs: List<int> = List.New();
+        const m: Map<string, int> = Map.New();
+        const s = "item-{i}";
         xs.Push(i);
         m.Set(s, i);
         sink += xs[0] + m.Get(s);

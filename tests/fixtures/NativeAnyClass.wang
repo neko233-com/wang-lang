@@ -11,14 +11,14 @@ class Badge implements Caption {
 }
 
 fn main() {
-    let first: any = new Badge { title: "猫" };
-    let alias: any = first;
-    let badge = alias as Badge;
-    let caption = first as Caption;
-    let widened: Caption = alias as Badge;
-    let second = Reflect.New("Badge") as Badge;
-    let boxed: any = second;
-    let copy = boxed as Badge;
+    const first: any = new Badge { title: "猫" };
+    const alias: any = first;
+    const badge = alias as Badge;
+    const caption = first as Caption;
+    const widened: Caption = alias as Badge;
+    const second = Reflect.New("Badge") as Badge;
+    const boxed: any = second;
+    const copy = boxed as Badge;
 
     Io.Println(badge.title);
     Io.Println(caption.label());

@@ -37,7 +37,7 @@ fn checked_prefix_retains_transfer_operands_and_leaves_inspection_full() {
 fn lexical_dead_source_is_still_checked() {
     let errors = build_sources(
         "main.wang",
-        &[("main.wang".into(), "fn main() { return; let bad: int = true; }".into())],
+        &[("main.wang".into(), "fn main() { return; const bad: int = true; }".into())],
     )
     .unwrap_err();
     assert!(errors.iter().any(|d| d.message.contains("type mismatch")), "{errors:?}");

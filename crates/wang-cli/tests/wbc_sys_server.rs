@@ -31,8 +31,8 @@ fn sys_scalar_and_string_returns_match_vm_and_wbc() {
     let scratch = Scratch::new();
     let source = r#"
 fn main() {
-    let h = Sys.ServerBind("127.0.0.1:0");
-    let addr = Sys.ServerAddr(h);
+    const h = Sys.ServerBind("127.0.0.1:0");
+    const addr = Sys.ServerAddr(h);
     Io.Println(addr.Len() > 0);
     Io.Println(Sys.ServerCount(h));
     Io.Println(Sys.ServerFailures(h));

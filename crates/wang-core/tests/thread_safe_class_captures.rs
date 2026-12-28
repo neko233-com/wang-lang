@@ -41,8 +41,8 @@ fn arc_over_unannotated_class_still_does_not_cross_threads() {
         "class Cell { n: int64; }
          fn worker(a: Arc<Cell>) {}
          fn main() {
-             let a = Arc.New(new Cell { n: 1 });
-             let t = Task.Launch(worker, a);
+             const a = Arc.New(new Cell { n: 1 });
+             const t = Task.Launch(worker, a);
              t.Join();
          }",
         E_TASK_CAPTURE_UNSAFE,
@@ -93,8 +93,8 @@ fn generic_thread_safe_template_is_inert_and_instance_keeps_concrete_field() {
         "@ThreadSafe
          class Box<T> { readonly value: T; }
          fn main() {
-             let b = new Box { value: 7 };
-             let _ = b;
+             const b = new Box { value: 7 };
+             const _ = b;
          }",
     );
     // The bare template keeps type-parameter slots and is not shareable; the
@@ -116,8 +116,8 @@ fn generic_thread_safe_template_itself_is_not_a_send_safe_record() {
         "@ThreadSafe
          class Box<T> { readonly value: T; }
          fn main() {
-             let b = new Box { value: 7 };
-             let _ = b;
+             const b = new Box { value: 7 };
+             const _ = b;
          }",
     );
     let template = project
@@ -134,8 +134,8 @@ fn bare_class_handle_still_does_not_cross_threads() {
         "class Cell { n: int64; }
          fn worker(c: Cell) {}
          fn main() {
-             let c = new Cell { n: 1 };
-             let t = Task.Launch(worker, c);
+             const c = new Cell { n: 1 };
+             const t = Task.Launch(worker, c);
              t.Join();
          }",
         E_TASK_CAPTURE_UNSAFE,

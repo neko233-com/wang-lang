@@ -22,12 +22,12 @@ fn parent(armed: Channel<int32>, a: Channel<int32>, b: Channel<int32>) {
 }
 
 fn main() {
-    let a: Channel<int32> = Channel.Create(1);
-    let b: Channel<int32> = Channel.Create(1);
-    let armed: Channel<int32> = Channel.Create(1);
-    let outcome: Channel<int32> = Channel.Create(1);
+    const a: Channel<int32> = Channel.Create(1);
+    const b: Channel<int32> = Channel.Create(1);
+    const armed: Channel<int32> = Channel.Create(1);
+    const outcome: Channel<int32> = Channel.Create(1);
 
-    let unproven = Task.Launch(ordinary, a, b, outcome);
+    const unproven = Task.Launch(ordinary, a, b, outcome);
     Assert(unproven.Join());
     Io.Println(outcome.Receive());
 
@@ -45,16 +45,16 @@ fn main() {
     Io.Println(b.Receive());
     Assert(a.IsClosed() && a.Len() == 0 && b.Len() == 0);
 
-    let empty: Channel<int32> = Channel.Create(1);
-    let worker = Task.LaunchFallible(parked, armed, empty, b);
+    const empty: Channel<int32> = Channel.Create(1);
+    const worker = Task.LaunchFallible(parked, armed, empty, b);
     armed.Receive();
     Assert(worker.Cancel());
     Assert(!worker.Join());
     Assert(worker.IsCancelled());
     Assert(!worker.IsFailed());
 
-    let token = Cancel.Token();
-    let scope = Task.LaunchWith(token, parent, armed, empty, b);
+    const token = Cancel.Token();
+    const scope = Task.LaunchWith(token, parent, armed, empty, b);
     armed.Receive();
     token.Cancel();
     Assert(!scope.Join());

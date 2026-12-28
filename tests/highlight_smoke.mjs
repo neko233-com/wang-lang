@@ -13,12 +13,12 @@ let failed = 0;
 const fail = (msg) => { console.error(msg); failed++; };
 const ok = (cond, msg) => { if (!cond) fail(msg); };
 
-const sample = `@component(priority = 10)
+const sample = `@Component(priority = 10)
 class Player implements Combat {
     readonly id: int;
     hp: int = 100;
 
-    @command("buff")
+    @Command("buff")
     fn buff(mult: int) -> int {
         // 热重载后字段值保留
         return self.hp * mult;
@@ -26,9 +26,9 @@ class Player implements Combat {
 }
 
 async fn main() {
-    let p = new Player { id: 1, hp: 120 };
+    const p = new Player { id: 1, hp: 120 };
     io.println("player={p.name} hp={p.hp}");
-    let raw = r#"{"hp":100}"#;
+    const raw = r#"{"hp":100}"#;
     for i in 1..4 { p.hp += i; }
 }`;
 
@@ -54,7 +54,7 @@ for (const cls of ["hl-ann", "hl-kw", "hl-cls", "hl-type", "hl-fn", "hl-com", "h
   ok(html.includes(`class="${cls}"`), `missing token class: ${cls}`);
 }
 ok(html.includes('<span class="hl-kw">class</span>'), "class keyword not highlighted");
-ok(html.includes('<span class="hl-ann">@component</span>'), "annotation not highlighted");
+ok(html.includes('<span class="hl-ann">@Component</span>'), "annotation not highlighted");
 ok(html.includes('<span class="hl-str">r#&quot;{&quot;hp&quot;:100}&quot;#</span>'), "raw string not highlighted");
 ok(html.includes('<span class="hl-self">self</span>'), "self not highlighted");
 ok(hl.highlight("list.new()").includes('<span class="hl-fn">new</span>'), "method call after dot not highlighted as function");

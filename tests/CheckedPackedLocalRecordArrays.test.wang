@@ -21,7 +21,7 @@ fn index_once(index: int) -> int {
 }
 
 fn octet(index: int) -> Point {
-    let rows: [Point; 8] = [
+    const rows: [Point; 8] = [
     new Point { xy: new Pair { x: 1.0, y: -1.0 }, layer: 1 },
     new Point { xy: new Pair { x: 2.0, y: -2.0 }, layer: 2 },
     new Point { xy: new Pair { x: 3.0, y: -3.0 }, layer: 3 },
@@ -35,7 +35,7 @@ fn octet(index: int) -> Point {
 }
 
 fn duet(index: int) -> Point {
-    let rows: [Point; 2] = [
+    const rows: [Point; 2] = [
     new Point { xy: new Pair { x: 4.0, y: -4.0 }, layer: mark(1) },
     new Point { xy: octet(7).xy, layer: mark(2) },
     ];
@@ -45,7 +45,7 @@ fn duet(index: int) -> Point {
 @Test
 fn logical_rows_keep_order_and_value_identity() {
     trace = 0;
-    let first = duet(0);
+    const first = duet(0);
     AssertEq(trace, 129);
     AssertEq(first.xy.x, 4.0);
     AssertEq(first.xy.y, -4.0);

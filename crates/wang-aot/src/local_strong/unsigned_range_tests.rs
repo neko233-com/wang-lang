@@ -36,13 +36,13 @@ fn unsigned_owner_range_rejects_other_checked_unsigned_reads_without_execution()
         source.replacen(old, new, 1)
     };
     let pred = "i != fail_at";
-    let bind = "        let accepted = Result.Try(";
+    let bind = "        const accepted = Result.Try(";
     for (reason, text) in [
         ("formals without cursor", edit(pred, "lo != fail_at")),
         ("arithmetic cursor", edit(pred, "(i + 1) != fail_at")),
         ("not a direct edge bound", edit("for i in lo..end {", "for i in lo..(end - 1) {")),
         ("unused formal", edit("fail_at: uint32)", "fail_at: uint32, extra: uint32)")),
-        ("shadowed cursor", edit(bind, &format!("        let i: uint32 = fail_at;\n{bind}"))),
+        ("shadowed cursor", edit(bind, &format!("        const i: uint32 = fail_at;\n{bind}"))),
         ("extra unsigned use", edit(bind, &format!("        Assert(i != fail_at);\n{bind}"))),
     ] {
         let build = in_memory_build(&(text + "\nfn main() {}"));

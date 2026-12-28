@@ -138,7 +138,7 @@ fn optional_byte_lookup_matches_vm_archive_and_native() {
     // itself must be enough for the pruning guard to reject it.
     std::fs::write(
         dir.join("only_lookup.wang"),
-        r#"fn main() { let result = Bytes.TryGetOption(b"a", 0); }"#,
+        r#"fn main() { const result = Bytes.TryGetOption(b"a", 0); }"#,
     ).unwrap();
     let pruned = wang().current_dir(dir)
         .args(["build-bin", "only_lookup.wang", "--no-plugins", "--prune=bytes", "-o", "pruned"])
@@ -180,7 +180,7 @@ fn scoped_read_window_matches_vm_archive_and_native() {
     std::fs::write(dir.join("only_window.wang"), r#"
 fn count(view: memview) -> int32 { return view.Len(); }
 fn main() {
-    let owner = b"xy";
+    const owner = b"xy";
     Io.Println(Bytes.WithReadWindow(owner, 0, 1, count));
 }
 "#).unwrap();
@@ -203,7 +203,7 @@ fn scoped_window_bounds_and_reader_traps_stop_the_default_pe() {
         let source = format!(r#"
 fn read(w: memview) -> int32 {{ return w.Get(0); }}
 fn main() {{
-    let owner = b"ABCD";
+    const owner = b"ABCD";
     Io.Println(Bytes.WithReadWindow(owner, {range}, read));
 }}
 "#);
@@ -361,7 +361,7 @@ class Job { state: states.State; }
 fn reset() -> local { return local.New; }
 enum local { New = 5, Old = 6, }
 fn main() {
-    let job = new Job { state: states.Echo(current) };
+    const job = new Job { state: states.Echo(current) };
     Io.Println(job.state);
     job.state = states.State.Error;
     Io.Println(job.state == states.State.Error);
@@ -391,7 +391,7 @@ fn change_index() -> int {
     return 3;
 }
 fn main() {
-    let Total: int = 99;
+    const Total: int = 99;
     counter.Total = 7;
     Io.Println(counter.Total + counter.Replace());
     Io.Println(counter.Total);
@@ -399,7 +399,7 @@ fn main() {
     counter.Total += counter.Replace();
     Io.Println(counter.Total);
     Io.Println(Total);
-    let items: List<int> = List.New();
+    const items: List<int> = List.New();
     items.Push(10);
     items.Push(20);
     items[selected] += change_index();
@@ -508,8 +508,8 @@ fn reflection_projections_match_vm_and_archive() {
     let dir = &project.0;
     std::fs::copy(repo_root().join("examples/ReflectionSchema.wang"), dir.join("main.wang")).unwrap();
     let doc = compare_vm_archive_native(dir, concat!(
-        "type\nglobal\nmethod\n/account\nUsers\nusers\n[entity, entity]\ntrue\nfalse\n",
-        "[name, active]\nstring\ntags=[column]\nu_name\n用户名\ntrue\ntrue\nabc\n"
+        "type\nglobal\nmethod\n/account\nUsers\nusers\n[Entity, Entity]\ntrue\nfalse\n",
+        "[name, active]\nstring\ntags=[Column]\nu_name\n用户名\ntrue\ntrue\nabc\n"
     ).as_bytes());
     let r = &doc["retention"]["reflection"];
     assert!(r["folded_calls"].as_u64().unwrap() > 0);
@@ -524,8 +524,8 @@ fn metadata_respects_the_pruned_module_boundary() {
     let project = AppScratch(scratch("reflection-trim"));
     let dir = &project.0;
     fs::write(dir.join("hidden.wang"), r#"
-@route("ONLY_PUBLIC_ROUTE_42")
-@unrelated("HIDDEN_METADATA_42")
+@Route("ONLY_PUBLIC_ROUTE_42")
+@Unrelated("HIDDEN_METADATA_42")
 pub fn action() { Io.Println("HIDDEN_BODY_42"); }
 pub class Hidden { name: string; }
 "#).unwrap();
@@ -533,7 +533,7 @@ pub class Hidden { name: string; }
     let app = |body: &str| fs::write(&main, format!(
         r#"import "hidden.wang" as hidden; fn main() {{ {body} }}"#
     )).unwrap();
-    app(r#"Io.Println(Reflect.Get("fn:action", "route", "value"));"#);
+    app(r#"Io.Println(Reflect.Get("fn:action", "Route", "value"));"#);
     let doc = compare_vm_archive_native(dir, b"ONLY_PUBLIC_ROUTE_42\n");
     let report = &doc["retention"];
     assert_eq!(report["reflection"]["folded_calls"], 1);
@@ -551,7 +551,7 @@ pub class Hidden { name: string; }
     };
     for body in [
         r#"Io.Println(Reflect.Get("fn:action", "unused", "value"));"#,
-        r#"let key = "anything"; Io.Println(Reflect.Has(key, "route"));"#,
+        r#"const key = "anything"; Io.Println(Reflect.Has(key, "Route"));"#,
         r#"Reflect.New("Hidden");"#,
     ] {
         app(body);
@@ -562,7 +562,7 @@ pub class Hidden { name: string; }
             assert!(message.contains("E_TRIM_REFLECTION") && message.contains("hidden"), "{message}");
         }
     }
-    app(r#"let key = "anything"; Io.Println(Reflect.Has(key, "absent"));"#);
+    app(r#"const key = "anything"; Io.Println(Reflect.Has(key, "absent"));"#);
     let filtered = build("native");
     assert!(filtered.status.success(), "{filtered:?}");
     let trimmed: serde_json::Value = serde_json::from_slice(
@@ -610,8 +610,8 @@ fn json_root_writes_match_across_backends() {
 import "paths.wang" as paths;
 
 fn main() {
-    let args = Os.Args();
-    let doc = Json.Null();
+    const args = Os.Args();
+    const doc = Json.Null();
     if (args.Len() > 0) {
         if (args[0] == "push") {
             doc.Push(Json.Null());
@@ -716,12 +716,12 @@ fn full_width_wire_values_across_artifacts() {
 import binary;
 import framing;
 fn main() {
-    let min: int64 = -9223372036854775807 - 1;
-    let high = binary.uvarint(min as uint64);
-    let low = binary.varint(min);
+    const min: int64 = -9223372036854775807 - 1;
+    const high = binary.uvarint(min as uint64);
+    const low = binary.varint(min);
     AssertEq(binary.read_uvarint(high, 0).value as int64, min);
     AssertEq(binary.read_varint(low, 0).value, min);
-    let d = framing.decoder("varint", 16);
+    const d = framing.decoder("varint", 16);
     AssertEq(d.next(high, 0).code, "too_large");
     Io.Println(Crypto.HexEncode(high));
     Io.Println(Crypto.HexEncode(low));
@@ -849,30 +849,30 @@ fn rejected(result: json, kind: string, path: string) {
 }
 
 fn main() {
-    let args = os.args();
+    const args = os.args();
     AssertEq(args.Get(0), "数据 report");
     AssertEq(args.Get(1), "");
-    let absolute_outside = args.Get(2);
+    const absolute_outside = args.Get(2);
     AssertEq(os.env("WANG_APP_IO_FIXTURE"), "测试=a b");
     AssertEq(os.env("WANG_APP_IO_MISSING"), "");
     AssertEq(os.locale(), "C");
     AssertEq(os.platform(), Os.Platform());
     Assert(os.cwd().Len() > 0);
     Assert(os.now_ms() > 0);
-    let before = os.monotonic_ms();
+    const before = os.monotonic_ms();
     Assert(os.monotonic_ms() >= before);
-    let pairs = os.env_all();
+    const pairs = os.env_all();
     var found = false;
     var i: int32 = 0;
     while (i < Json.Len(pairs)) {
-        let pair = Json.Get(pairs, "[" + ToString(i) + "]");
+        const pair = Json.Get(pairs, "[" + ToString(i) + "]");
         if (Json.AsString(Json.Get(pair, "[0]")) == "WANG_APP_IO_FIXTURE") {
             found = Json.AsString(Json.Get(pair, "[1]")) == "测试=a b";
         }
         i += 1;
     }
     Assert(found);
-    let path = args.Get(0) + "/items.txt";
+    const path = args.Get(0) + "/items.txt";
     AssertEq(fs.caps().Join(","), "read,write,traverse");
     Assert(!fs.exists(path));
     fs.write_text_atomic(path, "旧");
@@ -1333,7 +1333,7 @@ fn invalid_column_and_vector_windows_fail_in_vm_and_native() {
         ("Simd.Store(Bytes.New(16), 1, v)", "byte range out of bounds"),
     ] {
         std::fs::write(dir.join("main.wang"), format!(
-            "import soa; fn main() {{ let v = Simd.Int32x4(1, 2, 3, 4); {expr}; }}"
+            "import soa; fn main() {{ const v = Simd.Int32x4(1, 2, 3, 4); {expr}; }}"
         )).unwrap();
         let vm = wang().current_dir(dir).args(["run", "main.wang"]).output().unwrap();
         let build = wang().current_dir(dir).args(["build", "main.wang", "--no-plugins", "-o", "bin"])
@@ -1419,7 +1419,7 @@ fn format_rejects_invalid_source_without_rewriting() {
 fn format_preserves_raw_string_contents() {
     let dir = scratch("format-raw");
     let file = dir.join("raw.wang");
-    let original = "fn main() {\n    let s = r#\"line1\n  line2\n      line3\"#;\n    Io.Println(s);\n}\n";
+    let original = "fn main() {\n    const s = r#\"line1\n  line2\n      line3\"#;\n    Io.Println(s);\n}\n";
     std::fs::write(&file, original).expect("write probe");
     let out = wang()
         .arg("format")
@@ -1521,45 +1521,45 @@ fn pe_runtime_domains_do_not_pull_in_unrelated_dlls_or_data() {
         ("integer", "fn main() { Io.Println(42); }", &[]),
         ("clock", "import os; fn main() { Assert(os.now_ms() > 0); }", &["os"]),
         ("exec", r#"import os; fn main() {
-            let argv: List<string> = List.New();
-            let result = os.exec("wang-absent-native-fs-command-7fd964.exe", argv, "");
+            const argv: List<string> = List.New();
+            const result = os.exec("wang-absent-native-fs-command-7fd964.exe", argv, "");
             AssertEq(Json.AsI64(Json.Get(result, "code")), -1);
             Assert(Json.AsString(Json.Get(result, "stderr")).Len() > 0);
         }"#, &["exec"]),
         ("atomic", r#"import sync; fn main() {
-            let a = sync.atomic_i64(7);
+            const a = sync.atomic_i64(7);
             AssertEq(a.add(3, "seq_cst"), 7);
         }"#, &["sync"]),
-        ("buffer", "fn main() { let b = Bytes.New(3); b[1] = 35; AssertEq(b[1], 35); }", &[]),
+        ("buffer", "fn main() { const b = Bytes.New(3); b[1] = 35; AssertEq(b[1], 35); }", &[]),
         ("file", r#"import fs; fn main() {
-            let data = Crypto.HexDecodeBytes("0041ff00");
+            const data = Crypto.HexDecodeBytes("0041ff00");
             fs.write_byte_buf("probe", data);
             AssertEq(fs.read_byte_buf("probe"), data);
         }"#, &["fs"]),
         ("frame", r#"import server; fn main() {
-            let p = server.pack_i64(-42, 1);
+            const p = server.pack_i64(-42, 1);
             AssertEq(server.unpack_i64(p), -42);
             AssertEq(server.frame_len(server.frame(p)), 16);
         }"#, &[]),
         ("sysframe", r#"fn main() {
-            let p = Sys.ServerPackI64(-42, 1);
+            const p = Sys.ServerPackI64(-42, 1);
             AssertEq(Sys.ServerUnpackI64(p), -42);
             AssertEq(Sys.ServerFrameLen(Sys.ServerFrame(p)), 16);
         }"#, &["frame_codec"]),
         ("udp", r#"fn main() {
-            let s = Net.UdpBind("127.0.0.1:0");
+            const s = Net.UdpBind("127.0.0.1:0");
             Net.SetTimeout(s, 3000);
             Net.UdpSendBytes(s, Net.LocalAddr(s), b"abc");
-            let buffer = Bytes.New(5);
+            const buffer = Bytes.New(5);
             AssertEq(Net.UdpRecvInto(s, buffer, 1, 3), 3);
             AssertEq(buffer[2], 98);
             Net.Close(s);
         }"#, &["net"]),
         ("rpc", r#"import server; fn main() {
-            let s = server.bind("127.0.0.1:0");
-            let addr = server.addr(s);
+            const s = server.bind("127.0.0.1:0");
+            const addr = server.addr(s);
             server.start(s, "echo");
-            let client = server.rpc_client(addr);
+            const client = server.rpc_client(addr);
             Net.SetTimeout(client.handle, 3000);
             AssertEq(client.call(b"echo"), b"echo");
             client.close();
@@ -1720,7 +1720,7 @@ fn build_bin_unsupported_feature_fails_in_default_and_explicit_native() {
     let source = dir.join("main.wang");
     std::fs::write(
         &source,
-        "class ReflectProbe {\n    hp: int;\n}\n\nfn main() {\n    let p = Reflect.New(\"ReflectProbe\");\n    Io.Println(p);\n}\n",
+        "class ReflectProbe {\n    hp: int;\n}\n\nfn main() {\n    const p = Reflect.New(\"ReflectProbe\");\n    Io.Println(p);\n}\n",
     )
     .expect("write unsupported source");
     for backend in ["native", "default"] {
@@ -1744,7 +1744,7 @@ fn build_bin_unsupported_feature_fails_in_default_and_explicit_native() {
     let vm_source = dir.join("vm.wang");
     std::fs::write(
         &vm_source,
-        "class Player {\n    hp: int;\n}\n\nfn main() {\n    let p = new Player { hp: 1 };\n    Io.Println(p.hp);\n}\n",
+        "class Player {\n    hp: int;\n}\n\nfn main() {\n    const p = new Player { hp: 1 };\n    Io.Println(p.hp);\n}\n",
     )
     .expect("write vm source");
     let vm_dir = dir.join("out-vm");

@@ -1,6 +1,6 @@
 @Test
 fn simd_string_search_crosses_vector_boundaries() {
-    let s = "0123456789abcdef0123456789abcdef0123456789abcdef-中文测试-tail";
+    const s = "0123456789abcdef0123456789abcdef0123456789abcdef-中文测试-tail";
     AssertEq(s.Len(), 58);
     Assert(s.Contains("中文测试"));
     AssertEq(s.IndexOf("中文测试"), 49);
@@ -13,7 +13,7 @@ fn simd_string_search_crosses_vector_boundaries() {
     AssertEq(s.Substr(0, 48).Contains("bcd"), true);
     AssertEq("".Contains(""), true);
     AssertEq("".IndexOf("x"), -1);
-    let huge = "a0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdefz";
+    const huge = "a0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdefz";
     AssertEq(huge.IndexOf("z"), 113);
     Assert(huge.Contains("89abcdef0123456789abcdef0"));
     AssertEq(huge.Contains("xy"), false);
@@ -21,7 +21,7 @@ fn simd_string_search_crosses_vector_boundaries() {
 
 @Test
 fn simd_string_counts_multibyte_scalars() {
-    let mix = "a中b文c🙂d";
+    const mix = "a中b文c🙂d";
     AssertEq(mix.Len(), 7);
     AssertEq(mix.IndexOf("🙂"), 5);
     AssertEq(mix.Substr(0, 7), mix);

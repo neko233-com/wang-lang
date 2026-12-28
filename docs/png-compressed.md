@@ -22,8 +22,8 @@ import png;
 import png_compressed;
 
 fn main() {
-    let src = Crypto.HexDecodeBytes("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c6300010000050001...");
-    let out = png_compressed.decode_rgba8(src, 0, src.Len(), src.Len(), 4096, 100000);
+    const src = Crypto.HexDecodeBytes("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c6300010000050001...");
+    const out = png_compressed.decode_rgba8(src, 0, src.Len(), src.Len(), 4096, 100000);
     Assert(out.ok);
     Io.Println(out.width, out.height);
 }

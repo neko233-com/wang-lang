@@ -3,7 +3,7 @@ import "../selfhost/Parser.wang" as parser;
 import "../selfhost/Eval.wang" as eval;
 
 fn runSrc(src: string) -> int64 {
-    let stmts = parser.parse_program(src);
+    const stmts = parser.parse_program(src);
     return eval.eval_program(stmts);
 }
 
@@ -14,16 +14,16 @@ fn selfhost_arith() {
 
 @Test
 fn selfhost_let_vars() {
-    AssertEq(runSrc("let a = 2; let b = 3; a + b"), 5);
+    AssertEq(runSrc("const a = 2; const b = 3; a + b"), 5);
 }
 
 @Test
 fn selfhost_nested_parens() {
-    AssertEq(runSrc("let x = (1 + 2) * (10 - 4); return x;"), 18);
+    AssertEq(runSrc("const x = (1 + 2) * (10 - 4); return x;"), 18);
 }
 
 @Test
 fn selfhost_precedence_and_div() {
-    AssertEq(runSrc("let n = 20 / 3; n"), 6);
+    AssertEq(runSrc("const n = 20 / 3; n"), 6);
     AssertEq(runSrc("10 - 2 - 3"), 5);
 }

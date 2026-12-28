@@ -28,19 +28,19 @@ fn select_fallback() -> Reader {
 }
 
 fn choose_reader(enabled: bool) -> Reader {
-    let chosen: Reader = match (publish_premium(enabled)) {
+    const chosen: Reader = match (publish_premium(enabled)) {
         true => active,
         _ => select_fallback(),
     };
     return chosen;
 }
 
-let picked: Reader = choose_reader(true);
-let charge = picked.cost();
-let untouched = standby.cost();
-let fallback: Reader = choose_reader(false);
-let fallback_charge = fallback.cost();
-let live_charge = active.cost();
+const picked: Reader = choose_reader(true);
+const charge = picked.cost();
+const untouched = standby.cost();
+const fallback: Reader = choose_reader(false);
+const fallback_charge = fallback.cost();
+const live_charge = active.cost();
 
 fn main() {
     AssertEq(charge, 42);

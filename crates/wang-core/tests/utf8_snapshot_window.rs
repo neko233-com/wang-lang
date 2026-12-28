@@ -46,17 +46,17 @@ fn utf8_snapshot_keeps_only_already_fresh_local_growth_proof() {
         .expect("an owned string snapshot does not expose the fresh buffer");
 
     for (before, start, end) in [
-        ("let alias = data;", "0", "1"),
+        ("const alias = data;", "0", "1"),
         ("", "observe(data, 0)", "1"),
         ("", "0", "observe(data, 1)"),
     ] {
         let source = format!(
             "fn observe(other: bytes, v: int32) -> int32 {{ return v; }}
              fn main() {{
-                let data = Bytes.New(4);
+                const data = Bytes.New(4);
                 {before}
-                let saved = Bytes.SnapshotUtf8Window(data, {start}, {end});
-                let grew = Bytes.TryGrow(data, 8);
+                const saved = Bytes.SnapshotUtf8Window(data, {start}, {end});
+                const grew = Bytes.TryGrow(data, 8);
              }}"
         );
         let at = source.rfind("data, 8").unwrap();

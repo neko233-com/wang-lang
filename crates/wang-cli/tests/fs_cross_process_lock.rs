@@ -15,16 +15,16 @@ import fs;
 import os;
 
 fn main() {
-    let mode = os.args().Get(0);
+    const mode = os.args().Get(0);
     if (mode == "hold") {
-        let handle = fs.lock_exclusive("held.lock");
+        const handle = fs.lock_exclusive("held.lock");
         Io.Println("locked");
         Time.SleepMs(1200);
         fs.unlock(handle);
         return;
     }
     if (mode == "try") {
-        let result = Sys.FsLockExclusive("held.lock");
+        const result = Sys.FsLockExclusive("held.lock");
         if (!Json.AsBool(Json.Get(result, "ok"))) {
             Io.Println(Json.AsString(Json.Get(result, "kind")));
             return;

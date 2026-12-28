@@ -27,7 +27,7 @@
 句柄 MUST 以 `i64`（`Value::Int`）形式暴露给 Wang 代码；底层由 `NetRegistry` 的 `HashMap<i64, NetHandle>` 保管，句柄编号从 1 递增。
 
 #### Scenario: R1-net-api 场景
-- **Given** native 程序执行 `let l = Net.TcpListen("127.0.0.1:0")`，**When** 求值，**Then** `l` 为正整数句柄；`Net.LocalAddr(l)` 返回形如 `127.0.0.1:port` 的字符串。
+- **Given** native 程序执行 `const l = Net.TcpListen("127.0.0.1:0")`，**When** 求值，**Then** `l` 为正整数句柄；`Net.LocalAddr(l)` 返回形如 `127.0.0.1:port` 的字符串。
 - **Given** 传入非数字句柄 `Net.TcpSend("x", "hi")`，**When** 求值，**Then** 诊断含 `expected an integer`。
 
 **R1-net-api 约束与验证依据**
@@ -57,8 +57,8 @@
 解释器的 WebSocket 客户端和服务端 MUST 使用以下签名和错误约定。Cranelift 暂未接入 WebSocket；构建时必须显式拒绝，不能将 TCP 互通记作 WebSocket 支持。
 
 #### Scenario: R2-ws-api 场景
-- **Given** 本地存在 WebSocket 服务，**When** 解释器执行 `let c = WebsocketConnect("ws://127.0.0.1:8080/"); WebsocketSend(c, "hello");`，**Then** 连接与发送成功；`WebsocketDisconnect(c)` 后该句柄不再可用。
-- **Given** `let l = WebsocketListen("127.0.0.1:0"); let c = WebsocketAccept(l);`，**When** 客户端完成握手并发送文本，**Then** `WebsocketRecv(c)` 返回该文本，`WebsocketSend(c, ...)` 可回写。
+- **Given** 本地存在 WebSocket 服务，**When** 解释器执行 `const c = WebsocketConnect("ws://127.0.0.1:8080/"); WebsocketSend(c, "hello");`，**Then** 连接与发送成功；`WebsocketDisconnect(c)` 后该句柄不再可用。
+- **Given** `const l = WebsocketListen("127.0.0.1:0"); const c = WebsocketAccept(l);`，**When** 客户端完成握手并发送文本，**Then** `WebsocketRecv(c)` 返回该文本，`WebsocketSend(c, ...)` 可回写。
 - **Given** 对不存在的地址调用 `WebsocketConnect("ws://127.0.0.1:1/")`，**When** 求值，**Then** 运行期诊断以 `websocket connect` 开头。
 
 **R2-ws-api 约束与验证依据**
@@ -130,7 +130,7 @@
 - 约束 1（残缺，未验证为有意设计）：重复关闭同一编号 MUST 失败并报 `unknown network handle {id}`——当前关闭操作**不是幂等**的；二次关闭不报"已关闭"而是按未知句柄处理。
 - 约束 2：进程退出时 VM 销毁连带 `NetRegistry` 析构，未显式 `close` 的句柄由 OS 回收；规格层不保证析构诊断。
 #### Scenario: R6-resource-release 场景
-- **Given** `let h = Net.TcpConnect("127.0.0.1:80"); Net.Close(h);`，**When** 再次 `Net.Close(h)`，**Then** 第二次调用诊断含 `unknown network handle`（当前非幂等）。
+- **Given** `const h = Net.TcpConnect("127.0.0.1:80"); Net.Close(h);`，**When** 再次 `Net.Close(h)`，**Then** 第二次调用诊断含 `unknown network handle`（当前非幂等）。
 - **Given** 程序退出而持有未关闭的监听句柄，**When** VM 析构，**Then** 注册表 Drop 清空句柄列表，底层套接字由 OS 释放。
 
 ### Requirement: R7-byte-api — 字节级零拷贝收发原语

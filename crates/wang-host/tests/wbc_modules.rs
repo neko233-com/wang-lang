@@ -110,7 +110,7 @@ fn hosted_session_enforces_host_manifest_policy_profile_and_static_paths() {
     use wang_host::{HostedArchiveSession, HostPolicy};
 
     let (path, _c_path) = fixture_with_source(
-        "fn main() -> int32 { let ok = Fs.Exists(\"data/save.json\"); Io.Println(\"path-ok\"); return 7; }",
+        "fn main() -> int32 { const ok = Fs.Exists(\"data/save.json\"); Io.Println(\"path-ok\"); return 7; }",
     );
     let bytes = fs::read(&path).unwrap();
 
@@ -166,7 +166,7 @@ fn hosted_session_enforces_host_manifest_policy_profile_and_static_paths() {
     // A candidate whose static path escapes the host path allowlist is rejected
     // while the installed generation keeps serving.
     let (denied_path, _) = fixture_with_source(
-        "fn main() -> int32 { let ok = Fs.Exists(\"secrets/key.txt\"); return 9; }",
+        "fn main() -> int32 { const ok = Fs.Exists(\"secrets/key.txt\"); return 9; }",
     );
     let denied_bytes = fs::read(&denied_path).unwrap();
     let error = session.apply(&denied_bytes).err().expect("static path policy must reject apply");
@@ -187,7 +187,7 @@ fn host_c_policy_entry_and_session_enforce_profile_and_static_paths() {
     };
 
     let (path, c_path) = fixture_with_source(
-        "fn main() -> int32 { let ok = Fs.Exists(\"data/save.json\"); Io.Println(\"path-ok\"); return 7; }",
+        "fn main() -> int32 { const ok = Fs.Exists(\"data/save.json\"); Io.Println(\"path-ok\"); return 7; }",
     );
     let modules = [CString::new("Io").unwrap(), CString::new("Fs").unwrap()];
     let module_c_ptrs = module_ptrs(&modules);

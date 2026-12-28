@@ -149,10 +149,10 @@ mod tests {
     fn native_dense_i32_calls_share_one_descriptor_and_release_exact_exit() {
         let build = crate::tests::in_memory_build(r#"
             fn dense() -> int32 {
-                let xs: List<int32> = List.New();
-                let alias: List<int32> = xs;
-                let index: int32 = 0;
-                let initial: int32 = -31;
+                const xs: List<int32> = List.New();
+                const alias: List<int32> = xs;
+                const index: int32 = 0;
+                const initial: int32 = -31;
                 alias.Push(initial);
                 xs.Set(index, alias.Get(index) + xs.Len());
                 var step: int32 = index;
@@ -162,8 +162,8 @@ mod tests {
             }
             fn read_ordinary(xs: List<int32>) -> int32 { return xs.Len(); }
             fn escaping() -> int32 {
-                let xs: List<int32> = List.New();
-                let n: int32 = 2;
+                const xs: List<int32> = List.New();
+                const n: int32 = 2;
                 xs.Push(n);
                 return read_ordinary(xs);
             }

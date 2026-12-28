@@ -26,10 +26,10 @@ import soa;
 import soa_float;
 
 fn main() {
-    let column = soa.float32_column(4);
+    const column = soa.float32_column(4);
     soa_float.write(column, 0, 1.5);
     AssertEq(soa_float.read(column, 0), 1.5);
-    let result = soa_float.dot(column, 0, column, 0, 4);
+    const result = soa_float.dot(column, 0, column, 0, 4);
     match (result) {
         Result.Ok(value) => Io.Println("dot=", value),
         Result.Error(code) => Io.Println("error=", code),

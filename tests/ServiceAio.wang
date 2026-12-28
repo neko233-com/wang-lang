@@ -1,40 +1,40 @@
 import fs;
 
 fn complete(ticket: json) -> json {
-    let poll = Json.Parse(r#"{"op":"poll","waitMs":3000}"#);
+    const poll = Json.Parse(r#"{"op":"poll","waitMs":3000}"#);
     Json.Set(poll, "job", Json.Get(ticket, "job"));
-    let result = Sys.Aio(poll);
+    const result = Sys.Aio(poll);
     Assert(Json.AsBool(Json.Get(result, "done")));
     AssertEq(Json.Type(Sys.Aio(poll)), "null");
     return result;
 }
 
 fn main() {
-    let dir = fs.temp_dir("aio");
-    let put = Json.Parse(r#"{"op":"write","path":"payload","base64":"YWJjZA"}"#);
+    const dir = fs.temp_dir("aio");
+    const put = Json.Parse(r#"{"op":"write","path":"payload","base64":"YWJjZA"}"#);
     Json.Set(put, "root", Json.FromString(dir));
-    let saved = complete(Sys.Aio(put));
+    const saved = complete(Sys.Aio(put));
     Assert(Json.AsBool(Json.Get(saved, "ok")));
     AssertEq(Json.AsI64(Json.Get(saved, "bytes")), 4);
     Assert(!Json.AsBool(Json.Get(complete(Sys.Aio(put)), "ok")));
-    let read = Json.Parse(r#"{"op":"read","path":"payload","offset":1,"length":2}"#);
+    const read = Json.Parse(r#"{"op":"read","path":"payload","offset":1,"length":2}"#);
     Json.Set(read, "root", Json.FromString(dir));
-    let data = complete(Sys.Aio(read));
+    const data = complete(Sys.Aio(read));
     AssertEq(Json.AsString(Json.Get(data, "base64")), "YmM");
     Json.Set(read, "path", Json.FromString("../payload"));
     Assert(!Json.AsBool(Json.Get(complete(Sys.Aio(read)), "ok")));
 
-    let listener = Net.TcpListen("127.0.0.1:0");
-    let peer = Net.TcpConnect(Net.LocalAddr(listener));
-    let stream = Net.TcpAccept(listener);
+    const listener = Net.TcpListen("127.0.0.1:0");
+    const peer = Net.TcpConnect(Net.LocalAddr(listener));
+    const stream = Net.TcpAccept(listener);
     Net.SetTimeout(peer, 3000);
-    let q = Json.Parse(r#"{"mode":"start","path":"payload","offset":1,"length":3}"#);
+    const q = Json.Parse(r#"{"mode":"start","path":"payload","offset":1,"length":3}"#);
     Json.Set(q, "root", Json.FromString(dir));
     Json.Set(q, "handle", Json.FromI64(stream));
-    let job = Sys.SendFile(q);
-    let poll = Json.Parse(r#"{"mode":"poll","waitMs":3000}"#);
+    const job = Sys.SendFile(q);
+    const poll = Json.Parse(r#"{"mode":"poll","waitMs":3000}"#);
     Json.Set(poll, "job", Json.Get(job, "job"));
-    let result = Sys.SendFile(poll);
+    const result = Sys.SendFile(poll);
     Assert(Json.AsBool(Json.Get(result, "ok")));
     AssertEq(Json.AsI64(Json.Get(result, "bytes")), 3);
     AssertEq(Net.TcpRecv(peer, 3), "bcd");

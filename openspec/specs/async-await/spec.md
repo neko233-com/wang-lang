@@ -53,7 +53,7 @@
 - 约束 3：求值结果与直接调用被 await 的函数一致；嵌套 `await` 逐层同步返回，无挂起点。
 
 #### Scenario: R2-sync-eval 场景
-- **Given** `async fn fetch_score(id: i32) -> i32 { let base = await identity(id * 10); return base + 7; }`，**When** `await fetch_score(player.id)` 同步求值，**Then** `score = 427`（42×10+7），全程在当前线程顺序执行，不新增线程。
+- **Given** `async fn fetch_score(id: i32) -> i32 { const base = await identity(id * 10); return base + 7; }`，**When** `await fetch_score(player.id)` 同步求值，**Then** `score = 427`（42×10+7），全程在当前线程顺序执行，不新增线程。
 - **Given** 普通函数调用或现有 Task 启动方式，**When** 代码中出现 `await`，**Then** 该表达式不会注册休眠帧或分配池化状态对象。
 
 ### Requirement: R3-scope-rules — `await` 作用域规则与误用诊断 [implemented]
@@ -66,7 +66,7 @@
 - 约束 3：诊断 MUST 携带 span 与调用栈 note，格式对齐 [`../tooling-lsp/spec.md`](../tooling-lsp/spec.md) R2。
 
 #### Scenario: R3-scope-rules 场景
-- **Given** 探针文件内容：`fn f() -> i32 { return 1; }` 与普通 `fn main() { let v = await f(); }`，**When** 执行 `wang check <probe.wang>`，**Then** 诊断原文为 `error: \`await\` is only allowed inside an \`async fn\``，并定位到 `await` 的 span。
+- **Given** 探针文件内容：`fn f() -> i32 { return 1; }` 与普通 `fn main() { const v = await f(); }`，**When** 执行 `wang check <probe.wang>`，**Then** 诊断原文为 `error: \`await\` is only allowed inside an \`async fn\``，并定位到 `await` 的 span。
 - **Given** `await` 一个返回 `void` 的函数，**When** 检查，**Then** 诊断含 `cannot await a `void` expression`。
 
 ### Requirement: R3a-async-result — Protect the declared result of a named async function

@@ -389,58 +389,58 @@ mod tests {
             r#"view.Set("k", 1);"#,
             r#"view.Remove("k");"#,
             "view.Clear();",
-            "let ro: ReadOnlyMap<string, any> = view; ro.Values();",
-            r#"let array = [view];"#,
-            r#"let m: Map<string, any> = Map.New(); m.Set("x", view);"#,
-            "let value = new Boxed { item: view };",
-            "let values: List<any> = []; values.Push(view);",
-            "let holder = new Boxed { item: 1 }; holder.item = view;",
+            "const ro: ReadOnlyMap<string, any> = view; ro.Values();",
+            r#"const array = [view];"#,
+            r#"const m: Map<string, any> = Map.New(); m.Set("x", view);"#,
+            "const value = new Boxed { item: view };",
+            "const values: List<any> = []; values.Push(view);",
+            "const holder = new Boxed { item: 1 }; holder.item = view;",
             "sink(view);",
             "generic(view);",
             "var item: any = 0; if (false) { item = view; }",
             "var local = view; while (false) { local = Json.Order.New(); }",
-            r#"let item = Json.Order.Get(view, "k"); sink(item);"#,
-            r#"let slot = Json.Order.Get(view, "k"); let alias = slot; let list = [alias];"#,
+            r#"const item = Json.Order.Get(view, "k"); sink(item);"#,
+            r#"const slot = Json.Order.Get(view, "k"); const alias = slot; const list = [alias];"#,
         ] {
             refuse(&format!(
                 "class Boxed {{ item: any; }} fn sink(x: any) {{}} fn generic<T>(x: T) {{}} \
-                 fn main() {{ let o = Json.Order.New(); let view = o; {action} }}"
+                 fn main() {{ const o = Json.Order.New(); const view = o; {action} }}"
             ), ESCAPE);
         }
         for source in [
-            "fn value() -> any { return Json.Order.New(); } fn main() { let v = value(); }",
-            "let root = Json.Order.New(); fn main() {}",
-            "async fn worker() -> int32 { let d = Json.Order.New(); return 1; } fn main() { let t = worker(); }",
+            "fn value() -> any { return Json.Order.New(); } fn main() { const v = value(); }",
+            "const root = Json.Order.New(); fn main() {}",
+            "async fn worker() -> int32 { const d = Json.Order.New(); return 1; } fn main() { const t = worker(); }",
         ] {
             refuse(source, ESCAPE);
         }
         for source in [
-            "fn main() { let m: Map<string, any> = Map.New(); Json.Order.Keys(m); }",
+            "fn main() { const m: Map<string, any> = Map.New(); Json.Order.Keys(m); }",
             "fn bad(x: any) { Json.Order.AsString(x); } fn main() { bad(42); }",
-            "fn read(text: string) { let doc = Json.Order.Parse(text); } fn main() { read(\"[]\"); }",
-            r#"fn main() { let o = Json.Order.New(); let a: any = 1; Json.Order.Set(o, "k", a); }"#,
-            r#"fn main() { let o = Json.Order.New(); Json.Order.Set(o, "k", o); }"#,
-            r#"fn main() { let o = Json.Order.New(); if (true) { let o: Map<string, any> = Map.New(); Json.Order.Keys(o); } }"#,
-            r#"fn main() { var s = "[]"; while (false) { let o = Json.Order.Parse(s); s = "[]"; } }"#,
-            r#"let text = "[]"; fn main() {
-                if (true) { let text = "[]"; let ok = Json.Order.Parse(text); }
-                let bad = Json.Order.Parse(text);
+            "fn read(text: string) { const doc = Json.Order.Parse(text); } fn main() { read(\"[]\"); }",
+            r#"fn main() { const o = Json.Order.New(); const a: any = 1; Json.Order.Set(o, "k", a); }"#,
+            r#"fn main() { const o = Json.Order.New(); Json.Order.Set(o, "k", o); }"#,
+            r#"fn main() { const o = Json.Order.New(); if (true) { const o: Map<string, any> = Map.New(); Json.Order.Keys(o); } }"#,
+            r#"fn main() { var s = "[]"; while (false) { const o = Json.Order.Parse(s); s = "[]"; } }"#,
+            r#"const text = "[]"; fn main() {
+                if (true) { const text = "[]"; const ok = Json.Order.Parse(text); }
+                const bad = Json.Order.Parse(text);
             }"#,
             r#"class Doc { text: string; fn read() {
-                let text = "[]"; let d = Json.Order.Parse(self.text);
+                const text = "[]"; const d = Json.Order.Parse(self.text);
             } }
-            fn main() { let item = new Doc { text: "[]" }; item.read(); }"#,
+            fn main() { const item = new Doc { text: "[]" }; item.read(); }"#,
             r#"class Cell { text: string; }
             fn change(var c: Cell) { c.text = "[1]"; }
             fn main() {
-                let text = "[]"; let cell = new Cell { text: text };
+                const text = "[]"; const cell = new Cell { text: text };
                 change(cell);
-                let d = Json.Order.Parse(cell.text);
+                const d = Json.Order.Parse(cell.text);
             }"#,
         ] {
             refuse(source, SOURCE);
         }
-        refuse(r#"fn main() { let o = Json.Order.New(); let s = Json.Order.Get(o, "k") as string; }"#,
+        refuse(r#"fn main() { const o = Json.Order.New(); const s = Json.Order.Get(o, "k") as string; }"#,
             ANY_STRING_ERROR);
     }
 
@@ -457,7 +457,7 @@ mod tests {
 
         // Feed a real checked global ID into a deliberately conflicting
         // lexical proof environment; don't forge a type or a Res entry.
-        let build = in_memory_build(r#"let text = "[]"; fn main() { let x = text; }"#);
+        let build = in_memory_build(r#"const text = "[]"; fn main() { const x = text; }"#);
         let project = build.program.as_ref();
         let main = &project.functions[&project.main_key().unwrap()];
         let body = executable_body(project, main).unwrap().unwrap();
@@ -476,10 +476,10 @@ mod tests {
     fn native_order_codegen_requires_its_own_ticket() {
         let build = in_memory_build(r#"
             fn main() {
-                let m: Map<string, int> = Map.New();
+                const m: Map<string, int> = Map.New();
                 m.Set("k", 3);
-                let o = Json.Order.New();
-                let copy = o;
+                const o = Json.Order.New();
+                const copy = o;
                 var s = "abc";
                 var i = 0;
                 while (i < 3) { s += s; i += 1; }

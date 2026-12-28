@@ -64,30 +64,30 @@ fn propagation_is_not_an_arbitrary_expression_or_conversion() {
     for source in [
         "fn f(x: Result<int8,uint16>) -> Result<int8,uint16> { return Result.Error(Result.Try(x)); }",
         "fn f(x: Result<int8,uint16>) -> Result<int8,uint16> { return Result.Ok(Result.Try(x) + 1); }",
-        "fn f(x: Result<int8,uint16>) { let y = Result.Try(x); }",
-        "async fn f() { let y = Result.Try(x); }",
-        "fn f<T>(x: Result<int8,uint16>) -> Result<int8,uint16> { let a = Result.Try(x); return Result.Ok(a); }",
-        "let item = Result.Try(x);",
+        "fn f(x: Result<int8,uint16>) { const y = Result.Try(x); }",
+        "async fn f() { const y = Result.Try(x); }",
+        "fn f<T>(x: Result<int8,uint16>) -> Result<int8,uint16> { const a = Result.Try(x); return Result.Ok(a); }",
+        "const item = Result.Try(x);",
     ] {
         rejects(source, "E_RESULT_PROPAGATION_CONTEXT", "Result.Try(x)");
     }
     rejects(
-        "fn f(x: Result<int8,uint16>) -> Result<int8,int32> { let y = Result.Try(x); return Result.Ok(y); }",
+        "fn f(x: Result<int8,uint16>) -> Result<int8,int32> { const y = Result.Try(x); return Result.Ok(y); }",
         "E_RESULT_PROPAGATION_ERROR_TYPE",
         "x",
     );
     rejects(
-        "fn f(x: Result<int8,uint16>) -> Result<int8,uint16> { let y: int32 = Result.Try(x); return Result.Ok(1); }",
+        "fn f(x: Result<int8,uint16>) -> Result<int8,uint16> { const y: int32 = Result.Try(x); return Result.Ok(1); }",
         "E_RESULT_PROPAGATION_BINDING",
         "Result.Try(x)",
     );
     rejects(
-        "fn f(x: Option<int8>) -> Result<int8,uint16> { let y = Result.Try(x); return Result.Ok(1); }",
+        "fn f(x: Option<int8>) -> Result<int8,uint16> { const y = Result.Try(x); return Result.Ok(1); }",
         "E_RESULT_PROPAGATION_OPERAND",
         "x",
     );
     rejects(
-        "fn f() -> Result<int8,uint16> { let y = Result.Try(); return Result.Ok(1); }",
+        "fn f() -> Result<int8,uint16> { const y = Result.Try(); return Result.Ok(1); }",
         "E_RESULT_PROPAGATION_OPERAND",
         "Result.Try()",
     );
@@ -152,16 +152,16 @@ fn directly_returned_try_rejects_narrowing_signedness_and_error_changes() {
 fn a_scoped_task_cannot_use_an_ordinary_result_propagation_edge() {
     let source = r#"
 fn relay(input: Result<int32, int32>) -> Result<int32, int32> {
-    let parsed = Result.Try(input);
+    const parsed = Result.Try(input);
     return input;
 }
 fn initial() -> Result<int32, int32> { return Result.Ok(1); }
 fn worker() {
-    let result = initial();
-    let relayed = relay(result);
+    const result = initial();
+    const relayed = relay(result);
 }
 fn main() {
-    let task = Task.LaunchFallible(worker);
+    const task = Task.LaunchFallible(worker);
 }
 "#;
     let errors = checked(source).unwrap_err();
@@ -180,7 +180,7 @@ fn a_real_result_namespace_alias_is_not_a_propagation_marker() {
     let source = r#"
 import "provider.wang" as Result;
 fn main() {
-    let value = Result.Try(7);
+    const value = Result.Try(7);
     Io.Println(value);
 }
 "#;
@@ -205,7 +205,7 @@ fn main() {
 fn postfix_question_is_result_try_sugar() {
     let source = r#"
 fn digit(code: uint8, zero: uint8) -> Result<int8, uint16> {
-    let difference = (code as int32) - (zero as int32);
+    const difference = (code as int32) - (zero as int32);
     if (difference < 0 || difference > 9) {
         return Result.Error(65535);
     }
@@ -213,8 +213,8 @@ fn digit(code: uint8, zero: uint8) -> Result<int8, uint16> {
 }
 
 fn pair(a: uint8, b: uint8) -> Result<uint32, uint16> {
-    let first = digit(a, 48)?;
-    let second: int8 = digit(b, 48)?;
+    const first = digit(a, 48)?;
+    const second: int8 = digit(b, 48)?;
     return Result.Ok((first as uint32) * 10 + (second as uint32));
 }
 
@@ -223,17 +223,17 @@ fn forward(x: Result<int32, uint16>) -> Result<int32, uint16> {
 }
 
 fn main() {
-    let ok = match (pair(49, 55)) {
+    const ok = match (pair(49, 55)) {
         Result.Ok(value) => value,
         Result.Error(_) => 0,
     };
     Io.Println(ok);
-    let failed = match (pair(49, 123)) {
+    const failed = match (pair(49, 123)) {
         Result.Ok(value) => value,
         Result.Error(_) => 99,
     };
     Io.Println(failed);
-    let forwarded = match (forward(Result.Ok(7))) {
+    const forwarded = match (forward(Result.Ok(7))) {
         Result.Ok(value) => value,
         Result.Error(_) => 0,
     };
@@ -249,7 +249,7 @@ fn main() {
 
 #[test]
 fn postfix_question_rejects_non_initializer_context() {
-    let source = "fn f(x: Result<int8,uint16>) -> Result<int8,uint16> { let y = x? + 1; return Result.Ok(y); }";
+    let source = "fn f(x: Result<int8,uint16>) -> Result<int8,uint16> { const y = x? + 1; return Result.Ok(y); }";
     let errors = checked(source).expect_err(source);
     assert!(
         errors

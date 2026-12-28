@@ -63,6 +63,7 @@ impl Parser {
                     | TokenKind::Async
                     | TokenKind::Extern
                     | TokenKind::Pub
+                    | TokenKind::Static
                     | TokenKind::At
                     | TokenKind::Class
                     | TokenKind::Struct

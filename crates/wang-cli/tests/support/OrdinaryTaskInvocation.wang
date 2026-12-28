@@ -16,8 +16,8 @@ fn worker(left: int64, owner: Arc<int64>, right: int64, release: Channel<int64>)
     Io.Println("worker-entered");
     release.Receive();
     // Calibrate with the same parameter and receiver shape, not a local.
-    let claims = owner.StrongCount() - parameter_count(Arc.New(0)) + 1;
-    let payload = owner.Get();
+    const claims = owner.StrongCount() - parameter_count(Arc.New(0)) + 1;
+    const payload = owner.Get();
     if (left == 1) {
         Assert(right == 3 && payload == 70 && claims == 2);
     } else {
@@ -27,15 +27,15 @@ fn worker(left: int64, owner: Arc<int64>, right: int64, release: Channel<int64>)
 }
 
 fn main() {
-    let saved: Arc<int64> = Arc.New(70);
-    let release: Channel<int64> = Channel.Create(1);
-    let baseline = saved.StrongCount();
-    let borrowed_job = Task.Launch(worker, mark(1), saved, mark(3), release);
+    const saved: Arc<int64> = Arc.New(70);
+    const release: Channel<int64> = Channel.Create(1);
+    const baseline = saved.StrongCount();
+    const borrowed_job = Task.Launch(worker, mark(1), saved, mark(3), release);
     release.Send(1);
     Assert(borrowed_job.Join());
     Assert(saved.StrongCount() == baseline && saved.Get() == 70);
 
-    let fresh_job = Task.Launch(worker, mark(4), fresh(), mark(6), release);
+    const fresh_job = Task.Launch(worker, mark(4), fresh(), mark(6), release);
     release.Send(1);
     Assert(fresh_job.Join());
     Assert(saved.StrongCount() == baseline && saved.Get() == 70);

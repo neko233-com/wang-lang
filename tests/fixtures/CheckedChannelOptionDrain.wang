@@ -23,13 +23,13 @@ fn mark_queue(mailbox: Channel<int64>) -> Channel<int64> {
 }
 
 fn show(item: Option<int64>, expected_present: bool, expected_word: int64) {
-    let present = match (item) {
+    const present = match (item) {
         Option.Some(_) => true,
         Option.None() => false,
     };
     AssertEq(present, expected_present);
     if (present) {
-        let word = match (item) {
+        const word = match (item) {
             Option.Some(value) => value,
             Option.None() => 0,
         };
@@ -41,13 +41,13 @@ fn show(item: Option<int64>, expected_present: bool, expected_word: int64) {
 }
 
 fn main() {
-    let mailbox: Channel<int64> = Channel.Create(3);
-    let alias = mailbox;
+    const mailbox: Channel<int64> = Channel.Create(3);
+    const alias = mailbox;
     Assert(!alias.IsClosedForSend());
     show(alias.TryReceiveOption(), false, 0);
 
-    let producer = Task.Launch(publish, mailbox);
-    let closed = observe_close(alias);
+    const producer = Task.Launch(publish, mailbox);
+    const closed = observe_close(alias);
     if (closed) {
         show(mark_queue(alias).TryReceiveOption(), true, 0);
         show(mailbox.TryReceiveOption(), true, -9223372036854775807 - 1);
@@ -55,7 +55,7 @@ fn main() {
         show(mailbox.TryReceiveOption(), false, 0);
         AssertEq(mailbox.Len(), 0);
     }
-    let joined = producer.Join();
+    const joined = producer.Join();
     Assert(closed);
     Assert(joined);
     Io.Println(joined);

@@ -54,7 +54,7 @@ fn line(w: Writer, s: string) {
 }
 
 fn temp(w: Writer, ty: string, rhs: string) -> string {
-    let name = "t" + ToString(w.serial);
+    const name = "t" + ToString(w.serial);
     w.serial += 1;
     var value = rhs;
     if (ty.StartsWith("own:")) { value = "ow_track(" + rhs + ")"; }
@@ -64,12 +64,12 @@ fn temp(w: Writer, ty: string, rhs: string) -> string {
 }
 
 fn literal(w: Writer, s: string) -> string {
-    let digits = ir.hex(s);
+    const digits = ir.hex(s);
     // C11 guarantees only 4095 bytes per string after concatenation. Emit
     // long literals as static bytes instead; a local compound literal would
     // dangle when returned from the generated function.
     if (digits.Len() > 8190) {
-        let name = "lit" + ToString(w.serial);
+        const name = "lit" + ToString(w.serial);
         w.serial += 1;
         line(w, "static const unsigned char " + name + "[] = \{");
         var at: int32 = 0;
@@ -86,7 +86,7 @@ fn literal(w: Writer, s: string) -> string {
         line(w, "0\};");
         return "str((const char*)" + name + ", sizeof " + name + " - 1)";
     }
-    let parts: List<string> = List.New();
+    const parts: List<string> = List.New();
     var i: int32 = 0;
     while (i < digits.Len()) {
         parts.Push("\\x" + digits.Substr(i, 2));
@@ -166,7 +166,7 @@ fn transferred(w: Writer, ty: string, fragment: string) -> string {
         depth += 1;
         inner = inner.Substr(2, inner.Len() - 2);
     }
-    let value = boxed(ty, fragment);
+    const value = boxed(ty, fragment);
     if (depth == 0) { return value; }
     w.needs.Set("px_copy", true);
     return "px_copy(" + value + ", " + ToString(depth) + ")";
@@ -175,11 +175,11 @@ fn transferred(w: Writer, ty: string, fragment: string) -> string {
 fn launch(w: Writer, e: ir.Expr) -> string {
     var token = "NULL";
     if (e.args.Get(0).op != "none") { token = emit(w, e.args.Get(0)); }
-    let frame = temp(w, "A:int64", "record_new(" + ToString(e.args.Len() - 1) + ")");
+    const frame = temp(w, "A:int64", "record_new(" + ToString(e.args.Len() - 1) + ")");
     var i: int32 = 1;
     while (i < e.args.Len()) {
-        let arg = e.args.Get(i);
-        let capture = transferred(w, arg.ty, emit(w, arg));
+        const arg = e.args.Get(i);
+        const capture = transferred(w, arg.ty, emit(w, arg));
         line(w, "seq_set(" + frame + ", " + ToString(i - 1) + ", " + capture + ");");
         i += 1;
     }
@@ -188,14 +188,14 @@ fn launch(w: Writer, e: ir.Expr) -> string {
 
 fn trampoline(w: Writer, f: ir.Routine) {
     line(w, "static void start_" + f.label + "(Obj *a) \{");
-    let args: List<string> = List.New();
+    const args: List<string> = List.New();
     var i: int32 = 0;
     while (i < f.params) {
-        let ty = f.slots.Get(i);
-        let index = ToString(i);
+        const ty = f.slots.Get(i);
+        const index = ToString(i);
         if (ty == "own:arc") {
             // Adopt the sender's retain before the first cancellation point.
-            let handle = "capture_" + index;
+            const handle = "capture_" + index;
             line(w, "Ow " + handle + "=\{seq_get(a," + index + ").p,OW_STRONG,0\};");
             line(w, "ow_track(" + handle + ");");
             args.Push(handle);
@@ -237,7 +237,7 @@ fn text_of(w: Writer, ty: string, a: string) -> string {
 
 fn record(w: Writer, e: ir.Expr) -> string {
     need_log(w);
-    let args: List<string> = List.New();
+    const args: List<string> = List.New();
     var i: int32 = 0;
     // Evaluate all arguments before testing the level. A later argument
     // can change the threshold, so never pre-format the message here.
@@ -245,7 +245,7 @@ fn record(w: Writer, e: ir.Expr) -> string {
         args.Push(emit(w, e.args.Get(i)));
         i += 1;
     }
-    let level = "L_" + e.data;
+    const level = "L_" + e.data;
     line(w, "if (lg_visible(" + level + ")) \{");
     var values = "NULL";
     if (args.Len() > 1) {
@@ -254,7 +254,7 @@ fn record(w: Writer, e: ir.Expr) -> string {
         line(w, "Str " + values + "[" + ToString(args.Len() - 1) + "];");
         i = 1;
         while (i < args.Len()) {
-            let item = text_of(w, e.args.Get(i).ty, args.Get(i));
+            const item = text_of(w, e.args.Get(i).ty, args.Get(i));
             line(w, values + "[" + ToString(i - 1) + "] = " + item + ";");
             i += 1;
         }
@@ -265,7 +265,7 @@ fn record(w: Writer, e: ir.Expr) -> string {
 }
 
 fn intrinsic(w: Writer, e: ir.Expr) -> string {
-    let op = e.data;
+    const op = e.data;
     w.needs.Set(op, true);
     if (op.StartsWith("wp_") || op.StartsWith("wl_")) { ffi.include_op(w.needs, op); }
     if (op.StartsWith("mock_")) {
@@ -363,10 +363,10 @@ fn intrinsic(w: Writer, e: ir.Expr) -> string {
     if (e.args.Len() > 0 && e.args.Get(0).ty == "string" && op != "panic_msg" && op != "test_begin" && op != "hex_text" && !op.StartsWith("byte")) {
         w.needs.Set("text", true);
     }
-    let args: List<string> = List.New();
+    const args: List<string> = List.New();
     var i: int32 = 0;
     while (i < e.args.Len()) {
-        let arg = e.args.Get(i);
+        const arg = e.args.Get(i);
         var fragment = emit(w, arg);
         if (((op == "seq_push" || op == "queue_push") && i == 1) || ((op == "seq_set" || op == "seq_insert" || op == "map_set" || op == "map_default") && i == 2)) {
             fragment = boxed(arg.ty, fragment);
@@ -392,13 +392,13 @@ fn intrinsic(w: Writer, e: ir.Expr) -> string {
 // C's target ABI assigns scalar registers and stack slots in source order.
 // Copy the address representation instead of a non-C11 object/function cast.
 fn foreign_call(w: Writer, e: ir.Expr) -> string {
-    let address = emit(w, e.args.Get(0));
-    let args: List<string> = List.New();
-    let types: List<string> = List.New();
+    const address = emit(w, e.args.Get(0));
+    const args: List<string> = List.New();
+    const types: List<string> = List.New();
     var i: int32 = 1;
     while (i < e.args.Len()) {
-        let arg = e.args.Get(i);
-        let part = emit(w, arg);
+        const arg = e.args.Get(i);
+        const part = emit(w, arg);
         if (buffer(arg.ty)) {
             types.Push("void *");
             args.Push(part + ".p");
@@ -409,14 +409,14 @@ fn foreign_call(w: Writer, e: ir.Expr) -> string {
         i += 1;
     }
     if (types.Len() == 0) { types.Push("void"); }
-    let id = "foreign_" + ToString(w.serial);
+    const id = "foreign_" + ToString(w.serial);
     w.serial += 1;
     line(w, "void *" + id + "_address=" + address + ";");
     line(w, "if (!" + id + "_address) fail(\"ptr.call: null function pointer\");");
     line(w, ctype(e.data) + " (*" + id + ")(" + types.Join(", ") + ");");
     line(w, "_Static_assert(sizeof(" + id + ")==sizeof(void *),\"unsupported function address width\");");
     line(w, "memcpy(&" + id + ", &" + id + "_address, sizeof(" + id + "));");
-    let call = id + "(" + args.Join(", ") + ")";
+    const call = id + "(" + args.Join(", ") + ")";
     if (e.ty == "void") {
         line(w, call + ";");
         return "";
@@ -427,14 +427,14 @@ fn foreign_call(w: Writer, e: ir.Expr) -> string {
 fn reflect_write(w: Writer, e: ir.Expr) -> string {
     w.needs.Set("objects", true);
     w.needs.Set("compare", true);
-    let obj = emit(w, e.args.Get(0));
-    let key = emit(w, e.args.Get(1));
-    let rhs = emit(w, e.args.Get(2));
-    let found = temp(w, "bool", "0");
+    const obj = emit(w, e.args.Get(0));
+    const key = emit(w, e.args.Get(1));
+    const rhs = emit(w, e.args.Get(2));
+    const found = temp(w, "bool", "0");
     var i: int32 = 3;
     while (i < e.args.Len()) {
-        let slot = e.args.Get(i);
-        let name = emit(w, slot.args.Get(0));
+        const slot = e.args.Get(i);
+        const name = emit(w, slot.args.Get(0));
         line(w, "if (!compare(" + key + "," + name + ")) \{");
         if (slot.op == "incompatible") {
             line(w, "fail(\"incompatible reflective field value\");");
@@ -451,7 +451,7 @@ fn reflect_write(w: Writer, e: ir.Expr) -> string {
 fn emit(w: Writer, e: ir.Expr) -> string {
     if (e.op == "reflect_write") { return reflect_write(w, e); }
     if (e.op == "class_type") {
-        let receiver = emit(w, e.args.Get(0));
+        const receiver = emit(w, e.args.Get(0));
         line(w, "(void)" + receiver + ";");
         return emit(w, e.args.Get(1));
     }
@@ -459,8 +459,8 @@ fn emit(w: Writer, e: ir.Expr) -> string {
     if (e.op == "log") { return record(w, e); }
     if (e.op == "class_is") {
         w.needs.Set("objects", true);
-        let obj = emit(w, e.args.Get(0));
-        let id = e.data.Substr(1, e.data.Len() - 1);
+        const obj = emit(w, e.args.Get(0));
+        const id = e.data.Substr(1, e.data.Len() - 1);
         return temp(w, "bool", obj + " && " + obj + "->class_id==" + id + "+1");
     }
     // Snapshot reads; a later call in the same expression can store to g_*.
@@ -469,17 +469,17 @@ fn emit(w: Writer, e: ir.Expr) -> string {
     if (e.op == "builtin") { return intrinsic(w, e); }
     if (e.op == "field_store") {
         w.needs.Set("objects", true);
-        let value = e.args.Get(0);
-        let rhs = emit(w, value);
-        let target = emit(w, e.args.Get(1));
+        const value = e.args.Get(0);
+        const rhs = emit(w, value);
+        const target = emit(w, e.args.Get(1));
         line(w, "seq_set(" + target + ", " + e.data + ", " + boxed(value.ty, rhs) + ");");
         return "";
     }
     if (e.op == "indexed_store") {
-        let value = e.args.Get(0);
+        const value = e.args.Get(0);
         var rhs = emit(w, value);
-        let target = emit(w, e.args.Get(1));
-        let index = emit(w, e.args.Get(2));
+        const target = emit(w, e.args.Get(1));
+        const index = emit(w, e.args.Get(2));
         if (e.data == "seq_set") {
             w.needs.Set("objects", true);
             rhs = boxed(value.ty, rhs);
@@ -494,11 +494,11 @@ fn emit(w: Writer, e: ir.Expr) -> string {
     }
     if (e.op == "array") {
         w.needs.Set("objects", true);
-        let obj = temp(w, e.ty, "record_new(" + ToString(e.args.Len()) + ")");
+        const obj = temp(w, e.ty, "record_new(" + ToString(e.args.Len()) + ")");
         var i: int32 = 0;
         while (i < e.args.Len()) {
-            let item = e.args.Get(i);
-            let arg = emit(w, item);
+            const item = e.args.Get(i);
+            const arg = emit(w, item);
             line(w, "seq_set(" + obj + ", " + ToString(i) + ", " + boxed(item.ty, arg) + ");");
             i += 1;
         }
@@ -506,12 +506,12 @@ fn emit(w: Writer, e: ir.Expr) -> string {
     }
     if (e.op == "new") {
         w.needs.Set("objects", true);
-        let obj = temp(w, e.ty, "record_new(" + e.data + ")");
+        const obj = temp(w, e.ty, "record_new(" + e.data + ")");
         line(w, obj + "->class_id=" + e.ty.Substr(1, e.ty.Len() - 1) + "+1;");
         var k: int32 = 0;
         while (k < e.args.Len()) {
-            let init = e.args.Get(k);
-            let arg = emit(w, init.args.Get(0));
+            const init = e.args.Get(k);
+            const arg = emit(w, init.args.Get(0));
             line(w, "seq_set(" + obj + ", " + init.data + ", " + boxed(init.ty, arg) + ");");
             k += 1;
         }
@@ -519,7 +519,7 @@ fn emit(w: Writer, e: ir.Expr) -> string {
     }
     if (e.op == "field") {
         w.needs.Set("objects", true);
-        let obj = emit(w, e.args.Get(0));
+        const obj = emit(w, e.args.Get(0));
         return temp(w, e.ty, "seq_get(" + obj + ", " + e.data + ")." + cell(e.ty));
     }
     if (e.op == "float") { return e.data; }
@@ -535,7 +535,7 @@ fn emit(w: Writer, e: ir.Expr) -> string {
         var i: int32 = 0;
         while (i < e.args.Len()) {
             if (i != 0) { call = call + ", "; }
-            let arg = emit(w, e.args.Get(i));
+            const arg = emit(w, e.args.Get(i));
             call = call + arg;
             i += 1;
         }
@@ -546,8 +546,8 @@ fn emit(w: Writer, e: ir.Expr) -> string {
         }
         return temp(w, e.ty, call);
     }
-    let first = e.args.Get(0);
-    let a = emit(w, first);
+    const first = e.args.Get(0);
+    const a = emit(w, first);
     if (e.op == "buffer_type") {
         line(w, "(void)" + a + ";");
         return literal(w, first.ty);
@@ -564,22 +564,22 @@ fn emit(w: Writer, e: ir.Expr) -> string {
     if (e.op == "neg" && e.ty == "float64") { return temp(w, e.ty, "-(" + a + ")"); }
     if (e.op == "neg") { return temp(w, e.ty, "(int64_t)(UINT64_C(0) - (uint64_t)" + a + ")"); }
     if (e.op == "&&" || e.op == "||") {
-        let result = temp(w, "bool", a);
+        const result = temp(w, "bool", a);
         var guard = result;
         if (e.op == "||") { guard = "!" + result; }
         line(w, "if (" + guard + ") \{");
-        let rhs = emit(w, e.args.Get(1));
+        const rhs = emit(w, e.args.Get(1));
         line(w, result + " = " + rhs + ";");
         line(w, "\}");
         return result;
     }
-    let b = emit(w, e.args.Get(1));
+    const b = emit(w, e.args.Get(1));
     return temp(w, e.ty, binary(w, e.op, first.ty, a, b));
 }
 
 fn mark(w: Writer) -> string {
     if (!w.scoped) { return ""; }
-    let id = "mark_" + ToString(w.serial);
+    const id = "mark_" + ToString(w.serial);
     w.serial += 1;
     line(w, "size_t " + id + "=ow_depth;");
     return id;
@@ -592,13 +592,13 @@ fn release(w: Writer, name: string) {
 // A loop transfer unwinds through nested branches to the iteration mark,
 // not to the nearest branch or the enclosing function.
 fn block(w: Writer, steps: List<ir.Step>, outer_loop: string, iteration: bool) {
-    let scope = mark(w);
+    const scope = mark(w);
     var loop_mark = outer_loop;
     if (iteration) { loop_mark = scope; }
     var i: int32 = 0;
     while (i < steps.Len()) {
         if (w.needs.Has("tasks")) { line(w, "job_poll();"); }
-        let s = steps.Get(i);
+        const s = steps.Get(i);
         i += 1;
         if (s.op == "scope") {
             line(w, "\{");
@@ -616,7 +616,7 @@ fn block(w: Writer, steps: List<ir.Step>, outer_loop: string, iteration: bool) {
                 release(w, "frame_mark");
                 line(w, "return;");
             } else {
-                let result = emit(w, s.value);
+                const result = emit(w, s.value);
                 if (s.value.ty.StartsWith("own:")) {
                     line(w, "return ow_take(frame_mark," + result + ");");
                 } else {
@@ -627,11 +627,11 @@ fn block(w: Writer, steps: List<ir.Step>, outer_loop: string, iteration: bool) {
             continue;
         }
         if (s.op == "while") { line(w, "for (;;) \{"); }
-        let expr_mark = mark(w);
-        let v = emit(w, s.value);
+        const expr_mark = mark(w);
+        const v = emit(w, s.value);
         if (s.op == "put") {
             w.needs.Set("objects", true);
-            let obj = emit(w, s.limit);
+            const obj = emit(w, s.limit);
             line(w, "seq_set(" + obj + ", " + s.slot + ", " + boxed(s.value.ty, v) + ");");
             release(w, expr_mark);
         } else if (s.op == "store") {
@@ -660,7 +660,7 @@ fn block(w: Writer, steps: List<ir.Step>, outer_loop: string, iteration: bool) {
             block(w, s.body, loop_mark, true);
             line(w, "\}");
         } else if (s.op == "range") {
-            let end = temp(w, "int64", emit(w, s.limit));
+            const end = temp(w, "int64", emit(w, s.limit));
             release(w, expr_mark);
             line(w, "for (" + s.slot + " = " + v + "; " + s.slot + " < " + end + "; ++" + s.slot + ") \{");
             if (w.needs.Has("tasks")) { line(w, "job_poll();"); }
@@ -843,15 +843,15 @@ fn state_reset(w: Writer, program: ir.Program) {
     if (w.needs.Has("mock")) { line(w, "mock_clear();"); }
     var i: int32 = 0;
     while (i < program.globals.Len()) {
-        let f = program.globals.Get(i);
-        let name = "g_" + f.label;
+        const f = program.globals.Get(i);
+        const name = "g_" + f.label;
         if (f.result == "string") { line(w, name + " = str(\"\", 0);"); }
         else { line(w, "memset(&" + name + ", 0, sizeof(" + name + "));"); }
         i += 1;
     }
     i = 0;
     while (i < program.globals.Len()) {
-        let f = program.globals.Get(i);
+        const f = program.globals.Get(i);
         line(w, "g_" + f.label + " = " + f.label + "();");
         i += 1;
     }
@@ -859,18 +859,18 @@ fn state_reset(w: Writer, program: ir.Program) {
 }
 
 pub fn generate(program: ir.Program) -> string {
-    let w = new Writer { scoped: false, lines: List.New(), serial: 0, needs: Map.New() };
+    const w = new Writer { scoped: false, lines: List.New(), serial: 0, needs: Map.New() };
     var i: int32 = 0;
-    let targets: Map<string, bool> = Map.New();
+    const targets: Map<string, bool> = Map.New();
     if (program.globals.Len() > 0) { w.needs.Set("globals", true); }
     while (i < program.globals.Len()) {
-        let g = program.globals.Get(i);
+        const g = program.globals.Get(i);
         line(w, "static " + ctype(g.result) + " g_" + g.label + ";");
         i += 1;
     }
     i = 0;
     while (i < program.functions.Len()) {
-        let f = program.functions.Get(i);
+        const f = program.functions.Get(i);
         line(w, signature(f) + ";");
         var j: int32 = 0;
         while (j < f.workers.Len()) {
@@ -882,13 +882,13 @@ pub fn generate(program: ir.Program) -> string {
     }
     i = 0;
     while (i < program.functions.Len()) {
-        let f = program.functions.Get(i);
+        const f = program.functions.Get(i);
         if (targets.Has(f.label)) { trampoline(w, f); }
         i += 1;
     }
     i = 0;
     while (i < program.functions.Len()) {
-        let f = program.functions.Get(i);
+        const f = program.functions.Get(i);
         if (f.label == "run_tests") { state_reset(w, program); }
         line(w, signature(f) + " \{");
         var j = f.params;

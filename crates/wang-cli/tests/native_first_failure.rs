@@ -188,12 +188,12 @@ fn nested(value: int32) -> int32 {
     Panic("later panic");
 }
 @Test fn d_read() {
-    let list: [int32] = [1, 2, 3];
+    const list: [int32] = [1, 2, 3];
     Io.Println(list[7]);
     Io.Println("forbidden-read");
 }
 @Test fn e_write() {
-    let list: [int32] = [1, 2, 3];
+    const list: [int32] = [1, 2, 3];
     list[7] = 2;
     Io.Println("forbidden-write");
 }
@@ -208,7 +208,7 @@ fn cb(x: int) -> bool {
     return true;
 }
 @Test fn f_query() {
-    let xs: List<int> = List.New();
+    const xs: List<int> = List.New();
     xs.Push(1);
     xs.Push(2);
     Io.Println(xs.First(cb));
@@ -313,8 +313,8 @@ fn failed_initializer_skips_the_body_and_reports_every_selected_case() {
     let (vm, native) = failed_suite(
         &dir.0,
         r#"
-let initial: int = fail_setup();
-let tail: int = forbidden();
+const initial: int = fail_setup();
+const tail: int = forbidden();
 fn fail_setup() -> int {
     Io.Println("entered-initializer");
     Panic("initializer panic");

@@ -15,13 +15,13 @@ pub fn invalid(message: string) -> Report {
 }
 
 fn text_field(obj: json, name: string) -> string {
-    let v = Json.Get(obj, name);
+    const v = Json.Get(obj, name);
     if (Json.Type(v) != "string") { return ""; }
     return Json.AsString(v);
 }
 
 fn quantity_text(row: json) -> string {
-    let field = Json.Get(row, "quantity");
+    const field = Json.Get(row, "quantity");
     if (Json.Type(field) == "int") { return Json.Stringify(field); }
     if (Json.Type(field) == "string") { return Json.AsString(field); }
     return "";
@@ -43,7 +43,7 @@ pub fn valid_status(name: string) -> bool {
 
 fn valid_price(s: string) -> bool {
     if (!decimal.is_valid(s) || s.StartsWith("-")) { return false; }
-    let point = s.IndexOf(".");
+    const point = s.IndexOf(".");
     return point < 0 || s.Len() - point - 1 <= 2;
 }
 
@@ -62,13 +62,13 @@ class Ledger {
 
         // Filtering happens after validation, including duplicate detection.
         if (statuses.Len() != 0 && !statuses.Contains(status)) { return ""; }
-        let amount = decimal.mul(price, qty);
+        const amount = decimal.mul(price, qty);
         if (status == "paid") {
             self.paid = decimal.add(self.paid, amount);
         } else {
             self.refunded = decimal.add(self.refunded, amount);
         }
-        let line = Json.Object();
+        const line = Json.Object();
         Json.Put(line, "amount", Json.FromString(decimal.round(amount, 2, "exact")));
         Json.Put(line, "id", Json.FromString(id));
         Json.Put(line, "quantity", Json.FromString(bigint.normalize(qty)));
@@ -78,7 +78,7 @@ class Ledger {
     }
 
     fn result(currency: string) -> Report {
-        let data = Json.Object();
+        const data = Json.Object();
         Json.Put(data, "currency", Json.FromString(currency));
         Json.Put(data, "net", Json.FromString(decimal.round(decimal.sub(self.paid, self.refunded), 2, "exact")));
         Json.Put(data, "orders", self.rows);
@@ -103,20 +103,20 @@ pub fn valid_filters(statuses: ReadOnlyList<string>) -> bool {
 
 pub fn summarize(input: json, statuses: ReadOnlyList<string>) -> Report {
     if (Json.Type(input) != "object") { return invalid("expected a mapping"); }
-    let currency = text_field(input, "currency");
+    const currency = text_field(input, "currency");
     if (!valid_currency(currency)) { return invalid("expected three uppercase currency letters"); }
-    let orders = Json.Get(input, "orders");
+    const orders = Json.Get(input, "orders");
     if (Json.Type(orders) != "array") { return invalid("expected an orders array"); }
     if (!valid_filters(statuses)) { return invalid("unknown status filter"); }
-    let book = ledger();
+    const book = ledger();
     var i: int32 = 0;
     while (i < Json.Len(orders)) {
-        let path = "[" + ToString(i) + "]";
-        let prefix = "orders" + path + ": ";
-        let row = Json.Get(orders, path);
+        const path = "[" + ToString(i) + "]";
+        const prefix = "orders" + path + ": ";
+        const row = Json.Get(orders, path);
         i += 1;
         if (Json.Type(row) != "object") { return invalid(prefix + "expected a mapping"); }
-        let issue = book.add(text_field(row, "id"), text_field(row, "status"), text_field(row, "price"), quantity_text(row), statuses);
+        const issue = book.add(text_field(row, "id"), text_field(row, "status"), text_field(row, "price"), quantity_text(row), statuses);
         if (issue != "") { return invalid(prefix + issue); }
     }
     return book.result(currency);
@@ -135,7 +135,7 @@ pub class CsvLedger {
     pub fn consume(rows: List<csvstream.Row>, statuses: ReadOnlyList<string>) {
         var i: int32 = 0;
         while (i < rows.Len()) {
-            let fields = rows.Get(i).fields;
+            const fields = rows.Get(i).fields;
             self.record += 1;
             if (self.issue == "") {
                 if (self.record == 1) {
@@ -143,7 +143,7 @@ pub class CsvLedger {
                         self.issue = "expected CSV header currency,id,status,price,quantity";
                     }
                 } else {
-                    let prefix = "CSV record " + ToString(self.record) + ": ";
+                    const prefix = "CSV record " + ToString(self.record) + ": ";
                     if (fields.Len() != 5) {
                         self.issue = prefix + "expected five fields";
                     } else {
@@ -151,7 +151,7 @@ pub class CsvLedger {
                         if (!valid_currency(self.currency) || fields.Get(0) != self.currency) {
                             self.issue = prefix + "expected one uppercase currency for all orders";
                         } else {
-                            let issue = self.book.add(fields.Get(1), fields.Get(2), fields.Get(3), fields.Get(4), statuses);
+                            const issue = self.book.add(fields.Get(1), fields.Get(2), fields.Get(3), fields.Get(4), statuses);
                             if (issue != "") { self.issue = prefix + issue; }
                         }
                     }
@@ -175,9 +175,9 @@ pub fn csv_ledger() -> CsvLedger {
 pub fn summarize_csv(text: string, statuses: ReadOnlyList<string>) -> Report {
     if (!valid_filters(statuses)) { return invalid("unknown status filter"); }
     if (text.Len() > 1048576) { return invalid("CSV input too large"); }
-    let batch = csvstream.parse(text, ",", 5, 4096, 10001);
+    const batch = csvstream.parse(text, ",", 5, 4096, 10001);
     if (!batch.ok) { return invalid(csv_error(batch)); }
-    let book = csv_ledger();
+    const book = csv_ledger();
     book.consume(batch.rows, statuses);
     return book.finish();
 }

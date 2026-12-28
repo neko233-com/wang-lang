@@ -18,15 +18,15 @@ fn update_pair(var a: Cell, var b: Cell) {
 }
 
 fn from_take(take cell: Cell) -> int32 {
-    let b = new Cell { value: 5 };
+    const b = new Cell { value: 5 };
     update_pair(cell, b);
     return cell.value;
 }
 
 @Test
 fn mutable_calls_retain_caller_ownership_and_observe_operand_order() {
-    let a = new Cell { value: 3 };
-    let b = new Cell { value: 5 };
+    const a = new Cell { value: 3 };
+    const b = new Cell { value: 5 };
     AssertEq(add_and_read(a.value, a, b.value), 11);
     update_pair(a, b);
     AssertEq(a.value, 16);
@@ -43,8 +43,8 @@ fn set_then_fail(var cell: Cell, effects: Channel<int>) {
 }
 
 fn worker(effects: Channel<int>, held: Arc<int>) {
-    let cell = new Cell { value: 2 };
-    let guard = held.Clone();
+    const cell = new Cell { value: 2 };
+    const guard = held.Clone();
     AssertEq(guard.Get(), 233);
     set_then_fail(cell, effects);
     effects.Send(99);
@@ -52,10 +52,10 @@ fn worker(effects: Channel<int>, held: Arc<int>) {
 
 @Test
 fn failing_var_callee_releases_caller_owned_cleanup_without_continuing() {
-    let effects: Channel<int> = Channel.Create(2);
-    let held: Arc<int> = Arc.New(233);
-    let baseline = held.StrongCount();
-    let task = Task.LaunchFallible(worker, effects, held);
+    const effects: Channel<int> = Channel.Create(2);
+    const held: Arc<int> = Arc.New(233);
+    const baseline = held.StrongCount();
+    const task = Task.LaunchFallible(worker, effects, held);
     Assert(!task.Join());
     Assert(task.IsFailed());
     AssertEq(effects.Len(), 1);

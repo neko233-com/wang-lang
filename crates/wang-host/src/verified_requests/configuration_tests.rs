@@ -22,7 +22,7 @@ fn tick() -> int64 { return Time.NowMs(); }
 
 @WangSymbol(id = "damage")
 pub fn damage_before(bonus: int64, input: int64, on: bool) -> int64 {
-    let t = tick();
+    const t = tick();
     if (on) { return input + bonus + t; }
     return 1000 + input + bonus + t;
 }
@@ -32,7 +32,7 @@ fn tick() -> int64 { return Time.NowMs(); }
 
 @WangSymbol(id = "damage")
 pub fn damage_after(bonus: int64, input: int64, on: bool) -> int64 {
-    let t = tick();
+    const t = tick();
     if (on) { return 100 + input + bonus * 2 + t; }
     return 200 + input + bonus * 2 + t;
 }

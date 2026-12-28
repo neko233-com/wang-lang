@@ -24,7 +24,7 @@
 模块级自由函数名 MAY 作为表达式产生函数引用；其类型为 `fn(params) -> ret`。当前函数引用不可捕获局部变量，不可指向方法或 `extern fn` 以外的动态值。
 
 - 依据：`Type::Fn`、`Value::Fn`、`Res::FnRef`、`checker.rs` 的 `Ident` 分支、`interp.rs` 的 `Ident` 分支。
-- 约束：函数引用只用于把函数作为参数传递；`let f = is_even;` 可构造，但当前调用 `f(x)` 不是通用能力。
+- 约束：函数引用只用于把函数作为参数传递；`const f = is_even;` 可构造，但当前调用 `f(x)` 不是通用能力。
 - 约束：`wang func` 的参数仍走 `SendValue`，函数引用不是可拷贝协程参数。
 
 #### Scenario: 以自由函数名作为表达式

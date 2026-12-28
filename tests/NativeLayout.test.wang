@@ -8,7 +8,7 @@ fn increment_value(n: int) -> int {
 
 @Test
 fn query_named_callbacks() {
-    let xs: List<int> = List.New();
+    const xs: List<int> = List.New();
     Assert(xs.All(even_value));
     Assert(!xs.Any(even_value));
     xs.Push(1);
@@ -16,7 +16,7 @@ fn query_named_callbacks() {
     xs.Push(4);
     AssertEq(xs.Count(even_value), 2);
     AssertEq(xs.First(even_value), 2);
-    let ys = xs.Where(even_value).Map(increment_value);
+    const ys = xs.Where(even_value).Map(increment_value);
     AssertEq(ys.First(), 3);
     AssertEq(ys[1], 5);
     Assert(!xs.All(even_value));
@@ -25,7 +25,7 @@ fn query_named_callbacks() {
 
 @Test
 fn thread_identity_is_stable() {
-    let current = Thread.Id();
+    const current = Thread.Id();
     Assert(current > 0);
     AssertEq(Thread.Id(), current);
 }

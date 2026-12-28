@@ -27,15 +27,15 @@ fn managed_source_transfers_the_exact_observer_after_lexical_aliases_drop() {
     let checked = stock_file(r#"
         fn produce() {}
         fn relay(subject: Task, gate: Channel<int64>) {
-            let release = gate.Receive();
+            const release = gate.Receive();
             AssertEq(release, 17);
             Assert(subject.IsCompleted());
         }
         fn main() {
-            let gate: Channel<int64> = Channel.Create(1);
+            const gate: Channel<int64> = Channel.Create(1);
             {
-                let original: Task = Task.Launch(produce);
-                let alias: Task = original;
+                const original: Task = Task.Launch(produce);
+                const alias: Task = original;
                 Assert(alias.Join());
                 Task.Launch(relay, alias, gate);
             }
@@ -58,13 +58,13 @@ fn managed_source_transfers_the_exact_observer_after_lexical_aliases_drop() {
 fn managed_source_cancels_and_refuses_erased_authority() {
     let checked = stock_file(r#"
         fn produce(gate: Channel<int64>) {
-            let release = gate.Receive();
+            const release = gate.Receive();
             AssertEq(release, 17);
         }
         fn main() {
-            let gate: Channel<int64> = Channel.Create(1);
-            let original: Task = Task.Launch(produce, gate);
-            let alias: Task = original;
+            const gate: Channel<int64> = Channel.Create(1);
+            const original: Task = Task.Launch(produce, gate);
+            const alias: Task = original;
             Assert(alias.Cancel());
             AssertEq(original.Join(), false);
             Assert(alias.IsCancelled());
@@ -83,8 +83,8 @@ fn managed_source_cancels_and_refuses_erased_authority() {
     let erased = stock_file(r#"
         fn produce() {}
         fn main() {
-            let original: Task = Task.Launch(produce);
-            let erased: any = original;
+            const original: Task = Task.Launch(produce);
+            const erased: any = original;
         }
     "#);
     let mut rejected = None;

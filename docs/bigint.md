@@ -6,9 +6,9 @@
 import bigint;
 
 fn main() {
-    let n = bigint.pow("2", 128);
+    const n = bigint.pow("2", 128);
     Io.Println(n);
-    let parts = bigint.div_rem("-17", "5");
+    const parts = bigint.div_rem("-17", "5");
     Io.Println(parts.quotient);
     Io.Println(parts.remainder);
     Io.Println(bigint.modulo("-17", "5"));

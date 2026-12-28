@@ -74,7 +74,7 @@ fn refusing_an_effectful_or_dynamic_operand_never_runs_it() {
         "@Pure fn f(x:int64) -> int64 { return x + 1; } fn main() -> int64 { return f(Time.NowMs()); }",
         "@Pure fn f(x:int32) -> int32 { return x + 1; } var n:int32 = 1; fn main() -> int32 { return f(n); }",
         "fn f(x:int32) -> int32 { return x + 1; } fn main() -> int32 { return f(1); }",
-        "@Pure fn f(n:int32) -> int32 { let a = n; return a; } fn main() -> int32 { return f(1); }",
+        "@Pure fn f(n:int32) -> int32 { const a = n; return a; } fn main() -> int32 { return f(1); }",
         "@Pure fn f(x:float64) -> float64 { return x + 1.0; } fn main() -> float64 { return f(1.0); }",
         "@Pure fn f(x:int32) -> int32 { return x; } fn main() -> int32 { return f(1 as int32); }",
         "@Pure fn f(x:bool) -> bool { return x || !x; } fn main() -> bool { return f(true); }",

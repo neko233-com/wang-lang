@@ -115,12 +115,12 @@ fn one_worker_nested_join_and_channel_progress() {
     let source = r#"
         fn child(q: Channel<int64>) { q.Send(47); }
         fn parent(q: Channel<int64>) {
-            let job = Task.Launch(child, q);
+            const job = Task.Launch(child, q);
             Assert(job.Join());
         }
         fn main() {
-            let q: Channel<int64> = Channel.Create(1);
-            let t = Task.Launch(parent, q);
+            const q: Channel<int64> = Channel.Create(1);
+            const t = Task.Launch(parent, q);
             AssertEq(q.Receive(), 47);
             Assert(t.Join());
         }

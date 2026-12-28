@@ -2,7 +2,7 @@ import timer;
 
 @Test
 fn once_cancel_move_and_capacity() {
-    let s = timer.schedule(100, 2);
+    const s = timer.schedule(100, 2);
     AssertEq(s.wait_ms(), -1);
     AssertEq(s.next_due_ms(), -1);
     Assert(s.after("alice", 50));
@@ -16,7 +16,7 @@ fn once_cancel_move_and_capacity() {
     Assert(s.move_to("bob", 160));
     AssertEq(s.advance(149, 1).events.Len(), 0);
     AssertEq(s.wait_ms(), 1);
-    let batch = s.advance(150, 2);
+    const batch = s.advance(150, 2);
     Assert(batch.ok);
     Assert(!batch.more);
     AssertEq(batch.events.Len(), 1);
@@ -31,17 +31,17 @@ fn once_cancel_move_and_capacity() {
 
 @Test
 fn periodic_phase_coalescing_and_bounded_drain() {
-    let s = timer.schedule(0, 4);
+    const s = timer.schedule(0, 4);
     Assert(s.every("save", 5, 10));
     Assert(s.at("timeout", 5));
     Assert(s.at("report", 45));
-    let advance_only = s.advance(36, 0);
+    const advance_only = s.advance(36, 0);
     Assert(advance_only.ok && advance_only.more);
     AssertEq(advance_only.events.Len(), 0);
     AssertEq(s.wait_ms(), 0);
-    let first = s.advance(36, 1);
+    const first = s.advance(36, 1);
     Assert(first.more);
-    let event = first.events.Get(0);
+    const event = first.events.Get(0);
     AssertEq(event.key, "save");
     AssertEq(event.due_ms, 5);
     AssertEq(event.late_ms, 31);
@@ -49,11 +49,11 @@ fn periodic_phase_coalescing_and_bounded_drain() {
     AssertEq(event.next_ms, 45);
     event.key = "unrelated";
     event.next_ms = 99;
-    let second = s.advance(36, 1);
+    const second = s.advance(36, 1);
     Assert(!second.more);
     AssertEq(second.events.Get(0).key, "timeout");
     AssertEq(s.next_due_ms(), 45);
-    let third = s.advance(45, 10);
+    const third = s.advance(45, 10);
     AssertEq(third.events.Len(), 2);
     AssertEq(third.events.Get(0).key, "save");
     AssertEq(third.events.Get(0).skipped, 0);
@@ -63,7 +63,7 @@ fn periodic_phase_coalescing_and_bounded_drain() {
 
 @Test
 fn invalid_inputs_never_mutate_the_schedule() {
-    let s = timer.schedule(12, 2);
+    const s = timer.schedule(12, 2);
     Assert(!s.at(" ", 0));
     Assert(!s.after("bad", -1));
     Assert(!s.at("bad", -1));
@@ -73,7 +73,7 @@ fn invalid_inputs_never_mutate_the_schedule() {
     AssertEq(s.len(), 0);
     Assert(s.at("past", 3));
     Assert(!s.move_to("past", -1));
-    let bad = s.advance(11, 1);
+    const bad = s.advance(11, 1);
     Assert(!bad.ok);
     AssertEq(bad.code, "clock_reversed");
     AssertEq(bad.events.Len(), 0);
@@ -85,11 +85,11 @@ fn invalid_inputs_never_mutate_the_schedule() {
 
 @Test
 fn max_time_does_not_wrap_or_loop() {
-    let high: int64 = 9223372036854775807;
-    let s = timer.schedule(0, 2);
+    const high: int64 = 9223372036854775807;
+    const s = timer.schedule(0, 2);
     Assert(s.every("pulse", 0, 1));
     Assert(s.every("slow", 0, high));
-    let early = s.advance(high - 1, 10);
+    const early = s.advance(high - 1, 10);
     AssertEq(early.events.Len(), 2);
     AssertEq(early.events.Get(0).skipped, high - 1);
     AssertEq(early.events.Get(1).skipped, 0);
@@ -100,9 +100,9 @@ fn max_time_does_not_wrap_or_loop() {
     Assert(!s.every("bad", 1, 1));
     Assert(s.after("now", 0));
     AssertEq(s.advance(high, 1).events.Get(0).next_ms, -1);
-    let from_zero = timer.schedule(0, 1);
+    const from_zero = timer.schedule(0, 1);
     Assert(from_zero.every("ticks", 0, 1));
-    let final_event = from_zero.advance(high, 1).events.Get(0);
+    const final_event = from_zero.advance(high, 1).events.Get(0);
     AssertEq(final_event.skipped, high);
     AssertEq(final_event.next_ms, -1);
     Assert(!from_zero.has("ticks"));
@@ -110,7 +110,7 @@ fn max_time_does_not_wrap_or_loop() {
 
 @Test
 fn move_cancel_reuse_and_clear_preserve_clock() {
-    let s = timer.schedule(0, 1);
+    const s = timer.schedule(0, 1);
     Assert(s.every("heartbeat", 0, 7));
     Assert(s.move_to("heartbeat", 5));
     AssertEq(s.advance(12, 1).events.Get(0).next_ms, 19);
@@ -127,8 +127,8 @@ fn move_cancel_reuse_and_clear_preserve_clock() {
 
 @Test
 fn polling_keeps_heap_order_and_rechecks_after_dispatch() {
-    let s = timer.schedule(0, 3);
-    let high: int64 = 9223372036854775807;
+    const s = timer.schedule(0, 3);
+    const high: int64 = 9223372036854775807;
     Assert(!s.advance(0, 1).more);
     Assert(s.at("later", high));
     AssertEq(s.next_due_ms(), high);
@@ -142,19 +142,19 @@ fn polling_keeps_heap_order_and_rechecks_after_dispatch() {
     AssertEq(s.now_ms(), 0);
     AssertEq(s.len(), 3);
     Assert(s.advance(0, 0).more);
-    let first = s.advance(0, 1);
+    const first = s.advance(0, 1);
     Assert(first.more);
     AssertEq(first.events.Get(0).key, "first");
     AssertEq(s.next_due_ms(), 0);
     Assert(s.move_to("second", 7));
-    let idle = s.advance(6, 2);
+    const idle = s.advance(6, 2);
     Assert(!idle.more);
     AssertEq(idle.events.Len(), 0);
     AssertEq(s.wait_ms(), 1);
     Assert(s.cancel("second"));
     AssertEq(s.wait_ms(), high - 6);
     Assert(s.advance(high, 0).more);
-    let last = s.advance(high, 1);
+    const last = s.advance(high, 1);
     Assert(!last.more);
     AssertEq(last.events.Get(0).key, "later");
     AssertEq(s.next_due_ms(), -1);

@@ -33,12 +33,12 @@ fn int32_task_outcome_patterns_and_boundaries_are_checked() {
     let missing = r#"
         async fn compute() -> int32 { return 1; }
         async fn wait() {
-            let outcome = await compute();
-            let code = match (outcome) {
+            const outcome = await compute();
+            const code = match (outcome) {
                 TaskOutcome.Ready(_) => 1,
                 TaskOutcome.Cancelled() => 2,
             };
-            let _ = code;
+            const _ = code;
         }
         fn main() {}
     "#;
@@ -51,31 +51,31 @@ fn int32_task_outcome_patterns_and_boundaries_are_checked() {
 
     for (source, code, message) in [
         (
-            "async fn compute() -> int32 { return 1; } async fn wait() { let o = await compute(); let x = match (o) { TaskOutcome.Ready() => 1, TaskOutcome.Cancelled() => 2, TaskOutcome.Failed() => 3, }; } fn main() {}",
+            "async fn compute() -> int32 { return 1; } async fn wait() { const o = await compute(); const x = match (o) { TaskOutcome.Ready() => 1, TaskOutcome.Cancelled() => 2, TaskOutcome.Failed() => 3, }; } fn main() {}",
             Some("E_TASK_OUTCOME_PATTERN"), "requires one payload binding or _",
         ),
         (
-            "async fn compute() -> int32 { return 1; } async fn wait() { let o = await compute(); let x = match (o) { TaskOutcome.Ready(1) => 1, TaskOutcome.Cancelled() => 2, TaskOutcome.Failed() => 3, }; } fn main() {}",
+            "async fn compute() -> int32 { return 1; } async fn wait() { const o = await compute(); const x = match (o) { TaskOutcome.Ready(1) => 1, TaskOutcome.Cancelled() => 2, TaskOutcome.Failed() => 3, }; } fn main() {}",
             Some("E_TASK_OUTCOME_PATTERN"), "must be a binding name or _",
         ),
         (
-            "async fn compute() -> int32 { return 1; } async fn wait() { let o = await compute(); let x = match (o) { TaskOutcome.Ready(o) => o, TaskOutcome.Cancelled() => 2, TaskOutcome.Failed() => 3, }; } fn main() {}",
+            "async fn compute() -> int32 { return 1; } async fn wait() { const o = await compute(); const x = match (o) { TaskOutcome.Ready(o) => o, TaskOutcome.Cancelled() => 2, TaskOutcome.Failed() => 3, }; } fn main() {}",
             Some("E_TASK_OUTCOME_PATTERN"), "cannot shadow a visible local or parameter",
         ),
         (
-            "async fn compute() -> int32 { return 1; } async fn wait() { let o = await compute(); let x = match (o) { TaskOutcome.Ready(v, w) => v, TaskOutcome.Cancelled() => 2, TaskOutcome.Failed() => 3, }; } fn main() {}",
+            "async fn compute() -> int32 { return 1; } async fn wait() { const o = await compute(); const x = match (o) { TaskOutcome.Ready(v, w) => v, TaskOutcome.Cancelled() => 2, TaskOutcome.Failed() => 3, }; } fn main() {}",
             Some("E_TASK_OUTCOME_PATTERN"), "requires one payload binding or _",
         ),
         (
-            "async fn work() {} async fn wait() { let o = await work(); let x = match (o) { TaskOutcome.Ready(v) => 1, TaskOutcome.Cancelled() => 2, TaskOutcome.Failed() => 3, }; } fn main() {}",
+            "async fn work() {} async fn wait() { const o = await work(); const x = match (o) { TaskOutcome.Ready(v) => 1, TaskOutcome.Cancelled() => 2, TaskOutcome.Failed() => 3, }; } fn main() {}",
             Some("E_TASK_OUTCOME_PATTERN"), "unit TaskOutcome patterns take no payload argument",
         ),
         (
-            "async fn compute() -> int32 { return 1; } async fn wait() { let o = await compute(); let x = match (o) { TaskOutcome.Cancelled(v) => v, TaskOutcome.Ready(_) => 1, TaskOutcome.Failed() => 3, }; } fn main() {}",
+            "async fn compute() -> int32 { return 1; } async fn wait() { const o = await compute(); const x = match (o) { TaskOutcome.Cancelled(v) => v, TaskOutcome.Ready(_) => 1, TaskOutcome.Failed() => 3, }; } fn main() {}",
             Some("E_TASK_OUTCOME_PATTERN"), "TaskOutcome.Cancelled() takes no payload argument",
         ),
         (
-            "async fn compute() -> int32 { return 1; } async fn wait() { let x = TaskOutcome.Ready(1); let _ = x; } fn main() {}",
+            "async fn compute() -> int32 { return 1; } async fn wait() { const x = TaskOutcome.Ready(1); const _ = x; } fn main() {}",
             None, "unknown variable `TaskOutcome`",
         ),
     ] {
@@ -92,18 +92,18 @@ fn int32_task_outcome_patterns_and_boundaries_are_checked() {
         r#"
         async fn compute(n: int32) -> int32 { return n; }
         async fn wait(n: int32) {
-            let outcome = await compute(n);
-            let code = match (outcome) {
+            const outcome = await compute(n);
+            const code = match (outcome) {
                 TaskOutcome.Ready(_) => 1,
                 TaskOutcome.Cancelled() => 2,
                 TaskOutcome.Failed() => 3,
             };
-            let value = match (outcome) {
+            const value = match (outcome) {
                 TaskOutcome.Ready(result) => result,
                 TaskOutcome.Cancelled() => -1,
                 TaskOutcome.Failed() => -2,
             };
-            let _ = code + value;
+            const _ = code + value;
         }
         fn main() {}
         "#,

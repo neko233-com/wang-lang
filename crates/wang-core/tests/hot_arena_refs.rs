@@ -10,7 +10,7 @@ fn main() { Io.Println(slot.Get()); }
 
 const CHECK_MARKER: &str = r#"
 fn candidate_effect() -> int64 { Io.Println("must not execute"); return 1; }
-let marker: int64 = candidate_effect();
+const marker: int64 = candidate_effect();
 "#;
 
 fn checked(source: &str) -> Arc<CheckedProject> {
@@ -58,7 +58,7 @@ fn exact_live_slot_survives_failed_initializer_and_keeps_frame_identity() {
 
     let bad = checked(&format!(r#"
 fn reject_init() -> int64 {{ Panic("candidate failed"); return 0; }}
-let failed: int64 = reject_init();
+const failed: int64 = reject_init();
 {LIVE}
 "#));
     let errors = vm.load(bad, true).unwrap_err();

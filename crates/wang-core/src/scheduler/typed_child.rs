@@ -501,7 +501,7 @@ mod tests {
     const PLAIN: &str = r#"
         async fn child(n:int32) -> int32 { return n + 1; }
         async fn parent(n:int32) -> int32 {
-            let observed = await child(n);
+            const observed = await child(n);
             return match (observed) {
                 TaskOutcome.Ready(v) => v + 1,
                 TaskOutcome.Cancelled() => 0,
@@ -513,7 +513,7 @@ mod tests {
     const HARD: &str = r#"
         async fn child(n:int32) -> int32 { Assert(n == 8); return n + 1; }
         async fn parent(n:int32) -> int32 {
-            let observed = await child(n);
+            const observed = await child(n);
             return match (observed) {
                 TaskOutcome.Ready(v) => v + 1,
                 TaskOutcome.Cancelled() => 0,
@@ -563,7 +563,7 @@ mod tests {
         let b = SourcePlan::parse(PLAIN, "parent").unwrap();
         assert!(!a.sealed.rebind(&b.checked), "identical source is not an identical active generation");
         for invalid in [
-            PLAIN.replace("return match (observed)", "let twice = await child(n); return match (twice)"),
+            PLAIN.replace("return match (observed)", "const twice = await child(n); return match (twice)"),
             PLAIN.replace("v + 1", "n + 1"),
             PLAIN.replace("Cancelled() => 0", "Cancelled() => 1"),
             PLAIN.replace("Ready(v)", "Ready(_)"),

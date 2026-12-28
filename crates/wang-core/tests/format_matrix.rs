@@ -79,23 +79,23 @@ macro_rules! layouts {
 }
 
 layouts!(assignment, "var count: int = 5;");
-layouts!(negation, "let x = -7;");
-layouts!(scientific, "let x = 1.25e-3;");
-layouts!(boolean_chain, "let ok = (3 < 4) && !false;");
-layouts!(array, "let xs = [1, 2, 3];");
-layouts!(generic_list, "let xs: List<int> = List.New();");
+layouts!(negation, "const x = -7;");
+layouts!(scientific, "const x = 1.25e-3;");
+layouts!(boolean_chain, "const ok = (3 < 4) && !false;");
+layouts!(array, "const xs = [1, 2, 3];");
+layouts!(generic_list, "const xs: List<int> = List.New();");
 layouts!(nested_call, "Io.Println(Math.Imax(3, Math.Imin(4, 5)));");
 layouts!(range_loop, "for i in 0..3 { Io.Println(i); }");
 layouts!(inline_loop, "while (false) { break; }");
-layouts!(unicode_text, "let x = \"你好 🦀 한글\";");
-layouts!(interpolation, "let x = \"score={1 + 2}\";");
-layouts!(comment_like_url, "let x = \"https://host/path/*\";");
-layouts!(escaped_quote, "let x = \"\\\"/*\";");
-layouts!(escaped_backslash, "let x = \"trailing\\\\\";");
-layouts!(byte_literal, "let x: bytes = b\"} // { {\";");
-layouts!(raw_zero, "let x = r\"{ /* //\";");
-layouts!(raw_json, "let x = r#\"{\"a\":\"}\"}\"#;");
-layouts!(raw_hash, "let x = r###\"a\"##{ // b\"###;");
+layouts!(unicode_text, "const x = \"你好 🦀 한글\";");
+layouts!(interpolation, "const x = \"score={1 + 2}\";");
+layouts!(comment_like_url, "const x = \"https://host/path/*\";");
+layouts!(escaped_quote, "const x = \"\\\"/*\";");
+layouts!(escaped_backslash, "const x = \"trailing\\\\\";");
+layouts!(byte_literal, "const x: bytes = b\"} // { {\";");
+layouts!(raw_zero, "const x = r\"{ /* //\";");
+layouts!(raw_json, "const x = r#\"{\"a\":\"}\"}\"#;");
+layouts!(raw_hash, "const x = r###\"a\"##{ // b\"###;");
 layouts!(line_comment, "// } { { /* \"", true);
 layouts!(trailing_comment, "Io.Println(4); // } }", true);
 layouts!(block_comment, "/* } /* { */ } */ Io.Println(1);");
@@ -108,10 +108,10 @@ layouts!(
     nested_block,
     "/* /* inner */ {\n \t untouched  \n*/ Io.Println(2);"
 );
-layouts!(multiline_raw, "let x = r#\"a\n  \n\n\n\t {b}  \n end\"#;");
-layouts!(multiline_string, "let x = \"one\n   two  \nthree\";");
-layouts!(opening_raw_padding, "let x = r#\"before  \t\nend\"#;");
-layouts!(opening_string_padding, "let x = \"before\t \nend\";");
+layouts!(multiline_raw, "const x = r#\"a\n  \n\n\n\t {b}  \n end\"#;");
+layouts!(multiline_string, "const x = \"one\n   two  \nthree\";");
+layouts!(opening_raw_padding, "const x = r#\"before  \t\nend\"#;");
+layouts!(opening_string_padding, "const x = \"before\t \nend\";");
 
 #[test]
 fn code_after_multiline_close_updates_indent() {
@@ -127,7 +127,7 @@ fn closing_brace_after_raw_literal_does_not_indent_next_function() {
     golden(
         "case.wang",
         "fn a() {\nlet x = r#\"a\nb\"#; }\nfn b() {}\n",
-        "fn a() {\n    let x = r#\"a\nb\"#; }\nfn b() {}\n",
+        "fn a() {\n    const x = r#\"a\nb\"#; }\nfn b() {}\n",
     );
 }
 
@@ -161,13 +161,13 @@ macro_rules! reject {
     };
 }
 reject!(missing_name, "fn () {}");
-reject!(missing_value, "fn f() { let x = ; }");
+reject!(missing_value, "fn f() { const x = ; }");
 reject!(bad_argument, "fn f() { Io.Println(,); }");
 reject!(bad_return, "fn f() { return 1 + ; }");
-reject!(open_string, "fn f() { let x = \"oops; }");
-reject!(open_raw, "fn f() { let x = r##\"bad\"#; }");
+reject!(open_string, "fn f() { const x = \"oops; }");
+reject!(open_raw, "fn f() { const x = r##\"bad\"#; }");
 reject!(open_comment, "/* /* */");
-reject!(open_array, "fn f() { let x = [1, 2; }");
+reject!(open_array, "fn f() { const x = [1, 2; }");
 reject!(open_block, "fn f() {");
 reject!(bad_annotation, "@() fn f() {}");
 reject!(unnamed_class, "class { }");
@@ -175,25 +175,25 @@ reject!(missing_import, "import ;");
 reject!(missing_expr, "fn f() { if () {} }");
 reject!(missing_type, "fn f(x: ) {}");
 reject!(dangling_plus, "fn f() { 3 + }");
-reject!(invalid_byte, "fn f() { let x = b\"\\q\"; }");
+reject!(invalid_byte, "fn f() { const x = b\"\\q\"; }");
 
 // These are single lexer tokens, even when the embedded expression has
 // quotes of its own. Exercise every existing file, block and EOL layout.
 layouts!(
     interpolated_multiline_raw,
-    "let x = \"{r#\"甲  \n  乙\"#}\";"
+    "const x = \"{r#\"甲  \n  乙\"#}\";"
 );
 layouts!(
     interpolated_multiline_normal,
-    "let x = \"outer={\"inner={1 + 2}  \n  text\"}\";"
+    "const x = \"outer={\"inner={1 + 2}  \n  text\"}\";"
 );
 layouts!(
     raw_hash_and_comment_edges,
-    "let x = \"{/* {} */ r###\"a\"##\" //  \n\n\n\t/* { } */  \"###}\"; // \""
+    "const x = \"{/* {} */ r###\"a\"##\" //  \n\n\n\t/* { } */  \"###}\"; // \""
 );
 layouts!(
     byte_literal_with_delimiters,
-    "let x = b\"{ /*  \n  } // \\\"  \n   end\";"
+    "const x = b\"{ /*  \n  } // \\\"  \n   end\";"
 );
 
 #[test]
@@ -246,7 +246,7 @@ fn close_then_code_and_a_second_literal_keep_real_brace_depth() {
 fn script_prefix_and_multiline_comment_cannot_steal_literal_spans() {
     let prefix = "\u{feff}#!/usr/bin/env -S wang script -- r#\"{\r\n";
     let comment = "/* \"\r\n  /* { */ } \" */";
-    let statement = "let x = \"{r##\"   \r\n  \u{feff}中\"##}\";";
+    let statement = "const x = \"{r##\"   \r\n  \u{feff}中\"##}\";";
     golden(
         "case.script.wang",
         &format!("{prefix}  {comment}\r\n\t{statement}\r\n 42\r\n"),

@@ -5,14 +5,14 @@
 //   wang run examples/OwnershipArena.wang
 
 fn main() {
-    let frame = Arena.Begin();
-    let r0: arenaref<string> = frame.Alloc("tmp-a");
-    let r1: arenaref<string> = frame.Alloc("tmp-b");
+    const frame = Arena.Begin();
+    const r0: arenaref<string> = frame.Alloc("tmp-a");
+    const r1: arenaref<string> = frame.Alloc("tmp-b");
     Io.Println("len = {frame.Len()}, r0 = {r0.Get()}, r1 = {r1.Get()}");
 
     // Nested frames release in LIFO order.
     {
-        let inner = Arena.Begin();
+        const inner = Arena.Begin();
         inner.Alloc(1);
         Io.Println("inner len = {inner.Len()}");
         inner.End();

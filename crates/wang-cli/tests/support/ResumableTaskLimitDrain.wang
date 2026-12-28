@@ -3,8 +3,8 @@ fn blocked(gate: Channel<int>) {
 }
 
 async fn dropped_handle(target: Task, owner: Arc<int>, marker: int) {
-    let wait_outcome_0 = await target;
-    let ok = match (wait_outcome_0) {
+    const wait_outcome_0 = await target;
+    const ok = match (wait_outcome_0) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
@@ -15,23 +15,23 @@ async fn dropped_handle(target: Task, owner: Arc<int>, marker: int) {
 }
 
 fn main() {
-    let gate: Channel<int> = Channel.Create(1);
-    let frames: Channel<Task> = Channel.Create(256);
-    let owner = Arc.New(40);
-    let baseline = owner.StrongCount();
-    let target = Task.Launch(blocked, gate);
+    const gate: Channel<int> = Channel.Create(1);
+    const frames: Channel<Task> = Channel.Create(256);
+    const owner = Arc.New(40);
+    const baseline = owner.StrongCount();
+    const target = Task.Launch(blocked, gate);
     for i in 0..256 {
-        let frame = dropped_handle(target, owner, i);
+        const frame = dropped_handle(target, owner, i);
         Assert(!frame.IsDone());
         frames.Send(frame);
     }
-    let excess = dropped_handle(target, owner, 91);
+    const excess = dropped_handle(target, owner, 91);
     Assert(excess.IsFailed());
     Assert(!excess.Join());
     Assert(!excess.Cancel());
     AssertEq(owner.StrongCount(), baseline + 256);
     for i in 0..256 {
-        let frame = frames.Receive();
+        const frame = frames.Receive();
         Assert(frame.Cancel());
         Assert(frame.IsCancelled());
     }

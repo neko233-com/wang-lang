@@ -50,9 +50,9 @@ fn destinations(body: &Function, block: Block) -> Vec<Block> {
 fn native_source_label_clears_helper_location_on_numeric_failure() {
     let (body, imports) = lower(r#"
         @Test fn divide() {
-            let values:List<int64> = List.New();
+            const values:List<int64> = List.New();
             values.Push(0);
-            let x = values.Get(0);
+            const x = values.Get(0);
             Io.Println(ToString(10 / x));
         }
     "#);
@@ -84,7 +84,7 @@ fn rejected_float_window_has_no_control_flow_to_the_simd_store() {
     let (body, imports) = lower(
         r#"
         @Test fn bad() {
-            let data = Bytes.New(17);
+            const data = Bytes.New(17);
             Simd.StoreFloat32(data, 2, Simd.Float32x4(1.0, 2.0, 3.0, 4.0));
         }
     "#,
@@ -158,8 +158,8 @@ fn direct_strong_observers_use_the_same_owners_on_success_and_checked_exit() {
                 return a.Get() + b.Get() + n + c.Get();
             }}
             @Test fn caller() {{
-                let saved: Arc<int32> = Arc.New(7);
-                let total = {invocation};
+                const saved: Arc<int32> = Arc.New(7);
+                const total = {invocation};
             }}
             "#
         ));
@@ -255,8 +255,8 @@ fn reassigned_owners_release_the_live_slot_on_success_and_checked_failure() {
         let (body, imports) = lower(&format!(
             r#"
             @Test fn replace() {{
-                let first: Rc<int> = Rc.New(1);
-                let second: Rc<int> = Rc.New(2);
+                const first: Rc<int> = Rc.New(1);
+                const second: Rc<int> = Rc.New(2);
                 var current = {init};
                 current = {next};
                 Assert(false);
@@ -327,10 +327,10 @@ fn failed_case_releases_only_the_initialized_owner() {
     let (body, imports) = lower(
         r#"
         @Test fn bad() {
-            let value: int64 = 11;
-            let before: Arc<int64> = Arc.New(value);
+            const value: int64 = 11;
+            const before: Arc<int64> = Arc.New(value);
             Assert(false);
-            let after: Arc<int64> = Arc.New(value);
+            const after: Arc<int64> = Arc.New(value);
         }
     "#,
     );
@@ -381,7 +381,7 @@ fn owned_record_failure_releases_current_locals_only() {
         struct pair { n: uint32; link: Arc<int64>; }
         @Test fn bad() {
             var x = new pair { n: 1, link: Arc.New(4000000000) };
-            let saved = x;
+            const saved = x;
             x = new pair { n: 2, link: Arc.New(5000000000) };
             Assert(false);
         }
@@ -512,7 +512,7 @@ fn paired_owners_roll_back_only_acquired_members_before_the_old_destination() {
         fn stopHere() -> int64 { Assert(false); return 7000000000; }
         @Test fn interrupted() {
             var x = new pair { right: Arc.New(5000000000), left: Arc.New(4000000000) };
-            let saved = x;
+            const saved = x;
             x = new pair { right: Arc.New(stopHere()), left: Arc.New(6000000000) };
         }
         "#,
@@ -604,7 +604,7 @@ fn paired_owners_roll_back_only_acquired_members_before_the_old_destination() {
 fn discarded_and_interpolated_text_releases_fresh_native_values_once() {
     let (body, imports) = lower(r#"
         @Test fn dispose_text() {
-            let keeper = "borrowed";
+            const keeper = "borrowed";
             keeper;
             "discard";
             "left" + keeper;
@@ -645,8 +645,8 @@ fn materialized_text_cleanup_is_exact_on_recoverable_native_failure_and_fallthro
             return "right";
         }
         @Test fn release_text() {
-            let borrowed = "keeper";
-            let keeper_alias = borrowed;
+            const borrowed = "keeper";
+            const keeper_alias = borrowed;
             "prefix{rhs(true)}";
             "left" + rhs(true);
             "compare" == rhs(true);
@@ -701,8 +701,8 @@ fn string_queries_release_only_the_owned_receiver_on_checked_rhs_failure() {
                 return "right";
             }}
             @Test fn release_receiver() {{
-                let borrowed = "keeper";
-                let keeper_alias = borrowed;
+                const borrowed = "keeper";
+                const keeper_alias = borrowed;
                 "owned".{method}(rhs(true));
                 borrowed.{method}(rhs(true));
                 "direct".{method}("needle");
@@ -773,13 +773,13 @@ fn string_queries_release_only_the_owned_receiver_on_checked_rhs_failure() {
 fn optional_reference_identity_casts_keep_exact_native_ownership() {
     let (body, imports) = lower(r#"
         @Test fn release_option_casts() {
-            let owner: Rc<int64> = Rc.New(17);
-            let weak = owner.Downgrade();
-            let original = weak.Upgrade();
+            const owner: Rc<int64> = Rc.New(17);
+            const weak = owner.Downgrade();
+            const original = weak.Upgrade();
             original as Option<rc<int64>>;
             (weak.Upgrade() as Option<rc<int64>>) as Option<rc<int64>>;
-            let alias = original as Option<rc<int64>>;
-            let adopted = weak.Upgrade() as Option<rc<int64>>;
+            const alias = original as Option<rc<int64>>;
+            const adopted = weak.Upgrade() as Option<rc<int64>>;
         }
     "#);
     let operations = body.layout.blocks().flat_map(|block| body.layout.block_insts(block))
@@ -834,7 +834,7 @@ fn io_read_line_lowers_to_stdin_runtime_import() {
     let (_body, imports) = lower(
         r#"
         @Test fn read() {
-            let line = Io.ReadLine();
+            const line = Io.ReadLine();
             Io.Println(line);
         }
     "#,

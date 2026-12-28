@@ -79,7 +79,7 @@ fn cold() -> int {{
     Log.Info("cold");
     return 1;
 }}
-let configured = cold();
+const configured = cold();
 fn probe() -> int {{ Assert(Log.Level() == "INFO"); return counter; }}
 fn advance() -> int {{ counter += 1; return counter; }}
 fn incumbent_output() -> int {{ Log.Info("incumbent"); return counter; }}
@@ -94,7 +94,7 @@ fn stage() -> int {{
     Panic("candidate ran its effect");
     return 0;
 }}
-let startup = stage();
+const startup = stage();
 fn probe() -> int {{ return -1; }}
 "#
                 ));
@@ -106,7 +106,7 @@ fn stage() -> int {
     Log.Flush();
     return 8;
 }
-let startup = stage();
+const startup = stage();
 fn probe() -> int { return counter + startup; }
 fn committed_output() -> int {
     Log.Info("accepted-info");

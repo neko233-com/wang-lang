@@ -553,8 +553,8 @@ mod tests {
         // All are checked sources; none is executed or emitted.
         for source in [
             "fn f() { var x = Arc.New(4000000000); x = x; }",
-            "fn f() { let a = Rc.New(4000000000); var x = Rc.New(5000000000); x = a; }",
-            "fn f() { var x = Rc.New(4000000000); let y = x; x = Rc.New(5000000000); }",
+            "fn f() { const a = Rc.New(4000000000); var x = Rc.New(5000000000); x = a; }",
+            "fn f() { var x = Rc.New(4000000000); const y = x; x = Rc.New(5000000000); }",
             "fn f(a: Arc<int64>) { var x = Arc.New(4000000000); x = a.Clone(); }",
             "fn f() { var x = Arc.New(1); x = Arc.New(2); }",
             "fn make() -> Rc<int64> { return Rc.New(5000000000); }
@@ -571,19 +571,19 @@ mod tests {
     fn checked_while_owner_replacement_releases_each_live_lexical_slot() {
         let source = r#"
             fn rotate(limit: int64, mode: int64) -> Weak<int64> {
-                let seed = Rc.New(4000000000);
-                let watched = seed.Downgrade();
+                const seed = Rc.New(4000000000);
+                const watched = seed.Downgrade();
                 var current = Arc.New(5000000000);
-                let zero: int64 = 0;
-                let one: int64 = 1;
-                let two: int64 = 2;
+                const zero: int64 = 0;
+                const one: int64 = 1;
+                const two: int64 = 2;
                 var turn: int64 = zero;
                 while (turn < limit) {
-                    let replaced = current.Downgrade();
+                    const replaced = current.Downgrade();
                     current = Arc.New(current.Get() + one);
                     AssertEq(replaced.StrongCount(), 0);
                     var scratch = Rc.New(6000000000);
-                    let retired = scratch.Downgrade();
+                    const retired = scratch.Downgrade();
                     AssertEq(watched.StrongCount(), 1);
                     scratch = seed.Clone();
                     AssertEq(retired.StrongCount(), 0);
@@ -649,7 +649,7 @@ mod tests {
 
         let build = in_memory_build(r#"
             fn main() {
-                let peer = Arc.New(4000000000);
+                const peer = Arc.New(4000000000);
                 var live = Arc.New(5000000000);
                 live = peer.Clone();
             }

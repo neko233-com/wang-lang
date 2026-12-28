@@ -315,14 +315,14 @@ mod tests {
 
     const SOURCE: &str = r#"
         async fn report(event: Task) {
-            let ok = await event.Join();
+            const ok = await event.Join();
             if (ok) { Io.Println(42); } else { Panic("observer"); }
         }
         fn main() {
-            let interval: int32 = 23;
-            let target = Task.AfterMs(interval);
-            let waiter = Task.LaunchResumable(report, target);
-            let applied = target.Cancel();
+            const interval: int32 = 23;
+            const target = Task.AfterMs(interval);
+            const waiter = Task.LaunchResumable(report, target);
+            const applied = target.Cancel();
         }
     "#;
 
@@ -355,9 +355,9 @@ mod tests {
     #[test]
     fn fs_root_plan_admits_static_join_and_dropped_waiter_without_magic_values() {
         let source = SOURCE.replace("event.Join()", "Task.Join(event)")
-            .replace("report", "relay").replace("let waiter = ", "")
+            .replace("report", "relay").replace("const waiter = ", "")
             .replace("Task.AfterMs(interval)", "Task.AfterMs(0)");
-        let no_cancel = source.replace("let applied = target.Cancel();", "");
+        let no_cancel = source.replace("const applied = target.Cancel();", "");
         for (text, count) in [(source, 10), (no_cancel, 8)] {
             let build = in_memory_build(&text);
             let compiler = AotCompiler::new(&build, false, None, Vec::new(), false).unwrap();
@@ -370,10 +370,10 @@ mod tests {
         for source in [
             SOURCE.replace("target.Cancel()", "waiter.Cancel()"),
             SOURCE.replace("target.Cancel()", "Task.Cancel(target)"),
-            SOURCE.replace("let interval:", "let other = Task.AfterMs(1); let interval:"),
+            SOURCE.replace("const interval:", "const other = Task.AfterMs(1); const interval:"),
             SOURCE.replace("target.Cancel()", "target.IsDone()"),
-            SOURCE.replace("let ok = await event.Join();",
-                "let first = await event.Join(); let ok = await event.Join();"),
+            SOURCE.replace("const ok = await event.Join();",
+                "const first = await event.Join(); const ok = await event.Join();"),
         ] {
             let build = in_memory_build(&source);
             let compiler = AotCompiler::new(&build, false, None, Vec::new(), false).unwrap();

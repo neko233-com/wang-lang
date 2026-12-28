@@ -18,10 +18,10 @@ class LocalJoin {
 @Test
 fn typed_task_aliases_evaluate_receiver_once_and_keep_results() {
     reads = 0;
-    let task = Task.Launch(finish);
-    let first = counted(task).Join();
-    let alias = counted(task).Await();
-    let static_join = Task.Join(counted(task));
+    const task = Task.Launch(finish);
+    const first = counted(task).Join();
+    const alias = counted(task).Await();
+    const static_join = Task.Join(counted(task));
     Assert(first);
     Assert(alias);
     Assert(static_join);
@@ -30,10 +30,10 @@ fn typed_task_aliases_evaluate_receiver_once_and_keep_results() {
 
 @Test
 fn non_task_join_uses_ordinary_sync_calls() {
-    let parts = ["left", "right"];
-    let list_join = parts.Join("/");
+    const parts = ["left", "right"];
+    const list_join = parts.Join("/");
     AssertEq(list_join, "left/right");
-    let local = new LocalJoin { value: 27 };
-    let user_join = local.Join();
+    const local = new LocalJoin { value: 27 };
+    const user_join = local.Join();
     AssertEq(user_join, 27);
 }

@@ -32,9 +32,9 @@ pub fn version() -> int { return 1; }
 pub fn echo(value: string) -> string { return value; }
 pub fn current() -> int { return counter; }
 pub fn payload() -> List<List<int>> {
-    let inner: List<int> = List.New();
+    const inner: List<int> = List.New();
     inner.Push(117);
-    let outer: List<List<int>> = List.New();
+    const outer: List<List<int>> = List.New();
     outer.Push(inner);
     return outer;
 }
@@ -45,11 +45,11 @@ extern fn publish_host(value: int) -> int;
 hot var counter: int = 900;
 fn stage() -> int {
     counter += 200;
-    let sent = publish_host(counter);
+    const sent = publish_host(counter);
     Panic("candidate failed after a host callback");
     return sent;
 }
-let startup = stage();
+const startup = stage();
 pub fn version() -> int { return 3; }
 '@
         v2 = @'
@@ -59,9 +59,9 @@ pub fn version() -> int { return 2; }
 pub fn bump() -> int { counter = counter + 1; return counter; }
 pub fn publish() -> int { return publish_host(counter); }
 pub fn payload() -> List<List<int>> {
-    let inner: List<int> = List.New();
+    const inner: List<int> = List.New();
     inner.Push(229);
-    let outer: List<List<int>> = List.New();
+    const outer: List<List<int>> = List.New();
     outer.Push(inner);
     return outer;
 }

@@ -11,7 +11,7 @@
 | 需求 | 主题 | 状态 |
 |---|---|---|
 | R1-component-registry | `@component` 实体组件注册 | [planned] |
-| R2-system-scheduling | `@system(phase, order)` 分阶段调度 | [planned] |
+| R2-system-scheduling | `@System(phase, order)` 分阶段调度 | [planned] |
 | R3-replication | `@replicated(rate)` 复制属性 | [planned] |
 | R4-serde-hooks | 组件序列化/反序列化钩子 | [planned] |
 | R5-world-lifecycle | 世界/场景生命周期与实体管理 | [planned] |
@@ -34,14 +34,14 @@
 - 约束 3：`@component` 参数（如 `order`、`priority`）的键名与默认值规则尚未定稿。
 
 #### Scenario: R1-component-registry 场景（目标）
-- **Given** `@component(order = 10) class Enemy { hp: i32, }`，**When** 引擎启动扫描反射元数据并注册组件类型，**Then** 可按 `Enemy` 查询到组件定义；运行时可创建实体并挂载该组件实例。
+- **Given** `@Component(order = 10) class Enemy { hp: i32, }`，**When** 引擎启动扫描反射元数据并注册组件类型，**Then** 可按 `Enemy` 查询到组件定义；运行时可创建实体并挂载该组件实例。
 
-### Requirement: R2-system-scheduling — `@system(phase, order)` 分阶段调度 [planned]
+### Requirement: R2-system-scheduling — `@System(phase, order)` 分阶段调度 [planned]
 
-目标契约：标注 `@system(phase = "update", order = 1)` 的函数 SHALL 按阶段（如 `init` / `update` / `late_update` / `render`）分桶，桶内按 `order` 升序每帧调用；无 `order` 时取默认值。
+目标契约：标注 `@System(phase = "update", order = 1)` 的函数 SHALL 按阶段（如 `init` / `update` / `late_update` / `render`）分桶，桶内按 `order` 升序每帧调用；无 `order` 时取默认值。
 
 #### Scenario: R2-system-scheduling 场景（目标）
-- **Given** `@system(phase = "update", order = 1) fn move() { }` 与 `@system(phase = "update", order = 2) fn collide() { }`，**When** 目标调度器跑一帧 update 阶段，**Then** `move` 先于 `collide` 执行。
+- **Given** `@System(phase = "update", order = 1) fn move() { }` 与 `@System(phase = "update", order = 2) fn collide() { }`，**When** 目标调度器跑一帧 update 阶段，**Then** `move` 先于 `collide` 执行。
 
 **R2-system-scheduling 约束与验证依据**
 

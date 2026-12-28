@@ -1,6 +1,6 @@
 fn early_exit(close: bool) -> int64 {
-    let frame = Arena.Begin();
-    let value: arenaref<int64> = frame.Alloc(23);
+    const frame = Arena.Begin();
+    const value: arenaref<int64> = frame.Alloc(23);
     if (close) {
         frame.End();
         return 0;
@@ -12,11 +12,11 @@ fn early_exit(close: bool) -> int64 {
 fn was_reachable_only_for_live_frames() {
     AssertEq(early_exit(false), 23);
     AssertEq(early_exit(true), 0);
-    let frame = Arena.Begin();
-    let outer: arenaref<int64> = frame.Alloc(17);
+    const frame = Arena.Begin();
+    const outer: arenaref<int64> = frame.Alloc(17);
     {
-        let frame = Arena.Begin();
-        let inner: arenaref<int64> = frame.Alloc(5);
+        const frame = Arena.Begin();
+        const inner: arenaref<int64> = frame.Alloc(5);
         AssertEq(inner.Get(), 5);
         frame.End();
         frame.End();
@@ -31,8 +31,8 @@ fn was_reachable_only_for_live_frames() {
 fn same_allocation_site_has_a_fresh_frame_each_iteration() {
     var index: int64 = 0;
     while (index < 2) {
-        let frame = Arena.Begin();
-        let slot: arenaref<int64> = frame.Alloc(index);
+        const frame = Arena.Begin();
+        const slot: arenaref<int64> = frame.Alloc(index);
         AssertEq(slot.Get(), index);
         frame.End();
         index += 1;
@@ -41,17 +41,17 @@ fn same_allocation_site_has_a_fresh_frame_each_iteration() {
 
 @Test
 fn growing_inner_frame_does_not_release_outer_slots() {
-    let empty = Arena.Begin();
+    const empty = Arena.Begin();
     empty.End();
     AssertEq(empty.Len(), 0);
 
-    let outer = Arena.Begin();
-    let kept: arenaref<int64> = outer.Alloc(91);
-    let inner = Arena.Begin();
-    let first: arenaref<int64> = inner.Alloc(707);
+    const outer = Arena.Begin();
+    const kept: arenaref<int64> = outer.Alloc(91);
+    const inner = Arena.Begin();
+    const first: arenaref<int64> = inner.Alloc(707);
     var count: int64 = 1;
     while (count < 65) {
-        let latest: arenaref<int64> = inner.Alloc(count);
+        const latest: arenaref<int64> = inner.Alloc(count);
         AssertEq(latest.Get(), count);
         count += 1;
         AssertEq(inner.Len(), count);

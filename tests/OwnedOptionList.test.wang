@@ -10,27 +10,27 @@ fn round_trip(items: List<Option<string>>) -> List<Option<string>> {
 
 @Test
 fn owned_option_list_push_get_set_pop_and_clear() {
-    let items: List<Option<string>> = List.New();
+    const items: List<Option<string>> = List.New();
     items.Push(Option.Some("alpha"));
     items.Push(Option.None());
     items.Push(Option.Some(""));
     AssertEq(items.Len(), 3);
     AssertEq(first_text(items), "alpha");
     Assert(Option.IsNone(items.Get(1)));
-    let empty = items.Get(2);
+    const empty = items.Get(2);
     Assert(Option.IsSome(empty));
     AssertEq(Option.UnwrapOr(empty, "none"), "");
 
-    let saved = items.Get(0);
+    const saved = items.Get(0);
     items.Set(0, Option.Some("beta"));
     AssertEq(Option.UnwrapOr(saved, "x"), "alpha");
     AssertEq(Option.UnwrapOr(items.Get(0), "x"), "beta");
 
-    let popped = items.Pop();
+    const popped = items.Pop();
     AssertEq(Option.UnwrapOr(popped, "x"), "");
     AssertEq(items.Len(), 2);
 
-    let alias = round_trip(items);
+    const alias = round_trip(items);
     AssertEq(Option.UnwrapOr(alias.Get(0), "x"), "beta");
     items.Set(0, Option.Some("gamma"));
     AssertEq(Option.UnwrapOr(alias.Get(0), "x"), "gamma");
@@ -42,23 +42,23 @@ fn owned_option_list_push_get_set_pop_and_clear() {
 
 @Test
 fn owned_result_lists_preserve_tag_and_payload() {
-    let ok_list: List<Result<string, int32>> = List.New();
+    const ok_list: List<Result<string, int32>> = List.New();
     ok_list.Push(Result.Ok("ready"));
     ok_list.Push(Result.Error(7));
     AssertEq(Option.UnwrapOr(Result.ToOption(ok_list.Get(0)), "x"), "ready");
     Assert(Result.IsErr(ok_list.Get(1)));
     AssertEq(Result.ErrorOr(ok_list.Get(1), 0), 7);
-    let saved = ok_list.Get(0);
+    const saved = ok_list.Get(0);
     ok_list.Set(0, Result.Error(9));
     AssertEq(Option.UnwrapOr(Result.ToOption(saved), "x"), "ready");
 
-    let err_list: List<Result<int32, bytes>> = List.New();
+    const err_list: List<Result<int32, bytes>> = List.New();
     err_list.Push(Result.Ok(5));
     err_list.Push(Result.Error(b"bad"));
     AssertEq(Result.UnwrapOr(err_list.Get(0), 0), 5);
     AssertEq(Result.ErrorOr(err_list.Get(1), b"none").AsString(), "bad");
 
-    let bytes_list: List<Option<bytes>> = List.New();
+    const bytes_list: List<Option<bytes>> = List.New();
     bytes_list.Push(Option.Some(b""));
     bytes_list.Push(Option.None());
     bytes_list.Push(Option.Some(b"data"));
@@ -69,7 +69,7 @@ fn owned_result_lists_preserve_tag_and_payload() {
 
 @Test
 fn owned_list_structural_membership_operations() {
-    let items: List<Option<string>> = List.New();
+    const items: List<Option<string>> = List.New();
     items.Push(Option.Some("alpha"));
     items.Push(Option.None());
     items.Push(Option.Some("alpha"));
@@ -84,7 +84,7 @@ fn owned_list_structural_membership_operations() {
     AssertEq(items.CountOf(Option.Some("alpha")), 2);
     AssertEq(items.CountOf(Option.None()), 1);
     AssertEq(items.CountOf(Option.Some("beta")), 0);
-    let saved = items.Get(0);
+    const saved = items.Get(0);
     Assert(items.RemoveValue(Option.None()));
     Assert(!items.RemoveValue(Option.None()));
     AssertEq(items.Len(), 3);
@@ -94,7 +94,7 @@ fn owned_list_structural_membership_operations() {
     AssertEq(items.CountOf(Option.Some("alpha")), 1);
     AssertEq(items.Len(), 2);
 
-    let results: List<Result<string, int32>> = List.New();
+    const results: List<Result<string, int32>> = List.New();
     results.Push(Result.Ok("ready"));
     results.Push(Result.Error(7));
     results.Push(Result.Ok("ready"));
@@ -116,12 +116,12 @@ var global_items: List<Option<string>> = List.New();
 
 @Test
 fn owned_list_mutation_operations_preserve_slots() {
-    let items: List<Option<string>> = List.New();
+    const items: List<Option<string>> = List.New();
     items.Push(Option.Some("a"));
     items.Insert(0, Option.Some("b"));
     AssertEq(Option.UnwrapOr(items.Get(0), "x"), "b");
     AssertEq(Option.UnwrapOr(items.Get(1), "x"), "a");
-    let kept = items.Get(1);
+    const kept = items.Get(1);
 
     items.AddRange(items);
     AssertEq(items.Len(), 4);
@@ -136,21 +136,21 @@ fn owned_list_mutation_operations_preserve_slots() {
     AssertEq(items.Len(), 2);
     AssertEq(Option.UnwrapOr(items.Get(1), "x"), "z");
 
-    let removed = items.RemoveAt(0);
+    const removed = items.RemoveAt(0);
     AssertEq(Option.UnwrapOr(removed, "x"), "z");
     AssertEq(items.Len(), 1);
-    let last = items.Pop();
+    const last = items.Pop();
     AssertEq(Option.UnwrapOr(last, "x"), "z");
     AssertEq(items.Len(), 0);
 
-    let source: List<Option<string>> = List.New();
+    const source: List<Option<string>> = List.New();
     source.Push(Option.Some("q"));
     items.AddRange(source);
     AssertEq(Option.UnwrapOr(items.Get(0), "x"), "q");
     items.Clear();
     AssertEq(Option.UnwrapOr(source.Get(0), "x"), "q");
 
-    let indexed: List<Option<string>> = List.New();
+    const indexed: List<Option<string>> = List.New();
     indexed.Push(Option.Some("old"));
     indexed[0] = Option.Some("new");
     AssertEq(Option.UnwrapOr(indexed[0], "x"), "new");
@@ -159,7 +159,7 @@ fn owned_list_mutation_operations_preserve_slots() {
 @Test
 fn owned_list_class_field_and_global_share_references() {
     global_items.Push(Option.Some("global"));
-    let bag = new Bag { items: global_items };
+    const bag = new Bag { items: global_items };
     AssertEq(Option.UnwrapOr(bag.items.Get(0), "x"), "global");
     bag.items.Set(0, Option.Some("changed"));
     AssertEq(Option.UnwrapOr(global_items.Get(0), "x"), "changed");

@@ -4,8 +4,8 @@ import fs;
 import io as iof;
 
 fn main() {
-    let dir = fs.temp_dir("bench-io");
-    let path = fs.join(dir, "throughput.bin");
+    const dir = fs.temp_dir("bench-io");
+    const path = fs.join(dir, "throughput.bin");
 
     var block: string = "";
     var inner: int64 = 0;
@@ -15,7 +15,7 @@ fn main() {
     }
 
     // Write 8 MB = 128 x 64 KB.
-    let w = iof.open(path, "w");
+    const w = iof.open(path, "w");
     var t0 = Time.NowMs();
     var chunk: int64 = 0;
     while (chunk < 128) {
@@ -23,10 +23,10 @@ fn main() {
         chunk += 1;
     }
     iof.close(w);
-    let write_ms = Time.NowMs() - t0;
+    const write_ms = Time.NowMs() - t0;
 
     // Read back 8 MB.
-    let r = iof.open(path, "r");
+    const r = iof.open(path, "r");
     var total: int64 = 0;
     t0 = Time.NowMs();
     var data: string = r.read(65536);
@@ -35,10 +35,10 @@ fn main() {
         data = r.read(65536);
     }
     r.close();
-    let read_ms = Time.NowMs() - t0;
+    const read_ms = Time.NowMs() - t0;
 
-    let mb = 8.0;
-    let write_mb_s = mb / (write_ms as float64 / 1000.0);
-    let read_mb_s = mb / (read_ms as float64 / 1000.0);
+    const mb = 8.0;
+    const write_mb_s = mb / (write_ms as float64 / 1000.0);
+    const read_mb_s = mb / (read_ms as float64 / 1000.0);
     Io.Println("io-throughput bytes={total} write_ms={write_ms} read_ms={read_ms} write_mb_s={write_mb_s} read_mb_s={read_mb_s}");
 }

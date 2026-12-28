@@ -9,12 +9,12 @@ fn inner(value: int32) -> Result<int32, int16> {
 }
 
 fn middle(input: Result<int32, int16>) -> Result<int32, int16> {
-    let passed = Result.Try(input);
+    const passed = Result.Try(input);
     return Result.Ok(passed + 1);
 }
 
 fn outer(input: Result<int32, int16>) -> Result<int32, int16> {
-    let passed = Result.Try(middle(input));
+    const passed = Result.Try(middle(input));
     return Result.Ok(passed);
 }
 
@@ -40,10 +40,10 @@ fn chained(ok: bool, value: int32, code: int16) -> Result<int32, int16> {
 }
 
 fn cleanup_balance(shared: Arc<int32>, value: int32) -> Result<int32, int16> {
-    let outer_clone = shared.Clone();
+    const outer_clone = shared.Clone();
     {
-        let inner_clone = shared.Clone();
-        let passed = Result.Try(inner(value));
+        const inner_clone = shared.Clone();
+        const passed = Result.Try(inner(value));
         return Result.Ok(passed + inner_clone.Get() + outer_clone.Get());
     }
     return Result.Error(-7);
@@ -84,12 +84,12 @@ fn try_propagates_error_across_nested_calls_and_repays_payload() {
 
 @Test
 fn early_return_releases_local_clones_on_both_arms() {
-    let shared: Arc<int32> = Arc.New(40);
-    let before = shared.StrongCount();
-    let good = cleanup_balance(shared, 2);
+    const shared: Arc<int32> = Arc.New(40);
+    const before = shared.StrongCount();
+    const good = cleanup_balance(shared, 2);
     AssertEq(read_int(good), 84);
     AssertEq(shared.StrongCount(), before);
-    let bad = cleanup_balance(shared, -3);
+    const bad = cleanup_balance(shared, -3);
     AssertEq(read_int(bad), -7);
     AssertEq(shared.StrongCount(), before);
     AssertEq(shared.Get(), 40);

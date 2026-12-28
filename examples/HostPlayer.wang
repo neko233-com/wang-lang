@@ -1,7 +1,7 @@
 // The game host calls these functions directly from the emitted translation unit.
-@schema("player", "v1", value = "session")
+@Schema("player", "v1", value = "session")
 class Session {
-    @wire("speed_index")
+    @Wire("speed_index")
     speed: int64;
     title: string;
 }
@@ -9,7 +9,7 @@ class Session {
 var base: int64 = 10;
 
 pub fn player_geometry() -> List<float64> {
-    let result: List<float64> = List.New();
+    const result: List<float64> = List.New();
     result.Push(1.25);
     result.Push(-0.5);
     return result;

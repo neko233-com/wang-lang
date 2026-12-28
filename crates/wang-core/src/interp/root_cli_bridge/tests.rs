@@ -27,14 +27,14 @@ fn authored_deadline_source_with_suffix(
     let mut source = std::fs::File::create_new(&path).unwrap();
     write!(source, r#"
         async fn echo(n: int32) -> int32 {{
-            let deadline: Task = Task.AfterMs(n);
-            let ready: bool = await deadline.Join();
+            const deadline: Task = Task.AfterMs(n);
+            const ready: bool = await deadline.Join();
             Assert(ready);
             return n;
         }}
         fn main(){ret} {{
-            let pending: Task<int32> = Task.Launch(echo, {n});
-            let result: int32 = await pending;
+            const pending: Task<int32> = Task.Launch(echo, {n});
+            const result: int32 = await pending;
             {suffix}
         }}
     "#).unwrap();
@@ -190,8 +190,8 @@ fn authored_typed_deadline_retains_original_owners_and_never_promotes_timed_clos
 const ERROR: &str = r#"
 fn stop() { Assert(false); }
 fn main() {
-    let delay: int32 = 5000;
-    let timer = Task.AfterMs(delay);
+    const delay: int32 = 5000;
+    const timer = Task.AfterMs(delay);
     Assert(!timer.IsDone());
     stop();
 }
@@ -199,8 +199,8 @@ fn main() {
 
 const HEALTHY: &str = r#"
 fn main(args: [string]) -> int32 {
-    let immediately: int32 = 0;
-    let done = Task.AfterMs(immediately);
+    const immediately: int32 = 0;
+    const done = Task.AfterMs(immediately);
     Assert(done.Join());
     Task.AfterMs(immediately);
     if (args[0] == "zero") { return 0; }
@@ -213,10 +213,10 @@ const FALLBACK: &str = r#"
 var loads: int64 = 0;
 fn start() -> Task {
     loads += 1;
-    let immediately: int32 = 0;
+    const immediately: int32 = 0;
     return Task.AfterMs(immediately);
 }
-let early: Task = start();
+const early: Task = start();
 fn main(args: [string]) -> int32 {
     Assert(early.Join());
     AssertEq(loads, 1);
@@ -327,7 +327,7 @@ fn fresh_success_and_pre_authority_fallback_keep_old_load_and_exit_semantics() {
             Io.Println("must not run");
             return 0;
         }
-        let init = initialize();
+        const init = initialize();
     "#);
     let Err(FreshCliFailure::Load(diagnostics)) =
         Vm::run_fresh_cli(library, Some(&BTreeSet::new()), vec![])
@@ -417,8 +417,8 @@ fn fresh_main_ordinary_join_carries_one_bool_into_two_suffix_instructions() {
     use crate::scheduler::ordinary_ownership::JoinAdmission;
 
     let source_text = JOIN_WITNESS
-        .replace("fn join_and_report(task: Task, output: Channel<bool>) {\n    let joined = task.Join();\n    output.Send(joined);\n}",
-            "fn join_and_report(task: Task, output: Channel<bool>, seed: bool) {\n    let saved = seed;\n    let joined = task.Join();\n    let merged = saved == joined;\n    output.Send(merged);\n}")
+        .replace("fn join_and_report(task: Task, output: Channel<bool>) {\n    const joined = task.Join();\n    output.Send(joined);\n}",
+            "fn join_and_report(task: Task, output: Channel<bool>, seed: bool) {\n    const saved = seed;\n    const joined = task.Join();\n    const merged = saved == joined;\n    output.Send(merged);\n}")
         .replace("Task.Launch(join_and_report, target, report)", "Task.Launch(join_and_report, target, report, false)")
         .replace("Assert(report.Receive());", "Assert(!report.Receive());");
     let live = source(&source_text);
@@ -428,7 +428,7 @@ fn fresh_main_ordinary_join_carries_one_bool_into_two_suffix_instructions() {
     // The target completed true; the retained false changes the sent Bool.
     assert_join_witness(live, Some(&allowed), crate::builtins::TaskOutcome::Completed);
 
-    let mutable = source(&source_text.replace("let saved = seed;", "var saved: bool = seed;"));
+    let mutable = source(&source_text.replace("const saved = seed;", "var saved: bool = seed;"));
     assert!(Eligibility::prove(&mutable).is_ok(), "still a valid ordinary fresh program");
     let main = &mutable.functions[&mutable.main_key().unwrap()];
     let launch = executable_body(&mutable, main).unwrap().unwrap().executable_prefix().iter()
@@ -469,10 +469,10 @@ fn launch_observer(task: Task, output: Channel<bool>) -> Task {
 fn main() {"#)
         .replace("Task.Launch(join_and_report, target, report)", "launch_observer(target, report)");
     let already_done = JOIN_WITNESS
-        .replace("    let observer = Task.Launch(join_and_report, target, report);\n", "")
+        .replace("    const observer = Task.Launch(join_and_report, target, report);\n", "")
         .replace("    AssertEq(marker.Receive(), 17);", r#"    AssertEq(marker.Receive(), 17);
     Assert(target.Join());
-    let observer = Task.Launch(join_and_report, target, report);"#);
+    const observer = Task.Launch(join_and_report, target, report);"#);
     for fixture in [via_helper, already_done] {
         let live = source(&fixture);
         let allowed = policy(&live);
@@ -674,8 +674,8 @@ fn timerless_stock_error_uses_the_original_worker_bound() {
         fn worker(ready: Channel<bool>) { ready.Send(true); }
         fn stop() { Assert(false); }
         fn main() {
-            let ready: Channel<bool> = Channel.Create(1);
-            let task: Task = Task.Launch(worker, ready);
+            const ready: Channel<bool> = Channel.Create(1);
+            const task: Task = Task.Launch(worker, ready);
             Assert(ready.Receive());
             Assert(task.Join());
             stop();
@@ -744,7 +744,7 @@ fn ordinary_error_retains_and_reaps_the_original_timer_and_worker_pool() {
     let project = source(r#"
         fn stop() { Assert(false); }
         fn main() {
-            let waiting: Task = Task.AfterMs(60000);
+            const waiting: Task = Task.AfterMs(60000);
             stop();
         }
     "#);
@@ -1151,8 +1151,8 @@ fn read_capture(capture: Arc<int64>, expected: int64) {
 }
 fn main() -> int32 {
     var original: Arc<int64> = Arc.New(42);
-    let stored = Task.Launch(read_capture, original, 42);
-    let temporary = Task.Launch(read_capture, Arc.New(43), 43);
+    const stored = Task.Launch(read_capture, original, 42);
+    const temporary = Task.Launch(read_capture, Arc.New(43), 43);
     Assert(stored.Join());
     Assert(temporary.Join());
     Assert(stored.IsCompleted());
@@ -1318,12 +1318,12 @@ fn owned_task_arc_offer_has_one_transport_owner_and_releases_on_return() {
     let control = source(r#"
         fn read(capture: Arc<int64>) { Io.Println(capture.Get()); }
         fn main() {
-            let stable: Arc<int64> = Arc.New(42);
+            const stable: Arc<int64> = Arc.New(42);
             var mutable: Arc<int64> = Arc.New(42);
-            let move_arc = Task.Launch(read, stable);
-            let keep_mutable = Task.Launch(read, mutable);
-            let keep_constructor = Task.Launch(read, Arc.New(42));
-            let keep_scoped = Task.LaunchScoped(read, stable);
+            const move_arc = Task.Launch(read, stable);
+            const keep_mutable = Task.Launch(read, mutable);
+            const keep_constructor = Task.Launch(read, Arc.New(42));
+            const keep_scoped = Task.LaunchScoped(read, stable);
         }
     "#);
     let main = control.functions.get(&control.main_key().unwrap()).unwrap();
@@ -1399,9 +1399,9 @@ fn checked_task_two_distinct_arcs_keep_one_offer_each_and_aliases_fall_back() {
             AssertEq(second.Get(), 42);
         }
         fn main() -> int32 {
-            let left: Arc<int64> = Arc.New(42);
-            let right = left;
-            let task = Task.Launch(read_pair, left, right);
+            const left: Arc<int64> = Arc.New(42);
+            const right = left;
+            const task = Task.Launch(read_pair, left, right);
             Assert(task.Join());
             Assert(task.IsCompleted());
             AssertEq(left.Get(), 42);

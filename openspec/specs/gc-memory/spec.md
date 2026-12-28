@@ -32,8 +32,8 @@ MUST 按 `value.rs` 的枚举表示实现赋值与传参：`Str` 为 `Rc<str>`�
 - 约束 3：`Obj`（class 实例）字段存于 `Rc<RefCell<Obj>>` 的 `fields: Vec<(String, Value)>`，实例别名共享同一字段表。
 
 #### Scenario: R1-value-sharing 场景
-- **Given** `let a = List.New(); a.push(1); let b = a; b.push(2);`，**When** 读取 `a.len()`，**Then** 为 2（`a` 与 `b` 共享同一列表）。
-- **Given** 两个字符串 `let x = "abc"; let y = x;`，**When** 修改场景出现，**Then** 字符串不可变，不存在写穿别名的路径。
+- **Given** `const a = List.New(); a.push(1); const b = a; b.push(2);`，**When** 读取 `a.len()`，**Then** 为 2（`a` 与 `b` 共享同一列表）。
+- **Given** 两个字符串 `const x = "abc"; const y = x;`，**When** 修改场景出现，**Then** 字符串不可变，不存在写穿别名的路径。
 
 ### Requirement: R2-refcount — 引用计数即时回收 [implemented]
 
@@ -54,7 +54,7 @@ MUST 按 `value.rs` 的枚举表示实现赋值与传参：`Str` 为 `Rc<str>`�
 
 #### Scenario: R3-cycle-collect 场景（新口径）
 - **Given** 两个列表 `a`、`b` 互 push 对方并丢弃，**When** 作用域退出，**Then** 无收集器回收该环；其 `Rc` 计数保持 ≥ 1，槽位存活至进程结束（leak by design）。
-- **Given** `let keep = List.New(); keep.push(7);` 仍被局部变量持有，**When** 作用域内读取，**Then** 列表内容不变；离开作用域后由引用计数即时释放。
+- **Given** `const keep = List.New(); keep.push(7);` 仍被局部变量持有，**When** 作用域内读取，**Then** 列表内容不变；离开作用域后由引用计数即时释放。
 - **Given** `class Node { children: List<Node> }`，`a.children.push(a)` 形成自环，**When** 作用域退出，**Then** 该自环不被清空；新示例 `examples/MemoryModel.wang` 只打印可达对象字段数与无环容器长度，不再打印收集槽位数。
 
 **R3-cycle-collect 约束与验证依据**

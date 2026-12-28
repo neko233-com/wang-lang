@@ -1398,7 +1398,7 @@ mod tests {
             }
 
             fn returns_with_a_local_owner(n: int) -> int {
-                let held: Arc<int> = Arc.New(n);
+                const held: Arc<int> = Arc.New(n);
                 for i in 0..n { if (i == 2) { return held.Get(); } }
                 return 0;
             }
@@ -1589,9 +1589,9 @@ mod tests {
             fn main() {
                 Io.Println(collect(2, 5, 2));
                 Io.Println(collect(4, 2, 0));
-                let min: int64 = -9223372036854775807 - 1;
-                let next = min + 1;
-                let neg: int64 = -1;
+                const min: int64 = -9223372036854775807 - 1;
+                const next = min + 1;
+                const neg: int64 = -1;
                 Io.Println(collect(min, next, neg));
             }
         "#;
@@ -1662,8 +1662,8 @@ mod tests {
                 return score;
             }
             fn fold_while(count: int32, seed: int32, step: int32) -> int32 {
-                let zero: int32 = 0;
-                let one: int32 = 1;
+                const zero: int32 = 0;
+                const one: int32 = 1;
                 var remaining: int32 = count;
                 var score: int32 = seed;
                 while (remaining > zero) {
@@ -1681,8 +1681,8 @@ mod tests {
             fn main() {
                 Io.Println(fold_range(0, 2, 2147483646, 1));
                 Io.Println(fold_range(2, 0, 7, 1));
-                let seed: int32 = -2147483647;
-                let step: int32 = -1;
+                const seed: int32 = -2147483647;
+                const step: int32 = -1;
                 Io.Println(fold_while(2, seed, step));
                 Io.Println(fold_while(0, 6, step));
                 Io.Println(declined(1, 9));

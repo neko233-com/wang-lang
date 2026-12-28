@@ -117,7 +117,7 @@ fn interpolation_ranges_ignore_inner_comments_raw_strings_and_nested_string_text
             StrPart::Expr(expr.into(), Span::new(prefix.len(), prefix.len() + expr.len())),
             StrPart::Text("後".into()),
         ]));
-        let program = format!("fn main() {{ let value = {source}; }}");
+        let program = format!("fn main() {{ const value = {source}; }}");
         // The BOM belongs at the file boundary, not in front of an inner token.
         let program = format!("\u{feff}{}", program.replace('\u{feff}', ""));
         build_sources("probe.wang", &[("probe.wang".into(), program)]).unwrap();
@@ -139,7 +139,7 @@ fn interpolation_range_cannot_close_a_comment_beyond_its_input_window() {
 
 #[test]
 fn malformed_inner_unicode_escape_does_not_hide_the_interpolation_boundary() {
-    let prefix = "fn main() { let value = \"前{ \"内";
+    let prefix = "fn main() { const value = \"前{ \"内";
     let source = format!(r#"{prefix}\u{{41Z" }}尾"; }}"#);
     let errors = build_sources("probe.wang", &[("probe.wang".into(), source.clone())])
         .expect_err("a malformed Unicode escape must be rejected");
@@ -156,7 +156,7 @@ fn malformed_numeric_prefixes_preserve_the_actual_adjacent_literal_token_boundar
         ("0b1_", r#"r"{"#),
         ("0.1e+2_", r#"b"{"#),
     ] {
-        let prefix = "fn main() { let value = \"前{";
+        let prefix = "fn main() { const value = \"前{";
         let expr = format!("{number}{literal}\"");
         let source = format!("{prefix}{expr}}}尾\"; }}");
         let errors = build_sources("probe.wang", &[("probe.wang".into(), source.clone())])

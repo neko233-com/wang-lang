@@ -13,9 +13,9 @@ fn mark(trace: List<int>, digit: int32, value: int32) -> int32 {
 
 @Test
 fn binary_evaluates_left_then_right() {
-    let trace: List<int> = List.New();
-    let left = mark(trace, 1, 3);
-    let right = mark(trace, 2, 4);
+    const trace: List<int> = List.New();
+    const left = mark(trace, 1, 3);
+    const right = mark(trace, 2, 4);
     AssertEq(left + right, 7);
     AssertEq(trace.Get(0), 1);
     AssertEq(trace.Get(1), 2);
@@ -23,8 +23,8 @@ fn binary_evaluates_left_then_right() {
 
 @Test
 fn call_arguments_evaluate_left_to_right() {
-    let trace: List<int> = List.New();
-    let packed = mark(trace, 1, mark(trace, 2, mark(trace, 3, 0)));
+    const trace: List<int> = List.New();
+    const packed = mark(trace, 1, mark(trace, 2, mark(trace, 3, 0)));
     AssertEq(packed, 0);
     AssertEq(trace.Get(0), 3);
     AssertEq(trace.Get(1), 2);
@@ -33,9 +33,9 @@ fn call_arguments_evaluate_left_to_right() {
 
 @Test
 fn short_circuit_skips_the_second_operand() {
-    let trace: List<int> = List.New();
-    let and = false && mark(trace, 3, 1) == 1;
-    let or = true || mark(trace, 4, 1) == 1;
+    const trace: List<int> = List.New();
+    const and = false && mark(trace, 3, 1) == 1;
+    const or = true || mark(trace, 4, 1) == 1;
     Assert(!and);
     Assert(or);
     AssertEq(trace.Len(), 0);
@@ -49,7 +49,7 @@ fn inner(v: int32) -> Result<int32, int16> {
 }
 
 fn middle(v: int32) -> Result<int32, int16> {
-    let passed = Result.Try(inner(v));
+    const passed = Result.Try(inner(v));
     return Result.Ok(passed + 1);
 }
 
@@ -67,10 +67,10 @@ fn err_edge_propagates_without_running_the_rest() {
 }
 
 fn guarded(shared: Arc<int32>, v: int32) -> Result<int32, int16> {
-    let outer = shared.Clone();
+    const outer = shared.Clone();
     {
-        let local = shared.Clone();
-        let passed = Result.Try(inner(v));
+        const local = shared.Clone();
+        const passed = Result.Try(inner(v));
         return Result.Ok(passed + local.Get() + outer.Get());
     }
     return Result.Error(-7);
@@ -78,12 +78,12 @@ fn guarded(shared: Arc<int32>, v: int32) -> Result<int32, int16> {
 
 @Test
 fn clones_balance_on_both_result_edges() {
-    let shared: Arc<int32> = Arc.New(40);
-    let before = shared.StrongCount();
-    let good = guarded(shared, 2);
+    const shared: Arc<int32> = Arc.New(40);
+    const before = shared.StrongCount();
+    const good = guarded(shared, 2);
     AssertEq(read_int(good), 84);
     AssertEq(shared.StrongCount(), before);
-    let bad = guarded(shared, -3);
+    const bad = guarded(shared, -3);
     AssertEq(read_int(bad), -7);
     AssertEq(shared.StrongCount(), before);
 }

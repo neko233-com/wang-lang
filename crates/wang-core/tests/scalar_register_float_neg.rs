@@ -17,9 +17,9 @@ fn neg_outside() -> float64 { return -1e-10; }
 fn neg_var(x: float64) -> float64 { return -x; }
 fn neg_f32(x: float32) -> float32 { return -x; }
 fn pit(px: float64, py: float64, ax: float64, ay: float64, bx: float64, by: float64, cx: float64, cy: float64) -> bool {
-    let d1 = (bx - ax) * (py - ay) - (by - ay) * (px - ax);
-    let d2 = (cx - bx) * (py - by) - (cy - by) * (px - bx);
-    let d3 = (ax - cx) * (py - cy) - (ay - cy) * (px - cx);
+    const d1 = (bx - ax) * (py - ay) - (by - ay) * (px - ax);
+    const d2 = (cx - bx) * (py - by) - (cy - by) * (px - bx);
+    const d3 = (ax - cx) * (py - cy) - (ay - cy) * (px - cx);
     if (d1 < -1e-10) { return d2 <= 1e-10 && d3 <= 1e-10; }
     if (d1 > 1e-10) { return d2 >= -1e-10 && d3 >= -1e-10; }
     if (d2 < -1e-10) { return d3 <= 1e-10; }

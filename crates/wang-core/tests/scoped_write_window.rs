@@ -4,7 +4,7 @@ use wang_core::{
 };
 
 const EDIT: &str = "fn edit(var w: memview) -> int32 { w.Set(0, 91); return w[0]; }";
-const USE: &str = r#"fn main() { let owner = b"ABC"; Bytes.WithWriteWindow(owner, 0, 1, edit); }"#;
+const USE: &str = r#"fn main() { const owner = b"ABC"; Bytes.WithWriteWindow(owner, 0, 1, edit); }"#;
 
 fn checked(source: &str) -> Result<Arc<CheckedProject>, Vec<Diagnostic>> {
     build_sources("main.wang", &[("main.wang".into(), source.into())])
@@ -48,7 +48,7 @@ fn write_window_tracks_direct_public_import_not_a_local_homonym() {
         import "writer.wang" as chosen;
         fn edit(w: memview) -> int32 { return w.Get(0); }
         fn main() {
-            let owner = Bytes.New(4);
+            const owner = Bytes.New(4);
             Io.Println(Bytes.WithWriteWindow(owner, 2, 4, chosen.edit));
             Io.Println(owner[2]);
         }
@@ -69,12 +69,12 @@ fn write_window_tracks_direct_public_import_not_a_local_homonym() {
 #[test]
 fn write_window_rejects_owner_exposure_on_any_path_or_during_bounds() {
     for statement in [
-        "let alias = owner;",
-        "let raw = owner.View();",
-        "let boxed: any = owner;",
-        "if (flag) { let alias = owner; }",
-        "while (flag) { let alias = owner; break; }",
-        "let alias = owner; owner = alias;",
+        "const alias = owner;",
+        "const raw = owner.View();",
+        "const boxed: any = owner;",
+        "if (flag) { const alias = owner; }",
+        "while (flag) { const alias = owner; break; }",
+        "const alias = owner; owner = alias;",
     ] {
         reject(
             &format!(r#"{EDIT} fn f(flag: bool) {{ var owner=b"abc"; {statement}
@@ -88,7 +88,7 @@ fn write_window_rejects_owner_exposure_on_any_path_or_during_bounds() {
     );
     reject(
         &format!(r#"{EDIT} fn share(b: byte[]) -> int64 {{ return 1; }}
-            fn main() {{ let owner=b"a"; Bytes.WithWriteWindow(owner, 0, share(owner), edit); }}"#),
+            fn main() {{ const owner=b"a"; Bytes.WithWriteWindow(owner, 0, share(owner), edit); }}"#),
         "E_WRITE_WINDOW_OWNER", Some("owner"),
     );
 }
@@ -99,15 +99,15 @@ fn write_window_requires_exclusive_mode_and_disallows_reentry_or_callable_values
         "E_WRITE_WINDOW", Some("edit"));
     reject(&format!("{EDIT} {USE} fn other(v: memview) {{ edit(v); }}"),
         "E_WRITE_WINDOW_TARGET", None);
-    reject(&format!("{EDIT} {USE} fn other() {{ let callback = edit; }}"),
+    reject(&format!("{EDIT} {USE} fn other() {{ const callback = edit; }}"),
         "E_VAR_TARGET", Some("edit"));
-    reject(&format!("{EDIT} {USE} fn other() {{ let b=b\"x\"; Bytes.WithReadWindow(b,0,1,edit); }}"),
+    reject(&format!("{EDIT} {USE} fn other() {{ const b=b\"x\"; Bytes.WithReadWindow(b,0,1,edit); }}"),
         "E_READ_WINDOW", Some("edit"));
-    reject(&format!("{EDIT} async fn other() {{ let b=b\"x\"; Bytes.WithWriteWindow(b,0,1,edit); }}"),
+    reject(&format!("{EDIT} async fn other() {{ const b=b\"x\"; Bytes.WithWriteWindow(b,0,1,edit); }}"),
         "E_WRITE_WINDOW", None);
-    reject(&format!(r#"{EDIT} fn other() {{ let b: any=b"x"; Bytes.WithWriteWindow(b,0,1,edit); }}"#),
+    reject(&format!(r#"{EDIT} fn other() {{ const b: any=b"x"; Bytes.WithWriteWindow(b,0,1,edit); }}"#),
         "E_WRITE_WINDOW", Some("b"));
-    reject(&format!(r#"{EDIT} fn other() {{ let b=b"x"; Bytes.WithWriteWindow(b,false,1,edit); }}"#),
+    reject(&format!(r#"{EDIT} fn other() {{ const b=b"x"; Bytes.WithWriteWindow(b,false,1,edit); }}"#),
         "E_WRITE_WINDOW", Some("false"));
     reject(EDIT, "E_VAR_SIGNATURE", None);
 }
@@ -115,10 +115,10 @@ fn write_window_requires_exclusive_mode_and_disallows_reentry_or_callable_values
 #[test]
 fn write_window_checks_dead_code_aliases_stores_and_every_operand() {
     for body in [
-        "let retained = w;",
-        "let erased: any = w;",
+        "const retained = w;",
+        "const erased: any = w;",
         "saved = w;",
-        "let child = w.Sub(0,1);",
+        "const child = w.Sub(0,1);",
         "w.Set(0, helper(w));",
         "w[0] = other;",
         "w.Set(0, separate[0]);",
@@ -145,8 +145,8 @@ fn write_window_checks_dead_code_aliases_stores_and_every_operand() {
 fn write_window_is_a_real_edge_in_the_owning_record_check() {
     // Only checked source. Neither a worker nor a callback is launched here.
     let decl = "struct packet { n: uint32; v: Arc<int64>; }";
-    let init = "let p = new packet { n: 1, v: Arc.New(4000000000) };";
-    let caller = r#"let owner=b"x"; Bytes.WithWriteWindow(owner,0,1,edit);"#;
+    let init = "const p = new packet { n: 1, v: Arc.New(4000000000) };";
+    let caller = r#"const owner=b"x"; Bytes.WithWriteWindow(owner,0,1,edit);"#;
     checked(&format!("{decl} {EDIT} fn main() {{ {init} {caller} }}")).unwrap();
 
     // The same local inside a writer is forbidden by its effect proof.
@@ -156,6 +156,6 @@ fn write_window_is_a_real_edge_in_the_owning_record_check() {
     reject(&format!("{decl} {writer} fn main() {{ {caller} }}"),
         "E_WRITE_WINDOW_WRITER", None);
     reject(&format!("{decl} {writer} fn worker() {{ {caller} }}
-        fn main() {{ let task = Task.Launch(worker); Assert(task.Join()); }}"),
+        fn main() {{ const task = Task.Launch(worker); Assert(task.Join()); }}"),
         "E_OWNED_RECORD", None);
 }

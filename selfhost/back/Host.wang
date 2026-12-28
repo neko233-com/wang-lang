@@ -51,7 +51,7 @@ pub fn generate(needs: Map<string, bool>) -> string {
     if (needs.Has("host_streams")) { s += streams(); }
     if (needs.Has("hs_FsReadChunk")) { s += chunk(); }
     if (needs.Has("hs_FsSetRoot")) { s += set_root(); }
-    let tmp = needs.Has("hs_FsTempDir") || needs.Has("hs_FsCreateTemp");
+    const tmp = needs.Has("hs_FsTempDir") || needs.Has("hs_FsCreateTemp");
     if (tmp || needs.Has("hs_FsMkdir") || needs.Has("hs_FsMkdirAll")) { s += dirs(); }
     if (tmp || needs.Has("hs_FsWriteTextAtomic")) { s += unique(); }
     if (tmp) { s += temporary(); }

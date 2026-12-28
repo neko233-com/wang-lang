@@ -53,7 +53,7 @@ fn narrow_globals_roundtrip_and_wrap() {
     g_i8 = -128;
     AssertEq(widen_i8_to_i32(), -128);
     g_i16 = -32768;
-    let widened: int32 = g_i16;
+    const widened: int32 = g_i16;
     AssertEq(widened, -32768);
 }
 

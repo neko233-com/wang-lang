@@ -23,9 +23,9 @@ fn exercise(item: shapes.Scored) -> int64 {
 }
 
 fn main() {
-    let items: List<shapes.Scored> = List.New();
-    let remote = new shapes.Counter { total: 4 };
-    let named: shapes.Named = remote;
+    const items: List<shapes.Scored> = List.New();
+    const remote = new shapes.Counter { total: 4 };
+    const named: shapes.Named = remote;
     items.Push(remote);
     items.Push(choose(true));
     var selected: shapes.Scored = items.Get(0);

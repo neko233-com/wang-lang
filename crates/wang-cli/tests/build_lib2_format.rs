@@ -16,7 +16,7 @@ const CLI: &str = env!("CARGO_BIN_EXE_wang");
 
 const SOURCE: &str = "\
 pub fn add(a: int, b: int) -> int { return a + b; }\n\
-fn main() { let _ = add(1, 2); }\n";
+fn main() { const _ = add(1, 2); }\n";
 
 const LIB_SOURCE: &str = "pub fn add(a: int, b: int) -> int { return a + b; }\n";
 

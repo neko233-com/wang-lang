@@ -8,10 +8,10 @@ class Holder<T> {
 
 @Test
 fn constructor_infers_actual_field_and_getter_types() {
-    let number = new Holder { value: 1.25 };
-    let boolean = new Holder { value: false };
-    let text = new Holder { value: "neko" };
-    let second = new Holder { value: 2.5 };
+    const number = new Holder { value: 1.25 };
+    const boolean = new Holder { value: false };
+    const text = new Holder { value: "neko" };
+    const second = new Holder { value: 2.5 };
     AssertEq(number.value, number.get());
     AssertEq(number.get(), 1.25);
     AssertEq(second.get(), 2.5);

@@ -37,7 +37,7 @@ fn opaque_native_text_is_rejected_without_vm_fallback() {
             "Entry",
         ),
         (
-            "fn main() { let erased: any = 3; Io.Println(ToString(erased)); }",
+            "fn main() { const erased: any = 3; Io.Println(ToString(erased)); }",
             "3\n",
             "any",
         ),

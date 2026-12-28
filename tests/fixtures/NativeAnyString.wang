@@ -3,22 +3,22 @@ fn typed(text: string) -> string {
 }
 
 fn main() {
-    let source = "猫\0A";
-    let boxed: any = source;
-    let alias: any = boxed;
-    let restored = alias as string;
+    const source = "猫\0A";
+    const boxed: any = source;
+    const alias: any = boxed;
+    const restored = alias as string;
     Io.Println(Crypto.HexEncode(restored));
 
-    let empty: any = "";
-    let decoded = empty as string;
+    const empty: any = "";
+    const decoded = empty as string;
     Io.Println(decoded.Len());
 
     var changed: any = "first";
     changed = "next";
-    let current = changed as string;
+    const current = changed as string;
     Io.Println(current);
 
     Io.Println(typed("static"));
-    let order = Json.Order.Parse(r#"{"key":"ok"}"#);
+    const order = Json.Order.Parse(r#"{"key":"ok"}"#);
     Io.Println(Json.Order.AsString(Json.Order.Get(order, "key")));
 }

@@ -4,7 +4,7 @@ use std::{fs, io::ErrorKind, path::PathBuf};
 use wang_core::hybrid::{Lib2Image, WBC_MAGIC};
 use wang_core::wanglib;
 
-const MATH: &str = "fn main() { let x = Math.Round(1.5); }";
+const MATH: &str = "fn main() { const x = Math.Round(1.5); }";
 const POLICY: &str = r#"
 [modules]
 allow = ["Math", "Io"]
@@ -118,7 +118,7 @@ fn grant_replaces_default_allow_and_keeps_both_denials() {
 #[test]
 fn pack_sidecar_and_archive_record_static_paths() {
     let fixture = Fixture::new(
-        "fn main() { let _ = Fs.Exists(\"config/app.toml\"); }",
+        "fn main() { const _ = Fs.Exists(\"config/app.toml\"); }",
         "",
     );
     fixture.build(None).unwrap();

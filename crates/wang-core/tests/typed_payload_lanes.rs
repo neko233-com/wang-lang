@@ -58,17 +58,17 @@ fn rejects(source: String, code: Option<&str>, text: &str) {
 #[test]
 fn constructors_require_exact_typed_values_and_checked_literal_ranges() {
     for (body, diagnostic, text) in [
-        ("let v = Contact.OnGround(0);", Some("E_PAYLOAD_ENUM_VALUE"), "exact bool"),
-        ("let v = Contact.OnGround(1);", Some("E_PAYLOAD_ENUM_VALUE"), "exact bool"),
-        ("let v = Contact.OnGround();", Some("E_PAYLOAD_ENUM_CASE"), "wrong number"),
-        ("let v = Contact.Pending(false);", Some("E_PAYLOAD_ENUM_CASE"), "wrong number"),
-        ("let v = Contact.LayerMask(true);", Some("E_PAYLOAD_ENUM_VALUE"), "exact uint32"),
-        ("let mask: int32 = 7; let v = Contact.LayerMask(mask);", Some("E_PAYLOAD_ENUM_VALUE"), "exact uint32"),
-        ("let mask: uint16 = 7; let v = Contact.LayerMask(mask);", Some("E_PAYLOAD_ENUM_VALUE"), "exact uint32"),
-        ("let mask: uint64 = 7; let v = Contact.LayerMask(mask);", Some("E_PAYLOAD_ENUM_VALUE"), "exact uint32"),
-        ("let v = Contact.LayerMask(-1);", None, "does not fit"),
-        ("let v = Contact.LayerMask(4294967296);", None, "does not fit"),
-        ("let v = Contact.Correction(2147483648);", None, "does not fit"),
+        ("const v = Contact.OnGround(0);", Some("E_PAYLOAD_ENUM_VALUE"), "exact bool"),
+        ("const v = Contact.OnGround(1);", Some("E_PAYLOAD_ENUM_VALUE"), "exact bool"),
+        ("const v = Contact.OnGround();", Some("E_PAYLOAD_ENUM_CASE"), "wrong number"),
+        ("const v = Contact.Pending(false);", Some("E_PAYLOAD_ENUM_CASE"), "wrong number"),
+        ("const v = Contact.LayerMask(true);", Some("E_PAYLOAD_ENUM_VALUE"), "exact uint32"),
+        ("const mask: int32 = 7; const v = Contact.LayerMask(mask);", Some("E_PAYLOAD_ENUM_VALUE"), "exact uint32"),
+        ("const mask: uint16 = 7; const v = Contact.LayerMask(mask);", Some("E_PAYLOAD_ENUM_VALUE"), "exact uint32"),
+        ("const mask: uint64 = 7; const v = Contact.LayerMask(mask);", Some("E_PAYLOAD_ENUM_VALUE"), "exact uint32"),
+        ("const v = Contact.LayerMask(-1);", None, "does not fit"),
+        ("const v = Contact.LayerMask(4294967296);", None, "does not fit"),
+        ("const v = Contact.Correction(2147483648);", None, "does not fit"),
     ] {
         rejects(format!("{SENSOR}\nfn main() {{ {body} }}"), diagnostic, text);
     }
@@ -88,11 +88,11 @@ fn new_lanes_do_not_relax_declarations_nominal_matching_or_unguarded_coverage() 
         rejects(format!("{decl}\nfn main() {{}}"), Some("E_PAYLOAD_ENUM_DECL"), "named");
     }
     for (body, code, text) in [
-        ("let v = match (Contact.OnGround(false)) { Other.OnGround(flag) => 0, _ => 1 };",
+        ("const v = match (Contact.OnGround(false)) { Other.OnGround(flag) => 0, _ => 1 };",
             "E_PAYLOAD_ENUM_PATTERN", "exact enum"),
-        ("let v = match (Contact.OnGround(false)) { Contact.OnGround(false) => 0, _ => 1 };",
+        ("const v = match (Contact.OnGround(false)) { Contact.OnGround(false) => 0, _ => 1 };",
             "E_PAYLOAD_ENUM_PATTERN", "one payload binding"),
-        ("let v = match (Contact.OnGround(false)) { Contact.Pending() => 0, Contact.OnGround(g) if (g) => 1, Contact.LayerMask(_) => 2, Contact.Correction(_) => 3 };",
+        ("const v = match (Contact.OnGround(false)) { Contact.Pending() => 0, Contact.OnGround(g) if (g) => 1, Contact.LayerMask(_) => 2, Contact.Correction(_) => 3 };",
             "E_MATCH_MISSING", "Contact.OnGround"),
     ] {
         rejects(format!("{SENSOR}\nenum Other {{ Pending(), OnGround(bool), LayerMask(uint32), Correction(int32) }}\nfn main() {{ {body} }}"),

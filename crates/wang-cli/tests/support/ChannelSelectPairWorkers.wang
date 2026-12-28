@@ -1,16 +1,16 @@
 fn worker(armed: Channel<int32>, a: Channel<int32>, b: Channel<int32>, selected: Channel<int32>) {
     Assert(armed.TrySend(1));
-    let result = Channel.Select([a, b]);
+    const result = Channel.Select([a, b]);
     Assert(selected.TrySend(result));
 }
 fn main() {
-    let armed: Channel<int32> = Channel.Create(1);
-    let a: Channel<int32> = Channel.Create(1);
-    let b: Channel<int32> = Channel.Create(1);
-    let selected: Channel<int32> = Channel.Create(1);
+    const armed: Channel<int32> = Channel.Create(1);
+    const a: Channel<int32> = Channel.Create(1);
+    const b: Channel<int32> = Channel.Create(1);
+    const selected: Channel<int32> = Channel.Create(1);
     Io.Println("baseline");
     while (!Fs.Exists("begin")) { Time.SleepMs(1); }
-    let first = Task.LaunchFallible(worker, armed, a, b, selected);
+    const first = Task.LaunchFallible(worker, armed, a, b, selected);
     armed.Receive();
     Io.Println("first parked");
     while (!Fs.Exists("release")) { Time.SleepMs(1); }
@@ -20,7 +20,7 @@ fn main() {
     Io.Println(b.Receive());
     Io.Println("first idle");
     while (!Fs.Exists("second")) { Time.SleepMs(1); }
-    let next = Task.LaunchFallible(worker, armed, a, b, selected);
+    const next = Task.LaunchFallible(worker, armed, a, b, selected);
     armed.Receive();
     Io.Println("second parked");
     while (!Fs.Exists("cancel")) { Time.SleepMs(1); }

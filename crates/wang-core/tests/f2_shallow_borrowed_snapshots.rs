@@ -25,7 +25,7 @@ fn map_and_set_snapshots_do_not_let_borrowed_views_escape() {
 
     let erased = r#"
 fn leak(input: ReadOnlyMap<int32,memview>) -> any {
-    let alias: any = input.Values();
+    const alias: any = input.Values();
     return alias;
 }
 fn main() {}
@@ -37,18 +37,18 @@ fn main() {}
 fn fresh_array_shell_is_writable_but_the_projected_view_is_not() {
     let source = r#"
 fn check(input: ReadOnlyMap<int32,memview>) {
-    let snapshots = input.Values();
-    let original = snapshots.Get(0);
-    let alias = original.Sub(0, 1);
-    let owned = b"x";
+    const snapshots = input.Values();
+    const original = snapshots.Get(0);
+    const alias = original.Sub(0, 1);
+    const owned = b"x";
     snapshots.Set(0, owned.View());
     alias.Set(0, 1);
 }
 fn main() {
-    let owned = b"a";
-    let input: Map<int32,memview> = Map.New();
+    const owned = b"a";
+    const input: Map<int32,memview> = Map.New();
     input.Set(1, owned.View());
-    let read_only: ReadOnlyMap<int32,memview> = input;
+    const read_only: ReadOnlyMap<int32,memview> = input;
     check(read_only);
 }
 "#;
@@ -61,28 +61,28 @@ fn scalar_snapshots_and_user_methods_do_not_acquire_a_borrow() {
     let source = r#"
 class Owner {
     fn Values() -> [memview] {
-        let own = b"x";
+        const own = b"x";
         return [own.View()];
     }
 }
 fn scalar_values(input: ReadOnlyMap<int32,int32>) -> [int32] {
-    let snapshot = input.Values();
+    const snapshot = input.Values();
     snapshot.Set(0, 7);
     return snapshot;
 }
 fn scalar_keys(input: Map<int32,memview>) -> [int32] {
-    let snapshot = input.Keys();
+    const snapshot = input.Keys();
     snapshot.Set(0, 7);
     return snapshot;
 }
 fn scalar_set(input: ReadOnlySet<int32>) -> [int32] {
-    let snapshot = input.Values();
+    const snapshot = input.Values();
     snapshot.Set(0, 7);
     return snapshot;
 }
 fn named_values(input: Owner) -> [memview] {
-    let snapshot = input.Values();
-    let view = snapshot.Get(0);
+    const snapshot = input.Values();
+    const view = snapshot.Get(0);
     view.Set(0, 7);
     return snapshot;
 }
@@ -117,9 +117,9 @@ fn where_keeps_a_writable_list_shell_but_its_selected_view_read_only() {
     let source = format!(r#"
 {KEEP_VIEW}
 fn inspect(input: List<memview>) {{
-    let selected = input.Where(keep);
-    let alias = selected.First().Sub(0, 1);
-    let owned = b"x";
+    const selected = input.Where(keep);
+    const alias = selected.First().Sub(0, 1);
+    const owned = b"x";
     selected.Set(0, owned.View());
     alias.Set(0, 1);
 }}
@@ -133,12 +133,12 @@ fn sequence_scalar_copies_and_user_first_where_keep_existing_behavior() {
 fn positive(value: int32) -> bool { return value > 0; }
 fn scalar(input: List<int32>) -> any { return input.First(); }
 fn scalar_filter(input: [int32]) -> [int32] {
-    let items = input.Where(positive);
+    const items = input.Where(positive);
     items.Set(0, 9);
     return items;
 }
-let owned_first = b"a";
-let owned_where = b"b";
+const owned_first = b"a";
+const owned_where = b"b";
 class Owner {
     fn First() -> memview {
         return owned_first.View();
@@ -148,9 +148,9 @@ class Owner {
     }
 }
 fn owned(input: Owner) -> [memview] {
-    let first = input.First();
+    const first = input.First();
     first.Set(0, 7);
-    let selected = input.Where();
+    const selected = input.Where();
     return selected;
 }
 "#;
@@ -163,8 +163,8 @@ const OWNED_SHELL_BORROWED_READ: &str = include_str!("../../../tests/fixtures/Ow
 #[test]
 fn removing_stored_views_preserves_borrowed_return_and_write_provenance() {
     for (parameter, setup) in [
-        ("view: memview", "let shell: [memview] = [view];"),
-        ("views: List<memview>", "let shell = views.Where(keep);"),
+        ("view: memview", "const shell: [memview] = [view];"),
+        ("views: List<memview>", "const shell = views.Where(keep);"),
     ] {
         for operation in ["shell.Pop()", "shell.Remove(0)"] {
             let source = format!(
@@ -172,12 +172,12 @@ fn removing_stored_views_preserves_borrowed_return_and_write_provenance() {
             );
             assert_eq!(issues(&source), [(E_BORROW_ESCAPE.to_owned(), operation.to_owned())]);
             let source = format!(
-                "{KEEP_VIEW}\nfn leak({parameter}) -> any {{ {setup} let erased: any = {operation}; return erased; }}"
+                "{KEEP_VIEW}\nfn leak({parameter}) -> any {{ {setup} const erased: any = {operation}; return erased; }}"
             );
             assert_eq!(issues(&source), [(E_BORROW_ESCAPE.to_owned(), "erased".to_owned())]);
 
             let source = format!(
-                "{KEEP_VIEW}\nfn mutate({parameter}) {{ {setup} let alias = {operation}.Sub(0, 1); alias.Set(0, 7); }}"
+                "{KEEP_VIEW}\nfn mutate({parameter}) {{ {setup} const alias = {operation}.Sub(0, 1); alias.Set(0, 7); }}"
             );
             // The extraction changes the owned shell; only the projected
             // alias write is illegal, not the Pop/Remove call on the shell.
@@ -200,16 +200,16 @@ fn writable_shell_removal_scalar_copies_and_user_methods_remain_allowed() {
     let controls = r#"
 fn keep_positive(value: int32) -> bool { return value > 0; }
 fn scalar_pop(values: List<int32>) -> any {
-    let shell = values.Where(keep_positive);
+    const shell = values.Where(keep_positive);
     return shell.Pop();
 }
 fn scalar_remove(values: [int32]) -> any {
-    let shell: [int32] = [values.Get(0)];
+    const shell: [int32] = [values.Get(0)];
     return shell.Remove(0);
 }
 fn owned_view() -> memview {
-    let source = b"x";
-    let shell = [source.View()];
+    const source = b"x";
+    const shell = [source.View()];
     return shell.Pop();
 }
 class Owner {
@@ -217,7 +217,7 @@ class Owner {
     fn Remove(index: int32) -> memview { return owned_view(); }
 }
 fn user_methods(input: Owner) -> memview {
-    let selected = input.Pop();
+    const selected = input.Pop();
     selected.Set(0, 7);
     return input.Remove(0);
 }
@@ -236,7 +236,7 @@ fn fifo_and_map_projection_keep_the_borrowed_storage_after_removal() {
     ] {
         // Library scope covers the borrowed receiver check. Default source
         // check succeeds; inspection neither loads nor runs the Wang code.
-        let escaped = format!("fn extract(input: {storage}) -> any {{             let result: any = {expression}; return result; }}");
+        let escaped = format!("fn extract(input: {storage}) -> any {{             const result: any = {expression}; return result; }}");
         let mut expected = Vec::new();
         if removes {
             expected.push((E_BORROW_WRITE.to_owned(), "input".to_owned()));
@@ -244,7 +244,7 @@ fn fifo_and_map_projection_keep_the_borrowed_storage_after_removal() {
         expected.push((E_BORROW_ESCAPE.to_owned(), "result".to_owned()));
         assert_eq!(issues(&escaped), expected, "{escaped}");
 
-        let write = format!("fn extract(input: {storage}) {{             let view = {expression}.Sub(0, 1); view.Set(0, 1); }}");
+        let write = format!("fn extract(input: {storage}) {{             const view = {expression}.Sub(0, 1); view.Set(0, 1); }}");
         let mut expected = Vec::new();
         if removes {
             expected.push((E_BORROW_WRITE.to_owned(), "input".to_owned()));
@@ -258,15 +258,15 @@ fn fifo_and_map_projection_keep_the_borrowed_storage_after_removal() {
 fn stored_projection_keeps_owned_shell_and_scalar_copy_controls() {
     let source = r#"
 fn scalar(queue: Queue<int32>, map: ReadOnlyMap<int32, int32>) -> any {
-    let item: any = queue.Peek();
-    let number: any = map.Get(0);
+    const item: any = queue.Peek();
+    const number: any = map.Get(0);
     return number;
 }
 fn owned() -> memview {
-    let owner = b"x";
-    let queue: Queue<memview> = Queue.New();
+    const owner = b"x";
+    const queue: Queue<memview> = Queue.New();
     queue.Push(owner.View());
-    let map: Map<int32, memview> = Map.New();
+    const map: Map<int32, memview> = Map.New();
     map.Set(1, queue.Dequeue());
     return map.Remove(1);
 }
@@ -275,7 +275,7 @@ class SameSpelling {
     fn Remove(key: int32) -> memview { return owned(); }
 }
 fn user(receiver: SameSpelling) -> memview {
-    let value = receiver.Dequeue();
+    const value = receiver.Dequeue();
     value.Set(0, 1);
     return receiver.Remove(1);
 }

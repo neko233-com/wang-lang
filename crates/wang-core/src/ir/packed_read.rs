@@ -462,22 +462,22 @@ mod tests {
 
     #[test]
     fn packed_read_scope_rejects_same_owner_writes_and_value_use_before_runtime() {
-        let setup = "let xs: PackedList<float32> = List.NewPackedFloat32(8); let alias = xs;";
-        let loan = "let span: PackedRead<float32> = alias.ReadSpan(0, 0);";
+        let setup = "const xs: PackedList<float32> = List.NewPackedFloat32(8); const alias = xs;";
+        let loan = "const span: PackedRead<float32> = alias.ReadSpan(0, 0);";
         let reject = |src: String, expected: &str| {
             let diagnostics = check(&src).unwrap_err();
             assert!(diagnostics.iter().any(|d| d.code.as_deref() == Some(expected)), "{src}: {diagnostics:?}");
         };
         for (use_site, expected) in [
             ("alias.Set(0, 1.0);", "E_PACKED_READ_LOAN"),
-            ("let pushed = xs.TryPush(0.0);", "E_PACKED_READ_LOAN"),
-            ("if (false) { let ignored = alias.TryPush(0.0); }", "E_PACKED_READ_LOAN"),
-            ("{ let again: PackedRead<float32> = xs.ReadSpan(0, 0); }", "E_PACKED_READ_LOAN"),
-            ("let saved = span;", "E_PACKED_READ_USE"),
-            ("let erased: any = span;", "E_PACKED_READ_USE"),
+            ("const pushed = xs.TryPush(0.0);", "E_PACKED_READ_LOAN"),
+            ("if (false) { const ignored = alias.TryPush(0.0); }", "E_PACKED_READ_LOAN"),
+            ("{ const again: PackedRead<float32> = xs.ReadSpan(0, 0); }", "E_PACKED_READ_LOAN"),
+            ("const saved = span;", "E_PACKED_READ_USE"),
+            ("const erased: any = span;", "E_PACKED_READ_USE"),
             ("consume(span);", "E_PACKED_READ_USE"),
-            ("let boxed = [span];", "E_PACKED_READ_USE"),
-            ("let raw = Bytes.TryGetOption(span, 0);", "E_PACKED_READ_USE"),
+            ("const boxed = [span];", "E_PACKED_READ_USE"),
+            ("const raw = Bytes.TryGetOption(span, 0);", "E_PACKED_READ_USE"),
             ("span.Set(0, 1.0);", "E_PACKED_READ_USE"),
             ("span[0] = 1.0;", "E_PACKED_READ_USE"),
         ] {
@@ -486,33 +486,33 @@ mod tests {
         reject(format!("fn main() {{ {setup} {loan} }}"), "E_PACKED_READ_SCOPE");
         reject(format!("fn f() -> any {{ {setup} {{ {loan} return span; }} }} fn main() {{}}"), "E_PACKED_READ_USE");
         reject(format!("fn main() {{ {setup} {{ var span: PackedRead<float32> = xs.ReadSpan(0, 0); }} }}"), "E_PACKED_READ_SCOPE");
-        reject(format!("fn main() {{ {setup} {{ let span: PackedRead<int32> = xs.ReadSpan(0, 0); }} }}"), "E_PACKED_READ_TYPE");
+        reject(format!("fn main() {{ {setup} {{ const span: PackedRead<int32> = xs.ReadSpan(0, 0); }} }}"), "E_PACKED_READ_TYPE");
         check(POSITIVE).unwrap(); // two allocations in distinct ordinary functions, not one escaped owner
     }
 
     #[test]
     fn packed_pair_two_live_loans_do_not_weaken_same_owner_conflicts() {
-        let setup = "let positions: PackedList<float32> = List.NewPackedFloat32(1);
-            let p = positions;
-            let velocities: PackedList<float32> = List.NewPackedFloat32(1);
-            let v = velocities;";
-        let read = "let r: PackedRead<float32> = v.ReadSpan(0, 0);";
-        let write = "let w: PackedWrite<float32> = p.WriteSpan(0, 0);";
+        let setup = "const positions: PackedList<float32> = List.NewPackedFloat32(1);
+            const p = positions;
+            const velocities: PackedList<float32> = List.NewPackedFloat32(1);
+            const v = velocities;";
+        let read = "const r: PackedRead<float32> = v.ReadSpan(0, 0);";
+        let write = "const w: PackedWrite<float32> = p.WriteSpan(0, 0);";
         // Compile-time classification only. A loan may end without ending
         // the other token; a later borrower may then reuse just that slot.
         check(&format!("fn main() {{ {setup}
-            {{ {read} {{ {write} let count = r.Len() + w.Len(); }}
-                let capacity = p.Capacity();
-                {{ {write} let count = w.Len() + r.Len(); }}
+            {{ {read} {{ {write} const count = r.Len() + w.Len(); }}
+                const capacity = p.Capacity();
+                {{ {write} const count = w.Len() + r.Len(); }}
             }}
         }}")).unwrap();
         for (site, code) in [
-            ("let len = p.Len();", "E_PACKED_WRITE_LOAN"),
-            ("let ok = positions.TryPush(0.0);", "E_PACKED_WRITE_LOAN"),
-            ("let ok = velocities.TryPush(0.0);", "E_PACKED_READ_LOAN"),
+            ("const len = p.Len();", "E_PACKED_WRITE_LOAN"),
+            ("const ok = positions.TryPush(0.0);", "E_PACKED_WRITE_LOAN"),
+            ("const ok = velocities.TryPush(0.0);", "E_PACKED_READ_LOAN"),
             ("v.Set(0, 0.0);", "E_PACKED_READ_LOAN"),
-            ("let dup: PackedRead<float32> = positions.ReadSpan(0, 0);", "E_PACKED_WRITE_LOAN"),
-            ("let dup: PackedWrite<float32> = velocities.WriteSpan(0, 0);", "E_PACKED_READ_LOAN"),
+            ("const dup: PackedRead<float32> = positions.ReadSpan(0, 0);", "E_PACKED_WRITE_LOAN"),
+            ("const dup: PackedWrite<float32> = velocities.WriteSpan(0, 0);", "E_PACKED_READ_LOAN"),
         ] {
             let src = format!("fn main() {{ {setup} {{ {read} {{ {write} {site} }} }} }}");
             let errors = check(&src).unwrap_err();
@@ -556,14 +556,14 @@ mod tests {
     #[test]
     fn packed_reborrow_requires_the_exact_cached_parent_and_child() {
         let src = "fn main() {
-            let rows: PackedList<float32> = List.NewPackedFloat32(0);
+            const rows: PackedList<float32> = List.NewPackedFloat32(0);
             {
-                let parent: PackedWrite<float32> = rows.WriteSpan(0, 0);
+                const parent: PackedWrite<float32> = rows.WriteSpan(0, 0);
                 {
-                    let child: PackedWrite<float32> = parent.WriteSpan(parent.Len(), 0);
-                    let length = child.Len();
+                    const child: PackedWrite<float32> = parent.WriteSpan(parent.Len(), 0);
+                    const length = child.Len();
                 }
-                let length = parent.Len();
+                const length = parent.Len();
             }
         }";
         let p = check(src).unwrap();
@@ -587,32 +587,32 @@ mod tests {
 
     #[test]
     fn packed_reborrow_keeps_parent_and_owner_exclusive_at_check_time() {
-        let owner = "let row: PackedList<float32> = List.NewPackedFloat32(0); let alias = row;";
-        let parent = "let p: PackedWrite<float32> = alias.WriteSpan(0, 0);";
-        let child = "let c: PackedWrite<float32> = p.WriteSpan(p.Len(), 0);";
+        let owner = "const row: PackedList<float32> = List.NewPackedFloat32(0); const alias = row;";
+        let parent = "const p: PackedWrite<float32> = alias.WriteSpan(0, 0);";
+        let child = "const c: PackedWrite<float32> = p.WriteSpan(p.Len(), 0);";
         let reject = |s: String, code: &str| {
             let errors = check(&s).unwrap_err();
             assert!(errors.iter().any(|d| d.code.as_deref() == Some(code)), "{s}: {errors:?}");
         };
         reject(format!("fn main() {{ {owner} {{ {parent} {child} }} }}"), "E_PACKED_WRITE_LOAN");
         for (site, code) in [
-            ("let n = p.Len();", "E_PACKED_WRITE_LOAN"),
-            ("let n = row.Len();", "E_PACKED_WRITE_LOAN"),
-            ("let ok = alias.TryPush(2.0);", "E_PACKED_WRITE_LOAN"),
-            ("{ let too_deep: PackedWrite<float32> = c.WriteSpan(0, 0); }", "E_PACKED_WRITE_LOAN"),
-            ("{ let busy: PackedWrite<float32> = p.WriteSpan(0, 0); }", "E_PACKED_WRITE_LOAN"),
-            ("let escaped: any = c;", "E_PACKED_WRITE_USE"),
+            ("const n = p.Len();", "E_PACKED_WRITE_LOAN"),
+            ("const n = row.Len();", "E_PACKED_WRITE_LOAN"),
+            ("const ok = alias.TryPush(2.0);", "E_PACKED_WRITE_LOAN"),
+            ("{ const too_deep: PackedWrite<float32> = c.WriteSpan(0, 0); }", "E_PACKED_WRITE_LOAN"),
+            ("{ const busy: PackedWrite<float32> = p.WriteSpan(0, 0); }", "E_PACKED_WRITE_LOAN"),
+            ("const escaped: any = c;", "E_PACKED_WRITE_USE"),
             ("use_any(c);", "E_PACKED_WRITE_USE"),
         ] {
             reject(format!("fn use_any(value: any) {{}} fn main() {{ {owner} {{ {parent} {{ {child} {site} }} }} }}"), code);
         }
         reject(format!("fn main() {{ {owner} {{ {parent}
-            {{ let dst: PackedRead<float32> = p.ReadSpan(0, 0); }} }} }}"), "E_PACKED_READ_INIT");
+            {{ const dst: PackedRead<float32> = p.ReadSpan(0, 0); }} }} }}"), "E_PACKED_READ_INIT");
         reject(format!("fn main() {{ {owner} {{
-            let read: PackedRead<float32> = row.ReadSpan(0, 0);
-            {{ let dst: PackedWrite<float32> = read.WriteSpan(0, 0); }} }} }}"), "E_PACKED_WRITE_LOAN");
-        reject("fn main() { let invented: any = 1;
-            { let dst: PackedWrite<float32> = invented.WriteSpan(0, 0); } }".into(), "E_PACKED_WRITE_INIT");
+            const read: PackedRead<float32> = row.ReadSpan(0, 0);
+            {{ const dst: PackedWrite<float32> = read.WriteSpan(0, 0); }} }} }}"), "E_PACKED_WRITE_LOAN");
+        reject("fn main() { const invented: any = 1;
+            { const dst: PackedWrite<float32> = invented.WriteSpan(0, 0); } }".into(), "E_PACKED_WRITE_INIT");
         check(include_str!("../../../../tests/fixtures/PackedFloat32WriteReborrow.wang")).unwrap();
     }
 
@@ -646,12 +646,12 @@ mod tests {
     #[test]
     fn packed_window_copy_plan_captures_two_checked_births_in_source_order() {
         let src = "fn main() {
-            let left: PackedList<float32> = List.NewPackedFloat32(0);
-            let right: PackedList<float32> = List.NewPackedFloat32(0);
+            const left: PackedList<float32> = List.NewPackedFloat32(0);
+            const right: PackedList<float32> = List.NewPackedFloat32(0);
             {
-                let read: PackedRead<float32> = left.ReadSpan(0, 0);
-                let write: PackedWrite<float32> = right.WriteSpan(0, 0);
-                let copied = write.CopyFrom(read, 0, 0, 0);
+                const read: PackedRead<float32> = left.ReadSpan(0, 0);
+                const write: PackedWrite<float32> = right.WriteSpan(0, 0);
+                const copied = write.CopyFrom(read, 0, 0, 0);
             }
         }";
         let p = check(src).unwrap();
@@ -680,10 +680,10 @@ mod tests {
     #[test]
     fn packed_within_binds_one_exact_write_birth_and_three_ordered_int32_operands() {
         let src = "fn main() {
-            let data: PackedList<float32> = List.NewPackedFloat32(0);
+            const data: PackedList<float32> = List.NewPackedFloat32(0);
             {
-                let write: PackedWrite<float32> = data.WriteSpan(0, 0);
-                let copied = write.CopyWithin(0, 0, 0);
+                const write: PackedWrite<float32> = data.WriteSpan(0, 0);
+                const copied = write.CopyWithin(0, 0, 0);
             }
         }";
         let p = check(src).unwrap();
@@ -709,32 +709,32 @@ mod tests {
 
     #[test]
     fn packed_window_copy_rejects_unproved_uses_at_check_time() {
-        let owners = "let l: PackedList<float32> = List.NewPackedFloat32(0);
-            let r: PackedList<float32> = List.NewPackedFloat32(0);";
-        let spans = "let src: PackedRead<float32> = l.ReadSpan(0, 0);
-            let dst: PackedWrite<float32> = r.WriteSpan(0, 0);";
+        let owners = "const l: PackedList<float32> = List.NewPackedFloat32(0);
+            const r: PackedList<float32> = List.NewPackedFloat32(0);";
+        let spans = "const src: PackedRead<float32> = l.ReadSpan(0, 0);
+            const dst: PackedWrite<float32> = r.WriteSpan(0, 0);";
         let reject = |s: String, code: &str| {
             let errors = check(&s).unwrap_err();
             assert!(errors.iter().any(|d| d.code.as_deref() == Some(code)), "{s}: {errors:?}");
         };
         for (case, code) in [
-            ("let n = dst.CopyFrom(dst, 0, 0, 0);", "E_PACKED_WRITE_COPY"),
-            ("let n = src.CopyFrom(src, 0, 0, 0);", "E_PACKED_READ_COPY"),
-            ("let n = dst.CopyFrom(l, 0, 0, 0);", "E_PACKED_WRITE_COPY"),
-            ("let unknown: any = 0; let n = dst.CopyFrom(unknown, 0, 0, 0);", "E_PACKED_WRITE_COPY"),
-            ("let n = dst.CopyFrom(src, 0, 0);", "E_PACKED_WRITE_COPY"),
-            ("{ let child: PackedWrite<float32> = dst.WriteSpan(0, 0); let n = dst.CopyFrom(src, 0, 0, 0); }",
+            ("const n = dst.CopyFrom(dst, 0, 0, 0);", "E_PACKED_WRITE_COPY"),
+            ("const n = src.CopyFrom(src, 0, 0, 0);", "E_PACKED_READ_COPY"),
+            ("const n = dst.CopyFrom(l, 0, 0, 0);", "E_PACKED_WRITE_COPY"),
+            ("const unknown: any = 0; const n = dst.CopyFrom(unknown, 0, 0, 0);", "E_PACKED_WRITE_COPY"),
+            ("const n = dst.CopyFrom(src, 0, 0);", "E_PACKED_WRITE_COPY"),
+            ("{ const child: PackedWrite<float32> = dst.WriteSpan(0, 0); const n = dst.CopyFrom(src, 0, 0, 0); }",
                 "E_PACKED_WRITE_LOAN"),
-            ("let same: PackedRead<float32> = r.ReadSpan(0, 0); let n = dst.CopyFrom(same, 0, 0, 0);",
+            ("const same: PackedRead<float32> = r.ReadSpan(0, 0); const n = dst.CopyFrom(same, 0, 0, 0);",
                 "E_PACKED_WRITE_LOAN"),
         ] {
             reject(format!("fn main() {{ {owners} {{ {spans} {case} }} }}"), code);
         }
         reject(format!("fn main() {{ {owners}
-            {{ let dead: PackedRead<float32> = l.ReadSpan(0, 0); }}
-            {{ let dst: PackedWrite<float32> = r.WriteSpan(0, 0); let n = dst.CopyFrom(dead, 0, 0, 0); }}
+            {{ const dead: PackedRead<float32> = l.ReadSpan(0, 0); }}
+            {{ const dst: PackedWrite<float32> = r.WriteSpan(0, 0); const n = dst.CopyFrom(dead, 0, 0, 0); }}
         }}"), "E_PACKED_WRITE_COPY");
-        reject(format!("async fn bad() {{ {owners} {{ {spans} let n = dst.CopyFrom(src, 0, 0, 0); }} }} fn main() {{}}"),
+        reject(format!("async fn bad() {{ {owners} {{ {spans} const n = dst.CopyFrom(src, 0, 0, 0); }} }} fn main() {{}}"),
             "E_PACKED_LIST_CONTEXT");
         check(include_str!("../../../../tests/fixtures/PackedFloat32CrossWindowCopy.wang")).unwrap();
     }
@@ -788,27 +788,27 @@ mod tests {
 
     #[test]
     fn packed_write_scope_rejects_owner_alias_access_and_view_escape() {
-        let setup = "let xs: PackedList<float32> = List.NewPackedFloat32(8); let alias = xs;";
-        let loan = "let edit: PackedWrite<float32> = alias.WriteSpan(0, 0);";
+        let setup = "const xs: PackedList<float32> = List.NewPackedFloat32(8); const alias = xs;";
+        let loan = "const edit: PackedWrite<float32> = alias.WriteSpan(0, 0);";
         let reject = |src: String, expected: &str| {
             let diagnostics = check(&src).unwrap_err();
             assert!(diagnostics.iter().any(|d| d.code.as_deref() == Some(expected)), "{src}: {diagnostics:?}");
         };
         for (site, expected) in [
-            ("let n = xs.Len();", "E_PACKED_WRITE_LOAN"),
-            ("let n = alias.Capacity();", "E_PACKED_WRITE_LOAN"),
-            ("let v = alias.Get(0);", "E_PACKED_WRITE_LOAN"),
+            ("const n = xs.Len();", "E_PACKED_WRITE_LOAN"),
+            ("const n = alias.Capacity();", "E_PACKED_WRITE_LOAN"),
+            ("const v = alias.Get(0);", "E_PACKED_WRITE_LOAN"),
             ("if (false) { xs.Set(0, 1.0); }", "E_PACKED_WRITE_LOAN"),
-            ("let ok = alias.TryPush(1.0);", "E_PACKED_WRITE_LOAN"),
-            ("let x: PackedRead<float32> = xs.ReadSpan(0, 0);", "E_PACKED_WRITE_LOAN"),
-            ("{ let x: PackedWrite<float32> = alias.WriteSpan(0, 0); }", "E_PACKED_WRITE_LOAN"),
+            ("const ok = alias.TryPush(1.0);", "E_PACKED_WRITE_LOAN"),
+            ("const x: PackedRead<float32> = xs.ReadSpan(0, 0);", "E_PACKED_WRITE_LOAN"),
+            ("{ const x: PackedWrite<float32> = alias.WriteSpan(0, 0); }", "E_PACKED_WRITE_LOAN"),
             ("edit.Set(xs.Len(), 1.0);", "E_PACKED_WRITE_LOAN"),
-            ("let n = edit.Capacity();", "E_PACKED_WRITE_USE"),
-            ("let ok = edit.TryPush(1.0);", "E_PACKED_WRITE_USE"),
-            ("let copy = edit;", "E_PACKED_WRITE_USE"),
-            ("let erased: any = edit;", "E_PACKED_WRITE_USE"),
-            ("let boxed = [edit];", "E_PACKED_WRITE_USE"),
-            ("let raw = Bytes.TryGetOption(edit, 0);", "E_PACKED_WRITE_USE"),
+            ("const n = edit.Capacity();", "E_PACKED_WRITE_USE"),
+            ("const ok = edit.TryPush(1.0);", "E_PACKED_WRITE_USE"),
+            ("const copy = edit;", "E_PACKED_WRITE_USE"),
+            ("const erased: any = edit;", "E_PACKED_WRITE_USE"),
+            ("const boxed = [edit];", "E_PACKED_WRITE_USE"),
+            ("const raw = Bytes.TryGetOption(edit, 0);", "E_PACKED_WRITE_USE"),
             ("consume(edit);", "E_PACKED_WRITE_USE"),
             ("edit[0] = 1.0;", "E_PACKED_WRITE_USE"),
         ] {
@@ -818,13 +818,13 @@ mod tests {
         reject(format!("fn f() -> any {{ {setup} {{ {loan} return edit; }} }} fn main() {{}}"), "E_PACKED_WRITE_USE");
         reject(format!("fn main() {{ {setup} {{ var edit: PackedWrite<float32> = xs.WriteSpan(0, 0); }} }}"),
             "E_PACKED_WRITE_SCOPE");
-        reject(format!("fn main() {{ {setup} {{ let edit: PackedWrite<int32> = xs.WriteSpan(0, 0); }} }}"),
+        reject(format!("fn main() {{ {setup} {{ const edit: PackedWrite<int32> = xs.WriteSpan(0, 0); }} }}"),
             "E_PACKED_WRITE_TYPE");
-        reject(format!("fn main() {{ {setup} {{ let edit: PackedWrite<float32> = xs.ReadSpan(0, 0); }} }}"),
+        reject(format!("fn main() {{ {setup} {{ const edit: PackedWrite<float32> = xs.ReadSpan(0, 0); }} }}"),
             "E_PACKED_WRITE_INIT");
-        reject(format!("fn main() {{ {setup} {{ let read: PackedRead<float32> = xs.ReadSpan(0, 0); {loan} }} }}"),
+        reject(format!("fn main() {{ {setup} {{ const read: PackedRead<float32> = xs.ReadSpan(0, 0); {loan} }} }}"),
             "E_PACKED_READ_LOAN");
-        let out_of_scope = format!("fn main() {{ {setup} {{ {loan} }} let n = edit.Len(); }}");
+        let out_of_scope = format!("fn main() {{ {setup} {{ {loan} }} const n = edit.Len(); }}");
         assert!(check(&out_of_scope).is_err());
         check(WRITABLE).unwrap(); // independently created owners and lexical loop exits remain legal
     }

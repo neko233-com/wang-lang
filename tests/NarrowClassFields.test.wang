@@ -16,7 +16,7 @@ class Narrow {
 
 @Test
 fn narrow_class_fields_and_methods_match() {
-    let n = new Narrow { a: -128, b: -32768, c: 255, d: 65535 };
+    const n = new Narrow { a: -128, b: -32768, c: 255, d: 65535 };
     AssertEq(n.a, -128);
     AssertEq(n.b, -32768);
     AssertEq(n.c, 255);

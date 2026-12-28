@@ -345,12 +345,12 @@ mod tests {
         const CALL: &str = "decide(flag, live.Get() + nested.Get())";
         let forwarding = "fn forward(flag: bool, n: int64) -> Result<int64, int32> { return decide(flag, n); }\n";
         let borrow = "fn borrow(flag: bool, r: Arc<int64>, n: int64) -> Result<int64, int32> { return decide(flag, r.Get() + n); }\n";
-        assert!(SOURCE.contains(CALL) && SOURCE.contains("let copied = Result.Try("));
+        assert!(SOURCE.contains(CALL) && SOURCE.contains("const copied = Result.Try("));
         for source in [
-            SOURCE.replace("let copied = Result.Try(", "var copied = Result.Try("),
+            SOURCE.replace("const copied = Result.Try(", "var copied = Result.Try("),
             format!("{forwarding}{}", SOURCE.replace(CALL, "forward(flag, live.Get() + nested.Get())")),
             format!("{borrow}{}", SOURCE.replace(CALL, "borrow(flag, live, nested.Get())")),
-            format!("let default_error: int32 = -23;\n{}", SOURCE.replace("Result.Error(-23)", "Result.Error(default_error)")),
+            format!("const default_error: int32 = -23;\n{}", SOURCE.replace("Result.Error(-23)", "Result.Error(default_error)")),
         ] {
             let build = in_memory_build(&source);
             assert!(checked(&build).is_none(), "{source}");
@@ -475,7 +475,7 @@ mod tests {
 
     #[test]
     fn two_stage_result_sites_reject_unproved_paths() {
-        const SECOND: &str = "        let applied = Result.Try(apply(allow_apply, stock.Get() + reservation.Get()));";
+        const SECOND: &str = "        const applied = Result.Try(apply(allow_apply, stock.Get() + reservation.Get()));";
         let main_tail = "    }\n}\n\nfn outcome";
         let block_start = "    {\n        let reservation";
         assert_eq!(TWO_STAGE_SOURCE.matches(SECOND).count(), 1);
@@ -485,17 +485,17 @@ mod tests {
         let suffix = "    }\n    return Result.Ok(prepared);\n}\n\nfn outcome";
         for source in [
             TWO_STAGE_SOURCE.replace(SECOND, &format!(
-                "{SECOND}\n        let third = Result.Try(apply(allow_apply, applied));")),
+                "{SECOND}\n        const third = Result.Try(apply(allow_apply, applied));")),
             TWO_STAGE_SOURCE.replace(SECOND, "        var applied = Result.Try(apply(allow_apply, stock.Get() + reservation.Get()));"),
             TWO_STAGE_SOURCE.replace(SECOND, &format!("        return Result.Error(-31);\n{SECOND}")),
             TWO_STAGE_SOURCE.replace(block_start, "    if (allow_apply) {\n        let reservation").replace(main_tail, suffix),
             TWO_STAGE_SOURCE.replace(block_start, "    for row in 0..1 {\n        let reservation").replace(main_tail, suffix),
             TWO_STAGE_SOURCE.replace(
-                "    let prepared = Result.Try(prepare(allow_prepare, stock.Get()));",
-                "    {\n        let prepared = Result.Try(prepare(allow_prepare, stock.Get()));\n    }",
+                "    const prepared = Result.Try(prepare(allow_prepare, stock.Get()));",
+                "    {\n        const prepared = Result.Try(prepare(allow_prepare, stock.Get()));\n    }",
             ).replace("applied + (prepared - 5000000000) + 23", "applied + 23"),
             format!("fn forward(ok: bool, n: int64) -> Result<int64, int32> {{ return apply(ok, n); }}\n{}",
-                TWO_STAGE_SOURCE.replace("let applied = Result.Try(apply(", "let applied = Result.Try(forward(")),
+                TWO_STAGE_SOURCE.replace("const applied = Result.Try(apply(", "const applied = Result.Try(forward(")),
         ] {
             let build = in_memory_build(&source);
             let (project, function, body) = stock_proof(&build);
@@ -639,24 +639,24 @@ mod tests {
     fn forked_result_sites_reject_other_owners_and_control_shapes() {
         const LEFT_WRITE: &str = "        stock = Arc.New(7000000000);";
         const RIGHT_WRITE: &str = "        stock = Arc.New(9000000000);";
-        const LEFT_CALL: &str = "        let reserved = Result.Try(reserve_local(available, stock.Get() + scratch.Get()));";
+        const LEFT_CALL: &str = "        const reserved = Result.Try(reserve_local(available, stock.Get() + scratch.Get()));";
         const ASSERT_LEFT: &str = "        AssertEq(reserved, 11000000000);";
         for needle in [LEFT_WRITE, RIGHT_WRITE, LEFT_CALL, ASSERT_LEFT] {
             assert_eq!(FORK_SOURCE.matches(needle).count(), 1);
         }
         let cross_owner = FORK_SOURCE.replace(
-            "    let old = stock.Downgrade();",
-            "    let old = stock.Downgrade();\n    var alternate: Arc<int64> = Arc.New(8000000000);",
+            "    const old = stock.Downgrade();",
+            "    const old = stock.Downgrade();\n    var alternate: Arc<int64> = Arc.New(8000000000);",
         ).replace(RIGHT_WRITE, "        alternate = Arc.New(9000000000);")
             .replace("reserve_batch(available, stock.Get() + scratch.Get())",
                 "reserve_batch(available, alternate.Get() + scratch.Get())");
         for source in [
             cross_owner,
             FORK_SOURCE.replace(LEFT_WRITE, "        stock = stock.Clone();"),
-            FORK_SOURCE.replace("let scratch: Rc<int64> = Rc.New(4000000000);", "let scratch: int64 = 4000000000;")
-                .replace(LEFT_CALL, "        let reserved = Result.Try(reserve_local(available, stock.Get() + scratch));"),
+            FORK_SOURCE.replace("const scratch: Rc<int64> = Rc.New(4000000000);", "const scratch: int64 = 4000000000;")
+                .replace(LEFT_CALL, "        const reserved = Result.Try(reserve_local(available, stock.Get() + scratch));"),
             FORK_SOURCE.replace(LEFT_CALL, &format!(
-                "{LEFT_CALL}\n        let extra = Result.Try(reserve_local(available, reserved));")),
+                "{LEFT_CALL}\n        const extra = Result.Try(reserve_local(available, reserved));")),
             FORK_SOURCE.replace(ASSERT_LEFT, "        if (available) { AssertEq(reserved, 11000000000); }"),
             FORK_SOURCE.replace(ASSERT_LEFT, &format!("{ASSERT_LEFT}\n        return Result.Ok(stock.Get());")),
         ] {

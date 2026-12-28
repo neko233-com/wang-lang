@@ -1,8 +1,8 @@
 import os;
 
 fn main() {
-    let mode = os.args().Get(0);
-    let q: Queue<int> = Queue.New();
+    const mode = os.args().Get(0);
+    const q: Queue<int> = Queue.New();
     if (mode == "pop") { q.Pop(); }
     if (mode == "peek") { q.Peek(); }
     if (mode == "surrogate") { Json.Parse(r#""\ud800""#); }
@@ -33,13 +33,13 @@ fn main() {
     if (mode == "wrong") { Net.TcpSend(Net.UdpBind("127.0.0.1:0"), "wrong"); }
     if (mode == "listener") { Net.SetTimeout(Net.TcpListen("127.0.0.1:0"), 1); }
     if (mode == "stale") {
-        let old = Net.UdpBind("127.0.0.1:0");
+        const old = Net.UdpBind("127.0.0.1:0");
         Net.Close(old);
         Assert(Net.UdpBind("127.0.0.1:0") > old);
         Net.Close(old);
     }
     if (mode == "timeout") {
-        let rx = Net.UdpBind("127.0.0.1:0");
+        const rx = Net.UdpBind("127.0.0.1:0");
         Net.SetTimeout(rx, 30);
         Net.UdpRecv(rx, 10);
     }
@@ -48,7 +48,7 @@ fn main() {
     if (mode == "negative") { Net.UdpRecvInto(0, Bytes.New(2), -1, 2); }
     if (mode == "noserver") { Sys.ServerCount(123); }
     if (mode == "restart") {
-        let h = Sys.ServerBind("127.0.0.1:0");
+        const h = Sys.ServerBind("127.0.0.1:0");
         Sys.ServerStart(h, "echo");
         Sys.ServerStart(h, "add");
     }

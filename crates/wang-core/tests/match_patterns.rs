@@ -11,31 +11,31 @@ fn reject(source: &str, code: &str, message: &str) {
 
 #[test]
 fn finite_cases_and_guards_have_actionable_diagnostics() {
-    reject("enum Mode { Off = 0, On = 1 } fn main() { let m = match (Mode.On) { Mode.Off => 1 }; }",
+    reject("enum Mode { Off = 0, On = 1 } fn main() { const m = match (Mode.On) { Mode.Off => 1 }; }",
         "E_MATCH_MISSING", "Mode.On");
-    reject("fn main() { let m = match (true) { true if (true) => 1, false => 2 }; }",
+    reject("fn main() { const m = match (true) { true if (true) => 1, false => 2 }; }",
         "E_MATCH_MISSING", "true");
-    reject("fn main() { let m = match (1) { 1 => 2, 1 if (true) => 3, _ => 0 }; }",
+    reject("fn main() { const m = match (1) { 1 => 2, 1 if (true) => 3, _ => 0 }; }",
         "E_MATCH_UNREACHABLE", "unreachable");
-    reject("fn main() { let m = match (false) { true => 1, false => 2, _ => 3 }; }",
+    reject("fn main() { const m = match (false) { true => 1, false => 2, _ => 3 }; }",
         "E_MATCH_UNREACHABLE", "unreachable");
-    reject("enum A { K = 1 } enum B { K = 1 } fn main() { let m = match (A.K) { B.K => 1, _ => 2 }; }",
+    reject("enum A { K = 1 } enum B { K = 1 } fn main() { const m = match (A.K) { B.K => 1, _ => 2 }; }",
         "", "type mismatch");
-    reject("fn main() { let m = match (1) { 0 if (3) => 1, _ => 2 }; }", "", "type mismatch");
-    reject("fn main() { let m = match (1) { 0 => true, _ => 2 }; }", "", "type mismatch");
-    reject("fn main() { let m = match (1) { _ => Io.Println(1) }; }", "E_MATCH_RESULT", "value");
-    reject("fn main() { let n = 1; let m = match (1) { n => 1, _ => 0 }; }",
+    reject("fn main() { const m = match (1) { 0 if (3) => 1, _ => 2 }; }", "", "type mismatch");
+    reject("fn main() { const m = match (1) { 0 => true, _ => 2 }; }", "", "type mismatch");
+    reject("fn main() { const m = match (1) { _ => Io.Println(1) }; }", "E_MATCH_RESULT", "value");
+    reject("fn main() { const n = 1; const m = match (1) { n => 1, _ => 0 }; }",
         "E_MATCH_PATTERN", "constant");
-    reject("fn main() { let m = match (1, 2) { _ => 3 }; }", "", "exactly one subject");
+    reject("fn main() { const m = match (1, 2) { _ => 3 }; }", "", "exactly one subject");
 }
 
 #[test]
 fn list_patterns_reject_invalid_shapes() {
-    reject("fn main() { let m = match ([1]) { [.., ..] => 1 }; }", "", "only one");
-    reject("fn main() { let m = match ([1]) { [1, ..] => 0 }; }", "E_MATCH_MISSING", "_");
-    reject("fn main() { let m = match ([1]) { [1, ..] => 0, [1, 2] => 1, _ => 2 }; }",
+    reject("fn main() { const m = match ([1]) { [.., ..] => 1 }; }", "", "only one");
+    reject("fn main() { const m = match ([1]) { [1, ..] => 0 }; }", "E_MATCH_MISSING", "_");
+    reject("fn main() { const m = match ([1]) { [1, ..] => 0, [1, 2] => 1, _ => 2 }; }",
         "E_MATCH_UNREACHABLE", "unreachable");
-    reject("fn main() { let m = match (1) { [1] => 0, _ => 1 }; }",
+    reject("fn main() { const m = match (1) { [1] => 0, _ => 1 }; }",
         "E_MATCH_PATTERN", "array or list");
 }
 
@@ -78,8 +78,8 @@ fn possible_moves_merge_after_all_arms() {
     let source = r#"
 class Cell { n: int; }
 fn main() {
-    let before = new Cell { n: 2 };
-    let after = match (true) { true => before, false => before };
+    const before = new Cell { n: 2 };
+    const after = match (true) { true => before, false => before };
     Io.Println(after.n);
     Io.Println(before.n);
 }
@@ -104,7 +104,7 @@ fn classify(xs: [bool]) -> int {
     };
 }
 fn main() {
-    let empty: [bool] = [];
+    const empty: [bool] = [];
     Io.Println(classify(empty));
     Io.Println(classify([true, false]));
     Io.Println(classify([false]));

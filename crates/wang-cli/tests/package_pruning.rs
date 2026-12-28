@@ -100,7 +100,7 @@ deny = ["Accent"]
     put("app/main.wang", &format!("{IMPORTS}{MAIN}"));
     put("common/wang.toml", "[package]\nname=\"palette\"\nversion=\"2.0.0\"\nentry=\"src/lib.wang\"\n");
     put("common/src/lib.wang", &format!(r#"
-pub let bias: int = init_shared();
+pub const bias: int = init_shared();
 fn init_shared() -> int {{ Io.Println("{}"); return 2; }}
 "#, MARKS[4]));
     // Tone on the day package's own edge selects *common*, not day.
@@ -117,7 +117,7 @@ entry = "src/lib.wang"
 import "part.wang" as helper;
 import {shared} as base;
 import minstd;
-let loaded: int = init_palette();
+const loaded: int = init_palette();
 fn init_palette() -> int {{ Io.Println("{}"); return helper.read() + base.bias; }}
 pub fn observe() -> int {{ return loaded; }}
 "#, MARKS[offset]));

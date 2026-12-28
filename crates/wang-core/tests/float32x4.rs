@@ -32,9 +32,9 @@ fn add(a: float32x4, b: float32x4) -> float32x4 {
     return Simd.AddFloat32(a, b);
 }
 fn main() {
-    let a = Simd.Float32x4(1.0, 2.0, 3.0, 4.0);
-    let b = Simd.MulFloat32(a, a);
-    let result = Simd.LaneFloat32(add(a, b), 3);
+    const a = Simd.Float32x4(1.0, 2.0, 3.0, 4.0);
+    const b = Simd.MulFloat32(a, a);
+    const result = Simd.LaneFloat32(add(a, b), 3);
 }
 "#;
     let checked = build(source).unwrap();
@@ -57,11 +57,11 @@ fn main() {
 #[test]
 fn rejects_int_vectors_unverified_lanes_and_unsupported_storage() {
     for (source, expected) in [
-        ("fn x(v: float32x4) { let n = Simd.Add(v, v); } fn main() {}", "int32x4"),
-        ("fn x(v: int32x4) { let n = Simd.AddFloat32(v, v); } fn main() {}", "float32x4"),
-        ("fn x(v: float32x4) { let n = Simd.Lane(v, 0); } fn main() {}", "int32x4"),
-        ("fn x(v: float32x4) { let n = v as int32x4; } fn main() {}", "cannot cast"),
-        ("fn x(v: float32x4) { let n = v as any; } fn main() {}", "cannot cast"),
+        ("fn x(v: float32x4) { const n = Simd.Add(v, v); } fn main() {}", "int32x4"),
+        ("fn x(v: int32x4) { const n = Simd.AddFloat32(v, v); } fn main() {}", "float32x4"),
+        ("fn x(v: float32x4) { const n = Simd.Lane(v, 0); } fn main() {}", "int32x4"),
+        ("fn x(v: float32x4) { const n = v as int32x4; } fn main() {}", "cannot cast"),
+        ("fn x(v: float32x4) { const n = v as any; } fn main() {}", "cannot cast"),
         ("fn x(v: float32x4) -> any { return v; } fn main() {}", "float32x4"),
         ("var x: float32x4; fn main() {}", "globals cannot contain"),
         ("class C { v: float32x4; } fn main() {}", "fields cannot contain"),
@@ -70,14 +70,14 @@ fn rejects_int_vectors_unverified_lanes_and_unsupported_storage() {
         ("async fn x(v: float32x4) {} fn main() {}", "synchronous"),
         ("fn x(v: float32x4) {} fn main() { Task.Launch(x, Simd.Float32x4(1.0, 0.0, 0.0, 0.0)); }", "float32x4"),
         ("fn x(v: float32x4) { Io.Println(v); } fn main() {}", "extract individual lanes"),
-        ("fn x(v: float32x4) { let eq = v == v; } fn main() {}", "compare"),
+        ("fn x(v: float32x4) { const eq = v == v; } fn main() {}", "compare"),
     ] {
         let diagnostics = build(source).unwrap_err();
         assert!(diagnostics.iter().any(|d| d.message.contains(expected)), "{source}: {diagnostics:?}");
     }
 
     for operand in ["4", "-1", "i"] {
-        let source = format!("// 中文\nfn x(v: float32x4) {{ let i = 1; let f = Simd.LaneFloat32(v, {operand}); }} fn main() {{}}");
+        let source = format!("// 中文\nfn x(v: float32x4) {{ const i = 1; const f = Simd.LaneFloat32(v, {operand}); }} fn main() {{}}");
         let errors = build(&source).unwrap_err();
         let error = errors
             .iter()

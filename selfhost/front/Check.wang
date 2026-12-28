@@ -32,7 +32,7 @@ fn bind(ctx: Context, name: string, ty: string, writable: bool, base: int32) -> 
         if (ctx.bindings.Get(i).name == name) { Panic("duplicate local " + name); }
         i += 1;
     }
-    let slot = "v" + ToString(ctx.routine.slots.Len());
+    const slot = "v" + ToString(ctx.routine.slots.Len());
     ctx.routine.slots.Push(ty);
     ctx.bindings.Push(new Binding { name: name, slot: slot, ty: ty, writable: writable });
     return slot;
@@ -55,24 +55,24 @@ fn global_binding(ctx: Context, sym: symbols.Symbol) -> Binding {
 }
 
 fn global_read(ctx: Context, sym: symbols.Symbol) -> ir.Expr {
-    let b = global_binding(ctx, sym);
+    const b = global_binding(ctx, sym);
     return ir.expr("global", b.ty, b.slot);
 }
 
 fn declaration(ctx: Context, alias: string, name: string) -> ir.Expr {
-    let sym = symbols.lookup(ctx.index, ctx.owner, alias, name);
+    const sym = symbols.lookup(ctx.index, ctx.owner, alias, name);
     if (sym.decl.kind == 1) { return global_read(ctx, sym); }
     if (alias != "") { return ir.expr("target", "target", alias + "." + name); }
     return ir.expr("target", "target", name);
 }
 
 fn local(ctx: Context, name: string) -> ir.Expr {
-    let i = find(ctx, name);
+    const i = find(ctx, name);
     if (i < 0 && ctx.index.modules.Get(ctx.owner.path).entries.Has(name)) {
         return global_read(ctx, symbols.lookup(ctx.index, ctx.owner, "", name));
     }
     if (i < 0) { Panic("unknown local " + name); }
-    let b = ctx.bindings.Get(i);
+    const b = ctx.bindings.Get(i);
     return ir.expr("load", b.ty, b.slot);
 }
 
@@ -105,12 +105,12 @@ fn infer(ctx: Context, e: ir.Expr) -> string {
     if (e.ty == "channel?") { Panic("missing channel element type"); }
     if (e.ty == "array?") {
         if (e.args.Len() == 0) { Panic("cannot infer empty array element type"); }
-        let first = e.args.Get(0);
+        const first = e.args.Get(0);
         var inner = infer(ctx, first);
         if (first.op == "int") {
             var i: int32 = 1;
             while (i < e.args.Len()) {
-                let item = e.args.Get(i);
+                const item = e.args.Get(i);
                 if (item.op != "int" && width(item.ty) > 0) {
                     inner = item.ty;
                     break;
@@ -138,12 +138,12 @@ fn adapt(ctx: Context, e: ir.Expr, ty: string, site: string) {
     if (e.ty != ty && ty.StartsWith("w") && symbols.implements_type(ctx.index, e.ty, ty)) { return; }
     if (ty == "R:" + e.ty) { return; }
     if (e.ty == "array?" && sequence(ty)) {
-        let element = ty.Substr(2, ty.Len() - 2);
+        const element = ty.Substr(2, ty.Len() - 2);
         var i: int32 = 0;
         while (i < e.args.Len()) {
-            let item = e.args.Get(i);
+            const item = e.args.Get(i);
             if (element == "float64" && (item.op == "int" || (item.op == "neg" && item.args.Get(0).op == "int"))) {
-                let cast = ir.expr("cast", "float64", "");
+                const cast = ir.expr("cast", "float64", "");
                 cast.args.Push(item);
                 e.args.Set(i, cast);
             } else { adapt(ctx, item, element, "array element"); }
@@ -159,7 +159,7 @@ fn adapt(ctx: Context, e: ir.Expr, ty: string, site: string) {
     if (ty == "uint64" && e.op == "int") { e.ty = ty; return; }
     if (width(ty) > 0 && width(e.ty) > 0) {
         if (e.op == "int") {
-            let n = e.data.ToI64();
+            const n = e.data.ToI64();
             if ((ty == "int8" && n > 127) || (ty == "int16" && n > 32767) || (ty == "int32" && n > 2147483647)) {
                 Panic("integer literal does not fit in " + ty);
             }
@@ -228,7 +228,7 @@ fn binary(ctx: Context, op: string, a: ir.Expr, b: ir.Expr) -> ir.Expr {
     } else {
         Panic("unsupported operator " + op);
     }
-    let result = ir.expr(op, ty, "");
+    const result = ir.expr(op, ty, "");
     result.args.Push(a);
     result.args.Push(b);
     return result;
@@ -237,12 +237,12 @@ fn binary(ctx: Context, op: string, a: ir.Expr, b: ir.Expr) -> ir.Expr {
 fn as_text(arg: ir.Expr) -> ir.Expr {
     if (arg.ty == "string") { return arg; }
     if (arg.ty == "json") {
-        let serialized = ir.expr("builtin", "string", "json_stringify");
+        const serialized = ir.expr("builtin", "string", "json_stringify");
         serialized.args.Push(arg);
         return serialized;
     }
     if (arg.ty != "bool" && arg.ty != "float64" && arg.ty != "uint64" && width(arg.ty) == 0) { Panic("unsupported text conversion " + arg.ty); }
-    let result = ir.expr("text", "string", "");
+    const result = ir.expr("text", "string", "");
     result.args.Push(value(arg));
     return result;
 }
@@ -254,7 +254,7 @@ fn string_value(ctx: Context, t: lex.Token) -> ir.Expr {
     var start: int32 = 0;
     var i: int32 = 0;
     while (i < t.text.Len()) {
-        let c = t.text.Substr(i, 1);
+        const c = t.text.Substr(i, 1);
         if (c == "\}") { Panic("unexpected closing brace"); }
         if (c == "\{") {
             if (i > start) {
@@ -264,8 +264,8 @@ fn string_value(ctx: Context, t: lex.Token) -> ir.Expr {
             start = i;
             while (i < t.text.Len() && t.text.Substr(i, 1) != "\}") { i += 1; }
             if (i == t.text.Len()) { Panic("unterminated interpolation"); }
-            let input = new parser.Parser { toks: lex.tokenize(t.text.Substr(start, i - start)), pos: 0 };
-            let tokens: List<lex.Token> = List.New();
+            const input = new parser.Parser { toks: lex.tokenize(t.text.Substr(start, i - start)), pos: 0 };
+            const tokens: List<lex.Token> = List.New();
             input.parse_expr(tokens);
             if (!lex.is_eof(input.peek())) { Panic("unexpected token in interpolation"); }
             out = binary(ctx, "+", out, as_text(value(expression(ctx, tokens))));
@@ -279,28 +279,28 @@ fn string_value(ctx: Context, t: lex.Token) -> ir.Expr {
 
 fn invoke(ctx: Context, base: symbols.Symbol, args: List<ir.Expr>) -> ir.Expr {
     var target = base;
-    let decl = target.decl;
+    const decl = target.decl;
     if (decl.kind != 6) { Panic("not a function: " + decl.name); }
     var offset: int32 = 0;
     if (target.receiver != "") { offset = 1; }
     if (decl.args.Len() + offset != args.Len()) { Panic("wrong argument count for " + decl.name); }
     if (decl.type_params.Len() > 0) {
-        let types: Map<string, string> = Map.New();
+        const types: Map<string, string> = Map.New();
         var j: int32 = 0;
         while (j < args.Len()) {
-            let arg = args.Get(j);
+            const arg = args.Get(j);
             if (arg.ty == "array?" && arg.args.Len() > 0) { infer(ctx, arg); }
             symbols.deduce(ctx.index, base, types, decl.arg_types.Get(j), arg.ty);
             j += 1;
         }
         target = symbols.instance(ctx.index, base, types);
     }
-    let result = ir.expr("call", symbols.result_type(ctx.index, target), target.label);
+    const result = ir.expr("call", symbols.result_type(ctx.index, target), target.label);
     if (offset == 1) { result.args.Push(args.Get(0)); }
     var i: int32 = 0;
     while (i < decl.args.Len()) {
-        let arg = args.Get(i + offset);
-        let ty = symbols.bound(ctx.index, target.owner, decl.arg_types.Get(i), target.types);
+        const arg = args.Get(i + offset);
+        const ty = symbols.bound(ctx.index, target.owner, decl.arg_types.Get(i), target.types);
         adapt(ctx, arg, ty, decl.name + "." + decl.args.Get(i));
         result.args.Push(arg);
         i += 1;
@@ -310,19 +310,19 @@ fn invoke(ctx: Context, base: symbols.Symbol, args: List<ir.Expr>) -> ir.Expr {
 }
 
 fn builtin(ctx: Context, signature: string, args: List<ir.Expr>, offset: int32) -> ir.Expr {
-    let parts = signature.Split(" ");
+    const parts = signature.Split(" ");
     if (parts.Len() - 2 + offset != args.Len()) { Panic("wrong argument count for " + parts.Get(0)); }
-    let e = ir.expr("builtin", parts.Get(1), parts.Get(0));
+    const e = ir.expr("builtin", parts.Get(1), parts.Get(0));
     var i: int32 = 0;
     while (i < args.Len()) {
         var arg = args.Get(i);
         if ((e.data.StartsWith("math_") || e.data == "wp_StoreF64") && parts.Get(i + 2) == "float64" && (width(arg.ty) > 0 || arg.ty == "uint64")) {
-            let cast = ir.expr("cast", "float64", "");
+            const cast = ir.expr("cast", "float64", "");
             cast.args.Push(arg);
             arg = cast;
         }
         if (i >= offset) {
-            let expected = parts.Get(i - offset + 2);
+            const expected = parts.Get(i - offset + 2);
             if (expected == "buffer") {
                 if (!buffer(arg.ty)) { Panic(e.data + " expects byte[] or memview"); }
             } else {
@@ -337,7 +337,7 @@ fn builtin(ctx: Context, signature: string, args: List<ir.Expr>, offset: int32) 
 
 fn member(ctx: Context, receiver: ir.Expr, name: string, args: List<ir.Expr>) -> ir.Expr {
     infer(ctx, receiver);
-    let full: List<ir.Expr> = List.New();
+    const full: List<ir.Expr> = List.New();
     full.Push(receiver);
     var i: int32 = 0;
     while (i < args.Len()) {
@@ -363,9 +363,9 @@ fn member(ctx: Context, receiver: ir.Expr, name: string, args: List<ir.Expr>) ->
         return builtin(ctx, intrinsics.json_call(name, true), full, 0);
     }
     if (ctx.index.classes.Has(receiver.ty)) {
-        let key = receiver.ty + "." + name;
+        const key = receiver.ty + "." + name;
         if (!ctx.index.methods.Has(key)) { Panic("unknown method " + name); }
-        let sym = ctx.index.methods.Get(key);
+        const sym = ctx.index.methods.Get(key);
         if (sym.owner.path != ctx.owner.path && !sym.visible) { Panic("private method " + name); }
         return invoke(ctx, sym, full);
     }
@@ -374,29 +374,29 @@ fn member(ctx: Context, receiver: ir.Expr, name: string, args: List<ir.Expr>) ->
 
 fn field(ctx: Context, obj: ir.Expr, name: string) -> ir.Expr {
     if (!ctx.index.classes.Has(obj.ty)) { Panic("expected object for field " + name); }
-    let cls = ctx.index.classes.Get(obj.ty);
-    let pos = symbols.field_index(cls, name);
-    let ty = symbols.bound(ctx.index, cls.owner, cls.decl.arg_types.Get(pos), cls.types);
-    let e = ir.expr("field", ty, ToString(pos));
+    const cls = ctx.index.classes.Get(obj.ty);
+    const pos = symbols.field_index(cls, name);
+    const ty = symbols.bound(ctx.index, cls.owner, cls.decl.arg_types.Get(pos), cls.types);
+    const e = ir.expr("field", ty, ToString(pos));
     e.args.Push(obj);
     return e;
 }
 
 fn construct(ctx: Context, t: lex.Token, stack: List<ir.Expr>) -> ir.Expr {
-    let begin = stack.Len() - (t.aux * 2);
+    const begin = stack.Len() - (t.aux * 2);
     if (begin < 0) { Panic("missing field value"); }
     var ty = "";
     if (t.text.Contains("<") || ctx.types.Has(t.text)) {
         ty = symbols.bound(ctx.index, ctx.owner, t.text, ctx.types);
     } else {
-        let base = symbols.class_symbol(ctx.index, ctx.owner, t.text);
+        const base = symbols.class_symbol(ctx.index, ctx.owner, t.text);
         ty = base.label;
         if (base.decl.type_params.Len() > 0) {
-            let types: Map<string, string> = Map.New();
+            const types: Map<string, string> = Map.New();
             var k = begin;
             while (k < stack.Len()) {
-                let pos = symbols.field_index(base, stack.Get(k).data);
-                let arg = stack.Get(k + 1);
+                const pos = symbols.field_index(base, stack.Get(k).data);
+                const arg = stack.Get(k + 1);
                 if (arg.ty == "array?" && arg.args.Len() > 0) { infer(ctx, arg); }
                 symbols.deduce(ctx.index, base, types, base.decl.arg_types.Get(pos), arg.ty);
                 k += 2;
@@ -406,21 +406,21 @@ fn construct(ctx: Context, t: lex.Token, stack: List<ir.Expr>) -> ir.Expr {
     }
     if (!ctx.index.classes.Has(ty)) { Panic("expected class " + t.text); }
     if (ctx.index.classes.Get(ty).decl.aux == 2) { Panic("cannot construct interface " + t.text); }
-    let cls = ctx.index.classes.Get(ty);
-    let seen: Map<string, bool> = Map.New();
-    let result = ir.expr("new", ty, ToString(cls.decl.args.Len()));
-    let start = begin;
+    const cls = ctx.index.classes.Get(ty);
+    const seen: Map<string, bool> = Map.New();
+    const result = ir.expr("new", ty, ToString(cls.decl.args.Len()));
+    const start = begin;
     var i = start;
     while (i < stack.Len()) {
-        let key = stack.Get(i);
+        const key = stack.Get(i);
         require(key.op, "key", "field initializer");
         if (seen.Has(key.data)) { Panic("duplicate initializer " + key.data); }
         seen.Set(key.data, true);
-        let pos = symbols.field_index(cls, key.data);
-        let expected = symbols.bound(ctx.index, cls.owner, cls.decl.arg_types.Get(pos), cls.types);
-        let arg = stack.Get(i + 1);
+        const pos = symbols.field_index(cls, key.data);
+        const expected = symbols.bound(ctx.index, cls.owner, cls.decl.arg_types.Get(pos), cls.types);
+        const arg = stack.Get(i + 1);
         adapt(ctx, arg, expected, key.data);
-        let init = ir.expr("init", expected, ToString(pos));
+        const init = ir.expr("init", expected, ToString(pos));
         init.args.Push(arg);
         result.args.Push(init);
         i += 2;
@@ -448,14 +448,14 @@ fn zero_field(ty: string) -> ir.Expr {
 
 fn reflect_new(ctx: Context, args: List<ir.Expr>) -> ir.Expr {
     if (args.Len() != 1 || args.Get(0).op != "string") { Panic("Reflect.New expects a constant class name"); }
-    let name = args.Get(0).data;
-    let cls = symbols.class_symbol(ctx.index, ctx.owner, name);
+    const name = args.Get(0).data;
+    const cls = symbols.class_symbol(ctx.index, ctx.owner, name);
     if (cls.decl.aux == 2 || cls.decl.type_params.Len() > 0) { Panic("Reflect.New expects a concrete class"); }
-    let obj = ir.expr("new", cls.label, ToString(cls.decl.args.Len()));
+    const obj = ir.expr("new", cls.label, ToString(cls.decl.args.Len()));
     var i: int32 = 0;
     while (i < cls.decl.args.Len()) {
-        let ty = symbols.bound(ctx.index, cls.owner, cls.decl.arg_types.Get(i), cls.types);
-        let init = ir.expr("init", ty, ToString(i));
+        const ty = symbols.bound(ctx.index, cls.owner, cls.decl.arg_types.Get(i), cls.types);
+        const init = ir.expr("init", ty, ToString(i));
         init.args.Push(zero_field(ty));
         obj.args.Push(init);
         i += 1;
@@ -465,19 +465,19 @@ fn reflect_new(ctx: Context, args: List<ir.Expr>) -> ir.Expr {
 
 fn reflect_write(ctx: Context, args: List<ir.Expr>) -> ir.Expr {
     if (args.Len() != 3 || !ctx.index.classes.Has(args.Get(0).ty)) { Panic("Reflect.FieldSet expects an object, name and value"); }
-    let cls = ctx.index.classes.Get(args.Get(0).ty);
+    const cls = ctx.index.classes.Get(args.Get(0).ty);
     if (cls.decl.aux == 2) { Panic("Reflect.FieldSet expects a concrete class"); }
     require(args.Get(1).ty, "string", "Reflect.FieldSet");
-    let rhs = infer(ctx, args.Get(2));
-    let update = ir.expr("reflect_write", "bool", "");
+    const rhs = infer(ctx, args.Get(2));
+    const update = ir.expr("reflect_write", "bool", "");
     update.args.Push(args.Get(0));
     update.args.Push(args.Get(1));
     update.args.Push(args.Get(2));
     var i: int32 = 0;
     while (i < cls.decl.args.Len()) {
-        let key = cls.decl.args.Get(i);
-        let ty = symbols.bound(ctx.index, cls.owner, cls.decl.arg_types.Get(i), cls.types);
-        let slot = ir.expr("init", ty, ToString(i));
+        const key = cls.decl.args.Get(i);
+        const ty = symbols.bound(ctx.index, cls.owner, cls.decl.arg_types.Get(i), cls.types);
+        const slot = ir.expr("init", ty, ToString(i));
         if (ty != rhs && !(width(rhs) > 0 && width(ty) >= width(rhs))) {
             if (args.Get(1).op == "string" && args.Get(1).data == key) { Panic("incompatible reflective field value " + key); }
             slot.op = "incompatible";
@@ -497,7 +497,7 @@ fn ordered_value(arg: ir.Expr) -> ir.Expr {
     else if (arg.ty == "bool") { kind = "bool"; }
     else if (width(arg.ty) > 0) { kind = "i64"; }
     else { Panic("unsupported ordered JSON value " + arg.ty); }
-    let box = ir.expr("builtin", "ordered", "json_from_" + kind);
+    const box = ir.expr("builtin", "ordered", "json_from_" + kind);
     box.args.Push(arg);
     return box;
 }
@@ -512,11 +512,11 @@ fn launch(ctx: Context, name: string, args: List<ir.Expr>) -> ir.Expr {
         pos = 1;
     }
     if (args.Len() <= pos || args.Get(pos).op != "target") { Panic("expected named task target"); }
-    let parts = args.Get(pos).data.Split(".");
+    const parts = args.Get(pos).data.Split(".");
     var alias = "";
     if (parts.Len() == 2) { alias = parts.Get(0); }
-    let target = symbols.lookup(ctx.index, ctx.owner, alias, parts.Get(parts.Len() - 1));
-    let inputs: List<ir.Expr> = List.New();
+    const target = symbols.lookup(ctx.index, ctx.owner, alias, parts.Get(parts.Len() - 1));
+    const inputs: List<ir.Expr> = List.New();
     pos += 1;
     while (pos < args.Len()) {
         inputs.Push(value(args.Get(pos)));
@@ -527,11 +527,11 @@ fn launch(ctx: Context, name: string, args: List<ir.Expr>) -> ir.Expr {
 
 fn job_for(ctx: Context, call_node: ir.Expr, token: ir.Expr) -> ir.Expr {
     if (call_node.ty.StartsWith("own:")) { Panic("unsupported ownership task result"); }
-    let job = ir.expr("launch", "Task", call_node.data);
+    const job = ir.expr("launch", "Task", call_node.data);
     job.args.Push(token);
     var i: int32 = 0;
     while (i < call_node.args.Len()) {
-        let input = call_node.args.Get(i);
+        const input = call_node.args.Get(i);
         if (input.ty != "own:arc" && !symbols.sendable(input.ty)) { Panic("unsupported task payload " + input.ty); }
         job.args.Push(input);
         i += 1;
@@ -543,7 +543,7 @@ fn job_for(ctx: Context, call_node: ir.Expr, token: ir.Expr) -> ir.Expr {
 fn channel_call(ctx: Context, name: string, args: List<ir.Expr>) -> ir.Expr {
     if (name == "Select") {
         if (args.Len() != 1) { Panic("Channel.Select expects a channel array"); }
-        let ty = infer(ctx, args.Get(0));
+        const ty = infer(ctx, args.Get(0));
         if (!ty.StartsWith("A:H:")) { Panic("Channel.Select expects a channel array"); }
         return builtin(ctx, "ch_select int32 " + ty, args, 0);
     }
@@ -561,13 +561,13 @@ fn ffi_expression(args: List<ir.Expr>, result: string, abi: string) -> ir.Expr {
     if (result != "void" && result != "ptr" && width(result) == 0 && result != "uint64" && result != "float64" && result != "bool") {
         Panic("unsupported foreign return type " + result);
     }
-    let e = ir.expr("foreign", result, abi);
+    const e = ir.expr("foreign", result, abi);
     e.args.Push(args.Get(0));
     var floats: int32 = 0;
     var i: int32 = 1;
     while (i < args.Len()) {
-        let arg = args.Get(i);
-        let ty = arg.ty;
+        const arg = args.Get(i);
+        const ty = arg.ty;
         if (ty == "float64") { floats += 1; }
         else if (width(ty) == 0 && ty != "uint64" && ty != "bool" && ty != "ptr" && !buffer(ty)) {
             Panic("unsupported foreign argument type " + ty);
@@ -598,19 +598,19 @@ fn foreign_body(ctx: Context, node: parser.Node) {
     ctx.owner.policy.require_module("Lib", ctx.owner.path);
     ctx.owner.policy.require_module("Ptr", ctx.owner.path);
     if (node.library == "") { Panic("extern function has no library binding: " + node.name); }
-    let f = ctx.routine;
+    const f = ctx.routine;
     f.main_only = "extern " + node.name;
-    let resolve = ir.expr("builtin", "ptr", "wl_resolve");
+    const resolve = ir.expr("builtin", "ptr", "wl_resolve");
     resolve.args.Push(ir.expr("string", "string", node.library));
     resolve.args.Push(ir.expr("string", "string", node.name));
-    let args: List<ir.Expr> = List.New();
+    const args: List<ir.Expr> = List.New();
     args.Push(resolve);
     var i: int32 = 0;
     while (i < f.params) {
         args.Push(ir.expr("load", f.slots.Get(i), "v" + ToString(i)));
         i += 1;
     }
-    let step = ir.step("return");
+    const step = ir.step("return");
     if (f.result == "void") { step.op = "eval"; }
     step.value = ffi_expression(args, f.result, f.result);
     f.body.Push(step);
@@ -625,7 +625,7 @@ fn call(ctx: Context, alias: string, name: string, args: List<ir.Expr>) -> ir.Ex
     while (ai < args.Len()) { value(args.Get(ai)); ai += 1; }
     if (alias != "" && ctx.owner.packages.Has(alias)) {
         // The bootstrap fs/os shims replace wrappers using these namespaces.
-        let pkg = ctx.owner.packages.Get(alias);
+        const pkg = ctx.owner.packages.Get(alias);
         ctx.owner.policy.require_module("Sys", ctx.owner.path);
         ctx.owner.policy.require_module("Json", ctx.owner.path);
         if (pkg == "os") { ctx.owner.policy.require_module("List", ctx.owner.path); }
@@ -648,13 +648,13 @@ fn call(ctx: Context, alias: string, name: string, args: List<ir.Expr>) -> ir.Ex
             if (name == "Set") {
                 if (args.Len() != 2) { Panic("Mock.Set expects two arguments"); }
                 require(args.Get(0).ty, "string", "Mock.Set");
-                let ty = infer(ctx, args.Get(1));
+                const ty = infer(ctx, args.Get(1));
                 if (ty.StartsWith("own:")) { Panic("unsupported ownership mock value"); }
                 var setter = "mock_other";
                 if (ty == "string") { setter = "mock_string"; }
                 else if (ty == "bool") { setter = "mock_bool"; }
                 else if (width(ty) > 0) { setter = "mock_integer"; }
-                let action = ir.expr("builtin", "void", setter);
+                const action = ir.expr("builtin", "void", setter);
                 action.args.Push(args.Get(0));
                 action.args.Push(args.Get(1));
                 return action;
@@ -671,11 +671,11 @@ fn call(ctx: Context, alias: string, name: string, args: List<ir.Expr>) -> ir.Ex
             if (name == "Trace" || name == "Debug" || name == "Info" || name == "Warn" || name == "Error") {
                 if (args.Len() == 0) { Panic("log template required"); }
                 require(args.Get(0).ty, "string", "log template");
-                let record = ir.expr("log", "void", name);
+                const record = ir.expr("log", "void", name);
                 record.args.Push(args.Get(0));
                 var k: int32 = 1;
                 while (k < args.Len()) {
-                    let ty = args.Get(k).ty;
+                    const ty = args.Get(k).ty;
                     if (width(ty) == 0 && ty != "bool" && ty != "float64" && ty != "uint64" && ty != "string" && ty != "json") {
                         Panic("unsupported log argument " + ty);
                     }
@@ -715,7 +715,7 @@ fn call(ctx: Context, alias: string, name: string, args: List<ir.Expr>) -> ir.Ex
         if (alias == "Json") { return builtin(ctx, intrinsics.json_call(name, false), args, 0); }
         if (alias == "Io" && name == "Println") {
             if (args.Len() != 1) { Panic("Io.Println expects one argument"); }
-            let print = ir.expr("println", "void", "");
+            const print = ir.expr("println", "void", "");
             print.args.Push(as_text(args.Get(0)));
             return print;
         }
@@ -724,7 +724,7 @@ fn call(ctx: Context, alias: string, name: string, args: List<ir.Expr>) -> ir.Ex
         if (alias == "Crypto" && name == "HexDecodeBytes") { return builtin(ctx, "byte_decode byte[] string", args, 0); }
         if (alias == "Crypto" && name == "HexEncode") {
             if (args.Len() != 1) { Panic("Crypto.HexEncode expects one argument"); }
-            let ty = args.Get(0).ty;
+            const ty = args.Get(0).ty;
             if (ty == "string") { return builtin(ctx, "hex_text string string", args, 0); }
             if (!buffer(ty)) { Panic("Crypto.HexEncode expects string, byte[] or memview"); }
             return builtin(ctx, "byte_encode string " + ty, args, 0);
@@ -734,9 +734,9 @@ fn call(ctx: Context, alias: string, name: string, args: List<ir.Expr>) -> ir.Ex
         if (alias == "Reflect" && name == "FieldSet") { return reflect_write(ctx, args); }
         if (alias == "Reflect" && name == "TypeOf") {
             if (args.Len() == 1 && ctx.index.classes.Has(args.Get(0).ty)) {
-                let cls = ctx.index.classes.Get(args.Get(0).ty);
+                const cls = ctx.index.classes.Get(args.Get(0).ty);
                 if (cls.decl.aux == 2) { Panic("Reflect.TypeOf requires concrete class"); }
-                let typed = ir.expr("class_type", "string", "");
+                const typed = ir.expr("class_type", "string", "");
                 typed.args.Push(args.Get(0));
                 typed.args.Push(ir.expr("string", "string", cls.decl.name));
                 return typed;
@@ -745,7 +745,7 @@ fn call(ctx: Context, alias: string, name: string, args: List<ir.Expr>) -> ir.Ex
                 return builtin(ctx, "ow_type string " + args.Get(0).ty, args, 0);
             }
             if (args.Len() != 1 || !buffer(args.Get(0).ty)) { Panic("expected buffer for Reflect.TypeOf"); }
-            let reflect = ir.expr("buffer_type", "string", "");
+            const reflect = ir.expr("buffer_type", "string", "");
             reflect.args.Push(args.Get(0));
             return reflect;
         }
@@ -762,7 +762,7 @@ fn call(ctx: Context, alias: string, name: string, args: List<ir.Expr>) -> ir.Ex
     if (alias == "" && name == "Assert") { return builtin(ctx, "assert_ok void bool", args, 0); }
     if (alias == "" && (name == "AssertEq" || name == "AssertNe")) {
         if (args.Len() != 2) { Panic("AssertEq expects two arguments"); }
-        let check = ir.expr("builtin", "void", "assert_ok");
+        const check = ir.expr("builtin", "void", "assert_ok");
         var op = "==";
         if (name == "AssertNe") { op = "!="; }
         check.args.Push(binary(ctx, op, args.Get(0), args.Get(1)));
@@ -780,14 +780,14 @@ fn decimal(text: string) -> string {
     // Do not forward an octal-looking number to C. Input is decimal digits.
     var i: int32 = 0;
     while (i + 1 < text.Len() && text.Substr(i, 1) == "0") { i += 1; }
-    let n = text.Substr(i, text.Len() - i);
+    const n = text.Substr(i, text.Len() - i);
     if (n.Len() > 19) { Panic("integer literal out of range"); }
     if (n.Len() == 19) {
-        let max = "9223372036854775807";
+        const max = "9223372036854775807";
         var j: int32 = 0;
         while (j < 19) {
-            let a = n.Substr(j, 1).ToI64();
-            let b = max.Substr(j, 1).ToI64();
+            const a = n.Substr(j, 1).ToI64();
+            const b = max.Substr(j, 1).ToI64();
             if (a > b) { Panic("integer literal out of range"); }
             if (a < b) { break; }
             j += 1;
@@ -802,20 +802,20 @@ fn pop(stack: List<ir.Expr>) -> ir.Expr {
 }
 
 fn expression(ctx: Context, tokens: List<lex.Token>) -> ir.Expr {
-    let stack: List<ir.Expr> = List.New();
+    const stack: List<ir.Expr> = List.New();
     var i: int32 = 0;
     while (i < tokens.Len()) {
-        let t = tokens.Get(i);
+        const t = tokens.Get(i);
         i += 1;
         if (lex.is_num(t)) {
-            let n = decimal(t.text);
+            const n = decimal(t.text);
             var ty = "int32";
             if (n.ToI64() > 2147483647) { ty = "int64"; }
             stack.Push(ir.expr("int", ty, n));
         } else if (lex.is_float(t)) {
             stack.Push(ir.expr("float", "float64", t.text));
         } else if (lex.is_bytes(t)) {
-            let literal = ir.expr("builtin", "byte[]", "bytes_from");
+            const literal = ir.expr("builtin", "byte[]", "bytes_from");
             literal.args.Push(ir.expr("string", "string", t.text));
             stack.Push(literal);
         } else if (lex.is_str(t)) {
@@ -835,7 +835,7 @@ fn expression(ctx: Context, tokens: List<lex.Token>) -> ir.Expr {
         } else if (lex.is_struct_ctor(t)) {
             stack.Push(construct(ctx, t, stack));
         } else if (lex.is_field(t)) {
-            let obj = pop(stack);
+            const obj = pop(stack);
             if (obj.ty == "module" && obj.data == "Json" && t.text == "Order" && !ctx.owner.files.Has("Json") && !ctx.owner.packages.Has("Json")) {
                 stack.Push(ir.expr("module", "module", "Json.Order"));
             } else if (obj.ty == "module" && ctx.owner.files.Has(obj.data)) {
@@ -844,7 +844,7 @@ fn expression(ctx: Context, tokens: List<lex.Token>) -> ir.Expr {
                 stack.Push(field(ctx, obj, t.text));
             }
         } else if (lex.is_array(t)) {
-            let array = ir.expr("array", "array?", ToString(t.aux));
+            const array = ir.expr("array", "array?", ToString(t.aux));
             var start = stack.Len() - t.aux;
             if (start < 0) { Panic("missing array element"); }
             var j = start;
@@ -855,43 +855,43 @@ fn expression(ctx: Context, tokens: List<lex.Token>) -> ir.Expr {
             while (stack.Len() > start) { stack.Pop(); }
             stack.Push(array);
         } else if (t.kind == 30) {
-            let rhs = value(pop(stack));
-            let obj = value(pop(stack));
-            let dest = field(ctx, obj, t.text);
+            const rhs = value(pop(stack));
+            const obj = value(pop(stack));
+            const dest = field(ctx, obj, t.text);
             adapt(ctx, rhs, dest.ty, t.text);
-            let store = ir.expr("field_store", "void", dest.data);
+            const store = ir.expr("field_store", "void", dest.data);
             store.args.Push(rhs);
             store.args.Push(obj);
             stack.Push(store);
         } else if (t.kind == 15) {
-            let rhs = value(pop(stack));
-            let index = value(pop(stack));
-            let base = value(pop(stack));
+            const rhs = value(pop(stack));
+            const index = value(pop(stack));
+            const base = value(pop(stack));
             if (!buffer(base.ty) && !sequence(infer(ctx, base))) { Panic("invalid indexed assignment"); }
-            let operands: List<ir.Expr> = List.New();
+            const operands: List<ir.Expr> = List.New();
             operands.Push(index);
             operands.Push(rhs);
             var method = "Set";
             if (sequence(base.ty)) { method = "[]="; }
-            let target = member(ctx, base, method, operands);
+            const target = member(ctx, base, method, operands);
             // Host assignment evaluates the right side before the lvalue.
             // A normal Set() call still evaluates its receiver first.
-            let store = ir.expr("indexed_store", "void", target.data);
+            const store = ir.expr("indexed_store", "void", target.data);
             store.args.Push(rhs);
             store.args.Push(base);
             store.args.Push(index);
             stack.Push(store);
         } else if (lex.is_index(t)) {
-            let idx = pop(stack);
-            let obj = pop(stack);
-            let indices: List<ir.Expr> = List.New();
+            const idx = pop(stack);
+            const obj = pop(stack);
+            const indices: List<ir.Expr> = List.New();
             indices.Push(idx);
             var method = "Get";
             if (sequence(infer(ctx, obj)) || obj.ty.StartsWith("R:L:")) { method = "[]"; }
             else if (!buffer(obj.ty)) { Panic("invalid indexed read"); }
             stack.Push(member(ctx, obj, method, indices));
         } else if (lex.is_call(t) || lex.is_method(t)) {
-            let args: List<ir.Expr> = List.New();
+            const args: List<ir.Expr> = List.New();
             if (stack.Len() < t.aux) { Panic("missing call argument"); }
             var j: int32 = stack.Len() - t.aux;
             while (j < stack.Len()) { args.Push(stack.Get(j)); j += 1; }
@@ -899,7 +899,7 @@ fn expression(ctx: Context, tokens: List<lex.Token>) -> ir.Expr {
             while (j > 0) { stack.Pop(); j -= 1; }
             var alias = "";
             if (lex.is_method(t)) {
-                let receiver = pop(stack);
+                const receiver = pop(stack);
                 if (receiver.ty != "module") {
                     while (j < args.Len()) { value(args.Get(j)); j += 1; }
                     stack.Push(member(ctx, value(receiver), t.text, args));
@@ -909,27 +909,27 @@ fn expression(ctx: Context, tokens: List<lex.Token>) -> ir.Expr {
             }
             stack.Push(call(ctx, alias, t.text, args));
         } else if (lex.is_sym(t, "neg") || lex.is_sym(t, "!")) {
-            let arg = pop(stack);
+            const arg = pop(stack);
             if (t.text == "!") { require(arg.ty, "bool", t.text); }
             else if (width(arg.ty) == 0 && arg.ty != "float64" && arg.ty != "uint64") { Panic("unary minus requires number"); }
-            let unary = ir.expr(t.text, arg.ty, "");
+            const unary = ir.expr(t.text, arg.ty, "");
             unary.args.Push(arg);
             stack.Push(unary);
         } else if (t.kind == 3) {
-            let rhs = pop(stack);
-            let lhs = pop(stack);
+            const rhs = pop(stack);
+            const lhs = pop(stack);
             stack.Push(binary(ctx, t.text, lhs, rhs));
         } else if (t.kind == 13) {
-            let arg = pop(stack);
-            let target = symbols.bound(ctx.index, ctx.owner, t.text, ctx.types);
+            const arg = pop(stack);
+            const target = symbols.bound(ctx.index, ctx.owner, t.text, ctx.types);
             if (arg.ty == "O:" + target) {
-                let unwrap = ir.expr("builtin", target, "ch_unwrap");
+                const unwrap = ir.expr("builtin", target, "ch_unwrap");
                 unwrap.args.Push(arg);
                 stack.Push(unwrap);
             } else if (target == arg.ty) { stack.Push(arg); }
             else {
                 if ((width(target) == 0 && target != "float64" && target != "uint64") || (width(arg.ty) == 0 && arg.ty != "uint64")) { Panic("invalid cast to " + target); }
-                let cast = ir.expr("cast", target, "");
+                const cast = ir.expr("cast", target, "");
                 cast.args.Push(arg);
                 stack.Push(cast);
             }
@@ -938,20 +938,20 @@ fn expression(ctx: Context, tokens: List<lex.Token>) -> ir.Expr {
         }
     }
     if (stack.Len() != 1) { Panic("malformed expression"); }
-    let result = stack.Pop();
+    const result = stack.Pop();
     if (result.ty == "target") { Panic("task target is not a value"); }
     if (result.ty == "module") { Panic("module is not a value"); }
     return result;
 }
 
 fn initialize(index: symbols.Index, sym: symbols.Symbol) -> ir.Routine {
-    let node = sym.decl;
-    let f = new ir.Routine {
+    const node = sym.decl;
+    const f = new ir.Routine {
         label: sym.label, result: "", params: 0,
         slots: List.New(), body: List.New(), calls: List.New(), workers: List.New(), main_only: "",
     };
-    let ctx = new Context { index: index, owner: sym.owner, routine: f, bindings: List.New(), types: sym.types };
-    let s = ir.step("return");
+    const ctx = new Context { index: index, owner: sym.owner, routine: f, bindings: List.New(), types: sym.types };
+    const s = ir.step("return");
     s.value = value(expression(ctx, node.rpn));
     if (index.globals.Has(sym.label)) {
         f.result = index.globals.Get(sym.label);
@@ -968,11 +968,11 @@ fn initialize(index: symbols.Index, sym: symbols.Symbol) -> ir.Routine {
 fn store_name(ctx: Context, node: parser.Node, b: Binding) -> ir.Step {
     if (!b.writable) { Panic("immutable binding " + node.name); }
     if (b.ty.StartsWith("own:")) { Panic("unsupported ownership reassignment"); }
-    let s = ir.step("store");
+    const s = ir.step("store");
     s.value = value(expression(ctx, node.rpn));
     // For simple names the parser already included the compound operation.
     if (node.aux > 1 && node.name.Contains(".")) {
-        let ops = "+-*/%";
+        const ops = "+-*/%";
         s.value = binary(ctx, ops.Substr(node.aux - 2, 1), ir.expr("global", b.ty, b.slot), s.value);
     }
     adapt(ctx, s.value, b.ty, node.name);
@@ -985,26 +985,26 @@ fn lower(ctx: Context, nodes: List<parser.Node>, out: List<ir.Step>, base: int32
     var returns = false;
     var i: int32 = 0;
     while (i < nodes.Len()) {
-        let node = nodes.Get(i);
+        const node = nodes.Get(i);
         i += 1;
         if (node.exported) { Panic("pub inside function"); }
         if (node.kind == 16) {
             ctx.owner.policy.require_module("Task", ctx.owner.path);
-            let invocation = expression(ctx, node.rpn);
+            const invocation = expression(ctx, node.rpn);
             if (invocation.op != "call") { Panic("wang func expects a named function call"); }
-            let spawn = ir.step("eval");
+            const spawn = ir.step("eval");
             spawn.value = job_for(ctx, invocation, ir.expr("none", "void", ""));
             out.Push(spawn);
             continue;
         }
         if (node.kind == 15) {
-            let scope = ir.step("scope");
+            const scope = ir.step("scope");
             if (lower(ctx, node.body, scope.body, ctx.bindings.Len(), depth)) { returns = true; }
             out.Push(scope);
             continue;
         }
         if (node.kind == 1) {
-            let s = ir.step("store");
+            const s = ir.step("store");
             s.value = value(expression(ctx, node.rpn));
             var ty = s.value.ty;
             if (node.annotation != "") {
@@ -1017,11 +1017,11 @@ fn lower(ctx: Context, nodes: List<parser.Node>, out: List<ir.Step>, base: int32
             out.Push(s);
         } else if (node.kind == 11) {
             if (node.name.Contains(".")) {
-                let path = node.name.Split(".");
+                const path = node.name.Split(".");
                 var j: int32 = 1;
                 var obj = ir.expr("empty", "", "");
                 if (find(ctx, path.Get(0)) < 0 && ctx.owner.files.Has(path.Get(0))) {
-                    let sym = symbols.lookup(ctx.index, ctx.owner, path.Get(0), path.Get(1));
+                    const sym = symbols.lookup(ctx.index, ctx.owner, path.Get(0), path.Get(1));
                     if (path.Len() == 2) {
                         out.Push(store_name(ctx, node, global_binding(ctx, sym)));
                         continue;
@@ -1033,53 +1033,53 @@ fn lower(ctx: Context, nodes: List<parser.Node>, out: List<ir.Step>, base: int32
                     obj = field(ctx, obj, path.Get(j));
                     j += 1;
                 }
-                let dest = field(ctx, obj, path.Get(j));
-                let set = ir.step("put");
+                const dest = field(ctx, obj, path.Get(j));
+                const set = ir.step("put");
                 set.limit = obj;
                 set.slot = dest.data;
                 set.value = expression(ctx, node.rpn);
                 if (node.aux > 1) {
-                    let ops = "+-*/%";
+                    const ops = "+-*/%";
                     set.value = binary(ctx, ops.Substr(node.aux - 2, 1), dest, set.value);
                 }
                 adapt(ctx, set.value, dest.ty, node.name);
                 out.Push(set);
                 continue;
             }
-            let pos = find(ctx, node.name);
+            const pos = find(ctx, node.name);
             if (pos < 0) {
                 if (!ctx.index.modules.Get(ctx.owner.path).entries.Has(node.name)) { Panic("unknown assignment target " + node.name); }
-                let sym = symbols.lookup(ctx.index, ctx.owner, "", node.name);
+                const sym = symbols.lookup(ctx.index, ctx.owner, "", node.name);
                 out.Push(store_name(ctx, node, global_binding(ctx, sym)));
             } else { out.Push(store_name(ctx, node, ctx.bindings.Get(pos))); }
         } else if (node.kind == 2) {
-            let s = ir.step("return");
+            const s = ir.step("return");
             if (node.rpn.Len() > 0) { s.value = value(expression(ctx, node.rpn)); }
             adapt(ctx, s.value, ctx.routine.result, "return");
             out.Push(s);
             returns = true;
         } else if (node.kind == 3) {
             if (node.aux != 1) { Panic("expected semicolon after expression"); }
-            let s = ir.step("eval");
+            const s = ir.step("eval");
             s.value = expression(ctx, node.rpn);
             infer(ctx, s.value);
             out.Push(s);
         } else if (node.kind == 4) {
-            let s = ir.step("if");
+            const s = ir.step("if");
             s.value = expression(ctx, node.cond);
             require(s.value.ty, "bool", "if");
-            let a = lower(ctx, node.body, s.body, ctx.bindings.Len(), depth);
-            let b = lower(ctx, node.alt, s.alt, ctx.bindings.Len(), depth);
+            const a = lower(ctx, node.body, s.body, ctx.bindings.Len(), depth);
+            const b = lower(ctx, node.alt, s.alt, ctx.bindings.Len(), depth);
             if (a && b) { returns = true; }
             out.Push(s);
         } else if (node.kind == 5 || node.kind == 13) {
-            let s = ir.step("while");
-            let start = ctx.bindings.Len();
+            const s = ir.step("while");
+            const start = ctx.bindings.Len();
             if (node.kind == 13) {
                 s.op = "range";
                 s.value = expression(ctx, node.rpn);
                 s.limit = expression(ctx, node.cond);
-                let ty = common(ctx, s.value, s.limit);
+                const ty = common(ctx, s.value, s.limit);
                 s.slot = bind(ctx, node.name, ty, false, start);
             } else {
                 s.value = expression(ctx, node.cond);
@@ -1103,8 +1103,8 @@ fn lower(ctx: Context, nodes: List<parser.Node>, out: List<ir.Step>, base: int32
 // The synthetic method is an ordinary typed routine, so pruning and worker
 // restrictions follow the same call graph as for direct method calls.
 fn dispatch(index: symbols.Index, method: symbols.Symbol) -> ir.Routine {
-    let decl = method.decl;
-    let f = new ir.Routine {
+    const decl = method.decl;
+    const f = new ir.Routine {
         label: method.label, result: symbols.result_type(index, method), params: decl.args.Len() + 1,
         slots: List.New(), body: List.New(), calls: List.New(), workers: List.New(), main_only: "",
     };
@@ -1116,41 +1116,41 @@ fn dispatch(index: symbols.Index, method: symbols.Symbol) -> ir.Routine {
     }
     var i: int32 = 0;
     while (i < index.ordered.Len()) {
-        let cls = index.ordered.Get(i);
+        const cls = index.ordered.Get(i);
         i += 1;
         if (cls.decl.kind != 7 || !symbols.implements_type(index, cls.label, method.receiver)) { continue; }
-        let key = cls.label + "." + decl.name;
+        const key = cls.label + "." + decl.name;
         if (!index.methods.Has(key)) { Panic("missing interface method " + cls.decl.name + "." + decl.name); }
-        let actual = index.methods.Get(key);
+        const actual = index.methods.Get(key);
         if (actual.decl.args.Len() != decl.args.Len() || symbols.result_type(index, actual) != f.result) {
             Panic("interface signature mismatch " + decl.name);
         }
-        let guard = ir.step("if");
+        const guard = ir.step("if");
         guard.value = ir.expr("class_is", "bool", cls.label);
         guard.value.args.Push(ir.expr("load", method.receiver, "v0"));
-        let call = ir.expr("call", f.result, actual.label);
+        const call = ir.expr("call", f.result, actual.label);
         call.args.Push(ir.expr("load", method.receiver, "v0"));
         p = 0;
         while (p < decl.args.Len()) {
-            let ty = symbols.bound(index, actual.owner, actual.decl.arg_types.Get(p), actual.types);
+            const ty = symbols.bound(index, actual.owner, actual.decl.arg_types.Get(p), actual.types);
             if (ty != f.slots.Get(p + 1)) { Panic("interface signature mismatch " + decl.name); }
             call.args.Push(ir.expr("load", ty, "v" + ToString(p + 1)));
             p += 1;
         }
         f.calls.Push(actual.label);
         if (f.result == "void") {
-            let run = ir.step("eval");
+            const run = ir.step("eval");
             run.value = call;
             guard.body.Push(run);
             guard.body.Push(ir.step("return"));
         } else {
-            let ret = ir.step("return");
+            const ret = ir.step("return");
             ret.value = call;
             guard.body.Push(ret);
         }
         f.body.Push(guard);
     }
-    let missing = ir.step("eval");
+    const missing = ir.step("eval");
     missing.value = ir.expr("builtin", "void", "panic_msg");
     missing.value.args.Push(ir.expr("string", "string", "unknown interface receiver " + decl.name));
     f.body.Push(missing);
@@ -1158,9 +1158,9 @@ fn dispatch(index: symbols.Index, method: symbols.Symbol) -> ir.Routine {
 }
 
 fn routine(index: symbols.Index, sym: symbols.Symbol) -> ir.Routine {
-    let node = sym.decl;
+    const node = sym.decl;
     if (node.kind != 6) { Panic("unsupported declaration " + node.name); }
-    let f = new ir.Routine {
+    const f = new ir.Routine {
         label: sym.label,
         result: symbols.result_type(index, sym),
         params: node.args.Len(),
@@ -1168,7 +1168,7 @@ fn routine(index: symbols.Index, sym: symbols.Symbol) -> ir.Routine {
         body: List.New(),
         calls: List.New(), workers: List.New(), main_only: "",
     };
-    let ctx = new Context { index: index, owner: sym.owner, routine: f, bindings: List.New(), types: sym.types };
+    const ctx = new Context { index: index, owner: sym.owner, routine: f, bindings: List.New(), types: sym.types };
     if (sym.receiver != "") {
         bind(ctx, "self", sym.receiver, false, 0);
         f.params += 1;
@@ -1182,7 +1182,7 @@ fn routine(index: symbols.Index, sym: symbols.Symbol) -> ir.Routine {
         foreign_body(ctx, node);
         return f;
     }
-    let returns = lower(ctx, node.body, f.body, 0, 0);
+    const returns = lower(ctx, node.body, f.body, 0, 0);
     if (!returns && f.result != "void") { Panic("missing return in " + node.name); }
     return f;
 }
@@ -1190,7 +1190,7 @@ fn routine(index: symbols.Index, sym: symbols.Symbol) -> ir.Routine {
 // Tests are a separate IR root, not a textual main appended to the input.
 // Only declarations in the entry file are eligible, never imported tests.
 fn test_driver(index: symbols.Index, root: graph.SourceUnit) -> ir.Routine {
-    let f = new ir.Routine {
+    const f = new ir.Routine {
         label: "run_tests", result: "void", params: 0,
         slots: List.New(), body: List.New(), calls: List.New(), workers: List.New(), main_only: "",
     };
@@ -1201,20 +1201,20 @@ fn test_driver(index: symbols.Index, root: graph.SourceUnit) -> ir.Routine {
         var target = "";
         var reason = "";
         while (i < root.nodes.Len() && root.nodes.Get(i).kind == 12) {
-            let attr = root.nodes.Get(i);
+            const attr = root.nodes.Get(i);
             i += 1;
             if (attr.name == "Platform") { target = attr.args.Get(0); }
             if (attr.name == "Skip") { reason = "skip"; }
             if (attr.name == "Ignore") { reason = "ignore"; }
         }
-        let sym = symbols.lookup(index, root, "", root.nodes.Get(i).name);
+        const sym = symbols.lookup(index, root, "", root.nodes.Get(i).name);
         if (sym.decl.type_params.Len() != 0 || sym.decl.args.Len() != 0 || symbols.result_type(index, sym) != "void") {
             Panic("expected @Test fn " + sym.decl.name + "() with no return value");
         }
         total += 1;
         var body = f.body;
         if (reason != "" || target != "") {
-            let skip = ir.step("eval");
+            const skip = ir.step("eval");
             skip.value = ir.expr("builtin", "void", "test_skip");
             skip.value.args.Push(ir.expr("string", "string", sym.decl.name));
             if (reason != "") {
@@ -1222,27 +1222,27 @@ fn test_driver(index: symbols.Index, root: graph.SourceUnit) -> ir.Routine {
                 f.body.Push(skip);
                 continue;
             }
-            let guard = ir.step("if");
+            const guard = ir.step("if");
             guard.value = ir.expr("builtin", "bool", "target_" + target);
             f.body.Push(guard);
             skip.value.args.Push(ir.expr("string", "string", "platform:" + target));
             guard.alt.Push(skip);
             body = guard.body;
         }
-        let begin = ir.step("eval");
+        const begin = ir.step("eval");
         begin.value = ir.expr("builtin", "void", "test_begin");
         begin.value.args.Push(ir.expr("string", "string", sym.decl.name));
         body.Push(begin);
-        let run = ir.step("eval");
+        const run = ir.step("eval");
         run.value = ir.expr("call", "void", sym.label);
         body.Push(run);
         f.calls.Push(sym.label);
-        let pass = ir.step("eval");
+        const pass = ir.step("eval");
         pass.value = ir.expr("builtin", "void", "test_pass");
         body.Push(pass);
     }
     if (total == 0) { Panic("no @Test functions in entry"); }
-    let end = ir.step("eval");
+    const end = ir.step("eval");
     end.value = ir.expr("builtin", "void", "test_summary");
     f.body.Push(end);
     return f;
@@ -1261,13 +1261,13 @@ pub fn check(files: List<graph.SourceUnit>) {
 }
 
 fn analyze(files: List<graph.SourceUnit>, tests: bool, only_check: bool) -> ir.Program {
-    let index = symbols.collect(files);
+    const index = symbols.collect(files);
     var m: int32 = 0;
     while (m < files.Len()) {
-        let nodes = files.Get(m).nodes;
+        const nodes = files.Get(m).nodes;
         var j: int32 = 0;
         while (j < nodes.Len()) {
-            let n = nodes.Get(j);
+            const n = nodes.Get(j);
             if (n.kind == 8 && n.aux == 0 && n.name != "os" && n.name != "fs") {
                 var alias = n.name;
                 if (n.args.Len() > 0) { alias = n.args.Get(0); }
@@ -1277,28 +1277,28 @@ fn analyze(files: List<graph.SourceUnit>, tests: bool, only_check: bool) -> ir.P
         }
         m += 1;
     }
-    let root = files.Get(files.Len() - 1);
-    let all: Map<string, ir.Routine> = Map.New();
-    let jobs: List<string> = List.New();
+    const root = files.Get(files.Len() - 1);
+    const all: Map<string, ir.Routine> = Map.New();
+    const jobs: List<string> = List.New();
     var entry = "run_tests";
     if (tests) {
         all.Set(entry, test_driver(index, root));
     } else if (!only_check) {
-        let start = symbols.lookup(index, root, "", "main");
+        const start = symbols.lookup(index, root, "", "main");
         if (start.decl.kind != 6 || start.decl.aux == 1 || start.decl.type_params.Len() != 0 || start.decl.args.Len() != 0 || symbols.result_type(index, start) != "void") {
             Panic("expected fn main() with no return value");
         }
         entry = start.label;
     }
-    let dispatchers: List<symbols.Symbol> = List.New();
+    const dispatchers: List<symbols.Symbol> = List.New();
     // Resolve explicitly typed slots before lowering any initializer. Infer
     // the rest in module order before checking even an earlier function.
-    let globals: List<ir.Routine> = List.New();
+    const globals: List<ir.Routine> = List.New();
     var i: int32 = 0;
     while (i < index.ordered.Len()) {
-        let sym = index.ordered.Get(i);
+        const sym = index.ordered.Get(i);
         if (sym.decl.kind == 1 && sym.decl.annotation != "") {
-            let ty = symbols.result_type(index, sym);
+            const ty = symbols.result_type(index, sym);
             if (ty == "void") { Panic("void global " + sym.decl.name); }
             index.globals.Set(sym.label, ty);
         }
@@ -1306,9 +1306,9 @@ fn analyze(files: List<graph.SourceUnit>, tests: bool, only_check: bool) -> ir.P
     }
     i = 0;
     while (i < index.ordered.Len()) {
-        let sym = index.ordered.Get(i);
+        const sym = index.ordered.Get(i);
         if (sym.decl.kind == 1) {
-            let init = initialize(index, sym);
+            const init = initialize(index, sym);
             globals.Push(init);
             all.Set(sym.label, init);
             var worker_i: int32 = 0;
@@ -1318,7 +1318,7 @@ fn analyze(files: List<graph.SourceUnit>, tests: bool, only_check: bool) -> ir.P
     }
     i = 0;
     while (i < index.ordered.Len()) {
-        let sym = index.ordered.Get(i);
+        const sym = index.ordered.Get(i);
         if (sym.decl.kind == 1) { i += 1; continue; }
         if (sym.decl.type_params.Len() > 0 && sym.types.Len() == 0) {
             i += 1;
@@ -1327,14 +1327,14 @@ fn analyze(files: List<graph.SourceUnit>, tests: bool, only_check: bool) -> ir.P
         if (sym.decl.kind == 7) {
             var k: int32 = 0;
             while (k < sym.decl.arg_types.Len()) {
-                let field_ty = symbols.bound(index, sym.owner, sym.decl.arg_types.Get(k), sym.types);
+                const field_ty = symbols.bound(index, sym.owner, sym.decl.arg_types.Get(k), sym.types);
                 if (field_ty.StartsWith("own:")) { Panic("unsupported ownership field"); }
                 k += 1;
             }
         } else if (sym.receiver != "" && index.classes.Get(sym.receiver).decl.aux == 2) {
             dispatchers.Push(sym);
         } else {
-            let checked = routine(index, sym);
+            const checked = routine(index, sym);
             all.Set(sym.label, checked);
             var k: int32 = 0;
             while (k < checked.workers.Len()) { jobs.Push(checked.workers.Get(k)); k += 1; }
@@ -1344,17 +1344,17 @@ fn analyze(files: List<graph.SourceUnit>, tests: bool, only_check: bool) -> ir.P
     // Type checking the concrete bodies may have registered specializations.
     i = 0;
     while (i < dispatchers.Len()) {
-        let method = dispatchers.Get(i);
+        const method = dispatchers.Get(i);
         all.Set(method.label, dispatch(index, method));
         i += 1;
     }
     // A helper cannot bypass the main-thread restriction on global registries.
-    let visited: Map<string, bool> = Map.New();
+    const visited: Map<string, bool> = Map.New();
     while (jobs.Len() > 0) {
-        let label = jobs.Pop();
+        const label = jobs.Pop();
         if (!visited.Has(label)) {
             visited.Set(label, true);
-            let worker = all.Get(label);
+            const worker = all.Get(label);
             if (worker.main_only != "") { Panic("unsupported worker operation " + worker.main_only); }
             var j: int32 = 0;
             while (j < worker.calls.Len()) { jobs.Push(worker.calls.Get(j)); j += 1; }
@@ -1362,25 +1362,25 @@ fn analyze(files: List<graph.SourceUnit>, tests: bool, only_check: bool) -> ir.P
     }
     if (only_check) { return new ir.Program { entry: "", functions: List.New(), globals: globals }; }
     // Check dead code too; only emission uses the entry's transitive closure.
-    let used: Map<string, bool> = Map.New();
-    let todo: List<string> = List.New();
+    const used: Map<string, bool> = Map.New();
+    const todo: List<string> = List.New();
     todo.Push(entry);
     // An initializer is an execution root even if its result is never read.
     i = 0;
     while (i < globals.Len()) { todo.Push(globals.Get(i).label); i += 1; }
     while (todo.Len() > 0) {
-        let label = todo.Pop();
+        const label = todo.Pop();
         if (!used.Has(label)) {
             used.Set(label, true);
-            let f = all.Get(label);
+            const f = all.Get(label);
             var j: int32 = 0;
             while (j < f.calls.Len()) { todo.Push(f.calls.Get(j)); j += 1; }
         }
     }
-    let result = new ir.Program { entry: entry, functions: List.New(), globals: globals };
+    const result = new ir.Program { entry: entry, functions: List.New(), globals: globals };
     i = 0;
     while (i < index.ordered.Len()) {
-        let sym = index.ordered.Get(i);
+        const sym = index.ordered.Get(i);
         if (used.Has(sym.label)) { result.functions.Push(all.Get(sym.label)); }
         i += 1;
     }

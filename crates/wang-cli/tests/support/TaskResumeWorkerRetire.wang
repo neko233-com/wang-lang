@@ -11,16 +11,16 @@ fn signed(ok: bool, value: int64) -> int64 {
 }
 
 async fn stages(first: Task, second: Task, observations: Channel<int64>, owner: Arc<int64>) {
-    let wait_outcome_0 = await first;
-    let a = match (wait_outcome_0) {
+    const wait_outcome_0 = await first;
+    const a = match (wait_outcome_0) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
     };
-    let retained = owner.Clone();
+    const retained = owner.Clone();
     observations.TrySend(signed(a, retained.Get()));
-    let wait_outcome_1 = await second;
-    let b = match (wait_outcome_1) {
+    const wait_outcome_1 = await second;
+    const b = match (wait_outcome_1) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
@@ -29,25 +29,25 @@ async fn stages(first: Task, second: Task, observations: Channel<int64>, owner: 
 }
 
 fn main() {
-    let marks: Channel<int64> = Channel.Create(2);
-    let shared: Arc<int64> = Arc.New(41);
-    let baseline = shared.StrongCount();
-    let first = Task.AfterMs(0);
-    let second = Task.AfterMs(0);
+    const marks: Channel<int64> = Channel.Create(2);
+    const shared: Arc<int64> = Arc.New(41);
+    const baseline = shared.StrongCount();
+    const first = Task.AfterMs(0);
+    const second = Task.AfterMs(0);
     Assert(first.Join() && second.Join());
 
-    let fast = stages(first, second, marks, shared);
+    const fast = stages(first, second, marks, shared);
     Assert(fast.Join() && fast.Join() && fast.IsCompleted());
     AssertEq(marks.Receive(), 41);
     AssertEq(marks.Receive(), 42);
     AssertEq(shared.StrongCount(), baseline);
     Io.Println("two continuations");
 
-    let ready: Channel<int64> = Channel.Create(1);
-    let gate: Channel<int64> = Channel.Create(1);
-    let pending = Task.Launch(hold, ready, gate);
+    const ready: Channel<int64> = Channel.Create(1);
+    const gate: Channel<int64> = Channel.Create(1);
+    const pending = Task.Launch(hold, ready, gate);
     AssertEq(ready.Receive(), 1);
-    let stopped = stages(first, pending, marks, shared);
+    const stopped = stages(first, pending, marks, shared);
     AssertEq(marks.Receive(), 41);
     Assert(stopped.Cancel() && !stopped.Join() && stopped.IsCancelled() && !stopped.IsFailed());
     Assert(!pending.IsDone() && !pending.IsCancelled());

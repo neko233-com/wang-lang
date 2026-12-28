@@ -14,27 +14,27 @@ fn must(value: bool) {
 }
 
 async fn counted(first: Task, step: Task, last: Task, owner: Arc<int>) {
-    let wait_outcome_0 = await first;
-    let start = match (wait_outcome_0) {
+    const wait_outcome_0 = await first;
+    const start = match (wait_outcome_0) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
     };
-    let held = owner.Clone();
-    let i = held.Get();
+    const held = owner.Clone();
+    const i = held.Get();
     Io.Println("enter counted range");
     for i in 0..8 {
-        let wait_outcome_1 = await step;
-        let ready = match (wait_outcome_1) {
+        const wait_outcome_1 = await step;
+        const ready = match (wait_outcome_1) {
             TaskOutcome.Ready() => true,
             TaskOutcome.Cancelled() => false,
             TaskOutcome.Failed() => false,
         };
-        let lexical = held.Clone();
+        const lexical = held.Clone();
         observe(i, lexical.Get(), ready);
     }
-    let wait_outcome_2 = await last;
-    let done = match (wait_outcome_2) {
+    const wait_outcome_2 = await last;
+    const done = match (wait_outcome_2) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
@@ -44,19 +44,19 @@ async fn counted(first: Task, step: Task, last: Task, owner: Arc<int>) {
 }
 
 fn drive(value: int) {
-    let ready: Channel<int> = Channel.Create(3);
-    let fa: Channel<int> = Channel.Create(1);
-    let fb: Channel<int> = Channel.Create(1);
-    let fc: Channel<int> = Channel.Create(1);
-    let a = Task.Launch(gated, ready, fa);
-    let b = Task.Launch(gated, ready, fb);
-    let c = Task.Launch(gated, ready, fc);
+    const ready: Channel<int> = Channel.Create(3);
+    const fa: Channel<int> = Channel.Create(1);
+    const fb: Channel<int> = Channel.Create(1);
+    const fc: Channel<int> = Channel.Create(1);
+    const a = Task.Launch(gated, ready, fa);
+    const b = Task.Launch(gated, ready, fb);
+    const c = Task.Launch(gated, ready, fc);
     ready.Receive();
     ready.Receive();
     ready.Receive();
-    let owner = Arc.New(value);
-    let baseline = owner.StrongCount();
-    let task = counted(a, b, c, owner);
+    const owner = Arc.New(value);
+    const baseline = owner.StrongCount();
+    const task = counted(a, b, c, owner);
     fa.Send(1);
     fb.Send(1);
     if (value > 0) {

@@ -18,8 +18,8 @@ fn must(value: bool) {
 }
 
 async fn alternate(first: Task, left: Task, right: Task, last: Task) {
-    let wait_outcome_1 = await first;
-    let start = match (wait_outcome_1) {
+    const wait_outcome_1 = await first;
+    const start = match (wait_outcome_1) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
@@ -28,22 +28,22 @@ async fn alternate(first: Task, left: Task, right: Task, last: Task) {
     var sum = 0;
     Io.Println("even target pending");
     for i in 0..4 {
-        let wait_outcome_0 = await (match (i % 2 == 0) {
+        const wait_outcome_0 = await (match (i % 2 == 0) {
             true => left,
             false => right,
         });
-        let ready = match (wait_outcome_0) {
+        const ready = match (wait_outcome_0) {
             TaskOutcome.Ready() => true,
             TaskOutcome.Cancelled() => false,
             TaskOutcome.Failed() => false,
         };
-        let value = score(ready, i);
+        const value = score(ready, i);
         sum += value;
         Io.Println(value);
         mark_next(i);
     }
-    let wait_outcome_2 = await last;
-    let done = match (wait_outcome_2) {
+    const wait_outcome_2 = await last;
+    const done = match (wait_outcome_2) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
@@ -53,20 +53,20 @@ async fn alternate(first: Task, left: Task, right: Task, last: Task) {
 }
 
 fn main() {
-    let ready: Channel<int> = Channel.Create(4);
-    let ga: Channel<int> = Channel.Create(1);
-    let gl: Channel<int> = Channel.Create(1);
-    let gr: Channel<int> = Channel.Create(1);
-    let gz: Channel<int> = Channel.Create(1);
-    let a = Task.Launch(gated, ready, ga);
-    let l = Task.Launch(gated, ready, gl);
-    let r = Task.Launch(gated, ready, gr);
-    let z = Task.Launch(gated, ready, gz);
+    const ready: Channel<int> = Channel.Create(4);
+    const ga: Channel<int> = Channel.Create(1);
+    const gl: Channel<int> = Channel.Create(1);
+    const gr: Channel<int> = Channel.Create(1);
+    const gz: Channel<int> = Channel.Create(1);
+    const a = Task.Launch(gated, ready, ga);
+    const l = Task.Launch(gated, ready, gl);
+    const r = Task.Launch(gated, ready, gr);
+    const z = Task.Launch(gated, ready, gz);
     ready.Receive();
     ready.Receive();
     ready.Receive();
     ready.Receive();
-    let pending = alternate(a, l, r, z);
+    const pending = alternate(a, l, r, z);
     Io.Println("alternating baseline");
     while (!Fs.Exists("alternating-release-first")) { Time.SleepMs(2); }
     ga.Send(1);

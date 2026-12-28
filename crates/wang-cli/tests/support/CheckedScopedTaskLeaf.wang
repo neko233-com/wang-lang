@@ -1,6 +1,6 @@
 fn failure_leaf() {
-    let payload: int64 = 17;
-    let local: Arc<int64> = Arc.New(payload);
+    const payload: int64 = 17;
+    const local: Arc<int64> = Arc.New(payload);
     Panic("scoped checked leaf failed");
     Io.Println("BAD-leaf-continuation");
 }
@@ -16,20 +16,20 @@ fn waiting_sibling(ready: Channel<int64>, release: Channel<int64>, effects: Chan
 }
 
 fn tree(handles: Channel<Task>, ready: Channel<int64>, release: Channel<int64>, effects: Channel<int64>) {
-    let failure = Task.LaunchScoped(failure_leaf);
-    let sibling = Task.LaunchScoped(waiting_sibling, ready, release, effects);
+    const failure = Task.LaunchScoped(failure_leaf);
+    const sibling = Task.LaunchScoped(waiting_sibling, ready, release, effects);
     handles.Send(failure);
     handles.Send(sibling);
 }
 
 fn observe(cancel_parent: bool) {
-    let ready: Channel<int64> = Channel.Create(1);
-    let release: Channel<int64> = Channel.Create(1);
-    let effects: Channel<int64> = Channel.Create(1);
-    let handles: Channel<Task> = Channel.Create(2);
-    let parent = Task.LaunchScoped(tree, handles, ready, release, effects);
-    let failed = handles.Receive();
-    let sibling = handles.Receive();
+    const ready: Channel<int64> = Channel.Create(1);
+    const release: Channel<int64> = Channel.Create(1);
+    const effects: Channel<int64> = Channel.Create(1);
+    const handles: Channel<Task> = Channel.Create(2);
+    const parent = Task.LaunchScoped(tree, handles, ready, release, effects);
+    const failed = handles.Receive();
+    const sibling = handles.Receive();
     AssertEq(ready.Receive(), 1);
 
     Assert(!failed.Join() && failed.IsDone() && failed.IsFailed() && !failed.IsCancelled());
@@ -55,17 +55,17 @@ fn observe(cancel_parent: bool) {
 }
 
 fn unlinked_control() {
-    let failure = Task.Launch(failure_leaf);
+    const failure = Task.Launch(failure_leaf);
     Assert(!failure.Join() && failure.IsFailed() && !failure.IsCancelled());
 }
 
 fn main() {
     observe(false);
     observe(true);
-    let success = Task.LaunchScoped(success_leaf);
+    const success = Task.LaunchScoped(success_leaf);
     Assert(success.Join() && success.IsCompleted() && !success.IsFailed() && !success.IsCancelled());
 
-    let control = Task.LaunchScoped(unlinked_control);
+    const control = Task.LaunchScoped(unlinked_control);
     Assert(control.Join() && control.IsCompleted() && !control.IsFailed());
     Io.Println("ordinary site stayed unlinked");
 }

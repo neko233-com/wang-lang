@@ -7,7 +7,7 @@ async fn max_u16() -> uint16 { return 65535; }
 async fn max_u32() -> uint32 { return 4294967295; }
 
 async fn observe_i8(results: Channel<int>) {
-    let outcome = await min_i8();
+    const outcome = await min_i8();
     results.TrySend(match (outcome) {
         TaskOutcome.Ready(v) => v as int,
         TaskOutcome.Cancelled() => 0,
@@ -16,7 +16,7 @@ async fn observe_i8(results: Channel<int>) {
 }
 
 async fn observe_i16(results: Channel<int>) {
-    let outcome = await neg_i16();
+    const outcome = await neg_i16();
     results.TrySend(match (outcome) {
         TaskOutcome.Ready(v) => v as int,
         TaskOutcome.Cancelled() => 0,
@@ -25,7 +25,7 @@ async fn observe_i16(results: Channel<int>) {
 }
 
 async fn observe_u8(results: Channel<int>) {
-    let outcome = await max_u8();
+    const outcome = await max_u8();
     results.TrySend(match (outcome) {
         TaskOutcome.Ready(v) => v as int,
         TaskOutcome.Cancelled() => 0,
@@ -34,7 +34,7 @@ async fn observe_u8(results: Channel<int>) {
 }
 
 async fn observe_u16(results: Channel<int>) {
-    let outcome = await max_u16();
+    const outcome = await max_u16();
     results.TrySend(match (outcome) {
         TaskOutcome.Ready(v) => v as int,
         TaskOutcome.Cancelled() => 0,
@@ -43,7 +43,7 @@ async fn observe_u16(results: Channel<int>) {
 }
 
 async fn observe_u32(results: Channel<int>) {
-    let outcome = await max_u32();
+    const outcome = await max_u32();
     results.TrySend(match (outcome) {
         TaskOutcome.Ready(v) => v as int,
         TaskOutcome.Cancelled() => 0,
@@ -52,8 +52,8 @@ async fn observe_u32(results: Channel<int>) {
 }
 
 async fn observe_wildcard_u16(results: Channel<int>) {
-    let outcome = await max_u16();
-    let code = match (outcome) {
+    const outcome = await max_u16();
+    const code = match (outcome) {
         TaskOutcome.Ready(_) => 7,
         TaskOutcome.Cancelled() => 8,
         TaskOutcome.Failed() => 9,
@@ -73,11 +73,11 @@ async fn fail_u32() -> uint32 {
 }
 
 async fn observe_cancel(ready: Channel<int>, gate: Channel<int>, results: Channel<int>) {
-    let worker = gated_u8(ready, gate);
+    const worker = gated_u8(ready, gate);
     AssertEq(ready.Receive(), 1);
     Assert(worker.Cancel());
-    let outcome = await worker;
-    let code = match (outcome) {
+    const outcome = await worker;
+    const code = match (outcome) {
         TaskOutcome.Ready(_) => 1,
         TaskOutcome.Cancelled() => 2,
         TaskOutcome.Failed() => 3,
@@ -87,9 +87,9 @@ async fn observe_cancel(ready: Channel<int>, gate: Channel<int>, results: Channe
 }
 
 async fn observe_failure(results: Channel<int>) {
-    let worker = fail_u32();
-    let outcome = await worker;
-    let code = match (outcome) {
+    const worker = fail_u32();
+    const outcome = await worker;
+    const code = match (outcome) {
         TaskOutcome.Ready(_) => 1,
         TaskOutcome.Cancelled() => 2,
         TaskOutcome.Failed() => 3,
@@ -99,40 +99,40 @@ async fn observe_failure(results: Channel<int>) {
 
 @Test
 fn ordinary_narrow_int_async_outcomes_cover_all_lanes() {
-    let results: Channel<int> = Channel.Create(16);
+    const results: Channel<int> = Channel.Create(16);
 
-    let i8_task = observe_i8(results);
+    const i8_task = observe_i8(results);
     Assert(i8_task.Join());
     AssertEq(results.Receive(), -128);
 
-    let i16_task = observe_i16(results);
+    const i16_task = observe_i16(results);
     Assert(i16_task.Join());
     AssertEq(results.Receive(), -1);
 
-    let u8_task = observe_u8(results);
+    const u8_task = observe_u8(results);
     Assert(u8_task.Join());
     AssertEq(results.Receive(), 255);
 
-    let u16_task = observe_u16(results);
+    const u16_task = observe_u16(results);
     Assert(u16_task.Join());
     AssertEq(results.Receive(), 65535);
 
-    let u32_task = observe_u32(results);
+    const u32_task = observe_u32(results);
     Assert(u32_task.Join());
     AssertEq(results.Receive(), 4294967295);
 
-    let wildcard_task = observe_wildcard_u16(results);
+    const wildcard_task = observe_wildcard_u16(results);
     Assert(wildcard_task.Join());
     AssertEq(results.Receive(), 7);
 
-    let ready: Channel<int> = Channel.Create(1);
-    let gate: Channel<int> = Channel.Create(1);
-    let cancel_task = observe_cancel(ready, gate, results);
+    const ready: Channel<int> = Channel.Create(1);
+    const gate: Channel<int> = Channel.Create(1);
+    const cancel_task = observe_cancel(ready, gate, results);
     AssertEq(results.Receive(), 2);
     Assert(!cancel_task.Join());
     Assert(cancel_task.IsCancelled());
 
-    let fail_task = observe_failure(results);
+    const fail_task = observe_failure(results);
     AssertEq(results.Receive(), 3);
     Assert(!fail_task.Join());
     Assert(fail_task.IsFailed());

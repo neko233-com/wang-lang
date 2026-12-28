@@ -77,9 +77,9 @@ mod tests {
             fn worker(x:float64) {}
             fn supply() -> int64 { return 7; }
             fn main() {
-                let direct = Task.Launch(worker, supply());
-                let handle = worker;
-                let aliased = Task.Launch(handle, 7);
+                const direct = Task.Launch(worker, supply());
+                const handle = worker;
+                const aliased = Task.Launch(handle, 7);
             }
         "#;
         let project = crate::driver::build_sources("main.wang", &[("main.wang".into(), source.into())])

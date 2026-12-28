@@ -12,7 +12,7 @@ fn log_sample(appender: string, path: string) {
     Log.Warn("be \{}", "stdlib warn");
     Log.SetFormat("json");
     Log.SetLevel("Trace");
-    let max_value: uint64 = -1 as uint64;
+    const max_value: uint64 = -1 as uint64;
     Log.Trace("\{} \{} \{} \{} \{} \{}", "a\n\"b", -42, true, 3.25, "场景", max_value);
     Log.Error("done");
     Log.Flush();
@@ -25,13 +25,13 @@ fn main() {
 
 @Test
 fn pinned_clock_and_both_layouts_are_exact() {
-    let dir = fs.temp_dir("native-log");
-    let path = dir + "/app.log";
+    const dir = fs.temp_dir("native-log");
+    const path = dir + "/app.log";
     log_sample("file", path);
     AssertEq(Log.Level(), "TRACE");
     AssertEq(fs.read_text(dir + "/app-2025-12-10.1.log"), "2025-12-10T13:20:00.000Z INFO  [引擎] be stdlib check\n2025-12-10T13:20:00.000Z WARN  [引擎] be stdlib warn\n");
-    let trace = r#"{"timestamp":"2025-12-10T13:20:00.000Z","level":"TRACE","logger":"引擎","message":"a\n\"b -42 true 3.25 场景 18446744073709551615","fields":null,"stack":null,"code":null,"span":null}"#;
-    let error_line = r#"{"timestamp":"2025-12-10T13:20:00.000Z","level":"ERROR","logger":"引擎","message":"done","fields":null,"stack":null,"code":null,"span":null}"#;
+    const trace = r#"{"timestamp":"2025-12-10T13:20:00.000Z","level":"TRACE","logger":"引擎","message":"a\n\"b -42 true 3.25 场景 18446744073709551615","fields":null,"stack":null,"code":null,"span":null}"#;
+    const error_line = r#"{"timestamp":"2025-12-10T13:20:00.000Z","level":"ERROR","logger":"引擎","message":"done","fields":null,"stack":null,"code":null,"span":null}"#;
     AssertEq(fs.read_text(path), trace + "\n" + error_line + "\n");
     fs.grant("delete");
     fs.remove_all(dir);
@@ -41,8 +41,8 @@ fn pinned_clock_and_both_layouts_are_exact() {
 @Platform("linux")
 @Test
 fn utf8_log_path_rotates_by_bytes_without_splitting_records() {
-    let dir = fs.temp_dir("native-log-bytes");
-    let path = dir + "/日志/服务.log";
+    const dir = fs.temp_dir("native-log-bytes");
+    const path = dir + "/日志/服务.log";
     Log.Configure(path, "info", 8, 1);
     Log.SetLogger("字节");
     Log.SetClock(0);
@@ -51,7 +51,7 @@ fn utf8_log_path_rotates_by_bytes_without_splitting_records() {
     Log.Info("一");
     Log.Info("二");
     Log.Info("三");
-    let prefix = "1970-01-01T00:00:00.000Z INFO  [字节] ";
+    const prefix = "1970-01-01T00:00:00.000Z INFO  [字节] ";
     AssertEq(fs.read_text(dir + "/日志/服务-1970-01-01.1.log"), prefix + "二\n");
     AssertEq(fs.read_text(path), prefix + "三\n");
     fs.grant("delete");
@@ -75,8 +75,8 @@ fn evaluate_arguments_before_filter_but_skip_placeholder_check() {
 
 @Test
 fn long_utf8_message_and_borrowed_arguments_survive() {
-    let dir = fs.temp_dir("native-log-long");
-    let path = dir + "/nested/app.log";
+    const dir = fs.temp_dir("native-log-long");
+    const path = dir + "/nested/app.log";
     Log.Configure(path, "debug", 10485760, 1);
     Log.SetAppender("file");
     Log.SetClock(0);
@@ -88,10 +88,10 @@ fn long_utf8_message_and_borrowed_arguments_survive() {
         payload = payload + payload;
         i += 1;
     }
-    let template = "key=\{}";
+    const template = "key=\{}";
     Log.Debug(template, payload);
     Log.Debug(template, "end");
-    let prefix = "1970-01-01T00:00:00.000Z DEBUG [shop] key=";
+    const prefix = "1970-01-01T00:00:00.000Z DEBUG [shop] key=";
     AssertEq(fs.read_text(path), prefix + payload + "\n" + prefix + "end\n");
     fs.grant("delete");
     fs.remove_all(dir);

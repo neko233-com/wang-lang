@@ -86,11 +86,11 @@ fn concrete_scalar_fields_mix_with_parameter_slots() {
         assert_eq!(project.functions[&format!("{}::Enabled", def.key)].ret, Type::Bool);
     }
     rejects(
-        "class Tagged<T> { readonly value:T; readonly label:string; }\nfn main(){ let t = new Tagged { value:1, label:2 }; }",
+        "class Tagged<T> { readonly value:T; readonly label:string; }\nfn main(){ const t = new Tagged { value:1, label:2 }; }",
         "E_GENERIC_CLASS_INFERENCE",
     );
     rejects(
-        "class Tagged<T> { readonly value:T; readonly label:string; }\nfn main(){ let t = new Tagged { value:1, label:\"x\", extra:true }; }",
+        "class Tagged<T> { readonly value:T; readonly label:string; }\nfn main(){ const t = new Tagged { value:1, label:\"x\", extra:true }; }",
         "E_GENERIC_CLASS_INFERENCE",
     );
 }
@@ -103,27 +103,27 @@ fn repeated_fields_execute_and_reject_mismatched_or_unused_slots() {
     assert_eq!(vm.host().take_out(), "generic repeated fields passed\n");
 
     rejects(
-        "class Pair<T> { readonly left:T; readonly right:T; }\nfn main(){ let a:int32 = 1; let b:int64 = 2; let p = new Pair { left:a, right:b }; }",
+        "class Pair<T> { readonly left:T; readonly right:T; }\nfn main(){ const a:int32 = 1; const b:int64 = 2; const p = new Pair { left:a, right:b }; }",
         "E_GENERIC_CLASS_INFERENCE",
     );
     rejects(
-        "class Pair<T> { readonly left:T; readonly right:T; }\nfn main(){ let p = new Pair<int32> { left:1, right:\"x\" }; }",
+        "class Pair<T> { readonly left:T; readonly right:T; }\nfn main(){ const p = new Pair<int32> { left:1, right:\"x\" }; }",
         "E_GENERIC_CLASS_ARGS",
     );
     rejects(
-        "class Pair<T> { readonly left:T; readonly right:T; }\nfn main(){ let p = new Pair<int32,bool> { left:1, right:2 }; }",
+        "class Pair<T> { readonly left:T; readonly right:T; }\nfn main(){ const p = new Pair<int32,bool> { left:1, right:2 }; }",
         "E_GENERIC_CLASS_ARGS",
     );
     rejects(
-        "class Missing<A,B> { readonly value:A; }\nfn main(){ let x = new Missing { value:1 }; }",
+        "class Missing<A,B> { readonly value:A; }\nfn main(){ const x = new Missing { value:1 }; }",
         "E_GENERIC_CLASS_DECL",
     );
     rejects(
-        "class Dup<T> { readonly a:T; readonly b:T; fn A()->T{return self.a;} fn B()->T{return self.a;} }\nfn main(){ let x = new Dup { a:1, b:2 }; }",
+        "class Dup<T> { readonly a:T; readonly b:T; fn A()->T{return self.a;} fn B()->T{return self.a;} }\nfn main(){ const x = new Dup { a:1, b:2 }; }",
         "E_GENERIC_CLASS_DECL",
     );
     rejects(
-        "class Dup<T> { readonly a:T; readonly a:T; }\nfn main(){ let x = new Dup { a:1, a:2 }; }",
+        "class Dup<T> { readonly a:T; readonly a:T; }\nfn main(){ const x = new Dup { a:1, a:2 }; }",
         "E_GENERIC_CLASS_DECL",
     );
 }

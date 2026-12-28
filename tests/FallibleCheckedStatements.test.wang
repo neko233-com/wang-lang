@@ -7,7 +7,7 @@ fn closed_result(value: int) -> int {
 }
 
 fn legacy_worker(owner: Arc<int>, values: Channel<int>) {
-    let local = owner.Clone();
+    const local = owner.Clone();
     var count: int = 0;
     for i in 0..2 {
         {
@@ -49,24 +49,24 @@ fn assignment_worker(trace: Channel<int>) {
 
 @Test
 fn fallible_closure_ignores_only_the_guaranteed_dead_suffix() {
-    let owner: Arc<int> = Arc.New(19);
-    let count = owner.StrongCount();
-    let values: Channel<int> = Channel.Create(1);
-    let worker = Task.LaunchFallible(legacy_worker, owner, values);
+    const owner: Arc<int> = Arc.New(19);
+    const count = owner.StrongCount();
+    const values: Channel<int> = Channel.Create(1);
+    const worker = Task.LaunchFallible(legacy_worker, owner, values);
     Assert(worker.Join());
     Assert(worker.IsCompleted());
     Assert(!worker.IsFailed());
     Assert(!worker.IsCancelled());
     AssertEq(owner.StrongCount(), count);
-    let value = values.ReceiveOr(-1);
+    const value = values.ReceiveOr(-1);
     AssertEq(value, 21);
     Io.Println(value);
 }
 
 @Test
 fn fallible_store_operands_follow_set_and_compound_order() {
-    let trace: Channel<int> = Channel.Create(9);
-    let worker = Task.LaunchFallible(assignment_worker, trace);
+    const trace: Channel<int> = Channel.Create(9);
+    const worker = Task.LaunchFallible(assignment_worker, trace);
     Assert(worker.Join());
     AssertEq(trace.Len(), 8);
     AssertEq(trace.ReceiveOr(-1), 2);

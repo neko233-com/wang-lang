@@ -17,7 +17,7 @@ class Arguments {
 
     fn fields(event: timer.Event) -> json {
         self.order = self.order * 10 + 3;
-        let data = Json.Object();
+        const data = Json.Object();
         Json.Put(data, "skipped", Json.FromI64(event.skipped));
         Json.Put(data, "next", Json.FromI64(event.next_ms));
         Json.Put(data, "meta", Json.Parse(r#"{"z":"猫","a":[true,null]}"#));
@@ -29,7 +29,7 @@ class Arguments {
 }
 
 fn record(level: string, event: timer.Event) {
-    let args = new Arguments { order: 0 };
+    const args = new Arguments { order: 0 };
     if (level == "info") {
         Log.InfoFields(args.message(), args.fields(event));
         AssertEq(args.order, 23);
@@ -40,7 +40,7 @@ fn record(level: string, event: timer.Event) {
 }
 
 fn main() {
-    let queue = timer.schedule(0, 4);
+    const queue = timer.schedule(0, 4);
     Assert(queue.every("save", 5, 10));
     Assert(queue.at("timeout", 5));
     Assert(queue.at("report", 45));
@@ -52,20 +52,20 @@ fn main() {
     Log.SetMaxLines(2);
     Log.SetFormat("pattern");
 
-    let first = queue.advance(36, 1);
+    const first = queue.advance(36, 1);
     Assert(first.ok && first.more);
     AssertEq(first.events.Len(), 1);
     Log.SetClock(queue.now_ms());
     record("info", first.events.Get(0));
     record("debug", first.events.Get(0));
 
-    let second = queue.advance(36, 1);
+    const second = queue.advance(36, 1);
     Assert(second.ok && !second.more);
     AssertEq(second.events.Len(), 1);
     record("warning", second.events.Get(0));
 
     // Rescheduling the periodic save preserves its original tie precedence.
-    let tied = queue.advance(45, 2);
+    const tied = queue.advance(45, 2);
     Assert(tied.ok && !tied.more);
     AssertEq(tied.events.Len(), 2);
     Log.SetClock(queue.now_ms());
@@ -73,7 +73,7 @@ fn main() {
     record("info", tied.events.Get(0));
     record("error", tied.events.Get(1));
 
-    let last = queue.advance(46, 1);
+    const last = queue.advance(46, 1);
     Assert(last.ok && !last.more);
     AssertEq(last.events.Len(), 1);
     Log.SetClock(queue.now_ms());

@@ -18,8 +18,8 @@ fn borrow_text(word: string) -> string {
 }
 
 fn score(word: string, label: Label, rounds: int32) -> int32 {
-    let idle = "idle";
-    let movement = "move:猫";
+    const idle = "idle";
+    const movement = "move:猫";
     var sum: int32 = 0;
     var i: int32 = 0;
     while (i < rounds) {
@@ -54,14 +54,14 @@ fn score(word: string, label: Label, rounds: int32) -> int32 {
 }
 
 fn main() {
-    let args = Os.Args();
+    const args = Os.Args();
     var rounds: int32 = 1024;
     if (args.Len() == 1 && args[0] == "2048") { rounds = 2048; }
 
-    let word = "猫abc";
-    let alias = word;
-    let label = new Label { text: word, polls: 0 };
-    let payload = word.AsBytes();
+    const word = "猫abc";
+    const alias = word;
+    const label = new Label { text: word, polls: 0 };
+    const payload = word.AsBytes();
     Io.Println(score(word, label, rounds));
     Io.Println(label.polls);
     Io.Println(word);

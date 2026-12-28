@@ -3,12 +3,12 @@ use wang_core::{driver::build_sources, BufferHost, Value, Vm};
 #[test]
 fn unsigned_context_rejects_negative_literals_at_the_whole_signed_span() {
     for (body, written, width) in [
-        ("fn main() { let v: uint8 = -1; }", "-1", "uint8"),
+        ("fn main() { const v: uint8 = -1; }", "-1", "uint8"),
         ("fn main() { var v: uint16 = 0; v = -17; }", "-17", "uint16"),
         ("fn helper() -> uint32 { return -2; } fn main() {}", "-2", "uint32"),
         ("fn helper(v: uint32) {} fn main() { helper(-5); }", "-5", "uint32"),
-        ("fn main() { let v: uint64 = -0xffff_ffff_ffff_ffff; }", "-0xffff_ffff_ffff_ffff", "uint64"),
-        ("fn main() { let v: uint64 = -9223372036854775808; }", "-9223372036854775808", "uint64"),
+        ("fn main() { const v: uint64 = -0xffff_ffff_ffff_ffff; }", "-0xffff_ffff_ffff_ffff", "uint64"),
+        ("fn main() { const v: uint64 = -9223372036854775808; }", "-9223372036854775808", "uint64"),
     ] {
         let source = format!("// 中文\n{body}");
         let errors = build_sources("main.wang", &[("main.wang".into(), source.clone())]).unwrap_err();
@@ -20,7 +20,7 @@ fn unsigned_context_rejects_negative_literals_at_the_whole_signed_span() {
         assert!(range.message.contains(&format!("does not fit in `{width}`")), "{range:?}");
     }
 
-    let source = "fn main() { let v: uint8 = -(-(-1)); }";
+    let source = "fn main() { const v: uint8 = -(-(-1)); }";
     let errors = build_sources("main.wang", &[("main.wang".into(), source.into())]).unwrap_err();
     assert!(errors.iter().any(|error| error.code.as_deref() == Some("E_INT_LITERAL_RANGE")
         && error.message.contains("integer literal `-1`")), "{errors:?}");
@@ -84,7 +84,7 @@ fn main() {}
     for (source, literal, message) in [
         ("fn bad(x: int8) -> bool { return x < -(-128); }", "-(-128)", "literal `128` does not fit in `int8`"),
         ("fn bad(x: int8) -> bool { return -(-128) <= x; }", "-(-128)", "literal `128` does not fit in `int8`"),
-        ("fn bad() { let x: int8 = -(-128); }", "-(-128)", "literal `128` does not fit in `int8`"),
+        ("fn bad() { const x: int8 = -(-128); }", "-(-128)", "literal `128` does not fit in `int8`"),
         ("fn bad(x: uint8) -> bool { return -(-(-1)) < x; }", "-(-(-1))", "literal `-1` does not fit in `uint8`"),
         ("fn bad(x: int64) -> bool { return x < -(-9223372036854775808); }",
             "-(-9223372036854775808)", "too large for int64"),
@@ -117,7 +117,7 @@ fn main() {}
     for source in [
         "fn bad(x: int64) -> bool { return -(-9223372036854775808) == x; }",
         "fn bad(x: int64) -> bool { return x == -(-9223372036854775808); }",
-        "fn bad() { let x = -(-9223372036854775808); }",
+        "fn bad() { const x = -(-9223372036854775808); }",
         "fn bad() -> int64 { return -(-9223372036854775808); }",
     ] {
         let errors = build_sources("main.wang", &[("main.wang".into(), source.into())]).unwrap_err();

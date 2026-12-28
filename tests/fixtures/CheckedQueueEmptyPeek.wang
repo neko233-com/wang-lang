@@ -13,6 +13,6 @@ fn pair(a: bool, b: bool) -> bool {
 }
 
 fn main() {
-    let q: Queue<bool> = Queue.New();
+    const q: Queue<bool> = Queue.New();
     Io.Println(pair(empty_read(q), after_read()));
 }

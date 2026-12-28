@@ -1,6 +1,6 @@
 // A raw ptr can be null, but only after explicit initialization.
 var selected: ptr = Ptr.Null();
-let snapshot: ptr = selected;
+const snapshot: ptr = selected;
 var default_count: int32;
 
 fn main() {

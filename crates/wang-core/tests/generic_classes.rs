@@ -19,11 +19,11 @@ fn rejects(source: &str, code: &str) {
 fn inferred_classes_use_concrete_constructor_fields_and_getters_once_per_key() {
     let project = check(&format!("{HOLDER} {}", r#"
         fn main() {
-            let numeric = new Holder { value:1.25 };
-            let copy = numeric;
-            let second = new Holder { value:0.5 };
-            let boolean = new Holder { value:false };
-            let string = new Holder { value:"neko" };
+            const numeric = new Holder { value:1.25 };
+            const copy = numeric;
+            const second = new Holder { value:0.5 };
+            const boolean = new Holder { value:false };
+            const string = new Holder { value:"neko" };
             Io.Println(copy.get()); Io.Println(numeric.value);
             Io.Println(second.get()); Io.Println(boolean.get()); Io.Println(string.get());
         }
@@ -60,7 +60,7 @@ fn same_short_class_name_in_different_modules_has_distinct_owner_identity() {
     let modules = [
         ("main.wang".into(), r#"import "a.wang" as a; import "b.wang" as b;
             fn main() {
-                let left = new a.Cell { value:7 }; let right = new b.Cell { value:9 };
+                const left = new a.Cell { value:7 }; const right = new b.Cell { value:9 };
                 Io.Println(left.Get()); Io.Println(right.Get());
             }"#.into()),
         ("a.wang".into(), "pub class Cell<T> { readonly value:T; pub fn Get()->T { return self.value; } }".into()),
@@ -79,36 +79,36 @@ fn same_short_class_name_in_different_modules_has_distinct_owner_identity() {
 
 #[test]
 fn erased_class_mismatch_and_other_unsupported_paths_do_not_execute() {
-    let old = format!("{HOLDER} fn main() {{ let holder = new Holder {{ value:2718 }}; let flag:bool = holder.get(); }}");
+    let old = format!("{HOLDER} fn main() {{ const holder = new Holder {{ value:2718 }}; const flag:bool = holder.get(); }}");
     let ds = check(&old).unwrap_err();
     assert!(ds.iter().any(|d| d.message.contains("expected `bool`, found `int32`")));
     let readonly = format!("{HOLDER} fn main() {{ var h = new Holder {{ value:1 }}; h.value = 2; }}");
     assert!(check(&readonly).unwrap_err().iter().any(|d| d.message.contains("readonly")));
     for (source, code) in [
-        ("fn main() { let escaped:any = new Holder { value:1 }; }", "E_GENERIC_CLASS_TARGET"),
-        ("fn main() { let h = new Holder { value:1 }; let escaped = h as any; }", "E_GENERIC_CLASS_TARGET"),
-        ("fn main() { let h = new Holder { value:1 }; let nested = [h]; }", "E_GENERIC_CLASS_TARGET"),
-        ("fn main() { let h = new Holder { value:1 }; Io.Println(h); }", "E_GENERIC_CLASS_TARGET"),
+        ("fn main() { const escaped:any = new Holder { value:1 }; }", "E_GENERIC_CLASS_TARGET"),
+        ("fn main() { const h = new Holder { value:1 }; const escaped = h as any; }", "E_GENERIC_CLASS_TARGET"),
+        ("fn main() { const h = new Holder { value:1 }; const nested = [h]; }", "E_GENERIC_CLASS_TARGET"),
+        ("fn main() { const h = new Holder { value:1 }; Io.Println(h); }", "E_GENERIC_CLASS_TARGET"),
         ("fn take_holder(x:Holder) {}", "E_GENERIC_CLASS_TARGET"),
         ("fn main() { var a = new Holder { value:1 }; a = new Holder { value:true }; }", "E_GENERIC_CLASS_TARGET"),
-        ("fn main() { let h = new Holder { value:1 }; Reflect.FieldSet(h,\"value\",true); }", "E_GENERIC_CLASS_TARGET"),
+        ("fn main() { const h = new Holder { value:1 }; Reflect.FieldSet(h,\"value\",true); }", "E_GENERIC_CLASS_TARGET"),
         ("var global_value = new Holder { value:1 };", "E_GENERIC_CLASS_TARGET"),
-        ("async fn unsupported() { let h = new Holder { value:1 }; }", "E_GENERIC_CLASS_TARGET"),
-        ("fn main() { let x:any = 1; let h = new Holder { value:x }; }", "E_GENERIC_CLASS_INFERENCE"),
-        ("fn main() { let h = new Holder { value:[1] }; }", "E_GENERIC_CLASS_INFERENCE"),
-        ("fn main() { let h = new Holder {}; }", "E_GENERIC_CLASS_INFERENCE"),
+        ("async fn unsupported() { const h = new Holder { value:1 }; }", "E_GENERIC_CLASS_TARGET"),
+        ("fn main() { const x:any = 1; const h = new Holder { value:x }; }", "E_GENERIC_CLASS_INFERENCE"),
+        ("fn main() { const h = new Holder { value:[1] }; }", "E_GENERIC_CLASS_INFERENCE"),
+        ("fn main() { const h = new Holder {}; }", "E_GENERIC_CLASS_INFERENCE"),
         ("fn main() { Reflect.New(\"Holder\"); }", "E_REFLECT_INIT_REQUIRED"),
     ] {
         rejects(&format!("{HOLDER} {source}"), code);
     }
-    let annotated = check(&format!("{HOLDER} fn main() {{ let h:Holder<int32> = new Holder {{ value:7 }}; Io.Println(h.get()); }}")).unwrap();
+    let annotated = check(&format!("{HOLDER} fn main() {{ const h:Holder<int32> = new Holder {{ value:7 }}; Io.Println(h.get()); }}")).unwrap();
     let mut vm = Vm::new(BufferHost::new());
     vm.load(annotated, false).unwrap();
     assert_eq!(vm.run().unwrap(), 0);
     assert_eq!(vm.host().take_out(), "7\n");
-    assert!(check("class Mutable<T> { value:T; } fn main() { let h = new Mutable { value:1 }; h.value = 2; }").is_ok());
+    assert!(check("class Mutable<T> { value:T; } fn main() { const h = new Mutable { value:1 }; h.value = 2; }").is_ok());
     assert!(check("enum Clash { A } class Clash<T> { readonly value:T; }").is_err());
-    rejects("class Bad<T> { readonly value:T; fn get()->T { return 7; } } fn main() { let h = new Bad { value:1 }; }", "E_GENERIC_CLASS_DECL");
+    rejects("class Bad<T> { readonly value:T; fn get()->T { return 7; } } fn main() { const h = new Bad { value:1 }; }", "E_GENERIC_CLASS_DECL");
 }
 
 #[test]
@@ -133,7 +133,7 @@ fn inferred_generic_class_cannot_erase_the_implicit_extension_receiver() {
             @Extension("Note")
             pub fn observe(_receiver:any) -> int32 {{ return 5; }}
             fn main() {{
-                let holder = new Holder {{ value:7 }};
+                const holder = new Holder {{ value:7 }};
                 Io.Println({call});
             }}"#
         );

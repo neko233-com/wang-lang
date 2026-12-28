@@ -42,15 +42,15 @@ fn read_worker(nums: [int64], reply: Channel<int64>) {
 
 @Test
 fn synchronized_channel_and_local_paths_are_admitted() {
-    let reply: Channel<int64> = Channel.Create(4);
+    const reply: Channel<int64> = Channel.Create(4);
 
-    let ch = Task.Launch(channel_worker, 40, reply);
+    const ch = Task.Launch(channel_worker, 40, reply);
     AssertEq(reply.Receive(), 41);
 
-    let sw = Task.Launch(sync_worker, reply);
+    const sw = Task.Launch(sync_worker, reply);
     AssertEq(reply.Receive(), 1);
 
-    let rw = Task.Launch(read_worker, [1, 2], reply);
+    const rw = Task.Launch(read_worker, [1, 2], reply);
     AssertEq(reply.Receive(), 1);
 
     bump_local();

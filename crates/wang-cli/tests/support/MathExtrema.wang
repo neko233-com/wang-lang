@@ -40,10 +40,10 @@ fn range_of(a: float64, b: float64, c: float64, d: float64) {
 fn main() {
     var i: int32 = 0;
     while (i < 16) {
-        let left = sample(i);
+        const left = sample(i);
         var j: int32 = 0;
         while (j < 16) {
-            let right = sample(j);
+            const right = sample(j);
             report(Math.Min(left, right), Math.Max(left, right));
             j += 1;
         }

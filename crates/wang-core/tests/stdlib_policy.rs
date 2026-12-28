@@ -184,7 +184,7 @@ fn restricted_reload_checks_transitive_import_before_installing() {
 fn baseenc_strict_binary_codec_does_not_require_crypto_or_text_packages() {
     let src = r#"import baseenc as labels;
         fn main() {
-            let id = labels.base64url(false).decode_limited("-_8", 2);
+            const id = labels.base64url(false).decode_limited("-_8", 2);
             Assert(id.ok);
             Assert(labels.base32(true).encode(id.data) == "7P7Q====");
             Assert(!labels.base64(false).decode("-_8").ok);
@@ -218,8 +218,8 @@ fn checksum_is_not_a_crypto_or_transport_wrapper() {
 fn framing_archive_does_not_require_server_or_transport() {
     let src = r#"import framing as wire;
         fn main() {
-            let frame = wire.frame_varint(b"abc");
-            let reader = wire.decoder("varint", 3);
+            const frame = wire.frame_varint(b"abc");
+            const reader = wire.decoder("varint", 3);
             Assert(!reader.next(frame.Slice(0, 2), 0).ready);
             Assert(reader.next(frame, 2).payload.AsString() == "abc");
             Assert(reader.finish() == "");
@@ -253,7 +253,7 @@ fn framing_rejects_invalid_decoder_settings() {
 fn uri_archive_keeps_only_its_utf8_dependency_and_obeys_denials() {
     let src = r#"import uri as link;
         fn main() {
-            let result = link.resolve("https://shop.test/orders/", "../search?q=tea+pot");
+            const result = link.resolve("https://shop.test/orders/", "../search?q=tea+pot");
             Assert(result.path == "/search");
             Assert(link.form(result.query, 1).values("q").Get(0) == "tea pot");
             Assert(!link.unescape("%FF").ok);
@@ -278,9 +278,9 @@ fn uri_archive_keeps_only_its_utf8_dependency_and_obeys_denials() {
 fn csvstream_is_standalone_and_keeps_its_policy() {
     let src = r#"import csvstream as table;
         fn main() {
-            let r = table.reader(",", 2, 30, 1);
+            const r = table.reader(",", 2, 30, 1);
             Assert(r.feed("x,\"a").ok);
-            let batch = r.feed("\"\"b\"\r");
+            const batch = r.feed("\"\"b\"\r");
             Assert(batch.rows.Get(0).fields.Get(1) == "a\"b");
             Assert(table.encode_rows(batch.rows, ",") == "\"x\",\"a\"\"b\"\r\n");
             Assert(r.feed("\n").ok);
@@ -316,7 +316,7 @@ fn csvstream_configuration_errors_are_not_data_errors() {
             "at least one field",
         ),
     ] {
-        let src = format!("import csvstream; fn main() {{ let fields: List<string> = List.New(); let rows: List<csvstream.Row> = List.New(); csvstream.{call}; }}");
+        let src = format!("import csvstream; fn main() {{ const fields: List<string> = List.New(); const rows: List<csvstream.Row> = List.New(); csvstream.{call}; }}");
         let program = build_sources("main.wang", &[("main.wang".into(), src)]).unwrap();
         let mut vm = Vm::new(BufferHost::new());
         vm.load(program, false).unwrap();
@@ -328,9 +328,9 @@ fn csvstream_configuration_errors_are_not_data_errors() {
 #[test]
 fn timer_archive_keeps_only_its_real_dependency_and_enforces_transitive_policy() {
     let src = r#"import timer as ticks; fn main() {
-        let q = ticks.schedule(0, 2);
+        const q = ticks.schedule(0, 2);
         Assert(q.every("job", 10, 10));
-        let batch = q.advance(42, 1);
+        const batch = q.advance(42, 1);
         Assert(batch.events.Get(0).skipped == 3);
         Assert(q.wait_ms() == 8);
     }"#;
@@ -369,7 +369,7 @@ fn timer_rejects_invalid_construction() {
 #[test]
 fn flags_does_not_pull_in_the_host_or_business_packages() {
     let src = r#"import flags as f; fn main() {
-        let p = f.parser("sample");
+        const p = f.parser("sample");
         p.flag("verbose", "v", "");
         Assert(p.parse(["-v"]).enabled("verbose"));
     }"#;
@@ -394,7 +394,7 @@ fn flags_rejects_invalid_definitions() {
         (r#"p.many("a", "", " ", "");"#, "empty value label"),
         (r#"p.require("other");"#, "unknown required option"),
     ] {
-        let src = format!(r#"import flags; fn main() {{ let p = flags.parser("sample"); {body} }}"#);
+        let src = format!(r#"import flags; fn main() {{ const p = flags.parser("sample"); {body} }}"#);
         let program = build_sources("main.wang", &[("main.wang".into(), src)]).unwrap();
         let mut vm = Vm::new(BufferHost::new());
         vm.load(program, false).unwrap();

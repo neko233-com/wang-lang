@@ -251,7 +251,7 @@ try {
     $appSource = Join-Path $temp 'app.wang'
     Set-Content -Path $appSource -Encoding utf8NoBOM -Value @'
 fn main() {
-    let name = "wang";
+    const name = "wang";
     var total: int = 0;
     for i in 0..5 {
         total += i;
@@ -273,17 +273,17 @@ pub fn answer() -> int { return 42; }
     $mixedSource = Join-Path $temp 'mixed.wang'
     Set-Content -Path $mixedSource -Encoding utf8NoBOM -Value @'
 pub fn add(a: int, b: int) -> int { return a + b; }
-fn main() { let _ = add(1, 2); }
+fn main() { const _ = add(1, 2); }
 '@
     $benchSource = Join-Path $temp 'bench.wang'
     Set-Content -Path $benchSource -Encoding utf8NoBOM -Value @'
 fn main() -> int {
-    let start = Json.AsI64(Json.Get(Sys.OsMonotonicMs(), "value"));
+    const start = Json.AsI64(Json.Get(Sys.OsMonotonicMs(), "value"));
     var total: int = 0;
     for i in 0..200000 {
         total += i % 7;
     }
-    let end = Json.AsI64(Json.Get(Sys.OsMonotonicMs(), "value"));
+    const end = Json.AsI64(Json.Get(Sys.OsMonotonicMs(), "value"));
     Io.Println("wbc-loop total={total} ms={end - start}");
     return 0;
 }

@@ -2,7 +2,7 @@ import stopwatch;
 
 @Test
 fn create_is_stopped_and_zero() {
-    let watch = stopwatch.create();
+    const watch = stopwatch.create();
     Assert(!watch.is_running());
     Assert(watch.elapsed_ms() == 0);
     Assert(watch.elapsed_seconds() == 0);
@@ -10,7 +10,7 @@ fn create_is_stopped_and_zero() {
 
 @Test
 fn chained_transitions_keep_the_same_watch() {
-    let watch = stopwatch.create();
+    const watch = stopwatch.create();
     // If any first method returned a copy, the second transition would
     // change that copy and leave the original in the opposite state.
     watch.start().stop();
@@ -25,21 +25,21 @@ fn chained_transitions_keep_the_same_watch() {
 
 @Test
 fn start_stop_and_elapsed() {
-    let watch = stopwatch.start_new();
+    const watch = stopwatch.start_new();
     Assert(watch.is_running());
-    let first = watch.elapsed_ms();
+    const first = watch.elapsed_ms();
     Assert(first >= 0);
     watch.stop();
     Assert(!watch.is_running());
-    let stopped = watch.elapsed_ms();
+    const stopped = watch.elapsed_ms();
     Assert(stopped >= first);
     Assert(watch.elapsed_seconds() >= 0);
 }
 
 @Test
 fn lap_and_reset() {
-    let watch = stopwatch.start_new();
-    let lap = watch.lap_ms();
+    const watch = stopwatch.start_new();
+    const lap = watch.lap_ms();
     Assert(lap >= 0);
     watch.reset();
     Assert(!watch.is_running());
@@ -49,7 +49,7 @@ fn lap_and_reset() {
 
 @Test
 fn restart_starts_fresh() {
-    let watch = stopwatch.start_new();
+    const watch = stopwatch.start_new();
     watch.restart();
     Assert(watch.is_running());
     Assert(watch.elapsed_ms() >= 0);
@@ -57,7 +57,7 @@ fn restart_starts_fresh() {
 
 @Test
 fn stopped_lap_before_start_and_after_reset_is_zero() {
-    let watch = stopwatch.create();
+    const watch = stopwatch.create();
     AssertEq(watch.lap_ms(), 0);
     AssertEq(watch.lap_ms(), 0);
     watch.start().stop().reset();
@@ -69,7 +69,7 @@ fn stopped_lap_before_start_and_after_reset_is_zero() {
 // A deterministic stopped snapshot: 80 ms accumulated, 27 ms not yet
 // collected. No timing threshold or sleeping is needed on either host.
 fn pending_tail() -> stopwatch.Stopwatch {
-    let watch = stopwatch.create();
+    const watch = stopwatch.create();
     watch.started_at = 1200;
     watch.accumulated = 80;
     watch.last_lap = 1173;
@@ -78,7 +78,7 @@ fn pending_tail() -> stopwatch.Stopwatch {
 
 @Test
 fn stopped_lap_delivers_the_pending_tail_once() {
-    let watch = pending_tail();
+    const watch = pending_tail();
     AssertEq(watch.stop().lap_ms(), 27);
     AssertEq(watch.lap_ms(), 0);
     AssertEq(watch.elapsed_ms(), 80);
@@ -87,12 +87,12 @@ fn stopped_lap_delivers_the_pending_tail_once() {
 
 @Test
 fn resume_preserves_only_the_uncollected_active_tail() {
-    let watch = pending_tail();
+    const watch = pending_tail();
     watch.start().start();
     AssertEq(watch.started_at - watch.last_lap, 27);
-    let lap = watch.lap_ms();
+    const lap = watch.lap_ms();
     watch.stop().stop();
-    let tail = watch.lap_ms();
+    const tail = watch.lap_ms();
     AssertEq(lap + tail, watch.elapsed_ms() - 53);
     AssertEq(watch.lap_ms(), 0);
     Assert(!watch.is_running());
@@ -100,28 +100,28 @@ fn resume_preserves_only_the_uncollected_active_tail() {
 
 @Test
 fn active_laps_sum_to_elapsed_across_a_pause() {
-    let watch = stopwatch.start_new();
-    let first = watch.lap_ms();
+    const watch = stopwatch.start_new();
+    const first = watch.lap_ms();
     watch.stop();
     // Move both frozen anchors back together, simulating a longer pause
     // without changing the measured run or waiting for a real clock tick.
     watch.started_at -= 500;
     watch.last_lap -= 500;
     watch.start();
-    let second = watch.lap_ms();
+    const second = watch.lap_ms();
     watch.stop();
-    let tail = watch.lap_ms();
+    const tail = watch.lap_ms();
     AssertEq(first + second + tail, watch.elapsed_ms());
     AssertEq(watch.lap_ms(), 0);
 }
 
 @Test
 fn reset_and_restart_discard_an_uncollected_tail() {
-    let watch = pending_tail();
+    const watch = pending_tail();
     AssertEq(watch.reset().lap_ms(), 0);
     AssertEq(watch.elapsed_ms(), 0);
-    let another = pending_tail();
-    let fresh = another.restart();
+    const another = pending_tail();
+    const fresh = another.restart();
     Assert(fresh.is_running());
     AssertEq(fresh.accumulated, 0);
     AssertEq(fresh.started_at, fresh.last_lap);

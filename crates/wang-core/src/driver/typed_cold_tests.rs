@@ -4,8 +4,8 @@ use super::*;
 const TYPED: &str = r#"
 async fn echo(x: int32) -> int32 { return x; }
 fn main() {
-    let pending: Task<int32> = Task.Launch(echo, -2147483648);
-    let result: int32 = await pending;
+    const pending: Task<int32> = Task.Launch(echo, -2147483648);
+    const result: int32 = await pending;
     Io.Println(result);
 }
 "#;

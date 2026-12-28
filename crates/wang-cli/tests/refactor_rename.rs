@@ -17,7 +17,7 @@ const MANIFEST: &str = "[package]\nname = \"refactor-fixture\"\nentry = \"main.w
 const MAIN: &str = concat!(
     "import \"util.wang\" as logic;\r\nimport \"other.wang\" as other;\r\n",
     "// 🌱 Refresh is not a use\r\n",
-    "fn main() { let label = \"é🌱 Refresh\"; Io.Println(logic.Refresh() + other.Refresh()); }\r\n",
+    "fn main() { const label = \"é🌱 Refresh\"; Io.Println(logic.Refresh() + other.Refresh()); }\r\n",
 );
 const UTIL: &str = "fn Refresh() -> int32 { return 7; }\r\nfn again() -> int32 { return Refresh(); }\r\n";
 const OTHER: &str = "fn Refresh() -> int32 { return 8; }\r\n";
@@ -297,7 +297,7 @@ fn checked_rename_plan_keeps_aliases_and_unrelated_bindings_across_raw_byte_file
     assert!(changed_visibility["plan"].is_null());
     assert_eq!(changed_visibility["diagnostics"][0]["code"], "E_REFACTOR_OVERLAY");
 
-    fs::write(fixture.0.join("util.wang"), format!("{UTIL}fn value() {{ let callback = Refresh; }}\r\n")).unwrap();
+    fs::write(fixture.0.join("util.wang"), format!("{UTIL}fn value() {{ const callback = Refresh; }}\r\n")).unwrap();
     let indirect = parse(run(&fixture, "main.wang", position, "Reload", None), 1);
     assert!(indirect["plan"].is_null());
     assert_eq!(indirect["diagnostics"][0]["code"], "E_REFACTOR_SCOPE");
@@ -484,8 +484,8 @@ fn checked_rename_patch_hands_off_exact_bytes_without_touching_sources() {
         "diff --git a/main.wang b/main.wang\n--- a/main.wang\n+++ b/main.wang\n",
         "@@ -1,4 +1,4 @@\n import \"a_util.wang\" as logic;\r\n import \"other.wang\" as other;\r\n",
         " // 🌱 Refresh is not a use\r\n",
-        "-fn main() { let label = \"é🌱 Refresh\"; Io.Println(logic.Refresh() + other.Refresh()); }\r\n",
-        "+fn main() { let label = \"é🌱 Refresh\"; Io.Println(logic.Reload() + other.Refresh()); }\r\n",
+        "-fn main() { const label = \"é🌱 Refresh\"; Io.Println(logic.Refresh() + other.Refresh()); }\r\n",
+        "+fn main() { const label = \"é🌱 Refresh\"; Io.Println(logic.Reload() + other.Refresh()); }\r\n",
     ).as_bytes());
     for (path, source) in original {
         assert_eq!(fs::read(fixture.0.join(path)).unwrap(), source.as_bytes());

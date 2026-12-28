@@ -28,9 +28,9 @@ pub fn dot(left: soa.Float32Column, left_start: int32, right: soa.Float32Column,
     var total: float32 = 0.0;
     var i: int32 = 0;
     while (count - i >= 4) {
-        let x = Simd.LoadFloat32(left.data, (left_start + i) * 4);
-        let y = Simd.LoadFloat32(right.data, (right_start + i) * 4);
-        let products = Simd.MulFloat32(x, y);
+        const x = Simd.LoadFloat32(left.data, (left_start + i) * 4);
+        const y = Simd.LoadFloat32(right.data, (right_start + i) * 4);
+        const products = Simd.MulFloat32(x, y);
         total = total + Simd.LaneFloat32(products, 0);
         total = total + Simd.LaneFloat32(products, 1);
         total = total + Simd.LaneFloat32(products, 2);
@@ -38,7 +38,7 @@ pub fn dot(left: soa.Float32Column, left_start: int32, right: soa.Float32Column,
         i += 4;
     }
     while (i < count) {
-        let product: float32 = read(left, left_start + i) * read(right, right_start + i);
+        const product: float32 = read(left, left_start + i) * read(right, right_start + i);
         total = total + product;
         i += 1;
     }
@@ -47,6 +47,6 @@ pub fn dot(left: soa.Float32Column, left_start: int32, right: soa.Float32Column,
 
 // Numeric-to-bits compatibility: preserve the checked score and error order.
 pub fn dot_bits(left: soa.Float32Column, left_start: int32, right: soa.Float32Column, right_start: int32, count: int32) -> Result<uint32, int32> {
-    let total = Result.Try(dot(left, left_start, right, right_start, count));
+    const total = Result.Try(dot(left, left_start, right, right_start, count));
     return Result.Ok(Math.Float32ToBits(total));
 }

@@ -43,8 +43,8 @@ fn operation_failure_stops_before_the_second_locator() {
 #[test]
 fn immutable_targets_are_rejected_before_lowering() {
     for source in [
-        "fn main() { let n = 1; n += 1; }",
-        "class Box { readonly n: int; } fn main() { let box = new Box { n: 1 }; box.n = 2; }",
+        "fn main() { const n = 1; n += 1; }",
+        "class Box { readonly n: int; } fn main() { const box = new Box { n: 1 }; box.n = 2; }",
     ] {
         let diagnostics = build_sources("main.wang", &[("main.wang".into(), source.into())])
             .unwrap_err();

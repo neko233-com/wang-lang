@@ -1,6 +1,6 @@
 @Test
 fn scalar_tags_do_not_coerce() {
-    let a = Json.Parse(r#"[true,1,1.0,1e0,-0,"1",null,{}]"#);
+    const a = Json.Parse(r#"[true,1,1.0,1e0,-0,"1",null,{}]"#);
     AssertEq(Json.Type(a), "array");
     AssertEq(Json.Type(Json.Get(a, "[0]")), "bool");
     AssertEq(Json.Type(Json.Get(a, "[1]")), "int");
@@ -16,19 +16,19 @@ fn scalar_tags_do_not_coerce() {
 
 @Test
 fn signed_boundaries_round_trip() {
-    let text = "[-9223372036854775808,-2305843009213693953,-2305843009213693952,2305843009213693951,2305843009213693952,9223372036854775807]";
-    let a = Json.Parse(text);
-    let max: int64 = 9223372036854775807;
-    let min: int64 = -max - 1;
+    const text = "[-9223372036854775808,-2305843009213693953,-2305843009213693952,2305843009213693951,2305843009213693952,9223372036854775807]";
+    const a = Json.Parse(text);
+    const max: int64 = 9223372036854775807;
+    const min: int64 = -max - 1;
     AssertEq(Json.AsI64(Json.Get(a, "[0]")), min);
     AssertEq(Json.AsI64(Json.Get(a, "[5]")), max);
     AssertEq(Json.Stringify(a), text);
-    let copy = Json.Array();
+    const copy = Json.Array();
     var i: int32 = 0;
     while (i < Json.Len(a)) {
-        let item = Json.Get(a, "[" + ToString(i) + "]");
+        const item = Json.Get(a, "[" + ToString(i) + "]");
         AssertEq(Json.Type(item), "int");
-        let wrapped = Json.FromI64(Json.AsI64(item));
+        const wrapped = Json.FromI64(Json.AsI64(item));
         AssertEq(Json.Type(wrapped), "int");
         Json.Push(copy, wrapped);
         i += 1;
@@ -38,14 +38,14 @@ fn signed_boundaries_round_trip() {
 
 @Test
 fn ordinary_integer_reads_preserve_text() {
-    let count = Json.Parse(r#""42""#);
-    let alias = count;
+    const count = Json.Parse(r#""42""#);
+    const alias = count;
     AssertEq(Json.AsI64(count), 42);
     AssertEq(alias.AsI64(), 42);
     AssertEq(Json.Type(count), "string");
     AssertEq(alias.AsString(), "42");
 
-    let text = "\u{3000}+00073\u{a0}";
+    const text = "\u{3000}+00073\u{a0}";
     alias.Set("", Json.FromString(text));
     AssertEq(count.AsI64(), 73);
     AssertEq(Json.AsI64(alias), 73);
@@ -53,14 +53,14 @@ fn ordinary_integer_reads_preserve_text() {
 }
 
 fn record_read(calls: json, text: string) -> json {
-    let item = Json.FromString(text);
+    const item = Json.FromString(text);
     Json.Push(calls, item);
     return item;
 }
 
 @Test
 fn ordinary_integer_reads_evaluate_once() {
-    let calls = Json.Array();
+    const calls = Json.Array();
     AssertEq(Json.AsI64(record_read(calls, "17")), 17);
     AssertEq(record_read(calls, "-8").AsI64(), -8);
     AssertEq(Json.Stringify(calls), r#"["17","-8"]"#);
@@ -68,9 +68,9 @@ fn ordinary_integer_reads_evaluate_once() {
 
 @Test
 fn unsigned_boundaries_preserve_text_and_saturate_as_i64() {
-    let text = "[9223372036854775808,18446744073709551615]";
-    let a = Json.Parse(text);
-    let max: int64 = 9223372036854775807;
+    const text = "[9223372036854775808,18446744073709551615]";
+    const a = Json.Parse(text);
+    const max: int64 = 9223372036854775807;
     AssertEq(Json.Type(Json.Get(a, "[0]")), "int");
     AssertEq(Json.Type(Json.Get(a, "[1]")), "int");
     AssertEq(Json.AsI64(Json.Get(a, "[0]")), max);

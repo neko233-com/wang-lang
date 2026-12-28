@@ -12,12 +12,12 @@ fn ticker(name: string, token: CancellationToken) {
 }
 
 fn main() {
-    let token = Cancel.Token();
-    let a: Task = Task.LaunchWith(token, ticker, "a", token);
-    let b: Task = Task.LaunchWith(token, ticker, "b", token);
+    const token = Cancel.Token();
+    const a: Task = Task.LaunchWith(token, ticker, "a", token);
+    const b: Task = Task.LaunchWith(token, ticker, "b", token);
     Time.SleepMs(20);
     token.Cancel();
-    let joined_a = a.Join();
-    let joined_b = b.Join();
+    const joined_a = a.Join();
+    const joined_b = b.Join();
     Io.Println("joined={joined_a},{joined_b} cancelled={token.IsCancelled()}");
 }

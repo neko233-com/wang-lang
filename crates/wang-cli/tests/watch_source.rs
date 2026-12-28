@@ -26,7 +26,7 @@ use wang_core::driver::{build, SourceWatchSnapshot};
 const MAIN: &str = r#"
 import "dep.wang" as dep;
 fn main() {
-    let observed = dep.value();
+    const observed = dep.value();
     Io.Println("value={observed}");
     var tick = 0;
     while (tick < 600) {
@@ -191,11 +191,11 @@ fn stock_source_watch_keeps_direct_mutable_interface_list_actor_aliases() {
         hot var held: Actor = new Actor { bias: 11 };
         hot var actors: List<Reader> = List.New();
         fn report(label: string) {
-            let first: Reader = actors[0];
-            let second: Reader = actors[1];
-            let n = actors.Len();
-            let one = first.sample(1);
-            let two = second.sample(2);
+            const first: Reader = actors[0];
+            const second: Reader = actors[1];
+            const n = actors.Len();
+            const one = first.sample(1);
+            const two = second.sample(2);
             Io.Println("{label}: {n} {one} {two}");
         }
         fn main() {
@@ -767,7 +767,7 @@ fn main() {
         "fn main() {",
         r#"import baseenc;
 fn main() {
-    let result = baseenc.base64url(false).decode_limited("-_8", 2);
+    const result = baseenc.base64url(false).decode_limited("-_8", 2);
     Io.Println("regranted bytes={result.data.Len()}");"#,
     );
     replace_input(&main, &wants_grant);
@@ -785,7 +785,7 @@ fn main() {
 const IMPORTS_OPTIONAL_PACKAGE: &str = r#"
 import baseenc;
 fn main() {
-    let result = baseenc.base64url(false).decode_limited("-_8", 2);
+    const result = baseenc.base64url(false).decode_limited("-_8", 2);
     Io.Println("decoded={result.data.Len()}");
 }
 "#;

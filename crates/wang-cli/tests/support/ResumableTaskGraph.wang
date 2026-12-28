@@ -14,72 +14,72 @@ fn must(value: bool) {
 }
 
 async fn chain(first: Task, left: Task, right: Task, owner: Arc<int>) {
-    let wait_outcome_0 = await first;
-    let a = match (wait_outcome_0) {
+    const wait_outcome_0 = await first;
+    const a = match (wait_outcome_0) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
     };
-    let held = owner.Clone();
-    let value = held.Get();
+    const held = owner.Clone();
+    const value = held.Get();
     if (predicate(a, 10, value)) {
-        let wait_outcome_1 = await left;
-        let selected = match (wait_outcome_1) {
+        const wait_outcome_1 = await left;
+        const selected = match (wait_outcome_1) {
             TaskOutcome.Ready() => true,
             TaskOutcome.Cancelled() => false,
             TaskOutcome.Failed() => false,
         };
-        let local = held.Clone();
+        const local = held.Clone();
         must(selected && local.Get() == value);
         Io.Println(11);
     } else {
-        let wait_outcome_7 = await right;
-        let selected = match (wait_outcome_7) {
+        const wait_outcome_7 = await right;
+        const selected = match (wait_outcome_7) {
             TaskOutcome.Ready() => true,
             TaskOutcome.Cancelled() => false,
             TaskOutcome.Failed() => false,
         };
-        let local = held.Clone();
+        const local = held.Clone();
         must(selected && local.Get() == value);
         Io.Println(12);
     }
-    let wait_outcome_2 = await first;
-    let b = match (wait_outcome_2) {
+    const wait_outcome_2 = await first;
+    const b = match (wait_outcome_2) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
     };
-    let another = owner.Clone();
-    let subtotal = held.Get() + another.Get();
+    const another = owner.Clone();
+    const subtotal = held.Get() + another.Get();
     if (predicate(!b, 20, value)) {
-        let wait_outcome_3 = await left;
-        let selected = match (wait_outcome_3) {
+        const wait_outcome_3 = await left;
+        const selected = match (wait_outcome_3) {
             TaskOutcome.Ready() => true,
             TaskOutcome.Cancelled() => false,
             TaskOutcome.Failed() => false,
         };
-        let local = another.Clone();
+        const local = another.Clone();
         must(selected && local.Get() == value);
         Io.Println(21);
     } else {
-        let wait_outcome_4 = await right;
-        let selected = match (wait_outcome_4) {
+        const wait_outcome_4 = await right;
+        const selected = match (wait_outcome_4) {
             TaskOutcome.Ready() => true,
             TaskOutcome.Cancelled() => false,
             TaskOutcome.Failed() => false,
         };
-        let local = another.Clone();
+        const local = another.Clone();
         must(selected && local.Get() == value);
         Io.Println(22);
     }
-    let wait_outcome_5 = await first;
-    let c = match (wait_outcome_5) {
+    const wait_outcome_5 = await first;
+    const c = match (wait_outcome_5) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
     };
-    let wait_outcome_6 = await first;
-    let d = match (wait_outcome_6) {
+    const wait_outcome_6 = await first;
+    const d = match (wait_outcome_6) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
@@ -90,19 +90,19 @@ async fn chain(first: Task, left: Task, right: Task, owner: Arc<int>) {
 }
 
 fn drive(take_left: bool, value: int) {
-    let owner = Arc.New(value);
-    let baseline = owner.StrongCount();
-    let ready: Channel<int> = Channel.Create(3);
-    let ga: Channel<int> = Channel.Create(1);
-    let gl: Channel<int> = Channel.Create(1);
-    let gr: Channel<int> = Channel.Create(1);
-    let a = Task.Launch(gated, ready, ga);
-    let l = Task.Launch(gated, ready, gl);
-    let r = Task.Launch(gated, ready, gr);
+    const owner = Arc.New(value);
+    const baseline = owner.StrongCount();
+    const ready: Channel<int> = Channel.Create(3);
+    const ga: Channel<int> = Channel.Create(1);
+    const gl: Channel<int> = Channel.Create(1);
+    const gr: Channel<int> = Channel.Create(1);
+    const a = Task.Launch(gated, ready, ga);
+    const l = Task.Launch(gated, ready, gl);
+    const r = Task.Launch(gated, ready, gr);
     ready.Receive();
     ready.Receive();
     ready.Receive();
-    let worker = chain(a, l, r, owner);
+    const worker = chain(a, l, r, owner);
     if (take_left) {
         ga.Send(1);
         Assert(a.Join());

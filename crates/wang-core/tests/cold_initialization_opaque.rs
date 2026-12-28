@@ -6,8 +6,8 @@ use wang_core::{
 };
 
 const READY: &str = include_str!("../../../tests/fixtures/ColdInitializationOpaqueReady.wang");
-const SLOT: &str = "let later_source = b\"four\";\nlet later: memview = later_source.View();\n";
-const ROOT: &str = "let observed = invoke(make_reader());\n";
+const SLOT: &str = "const later_source = b\"four\";\nlet later: memview = later_source.View();\n";
+const ROOT: &str = "const observed = invoke(make_reader());\n";
 
 fn check(source: &str) -> Result<Arc<CheckedProject>, Vec<Diagnostic>> {
     build_sources("main.wang", &[("main.wang".into(), source.into())])
@@ -71,7 +71,7 @@ fn opaque_cold_interface_refuses_before_ready_and_runs_afterward_in_source() {
 fn concrete_operand_and_transitive_reads_precede_the_opaque_diagnostic() {
     // The receiver must have a real value before its dynamic target matters.
     let source =
-        too_early("let observed = pending.sample();\nvar pending: Reader = make_reader();");
+        too_early("const observed = pending.sample();\nvar pending: Reader = make_reader();");
     let issue = only_error(&source, "E_GLOBAL_INIT_ORDER", "pending");
     assert!(issue.notes[0].contains("`pending` has no valid default"));
 
@@ -84,7 +84,7 @@ fn concrete_operand_and_transitive_reads_precede_the_opaque_diagnostic() {
 
     // An earlier opaque operation cannot eclipse a finite concrete helper read.
     let source = too_early(
-        "fn probe() -> int32 { let called = invoke(make_reader()); return called + later.Len(); }\nlet observed = probe();",
+        "fn probe() -> int32 { const called = invoke(make_reader()); return called + later.Len(); }\nlet observed = probe();",
     );
     let issue = only_error(&source, "E_GLOBAL_INIT_ORDER", "probe()");
     assert!(issue.notes[0].contains("read in `probe`"));
@@ -98,18 +98,18 @@ fn no_wang_invocation_and_finite_scoped_windows_do_not_fabricate_unknown_effects
     // exists. The query receiver is empty: the callback value is not invoked.
     let admitted = r#"
 var default_number: int32;
-let computed = inspect();
-let later_source = b"ready";
-let later: memview = later_source.View();
+const computed = inspect();
+const later_source = b"ready";
+const later: memview = later_source.View();
 fn later_reader(item: any) -> bool { return later.Len() > 0; }
 fn reader(view: memview) -> int32 { return view.Get(0); }
 fn writer(var view: memview) -> int32 { view.Set(0, 41); return view.Get(0); }
 fn inspect() -> int32 {
-    let source = b"A";
-    let destination = b"B";
-    let first = Bytes.WithReadWindow(source, 0, 1, reader);
-    let second = Bytes.WithWriteWindow(destination, 0, 1, writer);
-    let empty = List.New().Count(later_reader);
+    const source = b"A";
+    const destination = b"B";
+    const first = Bytes.WithReadWindow(source, 0, 1, reader);
+    const second = Bytes.WithWriteWindow(destination, 0, 1, writer);
+    const empty = List.New().Count(later_reader);
     if (false && [1].Any(later_reader)) { return 0; }
     return first + second + empty + default_number;
 }
@@ -128,9 +128,9 @@ fn main() { Io.Println(computed); }
     // must be a real value in this same VM.
     let host = r#"
 extern fn host_value(value: int32) -> int32;
-let observed = host_value(1);
-let later_source = b"x";
-let later: memview = later_source.View();
+const observed = host_value(1);
+const later_source = b"x";
+const later: memview = later_source.View();
 fn main() {}
 "#;
     check(host).unwrap();

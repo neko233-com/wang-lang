@@ -6,8 +6,8 @@ class Acc {
 
 @Test
 fn scalar_list_mutations_and_float_loops_match() {
-    let xs: List<int32> = [1, 2, 3];
-    let more: List<int32> = [4, 5];
+    const xs: List<int32> = [1, 2, 3];
+    const more: List<int32> = [4, 5];
     xs.AddRange(more);
     AssertEq(xs.Len(), 5);
     xs.Swap(0, 4);
@@ -24,8 +24,8 @@ fn scalar_list_mutations_and_float_loops_match() {
     AssertEq(xs.Len(), 1);
     AssertEq(xs[0], 7);
 
-    let ls: List<int64> = [10000000000, 20000000000];
-    let lm: List<int64> = [30000000000];
+    const ls: List<int64> = [10000000000, 20000000000];
+    const lm: List<int64> = [30000000000];
     ls.AddRange(lm);
     AssertEq(ls.Len(), 3);
     AssertEq(ls.RemoveAt(1), 20000000000);
@@ -35,8 +35,8 @@ fn scalar_list_mutations_and_float_loops_match() {
     ls.Truncate(0);
     Assert(ls.IsEmpty());
 
-    let fs: List<float64> = [1.25, 2.5];
-    let fm: List<float64> = [4.75];
+    const fs: List<float64> = [1.25, 2.5];
+    const fm: List<float64> = [4.75];
     fs.AddRange(fm);
     AssertEq(fs.Len(), 3);
     AssertEq(fs.RemoveAt(2), 4.75);
@@ -44,8 +44,8 @@ fn scalar_list_mutations_and_float_loops_match() {
     fs.Fill(0.5);
     AssertEq(fs[0], 0.5);
 
-    let bs: List<bool> = [true, false];
-    let bm: List<bool> = [true];
+    const bs: List<bool> = [true, false];
+    const bm: List<bool> = [true];
     bs.AddRange(bm);
     AssertEq(bs.Len(), 3);
     AssertEq(bs.RemoveAt(1), false);
@@ -56,8 +56,8 @@ fn scalar_list_mutations_and_float_loops_match() {
     bs.Truncate(0);
     Assert(bs.IsEmpty());
 
-    let ss: List<string> = ["a", "b"];
-    let sm: List<string> = ["c"];
+    const ss: List<string> = ["a", "b"];
+    const sm: List<string> = ["c"];
     ss.AddRange(sm);
     AssertEq(ss.Len(), 3);
     AssertEq(ss.RemoveAt(0), "a");
@@ -67,9 +67,9 @@ fn scalar_list_mutations_and_float_loops_match() {
     ss.Truncate(0);
     Assert(ss.IsEmpty());
 
-    let values: List<float32> = [0.1, 0.2, 0.3, 1.0e-8];
+    const values: List<float32> = [0.1, 0.2, 0.3, 1.0e-8];
     var local: float32 = 0.0;
-    let acc = new Acc { total: 0.0 };
+    const acc = new Acc { total: 0.0 };
     for i in 0..values.Len() {
         local += values[i];
         acc.total += values[i];
@@ -80,7 +80,7 @@ fn scalar_list_mutations_and_float_loops_match() {
     AssertEq(acc.total, expected);
     AssertEq(local, acc.total);
 
-    let samples: List<float32> = [1.0, 2.0];
+    const samples: List<float32> = [1.0, 2.0];
     samples[0] += 0.5;
     AssertEq(samples[0], 1.5);
     samples[1] *= 3.0;

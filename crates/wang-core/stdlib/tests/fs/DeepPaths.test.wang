@@ -3,10 +3,10 @@ import "DeepPaths.wang" as paths;
 
 @Test
 fn DeepPathRoundTripBinaryAndEmpty() {
-    let folder = paths.Folder();
-    let full = folder + "/色板和索引.bin";
-    let empty = folder + "/空白.bin";
-    let raw = Crypto.HexDecodeBytes("00ff80c328fef09fa6800001");
+    const folder = paths.Folder();
+    const full = folder + "/色板和索引.bin";
+    const empty = folder + "/空白.bin";
+    const raw = Crypto.HexDecodeBytes("00ff80c328fef09fa6800001");
     fs.write_byte_buf(full, raw);
     fs.write_byte_buf(empty, Bytes.New(0));
     AssertEq(fs.read_byte_buf(full), raw);

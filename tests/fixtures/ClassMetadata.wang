@@ -1,16 +1,16 @@
 import "reflect-distinct-classes/Left.wang" as left;
 import "reflect-distinct-classes/Right.wang" as right;
 
-@entity("total", "units")
-@entity("ignored")
+@Entity("total", "units")
+@Entity("ignored")
 class Report {
     count: int32;
 }
 
-@route("cells")
+@Route("cells")
 fn Cell() {}
 
-@scope("app")
+@Scope("app")
 var trace: string = "";
 
 fn mark(text: string) -> string {
@@ -19,20 +19,20 @@ fn mark(text: string) -> string {
 }
 
 fn main() {
-    let a = new left.Cell { a: 17 };
-    let b = new right.Cell { b: 25 };
-    let report = new Report { count: a.a + b.b };
-    let target = "type:Report";
+    const a = new left.Cell { a: 17 };
+    const b = new right.Cell { b: 25 };
+    const report = new Report { count: a.a + b.b };
+    const target = "type:Report";
     AssertEq(Reflect.Kind(target), "type");
-    let tags = Reflect.Annotations(target);
-    AssertEq(tags[0], "entity");
-    AssertEq(tags[1], "entity");
-    Assert(Reflect.Has("Report", "entity"));
-    AssertEq(Reflect.Get(target, "entity", "value"), "total");
-    AssertEq(Reflect.Get("fn:Cell", "route", "value"), "cells");
-    AssertEq(Reflect.Get("global:trace", "scope", "value"), "app");
+    const tags = Reflect.Annotations(target);
+    AssertEq(tags[0], "Entity");
+    AssertEq(tags[1], "Entity");
+    Assert(Reflect.Has("Report", "Entity"));
+    AssertEq(Reflect.Get(target, "Entity", "value"), "total");
+    AssertEq(Reflect.Get("fn:Cell", "Route", "value"), "cells");
+    AssertEq(Reflect.Get("global:trace", "Scope", "value"), "app");
     AssertEq(Reflect.Kind("Missing"), "");
-    Assert(!Reflect.Has("Missing", "entity"));
-    Io.Println(Reflect.Get(mark(target), mark("entity"), mark("+001")));
+    Assert(!Reflect.Has("Missing", "Entity"));
+    Io.Println(Reflect.Get(mark(target), mark("Entity"), mark("+001")));
     Io.Println(report.count);
 }

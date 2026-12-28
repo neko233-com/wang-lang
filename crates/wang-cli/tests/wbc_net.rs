@@ -70,7 +70,7 @@ fn net_loopback_and_http_helpers_match_vm_and_wbc() {
 
     let http = r#"
 fn main() {
-    let req = "GET /a/b?x=1 HTTP/1.1\r\nHost: example.test\r\n\r\n";
+    const req = "GET /a/b?x=1 HTTP/1.1\r\nHost: example.test\r\n\r\n";
     Io.Println(Http.Method(req));
     Io.Println(Http.Path(req));
     Io.Println(Http.Query(req));
@@ -224,12 +224,12 @@ fn http_client_and_fetch_builtins_match_vm_and_wbc() {
     let origin = HttpOrigin::start();
     let scratch = Scratch::new();
     let source = r##"fn main() {
-    let base = "http://127.0.0.1:__PORT__";
-    let get = Http.Get(base + "/get");
+    const base = "http://127.0.0.1:__PORT__";
+    const get = Http.Get(base + "/get");
     Io.Println("get=" + Json.AsString(Json.Get(get, "body")));
-    let post = Http.Post(base + "/post", "hello");
+    const post = Http.Post(base + "/post", "hello");
     Io.Println("post=" + Json.AsString(Json.Get(post, "body")));
-    let fetch = Net.HttpFetch(base + "/fetch", r#"{}"#);
+    const fetch = Net.HttpFetch(base + "/fetch", r#"{}"#);
     Io.Println("fetch=" + Json.AsString(Json.Get(fetch, "Body")));
 }
 "##
@@ -258,8 +258,8 @@ fn http_client_and_fetch_builtins_match_vm_and_wbc() {
 fn websocket_listener_and_handle_errors_match_vm_and_wbc() {
     let scratch = Scratch::new();
     let source = r#"fn main() {
-    let listener = WebsocketListen("127.0.0.1:0");
-    let addr = Net.LocalAddr(listener);
+    const listener = WebsocketListen("127.0.0.1:0");
+    const addr = Net.LocalAddr(listener);
     Io.Println("ws-listen=" + ToString(addr.Len() > 0));
     WebsocketDisconnect(listener);
     Io.Println("ws-closed");

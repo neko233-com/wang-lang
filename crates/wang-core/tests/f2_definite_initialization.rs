@@ -32,7 +32,7 @@ fn typed_global_handles_without_a_valid_default_require_an_initializer() {
 
 #[test]
 fn typed_local_bindings_require_the_existing_initializer_syntax() {
-    for keyword in ["let", "val", "var"] {
+    for keyword in ["const", "const", "var"] {
         let source = format!("fn main() {{ {keyword} value: int; }}");
         let errors = check(&source).expect_err(&source);
         assert!(errors

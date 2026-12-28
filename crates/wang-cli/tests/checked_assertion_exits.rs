@@ -106,7 +106,7 @@ fn the_same_checked_helper_keeps_its_ordinary_assertion_error_in_main() {
     scratch.program(
         r#"
 fn worker() { AssertEq(17, 18); }
-fn force_proof() { let task = Task.LaunchFallible(worker); task.Join(); }
+fn force_proof() { const task = Task.LaunchFallible(worker); task.Join(); }
 fn main() { worker(); Io.Println("must not run"); }
 "#,
     );
@@ -137,9 +137,9 @@ fn a_legacy_detached_task_keeps_its_existing_backend_failure_behavior() {
     scratch.program(
         r#"
 fn worker() { AssertNe(1, 1); }
-fn force_proof() { let task = Task.LaunchFallible(worker); task.Join(); }
+fn force_proof() { const task = Task.LaunchFallible(worker); task.Join(); }
 fn main() {
-    let legacy = Task.Launch(worker);
+    const legacy = Task.Launch(worker);
     Io.Println(legacy.Join());
     Io.Println(legacy.IsFailed());
 }
@@ -169,8 +169,8 @@ fn resume_proof_still_refuses_assertions_in_the_worker_and_helpers() {
         scratch.program(&format!(r#"
 fn target() {{}}
 fn helper() {{ AssertNe(1, 1); }}
-async fn worker(t: Task) {{ let done = await t.Join(); {statements} }}
-fn main() {{ let t = Task.LaunchScoped(target); let job = Task.LaunchResumable(worker, t); job.Join(); }}
+async fn worker(t: Task) {{ const done = await t.Join(); {statements} }}
+fn main() {{ const t = Task.LaunchScoped(target); const job = Task.LaunchResumable(worker, t); job.Join(); }}
 "#));
         for args in [
             &["run", "main.wang"][..],

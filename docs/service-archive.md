@@ -6,8 +6,8 @@
 
 ```wang
 fn main() {
-    let q = Json.Parse(r#"{"op":"pack","format":"tar.gz","output":"mix.tgz","files":[{"name":"voice/a.wav","path":"a.wav"},{"name":"units/b.wav","path":"b.wav"}],"maxBytes":2147483648,"maxEntries":50}"#);
-    let result = Sys.ServiceArchive(q);
+    const q = Json.Parse(r#"{"op":"pack","format":"tar.gz","output":"mix.tgz","files":[{"name":"voice/a.wav","path":"a.wav"},{"name":"units/b.wav","path":"b.wav"}],"maxBytes":2147483648,"maxEntries":50}"#);
+    const result = Sys.ServiceArchive(q);
     Assert(Json.Type(result) != "null");
     Io.Println(Json.Stringify(result));
 }

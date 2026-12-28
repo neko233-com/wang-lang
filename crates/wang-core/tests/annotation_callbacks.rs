@@ -140,7 +140,7 @@ fn predicate_and_action_shapes_are_checked_even_with_nameof() {
         @Editor.OnValueChanged(Work.Change)
         fn Entry() {}
         fn main() {
-            let target = "fn:" + nameof(Entry);
+            const target = "fn:" + nameof(Entry);
             AssertEq(Reflect.Get(target, "Editor.ShowIf", "0"), "Enabled");
             AssertEq(Reflect.Get(target, "Editor.EnableIf", "0"), "Work.Enabled");
             AssertEq(Reflect.Get(target, "Editor.Button", "0"), "Restore");
@@ -162,7 +162,7 @@ fn third_party_captions_and_bare_values_stay_opaque() {
         @ThirdParty.Link(Gauge.Label)
         class Gauge { fn Label() -> string { return "gauge"; } }
         fn main() {
-            let target = typeof(Gauge);
+            const target = typeof(Gauge);
             AssertEq(Reflect.Get(target, "ShowIf", "0"), "VendorFlag");
             AssertEq(Reflect.Get(target, "EnableIf", "0"), "VendorMode");
             AssertEq(Reflect.Get(target, "OnValueChanged", "0"), "VendorUpdate");

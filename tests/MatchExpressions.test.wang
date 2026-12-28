@@ -40,7 +40,7 @@ fn match(n: int) -> int {
 @Test
 fn ordered_match() {
     trace = "";
-    let label = match (event()) {
+    const label = match (event()) {
         Phase.Draft if (gate()) => tag("D"),
         Phase.Draft => tag("X"),
         Phase.Active if (gate()) => tag("A"),
@@ -50,7 +50,7 @@ fn ordered_match() {
     AssertEq(label, "B");
     AssertEq(trace, "SGB");
     AssertEq(match(40), 41);
-    let negative: int = -2;
+    const negative: int = -2;
     AssertEq(match (negative) { -2 => 1, _ => 0 }, 1);
     AssertEq(match ("订单") { "订单" => true, _ => false }, true);
     AssertEq(match (true) { true => 17, false => 1 / 0 }, 17);
@@ -58,7 +58,7 @@ fn ordered_match() {
 
 @Test
 fn list_match() {
-    let xs: List<int> = [];
+    const xs: List<int> = [];
     AssertEq(choose(xs), "empty");
     xs.Push(1);
     AssertEq(choose(xs), "head");
@@ -73,7 +73,7 @@ fn list_match() {
     xs.Set(0, 0);
     xs.Set(2, 0);
     AssertEq(choose(xs), "other");
-    let nested: [[int]] = [[1, 2], [3, 4]];
+    const nested: [[int]] = [[1, 2], [3, 4]];
     AssertEq(match (nested) { [[1, ..], [.., 4]] => true, _ => false }, true);
 }
 

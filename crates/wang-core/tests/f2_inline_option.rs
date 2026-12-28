@@ -56,7 +56,7 @@ fn match_requires_both_variants_unguarded_and_binding_is_arm_local() {
     );
     rejects("class Cell { value: int32; } fn f(cell: Cell) -> bool { return match (Option.Some(true)) { Option.Some(cell) => cell, Option.None() => false }; }", "E_OPTION_PATTERN_SHADOW");
     rejects("class Cell { value: int32; } fn f(var cell: Cell) -> bool { return match (Option.Some(true)) { Option.Some(cell) => cell, Option.None() => false }; }", "E_OPTION_PATTERN_SHADOW");
-    let source = "fn f(v: Option<bool>) -> bool { let r = match (v) { Option.Some(payload) => payload, Option.None() => false }; return payload; }";
+    let source = "fn f(v: Option<bool>) -> bool { const r = match (v) { Option.Some(payload) => payload, Option.None() => false }; return payload; }";
     assert!(checked(source)
         .unwrap_err()
         .iter()
@@ -72,26 +72,26 @@ fn unsupported_option_shapes_are_rejected_before_either_backend() {
         rejects(source, "E_OPTION_PAYLOAD");
     }
     rejects(
-        "fn f() { let x = Option.None(true); }",
+        "fn f() { const x = Option.None(true); }",
         "E_OPTION_CONSTRUCTOR",
     );
     for source in [
         "var x: Option<bool>;",
         "hot var x: Option<bool> = Option.None();",
-        "let x = Option.Some(false);",
+        "const x = Option.Some(false);",
         "class C { field: Option<uint16>; }",
         "extern fn f(x: Option<bool>);",
         "async fn f(x: Option<bool>) {}",
-        "fn id<T>(value: T) -> T { return value; } fn f() { let a = id(Option.None()); }",
-        "fn f() { let x = [Option.None()]; }",
+        "fn id<T>(value: T) -> T { return value; } fn f() { const a = id(Option.None()); }",
+        "fn f() { const x = [Option.None()]; }",
         "fn f(v: [Option<bool>]) {}",
         "fn f(v: List<Option<bool>>) {}",
-        "fn f() { let x: any = Option.None(); }",
+        "fn f() { const x: any = Option.None(); }",
         "fn f() -> any { return Option.None(); }",
-        "fn f() { let a = Option.None(); ToString(a); }",
-        "fn f() { let a = Option.None(); Io.Println(\"{a}\"); }",
+        "fn f() { const a = Option.None(); ToString(a); }",
+        "fn f() { const a = Option.None(); Io.Println(\"{a}\"); }",
         "fn f(x: Option<bool>) {} fn main() { wang func f(Option.None()); }",
-        "fn f() -> Option<bool> { return Option.None(); } fn main() { let x = f; }",
+        "fn f() -> Option<bool> { return Option.None(); } fn main() { const x = f; }",
     ] {
         rejects(source, "E_OPTION_CONTEXT");
     }

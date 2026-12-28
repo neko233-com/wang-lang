@@ -1223,7 +1223,7 @@ mod tests {
 
     #[test]
     fn finds_function_declaration_and_call_references() {
-        let source = "fn Add(a: int32, take b: int32) -> int32 { return a + b; }\nfn main() { let c = Add(1, 2); return c; }\n";
+        let source = "fn Add(a: int32, take b: int32) -> int32 { return a + b; }\nfn main() { const c = Add(1, 2); return c; }\n";
         let (decls, refs) = collect_for(source, "Add");
         assert_eq!(decls.len(), 1);
         assert_eq!(decls[0].role, "fn");
@@ -1234,7 +1234,7 @@ mod tests {
 
     #[test]
     fn finds_field_local_param_and_type_references() {
-        let source = "struct Point { x: int32; }\nfn shift(p: Point, x: int32) -> int32 { let x = p.x; return x; }\n";
+        let source = "struct Point { x: int32; }\nfn shift(p: Point, x: int32) -> int32 { const x = p.x; return x; }\n";
         let (decls, refs) = collect_for(source, "x");
         let roles: Vec<&str> = decls.iter().map(|d| d.role.as_str()).collect();
         assert!(roles.contains(&"field"));

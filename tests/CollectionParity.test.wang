@@ -8,13 +8,13 @@ fn snapshot(s: ReadOnlySet<string>) -> [string] {
 
 @Test
 fn map_alias_snapshot_and_fallback() {
-    let m: Map<string, int> = Map.New();
-    let view: ReadOnlyMap<string, int> = m;
+    const m: Map<string, int> = Map.New();
+    const view: ReadOnlyMap<string, int> = m;
     m.Set("z", 3);
     m.Set("a", 4);
     m.Set("z", 0);
-    let values = view.Values();
-    let keys = view.Keys();
+    const values = view.Values();
+    const keys = view.Keys();
     AssertEq(missing(m), 42);
     AssertEq(view.GetOr("z", 17), 0);
     m.Clear();
@@ -30,12 +30,12 @@ fn map_alias_snapshot_and_fallback() {
 
 @Test
 fn typed_slots_and_false_fallback() {
-    let weights: Map<string, float64> = Map.New();
+    const weights: Map<string, float64> = Map.New();
     weights.Set("k", 1.25);
     AssertEq(weights.Get("k"), 1.25);
     AssertEq(weights.GetOr("absent", 2.5), 2.5);
     AssertEq(weights.Remove("k"), 1.25);
-    let flags: Map<int, bool> = Map.New();
+    const flags: Map<int, bool> = Map.New();
     flags.Set(42, false);
     Assert(!flags.GetOr(42, true));
     Assert(flags.GetOr(43, true));
@@ -44,11 +44,11 @@ fn typed_slots_and_false_fallback() {
 
 @Test
 fn set_values_are_not_a_live_view() {
-    let s: Set<string> = Set.New();
+    const s: Set<string> = Set.New();
     s.Add("王");
     s.Add("b");
     s.Add("王");
-    let a = snapshot(s);
+    const a = snapshot(s);
     s.Clear();
     s.Add("c");
     AssertEq(a.Len(), 2);
@@ -56,7 +56,7 @@ fn set_values_are_not_a_live_view() {
     AssertEq(a[1], "b");
     AssertEq(s.Len(), 1);
     Assert(s.Has("c"));
-    let floats: Set<float64> = Set.New();
+    const floats: Set<float64> = Set.New();
     Assert(floats.Add(0.0));
     Assert(!floats.Add(-0.0));
     Assert(floats.Remove(-0.0));
@@ -64,7 +64,7 @@ fn set_values_are_not_a_live_view() {
 
 @Test
 fn queue_wrapped_growth_and_reuse() {
-    let q: Queue<int> = Queue.New();
+    const q: Queue<int> = Queue.New();
     for i in 0..4 { q.Enqueue(i); }
     AssertEq(q.Dequeue(), 0);
     AssertEq(q.Pop(), 1);
@@ -78,7 +78,7 @@ fn queue_wrapped_growth_and_reuse() {
     AssertEq(q.Len(), 0);
     q.Enqueue(9);
     AssertEq(q.Pop(), 9);
-    let f: Queue<float64> = Queue.New();
+    const f: Queue<float64> = Queue.New();
     f.Push(3.5);
     AssertEq(f.Peek(), 3.5);
     AssertEq(f.Pop(), 3.5);

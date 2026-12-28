@@ -18,7 +18,7 @@ fn rejected(source: &str, code: &str, at: &str) -> Diagnostic {
 
 #[test]
 fn missing_dynamic_global_is_not_a_valid_default() {
-    for prefix in ["let", "val", "var", "hot var", "pub var"] {
+    for prefix in ["const", "const", "var", "hot var", "pub var"] {
         let decl = format!("{prefix} slot: any;");
         let source = format!("{decl}\nfn main() {{}}");
         // The parser's global span starts at the binding keyword, not modifiers.
@@ -39,10 +39,10 @@ fn missing_dynamic_global_is_not_a_valid_default() {
 #[test]
 fn order_is_checked_at_the_read_even_when_no_handle_types_are_present() {
     for source in [
-        "let slot: any = slot;",
-        "let early: any = slot; var slot: any = 0;",
-        "let early = slot; let slot: any = 7;",
-        "let early: any = match (true) { true => slot, false => 0 }; let slot: any = 42;",
+        "const slot: any = slot;",
+        "const early: any = slot; var slot: any = 0;",
+        "const early = slot; const slot: any = 7;",
+        "const early: any = match (true) { true => slot, false => 0 }; const slot: any = 42;",
     ] {
         let issue = rejected(source, "E_GLOBAL_INIT_ORDER", "slot");
         let rhs = source.find('=').unwrap() + 1;
@@ -53,7 +53,7 @@ fn order_is_checked_at_the_read_even_when_no_handle_types_are_present() {
 
 #[test]
 fn transitive_read_reports_the_trigger_and_the_actual_reader() {
-    let source = "let early: any = choose(true);\n\
+    let source = "const early: any = choose(true);\n\
                   var slot: any = 9;\n\
                   fn choose(flag: bool) -> any { if (flag) { return fetch(); } return 0; }\n\
                   fn fetch() -> any { return slot; }";
@@ -65,9 +65,9 @@ fn transitive_read_reports_the_trigger_and_the_actual_reader() {
 #[test]
 fn a_dynamic_element_does_not_invalidate_an_empty_collection() {
     checked(
-        "let initial: any = scalar; var scalar: int64 = 9;\n\
-         let first = items.Len(); var items: List<any>;\n\
-         let count = lookup.Len(); var lookup: Map<string, any>;\n\
+        "const initial: any = scalar; var scalar: int64 = 9;\n\
+         const first = items.Len(); var items: List<any>;\n\
+         const count = lookup.Len(); var lookup: Map<string, any>;\n\
          var values: [any]; var document: json; hot var saved: any = 0;",
     )
     .unwrap();

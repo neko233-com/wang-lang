@@ -53,11 +53,11 @@ Rust 使用 `wang_core::record::migrate_adjacent(writer, reader, id, input, seed
 ```rust
 use wang_core::record::{migrate_chain, MigrationStep};
 
-let steps = [
+const steps = [
     MigrationStep::Reencode(&v2),
     MigrationStep::Fill { reader: &v3, seed: &seed3 },
 ];
-let result = migrate_chain(&v1, "game.room", &save, &steps)?;
+const result = migrate_chain(&v1, "game.room", &save, &steps)?;
 ```
 
 - 每次指定同一记录 ID 的 1–32 个相邻升版步骤。没有新增必填 ID 时用 `Reencode`；有新增时只能用 `Fill`。保留字段始终按编号取上版的值，不按名字或模板覆盖。每一步都校验全部字段，包括将被删除的旧值和模板中不会采用的值。

@@ -93,7 +93,7 @@ fn pruned_qualified_fields_are_not_materialized_by_native_lowering() {
     let source = scratch.0.join("main.wang");
     std::fs::write(
         scratch.0.join("unused.wang"),
-        "pub enum Tag { Ready = 7 } pub let Total: int = 13;",
+        "pub enum Tag { Ready = 7 } pub const Total: int = 13;",
     )
     .unwrap();
     for (access, reason) in [

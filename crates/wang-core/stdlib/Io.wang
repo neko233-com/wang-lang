@@ -38,7 +38,7 @@ pub class Handle {
     mode: string;
 
     pub fn read(max: int64) -> string {
-        let value = expect_ok(Sys.FsReadChunk(self.handle, max));
+        const value = expect_ok(Sys.FsReadChunk(self.handle, max));
         return Json.AsString(Json.Get(value, "data"));
     }
 
@@ -110,7 +110,7 @@ pub fn write_all(path: string, data: string) -> void {
 pub fn writev(handle: Handle, buffers: List<string>) -> int64 {
     var total: int64 = 0;
     var i: int64 = 0;
-    let n: int64 = buffers.Len();
+    const n: int64 = buffers.Len();
     while (i < n) {
         total += handle.write(buffers.Get(i as int32));
         i += 1;
@@ -122,9 +122,9 @@ pub fn writev(handle: Handle, buffers: List<string>) -> int64 {
 // cleanly if EOF is reached; each returned string may be shorter than its
 // capacity. The contract is ordered segment filling, not a single readv(2).
 pub fn readv(handle: Handle, caps: List<int64>) -> List<string> {
-    let out: List<string> = List.New();
+    const out: List<string> = List.New();
     var i: int64 = 0;
-    let n: int64 = caps.Len();
+    const n: int64 = caps.Len();
     while (i < n) {
         out.Push(handle.read(caps.Get(i as int32)));
         i += 1;
@@ -168,7 +168,7 @@ pub fn watch_snapshot(path: string) -> json {
 // Compare a previous snapshot against the current one. Returns
 // `{changed: bool, current: <stat json>}`.
 pub fn watch_poll(path: string, prev: json) -> json {
-    let cur = watch_snapshot(path);
+    const cur = watch_snapshot(path);
     var changed: bool = false;
     if (Json.AsI64(Json.Get(prev, "size")) != Json.AsI64(Json.Get(cur, "size"))) {
         changed = true;
@@ -176,7 +176,7 @@ pub fn watch_poll(path: string, prev: json) -> json {
     if (Json.AsI64(Json.Get(prev, "modified")) != Json.AsI64(Json.Get(cur, "modified"))) {
         changed = true;
     }
-    let out = Json.Object();
+    const out = Json.Object();
     Json.Set(out, "changed", Json.FromBool(changed));
     Json.Set(out, "current", cur);
     return out;

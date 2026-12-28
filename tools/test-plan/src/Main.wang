@@ -4,7 +4,7 @@ import "Cli.wang" as cli;
 import "Inventory.wang" as inventory;
 
 fn document(path: string) -> json {
-    let input = fs.read_text_result(path);
+    const input = fs.read_text_result(path);
     if (!Json.AsBool(Json.Get(input, "ok"))) {
         cli.reject("cannot read " + path + ": " + Json.AsString(Json.Get(input, "kind")));
         return Json.Null();
@@ -13,9 +13,9 @@ fn document(path: string) -> json {
 }
 
 fn main() {
-    let selection = cli.options(os.args());
+    const selection = cli.options(os.args());
     if (!selection.ready) { return; }
-    let current = document(selection.current);
+    const current = document(selection.current);
     var prior = Json.Null();
     if (selection.compare || selection.case_results) {
         prior = document(selection.baseline);
@@ -26,8 +26,8 @@ fn main() {
 // The formal path-package entry exposes the planner without invoking main,
 // reading input files, printing a report, or exiting the consumer process.
 pub fn case_parity_report(discovery: json, receipt: json) -> json {
-    let result = inventory.case_parity(discovery, receipt);
-    let response = Json.Object();
+    const result = inventory.case_parity(discovery, receipt);
+    const response = Json.Object();
     Json.Put(response, "ok", Json.FromBool(result.ok));
     Json.Put(response, "allowed", Json.FromBool(result.allowed));
     Json.Put(response, "error", Json.FromString(result.error));

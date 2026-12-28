@@ -10,13 +10,13 @@ use std::time::{Duration, Instant};
 const WAIT: Duration = Duration::from_secs(4);
 const SOURCE: &str = r#"
 fn make() -> Channel<bool> {
-    let c: Channel<bool> = Channel.Create(2);
+    const c: Channel<bool> = Channel.Create(2);
     return c;
 }
 fn hold(c: Channel<bool>) { c.Receive(); }
 fn held(c: Channel<bool>) -> Task { return Task.Launch(hold, c); }
 fn join_and_report(task: Task, output: Channel<bool>) {
-    let joined = task.Join();
+    const joined = task.Join();
     output.Send(joined);
 }
 fn begin(task: Task, output: Channel<bool>) -> Task {

@@ -52,11 +52,11 @@ fn a_weak_type_or_method_name_alone_does_not_authorize_release() {
     for (definition, call) in [
         ("fn pick(x:Arc<int64>)->Arc<int64>{return x;}", clone),
         (
-            "fn pick(x:Arc<int64>)->Weak<int64>{let alias=x;return alias.Downgrade();}",
+            "fn pick(x:Arc<int64>)->Weak<int64>{const alias=x;return alias.Downgrade();}",
             clone,
         ),
         (
-            "fn pick(x:Arc<int64>)->Weak<int64>{let w=x.Downgrade();return w;}",
+            "fn pick(x:Arc<int64>)->Weak<int64>{const w=x.Downgrade();return w;}",
             clone,
         ),
         (
@@ -91,7 +91,7 @@ fn a_weak_type_or_method_name_alone_does_not_authorize_release() {
     ] {
         let source = format!(
             "{definition} fn observe_downgrades(owner:Arc<int64>) {{
-                let sample={call};
+                const sample={call};
             }} fn main() {{}}"
         );
         let project = checked(&source);

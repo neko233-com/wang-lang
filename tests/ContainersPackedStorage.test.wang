@@ -5,7 +5,7 @@
 // 定向验收覆盖，不在本文件构造陷阱用例。
 
 fn grows_and_keeps_consecutive_copies() {
-    let samples: PackedList<float32> = List.NewPackedFloat32(0);
+    const samples: PackedList<float32> = List.NewPackedFloat32(0);
     AssertEq(samples.Len(), 0);
     AssertEq(samples.Capacity(), 0);
 
@@ -30,9 +30,9 @@ fn grows_and_keeps_consecutive_copies() {
 }
 
 fn independent_owners_do_not_share_storage() {
-    let first: PackedList<float32> = List.NewPackedFloat32(1);
+    const first: PackedList<float32> = List.NewPackedFloat32(1);
     Assert(first.TryPush(1.0));
-    let second: PackedList<float32> = List.NewPackedFloat32(1);
+    const second: PackedList<float32> = List.NewPackedFloat32(1);
     Assert(second.TryPush(9.25));
     Assert(first.TryPush(2.0));
     AssertEq(first.Len(), 2);
@@ -40,8 +40,8 @@ fn independent_owners_do_not_share_storage() {
 }
 
 fn alias_shares_one_owner_not_copied_elements() {
-    let samples: PackedList<float32> = List.NewPackedFloat32(1);
-    let other = samples;
+    const samples: PackedList<float32> = List.NewPackedFloat32(1);
+    const other = samples;
     Assert(samples.TryPush(1.5));
     Assert(other.TryPush(2.0));
     other.Set(0, -3.5);

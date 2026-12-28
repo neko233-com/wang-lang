@@ -19,10 +19,10 @@ fn decoded_empty_and_valid_utf8() {
 
 @Test
 fn hex_trim_is_outside_the_encoding() {
-    let space = "\u{0009}\u{000A}\u{000B}\u{000C}\u{000D}\u{0020}\u{0085}\u{00A0}\u{1680}\u{2000}\u{2001}\u{2002}\u{2003}\u{2004}\u{2005}\u{2006}\u{2007}\u{2008}\u{2009}\u{200A}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}";
+    const space = "\u{0009}\u{000A}\u{000B}\u{000C}\u{000D}\u{0020}\u{0085}\u{00A0}\u{1680}\u{2000}\u{2001}\u{2002}\u{2003}\u{2004}\u{2005}\u{2006}\u{2007}\u{2008}\u{2009}\u{200A}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}";
     AssertEq(Crypto.HexDecode(space), "");
     AssertEq(Crypto.HexDecodeBytes(space).Len(), 0);
-    let text = space + "204a4B0020" + space;
+    const text = space + "204a4B0020" + space;
     AssertEq(Crypto.HexDecode(text), " JK\0 ");
     AssertEq(Crypto.HexEncode(Crypto.HexDecodeBytes(text)), "204a4b0020");
 }
@@ -49,16 +49,16 @@ fn refused(result: json, kind: string, path: string) {
 
 @Test
 fn file_text_keeps_bom_and_zero_bytes() {
-    let path = fs.create_temp("text-valid");
+    const path = fs.create_temp("text-valid");
     AssertEq(fs.read_text(path), "");
-    let text = "\u{FEFF}\0Ae\u{0301}🍵";
+    const text = "\u{FEFF}\0Ae\u{0301}🍵";
     fs.write_byte_buf(path, text.AsBytes());
     AssertEq(fs.read_text(path), text);
     AssertEq(io.read_all(path), text);
     AssertEq(fs.read_bytes(path), "efbbbf004165cc81f09f8db5");
 
     // Internal file reads are not user-visible chunk boundaries.
-    let across = Bytes.New(4095).AsString() + "🍵\0x";
+    const across = Bytes.New(4095).AsString() + "🍵\0x";
     fs.write_byte_buf(path, across.AsBytes());
     AssertEq(fs.read_text(path), across);
     AssertEq(fs.read_byte_buf(path), across.AsBytes());
@@ -66,23 +66,23 @@ fn file_text_keeps_bom_and_zero_bytes() {
 
 @Test
 fn same_file_strict_whole_independent_chunks_and_raw_bytes() {
-    let path = fs.create_temp("text-binary");
-    let hex = "00ffe88cb6f09f8d";
+    const path = fs.create_temp("text-binary");
+    const hex = "00ffe88cb6f09f8d";
     fs.write_byte_buf(path, Crypto.HexDecodeBytes(hex));
     refused(fs.read_text_result(path), "IoError", path);
     AssertEq(fs.read_bytes(path), hex);
     AssertEq(Crypto.HexEncode(fs.read_byte_buf(path)), hex);
 
-    let r = fs.open_reader(path);
-    let zero = r.read_chunk(0);
-    let bad = r.read_chunk(1);
-    let lead = r.read_chunk(2);
-    let trail = r.read_chunk(1);
-    let tail = r.read_chunk(16);
-    let early = r.is_eof();
-    let empty = r.read_chunk(16);
-    let ended = r.is_eof();
-    let id = r.handle;
+    const r = fs.open_reader(path);
+    const zero = r.read_chunk(0);
+    const bad = r.read_chunk(1);
+    const lead = r.read_chunk(2);
+    const trail = r.read_chunk(1);
+    const tail = r.read_chunk(16);
+    const early = r.is_eof();
+    const empty = r.read_chunk(16);
+    const ended = r.is_eof();
+    const id = r.handle;
     r.close();
     refused(Sys.FsReadChunk(id, 1), "InvalidPath", "");
 
@@ -94,9 +94,9 @@ fn same_file_strict_whole_independent_chunks_and_raw_bytes() {
     Assert(!early && ended);
     AssertEq(empty, "");
 
-    let h = io.open(path, "r");
-    let all = io.read(h, 16);
-    let eof = io.read(h, 16);
+    const h = io.open(path, "r");
+    const all = io.read(h, 16);
+    const eof = io.read(h, 16);
     io.close(h);
     AssertEq(all, "\0\u{FFFD}茶\u{FFFD}");
     AssertEq(eof, "");
@@ -125,7 +125,7 @@ fn reject_one(name: string) {
 }
 
 fn main() {
-    let args = Os.Args();
+    const args = Os.Args();
     if (args.Len() != 0) {
         AssertEq(args.Len(), 1);
         reject_one(args[0]);

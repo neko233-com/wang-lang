@@ -1,62 +1,62 @@
 fn empty() {}
 
 async fn maximum(target: Task) {
-    let wait_outcome_0 = await target;
-    let a0 = match (wait_outcome_0) {
+    const wait_outcome_0 = await target;
+    const a0 = match (wait_outcome_0) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
     };
-    let s0 = 3;
-    let s1 = 5;
+    const s0 = 3;
+    const s1 = 5;
     Io.Println(0);
-    let wait_outcome_1 = await target;
-    let a1 = match (wait_outcome_1) {
+    const wait_outcome_1 = await target;
+    const a1 = match (wait_outcome_1) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
     };
-    let s2 = 7;
+    const s2 = 7;
     Io.Println(1);
-    let wait_outcome_2 = await target;
-    let a2 = match (wait_outcome_2) {
+    const wait_outcome_2 = await target;
+    const a2 = match (wait_outcome_2) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
     };
-    let s3 = 11;
+    const s3 = 11;
     Io.Println(2);
-    let wait_outcome_3 = await target;
-    let a3 = match (wait_outcome_3) {
+    const wait_outcome_3 = await target;
+    const a3 = match (wait_outcome_3) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
     };
-    let s4 = 13;
+    const s4 = 13;
     Io.Println(3);
-    let wait_outcome_4 = await target;
-    let a4 = match (wait_outcome_4) {
+    const wait_outcome_4 = await target;
+    const a4 = match (wait_outcome_4) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
     };
     Io.Println(4);
-    let wait_outcome_5 = await target;
-    let a5 = match (wait_outcome_5) {
+    const wait_outcome_5 = await target;
+    const a5 = match (wait_outcome_5) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
     };
     Io.Println(5);
-    let wait_outcome_6 = await target;
-    let a6 = match (wait_outcome_6) {
+    const wait_outcome_6 = await target;
+    const a6 = match (wait_outcome_6) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
     };
     Io.Println(6);
-    let wait_outcome_7 = await target;
-    let a7 = match (wait_outcome_7) {
+    const wait_outcome_7 = await target;
+    const a7 = match (wait_outcome_7) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
@@ -67,7 +67,7 @@ async fn maximum(target: Task) {
 }
 
 fn main() {
-    let upstream = Task.Launch(empty);
+    const upstream = Task.Launch(empty);
     Assert(upstream.Join());
     maximum(upstream);
 }

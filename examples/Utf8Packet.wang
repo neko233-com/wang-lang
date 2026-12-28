@@ -2,7 +2,7 @@ import utf8;
 
 fn main() {
     // The two framing bytes are not part of the UTF-8 payload.
-    let packet = Bytes.New(10);
+    const packet = Bytes.New(10);
     packet[0] = 255;
     packet[9] = 255;
     AssertEq(utf8.put_scalar(packet, 1, 65), 1);
@@ -11,7 +11,7 @@ fn main() {
     AssertEq(Crypto.HexEncode(packet), "ff41e88cb6f09f8db5ff");
     AssertEq(utf8.read_window(packet, 5, 3).size, 0);
     AssertEq(utf8.read_window(packet, 5, 4).point, 127861);
-    let stream = utf8.validator();
+    const stream = utf8.validator();
     Assert(stream.feed_window(packet, 1, 5));
     AssertEq(stream.completed(), 2);
     Assert(stream.feed_window(packet, 6, 3));
@@ -19,10 +19,10 @@ fn main() {
     AssertEq(stream.completed(), 3);
     // This explicit-length field can travel through a UTF-16LE tool and
     // return intact, including the supplementary character.
-    let wide = utf8.to_utf16_le(packet, 1, 8, 8);
+    const wide = utf8.to_utf16_le(packet, 1, 8, 8);
     if (!wide.ok) { Panic(wide.code); }
     AssertEq(Crypto.HexEncode(wide.data), "410036833cd875df");
-    let back = utf8.from_utf16_le(wide.data, 0, wide.data.Len(), 8);
+    const back = utf8.from_utf16_le(wide.data, 0, wide.data.Len(), 8);
     if (!back.ok) { Panic(back.code); }
     AssertEq(Crypto.HexEncode(back.data), "41e88cb6f09f8db5");
     Io.Println(Crypto.HexEncode(packet));

@@ -104,14 +104,14 @@ fn windows_x64_cross_json_wide_unicode_and_atomics_keep_runtime_boundaries() {
 import sync;
 
 fn main() {
-    let text = "0123456789abcd字";
-    let doc = Json.Parse("[9223372036854775808,18446744073709551615]");
-    let wide = Json.AsI64(Json.Get(doc, "[1]"));
-    let rendered = Json.Stringify(doc);
-    let atom = Json.AsI64(Json.Get(Sys.SyncAtomI64New(7), "value"));
-    let stored = Sys.SyncAtomI64Store(atom, 9, "release");
-    let loaded = Json.AsI64(Json.Get(Sys.SyncAtomI64Load(atom, "acquire"), "value"));
-    let saved = Json.AsI64(Json.Get(stored, "ok"));
+    const text = "0123456789abcd字";
+    const doc = Json.Parse("[9223372036854775808,18446744073709551615]");
+    const wide = Json.AsI64(Json.Get(doc, "[1]"));
+    const rendered = Json.Stringify(doc);
+    const atom = Json.AsI64(Json.Get(Sys.SyncAtomI64New(7), "value"));
+    const stored = Sys.SyncAtomI64Store(atom, 9, "release");
+    const loaded = Json.AsI64(Json.Get(Sys.SyncAtomI64Load(atom, "acquire"), "value"));
+    const saved = Json.AsI64(Json.Get(stored, "ok"));
     Io.Println(ToString(wide) + ToString(text.Len()) + rendered + ToString(loaded + saved));
 }
 "#,
@@ -145,9 +145,9 @@ fn windows_x64_cross_runtime_info_and_string_trim_compile() {
     let bytes = win64_object(
         r#"
 fn main() {
-    let info = Runtime.Info();
-    let platform = Runtime.Platform();
-    let text = "\u{3000} 2024 September 字 🌱 \t";
+    const info = Runtime.Info();
+    const platform = Runtime.Platform();
+    const text = "\u{3000} 2024 September 字 🌱 \t";
     Io.Println(Json.Stringify(info) + Json.Stringify(platform) + text.Trim());
 }
 "#,

@@ -139,8 +139,8 @@ fn native_refuses_an_exact_sequence_with_an_unsupported_leaf() {
 }
 
 fn main() {
-    let one: [List<Cell>] = [[new Cell { value: 7 }]];
-    let copy: [List<Cell>] = [[new Cell { value: 7 }]];
+    const one: [List<Cell>] = [[new Cell { value: 7 }]];
+    const copy: [List<Cell>] = [[new Cell { value: 7 }]];
     Io.Println(one == copy);
 }
 "#,

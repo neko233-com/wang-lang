@@ -1,22 +1,22 @@
 fn main() {
-    let boxed: any = 42;
-    let alias: any = boxed;
+    const boxed: any = 42;
+    const alias: any = boxed;
     Io.Println(alias as int);
 
-    let low: int8 = -128;
-    let erased: any = low;
-    let widened: int64 = erased as int8;
+    const low: int8 = -128;
+    const erased: any = low;
+    const widened: int64 = erased as int8;
     Io.Println(widened);
-    let high: any = 127;
+    const high: any = 127;
     Io.Println(high as int8);
-    let medium: any = 32767;
+    const medium: any = 32767;
     Io.Println(medium as int16);
-    let large: any = 2147483647;
+    const large: any = 2147483647;
     Io.Println(large as int32);
-    let maximum: int64 = 9223372036854775807;
-    let limit: any = maximum;
+    const maximum: int64 = 9223372036854775807;
+    const limit: any = maximum;
     Io.Println(limit as int64);
 
-    let typed: int64 = 257;
+    const typed: int64 = 257;
     Io.Println(typed as int8);
 }

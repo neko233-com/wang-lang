@@ -23,7 +23,7 @@ fn field_target_literals_reject_before_field_and_annotation_filters() {
             ] {
                 for target in ["Cell", "type:Cell"] {
                     let src = format!(
-                        "{imports}\n// 元数据\nfn main() {{ let v = Reflect.{op}(\"{target}\"{args}); }}"
+                        "{imports}\n// 元数据\nfn main() {{ const v = Reflect.{op}(\"{target}\"{args}); }}"
                     );
                     let errors = build_sources("main.wang", &[
                         ("main.wang".into(), src.clone()),
@@ -65,8 +65,8 @@ fn field_target_exact_keys_select_their_own_declarations() {
     }
     assert_eq!(names, BTreeSet::from(["a".to_owned(), "b".to_owned()]));
     assert_eq!(meta.fields_of("type:Summary"), vec!["count"]);
-    assert_eq!(meta.field_annotations("Summary", "count"), vec!["column"]);
-    assert_eq!(meta.field_get("Summary", "count", "column", "+001"), "units");
+    assert_eq!(meta.field_annotations("Summary", "count"), vec!["Column"]);
+    assert_eq!(meta.field_get("Summary", "count", "Column", "+001"), "units");
     assert!(meta.field_target("Missing").unwrap().names().is_empty());
 }
 
@@ -76,8 +76,8 @@ fn field_target_templates_do_not_collide_with_instances_or_value_layouts() {
         import "other.wang" as other;
         class Cell<T> { readonly value: T; }
         fn main() {
-            let cell = new Cell { value: 42 };
-            let names = Reflect.Fields("type:Cell");
+            const cell = new Cell { value: 42 };
+            const names = Reflect.Fields("type:Cell");
         }
     "#;
     let p = build_sources("main.wang", &[

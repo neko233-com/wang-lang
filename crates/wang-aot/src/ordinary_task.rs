@@ -335,11 +335,11 @@ mod tests {
             fn left(owner: Arc<int64>, n: int64) {}
             fn right(n: int64, owner: Arc<int64>) {}
             fn main() {
-                let owner: Arc<int64> = Arc.New(5000000001);
-                let n: int64 = 5000000002;
-                let scalar_only = Task.Launch(scalar, n);
-                let retain_first = Task.Launch(left, owner, n);
-                let retain_last = Task.Launch(right, n, owner);
+                const owner: Arc<int64> = Arc.New(5000000001);
+                const n: int64 = 5000000002;
+                const scalar_only = Task.Launch(scalar, n);
+                const retain_first = Task.Launch(left, owner, n);
+                const retain_last = Task.Launch(right, n, owner);
                 scalar_only.Join();
                 retain_first.Join();
                 retain_last.Join();
@@ -385,16 +385,16 @@ mod tests {
             fn fresh() -> Arc<int64> { return Arc.New(5000000001); }
             fn effect() -> int64 { return 5000000002; }
             fn main() {
-                let n: int64 = 5000000003;
-                let owner: Arc<int64> = Arc.New(5000000004);
+                const n: int64 = 5000000003;
+                const owner: Arc<int64> = Arc.New(5000000004);
                 var changing: Arc<int64> = Arc.New(5000000005);
-                let good = Task.Launch(arc, owner);
-                let scoped = Task.LaunchScoped(arc, owner);
-                let mutable = Task.Launch(arc, changing);
-                let produced = Task.Launch(arc, fresh());
-                let call_scalar = Task.Launch(scalar, effect());
-                let same = Task.Launch(pair, owner, owner);
-                let wide = Task.Launch(both, n, n);
+                const good = Task.Launch(arc, owner);
+                const scoped = Task.LaunchScoped(arc, owner);
+                const mutable = Task.Launch(arc, changing);
+                const produced = Task.Launch(arc, fresh());
+                const call_scalar = Task.Launch(scalar, effect());
+                const same = Task.Launch(pair, owner, owner);
+                const wide = Task.Launch(both, n, n);
                 good.Join();
                 scoped.Join();
                 mutable.Join();
@@ -432,18 +432,18 @@ mod tests {
             fn fresh() -> Arc<int64> { return Arc.New(13); }
 
             fn main() {
-                let owner: Arc<int64> = Arc.New(7);
-                let left: int64 = -1;
-                let unsigned: uint64 = 2;
-                let real: float64 = 1.25;
-                let channel: Channel<int64> = Channel.Create(1);
-                let borrowed = Task.Launch(worker, left, owner, true);
-                let produced = Task.Launch(worker, left, fresh(), false);
-                let constructed = Task.Launch(worker, left, Arc.New(8 as int64), true);
-                let plain = Task.Launch(scalars, false, left, unsigned, real);
-                let zero = Task.Launch(empty);
-                let with_channel = Task.Launch(channels, owner, channel);
-                let with_clone = Task.Launch(worker, left, owner.Clone(), true);
+                const owner: Arc<int64> = Arc.New(7);
+                const left: int64 = -1;
+                const unsigned: uint64 = 2;
+                const real: float64 = 1.25;
+                const channel: Channel<int64> = Channel.Create(1);
+                const borrowed = Task.Launch(worker, left, owner, true);
+                const produced = Task.Launch(worker, left, fresh(), false);
+                const constructed = Task.Launch(worker, left, Arc.New(8 as int64), true);
+                const plain = Task.Launch(scalars, false, left, unsigned, real);
+                const zero = Task.Launch(empty);
+                const with_channel = Task.Launch(channels, owner, channel);
+                const with_clone = Task.Launch(worker, left, owner.Clone(), true);
                 borrowed.Join();
                 produced.Join();
                 constructed.Join();
@@ -477,10 +477,10 @@ mod tests {
             fn pair(left: Arc<int64>, right: Arc<int64>) {}
             fn wide(value: int64, owner: Arc<int64>) {}
             fn main() {
-                let saved: Arc<int64> = Arc.New(19);
-                let small: int32 = -7;
-                let same = Task.Launch(pair, saved, saved);
-                let mixed = Task.Launch(wide, small, saved);
+                const saved: Arc<int64> = Arc.New(19);
+                const small: int32 = -7;
+                const same = Task.Launch(pair, saved, saved);
+                const mixed = Task.Launch(wide, small, saved);
                 same.Join();
                 mixed.Join();
             }
@@ -519,8 +519,8 @@ mod tests {
             fn worker(n: int64) {}
             fn other(n: int64) {}
             fn main() {
-                let n: int64 = 3;
-                let job = Task.Launch(worker, n);
+                const n: int64 = 3;
+                const job = Task.Launch(worker, n);
                 job.Join();
             }
         "#;

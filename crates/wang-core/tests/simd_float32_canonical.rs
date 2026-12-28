@@ -88,11 +88,11 @@ fn exact_type_and_effect_authority_stay_checked() {
         ("fn f(a: float32x4) { Simd.AddFloat32Canonical(a); }", None, "expects 2 argument"),
         ("fn f(a: float32x4, b: int32x4) { Simd.MulFloat32Canonical(a, b); }", Some("E_SIMD_CANONICAL_TYPE"), "float32x4 operand, found int32x4"),
         ("fn f(a: any, b: float32x4) { Simd.AddFloat32Canonical(a, b); }", Some("E_SIMD_CANONICAL_TYPE"), "float32x4 operand, found any"),
-        ("async fn f() { let a = Simd.Float32x4(1.0, 2.0, 3.0, 4.0); Simd.MulFloat32Canonical(a, a); }", Some("E_SIMD_CANONICAL_SCOPE"), "ordinary synchronous"),
+        ("async fn f() { const a = Simd.Float32x4(1.0, 2.0, 3.0, 4.0); Simd.MulFloat32Canonical(a, a); }", Some("E_SIMD_CANONICAL_SCOPE"), "ordinary synchronous"),
         ("@NoAlloc fn f(a: float32x4, b: float32x4) -> float32x4 { return Simd.AddFloat32Canonical(a, b); } fn main() {}", Some("E_EFFECT_UNPROVEN"), "unverified builtin"),
         ("@Deterministic fn f(a: float32x4, b: float32x4) -> float32x4 { return Simd.MulFloat32Canonical(a, b); } fn main() {}", Some("E_EFFECT_UNPROVEN"), "outside the verified subset"),
         ("fn f(a: float32x4, b: int32x4) { Simd.SubFloat32Canonical(a, b); }", Some("E_SIMD_CANONICAL_TYPE"), "float32x4 operand, found int32x4"),
-        ("async fn f() { let a = Simd.Float32x4(1.0, 2.0, 3.0, 4.0); Simd.DivFloat32Canonical(a, a); }", Some("E_SIMD_CANONICAL_SCOPE"), "ordinary synchronous"),
+        ("async fn f() { const a = Simd.Float32x4(1.0, 2.0, 3.0, 4.0); Simd.DivFloat32Canonical(a, a); }", Some("E_SIMD_CANONICAL_SCOPE"), "ordinary synchronous"),
     ] {
         let errors = check(source).expect_err("statically refused, never executed");
         assert!(

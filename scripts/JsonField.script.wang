@@ -6,8 +6,8 @@ if (args.Len() != 1) {
 if (line.Trim().Len() == 0) {
     return
 }
-let row = Json.Order.Parse(line)
-let key = args[0]
+const row = Json.Order.Parse(line)
+const key = args[0]
 if (!Json.Order.Has(row, key)) {
     Io.Eprintln("record {lineNo}: missing field {key}")
     return 1

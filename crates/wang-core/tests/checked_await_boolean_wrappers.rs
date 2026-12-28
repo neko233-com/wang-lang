@@ -29,8 +29,8 @@ fn mark(flag: bool) -> bool {
     return flag;
 }
 async fn alias_at_join(t: Task) -> int32 {
-    let bytes = b"ABC";
-    let retained = new Packet { data: 0 };
+    const bytes = b"ABC";
+    const retained = new Packet { data: 0 };
     if (!(mark(false) == await observed(t, retained, bytes, true).Join())) {
         Io.Println("body");
     }
@@ -43,13 +43,13 @@ async fn pending_host_raw(t: Task) -> int32 {
     return 7;
 }
 async fn safe_eager(t: Task) -> int32 {
-    let bytes = b"ABC";
-    let retained = new Packet { data: 0 };
+    const bytes = b"ABC";
+    const retained = new Packet { data: 0 };
     if (!(await Task.Join(observed(t, retained, bytes, false)) != mark(true))) {
         Io.Println("body");
     }
     bytes.Set(1, 90);
-    let copied = retained.data as byte[];
+    const copied = retained.data as byte[];
     return copied.Get(0);
 }
 async fn skipped_wrapper(t: Task) -> int32 {

@@ -72,19 +72,19 @@ pub fn rgb_bg(text: string, r: int64, g: int64, b: int64) -> string {
 // At ESC, recognize only the controls used by this package. A zero size
 // leaves the ESC literal. This is for measuring labels, not sanitizing input.
 fn control_size(data: bytes, at: int32) -> int32 {
-    let end = data.Len();
-    let left = end - at;
+    const end = data.Len();
+    const left = end - at;
     if (left < 3) { return 0; }
-    let kind = data[at + 1] as int32;
+    const kind = data[at + 1] as int32;
     if (kind == 91) {
         // CSI ?25h / ?25l, or numeric/semicolon parameters and m/H/J/K.
         if (left >= 6 && data[at + 2] == 63 && data[at + 3] == 50 && data[at + 4] == 53) {
-            let last = data[at + 5] as int32;
+            const last = data[at + 5] as int32;
             if (last == 104 || last == 108) { return 6; }
         }
         var i = at + 2;
         while (i < end) {
-            let c = data[i] as int32;
+            const c = data[i] as int32;
             if (c == 109 || c == 72 || c == 74 || c == 75) { return i - at + 1; }
             if (c != 59 && (c < 48 || c > 57)) { return 0; }
             i += 1;
@@ -93,7 +93,7 @@ fn control_size(data: bytes, at: int32) -> int32 {
         // OSC 8;; followed by the URL (empty for close) and ESC backslash.
         var i = at + 5;
         while (i < end) {
-            let c = data[i] as int32;
+            const c = data[i] as int32;
             if (c == 27 && end - i >= 2 && data[i + 1] == 92) { return i - at + 2; }
             if (c < 32 || c == 127) { return 0; }
             i += 1;
@@ -106,13 +106,13 @@ pub fn strip_ansi(text: string) -> string {
     if (!text.Contains(esc())) { return text; }
     // Compact a private copy. Control boundaries are ASCII and the write
     // cursor never passes the read cursor, even for nested styled labels.
-    let data = text.AsBytes();
+    const data = text.AsBytes();
     var i: int32 = 0;
     var out: int32 = 0;
     while (i < data.Len()) {
-        let c = data[i] as int32;
+        const c = data[i] as int32;
         if (c == 27) {
-            let size = control_size(data, i);
+            const size = control_size(data, i);
             if (size > 0) {
                 i += size;
                 continue;
@@ -132,9 +132,9 @@ pub fn visible_len(text: string) -> int64 {
 
 fn padding_gap(text: string, width: int64) -> int64 {
     if (width <= 0) { return 0; }
-    let visible = visible_len(text);
+    const visible = visible_len(text);
     if (width <= visible) { return 0; }
-    let gap = width - visible;
+    const gap = width - visible;
     // Spaces are one byte. Only measure the original encoded size when
     // the four-byte-per-scalar upper bound cannot establish a fit.
     if (gap > 2147483647 - (text.Len() as int64) * 4) {
@@ -159,21 +159,21 @@ fn spaces(count: int64) -> string {
 }
 
 pub fn pad_right(text: string, width: int64) -> string {
-    let gap = padding_gap(text, width);
+    const gap = padding_gap(text, width);
     if (gap == 0) { return text; }
     return text + spaces(gap);
 }
 
 pub fn pad_left(text: string, width: int64) -> string {
-    let gap = padding_gap(text, width);
+    const gap = padding_gap(text, width);
     if (gap == 0) { return text; }
     return spaces(gap) + text;
 }
 
 pub fn center(text: string, width: int64) -> string {
-    let gap = padding_gap(text, width);
+    const gap = padding_gap(text, width);
     if (gap == 0) { return text; }
-    let left = gap / 2;
+    const left = gap / 2;
     return spaces(left) + text + spaces(gap - left);
 }
 
@@ -221,8 +221,8 @@ pub class Table {
     }
 
     pub fn render() -> string {
-        let columns: int64 = self.headers.Len();
-        let widths: List<int64> = List.New();
+        const columns: int64 = self.headers.Len();
+        const widths: List<int64> = List.New();
         var i: int64 = 0;
         while (i < columns) {
             widths.Push(visible_len(self.headers[i]));
@@ -230,10 +230,10 @@ pub class Table {
         }
         var r: int64 = 0;
         while (r < self.rows.Len()) {
-            let cells: [string] = self.rows.Get(r as int32).Split(separator());
+            const cells: [string] = self.rows.Get(r as int32).Split(separator());
             var c: int64 = 0;
             while (c < columns && c < cells.Len()) {
-                let width: int64 = visible_len(decode_cell(cells[c]));
+                const width: int64 = visible_len(decode_cell(cells[c]));
                 if (width > widths.Get(c as int32)) {
                     widths.Set(c as int32, width);
                 }
@@ -257,7 +257,7 @@ pub class Table {
         }
         r = 0;
         while (r < self.rows.Len()) {
-            let cells: [string] = self.rows.Get(r as int32).Split(separator());
+            const cells: [string] = self.rows.Get(r as int32).Split(separator());
             out += "|";
             i = 0;
             while (i < columns) {
@@ -331,7 +331,7 @@ pub class Progress {
             self.current = 0;
             return;
         }
-        let current = clamp(self.current, 0, self.total);
+        const current = clamp(self.current, 0, self.total);
         if (amount >= self.total - current) {
             self.current = self.total;
         } else if (amount <= -current) {
@@ -346,8 +346,8 @@ pub class Progress {
     }
 
     pub fn render() -> string {
-        let filled = progress_units(self.current, self.total, self.width);
-        let bar: string = repeat("█", filled) + repeat("░", self.width - filled);
+        const filled = progress_units(self.current, self.total, self.width);
+        const bar: string = repeat("█", filled) + repeat("░", self.width - filled);
         return self.label + " [" + cyan(bar) + "] " + ToString(self.percent()) + "%";
     }
 }
@@ -357,8 +357,8 @@ pub class Spinner {
     label: string;
 
     pub fn tick() -> string {
-        let frames: [string] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-        let frame: string = frames[self.index % frames.Len()];
+        const frames: [string] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+        const frame: string = frames[self.index % frames.Len()];
         self.index += 1;
         return frame + " " + self.label;
     }
@@ -427,7 +427,7 @@ fn separator() -> string {
 }
 
 fn color_code(color: string, foreground: bool) -> string {
-    let name: string = color.Trim().ToLower();
+    const name: string = color.Trim().ToLower();
     var base: int64 = 30;
     if (!foreground) {
         base = 40;

@@ -17,13 +17,13 @@ fn same_f64_fifo(left: Queue<float64>, right: Queue<float64>) -> bool {
 }
 
 fn check_float64_equality() {
-    let sign: uint64 = 9223372036854775808;
-    let minus_zero = Math.Float64FromBits(sign);
-    let tiny = Math.Float64FromBits(1);
-    let nan = Math.Float64FromBits(9221120237041090560);
-    let floats_left: Queue<float64> = Queue.New();
-    let floats_right: Queue<float64> = Queue.New();
-    let floats_reordered: Queue<float64> = Queue.New();
+    const sign: uint64 = 9223372036854775808;
+    const minus_zero = Math.Float64FromBits(sign);
+    const tiny = Math.Float64FromBits(1);
+    const nan = Math.Float64FromBits(9221120237041090560);
+    const floats_left: Queue<float64> = Queue.New();
+    const floats_right: Queue<float64> = Queue.New();
+    const floats_reordered: Queue<float64> = Queue.New();
     floats_left.Push(0.0);
     floats_left.Push(1.5);
     floats_left.Push(tiny);
@@ -47,8 +47,8 @@ fn check_float64_equality() {
 
 fn main() {
     check_float64_equality();
-    let wrapped: Queue<int32> = Queue.New();
-    let plain: Queue<int32> = Queue.New();
+    const wrapped: Queue<int32> = Queue.New();
+    const plain: Queue<int32> = Queue.New();
     Assert(wrapped == plain);
     Assert(wrapped == wrapped);
 
@@ -75,7 +75,7 @@ fn main() {
     Assert(wrapped.Peek() == 3);
     Assert(plain.Peek() == 3);
 
-    let wrong_order: Queue<int32> = Queue.New();
+    const wrong_order: Queue<int32> = Queue.New();
     wrong_order.Push(3);
     wrong_order.Push(5);
     wrong_order.Push(4);
@@ -89,13 +89,13 @@ fn main() {
     Assert(wrapped.Pop() == 0 && plain.Pop() == 0);
     Assert(wrapped == plain);
 
-    let words_a: Queue<uint64> = Queue.New();
-    let words_b: Queue<uint64> = Queue.New();
+    const words_a: Queue<uint64> = Queue.New();
+    const words_b: Queue<uint64> = Queue.New();
     words_a.Push(18446744073709551615);
     words_b.Push(18446744073709551615);
     Assert(words_a == words_b);
-    let flags_a: Queue<bool> = Queue.New();
-    let flags_b: Queue<bool> = Queue.New();
+    const flags_a: Queue<bool> = Queue.New();
+    const flags_b: Queue<bool> = Queue.New();
     flags_a.Push(false);
     flags_b.Push(false);
     Assert(flags_a == flags_b);
@@ -103,28 +103,28 @@ fn main() {
     flags_b.Push(false);
     Assert(flags_a != flags_b);
 
-    let text_a: Queue<string> = Queue.New();
-    let text_b: Queue<string> = Queue.New();
+    const text_a: Queue<string> = Queue.New();
+    const text_b: Queue<string> = Queue.New();
     text_a.Push("\u{e9}\0!");
     text_b.Push("\u{e9}" + "\0!");
     Assert(text_a == text_b);
-    let decomposed: Queue<string> = Queue.New();
+    const decomposed: Queue<string> = Queue.New();
     decomposed.Push("e\u{301}\0!");
     Assert(text_a != decomposed);
 
-    let raw = Bytes.New(3);
+    const raw = Bytes.New(3);
     raw.Set(0, 91);
     raw.Set(1, 0);
     raw.Set(2, 255);
-    let copy = raw.Slice(1, 3);
-    let left_bytes: Queue<bytes> = Queue.New();
-    let right_bytes: Queue<bytes> = Queue.New();
+    const copy = raw.Slice(1, 3);
+    const left_bytes: Queue<bytes> = Queue.New();
+    const right_bytes: Queue<bytes> = Queue.New();
     left_bytes.Push(raw.Slice(1, 3));
     right_bytes.Push(copy);
     Assert(left_bytes == right_bytes);
 
-    let left_views: Queue<memview> = Queue.New();
-    let right_views: Queue<memview> = Queue.New();
+    const left_views: Queue<memview> = Queue.New();
+    const right_views: Queue<memview> = Queue.New();
     left_views.Push(raw.View().Sub(1, 3));
     right_views.Push(copy.View());
     Assert(left_views == right_views);

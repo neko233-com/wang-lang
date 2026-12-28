@@ -1,18 +1,18 @@
 fn escape_weak() -> Weak<int> {
-    let owner = Rc.New(7);
-    let alias = owner.Clone();
+    const owner = Rc.New(7);
+    const alias = owner.Clone();
     return alias.Downgrade();
 }
 
 fn returned_clone(owner: Arc<int>) -> Arc<int> {
-    let first = owner.Clone();
-    let second = first.Clone();
+    const first = owner.Clone();
+    const second = first.Clone();
     return second;
 }
 
 @Test
 fn weak_expires_at_helper_return() {
-    let watch = escape_weak();
+    const watch = escape_weak();
     AssertEq(watch.StrongCount(), 0);
     Assert(match (watch.Upgrade()) {
         Option.Some(_) => false,
@@ -22,17 +22,17 @@ fn weak_expires_at_helper_return() {
 
 @Test
 fn reassignment_and_aliases_transfer_exactly_one_owner() {
-    let peer: Arc<int> = Arc.New(73);
-    let baseline = peer.StrongCount();
+    const peer: Arc<int> = Arc.New(73);
+    const baseline = peer.StrongCount();
     {
         var current: Arc<int> = Arc.New(11);
-        let previous = current.Downgrade();
+        const previous = current.Downgrade();
         current = returned_clone(peer);
         AssertEq(previous.StrongCount(), 0);
         AssertEq(current.Get(), 73);
         AssertEq(peer.StrongCount(), baseline + 1);
         {
-            let alias = current;
+            const alias = current;
             AssertEq(alias.Get(), 73);
         }
         AssertEq(current.Get(), 73);
@@ -42,12 +42,12 @@ fn reassignment_and_aliases_transfer_exactly_one_owner() {
 
 @Test
 fn nested_exits_drop_inner_owners_only() {
-    let owner: Rc<int> = Rc.New(9);
-    let before = owner.StrongCount();
+    const owner: Rc<int> = Rc.New(9);
+    const before = owner.StrongCount();
     for i in 0..6 {
-        let outer = owner.Clone();
+        const outer = owner.Clone();
         for j in 0..6 {
-            let inner = outer.Clone();
+            const inner = outer.Clone();
             AssertEq(inner.Get(), 9);
             if (j == 0) { continue; }
             if (j == 1) { break; }

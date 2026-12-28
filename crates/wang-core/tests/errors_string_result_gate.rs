@@ -8,11 +8,11 @@ fn owned_payload_results_are_admitted_at_check_time() {
     let source = r#"
 fn fail() -> Result<string, int32> { return Result.Error(1); }
 fn main() {
-    let r = fail();
+    const r = fail();
     Assert(Result.IsErr(r));
-    let ok: Result<string, int32> = Result.Ok("text");
+    const ok: Result<string, int32> = Result.Ok("text");
     AssertEq(Result.UnwrapOr(ok, "fallback"), "text");
-    let buf: Result<byte[], int32> = Result.Error(2);
+    const buf: Result<byte[], int32> = Result.Error(2);
     AssertEq(Result.ErrorOr(buf, -1), 2);
 }
 "#;

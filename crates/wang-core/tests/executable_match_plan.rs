@@ -3,7 +3,7 @@ use wang_core::ir::{executable_body, MatchPlan, PatternIndex, PatternLength, Pat
 
 #[test]
 fn structural_plan_explicitly_skips_wildcards_and_separates_ends() {
-    let source = "fn main() { let result = match ([1, 2, 9]) { [1, _, .., 9] => 7, _ => 0 }; }";
+    let source = "fn main() { const result = match ([1, 2, 9]) { [1, _, .., 9] => 7, _ => 0 }; }";
     let checked = build_sources("main.wang", &[("main.wang".into(), source.into())]).unwrap();
     let function = &checked.functions[&checked.main_key().unwrap()];
     let block = executable_body(&checked, function).unwrap().unwrap();
@@ -29,15 +29,15 @@ fn structural_plan_explicitly_skips_wildcards_and_separates_ends() {
 fn no_match_plan_is_executed_for_non_exhaustive_or_invalid_patterns() {
     for (source, code) in [
         (
-            "fn main() { let value = match (true) { true if (false) => 1, false => 2 }; }",
+            "fn main() { const value = match (true) { true if (false) => 1, false => 2 }; }",
             "E_MATCH_MISSING",
         ),
         (
-            "fn main() { let value = match (true) { [1] => 1, _ => 2 }; }",
+            "fn main() { const value = match (true) { [1] => 1, _ => 2 }; }",
             "E_MATCH_PATTERN",
         ),
         (
-            "fn main() { let value = match (true) { _ => 1, false => 2 }; }",
+            "fn main() { const value = match (true) { _ => 1, false => 2 }; }",
             "E_MATCH_UNREACHABLE",
         ),
     ] {
@@ -92,27 +92,27 @@ fn match_none_arms_keep_one_exact_layout_and_the_original_plan_order() {
 #[test]
 fn match_none_context_does_not_coerce_other_values_or_change_fallback() {
     for source in [
-        "fn main() { let v: int32 = 7; let p = match (true) { true => Option.Some(true), false => Option.Some(v) }; }",
-        "fn main() { let a: int32 = 7; let b: int64 = 8; let p = match (0) { 0 => Option.None(), 1 => Option.Some(a), _ => Option.Some(b) }; }",
-        "fn main() { let v: int32 = 7; let absent = Option.None(); let p = match (true) { true => absent, false => Option.Some(v) }; }",
-        "fn f() -> Option<int32> { let p = match (true) { true => Option.None(), false => Option.None() }; return p; }",
+        "fn main() { const v: int32 = 7; const p = match (true) { true => Option.Some(true), false => Option.Some(v) }; }",
+        "fn main() { const a: int32 = 7; const b: int64 = 8; const p = match (0) { 0 => Option.None(), 1 => Option.Some(a), _ => Option.Some(b) }; }",
+        "fn main() { const v: int32 = 7; const absent = Option.None(); const p = match (true) { true => absent, false => Option.Some(v) }; }",
+        "fn f() -> Option<int32> { const p = match (true) { true => Option.None(), false => Option.None() }; return p; }",
     ] {
         let errors = build_sources("main.wang", &[("main.wang".into(), source.into())]).unwrap_err();
         assert!(errors.iter().any(|error| error.code.as_deref() == Some("E_OPTION_CONTEXT")), "{source}: {errors:?}");
     }
 
-    let explicit = "fn main() { let p: Option<int32> = match (true) { true => Option.None(), false => Option.Some(true) }; }";
+    let explicit = "fn main() { const p: Option<int32> = match (true) { true => Option.None(), false => Option.Some(true) }; }";
     let errors = build_sources("main.wang", &[("main.wang".into(), explicit.into())]).unwrap_err();
     assert!(errors.iter().any(|error| error.message.contains("expected `int32`, found `bool`")), "{errors:?}");
 
-    let standalone = "fn flag() -> Option<bool> { let p = Option.None(); return p; }";
+    let standalone = "fn flag() -> Option<bool> { const p = Option.None(); return p; }";
     assert!(build_sources("main.wang", &[("main.wang".into(), standalone.into())]).is_ok());
-    let alias = "import \"ordinary.wang\" as Option; fn value() -> int32 { let x = match (true) { true => Option.None(), false => 3 }; return x; }";
+    let alias = "import \"ordinary.wang\" as Option; fn value() -> int32 { const x = match (true) { true => Option.None(), false => 3 }; return x; }";
     assert!(build_sources("main.wang", &[
         ("main.wang".into(), alias.into()),
         ("ordinary.wang".into(), "pub fn None() -> int32 { return 81; }".into()),
     ]).is_ok());
-    let alias = "import \"ordinary.wang\" as Option; import \"present.wang\" as ordinary; fn main() { let x = match (true) { true => Option.None(), false => ordinary.value() }; }";
+    let alias = "import \"ordinary.wang\" as Option; import \"present.wang\" as ordinary; fn main() { const x = match (true) { true => Option.None(), false => ordinary.value() }; }";
     let errors = build_sources("main.wang", &[
         ("main.wang".into(), alias.into()),
         ("ordinary.wang".into(), "pub fn None() -> Option<bool> { return Option.None(); }".into()),
@@ -123,11 +123,11 @@ fn match_none_context_does_not_coerce_other_values_or_change_fallback() {
 
 #[test]
 fn malformed_option_match_retains_constructor_and_guard_diagnostics() {
-    let bad_call = "fn f(flag: bool, input: int32) -> Option<int32> { let x = match (flag) { true => Option.None(1), false => Option.Some(input) }; return x; }";
+    let bad_call = "fn f(flag: bool, input: int32) -> Option<int32> { const x = match (flag) { true => Option.None(1), false => Option.Some(input) }; return x; }";
     let errors = build_sources("main.wang", &[("main.wang".into(), bad_call.into())]).unwrap_err();
     assert!(errors.iter().any(|error| error.code.as_deref() == Some("E_OPTION_CONSTRUCTOR")), "{errors:?}");
 
-    let bad_guard = "fn f(flag: bool, input: int32) -> Option<int32> { let x = match (flag) { true if (7) => Option.None(), true => Option.None(), false => Option.Some(input) }; return x; }";
+    let bad_guard = "fn f(flag: bool, input: int32) -> Option<int32> { const x = match (flag) { true if (7) => Option.None(), true => Option.None(), false => Option.Some(input) }; return x; }";
     let errors = build_sources("main.wang", &[("main.wang".into(), bad_guard.into())]).unwrap_err();
     assert!(errors.iter().any(|error| error.message.contains("expected `bool`")), "{errors:?}");
     assert!(errors.iter().any(|error| error.code.as_deref() == Some("E_OPTION_CONTEXT")), "{errors:?}");
@@ -193,8 +193,8 @@ fn nested_option_holes_do_not_retype_concrete_or_unbounded_results() {
     };
     let enclosing = |leaf: &str| format!(r#"
         fn f(flag:bool, word:uint64) -> Option<uint64> {{
-            let absent: Option<bool> = Option.None();
-            let value = match (flag) {{
+            const absent: Option<bool> = Option.None();
+            const value = match (flag) {{
                 true => match (flag) {{ true => {leaf}, false => Option.None() }},
                 false => Option.Some(word),
             }};
@@ -206,7 +206,7 @@ fn nested_option_holes_do_not_retype_concrete_or_unbounded_results() {
     }
     let conflicting = r#"
         fn f(n: int32, a: uint32, b: uint64) {
-            let value = match (n) {
+            const value = match (n) {
                 0 => match (true) { true => Option.None(), false => Option.None() },
                 1 => Option.Some(a),
                 _ => Option.Some(b),
@@ -220,7 +220,7 @@ fn nested_option_holes_do_not_retype_concrete_or_unbounded_results() {
         for _ in 0..depth {
             subtree = format!("match (flag) {{ true => {subtree}, false => Option.None() }}");
         }
-        format!("fn f(flag:bool, word:uint64) -> Option<uint64> {{ let value = match (flag) {{
+        format!("fn f(flag:bool, word:uint64) -> Option<uint64> {{ const value = match (flag) {{
             true => {subtree}, false => Option.Some(word) }}; return value; }}")
     };
     build_sources("main.wang", &[("main.wang".into(), nested(15))]).unwrap();
@@ -230,7 +230,7 @@ fn nested_option_holes_do_not_retype_concrete_or_unbounded_results() {
         import "empty.wang" as Option;
         import "present.wang" as producer;
         fn f(flag:bool, n:uint64) {
-            let value = match (flag) {
+            const value = match (flag) {
                 true => match (flag) { true => Option.None(), false => Option.None() },
                 false => producer.Present(n),
             };

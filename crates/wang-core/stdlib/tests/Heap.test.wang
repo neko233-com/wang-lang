@@ -2,7 +2,7 @@ import heap;
 
 @Test
 fn stable_across_changes_and_reinsertion() {
-    let q = heap.min_queue();
+    const q = heap.min_queue();
     Assert(q.push("a", 4));
     Assert(q.push("b", 4));
     Assert(q.push("c", 4));
@@ -25,9 +25,9 @@ fn stable_across_changes_and_reinsertion() {
 
 @Test
 fn both_orders_cover_the_full_signed_range() {
-    let high: int64 = 9223372036854775807;
-    let low: int64 = -high - 1;
-    let q = heap.max_queue();
+    const high: int64 = 9223372036854775807;
+    const low: int64 = -high - 1;
+    const q = heap.max_queue();
     Assert(q.push("low", low));
     Assert(q.push("first", 0));
     Assert(q.push("high", high));
@@ -36,7 +36,7 @@ fn both_orders_cover_the_full_signed_range() {
     AssertEq(q.pop().key, "first");
     AssertEq(q.pop().key, "second");
     AssertEq(q.pop().priority, low);
-    let ascending = heap.min_queue();
+    const ascending = heap.min_queue();
     Assert(ascending.push("high", high));
     Assert(ascending.push("low", low));
     AssertEq(ascending.pop().priority, low);
@@ -45,12 +45,12 @@ fn both_orders_cover_the_full_signed_range() {
 
 @Test
 fn removal_repairs_both_directions() {
-    let q = heap.min_queue();
+    const q = heap.min_queue();
     // Removing 9 moves the last node (3) under 6 and requires a sift up.
-    let order = [1, 6, 2, 9, 8, 4, 3];
+    const order = [1, 6, 2, 9, 8, 4, 3];
     var i: int32 = 0;
     while (i < order.Len()) {
-        let value = order[i];
+        const value = order[i];
         Assert(q.push(ToString(value), value));
         i += 1;
     }
@@ -68,16 +68,16 @@ fn removal_repairs_both_directions() {
 
 @Test
 fn snapshots_and_clear_are_independent() {
-    let q = heap.max_queue();
+    const q = heap.max_queue();
     Assert(q.push("", 0));
-    let view = q.peek();
+    const view = q.peek();
     Assert(view.ok);
     view.priority = 10;
     view.key = "changed";
     AssertEq(q.find("").priority, 0);
     Assert(!q.find("changed").ok);
     Assert(q.push("房间🙂", 1));
-    let item = q.find("房间🙂");
+    const item = q.find("房间🙂");
     q.clear();
     Assert(!q.has("房间🙂"));
     AssertEq(q.len(), 0);
@@ -88,7 +88,7 @@ fn snapshots_and_clear_are_independent() {
 
 @Test
 fn permutation_and_index_churn() {
-    let q = heap.min_queue();
+    const q = heap.min_queue();
     var i: int32 = 0;
     while (i < 97) {
         Assert(q.push(ToString(i), (i * 37) % 97));
@@ -96,7 +96,7 @@ fn permutation_and_index_churn() {
     }
     i = 0;
     while (i < 97) {
-        let key = ToString(i);
+        const key = ToString(i);
         if (i % 3 == 0) {
             AssertEq(q.remove(key).priority, (i * 37) % 97);
         } else {
@@ -107,7 +107,7 @@ fn permutation_and_index_churn() {
     i = 96;
     while (i >= 0) {
         if (i % 3 != 0) {
-            let item = q.pop();
+            const item = q.pop();
             AssertEq(item.key, ToString(i));
             AssertEq(item.priority, 96 - i);
             Assert(!q.has(item.key));
@@ -119,15 +119,15 @@ fn permutation_and_index_churn() {
 
 @Test
 fn scalar_priority_has_no_reserved_value_or_snapshot_alias() {
-    let high: int64 = 9223372036854775807;
-    let low: int64 = -high - 1;
-    let waiting = heap.min_queue();
+    const high: int64 = 9223372036854775807;
+    const low: int64 = -high - 1;
+    const waiting = heap.min_queue();
     AssertEq(waiting.priority_or(high), high);
     Assert(!waiting.peek().ok);
     Assert(waiting.push("later", high));
     Assert(waiting.push("first", low));
     Assert(waiting.push("second", low));
-    let old = waiting.peek();
+    const old = waiting.peek();
     AssertEq(waiting.priority_or(low), low);
     AssertEq(waiting.priority_or(high), low);
     Assert(waiting.change("first", high));
@@ -138,7 +138,7 @@ fn scalar_priority_has_no_reserved_value_or_snapshot_alias() {
     AssertEq(waiting.pop().key, "first");
     AssertEq(old.priority, low);
     AssertEq(waiting.priority_or(7), 7);
-    let urgent = heap.max_queue();
+    const urgent = heap.max_queue();
     AssertEq(urgent.priority_or(low), low);
     Assert(urgent.push("", low));
     Assert(urgent.push("new", high));

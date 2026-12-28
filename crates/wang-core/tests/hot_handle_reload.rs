@@ -18,7 +18,7 @@ hot var state: State = new State { data: Rc.New(values()) };
 fn main() {
     Io.Println(local_owner.Get());
     Io.Println(shared_owner.Get());
-    let data = state.data.Get();
+    const data = state.data.Get();
     Io.Println(data[0]);
 }
 "#;
@@ -42,12 +42,12 @@ fn changed_payload_rejects_before_initialization_and_leaves_old_routes_live() {
             "arc<int64> -> arc<int32>",
         ),
         (
-            "let x: Rc<bool> = Rc.New(true); hot var watch_local: Weak<bool> = x.Downgrade();",
+            "const x: Rc<bool> = Rc.New(true); hot var watch_local: Weak<bool> = x.Downgrade();",
             "watch_local",
             "weak<int64> -> weak<bool>",
         ),
         (
-            "let x: Arc<bool> = Arc.New(false); hot var watch_shared: Weak<bool> = x.Downgrade();",
+            "const x: Arc<bool> = Arc.New(false); hot var watch_shared: Weak<bool> = x.Downgrade();",
             "watch_shared",
             "weak<int64> -> weak<bool>",
         ),

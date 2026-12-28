@@ -3,26 +3,26 @@ use wang_core::{driver::build_sources, BufferHost, Vm};
 const VALID: &str = r#"
 class Config { value: int32; }
 
-let chosen: Config = match (1) {
+const chosen: Config = match (1) {
     0 if (later.value > 0) => later,
     1 if (false) => later,
     1 if (probe()) => new Config { value: 13 },
     1 => new Config { value: 42 },
     _ => later,
 };
-let signed: Config = match (-7) {
+const signed: Config = match (-7) {
     -7 => new Config { value: 17 },
     _ => later,
 };
-let wrapped: Config = match (511 as uint8) {
+const wrapped: Config = match (511 as uint8) {
     255 => new Config { value: 23 },
     _ => later,
 };
-let wide: Config = match ((-1) as uint64) {
+const wide: Config = match ((-1) as uint64) {
     18446744073709551615 => new Config { value: 29 },
     _ => later,
 };
-let later: Config = new Config { value: 99 };
+const later: Config = new Config { value: 99 };
 
 fn probe() -> bool {
     Io.Println("selected guard");
@@ -51,7 +51,7 @@ fn integer_match_cold_dependencies_follow_only_proved_checked_paths() {
         "match (number) { 1 => new Config { value: 0 }, _ => later }",
     ] {
         let source = format!(
-            "class Config {{ value: int32; }} var choice: bool = false; var number: int32 = 1;              let selected: Config = {expr}; let later: Config = new Config {{ value: 99 }}; fn main() {{}}"
+            "class Config {{ value: int32; }} var choice: bool = false; var number: int32 = 1;              const selected: Config = {expr}; const later: Config = new Config {{ value: 99 }}; fn main() {{}}"
         );
         let outcome = build_sources("main.wang", &[("main.wang".into(), source.clone())]);
         let Err(diagnostics) = outcome else { panic!("accepted an unready read: {expr}") };
@@ -64,7 +64,7 @@ fn integer_match_cold_dependencies_follow_only_proved_checked_paths() {
 
     let invalid_dead_arm = r#"
         class Config { value: int32; }
-        let chosen: Config = match (1) { 1 => new Config { value: 42 }, _ => false };
+        const chosen: Config = match (1) { 1 => new Config { value: 42 }, _ => false };
         fn main() {}
     "#;
     let outcome = build_sources("main.wang", &[("main.wang".into(), invalid_dead_arm.into())]);

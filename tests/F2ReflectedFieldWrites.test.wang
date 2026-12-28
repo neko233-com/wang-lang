@@ -20,7 +20,7 @@ fn payload() -> int32 {
 
 @Test
 fn literal_reflected_writes_use_the_declared_field() {
-    let probe = new FieldWriteProbe { signed: 7, unsigned: 0, value: 0.0, active: false, label: "initial" };
+    const probe = new FieldWriteProbe { signed: 7, unsigned: 0, value: 0.0, active: false, label: "initial" };
     Assert(Reflect.FieldSet(target(probe), "signed", payload()));
     AssertEq(effects, 12);
     AssertEq(probe.signed, 9);

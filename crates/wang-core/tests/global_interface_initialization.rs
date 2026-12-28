@@ -27,7 +27,7 @@ fn only_the_selected_implementation_is_reached_before_the_view() {
 #[test]
 fn stable_alias_chain_reaches_the_actual_reader_through_a_helper() {
     let source = HEALTHY.replace(
-        "let early = ready.sample(2);",
+        "const early = ready.sample(2);",
         "fn inspect() -> int32 { return replica.sample(2); }\nlet early = inspect();",
     );
     let issue = order_error(&source, "inspect()");
@@ -38,15 +38,15 @@ fn stable_alias_chain_reaches_the_actual_reader_through_a_helper() {
 #[test]
 fn operands_still_win_before_reading_inside_the_implementation() {
     let argument = HEALTHY.replace(
-        "let early = ready.sample(2);",
-        "let early = replica.sample(input.Len());\nlet view_backing = b\"x\"; let input: memview = view_backing.View();",
+        "const early = ready.sample(2);",
+        "const early = replica.sample(input.Len());\nlet view_backing = b\"x\"; const input: memview = view_backing.View();",
     );
     let issue = order_error(&argument, "input");
     assert!(issue.notes[0].contains("`input` has no valid default"));
 
     let receiver = HEALTHY.replace(
-        "let early = ready.sample(2);",
-        "let early = future.sample(1);\nlet future: Reader = replica;",
+        "const early = ready.sample(2);",
+        "const early = future.sample(1);\nlet future: Reader = replica;",
     );
     let issue = order_error(&receiver, "future");
     assert!(issue.notes[0].contains("`future` has no valid default"));
@@ -61,14 +61,14 @@ class Deferred implements Reader {
     bias: int32;
     fn sample() -> int32 { return self.bias + later.Len(); }
 }
-let selected: Reader = new Deferred { bias: 0 };
-let replica = peer.selected;
-let early = replica.sample();
-let skipped = false && selected.sample() > 0;
+const selected: Reader = new Deferred { bias: 0 };
+const replica = peer.selected;
+const early = replica.sample();
+const skipped = false && selected.sample() > 0;
 var current: Reader = selected;
-let reset = choose();
-let later_src = b"ab";
-let later: memview = later_src.View();
+const reset = choose();
+const later_src = b"ab";
+const later: memview = later_src.View();
 class Eager implements Reader {
     bias: int32;
     fn sample() -> int32 { return self.bias; }
@@ -85,7 +85,7 @@ class Deferred implements Reader {
     bias: int32;
     fn sample() -> int32 { return self.bias; }
 }
-pub let selected: Reader = new Deferred { bias: 10 };
+pub const selected: Reader = new Deferred { bias: 10 };
 "#;
     build_sources(
         "main.wang",
@@ -122,15 +122,15 @@ fn cold_readonly_interface_field_uses_its_checked_slot_and_actual_method() {
 
 #[test]
 fn readonly_interface_field_keeps_holder_and_argument_readiness_first() {
-    let regular = "let direct = holder.reader.sample(1);";
-    let constructor = "let holder = new Holder { spare: new Deferred { bias: 50 }, reader: new Early { bias: 10 } };";
+    let regular = "const direct = holder.reader.sample(1);";
+    let constructor = "const holder = new Holder { spare: new Deferred { bias: 50 }, reader: new Early { bias: 10 } };";
     let before = READONLY_FIELD.replace(regular, "").replace(constructor,
-        &format!("let direct = holder.spare.sample(1);\n{}", constructor.replacen("let holder =", "let holder: Holder =", 1)));
+        &format!("const direct = holder.spare.sample(1);\n{}", constructor.replacen("const holder =", "const holder: Holder =", 1)));
     let error = order_error(&before, "holder");
     assert!(error.notes[0].contains("`holder` has no valid default"));
 
     let before_argument = READONLY_FIELD.replacen(regular,
-        "let direct = holder.spare.sample(future.Len());\nlet backing_x = b\"x\"; let future: memview = backing_x.View();", 1);
+        "const direct = holder.spare.sample(future.Len());\nlet backing_x = b\"x\"; const future: memview = backing_x.View();", 1);
     let error = order_error(&before_argument, "future");
     assert!(error.notes[0].contains("`future` has no valid default"));
 

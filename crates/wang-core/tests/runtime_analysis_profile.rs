@@ -48,8 +48,8 @@ fn active_analysis_exposes_only_completed_profile_rows_and_freezes_terminal_repo
         fn completed_helper() -> int64 { return 7; }
         fn active_helper() -> int64 { return inspect_analysis(); }
         fn main() -> int64 {
-            let completed = completed_helper();
-            let live = active_helper();
+            const completed = completed_helper();
+            const live = active_helper();
             return completed + live;
         }
     "#;

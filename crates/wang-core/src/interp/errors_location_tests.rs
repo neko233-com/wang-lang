@@ -37,8 +37,8 @@ fn assert_located(diag: &Diagnostic, message: &str) {
 fn zero_divisor_trap_keeps_source_file_span_and_trace() {
     let source = r#"
 fn inner() -> int32 {
-    let a: int32 = 1;
-    let b: int32 = 0;
+    const a: int32 = 1;
+    const b: int32 = 0;
     return a / b;
 }
 
@@ -70,9 +70,9 @@ fn main() {
 fn unordered_nan_comparison_is_located() {
     let source = r#"
 fn main() {
-    let a = Math.Float32FromBits(0x7fc00000);
-    let b = Math.Float32FromBits(0x7fc00000);
-    let ordered = a < b;
+    const a = Math.Float32FromBits(0x7fc00000);
+    const b = Math.Float32FromBits(0x7fc00000);
+    const ordered = a < b;
 }
 "#;
     let diags = run_diagnostic(source);
@@ -84,7 +84,7 @@ fn main() {
 fn missing_file_read_failure_is_located() {
     let source = r#"
 fn main() {
-    let text = Fs.ReadToString("errors-definitely-absent-7f3a9c.txt");
+    const text = Fs.ReadToString("errors-definitely-absent-7f3a9c.txt");
 }
 "#;
     let diags = run_diagnostic(source);

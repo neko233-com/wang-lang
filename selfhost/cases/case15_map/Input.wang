@@ -1,8 +1,8 @@
 // map.new / set / get / has with string and int keys.
-let m = map.new();
+const m = map.new();
 m.set("a", 7);
 m.set("b", 5);
-let h = m.has("z");
-let n = map.new();
+const h = m.has("z");
+const n = map.new();
 n.set(3, 4);
 m.get("a") + m.get("b") + h + n.get(3)

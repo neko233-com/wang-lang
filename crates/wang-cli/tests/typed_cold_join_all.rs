@@ -68,9 +68,9 @@ fn typed_source_and_refused_wbc_join_all_returns_ordered_values_or_first_hard_fa
 async fn left(n: int32) -> int32 { return n; }
 async fn right(n: int32) -> int32 { return n; }
 fn main() -> int32 {
-    let a: Task<int32> = Task.Launch(left, 7);
-    let b: Task<int32> = Task.Launch(right, 9);
-    let all: ReadOnlyList<int32> = Task.JoinAll(a, b);
+    const a: Task<int32> = Task.Launch(left, 7);
+    const b: Task<int32> = Task.Launch(right, 9);
+    const all: ReadOnlyList<int32> = Task.JoinAll(a, b);
     return all[1] - all[0];
 }
 "#;
@@ -103,10 +103,10 @@ fn typed_source_and_refused_wbc_cancel_first_joins_original_second_and_preserves
 async fn left(n: int32) -> int32 { return n; }
 async fn right(n: int32) -> int32 { return n; }
 fn main() -> int32 {
-    let a: Task<int32> = Task.Launch(left, 7);
-    let b: Task<int32> = Task.Launch(right, 9);
-    let stopped: bool = Task.CancelAndJoin(a);
-    let kept: int32 = await b;
+    const a: Task<int32> = Task.Launch(left, 7);
+    const b: Task<int32> = Task.Launch(right, 9);
+    const stopped: bool = Task.CancelAndJoin(a);
+    const kept: int32 = await b;
     return match (stopped) { true => kept + 100, false => kept };
 }
 "#;
@@ -141,13 +141,13 @@ fn typed_source_and_refused_wbc_linked_int32_returns_parent_result_or_one_hard_f
     const SOURCE: &str = r#"
 async fn child(n: int32) -> int32 { return n + 1; }
 async fn parent(n: int32) -> int32 {
-    let owned: Task<int32> = Task.Launch(child, n);
-    let settled: int32 = await owned;
+    const owned: Task<int32> = Task.Launch(child, n);
+    const settled: int32 = await owned;
     return settled + 1;
 }
 fn main() -> int32 {
-    let ticket: Task<int32> = Task.Launch(parent, 7);
-    let result: int32 = await ticket;
+    const ticket: Task<int32> = Task.Launch(parent, 7);
+    const result: int32 = await ticket;
     return result;
 }
 "#;
@@ -176,8 +176,8 @@ fn typed_source_and_refused_wbc_wide_join_result_preserves_value_and_rejection()
     const SOURCE: &str = r#"
 async fn worker(n: int64) -> int64 { return n; }
 fn main() -> int32 {
-    let ticket: Task<int64> = Task.Launch(worker, 9007199254740993);
-    let result: Result<int64, int32> = Task.JoinResult(ticket);
+    const ticket: Task<int64> = Task.Launch(worker, 9007199254740993);
+    const result: Result<int64, int32> = Task.JoinResult(ticket);
     return match (result) {
         Result.Ok(value) if (value == 9007199254740993) => 42,
         Result.Ok(_) => 17,

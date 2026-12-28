@@ -11,10 +11,10 @@ fn check(source: &str) -> Result<Arc<CheckedProject>, Vec<Diagnostic>> {
 fn earlier_function_slot_supplies_the_queried_predicate() {
     let project = check(
         r#"
-let predicate = positive;
-let observed = inspect();
+const predicate = positive;
+const observed = inspect();
 fn inspect() -> int32 {
-    let rows = [0, 1, 2];
+    const rows = [0, 1, 2];
     return rows.Count(predicate);
 }
 fn positive(value: int32) -> bool { return value > 0; }
@@ -54,10 +54,10 @@ fn early_read(source: &str, reader: &str) {
 #[test]
 fn copying_a_later_slot_already_requires_a_value() {
     early_read(
-        "let observed = inspect();
-let predicate = positive;
+        "const observed = inspect();
+const predicate = positive;
 fn inspect() -> int32 { return read_slot(); }
-fn read_slot() -> int32 { let saved = predicate; return 7; }
+fn read_slot() -> int32 { const saved = predicate; return 7; }
 fn positive(value: int32) -> bool { return value > 0; }
 fn main() {}",
         "read_slot",
@@ -67,7 +67,7 @@ fn main() {}",
 #[test]
 fn even_an_empty_query_evaluates_its_argument() {
     early_read(
-        "let observed = inspect();
+        "const observed = inspect();
 var predicate = accepts;
 fn inspect() -> int32 { return List.New().Count(predicate); }
 fn accepts(value: any) -> bool { return true; }
@@ -80,16 +80,16 @@ fn main() {}",
 fn skipped_and_shadowed_reads_or_holding_a_function_are_not_calls() {
     check(
         r#"
-let saved = reads;
-let observed = inspect();
-let predicate = positive;
-let later_src = b"ok";
-let later: memview = later_src.View();
+const saved = reads;
+const observed = inspect();
+const predicate = positive;
+const later_src = b"ok";
+const later: memview = later_src.View();
 fn inspect() -> int32 {
-    let unused = saved;
-    let rows = [0, 1, 2];
+    const unused = saved;
+    const rows = [0, 1, 2];
     if (false && rows.Any(predicate)) { return 0; }
-    let predicate = positive;
+    const predicate = positive;
     return rows.Count(predicate);
 }
 fn positive(value: int32) -> bool { return value > 0; }
@@ -102,8 +102,8 @@ fn main() {}
 
 #[test]
 fn direct_forward_reference_still_requires_a_known_type() {
-    let source = "let copy = predicate;
-let predicate = positive;
+    let source = "const copy = predicate;
+const predicate = positive;
 fn positive(value: int32) -> bool { return value > 0; }
 fn main() {}";
     let issues = check(source).unwrap_err();

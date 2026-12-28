@@ -8,6 +8,6 @@ fn add(a: int, b: int) -> int {
 }
 
 fn main() {
-    let p = new Point { x: 1, y: 2 };
+    const p = new Point { x: 1, y: 2 };
     Io.Println(add(p.x, p.y));
 }

@@ -26,7 +26,7 @@
 
 #### Scenario: B1-value 场景
 
-- **Given** `let b = b"abc";`，**When** `Reflect.TypeOf(b)`，**Then** 返回 `"byte[]"`。
+- **Given** `const b = b"abc";`，**When** `Reflect.TypeOf(b)`，**Then** 返回 `"byte[]"`。
 - **Given** 两个名字绑定到同一个 `byte[]`（赋值 / 传参），**When** 经其中一个写入下标，**Then** 另一个绑定读到相同写入结果（共享可变 buffer）。
 
 **B1-value 约束与验证依据**
@@ -46,7 +46,7 @@
 
 #### Scenario: B2-literal 场景
 
-- **Given** `let b = b"A\x41\n";`，**When** 取长度与各字节，**Then** 长度为 4，字节依次为 `0x41 0x41 0x0A`。
+- **Given** `const b = b"A\x41\n";`，**When** 取长度与各字节，**Then** 长度为 4，字节依次为 `0x41 0x41 0x0A`。
 
 ### Requirement: B3-index — 下标读写与越界 [implemented]
 

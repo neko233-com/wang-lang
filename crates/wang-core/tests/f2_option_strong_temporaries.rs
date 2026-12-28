@@ -44,7 +44,7 @@ fn scalar_option_temporaries_use_the_callers_own_positions() {
     }
     let constructors = checked(
         "fn pick(x:Arc<int32>, y:Rc<int32>)->Option<bool> { return Option.Some(x.Get()==y.Get()); }
-         fn observe_options() { let sample = pick(Arc.New(1), Rc.New(2)); } fn main() {}",
+         fn observe_options() { const sample = pick(Arc.New(1), Rc.New(2)); } fn main() {}",
     );
     let proof = checked_direct_temporary_call(&constructors, init(&constructors, "sample")).unwrap();
     assert_eq!(proof.owned, [0, 1]);
@@ -59,12 +59,12 @@ fn an_optional_return_does_not_prove_a_borrow_by_itself() {
         "var seen:int32=0;
          fn pick(x:Arc<int32>)->Option<int32> { seen=x.Get(); return Option.None(); }",
         "fn pick(x:Arc<int32>)->Option<int32> {
-             let alias=x; return Option.Some(alias.Get());
+             const alias=x; return Option.Some(alias.Get());
          }",
     ] {
         let source = format!(
             "{definition} fn observe_options(owner:Arc<int32>) {{
-                let sample=pick(owner.Clone());
+                const sample=pick(owner.Clone());
             }} fn main() {{}}"
         );
         let project = checked(&source);

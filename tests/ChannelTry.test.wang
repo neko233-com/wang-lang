@@ -1,6 +1,6 @@
 @Test
 fn try_send_enqueues_once_without_waiting() {
-    let ch: Channel<int> = Channel.Create(1);
+    const ch: Channel<int> = Channel.Create(1);
     Assert(ch.TrySend(41));
     Assert(!ch.TrySend(42));
     AssertEq(ch.Len(), 1);

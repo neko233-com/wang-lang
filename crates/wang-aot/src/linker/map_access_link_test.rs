@@ -17,7 +17,7 @@ fn checked_map_access_links_present_and_missing_win64_cases() {
 
     let unproved = crate::tests::in_memory_build(r#"
         fn main() {
-            let m: Map<float32, int32> = Map.New();
+            const m: Map<float32, int32> = Map.New();
             m.Set(1.0, 7);
             Assert(m.Get(1.0) == 7);
         }

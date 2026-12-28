@@ -10,9 +10,9 @@ fn read_report(text: string, csv: bool, statuses: ReadOnlyList<string>) -> repor
 }
 
 fn main() {
-    let selection = cli.options(os.args(), true);
+    const selection = cli.options(os.args(), true);
     if (!selection.ready) { return; }
-    let source = fs.read_text_result(selection.path);
+    const source = fs.read_text_result(selection.path);
     if (!Json.AsBool(Json.Get(source, "ok"))) {
         cli.abort("cannot read input: " + Json.AsString(Json.Get(source, "kind")), 1);
         return;

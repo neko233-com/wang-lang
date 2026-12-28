@@ -6,11 +6,11 @@
 import utf8;
 
 fn main() {
-    let data = "A茶".AsBytes();
-    let item = utf8.read(data, 1);
+    const data = "A茶".AsBytes();
+    const item = utf8.read(data, 1);
     AssertEq(item.point, 33590);
     AssertEq(item.size, 3);
-    let stream = utf8.validator();
+    const stream = utf8.validator();
     Assert(stream.feed(data.Slice(0, 2)));
     AssertEq(stream.completed(), 1);
     Assert(stream.feed(data.Slice(2, 4)));
@@ -55,8 +55,8 @@ import utf8;
 
 fn main() {
     // 只取中间的 8 字节：A、茶和一个由代理对表示的茶杯。
-    let packet = Crypto.HexDecodeBytes("ff410036833cd875dfff");
-    let result = utf8.from_utf16_le(packet, 1, 8, 8);
+    const packet = Crypto.HexDecodeBytes("ff410036833cd875dfff");
+    const result = utf8.from_utf16_le(packet, 1, 8, 8);
     if (!result.ok) { Panic(result.code); }
     AssertEq(result.data.AsString(), "A茶🍵");
 }
@@ -83,12 +83,12 @@ fn main() {
 import utf8;
 
 fn main() {
-    let d = utf8.decoder();
-    let packet = Crypto.HexDecodeBytes("ff41f09f8db5ff");
-    let a = d.feed_window(packet, 1, 4, 4);
+    const d = utf8.decoder();
+    const packet = Crypto.HexDecodeBytes("ff41f09f8db5ff");
+    const a = d.feed_window(packet, 1, 4, 4);
     Assert(a.ok);
     AssertEq(a.text, "A");
-    let b = d.feed_window(packet, 5, 1, 1);
+    const b = d.feed_window(packet, 5, 1, 1);
     Assert(b.ok);
     AssertEq(b.text, "🍵");
     Assert(d.finish().ok);

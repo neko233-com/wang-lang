@@ -21,31 +21,31 @@ fn append(xs: Array<Option<string>>) -> Array<Option<string>> {
 
 @Test
 fn explicit_and_bracket_arrays_share_behavior() {
-    let numbers: Array<int32> = [1, 2, 3];
+    const numbers: Array<int32> = [1, 2, 3];
     AssertEq(total(numbers), 6);
-    let ones: [int32] = [4, 5];
+    const ones: [int32] = [4, 5];
     AssertEq(total(ones), 9);
-    let empty: Array<int32> = [0];
+    const empty: Array<int32> = [0];
     empty[0] = 7;
     AssertEq(total(empty), 7);
 
-    let owned: Array<Option<string>> = [Option.Some("a"), Option.None()];
-    let more = append(owned);
+    const owned: Array<Option<string>> = [Option.Some("a"), Option.None()];
+    const more = append(owned);
     AssertEq(more.Len(), 3);
     AssertEq(Option.UnwrapOr(more[0], "x"), "a");
     Assert(Option.IsNone(more[1]));
     AssertEq(Option.UnwrapOr(more[2], "x"), "tail");
 
-    let bracket: [Option<string>] = [Option.Some("b"), Option.None()];
+    const bracket: [Option<string>] = [Option.Some("b"), Option.None()];
     bracket[1] = Option.Some("c");
     AssertEq(Option.UnwrapOr(bracket[0], "x"), "b");
     AssertEq(Option.UnwrapOr(bracket[1], "x"), "c");
 
-    let results: Array<Result<string, int32>> = [Result.Ok("ok"), Result.Error(4)];
+    const results: Array<Result<string, int32>> = [Result.Ok("ok"), Result.Error(4)];
     AssertEq(Result.ErrorOr(results[0], 0), 0);
     AssertEq(Result.ErrorOr(results[1], 0), 4);
 
-    let box = new Bag { items: [Option.Some("boxed"), Option.None()] };
+    const box = new Bag { items: [Option.Some("boxed"), Option.None()] };
     AssertEq(Option.UnwrapOr(box.items[0], "x"), "boxed");
     AssertEq(Option.UnwrapOr(saved[0], "x"), "g");
     saved = [Option.Some("h")];

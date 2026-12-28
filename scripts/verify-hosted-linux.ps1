@@ -127,31 +127,31 @@ try {
     }
     $errors = [ordered]@{
         null_ptr = @('Ptr.LoadI32(Ptr.Null());', 'null pointer dereference')
-        short_ptr = @('let p = Ptr.Alloc(2); Ptr.LoadI32(Ptr.Add(p, 1));', 'access out of bounds')
-        double_free = @('let p = Ptr.Alloc(8); Ptr.Free(p); Ptr.Free(p);', 'pointer not owned by the allocator')
-        offset_free = @('let p = Ptr.Alloc(8); Ptr.Free(Ptr.Add(p, 1));', 'pointer not owned by the allocator')
+        short_ptr = @('const p = Ptr.Alloc(2); Ptr.LoadI32(Ptr.Add(p, 1));', 'access out of bounds')
+        double_free = @('const p = Ptr.Alloc(8); Ptr.Free(p); Ptr.Free(p);', 'pointer not owned by the allocator')
+        offset_free = @('const p = Ptr.Alloc(8); Ptr.Free(Ptr.Add(p, 1));', 'pointer not owned by the allocator')
         missing_lib = @('Ptr.Resolve("wang-missing-probe.so", "no_symbol");', 'cannot open library "wang-missing-probe.so"')
-        expired = @('let a = Arena.Begin(); let r: arenaref<int> = a.Alloc(42); a.End(); r.Get();', 'arena reference released', 'arena: frame has ended')
+        expired = @('const a = Arena.Begin(); const r: arenaref<int> = a.Alloc(42); a.End(); r.Get();', 'arena reference released', 'arena: frame has ended')
         log_args = @('Log.SetLevel("info"); Log.Info("no placeholder", 1);', 'placeholder(s)')
-        stale = @('let a = Net.UdpBind("127.0.0.1:0"); Net.Close(a); let b = Net.UdpBind("127.0.0.1:0"); Net.Close(a);', 'unknown network handle')
-        wrong = @('let a = Net.UdpBind("127.0.0.1:0"); Net.TcpSend(a, "x");', 'is not a TCP stream')
-        listener = @('let a = Net.TcpListen("127.0.0.1:0"); Net.SetTimeout(a, 1);', 'does not support timeouts')
-        timeout = @('let a = Net.UdpBind("127.0.0.1:0"); Net.SetTimeout(a, 30); Net.UdpRecv(a, 8);', 'udp recv on handle')
-        window = @('let a = Net.UdpBind("127.0.0.1:0"); Net.UdpRecvInto(a, Bytes.New(2), 1, 2);', 'recv_into range 1..3 out of bounds (buffer length 2)')
-        overflow = @('let a = Net.UdpBind("127.0.0.1:0"); Net.UdpRecvInto(a, Bytes.New(2), 9223372036854775807, 2);', 'recv_into range 9223372036854775807..9223372036854775809 out of bounds')
+        stale = @('const a = Net.UdpBind("127.0.0.1:0"); Net.Close(a); const b = Net.UdpBind("127.0.0.1:0"); Net.Close(a);', 'unknown network handle')
+        wrong = @('const a = Net.UdpBind("127.0.0.1:0"); Net.TcpSend(a, "x");', 'is not a TCP stream')
+        listener = @('const a = Net.TcpListen("127.0.0.1:0"); Net.SetTimeout(a, 1);', 'does not support timeouts')
+        timeout = @('const a = Net.UdpBind("127.0.0.1:0"); Net.SetTimeout(a, 30); Net.UdpRecv(a, 8);', 'udp recv on handle')
+        window = @('const a = Net.UdpBind("127.0.0.1:0"); Net.UdpRecvInto(a, Bytes.New(2), 1, 2);', 'recv_into range 1..3 out of bounds (buffer length 2)')
+        overflow = @('const a = Net.UdpBind("127.0.0.1:0"); Net.UdpRecvInto(a, Bytes.New(2), 9223372036854775807, 2);', 'recv_into range 9223372036854775807..9223372036854775809 out of bounds')
     }
     $src = [ordered]@{
-        pointer = 'fn main() { let p = Ptr.Alloc(8); AssertEq(Ptr.LoadI64(p), 0); Ptr.Free(p); }'
-        owners = 'fn main() { let a: rc<int> = Rc.New(42); AssertEq(a.Clone().Get(), 42); }'
+        pointer = 'fn main() { const p = Ptr.Alloc(8); AssertEq(Ptr.LoadI64(p), 0); Ptr.Free(p); }'
+        owners = 'fn main() { const a: rc<int> = Rc.New(42); AssertEq(a.Clone().Get(), 42); }'
         logger = 'fn main() { Log.SetClock(0); Log.SetAppender("console"); Log.Info("check"); }'
         clock = 'import os; fn main() { Assert(os.now_ms() > 0); Assert(os.monotonic_ms() >= 0); }'
-        atom = 'import sync; fn main() { let a = sync.atomic_i64(7); AssertEq(a.add(3, "seq_cst"), 7); }'
+        atom = 'import sync; fn main() { const a = sync.atomic_i64(7); AssertEq(a.add(3, "seq_cst"), 7); }'
         files = 'import fs; fn main() { fs.write_text_atomic("probe", "hi"); AssertEq(fs.read_text("probe"), "hi"); }'
-        frame = 'import server; fn main() { let p = server.pack_i64(-42, 1); AssertEq(server.unpack_i64(p), -42); AssertEq(server.frame_len(server.frame(p)), 16); }'
-        sysframe = 'fn main() { let p = Sys.ServerPackI64(-42, 1); AssertEq(Sys.ServerUnpackI64(p), -42); AssertEq(Sys.ServerFrameLen(Sys.ServerFrame(p)), 16); }'
-        buffer = 'fn main() { let b = Bytes.New(3); b[1] = 35; AssertEq(b[1], 35); }'
-        datagram = 'fn main() { let s = Net.UdpBind("127.0.0.1:0"); Net.UdpSendBytes(s, Net.LocalAddr(s), b"abc"); AssertEq(Net.UdpRecvInto(s, Bytes.New(3), 0, 3), 3); Net.Close(s); }'
-        rpc = 'import server; fn main() { let s = server.bind("127.0.0.1:0"); let addr = server.addr(s); server.start(s, "echo"); let c = server.rpc_client(addr); AssertEq(c.call(b"echo"), b"echo"); server.shutdown(s, 0); AssertEq(server.count(s), 0); c.close(); Net.Close(Net.TcpListen(addr)); }'
+        frame = 'import server; fn main() { const p = server.pack_i64(-42, 1); AssertEq(server.unpack_i64(p), -42); AssertEq(server.frame_len(server.frame(p)), 16); }'
+        sysframe = 'fn main() { const p = Sys.ServerPackI64(-42, 1); AssertEq(Sys.ServerUnpackI64(p), -42); AssertEq(Sys.ServerFrameLen(Sys.ServerFrame(p)), 16); }'
+        buffer = 'fn main() { const b = Bytes.New(3); b[1] = 35; AssertEq(b[1], 35); }'
+        datagram = 'fn main() { const s = Net.UdpBind("127.0.0.1:0"); Net.UdpSendBytes(s, Net.LocalAddr(s), b"abc"); AssertEq(Net.UdpRecvInto(s, Bytes.New(3), 0, 3), 3); Net.Close(s); }'
+        rpc = 'import server; fn main() { const s = server.bind("127.0.0.1:0"); const addr = server.addr(s); server.start(s, "echo"); const c = server.rpc_client(addr); AssertEq(c.call(b"echo"), b"echo"); server.shutdown(s, 0); AssertEq(server.count(s), 0); c.close(); Net.Close(Net.TcpListen(addr)); }'
     }
     foreach ($key in $errors.Keys) {
         $src[$key] = "fn main() { $($errors[$key][0]) }"

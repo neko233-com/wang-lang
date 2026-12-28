@@ -1,5 +1,5 @@
 fn submit_deadline() {
-    let deadline = Task.AfterMs(900);
+    const deadline = Task.AfterMs(900);
     Assert(!deadline.IsDone());
 }
 

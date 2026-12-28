@@ -27,10 +27,10 @@ fn configure(tag: int, read_only: bool) {
 
 @Synchronized
 fn report_access(ch: Channel<int>, tag: int) {
-    let caps = fs.caps();
+    const caps = fs.caps();
     marker = -77;
     if (caps.Len() == 0) {
-        let result = fs.read_text_result("wang-isolation-missing-file");
+        const result = fs.read_text_result("wang-isolation-missing-file");
         if (Json.AsString(Json.Get(result, "kind")) == "PermissionDenied") {
             ch.Send(tag);
             return;
@@ -48,16 +48,16 @@ fn emit(ch: Channel<int>, tag: int) {
 }
 
 fn produce(tag: int) {
-    let ch: Channel<int> = Channel.Create(2);
-    let a: Task = Task.Launch(emit, ch, tag);
-    let b: Task = Task.Launch(emit, ch, tag + 2);
-    let c: Task = Task.Launch(emit, ch, tag + 4);
-    let d: Task = Task.Launch(emit, ch, tag + 6);
+    const ch: Channel<int> = Channel.Create(2);
+    const a: Task = Task.Launch(emit, ch, tag);
+    const b: Task = Task.Launch(emit, ch, tag + 2);
+    const c: Task = Task.Launch(emit, ch, tag + 4);
+    const d: Task = Task.Launch(emit, ch, tag + 6);
     var next = [0, 0, 0, 0];
     for i in 0..8 {
-        let event = ch.Receive() - tag;
+        const event = ch.Receive() - tag;
         Assert(event >= 0 && event < 8);
-        let stream = event / 2;
+        const stream = event / 2;
         AssertEq(next[stream], event % 2);
         next[stream] = next[stream] + 1;
     }
@@ -78,11 +78,11 @@ fn block_recv(ready: Channel<int>, empty: Channel<int>) {
 }
 
 fn interrupt() {
-    let ready: Channel<int> = Channel.Create(2);
-    let full: Channel<int> = Channel.Create(1);
+    const ready: Channel<int> = Channel.Create(2);
+    const full: Channel<int> = Channel.Create(1);
     Assert(full.TrySend(41));
     Assert(!full.TrySend(42));
-    let send: Task = Task.Launch(block_send, ready, full);
+    const send: Task = Task.Launch(block_send, ready, full);
     AssertEq(ready.Receive(), 1);
     Assert(send.Cancel());
     Assert(!send.Join() && send.IsCancelled() && send.IsDone());
@@ -91,12 +91,12 @@ fn interrupt() {
     AssertEq(full.Receive(), 41);
     AssertEq(full.ReceiveOr(-1), -1);
 
-    let empty: Channel<int> = Channel.Create(1);
-    let token = Cancel.Token();
-    let first: Task = Task.LaunchWith(token, block_recv, ready, empty);
+    const empty: Channel<int> = Channel.Create(1);
+    const token = Cancel.Token();
+    const first: Task = Task.LaunchWith(token, block_recv, ready, empty);
     AssertEq(ready.Receive(), 2);
     // The second task can still be queued on a single-core host.
-    let second: Task = Task.LaunchWith(token, block_recv, ready, empty);
+    const second: Task = Task.LaunchWith(token, block_recv, ready, empty);
     token.Cancel();
     Assert(!first.Join() && !second.Join());
     Assert(token.IsCancelled() && first.IsCancelled() && second.IsCancelled());
@@ -105,8 +105,8 @@ fn interrupt() {
 }
 
 fn exercise(tag: int, read_only: bool) {
-    let access: Channel<int> = Channel.Create(1);
-    let job: Task = Task.Launch(report_access, access, tag);
+    const access: Channel<int> = Channel.Create(1);
+    const job: Task = Task.Launch(report_access, access, tag);
     Assert(job.Join() && job.IsCompleted());
     if (read_only) {
         AssertEq(access.ReceiveOr(-1), tag + 1);
@@ -119,7 +119,7 @@ fn exercise(tag: int, read_only: bool) {
     interrupt();
     produce(tag);
     Assert(Json.AsBool(Json.Get(Sys.SyncMutexLock(mutex_id, 1000), "value")));
-    let timeout = Sys.SyncCondWait(cond_id, mutex_id, 1);
+    const timeout = Sys.SyncCondWait(cond_id, mutex_id, 1);
     Assert(Json.AsBool(Json.Get(timeout, "ok")));
     Assert(!Json.AsBool(Json.Get(timeout, "value")));
     Assert(!Json.AsBool(Json.Get(Sys.SyncMutexLock(mutex_id, 0), "value")));
@@ -129,13 +129,13 @@ fn exercise(tag: int, read_only: bool) {
 }
 
 fn closed_send() {
-    let ch: Channel<int> = Channel.Create(1);
+    const ch: Channel<int> = Channel.Create(1);
     ch.Close();
     ch.Send(1);
 }
 
 fn closed_recv() {
-    let ch: Channel<int> = Channel.Create(1);
+    const ch: Channel<int> = Channel.Create(1);
     ch.Close();
     ch.Receive();
 }

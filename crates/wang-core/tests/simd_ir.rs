@@ -26,16 +26,16 @@ fn script(source: &str, allow: &[&str]) -> Result<Build, Vec<Diagnostic>> {
 fn all_simd_calls_have_typed_instructions_and_direct_cfg_opcodes() {
     let source = r#"
         fn main() {
-            let raw = Bytes.New(17);
-            let v = Simd.Int32x4(1, 2, 3, 4);
-            let plus = Simd.Add(v, v);
-            let minus = Simd.Sub(plus, v);
-            let product = Simd.Mul(minus, v);
+            const raw = Bytes.New(17);
+            const v = Simd.Int32x4(1, 2, 3, 4);
+            const plus = Simd.Add(v, v);
+            const minus = Simd.Sub(plus, v);
+            const product = Simd.Mul(minus, v);
             Simd.Store(raw, 1, product);
-            let saved = Simd.Load(raw, 1);
-            let lane = Simd.Lane(saved, 3);
-            let size = Simd.SizeOf(v);
-            let alignment = Simd.AlignOf(v);
+            const saved = Simd.Load(raw, 1);
+            const lane = Simd.Lane(saved, 3);
+            const size = Simd.SizeOf(v);
+            const alignment = Simd.AlignOf(v);
             AssertEq(lane, 16);
             AssertEq(size, alignment);
         }
@@ -76,9 +76,9 @@ fn immediate_and_layout_queries_evaluate_dynamic_operands_once_in_order() {
             return Simd.Int32x4(1, 2, 3, n);
         }
         fn main() {
-            let lane = Simd.Lane(Simd.Add(mark(1), mark(2)), 3);
-            let size = Simd.SizeOf(mark(3));
-            let align = Simd.AlignOf(mark(4));
+            const lane = Simd.Lane(Simd.Add(mark(1), mark(2)), 3);
+            const size = Simd.SizeOf(mark(3));
+            const align = Simd.AlignOf(mark(4));
             AssertEq(trace, 1234);
             AssertEq(lane, 3);
             AssertEq(size, align);
@@ -105,7 +105,7 @@ fn shadowed_namespace_does_not_grant_or_require_an_intrinsic_capability() {
 
 #[test]
 fn typed_intrinsics_preserve_check_and_vm_permissions() {
-    let source = "fn main() { let v = Simd.Int32x4(1, 2, 3, 4); }";
+    let source = "fn main() { const v = Simd.Int32x4(1, 2, 3, 4); }";
     let denied = script(source, &["Io"]).err().unwrap();
     assert_eq!(denied[0].code.as_deref(), Some("E_MODULE_DENIED"));
     let build = script(source, &["Simd"]).unwrap();

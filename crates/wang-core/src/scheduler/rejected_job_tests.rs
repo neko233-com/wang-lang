@@ -67,7 +67,7 @@ fn ordinary_startup_failure_and_precancellation_retire_exact_offered_captures() 
     // No actual files, child processes, timers or threaded waits in Wang.
     let source = r#"
         fn initialize(divisor: int64) -> int64 { return 7 / divisor; }
-        let startup = initialize(0);
+        const startup = initialize(0);
         fn work(argument: Arc<int64>) { Assert(false); }
         fn main() {}
     "#;

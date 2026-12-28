@@ -111,7 +111,7 @@ pub class Player {
     @generated
     id: int64;
 
-    @column("nickname")
+    @Column("nickname")
     @unique
     name: string;
 

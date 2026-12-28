@@ -77,7 +77,7 @@ fn the_same_reachable_numeric_helper_is_not_recovered_by_main() {
     std::fs::write(&source, r#"
 fn div(value: int) -> int { return 40 / value; }
 fn worker(value: int) { Io.Println(div(value)); }
-fn fallible_entry(value: int) { let task = Task.LaunchFallible(worker, value); task.Join(); }
+fn fallible_entry(value: int) { const task = Task.LaunchFallible(worker, value); task.Join(); }
 fn main() { worker(0); Io.Println("unreachable"); }
 "#).unwrap();
     let vm = run_vm(&source);
@@ -98,9 +98,9 @@ fn legacy_task_launch_keeps_its_existing_backend_failure_behavior() {
     std::fs::write(&source, r#"
 fn div(value: int) -> int { return 40 / value; }
 fn worker(value: int) { Io.Println(div(value)); }
-fn fallible_entry(value: int) { let task = Task.LaunchFallible(worker, value); task.Join(); }
+fn fallible_entry(value: int) { const task = Task.LaunchFallible(worker, value); task.Join(); }
 fn main() {
-    let legacy = Task.Launch(worker, 0);
+    const legacy = Task.Launch(worker, 0);
     Io.Println(legacy.Join());
     Io.Println(legacy.IsFailed());
 }

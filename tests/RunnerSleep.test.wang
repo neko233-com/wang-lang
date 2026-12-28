@@ -2,7 +2,7 @@
 // Check only a lower bound with slack for platform timer resolution.
 @Test
 fn test_runner_honors_a_requested_wait() {
-    let start = Time.NowUs();
+    const start = Time.NowUs();
     Time.SleepMs(30);
     Assert(Time.NowUs() - start >= 15000);
 }

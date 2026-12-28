@@ -4,7 +4,7 @@ use wang_core::driver::build_sources;
 const BASE: &str = include_str!("../../../tests/F2GlobalInterfaceRead.test.wang");
 
 fn project(before_view: &str) -> String {
-    let anchor = "let early = ready.sample(2);";
+    let anchor = "const early = ready.sample(2);";
     assert_eq!(BASE.matches(anchor).count(), 1);
     BASE.replace(anchor, &format!("{before_view}\n{anchor}"))
 }
@@ -35,7 +35,7 @@ fn actual_store_and_selector_determine_the_read() {
              current = new Deferred { bias: 5 };
              return current.sample(2);
          }
-         let result = inspect();",
+         const result = inspect();",
         "Deferred.sample",
         "later",
     );
@@ -45,7 +45,7 @@ fn actual_store_and_selector_determine_the_read() {
              current = new Eager { bias: 10 };
              return current.width();
          }
-         let result = inspect();",
+         const result = inspect();",
         "Eager.width",
         "later",
     );
@@ -54,7 +54,7 @@ fn actual_store_and_selector_determine_the_read() {
 #[test]
 fn receiver_read_still_precedes_the_selected_method() {
     rejects(
-        "let result = inspect();
+        "const result = inspect();
          var current: Reader = ready;
          fn inspect() -> int32 {
              current = new Deferred { bias: 5 };
@@ -73,10 +73,10 @@ fn safe_rebinding_and_an_independent_slot_keep_their_own_targets() {
              current = new Eager { bias: 10 };
              return current.sample(2);
          }
-         let result = inspect();
+         const result = inspect();
          fn reset() -> int32 { current = new Deferred { bias: 5 }; return 1; }
-         let changed = reset();
-         let width = current.width();",
+         const changed = reset();
+         const width = current.width();",
     );
     accepts(
         "var current: Reader = ready;
@@ -85,7 +85,7 @@ fn safe_rebinding_and_an_independent_slot_keep_their_own_targets() {
              current = new Deferred { bias: 5 };
              return other.sample(2);
          }
-         let result = inspect();",
+         const result = inspect();",
     );
 }
 
@@ -98,7 +98,7 @@ fn lexical_shadow_and_short_circuit_do_not_publish_a_store_edge() {
              current = new Eager { bias: 10 };
              return current.sample(2);
          }
-         let result = inspect();",
+         const result = inspect();",
     );
     accepts(
         "var current: Reader = ready;
@@ -106,7 +106,7 @@ fn lexical_shadow_and_short_circuit_do_not_publish_a_store_edge() {
              current = new Deferred { bias: 5 };
              return current.sample(2);
          }
-         let skipped = false && inspect() > 0;",
+         const skipped = false && inspect() > 0;",
     );
 }
 

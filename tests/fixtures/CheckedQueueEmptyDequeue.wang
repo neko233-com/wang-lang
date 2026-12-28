@@ -13,6 +13,6 @@ fn pair(a: int32, b: int32) -> int32 {
 }
 
 fn main() {
-    let q: Queue<int32> = Queue.New();
+    const q: Queue<int32> = Queue.New();
     Io.Println(pair(empty_read(q), after_read()));
 }

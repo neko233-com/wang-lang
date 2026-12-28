@@ -91,7 +91,7 @@ fn symbols_and_check_show_explicit_var_without_changing_ordinary_rows() {
     }
     let invalid = Case::new(
         "class Cell { v:int32; } fn change(var a:Cell, b:Cell) {} \
-         fn main() { let local = new Cell {v:1}; change(local, local); }",
+         fn main() { const local = new Cell {v:1}; change(local, local); }",
     );
     let doc = invalid.query(&["check", "main.wang"], false);
     assert_eq!(doc["diagnostics"][0]["code"], "E_VAR_EXCLUSIVE");
@@ -231,10 +231,10 @@ fn ir_exposes_checked_simd_without_marking_ordinary_calls() {
     let c = Case::new(
         "fn id(x: int) -> int { return x; }
          fn main() {
-             let v = Simd.Int32x4(1, 2, 3, 4);
-             let sum = Simd.Add(v, v);
-             let lane = Simd.Lane(sum, 2);
-             let plain = id(3);
+             const v = Simd.Int32x4(1, 2, 3, 4);
+             const sum = Simd.Add(v, v);
+             const lane = Simd.Lane(sum, 2);
+             const plain = id(3);
          }",
     );
     let doc = c.query(&["ir", "main.wang"], true);
@@ -248,7 +248,7 @@ fn ir_exposes_checked_simd_without_marking_ordinary_calls() {
     assert!(blocks[index]["inputs"][0].get("opcode").is_none());
     fs::write(
         c.0.join("main.wang"),
-        "fn main(){ let v = Simd.Int32x4(1,2,3,4); let bad = Simd.Lane(v, 4); }",
+        "fn main(){ const v = Simd.Int32x4(1,2,3,4); const bad = Simd.Lane(v, 4); }",
     )
     .unwrap();
     assert_eq!(c.query(&["ir", "main.wang"], false)["ok"], false);
@@ -259,11 +259,11 @@ fn ir_shows_folding_without_evaluating_partial_or_lazy_expressions() {
     let c = Case::new(
         "fn add(x: int) -> int { return x + 1; }
          fn main() {
-            let n: int8 = (120 + 7) + 1;
-            let wide: uint64 = 0 - 1;
-            let zero = 2 / 0;
-            let lazy = false && zero == 1;
-            let next = add(42);
+            const n: int8 = (120 + 7) + 1;
+            const wide: uint64 = 0 - 1;
+            const zero = 2 / 0;
+            const lazy = false && zero == 1;
+            const next = add(42);
          }",
     );
     let doc = c.query(&["ir", "main.wang"], true);

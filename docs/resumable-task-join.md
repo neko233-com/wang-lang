@@ -7,15 +7,15 @@ fn prepare(ready: Channel<int>) {
     ready.Send(1);
 }
 async fn after(task: Task, value: int) {
-    let completed = await task.Join();
+    const completed = await task.Join();
     if (completed) {
         Io.Println(value);
     }
 }
 fn main() {
-    let ready: Channel<int> = Channel.Create(1);
-    let upstream = Task.Launch(prepare, ready);
-    let followUp = Task.LaunchResumable(after, upstream, 42);
+    const ready: Channel<int> = Channel.Create(1);
+    const upstream = Task.Launch(prepare, ready);
+    const followUp = Task.LaunchResumable(after, upstream, 42);
     ready.Receive();
     Assert(followUp.Join());
 }
@@ -39,12 +39,12 @@ fn main() {
 
 ~~~wang
 async fn after(deadline: Task) {
-    let ready = await deadline.Join();
+    const ready = await deadline.Join();
     if (ready) { Io.Println("deadline ready"); }
 }
 fn main() {
-    let deadline = Task.AfterMs(40);
-    let observed = Task.LaunchResumable(after, deadline);
+    const deadline = Task.AfterMs(40);
+    const observed = Task.LaunchResumable(after, deadline);
     Assert(observed.Join());
 }
 ~~~
@@ -66,15 +66,15 @@ Windows x64 MSVC 源码 VM、冷启动 `.wanglib` 和默认自链接 PE 可在�
 ~~~wang
 async fn wave(delay: int32) {
     Io.Println("wave queued");
-    let cooldown = Task.AfterMs(delay + 1);
-    let ready = await cooldown.Join();
+    const cooldown = Task.AfterMs(delay + 1);
+    const ready = await cooldown.Join();
     if (ready) {
         Io.Println("wave active");
     }
 }
 fn main() {
-    let delay: int32 = 40;
-    let task = Task.LaunchResumable(wave, delay);
+    const delay: int32 = 40;
+    const task = Task.LaunchResumable(wave, delay);
     Assert(task.Join());
 }
 ~~~

@@ -3,14 +3,14 @@
 // ---- weak<int64>: upgrade returns None after the last strong owner dies ----
 
 fn released_weak() -> weak<int> {
-    let x: rc<int> = Rc.New(42);
+    const x: rc<int> = Rc.New(42);
     return x.Downgrade();
 }
 
 @Test
 fn weak_upgrade_is_none_after_release() {
-    let w: weak<int> = released_weak();
-    let expired = match (w.Upgrade()) {
+    const w: weak<int> = released_weak();
+    const expired = match (w.Upgrade()) {
         Option.Some(_) => false,
         Option.None() => true,
     };
@@ -23,7 +23,7 @@ fn weak_upgrade_is_none_after_release() {
 fn arc_worker(a: Arc<int>, rounds: int64, ch: Channel<int>) {
     var i: int64 = 0;
     while (i < rounds) {
-        let c: Arc<int> = a.Clone();
+        const c: Arc<int> = a.Clone();
         AssertEq(c.Get(), 1);
         i += 1;
     }
@@ -32,11 +32,11 @@ fn arc_worker(a: Arc<int>, rounds: int64, ch: Channel<int>) {
 
 @Test
 fn arc_cross_thread_handles_clones_without_leak_in_session() {
-    let a: Arc<int> = Arc.New(1);
-    let ch: Channel<int> = Channel.Create(4);
+    const a: Arc<int> = Arc.New(1);
+    const ch: Channel<int> = Channel.Create(4);
     var k: int64 = 0;
     while (k < 4) {
-        let t: Task = Task.Launch(arc_worker, a, 500, ch);
+        const t: Task = Task.Launch(arc_worker, a, 500, ch);
         k += 1;
     }
     k = 0;

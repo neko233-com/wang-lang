@@ -33,10 +33,10 @@ fn exported(node: parser.Node) -> bool {
 }
 
 fn unique_members(node: parser.Node) {
-    let seen: Map<string, bool> = Map.New();
+    const seen: Map<string, bool> = Map.New();
     var i: int32 = 0;
     while (i < node.args.Len()) {
-        let name = node.args.Get(i);
+        const name = node.args.Get(i);
         if (seen.Has(name)) {
             if (node.kind == 6) { Panic("duplicate parameter " + name + " in " + node.name); }
             Panic("duplicate field " + name + " in " + node.name);
@@ -46,10 +46,10 @@ fn unique_members(node: parser.Node) {
     }
     if (node.kind == 7) {
         // Field lookup and method dispatch use different syntax and tables.
-        let methods: Map<string, bool> = Map.New();
+        const methods: Map<string, bool> = Map.New();
         var j: int32 = 0;
         while (j < node.body.Len()) {
-            let method = node.body.Get(j);
+            const method = node.body.Get(j);
             if (methods.Has(method.name)) { Panic("duplicate method " + node.name + "." + method.name); }
             methods.Set(method.name, true);
             unique_members(method);
@@ -60,15 +60,15 @@ fn unique_members(node: parser.Node) {
 
 pub fn collect(files: List<graph.SourceUnit>) -> Index {
     if (files.Len() == 0) { Panic("empty module graph"); }
-    let result = new Index { contracts: Map.New(), globals: Map.New(), instances: Map.New(), classes: Map.New(), methods: Map.New(), modules: Map.New(), ordered: List.New(), root: files.Get(files.Len() - 1).path };
+    const result = new Index { contracts: Map.New(), globals: Map.New(), instances: Map.New(), classes: Map.New(), methods: Map.New(), modules: Map.New(), ordered: List.New(), root: files.Get(files.Len() - 1).path };
     var i: int32 = 0;
     while (i < files.Len()) {
-        let unit = files.Get(i);
-        let scope = new Namespace { entries: Map.New() };
+        const unit = files.Get(i);
+        const scope = new Namespace { entries: Map.New() };
         result.modules.Set(unit.path, scope);
         var j: int32 = 0;
         while (j < unit.nodes.Len()) {
-            let node = unit.nodes.Get(j);
+            const node = unit.nodes.Get(j);
             j += 1;
             if (node.kind == 8) { continue; }
             if (node.kind == 12) {
@@ -77,12 +77,12 @@ pub fn collect(files: List<graph.SourceUnit>) -> Index {
                 var skipped = false;
                 var a = j - 1;
                 while (a < unit.nodes.Len() && unit.nodes.Get(a).kind == 12) {
-                    let attr = unit.nodes.Get(a);
+                    const attr = unit.nodes.Get(a);
                     a += 1;
                     if (attr.name == "Platform" && attr.args.Len() == 1) {
                         if (platform) { Panic("duplicate test platform"); }
                         platform = true;
-                        let os_name = attr.args.Get(0);
+                        const os_name = attr.args.Get(0);
                         if (os_name != "linux" && os_name != "windows" && os_name != "macos") { Panic("unsupported test platform " + os_name); }
                     } else if ((attr.name == "Skip" || attr.name == "Ignore") && attr.args.Len() == 0) {
                         if (skipped) { Panic("duplicate skip attribute"); }
@@ -105,8 +105,8 @@ pub fn collect(files: List<graph.SourceUnit>) -> Index {
                 Panic("duplicate declaration " + node.name + " in " + unit.path);
             }
             unique_members(node);
-            let label = "w" + ToString(result.ordered.Len());
-            let sym = new Symbol { owner: unit, decl: node, label: label, visible: exported(node), receiver: "", types: Map.New() };
+            const label = "w" + ToString(result.ordered.Len());
+            const sym = new Symbol { owner: unit, decl: node, label: label, visible: exported(node), receiver: "", types: Map.New() };
             if (node.kind == 7) { result.classes.Set(label, sym); }
             scope.entries.Set(node.name, sym);
             result.ordered.Push(sym);
@@ -114,16 +114,16 @@ pub fn collect(files: List<graph.SourceUnit>) -> Index {
         i += 1;
     }
     // Bind identifiers only after every module has registered its types.
-    let top = result.ordered.Len();
+    const top = result.ordered.Len();
     i = 0;
     while (i < top) {
-        let cls = result.ordered.Get(i);
+        const cls = result.ordered.Get(i);
         if (cls.decl.kind == 7 && cls.decl.type_params.Len() == 0) { register_contracts(result, cls); }
         i += 1;
     }
     i = 0;
     while (i < top) {
-        let cls = result.ordered.Get(i);
+        const cls = result.ordered.Get(i);
         i += 1;
         if (cls.decl.kind == 7 && cls.decl.type_params.Len() == 0) { add_methods(result, cls); }
     }
@@ -136,20 +136,20 @@ pub fn lookup(index: Index, unit: graph.SourceUnit, alias: string, name: string)
         if (!unit.files.Has(alias)) { Panic("unknown file alias " + alias); }
         path = unit.files.Get(alias);
     }
-    let scope = index.modules.Get(path);
+    const scope = index.modules.Get(path);
     if (!scope.entries.Has(name)) { Panic("unknown declaration " + name + " in " + path); }
-    let sym = scope.entries.Get(name);
+    const sym = scope.entries.Get(name);
     if (alias != "" && !sym.visible) { Panic("private declaration " + alias + "." + name); }
     return sym;
 }
 
 fn main() {
-    let args = os.args();
+    const args = os.args();
     if (args.Len() != 1) { Panic("usage: symbols <entry.wang>"); }
-    let index = collect(graph.resolve(args.Get(0)));
+    const index = collect(graph.resolve(args.Get(0)));
     var i: int32 = 0;
     while (i < index.ordered.Len()) {
-        let sym = index.ordered.Get(i);
+        const sym = index.ordered.Get(i);
         Io.Println(sym.label + " " + sym.decl.name + " exported=" + ToString(sym.visible));
         i += 1;
     }
@@ -161,10 +161,10 @@ fn main() {
 fn register_contracts(index: Index, cls: Symbol) {
     var i: int32 = 0;
     while (i < cls.decl.contracts.Len()) {
-        let name = cls.decl.contracts.Get(i);
-        let contract = class_symbol(index, cls.owner, name);
+        const name = cls.decl.contracts.Get(i);
+        const contract = class_symbol(index, cls.owner, name);
         if (contract.decl.aux != 2) { Panic("implements expects an interface: " + name); }
-        let pair = cls.label + ":" + contract.label;
+        const pair = cls.label + ":" + contract.label;
         if (index.contracts.Has(pair)) { Panic("duplicate implemented interface " + name); }
         index.contracts.Set(pair, true);
         i += 1;
@@ -179,9 +179,9 @@ pub fn implements_type(index: Index, actual: string, expected: string) -> bool {
 fn add_methods(index: Index, cls: Symbol) {
     var k: int32 = 0;
     while (k < cls.decl.body.Len()) {
-        let node = cls.decl.body.Get(k);
+        const node = cls.decl.body.Get(k);
         if (node.type_params.Len() > 0) { Panic("method type parameters not supported: " + node.name); }
-        let sym = new Symbol {
+        const sym = new Symbol {
             owner: cls.owner, decl: node, label: "w" + ToString(index.ordered.Len()),
             visible: exported(node), receiver: cls.label, types: cls.types,
         };
@@ -195,16 +195,16 @@ pub fn instance(index: Index, base: Symbol, args: Map<string, string>) -> Symbol
     var key = base.label;
     var i: int32 = 0;
     while (i < base.decl.type_params.Len()) {
-        let name = base.decl.type_params.Get(i);
+        const name = base.decl.type_params.Get(i);
         if (!args.Has(name)) { Panic("cannot infer type parameter " + name + " for " + base.decl.name); }
-        let ty = args.Get(name);
+        const ty = args.Get(name);
         if (ty.Len() > 1024) { Panic("specialization type too deep"); }
         key += "|" + ty;
         i += 1;
     }
     if (index.instances.Has(key)) { return index.instances.Get(key); }
     if (index.instances.Len() >= 256) { Panic("too many generic specializations"); }
-    let sym = new Symbol {
+    const sym = new Symbol {
         owner: base.owner, decl: base.decl, label: "w" + ToString(index.ordered.Len()),
         visible: base.visible, receiver: "", types: args,
     };
@@ -219,14 +219,14 @@ pub fn instance(index: Index, base: Symbol, args: Map<string, string>) -> Symbol
 }
 
 fn split_args(name: string) -> List<string> {
-    let out: List<string> = List.New();
-    let pos = name.IndexOf("<");
+    const out: List<string> = List.New();
+    const pos = name.IndexOf("<");
     if (pos < 1 || !name.EndsWith(">")) { Panic("invalid generic type " + name); }
     var start = pos + 1;
     var i = start;
     var depth: int32 = 0;
     while (i < name.Len() - 1) {
-        let c = name.Substr(i, 1);
+        const c = name.Substr(i, 1);
         if (c == "<") { depth += 1; }
         if (c == ">") { depth -= 1; }
         if (c == "," && depth == 0) {
@@ -251,13 +251,13 @@ pub fn deduce(index: Index, base: Symbol, types: Map<string, string>, pattern: s
         return;
     }
     if (!pattern.Contains("<") || actual.EndsWith("?")) { return; }
-    let args = split_args(pattern);
+    const args = split_args(pattern);
     if (actual.StartsWith("R:")) {
         var inner = pattern;
         if (pattern.StartsWith("ReadOnly")) { inner = pattern.Substr(8, pattern.Len() - 8); }
         deduce(index, base, types, inner, actual.Substr(2, actual.Len() - 2));
     } else if (index.classes.Has(actual)) {
-        let cls = index.classes.Get(actual);
+        const cls = index.classes.Get(actual);
         if (args.Len() != cls.decl.type_params.Len()) { Panic("generic class arity mismatch"); }
         var i: int32 = 0;
         while (i < args.Len()) {
@@ -270,7 +270,7 @@ pub fn deduce(index: Index, base: Symbol, types: Map<string, string>, pattern: s
         var item = actual.Substr(2, actual.Len() - 2);
         var key = "string";
         if (actual.StartsWith("K:")) {
-            let cut = item.IndexOf(":");
+            const cut = item.IndexOf(":");
             key = item.Substr(0, cut);
             item = item.Substr(cut + 1, item.Len() - cut - 1);
         }
@@ -280,7 +280,7 @@ pub fn deduce(index: Index, base: Symbol, types: Map<string, string>, pattern: s
 }
 
 pub fn class_symbol(index: Index, unit: graph.SourceUnit, name: string) -> Symbol {
-    let parts = name.Split(".");
+    const parts = name.Split(".");
     var alias = "";
     var key = name;
     if (parts.Len() == 2) {
@@ -289,7 +289,7 @@ pub fn class_symbol(index: Index, unit: graph.SourceUnit, name: string) -> Symbo
     } else if (!index.modules.Get(unit.path).entries.Has(name)) {
         Panic("unsupported value type: " + name);
     }
-    let sym = lookup(index, unit, alias, key);
+    const sym = lookup(index, unit, alias, key);
     if (sym.decl.kind != 7) { Panic("expected class type: " + name); }
     return sym;
 }
@@ -302,18 +302,18 @@ pub fn sendable(ty: string) -> bool {
 // Canonical types use stable class labels. A:, L: and M: wrap the element
 // type, so a field's type never depends on the importer's alias spelling.
 fn key_type(index: Index, unit: graph.SourceUnit, name: string, types: Map<string, string>) -> string {
-    let k = bound(index, unit, name, types);
+    const k = bound(index, unit, name, types);
     if (k != "string" && k != "bool" && k != "float64" && !k.StartsWith("int")) { Panic("unsupported collection key: " + name); }
     return k;
 }
 
 pub fn resolve_type(index: Index, unit: graph.SourceUnit, name: string) -> string {
-    let empty: Map<string, string> = Map.New();
+    const empty: Map<string, string> = Map.New();
     return bound(index, unit, name, empty);
 }
 
 pub fn bound(index: Index, unit: graph.SourceUnit, name: string, types: Map<string, string>) -> string {
-    let ty = resolve_bound(index, unit, name, types);
+    const ty = resolve_bound(index, unit, name, types);
     if (ty.Contains("own:") && !ty.StartsWith("own:")) { Panic("unsupported nested ownership handle"); }
     return ty;
 }
@@ -321,7 +321,7 @@ pub fn bound(index: Index, unit: graph.SourceUnit, name: string, types: Map<stri
 fn resolve_bound(index: Index, unit: graph.SourceUnit, name: string, types: Map<string, string>) -> string {
     if (types.Has(name)) { return types.Get(name); }
     if (name == "arena" || name == "Arena") { return "own:arena"; }
-    let opening = name.IndexOf("<");
+    const opening = name.IndexOf("<");
     if (opening > 0 && name.EndsWith(">")) {
         var kind = name.Substr(0, opening);
         if (kind == "Rc") { kind = "rc"; }
@@ -329,14 +329,14 @@ fn resolve_bound(index: Index, unit: graph.SourceUnit, name: string, types: Map<
         if (kind == "Weak") { kind = "weak"; }
         if (kind == "ArenaRef") { kind = "arenaref"; }
         if (kind == "rc" || kind == "arc" || kind == "weak" || kind == "arenaref") {
-            let inner = bound(index, unit, name.Substr(opening + 1, name.Len() - opening - 2), types);
+            const inner = bound(index, unit, name.Substr(opening + 1, name.Len() - opening - 2), types);
             if (inner != "int64") { Panic("unsupported ownership payload " + inner); }
             return "own:" + kind;
         }
     }
     if (name == "Task" || name == "CancellationToken") { return name; }
     if (name.StartsWith("Channel<") && name.EndsWith(">")) {
-        let element = bound(index, unit, name.Substr(8, name.Len() - 9), types);
+        const element = bound(index, unit, name.Substr(8, name.Len() - 9), types);
         if (!sendable(element)) { Panic("unsupported channel payload " + element); }
         return "H:" + element;
     }
@@ -364,18 +364,18 @@ fn resolve_bound(index: Index, unit: graph.SourceUnit, name: string, types: Map<
         return "M:" + bound(index, unit, name.Substr(11, name.Len() - 12), types);
     }
     if (name.StartsWith("Map<") && name.EndsWith(">")) {
-        let comma = name.IndexOf(",");
+        const comma = name.IndexOf(",");
         if (comma < 5) { Panic("expected Map key and value types"); }
-        let key = key_type(index, unit, name.Substr(4, comma - 4), types);
+        const key = key_type(index, unit, name.Substr(4, comma - 4), types);
         if (key == "string") { return "M:" + bound(index, unit, name.Substr(comma + 1, name.Len() - comma - 2), types); }
         return "K:" + key + ":" + bound(index, unit, name.Substr(comma + 1, name.Len() - comma - 2), types);
     }
-    let angle = name.IndexOf("<");
+    const angle = name.IndexOf("<");
     if (angle >= 0) {
-        let base = class_symbol(index, unit, name.Substr(0, angle));
-        let args = split_args(name);
+        const base = class_symbol(index, unit, name.Substr(0, angle));
+        const args = split_args(name);
         if (base.decl.type_params.Len() != args.Len()) { Panic("generic class arity mismatch: " + name); }
-        let values: Map<string, string> = Map.New();
+        const values: Map<string, string> = Map.New();
         var i: int32 = 0;
         while (i < args.Len()) {
             values.Set(base.decl.type_params.Get(i), bound(index, unit, args.Get(i), types));
@@ -383,13 +383,13 @@ fn resolve_bound(index: Index, unit: graph.SourceUnit, name: string, types: Map<
         }
         return instance(index, base, values).label;
     }
-    let cls = class_symbol(index, unit, name);
+    const cls = class_symbol(index, unit, name);
     if (cls.decl.type_params.Len() != 0) { Panic("missing generic type arguments: " + name); }
     return cls.label;
 }
 
 pub fn result_type(index: Index, sym: Symbol) -> string {
-    let name = sym.decl.annotation;
+    const name = sym.decl.annotation;
     if (name == "" || name == "void") { return "void"; }
     return bound(index, sym.owner, name, sym.types);
 }

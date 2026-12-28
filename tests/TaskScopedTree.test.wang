@@ -1,6 +1,6 @@
 fn leaf_wait(ready: Channel<int>, release: Channel<int>, results: Channel<int>) {
     ready.Send(1);
-    let result = release.Receive();
+    const result = release.Receive();
     results.Send(result);
 }
 
@@ -14,10 +14,10 @@ fn root_wait(ready: Channel<int>, release: Channel<int>, results: Channel<int>) 
 
 @Test
 fn joins_full_tree_even_when_handles_are_not_kept() {
-    let ready: Channel<int> = Channel.Create(1);
-    let release: Channel<int> = Channel.Create(1);
-    let results: Channel<int> = Channel.Create(1);
-    let root = Task.Launch(root_wait, ready, release, results);
+    const ready: Channel<int> = Channel.Create(1);
+    const release: Channel<int> = Channel.Create(1);
+    const results: Channel<int> = Channel.Create(1);
+    const root = Task.Launch(root_wait, ready, release, results);
     AssertEq(ready.Receive(), 1);
     Assert(!root.IsDone());
     release.Send(42);
@@ -37,12 +37,12 @@ fn scoped_grandparent(ready: Channel<int>, release: Channel<int>, results: Chann
 
 @Test
 fn cancelling_ancestor_reaches_blocked_grandchild() {
-    let ready: Channel<int> = Channel.Create(1);
-    let release: Channel<int> = Channel.Create(1);
-    let results: Channel<int> = Channel.Create(1);
-    let children: Channel<Task> = Channel.Create(1);
-    let root = Task.LaunchScoped(scoped_grandparent, ready, release, results, children);
-    let child = children.Receive();
+    const ready: Channel<int> = Channel.Create(1);
+    const release: Channel<int> = Channel.Create(1);
+    const results: Channel<int> = Channel.Create(1);
+    const children: Channel<Task> = Channel.Create(1);
+    const root = Task.LaunchScoped(scoped_grandparent, ready, release, results, children);
+    const child = children.Receive();
     AssertEq(ready.Receive(), 1);
     Assert(root.Cancel());
     Assert(!root.Join());
@@ -63,12 +63,12 @@ fn two_children(a: Channel<int>, b: Channel<int>, handles: Channel<Task>) {
 
 @Test
 fn cancelled_child_rolls_up_without_cancelling_sibling() {
-    let a: Channel<int> = Channel.Create(1);
-    let b: Channel<int> = Channel.Create(1);
-    let handles: Channel<Task> = Channel.Create(2);
-    let parent = Task.LaunchScoped(two_children, a, b, handles);
-    let cancelled = handles.Receive();
-    let sibling = handles.Receive();
+    const a: Channel<int> = Channel.Create(1);
+    const b: Channel<int> = Channel.Create(1);
+    const handles: Channel<Task> = Channel.Create(2);
+    const parent = Task.LaunchScoped(two_children, a, b, handles);
+    const cancelled = handles.Receive();
+    const sibling = handles.Receive();
     Assert(cancelled.Cancel());
     Assert(!cancelled.Join());
     Assert(!parent.IsDone());
@@ -80,7 +80,7 @@ fn cancelled_child_rolls_up_without_cancelling_sibling() {
 }
 
 fn join_ancestor(handles: Channel<Task>, observed: Channel<bool>) {
-    let ancestor = handles.Receive();
+    const ancestor = handles.Receive();
     observed.Send(ancestor.Join());
 }
 
@@ -90,9 +90,9 @@ fn launches_ancestor_waiter(handles: Channel<Task>, observed: Channel<bool>) {
 
 @Test
 fn rejects_join_on_ancestor_without_cancelling_tree() {
-    let handles: Channel<Task> = Channel.Create(1);
-    let observed: Channel<bool> = Channel.Create(1);
-    let parent = Task.LaunchScoped(launches_ancestor_waiter, handles, observed);
+    const handles: Channel<Task> = Channel.Create(1);
+    const observed: Channel<bool> = Channel.Create(1);
+    const parent = Task.LaunchScoped(launches_ancestor_waiter, handles, observed);
     handles.Send(parent);
     Assert(parent.Join());
     Assert(!observed.Receive());
@@ -104,10 +104,10 @@ fn legacy_parent(ready: Channel<int>, release: Channel<int>, results: Channel<in
 
 @Test
 fn legacy_launch_remains_unlinked() {
-    let ready: Channel<int> = Channel.Create(1);
-    let release: Channel<int> = Channel.Create(1);
-    let results: Channel<int> = Channel.Create(1);
-    let parent = Task.Launch(legacy_parent, ready, release, results);
+    const ready: Channel<int> = Channel.Create(1);
+    const release: Channel<int> = Channel.Create(1);
+    const results: Channel<int> = Channel.Create(1);
+    const parent = Task.Launch(legacy_parent, ready, release, results);
     AssertEq(ready.Receive(), 1);
     Assert(parent.Join());
     AssertEq(results.Len(), 0);

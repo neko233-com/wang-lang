@@ -11,7 +11,7 @@ fn mark_number(value: int32, digit: int32) -> int32 {
 }
 
 fn observe(flag: bool, a: Arc<int32>, b: Rc<int32>, delta: int32) -> Result<int32, int32> {
-    let sum = a.Get() + b.Get() + delta;
+    const sum = a.Get() + b.Get() + delta;
     if (flag) {
         return Result.Ok(sum);
     }
@@ -19,14 +19,14 @@ fn observe(flag: bool, a: Arc<int32>, b: Rc<int32>, delta: int32) -> Result<int3
 }
 
 fn called_with_clones(owner: Arc<int32>, other: Rc<int32>, flag: bool) -> Result<int32, int32> {
-    let outer = owner.Clone();
+    const outer = owner.Clone();
     {
-        let inner = other.Clone();
-        let watch_a = owner.Downgrade();
-        let watch_b = other.Downgrade();
-        let before_a = watch_a.StrongCount();
-        let before_b = watch_b.StrongCount();
-        let copied = Result.Try(observe(mark_flag(flag), owner.Clone(), other.Clone(), mark_number(1, 2)));
+        const inner = other.Clone();
+        const watch_a = owner.Downgrade();
+        const watch_b = other.Downgrade();
+        const before_a = watch_a.StrongCount();
+        const before_b = watch_b.StrongCount();
+        const copied = Result.Try(observe(mark_flag(flag), owner.Clone(), other.Clone(), mark_number(1, 2)));
         AssertEq(watch_a.StrongCount(), before_a);
         AssertEq(watch_b.StrongCount(), before_b);
         trace = trace * 10 + 3;
@@ -47,20 +47,20 @@ fn through_helper(value: Arc<int32>) -> Result<int32, int32> {
 }
 
 fn with_named_owner(owner: Arc<int32>) -> Result<int32, int32> {
-    let named = owner.Clone();
+    const named = owner.Clone();
     return Result.Ok(Result.Try(through_helper(named)));
 }
 
 @Test
 fn clones_are_released_before_both_propagation_edges_without_reordering() {
-    let owner: Arc<int32> = Arc.New(7);
-    let other: Rc<int32> = Rc.New(5);
-    let a = owner.Downgrade();
-    let b = other.Downgrade();
-    let before_a = a.StrongCount();
-    let before_b = b.StrongCount();
-    let expected_ok: Result<int32, int32> = Result.Ok(13);
-    let expected_err: Result<int32, int32> = Result.Error(13);
+    const owner: Arc<int32> = Arc.New(7);
+    const other: Rc<int32> = Rc.New(5);
+    const a = owner.Downgrade();
+    const b = other.Downgrade();
+    const before_a = a.StrongCount();
+    const before_b = b.StrongCount();
+    const expected_ok: Result<int32, int32> = Result.Ok(13);
+    const expected_err: Result<int32, int32> = Result.Error(13);
     trace = 0;
     Assert(called_with_clones(owner, other, false) == expected_err);
     AssertEq(trace, 12);
@@ -83,10 +83,10 @@ fn clones_are_released_before_both_propagation_edges_without_reordering() {
 
 @Test
 fn an_opaque_call_can_still_use_a_named_lexical_owner() {
-    let owner: Arc<int32> = Arc.New(7);
-    let observer = owner.Downgrade();
-    let initial = observer.StrongCount();
-    let expected: Result<int32, int32> = Result.Error(7);
+    const owner: Arc<int32> = Arc.New(7);
+    const observer = owner.Downgrade();
+    const initial = observer.StrongCount();
+    const expected: Result<int32, int32> = Result.Error(7);
     Assert(with_named_owner(owner) == expected);
     AssertEq(observer.StrongCount(), initial);
 }

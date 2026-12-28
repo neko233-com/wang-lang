@@ -44,20 +44,20 @@ fn reader_worker(rw: int64, stop: int64, ch: Channel<int>) {
 }
 
 fn main() {
-    let WORKERS: int64 = 8;
-    let ROUNDS_PER_WORKER: int64 = 20000;
-    let REPEAT: int64 = 5;
+    const WORKERS: int64 = 8;
+    const ROUNDS_PER_WORKER: int64 = 20000;
+    const REPEAT: int64 = 5;
 
     var k: int64 = 0;
     var mismatches: int64 = 0;
     var t0: int64 = os.now_ms();
     var rep: int64 = 0;
     while (rep < REPEAT) {
-        let atom: int64 = i64v(Sys.SyncAtomI64New(0));
-        let ch: Channel<int> = Channel.Create(8);
+        const atom: int64 = i64v(Sys.SyncAtomI64New(0));
+        const ch: Channel<int> = Channel.Create(8);
         k = 0;
         while (k < WORKERS) {
-            let t: Task = Task.Launch(cas_worker, atom, ROUNDS_PER_WORKER, ch);
+            const t: Task = Task.Launch(cas_worker, atom, ROUNDS_PER_WORKER, ch);
             k += 1;
         }
         k = 0;
@@ -79,12 +79,12 @@ fn main() {
     Io.Println("metric1 cas_rounds={REPEAT} mismatches={mismatches} expect={WORKERS * ROUNDS_PER_WORKER}");
 
     // Metric 2: mutex counter, multithreaded equals single-threaded.
-    let mh: int64 = i64v(Sys.SyncMutexNew());
-    let counter: int64 = i64v(Sys.SyncAtomI64New(0));
-    let ch2: Channel<int> = Channel.Create(8);
+    const mh: int64 = i64v(Sys.SyncMutexNew());
+    const counter: int64 = i64v(Sys.SyncAtomI64New(0));
+    const ch2: Channel<int> = Channel.Create(8);
     k = 0;
     while (k < WORKERS) {
-        let t: Task = Task.Launch(mutex_worker, mh, counter, ROUNDS_PER_WORKER, ch2);
+        const t: Task = Task.Launch(mutex_worker, mh, counter, ROUNDS_PER_WORKER, ch2);
         k += 1;
     }
     k = 0;
@@ -99,12 +99,12 @@ fn main() {
     Io.Println("metric2 mutex_counter={mt} single_threaded={single} match={match}");
 
     // Metric 3: rwlock, 8 readers + 1 writer, writer max wait.
-    let rwh: int64 = i64v(Sys.SyncRwlockNew());
-    let stop: int64 = i64v(Sys.SyncAtomBoolNew(false));
-    let ch3: Channel<int> = Channel.Create(8);
+    const rwh: int64 = i64v(Sys.SyncRwlockNew());
+    const stop: int64 = i64v(Sys.SyncAtomBoolNew(false));
+    const ch3: Channel<int> = Channel.Create(8);
     k = 0;
     while (k < WORKERS) {
-        let t: Task = Task.Launch(reader_worker, rwh, stop, ch3);
+        const t: Task = Task.Launch(reader_worker, rwh, stop, ch3);
         k += 1;
     }
     var w0: int64 = os.now_ms();
@@ -122,7 +122,7 @@ fn main() {
     Io.Println("metric3 rwlock_writer_got={got_i} writer_wait_ms={writer_wait}");
 
     // Metric 4: self-relock must time out, not hang.
-    let dm: int64 = i64v(Sys.SyncMutexNew());
+    const dm: int64 = i64v(Sys.SyncMutexNew());
     boolv(Sys.SyncMutexLock(dm, 1000));
     var d0: int64 = os.now_ms();
     var relocked: bool = boolv(Sys.SyncMutexLock(dm, 200));

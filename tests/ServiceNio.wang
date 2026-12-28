@@ -1,9 +1,9 @@
 // Source VM local loopback. No sleeps on the idle read or accept path.
 fn main() {
-    let listener = Net.TcpListen("127.0.0.1:0");
+    const listener = Net.TcpListen("127.0.0.1:0");
     Net.TcpSetNonblocking(listener, true);
     AssertEq(Net.TcpAccept(listener), -1);
-    let client = Net.TcpConnect(Net.LocalAddr(listener));
+    const client = Net.TcpConnect(Net.LocalAddr(listener));
     Net.SetTimeout(client, 3000);
     var peer = Net.TcpAccept(listener);
     var left = 500;
@@ -14,7 +14,7 @@ fn main() {
     }
     Assert(peer > 0);
     Net.TcpSetNonblocking(peer, true);
-    let buffer = Bytes.New(8);
+    const buffer = Bytes.New(8);
     AssertEq(Net.TcpRecvInto(peer, buffer, 1, 4), -1);
     AssertEq(Net.TcpSendBytes(client, b"pong"), 4);
     var n = Net.TcpRecvInto(peer, buffer, 1, 4);

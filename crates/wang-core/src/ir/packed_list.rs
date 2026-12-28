@@ -337,21 +337,21 @@ mod tests {
 
         // These are checker-only controls for ordinary typed collection calls;
         // they are never lowered or executed.
-        let owners = "let rows: PackedList<int32> = List.NewPackedInt32(1);
-                      let flags: PackedList<uint32> = List.NewPackedUInt32(1);";
+        let owners = "const rows: PackedList<int32> = List.NewPackedInt32(1);
+                      const flags: PackedList<uint32> = List.NewPackedUInt32(1);";
         for (body, code) in [
-            ("let alias: PackedList<uint32> = rows;", "E_PACKED_LIST_TYPE"),
-            ("{ let view: PackedRead<uint32> = rows.ReadSpan(0, 0); }", "E_PACKED_READ_TYPE"),
-            ("let third: PackedList<float32> = List.NewPackedFloat32(1);", "E_PACKED_LIST_CONTEXT"),
-            ("{ let a: PackedWrite<int32> = rows.WriteSpan(0, 0);
-                let b: PackedRead<uint32> = flags.ReadSpan(0, 0);
-                let copied = a.CopyFrom(b, 0, 0, 0); }", "E_PACKED_WRITE_COPY"),
-            ("let alias = rows;
-              { let a: PackedWrite<int32> = rows.WriteSpan(0, 0);
-                let added = alias.TryPush(1); }", "E_PACKED_WRITE_LOAN"),
-            ("let alias = flags;
-              { let a: PackedRead<uint32> = flags.ReadSpan(0, 0);
-                let added = alias.TryPush(1); }", "E_PACKED_READ_LOAN"),
+            ("const alias: PackedList<uint32> = rows;", "E_PACKED_LIST_TYPE"),
+            ("{ const view: PackedRead<uint32> = rows.ReadSpan(0, 0); }", "E_PACKED_READ_TYPE"),
+            ("const third: PackedList<float32> = List.NewPackedFloat32(1);", "E_PACKED_LIST_CONTEXT"),
+            ("{ const a: PackedWrite<int32> = rows.WriteSpan(0, 0);
+                const b: PackedRead<uint32> = flags.ReadSpan(0, 0);
+                const copied = a.CopyFrom(b, 0, 0, 0); }", "E_PACKED_WRITE_COPY"),
+            ("const alias = rows;
+              { const a: PackedWrite<int32> = rows.WriteSpan(0, 0);
+                const added = alias.TryPush(1); }", "E_PACKED_WRITE_LOAN"),
+            ("const alias = flags;
+              { const a: PackedRead<uint32> = flags.ReadSpan(0, 0);
+                const added = alias.TryPush(1); }", "E_PACKED_READ_LOAN"),
         ] {
             let src = format!("fn main() {{ {owners} {body} }}");
             let errors = build_sources("main.wang", &[("main.wang".into(), src.clone())]).unwrap_err();
@@ -361,22 +361,22 @@ mod tests {
 
     #[test]
     fn packed_float32_owner_is_not_a_general_list_or_erasable_value() {
-        let local = "let xs: PackedList<float32> = List.NewPackedFloat32(1);";
+        let local = "const xs: PackedList<float32> = List.NewPackedFloat32(1);";
         let reject = |source: String, code: &str| {
             let errors = build_sources("main.wang", &[("main.wang".into(), source.clone())]).unwrap_err();
             assert!(errors.iter().any(|d| d.code.as_deref() == Some(code)), "{source}: {errors:?}");
         };
         for (fragment, code) in [
-            ("let y: any = xs;", "E_PACKED_LIST_TYPE"),
-            ("let y: List<float32> = xs;", "E_PACKED_LIST_TYPE"),
-            ("let y: PackedList<int32> = xs;", "E_PACKED_LIST_TYPE"),
-            ("let y: PackedList<float32> = List.NewPackedFloat32(1); let z: PackedList<float32> = List.NewPackedFloat32(1);",
+            ("const y: any = xs;", "E_PACKED_LIST_TYPE"),
+            ("const y: List<float32> = xs;", "E_PACKED_LIST_TYPE"),
+            ("const y: PackedList<int32> = xs;", "E_PACKED_LIST_TYPE"),
+            ("const y: PackedList<float32> = List.NewPackedFloat32(1); const z: PackedList<float32> = List.NewPackedFloat32(1);",
              "E_PACKED_LIST_CONTEXT"),
             ("var y = xs;", "E_PACKED_LIST_CONTEXT"),
-            ("if (true) { let hidden = xs; }", "E_PACKED_LIST_CONTEXT"),
-            ("let y = xs; consume(y);", "E_PACKED_LIST_USE"),
-            ("let boxed = [xs];", "E_PACKED_LIST_USE"),
-            ("let b = Bytes.TryGetOption(xs, 0);", "E_PACKED_LIST_USE"),
+            ("if (true) { const hidden = xs; }", "E_PACKED_LIST_CONTEXT"),
+            ("const y = xs; consume(y);", "E_PACKED_LIST_USE"),
+            ("const boxed = [xs];", "E_PACKED_LIST_USE"),
+            ("const b = Bytes.TryGetOption(xs, 0);", "E_PACKED_LIST_USE"),
             ("xs = xs;", "E_PACKED_LIST_USE"),
             ("xs[0] = 3.0;", "E_PACKED_LIST_USE"),
             ("xs.Push(3.0);", "E_PACKED_LIST_USE"),
@@ -386,9 +386,9 @@ mod tests {
         }
         reject(format!("fn bad() -> any {{ {local} return xs; }} fn main() {{}}"), "E_PACKED_LIST_USE");
         reject(format!("async fn bad() {{ {local} }} fn main() {{}}"), "E_PACKED_LIST_CONTEXT");
-        reject("fn main() { let xs: PackedList<float64> = List.NewPackedFloat32(1); }".into(),
+        reject("fn main() { const xs: PackedList<float64> = List.NewPackedFloat32(1); }".into(),
             "E_PACKED_LIST_TYPE");
-        reject("fn main() { let xs: PackedList<float32> = List.New(); }".into(), "E_PACKED_LIST_INIT");
+        reject("fn main() { const xs: PackedList<float32> = List.New(); }".into(), "E_PACKED_LIST_INIT");
     }
 
     #[test]
@@ -422,7 +422,7 @@ mod tests {
     #[test]
     fn packed_float32_snapshot_requires_both_capabilities() {
         let sources = [("main.wang".into(),
-            "fn main() { let xs: PackedList<float32> = List.NewPackedFloat32(0); }".into())];
+            "fn main() { const xs: PackedList<float32> = List.NewPackedFloat32(0); }".into())];
         for single in ["List", "Bytes"] {
             let allowed = [single.to_string()].into_iter().collect();
             let errors = check_snapshot("main.wang", &sources, Some(&allowed)).unwrap_err();

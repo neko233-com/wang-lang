@@ -1,96 +1,96 @@
 // 匿名 Map 回调（单参数、无捕获、保守类型推断）在 List/Array/Option/Result 的三后端契约。
 @Test
 fn list_map_lambda_infers_scalar_bool_and_string_results() {
-    let xs: List<int32> = [1, 2, 3];
-    let doubled = xs.Map(x => x * 2);
+    const xs: List<int32> = [1, 2, 3];
+    const doubled = xs.Map(x => x * 2);
     AssertEq(doubled.Len(), 3);
     AssertEq(doubled[0], 2);
     AssertEq(doubled[1], 4);
     AssertEq(doubled[2], 6);
-    let flags = xs.Map(x => x >= 2);
+    const flags = xs.Map(x => x >= 2);
     Assert(!flags[0]);
     Assert(flags[1]);
     Assert(flags[2]);
-    let inverted = xs.Map(x => -x);
+    const inverted = xs.Map(x => -x);
     AssertEq(inverted[0], -1);
     AssertEq(inverted[2], -3);
 
-    let wide: List<int64> = [10000000000, 20000000000];
-    let plus = wide.Map(x => x + 5);
+    const wide: List<int64> = [10000000000, 20000000000];
+    const plus = wide.Map(x => x + 5);
     AssertEq(plus[0], 10000000005);
     AssertEq(plus[1], 20000000005);
 
-    let words: List<string> = ["a", "bc"];
-    let same = words.Map(s => s);
+    const words: List<string> = ["a", "bc"];
+    const same = words.Map(s => s);
     AssertEq(same[0], "a");
     AssertEq(same[1], "bc");
 
-    let arr: [int32] = [4, 5];
-    let arr_map = arr.Map(x => x + 1);
+    const arr: [int32] = [4, 5];
+    const arr_map = arr.Map(x => x + 1);
     AssertEq(arr_map[0], 5);
     AssertEq(arr_map[1], 6);
 }
 
 @Test
 fn option_and_result_map_lambdas_transform_payloads() {
-    let present: Option<int32> = Option.Some(4);
-    let mapped = Option.Map(present, v => v + 1);
+    const present: Option<int32> = Option.Some(4);
+    const mapped = Option.Map(present, v => v + 1);
     Assert(Option.IsSome(mapped));
     AssertEq(Option.UnwrapOr(mapped, 0), 5);
-    let absent: Option<int32> = Option.None();
+    const absent: Option<int32> = Option.None();
     Assert(Option.IsNone(Option.Map(absent, v => v + 1)));
 
-    let text: Option<string> = Option.Some("hello");
-    let same_text = Option.Map(text, s => s);
+    const text: Option<string> = Option.Some("hello");
+    const same_text = Option.Map(text, s => s);
     AssertEq(Option.UnwrapOr(same_text, "none"), "hello");
 
-    let measured: Option<float64> = Option.Some(2.0);
-    let scaled = Option.Map(measured, v => v * 2.0);
+    const measured: Option<float64> = Option.Some(2.0);
+    const scaled = Option.Map(measured, v => v * 2.0);
     AssertEq(Option.UnwrapOr(scaled, 0.0), 4.0);
 
-    let ok: Result<int32, int32> = Result.Ok(4);
-    let inc = Result.Map(ok, v => v + 1);
+    const ok: Result<int32, int32> = Result.Ok(4);
+    const inc = Result.Map(ok, v => v + 1);
     Assert(Result.IsOk(inc));
     AssertEq(Result.UnwrapOr(inc, 0), 5);
-    let err: Result<int32, int32> = Result.Error(4);
-    let err_inc = Result.MapErr(err, e => e * 3);
+    const err: Result<int32, int32> = Result.Error(4);
+    const err_inc = Result.MapErr(err, e => e * 3);
     Assert(Result.IsErr(err_inc));
     AssertEq(Result.ErrorOr(err_inc, 0), 12);
-    let ok_text: Result<string, int32> = Result.Ok("yes");
-    let unchanged = Result.Map(ok_text, s => s);
+    const ok_text: Result<string, int32> = Result.Ok("yes");
+    const unchanged = Result.Map(ok_text, s => s);
     AssertEq(Result.UnwrapOr(unchanged, "no"), "yes");
-    let passthrough = Result.MapErr(ok_text, e => e + 1);
+    const passthrough = Result.MapErr(ok_text, e => e + 1);
     AssertEq(Result.UnwrapOr(passthrough, "no"), "yes");
 }
 
 @Test
 fn option_and_result_chain_lambdas() {
-    let some: Option<int32> = Option.Some(4);
-    let next = Option.AndThen(some, v => Option.Some(v + 1));
+    const some: Option<int32> = Option.Some(4);
+    const next = Option.AndThen(some, v => Option.Some(v + 1));
     Assert(Option.IsSome(next));
     AssertEq(Option.UnwrapOr(next, 0), 5);
-    let dropped = Option.AndThen(some, v => Option.None());
+    const dropped = Option.AndThen(some, v => Option.None());
     Assert(Option.IsNone(dropped));
-    let absent: Option<int32> = Option.None();
+    const absent: Option<int32> = Option.None();
     Assert(Option.IsNone(Option.AndThen(absent, v => Option.Some(v + 1))));
 
-    let ok: Result<int32, int32> = Result.Ok(4);
-    let chained = Result.AndThen(ok, v => Result.Ok(v * 2));
+    const ok: Result<int32, int32> = Result.Ok(4);
+    const chained = Result.AndThen(ok, v => Result.Ok(v * 2));
     Assert(Result.IsOk(chained));
     AssertEq(Result.UnwrapOr(chained, 0), 8);
-    let err: Result<int32, int32> = Result.Error(7);
-    let recovered = Result.OrElse(err, e => Result.Ok(e + 1));
+    const err: Result<int32, int32> = Result.Error(7);
+    const recovered = Result.OrElse(err, e => Result.Ok(e + 1));
     Assert(Result.IsOk(recovered));
     AssertEq(Result.UnwrapOr(recovered, 0), 8);
-    let ok2: Result<int32, int32> = Result.Ok(4);
-    let kept = Result.OrElse(ok2, e => Result.Ok(e + 1));
+    const ok2: Result<int32, int32> = Result.Ok(4);
+    const kept = Result.OrElse(ok2, e => Result.Ok(e + 1));
     AssertEq(Result.UnwrapOr(kept, 0), 4);
-    let fail: Result<int32, int32> = Result.Error(3);
-    let changed = Result.OrElse(fail, e => Result.Error(e * 2));
+    const fail: Result<int32, int32> = Result.Error(3);
+    const changed = Result.OrElse(fail, e => Result.Error(e * 2));
     Assert(Result.IsErr(changed));
     AssertEq(Result.ErrorOr(changed, 0), 6);
-    let fail2: Result<int32, int32> = Result.Error(3);
-    let passthrough = Result.AndThen(fail2, v => Result.Ok(v + 1));
+    const fail2: Result<int32, int32> = Result.Error(3);
+    const passthrough = Result.AndThen(fail2, v => Result.Ok(v + 1));
     Assert(Result.IsErr(passthrough));
     AssertEq(Result.ErrorOr(passthrough, 0), 3);
 }

@@ -12,7 +12,7 @@ fn bits_of(value: float32) -> uint32 {
 }
 
 fn from_bits(bits: uint32) -> float32 {
-    let value = Math.Float32FromBits(bits);
+    const value = Math.Float32FromBits(bits);
     return match (FloatBox.Value(value)) {
         FloatBox.Value(x) => x,
         _ => 0.0,
@@ -20,7 +20,7 @@ fn from_bits(bits: uint32) -> float32 {
 }
 
 fn empty_matches() -> bool {
-    let empty = FloatBox.Empty();
+    const empty = FloatBox.Empty();
     return match (empty) {
         FloatBox.Empty() => true,
         _ => false,

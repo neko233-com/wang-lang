@@ -541,7 +541,7 @@ An explicitly typed immutable outer local `PackedList<float32>` initialized by `
 
 ### Requirement: Restricted lexical read windows over packed binary32
 
-An explicitly typed `PackedRead<float32>` bound by immutable `let` with `owner.ReadSpan(start, count)` in a nested local block SHALL be a non-escaping read-only window of the exact checked owner. Only one window of that owner may be live. Neither this value nor a raw view of its storage is available to the generic runtime.
+An explicitly typed `PackedRead<float32>` bound by immutable `const` with `owner.ReadSpan(start, count)` in a nested local block SHALL be a non-escaping read-only window of the exact checked owner. Only one window of that owner may be live. Neither this value nor a raw view of its storage is available to the generic runtime.
 
 #### Scenario: Logical element bounds
 - **WHEN** creating a window on a current length N
@@ -559,7 +559,7 @@ An explicitly typed `PackedRead<float32>` bound by immutable `let` with `owner.R
 
 ### Requirement: Exclusive lexical write windows over packed binary32
 
-An immutable `let` of exact type `PackedWrite<float32>` may bind `owner.WriteSpan(start, count)` in a checked nested synchronous block. It SHALL exclusively loan that packed owner until lexical exit, with no escaping value, backing address, or ABI. This does not alter ordinary List or existing PackedRead permissions.
+An immutable `const` of exact type `PackedWrite<float32>` may bind `owner.WriteSpan(start, count)` in a checked nested synchronous block. It SHALL exclusively loan that packed owner until lexical exit, with no escaping value, backing address, or ABI. This does not alter ordinary List or existing PackedRead permissions.
 
 #### Scenario: Acquire and edit checked elements
 - **WHEN** acquiring an exclusive window over N elements

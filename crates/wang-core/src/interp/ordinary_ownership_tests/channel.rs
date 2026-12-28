@@ -14,11 +14,11 @@ use crate::{Diagnostic, Span, Value};
 const WAIT: Duration = Duration::from_secs(3);
 const SOURCE: &str = r#"
 fn data() -> Channel<int64> {
-    let ch: Channel<int64> = Channel.Create(1);
+    const ch: Channel<int64> = Channel.Create(1);
     return ch;
 }
 fn marker() -> Channel<int64> {
-    let ch: Channel<int64> = Channel.Create(2);
+    const ch: Channel<int64> = Channel.Create(2);
     return ch;
 }
 fn send(data: Channel<int64>, marker: Channel<int64>, capture: Arc<int64>) {
@@ -26,7 +26,7 @@ fn send(data: Channel<int64>, marker: Channel<int64>, capture: Arc<int64>) {
     Assert(marker.TrySend(capture.Get()));
 }
 fn receive(data: Channel<int64>, marker: Channel<int64>, capture: Arc<int64>) {
-    let value = data.Receive();
+    const value = data.Receive();
     Assert(marker.TrySend(value + capture.Get()));
 }
 fn peer_send(data: Channel<int64>, marker: Channel<int64>) {
@@ -34,7 +34,7 @@ fn peer_send(data: Channel<int64>, marker: Channel<int64>) {
     Assert(marker.TrySend(40));
 }
 fn peer_receive(data: Channel<int64>, marker: Channel<int64>) {
-    let value = data.Receive();
+    const value = data.Receive();
     Assert(marker.TrySend(value));
 }
 fn start_send(data: Channel<int64>, marker: Channel<int64>, capture: Arc<int64>) -> Task {

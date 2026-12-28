@@ -33,10 +33,10 @@ fn scoped_inline_result_checked_batch_has_the_real_single_propagation_edge() {
 
 #[test]
 fn scoped_inline_result_rejects_a_bare_carrier_return_ok_or_effectful_producer() {
-    let bare = rewrite(CHECKOUT, "let cents = Result.Try(catalog(sku));",
-        "let offered = catalog(sku); let cents = Result.Try(offered);");
+    let bare = rewrite(CHECKOUT, "const cents = Result.Try(catalog(sku));",
+        "const offered = catalog(sku); const cents = Result.Try(offered);");
     let return_ok = rewrite(CHECKOUT,
-        "let cents = Result.Try(catalog(sku));\n    return Result.Ok(cents + fee.Get());",
+        "const cents = Result.Try(catalog(sku));\n    return Result.Ok(cents + fee.Get());",
         "return Result.Ok(Result.Try(catalog(sku)));");
     let effectful = rewrite(CHECKOUT, "fn catalog(sku: int64) -> Result<int64, int32> {",
         "fn catalog(sku: int64) -> Result<int64, int32> { Io.Println(sku);");

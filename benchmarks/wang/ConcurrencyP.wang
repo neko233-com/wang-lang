@@ -3,7 +3,7 @@
 // Output line: conc_p P=<P> M=<M> back=<back> ms=<ms>
 fn echo(inbox: Channel<int>, outbox: Channel<int>) {
     while (true) {
-        let value = inbox.Receive();
+        const value = inbox.Receive();
         if (value < 0) {
             break;
         }
@@ -14,19 +14,19 @@ fn echo(inbox: Channel<int>, outbox: Channel<int>) {
 fn main() {
     var P: int64 = 2;
     var M: int64 = 5000;
-    let inbox: Channel<int> = Channel.Unlimited();
-    let outbox: Channel<int> = Channel.Unlimited();
+    const inbox: Channel<int> = Channel.Unlimited();
+    const outbox: Channel<int> = Channel.Unlimited();
     for i in 0..P {
         wang func echo(inbox, outbox);
     }
-    let total: int64 = P * M;
-    let start = Time.NowMs();
+    const total: int64 = P * M;
+    const start = Time.NowMs();
     for i in 0..total {
         inbox.Send(i);
     }
     var back: int64 = 0;
     for i in 0..total {
-        let v = outbox.Receive();
+        const v = outbox.Receive();
         back += v;
     }
     for i in 0..P {

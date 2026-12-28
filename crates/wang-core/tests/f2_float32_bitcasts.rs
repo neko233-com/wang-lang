@@ -14,11 +14,11 @@ fn checked(text: &str) -> Result<Arc<CheckedProject>, Vec<Diagnostic>> {
 fn exact_signatures_reject_wrong_scalar_kinds_widths_and_arity() {
     for (source, message) in [
         (
-            "fn main() { let d: float64 = 1.5; Math.Float32ToBits(d); }",
+            "fn main() { const d: float64 = 1.5; Math.Float32ToBits(d); }",
             "expected `float32`, found `float64`",
         ),
         (
-            "fn main() { let wide: uint64 = 1; Math.Float32FromBits(wide); }",
+            "fn main() { const wide: uint64 = 1; Math.Float32FromBits(wide); }",
             "expected `uint32`, found `uint64`",
         ),
         (
@@ -43,10 +43,10 @@ fn exact_signatures_reject_wrong_scalar_kinds_widths_and_arity() {
 #[test]
 fn vm_carries_unsigned_bits_and_exact_float_values() {
     let source = r#"
-let word = Math.Float32ToBits(-0.0);
-let least = Math.Float32FromBits(1);
-let max_bits = Math.Float32ToBits(Math.Float32FromBits(2139095039));
-let nan_bits = Math.Float32ToBits(Math.Float32FromBits(4286578689));
+const word = Math.Float32ToBits(-0.0);
+const least = Math.Float32FromBits(1);
+const max_bits = Math.Float32ToBits(Math.Float32FromBits(2139095039));
+const nan_bits = Math.Float32ToBits(Math.Float32FromBits(4286578689));
 fn main() {}
 "#;
     let mut vm = Vm::new(BufferHost::new());
@@ -68,7 +68,7 @@ fn main() {}
 
 #[test]
 fn bitcasts_obey_math_policy_and_raw_soa_remains_available_without_math() {
-    let numeric = "fn main() { let word = Math.Float32ToBits(1.5); }";
+    let numeric = "fn main() { const word = Math.Float32ToBits(1.5); }";
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let mut manifest = Manifest::synthetic("f2-policy", "probe.wang");
     manifest.modules.allow = [
@@ -96,7 +96,7 @@ fn bitcasts_obey_math_policy_and_raw_soa_remains_available_without_math() {
     let raw = r#"
 import soa;
 fn main() {
-    let column = soa.float32_column(1);
+    const column = soa.float32_column(1);
     column.set_bits(0, 1069547520);
     AssertEq(column.get_bits(0), 1069547520 as uint32);
 }

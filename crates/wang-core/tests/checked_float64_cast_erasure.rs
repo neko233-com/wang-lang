@@ -7,10 +7,10 @@ use wang_core::{
 fn float64_cast_runs_before_erasure_and_validates_dynamic_source() {
     let source = r#"
 var published: int32 = 0;
-fn from_signed(n: int64) -> any { let boxed: any = n as float64; return boxed; }
-fn from_unsigned(n: uint64) -> any { let boxed: any = n as float64; return boxed; }
+fn from_signed(n: int64) -> any { const boxed: any = n as float64; return boxed; }
+fn from_unsigned(n: uint64) -> any { const boxed: any = n as float64; return boxed; }
 fn from_dynamic(n: any) -> any {
-    let boxed: any = n as float64;
+    const boxed: any = n as float64;
     published += 1;
     return boxed;
 }

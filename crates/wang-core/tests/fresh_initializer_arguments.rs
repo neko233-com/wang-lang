@@ -5,8 +5,8 @@ use wang_core::{
 };
 
 const BASE: &str = include_str!("../../../tests/fixtures/FreshColdInitializerArguments.wang");
-const BEFORE: &str = "let before: int32 = inspect(new Eager { bias: 10 }, 2);";
-const VIEW: &str = "let later_src = b\"ab\";\nlet later: memview = later_src.View();";
+const BEFORE: &str = "const before: int32 = inspect(new Eager { bias: 10 }, 2);";
+const VIEW: &str = "const later_src = b\"ab\";\nlet later: memview = later_src.View();";
 
 fn check(source: &str) -> Result<Arc<CheckedProject>, Vec<Diagnostic>> {
     build_sources("main.wang", &[("main.wang".to_owned(), source.to_owned())])
@@ -52,7 +52,7 @@ fn fresh_argument_recovers_only_the_resolved_class_after_interface_coercion() {
 #[test]
 fn fresh_argument_premature_receiver_has_the_actual_reader_and_declaration() {
     let call = "inspect(new Deferred { bias: 20 }, 2)";
-    let source = prepend(&format!("let premature: int32 = {call};"));
+    let source = prepend(&format!("const premature: int32 = {call};"));
     let issue = refused(&source, call, "later");
     assert!(issue.notes[0].starts_with("read in `Deferred.sample` at "), "{issue:?}");
     assert!(issue.message.contains("`premature`") && issue.message.contains("`later`"));
@@ -65,8 +65,8 @@ fn fresh_argument_premature_receiver_has_the_actual_reader_and_declaration() {
 #[test]
 fn fresh_argument_does_not_hide_prior_operand_reads() {
     let source = prepend(
-        "let order: int32 = inspect(new Deferred { bias: 20 }, operand.Len());\n\
-         let operand_backing = b\"x\"; let operand: memview = operand_backing.View();",
+        "const order: int32 = inspect(new Deferred { bias: 20 }, operand.Len());\n\
+         const operand_backing = b\"x\"; const operand: memview = operand_backing.View();",
     );
     let issue = refused(&source, "operand", "operand");
     assert_eq!(issue.notes.len(), 1, "the direct operand precedes the reader");
@@ -89,11 +89,11 @@ fn fresh_arguments_keep_same_helper_and_parameter_context_separate() {
 fn fresh_argument_skips_unreachable_calls_and_respects_shadowed_formals() {
     let source = prepend(
         "fn shadow(reader: Reader, offset: int32) -> int32 {
-             let reader: Reader = new Eager { bias: 10 };
+             const reader: Reader = new Eager { bias: 10 };
              return reader.sample(offset);
          }
-         let skipped = false && inspect(new Deferred { bias: 20 }, 2) > 0;
-         let shadowed = shadow(new Deferred { bias: 20 }, 2);",
+         const skipped = false && inspect(new Deferred { bias: 20 }, 2) > 0;
+         const shadowed = shadow(new Deferred { bias: 20 }, 2);",
     );
     check(&source).expect("neither unselected implementation is read");
 }

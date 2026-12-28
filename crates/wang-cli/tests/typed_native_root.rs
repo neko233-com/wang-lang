@@ -42,8 +42,8 @@ fn execute_native(worker_first_statement: &str, expr: &str, capture: i32) -> Out
     execute_source(&format!(r#"
 async fn echo(n: int32) -> int32 {{ {worker_first_statement} return {expr}; }}
 fn main() {{
-    let pending: Task<int32> = Task.Launch(echo, {capture});
-    let result: int32 = await pending;
+    const pending: Task<int32> = Task.Launch(echo, {capture});
+    const result: int32 = await pending;
     Io.Println(result);
 }}
 "#))
@@ -125,9 +125,9 @@ fn typed_native_worker_arithmetic_canonicalizes_signed_int32() {
 const LOCAL_RETURN_SOURCE: &str = r#"
 async fn echo(n: int32) -> int32 { return n + 5; }
 fn main() -> int32 {
-    let input: int32 = -2147483648;
-    let pending: Task<int32> = Task.Launch(echo, input);
-    let result: int32 = await pending;
+    const input: int32 = -2147483648;
+    const pending: Task<int32> = Task.Launch(echo, input);
+    const result: int32 = await pending;
     return result;
 }
 "#;
@@ -146,7 +146,7 @@ fn typed_native_rejects_wider_root_capture_and_return_shapes() {
         LOCAL_RETURN_SOURCE.replace("echo, input", "echo, input + 1"),
         LOCAL_RETURN_SOURCE.replace("return result;", "return input;"),
         LOCAL_RETURN_SOURCE.replace("return result;", "return result + 1;"),
-        LOCAL_RETURN_SOURCE.replace("let result:", "Io.Println(7); let result:"),
+        LOCAL_RETURN_SOURCE.replace("const result:", "Io.Println(7); const result:"),
     ] {
         let scratch = Scratch::new();
         fs::write(scratch.0.join("entry.wang"), &source).unwrap();

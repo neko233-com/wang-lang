@@ -80,7 +80,7 @@ fn invalid_public_order_aborts_both_standalone_paths_before_the_tail() {
     fs::write(dir.join("main.wang"), r#"
         import sync;
         fn main() {
-            let atom = sync.atomic_i64(11);
+            const atom = sync.atomic_i64(11);
             atom.store(23, "acquire");
             Io.Println("unexpected tail");
         }
@@ -108,11 +108,11 @@ fn raw_atomic_hooks_require_arity_and_concrete_order_and_value_carriers() {
             "requires a concrete `string` memory order",
         ),
         (
-            "fn main() { let erased: any = \"release\"; Sys.SyncAtomBoolStore(1, true, erased); }",
+            "fn main() { const erased: any = \"release\"; Sys.SyncAtomBoolStore(1, true, erased); }",
             "requires a concrete `string` memory order",
         ),
         (
-            "fn main() { let unsigned: uint64 = 2; Sys.SyncAtomI64Store(1, unsigned, \"seq_cst\"); }",
+            "fn main() { const unsigned: uint64 = 2; Sys.SyncAtomI64Store(1, unsigned, \"seq_cst\"); }",
             "expects `int64` for argument 2",
         ),
         (

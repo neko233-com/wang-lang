@@ -1715,10 +1715,10 @@ mod resume_tests {
 
         let source = r#"
             async fn worker(first: Task, last: Task, owner: Arc<int64>, output: Channel<int64>) {
-                let a = await first.Join();
-                let held = owner.Clone();
-                let b = await last.Join();
-                let extra = true;
+                const a = await first.Join();
+                const held = owner.Clone();
+                const b = await last.Join();
+                const extra = true;
                 if (a && b && extra) { output.TrySend(held.Get()); }
             }
             fn declare(first: Task, last: Task, owner: Arc<int64>, output: Channel<int64>) {
@@ -1806,7 +1806,7 @@ mod resume_tests {
 
         let source = r#"
             async fn worker(target: Task, expected: bool) {
-                let ready = await target.Join();
+                const ready = await target.Join();
                 if (ready != expected) { Panic("wrong Join projection"); }
             }
             fn declare(target: Task, expected: bool) {
@@ -1979,8 +1979,8 @@ mod resume_tests {
     fn local_deadline_single_worker_owns_start_pending_and_ready_cancellation() {
         let program = build_sources("main.wang", &[("main.wang".into(), r#"
             async fn worker(ms: int32, output: Channel<int64>, owner: Arc<int64>) {
-                let d = Task.AfterMs(ms);
-                let ready = await d.Join();
+                const d = Task.AfterMs(ms);
+                const ready = await d.Join();
                 if (ready) { output.TrySend(owner.Get()); }
             }
             fn declare(ms: int32, output: Channel<int64>, owner: Arc<int64>) {
@@ -2082,12 +2082,12 @@ mod resume_tests {
                 "main.wang".into(),
                 r#"
             async fn worker(first: Task, second: Task, third: Task, owner: Arc<int>) {
-                let a = await first.Join();
-                let held1 = owner.Clone();
-                let b = await second.Join();
-                let held2 = owner.Clone();
-                let c = await third.Join();
-                let consumed = held1.Get() + held2.Get();
+                const a = await first.Join();
+                const held1 = owner.Clone();
+                const b = await second.Join();
+                const held2 = owner.Clone();
+                const c = await third.Join();
+                const consumed = held1.Get() + held2.Get();
             }
             fn declare(first: Task, second: Task, third: Task, owner: Arc<int>) {
                 Task.LaunchResumable(worker, first, second, third, owner);
@@ -2222,20 +2222,20 @@ mod resume_tests {
         let source = r#"
                 fn must(value: bool) { if (!value) { Panic("invalid branch delivery"); } }
                 async fn worker(first: Task, left: Task, right: Task, owner: Arc<int>) {
-                    let a = await first.Join();
-                    let held = owner.Clone();
+                    const a = await first.Join();
+                    const held = owner.Clone();
                     if (a) {
-                        let left_ready = await left.Join();
-                        let local = held.Clone();
+                        const left_ready = await left.Join();
+                        const local = held.Clone();
                         must(left_ready);
                         must(local.Get() == 11);
                     } else {
-                        let right_ready = await right.Join();
-                        let local = held.Clone();
+                        const right_ready = await right.Join();
+                        const local = held.Clone();
                         must(right_ready);
                         must(local.Get() == 11);
                     }
-                    let final_result = await first.Join();
+                    const final_result = await first.Join();
                     must(final_result == a);
                     must(held.Get() == 11);
                 }
@@ -2246,37 +2246,37 @@ mod resume_tests {
         "#;
         let source = if shape == BranchTest::Sequence {
             source.replace(
-                "let final_result =",
+                "const final_result =",
                 r#"
-                let joined = await first.Join();
-                let through = owner.Clone();
+                const joined = await first.Join();
+                const through = owner.Clone();
                 if (!joined) {
-                    let chosen = await left.Join();
-                    let local = through.Clone();
+                    const chosen = await left.Join();
+                    const local = through.Clone();
                     must(chosen && local.Get() == 11);
                 } else {
-                    let chosen = await right.Join();
-                    let local = through.Clone();
+                    const chosen = await right.Join();
+                    const local = through.Clone();
                     must(chosen && local.Get() == 11);
                 }
-                let final_result =
+                const final_result =
             "#,
             )
         } else if shape == BranchTest::Nested {
             source.replace(
-                "let left_ready = await left.Join();",
+                "const left_ready = await left.Join();",
                 r#"
-                    let left_ready = await left.Join();
-                    let across_inner = 23;
+                    const left_ready = await left.Join();
+                    const across_inner = 23;
                     if (left_ready) {
-                        let inner = await right.Join();
-                        let nested_owned = held.Clone();
+                        const inner = await right.Join();
+                        const nested_owned = held.Clone();
                         must(inner && across_inner == 23 && nested_owned.Get() == 11);
                     } else {
-                        let inner = await first.Join();
+                        const inner = await first.Join();
                         Panic("wrong nested arm");
                     }
-                    let nested_join = await first.Join();
+                    const nested_join = await first.Join();
                     must(nested_join && across_inner == 23);
                 "#,
             )
@@ -2419,16 +2419,16 @@ mod resume_tests {
             let source = r#"
                 fn must(value: bool) { if (!value) { Panic("invalid counted delivery"); } }
                 async fn worker(first: Task, step: Task, exit: Task, owner: Arc<int>) {
-                    let a = await first.Join();
-                    let held = owner.Clone();
+                    const a = await first.Join();
+                    const held = owner.Clone();
                     var sum = 0;
                     for i in 0..8 {
-                        let ready = await step.Join();
-                        let local = held.Clone();
+                        const ready = await step.Join();
+                        const local = held.Clone();
                         sum += local.Get();
                         must(ready && i >= 0 && local.Get() == 11 && sum >= 11);
                     }
-                    let done = await exit.Join();
+                    const done = await exit.Join();
                     Panic("cancelled counted task reached exit");
                 }
                 fn declare(first: Task, step: Task, exit: Task, owner: Arc<int>) {
@@ -2552,7 +2552,7 @@ mod resume_tests {
                 "main.wang".into(),
                 r#"
             async fn worker(due: Task) {
-                let ready = await due.Join();
+                const ready = await due.Join();
                 if (ready) { Panic("an inherited-cancelled timer delivered success"); }
             }
             fn declare(due: Task) { Task.LaunchResumable(worker, due); }
@@ -2629,7 +2629,7 @@ mod resume_tests {
         let owner = create_task_state(None, None, scheduler.identity()).0;
         let source = r#"
             async fn worker(target: Task, expected: bool) {
-                let ready = await target.Join();
+                const ready = await target.Join();
                 if (ready != expected) { Panic("unexpected private I/O Task terminal"); }
             }
             fn declare(target: Task, expected: bool) {
@@ -2783,14 +2783,14 @@ mod resume_tests {
                 "main.wang".into(),
                 r#"
             async fn worker(first: Task, left: Task, right: Task, last: Task) {
-                let start = await first.Join();
+                const start = await first.Join();
                 for i in 0..4 {
-                    let ready = await Task.Join(match (SCHEDULE_PREDICATE) {
+                    const ready = await Task.Join(match (SCHEDULE_PREDICATE) {
                         true => left,
                         false => right,
                     });
                 }
-                let exit = await last.Join();
+                const exit = await last.Join();
                 Panic("cancelled alternating frame reached convergence");
             }
             fn declare(first: Task, left: Task, right: Task, last: Task) {

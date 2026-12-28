@@ -16,8 +16,8 @@ async fn gated_float32(ready: Channel<int>, gate: Channel<int>) -> float32 {
 }
 
 async fn observe_bits(bits: uint32, expected: uint32, results: Channel<int>) {
-    let outcome = await bits_value(bits);
-    let actual = match (outcome) {
+    const outcome = await bits_value(bits);
+    const actual = match (outcome) {
         TaskOutcome.Ready(v) => Math.Float32ToBits(v),
         TaskOutcome.Cancelled() => 99,
         TaskOutcome.Failed() => 98,
@@ -26,11 +26,11 @@ async fn observe_bits(bits: uint32, expected: uint32, results: Channel<int>) {
 }
 
 async fn observe_cancel(ready: Channel<int>, gate: Channel<int>, results: Channel<int>) {
-    let worker = gated_float32(ready, gate);
+    const worker = gated_float32(ready, gate);
     AssertEq(ready.Receive(), 1);
     Assert(worker.Cancel());
-    let outcome = await worker;
-    let code = match (outcome) {
+    const outcome = await worker;
+    const code = match (outcome) {
         TaskOutcome.Ready(_) => 1,
         TaskOutcome.Cancelled() => 2,
         TaskOutcome.Failed() => 3,
@@ -40,9 +40,9 @@ async fn observe_cancel(ready: Channel<int>, gate: Channel<int>, results: Channe
 }
 
 async fn observe_failure(results: Channel<int>) {
-    let worker = fail_float32();
-    let outcome = await worker;
-    let code = match (outcome) {
+    const worker = fail_float32();
+    const outcome = await worker;
+    const code = match (outcome) {
         TaskOutcome.Ready(_) => 1,
         TaskOutcome.Cancelled() => 2,
         TaskOutcome.Failed() => 3,
@@ -51,8 +51,8 @@ async fn observe_failure(results: Channel<int>) {
 }
 
 async fn observe_expression(results: Channel<int>) {
-    let outcome = await bits_value(1069547520);
-    let bits = match (outcome) {
+    const outcome = await bits_value(1069547520);
+    const bits = match (outcome) {
         TaskOutcome.Ready(v) => Math.Float32ToBits(v),
         TaskOutcome.Cancelled() => 0,
         TaskOutcome.Failed() => 0,
@@ -62,33 +62,33 @@ async fn observe_expression(results: Channel<int>) {
 
 @Test
 fn ordinary_float32_async_outcomes_cover_ready_cancelled_failed() {
-    let results: Channel<int> = Channel.Create(8);
-    let zero_task = observe_bits(0, 0, results);
+    const results: Channel<int> = Channel.Create(8);
+    const zero_task = observe_bits(0, 0, results);
     Assert(zero_task.Join());
     AssertEq(results.Receive(), 1);
-    let negative_zero = observe_bits(2147483648, 2147483648, results);
+    const negative_zero = observe_bits(2147483648, 2147483648, results);
     Assert(negative_zero.Join());
     AssertEq(results.Receive(), 1);
-    let subnormal = observe_bits(1, 1, results);
+    const subnormal = observe_bits(1, 1, results);
     Assert(subnormal.Join());
     AssertEq(results.Receive(), 1);
-    let nan = observe_bits(2139099700, 2143289344, results);
+    const nan = observe_bits(2139099700, 2143289344, results);
     Assert(nan.Join());
     AssertEq(results.Receive(), 1);
 
-    let ready: Channel<int> = Channel.Create(1);
-    let gate: Channel<int> = Channel.Create(1);
-    let cancel_task = observe_cancel(ready, gate, results);
+    const ready: Channel<int> = Channel.Create(1);
+    const gate: Channel<int> = Channel.Create(1);
+    const cancel_task = observe_cancel(ready, gate, results);
     AssertEq(results.Receive(), 2);
     Assert(!cancel_task.Join());
     Assert(cancel_task.IsCancelled());
 
-    let fail_task = observe_failure(results);
+    const fail_task = observe_failure(results);
     AssertEq(results.Receive(), 3);
     Assert(!fail_task.Join());
     Assert(fail_task.IsFailed());
 
-    let expression_task = observe_expression(results);
+    const expression_task = observe_expression(results);
     Assert(expression_task.Join());
     AssertEq(results.Receive(), 1);
 }

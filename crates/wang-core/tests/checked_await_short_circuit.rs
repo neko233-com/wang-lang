@@ -11,7 +11,7 @@ fn retire(t: Task) -> bool { return t.Join(); }
 fn parcel() -> Parcel { return new Parcel { nested: new Packet { data: 0 } }; }
 
 fn store(parcel: Parcel, bytes: byte[], raw: bool) {
-    let alias = parcel.nested as Packet;
+    const alias = parcel.nested as Packet;
     if (raw) {
         alias.data = bytes.View().Sub(1, 2);
     } else {
@@ -32,19 +32,19 @@ fn fallback() -> bool {
     return false;
 }
 fn read(parcel: Parcel, raw: bool) -> int32 {
-    let alias = parcel.nested as Packet;
+    const alias = parcel.nested as Packet;
     if (raw) {
-        let window = alias.data as memview;
+        const window = alias.data as memview;
         return window.Get(0);
     }
-    let copied = alias.data as byte[];
+    const copied = alias.data as byte[];
     return copied.Get(0);
 }
 async fn step(t: Task) -> bool { return true; }
 
 async fn and_branch(t: Task, selected: bool) -> int32 {
-    let bytes = b"ABC";
-    let retained = parcel();
+    const bytes = b"ABC";
+    const retained = parcel();
     if ((choose(selected) && await observed(t, retained, bytes, true).Join()) || fallback()) {
         Io.Println("body");
         return 9;
@@ -55,8 +55,8 @@ async fn and_branch(t: Task, selected: bool) -> int32 {
 }
 
 async fn or_skips(t: Task) -> int32 {
-    let bytes = b"ABC";
-    let retained = parcel();
+    const bytes = b"ABC";
+    const retained = parcel();
     store(retained, bytes, true);
     if (choose(true) || await observed(t, retained, bytes, true).Join()) {
         Io.Println("body");
@@ -66,8 +66,8 @@ async fn or_skips(t: Task) -> int32 {
 }
 
 async fn while_copy(t: Task, raw: bool) -> int32 {
-    let bytes = b"ABC";
-    let retained = parcel();
+    const bytes = b"ABC";
+    const retained = parcel();
     var visits: int32 = 0;
     while (choose(visits < 1) && await Task.Join(observed(t, retained, bytes, raw))) {
         Io.Println("iteration");
@@ -79,8 +79,8 @@ async fn while_copy(t: Task, raw: bool) -> int32 {
 }
 
 async fn sync_condition(t: Task) -> int32 {
-    let bytes = b"ABC";
-    let retained = parcel();
+    const bytes = b"ABC";
+    const retained = parcel();
     store(retained, bytes, true);
     if (choose(true) && match (await step(t)) {
         TaskOutcome.Ready(v) => v,

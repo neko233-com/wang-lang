@@ -70,7 +70,7 @@ fn returning_storing_forwarding_or_erasing_cannot_authorize_cleanup() {
         ("fn make()->Arc<int32>{return Arc.New(1);} fn see(x:Arc<int32>)->int32{return x.Get();}", "make()"),
         ("fn see(x:Arc<int32>)->int32{return x.Get();}", "owner"),
     ] {
-        let text = format!("{defs} fn direct_observers(owner:Arc<int32>){{let sample=see({arg});}} fn main(){{}}");
+        let text = format!("{defs} fn direct_observers(owner:Arc<int32>){{const sample=see({arg});}} fn main(){{}}");
         let project = checked(&text);
         assert!(
             checked_direct_temporary_call(&project, init(&project, "sample")).is_none(),
@@ -83,7 +83,7 @@ fn returning_storing_forwarding_or_erasing_cannot_authorize_cleanup() {
 fn a_method_with_the_same_name_is_not_an_extension() {
     let project = checked(
         "class Reader { bias:int32; fn WithOffset(x:Arc<int32>)->int32{return x.Get();} }
-         fn direct_observers(r:Reader, owner:Arc<int32>){let sample=r.WithOffset(owner.Clone());}
+         fn direct_observers(r:Reader, owner:Arc<int32>){const sample=r.WithOffset(owner.Clone());}
          fn main(){}",
     );
     let source = init(&project, "sample");
@@ -128,7 +128,7 @@ fn an_ordinary_observer_does_not_relax_the_propagation_contract() {
 
     let project = checked(
         "fn read(x:Arc<int32>)->Result<int64,int64>{return Result.Ok(x.StrongCount());}
-         fn direct_observers(owner:Arc<int32>){let sample=read(owner.Clone());} fn main(){}",
+         fn direct_observers(owner:Arc<int32>){const sample=read(owner.Clone());} fn main(){}",
     );
     let source = init(&project, "sample");
     assert!(checked_direct_temporary_call(&project, source).is_some());

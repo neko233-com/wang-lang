@@ -12,12 +12,12 @@ fn drain_front(items: Queue<Option<string>>) -> string {
 
 @Test
 fn owned_option_queue_fifo_and_mutation() {
-    let items: Queue<Option<string>> = Queue.New();
+    const items: Queue<Option<string>> = Queue.New();
     items.Push(Option.Some("first"));
     items.Enqueue(Option.None());
     items.Push(Option.Some(""));
     AssertEq(items.Len(), 3);
-    let peek = items.Peek();
+    const peek = items.Peek();
     AssertEq(Option.UnwrapOr(peek, "x"), "first");
     items.Pop();
     Assert(Option.IsNone(items.Peek()));
@@ -26,12 +26,12 @@ fn owned_option_queue_fifo_and_mutation() {
     AssertEq(items.Len(), 0);
 
     items.Push(Option.Some("saved"));
-    let kept = items.Peek();
+    const kept = items.Peek();
     items.Clear();
     AssertEq(items.Len(), 0);
     AssertEq(Option.UnwrapOr(kept, "x"), "saved");
 
-    let bytes: Queue<Option<bytes>> = Queue.New();
+    const bytes: Queue<Option<bytes>> = Queue.New();
     bytes.Push(Option.Some(b""));
     bytes.Push(Option.Some(b"xy"));
     AssertEq(Option.UnwrapOr(bytes.Peek(), b"z").Len(), 0);
@@ -41,10 +41,10 @@ fn owned_option_queue_fifo_and_mutation() {
 
 @Test
 fn owned_result_queue_preserves_arm_and_field_global_access() {
-    let results: Queue<Result<string, int32>> = Queue.New();
+    const results: Queue<Result<string, int32>> = Queue.New();
     results.Push(Result.Ok("ok"));
     results.Push(Result.Error(8));
-    let saved = results.Peek();
+    const saved = results.Peek();
     AssertEq(Option.UnwrapOr(Result.ToOption(saved), "x"), "ok");
     AssertEq(Option.UnwrapOr(Result.ToOption(results.Peek()), "x"), "ok");
     results.Pop();
@@ -52,7 +52,7 @@ fn owned_result_queue_preserves_arm_and_field_global_access() {
     results.Pop();
 
     global_queue.Push(Option.Some("g"));
-    let bag = new QueueBag { items: global_queue };
+    const bag = new QueueBag { items: global_queue };
     AssertEq(Option.UnwrapOr(bag.items.Peek(), "x"), "g");
     bag.items.Pop();
     bag.items.Push(Option.Some("changed"));

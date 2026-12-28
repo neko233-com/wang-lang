@@ -9,8 +9,8 @@ fn pack(scratch: &Scratch, capture: i32) -> Vec<u8> {
     // async deadline, with the same delay and terminal behavior.
     let source = format!(r#"
         fn main() {{
-            let delay: int32 = {capture};
-            let deadline = Task.AfterMs(delay);
+            const delay: int32 = {capture};
+            const deadline = Task.AfterMs(delay);
             Assert(deadline.Join());
             Io.Println(delay);
         }}

@@ -3,9 +3,9 @@ import "Cli.wang" as cli;
 import "WindowsManifest.wang" as files;
 
 fn main() {
-    let selection = cli.options(os.args());
+    const selection = cli.options(os.args());
     if (!selection.ready) { return; }
-    let input = files.read(selection.manifest);
+    const input = files.read(selection.manifest);
     if (!input.ok) { cli.unreadable(input.kind); return; }
     cli.render(selection, input.text);
 }

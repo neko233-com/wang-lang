@@ -23,24 +23,24 @@ fn order(source: &str, reader: &str, slot: &str) {
 fn ready_source_callbacks_drive_count_and_map() {
     let main = r#"
 import "predicates.wang" as p;
-let count_ref = p.Counter;
-let map_ref = translate;
-let frozen = map_ref;
-let observed = count_rows();
-let mapped = map_rows();
+const count_ref = p.Counter;
+const map_ref = translate;
+const frozen = map_ref;
+const observed = count_rows();
+const mapped = map_rows();
 
 fn count_rows() -> int32 {
-    let contents: List<int32> = [1, 2, 3];
-    let rows: ReadOnlyList<int32> = contents;
-    let copy = count_ref;
+    const contents: List<int32> = [1, 2, 3];
+    const rows: ReadOnlyList<int32> = contents;
+    const copy = count_ref;
     return rows.Count(copy);
 }
 
 fn translate(value: int32) -> int32 { return value + 1; }
 
 fn map_rows() -> int32 {
-    let rows: List<int32> = [9, 40];
-    let projected = rows.Map(frozen);
+    const rows: List<int32> = [9, 40];
+    const projected = rows.Map(frozen);
     return projected.Get(1);
 }
 
@@ -50,10 +50,10 @@ fn main() {
 }
 "#;
     let predicates = r#"
-let minimum_src = b"x";
-let minimum: memview = minimum_src.View();
-let local = accepts;
-pub let Counter = local;
+const minimum_src = b"x";
+const minimum: memview = minimum_src.View();
+const local = accepts;
+pub const Counter = local;
 fn accepts(value: int32) -> bool { return value > minimum.Len(); }
 "#;
     let project = build_sources("main.wang", &[
@@ -70,18 +70,18 @@ fn accepts(value: int32) -> bool { return value > minimum.Len(); }
 fn invoking_an_earlier_global_alias_exposes_the_actual_reader() {
     for (ret, result, query) in [
         ("bool", "later.Len() > item", "return rows.Count(copy);"),
-        ("int32", "later.Len() + item", "let mapped = rows.Map(copy); return mapped.Get(0);"),
+        ("int32", "later.Len() + item", "const mapped = rows.Map(copy); return mapped.Get(0);"),
     ] {
         let source = format!(r#"
-let registered = reader;
-let selection = registered;
-let observed = probe();
-let later_src = b"ready";
-let later: memview = later_src.View();
+const registered = reader;
+const selection = registered;
+const observed = probe();
+const later_src = b"ready";
+const later: memview = later_src.View();
 fn reader(item: int32) -> {ret} {{ return {result}; }}
 fn probe() -> int32 {{
-    let rows: List<int32> = [1, 2];
-    let copy = selection;
+    const rows: List<int32> = [1, 2];
+    const copy = selection;
     {query}
 }}
 fn main() {{}}
@@ -93,13 +93,13 @@ fn main() {{}}
 #[test]
 fn unready_callback_operand_wins_before_its_body() {
     let source = r#"
-let observed = probe();
-let registered = reader;
-let later_src = b"ready";
-let later: memview = later_src.View();
+const observed = probe();
+const registered = reader;
+const later_src = b"ready";
+const later: memview = later_src.View();
 fn reader(item: any) -> bool { return later.Len() > 0; }
 fn probe() -> int32 {
-    let rows: List<int32> = [1, 2];
+    const rows: List<int32> = [1, 2];
     return rows.Count(registered);
 }
 fn main() {}
@@ -112,15 +112,15 @@ fn main() {}
 #[test]
 fn holding_the_value_and_proven_no_invoke_do_not_add_an_edge() {
     check(r#"
-let registered = reader;
-let observed = probe();
-let later_src = b"ready";
-let later: memview = later_src.View();
+const registered = reader;
+const observed = probe();
+const later_src = b"ready";
+const later: memview = later_src.View();
 fn reader(item: any) -> bool { return later.Len() > 0; }
 fn probe() -> int32 {
-    let copy = registered;
-    let ignored = List.New().Count(copy);
-    let rows: List<int32> = [1, 2];
+    const copy = registered;
+    const ignored = List.New().Count(copy);
+    const rows: List<int32> = [1, 2];
     if (false && rows.Any(copy)) { return 0; }
     return rows.Count();
 }
@@ -132,15 +132,15 @@ fn main() {}
 fn an_unproven_mutable_source_is_refused_until_required_slots_are_ready() {
     let source = r#"
 var selected = reader;
-let observed = probe();
-let later_src = b"ready";
-let later: memview = later_src.View();
+const observed = probe();
+const later_src = b"ready";
+const later: memview = later_src.View();
 fn reader(item: int32) -> bool { return later.Len() > item; }
 fn safe(item: int32) -> bool { return item > 0; }
 fn probe() -> int32 {
     selected = safe;
-    let rows: List<int32> = [1, 2];
-    let copy = selected;
+    const rows: List<int32> = [1, 2];
+    const copy = selected;
     return rows.Count(copy);
 }
 fn main() {}
@@ -152,25 +152,25 @@ fn main() {}
     assert_eq!(&source[span.start as usize..span.end as usize], "probe()");
     assert!(issue.notes[0].contains("unproven call in `probe`"));
     let ready = source.replace(
-        "let observed = probe();\nlet later_src = b\"ready\";\nlet later: memview = later_src.View();",
-        "let later_src = b\"ready\";\nlet later: memview = later_src.View();\nlet observed = probe();",
+        "const observed = probe();\nlet later_src = b\"ready\";\nlet later: memview = later_src.View();",
+        "const later_src = b\"ready\";\nlet later: memview = later_src.View();\nlet observed = probe();",
     );
     assert_ne!(ready, source);
     check(&ready).unwrap();
 }
 
 const MATCHED_CALLBACK: &str = r#"
-let observed = probe();
-let later_src = b"ready";
-let later: memview = later_src.View();
+const observed = probe();
+const later_src = b"ready";
+const later: memview = later_src.View();
 fn late(value: any) -> bool { return later.Len() > 0; }
 fn safe(value: any) -> bool { return true; }
 fn probe() -> int32 {
-    let rows: List<int32> = [1, 2];
+    const rows: List<int32> = [1, 2];
     var pick = false;
     pick = true;
-    let saved = match (pick) { true => late, false => safe };
-    let alias = match (true) { true => saved, false => safe };
+    const saved = match (pick) { true => late, false => safe };
+    const alias = match (true) { true => saved, false => safe };
     rows.QUERY(alias);
     return 1;
 }
@@ -211,12 +211,12 @@ fn finite_callback_choices_keep_unreachable_and_noninvoked_bodies_lazy() {
     }
     let empty = src.replace("rows.Count(alias)", "List.New().Count(alias)");
     check(&empty).unwrap();
-    let held = src.replace("rows.Count(alias);", "let unused = alias;");
+    let held = src.replace("rows.Count(alias);", "const unused = alias;");
     check(&held).unwrap();
 
     let ready = src.replace(
-        "let observed = probe();\nlet later_src = b\"ready\";\nlet later: memview = later_src.View();",
-        "let later_src = b\"ready\";\nlet later: memview = later_src.View();\nlet observed = probe();",
+        "const observed = probe();\nlet later_src = b\"ready\";\nlet later: memview = later_src.View();",
+        "const later_src = b\"ready\";\nlet later: memview = later_src.View();\nlet observed = probe();",
     );
     assert_ne!(ready, src);
     check(&ready).unwrap();

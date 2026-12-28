@@ -83,10 +83,10 @@ fn distinguishes_same_short_template_name_by_qualified_module() {
 #[test]
 fn unsupported_types_forms_and_indirect_escapes_fail_closed() {
     for (tail, code) in [
-        ("fn main() { let raw:any = 1; pass(raw); }", "E_GENERIC_INFERENCE"),
+        ("fn main() { const raw:any = 1; pass(raw); }", "E_GENERIC_INFERENCE"),
         ("fn main() { pass(\"text\"); }", "E_GENERIC_INFERENCE"),
         ("fn main() { pass([1]); }", "E_GENERIC_INFERENCE"),
-        ("fn main() { let handle = pass; }", "E_GENERIC_TARGET"),
+        ("fn main() { const handle = pass; }", "E_GENERIC_TARGET"),
         ("fn main() { Task.Launch(pass, 1); }", "E_GENERIC_TARGET"),
         ("fn main() { Task.Launch(pass(1)); }", "E_GENERIC_TARGET"),
         ("var init = pass(1);", "E_GENERIC_TARGET"),
@@ -130,8 +130,8 @@ fn concrete_generic_methods_reuse_normal_receiver_resolution_and_nominal_identit
             @Specialize fn Pick<T>(a:T,b:T)->T { if (self.left) { return b; } return a; }
         }
         fn main() {
-            let a = new Chooser { left:true };
-            let b = new Inverted { left:true };
+            const a = new Chooser { left:true };
+            const b = new Inverted { left:true };
             Io.Println(a.Pick(1.25,2.5));
             Io.Println(b.Pick(1.25,2.5));
             Io.Println(a.Pick(false,true));
@@ -167,7 +167,7 @@ fn specialized_method_refuses_interface_non_bool_receiver_and_task_entry() {
             @Specialize fn Pick<T>(a:T,b:T)->T { if (self.other) { return a; } return b; }
             }"#, "E_GENERIC_DECL"),
         (r#"class C { @Specialize fn Pick<T>(a:T)->T { return a; } }
-            fn f() { let c = new C {}; Task.Launch(c.Pick(true)); }"#, "E_GENERIC_TARGET"),
+            fn f() { const c = new C {}; Task.Launch(c.Pick(true)); }"#, "E_GENERIC_TARGET"),
         (r#"class C { @Specialize fn Pick<T>(a:T)->T { return self; } }"#, "E_GENERIC_DECL"),
     ] {
         rejects(source, code);
@@ -263,7 +263,7 @@ fn pair_instances_infer_by_named_slot_in_declaration_order() {
         @Specialize fn first<T,U>(other:U,value:T)->T { return value; }
         @Specialize fn other<T,U>(value:T,selected:U)->U { return selected; }
         fn main() {
-            let n:int16 = -7;
+            const n:int16 = -7;
             Io.Println(first(1.25,n));
             Io.Println(first(n,1.25));
             Io.Println(first(2.5,n));
@@ -324,10 +324,10 @@ fn closed_integer_add_rechecks_one_typed_compute_per_integer_shape() {
     let project = check(r#"
         @Specialize fn merge<T>(a:T,b:T)->T { return b+a; }
         fn main() {
-            let i:int8 = 127;
-            let i_one:int8 = 1;
-            let u:uint8 = 255;
-            let u_one:uint8 = 1;
+            const i:int8 = 127;
+            const i_one:int8 = 1;
+            const u:uint8 = 255;
+            const u_one:uint8 = 1;
             Io.Println(merge(i,i_one));
             Io.Println(merge(u,u_one));
             Io.Println(merge(i_one,i_one));
@@ -365,15 +365,15 @@ fn integer_add_refuses_unproven_shapes_and_unchecked_callers() {
     for call in [
         "merge(true,false);",
         "merge(1.25,2.5);",
-        "let a:any = 1; merge(a,a);",
-        "let a:int8 = 1; let b:uint8 = 2; merge(a,b);",
-        "let a:int8 = 1; let b:int16 = 2; merge(a,b);",
+        "const a:any = 1; merge(a,a);",
+        "const a:int8 = 1; const b:uint8 = 2; merge(a,b);",
+        "const a:int8 = 1; const b:int16 = 2; merge(a,b);",
     ] {
         rejects(&format!("{integer} fn main() {{ {call} }}"), "E_GENERIC_INFERENCE");
     }
     rejects(&format!("{integer} fn outer<T>(a:T,b:T) {{ merge(a,b); }}"), "E_GENERIC_INFERENCE");
     rejects(&format!("{integer} fn outer<T>(a:T,b:T)->T {{ return merge(a,b); }}"), "E_GENERIC_DECL");
-    rejects(&format!("{integer} fn main() {{ let f = merge; f(1,2); }}"), "E_GENERIC_TARGET");
+    rejects(&format!("{integer} fn main() {{ const f = merge; f(1,2); }}"), "E_GENERIC_TARGET");
     rejects(&format!("{integer} @Specialize fn outer<T>(a:T,b:T)->T {{ return merge(a,b); }}"), "E_GENERIC_DECL");
     for declaration in [
         "@Specialize fn merge<T>(a:T,b:T)->T { return a+a; }",
@@ -439,7 +439,7 @@ fn plain_generic_instances_keep_qualified_slots_and_operand_order() {
 
 #[test]
 fn plain_generic_result_does_not_convert_between_distinct_slots() {
-    let wrong = "fn first<T,U>(a:T,b:U)->T { return b; } fn main() { let x:bool = first(true,2718); }";
+    let wrong = "fn first<T,U>(a:T,b:U)->T { return b; } fn main() { const x:bool = first(true,2718); }";
     let ds = check(wrong).unwrap_err();
     let diagnostic = ds.iter().find(|d| d.code.as_deref() == Some("E_GENERIC_SLOT")).unwrap();
     assert_eq!(diagnostic.message, "cannot return type parameter U as declared result parameter T");
@@ -447,9 +447,9 @@ fn plain_generic_result_does_not_convert_between_distinct_slots() {
     assert_eq!(diagnostic.span, Some(wang_core::Span::new(occurrence, occurrence + 1)));
     let id = "fn id<T>(x:T)->T { return x; }";
     for (source, code) in [
-        (format!("{id} fn main() {{ let f = id; }}"), "E_GENERIC_TARGET"),
+        (format!("{id} fn main() {{ const f = id; }}"), "E_GENERIC_TARGET"),
         (format!("{id} fn main() {{ id([1]); }}"), "E_GENERIC_INFERENCE"),
-        (format!("{id} fn main() {{ let never:any = 7; id(never); }}"), "E_GENERIC_INFERENCE"),
+        (format!("{id} fn main() {{ const never:any = 7; id(never); }}"), "E_GENERIC_INFERENCE"),
         ("fn repeat<T>(x:T,y:T)->T { return x; } fn main() { repeat(1,true); }".to_owned(), "E_GENERIC_INFERENCE"),
         ("fn wrapped<T>(x:T,xs:[T])->T { return x; }".to_owned(), "E_GENERIC_DECL"),
         ("fn absent<T,U>(x:T)->T { return x; }".to_owned(), "E_GENERIC_DECL"),
@@ -465,7 +465,7 @@ fn integer_literals_reuse_only_the_concrete_width_of_the_same_slot() {
     let project = check(r#"
         fn pick<T,U>(other:U, a:T, b:T) -> T { return b; }
         fn main() {
-            let score:int8 = 12;
+            const score:int8 = 12;
             Io.Println(pick(7, score, -128));
             Io.Println(pick(8, 127, score));
             Io.Println(pick(9, 2, 3));
@@ -490,18 +490,18 @@ fn integer_literals_reuse_only_the_concrete_width_of_the_same_slot() {
 fn contextual_integer_literals_do_not_expand_the_existing_scalar_domains() {
     let decl = "fn sum<T>(a:T,b:T)->T { return a+b; }";
     for tail in [
-        "let q:int8=0; let wide:int32=1; sum(q,wide);",
-        "let q:int8=0; let u:uint8=1; sum(q,u);",
-        "let q:int8=0; sum(q,1.0);",
+        "const q:int8=0; const wide:int32=1; sum(q,wide);",
+        "const q:int8=0; const u:uint8=1; sum(q,u);",
+        "const q:int8=0; sum(q,1.0);",
         "sum(1,2147483648);",
     ] {
         rejects(&format!("{decl} fn main() {{ {tail} }}"), "E_GENERIC_INFERENCE");
     }
     for (tail, expected) in [
-        ("let q:int8=0; sum(q,128);", "integer literal `128` does not fit in `int8`"),
-        ("let q:int8=0; sum(-129,q);", "integer literal `-129` does not fit in `int8`"),
-        ("let q:uint8=0; sum(-1,q);", "integer literal `-1` does not fit in `uint8`"),
-        ("let q:uint8=0; sum(q,256);", "integer literal `256` does not fit in `uint8`"),
+        ("const q:int8=0; sum(q,128);", "integer literal `128` does not fit in `int8`"),
+        ("const q:int8=0; sum(-129,q);", "integer literal `-129` does not fit in `int8`"),
+        ("const q:uint8=0; sum(-1,q);", "integer literal `-1` does not fit in `uint8`"),
+        ("const q:uint8=0; sum(q,256);", "integer literal `256` does not fit in `uint8`"),
     ] {
         let ds = check(&format!("{decl} fn main() {{ {tail} }}")).unwrap_err();
         assert!(ds.iter().any(|d| d.message.contains(expected)), "{tail}: {ds:?}");
@@ -532,8 +532,8 @@ fn float_literals_anchor_only_to_their_own_concrete_float_slot() {
 fn contextual_floats_do_not_coerce_typed_values_or_integer_literals() {
     let decl = "fn same<T>(a:T,b:T)->bool { return a == b; }";
     for args in ["a,b", "b,a", "a,1", "1,a", "i,1.0", "1.0,i"] {
-        rejects(&format!("{decl} fn main() {{ let a:float32=1.0; let b:float64=1.0; \
-            let i:int32=1; same({args}); }}"), "E_GENERIC_INFERENCE");
+        rejects(&format!("{decl} fn main() {{ const a:float32=1.0; const b:float64=1.0; \
+            const i:int32=1; same({args}); }}"), "E_GENERIC_INFERENCE");
     }
 }
 
@@ -653,7 +653,7 @@ class Selector {
     }
 }
 fn main() {
-    let selector = new Selector { unused: 0 };
+    const selector = new Selector { unused: 0 };
     Io.Println(pick(31));
     Io.Println(marked(false));
     Io.Println(selector.Read(1, true));

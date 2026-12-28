@@ -1,5 +1,5 @@
 fn main() {
-    let name = "wang";
+    const name = "wang";
     var total: int = 0;
     for i in 0..5 {
         total += i;

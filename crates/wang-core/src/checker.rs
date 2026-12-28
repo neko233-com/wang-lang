@@ -8273,41 +8273,41 @@ fn packed_views_and_containers_reject_alias_write_escape_and_async_crossing() {
             "{source}: {errors:?}");
     };
     // Owner cannot be erased, generic-boxed, passed, returned, rebound or doubled.
-    reject("fn main() { let xs: PackedList<float32> = List.NewPackedFloat32(1); let y: any = xs; }",
+    reject("fn main() { const xs: PackedList<float32> = List.NewPackedFloat32(1); const y: any = xs; }",
         "E_PACKED_LIST_TYPE");
-    reject("fn main() { let xs: PackedList<float32> = List.NewPackedFloat32(1); let y: List<float32> = xs; }",
+    reject("fn main() { const xs: PackedList<float32> = List.NewPackedFloat32(1); const y: List<float32> = xs; }",
         "E_PACKED_LIST_TYPE");
-    reject("fn consume(v: any) {} fn main() { let xs: PackedList<float32> = List.NewPackedFloat32(1); consume(xs); }",
+    reject("fn consume(v: any) {} fn main() { const xs: PackedList<float32> = List.NewPackedFloat32(1); consume(xs); }",
         "E_PACKED_LIST_USE");
-    reject("fn f() -> any { let xs: PackedList<float32> = List.NewPackedFloat32(1); return xs; } fn main() {}",
+    reject("fn f() -> any { const xs: PackedList<float32> = List.NewPackedFloat32(1); return xs; } fn main() {}",
         "E_PACKED_LIST_USE");
-    reject("fn main() { let a: PackedList<float32> = List.NewPackedFloat32(1); let b: PackedList<float32> = List.NewPackedFloat32(1); let c: PackedList<float32> = List.NewPackedFloat32(1); }",
+    reject("fn main() { const a: PackedList<float32> = List.NewPackedFloat32(1); const b: PackedList<float32> = List.NewPackedFloat32(1); const c: PackedList<float32> = List.NewPackedFloat32(1); }",
         "E_PACKED_LIST_CONTEXT");
-    reject("fn main() { let xs: PackedList<float32> = List.NewPackedFloat32(1); var y = xs; }",
+    reject("fn main() { const xs: PackedList<float32> = List.NewPackedFloat32(1); var y = xs; }",
         "E_PACKED_LIST_CONTEXT");
-    reject("async fn bad() { let xs: PackedList<float32> = List.NewPackedFloat32(1); } fn main() {}",
+    reject("async fn bad() { const xs: PackedList<float32> = List.NewPackedFloat32(1); } fn main() {}",
         "E_PACKED_LIST_CONTEXT");
-    reject("fn main() { let xs: PackedList<float32> = List.NewPackedFloat32(1); let y: PackedList<int32> = xs; }",
+    reject("fn main() { const xs: PackedList<float32> = List.NewPackedFloat32(1); const y: PackedList<int32> = xs; }",
         "E_PACKED_LIST_TYPE");
     // Read-only window rejects alias writes through itself or the owner alias.
-    reject("fn main() { let xs: PackedList<float32> = List.NewPackedFloat32(1); { let r: PackedRead<float32> = xs.ReadSpan(0, 0); r.Set(0, 1.0); } }",
+    reject("fn main() { const xs: PackedList<float32> = List.NewPackedFloat32(1); { const r: PackedRead<float32> = xs.ReadSpan(0, 0); r.Set(0, 1.0); } }",
         "E_PACKED_READ_USE");
-    reject("fn main() { let xs: PackedList<float32> = List.NewPackedFloat32(1); { let r: PackedRead<float32> = xs.ReadSpan(0, 0); let y: any = r; } }",
+    reject("fn main() { const xs: PackedList<float32> = List.NewPackedFloat32(1); { const r: PackedRead<float32> = xs.ReadSpan(0, 0); const y: any = r; } }",
         "E_PACKED_READ_USE");
-    reject("fn main() { let xs: PackedList<float32> = List.NewPackedFloat32(1); let a = xs; { let r: PackedRead<float32> = xs.ReadSpan(0, 0); a.Set(0, 1.0); } }",
+    reject("fn main() { const xs: PackedList<float32> = List.NewPackedFloat32(1); const a = xs; { const r: PackedRead<float32> = xs.ReadSpan(0, 0); a.Set(0, 1.0); } }",
         "E_PACKED_READ_LOAN");
     // Exclusive write window reserves the owner; the window itself stays a place.
-    reject("fn main() { let xs: PackedList<float32> = List.NewPackedFloat32(1); { let w: PackedWrite<float32> = xs.WriteSpan(0, 0); let n = xs.Len(); } }",
+    reject("fn main() { const xs: PackedList<float32> = List.NewPackedFloat32(1); { const w: PackedWrite<float32> = xs.WriteSpan(0, 0); const n = xs.Len(); } }",
         "E_PACKED_WRITE_LOAN");
-    reject("fn main() { let xs: PackedList<float32> = List.NewPackedFloat32(1); { let w: PackedWrite<float32> = xs.WriteSpan(0, 0); let n = w.Capacity(); } }",
+    reject("fn main() { const xs: PackedList<float32> = List.NewPackedFloat32(1); { const w: PackedWrite<float32> = xs.WriteSpan(0, 0); const n = w.Capacity(); } }",
         "E_PACKED_WRITE_USE");
     // A lawful paired read/write check remains clean.
     check("fn main() {
-        let left: PackedList<float32> = List.NewPackedFloat32(1);
-        let right: PackedList<float32> = List.NewPackedFloat32(1);
-        { let r: PackedRead<float32> = left.ReadSpan(0, 0);
-          let w: PackedWrite<float32> = right.WriteSpan(0, 0);
-          let both = r.Len() + w.Len(); }
+        const left: PackedList<float32> = List.NewPackedFloat32(1);
+        const right: PackedList<float32> = List.NewPackedFloat32(1);
+        { const r: PackedRead<float32> = left.ReadSpan(0, 0);
+          const w: PackedWrite<float32> = right.WriteSpan(0, 0);
+          const both = r.Len() + w.Len(); }
     }").unwrap();
 }
 
@@ -8349,17 +8349,17 @@ fn local_derived_memview_escape_is_rejected() {
     reject("fn make() -> memview { return b\"ab\".View(); } fn main() {}");
     reject("fn make_sub() -> memview { return b\"abcd\".View().Sub(0, 2); } fn main() {}");
     // A view over a local bytes buffer is dropped with the local on return.
-    reject("fn local() -> memview { let t = b\"abc\"; return t.View(); } fn main() {}");
-    reject("fn local_sub() -> memview { let t = b\"abcd\"; return t.View().Sub(0, 2); } fn main() {}");
+    reject("fn local() -> memview { const t = b\"abc\"; return t.View(); } fn main() {}");
+    reject("fn local_sub() -> memview { const t = b\"abcd\"; return t.View().Sub(0, 2); } fn main() {}");
     // A raw view cannot be stored in a module-level global.
-    reject("let g: memview = b\"abc\".View(); fn main() {}");
+    reject("const g: memview = b\"abc\".View(); fn main() {}");
 
     // Allowed: identity return of a borrowed parameter view.
     check("fn read(v: memview) -> memview { return v; } fn main() {}").unwrap();
     // Allowed: a view over a function-owned bytes parameter.
     check("fn over_param(b: bytes) -> memview { return b.View(); } fn main() {}").unwrap();
     // Allowed: a global view over another global owner.
-    check("let owner = b\"abc\"; let g: memview = owner.View(); fn main() {}").unwrap();
+    check("const owner = b\"abc\"; const g: memview = owner.View(); fn main() {}").unwrap();
     // Allowed: an owned byte copy escapes freely.
     check("fn snapshot(b: bytes) -> bytes { return b.Slice(0, 2); } fn main() {}").unwrap();
 }

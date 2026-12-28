@@ -1,7 +1,7 @@
 // Equivalent full-Wang computation: (3+4)*2 = 14
 fn main() {
-    let a = 3;
-    let b = 4;
-    let c = 2;
+    const a = 3;
+    const b = 4;
+    const c = 2;
     Io.Println(ToString((a + b) * c));
 }

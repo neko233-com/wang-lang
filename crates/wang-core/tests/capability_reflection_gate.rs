@@ -37,7 +37,7 @@ fn denied(source: &str, allow: &[&str]) -> Vec<Diagnostic> {
 
 #[test]
 fn check_time_denies_reflect_when_policy_excludes_reflect() {
-    let source = "fn main() { let k = Reflect.Kind(\"Point\"); }";
+    let source = "fn main() { const k = Reflect.Kind(\"Point\"); }";
     let errors = denied(source, &["Io"]);
     let denied = errors
         .iter()
@@ -48,7 +48,7 @@ fn check_time_denies_reflect_when_policy_excludes_reflect() {
 
 #[test]
 fn check_time_permits_reflect_when_listed() {
-    let source = "fn main() { let k = Reflect.Kind(\"Point\"); }";
+    let source = "fn main() { const k = Reflect.Kind(\"Point\"); }";
     policy_build(source, &["Reflect"]).expect("Reflect in allow list must compile");
 }
 
@@ -57,7 +57,7 @@ fn reflect_cannot_resolve_disabled_or_unknown_names_at_runtime() {
     let source = r#"
         class Point { x: int32; }
         fn kind_of() -> string { return Reflect.Kind("Point"); }
-        fn new_named(name: string) -> string { let _ = Reflect.New(name); return "ok"; }
+        fn new_named(name: string) -> string { const _ = Reflect.New(name); return "ok"; }
         fn main() {}
     "#;
     let project: Arc<CheckedProject> =
@@ -98,7 +98,7 @@ fn reflect_cannot_resolve_disabled_or_unknown_names_at_runtime() {
 #[test]
 fn restricted_load_rejects_reflect_reference() {
     let project =
-        build_sources("main.wang", &[("main.wang".into(), "fn main() { let k = Reflect.Kind(\"Point\"); }".into())])
+        build_sources("main.wang", &[("main.wang".into(), "fn main() { const k = Reflect.Kind(\"Point\"); }".into())])
             .expect("open build");
     let mut vm = Vm::new(BufferHost::new());
     let allowed: std::collections::BTreeSet<String> =

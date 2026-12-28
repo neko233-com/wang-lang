@@ -24,29 +24,29 @@ fn vector() -> b.Pair {
 
 @Test
 fn checked_reads() {
-    let first = touch_a().score;
+    const first = touch_a().score;
     AssertEq(first, 31);
     Io.Println(first);
-    let second = touch_b().score;
+    const second = touch_b().score;
     AssertEq(second, 61);
     Io.Println(second);
-    let pair = vector();
+    const pair = vector();
     AssertEq(pair.key, -7);
     AssertEq(pair.weight, 2.5);
     Io.Println(pair.key);
     Io.Println(pair.weight);
     Io.Println(a.Tag.Ready);
     Io.Println(b.Tag.Ready);
-    let before_switch = a.Total + a.Switch();
+    const before_switch = a.Total + a.Switch();
     AssertEq(before_switch, 14);
     AssertEq(a.Total, 30);
     Io.Println(before_switch);
     Io.Println(a.Total);
-    let alias = touch_a();
+    const alias = touch_a();
     alias.score += 5;
     AssertEq(a.Shared.score, 36);
     Io.Println(a.Shared.score);
-    let a = new b.Cell { score: 91, ratio: 1.25 };
+    const a = new b.Cell { score: 91, ratio: 1.25 };
     AssertEq(a.score, 91);
     Io.Println(a.score);
     AssertEq(receiver_count, 4);

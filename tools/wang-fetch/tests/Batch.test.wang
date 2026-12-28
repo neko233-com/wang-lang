@@ -8,9 +8,9 @@ fn Input(subdir: string, mirror: string) -> batch.Repo {
 
 @Test
 fn DuplicateInputPreservesOrderAndMirrorPolicy() {
-    let list: List<batch.Repo> = [Input("", ""), Input("库/src", ""), Input("", ""),
+    const list: List<batch.Repo> = [Input("", ""), Input("库/src", ""), Input("", ""),
     Input("库/src", "https://mirror.invalid/lib"), Input("库/src", "")];
-    let plan = batch.Plan(list, 3);
+    const plan = batch.Plan(list, 3);
     Assert(plan.ok);
     AssertEq(plan.keys.Len(), 3);
     AssertEq(plan.slots.Len(), 5);
@@ -23,13 +23,13 @@ fn DuplicateInputPreservesOrderAndMirrorPolicy() {
 
 @Test
 fn FailWholePlanBeforeAnyNetwork() {
-    let list: List<batch.Repo> = List.New();
+    const list: List<batch.Repo> = List.New();
     Assert(!batch.Plan(list, 1).ok);
     list.Push(Input("", ""));
     Assert(!batch.Plan(list, 0).ok);
     Assert(!batch.Plan(list, 5).ok);
     list.Push(Input("a/../b", ""));
-    let plan = batch.Plan(list, 2);
+    const plan = batch.Plan(list, 2);
     Assert(!plan.ok);
     AssertEq(plan.keys.Len(), 0);
     AssertEq(plan.slots.Len(), 0);
@@ -46,8 +46,8 @@ fn FailWholePlanBeforeAnyNetwork() {
 
 @Test
 fn UnsafeStageRejectedWithoutDownload() {
-    let list: List<batch.Repo> = [Input("", "")];
-    let report = batch.Run(list, "../outside", 1);
+    const list: List<batch.Repo> = [Input("", "")];
+    const report = batch.Run(list, "../outside", 1);
     Assert(!report.ok);
     AssertEq(report.error, "invalid stage");
     Assert(!batch.Run(list, "", 1).ok);

@@ -24,13 +24,13 @@ fn Next(value: int32) -> int32 {
 
 @Test
 fn bare_calls_do_not_read_same_named_scalar_bindings() {
-    let Next = 17;
-    let ParseI32 = 18;
-    let xs: List<int32> = [2, 3];
-    let digits: List<string> = ["42"];
-    let advanced = xs.Map(x => Next(x));
-    let repeated = xs.Map(Next => Next(Next));
-    let parsed = digits.Map(s => ParseI32(s));
+    const Next = 17;
+    const ParseI32 = 18;
+    const xs: List<int32> = [2, 3];
+    const digits: List<string> = ["42"];
+    const advanced = xs.Map(x => Next(x));
+    const repeated = xs.Map(Next => Next(Next));
+    const parsed = digits.Map(s => ParseI32(s));
     AssertEq(advanced[0], Next(2));
     AssertEq(repeated[1], 4);
     AssertEq(parsed[0], 42);
@@ -40,59 +40,59 @@ fn bare_calls_do_not_read_same_named_scalar_bindings() {
 
 @Test
 fn project_players() {
-    let players: List<Player> = [new Player { hp: 10, armor: 3 }, new Player { hp: 5, armor: 2 }];
-    let same = players.Map(p => p);
+    const players: List<Player> = [new Player { hp: 10, armor: 3 }, new Player { hp: 5, armor: 2 }];
+    const same = players.Map(p => p);
     AssertEq(same[1].hp, 5);
-    let health = players.Map(p => p.hp);
+    const health = players.Map(p => p.hp);
     AssertEq(health[0], 10);
     AssertEq(health[1], 5);
-    let scores = players.Map(p => p.Score(1));
+    const scores = players.Map(p => p.Score(1));
     AssertEq(scores[0], 14);
     AssertEq(scores[1], 8);
     projectionCalls = 0;
-    let doubled = players.Map(p => DoubleScore(p.Score(1)) + p.armor);
+    const doubled = players.Map(p => DoubleScore(p.Score(1)) + p.armor);
     AssertEq(doubled[0], 31);
     AssertEq(doubled[1], 18);
     AssertEq(projectionCalls, 2);
-    let empty: List<int32> = [];
+    const empty: List<int32> = [];
     AssertEq(empty.Map(p => DoubleScore(p)).Len(), 0);
     AssertEq(projectionCalls, 2);
 }
 
 @Test
 fn project_messages() {
-    let words: List<string> = ["  ok  ", "hello ", " "];
-    let widths = words.Map(w => w.Trim().Len());
+    const words: List<string> = ["  ok  ", "hello ", " "];
+    const widths = words.Map(w => w.Trim().Len());
     AssertEq(widths[0], 2);
     AssertEq(widths[1], 5);
     AssertEq(widths[2], 0);
-    let values: [float64] = [-1.0, 2.5, 9.0];
-    let bounded = values.Map(x => Math.Min(4.0, Math.Max(x, 0.0)));
+    const values: [float64] = [-1.0, 2.5, 9.0];
+    const bounded = values.Map(x => Math.Min(4.0, Math.Max(x, 0.0)));
     AssertEq(bounded[0], 0.0);
     AssertEq(bounded[1], 2.5);
     AssertEq(bounded[2], 4.0);
-    let digits: List<string> = ["7", "42"];
-    let numbers = digits.Map(d => ParseI32(d));
+    const digits: List<string> = ["7", "42"];
+    const numbers = digits.Map(d => ParseI32(d));
     AssertEq(numbers[1], 42);
-    let roundtrip = numbers.Map(n => ToString(n));
+    const roundtrip = numbers.Map(n => ToString(n));
     AssertEq(roundtrip[0], "7");
-    let msg: Option<string> = Option.Some("  ready  ");
-    let normalized = Option.Map(msg, s => s.Trim().ToUpper());
+    const msg: Option<string> = Option.Some("  ready  ");
+    const normalized = Option.Map(msg, s => s.Trim().ToUpper());
     AssertEq(Option.UnwrapOr(normalized, ""), "READY");
 }
 
 @Test
 fn project_outcomes() {
     projectionCalls = 0;
-    let absent: Option<int32> = Option.None();
+    const absent: Option<int32> = Option.None();
     Assert(Option.IsNone(Option.Map(absent, n => DoubleScore(n))));
-    let failed: Result<int32, int32> = Result.Error(9);
+    const failed: Result<int32, int32> = Result.Error(9);
     AssertEq(Result.ErrorOr(Result.AndThen(failed, n => Reward(n)), 0), 9);
     AssertEq(projectionCalls, 0);
-    let score: Option<int32> = Option.Some(7);
-    let next = Option.AndThen(score, n => Option.Some(DoubleScore(n)));
+    const score: Option<int32> = Option.Some(7);
+    const next = Option.AndThen(score, n => Option.Some(DoubleScore(n)));
     AssertEq(Option.UnwrapOr(next, 0), 14);
-    let ok: Result<int32, int32> = Result.Ok(4);
+    const ok: Result<int32, int32> = Result.Ok(4);
     AssertEq(Result.UnwrapOr(Result.Map(ok, n => DoubleScore(n)), 0), 8);
     AssertEq(Result.ErrorOr(Result.MapErr(failed, n => DoubleScore(n)), 0), 18);
     AssertEq(Result.UnwrapOr(Result.AndThen(ok, n => Reward(n)), 0), 8);

@@ -402,7 +402,7 @@ Report 'planned' ("N1 --gc=off switch: rejected, exit={0}, err='{1}' (gc-free-mo
 $arenaStmtText = @'
 fn main() {
     arena frame {
-        let v = 1;
+        const v = 1;
     }
     io.println("ok");
 }

@@ -85,7 +85,7 @@ fn lsp_serves_single_document_editor_features() {
     );
     lsp.send(&json!({"jsonrpc": "2.0", "method": "initialized", "params": {}}));
 
-    let source = "fn double(x: int32) -> int32 {\n    return x * 2;\n}\nfn main() {\n    let value: int32 = double(21);\n    Io.Println(value);\n}\n";
+    let source = "fn double(x: int32) -> int32 {\n    return x * 2;\n}\nfn main() {\n    const value: int32 = double(21);\n    Io.Println(value);\n}\n";
     lsp.send(&json!({
         "jsonrpc": "2.0",
         "method": "textDocument/didOpen",
@@ -170,7 +170,7 @@ fn lsp_serves_single_document_editor_features() {
         .collect();
     assert!(names.contains(&"double") && names.contains(&"main") && names.contains(&"value"));
 
-    let messy = "fn main() {   \n    let x:int32=1;\n    Io.Println(x);\n}\n";
+    let messy = "fn main() {   \n    const x:int32=1;\n    Io.Println(x);\n}\n";
     lsp.send(&json!({
         "jsonrpc": "2.0",
         "method": "textDocument/didChange",
@@ -192,7 +192,7 @@ fn lsp_serves_single_document_editor_features() {
     assert!(!formatted.contains("   \n"), "{formatted}");
     assert_ne!(formatted, messy);
 
-    let emoji = "fn main() {\n    let s = \"\u{1f600}\";\n    let value = 7;\n    Io.Println(value);\n}\n";
+    let emoji = "fn main() {\n    const s = \"\u{1f600}\";\n    const value = 7;\n    Io.Println(value);\n}\n";
     lsp.send(&json!({
         "jsonrpc": "2.0",
         "method": "textDocument/didChange",
@@ -218,7 +218,7 @@ fn lsp_serves_single_document_editor_features() {
         .unwrap()
         .contains("value"));
 
-    let invalid = "fn main() {\n    let x: = 1;\n}\n";
+    let invalid = "fn main() {\n    const x: = 1;\n}\n";
     lsp.send(&json!({
         "jsonrpc": "2.0",
         "method": "textDocument/didChange",

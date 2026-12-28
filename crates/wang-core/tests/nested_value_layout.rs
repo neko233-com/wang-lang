@@ -120,7 +120,7 @@ fn layout_and_unsupported_contexts_fail_during_check() {
         ("fn collect(v: List<Point>) {} fn main() {}", "generic type argument"),
         ("fn collect(v: [Point]) {} fn main() {}", "arrays cannot contain"),
         ("extern \"tests.dll\" { fn send(v: Point); } fn main() {}", "extern"),
-        ("async fn run() { let p = new Point { xy: new Pair { x: 0.0, y: 0.0 }, z: 0.0 }; } fn main() {}", "async bodies"),
+        ("async fn run() { const p = new Point { xy: new Pair { x: 0.0, y: 0.0 }, z: 0.0 }; } fn main() {}", "async bodies"),
         ("fn write(v: Point) { v.xy.x = 2.0; } fn main() {}", "readonly"),
     ];
     for (body, needle) in cases {

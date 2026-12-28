@@ -1308,7 +1308,7 @@ mod tests {
     fn builds_valid_lib2_with_scalar_functions_and_aot_only_rest() {
         let source = "pub fn fib(n: int) -> int { if (n < 2) { return n; } return fib(n - 1) + fib(n - 2); }\n\
 pub fn add(a: int, b: int) -> int { return a + b; }\n\
-fn main() { let _x = add(1, 2); }";
+fn main() { const _x = add(1, 2); }";
         let project = build_sources("main.wang", &[("main.wang".into(), source.into())]).unwrap();
         let (lib, bytes, report) = build_lib2_project(project, "demo").unwrap();
 
@@ -1370,7 +1370,7 @@ fn main() { let _x = add(1, 2); }";
     fn caller_of_unlowered_function_is_not_lowered() {
         // `sum` 调用的 `helper` 使用了未 lowering 的 Ptr 命名空间（保持 AOT-only），
         // sum 必须保持 AOT-only，而不是生成一个悬空调用。
-        let source = "fn helper() { let _ = Ptr.Alloc(8); }\n\
+        let source = "fn helper() { const _ = Ptr.Alloc(8); }\n\
 pub fn sum(n: int) -> int { helper(); return n; }\nfn main() {}";
         let project = build_sources("main.wang", &[("main.wang".into(), source.into())]).unwrap();
         let (_lib, _bytes, report) = build_lib2_project(project, "demo").unwrap();
@@ -1405,13 +1405,13 @@ class Rect implements Shape {\n\
     }\n\
 }\n\
 pub fn counter_run() -> int {\n\
-    let c = new Counter { n: 5 };\n\
+    const c = new Counter { n: 5 };\n\
     c.inc(3);\n\
     return c.inc(2) + c.n;\n\
 }\n\
 pub fn poly_run() -> int {\n\
-    let s: Shape = new Square { side: 4 };\n\
-    let r: Shape = new Rect { w: 3, h: 5 };\n\
+    const s: Shape = new Square { side: 4 };\n\
+    const r: Shape = new Rect { w: 3, h: 5 };\n\
     return s.area() + r.area();\n\
 }\n\
 fn main() {}";
@@ -1520,40 +1520,40 @@ pub fn cut(s: string) -> string { return s.Substr(1, 2); }\nfn main() {}";
     #[test]
     fn lowers_collections_and_bytes_to_wbc_and_runs() {
         let source = "pub fn list_sum() -> int {\
-    let xs: List<int> = [1, 2, 3];\
+    const xs: List<int> = [1, 2, 3];\
     xs.Push(4);\
     return xs.Get(0) + xs.Get(1) + xs.Get(2) + xs.Get(3) + xs.Len();\
 }\
 pub fn list_join() -> string {\
-    let xs: List<string> = [\"a\", \"b\"];\
+    const xs: List<string> = [\"a\", \"b\"];\
     xs.Add(\"c\");\
     return xs.Join(\"-\");\
 }\
 pub fn list_has() -> bool {\
-    let xs: List<int> = [7, 9];\
+    const xs: List<int> = [7, 9];\
     return xs.Contains(9);\
 }\
 pub fn bytes_roundtrip() -> string {\
-    let b = b\"abc\";\
+    const b = b\"abc\";\
     return b.AsString();\
 }\
 pub fn bytes_slice_len() -> int {\
-    let b = b\"abcdef\";\
-    let c = b.Slice(1, 4);\
+    const b = b\"abcdef\";\
+    const c = b.Slice(1, 4);\
     return c.Len() + b.Get(0) + c[1];\
 }\
 pub fn map_set_get() -> string {\
-    let m: Map<string, string> = Map.New();\
+    const m: Map<string, string> = Map.New();\
     m.Set(\"k\", \"v\");\
     m.Set(\"k2\", \"w\");\
-    let has = m.Has(\"k\");\
-    let out = m.GetOr(\"none\", \"fb\");\
+    const has = m.Has(\"k\");\
+    const out = m.GetOr(\"none\", \"fb\");\
     return out;\
 }\
 pub fn set_roundtrip() -> bool {\
-    let s: Set<string> = Set.New();\
+    const s: Set<string> = Set.New();\
     s.Add(\"a\");\
-    let again = s.Add(\"a\");\
+    const again = s.Add(\"a\");\
     return s.Has(\"a\");\
 }\
 fn main() {}";
@@ -1704,22 +1704,22 @@ fn main() {}\n";
     #[test]
     fn lowers_scalar_map_and_set_methods() {
         let source = "pub fn map_ops() -> int {\n\
-    let m: Map<int32, int32> = Map.New();\n\
+    const m: Map<int32, int32> = Map.New();\n\
     m.Set(1, 10);\n\
     m.Set(2, 20);\n\
     if (!m.Has(2)) { return 0; }\n\
-    let a = m.Get(1);\n\
-    let b = m.GetOr(3, 30);\n\
-    let r = m.Remove(2);\n\
+    const a = m.Get(1);\n\
+    const b = m.GetOr(3, 30);\n\
+    const r = m.Remove(2);\n\
     return a + b + r + m.Len();\n\
 }\n\
 pub fn set_ops() -> int {\n\
-    let s: Set<int32> = Set.New();\n\
+    const s: Set<int32> = Set.New();\n\
     s.Add(4);\n\
     s.Add(5);\n\
     s.Add(4);\n\
     if (!s.Has(5)) { return 0; }\n\
-    let removed = s.Remove(4);\n\
+    const removed = s.Remove(4);\n\
     if (removed) { return s.Len() * 10 + 1; }\n\
     return s.Len() * 10;\n\
 }\n\
@@ -1750,20 +1750,20 @@ fn suffix(n: int) -> string {
     return ToString(n);
 }
 pub fn linq_ops() -> int {
-    let xs: List<int> = List.New();
+    const xs: List<int> = List.New();
     xs.Push(1);
     xs.Push(2);
     xs.Push(3);
     xs.Push(4);
-    let evens = xs.Where(is_even);
-    let squares = evens.Map(square);
-    let any = xs.Any(is_even);
-    let all = xs.All(is_even);
-    let count = xs.Count(is_even);
-    let first = xs.First(is_even);
-    let labels = xs.Map(suffix);
-    let label0 = labels.First();
-    let label_count = labels.Count();
+    const evens = xs.Where(is_even);
+    const squares = evens.Map(square);
+    const any = xs.Any(is_even);
+    const all = xs.All(is_even);
+    const count = xs.Count(is_even);
+    const first = xs.First(is_even);
+    const labels = xs.Map(suffix);
+    const label0 = labels.First();
+    const label_count = labels.Count();
     if (!any || all || count != 2 || first != 2) { return -1; }
     if (!label0.Contains("1") || label_count != 4) { return -2; }
     if (squares.Count() != 2 || evens.Count() != 2 || squares.First() != 4) { return -3; }
@@ -1790,19 +1790,19 @@ fn main() {}
     #[test]
     fn lowers_json_and_yaml_builtins() {
         let source = r##"pub fn json_ops() -> int {
-    let j = Json.Parse(r#"{"a":[4,5],"name":"neko"}"#);
-    let name = j.Get("name").AsString();
-    let first = j.Get("a[0]").AsI64();
-    let obj = Json.Object();
+    const j = Json.Parse(r#"{"a":[4,5],"name":"neko"}"#);
+    const name = j.Get("name").AsString();
+    const first = j.Get("a[0]").AsI64();
+    const obj = Json.Object();
     obj.Put("n", Json.FromString(name));
     obj.Put("v", Json.FromI64(first));
-    let text = obj.Stringify();
+    const text = obj.Stringify();
     if (!obj.Has("v")) { return 0; }
     if (!text.Contains("neko")) { return 0; }
     return obj.Get("v").AsI64() + obj.Len();
 }
 pub fn yaml_ops() -> string {
-    let j = Yaml.Parse("name: neko\ncount: 7\n");
+    const j = Yaml.Parse("name: neko\ncount: 7\n");
     return j.Get("name").AsString();
 }
 fn main() {}
@@ -1827,10 +1827,10 @@ fn main() {}
 
     #[test]
     fn lowers_globals_and_runs_with_init_order() {
-        let source = "let base: int = 10;\n\
+        let source = "const base: int = 10;\n\
 var visits: int = 0;\n\
 var unset: int;\n\
-let tag: string = \"go\";\n\
+const tag: string = \"go\";\n\
 pub fn bump(n: int) -> int { visits += n; return visits + base; }\n\
 pub fn unset_value() -> int { return unset; }\n\
 pub fn tag_text() -> string { return tag; }\n\
@@ -1902,8 +1902,8 @@ fn main() {}\n";
 
     #[test]
     fn narrow_and_float32_globals_lower_with_dependents() {
-        let source = "let ratio: float32 = 1.0;\n\
-let small: int8 = -7;\n\
+        let source = "const ratio: float32 = 1.0;\n\
+const small: int8 = -7;\n\
 pub fn read_it() -> float32 { return ratio; }\n\
 pub fn read_small() -> int8 { return small; }\n\
 pub fn pure(a: int) -> int { return a + 1; }\n\
@@ -1933,47 +1933,47 @@ fn try_parse(v: int32) -> Result<int32, int32> {\n\
     return Result.Ok(v * 2);\n\
 }\n\
 fn relay(v: int32) -> Result<int32, int32> {\n\
-    let x = Result.Try(try_parse(v));\n\
+    const x = Result.Try(try_parse(v));\n\
     return Result.Ok(x + 1);\n\
 }\n\
 pub fn option_pass() -> int {\n\
-    let a: Option<int32> = Option.Some(7);\n\
-    let b: Option<int32> = Option.None();\n\
-    let c = match (a) { Option.Some(x) => x, Option.None() => 0 };\n\
-    let d = match (b) { Option.Some(x) => x, Option.None() => 3 };\n\
+    const a: Option<int32> = Option.Some(7);\n\
+    const b: Option<int32> = Option.None();\n\
+    const c = match (a) { Option.Some(x) => x, Option.None() => 0 };\n\
+    const d = match (b) { Option.Some(x) => x, Option.None() => 3 };\n\
     return c * 10 + d;\n\
 }\n\
 pub fn split_option() -> int {\n\
-    let a: Option<int64> = Option.Some(10000000000);\n\
-    let b: Option<int64> = Option.None();\n\
-    let x = match (a) { Option.Some(v) => v, Option.None() => 0 };\n\
-    let y = match (b) { Option.Some(v) => v, Option.None() => 5 };\n\
+    const a: Option<int64> = Option.Some(10000000000);\n\
+    const b: Option<int64> = Option.None();\n\
+    const x = match (a) { Option.Some(v) => v, Option.None() => 0 };\n\
+    const y = match (b) { Option.Some(v) => v, Option.None() => 5 };\n\
     return (x as int) + y;\n\
 }\n\
 pub fn result_ops() -> int {\n\
-    let a: Result<int32, int32> = Result.Ok(20);\n\
-    let b: Result<int32, int32> = Result.Error(-3);\n\
-    let c = Result.Map(a, inc);\n\
-    let d = Result.AndThen(c, half);\n\
-    let e = Result.AndThen(Result.Error(7), half);\n\
-    let f = Result.OrElse(e, recover);\n\
-    let g = Result.MapErr(b, inc);\n\
-    let x = Result.UnwrapOr(d, 0);\n\
-    let y = Result.ErrorOr(g, 0);\n\
-    let z = Result.UnwrapOr(f, 0);\n\
+    const a: Result<int32, int32> = Result.Ok(20);\n\
+    const b: Result<int32, int32> = Result.Error(-3);\n\
+    const c = Result.Map(a, inc);\n\
+    const d = Result.AndThen(c, half);\n\
+    const e = Result.AndThen(Result.Error(7), half);\n\
+    const f = Result.OrElse(e, recover);\n\
+    const g = Result.MapErr(b, inc);\n\
+    const x = Result.UnwrapOr(d, 0);\n\
+    const y = Result.ErrorOr(g, 0);\n\
+    const z = Result.UnwrapOr(f, 0);\n\
     return x * 1000 + (y + 10) * 10 + (z - 107);\n\
 }\n\
 pub fn try_ops() -> int {\n\
-    let ok = Result.UnwrapOr(relay(5), -99);\n\
-    let bad = Result.ErrorOr(relay(-1), -99);\n\
+    const ok = Result.UnwrapOr(relay(5), -99);\n\
+    const bad = Result.ErrorOr(relay(-1), -99);\n\
     return ok * 100 + (bad + 99);\n\
 }\n\
 pub fn eq_ops() -> int {\n\
-    let a: Result<int32, int32> = Result.Ok(1);\n\
-    let b: Result<int32, int32> = Result.Ok(1);\n\
-    let c: Result<int32, int32> = Result.Error(1);\n\
-    let x: Option<bool> = Option.Some(false);\n\
-    let y: Option<bool> = Option.Some(false);\n\
+    const a: Result<int32, int32> = Result.Ok(1);\n\
+    const b: Result<int32, int32> = Result.Ok(1);\n\
+    const c: Result<int32, int32> = Result.Error(1);\n\
+    const x: Option<bool> = Option.Some(false);\n\
+    const y: Option<bool> = Option.Some(false);\n\
     var score: int = 0;\n\
     if (a == b) { score += 1; }\n\
     if (a != c) { score += 2; }\n\
@@ -2025,9 +2025,9 @@ fn read_text(r: Result<string, int32>) -> int32 {\n\
     };\n\
 }\n\
 pub fn owned_result() -> int {\n\
-    let a = ok_text();\n\
-    let b = err_text();\n\
-    let same: bool = ok_text() == ok_text();\n\
+    const a = ok_text();\n\
+    const b = err_text();\n\
+    const same: bool = ok_text() == ok_text();\n\
     var extra: int = 0;\n\
     if (same) { extra = 1; }\n\
     return read_text(a) * 10 + read_text(b) * 100 + extra;\n\
@@ -2073,18 +2073,18 @@ fn bools(xs: [bool]) -> int {\n\
     };\n\
 }\n\
 pub fn run() -> int {\n\
-    let a: List<int> = [];\n\
-    let b: List<int> = [1];\n\
+    const a: List<int> = [];\n\
+    const b: List<int> = [1];\n\
     b.Push(9);\n\
-    let c: List<int> = [2, 9];\n\
-    let d: List<int> = [1, 2];\n\
-    let e: List<int> = [2, 3, 9];\n\
-    let f: List<int> = [2, 3];\n\
-    let nested: [[int]] = [[1, 2], [3, 4]];\n\
-    let n = match (nested) { [[1, ..], [.., 4]] => 10, _ => 0 };\n\
-    let empty: [bool] = [];\n\
-    let yes: [bool] = [true, false];\n\
-    let no: [bool] = [false];\n\
+    const c: List<int> = [2, 9];\n\
+    const d: List<int> = [1, 2];\n\
+    const e: List<int> = [2, 3, 9];\n\
+    const f: List<int> = [2, 3];\n\
+    const nested: [[int]] = [[1, 2], [3, 4]];\n\
+    const n = match (nested) { [[1, ..], [.., 4]] => 10, _ => 0 };\n\
+    const empty: [bool] = [];\n\
+    const yes: [bool] = [true, false];\n\
+    const no: [bool] = [false];\n\
     return classify(a) + classify(b) * 10 + classify(c) * 100\n\
         + classify(d) * 1000 + classify(e) * 10000 + classify(f) * 100000\n\
         + n + bools(empty) * 1000000 + bools(yes) * 10000000 + bools(no) * 100000000;\n\
@@ -2117,11 +2117,11 @@ fn main() {}\n";
     fn lowers_string_equality_and_string_sequence_patterns() {
         let source = "pub fn classify(s: string) -> int {\n\
     var score: int = 0;\n\
-    let a = match (s) { \"yes\" => 1, _ => 0 };\n\
+    const a = match (s) { \"yes\" => 1, _ => 0 };\n\
     if (s == \"yes\") { score += 2; }\n\
     if (s != \"no\") { score += 4; }\n\
-    let xs: List<string> = [s, \"tail\"];\n\
-    let b = match (xs) { [\"yes\", ..] => 8, _ => 0 };\n\
+    const xs: List<string> = [s, \"tail\"];\n\
+    const b = match (xs) { [\"yes\", ..] => 8, _ => 0 };\n\
     return a + score + b;\n\
 }\n\
 fn main() {}\n";
@@ -2155,21 +2155,21 @@ fn main() {}\n";
     #[test]
     fn lowers_narrow_signed_and_unsigned_integer_operations_and_casts() {
         let source = "pub fn narrow() -> int {\n\
-    let a: int8 = -128;\n\
-    let b: int8 = -1;\n\
-    let c: int8 = a - 1;\n\
-    let d: uint8 = 255;\n\
-    let e: uint8 = d + 2;\n\
-    let f: uint16 = 65535;\n\
-    let g: uint16 = f + 2;\n\
-    let h: int16 = -32768;\n\
-    let i: int16 = h - 1;\n\
-    let q: int8 = a / b;\n\
-    let u: uint8 = d / 2;\n\
-    let j: int32 = c as int32;\n\
-    let k: uint32 = d as uint32;\n\
-    let l: int64 = c as int64;\n\
-    let m: uint64 = d as uint64;\n\
+    const a: int8 = -128;\n\
+    const b: int8 = -1;\n\
+    const c: int8 = a - 1;\n\
+    const d: uint8 = 255;\n\
+    const e: uint8 = d + 2;\n\
+    const f: uint16 = 65535;\n\
+    const g: uint16 = f + 2;\n\
+    const h: int16 = -32768;\n\
+    const i: int16 = h - 1;\n\
+    const q: int8 = a / b;\n\
+    const u: uint8 = d / 2;\n\
+    const j: int32 = c as int32;\n\
+    const k: uint32 = d as uint32;\n\
+    const l: int64 = c as int64;\n\
+    const m: uint64 = d as uint64;\n\
     var score: int = 0;\n\
     if (c < b) { score += 1; }\n\
     if (d > 1) { score += 2; }\n\
@@ -2206,20 +2206,20 @@ fn main() {}\n";
     #[test]
     fn lowers_narrow_result_payloads_and_try_propagation() {
         let source = "fn digit(code: uint8, zero: uint8) -> Result<int8, uint16> {\n\
-    let difference = (code as int32) - (zero as int32);\n\
+    const difference = (code as int32) - (zero as int32);\n\
     if (difference < 0 || difference > 9) { return Result.Error(65535); }\n\
     return Result.Ok(difference as int8);\n\
 }\n\
 fn pair(a: uint8, b: uint8) -> Result<uint32, uint16> {\n\
-    let first = Result.Try(digit(a, 48));\n\
-    let second: int8 = Result.Try(digit(b, 48));\n\
+    const first = Result.Try(digit(a, 48));\n\
+    const second: int8 = Result.Try(digit(b, 48));\n\
     return Result.Ok((first as uint32) * 10 + (second as uint32));\n\
 }\n\
 pub fn run() -> int {\n\
-    let a = Result.UnwrapOr(pair(48, 48), 0);\n\
-    let b = Result.UnwrapOr(pair(55, 57), 0);\n\
-    let c = Result.ErrorOr(pair(48, 123), 0);\n\
-    let d = Result.UnwrapOr(pair(1, 48), 0);\n\
+    const a = Result.UnwrapOr(pair(48, 48), 0);\n\
+    const b = Result.UnwrapOr(pair(55, 57), 0);\n\
+    const c = Result.ErrorOr(pair(48, 123), 0);\n\
+    const d = Result.UnwrapOr(pair(1, 48), 0);\n\
     return (a as int) * 1000000 + (b as int) * 1000 + (c as int) + (d as int);\n\
 }\n\
 fn main() {}\n";
@@ -2245,20 +2245,20 @@ fn main() {}\n";
     #[test]
     fn lowers_fixed_width_integer_shifts_across_signed_unsigned_and_narrow_widths() {
         let source = "pub fn shifts() -> int {\n\
-    let one8: int8 = 1;\n\
-    let a: int64 = Math.ShiftLeft(one8, 7);\n\
-    let b: int64 = Math.ShiftLeft(one8 as int64, 7);\n\
-    let neg8: int8 = -3;\n\
-    let c: int8 = Math.ShiftRight(neg8, 1);\n\
-    let oneu: uint8 = 1;\n\
-    let d: uint8 = Math.ShiftLeft(oneu, 7);\n\
-    let e: uint8 = Math.ShiftRight(d, 7);\n\
-    let one32: uint32 = 1;\n\
-    let f: uint32 = Math.ShiftLeft(one32, 31);\n\
-    let g: uint32 = Math.ShiftRight(f, 31);\n\
-    let all: uint64 = 18446744073709551615;\n\
-    let h: uint64 = Math.ShiftRight(all, 63);\n\
-    let high: uint32 = 2147483648;\n\
+    const one8: int8 = 1;\n\
+    const a: int64 = Math.ShiftLeft(one8, 7);\n\
+    const b: int64 = Math.ShiftLeft(one8 as int64, 7);\n\
+    const neg8: int8 = -3;\n\
+    const c: int8 = Math.ShiftRight(neg8, 1);\n\
+    const oneu: uint8 = 1;\n\
+    const d: uint8 = Math.ShiftLeft(oneu, 7);\n\
+    const e: uint8 = Math.ShiftRight(d, 7);\n\
+    const one32: uint32 = 1;\n\
+    const f: uint32 = Math.ShiftLeft(one32, 31);\n\
+    const g: uint32 = Math.ShiftRight(f, 31);\n\
+    const all: uint64 = 18446744073709551615;\n\
+    const h: uint64 = Math.ShiftRight(all, 63);\n\
+    const high: uint32 = 2147483648;\n\
     var score: int = 0;\n\
     if (a == -128) { score += 1; }\n\
     if (b == 128) { score += 2; }\n\
@@ -2294,7 +2294,7 @@ fn main() {}\n";
 @Extension(\"Plus\")\n\
 pub fn box_plus(b: Box, d: int32) -> int32 { return b.n + d; }\n\
 pub fn run() -> int {\n\
-    let b = new Box { n: 40 };\n\
+    const b = new Box { n: 40 };\n\
     return b.Plus(2);\n\
 }\n\
 fn main() {}\n";
@@ -2321,9 +2321,9 @@ fn main() {}\n";
     fn lowers_reflect_type_of_for_sequences_objects_and_strings() {
         let source = "class Order { id: int32; }\n\
 pub fn run() -> bool {\n\
-    let arr: [int] = [1, 2];\n\
-    let list: List<int> = [1, 2];\n\
-    let order = new Order { id: 7 };\n\
+    const arr: [int] = [1, 2];\n\
+    const list: List<int> = [1, 2];\n\
+    const order = new Order { id: 7 };\n\
     return Reflect.TypeOf(arr) == \"array\"\n\
         && Reflect.TypeOf(list) == \"list\"\n\
         && Reflect.TypeOf(order) == \"Order\"\n\
@@ -2350,15 +2350,15 @@ fn main() {}\n";
     #[test]
     fn lowers_scalar_math_builtins() {
         let source = "pub fn math_ops() -> bool {\n\
-    let a = Math.Abs(-3.5);\n\
-    let b = Math.Sqrt(9.0);\n\
-    let c = Math.Round(2.5);\n\
-    let d = Math.Pow(2.0, 3.0);\n\
-    let e = Math.Floor(2.9);\n\
-    let f = Math.Ceil(2.1);\n\
-    let g = Math.Iabs(-7);\n\
-    let h = Math.Imax(2, 9);\n\
-    let i = Math.Imin(2, 9);\n\
+    const a = Math.Abs(-3.5);\n\
+    const b = Math.Sqrt(9.0);\n\
+    const c = Math.Round(2.5);\n\
+    const d = Math.Pow(2.0, 3.0);\n\
+    const e = Math.Floor(2.9);\n\
+    const f = Math.Ceil(2.1);\n\
+    const g = Math.Iabs(-7);\n\
+    const h = Math.Imax(2, 9);\n\
+    const i = Math.Imin(2, 9);\n\
     return a == 3.5 && b == 3.0 && c == 2.0 && d == 8.0\n\
         && e == 2.0 && f == 3.0 && g == 7 && h == 9 && i == 2\n\
         && Math.Pi() > 3.14;\n\
@@ -2387,18 +2387,18 @@ fn main() {}\n";
 struct Packet { inner: Inner; lane: [uint32; 2]; }\n\
 struct Tagged { tag: uint32; id: int32; }\n\
 pub fn run() -> int {\n\
-    let p = new Packet {\n\
+    const p = new Packet {\n\
         lane: [7, 4294967295],\n\
         inner: new Inner { value: -9223372036854775807 - 1 },\n\
     };\n\
-    let tagged = new Tagged { id: -7, tag: 2147483648 };\n\
+    const tagged = new Tagged { id: -7, tag: 2147483648 };\n\
     var copy = p;\n\
     copy = new Packet { inner: new Inner { value: 42 }, lane: [3, 4] };\n\
-    let full: uint32 = 4294967295;\n\
-    let high: uint32 = 2147483648;\n\
-    let min: int64 = -9223372036854775807 - 1;\n\
-    let idx: int32 = 1;\n\
-    let dynamic = p.lane[idx];\n\
+    const full: uint32 = 4294967295;\n\
+    const high: uint32 = 2147483648;\n\
+    const min: int64 = -9223372036854775807 - 1;\n\
+    const idx: int32 = 1;\n\
+    const dynamic = p.lane[idx];\n\
     var score: int = 0;\n\
     if (tagged.id == -7) { score += 1; }\n\
     if (p.inner.value == min) { score += 2; }\n\
@@ -2434,10 +2434,10 @@ fn pack(x: float32) -> Sample {\n\
     return new Sample { id: 0, x: x, count: 1, scale: 3.0 };\n\
 }\n\
 pub fn run() -> int {\n\
-    let p = pack(2.0);\n\
-    let big = pack(16777216.0);\n\
-    let one = pack(1.0);\n\
-    let result = pack((big.x + one.x) - big.x);\n\
+    const p = pack(2.0);\n\
+    const big = pack(16777216.0);\n\
+    const one = pack(1.0);\n\
+    const result = pack((big.x + one.x) - big.x);\n\
     var score: int = 0;\n\
     if (p.x == 2.0) { score += 1; }\n\
     if (p.scale == 3.0) { score += 2; }\n\
@@ -2466,8 +2466,8 @@ fn main() {}\n";
     #[test]
     fn lowers_fma32_through_the_shared_exact_recipe() {
         let source = "pub fn fma() -> int {\n\
-    let a = Math.Fma32(1.0, 1.5, 0.5);\n\
-    let b = Math.Fma32(1.0, 0.5, 0.25);\n\
+    const a = Math.Fma32(1.0, 1.5, 0.5);\n\
+    const b = Math.Fma32(1.0, 0.5, 0.25);\n\
     var score: int = 0;\n\
     if (a == 2.0) { score += 1; }\n\
     if (b == 0.75) { score += 2; }\n\
@@ -2513,19 +2513,19 @@ fn main() {}\n";
 
     #[test]
     fn lowers_dynamic_reflection_queries_through_string_dispatch() {
-        let source = "@entity(\"total\", \"units\")\nclass Report {\n    @column(\"code\")\n    count: int32;\n}\n\
+        let source = "@Entity(\"total\", \"units\")\nclass Report {\n    @Column(\"code\")\n    count: int32;\n}\n\
 fn mark(text: string) -> string { return text; }\n\
 pub fn reflect_dynamic() -> int {\n\
     var score: int = 0;\n\
-    let target = mark(\"type:Report\");\n\
+    const target = mark(\"type:Report\");\n\
     if (Reflect.Kind(target) == \"type\") { score += 1; }\n\
-    if (Reflect.Get(target, mark(\"entity\"), mark(\"0\")) == \"total\") { score += 2; }\n\
-    if (Reflect.Has(target, mark(\"entity\"))) { score += 4; }\n\
-    let fields = Reflect.Fields(mark(\"Report\"));\n\
+    if (Reflect.Get(target, mark(\"Entity\"), mark(\"0\")) == \"total\") { score += 2; }\n\
+    if (Reflect.Has(target, mark(\"Entity\"))) { score += 4; }\n\
+    const fields = Reflect.Fields(mark(\"Report\"));\n\
     if (fields[0] == \"count\") { score += 8; }\n\
     if (Reflect.FieldType(target, mark(\"count\")) == \"int32\") { score += 16; }\n\
-    if (Reflect.Annotations(target)[0] == \"entity\") { score += 32; }\n\
-    if (Reflect.FieldAnnotations(target, mark(\"count\"))[0] == \"column\") { score += 64; }\n\
+    if (Reflect.Annotations(target)[0] == \"Entity\") { score += 32; }\n\
+    if (Reflect.FieldAnnotations(target, mark(\"count\"))[0] == \"Column\") { score += 64; }\n\
     return score;\n\
 }\n\
 fn main() {}\n";
@@ -2550,10 +2550,10 @@ fn main() {}\n";
     fn lowers_reflect_new_and_field_set() {
         let source = "class Probe {\n    hp: int;\n    label: string;\n}\n\
 pub fn reflect_write() -> int {\n\
-    let p = new Probe { hp: 0, label: \"\" };\n\
+    const p = new Probe { hp: 0, label: \"\" };\n\
     Assert(Reflect.FieldSet(p, \"hp\", 7));\n\
     Assert(Reflect.FieldSet(p, \"label\", \"ok\"));\n\
-    let q = Reflect.New(\"Probe\");\n\
+    const q = Reflect.New(\"Probe\");\n\
     Assert(Reflect.IsType(q, \"Probe\"));\n\
     AssertEq(Reflect.TypeOf(q), \"Probe\");\n\
     var total: int = p.hp;\n\
@@ -2585,7 +2585,7 @@ fn main() {}\n";
             "pub fn sys_fs_case() -> int {{\n\
     Assert(Json.AsBool(Json.Get(Sys.FsGrant(\"all\"), \"ok\")));\n\
     Assert(Json.AsBool(Json.Get(Sys.FsMkdirAll(\"{dir}\"), \"ok\")));\n\
-    let file = \"{dir}/a.txt\";\n\
+    const file = \"{dir}/a.txt\";\n\
     Assert(Json.AsBool(Json.Get(Sys.FsWriteText(file, \"hello\"), \"ok\")));\n\
     Assert(Json.AsBool(Json.Get(Sys.FsExists(file), \"value\")));\n\
     AssertEq(Json.AsString(Json.Get(Sys.FsReadText(file), \"value\")), \"hello\");\n\
@@ -2625,38 +2625,38 @@ fn read_line_branch(flag: bool) -> string {{\n\
 }}\n\
 fn io_write_case(path: string) -> int64 {{\n\
     Assert(Json.AsBool(Json.Get(Sys.FsGrant(\"all\"), \"ok\")));\n\
-    let opened = Sys.FsOpenWriter(path);\n\
+    const opened = Sys.FsOpenWriter(path);\n\
     Assert(Json.AsBool(Json.Get(opened, \"ok\")));\n\
-    let wh = new Handle {{ handle: Json.AsI64(Json.Get(opened, \"value\")) }};\n\
-    let data = Bytes.New(4);\n\
+    const wh = new Handle {{ handle: Json.AsI64(Json.Get(opened, \"value\")) }};\n\
+    const data = Bytes.New(4);\n\
     data[0] = 0;\n\
     data[1] = 255;\n\
     data[2] = 65;\n\
     data[3] = 66;\n\
-    let written = Io.WriteBytes(wh, data);\n\
+    const written = Io.WriteBytes(wh, data);\n\
     Assert(Json.AsBool(Json.Get(Sys.FsClose(wh.handle), \"ok\")));\n\
     return written;\n\
 }}\n\
 fn io_read_case(path: string) -> int {{\n\
-    let read_open = Sys.FsOpenReader(path);\n\
+    const read_open = Sys.FsOpenReader(path);\n\
     Assert(Json.AsBool(Json.Get(read_open, \"ok\")));\n\
-    let rh = new Handle {{ handle: Json.AsI64(Json.Get(read_open, \"value\")) }};\n\
-    let head = Io.ReadBytes(rh, 2);\n\
+    const rh = new Handle {{ handle: Json.AsI64(Json.Get(read_open, \"value\")) }};\n\
+    const head = Io.ReadBytes(rh, 2);\n\
     AssertEq(head.Len(), 2);\n\
     AssertEq(Crypto.HexEncode(head), \"00ff\");\n\
-    let tail = Io.ReadBytes(rh, 16);\n\
+    const tail = Io.ReadBytes(rh, 16);\n\
     AssertEq(tail.Len(), 2);\n\
     AssertEq(Crypto.HexEncode(tail), \"4142\");\n\
-    let eof = Io.ReadBytes(rh, 16);\n\
+    const eof = Io.ReadBytes(rh, 16);\n\
     AssertEq(eof.Len(), 0);\n\
     Assert(Json.AsBool(Json.Get(Sys.FsClose(rh.handle), \"ok\")));\n\
     Assert(Json.AsBool(Json.Get(Sys.FsRemove(path), \"ok\")));\n\
     return 13;\n\
 }}\n\
 pub fn io_bytes_case() -> int {{\n\
-    let written = io_write_case(\"{path}\");\n\
+    const written = io_write_case(\"{path}\");\n\
     AssertEq(written, 4);\n\
-    let score = io_read_case(\"{path}\");\n\
+    const score = io_read_case(\"{path}\");\n\
     AssertEq(read_line_branch(false), \"skipped\");\n\
     Assert(Json.AsBool(Json.Get(Sys.FsRevoke(\"all\"), \"ok\")));\n\
     return score;\n\
@@ -2692,9 +2692,9 @@ pub fn io_bytes_case() -> int {{\n\
     #[test]
     fn lowers_sys_os_queries_through_host_free_bridge() {
         let source = "pub fn sys_os_case() -> int {\n\
-    let now = Json.AsI64(Json.Get(Sys.OsNowMs(), \"value\"));\n\
+    const now = Json.AsI64(Json.Get(Sys.OsNowMs(), \"value\"));\n\
     Assert(now > 0);\n\
-    let mono = Json.AsI64(Json.Get(Sys.OsMonotonicMs(), \"value\"));\n\
+    const mono = Json.AsI64(Json.Get(Sys.OsMonotonicMs(), \"value\"));\n\
     Assert(mono >= 0);\n\
     Assert(Json.AsString(Json.Get(Sys.OsPlatform(), \"value\")) != \"\");\n\
     Assert(Json.AsString(Json.Get(Sys.OsCwd(), \"value\")).Len() > 0);\n\
@@ -2733,7 +2733,7 @@ fn flag(reply: json) -> bool {\n\
     return Json.AsBool(Json.Get(reply, \"value\"));\n\
 }\n\
 fn atom_case() -> int {\n\
-    let atom = number(Sys.SyncAtomI64New(10));\n\
+    const atom = number(Sys.SyncAtomI64New(10));\n\
     AssertEq(number(Sys.SyncAtomI64Load(atom)), 10);\n\
     AssertEq(number(Sys.SyncAtomI64Add(atom, 5)), 10);\n\
     AssertEq(number(Sys.SyncAtomI64Load(atom)), 15);\n\
@@ -2742,14 +2742,14 @@ fn atom_case() -> int {\n\
     AssertEq(number(Sys.SyncAtomI64Sub(atom, 5)), 20);\n\
     Assert(Json.AsBool(Json.Get(Sys.SyncAtomI64Store(atom, 30, \"release\"), \"ok\")));\n\
     AssertEq(number(Sys.SyncAtomI64Load(atom, \"relaxed\")), 30);\n\
-    let bits = number(Sys.SyncAtomBoolNew(false));\n\
+    const bits = number(Sys.SyncAtomBoolNew(false));\n\
     Assert(!flag(Sys.SyncAtomBoolLoad(bits)));\n\
     Assert(Json.AsBool(Json.Get(Sys.SyncAtomBoolStore(bits, true), \"ok\")));\n\
     Assert(flag(Sys.SyncAtomBoolLoad(bits)));\n\
     return 1;\n\
 }\n\
 fn wg_case() -> int {\n\
-    let wg = number(Sys.SyncWgNew());\n\
+    const wg = number(Sys.SyncWgNew());\n\
     Assert(Json.AsBool(Json.Get(Sys.SyncWgAdd(wg, 1), \"ok\")));\n\
     Assert(!Json.AsBool(Json.Get(Sys.SyncWgWait(wg, 1), \"value\")));\n\
     Assert(Json.AsBool(Json.Get(Sys.SyncWgDone(wg), \"ok\")));\n\
@@ -2757,8 +2757,8 @@ fn wg_case() -> int {\n\
     return 2;\n\
 }\n\
 pub fn sys_sync_case() -> int {\n\
-    let a = atom_case();\n\
-    let b = wg_case();\n\
+    const a = atom_case();\n\
+    const b = wg_case();\n\
     return a + b + 20;\n\
 }\n\
 \nfn main() {}\n";
@@ -2802,7 +2802,7 @@ pub fn sys_sync_case() -> int {\n\
     Log.Event(\"warning\", \"warned\", Json.Parse(r#\"{{}}\"#));\n\
     Log.Error(\"done\");\n\
     Log.Flush();\n\
-    let text = Fs.ReadToString(\"{path_text}\");\n\
+    const text = Fs.ReadToString(\"{path_text}\");\n\
     Assert(text.Contains(\"\\\"message\\\":\\\"hello 7\\\"\"));\n\
     Assert(text.Contains(\"\\\"message\\\":\\\"joined\\\"\"));\n\
     Assert(text.Contains(\"\\\"level\\\":\\\"WARN\\\"\"));\n\
@@ -2837,11 +2837,11 @@ pub fn sys_sync_case() -> int {\n\
     ch.Send(5);\n\
 }\n\
 fn select_block(left: Channel<int>, right: Channel<int>) {\n\
-    let _ = Channel.Select([left, right]);\n\
+    const _ = Channel.Select([left, right]);\n\
 }\n\
 pub fn channel_select_case() -> int {\n\
-    let a: Channel<int> = Channel.Create(1);\n\
-    let b: Channel<int> = Channel.Create(1);\n\
+    const a: Channel<int> = Channel.Create(1);\n\
+    const b: Channel<int> = Channel.Create(1);\n\
     b.Send(9);\n\
     AssertEq(Channel.Select([a, b]), 1);\n\
     AssertEq(b.Receive(), 9);\n\
@@ -2855,15 +2855,15 @@ pub fn channel_select_case() -> int {\n\
     a.Close();\n\
     AssertEq(Channel.Select([a, b]), 0);\n\
     AssertEq(b.Receive(), 7);\n\
-    let pending: Channel<int> = Channel.Create(1);\n\
-    let closed: Channel<int> = Channel.Create(1);\n\
-    let first = Task.Launch(select_block, pending, closed);\n\
+    const pending: Channel<int> = Channel.Create(1);\n\
+    const closed: Channel<int> = Channel.Create(1);\n\
+    const first = Task.Launch(select_block, pending, closed);\n\
     Assert(first.Cancel());\n\
     Assert(!first.Join());\n\
     Assert(first.IsCancelled());\n\
-    let second: Channel<int> = Channel.Create(1);\n\
-    let third: Channel<int> = Channel.Create(1);\n\
-    let waiter = Task.Launch(delayed_send, third);\n\
+    const second: Channel<int> = Channel.Create(1);\n\
+    const third: Channel<int> = Channel.Create(1);\n\
+    const waiter = Task.Launch(delayed_send, third);\n\
     AssertEq(Channel.Select([second, third]), 1);\n\
     AssertEq(third.Receive(), 5);\n\
     Assert(waiter.Join());\n\
@@ -2890,38 +2890,38 @@ pub fn channel_select_case() -> int {\n\
     #[test]
     fn runs_wbc_tasks_on_worker_threads_with_blocking_channels() {
         let source = "fn wait_for_release(ch: Channel<int>) {\n\
-    let result = ch.Receive();\n\
+    const result = ch.Receive();\n\
     AssertEq(result, 1);\n\
 }\n\
 fn consume(ch: Channel<int>, out: Channel<int>) {\n\
-    let value = ch.Receive();\n\
+    const value = ch.Receive();\n\
     out.Send(value + 1);\n\
 }\n\
 fn blocking(ch: Channel<int>) {\n\
-    let _ = ch.Receive();\n\
+    const _ = ch.Receive();\n\
 }\n\
 pub fn task_blocking() -> int {\n\
-    let ch: Channel<int> = Channel.Create(1);\n\
-    let t = Task.Launch(wait_for_release, ch);\n\
+    const ch: Channel<int> = Channel.Create(1);\n\
+    const t = Task.Launch(wait_for_release, ch);\n\
     ch.Send(1);\n\
     Assert(t.Join());\n\
     Assert(t.IsDone());\n\
     Assert(t.IsCompleted());\n\
     Assert(!t.IsCancelled());\n\
-    let input: Channel<int> = Channel.Create(1);\n\
-    let output: Channel<int> = Channel.Create(1);\n\
-    let consumer = Task.Launch(consume, input, output);\n\
+    const input: Channel<int> = Channel.Create(1);\n\
+    const output: Channel<int> = Channel.Create(1);\n\
+    const consumer = Task.Launch(consume, input, output);\n\
     input.Send(41);\n\
     AssertEq(output.Receive(), 42);\n\
     Assert(consumer.Join());\n\
-    let empty: Channel<int> = Channel.Create(1);\n\
-    let cancelled = Task.Launch(blocking, empty);\n\
+    const empty: Channel<int> = Channel.Create(1);\n\
+    const cancelled = Task.Launch(blocking, empty);\n\
     Assert(cancelled.Cancel());\n\
     Assert(!cancelled.Join());\n\
     Assert(cancelled.IsCancelled());\n\
     Assert(!cancelled.IsFailed());\n\
-    let token = Cancel.Token();\n\
-    let token_cancelled = Task.LaunchWith(token, blocking, empty);\n\
+    const token = Cancel.Token();\n\
+    const token_cancelled = Task.LaunchWith(token, blocking, empty);\n\
     token.Cancel();\n\
     Assert(!token_cancelled.Join());\n\
     Assert(token_cancelled.IsCancelled());\n\
@@ -2949,22 +2949,22 @@ pub fn task_blocking() -> int {\n\
     fn lowers_task_after_ms_deadline_codes_and_cancellation() {
         let source = "fn computed(ms: int32) -> int32 { return ms; }\n\
 pub fn deadline_more() -> int {\n\
-    let zero = Task.AfterMs(0);\n\
+    const zero = Task.AfterMs(0);\n\
     Assert(zero.Join());\n\
     Assert(Task.DeadlineFailureCode(zero) == 0);\n\
-    let negative = Task.AfterMs(computed(-1));\n\
+    const negative = Task.AfterMs(computed(-1));\n\
     Assert(negative.IsDone());\n\
     Assert(negative.IsFailed());\n\
     Assert(!negative.Cancel());\n\
     Assert(!negative.Join());\n\
     Assert(Task.DeadlineFailureCode(negative) == 1);\n\
-    let pending = Task.AfterMs(computed(30));\n\
+    const pending = Task.AfterMs(computed(30));\n\
     Assert(!pending.IsDone());\n\
     Assert(Task.DeadlineFailureCode(pending) == 0);\n\
     Assert(pending.Join());\n\
     Assert(pending.IsCompleted());\n\
     Assert(Task.DeadlineFailureCode(pending) == 0);\n\
-    let cancelled = Task.AfterMs(60000);\n\
+    const cancelled = Task.AfterMs(60000);\n\
     Assert(cancelled.Cancel());\n\
     Assert(!cancelled.Join());\n\
     Assert(cancelled.IsCancelled());\n\
@@ -2992,16 +2992,16 @@ pub fn deadline_more() -> int {\n\
     #[test]
     fn lowers_runtime_info_and_hex_crypto_aliases() {
         let source = "pub fn runtime_more() -> int {\n\
-    let platform = Runtime.Platform();\n\
+    const platform = Runtime.Platform();\n\
     Assert(Json.AsString(Json.Get(platform, \"os\")) != \"\");\n\
     Assert(Json.AsI64(Json.Get(platform, \"pointer_bits\")) == 64);\n\
-    let cpu = Runtime.Cpu();\n\
+    const cpu = Runtime.Cpu();\n\
     Assert(Json.AsI64(Json.Get(cpu, \"logical_cores\")) >= 1);\n\
-    let memory = Runtime.Memory();\n\
+    const memory = Runtime.Memory();\n\
     Assert(Json.AsI64(Json.Get(memory, \"total_bytes\")) > 0);\n\
     AssertEq(Json.Type(Runtime.Gpus()), \"array\");\n\
     AssertEq(Json.Type(Runtime.Disks()), \"array\");\n\
-    let info = Runtime.Info();\n\
+    const info = Runtime.Info();\n\
     AssertEq(Json.AsString(Json.Get(info, \"language\")), \"wang/__VERSION__\");\n\
     AssertEq(Crypto.HmacSha256Hex(\"6b6579\", \"6d7367\"), Crypto.HmacSha256(\"key\", \"msg\"));\n\
     AssertEq(Crypto.Pbkdf2Sha256Hex(\"7077\", \"73616c74\", 2), Crypto.Pbkdf2Sha256(\"pw\", \"salt\", 2));\n\
@@ -3029,31 +3029,31 @@ pub fn deadline_more() -> int {\n\
     #[test]
     fn lowers_channel_receive_or_and_try_receive_option() {
         let source = "pub fn channel_option() -> int {\n\
-    let ch: Channel<int> = Channel.Create(1);\n\
+    const ch: Channel<int> = Channel.Create(1);\n\
     AssertEq(ch.ReceiveOr(-1), -1);\n\
     ch.Send(7);\n\
     AssertEq(ch.ReceiveOr(-1), 7);\n\
     AssertEq(ch.ReceiveOr(-1), -1);\n\
-    let words: Channel<int64> = Channel.Create(2);\n\
-    let empty = words.TryReceiveOption();\n\
-    let empty_present = match (empty) {\n\
+    const words: Channel<int64> = Channel.Create(2);\n\
+    const empty = words.TryReceiveOption();\n\
+    const empty_present = match (empty) {\n\
         Option.Some(_) => true,\n\
         Option.None() => false,\n\
     };\n\
     Assert(!empty_present);\n\
     words.Send(42);\n\
-    let item = words.TryReceiveOption();\n\
-    let present = match (item) {\n\
+    const item = words.TryReceiveOption();\n\
+    const present = match (item) {\n\
         Option.Some(_) => true,\n\
         Option.None() => false,\n\
     };\n\
     Assert(present);\n\
-    let value = match (item) {\n\
+    const value = match (item) {\n\
         Option.Some(v) => v,\n\
         Option.None() => 0,\n\
     };\n\
     AssertEq(value, 42);\n\
-    let flags: Channel<bool> = Channel.Create(1);\n\
+    const flags: Channel<bool> = Channel.Create(1);\n\
     Assert(flags.ReceiveOr(true));\n\
     flags.Send(false);\n\
     Assert(!flags.ReceiveOr(true));\n\
@@ -3080,7 +3080,7 @@ pub fn deadline_more() -> int {\n\
     #[test]
     fn lowers_buffered_channel_send_receive_try_and_close() {
         let source = "pub fn channel_basic() -> int {\n\
-    let ch: Channel<int> = Channel.Create(1);\n\
+    const ch: Channel<int> = Channel.Create(1);\n\
     Assert(ch.TrySend(41));\n\
     Assert(!ch.TrySend(42));\n\
     AssertEq(ch.Len(), 1);\n\
@@ -3092,7 +3092,7 @@ pub fn deadline_more() -> int {\n\
     AssertEq(ch.Receive(), 43);\n\
     Assert(!ch.TrySend(45));\n\
     AssertEq(ch.Len(), 0);\n\
-    let flags: Channel<bool> = Channel.Create(1);\n\
+    const flags: Channel<bool> = Channel.Create(1);\n\
     flags.Send(false);\n\
     Assert(!flags.Receive());\n\
     return 7;\n\
@@ -3127,9 +3127,9 @@ fn main() {}\n";
     AssertEq(Compress.UnzlibBase64(Compress.ZlibBase64(\"zlib me\")), \"zlib me\");\n\
     Assert(Crypto.HmacSha256(\"key\", \"msg\").Len() == 64);\n\
     Assert(Crypto.Pbkdf2Sha256(\"pw\", \"salt\", 2).Len() == 64);\n\
-    let r = Random.Int(1, 10);\n\
+    const r = Random.Int(1, 10);\n\
     Assert(r >= 1 && r <= 10);\n\
-    let f = Random.Float();\n\
+    const f = Random.Float();\n\
     Assert(f >= 0.0 && f < 1.0);\n\
     Assert(Uuid.New().Len() == 36);\n\
     Assert(Uuid.V7().Len() == 36);\n\
@@ -3160,14 +3160,14 @@ fn main() {}\n";
 
     #[test]
     fn lowers_dynamic_reflect_field_get_with_numeric_normalization() {
-        let source = "class Summary {\n    @column(\"code\", \"units\")\n    count: int32;\n}\n\
+        let source = "class Summary {\n    @Column(\"code\", \"units\")\n    count: int32;\n}\n\
 fn mark(text: string) -> string { return text; }\n\
 pub fn reflect_field_get_case() -> int {\n\
-    let target = mark(\"type:Summary\");\n\
-    let column = Reflect.FieldGet(mark(target), mark(\"count\"), mark(\"column\"), mark(\"+001\"));\n\
+    const target = mark(\"type:Summary\");\n\
+    const column = Reflect.FieldGet(mark(target), mark(\"count\"), mark(\"Column\"), mark(\"+001\"));\n\
     AssertEq(column, \"units\");\n\
-    AssertEq(Reflect.FieldGet(\"Summary\", \"count\", \"column\", \"+001\"), \"units\");\n\
-    AssertEq(Reflect.FieldGet(mark(\"Unknown\"), mark(\"absent\"), mark(\"column\"), mark(\"0\")), \"\");\n\
+    AssertEq(Reflect.FieldGet(\"Summary\", \"count\", \"Column\", \"+001\"), \"units\");\n\
+    AssertEq(Reflect.FieldGet(mark(\"Unknown\"), mark(\"absent\"), mark(\"Column\"), mark(\"0\")), \"\");\n\
     return 41;\n\
 }\n\
 \nfn main() {}\n";
@@ -3191,8 +3191,8 @@ pub fn reflect_field_get_case() -> int {\n\
     #[test]
     fn lowers_string_concatenation_through_string_concat_builtin() {
         let source = "pub fn concat_case() -> int {\n\
-    let a = \"ab\" + \"cd\";\n\
-    let b = \"x\" + ToString(5);\n\
+    const a = \"ab\" + \"cd\";\n\
+    const b = \"x\" + ToString(5);\n\
     AssertEq(a, \"abcd\");\n\
     AssertEq(b, \"x5\");\n\
     AssertEq(a.Len(), 4);\n\
@@ -3219,25 +3219,25 @@ pub fn reflect_field_get_case() -> int {\n\
     #[test]
     fn lowers_json_order_ordered_object_namespace() {
         let source = r##"pub fn json_order_case() -> int {
-    let doc = Json.Order.New();
+    const doc = Json.Order.New();
     Json.Order.Set(doc, "b", 1);
     Json.Order.Set(doc, "a", true);
     Json.Order.Set(doc, "b", 31);
     Assert(Json.Order.Has(doc, "b"));
     Assert(!Json.Order.Has(doc, "missing"));
-    let value = Json.Order.Get(doc, "b");
+    const value = Json.Order.Get(doc, "b");
     AssertEq(Json.Order.AsI64(value), 31);
     Assert(Json.Order.AsBool(Json.Order.Get(doc, "a")));
     AssertEq(Json.Order.AsString(Json.Order.Get(doc, "missing")), "");
     Json.Order.Remove(doc, "a");
-    let keys = Json.Order.Keys(doc);
+    const keys = Json.Order.Keys(doc);
     AssertEq(keys.Len(), 1);
     AssertEq(keys[0], "b");
-    let parsed = Json.Order.Parse(r#"{"x":2,"y":[1,true],"x":3}"#);
+    const parsed = Json.Order.Parse(r#"{"x":2,"y":[1,true],"x":3}"#);
     AssertEq(Json.Order.AsI64(Json.Order.Get(parsed, "x")), 3);
     AssertEq(Json.Order.Stringify(parsed), r#"{"x":3,"y":[1,true]}"#);
-    let parsed_float = Json.Order.Parse(r#"{"f":1.5}"#);
-    let f = Json.Order.AsF64(Json.Order.Get(parsed_float, "f"));
+    const parsed_float = Json.Order.Parse(r#"{"f":1.5}"#);
+    const f = Json.Order.AsF64(Json.Order.Get(parsed_float, "f"));
     AssertEq(f, 1.5);
     return 37;
 }
@@ -3279,8 +3279,8 @@ class Parent {\n\
 }\n\
 fn pick_defaults() -> string { return \"Defaults\"; }\n\
 pub fn reflect_defaults() -> int {\n\
-    let first = Reflect.New(pick_defaults()) as Defaults;\n\
-    let second = Reflect.New(pick_defaults()) as Defaults;\n\
+    const first = Reflect.New(pick_defaults()) as Defaults;\n\
+    const second = Reflect.New(pick_defaults()) as Defaults;\n\
     AssertEq(first.id, 0);\n\
     AssertEq(first.title, \"\");\n\
     Assert(!first.active);\n\
@@ -3300,7 +3300,7 @@ pub fn reflect_defaults() -> int {\n\
 }\n\
 fn pick_parent() -> string { return \"Parent\"; }\n\
 pub fn reflect_reject_required() -> int {\n\
-    let value = Reflect.New(pick_parent());\n\
+    const value = Reflect.New(pick_parent());\n\
     return 1;\n\
 }\n\
 \nfn main() {}\n";
@@ -3335,10 +3335,10 @@ pub fn reflect_reject_required() -> int {\n\
 fn pick_type() -> string { return \"Probe\"; }\n\
 fn pick_field() -> string { return \"hp\"; }\n\
 pub fn reflect_dyn_new() -> int {\n\
-    let q = Reflect.New(pick_type());\n\
+    const q = Reflect.New(pick_type());\n\
     Assert(Reflect.IsType(q, \"Probe\"));\n\
     AssertEq(Reflect.TypeOf(q), \"Probe\");\n\
-    let p = new Probe { hp: 0, label: \"\" };\n\
+    const p = new Probe { hp: 0, label: \"\" };\n\
     Assert(Reflect.FieldSet(p, pick_field(), 9));\n\
     Assert(Reflect.FieldSet(p, \"label\", \"ok\"));\n\
     var total: int = p.hp;\n\
@@ -3365,20 +3365,20 @@ fn main() {}\n";
 
     #[test]
     fn lowers_literal_reflection_queries_to_constants() {
-        let source = "@entity(\"total\", \"units\")\n@entity(\"ignored\")\nclass Report {\n    @column(\"code\")\n    count: int32;\n}\n\
-@route(\"cells\")\nfn Cell() {}\n\
+        let source = "@Entity(\"total\", \"units\")\n@Entity(\"ignored\")\nclass Report {\n    @Column(\"code\")\n    count: int32;\n}\n\
+@Route(\"cells\")\nfn Cell() {}\n\
 pub fn reflect() -> int {\n\
     var score: int = 0;\n\
     if (Reflect.Kind(\"type:Report\") == \"type\") { score += 1; }\n\
-    let tags = Reflect.Annotations(\"type:Report\");\n\
-    if (tags[0] == \"entity\" && tags[1] == \"entity\") { score += 2; }\n\
-    if (Reflect.Has(\"Report\", \"entity\")) { score += 4; }\n\
-    if (Reflect.Get(\"type:Report\", \"entity\", \"value\") == \"total\") { score += 8; }\n\
-    if (Reflect.Get(\"fn:Cell\", \"route\", \"value\") == \"cells\") { score += 16; }\n\
-    let fields = Reflect.Fields(\"Summary\");\n\
+    const tags = Reflect.Annotations(\"type:Report\");\n\
+    if (tags[0] == \"Entity\" && tags[1] == \"Entity\") { score += 2; }\n\
+    if (Reflect.Has(\"Report\", \"Entity\")) { score += 4; }\n\
+    if (Reflect.Get(\"type:Report\", \"Entity\", \"value\") == \"total\") { score += 8; }\n\
+    if (Reflect.Get(\"fn:Cell\", \"Route\", \"value\") == \"cells\") { score += 16; }\n\
+    const fields = Reflect.Fields(\"Summary\");\n\
     if (fields.Len() == 0) { score += 32; }\n\
     if (Reflect.FieldType(\"Report\", \"count\") == \"int32\") { score += 64; }\n\
-    if (Reflect.FieldAnnotations(\"Report\", \"count\")[0] == \"column\") { score += 128; }\n\
+    if (Reflect.FieldAnnotations(\"Report\", \"count\")[0] == \"Column\") { score += 128; }\n\
     if (Reflect.Kind(\"Missing\") == \"\") { score += 256; }\n\
     return score;\n\
 }\n\
@@ -3403,13 +3403,13 @@ fn main() {}\n";
     #[test]
     fn lowers_simd_vectors_and_vector_equality() {
         let source = "pub fn simd() -> int {\n\
-    let words = Simd.Int32x4(1, 2, 3, 4);\n\
-    let sum = Simd.SumWideInt32(words);\n\
-    let lane = Simd.Lane(Simd.Add(words, Simd.Int32x4(1, 1, 1, 1)), 2);\n\
-    let f = Simd.Float32x4(1.0, 2.0, 3.0, 4.0);\n\
-    let fs = Simd.SumFloat32(f);\n\
-    let bits = Simd.Float32x4ToRawBits(f);\n\
-    let mask = Simd.MaskBits(Simd.LessInt32(words, Simd.Int32x4(2, 2, 2, 2)));\n\
+    const words = Simd.Int32x4(1, 2, 3, 4);\n\
+    const sum = Simd.SumWideInt32(words);\n\
+    const lane = Simd.Lane(Simd.Add(words, Simd.Int32x4(1, 1, 1, 1)), 2);\n\
+    const f = Simd.Float32x4(1.0, 2.0, 3.0, 4.0);\n\
+    const fs = Simd.SumFloat32(f);\n\
+    const bits = Simd.Float32x4ToRawBits(f);\n\
+    const mask = Simd.MaskBits(Simd.LessInt32(words, Simd.Int32x4(2, 2, 2, 2)));\n\
     var score: int = 0;\n\
     if (sum == 10) { score += 1; }\n\
     if (lane == 4) { score += 2; }\n\
@@ -3444,10 +3444,10 @@ fn main() {}\n";
     fn get() -> T { return self.value; }\n\
 }\n\
 pub fn generic_class_run() -> int32 {\n\
-    let number = new Box { value: 7 };\n\
-    let number_copy = number;\n\
-    let text = new Box { value: \"hi\" };\n\
-    let flag = new Box { value: true };\n\
+    const number = new Box { value: 7 };\n\
+    const number_copy = number;\n\
+    const text = new Box { value: \"hi\" };\n\
+    const flag = new Box { value: true };\n\
     AssertEq(text.get(), \"hi\");\n\
     Assert(flag.get());\n\
     return number_copy.get();\n\
@@ -3481,8 +3481,8 @@ fn translated(v: Vector3) -> Vector3 {\n\
     return new Vector3 { x: v.x + 1.0, y: v.y, z: v.z };\n\
 }\n\
 pub fn value_float32_run() -> int32 {\n\
-    let original = new Vector3 { x: 1.0, y: 2.0, z: 3.0 };\n\
-    let moved = translated(original);\n\
+    const original = new Vector3 { x: 1.0, y: 2.0, z: 3.0 };\n\
+    const moved = translated(original);\n\
     Io.Println(original.x);\n\
     Io.Println(moved.x);\n\
     return 1;\n\
@@ -3542,8 +3542,8 @@ fn main() {}\n";
         let source = "fn stop(n: int32) { if (n > 0) { return; } }\n\
 pub fn stdlib() -> int {\n\
     stop(1);\n\
-    let b = Bytes.New(2);\n\
-    let grew = Bytes.TryGrow(b, 4);\n\
+    const b = Bytes.New(2);\n\
+    const grew = Bytes.TryGrow(b, 4);\n\
     Assert(grew);\n\
     b[0] = 65;\n\
     b[1] = 66;\n\
@@ -3556,7 +3556,7 @@ pub fn stdlib() -> int {\n\
     AssertEq(ParseI64(\"9000000000\"), 9000000000);\n\
     Assert(Time.NowMs() > 0);\n\
     Assert(Thread.Id() > 0);\n\
-    let r = Math.Random();\n\
+    const r = Math.Random();\n\
     Assert(r >= 0.0 && r < 1.0);\n\
     Assert(Reflect.IsType(b\"x\", \"byte[]\"));\n\
     Io.Println(\"stdlib ok\");\n\
@@ -3587,22 +3587,22 @@ fn main() {}\n";
         let source = "fn worker(n: int32) -> int32 { Time.SleepMs(20); return n + 1; }\n\
 async fn async_add(n: int32) -> int32 { return n + 2; }\n\
 pub async fn task_run() -> int {\n\
-    let t = Task.Launch(worker, 41);\n\
+    const t = Task.Launch(worker, 41);\n\
     Assert(t.Join());\n\
     Assert(t.IsDone());\n\
     Assert(!t.IsCancelled());\n\
-    let u = Task.Launch(worker, 5);\n\
+    const u = Task.Launch(worker, 5);\n\
     Assert(Task.Cancel(u));\n\
     Assert(Task.IsCancelled(u));\n\
     Assert(!Task.Join(u));\n\
-    let added = async_add(3);\n\
-    let outcome = await added;\n\
+    const added = async_add(3);\n\
+    const outcome = await added;\n\
     AssertEq(match (outcome) {\n\
         TaskOutcome.Ready(v) => v,\n\
         TaskOutcome.Cancelled() => -1,\n\
         TaskOutcome.Failed() => -2,\n\
     }, 5);\n\
-    let token = Cancel.Token();\n\
+    const token = Cancel.Token();\n\
     Assert(!token.IsCancelled());\n\
     token.Cancel();\n\
     Assert(token.IsCancelled());\n\
@@ -3632,17 +3632,17 @@ fn main() {}\n";
     fn lowers_task_launch_with_cancellation() {
         let source = "fn worker(n: int32) -> int32 { Time.SleepMs(20); return n + 1; }\n\
 pub fn task_more() -> int {\n\
-    let token = Cancel.Token();\n\
-    let t = Task.LaunchWith(token, worker, 5);\n\
+    const token = Cancel.Token();\n\
+    const t = Task.LaunchWith(token, worker, 5);\n\
     token.Cancel();\n\
     Assert(Task.IsCancelled(t));\n\
     Assert(!Task.Join(t));\n\
-    let token2 = Cancel.Token();\n\
-    let t2 = Task.LaunchWith(token2, worker, 7);\n\
+    const token2 = Cancel.Token();\n\
+    const t2 = Task.LaunchWith(token2, worker, 7);\n\
     Assert(Task.Cancel(t2));\n\
     Assert(token2.IsCancelled());\n\
     Assert(!Task.Join(t2));\n\
-    let t3 = Task.Launch(worker, 41);\n\
+    const t3 = Task.Launch(worker, 41);\n\
     Assert(Task.Join(t3));\n\
     return 42;\n\
 }\n\
@@ -3674,11 +3674,11 @@ fn patch(var window: memview) -> int32 {\n\
     return window[0];\n\
 }\n\
 pub fn run() -> int {\n\
-    let owner = b\"ABCD\";\n\
-    let a = Bytes.WithReadWindow(owner, 0, 4, head);\n\
-    let b = Bytes.WithReadWindow(owner, 1, 2, head);\n\
-    let c = Bytes.WithWriteWindow(owner, 1, 2, patch);\n\
-    let d = owner[1];\n\
+    const owner = b\"ABCD\";\n\
+    const a = Bytes.WithReadWindow(owner, 0, 4, head);\n\
+    const b = Bytes.WithReadWindow(owner, 1, 2, head);\n\
+    const c = Bytes.WithWriteWindow(owner, 1, 2, patch);\n\
+    const d = owner[1];\n\
     return a * 1000000 + b * 10000 + c * 100 + d;\n\
 }\n\
 fn main() {}\n";
@@ -3720,9 +3720,9 @@ fn score(current: Motion) -> int32 {\n\
     };\n\
 }\n\
 pub fn run() -> int {\n\
-    let a = step(seed(7), 5);\n\
-    let b = score(a);\n\
-    let c = step(Motion.Disabled(), 1);\n\
+    const a = step(seed(7), 5);\n\
+    const b = score(a);\n\
+    const c = step(Motion.Disabled(), 1);\n\
     return b * 10 + score(c);\n\
 }\n\
 fn main() {}\n";
@@ -3785,13 +3785,13 @@ fn mask_is_high(c: Contact) -> bool {\n\
     };\n\
 }\n\
 pub fn run() -> int {\n\
-    let off = Contact.OnGround(false);\n\
-    let on = Contact.OnGround(true);\n\
-    let high = Contact.LayerMask(4294967295);\n\
-    let zero = Contact.LayerMask(0);\n\
-    let delta = Contact.Correction(-2147483648);\n\
-    let a = ground(off) * 100 + ground(on) * 10 + ground(delta);\n\
-    let b = correction(delta) + 1;\n\
+    const off = Contact.OnGround(false);\n\
+    const on = Contact.OnGround(true);\n\
+    const high = Contact.LayerMask(4294967295);\n\
+    const zero = Contact.LayerMask(0);\n\
+    const delta = Contact.Correction(-2147483648);\n\
+    const a = ground(off) * 100 + ground(on) * 10 + ground(delta);\n\
+    const b = correction(delta) + 1;\n\
     var c: int = 0;\n\
     if (mask_is_high(high)) { c = 1; }\n\
     var d: int = 0;\n\
@@ -3877,12 +3877,12 @@ fn write_shared(value: int64) {\n\
     shared = value;\n\
 }\n\
 fn worker_bump() {\n\
-    let current = shared;\n\
+    const current = shared;\n\
     write_shared(current * 10 + 3);\n\
 }\n\
 pub fn task_global() -> int64 {\n\
     shared = 7;\n\
-    let t = Task.Launch(worker_bump);\n\
+    const t = Task.Launch(worker_bump);\n\
     Assert(t.Join());\n\
     return shared;\n\
 }\n\
@@ -3911,16 +3911,16 @@ fn main() {}\n";
     fn lowers_stdlib_fs_virtual_path_and_index_helpers() {
         let source = "import fs;\n\
 pub fn probe() -> int {\n\
-    let ok = fs.virtual_path(\"a/./b/../c\");\n\
+    const ok = fs.virtual_path(\"a/./b/../c\");\n\
     Assert(ok.ok);\n\
     AssertEq(ok.value, \"a/c\");\n\
-    let bad = fs.virtual_path(\"../escape\");\n\
+    const bad = fs.virtual_path(\"../escape\");\n\
     Assert(!bad.ok);\n\
     AssertEq(bad.code, \"parent_escape\");\n\
-    let resolved = fs.resolve_virtual(\"base/x\", \"z\");\n\
+    const resolved = fs.resolve_virtual(\"base/x\", \"z\");\n\
     Assert(resolved.ok);\n\
     AssertEq(resolved.value, \"base/x/z\");\n\
-    let indexed = fs.index_virtual_files(\"root\", [\"a/b\", \"c\"], 10, 100000, 100000);\n\
+    const indexed = fs.index_virtual_files(\"root\", [\"a/b\", \"c\"], 10, 100000, 100000);\n\
     Assert(indexed.ok);\n\
     AssertEq(indexed.keys.Join(\",\"), \"root/a/b,root/c\");\n\
     return indexed.keys.Len();\n\
@@ -3982,9 +3982,9 @@ fn main() {}\n";
         let sources = vec![
             (
                 "shared.wang".to_string(),
-                "pub let backing_src = b\"wang\";\n\
-pub let backing: memview = backing_src.View();\n\
-pub let seed: int = 7;\n\
+                "pub const backing_src = b\"wang\";\n\
+pub const backing: memview = backing_src.View();\n\
+pub const seed: int = 7;\n\
 pub fn size() -> int32 { return backing.Len(); }\n"
                     .to_string(),
             ),
@@ -4032,8 +4032,8 @@ fn main() {\n\
 import "paths.wang" as paths;
 
 fn main() {
-    let args = Os.Args();
-    let doc = Json.Null();
+    const args = Os.Args();
+    const doc = Json.Null();
     if (args.Len() > 0) {
         if (args[0] == "push") {
             doc.Push(Json.Null());
@@ -4107,32 +4107,32 @@ class Counter {
 var trace: string = "";
 fn mark(value: string) -> string { trace += value; return value; }
 fn cast_width() -> int {
-    let size: int64 = 3;
-    let data = Bytes.New(size as int32);
+    const size: int64 = 3;
+    const data = Bytes.New(size as int32);
     return data.Len();
 }
 fn insert_middle() -> int64 {
-    let xs: List<int64> = List.New();
+    const xs: List<int64> = List.New();
     xs.Push(1);
     xs.Push(3);
     xs.Insert(1, 2);
     return xs.Get(1) * 10 + xs.Len();
 }
 pub fn run_case() -> int {
-    let c = new Counter { label: "ab", count: 2 };
+    const c = new Counter { label: "ab", count: 2 };
     AssertEq(c.repeated(), "abab");
     trace = "";
     AssertEq(mark("a") + mark("b"), "ab");
     AssertEq(trace, "ab");
     AssertEq(cast_width(), 3);
     AssertEq(insert_middle(), 23);
-    let a = Json.Array();
-    let b = Json.Array();
+    const a = Json.Array();
+    const b = Json.Array();
     Assert(a == b);
     Assert(a != Json.Null());
-    let big: uint32 = 4294967295;
+    const big: uint32 = 4294967295;
     AssertEq(ToString(big), "4294967295");
-    let big64: uint64 = 18446744073709551615;
+    const big64: uint64 = 18446744073709551615;
     AssertEq(ToString(big64), "18446744073709551615");
     return 7;
 }
@@ -4169,15 +4169,15 @@ fn main() {}
         let source = r#"
 class Tool {
     name: string;
-    @route("GET", "/t")
+    @Route("GET", "/t")
     fn describe() -> string { return self.name; }
 }
 var trace: string = "";
 fn mark(value: string) -> string { trace += value; return value; }
 pub fn run_reflection() -> int {
-    let key = "1";
+    const key = "1";
     AssertEq(Reflect.Kind("fn:Tool.describe"), "method");
-    AssertEq(Reflect.Get("fn:Tool.describe", "route", key), "/t");
+    AssertEq(Reflect.Get("fn:Tool.describe", "Route", key), "/t");
     AssertEq(Reflect.FieldGet("Missing", mark("a"), mark("b"), mark("c")), "");
     AssertEq(trace, "abc");
     return 11;

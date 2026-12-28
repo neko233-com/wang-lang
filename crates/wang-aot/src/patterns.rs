@@ -212,8 +212,8 @@ mod tests {
             pub fn upgrade(weak: Weak<int64>) -> Option<rc<int64>> { return weak.Upgrade(); }
             pub fn relay(value: Option<rc<int64>>) -> Option<rc<int64>> { return value; }
             fn main() -> int32 {
-                let owner: Rc<int64> = Rc.New(42);
-                let weak = owner.Downgrade();
+                const owner: Rc<int64> = Rc.New(42);
+                const weak = owner.Downgrade();
                 return match (relay(upgrade(weak))) {
                     Option.Some(_) => 0,
                     Option.None() => 1,
@@ -242,8 +242,8 @@ mod tests {
             pub fn upgrade(weak: Weak<Boxed>) -> Option<Rc<Boxed>> { return weak.Upgrade(); }
             pub fn relay(value: Option<Rc<Boxed>>) -> Option<Rc<Boxed>> { return value; }
             fn main() -> int32 {
-                let owner = Rc.New(new Boxed { n: 7 });
-                let weak = owner.Downgrade();
+                const owner = Rc.New(new Boxed { n: 7 });
+                const weak = owner.Downgrade();
                 return match (relay(upgrade(weak))) {
                     Option.Some(_) => 0,
                     Option.None() => 1,
@@ -273,7 +273,7 @@ mod tests {
                 return Result.Ok(Result.Try(input));
             }
             pub fn narrow(input: Result<uint64, int32>) -> Result<uint32, int32> {
-                let value = Result.Try(input);
+                const value = Result.Try(input);
                 return Result.Ok(value as uint32);
             }
             pub fn relay(input: Result<uint64, int32>) -> Result<uint64, int32> {
@@ -283,9 +283,9 @@ mod tests {
                 };
             }
             fn main() -> int32 {
-                let all: Result<uint64, int32> = Result.Ok((-1) as uint64);
-                let error: Result<uint64, int32> = Result.Error(-2147483648);
-                let packed: Result<uint32, int32> = Result.Error(-2147483648);
+                const all: Result<uint64, int32> = Result.Ok((-1) as uint64);
+                const error: Result<uint64, int32> = Result.Error(-2147483648);
+                const packed: Result<uint32, int32> = Result.Error(-2147483648);
                 if (widen(packed) != error || narrow(error) != packed) { return 2; }
                 if (relay(all) == all) { return 0; }
                 return 1;
@@ -322,9 +322,9 @@ mod tests {
                 };
             }
             fn main() -> int32 {
-                let full: uint64 = (-1) as uint64;
-                let none: Option<uint64> = Option.None();
-                let forwarded = relay(none, full);
+                const full: uint64 = (-1) as uint64;
+                const none: Option<uint64> = Option.None();
+                const forwarded = relay(none, full);
                 if (forwarded == none) { return 3; }
                 return match (forwarded) {
                     Option.Some(value) if (value == full) => 0,
@@ -358,7 +358,7 @@ mod tests {
                 };
             }
             fn main() -> int32 {
-                let wide: Option<uint32> = Option.Some(4294967295);
+                const wide: Option<uint32> = Option.Some(4294967295);
                 return match (combine(wide, Result.Ok(-128))) {
                     Result.Ok(flag) if (flag) => 0,
                     Result.Ok(_) => 1,

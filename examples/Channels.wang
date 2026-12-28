@@ -7,12 +7,12 @@ fn producer(ch: Channel<int>) {
 }
 
 fn main() {
-    let ch: Channel<int> = Channel.Create(2);
-    let task: Task = Task.Launch(producer, ch);
+    const ch: Channel<int> = Channel.Create(2);
+    const task: Task = Task.Launch(producer, ch);
     var total: int64 = 0;
     while (true) {
         // This producer sends only non-negative integers.
-        let value = ch.ReceiveOr(-1);
+        const value = ch.ReceiveOr(-1);
         if (value == -1) {
             // A final batch can arrive between the poll and the close check.
             // Once closed, no sender can enqueue after this length check.
@@ -24,6 +24,6 @@ fn main() {
         }
         total = total + (value as int64);
     }
-    let completed = task.Join();
+    const completed = task.Join();
     Io.Println("total={total} completed={completed}");
 }

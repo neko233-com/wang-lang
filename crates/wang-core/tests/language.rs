@@ -35,7 +35,7 @@ fn closed_enums_reject_invalid_declarations_and_uses() {
         let files = [("main.wang".to_string(), format!("{source}\nfn main() {{}}"))];
         assert!(build_sources("main.wang", &files).is_err(), "{source}");
     }
-    for body in ["let a = other.hidden.One;", "let a: other.hidden = other.Read();"] {
+    for body in ["const a = other.hidden.One;", "const a: other.hidden = other.Read();"] {
         let files = [
             ("main.wang".to_string(), format!("import \"other.wang\" as other; fn main() {{ {body} }}")),
             ("other.wang".to_string(), "enum hidden { One = 1 } pub fn Read() -> hidden { return hidden.One; }".to_string()),
@@ -74,7 +74,7 @@ class Player {
 }
 
 fn main() {
-    let player = new Player { name: "Neko", hp: 100, mana: 12.5 };
+    const player = new Player { name: "Neko", hp: 100, mana: 12.5 };
     Io.Println("{player.name} {player.hp} {player.mana}");
 }
 "#;
@@ -108,7 +108,7 @@ fn main() { }
 fn short_type_names_are_rejected() {
     let source = r#"
 fn main() {
-    let count: i32 = 1;
+    const count: i32 = 1;
 }
 "#;
     let files = vec![("main.wang".to_string(), source.to_string())];
@@ -131,10 +131,10 @@ fn main() {
 fn go_style_type_aliases_run() {
     let source = r#"
 fn main() {
-    let count: int = 42;
-    let small: byte = 255;
-    let rune_value: rune = 65;
-    let ratio: float64 = 1.5;
+    const count: int = 42;
+    const small: byte = 255;
+    const rune_value: rune = 65;
+    const ratio: float64 = 1.5;
     Io.Println("{count} {small} {rune_value} {ratio}");
 }
 "#;
@@ -169,9 +169,9 @@ import datetime;
 import cron;
 
 fn main() {
-    let stamp = datetime.of_at(2024, 2, 29, 12, 34, 56, 480);
+    const stamp = datetime.of_at(2024, 2, 29, 12, 34, 56, 480);
     Io.Println(stamp.to_iso8601());
-    let schedule = cron.parse_at("*/15 9-18 * * MON-FRI", 480);
+    const schedule = cron.parse_at("*/15 9-18 * * MON-FRI", 480);
     Io.Println(schedule.matches_date(2026, 12, 7, 9, 30));
 }
 "#;
@@ -188,7 +188,7 @@ fn add(a: int, b: int) -> int {
 }
 
 fn main() {
-    let value = add(20, 22);
+    const value = add(20, 22);
     Io.Println("value={value}");
 }
 "#;
@@ -200,13 +200,13 @@ fn main() {
 #[test]
 fn annotation_positional_value_is_readable_as_value() {
     let source = r#"
-@route("/player")
+@Route("/player")
 class Player {
     id: int64;
 }
 
 fn main() {
-    Io.Println(Reflect.Get("Player", "route", "value"));
+    Io.Println(Reflect.Get("Player", "Route", "value"));
 }
 "#;
     let (code, out) = run_source(source);
@@ -226,7 +226,7 @@ class Box<T> {
 }
 
 fn main() {
-    let b = new Box { value: 42 };
+    const b = new Box { value: 42 };
     Io.Println(b.get());
 }
 "#;
@@ -247,9 +247,9 @@ fn first<T, U>(left: T, right: U) -> T {
 }
 
 fn main() {
-    let n = identity(42);
-    let s = identity("neko");
-    let f = first(7, "ignored");
+    const n = identity(42);
+    const s = identity("neko");
+    const f = first(7, "ignored");
     Io.Println("{n}|{s}|{f}");
 }
 "#;
@@ -262,12 +262,12 @@ fn main() {
 fn http_request_helpers_parse_routing_fields() {
     let source = r#"
 fn main() {
-    let request = "GET /players/7?mode=full HTTP/1.1\r\nHost: wang\r\nX-Trace: abc\r\n\r\n";
+    const request = "GET /players/7?mode=full HTTP/1.1\r\nHost: wang\r\nX-Trace: abc\r\n\r\n";
     AssertEq(Http.Method(request), "GET");
     AssertEq(Http.Path(request), "/players/7");
     AssertEq(Http.Query(request), "mode=full");
     AssertEq(Http.Header(request, "x-trace"), "abc");
-    let response = Http.Response(404, "text/plain", "missing");
+    const response = Http.Response(404, "text/plain", "missing");
     Assert(response.Contains("HTTP/1.1 404 Not Found"));
     Assert(response.Contains("Content-Length: 7"));
 }
@@ -281,9 +281,9 @@ fn main() {
 fn uuid_crypto_and_compression_builtins_round_trip() {
     let source = r#"
 fn main() {
-    let id = Uuid.New();
+    const id = Uuid.New();
     AssertEq(Len(id), 36);
-    let id7 = Uuid.V7();
+    const id7 = Uuid.V7();
     AssertEq(Len(id7), 36);
     AssertEq(Crypto.Sha256("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     AssertEq(Crypto.Base64Encode("wang"), "d2FuZw==");
@@ -291,9 +291,9 @@ fn main() {
     AssertEq(Crypto.HexEncode("wang"), "77616e67");
     AssertEq(Crypto.HexDecode("77616e67"), "wang");
     AssertEq(Crypto.Pbkdf2Sha256("password", "salt", 1), "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b");
-    let packed = Compress.GzipBase64("hello wang");
+    const packed = Compress.GzipBase64("hello wang");
     AssertEq(Compress.GunzipBase64(packed), "hello wang");
-    let zlibbed = Compress.ZlibBase64("hello wang");
+    const zlibbed = Compress.ZlibBase64("hello wang");
     AssertEq(Compress.UnzlibBase64(zlibbed), "hello wang");
     Io.Println("stdlib ext ok");
 }
@@ -307,8 +307,8 @@ fn main() {
 fn untyped_array_literals_unify_integer_and_float_elements() {
     let source = r#"
 fn main() {
-    let ints = [1, 2, 3];
-    let floats = [1.5, 2.5, 3];
+    const ints = [1, 2, 3];
+    const floats = [1.5, 2.5, 3];
     Io.Println("{ints[1]} {floats[0] + floats[1]}");
 }
 "#;
@@ -321,7 +321,7 @@ fn main() {
 fn array_literals_reject_incompatible_elements() {
     let files = vec![(
         "main.wang".to_string(),
-        "fn main() { let xs = [1, true]; }\n".to_string(),
+        "fn main() { const xs = [1, true]; }\n".to_string(),
     )];
     assert!(build_sources("main.wang", &files).is_err());
 }
@@ -330,7 +330,7 @@ fn array_literals_reject_incompatible_elements() {
 fn list_index_reads_and_writes() {
     let source = r#"
 fn main() {
-    let xs: List<int> = List.New();
+    const xs: List<int> = List.New();
     xs.Push(7);
     xs.Push(8);
     xs[1] = 9;
@@ -359,7 +359,7 @@ class Circle implements shape.Shape {
 }
 
 fn main() {
-    let s: shape.Shape = new Circle { r: 2.0 };
+    const s: shape.Shape = new Circle { r: 2.0 };
     Io.Println("area={s.area()}");
 }
 "#
@@ -380,8 +380,8 @@ fn tick(x: int) -> int {
     return x + 1;
 }
 fn main() {
-    let a = tick(1);
-    let b = tick(a);
+    const a = tick(1);
+    const b = tick(a);
     Io.Println("b={b}");
 }
 "#;
@@ -403,7 +403,7 @@ fn main() {
 
     let bad = r#"
 fn main() {
-    let xs: List<int> = List.New();
+    const xs: List<int> = List.New();
     Io.Println("v={xs[0]}");
 }
 "#;
@@ -431,8 +431,8 @@ fn add(a: int, b: int) -> int {
     return a + b;
 }
 fn main() {
-    let x = add(1, 2);
-    let y = add(x, 4);
+    const x = add(1, 2);
+    const y = add(x, 4);
     Io.Println("y={y}");
 }
 "#;
@@ -469,9 +469,9 @@ class Circle implements Shape {
     }
 }
 fn main() {
-    let xs: List<Shape> = List.New();
+    const xs: List<Shape> = List.New();
     xs.Push(new Circle { r: 2.0 });
-    let s = xs.Get(0);
+    const s = xs.Get(0);
     Io.Println("area={s.area()}");
 }
 "#;
@@ -494,7 +494,7 @@ class Player {
     }
 }
 fn main() {
-    let p = new Player { hp: 100 };
+    const p = new Player { hp: 100 };
     Io.Println("heal -> {p.heal(20)}");
     Io.Println("buff -> {p.buff(2)}");
 }
@@ -520,7 +520,7 @@ fn class_field_pub_is_rejected() {
 fn await_outside_async_is_rejected() {
     let files = vec![(
         "main.wang".to_string(),
-        "fn main() { let x = await 1; }\n".to_string(),
+        "fn main() { const x = await 1; }\n".to_string(),
     )];
     let error = build_sources("main.wang", &files).expect_err("await should be rejected");
     assert!(error
@@ -672,8 +672,8 @@ fn measure(shape: Shape) -> float64 {
 }
 
 fn main() {
-    let circle: Shape = new Circle { radius: 2.0 };
-    let rect: Shape = new Rect { width: 3.0, height: 4.0 };
+    const circle: Shape = new Circle { radius: 2.0 };
+    const rect: Shape = new Rect { width: 3.0, height: 4.0 };
     Io.Println("circle={measure(circle)}");
     Io.Println("rect={measure(rect)}");
 }
@@ -723,8 +723,8 @@ fn main() {
 fn thread_builtins_report_a_valid_runtime() {
     let source = r#"
 fn main() {
-    let id = Thread.Id();
-    let parallel = Thread.AvailableParallelism();
+    const id = Thread.Id();
+    const parallel = Thread.AvailableParallelism();
     Thread.YieldNow();
     Io.Println(id >= 0);
     Io.Println(parallel >= 1);
@@ -764,12 +764,12 @@ fn square(n: int) -> int {
 }
 
 fn main() {
-    let xs: List<int> = List.New();
+    const xs: List<int> = List.New();
     xs.Push(1);
     xs.Push(2);
     xs.Push(3);
     xs.Push(4);
-    let evens = xs.Where(is_even);
+    const evens = xs.Where(is_even);
     Io.Println(evens);
     Io.Println(evens.Map(square));
     Io.Println(xs.Any(is_even));
@@ -799,7 +799,7 @@ fn shout(text: string) -> string {
 }
 
 fn main() {
-    let p = new Player { name: "Neko" };
+    const p = new Player { name: "Neko" };
     Io.Println(p.greet());
     Io.Println("wang".shout());
 }
@@ -817,11 +817,11 @@ fn is_even(n: int) -> bool {
 }
 
 fn main() {
-    let f = is_even;
+    const f = is_even;
     Io.Println(f(4));
-    let g = f;
+    const g = f;
     Io.Println(g(3));
-    let xs: List<int> = List.New();
+    const xs: List<int> = List.New();
     xs.Push(2);
     xs.Push(4);
     Io.Println(xs.Where(f).Len());
@@ -857,7 +857,7 @@ fn main() {
 fn linq_requires_a_function_reference() {
     let source = r#"
 fn main() {
-    let xs: List<int> = List.New();
+    const xs: List<int> = List.New();
     xs.Push(1);
     Io.Println(xs.Where(1));
 }
@@ -880,12 +880,12 @@ class Player {
 }
 
 fn main() {
-    let player: any = new Player { name: "Neko" };
+    const player: any = new Player { name: "Neko" };
     Io.Println(Reflect.IsType(player, "Player"));
-    let typed = player as Player;
+    const typed = player as Player;
     Io.Println(typed.name);
 
-    let number: any = 41;
+    const number: any = 41;
     Io.Println((number as int) + 1);
 }
 "#;
@@ -898,8 +898,8 @@ fn main() {
 fn any_does_not_flow_back_implicitly() {
     let source = r#"
 fn main() {
-    let boxed: any = 42;
-    let value: int = boxed;
+    const boxed: any = 42;
+    const value: int = boxed;
 }
 "#;
     let files = vec![("main.wang".to_string(), source.to_string())];
@@ -917,8 +917,8 @@ fn main() {
 fn any_downcast_is_checked_at_runtime() {
     let source = r#"
 fn main() {
-    let boxed: any = 42;
-    let text = boxed as string;
+    const boxed: any = 42;
+    const text = boxed as string;
 }
 "#;
     let _ = run_source(source);
@@ -933,7 +933,7 @@ class Player {
 }
 
 fn main() {
-    let p = new Player { id: 7, name: "Neko" };
+    const p = new Player { id: 7, name: "Neko" };
     Io.Println("{p.id} {p.name}");
 }
 "#;
@@ -947,7 +947,7 @@ class Player {
 }
 
 fn main() {
-    let p = new Player { id: 7 };
+    const p = new Player { id: 7 };
     p.id = 9;
 }
 "#;
@@ -970,7 +970,7 @@ class Player {
 }
 
 fn main() {
-    let p = new Player { id: 7 };
+    const p = new Player { id: 7 };
     Reflect.FieldSet(p, "id", 9);
 }
 "#;
@@ -986,11 +986,11 @@ fn is_even(n: int) -> bool {
 }
 
 fn main() {
-    let xs: List<int> = List.New();
+    const xs: List<int> = List.New();
     xs.Push(1);
     xs.Push(2);
     xs.Push(3);
-    let ro: ReadOnlyList<int> = xs;
+    const ro: ReadOnlyList<int> = xs;
     Io.Println(ro.Len());
     Io.Println(ro.Where(is_even));
 }
@@ -1001,8 +1001,8 @@ fn main() {
 
     let bad = r#"
 fn main() {
-    let xs: List<int> = List.New();
-    let ro: ReadOnlyList<int> = xs;
+    const xs: List<int> = List.New();
+    const ro: ReadOnlyList<int> = xs;
     ro.Push(4);
 }
 "#;
@@ -1019,10 +1019,10 @@ fn main() {
 #[test]
 fn read_only_map_and_set_keep_their_element_contracts() {
     for (body, expected) in [
-        ("let m: Map<string, int> = Map.New(); let v: ReadOnlyMap<string, int> = m; v.Clear();", "mutates a `ReadOnlyMap`"),
-        ("let s: Set<string> = Set.New(); let v: ReadOnlySet<string> = s; v.Add(\"x\");", "mutates a `ReadOnlySet`"),
-        ("let m: Map<string, int> = Map.New(); let v: ReadOnlyMap<int, int> = m;", "type mismatch"),
-        ("let s: Set<int> = Set.New(); let v: ReadOnlySet<int> = s; let w: Set<int> = v;", "type mismatch"),
+        ("const m: Map<string, int> = Map.New(); const v: ReadOnlyMap<string, int> = m; v.Clear();", "mutates a `ReadOnlyMap`"),
+        ("const s: Set<string> = Set.New(); const v: ReadOnlySet<string> = s; v.Add(\"x\");", "mutates a `ReadOnlySet`"),
+        ("const m: Map<string, int> = Map.New(); const v: ReadOnlyMap<int, int> = m;", "type mismatch"),
+        ("const s: Set<int> = Set.New(); const v: ReadOnlySet<int> = s; const w: Set<int> = v;", "type mismatch"),
     ] {
         let files = vec![("main.wang".to_string(), format!("fn main() {{ {body} }}"))];
         let errors = build_sources("main.wang", &files).expect_err("invalid collection view");
@@ -1077,7 +1077,7 @@ fn lowercase_methods_are_private_across_modules() {
 import "lib.wang" as lib;
 
 fn main() {
-    let box = new lib.Box { value: 1 };
+    const box = new lib.Box { value: 1 };
     Io.Println(box.ReadValue());
     Io.Println(box.hidden());
 }
@@ -1119,9 +1119,9 @@ fn worker(ch: Channel<int>) {
 }
 
 fn main() {
-    let ch: Channel<int> = Channel.Create(1);
+    const ch: Channel<int> = Channel.Create(1);
     wang func worker(ch);
-    let value = ch.Receive();
+    const value = ch.Receive();
     Io.Println("{value}");
     ch.Close();
 }
@@ -1136,12 +1136,12 @@ fn main() {
 fn channel_select_reports_the_ready_index() {
     let source = r#"
 fn main() {
-    let a: Channel<int> = Channel.Create(1);
-    let b: Channel<int> = Channel.Create(1);
+    const a: Channel<int> = Channel.Create(1);
+    const b: Channel<int> = Channel.Create(1);
     b.Send(9);
-    let index = Channel.Select([a, b]);
+    const index = Channel.Select([a, b]);
     Io.Println("{index}");
-    let value = b.Receive();
+    const value = b.Receive();
     Io.Println("{value}");
 }
 "#;
@@ -1158,10 +1158,10 @@ fn worker(ch: Channel<int>) {
 }
 
 fn main() {
-    let ch: Channel<int> = Channel.Create(1);
-    let task: Task = Task.Launch(worker, ch);
-    let value = ch.Receive();
-    let joined = Task.Join(task);
+    const ch: Channel<int> = Channel.Create(1);
+    const task: Task = Task.Launch(worker, ch);
+    const value = ch.Receive();
+    const joined = Task.Join(task);
     Io.Println("{value} {joined} {task.IsDone()} {task.IsCompleted()}");
 }
 "#;
@@ -1180,10 +1180,10 @@ fn spin() {
 }
 
 fn main() {
-    let task: Task = Task.Launch(spin);
+    const task: Task = Task.Launch(spin);
     Time.SleepMs(5);
-    let requested = Task.Cancel(task);
-    let joined = Task.Join(task);
+    const requested = Task.Cancel(task);
+    const joined = Task.Join(task);
     Io.Println("{requested} {joined} {task.IsCancelled()}");
 }
 "#;
@@ -1200,15 +1200,15 @@ fn child(ch: Channel<int>) {
 }
 
 fn parent(ch: Channel<int>) {
-    let task: Task = Task.Launch(child, ch);
+    const task: Task = Task.Launch(child, ch);
     if (Task.Join(task)) {
         ch.Send(2);
     }
 }
 
 fn main() {
-    let n = 64;
-    let ch: Channel<int> = Channel.Unlimited();
+    const n = 64;
+    const ch: Channel<int> = Channel.Unlimited();
     for i in 0..n {
         wang func parent(ch);
     }
@@ -1234,11 +1234,11 @@ fn spin(token: CancellationToken) {
 }
 
 fn main() {
-    let token = Cancel.Token();
-    let task: Task = Task.LaunchWith(token, spin, token);
+    const token = Cancel.Token();
+    const task: Task = Task.LaunchWith(token, spin, token);
     Time.SleepMs(5);
     token.Cancel();
-    let joined = Task.Join(task);
+    const joined = Task.Join(task);
     Io.Println("{token.IsCancelled()} {joined}");
 }
 "#;
@@ -1248,11 +1248,11 @@ fn main() {
 }
 
 #[test]
-fn val_is_an_immutable_binding_like_let() {
+fn const_is_an_immutable_binding() {
     let source = r#"
 fn main() {
-    val hp = 100;
-    val name = "Neko";
+    const hp = 100;
+    const name = "Neko";
     Io.Println("{name} {hp}");
 }
 "#;
@@ -1262,15 +1262,15 @@ fn main() {
 }
 
 #[test]
-fn val_rejects_reassignment() {
+fn const_rejects_reassignment() {
     let source = r#"
 fn main() {
-    val x = 1;
+    const x = 1;
     x = 2;
 }
 "#;
     let files = vec![("main.wang".to_string(), source.to_string())];
-    let err = build_sources("main.wang", &files).expect_err("val must be assignable only once");
+    let err = build_sources("main.wang", &files).expect_err("const must be assignable only once");
     let text = err.iter().map(|d| d.message.clone()).collect::<Vec<_>>().join("\n");
     assert!(text.contains("immutable"), "unexpected diagnostics: {text}");
 }
@@ -1292,7 +1292,7 @@ fn binary_rejects_invalid_windows_and_unrepresentable_values() {
         let src = format!(
             r#"import binary;
 fn main() {{
-    let b = Crypto.HexDecodeBytes("8000000000000000");
+    const b = Crypto.HexDecodeBytes("8000000000000000");
     binary.{operation};
 }}"#
         );
@@ -1309,13 +1309,13 @@ fn buffer_annotation_does_not_change_array_or_index_syntax() {
     let (code, out) = run_source(
         r#"fn at(b: [byte]) -> byte { return b[0]; }
 fn main() {
-    let byte: byte[] = b"abc";
+    const byte: byte[] = b"abc";
     Io.Println(byte[1]);
 }"#,
     );
     assert_eq!((code, out.as_str()), (0, "98\n"));
     for ty in ["int[]", "byte[4]", "byte[][]", "[byte]"] {
-        let src = format!("fn main() {{ let b: {ty} = Bytes.New(4); }}");
+        let src = format!("fn main() {{ const b: {ty} = Bytes.New(4); }}");
         let files = [("main.wang".to_string(), src)];
         assert!(build_sources("main.wang", &files).is_err(), "{ty}");
     }

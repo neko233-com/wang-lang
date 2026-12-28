@@ -10,13 +10,13 @@ use wang_core::{
 #[test]
 fn float_arithmetic_retains_its_vm_width_and_payload_in_any() {
     let source = r#"
-fn sum(a: float64, b: float64) -> any { let out: any = a + b; return out; }
-fn difference(a: float64, b: float64) -> any { let out: any = a - b; return out; }
-fn product(a: float64, b: float64) -> any { let out: any = a * b; return out; }
-fn quotient(a: float64, b: float64) -> any { let out: any = a / b; return out; }
-fn remainder(a: float64, b: float64) -> any { let out: any = a % b; return out; }
-fn remainder32(a: float32, b: float32) -> any { let out: any = a % b; return out; }
-fn rounded_sum(a: float32, b: float32) -> any { let out: any = a + b; return out; }
+fn sum(a: float64, b: float64) -> any { const out: any = a + b; return out; }
+fn difference(a: float64, b: float64) -> any { const out: any = a - b; return out; }
+fn product(a: float64, b: float64) -> any { const out: any = a * b; return out; }
+fn quotient(a: float64, b: float64) -> any { const out: any = a / b; return out; }
+fn remainder(a: float64, b: float64) -> any { const out: any = a % b; return out; }
+fn remainder32(a: float32, b: float32) -> any { const out: any = a % b; return out; }
+fn rounded_sum(a: float32, b: float32) -> any { const out: any = a + b; return out; }
 fn main() {}
 "#;
     let project = build_sources("main.wang", &[("main.wang".into(), source.into())]).unwrap();

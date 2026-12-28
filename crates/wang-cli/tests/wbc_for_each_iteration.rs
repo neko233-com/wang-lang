@@ -69,7 +69,7 @@ fn for_each_rejects_non_indexable_and_immutable_binding() {
             "`int32` has no method `Len`",
         ),
         (
-            "fn main() { let xs: List<int32> = [1]; for x in xs { x = 2; } }\n",
+            "fn main() { const xs: List<int32> = [1]; for x in xs { x = 2; } }\n",
             "cannot assign to immutable variable `x`",
         ),
     ];

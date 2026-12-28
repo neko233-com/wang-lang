@@ -3,22 +3,22 @@ import local as outer;
 import binary as codec;
 
 fn main() {
-    let labels: Set<string> = Set.New();
+    const labels: Set<string> = Set.New();
     Assert(labels.Add("shared"));
     Assert(!labels.Add("shared"));
-    let keys = labels.Values();
+    const keys = labels.Values();
     Assert(labels.Remove("shared"));
     Assert(!labels.Remove("shared"));
     AssertEq(keys[0], "shared");
-    let values: Map<string, int64> = Map.New();
+    const values: Map<string, int64> = Map.New();
     values.Set("first", child.value());
     values.Set("second", outer.value());
-    let snapshot = values.Values();
+    const snapshot = values.Values();
     AssertEq(values.Remove("first"), 40);
     values.Clear();
     AssertEq(values.GetOr("first", 7), 7);
-    let answer = snapshot[0] + snapshot[1];
-    let data = Bytes.New(2);
+    const answer = snapshot[0] + snapshot[1];
+    const data = Bytes.New(2);
     codec.write_be(data, 0, 2, answer);
     Io.Println(codec.read_be(data, 0, 2));
 }

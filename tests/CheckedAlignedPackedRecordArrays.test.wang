@@ -16,7 +16,7 @@ struct Parent {
 var trace: int = 0;
 
 fn last(index: int) -> Counter {
-    let rows: [Counter; 8] = [
+    const rows: [Counter; 8] = [
     new Counter { bits: 0 },
     new Counter { bits: 1 },
     new Counter { bits: 2 },
@@ -44,17 +44,17 @@ fn overwrite(index: int) -> Header {
     new Header { tag: 21, count: new Counter { bits: 9223372036854775808 } },
     new Header { tag: 22, count: new Counter { bits: 99 } },
     ];
-    let old = rows[0];
+    const old = rows[0];
     rows[index_once(index)] = replacement();
-    let high: uint64 = 9223372036854775808;
+    const high: uint64 = 9223372036854775808;
     AssertEq(old.count.bits, high);
     AssertEq(rows[1 - index].tag, (22 - index) as uint32);
     return rows[index];
 }
 
 fn outer(index: int) -> Header {
-    let rows: [Parent; 1] = [new Parent { a: 4, b: 5, c: 6 }];
-    let result = overwrite(index);
+    const rows: [Parent; 1] = [new Parent { a: 4, b: 5, c: 6 }];
+    const result = overwrite(index);
     AssertEq(rows[0].c, 6 as uint32);
     return result;
 }
@@ -62,10 +62,10 @@ fn outer(index: int) -> Header {
 @Test
 fn aligned_packed_word_order_and_warm_frames() {
     trace = 0;
-    let result = outer(0);
-    let top: uint32 = 4294967295;
+    const result = outer(0);
+    const top: uint32 = 4294967295;
     AssertEq(result.tag, top);
-    let all: uint64 = 18446744073709551615;
+    const all: uint64 = 18446744073709551615;
     AssertEq(result.count.bits, all);
     AssertEq(outer(1).count.bits, result.count.bits);
     AssertEq(trace, 1212);

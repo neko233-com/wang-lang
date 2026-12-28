@@ -3,9 +3,9 @@ class F2Cell {
 }
 
 fn choose_owner(n: int) -> F2Cell {
-    let before = new F2Cell { n: n };
+    const before = new F2Cell { n: n };
     if (n > 0) {
-        let after = before;
+        const after = before;
         return after;
     }
     return before;
@@ -13,10 +13,10 @@ fn choose_owner(n: int) -> F2Cell {
 
 @Test
 fn ownership_shadow_and_return_edges() {
-    let before = new F2Cell { n: 7 };
+    const before = new F2Cell { n: 7 };
     {
-        let before = new F2Cell { n: 3 };
-        let after = before;
+        const before = new F2Cell { n: 3 };
+        const after = before;
         AssertEq(after.n, 3);
     }
     AssertEq(before.n, 7);
@@ -26,7 +26,7 @@ fn ownership_shadow_and_return_edges() {
 
 fn reset_both_arms(flag: bool) -> int {
     var before = new F2Cell { n: 3 };
-    let after = before;
+    const after = before;
     if (flag) {
         before = new F2Cell { n: 11 };
     } else {
@@ -43,7 +43,7 @@ fn ownership_definite_reinitialization() {
     var before = new F2Cell { n: 0 };
     var sum: int = 0;
     for i in 0..4 {
-        let after = before;
+        const after = before;
         before = new F2Cell { n: after.n + 1 };
         if (i == 1) {
             continue;
@@ -55,13 +55,13 @@ fn ownership_definite_reinitialization() {
 }
 
 fn break_without_backedge(early: bool) -> int {
-    let before = new F2Cell { n: 13 };
+    const before = new F2Cell { n: 13 };
     var result: int = 1;
     for i in 0..3 {
         if (early) {
             break;
         }
-        let after = before;
+        const after = before;
         result = after.n + i;
         break;
     }

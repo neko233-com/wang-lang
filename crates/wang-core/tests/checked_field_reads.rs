@@ -25,7 +25,7 @@ fn project(reverse: bool) -> Arc<CheckedProject> {
         pub class Cell { score: int; other: int; }
         hot var shared: Cell = new Cell { score: 999, other: 2 };
         pub fn Current() -> Cell { return shared; }
-        pub let Total: int = 87;
+        pub const Total: int = 87;
         pub enum Tag { Ready = 23 }
         "#
     } else {
@@ -33,7 +33,7 @@ fn project(reverse: bool) -> Arc<CheckedProject> {
         pub class Cell { other: int; score: int; }
         hot var shared: Cell = new Cell { other: 1, score: 37 };
         pub fn Current() -> Cell { return shared; }
-        pub let Total: int = 17;
+        pub const Total: int = 17;
         pub enum Tag { Ready = 4 }
         "#
     };
@@ -42,7 +42,7 @@ fn project(reverse: bool) -> Arc<CheckedProject> {
         &[
             ("main.wang".into(), entry),
             ("cells.wang".into(), cells.into()),
-            ("other.wang".into(), "pub let Total: int = 101;".into()),
+            ("other.wang".into(), "pub const Total: int = 101;".into()),
         ],
     )
     .unwrap()
@@ -87,11 +87,11 @@ fn field_reads_follow_new_module_and_slot_identity_across_reload() {
 fn opaque_and_unknown_members_still_fail_normal_checking() {
     for (source, reason) in [
         (
-            "fn main() { let item: any = 1; Io.Println(item.score); }",
+            "fn main() { const item: any = 1; Io.Println(item.score); }",
             "type `any` has no field `score`",
         ),
         (
-            "class Cell { other: int; } fn main() { let item = new Cell { other: 7 }; Io.Println(item.score); }",
+            "class Cell { other: int; } fn main() { const item = new Cell { other: 7 }; Io.Println(item.score); }",
             "has no field `score`",
         ),
     ] {

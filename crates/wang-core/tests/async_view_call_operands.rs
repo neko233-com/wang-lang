@@ -41,7 +41,7 @@ class Packet {
 "#;
 
 fn check(body: &str, position: Option<&str>) {
-    let text = format!("{HELPER}\nfn main() {{ let b = b\"x\"; {body} }}");
+    let text = format!("{HELPER}\nfn main() {{ const b = b\"x\"; {body} }}");
     let files = [("main.wang".into(), text)];
     let checked = build_sources("main.wang", &files);
     let Some(position) = position else {
@@ -60,15 +60,15 @@ fn check(body: &str, position: Option<&str>) {
 #[test]
 fn resolved_async_calls_reject_direct_and_aliased_raw_operands_before_erasure() {
     for (body, position) in [
-        ("let n = accept(b.View());", "b.View()"),
-        ("let n = accept_array([0, b.View()]);", "[0, b.View()]"),
-        ("let raw: any = b.View(); let alias: any = raw; let n = accept(alias);", "alias"),
-        ("let source: any = erase(b); let n = accept(identity(source));", "identity(source)"),
-        ("let o = new Observer { ready: true }; let n = o.Take(b.View() as any);", "b.View() as any"),
+        ("const n = accept(b.View());", "b.View()"),
+        ("const n = accept_array([0, b.View()]);", "[0, b.View()]"),
+        ("const raw: any = b.View(); const alias: any = raw; const n = accept(alias);", "alias"),
+        ("const source: any = erase(b); const n = accept(identity(source));", "identity(source)"),
+        ("const o = new Observer { ready: true }; const n = o.Take(b.View() as any);", "b.View() as any"),
         ("wang func unit(b.View());", "b.View()"),
-        ("let n = accept_packet(new Packet { stamp: -7, data: b.View() });",
+        ("const n = accept_packet(new Packet { stamp: -7, data: b.View() });",
             "new Packet { stamp: -7, data: b.View() }"),
-        ("let n = new Packet { stamp: -7, data: b.View() }.Hold();",
+        ("const n = new Packet { stamp: -7, data: b.View() }.Hold();",
             "new Packet { stamp: -7, data: b.View() }"),
     ] {
         check(body, Some(position));
@@ -76,7 +76,7 @@ fn resolved_async_calls_reject_direct_and_aliased_raw_operands_before_erasure() 
 
     let source = r#"
 import "other.wang" as remote;
-fn main() { let b = b"x"; let n = remote.Accept(b.View()); }
+fn main() { const b = b"x"; const n = remote.Accept(b.View()); }
 "#;
     let remote = "pub async fn Accept(input: any) -> int32 { return 1; }";
     let files = [("main.wang".into(), source.into()), ("other.wang".into(), remote.into())];
@@ -88,14 +88,14 @@ fn main() { let b = b"x"; let n = remote.Accept(b.View()); }
 #[test]
 fn direct_async_operands_keep_copies_shadowing_and_unknown_values() {
     for body in [
-        "let stored: any = b.Slice(0, 1); let n = accept(identity(stored));",
-        "let n = accept_array([0, b.Slice(0, 1)]);",
-        "let n = accept_packet(new Packet { stamp: -7, data: b.Slice(0, 1) });",
-        "let n = new Packet { stamp: -7, data: b.Slice(0, 1) }.Hold();",
-        "let input: any = 42; let n = accept(input);",
-        "let raw: any = b.View(); { let raw: any = b.Slice(0, 1); let n = accept(raw); }",
-        "let items: [any] = [b.View()]; items.Set(0, b.Slice(0, 1)); let n = accept_array(items);",
-        "let stored: any = b.View(); let result = identity(stored);",
+        "const stored: any = b.Slice(0, 1); const n = accept(identity(stored));",
+        "const n = accept_array([0, b.Slice(0, 1)]);",
+        "const n = accept_packet(new Packet { stamp: -7, data: b.Slice(0, 1) });",
+        "const n = new Packet { stamp: -7, data: b.Slice(0, 1) }.Hold();",
+        "const input: any = 42; const n = accept(input);",
+        "const raw: any = b.View(); { const raw: any = b.Slice(0, 1); const n = accept(raw); }",
+        "const items: [any] = [b.View()]; items.Set(0, b.Slice(0, 1)); const n = accept_array(items);",
+        "const stored: any = b.View(); const result = identity(stored);",
     ] {
         check(body, None);
     }

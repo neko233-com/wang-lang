@@ -8,7 +8,7 @@ fn inject<T>(channel: Channel<bool>, value: T) {
 }
 
 fn main() {
-    let channel: Channel<bool> = Channel.Create(1);
+    const channel: Channel<bool> = Channel.Create(1);
     inject(channel, 7);
     Io.Println(channel.ReceiveOr(false));
 }
@@ -79,7 +79,7 @@ fn proven_payloads_and_intentional_vm_erasure_remain_available() {
     let dynamic = r#"
 fn inject<T>(channel: Channel<any>, value: T) { channel.Send(value); }
 fn main() {
-    let channel: Channel<any> = Channel.Create(1);
+    const channel: Channel<any> = Channel.Create(1);
     inject(channel, 7);
     Io.Println(channel.TryReceive());
 }
@@ -93,23 +93,23 @@ fn main() {
 fn channel_snapshots_keep_list_and_array_tags_without_aliasing_the_sender() {
     let source = r#"
 fn main() {
-    let numbers: List<int32> = List.New();
+    const numbers: List<int32> = List.New();
     numbers.Push(7);
-    let typed: Channel<List<int32>> = Channel.Create(1);
+    const typed: Channel<List<int32>> = Channel.Create(1);
     Assert(typed.TrySend(numbers));
     numbers.Set(0, 42);
-    let received = typed.Receive();
+    const received = typed.Receive();
     AssertEq(Reflect.TypeOf(received), "list");
     AssertEq(received.Get(0), 7);
     received.Set(0, 13);
     AssertEq(numbers.Get(0), 42);
 
-    let erased: Channel<any> = Channel.Create(2);
-    let fixed: [int32] = [9];
+    const erased: Channel<any> = Channel.Create(2);
+    const fixed: [int32] = [9];
     Assert(erased.TrySend(numbers));
     Assert(erased.TrySend(fixed));
-    let opaque_list = erased.Receive();
-    let opaque_array = erased.Receive();
+    const opaque_list = erased.Receive();
+    const opaque_array = erased.Receive();
     AssertEq(Reflect.TypeOf(opaque_list), "list");
     AssertEq(Reflect.TypeOf(opaque_array), "array");
     Io.Println("channel sequence tags and ownership passed");

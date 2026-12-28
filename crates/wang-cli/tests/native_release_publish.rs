@@ -344,16 +344,16 @@ fn stock_release_fence_keeps_four_file_publish_and_refuses_unqualified_routes() 
 fn contextual_decimal_literals_round_once_in_vm_and_win64() {
     const SOURCE: &str = r#"
 fn main() {
-    let above: float32 = 1.0000000596046448;
-    let below: float32 = 1.0000000596046447;
-    let tie: float32 = 1.000000059604644775390625;
-    let negative: float32 = -1.0000000596046448;
-    let wide: float64 = 1.0000000596046448;
-    let staged = wide as float32;
-    let zero: float32 = -0.0;
-    let last_finite: float32 = 3.4028235677973366e38;
-    let overflow: float32 = 1e39;
-    let negative_overflow: float32 = -1e39;
+    const above: float32 = 1.0000000596046448;
+    const below: float32 = 1.0000000596046447;
+    const tie: float32 = 1.000000059604644775390625;
+    const negative: float32 = -1.0000000596046448;
+    const wide: float64 = 1.0000000596046448;
+    const staged = wide as float32;
+    const zero: float32 = -0.0;
+    const last_finite: float32 = 3.4028235677973366e38;
+    const overflow: float32 = 1e39;
+    const negative_overflow: float32 = -1e39;
     Io.Println(Math.Float32ToBits(above));
     Io.Println(Math.Float32ToBits(below));
     Io.Println(Math.Float32ToBits(tie));
@@ -372,7 +372,7 @@ fn main() {
         "4607182419068452864\n1065353216\n2147483648\n",
         "2139095039\n2139095040\n4286578688\ndecimal float32 passed\n",
     ).as_bytes();
-    const BAD: &str = "fn main() { let out: float32 = 1e309; }\n";
+    const BAD: &str = "fn main() { const out: float32 = 1e309; }\n";
     let fixture = Fixture(support::exclusive_temp_dir("decimal-float32-literals"));
     let root = &fixture.0;
     let env = fixture.environment("first");

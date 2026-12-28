@@ -81,7 +81,7 @@ fn reject_unsupported_promises_targets_and_arguments() {
 #[test]
 fn hidden_effects_in_arguments_branches_and_cycles_are_not_proofs() {
     for source in [
-        r#"@NoAlloc fn f() { let text = "bytes"; }"#,
+        r#"@NoAlloc fn f() { const text = "bytes"; }"#,
         "@NoBlock fn f() { if (false) { Time.SleepMs(1); } }",
         "@NoBlock fn f() { while (false) {} }",
         "@Pure fn f() { var n = 0; if (true) { n += 1; } else { Io.Println(n); } }",
@@ -219,8 +219,8 @@ fn deterministic_kernel_is_allowed_inside_a_cancellable_task() {
         }
         fn worker(n: int64, out: Channel<int64>) { out.Send(step(n)); }
         fn main() {
-            let out: Channel<int64> = Channel.Buffered(1);
-            let handle = Task.LaunchFallible(worker, 9, out);
+            const out: Channel<int64> = Channel.Buffered(1);
+            const handle = Task.LaunchFallible(worker, 9, out);
             handle.Join();
         }
     "#;
@@ -308,7 +308,7 @@ fn deterministic_int_record_follows_the_checked_module_and_all_signed_results() 
         import "tile.wang" as tiles;
         class Draw { x: int32; }
         @Deterministic fn choose(seed: int32) -> tiles.Draw {
-            let sample = tiles.build_tile(seed as int64);
+            const sample = tiles.build_tile(seed as int64);
             return sample;
         }
         @Deterministic fn position(seed: int32) -> int64 {
@@ -332,7 +332,7 @@ fn deterministic_int_record_follows_the_checked_module_and_all_signed_results() 
 fn deterministic_int_record_checks_unread_fields_cast_inputs_and_producers() {
     for (body, cause) in [
         (
-            "let p = new Pair { x: 1, y: Time.NowMs() as int32 }; return p.x;",
+            "const p = new Pair { x: 1, y: Time.NowMs() as int32 }; return p.x;",
             "Time.NowMs",
         ),
         ("return source().x;", "Io.Println"),

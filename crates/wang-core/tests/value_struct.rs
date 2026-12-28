@@ -22,8 +22,8 @@ struct Point { x: int32; y: float32; }
 class Cell { n: int32; }
 fn copy(p: Point) -> Point { return p; }
 fn main() {
-    let before = new Point { y: 2.5, x: -7 };
-    let alias = before;
+    const before = new Point { y: 2.5, x: -7 };
+    const alias = before;
     var after = copy(before);
     after = new Point { x: 9, y: 0.25 };
     Io.Println(before.x);
@@ -73,10 +73,10 @@ fn record_declarations_and_literals_are_checked() {
         reject(&format!("{decl} fn main() {{}}"), message);
     }
     for (body, message) in [
-        ("let v = new P {};", "missing field"),
-        ("let v = new P { n: 1, n: 2 };", "more than once"),
+        ("const v = new P {};", "missing field"),
+        ("const v = new P { n: 1, n: 2 };", "more than once"),
         ("var v = new P { n: 1 }; v.n = 4;", "readonly"),
-        ("let x: Q = new P { n: 1 };", "type mismatch"),
+        ("const x: Q = new P { n: 1 };", "type mismatch"),
     ] {
         reject(
             &format!("struct P {{ n: int32; }} struct Q {{ n: int32; }} fn main() {{ {body} }}"),
@@ -91,15 +91,15 @@ fn record_cannot_escape_to_untyped_or_reference_slots() {
         ("var v = new P { n: 1 }; fn main() {}", "globals"),
         ("fn read(xs: List<P>) {} fn main() {}", "generic type argument"),
         ("fn read(xs: [P]) {} fn main() {}", "arrays cannot contain"),
-        ("fn f(p: P) { let xs = [p]; } fn main() {}", "cannot store"),
-        ("fn f(p: P) { let x: any = p; } fn main() {}", "type mismatch"),
+        ("fn f(p: P) { const xs = [p]; } fn main() {}", "cannot store"),
+        ("fn f(p: P) { const x: any = p; } fn main() {}", "type mismatch"),
         ("fn f(p: P) -> any { return p; } fn main() {}", "cannot return"),
         ("fn f(x: any) -> P { return x as P; } fn main() {}", "casts"),
         ("fn f(p: P) { Io.Println(p); } fn main() {}", "cannot accept"),
         ("fn f(p: P) { Assert(p == p); } fn main() {}", "individually"),
         ("fn f<T>(p: T) {} fn main() { f(new P { n: 1 }); }", "type mismatch"),
         ("fn f(p: P) {} fn main() { wang func f(new P { n: 1 }); }", "task slots"),
-        ("fn main() { let p = Reflect.New(\"P\"); }", "cannot construct"),
+        ("fn main() { const p = Reflect.New(\"P\"); }", "cannot construct"),
         ("extern \"example.dll\" { fn f(p: P); } fn main() {}", "extern"),
         ("interface Factory { fn create() -> P; } fn main() {}", "interface signatures"),
         ("interface Sink { fn put(x: any); } class C implements Sink { fn put(x: P) {} } fn main() {}",

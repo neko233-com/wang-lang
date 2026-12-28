@@ -50,7 +50,7 @@
 ### 2.1 `Mutex`
 
 ```wang
-let m = sync.mutex();
+const m = sync.mutex();
 m.lock(timeout_ms)   // bool：true 拿到锁；false 超时未拿到
 m.unlock()           // void
 ```
@@ -62,7 +62,7 @@ m.unlock()           // void
 ### 2.2 `RwLock`
 
 ```wang
-let rw = sync.rwlock();
+const rw = sync.rwlock();
 rw.read_lock(timeout_ms)   // bool
 rw.write_lock(timeout_ms)  // bool
 rw.read_unlock()           // void
@@ -76,7 +76,7 @@ rw.write_unlock()          // void
 ### 2.3 `Semaphore`
 
 ```wang
-let s = sync.semaphore(permits: int64);
+const s = sync.semaphore(permits: int64);
 s.acquire(timeout_ms)  // bool；true 拿到许可，false 超时
 s.release(n: int64)    // void；归还 n 个许可
 ```
@@ -84,7 +84,7 @@ s.release(n: int64)    // void；归还 n 个许可
 ### 2.4 `CondVar`
 
 ```wang
-let cv = sync.condvar();
+const cv = sync.condvar();
 cv.wait(mutex: Mutex, timeout_ms)  // bool：true 被 signal/broadcast 唤醒，false 超时
 cv.signal()                         // void
 cv.broadcast()                      // void
@@ -96,7 +96,7 @@ cv.broadcast()                      // void
 ### 2.5 `Once`
 
 ```wang
-let once = sync.once();
+const once = sync.once();
 once.enter()  // bool：仅首个调用方返回 true（须执行一次性初始化体）；其后返回 false
 once.done()   // bool：是否已完成初始化
 ```
@@ -104,7 +104,7 @@ once.done()   // bool：是否已完成初始化
 ### 2.6 `WaitGroup`
 
 ```wang
-let wg = sync.wait_group();
+const wg = sync.wait_group();
 wg.add(delta: int64)  // void
 wg.done()             // void
 wg.wait(timeout_ms)   // bool：true 计数归零，false 超时
@@ -121,7 +121,7 @@ wg.wait(timeout_ms)   // bool：true 计数归零，false 超时
 ### 2.7 `Barrier`
 
 ```wang
-let b = sync.barrier(parties: int64);
+const b = sync.barrier(parties: int64);
 b.wait(timeout_ms)  // int64：0 到达并放行；-1 超时
 ```
 
@@ -130,14 +130,14 @@ b.wait(timeout_ms)  // int64：0 到达并放行；-1 超时
 ### 2.8 原子量
 
 ```wang
-let a = sync.atomic_i64(0);
+const a = sync.atomic_i64(0);
 a.load(order)                       // int64
 a.store(v, order)                   // void
 a.add(delta, order)                 // int64：返回旧值（fetch-add）
 a.sub(delta, order)                 // int64：返回旧值（fetch-sub）
 a.cas(expected, desired, order)     // bool：比较并交换成功与否
 
-let b = sync.atomic_bool(false);
+const b = sync.atomic_bool(false);
 b.load(order)                       // bool
 b.store(v, order)                   // void
 b.cas(expected, desired, order)    // bool
@@ -229,10 +229,10 @@ fn chunk_worker(lo: int64, hi: int64, ch: Channel<int>) {
 }
 
 // main: 切 0..n 成 w 块，launch w 个 worker，channel 回收 w 个部分和
-let ch: Channel<int> = Channel.Create(w);
+const ch: Channel<int> = Channel.Create(w);
 var k: int64 = 0;
 while (k < w) {
-    let t: Task = Task.Launch(chunk_worker, k * chunk, (k + 1) * chunk, ch);
+    const t: Task = Task.Launch(chunk_worker, k * chunk, (k + 1) * chunk, ch);
     k += 1;
 }
 var total: int64 = 0;

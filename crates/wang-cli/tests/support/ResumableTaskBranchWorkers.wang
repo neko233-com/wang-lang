@@ -11,15 +11,15 @@ fn choose(selected: bool) -> bool {
 fn must(value: bool) { if (!value) { Panic("invalid delivery"); } }
 
 async fn branch(first: Task, left: Task, right: Task, last: Task) {
-    let wait_outcome_0 = await first;
-    let initial = match (wait_outcome_0) {
+    const wait_outcome_0 = await first;
+    const initial = match (wait_outcome_0) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
     };
     if (choose(initial)) {
-        let wait_outcome_1 = await left;
-        let ready = match (wait_outcome_1) {
+        const wait_outcome_1 = await left;
+        const ready = match (wait_outcome_1) {
             TaskOutcome.Ready() => true,
             TaskOutcome.Cancelled() => false,
             TaskOutcome.Failed() => false,
@@ -27,8 +27,8 @@ async fn branch(first: Task, left: Task, right: Task, last: Task) {
         must(ready);
         Io.Println("true arm completed");
     } else {
-        let wait_outcome_2 = await right;
-        let ready = match (wait_outcome_2) {
+        const wait_outcome_2 = await right;
+        const ready = match (wait_outcome_2) {
             TaskOutcome.Ready() => true,
             TaskOutcome.Cancelled() => false,
             TaskOutcome.Failed() => false,
@@ -36,8 +36,8 @@ async fn branch(first: Task, left: Task, right: Task, last: Task) {
         must(ready);
         Io.Println("false arm completed");
     }
-    let wait_outcome_3 = await last;
-    let finish = match (wait_outcome_3) {
+    const wait_outcome_3 = await last;
+    const finish = match (wait_outcome_3) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
@@ -47,23 +47,23 @@ async fn branch(first: Task, left: Task, right: Task, last: Task) {
 }
 
 fn main() {
-    let ready: Channel<int> = Channel.Create(4);
-    let ga: Channel<int> = Channel.Create(1);
-    let gl: Channel<int> = Channel.Create(1);
-    let gr: Channel<int> = Channel.Create(1);
-    let gz: Channel<int> = Channel.Create(1);
-    let a = Task.Launch(gated, ready, ga);
-    let l = Task.Launch(gated, ready, gl);
-    let r = Task.Launch(gated, ready, gr);
-    let z = Task.Launch(gated, ready, gz);
+    const ready: Channel<int> = Channel.Create(4);
+    const ga: Channel<int> = Channel.Create(1);
+    const gl: Channel<int> = Channel.Create(1);
+    const gr: Channel<int> = Channel.Create(1);
+    const gz: Channel<int> = Channel.Create(1);
+    const a = Task.Launch(gated, ready, ga);
+    const l = Task.Launch(gated, ready, gl);
+    const r = Task.Launch(gated, ready, gr);
+    const z = Task.Launch(gated, ready, gz);
     ready.Receive();
     ready.Receive();
     ready.Receive();
     ready.Receive();
-    let worker = branch(a, l, r, z);
+    const worker = branch(a, l, r, z);
     Io.Println("branch baseline");
     while (!Fs.Exists("branch-release-first")) { Time.SleepMs(2); }
-    let take_false = Fs.Exists("branch-take-false");
+    const take_false = Fs.Exists("branch-take-false");
     if (take_false) {
         Assert(a.Cancel());
         Assert(!a.Join());

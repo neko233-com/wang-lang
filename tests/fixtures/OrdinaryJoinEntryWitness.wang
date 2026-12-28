@@ -4,7 +4,7 @@ fn peer(started: Channel<bool>, release: Channel<bool>) {
 }
 
 fn join_and_report(task: Task, output: Channel<bool>) {
-    let joined = task.Join();
+    const joined = task.Join();
     output.Send(joined);
 }
 
@@ -14,15 +14,15 @@ fn unrelated(marker: Channel<int64>, release: Channel<bool>) {
 }
 
 fn main() {
-    let started: Channel<bool> = Channel.Create(1);
-    let release: Channel<bool> = Channel.Create(1);
-    let report: Channel<bool> = Channel.Create(1);
-    let marker: Channel<int64> = Channel.Create(1);
+    const started: Channel<bool> = Channel.Create(1);
+    const release: Channel<bool> = Channel.Create(1);
+    const report: Channel<bool> = Channel.Create(1);
+    const marker: Channel<int64> = Channel.Create(1);
 
-    let target = Task.Launch(peer, started, release);
+    const target = Task.Launch(peer, started, release);
     Assert(started.Receive());
-    let observer = Task.Launch(join_and_report, target, report);
-    let independent = Task.Launch(unrelated, marker, release);
+    const observer = Task.Launch(join_and_report, target, report);
+    const independent = Task.Launch(unrelated, marker, release);
 
     AssertEq(marker.Receive(), 17);
     Assert(report.Receive());

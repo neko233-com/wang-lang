@@ -8,7 +8,7 @@ use wang_core::{
 
 #[test]
 fn checked_literals_keep_exact_bits_and_signed_default() {
-    let source = "// 中文\nfn main() { let top: uint64 = 0xffff_ffff_ffff_ffff; let minimum = -9223372036854775808; let default = 9223372036854775807; minimum; default; }";
+    let source = "// 中文\nfn main() { const top: uint64 = 0xffff_ffff_ffff_ffff; const minimum = -9223372036854775808; const default = 9223372036854775807; minimum; default; }";
     let project = build_sources("main.wang", &[("main.wang".into(), source.into())]).unwrap();
     let body = executable_body(&project, &project.functions[&project.main_key().unwrap()])
         .unwrap()
@@ -55,33 +55,33 @@ fn checked_literals_keep_exact_bits_and_signed_default() {
 #[test]
 fn out_of_context_or_out_of_range_literals_fail_at_the_magnitude() {
     for (code, magnitude) in [
-        ("let n = 9223372036854775808;", "9223372036854775808"),
-        ("let n: int64 = 9223372036854775808;", "9223372036854775808"),
+        ("const n = 9223372036854775808;", "9223372036854775808"),
+        ("const n: int64 = 9223372036854775808;", "9223372036854775808"),
         (
-            "let n: uint32 = 0x8000_0000_0000_0000;",
+            "const n: uint32 = 0x8000_0000_0000_0000;",
             "0x8000_0000_0000_0000",
         ),
         (
-            "let n: float64 = 9223372036854775808;",
+            "const n: float64 = 9223372036854775808;",
             "9223372036854775808",
         ),
         (
-            "let n: uint64 = 18446744073709551616;",
+            "const n: uint64 = 18446744073709551616;",
             "18446744073709551616",
         ),
         (
-            "let n: uint64 = 0x1_0000_0000_0000_0000;",
+            "const n: uint64 = 0x1_0000_0000_0000_0000;",
             "0x1_0000_0000_0000_0000",
         ),
         (
-            "let n: int64 = -9223372036854775809;",
+            "const n: int64 = -9223372036854775809;",
             "9223372036854775809",
         ),
         (
-            "let n = 9223372036854775808 as int64;",
+            "const n = 9223372036854775808 as int64;",
             "9223372036854775808",
         ),
-        ("let n = 9223372036854775808 + 1;", "9223372036854775808"),
+        ("const n = 9223372036854775808 + 1;", "9223372036854775808"),
     ] {
         let source = format!("// 中文\nfn main() {{ {code} }}");
         let diagnostics =

@@ -27,7 +27,7 @@
 内置函数 MUST 经 `json` 命名空间调用，不需要 import；共 23 个：
 
 #### Scenario: R1-json-free-api 场景
-- **Given** `let doc = Json.Parse(r#"{"name":"wang","stars":5}"#);`，**When** 运行 `examples\Tour.wang`，**Then** 输出 `json name=wang stars=5`。
+- **Given** `const doc = Json.Parse(r#"{"name":"wang","stars":5}"#);`，**When** 运行 `examples\Tour.wang`，**Then** 输出 `json name=wang stars=5`。
 
 #### Scenario: 缩进序列化
 - **WHEN** 解释器和 Windows x64 Cranelift 将包含嵌套数组的 JSON 传给 `Json.Pretty`
@@ -55,7 +55,7 @@ json 值 MUST 支持 15 个方法，作为自由函数的接收者别名：`stri
 - 约束 2：`set` / `push` / `put` / `remove` 原地修改接收者的 `RefCell<JsonValue>`；同一 json 句柄的别名修改互相可见（句柄共享，见 R7）。
 
 #### Scenario: R2-json-methods 场景
-- **Given** `let doc = Json.Parse(r#"{"ok":true}"#);`，**When** 调用 `doc.get("ok").as_bool()`，**Then** 得到 `true`。
+- **Given** `const doc = Json.Parse(r#"{"ok":true}"#);`，**When** 调用 `doc.get("ok").as_bool()`，**Then** 得到 `true`。
 
 ### Requirement: R3-parse-diagnostics — 非法输入诊断 [implemented]
 
@@ -80,7 +80,7 @@ json 值 MUST 支持 15 个方法，作为自由函数的接收者别名：`stri
 - **THEN** `Json.Has` 必须按路径判断（存在的 null 仍为真）；`Json.Remove` 删除目标键或下标并保留其它条目，缺失中间路径不改变原值，根值删除、错误父类型和末段数组越界须报错。
 
 #### Scenario: R4-json-path 场景
-- **Given** `let d = Json.Parse(r#"{"a":{"b":[10,20]}}"#);`，**When** `Json.Get(d, "a.b[1]")`，**Then** 得到 `20`。
+- **Given** `const d = Json.Parse(r#"{"a":{"b":[10,20]}}"#);`，**When** `Json.Get(d, "a.b[1]")`，**Then** 得到 `20`。
 - **Given** 路径不存在 `Json.Get(d, "x.y")`，**When** 求值，**Then** 返回 json `null`；`Json.Has(d, "x.y")` 返回 `false`。
 
 ### Requirement: R5-coerce — `as_i64/as_f64/as_bool/as_string` 转换规则 [implemented]
@@ -110,7 +110,7 @@ YAML MUST 先解析为 `serde_yaml::Value`，再转换为 `serde_json::Value` �
 - 依据：`builtins.rs` 的 `Yaml.Parse`（`serde_yaml::from_str` → `serde_json::to_value`）与 `Yaml.Stringify`（`serde_yaml::to_string`）
 
 #### Scenario: R6-yaml 场景
-- **Given** `let cfg = Yaml.Parse("engine: wang\nhot: true\n");`，**When** 运行 `examples\Tour.wang`，**Then** 输出 `yaml engine=wang`；`cfg.get("engine").as_string()` 返回 `wang`。
+- **Given** `const cfg = Yaml.Parse("engine: wang\nhot: true\n");`，**When** 运行 `examples\Tour.wang`，**Then** 输出 `yaml engine=wang`；`cfg.get("engine").as_string()` 返回 `wang`。
 
 ### Requirement: R7-ordering — 序列化与容器顺序 [implemented]
 Wang 原生 `Map` 和独立的 `Json.Order` 模型（`wang_core::json_order::WangJson`）MUST 保持键的插入顺序。普通 `json` 对象输出 MUST 按键的字典序规范化，以保证确定性输出。

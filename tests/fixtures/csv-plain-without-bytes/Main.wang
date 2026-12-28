@@ -16,7 +16,7 @@ fn emit(label: string, result: csvstream.Batch) {
     Io.Println(label + ":ok:" + ToString(result.rows.Len()));
     var i: int32 = 0;
     while (i < result.rows.Len()) {
-        let row = result.rows.Get(i).fields;
+        const row = result.rows.Get(i).fields;
         var line = "row:";
         var j: int32 = 0;
         while (j < row.Len()) {
@@ -45,8 +45,8 @@ fn main() {
     emit("delimiter", csvstream.parse("茶🍵x\r\n🍵", "🍵", 2, 3, 2));
     emit("nul-delimiter", csvstream.parse("a\u{0}b", "\u{0}", 2, 3, 1));
 
-    let stream = csvstream.reader(",", 2, 3, 1);
-    let part = stream.feed("🍵A");
+    const stream = csvstream.reader(",", 2, 3, 1);
+    const part = stream.feed("🍵A");
     Assert(part.ok && part.rows.Len() == 0);
     Io.Println("stream:" + ToString(stream.chars.Len()) + ":" + display_field(stream.chars.Join("")));
     emit("tail", stream.finish());

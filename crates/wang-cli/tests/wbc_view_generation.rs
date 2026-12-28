@@ -31,8 +31,8 @@ fn cleared_backing_view_traps_the_same_way_in_vm_and_wbc() {
     let scratch = Scratch::new();
     let source = r#"
 fn main() {
-    let owner = b"abcdef";
-    let view = owner.View();
+    const owner = b"abcdef";
+    const view = owner.View();
     AssertEq(view.Get(0), 97);
     owner.Clear();
     Io.Println(view.Get(0));

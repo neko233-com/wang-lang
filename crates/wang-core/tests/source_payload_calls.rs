@@ -57,17 +57,17 @@ fn rejects(main: &str, text: &str) {
 #[test]
 fn caller_must_import_the_actual_owner_without_erasing_the_payload() {
     rejects(
-        r#"import "physics.wang" as p; fn main() { let ignored = p.Seed(0); }"#,
+        r#"import "physics.wang" as p; fn main() { const ignored = p.Seed(0); }"#,
         "caller must directly see",
     );
     rejects(
         r#"import "physics.wang" as p; import "motion.wang" as m; import "other.wang" as o;
-            fn main() { let ignored = p.step(o.Motion.Idle(), 7); }"#,
+            fn main() { const ignored = p.step(o.Motion.Idle(), 7); }"#,
         "declarations are different",
     );
     rejects(
         r#"import "physics.wang" as p; import "motion.wang" as m; import "other.wang" as o;
-            fn main() { let ignored: o.Motion = p.Seed(7); }"#,
+            fn main() { const ignored: o.Motion = p.Seed(7); }"#,
         "declarations are different",
     );
     rejects(
@@ -81,12 +81,12 @@ fn caller_must_import_the_actual_owner_without_erasing_the_payload() {
 fn published_source_signatures_do_not_publish_callable_values_or_other_carriers() {
     rejects(
         r#"import "motion.wang" as m; fn Seed() -> m.Motion { return m.Motion.Idle(); }
-            fn main() { let value = Seed; }"#,
+            fn main() { const value = Seed; }"#,
         "cannot be used as callable values",
     );
     rejects(
         r#"import "motion.wang" as m; fn Run(state: m.Motion) { }
-            fn main() { let task = Task.Launch(Run); }"#,
+            fn main() { const task = Task.Launch(Run); }"#,
         "cannot be used as callable values",
     );
     for source in [
@@ -105,9 +105,9 @@ fn published_source_signatures_do_not_publish_callable_values_or_other_carriers(
 fn a_package_link_never_admits_the_source_call_even_with_a_quoted_alias() {
     let links = HashMap::from([(("main.wang".into(), "physics".into()), "physics.wang".into())]);
     for input in [
-        r#"import physics as p; fn main() { let ignored = p.Seed(7); }"#,
+        r#"import physics as p; fn main() { const ignored = p.Seed(7); }"#,
         r#"import "physics.wang" as p; import physics as pkg;
-            fn main() { let ignored = p.Seed(7); }"#,
+            fn main() { const ignored = p.Seed(7); }"#,
     ] {
         // Keep the enum in the function's file so its unqualified signature
         // still resolves. The cross-file call edge itself must be refused.

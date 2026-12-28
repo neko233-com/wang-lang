@@ -40,7 +40,7 @@ fn assert_located(diag: &Diagnostic, message: &str) {
 fn packed_list_oob_get_keeps_source_file_span_and_message() {
     let source = r#"
 fn probe() -> float32 {
-    let list: PackedList<float32> = List.NewPackedFloat32(1);
+    const list: PackedList<float32> = List.NewPackedFloat32(1);
     list.TryPush(1.5);
     return list.Get(2);
 }
@@ -68,8 +68,8 @@ fn main() {
 fn memview_oob_get_keeps_source_file_span_and_message() {
     let source = r#"
 fn probe() -> int32 {
-    let owner = b"abc";
-    let view = owner.View();
+    const owner = b"abc";
+    const view = owner.View();
     return view.Get(9);
 }
 
@@ -86,8 +86,8 @@ fn main() {
 fn memview_oob_set_keeps_source_file_span_and_message() {
     let source = r#"
 fn probe() {
-    let owner = b"abc";
-    let view = owner.View();
+    const owner = b"abc";
+    const view = owner.View();
     view[9] = 5;
 }
 

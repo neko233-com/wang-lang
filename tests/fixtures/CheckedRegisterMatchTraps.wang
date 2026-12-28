@@ -14,7 +14,7 @@ fn route(action: int, divisor: int) -> int {
 }
 
 fn main() {
-    let args = os.args();
+    const args = os.args();
     Io.Println(route(ParseI64(args.Get(0)), ParseI64(args.Get(1))));
     Io.Println("after");
 }

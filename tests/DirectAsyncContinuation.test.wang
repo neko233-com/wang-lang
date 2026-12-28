@@ -7,8 +7,8 @@ fn gated(ready: Channel<int>, gate: Channel<int>) {
 }
 
 async fn waiter(target: Task, out: Channel<int>) {
-    let outcome = await target;
-    let ok = match (outcome) {
+    const outcome = await target;
+    const ok = match (outcome) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
@@ -22,24 +22,24 @@ async fn waiter(target: Task, out: Channel<int>) {
 
 @Test
 fn direct_call_parks_without_losing_cancellation_or_completion() {
-    let ready: Channel<int> = Channel.Create(1);
-    let gate: Channel<int> = Channel.Create(1);
-    let out: Channel<int> = Channel.Create(2);
+    const ready: Channel<int> = Channel.Create(1);
+    const gate: Channel<int> = Channel.Create(1);
+    const out: Channel<int> = Channel.Create(2);
 
-    let target = Task.Launch(gated, ready, gate);
+    const target = Task.Launch(gated, ready, gate);
     AssertEq(ready.Receive(), 1);
-    let pending = waiter(target, out);
+    const pending = waiter(target, out);
     Assert(!pending.IsDone());
     gate.Send(1);
     Assert(target.Join());
     Assert(pending.Join());
     AssertEq(out.Receive(), 7);
 
-    let ready2: Channel<int> = Channel.Create(1);
-    let gate2: Channel<int> = Channel.Create(1);
-    let target2 = Task.Launch(gated, ready2, gate2);
+    const ready2: Channel<int> = Channel.Create(1);
+    const gate2: Channel<int> = Channel.Create(1);
+    const target2 = Task.Launch(gated, ready2, gate2);
     AssertEq(ready2.Receive(), 1);
-    let cancelled = waiter(target2, out);
+    const cancelled = waiter(target2, out);
     Assert(cancelled.Cancel());
     Assert(!cancelled.Join());
     Assert(cancelled.IsCancelled());

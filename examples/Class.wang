@@ -1,6 +1,6 @@
-@component(priority = 10)
+@Component(priority = 10)
 class Player {
-    @json(name = "player_name")
+    @Json(name = "player_name")
     name: string;
     hp: int;
 
@@ -9,20 +9,20 @@ class Player {
         return self.hp;
     }
 
-    @command("buff")
+    @Command("buff")
     fn buff(mult: int) -> int {
         return self.hp * mult;
     }
 }
 
 fn main() {
-    let p = new Player { name: "Neko", hp: 100 };
+    const p = new Player { name: "Neko", hp: 100 };
     Io.Println("heal -> {p.heal(20)}");
     Io.Println("buff -> {p.buff(2)}");
     Io.Println("kind class = {Reflect.Kind("Player")}");
     Io.Println("kind method = {Reflect.Kind("Player.heal")}");
-    Io.Println("class priority = {Reflect.Get("Player", "component", "priority")}");
-    Io.Println("field json = {Reflect.FieldAnnotations("Player", "name")} name={Reflect.FieldGet("Player", "name", "json", "name")}");
-    Io.Println("method annos = {Reflect.Annotations("Player.buff")} has={Reflect.Has("Player.buff", "command")}");
-    Io.Println("method command = {Reflect.Get("Player.buff", "command", "0")}");
+    Io.Println("class priority = {Reflect.Get("Player", "Component", "priority")}");
+    Io.Println("field json = {Reflect.FieldAnnotations("Player", "name")} name={Reflect.FieldGet("Player", "name", "Json", "name")}");
+    Io.Println("method annos = {Reflect.Annotations("Player.buff")} has={Reflect.Has("Player.buff", "Command")}");
+    Io.Println("method command = {Reflect.Get("Player.buff", "Command", "0")}");
 }

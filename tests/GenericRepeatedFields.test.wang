@@ -32,26 +32,26 @@ class Triple<A, B> {
 }
 
 fn repeated_parameter_fields_infer_and_return_exact_slots() {
-    let ints = new Pair { left: 11, right: 22 };
+    const ints = new Pair { left: 11, right: 22 };
     AssertEq(ints.Left(), 11);
     AssertEq(ints.Right(), 22);
     AssertEq(ints.left + ints.right, 33);
-    let texts = new Pair { left: "alpha", right: "beta" };
+    const texts = new Pair { left: "alpha", right: "beta" };
     AssertEq(texts.Left(), "alpha");
     AssertEq(texts.Right(), "beta");
-    let explicit = new Pair<int32> { left: 7, right: 8 };
+    const explicit = new Pair<int32> { left: 7, right: 8 };
     AssertEq(explicit.Left() + explicit.Right(), 15);
-    let narrow = new Pair { left: -128, right: 127 };
-    let tiny = new Pair { left: 127, right: -128 };
+    const narrow = new Pair { left: -128, right: 127 };
+    const tiny = new Pair { left: 127, right: -128 };
     AssertEq(narrow.Left(), -128);
     AssertEq(tiny.Right(), -128);
 
-    let mixed = new Triple { first: 5, second: "mid", third: 9 };
+    const mixed = new Triple { first: 5, second: "mid", third: 9 };
     AssertEq(mixed.First(), 5);
     AssertEq(mixed.Second(), "mid");
     AssertEq(mixed.Third(), 9);
     AssertEq(mixed.first + mixed.third, 14);
-    let logged: Triple<int32, bool> = new Triple { first: 4, second: true, third: 6 };
+    const logged: Triple<int32, bool> = new Triple { first: 4, second: true, third: 6 };
     AssertEq(logged.First() + logged.Third(), 10);
     Assert(logged.Second());
     AssertEq(logged.second, true);
@@ -81,7 +81,7 @@ class Tagged<T> {
 }
 
 fn concrete_scalar_fields_coexist_with_parameter_slots() {
-    let tagged = new Tagged { value: 5, label: "tag", code: 7, enabled: true };
+    const tagged = new Tagged { value: 5, label: "tag", code: 7, enabled: true };
     AssertEq(tagged.Value(), 5);
     AssertEq(tagged.Label(), "tag");
     AssertEq(tagged.Code(), 7);
@@ -90,7 +90,7 @@ fn concrete_scalar_fields_coexist_with_parameter_slots() {
     AssertEq(tagged.code, 7);
     AssertEq(tagged.label, "tag");
 
-    let flagged: Tagged<bool> = new Tagged<bool> { value: false, label: "flag", code: -3, enabled: true };
+    const flagged: Tagged<bool> = new Tagged<bool> { value: false, label: "flag", code: -3, enabled: true };
     Assert(!flagged.Value());
     AssertEq(flagged.Label(), "flag");
     AssertEq(flagged.Code(), -3);

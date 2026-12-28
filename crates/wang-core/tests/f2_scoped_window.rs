@@ -29,12 +29,12 @@ fn read_window_live_vm_and_existing_raw_view_coexist() {
 #[test]
 fn owner_aliasing_is_rejected_on_any_reachable_path() {
     let cases = [
-        "fn f() { let owner = b\"abc\"; let alias = owner; Bytes.WithReadWindow(owner,0,1,scan); }",
-        "fn f(flag: bool) { let owner = b\"abc\"; if (flag) { let alias = owner; } Bytes.WithReadWindow(owner,0,1,scan); }",
-        "fn f() { let owner = b\"abc\"; let view = owner.View(); Bytes.WithReadWindow(owner,0,1,scan); }",
-        "fn f() { let owner = b\"abc\"; let boxed: any = owner; Bytes.WithReadWindow(owner,0,1,scan); }",
+        "fn f() { const owner = b\"abc\"; const alias = owner; Bytes.WithReadWindow(owner,0,1,scan); }",
+        "fn f(flag: bool) { const owner = b\"abc\"; if (flag) { const alias = owner; } Bytes.WithReadWindow(owner,0,1,scan); }",
+        "fn f() { const owner = b\"abc\"; const view = owner.View(); Bytes.WithReadWindow(owner,0,1,scan); }",
+        "fn f() { const owner = b\"abc\"; const boxed: any = owner; Bytes.WithReadWindow(owner,0,1,scan); }",
         "fn f(owner: byte[]) { Bytes.WithReadWindow(owner,0,1,scan); }",
-        "fn escape(owner: byte[]) -> int64 { return 0; } fn f() { let owner = b\"abc\"; Bytes.WithReadWindow(owner,escape(owner),1,scan); }",
+        "fn escape(owner: byte[]) -> int64 { return 0; } fn f() { const owner = b\"abc\"; Bytes.WithReadWindow(owner,escape(owner),1,scan); }",
     ];
     for case in cases {
         rejects(&format!("{READ} {case}"), "E_READ_WINDOW_OWNER");
@@ -46,14 +46,14 @@ fn reader_must_not_store_return_write_spawn_or_delegate_the_window() {
     let cases = [
         "fn scan(w: memview) -> int32 { w.Set(0,9); return 0; }",
         "fn scan(w: memview) -> int32 { w[0] = 9; return 0; }",
-        "fn scan(w: memview) -> int32 { let alias = w; return alias.Get(0); }",
-        "let stored_backing = b\"a\"; var stored:memview = stored_backing.View(); fn scan(w: memview) -> int32 { stored = w; return 0; }",
+        "fn scan(w: memview) -> int32 { const alias = w; return alias.Get(0); }",
+        "const stored_backing = b\"a\"; var stored:memview = stored_backing.View(); fn scan(w: memview) -> int32 { stored = w; return 0; }",
         "fn delegate(w:memview) -> int32 { return w.Get(0); } fn scan(w:memview) -> int32 { return delegate(w); }",
         "fn worker(w:memview) {} fn scan(w:memview) -> int32 { wang func worker(w); return 0; }",
         "var x:int32=0; fn scan(w:memview) -> int32 { return x; }",
         "fn scan(w:memview) -> int32 { return w.Sub(0,1).Get(0); }",
     ];
-    let caller = "fn main() { let data = b\"abc\"; Bytes.WithReadWindow(data,0,1,scan); }";
+    let caller = "fn main() { const data = b\"abc\"; Bytes.WithReadWindow(data,0,1,scan); }";
     for reader in cases {
         rejects(&format!("{reader} {caller}"), "E_READ_WINDOW_READER");
     }
@@ -62,18 +62,18 @@ fn reader_must_not_store_return_write_spawn_or_delegate_the_window() {
         "E_READ_WINDOW",
     );
     rejects(
-        &format!("{READ} fn f() {{ let data = b\"a\"; let value = scan; Bytes.WithReadWindow(data, 0, 1, value); }}"),
+        &format!("{READ} fn f() {{ const data = b\"a\"; const value = scan; Bytes.WithReadWindow(data, 0, 1, value); }}"),
         "E_READ_WINDOW",
     );
     rejects(
-        &format!("{READ} let owner=b\"a\"; fn f() {{ Bytes.WithReadWindow(owner,0,1,scan); }}"),
+        &format!("{READ} const owner=b\"a\"; fn f() {{ Bytes.WithReadWindow(owner,0,1,scan); }}"),
         "E_READ_WINDOW",
     );
 }
 
 #[test]
 fn scoped_window_checks_range_before_reader_and_requires_bytes_capability() {
-    let source = format!("{READ} fn main() {{ let owner=b\"abcd\"; Io.Println(Bytes.WithReadWindow(owner,-1,4,scan)); }}");
+    let source = format!("{READ} fn main() {{ const owner=b\"abcd\"; Io.Println(Bytes.WithReadWindow(owner,-1,4,scan)); }}");
     let project = checked(&source).unwrap();
     let mut vm = Vm::new(BufferHost::new());
     vm.load(project.clone(), false).unwrap();

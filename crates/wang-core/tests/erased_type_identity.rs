@@ -51,7 +51,7 @@ fn earlier_channel_and_async_view_rejections_keep_their_specific_diagnostics() {
     for (source, code) in [
         ("fn restore(value: any) -> [Channel<bool>] { return value as [Channel<bool>]; }",
          "E_CHANNEL_ERASURE"),
-        ("class View { data: memview; } async fn read(input: any) { let stored = input as List<View>; }",
+        ("class View { data: memview; } async fn read(input: any) { const stored = input as List<View>; }",
          "E_VIEW_ASYNC"),
     ] {
         let errors = build_sources("main.wang", &[

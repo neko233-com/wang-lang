@@ -3,8 +3,8 @@
 var threshold: int32 = 2;
 @Test
 fn list_queries_accept_non_capturing_lambda_predicates() {
-    let xs: List<int32> = [1, 2, 3, 4, 5];
-    let evens = xs.Where(x => x % 2 == 0);
+    const xs: List<int32> = [1, 2, 3, 4, 5];
+    const evens = xs.Where(x => x % 2 == 0);
     AssertEq(evens.Len(), 2);
     AssertEq(evens[0], 2);
     AssertEq(evens[1], 4);
@@ -15,42 +15,42 @@ fn list_queries_accept_non_capturing_lambda_predicates() {
     AssertEq(xs.Count(x => x >= 3), 3);
     AssertEq(xs.First(x => x > 2), 3);
 
-    let wide: List<int64> = [10000000000, 20000000000];
-    let big = wide.Where(x => x > 15000000000);
+    const wide: List<int64> = [10000000000, 20000000000];
+    const big = wide.Where(x => x > 15000000000);
     AssertEq(big.Len(), 1);
     AssertEq(big[0], 20000000000);
 }
 
 @Test
 fn option_filter_accepts_lambda_and_short_circuits_none() {
-    let present: Option<int32> = Option.Some(7);
-    let kept = Option.Filter(present, v => v > 5);
+    const present: Option<int32> = Option.Some(7);
+    const kept = Option.Filter(present, v => v > 5);
     Assert(Option.IsSome(kept));
     AssertEq(Option.UnwrapOr(kept, 0), 7);
-    let dropped = Option.Filter(present, v => v > 8);
+    const dropped = Option.Filter(present, v => v > 8);
     Assert(Option.IsNone(dropped));
 
-    let absent: Option<int32> = Option.None();
-    let skipped = Option.Filter(absent, v => v > 0);
+    const absent: Option<int32> = Option.None();
+    const skipped = Option.Filter(absent, v => v > 0);
     Assert(Option.IsNone(skipped));
 }
 
 @Test
 fn lambda_parameter_shadows_outer_local_only_inside_body() {
-    let x = 9;
-    let xs: List<int32> = [1, 3, 5];
+    const x = 9;
+    const xs: List<int32> = [1, 3, 5];
     Assert(xs.Any(x => x > 4));
     AssertEq(x, 9);
 }
 
 @Test
 fn lambda_body_can_use_globals_and_nested_expressions() {
-    let values: List<int32> = [3, 10, 6];
-    let picked = values.Where(v => (v % 2 == 0) && (v + 1 > 6));
+    const values: List<int32> = [3, 10, 6];
+    const picked = values.Where(v => (v % 2 == 0) && (v + 1 > 6));
     AssertEq(picked.Len(), 2);
     AssertEq(picked[0], 10);
     AssertEq(picked[1], 6);
-    let above = values.Where(v => v > threshold);
+    const above = values.Where(v => v > threshold);
     AssertEq(above.Len(), 3);
     AssertEq(above[0], 3);
     AssertEq(above[1], 10);
@@ -60,24 +60,24 @@ fn lambda_body_can_use_globals_and_nested_expressions() {
 
 @Test
 fn option_or_else_accepts_zero_argument_lambda() {
-    let absent: Option<int32> = Option.None();
-    let filled = Option.OrElse(absent, () => Option.Some(77));
+    const absent: Option<int32> = Option.None();
+    const filled = Option.OrElse(absent, () => Option.Some(77));
     Assert(Option.IsSome(filled));
     AssertEq(Option.UnwrapOr(filled, 0), 77);
-    let present: Option<int32> = Option.Some(5);
-    let kept = Option.OrElse(present, () => Option.Some(99));
+    const present: Option<int32> = Option.Some(5);
+    const kept = Option.OrElse(present, () => Option.Some(99));
     AssertEq(Option.UnwrapOr(kept, 0), 5);
 }
 
 @Test
 fn lambda_predicate_filters_owned_string_payloads() {
-    let words: List<string> = ["a", "abc", "xy"];
-    let long = words.Where(w => w.Len() > 1);
+    const words: List<string> = ["a", "abc", "xy"];
+    const long = words.Where(w => w.Len() > 1);
     AssertEq(long.Len(), 2);
-    let present: Option<string> = Option.Some("hello");
-    let kept = Option.Filter(present, s => s.Len() >= 5);
+    const present: Option<string> = Option.Some("hello");
+    const kept = Option.Filter(present, s => s.Len() >= 5);
     AssertEq(Option.UnwrapOr(kept, "none"), "hello");
-    let dropped = Option.Filter(present, s => s.Len() > 9);
+    const dropped = Option.Filter(present, s => s.Len() > 9);
     Assert(Option.IsNone(dropped));
 }
 

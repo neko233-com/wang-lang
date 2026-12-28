@@ -37,11 +37,11 @@ fn native_nominal_requires_both_constructor_evidence_and_a_literal_declaration()
            }
            fn main() { Assert(choose(false)); }"#,
         r#"fn make() -> Quote { return new Quote { units: 1 }; }
-           fn main() { let x: any = make(); Assert(Reflect.IsType(x, "Quote")); }"#,
-        r#"fn main() { let x: any = new Quote { units: 1 };
-           let name = "Quote"; Assert(Reflect.IsType(x, name)); }"#,
-        r#"fn main() { let x = new Quote { units: 1 }; Assert(!Reflect.IsType(x, "Missing")); }"#,
-        r#"fn main() { let x = new Quote { units: 1 }; Assert(Reflect.IsType(x, "Any")); }"#,
+           fn main() { const x: any = make(); Assert(Reflect.IsType(x, "Quote")); }"#,
+        r#"fn main() { const x: any = new Quote { units: 1 };
+           const name = "Quote"; Assert(Reflect.IsType(x, name)); }"#,
+        r#"fn main() { const x = new Quote { units: 1 }; Assert(!Reflect.IsType(x, "Missing")); }"#,
+        r#"fn main() { const x = new Quote { units: 1 }; Assert(Reflect.IsType(x, "Any")); }"#,
     ] {
         let src = format!("class Quote {{ units: int32; }}\n{body}");
         let error = lower(&in_memory_build(&src)).unwrap_err();
@@ -57,7 +57,7 @@ fn native_nominal_checks_pruning_even_for_a_known_nonmatch() {
             import "catalog.wang" as catalog;
             class Quote {{ units: int32; }}
             fn main() {{
-                let x: any = new {constructor} {{ units: 1 }};
+                const x: any = new {constructor} {{ units: 1 }};
                 Assert(!Reflect.IsType(x, "{selector}"));
             }}
         "#);
@@ -79,7 +79,7 @@ fn native_nominal_checks_pruning_even_for_a_known_nonmatch() {
 
     let mut build = in_memory_build(r#"
         class Quote { units: int32; }
-        fn main() { let x = new Quote { units: 1 }; Assert(Reflect.IsType(x, "Quote")); }
+        fn main() { const x = new Quote { units: 1 }; Assert(Reflect.IsType(x, "Quote")); }
     "#);
     build.prune_modules(&HashSet::from(["reflect".to_owned()]));
     let error = lower(&build).unwrap_err();

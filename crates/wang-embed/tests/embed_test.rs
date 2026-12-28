@@ -233,7 +233,7 @@ fn single_thread_runs_channel_program_and_degrades_sleep() {
     let mut e = engine(true);
     assert!(e.single_thread());
 
-    let src = "fn ping() -> int64 {\n    let ch: Channel<int64> = Channel.Create(2);\n    ch.Send(1);\n    ch.Send(2);\n    let a = ch.TryReceive();\n    let b = ch.TryReceive();\n    return (a as int64) + (b as int64);\n}";
+    let src = "fn ping() -> int64 {\n    const ch: Channel<int64> = Channel.Create(2);\n    ch.Send(1);\n    ch.Send(2);\n    const a = ch.TryReceive();\n    const b = ch.TryReceive();\n    return (a as int64) + (b as int64);\n}";
     e.eval(src, std::ptr::null_mut());
     let mut out = WangValue::default();
     let status = e.call(None, "ping", &[], &mut out);
@@ -356,7 +356,7 @@ fn host_map_and_obj_values_roundtrip() {
 fn wang_returned_list_is_readable_by_handle() {
     let mut e = engine(false);
     e.eval(
-        "fn make() -> List<int64> { let l: List<int64> = List.New(); l.Push(5); l.Push(7); l.Push(9); return l; }",
+        "fn make() -> List<int64> { const l: List<int64> = List.New(); l.Push(5); l.Push(7); l.Push(9); return l; }",
         std::ptr::null_mut(),
     );
     let mut out = WangValue::default();
@@ -701,13 +701,13 @@ fn wbc_static_paths_are_prechecked_against_embed_allowed_paths() {
     let mut e = WangEngine::new(host, None, std::ptr::null_mut());
     let allowed = wbc_single(
         "pub fn value() -> int64 { return 7; }\n\
-fn main() { let _ = Fs.Exists(\"data/save.json\"); }",
+fn main() { const _ = Fs.Exists(\"data/save.json\"); }",
     );
     assert_eq!(e.load_archive(&allowed), WangStatus::Ok);
 
     let denied = wbc_single(
         "pub fn value() -> int64 { return 9; }\n\
-fn main() { let _ = Fs.Exists(\"secrets/key.txt\"); }",
+fn main() { const _ = Fs.Exists(\"secrets/key.txt\"); }",
     );
     assert_eq!(e.load_archive(&denied), WangStatus::Compile);
     assert!(

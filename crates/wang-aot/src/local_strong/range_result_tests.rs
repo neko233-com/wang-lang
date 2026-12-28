@@ -38,11 +38,11 @@ fn local_strong_range_result_checks_the_current_replacement_and_preserves_non_lo
 fn local_strong_range_result_does_not_admit_a_second_site_or_other_loop_shapes() {
     const RANGE: &str = "    for i in lo..end {\n";
     const SITE: &str =
-        "        let accepted = Result.Try(decide_batch(i != fail_at, running.Get() + batch.Get()));";
+        "        const accepted = Result.Try(decide_batch(i != fail_at, running.Get() + batch.Get()));";
     let two_sites = replace_once(
         SOURCE,
         SITE,
-        &format!("{SITE}\n        let extra = Result.Try(decide_batch(i != fail_at, batch.Get()));"),
+        &format!("{SITE}\n        const extra = Result.Try(decide_batch(i != fail_at, batch.Get()));"),
     );
     let nested = replace_once(SOURCE, RANGE, "    for j in lo..end {\n    for i in lo..end {\n");
     let nested = replace_once(
@@ -54,7 +54,7 @@ fn local_strong_range_result_does_not_admit_a_second_site_or_other_loop_shapes()
         "lo: int16, end: int16, fail_at: int16");
     let unsigned_narrow = replace_once(SOURCE, "lo: int64, end: int64, fail_at: int64",
         "lo: uint16, end: uint16, fail_at: uint16");
-    let while_loop = replace_once(SOURCE, RANGE, "    while (false) {\n        let i: int64 = lo;\n");
+    let while_loop = replace_once(SOURCE, RANGE, "    while (false) {\n        const i: int64 = lo;\n");
     let opaque = replace_once(SOURCE, SITE, &SITE.replace("decide_batch(", "forward_batch("));
     let opaque = opaque +
         "\nfn forward_batch(ok: bool, value: int64) -> Result<int64, int32> { return decide_batch(ok, value); }\n";
@@ -111,8 +111,8 @@ fn local_strong_range_width_binds_both_checked_endpoints_and_one_result_site() {
 fn local_strong_range_width_keeps_mixed_bounds_a_source_type_error() {
     let source = r"
         fn main() {
-            let lo: int32 = -1;
-            let hi: uint32 = 1;
+            const lo: int32 = -1;
+            const hi: uint32 = 1;
             for cursor in lo..hi {
                 Assert(cursor == cursor);
             }
@@ -146,7 +146,7 @@ fn local_strong_range_width_emits_signed_edges_with_the_same_cleanup() {
 fn local_strong_while_result_try_cleans_the_iteration_and_live_outer_on_first_err() {
     let source = replace_once(
         SOURCE, "    for i in lo..end {\n",
-        "    let step: int64 = 1;\n    var i: int64 = lo;\n    while (i < end) {\n",
+        "    const step: int64 = 1;\n    var i: int64 = lo;\n    while (i < end) {\n",
     );
     let source = replace_once(
         &source,
@@ -173,8 +173,8 @@ fn local_strong_while_result_try_cleans_the_iteration_and_live_outer_on_first_er
     );
     let twice = replace_once(
         &source,
-        "        let accepted = Result.Try(decide_batch(i != fail_at, running.Get() + batch.Get()));",
-        "        let accepted = Result.Try(decide_batch(i != fail_at, running.Get() + batch.Get()));\n        let extra = Result.Try(decide_batch(i != fail_at, batch.Get()));",
+        "        const accepted = Result.Try(decide_batch(i != fail_at, running.Get() + batch.Get()));",
+        "        const accepted = Result.Try(decide_batch(i != fail_at, running.Get() + batch.Get()));\n        const extra = Result.Try(decide_batch(i != fail_at, batch.Get()));",
     );
     let inferred_shadow = replace_once(
         &source,

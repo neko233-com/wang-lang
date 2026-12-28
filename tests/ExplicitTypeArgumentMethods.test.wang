@@ -7,7 +7,7 @@ class Picker {
 
 @Test
 fn explicit_type_arguments_instantiate_generic_methods() {
-    let picker = new Picker {};
+    const picker = new Picker {};
     AssertEq(picker.Choose<int32>(3, 4), 4);
     AssertEq(picker.Choose<int64>(9000000000, 2), 2);
     AssertEq(picker.Choose<string>("x", "y"), "y");

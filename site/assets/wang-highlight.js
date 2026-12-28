@@ -33,7 +33,7 @@
 
   var KEYWORDS = {
     fn: 1, class: 1, struct: 1, interface: 1, implements: 1, import: 1, extern: 1,
-    pub: 1, hot: 1, new: 1, async: 1, go: 1, let: 1, var: 1, const: 1,
+    pub: 1, hot: 1, new: 1, async: 1, go: 1, public: 1, static: 1, var: 1, const: 1,
     readonly: 1, enum: 1, trait: 1, type: 1, where: 1
   };
   var CONTROLS = {
@@ -394,7 +394,7 @@
     if (/\bfn\s+[A-Za-z_]\w*\s*\(/.test(src)) score += 3;
     if (/\bclass\s+[A-Za-z_]\w*/.test(src)) score += 2;
     if (/\binterface\s+[A-Za-z_]\w*/.test(src)) score += 2;
-    if (/\b(let|var|hot\s+var)\s+[A-Za-z_]\w*/.test(src)) score += 2;
+    if (/\b(const|var|hot\s+var)\s+[A-Za-z_]\w*/.test(src)) score += 2;
     if (/\bimport\s+["A-Za-z_]/.test(src)) score += 2;
     if (/\b(return|if|while|for|await)\b/.test(src)) score += 1;
     if (/;\s*(?:\/\/[^\n]*)?$/m.test(src)) score += 1;

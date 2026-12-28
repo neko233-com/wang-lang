@@ -11,6 +11,11 @@ use wang_core::editor::refactor::{export_navigation_index, navigation_hints, nav
 
 #[derive(Subcommand)]
 pub(crate) enum Command {
+    /// Preview const/var and PascalCase annotation migration of one Wang source on stdout. Never writes.
+    MigrateSyntax {
+        /// Explicit source file. Strings and comments are preserved; review metadata lookup strings.
+        file: PathBuf,
+    },
     /// Plan a free-function rename in one checked local file-import graph. Never writes.
     Rename {
         /// Explicit package root containing wang.toml.
@@ -109,6 +114,19 @@ pub(crate) enum Command {
 
 pub(crate) fn run(command: Command) -> i32 {
     let (value, exit) = match command {
+        Command::MigrateSyntax { file } => {
+            let source = match std::fs::read_to_string(&file) {
+                Ok(text) => wang_core::SourceFile::new(file, text),
+                Err(error) => { eprintln!("E_MIGRATE_SOURCE: {error}"); return 1; }
+            };
+            match wang_core::lexer::canonicalize_legacy_declarations_and_annotations(source) {
+                Ok(text) => return if io::stdout().lock().write_all(text.as_bytes()).is_ok() { 0 } else { 1 },
+                Err(errors) => {
+                    for error in errors { eprintln!("{}", error.message); }
+                    return 1;
+                }
+            }
+        }
         Command::RenamePatch { project, file, at_byte, replacement, expect_snapshot, expect_plan, multi_file } => {
             let checked = if let Some(pin) = expect_plan.as_deref() {
                 rename_patch_with_plan(&project, &file, at_byte, &replacement, &expect_snapshot, pin, multi_file)

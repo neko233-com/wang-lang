@@ -8,7 +8,7 @@ use wang_core::{
 const PUBLIC: &str = "pub fn scan(view: memview) -> int32 { return view.Len(); }";
 const CALLER: &str = r#"
     import "reader.wang" as chosen;
-    fn main() { let bytes = b"ABCD"; Bytes.WithReadWindow(bytes, 1, 3, chosen.scan); }
+    fn main() { const bytes = b"ABCD"; Bytes.WithReadWindow(bytes, 1, 3, chosen.scan); }
 "#;
 
 fn source_with_reader(caller: &str, reader: &str) -> Result<Arc<CheckedProject>, Vec<Diagnostic>> {
@@ -74,7 +74,7 @@ fn package_alias_renaming_and_homonyms_do_not_change_the_selected_body() {
             import left_package as {alias};
             import right_package as {other};
             fn main() {{
-                let owner = b"ABCD";
+                const owner = b"ABCD";
                 Io.Println(Bytes.WithReadWindow(owner, 1, 3, {alias}.scan));
                 Io.Println(Bytes.WithReadWindow(owner, 1, 3, {other}.scan));
             }}
@@ -134,12 +134,12 @@ fn qualified_reader_shape_rejects_private_foreign_generic_and_indirect_names() {
 
     for source in [
         r#"import "reader.wang" as chosen;
-           fn main() { let chosen = 0; let b = b"a"; Bytes.WithReadWindow(b, 0, 1, chosen.scan); }"#,
-        r#"import "reader.wang" as chosen; let chosen = 0;
-           fn main() { let b = b"a"; Bytes.WithReadWindow(b, 0, 1, chosen.scan); }"#,
+           fn main() { const chosen = 0; const b = b"a"; Bytes.WithReadWindow(b, 0, 1, chosen.scan); }"#,
+        r#"import "reader.wang" as chosen; const chosen = 0;
+           fn main() { const b = b"a"; Bytes.WithReadWindow(b, 0, 1, chosen.scan); }"#,
         r#"import "reader.wang" as chosen;
-           fn main() { let b = b"a"; Bytes.WithReadWindow(b, 0, 1, chosen.inner.scan); }"#,
-        r#"fn main() { let b = b"a"; Bytes.WithReadWindow(b, 0, 1, Missing.scan); }"#,
+           fn main() { const b = b"a"; Bytes.WithReadWindow(b, 0, 1, chosen.inner.scan); }"#,
+        r#"fn main() { const b = b"a"; Bytes.WithReadWindow(b, 0, 1, Missing.scan); }"#,
     ] {
         let errors = source_with_reader(source, PUBLIC).expect_err(source);
         select_error(&errors, "E_READ_WINDOW");
@@ -150,9 +150,9 @@ fn qualified_reader_shape_rejects_private_foreign_generic_and_indirect_names() {
 fn import_does_not_bypass_reader_effects_or_owner_provenance() {
     for (reader, forbidden) in [
         ("pub fn scan(w:memview)->int32 { w[0] = 9; return 0; }", "w[0]"),
-        ("pub fn scan(w:memview)->int32 { let alias = w; return 0; }", "w"),
-        ("pub fn scan(w:memview)->int32 { let erased:any = w; return 0; }", "w"),
-        ("let stored_backing = b\"a\"; var stored:memview = stored_backing.View(); pub fn scan(w:memview)->int32 { stored = w; return 0; }", "stored"),
+        ("pub fn scan(w:memview)->int32 { const alias = w; return 0; }", "w"),
+        ("pub fn scan(w:memview)->int32 { const erased:any = w; return 0; }", "w"),
+        ("const stored_backing = b\"a\"; var stored:memview = stored_backing.View(); pub fn scan(w:memview)->int32 { stored = w; return 0; }", "stored"),
         ("extern fn inspect(w:ptr); pub fn scan(w:memview)->int32 { inspect(w); return 0; }", "inspect"),
         ("fn delayed(w:memview) {} pub fn scan(w:memview)->int32 { wang func delayed(w); return 0; }", "delayed"),
     ] {
@@ -165,10 +165,10 @@ fn import_does_not_bypass_reader_effects_or_owner_provenance() {
     }
     for source in [
         r#"import "reader.wang" as chosen;
-           fn main() { let b = b"a"; let alias = b.View(); Bytes.WithReadWindow(b, 0, 1, chosen.scan); }"#,
+           fn main() { const b = b"a"; const alias = b.View(); Bytes.WithReadWindow(b, 0, 1, chosen.scan); }"#,
         r#"import "reader.wang" as chosen;
            fn expose(bytes:byte[]) -> int64 { return 0; }
-           fn main() { let b = b"a"; Bytes.WithReadWindow(b, expose(b), 1, chosen.scan); }"#,
+           fn main() { const b = b"a"; Bytes.WithReadWindow(b, expose(b), 1, chosen.scan); }"#,
     ] {
         let errors = source_with_reader(source, PUBLIC).expect_err(source);
         select_error(&errors, "E_READ_WINDOW_OWNER");

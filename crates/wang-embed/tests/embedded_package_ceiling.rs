@@ -15,7 +15,7 @@ fn bump() -> int64 { saved += 1; return saved; }
 const DENIED: &str = r#"
 import flags as command_flags;
 extern fn echo_count(value: int64) -> int64;
-let not_started: int64 = echo_count(5);
+const not_started: int64 = echo_count(5);
 fn main() -> int64 { return not_started; }
 "#;
 

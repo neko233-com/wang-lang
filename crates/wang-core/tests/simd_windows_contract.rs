@@ -31,7 +31,7 @@ fn full_simd_windows_require_concrete_inputs_without_widening_vector_escape() {
         assert!(issues.iter().any(|d| code.is_none_or(|code| d.code.as_deref() == Some(code))
             && d.span.is_some() && d.message.contains(fragment)), "{source}: {issues:?}");
     }
-    check("fn f(b:bytes, at:int16) { let v = Simd.Load(b, at); Simd.Store(b, 1 + 1, v); } fn main() {}")
+    check("fn f(b:bytes, at:int16) { const v = Simd.Load(b, at); Simd.Store(b, 1 + 1, v); } fn main() {}")
         .expect("lossless widening and contextual ordinary offset expressions remain valid");
 
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -40,7 +40,7 @@ fn full_simd_windows_require_concrete_inputs_without_widening_vector_escape() {
     manifest.modules.deny = vec!["Simd".into()];
     let project = Project { entry: root.join("main.wang"), root, manifest, single_file: true };
     for expression in ["Simd.Int32x4(1,2,3,4)", "Simd.Float32x4(1.0,2.0,3.0,4.0)"] {
-        let source = format!("fn main() {{ let v = {expression}; }}");
+        let source = format!("fn main() {{ const v = {expression}; }}");
         let issues = build_script(&project, None, source, ScriptInput::None).err().unwrap();
         assert!(issues.iter().any(|d| d.code.as_deref() == Some("E_MODULE_DENIED")), "{issues:?}");
     }

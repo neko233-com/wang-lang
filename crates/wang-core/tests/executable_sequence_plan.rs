@@ -4,7 +4,7 @@ use wang_core::{BufferHost, Vm};
 
 #[test]
 fn plans_carry_checked_sequence_identity_and_index_storage() {
-    let source = "fn main() { let values: List<int> = [1, 2]; let chosen = values[1]; }";
+    let source = "fn main() { const values: List<int> = [1, 2]; const chosen = values[1]; }";
     let checked = build_sources("main.wang", &[("main.wang".into(), source.into())]).unwrap();
     let f = &checked.functions[&checked.main_key().unwrap()];
     let body = executable_body(&checked, f).unwrap().unwrap();
@@ -27,9 +27,9 @@ fn plans_carry_checked_sequence_identity_and_index_storage() {
 fn concrete_list_recovers_identity_without_copying_existing_array_alias() {
     let source = r#"
         fn main() {
-            let original: [int] = [1, 2];
-            let erased: any = original;
-            let list = erased as List<int>;
+            const original: [int] = [1, 2];
+            const erased: any = original;
+            const list = erased as List<int>;
             AssertEq(Reflect.TypeOf(list), "list");
             AssertEq(Reflect.TypeOf(original), "array");
             list[0] = 8;

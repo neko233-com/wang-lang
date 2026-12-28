@@ -47,7 +47,7 @@ fn byte_lookup_rejects_other_buffers_indexes_and_result_shapes() {
 
 #[test]
 fn byte_lookup_requires_bytes_capability_and_does_not_change_strict_get() {
-    let source = r#"fn main() { let unused = Bytes.TryGetOption(b"x", 5); }"#;
+    let source = r#"fn main() { const unused = Bytes.TryGetOption(b"x", 5); }"#;
     let mut manifest = Manifest::synthetic("f2-byte-option-policy", "f2-byte-option-policy.wang");
     manifest.modules.allow = ["Bytes", "Io"].into_iter().map(str::to_string).collect();
     manifest.modules.deny = vec!["Bytes".to_string()];

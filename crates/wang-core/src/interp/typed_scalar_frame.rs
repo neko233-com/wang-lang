@@ -375,10 +375,10 @@ mod tests {
                 async fn first(n: int32) -> int32 {{ return n; }}
                 async fn peer(n: int32) -> int32 {{ {check} return n; }}
                 fn main() -> int32 {{
-                    let head: Task<int32> = Task.Launch(first, 7);
-                    let tail: Task<int32> = Task.Launch(peer, 9);
-                    let stopped: bool = Task.CancelAndJoin(head);
-                    let kept: int32 = await tail;
+                    const head: Task<int32> = Task.Launch(first, 7);
+                    const tail: Task<int32> = Task.Launch(peer, 9);
+                    const stopped: bool = Task.CancelAndJoin(head);
+                    const kept: int32 = await tail;
                     return match (stopped) {{ true => kept + 100, false => kept }};
                 }}
             "#);
@@ -424,9 +424,9 @@ mod tests {
                 async fn left(n: int32) -> int32 {{ return n; }}
                 async fn right(n: int32) -> int32 {{ {check} return n; }}
                 fn main() -> int32 {{
-                    let a: Task<int32> = Task.Launch(left, 7);
-                    let b: Task<int32> = Task.Launch(right, 9);
-                    let all: ReadOnlyList<int32> = Task.JoinAll(a, b);
+                    const a: Task<int32> = Task.Launch(left, 7);
+                    const b: Task<int32> = Task.Launch(right, 9);
+                    const all: ReadOnlyList<int32> = Task.JoinAll(a, b);
                     return all[1] - all[0];
                 }}
             "#);
@@ -467,14 +467,14 @@ mod tests {
     #[ignore = "requires empty local runner-owned WANG_TEST_TYPED_SCALAR_ROOT"]
     fn stock_typed_nonadjacent_scalar_frame_rebinds_and_resumes_without_a_vm() {
         let root = fixture_root();
-        let sum = "let observed: int32 = await ticket; return carried + observed;";
-        let branched = "let bias: int32 = 2; let dead: int32 = 9;\n\
-            let observed: int32 = await ticket;\n\
-            if (observed >= bias) { let merged: int32 = observed + carried; return merged - bias; }\n\
+        let sum = "const observed: int32 = await ticket; return carried + observed;";
+        let branched = "const bias: int32 = 2; const dead: int32 = 9;\n\
+            const observed: int32 = await ticket;\n\
+            if (observed >= bias) { const merged: int32 = observed + carried; return merged - bias; }\n\
             else { return bias + carried; }";
-        let serial = "let first: int32 = await ticket; let second: Task<int32> = Task.Launch(worker, first); let next: int32 = await second; Assert(next == 2147483647); return carried;";
-        let chain = "let a: int32 = await ticket; let t2: Task<int32> = Task.Launch(worker, a); \
-            let b: int32 = await t2; let t3: Task<int32> = Task.Launch(worker, b); let c: int32 = await t3; return c;";
+        let serial = "const first: int32 = await ticket; const second: Task<int32> = Task.Launch(worker, first); const next: int32 = await second; Assert(next == 2147483647); return carried;";
+        let chain = "const a: int32 = await ticket; const t2: Task<int32> = Task.Launch(worker, a); \
+            const b: int32 = await t2; const t3: Task<int32> = Task.Launch(worker, b); const c: int32 = await t3; return c;";
         let increment = ("int32", "1", "int32", "n + 1");
         let old = ("int32", "2147483647", "int32", "n");
         let wide = ("int64", "9007199254740993", "int32", "41");
@@ -482,94 +482,94 @@ mod tests {
         let result_above_f64 = ("int64", "9007199254740993", "int64", "n");
         let result_max = ("int64", "9223372036854775807", "int64", "n");
         let result_min = ("int64", "-9223372036854775808", "int64", "n");
-        let check_above_f64 = "let observed: int64 = await ticket; Assert(observed == 9007199254740993); Assert(observed != 9007199254740992); return carried;";
-        let check_max = "let observed: int64 = await ticket; Assert(observed == 9223372036854775807); return carried;";
-        let split_wide = "let observed: int64 = await ticket; if (observed == 9007199254740993) { return carried + 40; } else { return carried + 70; }";
-        let split_min = "let observed: int64 = await ticket; if (observed == -9223372036854775808) { return carried + 80; } else { return carried; }";
+        let check_above_f64 = "const observed: int64 = await ticket; Assert(observed == 9007199254740993); Assert(observed != 9007199254740992); return carried;";
+        let check_max = "const observed: int64 = await ticket; Assert(observed == 9223372036854775807); return carried;";
+        let split_wide = "const observed: int64 = await ticket; if (observed == 9007199254740993) { return carried + 40; } else { return carried + 70; }";
+        let split_min = "const observed: int64 = await ticket; if (observed == -9223372036854775808) { return carried + 80; } else { return carried; }";
         let other_wide_result = ("int64", "9007199254740992", "int64", "n");
-        let check_min = "let observed: int64 = await ticket; Assert(observed == -9223372036854775808); return carried;";
+        let check_min = "const observed: int64 = await ticket; Assert(observed == -9223372036854775808); return carried;";
         let compare_exact = "Assert(n == 9007199254740993);";
         for (name, binding, check, tail, live_count, expected, (width, capture, result_type, returned)) in [
-            ("wrap", "let", "", sum, 1, Ok(i32::MIN), old),
+            ("wrap", "const", "", sum, 1, Ok(i32::MIN), old),
             ("ordinary", "var", "", sum, 0, Ok(i32::MIN), old),
-            ("failed", "let", "Assert(false);", sum, 1, Err("E_TYPED_TASK_FAILED"), old),
-            ("branched", "let", "", branched, 2, Ok(i32::MAX - 1), old),
-            ("wide", "let", compare_exact, sum, 1, Ok(42), wide),
-            ("wide_mismatch", "let", compare_exact, sum, 1, Err("E_TYPED_TASK_FAILED"), adjacent_wide),
-            ("result_above_f64", "let", "", check_above_f64, 0, Ok(1), result_above_f64),
-            ("result_max", "let", "", check_max, 0, Ok(1), result_max),
-            ("result_min", "let", "", check_min, 0, Ok(1), result_min),
-            ("split_wide", "let", "", split_wide, 1, Ok(41), result_above_f64),
-            ("split_wide_other", "let", "", split_wide, 1, Ok(71), other_wide_result),
-            ("split_min", "let", "", split_min, 1, Ok(81), result_min),
-            ("split_wide_failed", "let", "Assert(false);", split_wide, 1, Err("E_TYPED_TASK_FAILED"), result_above_f64),
-            ("join_result_ok", "let", "", "", 0, Ok(7), old),
-            ("join_result_authored_err", "let", "Assert(false);", "", 0, Ok(1), old),
-            ("join_result_unclassified", "let", "Assert(n == 8);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
-            ("join_result_serial_err", "let", "Assert(false);", "", 0, Ok(12), old),
-            ("join_result_serial_ok", "let", "", "", 0, Ok(0), old),
-            ("join_result_serial_hard", "let", "Assert(n == 8);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
-            ("join_result_lexical", "let", "Assert(false);", "", 0, Ok(3), old),
-            ("join_result_path_yes", "let", "Assert(false);", "", 0, Ok(2), old),
-            ("join_result_path_no", "let", "Assert(false);", "", 0, Ok(3), old),
-            ("join_result_path_hard", "let", "Assert(n == 8);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
-            ("join_result_nested_yes", "let", "Assert(false);", "", 0, Ok(2), old),
-            ("join_result_nested_empty", "let", "Assert(false);", "", 0, Ok(4), old),
-            ("join_result_range", "let", "Assert(false);", "", 0, Ok(4), old),
-            ("join_result_range_equal", "let", "Assert(false);", "", 0, Ok(1), old),
-            ("join_result_range_reverse", "let", "Assert(false);", "", 0, Ok(1), old),
-            ("join_result_range_top", "let", "Assert(false);", "", 0, Ok(2), old),
-            ("join_result_range_hard", "let", "Assert(n != 1);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
-            ("join_result_range_budget", "let", "Assert(false);", "", 0, Err("E_TYPED_TASK_RANGE_BUDGET"), old),
-            ("join_result_cancel_owned", "let", "", "", 0, Ok(0), old),
-            ("join_result_i64_precise", "let", "", "", 0, Ok(37), old),
-            ("join_result_i64_min", "let", "", "", 0, Ok(37), old),
-            ("join_result_i64_max", "let", "", "", 0, Ok(37), old),
-            ("join_result_i64_err", "let", "Assert(false);", "", 0, Ok(1), old),
-            ("group_ok", "let", "", "", 0, Ok(7), old),
-            ("group_four", "let", "", "", 0, Ok(4), old),
-            ("group_depend_ok", "let", "", "", 0, Ok(7), old),
-            ("group_depend_first", "let", "Assert(n != 10);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
-            ("group_depend_second", "let", "Assert(n != 3);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
-            ("group_four_failed_middle", "let", "Assert(n > 1);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
-            ("group_first", "let", "Assert(n == 3);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
-            ("group_second", "let", "Assert(n == 10);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
-            ("group_both", "let", "Assert(false);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
-            ("serial_ok", "let", "", serial, 0, Ok(1), old),
-            ("serial_chain", "let", "", chain, 0, Ok(4), increment),
-            ("serial_failed_middle", "let", "Assert(n == 1);", chain, 0, Err("E_TYPED_TASK_FAILED"), increment),
-            ("serial_failed_first", "let", "Assert(false);", serial, 0, Err("E_TYPED_TASK_FAILED"), old),
-            ("join_true", "let", "", "", 0, Ok(19), old),
-            ("join_false", "let", "", "", 0, Ok(29), old),
-            ("join_worker_failed", "let", "Assert(false);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
-            ("record_ok", "let", "", "", 0, Ok(16), old),
-            ("record_failed", "let", "Assert(false);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
-            ("helper_ok", "let", "", "", 0, Ok(7), old),
-            ("helper_failed", "let", "Assert(false);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
-            ("helper_recoverable_ok", "let", "", "", 0, Ok(17), old),
-            ("helper_recoverable_err", "let", "Assert(false);", "", 0, Ok(11), old),
-            ("helper_recoverable_hard", "let", "Assert(n != 7);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
-            ("helper_recoverable_unselected", "let", "Assert(false);", "", 0, Ok(18), old),
-            ("helper_window_independent", "let", "", "", 0, Ok(15), old),
-            ("helper_window_dependent", "let", "", "", 0, Ok(9), old),
-            ("helper_window_first_hard", "let", "Assert(n != 7);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
-            ("helper_window_second_hard", "let", "Assert(n != 8);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
-            ("helper_window_alternating", "let", "", "", 0, Ok(15), old),
-            ("helper_window_alternating_hard", "let", "Assert(n != 7);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
-            ("helper_window_nested_target", "let", "", "", 0, Err("E_TYPED_TASK_EXECUTOR"), old),
-            ("helper_range_repeated", "let", "", "", 0, Ok(11), old),
-            ("helper_range_empty", "let", "", "", 0, Ok(1), old),
-            ("helper_range_budget_shared", "let", "", "", 0, Err("E_TYPED_TASK_RANGE_BUDGET"), old),
-            ("helper_range_hard", "let", "Assert(n != 1);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
-            ("helper_mixed_root", "let", "", "", 0, Ok(10), old),
-            ("helper_mixed_root_hard", "let", "Assert(n != 7);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
-            ("helper_mixed_helper_hard", "let", "", "", 0, Err("E_TYPED_TASK_FAILED"), old),
-            ("helper_mixed_choice_yes", "let", "Assert(n > 5);", "", 0, Ok(9), old),
-            ("helper_mixed_choice_no", "let", "Assert(n > 5);", "", 0, Ok(4), old),
-            ("helper_mixed_choice_hard", "let", "Assert(n <= 5);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
-            ("text_same", "let", "", "", 0, Ok(7), ("string", "森林", "int32", "")),
-            ("text_distinct", "let", "", "", 0, Ok(9), ("string", "森琳", "int32", "")),
-            ("text_over_limit", "let", "", "", 0, Err("E_TYPED_TASK_CAPTURE_LENGTH"), ("string", "森林", "int32", "")),
+            ("failed", "const", "Assert(false);", sum, 1, Err("E_TYPED_TASK_FAILED"), old),
+            ("branched", "const", "", branched, 2, Ok(i32::MAX - 1), old),
+            ("wide", "const", compare_exact, sum, 1, Ok(42), wide),
+            ("wide_mismatch", "const", compare_exact, sum, 1, Err("E_TYPED_TASK_FAILED"), adjacent_wide),
+            ("result_above_f64", "const", "", check_above_f64, 0, Ok(1), result_above_f64),
+            ("result_max", "const", "", check_max, 0, Ok(1), result_max),
+            ("result_min", "const", "", check_min, 0, Ok(1), result_min),
+            ("split_wide", "const", "", split_wide, 1, Ok(41), result_above_f64),
+            ("split_wide_other", "const", "", split_wide, 1, Ok(71), other_wide_result),
+            ("split_min", "const", "", split_min, 1, Ok(81), result_min),
+            ("split_wide_failed", "const", "Assert(false);", split_wide, 1, Err("E_TYPED_TASK_FAILED"), result_above_f64),
+            ("join_result_ok", "const", "", "", 0, Ok(7), old),
+            ("join_result_authored_err", "const", "Assert(false);", "", 0, Ok(1), old),
+            ("join_result_unclassified", "const", "Assert(n == 8);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
+            ("join_result_serial_err", "const", "Assert(false);", "", 0, Ok(12), old),
+            ("join_result_serial_ok", "const", "", "", 0, Ok(0), old),
+            ("join_result_serial_hard", "const", "Assert(n == 8);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
+            ("join_result_lexical", "const", "Assert(false);", "", 0, Ok(3), old),
+            ("join_result_path_yes", "const", "Assert(false);", "", 0, Ok(2), old),
+            ("join_result_path_no", "const", "Assert(false);", "", 0, Ok(3), old),
+            ("join_result_path_hard", "const", "Assert(n == 8);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
+            ("join_result_nested_yes", "const", "Assert(false);", "", 0, Ok(2), old),
+            ("join_result_nested_empty", "const", "Assert(false);", "", 0, Ok(4), old),
+            ("join_result_range", "const", "Assert(false);", "", 0, Ok(4), old),
+            ("join_result_range_equal", "const", "Assert(false);", "", 0, Ok(1), old),
+            ("join_result_range_reverse", "const", "Assert(false);", "", 0, Ok(1), old),
+            ("join_result_range_top", "const", "Assert(false);", "", 0, Ok(2), old),
+            ("join_result_range_hard", "const", "Assert(n != 1);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
+            ("join_result_range_budget", "const", "Assert(false);", "", 0, Err("E_TYPED_TASK_RANGE_BUDGET"), old),
+            ("join_result_cancel_owned", "const", "", "", 0, Ok(0), old),
+            ("join_result_i64_precise", "const", "", "", 0, Ok(37), old),
+            ("join_result_i64_min", "const", "", "", 0, Ok(37), old),
+            ("join_result_i64_max", "const", "", "", 0, Ok(37), old),
+            ("join_result_i64_err", "const", "Assert(false);", "", 0, Ok(1), old),
+            ("group_ok", "const", "", "", 0, Ok(7), old),
+            ("group_four", "const", "", "", 0, Ok(4), old),
+            ("group_depend_ok", "const", "", "", 0, Ok(7), old),
+            ("group_depend_first", "const", "Assert(n != 10);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
+            ("group_depend_second", "const", "Assert(n != 3);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
+            ("group_four_failed_middle", "const", "Assert(n > 1);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
+            ("group_first", "const", "Assert(n == 3);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
+            ("group_second", "const", "Assert(n == 10);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
+            ("group_both", "const", "Assert(false);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
+            ("serial_ok", "const", "", serial, 0, Ok(1), old),
+            ("serial_chain", "const", "", chain, 0, Ok(4), increment),
+            ("serial_failed_middle", "const", "Assert(n == 1);", chain, 0, Err("E_TYPED_TASK_FAILED"), increment),
+            ("serial_failed_first", "const", "Assert(false);", serial, 0, Err("E_TYPED_TASK_FAILED"), old),
+            ("join_true", "const", "", "", 0, Ok(19), old),
+            ("join_false", "const", "", "", 0, Ok(29), old),
+            ("join_worker_failed", "const", "Assert(false);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
+            ("record_ok", "const", "", "", 0, Ok(16), old),
+            ("record_failed", "const", "Assert(false);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
+            ("helper_ok", "const", "", "", 0, Ok(7), old),
+            ("helper_failed", "const", "Assert(false);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
+            ("helper_recoverable_ok", "const", "", "", 0, Ok(17), old),
+            ("helper_recoverable_err", "const", "Assert(false);", "", 0, Ok(11), old),
+            ("helper_recoverable_hard", "const", "Assert(n != 7);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
+            ("helper_recoverable_unselected", "const", "Assert(false);", "", 0, Ok(18), old),
+            ("helper_window_independent", "const", "", "", 0, Ok(15), old),
+            ("helper_window_dependent", "const", "", "", 0, Ok(9), old),
+            ("helper_window_first_hard", "const", "Assert(n != 7);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
+            ("helper_window_second_hard", "const", "Assert(n != 8);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
+            ("helper_window_alternating", "const", "", "", 0, Ok(15), old),
+            ("helper_window_alternating_hard", "const", "Assert(n != 7);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
+            ("helper_window_nested_target", "const", "", "", 0, Err("E_TYPED_TASK_EXECUTOR"), old),
+            ("helper_range_repeated", "const", "", "", 0, Ok(11), old),
+            ("helper_range_empty", "const", "", "", 0, Ok(1), old),
+            ("helper_range_budget_shared", "const", "", "", 0, Err("E_TYPED_TASK_RANGE_BUDGET"), old),
+            ("helper_range_hard", "const", "Assert(n != 1);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
+            ("helper_mixed_root", "const", "", "", 0, Ok(10), old),
+            ("helper_mixed_root_hard", "const", "Assert(n != 7);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
+            ("helper_mixed_helper_hard", "const", "", "", 0, Err("E_TYPED_TASK_FAILED"), old),
+            ("helper_mixed_choice_yes", "const", "Assert(n > 5);", "", 0, Ok(9), old),
+            ("helper_mixed_choice_no", "const", "Assert(n > 5);", "", 0, Ok(4), old),
+            ("helper_mixed_choice_hard", "const", "Assert(n <= 5);", "", 0, Err("E_TYPED_TASK_FAILED"), old),
+            ("text_same", "const", "", "", 0, Ok(7), ("string", "森林", "int32", "")),
+            ("text_distinct", "const", "", "", 0, Ok(9), ("string", "森琳", "int32", "")),
+            ("text_over_limit", "const", "", "", 0, Err("E_TYPED_TASK_CAPTURE_LENGTH"), ("string", "森林", "int32", "")),
         ] {
             let path = root.join(format!("{name}.wang"));
             let source = if name.starts_with("join_result_i64_") {
@@ -594,9 +594,9 @@ mod tests {
                         }};
                     }}
                     fn main() -> int32 {{
-                        let expected: int64 = {bits};
-                        let t: Task<int64> = Task.Launch(worker, expected);
-                        let r = Task.JoinResult(t);
+                        const expected: int64 = {bits};
+                        const t: Task<int64> = Task.Launch(worker, expected);
+                        const r = Task.JoinResult(t);
                         return decode(r, expected, {rejects});
                     }}
                 "#).lines().map(str::trim).collect::<Vec<_>>().join("\n")
@@ -604,12 +604,12 @@ mod tests {
                 r#"
                     async fn worker(n: int32) -> int32 { return n + 1; }
                     fn main() -> int32 {
-                        let t: Task<int32> = Task.Launch(worker, 7);
-                        let cancelled: bool = Task.CancelAndJoin(t);
+                        const t: Task<int32> = Task.Launch(worker, 7);
+                        const cancelled: bool = Task.CancelAndJoin(t);
                         var marker: int32 = 2;
                         if (cancelled) { marker = 1; }
-                        let u: Task<int32> = Task.Launch(worker, marker);
-                        let n = await u;
+                        const u: Task<int32> = Task.Launch(worker, marker);
+                        const n = await u;
                         return n;
                     }
                 "#.to_owned()
@@ -625,16 +625,16 @@ mod tests {
                     async fn worker(n: int32) -> int32 {{ {check} return n; }}
                     async fn increment(n: int32) -> int32 {{ return n + 1; }}
                     fn main() -> int32 {{
-                        let start: int32 = {start};
-                        let end: int32 = {end};
+                        const start: int32 = {start};
+                        const end: int32 = {end};
                         var sum: int32 = 0;
                         for i in start..end {{
-                            let t: Task<int32> = Task.Launch(worker, i);
-                            let r = Task.JoinResult(t);
+                            const t: Task<int32> = Task.Launch(worker, i);
+                            const r = Task.JoinResult(t);
                             sum += match (r) {{ Result.Ok(n) => n, Result.Error(code) => code }};
                         }}
-                        let v: Task<int32> = Task.Launch(increment, sum);
-                        let done = await v;
+                        const v: Task<int32> = Task.Launch(increment, sum);
+                        const done = await v;
                         return done;
                     }}
                 "#)
@@ -647,13 +647,13 @@ mod tests {
                         var seed: int32 = {initial};
                         if (seed > 0) {{
                             if (seed > 10) {{
-                                let t: Task<int32> = Task.Launch(rejected, seed);
-                                let a = Task.JoinResult(t);
+                                const t: Task<int32> = Task.Launch(rejected, seed);
+                                const a = Task.JoinResult(t);
                                 seed = match (a) {{ Result.Ok(x) => x, Result.Error(reason) => reason }};
                             }} else {{ seed = seed + 2; }}
                         }} else {{ seed = 9; }}
-                        let v: Task<int32> = Task.Launch(next, seed);
-                        let n = await v;
+                        const v: Task<int32> = Task.Launch(next, seed);
+                        const n = await v;
                         return n;
                     }}
                 "#)
@@ -665,16 +665,16 @@ mod tests {
                     fn main() -> int32 {{
                         var seed: int32 = {initial};
                         if (seed > 10) {{
-                            let t: Task<int32> = Task.Launch(rejected, seed);
-                            let a = Task.JoinResult(t);
+                            const t: Task<int32> = Task.Launch(rejected, seed);
+                            const a = Task.JoinResult(t);
                             seed = match (a) {{ Result.Ok(x) => x, Result.Error(reason) => reason }};
                         }} else {{
-                            let t: Task<int32> = Task.Launch(next, seed);
-                            let a = Task.JoinResult(t);
+                            const t: Task<int32> = Task.Launch(next, seed);
+                            const a = Task.JoinResult(t);
                             seed = match (a) {{ Result.Ok(x) => x, Result.Error(reason) => reason }};
                         }}
-                        let v: Task<int32> = Task.Launch(next, seed);
-                        let n = await v;
+                        const v: Task<int32> = Task.Launch(next, seed);
+                        const n = await v;
                         return n;
                     }}
                 "#)
@@ -685,17 +685,17 @@ mod tests {
                     fn main() -> int32 {{
                         var seed: int32 = 0;
                         {{
-                            let t: Task<int32> = Task.Launch(reject, 6);
-                            let a = Task.JoinResult(t);
+                            const t: Task<int32> = Task.Launch(reject, 6);
+                            const a = Task.JoinResult(t);
                             seed = match (a) {{ Result.Ok(n) => n, Result.Error(code) => code }};
                             {{
-                                let u: Task<int32> = Task.Launch(next, seed);
-                                let b = Task.JoinResult(u);
+                                const u: Task<int32> = Task.Launch(next, seed);
+                                const b = Task.JoinResult(u);
                                 seed = match (b) {{ Result.Ok(n) => n, Result.Error(code) => code }};
                             }}
                         }}
-                        let v: Task<int32> = Task.Launch(next, seed);
-                        let n = await v;
+                        const v: Task<int32> = Task.Launch(next, seed);
+                        const n = await v;
                         return n;
                     }}
                 "#)
@@ -704,12 +704,12 @@ mod tests {
                     async fn first(n: int32) -> int32 {{ {check} return n; }}
                     async fn second(n: int32) -> int32 {{ return n * 2; }}
                     fn main() -> int32 {{
-                        let ticket: Task<int32> = Task.Launch(first, 12);
-                        let a: Result<int32, int32> = Task.JoinResult(ticket);
+                        const ticket: Task<int32> = Task.Launch(first, 12);
+                        const a: Result<int32, int32> = Task.JoinResult(ticket);
                         var seed: int32 = match (a) {{ Result.Ok(value) => value, Result.Error(reason) => reason }};
                         if (seed == 1) {{ seed = seed + 5; }} else {{ seed = 0; }}
-                        let next: Task<int32> = Task.Launch(second, seed);
-                        let b: Result<int32, int32> = Task.JoinResult(next);
+                        const next: Task<int32> = Task.Launch(second, seed);
+                        const b: Result<int32, int32> = Task.JoinResult(next);
                         return match (b) {{ Result.Ok(value) => value, Result.Error(reason) => reason }};
                     }}
                 "#)
@@ -717,8 +717,8 @@ mod tests {
                 format!(r#"
                     async fn worker(n: int32) -> int32 {{ {check} return n; }}
                     fn main() -> int32 {{
-                        let ticket: Task<int32> = Task.Launch(worker, 7);
-                        let result: Result<int32, int32> = Task.JoinResult(ticket);
+                        const ticket: Task<int32> = Task.Launch(worker, 7);
+                        const result: Result<int32, int32> = Task.JoinResult(ticket);
                         return match (result) {{
                             Result.Ok(value) => value,
                             Result.Error(reason) => reason,
@@ -729,12 +729,12 @@ mod tests {
                 format!(r#"
                     async fn worker(n: int32) -> int32 {{ {check} return n; }}
                     fn main() -> int32 {{
-                        let t0: Task<int32> = Task.Launch(worker, 10);
-                        let t1: Task<int32> = Task.Launch(worker, 3);
-                        let a0: int32 = await t0;
-                        let t2: Task<int32> = Task.Launch(worker, a0);
-                        let a1: int32 = await t1;
-                        let a2: int32 = await t2;
+                        const t0: Task<int32> = Task.Launch(worker, 10);
+                        const t1: Task<int32> = Task.Launch(worker, 3);
+                        const a0: int32 = await t0;
+                        const t2: Task<int32> = Task.Launch(worker, a0);
+                        const a1: int32 = await t1;
+                        const a2: int32 = await t2;
                         return a2 - a1;
                     }}
                 "#)
@@ -742,14 +742,14 @@ mod tests {
                 format!(r#"
                     async fn worker(n: int32) -> int32 {{ {check} return n; }}
                     fn main() -> int32 {{
-                        let t0: Task<int32> = Task.Launch(worker, 2);
-                        let t1: Task<int32> = Task.Launch(worker, 1);
-                        let t2: Task<int32> = Task.Launch(worker, 4);
-                        let t3: Task<int32> = Task.Launch(worker, 3);
-                        let a0: int32 = await t0;
-                        let a1: int32 = await t1;
-                        let a2: int32 = await t2;
-                        let a3: int32 = await t3;
+                        const t0: Task<int32> = Task.Launch(worker, 2);
+                        const t1: Task<int32> = Task.Launch(worker, 1);
+                        const t2: Task<int32> = Task.Launch(worker, 4);
+                        const t3: Task<int32> = Task.Launch(worker, 3);
+                        const a0: int32 = await t0;
+                        const a1: int32 = await t1;
+                        const a2: int32 = await t2;
+                        const a3: int32 = await t3;
                         return (a0 + a1) + (a2 - a3);
                     }}
                 "#)
@@ -757,10 +757,10 @@ mod tests {
                 format!(r#"
                     async fn worker(n: int32) -> int32 {{ {check} return n; }}
                     fn main() -> int32 {{
-                        let first: Task<int32> = Task.Launch(worker, 10);
-                        let second: Task<int32> = Task.Launch(worker, 3);
-                        let a: int32 = await first;
-                        let b: int32 = await second;
+                        const first: Task<int32> = Task.Launch(worker, 10);
+                        const second: Task<int32> = Task.Launch(worker, 3);
+                        const a: int32 = await first;
+                        const b: int32 = await second;
                         return a - b;
                     }}
                 "#)
@@ -771,26 +771,26 @@ mod tests {
                     async fn left(n: int32) -> int32 {{ {check} return n + 1; }}
                     async fn right(n: int32) -> int32 {{ Assert(n <= 5); return n - 1; }}
                     fn up(n: int32) -> int32 {{
-                        let t: Task<int32> = Task.Launch(left, n);
-                        let r = Task.JoinResult(t);
+                        const t: Task<int32> = Task.Launch(left, n);
+                        const r = Task.JoinResult(t);
                         return match (r) {{ Result.Ok(v) => v, Result.Error(e) => e }};
                     }}
                     fn down(n: int32) -> int32 {{
-                        let t: Task<int32> = Task.Launch(right, n);
-                        let r = Task.JoinResult(t);
+                        const t: Task<int32> = Task.Launch(right, n);
+                        const r = Task.JoinResult(t);
                         return match (r) {{ Result.Ok(v) => v, Result.Error(e) => e }};
                     }}
                     fn main() -> int32 {{
-                        let first: Task<int32> = Task.Launch(inc, {start});
-                        let seed = await first;
+                        const first: Task<int32> = Task.Launch(inc, {start});
+                        const seed = await first;
                         if (seed > 5) {{
-                            let local = up(seed);
-                            let more = up(local);
+                            const local = up(seed);
+                            const more = up(local);
                         }} else {{
-                            let local = down(seed);
+                            const local = down(seed);
                         }}
-                        let last: Task<int32> = Task.Launch(inc, seed);
-                        let value = await last;
+                        const last: Task<int32> = Task.Launch(inc, seed);
+                        const value = await last;
                         return value;
                     }}
                 "#).lines().map(str::trim).collect::<Vec<_>>().join("\n")
@@ -800,16 +800,16 @@ mod tests {
                     async fn inc(n: int32) -> int32 {{ {check} return n + 1; }}
                     async fn reject(n: int32) -> int32 {{ {rejection} return n; }}
                     fn decorate(n: int32) -> int32 {{
-                        let task: Task<int32> = Task.Launch(reject, n);
-                        let observed = Task.JoinResult(task);
+                        const task: Task<int32> = Task.Launch(reject, n);
+                        const observed = Task.JoinResult(task);
                         return match (observed) {{ Result.Ok(v) => v, Result.Error(e) => n + e }};
                     }}
                     fn main() -> int32 {{
-                        let first: Task<int32> = Task.Launch(inc, 7);
-                        let seed = await first;
-                        let middle = decorate(seed);
-                        let last: Task<int32> = Task.Launch(inc, middle);
-                        let value = await last;
+                        const first: Task<int32> = Task.Launch(inc, 7);
+                        const seed = await first;
+                        const middle = decorate(seed);
+                        const last: Task<int32> = Task.Launch(inc, middle);
+                        const value = await last;
                         return value;
                     }}
                 "#).lines().map(str::trim).collect::<Vec<_>>().join("\n")
@@ -822,20 +822,20 @@ mod tests {
                 format!(r#"
                     async fn worker(n: int32) -> int32 {{ {check} return n + 1; }}
                     fn convert(n: int32) -> int32 {{
-                        let start: int32 = 0;
+                        const start: int32 = 0;
                         var sum: int32 = 0;
                         for i in start..n {{
-                            let t: Task<int32> = Task.Launch(worker, i);
-                            let r = Task.JoinResult(t);
+                            const t: Task<int32> = Task.Launch(worker, i);
+                            const r = Task.JoinResult(t);
                             sum += match (r) {{ Result.Ok(v) => v, Result.Error(e) => e }};
                         }}
-                        let last: Task<int32> = Task.Launch(worker, sum);
-                        let r = Task.JoinResult(last);
+                        const last: Task<int32> = Task.Launch(worker, sum);
+                        const r = Task.JoinResult(last);
                         return match (r) {{ Result.Ok(v) => v, Result.Error(e) => e }};
                     }}
                     fn main() -> int32 {{
-                        let first = convert({first});
-                        let second = convert({second});
+                        const first = convert({first});
+                        const second = convert({second});
                         return second;
                     }}
                 "#).lines().map(str::trim).collect::<Vec<_>>().join("\n")
@@ -845,38 +845,38 @@ mod tests {
                     async fn increment(n: int32) -> int32 {{ return n + 1; }}
                     async fn twice(n: int32) -> int32 {{ {check} return n * 2; }}
                     fn zeta(n: int32) -> int32 {{
-                        let t: Task<int32> = Task.Launch(increment, n);
-                        let r = Task.JoinResult(t);
-                        let seed = match (r) {{ Result.Ok(v) => v, Result.Error(e) => e }};
+                        const t: Task<int32> = Task.Launch(increment, n);
+                        const r = Task.JoinResult(t);
+                        const seed = match (r) {{ Result.Ok(v) => v, Result.Error(e) => e }};
                         return {nested};
                     }}
                     fn alpha(n: int32) -> int32 {{
-                        let t: Task<int32> = Task.Launch(twice, n);
-                        let r = Task.JoinResult(t);
+                        const t: Task<int32> = Task.Launch(twice, n);
+                        const r = Task.JoinResult(t);
                         return match (r) {{ Result.Ok(v) => v, Result.Error(e) => e }};
                     }}
                     fn main() -> int32 {{
-                        let first = zeta(6);
-                        let second = alpha(first);
-                        let third = zeta(second);
+                        const first = zeta(6);
+                        const second = alpha(first);
+                        const third = zeta(second);
                         return third;
                     }}
                 "#).lines().map(str::trim).collect::<Vec<_>>().join("\n")
             } else if name.starts_with("helper_window_") {
                 let input = if name == "helper_window_independent" { "14" } else { "first" };
                 let tail = if name == "helper_window_second_hard" {
-                    "let last = convert(second); return last;"
+                    "const last = convert(second); return last;"
                 } else { "return second;" };
                 format!(r#"
                     async fn worker(n: int32) -> int32 {{ {check} return n + 1; }}
                     fn convert(n: int32) -> int32 {{
-                        let t: Task<int32> = Task.Launch(worker, n);
-                        let r = Task.JoinResult(t);
+                        const t: Task<int32> = Task.Launch(worker, n);
+                        const r = Task.JoinResult(t);
                         return match (r) {{ Result.Ok(v) => v, Result.Error(e) => e }};
                     }}
                     fn main() -> int32 {{
-                        let first = convert(7);
-                        let second = convert({input});
+                        const first = convert(7);
+                        const second = convert({input});
                         {tail}
                     }}
                 "#)
@@ -891,12 +891,12 @@ mod tests {
                     fn convert(n: int32) -> int32 {{
                         var seed: int32 = n;
                         if (n == 7) {{
-                            let first: Task<int32> = Task.Launch(worker, seed);
-                            let seen = Task.JoinResult(first);
+                            const first: Task<int32> = Task.Launch(worker, seed);
+                            const seen = Task.JoinResult(first);
                             seed = decode(seen);
                         }}
-                        let second: Task<int32> = Task.Launch(next, seed);
-                        let observed = Task.JoinResult(second);
+                        const second: Task<int32> = Task.Launch(next, seed);
+                        const observed = Task.JoinResult(second);
                         return decode(observed);
                     }}
                     fn main() -> int32 {{ return convert({input}); }}
@@ -905,8 +905,8 @@ mod tests {
                 format!(r#"
                     async fn worker(n: int32) -> int32 {{ {check} return n; }}
                     fn convert(n: int32) -> int32 {{
-                        let job: Task<int32> = Task.Launch(worker, n);
-                        let observed: int32 = await job;
+                        const job: Task<int32> = Task.Launch(worker, n);
+                        const observed: int32 = await job;
                         return observed;
                     }}
                     fn main() -> int32 {{ return convert(7); }}
@@ -919,15 +919,15 @@ mod tests {
                 format!(r#"
                     async fn worker(n: int32) -> int32 {{ {check} return n + 1; }}
                     fn main() -> int32 {{
-                        let ticket: Task<int32> = Task.Launch(worker, 7);
-                        let select_then: bool = {select_then};
+                        const ticket: Task<int32> = Task.Launch(worker, 7);
+                        const select_then: bool = {select_then};
                         var score: int32 = 0;
                         if (select_then) {{
-                            let points: int32 = await ticket;
+                            const points: int32 = await ticket;
                             {poison}
                             score = points + 10;
                         }} else {{
-                            let points: int32 = await ticket;
+                            const points: int32 = await ticket;
                             {poison}
                             score = points + 20;
                         }}
@@ -944,8 +944,8 @@ mod tests {
                         return new Score {{ right: n + 2, left: n }};
                     }}
                     fn main() -> int32 {{
-                        let request: Task<Score> = Task.Launch(worker, 7);
-                        let result: Score = await request;
+                        const request: Task<Score> = Task.Launch(worker, 7);
+                        const result: Score = await request;
                         {poison}
                         return result.left + result.right;
                     }}
@@ -953,13 +953,13 @@ mod tests {
             } else if name.starts_with("text_") {
                 let prefix = if name == "text_over_limit" {
                     // 6 * 2^10 UTF-8 bytes at runtime, from a tiny source file.
-                    let mut prefix = format!("let s0: string = \"{capture}\";");
+                    let mut prefix = format!("const s0: string = \"{capture}\";");
                     for at in 0..10 {
                         prefix.push_str(&format!("let s{}: string = s{at} + s{at};", at + 1));
                     }
-                    prefix + "let label: string = s10;"
+                    prefix + "const label: string = s10;"
                 } else {
-                    format!("let label: string = \"{capture}\";")
+                    format!("const label: string = \"{capture}\";")
                 };
                 format!(r#"
                     async fn worker(label: string) -> int32 {{
@@ -967,8 +967,8 @@ mod tests {
                     }}
                     fn main() -> int32 {{
                         {prefix}
-                        let job: Task<int32> = Task.Launch(worker, label);
-                        let code: int32 = await job;
+                        const job: Task<int32> = Task.Launch(worker, label);
+                        const code: int32 = await job;
                         return code;
                     }}
                 "#)
@@ -976,7 +976,7 @@ mod tests {
                 format!(r#"
                 async fn worker(n: {width}) -> {result_type} {{ {check} return {returned}; }}
                 fn main() -> int32 {{
-                    let ticket: Task<{result_type}> = Task.Launch(worker, {capture});
+                    const ticket: Task<{result_type}> = Task.Launch(worker, {capture});
                     {binding} carried: int32 = 1;
                     {tail}
                 }}

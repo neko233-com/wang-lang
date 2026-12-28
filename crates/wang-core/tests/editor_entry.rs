@@ -87,7 +87,7 @@ fn misplaced_bindings_are_rejected_on_their_own_span_in_both_modules() {
         "pub class Tool { @Editor.Inspect value:int32; }",
         "@Editor.Inspector pub fn Run(){}",
         "@Editor.Toolbar pub class Tool { value:int32; }",
-        "@Editor.Button let label:string=\"test\";",
+        "@Editor.Button const label:string=\"test\";",
         "@Editor.Inspector enum Mode { Off = 0 }",
         "enum Mode { @Editor.Preview(\".off\") Off = 0 }",
         "@Editor.ProjectSettings interface Tool { fn Run(); }",

@@ -73,13 +73,13 @@ class Pair<L, R> {
     fn Right() -> R { return self.right; }
 }
 fn main() {
-    let edges = new Pair<int8, uint16> { left: -128, right: 0xFE_DC };
-    let literal = new Pair<int8, uint16> { left: 0b1_11, right: 0xFFFF };
-    let narrow: int8 = 7;
-    let unsigned: uint16 = 2;
+    const edges = new Pair<int8, uint16> { left: -128, right: 0xFE_DC };
+    const literal = new Pair<int8, uint16> { left: 0b1_11, right: 0xFFFF };
+    const narrow: int8 = 7;
+    const unsigned: uint16 = 2;
     var same = new Pair { left: narrow, right: unsigned };
     same = literal;
-    let extreme = new Pair<uint64, int32> { right: -(-35), left: 18446744073709551615 };
+    const extreme = new Pair<uint64, int32> { right: -(-35), left: 18446744073709551615 };
     Io.Println(edges.Left());
     Io.Println(edges.Right());
     Io.Println(same.Left());
@@ -92,15 +92,15 @@ fn main() {
     const BAD: &str = r#"
 class Slot<T> { readonly value: T; }
 fn main() {
-    let tooBig = new Slot<int8> { value: 128 };
-    let negative = new Slot<uint8> { value: -1 };
-    let narrow: int8 = 7;
-    let typedWiden = new Slot<int32> { value: narrow };
-    let wide: int32 = 7;
-    let typedNarrow = new Slot<int8> { value: wide };
-    let boxed: any = 7;
-    let erased = new Slot<int8> { value: boxed };
-    let arithmetic = new Slot<int8> { value: 1 + 2 };
+    const tooBig = new Slot<int8> { value: 128 };
+    const negative = new Slot<uint8> { value: -1 };
+    const narrow: int8 = 7;
+    const typedWiden = new Slot<int32> { value: narrow };
+    const wide: int32 = 7;
+    const typedNarrow = new Slot<int8> { value: wide };
+    const boxed: any = 7;
+    const erased = new Slot<int8> { value: boxed };
+    const arithmetic = new Slot<int8> { value: 1 + 2 };
 }
 "#;
     let scratch = Scratch(support::exclusive_temp_dir("explicit-class-integer-literals"));

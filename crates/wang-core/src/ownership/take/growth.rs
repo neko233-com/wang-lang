@@ -132,7 +132,7 @@ mod tests {
     fn growth_does_not_authorize_a_replaced_body_with_identical_source_and_ids() {
         let check = || crate::driver::build_sources("main.wang", &[(
             "main.wang".into(),
-            "fn main() { let b = Bytes.New(2); let ok = Bytes.TryGrow(b, 4); }".into(),
+            "fn main() { const b = Bytes.New(2); const ok = Bytes.TryGrow(b, 4); }".into(),
         )]).unwrap();
         let mut a = check();
         let b = check();

@@ -9,7 +9,7 @@ class Parcel { nested: any; }
 fn deadline() -> Task { return Task.AfterMs(15); }
 fn finish(t: Task) -> bool { return t.Join(); }
 fn fill(outer: Parcel, bytes: byte[], raw: bool) {
-    let alias = outer.nested as Packet;
+    const alias = outer.nested as Packet;
     if (raw) {
         alias.data = bytes.View().Sub(1, 2);
     } else {
@@ -21,19 +21,19 @@ fn task_operand(t: Task, outer: Parcel, bytes: byte[], raw: bool) -> Task {
     return t;
 }
 fn sample(outer: Parcel, raw: bool) -> int32 {
-    let nested = outer.nested as Packet;
+    const nested = outer.nested as Packet;
     if (raw) {
-        let window = nested.data as memview;
+        const window = nested.data as memview;
         return window.Get(0);
     }
-    let copied = nested.data as byte[];
+    const copied = nested.data as byte[];
     return copied.Get(0);
 }
 async fn guard(t: Task, raw: bool) -> int32 {
-    let bytes = b"ABC";
-    let package = new Parcel { nested: new Packet { data: 0 } };
-    let kept: any = 7 as int32;
-    let ready: bool = await task_operand(t, package, bytes, raw).Join();
+    const bytes = b"ABC";
+    const package = new Parcel { nested: new Packet { data: 0 } };
+    const kept: any = 7 as int32;
+    const ready: bool = await task_operand(t, package, bytes, raw).Join();
     Assert(ready);
     bytes.Set(1, 90);
     AssertEq(kept, kept);
@@ -48,18 +48,18 @@ async fn standalone(t: Task, opaque: any) -> int32 {
 async fn step(n: int32) -> int32 { return n + 1; }
 fn local_step(n: int32) -> int32 { return n + 1; }
 async fn same_stack() -> int32 {
-    let bytes = b"ABC";
-    let package = new Parcel { nested: new Packet { data: 0 } };
+    const bytes = b"ABC";
+    const package = new Parcel { nested: new Packet { data: 0 } };
     fill(package, bytes, true);
-    let advance = await local_step(1);
+    const advance = await local_step(1);
     bytes.Set(1, 90);
     return sample(package, true) + advance;
 }
 async fn typed_step() -> int32 {
-    let bytes = b"ABC";
-    let package = new Parcel { nested: new Packet { data: 0 } };
+    const bytes = b"ABC";
+    const package = new Parcel { nested: new Packet { data: 0 } };
     fill(package, bytes, true);
-    let advance = match (await step(1)) {
+    const advance = match (await step(1)) {
         TaskOutcome.Ready(v) => v,
         TaskOutcome.Cancelled() => -1,
         TaskOutcome.Failed() => -2,

@@ -65,8 +65,8 @@ fn relay(input: Channel<left.Mode>) -> Channel<left.Mode> {
     return input as Channel<left.Mode>;
 }
 fn main() {
-    let input: Channel<left.Mode> = Channel.Create(1);
-    let opaque: any = relay(input) as any;
+    const input: Channel<left.Mode> = Channel.Create(1);
+    const opaque: any = relay(input) as any;
 }
 "#;
     let nominal = "pub enum Mode { Ready = 7, }";

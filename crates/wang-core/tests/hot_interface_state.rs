@@ -88,8 +88,8 @@ fn local_hot_interface_keeps_concrete_alias_and_refuses_changed_contract_or_live
 fn direct_hot_interface_array_preserves_repeated_concrete_alias_and_rejects_bad_dispatch() {
     let old_source = OLD.replace("hot var current: Reader = held;", "hot var actors: [Reader] = [held, held];")
         .replace("Io.Println(current.sample(1));", r#"
-            let first: Reader = actors[0];
-            let second: Reader = actors[1];
+            const first: Reader = actors[0];
+            const second: Reader = actors[1];
             Io.Println(first.sample(1));
             Io.Println(second.sample(2));
         "#);
@@ -139,7 +139,7 @@ fn direct_array_copy_cannot_authorize_nested_or_readonly_interface_alias() {
 
     let ingredients = OLD.replace("hot var current: Reader = held;",
         "hot var actors: [Reader] = [held];\n__ALIAS__")
-        .replace("Io.Println(current.sample(1));", "let actor: Reader = __READ__;\n    Io.Println(actor.sample(1));");
+        .replace("Io.Println(current.sample(1));", "const actor: Reader = __READ__;\n    Io.Println(actor.sample(1));");
     for (alias, read, slot, path) in [
         ("class Group { actors: [Reader]; }\nhot var backup: Group = new Group { actors: actors };",
             "backup.actors[0]", "backup", "backup.actors[0]"),

@@ -14,23 +14,23 @@ fn must(value: bool) {
 }
 
 async fn nested(first: Task, outer: Task, inner: Task, merge: Task) {
-    let wait_outcome_0 = await first;
-    let a = match (wait_outcome_0) {
+    const wait_outcome_0 = await first;
+    const a = match (wait_outcome_0) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
     };
     if (decide(a, 1)) {
-        let wait_outcome_1 = await outer;
-        let b = match (wait_outcome_1) {
+        const wait_outcome_1 = await outer;
+        const b = match (wait_outcome_1) {
             TaskOutcome.Ready() => true,
             TaskOutcome.Cancelled() => false,
             TaskOutcome.Failed() => false,
         };
-        let local = 23;
+        const local = 23;
         if (decide(b, 2)) {
-            let wait_outcome_2 = await inner;
-            let c = match (wait_outcome_2) {
+            const wait_outcome_2 = await inner;
+            const c = match (wait_outcome_2) {
                 TaskOutcome.Ready() => true,
                 TaskOutcome.Cancelled() => false,
                 TaskOutcome.Failed() => false,
@@ -38,32 +38,32 @@ async fn nested(first: Task, outer: Task, inner: Task, merge: Task) {
             must(c && local == 23);
             Io.Println("inner arm completed");
         } else {
-            let wait_outcome_3 = await first;
-            let c = match (wait_outcome_3) {
+            const wait_outcome_3 = await first;
+            const c = match (wait_outcome_3) {
                 TaskOutcome.Ready() => true,
                 TaskOutcome.Cancelled() => false,
                 TaskOutcome.Failed() => false,
             };
             Panic("wrong nested arm");
         }
-        let wait_outcome_4 = await merge;
-        let joined = match (wait_outcome_4) {
+        const wait_outcome_4 = await merge;
+        const joined = match (wait_outcome_4) {
             TaskOutcome.Ready() => true,
             TaskOutcome.Cancelled() => false,
             TaskOutcome.Failed() => false,
         };
         must(joined && local == 23);
     } else {
-        let wait_outcome_5 = await inner;
-        let other = match (wait_outcome_5) {
+        const wait_outcome_5 = await inner;
+        const other = match (wait_outcome_5) {
             TaskOutcome.Ready() => true,
             TaskOutcome.Cancelled() => false,
             TaskOutcome.Failed() => false,
         };
         Panic("wrong outer arm");
     }
-    let wait_outcome_6 = await first;
-    let z = match (wait_outcome_6) {
+    const wait_outcome_6 = await first;
+    const z = match (wait_outcome_6) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
@@ -73,20 +73,20 @@ async fn nested(first: Task, outer: Task, inner: Task, merge: Task) {
 }
 
 fn main() {
-    let ready: Channel<int> = Channel.Create(4);
-    let ga: Channel<int> = Channel.Create(1);
-    let gb: Channel<int> = Channel.Create(1);
-    let gc: Channel<int> = Channel.Create(1);
-    let gd: Channel<int> = Channel.Create(1);
-    let a = Task.Launch(gated, ready, ga);
-    let b = Task.Launch(gated, ready, gb);
-    let c = Task.Launch(gated, ready, gc);
-    let d = Task.Launch(gated, ready, gd);
+    const ready: Channel<int> = Channel.Create(4);
+    const ga: Channel<int> = Channel.Create(1);
+    const gb: Channel<int> = Channel.Create(1);
+    const gc: Channel<int> = Channel.Create(1);
+    const gd: Channel<int> = Channel.Create(1);
+    const a = Task.Launch(gated, ready, ga);
+    const b = Task.Launch(gated, ready, gb);
+    const c = Task.Launch(gated, ready, gc);
+    const d = Task.Launch(gated, ready, gd);
     ready.Receive();
     ready.Receive();
     ready.Receive();
     ready.Receive();
-    let worker = nested(a, b, c, d);
+    const worker = nested(a, b, c, d);
     Io.Println("nested baseline");
     while (!Fs.Exists("nested-release-first")) { Time.SleepMs(2); }
     ga.Send(1);

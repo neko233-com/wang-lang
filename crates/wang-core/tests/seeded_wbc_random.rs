@@ -94,10 +94,10 @@ fn fail(x: float64) -> int32 {
     return 0;
 }
 
-let rejected: int32 = fail(Math.Random());
+const rejected: int32 = fail(Math.Random());
 "#,
     ));
-    let good = image(project("let consumed: float64 = Random.Float();"));
+    let good = image(project("const consumed: float64 = Random.Float();"));
     for _ in 0..2 {
         let error = vm.reload_hybrid_module(&bad).unwrap_err();
         assert!(error.message.contains("candidate rejected"), "{error:?}");
@@ -128,7 +128,7 @@ fn worker() {
     AssertEq(Random.Int(-3, -2), -3);
 }
 pub fn after_join() -> int32 {
-    let task = Task.Launch(worker);
+    const task = Task.Launch(worker);
     Assert(task.Join());
     return sample();
 }

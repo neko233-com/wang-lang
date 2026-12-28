@@ -36,7 +36,7 @@ fn boundary(chars: [string], comment: bool, line: int32) -> int32 {
     var quote = "";
     var start = true;
     while (i < chars.Len()) {
-        let c = chars[i];
+        const c = chars[i];
         if (quote != "") {
             if (quote == "\"" && c == "\\") {
                 i += 1;
@@ -67,7 +67,7 @@ fn plain_text(s: string, line: int32) -> string {
     if (s.StartsWith("\"")) { return Json.AsString(Json.Parse(s)); }
     if (s.StartsWith("'")) {
         if (s.Len() < 2 || !s.EndsWith("'")) { fail(line, "invalid quoted text"); }
-        let body = s.Substr(1, s.Len() - 2);
+        const body = s.Substr(1, s.Len() - 2);
         if (body.Replace("''", "").Contains("'")) { fail(line, "invalid single quote"); }
         return body.Replace("''", "'");
     }
@@ -83,22 +83,22 @@ fn digit(c: string) -> bool {
 
 // Match the entire decimal token. A dotted version, address or date is text.
 fn number(s: string) -> bool {
-    let chars = s.Split("");
+    const chars = s.Split("");
     var i: int32 = 0;
     if (chars[0] == "-" || chars[0] == "+") { i += 1; }
-    let first = i;
+    const first = i;
     while (i < chars.Len() && digit(chars[i])) { i += 1; }
     if (i == first || (i - first > 1 && chars[first] == "0")) { return false; }
     if (i < chars.Len() && chars[i] == ".") {
         i += 1;
-        let point = i;
+        const point = i;
         while (i < chars.Len() && digit(chars[i])) { i += 1; }
         if (i == point) { return false; }
     }
     if (i < chars.Len() && (chars[i] == "e" || chars[i] == "E")) {
         i += 1;
         if (i < chars.Len() && (chars[i] == "+" || chars[i] == "-")) { i += 1; }
-        let exponent = i;
+        const exponent = i;
         while (i < chars.Len() && digit(chars[i])) { i += 1; }
         if (i == exponent) { return false; }
     }
@@ -143,7 +143,7 @@ fn top(stack: List<Frame>) -> Frame {
 }
 
 fn close_child(stack: List<Frame>) {
-    let child = stack.Pop();
+    const child = stack.Pop();
     if (child.pending) { attach(child, Json.Null()); }
     attach(top(stack), child.value);
 }
@@ -160,7 +160,7 @@ fn begin_item(stack: List<Frame>, indent: int32, sequence: bool, line: int32) ->
         while (stack.Len() > 1 && indent < top(stack).indent) { close_child(stack); }
         if (top(stack).indent != indent) { fail(line, "inconsistent dedent"); }
     }
-    let current = top(stack);
+    const current = top(stack);
     if (current.sequence != sequence) { fail(line, "mixed mapping and sequence"); }
     if (current.pending) { attach(current, Json.Null()); }
     current.pending = true;
@@ -184,8 +184,8 @@ fn item(stack: List<Frame>, column: int32, text: string, line: int32, number_tex
     // "- key: value" is a sequence item whose mapping starts at key.
     // Keep that column so following keys must align exactly.
     while (dash(rest)) {
-        let list = begin_item(stack, indent, true, line);
-        let tail = layout_slice(rest, chars, 1, chars.Len());
+        const list = begin_item(stack, indent, true, line);
+        const tail = layout_slice(rest, chars, 1, chars.Len());
         if (tail == "") { return; }
         chars = tail.Split("");
         if (!dash(tail) && boundary(chars, false, line) < 0) {
@@ -195,20 +195,20 @@ fn item(stack: List<Frame>, column: int32, text: string, line: int32, number_tex
         indent += rest.Len() - tail.Len();
         rest = tail;
     }
-    let split = boundary(chars, false, line);
+    const split = boundary(chars, false, line);
     if (split <= 0) { fail(line, "expected mapping key"); }
-    let key = plain_text(layout_slice(rest, chars, 0, split), line);
-    let obj = begin_item(stack, indent, false, line);
+    const key = plain_text(layout_slice(rest, chars, 0, split), line);
+    const obj = begin_item(stack, indent, false, line);
     if (obj.keys.Has(key)) { fail(line, "duplicate key " + key); }
     obj.keys.Set(key, true);
     obj.key = key;
-    let value = layout_slice(rest, chars, split + 1, chars.Len());
+    const value = layout_slice(rest, chars, split + 1, chars.Len());
     if (value != "") { attach(obj, scalar(value, line, number_text)); }
 }
 
 fn parse_document(text: string, number_text: bool) -> json {
-    let lines = text.Replace("\r\n", "\n").Replace("\r", "\n").Split("\n");
-    let stack: List<Frame> = List.New();
+    const lines = text.Replace("\r\n", "\n").Replace("\r", "\n").Split("\n");
+    const stack: List<Frame> = List.New();
     var marked = false;
     var ended = false;
     var single = false;
@@ -222,13 +222,13 @@ fn parse_document(text: string, number_text: bool) -> json {
             raw = raw.Substr(1, raw.Len() - 1);
         }
         i += 1;
-        let chars = raw.Split("");
+        const chars = raw.Split("");
         var indent: int32 = 0;
         while (indent < chars.Len() && chars[indent] == " ") { indent += 1; }
         if (indent < chars.Len() && chars[indent] == "\t") { fail(i, "tab indentation"); }
         var end = boundary(chars, true, i);
         if (end < 0) { end = chars.Len(); }
-        let row = layout_slice(raw, chars, indent, end);
+        const row = layout_slice(raw, chars, indent, end);
         if (row == "") { continue; }
         if (ended) { fail(i, "content after document end"); }
         if (row == "---") {
@@ -253,7 +253,7 @@ fn parse_document(text: string, number_text: bool) -> json {
     }
     if (stack.Len() == 0) { return result; }
     while (stack.Len() > 1) { close_child(stack); }
-    let root = top(stack);
+    const root = top(stack);
     if (root.pending) { attach(root, Json.Null()); }
     return root.value;
 }
@@ -276,12 +276,12 @@ fn rejected(code: string, line: int32) -> NumberTextResult {
 // The document budget has already been checked. Count UTF-8 scalar starts,
 // not payload bytes, and never allocate per-line character arrays on refusal.
 fn first_long_line(text: string, limit: int32) -> int32 {
-    let data = Bytes.FromString(text);
+    const data = Bytes.FromString(text);
     var line: int32 = 1;
     var width: int32 = 0;
     var i: int32 = 0;
     while (i < data.Len()) {
-        let c = data[i] as int32;
+        const c = data[i] as int32;
         if (c == 13 || c == 10) {
             if (c == 13 && i + 1 < data.Len() && (data[i + 1] as int32) == 10) { i += 1; }
             width = 0;
@@ -298,10 +298,10 @@ fn first_long_line(text: string, limit: int32) -> int32 {
 // Only budget errors are returned here. Syntax errors follow parse(text).
 pub fn parse_number_text(text: string, max_chars: int32, max_line_chars: int32) -> NumberTextResult {
     if (max_chars < 0 || max_line_chars < 0) { return rejected("invalid_limit", 0); }
-    let size = text.Len();
+    const size = text.Len();
     if (size > max_chars) { return rejected("document_too_long", 0); }
     if (size > max_line_chars) {
-        let line = first_long_line(text, max_line_chars);
+        const line = first_long_line(text, max_line_chars);
         if (line != 0) { return rejected("line_too_long", line); }
     }
     return new NumberTextResult { ok: true, code: "", line: 0, value: parse_document(text, true) };

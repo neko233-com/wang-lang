@@ -1,5 +1,5 @@
 fn hash_boundaries() {
-    let sizes = [0, 1, 55, 56, 63, 64, 119, 120, 127, 128];
+    const sizes = [0, 1, 55, 56, 63, 64, 119, 120, 127, 128];
     var i: int32 = 0;
     var value = "";
     while (i < sizes.Len()) {
@@ -20,12 +20,12 @@ fn hash_boundaries() {
 }
 
 fn queues() {
-    let q: Queue<int> = Queue.New();
+    const q: Queue<int> = Queue.New();
     var i: int64 = 0;
     while (i < 4) { q.Push(i); i += 1; }
     AssertEq(q.Dequeue(), 0);
     AssertEq(q.Pop(), 1);
-    let copy = q;
+    const copy = q;
     while (i < 12) { copy.Enqueue(i); i += 1; }
     AssertEq(q.Len(), 10);
     i = 2;
@@ -34,7 +34,7 @@ fn queues() {
         AssertEq(q.Pop(), i);
         i += 1;
     }
-    let nested: Queue<[string]> = Queue.New();
+    const nested: Queue<[string]> = Queue.New();
     nested.Enqueue(["first"]);
     nested.Clear();
     nested.Push(["next"]);
@@ -42,12 +42,12 @@ fn queues() {
 }
 
 fn ordered() {
-    let o = Json.Order.New();
-    let inner = Json.Order.Parse(r#"{"z":1,"a":true,"z":2}"#);
+    const o = Json.Order.New();
+    const inner = Json.Order.Parse(r#"{"z":1,"a":true,"z":2}"#);
     Json.Order.Set(o, "a.b", inner);
     Json.Order.Set(o, "a", false);
     Json.Order.Set(inner, "text", "猫");
-    let value = Json.Order.Get(o, "a.b");
+    const value = Json.Order.Get(o, "a.b");
     AssertEq(Json.Order.AsI64(Json.Order.Get(value, "z")), 2);
     Assert(Json.Order.AsBool(Json.Order.Get(value, "a")));
     AssertEq(Json.Order.AsString(Json.Order.Get(value, "text")), "猫");

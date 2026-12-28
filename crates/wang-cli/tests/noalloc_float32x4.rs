@@ -102,7 +102,7 @@ fn noalloc_simd_position_step_in_wbc_archive_and_default_pe() {
     fs::write(dir.join("control.wang"), r#"
         class Particle { position: int32; }
         fn main() -> int32 {
-            let p = new Particle { position: 5 };
+            const p = new Particle { position: 5 };
             if (p.position == 5) { return 0; }
             return 19;
         }

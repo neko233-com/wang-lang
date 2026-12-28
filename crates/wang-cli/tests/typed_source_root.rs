@@ -19,8 +19,8 @@ mod support;
 const SOURCE: &str = r#"
 async fn echo(n: int32) -> int32 { return n; }
 fn main() {
-    let pending: Task<int32> = Task.Launch(echo, -2147483648);
-    let result: int32 = await pending;
+    const pending: Task<int32> = Task.Launch(echo, -2147483648);
+    const result: int32 = await pending;
     Io.Println(result);
 }
 "#;
@@ -28,9 +28,9 @@ fn main() {
 const ASYNC_SOURCE: &str = r#"
 async fn echo(n: int32) -> int32 { return n; }
 async fn main() {
-    let pending = echo(-2147483648);
-    let outcome = await pending;
-    let result: int32 = match (outcome) {
+    const pending = echo(-2147483648);
+    const outcome = await pending;
+    const result: int32 = match (outcome) {
         TaskOutcome.Ready(v) => v,
         TaskOutcome.Cancelled() => 0,
         TaskOutcome.Failed() => 0,
@@ -150,7 +150,7 @@ fn wbc_failed_replacement_preserves_owner_and_runs_original_cancellation_failure
     // an explicit Panic. Fail at the continuation after a cancelled join.
     fs::write(&source_path, r#"
         fn main() {
-            let t = Task.AfterMs(60000);
+            const t = Task.AfterMs(60000);
             Assert(t.Cancel());
             if (!t.Join() && t.IsCancelled()) { Panic("archive cancellation"); }
             Io.Println("unexpected continuation");
@@ -236,13 +236,13 @@ fn stock_source_linked_int32_parent_and_child_return_after_retirement() {
     const SOURCE: &str = r#"
         async fn child(n: int32) -> int32 { return n + 1; }
         async fn parent(n: int32) -> int32 {
-            let owned: Task<int32> = Task.Launch(child, n);
-            let settled: int32 = await owned;
+            const owned: Task<int32> = Task.Launch(child, n);
+            const settled: int32 = await owned;
             return settled + 1;
         }
         fn main() -> int32 {
-            let ticket: Task<int32> = Task.Launch(parent, 7);
-            let result: int32 = await ticket;
+            const ticket: Task<int32> = Task.Launch(parent, 7);
+            const result: int32 = await ticket;
             return result;
         }
     "#;
@@ -280,7 +280,7 @@ fn stock_source_linked_int32_parent_and_child_return_after_retirement() {
     assert!(run(RUN, 9).is_empty());
     fs::write(&source, SOURCE.replace("return n + 1;", "Assert(n == 8); return n + 1;")).unwrap();
     only(run(RUN, 1), "E_TYPED_TASK_FAILED");
-    fs::write(&source, SOURCE.replace("let settled: int32", "let alias = owned;\n            let settled: int32")).unwrap();
+    fs::write(&source, SOURCE.replace("const settled: int32", "const alias = owned;\n            const settled: int32")).unwrap();
     assert!(String::from_utf8(run(RUN, 1)).unwrap().contains("E_TYPED_TASK_CONTEXT"));
     fs::write(&source, SOURCE).unwrap();
     assert!(String::from_utf8(run("run . --error-format json", 1)).unwrap().contains("E_TYPED_TASK_CONTEXT"));

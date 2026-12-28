@@ -45,7 +45,7 @@ fn class_handle_field_write_is_rejected_by_default() {
     let project = checked(
         "class Cell { value:int32; }\n\
          fn field(x:Cell) { x.value += 5; }\n\
-         fn main() { let c = new Cell {value:1}; field(c); Io.Println(c.value); }",
+         fn main() { const c = new Cell {value:1}; field(c); Io.Println(c.value); }",
     );
     assert_eq!(codes(&project, true), vec![E_BORROW_WRITE.to_owned()]);
 }
@@ -83,7 +83,7 @@ fn legacy_relaxed_entry_still_admits_reference_alias() {
 }
 
 const ARENA_BEGIN: &str =
-    "let frame = Arena.Begin(); let slot: arenaref<int64> = frame.Alloc(42);";
+    "const frame = Arena.Begin(); const slot: arenaref<int64> = frame.Alloc(42);";
 
 #[test]
 fn arena_use_after_end_is_rejected_in_the_default_pipeline() {

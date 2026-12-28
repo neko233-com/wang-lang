@@ -87,7 +87,7 @@ pub class Int32Table {
         }
         // contains_rows bounds both the complete shape and start+count. No
         // int32 intermediate exceeds the checked total size of the table.
-        let start_byte = (column * self.rows + start) * 4;
+        const start_byte = (column * self.rows + start) * 4;
         return new Int32ColumnWindow { start_byte: start_byte, end_byte: start_byte + count * 4 };
     }
 
@@ -95,9 +95,9 @@ pub class Int32Table {
         if (column < 0 || column >= self.columns || !self.contains_rows(start, count)) {
             return false;
         }
-        let lanes = Simd.Int32x4(value, value, value, value);
+        const lanes = Simd.Int32x4(value, value, value, value);
         var at = (column * self.rows + start) * 4;
-        let end = at + count * 4;
+        const end = at + count * 4;
         while (end - at >= 16) {
             Simd.Store(self.data, at, lanes);
             at += 16;
@@ -118,7 +118,7 @@ pub class Int32Table {
     }
 
     fn sift_rows(dst: int32, key: int32, start: int32, size: int32, root: int32, row: int32, descending: bool) {
-        let value = self.get(key, row);
+        const value = self.get(key, row);
         var hole = root;
         // Only internal nodes have children. This check bounds 2*hole+1
         // below size before computing it, even for an incomplete last level.
@@ -127,8 +127,8 @@ pub class Int32Table {
             var next = self.get(dst, start + child);
             var other = self.get(key, next);
             if (child + 1 < size) {
-                let right = self.get(dst, start + child + 1);
-                let right_key = self.get(key, right);
+                const right = self.get(dst, start + child + 1);
+                const right_key = self.get(key, right);
                 if (self.later(right_key, right, other, next, descending)) {
                     child += 1;
                     next = right;
@@ -160,7 +160,7 @@ pub class Int32Table {
         var size = count;
         while (size > 1) {
             size -= 1;
-            let tail = self.get(dst, start + size);
+            const tail = self.get(dst, start + size);
             self.set(dst, start + size, self.get(dst, start));
             self.sift_rows(dst, key, start, size, 0, tail, descending);
         }
@@ -176,14 +176,14 @@ pub class Int32Table {
     // slots in the same count-row domain this proves a complete permutation.
     pub fn is_ordered_rows(index: int32, key: int32, start: int32, count: int32, descending: bool) -> bool {
         if (!self.valid_order_window(index, key, start, count)) { return false; }
-        let end = start + count;
+        const end = start + count;
         var at = start;
         var previous_row: int32 = 0;
         var previous_key: int32 = 0;
         while (at < end) {
-            let row = self.get(index, at);
+            const row = self.get(index, at);
             if (row < start || row >= end) { return false; }
-            let value = self.get(key, row);
+            const value = self.get(key, row);
             if (at > start && !self.later(value, row, previous_key, previous_row, descending)) { return false; }
             previous_row = row;
             previous_key = value;
@@ -196,14 +196,14 @@ pub class Int32Table {
     // index. Check each visited row before following it, not unvisited slots.
     fn order_bound(index: int32, key: int32, start: int32, count: int32, descending: bool, value: int32, upper: bool) -> int32 {
         if (!self.valid_order_window(index, key, start, count)) { return -1; }
-        let end = start + count;
+        const end = start + count;
         var left = start;
         var right = end;
         while (left < right) {
-            let mid = left + (right - left) / 2;
-            let row = self.get(index, mid);
+            const mid = left + (right - left) / 2;
+            const row = self.get(index, mid);
             if (row < start || row >= end) { return -1; }
-            let current = self.get(key, row);
+            const current = self.get(key, row);
             var before = current < value;
             if (descending) { before = current > value; }
             if (before || (upper && current == value)) {
@@ -233,9 +233,9 @@ pub class Int32Table {
             first_key = max_key;
             last_key = min_key;
         }
-        let first = self.lower_bound(index, key, start, count, descending, first_key);
+        const first = self.lower_bound(index, key, start, count, descending, first_key);
         if (first < 0) { return new Int32OrderRange { start_slot: -1, end_slot: -1 }; }
-        let past = self.upper_bound(index, key, start, count, descending, last_key);
+        const past = self.upper_bound(index, key, start, count, descending, last_key);
         if (past < first) { return new Int32OrderRange { start_slot: -1, end_slot: -1 }; }
         return new Int32OrderRange { start_slot: first, end_slot: past };
     }
@@ -246,13 +246,13 @@ pub class Int32Table {
             return false;
         }
         if (!self.contains_rows(start, count)) { return false; }
-        let same_column = dst == src;
-        let lanes = Simd.Int32x4(scale, scale, scale, scale);
+        const same_column = dst == src;
+        const lanes = Simd.Int32x4(scale, scale, scale, scale);
         var out = (dst * self.rows + start) * 4;
         var input = (src * self.rows + start) * 4;
-        let end = out + count * 4;
+        const end = out + count * 4;
         while (end - out >= 16) {
-            let x = Simd.Load(self.data, out);
+            const x = Simd.Load(self.data, out);
             // Equal column indices and the same validated row interval name
             // the exact same four words. Reuse the old copy before the store.
             var y = x;
@@ -262,12 +262,12 @@ pub class Int32Table {
             input += 16;
         }
         while (out < end) {
-            let x = binary.read_signed_le(self.data, out, 4);
+            const x = binary.read_signed_le(self.data, out, 4);
             var y = x;
             if (!same_column) { y = binary.read_signed_le(self.data, input, 4); }
             // The full sum fits int64. Normalize a signed remainder to the
             // same two's-complement range as one SIMD lane.
-            let stride: int64 = 4294967296;
+            const stride: int64 = 4294967296;
             var value = (x + y * (scale as int64)) % stride;
             if (value < -2147483648) { value += stride; }
             if (value > 2147483647) { value -= stride; }
@@ -280,7 +280,7 @@ pub class Int32Table {
 }
 
 pub fn wrap_int32(layout: Int32Layout, data: bytes) -> Int32Table {
-    let size = byte_count(layout.rows, layout.columns);
+    const size = byte_count(layout.rows, layout.columns);
     if (size != layout.size || size != data.Len()) {
         Panic("soa: inconsistent buffer size");
     }
@@ -288,7 +288,7 @@ pub fn wrap_int32(layout: Int32Layout, data: bytes) -> Int32Table {
 }
 
 pub fn int32_table(rows: int32, columns: int32) -> Int32Table {
-    let layout = int32_layout(rows, columns);
+    const layout = int32_layout(rows, columns);
     return wrap_int32(layout, Bytes.New(layout.size));
 }
 
@@ -311,19 +311,19 @@ pub class Float32Column {
     }
 
     pub fn get_bits(row: int32) -> uint32 {
-        let at = self.bit_offset(row);
+        const at = self.bit_offset(row);
         if (at < 0) { return 0; }
         return binary.read_le(self.data, at, 4) as uint32;
     }
 
     pub fn set_bits(row: int32, bits: uint32) {
-        let at = self.bit_offset(row);
+        const at = self.bit_offset(row);
         if (at < 0) { return; }
         binary.write_le(self.data, at, 4, bits as int64);
     }
 }
 
 pub fn float32_column(rows: int32) -> Float32Column {
-    let size = byte_count(rows, 1);
+    const size = byte_count(rows, 1);
     return new Float32Column { rows: rows, data: Bytes.New(size) };
 }

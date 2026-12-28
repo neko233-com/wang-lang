@@ -21,26 +21,26 @@ fn rejects(code: &str, text: &str) {
 fn mandatory_checks_uses_across_ordered_operands_and_control_edges() {
     rejects(
         "E_MOVE_USE",
-        "fn f() { let x = new C {v:1}; consume(x); Io.Println(x.v); }",
+        "fn f() { const x = new C {v:1}; consume(x); Io.Println(x.v); }",
     );
     rejects(
         "E_MOVE_USE",
-        "fn both(take x:C, after:int32) {} fn f() { let x = new C {v:1}; both(x,x.v); }",
+        "fn both(take x:C, after:int32) {} fn f() { const x = new C {v:1}; both(x,x.v); }",
     );
     rejects(
         "E_MOVE_USE",
-        "fn both(take x:C, take y:C) {} fn f() { let x = new C {v:1}; both(x,x); }",
+        "fn both(take x:C, take y:C) {} fn f() { const x = new C {v:1}; both(x,x); }",
     );
     rejects(
         "E_MOVE_USE",
-        "fn f(flag:bool) { let x = new C {v:1}; if (flag) { consume(x); } Io.Println(x.v); }",
+        "fn f(flag:bool) { const x = new C {v:1}; if (flag) { consume(x); } Io.Println(x.v); }",
     );
     rejects(
         "E_MOVE_USE",
-        "fn f(flag:bool) { let x = new C {v:1}; while (flag) { consume(x); } }",
+        "fn f(flag:bool) { const x = new C {v:1}; while (flag) { consume(x); } }",
     );
-    rejects("E_MOVE_USE", "fn f(flag:bool) { let x = new C {v:1}; let z = flag && consume(x) == 1; Io.Println(x.v); }");
-    rejects("E_MOVE_USE", "fn f(flag:bool) { let x = new C {v:1}; let z = match (flag) { true => consume(x), false => x.v }; Io.Println(x.v); }");
+    rejects("E_MOVE_USE", "fn f(flag:bool) { const x = new C {v:1}; const z = flag && consume(x) == 1; Io.Println(x.v); }");
+    rejects("E_MOVE_USE", "fn f(flag:bool) { const x = new C {v:1}; const z = match (flag) { true => consume(x), false => x.v }; Io.Println(x.v); }");
 }
 
 #[test]
@@ -48,13 +48,13 @@ fn reference_exposure_and_unproved_ownership_are_not_transferable() {
     rejects("E_TAKE_OWNER", "fn f(x:C) { consume(x); }");
     rejects(
         "E_TAKE_OWNER",
-        "fn f() { let x = new C {v:1}; let alias = x; consume(x); }",
+        "fn f() { const x = new C {v:1}; const alias = x; consume(x); }",
     );
     rejects(
         "E_TAKE_OWNER",
-        "fn f() { let x = new C {v:1}; let alias = x; consume(alias); }",
+        "fn f() { const x = new C {v:1}; const alias = x; consume(alias); }",
     );
-    rejects("E_TAKE_OWNER", "fn read(x:C) -> int32 { return x.v; } fn f() { let x = new C {v:1}; read(x); consume(x); }");
+    rejects("E_TAKE_OWNER", "fn read(x:C) -> int32 { return x.v; } fn f() { const x = new C {v:1}; read(x); consume(x); }");
     rejects(
         "E_TAKE_OWNER",
         "var global = new C {v:1}; fn f() { consume(global); }",
@@ -76,7 +76,7 @@ fn reference_exposure_and_unproved_ownership_are_not_transferable() {
 
 #[test]
 fn unchecked_dispatch_paths_are_rejected() {
-    rejects("E_TAKE_TARGET", "fn f() { let handle = consume; }");
+    rejects("E_TAKE_TARGET", "fn f() { const handle = consume; }");
     rejects(
         "E_TAKE_TARGET",
         "fn f() { Task.Launch(consume, new C {v:1}); }",
@@ -99,7 +99,7 @@ fn unchecked_dispatch_paths_are_rejected() {
     );
     rejects(
         "E_TAKE_TARGET",
-        "fn f() { let xs = [new C {v:1}]; xs.Map(consume); }",
+        "fn f() { const xs = [new C {v:1}]; xs.Map(consume); }",
     );
     rejects("E_TAKE_TARGET", "var n = consume(new C {v:1});");
     rejects("E_TAKE_SIGNATURE", "extern fn n(take x:C);");
@@ -126,7 +126,7 @@ fn unchecked_dispatch_paths_are_rejected() {
 fn import_is_checked_and_host_cannot_bypass_transfer() {
     let project = build_sources("main.wang", &[
         ("main.wang".into(), r#"import "side.wang" as s; fn main() {
-            let cell = new s.Cell { v: 21 }; Io.Println(s.Double(cell));
+            const cell = new s.Cell { v: 21 }; Io.Println(s.Double(cell));
         }"#.into()),
         ("side.wang".into(), "pub class Cell { v:int32; } pub fn Double(take x:Cell) -> int32 { return x.v * 2; }".into()),
     ]).unwrap();
@@ -170,8 +170,8 @@ fn vm_releases_the_taken_local_without_waiting_for_the_caller_scope() {
             return Time.NowMs();
         }
         fn main() {
-            let before = Time.NowMs();
-            let x = new C {v:7};
+            const before = Time.NowMs();
+            const x = new C {v:7};
             AssertEq(Time.NowMs(), before + 1);
             AssertEq(consume(x), before + 1);
             AssertEq(Time.NowMs(), before);

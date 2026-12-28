@@ -10,7 +10,7 @@ mod tests {
 
     fn demo() -> (Vec<u8>, String) {
         let source = "pub fn fib(n: int) -> int { if (n < 2) { return n; } return fib(n - 1) + fib(n - 2); }\n\
-pub fn add(a: int, b: int) -> int { return a + b; }\nfn main() { let _x = add(1, 2); }";
+pub fn add(a: int, b: int) -> int { return a + b; }\nfn main() { const _x = add(1, 2); }";
         let project = build_sources("main.wang", &[("main.wang".into(), source.into())]).unwrap();
         let (_lib, bytes, _report) = build_lib2_project(project, "demo").unwrap();
         let name = _lib

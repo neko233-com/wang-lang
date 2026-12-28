@@ -61,11 +61,11 @@ fn task_lambdas_match_vm_native_and_wbc() {
 fn task_lambdas_reject_captures_and_parameters() {
     let cases = [
         (
-            "fn main() { let k = 2; let t = Task.Launch(() => Io.Println(k)); }\n",
+            "fn main() { const k = 2; const t = Task.Launch(() => Io.Println(k)); }\n",
             "unknown variable `k`",
         ),
         (
-            "fn main() { let t = Task.Launch(x => Io.Println(x)); }\n",
+            "fn main() { const t = Task.Launch(x => Io.Println(x)); }\n",
             "E_LAMBDA_CONTEXT",
         ),
     ];

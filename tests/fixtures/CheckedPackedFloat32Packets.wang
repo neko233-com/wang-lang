@@ -9,8 +9,8 @@ fn marked_packet(mark: int32, packet: float32x4) -> float32x4 {
 }
 
 fn main() {
-    let positions: PackedList<float32> = List.NewPackedFloat32(6);
-    let velocities: PackedList<float32> = List.NewPackedFloat32(6);
+    const positions: PackedList<float32> = List.NewPackedFloat32(6);
+    const velocities: PackedList<float32> = List.NewPackedFloat32(6);
     Assert(positions.TryPush(100.0));
     Assert(velocities.TryPush(900.0));
     Assert(positions.TryPush(0.0));
@@ -25,10 +25,10 @@ fn main() {
     Assert(velocities.TryPush(901.0));
 
     {
-        let v: PackedRead<float32> = velocities.ReadSpan(1, 4);
-        let p: PackedWrite<float32> = positions.WriteSpan(1, 4);
-        let speed = v.Load4(marked_at(10));
-        let previous = Simd.Float32x4(1.0, 2.0, 3.0, 4.0);
+        const v: PackedRead<float32> = velocities.ReadSpan(1, 4);
+        const p: PackedWrite<float32> = positions.WriteSpan(1, 4);
+        const speed = v.Load4(marked_at(10));
+        const previous = Simd.Float32x4(1.0, 2.0, 3.0, 4.0);
         p.Store4(marked_at(20), marked_packet(30, Simd.AddFloat32Canonical(previous, speed)));
     }
     Io.Println(positions.Get(0) as int32);
@@ -39,14 +39,14 @@ fn main() {
     Io.Println(positions.Get(5) as int32);
 
     {
-        let p: PackedWrite<float32> = positions.WriteSpan(1, 4);
-        let neg_zero: int32 = -2147483647 - 1;
-        let raw = Simd.Int32x4(2139095041, neg_zero, 0, 1065353216);
+        const p: PackedWrite<float32> = positions.WriteSpan(1, 4);
+        const neg_zero: int32 = -2147483647 - 1;
+        const raw = Simd.Int32x4(2139095041, neg_zero, 0, 1065353216);
         p.Store4(0, Simd.Float32x4FromRawBits(raw));
     }
     {
-        let p: PackedRead<float32> = positions.ReadSpan(1, 4);
-        let words = Simd.Float32x4ToRawBits(p.Load4(0));
+        const p: PackedRead<float32> = positions.ReadSpan(1, 4);
+        const words = Simd.Float32x4ToRawBits(p.Load4(0));
         Io.Println(Simd.Lane(words, 0));
         Io.Println(Simd.Lane(words, 1));
         Io.Println(Simd.Lane(words, 2));

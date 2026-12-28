@@ -23,7 +23,7 @@ fn rejected(source: &str, code: &str, text: &str) -> Diagnostic {
 
 #[test]
 fn a_global_pointer_needs_an_explicit_initializer() {
-    for decl in ["var slot: ptr;", "let slot: ptr;"] {
+    for decl in ["var slot: ptr;", "const slot: ptr;"] {
         let source = format!("{decl}\nfn main() {{}}");
         let issue = rejected(&source, "E_GLOBAL_INIT_REQUIRED", decl);
         assert!(issue.message.contains("a `ptr` global needs an initializer"));
@@ -33,8 +33,8 @@ fn a_global_pointer_needs_an_explicit_initializer() {
 #[test]
 fn copying_an_unready_pointer_is_rejected_at_the_read() {
     for source in [
-        "let early: ptr = later;\nlet later: ptr = Ptr.Null();\nfn main() {}",
-        "let early: ptr = early;\nfn main() {}",
+        "const early: ptr = later;\nlet later: ptr = Ptr.Null();\nfn main() {}",
+        "const early: ptr = early;\nfn main() {}",
     ] {
         let name = if source.contains("later") { "later" } else { "early" };
         let issue = rejected(source, "E_GLOBAL_INIT_ORDER", name);

@@ -46,7 +46,7 @@ fn products_and_exponents() {
 }
 
 fn check_division(a: string, b: string, q: string, r: string) {
-    let result = bigint.div_rem(a, b);
+    const result = bigint.div_rem(a, b);
     AssertEq(result.quotient, q);
     AssertEq(result.remainder, r);
     AssertEq(bigint.add(bigint.mul(q, b), r), bigint.normalize(a));
@@ -87,10 +87,10 @@ fn radix_round_trip() {
     AssertEq(bigint.from_base("Zz", 36), "1295");
     AssertEq(bigint.to_base("-1295", 36), "-zz");
     AssertEq(bigint.to_base("-42", 2), "-101010");
-    let original = "-340282366920938463463374607431768211456";
+    const original = "-340282366920938463463374607431768211456";
     var base: int32 = 2;
     while (base <= 36) {
-        let text = bigint.to_base(original, base);
+        const text = bigint.to_base(original, base);
         AssertEq(bigint.from_base(text, base), original);
         base += 1;
     }

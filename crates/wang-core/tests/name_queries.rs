@@ -50,7 +50,7 @@ fn declarations_and_imports() {
             AssertEq(nameof(lib.Read), "Read");
             AssertEq(Reflect.Get(typeof(Options), "Widget", "key"), "level");
             AssertEq(Reflect.Get(typeof(Options), "Widget", "editor"), "Gauge");
-            let Gauge = 4;
+            const Gauge = 4;
             AssertEq(typeof(Gauge), "int32");
         }
     "#,
@@ -76,7 +76,7 @@ fn malformed_queries_are_refused() {
         "typeof(1, 2)",
         "nameof(lib.Read, lib.Gauge)",
     ] {
-        let src = format!(r#"import "lib.wang" as lib; fn main() {{ let name={query}; }}"#);
+        let src = format!(r#"import "lib.wang" as lib; fn main() {{ const name={query}; }}"#);
         assert!(check(&src).is_err(), "{query}");
     }
     for query in [
@@ -104,7 +104,7 @@ fn constructors_and_field_writes_keep_static_diagnostics() {
     let source = r#"
         class Gauge { readonly level: int32; }
         fn main() {
-            let x = new Gauge {level: 1};
+            const x = new Gauge {level: 1};
             Reflect.FieldSet(x, nameof(Gauge.level), 3);
         }
     "#;
@@ -124,7 +124,7 @@ fn normal_declarations_shadow_queries() {
         r#"
         fn nameof(x: int32) -> int32 { return x + 5; }
         fn main() {
-            let item = 4;
+            const item = 4;
             AssertEq(nameof(item), 9);
             AssertEq(typeof(nameof(item)), "int32");
         }

@@ -22,7 +22,7 @@ fn checked(text: &str) -> Arc<CheckedProject> {
 fn ordinary_list_backing_is_a_vector_of_tagged_value_slots() {
     let source = r#"
 fn build() -> List<int32> {
-    let rows: List<int32> = List.New();
+    const rows: List<int32> = List.New();
     rows.Push(1);
     rows.Push(2);
     rows.Push(3);
@@ -76,16 +76,16 @@ fn walk_block<'a>(block: &'a Block, inits: &mut Vec<&'a wang_core::ast::Expr>, c
 fn only_proved_non_escaping_list_pushes_use_the_win64_dense_representation() {
     let cases: &[(&str, &str)] = &[
         ("", "rows.Push(2); rows.Push(3);"),
-        ("", "let removed = rows.Pop();"),
+        ("", "const removed = rows.Pop();"),
         ("", "var alias = rows; alias.Push(9);"),
-        ("", "let alias = rows; let selected = alias[0];"),
-        ("", "{ let rows: List<int32> = [2]; rows.Push(3); }"),
-        ("", "let dynamic: any = rows;"),
+        ("", "const alias = rows; const selected = alias[0];"),
+        ("", "{ const rows: List<int32> = [2]; rows.Push(3); }"),
+        ("", "const dynamic: any = rows;"),
         (" -> List<int32>", "return rows;"),
     ];
     for &(sig, tail) in cases {
         let source = format!(
-            "fn holder(){sig} {{ let rows: List<int32> = List.New(); rows.Push(1); {tail} }}"
+            "fn holder(){sig} {{ const rows: List<int32> = List.New(); rows.Push(1); {tail} }}"
         );
         let project = checked(&source);
         let f = &project.functions[&format!("m{}::holder", project.entry)];

@@ -16,9 +16,9 @@ const NEGATIVE: &str = r#"
     fn forward(value: any) -> any { return value; }
     async fn increment(value: int32) -> int32 { return value + 1; }
     async fn probe() -> int32 {
-        let bytes = b"ABC";
-        let held = prepare(bytes);
-        let step = match (await increment(1)) {
+        const bytes = b"ABC";
+        const held = prepare(bytes);
+        const step = match (await increment(1)) {
             TaskOutcome.Ready(v) => v,
             TaskOutcome.Cancelled() => -1,
             TaskOutcome.Failed() => -2,
@@ -27,7 +27,7 @@ const NEGATIVE: &str = r#"
         return step;
     }
     async fn main() {
-        let outcome = await probe();
+        const outcome = await probe();
         Io.Println(match (outcome) {
             TaskOutcome.Ready(v) => v,
             TaskOutcome.Cancelled() => -1,
@@ -40,9 +40,9 @@ const SYNCHRONOUS: &str = r#"
     fn forward(value: any) -> any { return value; }
     fn increment(value: int32) -> int32 { return value + 1; }
     fn probe() -> int32 {
-        let bytes = b"ABC";
-        let held = prepare(bytes);
-        let step = increment(1);
+        const bytes = b"ABC";
+        const held = prepare(bytes);
+        const step = increment(1);
         AssertEq(held, held);
         return step;
     }
@@ -74,11 +74,11 @@ fn synchronous_erasure_and_exact_generic_forwarding_cannot_enter_async() {
 fn exact_immutable_any_return_does_not_hide_raw_views_from_async() {
     for producer in [
         "fn prepare(b: byte[]) -> any {
-             let opaque: any = b.View().Sub(1, 2) as any;
+             const opaque: any = b.View().Sub(1, 2) as any;
              return opaque;
          }",
         "fn raw(b: byte[]) -> any {
-             let inner: any = b.View().Sub(1, 2) as any;
+             const inner: any = b.View().Sub(1, 2) as any;
              return inner;
          }
          fn prepare(b: byte[]) -> any { return forward(raw(b)); }",
@@ -97,11 +97,11 @@ fn exact_immutable_any_return_does_not_hide_raw_views_from_async() {
 
     for producer in [
         "fn prepare(b: byte[]) -> any {
-             let copied: any = b.Slice(1, 2) as any;
+             const copied: any = b.Slice(1, 2) as any;
              return copied;
          }",
         "fn prepare(b: byte[]) -> any {
-             let scalar: any = forward(b.View().Sub(1, 2).Get(0));
+             const scalar: any = forward(b.View().Sub(1, 2).Get(0));
              return scalar;
          }",
     ] {
@@ -119,12 +119,12 @@ fn copied_bytes_and_unrelated_erased_scalars_still_cross_an_ordinary_await() {
         fn score(b: byte[]) -> int32 { return b.View().Sub(1, 2).Get(0); }
         async fn increment(value: int32) -> int32 { return value + 1; }
         async fn probe() -> int32 {
-            let bytes = b"ABC";
-            let snapshot = copy(bytes);
-            let opaque = forward(score(bytes));
-            let expected: any = 66 as int32;
-            let scalar = pick(snapshot.Get(0));
-            let step = match (await increment(1)) {
+            const bytes = b"ABC";
+            const snapshot = copy(bytes);
+            const opaque = forward(score(bytes));
+            const expected: any = 66 as int32;
+            const scalar = pick(snapshot.Get(0));
+            const step = match (await increment(1)) {
                 TaskOutcome.Ready(v) => v,
                 TaskOutcome.Cancelled() => -1,
                 TaskOutcome.Failed() => -2,
@@ -133,7 +133,7 @@ fn copied_bytes_and_unrelated_erased_scalars_still_cross_an_ordinary_await() {
             return scalar + step;
         }
         async fn main() {
-            let outcome = await probe();
+            const outcome = await probe();
             Io.Println(match (outcome) {
                 TaskOutcome.Ready(v) => v,
                 TaskOutcome.Cancelled() => -1,

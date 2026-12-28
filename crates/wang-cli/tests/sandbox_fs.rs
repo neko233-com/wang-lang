@@ -112,27 +112,27 @@ fn main() {
     AssertEq(fs.normalize("first/./second/.."), fs.normalize("first"));
     rejected(Sys.FsNormalize("../outside"), "SandboxViolation");
     rejected(Sys.FsTempDir("../outside"), "InvalidPath");
-    let dir = fs.temp_dir("数据 report");
-    let file = fs.create_temp("scratch");
+    const dir = fs.temp_dir("数据 report");
+    const file = fs.create_temp("scratch");
     Assert(fs.exists(file));
     fs.mkdir_all(fs.join(dir, "a/b"));
     fs.mkdir_all(fs.join(dir, "a/b"));
     rejected(Sys.FsMkdir(fs.join(dir, "a")), "AlreadyExists");
-    let payload = fs.join(dir, "a/b/payload");
+    const payload = fs.join(dir, "a/b/payload");
     fs.write_bytes(payload, " 00Ff6100 ");
     rejected(Sys.FsWriteBytes(payload, "zz"), "InvalidPath");
     rejected(fs.read_text_result(payload), "IoError");
     AssertEq(fs.read_bytes(payload), "00ff6100");
-    let info = fs.stat(payload, true);
+    const info = fs.stat(payload, true);
     Assert(Json.AsBool(Json.Get(info, "is_file")));
     Assert(!Json.AsBool(Json.Get(info, "is_symlink")));
     AssertEq(Json.AsI64(Json.Get(info, "size")), 4);
     Assert(Json.AsI64(Json.Get(info, "permissions")) > 0);
     Assert(Json.AsI64(Json.Get(info, "modified")) > 0);
-    let data = fs.read_byte_buf(payload);
+    const data = fs.read_byte_buf(payload);
     fs.write_byte_buf(file, data);
     AssertEq(fs.read_bytes(file), "00ff6100");
-    let text = fs.join(dir, "z");
+    const text = fs.join(dir, "z");
     fs.write_text(text, "hello");
     fs.append_text(text, "世界");
     AssertEq(fs.read_text(text), "hello世界");
@@ -157,15 +157,15 @@ fn main() {
     AssertEq(fs.read_bytes(text), "00ff6100");
     fs.rename(file, text);
     Assert(!fs.exists(file));
-    let writer = fs.open_writer(text);
+    const writer = fs.open_writer(text);
     AssertEq(writer.write_chunk("abc"), 3);
     rejected(Sys.FsReadChunk(writer.handle, 1), "InvalidPath");
     writer.close();
     rejected(Sys.FsWriteChunk(writer.handle, "x"), "InvalidPath");
-    let append = fs.open_append(text);
+    const append = fs.open_append(text);
     append.write_chunk("de");
     append.close();
-    let reader = fs.open_reader(text);
+    const reader = fs.open_reader(text);
     AssertEq(reader.read_chunk(0), "a");
     Assert(!reader.is_eof());
     rejected(Sys.FsWriteChunk(reader.handle, "x"), "InvalidPath");
@@ -175,7 +175,7 @@ fn main() {
     Assert(reader.is_eof());
     reader.close();
     reader.close();
-    let lock = fs.lock_exclusive(file);
+    const lock = fs.lock_exclusive(file);
     rejected(Sys.FsLockExclusive(file), "AlreadyExists");
     fs.unlock(lock);
     fs.grant("delete");
@@ -240,14 +240,14 @@ fn native_fs_set_root_can_widen_without_allowing_dotdot_escape() {
         r#"
 import fs;
 fn main() {{
-    let a = Sys.FsSetRoot("{0}/a/sub");
+    const a = Sys.FsSetRoot("{0}/a/sub");
     AssertEq(Json.AsBool(Json.Get(a, "ok")), true);
     Assert(fs.exists("in_a.txt"));
-    let b = Sys.FsSetRoot("{0}/b");
+    const b = Sys.FsSetRoot("{0}/b");
     AssertEq(Json.AsBool(Json.Get(b, "ok")), true);
     Assert(fs.exists("in_b.txt"));
     Assert(!fs.exists("a/sub/in_a.txt"));
-    let c = Sys.FsSetRoot("{0}");
+    const c = Sys.FsSetRoot("{0}");
     AssertEq(Json.AsBool(Json.Get(c, "ok")), true);
     Assert(fs.exists("outside_sentinel"));
 }}
@@ -269,7 +269,7 @@ fn main() {{
     fs::write(scratch.0.join("escape.wang"), r#"
 import fs;
 fn main() {
-    let _ = fs.read_text("../outside_sentinel");
+    const _ = fs.read_text("../outside_sentinel");
 }
 "#).unwrap();
     let build2 = Command::new(env!("CARGO_BIN_EXE_wang")).current_dir(&scratch.0)

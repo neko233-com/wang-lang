@@ -49,9 +49,9 @@ fn owner_intervals_are_not_plain_data_and_preserve_the_tagged_layout() {
 fn member_order_and_retains_are_proved_independently_of_expression_order() {
     let p = check(&format!("{PAIR}
         fn main() {{
-            let initial = Arc.New(4000000000);
+            const initial = Arc.New(4000000000);
             var live = new pair {{ right: initial, left: Arc.New(5000000000) }};
-            let saved = live;
+            const saved = live;
             live = new pair {{ right: initial, left: initial }};
             live = saved;
         }}")).unwrap();
@@ -116,11 +116,11 @@ fn a_recoverable_second_operand_error_retires_the_prefix_and_original_pair() {
     let p = check(&format!(r#"{PAIR}
         extern fn observe(a: Weak<int64>, b: Weak<int64>, c: Weak<int64>) -> int64;
         fn main() {{
-            let seed = Arc.New(4000000000);
-            let prefix = seed.Downgrade();
+            const seed = Arc.New(4000000000);
+            const prefix = seed.Downgrade();
             var x = new pair {{ left: Arc.New(5000000000), right: Arc.New(6000000000) }};
-            let a = x.left.Downgrade();
-            let b = x.right.Downgrade();
+            const a = x.left.Downgrade();
+            const b = x.right.Downgrade();
             x = new pair {{ right: Arc.New(observe(a, b, prefix)), left: seed }};
             Assert(false);
         }}"#)).unwrap();
@@ -150,14 +150,14 @@ fn unsupported_owner_shapes_and_escapes_stay_rejected() {
         reject(&format!("{PAIR} struct nested {{ p: {field}; }} fn main() {{}}"),
             "E_VALUE_LAYOUT", None);
     }
-    let init = "let x = new pair { left: Arc.New(4000000000), right: Arc.New(5000000000) };";
-    reject(&format!("{PAIR} fn main() {{ {init} return; let escaped = x.right; }}"),
+    let init = "const x = new pair { left: Arc.New(4000000000), right: Arc.New(5000000000) };";
+    reject(&format!("{PAIR} fn main() {{ {init} return; const escaped = x.right; }}"),
         "E_OWNED_RECORD", Some("x.right"));
-    reject(&format!("{PAIR} fn work() {{ {init} }} fn main() {{ let t = Task.Launch(work); }}"),
+    reject(&format!("{PAIR} fn work() {{ {init} }} fn main() {{ const t = Task.Launch(work); }}"),
         "E_OWNED_RECORD", None);
     reject(&format!("{PAIR} fn main() {{
         var seed = Arc.New(4000000000);
         seed = Arc.New(5000000000);
-        let x = new pair {{ left: seed, right: Arc.New(6000000000) }};
+        const x = new pair {{ left: seed, right: Arc.New(6000000000) }};
     }}"), "E_OWNED_RECORD", Some("seed"));
 }

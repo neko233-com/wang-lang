@@ -6,13 +6,13 @@
 import framing;
 
 fn main() {
-    let d = framing.decoder("varint", 1024);
-    let chunk = Crypto.HexDecodeBytes("0200ff00");
-    let a = d.next(chunk, 0);
+    const d = framing.decoder("varint", 1024);
+    const chunk = Crypto.HexDecodeBytes("0200ff00");
+    const a = d.next(chunk, 0);
     Assert(a.ok && a.ready);
     AssertEq(a.next, 3);
     AssertEq(Crypto.HexEncode(a.payload), "00ff");
-    let b = d.next(chunk, a.next);
+    const b = d.next(chunk, a.next);
     Assert(b.ok && b.ready);
     AssertEq(b.payload.Len(), 0);
     AssertEq(b.next, chunk.Len());
@@ -37,10 +37,10 @@ fn main() {
 `put_frame_le(dst, offset, payload)`、`put_frame_be(dst, offset, payload)` 和 `put_frame_varint(dst, offset, payload)` 以相同的格式写入调用者已有的 `bytes`。偏移按字节从 0 开始；返回整个帧的字节数，从而能把多条事件依次写入同一缓冲。空载荷仍会写前缀。偏移非法或剩余空间不足返回 0，缓冲完全不变（包括头部）。不分配新的输出缓冲，也不保留载荷引用。
 
 ```wang
-let packet = Bytes.New(32);
-let n = framing.put_frame_le(packet, 0, b"spawn");
+const packet = Bytes.New(32);
+const n = framing.put_frame_le(packet, 0, b"spawn");
 if (n == 0) { Panic("frame does not fit"); }
-let m = framing.put_frame_le(packet, n, b"move");
+const m = framing.put_frame_le(packet, n, b"move");
 if (m == 0) { Panic("frame does not fit"); }
 ```
 
@@ -57,12 +57,12 @@ import framing;
 
 fn main() {
     // 缓冲最后三个字节还不是本次收到的数据。
-    let buf = Crypto.HexDecodeBytes("044158595a");
-    let d = framing.decoder("varint", 4);
-    let first = d.next_window(buf, 0, 2);
+    const buf = Crypto.HexDecodeBytes("044158595a");
+    const d = framing.decoder("varint", 4);
+    const first = d.next_window(buf, 0, 2);
     Assert(first.ok && !first.ready);
     AssertEq(first.next, 2);
-    let done = d.next_window(b"xBCDy", 1, 3);
+    const done = d.next_window(b"xBCDy", 1, 3);
     Assert(done.ok && done.ready);
     AssertEq(done.next, 4);
     AssertEq(done.payload, b"ABCD");

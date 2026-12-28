@@ -52,7 +52,7 @@ pub fn frame_len(header: bytes) -> int64 {
 
 /// Pack two i64 as 16 bytes of little-endian pair (`add` RPC params).
 pub fn pack_i64(a: int64, b: int64) -> bytes {
-    let data = Bytes.New(16);
+    const data = Bytes.New(16);
     binary.write_signed_le(data, 0, 8, a);
     binary.write_signed_le(data, 8, 8, b);
     return data;
@@ -100,7 +100,7 @@ pub class RpcClient {
     fn read_all(dst: bytes) -> bool {
         var offset: int32 = 0;
         while (offset < dst.Len()) {
-            let got = Net.TcpRecvInto(self.handle, dst, offset, dst.Len() - offset);
+            const got = Net.TcpRecvInto(self.handle, dst, offset, dst.Len() - offset);
             if (got <= 0) {
                 self.close();
                 return false;
@@ -118,13 +118,13 @@ pub class RpcClient {
         if (payload.Len() <= 256) {
             Net.TcpSendBytes(self.handle, frame(payload));
         } else {
-            let prefix = Bytes.New(4);
+            const prefix = Bytes.New(4);
             binary.write_le(prefix, 0, 4, payload.Len());
             Net.TcpSendBytes(self.handle, prefix);
             Net.TcpSendBytes(self.handle, payload);
         }
         if (!self.read_all(self.head)) { return -1; }
-        let length = frame_len(self.head);
+        const length = frame_len(self.head);
         if (length < 0 || length > limit) { self.close(); }
         return length;
     }
@@ -132,10 +132,10 @@ pub class RpcClient {
     pub fn call(payload: bytes) -> bytes {
         if (!valid_request(payload)) { Panic("server: invalid request size"); }
         if (self.is_closed()) { Panic("server: client closed"); }
-        let n = self.request(payload, 16777216);
+        const n = self.request(payload, 16777216);
         if (n < 0) { Panic("server: truncated response header"); }
         if (n > 16777216) { Panic("server: invalid response size"); }
-        let reply = Bytes.New(n as int32);
+        const reply = Bytes.New(n as int32);
         if (!self.read_all(reply)) { Panic("server: truncated response"); }
         return reply;
     }
@@ -146,17 +146,17 @@ pub class RpcClient {
             return rpc_error("invalid_limit", -1);
         }
         if (!valid_request(payload)) { return rpc_error("invalid_request_size", -1); }
-        let limit = max_reply_bytes as int64;
-        let n = self.request(payload, limit);
+        const limit = max_reply_bytes as int64;
+        const n = self.request(payload, limit);
         if (n < 0) { return rpc_error("truncated_header", -1); }
         if (n > limit) { return rpc_error("reply_too_large", n); }
-        let reply = Bytes.New(n as int32);
+        const reply = Bytes.New(n as int32);
         if (!self.read_all(reply)) { return rpc_error("truncated_reply", n); }
         return new RpcReply { ok: true, code: "", length: n, payload: reply };
     }
 }
 
 pub fn rpc_client(addr: string) -> RpcClient {
-    let h = Net.TcpConnect(addr);
+    const h = Net.TcpConnect(addr);
     return new RpcClient { handle: h, head: Bytes.New(4) };
 }

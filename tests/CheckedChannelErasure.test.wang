@@ -13,11 +13,11 @@ fn same_type(input: Channel<Signal>) -> Channel<Signal> {
 
 @Test
 fn typed_channels_keep_identity_across_aliases_and_one_way_erasure() {
-    let source: Channel<Signal> = Channel.Create(2);
-    let alias = same_type(source);
-    let identity = alias as Channel<Signal>;
-    let implicit: any = source;
-    let explicit = identity as any;
+    const source: Channel<Signal> = Channel.Create(2);
+    const alias = same_type(source);
+    const identity = alias as Channel<Signal>;
+    const implicit: any = source;
+    const explicit = identity as any;
     opaque_intact(implicit);
     opaque_intact(explicit);
 
@@ -26,8 +26,8 @@ fn typed_channels_keep_identity_across_aliases_and_one_way_erasure() {
     Assert(alias.Receive() == Signal.Ready);
     Assert(source.Receive() == Signal.Stopped);
 
-    let booleans: Channel<bool> = Channel.Create(1);
-    let typed_alias = booleans as Channel<bool>;
+    const booleans: Channel<bool> = Channel.Create(1);
+    const typed_alias = booleans as Channel<bool>;
     typed_alias.Send(false);
     Assert(!booleans.Receive());
 }

@@ -71,7 +71,7 @@ fn staged_atomic_effects_cannot_change_the_installed_atom() {
     let old = checked(&format!(
         r#"{HEADER}
         fn cold() -> int64 {{
-            let id = value(Sys.SyncAtomI64New(7));
+            const id = value(Sys.SyncAtomI64New(7));
             store(id, 11);
             return id;
         }}
@@ -90,7 +90,7 @@ fn staged_atomic_effects_cannot_change_the_installed_atom() {
             Panic("failure after speculative store");
             return 0;
         }}
-        let attempted = stage();"#
+        const attempted = stage();"#
     ));
     let errors = vm.load(bad, true).expect_err("staged atom mutation must be refused");
     // Observe the shared cell even if the failure was mapped to the wrong
@@ -103,7 +103,7 @@ fn staged_atomic_effects_cannot_change_the_installed_atom() {
 
     for (builtin, operand) in [("Sys.SyncAtomI64New", "17"), ("Sys.SyncAtomBoolNew", "true")] {
         let bad = checked(&format!(
-            "{HEADER}\nhot var handle: int64 = 0; let opened = value({builtin}({operand}));"
+            "{HEADER}\nhot var handle: int64 = 0; const opened = value({builtin}({operand}));"
         ));
         match vm.load(bad, true) {
             Err(errors) => require_refusal(&errors, builtin),
@@ -127,7 +127,7 @@ fn staged_atomic_effects_cannot_change_the_installed_atom() {
     let accepted = checked(&format!(
         r#"{HEADER}
         hot var handle: int64 = 0;
-        let observed = load(handle);
+        const observed = load(handle);
         fn initialize_result() -> int64 {{ return observed; }}
         fn committed() -> int64 {{ store(handle, 22); return load(handle); }}"#
     ));

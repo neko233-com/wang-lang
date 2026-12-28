@@ -22,18 +22,18 @@ const PROGRAM: &str = r#"
 import os;
 
 fn main() {
-    let cwd = os.cwd();
+    const cwd = os.cwd();
     if (cwd.EndsWith("raw-only")) {
         Io.Println(Os.Args().Len());
         return;
     }
-    let result = Sys.OsArgs();
+    const result = Sys.OsArgs();
     Io.Println(Json.Stringify(result));
     if (!Json.AsBool(Json.Get(result, "ok"))) {
         return;
     }
-    let raw = Os.Args();
-    let wrapped = os.args();
+    const raw = Os.Args();
+    const wrapped = os.args();
     AssertEq(raw.Len(), wrapped.Len());
     var i: int32 = 0;
     while (i < raw.Len()) {
@@ -41,7 +41,7 @@ fn main() {
         i += 1;
     }
     if (raw.Len() > 0) {
-        let first = wrapped.Get(0);
+        const first = wrapped.Get(0);
         raw.Set(0, "changed");
         AssertEq(Os.Args().Get(0), first);
         AssertEq(wrapped.Get(0), first);

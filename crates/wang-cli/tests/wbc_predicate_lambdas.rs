@@ -55,23 +55,23 @@ fn predicate_lambdas_match_vm_native_and_wbc() {
 fn lambda_rejections_enforce_scope_and_predicate_type() {
     let cases = [
         (
-            "fn main() { let f = x => x > 0; Io.Println(f); }\n",
+            "fn main() { const f = x => x > 0; Io.Println(f); }\n",
             "E_LAMBDA_CONTEXT",
         ),
         (
-            "fn main() { let xs: List<int32> = [1]; Assert(xs.Any(x => x + 1)); }\n",
+            "fn main() { const xs: List<int32> = [1]; Assert(xs.Any(x => x + 1)); }\n",
             "expected `bool`",
         ),
         (
-            "fn main() { let k = 2; let xs: List<int32> = [1, 3]; Assert(xs.Any(x => x > k)); }\n",
+            "fn main() { const k = 2; const xs: List<int32> = [1, 3]; Assert(xs.Any(x => x > k)); }\n",
             "unknown variable `k`",
         ),
         (
-            "fn main() { let xs: List<int32> = [1]; Assert(xs.Any(() => true)); }\n",
+            "fn main() { const xs: List<int32> = [1]; Assert(xs.Any(() => true)); }\n",
             "E_LAMBDA_CONTEXT",
         ),
         (
-            "fn main() { let o: Option<int32> = Option.None(); let r = Option.OrElse(o, v => Option.Some(v)); Io.Println(r); }\n",
+            "fn main() { const o: Option<int32> = Option.None(); const r = Option.OrElse(o, v => Option.Some(v)); Io.Println(r); }\n",
             "E_LAMBDA_CONTEXT",
         ),
     ];

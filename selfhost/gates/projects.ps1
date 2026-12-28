@@ -75,7 +75,7 @@ function Write-ProjectFailures([string]$sandbox) {
     Set-Content "$sandbox/duplicate-dep.toml" "[package]`nname='x'`n[dependencies]`nlib={path='a',path='b'}"
     Set-Content "$sandbox/unterminated.toml" "[package]`nname='unclosed"
     Set-Content "$sandbox/invalid-lib.toml" "[package]`nname='x'`nentry='invalid-lib.wang'"
-    Set-Content "$sandbox/invalid-lib.wang" 'fn dead() { let incompatible: bool = 0; }'
+    Set-Content "$sandbox/invalid-lib.wang" 'fn dead() { const incompatible: bool = 0; }'
     foreach ($node in 'one','two') {
         $dep = if ($node -eq 'one') { 'two' } else { 'one' }
         [void][IO.Directory]::CreateDirectory("$sandbox/$node")

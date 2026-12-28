@@ -7,10 +7,10 @@ fn total(b: Bag) -> int64 {
     return b.xs.Get(0) + b.scores.Get(b.name);
 }
 fn main() {
-    let xs: List<int64> = List.New();
+    const xs: List<int64> = List.New();
     xs.Push(3);
-    let sc: Map<string, int64> = Map.New();
+    const sc: Map<string, int64> = Map.New();
     sc.Set("n", 9);
-    let bag = new Bag { name: "n", xs: xs, scores: sc };
+    const bag = new Bag { name: "n", xs: xs, scores: sc };
     Io.Println(ToString(total(bag)));
 }

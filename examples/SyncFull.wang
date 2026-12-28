@@ -22,20 +22,20 @@ fn cas_worker(atom: int64, rounds: int64, ch: Channel<int>) {
 }
 
 fn main() {
-    let WORKERS: int64 = 8;
-    let ROUNDS_PER_WORKER: int64 = 100000;
-    let REPEAT: int64 = 5;
+    const WORKERS: int64 = 8;
+    const ROUNDS_PER_WORKER: int64 = 100000;
+    const REPEAT: int64 = 5;
 
     var k: int64 = 0;
     var mismatches: int64 = 0;
     var t0: int64 = os.now_ms();
     var rep: int64 = 0;
     while (rep < REPEAT) {
-        let atom: int64 = i64v(Sys.SyncAtomI64New(0));
-        let ch: Channel<int> = Channel.Create(8);
+        const atom: int64 = i64v(Sys.SyncAtomI64New(0));
+        const ch: Channel<int> = Channel.Create(8);
         k = 0;
         while (k < WORKERS) {
-            let t: Task = Task.Launch(cas_worker, atom, ROUNDS_PER_WORKER, ch);
+            const t: Task = Task.Launch(cas_worker, atom, ROUNDS_PER_WORKER, ch);
             k += 1;
         }
         k = 0;

@@ -3,9 +3,9 @@ import os;
 import "Cli.wang" as cli;
 
 fn main() {
-    let selection = cli.options(os.args());
+    const selection = cli.options(os.args());
     if (!selection.ready) { return; }
-    let input = fs.read_text_result(selection.manifest);
+    const input = fs.read_text_result(selection.manifest);
     if (!Json.AsBool(Json.Get(input, "ok"))) {
         cli.unreadable(Json.AsString(Json.Get(input, "kind")));
         return;

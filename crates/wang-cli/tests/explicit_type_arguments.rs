@@ -60,27 +60,27 @@ fn explicit_type_arguments_match_vm_native_and_wbc() {
 fn explicit_type_argument_rejections_are_stable() {
     let cases = [
         (
-            "fn main() { let y = identity<>(1); }\n",
+            "fn main() { const y = identity<>(1); }\n",
             "generic type arguments cannot be empty",
         ),
         (
-            "fn identity<T>(value: T) -> T { return value; } fn main() { let y = identity<List<List<int32>>>(1); }\n",
+            "fn identity<T>(value: T) -> T { return value; } fn main() { const y = identity<List<List<int32>>>(1); }\n",
             "must be a concrete bool, integer, float or string type",
         ),
         (
-            "fn plain(x: int32) -> int32 { return x; } fn main() { let y = plain<int32>(1); Io.Println(y); }\n",
+            "fn plain(x: int32) -> int32 { return x; } fn main() { const y = plain<int32>(1); Io.Println(y); }\n",
             "E_GENERIC_INFERENCE",
         ),
         (
-            "fn identity<T>(value: T) -> T { return value; } fn main() { let y = identity<int32, int64>(1); Io.Println(y); }\n",
+            "fn identity<T>(value: T) -> T { return value; } fn main() { const y = identity<int32, int64>(1); Io.Println(y); }\n",
             "expected 1 explicit type argument(s), found 2",
         ),
         (
-            "fn identity<T>(value: T) -> T { return value; } fn main() { let y = identity<[int32]>(1); Io.Println(y); }\n",
+            "fn identity<T>(value: T) -> T { return value; } fn main() { const y = identity<[int32]>(1); Io.Println(y); }\n",
             "must be a concrete bool, integer, float or string type",
         ),
         (
-            "fn identity<T>(value: T) -> T { return value; } fn main() { let y = identity<int32>(\"x\"); Io.Println(y); }\n",
+            "fn identity<T>(value: T) -> T { return value; } fn main() { const y = identity<int32>(\"x\"); Io.Println(y); }\n",
             "type mismatch: expected `int32`, found `string`",
         ),
     ];

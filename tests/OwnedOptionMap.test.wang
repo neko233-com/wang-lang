@@ -8,16 +8,16 @@ var global_map: Map<string, Option<string>> = Map.New();
 
 @Test
 fn owned_option_map_values_preserve_copies_and_overwrite_release() {
-    let m: Map<string, Option<string>> = Map.New();
-    let a = "a";
-    let b = "b";
-    let missing = "missing";
+    const m: Map<string, Option<string>> = Map.New();
+    const a = "a";
+    const b = "b";
+    const missing = "missing";
     m.Set(a, Option.Some("alpha"));
     m.Set(b, Option.None());
     AssertEq(m.Len(), 2);
     Assert(m.Has(a));
     Assert(!m.Has(missing));
-    let saved = m.Get(a);
+    const saved = m.Get(a);
     AssertEq(Option.UnwrapOr(saved, "x"), "alpha");
     Assert(Option.IsNone(m.Get(b)));
     AssertEq(Option.UnwrapOr(m.GetOr(missing, Option.Some("fallback")), "x"), "fallback");
@@ -30,7 +30,7 @@ fn owned_option_map_values_preserve_copies_and_overwrite_release() {
     Assert(Option.IsSome(m.Get(a)));
     AssertEq(Option.UnwrapOr(m.Get(a), "x"), "");
 
-    let removed = m.Remove(a);
+    const removed = m.Remove(a);
     AssertEq(Option.UnwrapOr(removed, "x"), "");
     Assert(!m.Has(a));
     AssertEq(m.Len(), 1);
@@ -38,7 +38,7 @@ fn owned_option_map_values_preserve_copies_and_overwrite_release() {
     AssertEq(m.Len(), 0);
     AssertEq(Option.UnwrapOr(saved, "x"), "alpha");
 
-    let bytes: Map<string, Option<bytes>> = Map.New();
+    const bytes: Map<string, Option<bytes>> = Map.New();
     bytes.Set(a, Option.Some(b""));
     bytes.Set(b, Option.Some(b"xy"));
     AssertEq(Option.UnwrapOr(bytes.Get(a), b"z").Len(), 0);
@@ -47,31 +47,31 @@ fn owned_option_map_values_preserve_copies_and_overwrite_release() {
 
 @Test
 fn owned_result_map_values_class_and_global_aliases() {
-    let m: Map<string, Result<string, int32>> = Map.New();
-    let a = "a";
-    let k = "k";
-    let fail = 8;
+    const m: Map<string, Result<string, int32>> = Map.New();
+    const a = "a";
+    const k = "k";
+    const fail = 8;
     m.Set(a, Result.Error(fail));
     m.Set(k, Result.Ok("ok"));
-    let saved = m.Get(k);
+    const saved = m.Get(k);
     AssertEq(Option.UnwrapOr(Result.ToOption(saved), "x"), "ok");
     AssertEq(Option.UnwrapOr(Result.ToOption(m.Get(k)), "x"), "ok");
     m.Set(k, Result.Error(fail));
     AssertEq(Option.UnwrapOr(Result.ToOption(saved), "x"), "ok");
     AssertEq(Result.ErrorOr(m.Get(k), 0), 8);
 
-    let errors: Map<int32, Result<int32, bytes>> = Map.New();
+    const errors: Map<int32, Result<int32, bytes>> = Map.New();
     errors.Set(1, Result.Error(b"bad"));
     errors.Set(2, Result.Ok(5));
     AssertEq(Result.ErrorOr(errors.Get(1), b"none").AsString(), "bad");
     AssertEq(Result.UnwrapOr(errors.Get(2), 0), 5);
 
     global_map.Set(a, Option.Some("global"));
-    let bag = new MapBag { items: global_map };
+    const bag = new MapBag { items: global_map };
     AssertEq(Option.UnwrapOr(bag.items.Get(a), "x"), "global");
     bag.items.Set(a, Option.Some("changed"));
     AssertEq(Option.UnwrapOr(global_map.Get(a), "x"), "changed");
-    let keys = bag.items.Keys();
+    const keys = bag.items.Keys();
     AssertEq(keys.Len(), 1);
     bag.items.Clear();
     AssertEq(global_map.Len(), 0);

@@ -231,10 +231,10 @@ Wire = { path = "vendor" }
     }
 
     for (body, denied) in [
-        ("fn main() { let packet = new local.Packet { port: 4000 }; Io.Println(packet.port); }", false),
+        ("fn main() { const packet = new local.Packet { port: 4000 }; Io.Println(packet.port); }", false),
         (r#"fn next_port() -> int32 { Io.Println("field operand"); return 4000; }
-fn main() { let packet = new other.Packet { port: next_port() }; Io.Println(packet.port); }"#, true),
-        (r#"let boot = new other.Packet { port: ParseI32("bad port") };
+fn main() { const packet = new other.Packet { port: next_port() }; Io.Println(packet.port); }"#, true),
+        (r#"const boot = new other.Packet { port: ParseI32("bad port") };
 fn main() { Io.Println(boot.port); }"#, true),
     ] {
         let text = format!(r#"import Wire as other;
@@ -266,12 +266,12 @@ import "value.wang" as local;
 fn persisted_coff_hit_reuses_exact_object_and_never_calls_codegen() {
     let fixture = Fixture::new();
     fixture.write("main.wang", r#"
-        @route("stable")
+        @Route("stable")
         fn action() {}
         fn main() {
-            Io.Println(Reflect.Get("fn:action", "route", "value"));
-            let selector = "fn:action";
-            Io.Println(Reflect.Get(selector, "route", "value"));
+            Io.Println(Reflect.Get("fn:action", "Route", "value"));
+            const selector = "fn:action";
+            Io.Println(Reflect.Get(selector, "Route", "value"));
         }
     "#);
     let origin = build_native_source(&fixture.0, None).unwrap();

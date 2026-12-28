@@ -28,9 +28,9 @@ fn mark_argument(value: int8, digit: int32) -> int8 {
 }
 
 fn guarded_return(shared: Arc<int32>, a: int8, b: int8) -> Result<int32, uint16> {
-    let outer = shared.Clone();
+    const outer = shared.Clone();
     {
-        let inner = shared.Clone();
+        const inner = shared.Clone();
         return Result.Ok(Result.Try(quotient(mark_argument(a, 1), mark_argument(b, 2))));
     }
     return_trace = 999;
@@ -39,29 +39,29 @@ fn guarded_return(shared: Arc<int32>, a: int8, b: int8) -> Result<int32, uint16>
 
 @Test
 fn return_composes_checked_arithmetic_and_keeps_ok_and_err_distinct() {
-    let zero: Result<int32, uint16> = Result.Ok(0);
-    let err_zero: Result<int32, uint16> = Result.Error(0);
-    let raw_error_zero: Result<int8, uint16> = Result.Error(0);
-    let minimum: Result<int32, uint16> = Result.Ok(-128);
-    let overflow: Result<int32, uint16> = Result.Error(1);
+    const zero: Result<int32, uint16> = Result.Ok(0);
+    const err_zero: Result<int32, uint16> = Result.Error(0);
+    const raw_error_zero: Result<int8, uint16> = Result.Error(0);
+    const minimum: Result<int32, uint16> = Result.Ok(-128);
+    const overflow: Result<int32, uint16> = Result.Error(1);
     Assert(forward_signed(quotient(0, 1)) == zero);
     Assert(forward_signed(raw_error_zero) == err_zero);
     Assert(zero != err_zero);
     Assert(forward_signed(quotient(-128, 1)) == minimum);
     Assert(forward_signed(quotient(-128, -1)) == overflow);
 
-    let full: Result<uint32, uint8> = Result.Ok(255);
-    let no: Result<bool, uint8> = Result.Ok(false);
+    const full: Result<uint32, uint8> = Result.Ok(255);
+    const no: Result<bool, uint8> = Result.Ok(false);
     Assert(forward_unsigned(Result.Ok(255)) == full);
     Assert(forward_bool(Result.Ok(false)) == no);
 }
 
 @Test
 fn direct_result_return_evaluates_one_operand_and_cleans_nested_scopes() {
-    let shared: Arc<int32> = Arc.New(9);
-    let before = shared.StrongCount();
-    let bad: Result<int32, uint16> = Result.Error(65535);
-    let good: Result<int32, uint16> = Result.Ok(-4);
+    const shared: Arc<int32> = Arc.New(9);
+    const before = shared.StrongCount();
+    const bad: Result<int32, uint16> = Result.Error(65535);
+    const good: Result<int32, uint16> = Result.Ok(-4);
     return_trace = 0;
     Assert(guarded_return(shared, -8, 0) == bad);
     AssertEq(return_trace, 12);

@@ -16,7 +16,7 @@ mod sleep;
 
 const ROUTES: &str = r#"
 fn signal() -> Channel<int64> {
-    let out: Channel<int64> = Channel.Create(8);
+    const out: Channel<int64> = Channel.Create(8);
     return out;
 }
 fn leaf(out: Channel<int64>, value: int64) {
@@ -166,11 +166,11 @@ fn ordinary_receipts_do_not_change_the_existing_first_error_or_cancel_a_finite_j
 
 const DEADLINES: &str = r#"
 fn hold_later() -> Task {
-    let ms: int32 = 60000;
+    const ms: int32 = 60000;
     return Task.AfterMs(ms);
 }
 fn linked_deadline() {
-    let ms: int32 = 0;
+    const ms: int32 = 0;
     Task.AfterMs(ms);
 }
 fn begin_deadline() -> Task {

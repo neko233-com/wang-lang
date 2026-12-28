@@ -400,10 +400,10 @@ editor.addEventListener('input', paintEditor);
 editor.addEventListener('scroll', syncEditorScroll, { passive: true });
 window.addEventListener('resize', syncEditorScroll);
 
-let wasm = null;
-let memory = null;
-let decoder = new TextDecoder();
-let encoder = new TextEncoder();
+const wasm = null;
+const memory = null;
+const decoder = new TextDecoder();
+const encoder = new TextEncoder();
 
 function append(text, isErr) {
   const span = document.createElement('span');
@@ -455,7 +455,7 @@ function run() {
   new Uint8Array(memory.buffer, ptr, bytes.length).set(bytes);
   setStatus('running', 'running');
   const started = performance.now();
-  let code = 70;
+  const code = 70;
   try {
     code = wasm.wang_run_bundle(ptr, bytes.length);
   } catch (error) {

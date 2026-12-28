@@ -10592,14 +10592,14 @@ mod tests {
         }
         let escape = imports(r#"
             fn work() {}
-            fn give() -> Task { let t = Task.Launch(work); return t; }
+            fn give() -> Task { const t = Task.Launch(work); return t; }
             fn pair() -> Channel<int> {
-                let a: Channel<int> = Channel.Create(2);
-                let b = a;
+                const a: Channel<int> = Channel.Create(2);
+                const b = a;
                 if (true) { return b; }
                 return a;
             }
-            fn main() { let t = give(); let x = pair(); x.Close(); Assert(t.Join()); }
+            fn main() { const t = give(); const x = pair(); x.Close(); Assert(t.Join()); }
         "#);
         assert!(!escape.contains("wang_task_local_drop"));
         assert!(!escape.contains("wang_channel_local_drop"));
@@ -10642,7 +10642,7 @@ mod tests {
         assert_eq!(sys_op("Sys.FsWriteByteBufAtomic"), Some((11, 2)));
         assert_eq!(sys_op("Sys.FsWriteTextAtomic"), Some((11, 2)));
         let build = in_memory_build("fn main() {
-            let data: bytes = b\"atlas\"; Sys.FsWriteByteBufAtomic(\"preview.png\", data); }");
+            const data: bytes = b\"atlas\"; Sys.FsWriteByteBufAtomic(\"preview.png\", data); }");
         let compiler = AotCompiler::new(
             &build, false, Some("x86_64-pc-windows-msvc"), Vec::new(), false,
         ).unwrap();
@@ -10805,12 +10805,12 @@ mod tests {
 
         let build = in_memory_build(r#"
             fn worker() {
-                let value: int64 = 11;
-                let before: Arc<int64> = Arc.New(value);
+                const value: int64 = 11;
+                const before: Arc<int64> = Arc.New(value);
                 Assert(false);
-                let after: Arc<int64> = Arc.New(value);
+                const after: Arc<int64> = Arc.New(value);
             }
-            fn main() { let task = Task.Launch(worker); task.Join(); }
+            fn main() { const task = Task.Launch(worker); task.Join(); }
         "#);
         let mut compiler = AotCompiler::new(&build, false, None, Vec::new(), false).unwrap();
         assert!(compiler.checked_leaf_workers.contains("m0::worker"));
@@ -11283,14 +11283,14 @@ mod tests {
 
         lower(r#"
             fn main() {
-                let text = "猫\0A";
-                let first: any = text;
-                let second: any = first;
-                let copy = second as string;
+                const text = "猫\0A";
+                const first: any = text;
+                const second: any = first;
+                const copy = second as string;
                 Io.Println(copy);
                 var same: any = "old";
                 same = "";
-                let empty = same as string;
+                const empty = same as string;
                 Io.Println(empty.Len());
             }
         "#).unwrap();
@@ -11298,14 +11298,14 @@ mod tests {
         // These are compile-only inputs. A frontend error, a different
         // unsupported feature or an emitted object is not this refusal.
         for (case, source) in [
-            ("number", r#"fn main() { let x: any = 42; let y = x as string; }"#),
-            ("replaced", r#"fn main() { var x: any = "a"; x = 1; let y = x as string; }"#),
+            ("number", r#"fn main() { const x: any = 42; const y = x as string; }"#),
+            ("replaced", r#"fn main() { var x: any = "a"; x = 1; const y = x as string; }"#),
             ("dynamic parameter", r#"
                 fn read(x: any) -> string { return x as string; }
                 fn main() { Io.Println(read("a")); }
             "#),
             ("typed parameter", r#"
-                fn read(x: string) -> string { let a: any = x; return a as string; }
+                fn read(x: string) -> string { const a: any = x; return a as string; }
                 fn main() { Io.Println(read("a")); }
             "#),
             ("join", r#"
@@ -11328,15 +11328,15 @@ mod tests {
             ("opaque field", r#"
                 class Boxed { text: any; }
                 fn main() {
-                    let holder = new Boxed { text: "a" };
-                    let y = holder.text as string;
+                    const holder = new Boxed { text: "a" };
+                    const y = holder.text as string;
                 }
             "#),
             ("ordered slot", r#"
                 fn main() {
-                    let doc = Json.Order.New();
+                    const doc = Json.Order.New();
                     Json.Order.Set(doc, "k", "a");
-                    let y = Json.Order.Get(doc, "k") as string;
+                    const y = Json.Order.Get(doc, "k") as string;
                 }
             "#),
         ] {
@@ -11352,7 +11352,7 @@ mod tests {
             pub fn Own(take x: Cell) -> int32 { return x.v; }
             pub fn Mutate(var x: Cell) { x.v += 1; }
             pub fn Read(v: int32) -> int32 { return v; }
-            fn main() { let x = new Cell {v: 1}; Mutate(x); Io.Println(Read(Own(x))); }
+            fn main() { const x = new Cell {v: 1}; Mutate(x); Io.Println(Read(Own(x))); }
         "#);
         let compiler = AotCompiler::new(&build, false, None, Vec::new(), false).unwrap();
         let declarations = compiler.module.declarations();
@@ -11511,7 +11511,7 @@ mod tests {
                 @Specialize fn Pick<T>(a:T,b:T)->T { if (self.prefer) { return a; } return b; }
             }
             fn main() {
-                let owner = new Choice {prefer:true};
+                const owner = new Choice {prefer:true};
                 Io.Println(owner.Pick(1.25,2.5));
                 Io.Println(owner.Pick(false,true));
             }
@@ -11554,12 +11554,12 @@ mod tests {
             }
             fn make_first() -> First { return new First { choose:true }; }
             fn main() {
-                let next:float32 = 1.25;
-                let first = make_first();
-                let second = new Second { choose:false };
-                let score:float32 = first.Pick(false,next);
-                let reversed:bool = first.Pick(next,true);
-                let label:string = second.Pick(7,"ready");
+                const next:float32 = 1.25;
+                const first = make_first();
+                const second = new Second { choose:false };
+                const score:float32 = first.Pick(false,next);
+                const reversed:bool = first.Pick(next,true);
+                const label:string = second.Pick(7,"ready");
                 Io.Println(score);
                 Io.Println(reversed);
                 Io.Println(label);
@@ -11610,7 +11610,7 @@ mod tests {
         let build = in_memory_build(r#"
             @Specialize fn pass<T,U>(other:U,value:T)->T { return value; }
             fn main() {
-                let n:int16 = -7;
+                const n:int16 = -7;
                 Io.Println(pass(1.25,n));
                 Io.Println(pass(n,1.25));
                 Io.Println(pass(1.25,false));
@@ -11660,8 +11660,8 @@ mod tests {
         let build = in_memory_build(r#"
             @Specialize fn merge<T>(a:T,b:T)->T { return a+b; }
             fn main() {
-                let i:int8 = 127;
-                let u:uint8 = 255;
+                const i:int8 = 127;
+                const u:uint8 = 255;
                 Io.Println(merge(i,i));
                 Io.Println(merge(u,u));
             }
@@ -11751,9 +11751,9 @@ mod tests {
                 fn get()->T { return self.field; }
             }
             fn main() {
-                let a = new Holder { field:1.25 };
-                let b = new Holder { field:true };
-                let c = new Holder { field:"neko" };
+                const a = new Holder { field:1.25 };
+                const b = new Holder { field:true };
+                const c = new Holder { field:"neko" };
                 Io.Println(a.get());
                 Io.Println(b.get());
                 Io.Println(c.get());
@@ -11806,7 +11806,7 @@ mod tests {
             fn 猫() -> int32 { return 9; }
             fn 狗() -> int32 { return 2; }
             fn main() {
-                let s = new Score { n: 7 };
+                const s = new Score { n: 7 };
                 Io.Println(s.value() + Score__value() + 猫() + 狗());
             }
         "#);
@@ -11843,7 +11843,7 @@ mod tests {
             }
             fn main() {
                 var p = new Sample { id: -3, x: 1.5, y: 2.5 };
-                let original = p;
+                const original = p;
                 p = swap(p);
                 Io.Println(p.x);
                 Io.Println(original.y);

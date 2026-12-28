@@ -80,7 +80,7 @@
 import fs;
 
 fn main() {
-    let icon = fs.resolve_virtual("pack//.", "old/../茶.png");
+    const icon = fs.resolve_virtual("pack//.", "old/../茶.png");
     Assert(icon.ok);
     AssertEq(icon.value, "pack/茶.png");
     AssertEq(fs.resolve_virtual("pack", "../other").code, "parent_escape");
@@ -209,10 +209,10 @@ import fs;
 
 fn main() {
     fs.write_text("notes.txt", "hello wang");
-    let text = fs.read_text("notes.txt");
+    const text = fs.read_text("notes.txt");
     Io.Println(text);
 
-    let entries = fs.walk(".");
+    const entries = fs.walk(".");
     var i: int64 = 0;
     while (i < entries.len()) {
         Io.Println(entries.get(i as int32));

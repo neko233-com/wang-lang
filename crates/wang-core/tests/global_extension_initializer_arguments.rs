@@ -3,9 +3,9 @@ use std::sync::Arc;
 use wang_core::{checker::Res, driver::build_sources, CheckedProject, Diagnostic};
 
 const BASE: &str = include_str!("../../../tests/F2GlobalInterfaceRead.test.wang");
-const ANCHOR: &str = "let early = ready.sample(2);";
-const MARKER: &str = "let audit_label = \"ready\";";
-const VIEW: &str = "let later_src = b\"ab\";\nlet later: memview = later_src.View();";
+const ANCHOR: &str = "const early = ready.sample(2);";
+const MARKER: &str = "const audit_label = \"ready\";";
+const VIEW: &str = "const later_src = b\"ab\";\nlet later: memview = later_src.View();";
 
 fn project(new_initializers: &str) -> String {
     assert_eq!(BASE.matches(ANCHOR).count(), 1);
@@ -42,8 +42,8 @@ fn direct_and_extension_spelling_select_the_same_later_formal() {
             "fn pick(seed: int32, spare: Reader, selected: Reader) -> int32 {{
                 return selected.sample(seed);
              }}
-             let seed: int32 = 2;
-             let result = {site};"
+             const seed: int32 = 2;
+             const result = {site};"
         ));
         let checked = check(&source).unwrap_or_else(|issues| panic!("{source}\n{issues:?}"));
         let is_extension = site.starts_with("seed.");
@@ -77,9 +77,9 @@ fn extension_receiver_is_formal_zero_and_separate_sites_do_not_share_it() {
     let premature = "replica.inspect_extension(ready)";
     accepts(&project(&format!("{helper}\nlet display = {safe};")));
     for calls in [
-        format!("let display = {safe} + {premature};"),
-        format!("let display = {premature} + {safe};"),
-        format!("let first = {safe}; let second = {premature};"),
+        format!("const display = {safe} + {premature};"),
+        format!("const display = {premature} + {safe};"),
+        format!("const first = {safe}; const second = {premature};"),
     ] {
         let source = project(&format!("{helper}\n{calls}"));
         let issue = refuses(&source, premature, "later");
@@ -93,9 +93,9 @@ fn extension_receiver_and_argument_reads_precede_the_selected_body() {
     for (receiver, first_read) in [("unready", "unready"), ("replica", "input")] {
         let source = project(&format!(
             "{helper}
-             let result = {receiver}.with_offset(input.Len());
-             let unready: Reader = ready;
-             let input_backing = b\"x\"; let input: memview = input_backing.View();"
+             const result = {receiver}.with_offset(input.Len());
+             const unready: Reader = ready;
+             const input_backing = b\"x\"; const input: memview = input_backing.View();"
         ));
         let issue = refuses(&source, first_read, first_read);
         assert_eq!(issue.notes.len(), 1, "a selected method must not mask the operand: {issue:?}");
@@ -108,12 +108,12 @@ fn unsupported_sources_annotated_extensions_and_skipped_calls_keep_the_old_polic
         "fn observe(r: Reader) -> int32 { return r.sample(2); }
          fn relay(r: Reader) -> int32 { return r.observe(); }
          var current: Reader = replica;
-         let forwarded = relay(replica);
-         let dynamic = current.observe();
-         let skipped = false && replica.observe() > 0;
+         const forwarded = relay(replica);
+         const dynamic = current.observe();
+         const skipped = false && replica.observe() > 0;
          @Extension(\"read_tagged\")
          pub fn tagged_impl(r: Reader) -> int32 { return r.sample(2); }
-         let tagged = replica.read_tagged();",
+         const tagged = replica.read_tagged();",
     );
     // Make the cold-view prerequisite ready so the strict opaque-call
     // policy only exercises extension/annotated/skipped-call acceptance.

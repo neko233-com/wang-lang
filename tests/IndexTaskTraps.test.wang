@@ -1,5 +1,5 @@
-let BACKING: bytes = b"AZ";
-let WINDOW: memview = BACKING.View().Sub(1, 2);
+const BACKING: bytes = b"AZ";
+const WINDOW: memview = BACKING.View().Sub(1, 2);
 
 fn array_receiver(trace: Channel<int>) -> [int] {
     trace.Send(1);
@@ -41,7 +41,7 @@ fn read_array(trace: Channel<int>, index: int) -> int {
 }
 
 fn array_worker(owner: Arc<int>, trace: Channel<int>, index: int) {
-    let local = owner.Clone();
+    const local = owner.Clone();
     trace.Send(read_array(trace, index) + later_operand(trace, local.Get()));
 }
 
@@ -85,9 +85,9 @@ fn assert_read(task: Task, trace: Channel<int>, value: int) {
 
 @Test
 fn checked_array_load_rejects_negative_and_huge_offsets() {
-    let trace: Channel<int> = Channel.Create(4);
-    let owner: Arc<int> = Arc.New(70);
-    let before = owner.StrongCount();
+    const trace: Channel<int> = Channel.Create(4);
+    const owner: Arc<int> = Arc.New(70);
+    const before = owner.StrongCount();
     assert_bounds_failure(Task.LaunchFallible(array_worker, owner, trace, -1), trace);
     AssertEq(owner.StrongCount(), before);
     assert_bounds_failure(Task.LaunchFallible(array_worker, owner, trace, 9223372036854775807), trace);
@@ -96,7 +96,7 @@ fn checked_array_load_rejects_negative_and_huge_offsets() {
 
 @Test
 fn checked_list_and_empty_array_use_their_actual_extent() {
-    let trace: Channel<int> = Channel.Create(4);
+    const trace: Channel<int> = Channel.Create(4);
     assert_bounds_failure(Task.LaunchFallible(list_worker, trace, 2), trace);
     assert_bounds_failure(Task.LaunchFallible(empty_worker, trace, 0), trace);
     assert_read(Task.LaunchFallible(list_worker, trace, 1), trace, 12);
@@ -104,7 +104,7 @@ fn checked_list_and_empty_array_use_their_actual_extent() {
 
 @Test
 fn checked_bytes_and_view_use_separate_bounds_and_offsets() {
-    let trace: Channel<int> = Channel.Create(4);
+    const trace: Channel<int> = Channel.Create(4);
     assert_bounds_failure(Task.LaunchFallible(bytes_worker, trace, 2), trace);
     assert_bounds_failure(Task.LaunchFallible(view_worker, trace, 1), trace);
     assert_read(Task.LaunchFallible(bytes_worker, trace, 1), trace, 66);

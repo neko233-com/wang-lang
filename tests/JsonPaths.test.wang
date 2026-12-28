@@ -1,6 +1,6 @@
 @Test
 fn json_escaped_string_and_paths() {
-    let doc: json = Json.Parse(r#"{"data":[null,{"key":"\u4e2d\ud83d\ude42"}],"label":"first","label":"last"}"#);
+    const doc: json = Json.Parse(r#"{"data":[null,{"key":"\u4e2d\ud83d\ude42"}],"label":"first","label":"last"}"#);
     AssertEq(Json.AsString(Json.Get(doc, "data[1].key")), "中🙂");
     AssertEq(Json.AsString(Json.Get(doc, "label")), "last");
     Assert(Json.Has(doc, "data[0]"));
@@ -11,7 +11,7 @@ fn json_escaped_string_and_paths() {
 
 @Test
 fn json_array_format() {
-    let a = Json.Array();
+    const a = Json.Array();
     Json.Push(a, Json.FromI64(-42));
     Json.Push(a, Json.FromBool(true));
     Json.Push(a, Json.Null());
@@ -26,8 +26,8 @@ fn set_item(root: json) {
 
 @Test
 fn json_shared_root_and_detached_reads() {
-    let root = Json.Null();
-    let alias = root;
+    const root = Json.Null();
+    const alias = root;
     set_item(alias);
     AssertEq(root.TypeName(), "object");
     Assert(root.Has("items[1]"));
@@ -35,7 +35,7 @@ fn json_shared_root_and_detached_reads() {
     AssertEq(root.Get("items.2.id").TypeName(), "null");
     AssertEq(root.Get("items.2").Get("id").Len(), 2);
     AssertEq(Len(Json.Get(root, "items[2].id")), 2);
-    let saved = root.Get("items");
+    const saved = root.Get("items");
     AssertEq(saved.Keys().Join(","), "0,1,2");
     saved.Set("[2].id", Json.FromString("changed"));
     AssertEq(Json.AsString(Json.Get(root, "items[2].id")), "A🙂");
@@ -54,11 +54,11 @@ fn json_shared_root_and_detached_reads() {
 
 @Test
 fn json_snapshots_on_insertion_and_self_insertion() {
-    let child = Json.Parse(r#"{"items":[1]}"#);
-    let doc = Json.Object();
+    const child = Json.Parse(r#"{"items":[1]}"#);
+    const doc = Json.Object();
     doc.Put("z", child);
     doc.Set("a", child);
-    let list = Json.Array();
+    const list = Json.Array();
     list.Push(child);
     child.Set("items[0]", Json.FromI64(8));
     doc.Set("z.items[0]", Json.FromI64(9));
@@ -66,15 +66,15 @@ fn json_snapshots_on_insertion_and_self_insertion() {
     AssertEq(list.Get("[0].items[0]").AsI64(), 1);
     AssertEq(doc.Keys().Join(","), "a,z");
     AssertEq(doc.Stringify(), r#"{"a":{"items":[1]},"z":{"items":[9]}}"#);
-    let copy = doc.Get("");
+    const copy = doc.Get("");
     Assert(copy == doc);
     copy.Remove("a");
     Assert(copy != doc);
     Assert(doc.Has("a"));
-    let self_list = Json.Array();
+    const self_list = Json.Array();
     self_list.Push(self_list);
     AssertEq(self_list.Stringify(), "[[]]");
-    let obj = Json.Object();
+    const obj = Json.Object();
     Json.Put(obj, "literal.key", obj);
     Assert(!Json.Has(obj, "literal.key"));
     Json.Set(obj, "history[0]", obj);
@@ -83,15 +83,15 @@ fn json_snapshots_on_insertion_and_self_insertion() {
 
 @Test
 fn json_replace_incompatible_ancestors_and_alias_through_list() {
-    let document = Json.Parse(r#"{"next":false,"name":"old"}"#);
-    let aliases: List<json> = List.New();
+    const document = Json.Parse(r#"{"next":false,"name":"old"}"#);
+    const aliases: List<json> = List.New();
     aliases.Push(document);
     aliases.Get(0).Set("next[1][0]", Json.FromF64(2.5));
     AssertEq(document.Get("next[1][0]").AsF64(), 2.5);
     document.Set("next.current", Json.FromString("ready"));
     AssertEq(document.Get("next").Keys().Join(","), "current");
     document.Set("name", Json.FromString("new"));
-    let expected = Json.Parse(r#"{"next":{"current":"ready"},"name":"new"}"#);
+    const expected = Json.Parse(r#"{"next":{"current":"ready"},"name":"new"}"#);
     AssertEq(document, expected);
     AssertEq(document.Pretty(), Json.Pretty(expected));
     AssertEq(ToString(document), Json.Stringify(expected));
@@ -101,18 +101,18 @@ fn json_replace_incompatible_ancestors_and_alias_through_list() {
 
 @Test
 fn json_all_bracket_spaces_select_the_same_player() {
-    let spaces = "\u{0009}\u{000A}\u{000B}\u{000C}\u{000D}\u{0020}\u{0085}\u{00A0}\u{1680}\u{2000}\u{2001}\u{2002}\u{2003}\u{2004}\u{2005}\u{2006}\u{2007}\u{2008}\u{2009}\u{200A}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}";
-    let parts = spaces.Split("");
+    const spaces = "\u{0009}\u{000A}\u{000B}\u{000C}\u{000D}\u{0020}\u{0085}\u{00A0}\u{1680}\u{2000}\u{2001}\u{2002}\u{2003}\u{2004}\u{2005}\u{2006}\u{2007}\u{2008}\u{2009}\u{200A}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}";
+    const parts = spaces.Split("");
     AssertEq(parts.Len(), 25);
-    let doc = Json.Parse(r#"{"players":[{"id":"save"},{"id":"二号🙂"},null]}"#);
+    const doc = Json.Parse(r#"{"players":[{"id":"save"},{"id":"二号🙂"},null]}"#);
     for i in 0..25 {
-        let pad = parts.Get(i);
+        const pad = parts.Get(i);
         AssertEq(doc.Get("players[" + pad + "+01].id").AsString(), "二号🙂");
         AssertEq(Json.Get(doc, "players[0" + pad + "].id").AsString(), "save");
         Assert(Json.Has(doc, "players[" + pad + "2" + pad + "]"));
         Assert(!doc.Has("players[" + pad + "3" + pad + "]"));
     }
-    let present = "players[" + spaces + "2" + spaces + "]";
+    const present = "players[" + spaces + "2" + spaces + "]";
     Assert(doc.Has(present));
     AssertEq(Json.Type(Json.Get(doc, present)), "null");
     AssertEq(doc.Get("players[\u{3000}3\u{00A0}]").TypeName(), "null");
@@ -120,9 +120,9 @@ fn json_all_bracket_spaces_select_the_same_player() {
 
 @Test
 fn json_index_writes_and_removals_use_the_same_tokens() {
-    let doc = Json.Parse(r#"{"players":[{"id":"A"},{"id":"B"}]}"#);
-    let alias = doc;
-    let before = doc.Get("players");
+    const doc = Json.Parse(r#"{"players":[{"id":"A"},{"id":"B"}]}"#);
+    const alias = doc;
+    const before = doc.Get("players");
     Json.Set(alias, "players[\u{3000}+01\u{00A0}].id", Json.FromString("C"));
     doc.Set("players[\u{2009} 3\t\u{202F}].id", Json.FromString("D"));
     AssertEq(doc.Get("players").Stringify(), r#"[{"id":"A"},{"id":"C"},null,{"id":"D"}]"#);
@@ -137,7 +137,7 @@ fn json_index_writes_and_removals_use_the_same_tokens() {
 
 @Test
 fn json_bracket_trim_never_normalizes_keys_or_invalid_indices() {
-    let doc = Json.Object();
+    const doc = Json.Object();
     doc.Put("\u{3000}1\u{00A0}", Json.FromString("literal"));
     doc.Put(" 1 ", Json.FromString("ascii"));
     doc.Put("1", Json.Parse(r#"{"id":"key"}"#));
@@ -145,7 +145,7 @@ fn json_bracket_trim_never_normalizes_keys_or_invalid_indices() {
     AssertEq(doc.Get(" 1 ").AsString(), "ascii");
     AssertEq(doc.Get("1.id").AsString(), "key");
     Assert(!doc.Has("1"));
-    let rows = Json.Parse(r#"["A","B"]"#);
+    const rows = Json.Parse(r#"["A","B"]"#);
     AssertEq(rows.Get("+01").AsString(), "B");
     // Invalid bracket fragments still contribute no path token.
     AssertEq(rows.Get("[\u{FEFF}1]").TypeName(), "array");

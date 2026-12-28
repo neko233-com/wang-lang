@@ -222,15 +222,15 @@ mod tests {
             fn nullary() { Assert(false); }
             fn computed() -> bool { return true; }
             fn main() {
-                let immutable: bool = false;
+                const immutable: bool = false;
                 var changing: bool = false;
-                let number: int32 = 1;
-                let direct = Task.Launch(guarded, immutable);
-                let linked = Task.LaunchScoped(guarded, true);
-                let legacy_mutable = Task.Launch(guarded, changing);
-                let legacy_computed = Task.Launch(guarded, computed());
-                let legacy_number = Task.Launch(numeric, number);
-                let old = Task.Launch(nullary);
+                const number: int32 = 1;
+                const direct = Task.Launch(guarded, immutable);
+                const linked = Task.LaunchScoped(guarded, true);
+                const legacy_mutable = Task.Launch(guarded, changing);
+                const legacy_computed = Task.Launch(guarded, computed());
+                const legacy_number = Task.Launch(numeric, number);
+                const old = Task.Launch(nullary);
             }
         "#;
         let checked = crate::driver::build_sources("main.wang", &[("main.wang".into(), source.into())])
@@ -305,35 +305,35 @@ mod tests {
 
         let outside = r#"
             fn mixed_kind() {
-                let signed: int64 = 1;
-                let unsigned: uint64 = 1;
+                const signed: int64 = 1;
+                const unsigned: uint64 = 1;
                 AssertEq(signed, unsigned);
             }
             fn mixed_width() {
-                let short: int32 = 1;
-                let word: int64 = 1;
+                const short: int32 = 1;
+                const word: int64 = 1;
                 AssertNe(short, word);
             }
             fn dynamic() {
-                let a: any = true;
-                let b: any = false;
+                const a: any = true;
+                const b: any = false;
                 AssertEq(a, b);
             }
             fn floats() {
-                let a: float64 = 1.0;
-                let b: float64 = 2.0;
+                const a: float64 = 1.0;
+                const b: float64 = 2.0;
                 AssertNe(a, b);
             }
             fn unknown(flag: bool) {
-                let b: bool = true;
+                const b: bool = true;
                 AssertEq(flag && b, b);
             }
             fn main() {
-                let a = Task.Launch(mixed_kind);
-                let b = Task.Launch(mixed_width);
-                let c = Task.Launch(dynamic);
-                let d = Task.Launch(floats);
-                let e = Task.Launch(unknown, false);
+                const a = Task.Launch(mixed_kind);
+                const b = Task.Launch(mixed_width);
+                const c = Task.Launch(dynamic);
+                const d = Task.Launch(floats);
+                const e = Task.Launch(unknown, false);
             }
         "#;
         let checked = crate::driver::build_sources("main.wang", &[("main.wang".into(), outside.into())])
@@ -362,36 +362,36 @@ mod tests {
 
         let boundary = r#"
             fn exact() {
-                let a: int64 = 16;
-                let b: int64 = 3;
-                let result: int64 = a / b;
+                const a: int64 = 16;
+                const b: int64 = 3;
+                const result: int64 = a / b;
             }
             fn narrow() {
-                let a: int32 = 16;
-                let b: int32 = 3;
-                let result: int32 = a / b;
+                const a: int32 = 16;
+                const b: int32 = 3;
+                const result: int32 = a / b;
             }
             fn fractional() {
-                let a: float64 = 16.0;
-                let b: float64 = 3.0;
-                let result: float64 = a / b;
+                const a: float64 = 16.0;
+                const b: float64 = 3.0;
+                const result: float64 = a / b;
             }
             fn addition() {
-                let a: int64 = 16;
-                let b: int64 = 3;
-                let result: int64 = a + b;
+                const a: int64 = 16;
+                const b: int64 = 3;
+                const result: int64 = a + b;
             }
             fn conversion() {
-                let a: int64 = 16;
-                let b: uint64 = 3;
-                let result: uint64 = (a as uint64) / b;
+                const a: int64 = 16;
+                const b: uint64 = 3;
+                const result: uint64 = (a as uint64) / b;
             }
             fn main() {
-                let a = Task.Launch(exact);
-                let b = Task.Launch(narrow);
-                let c = Task.Launch(fractional);
-                let d = Task.Launch(addition);
-                let e = Task.Launch(conversion);
+                const a = Task.Launch(exact);
+                const b = Task.Launch(narrow);
+                const c = Task.Launch(fractional);
+                const d = Task.Launch(addition);
+                const e = Task.Launch(conversion);
             }
         "#;
         let checked = crate::driver::build_sources("main.wang", &[("main.wang".into(), boundary.into())])
@@ -421,19 +421,19 @@ mod tests {
             fn recurse() { cyclic(); }
 
             fn memo() -> int64 { return world; }
-            fn reads_global() { let got = memo(); Assert(false); }
+            fn reads_global() { const got = memo(); Assert(false); }
 
             fn allocate() {
-                let seed: int64 = 1;
-                let owner: Arc<int64> = Arc.New(seed);
+                const seed: int64 = 1;
+                const owner: Arc<int64> = Arc.New(seed);
                 Assert(false);
             }
             fn owns() { allocate(); }
 
             fn main() {
-                let cycle = Task.Launch(recurse);
-                let read = Task.Launch(reads_global);
-                let owner = Task.Launch(owns);
+                const cycle = Task.Launch(recurse);
+                const read = Task.Launch(reads_global);
+                const owner = Task.Launch(owns);
             }
         "#;
         let checked = crate::driver::build_sources("main.wang", &[("main.wang".into(), source.into())])

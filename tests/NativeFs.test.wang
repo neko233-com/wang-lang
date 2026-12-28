@@ -3,8 +3,8 @@ import os;
 
 @Test
 fn native_fs_presence_tracks_directory_and_file() {
-    let root = fs.temp_dir("native-fs");
-    let file = root + "/two words.txt";
+    const root = fs.temp_dir("native-fs");
+    const file = root + "/two words.txt";
     Assert(Fs.Exists(root));
     Assert(!Fs.Exists(file));
     fs.write_text(file, "ok");
@@ -21,9 +21,9 @@ fn native_fs_presence_tracks_directory_and_file() {
 @Test
 fn native_exec_arguments_cwd_and_two_streams() {
     if (os.platform() == "macos" || os.platform() == "linux") {
-        let literal: List<string> = List.New();
+        const literal: List<string> = List.New();
         literal.Push("two words $HOME");
-        let result = os.exec("/bin/echo", literal, "");
+        const result = os.exec("/bin/echo", literal, "");
         AssertEq(Json.AsI64(Json.Get(result, "code")), 0);
         AssertEq(Json.AsString(Json.Get(result, "stdout")), "two words $HOME\n");
         AssertEq(Json.AsString(Json.Get(result, "stderr")), "");
@@ -35,33 +35,33 @@ fn native_exec_arguments_cwd_and_two_streams() {
     // Minimal Windows images (for example Wine-based CI) may not ship pwsh.
     // Always exercise the native pipe/exit-code path with cmd; run the
     // PowerShell-specific quoting check when pwsh is actually available.
-    let probe_args: List<string> = List.New();
+    const probe_args: List<string> = List.New();
     probe_args.Push("/C");
     probe_args.Push("echo hello & exit /b 7");
-    let probe = os.exec("cmd", probe_args, "");
+    const probe = os.exec("cmd", probe_args, "");
     AssertEq(Json.AsI64(Json.Get(probe, "code")), 7);
     AssertEq(Json.AsString(Json.Get(probe, "stdout")).Trim(), "hello");
     AssertEq(Json.AsString(Json.Get(probe, "stderr")), "");
 
-    let err_args: List<string> = List.New();
+    const err_args: List<string> = List.New();
     err_args.Push("/D");
     err_args.Push("/c");
     err_args.Push("echo boom 1>&2");
-    let err_result = os.exec("cmd", err_args, "");
+    const err_result = os.exec("cmd", err_args, "");
     AssertEq(Json.AsI64(Json.Get(err_result, "code")), 0);
     AssertEq(Json.AsString(Json.Get(err_result, "stderr")).Trim(), "boom");
 
-    let pwsh_probe: List<string> = List.New();
+    const pwsh_probe: List<string> = List.New();
     pwsh_probe.Push("-NoProfile");
     pwsh_probe.Push("-Command");
     pwsh_probe.Push("exit 0");
     if (Json.AsI64(Json.Get(os.exec("pwsh", pwsh_probe, ""), "code")) != 0) {
         return;
     }
-    let root = fs.temp_dir("native exec");
-    let script = root + "/probe child.ps1";
+    const root = fs.temp_dir("native exec");
+    const script = root + "/probe child.ps1";
     fs.write_text(script, "[Console]::Write($args.Count.ToString() + ':' + ($args -join '|'))\n[Console]::Error.Write('error output')\n[IO.File]::WriteAllText([IO.Path]::Combine($pwd,'原生.txt'),'ok')\nexit 23\n");
-    let result = os.exec("pwsh", ["-NoProfile", "-File", "probe child.ps1", "", "a b", "c\\\"d", "e\\\\", "最后"], root);
+    const result = os.exec("pwsh", ["-NoProfile", "-File", "probe child.ps1", "", "a b", "c\\\"d", "e\\\\", "最后"], root);
     AssertEq(Json.AsI64(Json.Get(result, "code")), 23);
     AssertEq(Json.AsString(Json.Get(result, "stdout")), "5:|a b|c\\\"d|e\\\\|最后");
     AssertEq(Json.AsString(Json.Get(result, "stderr")), "error output");
@@ -69,11 +69,11 @@ fn native_exec_arguments_cwd_and_two_streams() {
 
     // Exercise both pipes beyond their kernel buffers and a dynamically built argv.
     fs.write_text(script, "[IO.File]::Delete([IO.Path]::Combine($pwd,'原生.txt'))\n[Console]::Error.Write(('e' * 131072))\n[Console]::Write(('o' * 131072))\n");
-    let args: List<string> = List.New();
+    const args: List<string> = List.New();
     args.Push("-NoProfile");
     args.Push("-File");
     args.Push("probe child.ps1");
-    let burst = os.exec("pwsh", args, root);
+    const burst = os.exec("pwsh", args, root);
     AssertEq(Json.AsI64(Json.Get(burst, "code")), 0);
     AssertEq(Json.AsString(Json.Get(burst, "stdout")).Len(), 131072);
     AssertEq(Json.AsString(Json.Get(burst, "stderr")).Len(), 131072);
@@ -86,8 +86,8 @@ fn native_exec_arguments_cwd_and_two_streams() {
 
 @Test
 fn native_exec_missing_program_is_not_success() {
-    let args: List<string> = List.New();
-    let result = os.exec("wang-absent-native-fs-command-7fd964.exe", args, "");
+    const args: List<string> = List.New();
+    const result = os.exec("wang-absent-native-fs-command-7fd964.exe", args, "");
     AssertEq(Json.AsI64(Json.Get(result, "code")), -1);
     AssertEq(Json.AsString(Json.Get(result, "stdout")), "");
     Assert(Json.AsString(Json.Get(result, "stderr")).Len() > 0);

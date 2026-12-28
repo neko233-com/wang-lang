@@ -4,20 +4,20 @@ import "Kernel.wang" as kernel;
 // All three modes run in the same image with a one-character argument.
 // No output or clock reads contribute to the arena counters.
 fn main() {
-    let args = os.args();
+    const args = os.args();
     AssertEq(args.Len(), 1);
-    let mode = args.Get(0);
-    let setup = mode == "0";
-    let run = mode == "1";
-    let churn = mode == "2";
+    const mode = args.Get(0);
+    const setup = mode == "0";
+    const run = mode == "1";
+    const churn = mode == "2";
     Assert(setup || run || churn);
-    let simulate = !setup;
-    let table = kernel.seeded();
+    const simulate = !setup;
+    const table = kernel.seeded();
     var frame: int32 = 0;
     while (simulate && frame < 10000) {
         kernel.step(table, frame);
         if (churn) {
-            let probe = Bytes.New(16);
+            const probe = Bytes.New(16);
             AssertEq(probe.Len(), 16);
         }
         frame += 1;

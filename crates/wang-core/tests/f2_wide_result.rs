@@ -49,7 +49,7 @@ fn wide_result_rejects_unsupported_payloads_and_escape_contexts() {
         ("fn f(x:Result<memview,int32>) {}", "E_RESULT_PAYLOAD"),
         ("fn f(x:Result<float64,uint64>) {}", "E_RESULT_PAYLOAD"),
         ("fn f(x:Result<uint64,int32>)->any { return x; }", "E_RESULT_CONTEXT"),
-        ("let g:Result<uint64,int32> = Result.Ok(0);", "E_RESULT_CONTEXT"),
+        ("const g:Result<uint64,int32> = Result.Ok(0);", "E_RESULT_CONTEXT"),
         ("class R { value: Result<uint64,int32>; }", "E_RESULT_CONTEXT"),
         ("fn f(x:[Result<uint64,int32>]) {}", "E_RESULT_CONTEXT"),
         ("extern fn f(x:Result<uint64,int32>);", "E_RESULT_CONTEXT"),
@@ -59,11 +59,11 @@ fn wide_result_rejects_unsupported_payloads_and_escape_contexts() {
             "E_RESULT_PROPAGATION_SUCCESS_TYPE",
         ),
         (
-            "fn f(x:Result<uint64,int32>) -> Result<uint32,uint32> { let value = Result.Try(x); return Result.Ok(0); }",
+            "fn f(x:Result<uint64,int32>) -> Result<uint32,uint32> { const value = Result.Try(x); return Result.Ok(0); }",
             "E_RESULT_PROPAGATION_ERROR_TYPE",
         ),
         (
-            "fn f(x:Result<uint64,int32>) -> Result<uint64,int32> { let value:uint32 = Result.Try(x); return Result.Ok(0); }",
+            "fn f(x:Result<uint64,int32>) -> Result<uint64,int32> { const value:uint32 = Result.Try(x); return Result.Ok(0); }",
             "E_RESULT_PROPAGATION_BINDING",
         ),
         (
@@ -147,7 +147,7 @@ fn binary32_result_preserves_the_existing_packed_carrier_and_typed_propagation()
     assert_eq!(minimum.bits(), (1u64 << 32) | 0x8000_0000);
     assert!(matches!(minimum.payload(), Some(Value::Int(value)) if value == i64::from(i32::MIN)));
 
-    let text = "fn score(x:Result<float32,int32>) -> Result<float32,int32> { let result = Result.Try(x); return Result.Ok(result); }";
+    let text = "fn score(x:Result<float32,int32>) -> Result<float32,int32> { const result = Result.Try(x); return Result.Ok(result); }";
     let project = build_sources("main.wang", &[("main.wang".into(), text.into())]).expect("checked synchronous score");
     let body = executable_body(&project, &project.functions["m0::score"]).unwrap().unwrap();
     let Statement::PropagateResult { success: ResultSuccess::Bind(_), plan, .. } = &body.instructions[0].op
@@ -169,11 +169,11 @@ fn binary32_result_does_not_admit_other_payloads_or_ownership_authority() {
         ("extern fn f(x:Result<float32,int32>);", "E_RESULT_CONTEXT"),
         ("async fn f()->Result<float32,int32> { return Result.Ok(0.0); }", "E_RESULT_CONTEXT"),
         (
-            "fn f(x:Result<float32,int32>)->Result<uint32,uint32> { let y = Result.Try(x); return Result.Ok(0); }",
+            "fn f(x:Result<float32,int32>)->Result<uint32,uint32> { const y = Result.Try(x); return Result.Ok(0); }",
             "E_RESULT_PROPAGATION_ERROR_TYPE",
         ),
         (
-            "fn inspect(p:Arc<int64>)->Result<float32,int32> { return Result.Error(3); } fn f(p:Arc<int64>)->Result<float32,int32> { let value = Result.Try(inspect(p.Clone())); return Result.Ok(value); }",
+            "fn inspect(p:Arc<int64>)->Result<float32,int32> { return Result.Error(3); } fn f(p:Arc<int64>)->Result<float32,int32> { const value = Result.Try(inspect(p.Clone())); return Result.Ok(value); }",
             "E_RESULT_TEMP_BORROW",
         ),
     ] {

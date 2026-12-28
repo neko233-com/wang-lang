@@ -335,7 +335,7 @@ fn cross_windows_pe_coff_wanglib_and_media_are_structural_and_reproducible() {
     let symlink_src = scratch.join("SymlinkProbe.wang");
     fs::write(
         &symlink_src,
-        "fn main() {\n    let r = Sys.FsSymlink(\"target.txt\", \"link.txt\");\n    Io.Println(Json.Stringify(r));\n}\n",
+        "fn main() {\n    const r = Sys.FsSymlink(\"target.txt\", \"link.txt\");\n    Io.Println(Json.Stringify(r));\n}\n",
     )
     .unwrap();
     let out_symlink = scratch.join("symlink");

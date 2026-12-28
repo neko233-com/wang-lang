@@ -80,7 +80,7 @@ impl Tree {
     fn revision(&self, extra_dep: &str, extra_import: &str, extra_value: &str) {
         self.package("app", "terrain-tool", &format!("{ROOT_DEPS}{extra_dep}"),
             &format!("{extra_import}{IMPORTS}fn main() {{\n\
-                let seed: int64 = terrain.weight() + right.weight() + weights.bonus(){extra_value};\n\
+                const seed: int64 = terrain.weight() + right.weight() + weights.bonus(){extra_value};\n\
                 Io.Println(rng.step(seed));\n}}\n"));
     }
 

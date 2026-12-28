@@ -6,7 +6,7 @@ use wang_core::Type;
 
 #[test]
 fn reordered_constructor_plan_keeps_declared_indices_and_types() {
-    let source = "class C { a: int32; b: bool; } fn main() { let x = new C { b: true, a: 11 }; }";
+    let source = "class C { a: int32; b: bool; } fn main() { const x = new C { b: true, a: 11 }; }";
     let checked = build_sources("main.wang", &[("main.wang".into(), source.into())]).unwrap();
     let function = &checked.functions[&checked.main_key().unwrap()];
     let block = executable_body(&checked, function).unwrap().unwrap();
@@ -30,7 +30,7 @@ fn checker_rejects_missing_duplicate_and_unknown_initializers() {
         ("a: 1, a: 2, b: false", "initialized more than once"),
         ("a: 1, b: true, c: 2", "has no field"),
     ] {
-        let source = format!("class C {{ a: int32; b: bool; }} fn main() {{ let x = new C {{ {initializer} }}; }}");
+        let source = format!("class C {{ a: int32; b: bool; }} fn main() {{ const x = new C {{ {initializer} }}; }}");
         let errors = build_sources("main.wang", &[("main.wang".into(), source)])
             .unwrap_err();
         assert!(errors.iter().any(|error| error.message.contains(expected)), "{errors:?}");

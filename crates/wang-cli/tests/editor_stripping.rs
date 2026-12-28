@@ -258,7 +258,7 @@ fn player_is_opt_in_and_drops_metadata_code_and_globals() {
         &file,
         r#"
         pub @Editor.Only class PrivateTool { code: string; }
-        @Editor.Only let editorSecret: string = "PrivateEditorMarker";
+        @Editor.Only const editorSecret: string = "PrivateEditorMarker";
         @ThirdParty("kept") @Editor.Inspector("gauge","PrivateEditorMarker")
         class Gauge {
             @Editor.Only @Editor.Range(1, 7) @Button(label="Game", onClick=ApplicationCode)
@@ -274,7 +274,7 @@ fn player_is_opt_in_and_drops_metadata_code_and_globals() {
         @Editor.Inspect fn InspectGauge() { Io.Println(editorSecret); }
         @Editor.Only fn Changed() { Io.Println("PrivateEditorMarker"); }
         fn main() {
-            let g = new Gauge {value: 2, active: true};
+            const g = new Gauge {value: 2, active: true};
             AssertEq(g.value, 2);
             AssertEq(Reflect.Get(typeof(Gauge), "ThirdParty", "0"), "kept");
             AssertEq(Reflect.FieldGet(typeof(Gauge), nameof(Gauge.value), "Button", "label"), "Game");
@@ -367,7 +367,7 @@ fn wasm_and_ast_project_the_same_editor_free_source() {
     let file = root.join("main.wang");
     let src = r#"
         pub @Editor.Only fn RemovedMethod(){ Io.Println("SecretPrivateMarker"); }
-        @Editor.Only let removedValue: string = "hiddenUnicode中文";
+        @Editor.Only const removedValue: string = "hiddenUnicode中文";
         class Data {
             @Editor.Label("SecretPrivateMarker") @Editor.ShowIf(Data.HasData)
             @ThirdParty("keepThis")

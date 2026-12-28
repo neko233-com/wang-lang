@@ -122,11 +122,11 @@ fn dynamic_bounds_fail_before_read_or_following_effect_on_all_backends() {
         import os;
         struct Point { x: int32; }
         fn read(index: int) -> int32 {
-            let rows: [Point; 2] = [new Point { x: 1 }, new Point { x: 2 }];
+            const rows: [Point; 2] = [new Point { x: 1 }, new Point { x: 2 }];
             return rows[index].x;
         }
         fn main() {
-            let args = os.args();
+            const args = os.args();
             Io.Println("before");
             Io.Println(read(ParseI64(args.Get(0))));
             Io.Println("after");
@@ -225,7 +225,7 @@ fn packed_store_failure_order_matches_vm_wbc_and_pe() {
             return rows[index].x;
         }
         fn main() {
-            let args = os.args();
+            const args = os.args();
             Io.Println(mutate(ParseI64(args.Get(0)), ParseI64(args.Get(1))));
             Io.Println("after");
         }

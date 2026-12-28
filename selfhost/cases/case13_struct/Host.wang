@@ -3,6 +3,6 @@ class Point {
     label: string;
 }
 fn main() {
-    let p = new Point { x: 7, label: "hi" };
+    const p = new Point { x: 7, label: "hi" };
     if (p.label == "hi") { Io.Println(ToString(p.x)); } else { Io.Println("0"); }
 }

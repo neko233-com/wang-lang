@@ -1,9 +1,9 @@
 import os;
 
 fn main() {
-    let mode = os.args().Get(0);
-    let x: [int32] = [1];
-    let big: int64 = 4294967296;
+    const mode = os.args().Get(0);
+    const x: [int32] = [1];
+    const big: int64 = 4294967296;
     if (mode == "read") {
         Io.Println(x[big]);
     } else if (mode == "write") {

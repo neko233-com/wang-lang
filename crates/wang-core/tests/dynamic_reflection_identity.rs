@@ -16,11 +16,11 @@ fn dynamic_field_permissions_come_from_the_exact_receiver_not_its_display_name()
                 import "other.wang" as other;
                 class Cell { readonly score: int32; }
                 fn frozen(field: string) -> bool {
-                    let value = new Cell { score: 1 };
+                    const value = new Cell { score: 1 };
                     return Reflect.FieldSet(value, field, 42);
                 }
                 fn writable(field: string) -> int32 {
-                    let value = new other.Cell { score: 2 };
+                    const value = new other.Cell { score: 2 };
                     if (Reflect.FieldSet(value, field, 42)) { return value.score; }
                     return 0 - value.score;
                 }

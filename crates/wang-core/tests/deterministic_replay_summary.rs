@@ -11,7 +11,7 @@ use wang_core::interp::deterministic_replay::{
 const STEP: &str = r#"
     @Deterministic
     fn step(state: int32, time_input: int32, random_input: int32) -> int32 {
-        let zero: int32 = 0;
+        const zero: int32 = 0;
         if (time_input < zero) { return state - random_input; }
         return state + time_input + random_input;
     }

@@ -51,7 +51,7 @@ fn finds_function_declaration_and_call_reference() {
     let fixture = Fixture::new("references-fn");
     let source = concat!(
         "fn Add(a: int32, take b: int32) -> int32 { return a + b; }\n",
-        "fn main() { let c = Add(1, 2); return c; }\n",
+        "fn main() { const c = Add(1, 2); return c; }\n",
     );
     fixture.write("main.wang", source);
 
@@ -83,7 +83,7 @@ fn covers_field_param_local_and_type_references() {
     let fixture = Fixture::new("references-kinds");
     let source = concat!(
         "struct Point { x: int32; }\n",
-        "fn shift(p: Point, x: int32) -> int32 { let x = p.x; return x; }\n",
+        "fn shift(p: Point, x: int32) -> int32 { const x = p.x; return x; }\n",
     );
     fixture.write("main.wang", source);
 
@@ -125,7 +125,7 @@ fn repeated_runs_are_byte_identical_and_stably_ordered() {
     let fixture = Fixture::new("references-stable");
     let source = concat!(
         "fn Add(a: int32, b: int32) -> int32 { return a + b; }\n",
-        "fn main() { let c = Add(1, 2); let d = Add(c, b); return d; }\n",
+        "fn main() { const c = Add(1, 2); const d = Add(c, b); return d; }\n",
     );
     fixture.write("main.wang", source);
 

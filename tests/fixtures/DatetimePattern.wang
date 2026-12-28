@@ -4,27 +4,27 @@ import os;
 // No args: 24 month forms, then 21 weekday forms. The host independently
 // checks each epoch:offset row. A single selector runs one refusal in isolation.
 fn emit(text: string, pattern: string, minutes: int32) {
-    let t = datetime.parse_at(text, pattern, minutes);
+    const t = datetime.parse_at(text, pattern, minutes);
     AssertEq(t.format(pattern), text);
     Io.Println(ToString(t.to_epoch_ms()) + ":" + ToString(t.offset()));
 }
 
 fn samples() {
-    let months: [string] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-    let short_months: [string] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const months: [string] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    const short_months: [string] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     var i: int32 = 0;
     while (i < months.Len()) {
-        let text = "2024年" + months[i] + "🙂e\u{301}\u{0}日01";
+        const text = "2024年" + months[i] + "🙂e\u{301}\u{0}日01";
         emit(text, "yyyy年MMMM'🙂e\u{301}\u{0}日'dd", 330);
         emit("01 " + short_months[i] + " 2024 -0400", "dd MMM yyyy Z", 0);
         i += 1;
     }
-    let days: [string] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-    let short_days: [string] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    const days: [string] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+    const short_days: [string] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
     i = 0;
     while (i < days.Len()) {
-        let label = ToString(i + 1);
-        let date = "2024-01-0" + label;
+        const label = ToString(i + 1);
+        const date = "2024-01-0" + label;
         emit(days[i] + "/" + date, "EEEE/yyyy-MM-dd", 0);
         emit(short_days[i] + "/" + date, "EEE/yyyy-MM-dd", 0);
         emit(label + "/" + date, "E/yyyy-MM-dd", 0);
@@ -33,13 +33,13 @@ fn samples() {
 }
 
 fn main() {
-    let args = os.args();
+    const args = os.args();
     if (args.Len() == 0) {
         samples();
         return;
     }
     AssertEq(args.Len(), 1);
-    let key = args.Get(0);
+    const key = args.Get(0);
     var pattern = "yyyy";
     var text = "2024";
     if (key == "month") {

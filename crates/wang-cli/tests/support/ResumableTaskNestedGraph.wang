@@ -18,76 +18,76 @@ fn use_inner(value: int) {
 }
 
 async fn nested(first: Task, middle: Task, other: Task, owner: Arc<int>) {
-    let wait_outcome_0 = await first;
-    let a = match (wait_outcome_0) {
+    const wait_outcome_0 = await first;
+    const a = match (wait_outcome_0) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
     };
-    let held = owner.Clone();
-    let value = held.Get();
+    const held = owner.Clone();
+    const value = held.Get();
     if (decide(a, 10, value)) {
-        let wait_outcome_1 = await middle;
-        let b = match (wait_outcome_1) {
+        const wait_outcome_1 = await middle;
+        const b = match (wait_outcome_1) {
             TaskOutcome.Ready() => true,
             TaskOutcome.Cancelled() => false,
             TaskOutcome.Failed() => false,
         };
-        let value = 100 + value;
-        let scale = 1.5;
+        const value = 100 + value;
+        const scale = 1.5;
         if (decide(b, 20, held.Get())) {
-            let wait_outcome_2 = await other;
-            let yes = match (wait_outcome_2) {
+            const wait_outcome_2 = await other;
+            const yes = match (wait_outcome_2) {
                 TaskOutcome.Ready() => true,
                 TaskOutcome.Cancelled() => false,
                 TaskOutcome.Failed() => false,
             };
-            let ephemeral = held.Clone();
-            let value = 1000 + value;
+            const ephemeral = held.Clone();
+            const value = 1000 + value;
             must(yes && scale > 1.0);
             use_inner(ephemeral.Get());
             Io.Println(value);
             Io.Println(ephemeral.Get());
         } else {
-            let wait_outcome_7 = await first;
-            let no = match (wait_outcome_7) {
+            const wait_outcome_7 = await first;
+            const no = match (wait_outcome_7) {
                 TaskOutcome.Ready() => true,
                 TaskOutcome.Cancelled() => false,
                 TaskOutcome.Failed() => false,
             };
-            let ephemeral = held.Clone();
+            const ephemeral = held.Clone();
             must(no && scale < 2.0);
             Io.Println(value + 2000);
             Io.Println(ephemeral.Get());
         }
-        let wait_outcome_3 = await other;
-        let converged = match (wait_outcome_3) {
+        const wait_outcome_3 = await other;
+        const converged = match (wait_outcome_3) {
             TaskOutcome.Ready() => true,
             TaskOutcome.Cancelled() => false,
             TaskOutcome.Failed() => false,
         };
-        let scoped = held.Clone();
+        const scoped = held.Clone();
         must(converged && scale > 1.0 && value == 100 + scoped.Get());
         Io.Println(value);
     } else {
-        let wait_outcome_4 = await other;
-        let fallback = match (wait_outcome_4) {
+        const wait_outcome_4 = await other;
+        const fallback = match (wait_outcome_4) {
             TaskOutcome.Ready() => true,
             TaskOutcome.Cancelled() => false,
             TaskOutcome.Failed() => false,
         };
-        let scoped = held.Clone();
+        const scoped = held.Clone();
         must(fallback);
         Io.Println(scoped.Get() + 3);
     }
-    let wait_outcome_5 = await first;
-    let joined = match (wait_outcome_5) {
+    const wait_outcome_5 = await first;
+    const joined = match (wait_outcome_5) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
     };
-    let wait_outcome_6 = await first;
-    let final = match (wait_outcome_6) {
+    const wait_outcome_6 = await first;
+    const final = match (wait_outcome_6) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
@@ -97,19 +97,19 @@ async fn nested(first: Task, middle: Task, other: Task, owner: Arc<int>) {
 }
 
 fn drive(outer: bool, inner: bool, value: int) {
-    let owner = Arc.New(value);
-    let baseline = owner.StrongCount();
-    let ready: Channel<int> = Channel.Create(3);
-    let ga: Channel<int> = Channel.Create(1);
-    let gb: Channel<int> = Channel.Create(1);
-    let gc: Channel<int> = Channel.Create(1);
-    let a = Task.Launch(gated, ready, ga);
-    let b = Task.Launch(gated, ready, gb);
-    let c = Task.Launch(gated, ready, gc);
+    const owner = Arc.New(value);
+    const baseline = owner.StrongCount();
+    const ready: Channel<int> = Channel.Create(3);
+    const ga: Channel<int> = Channel.Create(1);
+    const gb: Channel<int> = Channel.Create(1);
+    const gc: Channel<int> = Channel.Create(1);
+    const a = Task.Launch(gated, ready, ga);
+    const b = Task.Launch(gated, ready, gb);
+    const c = Task.Launch(gated, ready, gc);
     ready.Receive();
     ready.Receive();
     ready.Receive();
-    let worker = nested(a, b, c, owner);
+    const worker = nested(a, b, c, owner);
     if (outer) {
         ga.Send(1);
         if (inner) {

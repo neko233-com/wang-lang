@@ -46,7 +46,7 @@ class Demo {
     Value: int32;
 }
 fn main() {
-    let demo = new Demo { Flag: true, Value: 7 };
+    const demo = new Demo { Flag: true, Value: 7 };
     Io.Println(demo.ToString());
 }
 "#).unwrap();
@@ -120,19 +120,19 @@ class ManualDefault {
     static fn Default() -> ManualDefault { return new ManualDefault { Comment: "manual-default" }; }
 }
 fn main() {
-    let one = Fresh.Default();
-    let two = Fresh.Default();
+    const one = Fresh.Default();
+    const two = Fresh.Default();
     one.Number = 99;
     Io.Println(one.Number);
     Io.Println(two.Number);
     Io.Println(two.static);
-    let custom = ManualDefault.Default();
+    const custom = ManualDefault.Default();
     Io.Println(custom.Comment);
-    let first = new Pair { Flag: true, Value: -7 };
-    let equal = new Pair { Flag: true, Value: -7 };
-    let different = new Pair { Flag: false, Value: -7 };
-    let counter = new Counter { Flag: false, Total: 18446744073709551615 };
-    let manual = new Manual { Comment: "manual-wins" };
+    const first = new Pair { Flag: true, Value: -7 };
+    const equal = new Pair { Flag: true, Value: -7 };
+    const different = new Pair { Flag: false, Value: -7 };
+    const counter = new Counter { Flag: false, Total: 18446744073709551615 };
+    const manual = new Manual { Comment: "manual-wins" };
     Io.Println(first.Equals(equal));
     Io.Println(first.Equals(different));
     Io.Println(first.ToString());
@@ -205,20 +205,20 @@ class Manual {
     fn ToString() -> string { return self.Label; }
 }
 fn main() {
-    let left = new ActorKey { Label: "星\0海", Kind: 7 };
-    let same = new ActorKey { Label: "星\0海", Kind: 7 };
-    let afterNul = new ActorKey { Label: "星\0湖", Kind: 7 };
-    let prefix = new ActorKey { Label: "星", Kind: 7 };
-    let otherKind = new ActorKey { Label: "星\0海", Kind: 8 };
-    let m1 = new Manual { Label: "manual" };
-    let m2 = new Manual { Label: "manual" };
+    const left = new ActorKey { Label: "星\0海", Kind: 7 };
+    const same = new ActorKey { Label: "星\0海", Kind: 7 };
+    const afterNul = new ActorKey { Label: "星\0湖", Kind: 7 };
+    const prefix = new ActorKey { Label: "星", Kind: 7 };
+    const otherKind = new ActorKey { Label: "星\0海", Kind: 8 };
+    const m1 = new Manual { Label: "manual" };
+    const m2 = new Manual { Label: "manual" };
     Io.Println(left.Equals(same));
     Io.Println(left.Equals(afterNul));
     Io.Println(left.Equals(prefix));
     Io.Println(left.Equals(otherKind));
     Io.Println(m1.Equals(m2));
-    let display = new ActorKey { Label: "星\0e\u{0301}\"\\終", Kind: 7 };
-    let empty = new ActorKey { Label: "", Kind: 0 };
+    const display = new ActorKey { Label: "星\0e\u{0301}\"\\終", Kind: 7 };
+    const empty = new ActorKey { Label: "", Kind: 0 };
     Io.Println(display.ToString());
     Io.Println(display.ToString());
     Io.Println(display.Label);

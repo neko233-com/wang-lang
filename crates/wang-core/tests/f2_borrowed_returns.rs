@@ -37,14 +37,14 @@ fn returns_of_a_parameter_or_method_receiver_are_rejected() {
 fn local_aliases_and_widening_keep_origin_until_overwritten() {
     reject(
         "fn leak(input: Cell) -> any {
-            let alias: any = input;
+            const alias: any = input;
             return alias;
         }",
         "alias",
     );
     reject(
         "fn leak(input: Cell, select: bool) -> Cell {
-            let alias = match (select) { true => input, false => new Cell { n: 0 } };
+            const alias = match (select) { true => input, false => new Cell { n: 0 } };
             return alias;
         }",
         "alias",
@@ -65,7 +65,7 @@ fn possible_borrow_on_a_later_iteration_is_not_ignored() {
         "fn leak(input: Cell, repeat: bool, stop: bool) -> Cell {
             var current = new Cell { n: 1 };
             while (repeat) {
-                let previous = current;
+                const previous = current;
                 current = input;
                 if (stop) { return previous; }
             }

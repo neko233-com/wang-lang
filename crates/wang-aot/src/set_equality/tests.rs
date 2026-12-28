@@ -63,8 +63,8 @@ fn native_scalar_set_equality_lowers_checked_membership_without_allocating() {
     let unproved = r#"
         fn same(a: Set<float32>, b: Set<float32>) -> bool { return a == b; }
         fn main() {
-            let left: Set<float32> = Set.New();
-            let right: Set<float32> = Set.New();
+            const left: Set<float32> = Set.New();
+            const right: Set<float32> = Set.New();
             Assert(same(left, right));
         }
     "#;

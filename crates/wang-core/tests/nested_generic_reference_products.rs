@@ -101,20 +101,20 @@ fn nested_reference_products_stay_closed() {
     let declarations = "import \"West.wang\" as west; import \"East.wang\" as east; \
         class Outer<A,B> { readonly left:A; readonly right:B; } \
         class Plain { readonly coordinate:int32; }";
-    let locals = "let w = new west.Cell { coordinate: 3, occupied: true }; \
-        let e = new east.Cell { coordinate: 4, occupied: false }; \
-        let pair = new Outer { left:w, right:e };";
+    let locals = "const w = new west.Cell { coordinate: 3, occupied: true }; \
+        const e = new east.Cell { coordinate: 4, occupied: false }; \
+        const pair = new Outer { left:w, right:e };";
     for (tail, expected) in [
-        ("let deeper = new Outer { left: pair, right: e };", "E_GENERIC_CLASS_INFERENCE"),
-        ("let plain = new Plain { coordinate: 1 }; let outside = new Outer { left:w, right:plain };", "E_GENERIC_CLASS_INFERENCE"),
-        ("let erased: any = pair;", "E_GENERIC_CLASS_TARGET"),
-        ("let list = [pair];", "E_GENERIC_CLASS_TARGET"),
+        ("const deeper = new Outer { left: pair, right: e };", "E_GENERIC_CLASS_INFERENCE"),
+        ("const plain = new Plain { coordinate: 1 }; const outside = new Outer { left:w, right:plain };", "E_GENERIC_CLASS_INFERENCE"),
+        ("const erased: any = pair;", "E_GENERIC_CLASS_TARGET"),
+        ("const list = [pair];", "E_GENERIC_CLASS_TARGET"),
     ] {
         let source = format!("{declarations} fn main() {{ {locals} {tail} }}");
         let issues = check(&source).unwrap_err();
         assert!(issues.iter().any(|d| d.code.as_deref() == Some(expected)), "{issues:?}");
     }
-    let source = format!("{declarations} fn main() {{ let w = new west.Cell {{ coordinate: 3, occupied: true }}; let e = new east.Cell {{ coordinate: 4, occupied: false }}; var pair = new Outer {{ left:w, right:e }}; pair = new Outer {{ left:e, right:w }}; }}");
+    let source = format!("{declarations} fn main() {{ const w = new west.Cell {{ coordinate: 3, occupied: true }}; const e = new east.Cell {{ coordinate: 4, occupied: false }}; var pair = new Outer {{ left:w, right:e }}; pair = new Outer {{ left:e, right:w }}; }}");
     let issues = check(&source).unwrap_err();
     assert!(issues.iter().any(|d| d.code.as_deref() == Some("E_GENERIC_CLASS_TARGET")), "{issues:?}");
 }

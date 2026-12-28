@@ -90,7 +90,7 @@ const POSITIVE_FIXTURE: &str = r##"
 }
 
 @Test fn fs_list_dir() {
-    let entries = Fs.ListDir("listing");
+    const entries = Fs.ListDir("listing");
     AssertEq(entries.Len(), 3);
     AssertEq(entries.Get(0), "a.txt");
     AssertEq(entries.Get(1), "b.txt");
@@ -98,14 +98,14 @@ const POSITIVE_FIXTURE: &str = r##"
 }
 
 @Test fn fs_cwd() {
-    let cwd = Fs.Cwd();
+    const cwd = Fs.Cwd();
     Assert(cwd.Len() > 0);
     AssertEq(Fs.Canonicalize("."), cwd);
 }
 
 @Test fn fs_canonicalize() {
     Fs.CreateDirAll("canon-nested/dir");
-    let expected = Fs.Cwd() + "@SEP@sample.txt";
+    const expected = Fs.Cwd() + "@SEP@sample.txt";
     AssertEq(Fs.Canonicalize("sample.txt"), expected);
     AssertEq(Fs.Canonicalize("canon-nested/dir/../../sample.txt"), expected);
 }
@@ -128,19 +128,19 @@ const POSITIVE_FIXTURE: &str = r##"
     AssertEq(Yaml.Stringify(Json.FromString("2026-01-01")), "2026-01-01\n");
     AssertEq(Yaml.Stringify(Json.Object()), r#"{}"# + "\n");
     AssertEq(Yaml.Stringify(Json.Array()), "[]\n");
-    let obj = Json.Object();
+    const obj = Json.Object();
     Json.Set(obj, "z", Json.FromI64(2));
     Json.Set(obj, "a", Json.FromI64(1));
     Json.Set(obj, "b", Json.FromString("x"));
     AssertEq(Yaml.Stringify(obj), "a: 1\nb: x\nz: 2\n");
-    let nested = Json.Object();
+    const nested = Json.Object();
     Json.Set(nested, "inner", obj);
     AssertEq(Yaml.Stringify(nested), "inner:\n  a: 1\n  b: x\n  z: 2\n");
-    let arr = Json.Array();
+    const arr = Json.Array();
     Json.Push(arr, Json.FromI64(1));
     Json.Push(arr, Json.FromString("two"));
     AssertEq(Yaml.Stringify(arr), "- 1\n- two\n");
-    let arr2 = Json.Array();
+    const arr2 = Json.Array();
     Json.Push(arr2, obj);
     Json.Push(arr2, arr);
     AssertEq(Yaml.Stringify(arr2), "- a: 1\n  b: x\n  z: 2\n- - 1\n  - two\n");

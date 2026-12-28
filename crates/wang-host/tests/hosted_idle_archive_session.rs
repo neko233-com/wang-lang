@@ -28,7 +28,7 @@ fn ordinary_hosted_tick_commits_exact_idle_update_without_main() {
     let trap = archive(
         100,
         "Tick",
-        "fn bad() -> int32 { Assert(false); return 0; } let unpublished: int32 = bad();",
+        "fn bad() -> int32 { Assert(false); return 0; } const unpublished: int32 = bad();",
     );
     let second = archive(10, "Tick", "");
 

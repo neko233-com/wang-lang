@@ -9,7 +9,7 @@ class Mat4 {
 }
 
 fn identity() -> Mat4 {
-    let m: List<float64> = List.New();
+    const m: List<float64> = List.New();
     var i: int = 0;
     while (i < 16) {
         m.Push(0.0);
@@ -23,7 +23,7 @@ fn identity() -> Mat4 {
 }
 
 fn translate(t: Vec3) -> Mat4 {
-    let m = identity();
+    const m = identity();
     m.m.Set(12, t.x);
     m.m.Set(13, t.y);
     m.m.Set(14, t.z);
@@ -31,7 +31,7 @@ fn translate(t: Vec3) -> Mat4 {
 }
 
 fn scale(s: Vec3) -> Mat4 {
-    let m = identity();
+    const m = identity();
     m.m.Set(0, s.x);
     m.m.Set(5, s.y);
     m.m.Set(10, s.z);
@@ -39,9 +39,9 @@ fn scale(s: Vec3) -> Mat4 {
 }
 
 fn rot_y(angle: float64) -> Mat4 {
-    let c = Math.Cos(angle);
-    let s = Math.Sin(angle);
-    let m = identity();
+    const c = Math.Cos(angle);
+    const s = Math.Sin(angle);
+    const m = identity();
     m.m.Set(0, c);
     m.m.Set(2, s);
     m.m.Set(8, -s);
@@ -50,7 +50,7 @@ fn rot_y(angle: float64) -> Mat4 {
 }
 
 fn mul(a: Mat4, b: Mat4) -> Mat4 {
-    let out = identity();
+    const out = identity();
     var row: int = 0;
     while (row < 4) {
         var col: int = 0;
@@ -70,18 +70,18 @@ fn mul(a: Mat4, b: Mat4) -> Mat4 {
 }
 
 fn apply(m: Mat4, p: Vec3) -> Vec3 {
-    let x = m.m.Get(0) * p.x + m.m.Get(4) * p.y + m.m.Get(8) * p.z + m.m.Get(12);
-    let y = m.m.Get(1) * p.x + m.m.Get(5) * p.y + m.m.Get(9) * p.z + m.m.Get(13);
-    let z = m.m.Get(2) * p.x + m.m.Get(6) * p.y + m.m.Get(10) * p.z + m.m.Get(14);
+    const x = m.m.Get(0) * p.x + m.m.Get(4) * p.y + m.m.Get(8) * p.z + m.m.Get(12);
+    const y = m.m.Get(1) * p.x + m.m.Get(5) * p.y + m.m.Get(9) * p.z + m.m.Get(13);
+    const z = m.m.Get(2) * p.x + m.m.Get(6) * p.y + m.m.Get(10) * p.z + m.m.Get(14);
     return new Vec3 { x: x, y: y, z: z };
 }
 
 fn main() {
-    let point = new Vec3 { x: 1.0, y: 2.0, z: 3.0 };
-    let t = translate(new Vec3 { x: 10.0, y: 0.0, z: 0.0 });
-    let r = rot_y(Math.Pi() / 2.0);
-    let s = scale(new Vec3 { x: 2.0, y: 2.0, z: 2.0 });
-    let world = mul(mul(t, r), s);
-    let out = apply(world, point);
+    const point = new Vec3 { x: 1.0, y: 2.0, z: 3.0 };
+    const t = translate(new Vec3 { x: 10.0, y: 0.0, z: 0.0 });
+    const r = rot_y(Math.Pi() / 2.0);
+    const s = scale(new Vec3 { x: 2.0, y: 2.0, z: 2.0 });
+    const world = mul(mul(t, r), s);
+    const out = apply(world, point);
     Io.Println("result=" + ToString(out.x) + "," + ToString(out.y) + "," + ToString(out.z));
 }

@@ -36,7 +36,7 @@ fn split_option_preserves_every_payload_without_expanding_the_vm_word_carrier() 
 #[test]
 fn wide_option_is_still_an_internal_inline_scalar() {
     for (source, code) in [
-        ("let g:Option<uint64> = Option.None();", "E_OPTION_CONTEXT"),
+        ("const g:Option<uint64> = Option.None();", "E_OPTION_CONTEXT"),
         ("class C { field: Option<uint64>; }", "E_OPTION_CONTEXT"),
         ("fn f(x:[Option<uint64>]) {}", "E_OPTION_CONTEXT"),
         (
@@ -145,10 +145,10 @@ fn inferred_some_literals_keep_the_ordinary_scalar_width_and_payload_bits() {
 
     for (invalid, code) in [
         ("fn f()->Option<int32> { return Option.Some(2147483648); }", "E_INT_LITERAL_RANGE"),
-        ("fn f(){ let x = Option.Some(18446744073709551615); }", "E_INT_LITERAL_RANGE"),
+        ("fn f(){ const x = Option.Some(18446744073709551615); }", "E_INT_LITERAL_RANGE"),
         ("fn f()->Option<uint32> { return Option.Some(-1); }", "E_INT_LITERAL_RANGE"),
-        ("fn f(){ let x:any = Option.Some(1.5); }", "E_OPTION_CONTEXT"),
-        ("fn f(){ let x: Option<List<int32>> = Option.None(); }", "E_OPTION_PAYLOAD"),
+        ("fn f(){ const x:any = Option.Some(1.5); }", "E_OPTION_CONTEXT"),
+        ("fn f(){ const x: Option<List<int32>> = Option.None(); }", "E_OPTION_PAYLOAD"),
     ] {
         let errors = build_sources("main.wang", &[("main.wang".into(), invalid.into())]).unwrap_err();
         if code == "E_INT_LITERAL_RANGE" {

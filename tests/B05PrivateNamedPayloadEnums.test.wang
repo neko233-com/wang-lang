@@ -43,12 +43,12 @@ fn score(input: Motion) -> int32 {
 
 fn validate_private_state() {
     trace = 0;
-    let idle = Motion.Idle();
-    let first = advance(idle, true);
-    let second = advance(first, true);
-    let stopped = advance(second, false);
-    let minimum = advance(Motion.Teleport(-2147483648), true);
-    let maximum = Motion.Teleport(2147483647);
+    const idle = Motion.Idle();
+    const first = advance(idle, true);
+    const second = advance(first, true);
+    const stopped = advance(second, false);
+    const minimum = advance(Motion.Teleport(-2147483648), true);
+    const maximum = Motion.Teleport(2147483647);
     AssertEq(score(idle), -1);
     AssertEq(score(first), 0);
     AssertEq(score(second), 1);

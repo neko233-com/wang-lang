@@ -207,7 +207,7 @@ fn supervised_cli_preserves_both_streams_and_a_real_child_with_the_default_watch
     let src = r#"
 import os;
 @Test fn child_ok() {
-    let r = os.exec(os.env("WANG_T01_CLI"), ["version"], "");
+    const r = os.exec(os.env("WANG_T01_CLI"), ["version"], "");
     AssertEq(Json.AsI64(Json.Get(r, "code")), 0);
     AssertEq(Json.AsString(Json.Get(r, "stdout")), "wang VERSION\n");
     var i = 0;
@@ -237,7 +237,7 @@ fn native_timeout_only_reaps_its_own_tree_preserving_first_failure() {
 import os;
 @Test fn a_first() { Panic("primary diagnostic"); }
 @Test fn b_child() {
-    let r = os.exec(os.env("WANG_T01_CHILD"), ["--exact", "t01_finite_child", "--ignored", "--nocapture"], "");
+    const r = os.exec(os.env("WANG_T01_CHILD"), ["--exact", "t01_finite_child", "--ignored", "--nocapture"], "");
     AssertEq(Json.AsI64(Json.Get(r, "code")), 0);
 }
 @Test fn c_tail() { Io.Println("forbidden-tail"); }

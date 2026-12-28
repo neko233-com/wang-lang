@@ -5,7 +5,7 @@
 
 ## 1. 内存模型
 
-`let r = Rc.New(2);` 与 `let a = Arc.New(2);` 从实参推断载荷，`Get()` 返回 `int`，不需要先从 `any` 转型。
+`const r = Rc.New(2);` 与 `const a = Arc.New(2);` 从实参推断载荷，`Get()` 返回 `int`，不需要先从 `any` 转型。
 
 Wang 本轮只有**单一引用计数**模型，**全语言没有 tracing GC**：
 
@@ -23,10 +23,10 @@ Wang 本轮只有**单一引用计数**模型，**全语言没有 tracing GC**�
 ## 2. `rc<T>` — 单线程强引用
 
 ```wang
-let a: rc<int> = Rc.New(100);
-let b: rc<int> = a.clone();        // 计数 +1
+const a: rc<int> = Rc.New(100);
+const b: rc<int> = a.clone();        // 计数 +1
 Io.Println("{a.get()}");            // 取内层值
-let w: weak<int> = a.downgrade();  // 派生弱引用
+const w: weak<int> = a.downgrade();  // 派生弱引用
 ```
 
 | 方法 | 说明 |
@@ -44,16 +44,16 @@ let w: weak<int> = a.downgrade();  // 派生弱引用
 fn worker(a: Arc<int>, rounds: int64, ch: Channel<int>) {
     var i: int64 = 0;
     while (i < rounds) {
-        let c: Arc<int> = a.clone();
+        const c: Arc<int> = a.clone();
         i += 1;
     }
     ch.send(1);
 }
 
-let a: Arc<int> = Arc.New(1);
-let ch: Channel<int> = Channel.Create(8);
+const a: Arc<int> = Arc.New(1);
+const ch: Channel<int> = Channel.Create(8);
 // arc 句柄可经 Task.Launch 跨线程传递
-let t: Task = Task.Launch(worker, a, 1000, ch);
+const t: Task = Task.Launch(worker, a, 1000, ch);
 ```
 
 - 计数用原子操作，可跨 `task.spawn` / `Task.Launch` 传递；
@@ -79,8 +79,8 @@ let t: Task = Task.Launch(worker, a, 1000, ch);
 ## 4. `weak<T>` — 弱引用（唯一内置断环手段）
 
 ```wang
-let w: weak<int64> = a.Downgrade();
-let value = match (w.Upgrade()) {
+const w: weak<int64> = a.Downgrade();
+const value = match (w.Upgrade()) {
     Option.Some(revived) => revived.Get(),
     Option.None() => 0,
 };
@@ -100,8 +100,8 @@ let value = match (w.Upgrade()) {
 ## 5. 帧 `arena` — 按帧管理临时槽位
 
 ```wang
-let frame = Arena.Begin();
-let first: arenaref<int64> = frame.Alloc(42);
+const frame = Arena.Begin();
+const first: arenaref<int64> = frame.Alloc(42);
 frame.Alloc(17);
 AssertEq(first.Get(), 42);
 frame.End();
@@ -115,7 +115,7 @@ AssertEq(frame.Len(), 0);
 | `Len()` | 当前槽位数 |
 
 - 嵌套帧按 LIFO 顺序释放；
-- 对直接以 `Arena.Begin()` 初始化的局部帧、从该帧分配的槽位及同类型的局部直接别名（如 `let other = frame;`），普通检查会拒绝可能在 `End()` 后执行的 `Alloc()` 或 `Get()`，诊断为 `E_ARENA_ENDED`。赋值会清除目标的来源，不改变先前复制出的别名。跨函数、容器、类型转换等未跟踪来源仍需运行时防护；
+- 对直接以 `Arena.Begin()` 初始化的局部帧、从该帧分配的槽位及同类型的局部直接别名（如 `const other = frame;`），普通检查会拒绝可能在 `End()` 后执行的 `Alloc()` 或 `Get()`，诊断为 `E_ARENA_ENDED`。赋值会清除目标的来源，不改变先前复制出的别名。跨函数、容器、类型转换等未跟踪来源仍需运行时防护；
 - 源码 VM 和 WBC 归档运行时（当前 `WANGWBC1`）可使用活帧的局部别名。Win64 原生后端仍不支持复制 arena 或 arenaref 句柄；需要原生构建时请直接使用原局部绑定；
 - VM 在 `End()` 返回前释放本帧的槽位数组，即使另一个局部变量还持有同一帧，数组容量也已归零。槽位不再持有值；无其他所有者的无环值随之释放，外部仍持有的值继续有效。另一帧不受影响；
 - Win64 自链接原生的整数帧只把槽位数组交给进程堆。扩容先校验容量和字节数，成功分配、复制后才替换并归还旧数组；扩容失败保留原数据。显式 `End()` 或最后一个帧所有者离开时归还当前数组。尚存的槽位引用只保留已结束的帧描述，不保留该数组，也不能继续读取它。

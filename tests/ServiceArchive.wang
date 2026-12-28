@@ -2,7 +2,7 @@
 import os;
 
 fn request(op: string, format: string, input: string, output: string) -> json {
-    let q = Json.Object();
+    const q = Json.Object();
     Json.Set(q, "op", Json.FromString(op));
     Json.Set(q, "format", Json.FromString(format));
     Json.Set(q, "input", Json.FromString(input));
@@ -11,41 +11,41 @@ fn request(op: string, format: string, input: string, output: string) -> json {
 }
 
 fn item(name: string, path: string) -> json {
-    let row = Json.Object();
+    const row = Json.Object();
     Json.Set(row, "name", Json.FromString(name));
     Json.Set(row, "path", Json.FromString(path));
     return row;
 }
 
 fn roundtrip(root: string, format: string, multi: bool) {
-    let packed = root + "/packed." + format;
-    let output = root + "/out-" + format;
-    let src = root + "/hello.txt";
-    let q = request("pack", format, src, packed);
+    const packed = root + "/packed." + format;
+    const output = root + "/out-" + format;
+    const src = root + "/hello.txt";
+    const q = request("pack", format, src, packed);
     var expected: int64 = 1;
     if (multi) {
-        let rows = Json.Array();
+        const rows = Json.Array();
         Json.Push(rows, item("中文/hello.txt", src));
         Json.Push(rows, item("empty.txt", root + "/empty.txt"));
         Json.Set(q, "files", rows);
         expected = 2;
     }
-    let result = Sys.ServiceArchive(q);
+    const result = Sys.ServiceArchive(q);
     AssertEq(Json.AsI64(Json.Get(result, "count")), expected);
     AssertEq(Json.Type(Sys.ServiceArchive(q)), "null");
-    let listing = Sys.ServiceArchive(request("list", format, packed, ""));
+    const listing = Sys.ServiceArchive(request("list", format, packed, ""));
     AssertEq(Json.Len(Json.Get(listing, "items")), expected);
     if (multi) {
-        let small = request("list", format, packed, "");
+        const small = request("list", format, packed, "");
         Json.Set(small, "maxEntries", Json.FromI64(1));
         AssertEq(Json.Type(Sys.ServiceArchive(small)), "null");
         AssertEq(Json.AsString(Json.Get(listing, "items[0].name")), "中文/hello.txt");
     }
-    let short = request("unpack", format, packed, output);
+    const short = request("unpack", format, packed, output);
     Json.Set(short, "maxBytes", Json.FromI64(2));
     AssertEq(Json.Type(Sys.ServiceArchive(short)), "null");
     Assert(!Fs.Exists(output));
-    let restore = request("unpack", format, packed, output);
+    const restore = request("unpack", format, packed, output);
     AssertEq(Json.AsI64(Json.Get(Sys.ServiceArchive(restore), "count")), expected);
     AssertEq(Json.Type(Sys.ServiceArchive(restore)), "null");
     if (multi) {
@@ -58,26 +58,26 @@ fn roundtrip(root: string, format: string, multi: bool) {
 
 fn main() {
     AssertEq(Json.Type(Sys.ServiceArchive(Json.Object())), "null");
-    let args = os.args();
+    const args = os.args();
     if (args.Len() == 1) {
         // External interoperability fixtures pass a trusted JSON request file.
-        let q = Sys.ServiceJson(Json.FromString(args.Get(0)));
+        const q = Sys.ServiceJson(Json.FromString(args.Get(0)));
         Io.Println(Json.Stringify(Sys.ServiceArchive(q)));
         return;
     }
-    let root = "service-archive-" + Json.AsString(Sys.ServiceRandom(Json.Null()));
+    const root = "service-archive-" + Json.AsString(Sys.ServiceRandom(Json.Null()));
     Fs.CreateDirAll(root);
-    let file = root + "/hello.txt";
+    const file = root + "/hello.txt";
     Fs.WriteString(file, "音频素材\n");
     Fs.WriteString(root + "/empty.txt", "");
-    let output = root + "/bad.zip";
-    let bad = request("pack", "zip", "", output);
-    let rows = Json.Array();
+    const output = root + "/bad.zip";
+    const bad = request("pack", "zip", "", output);
+    const rows = Json.Array();
     Json.Push(rows, item("../escape", file));
     Json.Set(bad, "files", rows);
     AssertEq(Json.Type(Sys.ServiceArchive(bad)), "null");
     Assert(!Fs.Exists(output));
-    let duplicate = Json.Array();
+    const duplicate = Json.Array();
     Json.Push(duplicate, item("voice/a.wav", file));
     Json.Push(duplicate, item("Voice/A.wav", file));
     Json.Set(bad, "files", duplicate);

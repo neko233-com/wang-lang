@@ -3,7 +3,7 @@ import fs;
 
 @Test
 fn literal_has_decoded_bytes() {
-    let b: bytes = b"abc";
+    const b: bytes = b"abc";
     AssertEq(b.Len(), 3);
     AssertEq(b[0], 97);
     AssertEq(b[1], 98);
@@ -13,7 +13,7 @@ fn literal_has_decoded_bytes() {
 
 @Test
 fn index_write_muts_buffer() {
-    let b: bytes = b"abc";
+    const b: bytes = b"abc";
     b[1] = 120;
     AssertEq(b[1], 120);
     AssertEq(b[0], 97);
@@ -22,8 +22,8 @@ fn index_write_muts_buffer() {
 
 @Test
 fn slice_is_independent_copy() {
-    let b: bytes = b"abcdef";
-    let part = b.Slice(2, 5);
+    const b: bytes = b"abcdef";
+    const part = b.Slice(2, 5);
     AssertEq(part.Len(), 3);
     AssertEq(part[0], 99);
     AssertEq(part[2], 101);
@@ -34,9 +34,9 @@ fn slice_is_independent_copy() {
 
 @Test
 fn memview_writes_through_to_buffer() {
-    let b: bytes = b"abcdef";
-    let v: memview = b.View();
-    let w: memview = v.Sub(2, 5);
+    const b: bytes = b"abcdef";
+    const v: memview = b.View();
+    const w: memview = v.Sub(2, 5);
     AssertEq(w.Len(), 3);
     w.Set(0, 120);
     // write-through: original buffer, parent view and child view all see it
@@ -47,35 +47,35 @@ fn memview_writes_through_to_buffer() {
 
 @Test
 fn string_round_trips_through_bytes() {
-    let text = "héllo wang";
-    let b: bytes = text.AsBytes();
-    let back: string = b.AsString();
+    const text = "héllo wang";
+    const b: bytes = text.AsBytes();
+    const back: string = b.AsString();
     AssertEq(back, text);
 }
 
 @Test
 fn hex_decode_bytes_and_encode_round_trip() {
-    let b: bytes = b"wang";
-    let encoded: string = Crypto.HexEncode(b.AsString());
+    const b: bytes = b"wang";
+    const encoded: string = Crypto.HexEncode(b.AsString());
     AssertEq(encoded, "77616e67");
-    let back: bytes = Crypto.HexDecodeBytes(encoded);
+    const back: bytes = Crypto.HexDecodeBytes(encoded);
     AssertEq(back, b);
 }
 
 @Test
 fn fs_byte_buffer_round_trip() {
-    let dir = fs.temp_dir("bytes-roundtrip");
-    let path = fs.join(dir, "payload.bin");
-    let b: bytes = b"0123456789";
+    const dir = fs.temp_dir("bytes-roundtrip");
+    const path = fs.join(dir, "payload.bin");
+    const b: bytes = b"0123456789";
     fs.write_byte_buf(path, b);
-    let back: bytes = fs.read_byte_buf(path);
+    const back: bytes = fs.read_byte_buf(path);
     AssertEq(back.Len(), b.Len());
     AssertEq(back, b);
 }
 
 @Test
 fn bytes_new_zero_fills() {
-    let b: bytes = Bytes.New(4);
+    const b: bytes = Bytes.New(4);
     AssertEq(b.Len(), 4);
     AssertEq(b[0], 0);
     AssertEq(b[3], 0);
@@ -85,11 +85,11 @@ fn bytes_new_zero_fills() {
 
 @Test
 fn fs_preserves_nul_and_invalid_utf8() {
-    let dir = fs.temp_dir("bytes-binary");
-    let path = fs.join(dir, "binary.bin");
-    let buf: bytes = Crypto.HexDecodeBytes("00ff01c080000a0d");
+    const dir = fs.temp_dir("bytes-binary");
+    const path = fs.join(dir, "binary.bin");
+    const buf: bytes = Crypto.HexDecodeBytes("00ff01c080000a0d");
     fs.write_byte_buf(path, buf);
-    let data: bytes = fs.read_byte_buf(path);
+    const data: bytes = fs.read_byte_buf(path);
     AssertEq(data.Len(), 8);
     AssertEq(data[1], 255);
     AssertEq(data[5], 0);

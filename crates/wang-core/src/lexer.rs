@@ -26,9 +26,10 @@ pub enum TokenKind {
     Import,
     As,
     Pub,
+    Static,
     Readonly,
     Extern,
-    Let,
+    Const,
     Var,
     Hot,
     If,
@@ -107,9 +108,10 @@ impl TokenKind {
             TokenKind::Import => "import",
             TokenKind::As => "as",
             TokenKind::Pub => "pub",
+            TokenKind::Static => "static",
             TokenKind::Readonly => "readonly",
             TokenKind::Extern => "extern",
-            TokenKind::Let => "let",
+            TokenKind::Const => "const",
             TokenKind::Var => "var",
             TokenKind::Hot => "hot",
             TokenKind::If => "if",
@@ -173,6 +175,43 @@ pub enum StrPart {
 pub struct Token {
     pub kind: TokenKind,
     pub span: Span,
+}
+
+/// Preview migration of legacy source spellings. The lexer deliberately treats
+/// strings (including embedded shaders), comments and identifiers as distinct
+/// from declaration and annotation tokens. No file is written by this helper.
+/// Reflection metadata lookup strings require explicit caller review.
+pub fn canonicalize_legacy_declarations_and_annotations(file: Arc<SourceFile>) -> Result<String, Vec<Diagnostic>> {
+    let (tokens, diagnostics) = lex(file.clone());
+    if !diagnostics.is_empty() { return Err(diagnostics); }
+    let mut changes = Vec::new();
+    for (index, token) in tokens.iter().enumerate() {
+        if let TokenKind::Ident(word) = &token.kind {
+            if matches!(word.as_str(), "let" | "val")
+                && matches!(tokens.get(index + 1).map(|t| &t.kind), Some(TokenKind::Ident(_)))
+                && matches!(tokens.get(index + 2).map(|t| &t.kind), Some(TokenKind::Colon | TokenKind::Eq | TokenKind::Semi))
+            {
+                changes.push((token.span, "const".to_owned()));
+            }
+        }
+        if token.kind != TokenKind::At { continue; }
+        let mut position = index + 1;
+        while let Some(Token { kind: TokenKind::Ident(name), span }) = tokens.get(position) {
+            let mut letters = name.chars();
+            if let Some(first) = letters.next() {
+                let replacement: String = first.to_uppercase().chain(letters).collect();
+                if replacement != *name { changes.push((*span, replacement)); }
+            }
+            if !matches!(tokens.get(position + 1).map(|t| &t.kind), Some(TokenKind::Dot)) { break; }
+            position += 2;
+        }
+    }
+    changes.sort_by_key(|(span, _)| span.start);
+    let mut output = file.text.clone();
+    for (span, replacement) in changes.into_iter().rev() {
+        output.replace_range(span.start as usize..span.end as usize, &replacement);
+    }
+    Ok(output)
 }
 
 pub fn lex(file: Arc<SourceFile>) -> (Vec<Token>, Vec<Diagnostic>) {
@@ -350,12 +389,11 @@ impl Lexer {
             "await" => TokenKind::Await,
             "import" => TokenKind::Import,
             "as" => TokenKind::As,
-            "pub" => TokenKind::Pub,
+            "pub" | "public" => TokenKind::Pub,
+            "static" => TokenKind::Static,
             "readonly" => TokenKind::Readonly,
             "extern" => TokenKind::Extern,
-            "let" => TokenKind::Let,
-            // Kotlin-style alias: `val` is an immutable binding, identical to `let`.
-            "val" => TokenKind::Let,
+            "const" => TokenKind::Const,
             "var" => TokenKind::Var,
             "hot" => TokenKind::Hot,
             "if" => TokenKind::If,

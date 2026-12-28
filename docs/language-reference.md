@@ -52,11 +52,11 @@ fn main() {
 - `..` 是区间运算符；单个 `.` 后必须跟数字才被当作小数起点，避免与区间冲突。
 
 ```wang
-let a = 42;
-let b = 0xFF;
-let c = 0b1010;
-let d = 3.14;
-let e = 1e-3;
+const a = 42;
+const b = 0xFF;
+const c = 0b1010;
+const d = 3.14;
+const e = 1e-3;
 ```
 
 ### 2.4 字符串与插值
@@ -73,8 +73,8 @@ let e = 1e-3;
 - `Bytes.WithReadWindow(owner, start, end, reader)` 可读取独立分配且尚未暴露的局部字节缓冲区，不复制范围内的字节。读取函数仅同步获得只读窗口并返回 `int32`，不能保存或返回窗口。读取器可用带无守卫 `_` 兜底的受检整型或布尔 `match`；检查涵盖所有分支。范围与证明边界见[受检只读字节窗口](scoped-read-window.md)。
 
 ```wang
-let name = "wang";
-let scores: Map<string, int> = Map.New();
+const name = "wang";
+const scores: Map<string, int> = Map.New();
 scores.Set("wang", 100);
 Io.Println("hello {name}, score={scores.Get("wang")}");
 ```
@@ -84,8 +84,8 @@ Io.Println("hello {name}, score={scores.Get("wang")}");
 Raw string 前缀 `r"..."` 或 `r#"..."#`：**不插值、不处理转义**，适合内嵌 JSON / YAML / shader 片段。`#` 数量决定闭合引号形式。
 
 ```wang
-let json = r#"{"name": "wang", "tags": ["dev", "game"]}"#;
-let shader = r"vec3 p = position;";
+const json = r#"{"name": "wang", "tags": ["dev", "game"]}"#;
+const shader = r"vec3 p = position;";
 ```
 
 ### 2.6 运算符与标点
@@ -98,12 +98,12 @@ let shader = r"vec3 p = position;";
 ```
 
 - 逻辑与/或只有 `&&` / `||`；单独的 `&` / `|` 会报错并提示改用 `&&` / `||`。
-- 语句分隔：**表达式语句、`let` / `var` / `return` / `import` 语句必须以 `;` 结尾**。缺分号报错（实机）：`expected \`;\` after expression; found \`}\``；`import` 缺分号报 `expected \`;\` after import; found \`fn\``。
+- 语句分隔：**表达式语句、`const` / `var` / `return` / `import` 语句必须以 `;` 结尾**。缺分号报错（实机）：`expected \`;\` after expression; found \`}\``；`import` 缺分号报 `expected \`;\` after import; found \`fn\``。
 - 探测命令：`target\debug\wang.exe run examples\Hello.wang`（带分号可运行）；把函数体内 `Io.Println(...)` 后的 `;` 删掉复跑即见上述缺分号报错。
 
 ## 3. 关键字表
 
-下表为 `lexer.rs` 的全部 **29** 个区分大小写的保留拼写。`val` 与 `let` 共用一个 token。
+下表为 `lexer.rs` 的全部 **30** 个区分大小写的保留拼写。
 
 | 关键字 | 语义 | 状态 |
 |---|---|---|
@@ -117,8 +117,9 @@ let shader = r"vec3 p = position;";
 | `implements` | 声明类实现接口，见 §5.3.1 | `[implemented]` |
 | `extern` | 声明外部函数（无函数体，以 `;` 结束） | `[implemented]` |
 | `pub` | 标记顶层项跨模块可见 | `[implemented]` |
-| `let` | 声明不可变绑定 | `[implemented]` |
-| `val` | `let` 的同义关键字（Kotlin 风格），不可变绑定 | `[implemented]` |
+| `const` | 声明不可变绑定 | `[implemented]` |
+| `public` | 显式公开（同 `pub`）；全局字段建议使用 `public static` | `[implemented]` |
+| `static` | 标记模块级存储的 `const` 或 `var` 全局字段 | `[implemented]` |
 | `var` | 声明可变绑定 | `[implemented]` |
 | `hot` | 标记热更全局（只能搭配 `var`） | `[implemented]`，见 [`./hot-reload.md`](./hot-reload.md) |
 | `if` | 条件分支 | `[implemented]` |
@@ -138,6 +139,19 @@ let shader = r"vec3 p = position;";
 | `readonly` | 只读字段修饰符（见 §5.4） | `[implemented]` |
 
 **非保留字**：`go`、`func`、`match`、`impl`、`trait`、`switch`、`nil`、`null` 与 `self`。`func` 和 `match` 只在对应语法上下文发挥作用；`self` 是方法体内隐式绑定的名字。
+
+### 源码迁移 / Source migration
+
+```wang
+public static const GlobalName: string = "xxx";
+public static var GlobalCount: int32 = 0;
+fn ReadName() -> string { return GlobalName; }
+@Test fn Example() { const value = ReadName(); AssertEq(value, "xxx"); }
+```
+
+`const` declares an immutable binding, not a mandatory compile-time expression. `var` is mutable. `public static` explicitly declares visible module storage; `pub` remains available for other declarations. Annotation segments use PascalCase. The preview command `wang refactor migrate-syntax Main.wang` emits migrated source to stdout without writing a file. Inspect its output before applying it: comments and quoted payloads are retained, so reflection metadata string keys and generated source strings require explicit review. Run the project check after migration.
+
+`const` 声明不可变绑定，允许运行时初始化；`var` 可变，`public static` 明确公开模块字段。注解的每一段使用 PascalCase。迁移预览命令仅输出文本，不写文件；字符串元数据与生成的代码需人工核查，并在迁移后执行项目检查。
 
 ## 4. 类型系统
 
@@ -167,7 +181,7 @@ let shader = r"vec3 p = position;";
 |---|---|
 | `[T]` / `Array<T>` | 动态数组的两种拼写，字面量 `[1, 2, 3]`；owned `Option/Result` 元素也支持显式拼写 |
 | `List<T>` | 可变列表，`List.New()` 构造 |
-| [`PackedList<T>`](packed-float32-list.md) | 局部紧密列表；这里只接受 `float32`、`int32` 或 `uint32`，用显式 `let` 和对应的 `List.NewPackedFloat32`、`List.NewPackedInt32` 或 `List.NewPackedUInt32` 建立，不与普通列表互转 |
+| [`PackedList<T>`](packed-float32-list.md) | 局部紧密列表；这里只接受 `float32`、`int32` 或 `uint32`，用显式 `const` 和对应的 `List.NewPackedFloat32`、`List.NewPackedInt32` 或 `List.NewPackedUInt32` 建立，不与普通列表互转 |
 | [`PackedRead<T>` / `PackedWrite<T>`](packed-float32-list.md) | 这里只接受 `float32`、`int32` 或 `uint32`，且必须与所有者一致。只允许普通同步函数嵌套块中的局部只读 / 独占写窗口，不是可传递的值类型 |
 | `Map<K, V>` | 键值映射，`Map.New()` 构造 |
 | `Set<T>` | 去重集合，`Set.New()` 构造 |
@@ -182,7 +196,7 @@ let shader = r"vec3 p = position;";
 ### 4.3 字面量类型与泛型边界
 
 - 整数字面量 `LitInt`、浮点字面量 `LitFloat` **只存在于类型检查期**，检查结束前解析到具体数值类型，不会出现在运行时。
-- 十进制、十六进制和二进制整数字面量最高可写到 `18446744073709551615`。超过 `int64` 最大值的正数字面量需要已检查的 `uint64` 上下文，例如 `let mask: uint64 = 0xffff_ffff_ffff_ffff;` 或 `18446744073709551615 as uint64`。没有此上下文时不会自动推断无符号类型；超范围报 `E_INT_LITERAL_RANGE`。普通默认整数仍为有符号类型；`-9223372036854775808` 与 `-0x8000_0000_0000_0000` 都是 `int64` 最小值。
+- 十进制、十六进制和二进制整数字面量最高可写到 `18446744073709551615`。超过 `int64` 最大值的正数字面量需要已检查的 `uint64` 上下文，例如 `const mask: uint64 = 0xffff_ffff_ffff_ffff;` 或 `18446744073709551615 as uint64`。没有此上下文时不会自动推断无符号类型；超范围报 `E_INT_LITERAL_RANGE`。普通默认整数仍为有符号类型；`-9223372036854775808` 与 `-0x8000_0000_0000_0000` 都是 `int64` 最小值。
 - 无注解自由函数若返回自己的裸类型参数，直接调用按限定声明、槽位和实参具体类型实例化，不再擦除；支持一至两个参数槽位和少量受检函数体。其余普通函数签名仍使用旧的 `TypeParam`，与用户显式的 `any` 不同。
 - `@Specialize` 仍支持限定的自由函数、具体类方法及受检单参数转发。普通自由函数可独立推断两个参数槽，也可用单类型参数执行同型整数加、减、乘、除、余，或以普通受检操作比较两个完全同型标量并返回 `bool`，见[受检泛型实例](specialized-scalar-generics.md)。支持显式类型实参写法 `identity<int32>(...)` / `picker.Choose<int64>(...)`：自由泛型函数与具体类泛型方法可显式给出一组具体标量/字符串类型实参，检查器按模板槽位校验个数、类型域与每个实参的形参类型；显式实参不改变未显式调用时的推断路径，标称接口约束泛型仍只按实参推断（显式实参报 `E_GENERIC_INFERENCE`），不支持显式改写的类构造仍按 `new C<int32> ...` 元组；支持普通自由函数单一或联合 `T: A + B` 推断的标称接口约束，详见[限定接口约束](specialized-scalar-generics.md#限定接口约束)；其余通用约束、单态化和任意泛型方法仍待做。内置容器 `List/Map/Set/Queue` 有独立类型参数。
 - 显式泛型调用的类型列表后必须有调用括号。`a < b && b > (limit)` 和参数列表中的 `a < b, c > (d)` 按比较运算解析。若多个普通名字可能被当成独立比较，左尖括号紧贴函数名表示泛型调用。建议统一使用 `pair<int32, bool>(7, true)`。类型实参不能为空，嵌套深度受语法上限约束。
@@ -207,13 +221,13 @@ fn first<T, U>(left: T, right: U) -> T {
 }
 
 fn main() {
-    let b = new Box { value: 42 };
+    const b = new Box { value: 42 };
     Io.Println(b.get());
     Io.Println(identity(42));
     Io.Println(first(7, "ignored"));
 
-    let xs: List<int> = List.New();
-    let m: Map<string, int> = Map.New();
+    const xs: List<int> = List.New();
+    const m: Map<string, int> = Map.New();
 }
 ```
 
@@ -239,19 +253,19 @@ fn main() {
 
 `any` 是显式的顶层动态类型，不是泛型擦除的内部占位符。规则：
 
-- 类实例等可装箱的值可隐式赋给 `any`：`let boxed: any = player;`。值结构和 SIMD 向量不能装入 `any`，也不能通过 `as` 从 `any` 取出。
-- `any` 不能隐式流回具体类型：`let hp: int = boxed;` 是类型错误。
-- 下转必须显式 `as`：`let player = boxed as Player;`
+- 类实例等可装箱的值可隐式赋给 `any`：`const boxed: any = player;`。值结构和 SIMD 向量不能装入 `any`，也不能通过 `as` 从 `any` 取出。
+- `any` 不能隐式流回具体类型：`const hp: int = boxed;` 是类型错误。
+- 下转必须显式 `as`：`const player = boxed as Player;`
 - 语言要求下转校验真实类型，失败报 `cannot cast ...`，不能静默变成 `0` 或空值。VM 与 `WANGWBC1` 运行时都检查真实类型与整数宽度/符号性；原生 AOT 另受下面的来源证明限制。
 - 下转前可用 `Reflect.TypeOf(value)` 或 `Reflect.IsType(value, "Player")` 探测。
 
-**原生限制**：当前原生 `any as string` 只接受同一函数中实际构造的无插值字符串字面量（含空串）和仍指向同一编译器内部值的局部别名。例如 `let a: any = "ok"; let b: any = a; let s = b as string;`。类型检查通过不等于可以原生构建。参数、容器取值、重新赋为非文本或不同值的分支合流不能提供此证明，原生构建报 `E_NATIVE_ANY_STRING: cannot cast ...`。需要跨这些边界保留字符串时，用明确的 `string`；依赖动态检查时显式使用 VM。此限制不改变普通字符串调用，也不表示其他下转或 Wasm 已实现同样检查。
+**原生限制**：当前原生 `any as string` 只接受同一函数中实际构造的无插值字符串字面量（含空串）和仍指向同一编译器内部值的局部别名。例如 `const a: any = "ok"; const b: any = a; const s = b as string;`。类型检查通过不等于可以原生构建。参数、容器取值、重新赋为非文本或不同值的分支合流不能提供此证明，原生构建报 `E_NATIVE_ANY_STRING: cannot cast ...`。需要跨这些边界保留字符串时，用明确的 `string`；依赖动态检查时显式使用 VM。此限制不改变普通字符串调用，也不表示其他下转或 Wasm 已实现同样检查。
 
-**整数下转**：`let box: any = 42; let n = box as int;` 保留原值。只有能无损表示为写明的目标整数类型时，才按目标的有符号性恢复。比如 `let b: uint8 = 255; let erased: any = b; let score = erased as int16;` 后，`score` 可直接与 `int16` 比较。即使结果变量为 `int64`，`as int8` 仍要求原值在 −128 到 127 之间。负数不能从 `any` 恢复为无符号数。普通静态整数显式转换仍可截断。
+**整数下转**：`const box: any = 42; const n = box as int;` 保留原值。只有能无损表示为写明的目标整数类型时，才按目标的有符号性恢复。比如 `const b: uint8 = 255; const erased: any = b; const score = erased as int16;` 后，`score` 可直接与 `int16` 比较。即使结果变量为 `int64`，`as int8` 仍要求原值在 −128 到 127 之间。负数不能从 `any` 恢复为无符号数。普通静态整数显式转换仍可截断。
 
-原生编译器只接受当前函数内可追溯到整数字面量的局部值，以及仍指向同一内部值的直接局部别名。负数可先写 `let low: int8 = -128;`，无符号值先用具体无符号类型绑定，再赋给 `any`。参数、字段、容器读出、调用返回值、计算结果、改写或不同值的合流不能提供该证明。无法证明时原生构建报 `E_NATIVE_ANY_INT: cannot cast ...`。需要动态检查时请使用 VM。
+原生编译器只接受当前函数内可追溯到整数字面量的局部值，以及仍指向同一内部值的直接局部别名。负数可先写 `const low: int8 = -128;`，无符号值先用具体无符号类型绑定，再赋给 `any`。参数、字段、容器读出、调用返回值、计算结果、改写或不同值的合流不能提供该证明。无法证明时原生构建报 `E_NATIVE_ANY_INT: cannot cast ...`。需要动态检查时请使用 VM。
 
-**原生类和接口下转**：`any as Player` 只接受当前函数中已证明的普通类构造结果，例如 `let a: any = new Player { name: "Neko" }; let p = a as Player;`。原生已解析并允许构造的 `Reflect.New("Player") as Player` 以及仍传递同一内部值的局部别名也适用。如果目标是接口，该具体类必须显式实现它。以项目内的完整类型身份为准，不凭短名、布局或字段相似性判断。
+**原生类和接口下转**：`any as Player` 只接受当前函数中已证明的普通类构造结果，例如 `const a: any = new Player { name: "Neko" }; const p = a as Player;`。原生已解析并允许构造的 `Reflect.New("Player") as Player` 以及仍传递同一内部值的局部别名也适用。如果目标是接口，该具体类必须显式实现它。以项目内的完整类型身份为准，不凭短名、布局或字段相似性判断。
 
 参数、字段、容器读取、跨函数返回和不同值合流后的动态来源无法提供这个证明，即使运行时碰巧同类，也会在生成原生对象前报 `E_NATIVE_ANY_CLASS: cannot cast ...`。将类或接口引用保留为静态类型；需要一般动态分派前的下转检查时显式使用 VM。这不改变静态接口调用、VM 的动态检查或 `any as string` 的限制。
 
@@ -265,13 +279,13 @@ class Player {
 }
 
 fn main() {
-    let boxed: any = new Player { name: "Neko" };
+    const boxed: any = new Player { name: "Neko" };
     if (Reflect.IsType(boxed, "Player")) {
-        let player = boxed as Player;
+        const player = boxed as Player;
         Io.Println(player.name);
     }
 
-    let number: any = 41;
+    const number: any = 41;
     Io.Println((number as int) + 1);
 }
 ```
@@ -296,10 +310,10 @@ fn average(values: ReadOnlyList<int>) -> float64 {
 }
 
 fn main() {
-    let xs: List<int> = List.New();
+    const xs: List<int> = List.New();
     xs.Push(10);
     xs.Push(20);
-    let view: ReadOnlyList<int> = xs;
+    const view: ReadOnlyList<int> = xs;
     Io.Println(average(view));
 }
 ```
@@ -316,10 +330,10 @@ fn main() {
 - `bytes` 或 `memview` 作键或元素时，`Map` 的键查找、`Set` 的成员判定以及列表和数组的 `Contains` 按当前范围的长度和字节内容判等，包含零字节；窗口外的数据不参与。等键更新不换键、不挪位置；删除重插排到末尾。快照只固定成员与顺序，底层字节仍共享，不会自动合并后来变成等值的成员。要保持键稳定，请勿在存放期间改写它，必要时先用原缓冲区的 `Slice` 复制对应范围。
 
 ```wang
-let m: Map<string, int> = Map.New();
+const m: Map<string, int> = Map.New();
 m.Set("a", 0);
-let view: ReadOnlyMap<string, int> = m;
-let saved = view.Values();
+const view: ReadOnlyMap<string, int> = m;
+const saved = view.Values();
 AssertEq(view.GetOr("a", 9), 0);
 m.Clear();
 AssertEq(view.GetOr("a", 9), 9);
@@ -344,7 +358,7 @@ fn main() {
 
 **命名约定：自定义枚举统一使用 `Enum` 前缀**，例如 `EnumResult`、`EnumOrderState`、`EnumAxis`。强前缀能一眼区分“枚举这种特殊的类”与普通 `class` 以及内建标量和式类型 `Result` / `Option`，避免同名冲突；官方示例、模板和新代码都采用这一写法，不保留无前缀或与内建名同名的旧写法示例。编译器仍按原有规则检查类型名，前缀是官方风格约定而非语法强制。
 
-每个成员必须显式指定整数，名称和值在同一枚举内均不能重复。成员之间用逗号，末尾逗号可省略；成员前可写注解（例如 `@WangSymbol(id = "...")`，需公开且带 `@WangSymbol` 的枚举所有者）。函数可以在枚举声明之前引用它。大写开头或显式 `pub` 的类型可从其他模块使用，例如 `let a: geom.EnumAxis = geom.EnumAxis.Y;`。
+每个成员必须显式指定整数，名称和值在同一枚举内均不能重复。成员之间用逗号，末尾逗号可省略；成员前可写注解（例如 `@WangSymbol(id = "...")`，需公开且带 `@WangSymbol` 的枚举所有者）。函数可以在枚举声明之前引用它。大写开头或显式 `pub` 的类型可从其他模块使用，例如 `const a: geom.EnumAxis = geom.EnumAxis.Y;`。
 
 同一枚举可用 `==` / `!=` 比较；不同枚举即使值相同也不能直接比较、赋值，不能直接传整数代替枚举。全局枚举变量必须初始化。上例预期输出 `true` 与 `2`，显示的是整数而非名称。热更保留标量枚举时，原类型、成员名和值必须一致，否则回滚。带数据的变体、模式穷尽检查和跨 FFI 传递不在此范围。
 
@@ -375,8 +389,8 @@ fn distance(value: EnumMotion) -> int32 {
 
 ```wang
 fn snap(v: float64, step: float64) -> float64 {
-    let q = v / step;
-    let r = Math.Round(q);
+    const q = v / step;
+    const r = Math.Round(q);
     return r * step;
 }
 
@@ -430,7 +444,7 @@ fn shift(p: Vector3) -> Vector3 {
 }
 
 fn main() {
-    let p = new Vector3 { x: 1.0, y: 2.0, z: 3.0 };
+    const p = new Vector3 { x: 1.0, y: 2.0, z: 3.0 };
     var q = p;
     q = shift(q);
     Io.Println(p.x);  // 1.0
@@ -460,14 +474,14 @@ fn main() {
 ```wang
 struct Cell { x: int32; }
 fn first(index: int) -> int32 {
-    let cells: [Cell; 2] = [new Cell { x: 7 }, new Cell { x: 9 }];
+    const cells: [Cell; 2] = [new Cell { x: 7 }, new Cell { x: 9 }];
     return cells[index].x;
 }
 ```
 
 数量必须在 1–8，等长字面量中的每项必须是同一名义值结构的构造式。紧密行只支持 4 字节对齐的结构；含 `uint64` 的记录（包括嵌套）不能作为行。按行从左到右求值，直接有符号下标只求值一次、先检查再读，得到普通值副本。整个数组不是表达式值，不能整体读取、传递、装箱、逃逸或赋值；不允许嵌套声明、异步或受检任务失败作用域。记录步幅用它的逻辑大小，而不是四槽调用载体：12 字节的 Point 两行只占 24 字节有效载荷，八行 96 字节。Windows 原生在栈上放置紧密行，VM 重用裸 32 位词缓冲区，不创建逐元素对象。不是通用容器或公开 ABI。见[实机证据](../openspec/changes/local-packed-pod-record-arrays/verification.md)。
 
-用 `var` 代替 `let` 时可按值替换一整行：`cells[index] = new Cell { x: 11 };`。这与普通 Wang 赋值顺序一致：先完整求右侧的同一名义记录值，再求一次有符号下标；检查范围后才写入整行。其他行和之前读出的副本不变。不支持 `let` 行替换、复合赋值、行字段写入或任何行引用。见[替换及失败顺序实机证据](../openspec/changes/replace-packed-pod-record-rows/verification.md)。
+用 `var` 代替 `const` 时可按值替换一整行：`cells[index] = new Cell { x: 11 };`。这与普通 Wang 赋值顺序一致：先完整求右侧的同一名义记录值，再求一次有符号下标；检查范围后才写入整行。其他行和之前读出的副本不变。不支持 `const` 行替换、复合赋值、行字段写入或任何行引用。见[替换及失败顺序实机证据](../openspec/changes/replace-packed-pod-record-rows/verification.md)。
 
 如果需要共享状态、方法、引用字段或递归数据结构，请改用类：
 
@@ -477,9 +491,9 @@ class Point {
     y: float64;
 }
 
-@component(priority = 10)
+@Component(priority = 10)
 class Player {
-    @json(name = "player_name")
+    @Json(name = "player_name")
     name: string;
     hp: int;
 
@@ -570,18 +584,18 @@ class Calc {
 ### 5.6 全局变量
 
 ```wang
-let CONFIG = 1;              // 全局不可变
+const CONFIG = 1;              // 全局不可变
 var counter: int = 0;        // 全局可变
 hot var hot_cfg: int = 0;    // 热更全局，必须 var
 pub var shared: int = 0;     // 跨模块可见
 ```
 
-- `hot` 只能搭配 `var`；写成 `hot let` 报错：`` `hot` globals must be declared with `var` so their state can be restored ``。
+- `hot` 只能搭配 `var`；写成 `hot const` 报错：`` `hot` globals must be declared with `var` so their state can be restored ``。
 - **迁移：全局 `any` 不能再省略初值。** 例如，只有业务初值确实是零时才把 `var score: any;` 改为 `var score: any = 0;`。没有初值时报 `E_GLOBAL_INIT_REQUIRED`，之后在 `main` 中赋值不能代替初始化。冷启动的 `hot var` 也适用。初始化完成前，直接或通过同步函数读取自身或稍后的 `any` 全局会报 `E_GLOBAL_INIT_ORDER`；应先初始化依赖或把读取延后。空的 `List<any>` 和 `Map<string, any>` 仍有集合默认值，JSON null 和已有动态查询的缺失结果不变。参见[全局初始化顺序示例](../tests/InitializedAnyGlobals.test.wang)。
 - **全局 `ptr` 必须显式初始化。** 零地址是合法值，写成 `Ptr.Null()`；省略初值报 `E_GLOBAL_INIT_REQUIRED`。冷初始化期间读取未就绪的 `ptr`（包括直接自读和读取声明较晚的全局）报 `E_GLOBAL_INIT_ORDER`。已就绪的 `ptr` 可以复制，`int32` 等类型的现有默认值不变。这条规则不提供解引用、FFI 或所有权保证。见[正常样本](../tests/fixtures/CheckedGlobalPointerInitialization.wang)。
 - hot 全局在热重载时保留旧值，机制与边界见 [`./hot-reload.md`](./hot-reload.md)。
 - 模块级窄整数与 `float32` 全局（`int8`/`int16`/`uint8`/`uint16`/`float32`）在 `WANGWBC1` 产物中以独立类型码（4–8）记录并映射到 I32/F64 物理槽，热更改变宽度/类型码时拒绝保留；窄全局直接读取/赋值/返回可经受检同符号无损拓宽到更宽整数类型（`tests/NarrowGlobals.test.wang`、`wbc_narrow_globals`、`wbc_hot_schema` 10/10）。
-- 显式标量或集合类型的全局可以使用已有的类型默认值。`memview`、`Channel<T>`、`Task`、`Cancellation` 和显式所有权/arena 句柄没有合法默认实例，必须写初始化表达式，否则普通检查报 `E_GLOBAL_INIT_REQUIRED`。枚举和引用类的全局仍须按原规则初始化。局部 `let/val/var` 一直要求初始化表达式；普通 `new` 构造必须给出每个字段。这些类型声明规则不改变反射构造。
+- 显式标量或集合类型的全局可以使用已有的类型默认值。`memview`、`Channel<T>`、`Task`、`Cancellation` 和显式所有权/arena 句柄没有合法默认实例，必须写初始化表达式，否则普通检查报 `E_GLOBAL_INIT_REQUIRED`。枚举和引用类的全局仍须按原规则初始化。局部 `const/var` 一直要求初始化表达式；普通 `new` 构造必须给出每个字段。这些类型声明规则不改变反射构造。
 
 当全局初始化式可能直接或经静态解析的同步辅助函数读取尚未完成初始化的句柄、类或枚举全局时，普通检查报 `E_GLOBAL_INIT_ORDER`。全局类型推导遵循同一装载顺序。读取类型还未确定的全局时报 `E_GLOBAL_INFERENCE`；可将被读取的声明提前，或为其标注类型（提前读取仍须满足初始化检查）。
 
@@ -591,11 +605,11 @@ pub var shared: int = 0;     // 跨模块可见
 
 这类查询也会检查来自已初始化的不可变、非热更全局槽的具名同步函数，包括按装载顺序建立的同型不可变别名。传入 `Count(predicate)` 或 `Map(transform)` 时，若该函数会读到尚未就绪的全局，仍报 `E_GLOBAL_INIT_ORDER`。仅复制函数值、不传回调，或使用当场构造的空集合，不会去检查回调体的读取；实际执行的实参读取仍要检查。可变、热更或来源无法证明的调用维持现有规则；这里没有增加原生函数值调用。
 
-若 `inspect` 需要全局函数值 `predicate`，请先写 `let predicate = positive;`，再写 `let observed = inspect();`。在 `inspect` 中，`let copy = predicate;` 已经读取了全局值；`rows.Count(predicate)` 即使面对空集合也会先读取实参。提前读取未就绪的函数全局会报 `E_GLOBAL_INIT_ORDER`。这条规则只检查取值，不把复制当成调用，也不新增原生回调支持。
+若 `inspect` 需要全局函数值 `predicate`，请先写 `const predicate = positive;`，再写 `const observed = inspect();`。在 `inspect` 中，`const copy = predicate;` 已经读取了全局值；`rows.Count(predicate)` 即使面对空集合也会先读取实参。提前读取未就绪的函数全局会报 `E_GLOBAL_INIT_ORDER`。这条规则只检查取值，不把复制当成调用，也不新增原生回调支持。
 
-全局初始化调用的辅助函数里，`let predicate = matches_size; let copy = predicate; rows.Count(copy);` 也会检查 `matches_size` 的读取。局部副本保留绑定时的目标；内层同名声明不会改变先前副本。检查器不会仅凭 `var` 的初值或参数名猜测目标。这条检查不改变原生后端对回调写法的限制。
+全局初始化调用的辅助函数里，`const predicate = matches_size; const copy = predicate; rows.Count(copy);` 也会检查 `matches_size` 的读取。局部副本保留绑定时的目标；内层同名声明不会改变先前副本。检查器不会仅凭 `var` 的初值或参数名猜测目标。这条检查不改变原生后端对回调写法的限制。
 
-对全局 `let` 上的同步接口调用，若能从已检查的类构造式或更早的不可改绑全局别名确定具体类，检查器只沿该类对应的方法检查，不会因为另一个实现读了较晚的全局就拒绝当前调用。将被读取的声明提前，或把调用推迟到入口函数。若普通同步函数的接口形参直接接收上述已知具体类的全局 `let`，检查器也会沿该形参未被遮蔽时调用的具体方法检查，但不把这个证明继续传给下一层形参。`var`、热更槽、参数、工厂返回值等动态来源不能仅凭接口名推定实现。运行时仍按对象的实际类分派。
+对全局 `const` 上的同步接口调用，若能从已检查的类构造式或更早的不可改绑全局别名确定具体类，检查器只沿该类对应的方法检查，不会因为另一个实现读了较晚的全局就拒绝当前调用。将被读取的声明提前，或把调用推迟到入口函数。若普通同步函数的接口形参直接接收上述已知具体类的全局 `const`，检查器也会沿该形参未被遮蔽时调用的具体方法检查，但不把这个证明继续传给下一层形参。`var`、热更槽、参数、工厂返回值等动态来源不能仅凭接口名推定实现。运行时仍按对象的实际类分派。
 
 冷启动时，若此前只有非热更的默认值、纯字面量、直接全局读取或字段全为字面量的类构造，检查器还会检查首次调用的一种形式：整个初始化式直接调用普通无参同步函数，函数只给一个非热更接口 `var` 赋新对象（字段均为字面量），紧接着返回该槽的方法调用（无参或仅字面量参数）。此时只为本次调用检查刚写入的类和所选方法，不沿用该槽原来的类。此前若已有其他调用，不能仅凭两句相邻推断接收者。
 
@@ -603,7 +617,7 @@ pub var shared: int = 0;     // 跨模块可见
 
 冷启动时，检查器还可沿一个有界、可证明正常返回的同步前缀，把已就绪的不可变布尔值与同一路径上选定的实际类一起检查。先完成构造和赋值，再据已解析的接口调用及条件检查早期读取。未证明的调用、循环、未知条件和热状态不因此获得新权限或新拒绝规则。
 
-**无值不是缺失值。** `void` 描述一次调用没有结果。不能把它当作数组元素、普通容器的类型实参、接口参数，或通过 `any`、`as any`、泛型占位符、`Rc.New` / `Arc.New`、`Arena.Alloc` 或序列 `Map` 的回调结果存成一个值。检查器在原类型或表达式处报告 `E_VOID_VALUE`。已有直接类型不匹配、未推导局部初始化和 Option 诊断保留。例如，若 `touch()` 不返回值，直接写 `touch();`；不能写 `let data: any = touch();`、`[touch()]` 或让返回 `any` 的函数写 `return touch();`。
+**无值不是缺失值。** `void` 描述一次调用没有结果。不能把它当作数组元素、普通容器的类型实参、接口参数，或通过 `any`、`as any`、泛型占位符、`Rc.New` / `Arc.New`、`Arena.Alloc` 或序列 `Map` 的回调结果存成一个值。检查器在原类型或表达式处报告 `E_VOID_VALUE`。已有直接类型不匹配、未推导局部初始化和 Option 诊断保留。例如，若 `touch()` 不返回值，直接写 `touch();`；不能写 `const data: any = touch();`、`[touch()]` 或让返回 `any` 的函数写 `return touch();`。
 
 需要表示“可能没有结果”时，可在受支持的普通同步函数里返回 `Option<int64>`，显式区分 `Option.Some(0)` 和 `Option.None()`，见[定向示例](../tests/F2VoidValueSlots.test.wang)。这不改变 JSON 的 null、动态查询已有的空结果或指针哨兵。脚本隐式回显最后一条无值调用仍不额外打印；显式写出的 `return` 没有这条例外。
 
@@ -643,8 +657,8 @@ pub fn lowercase_but_public() -> int { return 3; }
 语法：`@name`、`@name(pos..., k = v, ...)`。注解值只能是 **int / float / string / bool** 四种字面量；注解字符串内不允许插值。
 
 ```wang
-@version("1")
-@system(phase = "update", order = 10)
+@Version("1")
+@System(phase = "update", order = 10)
 class Enemy {
     @replicated(rate = 20)
     hp: int;
@@ -671,15 +685,15 @@ fn score(n: int32) -> int32 { return twice(n) + 1; }
 ### 6.1 局部绑定
 
 ```wang
-let x = 1;                 // 不可变，类型推断
-val name = "Neko";         // 与 let 完全等价（Kotlin 风格别名）
+const x = 1;                 // 不可变，类型推断
+const name = "Neko";
 var y: int = 2;            // 可变，标注类型
 ```
 
-- `let` / `val` 不可重新赋值；`var` 可变。`val` 是 `let` 的关键字别名，AST 与检查器完全相同（`Stmt::Let { mutable: false }`）。
+- `const` 不可重新赋值；`var` 可变。`const` 是不可变绑定而非强制编译期求值，可使用运行时函数初始化；`let` / `val` 声明已移除。
 - 在局部声明中，`var` 允许重绑定局部变量。Wang 没有 `&` / `&mut`；显式 `var` 形参是有边界的可变借用，修改对象而不重绑定调用方，不能存下来。
 - 类型标注可省略；带标注时按标注类型检查初始化表达式。
-- `wang format` 只做缩进/空行归一，不重写关键字：写成 `val` 就保留 `val`，写成 `let` 就保留 `let`。
+- `wang format` 只做缩进/空行归一，不重写关键字。
 
 ### 6.2 赋值与复合赋值
 
@@ -736,7 +750,7 @@ for i in 0..5 {
 }
 // sum = 0+1+2+3+4 = 10
 
-let rows: List<int32> = [1, 2, 3];
+const rows: List<int32> = [1, 2, 3];
 for value in rows {
     sum += value;
 }
@@ -749,7 +763,7 @@ for slot, value in rows {
 ```
 
 - 区间形态：起点和终点按顺序各求值一次，即使循环体不会运行。按边界的共同整数类型比较，包括无符号高位；循环变量仅在循环体中可见。
-- 迭代形态：`for 变量 in 序列` 的序列表达式先求值一次并绑定到内部迭代器；长度在进入循环时确定一次，随后按索引顺序读取每个元素并复制到不可变循环变量（`let` 语义，不能对循环变量赋值；同名外层局部可被循环变量遮蔽，循环体可用 `let` 再次遮蔽）。支持 `List<T>`、`Array<T>` 与 `ReadOnlyList<T>` 等可用 `Len()` 与下标 `[i]` 的序列；`string`/`Map`/`Queue` 等不可下标序列在检查期显式报错（如 ``type `int32` has no method `Len` `` / ``cannot index a value of type `string` ``）。
+- 迭代形态：`for 变量 in 序列` 的序列表达式先求值一次并绑定到内部迭代器；长度在进入循环时确定一次，随后按索引顺序读取每个元素并复制到不可变循环变量（`const` 语义，不能对循环变量赋值；同名外层局部可被循环变量遮蔽，循环体可用 `const` 再次遮蔽）。支持 `List<T>`、`Array<T>` 与 `ReadOnlyList<T>` 等可用 `Len()` 与下标 `[i]` 的序列；`string`/`Map`/`Queue` 等不可下标序列在检查期显式报错（如 ``type `int32` has no method `Len` `` / ``cannot index a value of type `string` ``）。
 - 索引和元素都是只读局部变量，名称必须不同。区间只接受一个变量。追加元素不延长本轮循环，修改尚未读取的元素会影响随后读到的值。缩短序列后仍会检查下标边界。
 - 两种形态共用 `break`、`continue`、`return` 和作用域清理。解析器将序列迭代展开为一次绑定和内部索引循环。`wang ast` 展示展开节点。格式化保留源码写法，编辑器导航和重命名只处理源码中的名字。
 - 下标 `xs[i]` 适用于数组与 `List<T>`（读 / 写均可）；`Map` 用 `get` / `set` 方法。 读取按接收者、索引顺序各求值一次，具体数组与列表保留各自的[类型与索引计划](checked-sequence-execution.md)。
@@ -779,7 +793,7 @@ fn identity(x: int) -> int {
 
 ```wang
 {
-    let t = 1;
+    const t = 1;
     Io.Println(t);
 }
 ```
@@ -795,8 +809,8 @@ fn identity(x: int) -> int {
 `-` 取负，`!` 逻辑非：
 
 ```wang
-let a = -5;
-let b = !true;
+const a = -5;
+const b = !true;
 ```
 
 ### 7.3 二元运算
@@ -811,9 +825,9 @@ let b = !true;
 ### 7.4 调用、字段、索引
 
 ```wang
-let s = greet("wang");        // 函数调用
-let px = p.x;                 // 字段访问
-let first = xs[0];           // 索引
+const s = greet("wang");        // 函数调用
+const px = p.x;                 // 字段访问
+const first = xs[0];           // 索引
 ```
 
 链式后缀调用从左到右结合。例如对字符串列表执行 `xs.Get(0).ToUpper()` 会先取首项，再将其转换为大写。
@@ -821,22 +835,22 @@ let first = xs[0];           // 索引
 ### 7.5 数组与结构体字面量
 
 ```wang
-let nums = [1, 2, 3];
-let p = new Point { x: 1.0, y: 2.0 };
-let q = new alias.Vec2 { x: 0.0, y: 0.0 };   // 带模块前缀
+const nums = [1, 2, 3];
+const p = new Point { x: 1.0, y: 2.0 };
+const q = new alias.Vec2 { x: 0.0, y: 0.0 };   // 带模块前缀
 ```
 
 字面量条目之间用逗号 `,` 分隔。
 
-没有类型标注时，数值字面量在元素类型确定后一起校验及转换。纯数字字面量中有浮点时为 `[float64]`；纯整数字面量按能容纳所有元素的默认整数宽度选 `[int32]` 或 `[int64]`。已定型元素按已有赋值规则给出上下文。例如 `let n: int8 = 1; let xs = [126, n];` 推断为 `[int8]`，而 `[128, n]` 在检查期报错。`[1, true]` 同样拒绝。需要固定元素类型时显式标注：`let xs: [float64] = [1, 2, 3];`。这不改变数组或 List 的底层存储布局。
+没有类型标注时，数值字面量在元素类型确定后一起校验及转换。纯数字字面量中有浮点时为 `[float64]`；纯整数字面量按能容纳所有元素的默认整数宽度选 `[int32]` 或 `[int64]`。已定型元素按已有赋值规则给出上下文。例如 `const n: int8 = 1; const xs = [126, n];` 推断为 `[int8]`，而 `[128, n]` 在检查期报错。`[1, true]` 同样拒绝。需要固定元素类型时显式标注：`const xs: [float64] = [1, 2, 3];`。这不改变数组或 List 的底层存储布局。
 
 ### 7.6 类型转换 `as` `[implemented]`
 
 > 状态：`[implemented]`（解释器 / AOT / Wasm 实测）。`parser.rs` 在 `parse_unary` 末尾循环消费 `as Type`，生成 `ExprKind::Cast`；检查器用 `castable` 校验，解释器 `cast_value` 执行。
 
 ```wang
-let f = 7 as float64;      // 7.0
-let i = 3.9 as int;    // 3
+const f = 7 as float64;      // 7.0
+const i = 3.9 as int;    // 3
 ```
 
 支持数值互转以及 `bool` 与整数之间的转换；不允许无定义的类型组合，检查期报错。AOT 与 Wasm 使用同一条 Cast 分派，输出与解释器一致。
@@ -846,9 +860,9 @@ let i = 3.9 as int;    // 3
 `any` 的下转必须用 `as`，并且只能使用所选后端支持的转换。解释器会校验有运行时类型信息的转换；需要已擦除载荷类型的通道转换在普通检查时就拒绝。上转为 `any` 不需要 `as`，直接赋值即可。
 
 ```wang
-let boxed: any = 42;
-let n = boxed as int;        // ok
-// let s = boxed as string;  // runtime error: cannot cast ...
+const boxed: any = 42;
+const n = boxed as int;        // ok
+// const s = boxed as string;  // runtime error: cannot cast ...
 ```
 
 
@@ -897,7 +911,7 @@ fn label(value: Option<bool>) -> string {
 
 载荷支持 `bool` 和有符号/无符号 8、16、32、64 位整数（如 `Option<byte>`、`Option<int64>` 和 `Option<uint64>`）。`Option.None()` 与存在但为零/false 的值不同，可用同型的 `==` / `!=` 和穷尽匹配区分。不需要导入，不把缺失解释成 `false`、`void` 或空指针。标量载荷只在命中的 `Some` 分支的守卫和结果内可读，名字不能遮盖已有局部或参数；`_` 忽略载荷。守卫不计入覆盖。
 
-`let x: Option<uint32> = Option.None();` 等显式上下文指定载荷类型；普通函数的形参、返回类型也提供上下文。无外部类型标注的 `match` 中，若其它分支独立确认了同一个确切的标量 `Option<P>`，内置无参 `Option.None()` 分支采用该类型，不受分支顺序影响。不混合不同载荷，也不改变同名的普通调用。若仍无上下文（例如仅含 `None()` 分支或单独绑定 `None()`），保留 `Option<bool>` 默认；`Some(value)` 推断受支持的标量，未注解整数按 int32 检查。
+`const x: Option<uint32> = Option.None();` 等显式上下文指定载荷类型；普通函数的形参、返回类型也提供上下文。无外部类型标注的 `match` 中，若其它分支独立确认了同一个确切的标量 `Option<P>`，内置无参 `Option.None()` 分支采用该类型，不受分支顺序影响。不混合不同载荷，也不改变同名的普通调用。若仍无上下文（例如仅含 `None()` 分支或单独绑定 `None()`），保留 `Option<bool>` 默认；`Some(value)` 推断受支持的标量，未注解整数按 int32 检查。
 
 除下文明确支持的普通类字段外，本切片只支持显式初始化的局部值和普通同步 Wang 函数的参数与返回值。VM 内联存放描述、载荷和判别状态，不分配 Optional 堆对象。既有 32 位及以下的 Option 在原生端仍用一个 8 字节内部调用槽（`Option<bool>` 的 0/2/3 编码不变）；`Option<int64>` 和 `Option<uint64>` 都不占用任何载荷位，用独立的存在标记，Windows x64 原生内部复用 128 位寄存器载体。两者都不是外部 ABI 或紧密数组布局。全局、未明确支持的字段、除下文 owned List/Queue/Map/Set 规则外的集合、`any`、泛型擦除、异步/任务与 FFI 均不接受此类型；宽载体也不可用于未特化的泛型函数体。嵌套或任意载荷的 Optional 与 Channel 缺失结果迁移仍未实现。
 
@@ -908,16 +922,16 @@ fn label(value: Option<bool>) -> string {
 唯一引用切片是 `Weak<int64>.Upgrade()` 返回的 `Option<rc<int64>>`，存活与过期必须用 `Some` / `None` 区分；不能恢复为裸句柄。它在 Windows x64 的私有调用槽内复用一次保留的 Rc 句柄，缺失另用空槽，不新增包装分配。它仅用于不可变局部和可证明的直接同步函数；不支持用户构造 `Some`、比较或动态/宿主/跨线程边界。
 owned 载荷切片：`Option<string>` 与 `Option<bytes>` 可用于局部、普通同步函数参数与返回值。构造、`match`/`IsSome`/`IsNone`/`UnwrapOr` 保留完整字符串或字节内容，空串/零长 bytes 与 `None` 明确区分；VM、WBC 与 native AOT 对拍。支持同布局 `==`/`!=` 整值结构比较（比较内容，不比较句柄地址；VM/WBC/AOT 对拍）。`Map`/`AndThen`/`OrElse`/`Filter` 与 `OkOr` 接受 owned 载荷与具名同步回调（例如 `Option<string> → Option<string>`、`Option<string> → Option<int32>`、`Option<int32> → Option<string>`、`Option<bytes> → Option<bytes>`）；普通非泛型类字段与非热模块全局已支持（见下文字段/全局规则），容器、无注解类型擦除、异步/任务、热全局及 FFI 仍拒绝。`Result.ToOption` 也接受 scalar 或 owned Ok/Err 载荷的 Result，`Ok` 映射为相应 Option，形成与 `Option.OkOr` 的双向转换；owned Result/Option 的整值比较按标签与内容结构比较。
 
-owned `Option<string/bytes>` 与单 owned 臂 `Result<...>` 也可作为 `List<Option<...>>` / `ReadOnlyList<Option<...>>`、`List<Result<...>>` / `ReadOnlyList<Result<...>>` 的元素（仅直接元素，不支持嵌套 List 或其他容器）：支持 `Push`/`Add`、`Insert`、`Get`、`Set`、`Pop`、`Remove`/`RemoveAt`、`Clear`、`AddRange`、`Fill`、`Truncate`、`Swap`、`Reverse`、`Last`、`Len` 及索引读写；元素复制保留独立所有权，`Set`/索引覆写/`Fill`/`Clear`/`Truncate` 释放旧槽，`Get`/`Last` 返回保留副本，`Pop`/`RemoveAt` 转移所有权，类字段与非热全局可保存该 List 引用。`Contains`、`IndexOf`、`CountOf`、`RemoveValue` 按结构相等工作（`RemoveValue` 移除并释放首个匹配槽）；`Where`/`Map`/`Any`/`All`/`Count`/`First` 等回调方法仍拒绝（`E_OPTION_CONTEXT`/`E_RESULT_CONTEXT`）；嵌套容器、切片范围与擦除仍拒绝。`Queue<Option<...>>` 与 `Queue<Result<...>>` 支持 `Push`/`Enqueue`、`Peek`（返回保留副本）、`Pop`/`Dequeue`（转移所有权）、`Clear`（逐槽释放）、`Len`、类字段与非热全局引用；FIFO 顺序与空队列 trap 不变。`Map<K, Option<...>>` 与 `Map<K, Result<...>>`（K 为标量、字符串或字节键，非 owned sum）支持 `Set`、`Get`（返回保留副本）、`GetOr`（存在时返回保留副本并释放回退值，缺失时转移回退值）、`Has`、`Remove`（转移所有权）、`Clear`（逐槽释放）、`Len`、`Keys`、`Values`（按插入顺序生成独立快照，逐项保留 owned 值）、`ReadOnlyMap`、类字段与非热全局引用；owned sum 键、嵌套容器值与擦除仍拒绝。`Set<Option<...>>`、`ReadOnlySet<Option<...>>` 与 `Result` 对应类型支持按值结构相等去重的 `Add`/`Has`/`Remove`、`Clear`（逐槽释放）、`Len`、`Values` 快照、类字段与非热全局引用；嵌套容器与擦除仍拒绝。由数组字面量（如 `let xs = [Option.Some("a"), Option.None()]`）或 `Map/Set.Values()` 得到的推断 `Array<owned>` 局部与 `Type::Array` 支持 `Push`/`Add`、`Insert`、`Get`、`Set`、`Pop`、`Remove`/`RemoveAt`、`Clear`、`AddRange`、`Fill`、`Truncate`、`Swap`/`Reverse`、`Last`、`Len`、索引读写与 `Contains`/`IndexOf`/`CountOf`/`RemoveValue`，元素复制保留独立所有权并在覆写/清空时释放；`Array<Option/Result<...>>` 与 `[Option/Result<...>]` 显式类型拼写同样支持局部、函数参数/返回、类字段与非热全局（`Array<T>` 是 `[T]` 的别名，元素形状拒绝规则一致），回调 Linq 仍拒绝。普通标量列表 `List<int32/int64/float32/float64/bool/string>` 与数组字面量支持完整基础面（`Len`/`Get`/`Set`/索引读写/`Insert`/`Pop`/`Remove`/`RemoveAt`/`Clear`/`AddRange`/`Fill`/`Truncate`/`Swap`/`Reverse`/`RemoveValue`/`Contains`/`IsEmpty`/`Last`/`IndexOf`/`CountOf`），在 VM、WBC 与 native AOT 对拍；WBC 对 `float32` 元素使用同一 f64 私有寄存器载体并放宽相应列表 builtin 类型格，新增 append-only 624–635 类型化 `Fill`/`RemoveValue`/`RemoveAt` 内建，`float32` 复合赋值（局部、字段、索引）与循环累加经 `BUILTIN_F32_ADD/SUB/MUL/DIV` 每步 binary32 舍入，见 `tests/ListMutations.test.wang`、`wbc_list_mutations` 与 `list_mutations_lowering`。owned `List`/`Array`/`ReadOnlyList` 可传递/赋值给 `ReadOnlyList`，owned `Map` 给 `ReadOnlyMap`，owned `Set` 给 `ReadOnlySet`，视图与可变容器共享存储并保持元素所有权；`ReadOnlyList` 支持 `Len`/`Get`/索引读取/`IsEmpty`/`Last`/`IndexOf`/`CountOf`/`Contains` 及字符串 `Join`；`Map`/`ReadOnlyMap`、`Set`/`ReadOnlySet`、`Queue` 同样支持 `IsEmpty()`（空为 `true`，VM/WBC/native 对拍）（`Last` 在空序列 trap，`IndexOf` 未找到返回 `-1`，`CountOf` 按结构相等计数；VM/WBC/native 对拍），对只读视图的添加/写入/索引赋值在检查期拒绝。VM、WBC 与 native AOT 对拍，见[owned List 回归](../tests/OwnedOptionList.test.wang)、[owned Queue 回归](../tests/OwnedOptionQueue.test.wang)、[owned Map 回归](../tests/OwnedOptionMap.test.wang)、[owned Set 回归](../tests/OwnedOptionSet.test.wang)与[owned Array 回归](../tests/OwnedOptionArray.test.wang)。
+owned `Option<string/bytes>` 与单 owned 臂 `Result<...>` 也可作为 `List<Option<...>>` / `ReadOnlyList<Option<...>>`、`List<Result<...>>` / `ReadOnlyList<Result<...>>` 的元素（仅直接元素，不支持嵌套 List 或其他容器）：支持 `Push`/`Add`、`Insert`、`Get`、`Set`、`Pop`、`Remove`/`RemoveAt`、`Clear`、`AddRange`、`Fill`、`Truncate`、`Swap`、`Reverse`、`Last`、`Len` 及索引读写；元素复制保留独立所有权，`Set`/索引覆写/`Fill`/`Clear`/`Truncate` 释放旧槽，`Get`/`Last` 返回保留副本，`Pop`/`RemoveAt` 转移所有权，类字段与非热全局可保存该 List 引用。`Contains`、`IndexOf`、`CountOf`、`RemoveValue` 按结构相等工作（`RemoveValue` 移除并释放首个匹配槽）；`Where`/`Map`/`Any`/`All`/`Count`/`First` 等回调方法仍拒绝（`E_OPTION_CONTEXT`/`E_RESULT_CONTEXT`）；嵌套容器、切片范围与擦除仍拒绝。`Queue<Option<...>>` 与 `Queue<Result<...>>` 支持 `Push`/`Enqueue`、`Peek`（返回保留副本）、`Pop`/`Dequeue`（转移所有权）、`Clear`（逐槽释放）、`Len`、类字段与非热全局引用；FIFO 顺序与空队列 trap 不变。`Map<K, Option<...>>` 与 `Map<K, Result<...>>`（K 为标量、字符串或字节键，非 owned sum）支持 `Set`、`Get`（返回保留副本）、`GetOr`（存在时返回保留副本并释放回退值，缺失时转移回退值）、`Has`、`Remove`（转移所有权）、`Clear`（逐槽释放）、`Len`、`Keys`、`Values`（按插入顺序生成独立快照，逐项保留 owned 值）、`ReadOnlyMap`、类字段与非热全局引用；owned sum 键、嵌套容器值与擦除仍拒绝。`Set<Option<...>>`、`ReadOnlySet<Option<...>>` 与 `Result` 对应类型支持按值结构相等去重的 `Add`/`Has`/`Remove`、`Clear`（逐槽释放）、`Len`、`Values` 快照、类字段与非热全局引用；嵌套容器与擦除仍拒绝。由数组字面量（如 `const xs = [Option.Some("a"), Option.None()]`）或 `Map/Set.Values()` 得到的推断 `Array<owned>` 局部与 `Type::Array` 支持 `Push`/`Add`、`Insert`、`Get`、`Set`、`Pop`、`Remove`/`RemoveAt`、`Clear`、`AddRange`、`Fill`、`Truncate`、`Swap`/`Reverse`、`Last`、`Len`、索引读写与 `Contains`/`IndexOf`/`CountOf`/`RemoveValue`，元素复制保留独立所有权并在覆写/清空时释放；`Array<Option/Result<...>>` 与 `[Option/Result<...>]` 显式类型拼写同样支持局部、函数参数/返回、类字段与非热全局（`Array<T>` 是 `[T]` 的别名，元素形状拒绝规则一致），回调 Linq 仍拒绝。普通标量列表 `List<int32/int64/float32/float64/bool/string>` 与数组字面量支持完整基础面（`Len`/`Get`/`Set`/索引读写/`Insert`/`Pop`/`Remove`/`RemoveAt`/`Clear`/`AddRange`/`Fill`/`Truncate`/`Swap`/`Reverse`/`RemoveValue`/`Contains`/`IsEmpty`/`Last`/`IndexOf`/`CountOf`），在 VM、WBC 与 native AOT 对拍；WBC 对 `float32` 元素使用同一 f64 私有寄存器载体并放宽相应列表 builtin 类型格，新增 append-only 624–635 类型化 `Fill`/`RemoveValue`/`RemoveAt` 内建，`float32` 复合赋值（局部、字段、索引）与循环累加经 `BUILTIN_F32_ADD/SUB/MUL/DIV` 每步 binary32 舍入，见 `tests/ListMutations.test.wang`、`wbc_list_mutations` 与 `list_mutations_lowering`。owned `List`/`Array`/`ReadOnlyList` 可传递/赋值给 `ReadOnlyList`，owned `Map` 给 `ReadOnlyMap`，owned `Set` 给 `ReadOnlySet`，视图与可变容器共享存储并保持元素所有权；`ReadOnlyList` 支持 `Len`/`Get`/索引读取/`IsEmpty`/`Last`/`IndexOf`/`CountOf`/`Contains` 及字符串 `Join`；`Map`/`ReadOnlyMap`、`Set`/`ReadOnlySet`、`Queue` 同样支持 `IsEmpty()`（空为 `true`，VM/WBC/native 对拍）（`Last` 在空序列 trap，`IndexOf` 未找到返回 `-1`，`CountOf` 按结构相等计数；VM/WBC/native 对拍），对只读视图的添加/写入/索引赋值在检查期拒绝。VM、WBC 与 native AOT 对拍，见[owned List 回归](../tests/OwnedOptionList.test.wang)、[owned Queue 回归](../tests/OwnedOptionQueue.test.wang)、[owned Map 回归](../tests/OwnedOptionMap.test.wang)、[owned Set 回归](../tests/OwnedOptionSet.test.wang)与[owned Array 回归](../tests/OwnedOptionArray.test.wang)。
 
 普通同步 `Option<P>`（标量 `bool`、定宽有/无符号整数、`float32`/`float64`，以及 owned `string`/`bytes`）提供组合子；标量路径不分配堆对象，owned 路径使用既有 boxed carrier：
 
 ```wang
-let present: Option<int32> = Option.Some(41);
-let mapped = Option.Map(present, double);   // fn double(v: int32) -> int32
-let kept = Option.AndThen(mapped, halve);   // fn halve(v: int32) -> Option<int32>
-let value = Option.UnwrapOr(kept, 0);
-let fallback = Option.OrElse(Option.None(), default_option); // fn default_option() -> Option<int32>
+const present: Option<int32> = Option.Some(41);
+const mapped = Option.Map(present, double);   // fn double(v: int32) -> int32
+const kept = Option.AndThen(mapped, halve);   // fn halve(v: int32) -> Option<int32>
+const value = Option.UnwrapOr(kept, 0);
+const fallback = Option.OrElse(Option.None(), default_option); // fn default_option() -> Option<int32>
 ```
 
 - `Option.IsSome(value)` / `Option.IsNone(value)` 返回 `bool`，不调用回调。
@@ -965,11 +979,11 @@ Ok 和 Error 可独立选用 `bool` 或有符号/无符号 8、16、32、64 位�
 
 回调接受具名同步函数引用；`Result.Map`/`Result.MapErr` 接受单参数无捕获匿名回调 `x => expr`（可调用[签名明确的同步函数](lambda-calls.md)，需要捕获时改用显式循环），`Result.AndThen`/`Result.OrElse` 还接受构造器返回 `Result.Ok(...)`/`Result.Error(...)` 的无捕获匿名回调；不支持动态函数值；输入、回调返回或保留臂同时含两个 owned 载荷的输出布局在检查期拒绝（如 `Result<int32, string>` 的 `Map` 回调返回 `string`）。普通非泛型类字段与非热模块全局已支持 owned `Result<string/bytes, ...>` 与 `Result<..., string/bytes>`（复制/覆写保留引用计数，初始化必须显式给出；`Reflect.New`/`Reflect.FieldSet` 与热全局仍拒绝）；容器、无注解类型擦除、异步/任务与 FFI 仍不接受 owned Result；VM、WBC 与 native AOT 对拍。见[owned Result 回归](../tests/ResultOwnedCombinators.test.wang)与[检查期正反例](../crates/wang-core/tests/result_owned_combinators.rs)。
 
-`let value = Result.Try(input);`（也可用局部 `var`）在返回内联 Result 的非泛型同步函数中显式传播错误，并且只求值 `input` 一次。用于局部变量时必须是整个初始化式，`Ok` 绑定原有载荷类型；声明类型时必须完全相同。`Error` 臂保留原来的错误载荷，以当前函数的返回布局重新编码，然后像普通 `return` 一样清理作用域并返回。输入和返回的错误类型必须相同，成功类型可不同；窄错误可跨打包和宽布局传播，例如 `Result<int32, int32>` → `Result<int64, int32>`；64 位错误保持原符号和完整位宽。
+`const value = Result.Try(input);`（也可用局部 `var`）在返回内联 Result 的非泛型同步函数中显式传播错误，并且只求值 `input` 一次。用于局部变量时必须是整个初始化式，`Ok` 绑定原有载荷类型；声明类型时必须完全相同。`Error` 臂保留原来的错误载荷，以当前函数的返回布局重新编码，然后像普通 `return` 一样清理作用域并返回。输入和返回的错误类型必须相同，成功类型可不同；窄错误可跨打包和宽布局传播，例如 `Result<int32, int32>` → `Result<int64, int32>`；64 位错误保持原符号和完整位宽。
 
 ```wang
 fn double_digit(input: Result<int8, uint16>) -> Result<uint32, uint16> {
-    let digit = Result.Try(input);
+    const digit = Result.Try(input);
     return Result.Ok((digit as uint32) * 2);
 }
 ```
@@ -1031,7 +1045,7 @@ import "helper.wang" as h;
 
 fn main() {
     Io.Println(h.double(6));
-    let p = new h.Point { x: 1.0, y: 2.0 };
+    const p = new h.Point { x: 1.0, y: 2.0 };
 }
 ```
 
@@ -1063,7 +1077,7 @@ class Review {
 }
 
 fn main() {
-    let rates: List<int32> = List.New();
+    const rates: List<int32> = List.New();
     AssertEq(typeof(rates.Get(99)), "int32");
     AssertEq(typeof(Review.rate), "int32");
     AssertEq(Reflect.FieldGet(typeof(Review), nameof(Review.rate), "Editor.ShowIf", "0"), "enabled");
@@ -1187,7 +1201,7 @@ SDK 只需提供本次入口实际调用的公开方法。例如只有顶层工�
 反射目标名约定：类型用类型名（如 `"Player"`）；方法用 `"Class.method"`（如 `"Player.heal"`）。
 
 ```wang
-@component(priority = 10)
+@Component(priority = 10)
 class Player {
     name: string;
     hp: int;
@@ -1249,10 +1263,10 @@ fn worker(ch: Channel<int>) {
 }
 
 fn main() {
-    let ch: Channel<int> = Channel.Create(1);
-    let task: Task = Task.Launch(worker, ch);
-    let value = ch.Receive();
-    let completed = task.Join();
+    const ch: Channel<int> = Channel.Create(1);
+    const task: Task = Task.Launch(worker, ch);
+    const value = ch.Receive();
+    const completed = task.Join();
     Io.Println("{value} {completed}");
 }
 ```
@@ -1349,7 +1363,7 @@ fn main() {
 - 旧前缀等待 `await task.Join()` / `await target.Await()` / `await Task.Join(target)` 仅保留给显式 API 回归；新代码（包括 30 个 support 续体夹具的全部 111 处等待）应直接 `await task` 并匹配三态。
 - `async fn main`：入口函数同样可以是 async。
 
-顶层 `async fn` 必须直接调用。比如 `async fn score(n:int32) -> int32 { return n; }` 直接调用得到推断的 `Task<int32>`：在 async 上下文中写 `let outcome = await score(7);` 再用 `TaskOutcome.Ready(v)` 匹配读出 `int32`（`Ready(_)` 可用于忽略载荷）；返回 `int8`/`int16`/`uint8`/`uint16`/`uint32` 的顶层 `async fn` 得到对应 `Task<T>`/`TaskOutcome<T>`，`Ready(v)` 绑定保持精确宽度与符号性（`uint32` 全范围 0..4294967295 以低位载荷编码）。不能把 `score` 保存成普通函数值或传给 `Task.Launch`、`Task.LaunchWith`，也不能写 `wang func score(7);`。这些入口无法保留异步结果，检查器会在目标处报 `E_ASYNC_RESULT_ERASURE`。若本意是同步回调，请改用 `fn`。现有 `Task.LaunchResumable` 仍只接受经过续体检查的无返回值异步函数；返回 `int8`/`int16`/`int32`/`uint8`/`uint16`/`uint32`/`bool`/`float32` 的旧同步直接调用方（如把调用结果直接当标量或 `await` 结果直接参与运算/条件）已迁移为 `Task<T>` + `TaskOutcome<T>` 三态匹配。
+顶层 `async fn` 必须直接调用。比如 `async fn score(n:int32) -> int32 { return n; }` 直接调用得到推断的 `Task<int32>`：在 async 上下文中写 `const outcome = await score(7);` 再用 `TaskOutcome.Ready(v)` 匹配读出 `int32`（`Ready(_)` 可用于忽略载荷）；返回 `int8`/`int16`/`uint8`/`uint16`/`uint32` 的顶层 `async fn` 得到对应 `Task<T>`/`TaskOutcome<T>`，`Ready(v)` 绑定保持精确宽度与符号性（`uint32` 全范围 0..4294967295 以低位载荷编码）。不能把 `score` 保存成普通函数值或传给 `Task.Launch`、`Task.LaunchWith`，也不能写 `wang func score(7);`。这些入口无法保留异步结果，检查器会在目标处报 `E_ASYNC_RESULT_ERASURE`。若本意是同步回调，请改用 `fn`。现有 `Task.LaunchResumable` 仍只接受经过续体检查的无返回值异步函数；返回 `int8`/`int16`/`int32`/`uint8`/`uint16`/`uint32`/`bool`/`float32` 的旧同步直接调用方（如把调用结果直接当标量或 `await` 结果直接参与运算/条件）已迁移为 `Task<T>` + `TaskOutcome<T>` 三态匹配。
 
 受检续体可跑示例：`examples/Async.wang`（真实挂起等待受门控 worker，恢复后投递结果）；同步调用迁移样例见 `examples/SyncCalls.wang`。
 
@@ -1360,24 +1374,24 @@ fn hold_worker(ready: Channel<int>, gate: Channel<int>) {
 }
 
 async fn collect(target: Task, out: Channel<int>) {
-    let completed = await target.Join();
+    const completed = await target.Join();
     if (completed) {
         out.TrySend(427);
     }
 }
 
 fn main() {
-    let ready: Channel<int> = Channel.Create(1);
-    let gate: Channel<int> = Channel.Create(1);
-    let out: Channel<int> = Channel.Create(1);
-    let target = Task.Launch(hold_worker, ready, gate);
+    const ready: Channel<int> = Channel.Create(1);
+    const gate: Channel<int> = Channel.Create(1);
+    const out: Channel<int> = Channel.Create(1);
+    const target = Task.Launch(hold_worker, ready, gate);
     AssertEq(ready.Receive(), 1);
-    let waiter = Task.LaunchResumable(collect, target, out);
+    const waiter = Task.LaunchResumable(collect, target, out);
     Assert(!waiter.IsDone());
     gate.Send(1);
     Assert(target.Join());
     Assert(waiter.Join());
-    let score = out.Receive();
+    const score = out.Receive();
     AssertEq(score, 427);
     Io.Println("player = Neko, score = {score}");
     Io.Println("async continuation ok");
@@ -1492,7 +1506,7 @@ fn shout(text: string) -> string {
 }
 
 fn main() {
-    let p = new Player { name: "Neko" };
+    const p = new Player { name: "Neko" };
     Io.Println(p.greet());
     Io.Println("wang".shout());
 }
@@ -1526,26 +1540,26 @@ fn square(n: int) -> int {
 }
 
 fn main() {
-    let xs: List<int> = List.New();
+    const xs: List<int> = List.New();
     xs.Push(1);
     xs.Push(2);
     xs.Push(3);
     xs.Push(4);
-    let evens = xs.Where(is_even);
+    const evens = xs.Where(is_even);
     Io.Println(evens);
     Io.Println(evens.Map(square));
     Io.Println(xs.Count(is_even));
-    let big = xs.Where(x => x > 2);
+    const big = xs.Where(x => x > 2);
     Io.Println(big);
 }
 ```
 
 边界：
 
-- `Where` / `Any` / `All` / `Count(pred)` / `First(pred)` 的谓词可为**命名函数引用**或单参数、无捕获匿名谓词 `x => expr`；`Map` / `Option.Map` / `Option.AndThen` / `Result.Map` / `Result.MapErr` / `Result.AndThen` / `Result.OrElse` 接受单参数无捕获匿名回调 `x => expr`（结果类型由字面量、参数、算术/比较、转换、模块全局与 `Option.Some/None`、`Result.Ok/Error` 构造器保守推断；还支持[具体字段、方法与同步函数调用](lambda-calls.md)。同名局部遮蔽全局时仍按捕获拒绝）；`Option.OrElse` 还接受无参无捕获匿名回调 `() => expr`。匿名回调在检查期合成私有同步函数（谓词 `expr` 必须为 `bool`，`OrElse` 必须返回同布局 `Option`），仅可读模块全局，不得引用外层局部/参数或捕获环境；非回调上下文（如 `let f = x => x > 0`、参数不匹配的 `xs.Any(() => true)`）报 `E_LAMBDA_CONTEXT`。闭包捕获与任意一等函数值仍为 `[planned]`。
+- `Where` / `Any` / `All` / `Count(pred)` / `First(pred)` 的谓词可为**命名函数引用**或单参数、无捕获匿名谓词 `x => expr`；`Map` / `Option.Map` / `Option.AndThen` / `Result.Map` / `Result.MapErr` / `Result.AndThen` / `Result.OrElse` 接受单参数无捕获匿名回调 `x => expr`（结果类型由字面量、参数、算术/比较、转换、模块全局与 `Option.Some/None`、`Result.Ok/Error` 构造器保守推断；还支持[具体字段、方法与同步函数调用](lambda-calls.md)。同名局部遮蔽全局时仍按捕获拒绝）；`Option.OrElse` 还接受无参无捕获匿名回调 `() => expr`。匿名回调在检查期合成私有同步函数（谓词 `expr` 必须为 `bool`，`OrElse` 必须返回同布局 `Option`），仅可读模块全局，不得引用外层局部/参数或捕获环境；非回调上下文（如 `const f = x => x > 0`、参数不匹配的 `xs.Any(() => true)`）报 `E_LAMBDA_CONTEXT`。闭包捕获与任意一等函数值仍为 `[planned]`。
 - 函数引用不可捕获局部变量，不能作为 `wang func` 的参数传递。
 - 原生路径将命名函数查询与匿名谓词查询编译为循环，不提供任意函数值装箱。
-- 不可变局部别名保留命名函数来源，可直接调用或继续传递：`let f = isEven; f(4); xs.Where(f)`（VM、WBC、原生输出一致）。`var` 别名、重绑定或来源不明的值不获得调用资格；别名仍是编译期命名引用，不是匿名闭包、一等函数指针或可捕获环境。
+- 不可变局部别名保留命名函数来源，可直接调用或继续传递：`const f = isEven; f(4); xs.Where(f)`（VM、WBC、原生输出一致）。`var` 别名、重绑定或来源不明的值不获得调用资格；别名仍是编译期命名引用，不是匿名闭包、一等函数指针或可捕获环境。
 
 ## 18. 参考命令
 
@@ -1579,7 +1593,7 @@ wang changelog --json
 
 ## 定长向量与列布局
 
-`int32x4` 是按值复制的 4 路有符号整数，不是 `List<int32>`。例：`let v = Simd.Int32x4(1, 2, 3, 4);`。可用于局部变量、普通函数及方法的直接参数或返回值、打印、插值和整体相等比较。使用 `Simd.Add/Sub/Mul` 逐路回绕运算，`Simd.Lane(v, 2)` 读取第三路（下标必须为 0–3 字面量）。载荷大小与对齐均为 16 字节，布局查询也会对参数求值一次。
+`int32x4` 是按值复制的 4 路有符号整数，不是 `List<int32>`。例：`const v = Simd.Int32x4(1, 2, 3, 4);`。可用于局部变量、普通函数及方法的直接参数或返回值、打印、插值和整体相等比较。使用 `Simd.Add/Sub/Mul` 逐路回绕运算，`Simd.Lane(v, 2)` 读取第三路（下标必须为 0–3 字面量）。载荷大小与对齐均为 16 字节，布局查询也会对参数求值一次。
 
 ### 二进制 32 位浮点寄存器向量
 
@@ -1590,10 +1604,10 @@ fn weighted(base: float32x4, scale: float32x4, offset: float32x4) -> float32x4 {
     return Simd.AddFloat32(Simd.MulFloat32(base, scale), offset);
 }
 fn main() {
-    let base = Simd.Float32x4(1.0, 2.0, 3.0, 4.0);
-    let scale = Simd.Float32x4(2.0, 2.0, 2.0, 2.0);
-    let offset = Simd.Float32x4(1.0, 1.0, 1.0, 1.0);
-    let third = Simd.LaneFloat32(weighted(base, scale, offset), 2);
+    const base = Simd.Float32x4(1.0, 2.0, 3.0, 4.0);
+    const scale = Simd.Float32x4(2.0, 2.0, 2.0, 2.0);
+    const offset = Simd.Float32x4(1.0, 1.0, 1.0, 1.0);
+    const third = Simd.LaneFloat32(weighted(base, scale, offset), 2);
 }
 ```
 
@@ -1613,7 +1627,7 @@ fn main() {
 
 ### 整数求值与求值顺序
 
-两个已定型、符号相同的标量整数做 `+`、`-`、`*`、`/` 或 `%` 时，先按两个操作数中较宽的位宽求值，再把结果提升到外层类型。例如 `a`、`b` 是值为 127 和 1 的 `int8` 参数，函数返回 `int64` 时，`return a + b;` 与 `let t = a + b; return t;` 同为 -128。要得到 128，请写 `return (a as int64) + b;`。未定型字面量仍接受上下文：在同一返回类型下，`return a + 1;` 中的 `1` 是 `int64`，计算结果为 128。见[整数位宽对照](../tests/CheckedIntegerOperationWidth.test.wang)。
+两个已定型、符号相同的标量整数做 `+`、`-`、`*`、`/` 或 `%` 时，先按两个操作数中较宽的位宽求值，再把结果提升到外层类型。例如 `a`、`b` 是值为 127 和 1 的 `int8` 参数，函数返回 `int64` 时，`return a + b;` 与 `const t = a + b; return t;` 同为 -128。要得到 128，请写 `return (a as int64) + b;`。未定型字面量仍接受上下文：在同一返回类型下，`return a + 1;` 中的 `1` 是 `int64`，计算结果为 128。见[整数位宽对照](../tests/CheckedIntegerOperationWidth.test.wang)。
 
 整数的加减乘、取负和显式整数转换在每一步按结果位宽回绕，复合赋值在写回前同样收窄。外层提升到较宽类型不改变已经完成的内层操作。例如 `(255 as int8) + (1 as int64)` 为 0。除法向零截断，余数随被除数；有符号最小值除以 -1 为自身，余数为 0。整数除零是运行时错误。浮点有序比较遇到 NaN 报错，等于和不等于仍按 IEEE 规则。浮点 `%`、`%=` 使用向零截断的余数，保留有符号零；零除数产生安静 NaN。见[共用数值失败边](numeric-failure-edges.md)。无符号排序、除余、浮点转换及十进制输出不把最高位当成符号。
 

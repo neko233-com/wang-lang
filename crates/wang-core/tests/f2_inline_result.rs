@@ -59,7 +59,7 @@ fn result_match_requires_both_unconditional_tags_and_binding_is_local() {
         "E_MATCH_PATTERN",
     );
     rejects("class T { id: int32; } fn f(var used: T, r: Result<int32,int32>) -> int32 { return match(r) { Result.Ok(used) => used, Result.Error(e) => e }; }", "E_RESULT_PATTERN_SHADOW");
-    let outside = checked("fn f(r: Result<int32,int32>) -> int32 { let a = match(r) { Result.Ok(x) => x, Result.Error(e) => e }; return x; }").unwrap_err();
+    let outside = checked("fn f(r: Result<int32,int32>) -> int32 { const a = match(r) { Result.Ok(x) => x, Result.Error(e) => e }; return x; }").unwrap_err();
     assert!(outside
         .iter()
         .any(|d| d.message.contains("unknown variable `x`")));
@@ -75,10 +75,10 @@ fn widths_and_boundaries_reject_wrong_payloads_without_boxing() {
         "fn f() -> Result<int32, Option<bool>> { return Result.Error(0); }",
         "E_RESULT_PAYLOAD",
     );
-    rejects("fn f() { let r = Result.Error(); }", "E_RESULT_CONSTRUCTOR");
+    rejects("fn f() { const r = Result.Error(); }", "E_RESULT_CONSTRUCTOR");
     for source in [
-        "fn f() { let r = Result.Ok(2147483648); }",
-        "fn f() { let r = Result.Error(-2147483649); }",
+        "fn f() { const r = Result.Ok(2147483648); }",
+        "fn f() { const r = Result.Error(-2147483649); }",
     ] {
         assert!(checked(source)
             .unwrap_err()
@@ -86,12 +86,12 @@ fn widths_and_boundaries_reject_wrong_payloads_without_boxing() {
             .any(|d| d.message.contains("does not fit")));
     }
     for source in [
-        "let global: Result<int32,int32> = Result.Ok(0);",
+        "const global: Result<int32,int32> = Result.Ok(0);",
         "class T { v: Result<int32,int32>; }",
         "extern fn f(x: Result<int32,int32>);",
-        "async fn f() { let r = Result.Ok(0); }",
-        "fn f() { let erased: any = Result.Error(0); }",
-        "fn f() { let packed = [Result.Ok(0)]; }",
+        "async fn f() { const r = Result.Ok(0); }",
+        "fn f() { const erased: any = Result.Error(0); }",
+        "fn f() { const packed = [Result.Ok(0)]; }",
         "fn f(v: Channel<Result<int32,int32>>) {}",
         "fn g(x: Result<int32,int32>) {} fn f() { wang func g(Result.Error(0)); }",
     ] {
@@ -110,7 +110,7 @@ fn builtin_result_uses_error_and_rejects_removed_err() {
     checked("fn f(v: int32) -> Result<int32,int32> { if (v < 0) { return Result.Error(v); } return Result.Ok(v); } fn g(r: Result<int32,int32>) -> int32 { return match(r) { Result.Ok(x) => x, Result.Error(e) => e }; }").unwrap();
     for source in [
         "fn f() -> Result<int32,int32> { return Result.Err(0); }",
-        "fn f() { let r = Result.Err; }",
+        "fn f() { const r = Result.Err; }",
         "fn f(r: Result<int32,int32>) -> int32 { return match(r) { Result.Ok(x) => x, Result.Err(e) => e }; }",
         "fn f(r: Result<int32,int32>) -> int32 { return match(r) { Result.Ok(x) => x, Result.Err => 0 }; }",
     ] {

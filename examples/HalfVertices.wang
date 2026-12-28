@@ -10,7 +10,7 @@ fn put_uv(packet: bytes, offset: int32, u: float32, v: float32) -> bool {
 }
 
 fn main() {
-    let packet = Bytes.New(9);
+    const packet = Bytes.New(9);
     packet[0] = 2;
     Assert(put_uv(packet, 1, 0.125, 0.75));
     Assert(put_uv(packet, 5, 0.625, 1.0));

@@ -25,7 +25,7 @@ fn integer_bool_lowering_uses_checked_nonzero_not_raw_slot_narrowing() {
         fn from_signed(n: int32) -> bool { return n as bool; }
         fn from_unsigned(n: uint64) -> bool { return n as bool; }
         fn main() {
-            let max: uint64 = 18446744073709551615;
+            const max: uint64 = 18446744073709551615;
             Assert(from_signed(-2147483648));
             Assert(from_unsigned(max));
             Assert(!from_unsigned(0));
@@ -61,8 +61,8 @@ fn integer_bool_lowering_uses_checked_nonzero_not_raw_slot_narrowing() {
 fn integer_bool_lowering_refuses_untagged_native_erasure() {
     for body in [
         "return n as bool;",
-        "let value = n as bool; return value;",
-        "let value: any = n as bool; return value;",
+        "const value = n as bool; return value;",
+        "const value: any = n as bool; return value;",
     ] {
         let source = format!(
             "fn erased(n: int32) -> any {{ {body} }} fn main() {{ Assert(erased(256) as bool); }}",

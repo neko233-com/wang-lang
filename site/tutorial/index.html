@@ -85,12 +85,12 @@ hello wang</code></pre>
 
       <section id="variables" class="docs-section">
         <h2>02 · 变量与类型</h2>
-        <p><code>let</code> 不可变，<code>var</code> 可变。类型名采用 Go 风格全称：<code>int</code>、<code>int64</code>、<code>uint</code>、<code>byte</code>、<code>float64</code>、<code>string</code>、<code>bool</code>；<code>i32</code> / <code>i64</code> / <code>f64</code> 短名不接受。类型可以省略，让编译器推断。</p>
+        <p><code>const</code> 不可变，<code>var</code> 可变。类型名采用 Go 风格全称：<code>int</code>、<code>int64</code>、<code>uint</code>、<code>byte</code>、<code>float64</code>、<code>string</code>、<code>bool</code>；<code>i32</code> / <code>i64</code> / <code>f64</code> 短名不接受。类型可以省略，让编译器推断。</p>
         <pre><code>fn main() {
-    let name: string = "Neko";
+    const name: string = "Neko";
     var hp: int = 100;
-    let ratio: float64 = 1.5;
-    let token: byte = 255;
+    const ratio: float64 = 1.5;
+    const token: byte = 255;
 
     hp += 20;
     io.println("{name} hp={hp} ratio={ratio} token={token}");
@@ -140,7 +140,7 @@ fn greet(name: string) -&gt; string {
 }
 
 fn main() {
-    let total = add(40, 2);
+    const total = add(40, 2);
     io.println(greet("wang"));
     io.println("total={total}");
 }</code></pre>
@@ -153,15 +153,15 @@ total=42</code></pre>
         <h2>05 · 数组与集合</h2>
         <p>固定长度用数组字面量 <code>[1, 2, 3]</code>。需要动态增删时用 <code>List&lt;T&gt;</code>，需要键值对时用 <code>Map&lt;K, V&gt;</code>，两者都通过官方内置的 <code>list</code> / <code>map</code> 命名空间创建。</p>
         <pre><code>fn main() {
-    let xs = [1, 2, 3];
+    const xs = [1, 2, 3];
     io.println("array[1]={xs[1]}");
 
-    let players: List&lt;string&gt; = list.new();
+    const players: List&lt;string&gt; = list.new();
     players.push("Neko");
     players.push("Mika");
     io.println("players={players.len()}");
 
-    let scores: Map&lt;string, int&gt; = map.new();
+    const scores: Map&lt;string, int&gt; = map.new();
     scores.set("Neko", 100);
     io.println("neko={scores.get("Neko")}");
 }</code></pre>
@@ -182,7 +182,7 @@ fn shout(text: string) -&gt; string {
 }
 
 fn main() {
-    let xs: List&lt;int&gt; = list.new();
+    const xs: List&lt;int&gt; = list.new();
     xs.push(1);
     xs.push(2);
     xs.push(3);
@@ -211,21 +211,21 @@ WANG!</code></pre>
 }
 
 fn main() {
-    let p: Player = new Player { id: 1, name: "Neko", hp: 100 };
+    const p: Player = new Player { id: 1, name: "Neko", hp: 100 };
     io.println("{p.name} -&gt; {p.heal(20)}");
 }</code></pre>
         <pre class="term"><code>$ wang run player.wang
 Neko -&gt; 120</code></pre>
         <p>字段名后只认 <code>;</code> 结束，逗号分隔字段写法不接受；构造器字面量里的条目之间用逗号分隔。<code>readonly</code> 字段初始化后不可赋值；可见性按首字母：大写 public，小写模块私有，小写 API 要跨模块时显式写 <code>pub</code>。字段默认公开，不需要写 get/set。格式化命令是 <code>wang format</code>。</p>
-        <pre><code>let boxed: any = p;                 // 任何值都能装入
+        <pre><code>const boxed: any = p;                 // 任何值都能装入
 if (reflect.is_type(boxed, "Player")) {
-    let same = boxed as Player;     // 取出必须显式 as
+    const same = boxed as Player;     // 取出必须显式 as
     io.println(same.name);
 }
 
-let xs: List&lt;int&gt; = list.new();
+const xs: List&lt;int&gt; = list.new();
 xs.push(1); xs.push(2);
-let ro: ReadOnlyList&lt;int&gt; = xs;   // 只读视图，零拷贝
+const ro: ReadOnlyList&lt;int&gt; = xs;   // 只读视图，零拷贝
 io.println(ro.len());              // ro.push(...) 编译错误</code></pre>
       </section>
 
@@ -251,7 +251,7 @@ class Rect implements Shape {
 }
 
 fn main() {
-    let shape: Shape = new Rect { width: 3.0, height: 4.0 };
+    const shape: Shape = new Rect { width: 3.0, height: 4.0 };
     io.println("{shape.name()}:{shape.area()}");
 }</code></pre>
         <pre class="term"><code>$ wang run shape.wang
@@ -270,7 +270,7 @@ fn test_math() {
 
 @test
 fn test_strings() {
-    let name = "wang";
+    const name = "wang";
     assert(name.starts_with("wa"));
     assert_eq(name.to_upper(), "WANG");
 }</code></pre>
@@ -304,7 +304,7 @@ worker 1 thread=3</code></pre>
 }
 
 fn main() {
-    let ch: Channel&lt;int&gt; = channel.create(1);
+    const ch: Channel&lt;int&gt; = channel.create(1);
     wang func worker(ch);
     io.println("got {ch.receive()}");
     ch.close();
@@ -321,15 +321,15 @@ import cli;
 import stopwatch;
 
 fn main() {
-    let watch = stopwatch.start_new();
-    let release = datetime.of_at(2026, 12, 7, 9, 30, 0, 480);
+    const watch = stopwatch.start_new();
+    const release = datetime.of_at(2026, 12, 7, 9, 30, 0, 480);
     io.println(release.format("yyyy-MM-dd HH:mm:ss ZZ"));
 
-    let job = cron.parse_at("*/15 9-18 * * MON-FRI", 480);
-    let next = job.next_after(release.to_epoch_ms());
+    const job = cron.parse_at("*/15 9-18 * * MON-FRI", 480);
+    const next = job.next_after(release.to_epoch_ms());
     io.println(datetime.from_epoch_ms_at(next, 480).format("HH:mm"));
 
-    let table = cli.table(["name", "score"], true);
+    const table = cli.table(["name", "score"], true);
     table.add_row(["Neko", "100"]);
     io.println(cli.strip_ansi(table.render()));
     io.println(watch.elapsed_ms() >= 0);

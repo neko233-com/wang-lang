@@ -258,7 +258,7 @@ fn prepare() -> int {
     Panic("candidate startup aborted");
     return 0;
 }
-let ready: int = prepare();
+const ready: int = prepare();
 fn main() { Io.Println("bad candidate must not serve"); }
 "#);
     let live = fixture.archive("live");

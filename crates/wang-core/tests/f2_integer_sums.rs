@@ -75,14 +75,14 @@ fn half_width_narrowing_and_private_carrier_escapes_are_not_new_conversions() {
     for (source, code) in [
         ("hot var x: Option<int64> = Option.None();", "E_OPTION_CONTEXT"),
         (
-            "fn f<T>(value:T) { let result: Option<int64> = Option.Some(value); }",
+            "fn f<T>(value:T) { const result: Option<int64> = Option.Some(value); }",
             "E_OPTION_CONTEXT",
         ),
         (
-            "fn make()->Result<bool,uint64> { return Result.Error(0); } fn f<T>(unused:T) { let result = make(); }",
+            "fn make()->Result<bool,uint64> { return Result.Error(0); } fn f<T>(unused:T) { const result = make(); }",
             "E_RESULT_CONTEXT",
         ),
-        ("fn f<T>(value:T) {} fn main() { let r: Result<int64,uint64> = Result.Ok(0); f(r); }", "E_RESULT_CONTEXT"),
+        ("fn f<T>(value:T) {} fn main() { const r: Result<int64,uint64> = Result.Ok(0); f(r); }", "E_RESULT_CONTEXT"),
         ("fn f(x:[Result<int64,uint64>]) {}", "E_RESULT_CONTEXT"),
         ("extern fn f(x:Result<int64,uint64>);", "E_RESULT_CONTEXT"),
         ("async fn f(x:Result<int64,uint64>) {}", "E_RESULT_CONTEXT"),
@@ -100,7 +100,7 @@ fn half_width_narrowing_and_private_carrier_escapes_are_not_new_conversions() {
 fn packed_generic_locals_and_concretely_specialized_scalar_inputs_remain_usable() {
     let source = r#"
         fn legacy<T>(unused: T) -> int32 {
-            let opt: Option<int32> = Option.Some(7);
+            const opt: Option<int32> = Option.Some(7);
             return match (opt) {
                 Option.Some(value) => value,
                 Option.None() => 0,
@@ -109,9 +109,9 @@ fn packed_generic_locals_and_concretely_specialized_scalar_inputs_remain_usable(
         @Specialize
         fn scalar<T>(value: T) -> T { return value; }
         fn main() -> int32 {
-            let raw: int64 = -9223372036854775807 - 1;
-            let opt: Option<int64> = Option.Some(scalar(raw));
-            let value = match (opt) {
+            const raw: int64 = -9223372036854775807 - 1;
+            const opt: Option<int64> = Option.Some(scalar(raw));
+            const value = match (opt) {
                 Option.Some(payload) => payload,
                 Option.None() => 0,
             };

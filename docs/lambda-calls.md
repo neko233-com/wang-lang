@@ -13,9 +13,9 @@ class Player {
 }
 
 fn main() {
-    let players: List<Player> = [new Player { hp: 10, armor: 3 }];
-    let health = players.Map(p => p.hp);
-    let scores = players.Map(p => p.Score(1));
+    const players: List<Player> = [new Player { hp: 10, armor: 3 }];
+    const health = players.Map(p => p.hp);
+    const scores = players.Map(p => p.Score(1));
     AssertEq(health[0], 10);
     AssertEq(scores[0], 14);
 }

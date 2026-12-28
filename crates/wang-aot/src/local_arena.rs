@@ -137,10 +137,10 @@ mod tests {
     fn immutable_local_arena_copies_lower_without_admitting_other_handle_paths() {
         lower(include_str!("../../../tests/fixtures/ArenaLocalStrongCopy.wang")).unwrap();
 
-        let prefix = "fn main() { let frame = Arena.Begin();";
+        let prefix = "fn main() { const frame = Arena.Begin();";
         for tail in [
             "var copy = frame; AssertEq(copy.Len(), 0); }",
-            "let ref_: arenaref<int64> = frame.Alloc(5); let copy = ref_; AssertEq(copy.Get(), 5); }",
+            "const ref_: arenaref<int64> = frame.Alloc(5); const copy = ref_; AssertEq(copy.Get(), 5); }",
         ] {
             let error = lower(&format!("{prefix} {tail}")).unwrap_err();
             assert!(error.contains("AOT does not support aliasing this ownership handle"), "{error}");
@@ -148,8 +148,8 @@ mod tests {
         let error = lower(r#"
             fn borrowed(other: any) -> int64 { return 0; }
             fn main() {
-                let frame = Arena.Begin();
-                let copy = frame;
+                const frame = Arena.Begin();
+                const copy = frame;
                 AssertEq(borrowed(copy), 0);
             }
         "#).unwrap_err();

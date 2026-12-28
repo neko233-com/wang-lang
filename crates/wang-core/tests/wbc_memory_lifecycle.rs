@@ -102,7 +102,7 @@ fn vm_boundary_calls_do_not_accumulate_temporary_handles() {
 
     let bytes = build_wbc(
         "pub fn make(n: int) -> List<int> {\n\
-    let l: List<int> = List.New();\n\
+    const l: List<int> = List.New();\n\
     l.Push(n);\n\
     return l;\n\
 }\n\
@@ -218,7 +218,7 @@ fn wbc_task_worker_copies_string_argument_into_worker_table() {
     let bytes = build_wbc(
         "fn worker(s: string) -> int { AssertEq(s.Len(), 5); return 9; }\n\
 fn main() -> int {\n\
-    let t = Task.Launch(worker, \"hello\");\n\
+    const t = Task.Launch(worker, \"hello\");\n\
     Assert(t.Join());\n\
     return 5;\n\
 }\n",
@@ -330,7 +330,7 @@ fn wbc_lowers_mixed_width_range_cursor_coercion_without_direct_cursor_reads() {
     }\n\
     return sum;\n\
 }\n\
-fn main() { let s = compute(); Io.Println(\"sum={s}\"); }\n"
+fn main() { const s = compute(); Io.Println(\"sum={s}\"); }\n"
                 .into(),
         )],
     )
@@ -357,11 +357,11 @@ fn wbc_static_paths_collect_literals_and_skip_dynamic_paths() {
             "main.wang".into(),
             "import fs;\n\
 fn main() {\n\
-    let a = Fs.Exists(\"config/app.toml\");\n\
-    let b = fs.read_text(\"data/\" + \"save.json\");\n\
-    let c = Sys.FsWriteText(\"out/log.txt\", \"x\");\n\
-    let dynamic = \"runtime.txt\";\n\
-    let d = fs.exists(dynamic);\n\
+    const a = Fs.Exists(\"config/app.toml\");\n\
+    const b = fs.read_text(\"data/\" + \"save.json\");\n\
+    const c = Sys.FsWriteText(\"out/log.txt\", \"x\");\n\
+    const dynamic = \"runtime.txt\";\n\
+    const d = fs.exists(dynamic);\n\
 }\n"
                 .into(),
         )],

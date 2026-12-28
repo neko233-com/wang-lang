@@ -2,7 +2,7 @@ import checksum;
 
 @Test
 fn known_answers() {
-    let empty = Bytes.New(0);
+    const empty = Bytes.New(0);
     AssertEq(checksum.crc32(empty), 0);
     AssertEq(checksum.crc32c(empty), 0);
     AssertEq(checksum.adler32(empty), 1);
@@ -15,14 +15,14 @@ fn known_answers() {
 }
 
 fn all_crc_cuts(left: checksum.Crc32, right: checksum.Crc32, expected: int64) {
-    let data = b"x123456789y";
+    const data = b"x123456789y";
     var i: int32 = 0;
     while (i <= 9) {
         left.reset();
         right.reset();
         Assert(left.write_window(data, 1, i));
         Assert(right.write_window(data, i + 1, 9 - i));
-        let before = left.sum();
+        const before = left.sum();
         AssertEq(left.combine(right.sum(), 9 - i), expected);
         AssertEq(left.sum(), before);
         left.write(data.Slice(i + 1, 10));
@@ -48,16 +48,16 @@ fn crc_combine_and_windows() {
 
 @Test
 fn adler_combine_and_windows() {
-    let data = b"x123456789y";
-    let left = checksum.new_adler32();
-    let right = checksum.new_adler32();
+    const data = b"x123456789y";
+    const left = checksum.new_adler32();
+    const right = checksum.new_adler32();
     var i: int32 = 0;
     while (i <= 9) {
         left.reset();
         right.reset();
         Assert(left.write_window(data, 1, i));
         Assert(right.write_window(data, i + 1, 9 - i));
-        let before = left.sum();
+        const before = left.sum();
         AssertEq(left.combine(right.sum(), 9 - i), 152961502);
         AssertEq(left.sum(), before);
         left.write(data.Slice(i + 1, 10));
@@ -73,14 +73,14 @@ fn adler_combine_and_windows() {
     AssertEq(left.combine(65521, 1), -1);
     AssertEq(left.combine(4294967295, 1), -1);
     // A multiple of 65521 zero bytes has Adler-32 equal to 1.
-    let huge: int64 = 65521;
+    const huge: int64 = 65521;
     AssertEq(left.combine(1, huge * 100000000000000), left.sum());
 }
 
 @Test
 fn repeated_high_bytes_and_nul() {
-    let data = Bytes.New(257);
-    let left = checksum.new_adler32();
+    const data = Bytes.New(257);
+    const left = checksum.new_adler32();
     var i: int32 = 0;
     while (i < data.Len()) {
         data[i] = 255;
@@ -88,12 +88,12 @@ fn repeated_high_bytes_and_nul() {
     }
     left.write(data);
     AssertEq(left.sum() % 65536, 15);
-    let c = checksum.new_crc32c();
+    const c = checksum.new_crc32c();
     c.write(Bytes.New(32));
     AssertEq(c.sum(), 2324772522);
     c.reset();
-    let mixed = Crypto.HexDecodeBytes("ff0080fe0000ff");
-    let same = checksum.crc32c(mixed);
+    const mixed = Crypto.HexDecodeBytes("ff0080fe0000ff");
+    const same = checksum.crc32c(mixed);
     c.write(mixed.Slice(0, 1));
     c.write(mixed.Slice(1, mixed.Len()));
     AssertEq(c.sum(), same);
@@ -101,7 +101,7 @@ fn repeated_high_bytes_and_nul() {
 
 // Independent values for bytes 00..ff, not a one-shot round-trip oracle.
 fn all_octets(state: checksum.Crc32, prefix: int64, suffix: int64, whole: int64, reverse: int64) {
-    let data = Bytes.New(258);
+    const data = Bytes.New(258);
     for i in 0..256 {
         data[i + 1] = i;
     }
@@ -127,9 +127,9 @@ fn crc_uses_all_octets_and_tracks_split_state() {
 
 @Test
 fn crc_combines_maximum_length_without_materializing_suffix() {
-    let ieee = checksum.new_crc32();
-    let castagnoli = checksum.new_crc32c();
-    let data = Bytes.New(256);
+    const ieee = checksum.new_crc32();
+    const castagnoli = checksum.new_crc32c();
+    const data = Bytes.New(256);
     for i in 0..256 {
         data[i] = i;
     }
@@ -137,7 +137,7 @@ fn crc_combines_maximum_length_without_materializing_suffix() {
     castagnoli.write(data);
     // Each suffix is 2^63 - 1 zero octets, evaluated by an independent
     // GF(2) matrix for the corresponding reflected polynomial.
-    let count: int64 = 9223372036854775807;
+    const count: int64 = 9223372036854775807;
     AssertEq(ieee.combine(16331846, count), 4247976373);
     AssertEq(castagnoli.combine(1383945041, count), 2316542414);
     AssertEq(ieee.sum(), 688229491);

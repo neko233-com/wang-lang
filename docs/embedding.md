@@ -34,7 +34,7 @@ use wang_core::{build, Vm, StdHost, Diagnostic};
 
 fn main() -> Result<(), Vec<Diagnostic>> {
     // 1. 装载并检查工程（单文件模式或包目录都可）
-    let b = build(Path::new("examples/Hello.wang"))?;
+    const b = build(Path::new("examples/Hello.wang"))?;
 
     // 2. 构造 VM，宿主接标准输出；args 作为 Os.Args() 传入脚本
     let mut vm = Vm::new(StdHost::with_args(vec![]));
@@ -43,7 +43,7 @@ fn main() -> Result<(), Vec<Diagnostic>> {
     vm.load(b.program.clone(), false)?;
 
     // 4. 运行 main，返回 i32 退出码
-    let code = vm.run()?;
+    const code = vm.run()?;
     std::process::exit(code);
 }
 ```
@@ -85,8 +85,8 @@ pub fn load(
 
 ```rust
 // 假设模块 0 中有 fn score() -> i32
-let args = vec![];
-let value = vm.run_function(0, "score", args)?;
+const args = vec![];
+const value = vm.run_function(0, "score", args)?;
 ```
 
 > 注意：`run_function` 调用宿主绑定的 `extern fn` 时先把所选声明的返回类型交给 `Host::call_extern_checked`。该方法默认转给 `Host::call_extern`，原有 Rust 宿主无需修改；默认宿主对未绑定的 extern 返回错误。替换已有程序时，候选初始化不能执行这类调用（`E_HOT_RELOAD_UNCOMMITTED_HOST_CALL`）。把引擎操作放到 `HotReload` 成功以后再调用；`LoadBytecode` 冷装载行为不变。

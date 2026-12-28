@@ -308,7 +308,7 @@ fn main() {
     for i in 0..100000 {
         sum = sum * 31 + (i % 10007);
     }
-    let start = Time.NowMs();
+    const start = Time.NowMs();
     for i in 0..n {
         sum = sum * 31 + (i % 10007);
     }
@@ -416,7 +416,7 @@ fn main() {
     for i in 0..100000 {
         sum = sum * 31 + (i % 10007);
     }
-    let start = Time.NowMs();
+    const start = Time.NowMs();
     for i in 0..n {
         sum = sum * 31 + (i % 10007);
     }

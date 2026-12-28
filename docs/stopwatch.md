@@ -10,7 +10,7 @@
 import stopwatch;
 
 fn main() {
-    let watch = stopwatch.start_new();
+    const watch = stopwatch.start_new();
     // ... work ...
     Io.Println(watch.elapsed_ms());
     Io.Println(watch.elapsed_float_seconds());
@@ -40,7 +40,7 @@ fn main() {
 | `lap_ms()` | `int64` | 自上次结算起的运行毫秒，不计暂停时间 |
 | `is_running()` | `bool` | 是否正在计时 |
 
-`start()`、`stop()`、`reset()` 和 `restart()` 都声明了 `@ReturnsSelf`，链式调用始终返回原秒表。例如 `watch.restart().stop();` 会让 `watch` 停止。启用严格所有权检查后，`let stopped = watch.stop();` 会将本地拥有的秒表转移给 `stopped`，后续只能使用新变量。借入的秒表不能通过链式调用作为独立对象返回。
+`start()`、`stop()`、`reset()` 和 `restart()` 都声明了 `@ReturnsSelf`，链式调用始终返回原秒表。例如 `watch.restart().stop();` 会让 `watch` 停止。启用严格所有权检查后，`const stopped = watch.stop();` 会将本地拥有的秒表转移给 `stopped`，后续只能使用新变量。借入的秒表不能通过链式调用作为独立对象返回。
 
 ### 结算分段
 
@@ -50,15 +50,15 @@ fn main() {
 import stopwatch;
 
 fn main() {
-    let watch = stopwatch.start_new();
+    const watch = stopwatch.start_new();
     // 第一段工作
-    let first = watch.lap_ms();
+    const first = watch.lap_ms();
     watch.stop();
     // 暂停期间，业务进度不计时
     watch.start();
     // 第二段工作
     watch.stop();
-    let rest = watch.lap_ms();
+    const rest = watch.lap_ms();
     AssertEq(first + rest, watch.elapsed_ms());
     AssertEq(watch.lap_ms(), 0);
 }

@@ -192,14 +192,14 @@ mod tests {
 
     const TEXT: &str = r#"
 async fn echo(n: int32) -> int32 {
-    let timer: Task = Task.AfterMs(n);
-    let ready: bool = await timer.Join();
+    const timer: Task = Task.AfterMs(n);
+    const ready: bool = await timer.Join();
     Assert(ready);
     return n;
 }
 fn main() {
-    let pending: Task<int32> = Task.Launch(echo, 7);
-    let result: int32 = await pending;
+    const pending: Task<int32> = Task.Launch(echo, 7);
+    const result: int32 = await pending;
     Io.Println(result);
 }
 "#;
@@ -273,7 +273,7 @@ fn main() {
         case.policy("");
         fs::write(&source, TEXT.replace("Io.Println(result);", "Io.Println(7);")).unwrap();
         rejects(build_win64_stock_deadline_source(&source, None), "E_TYPED_TASK_CONTEXT");
-        fs::write(&source, format!("let global: int32 = 3;\n{TEXT}")).unwrap();
+        fs::write(&source, format!("const global: int32 = 3;\n{TEXT}")).unwrap();
         assert!(build_win64_stock_deadline_source(&source, None).is_err());
     }
 }

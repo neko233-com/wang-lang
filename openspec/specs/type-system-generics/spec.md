@@ -16,7 +16,7 @@
 | R4-integer-wrap | 整数收窄与回绕语义 | [implemented] |
 | R4a-compound-operands | 数值复合赋值操作数 | [partial] |
 | R4b-contextual-sign | 浮点二元运算的字面量取负 | [partial] |
-| R5-let-inference | `let` 类型推断 | [implemented] |
+| R5-let-inference | `const` 类型推断 | [implemented] |
 | R6-struct-literal | 结构体字面量字段完整性校验 | [implemented] |
 | R7-method-param-ty | 方法参数类型参与运算 | [implemented]（截至 2026-12-06 21:25，缺回归测试） |
 | R8-user-generic-class | 用户自定义泛型 class | [partial]（单只读字段、局部构造推断） |
@@ -148,8 +148,8 @@ A value struct MAY contain immutable [T; N] fields of int32, uint32, float32, ui
 类型系统 MUST 支持以下复合类型：数组 `[T]`、`List<T>`、`Map<K, V>`、`Set<T>`、`Queue<T>`、`ReadOnlyList<T>`、`ReadOnlyMap<K, V>`、`ReadOnlySet<T>`，以及结构体类型（内部键为全限定名，形如 `m0::Vec2`）。
 
 #### Scenario: R2-container-types 场景
-- **Given** `let xs: List<int> = List.New();`，**When** 运行 `examples\Tour.wang`，**Then** 输出 `list len=5`，容器元素按 `int` 收窄。
-- **Given** `let scores: Map<string, int> = Map.New(); scores.set("wang", 100);`，**When** 运行，**Then** `scores.get("wang")` 返回 `100`。
+- **Given** `const xs: List<int> = List.New();`，**When** 运行 `examples\Tour.wang`，**Then** 输出 `list len=5`，容器元素按 `int` 收窄。
+- **Given** `const scores: Map<string, int> = Map.New(); scores.set("wang", 100);`，**When** 运行，**Then** `scores.get("wang")` 返回 `100`。
 - **Given** `struct P { x: float32; y: float32; }`，**When** 检查，**Then** 结构体登记键为模块限定的 `P`，`Type::Struct(key)` 参与字面量构造校验（见 R6）。
 
 **R2-container-types 约束与验证依据**
@@ -166,7 +166,7 @@ A value struct MAY contain immutable [T; N] fields of int32, uint32, float32, ui
 - 约束：无目标类型的整数字面量按 `int64` 收口；浮点按 `float64` 收口；字面量越界按 R4 的回绕/报错规则处理；`Value` 表示中不存在字面量变体（见 [`../interpreter/spec.md`](../interpreter/spec.md) R2）。
 
 #### Scenario: R3-literal-types 场景
-- **Given** `let v = 42;`，**When** 检查，**Then** 初始化表达式的字面量类型在 `declare` 前被 `settle_literal` 消解为 `int64`。
+- **Given** `const v = 42;`，**When** 检查，**Then** 初始化表达式的字面量类型在 `declare` 前被 `settle_literal` 消解为 `int64`。
 - **Given** 运行期 `Reflect.TypeOf(1)`，**When** 求值，**Then** 返回 `int64`，不返回字面量文本。
 
 ### Requirement: R4-integer-wrap — 整数收窄与回绕语义 [implemented]
@@ -211,17 +211,17 @@ A value struct MAY contain immutable [T; N] fields of int32, uint32, float32, ui
 - **WHEN** 字面量 `-16777217` 与 `float32` 的 1 相乘，或 `-9007199254740993` 与 `float64` 的 1 相乘
 - **THEN** 结果分别为 -16777216 与 -9007199254740992。整数位置仍拒绝超宽字面量；浮点值与已定型整数算术仍需要显式转换。
 
-### Requirement: R5-let-inference — `let` 类型推断 [implemented]
+### Requirement: R5-let-inference — `const` 类型推断 [implemented]
 
-`let` / `var` 声明 MUST 允许省略类型标注；省略时类型由初始化表达式推断得出；标注时 MUST 用标注类型对初始化表达式做检查。
+`const` / `var` 声明 MUST 允许省略类型标注；省略时类型由初始化表达式推断得出；标注时 MUST 用标注类型对初始化表达式做检查。
 
 - 依据：`crates/wang-core/src/checker.rs`（`Stmt::Let` 分支：`declared`、`inferred`、`final_ty = settle_literal(...)`）
 - 约束：初始化表达式产出 `void` MUST 报 `variable initializer cannot produce \`void\``；推断不出泛型实参 MUST 报 `cannot infer generic type arguments; add a type annotation such as \`List<int>\``；变量类型为 `void` MUST 报错。
 - 约束：方法参数参与运算的现状与边界见 R7（曾存在的缺陷已修复，缺回归测试）。
 
 #### Scenario: R5-let-inference 场景
-- **Given** `let name = "wang";`，**When** 运行 `examples\Hello.wang`，**Then** `name` 推断为 `string`，插值输出 `hello wang`。
-- **Given** `let xs = List.New();`（无标注），**When** 检查，**Then** 诊断要求补 `List<int>` 之类的标注，而非静默通过。
+- **Given** `const name = "wang";`，**When** 运行 `examples\Hello.wang`，**Then** `name` 推断为 `string`，插值输出 `hello wang`。
+- **Given** `const xs = List.New();`（无标注），**When** 检查，**Then** 诊断要求补 `List<int>` 之类的标注，而非静默通过。
 
 ### Requirement: R6-struct-literal — 结构体字面量字段完整性校验 [implemented]
 
@@ -334,9 +334,9 @@ on this concrete receiver.
 - Direct class/interface recovery from `any` still requires runtime evidence of the exact declaration or implementation. Concrete typed flows, byte buffers and existing scalar-only compatibility paths are not changed by this rule; it does not introduce reified runtime type tags for general aggregates.
 
 #### Scenario: R10-any 场景
-- **Given** `let boxed: any = 42; let n = boxed as int;`，**When** 运行，**Then** `n == 42`。
-- **Given** `let boxed: any = 42; let s = boxed as string;`，**When** 解释器执行，**Then** 报 `cannot cast`；当前未提供动态标签的原生构建 MUST 在生成该程序前报 `E_NATIVE_ANY_STRING: cannot cast ...`。
-- **Given** `let boxed: any = new Circle { ... };` 且 `Circle implements Shape`，**When** `boxed as Shape` 并调用接口方法，**Then** 动态分派成功，`Reflect.IsType(boxed, "Shape")` 为 `true`。
+- **Given** `const boxed: any = 42; const n = boxed as int;`，**When** 运行，**Then** `n == 42`。
+- **Given** `const boxed: any = 42; const s = boxed as string;`，**When** 解释器执行，**Then** 报 `cannot cast`；当前未提供动态标签的原生构建 MUST 在生成该程序前报 `E_NATIVE_ANY_STRING: cannot cast ...`。
+- **Given** `const boxed: any = new Circle { ... };` 且 `Circle implements Shape`，**When** `boxed as Shape` 并调用接口方法，**Then** 动态分派成功，`Reflect.IsType(boxed, "Shape")` 为 `true`。
 
 #### Scenario: 仅放行已证明的原生字面量
 
@@ -392,7 +392,7 @@ class 字段 SHALL 支持 `readonly name: Type;`：
 语言 SHALL 提供 `ReadOnlyList<T>`、`ReadOnlyMap<K, V>`、`ReadOnlySet<T>` 作为内建只读契约：
 
 #### Scenario: R12-read-only-collections 场景
-- **Given** `let xs: List<int> = List.New(); let ro: ReadOnlyList<int> = xs;`，**When** `ro.len()` / `ro.where(is_even)`，**Then** 查询成功。
+- **Given** `const xs: List<int> = List.New(); const ro: ReadOnlyList<int> = xs;`，**When** `ro.len()` / `ro.where(is_even)`，**Then** 查询成功。
 - **Given** 同上，**When** `ro.push(4);`，**Then** 检查期报 `mutates a ReadOnlyList`。
 - **Given** `Map<string, int>` 赋给 `ReadOnlyMap<string, int>`，**When** `set` / `remove` / `clear`，**Then** 检查期拒绝；`get/has/keys/values` 可用。
 

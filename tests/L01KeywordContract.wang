@@ -15,8 +15,8 @@ fn func(output: Channel<int32>, value: int32) {
 }
 
 fn main() {
-    val i32: int32 = double(go(20));
-    let output: Channel<int32> = Channel.Create(1);
+    const i32: int32 = double(go(20));
+    const output: Channel<int32> = Channel.Create(1);
     wang worker(output, i32);
     Io.Println(output.Receive());
     wang func worker(output, 43);
@@ -24,8 +24,8 @@ fn main() {
     wang func(output, 44);
     Io.Println(output.Receive());
 
-    let f64: int32 = 10;
-    let match = 2;
-    let nil = 3;
+    const f64: int32 = 10;
+    const match = 2;
+    const nil = 3;
     Io.Println(f64 + match + nil);
 }

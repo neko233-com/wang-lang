@@ -38,10 +38,10 @@ fn mixed_bool(value: Result<bool, uint16>) -> int32 {
 
 @Test
 fn option_signed_domains_and_unsigned_zero_keep_their_types() {
-    let none: Option<uint32> = Option.None();
-    let zero: Option<uint32> = Option.Some(0);
-    let limit: uint32 = 4294967295;
-    let inferred = Option.Some(limit);
+    const none: Option<uint32> = Option.None();
+    const zero: Option<uint32> = Option.Some(0);
+    const limit: uint32 = 4294967295;
+    const inferred = Option.Some(limit);
     Assert(none != zero);
     AssertEq(unsigned(none), 11);
     AssertEq(unsigned(zero), 0);
@@ -50,9 +50,9 @@ fn option_signed_domains_and_unsigned_zero_keep_their_types() {
     AssertEq(unsigned(Option.Some(-1 as uint32)), 4294967295);
     AssertEq(signed(Option.Some(-2147483648)), -2147483648);
     AssertEq(signed(Option.Some(2147483647)), 2147483647);
-    let inferred_int = Option.Some(-27);
+    const inferred_int = Option.Some(-27);
     AssertEq(signed(inferred_int), -27);
-    let narrow: Option<int16> = Option.Some(-32768);
+    const narrow: Option<int16> = Option.Some(-32768);
     AssertEq(match (narrow) {
         Option.Some(specific) => specific as int64,
         Option.None() => 0,
@@ -67,7 +67,7 @@ fn each_result_arm_uses_its_own_checked_scalar_type() {
     AssertEq(mixed_bool(Result.Ok(true)), 1);
     AssertEq(mixed_bool(Result.Error(0)), 0);
     AssertEq(mixed_bool(Result.Error(65535)), 65535);
-    let byte_max: Option<byte> = Option.Some(255);
+    const byte_max: Option<byte> = Option.Some(255);
     AssertEq(match (byte_max) {
         Option.Some(byte_value) => byte_value as int64,
         Option.None() => 0,

@@ -13,8 +13,8 @@ class Holder<T> { readonly value: T; fn get() -> T { return self.value; } }
 @Specialize fn pass<T>(x: T) -> T { return x; }
 
 fn main() {
-    let n = new Holder { value: 7 };
-    let b = new Holder { value: true };
+    const n = new Holder { value: 7 };
+    const b = new Holder { value: true };
     Io.Println(n.get());
     Io.Println(b.get());
     Io.Println(pass(1));

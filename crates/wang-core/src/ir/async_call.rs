@@ -56,7 +56,7 @@ mod tests {
             fn score(x:int32, y:int32) -> int32 { return x - y; }
             async fn unit() {}
             fn main() {
-                let task = remote.score(9, 4);
+                const task = remote.score(9, 4);
                 unit();
                 score(7, 1);
             }"#;

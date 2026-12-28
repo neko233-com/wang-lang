@@ -1,21 +1,21 @@
 var guard_visits: int32 = 0;
 
-let literal: int32 = match (!false) {
+const literal: int32 = match (!false) {
     false if (later.Len() > 0) => later.Len(),
     true if (false && later.Len() > 0) => later.Len(),
     _ => 7,
 };
-let chosen_true: int32 = pick(true);
-let chosen_false: int32 = pick(false);
-let nested: int32 = match (false) {
+const chosen_true: int32 = pick(true);
+const chosen_false: int32 = pick(false);
+const nested: int32 = match (false) {
     false => match (!true) {
         true => later.Len(),
         false => 31,
     },
     true => later.Len(),
 };
-let later_src = b"wang";
-let later: memview = later_src.View();
+const later_src = b"wang";
+const later: memview = later_src.View();
 
 fn counted_guard() -> bool {
     guard_visits += 1;

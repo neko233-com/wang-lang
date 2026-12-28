@@ -25,7 +25,7 @@ fn hot_entry_rejects_before_initialization_then_commits_and_releases_old_project
     let library = checked(
         r#"
 fn init() -> int { Io.Println("must not initialize"); return 1; }
-let marker: int = init();
+const marker: int = init();
 fn read() -> int { return marker; }
 "#,
     );

@@ -31,11 +31,11 @@ fn main() {
     var serial_ms: int64 = os.now_ms() - s0;
 
     // parallel chunk split
-    let ch: Channel<int> = Channel.Create(8);
+    const ch: Channel<int> = Channel.Create(8);
     var p0: int64 = os.now_ms();
     var k: int64 = 0;
     while (k < w) {
-        let t: Task = Task.Launch(chunk_worker, k * chunk, (k + 1) * chunk, ch);
+        const t: Task = Task.Launch(chunk_worker, k * chunk, (k + 1) * chunk, ch);
         k += 1;
     }
     var total: int64 = 0;

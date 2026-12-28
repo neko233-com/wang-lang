@@ -8,8 +8,8 @@ fn must(value: bool) {
 }
 
 async fn counted(first: Task, step: Task, last: Task) {
-    let wait_outcome_0 = await first;
-    let start = match (wait_outcome_0) {
+    const wait_outcome_0 = await first;
+    const start = match (wait_outcome_0) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
@@ -18,8 +18,8 @@ async fn counted(first: Task, step: Task, last: Task) {
     Io.Println("loop target pending");
     var sum = 0;
     for i in 0..3 {
-        let wait_outcome_1 = await step;
-        let ready = match (wait_outcome_1) {
+        const wait_outcome_1 = await step;
+        const ready = match (wait_outcome_1) {
             TaskOutcome.Ready() => true,
             TaskOutcome.Cancelled() => false,
             TaskOutcome.Failed() => false,
@@ -32,8 +32,8 @@ async fn counted(first: Task, step: Task, last: Task) {
         }
         Io.Println(10 + i);
     }
-    let wait_outcome_2 = await last;
-    let done = match (wait_outcome_2) {
+    const wait_outcome_2 = await last;
+    const done = match (wait_outcome_2) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
@@ -43,17 +43,17 @@ async fn counted(first: Task, step: Task, last: Task) {
 }
 
 fn main() {
-    let ready: Channel<int> = Channel.Create(3);
-    let ga: Channel<int> = Channel.Create(1);
-    let gb: Channel<int> = Channel.Create(1);
-    let gc: Channel<int> = Channel.Create(1);
-    let a = Task.Launch(gated, ready, ga);
-    let b = Task.Launch(gated, ready, gb);
-    let c = Task.Launch(gated, ready, gc);
+    const ready: Channel<int> = Channel.Create(3);
+    const ga: Channel<int> = Channel.Create(1);
+    const gb: Channel<int> = Channel.Create(1);
+    const gc: Channel<int> = Channel.Create(1);
+    const a = Task.Launch(gated, ready, ga);
+    const b = Task.Launch(gated, ready, gb);
+    const c = Task.Launch(gated, ready, gc);
     ready.Receive();
     ready.Receive();
     ready.Receive();
-    let worker = counted(a, b, c);
+    const worker = counted(a, b, c);
     Io.Println("loop baseline");
     while (!Fs.Exists("loop-release-first")) { Time.SleepMs(2); }
     ga.Send(1);

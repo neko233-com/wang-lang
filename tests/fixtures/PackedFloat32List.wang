@@ -1,6 +1,6 @@
 fn nested(value: float32, trace: List<int32>) -> float32 {
     trace.Push(2);
-    let scratch: PackedList<float32> = List.NewPackedFloat32(0);
+    const scratch: PackedList<float32> = List.NewPackedFloat32(0);
     Assert(scratch.TryPush(value));
     AssertEq(scratch.Len(), 1);
     AssertEq(scratch.Capacity(), 1);
@@ -13,10 +13,10 @@ fn index_once(trace: List<int32>) -> int32 {
 }
 
 fn main() {
-    let samples: PackedList<float32> = List.NewPackedFloat32(8);
-    let alias = samples;
-    let reader: PackedList<float32> = alias;
-    let trace: List<int32> = List.New();
+    const samples: PackedList<float32> = List.NewPackedFloat32(8);
+    const alias = samples;
+    const reader: PackedList<float32> = alias;
+    const trace: List<int32> = List.New();
     Io.Println(samples.Len());
     Io.Println(alias.Capacity());
     Assert(samples.TryPush(0.0));
@@ -27,7 +27,7 @@ fn main() {
     Assert(alias.TryPush(Math.Float32FromBits(4286578688)));
     Assert(samples.TryPush(Math.Float32FromBits(4290847557)));
     Assert(alias.TryPush(1.5));
-    let saved = reader.Get(1);
+    const saved = reader.Get(1);
     Io.Println(alias.Len());
     Io.Println(samples.Capacity());
     Assert(alias.TryPush(reader.Get(1)));

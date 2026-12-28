@@ -72,11 +72,11 @@ fn query_orders_modules_and_locations_and_uses_original_utf8_bytes() {
     // distinction between byte offset, character column and UTF-16 visible.
     let main = concat!(
         "import \"z.wang\" as z;\r\nimport \"a.wang\" as a;\r\n",
-        "fn zebra() { let label = \"é🌱\"; let broken: bool = 17; }\r\n",
-        "fn alpha() { let broken: bool = 49; }\r\n",
+        "fn zebra() { const label = \"é🌱\"; const broken: bool = 17; }\r\n",
+        "fn alpha() { const broken: bool = 49; }\r\n",
     );
-    let alpha = "fn hidden() { let broken: bool = 23; }\n";
-    let zulu = "fn hidden() { let broken: bool = 65; }\n";
+    let alpha = "fn hidden() { const broken: bool = 23; }\n";
+    let zulu = "fn hidden() { const broken: bool = 65; }\n";
     let fixture = Case::new(&[("main.wang", main), ("z.wang", zulu), ("a.wang", alpha)]);
     let args = ["check", "main.wang", "--json"];
     let out = fixture.rejected_query(&args);
@@ -126,7 +126,7 @@ fn query_orders_modules_and_locations_and_uses_original_utf8_bytes() {
 
 #[test]
 fn unlocated_errors_have_null_locations_and_legacy_jsonl_remains_unversioned() {
-    let fixture = Case::new(&[("main.wang", "fn main() { let bad: bool = 42; }")]);
+    let fixture = Case::new(&[("main.wang", "fn main() { const bad: bool = 42; }")]);
     let absent = fixture.rejected_query(&["check", "missing.wang", "--json"]);
     let absent: Value = serde_json::from_slice(&absent.stdout).unwrap();
     let unknown = &absent["diagnostics"][0];
@@ -159,7 +159,7 @@ fn unlocated_errors_have_null_locations_and_legacy_jsonl_remains_unversioned() {
 #[test]
 fn legacy_jsonl_syntax_failure_and_text_mode_keep_their_own_format() {
     let fixture = Case::new(&[
-        ("main.wang", "fn main() { let text = \"东🌱\"; let broken = ; }"),
+        ("main.wang", "fn main() { const text = \"东🌱\"; const broken = ; }"),
         ("valid.wang", "fn main() { Io.Println(\"not executed by check\"); }"),
     ]);
     let failure = fixture.rejected_jsonl(&["check", "main.wang", "--error-format", "json"]);

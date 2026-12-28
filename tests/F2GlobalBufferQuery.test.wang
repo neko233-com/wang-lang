@@ -1,11 +1,11 @@
 // Keep the view taken before the explicit payload is installed.
-let prefix: memview = payload.View();
+const prefix: memview = payload.View();
 var payload: byte[] = Bytes.New(1);
 var spare: bytes;
 
 var visits: int32 = 0;
-let rows: [int32] = [0, 1, 2];
-let accepted: int32 = rows.Count(has_zero);
+const rows: [int32] = [0, 1, 2];
+const accepted: int32 = rows.Count(has_zero);
 
 fn has_zero(index: int32) -> bool {
     visits += 1;
@@ -17,8 +17,8 @@ fn has_zero(index: int32) -> bool {
 
 @Test
 fn empty_default_survives_slot_replacement() {
-    let absent: Option<uint8> = Option.None();
-    let zero: Option<uint8> = Option.Some(0);
+    const absent: Option<uint8> = Option.None();
+    const zero: Option<uint8> = Option.Some(0);
     AssertEq(spare.Len(), 0);
     AssertEq(spare.AsString(), "");
     Assert(Bytes.TryGetOption(spare, 0) == absent);

@@ -35,12 +35,12 @@ fn float32_task_outcome_patterns_and_boundaries_are_checked() {
     let missing = r#"
         async fn compute() -> float32 { return 1.0; }
         async fn wait() {
-            let outcome = await compute();
-            let code = match (outcome) {
+            const outcome = await compute();
+            const code = match (outcome) {
                 TaskOutcome.Ready(_) => 1,
                 TaskOutcome.Cancelled() => 2,
             };
-            let _ = code;
+            const _ = code;
         }
         fn main() {}
     "#;
@@ -52,23 +52,23 @@ fn float32_task_outcome_patterns_and_boundaries_are_checked() {
     );
     for (source, code, message) in [
         (
-            "async fn compute() -> float32 { return 1.0; } async fn wait() { let o = await compute(); let x = match (o) { TaskOutcome.Ready() => 1, TaskOutcome.Cancelled() => 2, TaskOutcome.Failed() => 3, }; } fn main() {}",
+            "async fn compute() -> float32 { return 1.0; } async fn wait() { const o = await compute(); const x = match (o) { TaskOutcome.Ready() => 1, TaskOutcome.Cancelled() => 2, TaskOutcome.Failed() => 3, }; } fn main() {}",
             Some("E_TASK_OUTCOME_PATTERN"), "requires one payload binding or _",
         ),
         (
-            "async fn compute() -> float32 { return 1.0; } async fn wait() { let o = await compute(); let x = match (o) { TaskOutcome.Ready(1.0) => 1, TaskOutcome.Cancelled() => 2, TaskOutcome.Failed() => 3, }; } fn main() {}",
+            "async fn compute() -> float32 { return 1.0; } async fn wait() { const o = await compute(); const x = match (o) { TaskOutcome.Ready(1.0) => 1, TaskOutcome.Cancelled() => 2, TaskOutcome.Failed() => 3, }; } fn main() {}",
             Some("E_TASK_OUTCOME_PATTERN"), "must be a binding name or _",
         ),
         (
-            "async fn compute() -> float32 { return 1.0; } async fn wait() { let o = await compute(); let x = match (o) { TaskOutcome.Ready(o) => 1, TaskOutcome.Cancelled() => 2, TaskOutcome.Failed() => 3, }; } fn main() {}",
+            "async fn compute() -> float32 { return 1.0; } async fn wait() { const o = await compute(); const x = match (o) { TaskOutcome.Ready(o) => 1, TaskOutcome.Cancelled() => 2, TaskOutcome.Failed() => 3, }; } fn main() {}",
             Some("E_TASK_OUTCOME_PATTERN"), "cannot shadow a visible local or parameter",
         ),
         (
-            "async fn compute() -> float32 { return 1.0; } async fn wait() { let o = await compute(); let x: int32 = match (o) { TaskOutcome.Ready(v) => v, TaskOutcome.Cancelled() => 0, TaskOutcome.Failed() => 0, }; } fn main() {}",
+            "async fn compute() -> float32 { return 1.0; } async fn wait() { const o = await compute(); const x: int32 = match (o) { TaskOutcome.Ready(v) => v, TaskOutcome.Cancelled() => 0, TaskOutcome.Failed() => 0, }; } fn main() {}",
             None, "type mismatch",
         ),
         (
-            "async fn compute() -> float32 { return 1.0; } async fn wait() { let o = await compute(); let x = match (o) { TaskOutcome.Ready(v) => v, TaskOutcome.Cancelled() => 0.0, TaskOutcome.Failed() => 0.0, }; let y: float32 = x; } fn main() {}",
+            "async fn compute() -> float32 { return 1.0; } async fn wait() { const o = await compute(); const x = match (o) { TaskOutcome.Ready(v) => v, TaskOutcome.Cancelled() => 0.0, TaskOutcome.Failed() => 0.0, }; const y: float32 = x; } fn main() {}",
             None, "unexpected",
         ),
     ] {

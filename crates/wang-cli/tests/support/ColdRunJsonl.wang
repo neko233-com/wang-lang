@@ -3,7 +3,7 @@ var ready: int32 = initialize();
 var trace: int32 = 0;
 
 fn initialize() -> int32 {
-    let args = Os.Args();
+    const args = Os.Args();
     if (args.Len() != 0 && args[0] == "load") {
         Panic("archive initialization");
     }
@@ -22,12 +22,12 @@ fn operand(fail: bool, stop: bool) -> Result<int32, int32> {
 }
 
 fn through(owner: Arc<int32>, fail: bool, stop: bool) -> Result<int32, int32> {
-    let before = owner.StrongCount();
-    let outer = owner.Clone();
+    const before = owner.StrongCount();
+    const outer = owner.Clone();
     {
-        let inner = owner.Clone();
+        const inner = owner.Clone();
         AssertEq(owner.StrongCount(), before + 2);
-        let value = Result.Try(operand(fail, stop));
+        const value = Result.Try(operand(fail, stop));
         trace = trace * 10 + 2;
         AssertEq(outer.Get(), inner.Get());
         return Result.Ok(value);
@@ -36,13 +36,13 @@ fn through(owner: Arc<int32>, fail: bool, stop: bool) -> Result<int32, int32> {
 
 fn main() -> int32 {
     AssertEq(ready, 42);
-    let empty: Option<int32> = Option.None();
-    let some: Option<int32> = Option.Some(0);
+    const empty: Option<int32> = Option.None();
+    const some: Option<int32> = Option.Some(0);
     Assert(empty != some);
-    let shared: Arc<int32> = Arc.New(42);
-    let base = shared.StrongCount();
-    let error: Result<int32, int32> = Result.Error(0);
-    let zero: Result<int32, int32> = Result.Ok(0);
+    const shared: Arc<int32> = Arc.New(42);
+    const base = shared.StrongCount();
+    const error: Result<int32, int32> = Result.Error(0);
+    const zero: Result<int32, int32> = Result.Ok(0);
     Assert(error != zero);
     Assert(through(shared, true, false) == error);
     AssertEq(trace, 1);
@@ -54,7 +54,7 @@ fn main() -> int32 {
     AssertEq(shared.Get(), 42);
     Io.Println("values and owners intact");
 
-    let args = Os.Args();
+    const args = Os.Args();
     if (args.Len() == 0) {
         return 0;
     }
@@ -63,7 +63,7 @@ fn main() -> int32 {
     }
     Assert(args[0] == "panic");
     Io.Println("before operand");
-    let unexpected = through(shared, true, true);
+    const unexpected = through(shared, true, true);
     Io.Println("forbidden continuation");
     return 9;
 }

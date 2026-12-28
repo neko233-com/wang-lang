@@ -50,7 +50,7 @@ fn scalar_list_mutations_match_vm_native_and_wbc() {
     let bad = Scratch::new();
     fs::write(
         bad.0.join("main.wang"),
-        "fn main() { let xs: List<float32> = [1.5]; let x = xs.RemoveAt(3); Io.Println(x); }\n",
+        "fn main() { const xs: List<float32> = [1.5]; const x = xs.RemoveAt(3); Io.Println(x); }\n",
     )
     .unwrap();
     let vm_bad = cli(&bad.0, &["run", "main.wang"]);

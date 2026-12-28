@@ -71,20 +71,20 @@ fn readonly_generic_local_annotations_preserve_existing_checked_identity() {
 fn readonly_generic_local_annotations_do_not_infer_types_or_enable_escape() {
     let declarations = "import \"West.wang\" as west; import \"East.wang\" as east; \
         class Pair<A,B> { readonly a:A; readonly b:B; }";
-    let bindings = "let west_coordinate:int8 = 7; let east_coordinate:int8 = 8; \
-        let w = new west.Cell { coordinate:west_coordinate, occupied:true }; \
-        let e = new east.Cell { coordinate:east_coordinate, occupied:false }; \
-        let pair = new Pair { a:w, b:e };";
+    let bindings = "const west_coordinate:int8 = 7; const east_coordinate:int8 = 8; \
+        const w = new west.Cell { coordinate:west_coordinate, occupied:true }; \
+        const e = new east.Cell { coordinate:east_coordinate, occupied:false }; \
+        const pair = new Pair { a:w, b:e };";
 
     for (tail, expected) in [
-        ("let bad:east.Cell<int8,bool> = w;", "E_GENERIC_CLASS_ANNOTATION"),
-        ("let bad:west.Cell<bool,int8> = w;", "E_GENERIC_CLASS_ANNOTATION"),
-        ("let bad:Pair<east.Cell<int8,bool>,west.Cell<int8,bool>> = pair;", "E_GENERIC_CLASS_ANNOTATION"),
-        ("let bad:west.Cell<int8,bool> = new west.Cell { coordinate:7, occupied:true };", "E_GENERIC_CLASS_ANNOTATION"),
-        ("let bad:west.Cell<int8,bool,int8> = w;", "E_GENERIC_CLASS_ANNOTATION"),
+        ("const bad:east.Cell<int8,bool> = w;", "E_GENERIC_CLASS_ANNOTATION"),
+        ("const bad:west.Cell<bool,int8> = w;", "E_GENERIC_CLASS_ANNOTATION"),
+        ("const bad:Pair<east.Cell<int8,bool>,west.Cell<int8,bool>> = pair;", "E_GENERIC_CLASS_ANNOTATION"),
+        ("const bad:west.Cell<int8,bool> = new west.Cell { coordinate:7, occupied:true };", "E_GENERIC_CLASS_ANNOTATION"),
+        ("const bad:west.Cell<int8,bool,int8> = w;", "E_GENERIC_CLASS_ANNOTATION"),
         ("var bad:west.Cell<int8,bool> = w;", "E_GENERIC_CLASS_TARGET"),
-        ("let same:west.Cell<int8,bool> = w; let boxed:any = same;", "E_GENERIC_CLASS_TARGET"),
-        ("let same:west.Cell<int8,bool> = w; let list = [same];", "E_GENERIC_CLASS_TARGET"),
+        ("const same:west.Cell<int8,bool> = w; const boxed:any = same;", "E_GENERIC_CLASS_TARGET"),
+        ("const same:west.Cell<int8,bool> = w; const list = [same];", "E_GENERIC_CLASS_TARGET"),
     ] {
         let source = format!("{declarations} fn main() {{ {bindings} {tail} }}");
         let issues = check(&source).unwrap_err();
@@ -92,8 +92,8 @@ fn readonly_generic_local_annotations_do_not_infer_types_or_enable_escape() {
     }
     for decl in [
         "fn consume(value:west.Cell<int8,bool>) {}",
-        "fn produce()->west.Cell<int8,bool> { let coordinate:int8=1; return new west.Cell {coordinate:coordinate, occupied:true}; }",
-        "async fn no_local() { let coordinate:int8=1; let bad:west.Cell<int8,bool> = new west.Cell {coordinate:coordinate, occupied:true}; }",
+        "fn produce()->west.Cell<int8,bool> { const coordinate:int8=1; return new west.Cell {coordinate:coordinate, occupied:true}; }",
+        "async fn no_local() { const coordinate:int8=1; const bad:west.Cell<int8,bool> = new west.Cell {coordinate:coordinate, occupied:true}; }",
     ] {
         let source = format!("{declarations} {decl} fn main() {{}}");
         let issues = check(&source).unwrap_err();

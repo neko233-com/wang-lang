@@ -82,9 +82,9 @@ fn the_same_helper_uses_the_ordinary_getter_outside_opt_in_tasks() {
     let scratch = Scratch::new();
     let source = scratch.0.join("main.wang");
     std::fs::write(&source, r#"
-fn read(index: int) -> int { let data: [int] = [7, 9]; return data[index]; }
+fn read(index: int) -> int { const data: [int] = [7, 9]; return data[index]; }
 fn worker(index: int) { Io.Println(read(index)); }
-fn fallible_entry(index: int) { let task = Task.LaunchFallible(worker, index); task.Join(); }
+fn fallible_entry(index: int) { const task = Task.LaunchFallible(worker, index); task.Join(); }
 fn main() { worker(-1); Io.Println("unreachable"); }
 "#).unwrap();
     let vm = run(&source);
@@ -103,8 +103,8 @@ fn fallible_tasks_do_not_grant_indexing_of_opaque_storage() {
     let scratch = Scratch::new();
     let source = scratch.0.join("main.wang");
     std::fs::write(&source, r#"
-fn worker(index: int) { let opaque: any = [7, 9]; Io.Println(opaque[index]); }
-fn main() { let task = Task.LaunchFallible(worker, 0); task.Join(); }
+fn worker(index: int) { const opaque: any = [7, 9]; Io.Println(opaque[index]); }
+fn main() { const task = Task.LaunchFallible(worker, 0); task.Join(); }
 "#).unwrap();
     let out = scratch.0.join("out");
     for result in [run(&source), build(&source, &out)] {

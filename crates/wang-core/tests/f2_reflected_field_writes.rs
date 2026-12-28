@@ -42,7 +42,7 @@ fn only_effect() {}
             "field `closed` is readonly",
         ),
     ] {
-        let source = format!("{declaration}\nfn main() {{ let c = new Cart {{ item: new Item {{amount: 2}}, amount: 7, closed: false }}; {write}; }}");
+        let source = format!("{declaration}\nfn main() {{ const c = new Cart {{ item: new Item {{amount: 2}}, amount: 7, closed: false }}; {write}; }}");
         let diagnostics =
             build_sources("main.wang", &[("main.wang".into(), source.clone())]).expect_err(&source);
         assert!(
@@ -84,8 +84,8 @@ fn same_short_name_in_a_different_module_does_not_supply_the_field_rule() {
                 import "other.wang" as foreign;
                 class Same { readonly score: bool; }
                 fn main() {
-                    let local = new Same { score: true };
-                    let other = new foreign.Same { score: 0 };
+                    const local = new Same { score: true };
+                    const other = new foreign.Same { score: 0 };
                     Assert(Reflect.FieldSet(other, "score", 42));
                     AssertEq(other.score, 42);
                     Assert(local.score);

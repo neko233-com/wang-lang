@@ -33,7 +33,7 @@ fn globals_retain_valid_defaults_and_accept_explicit_views() {
 
 @Test
 fn all_complete_constructor_paths_can_be_read() {
-    let selected = packet(true);
+    const selected = packet(true);
     var other = packet(false);
     AssertEq(selected.first, 1);
     AssertEq(selected.second, 2);

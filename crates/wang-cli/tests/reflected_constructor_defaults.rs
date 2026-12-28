@@ -103,7 +103,7 @@ fn select() -> string {{
     return "Parent";
 }}
 fn main() {{
-    let value = Reflect.New(select()) as Parent;
+    const value = Reflect.New(select()) as Parent;
     Io.Println("escaped");
 }}
 "#

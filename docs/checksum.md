@@ -16,8 +16,8 @@
 import checksum;
 
 fn main() {
-    let state = checksum.new_crc32c();
-    let chunk = b"[123456789]";
+    const state = checksum.new_crc32c();
+    const chunk = b"[123456789]";
     if (!state.write_window(chunk, 1, 9)) { Panic("bad window"); }
     AssertEq(state.sum(), 3808858755);
     state.reset();

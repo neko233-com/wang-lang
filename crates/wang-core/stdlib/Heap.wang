@@ -68,20 +68,20 @@ pub class PriorityQueue {
     fn repair(start: int32, node: Node) {
         var pos = start;
         while (pos > 0) {
-            let parent = (pos - 1) / 2;
-            let up = self.nodes.Get(parent);
+            const parent = (pos - 1) / 2;
+            const up = self.nodes.Get(parent);
             if (!self.before(node, up)) { break; }
             self.place(pos, up);
             pos = parent;
         }
         if (pos == start) {
-            let size = self.len();
+            const size = self.len();
             while (pos < size / 2) {
                 var child = pos * 2 + 1;
                 if (child + 1 < size && self.before(self.nodes.Get(child + 1), self.nodes.Get(child))) {
                     child += 1;
                 }
-                let down = self.nodes.Get(child);
+                const down = self.nodes.Get(child);
                 if (!self.before(down, node)) { break; }
                 self.place(pos, down);
                 pos = child;
@@ -94,8 +94,8 @@ pub class PriorityQueue {
         if (self.has(key) || self.len() == 2147483647 || self.serial == 9223372036854775807) {
             return false;
         }
-        let index = self.len();
-        let node = new Node { key: key, priority: priority, order: self.serial, index: index };
+        const index = self.len();
+        const node = new Node { key: key, priority: priority, order: self.serial, index: index };
         self.serial += 1;
         self.by_key.Set(key, node);
         self.nodes.Push(node);
@@ -105,7 +105,7 @@ pub class PriorityQueue {
 
     pub fn change(key: string, priority: int64) -> bool {
         if (!self.has(key)) { return false; }
-        let node = self.by_key.Get(key);
+        const node = self.by_key.Get(key);
         if (node.priority != priority) {
             node.priority = priority;
             self.repair(node.index, node);
@@ -114,9 +114,9 @@ pub class PriorityQueue {
     }
 
     fn detach(node: Node) -> Item {
-        let index = node.index;
+        const index = node.index;
         self.by_key.Remove(node.key);
-        let tail = self.nodes.Pop();
+        const tail = self.nodes.Pop();
         if (index < self.len()) { self.repair(index, tail); }
         if (self.len() == 0) { self.serial = 0; }
         return snapshot(node);

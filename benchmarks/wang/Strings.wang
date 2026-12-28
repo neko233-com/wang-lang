@@ -3,12 +3,12 @@
 // Output line: strings n=<n> len=<len> ms=<ms>
 fn main() {
     var n: int64 = 100000;
-    let tag = "wang";
+    const tag = "wang";
     var out: string = "";
     for i in 0..1000 {
         out = out + "item-{tag}-{i}";
     }
-    let start = Time.NowMs();
+    const start = Time.NowMs();
     for i in 0..n {
         out = out + "item-{tag}-{i}";
     }

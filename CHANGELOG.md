@@ -6,6 +6,11 @@
 
 ## [Unreleased]
 
+### Breaking
+
+- `const` replaces `let` and `val` for immutable bindings (runtime initializers remain valid); `var` remains mutable. Module fields can be declared `public static const` / `public static var`. Annotations require PascalCase in each segment (`@Test`, `@Editor.Button`). Use `wang refactor migrate-syntax File.wang` for a read-only source migration preview; check reflection metadata strings separately.
+- 不可变绑定使用 `const`，移除旧 `let` / `val` 声明；全局字段可显式 `public static const` / `public static var`；注解每段采用 PascalCase。迁移预览不写文件。引擎、外部库、编辑器语法高亮需按新编译器版本同步迁移。
+
 ## [1.0.9] - 2026-12-28
 
 ### Packaging

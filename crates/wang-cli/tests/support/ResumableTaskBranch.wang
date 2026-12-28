@@ -16,40 +16,40 @@ fn check_arm(value: int) {
 fn must(value: bool) { if (!value) { Panic("invalid arm value"); } }
 
 async fn run(first: Task, left: Task, right: Task, owner: Arc<int>) {
-    let wait_outcome_0 = await first;
-    let initial = match (wait_outcome_0) {
+    const wait_outcome_0 = await first;
+    const initial = match (wait_outcome_0) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
     };
-    let held = owner.Clone();
-    let outer = held.Get();
+    const held = owner.Clone();
+    const outer = held.Get();
     if (choose(initial, outer)) {
-        let wait_outcome_1 = await left;
-        let selected = match (wait_outcome_1) {
+        const wait_outcome_1 = await left;
+        const selected = match (wait_outcome_1) {
             TaskOutcome.Ready() => true,
             TaskOutcome.Cancelled() => false,
             TaskOutcome.Failed() => false,
         };
-        let lexical = held.Clone();
+        const lexical = held.Clone();
         check_arm(lexical.Get());
         must(selected);
         must(lexical.Get() == outer);
         Io.Println("true arm");
     } else {
-        let wait_outcome_3 = await right;
-        let selected = match (wait_outcome_3) {
+        const wait_outcome_3 = await right;
+        const selected = match (wait_outcome_3) {
             TaskOutcome.Ready() => true,
             TaskOutcome.Cancelled() => false,
             TaskOutcome.Failed() => false,
         };
-        let lexical = held.Clone();
+        const lexical = held.Clone();
         must(selected);
         must(lexical.Get() == outer);
         Io.Println("false arm");
     }
-    let wait_outcome_2 = await first;
-    let joined = match (wait_outcome_2) {
+    const wait_outcome_2 = await first;
+    const joined = match (wait_outcome_2) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
@@ -60,19 +60,19 @@ async fn run(first: Task, left: Task, right: Task, owner: Arc<int>) {
 }
 
 fn drive(take_left: bool, value: int) {
-    let owner = Arc.New(value);
-    let baseline = owner.StrongCount();
-    let ready: Channel<int> = Channel.Create(3);
-    let ga: Channel<int> = Channel.Create(1);
-    let gl: Channel<int> = Channel.Create(1);
-    let gr: Channel<int> = Channel.Create(1);
-    let a = Task.Launch(gated, ready, ga);
-    let left = Task.Launch(gated, ready, gl);
-    let right = Task.Launch(gated, ready, gr);
+    const owner = Arc.New(value);
+    const baseline = owner.StrongCount();
+    const ready: Channel<int> = Channel.Create(3);
+    const ga: Channel<int> = Channel.Create(1);
+    const gl: Channel<int> = Channel.Create(1);
+    const gr: Channel<int> = Channel.Create(1);
+    const a = Task.Launch(gated, ready, ga);
+    const left = Task.Launch(gated, ready, gl);
+    const right = Task.Launch(gated, ready, gr);
     AssertEq(ready.Receive(), 1);
     AssertEq(ready.Receive(), 1);
     AssertEq(ready.Receive(), 1);
-    let continuation = run(a, left, right, owner);
+    const continuation = run(a, left, right, owner);
     if (take_left) {
         ga.Send(1);
         gl.Send(1);

@@ -11,16 +11,16 @@ fn release(gate: Channel<int>, fire: Channel<int>) {
 }
 
 async fn waiter(first: Task, second: Task, out: Channel<int>, shared: Arc<int>) {
-    let wait_outcome_0 = await first;
-    let a = match (wait_outcome_0) {
+    const wait_outcome_0 = await first;
+    const a = match (wait_outcome_0) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
     };
-    let held = shared.Clone();
+    const held = shared.Clone();
     out.TrySend(1);
-    let wait_outcome_1 = await second;
-    let b = match (wait_outcome_1) {
+    const wait_outcome_1 = await second;
+    const b = match (wait_outcome_1) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
@@ -31,25 +31,25 @@ async fn waiter(first: Task, second: Task, out: Channel<int>, shared: Arc<int>) 
 }
 
 fn main() {
-    let out: Channel<int> = Channel.Create(8);
-    let shared = Arc.New(37);
-    let base = shared.StrongCount();
-    let stable = Task.Launch(empty);
+    const out: Channel<int> = Channel.Create(8);
+    const shared = Arc.New(37);
+    const base = shared.StrongCount();
+    const stable = Task.Launch(empty);
     Assert(stable.Join());
     for i in 0..100 {
-        let ready: Channel<int> = Channel.Create(1);
-        let gate: Channel<int> = Channel.Create(1);
-        let fire: Channel<int> = Channel.Create(1);
-        let target = Task.Launch(gate_worker, ready, gate);
+        const ready: Channel<int> = Channel.Create(1);
+        const gate: Channel<int> = Channel.Create(1);
+        const fire: Channel<int> = Channel.Create(1);
+        const target = Task.Launch(gate_worker, ready, gate);
         AssertEq(ready.Receive(), 1);
-        let suspended = waiter(stable, target, out, shared);
+        const suspended = waiter(stable, target, out, shared);
         AssertEq(out.Receive(), 1);
-        let racer = Task.Launch(release, gate, fire);
+        const racer = Task.Launch(release, gate, fire);
         fire.Send(1);
-        let accepted = suspended.Cancel();
+        const accepted = suspended.Cancel();
         Assert(racer.Join());
         Assert(target.Join());
-        let joined = suspended.Join();
+        const joined = suspended.Join();
         Assert(!suspended.IsFailed());
         Assert(suspended.IsDone());
         Assert(joined == suspended.IsCompleted());
@@ -57,7 +57,7 @@ fn main() {
         if (!accepted) {
             Assert(joined);
         }
-        let count = out.Len();
+        const count = out.Len();
         Assert(count <= 1);
         if (joined) {
             AssertEq(count, 1);

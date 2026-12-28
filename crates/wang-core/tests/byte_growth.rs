@@ -56,19 +56,19 @@ fn growth_authority_is_private_to_each_checked_body_and_not_its_numeric_ids() {
 #[test]
 fn growth_rejects_exposure_even_when_the_other_binding_goes_out_of_scope() {
     for expose in [
-        "let raw = data.View();",
-        "let part = data.View().Sub(0, 1);",
-        "let alias = data;",
-        "let erased: any = data;",
+        "const raw = data.View();",
+        "const part = data.View().Sub(0, 1);",
+        "const alias = data;",
+        "const erased: any = data;",
         "observe(data);",
-        "let holder = new Holder { value: data };",
-        "if (flag) { let prior = data.View(); }",
-        "while (flag) { let prior = data; break; }",
+        "const holder = new Holder { value: data };",
+        "if (flag) { const prior = data.View(); }",
+        "while (flag) { const prior = data; break; }",
     ] {
         reject(&format!(
             "class Holder {{ value: byte[]; }} fn observe(b: byte[]) {{}} \
-             fn f(flag: bool) {{ let data = Bytes.New(2); {expose} \
-             let ok = Bytes.TryGrow(data, 4); }}"
+             fn f(flag: bool) {{ const data = Bytes.New(2); {expose} \
+             const ok = Bytes.TryGrow(data, 4); }}"
         ), "E_BYTES_GROW_OWNER", Some("data"));
     }
 }
@@ -76,12 +76,12 @@ fn growth_rejects_exposure_even_when_the_other_binding_goes_out_of_scope() {
 #[test]
 fn growth_requires_a_direct_immutable_new_not_an_arbitrary_byte_owner() {
     for source in [
-        r#"fn f() { let b = b"AB"; let ok = Bytes.TryGrow(b, 5); }"#,
-        "fn f(b: byte[]) { let ok = Bytes.TryGrow(b, 5); }",
-        "fn f() { var b = Bytes.New(2); let ok = Bytes.TryGrow(b, 5); }",
-        "fn f() { let b: any = Bytes.New(2); let ok = Bytes.TryGrow(b, 5); }",
-        "fn f() { let original = Bytes.New(2); let b = original; let ok = Bytes.TryGrow(b, 5); }",
-        "fn make() -> byte[] { return Bytes.New(2); } fn f() { let b = make(); let ok = Bytes.TryGrow(b, 5); }",
+        r#"fn f() { const b = b"AB"; const ok = Bytes.TryGrow(b, 5); }"#,
+        "fn f(b: byte[]) { const ok = Bytes.TryGrow(b, 5); }",
+        "fn f() { var b = Bytes.New(2); const ok = Bytes.TryGrow(b, 5); }",
+        "fn f() { const b: any = Bytes.New(2); const ok = Bytes.TryGrow(b, 5); }",
+        "fn f() { const original = Bytes.New(2); const b = original; const ok = Bytes.TryGrow(b, 5); }",
+        "fn make() -> byte[] { return Bytes.New(2); } fn f() { const b = make(); const ok = Bytes.TryGrow(b, 5); }",
     ] {
         reject(source, "E_BYTES_GROW_OWNER", Some("b"));
     }
@@ -90,17 +90,17 @@ fn growth_requires_a_direct_immutable_new_not_an_arbitrary_byte_owner() {
 #[test]
 fn growth_requires_a_synchronous_standalone_bool_binding_and_settled_int32_length() {
     for source in [
-        "async fn f() { let b = Bytes.New(2); let ok = Bytes.TryGrow(b, 5); }",
-        "fn f() { let b = Bytes.New(2); if (true) { let ok = Bytes.TryGrow(b, 5); } }",
-        "fn f() { let b = Bytes.New(2); var ok = Bytes.TryGrow(b, 5); }",
-        "fn f() { let b = Bytes.New(2); Assert(Bytes.TryGrow(b, 5)); }",
-        "fn f() -> bool { let b = Bytes.New(2); return Bytes.TryGrow(b, 5); }",
+        "async fn f() { const b = Bytes.New(2); const ok = Bytes.TryGrow(b, 5); }",
+        "fn f() { const b = Bytes.New(2); if (true) { const ok = Bytes.TryGrow(b, 5); } }",
+        "fn f() { const b = Bytes.New(2); var ok = Bytes.TryGrow(b, 5); }",
+        "fn f() { const b = Bytes.New(2); Assert(Bytes.TryGrow(b, 5)); }",
+        "fn f() -> bool { const b = Bytes.New(2); return Bytes.TryGrow(b, 5); }",
     ] {
         reject(source, "E_BYTES_GROW_SITE", None);
     }
     for source in [
-        "fn f(n: int64) { let b = Bytes.New(2); let ok = Bytes.TryGrow(b, n); }",
-        "fn f() { let b = Bytes.New(2); let ok = Bytes.TryGrow(b, b.Len() + 1); }",
+        "fn f(n: int64) { const b = Bytes.New(2); const ok = Bytes.TryGrow(b, n); }",
+        "fn f() { const b = Bytes.New(2); const ok = Bytes.TryGrow(b, b.Len() + 1); }",
     ] {
         reject(source, "E_BYTES_GROW_LENGTH", None);
     }
@@ -110,7 +110,7 @@ fn growth_requires_a_synchronous_standalone_bool_binding_and_settled_int32_lengt
 fn growth_uses_resolution_not_the_spelling_of_a_user_function() {
     let project = build_sources("main.wang", &[
         ("main.wang".into(), r#"import "other.wang" as Bytes;
-            fn main() { let ok = Bytes.TryGrow(1, 2); }"#.into()),
+            fn main() { const ok = Bytes.TryGrow(1, 2); }"#.into()),
         ("other.wang".into(), "pub fn TryGrow(a: int32, b: int32) -> bool { return a < b; }".into()),
     ]).unwrap();
     let worker = &project.functions[&project.main_key().unwrap()];

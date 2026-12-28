@@ -33,28 +33,28 @@ fn unwrap_or_zero(value: Option<rc<int64>>) -> Rc<int64> {
 fn check_live(weak: Weak<int64>, expected: int64) {
     AssertEq(weak.StrongCount(), 1);
     {
-        let value = retained(weak);
+        const value = retained(weak);
         AssertEq(weak.StrongCount(), 2);
         AssertEq(guarded(value, weak, 5, true), expected);
         AssertEq(guarded(value, weak, 5, false), expected);
         AssertEq(weak.StrongCount(), 2);
         AssertEq(guarded(weak.Upgrade(), weak, 5, false), expected);
         AssertEq(weak.StrongCount(), 2);
-        let second = relay(value, true);
-        let explicit_empty: Option<rc<int64>> = Option.None();
-        let empty = relay(value, false);
+        const second = relay(value, true);
+        const explicit_empty: Option<rc<int64>> = Option.None();
+        const empty = relay(value, false);
         AssertEq(guarded(empty, weak, 0, false), -2);
         AssertEq(guarded(explicit_empty, weak, 0, false), -2);
         AssertEq(weak.StrongCount(), 3);
-        let local = unwrap_or_zero(second);
+        const local = unwrap_or_zero(second);
         AssertEq(Reflect.TypeOf(local), "rc");
         AssertEq(local.Get(), expected);
-        let other = local.Clone();
-        let rebound = other.Downgrade();
+        const other = local.Clone();
+        const rebound = other.Downgrade();
         AssertEq(rebound.StrongCount(), 5);
     }
     AssertEq(weak.StrongCount(), 1);
-    let result = match (weak.Upgrade()) {
+    const result = match (weak.Upgrade()) {
         Option.Some(payload) if (count_at(weak, 3, false)) => payload.Get(),
         Option.Some(payload) if (count_at(weak, 3, true)) => payload.Get(),
         Option.Some(_) => -1,
@@ -65,22 +65,22 @@ fn check_live(weak: Weak<int64>, expected: int64) {
 }
 
 fn arc_weak() -> Weak<int64> {
-    let owner: Arc<int64> = Arc.New(-4000000000);
-    let weak = owner.Downgrade();
+    const owner: Arc<int64> = Arc.New(-4000000000);
+    const weak = owner.Downgrade();
     check_live(weak, -4000000000);
     return weak;
 }
 
 fn rc_weak() -> Weak<int64> {
-    let owner: Rc<int64> = Rc.New(4000000000);
-    let weak = owner.Downgrade();
+    const owner: Rc<int64> = Rc.New(4000000000);
+    const weak = owner.Downgrade();
     check_live(weak, 4000000000);
     return weak;
 }
 
 fn last_optional() -> Option<rc<int64>> {
-    let original: Arc<int64> = Arc.New(42);
-    let weak = original.Downgrade();
+    const original: Arc<int64> = Arc.New(42);
+    const weak = original.Downgrade();
     return retained(weak);
 }
 
@@ -98,14 +98,14 @@ fn check_dead(weak: Weak<int64>) {
 }
 
 fn main() {
-    let arc_dead = arc_weak();
-    let rc_dead = rc_weak();
+    const arc_dead = arc_weak();
+    const rc_dead = rc_weak();
     check_dead(arc_dead);
     check_dead(rc_dead);
-    let expired = weak_from_option(last_optional());
+    const expired = weak_from_option(last_optional());
     check_dead(expired);
-    let last = last_optional();
-    let last_weak = weak_from_option(last);
+    const last = last_optional();
+    const last_weak = weak_from_option(last);
     AssertEq(last_weak.StrongCount(), 1);
     AssertEq(guarded(last, last_weak, 4, true), 42);
     AssertEq(last_weak.StrongCount(), 1);

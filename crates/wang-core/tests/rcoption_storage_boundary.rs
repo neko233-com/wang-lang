@@ -96,10 +96,10 @@ fn option_class_in_local_and_plain_parameter_is_admitted() {
         "class A { n: int32; }
          fn relay(x: Option<Rc<A>>) -> Option<Rc<A>> { return x; }
          fn main() {
-             let owner = Rc.New(new A { n: 1 });
-             let w = owner.Downgrade();
-             let back = relay(w.Upgrade());
-             let _ = back;
+             const owner = Rc.New(new A { n: 1 });
+             const w = owner.Downgrade();
+             const back = relay(w.Upgrade());
+             const _ = back;
          }",
     );
 }
@@ -110,10 +110,10 @@ fn option_class_in_generic_signature_is_admitted() {
         "class A { n: int32; }
          fn generic_id<T>(x: Option<Rc<A>>) -> Option<Rc<A>> { return x; }
          fn main() {
-             let owner = Rc.New(new A { n: 1 });
-             let w = owner.Downgrade();
-             let back = generic_id(w.Upgrade());
-             let _ = back;
+             const owner = Rc.New(new A { n: 1 });
+             const w = owner.Downgrade();
+             const back = generic_id(w.Upgrade());
+             const _ = back;
          }",
     );
 }
@@ -125,10 +125,10 @@ fn option_class_in_annotated_signature_is_admitted() {
          @Test
          fn passthrough(x: Option<Rc<A>>) -> Option<Rc<A>> { return x; }
          fn main() {
-             let owner = Rc.New(new A { n: 1 });
-             let w = owner.Downgrade();
-             let back = passthrough(w.Upgrade());
-             let _ = back;
+             const owner = Rc.New(new A { n: 1 });
+             const w = owner.Downgrade();
+             const back = passthrough(w.Upgrade());
+             const _ = back;
          }",
     );
 }
@@ -187,10 +187,10 @@ fn weak_class_upgrade_round_trip_in_locals_and_params() {
     let source = "class A { n: int32; }
          fn relay(x: Option<Rc<A>>) -> Option<Rc<A>> { return x; }
          fn main() {
-             let owner = Rc.New(new A { n: 7 });
-             let w = owner.Downgrade();
-             let maybe = relay(w.Upgrade());
-             let back = match (maybe) {
+             const owner = Rc.New(new A { n: 7 });
+             const w = owner.Downgrade();
+             const maybe = relay(w.Upgrade());
+             const back = match (maybe) {
                  Option.Some(strong) => strong.Get().n,
                  Option.None() => -1,
              };

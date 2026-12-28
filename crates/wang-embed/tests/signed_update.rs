@@ -289,7 +289,7 @@ fn compatible_player_keeps_pinned_session_and_rejects_live_layout_change() {
         pub fn project_frame_api()->int64 {{ return 1; }}
         pub fn project_frame(s:Session)->int64 {{
             s.score+={step};
-            let count=s.cache.GetOr("steps",0)+1;
+            const count=s.cache.GetOr("steps",0)+1;
             s.cache.Set("steps",count);
             return s.score*100+count;
         }}

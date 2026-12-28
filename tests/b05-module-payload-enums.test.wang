@@ -11,7 +11,7 @@ fn read(state: one.Motion) -> int32 {
 }
 
 fn validate_imports() {
-    let moving: one.Motion = also.Motion.Moving(9);
+    const moving: one.Motion = also.Motion.Moving(9);
     AssertEq(read(moving), 9);
     AssertEq(read(also.Motion.Idle()), -1);
     AssertEq(read(one.Motion.Disabled()), -2);
@@ -25,7 +25,7 @@ fn quoted_named_enum_imports_share_identity() {
 
 fn main() {
     validate_imports();
-    let moving: one.Motion = also.Motion.Moving(9);
+    const moving: one.Motion = also.Motion.Moving(9);
     Io.Println(read(moving));
     Io.Println(physics.Score(-7));
     Io.Println(physics.Score(0));

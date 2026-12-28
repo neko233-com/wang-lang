@@ -8,16 +8,16 @@ fn env_missing_returns_empty() {
 
 @Test
 fn env_all_is_string_pairs_array() {
-    let pairs = os.env_all();
+    const pairs = os.env_all();
     AssertEq(Json.Type(pairs), "array");
     var i = 0;
     while (i < Json.Len(pairs)) {
-        let pair = Json.Get(pairs, "[" + ToString(i) + "]");
+        const pair = Json.Get(pairs, "[" + ToString(i) + "]");
         AssertEq(Json.Type(pair), "array");
         AssertEq(Json.Len(pair), 2);
         AssertEq(Json.Type(Json.Get(pair, "[0]")), "string");
         AssertEq(Json.Type(Json.Get(pair, "[1]")), "string");
-        let key = Json.AsString(Json.Get(pair, "[0]"));
+        const key = Json.AsString(Json.Get(pair, "[0]"));
         Assert(key.Len() > 0 && key.IndexOf("=") == -1);
         // env() uses the test host; env_all() enumerates the process instead.
         i += 1;
@@ -30,11 +30,11 @@ fn args_is_string_list() {
     // count must not be asserted; only that os.args() returns a List whose
     // elements are readable strings. Real argv passthrough is proven by the
     // native exe smoke in docs/os.md.
-    let args = os.args();
+    const args = os.args();
     Assert(args.Len() >= 0);
     var i: int64 = 0;
     while (i < args.Len()) {
-        let item: string = args.Get(i as int32);
+        const item: string = args.Get(i as int32);
         Assert(item.Len() >= 0);
         i += 1;
     }
@@ -48,25 +48,25 @@ fn cwd_is_nonempty() {
 @Test
 fn clocks_are_monotonic_and_positive() {
     Assert(os.now_ms() >= 0);
-    let a = os.monotonic_ms();
-    let b = os.monotonic_ms();
+    const a = os.monotonic_ms();
+    const b = os.monotonic_ms();
     Assert(b >= a);
 }
 
 @Test
 fn platform_is_known() {
-    let p = os.platform();
+    const p = os.platform();
     Assert(p == "windows" || p == "linux" || p == "macos");
 }
 
 @Test
 fn locale_uses_first_present_variable() {
-    let pairs = os.env_all();
-    let keys = ["LC_ALL", "LC_MESSAGES", "LANG"];
+    const pairs = os.env_all();
+    const keys = ["LC_ALL", "LC_MESSAGES", "LANG"];
     for k in 0..3 {
         var i = 0;
         while (i < Json.Len(pairs)) {
-            let pair = Json.Get(pairs, "[" + ToString(i) + "]");
+            const pair = Json.Get(pairs, "[" + ToString(i) + "]");
             if (Json.AsString(Json.Get(pair, "[0]")) == keys[k]) {
                 Assert(os.locale() == Json.AsString(Json.Get(pair, "[1]")));
                 return;
@@ -79,8 +79,8 @@ fn locale_uses_first_present_variable() {
 
 @Test
 fn set_cwd_roundtrips_inside_sandbox() {
-    let before = os.cwd();
-    let dir = fs.temp_dir("os-cwd");
+    const before = os.cwd();
+    const dir = fs.temp_dir("os-cwd");
     os.set_cwd(dir);
     AssertEq(os.cwd(), dir);
     os.set_cwd(before);
@@ -95,8 +95,8 @@ fn stdio_write_does_not_panic() {
 
 @Test
 fn args_are_fresh_snapshots() {
-    let args = os.args();
-    let n = args.Len();
+    const args = os.args();
+    const n = args.Len();
     args.Push("local-only");
     AssertEq(args.Len(), n + 1);
     AssertEq(os.args().Len(), n);
@@ -104,7 +104,7 @@ fn args_are_fresh_snapshots() {
 
 @Test
 fn cwd_matches_normalized_dot() {
-    let current = os.cwd();
+    const current = os.cwd();
     Assert(fs.is_absolute(current));
     AssertEq(fs.normalize("."), fs.normalize(current));
 }
@@ -114,7 +114,7 @@ fn monotonic_clock_never_rewinds_in_a_burst() {
     var previous = os.monotonic_ms();
     var i = 0;
     while (i < 128) {
-        let next = os.monotonic_ms();
+        const next = os.monotonic_ms();
         Assert(next >= previous);
         previous = next;
         i += 1;

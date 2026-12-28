@@ -6,10 +6,10 @@ fn ordinary_token_lives_only_in_vm_values_transfers_and_active_consumers() {
     let source = r#"
 fn make() -> CancellationToken { return Cancel.Token(); }
 fn main() {
-    let token = Cancellation.Token();
-    let alias: CancellationToken = token;
-    let erased: any = alias;
-    let restored = erased as CancellationToken;
+    const token = Cancellation.Token();
+    const alias: CancellationToken = token;
+    const erased: any = alias;
+    const restored = erased as CancellationToken;
     Assert(Reflect.IsType(restored, "CancellationToken"));
     Assert(!Cancel.IsCancelled(token));
     restored.Cancel();

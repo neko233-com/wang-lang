@@ -60,18 +60,18 @@ const EXPOSE: &str = "fn expose(b:byte[], pos:int32)->int32 { return pos; }";
 
 #[test]
 fn slice_bounds_are_checked_even_when_the_receiver_is_already_exposed() {
-    for prior in ["", "let raw = owner.View();"] {
+    for prior in ["", "const raw = owner.View();"] {
         let src = format!(
-            "{EXPOSE} fn f() {{ let owner = Bytes.New(3); let second = Bytes.New(3); {prior}
-                let saved = owner.Slice(expose(owner,0), expose(second,2));
-                let a = Bytes.TryGrow(owner,5); let b = Bytes.TryGrow(second,5); }}"
+            "{EXPOSE} fn f() {{ const owner = Bytes.New(3); const second = Bytes.New(3); {prior}
+                const saved = owner.Slice(expose(owner,0), expose(second,2));
+                const a = Bytes.TryGrow(owner,5); const b = Bytes.TryGrow(second,5); }}"
         );
         reject(&src, "E_BYTES_GROW_OWNER", &["owner", "second"]);
     }
     // The first bound can be harmless and the second still publish the owner.
     let src = format!(
-        "{EXPOSE} fn f() {{ let owner = Bytes.New(3);
-            let saved = owner.Slice(0, expose(owner,2)); let ok = Bytes.TryGrow(owner,5); }}"
+        "{EXPOSE} fn f() {{ const owner = Bytes.New(3);
+            const saved = owner.Slice(0, expose(owner,2)); const ok = Bytes.TryGrow(owner,5); }}"
     );
     reject(&src, "E_BYTES_GROW_OWNER", &["owner"]);
 }
@@ -79,25 +79,25 @@ fn slice_bounds_are_checked_even_when_the_receiver_is_already_exposed() {
 #[test]
 fn a_snapshot_never_restores_an_exposed_owner_at_joins_or_loop_backedges() {
     for statement in [
-        "let raw = owner.View().Sub(0,1);",
-        "let alias = owner;",
-        "let erased:any = owner;",
-        "if (flag) { let raw = owner.View(); }",
-        "while (flag) { let alias = owner; break; }",
-        "let result = Slice(owner,0,1);",
+        "const raw = owner.View().Sub(0,1);",
+        "const alias = owner;",
+        "const erased:any = owner;",
+        "if (flag) { const raw = owner.View(); }",
+        "while (flag) { const alias = owner; break; }",
+        "const result = Slice(owner,0,1);",
     ] {
         let src = format!(
             "fn Slice(b:byte[], lo:int32, hi:int32)->byte[] {{ return b.Slice(lo,hi); }}
-             fn f(flag:bool) {{ let owner = Bytes.New(3); {statement}
-                let saved = owner.Slice(0,1); let ok = Bytes.TryGrow(owner,5); }}"
+             fn f(flag:bool) {{ const owner = Bytes.New(3); {statement}
+                const saved = owner.Slice(0,1); const ok = Bytes.TryGrow(owner,5); }}"
         );
         reject(&src, "E_BYTES_GROW_OWNER", &["owner"]);
     }
     let src = "fn first(w:memview)->int32 { return w[0]; }
-        fn f(flag:bool) { let owner = Bytes.New(3); while (flag) {
-            let saved = owner.Slice(0,1);
+        fn f(flag:bool) { const owner = Bytes.New(3); while (flag) {
+            const saved = owner.Slice(0,1);
             Bytes.WithReadWindow(owner,0,1,first);
-            let alias = owner;
+            const alias = owner;
         } }";
     let errors = check(src).expect_err(src);
     let at = src.find("owner,0,1,first").unwrap();
@@ -108,7 +108,7 @@ fn a_snapshot_never_restores_an_exposed_owner_at_joins_or_loop_backedges() {
 #[test]
 fn snapshot_result_does_not_gain_read_window_or_growth_authority() {
     for (helper, use_copy, code) in [
-        ("", "let ok = Bytes.TryGrow(saved,5);", "E_BYTES_GROW_OWNER"),
+        ("", "const ok = Bytes.TryGrow(saved,5);", "E_BYTES_GROW_OWNER"),
         (
             "fn read(w:memview)->int32 { return w[0]; }",
             "Bytes.WithReadWindow(saved,0,1,read);",
@@ -116,8 +116,8 @@ fn snapshot_result_does_not_gain_read_window_or_growth_authority() {
         ),
     ] {
         let src = format!(
-            "{helper} fn f() {{ let owner = Bytes.New(3);
-                let saved = owner.Slice(0,1); {use_copy} }}"
+            "{helper} fn f() {{ const owner = Bytes.New(3);
+                const saved = owner.Slice(0,1); {use_copy} }}"
         );
         reject(&src, code, &["saved"]);
     }
@@ -152,35 +152,35 @@ fn slice_fixture_reaches_both_checked_windows_and_mutates_only_the_detached_copy
 fn detached_slice_write_window_requires_a_direct_unexposed_concrete_binding() {
     const EDIT: &str = "fn edit(var w:memview)->int32 { return w.Len(); }";
     for (init, after) in [
-        ("let saved = Slice(owner,0,1);", ""),
+        ("const saved = Slice(owner,0,1);", ""),
         ("var saved = owner; saved = owner.Slice(0,1);", ""),
         ("var saved = owner.Slice(0,1); saved = owner;", ""),
-        ("let saved = owner.Slice(0,1);", "let alias = saved;"),
-        ("let saved = owner.Slice(0,1);", "let boxed: any = saved;"),
-        ("let saved = owner.Slice(0,1);", "let alias = saved.View().Sub(0,1);"),
-        ("let saved = owner.Slice(0,1);", "if (flag) { let alias = saved; }"),
-        ("let saved = owner.Slice(0,1);", "while (flag) { let alias = saved; break; }"),
+        ("const saved = owner.Slice(0,1);", "const alias = saved;"),
+        ("const saved = owner.Slice(0,1);", "const boxed: any = saved;"),
+        ("const saved = owner.Slice(0,1);", "const alias = saved.View().Sub(0,1);"),
+        ("const saved = owner.Slice(0,1);", "if (flag) { const alias = saved; }"),
+        ("const saved = owner.Slice(0,1);", "while (flag) { const alias = saved; break; }"),
     ] {
         let source = format!(
             "{EDIT} fn Slice(b:byte[], lo:int32, hi:int32)->byte[] {{ return b.Slice(lo,hi); }}
-            fn f(flag:bool) {{ let owner=Bytes.New(3); {init} {after}
+            fn f(flag:bool) {{ const owner=Bytes.New(3); {init} {after}
                 Bytes.WithWriteWindow(saved,0,1,edit); }}"
         );
         reject(&source, "E_WRITE_WINDOW_OWNER", &["saved"]);
     }
     for init in [
-        "let saved = owner.View().Sub(0,1);",
-        "let saved: any = owner.Slice(0,1);",
+        "const saved = owner.View().Sub(0,1);",
+        "const saved: any = owner.Slice(0,1);",
     ] {
         let source = format!(
-            "{EDIT} fn f() {{ let owner=Bytes.New(3); {init}
+            "{EDIT} fn f() {{ const owner=Bytes.New(3); {init}
                 Bytes.WithWriteWindow(saved,0,1,edit); }}"
         );
         reject(&source, "E_WRITE_WINDOW", &["saved"]);
     }
     let source = format!(
         "{EDIT} fn expose(b:byte[])->int64 {{ return 1; }}
-         fn f() {{ let owner=Bytes.New(3); let saved=owner.Slice(0,1);
+         fn f() {{ const owner=Bytes.New(3); const saved=owner.Slice(0,1);
              Bytes.WithWriteWindow(saved,0,expose(saved),edit); }}"
     );
     let errors = check(&source).expect_err(&source);
@@ -188,8 +188,8 @@ fn detached_slice_write_window_requires_a_direct_unexposed_concrete_binding() {
     assert!(errors.iter().any(|d| d.code.as_deref() == Some("E_WRITE_WINDOW_OWNER")
         && d.span == Some(Span::new(at, at + "saved".len()))), "{errors:?}");
 
-    let source = "fn f(socket:int64) { let owner=Bytes.New(3); let saved=owner.Slice(0,1);
-        let count=Net.TcpSendWindow(socket,saved,0,1); }";
+    let source = "fn f(socket:int64) { const owner=Bytes.New(3); const saved=owner.Slice(0,1);
+        const count=Net.TcpSendWindow(socket,saved,0,1); }";
     reject(source, "E_TCP_SEND_WINDOW_OWNER", &["saved"]);
 }
 
@@ -198,8 +198,8 @@ fn invalid_slice_still_fails_before_the_scoped_writer() {
     let project = check(r#"
         fn edit(var w:memview)->int32 { return w.Get(0); }
         fn main() {
-            let owner = b"A";
-            let saved = owner.Slice(0,2);
+            const owner = b"A";
+            const saved = owner.Slice(0,2);
             Io.Println(Bytes.WithWriteWindow(saved,0,1,edit));
         }
     "#).unwrap();

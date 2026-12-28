@@ -198,7 +198,7 @@ fn while_result_try_ownership_matches_vm_abi2_and_native() {
         source.replacen(from, to, 1)
     }
     let source = once(original, "    for i in lo..end {\n",
-        "    let step: int64 = 1;\n    var i: int64 = lo;\n    while (i < end) {\n");
+        "    const step: int64 = 1;\n    var i: int64 = lo;\n    while (i < end) {\n");
     let source = once(&source,
         "        AssertEq(accepted, running.Get() + batch.Get());\n",
         "        AssertEq(accepted, running.Get() + batch.Get());\n        i = i + step;\n");

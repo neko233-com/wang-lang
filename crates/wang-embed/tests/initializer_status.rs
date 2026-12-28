@@ -14,7 +14,7 @@ fn main() {}
 
 const CANDIDATE: &str = r#"
 extern fn config_value() -> int32;
-let startup: int32 = config_value();
+const startup: int32 = config_value();
 var suffix: int32 = 0;
 
 fn validate(value: int32) -> Result<int32, int32> {
@@ -23,18 +23,18 @@ fn validate(value: int32) -> Result<int32, int32> {
 }
 
 fn consume(owner: Rc<int32>) -> Result<int32, int32> {
-    let held = owner.Clone();
-    let value = Result.Try(validate(held.Get()));
+    const held = owner.Clone();
+    const value = Result.Try(validate(held.Get()));
     suffix += 1;
     return Result.Ok(value);
 }
 
 fn read_config() -> int32 {
-    let owner: Rc<int32> = Rc.New(startup);
-    let watch = owner.Downgrade();
-    let before = watch.StrongCount();
-    let result = consume(owner);
-    let absent: Result<int32, int32> = Result.Error(0);
+    const owner: Rc<int32> = Rc.New(startup);
+    const watch = owner.Downgrade();
+    const before = watch.StrongCount();
+    const result = consume(owner);
+    const absent: Result<int32, int32> = Result.Error(0);
     if (watch.StrongCount() != before) { return -1; }
     if (suffix != 0) { return -2; }
     if (result == absent) { return 17; }

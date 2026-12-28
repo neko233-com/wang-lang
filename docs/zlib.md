@@ -22,8 +22,8 @@
 import zlib;
 
 fn main() {
-    let wire = Crypto.HexDecodeBytes("7801010500faff004100ff4203490183");
-    let out = zlib.decode_window(wire, 0, wire.Len(), wire.Len(), 5, 100000);
+    const wire = Crypto.HexDecodeBytes("7801010500faff004100ff4203490183");
+    const out = zlib.decode_window(wire, 0, wire.Len(), wire.Len(), 5, 100000);
     Assert(out.ok);
     AssertEq(Crypto.HexEncode(out.data), "004100ff42");
     Io.Println("zlib ok");

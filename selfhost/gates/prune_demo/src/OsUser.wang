@@ -2,6 +2,6 @@
 import os;
 
 fn main() {
-    let a = os.args();
+    const a = os.args();
     Io.Println(a.Len());
 }

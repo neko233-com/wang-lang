@@ -2,22 +2,22 @@ import "Codec.wang" as codec;
 import fs;
 
 fn publish_locked(max_input: int32) -> string {
-    let input = fs.read_byte_buf_limited("source.lvl", max_input as int64);
+    const input = fs.read_byte_buf_limited("source.lvl", max_input as int64);
     if (!input.ok) { return input.kind; }
 
-    let old = codec.decode(input.data, 0, input.data.Len(), 3, max_input);
+    const old = codec.decode(input.data, 0, input.data.Len(), 3, max_input);
     if (!old.ok) { return old.code; }
-    let tiles = old.tiles;
+    const tiles = old.tiles;
     var slot: int32 = 0;
     while (slot < tiles.rows && tiles.get(0, slot) != 12) { slot += 1; }
     if (slot == tiles.rows) { return "missing_tile_12"; }
     tiles.set(2, slot, 3);
-    let saved = codec.encode_v2(tiles, 3, 56);
+    const saved = codec.encode_v2(tiles, 3, 56);
     if (!saved.ok) { return saved.code; }
 
     // The one publication point; return its actual result and release the lease
     // in the caller even on an ordinary write/envelope error.
-    let commit = Sys.FsWriteByteBufAtomic("current.lvl", saved.data);
+    const commit = Sys.FsWriteByteBufAtomic("current.lvl", saved.data);
     if (!Json.AsBool(Json.Get(commit, "ok"))) {
         return Json.AsString(Json.Get(commit, "kind"));
     }
@@ -25,31 +25,31 @@ fn publish_locked(max_input: int32) -> string {
 }
 
 fn publish(max_input: int32) -> string {
-    let lock = Sys.FsLockExclusive("current.lock");
+    const lock = Sys.FsLockExclusive("current.lock");
     if (!Json.AsBool(Json.Get(lock, "ok"))) {
         return Json.AsString(Json.Get(lock, "kind"));
     }
-    let token = Json.AsI64(Json.Get(lock, "value"));
-    let result = publish_locked(max_input);
+    const token = Json.AsI64(Json.Get(lock, "value"));
+    const result = publish_locked(max_input);
     fs.unlock(token);
     return result;
 }
 
 fn main() -> int32 {
-    let args = Os.Args();
+    const args = Os.Args();
     if (args.Len() == 0) {
-        let result = publish(44);
+        const result = publish(44);
         Io.Println(result);
         if (result == "published") { return 0; }
         return 1;
     }
     if (args.Len() == 1 && args.Get(0) == "--probe-budget") {
-        let result = publish(43);
+        const result = publish(43);
         if (result == "LimitExceeded") {
             // The publication lock is already released. Read alone must
             // not allow bounded access after traverse has been revoked.
             fs.revoke("traverse");
-            let denied = fs.read_byte_buf_limited("source.lvl", 44);
+            const denied = fs.read_byte_buf_limited("source.lvl", 44);
             fs.grant("traverse");
             if (denied.ok || denied.kind != "PermissionDenied" || denied.data.Len() != 0) {
                 Io.Println("traverse_probe_failed");

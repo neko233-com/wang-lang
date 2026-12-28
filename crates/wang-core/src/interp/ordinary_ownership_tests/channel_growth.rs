@@ -14,7 +14,7 @@ use crate::{Diagnostic, Span, Value, Vm};
 const WAIT: Duration = Duration::from_secs(3);
 const SOURCE: &str = r#"
 fn new_channel() -> Channel<int64> {
-    let ch: Channel<int64> = Channel.Create(1);
+    const ch: Channel<int64> = Channel.Create(1);
     return ch;
 }
 fn worker(data: Channel<int64>, after: Channel<int64>, capture: Arc<int64>) {

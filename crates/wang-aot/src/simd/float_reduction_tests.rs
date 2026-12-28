@@ -42,13 +42,13 @@ fn reduce_add(v: float32x4) -> float32 {
         + Simd.LaneFloat32(v, 2) + Simd.LaneFloat32(v, 3);
 }
 fn reduce_mul(a: float32x4, b: float32x4) -> float32 {
-    let product = Simd.MulFloat32(a, b);
+    const product = Simd.MulFloat32(a, b);
     return Simd.LaneFloat32(product, 0) + Simd.LaneFloat32(product, 1)
         + Simd.LaneFloat32(product, 2) + Simd.LaneFloat32(product, 3);
 }
 fn main() {
-    let a = Simd.Float32x4(1.0, 2.0, 3.0, 4.0);
-    let b = Simd.Float32x4(5.0, 6.0, 7.0, 8.0);
+    const a = Simd.Float32x4(1.0, 2.0, 3.0, 4.0);
+    const b = Simd.Float32x4(5.0, 6.0, 7.0, 8.0);
     Io.Println(reduce_add(a));
     Io.Println(reduce_mul(a, b));
 }

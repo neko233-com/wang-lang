@@ -78,9 +78,9 @@ fn checked_integer_to_bool_keeps_boolean_payload_under_erasure() {
 fn boxed_signed(n: int32) -> any { return n as bool; }
 fn boxed_unsigned(n: uint64) -> any { return n as bool; }
 fn main() {
-    let wrapped_zero: any = (256 as int8) as bool;
-    let wrapped_nonzero: any = ((-129) as int8) as bool;
-    let maximum: uint64 = 18446744073709551615;
+    const wrapped_zero: any = (256 as int8) as bool;
+    const wrapped_nonzero: any = ((-129) as int8) as bool;
+    const maximum: uint64 = 18446744073709551615;
     Assert(!(wrapped_zero as bool));
     Assert(wrapped_nonzero as bool);
     Assert(!(boxed_signed(0) as bool));
@@ -120,7 +120,7 @@ fn main() {
 fn integer_to_bool_is_not_an_implicit_conversion() {
     for source in [
         "fn f(n: int32) -> bool { return n; }",
-        "fn f(n: uint64) -> bool { let p: bool = n; return p; }",
+        "fn f(n: uint64) -> bool { const p: bool = n; return p; }",
         "fn f(x: float32) -> bool { return x as bool; }",
     ] {
         let issues = build_sources("main.wang", &[("main.wang".into(), source.into())]).unwrap_err();

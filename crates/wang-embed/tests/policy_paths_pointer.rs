@@ -119,35 +119,35 @@ fn fs_rejects_unlisted_and_escaping_paths() {
     let engine = Engine::open(&config(Some(&root), &[data], 1));
 
     // Unlisted file at the root.
-    let status = engine.eval("fn main() { let _ = Fs.ReadToString(\"secret.txt\"); }");
+    let status = engine.eval("fn main() { const _ = Fs.ReadToString(\"secret.txt\"); }");
     assert_eq!(status, WangStatus::Runtime.as_i32());
     let diags: Vec<_> = engine.1.diagnostics.borrow().clone();
     assert!(diags.iter().any(|(_, m)| m.contains("not admitted by the embed host filesystem policy")),
             "{diags:?}");
 
     // Lexical escape through `..` under the admitted directory.
-    let status = engine.eval("fn main() { let _ = Fs.ReadToString(\"data/../secret.txt\"); }");
+    let status = engine.eval("fn main() { const _ = Fs.ReadToString(\"data/../secret.txt\"); }");
     assert_eq!(status, WangStatus::Runtime.as_i32());
     let diags: Vec<_> = engine.1.diagnostics.borrow().clone();
     assert!(diags.iter().any(|(_, m)| m.contains("not admitted by the embed host filesystem policy")),
             "{diags:?}");
 
     // Absolute path is refused as a sandbox-relative virtual path.
-    let status = engine.eval("fn main() { let _ = Fs.ReadToString(\"/etc/hostname\"); }");
+    let status = engine.eval("fn main() { const _ = Fs.ReadToString(\"/etc/hostname\"); }");
     assert_eq!(status, WangStatus::Runtime.as_i32());
 }
 
 #[test]
 fn native_pointer_open_when_policy_allows() {
     let engine = Engine::open(&config(None, &[], 1));
-    let status = engine.eval("fn main() { let _ = Ptr.Null(); }");
+    let status = engine.eval("fn main() { const _ = Ptr.Null(); }");
     assert_eq!(status, WangStatus::Ok.as_i32(), "{:?}", engine.1.diagnostics.borrow());
 }
 
 #[test]
 fn native_pointer_refused_when_policy_disabled() {
     let engine = Engine::open(&config(None, &[], 0));
-    let status = engine.eval("fn main() { let _ = Ptr.Null(); }");
+    let status = engine.eval("fn main() { const _ = Ptr.Null(); }");
     // Admitted at check/load time, before the builtin dispatch can run.
     assert_eq!(status, WangStatus::Compile.as_i32());
     let diags: Vec<_> = engine.1.diagnostics.borrow().clone();

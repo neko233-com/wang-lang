@@ -79,11 +79,11 @@ fn keyword_misuse_is_rejected_identically_before_execution_or_native_codegen() {
     let dir = &scratch.0;
     for (source, reason) in [
         (
-            "fn main() { let async = 1; }",
+            "fn main() { const async = 1; }",
             "expected variable name, found `async`",
         ),
         (
-            "fn main() { let await = 1; }",
+            "fn main() { const await = 1; }",
             "expected variable name, found `await`",
         ),
         (
@@ -91,15 +91,15 @@ fn keyword_misuse_is_rejected_identically_before_execution_or_native_codegen() {
             "expected `;` after expression; found identifier `worker`",
         ),
         (
-            "fn value() -> int32 { return 1; } fn main() { let n = await value(); }",
+            "fn value() -> int32 { return 1; } fn main() { const n = await value(); }",
             "`await` is only allowed inside an `async fn`",
         ),
         (
-            "fn main() { let n: i32 = 1; }",
+            "fn main() { const n: i32 = 1; }",
             "unknown type `i32`; use the full name `int32`",
         ),
         (
-            "fn main() { let n: f64 = 1.0; }",
+            "fn main() { const n: f64 = 1.0; }",
             "unknown type `f64`; use the full name `float64`",
         ),
     ] {

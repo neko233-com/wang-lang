@@ -95,7 +95,7 @@ fn main() {}
 fn rejected_writes_cannot_widen_the_checked_packed_place() {
     let prefix = "struct Point { x: int32; } struct Other { x: int32; }";
     let mutable = "var rows: [Point; 1] = [new Point { x: 1 }];";
-    let frozen = "let rows: [Point; 1] = [new Point { x: 1 }];";
+    let frozen = "const rows: [Point; 1] = [new Point { x: 1 }];";
     let target = "rows[0]";
     for (decl, statement, needle, code) in [
         (
@@ -121,13 +121,13 @@ fn rejected_writes_cannot_widen_the_checked_packed_place() {
         (mutable, "Io.Println(rows);", "rows);", "E_PACKED_LOCAL_USE"),
         (
             mutable,
-            "let leak: any = rows;",
+            "const leak: any = rows;",
             "rows;",
             "E_PACKED_LOCAL_USE",
         ),
         (
             mutable,
-            "let index: uint64 = 0; rows[index] = new Point { x: 2 };",
+            "const index: uint64 = 0; rows[index] = new Point { x: 2 };",
             "rows[index]",
             "E_PACKED_LOCAL_INDEX",
         ),
@@ -150,7 +150,7 @@ fn rejected_writes_cannot_widen_the_checked_packed_place() {
         format!("@NoPanic fn worker() {{ {mutable} }} fn main() {{}}"),
         format!("fn worker() {{ if (true) {{ {mutable} }} }} fn main() {{}}"),
         format!("fn main() {{ var rows: [Point; 9] = []; }}"),
-        format!("fn worker() {{ {mutable} rows[0] = new Point {{ x: 2 }}; }} fn main() {{ let t = Task.LaunchFallible(worker); }}"),
+        format!("fn worker() {{ {mutable} rows[0] = new Point {{ x: 2 }}; }} fn main() {{ const t = Task.LaunchFallible(worker); }}"),
     ] {
         let errors = check(&format!("{prefix} {stmt}")).unwrap_err();
         assert!(errors.iter().any(|d| d.code.as_deref().is_some_and(|code| {

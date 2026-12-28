@@ -9,9 +9,9 @@ fn ledger(sep: string) -> string {
 }
 
 fn main() {
-    let statuses: List<string> = List.New();
-    let spaces = report.summarize(yamlconfig.parse(ledger(" ")), statuses);
-    let tabs = report.summarize(yamlconfig.parse(ledger("\t")), statuses);
+    const statuses: List<string> = List.New();
+    const spaces = report.summarize(yamlconfig.parse(ledger(" ")), statuses);
+    const tabs = report.summarize(yamlconfig.parse(ledger("\t")), statuses);
     Assert(spaces.ok && tabs.ok);
     AssertEq(Json.Stringify(tabs.data), Json.Stringify(spaces.data));
     Io.Println(Json.AsString(Json.Get(tabs.data, "paid")));
@@ -19,10 +19,10 @@ fn main() {
     Io.Println(Json.AsString(Json.Get(tabs.data, "net")));
     Io.Println(Json.AsString(Json.Get(tabs.data, "orders[0].id")));
 
-    let source = "matrix:\r\n  -\t-\t'Keep #茶'\r\n    -\t+42\r\n  -\t";
-    let short_document = yamlconfig.parse_number_text(source, 40, 0);
-    let short_line = yamlconfig.parse_number_text(source, 41, 14);
-    let exact = yamlconfig.parse_number_text(source, 41, 15);
+    const source = "matrix:\r\n  -\t-\t'Keep #茶'\r\n    -\t+42\r\n  -\t";
+    const short_document = yamlconfig.parse_number_text(source, 40, 0);
+    const short_line = yamlconfig.parse_number_text(source, 41, 14);
+    const exact = yamlconfig.parse_number_text(source, 41, 15);
     Assert(exact.ok);
     Assert(!short_document.ok && !short_line.ok);
     AssertEq(Json.Type(short_document.value), "null");

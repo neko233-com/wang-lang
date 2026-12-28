@@ -29,47 +29,47 @@ pub class DateTime {
     }
 
     pub fn year() -> int64 {
-        let p: [int64] = local_parts(self.epoch_ms, self.offset_minutes);
+        const p: [int64] = local_parts(self.epoch_ms, self.offset_minutes);
         return p[0];
     }
 
     pub fn month() -> int64 {
-        let p: [int64] = local_parts(self.epoch_ms, self.offset_minutes);
+        const p: [int64] = local_parts(self.epoch_ms, self.offset_minutes);
         return p[1];
     }
 
     pub fn day() -> int64 {
-        let p: [int64] = local_parts(self.epoch_ms, self.offset_minutes);
+        const p: [int64] = local_parts(self.epoch_ms, self.offset_minutes);
         return p[2];
     }
 
     pub fn hour() -> int64 {
-        let p: [int64] = local_parts(self.epoch_ms, self.offset_minutes);
+        const p: [int64] = local_parts(self.epoch_ms, self.offset_minutes);
         return p[3];
     }
 
     pub fn minute() -> int64 {
-        let p: [int64] = local_parts(self.epoch_ms, self.offset_minutes);
+        const p: [int64] = local_parts(self.epoch_ms, self.offset_minutes);
         return p[4];
     }
 
     pub fn second() -> int64 {
-        let p: [int64] = local_parts(self.epoch_ms, self.offset_minutes);
+        const p: [int64] = local_parts(self.epoch_ms, self.offset_minutes);
         return p[5];
     }
 
     pub fn millisecond() -> int64 {
-        let p: [int64] = local_parts(self.epoch_ms, self.offset_minutes);
+        const p: [int64] = local_parts(self.epoch_ms, self.offset_minutes);
         return p[6];
     }
 
     pub fn day_of_week() -> int64 {
-        let p: [int64] = local_parts(self.epoch_ms, self.offset_minutes);
+        const p: [int64] = local_parts(self.epoch_ms, self.offset_minutes);
         return iso_day_of_week(p[0], p[1], p[2]);
     }
 
     pub fn day_of_year() -> int64 {
-        let p: [int64] = local_parts(self.epoch_ms, self.offset_minutes);
+        const p: [int64] = local_parts(self.epoch_ms, self.offset_minutes);
         return days_from_civil(p[0], p[1], p[2]) - days_from_civil(p[0], 1, 1) + 1;
     }
 
@@ -99,13 +99,13 @@ pub class DateTime {
 
     // Replace only the local calendar date, keeping the full clock and offset.
     pub fn with_date(year: int64, month: int64, day: int64) -> DateTime {
-        let p: [int64] = local_parts(self.epoch_ms, self.offset_minutes);
-        let epoch_ms = epoch_of_at(year, month, day, p[3], p[4], p[5], self.offset_minutes) + p[6];
+        const p: [int64] = local_parts(self.epoch_ms, self.offset_minutes);
+        const epoch_ms = epoch_of_at(year, month, day, p[3], p[4], p[5], self.offset_minutes) + p[6];
         return new DateTime { epoch_ms: epoch_ms, offset_minutes: self.offset_minutes };
     }
 
     pub fn with_time(hour: int64, minute: int64, second: int64) -> DateTime {
-        let p: [int64] = local_parts(self.epoch_ms, self.offset_minutes);
+        const p: [int64] = local_parts(self.epoch_ms, self.offset_minutes);
         return of_at(p[0], p[1], p[2], hour, minute, second, self.offset_minutes);
     }
 
@@ -203,13 +203,13 @@ pub fn of(year: int64, month: int64, day: int64, hour: int64, minute: int64, sec
 }
 
 fn epoch_of_at(year: int64, month: int64, day: int64, hour: int64, minute: int64, second: int64, offset_minutes: int32) -> int64 {
-    let days: int64 = days_from_civil(year, month, day);
-    let local_ms: int64 = days * 86400000 + hour * 3600000 + minute * 60000 + second * 1000;
+    const days: int64 = days_from_civil(year, month, day);
+    const local_ms: int64 = days * 86400000 + hour * 3600000 + minute * 60000 + second * 1000;
     return local_ms - (offset_minutes as int64) * 60000;
 }
 
 pub fn of_at(year: int64, month: int64, day: int64, hour: int64, minute: int64, second: int64, offset_minutes: int32) -> DateTime {
-    let epoch_ms = epoch_of_at(year, month, day, hour, minute, second, offset_minutes);
+    const epoch_ms = epoch_of_at(year, month, day, hour, minute, second, offset_minutes);
     return new DateTime { epoch_ms: epoch_ms, offset_minutes: offset_minutes };
 }
 
@@ -255,11 +255,11 @@ pub fn parse(text: string, pattern: string) -> DateTime {
 // A quoted or unquoted edge space is data. Quotes delimit text but never
 // contribute a scalar to the rendered pattern.
 fn pattern_input(text: string, pattern: string) -> string {
-    let trimmed = text.Trim();
+    const trimmed = text.Trim();
     if (trimmed.Len() == text.Len()) {
         return text;
     }
-    let edges = pattern.Replace("'", "");
+    const edges = pattern.Replace("'", "");
     if (edges.Trim() != edges) {
         return text;
     }
@@ -267,7 +267,7 @@ fn pattern_input(text: string, pattern: string) -> string {
 }
 
 pub fn parse_at(text: string, pattern: string, default_offset: int32) -> DateTime {
-    let clean: string = pattern_input(text, pattern);
+    const clean: string = pattern_input(text, pattern);
     var year: int64 = 1970;
     var month: int64 = 1;
     var day: int64 = 1;
@@ -279,8 +279,8 @@ pub fn parse_at(text: string, pattern: string, default_offset: int32) -> DateTim
     var offset: int32 = default_offset;
     var pi: int64 = 0;
     var ti: int64 = 0;
-    let pn: int64 = pattern.Len();
-    let tn: int64 = clean.Len();
+    const pn: int64 = pattern.Len();
+    const tn: int64 = clean.Len();
 
     while (pi < pn) {
         if (starts_at(pattern, pi, "yyyy")) {
@@ -292,9 +292,9 @@ pub fn parse_at(text: string, pattern: string, default_offset: int32) -> DateTim
             pi += 2;
             ti += 2;
         } else if (starts_at(pattern, pi, "MMM")) {
-            let long_month = starts_at(pattern, pi, "MMMM");
-            let months = month_names(long_month);
-            let month_index = matched_name(clean, ti, months);
+            const long_month = starts_at(pattern, pi, "MMMM");
+            const months = month_names(long_month);
+            const month_index = matched_name(clean, ti, months);
             month = month_index + 1;
             ti += months[month_index].Len();
             pi += 3;
@@ -334,7 +334,7 @@ pub fn parse_at(text: string, pattern: string, default_offset: int32) -> DateTim
             pi += 2;
             ti += 2;
         } else if (starts_at(pattern, pi, "a")) {
-            let marker: string = slice_or_empty(clean, ti, 2).ToUpper();
+            const marker: string = slice_or_empty(clean, ti, 2).ToUpper();
             if (marker == "AM") {
                 ampm = 1;
                 ti += 2;
@@ -358,17 +358,17 @@ pub fn parse_at(text: string, pattern: string, default_offset: int32) -> DateTim
             pi += 1;
         } else if (starts_at(pattern, pi, "EEE")) {
             // A weekday is a label, not another source of calendar fields.
-            let long_day = starts_at(pattern, pi, "EEEE");
-            let weekdays = day_names(long_day);
-            let day_index = matched_name(clean, ti, weekdays);
+            const long_day = starts_at(pattern, pi, "EEEE");
+            const weekdays = day_names(long_day);
+            const day_index = matched_name(clean, ti, weekdays);
             ti += weekdays[day_index].Len();
             pi += 3;
             if (long_day) {
                 pi += 1;
             }
         } else if (starts_at(pattern, pi, "E")) {
-            let digit = slice_or_empty(clean, ti, 1);
-            let valid_days = "1234567";
+            const digit = slice_or_empty(clean, ti, 1);
+            const valid_days = "1234567";
             if (digit == "" || !valid_days.Contains(digit)) {
                 Panic("invalid datetime weekday");
             }
@@ -406,15 +406,15 @@ pub fn parse_at(text: string, pattern: string, default_offset: int32) -> DateTim
             pi += 1;
             ti += 1;
         } else if (starts_at(pattern, pi, "'")) {
-            let literal: [string] = quoted_literal(pattern, pi);
-            let closing = ParseI64(literal[1]);
+            const literal: [string] = quoted_literal(pattern, pi);
+            const closing = ParseI64(literal[1]);
             if (closing >= pn || !starts_at(clean, ti, literal[0])) {
                 Panic("invalid datetime literal");
             }
             pi = closing + 1;
             ti += literal[0].Len();
         } else {
-            let literal: string = slice_or_empty(pattern, pi, 1);
+            const literal: string = slice_or_empty(pattern, pi, 1);
             if (!starts_at(clean, ti, literal)) {
                 Panic("invalid datetime literal");
             }
@@ -440,7 +440,7 @@ fn iso_digits(data: bytes, start: int32, width: int32) -> int64 {
     var i = start;
     var value: int64 = 0;
     while (i < start + width) {
-        let c = data[i] as int64;
+        const c = data[i] as int64;
         if (c < 48 || c > 57) { return -1; }
         value = value * 10 + c - 48;
         i += 1;
@@ -449,45 +449,45 @@ fn iso_digits(data: bytes, start: int32, width: int32) -> int64 {
 }
 
 fn iso_offset(data: bytes, start: int32) -> int32 {
-    let width = data.Len() - start;
+    const width = data.Len() - start;
     if (width == 0) { return 0; }
-    let sign = data[start] as int32;
+    const sign = data[start] as int32;
     if (width == 1 && sign == 90) { return 0; } // Z
     if (sign != 43 && sign != 45) { Panic("invalid ISO suffix"); }
     // The sign is included in the width: +HH, +HHMM, +HH:MM.
     if (width != 3 && width != 5 && width != 6) { Panic("invalid ISO offset"); }
     if (width == 6 && (data[start + 3] as int32) != 58) { Panic("invalid ISO offset"); }
-    let hours = iso_digits(data, start + 1, 2);
+    const hours = iso_digits(data, start + 1, 2);
     var minutes: int64 = 0;
     if (width > 3) { minutes = iso_digits(data, data.Len() - 2, 2); }
     if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) {
         Panic("invalid ISO offset");
     }
-    let total = (hours * 60 + minutes) as int32;
+    const total = (hours * 60 + minutes) as int32;
     if (sign == 45) { return -total; }
     return total;
 }
 
 pub fn parse_iso(text: string) -> DateTime {
-    let s = text.Trim();
-    let data = s.AsBytes();
-    let size = data.Len();
+    const s = text.Trim();
+    const data = s.AsBytes();
+    const size = data.Len();
     if (size != 10 && size < 19) { Panic("invalid ISO date: " + s); }
 
-    let year = iso_digits(data, 0, 4);
-    let month = iso_digits(data, 5, 2);
-    let day = iso_digits(data, 8, 2);
+    const year = iso_digits(data, 0, 4);
+    const month = iso_digits(data, 5, 2);
+    const day = iso_digits(data, 8, 2);
     if ((data[4] as int32) != 45 || (data[7] as int32) != 45 || year < 0 ||
     month < 1 || month > 12 || day < 1 || day > days_in_month(year, month)) {
         Panic("invalid ISO date");
     }
     if (size == 10) { return of(year, month, day, 0, 0, 0); }
 
-    let sep = data[10] as int32;
+    const sep = data[10] as int32;
     if (sep != 84 && sep != 32) { Panic("invalid ISO date separator: " + s); }
-    let hour = iso_digits(data, 11, 2);
-    let minute = iso_digits(data, 14, 2);
-    let second = iso_digits(data, 17, 2);
+    const hour = iso_digits(data, 11, 2);
+    const minute = iso_digits(data, 14, 2);
+    const second = iso_digits(data, 17, 2);
     if ((data[13] as int32) != 58 || (data[16] as int32) != 58 || hour < 0 ||
     hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59) {
         Panic("invalid ISO time");
@@ -497,10 +497,10 @@ pub fn parse_iso(text: string) -> DateTime {
     var i: int32 = 19;
     if (i < size && (data[i] as int32) == 46) {
         i += 1;
-        let first = i;
+        const first = i;
         var weight: int64 = 100;
         while (i < size) {
-            let c = data[i] as int64;
+            const c = data[i] as int64;
             if (c < 48 || c > 57) { break; }
             // Truncate after milliseconds, but validate the remaining input.
             if (weight > 0) {
@@ -511,7 +511,7 @@ pub fn parse_iso(text: string) -> DateTime {
         }
         if (i == first) { Panic("invalid ISO fraction"); }
     }
-    let offset = iso_offset(data, i);
+    const offset = iso_offset(data, i);
     return of_at(year, month, day, hour, minute, second, offset).plus_millis(milli);
 }
 
@@ -520,26 +520,26 @@ pub fn days_from_civil(year: int64, month: int64, day: int64) -> int64 {
     if (month <= 2) {
         y = year - 1;
     }
-    let era: int64 = floor_div(y, 400);
-    let yoe: int64 = y - era * 400;
+    const era: int64 = floor_div(y, 400);
+    const yoe: int64 = y - era * 400;
     var mp: int64 = month + 9;
     if (month > 2) {
         mp = month - 3;
     }
-    let doy: int64 = (153 * mp + 2) / 5 + day - 1;
-    let doe: int64 = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    const doy: int64 = (153 * mp + 2) / 5 + day - 1;
+    const doe: int64 = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     return era * 146097 + doe - 719468;
 }
 
 pub fn civil_from_days(days: int64) -> [int64] {
-    let z: int64 = days + 719468;
-    let era: int64 = floor_div(z, 146097);
-    let doe: int64 = z - era * 146097;
-    let yoe: int64 = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    const z: int64 = days + 719468;
+    const era: int64 = floor_div(z, 146097);
+    const doe: int64 = z - era * 146097;
+    const yoe: int64 = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
     var y: int64 = yoe + era * 400;
-    let doy: int64 = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp: int64 = (5 * doy + 2) / 153;
-    let d: int64 = doy - (153 * mp + 2) / 5 + 1;
+    const doy: int64 = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    const mp: int64 = (5 * doy + 2) / 153;
+    const d: int64 = doy - (153 * mp + 2) / 5 + 1;
     var m: int64 = mp + 3;
     if (mp >= 10) {
         m = mp - 9;
@@ -567,34 +567,34 @@ pub fn floor_mod(value: int64, divisor: int64) -> int64 {
 }
 
 fn local_parts(epoch_ms: int64, offset_minutes: int32) -> [int64] {
-    let local_ms: int64 = epoch_ms + (offset_minutes as int64) * 60000;
-    let days: int64 = floor_div(local_ms, 86400000);
-    let ms: int64 = floor_mod(local_ms, 86400000);
-    let ymd: [int64] = civil_from_days(days);
-    let hour: int64 = ms / 3600000;
-    let minute: int64 = (ms % 3600000) / 60000;
-    let second: int64 = (ms % 60000) / 1000;
-    let milli: int64 = ms % 1000;
+    const local_ms: int64 = epoch_ms + (offset_minutes as int64) * 60000;
+    const days: int64 = floor_div(local_ms, 86400000);
+    const ms: int64 = floor_mod(local_ms, 86400000);
+    const ymd: [int64] = civil_from_days(days);
+    const hour: int64 = ms / 3600000;
+    const minute: int64 = (ms % 3600000) / 60000;
+    const second: int64 = (ms % 60000) / 1000;
+    const milli: int64 = ms % 1000;
     return [ymd[0], ymd[1], ymd[2], hour, minute, second, milli];
 }
 
 fn iso_day_of_week(year: int64, month: int64, day: int64) -> int64 {
-    let days: int64 = days_from_civil(year, month, day);
+    const days: int64 = days_from_civil(year, month, day);
     return floor_mod(days + 3, 7) + 1;
 }
 
 fn format_datetime(value: DateTime, pattern: string) -> string {
-    let p: [int64] = local_parts(value.epoch_ms, value.offset_minutes);
-    let year: int64 = p[0];
-    let month: int64 = p[1];
-    let day: int64 = p[2];
-    let hour: int64 = p[3];
-    let minute: int64 = p[4];
-    let second: int64 = p[5];
-    let milli: int64 = p[6];
+    const p: [int64] = local_parts(value.epoch_ms, value.offset_minutes);
+    const year: int64 = p[0];
+    const month: int64 = p[1];
+    const day: int64 = p[2];
+    const hour: int64 = p[3];
+    const minute: int64 = p[4];
+    const second: int64 = p[5];
+    const milli: int64 = p[6];
     var out: string = "";
     var i: int64 = 0;
-    let n: int64 = pattern.Len();
+    const n: int64 = pattern.Len();
     while (i < n) {
         if (starts_at(pattern, i, "yyyy")) {
             out += pad4(year);
@@ -676,7 +676,7 @@ fn format_datetime(value: DateTime, pattern: string) -> string {
             }
             i += 1;
         } else if (starts_at(pattern, i, "'")) {
-            let literal: [string] = quoted_literal(pattern, i);
+            const literal: [string] = quoted_literal(pattern, i);
             out += literal[0];
             i = ParseI64(literal[1]) + 1;
         } else {
@@ -694,14 +694,14 @@ fn format_duration(millis: int64) -> string {
         sign = "-";
         value = -value;
     }
-    let days: int64 = value / 86400000;
+    const days: int64 = value / 86400000;
     var rest: int64 = value % 86400000;
-    let hours: int64 = rest / 3600000;
+    const hours: int64 = rest / 3600000;
     rest = rest % 3600000;
-    let minutes: int64 = rest / 60000;
+    const minutes: int64 = rest / 60000;
     rest = rest % 60000;
-    let seconds: int64 = rest / 1000;
-    let millis_part: int64 = rest % 1000;
+    const seconds: int64 = rest / 1000;
+    const millis_part: int64 = rest % 1000;
     if (days > 0) {
         return sign + ToString(days) + "d " + pad2(hours) + ":" + pad2(minutes) + ":" + pad2(seconds) + "." + pad3(millis_part);
     }
@@ -765,7 +765,7 @@ fn offset_text_compact(minutes: int32) -> string {
 }
 
 fn parse_offset(text: string) -> int32 {
-    let s: string = text.Trim();
+    const s: string = text.Trim();
     if (s == "" || s == "Z") {
         return 0;
     }
@@ -780,7 +780,7 @@ fn parse_offset(text: string) -> int32 {
     var hours: int64 = 0;
     var minutes: int64 = 0;
     if (body.Contains(":")) {
-        let parts: [string] = body.Split(":");
+        const parts: [string] = body.Split(":");
         hours = ParseI64(parts[0]);
         minutes = ParseI64(parts[1]);
     } else if (body.Len() == 4) {
@@ -793,7 +793,7 @@ fn parse_offset(text: string) -> int32 {
 }
 
 fn parse_fixed(text: string, start: int64, count: int64) -> int64 {
-    let part: string = slice_or_empty(text, start, count);
+    const part: string = slice_or_empty(text, start, count);
     if (part == "") {
         return 0;
     }
@@ -801,14 +801,14 @@ fn parse_fixed(text: string, start: int64, count: int64) -> int64 {
 }
 
 fn parse_variable(text: string, start: int64, max: int64) -> int64 {
-    let count: int64 = digit_count(text, start, max);
+    const count: int64 = digit_count(text, start, max);
     return parse_fixed(text, start, count);
 }
 
 fn digit_count(text: string, start: int64, max: int64) -> int64 {
     var count: int64 = 0;
     while (count < max) {
-        let ch: string = slice_or_empty(text, start + count, 1);
+        const ch: string = slice_or_empty(text, start + count, 1);
         if (ch == "") {
             break;
         }
@@ -842,7 +842,7 @@ fn quoted_literal(pattern: string, start: int64) -> [string] {
     var i: int64 = start + 1;
     var value: string = "";
     while (i < pattern.Len()) {
-        let ch: string = slice_or_empty(pattern, i, 1);
+        const ch: string = slice_or_empty(pattern, i, 1);
         if (ch == "'") {
             return [value, ToString(i)];
         }
@@ -882,7 +882,7 @@ fn month_name(month: int64, full: bool) -> string {
     if (month < 1 || month > 12) {
         return "";
     }
-    let names = month_names(full);
+    const names = month_names(full);
     return names[month - 1];
 }
 
@@ -890,12 +890,12 @@ fn day_name(day: int64, full: bool) -> string {
     if (day < 1 || day > 7) {
         return "";
     }
-    let names = day_names(full);
+    const names = day_names(full);
     return names[day - 1];
 }
 
 fn twelve_hour(hour: int64) -> int64 {
-    let h: int64 = hour % 12;
+    const h: int64 = hour % 12;
     if (h == 0) {
         return 12;
     }

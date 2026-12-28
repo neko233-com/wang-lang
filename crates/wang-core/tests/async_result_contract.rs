@@ -6,7 +6,7 @@ const WORKER: &str = "async fn score(n:int32) -> int32 { return n; }";
 fn result_cannot_be_erased_by_an_alias_or_status_only_launch() {
     let mut accepted = Vec::new();
     for (statement, span) in [
-        ("let alias = score;", "score"),
+        ("const alias = score;", "score"),
         ("Task.Launch(score, 7);", "score"),
         ("Task.LaunchWith(Cancel.Token(), score, 7);", "score"),
         ("Task.Launch(score(7));", "score(7)"),
@@ -72,15 +72,15 @@ fn direct_results_and_existing_unit_continuations_keep_their_contract() {
                 TaskOutcome.Failed() => -2,
             }};
         }}
-        async fn wait_for(task:Task) {{ let done = await task.Join(); }}
+        async fn wait_for(task:Task) {{ const done = await task.Join(); }}
         fn unit() {{}}
         fn main() {{
-            let low = nested(-2147483648);
-            let high = score(2147483647);
+            const low = nested(-2147483648);
+            const high = score(2147483647);
             Assert(low.Join());
             Assert(high.Join());
-            let task = Task.Launch(unit);
-            let child = Task.LaunchResumable(wait_for, task);
+            const task = Task.Launch(unit);
+            const child = Task.LaunchResumable(wait_for, task);
             child.Join();
         }}"
     );

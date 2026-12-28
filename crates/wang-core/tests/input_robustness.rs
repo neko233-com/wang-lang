@@ -56,19 +56,19 @@ fn incomplete_escapes_and_out_of_range_floats_fail_early() {
 fn recursion_and_left_associative_chains_fail_without_losing_the_span() {
     let n = 4096;
     for body in [
-        format!("let x = {}1{};", "(".repeat(n), ")".repeat(n)),
-        format!("let x = {}true;", "!".repeat(n)),
-        format!("let x = 1{};", "+1".repeat(n)),
-        format!("let x = a{};", ".b".repeat(n)),
-        format!("let x = a{};", " as int".repeat(n)),
-        format!("let x = a{};", "[0]".repeat(n)),
-        format!("let x: {}int{} = 1;", "[".repeat(n), "]".repeat(n)),
+        format!("const x = {}1{};", "(".repeat(n), ")".repeat(n)),
+        format!("const x = {}true;", "!".repeat(n)),
+        format!("const x = 1{};", "+1".repeat(n)),
+        format!("const x = a{};", ".b".repeat(n)),
+        format!("const x = a{};", " as int".repeat(n)),
+        format!("const x = a{};", "[0]".repeat(n)),
+        format!("const x: {}int{} = 1;", "[".repeat(n), "]".repeat(n)),
         format!(
-            "let x = match(1) {{ {}1{} => 1 }};",
+            "const x = match(1) {{ {}1{} => 1 }};",
             "[".repeat(n),
             "]".repeat(n)
         ),
-        format!("let x = \"{{{}1{}}}\";", "(".repeat(n), ")".repeat(n)),
+        format!("const x = \"{{{}1{}}}\";", "(".repeat(n), ")".repeat(n)),
         format!("{}{}", "{".repeat(n), "}".repeat(n)),
         format!("{}{{}}", "if (true) {} else ".repeat(n)),
     ] {
@@ -84,7 +84,7 @@ fn recursion_and_left_associative_chains_fail_without_losing_the_span() {
             .is_some());
         assert!(formatter::validate_syntax(Path::new("a.script.wang"), &source.text).is_err());
     }
-    let wide = format!("fn main() {{ let a = [{}1]; }}", "1,".repeat(n));
+    let wide = format!("fn main() {{ const a = [{}1]; }}", "1,".repeat(n));
     formatter::validate_syntax(Path::new("input.wang"), &wide).unwrap();
     let broken = "{\n".repeat(8192);
     assert_eq!(formatter::format_source(&broken).text, broken);
@@ -94,12 +94,12 @@ fn recursion_and_left_associative_chains_fail_without_losing_the_span() {
 fn valid_tree_height_boundary_and_interpolation_ids() {
     let parse = |extra| {
         let expr = format!("1{}", "+1".repeat(extra));
-        let source = format!("fn main() {{ let a = {expr}; }}");
+        let source = format!("fn main() {{ const a = {expr}; }}");
         formatter::validate_syntax(Path::new("input.wang"), &source)
     };
     parse(63).unwrap();
     assert!(parse(64).unwrap_err().contains("64"));
-    let source = r#"fn main() { let a = 1 + 2; let b = "{a+1}:{a+2}"; }"#;
+    let source = r#"fn main() { const a = 1 + 2; const b = "{a+1}:{a+2}"; }"#;
     formatter::validate_syntax(Path::new("input.script.wang"), source).unwrap();
     build_sources("input.wang", &[("input.wang".into(), source.into())]).unwrap();
 }

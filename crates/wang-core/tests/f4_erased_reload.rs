@@ -12,9 +12,9 @@ fn failed_candidate_cannot_mutate_an_erased_hot_buffer() {
 hot var state: any = b"abc";
 hot var doc: any = Json.Parse("[7]");
 fn main() {
-    let buf = state as bytes;
+    const buf = state as bytes;
     Io.Println(buf.Get(0));
-    let j = doc as json;
+    const j = doc as json;
     Io.Println(j.Get("0").AsI64());
 }
 "#,
@@ -24,9 +24,9 @@ fn main() {
 hot var state: any = b"xyz";
 hot var doc: any = Json.Parse("[8]");
 fn initialize() -> int {
-    let buf = state as bytes;
+    const buf = state as bytes;
     buf.Set(0, 120);
-    let j = doc as json;
+    const j = doc as json;
     j.Set("0", Json.FromI64(17));
     Panic("candidate injected failure");
     return 0;
@@ -60,14 +60,14 @@ hot var inline: any = 9;
 fn main() {
     AssertEq(buffer.Get(0), 97);
     AssertEq(document.Get("code").AsI64(), 7);
-    let nested_buffer = wrapper.buffer as bytes;
+    const nested_buffer = wrapper.buffer as bytes;
     nested_buffer.Set(0, 120);
-    let erased_buffer = another_buffer as bytes;
+    const erased_buffer = another_buffer as bytes;
     Io.Println(buffer.Get(0));
     Io.Println(erased_buffer.Get(0));
-    let nested_doc = wrapper.document as json;
+    const nested_doc = wrapper.document as json;
     nested_doc.Set("code", Json.FromI64(41));
-    let erased_doc = another_document as json;
+    const erased_doc = another_document as json;
     Io.Println(document.Get("code").AsI64());
     Io.Println(erased_doc.Get("code").AsI64());
     Io.Println(inline as int);
@@ -103,7 +103,7 @@ class Room { number: int; }
 class Envelope { inner: any; }
 hot var wrapper: Envelope = new Envelope { inner: new Room { number: 7 } };
 fn main() {
-    let room = wrapper.inner as Room;
+    const room = wrapper.inner as Room;
     Io.Println(room.number);
 }
 "#,

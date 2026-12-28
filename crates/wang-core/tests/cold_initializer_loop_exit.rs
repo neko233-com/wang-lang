@@ -8,8 +8,8 @@ fn fixture(body: &str) -> String {
          fn bound() -> int32 {{ return later.n; }}
          fn guard() -> bool {{ return later.n == 9; }}
          fn boot() -> int32 {{ {body} }}
-         let observed = boot();
-         let later: Data = new Data {{ n: 9 }};
+         const observed = boot();
+         const later: Data = new Data {{ n: 9 }};
          fn main() {{ Io.Println(observed); }}"
     )
 }
@@ -94,7 +94,7 @@ fn first_iteration_return_proof_preserves_nested_effects_and_reachable_loop_suff
         "for i in 0..1 { if (flag) { continue; } return 7; } return later.n;",
         "for i in 0..0 { { return 7; } } return later.n;",
         "while (true) { if (guard()) { return 7; } else { return 8; } } return 0;",
-        "for i in 0..1 { let x = later.n; { return x; } } return 7;",
+        "for i in 0..1 { const x = later.n; { return x; } } return 7;",
     ] {
         let text = fixture(body);
         let errors = check(&text).expect_err(body);

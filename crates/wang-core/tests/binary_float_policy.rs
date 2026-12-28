@@ -23,7 +23,7 @@ fn importing_integer_binary_does_not_grant_or_require_math() {
     let raw = r#"
 import binary;
 fn main() {
-    let data = Bytes.New(8);
+    const data = Bytes.New(8);
     binary.write_uint64_le(data, 0, 42);
 }
 "#;
@@ -50,8 +50,8 @@ fn invalid_numeric_writes_do_not_change_the_original_buffer() {
                 let source = format!(
                     r#"
 import binary_float;
-let original = b"123456789";
-fn main() {{ let value: {float} = -42.5; binary_float.write_{float}_{order}(original, {offset}, value); }}
+const original = b"123456789";
+fn main() {{ const value: {float} = -42.5; binary_float.write_{float}_{order}(original, {offset}, value); }}
 "#
                 );
                 let project = build_sources("main.wang", &[("main.wang".into(), source)]).unwrap();

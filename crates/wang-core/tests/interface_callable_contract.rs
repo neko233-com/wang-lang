@@ -64,11 +64,11 @@ fn interface_preserves_imports_exact_any_and_readonly_ordinary_calls() {
                 fn head(other: ReadOnlyList<int32>) -> int32 { return other[0]; }
             }
             fn probe(reader: contract.Reader, seq: ReadOnlyList<int32>) -> int32 {
-                let raw: any = reader.echo("text");
-                let x: int32 = reader.sample(4);
+                const raw: any = reader.echo("text");
+                const x: int32 = reader.sample(4);
                 return x + reader.head(seq);
             }
-            fn main() { let reader: contract.Reader = new Local {}; }
+            fn main() { const reader: contract.Reader = new Local {}; }
         "#.into()),
     ];
     build_sources("main.wang", &files).expect("exact imported interface methods must still check");
@@ -77,7 +77,7 @@ fn interface_preserves_imports_exact_any_and_readonly_ordinary_calls() {
             readonly value: T;
             fn get() -> T { return self.value; }
         }
-        fn main() { let h = new Holder { value: 4 }; let x: int32 = h.get(); }
+        fn main() { const h = new Holder { value: 4 }; const x: int32 = h.get(); }
     "#).expect("direct generic enclosing class is unrelated to interface dispatch");
 }
 
@@ -93,9 +93,9 @@ fn interface_implements_resolves_public_edges_and_deduplicates_nominal_keys() {
         // Intentionally forward-declared and private in this module.
         interface LocalReader { fn sample() -> int32; }
         fn main() {
-            let local: LocalReader = new Local {};
-            let peer: left.Reader = new Local {};
-            let other: right.Reader = new Local {};
+            const local: LocalReader = new Local {};
+            const peer: left.Reader = new Local {};
+            const other: right.Reader = new Local {};
             Assert(local.sample() == peer.sample() && peer.sample() == other.sample());
         }
     "#;
@@ -111,8 +111,8 @@ fn interface_implements_resolves_public_edges_and_deduplicates_nominal_keys() {
         ("LocalReader, LocalReader, right.Reader", "E_INTERFACE_IMPL_DUPLICATE"),
     ] {
         let bad = main.replace("LocalReader, left.Reader, right.Reader", edges)
-            .replace("let peer: left.Reader = new Local {};", "let peer: LocalReader = new Local {};")
-            .replace("let other: right.Reader = new Local {};", "let other: LocalReader = new Local {};");
+            .replace("const peer: left.Reader = new Local {};", "const peer: LocalReader = new Local {};")
+            .replace("const other: right.Reader = new Local {};", "const other: LocalReader = new Local {};");
         let errors = check_imports(&bad).unwrap_err();
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert_eq!(errors[0].code.as_deref(), Some(code), "{errors:?}");

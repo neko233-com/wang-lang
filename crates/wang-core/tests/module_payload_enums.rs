@@ -53,38 +53,38 @@ fn rejects(main: &str, imported: &str, code: &str, message: &str) {
 #[test]
 fn visibility_nominal_identity_and_cross_module_signature_are_closed() {
     rejects(
-        r#"import "motion.wang" as a; fn main() { let state = a.motion.Idle(); }"#,
+        r#"import "motion.wang" as a; fn main() { const state = a.motion.Idle(); }"#,
         "enum motion { Idle(), Moving(int32) }",
         "E_PAYLOAD_ENUM_CONTEXT", "private",
     );
     rejects(
-        r#"import "motion.wang" as a; fn main() { let state: a.motion = a.motion.Idle(); }"#,
+        r#"import "motion.wang" as a; fn main() { const state: a.motion = a.motion.Idle(); }"#,
         "enum motion { Idle(), Moving(int32) }",
         "E_PAYLOAD_ENUM_CONTEXT", "private",
     );
     rejects(
         r#"import "motion.wang" as a; import "other.wang" as b;
-            fn main() { let value: a.Motion = b.Motion.Idle(); }"#,
+            fn main() { const value: a.Motion = b.Motion.Idle(); }"#,
         MOTION, "E_PAYLOAD_ENUM_CONTEXT", "declarations are different",
     );
     rejects(
         r#"import "motion.wang" as a; import "other.wang" as b;
-            fn main() { let value = match (a.Motion.Moving(1)) { b.Motion.Moving(p) => p, _ => 0 }; }"#,
+            fn main() { const value = match (a.Motion.Moving(1)) { b.Motion.Moving(p) => p, _ => 0 }; }"#,
         MOTION, "E_PAYLOAD_ENUM_PATTERN", "exact enum",
     );
     rejects(
         r#"import "motion.wang" as a;
-            fn main() { let value = match (a.Motion.Moving(1)) { a.Motion.Idle() => 0, a.Motion.Moving(v) if (v > 0) => v }; }"#,
+            fn main() { const value = match (a.Motion.Moving(1)) { a.Motion.Idle() => 0, a.Motion.Moving(v) if (v > 0) => v }; }"#,
         MOTION, "E_MATCH_MISSING", "non-exhaustive",
     );
     rejects(
-        r#"import "motion.wang" as a; fn main() { let value = a.private_export(); }"#,
+        r#"import "motion.wang" as a; fn main() { const value = a.private_export(); }"#,
         "enum Motion { Idle(), Moving(int32) } fn private_export() -> Motion { return Motion.Idle(); }",
         "E_PAYLOAD_ENUM_CONTEXT", "private to its defining module",
     );
     rejects(
         r#"import "motion.wang" as a;
-            fn main() { let first = a.Motion.Idle(); let a = 1; let value = match (first) { a.Motion.Idle() => 0, _ => 9 }; }"#,
+            fn main() { const first = a.Motion.Idle(); const a = 1; const value = match (first) { a.Motion.Idle() => 0, _ => 9 }; }"#,
         MOTION, "E_PAYLOAD_ENUM_PATTERN", "exact enum",
     );
 }
@@ -93,9 +93,9 @@ fn visibility_nominal_identity_and_cross_module_signature_are_closed() {
 fn package_edges_cannot_confer_file_provenance_even_for_the_same_target() {
     let links = HashMap::from([(("main.wang".into(), "state".into()), "motion.wang".into())]);
     for main in [
-        r#"import state as pkg; fn main() { let value = pkg.Motion.Idle(); }"#,
-        r#"import "motion.wang" as file; import state as pkg; fn main() { let value = file.Motion.Idle(); }"#,
-        r#"import state as pkg; import "motion.wang" as file; fn main() { let value: file.Motion = file.Motion.Idle(); }"#,
+        r#"import state as pkg; fn main() { const value = pkg.Motion.Idle(); }"#,
+        r#"import "motion.wang" as file; import state as pkg; fn main() { const value = file.Motion.Idle(); }"#,
+        r#"import state as pkg; import "motion.wang" as file; fn main() { const value: file.Motion = file.Motion.Idle(); }"#,
     ] {
         let diag = build_sources_with_links("main.wang", &[
             ("main.wang".into(), main.into()),
@@ -118,7 +118,7 @@ fn ambiguous_archive_imports_never_prove_payload_identity() {
     // Do not change legacy archive behavior for unrelated declarations.
     assert!(build_sources("main.wang", &sources("fn main() { Io.Println(a.Legacy.Active); }")).is_ok());
     let diags = build_sources("main.wang",
-        &sources("fn main() { let state = a.Motion.Idle(); }")).unwrap_err();
+        &sources("fn main() { const state = a.Motion.Idle(); }")).unwrap_err();
     assert!(diags.iter().any(|d| d.code.as_deref() == Some("E_PAYLOAD_ENUM_CONTEXT")
         && d.message.contains("unproven alias")), "{diags:?}");
 }

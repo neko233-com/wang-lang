@@ -9,24 +9,24 @@ fn sign(ok: bool, value: int) -> int {
 }
 
 async fn chain(first: Task, second: Task, third: Task, out: Channel<int>) {
-    let wait_outcome_0 = await first;
-    let a = match (wait_outcome_0) {
+    const wait_outcome_0 = await first;
+    const a = match (wait_outcome_0) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
     };
-    let x = sign(a, 1);
+    const x = sign(a, 1);
     out.TrySend(x);
-    let wait_outcome_5 = await second;
-    let b = match (wait_outcome_5) {
+    const wait_outcome_5 = await second;
+    const b = match (wait_outcome_5) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
     };
-    let y = sign(b, 2);
+    const y = sign(b, 2);
     out.TrySend(y);
-    let wait_outcome_1 = await third;
-    let c = match (wait_outcome_1) {
+    const wait_outcome_1 = await third;
+    const c = match (wait_outcome_1) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
@@ -35,18 +35,18 @@ async fn chain(first: Task, second: Task, third: Task, out: Channel<int>) {
 }
 
 fn drive(cancel_pc: int) {
-    let ready: Channel<int> = Channel.Create(3);
-    let out: Channel<int> = Channel.Create(3);
-    let ga: Channel<int> = Channel.Create(1);
-    let gb: Channel<int> = Channel.Create(1);
-    let gc: Channel<int> = Channel.Create(1);
-    let a = Task.Launch(gated, ready, ga);
-    let b = Task.Launch(gated, ready, gb);
-    let c = Task.Launch(gated, ready, gc);
+    const ready: Channel<int> = Channel.Create(3);
+    const out: Channel<int> = Channel.Create(3);
+    const ga: Channel<int> = Channel.Create(1);
+    const gb: Channel<int> = Channel.Create(1);
+    const gc: Channel<int> = Channel.Create(1);
+    const a = Task.Launch(gated, ready, ga);
+    const b = Task.Launch(gated, ready, gb);
+    const c = Task.Launch(gated, ready, gc);
     AssertEq(ready.Receive(), 1);
     AssertEq(ready.Receive(), 1);
     AssertEq(ready.Receive(), 1);
-    let worker = chain(a, b, c, out);
+    const worker = chain(a, b, c, out);
     Assert(!worker.IsDone());
     if (cancel_pc > 1) {
         ga.Send(1);
@@ -97,23 +97,23 @@ fn consume(x: int, y: int) {
 }
 
 async fn spill_failure(first: Task, next: Task, owner: Arc<int>, before_third: bool) {
-    let wait_outcome_2 = await first;
-    let a = match (wait_outcome_2) {
+    const wait_outcome_2 = await first;
+    const a = match (wait_outcome_2) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
     };
-    let held1 = owner.Clone();
-    let wait_outcome_3 = await next;
-    let b = match (wait_outcome_3) {
+    const held1 = owner.Clone();
+    const wait_outcome_3 = await next;
+    const b = match (wait_outcome_3) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
     };
-    let held2 = owner.Clone();
-    let saved = divide(asNumber(!before_third));
-    let wait_outcome_4 = await first;
-    let c = match (wait_outcome_4) {
+    const held2 = owner.Clone();
+    const saved = divide(asNumber(!before_third));
+    const wait_outcome_4 = await first;
+    const c = match (wait_outcome_4) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
@@ -131,15 +131,15 @@ fn main() {
         drive(pc);
     }
     drive(4);
-    let owner = Arc.New(73);
-    let before = owner.StrongCount();
-    let ready = Task.Launch(empty);
+    const owner = Arc.New(73);
+    const before = owner.StrongCount();
+    const ready = Task.Launch(empty);
     Assert(ready.Join());
-    let partial = spill_failure(ready, ready, owner, true);
+    const partial = spill_failure(ready, ready, owner, true);
     Assert(!partial.Join());
     Assert(partial.IsFailed());
     AssertEq(owner.StrongCount(), before);
-    let after = spill_failure(ready, ready, owner, false);
+    const after = spill_failure(ready, ready, owner, false);
     Assert(!after.Join());
     Assert(after.IsFailed());
     AssertEq(owner.StrongCount(), before);

@@ -50,12 +50,12 @@ pub fn step(op: string) -> Step {
 
 // Encode UTF-8 without quotes, NULs or newlines in the textual format.
 pub fn hex(text: string) -> string {
-    let digits = "0123456789abcdef";
-    let bytes = Bytes.FromString(text);
-    let out: List<string> = List.New();
+    const digits = "0123456789abcdef";
+    const bytes = Bytes.FromString(text);
+    const out: List<string> = List.New();
     var i: int32 = 0;
     while (i < bytes.Len()) {
-        let n = bytes[i] as int32;
+        const n = bytes[i] as int32;
         out.Push(digits.Substr((n / 16) as int32, 1) + digits.Substr((n % 16) as int32, 1));
         i += 1;
     }
@@ -81,7 +81,7 @@ fn block(body: List<Step>, pad: string) -> string {
     var out = "";
     var i: int32 = 0;
     while (i < body.Len()) {
-        let s = body.Get(i);
+        const s = body.Get(i);
         out = out + pad + s.op;
         if (s.slot != "") { out = out + " " + s.slot; }
         if (s.value.op != "none") { out = out + " " + show(s.value); }
@@ -101,13 +101,13 @@ pub fn dump(program: Program) -> string {
     var out = "wang-ir/1 entry " + program.entry;
     var i: int32 = 0;
     while (i < program.globals.Len()) {
-        let init = program.globals.Get(i);
+        const init = program.globals.Get(i);
         out += "\nglobal g_" + init.label + " " + init.result + " init " + init.label;
         i += 1;
     }
     i = 0;
     while (i < program.functions.Len()) {
-        let f = program.functions.Get(i);
+        const f = program.functions.Get(i);
         out = out + "\nfn " + f.label + " " + ToString(f.params) + " -> " + f.result + "\n";
         var j: int32 = 0;
         while (j < f.slots.Len()) {

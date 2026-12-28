@@ -17,23 +17,23 @@ fn forward_flag(input: Result<bool, uint64>) -> Result<bool, uint64> {
 }
 
 fn narrow_signed(code: int64) -> Result<int64, int32> {
-    let packed: Result<int32, int32> = Result.Error(code as int32);
+    const packed: Result<int32, int32> = Result.Error(code as int32);
     return Result.Ok(Result.Try(packed));
 }
 
 fn keep_signed_err(shared: Arc<int32>, ok: bool, code: int64) -> Result<uint64, int64> {
-    let outer = shared.Clone();
+    const outer = shared.Clone();
     {
-        let inner = shared.Clone();
+        const inner = shared.Clone();
         return Result.Ok(Result.Try(bridge.signed_error(ok, mark_signed(code, 1))));
     }
 }
 
 fn keep_unsigned_err(shared: Arc<int32>, ok: bool, value: int64, code: uint64) -> Result<int64, uint64> {
-    let outer = shared.Clone();
+    const outer = shared.Clone();
     {
-        let inner = shared.Clone();
-        let transferred = Result.Try(bridge.unsigned_error(ok, mark_signed(value, 1), mark_unsigned(code)));
+        const inner = shared.Clone();
+        const transferred = Result.Try(bridge.unsigned_error(ok, mark_signed(value, 1), mark_unsigned(code)));
         trace = trace * 10 + 3;
         return Result.Ok(transferred);
     }
@@ -41,17 +41,17 @@ fn keep_unsigned_err(shared: Arc<int32>, ok: bool, value: int64, code: uint64) -
 
 @Test
 fn signed_optional_uses_all_bits_and_independent_absence() {
-    let minimum: int64 = -9223372036854775807 - 1;
-    let maximum: int64 = 9223372036854775807;
-    let missing = bridge.optional(false, minimum);
-    let zero = bridge.optional(true, 0);
-    let min = Option.Some(minimum);
-    let max = Option.Some(maximum);
+    const minimum: int64 = -9223372036854775807 - 1;
+    const maximum: int64 = 9223372036854775807;
+    const missing = bridge.optional(false, minimum);
+    const zero = bridge.optional(true, 0);
+    const min = Option.Some(minimum);
+    const max = Option.Some(maximum);
     Assert(zero != missing);
     Assert(min != max);
     Assert(bridge.optional(true, minimum) == min);
     Assert(bridge.optional(true, maximum) == max);
-    let signed = match (min) {
+    const signed = match (min) {
         Option.Some(payload) if (payload < 0) => payload,
         Option.Some(other) => other,
         Option.None() => 0,
@@ -61,20 +61,20 @@ fn signed_optional_uses_all_bits_and_independent_absence() {
 
 @Test
 fn results_keep_both_full_width_arms_and_exact_error_propagation() {
-    let min: int64 = -9223372036854775807 - 1;
-    let max: uint64 = (-1) as uint64;
-    let wide_ok: Result<int64, uint64> = Result.Ok(min);
-    let wide_err: Result<int64, uint64> = Result.Error(max);
-    let zero_ok: Result<int64, uint64> = Result.Ok(0);
-    let zero_err: Result<int64, uint64> = Result.Error(0);
-    let packed_err_widened: Result<int64, int32> = Result.Error(-2147483648);
-    let false_ok: Result<bool, uint64> = Result.Ok(false);
-    let flag_err: Result<bool, uint64> = Result.Error(max);
+    const min: int64 = -9223372036854775807 - 1;
+    const max: uint64 = (-1) as uint64;
+    const wide_ok: Result<int64, uint64> = Result.Ok(min);
+    const wide_err: Result<int64, uint64> = Result.Error(max);
+    const zero_ok: Result<int64, uint64> = Result.Ok(0);
+    const zero_err: Result<int64, uint64> = Result.Error(0);
+    const packed_err_widened: Result<int64, int32> = Result.Error(-2147483648);
+    const false_ok: Result<bool, uint64> = Result.Ok(false);
+    const flag_err: Result<bool, uint64> = Result.Error(max);
     Assert(zero_ok != zero_err);
     Assert(wide_ok != wide_err);
     Assert(forward_flag(false_ok) == false_ok);
     Assert(forward_flag(flag_err) == flag_err);
-    let flag = match (forward_flag(false_ok)) {
+    const flag = match (forward_flag(false_ok)) {
         Result.Ok(payload) => payload,
         Result.Error(_) => true,
     };
@@ -83,21 +83,21 @@ fn results_keep_both_full_width_arms_and_exact_error_propagation() {
     Assert(bridge.unsigned_error(true, min, max) == wide_ok);
     Assert(bridge.unsigned_error(false, min, max) == wide_err);
 
-    let actual_unsigned = match (wide_err) {
+    const actual_unsigned = match (wide_err) {
         Result.Ok(_) => 0,
         Result.Error(payload) => payload,
     };
     AssertEq(actual_unsigned, max);
 
-    let shared: Arc<int32> = Arc.New(9);
-    let before = shared.StrongCount();
-    let signed_err: Result<uint64, int64> = Result.Error(min);
-    let signed_ok: Result<uint64, int64> = Result.Ok(4294967295);
+    const shared: Arc<int32> = Arc.New(9);
+    const before = shared.StrongCount();
+    const signed_err: Result<uint64, int64> = Result.Error(min);
+    const signed_ok: Result<uint64, int64> = Result.Ok(4294967295);
     trace = 0;
     Assert(keep_signed_err(shared, false, min) == signed_err);
     AssertEq(trace, 1);
     AssertEq(shared.StrongCount(), before);
-    let actual_signed = match (signed_err) {
+    const actual_signed = match (signed_err) {
         Result.Ok(_) => 0,
         Result.Error(payload) if (payload < 0) => payload,
         Result.Error(_) => 0,

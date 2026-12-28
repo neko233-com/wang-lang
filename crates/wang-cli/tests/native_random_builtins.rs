@@ -33,7 +33,7 @@ fn main() {
     var inside = true;
     var i = 0;
     while (i < 400) {
-        let v = Random.Int(-7, 41);
+        const v = Random.Int(-7, 41);
         if (v < -7 || v >= 41) { inside = false; }
         if (v < 17) { low = low + 1; } else { high = high + 1; }
         i = i + 1;

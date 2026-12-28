@@ -17,18 +17,18 @@ class Holder {
     readonly spare: Reader;
 }
 
-let ready_src = b"abc";
-let ready: memview = ready_src.View();
-let holder = new Holder { spare: new Deferred { bias: 50 }, reader: new Early { bias: 10 } };
-let direct = holder.reader.sample(1);
+const ready_src = b"abc";
+const ready: memview = ready_src.View();
+const holder = new Holder { spare: new Deferred { bias: 50 }, reader: new Early { bias: 10 } };
+const direct = holder.reader.sample(1);
 
 fn through_helper() -> int32 {
     return holder.reader.sample(2);
 }
 
-let indirect = through_helper();
-let later_src = b"four";
-let later: memview = later_src.View();
+const indirect = through_helper();
+const later_src = b"four";
+const later: memview = later_src.View();
 
 fn main() {
     Io.Println(direct);

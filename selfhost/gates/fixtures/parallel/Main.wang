@@ -14,24 +14,24 @@ fn blocked(ready: Channel<int>, queue: Channel<int>, send: bool) {
 }
 
 fn main() {
-    let grid: [[int]] = [[7]];
-    let output: Channel<[int]> = Channel.Create(1);
-    let worker: Task = Task.Launch(producer, grid, output);
+    const grid: [[int]] = [[7]];
+    const output: Channel<[int]> = Channel.Create(1);
+    const worker: Task = Task.Launch(producer, grid, output);
     Assert(worker.Join());
     Assert(worker.IsDone());
     Assert(!worker.Cancel());
     AssertEq(grid[0][0], 7);
-    let row = output.Receive();
+    const row = output.Receive();
     AssertEq(row[0], 42);
-    let ready: Channel<int> = Channel.Buffered(2);
-    let empty: Channel<int> = Channel.Create(1);
-    let full: Channel<int> = Channel.Create(1);
+    const ready: Channel<int> = Channel.Buffered(2);
+    const empty: Channel<int> = Channel.Create(1);
+    const full: Channel<int> = Channel.Create(1);
     Assert(Reflect.IsType(empty.TryReceive(), "void"));
     Assert(full.TrySend(0));
     AssertEq(Channel.Select([empty, full]), 1);
-    let token = Cancel.Token();
-    let a: Task = Task.LaunchWith(token, blocked, ready, empty, false);
-    let b: Task = Task.LaunchWith(token, blocked, ready, full, true);
+    const token = Cancel.Token();
+    const a: Task = Task.LaunchWith(token, blocked, ready, empty, false);
+    const b: Task = Task.LaunchWith(token, blocked, ready, full, true);
     ready.Receive();
     ready.Receive();
     token.Cancel();
@@ -40,7 +40,7 @@ fn main() {
     Assert(a.IsCancelled());
     Assert(b.IsCancelled());
     AssertEq(empty.Len(), 0);
-    let item = full.TryReceive();
+    const item = full.TryReceive();
     Assert(!Reflect.IsType(item, "void"));
     AssertEq(item as int64, 0);
     AssertEq(full.ReceiveOr(9), 9);

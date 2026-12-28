@@ -8,8 +8,8 @@ import cron;
 import datetime;
 
 fn main() {
-    let schedule = cron.parse("*/15 9-18 * * MON-FRI");
-    let next = schedule.next_after(datetime.now().to_epoch_ms());
+    const schedule = cron.parse("*/15 9-18 * * MON-FRI");
+    const next = schedule.next_after(datetime.now().to_epoch_ms());
     Io.Println(datetime.from_epoch_ms(next).to_iso8601());
 }
 ```

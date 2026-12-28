@@ -24,11 +24,11 @@ fn owned_storage_closes_reflection_hot_and_container_boundaries() {
         ("hot var g: Option<string> = Option.Some(\"g\");\nfn main() {}", "E_OPTION_CONTEXT"),
         ("hot var g: Result<string, int32> = Result.Ok(\"g\");\nfn main() {}", "E_RESULT_CONTEXT"),
         (
-            "class Box { item: Option<string>; }\nfn main() { let x = Reflect.New(\"Box\"); }",
+            "class Box { item: Option<string>; }\nfn main() { const x = Reflect.New(\"Box\"); }",
             "E_REFLECT_INIT_REQUIRED",
         ),
         (
-            "class Box { item: Option<string>; }\nfn main() { let x = new Box { item: Option.Some(\"a\") }; Reflect.FieldSet(x, \"item\", Option.Some(\"b\")); }",
+            "class Box { item: Option<string>; }\nfn main() { const x = new Box { item: Option.Some(\"a\") }; Reflect.FieldSet(x, \"item\", Option.Some(\"b\")); }",
             "E_REFLECT_FIELD_WRITE",
         ),
         (
@@ -90,5 +90,5 @@ fn owned_storage_closes_reflection_hot_and_container_boundaries() {
         );
     }
     check("fn seed() -> Option<string> { return Option.Some(\"g\"); }\nvar g: Option<string> = seed();\nfn main() {}").unwrap();
-    check("fn f(xs: List<Option<string>>, ys: List<Result<string, int32>>, q: Queue<Result<string, int32>>, m: Map<string, Option<bytes>>, s: Set<Option<string>>, a: Array<Option<string>>) {\n    let snapshot = m.Values();\n    let set_snapshot = s.Values();\n    let array = [Option.Some(\"x\"), Option.None()];\n    xs.Contains(Option.None());\n    xs.IndexOf(Option.None());\n    xs.CountOf(Option.None());\n    xs.RemoveValue(Option.None());\n    ys.Contains(Result.Error(1));\n}\nfn main() {}").unwrap();
+    check("fn f(xs: List<Option<string>>, ys: List<Result<string, int32>>, q: Queue<Result<string, int32>>, m: Map<string, Option<bytes>>, s: Set<Option<string>>, a: Array<Option<string>>) {\n    const snapshot = m.Values();\n    const set_snapshot = s.Values();\n    const array = [Option.Some(\"x\"), Option.None()];\n    xs.Contains(Option.None());\n    xs.IndexOf(Option.None());\n    xs.CountOf(Option.None());\n    xs.RemoveValue(Option.None());\n    ys.Contains(Result.Error(1));\n}\nfn main() {}").unwrap();
 }

@@ -30,8 +30,8 @@ impl Fixture {
                 "[package]\nname='entry_probe'\nentry='main.wang'\n",
             ),
             ("main.wang", "fn main() {}"),
-            ("chosen.wang", "fn main() { let x = 7; }"),
-            ("broken.wang", "fn main() { let yes: bool = 42; }"),
+            ("chosen.wang", "fn main() { const x = 7; }"),
+            ("broken.wang", "fn main() { const yes: bool = 42; }"),
             ("unit/one.test.wang", "@Test fn one() {}"),
             ("other.test.wang", "@Test fn other() {}"),
         ] {
@@ -134,7 +134,7 @@ fn check_keeps_the_requested_file_instead_of_the_default_entry() {
         f.check("", all).unwrap();
         assert!(f.check("broken.wang", all).is_err());
     }
-    fs::write(f.0.join("main.wang"), "fn main() { let yes: bool = 42; }").unwrap();
+    fs::write(f.0.join("main.wang"), "fn main() { const yes: bool = 42; }").unwrap();
     f.check("chosen.wang", true).unwrap();
 }
 

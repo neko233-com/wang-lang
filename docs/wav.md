@@ -7,10 +7,10 @@ import wav;
 import binary;
 
 fn main() {
-    let pcm = Crypto.HexDecodeBytes("0080ff7f0100ffff");
-    let result = wav.encode_pcm16(pcm, 0, 2, 2, 48000, 52);
+    const pcm = Crypto.HexDecodeBytes("0080ff7f0100ffff");
+    const result = wav.encode_pcm16(pcm, 0, 2, 2, 48000, 52);
     if (!result.ok) { Panic(result.code); }
-    let info = wav.inspect_pcm16(result.data, 0, result.data.Len(), 2, 2);
+    const info = wav.inspect_pcm16(result.data, 0, result.data.Len(), 2, 2);
     if (!info.ok) { Panic(info.code); }
     AssertEq(info.frames, 2);
     AssertEq(binary.read_signed_le(result.data, info.pcm_offset + 6, 2), -1);

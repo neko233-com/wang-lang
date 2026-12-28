@@ -3,12 +3,12 @@
 // 越界写与过期窗口的拒绝由解释器 Rust 定位测试覆盖（native 写陷阱传播属 AOT
 // 待验项）。VM 与 `--native` 双端对拍。
 
-let OWNER: bytes = b"abcdef";
-let VIEW: memview = OWNER.View().Sub(1, 4);
+const OWNER: bytes = b"abcdef";
+const VIEW: memview = OWNER.View().Sub(1, 4);
 
 fn trace_get(trace: Channel<int>, index: int32) {
     trace.Send(1);
-    let _ = VIEW[index];
+    const _ = VIEW[index];
 }
 
 fn assert_bounds_failure(task: Task, trace: Channel<int>) {
@@ -23,9 +23,9 @@ fn assert_bounds_failure(task: Task, trace: Channel<int>) {
 
 @Test
 fn memview_get_rejects_negative_and_out_of_range() {
-    let trace: Channel<int> = Channel.Create(4);
+    const trace: Channel<int> = Channel.Create(4);
     assert_bounds_failure(Task.LaunchFallible(trace_get, trace, -1), trace);
-    let trace2: Channel<int> = Channel.Create(4);
+    const trace2: Channel<int> = Channel.Create(4);
     assert_bounds_failure(Task.LaunchFallible(trace_get, trace2, 3), trace2);
 }
 
@@ -35,7 +35,7 @@ fn memview_in_range_reads_and_write_through() {
     AssertEq(VIEW.Get(2), 100);
     VIEW.Set(0, 65);
     AssertEq(OWNER[1], 65);
-    let child = VIEW.Sub(0, 2);
+    const child = VIEW.Sub(0, 2);
     AssertEq(child.Len(), 2);
     AssertEq(child.Get(1), 99);
 }

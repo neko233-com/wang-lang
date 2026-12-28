@@ -2,8 +2,8 @@ import server;
 
 @Test
 fn binary_frames_and_short_headers() {
-    let payload: bytes = Crypto.HexDecodeBytes("00ff0001");
-    let frame = server.frame(payload);
+    const payload: bytes = Crypto.HexDecodeBytes("00ff0001");
+    const frame = server.frame(payload);
     AssertEq(server.frame_len(frame), 4);
     AssertEq(frame[4], 0);
     AssertEq(frame[5], 255);
@@ -14,15 +14,15 @@ fn binary_frames_and_short_headers() {
 
 @Test
 fn server_codec_matches_existing_wire_contract() {
-    let min: int64 = -9223372036854775807 - 1;
-    let params = server.pack_i64(min, 9223372036854775807);
+    const min: int64 = -9223372036854775807 - 1;
+    const params = server.pack_i64(min, 9223372036854775807);
     AssertEq(Crypto.HexEncode(params), "0000000000000080ffffffffffffff7f");
     AssertEq(server.unpack_i64(params), min);
     AssertEq(server.frame_len(Crypto.HexDecodeBytes("ffffffff")), 4294967295);
     AssertEq(server.frame_len(b"abc"), -1);
     AssertEq(server.unpack_i64(b"1234567"), 0);
     AssertEq(Crypto.HexEncode(server.frame(Bytes.New(0))), "00000000");
-    let packet = server.frame(params);
+    const packet = server.frame(params);
     params[0] = 123;
     AssertEq(packet[4], 0);
     AssertEq(server.frame_len(packet), 16);
@@ -30,12 +30,12 @@ fn server_codec_matches_existing_wire_contract() {
 
 @Test
 fn rpc_reuses_stream_across_send_boundary() {
-    let srv = server.bind("127.0.0.1:0");
+    const srv = server.bind("127.0.0.1:0");
     server.start(srv, "echo");
-    let client = server.rpc_client(server.addr(srv));
+    const client = server.rpc_client(server.addr(srv));
     Net.SetTimeout(client.handle, 3000);
-    let small = Bytes.New(256);
-    let large = Bytes.New(257);
+    const small = Bytes.New(256);
+    const large = Bytes.New(257);
     small[255] = 255;
     large[256] = 128;
     AssertEq(client.call(small), small);
@@ -47,11 +47,11 @@ fn rpc_reuses_stream_across_send_boundary() {
 
 @Test
 fn reuse_connection_and_shutdown_idle_peer() {
-    let srv = server.bind("127.0.0.1:0");
+    const srv = server.bind("127.0.0.1:0");
     server.start(srv, "echo");
-    let client = server.rpc_client(server.addr(srv));
+    const client = server.rpc_client(server.addr(srv));
     Net.SetTimeout(client.handle, 3000);
-    let payload: bytes = Crypto.HexDecodeBytes("00ff0001");
+    const payload: bytes = Crypto.HexDecodeBytes("00ff0001");
     AssertEq(client.call(payload), payload);
     AssertEq(client.call(b"second"), b"second");
     AssertEq(server.count(srv), 1);
@@ -62,13 +62,13 @@ fn reuse_connection_and_shutdown_idle_peer() {
 
 @Test
 fn echo_rpc_roundtrip() {
-    let srv = server.bind("127.0.0.1:0");
+    const srv = server.bind("127.0.0.1:0");
     server.start(srv, "echo");
 
-    let client = server.rpc_client(server.addr(srv));
+    const client = server.rpc_client(server.addr(srv));
     Net.SetTimeout(client.handle, 3000);
-    let payload: bytes = b"hello-wang";
-    let reply = client.call(payload);
+    const payload: bytes = b"hello-wang";
+    const reply = client.call(payload);
 
     AssertEq(reply.Len(), payload.Len());
     AssertEq(reply[0], 104);
@@ -80,15 +80,15 @@ fn echo_rpc_roundtrip() {
 
 @Test
 fn add_rpc_parameterized_call() {
-    let srv = server.bind("127.0.0.1:0");
+    const srv = server.bind("127.0.0.1:0");
     server.start(srv, "add");
 
-    let client = server.rpc_client(server.addr(srv));
+    const client = server.rpc_client(server.addr(srv));
     Net.SetTimeout(client.handle, 3000);
-    let params: bytes = server.pack_i64(40, 2);
-    let reply = client.call(params);
+    const params: bytes = server.pack_i64(40, 2);
+    const reply = client.call(params);
 
-    let sum = server.unpack_i64(reply);
+    const sum = server.unpack_i64(reply);
     AssertEq(sum, 42);
 
     client.close();
@@ -97,12 +97,12 @@ fn add_rpc_parameterized_call() {
 
 @Test
 fn rpc_close_is_idempotent_across_aliases() {
-    let srv = server.bind("127.0.0.1:0");
+    const srv = server.bind("127.0.0.1:0");
     server.start(srv, "echo");
-    let client = server.rpc_client(server.addr(srv));
+    const client = server.rpc_client(server.addr(srv));
     Net.SetTimeout(client.handle, 3000);
-    let alias = client;
-    let echoed = client.call(b"done");
+    const alias = client;
+    const echoed = client.call(b"done");
     client.close();
     server.shutdown(srv, 1000);
     alias.close();
@@ -119,19 +119,19 @@ fn expect_rpc_error(reply: server.RpcReply, code: string, length: int64) {
 
 @Test
 fn rpc_preflight_allows_retry_and_keeps_response_boundaries() {
-    let srv = server.bind("127.0.0.1:0");
+    const srv = server.bind("127.0.0.1:0");
     server.start(srv, "echo");
-    let client = server.rpc_client(server.addr(srv));
+    const client = server.rpc_client(server.addr(srv));
     Net.SetTimeout(client.handle, 3000);
-    let invalid = client.call_limited(b"unsent", -1);
-    let above = client.call_limited(b"also unsent", 16777217);
-    let empty = client.call_limited(Bytes.New(0), 8);
-    let both = client.call_limited(Bytes.New(0), -1);
-    let large = Bytes.New(257);
+    const invalid = client.call_limited(b"unsent", -1);
+    const above = client.call_limited(b"also unsent", 16777217);
+    const empty = client.call_limited(Bytes.New(0), 8);
+    const both = client.call_limited(Bytes.New(0), -1);
+    const large = Bytes.New(257);
     large[256] = 255;
-    let received = client.call_limited(large, 257);
-    let next = client.call_limited(b"another", 16777216);
-    let last = client.call(b"last");
+    const received = client.call_limited(large, 257);
+    const next = client.call_limited(b"another", 16777216);
+    const last = client.call(b"last");
     client.close();
     server.shutdown(srv, 1000);
 
@@ -151,13 +151,13 @@ fn rpc_preflight_allows_retry_and_keeps_response_boundaries() {
 
 @Test
 fn rpc_limit_is_for_the_reply_and_allows_empty_success() {
-    let srv = server.bind("127.0.0.1:0");
+    const srv = server.bind("127.0.0.1:0");
     server.start(srv, "add");
-    let client = server.rpc_client(server.addr(srv));
+    const client = server.rpc_client(server.addr(srv));
     Net.SetTimeout(client.handle, 3000);
-    let empty = client.call_limited(b"short", 0);
-    let answer = client.call_limited(server.pack_i64(40, 2), 8);
-    let open = !client.is_closed();
+    const empty = client.call_limited(b"short", 0);
+    const answer = client.call_limited(server.pack_i64(40, 2), 8);
+    const open = !client.is_closed();
     client.close();
     server.shutdown(srv, 1000);
 
@@ -174,23 +174,23 @@ fn rpc_limit_is_for_the_reply_and_allows_empty_success() {
 
 @Test
 fn rpc_oversized_reply_closes_only_this_client_and_returns_no_payload() {
-    let srv = server.bind("127.0.0.1:0");
+    const srv = server.bind("127.0.0.1:0");
     server.start(srv, "echo");
-    let addr = server.addr(srv);
-    let client = server.rpc_client(addr);
+    const addr = server.addr(srv);
+    const client = server.rpc_client(addr);
     Net.SetTimeout(client.handle, 3000);
-    let alias = client;
-    let refused = client.call_limited(b"four", 3);
-    let closed = alias.is_closed();
-    let late = alias.call_limited(b"late", 4);
+    const alias = client;
+    const refused = client.call_limited(b"four", 3);
+    const closed = alias.is_closed();
+    const late = alias.call_limited(b"late", 4);
     client.close();
     alias.close();
 
-    let fresh = server.rpc_client(addr);
+    const fresh = server.rpc_client(addr);
     Net.SetTimeout(fresh.handle, 3000);
-    let old_api = fresh.call(b"same listener");
-    let no_space = fresh.call_limited(b"x", 0);
-    let terminal = fresh.call_limited(Bytes.New(0), -1);
+    const old_api = fresh.call(b"same listener");
+    const no_space = fresh.call_limited(b"x", 0);
+    const terminal = fresh.call_limited(Bytes.New(0), -1);
     fresh.close();
     server.shutdown(srv, 1000);
 

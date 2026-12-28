@@ -6,11 +6,11 @@
 import heap;
 
 fn main() {
-    let jobs = heap.max_queue();
+    const jobs = heap.max_queue();
     jobs.push("export", 1);
     jobs.push("notify", 3);
     jobs.change("export", 3);
-    let first = jobs.pop();
+    const first = jobs.pop();
     if (first.ok) { Io.Println(first.key); } // export
 }
 ```

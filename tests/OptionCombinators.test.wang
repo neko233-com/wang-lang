@@ -51,8 +51,8 @@ fn positive(value: int32) -> bool {
 
 @Test
 fn predicates_and_fallback_preserve_scalar_payloads() {
-    let present: Option<int32> = Option.Some(41);
-    let absent: Option<int32> = Option.None();
+    const present: Option<int32> = Option.Some(41);
+    const absent: Option<int32> = Option.None();
     Assert(Option.IsSome(present));
     Assert(!Option.IsNone(present));
     AssertEq(Option.UnwrapOr(present, 0), 41);
@@ -60,105 +60,105 @@ fn predicates_and_fallback_preserve_scalar_payloads() {
     Assert(Option.IsNone(absent));
     AssertEq(Option.UnwrapOr(absent, 99), 99);
 
-    let flag: Option<bool> = Option.Some(false);
+    const flag: Option<bool> = Option.Some(false);
     Assert(Option.IsSome(flag));
     AssertEq(Option.UnwrapOr(flag, true), false);
-    let wide: Option<int64> = Option.Some(10000000000);
+    const wide: Option<int64> = Option.Some(10000000000);
     AssertEq(Option.UnwrapOr(wide, 0), 10000000000);
     Assert(Option.IsSome(Option.Some(0.25)));
-    let absent_float: Option<float64> = Option.None();
+    const absent_float: Option<float64> = Option.None();
     AssertEq(Option.UnwrapOr(absent_float, 0.5), 0.5);
 }
 
 @Test
 fn map_calls_only_for_some_and_changes_payload_type() {
     calls = 0;
-    let present: Option<int32> = Option.Some(4);
-    let mapped = Option.Map(present, inc);
+    const present: Option<int32> = Option.Some(4);
+    const mapped = Option.Map(present, inc);
     AssertEq(Option.UnwrapOr(mapped, 0), 5);
     AssertEq(calls, 1);
 
     calls = 0;
-    let absent: Option<int32> = Option.None();
-    let skipped = Option.Map(absent, inc);
+    const absent: Option<int32> = Option.None();
+    const skipped = Option.Map(absent, inc);
     Assert(Option.IsNone(skipped));
     AssertEq(calls, 0);
 
-    let small: Option<int8> = Option.Some(127);
-    let widened = Option.Map(small, widen);
+    const small: Option<int8> = Option.Some(127);
+    const widened = Option.Map(small, widen);
     AssertEq(Option.UnwrapOr(widened, -1), 128);
 
-    let measured: Option<float64> = Option.Some(3.0);
-    let halved = Option.Map(measured, half_float);
+    const measured: Option<float64> = Option.Some(3.0);
+    const halved = Option.Map(measured, half_float);
     AssertEq(Option.UnwrapOr(halved, 0.0), 1.5);
-    let empty: Option<float64> = Option.None();
+    const empty: Option<float64> = Option.None();
     Assert(Option.IsNone(Option.Map(empty, half_float)));
 }
 
 @Test
 fn and_then_short_circuits_none_and_may_change_layout() {
     calls = 0;
-    let even = Option.AndThen(Option.Some(8), halve);
+    const even = Option.AndThen(Option.Some(8), halve);
     AssertEq(Option.UnwrapOr(even, 0), 4);
     AssertEq(calls, 2);
 
     calls = 0;
-    let odd_value = Option.AndThen(Option.Some(9), halve);
+    const odd_value = Option.AndThen(Option.Some(9), halve);
     Assert(Option.IsNone(odd_value));
     AssertEq(calls, 2);
 
     calls = 0;
-    let absent: Option<int32> = Option.None();
+    const absent: Option<int32> = Option.None();
     Assert(Option.IsNone(Option.AndThen(absent, halve)));
     AssertEq(calls, 0);
 
-    let flag = Option.AndThen(Option.Some(7), odd);
+    const flag = Option.AndThen(Option.Some(7), odd);
     AssertEq(Option.UnwrapOr(flag, false), true);
 
-    let wide = Option.AndThen(Option.Some(5), wide_from);
+    const wide = Option.AndThen(Option.Some(5), wide_from);
     AssertEq(Option.UnwrapOr(wide, 0), 10000000005);
-    let wide_none = Option.AndThen(Option.Some(-1), wide_from);
+    const wide_none = Option.AndThen(Option.Some(-1), wide_from);
     Assert(Option.IsNone(wide_none));
 }
 
 @Test
 fn or_else_invokes_zero_argument_fallback_only_for_none() {
     calls = 0;
-    let keep = Option.OrElse(Option.Some(5), fallback);
+    const keep = Option.OrElse(Option.Some(5), fallback);
     AssertEq(Option.UnwrapOr(keep, 0), 5);
     AssertEq(calls, 0);
 
-    let recovered: Option<int32> = Option.None();
-    let filled = Option.OrElse(recovered, fallback);
+    const recovered: Option<int32> = Option.None();
+    const filled = Option.OrElse(recovered, fallback);
     AssertEq(Option.UnwrapOr(filled, 0), 77);
     AssertEq(calls, 4);
 
-    let absent_wide: Option<int64> = Option.None();
-    let wide = Option.OrElse(absent_wide, default_wide);
+    const absent_wide: Option<int64> = Option.None();
+    const wide = Option.OrElse(absent_wide, default_wide);
     AssertEq(Option.UnwrapOr(wide, 0), 9000000000);
-    let kept_wide: Option<int64> = Option.Some(42);
+    const kept_wide: Option<int64> = Option.Some(42);
     AssertEq(Option.UnwrapOr(Option.OrElse(kept_wide, default_wide), 0), 42);
 }
 
 @Test
 fn filter_keeps_some_payload_only_when_predicate_is_true() {
     calls = 0;
-    let kept = Option.Filter(Option.Some(3), positive);
+    const kept = Option.Filter(Option.Some(3), positive);
     AssertEq(Option.UnwrapOr(kept, -1), 3);
     AssertEq(calls, 5);
 
     calls = 0;
-    let dropped = Option.Filter(Option.Some(-2), positive);
+    const dropped = Option.Filter(Option.Some(-2), positive);
     Assert(Option.IsNone(dropped));
     AssertEq(calls, 5);
 
     calls = 0;
-    let absent: Option<int32> = Option.None();
-    let skipped = Option.Filter(absent, positive);
+    const absent: Option<int32> = Option.None();
+    const skipped = Option.Filter(absent, positive);
     Assert(Option.IsNone(skipped));
     AssertEq(calls, 0);
 
-    let flag = Option.Filter(Option.Some(true), positive_flag);
+    const flag = Option.Filter(Option.Some(true), positive_flag);
     AssertEq(Option.UnwrapOr(flag, false), true);
 }
 
@@ -173,63 +173,63 @@ fn bump_fallback() -> int32 {
 
 @Test
 fn option_ok_or_maps_some_and_none_with_error_payload() {
-    let absent: Option<int32> = Option.None();
-    let failed = Option.OkOr(absent, -7);
+    const absent: Option<int32> = Option.None();
+    const failed = Option.OkOr(absent, -7);
     Assert(Result.IsErr(failed));
     AssertEq(Result.ErrorOr(failed, 0), -7);
 
-    let present: Option<int32> = Option.Some(42);
-    let ok = Option.OkOr(present, -7);
+    const present: Option<int32> = Option.Some(42);
+    const ok = Option.OkOr(present, -7);
     Assert(Result.IsOk(ok));
     AssertEq(Result.UnwrapOr(ok, 0), 42);
 
-    let flag: Option<bool> = Option.Some(true);
-    let ok_flag = Option.OkOr(flag, -1);
+    const flag: Option<bool> = Option.Some(true);
+    const ok_flag = Option.OkOr(flag, -1);
     Assert(Result.IsOk(ok_flag));
     AssertEq(Result.UnwrapOr(ok_flag, false), true);
 
-    let wide: Option<int64> = Option.Some(10000000000);
-    let ok_wide = Option.OkOr(wide, -1);
+    const wide: Option<int64> = Option.Some(10000000000);
+    const ok_wide = Option.OkOr(wide, -1);
     Assert(Result.IsOk(ok_wide));
     AssertEq(Result.UnwrapOr(ok_wide, 0), 10000000000);
 }
 
 @Test
 fn result_to_option_discards_error_and_preserves_ok_payload() {
-    let ok: Result<int32, int32> = Result.Ok(42);
-    let some = Result.ToOption(ok);
+    const ok: Result<int32, int32> = Result.Ok(42);
+    const some = Result.ToOption(ok);
     Assert(Option.IsSome(some));
     AssertEq(Option.UnwrapOr(some, 0), 42);
 
-    let error: Result<int32, int32> = Result.Error(-7);
+    const error: Result<int32, int32> = Result.Error(-7);
     Assert(Option.IsNone(Result.ToOption(error)));
 
-    let flag: Result<bool, int32> = Result.Ok(true);
+    const flag: Result<bool, int32> = Result.Ok(true);
     AssertEq(Option.UnwrapOr(Result.ToOption(flag), false), true);
 
-    let wide: Result<int64, int32> = Result.Ok(10000000000);
+    const wide: Result<int64, int32> = Result.Ok(10000000000);
     AssertEq(Option.UnwrapOr(Result.ToOption(wide), 0), 10000000000);
 }
 
 @Test
 fn unwrap_or_evaluates_fallback_eagerly_in_argument_order() {
     calls = 0;
-    let present: Option<int32> = Option.Some(5);
+    const present: Option<int32> = Option.Some(5);
     AssertEq(Option.UnwrapOr(present, bump_fallback()), 5);
     AssertEq(calls, 6);
 
     calls = 0;
-    let absent: Option<int32> = Option.None();
+    const absent: Option<int32> = Option.None();
     AssertEq(Option.UnwrapOr(absent, bump_fallback()), 99);
     AssertEq(calls, 6);
 
     calls = 0;
-    let ok: Result<int32, int32> = Result.Ok(5);
+    const ok: Result<int32, int32> = Result.Ok(5);
     AssertEq(Result.UnwrapOr(ok, bump_fallback()), 5);
     AssertEq(calls, 6);
 
     calls = 0;
-    let error: Result<int32, int32> = Result.Error(7);
+    const error: Result<int32, int32> = Result.Error(7);
     AssertEq(Result.ErrorOr(error, bump_fallback()), 7);
     AssertEq(calls, 6);
 }

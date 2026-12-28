@@ -29,14 +29,14 @@ impl Scratch {
     fn write_source(&self, capture: i32) {
         let source = format!(r#"
 async fn echo(n: int32) -> int32 {{
-    let deadline: Task = Task.AfterMs(n);
-    let ready: bool = await deadline.Join();
+    const deadline: Task = Task.AfterMs(n);
+    const ready: bool = await deadline.Join();
     Assert(ready);
     return n;
 }}
 fn main() {{
-    let pending: Task<int32> = Task.Launch(echo, {capture});
-    let result: int32 = await pending;
+    const pending: Task<int32> = Task.Launch(echo, {capture});
+    const result: int32 = await pending;
     Io.Println(result);
 }}
 "#);

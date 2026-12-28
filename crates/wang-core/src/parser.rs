@@ -250,6 +250,11 @@ impl Parser {
         let mut annotations = self.parse_annotations();
         let is_pub = self.eat(&TokenKind::Pub).is_some();
         annotations.extend(self.parse_annotations());
+        if let Some(token) = self.eat(&TokenKind::Static) {
+            if !matches!(self.peek(), TokenKind::Const | TokenKind::Var | TokenKind::Hot) {
+                self.error(token.span, "`static` qualifies module-level `const` or `var` declarations only");
+            }
+        }
         match self.peek().clone() {
             TokenKind::Fn => Some(Item::Fn(self.parse_fn(false, is_pub, annotations))),
             TokenKind::Async => {
@@ -323,7 +328,7 @@ impl Parser {
                 }
                 Some(Item::Import(self.parse_import()))
             }
-            TokenKind::Let | TokenKind::Var | TokenKind::Hot => {
+            TokenKind::Const | TokenKind::Var | TokenKind::Hot => {
                 Some(Item::Global(self.parse_global(is_pub, annotations)))
             }
             other => {
@@ -331,7 +336,7 @@ impl Parser {
                 self.error(
                     span,
                     format!(
-                        "expected an item (`fn`, `struct`, `import`, `let`, `val`, `var`, `extern`), found {}",
+                        "expected an item (`fn`, `struct`, `import`, `const`, `var`, `extern`), found {}",
                         other.describe()
                     ),
                 );
@@ -361,6 +366,8 @@ impl Parser {
             };
             if let Some(replacement) = replacement {
                 self.error(name_span, format!("annotation `@{name}` was renamed to `@{replacement}`"));
+            } else if !name.split('.').all(|part| part.chars().next().is_some_and(char::is_uppercase)) {
+                self.error(name_span, format!("annotation `@{name}` must use PascalCase in every segment"));
             }
             let mut args = Vec::new();
             if self.eat(&TokenKind::LParen).is_some() {
@@ -495,8 +502,9 @@ impl Parser {
                 | TokenKind::Import
                 | TokenKind::Extern
                 | TokenKind::Pub
+                | TokenKind::Static
                 | TokenKind::Readonly
-                | TokenKind::Let
+                | TokenKind::Const
                 | TokenKind::Var
                 | TokenKind::Hot => return,
                 _ => {
@@ -936,12 +944,12 @@ impl Parser {
                 self.advance();
                 true
             }
-            TokenKind::Let => {
+            TokenKind::Const => {
                 self.advance();
                 false
             }
             _ => {
-                self.error(self.peek_span(), "expected `let`/`val` or `var`");
+                self.error(self.peek_span(), "expected `const` or `var`");
                 self.advance();
                 false
             }
@@ -1069,7 +1077,7 @@ impl Parser {
 
     fn parse_statement(&mut self) -> Option<Stmt> {
         match self.peek().clone() {
-            TokenKind::Let => Some(self.parse_let(false)),
+            TokenKind::Const => Some(self.parse_let(false)),
             TokenKind::Var => Some(self.parse_let(true)),
             TokenKind::If => Some(self.parse_if()),
             TokenKind::While => Some(self.parse_while()),
@@ -1852,7 +1860,7 @@ impl Parser {
             if matches!(
                 self.peek(),
                 TokenKind::RParen | TokenKind::LBrace | TokenKind::RBrace | TokenKind::Else
-                    | TokenKind::Semi | TokenKind::Let | TokenKind::Var | TokenKind::Return
+                    | TokenKind::Semi | TokenKind::Const | TokenKind::Var | TokenKind::Return
                     | TokenKind::If | TokenKind::While | TokenKind::For | TokenKind::Break
                     | TokenKind::Continue | TokenKind::Wang | TokenKind::Eof
             ) {

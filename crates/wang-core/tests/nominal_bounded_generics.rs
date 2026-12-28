@@ -79,13 +79,13 @@ fn bound_generic_parser_and_checker_do_not_admit_erased_or_structural_bindings()
         class Wrong implements Other { fn Read(x: int32) -> int32 { return x; } }
         fn Read<T: I>(left: T, right: T) -> int32 { return left.Read(right.Read(1)); }";
     for (body, code) in [
-        ("fn main() { let x = new Wrong {}; let y = Read(x,x); }", "E_GENERIC_BOUND_ARGUMENT"),
-        ("fn main() { let a = new A {}; let b = new B {}; let y = Read(a,b); }", "E_GENERIC_BOUND_ARGUMENT"),
-        ("fn main() { let a: I = new A {}; let y = Read(a,a); }", "E_GENERIC_BOUND_ARGUMENT"),
-        ("fn main() { let a: any = new A {}; let y = Read(a,a); }", "E_GENERIC_BOUND_ARGUMENT"),
-        ("fn main() { let indirect = Read; }", "E_GENERIC_TARGET"),
+        ("fn main() { const x = new Wrong {}; const y = Read(x,x); }", "E_GENERIC_BOUND_ARGUMENT"),
+        ("fn main() { const a = new A {}; const b = new B {}; const y = Read(a,b); }", "E_GENERIC_BOUND_ARGUMENT"),
+        ("fn main() { const a: I = new A {}; const y = Read(a,a); }", "E_GENERIC_BOUND_ARGUMENT"),
+        ("fn main() { const a: any = new A {}; const y = Read(a,a); }", "E_GENERIC_BOUND_ARGUMENT"),
+        ("fn main() { const indirect = Read; }", "E_GENERIC_TARGET"),
         ("fn main() { Task.Launch(Read, new A {}, new A {}); }", "E_GENERIC_TARGET"),
-        ("let g: int32 = Read(new A {}, new A {}); fn main() {}", "E_GENERIC_TARGET"),
+        ("const g: int32 = Read(new A {}, new A {}); fn main() {}", "E_GENERIC_TARGET"),
         ("fn Lost<T: I>(x: T) -> int32 { return x.ClassOnly(1); } fn main() {}", "E_GENERIC_BOUND_BODY"),
         ("fn Two<T: I,U: I>(x: T,y: U) -> int32 { return x.Read(1); } fn main() {}", "E_GENERIC_BOUND_DECL"),
         ("fn Invalid<T: A>(x: T) -> int32 { return x.Read(1); } fn main() {}", "E_GENERIC_BOUND_DECL"),
@@ -157,8 +157,8 @@ fn stock_windows_preflights_admit_ordinary_bounds_and_refuse_a_typed_mix() {
         fn Bound<T: I>(x: T) -> int32 { return x.Read(1); }\n";
     const TYPED: &str = "async fn echo(n: int32) -> int32 { return n; }
         fn main() {
-            let pending: Task<int32> = Task.Launch(echo, 42);
-            let result: int32 = await pending;
+            const pending: Task<int32> = Task.Launch(echo, 42);
+            const result: int32 = await pending;
             Io.Println(result);
         }";
     fs::write(path("single.wang"), format!("{BOUND}fn main() {{}}")).unwrap();

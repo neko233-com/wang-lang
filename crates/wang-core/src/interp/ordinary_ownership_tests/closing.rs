@@ -12,16 +12,16 @@ const WAIT: Duration = Duration::from_secs(5);
 
 const SCOPED: &str = r#"
 fn channel() -> Channel<int64> {
-    let value: Channel<int64> = Channel.Create(2);
+    const value: Channel<int64> = Channel.Create(2);
     return value;
 }
 fn ready_count(value: Channel<int64>) -> int64 { return value.Len(); }
 fn held_timer() -> Task {
-    let delay: int32 = 60000;
+    const delay: int32 = 60000;
     return Task.AfterMs(delay);
 }
 fn immediate() -> Task {
-    let delay: int32 = 0;
+    const delay: int32 = 0;
     return Task.AfterMs(delay);
 }
 fn done(task: Task) -> bool { return task.IsDone(); }
@@ -30,15 +30,15 @@ fn release_pair(ch: Channel<int64>) { ch.TrySend(9); }
 fn idle() {}
 
 async fn observer(dep: Task) {
-    let observed = await dep.Join();
+    const observed = await dep.Join();
 }
 fn select_owned(ready: Channel<int64>, a: Channel<int64>, b: Channel<int64>) {
     ready.TrySend(1);
-    let index = Channel.Select([a, b]);
+    const index = Channel.Select([a, b]);
     ready.TrySend(2);
 }
 fn failing_entry(dep: Task, ready: Channel<int64>, a: Channel<int64>, b: Channel<int64>) {
-    let delay: int32 = 60000;
+    const delay: int32 = 60000;
     Task.AfterMs(delay);
     Task.LaunchResumable(observer, dep);
     Task.LaunchFallible(select_owned, ready, a, b);

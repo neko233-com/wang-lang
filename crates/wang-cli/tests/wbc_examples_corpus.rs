@@ -120,15 +120,15 @@ fn async_continuation_example_matches_vm_and_wbc() {
 #[test]
 fn repeated_scoped_bindings_narrow_globals_and_float_literals_match_vm_and_wbc() {
     let scratch = Scratch::new();
-    let mut source = String::from("let CHUNK = 65536;\nfn main() {\n    var total: int64 = 0;\n");
+    let mut source = String::from("const CHUNK = 65536;\nfn main() {\n    var total: int64 = 0;\n");
     for i in 0..280 {
         source.push_str(&format!(
             "    if (Time.NowMs() >= 0) {{ let v{i}: int64 = {i}; total += v{i}; }}\n"
         ));
     }
     source.push_str(
-        "    let buf = Bytes.New(CHUNK);\n\
-         let mixed = [1, 2.5, 3];\n\
+        "    const buf = Bytes.New(CHUNK);\n\
+         const mixed = [1, 2.5, 3];\n\
          Io.Println(total);\n\
          Io.Println(buf.Len());\n\
          Io.Println(mixed[0] + mixed[1] + mixed[2]);\n\
@@ -155,11 +155,11 @@ fn is_even(n: int) -> bool {
     return n % 2 == 0;
 }
 fn main() {
-    let f = is_even;
+    const f = is_even;
     Io.Println(f(4));
-    let g = f;
+    const g = f;
     Io.Println(g(3));
-    let xs: List<int> = List.New();
+    const xs: List<int> = List.New();
     xs.Push(2);
     xs.Push(4);
     Io.Println(xs.Where(f).Len());

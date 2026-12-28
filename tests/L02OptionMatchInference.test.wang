@@ -23,7 +23,7 @@ fn typed(input: int32) -> Option<int32> {
 }
 
 fn none_first(action: Intent, input: int32, stop: bool) -> Option<int32> {
-    let pending = match (subject(action)) {
+    const pending = match (subject(action)) {
         Intent.Wait if (guard(stop)) => Option.None(),
         Intent.Wait => Option.Some(payload(input)),
         Intent.Move => Option.Some(payload(input)),
@@ -32,7 +32,7 @@ fn none_first(action: Intent, input: int32, stop: bool) -> Option<int32> {
 }
 
 fn some_first(action: Intent, input: int32, stop: bool) -> Option<int32> {
-    let pending = match (subject(action)) {
+    const pending = match (subject(action)) {
         Intent.Move => Option.Some(payload(input)),
         Intent.Wait if (guard(stop)) => Option.None(),
         Intent.Wait => Option.Some(payload(input)),
@@ -41,7 +41,7 @@ fn some_first(action: Intent, input: int32, stop: bool) -> Option<int32> {
 }
 
 fn typed_sibling(action: Intent, input: int32) -> Option<int32> {
-    let pending = match (subject(action)) {
+    const pending = match (subject(action)) {
         Intent.Wait => Option.None(),
         Intent.Move => typed(input),
     };
@@ -49,7 +49,7 @@ fn typed_sibling(action: Intent, input: int32) -> Option<int32> {
 }
 
 fn wide_sibling(parked: bool, input: int64) -> Option<int64> {
-    let pending = match (parked) {
+    const pending = match (parked) {
         true => Option.None(),
         false => Option.Some(input),
     };
@@ -57,7 +57,7 @@ fn wide_sibling(parked: bool, input: int64) -> Option<int64> {
 }
 
 fn all_none(parked: bool) -> Option<bool> {
-    let pending = match (parked) {
+    const pending = match (parked) {
         true => Option.None(),
         false => Option.None(),
     };
@@ -65,7 +65,7 @@ fn all_none(parked: bool) -> Option<bool> {
 }
 
 fn explicit(action: Intent, input: int32) -> Option<int32> {
-    let pending: Option<int32> = match (action) {
+    const pending: Option<int32> = match (action) {
         Intent.Wait => Option.None(),
         Intent.Move => Option.Some(input),
     };
@@ -122,7 +122,7 @@ fn check_options() -> int32 {
     if (number(typed_sibling(Intent.Wait, 9)) != -1 || trace != 1) {
         return 57;
     }
-    let minimum: int64 = -9223372036854775807 - 1;
+    const minimum: int64 = -9223372036854775807 - 1;
     if (wide_number(wide_sibling(false, minimum)) != minimum ||
     wide_number(wide_sibling(false, 0)) != 0 ||
     wide_number(wide_sibling(true, minimum)) != 1) {
@@ -144,7 +144,7 @@ fn exact_scalar_option_match_keeps_guard_and_payload_order() {
 }
 
 fn main() -> int32 {
-    let status = check_options();
+    const status = check_options();
     if (status == 0) {
         Io.Println("contextual Option match passed");
     }

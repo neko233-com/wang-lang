@@ -12,8 +12,8 @@ fn check(source: &str) -> Result<Arc<CheckedProject>, Vec<Diagnostic>> {
 fn float_vector_byte_access_uses_one_checked_effect_and_memory_plan() {
     let p = check(
         r#"fn main() {
-        let b = Bytes.New(17);
-        let v = Simd.LoadFloat32(b, 1);
+        const b = Bytes.New(17);
+        const v = Simd.LoadFloat32(b, 1);
         Simd.StoreFloat32(b, 0, v);
     }"#,
     )

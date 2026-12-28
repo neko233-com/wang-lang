@@ -15,17 +15,17 @@ const TWELVE: u64 = 0x4028_0000_0000_0000;
 
 fn checked() -> Vm<BufferHost> {
     let source = r#"
-let nan = Math.Float64FromBits(0x7ff8_0000_0000_0000);
-let mz = Math.Float64FromBits(0x8000_0000_0000_0000);
-let min_nan_12 = Math.Min(nan, 12.0);
-let min_12_nan = Math.Min(12.0, nan);
-let max_nan_12 = Math.Max(nan, 12.0);
-let max_12_nan = Math.Max(12.0, nan);
-let min_nan_nan = Math.Min(nan, nan);
-let max_nan_nan = Math.Max(nan, nan);
-let min_mz_nan = Math.Min(mz, nan);
-let min_pz_mz = Math.Min(0.0, mz);
-let max_pz_mz = Math.Max(0.0, mz);
+const nan = Math.Float64FromBits(0x7ff8_0000_0000_0000);
+const mz = Math.Float64FromBits(0x8000_0000_0000_0000);
+const min_nan_12 = Math.Min(nan, 12.0);
+const min_12_nan = Math.Min(12.0, nan);
+const max_nan_12 = Math.Max(nan, 12.0);
+const max_12_nan = Math.Max(12.0, nan);
+const min_nan_nan = Math.Min(nan, nan);
+const max_nan_nan = Math.Max(nan, nan);
+const min_mz_nan = Math.Min(mz, nan);
+const min_pz_mz = Math.Min(0.0, mz);
+const max_pz_mz = Math.Max(0.0, mz);
 fn main() {}
 "#;
     let project = build_sources("main.wang", &[("main.wang".into(), source.into())]).unwrap();

@@ -27,7 +27,7 @@ pub fn dirname(path: string) -> string {
     var last: int32 = -1;
     var i: int32 = 0;
     while (i < path.Len()) {
-        let c = path.Substr(i, 1);
+        const c = path.Substr(i, 1);
         if (c == "/" || c == "\\") { last = i; }
         i += 1;
     }
@@ -44,16 +44,16 @@ fn resolve_depth(src: string, base: string, depth: int32) -> string {
     if (depth > 8) {
         Panic("selfhost modules: include depth exceeded (possible cycle)");
     }
-    let lines = src.Split("\n");
+    const lines = src.Split("\n");
     var out: string = "";
     var i: int32 = 0;
     while (i < lines.Len()) {
-        let line = lines.Get(i);
-        let trimmed = line.Trim();
+        const line = lines.Get(i);
+        const trimmed = line.Trim();
         if (trimmed.StartsWith("use \"") && trimmed.EndsWith("\";") && trimmed.Len() > 7) {
-            let rel = trimmed.Substr(5, trimmed.Len() - 7);
-            let full = join_path(base, rel);
-            let body = fs.read_text(full);
+            const rel = trimmed.Substr(5, trimmed.Len() - 7);
+            const full = join_path(base, rel);
+            const body = fs.read_text(full);
             out = out + resolve_depth(body, dirname(full), depth + 1);
         } else {
             out = out + line + "\n";

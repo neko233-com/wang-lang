@@ -13,7 +13,7 @@ fn float32_list_containers_run_on_vm() {
 }
 #[test]
 fn float32_list_queries_keep_exact_element_type() {
-    let source = "fn main() { let xs: List<float32> = [1.5]; let v: float32 = xs.Last(); Assert(v == 1.5); }";
+    let source = "fn main() { const xs: List<float32> = [1.5]; const v: float32 = xs.Last(); Assert(v == 1.5); }";
     let project = check(source).unwrap();
     assert_eq!(project.types.iter().filter(|ty| **ty == wang_core::Type::Float(wang_core::types::FloatTy::F32)).count() > 0, true);
 }

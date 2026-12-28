@@ -10,6 +10,6 @@ pub fn score(value: int32) -> int32 {
 }
 
 fn main() {
-    let source: Option<int32> = Option.Some(5);
+    const source: Option<int32> = Option.Some(5);
     Io.Println(score(game_rule(source)));
 }

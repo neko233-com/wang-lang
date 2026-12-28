@@ -19,7 +19,7 @@ function Test-WangRebuild {
         [void][IO.Directory]::CreateDirectory((Split-Path $dest))
         Copy-Item -LiteralPath (Join-Path $root $source) -Destination $dest
     }
-    Set-Content -LiteralPath "$inputRoot/error.wang" -Value 'fn main() { let x: bool = 7; }'
+    Set-Content -LiteralPath "$inputRoot/error.wang" -Value 'fn main() { const x: bool = 7; }'
     Set-Content -LiteralPath "$inputRoot/private.wang" -Value 'import "selfhost/gates/fixtures/objects/Model.wang" as m; fn main() { m.create(0).hidden(); }'
     [IO.File]::WriteAllBytes("$inputRoot/bad-utf8.wang", [byte[]](0xf0,0x80,0x80,0x80))
     [void][IO.Directory]::CreateDirectory("$inputRoot/reject")

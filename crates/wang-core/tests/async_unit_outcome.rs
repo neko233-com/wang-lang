@@ -26,13 +26,13 @@ fn task_outcome_patterns_and_await_scope_are_checked() {
     let missing = r#"
         async fn work() {}
         async fn wait() {
-            let task = work();
-            let outcome = await task;
-            let code = match (outcome) {
+            const task = work();
+            const outcome = await task;
+            const code = match (outcome) {
                 TaskOutcome.Ready() => 1,
                 TaskOutcome.Cancelled() => 2,
             };
-            let _ = code;
+            const _ = code;
         }
         fn main() {}
     "#;
@@ -42,19 +42,19 @@ fn task_outcome_patterns_and_await_scope_are_checked() {
 
     for (source, code, message) in [
         (
-            "async fn work() {} fn main() { let t = work(); let o = await t; }",
+            "async fn work() {} fn main() { const t = work(); const o = await t; }",
             None, "`await` is only allowed inside an `async fn`",
         ),
         (
-            "async fn work() {} async fn wait() { let o = await work(); let x = match (o) { TaskOutcome.Ready(1) => 1, TaskOutcome.Cancelled() => 2, TaskOutcome.Failed() => 3, }; } fn main() {}",
+            "async fn work() {} async fn wait() { const o = await work(); const x = match (o) { TaskOutcome.Ready(1) => 1, TaskOutcome.Cancelled() => 2, TaskOutcome.Failed() => 3, }; } fn main() {}",
             Some("E_TASK_OUTCOME_PATTERN"), "take no payload argument",
         ),
         (
-            "async fn work() {} async fn wait() { let o = await work(); let x = match (o) { TaskOutcome.Pending() => 1, TaskOutcome.Cancelled() => 2, TaskOutcome.Failed() => 3, }; } fn main() {}",
+            "async fn work() {} async fn wait() { const o = await work(); const x = match (o) { TaskOutcome.Pending() => 1, TaskOutcome.Cancelled() => 2, TaskOutcome.Failed() => 3, }; } fn main() {}",
             Some("E_TASK_OUTCOME_PATTERN"), "unknown TaskOutcome variant",
         ),
         (
-            "async fn work() {} fn main() { let x = TaskOutcome.Ready(); }",
+            "async fn work() {} fn main() { const x = TaskOutcome.Ready(); }",
             None, "unknown variable `TaskOutcome`",
         ),
     ] {

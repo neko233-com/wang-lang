@@ -166,7 +166,7 @@ fn module_ceiling_denies_unlisted_import_before_callback() {
     let source = r#"
 import flags as command_flags;
 extern fn echo_count(value: int64) -> int64;
-let not_started: int64 = echo_count(5);
+const not_started: int64 = echo_count(5);
 fn main() -> int64 { return not_started; }
 "#;
     let mut out = WangValue::default();

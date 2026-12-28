@@ -41,7 +41,7 @@ fn open_project(source: &str) -> Arc<CheckedProject> {
 
 #[test]
 fn check_time_denies_ptr_without_native_pointer_capability() {
-    let source = "fn probe() -> int32 { let p = Ptr.Null(); return 0; }";
+    let source = "fn probe() -> int32 { const p = Ptr.Null(); return 0; }";
     let errors = denied(source, &["Io"]);
     let denied = errors
         .iter()
@@ -52,7 +52,7 @@ fn check_time_denies_ptr_without_native_pointer_capability() {
 
 #[test]
 fn check_time_denies_lib_without_native_pointer_capability() {
-    let source = "fn probe() -> int32 { let h = Lib.Open(\"probe.so\"); return 0; }";
+    let source = "fn probe() -> int32 { const h = Lib.Open(\"probe.so\"); return 0; }";
     let errors = denied(source, &["Io"]);
     let denied = errors
         .iter()
@@ -63,13 +63,13 @@ fn check_time_denies_lib_without_native_pointer_capability() {
 
 #[test]
 fn check_time_permits_ptr_when_native_pointer_listed() {
-    let source = "fn probe() -> int32 { let p = Ptr.Null(); return 0; }";
+    let source = "fn probe() -> int32 { const p = Ptr.Null(); return 0; }";
     policy_build(source, &["NativePointer"]).expect("token in allow list must admit Ptr");
 }
 
 #[test]
 fn load_time_rejects_ptr_when_policy_narrowed() {
-    let project = open_project("fn probe() -> int32 { let p = Ptr.Null(); return 0; }");
+    let project = open_project("fn probe() -> int32 { const p = Ptr.Null(); return 0; }");
     let mut vm = Vm::new(BufferHost::new());
     let allowed: BTreeSet<String> = BTreeSet::from(["Io".to_string()]);
     vm.set_allowed_modules(Some(&allowed));
@@ -84,7 +84,7 @@ fn load_time_rejects_ptr_when_policy_narrowed() {
 
 #[test]
 fn execution_backstop_denies_ptr_after_policy_narrowed() {
-    let project = open_project("fn probe() -> int32 { let p = Ptr.Null(); return 0; }");
+    let project = open_project("fn probe() -> int32 { const p = Ptr.Null(); return 0; }");
     let mut vm = Vm::new(BufferHost::new());
     vm.load(project, false).unwrap();
 
@@ -101,7 +101,7 @@ fn execution_backstop_denies_ptr_after_policy_narrowed() {
 
 #[test]
 fn source_with_ptr_is_rejected_by_host_policy_without_token() {
-    let program = open_project("fn probe() -> int32 { let p = Ptr.Null(); return 0; }");
+    let program = open_project("fn probe() -> int32 { const p = Ptr.Null(); return 0; }");
 
     let denied = ModulePolicy {
         allow: vec!["Io".into()],

@@ -25,7 +25,7 @@ fn write_word(data: bytes, start: int32, word: uint32) {
 }
 
 fn words(a: uint32, b: uint32, c: uint32, d: uint32) -> float32x4 {
-    let src = Bytes.New(17);
+    const src = Bytes.New(17);
     write_word(src, 1, a);
     write_word(src, 5, b);
     write_word(src, 9, c);
@@ -34,21 +34,21 @@ fn words(a: uint32, b: uint32, c: uint32, d: uint32) -> float32x4 {
 }
 
 fn raw_word(data: bytes, start: int32) -> uint32 {
-    let a = data[start] as uint32;
-    let b = data[start + 1] as uint32;
-    let c = data[start + 2] as uint32;
-    let d = data[start + 3] as uint32;
+    const a = data[start] as uint32;
+    const b = data[start + 1] as uint32;
+    const c = data[start + 2] as uint32;
+    const d = data[start + 3] as uint32;
     return a + b * 256 + c * 65536 + d * 16777216;
 }
 
 fn show(data: bytes, start: int32, expected: uint32) {
-    let got = raw_word(data, start);
+    const got = raw_word(data, start);
     AssertEq(got, expected);
     Io.Println(got);
 }
 
 fn report(v: float32x4, a: uint32, b: uint32, c: uint32, d: uint32) {
-    let dest = Bytes.New(19);
+    const dest = Bytes.New(19);
     dest[0] = 153;
     dest[17] = 157;
     dest[18] = 161;
@@ -63,28 +63,28 @@ fn report(v: float32x4, a: uint32, b: uint32, c: uint32, d: uint32) {
 }
 
 fn main() {
-    let a = words(0xff812345, 0x7fe54321, 0x7f800000, 0x80000000);
-    let b = words(0x3f800000, 0xffc23456, 0xff800000, 0x80000000);
-    let c = words(0, 0x80000000, 1, 0xff800000);
-    let d = words(0x7f800000, 0x3f800000, 0x40000000, 0x40000000);
-    let qnan: uint32 = 0x7fc00000;
+    const a = words(0xff812345, 0x7fe54321, 0x7f800000, 0x80000000);
+    const b = words(0x3f800000, 0xffc23456, 0xff800000, 0x80000000);
+    const c = words(0, 0x80000000, 1, 0xff800000);
+    const d = words(0x7f800000, 0x3f800000, 0x40000000, 0x40000000);
+    const qnan: uint32 = 0x7fc00000;
 
-    let sum = ordered_add(a, b);
-    let product = ordered_mul(c, d);
+    const sum = ordered_add(a, b);
+    const product = ordered_mul(c, d);
     AssertEq(trace, 1234);
     report(sum, qnan, qnan, qnan, 0x80000000);
     report(Simd.AddFloat32Canonical(b, a), qnan, qnan, qnan, 0x80000000);
     report(product, qnan, 0x80000000, 2, 0xff800000);
     report(Simd.MulFloat32Canonical(a, b), qnan, qnan, 0xff800000, 0);
 
-    let left = words(0x3f800001, 0x3f800000, 1, 0x7f7fffff);
-    let right = words(0x3f7fffff, 0x3f800000, 0x3f800000, 0x40000000);
-    let addend = words(0xbf800000, 0, 1, 0);
+    const left = words(0x3f800001, 0x3f800000, 1, 0x7f7fffff);
+    const right = words(0x3f7fffff, 0x3f800000, 0x3f800000, 0x40000000);
+    const addend = words(0xbf800000, 0, 1, 0);
     // Lane 0 would be nonzero if fused. Lanes 1–3 retain ordinary IEEE results.
     report(separate(left, right, addend), 0, 0x3f800000, 2, 0x7f800000);
 
     // Copying does not adopt numeric NaN policy. Both original vector inputs survive.
-    let selected = Simd.SelectFloat32(Simd.Int32x4(1, 0, 0, -1), a, b);
+    const selected = Simd.SelectFloat32(Simd.Int32x4(1, 0, 0, -1), a, b);
     report(selected, 0xff812345, 0xffc23456, 0xff800000, 0x80000000);
     Io.Println(trace);
 }

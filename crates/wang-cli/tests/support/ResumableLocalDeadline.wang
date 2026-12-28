@@ -1,8 +1,8 @@
 async fn activate(delay: int32, signals: Channel<int64>, payload: Arc<int64>) {
     Io.Println("wave prologue");
-    let deadline = Task.AfterMs(delay + 0);
-    let wait_outcome_0 = await deadline;
-    let ready = match (wait_outcome_0) {
+    const deadline = Task.AfterMs(delay + 0);
+    const wait_outcome_0 = await deadline;
+    const ready = match (wait_outcome_0) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
@@ -15,25 +15,25 @@ async fn activate(delay: int32, signals: Channel<int64>, payload: Arc<int64>) {
 }
 
 fn main() {
-    let signals: Channel<int64> = Channel.Create(1);
-    let payload: Arc<int64> = Arc.New(233);
-    let base = payload.StrongCount();
-    let immediate: int32 = 0;
-    let first = activate(immediate, signals, payload);
+    const signals: Channel<int64> = Channel.Create(1);
+    const payload: Arc<int64> = Arc.New(233);
+    const base = payload.StrongCount();
+    const immediate: int32 = 0;
+    const first = activate(immediate, signals, payload);
     Assert(first.Join() && first.IsCompleted());
     Assert(!first.Cancel() && payload.StrongCount() == base);
     AssertEq(signals.Receive(), 233);
     Io.Println("frame activated");
 
-    let positive: int32 = 40;
-    let timed = activate(positive, signals, payload);
+    const positive: int32 = 40;
+    const timed = activate(positive, signals, payload);
     Assert(timed.Join() && timed.IsCompleted());
     AssertEq(signals.Receive(), 233);
     AssertEq(payload.StrongCount(), base);
     Io.Println("cooldown expired");
 
-    let invalid: int32 = 60001;
-    let rejected = activate(invalid, signals, payload);
+    const invalid: int32 = 60001;
+    const rejected = activate(invalid, signals, payload);
     Assert(!rejected.Join() && rejected.IsFailed() && !rejected.IsCancelled());
     Assert(!rejected.Cancel() && payload.StrongCount() == base);
     AssertEq(signals.Receive(), -1);

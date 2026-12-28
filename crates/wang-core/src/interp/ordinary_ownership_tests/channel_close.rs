@@ -11,7 +11,7 @@ use crate::{Diagnostic, Span, Value};
 const WAIT: Duration = Duration::from_secs(3);
 const SOURCE: &str = r#"
 fn queue() -> Channel<int64> {
-    let ch: Channel<int64> = Channel.Create(2);
+    const ch: Channel<int64> = Channel.Create(2);
     Assert(ch.TrySend(0));
     Assert(ch.TrySend(41));
     return ch;

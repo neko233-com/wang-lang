@@ -12,13 +12,13 @@ fn trace_signal(label: int32, occupied: bool) -> bool {
 }
 
 fn main() {
-    let west_initial: int8 = 5;
-    let west_selected: int8 = -7;
-    let west_other: int8 = -9;
-    let east_current: int8 = 42;
+    const west_initial: int8 = 5;
+    const west_selected: int8 = -7;
+    const west_other: int8 = -9;
+    const east_current: int8 = 42;
 
-    let inferred = new west.Cell { coordinate: west_initial, occupied: false };
-    let explicit = new west.Cell<int8,bool> {
+    const inferred = new west.Cell { coordinate: west_initial, occupied: false };
+    const explicit = new west.Cell<int8,bool> {
         coordinate: trace_coordinate(11, west_selected),
         occupied: trace_signal(22, true),
     };
@@ -27,8 +27,8 @@ fn main() {
     Io.Println(current.Coordinate());
     Io.Println(current.Occupied());
 
-    let reversed = new west.Cell<bool,int8> { occupied: west_other, coordinate: false };
-    let east_cell = new east.Cell<int8,bool> { coordinate: east_current, occupied: true };
+    const reversed = new west.Cell<bool,int8> { occupied: west_other, coordinate: false };
+    const east_cell = new east.Cell<int8,bool> { coordinate: east_current, occupied: true };
     Io.Println(reversed.Coordinate());
     Io.Println(reversed.Occupied());
     Io.Println(east_cell.Coordinate());

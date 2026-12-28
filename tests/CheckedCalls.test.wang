@@ -24,7 +24,7 @@ fn call_note_interface(log: List<int>, n: int) -> CallScorer {
 }
 
 fn call_note_list(log: List<int>, n: int) -> List<int> {
-    let items: List<int> = List.New();
+    const items: List<int> = List.New();
     items.Push(call_note(log, n));
     return items;
 }
@@ -39,7 +39,7 @@ fn call_pair(a: int, b: int) -> int {
 
 @Test
 fn calls_evaluate_receiver_first_then_each_argument_once() {
-    let trace: List<int> = List.New();
+    const trace: List<int> = List.New();
     AssertEq(call_pair(call_note(trace, 1), call_note(trace, 2)), 12);
     AssertEq(call_note_class(trace, 3).score(call_note(trace, 4), call_note(trace, 5)), 12);
     AssertEq(call_note_interface(trace, 6).score(call_note(trace, 7), call_note(trace, 8)), 21);
@@ -76,8 +76,8 @@ fn typed_call_worker(ch: Channel<int>, ready: bool, sample: float64, token: uint
 
 @Test
 fn detached_call_keeps_bool_float_uint_and_caller_evaluation_order() {
-    let ch: Channel<int> = Channel.Create(1);
-    let trace: List<int> = List.New();
+    const ch: Channel<int> = Channel.Create(1);
+    const trace: List<int> = List.New();
     wang func typed_call_worker(ch, task_ready(trace), task_sample(trace), task_token(trace));
     AssertEq(ch.Receive(), 22);
     AssertEq(trace.Len(), 3);

@@ -22,11 +22,11 @@ var global_error: Result<int32, string> = Result.Error("bad");
 
 @Test
 fn owned_class_fields_preserve_copy_replace_and_self_assignment() {
-    let source_text: Option<string> = Option.Some("borrowed");
-    let source_bytes: Option<bytes> = Option.Some(b"xy");
-    let source_ok: Result<string, int32> = Result.Ok("ok");
-    let source_err: Result<int32, string> = Result.Error("oops");
-    let box = new Boxed {
+    const source_text: Option<string> = Option.Some("borrowed");
+    const source_bytes: Option<bytes> = Option.Some(b"xy");
+    const source_ok: Result<string, int32> = Result.Ok("ok");
+    const source_err: Result<int32, string> = Result.Error("oops");
+    const box = new Boxed {
         text: source_text,
         data: source_bytes,
         ok: source_ok,
@@ -40,9 +40,9 @@ fn owned_class_fields_preserve_copy_replace_and_self_assignment() {
     AssertEq(Result.ErrorOr(box.err, "none"), "oops");
     AssertEq(box.error_or("none"), "oops");
 
-    let saved = box.text;
-    let saved_bytes = box.data;
-    let saved_ok = box.ok;
+    const saved = box.text;
+    const saved_bytes = box.data;
+    const saved_ok = box.ok;
     box.text = Option.Some("");
     Assert(Option.IsSome(saved));
     Assert(Option.IsSome(box.text));
@@ -79,7 +79,7 @@ fn owned_class_fields_preserve_copy_replace_and_self_assignment() {
     Assert(Option.IsNone(box.data));
 
     // A class reference alias observes the same owned field slots.
-    let alias = box;
+    const alias = box;
     box.text = Option.Some("alias");
     AssertEq(alias.text_or("none"), "alias");
 }
@@ -92,7 +92,7 @@ fn owned_globals_initialize_copy_and_reassign() {
     AssertEq(Option.UnwrapOr(Result.ToOption(global_result), "none"), "ready");
     AssertEq(Result.ErrorOr(global_error, "none"), "bad");
 
-    let saved = global_text;
+    const saved = global_text;
     global_text = Option.Some("next");
     AssertEq(Option.UnwrapOr(saved, "none"), "global");
     AssertEq(Option.UnwrapOr(global_text, "none"), "next");

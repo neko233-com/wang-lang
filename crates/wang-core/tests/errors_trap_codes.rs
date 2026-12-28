@@ -40,8 +40,8 @@ fn assert_trapped(diag: &Diagnostic, code: &str, message: &str) {
 fn zero_divisor_carries_stable_code_and_position() {
     let source = r#"
 fn probe() -> int32 {
-    let a: int32 = 1;
-    let b: int32 = 0;
+    const a: int32 = 1;
+    const b: int32 = 0;
     return a / b;
 }
 
@@ -63,9 +63,9 @@ fn main() {
 fn unordered_nan_comparison_carries_stable_code() {
     let source = r#"
 fn main() {
-    let a = Math.Float32FromBits(0x7fc00000);
-    let b = Math.Float32FromBits(0x7fc00000);
-    let ordered = a < b;
+    const a = Math.Float32FromBits(0x7fc00000);
+    const b = Math.Float32FromBits(0x7fc00000);
+    const ordered = a < b;
 }
 "#;
     let diags = run_diagnostic(source);
@@ -77,7 +77,7 @@ fn main() {
 fn packed_list_oob_carries_bounds_code_and_index() {
     let source = r#"
 fn probe() -> float32 {
-    let list: PackedList<float32> = List.NewPackedFloat32(1);
+    const list: PackedList<float32> = List.NewPackedFloat32(1);
     list.TryPush(1.5);
     return list.Get(2);
 }
@@ -101,8 +101,8 @@ fn memview_oob_get_and_set_carry_bounds_code() {
     for source in [
         r#"
 fn probe() -> int32 {
-    let owner = b"abc";
-    let view = owner.View();
+    const owner = b"abc";
+    const view = owner.View();
     return view.Get(9);
 }
 
@@ -112,8 +112,8 @@ fn main() {
 "#,
         r#"
 fn probe() {
-    let owner = b"abc";
-    let view = owner.View();
+    const owner = b"abc";
+    const view = owner.View();
     view[9] = 5;
 }
 
@@ -132,7 +132,7 @@ fn main() {
 fn missing_file_read_carries_io_unavailable_code() {
     let source = r#"
 fn main() {
-    let text = Fs.ReadToString("errors-definitely-absent-7f3a9c.txt");
+    const text = Fs.ReadToString("errors-definitely-absent-7f3a9c.txt");
 }
 "#;
     let diags = run_diagnostic(source);
@@ -148,7 +148,7 @@ fn add(a: int32, b: int32) -> int32 {
 }
 
 fn main() {
-    let total = add(2, 3);
+    const total = add(2, 3);
 }
 "#;
     let checked = build_sources("main.wang", &[("main.wang".into(), source.into())])

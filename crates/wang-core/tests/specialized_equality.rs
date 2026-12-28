@@ -92,32 +92,32 @@ fn concrete_private_instances_reuse_the_existing_checked_comparison_plan() {
 fn the_new_predicate_refuses_nonconcrete_or_mixed_types_and_indirect_targets() {
     for (setup, expr, error_code) in [
         (
-            "let a: float32 = 1.0; let b: float64 = 1.0;",
+            "const a: float32 = 1.0; const b: float64 = 1.0;",
             "same(a,b)",
             "E_GENERIC_INFERENCE",
         ),
         (
-            "let a: int8 = 1; let b: int16 = 1;",
+            "const a: int8 = 1; const b: int16 = 1;",
             "same(a,b)",
             "E_GENERIC_INFERENCE",
         ),
         (
-            "let a: uint64 = 1; let b: int64 = 1;",
+            "const a: uint64 = 1; const b: int64 = 1;",
             "same(a,b)",
             "E_GENERIC_INFERENCE",
         ),
         ("", "same(1,true)", "E_GENERIC_INFERENCE"),
         ("", "same(\"a\",\"a\")", "E_GENERIC_INFERENCE"),
-        ("let a:any = 1;", "same(a,a)", "E_GENERIC_INFERENCE"),
-        ("let a = [1];", "same(a,a)", "E_GENERIC_INFERENCE"),
+        ("const a:any = 1;", "same(a,a)", "E_GENERIC_INFERENCE"),
+        ("const a = [1];", "same(a,a)", "E_GENERIC_INFERENCE"),
         (
-            "let a = new Holder { value: 1 };",
+            "const a = new Holder { value: 1 };",
             "same(a,a)",
             "E_GENERIC_INFERENCE",
         ),
         ("", "same", "E_GENERIC_TARGET"),
     ] {
-        let source = format!("class Holder<T> {{ readonly value: T; }} {DECLARATION} fn main() {{ {setup} let result = {expr}; }}");
+        let source = format!("class Holder<T> {{ readonly value: T; }} {DECLARATION} fn main() {{ {setup} const result = {expr}; }}");
         let errors = check(&source).unwrap_err();
         assert!(
             errors.iter().any(|d| d.code.as_deref() == Some(error_code)),

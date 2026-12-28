@@ -156,8 +156,8 @@ pub mod test_annotation {
     }
 }
 
-/// A compile-time annotation such as `@component` or
-/// `@system(phase = "update", order = 10)`. Annotations are retained in the
+/// A compile-time annotation such as `@Component` or
+/// `@System(phase = "update", order = 10)`. Annotations are retained in the
 /// binary and exposed through the `reflect` builtin namespace.
 #[derive(Debug, Clone)]
 pub struct Annotation {

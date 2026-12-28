@@ -132,7 +132,7 @@ mod tests {
             ("int32", "256", "uint8", "uint64"),
         ] {
             reject(&format!(
-                "fn main() {{ let n: {source} = {n}; let x: any = n; let y: {storage} = x as {target}; Io.Println(y); }}"
+                "fn main() {{ const n: {source} = {n}; const x: any = n; const y: {storage} = x as {target}; Io.Println(y); }}"
             ));
         }
     }
@@ -141,9 +141,9 @@ mod tests {
     fn any_integer_recovery_does_not_infer_unsigned_words() {
         for source in [
             "fn read(v: any) -> uint8 { return v as uint8; } fn main() { Io.Println(read(42)); }",
-            "fn main() { let n: uint8 = 7; var v: any = n; v = n; Io.Println(v as uint8); }",
-            "fn main() { let n: uint8 = 3; let m: uint8 = n + n; let v: any = m; Io.Println(v as uint8); }",
-            "fn main() { let n: uint8 = 3; let v: any = n as uint8; Io.Println(v as uint8); }",
+            "fn main() { const n: uint8 = 7; var v: any = n; v = n; Io.Println(v as uint8); }",
+            "fn main() { const n: uint8 = 3; const m: uint8 = n + n; const v: any = m; Io.Println(v as uint8); }",
+            "fn main() { const n: uint8 = 3; const v: any = n as uint8; Io.Println(v as uint8); }",
         ] {
             reject(source);
         }
@@ -158,7 +158,7 @@ mod tests {
     fn native_any_signed_written_width_precedes_widening() {
         for (n, width) in [("128", 8), ("-129", 8), ("32768", 16), ("2147483648", 32)] {
             reject(&format!(
-                "fn main() {{ let n: int64 = {n}; let x: any = n; let y: int64 = x as int{width}; Io.Println(y); }}"
+                "fn main() {{ const n: int64 = {n}; const x: any = n; const y: int64 = x as int{width}; Io.Println(y); }}"
             ));
         }
     }
@@ -167,10 +167,10 @@ mod tests {
     fn native_any_signed_unknown_or_reassigned_has_no_origin() {
         for source in [
             "fn read(v: any) -> int { return v as int; } fn main() { Io.Println(read(42)); }",
-            "fn get() -> any { let x: any = 42; return x; } fn main() { let v: any = get(); Io.Println(v as int); }",
+            "fn get() -> any { const x: any = 42; return x; } fn main() { const v: any = get(); Io.Println(v as int); }",
             "fn main() { var v: any = 42; v = 43; Io.Println(v as int); }",
             "fn read(b: bool) -> int { var v: any = 42; if (b) { v = 43; } return v as int; } fn main() { Io.Println(read(true)); }",
-            "fn main() { let n: int = 40 + 2; let x: any = n; Io.Println(x as int); }",
+            "fn main() { const n: int = 40 + 2; const x: any = n; Io.Println(x as int); }",
         ] {
             reject(source);
         }

@@ -2,13 +2,13 @@ import os;
 
 // The host checks both columns independently against fixed signed integers.
 fn emit(value: json) {
-    let direct = Json.AsI64(value);
-    let method = value.AsI64();
+    const direct = Json.AsI64(value);
+    const method = value.AsI64();
     Io.Println(ToString(direct) + ":" + ToString(method));
 }
 
 fn samples() {
-    let doc = Json.Parse(r#"{"order":{"count":"42","delta":"-007"},"id":9007199254740993}"#);
+    const doc = Json.Parse(r#"{"order":{"count":"42","delta":"-007"},"id":9007199254740993}"#);
     emit(Json.Get(doc, "order.count"));
     emit(doc.Get("order.delta"));
     emit(Json.FromString("\u{3000}+0042\u{a0}"));
@@ -17,7 +17,7 @@ fn samples() {
     emit(Json.FromString("+9223372036854775807"));
     emit(Json.FromString("9007199254740993"));
     emit(doc.Get("id"));
-    let max: int64 = 9223372036854775807;
+    const max: int64 = 9223372036854775807;
     emit(Json.FromI64(-max - 1));
     emit(Json.FromI64(max));
     emit(Json.FromF64(12.75));
@@ -26,18 +26,18 @@ fn samples() {
     AssertEq(doc.Get("id").TypeName(), "int");
 
     // Ordered JSON uses a different reader. Keep its integer path intact.
-    let ordered = Json.Order.Parse(r#"{"count":31}"#);
+    const ordered = Json.Order.Parse(r#"{"count":31}"#);
     AssertEq(Json.Order.AsI64(Json.Order.Get(ordered, "count")), 31);
 }
 
 fn main() {
-    let args = os.args();
+    const args = os.args();
     if (args.Len() == 0) {
         samples();
         return;
     }
     AssertEq(args.Len(), 1);
-    let key = args.Get(0);
+    const key = args.Get(0);
     // Each selector runs in its own process. Silence is not enough: require
     // the ordinary language diagnostic and exit status, never a crash.
     if (key == "abc") {

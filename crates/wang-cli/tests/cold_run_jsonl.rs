@@ -191,7 +191,7 @@ fn recoverable_values_and_fatal_diagnostics_are_distinct_after_packaging() {
     }
     assert_eq!(fs::read_dir(&cold).unwrap().count(), 1);
 
-    fs::write(src.join("bad.wang"), "fn main() { let flag: bool = 17; }\n").unwrap();
+    fs::write(src.join("bad.wang"), "fn main() { const flag: bool = 17; }\n").unwrap();
     let diagnostic = launch(&src, cli, "run bad.wang --error-format json", 1);
     assert!(diagnostic.stdout.is_empty());
     assert_eq!(one(&diagnostic.stderr)["line"], 1);

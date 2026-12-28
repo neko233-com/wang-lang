@@ -31,7 +31,7 @@ const CASES: &[Case] = &[
         name: "f32 get above length",
         source: r#"
 fn probe() -> float32 {
-    let list: PackedList<float32> = List.NewPackedFloat32(1);
+    const list: PackedList<float32> = List.NewPackedFloat32(1);
     list.TryPush(1.5);
     return list.Get(2);
 }
@@ -45,7 +45,7 @@ fn main() { probe(); }
         name: "f32 set above length",
         source: r#"
 fn probe() {
-    let list: PackedList<float32> = List.NewPackedFloat32(1);
+    const list: PackedList<float32> = List.NewPackedFloat32(1);
     list.TryPush(1.5);
     list.Set(2, 2.0);
 }
@@ -59,7 +59,7 @@ fn main() { probe(); }
         name: "f32 negative index",
         source: r#"
 fn probe() -> float32 {
-    let list: PackedList<float32> = List.NewPackedFloat32(1);
+    const list: PackedList<float32> = List.NewPackedFloat32(1);
     list.TryPush(1.5);
     return list.Get(-1);
 }
@@ -73,7 +73,7 @@ fn main() { probe(); }
         name: "f32 index equals length",
         source: r#"
 fn probe() -> float32 {
-    let list: PackedList<float32> = List.NewPackedFloat32(1);
+    const list: PackedList<float32> = List.NewPackedFloat32(1);
     list.TryPush(1.5);
     return list.Get(1);
 }
@@ -87,7 +87,7 @@ fn main() { probe(); }
         name: "f32 empty list",
         source: r#"
 fn probe() -> float32 {
-    let list: PackedList<float32> = List.NewPackedFloat32(0);
+    const list: PackedList<float32> = List.NewPackedFloat32(0);
     return list.Get(0);
 }
 fn main() { probe(); }
@@ -100,7 +100,7 @@ fn main() { probe(); }
         name: "i32 get above length",
         source: r#"
 fn probe() -> int32 {
-    let list: PackedList<int32> = List.NewPackedInt32(1);
+    const list: PackedList<int32> = List.NewPackedInt32(1);
     list.TryPush(7);
     return list.Get(2);
 }
@@ -114,7 +114,7 @@ fn main() { probe(); }
         name: "i32 set above length",
         source: r#"
 fn probe() {
-    let list: PackedList<int32> = List.NewPackedInt32(1);
+    const list: PackedList<int32> = List.NewPackedInt32(1);
     list.TryPush(7);
     list.Set(2, 9);
 }
@@ -128,7 +128,7 @@ fn main() { probe(); }
         name: "u32 get above length",
         source: r#"
 fn probe() -> uint32 {
-    let list: PackedList<uint32> = List.NewPackedUInt32(1);
+    const list: PackedList<uint32> = List.NewPackedUInt32(1);
     list.TryPush(4294967295);
     return list.Get(2);
 }
@@ -142,7 +142,7 @@ fn main() { probe(); }
         name: "u32 set above length",
         source: r#"
 fn probe() {
-    let list: PackedList<uint32> = List.NewPackedUInt32(1);
+    const list: PackedList<uint32> = List.NewPackedUInt32(1);
     list.TryPush(4294967295);
     list.Set(2, 7);
 }

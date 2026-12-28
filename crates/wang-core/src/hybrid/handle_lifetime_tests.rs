@@ -17,11 +17,11 @@ pub(crate) fn track(raw: u64) {
 const SOURCE: &str = r#"
 fn child(q:Channel<int>) { q.Send(71); }
 pub fn fresh() -> Channel<int> {
-    let q: Channel<int> = Channel.Create(2);
+    const q: Channel<int> = Channel.Create(2);
     return q;
 }
 pub fn send(q: Channel<int>) -> int {
-    let t = Task.Launch(child,q);
+    const t = Task.Launch(child,q);
     Assert(t.Join());
     Assert(t.Join());
     q.Close();
@@ -33,7 +33,7 @@ pub fn delayed() -> Task { return Task.AfterMs(40); }
 pub fn wrap() -> Channel<int> { return fresh(); }
 pub fn valid(q:Channel<int>) -> int { return q.Len(); }
 pub fn transmit() -> Channel<Task> {
-    let carrier: Channel<Task> = Channel.Create(1);
+    const carrier: Channel<Task> = Channel.Create(1);
     carrier.Send(timer());
     carrier.Close();
     return carrier;
@@ -41,7 +41,7 @@ pub fn transmit() -> Channel<Task> {
 pub fn unpack(carrier: Channel<Task>) -> Task { return carrier.Receive(); }
 fn blocked(q:Channel<int>) { q.Receive(); }
 pub fn waiting() -> Task {
-    let q:Channel<int> = Channel.Create(1);
+    const q:Channel<int> = Channel.Create(1);
     return Task.Launch(blocked,q);
 }
 pub fn cancel(t:Task) -> int {
@@ -59,9 +59,9 @@ pub fn completed(t:Task) -> int {
 pub fn spin() -> int {
     var n:int64=0;
     for i in 0..16 {
-        let q:Channel<int> = Channel.Create(1);
-        let token = Cancel.Token();
-        let task = Task.LaunchWith(token,child,q);
+        const q:Channel<int> = Channel.Create(1);
+        const token = Cancel.Token();
+        const task = Task.LaunchWith(token,child,q);
         Assert(task.Join());
         n+=q.Receive();
     }

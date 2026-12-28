@@ -107,7 +107,7 @@ mod tests {
         fn ordinary_scalar(n: int32) -> int32 { return n + 2; }
         pub fn api(n: int32) -> int32 { return n * 3; }
         fn main() {
-            let picked: Option<int32> = Option.Some(5);
+            const picked: Option<int32> = Option.Some(5);
             Io.Println(api(ordinary_scalar(game_rule(picked) + public_inline(picked))));
         }
     "#;

@@ -53,7 +53,7 @@ fn nested_binding_and_argument_keep_their_own_operation_widths() {
         r#"
 fn target(value: int32) -> int32 { return value; }
 fn nested(a: int8, b: int8, c: int16) -> int64 { return (a + b) * c; }
-fn bind(a: uint8, b: uint16) -> uint32 { let n: uint32 = a - b; return n; }
+fn bind(a: uint8, b: uint16) -> uint32 { const n: uint32 = a - b; return n; }
 fn forward(a: int16, b: int16) -> int32 { return target(a / b); }
 "#,
     );

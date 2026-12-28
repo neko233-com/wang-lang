@@ -16,8 +16,8 @@ fn gated(ready: Channel<int>, gate: Channel<int>) {
     gate.Receive();
 }
 async fn waiter(target: Task, out: Channel<int>) {
-    let outcome = await target;
-    let ok = match (outcome) {
+    const outcome = await target;
+    const ok = match (outcome) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
@@ -25,12 +25,12 @@ async fn waiter(target: Task, out: Channel<int>) {
     if (ok) { out.TrySend(7); }
 }
 fn main() {
-    let ready: Channel<int> = Channel.Create(1);
-    let gate: Channel<int> = Channel.Create(1);
-    let out: Channel<int> = Channel.Create(1);
-    let target = Task.Launch(gated, ready, gate);
+    const ready: Channel<int> = Channel.Create(1);
+    const gate: Channel<int> = Channel.Create(1);
+    const out: Channel<int> = Channel.Create(1);
+    const target = Task.Launch(gated, ready, gate);
     AssertEq(ready.Receive(), 1);
-    let pending = waiter(target, out);
+    const pending = waiter(target, out);
     Assert(!pending.IsDone());
     gate.Send(1);
     Assert(target.Join());

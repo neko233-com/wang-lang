@@ -84,7 +84,7 @@ fn named_enum_source_imports_match_rechecked_archive_and_real_native_with_prunin
     fs::write(root.join("only_payload.wang"), r#"
 import "fixtures/b05-module-payload/motion.wang" as state;
 fn main() {
-    let value = match (state.Motion.Moving(17)) {
+    const value = match (state.Motion.Moving(17)) {
         state.Motion.Moving(v) => v,
         _ => 0,
     };

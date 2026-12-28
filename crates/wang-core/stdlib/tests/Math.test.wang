@@ -15,7 +15,7 @@ fn math_float_builtins() {
     AssertEq(Math.Pow(2, 3), 8.0);
     AssertEq(Math.Min(3, 5), 3.0);
     AssertEq(Math.Max(3, 5), 5.0);
-    let delta = Math.Abs(Math.Atan2(1, 1) - 0.7853981633974483);
+    const delta = Math.Abs(Math.Atan2(1, 1) - 0.7853981633974483);
     Assert(delta < 1e-12);
 }
 
@@ -29,16 +29,16 @@ fn math_int_builtins() {
 
 @Test
 fn list_join_strings() {
-    let parts: List<string> = List.New();
+    const parts: List<string> = List.New();
     parts.Push("alpha");
     parts.Push("beta");
     parts.Push("gamma");
     AssertEq(parts.Join(", "), "alpha, beta, gamma");
 
-    let one: List<string> = List.New();
+    const one: List<string> = List.New();
     one.Push("xx");
     AssertEq(one.Join(""), "xx");
 
-    let empty: List<string> = List.New();
+    const empty: List<string> = List.New();
     AssertEq(empty.Join(", "), "");
 }

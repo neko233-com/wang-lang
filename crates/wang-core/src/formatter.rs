@@ -279,7 +279,7 @@ mod tests {
         assert!(result.changed);
         assert_eq!(
             result.text,
-            "fn main() {\n    let x = \"a{b}\";\n    if (x == \"}\") {\n        io.println(x)\n    }\n}\n"
+            "fn main() {\n    const x = \"a{b}\";\n    if (x == \"}\") {\n        io.println(x)\n    }\n}\n"
         );
         assert_eq!(
             format_source(&result.text),
@@ -312,7 +312,7 @@ mod tests {
         let result = format_source(source);
         assert_eq!(
             result.text,
-            "fn main() {\n    let s = r#\"line1\n  line2\nline3\"#\n    io.println(s)\n}\n"
+            "fn main() {\n    const s = r#\"line1\n  line2\nline3\"#\n    io.println(s)\n}\n"
         );
         assert_eq!(
             format_source(&result.text),
@@ -329,7 +329,7 @@ mod tests {
         let result = format_source(source);
         assert_eq!(
             result.text,
-            "fn main() {\r\n    let s = \"a\r\n  b\"\r\n}\r\n"
+            "fn main() {\r\n    const s = \"a\r\n  b\"\r\n}\r\n"
         );
     }
 

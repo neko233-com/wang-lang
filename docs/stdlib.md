@@ -14,9 +14,9 @@
 
 ```wang
 fn main() {
-    let data = Bytes.New(17);
+    const data = Bytes.New(17);
     Simd.Store(data, 1, Simd.Int32x4(1, 2, 3, 4));
-    let copy = Simd.Load(data, 1);
+    const copy = Simd.Load(data, 1);
     data[1] = 0;
     AssertEq(Simd.Lane(copy, 0), 1);
 }
@@ -475,8 +475,8 @@ fn worker(ch: Channel<int>) {
 }
 
 fn main() {
-    let ch: Channel<int> = Channel.Create(1);
-    let task: Task = Task.Launch(worker, ch);
+    const ch: Channel<int> = Channel.Create(1);
+    const task: Task = Task.Launch(worker, ch);
     Io.Println("{ch.receive()} {Task.Join()}");
 }
 ```
@@ -700,8 +700,8 @@ TCP 服务（源码 VM 每个监听器一个事件循环，原生 AOT 使用平�
 
 ```wang
 fn main() {
-    let text = r#"{"name": "wang", "stars": 5, "tags": ["dev", "game"]}"#;
-    let cfg = Json.Parse(text);
+    const text = r#"{"name": "wang", "stars": 5, "tags": ["dev", "game"]}"#;
+    const cfg = Json.Parse(text);
 
     Io.Println("name={Json.AsString(Json.Get(cfg, "name"))}");
     Io.Println("stars={Json.AsI64(Json.Get(cfg, "stars"))}");
@@ -719,11 +719,11 @@ fn main() {
 
 ```wang
 fn main() {
-    let doc = Yaml.Parse("engine: wang\nhot: true\nratio: 1.5\n");
+    const doc = Yaml.Parse("engine: wang\nhot: true\nratio: 1.5\n");
     Io.Println("engine={Json.AsString(Json.Get(doc, "engine"))}");
     Io.Println("ratio={Json.AsF64(Json.Get(doc, "ratio"))}");
 
-    let out = Json.Object();
+    const out = Json.Object();
     Json.Put(out, "engine", Json.FromString("wang"));
     Io.Println(Yaml.Stringify(out));
 }
@@ -763,10 +763,10 @@ wang check echo.wang
 
 ```wang
 fn main() {
-    let listener = WebsocketListen("127.0.0.1:18765");
+    const listener = WebsocketListen("127.0.0.1:18765");
     Io.Println("ws server listening");
-    let client = WebsocketAccept(listener);
-    let message = WebsocketRecv(client);
+    const client = WebsocketAccept(listener);
+    const message = WebsocketRecv(client);
     Io.Println("recv={message}");
     WebsocketSend(client, "echo:{message}");
     WebsocketDisconnect(client);
@@ -778,7 +778,7 @@ fn main() {
 
 ```wang
 fn main() {
-    let client = WebsocketConnect("ws://127.0.0.1:18765");
+    const client = WebsocketConnect("ws://127.0.0.1:18765");
     WebsocketSend(client, "hello");
     Io.Println("reply={WebsocketRecv(client)}");
     WebsocketDisconnect(client);
@@ -797,16 +797,16 @@ class Node {
 }
 
 fn main() {
-    let kept = new Node { children: List.New() };
+    const kept = new Node { children: List.New() };
     kept.children.push(kept);
     Io.Println("reachable children={kept.children.len()}"); // 1
 
     {
-        let a = new Node { children: List.New() };
+        const a = new Node { children: List.New() };
         a.children.push(a); // 自环，不被回收（leak by design）
     }
 
-    let plain: List<int> = List.New();
+    const plain: List<int> = List.New();
     plain.push(1);
     plain.push(2);
     Io.Println("plain len={plain.len()}"); // 2
@@ -884,7 +884,7 @@ fn main() {
 
 ```wang
 fn main() {
-    let packed = Compress.GzipBase64("hello wang");
+    const packed = Compress.GzipBase64("hello wang");
     Io.Println(Compress.GunzipBase64(packed));
 }
 ```
@@ -912,7 +912,7 @@ native 与 AOT 可用；Wasm 显式不支持。返回 `json` 对象：
 
 ```wang
 fn main() {
-    let r = Http.Get("https://example.com/");
+    const r = Http.Get("https://example.com/");
     Io.Println("status={Json.AsI64(Json.Get(r, "status"))}");
     Io.Println(Json.AsString(Json.Get(r, "body")));
 }

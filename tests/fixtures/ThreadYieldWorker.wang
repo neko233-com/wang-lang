@@ -4,8 +4,8 @@ fn worker(report: Channel<int32>) {
 }
 
 fn main() {
-    let report: Channel<int32> = Channel.Create(1);
-    let job = Task.Launch(worker, report);
+    const report: Channel<int32> = Channel.Create(1);
+    const job = Task.Launch(worker, report);
     AssertEq(report.Receive(), 17);
     Assert(job.Join());
     Assert(Task.Join(job));

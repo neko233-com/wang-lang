@@ -62,7 +62,7 @@
 
 #### Scenario: R3-compress 场景
 
-- **Given** `let p = Compress.GzipBase64("hello wang");`，**When** `Compress.GunzipBase64(p)`，**Then** 返回 `hello wang`。
+- **Given** `const p = Compress.GzipBase64("hello wang");`，**When** `Compress.GunzipBase64(p)`，**Then** 返回 `hello wang`。
 - **Given** 损坏的 Base64 / gzip 数据，**When** 解压，**Then** 返回非零错误诊断，不 panic。
 
 ### Requirement: R4-http — HTTP/HTTPS 客户端与最小服务端 [partial]（解释器）

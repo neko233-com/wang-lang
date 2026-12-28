@@ -15,7 +15,7 @@ fn bench_integer_loop() -> int32 {
 
 @Bench
 fn bench_bytes_sum() -> int32 {
-    let data = Bytes.New(64);
+    const data = Bytes.New(64);
     var i = 0;
     while (i < 64) {
         data.Set(i, i);

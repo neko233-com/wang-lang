@@ -14,9 +14,9 @@ fn collection_empty_checks_execute_on_vm() {
 #[test]
 fn empty_checks_reject_wrong_arguments() {
     for source in [
-        "fn main() { let m: Map<string,int> = Map.New(); m.IsEmpty(1); }",
-        "fn main() { let s: Set<int> = Set.New(); s.IsEmpty(1); }",
-        "fn main() { let q: Queue<int> = Queue.New(); q.IsEmpty(1); }",
+        "fn main() { const m: Map<string,int> = Map.New(); m.IsEmpty(1); }",
+        "fn main() { const s: Set<int> = Set.New(); s.IsEmpty(1); }",
+        "fn main() { const q: Queue<int> = Queue.New(); q.IsEmpty(1); }",
     ] {
         let errors = check(source).expect_err("unknown/extra argument must be rejected");
         assert!(errors.iter().any(|e| e.message.contains("expects 0 argument")), "{source}: {errors:?}");

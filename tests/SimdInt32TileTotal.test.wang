@@ -13,11 +13,11 @@ fn region_delta(tiles: int32x4) -> int64 {
 }
 
 fn main() {
-    let floor = region_delta(Simd.Int32x4(-2147483648, -2147483648, -2147483648, -2147483648));
-    let ceiling = region_delta(Simd.Int32x4(2147483647, 2147483647, 2147483647, 2147483647));
-    let over_word = region_delta(Simd.Int32x4(2147483647, 2147483647, -2147483647, 5));
-    let reads = new TileReads { count: 0 };
-    let mixed: int64 = Simd.SumWideInt32(read_tiles(reads, Simd.Int32x4(-2147483648, -1, 2147483647, 7)));
+    const floor = region_delta(Simd.Int32x4(-2147483648, -2147483648, -2147483648, -2147483648));
+    const ceiling = region_delta(Simd.Int32x4(2147483647, 2147483647, 2147483647, 2147483647));
+    const over_word = region_delta(Simd.Int32x4(2147483647, 2147483647, -2147483647, 5));
+    const reads = new TileReads { count: 0 };
+    const mixed: int64 = Simd.SumWideInt32(read_tiles(reads, Simd.Int32x4(-2147483648, -1, 2147483647, 7)));
 
     AssertEq(floor, -8589934592);
     AssertEq(ceiling, 8589934588);

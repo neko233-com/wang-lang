@@ -14,7 +14,7 @@ impl Fixture {
     fn new() -> Self {
         let dir = support::exclusive_temp_dir("run-diagnostics");
         for (name, source) in [
-            ("bad.wang", "fn main() { let flag: bool = 17; }\n"),
+            ("bad.wang", "fn main() { const flag: bool = 17; }\n"),
             (
                 "load.wang",
                 "var n: int32 = 8 / 0;\nfn main() { Io.Println(99); }\n",

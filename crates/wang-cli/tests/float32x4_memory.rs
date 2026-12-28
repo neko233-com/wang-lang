@@ -90,7 +90,7 @@ fn bad_native_float_window_stops_the_case_and_preserves_the_next_case() {
     let fixture = r#"
 @Test
 fn bad_store() {
-    let data = Bytes.New(17);
+    const data = Bytes.New(17);
     for i in 0..17 {
         data[i] = 90;
     }

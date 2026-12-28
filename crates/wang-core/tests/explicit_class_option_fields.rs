@@ -29,31 +29,31 @@ fn explicit_option_cells_persist_through_calls_in_source_and_rechecked_project()
 fn unrelated_option_storage_defaults_and_reflected_setters_stay_closed() {
     // An unused template is metadata, not a claim about its field storage.
     checked("class Cell<T> { readonly choice: Option<int32>; } fn main() {}").unwrap();
-    checked("class Cell<T> { readonly choice: T; } fn main() { let x = new Cell { choice: 7 }; Assert(x.choice == 7); }")
+    checked("class Cell<T> { readonly choice: T; } fn main() { const x = new Cell { choice: 7 }; Assert(x.choice == 7); }")
         .unwrap();
     for (text, expected) in [
         ("class Cell { choice: Option<float32>; }", "E_OPTION_CONTEXT"),
         ("class Cell { choice: Option<int64>; }", "E_OPTION_CONTEXT"),
         ("class Cell { choice: Option<rc<int64>>; }", "E_OPTION_CONTEXT"),
         ("struct Cell { choice: Option<int32>; }", "E_OPTION_CONTEXT"),
-        ("class Cell<T> { readonly choice: Option<int32>; } fn bad() { let x = new Cell { choice: Option.Some(0) }; }",
+        ("class Cell<T> { readonly choice: Option<int32>; } fn bad() { const x = new Cell { choice: Option.Some(0) }; }",
             "E_GENERIC_CLASS_DECL"),
-        ("class Cell<T> { readonly choice: T; } fn bad() { let x = new Cell { choice: Option.Some(0) }; }",
+        ("class Cell<T> { readonly choice: T; } fn bad() { const x = new Cell { choice: Option.Some(0) }; }",
             "E_GENERIC_CLASS_INFERENCE"),
         ("class Cell { choice: Result<int32, int32>; }", "E_RESULT_CONTEXT"),
         ("var choice: Option<int32> = Option.None();", "E_OPTION_CONTEXT"),
-        ("class Cell { choice: Option<int32>; } fn bad() { let x = Reflect.New(\"Cell\"); }",
+        ("class Cell { choice: Option<int32>; } fn bad() { const x = Reflect.New(\"Cell\"); }",
             "E_REFLECT_INIT_REQUIRED"),
-        ("class Cell { choice: Option<int32>; } fn bad() { let x = new Cell { choice: Option.None() }; Reflect.FieldSet(x, \"choice\", Option.Some(3)); }",
+        ("class Cell { choice: Option<int32>; } fn bad() { const x = new Cell { choice: Option.None() }; Reflect.FieldSet(x, \"choice\", Option.Some(3)); }",
             "E_REFLECT_FIELD_WRITE"),
     ] {
         let errors = checked(&format!("{text}\nfn main() {{}}")).unwrap_err();
         assert!(errors.iter().any(|d| d.code.as_deref() == Some(expected)), "{text}: {errors:?}");
     }
     for (text, expected) in [
-        ("class Cell { choice: Option<int32>; pad: int32; } fn main() { let x = new Cell { pad: 0 }; }",
+        ("class Cell { choice: Option<int32>; pad: int32; } fn main() { const x = new Cell { pad: 0 }; }",
             "missing field `choice`"),
-        ("class Cell { choice: Option<int32>; } fn main() { let x = new Cell { choice: 0 }; }",
+        ("class Cell { choice: Option<int32>; } fn main() { const x = new Cell { choice: 0 }; }",
             "Option<int32>"),
     ] {
         let errors = checked(text).unwrap_err();

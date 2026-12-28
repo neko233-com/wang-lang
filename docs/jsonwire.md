@@ -26,11 +26,11 @@
 import jsonwire;
 
 fn main() {
-    let wire = b"{\"z\":184467440737095516160}";
-    let scan = jsonwire.scan_window(wire, 0, wire.Len(), wire.Len(), 2, 8);
+    const wire = b"{\"z\":184467440737095516160}";
+    const scan = jsonwire.scan_window(wire, 0, wire.Len(), wire.Len(), 2, 8);
     Assert(scan.ok);
     AssertEq(scan.tokens.Get(1).kind, "key");
-    let n = jsonwire.read_i64_window(b"x-42y", 1, 3);
+    const n = jsonwire.read_i64_window(b"x-42y", 1, 3);
     Assert(n.ok);
     AssertEq(n.value, -42);
     Io.Println("jsonwire ok");

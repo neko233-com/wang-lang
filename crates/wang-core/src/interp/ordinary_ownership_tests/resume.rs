@@ -12,14 +12,14 @@ const WAIT: Duration = Duration::from_secs(5);
 
 const REPEAT: &str = r#"
 async fn worker(first: Task, left: Task, right: Task, last: Task) {
-    let started = await first.Join();
+    const started = await first.Join();
     for i in 0..4 {
-        let ready = await Task.Join(match (i % 2 == 0) {
+        const ready = await Task.Join(match (i % 2 == 0) {
             true => left,
             false => right,
         });
     }
-    let exit = await last.Join();
+    const exit = await last.Join();
 }
 fn declare(first: Task, left: Task, right: Task, last: Task) {
     Task.LaunchResumable(worker, first, left, right, last);
@@ -29,8 +29,8 @@ fn main() {}
 
 const LOCAL_DEADLINE: &str = r#"
 async fn worker(ms: int32, output: Channel<int64>, owner: Arc<int64>) {
-    let d = Task.AfterMs(ms);
-    let ready = await d.Join();
+    const d = Task.AfterMs(ms);
+    const ready = await d.Join();
     if (ready) { output.TrySend(owner.Get()); }
 }
 fn declare(ms: int32, output: Channel<int64>, owner: Arc<int64>) {
@@ -43,7 +43,7 @@ fn read(output: Channel<int64>) -> int64 {
     return output.ReceiveOr(0);
 }
 fn hold_later() -> Task {
-    let ms: int32 = 60000;
+    const ms: int32 = 60000;
     return Task.AfterMs(ms);
 }
 fn done(task: Task) -> bool {

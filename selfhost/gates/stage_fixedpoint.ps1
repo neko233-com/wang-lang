@@ -70,7 +70,7 @@ $b = & $stage2 $metaIn 2>&1
 Report ($metaOk -and (($a -join "`n").Trim() -eq ($b -join "`n").Trim()) -and (($a -join "`n").Trim() -eq "14")) "FP-2 meta-interpretation identity + double run [$(($a -join '|').Trim())]"
 
 foreach ($case in @(
-    @{ source='let x = 1; x = 2;'; error='immutable binding' }
+    @{ source='const x = 1; x = 2;'; error='immutable binding' }
     @{ source='var x = 9; x %= 0;'; error='division by zero' }
     @{ source='fn bad() { break; } while (1) { bad(); }'; error='loop control outside loop' }
     @{ source='continue;'; error='loop control outside loop' }

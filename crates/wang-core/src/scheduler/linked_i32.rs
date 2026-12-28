@@ -326,13 +326,13 @@ mod tests {
             let source = SourceFile::new("main.wang", r#"
                 async fn child(n: int32) -> int32 { return n + 1; }
                 async fn parent(n: int32) -> int32 {
-                    let owned: Task<int32> = Task.Launch(child, n);
-                    let settled: int32 = await owned;
+                    const owned: Task<int32> = Task.Launch(child, n);
+                    const settled: int32 = await owned;
                     return settled + 1;
                 }
                 fn main() -> int32 {
-                    let ticket: Task<int32> = Task.Launch(parent, 7);
-                    let result: int32 = await ticket;
+                    const ticket: Task<int32> = Task.Launch(parent, 7);
+                    const result: int32 = await ticket;
                     return result;
                 }
             "#);

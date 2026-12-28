@@ -3,14 +3,14 @@ fn lower(a: float64, b: float64) -> float64 { return Math.Min(a, b); }
 fn higher(a: float64, b: float64) -> float64 { return Math.Max(a, b); }
 
 fn main() {
-    let sign: uint64 = 9223372036854775808;
-    let canonical_nan: uint64 = 9221120237041090560;
-    let minus_zero = Math.Float64FromBits(sign);
-    let nan = Math.Float64FromBits(canonical_nan);
-    let infinity: uint64 = 9218868437227405312;
-    let negative_infinity: uint64 = 18442240474082181120;
-    let hi = Math.Float64FromBits(infinity);
-    let lo = Math.Float64FromBits(negative_infinity);
+    const sign: uint64 = 9223372036854775808;
+    const canonical_nan: uint64 = 9221120237041090560;
+    const minus_zero = Math.Float64FromBits(sign);
+    const nan = Math.Float64FromBits(canonical_nan);
+    const infinity: uint64 = 9218868437227405312;
+    const negative_infinity: uint64 = 18442240474082181120;
+    const hi = Math.Float64FromBits(infinity);
+    const lo = Math.Float64FromBits(negative_infinity);
     Assert(Math.Float64ToBits(lower(0.0, minus_zero)) == sign);
     Assert(Math.Float64ToBits(lower(minus_zero, 0.0)) == sign);
     Assert(Math.Float64ToBits(higher(0.0, minus_zero)) == 0);

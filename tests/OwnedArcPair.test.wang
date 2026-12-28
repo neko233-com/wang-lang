@@ -14,13 +14,13 @@ fn retire(early: bool, first: bool) -> Weak<int64> {
     order = 0;
     var live = new pair { right: Arc.New(mark(2, 5000000000)), left: Arc.New(mark(1, 4000000000)) };
     AssertEq(order, 12);
-    let a = live.left.Downgrade();
-    let b = live.right.Downgrade();
+    const a = live.left.Downgrade();
+    const b = live.right.Downgrade();
     live = live;
     AssertEq(a.StrongCount(), 1);
     AssertEq(b.StrongCount(), 1);
     {
-        let saved = live;
+        const saved = live;
         AssertEq(a.StrongCount(), 2);
         AssertEq(b.StrongCount(), 2);
         if (early) {
@@ -40,8 +40,8 @@ fn retire(early: bool, first: bool) -> Weak<int64> {
     AssertEq(b.StrongCount(), 0);
     AssertEq(live.left.Get(), 6000000000);
     AssertEq(live.right.Get(), 7000000000);
-    let nextLeft = live.left.Downgrade();
-    let nextRight = live.right.Downgrade();
+    const nextLeft = live.left.Downgrade();
+    const nextRight = live.right.Downgrade();
     if (first) {
         return nextLeft;
     }
@@ -50,7 +50,7 @@ fn retire(early: bool, first: bool) -> Weak<int64> {
 
 fn expired(w: Weak<int64>) {
     AssertEq(w.StrongCount(), 0);
-    let value = match (w.Upgrade()) {
+    const value = match (w.Upgrade()) {
         Option.Some(owner) => owner.Get(),
         Option.None() => 0,
     };
@@ -58,12 +58,12 @@ fn expired(w: Weak<int64>) {
 }
 
 fn exercise() {
-    let existing = Arc.New(4000000000);
-    let witness = existing.Downgrade();
+    const existing = Arc.New(4000000000);
+    const witness = existing.Downgrade();
     {
         var both = new pair { right: existing, left: existing };
         AssertEq(witness.StrongCount(), 3);
-        let saved = both;
+        const saved = both;
         AssertEq(witness.StrongCount(), 5);
         both = both;
         AssertEq(witness.StrongCount(), 5);
@@ -76,7 +76,7 @@ fn exercise() {
     }
     AssertEq(witness.StrongCount(), 1);
     for i in 0..3 {
-        let row = new pair { left: existing, right: existing };
+        const row = new pair { left: existing, right: existing };
         AssertEq(row.right.Get(), 4000000000);
         AssertEq(witness.StrongCount(), 3);
         if (i == 0) {
@@ -85,10 +85,10 @@ fn exercise() {
         break;
     }
     AssertEq(witness.StrongCount(), 1);
-    let a = retire(true, true);
-    let b = retire(true, false);
-    let c = retire(false, true);
-    let d = retire(false, false);
+    const a = retire(true, true);
+    const b = retire(true, false);
+    const c = retire(false, true);
+    const d = retire(false, false);
     expired(a);
     expired(b);
     expired(c);

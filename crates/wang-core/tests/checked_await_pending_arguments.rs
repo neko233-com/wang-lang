@@ -11,8 +11,8 @@ fn retire(t: Task) -> bool { return t.Join(); }
 
 fn make_packet(bytes: byte[], raw: bool) -> Parcel {
     Io.Println("prefix");
-    let packet = new Packet { data: 0 };
-    let parcel = new Parcel { nested: packet };
+    const packet = new Packet { data: 0 };
+    const parcel = new Parcel { nested: packet };
     if (raw) {
         packet.data = bytes.View().Sub(1, 2);
     } else {
@@ -34,12 +34,12 @@ fn finish(bytes: byte[], parcel: Parcel, joined: bool, replacement: int32, raw: 
     Assert(joined);
     AssertEq(replacement, 90);
     bytes.Set(1, 90);
-    let packet = parcel.nested as Packet;
+    const packet = parcel.nested as Packet;
     if (raw) {
-        let window = packet.data as memview;
+        const window = packet.data as memview;
         return window.Get(0);
     }
-    let copy = packet.data as byte[];
+    const copy = packet.data as byte[];
     return copy.Get(0);
 }
 fn opaque(n: any) -> any { return n; }
@@ -52,19 +52,19 @@ fn check_scalar(n: any, joined: bool, replacement: int32) {
 async fn step() -> bool { return true; }
 
 async fn raw_bind(t: Task) -> int32 {
-    let bytes = b"ABC";
-    let result = finish(bytes, make_packet(bytes, true), await observed(t).Join(), suffix(), true);
+    const bytes = b"ABC";
+    const result = finish(bytes, make_packet(bytes, true), await observed(t).Join(), suffix(), true);
     return result;
 }
 async fn copy_return(t: Task) -> int32 {
-    let bytes = b"ABC";
+    const bytes = b"ABC";
     return finish(bytes, make_packet(bytes, false), await Task.Join(observed(t)), suffix(), false);
 }
 async fn scalar_evaluate(t: Task) {
     check_scalar(opaque(42 as int32), await observed(t).Await(), suffix());
 }
 async fn same_stack() -> int32 {
-    let bytes = b"ABC";
+    const bytes = b"ABC";
     return finish(bytes, make_packet(bytes, true), match (await step()) {
         TaskOutcome.Ready(v) => v,
         TaskOutcome.Cancelled() => false,

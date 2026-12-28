@@ -15,12 +15,12 @@ fn checked(source: &str) -> Result<std::sync::Arc<CheckedProject>, Vec<Diagnosti
 #[test]
 fn widened_literals_materialize_as_the_final_numeric_kind_and_width() {
     let source = r#"
-let single: float32 = 0.5;
-let octet: uint8 = 7;
-let floats = [1, 2, 2.5];
-let singles = [16777217, single];
-let unsigned = [255, octet];
-let wide = [1, 2147483648];
+const single: float32 = 0.5;
+const octet: uint8 = 7;
+const floats = [1, 2, 2.5];
+const singles = [16777217, single];
+const unsigned = [255, octet];
+const wide = [1, 2147483648];
 fn main() {}
 "#;
     let program = checked(source).unwrap();
@@ -53,27 +53,27 @@ fn main() {}
 fn narrowing_an_inferred_literal_never_stores_an_out_of_range_integer() {
     for (source, literal, expected) in [
         (
-            "let small: int8 = 1; let values = [128, small];",
+            "const small: int8 = 1; const values = [128, small];",
             "128",
             "int8",
         ),
         (
-            "let small: int8 = 1; let values = [small, -129];",
+            "const small: int8 = 1; const values = [small, -129];",
             "-129",
             "int8",
         ),
         (
-            "let byte_value: uint8 = 1; let values = [-1, byte_value];",
+            "const byte_value: uint8 = 1; const values = [-1, byte_value];",
             "-1",
             "uint8",
         ),
         (
-            "let byte_value: uint8 = 1; let values = [byte_value, -1];",
+            "const byte_value: uint8 = 1; const values = [byte_value, -1];",
             "-1",
             "uint8",
         ),
         (
-            "let byte_value: uint8 = 1; let values = [256, byte_value];",
+            "const byte_value: uint8 = 1; const values = [256, byte_value];",
             "256",
             "uint8",
         ),
@@ -92,14 +92,14 @@ fn narrowing_an_inferred_literal_never_stores_an_out_of_range_integer() {
 
 #[test]
 fn nonliteral_narrowing_and_contextual_collection_rules_are_not_relaxed() {
-    let bad = checked("let narrow: int8 = 1; let wider: int16 = 2; let values = [narrow, wider];")
+    let bad = checked("const narrow: int8 = 1; const wider: int16 = 2; const values = [narrow, wider];")
         .unwrap_err();
     assert!(bad
         .iter()
         .any(|d| d.message.contains("expected `int8`, found `int16`")));
-    let annotated = checked("let values: [int8] = [128];").unwrap_err();
+    let annotated = checked("const values: [int8] = [128];").unwrap_err();
     assert!(annotated
         .iter()
         .any(|d| d.message.contains("does not fit in `int8`")));
-    checked("let values: [int64] = []; let list: List<float32> = [2, 0.5];").unwrap();
+    checked("const values: [int64] = []; const list: List<float32> = [2, 0.5];").unwrap();
 }

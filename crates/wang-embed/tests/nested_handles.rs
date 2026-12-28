@@ -101,9 +101,9 @@ fn nested_wang_inventory_shares_cells_not_slots() {
     e.eval(r#"
         class Hero { bag: List<int>; hp: int8; readonly badge: int32; }
         fn party() -> List<Hero> {
-            let items: List<int> = List.New();
+            const items: List<int> = List.New();
             items.Push(21);
-            let heroes: List<Hero> = List.New();
+            const heroes: List<Hero> = List.New();
             heroes.Push(new Hero { bag: items, hp: 21, badge: 7 });
             return heroes;
         }
@@ -195,7 +195,7 @@ fn checked_embed_class_slots_preserve_nominal_and_explicit_write_contract() {
             enabled: Option<bool>;
         }
         fn holder() -> Holder {
-            let original = new Actor { value: 7 };
+            const original = new Actor { value: 7 };
             return new Holder {
                 direct: original, view: original, fixed: original, enabled: Option.Some(true)
             };
@@ -203,7 +203,7 @@ fn checked_embed_class_slots_preserve_nominal_and_explicit_write_contract() {
         fn replacement() -> Actor { return new Actor { value: 42 }; }
         fn display() -> Display { return new Display { value: 9 }; }
         fn score(cell: Holder) -> int64 {
-            let enabled: int64 = match (cell.enabled) {
+            const enabled: int64 = match (cell.enabled) {
                 Option.Some(value) if (value) => 100,
                 Option.Some(_) => 0,
                 Option.None() => 0,
@@ -249,7 +249,7 @@ fn checked_embed_class_slots_preserve_nominal_and_explicit_write_contract() {
 #[test]
 fn released_result_handle_is_not_republished() {
     let e = Engine::new();
-    e.eval("fn item() -> List<int> { let out: List<int> = List.New(); out.Push(37); return out; }");
+    e.eval("fn item() -> List<int> { const out: List<int> = List.New(); out.Push(37); return out; }");
     e.call("item", &[]);
     let older = wang_embed_result_handle(e.0);
     e.call("item", &[]);
@@ -291,9 +291,9 @@ fn class_collection_fields_survive_owner_release() {
             waiting: Queue<int>;
         }
         fn gear() -> Loadout {
-            let stats: Map<string, int> = Map.New();
-            let badges: Set<int> = Set.New();
-            let waiting: Queue<int> = Queue.New();
+            const stats: Map<string, int> = Map.New();
+            const badges: Set<int> = Set.New();
+            const waiting: Queue<int> = Queue.New();
             stats.Set("hp", 64);
             badges.Add(8);
             waiting.Enqueue(3);
@@ -357,7 +357,7 @@ fn refused_children_preserve_ownership_and_issued_tokens_are_independent() {
     e.eval(r#"
         fn rows() -> [[int]] { return [[42]]; }
         fn documents() -> List<json> {
-            let docs: List<json> = List.New();
+            const docs: List<json> = List.New();
             docs.Push(Json.Array());
             return docs;
         }
@@ -406,7 +406,7 @@ fn host_set_writes_preserve_wang_uniqueness_and_ordinal_order() {
     let e = Engine::new();
     e.eval(r#"
         fn badges() -> Set<int> {
-            let values: Set<int> = Set.New();
+            const values: Set<int> = Set.New();
             values.Add(8);
             values.Add(13);
             return values;

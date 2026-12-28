@@ -19,9 +19,9 @@ fn owned_readonly_views_reject_mutation_and_element_mismatch() {
         ("fn f(xs: ReadOnlyList<Option<string>>) { xs.Push(Option.None()); }\nfn main() {}", "mutates a `ReadOnlyList`"),
         ("fn f(m: ReadOnlyMap<string, Option<string>>) { m.Set(\"a\", Option.None()); }\nfn main() {}", "mutates a `ReadOnlyMap`"),
         ("fn f(s: ReadOnlySet<Option<string>>) { s.Add(Option.None()); }\nfn main() {}", "mutates a `ReadOnlySet`"),
-        ("fn main() { let xs: Array<Option<string>> = [Option.None()]; let ys: ReadOnlyList<Option<bytes>> = xs; }", "implicit conversion"),
-        ("fn main() { let xs: Array<Option<string>> = [Option.None()]; let ys: ReadOnlyList<Option<string>> = xs; ys[0] = Option.Some(\"x\"); }", "can be indexed"),
-        ("fn main() { let xs: Array<Option<string>> = [Option.None()]; let ys: List<Option<string>> = xs; }", "mismatch"),
+        ("fn main() { const xs: Array<Option<string>> = [Option.None()]; const ys: ReadOnlyList<Option<bytes>> = xs; }", "implicit conversion"),
+        ("fn main() { const xs: Array<Option<string>> = [Option.None()]; const ys: ReadOnlyList<Option<string>> = xs; ys[0] = Option.Some(\"x\"); }", "can be indexed"),
+        ("fn main() { const xs: Array<Option<string>> = [Option.None()]; const ys: List<Option<string>> = xs; }", "mismatch"),
     ] {
         let errors = check(source).expect_err("expected rejection");
         assert!(errors.iter().any(|error| error.message.contains(message)), "{source}: {errors:?}");

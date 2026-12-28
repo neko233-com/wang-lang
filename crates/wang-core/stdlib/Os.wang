@@ -26,9 +26,9 @@ pub fn env_all() -> json {
 }
 
 pub fn args() -> List<string> {
-    let arr = expect_ok(Sys.OsArgs());
-    let out: List<string> = List.New();
-    let n: int64 = Json.Len(arr);
+    const arr = expect_ok(Sys.OsArgs());
+    const out: List<string> = List.New();
+    const n: int64 = Json.Len(arr);
     var i: int64 = 0;
     while (i < n) {
         out.Push(Json.AsString(Json.Get(arr, "[" + ToString(i) + "]")));

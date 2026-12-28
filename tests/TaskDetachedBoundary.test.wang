@@ -6,8 +6,8 @@ fn blocked(gate: Channel<int>) {
 // blocked, even though no second join is issued from outside.
 @Test
 fn scoped_parent_blocks_until_its_child_releases() {
-    let gate: Channel<int> = Channel.Create(1);
-    let scoped = Task.LaunchScoped(blocked, gate);
+    const gate: Channel<int> = Channel.Create(1);
+    const scoped = Task.LaunchScoped(blocked, gate);
     Assert(!scoped.IsDone());
     gate.Send(1);
     Assert(scoped.Join());
@@ -20,8 +20,8 @@ fn scoped_parent_blocks_until_its_child_releases() {
 // ancestry through the launcher.
 @Test
 fn detached_child_has_no_parent_scope_link() {
-    let gate: Channel<int> = Channel.Create(1);
-    let detached = Task.Launch(blocked, gate);
+    const gate: Channel<int> = Channel.Create(1);
+    const detached = Task.Launch(blocked, gate);
     Assert(!detached.IsDone());
     Assert(!detached.IsCancelled());
     // Release the detached child so the scheduler drain has no blocked work.

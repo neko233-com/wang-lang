@@ -135,7 +135,7 @@ fn ordinary_vm_observer_cohort_releases_after_exact_alias_waiter_parent_and_disp
         fn parent() {}
         fn child(ready: Channel<int64>, gate: Channel<int64>) {
             Assert(ready.TrySend(73));
-            let n = gate.Receive();
+            const n = gate.Receive();
             AssertEq(n, 17);
             Assert(ready.TrySend(n));
         }

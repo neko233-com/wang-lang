@@ -6,13 +6,13 @@ fn ring8(high: int8, step: int8, minimum: int8, minus_one: int8) -> bool {
 }
 
 fn ring16(high: int16, step: int16, minimum: int16, minus_one: int16) -> bool {
-    let wrapped = high + step;
+    const wrapped = high + step;
     return wrapped == minimum && minimum <= high && high > minimum &&
     minimum / minus_one == minimum && minimum % minus_one == 0;
 }
 
 fn ring32(factor: int32, scale: int32, minimum: int32, minus_one: int32) -> bool {
-    let wrapped = factor * scale;
+    const wrapped = factor * scale;
     return wrapped == minimum && factor >= minimum && minimum != factor &&
     minimum / minus_one == minimum && minimum % minus_one == 0;
 }

@@ -38,11 +38,11 @@ fn replace_x(pair: Pair) -> Pair {
 
 @Test
 fn reads_copy_inline_lanes_without_aliases() {
-    let trace: List<int> = List.New();
-    let original = point(trace);
-    let full = packet(original);
+    const trace: List<int> = List.New();
+    const original = point(trace);
+    const full = packet(original);
     var snapshot = copy_inner(full, trace);
-    let saved = snapshot;
+    const saved = snapshot;
     snapshot = replace_x(snapshot);
     AssertEq(trace.Len(), 4);
     AssertEq(trace[0], 1);

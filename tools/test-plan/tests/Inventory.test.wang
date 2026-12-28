@@ -39,7 +39,7 @@ fn prior() -> json {
 
 @Test
 fn compare_literal_identities_and_explain_losses() {
-    let report = inventory.plan(current(), prior(), true, true);
+    const report = inventory.plan(current(), prior(), true, true);
     Assert(report.ok && !report.allowed);
     AssertEq(Json.AsString(Json.Get(report.value, "status")), "loss");
     AssertEq(Json.AsI64(Json.Get(report.value, "lost.count")), 4);
@@ -51,10 +51,10 @@ fn compare_literal_identities_and_explain_losses() {
 
 @Test
 fn a_single_snapshot_is_not_a_run_or_a_baseline() {
-    let result = inventory.plan(current(), Json.Null(), false, false);
+    const result = inventory.plan(current(), Json.Null(), false, false);
     Assert(result.ok && result.allowed);
     AssertEq(Json.Stringify(result.value), r#"{"allowed":true,"current":{"excluded":1,"files":2,"runnable":2,"skipped":2},"format":"wang-test-plan/1","host":"windows","status":"discovered"}"#);
-    let stable = inventory.plan(current(), current(), true, false);
+    const stable = inventory.plan(current(), current(), true, false);
     Assert(stable.ok && stable.allowed);
     AssertEq(Json.AsI64(Json.Get(stable.value, "lost.count")), 0);
     AssertEq(Json.AsI64(Json.Get(stable.value, "gained.count")), 0);
@@ -62,8 +62,8 @@ fn a_single_snapshot_is_not_a_run_or_a_baseline() {
 
 @Test
 fn allow_empty_never_hides_existing_losses_or_skips() {
-    let empty = empty_inventory();
-    let report = inventory.plan(empty, Json.Null(), false, false);
+    const empty = empty_inventory();
+    const report = inventory.plan(empty, Json.Null(), false, false);
     Assert(report.ok && !report.allowed);
     AssertEq(Json.AsString(Json.Get(report.value, "status")), "empty");
     Assert(inventory.plan(empty, Json.Null(), false, true).allowed);
@@ -72,44 +72,44 @@ fn allow_empty_never_hides_existing_losses_or_skips() {
     Assert(inventory.plan(empty, Json.Null(), false, true).allowed);
     Json.Set(empty, "files", Json.FromI64(1));
     Json.Set(empty, "excluded", Json.Get(current(), "excluded"));
-    let excluded = inventory.plan(empty, Json.Null(), false, true);
+    const excluded = inventory.plan(empty, Json.Null(), false, true);
     Assert(excluded.ok && !excluded.allowed);
     AssertEq(Json.AsString(Json.Get(excluded.value, "status")), "no-runnable");
-    let skipped = current();
+    const skipped = current();
     Json.Set(skipped, "tests[0].skip_reason", Json.FromString("skip"));
     Json.Set(skipped, "tests[3].skip_reason", Json.FromString("ignore"));
     Json.Set(skipped, "skipped", Json.FromI64(4));
     Json.Set(skipped, "runnable", Json.FromI64(0));
-    let blocked = inventory.plan(skipped, Json.Null(), false, true);
+    const blocked = inventory.plan(skipped, Json.Null(), false, true);
     Assert(blocked.ok && !blocked.allowed);
     AssertEq(Json.AsString(Json.Get(blocked.value, "status")), "no-runnable");
 }
 
 @Test
 fn reject_duplicate_or_module_ambiguous_rows() {
-    let duplicate = current();
+    const duplicate = current();
     Json.Set(duplicate, "tests[3].function", Json.FromString("paint"));
     Assert(!inventory.plan(duplicate, Json.Null(), false, true).ok);
     Json.Set(duplicate, "tests[3].module", Json.FromI64(8));
     Assert(!inventory.plan(current(), duplicate, true, false).ok);
-    let overlap = current();
+    const overlap = current();
     Json.Set(overlap, "excluded[0].function", Json.FromString("paint"));
     Assert(!inventory.plan(overlap, Json.Null(), false, false).ok);
 }
 
 @Test
 fn reject_failed_discovery_and_contradictory_counts() {
-    let failed = empty_inventory();
+    const failed = empty_inventory();
     Json.Set(failed, "ok", Json.FromBool(false));
     Assert(!inventory.plan(failed, Json.Null(), false, true).ok);
-    let diagnostic = current();
+    const diagnostic = current();
     Json.Set(diagnostic, "diagnostics", Json.Parse(r#"[{"message":"a problem"}]"#));
     Assert(!inventory.plan(current(), diagnostic, true, false).ok);
-    let totals = current();
+    const totals = current();
     Json.Set(totals, "skipped", Json.FromI64(1));
     Json.Set(totals, "runnable", Json.FromI64(3));
     Assert(!inventory.plan(totals, Json.Null(), false, false).ok);
-    let fewer_files = current();
+    const fewer_files = current();
     Json.Set(fewer_files, "files", Json.FromI64(1));
     Assert(!inventory.plan(fewer_files, Json.Null(), false, false).ok);
     Assert(!inventory.plan(current(), Json.Null(), true, true).ok);
@@ -117,30 +117,30 @@ fn reject_failed_discovery_and_contradictory_counts() {
 
 @Test
 fn reject_different_hosts_and_inconsistent_platform_data() {
-    let other = empty_inventory();
+    const other = empty_inventory();
     Json.Set(other, "host", Json.FromString("linux"));
-    let cross = inventory.plan(current(), other, true, false);
+    const cross = inventory.plan(current(), other, true, false);
     Assert(!cross.ok);
     AssertEq(cross.error, "different discovery hosts");
     Json.Remove(other, "host");
     Assert(!inventory.plan(other, Json.Null(), false, true).ok);
-    let wrong = current();
+    const wrong = current();
     Json.Set(wrong, "tests[2].platform", Json.FromString("windows"));
     Assert(!inventory.plan(wrong, Json.Null(), false, false).ok);
-    let missing = current();
+    const missing = current();
     Json.Remove(missing, "tests[0].skip_reason");
     Assert(!inventory.plan(missing, Json.Null(), false, false).ok);
 }
 
 @Test
 fn reject_unknown_format_and_unreliable_paths() {
-    let stale = current();
+    const stale = current();
     Json.Set(stale, "format", Json.FromString("wang-tests/2"));
     Assert(!inventory.plan(stale, Json.Null(), false, false).ok);
-    let mismatch = current();
+    const mismatch = current();
     Json.Set(mismatch, "tests[0].group", Json.FromString("other"));
     Assert(!inventory.plan(mismatch, Json.Null(), false, false).ok);
-    let unsafe_file = current();
+    const unsafe_file = current();
     Json.Set(unsafe_file, "excluded[0].file", Json.FromString("../z.test.wang"));
     Assert(!inventory.plan(unsafe_file, Json.Null(), false, false).ok);
 }
@@ -167,11 +167,11 @@ fn case_discovery() -> json {
 
 @Test
 fn case_parity_checks_exact_sets_not_counts_or_order() {
-    let parity = inventory.case_parity(case_discovery(), case_results());
+    const parity = inventory.case_parity(case_discovery(), case_results());
     Assert(parity.ok && parity.allowed);
-    let wrong = case_results();
+    const wrong = case_results();
     Json.Put(wrong, "native_passed", Json.Parse(r#"["z.test.wang::paint","z.test.wang::slow"]"#));
-    let mismatch = inventory.case_parity(case_discovery(), wrong);
+    const mismatch = inventory.case_parity(case_discovery(), wrong);
     Assert(mismatch.ok && !mismatch.allowed);
     Assert(Json.AsBool(Json.Get(mismatch.value, "vm_exact")));
     Assert(!Json.AsBool(Json.Get(mismatch.value, "native_exact")));
@@ -181,13 +181,13 @@ fn case_parity_checks_exact_sets_not_counts_or_order() {
 
 @Test
 fn case_parity_refuses_bad_receipts_and_empty_runs() {
-    let receipt = case_results();
+    const receipt = case_results();
     Json.Put(receipt, "vm_passed", Json.Parse("[42]"));
     Assert(!inventory.case_parity(case_discovery(), receipt).ok);
     Json.Put(receipt, "host", Json.FromString("linux"));
     Assert(!inventory.case_parity(case_discovery(), receipt).ok);
-    let empty = Json.Parse(r#"{"format":"wang-test-case-results/1","host":"windows","vm_passed":[],"vm_skipped":[],"native_passed":[]}"#);
-    let result = inventory.case_parity(empty_inventory(), empty);
+    const empty = Json.Parse(r#"{"format":"wang-test-case-results/1","host":"windows","vm_passed":[],"vm_skipped":[],"native_passed":[]}"#);
+    const result = inventory.case_parity(empty_inventory(), empty);
     Assert(result.ok && !result.allowed);
     Assert(!Json.AsBool(Json.Get(result.value, "eligible")));
 }

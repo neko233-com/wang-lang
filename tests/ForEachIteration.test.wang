@@ -8,7 +8,7 @@ fn make_values() -> List<int32> {
 
 @Test
 fn for_each_iterates_sequences_with_break_continue_and_shadowing() {
-    let xs: List<int32> = [1, 2, 3, 4];
+    const xs: List<int32> = [1, 2, 3, 4];
     var sum: int32 = 0;
     for x in xs {
         sum += x;
@@ -31,28 +31,28 @@ fn for_each_iterates_sequences_with_break_continue_and_shadowing() {
     }
     AssertEq(evens, 2);
 
-    let arr: [int32] = [5, 6];
+    const arr: [int32] = [5, 6];
     var total: int32 = 0;
     for v in arr {
         total += v;
     }
     AssertEq(total, 11);
 
-    let view: ReadOnlyList<int32> = xs;
+    const view: ReadOnlyList<int32> = xs;
     var count: int32 = 0;
     for v in view {
         count += 1;
     }
     AssertEq(count, 4);
 
-    let words: List<string> = ["a", "bc"];
+    const words: List<string> = ["a", "bc"];
     var joined: string = "";
     for w in words {
         joined = joined + w;
     }
     AssertEq(joined, "abc");
 
-    let x = 99;
+    const x = 99;
     var seen: int32 = 0;
     for x in xs {
         seen += x;
@@ -60,8 +60,8 @@ fn for_each_iterates_sequences_with_break_continue_and_shadowing() {
     AssertEq(seen, 10);
     AssertEq(x, 99);
 
-    let outer: List<int32> = [1, 2];
-    let inner: List<int32> = [10, 20];
+    const outer: List<int32> = [1, 2];
+    const inner: List<int32> = [10, 20];
     var nested: int32 = 0;
     for a in outer {
         for b in inner {
@@ -97,8 +97,8 @@ fn first_slot(rows: ReadOnlyList<int32>, minimum: int32) -> int32 {
 @Test
 fn indexed_iteration_preserves_positions_and_lifetime() {
     make_calls = 0;
-    let offset = 91;
-    let value = 92;
+    const offset = 91;
+    const value = 92;
     var total = 0;
     for offset, value in make_values() {
         if (offset == 1) {
@@ -111,7 +111,7 @@ fn indexed_iteration_preserves_positions_and_lifetime() {
     AssertEq(offset, 91);
     AssertEq(value, 92);
 
-    let slots: List<int32> = [1, 2, 3];
+    const slots: List<int32> = [1, 2, 3];
     var count = 0;
     for idx, current in slots {
         if (idx == 0) {
@@ -122,10 +122,10 @@ fn indexed_iteration_preserves_positions_and_lifetime() {
     }
     AssertEq(count, 11);
     AssertEq(first_slot(slots, 5), 1);
-    let empty: List<int32> = [];
+    const empty: List<int32> = [];
     AssertEq(first_slot(empty, 0), -1);
 
-    let labels: [string] = ["a", "b", "c"];
+    const labels: [string] = ["a", "b", "c"];
     var output = "";
     for i, label in labels {
         if (i == 2) {
@@ -136,7 +136,7 @@ fn indexed_iteration_preserves_positions_and_lifetime() {
                 output = output + label + other;
             }
         }
-        let label = "!";
+        const label = "!";
         output = output + label;
     }
     AssertEq(output, "aa!bb!");

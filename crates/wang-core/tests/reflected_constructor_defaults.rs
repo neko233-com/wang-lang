@@ -203,7 +203,7 @@ fn reflective_constructor_rejects_a_closed_unknown_name_but_not_dynamic_selectio
                 return Reflect.IsType(Reflect.New(name), "Cell");
             }
             fn main() {
-                let explicit = new lib.Cell { n: 5 };
+                const explicit = new lib.Cell { n: 5 };
                 Assert(Reflect.IsType(explicit, "Cell"));
                 Assert(Reflect.IsType(Reflect.New("Cell"), "Cell"));
                 Assert(Reflect.Kind("Missing") == "");

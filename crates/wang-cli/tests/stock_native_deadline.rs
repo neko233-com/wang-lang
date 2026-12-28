@@ -25,14 +25,14 @@ impl Case {
         case.policy("[modules]\nallow=['Assert','Io','Task']\n");
         fs::write(case.0.join("main.wang"), format!(r#"
 async fn echo(n: int32) -> int32 {{
-    let timer: Task = Task.AfterMs(n);
-    let ready: bool = await timer.Join();
+    const timer: Task = Task.AfterMs(n);
+    const ready: bool = await timer.Join();
     Assert(ready);
     return n;
 }}
 fn main() {{
-    let pending: Task<int32> = Task.Launch(echo, {capture});
-    let result: int32 = await pending;
+    const pending: Task<int32> = Task.Launch(echo, {capture});
+    const result: int32 = await pending;
     Io.Println(result);
 }}
 "#)).unwrap();

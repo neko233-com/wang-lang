@@ -27,7 +27,7 @@ fn float64_cast_keeps_concrete_win64_conversion_and_refuses_untagged_any() {
         fn signed(n: int64) -> float64 { return n as float64; }
         fn unsigned(n: uint64) -> float64 { return n as float64; }
         fn main() {
-            let top: uint64 = 18446744073709551615;
+            const top: uint64 = 18446744073709551615;
             Assert(signed(-1) == -1.0);
             Assert(unsigned(top) > 0.0);
         }
@@ -51,13 +51,13 @@ fn float64_cast_keeps_concrete_win64_conversion_and_refuses_untagged_any() {
     }
 
     let concrete_input = "rejected(1);";
-    let dynamic_input = "let value: any = 1; rejected(value);";
+    let dynamic_input = "const value: any = 1; rejected(value);";
     for (source, main_body) in [
-        ("fn rejected(n: int64) -> any { let boxed: any = n as float64; return boxed; }", concrete_input),
+        ("fn rejected(n: int64) -> any { const boxed: any = n as float64; return boxed; }", concrete_input),
         ("fn rejected(n: int64) -> any { return n as float64; }", concrete_input),
-        ("fn rejected(n: int64) -> any { let alias = n as float64; return alias; }", concrete_input),
+        ("fn rejected(n: int64) -> any { const alias = n as float64; return alias; }", concrete_input),
         ("fn rejected(n: any) -> float64 { return n as float64; }", dynamic_input),
-        ("fn rejected(n: any) -> any { let boxed: any = n as float64; return boxed; }", dynamic_input),
+        ("fn rejected(n: any) -> any { const boxed: any = n as float64; return boxed; }", dynamic_input),
     ] {
         let source = format!("{source} fn main() {{ {main_body} }}");
         assert_eq!(lower(&source, "rejected").unwrap_err(), ANY_FLOAT64_ERROR, "{source}");

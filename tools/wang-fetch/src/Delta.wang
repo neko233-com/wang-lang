@@ -22,7 +22,7 @@ class Input {
         var n: int32 = 0;
         var scale: int32 = 1;
         while (self.pos < self.data.Len() && scale <= 2097152) {
-            let byte = self.data[self.pos] as int32;
+            const byte = self.data[self.pos] as int32;
             self.pos += 1;
             n += (byte % 128) * scale;
             if (byte < 128) { return n; }
@@ -51,14 +51,14 @@ class Input {
 }
 
 pub fn Apply(source: bytes, patch: bytes, limit: int32) -> Result {
-    let input = new Input { data: patch, pos: 0 };
+    const input = new Input { data: patch, pos: 0 };
     if (input.Size() != source.Len()) { return Failure("delta source"); }
-    let length = input.Size();
+    const length = input.Size();
     if (length < 0 || length > limit) { return Failure("delta size"); }
-    let result = Bytes.New(length);
+    const result = Bytes.New(length);
     var used: int32 = 0;
     while (input.pos < patch.Len()) {
-        let op = patch[input.pos] as int32;
+        const op = patch[input.pos] as int32;
         input.pos += 1;
         if (op == 0) { return Failure("delta opcode"); }
         if (op < 128) {
@@ -66,7 +66,7 @@ pub fn Apply(source: bytes, patch: bytes, limit: int32) -> Result {
             used += op;
             input.pos += op;
         } else {
-            let offset = input.Operand(op % 16);
+            const offset = input.Operand(op % 16);
             var size = input.Operand((op % 128) / 16);
             if (size == 0) { size = 65536; }
             if (offset < 0 || offset > source.Len() as int64 || size < 0 ||

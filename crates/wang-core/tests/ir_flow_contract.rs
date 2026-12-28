@@ -101,7 +101,7 @@ fn inner(v: int32) -> Result<int32, int16> {
     return Result.Ok(v * 2);
 }
 fn middle(v: int32) -> Result<int32, int16> {
-    let passed = Result.Try(inner(v));
+    const passed = Result.Try(inner(v));
     return Result.Ok(passed + 1);
 }
 fn read_int(r: Result<int32, int16>) -> int32 {

@@ -23,22 +23,22 @@ fn load(source: &str) -> Vm<BufferHost> {
 fn vector_layout_rejects_non_vector_slots() {
     for source in [
         "var g: int32x4; fn main() {}",
-        "let g = Simd.Int32x4(1, 2, 3, 4); fn main() {}",
+        "const g = Simd.Int32x4(1, 2, 3, 4); fn main() {}",
         "class Cell { v: int32x4; } fn main() {}",
         "interface Source { fn read() -> int32x4; } fn main() {}",
         "extern \"demo.dll\" { fn read() -> int32x4; } fn main() {}",
         "fn main(v: int32x4) {}",
         "fn items(xs: [int32x4]) {} fn main() {}",
         "fn items(xs: List<int32x4>) {} fn main() {}",
-        "fn main() { let xs = [Simd.Int32x4(0, 1, 2, 3)]; }",
+        "fn main() { const xs = [Simd.Int32x4(0, 1, 2, 3)]; }",
         "fn boxed(v: int32x4) -> any { return v; } fn main() {}",
-        "fn boxed(v: int32x4) { let x: any = v; } fn main() {}",
-        "fn boxed(v: int32x4) { let x = v as any; } fn main() {}",
+        "fn boxed(v: int32x4) { const x: any = v; } fn main() {}",
+        "fn boxed(v: int32x4) { const x = v as any; } fn main() {}",
         "fn unbox(v: any) -> int32x4 { return v as int32x4; } fn main() {}",
         "fn take<T>(v: T) {} fn main() { take(Simd.Int32x4(1, 2, 3, 4)); }",
         "fn work(v: int32x4) {} fn main() { wang func work(Simd.Int32x4(1, 2, 3, 4)); }",
         "fn work(v: int32x4) {} fn main() { Task.Launch(work, Simd.Int32x4(1, 2, 3, 4)); }",
-        "fn main() { let x = Rc.New(Simd.Int32x4(1, 2, 3, 4)); }",
+        "fn main() { const x = Rc.New(Simd.Int32x4(1, 2, 3, 4)); }",
     ] {
         reject(source, "int32x4");
     }
@@ -48,7 +48,7 @@ fn vector_layout_rejects_non_vector_slots() {
 fn simd_requires_exact_arguments_and_literal_lane() {
     for index in ["-1", "4", "1 + 1", "i"] {
         reject(
-            &format!("fn main() {{ let i = 2; Simd.Lane(Simd.Int32x4(0, 1, 2, 3), {index}); }}"),
+            &format!("fn main() {{ const i = 2; Simd.Lane(Simd.Int32x4(0, 1, 2, 3), {index}); }}"),
             "integer literal index in 0..3",
         );
     }
@@ -61,7 +61,7 @@ fn simd_requires_exact_arguments_and_literal_lane() {
         ("Simd.Load(Bytes.New(16), 0.5)", "type mismatch"),
     ] {
         reject(
-            &format!("fn main() {{ let v = Simd.Int32x4(0, 1, 2, 3); {call}; }}"),
+            &format!("fn main() {{ const v = Simd.Int32x4(0, 1, 2, 3); {call}; }}"),
             expected,
         );
     }
@@ -73,9 +73,9 @@ fn load_store_allow_unaligned_little_endian_windows_and_copy_on_load() {
         r#"
         var data: bytes = b"abcdefghijklmnopq";
         fn main() {
-            let v = Simd.Int32x4(16909060, -2147483648, -1, 2147483647);
+            const v = Simd.Int32x4(16909060, -2147483648, -1, 2147483647);
             Simd.Store(data, 1, v);
-            let snapshot = Simd.Load(data, 1);
+            const snapshot = Simd.Load(data, 1);
             data[1] = 0;
             AssertEq(snapshot, v);
             AssertEq(Simd.Lane(Simd.Load(data, 1), 0), 16909056);

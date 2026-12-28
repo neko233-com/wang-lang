@@ -17,9 +17,9 @@ fn arithmetic_right_shift_extends_sign_and_logical_shifts_in_zero() {
     AssertEq(Math.ShiftRight(-1 as int8, 1), -1);
     AssertEq(Math.ShiftRight(-32768 as int16, 15), -1);
     // 无符号逻辑右移补 0：最高位落到第 0 位为 1。
-    let hi: uint16 = 32768;
+    const hi: uint16 = 32768;
     AssertEq(Math.ShiftRight(hi, 15), 1);
-    let byte_hi: uint8 = 128;
+    const byte_hi: uint8 = 128;
     AssertEq(Math.ShiftRight(byte_hi, 7), 1);
 }
 

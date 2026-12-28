@@ -14,16 +14,16 @@ fn reserve_batch(available: bool, reserved: int64) -> Result<int64, int32> {
 
 fn route_reservation(local: bool, available: bool) -> Result<int64, int32> {
     var stock: Arc<int64> = Arc.New(5000000000);
-    let old = stock.Downgrade();
+    const old = stock.Downgrade();
     if (local) {
         stock = Arc.New(7000000000);
-        let scratch: Rc<int64> = Rc.New(4000000000);
-        let reserved = Result.Try(reserve_local(available, stock.Get() + scratch.Get()));
+        const scratch: Rc<int64> = Rc.New(4000000000);
+        const reserved = Result.Try(reserve_local(available, stock.Get() + scratch.Get()));
         AssertEq(reserved, 11000000000);
     } else {
         stock = Arc.New(9000000000);
-        let scratch: Rc<int64> = Rc.New(6000000000);
-        let reserved = Result.Try(reserve_batch(available, stock.Get() + scratch.Get()));
+        const scratch: Rc<int64> = Rc.New(6000000000);
+        const reserved = Result.Try(reserve_batch(available, stock.Get() + scratch.Get()));
         AssertEq(reserved, 15000000000);
     }
     AssertEq(old.StrongCount(), 0);
@@ -38,10 +38,10 @@ fn outcome(value: Result<int64, int32>) -> int64 {
 }
 
 fn main() {
-    let local_refused = outcome(route_reservation(true, false));
-    let batch_refused = outcome(route_reservation(false, false));
-    let local_stock = outcome(route_reservation(true, true));
-    let batch_stock = outcome(route_reservation(false, true));
+    const local_refused = outcome(route_reservation(true, false));
+    const batch_refused = outcome(route_reservation(false, false));
+    const local_stock = outcome(route_reservation(true, true));
+    const batch_stock = outcome(route_reservation(false, true));
     AssertEq(local_refused, -17);
     AssertEq(batch_refused, -31);
     AssertEq(local_stock, 7000000000);

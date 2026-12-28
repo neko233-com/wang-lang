@@ -100,14 +100,14 @@ fn refused(dir: &Path, source: &str) -> Vec<serde_json::Value> {
 
 fn check_rejections(dir: &Path) {
     let source = r#"fn main() {
-        let s: int8 = 1;
-        let u: uint8 = 1;
-        let f: float64 = 1.0;
-        let a = s * -129;
-        let b = 128 * s;
-        let c = -1 * u;
-        let d = u * 256;
-        let e = s * f;
+        const s: int8 = 1;
+        const u: uint8 = 1;
+        const f: float64 = 1.0;
+        const a = s * -129;
+        const b = 128 * s;
+        const c = -1 * u;
+        const d = u * 256;
+        const e = s * f;
     }"#;
     let rows = refused(dir, source);
     assert_eq!(rows.len(), 5, "{rows:?}");

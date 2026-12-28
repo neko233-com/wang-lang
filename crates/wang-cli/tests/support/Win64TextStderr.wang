@@ -5,7 +5,7 @@ fn diagnostic(text: string) -> string {
 
 fn main() {
     Io.Println("begin");
-    let kept = "王\0茶🍵";
+    const kept = "王\0茶🍵";
     Io.Eprintln("");
     Io.Eprintln(diagnostic(kept));
     Io.Eprintln("again:{kept}");

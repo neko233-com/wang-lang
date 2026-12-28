@@ -63,7 +63,7 @@ fn virtual_path_rejects_device_stems_but_not_substrings() {
     expect_failure(fs.virtual_path("Com¹"), "reserved_name");
     expect_failure(fs.virtual_path("Lpt².bin"), "reserved_name");
     expect_failure(fs.virtual_path("COM³"), "reserved_name");
-    let names = "CONSOLE/Auxiliary/.NUL/file.con/COM/COM0/com10/LPT0/COM四/COM¹2";
+    const names = "CONSOLE/Auxiliary/.NUL/file.con/COM/COM0/com10/LPT0/COM四/COM¹2";
     expect_key(fs.virtual_path(names), names);
 }
 
@@ -100,7 +100,7 @@ fn doubled(text: string, count: int32) -> string {
 
 @Test
 fn virtual_path_counts_raw_bytes_before_collapse() {
-    let full = doubled("🍵", 10);
+    const full = doubled("🍵", 10);
     AssertEq(full.AsBytes().Len(), 4096);
     expect_key(fs.virtual_path(full), full);
     expect_failure(fs.virtual_path(full + "/"), "path_too_long");
@@ -110,16 +110,16 @@ fn virtual_path_counts_raw_bytes_before_collapse() {
 
 @Test
 fn virtual_path_limits_canonical_join_including_separator() {
-    let prefix = doubled("茶", 10);
-    let child = doubled("a", 10);
-    let suffix = child.AsBytes().Slice(0, 1023).AsString();
+    const prefix = doubled("茶", 10);
+    const child = doubled("a", 10);
+    const suffix = child.AsBytes().Slice(0, 1023).AsString();
     expect_key(fs.resolve_virtual(prefix + "/.", "./" + suffix), prefix + "/" + suffix);
     expect_failure(fs.resolve_virtual(prefix, child), "path_too_long");
     expect_key(fs.resolve_virtual(doubled("🍵", 10), "."), doubled("🍵", 10));
 }
 
 fn manifest_members(values: [string]) -> List<string> {
-    let result: List<string> = List.New();
+    const result: List<string> = List.New();
     var i: int32 = 0;
     while (i < values.Len()) {
         result.Push(values[i]);
@@ -138,8 +138,8 @@ fn reject_manifest(result: fs.VirtualFileIndex, code: string, at: int32, other: 
 
 @Test
 fn index_virtual_file_manifest_preserves_order_and_exact_case() {
-    let input = manifest_members(["models\\old/../B.mesh", "./models/a.mesh", "models/A.mesh", "e\u{301}/图", "é/图"]);
-    let result = fs.index_virtual_files("pack/./art", input, 5, 128, 128);
+    const input = manifest_members(["models\\old/../B.mesh", "./models/a.mesh", "models/A.mesh", "e\u{301}/图", "é/图"]);
+    const result = fs.index_virtual_files("pack/./art", input, 5, 128, 128);
     Assert(result.ok);
     AssertEq(result.code, "");
     AssertEq(result.at, -1);
@@ -152,11 +152,11 @@ fn index_virtual_file_manifest_preserves_order_and_exact_case() {
     AssertEq(result.keys.Get(4), "pack/art/é/图");
     input.Set(0, "changed");
     AssertEq(result.keys.Get(0), "pack/art/models/B.mesh");
-    let distinct = fs.index_virtual_files(".", manifest_members(["art", "artist/x", "artist/xy"]), 3, 64, 64);
+    const distinct = fs.index_virtual_files(".", manifest_members(["art", "artist/x", "artist/xy"]), 3, 64, 64);
     Assert(distinct.ok);
     AssertEq(distinct.keys.Get(0), "art");
-    let no_files: List<string> = List.New();
-    let empty = fs.index_virtual_files(".", no_files, 0, 1, 0);
+    const no_files: List<string> = List.New();
+    const empty = fs.index_virtual_files(".", no_files, 0, 1, 0);
     Assert(empty.ok);
     AssertEq(empty.keys.Len(), 0);
 }
@@ -181,8 +181,8 @@ fn index_virtual_file_manifest_rejects_duplicates_and_prefixes_in_both_orders() 
 
 @Test
 fn index_virtual_file_manifest_applies_raw_and_expanded_byte_budgets() {
-    let items = manifest_members(["é", "x"]);
-    let exact = fs.index_virtual_files("pack", items, 2, 7, 13);
+    const items = manifest_members(["é", "x"]);
+    const exact = fs.index_virtual_files("pack", items, 2, 7, 13);
     Assert(exact.ok);
     AssertEq(exact.keys.Get(0), "pack/é");
     AssertEq(exact.keys.Get(1), "pack/x");
@@ -193,9 +193,9 @@ fn index_virtual_file_manifest_applies_raw_and_expanded_byte_budgets() {
     reject_manifest(fs.index_virtual_files("pack", items, 4097, 7, 13), "invalid_limit", -1, -1);
     reject_manifest(fs.index_virtual_files("pack", items, 2, -1, 13), "invalid_limit", -1, -1);
     reject_manifest(fs.index_virtual_files("pack", items, 2, 7, 8388609), "invalid_limit", -1, -1);
-    let large = doubled("a", 12);
-    let prefix = large.AsBytes().Slice(0, 4094).AsString();
-    let exact_path = fs.index_virtual_files(prefix, manifest_members(["b"]), 1, 4095, 4096);
+    const large = doubled("a", 12);
+    const prefix = large.AsBytes().Slice(0, 4094).AsString();
+    const exact_path = fs.index_virtual_files(prefix, manifest_members(["b"]), 1, 4095, 4096);
     Assert(exact_path.ok);
     AssertEq(exact_path.keys.Get(0).AsBytes().Len(), 4096);
     reject_manifest(fs.index_virtual_files(prefix, manifest_members(["bc"]), 1, 4096, 4097), "path_too_long", 0, -1);

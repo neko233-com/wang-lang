@@ -167,19 +167,19 @@ mod tests {
     #[test]
     fn tcp_send_window_rejects_aliases_and_uses_only_its_new_receive_fact() {
         for (prefix, statement, code) in [
-            ("", "let alias = data; let sent = Net.TcpSendWindow(s, data, 0, 1);", OWNER),
-            ("", "let alias = data; let sent = Net.TcpSendWindow(s, alias, 0, 1);", OWNER),
-            ("", "{ let alias = data; } let sent = Net.TcpSendWindow(s, data, 0, 1);", OWNER),
-            ("", "let alias: any = data; let sent = Net.TcpSendWindow(s, alias, 0, 1);", OWNER),
-            ("", "if (true) { let data = Bytes.New(2); let sent = Net.TcpSendWindow(s, data, 0, 1); }", SITE),
+            ("", "const alias = data; const sent = Net.TcpSendWindow(s, data, 0, 1);", OWNER),
+            ("", "const alias = data; const sent = Net.TcpSendWindow(s, alias, 0, 1);", OWNER),
+            ("", "{ const alias = data; } const sent = Net.TcpSendWindow(s, data, 0, 1);", OWNER),
+            ("", "const alias: any = data; const sent = Net.TcpSendWindow(s, alias, 0, 1);", OWNER),
+            ("", "if (true) { const data = Bytes.New(2); const sent = Net.TcpSendWindow(s, data, 0, 1); }", SITE),
             ("", "Net.TcpSendWindow(s, data, 0, 1);", SITE),
-            ("", "let received = Net.TcpRecvInto(s, data, 0, 1); let yes = Bytes.TryGrow(data, 3);", "E_BYTES_GROW_OWNER"),
+            ("", "const received = Net.TcpRecvInto(s, data, 0, 1); const yes = Bytes.TryGrow(data, 3);", "E_BYTES_GROW_OWNER"),
             ("fn reader(view: memview) -> int32 { return view.Len() as int32; }",
-             "let received = Net.TcpRecvInto(s, data, 0, 1); let n = Bytes.WithReadWindow(data, 0, 1, reader);",
+             "const received = Net.TcpRecvInto(s, data, 0, 1); const n = Bytes.WithReadWindow(data, 0, 1, reader);",
              "E_READ_WINDOW_OWNER"),
         ] {
             // Check syntax/type/ownership only. No socket operation is run.
-            let source = format!("{prefix} fn main() {{ let s: int64 = 7; let data = Bytes.New(2); {statement} }}");
+            let source = format!("{prefix} fn main() {{ const s: int64 = 7; const data = Bytes.New(2); {statement} }}");
             let errors = crate::driver::build_sources("main.wang", &[("main.wang".into(), source)]).unwrap_err();
             assert!(errors.iter().any(|d| d.code.as_deref() == Some(code)),
                 "missing {code} for {statement}: {errors:?}");

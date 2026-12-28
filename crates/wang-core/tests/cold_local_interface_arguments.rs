@@ -21,8 +21,8 @@ fn forward(item: Reader) -> int32 { return read_via(item); }
 "#;
 
 const TRIGGER: &str = "inspect(ready.Len() > 0)";
-const READY: &str = r#"let ready_src = b"x"; let ready: memview = ready_src.View();"#;
-const LATER: &str = r#"let later_src = b"four"; let later: memview = later_src.View();"#;
+const READY: &str = r#"const ready_src = b"x"; const ready: memview = ready_src.View();"#;
+const LATER: &str = r#"const later_src = b"four"; const later: memview = later_src.View();"#;
 const SAFE_BRANCH: &str = r#"
     var reader: Reader = new Early { bias: 1 };
     if (pick) { reader = new Alternate { bias: 2 }; }
@@ -30,7 +30,7 @@ const SAFE_BRANCH: &str = r#"
 "#;
 
 fn source(body: &str, both_ready: bool) -> String {
-    let initializer = format!("let result = {TRIGGER};");
+    let initializer = format!("const result = {TRIGGER};");
     let order = if both_ready { format!("{LATER}\n{initializer}") } else {
         format!("{initializer}\n{LATER}")
     };
@@ -85,18 +85,18 @@ fn zero_iterations_and_returning_edges_do_not_supply_actuals() {
 #[test]
 fn same_name_is_resolved_at_the_exact_invocation_and_after_scope_exit() {
     accepts(&source(r#"
-        let reader: Reader = new Early { bias: 1 };
-        { let reader: Reader = new Late { bias: 2 }; }
+        const reader: Reader = new Early { bias: 1 };
+        { const reader: Reader = new Late { bias: 2 }; }
         return read_via(reader);
     "#, false));
     rejects(&source(r#"
-        let reader: Reader = new Early { bias: 1 };
-        { let reader: Reader = new Late { bias: 2 }; return read_via(reader); }
+        const reader: Reader = new Early { bias: 1 };
+        { const reader: Reader = new Late { bias: 2 }; return read_via(reader); }
     "#, false));
     // The RHS of a new binding still sees the outer declaration with this name.
     accepts(&source(r#"
-        let reader: Reader = new Early { bias: 1 };
-        { let reader = read_via(reader); return reader; }
+        const reader: Reader = new Early { bias: 1 };
+        { const reader = read_via(reader); return reader; }
     "#, false));
 }
 
@@ -110,7 +110,7 @@ fn opaque_actuals_and_forwarded_formals_keep_the_legacy_boundary() {
         return read_via(reader);
     "#, true));
     accepts(&source(r#"
-        let reader: Reader = new Early { bias: 1 };
+        const reader: Reader = new Early { bias: 1 };
         return forward(reader);
     "#, true));
 }

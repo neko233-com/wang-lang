@@ -97,7 +97,7 @@ $tasks=[ordered]@{
         wang=@('-e','var s: int = 1; for i in 0..200000 { s = (s * 31 + i) % 1000000007; } s')
         ps='[long]$s=1; for($i=0;$i -lt 200000;$i++){ $s=($s*31+$i)%1000000007 }; $s' }
     filter=@{ data=$data.ToString(); expected=$want.ToString()
-        wang=@('--each','-e','let t = line.Trim(); if (t.StartsWith("ERR ")) { Io.Println(t) }')
+        wang=@('--each','-e','const t = line.Trim(); if (t.StartsWith("ERR ")) { Io.Println(t) }')
         ps='while ($null -ne ($s=[Console]::ReadLine())) { $t=$s.Trim(); if($t.StartsWith("ERR ",[StringComparison]::Ordinal)){[Console]::WriteLine($t)} }' }
 }
 $rows=[Collections.Generic.List[object]]::new()

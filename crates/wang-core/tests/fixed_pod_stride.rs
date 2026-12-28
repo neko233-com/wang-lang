@@ -211,7 +211,7 @@ fn literal_range_and_runtime_index_type_are_checked_without_array_fallback() {
             "{pre} fn read(e: Edge, lane: int64) -> P {{ return e.points[{index}]; }} fn main() {{}}"
         ), "E_FIXED_ARRAY_INDEX", Some(index));
     }
-    reject(&format!("{pre} fn bad(e: Edge) {{ let all = e.points; }} fn main() {{}}"),
+    reject(&format!("{pre} fn bad(e: Edge) {{ const all = e.points; }} fn main() {{}}"),
         "E_FIXED_ARRAY_CONTEXT", Some("e.points"));
     reject(&format!("{pre} fn bad(p: P) -> Edge {{ return new Edge {{ points: [p] }}; }} fn main() {{}}"),
         "E_FIXED_ARRAY_INIT", Some("[p]"));

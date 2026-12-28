@@ -30,22 +30,22 @@ fn must(value: bool) {
 }
 
 async fn tally(first: Task, step: Task, last: Task, owner: Arc<int>) {
-    let wait_outcome_0 = await first;
-    let start = match (wait_outcome_0) {
+    const wait_outcome_0 = await first;
+    const start = match (wait_outcome_0) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
     };
-    let held = owner.Clone();
+    const held = owner.Clone();
     var sum = initial();
     for i in 0..4 {
-        let wait_outcome_1 = await step;
-        let ready = match (wait_outcome_1) {
+        const wait_outcome_1 = await step;
+        const ready = match (wait_outcome_1) {
             TaskOutcome.Ready() => true,
             TaskOutcome.Cancelled() => false,
             TaskOutcome.Failed() => false,
         };
-        let local = held.Clone();
+        const local = held.Clone();
         must(ready);
         sum += delta();
         sum = advance(sum);
@@ -56,8 +56,8 @@ async fn tally(first: Task, step: Task, last: Task, owner: Arc<int>) {
         sum += delta();
         Io.Println(sum);
     }
-    let wait_outcome_2 = await last;
-    let done = match (wait_outcome_2) {
+    const wait_outcome_2 = await last;
+    const done = match (wait_outcome_2) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
@@ -67,19 +67,19 @@ async fn tally(first: Task, step: Task, last: Task, owner: Arc<int>) {
 }
 
 fn drive(value: int) {
-    let ready: Channel<int> = Channel.Create(3);
-    let ga: Channel<int> = Channel.Create(1);
-    let gb: Channel<int> = Channel.Create(1);
-    let gc: Channel<int> = Channel.Create(1);
-    let a = Task.Launch(gated, ready, ga);
-    let b = Task.Launch(gated, ready, gb);
-    let c = Task.Launch(gated, ready, gc);
+    const ready: Channel<int> = Channel.Create(3);
+    const ga: Channel<int> = Channel.Create(1);
+    const gb: Channel<int> = Channel.Create(1);
+    const gc: Channel<int> = Channel.Create(1);
+    const a = Task.Launch(gated, ready, ga);
+    const b = Task.Launch(gated, ready, gb);
+    const c = Task.Launch(gated, ready, gc);
     ready.Receive();
     ready.Receive();
     ready.Receive();
-    let owner = Arc.New(value);
-    let baseline = owner.StrongCount();
-    let tally_task = tally(a, b, c, owner);
+    const owner = Arc.New(value);
+    const baseline = owner.StrongCount();
+    const tally_task = tally(a, b, c, owner);
     ga.Send(1);
     gb.Send(1);
     if (value >= 0) {

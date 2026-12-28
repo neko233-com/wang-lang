@@ -8,7 +8,7 @@ struct Spawn {
 
 @Deterministic
 fn choose(seed: int32, bound: int32, budget: int32) -> Spawn {
-    let draw = minstd.draw_below(seed, bound, budget);
+    const draw = minstd.draw_below(seed, bound, budget);
     return new Spawn { state: draw.state, index: draw.index, consumed: draw.consumed };
 }
 
@@ -19,11 +19,11 @@ fn record(event: Spawn) {
 }
 
 fn main() {
-    let seed: int32 = 2147483646;
-    let bound: int32 = 1073741824;
-    let held = choose(seed, bound, 2);
+    const seed: int32 = 2147483646;
+    const bound: int32 = 1073741824;
+    const held = choose(seed, bound, 2);
     record(held);
-    let first = choose(held.state, bound, 3);
+    const first = choose(held.state, bound, 3);
     record(first);
     record(choose(seed, bound, 3));
     record(choose(first.state, bound, 1));

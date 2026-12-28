@@ -14,7 +14,7 @@ fn boolv(r: json) -> bool {
 
 @Test
 fn atomic_i64_store_load_add_sub_cas() {
-    let a = sync.atomic_i64(0);
+    const a = sync.atomic_i64(0);
     a.store(5, "seq_cst");
     AssertEq(a.load("seq_cst"), 5);
 
@@ -30,7 +30,7 @@ fn atomic_i64_store_load_add_sub_cas() {
 
 @Test
 fn atomic_bool_cas() {
-    let b = sync.atomic_bool(false);
+    const b = sync.atomic_bool(false);
     Assert(b.load("seq_cst") == false);
     b.store(true, "seq_cst");
     Assert(b.load("seq_cst") == true);
@@ -53,12 +53,12 @@ fn mutex_worker(mutex_h: int64, counter_h: int64, ch: Channel<int>) {
 
 @Test
 fn mutex_counter_matches_single_threaded() {
-    let mh: int64 = i64v(Sys.SyncMutexNew());
-    let counter_h: int64 = i64v(Sys.SyncAtomI64New(0));
-    let ch: Channel<int> = Channel.Create(4);
+    const mh: int64 = i64v(Sys.SyncMutexNew());
+    const counter_h: int64 = i64v(Sys.SyncAtomI64New(0));
+    const ch: Channel<int> = Channel.Create(4);
     var k: int64 = 0;
     while (k < 4) {
-        let t: Task = Task.Launch(mutex_worker, mh, counter_h, ch);
+        const t: Task = Task.Launch(mutex_worker, mh, counter_h, ch);
         k += 1;
     }
     k = 0;
@@ -73,7 +73,7 @@ fn mutex_counter_matches_single_threaded() {
 
 @Test
 fn once_runs_body_only_first_time() {
-    let once = sync.once();
+    const once = sync.once();
     Assert(once.enter() == true);
     Assert(once.done() == true);
     Assert(once.enter() == false);
@@ -83,7 +83,7 @@ fn once_runs_body_only_first_time() {
 
 @Test
 fn semaphore_bounds_acquisition() {
-    let sem = sync.semaphore(2);
+    const sem = sync.semaphore(2);
     Assert(sem.acquire(500) == true);
     Assert(sem.acquire(500) == true);
     // Third permit is unavailable: must time out instead of hanging.
@@ -101,12 +101,12 @@ fn wg_worker(wg_h: int64, ch: Channel<int>) {
 
 @Test
 fn waitgroup_reunites_workers() {
-    let wh: int64 = i64v(Sys.SyncWgNew());
+    const wh: int64 = i64v(Sys.SyncWgNew());
     Sys.SyncWgAdd(wh, 3);
-    let ch: Channel<int> = Channel.Create(3);
+    const ch: Channel<int> = Channel.Create(3);
     var k: int64 = 0;
     while (k < 3) {
-        let t: Task = Task.Launch(wg_worker, wh, ch);
+        const t: Task = Task.Launch(wg_worker, wh, ch);
         k += 1;
     }
     k = 0;
@@ -120,22 +120,22 @@ fn waitgroup_reunites_workers() {
 // ---- Barrier ----------------------------------------------------------------
 
 fn barrier_worker(bar_h: int64, ch: Channel<int>) {
-    let r = i64v(Sys.SyncBarrierWait(bar_h, 1000));
+    const r = i64v(Sys.SyncBarrierWait(bar_h, 1000));
     ch.Send(r);
 }
 
 @Test
 fn barrier_trips_for_all_parties() {
-    let bh: int64 = i64v(Sys.SyncBarrierNew(3));
-    let ch: Channel<int> = Channel.Create(3);
+    const bh: int64 = i64v(Sys.SyncBarrierNew(3));
+    const ch: Channel<int> = Channel.Create(3);
     var k: int64 = 0;
     while (k < 3) {
-        let t: Task = Task.Launch(barrier_worker, bh, ch);
+        const t: Task = Task.Launch(barrier_worker, bh, ch);
         k += 1;
     }
     k = 0;
     while (k < 3) {
-        let r = ch.Receive();
+        const r = ch.Receive();
         AssertEq(r, 0);
         k += 1;
     }
@@ -143,13 +143,13 @@ fn barrier_trips_for_all_parties() {
 
 @Test
 fn barrier_timeout_withdraws_and_rounds_do_not_leak() {
-    let bh: int64 = i64v(Sys.SyncBarrierNew(2));
-    let ch: Channel<int> = Channel.Create(1);
+    const bh: int64 = i64v(Sys.SyncBarrierNew(2));
+    const ch: Channel<int> = Channel.Create(1);
     AssertEq(i64v(Sys.SyncBarrierWait(bh, 0)), -1);
     AssertEq(i64v(Sys.SyncBarrierWait(bh, 0)), -1);
     var round: int = 0;
     while (round < 3) {
-        let worker: Task = Task.Launch(barrier_worker, bh, ch);
+        const worker: Task = Task.Launch(barrier_worker, bh, ch);
         AssertEq(i64v(Sys.SyncBarrierWait(bh, 1000)), 0);
         AssertEq(ch.Receive(), 0);
         AssertEq(i64v(Sys.SyncBarrierWait(bh, 0)), -1);
@@ -170,16 +170,16 @@ fn reader_worker(rw_h: int64, stop_h: int64, ch: Channel<int>) {
 
 @Test
 fn rwlock_writer_acquires_within_budget() {
-    let rwh: int64 = i64v(Sys.SyncRwlockNew());
-    let stop_h: int64 = i64v(Sys.SyncAtomBoolNew(false));
-    let ch: Channel<int> = Channel.Create(9);
+    const rwh: int64 = i64v(Sys.SyncRwlockNew());
+    const stop_h: int64 = i64v(Sys.SyncAtomBoolNew(false));
+    const ch: Channel<int> = Channel.Create(9);
     var k: int64 = 0;
     while (k < 8) {
-        let t: Task = Task.Launch(reader_worker, rwh, stop_h, ch);
+        const t: Task = Task.Launch(reader_worker, rwh, stop_h, ch);
         k += 1;
     }
 
-    let got: bool = boolv(Sys.SyncWlock(rwh, 1000));
+    const got: bool = boolv(Sys.SyncWlock(rwh, 1000));
     if (got) {
         Sys.SyncWunlock(rwh);
     }
@@ -195,7 +195,7 @@ fn rwlock_writer_acquires_within_budget() {
 
 @Test
 fn rwlock_timeout_withdraws_and_preserves_shared_and_exclusive_state() {
-    let lock: int64 = i64v(Sys.SyncRwlockNew());
+    const lock: int64 = i64v(Sys.SyncRwlockNew());
     Assert(boolv(Sys.SyncRlock(lock, 0)));
     Assert(!boolv(Sys.SyncWlock(lock, -1)));
     Assert(!boolv(Sys.SyncWlock(lock, 5)));
@@ -216,12 +216,12 @@ fn rwlock_timeout_withdraws_and_preserves_shared_and_exclusive_state() {
 
 @Test
 fn relock_times_out_instead_of_hanging() {
-    let mh: int64 = i64v(Sys.SyncMutexNew());
+    const mh: int64 = i64v(Sys.SyncMutexNew());
     Sys.SyncMutexLock(mh, 1000);
     // Re-entering the same mutex on the same thread must time out bounded.
-    let start: int64 = os.now_ms();
-    let relocked: bool = boolv(Sys.SyncMutexLock(mh, 200));
-    let elapsed: int64 = os.now_ms() - start;
+    const start: int64 = os.now_ms();
+    const relocked: bool = boolv(Sys.SyncMutexLock(mh, 200));
+    const elapsed: int64 = os.now_ms() - start;
     Assert(relocked == false);
     Assert(elapsed >= 0);
     Sys.SyncMutexUnlock(mh);

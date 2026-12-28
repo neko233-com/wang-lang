@@ -63,32 +63,32 @@ fn packed_places_do_not_escape_or_fall_through_to_general_arrays() {
         build_sources("main.wang", &[("main.wang".into(), source)]).unwrap_err()
     };
     for (source, code) in [
-        ("fn main() { let rows: [Point; 1] = [new Point { x: 1 }]; Io.Println(rows); }", "E_PACKED_LOCAL_USE"),
-        ("fn main() { let rows: [Point; 1] = [new Point { x: 1 }]; let escaped: any = rows; }", "E_PACKED_LOCAL_USE"),
-        ("fn main() { let rows: [Point; 1] = [new Point { x: 1 }]; rows[0] = new Point { x: 2 }; }", "E_PACKED_LOCAL_IMMUTABLE"),
-        ("fn main() { let rows: [Point; 1] = [new Point { x: 1 }]; rows = rows; }", "E_PACKED_LOCAL_USE"),
-        ("fn main() { let rows: [Point; 1] = [new Point { x: 1 }]; let idx: uint64 = 0; let p = rows[idx]; }", "E_PACKED_LOCAL_INDEX"),
-        ("fn main() { if (true) { let rows: [Point; 1] = [new Point { x: 1 }]; } }", "E_PACKED_LOCAL_CONTEXT"),
-        ("fn main() { let a: [Point; 1] = [new Point { x: 1 }]; let b: [Point; 1] = [new Point { x: 2 }]; let c: [Point; 1] = [new Point { x: 3 }]; }", "E_PACKED_LOCAL_CONTEXT"),
-        ("fn main() { let a: [Point; 1] = [new Point { x: 1 }]; let b: [Point; 1] = [new Point { x: 2 }]; let escaped: any = b; }", "E_PACKED_LOCAL_USE"),
-        ("fn main() { let a: [Point; 9] = []; }", "E_PACKED_LOCAL_LENGTH"),
-        ("fn main() { let a: [Point; 0] = []; }", "E_PACKED_LOCAL_LENGTH"),
-        ("fn main() { let a: [Point; 2] = [new Point { x: 1 }]; }", "E_PACKED_LOCAL_INIT"),
-        ("fn main() { let a: [Ref; 1] = [new Ref { x: 1 }]; }", "E_FIXED_ARRAY_CONTEXT"),
-        ("let a: [Point; 1] = [new Point { x: 1 }]; fn main() {}", "E_FIXED_ARRAY_CONTEXT"),
+        ("fn main() { const rows: [Point; 1] = [new Point { x: 1 }]; Io.Println(rows); }", "E_PACKED_LOCAL_USE"),
+        ("fn main() { const rows: [Point; 1] = [new Point { x: 1 }]; const escaped: any = rows; }", "E_PACKED_LOCAL_USE"),
+        ("fn main() { const rows: [Point; 1] = [new Point { x: 1 }]; rows[0] = new Point { x: 2 }; }", "E_PACKED_LOCAL_IMMUTABLE"),
+        ("fn main() { const rows: [Point; 1] = [new Point { x: 1 }]; rows = rows; }", "E_PACKED_LOCAL_USE"),
+        ("fn main() { const rows: [Point; 1] = [new Point { x: 1 }]; const idx: uint64 = 0; const p = rows[idx]; }", "E_PACKED_LOCAL_INDEX"),
+        ("fn main() { if (true) { const rows: [Point; 1] = [new Point { x: 1 }]; } }", "E_PACKED_LOCAL_CONTEXT"),
+        ("fn main() { const a: [Point; 1] = [new Point { x: 1 }]; const b: [Point; 1] = [new Point { x: 2 }]; const c: [Point; 1] = [new Point { x: 3 }]; }", "E_PACKED_LOCAL_CONTEXT"),
+        ("fn main() { const a: [Point; 1] = [new Point { x: 1 }]; const b: [Point; 1] = [new Point { x: 2 }]; const escaped: any = b; }", "E_PACKED_LOCAL_USE"),
+        ("fn main() { const a: [Point; 9] = []; }", "E_PACKED_LOCAL_LENGTH"),
+        ("fn main() { const a: [Point; 0] = []; }", "E_PACKED_LOCAL_LENGTH"),
+        ("fn main() { const a: [Point; 2] = [new Point { x: 1 }]; }", "E_PACKED_LOCAL_INIT"),
+        ("fn main() { const a: [Ref; 1] = [new Ref { x: 1 }]; }", "E_FIXED_ARRAY_CONTEXT"),
+        ("const a: [Point; 1] = [new Point { x: 1 }]; fn main() {}", "E_FIXED_ARRAY_CONTEXT"),
         ("fn escape(a: [Point; 1]) {} fn main() {}", "E_FIXED_ARRAY_CONTEXT"),
-        ("async fn hidden() { let a: [Point; 1] = [new Point { x: 1 }]; } fn main() {}", "E_PACKED_LOCAL_CONTEXT"),
+        ("async fn hidden() { const a: [Point; 1] = [new Point { x: 1 }]; } fn main() {}", "E_PACKED_LOCAL_CONTEXT"),
     ] {
         let errors = build(source);
         assert!(errors.iter().any(|d| d.code.as_deref() == Some(code)), "{source}: {errors:?}");
     }
     assert!(
-        build("fn main() { let a: [Point; 1] = [new Other { x: 1 }]; }")
+        build("fn main() { const a: [Point; 1] = [new Other { x: 1 }]; }")
             .iter()
             .any(|d| d.message.contains("type mismatch"))
     );
     assert!(
-        build("fn main() { let a: [Point] = [new Point { x: 1 }]; }")
+        build("fn main() { const a: [Point] = [new Point { x: 1 }]; }")
             .iter()
             .any(|d| d.message.contains("arrays cannot contain a value struct"))
     );
@@ -99,11 +99,11 @@ fn packed_records_cannot_enter_an_opt_in_failure_scope() {
     let source = r#"
         struct Point { x: int32; }
         fn worker() {
-            let rows: [Point; 1] = [new Point { x: 1 }];
-            let row = rows[0];
-            let x = row.x;
+            const rows: [Point; 1] = [new Point { x: 1 }];
+            const row = rows[0];
+            const x = row.x;
         }
-        fn main() { let task = Task.LaunchFallible(worker); }
+        fn main() { const task = Task.LaunchFallible(worker); }
     "#;
     let diagnostics =
         build_sources("main.wang", &[("main.wang".into(), source.into())]).unwrap_err();

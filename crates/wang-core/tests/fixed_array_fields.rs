@@ -45,8 +45,8 @@ fn rejects_layout_escape_and_invalid_array_operations() {
         ("struct Bad { values: [[int32; 2]; 2]; }", "E_FIXED_ARRAY_ELEMENT"),
         ("class Bad { values: [float32; 2]; }", "E_FIXED_ARRAY_CONTEXT"),
         ("fn bad(values: [int32; 2]) {}", "E_FIXED_ARRAY_CONTEXT"),
-        ("let bad: [int32; 2] = [1, 2];", "E_FIXED_ARRAY_CONTEXT"),
-        ("fn bad(r: Row) { let all = r.xy; }", "E_FIXED_ARRAY_CONTEXT"),
+        ("const bad: [int32; 2] = [1, 2];", "E_FIXED_ARRAY_CONTEXT"),
+        ("fn bad(r: Row) { const all = r.xy; }", "E_FIXED_ARRAY_CONTEXT"),
         ("fn bad(r: Row) -> any { return r.xy; }", "E_FIXED_ARRAY_CONTEXT"),
         ("fn bad(r: Row) { r.xy[0] = 3.0; }", "E_FIXED_ARRAY_CONTEXT"),
         ("fn bad(r: Row, i: int64) { Io.Println(r.xy[i]); }", "E_FIXED_ARRAY_INDEX"),
@@ -57,8 +57,8 @@ fn rejects_layout_escape_and_invalid_array_operations() {
         ("fn bad(r: Row) { Io.Println(r.xy[1.0 + 0.0]); }", "E_FIXED_ARRAY_INDEX"),
         ("fn bad() -> Row { return new Row { xy: [1.0], layer: 1 }; }", "E_FIXED_ARRAY_INIT"),
         ("fn bad() -> Row { return new Row { xy: [true, 1.0], layer: 1 }; }", "type mismatch"),
-        ("fn bad() -> Row { let var_len: [float32] = [1.0, 2.0]; return new Row { xy: var_len, layer: 1 }; }", "E_FIXED_ARRAY_INIT"),
-        ("async fn bad() { let r = new Row { xy: [1.0, 2.0], layer: 1 }; }", "E_FIXED_ARRAY_CONTEXT"),
+        ("fn bad() -> Row { const var_len: [float32] = [1.0, 2.0]; return new Row { xy: var_len, layer: 1 }; }", "E_FIXED_ARRAY_INIT"),
+        ("async fn bad() { const r = new Row { xy: [1.0, 2.0], layer: 1 }; }", "E_FIXED_ARRAY_CONTEXT"),
     ];
     for (decls, diag) in cases {
         let errors = check(&format!("{prefix}{decls} fn main() {{}}")).unwrap_err();
@@ -69,5 +69,5 @@ fn rejects_layout_escape_and_invalid_array_operations() {
             "{decls}: {errors:?}"
         );
     }
-    check("fn main() { let still_dynamic: [int32] = [1, 2, 3]; let at = 1; AssertEq(still_dynamic[at], 2); }").unwrap();
+    check("fn main() { const still_dynamic: [int32] = [1, 2, 3]; const at = 1; AssertEq(still_dynamic[at], 2); }").unwrap();
 }

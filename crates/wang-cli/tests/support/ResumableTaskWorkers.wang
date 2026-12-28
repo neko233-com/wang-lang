@@ -4,8 +4,8 @@ fn gate_worker(ready: Channel<int>, gate: Channel<int>) {
 }
 
 async fn dormant(target: Task, shared: Arc<int>) {
-    let wait_outcome_0 = await target;
-    let completed = match (wait_outcome_0) {
+    const wait_outcome_0 = await target;
+    const completed = match (wait_outcome_0) {
         TaskOutcome.Ready() => true,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
@@ -14,19 +14,19 @@ async fn dormant(target: Task, shared: Arc<int>) {
 }
 
 fn main() {
-    let ready: Channel<int> = Channel.Create(1);
-    let gate: Channel<int> = Channel.Create(1);
-    let entries: Channel<Task> = Channel.Create(128);
-    let shared = Arc.New(41);
-    let baseline = shared.StrongCount();
-    let target = Task.Launch(gate_worker, ready, gate);
+    const ready: Channel<int> = Channel.Create(1);
+    const gate: Channel<int> = Channel.Create(1);
+    const entries: Channel<Task> = Channel.Create(128);
+    const shared = Arc.New(41);
+    const baseline = shared.StrongCount();
+    const target = Task.Launch(gate_worker, ready, gate);
     AssertEq(ready.Receive(), 1);
     Io.Println("baseline");
     while (!Fs.Exists("resume-stage-one")) {
         Time.SleepMs(2);
     }
     for i in 0..128 {
-        let frame = dormant(target, shared);
+        const frame = dormant(target, shared);
         Assert(!frame.IsDone());
         entries.Send(frame);
     }
@@ -36,7 +36,7 @@ fn main() {
         Time.SleepMs(2);
     }
     for i in 0..128 {
-        let frame = entries.Receive();
+        const frame = entries.Receive();
         Assert(frame.Cancel());
         Assert(frame.IsCancelled());
         Assert(!frame.Join());

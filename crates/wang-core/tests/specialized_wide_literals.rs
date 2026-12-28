@@ -100,18 +100,18 @@ const DECL: &str = r#"
 fn a_wide_literal_cannot_borrow_any_other_width_or_result_context() {
     const HIGH: &str = "9223372036854775808";
     for statement in [
-        "let n:uint64 = pick(HIGH, 1);",
-        "let n:uint64 = pick(1, HIGH);",
-        "let n:uint64 = keep(anchor, HIGH, 1);",
+        "const n:uint64 = pick(HIGH, 1);",
+        "const n:uint64 = pick(1, HIGH);",
+        "const n:uint64 = keep(anchor, HIGH, 1);",
         "fixed(anchor, HIGH);",
-        "let n:int64 = 1; pick(n, HIGH);",
-        "let n:uint32 = 1; pick(HIGH, n);",
+        "const n:int64 = 1; pick(n, HIGH);",
+        "const n:uint32 = 1; pick(HIGH, n);",
         "pick(anchor, anchor); pick(HIGH, 1);",
         "pick(anchor, pick(HIGH, 1));",
         "pick(anchor, HIGH + 1);",
     ] {
         let text = statement.replace("HIGH", HIGH);
-        let source = format!("{DECL} fn main() {{ let anchor:uint64=1; {text} }}");
+        let source = format!("{DECL} fn main() {{ const anchor:uint64=1; {text} }}");
         let ds = build_sources("main.wang", &[("main.wang".into(), source.clone())]).unwrap_err();
         let at = source.find(HIGH).unwrap();
         let expected = Span::new(at, at + HIGH.len());
@@ -129,8 +129,8 @@ fn one_valid_anchor_never_converts_a_conflicting_concrete_argument() {
     let source = r#"
         fn choose<T>(a:T,b:T,c:T)->T { return b; }
         fn main() {
-            let wide:uint64=0;
-            let other:int64=1;
+            const wide:uint64=0;
+            const other:int64=1;
             choose(18446744073709551615, wide, other);
         }
     "#;

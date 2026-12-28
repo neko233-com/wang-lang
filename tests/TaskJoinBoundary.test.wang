@@ -7,7 +7,7 @@ fn observe(a: bool, b: bool, effects: Channel<int>) {
 }
 
 fn cancelled_waiter(self_slot: Channel<Task>, target: Task, effects: Channel<int>, mode: int) {
-    let own = self_slot.Receive();
+    const own = self_slot.Receive();
     if (mode == 0) {
         observe(own.Cancel(), target.Join(), effects);
     } else if (mode == 1) {
@@ -20,9 +20,9 @@ fn cancelled_waiter(self_slot: Channel<Task>, target: Task, effects: Channel<int
 fn empty() {}
 
 fn cancel_at_join(target: Task, mode: int) {
-    let self_slot: Channel<Task> = Channel.Create(1);
-    let effects: Channel<int> = Channel.Create(1);
-    let task = Task.Launch(cancelled_waiter, self_slot, target, effects, mode);
+    const self_slot: Channel<Task> = Channel.Create(1);
+    const effects: Channel<int> = Channel.Create(1);
+    const task = Task.Launch(cancelled_waiter, self_slot, target, effects, mode);
     self_slot.Send(task);
     Assert(!task.Join());
     Assert(task.IsCancelled());
@@ -31,8 +31,8 @@ fn cancel_at_join(target: Task, mode: int) {
 
 @Test
 fn cancelled_waiter_drops_pending_join_for_all_existing_forms() {
-    let gate: Channel<int> = Channel.Create(1);
-    let target = Task.Launch(blocked, gate);
+    const gate: Channel<int> = Channel.Create(1);
+    const target = Task.Launch(blocked, gate);
     for mode in 0..3 {
         cancel_at_join(target, mode);
     }
@@ -42,7 +42,7 @@ fn cancelled_waiter_drops_pending_join_for_all_existing_forms() {
 
 @Test
 fn cancelled_waiter_does_not_receive_an_already_terminal_result() {
-    let target = Task.Launch(empty);
+    const target = Task.Launch(empty);
     Assert(target.Join());
     for mode in 0..3 {
         cancel_at_join(target, mode);
@@ -59,12 +59,12 @@ fn waits_on_cancelled_target(target: Task, effects: Channel<int>) {
 
 @Test
 fn a_live_waiter_receives_false_for_a_cancelled_target() {
-    let gate: Channel<int> = Channel.Create(1);
-    let target = Task.Launch(blocked, gate);
+    const gate: Channel<int> = Channel.Create(1);
+    const target = Task.Launch(blocked, gate);
     Assert(target.Cancel());
     Assert(!target.Join());
-    let effects: Channel<int> = Channel.Create(1);
-    let waiter = Task.Launch(waits_on_cancelled_target, target, effects);
+    const effects: Channel<int> = Channel.Create(1);
+    const waiter = Task.Launch(waits_on_cancelled_target, target, effects);
     Assert(waiter.Join());
     Assert(waiter.IsCompleted());
     AssertEq(effects.Receive(), 37);

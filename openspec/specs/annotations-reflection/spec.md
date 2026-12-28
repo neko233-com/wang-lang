@@ -42,8 +42,8 @@
 - 约束：方法注解登记在 `MetaFn` 上，反射目标名形如 `Class.method`（如 `Player.buff`）；`pub` 可出现在注解之前或之后（见 language-core R6）。
 
 #### Scenario: R2-annotation-targets 场景
-- **Given** `@command("buff") fn buff(mult: i32) -> i32 { ... }` 位于 `Player` 内，**When** 运行 `examples\Class.wang`，**Then** `Reflect.Annotations("Player.buff")` 含 `command`，`Reflect.Has("Player.buff", "command")` 为 `true`。
-- **Given** 字段注解 `@json(name = "player_name") name: string,`，**When** 检查，**Then** 注解挂在该字段而非类上（见 R6）。
+- **Given** `@Command("buff") fn buff(mult: i32) -> i32 { ... }` 位于 `Player` 内，**When** 运行 `examples\Class.wang`，**Then** `Reflect.Annotations("Player.buff")` 含 `command`，`Reflect.Has("Player.buff", "command")` 为 `true`。
+- **Given** 字段注解 `@Json(name = "player_name") name: string,`，**When** 检查，**Then** 注解挂在该字段而非类上（见 R6）。
 
 ### Requirement: R3-get-arg — 命名参数与位置参数回退 [implemented]
 
@@ -53,9 +53,9 @@
 - 约束：索引回退只数位置参数，命名参数不占位置序号；命名查找只匹配显式 `name = value`；读取侧 `Reflection::get` 在未命中时返回空串而非报错（见 R5）。
 
 #### Scenario: R3-get-arg 场景
-- **Given** `@system("update", order = 10)`，**When** `get_arg("0")` 返回 `"update"`，`get_arg("order")` 返回 `"10"`，**Then** 位置与命名两条路径均可读。
-- **Given** `@route("/player") class Player { }`，**When** `Reflect.Get("Player", "route", "value")`，**Then** 返回 `"/player"`。
-- **Given** `@component(order = 10) class Enemy { }`，**When** `Reflect.Get("Enemy", "component", "order")`，**Then** 返回 `"10"`。
+- **Given** `@System("update", order = 10)`，**When** `get_arg("0")` 返回 `"update"`，`get_arg("order")` 返回 `"10"`，**Then** 位置与命名两条路径均可读。
+- **Given** `@Route("/player") class Player { }`，**When** `Reflect.Get("Player", "route", "value")`，**Then** 返回 `"/player"`。
+- **Given** `@Component(order = 10) class Enemy { }`，**When** `Reflect.Get("Enemy", "component", "order")`，**Then** 返回 `"10"`。
 
 ### Requirement: R4-meta-retained — 元数据保留到运行期 [implemented]
 
@@ -66,14 +66,14 @@
 - 约束：反射查找支持前缀 `type:` / `fn:` / `global:`；无前缀时按 type → fn → global 顺序回退匹配。
 
 #### Scenario: R4-meta-retained 场景
-- **Given** `@version("1") class Player { ... }`，**When** 程序通过 `wang run` 加载后调用 `Reflect.Annotations("Player")`，**Then** 返回数组含 `version`，证明注解从检查期保留到了运行期。
+- **Given** `@Version("1") class Player { ... }`，**When** 程序通过 `wang run` 加载后调用 `Reflect.Annotations("Player")`，**Then** 返回数组含 `version`，证明注解从检查期保留到了运行期。
 
 ### Requirement: R5-reflect-api — `reflect.*` 读取 API 全表 [implemented]
 
 运行期 MUST 提供以下内置函数，全部经 `reflect` 命名空间调用，不需要 import：
 
 #### Scenario: R5-reflect-api 场景
-- **Given** `@component(priority = 10) class Player { ... }`，**When** 运行 `examples\Class.wang`，**Then** `Reflect.Kind("Player")` 为 `type`，`Reflect.Get("Player", "component", "priority")` 为 `"10"`。
+- **Given** `@Component(priority = 10) class Player { ... }`，**When** 运行 `examples\Class.wang`，**Then** `Reflect.Kind("Player")` 为 `type`，`Reflect.Get("Player", "component", "priority")` 为 `"10"`。
 - **Given** 不存在的目标 `Reflect.Get("Nope", "a", "b")`，**When** 求值，**Then** 返回空串，不抛出运行期错误。
 
 **R5-reflect-api 约束与验证依据**
@@ -99,7 +99,7 @@ MUST 提供字段级读取：`Reflect.FieldType(target, field)` 返回字段类�
 - 约束：字段查找限定在类型的 `MetaField` 列表内；目标不是类型或字段不存在时返回空串/空数组；字段类型文本由 `Type::to_string` 渲染。
 
 #### Scenario: R6-field-reflection 场景
-- **Given** `@json(name = "player_name") name: string,` 位于 `Player`，**When** 运行 `examples\Class.wang`，**Then** `Reflect.FieldAnnotations("Player", "name")` 含 `json`，`Reflect.FieldGet("Player", "name", "json", "name")` 为 `"player_name"`，`Reflect.FieldType("Player", "name")` 为 `string`。
+- **Given** `@Json(name = "player_name") name: string,` 位于 `Player`，**When** 运行 `examples\Class.wang`，**Then** `Reflect.FieldAnnotations("Player", "name")` 含 `json`，`Reflect.FieldGet("Player", "name", "json", "name")` 为 `"player_name"`，`Reflect.FieldType("Player", "name")` 为 `string`。
 
 ### Requirement: R7-unknown-annotation — 未知注解不校验 [partial]
 
@@ -113,14 +113,14 @@ MUST 提供字段级读取：`Reflect.FieldType(target, field)` 返回字段类�
 
 ### Requirement: R8-engine-convention — 引擎注解约定读取 [planned]
 
-目标契约：引擎侧 SHALL 以注解声明组件、系统与复制属性，例如 `@component(order = 10)`、`@system(phase = "update", order = 1)`、`@replicated(rate = 20)`，调度器通过 `reflect.*` 读取参数完成注册。
+目标契约：引擎侧 SHALL 以注解声明组件、系统与复制属性，例如 `@Component(order = 10)`、`@System(phase = "update", order = 1)`、`@replicated(rate = 20)`，调度器通过 `reflect.*` 读取参数完成注册。
 
 - 依据：`crates/wang-core/src/ast.rs`（注解结构已具备承载能力）；引擎对象模型为规划层，基于本 capability
 - 约束：当前 `reflect` 只能读取静态元数据，不提供组件实例、系统调度或复制序列化钩子；本需求在 engine-runtime capability 落地前 MUST NOT 写成可用功能。
 - 约束：约定参数名（`phase` / `order` / `rate`）的取值校验与默认值规则尚未定义。
 
 #### Scenario: R8-engine-convention 场景（目标）
-- **Given** `@system(phase = "update", order = 1) fn move() { }`，**When** 引擎启动读取 `Reflect.Get("move", "system", "phase")` 与 `Reflect.Get("move", "system", "order")`，**Then** 分别得到 `"update"` 与 `"1"` 并按序注册到对应阶段（调度行为由 engine-runtime 实现）。
+- **Given** `@System(phase = "update", order = 1) fn move() { }`，**When** 引擎启动读取 `Reflect.Get("move", "system", "phase")` 与 `Reflect.Get("move", "system", "order")`，**Then** 分别得到 `"update"` 与 `"1"` 并按序注册到对应阶段（调度行为由 engine-runtime 实现）。
 
 ### Requirement: R9-projection — 两个原生后端对齐解释器的只读元数据语义
 

@@ -126,8 +126,8 @@ mod tests {
 
     #[test]
     fn localized_hunks_preserve_crlf_and_raw_utf8_context() {
-        let source = concat!("let Paint;\r\n", "// é🌱\r\n", "a\r\n", "b\r\n", "c\r\n",
-            "d\r\n", "e\r\n", "f\r\n", "g\r\n", "h\r\n", "let Paint;\r\n");
+        let source = concat!("const Paint;\r\n", "// é🌱\r\n", "a\r\n", "b\r\n", "c\r\n",
+            "d\r\n", "e\r\n", "f\r\n", "g\r\n", "h\r\n", "const Paint;\r\n");
         let edits = [source.find("Paint").unwrap(), source.rfind("Paint").unwrap()]
             .into_iter().map(|start| RawEdit { start, end: start + 5, old: "Paint".into(),
                 replacement: "Draw".into() }).collect();
@@ -135,8 +135,8 @@ mod tests {
         let output = render(&plan, source, &overlay).unwrap();
         assert_eq!(output, concat!(
             "diff --git a/src/main.wang b/src/main.wang\n--- a/src/main.wang\n+++ b/src/main.wang\n",
-            "@@ -1,4 +1,4 @@\n-let Paint;\r\n+let Draw;\r\n // é🌱\r\n a\r\n b\r\n",
-            "@@ -8,4 +8,4 @@\n f\r\n g\r\n h\r\n-let Paint;\r\n+let Draw;\r\n",
+            "@@ -1,4 +1,4 @@\n-const Paint;\r\n+const Draw;\r\n // é🌱\r\n a\r\n b\r\n",
+            "@@ -8,4 +8,4 @@\n f\r\n g\r\n h\r\n-const Paint;\r\n+const Draw;\r\n",
         ).as_bytes());
         assert!(render(&plan, source, &overlay.replace("\r\n", "\n")).is_err());
     }

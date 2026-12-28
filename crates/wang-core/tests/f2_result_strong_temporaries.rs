@@ -120,9 +120,9 @@ class Reader {
     fn read_result(owner: Arc<int32>) -> int32 { return owner.Get(); }
 }
 fn main() {
-    let reader = new Reader {};
-    let owner = Arc.New(7);
-    let value = reader.read_result(owner.Clone());
+    const reader = new Reader {};
+    const owner = Arc.New(7);
+    const value = reader.read_result(owner.Clone());
 }
 "#;
     let project = build_sources("main.wang", &[("main.wang".into(), ordinary.into())]).unwrap();

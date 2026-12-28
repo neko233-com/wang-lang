@@ -4,10 +4,10 @@
 
 ```wang
 fn main() {
-    let samples: PackedList<float32> = List.NewPackedFloat32(1);
-    let other = samples;
+    const samples: PackedList<float32> = List.NewPackedFloat32(1);
+    const other = samples;
     Assert(samples.TryPush(1.5));
-    let saved = samples.Get(0);
+    const saved = samples.Get(0);
     Assert(other.TryPush(2.0));
     other.Set(0, -3.5);
     Io.Println(saved);
@@ -19,7 +19,7 @@ fn main() {
 
 ## 边界
 
-- 每个无注解、非泛型、非外部、同步自由函数最外层最多创建两个所有者。每次构造须显式写出类型，用 `let` 绑定；不同构造的长度、容量和后备存储各自独立。该层的直接 `let alias = samples;` 或同类型标注仍只引入原所有者的别名。调用另一个函数时，它拥有独立的局部存储。
+- 每个无注解、非泛型、非外部、同步自由函数最外层最多创建两个所有者。每次构造须显式写出类型，用 `const` 绑定；不同构造的长度、容量和后备存储各自独立。该层的直接 `const alias = samples;` 或同类型标注仍只引入原所有者的别名。调用另一个函数时，它拥有独立的局部存储。
 - 构造需要内建 `List` 和 `Bytes` 均获准。底层存储不是 Wang 变量，不可拿到原始字节或视图。不可把列表本身当作参数、返回值、字段、容器成员、`any`、`List<T>`、可重绑变量、借用或异步状态。没有 `[]`；下标操作必须通过方法。VM 与 Cranelift native（Windows x64 自链接及 hosted macOS/Linux）支持这一层；受检任务帧拒绝，不是可导出的 ABI。
 - `List.NewPackedFloat32(capacity: int32)` 以长度零创建。容量范围 0 到 536870910；非法容量或初始分配失败走错误路径，不返回可继续使用的空壳。正常离开函数时按构造逆序释放本次调用的所有者。
 - `Len()` 和 `Capacity()` 返回以元素为单位的 `int32`。 `Get(index: int32)` 读出 `float32` 值副本，`Set(index: int32, value: float32)` 替换一项，不改变长度。范围为 `0 <= index < Len()`；越界报错，不以零代替。按源顺序将每个实参求值一次，随后才检查范围。
@@ -38,7 +38,7 @@ fn main() {
 
 ```wang
 {
-    let rows: PackedRead<float32> = samples.ReadSpan(1, 2);
+    const rows: PackedRead<float32> = samples.ReadSpan(1, 2);
     Io.Println(rows.Get(0));
 }
 ```
@@ -55,8 +55,8 @@ fn main() {
 
 ```wang
 {
-    let edit: PackedWrite<float32> = samples.WriteSpan(1, 2);
-    let before = edit.Get(0);
+    const edit: PackedWrite<float32> = samples.WriteSpan(1, 2);
+    const before = edit.Get(0);
     edit.Set(0, before * 2.0);
 }
 Io.Println(samples.Get(1));
@@ -78,9 +78,9 @@ Io.Println(samples.Get(1));
 
 ```wang
 {
-    let positions: PackedWrite<float32> = samples.WriteSpan(1, 4);
+    const positions: PackedWrite<float32> = samples.WriteSpan(1, 4);
     {
-        let active: PackedWrite<float32> = positions.WriteSpan(1, 2);
+        const active: PackedWrite<float32> = positions.WriteSpan(1, 2);
         active.Set(0, active.Get(0) + 0.5);
     }
     Io.Println(positions.Get(1));

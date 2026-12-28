@@ -32,16 +32,16 @@ fn direct_view_signatures_fail_even_when_unused() {
 #[test]
 fn direct_view_is_rejected_before_a_suspension_or_erasure() {
     reject(
-        "async fn read(input: any) -> int32 { let v: memview = input; return 0; } fn main() {}",
+        "async fn read(input: any) -> int32 { const v: memview = input; return 0; } fn main() {}",
         "input",
     );
     for (body, token) in [
-        ("let v = b.View(); let n = await step(); return v.Get(0) + n;", "b.View()"),
-        ("let erased: any = b.View(); return 0;", "b.View()"),
-        ("let v = raw(b); return v.Len();", "raw(b)"),
+        ("const v = b.View(); const n = await step(); return v.Get(0) + n;", "b.View()"),
+        ("const erased: any = b.View(); return 0;", "b.View()"),
+        ("const v = raw(b); return v.Len();", "raw(b)"),
         ("return await raw(b).Len();", "raw(b)"),
         ("return b.View().Sub(0, 1).Len();", "b.View()"),
-        ("if (false) { let v = b.View(); } return 0;", "b.View()"),
+        ("if (false) { const v = b.View(); } return 0;", "b.View()"),
     ] {
         let source = format!(
             "fn raw(b: byte[]) -> memview {{ return b.View(); }}
@@ -57,13 +57,13 @@ fn a_user_method_named_view_and_a_sync_raw_parameter_are_not_suspension_sites() 
     checked(
         r#"class Counter { n: int32; fn View() -> int32 { return self.n; } }
            fn read(v: memview) -> int32 { return v.Len(); }
-           fn count() -> int32 { let b = b"ABC"; return read(b.View()); }
+           fn count() -> int32 { const b = b"ABC"; return read(b.View()); }
            async fn measure() -> int32 {
-               let c = new Counter { n: 7 };
+               const c = new Counter { n: 7 };
                return c.View() + count();
            }
            async fn main() {
-               let outcome = await measure();
+               const outcome = await measure();
                AssertEq(match (outcome) {
                    TaskOutcome.Ready(v) => v,
                    TaskOutcome.Cancelled() => -1,
@@ -114,15 +114,15 @@ fn indirect_list_alias_and_class_capture_did_not_reopen_task_races() {
         &[(
             "main.wang".into(),
             "fn worker(groups: List<List<int64>>) {
-                 let inner = groups.Get(0);
+                 const inner = groups.Get(0);
                  inner.Set(0, 5);
              }
              fn main() {
-                 let inner: List<int64> = List.New();
+                 const inner: List<int64> = List.New();
                  inner.Push(1);
-                 let groups: List<List<int64>> = List.New();
+                 const groups: List<List<int64>> = List.New();
                  groups.Push(inner);
-                 let t = Task.Launch(worker, groups);
+                 const t = Task.Launch(worker, groups);
                  t.Join();
              }"
             .into(),
@@ -142,8 +142,8 @@ fn indirect_list_alias_and_class_capture_did_not_reopen_task_races() {
             "class Box { n: int64; }
              fn worker(b: Box) { b.n = 1; }
              fn main() {
-                 let b = new Box { n: 0 };
-                 let t = Task.Launch(worker, b);
+                 const b = new Box { n: 0 };
+                 const t = Task.Launch(worker, b);
                  t.Join();
              }"
             .into(),

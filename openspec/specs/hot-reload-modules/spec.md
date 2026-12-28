@@ -36,7 +36,7 @@
 - 依据：`crates/wang-core/src/ast.rs`（`GlobalDecl { mutable, hot }`）、`parser.rs`；探测命令：`target\debug\wang.exe check examples\Hello.wang`。
 - 约束：非 hot 全局重载时不保留（见 R4）；hot 变量类型 MUST 前后兼容（见 R5）。
 #### Scenario: R1-hot-var 场景
-- **Given** `hot var ticks: i32 = 0;`，**When** `-w` 模式触发一次重载，**Then** `ticks` 旧值被保留（兼容时）；**Given** `hot let x = 1`，**Then** 诊断含 `hot`/`var` 错误文案。
+- **Given** `hot var ticks: i32 = 0;`，**When** `-w` 模式触发一次重载，**Then** `ticks` 旧值被保留（兼容时）；**Given** `hot const x = 1`，**Then** 诊断含 `hot`/`var` 错误文案。
 
 ### Requirement: R2-preserve-load — `load(program, preserve_hot)` 保留策略 [implemented]（截至 2026-12-06 构建实测）
 
@@ -137,7 +137,7 @@ CLI source and archive launchers and the native plugin host MUST transfer their 
 | 状态类别 | 重载后命运 |
 |---|---|
 | `hot var` 全局 | 兼容时按 R5/R5b 迁移保留；不兼容拒绝本次热更并回滚（R5） |
-| 普通 `let` / `var` 全局 | 不保留，按新工程初始化表达式重建 |
+| 普通 `const` / `var` 全局 | 不保留，按新工程初始化表达式重建 |
 | 局部变量 / 活跃调用帧 | 不保留；重载在语句边界换装，无按帧保护（见 R9） |
 | 函数 / 结构定义 | 整体替换为新工程函数表与结构表 |
 

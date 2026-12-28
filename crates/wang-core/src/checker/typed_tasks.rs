@@ -892,8 +892,8 @@ mod tests {
 
     const WORKER: &str = "async fn echo(n: int32) -> int32 { return n; }\n";
     const MAIN: &str = r#"fn main() {
-        let pending: Task<int32> = Task.Launch(echo, -2147483648);
-        let result: int32 = await pending;
+        const pending: Task<int32> = Task.Launch(echo, -2147483648);
+        const result: int32 = await pending;
         Io.Println(result);
     }"#;
 
@@ -915,9 +915,9 @@ mod tests {
                 if (scene == "森林") { return 7; } else { return 9; }
             }
             fn main() -> int32 {
-                let label: string = "森林";
-                let task: Task<int32> = Task.Launch(classify, label);
-                let got: int32 = await task;
+                const label: string = "森林";
+                const task: Task<int32> = Task.Launch(classify, label);
+                const got: int32 = await task;
                 return got;
             }
         "#;
@@ -941,7 +941,7 @@ mod tests {
         for (candidate, code) in [
             (source.replace("scene ==", "scene !="), "E_TYPED_TASK_LEAF"),
             (source.replace("label: string", "label: any"), "E_TYPED_TASK_TYPE"),
-            (source.replace("return got;", "let second: Task<int32> = Task.Launch(classify, label); let last: int32 = await second; return last;"),
+            (source.replace("return got;", "const second: Task<int32> = Task.Launch(classify, label); const last: int32 = await second; return last;"),
                 "E_TYPED_TASK_EXECUTOR"),
         ] {
             let errors = checked(candidate, stock).unwrap_err();
@@ -955,13 +955,13 @@ mod tests {
         let source = r#"
             async fn score(n: int32) -> int32 { return n + 1; }
             fn main() -> int32 {
-                let task: Task<int32> = Task.Launch(score, 7);
+                const task: Task<int32> = Task.Launch(score, 7);
                 var final_score: int32 = 0;
                 if (false) {
-                    let result: int32 = await task;
+                    const result: int32 = await task;
                     final_score = result + 10;
                 } else {
-                    let result: int32 = await task;
+                    const result: int32 = await task;
                     final_score = result + 20;
                 }
                 return final_score + 1;
@@ -978,11 +978,11 @@ mod tests {
         assert!(crate::ir::CheckedRootTasks::deadline(&project, main).is_none());
         for candidate in [
             // Do not use a known-false condition to waive the proof of either arm.
-            source.replacen("let result: int32 = await task;", "let result: int32 = 0;", 1),
-            source.replace("} else {\n                    let result: int32 = await task;\n                    final_score = result + 20;\n                }", "}"),
-            source.replace("return final_score + 1;", "let stale: int32 = await task; return stale;"),
-            source.replacen("let result: int32 = await task;", "final_score = 3; let result: int32 = await task;", 1),
-            source.replacen("let result: int32 = await task;", "let result: int32 = await task; let stale: int32 = await task;", 1),
+            source.replacen("const result: int32 = await task;", "const result: int32 = 0;", 1),
+            source.replace("} else {\n                    const result: int32 = await task;\n                    final_score = result + 20;\n                }", "}"),
+            source.replace("return final_score + 1;", "const stale: int32 = await task; return stale;"),
+            source.replacen("const result: int32 = await task;", "final_score = 3; const result: int32 = await task;", 1),
+            source.replacen("const result: int32 = await task;", "const result: int32 = await task; const stale: int32 = await task;", 1),
         ] {
             let errors = checked(candidate, stock).unwrap_err();
             assert!(errors.iter().any(|error| error.code.as_deref() == Some("E_TYPED_TASK_CONTEXT")
@@ -1004,8 +1004,8 @@ mod tests {
             struct Mirror { left: int32; right: int32; }
             async fn measure(n: int32) -> Score { return new Score { right: n + 2, left: n }; }
             fn main() -> int32 {
-                let request: Task<Score> = Task.Launch(measure, 7);
-                let score: Score = await request;
+                const request: Task<Score> = Task.Launch(measure, 7);
+                const score: Score = await request;
                 return score.left + score.right;
             }
         "#;
@@ -1020,11 +1020,11 @@ mod tests {
         assert_eq!(project.value_layout("m0::Score").unwrap().fingerprint(),
             project.value_layout("m0::Mirror").unwrap().fingerprint());
         for candidate in [
-            source.replace("let score: Score", "let score: Mirror"),
+            source.replace("const score: Score", "const score: Mirror"),
             source.replace("new Score", "new Mirror"),
-            source.replace("return score.left + score.right;", "let erased: any = score; return 0;"),
-            source.replace("return score.left + score.right;", "let bypass = measure(0); return bypass.left;"),
-            source.replace("return score.left + score.right;", "let bypass = measure; return 0;"),
+            source.replace("return score.left + score.right;", "const erased: any = score; return 0;"),
+            source.replace("return score.left + score.right;", "const bypass = measure(0); return bypass.left;"),
+            source.replace("return score.left + score.right;", "const bypass = measure; return 0;"),
         ] {
             assert!(checked(candidate, stock).is_err());
         }
@@ -1041,9 +1041,9 @@ mod tests {
         let text = r#"
             async fn work(n: int64) -> int32 { Assert(n == 9007199254740993); return 41; }
             fn main() -> int32 {
-                let task: Task<int32> = Task.Launch(work, 9007199254740993);
-                let carry: int32 = 1;
-                let value: int32 = await task;
+                const task: Task<int32> = Task.Launch(work, 9007199254740993);
+                const carry: int32 = 1;
+                const value: int32 = await task;
                 return carry + value;
             }
         "#;
@@ -1066,8 +1066,8 @@ mod tests {
         let source = r#"
             async fn work(n: int64) -> int64 { return n; }
             fn main() -> int32 {
-                let task: Task<int64> = Task.Launch(work, 9007199254740993);
-                let got: int64 = await task;
+                const task: Task<int64> = Task.Launch(work, 9007199254740993);
+                const got: int64 = await task;
                 Assert(got == 9007199254740993);
                 return 1;
             }
@@ -1076,7 +1076,7 @@ mod tests {
         for profile in [ExecutorProfile::Ordinary, ExecutorProfile::ColdTypedRoot, ExecutorProfile::FreestandingWin64Typed] {
             assert!(checked(source.into(), profile).is_err());
         }
-        let invalid = source.replace("let got: int64", "let got: int32");
+        let invalid = source.replace("const got: int64", "const got: int32");
         let errors = checked(invalid, ExecutorProfile::FreshSourceTyped).unwrap_err();
         assert!(errors.iter().any(|error| error.code.as_deref() == Some("E_TYPED_TASK_TYPE")));
     }
@@ -1087,8 +1087,8 @@ mod tests {
         let src = r#"
             async fn worker(n: int32) -> int32 { Assert(false); return n; }
             fn main() -> int32 {
-                let t: Task<int32> = Task.Launch(worker, 7);
-                let r: Result<int32, int32> = Task.JoinResult(t);
+                const t: Task<int32> = Task.Launch(worker, 7);
+                const r: Result<int32, int32> = Task.JoinResult(t);
                 return match (r) { Result.Ok(value) => value, Result.Error(code) => code };
             }
         "#;
@@ -1102,10 +1102,10 @@ mod tests {
         for bad in [
             src.replace("Result<int32, int32>", "Result<int32, int64>"),
             src.replace("Result.Ok(value) => value,", ""),
-            src.replace("let r:", "if (true) { Assert(true); } let r:"),
+            src.replace("const r:", "if (true) { Assert(true); } const r:"),
             src.replace("Task.JoinResult(t)", "await t"),
-            src.replace("let r:", "let alias = t; let r:").replace("Task.JoinResult(t)", "Task.JoinResult(alias)"),
-            src.replace("return match", "let extra: Task<int32> = Task.Launch(worker, 1); return match"),
+            src.replace("const r:", "const alias = t; const r:").replace("Task.JoinResult(t)", "Task.JoinResult(alias)"),
+            src.replace("return match", "const extra: Task<int32> = Task.Launch(worker, 1); return match"),
         ] { assert!(checked(bad.clone(), stock).is_err(), "unexpectedly accepted: {bad}"); }
         for profile in [ExecutorProfile::FreshSourceTyped, ExecutorProfile::ColdTypedRoot,
             ExecutorProfile::FreestandingWin64Typed, ExecutorProfile::Ordinary]
@@ -1119,12 +1119,12 @@ mod tests {
             async fn reject(n: int32) -> int32 { Assert(false); return n; }
             async fn use_value(n: int32) -> int32 { return n * 2; }
             fn main() -> int32 {
-                let first: Task<int32> = Task.Launch(reject, 12);
-                let a: Result<int32, int32> = Task.JoinResult(first);
+                const first: Task<int32> = Task.Launch(reject, 12);
+                const a: Result<int32, int32> = Task.JoinResult(first);
                 var seed: int32 = match (a) { Result.Ok(value) => value, Result.Error(reason) => reason };
                 if (seed == 1) { seed = seed + 5; } else { seed = 0; }
-                let next: Task<int32> = Task.Launch(use_value, seed);
-                let b: Result<int32, int32> = Task.JoinResult(next);
+                const next: Task<int32> = Task.Launch(use_value, seed);
+                const b: Result<int32, int32> = Task.JoinResult(next);
                 return match (b) { Result.Ok(value) => value, Result.Error(reason) => reason };
             }
         "#;
@@ -1136,10 +1136,10 @@ mod tests {
                 if sites.len() == 2 && sites.iter().all(|site| site.wait().mode == crate::ir::TypedObservation::JoinResult)));
         for bad in [
             src.replace("seed = seed + 5;", "return 1;"),
-            src.replace("let a:", "if (true) { Assert(true); } let a:"),
+            src.replace("const a:", "if (true) { Assert(true); } const a:"),
             src.replace("Task.JoinResult(next)", "Task.JoinResult(first)"),
-            src.replace("let b: Result<int32, int32> = Task.JoinResult(next);",
-                "if (true) { let b = Task.JoinResult(next); return 3; } let b = Task.JoinResult(next);"),
+            src.replace("const b: Result<int32, int32> = Task.JoinResult(next);",
+                "if (true) { const b = Task.JoinResult(next); return 3; } const b = Task.JoinResult(next);"),
         ] { assert!(checked(bad, stock).is_err()); }
     }
 
@@ -1152,17 +1152,17 @@ mod tests {
             fn main() -> int32 {
                 var seed: int32 = 0;
                 {
-                    let ticket: Task<int32> = Task.Launch(reject, 6);
-                    let seen = Task.JoinResult(ticket);
+                    const ticket: Task<int32> = Task.Launch(reject, 6);
+                    const seen = Task.JoinResult(ticket);
                     seed = match (seen) { Result.Ok(n) => n, Result.Error(code) => code };
                     {
-                        let ticket2: Task<int32> = Task.Launch(next, seed);
-                        let seen2 = Task.JoinResult(ticket2);
+                        const ticket2: Task<int32> = Task.Launch(next, seed);
+                        const seen2 = Task.JoinResult(ticket2);
                         seed = match (seen2) { Result.Ok(n) => n, Result.Error(code) => code };
                     }
                 }
-                let ticket3: Task<int32> = Task.Launch(next, seed);
-                let seen3 = await ticket3;
+                const ticket3: Task<int32> = Task.Launch(next, seed);
+                const seen3 = await ticket3;
                 return seen3;
             }
         "#;
@@ -1172,10 +1172,10 @@ mod tests {
         assert!(matches!(crate::ir::CheckedRootTasks::ordinary(&project, main),
             Some(crate::ir::CheckedRootTasks::Serial(sites)) if sites.len() == 3 && sites[2].wait().mode == crate::ir::TypedObservation::Await));
         for bad in [
-            src.replace("let seen = Task.JoinResult(ticket);", "let seen = await ticket;"),
-            src.replace("let seen = Task.JoinResult(ticket);", "{ let ignored = Task.JoinResult(ticket); } let seen = Task.JoinResult(ticket);"),
-            src.replace("let ticket2:", "return seed; let ticket2:"),
-            src.replace("let seen2 = Task.JoinResult(ticket2);", "if (true) { let x = Task.JoinResult(ticket2); } let seen2 = Task.JoinResult(ticket2);"),
+            src.replace("const seen = Task.JoinResult(ticket);", "const seen = await ticket;"),
+            src.replace("const seen = Task.JoinResult(ticket);", "{ const ignored = Task.JoinResult(ticket); } const seen = Task.JoinResult(ticket);"),
+            src.replace("const ticket2:", "return seed; const ticket2:"),
+            src.replace("const seen2 = Task.JoinResult(ticket2);", "if (true) { const x = Task.JoinResult(ticket2); } const seen2 = Task.JoinResult(ticket2);"),
             src.replace("return seen3;", "return ticket;"),
         ] { assert!(checked(bad, stock).is_err()); }
     }
@@ -1189,16 +1189,16 @@ mod tests {
             fn main() -> int32 {
                 var seed: int32 = 12;
                 if (seed > 10) {
-                    let t: Task<int32> = Task.Launch(rejected, seed);
-                    let a = Task.JoinResult(t);
+                    const t: Task<int32> = Task.Launch(rejected, seed);
+                    const a = Task.JoinResult(t);
                     seed = match (a) { Result.Ok(x) => x, Result.Error(reason) => reason };
                 } else {
-                    let t: Task<int32> = Task.Launch(next, seed);
-                    let a = Task.JoinResult(t);
+                    const t: Task<int32> = Task.Launch(next, seed);
+                    const a = Task.JoinResult(t);
                     seed = match (a) { Result.Ok(x) => x, Result.Error(reason) => reason };
                 }
-                let v: Task<int32> = Task.Launch(next, seed);
-                let n = await v;
+                const v: Task<int32> = Task.Launch(next, seed);
+                const n = await v;
                 return n;
             }
         "#;
@@ -1213,8 +1213,8 @@ mod tests {
         assert_ne!(left.launch().site, right.launch().site);
         assert_eq!(common.wait().mode, crate::ir::TypedObservation::Await);
         for bad in [
-            src.replacen("let a = Task.JoinResult(t);", "let a = Result.Ok(0);", 1),
-            src.replacen("let a = Task.JoinResult(t);", "let a = Task.JoinResult(t); return seed;", 1),
+            src.replacen("const a = Task.JoinResult(t);", "const a = Result.Ok(0);", 1),
+            src.replacen("const a = Task.JoinResult(t);", "const a = Task.JoinResult(t); return seed;", 1),
             src.replace("await v", "Task.JoinResult(t)"),
         ] { assert!(checked(bad, stock).is_err()); }
         let loop_source = r#"
@@ -1222,8 +1222,8 @@ mod tests {
             fn main() -> int32 {
                 var seed: int32 = 1;
                 while (seed > 0) {
-                    let ticket: Task<int32> = Task.Launch(work, seed);
-                    let observed = Task.JoinResult(ticket);
+                    const ticket: Task<int32> = Task.Launch(work, seed);
+                    const observed = Task.JoinResult(ticket);
                     seed = 0;
                 }
                 return seed;
@@ -1244,16 +1244,16 @@ mod tests {
         let src = r#"
             async fn worker(n: int32) -> int32 { return n + 1; }
             fn main() -> int32 {
-                let start: int32 = 0;
-                let end: int32 = 3;
+                const start: int32 = 0;
+                const end: int32 = 3;
                 var sum: int32 = 0;
                 for index in start..end {
-                    let t: Task<int32> = Task.Launch(worker, index);
-                    let a = Task.JoinResult(t);
+                    const t: Task<int32> = Task.Launch(worker, index);
+                    const a = Task.JoinResult(t);
                     sum += match (a) { Result.Ok(n) => n, Result.Error(code) => code };
                 }
-                let next: Task<int32> = Task.Launch(worker, sum);
-                let n = await next;
+                const next: Task<int32> = Task.Launch(worker, sum);
+                const n = await next;
                 return n;
             }
         "#;
@@ -1271,7 +1271,7 @@ mod tests {
             src.replace("sum += match", "continue; sum += match"),
             src.replace("sum += match", "return sum; sum += match"),
             src.replace("sum += match", "Io.Println(sum); sum += match"),
-            src.replace("let a = Task.JoinResult(t);", "let a: Result<int32, int32> = Result.Ok(0);"),
+            src.replace("const a = Task.JoinResult(t);", "const a: Result<int32, int32> = Result.Ok(0);"),
         ] { assert!(checked(bad, stock).is_err()); }
     }
 
@@ -1281,8 +1281,8 @@ mod tests {
         let src = r#"
             async fn worker(n: int32) -> int32 { return n; }
             fn main() -> int32 {
-                let ticket: Task<int32> = Task.Launch(worker, 7);
-                let cancelled: bool = Task.CancelAndJoin(ticket);
+                const ticket: Task<int32> = Task.Launch(worker, 7);
+                const cancelled: bool = Task.CancelAndJoin(ticket);
                 if (cancelled) { return 1; }
                 return 2;
             }
@@ -1295,14 +1295,14 @@ mod tests {
         assert_eq!(site.wait().mode, crate::ir::TypedObservation::CancelAndJoin);
         assert!(crate::ir::CheckedRootTasks::deadline(&project, main).is_none());
         let unfinished = src.replace("if (cancelled) { return 1; }",
-            "let extra: Task<int32> = Task.Launch(worker, 1);");
+            "const extra: Task<int32> = Task.Launch(worker, 1);");
         let errors = checked(unfinished, stock).unwrap_err();
         assert!(errors.iter().any(|d| d.code.as_deref() == Some("E_TYPED_TASK_CONTEXT")), "{errors:?}");
         for bad in [
             src.replace("cancelled: bool", "cancelled: int32"),
             src.replace("CancelAndJoin", "Cancel"),
-            src.replace("if (cancelled)", "let twice = Task.CancelAndJoin(ticket); if (cancelled)"),
-            src.replace("let cancelled:", "let alias = ticket; let cancelled:")
+            src.replace("if (cancelled)", "const twice = Task.CancelAndJoin(ticket); if (cancelled)"),
+            src.replace("const cancelled:", "const alias = ticket; const cancelled:")
                 .replace("CancelAndJoin(ticket)", "CancelAndJoin(alias)"),
         ] { assert!(checked(bad, stock).is_err()); }
         for profile in [ExecutorProfile::FreshSourceTyped, ExecutorProfile::ColdTypedRoot,
@@ -1316,9 +1316,9 @@ mod tests {
         let src = r#"
             async fn worker(n: int64) -> int64 { return n; }
             fn main() -> int32 {
-                let expected: int64 = 9007199254740993;
-                let ticket: Task<int64> = Task.Launch(worker, expected);
-                let result: Result<int64, int32> = Task.JoinResult(ticket);
+                const expected: int64 = 9007199254740993;
+                const ticket: Task<int64> = Task.Launch(worker, expected);
+                const result: Result<int64, int32> = Task.JoinResult(ticket);
                 return match (result) { Result.Ok(n) if (n == expected) => 1,
                     Result.Ok(n) => 2, Result.Error(code) => code };
             }
@@ -1336,10 +1336,10 @@ mod tests {
             src.replace("Result<int64, int32>", "Result<int32, int32>"),
             src.replace("Result<int64, int32>", "Result<int64, uint32>"),
             src.replace("JoinResult", "CancelAndJoin"),
-            src.replace("return match", "let extra: Task<int64> = Task.Launch(worker, expected); return match"),
-            src.replace("return match", "let extra: Task<int64> = Task.Launch(worker, expected); let plain = await extra; return match"),
+            src.replace("return match", "const extra: Task<int64> = Task.Launch(worker, expected); return match"),
+            src.replace("return match", "const extra: Task<int64> = Task.Launch(worker, expected); const plain = await extra; return match"),
             src.replace("Task.Launch(worker, expected)", "Task.Launch(alias, expected)")
-                .replace("let ticket:", "let alias = worker; let ticket:"),
+                .replace("const ticket:", "const alias = worker; const ticket:"),
         ] { assert!(checked(bad, stock).is_err()); }
         for profile in [ExecutorProfile::FreshSourceTyped, ExecutorProfile::ColdTypedRoot,
             ExecutorProfile::FreestandingWin64Typed, ExecutorProfile::Ordinary]
@@ -1352,10 +1352,10 @@ mod tests {
         let src = r#"
             async fn work(n: int32) -> int32 { return n; }
             fn main() -> int32 {
-                let left: Task<int32> = Task.Launch(work, 10);
-                let right: Task<int32> = Task.Launch(work, 3);
-                let a: int32 = await left;
-                let b: int32 = await right;
+                const left: Task<int32> = Task.Launch(work, 10);
+                const right: Task<int32> = Task.Launch(work, 3);
+                const a: int32 = await left;
+                const b: int32 = await right;
                 return a - b;
             }
         "#;
@@ -1372,10 +1372,10 @@ mod tests {
         for bad in [
             src.replace("await right", "await left"),
             src.replace("await left", "await right"),
-            src.replace("let b: int32 = await right;", "let b: int32 = 3;"),
-            src.replace("let a:", "let third: Task<int32> = Task.Launch(work, 6); let a:"),
-            src.replace("let b:", "let third: Task<int32> = Task.Launch(work, 6); let b:"),
-            src.replace("let a:", "if (true) { Assert(true); } let a:"),
+            src.replace("const b: int32 = await right;", "const b: int32 = 3;"),
+            src.replace("const a:", "const third: Task<int32> = Task.Launch(work, 6); const a:"),
+            src.replace("const b:", "const third: Task<int32> = Task.Launch(work, 6); const b:"),
+            src.replace("const a:", "if (true) { Assert(true); } const a:"),
             src.replace("work, 3", "work, 1 + 2"),
         ] { assert!(checked(bad, stock).is_err()); }
         for profile in [ExecutorProfile::FreshSourceTyped, ExecutorProfile::ColdTypedRoot,
@@ -1408,9 +1408,9 @@ mod tests {
         let source = r#"
             async fn worker(n: int32) -> int32 { return n; }
             fn main() -> int32 {
-                let a: Task<int32> = Task.Launch(worker, 7);
-                let b: Task<int32> = Task.Launch(worker, 9);
-                let all: ReadOnlyList<int32> = Task.JoinAll(a, b);
+                const a: Task<int32> = Task.Launch(worker, 7);
+                const b: Task<int32> = Task.Launch(worker, 9);
+                const all: ReadOnlyList<int32> = Task.JoinAll(a, b);
                 return all[1] - all[0];
             }
         "#;
@@ -1430,14 +1430,14 @@ mod tests {
         for bad in [
             source.replace("JoinAll(a, b)", "JoinAll(b, a)"),
             source.replace("JoinAll(a, b)", "JoinAll(a, a)"),
-            source.replace("let all:", "let alias = a; let all:").replace("JoinAll(a, b)", "JoinAll(alias, b)"),
-            source.replace("let all:", "var all:"),
+            source.replace("const all:", "const alias = a; const all:").replace("JoinAll(a, b)", "JoinAll(alias, b)"),
+            source.replace("const all:", "var all:"),
             source.replace("ReadOnlyList<int32>", "List<int32>"),
             source.replace("all[1] - all[0]", "all[2] - all[0]"),
             source.replace("all[1] - all[0]", "all[0] - all[0]"),
-            source.replace("return all", "let later = await b; return all"),
+            source.replace("return all", "const later = await b; return all"),
             source.replace("return all", "all[1] = 7; return all"),
-            source.replace("let all:", "let c: Task<int32> = Task.Launch(worker, 10); let all:"),
+            source.replace("const all:", "const c: Task<int32> = Task.Launch(worker, 10); const all:"),
         ] {
             assert!(checked(bad.clone(), ExecutorProfile::ColdTypedDeadline).is_err(), "{bad}");
             assert!(checked(bad.clone(), stock).is_err(), "{bad}");
@@ -1454,10 +1454,10 @@ mod tests {
         let src = r#"
             async fn worker(n: int32) -> int32 { return n; }
             fn main() -> int32 {
-                let t0: Task<int32> = Task.Launch(worker, 7);
-                let t1: Task<int32> = Task.Launch(worker, 9);
-                let stopped: bool = Task.CancelAndJoin(t0);
-                let kept: int32 = await t1;
+                const t0: Task<int32> = Task.Launch(worker, 7);
+                const t1: Task<int32> = Task.Launch(worker, 9);
+                const stopped: bool = Task.CancelAndJoin(t0);
+                const kept: int32 = await t1;
                 return match (stopped) { true => kept + 100, false => kept };
             }
         "#;
@@ -1486,18 +1486,18 @@ mod tests {
 
         for bad in [
             src.replace("CancelAndJoin(t0)", "CancelAndJoin(t1)"),
-            src.replace("let stopped: bool = Task.CancelAndJoin(t0);", "let first: int32 = await t0;")
-                .replace("let kept: int32 = await t1;", "let stopped: bool = Task.CancelAndJoin(t1);")
+            src.replace("const stopped: bool = Task.CancelAndJoin(t0);", "const first: int32 = await t0;")
+                .replace("const kept: int32 = await t1;", "const stopped: bool = Task.CancelAndJoin(t1);")
                 .replace("kept", "first"),
-            src.replace("let stopped: bool = Task.CancelAndJoin(t0);", "let sum = Task.JoinResult(t0);")
+            src.replace("const stopped: bool = Task.CancelAndJoin(t0);", "const sum = Task.JoinResult(t0);")
                 .replace("match (stopped) { true => kept + 100, false => kept }", "kept"),
-            src.replace("let stopped: bool", "let alias = t0; let stopped: bool")
+            src.replace("const stopped: bool", "const alias = t0; const stopped: bool")
                 .replace("CancelAndJoin(t0)", "CancelAndJoin(alias)"),
-            src.replace("let kept: int32", "let third: Task<int32> = Task.Launch(worker, 1); let kept: int32")
-                .replace("return match", "let more: int32 = await third; return match"),
-            src.replace("let kept: int32", "let third: Task<int32> = Task.Launch(worker, stopped); let kept: int32")
-                .replace("return match", "let more: int32 = await third; return match"),
-            src.replace("let kept: int32 = await t1;", "let kept: int32 = 9;"),
+            src.replace("const kept: int32", "const third: Task<int32> = Task.Launch(worker, 1); const kept: int32")
+                .replace("return match", "const more: int32 = await third; return match"),
+            src.replace("const kept: int32", "const third: Task<int32> = Task.Launch(worker, stopped); const kept: int32")
+                .replace("return match", "const more: int32 = await third; return match"),
+            src.replace("const kept: int32 = await t1;", "const kept: int32 = 9;"),
             src.replace("match (stopped)", "match (true)"),
             src.replace("false => kept", "false => 8"),
             src.replace("kept + 100", "kept + abs_for_group(100)")
@@ -1520,12 +1520,12 @@ mod tests {
         let src = r#"
             async fn worker(n: int32) -> int32 { return n; }
             fn main() -> int32 {
-                let t0: Task<int32> = Task.Launch(worker, 10);
-                let t1: Task<int32> = Task.Launch(worker, 3);
-                let a0: int32 = await t0;
-                let t2: Task<int32> = Task.Launch(worker, a0);
-                let a1: int32 = await t1;
-                let a2: int32 = await t2;
+                const t0: Task<int32> = Task.Launch(worker, 10);
+                const t1: Task<int32> = Task.Launch(worker, 3);
+                const a0: int32 = await t0;
+                const t2: Task<int32> = Task.Launch(worker, a0);
+                const a1: int32 = await t1;
+                const a2: int32 = await t2;
                 return a2 - a1;
             }
         "#;
@@ -1538,9 +1538,9 @@ mod tests {
         for bad in [
             src.replace("worker, a0", "worker, a1"),
             src.replace("worker, a0", "worker, a0 + 1"),
-            src.replace("let t2:", "let alias: int32 = a0; let t2:").replace("worker, a0", "worker, alias"),
-            src.replace("let t2:", "if (a0 > 0) { Assert(true); } let t2:"),
-            src.replace("let a1: int32 = await t1;", "let a1: int32 = await t2;"),
+            src.replace("const t2:", "const alias: int32 = a0; const t2:").replace("worker, a0", "worker, alias"),
+            src.replace("const t2:", "if (a0 > 0) { Assert(true); } const t2:"),
+            src.replace("const a1: int32 = await t1;", "const a1: int32 = await t2;"),
         ] { assert!(checked(bad, stock).is_err()); }
     }
 
@@ -1550,10 +1550,10 @@ mod tests {
         let base = r#"
             async fn work(n: int32) -> int32 { return n; }
             fn main() -> int32 {
-                let first: Task<int32> = Task.Launch(work, 12);
-                let a: int32 = await first;
-                let second: Task<int32> = Task.Launch(work, a);
-                let b: int32 = await second;
+                const first: Task<int32> = Task.Launch(work, 12);
+                const a: int32 = await first;
+                const second: Task<int32> = Task.Launch(work, a);
+                const b: int32 = await second;
                 return b;
             }
         "#;
@@ -1586,7 +1586,7 @@ mod tests {
             assert!(checked(base.into(), lower).is_err());
         }
         assert!(checked(base.replace("await second", "await first"), stock).is_err());
-        assert!(checked(base.replace("let a: int32 = await first;", "let a: int32 = 12;"), stock).is_err());
+        assert!(checked(base.replace("const a: int32 = await first;", "const a: int32 = 12;"), stock).is_err());
     }
 
     #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
@@ -1595,8 +1595,8 @@ mod tests {
         let base = r#"
             async fn work(n: int32) -> int32 { return n; }
             fn helper(n: int32) -> int32 {
-                let pending: Task<int32> = Task.Launch(work, n);
-                let result: int32 = await pending;
+                const pending: Task<int32> = Task.Launch(work, n);
+                const result: int32 = await pending;
                 return result;
             }
             fn main() -> int32 { return helper(9); }
@@ -1622,7 +1622,7 @@ mod tests {
         }
         for source in [
             base.replace("return helper(9);", "return helper(9) + helper(8);"),
-            base.replace("return helper(9);", "let call = helper; return call(9);"),
+            base.replace("return helper(9);", "const call = helper; return call(9);"),
             base.replace("return result;", "return helper(result);"),
             base.replace("Task.Launch(work, n)", "Task.Launch(work, 3)"),
         ] {
@@ -1642,12 +1642,12 @@ mod tests {
             fn helper(n: int32) -> int32 {
                 var seed: int32 = n;
                 if (n == 7) {
-                    let ticket: Task<int32> = Task.Launch(worker, n);
-                    let seen = Task.JoinResult(ticket);
+                    const ticket: Task<int32> = Task.Launch(worker, n);
+                    const seen = Task.JoinResult(ticket);
                     seed = decode(seen);
                 }
-                let second: Task<int32> = Task.Launch(next, seed);
-                let observed = Task.JoinResult(second);
+                const second: Task<int32> = Task.Launch(next, seed);
+                const observed = Task.JoinResult(second);
                 return decode(observed);
             }
             fn main() -> int32 { return helper(7); }
@@ -1664,9 +1664,9 @@ mod tests {
         assert!(crate::ir::CheckedRootTasks::deadline(&project, main).is_none());
         for bad in [
             src.replace("return helper(7);", "return helper(7) + helper(8);"),
-            src.replace("return helper(7);", "let alias = helper; return alias(7);"),
-            src.replace("let seen = Task.JoinResult(ticket);", "let seen = Result.Ok(0);"),
-            src.replace("let seen = Task.JoinResult(ticket);", "if (true) { Assert(true); } let seen = Task.JoinResult(ticket);"),
+            src.replace("return helper(7);", "const alias = helper; return alias(7);"),
+            src.replace("const seen = Task.JoinResult(ticket);", "const seen = Result.Ok(0);"),
+            src.replace("const seen = Task.JoinResult(ticket);", "if (true) { Assert(true); } const seen = Task.JoinResult(ticket);"),
             src.replace("if (n == 7)", "while (n == 7)"),
         ] {
             assert!(checked(bad.clone(), stock).is_err(), "unexpectedly accepted: {bad}");
@@ -1682,13 +1682,13 @@ mod tests {
         let src = r#"
             async fn worker(n: int32) -> int32 { return n + 1; }
             fn helper(n: int32) -> int32 {
-                let ticket: Task<int32> = Task.Launch(worker, n);
-                let seen = Task.JoinResult(ticket);
+                const ticket: Task<int32> = Task.Launch(worker, n);
+                const seen = Task.JoinResult(ticket);
                 return match (seen) { Result.Ok(v) => v, Result.Error(e) => e };
             }
             fn main() -> int32 {
-                let first = helper(7);
-                let second = helper(first);
+                const first = helper(7);
+                const second = helper(first);
                 return second;
             }
         "#;
@@ -1703,13 +1703,13 @@ mod tests {
         let proof = crate::ir::CheckedTypedHelperCall::checked(&independent).unwrap();
         assert_eq!(proof.calls[1].input, crate::ir::CheckedHelperInput::Literal(14));
         for invalid in [
-            src.replace("let second = helper(first);", "let alias = first; let second = helper(alias);"),
-            src.replace("let second = helper(first);", "var second = helper(first);"),
-            src.replace("let second = helper(first);", "if (true) { return first; } let second = helper(first);"),
+            src.replace("const second = helper(first);", "const alias = first; const second = helper(alias);"),
+            src.replace("const second = helper(first);", "var second = helper(first);"),
+            src.replace("const second = helper(first);", "if (true) { return first; } const second = helper(first);"),
             src.replace("return second;", "return first;"),
             src.replace("helper(first)", "helper(first + 1)"),
-            src.replace("let second = helper(first);", "let alias = helper; let second = alias(first);"),
-            src.replace("let seen = Task.JoinResult(ticket);", "let only = await ticket; return only;")
+            src.replace("const second = helper(first);", "const alias = helper; const second = alias(first);"),
+            src.replace("const seen = Task.JoinResult(ticket);", "const only = await ticket; return only;")
                 .replace("return match (seen) { Result.Ok(v) => v, Result.Error(e) => e };", ""),
         ] { assert!(checked(invalid.clone(), profile).is_err(), "unexpectedly accepted: {invalid}"); }
         for profile in [ExecutorProfile::FreshSourceTyped, ExecutorProfile::ColdTypedRoot,
@@ -1724,19 +1724,19 @@ mod tests {
             async fn increment(n: int32) -> int32 { return n + 1; }
             async fn twice(n: int32) -> int32 { return n * 2; }
             fn zeta(n: int32) -> int32 {
-                let t: Task<int32> = Task.Launch(increment, n);
-                let r = Task.JoinResult(t);
+                const t: Task<int32> = Task.Launch(increment, n);
+                const r = Task.JoinResult(t);
                 return match (r) { Result.Ok(v) => v, Result.Error(e) => e };
             }
             fn alpha(n: int32) -> int32 {
-                let t: Task<int32> = Task.Launch(twice, n);
-                let r = Task.JoinResult(t);
+                const t: Task<int32> = Task.Launch(twice, n);
+                const r = Task.JoinResult(t);
                 return match (r) { Result.Ok(v) => v, Result.Error(e) => e };
             }
             fn main() -> int32 {
-                let first = zeta(6);
-                let second = alpha(first);
-                let third = zeta(second);
+                const first = zeta(6);
+                const second = alpha(first);
+                const third = zeta(second);
                 return third;
             }
         "#;
@@ -1758,10 +1758,10 @@ mod tests {
         assert_eq!(plan.calls[1].input, crate::ir::CheckedHelperInput::Retired(0));
         assert_eq!(plan.calls[2].input, crate::ir::CheckedHelperInput::Retired(1));
         for invalid in [
-            src.replace("let second = alpha(first);", "let first = alpha(first);"),
-            src.replace("let second = alpha(first);", "let alias = alpha; let second = alias(first);"),
-            src.replacen("let r = Task.JoinResult(t);", "let r = Result.Ok(0);", 1),
-            src.replace("let second = alpha(first);", "let second = zeta(first);"),
+            src.replace("const second = alpha(first);", "const first = alpha(first);"),
+            src.replace("const second = alpha(first);", "const alias = alpha; const second = alias(first);"),
+            src.replacen("const r = Task.JoinResult(t);", "const r = Result.Ok(0);", 1),
+            src.replace("const second = alpha(first);", "const second = zeta(first);"),
         ] { assert!(checked(invalid.clone(), profile).is_err(), "unexpectedly accepted: {invalid}"); }
         for profile in [ExecutorProfile::FreshSourceTyped, ExecutorProfile::ColdTypedRoot,
             ExecutorProfile::FreestandingWin64Typed, ExecutorProfile::Ordinary]
@@ -1775,21 +1775,21 @@ mod tests {
             async fn worker(n: int32) -> int32 { return n + 1; }
             fn id(n: int32) -> int32 { return n; }
             fn helper(n: int32) -> int32 {
-                let start: int32 = 0;
+                const start: int32 = 0;
                 var sum: int32 = 0;
                 for i in start..n {
-                    let t: Task<int32> = Task.Launch(worker, i);
-                    let r = Task.JoinResult(t);
-                    let value = match (r) { Result.Ok(v) => v, Result.Error(e) => e };
+                    const t: Task<int32> = Task.Launch(worker, i);
+                    const r = Task.JoinResult(t);
+                    const value = match (r) { Result.Ok(v) => v, Result.Error(e) => e };
                     sum += value;
                 }
-                let final: Task<int32> = Task.Launch(worker, sum);
-                let r = Task.JoinResult(final);
+                const final: Task<int32> = Task.Launch(worker, sum);
+                const r = Task.JoinResult(final);
                 return match (r) { Result.Ok(v) => v, Result.Error(e) => e };
             }
             fn main() -> int32 {
-                let first = helper(2);
-                let second = helper(first);
+                const first = helper(2);
+                const second = helper(first);
                 return second;
             }
         "#;
@@ -1801,13 +1801,13 @@ mod tests {
                 crate::ir::CheckedOwnerAction::Pair(_)] if body.len() == 1)));
         for bad in [
             src.replace("sum += value;", "sum += id(value);"),
-            src.replace("let r = Task.JoinResult(t);", "if (true) { Assert(true); } let r = Task.JoinResult(t);"),
+            src.replace("const r = Task.JoinResult(t);", "if (true) { Assert(true); } const r = Task.JoinResult(t);"),
             src.replace("for i in start..n", "while (n > start)")
                 .replace("Task.Launch(worker, i)", "Task.Launch(worker, n)"),
             src.replace("for i in start..n", "for i in (start as uint32)..(n as uint32)")
                 .replace("Task.Launch(worker, i)", "Task.Launch(worker, i as int32)"),
-            src.replace("let final: Task<int32> = Task.Launch(worker, sum);", "")
-                .replace("let r = Task.JoinResult(final);", "let r: Result<int32, int32> = Result.Ok(sum);"),
+            src.replace("const final: Task<int32> = Task.Launch(worker, sum);", "")
+                .replace("const r = Task.JoinResult(final);", "const r: Result<int32, int32> = Result.Ok(sum);"),
         ] { assert!(checked(bad.clone(), profile).is_err(), "unexpectedly accepted: {bad}"); }
         for profile in [ExecutorProfile::FreshSourceTyped, ExecutorProfile::ColdTypedRoot,
             ExecutorProfile::FreestandingWin64Typed, ExecutorProfile::Ordinary]
@@ -1821,16 +1821,16 @@ mod tests {
             async fn inc(n: int32) -> int32 { return n + 1; }
             async fn reject(n: int32) -> int32 { Assert(false); return n; }
             fn decorate(n: int32) -> int32 {
-                let task: Task<int32> = Task.Launch(reject, n);
-                let observed = Task.JoinResult(task);
+                const task: Task<int32> = Task.Launch(reject, n);
+                const observed = Task.JoinResult(task);
                 return match (observed) { Result.Ok(v) => v, Result.Error(e) => n + e };
             }
             fn main() -> int32 {
-                let first: Task<int32> = Task.Launch(inc, 7);
-                let seed = await first;
-                let middle = decorate(seed);
-                let last: Task<int32> = Task.Launch(inc, middle);
-                let value = await last;
+                const first: Task<int32> = Task.Launch(inc, 7);
+                const seed = await first;
+                const middle = decorate(seed);
+                const last: Task<int32> = Task.Launch(inc, middle);
+                const value = await last;
                 return value;
             }
         "#;
@@ -1844,12 +1844,12 @@ mod tests {
         let main = &project.functions[&project.main_key().unwrap()];
         assert!(crate::ir::CheckedRootTasks::deadline(&project, main).is_none());
         for bad in [
-            src.replace("let middle = decorate(seed);", "let alias = seed; let middle = decorate(alias);"),
-            src.replace("let seed = await first;", "var seed = await first;"),
-            src.replace("let seed = await first;", "").replace("decorate(seed)", "decorate(8)"),
-            src.replace("let value = await last;", "").replace("return value;", "return middle;"),
+            src.replace("const middle = decorate(seed);", "const alias = seed; const middle = decorate(alias);"),
+            src.replace("const seed = await first;", "var seed = await first;"),
+            src.replace("const seed = await first;", "").replace("decorate(seed)", "decorate(8)"),
+            src.replace("const value = await last;", "").replace("return value;", "return middle;"),
             src.replace("decorate(seed)", "decorate(seed + 1)"),
-            src.replace("let middle = decorate(seed);", "if (true) { Assert(true); } let middle = decorate(seed);"),
+            src.replace("const middle = decorate(seed);", "if (true) { Assert(true); } const middle = decorate(seed);"),
         ] { assert!(checked(bad.clone(), profile).is_err(), "unexpectedly accepted: {bad}"); }
         for profile in [ExecutorProfile::FreshSourceTyped, ExecutorProfile::ColdTypedRoot,
             ExecutorProfile::FreestandingWin64Typed, ExecutorProfile::Ordinary]
@@ -1862,20 +1862,20 @@ mod tests {
         let src = r#"
             async fn inc(n: int32) -> int32 { return n + 1; }
             fn step(n: int32) -> int32 {
-                let t: Task<int32> = Task.Launch(inc, n);
-                let r = Task.JoinResult(t);
+                const t: Task<int32> = Task.Launch(inc, n);
+                const r = Task.JoinResult(t);
                 return match (r) { Result.Ok(v) => v, Result.Error(e) => e };
             }
             fn main() -> int32 {
-                let t: Task<int32> = Task.Launch(inc, 7);
-                let seed = await t;
+                const t: Task<int32> = Task.Launch(inc, 7);
+                const seed = await t;
                 if (seed > 5) {
-                    let local = step(seed);
-                    let more = step(local);
+                    const local = step(seed);
+                    const more = step(local);
                 } else {
-                    let local = step(3);
+                    const local = step(3);
                 }
-                let finish = step(seed);
+                const finish = step(seed);
                 return finish;
             }
         "#;
@@ -1891,16 +1891,16 @@ mod tests {
         assert_eq!(plan.calls[1].input, crate::ir::CheckedHelperInput::Retired(0));
         assert_eq!(plan.calls[3].input, crate::ir::CheckedHelperInput::RootRetired(first.wait().site));
         for bad in [
-            src.replace("let finish = step(seed);", "let finish = step(local);"),
-            src.replace("let more = step(local);", "let alias = local; let more = step(alias);"),
+            src.replace("const finish = step(seed);", "const finish = step(local);"),
+            src.replace("const more = step(local);", "const alias = local; const more = step(alias);"),
             src.replace("if (seed > 5)", "if (step(seed) > 5)"),
-            src.replace("let seed = await t;", "").replace("seed", "8"),
-            src.replace("let more = step(local);", "return local;"),
+            src.replace("const seed = await t;", "").replace("seed", "8"),
+            src.replace("const more = step(local);", "return local;"),
         ] { assert!(checked(bad.clone(), profile).is_err(), "unexpectedly accepted: {bad}"); }
         // The caller loop is valid Wang (no while/else); checked() first
         // asserts a clean parse, so only a semantic owner refusal satisfies it.
-        let looped = src.replace("let finish = step(seed);",
-            "while (seed > 5) { let one = step(seed); break; } let finish = step(seed);");
+        let looped = src.replace("const finish = step(seed);",
+            "while (seed > 5) { const one = step(seed); break; } const finish = step(seed);");
         let errors = checked(looped, profile).unwrap_err();
         assert!(errors.iter().any(|d| d.code.as_deref() == Some("E_TYPED_TASK_CONTEXT")), "{errors:?}");
         for profile in [ExecutorProfile::FreshSourceTyped, ExecutorProfile::ColdTypedRoot,
@@ -1909,8 +1909,8 @@ mod tests {
     }
 
     const DEADLINE_WORKER: &str = r#"async fn echo(n: int32) -> int32 {
-        let deadline: Task = Task.AfterMs(n);
-        let ready: bool = await deadline.Join();
+        const deadline: Task = Task.AfterMs(n);
+        const ready: bool = await deadline.Join();
         Assert(ready);
         return n;
     }"#;
@@ -2000,7 +2000,7 @@ mod tests {
             DEADLINE_WORKER.replace("deadline.Join()", "Task.Join(deadline)"),
             DEADLINE_WORKER.replace("Assert(ready)", "Assert(true)"),
             DEADLINE_WORKER.replace("return n;", "return n + 1;"),
-            DEADLINE_WORKER.replace("let ready: bool", "let copied: Task = deadline; let ready: bool")
+            DEADLINE_WORKER.replace("const ready: bool", "const copied: Task = deadline; const ready: bool")
                 .replace("deadline.Join()", "copied.Join()"),
         ] {
             let (result, staged) = checked_before_refusal(
@@ -2010,7 +2010,7 @@ mod tests {
             assert!(staged.is_none(), "{replacement}");
         }
         let (result, staged) = checked_before_refusal(
-            format!("{DEADLINE_WORKER}\n{MAIN}\nfn other() {{ let alias = echo; }}"),
+            format!("{DEADLINE_WORKER}\n{MAIN}\nfn other() {{ const alias = echo; }}"),
             ExecutorProfile::FreshSourceTyped,
         );
         let errors = result.unwrap_err();
@@ -2156,7 +2156,7 @@ mod tests {
     fn escape_duplicate_and_unqualified_workers_are_refused() {
         for (worker, main, code) in [
             (WORKER, MAIN.replace("Io.Println(result);", "Task.Join(pending);"), "E_TYPED_TASK_CONTEXT"),
-            (WORKER, MAIN.replace("Io.Println(result);", "let again = await pending;"), "E_TYPED_TASK_CONTEXT"),
+            (WORKER, MAIN.replace("Io.Println(result);", "const again = await pending;"), "E_TYPED_TASK_CONTEXT"),
             (WORKER, MAIN.replace("Task<int32>", "Task<bool>"), "E_TYPED_TASK_TYPE"),
             ("async fn echo(n:int32)->int32 { Io.Println(n); return n; }\n", MAIN.to_owned(), "E_TYPED_TASK_LEAF"),
         ] {

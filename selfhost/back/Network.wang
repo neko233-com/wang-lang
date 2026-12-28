@@ -288,8 +288,8 @@ fn writes(needs: Map<string, bool>) -> string {
 }
 
 fn reads(needs: Map<string, bool>) -> string {
-    let into = needs.Has("net_recv_into") || needs.Has("net_udp_recv_into");
-    let text = needs.Has("net_recv") || needs.Has("net_udp_recv");
+    const into = needs.Has("net_recv_into") || needs.Has("net_udp_recv_into");
+    const text = needs.Has("net_recv") || needs.Has("net_udp_recv");
     if (!into && !text && !needs.Has("net_recv_hex")) { return ""; }
     var s = r##"static int n_read(int64_t h,int kind,char *p,int cap) {
     Nfd fd=n_get(h,kind)->fd;

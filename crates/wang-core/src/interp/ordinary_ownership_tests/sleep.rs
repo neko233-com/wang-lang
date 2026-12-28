@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 const WORKERS: &str = r#"
 fn signal() -> Channel<int64> {
-    let out: Channel<int64> = Channel.Create(4);
+    const out: Channel<int64> = Channel.Create(4);
     return out;
 }
 fn pause(ms: int32) { Time.SleepMs(ms); }
@@ -21,7 +21,7 @@ fn sleep_then_send(ms: int32, out: Channel<int64>, marker: int64) {
     Assert(out.TrySend(marker));
 }
 fn fail_after_launch(out: Channel<int64>) {
-    let long: int32 = 5000;
+    const long: int32 = 5000;
     Task.Launch(sleep_then_send, long, out, 10);
     Assert(false);
 }
@@ -31,8 +31,8 @@ fn launch(ms: int32, out: Channel<int64>, marker: int64) -> Task {
 fn completed(task: Task) -> bool { return task.IsCompleted(); }
 fn check_markers(out: Channel<int64>) {
     AssertEq(out.Len(), 2);
-    let a = out.Receive();
-    let b = out.Receive();
+    const a = out.Receive();
+    const b = out.Receive();
     Assert((a == 20 && b == 30) || (a == 30 && b == 20));
     out.Close();
 }
@@ -127,11 +127,11 @@ impl Host for TraceHost {
 fn sleep_proof_requires_the_worker_role_and_exact_leaf_without_touching_custom_main() {
     let helper = "fn wait(ms: int32) { Time.SleepMs(ms); } fn worker() { wait(1); }";
     assert!(Eligibility::prove(&checked(&format!(
-        "{helper} fn main() {{ let task = Task.Launch(worker); Assert(task.Join()); }}"
+        "{helper} fn main() {{ const task = Task.Launch(worker); Assert(task.Join()); }}"
     ))).is_ok());
     for main in [
-        "fn main() { let task = Task.Launch(worker); wait(1); Assert(task.Join()); }",
-        "fn setup() -> int32 { wait(1); return 1; } let started = setup(); fn main() {}",
+        "fn main() { const task = Task.Launch(worker); wait(1); Assert(task.Join()); }",
+        "fn setup() -> int32 { wait(1); return 1; } const started = setup(); fn main() {}",
     ] {
         // This is valid checked source, not failed admission at the language boundary.
         assert_eq!(Eligibility::prove(&checked(&format!("{helper} {main}"))).err(), Some(Declined::Opaque));

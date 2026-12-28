@@ -81,7 +81,7 @@ fn unused_unsupported_code_never_falls_back_to_runtime() {
             "n",
         ),
         (
-            "@ConstEval fn f() -> int32 { let a = 42; return a; }",
+            "@ConstEval fn f() -> int32 { const a = 42; return a; }",
             "E_CONSTEVAL_UNSUPPORTED",
             "{ let a",
         ),

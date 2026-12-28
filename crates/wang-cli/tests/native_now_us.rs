@@ -24,9 +24,9 @@ impl Drop for Scratch {
 
 const SOURCE: &str = "\
 fn main() {
-    let start = Time.NowUs();
+    const start = Time.NowUs();
     Time.SleepMs(5);
-    let end = Time.NowUs();
+    const end = Time.NowUs();
     Io.Println(start >= 0);
     Io.Println(end >= start);
     Io.Println(end - start >= 1000);

@@ -88,8 +88,8 @@ eval!(array, "[1, 2, 3]", "[1, 2, 3]\n");
 eval!(unicode, "\"你好 🐾\"", "你好 🐾\n");
 eval!(suppressed, "1 + 2; // quiet", "");
 eval!(void_not_echoed, "Io.Println(\"hello\")", "hello\n");
-eval!(interpolation, "let a = 4\nlet b = 2\n\"{a}{b}\"", "42\n");
-eval!(multiline, "let n = (2 +\n 5) * 6\nn // comment", "42\n");
+eval!(interpolation, "const a = 4\nlet b = 2\n\"{a}{b}\"", "42\n");
+eval!(multiline, "const n = (2 +\n 5) * 6\nn // comment", "42\n");
 eval!(
     raw_string,
     "r#\"fn main() {}; // }\"#",
@@ -114,7 +114,7 @@ eval!(
 );
 eval!(
     explicit_global,
-    "let x = 42; fn main() { Io.Println(x); }",
+    "const x = 42; fn main() { Io.Println(x); }",
     "42\n"
 );
 eval!(class_method,"class Cell { x: int; fn get() -> int { return self.x; } }\nlet c = new Cell { x: 42 }\nc.get()","42\n");
@@ -141,7 +141,7 @@ eval!(
 );
 eval!(
     import_sync,
-    "import sync; let v = sync.atomic_i64(42); v.load(\"seq_cst\")",
+    "import sync; const v = sync.atomic_i64(42); v.load(\"seq_cst\")",
     "42\n"
 );
 eval!(
@@ -206,7 +206,7 @@ fn check_never_runs_side_effects() {
 #[test]
 fn check_skips_global_initializers() {
     let s = Sandbox::new();
-    let program = "let bad = 4 / 0; fn main() { Io.Println(bad); }";
+    let program = "const bad = 4 / 0; fn main() { Io.Println(bad); }";
     s.script(&["--check", "-e", program], "", 0);
     s.script(&["-e", program], "", 1);
 }
@@ -281,10 +281,10 @@ fn malformed_sources_and_imports_stay_strict() {
     s.put("not_module.wang", "Io.Println(1)");
     for source in [
         "import \"not_module.wang\"",
-        "let x = 1 let y = 2",
+        "const x = 1 const y = 2",
         "return \"no\"",
         "fn main() {} Io.Println(1)",
-        "let x = ;",
+        "const x = ;",
         "fn f() { Io.Println(1) }\nf()",
         "extern \"bad\" { ??? }",
     ] {
@@ -303,8 +303,8 @@ fn json_diagnostics_have_source_positions() {
     );
     for (args, line) in [
         (vec!["input.script.wang"], 3),
-        (vec!["-e", "let n = 0\n4 / n"], 2),
-        (vec!["-e", "let x =\n;"], 2),
+        (vec!["-e", "const n = 0\n4 / n"], 2),
+        (vec!["-e", "const x =\n;"], 2),
     ] {
         let mut args = args;
         args.extend(["--error-format", "json"]);

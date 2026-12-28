@@ -52,7 +52,7 @@ fn checked_deadline_local_keeps_the_same_layout_after_recheck() {
 
     // The older inline duration is not required to use the new binding.
     let declaration = SOURCE.split_inclusive('\n')
-        .find(|line| line.trim_end_matches(['\r', '\n']) == "    let delay: int32 = base + 1;")
+        .find(|line| line.trim_end_matches(['\r', '\n']) == "    const delay: int32 = base + 1;")
         .expect("the fixture must contain its exact duration declaration");
     let inline = SOURCE.replacen(declaration, "", 1)
         .replacen("Task.AfterMs(delay)", "Task.AfterMs(base + 1)", 1);
@@ -66,11 +66,11 @@ fn checked_deadline_local_keeps_the_same_layout_after_recheck() {
 
 #[test]
 fn unproved_deadline_local_shapes_are_only_checked_never_run() {
-    let initializer = "let delay: int32 = base + 1;";
+    let initializer = "const delay: int32 = base + 1;";
     let cases = [
         (initializer, "var delay: int32 = base + 1;", "one fresh immutable checked int32"),
-        (initializer, "let delay: int32 = base + 1;\n    let extra: int32 = base;", "one fresh immutable checked int32"),
-        (initializer, "let delay: int32 = base / 2;", "one fresh immutable checked int32"),
+        (initializer, "const delay: int32 = base + 1;\n    const extra: int32 = base;", "one fresh immutable checked int32"),
+        (initializer, "const delay: int32 = base / 2;", "one fresh immutable checked int32"),
         ("Task.AfterMs(delay)", "Task.AfterMs(delay + 0)", "must be the direct duration operand"),
         ("if (ready)", "if (ready && delay == base)", "start local cannot be read outside"),
     ];
@@ -91,7 +91,7 @@ fn read_output(out: Channel<int64>) -> int64 { return out.ReceiveOr(0); }
 fn companion(out: Channel<int64>) { out.TrySend(91); }
 fn start_companion(out: Channel<int64>) -> Task { return Task.Launch(companion, out); }
 fn unowned_deadline() -> Task {
-    let duration: int32 = 60000;
+    const duration: int32 = 60000;
     return Task.AfterMs(duration);
 }
 fn is_done(t: Task) -> bool { return t.IsDone(); }

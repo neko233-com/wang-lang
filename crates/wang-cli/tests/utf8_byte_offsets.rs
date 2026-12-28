@@ -81,7 +81,7 @@ fn output(dir: &Path, exe: &Path, args: &str, code: i32) -> Capture {
 fn check_string_indices(dir: &Path) {
     // A mutable binding does not make a string into an indexed buffer.
     for (expr, message) in [
-        ("let item = s[0];", "cannot index a value of type `string`"),
+        ("const item = s[0];", "cannot index a value of type `string`"),
         ("s[0] = 65;", "only arrays and lists can be indexed"),
     ] {
         let src = format!(r#"fn main() {{ var s = "茶"; {expr} }}"#);

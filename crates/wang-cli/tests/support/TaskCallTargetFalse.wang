@@ -12,12 +12,12 @@ fn worker(target: Task, output: Channel<int>) {
 }
 
 fn main() {
-    let gate: Channel<int> = Channel.Create(1);
-    let target = Task.Launch(blocked, gate);
+    const gate: Channel<int> = Channel.Create(1);
+    const target = Task.Launch(blocked, gate);
     Assert(target.Cancel());
     Assert(!target.Join());
-    let output: Channel<int> = Channel.Create(1);
-    let waiter = Task.LaunchFallible(worker, target, output);
+    const output: Channel<int> = Channel.Create(1);
+    const waiter = Task.LaunchFallible(worker, target, output);
     Assert(waiter.Join());
     Assert(!waiter.IsCancelled());
     Io.Println(output.Receive());

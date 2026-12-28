@@ -78,9 +78,9 @@ fn dynamic_try_receive_scalar_casts_match_vm_and_wbc() {
     let scratch = Scratch::new();
     let source = r#"
 fn main() {
-    let ci: Channel<int> = Channel.Create(2);
+    const ci: Channel<int> = Channel.Create(2);
     ci.Send(42);
-    let v = ci.TryReceive();
+    const v = ci.TryReceive();
     AssertEq(v as int, 42);
     AssertEq((v as int8) as int64, 42);
     AssertEq((v as int16) as int64, 42);
@@ -90,53 +90,53 @@ fn main() {
     AssertEq((v as int64) as int64, 42);
     AssertEq((v as uint64) as int64, 42);
 
-    let cf: Channel<float64> = Channel.Create(1);
+    const cf: Channel<float64> = Channel.Create(1);
     cf.Send(1.5);
-    let fv = cf.TryReceive();
+    const fv = cf.TryReceive();
     AssertEq((fv as float32) as float64, 1.5);
     AssertEq(fv as float64, 1.5);
 
-    let cb: Channel<bool> = Channel.Create(1);
+    const cb: Channel<bool> = Channel.Create(1);
     cb.Send(true);
     Assert(cb.TryReceive() as bool);
 
-    let cs: Channel<string> = Channel.Create(1);
+    const cs: Channel<string> = Channel.Create(1);
     cs.Send("ok");
     AssertEq(cs.TryReceive() as string, "ok");
 
-    let cn: Channel<int64> = Channel.Create(1);
+    const cn: Channel<int64> = Channel.Create(1);
     cn.Send(-7);
-    let nv = cn.TryReceive();
+    const nv = cn.TryReceive();
     AssertEq(nv as int64, -7);
 
     cn.Send(9);
-    let uv = cn.TryReceive();
+    const uv = cn.TryReceive();
     AssertEq((uv as uint64) as int64, 9);
 
-    let cu8: Channel<uint8> = Channel.Create(1);
+    const cu8: Channel<uint8> = Channel.Create(1);
     cu8.Send(200);
-    let vu8 = cu8.TryReceive();
+    const vu8 = cu8.TryReceive();
     AssertEq((vu8 as uint8) as int64, 200);
     AssertEq((vu8 as int16) as int64, 200);
 
-    let cu32: Channel<uint32> = Channel.Create(1);
+    const cu32: Channel<uint32> = Channel.Create(1);
     cu32.Send(4000000000);
-    let vu32 = cu32.TryReceive();
+    const vu32 = cu32.TryReceive();
     Assert((vu32 as uint32) == 4000000000);
 
-    let cu64: Channel<uint64> = Channel.Create(1);
+    const cu64: Channel<uint64> = Channel.Create(1);
     cu64.Send(18446744073709551615);
-    let vu64 = cu64.TryReceive();
+    const vu64 = cu64.TryReceive();
     Assert((vu64 as uint64) == 18446744073709551615);
 
-    let ci8: Channel<int8> = Channel.Create(1);
+    const ci8: Channel<int8> = Channel.Create(1);
     ci8.Send(-5);
-    let vi8 = ci8.TryReceive();
+    const vi8 = ci8.TryReceive();
     AssertEq((vi8 as int8) as int64, -5);
 
-    let sent_u64: uint64 = 99;
+    const sent_u64: uint64 = 99;
     cu64.Send(sent_u64);
-    let got_u64: uint64 = cu64.Receive();
+    const got_u64: uint64 = cu64.Receive();
     AssertEq(got_u64 as int64, 99);
     Io.Println("dynamic-casts-ok");
 }
@@ -158,52 +158,52 @@ fn dynamic_try_receive_cast_rejections_match_vm_and_wbc() {
     let cases = [
         (
             "bool_to_int",
-            "let ch: Channel<bool> = Channel.Create(1); ch.Send(true); let v = ch.TryReceive(); let x = v as int; Io.Println(ToString(x));",
+            "const ch: Channel<bool> = Channel.Create(1); ch.Send(true); const v = ch.TryReceive(); const x = v as int; Io.Println(ToString(x));",
             "cannot cast `any` holding `bool` to",
         ),
         (
             "overflow_int8",
-            "let ch: Channel<int> = Channel.Create(1); ch.Send(300); let v = ch.TryReceive(); let x = v as int8; Io.Println(ToString(x as int64));",
+            "const ch: Channel<int> = Channel.Create(1); ch.Send(300); const v = ch.TryReceive(); const x = v as int8; Io.Println(ToString(x as int64));",
             "cannot cast `any` holding `int` to `int8`",
         ),
         (
             "overflow_uint8",
-            "let ch: Channel<int> = Channel.Create(1); ch.Send(300); let v = ch.TryReceive(); let x = v as uint8; Io.Println(ToString(x as int64));",
+            "const ch: Channel<int> = Channel.Create(1); ch.Send(300); const v = ch.TryReceive(); const x = v as uint8; Io.Println(ToString(x as int64));",
             "cannot cast `any` holding `int` to `uint8`",
         ),
         (
             "negative_to_uint64",
-            "let ch: Channel<int64> = Channel.Create(1); ch.Send(-1); let v = ch.TryReceive(); let x = v as uint64; Io.Println(ToString(x));",
+            "const ch: Channel<int64> = Channel.Create(1); ch.Send(-1); const v = ch.TryReceive(); const x = v as uint64; Io.Println(ToString(x));",
             "cannot cast `any` holding `int` to `uint64`",
         ),
         (
             "string_to_int",
-            "let ch: Channel<string> = Channel.Create(1); ch.Send(\"hi\"); let v = ch.TryReceive(); let x = v as int; Io.Println(ToString(x));",
+            "const ch: Channel<string> = Channel.Create(1); ch.Send(\"hi\"); const v = ch.TryReceive(); const x = v as int; Io.Println(ToString(x));",
             "cannot cast `any` holding `string` to",
         ),
         (
             "int_to_bool",
-            "let ch: Channel<int> = Channel.Create(1); ch.Send(1); let v = ch.TryReceive(); let x = v as bool; Io.Println(ToString(x));",
+            "const ch: Channel<int> = Channel.Create(1); ch.Send(1); const v = ch.TryReceive(); const x = v as bool; Io.Println(ToString(x));",
             "cannot cast `any` holding `int` to `bool`",
         ),
         (
             "float_to_int",
-            "let ch: Channel<float64> = Channel.Create(1); ch.Send(1.5); let v = ch.TryReceive(); let x = v as int; Io.Println(ToString(x));",
+            "const ch: Channel<float64> = Channel.Create(1); ch.Send(1.5); const v = ch.TryReceive(); const x = v as int; Io.Println(ToString(x));",
             "cannot cast `any` holding `float64` to",
         ),
         (
             "uint8_high_to_int8",
-            "let ch: Channel<uint8> = Channel.Create(1); ch.Send(200); let v = ch.TryReceive(); let x = v as int8; Io.Println(ToString(x as int64));",
+            "const ch: Channel<uint8> = Channel.Create(1); ch.Send(200); const v = ch.TryReceive(); const x = v as int8; Io.Println(ToString(x as int64));",
             "cannot cast `any` holding `uint` to `int8`",
         ),
         (
             "uint64_max_to_int64",
-            "let ch: Channel<uint64> = Channel.Create(1); ch.Send(18446744073709551615); let v = ch.TryReceive(); let x = v as int64; Io.Println(ToString(x));",
+            "const ch: Channel<uint64> = Channel.Create(1); ch.Send(18446744073709551615); const v = ch.TryReceive(); const x = v as int64; Io.Println(ToString(x));",
             "cannot cast `any` holding `uint` to `int64`",
         ),
         (
             "inexact_float32",
-            "let ch: Channel<float64> = Channel.Create(1); ch.Send(16777217.0); let v = ch.TryReceive(); let x = v as float32; Io.Println(ToString(x as float64));",
+            "const ch: Channel<float64> = Channel.Create(1); ch.Send(16777217.0); const v = ch.TryReceive(); const x = v as float32; Io.Println(ToString(x as float64));",
             "cannot cast `any` holding `float64` to `float32`",
         ),
     ];

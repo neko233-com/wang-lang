@@ -4,7 +4,7 @@ use wang_core::{driver::build_sources, Diagnostic};
 const BASE: &str = include_str!("../../../tests/F2GlobalInterfaceRead.test.wang");
 
 fn project(before_view: &str) -> String {
-    let anchor = "let early = ready.sample(2);";
+    let anchor = "const early = ready.sample(2);";
     assert_eq!(BASE.matches(anchor).count(), 1);
     BASE.replace(anchor, &format!("{before_view}\n{anchor}"))
 }
@@ -30,9 +30,9 @@ fn accepts(before_view: &str) {
 fn both_visited_and_memoized_facts_distinguish_the_actual_class() {
     let helper = "fn inspect(reader: Reader) -> int32 { return reader.sample(2); }";
     for calls in [
-        "let total = inspect(ready) + inspect(replica);",
-        "let a = inspect(ready); let b = inspect(replica);",
-        "let a = inspect(replica); let b = inspect(ready);",
+        "const total = inspect(ready) + inspect(replica);",
+        "const a = inspect(ready); const b = inspect(replica);",
+        "const a = inspect(replica); const b = inspect(ready);",
     ] {
         let source = project(&format!("{helper}\n{calls}"));
         let issue = refusal(&source, "inspect(replica)", &[]);
@@ -53,7 +53,7 @@ fn the_parameter_index_and_checked_selector_both_matter() {
 
     let source = project(
         "fn measure(r: Reader) -> int32 { return r.width(); }
-         let result = measure(replica) + measure(ready);",
+         const result = measure(replica) + measure(ready);",
     );
     let issue = refusal(&source, "measure(ready)", &[]);
     assert!(issue.notes[0].contains("read in `Eager.width` at "));
@@ -63,13 +63,13 @@ fn the_parameter_index_and_checked_selector_both_matter() {
 fn shadowing_ends_at_scope_exit_and_starts_after_the_initializer() {
     accepts(
         "fn inspect(r: Reader) -> int32 {
-             { let r: Reader = ready; return r.sample(2); }
+             { const r: Reader = ready; return r.sample(2); }
          }
-         let result = inspect(replica);",
+         const result = inspect(replica);",
     );
     for body in [
-        "{ let r: Reader = ready; let ignored = r.sample(2); } return r.sample(2);",
-        "let r = r.sample(2); return r;",
+        "{ const r: Reader = ready; const ignored = r.sample(2); } return r.sample(2);",
+        "const r = r.sample(2); return r;",
     ] {
         let source = project(&format!(
             "fn inspect(r: Reader) -> int32 {{ {body} }}\nlet result = inspect(replica);"
@@ -88,14 +88,14 @@ fn rebound_arguments_skipped_calls_and_operand_precedence_are_preserved() {
              current = new Eager { bias: 10 };
              return inspect(current);
          }
-         let result = reset();
-         let skipped = false && inspect(replica) > 0;",
+         const result = reset();
+         const skipped = false && inspect(replica) > 0;",
     );
     let source = project(
         r#"fn inspect(r: Reader, n: int32) -> int32 { return r.sample(n); }
-           let result = inspect(replica, input.Len());
-           let input_src = b"x";
-           let input: memview = input_src.View();"#,
+           const result = inspect(replica, input.Len());
+           const input_src = b"x";
+           const input: memview = input_src.View();"#,
     );
     let issue = refusal(&source, "input", &[]);
     assert!(issue.notes[0].contains("`input` has no valid default"));
@@ -109,12 +109,12 @@ class Deferred implements Reader {
     bias: int32;
     fn sample(offset: int32) -> int32 { return self.bias + offset; }
 }
-pub let replica: Reader = new Deferred { bias: 1 };
+pub const replica: Reader = new Deferred { bias: 1 };
 pub fn inspect(r: Reader) -> int32 { return r.sample(2); }
 "#;
     let source = project(
         "fn inspect(r: Reader) -> int32 { return r.sample(2); }
-         let total = peer.inspect(peer.replica) + inspect(replica);",
+         const total = peer.inspect(peer.replica) + inspect(replica);",
     );
     let source = format!("import \"peer.wang\" as peer;\n{source}");
     let issue = refusal(&source, "inspect(replica)", &[("peer.wang", peer)]);

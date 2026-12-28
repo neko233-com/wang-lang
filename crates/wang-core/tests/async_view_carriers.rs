@@ -97,11 +97,11 @@ fn carriers_check_context_and_producer_before_erasure() {
         fn rows() -> List<Packet> { return List.New(); }
         fn main() {}";
     for (body, token) in [
-        ("let items: List<Packet> = List.New();", "List.New()"),
-        ("let opaque: any = rows();", "rows()"),
-        ("let saved = input as Packet;", "input as Packet"),
+        ("const items: List<Packet> = List.New();", "List.New()"),
+        ("const opaque: any = rows();", "rows()"),
+        ("const saved = input as Packet;", "input as Packet"),
         // A named type contributes its first token to the parser's cast span.
-        ("let saved = input as List<Packet>;", "input as List"),
+        ("const saved = input as List<Packet>;", "input as List"),
     ] {
         let src = format!("{prefix} async fn inspect(input: any) {{ {body} }}");
         expect_spans(&check(&src).unwrap_err(), &[token]);
@@ -117,8 +117,8 @@ fn carriers_do_not_treat_function_types_or_unrelated_data_as_payloads() {
          interface Reader { fn Get() -> int32; }
          class Packet { data: List<byte[]>; }
          async fn keep(input: any, reader: Reader, snapshot: Packet) {
-             let callback = inspect;
-             let opaque: any = snapshot;
+             const callback = inspect;
+             const opaque: any = snapshot;
          }
          fn main() {}",
     )

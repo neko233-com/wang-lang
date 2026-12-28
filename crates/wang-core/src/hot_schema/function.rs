@@ -156,7 +156,7 @@ mod tests {
             hot var predicate = baseline;
             fn baseline(value: int32) -> bool { return value > 1; }
             fn tuned(value: int64) -> bool { return value > 0; }
-            pub fn choose() { let selected = tuned; }
+            pub fn choose() { const selected = tuned; }
         "#;
         for (source, must_have_ref) in [(no_reference.as_str(), false), (wrong_signature, true)] {
             let next = graph(true, source);

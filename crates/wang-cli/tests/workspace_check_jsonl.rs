@@ -128,7 +128,7 @@ fn assert_unlocated(row: &Value) {
 
 #[test]
 fn workspace_check_jsonl_keeps_sourced_and_setup_failures_in_member_order() {
-    const BAD: &str = "// exact CRLF and scalar columns\r\nfn main() { let label = \"é🌱\"; let bad: bool = 17; }\r\n";
+    const BAD: &str = "// exact CRLF and scalar columns\r\nfn main() { const label = \"é🌱\"; const bad: bool = 17; }\r\n";
     const HEALTHY: &str = "fn main() { Io.Println(\"not executed\"); }\n";
     let scratch = Scratch::new();
     fs::write(

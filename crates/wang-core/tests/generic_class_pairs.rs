@@ -102,7 +102,7 @@ fn readonly_pairs_reject_mismatched_getter_slots_before_equal_types_can_hide_the
         "readonly x:A; readonly y:B; fn a()->A{return 1;}",
     ] {
         rejects(&format!(
-            "class Duo<A,B> {{ {members} }} fn main() {{ let d = new Duo {{ x:1, y:2 }}; }}"
+            "class Duo<A,B> {{ {members} }} fn main() {{ const d = new Duo {{ x:1, y:2 }}; }}"
         ), "E_GENERIC_CLASS_DECL");
     }
 }
@@ -110,12 +110,12 @@ fn readonly_pairs_reject_mismatched_getter_slots_before_equal_types_can_hide_the
 #[test]
 fn readonly_pairs_reject_incomplete_arguments_and_dynamic_escapes() {
     for args in ["x:1", "x:1, z:true", "x:1, x:2", "x:1, y:[1]", "x:1, y:erased"] {
-        let source = format!("{PLAIN} fn main() {{ let erased:any = 2; let d = new Duo {{ {args} }}; }}");
+        let source = format!("{PLAIN} fn main() {{ const erased:any = 2; const d = new Duo {{ {args} }}; }}");
         rejects(&source, "E_GENERIC_CLASS_INFERENCE");
     }
     for consumer in [
-        "let boxed:any = d;",
-        "let nested = [d];",
+        "const boxed:any = d;",
+        "const nested = [d];",
         "d = new Duo { x:true, y:1 };",
         "Reflect.FieldSet(d, \"x\", true);",
     ] {
@@ -123,12 +123,12 @@ fn readonly_pairs_reject_incomplete_arguments_and_dynamic_escapes() {
         rejects(&source, "E_GENERIC_CLASS_TARGET");
     }
     for context in [
-        "let global = new Duo { x:1, y:true };",
-        "async fn work() { let d = new Duo { x:1, y:true }; }",
+        "const global = new Duo { x:1, y:true };",
+        "async fn work() { const d = new Duo { x:1, y:true }; }",
     ] {
         rejects(&format!("{PLAIN} {context}"), "E_GENERIC_CLASS_TARGET");
     }
-    let annotated = check(&format!("{PLAIN} fn main() {{ let d:Duo<int32,bool> = new Duo {{ x:1, y:true }}; Io.Println(d.x); Io.Println(d.y); }}")).unwrap();
+    let annotated = check(&format!("{PLAIN} fn main() {{ const d:Duo<int32,bool> = new Duo {{ x:1, y:true }}; Io.Println(d.x); Io.Println(d.y); }}")).unwrap();
     let mut vm = Vm::new(BufferHost::new());
     vm.load(annotated, false).unwrap();
     assert_eq!(vm.run().unwrap(), 0);
@@ -146,8 +146,8 @@ fn readonly_pairs_qualify_same_named_classes_across_modules_with_optional_getter
     let p = build_sources("main.wang", &[
         ("main.wang".into(), r#"import "a.wang" as a; import "b.wang" as b;
             fn main() {
-                let x = new a.Two { second:8, first:true };
-                let y = new b.Two { first:true, second:9 };
+                const x = new a.Two { second:8, first:true };
+                const y = new b.Two { first:true, second:9 };
                 Io.Println(x.right());
                 Io.Println(y.right());
             }"#.into()),
@@ -177,6 +177,6 @@ fn readonly_pairs_share_the_class_budget_and_reuse_duplicate_tuples() {
         ));
     }
     check(&format!("{decls} fn main() {{ {body} }}")).unwrap();
-    rejects(&format!("{decls} fn main() {{ {body} let last = new One {{ value:1 }}; }}"),
+    rejects(&format!("{decls} fn main() {{ {body} const last = new One {{ value:1 }}; }}"),
         "E_GENERIC_CLASS_BUDGET");
 }

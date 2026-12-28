@@ -3,26 +3,26 @@ import binary;
 
 fn reserve(payload: bytes, prefix: int32) -> bytes {
     if (payload.Len() > 2147483647 - prefix) { Panic("framing: frame too large"); }
-    let data = Bytes.New(prefix + payload.Len());
+    const data = Bytes.New(prefix + payload.Len());
     if (!binary.copy(data, prefix, payload, 0, payload.Len())) { Panic("framing: invalid payload window"); }
     return data;
 }
 
 pub fn frame_le(payload: bytes) -> bytes {
-    let data = reserve(payload, 4);
+    const data = reserve(payload, 4);
     binary.write_le(data, 0, 4, payload.Len());
     return data;
 }
 
 pub fn frame_be(payload: bytes) -> bytes {
-    let data = reserve(payload, 4);
+    const data = reserve(payload, 4);
     binary.write_be(data, 0, 4, payload.Len());
     return data;
 }
 
 pub fn frame_varint(payload: bytes) -> bytes {
-    let header = binary.uvarint(payload.Len() as uint64);
-    let data = reserve(payload, header.Len());
+    const header = binary.uvarint(payload.Len() as uint64);
+    const data = reserve(payload, header.Len());
     if (!binary.copy(data, 0, header, 0, header.Len())) { Panic("framing: invalid prefix window"); }
     return data;
 }
@@ -62,7 +62,7 @@ pub fn inspect_window(format: string, data: bytes, offset: int32, count: int32, 
     if (format == "varint") {
         var header_limit = count;
         if (header_limit > 10) { header_limit = 10; }
-        let parsed = binary.read_uvarint_window(data, offset, header_limit);
+        const parsed = binary.read_uvarint_window(data, offset, header_limit);
         if (!parsed.ok) {
             if (parsed.code == "truncated") { return unavailable_window(offset, true, "incomplete_header"); }
             return unavailable_window(offset, false, parsed.code);
@@ -88,8 +88,8 @@ pub fn inspect_window(format: string, data: bytes, offset: int32, count: int32, 
         return unavailable_window(offset, true, "incomplete_payload");
     }
     // The full range was checked before addition: both positions are <= data.Len().
-    let payload_offset = offset + prefix;
-    let payload_count = length as int32;
+    const payload_offset = offset + prefix;
+    const payload_count = length as int32;
     return new FrameWindow {
         ok: true, ready: true, code: "", next: payload_offset + payload_count,
         payload_offset: payload_offset, payload_count: payload_count
@@ -100,21 +100,21 @@ pub fn inspect_window(format: string, data: bytes, offset: int32, count: int32, 
 // unread source bytes, so move the payload before writing any header byte.
 fn put_payload(dst: bytes, offset: int32, src: bytes, src_offset: int32, count: int32, prefix: int32) -> int32 {
     if (!valid_window(src, src_offset, count) || !valid_window(dst, offset, prefix)) { return 0; }
-    let start = offset + prefix;
+    const start = offset + prefix;
     if (count > dst.Len() - start) { return 0; }
     if (!binary.copy(dst, start, src, src_offset, count)) { return 0; }
     return prefix + count;
 }
 
 pub fn put_frame_le_window(dst: bytes, offset: int32, src: bytes, src_offset: int32, count: int32) -> int32 {
-    let written = put_payload(dst, offset, src, src_offset, count, 4);
+    const written = put_payload(dst, offset, src, src_offset, count, 4);
     if (written == 0) { return 0; }
     binary.write_le(dst, offset, 4, count);
     return written;
 }
 
 pub fn put_frame_be_window(dst: bytes, offset: int32, src: bytes, src_offset: int32, count: int32) -> int32 {
-    let written = put_payload(dst, offset, src, src_offset, count, 4);
+    const written = put_payload(dst, offset, src, src_offset, count, 4);
     if (written == 0) { return 0; }
     binary.write_be(dst, offset, 4, count);
     return written;
@@ -127,7 +127,7 @@ pub fn put_frame_varint_window(dst: bytes, offset: int32, src: bytes, src_offset
         rest = rest / 128;
         prefix += 1;
     }
-    let written = put_payload(dst, offset, src, src_offset, count, prefix);
+    const written = put_payload(dst, offset, src, src_offset, count, prefix);
     if (written == 0) { return 0; }
     binary.put_uvarint(dst, offset, count as uint64);
     return written;
@@ -201,14 +201,14 @@ pub class Decoder {
     fn consume(chunk: bytes, offset: int32, stop: int32) -> Step {
         var pos = offset;
         while (self.expected < 0 && pos < stop) {
-            let c = chunk[pos] as int32;
+            const c = chunk[pos] as int32;
             pos += 1;
             self.header[self.used] = c;
             self.used += 1;
             var length: int64 = 0;
             if (self.format == "varint") {
                 if (c >= 128 && self.used < 10) { continue; }
-                let n = binary.read_uvarint_window(self.header, 0, self.used);
+                const n = binary.read_uvarint_window(self.header, 0, self.used);
                 if (!n.ok) { return self.fail(pos, n.code); }
                 // A negative bit pattern represents a length >= 2^63.
                 length = n.value as int64;
@@ -225,9 +225,9 @@ pub class Decoder {
             self.used = 0;
         }
         if (self.expected < 0) { return pending(pos, ""); }
-        let available = stop - pos;
+        const available = stop - pos;
         if (self.filled == 0 && available >= self.expected) {
-            let end = pos + self.expected;
+            const end = pos + self.expected;
             return self.deliver(end, chunk.Slice(pos, end));
         }
         if (available == 0) { return pending(pos, ""); }

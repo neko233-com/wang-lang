@@ -14,7 +14,7 @@ fn scalar_replay_stops_at_first_changed_frame_or_trap_without_fallback() {
                 var must_not_initialize: int32 = never(0);
                 @Deterministic
                 fn step(state: int32, time_input: int32, random_input: int32) -> int32 {
-                    let zero: int32 = 0;
+                    const zero: int32 = 0;
                     if (time_input < zero) { return state - random_input; }
                     return state + time_input + random_input;
                 }

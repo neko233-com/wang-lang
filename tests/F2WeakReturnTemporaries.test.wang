@@ -15,7 +15,7 @@ fn select_owner(left: Arc<int64>, right: Rc<int64>, use_left: bool) -> Weak<int6
 
 fn verify_dead(observer: Weak<int64>) {
     AssertEq(observer.StrongCount(), 0);
-    let expired = match (observer.Upgrade()) {
+    const expired = match (observer.Upgrade()) {
         Option.Some(_) => false,
         Option.None() => true,
     };
@@ -25,7 +25,7 @@ fn verify_dead(observer: Weak<int64>) {
 
 fn verify_live(observer: Weak<int64>, expected: int64) {
     AssertEq(observer.StrongCount(), 1);
-    let number: int64 = match (observer.Upgrade()) {
+    const number: int64 = match (observer.Upgrade()) {
         Option.Some(local) => local.Get(),
         Option.None() => 0,
     };
@@ -34,22 +34,22 @@ fn verify_live(observer: Weak<int64>, expected: int64) {
 }
 
 fn observe_downgrades() -> Weak<int64> {
-    let arc_only = weak_arc(Arc.New(4000000000));
-    let rc_only = weak_rc(Rc.New(-4000000000));
+    const arc_only = weak_arc(Arc.New(4000000000));
+    const rc_only = weak_rc(Rc.New(-4000000000));
     verify_dead(arc_only);
     verify_dead(rc_only);
 
-    let left: Arc<int64> = Arc.New(4000000000);
-    let right: Rc<int64> = Rc.New(-4000000000);
-    let a = left.Downgrade();
-    let b = right.Downgrade();
-    let before = a.StrongCount();
+    const left: Arc<int64> = Arc.New(4000000000);
+    const right: Rc<int64> = Rc.New(-4000000000);
+    const a = left.Downgrade();
+    const b = right.Downgrade();
+    const before = a.StrongCount();
     // The later operand sees the clone, but neither return retains it.
-    let first = select_owner(left.Clone(), right, a.StrongCount() == before + 1);
+    const first = select_owner(left.Clone(), right, a.StrongCount() == before + 1);
     verify_live(first, 4000000000);
-    let second = select_owner(left, right.Clone(), false);
+    const second = select_owner(left, right.Clone(), false);
     verify_live(second, -4000000000);
-    let both = select_owner(left.Clone(), right.Clone(), true);
+    const both = select_owner(left.Clone(), right.Clone(), true);
     verify_live(both, 4000000000);
     AssertEq(a.StrongCount(), 1);
     AssertEq(b.StrongCount(), 1);
@@ -60,7 +60,7 @@ fn observe_downgrades() -> Weak<int64> {
 
 @Test
 fn a_weak_result_does_not_keep_its_owner_alive() {
-    let expired = observe_downgrades();
+    const expired = observe_downgrades();
     verify_dead(expired);
 }
 

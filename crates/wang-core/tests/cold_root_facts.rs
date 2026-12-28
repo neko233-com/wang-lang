@@ -11,7 +11,7 @@ fn order(source: &str, issues: Vec<Diagnostic>, reader: &str, required: &str) {
     let issue = &issues[0];
     assert_eq!(issue.code.as_deref(), Some("E_GLOBAL_INIT_ORDER"), "{issue:?}");
     let span = issue.span.unwrap();
-    assert_eq!(span.start as usize, source.find("let result = ").unwrap() + "let result = ".len());
+    assert_eq!(span.start as usize, source.find("const result = ").unwrap() + "const result = ".len());
     assert_eq!(&source[span.start as usize..span.end as usize], "inspect()");
     assert!(issue.notes[0].starts_with(&format!("read in `{reader}` at ")), "{issue:?}");
     assert!(issue.notes[1].starts_with(&format!("`{required}` has no valid default;")), "{issue:?}");
@@ -43,8 +43,8 @@ class Leaf implements Readable {
 }
 class Number { n: int32; }
 var current: Readable = new Leaf { n: 5 };
-let result = inspect();
-let later = new Number { n: 7 };
+const result = inspect();
+const later = new Number { n: 7 };
 fn value() -> int32 { return 6; }
 fn inspect() -> int32 { current = new Leaf { n: value() }; return current.get(); }
 fn main() {}
@@ -53,8 +53,8 @@ fn main() {}
 fn flags(source: &str) -> Result<std::sync::Arc<wang_core::CheckedProject>, Vec<Diagnostic>> {
     build_sources("main.wang", &[
         ("main.wang".into(), source.into()),
-        ("calm.wang".into(), "pub let Gate = false;".into()),
-        ("loud.wang".into(), "pub let Gate = true;".into()),
+        ("calm.wang".into(), "pub const Gate = false;".into()),
+        ("loud.wang".into(), "pub const Gate = true;".into()),
     ])
 }
 
@@ -65,8 +65,8 @@ fn qualified_bool_identity_and_ready_rank_are_independent() {
     // Deliberately not an adjacency witness; the two roots use qualified facts.
     order(&true_gate, flags(&true_gate).unwrap_err(), "Leaf.get", "later");
     let ready = true_gate.replace(
-        "let result = inspect();\nlet later = new Number { n: 7 };",
-        "let later = new Number { n: 7 };\nlet result = inspect();",
+        "const result = inspect();\nlet later = new Number { n: 7 };",
+        "const later = new Number { n: 7 };\nlet result = inspect();",
     );
     flags(&ready).unwrap();
 }

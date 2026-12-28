@@ -111,7 +111,7 @@ fn nested_class_field_order_cannot_change_which_view_is_live() {
             r#"
 class State {{ {fields} }}
 fn init() -> State {{
-    let owned: List<int> = List.New();
+    const owned: List<int> = List.New();
     return new State {{ owner: owned, view: owned }};
 }}
 hot var state: State = init();

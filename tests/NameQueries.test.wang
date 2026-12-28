@@ -8,7 +8,7 @@ class Review {
     fn Caption() -> string { return nameof(self.rate); }
 }
 enum Mode { Stop = 0, Play = 1 }
-let rateName = nameof(Review.rate);
+const rateName = nameof(Review.rate);
 var calls: int32 = 0;
 fn Make() -> Review {
     calls += 1;
@@ -17,7 +17,7 @@ fn Make() -> Review {
 
 @Test
 fn NamesAreCheckedAndNeverEvaluated() {
-    let tile = new Review { rate: 12, enabled: false };
+    const tile = new Review { rate: 12, enabled: false };
     AssertEq(nameof(Review), "Review");
     AssertEq(nameof(tile), "tile");
     AssertEq(nameof(tile.rate), "rate");
@@ -32,8 +32,8 @@ fn NamesAreCheckedAndNeverEvaluated() {
 
 @Test
 fn StaticTypesIgnoreRuntimeState() {
-    let tile = new Review { rate: 9, enabled: false };
-    let options: List<Review> = List.New();
+    const tile = new Review { rate: 9, enabled: false };
+    const options: List<Review> = List.New();
     AssertEq(typeof(Review), "Review");
     AssertEq(typeof(Review.rate), "int32");
     AssertEq(typeof(tile.enabled), "bool");
@@ -52,7 +52,7 @@ fn StaticTypesIgnoreRuntimeState() {
 fn AnnotationsAndReflectionUseTheSameNames() {
     AssertEq(Reflect.Get(typeof(Review), "Editor.Inspector", "1"), nameof(Review));
     AssertEq(Reflect.FieldGet(typeof(Review), nameof(Review.rate), "Editor.ShowIf", "0"), nameof(Review.enabled));
-    let tile = new Review { rate: 9, enabled: false };
+    const tile = new Review { rate: 9, enabled: false };
     Assert(Reflect.FieldSet(tile, nameof(Review.rate), 14));
     AssertEq(tile.rate, 14);
 }

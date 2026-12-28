@@ -47,9 +47,9 @@ fn checked_transfer_distinguishes_fresh_copy_retained_and_replacement() {
     let p = check(
         "struct row { code: uint32; link: Arc<int64>; }
          fn main() {
-             let a = Arc.New(4000000000);
+             const a = Arc.New(4000000000);
              var r = new row { link: Arc.New(5000000000), code: 7 };
-             let s = r;
+             const s = r;
              r = new row { code: 8, link: a };
              r = s;
          }",
@@ -116,10 +116,10 @@ fn failure_before_replacement_releases_both_live_instances_without_publication()
         fn fail() -> uint32 { Assert(false); return 3; }
         fn main() {
             var x = new pair { key: 1, link: Arc.New(4000000000) };
-            let saved = x;
+            const saved = x;
             x = new pair { key: 2, link: Arc.New(5000000000) };
-            let a = saved.link.Downgrade();
-            let b = x.link.Downgrade();
+            const a = saved.link.Downgrade();
+            const b = x.link.Downgrade();
             observe(a);
             observe(b);
             x = new pair { link: Arc.New(6000000000), key: fail() };
@@ -167,21 +167,21 @@ fn unsupported_owned_placements_and_unsigned_lookalikes_are_refused() {
 #[test]
 fn dead_escapes_unknown_observers_and_worker_routes_are_not_authorized() {
     let decl = "struct packet { n: uint32; v: Arc<int64>; }";
-    let init = "let p = new packet { n: 1, v: Arc.New(4000000000) };";
+    let init = "const p = new packet { n: 1, v: Arc.New(4000000000) };";
     for tail in [
-        "return; let out = p.v;",
-        "let other = p.v.Clone();",
-        "let number = p.v.StrongCount();",
-        "let temp = (new packet { n: 2, v: Arc.New(5000000000) }).v.Get();",
+        "return; const out = p.v;",
+        "const other = p.v.Clone();",
+        "const number = p.v.StrongCount();",
+        "const temp = (new packet { n: 2, v: Arc.New(5000000000) }).v.Get();",
     ] {
         reject(&format!("{decl} fn main() {{ {init} {tail} }}"), "E_OWNED_RECORD", None);
     }
     reject(&format!("{decl} fn holder() {{ {init} }} fn worker() {{ holder(); }}
-        fn main() {{ let task = Task.Launch(worker); Assert(task.Join()); }}"),
+        fn main() {{ const task = Task.Launch(worker); Assert(task.Join()); }}"),
         "E_OWNED_RECORD", None);
     reject(&format!("{decl} fn main() {{
         var x = Arc.New(4000000000);
         x = Arc.New(5000000000);
-        let p = new packet {{ n: 1, v: x }};
+        const p = new packet {{ n: 1, v: x }};
     }}"), "E_OWNED_RECORD", Some("x"));
 }

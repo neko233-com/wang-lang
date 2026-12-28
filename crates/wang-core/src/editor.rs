@@ -916,7 +916,7 @@ mod tests {
 
     #[test]
     fn scoped_rename() {
-        let src="// 🐾\nfn f(n: int) { let x = n; if (true) { let x = 2; Io.Println(x); } Io.Println(\"x {x}\"); }";
+        let src="// 🐾\nfn f(n: int) { const x = n; if (true) { const x = 2; Io.Println(x); } Io.Println(\"x {x}\"); }";
         let idx = Index::new(src).unwrap();
         let x = src[..src.find("x = n").unwrap()].encode_utf16().count();
         let s = idx.query(x, Some("score")).unwrap();
@@ -928,7 +928,7 @@ mod tests {
             assert!(idx.query(x, Some(name)).is_err());
         }
         assert!(idx.query(0, None).is_err());
-        assert!(Index::new("fn f(){let n = ;}").is_err());
+        assert!(Index::new("fn f(){const n = ;}").is_err());
     }
 
     #[test]
@@ -960,7 +960,7 @@ mod tests {
             "    enabled:bool;\r\n",
             "    fn CanEdit()->bool { return self.enabled; }\r\n",
             "    @Editor.Button(\"Recalculate\") fn Recalculate(){ self.level=1; }\r\n",
-            "    fn Inspect(){ let name=nameof(Wave.level); let ty=typeof(Wave); }\r\n",
+            "    fn Inspect(){ const name=nameof(Wave.level); const ty=typeof(Wave); }\r\n",
             "}\r\n",
         );
         let idx = Index::new(source).unwrap();
@@ -990,9 +990,9 @@ mod tests {
             "class Ui { @Editor.ShowIf(Ready) mark:int32; Ready:bool;\n",
             "    @Editor.Button(onClick=Open) fn Apply(){}\n",
             "    @Editor.ShowIf(peer.Ui.Ready) @Vendor.Info(\"Ready\") id:int32;\n",
-            "    fn Probe(){let Ui=2; let a=nameof(Ui); let b=typeof(Ui);}\n",
+            "    fn Probe(){const Ui=2; const a=nameof(Ui); const b=typeof(Ui);}\n",
             "}\n",
-            "@Info(owner=typeof(Ui)) fn Inspect(){let a=nameof(Ui.Apply);}\n",
+            "@Info(owner=typeof(Ui)) fn Inspect(){const a=nameof(Ui.Apply);}\n",
         );
         let idx = Index::new(source).unwrap();
         let ready = occurrences(source, "Ready");
@@ -1009,7 +1009,7 @@ mod tests {
 
     #[test]
     fn editor_annotation_highlighting_tracks_qualified_names_only() {
-        let text = "@Editor.ShowIf(nameof(Wave.ready)) @Vendor.Meta\nfn f() { let a = thing.Button(); } @Editor.Ran";
+        let text = "@Editor.ShowIf(nameof(Wave.ready)) @Vendor.Meta\nfn f() { const a = thing.Button(); } @Editor.Ran";
         let spans = highlights(text);
         let annotations = spans.iter()
             .filter(|(_, _, kind)| *kind == "annotation")
@@ -1023,7 +1023,7 @@ mod tests {
 
     #[test]
     fn sequence_query_parameters_and_explicit_calls_have_separate_bindings() {
-        let src = "// 🎲\nfn identity<T>(n: T) -> T { return n; } fn main() { let slot = 7; let rows = [1, 2]; let scores = rows.Map(slot => slot + 1); for i, slot in scores { Io.Println(identity<int32>(slot)); } Io.Println(slot); }";
+        let src = "// 🎲\nfn identity<T>(n: T) -> T { return n; } fn main() { const slot = 7; const rows = [1, 2]; const scores = rows.Map(slot => slot + 1); for i, slot in scores { Io.Println(identity<int32>(slot)); } Io.Println(slot); }";
         let idx = Index::new(src).unwrap();
         let slots = occurrences(src, "slot");
         assert_eq!(idx.query(slots[2], Some("points")).unwrap().offsets, slots[1..3]);
@@ -1037,7 +1037,7 @@ mod tests {
     #[test]
     fn sequence_loops_index_only_source_identifiers() {
         for header in ["slot", "offset, slot"] {
-            let src = format!("// 🎲\nfn f(rows: List<int32>) {{ let slot = 9; for {header} in rows {{ Io.Println(slot); {} }} Io.Println(slot); }}",
+            let src = format!("// 🎲\nfn f(rows: List<int32>) {{ const slot = 9; for {header} in rows {{ Io.Println(slot); {} }} Io.Println(slot); }}",
                 if header.contains(',') { "Io.Println(offset);" } else { "" });
             let idx = Index::new(&src).unwrap();
             assert!(idx.symbols.iter().all(|symbol| !symbol.name.starts_with('$')));
@@ -1056,7 +1056,7 @@ mod tests {
 
     #[test]
     fn symbol_query_refuses_split_surrogates_without_shifting_valid_utf16_offsets() {
-        let src = "\u{feff}// 汪🐾\r\nfn main() { let 𐐀lane: int32 = 7; Io.Println(𐐀lane); }";
+        let src = "\u{feff}// 汪🐾\r\nfn main() { const 𐐀lane: int32 = 7; Io.Println(𐐀lane); }";
         let idx = Index::new(src).unwrap();
         let expected = occurrences(src, "𐐀lane");
         let len = "𐐀lane".encode_utf16().count();
@@ -1106,7 +1106,7 @@ mod tests {
     fn named_payload_same_spelling_in_two_arms_does_not_merge() {
         let src = r#"enum Motion { Idle(), Move(int32) }
             fn report() -> string {
-                let motion = Motion.Move(7);
+                const motion = Motion.Move(7);
                 return match (motion) {
                     Motion.Move(raw) if (raw > 0) => "🐾{raw}",
                     Motion.Move(raw) => "{raw}",
@@ -1123,7 +1123,7 @@ mod tests {
     #[test]
     fn named_payload_constructor_arguments_and_discard_are_not_bindings() {
         let src = "enum Flag { Idle(), Set(bool) } fn flag(value: bool) -> bool { \
-            let state = Flag.Set(value); return match (state) { \
+            const state = Flag.Set(value); return match (state) { \
             Flag.Set(_) => value, Flag.Idle() => false }; }";
         let index = Index::new(src).unwrap();
         let args = occurrences(src, "value");
@@ -1199,7 +1199,7 @@ mod tests {
             assert!(broken.iter().any(|d| d.message.contains("unknown variable") && d.message.contains('_')));
         }
 
-        let ordinary = "fn f() -> int32 { let lane: int32 = 7; return lane; }";
+        let ordinary = "fn f() -> int32 { const lane: int32 = 7; return lane; }";
         let index = Index::new(ordinary).unwrap();
         let offsets = occurrences(ordinary, "lane");
         assert_eq!(index.query(offsets[0], Some("_")).unwrap().offsets, offsets);
@@ -1231,8 +1231,8 @@ mod tests {
         for declaration in ["class", "struct"] {
             let src = format!(
                 "// 🐾\r\n{declaration} Parcel {{ payload: int32; }}\n\
-                 fn main() {{ let Parcel: int32 = 7;\n\
-                 let result = new Parcel {{ payload: Parcel }};\n\
+                 fn main() {{ const Parcel: int32 = 7;\n\
+                 const result = new Parcel {{ payload: Parcel }};\n\
                  Io.Println(Parcel); Io.Println(result.payload); }}"
             );
             crate::driver::build_sources("main.wang", &[("main.wang".into(), src.clone())])
@@ -1255,8 +1255,8 @@ mod tests {
     #[test]
     fn a_qualified_constructor_never_uses_the_current_buffers_type_or_value() {
         let src = "import \"not-loaded.wang\" as dep; class Parcel { payload: int32; }\n\
-                   fn main() { let Parcel: int32 = 7;\n\
-                   let result = new dep.Parcel { payload: Parcel }; }";
+                   fn main() { const Parcel: int32 = 7;\n\
+                   const result = new dep.Parcel { payload: Parcel }; }";
         let idx = Index::new(src).unwrap();
         let at = occurrences(src, "Parcel");
         assert_eq!(at.len(), 4);
@@ -1271,7 +1271,7 @@ mod tests {
             "// \u{1f43e}\r\n",
             "fn read() -> int32 { if (true) { return avatar.points; } return 0; }\r\n",
             "class Avatar { points: int32; }\r\n",
-            "let avatar = new Avatar { points: 7 };\r\n",
+            "const avatar = new Avatar { points: 7 };\r\n",
             "fn main() { Io.Println(read()); }\r\n",
         );
         crate::driver::build_sources("main.wang", &[("main.wang".into(), source.into())])
@@ -1287,7 +1287,7 @@ mod tests {
         let qualified = concat!(
             "import \"external.wang\" as dep;\n",
             "class Avatar { points: int32; }\n",
-            "let avatar = new dep.Avatar { points: 7 };\n",
+            "const avatar = new dep.Avatar { points: 7 };\n",
             "fn read() -> int32 { return avatar.points; }",
         );
         let index = Index::new(qualified).unwrap();
@@ -1303,9 +1303,9 @@ mod tests {
         let source = concat!(
             "\u{feff}// \u{1f43e}\r\n",
             "class Avatar { points: int32; }\r\n",
-            "let early = avatar.points;\r\n",
-            "let avatar = new Avatar { points: 7 };\r\n",
-            "let later = avatar.points;\r\n",
+            "const early = avatar.points;\r\n",
+            "const avatar = new Avatar { points: 7 };\r\n",
+            "const later = avatar.points;\r\n",
             "fn main() { Io.Println(later); }\r\n",
         );
         let checked = |text: &str| {
@@ -1313,7 +1313,7 @@ mod tests {
         };
         let errors = checked(source).err().expect("an earlier initializer cannot infer a later global");
         assert!(errors.iter().any(|error| error.code.as_deref() == Some("E_GLOBAL_INFERENCE")));
-        checked(&source.replace("let early = avatar.points;\r\n", ""))
+        checked(&source.replace("const early = avatar.points;\r\n", ""))
             .expect("a later initializer can read the already inferred global");
 
         let index = Index::new(source).unwrap();
@@ -1329,8 +1329,8 @@ mod tests {
 class Parcel { payload: int32; }
 var Parcel: int32 = 7;
 fn main() {
-    let before: Parcel = new Parcel { payload: Parcel };
-    { let Parcel: int32 = 1; Io.Println(Parcel); }
+    const before: Parcel = new Parcel { payload: Parcel };
+    { const Parcel: int32 = 1; Io.Println(Parcel); }
     Io.Println(Parcel);
     Io.Println(before.payload);
 }
@@ -1339,7 +1339,7 @@ fn main() {
 struct Packet { payload: int32; }
 fn Packet() -> int32 { return 7; }
 fn main() {
-    let out: Packet = new Packet { payload: Packet() };
+    const out: Packet = new Packet { payload: Packet() };
     Io.Println(out.payload);
 }
 "#;
@@ -1374,7 +1374,7 @@ fn Choice() -> int32 { return 7; }
 class Item { Yes: int32; }
 fn read(Choice: Item) -> int32 { return Choice.Yes; }
 fn main() {
-    let chosen: Choice = Choice.Yes;
+    const chosen: Choice = Choice.Yes;
     Io.Println(Choice());
 }
 "#;
@@ -1424,7 +1424,7 @@ fn main() { Io.Println(Choice.Yes); }
     #[test]
     fn direct_call_identity_keeps_same_named_lexical_values_out_of_the_call() {
         let source = "// \u{1f43e}\r\nfn score() -> int32 { return 23; }\r\n\
-                      fn main() { let score: int32 = 7; Io.Println(score()); Io.Println(score); }";
+                      fn main() { const score: int32 = 7; Io.Println(score()); Io.Println(score); }";
         let checked = |text: &str| {
             crate::driver::build_sources("main.wang", &[("main.wang".into(), text.into())])
         };
@@ -1466,7 +1466,7 @@ fn main() { Io.Println(Choice.Yes); }
             "var Io: Console = new Console { value: 7 };\r\n",
             "fn main() {\r\n",
             "    Io.Println(Io.value);\r\n",
-            "    { let Io: Console = new Console { value: 8 }; Io.Println(9); }\r\n",
+            "    { const Io: Console = new Console { value: 8 }; Io.Println(9); }\r\n",
             "}\r\n",
         );
         crate::driver::build_sources("main.wang", &[("main.wang".into(), source.into())])
@@ -1557,7 +1557,7 @@ class Holder<Item> {
 }
 fn pass<Item>(value: Item) -> Item { return value; }
 fn outside(value: Item) -> Item {
-    let fresh = new Item { id: 7 };
+    const fresh = new Item { id: 7 };
     return value;
 }
 "#
@@ -1599,12 +1599,12 @@ fn outside(value: Item) -> Item {
             "import \"peer.wang\" as peer;\r\n",
             "class Cell<T> { readonly coordinate: T; fn Read() -> T { return self.coordinate; } }\r\n",
             "fn main() {\r\n",
-            "    let seed: int32 = 7;\r\n",
-            "    let local = new Cell { coordinate: seed };\r\n",
-            "    let proven: Cell<int32> = local;\r\n",
+            "    const seed: int32 = 7;\r\n",
+            "    const local = new Cell { coordinate: seed };\r\n",
+            "    const proven: Cell<int32> = local;\r\n",
             "    Io.Println(proven.Read());\r\n",
-            "    let remote = new peer.Cell { coordinate: seed };\r\n",
-            "    let qualified: peer.Cell<int32> = remote;\r\n",
+            "    const remote = new peer.Cell { coordinate: seed };\r\n",
+            "    const qualified: peer.Cell<int32> = remote;\r\n",
             "    Io.Println(qualified.Read());\r\n",
             "}\r\n",
         );

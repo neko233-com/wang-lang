@@ -145,7 +145,7 @@ fn range_trap_stops_before_later_operands_and_iterations_in_vm_and_default_pe() 
         fn note(x: int) -> int { Io.Println(x); return x; }
         fn trip(n: int) -> int {
             var total: int = 0;
-            let first: int = 0;
+            const first: int = 0;
             for i in first..n {
                 total += 20 / (1 - note(i)) + note(8);
             }

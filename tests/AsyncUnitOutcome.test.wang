@@ -10,8 +10,8 @@ async fn fail_now() {
 }
 
 async fn observe(worker: Task, results: Channel<int>) {
-    let outcome = await worker;
-    let code = match (outcome) {
+    const outcome = await worker;
+    const code = match (outcome) {
         TaskOutcome.Ready() => 1,
         TaskOutcome.Cancelled() => 2,
         TaskOutcome.Failed() => 3,
@@ -20,8 +20,8 @@ async fn observe(worker: Task, results: Channel<int>) {
 }
 
 async fn observe_expression(ready: Channel<int>, gate: Channel<int>, results: Channel<int>) {
-    let outcome = await hold(ready, gate);
-    let code = match (outcome) {
+    const outcome = await hold(ready, gate);
+    const code = match (outcome) {
         TaskOutcome.Ready() => 11,
         TaskOutcome.Cancelled() => 12,
         TaskOutcome.Failed() => 13,
@@ -31,38 +31,38 @@ async fn observe_expression(ready: Channel<int>, gate: Channel<int>, results: Ch
 
 @Test
 fn ordinary_unit_async_outcomes_cover_ready_cancelled_failed() {
-    let ready: Channel<int> = Channel.Create(1);
-    let gate: Channel<int> = Channel.Create(1);
-    let results: Channel<int> = Channel.Create(8);
+    const ready: Channel<int> = Channel.Create(1);
+    const gate: Channel<int> = Channel.Create(1);
+    const results: Channel<int> = Channel.Create(8);
 
-    let worker = hold(ready, gate);
+    const worker = hold(ready, gate);
     AssertEq(ready.Receive(), 2);
-    let waiter = observe(worker, results);
+    const waiter = observe(worker, results);
     Assert(!worker.IsDone());
     gate.Send(1);
     Assert(worker.Join());
     Assert(waiter.Join());
     AssertEq(results.Receive(), 1);
 
-    let ready2: Channel<int> = Channel.Create(1);
-    let gate2: Channel<int> = Channel.Create(1);
-    let cancelled = hold(ready2, gate2);
+    const ready2: Channel<int> = Channel.Create(1);
+    const gate2: Channel<int> = Channel.Create(1);
+    const cancelled = hold(ready2, gate2);
     AssertEq(ready2.Receive(), 2);
-    let observe_cancel = observe(cancelled, results);
+    const observe_cancel = observe(cancelled, results);
     Assert(cancelled.Cancel());
     Assert(!cancelled.Join());
     Assert(observe_cancel.Join());
     AssertEq(results.Receive(), 2);
     gate2.Send(1);
 
-    let failed = fail_now();
-    let observe_fail = observe(failed, results);
+    const failed = fail_now();
+    const observe_fail = observe(failed, results);
     Assert(observe_fail.Join());
     AssertEq(results.Receive(), 3);
 
-    let ready3: Channel<int> = Channel.Create(1);
-    let gate3: Channel<int> = Channel.Create(1);
-    let direct = observe_expression(ready3, gate3, results);
+    const ready3: Channel<int> = Channel.Create(1);
+    const gate3: Channel<int> = Channel.Create(1);
+    const direct = observe_expression(ready3, gate3, results);
     AssertEq(ready3.Receive(), 2);
     gate3.Send(1);
     Assert(direct.Join());

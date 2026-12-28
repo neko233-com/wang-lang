@@ -43,8 +43,8 @@ fn arc_over_class_is_not_a_cross_thread_capture() {
         "class Cell { n: int; }
          fn worker(a: Arc<Cell>) {}
          fn main() {
-             let a = Arc.New(new Cell { n: 1 });
-             let t = Task.Launch(worker, a);
+             const a = Arc.New(new Cell { n: 1 });
+             const t = Task.Launch(worker, a);
              t.Join();
          }",
         "Cell",
@@ -57,8 +57,8 @@ fn bare_class_handle_is_not_a_cross_thread_capture() {
         "class Cell { n: int; }
          fn worker(c: Cell) {}
          fn main() {
-             let c = new Cell { n: 1 };
-             let t = Task.Launch(worker, c);
+             const c = new Cell { n: 1 };
+             const t = Task.Launch(worker, c);
              t.Join();
          }",
         "Cell",
@@ -70,8 +70,8 @@ fn single_threaded_rc_handle_does_not_cross_threads() {
     rejected_at_check(
         "fn worker(r: Rc<int64>) {}
          fn main() {
-             let r = Rc.New(3);
-             let t = Task.Launch(worker, r);
+             const r = Rc.New(3);
+             const t = Task.Launch(worker, r);
              t.Join();
          }",
         "rc",
@@ -83,9 +83,9 @@ fn weak_handle_does_not_cross_threads() {
     rejected_at_check(
         "fn worker(w: Weak<int64>) {}
          fn main() {
-             let r = Rc.New(3);
-             let k = r.Downgrade();
-             let t = Task.Launch(worker, k);
+             const r = Rc.New(3);
+             const k = r.Downgrade();
+             const t = Task.Launch(worker, k);
              t.Join();
          }",
         "weak",
@@ -97,9 +97,9 @@ fn arena_slot_reference_does_not_cross_threads() {
     rejected_at_check(
         "fn worker(s: arenaref<int64>) {}
          fn main() {
-             let f = Arena.Begin();
-             let s: arenaref<int64> = f.Alloc(1);
-             let t = Task.Launch(worker, s);
+             const f = Arena.Begin();
+             const s: arenaref<int64> = f.Alloc(1);
+             const t = Task.Launch(worker, s);
              t.Join();
              f.End();
          }",
@@ -113,8 +113,8 @@ fn launch_scoped_and_launch_with_apply_the_same_boundary() {
         "class Cell { n: int; }
          fn worker(c: Cell) {}
          fn main() {
-             let c = new Cell { n: 1 };
-             let t = Task.LaunchScoped(worker, c);
+             const c = new Cell { n: 1 };
+             const t = Task.LaunchScoped(worker, c);
              t.Join();
          }",
         "Cell",
@@ -123,9 +123,9 @@ fn launch_scoped_and_launch_with_apply_the_same_boundary() {
         "class Cell { n: int; }
          fn worker(c: Cell) {}
          fn main() {
-             let c = new Cell { n: 1 };
-             let token = Cancel.Token();
-             let t = Task.LaunchWith(token, worker, c);
+             const c = new Cell { n: 1 };
+             const token = Cancel.Token();
+             const t = Task.LaunchWith(token, worker, c);
              t.Join();
          }",
         "Cell",

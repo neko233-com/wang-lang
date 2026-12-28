@@ -6,24 +6,24 @@ fn hold_worker(ready: Channel<int>, gate: Channel<int>) {
 }
 
 async fn collect(target: Task, out: Channel<int>) {
-    let completed = await target.Join();
+    const completed = await target.Join();
     if (completed) {
         out.TrySend(427);
     }
 }
 
 fn main() {
-    let ready: Channel<int> = Channel.Create(1);
-    let gate: Channel<int> = Channel.Create(1);
-    let out: Channel<int> = Channel.Create(1);
-    let target = Task.Launch(hold_worker, ready, gate);
+    const ready: Channel<int> = Channel.Create(1);
+    const gate: Channel<int> = Channel.Create(1);
+    const out: Channel<int> = Channel.Create(1);
+    const target = Task.Launch(hold_worker, ready, gate);
     AssertEq(ready.Receive(), 1);
-    let waiter = Task.LaunchResumable(collect, target, out);
+    const waiter = Task.LaunchResumable(collect, target, out);
     Assert(!waiter.IsDone());
     gate.Send(1);
     Assert(target.Join());
     Assert(waiter.Join());
-    let score = out.Receive();
+    const score = out.Receive();
     AssertEq(score, 427);
     Io.Println("player = Neko, score = {score}");
     Io.Println("async continuation ok");

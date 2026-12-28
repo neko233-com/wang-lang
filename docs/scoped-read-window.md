@@ -12,7 +12,7 @@ fn sum(window: memview) -> int32 {
 }
 
 fn main() {
-    let bytes = b"ABCD";
+    const bytes = b"ABCD";
     Io.Println(Bytes.WithReadWindow(bytes, 1, 3, sum)); // 133
 }
 ```
@@ -42,7 +42,7 @@ fn patch(var w: memview) -> int32 {
 }
 
 fn main() {
-    let owner = b"ABC";
+    const owner = b"ABC";
     AssertEq(Bytes.WithWriteWindow(owner, 1, 2, patch), 67);
     AssertEq(owner[1], 67);
 }
@@ -72,15 +72,15 @@ diagnostics still apply to callable values and unrelated declarations.
 ## Growing an unexposed buffer
 
 Use `Bytes.TryGrow` **before** taking a raw view. It accepts only an immutable
-local bound directly from `Bytes.New`. The result must also be a `let` at the
+local bound directly from `Bytes.New`. The result must also be a `const` at the
 top level of the same ordinary synchronous non-generic free function. Pass
 an int32 local or a fitting integer literal. For example:
 
 ```wang
 fn main() {
-    let data = Bytes.New(2);
+    const data = Bytes.New(2);
     data[0] = 255;
-    let ok = Bytes.TryGrow(data, 5);
+    const ok = Bytes.TryGrow(data, 5);
     Assert(ok);
     AssertEq(data[0], 255);
     AssertEq(data[4], 0);

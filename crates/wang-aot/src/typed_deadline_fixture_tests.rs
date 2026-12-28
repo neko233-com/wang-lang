@@ -9,14 +9,14 @@ use wang_core::manifest::Project;
 use wang_core::source::Diagnostic;
 
 pub(super) const SOURCE: &str = r#"async fn echo(n: int32) -> int32 {
-    let deadline: Task = Task.AfterMs(n);
-    let ready: bool = await deadline.Join();
+    const deadline: Task = Task.AfterMs(n);
+    const ready: bool = await deadline.Join();
     Assert(ready);
     return n;
 }
 fn main() {
-    let task: Task<int32> = Task.Launch(echo, 7);
-    let result: int32 = await task;
+    const task: Task<int32> = Task.Launch(echo, 7);
+    const result: int32 = await task;
     Io.Println(result);
 }
 "#;
@@ -116,7 +116,7 @@ fn authored_deadline_fixture_does_not_change_normal_checker_routes() {
     // A normal pure worker stays admitted by the old native gate but must not
     // mint the new deadline token, even when the feature is present.
     let pure = SOURCE.replace(
-        "    let deadline: Task = Task.AfterMs(n);\n    let ready: bool = await deadline.Join();\n    Assert(ready);\n",
+        "    const deadline: Task = Task.AfterMs(n);\n    const ready: bool = await deadline.Join();\n    Assert(ready);\n",
         "",
     );
     std::fs::write(&fixture.source, pure).unwrap();

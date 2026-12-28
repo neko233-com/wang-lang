@@ -10,8 +10,8 @@ fn deadline() -> Task { return Task.AfterMs(15); }
 fn retire(t: Task) -> bool { return t.Join(); }
 fn make_packet(bytes: byte[], raw: bool) -> Parcel {
     Io.Println("prefix");
-    let packet = new Packet { data: 0 };
-    let parcel = new Parcel { nested: packet };
+    const packet = new Packet { data: 0 };
+    const parcel = new Parcel { nested: packet };
     if (raw) {
         packet.data = bytes.View().Sub(1, 2);
     } else {
@@ -25,7 +25,7 @@ fn observed(t: Task) -> Task {
 }
 fn change_caller_alias(t: Task, parcel: Parcel, bytes: byte[]) -> Task {
     Io.Println("operand");
-    let packet = parcel.nested as Packet;
+    const packet = parcel.nested as Packet;
     packet.data = bytes.View().Sub(1, 2);
     return t;
 }
@@ -38,12 +38,12 @@ fn finish(bytes: byte[], parcel: Parcel, joined: bool, replacement: int32, raw: 
     Assert(joined);
     AssertEq(replacement, 90);
     bytes.Set(1, 90);
-    let packet = parcel.nested as Packet;
+    const packet = parcel.nested as Packet;
     if (raw) {
-        let window = packet.data as memview;
+        const window = packet.data as memview;
         return window.Get(0);
     }
-    let copy = packet.data as byte[];
+    const copy = packet.data as byte[];
     return copy.Get(0);
 }
 fn scalar(opaque: any, joined: bool, replacement: int32) {
@@ -53,14 +53,14 @@ fn scalar(opaque: any, joined: bool, replacement: int32) {
     AssertEq(replacement, 90);
 }
 async fn bridge(t: Task) -> bool {
-    let done = await t.Join();
+    const done = await t.Join();
     return done;
 }
 async fn pure(t: Task) -> bool { return true; }
 
 async fn transient_prefix(t: Task) -> int32 {
-    let bytes = b"ABC";
-    let result = finish(bytes, make_packet(bytes, true), match (await bridge(observed(t))) {
+    const bytes = b"ABC";
+    const result = finish(bytes, make_packet(bytes, true), match (await bridge(observed(t))) {
         TaskOutcome.Ready(v) => v,
         TaskOutcome.Cancelled() => false,
         TaskOutcome.Failed() => false,
@@ -68,8 +68,8 @@ async fn transient_prefix(t: Task) -> int32 {
     return result;
 }
 async fn changed_lexical(t: Task) {
-    let bytes = b"ABC";
-    let retained = make_packet(bytes, false);
+    const bytes = b"ABC";
+    const retained = make_packet(bytes, false);
     scalar(7 as int32, match (await bridge(change_caller_alias(t, retained, bytes))) {
         TaskOutcome.Ready(v) => v,
         TaskOutcome.Cancelled() => false,
@@ -77,7 +77,7 @@ async fn changed_lexical(t: Task) {
     }, suffix());
 }
 async fn copied_return(t: Task) -> int32 {
-    let bytes = b"ABC";
+    const bytes = b"ABC";
     return finish(bytes, make_packet(bytes, false), match (await bridge(observed(t))) {
         TaskOutcome.Ready(v) => v,
         TaskOutcome.Cancelled() => false,
@@ -93,7 +93,7 @@ fn arm_once(value: bool) -> bool {
     return value;
 }
 async fn guarded_return(t: Task) -> int32 {
-    let bytes = b"ABC";
+    const bytes = b"ABC";
     return finish(bytes, make_packet(bytes, false), match (await bridge(observed(t))) {
         TaskOutcome.Ready(v) if (guard_once(v)) => arm_once(v),
         TaskOutcome.Ready(_) => false,
@@ -102,7 +102,7 @@ async fn guarded_return(t: Task) -> int32 {
     }, suffix(), false);
 }
 async fn pure_without_join(t: Task) -> int32 {
-    let bytes = b"ABC";
+    const bytes = b"ABC";
     return finish(bytes, make_packet(bytes, true), match (await pure(observed(t))) {
         TaskOutcome.Ready(v) => v,
         TaskOutcome.Cancelled() => false,

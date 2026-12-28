@@ -15,24 +15,24 @@ fn blocked(gate: Channel<int>) {
 }
 
 async fn ordered(first: Task, second: Task, owner: Arc<int>) {
-    let started = await first.Join();
-    let held = owner.Clone();
-    let finished = await Task.Join(second);
+    const started = await first.Join();
+    const held = owner.Clone();
+    const finished = await Task.Join(second);
     Io.Println(started);
     Io.Println(finished);
     Io.Println(held.Get());
 }
 
 fn main() {
-    let a = Task.Launch(done);
+    const a = Task.Launch(done);
     Assert(a.Join());
-    let gate: Channel<int> = Channel.Create(1);
-    let b = Task.Launch(blocked, gate);
+    const gate: Channel<int> = Channel.Create(1);
+    const b = Task.Launch(blocked, gate);
     Assert(b.Cancel());
     Assert(!b.Join() && b.IsCancelled());
-    let owner = Arc.New(41);
-    let before = owner.StrongCount();
-    let job = Task.LaunchResumable(ordered, a, b, owner);
+    const owner = Arc.New(41);
+    const before = owner.StrongCount();
+    const job = Task.LaunchResumable(ordered, a, b, owner);
     Assert(job.Join());
     AssertEq(owner.StrongCount(), before);
     Io.Println("ordered and drained");

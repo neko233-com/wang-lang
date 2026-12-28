@@ -105,7 +105,7 @@ fn a_forward_join_and_an_early_return_both_execute_register_code() {
     let (mut vm, sink) = loaded(
         r#"
         fn choose(flag: bool) -> int {
-            if (flag) { let temporary = 8; } else { return 9; }
+            if (flag) { const temporary = 8; } else { return 9; }
             return 7;
         }
         fn main() {}
@@ -140,7 +140,7 @@ fn a_trap_on_a_later_iteration_truncates_the_register_frame_without_replay() {
         fn note(x: int) -> int { Io.Println(x); return x; }
         fn trip(n: int) -> int {
             var total: int = 0;
-            let first: int = 0;
+            const first: int = 0;
             for i in first..n {
                 total += 20 / (1 - note(i)) + note(8);
             }
@@ -646,7 +646,7 @@ fn exact_fixed_width_negation_dispatches_with_wrapping_and_one_operand_call() {
     let controls = r#"
         fn wide(n: int8) -> int64 { return -n; }
         fn floating(n: float64) -> float64 { return -n; }
-        fn erased(n: int8) -> any { let value: int8 = -n; return value; }
+        fn erased(n: int8) -> any { const value: int8 = -n; return value; }
     "#;
     let project = build_sources("main.wang", &[("main.wang".into(), controls.into())]).unwrap();
     for name in ["wide", "erased"] {

@@ -11,7 +11,7 @@ struct Point {
 var trace: int = 0;
 
 fn octet(index: int) -> Point {
-    let rows: [Point; 8] = [
+    const rows: [Point; 8] = [
     new Point { xy: new Pair { x: 1.0, y: -1.0 }, layer: 1 },
     new Point { xy: new Pair { x: 2.0, y: -2.0 }, layer: 2 },
     new Point { xy: new Pair { x: 3.0, y: -3.0 }, layer: 3 },
@@ -39,11 +39,11 @@ fn replace(index: int) -> Point {
     new Point { xy: new Pair { x: 4.0, y: -4.0 }, layer: 4 },
     new Point { xy: new Pair { x: 5.0, y: -5.0 }, layer: 5 },
     ];
-    let old = rows[index];
+    const old = rows[index];
     rows[index_once(index)] = replacement();
     AssertEq(old.xy.x, (4 + index) as float32);
     AssertEq(old.layer, (4 + index) as int32);
-    let neighbor = rows[1 - index];
+    const neighbor = rows[1 - index];
     AssertEq(neighbor.xy.y, (index - 5) as float32);
     AssertEq(neighbor.layer, (5 - index) as int32);
     return rows[index];
@@ -54,7 +54,7 @@ fn copy_row() {
     new Point { xy: new Pair { x: 1.0, y: -1.0 }, layer: 1 },
     new Point { xy: new Pair { x: 2.0, y: -2.0 }, layer: 2 },
     ];
-    let old = rows[0];
+    const old = rows[0];
     rows[0] = rows[1];
     rows[1] = old;
     AssertEq(rows[0].layer, 2);
@@ -65,8 +65,8 @@ fn copy_row() {
 @Test
 fn checked_replacement_and_copy() {
     trace = 0;
-    let first = replace(0);
-    let second = replace(1);
+    const first = replace(0);
+    const second = replace(1);
     AssertEq(first.xy.x, 8.0);
     AssertEq(first.xy.y, -8.0);
     AssertEq(first.layer, 8);

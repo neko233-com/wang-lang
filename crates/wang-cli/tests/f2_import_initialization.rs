@@ -101,10 +101,10 @@ entry = "shared.wang"
     p.write(
         "shared_pkg/shared.wang",
         r#"
-pub let backing_src = b"wang";
-pub let backing: memview = backing_src.View();
-pub let seed: int = 7;
-pub let marked: int = mark();
+pub const backing_src = b"wang";
+pub const backing: memview = backing_src.View();
+pub const seed: int = 7;
+pub const marked: int = mark();
 fn mark() -> int { Io.Println("shared"); return 1; }
 pub fn size() -> int32 { return backing.Len(); }
 "#,
@@ -119,7 +119,7 @@ pub fn size() -> int32 { return backing.Len(); }
             &format!(
                 r#"
 import sharedpkg as {imported};
-let marked: int = mark();
+const marked: int = mark();
 fn mark() -> int {{ Io.Println("left"); return {imported}.seed; }}
 "#
             ),
@@ -129,8 +129,8 @@ fn mark() -> int {{ Io.Println("left"); return {imported}.seed; }}
             &format!(
                 r#"
 import sharedpkg as {imported};
-pub let snapshot: int = {imported}.seed;
-pub let extent: int32 = peek();
+pub const snapshot: int = {imported}.seed;
+pub const extent: int32 = peek();
 fn peek() -> int32 {{ Io.Println("right"); return {imported}.size(); }}
 "#
             ),
@@ -189,9 +189,9 @@ fn main() { Io.Println(a.seed); Io.Println(a.cycle_value()); }
         "a.wang",
         r#"
 import "b.wang";
-let within_module: int = local_seed;
-let local_seed: int = 8;
-pub let seed: int = 3;
+const within_module: int = local_seed;
+const local_seed: int = 8;
+pub const seed: int = 3;
 pub fn cycle_value() -> int { return b.observed + within_module; }
 "#,
     );
@@ -199,7 +199,7 @@ pub fn cycle_value() -> int { return b.observed + within_module; }
         "b.wang",
         r#"
 import "a.wang";
-pub let observed: int = a.seed + 5;
+pub const observed: int = a.seed + 5;
 "#,
     );
     p.artifacts("main.wang", "cycle", b"3\n5\n");
@@ -208,9 +208,9 @@ pub let observed: int = a.seed + 5;
         "a.wang",
         r#"
 import "b.wang";
-pub let seed: int = 3;
-pub let backing_src = b"wang";
-pub let backing: memview = backing_src.View();
+pub const seed: int = 3;
+pub const backing_src = b"wang";
+pub const backing: memview = backing_src.View();
 pub fn size() -> int32 { return backing.Len(); }
 pub fn cycle_value() -> int32 { return b.observed; }
 "#,
@@ -219,7 +219,7 @@ pub fn cycle_value() -> int32 { return b.observed; }
         "b.wang",
         r#"
 import "a.wang";
-pub let observed: int32 = a.size();
+pub const observed: int32 = a.size();
 "#,
     );
     for args in [

@@ -92,13 +92,13 @@ translation layer.
 import otel;
 
 fn main() {
-    let m: otel.Meter = otel.new_meter();
-    let c: otel.Counter = m.counter("http_requests");
+    const m: otel.Meter = otel.new_meter();
+    const c: otel.Counter = m.counter("http_requests");
     c.inc();
     c.add(2);
 
-    let t: otel.Tracer = otel.new_tracer();
-    let s: otel.Span = t.start_span("handle-request");
+    const t: otel.Tracer = otel.new_tracer();
+    const s: otel.Span = t.start_span("handle-request");
     s.set_attr("route", "/api/items");
     s.end();
 

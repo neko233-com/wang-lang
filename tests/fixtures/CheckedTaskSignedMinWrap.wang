@@ -1,6 +1,6 @@
 fn derive_minus_one() -> int64 {
-    let minimum: int64 = -9223372036854775808;
-    let maximum: int64 = 9223372036854775807;
+    const minimum: int64 = -9223372036854775808;
+    const maximum: int64 = 9223372036854775807;
     return minimum % maximum;
 }
 
@@ -15,10 +15,10 @@ fn wrap_right() -> int64 {
 }
 
 fn wrap_worker() {
-    let quotient: int64 = wrap_left() / wrap_right();
-    let remainder: int64 = wrap_left() % wrap_right();
-    let minimum: int64 = -9223372036854775808;
-    let zero: int64 = 0;
+    const quotient: int64 = wrap_left() / wrap_right();
+    const remainder: int64 = wrap_left() % wrap_right();
+    const minimum: int64 = -9223372036854775808;
+    const zero: int64 = 0;
     AssertEq(quotient, minimum);
     AssertEq(remainder, zero);
     Io.Println("wrapped min and zero");
@@ -27,10 +27,10 @@ fn wrap_worker() {
 fn main() {
     // A literal minus one is outside the checked worker grammar. Test
     // the same pure provider here against that independently written value.
-    let minus_one: int64 = -1;
+    const minus_one: int64 = -1;
     AssertEq(derive_minus_one(), minus_one);
 
-    let worker = Task.Launch(wrap_worker);
+    const worker = Task.Launch(wrap_worker);
     Assert(worker.Join());
     Assert(worker.IsDone() && worker.IsCompleted() && !worker.IsFailed() && !worker.IsCancelled());
     Io.Println("caller observed completed");

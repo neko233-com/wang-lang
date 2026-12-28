@@ -12,14 +12,14 @@
 |---|---|---|
 | R1-file | 源文件与编码 | [implemented] |
 | R2-lex-comments | 注释 | [implemented] |
-| R3-lex-keywords | 29 个保留拼写；`go` 不是关键字 | [implemented] |
+| R3-lex-keywords | 30 个保留拼写；`go` 不是关键字 | [implemented] |
 | R4-lex-strings | 字符串、插值、raw string | [implemented] |
 | R4a-string-units | 不可变 UTF-8 与标量位置 | [Windows x64 受检入口已验](../../changes/check-string-scalar-contract/verification.md)；[公开路径文本](../../changes/require-utf8-win64-fs-paths/verification.md)返回合法 UTF-8，仍用窄 API 的入口要求无损投影，否则拒绝；不含递归删除的内部遍历。 |
 | R5-lex-numbers | 数字字面量 | [implemented] |
 | R6-decl-items | 顶层项 | [implemented] |
 | R6a-type-names | 数值内建类型全称，不兼容短名 | [implemented] |
 | R7-decl-class | class/struct 与成员 | [implemented] / 方法 [partial] |
-| R8-decl-global | 全局 `let` / `var` / `hot var` | [implemented] |
+| R8-decl-global | 全局 `const` / `var` / `hot var` | [implemented] |
 | R9-decl-annot | 注解位置 | [implemented] |
 | R10-stmt | 语句集合 | [implemented] |
 | R11-expr | 表达式与优先级 | [implemented] |
@@ -27,7 +27,7 @@
 | R13-entry | `fn main` 与退出码 | [implemented] |
 | R14-diagnostics | 诊断格式 | [implemented] |
 | R15-coroutine-stmt | `wang` 语句（可选 `func` 标记） | [implemented]（基础） |
-| R16-val-alias | `val` 作为 `let` 的关键字别名（不可变绑定） | [implemented] |
+| R16-const-binding | `const` 是唯一不可变声明关键字 | [implemented] |
 
 ---
 
@@ -57,21 +57,21 @@ Wang 源文件 MUST 使用扩展名 `.wang`，内容 MUST 为 UTF-8 文本，单
 
 ### Requirement: R3-lex-keywords — 关键字集合 [implemented]
 
-词法分析器 MUST 区分大小写，且只保留下列 29 个拼写：
+词法分析器 MUST 区分大小写，且只保留下列 30 个拼写：
 
 ```
 as async await break class continue else enum extern false fn for hot if
-implements import in interface let new pub readonly return struct true val var wang while
+implements import in interface const new pub public readonly return static struct true var wang while
 ```
 
 - 依据：`crates/wang-core/src/lexer.rs`（`TokenKind` 映射与 `TokenKind::describe`）
-- `val` 与 `let` 共用一个 token，均为不可变绑定。`async` 与 `await` 是两个独立 token；`await` 只在 async 上下文合法。
+- `const` 唯一声明不可变绑定；旧 `let` 和 `val` 不再是声明关键字。`async` 与 `await` 是两个独立 token；`await` 只在 async 上下文合法。
 - `func` 与 `match` 仅由语法在特定位置识别；`go`、`self`、`nil`、`null` 都保持标识符。`self` 是方法内的隐式绑定。
 
 #### Scenario: R3-lex-keywords 场景
 - **WHEN** 解析顶层的 `hot var` 或 `enum`
 - **THEN** 分别识别为热更全局声明或枚举声明，而非变量名。
-- **WHEN** 解析 `let async = 1;` 或用任何其他保留拼写作局部变量名
+- **WHEN** 解析 `const async = 1;` 或用任何其他保留拼写作局部变量名
 - **THEN** 在该词的位置报预期变量名；相似大小写、前缀与后缀不视为同一词。
 - **WHEN** 在普通函数中使用 `await` 表达式
 - **THEN** 检查时拒绝并指出需要 `async fn`。
@@ -99,9 +99,9 @@ The checker MUST register all enum declarations before resolving signatures, req
 - 约束：插值表达式 MUST 是完整表达式，允许嵌套调用与嵌套字符串（如 `"{scores.get("wang")}"`）；`{` 后无法构成表达式时 MUST 报词法/语法诊断而非运行期 panic。
 
 #### Scenario: R4-lex-strings 场景
-- **Given** `let name = "wang"; Io.Println("hello {name}")`，**When** 运行，**Then** 输出 `hello wang`。
-- **Given** `let s = r#"{"a":1}"#;`，**When** 运行并 `Json.Parse(s)`，**Then** 解析成功且 `{` 不被当作插值。
-- **Given** `let s = r"a\nb";`，**When** 输出，**Then** `\n` 保留为两个字符而非换行。
+- **Given** `const name = "wang"; Io.Println("hello {name}")`，**When** 运行，**Then** 输出 `hello wang`。
+- **Given** `const s = r#"{"a":1}"#;`，**When** 运行并 `Json.Parse(s)`，**Then** 解析成功且 `{` 不被当作插值。
+- **Given** `const s = r"a\nb";`，**When** 输出，**Then** `\n` 保留为两个字符而非换行。
 
 ### Requirement: R4a-string-units — 不可变 UTF-8 与标量位置
 
@@ -133,7 +133,7 @@ MUST 支持十进制整数、带小数点的浮点、指数形式；`..` MUST �
 
 #### Scenario: R5-lex-numbers 场景
 - **Given** `for i in 0..5 { }`，**When** 解析，**Then** 得到 `Range(0, 5)` 且循环执行 5 次。
-- **Given** `let x = 1.5e3;`，**When** 运行并输出，**Then** 值为 `1500`。
+- **Given** `const x = 1.5e3;`，**When** 运行并输出，**Then** 值为 `1500`。
 
 ### Requirement: R6-decl-items — 顶层项 [implemented]
 
@@ -144,16 +144,16 @@ MUST 支持十进制整数、带小数点的浮点、指数形式；`..` MUST �
 
 #### Scenario: R6-decl-items 场景
 - **Given** 顶层出现 `123`，**When** 检查，**Then** 诊断以 `expected an item` 开头并给出实际 token。
-- **Given** `@version(\"1\") pub fn f() {}` 与 `pub @version(\"1\") fn f() {}`，**When** 检查，**Then** 两者都通过且注解都挂在 `f` 上。
+- **Given** `@Version(\"1\") pub fn f() {}` 与 `pub @Version(\"1\") fn f() {}`，**When** 检查，**Then** 两者都通过且注解都挂在 `f` 上。
 
 ### Requirement: R6a-type-names — Go 风格类型名 [implemented]
 
 数值内建类型 MUST 使用规范拼写：`int`、`int8`、`int16`、`int32`、`int64`、`uint`、`uint8`、`uint16`、`uint32`、`uint64`、`byte`、`rune`、`float`、`float32`、`float64`。`int` / `uint` / `float` MUST 分别映射到 64 位有符号、64 位无符号、64 位浮点；`byte` MUST 映射到 `uint8`；`rune` MUST 映射到 `int32`。
 
 #### Scenario: R6a-type-names 场景
-- **Given** `let count: int = 42;` 与 `let small: byte = 255;`，**When** 运行并输出，**Then** 分别得到 `42` 与 `255`。
-- **Given** `let count: i32 = 1;`，**When** 检查，**Then** 报 `unknown type \`i32\``，并提示全称 `int32`。
-- **Given** `let p: *int = &count;`，**When** 检查，**Then** 报未知类型；指针仍为 `[planned]`，见 [`../../docs/language-reference.md`](../../../docs/language-reference.md) §4.4。
+- **Given** `const count: int = 42;` 与 `const small: byte = 255;`，**When** 运行并输出，**Then** 分别得到 `42` 与 `255`。
+- **Given** `const count: i32 = 1;`，**When** 检查，**Then** 报 `unknown type \`i32\``，并提示全称 `int32`。
+- **Given** `const p: *int = &count;`，**When** 检查，**Then** 报未知类型；指针仍为 `[planned]`，见 [`../../docs/language-reference.md`](../../../docs/language-reference.md) §4.4。
 
 **R6a-type-names 约束与验证依据**
 
@@ -185,14 +185,14 @@ MUST 支持十进制整数、带小数点的浮点、指数形式；`..` MUST �
 - **THEN** MUST 仅接受范围内的非负整数字面量或位宽不超过目标的无符号表达式。先完成源位宽运算，再零扩展；负数、有符号变量与较宽整数必须显式转换。字段和固定索引读取保留原无符号位宽。
 
 #### Scenario: 独立局部紧密记录数组
-- **WHEN** 普通同步无注解自由函数在最外层唯一一次以等长构造字面量定义 `let items: [Record; N]`，且 N 为 1–8，Record 对齐为 4 字节
+- **WHEN** 普通同步无注解自由函数在最外层唯一一次以等长构造字面量定义 `const items: [Record; N]`，且 N 为 1–8，Record 对齐为 4 字节
 - **THEN** 直接有符号下标只求值一次、先检查再按值复制，行步幅等于记录逻辑大小。整个数组不是可擦除、写入、复制或逃逸的值。
 
 #### Scenario: R7-decl-class 场景
-- **Given** `class A { n: int; fn get() -> int { return self.n; } }` 与 `let a = new A { n: 7 };`，**When** 运行 `Io.Println("v={a.get()}")`，**Then** 输出 `v=7`。
+- **Given** `class A { n: int; fn get() -> int { return self.n; } }` 与 `const a = new A { n: 7 };`，**When** 运行 `Io.Println("v={a.get()}")`，**Then** 输出 `v=7`。
 - **Given** `fn dbl(x: int) -> int { return x * 2; }` 位于 class 内，**When** 调用 `e.dbl(4)`，**Then** 输出 `8`；回归测试 `class_methods_dispatch_with_field_mutation` 覆盖。
 - **Given** `class P { pub x: int; }`，**When** 检查，**Then** 报 `fields are public`，不得静默忽略 `pub`。
-- **Given** `class Box<T> { value: T; fn get() -> T { return self.value; } }` 与 `let b: Box<int> = new Box { value: 42 };`，**When** 解释器与 AOT 分别运行，**Then** 都输出 `42`。
+- **Given** `class Box<T> { value: T; fn get() -> T { return self.value; } }` 与 `const b: Box<int> = new Box { value: 42 };`，**When** 解释器与 AOT 分别运行，**Then** 都输出 `42`。
 - **Given** `class P { x: int, y: int; }`，**When** 检查，**Then** 字段位置的 `,` 报 `field separator must be \`;\`, not \`,\``，且只产出成员级诊断，不级联无关错误。
 
 **R7-decl-class 约束与验证依据**
@@ -208,7 +208,7 @@ MUST 支持十进制整数、带小数点的浮点、指数形式；`..` MUST �
 
 ### Requirement: R8-decl-global — 全局变量与热更全局 [implemented]
 
-顶层 MUST 支持 `let`（不可变）、`var`（可变）、`var` 前加 `hot`（热更保留）三种全局声明，类型标注可选。
+顶层 MUST 支持 `const`（不可变）、`var`（可变）、`var` 前加 `hot`（热更保留）三种全局声明，类型标注可选。
 
 - 依据：`crates/wang-core/src/ast.rs`（`GlobalDecl { mutable, hot }`）、`parser.rs`
 - 约束：`hot` MUST 只与 `var` 组合；`hot let` MUST 报 `` `hot` globals must be declared with `var` so their state can be restored ``。
@@ -216,7 +216,7 @@ MUST 支持十进制整数、带小数点的浮点、指数形式；`..` MUST �
 
 #### Scenario: R8-decl-global 场景
 - **Given** `hot var ticks: i32 = 0;`，**When** 执行 `wang run -w` 并修改其它文件，**Then** `ticks` 值保留（详见 hot-reload 规格）。
-- **Given** `hot let x = 1`，**When** 检查，**Then** 诊断含 `hot` 与 `var` 的错误文案。
+- **Given** `hot const x = 1`，**When** 检查，**Then** 诊断含 `hot` 与 `var` 的错误文案。
 
 ### Requirement: R9-decl-annot — 注解位置 [implemented]
 
@@ -228,13 +228,13 @@ MUST 支持十进制整数、带小数点的浮点、指数形式；`..` MUST �
 - 约束：语义（反射读取、校验）见 [`../annotations-reflection/spec.md`](../annotations-reflection/spec.md)。
 
 #### Scenario: R9-decl-annot 场景
-- **Given** `@component(order = 10) class Enemy { }`，**When** 运行 `Reflect.Get("Enemy", "component", "order")`，**Then** 返回 `"10"`。
+- **Given** `@Component(order = 10) class Enemy { }`，**When** 运行 `Reflect.Get("Enemy", "component", "order")`，**Then** 返回 `"10"`。
 - **Given** `@tag("a", 1, true) fn f() {}`，**When** 用 `reflect` 读取位置参数，**Then** 依次得到 `a`、`1`、`true` 的字符串形式。
-- **Given** `@route("/player") class Player { }`，**When** 运行 `Reflect.Get("Player", "route", "value")`，**Then** 返回 `"/player"`。
+- **Given** `@Route("/player") class Player { }`，**When** 运行 `Reflect.Get("Player", "route", "value")`，**Then** 返回 `"/player"`。
 
 ### Requirement: R10-stmt — 语句集合 [implemented]
 
-块内 MUST 支持：`let`、`var`、赋值与复合赋值（`= += -= *= /= %=`）、表达式语句、`if/else`、`while`、`for v in a..b`、`break`、`continue`、`return [expr]`、裸块。
+块内 MUST 支持：`const`、`var`、赋值与复合赋值（`= += -= *= /= %=`）、表达式语句、`if/else`、`while`、`for v in a..b`、`break`、`continue`、`return [expr]`、裸块。
 
 - 依据：`crates/wang-core/src/ast.rs`（`Stmt`、`AssignOp`）、`parser.rs`
 - 约束：`for` MUST 支持单变量左闭右开区间和下文的单变量、双变量序列迭代。
@@ -261,11 +261,11 @@ MUST 支持十进制整数、带小数点的浮点、指数形式；`..` MUST �
 - 约束：无类型标注数组字面量 MUST 按元素统一元素类型；全整数归一 `int32`，含浮点归一 `float64`；`[1, true]` / `[1, "x"]` 这类不可调和组合 MUST 在检查期报 `array elements must all have the same type`。
 
 #### Scenario: R11-expr 场景
-- **Given** `let v = 1 + 2 * 3;`，**When** 运行，**Then** `v == 7`。
-- **Given** `let p = new Point { x: 1.0, y: 2.0 };`，**When** 运行 `Io.Println(p.x)`，**Then** 输出 `1`。
-- **Given** `let a = [1, 2, 3];`，**When** 运行 `a[1]`，**Then** 得到 `2`。
-- **Given** `let a = [1, 2.5, 3];`，**When** 运行 `a[0] + a[1]`，**Then** 得到 `3.5`。
-- **Given** `let a = [1, true];`，**When** 检查，**Then** 报数组元素类型不一致。
+- **Given** `const v = 1 + 2 * 3;`，**When** 运行，**Then** `v == 7`。
+- **Given** `const p = new Point { x: 1.0, y: 2.0 };`，**When** 运行 `Io.Println(p.x)`，**Then** 输出 `1`。
+- **Given** `const a = [1, 2, 3];`，**When** 运行 `a[1]`，**Then** 得到 `2`。
+- **Given** `const a = [1, 2.5, 3];`，**When** 运行 `a[0] + a[1]`，**Then** 得到 `3.5`。
+- **Given** `const a = [1, true];`，**When** 检查，**Then** 报数组元素类型不一致。
 
 ### Requirement: R12-import — 模块导入 [implemented]
 
@@ -329,22 +329,13 @@ MUST 支持 `import "相对路径.wang" as 别名;` 与 `import 包名;` 两种�
 - **Given** 名为 `func` 的自由函数，**When** 写 `wang func(args);`，**Then** 直接启动该函数调用，不将它当作标记。
 - **Given** `go work();`，**When** 解析，**Then** 报错，`go` 仍可单独作为普通标识符。
 
-### Requirement: R16-val-alias — `val` 作为 `let` 的关键字别名 [implemented]
+### Requirement: R16-const-binding — immutable binding [implemented]
 
-`val` MUST 被词法分析为 `TokenKind::Let`，与 `let` 产生完全相同的 AST（`Stmt::Let { mutable: false }`）与检查结果；MUST NOT 引入第二套绑定语义。
+`const` MUST declare an immutable binding, with a runtime initializer allowed. `var` declares a mutable binding. The obsolete declaration spellings `let` and `val` MUST be rejected. `public static const Name: string = "Wang";` and `public static var count: int32 = 1;` declare module globals with public visibility. `hot` still requires `var`. Annotation names, including each dotted segment, MUST begin with an uppercase letter.
 
-#### Scenario: R16-val-alias 场景
-- **Given** `fn main() { val hp = 100; Io.Println(\"{hp}\"); }`，**When** 运行，**Then** 输出 `100`。
-- **Given** `val x = 1; x = 2;`，**When** `wang check`，**Then** 报错信息含 `immutable`。
-- 测试：`crates/wang-core/tests/language.rs::val_is_an_immutable_binding_like_let`、`val_rejects_reassignment`。
-
-**R16-val-alias 约束与验证依据**
-
-- 依据：`crates/wang-core/src/lexer.rs` 关键字映射 `"val" => TokenKind::Let`；`crates/wang-core/src/parser.rs` 的 `parse_let(false)` 路径。
-- 约束 1：`val` 与 `let` 一样不可重新赋值，重赋值 MUST 报 `cannot assign to immutable variable ...; use var`。
-- 约束 2：可变性只存在于绑定（`var`）与参数修饰（`var`，`[planned]`）；Wang MUST NOT 引入 `&` / `&mut` 引用语法。
-- 约束 3：`wang format` 只归一缩进与空行，不重写关键字；`val` / `let` 按作者写法保留，格式化不得改变语义。
-- 约束 4：顶层 `val` 视为不可变全局（同 `let`）；`hot` 仍只能搭配 `var`。
+- A local and global `const` cannot be reassigned; `var` remains assignable.
+- `@Test` is accepted and `@test` is rejected; `@Editor.button` is rejected.
+- Tests: `crates/wang-core/tests/canonical_declarations.rs` and `lex_contracts.rs`.
 
 ### Requirement: R17-native-globals — 全局槽
 Native SHALL 在入口前按 VM 顺序初始化全局槽，同一程序中全局容器只有一份，每个测试重新初始化全局状态。
@@ -471,7 +462,7 @@ zero or a wrapped value. The exact signed minimum MUST be accepted.
 
 ### Requirement: Keep packed local mutation narrow
 
-Only direct simple assignment of a same-nominal whole record to an indexed `var` packed local SHALL be accepted. The checker SHALL NOT accept writes through `let`, compound row assignment, field-of-row writes, passing or erasing the whole place, counted capacities beyond eight, or annotation/async/scoped failure promises not supported by the checked packed layout.
+Only direct simple assignment of a same-nominal whole record to an indexed `var` packed local SHALL be accepted. The checker SHALL NOT accept writes through `const`, compound row assignment, field-of-row writes, passing or erasing the whole place, counted capacities beyond eight, or annotation/async/scoped failure promises not supported by the checked packed layout.
 
 #### Scenario: Refuse aggregate escape or indirect mutation
 
@@ -695,7 +686,7 @@ The checker MUST use a proven adjacent global store for the first direct helper 
 A global whose own checked type is `any` MUST have an explicit initializer. It MUST NOT be treated as ready until its initializer finishes. The ordinary cold readiness and reachability rules apply; the contents of a dynamic value do not create a new static call edge.
 
 #### Scenario: No implicit dynamic value
-- **WHEN** a top-level `let`, `val`, `var` or `hot var` of type `any` omits its initial value
+- **WHEN** a top-level `const`, `var` or `hot var` of type `any` omits its initial value
 - **THEN** the checker reports `E_GLOBAL_INIT_REQUIRED` at the declaration, even if it is unused or written later
 
 #### Scenario: Reading the same slot or a later dynamic slot

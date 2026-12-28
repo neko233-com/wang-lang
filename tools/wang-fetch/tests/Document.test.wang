@@ -4,9 +4,9 @@ import "../src/Requests.wang" as request;
 
 @Test
 fn IndexAndQueueUseTheByteBudgetBeforeDecoding(){
-    let dir=fs.temp_dir("fetch-document");
-    let path=dir+"/资源清单.json";
-    let text=r#"{"name":"岩石 🪨"}"#;
+    const dir=fs.temp_dir("fetch-document");
+    const path=dir+"/资源清单.json";
+    const text=r#"{"name":"岩石 🪨"}"#;
     fs.write_byte_buf(path,text.AsBytes());
     AssertEq(request.ReadDocument(path),text);
     fs.write_byte_buf(path,Crypto.HexDecodeBytes("22ff22"));
@@ -15,7 +15,7 @@ fn IndexAndQueueUseTheByteBudgetBeforeDecoding(){
     AssertEq(request.ReadDocument(dir+"/missing"),"");
     var spaces=" ";
     for i in 0..18{spaces+=spaces;}
-    let exact=spaces.AsBytes();
+    const exact=spaces.AsBytes();
     exact[0]=91;exact[262143]=93;
     fs.write_byte_buf(path,exact);
     AssertEq(request.ReadDocument(path).AsBytes().Len(),262144);

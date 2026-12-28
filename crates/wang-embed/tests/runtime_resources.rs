@@ -52,7 +52,7 @@ fn embed_resource_guard_typed_entries_precede_user_code_and_replacement() {
         fn health() -> int {{ return 47; }}
         fn mailbox() -> Channel<int> {{
             Io.Println("entered");
-            let q: Channel<int> = Channel.Create(1);
+            const q: Channel<int> = Channel.Create(1);
             q.Close();
             return q;
         }}
@@ -85,13 +85,13 @@ fn embed_resource_guard_opaque_class_and_list_keep_other_items_accessible() {
     let mut engine = load(r#"
         class Mail { label: int; child: any; }
         fn hidden() -> any {
-            let q: Channel<int> = Channel.Create(1);
+            const q: Channel<int> = Channel.Create(1);
             q.Close();
             return q;
         }
         fn mail() -> Mail { return new Mail { label: 13, child: hidden() }; }
         fn batch() -> List<any> {
-            let entries: List<any> = List.New();
+            const entries: List<any> = List.New();
             entries.Push(hidden());
             entries.Push(29);
             return entries;
@@ -149,7 +149,7 @@ fn embed_resource_guard_checks_callback_inputs_and_return_before_dispatch() {
         extern fn consume(item: any);
         extern fn issue() -> CancellationToken;
         fn notify() { consume(Cancel.Token()); }
-        fn request() { let token = issue(); }
+        fn request() { const token = issue(); }
     "#);
     let mut out = sentinel();
     for name in ["consume", "issue"] {

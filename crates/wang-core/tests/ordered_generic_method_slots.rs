@@ -17,12 +17,12 @@ fn checked_ordinary_method_instances_bind_owner_and_declared_tuple_order() {
 import "left.wang" as left;
 import "right.wang" as right;
 fn main() {
-    let a = new left.Choice { preferred: true };
-    let b = new right.Choice { preferred: false };
-    let first: int32 = a.Pick("a", 7);
-    let repeated: int32 = a.Pick("different", 9);
-    let reversed: string = a.Pick(7, "b");
-    let other_owner: int32 = b.Pick("a", 7);
+    const a = new left.Choice { preferred: true };
+    const b = new right.Choice { preferred: false };
+    const first: int32 = a.Pick("a", 7);
+    const repeated: int32 = a.Pick("different", 9);
+    const reversed: string = a.Pick(7, "b");
+    const other_owner: int32 = b.Pick("a", 7);
 }
 "#;
     let checked = build_sources("main.wang", &[

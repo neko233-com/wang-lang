@@ -111,7 +111,7 @@ import binary;
 import "same.wang" as own;
 fn never_called(c:vendor.Cell) { c.value = 30; }
 fn main() {
-    let cell = new vendor.Cell {value:0};
+    const cell = new vendor.Cell {value:0};
     vendor.Change(cell);
     cell.Set(42);
 }
@@ -124,7 +124,7 @@ fn main() {
         r#"
 import vendor;
 import "same.wang" as own;
-fn main() { let local = new own.Local {value:1}; own.LocalWrite(local); }
+fn main() { const local = new own.Local {value:1}; own.LocalWrite(local); }
 "#,
     );
     assert!(s.check(false).0);

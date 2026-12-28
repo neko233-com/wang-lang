@@ -59,7 +59,7 @@ fn zero_iterations_keep_the_entry_value_and_breaks_keep_the_loop_assignment() {
         HEALTHY,
         "while (once) {\n        reader = new Alternate { offset: 40 };\n        break;\n    }",
         "var remaining = once; while (remaining) { remaining = false;
-         if (prefer) { continue; } let extra = 1;
+         if (prefer) { continue; } const extra = 1;
          if (once) { reader = new Late { offset: 40 }; continue; } }",
     );
     rejects(&continued);
@@ -76,13 +76,13 @@ fn an_early_return_or_shadow_does_not_supply_the_outer_receiver() {
     let shadow = replace_once(
         HEALTHY,
         "reader = new Alternate { offset: 20 };",
-        "let reader: Reader = new Late { offset: 20 };",
+        "const reader: Reader = new Late { offset: 20 };",
     );
     check(&shadow).unwrap();
     let real_read = replace_once(
         &shadow,
-        "let reader: Reader = new Late { offset: 20 };",
-        "let reader: Reader = new Late { offset: 20 }; return reader.read();",
+        "const reader: Reader = new Late { offset: 20 };",
+        "const reader: Reader = new Late { offset: 20 }; return reader.read();",
     );
     rejects(&real_read);
 }

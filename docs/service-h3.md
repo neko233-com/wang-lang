@@ -6,12 +6,12 @@
 
 ```wang
 fn main() {
-    let config = Json.Parse(r#"{"address":"127.0.0.1:6882","cert":"tls/chain.pem","key":"tls/server.pem","maxConnections":128,"maxStreams":64,"timeoutMs":30000}"#);
-    let port = Sys.Http3Listen(config).AsI64();
+    const config = Json.Parse(r#"{"address":"127.0.0.1:6882","cert":"tls/chain.pem","key":"tls/server.pem","maxConnections":128,"maxStreams":64,"timeoutMs":30000}"#);
+    const port = Sys.Http3Listen(config).AsI64();
     Assert(port > 0);
-    let request = Sys.Http3Accept(Json.FromI64(10000));
+    const request = Sys.Http3Accept(Json.FromI64(10000));
     if (Json.Type(request) != "null") {
-        let result = Json.Parse(r#"{"status":200,"headers":{"Content-Type":"text/plain"},"text":"hello","compress":true}"#);
+        const result = Json.Parse(r#"{"status":200,"headers":{"Content-Type":"text/plain"},"text":"hello","compress":true}"#);
         Json.Set(result, "rid", Json.Get(request, "rid"));
         Assert(Json.AsBool(Sys.HttpReply(result)));
     }

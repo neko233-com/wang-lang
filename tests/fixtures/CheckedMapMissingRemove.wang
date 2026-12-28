@@ -1,4 +1,4 @@
-let ledger: Map<uint64, bool> = Map.New();
+const ledger: Map<uint64, bool> = Map.New();
 
 fn missing_key() -> uint64 {
     Io.Println("before missing remove");

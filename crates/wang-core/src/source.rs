@@ -303,7 +303,7 @@ mod tests {
 
     #[test]
     fn diagnostic_render_and_json_accept_mid_char_spans() {
-        let file = SourceFile::new("中文.wang", "let 名字 = 1\nlet 的二 = 2\n");
+        let file = SourceFile::new("中文.wang", "const 名字 = 1\nlet 的二 = 2\n");
         let bytes = file.text.as_bytes();
         let char_start = 5; // inside '名' (bytes 4..7)
         assert!(!file.text.is_char_boundary(char_start));

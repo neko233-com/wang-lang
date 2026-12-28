@@ -16,10 +16,10 @@ fn rejects_bad_operands_and_arity_with_source_spans() {
 #[test]
 fn preserves_the_full_unsigned_word_and_canonicalizes_nan_without_floating_comparison() {
     let source = r#"
-let negative_zero = Math.Float64ToBits(-0.0);
-let least = Math.Float64FromBits(1);
-let negative_nan = Math.Float64FromBits((-1407374883553278) as uint64);
-let nan_word = Math.Float64ToBits(negative_nan);
+const negative_zero = Math.Float64ToBits(-0.0);
+const least = Math.Float64FromBits(1);
+const negative_nan = Math.Float64FromBits((-1407374883553278) as uint64);
+const nan_word = Math.Float64ToBits(negative_nan);
 fn main() {}
 "#;
     let checked = build_sources("main.wang", &[("main.wang".into(), source.into())]).unwrap();

@@ -65,8 +65,8 @@ fn native_zero_divisor_reports_code_file_line_and_exits_one() {
     scratch.program(
         r#"
 fn probe() -> int32 {
-    let a: int32 = 1;
-    let b: int32 = 0;
+    const a: int32 = 1;
+    const b: int32 = 0;
     return a / b;
 }
 
@@ -101,9 +101,9 @@ fn native_nan_ordering_reports_code_file_line_and_exits_one() {
     scratch.program(
         r#"
 fn main() {
-    let a = Math.Float32FromBits(0x7fc00000);
-    let b = Math.Float32FromBits(0x7fc00000);
-    let ordered = a < b;
+    const a = Math.Float32FromBits(0x7fc00000);
+    const b = Math.Float32FromBits(0x7fc00000);
+    const ordered = a < b;
 }
 "#,
     );
@@ -135,7 +135,7 @@ fn native_plain_success_exits_zero_without_diagnostic() {
 fn add(a: int32, b: int32) -> int32 { return a + b; }
 
 fn main() {
-    let total = add(2, 3);
+    const total = add(2, 3);
 }
 "#,
     );
@@ -162,8 +162,8 @@ fn native_bytes_view_index_out_of_bounds_reports_code_file_line() {
     scratch.program(
         r#"
 fn probe() -> int32 {
-    let owner = b"abc";
-    let view = owner.View();
+    const owner = b"abc";
+    const view = owner.View();
     return view.Get(9);
 }
 
@@ -198,7 +198,7 @@ fn native_substr_out_of_bounds_reports_code_file_line() {
     scratch.program(
         r#"
 fn probe() -> string {
-    let s = "hello";
+    const s = "hello";
     return s.Substr(9, 2);
 }
 

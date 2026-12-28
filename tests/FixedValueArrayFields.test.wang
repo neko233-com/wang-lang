@@ -36,8 +36,8 @@ fn projected_once(value: Packet) -> Packet {
 @Test
 fn fixed_fields_stay_contiguous_and_copy_by_value() {
     trace = 0;
-    let original = make_row();
-    let packet = new Packet { row: original, head: -9 };
+    const original = make_row();
+    const packet = new Packet { row: original, head: -9 };
     var changed = packet.row;
     changed = new Row { xy: [9.5, 2.0], layer: 8 };
     AssertEq(trace, 123);
@@ -49,7 +49,7 @@ fn fixed_fields_stay_contiguous_and_copy_by_value() {
     AssertEq(original.xy[0], 16777216.0);
     AssertEq(changed.xy[0], 9.5);
     AssertEq(changed.xy[1], 2.0);
-    let signs = new Signs { words: [-2147483648, 2147483647] };
+    const signs = new Signs { words: [-2147483648, 2147483647] };
     AssertEq(signs.words[0], -2147483648);
     AssertEq(signs.words[1], 2147483647);
 }

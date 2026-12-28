@@ -126,7 +126,7 @@ fn refusal_preserves_result_and_stops_the_consumer_not_the_callback() {
         var consumed: int64 = 0;
         fn consume() -> int8 {
             entered += 1;
-            let value = sample();
+            const value = sample();
             consumed += 1;
             return value;
         }

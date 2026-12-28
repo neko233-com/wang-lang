@@ -115,8 +115,8 @@ wasm32 下 `wang func` MUST 入队延迟任务，不创建线程、不阻塞页�
 运行时 MUST 提供语言内置的 `Channel<T>`、`Task` 与 `CancellationToken`：Kotlin 风格工厂 + 方法，不暴露裸线程或裸队列。通道 MUST 支持有界容量、阻塞/非阻塞收发、关闭与 `select` 就绪查询；任务 MUST 支持取消与 join；取消 MUST 是协作式的，并在语句、循环与阻塞通道操作处检查。
 
 #### Scenario: R6-channel-task-cancel 场景
-- **Given** `fn worker(ch: Channel<int>) { ch.send(41); }` 与 `let t = Task.Launch(worker, ch);`，**When** 主流程 `ch.receive()`，**Then** 得到 `41`，`t.join()` 为 `true`。
-- **Given** `let token = Cancel.Token(); let t = Task.LaunchWith(token, spin, token); token.cancel();`，**When** `t.join()`，**Then** 返回 `false`，`t.isCancelled()` 为 `true`。
+- **Given** `fn worker(ch: Channel<int>) { ch.send(41); }` 与 `const t = Task.Launch(worker, ch);`，**When** 主流程 `ch.receive()`，**Then** 得到 `41`，`t.join()` 为 `true`。
+- **Given** `const token = Cancel.Token(); const t = Task.LaunchWith(token, spin, token); token.cancel();`，**When** `t.join()`，**Then** 返回 `false`，`t.isCancelled()` 为 `true`。
 - **Given** wasm32 下同一程序，**When** `receive()` 无数据且协作队列已排空，**Then** 报 “would block”，主流程不会冻结。
 
 **R6-channel-task-cancel 约束与验证依据**

@@ -30,11 +30,11 @@ fn Leader(frame: int32, last: int32, players: ReadOnlyList<Player>) -> Result<in
         }
     }
 
-    let active = players.Where(p => p.connected);
+    const active = players.Where(p => p.connected);
     if (active.Len() == 0) {
         return Result.Error("no active players");
     }
-    let scores = active.Map(p => p.Points());
+    const scores = active.Map(p => p.Points());
     var best = 0;
     for i, score in scores {
         if (score > scores[best] || (score == scores[best] && active[i].id < active[best].id)) {
@@ -52,16 +52,16 @@ fn Report(frame: int32, last: int32, players: ReadOnlyList<Player>) -> string {
 }
 
 fn main() {
-    let a = new Player { id: 9, kills: 4, assists: 0, connected: true };
-    let b = new Player { id: 7, kills: 3, assists: 2, connected: true };
-    let offline = new Player { id: 4, kills: 12, assists: 1, connected: false };
-    let invalid = new Player { id: 3, kills: -1, assists: 0, connected: false };
-    let roster: List<Player> = [a, offline, b];
-    let reordered: List<Player> = [b, offline, a];
-    let duplicate: List<Player> = [a, a];
-    let malformed: List<Player> = [a, invalid];
-    let empty: List<Player> = [];
-    let accepted = Report(42, 41, roster);
+    const a = new Player { id: 9, kills: 4, assists: 0, connected: true };
+    const b = new Player { id: 7, kills: 3, assists: 2, connected: true };
+    const offline = new Player { id: 4, kills: 12, assists: 1, connected: false };
+    const invalid = new Player { id: 3, kills: -1, assists: 0, connected: false };
+    const roster: List<Player> = [a, offline, b];
+    const reordered: List<Player> = [b, offline, a];
+    const duplicate: List<Player> = [a, a];
+    const malformed: List<Player> = [a, invalid];
+    const empty: List<Player> = [];
+    const accepted = Report(42, 41, roster);
     AssertEq(accepted, Report(42, 41, reordered));
     AssertEq(roster[0].id, 9);
     Io.Println(accepted);
@@ -70,7 +70,7 @@ fn main() {
     Io.Println(Report(44, 42, malformed));
     Io.Println(Report(45, 42, empty));
 
-    let full: List<Player> = [];
+    const full: List<Player> = [];
     for id in 1..17 {
         full.Add(new Player { id: id, kills: id, assists: 0, connected: true });
     }

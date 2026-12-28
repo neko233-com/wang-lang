@@ -22,13 +22,13 @@ fn number() -> int32 { return 21; }
 fn warm() -> bool {
     // WARM_BODY
 }
-let gate = warm();
+const gate = warm();
 fn inspect() -> int32 {
     current = new NeedsLater { n: number() };
     return current.get(gate);
 }
-let result = inspect();
-let later = new Data { n: 30 };
+const result = inspect();
+const later = new Data { n: 30 };
 fn main() {}
 "#;
 
@@ -50,9 +50,9 @@ fn toggle(start: i64, end: i64) -> String {
 fn toggle_at_width(start: i64, end: i64, index_ty: &str) -> String {
     proving(&format!(
         "var enabled = false;
-         let cursor = true;
+         const cursor = true;
          for cursor in {start}..{end} {{
-             let index: {index_ty} = cursor;
+             const index: {index_ty} = cursor;
              if (enabled) {{ enabled = false; }} else {{ enabled = true; }}
          }}
          if (cursor) {{ return enabled; }}
@@ -135,14 +135,14 @@ fn assert_read_and_earlier_rank(source: String) {
     let [error] = errors.as_slice() else { panic!("expected one diagnostic: {errors:?}") };
     assert_eq!(error.code.as_deref(), Some("E_GLOBAL_INIT_ORDER"));
     let span = error.span.unwrap();
-    assert_eq!(span.start as usize, source.find("let result = ").unwrap() + "let result = ".len());
+    assert_eq!(span.start as usize, source.find("const result = ").unwrap() + "const result = ".len());
     assert_eq!(&source[span.start as usize..span.end as usize], "inspect()");
     assert!(error.notes[0].starts_with("read in `NeedsLater.get` at "));
     assert!(error.notes[1].starts_with("`later` has no valid default;"));
 
     let earlier = source.replace(
-        "let result = inspect();\nlet later = new Data { n: 30 };",
-        "let later = new Data { n: 30 };\nlet result = inspect();",
+        "const result = inspect();\nlet later = new Data { n: 30 };",
+        "const later = new Data { n: 30 };\nlet result = inspect();",
     );
     checked(&earlier);
 }
@@ -155,14 +155,14 @@ fn an_unproved_range_does_not_publish_earlier_stores() {
         format!("for i in {START}..{} {{ }} return false;", START + 9),
         "for i in 0..9 { break; } return false;".into(),
         "for i in 0..2 { if (false) { continue; } while (false) { } } return false;".into(),
-        format!("let stop: int64 = {outer_end}; for i in {START}..stop {{ }} return false;"),
+        format!("const stop: int64 = {outer_end}; for i in {START}..stop {{ }} return false;"),
         format!("for i in {START}..{outer_end} {{ for j in {START}..{inner_end} {{ }} }} return false;"),
     ];
     for tail in cases {
         let source = proving(&format!("current = new NeedsLater {{ n: 99 }}; {tail}"));
         let source = source.replacen(
-            "let result = inspect();\nlet later = new Data { n: 30 };",
-            "let later = new Data { n: 30 };\nlet result = inspect();",
+            "const result = inspect();\nlet later = new Data { n: 30 };",
+            "const later = new Data { n: 30 };\nlet result = inspect();",
             1,
         );
         let project = checked(&source);
@@ -202,9 +202,9 @@ fn inferred_i32_ranges_cover_empty_small_and_maximum_bounds() {
 fn nested_break_and_continue_use_their_matching_range_and_restore_scope() {
     let body = "
         var enabled = false;
-        let cursor = true;
+        const cursor = true;
         for cursor in 0..2 {
-            let index: int32 = cursor;
+            const index: int32 = cursor;
             if (enabled) {
                 { enabled = false; continue; }
             }
