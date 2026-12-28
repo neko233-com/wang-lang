@@ -129,6 +129,9 @@ for (const page of highlightPages) {
 assert.ok(app.includes(`FALLBACK_VERSION = "v${current}"`));
 const engine = readFileSync(join(root, "engine/index.html"), "utf8");
 assert.ok(engine.includes("BlackEngine 0.4.13"));
+const docs = readFileSync(join(root, "docs/index.html"), "utf8");
+assert.ok(docs.includes("版本 2。桌面、Web 和移动平台 SDK"));
+assert.ok(docs.includes("platform-capabilities.md"));
 assert.ok(engine.includes("https://github.com/neko233-com/BlackEngine"));
 const installer = readFileSync(join(root, "install.sh"), "utf8");
 assert.ok(installer.includes("aarch64-apple-darwin"));

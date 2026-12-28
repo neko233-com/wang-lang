@@ -498,38 +498,19 @@ wang analysis examples/Hello.wang --serve --addr 127.0.0.1:19998 --idle-timeout 
       </section>
 
       <section id="status" class="docs-section">
-        <h2>状态与边界</h2>
+        <h2>1.0.9 发布范围</h2>
+        <p>这张表对应 Wang 1.0.9 正式发行版。可选目标和未完成能力在代码、文档与构建检查中分别标注。</p>
         <div class="table-wrap"><table>
-          <thead><tr><th>能力</th><th>状态</th><th>说明</th></tr></thead>
+          <thead><tr><th>能力</th><th>当前发布范围</th></tr></thead>
           <tbody>
-            <tr><td>解释器 / CLI</td><td><span class="tag done">implemented</span></td><td>run / check / test / task / build-bin / build-lib</td></tr>
-            <tr><td>Cranelift AOT</td><td><span class="tag part">partial</span></td><td>原生机器码；<code>int32x4</code> 支持显式向量运算与字节读写，语言覆盖以原生测试为准。</td></tr>
-            <tr><td>WebAssembly</td><td><span class="tag part">experimental</span></td><td>可选实验目标，本轮不维护；hello / tour / async / coroutine 曾在 Node 实测；单线程 FIFO 协程；浏览器需 HTTP</td></tr>
-            <tr><td>运行中热重载</td><td><span class="tag done">implemented</span></td><td>安全点整工程换入；.wanglib 整包卸载/装载；v1→v2 字段级 + v1→v3 大版本迁移矩阵；并发安全；297 次热更 0 失败、PID 不变；依赖被禁模块的包装载时被拒绝</td></tr>
-            <tr><td>.wanglib</td><td><span class="tag done">implemented</span></td><td>打包 / 装载 / 热替换；旧模块卸载、新模块接管；ABI=1</td></tr>
-            <tr><td>注解与反射</td><td><span class="tag done">implemented</span></td><td>class / field / method / global</td></tr>
-            <tr><td>interface 契约</td><td><span class="tag done">implemented</span></td><td>implements、签名校验、运行时类分派；解释器 + AOT</td></tr>
-            <tr><td>test / mock</td><td><span class="tag part">partial</span></td><td>@test 并行 + @skip + assert/assert_eq/assert_ne；mock 走接口假类；自动 mock 生成器 planned。<code>--native</code> 单独报告未支持的用例文件。</td></tr>
-            <tr><td>wang format</td><td><span class="tag done">implemented</span></td><td>4 空格缩进 / --check / 解析前置校验 / 多行字面量逐字节保留</td></tr>
-            <tr><td>官方日志</td><td><span class="tag done">implemented</span></td><td>级别 / JSON Lines / 滚动；native + AOT 文件，wasm console</td></tr>
-            <tr><td>wang pprof</td><td><span class="tag done">implemented</span></td><td>解释器 inclusive 调用表；文本 / wang-pprof/1 JSON</td></tr>
-            <tr><td>wang analysis</td><td><span class="tag done">implemented</span></td><td>堆槽位 / 函数栈 / profile / 错误诊断；--json 与 TCP NDJSON</td></tr>
-            <tr><td>AOT 宿主插件</td><td><span class="tag part">partial</span></td><td>内嵌 wang_host 的单文件 AOT 装载 + 监听 .wanglib，整模块替换；v1→v2 / v1→v3 迁移矩阵已落地；按模块增量替换、签名/活跃帧保护待补</td></tr>
-            <tr><td>内置 fs / os</td><td><span class="tag done">implemented</span></td><td>沙箱根 + 读/写/删/遍历 capability token；越界 <code>SandboxViolation</code>；临时文件+重命名原子写；symlink 默认不跟随；跨进程文件锁、locale 系统 API 为 partial，宿主 VFS 为 planned</td></tr>
-            <tr><td>嵌入 C ABI</td><td><span class="tag done">implemented</span></td><td><code>abi_version=2</code>；多实例、宿主函数和受保护更新接口。支持按发布资产核对 Windows、Web、Android、iOS ABI。每项平台能力见平台矩阵。</td></tr>
-            <tr><td>工作区工程</td><td><span class="tag done">implemented</span></td><td><code>wang.project.toml</code>：<code>[workspace] members</code>、<code>[modules] allow/deny/profiles</code>、<code>[build] before/after/on_fail</code>；<code>wang new --template plugin</code>；<code>wang.lock</code> 固定 commit，<code>wang get --update</code> 刷新</td></tr>
-            <tr><td>自研链接器</td><td><span class="tag plan">in progress</span></td><td>各平台工具链要求和目标支持情况见 <code>docs/aot-cranelift.md</code>。</td></tr>
-            <tr><td>server / app / lib 打包</td><td><span class="tag done">implemented</span></td><td>模式编译选项与 wang.pack.json；app 窗口宿主 planned</td></tr>
-            <tr><td>wangui 原生 UI</td><td><span class="tag part">partial</span></td><td>独立仓库与 demo 已通；Wang 宿主绑定未实现</td></tr>
-            <tr><td>wang docker</td><td><span class="tag part">partial</span></td><td>init / build / run 已接线；Docker 运行未实测</td></tr>
-            <tr><td>Android / iOS 热更</td><td><span class="tag part">partial</span></td><td>target-tagged .wanglib + mobile/ 桥接源码；App 打包/签名需接入</td></tr>
-            <tr><td>用户自定义泛型</td><td><span class="tag ok">implemented</span></td><td>泛型类与泛型函数按类型擦除在解释器/AOT 可用；约束/单态化 planned</td></tr>
-            <tr><td>async 状态机</td><td><span class="tag plan">planned</span></td><td>语法与同步语义已落地</td></tr>
-            <tr><td>内存回收</td><td><span class="tag part">partial</span></td><td>引用计数即时回收无环值；无收集器，环引用为设计内泄漏；所有权/arena planned</td></tr>
-            <tr><td>按 module 增量热替换</td><td><span class="tag plan">planned</span></td><td>当前整包 .wanglib 卸载/装载</td></tr>
-            <tr><td>AOT 网络 / WebSocket</td><td><span class="tag done">implemented</span></td><td>TCP/UDP 与 WebSocket <code>ws://</code> 已实测；AOT TLS <code>wss://</code>/<code>https://</code> 显式拒绝</td></tr>
+            <tr><td>桌面编译器</td><td>Windows x64 与 ARM64、Linux x64 与 ARM64、macOS Apple Silicon arm64。Intel Mac 永久不支持。</td></tr>
+            <tr><td>原生编译</td><td>Cranelift 是原生后端。Linux 发行包为静态自包含版本。</td></tr>
+            <tr><td>WebAssembly</td><td>可选实验目标，使用单线程协作式任务队列。浏览器 Playground 需要 HTTP。</td></tr>
+            <tr><td>嵌入 ABI</td><td>版本 2。桌面、Web 和移动平台 SDK 随发行版本独立校验。</td></tr>
+            <tr><td>功能状态</td><td><code>[partial]</code>、<code>[planned]</code> 和 <code>[blocked]</code> 明确标出适用范围，不代表生产完成。</td></tr>
           </tbody>
         </table></div>
+        <p>完整的目标支持、宿主能力与限制见 <a href="https://github.com/neko233-com/wang-mig/blob/v1.0.9/docs/platform-capabilities.md">平台能力矩阵 ↗</a>。全部用户可见改动见 <a href="https://github.com/neko233-com/wang-mig/blob/v1.0.9/CHANGELOG.md">Wang 1.0.9 更新记录 ↗</a>。</p>
       </section>
 
       <div class="docs-next">

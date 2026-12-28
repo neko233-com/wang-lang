@@ -193,7 +193,7 @@ fn main() {
         <pre class="term"><code>$ wang run linq.wang
 [2, 4]
 WANG!</code></pre>
-        <p>当前谓词只能是命名函数；匿名 lambda <code>x =&gt; ...</code> 尚未支持。</p>
+        <p>谓词可以使用具名函数引用，也支持单参数、无捕获匿名谓词 <code>x =&gt; expr</code>。可捕获闭包和任意一等函数值仍按语言参考中的范围处理。</p>
       </section>
 
       <section id="class" class="docs-section">

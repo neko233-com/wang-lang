@@ -44,7 +44,7 @@ try {
         $pageText = [regex]::Replace($pageText, '(System language for games · )v\d+\.\d+\.\d+', { param($m) $m.Groups[1].Value + $latest })
         $pageText = [regex]::Replace($pageText, '(This document describes Wang )\d+\.\d+\.\d+ (release\.)', { param($m) $m.Groups[1].Value + $version + " " + $m.Groups[2].Value })
         $pageText = [regex]::Replace($pageText, '(本页对应 Wang )\d+\.\d+\.\d+( 正式版。)', { param($m) $m.Groups[1].Value + $version + $m.Groups[2].Value })
-        $pageText = [regex]::Replace($pageText, '(blob/v)\d+\.\d+\.\d+(/CHANGELOG\.md)', { param($m) $m.Groups[1].Value + $version + $m.Groups[2].Value })
+        $pageText = [regex]::Replace($pageText, '(blob/v)\d+\.\d+\.\d+(/(?:CHANGELOG\.md|docs/platform-capabilities\.md))', { param($m) $m.Groups[1].Value + $version + $m.Groups[2].Value })
         $pageText = [regex]::Replace($pageText, '(查看 )\d+\.\d+\.\d+( 更新)', { param($m) $m.Groups[1].Value + $version + $m.Groups[2].Value })
         $pageText = [regex]::Replace($pageText, '(install\.cmd -Use )v\d+\.\d+\.\d+', { param($m) $m.Groups[1].Value + $latest })
         $pageText = [regex]::Replace($pageText, '(--version )v\d+\.\d+\.\d+', { param($m) $m.Groups[1].Value + $latest })
