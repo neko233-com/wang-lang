@@ -17,7 +17,7 @@ integration anchor rather than creating another generic game server.
 AI-native language tooling is a separate core priority; an optional AI
 provider SDK must not block the Web/game server path.
 
-## 1. Verified work and publication status (waves 1–3)
+## 1. Verified work and publication status (waves 1–4)
 
 The historical wave 1 public repositories below had the specified main commits. Verification
 counts are the repository's recorded local Wang 1.0.9 macOS arm64 receipts
@@ -156,6 +156,86 @@ gateway project remains outside this publication. The proxy is a real
 workload for exercising runtime improvements, not justification to copy all
 Go internals without measurement.
 
+### Wave 4 · Structured cancellation and focused gateway feature gates
+
+Wang runtime main advanced through these three exact public commits. The
+latest compiler SHA-256 is
+dd31316fba78d8c990db11098b589ba6147e3691e6b8e23ffc1c981db18e0a22
+at c8ab41365dc622de86dd8581aeb306325f79c7df. Targeted Mac and static Kiri
+Linux x64 results do not constitute a general scheduler, TLS or all-platform
+acceptance. Windows is cross-link evidence only, never a Windows run.
+
+| Runtime exact public commit | Scoped receipts | Remaining boundary |
+|---|---|---|
+| [a21cc04641009e881f164575363ba2290de44c34](https://github.com/neko233-com/wang-mig/commit/a21cc04641009e881f164575363ba2290de44c34) | Recoverable asynchronous nonblocking TCP connect start/finish; owned pending handle, readiness completion. Mac 2 VM / 2 native and actual static Kiri x64. | DNS, TLS, cancellation across generic blocked/parked tasks. |
+| [571cfdb1cae73e757cec8c8e3631542111f64a0e](https://github.com/neko233-com/wang-mig/commit/571cfdb1cae73e757cec8c8e3631542111f64a0e) | Task.LaunchScopedWith structured scope/shared cancellation token; Mac 3 VM / 3 native and actual WBC execution of same focused functions, old scoped VM 5/5, static Kiri. | No M:N or parked readiness suspension claim. |
+| [c8ab41365dc622de86dd8581aeb306325f79c7df](https://github.com/neko233-com/wang-mig/commit/c8ab41365dc622de86dd8581aeb306325f79c7df) | Bounded monotonic deadline token 0..60,000 ms; 3 Mac VM / 3 native including invalid input, actual WBC test/custody and static Kiri; combined assertions for 3 s sleep with 300 ms deadline finished in 664 ms. No per-token thread. Win PE cross-link after exact required FS object SHA-256 e12fd8ee9b5f41b27d05595e58b1a7cd6d533d4024c14f3711741ca12ea8ddc3; Win run unverified. | Actual parked task suspension on readiness/deadline, M:N scheduling, scalable native readiness, DNS/TLS/H2+. |
+
+The proxy remains a bounded fixed-slot one-origin HTTP/1.1 reference, not a
+general production reverse proxy. These are exact public source/receipt
+stages; later runtime work does not retroactively validate earlier emitted
+artifacts. All gateway gates below used tiny controlled loopback fixtures
+inside isolated emulated Kiri linux/amd64 using cached images, 2 vCPU / 384
+MiB. See independent [benchmark receipts](https://github.com/neko233-com/proxysss-wang/blob/d3b17c2859910ef95344f9e9d7c2766e049eefa4/bench/README.md)
+for artifact pins, fixture commands and cleanup. No release, deploy, paid
+service or broad production acceptance.
+
+| Verified public proxy main | Source and feature gate | Remaining boundary |
+|---|---|---|
+| [646427e281b0d24c97f7f96746037b105daaa7dc](https://github.com/neko233-com/proxysss-wang/commit/646427e281b0d24c97f7f96746037b105daaa7dc) | Source cf7ff1ab: downstream keep-alive, three sequential responses on same socket, four mixed FIFO pipelined GET/binary POST/HEAD/GET, exact 64-request cap (65th not forwarded), slow reused partial-header isolation 1.350 ms, 400 close and recovery. | This stage does not prove upstream pooling or keep-alive throughput. |
+| [8936dffaf7fc3058d439c4561af0745cee3b861f](https://github.com/neko233-com/proxysss-wang/commit/8936dffaf7fc3058d439c4561af0745cee3b861f) | Source 03b290a247039d00b195e791514cbb822eb7719f: async origin connect, real synthetic loopback RST/refusal 502, four simultaneous pending socket deadlines all 502 in 106.685 ms total, abandoned-client cleanup by deadline, idle FD 11→11. | Not instant cancellation on downstream disconnect, remote blackhole, async DNS or external real origin. |
+| [bdbd3e3a89281947ad021a95269d14d1e1dda618](https://github.com/neko233-com/proxysss-wang/commit/bdbd3e3a89281947ad021a95269d14d1e1dda618) | Source c72959ee53411c92622271f519dbc7dcaac65055: Content-Length streams above 256 KiB with reusable 64 KiB windows, declared 64 MiB limit; 300 KiB exact upload/download each transferred early 4 KiB before producer completion, unrelated peer .298/.343 ms, paused reader isolated, ordered pipeline tail. Late truncation closed without second status; small truncation 502; oversized declared header-only 400 without large allocation or forwarding. FD 11→11. | Not chunked relay, unlimited body, measured kernel high-watermark or streaming throughput. |
+| [aa521b57bcb0b2bb6af2c0dd9982328a76ec7f59](https://github.com/neko233-com/proxysss-wang/commit/aa521b57bcb0b2bb6af2c0dd9982328a76ec7f59) | Source 19935fbe: opt-in origin pool default off, 83 origin requests/11 accepts, bounded idle capacity and expiry/use caps, stale/close/malformed eviction, reset POST not replayed, idle FD 11→13→11; four-slot RSS 6,708→6,732 KiB. | Not origin pool throughput, remote/TLS origins, multi-origin routing or generic automatic retry. |
+| [d3b17c2859910ef95344f9e9d7c2766e049eefa4](https://github.com/neko233-com/proxysss-wang/commit/d3b17c2859910ef95344f9e9d7c2766e049eefa4) | Source 4ddc3548ba6ce299c0e3c0c678efb2c621e508fb: optional fixed-route integer rate/burst policy, disabled by default, aggregate scalar counters; helper strict ownership/9 VM and 9 native. Actual gate 5 attempts, 3 admitted, 1 limited, 1 explicit reject, 2 completed origin responses, 1 failure, request body bytes 5 / completed response body bytes 4; exactly 3 origin exchanges, HEAD 429 bodyless/no origin, no Retry-After header, reset POST once/no replay. FD 11→11, two-slot RSS 6,072→6,104 KiB, cgroup events zero. | Not a load test, distributed/per-client limiter or complete ingress policy. Completion status counters describe completed origin responses; gateway 502 is a failure, not completed 5xx. |
+
+The rate gate compiler was SHA-256
+9a29ea06c3687eaf88905c79f62195a5504a54e484c7c1507248a4c8641eb81f,
+at earlier core 571cfdb1 with deadline/runtime source diff SHA-256
+f59fd010355c5567e8a01262f8081a22445a64e0439f352b4b21bbeb6fcae0a2.
+Do not attribute it to the final c8ab413 binary.
+
+The following separate short regressions are identical 1 KiB fixed-close
+requests at explicit 32 event slots and concurrency 1/8/32; each stage had
+zero errors. They are not keep-alive, streaming or pool throughput:
+
+| Stage | Wang QPS (C1 / C8 / C32) | Go QPS (C1 / C8 / C32) |
+|---|---:|---:|
+| Downstream keep-alive feature stage | 7,217 / 15,310 / 16,474 | 5,933 / 13,359 / 13,567 |
+| Content-Length streaming feature stage | 6,710 / 15,373 / 16,613 | 6,292 / 12,192 / 12,627 |
+
+The streaming stage's C1 result was approximately 7% lower than the prior
+separate short keep-alive-stage close sample; C8/C32 similar. Both beat the
+minimal same-run Go reference on this narrow workload. Do not extrapolate to
+sustained mixed load, TLS, HTTP/2, HTTP/3, real hardware, nginx or general
+Go/Rust performance parity.
+
+**Strict bare chunked HTTP/1.1 relay:** exact verified public main
+[18e594409e93f0350b9da40e3d7f58655976ff30](https://github.com/neko233-com/proxysss-wang/commit/18e594409e93f0350b9da40e3d7f58655976ff30); source
+056c304fd375e8852f98e2586c4582a99a588b49, receipt
+02a030bb37ef30d54fba00dbebbf5513bd0a5618; core c8ab413 and final compiler
+dd31316fba78d8c990db11098b589ba6147e3691e6b8e23ffc1c981db18e0a22,
+static x64 ELF SHA-256
+46a172ba8fa7971f005cdb2cbcfdb4312f65f2ac744aa6d416c6292a73b54a57.
+Combined Mac strict VM/native each 18/18 and actual native event/serial smoke.
+Actual Kiri isolated relay: exactly 307,200 decoded binary bytes in each
+direction, early 4,096-byte prefixes before producer completion, independent
+peers .964/.240 ms, split raw TE chunk size/data/CRLF/terminal and exact
+keep-alive/FIFO pipeline tails. Five conflicting/malformed headers returned
+400 before origin; five malformed bodies returned 400 **after origin headers
+were forwarded** with incomplete decoded bodies 0/0/1/1/0 bytes (not a
+no-origin guarantee). Response framing conflict returned 502; late truncated
+200+4,096 bytes and late unsupported trailer 200+4 bytes closed without a
+second HTTP status; recovery succeeded. Fifteen origin accepts and headers,
+ten complete origin requests; FD 11→11, four-slot RSS 7,000→7,032 KiB,
+cgroup events zero.
+Serial TE rejected 400 and subsequent Content-Length recovered. This is
+limited bare chunked relay, not chunk extensions/trailers, HEAD TE support,
+HTTP/2, TLS or full throughput regression.
+
+OpenSpine is a distinct local project with its own plan. It is not a backend
+library catalog entry and is not published pending owner visibility approval.
+Original rigid 2D animation/mesh/IK work does not establish external Spine
+file-format, asset, runtime or editor equivalence.
 ## 2. Reuse first; avoid duplicate libraries
 
 The current owner repository-name audit returned roughly 95 Wang-named
@@ -193,10 +273,19 @@ product need and secure transport contract exist.
 - [x] proxysss-wang initial 32-slot readiness-driven local benchmark at
   exact 5ca0d17/core 8883c00; see wave 3 performance evidence and failure
   history. Public main-only, narrowly measured, no Go-wide parity claim.
-- [ ] Broader reverse-proxy runtime and performance acceptance: HTTP
-  keep-alive, streaming and backpressure, routing, auth/observability, TLS,
-  HTTP/2 and HTTP/3 where justified; measure with bounded concurrent and
-  sustained workloads including cancellation and slow-peer recovery.
+- [x] Focused downstream keep-alive/FIFO, async origin connect, Content-Length
+  streaming, optional pool and fixed-route admission/counters: exact wave 4
+  public stages/isolated Kiri receipts above. No production parity.
+- [x] Strict bare chunked event-mode request/response relay: exact source
+  056c304, Mac 18/18 VM/native and native smoke, actual isolated Kiri 300 KiB
+  directional/negative receipts above; unsupported chunk extensions/trailers
+  fail closed, serial TE rejects, no full throughput regression.
+- [ ] Broader reverse-proxy runtime and performance acceptance: expanded
+  explicitly bounded trailer/extension policy where justified, sustained
+  mixed keep-alive/streaming/pool workloads
+  with cancellation and slow-peer recovery, comprehensive ingress routing,
+  auth and observability, TLS, HTTP/2 and HTTP/3 when justified; real remote
+  origins, graceful drain/reload and reproducible resource boundaries.
 - [ ] Extend room/lockstep with bounded queues, tick ordering, replay/rejoin/
   snapshot, disconnect/restart, explicit room ownership and stale-owner
   rejection. Use a tiny deterministic multi-client run. No competing generic
@@ -232,13 +321,17 @@ product need and secure transport contract exist.
 - [x] Initial native TCP progress, recoverable IPv4 and caller-owned
   readiness/window foundations: exact 705abe71, 3ff4e547 and 8883c00,
   focused Mac VM/native and static Kiri x64 receipts. Win64 cross-link only.
-- [ ] Go-like general runtime scheduler: M:N task scheduling, bounded
-  concurrent queues, cancellation and monotonic deadlines across blocking
-  I/O and asynchronous TCP connect/DNS. Measure fairness, task allocation,
-  wake-up latency, lifecycle and long-lived resource recovery with small
-  reproducible workloads. Adopt native epoll/kqueue/IOCP only when actual
-  scalability workloads show the portable O(n) readiness path is limiting;
-  do not equate the fixed 32-slot proxy experiment with general scheduling.
+- [x] Initial asynchronous TCP lifecycle, scoped shared cancellation and
+  bounded monotonic deadline tokens: a21cc046, 571cfdb1, c8ab413.
+  Focused Mac/actual WBC and static Kiri receipts in wave 4; Win cross-link
+  only. This is not parked I/O readiness or a general task scheduler.
+- [ ] Go-like general runtime scheduler: actual parked task suspension on
+  socket readiness/timer, cancellation with stale completion rejection,
+  M:N scheduling/bounded concurrent queues, DNS and deadline integration.
+  Measure fairness, task allocation, wake-up latency, scheduler/descriptor
+  lifecycle and long-lived resource recovery with tiny workloads. Adopt
+  native epoll/kqueue/IOCP only when actual scalability workloads show
+  portable O(n) readiness is limiting; no general scheduler parity claim.
 - [ ] Unify VM/native/WBC error handling for bounded binary TCP/UDP, maximum
   wire length before allocation, full writes, fragmented reads, EOF and
   explicit idempotent close. Transport failures must return a documented
@@ -252,6 +345,14 @@ product need and secure transport contract exist.
   hostname verification, TLS minimum policy, CA injection and ALPN where
   needed). Verify valid/expired/untrusted/wrong-host cases using disposable
   local certificate fixtures. No insecure fallback or disabled verification.
+  Current source audit: VM/--service uses reqwest/rustls HTTP/1 and HTTP/2,
+  quinn/HTTP/3 host path; Sys.Http2Listen TLS 1.3 ALPN and HTTP/3 fixture are
+  host/service evidence, not native AOT, and stdlib docs reject AOT HTTPS.
+  Candidate only: opt-in static Rust C bridge around existing pinned
+  rustls 0.23.46 / ring 0.17.14 / webpki 0.103.15, with reviewed licenses/SBOM,
+  certificate and SNI verification, bounded plaintext/ciphertext windows,
+  static musl Kiri first and Windows COFF link/run as separate receipts.
+  No homemade cryptography or implementation/interop claim from this audit.
 - [ ] Establish CSPRNG and secure credential/secret retrieval/redaction;
   never derive salts, session tokens or keys from replay/UUID helpers unless
   explicitly audited cryptographic randomness is guaranteed. Use established
@@ -450,11 +551,13 @@ product need and secure transport contract exist.
   record separate feature/validation/platform progress against real checklist
   gates rather than arbitrary percentages.
 
-**Next batch:** grow the shared Go-like runtime contract from measured
-proxysss-wang readiness (general M:N scheduling, cancellation/deadlines,
-async connect, transport scalability and resource lifecycle), then HTTP
-keep-alive/streaming/TLS and newer protocol coverage with real workload
-evidence. Extend server-game-any Web/game P0 with authenticated routing,
+**Next batch:** grow the shared Go-like runtime contract beyond current
+async connect, structured cancellation and deadline tokens: actual parked
+readiness/timer suspension, bounded M:N scheduling, DNS, cancellation
+lifecycle and transport scalability. Extend strict bare chunked acceptance
+only where justified; qualify sustained mixed keep-alive/streaming/pool/rate
+workloads, TLS and newer protocols with real workload evidence. Extend
+server-game-any Web/game P0 with authenticated routing,
 observability, connected typed DB transactions, Redis-fenced state and
 message dedup. Complete high-value validation/pool/telemetry gaps in parallel;
 prefer small reproducible end-to-end receipts over standalone wrappers.
