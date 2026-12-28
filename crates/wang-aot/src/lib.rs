@@ -3173,9 +3173,15 @@ impl<'a> AotCompiler<'a> {
             StoreValue::Compound { read, operator, rhs } => {
                 let left = self.expr(builder, state, read)?;
                 let right = self.expr(builder, state, rhs)?;
+                let right_ty = self.expr_type(rhs.id)?;
+                // The binary operation for a compound store has no separate
+                // expression node. Attribute its trap to the assignment site.
+                let prior = state.current_span.replace(read.span);
                 let result = self.binary(
-                    builder, state, left, &store.ty, operator, right, &self.expr_type(rhs.id)?, false,
-                )?;
+                    builder, state, left, &store.ty, operator, right, &right_ty, false,
+                );
+                state.current_span = prior;
+                let result = result?;
                 if state.temps.remove(&right) {
                     self.free_rt(builder, right);
                 }
@@ -7603,6 +7609,8 @@ fn map_method(
             return Ok(if name == "Fs.Exists" { self.as_bool(builder, result) } else { result });
         }
         if name == "Sys.OsArgs" || name == "Os.Args" {
+            // Raw argument decoding can trap on an unpaired UTF-16 surrogate.
+            self.emit_fail_loc(builder, state)?;
             return self
                 .call_runtime(builder, self.runtime.os_args, &[])
                 .ok_or_else(|| "AOT `sys.os_args` returned no value".to_string());
@@ -7786,6 +7794,9 @@ fn map_method(
             let hook = if state.fallible_task_frame {
                 self.runtime.task_panic_str
             } else {
+                // Evaluating the message or an earlier expression can leave
+                // another helper's source location in the runtime.
+                self.emit_fail_loc(builder, state)?;
                 self.runtime.panic_str
             };
             self.call_runtime(builder, hook, &[v]);

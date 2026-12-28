@@ -154,6 +154,7 @@ fn workspace_check_jsonl_keeps_sourced_and_setup_failures_in_member_order() {
     assert_eq!(got[1]["notes"], json!(["workspace member profile (b-profile)"]));
     assert_eq!(std::str::from_utf8(&out.stdout).unwrap().lines().collect::<Vec<_>>(), [
         "ok: 1 module(s), 1 function(s), 0 struct(s)",
+        "ownership: ok (single-owner model)",
         "member trailing (z-good) ... ok",
         "workspace: 3 member(s), 1 ok, 2 failed",
     ]);

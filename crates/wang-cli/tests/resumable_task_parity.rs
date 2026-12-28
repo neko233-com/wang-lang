@@ -297,16 +297,19 @@ fn windows_checked_ordinary_leaf_does_not_change_alias_or_direct_call() {
     fs::write(&entry, TEMPLATE.replace("AFTER", r#"
         let alias = worker;
         let legacy = Task.Launch(alias);
-        Assert(legacy.Join() && legacy.IsCompleted() && !legacy.IsFailed());
+        Assert(!legacy.Join() && !legacy.IsCompleted() && legacy.IsFailed());
         Io.Println("alias kept ordinary behavior");
     "#)).unwrap();
     let alias_vm = wang(&dir.0, &["run", "entry.wang"]);
     assert_eq!(alias_vm.status.code(), Some(0), "{alias_vm:?}");
     assert_eq!(alias_vm.stdout, b"checked failure observed\nalias kept ordinary behavior\n", "{alias_vm:?}");
-    assert_eq!(alias_vm.stderr, b"wang: task panic: ordinary invocation control\n[wang] coroutine `worker` failed: runtime error: ordinary invocation control\n", "{alias_vm:?}");
+    assert_eq!(alias_vm.stderr, b"wang: task panic: ordinary invocation control\nwang: task panic: ordinary invocation control\n", "{alias_vm:?}");
     let alias_aot = wang(&dir.0, &["build", "entry.wang", "-o", "alias-pe", "--no-plugins"]);
-    assert!(!alias_aot.status.success(), "{alias_aot:?}");
-    assert!(String::from_utf8_lossy(&alias_aot.stderr).contains("AOT cannot resolve variable `worker`"), "{alias_aot:?}");
+    assert!(alias_aot.status.success(), "{alias_aot:?}");
+    let alias_pe = bounded(Command::new(dir.0.join("alias-pe/entry.exe")).current_dir(&dir.0));
+    assert_eq!(alias_pe.status.code(), Some(0), "{alias_pe:?}");
+    assert_eq!(alias_pe.stdout, alias_vm.stdout);
+    assert_eq!(alias_pe.stderr, alias_vm.stderr);
 }
 
 #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
@@ -330,30 +333,41 @@ fn windows_checked_scoped_leaf_preserves_unproved_launch_and_target_guards() {
         fn force_proof() { let checked = Task.LaunchFallible(worker); checked.Join(); }
         fn main() {
             let legacy = Task.LaunchScoped(worker);
-            Assert(legacy.Join() && legacy.IsCompleted() && !legacy.IsFailed());
+            Assert(!legacy.Join() && !legacy.IsCompleted() && legacy.IsFailed());
             Io.Println("legacy VM continued");
         }
     "#).unwrap();
     let vm = wang(&dir.0, &["run", "entry.wang"]);
     assert_eq!(vm.status.code(), Some(0), "{vm:?}");
     assert_eq!(vm.stdout, b"legacy VM continued\n", "{vm:?}");
-    assert_eq!(vm.stderr, b"[wang] coroutine `worker` failed: runtime error: scoped legacy control\n", "{vm:?}");
+    assert_eq!(vm.stderr, b"wang: task panic: scoped legacy control\n", "{vm:?}");
 
     let build = wang(&dir.0, &["build", "entry.wang", "-o", "legacy-pe", "--no-plugins"]);
     assert!(build.status.success(), "{build:?}");
     let pe = bounded(Command::new(dir.0.join("legacy-pe/entry.exe")).current_dir(&dir.0));
-    assert_eq!(pe.status.code(), Some(1), "{pe:?}");
-    assert!(pe.stdout.is_empty(), "{pe:?}");
-    assert_eq!(pe.stderr, b"wang: scoped legacy control\n", "{pe:?}");
+    assert_eq!(pe.status.code(), Some(0), "{pe:?}");
+    assert_eq!(pe.stdout, vm.stdout);
+    assert_eq!(pe.stderr, vm.stderr);
 
     fs::write(&entry, r#"
         fn worker() { Assert(false); }
-        fn main() { let alias = worker; Task.LaunchScoped(alias); }
+        fn main() {
+            let alias = worker;
+            let task = Task.LaunchScoped(alias);
+            Assert(!task.Join() && task.IsFailed());
+        }
     "#).unwrap();
     let alias = wang(&dir.0, &["check", "entry.wang"]);
-    assert!(!alias.status.success(), "{alias:?}");
-    assert!(String::from_utf8_lossy(&alias.stderr)
-        .contains("`Task.LaunchScoped` requires a named synchronous non-generic Wang function returning void"), "{alias:?}");
+    assert!(alias.status.success(), "{alias:?}");
+    let run = wang(&dir.0, &["run", "entry.wang"]);
+    assert!(run.status.success() && run.stdout.is_empty(), "{run:?}");
+    assert_eq!(run.stderr, b"wang: task panic: assertion failed\n");
+    // A function alias can be resolved. A callback with a non-void return
+    // still cannot be launched through this untyped scoped entry.
+    fs::write(&entry, "fn worker() -> int32 { return 3; } fn main() { Task.LaunchScoped(worker); }").unwrap();
+    let denied = wang(&dir.0, &["check", "entry.wang"]);
+    assert!(!denied.status.success(), "{denied:?}");
+    assert!(String::from_utf8_lossy(&denied.stderr).contains("Task.LaunchScoped"), "{denied:?}");
 
     fs::write(&entry, r#"
         fn worker() { Assert(false); }
@@ -402,9 +416,13 @@ fn local_deadline_proof_refuses_escape_blocking_entry_and_hosted_override() {
             active.Join();
         }
     "#;
+    // A direct async invocation now creates its own continuation. An
+    // escaping function alias still has no verified continuation entry.
+    fs::write(&file, source.replace("TAIL", "").replace("ENTRY", "worker(ms);")).unwrap();
+    let direct = wang(&dir.0, &["run", "entry.wang"]);
+    assert!(direct.status.success() && direct.stdout.is_empty() && direct.stderr.is_empty(), "{direct:?}");
     for (tail, entry, code, detail) in [
         ("d.IsDone();", "", "E_TASK_RESUME_UNPROVEN", "cannot escape"),
-        ("", "worker(ms);", "E_TASK_RESUME_ENTRY", "continuation-only"),
         ("", "let alias = worker;", "E_TASK_RESUME_ENTRY", "continuation-only"),
         ("let second = await d.Join();", "", "E_TASK_RESUME_UNPROVEN", "await is outside"),
     ] {
@@ -1367,7 +1385,7 @@ fn after_ms_unsupported_routes_reject_before_native_object_or_wasm_emission() {
         );
         assert!(!dir.0.join("hosted/entry.obj").exists());
 
-        let plugins = wang(&dir.0, &["build", "entry.wang", "-o", "plugins"]);
+        let plugins = wang(&dir.0, &["build", "entry.wang", "--plugins", "-o", "plugins"]);
         assert!(!plugins.status.success(), "{plugins:?}");
         assert!(String::from_utf8_lossy(&plugins.stderr).contains("pass --no-plugins"), "{plugins:?}");
         assert!(!dir.0.join("plugins/entry.obj").exists());

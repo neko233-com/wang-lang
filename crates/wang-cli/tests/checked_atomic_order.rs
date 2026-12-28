@@ -89,7 +89,8 @@ fn invalid_public_order_aborts_both_standalone_paths_before_the_tail() {
         assert_eq!(output.status.code(), Some(1), "{output:?}");
         assert!(output.stdout.is_empty(), "{output:?}");
         let stderr = std::str::from_utf8(&output.stderr).unwrap();
-        assert!(stderr.contains("[InvalidArgument] invalid memory order for atomic store"), "{output:?}");
+        assert!(stderr.lines().any(|line| line.split_once("[InvalidArgument]")
+            .is_some_and(|(_, text)| text.contains("invalid memory order for atomic store"))), "{output:?}");
     }
 }
 
@@ -97,6 +98,10 @@ fn invalid_public_order_aborts_both_standalone_paths_before_the_tail() {
 fn raw_atomic_hooks_require_arity_and_concrete_order_and_value_carriers() {
     let scratch = Scratch::new();
     let dir = &scratch.0;
+    // A missing trailing order means SeqCst. The handle is still mandatory.
+    fs::write(dir.join("main.wang"), "fn main() { Sys.SyncAtomI64Load(1); }").unwrap();
+    let implicit = wang(dir, &["check", "main.wang"]);
+    assert!(implicit.status.success() && implicit.stderr.is_empty(), "{implicit:?}");
     for (source, expected) in [
         (
             "fn main() { Sys.SyncAtomI64Load(1, 7); }",
@@ -115,7 +120,11 @@ fn raw_atomic_hooks_require_arity_and_concrete_order_and_value_carriers() {
             "expects `bool` for argument 3",
         ),
         (
-            "fn main() { Sys.SyncAtomI64Load(1); }",
+            "fn main() { Sys.SyncAtomI64Load(); }",
+            "expects 2 arguments",
+        ),
+        (
+            "fn main() { Sys.SyncAtomI64Load(1, \"acquire\", 7); }",
             "expects 2 arguments",
         ),
     ] {

@@ -27,7 +27,7 @@ const OPTIONAL: &str = include_str!("../../../tests/fixtures/d06-native-trim/Opt
 const REQUIRED_JSON: &str = include_str!("../../../tests/fixtures/d06-native-trim/RequiredJson.wang");
 const OPTIONAL_IMPORT: &str = "import \"optional.wang\" as optional;\n";
 const MARKER: &[u8] = b"d06: optional clock initialized 7aa2";
-const PRODUCT: [&str; 3] = ["trim-terrain.obj", "trim-terrain.exe", "wang.pack.json"];
+const PRODUCT: [&str; 4] = ["trim-terrain.obj", "trim-terrain.exe", "wang.pack.json", "trim-terrain.whm"];
 const OUT: [&str; 4] = ["empty", "single", "full", "trimmed"];
 const LIMIT: u64 = 2 * 1024 * 1024;
 
@@ -140,11 +140,14 @@ fn contains(bytes: &[u8], marker: &[u8]) -> bool {
     bytes.windows(marker.len()).any(|window| window == marker)
 }
 
-fn inspect(dir: &Path, included: Option<bool>) -> [Pin; 3] {
+fn inspect(dir: &Path, included: Option<bool>) -> [Pin; 4] {
     let observed: BTreeSet<_> = fs::read_dir(dir).unwrap()
         .map(|entry| entry.unwrap().file_name()).collect();
     assert_eq!(observed, BTreeSet::from(PRODUCT.map(OsString::from)));
-    let [(obj, obj_bytes), (exe, exe_bytes), (pack, pack_bytes)] = PRODUCT.map(|name| read(&dir.join(name)));
+    let [(obj, obj_bytes), (exe, exe_bytes), (pack, pack_bytes), (whm, metadata)] =
+        PRODUCT.map(|name| read(&dir.join(name)));
+    assert!(metadata.starts_with(b"WHM1"));
+    assert!(contains(&obj_bytes, &metadata), "metadata and object must describe the same build");
     let coff = object::File::parse(obj_bytes.as_slice()).unwrap();
     let pe = PeFile64::parse(exe_bytes.as_slice()).unwrap();
     assert_eq!(coff.format(), BinaryFormat::Coff);
@@ -222,7 +225,7 @@ fn inspect(dir: &Path, included: Option<bool>) -> [Pin; 3] {
     }
     eprintln!("{}: coff={} text={} pe={} text={} runtime-kept={} runtime-omitted={} domains={domains:?} imports={libraries:?}",
         dir.file_name().unwrap().to_string_lossy(), obj.len, coff_text, exe.len, pe_text, kept, omitted);
-    [obj, exe, pack]
+    [obj, exe, pack, whm]
 }
 
 #[test]

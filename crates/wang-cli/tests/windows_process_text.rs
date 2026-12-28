@@ -259,6 +259,7 @@ fn win64_process_text_preserves_unicode_quote_rules_and_read_boundaries() {
         let raw = fixture_process::run(command(&exe, &bare).arg("prefix").arg(&malformed));
         assert_eq!(raw.status.code(), Some(1), "{raw:?}");
         assert!(raw.stdout.is_empty());
-        assert_eq!(raw.stderr, b"wang: cannot decode process arguments\n");
+        let line = PROGRAM.lines().position(|s| s.contains("Os.Args().Len()")).unwrap() + 1;
+        assert_eq!(raw.stderr, format!("wang: main.wang:{line}: cannot decode process arguments\n").as_bytes());
     }
 }

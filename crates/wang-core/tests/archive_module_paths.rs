@@ -1,4 +1,5 @@
 use std::fs;
+use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use wang_core::driver::{build, Build};
@@ -69,15 +70,15 @@ fn local_paths_win_in_either_import_order() {
         let modules = &built.program.modules;
         let entry = &modules[built.program.entry];
         let shared = &modules[entry.aliases["shared"]];
-        assert!(shared.path.ends_with("library/main.wang"), "{}", shared.path);
+        assert!(Path::new(&shared.path).ends_with("library/main.wang"), "{}", shared.path);
         assert!(
-            modules[shared.aliases["h"]].path.ends_with("library/helper.wang"),
+            Path::new(&modules[shared.aliases["h"]].path).ends_with("library/helper.wang"),
             "{}",
             modules[shared.aliases["h"]].path
         );
         let own_module = &modules[entry.aliases["own"]];
         assert!(
-            own_module.path.ends_with("deps/pkg0/main.wang"),
+            Path::new(&own_module.path).ends_with("deps/pkg0/main.wang"),
             "{}",
             own_module.path
         );

@@ -384,11 +384,19 @@ fn cross_windows_pe_coff_wanglib_and_media_are_structural_and_reproducible() {
     let (simd_obj_bytes, _) = read_sha(&out_simd, "NumbersSimdSum_test.obj");
     let simd_obj = object::File::parse(simd_obj_bytes.as_slice()).unwrap();
     let simd_text = simd_obj.section_by_name(".text").unwrap().data().unwrap();
-    // SSE: shufps (0F C6) for lane extraction and addss (F3 0F 58) for reduction.
-    let has_shufps = simd_text.windows(2).any(|w| w == [0x0f, 0xc6]);
-    let has_addss = simd_text.windows(3).any(|w| w == [0xf3, 0x0f, 0x58]);
-    assert!(has_shufps, "SIMD object must contain shufps lane shuffles");
-    assert!(has_addss, "SIMD object must contain addss reduction instructions");
+    // Cranelift uses legacy SSE or VEX depending on the selected target ISA.
+    // A lane bit shuffle can be expressed as SHUFPS or PSHUFD. For VEX the
+    // mandatory prefix is encoded in pp, and 0F selects opcode map 1.
+    let count = |prefix: u8, opcode: u8| simd_text.windows(4).filter(|w| {
+        let pp = match prefix { 0 => 0, 0x66 => 1, 0xf3 => 2, _ => unreachable!() };
+        (prefix == 0 && w[..2] == [0x0f, opcode])
+            || w[..3] == [prefix, 0x0f, opcode]
+            || (w[0] == prefix && (0x40..=0x4f).contains(&w[1]) && w[2..] == [0x0f, opcode])
+            || (w[0] == 0xc5 && w[1] & 7 == pp && w[2] == opcode)
+            || (w[0] == 0xc4 && w[1] & 0x1f == 1 && w[2] & 7 == pp && w[3] == opcode)
+    }).count();
+    assert!(count(0, 0xc6) + count(0x66, 0x70) >= 3, "SIMD reduction needs lane shuffles");
+    assert!(count(0xf3, 0x58) >= 3, "SIMD reduction needs three scalar adds");
 
     let _ = fs::remove_dir_all(&scratch);
 }
@@ -436,6 +444,16 @@ fn windows_cross_bundle_script_emits_verified_blackengine_consumer_bundle() {
     ] {
         assert_eq!(pointer.as_str(), Some(file), "unexpected bundle path {file}");
         assert!(bundle.join(file).is_file(), "missing bundle file {file}");
+    }
+    for (digest, file) in [
+        (&manifest["binary"]["sha256"], "bin/Hello.exe"),
+        (&manifest["binary"]["object_sha256"], "bin/Hello.obj"),
+        (&manifest["binary"]["hybrid_meta_sha256"], "bin/Hello.whm"),
+        (&manifest["wanglib"]["sha256"], "wanglib/Hello.wanglib"),
+        (&manifest["wanglib"]["sidecar_sha256"], "wanglib/Hello.pack.json"),
+    ] {
+        let hash = sha2::Sha256::digest(fs::read(bundle.join(file)).unwrap());
+        assert_eq!(digest, &format!("{hash:x}"), "bad manifest checksum for {file}");
     }
     let exe = fs::read(bundle.join("bin/Hello.exe")).unwrap();
     let pe = PeFile64::parse(exe.as_slice()).unwrap();

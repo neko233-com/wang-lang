@@ -461,13 +461,18 @@ impl<'a> AotCompiler<'a> {
                     left,
                     right,
                     width,
-                    ..
+                    span,
                 } => {
                     let lhs = builder.use_var(vars[left.index()]);
                     let rhs = builder.use_var(vars[right.index()]);
                     let lhs_ty = kinds[left.index()].ty();
                     let rhs_ty = kinds[right.index()].ty();
-                    let value = self.binary(builder, state, lhs, &lhs_ty, operator, rhs, &rhs_ty, false)?;
+                    // Keep the checked expression's location for numeric guards
+                    // just as the structured expression emitter does.
+                    let previous = state.current_span.replace(span);
+                    let value = self.binary(builder, state, lhs, &lhs_ty, operator, rhs, &rhs_ty, false);
+                    state.current_span = previous;
+                    let value = value?;
                     // The old native arithmetic emits into an I64 carrier.
                     // Keep the checked scalar width via the same normalizer.
                     let value = Self::wrap_integer(builder, value, width);
@@ -699,15 +704,49 @@ mod tests {
         "#;
         let build = crate::tests::in_memory_build(source);
         let mut compiler = AotCompiler::new(&build, false, None, Vec::new(), false).unwrap();
-        for key in [
-            "floating", "boolean", "literal", "contextual", "with_call", "with_division", "with_range",
+        // Shared VM coverage now includes boolean branches, literal coercions,
+        // contextual widening and casts over calls and arithmetic.
+        let floating = "m0::floating";
+        assert!(checked_scalar_register_graph(&build.program, &build.program.functions[floating]).is_none());
+        assert_eq!(lower(&mut compiler, floating).1, 0);
+        let range = "m0::with_range";
+        let graph = checked_scalar_register_graph(&build.program, &build.program.functions[range]).unwrap();
+        assert!(graph.instructions().iter().any(|op| matches!(op, ScalarRegisterOp::CastInteger { .. })));
+        assert!(CheckedLoops::checked(&graph).is_none());
+        assert_eq!(lower(&mut compiler, range).1, 0);
+
+        for (key, casts) in [
+            ("boolean", 0), ("literal", 1), ("contextual", 2), ("with_call", 1), ("with_division", 1),
         ] {
             let key = format!("m0::{key}");
-            assert!(checked_scalar_register_graph(
-                compiler.program, &compiler.program.functions[&key],
-            ).is_none(), "{key} unexpectedly admitted");
-            assert_eq!(lower(&mut compiler, &key).1, 0, "{key} must keep structured lowering");
+            let graph = checked_scalar_register_graph(&build.program, &build.program.functions[&key]).unwrap();
+            let ops = graph.instructions();
+            assert_eq!(ops.iter().filter(|op| matches!(op, ScalarRegisterOp::CastInteger { .. })).count(), casts);
+            let (func, emitted) = lower(&mut compiler, &key);
+            assert_eq!(emitted, ops.len(), "{key} must use its entire checked graph");
+            let entry = func.layout.entry_block().unwrap();
+            if casts == 0 {
+                use ScalarRegisterOp::*;
+                assert!(ops.windows(3).any(|window| matches!(window,
+                    [Const(zero, 0), If { equals: false, .. }, Const(one, 1)] if zero == one)));
+                assert_eq!(successors(&func, entry).len(), 2);
+            } else {
+                assert!(reaches_opcode(&func, entry, Opcode::Ireduce));
+                assert!(reaches_opcode(&func, entry, Opcode::Sextend));
+            }
+            if key == "m0::with_call" {
+                let calls = direct_calls(&func, entry);
+                assert_eq!(calls.len(), 1);
+                assert_eq!(calls[0].1, compiler.funcs["m0::echo"].0.as_u32());
+            }
+            if key == "m0::with_division" {
+                assert!(reaches_opcode(&func, entry, Opcode::Sdiv));
+            }
         }
+        let mut vm = wang_core::Vm::new(wang_core::BufferHost::new());
+        vm.load(build.program.clone(), false).unwrap();
+        assert_eq!(vm.run().unwrap(), 0);
+        assert_eq!(vm.host().out, "12\n1\n1\n-126\n-126\n-126\n1\n");
     }
 
     fn successors(func: &Function, block: Block) -> Vec<Block> {
@@ -757,7 +796,12 @@ mod tests {
         let tag = compiler.funcs["m0::tag"].0.as_u32();
         let pair = compiler.funcs["m0::pair"].0.as_u32();
         // An effectful callee with a copied signature retains its own emitter.
-        assert!(checked_scalar_register_graph(&build.program, &build.program.functions["m0::tag"]).is_none());
+        let tag_graph = checked_scalar_register_graph(&build.program, &build.program.functions["m0::tag"]).unwrap();
+        assert!(tag_graph.instructions().iter().any(|op| matches!(op, ScalarRegisterOp::GlobalSet { .. })));
+        assert!(tag_graph.instructions().iter().any(|op| matches!(op, ScalarRegisterOp::Builtin { .. })));
+        assert!(compiler.scalar_register_plan(
+            &compiler.program.functions["m0::tag"], &compiler.funcs["m0::tag"].1, false,
+        ).is_none(), "effectful callee must stay structured");
         let (func, count) = lower(&mut compiler, key);
         let graph = checked_scalar_register_graph(&build.program, &build.program.functions[key]).unwrap();
         assert_eq!(count, graph.instructions().len());
@@ -777,6 +821,9 @@ mod tests {
         assert_eq!(alternate.len(), 1);
         assert_eq!(alternate[0].1, tag);
         assert_eq!(constant(&func, call_arg(&func, alternate[0].0, 0)), 3);
+        // The real object pass, unlike isolated lower(), allocates the
+        // global slot required by the effectful callee before emission.
+        compiler.compile().expect("structured callee and register caller link in one object");
     }
 
     #[test]
@@ -1402,8 +1449,10 @@ mod tests {
 
         let owner = "m0::returns_with_a_local_owner";
         assert!(compiler.funcs.contains_key(owner));
-        assert!(checked_scalar_register_graph(&build.program, &build.program.functions[owner])
-            .is_none(), "an owning return path must not receive a scalar graph");
+        let owning = checked_scalar_register_graph(&build.program, &build.program.functions[owner]).unwrap();
+        assert!(owning.instructions().iter().any(|op| matches!(op, ScalarRegisterOp::StrConst(_, s) if &**s == "Arc.New")));
+        assert!(owning.instructions().iter().any(|op| matches!(op, ScalarRegisterOp::Builtin { .. })));
+        assert_eq!(lower(&mut compiler, owner).1, 0, "owning graph must stay on native structured lowering");
         assert!(compiler.scalar_register_plan(
             &compiler.program.functions[owner],
             &compiler.funcs[owner].1,
@@ -1548,15 +1597,16 @@ mod tests {
         "#;
         let build = crate::tests::in_memory_build(source);
         let mut compiler = AotCompiler::new(&build, false, None, Vec::new(), false).unwrap();
+        let (func, emitted) = lower(&mut compiler, "m0::collect");
         let runtime_id = |id| match id {
             RuntimeId::Slot(index) => compiler.runtime.imports[index].bound.unwrap().as_u32(),
             RuntimeId::Bound(id) => id.as_u32(),
         };
         let fail = runtime_id(compiler.runtime.fail);
+        let reset = runtime_id(compiler.runtime.fail_loc);
         let cancel = runtime_id(compiler.runtime.cancel_check);
         let graph = checked_scalar_register_graph(&build.program, &build.program.functions["m0::collect"]).unwrap();
         assert!(CheckedLoops::checked(&graph).unwrap().terminal_numeric);
-        let (func, emitted) = lower(&mut compiler, "m0::collect");
         assert_eq!(emitted, graph.instructions().len(), "emit the whole checked scalar graph");
 
         let calls = func.layout.blocks().flat_map(|block|
@@ -1564,10 +1614,15 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(calls.iter().filter(|(_, _, id)| *id == cancel).count(), 1);
         assert_eq!(calls.iter().filter(|(_, _, id)| *id == fail).count(), 2);
-        assert_eq!(calls.len(), 3);
+        assert_eq!(calls.iter().filter(|(_, _, id)| *id == reset).count(), 2);
+        assert_eq!(calls.len(), 5);
         let mut valid_ops = Vec::new();
         for &(error, _, id) in &calls {
             if id != fail { continue; }
+            let path = direct_calls(&func, error);
+            assert_eq!(path.iter().map(|&(_, id)| id).collect::<Vec<_>>(), [reset, fail]);
+            assert_eq!(constant(&func, call_arg(&func, path[0].0, 0)), 0);
+            assert_eq!(constant(&func, call_arg(&func, path[0].0, 1)), 0);
             assert_eq!(func.dfg.insts[func.layout.last_inst(error).unwrap()].opcode(), Opcode::Trap);
             assert!(successors(&func, error).is_empty(), "a returned fatal hook cannot rejoin the graph");
             let guards = func.layout.blocks().filter(|&block|
@@ -1635,8 +1690,6 @@ mod tests {
         "#;
         let build = crate::tests::in_memory_build(source);
         let mut compiler = AotCompiler::new(&build, false, None, Vec::new(), false).unwrap();
-        let cancel = compiler.runtime.imports.iter().find(|entry| entry.name == "wang_cancel_check")
-            .and_then(|entry| entry.bound).unwrap().as_u32();
         let width = Integer::Signed(IntTy::I32);
         for key in ["m0::fold_range", "m0::fold_while"] {
             let graph = checked_scalar_register_graph(&build.program, &build.program.functions[key]).unwrap();
@@ -1648,6 +1701,8 @@ mod tests {
                     if *actual == width)));
             let (func, count) = lower(&mut compiler, key);
             assert_eq!(count, graph.instructions().len(), "entire checked graph is emitted");
+            let cancel = compiler.runtime.imports.iter().find(|entry| entry.name == "wang_cancel_check")
+                .and_then(|entry| entry.bound).unwrap().as_u32();
             let calls = func.layout.blocks().flat_map(|bb| direct_calls(&func, bb))
                 .map(|(_, target)| target).collect::<Vec<_>>();
             assert_eq!(calls, [cancel], "only the body-entry cancellation check");
@@ -2033,8 +2088,20 @@ mod tests {
             };
             assert_eq!(call_arg(&func, sub, 1), operand);
         }
-        assert_eq!(lower(&mut compiler, "m0::neg_literal_i8").1, 0,
-            "a different checked operand lane must stay structured");
+        let literal = "m0::neg_literal_i8";
+        let graph = checked_scalar_register_graph(&build.program, &build.program.functions[literal]).unwrap();
+        use ScalarRegisterOp::*;
+        assert!(graph.instructions().windows(4).any(|window| matches!(window,
+            [Const(raw, 128), CastInteger { dst, input }, Const(zero, 0),
+                Binary { operator: BinOp::Sub, left, right, width: Some(Integer::Signed(IntTy::I8)), .. }]
+                if raw == input && dst == right && zero == left)));
+        let (func, emitted) = lower(&mut compiler, literal);
+        assert_eq!(emitted, graph.instructions().len());
+        let entry = func.layout.entry_block().unwrap();
+        let ops = func.layout.block_insts(entry).map(|inst| func.dfg.insts[inst].opcode())
+            .filter(|op| matches!(op, Opcode::Ireduce | Opcode::Sextend | Opcode::Isub))
+            .collect::<Vec<_>>();
+        assert_eq!(ops, [Opcode::Ireduce, Opcode::Sextend, Opcode::Isub, Opcode::Ireduce, Opcode::Sextend]);
     }
 
     const LOOP_LEAF: &str = include_str!("../../../tests/fixtures/CheckedNativeScalarLoopLeafCall.wang");

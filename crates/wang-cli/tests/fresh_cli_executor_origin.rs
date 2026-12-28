@@ -58,8 +58,17 @@ fn check_routes(dir: &std::path::Path, input: &str, archived: bool) {
             let diagnostic: Value = serde_json::from_str(lines[0]).unwrap();
             assert_eq!(diagnostic.as_object().unwrap().len(), 9, "{diagnostic:?}");
             assert_eq!(diagnostic["severity"], "error");
-            assert_eq!(diagnostic["line"], 5);
+            if archived {
+                assert!(diagnostic["line"].is_null() && diagnostic["file"].is_null(), "{diagnostic:?}");
+                assert!(diagnostic["message"].as_str().unwrap().contains("WBC main failed"));
+            } else {
+                assert_eq!(diagnostic["line"], 5);
+            }
             assert!(diagnostic["message"].as_str().unwrap().contains("fresh-cli-origin-witness"));
+        } else if archived {
+            assert!(stderr.starts_with("WBC main failed:"), "{stderr:?}");
+            assert!(stderr.contains("fresh-cli-origin-witness"), "{stderr:?}");
+            assert_eq!(stderr.lines().count(), 1);
         } else {
             assert!(stderr.contains("error: runtime error: fresh-cli-origin-witness"), "{stderr:?}");
             assert!(stderr.ends_with("runtime error\n"), "{stderr:?}");

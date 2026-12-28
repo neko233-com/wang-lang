@@ -115,5 +115,5 @@ fn main() {
     );
     assert_eq!(native.status.code(), Some(1));
     assert!(native.stdout.is_empty(), "{:?}", native.stdout);
-    assert_eq!(native.stderr, b"wang: division by zero\n");
+    assert_eq!(native.stderr, b"wang: [E_TRAP_DIV_ZERO] main.wang:2: division by zero\n");
 }

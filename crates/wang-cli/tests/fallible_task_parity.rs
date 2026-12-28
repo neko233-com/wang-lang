@@ -171,15 +171,12 @@ fn fallible_compilation_does_not_change_ordinary_call_fatality() {
     "#,
     )
     .unwrap();
-    // Same checked function can appear in a fallible launch elsewhere
-    // without making an ordinary launch catch Panic.
+    // Both backends report worker failure, even when the same function
+    // appears at another launch site. A direct invocation still aborts.
     let vm = wang(&dir.0, &["run", "entry.wang"]);
     assert_eq!(vm.status.code(), Some(0), "{vm:?}");
-    assert_eq!(vm.stdout, b"true\n");
-    assert!(
-        String::from_utf8_lossy(&vm.stderr).contains("failed: runtime error: legacy-panic"),
-        "{vm:?}"
-    );
+    assert_eq!(vm.stdout, b"false\n");
+    assert_eq!(vm.stderr, b"wang: task panic: legacy-panic\n", "{vm:?}");
     #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
     {
         let build = wang(
@@ -188,9 +185,9 @@ fn fallible_compilation_does_not_change_ordinary_call_fatality() {
         );
         assert!(build.status.success(), "{build:?}");
         let pe = Command::new(dir.0.join("bin/entry.exe")).output().unwrap();
-        assert_eq!(pe.status.code(), Some(1), "{pe:?}");
-        assert!(pe.stdout.is_empty(), "{pe:?}");
-        assert_eq!(pe.stderr, b"wang: legacy-panic\n");
+        assert_eq!(pe.status.code(), Some(0), "{pe:?}");
+        assert_eq!(pe.stdout, vm.stdout);
+        assert_eq!(pe.stderr, vm.stderr);
     }
 }
 

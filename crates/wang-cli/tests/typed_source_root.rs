@@ -1,5 +1,5 @@
-// Win64 one-shot typed roots run from source or a sealed cold server
-// archive. The ordinary plugin build still cannot erase the typed result.
+// Win64 typed roots use the source executor. A separately checked async
+// task exercises the same value edge through a sealed WBC server image.
 #![cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
 
 use std::{
@@ -21,6 +21,21 @@ async fn echo(n: int32) -> int32 { return n; }
 fn main() {
     let pending: Task<int32> = Task.Launch(echo, -2147483648);
     let result: int32 = await pending;
+    Io.Println(result);
+}
+"#;
+
+const ASYNC_SOURCE: &str = r#"
+async fn echo(n: int32) -> int32 { return n; }
+async fn main() {
+    let pending = echo(-2147483648);
+    let outcome = await pending;
+    let result: int32 = match (outcome) {
+        TaskOutcome.Ready(v) => v,
+        TaskOutcome.Cancelled() => 0,
+        TaskOutcome.Failed() => 0,
+    };
+    AssertEq(result, -2147483648);
     Io.Println(result);
 }
 "#;
@@ -68,7 +83,7 @@ fn entries(dir: &Path) -> Vec<String> {
 }
 
 #[test]
-fn exact_int32_typed_root_runs_from_source_and_wbc_server_archive() {
+fn exact_int32_typed_source_and_wbc_async_archive_preserve_the_same_value() {
     let input = Scratch::new("typed-source-root");
     let source_path = input.0.join("entry.wang");
     fs::write(
@@ -80,6 +95,8 @@ fn exact_int32_typed_root_runs_from_source_and_wbc_server_archive() {
     assert_eq!(source.stdout, b"-2147483648\n", "{source:?}");
     assert!(source.stderr.is_empty(), "{source:?}");
 
+    support::assert_typed_wbc_refused(&input.0, ".", "app.wanglib");
+    fs::write(&source_path, ASYNC_SOURCE).unwrap();
     support::wbc_archive_to(&input.0, ".", "app.wanglib", "server");
     let bundle = input.0.join("app.wanglib");
     let bytes = fs::read(&bundle).unwrap();
@@ -112,7 +129,7 @@ fn exact_int32_typed_root_runs_from_source_and_wbc_server_archive() {
 }
 
 #[test]
-fn wbc_failed_replacement_preserves_owner_and_runs_original_worker_failure() {
+fn wbc_failed_replacement_preserves_owner_and_runs_original_cancellation_failure() {
     let input = Scratch::empty("wbc-failed-replacement");
     let source_path = input.0.join("entry.wang");
     let original = SOURCE
@@ -124,6 +141,21 @@ fn wbc_failed_replacement_preserves_owner_and_runs_original_worker_failure() {
         "[package]\nname='wbc-failure-owner'\nversion='0.1.0'\nentry='entry.wang'\n",
     ).unwrap();
 
+    let typed = wang(&input.0, &["run", "entry.wang", "--error-format", "json"]);
+    assert_eq!(typed.status.code(), Some(1), "{typed:?}");
+    assert!(typed.stdout.is_empty());
+    let row: serde_json::Value = serde_json::from_slice(&typed.stderr).unwrap();
+    assert_eq!(row["code"], "E_TYPED_TASK_FAILED");
+    // Keep the archive's failure deterministic without worker stderr from
+    // an explicit Panic. Fail at the continuation after a cancelled join.
+    fs::write(&source_path, r#"
+        fn main() {
+            let t = Task.AfterMs(60000);
+            Assert(t.Cancel());
+            if (!t.Join() && t.IsCancelled()) { Panic("archive cancellation"); }
+            Io.Println("unexpected continuation");
+        }
+    "#).unwrap();
     support::wbc_archive_to(&input.0, ".", "app.wanglib", "server");
     let bundle = input.0.join("app.wanglib");
     let owner_archive = fs::read(&bundle).unwrap();
@@ -137,9 +169,10 @@ fn wbc_failed_replacement_preserves_owner_and_runs_original_worker_failure() {
     let rejected = original.replace("Assert(false);", "Io.Println(n);");
     assert_ne!(rejected, original);
     fs::write(&source_path, rejected).unwrap();
-    let diagnostic = support::try_wbc_archive_to(&input.0, ".", "app.wanglib", "server")
-        .unwrap_err();
-    assert!(diagnostic.contains("E_TYPED_TASK_LEAF"), "{diagnostic}");
+    let diagnostic = wang(&input.0, &["run", "entry.wang"]);
+    assert_eq!(diagnostic.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&diagnostic.stderr).contains("E_TYPED_TASK_LEAF"), "{diagnostic:?}");
+    support::assert_typed_wbc_refused(&input.0, ".", "app.wanglib");
     assert_eq!(fs::read(&bundle).unwrap(), owner_archive, "existing archive was replaced");
     assert_eq!(entries(&input.0), owner_entries, "failed pack left a partial or temporary file");
 
@@ -157,12 +190,13 @@ fn wbc_failed_replacement_preserves_owner_and_runs_original_worker_failure() {
     assert!(!line.contains('\n'), "extra stderr: {stderr:?}");
     let row: serde_json::Value = serde_json::from_str(line).unwrap();
     assert_eq!(row["severity"], "error");
+    assert!(row["message"].as_str().unwrap().contains("archive cancellation"));
 }
 
 #[test]
-fn exact_int32_typed_root_still_refuses_default_plugin_build() {
+fn exact_int32_typed_root_still_refuses_explicit_plugin_build() {
     let input = Scratch::new("typed-source-plugin-refused");
-    let refused = wang(&input.0, &["build", "entry.wang", "-o", "refused-bin"]);
+    let refused = wang(&input.0, &["build", "entry.wang", "--plugins", "-o", "refused-bin"]);
     assert_eq!(refused.status.code(), Some(1), "{refused:?}");
     assert!(refused.stdout.is_empty(), "{refused:?}");
     let stderr = std::str::from_utf8(&refused.stderr).unwrap();

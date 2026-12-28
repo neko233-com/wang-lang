@@ -7987,7 +7987,7 @@ fn fs_call<H: Host>(
         "Canonicalize" => {
             let path = path_arg()?;
             std::fs::canonicalize(&path)
-                .map(|p| Value::str(p.display().to_string()))
+                .map(|p| Value::str(clean_extended(&p).display().to_string()))
                 .map_err(|e| err(module, span, format!("fs.canonicalize({}): {}", path, e)))
         }
         _ => Err(err(module, span, format!("unknown fs function `{}`", op))),

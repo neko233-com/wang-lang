@@ -46,8 +46,6 @@ while [ $# -gt 0 ]; do
 done
 
 need() { command -v "$1" >/dev/null 2>&1 || { echo "missing required command: $1" >&2; exit 1; }; }
-need curl
-need tar
 
 normalize() { printf '%s' "$1" | sed 's/^[vV]//'; }
 current_version() {
@@ -96,6 +94,11 @@ if [ "$ACTION" = "use" ]; then
   "$PREFIX/current/wang" version
   exit 0
 fi
+
+# Only downloading a new release needs these tools. Installed versions
+# remain switchable on offline hosts with no archive or network utilities.
+need curl
+need tar
 
 detect_target() {
   os="$(uname -s)"

@@ -849,7 +849,7 @@ fn stock_check_workspace_member_uses_selected_entry_and_profile_without_reading_
     fs::write(&client_entry, "import io;\nfn main() -> int32 { return 0; }\n").unwrap();
     let server = scratch.cli(".", "check . --workspace-member=apps/server --profile=server", 0);
     assert!(server.stderr.is_empty());
-    assert_eq!(server.stdout, b"ok: 3 module(s), 3 function(s), 0 struct(s)\n");
+    assert_eq!(server.stdout, b"ok: 3 module(s), 3 function(s), 0 struct(s)\nownership: ok (single-owner model)\n");
     let client_unreadable = fs::OpenOptions::new().read(true).share_mode(0).open(&client_entry).unwrap();
     let collision = check_json("check . --workspace-member=apps/client --profile=client --json", 1);
     assert_eq!(collision["diagnostics"][0]["code"], "E_WORKSPACE_CHECK_ALIAS");

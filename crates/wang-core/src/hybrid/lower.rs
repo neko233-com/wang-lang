@@ -511,6 +511,7 @@ pub fn lower_scalar_graph_mapped(
                 func,
                 ref args,
                 token,
+                detached,
                 resumable,
                 ..
             } => {
@@ -558,7 +559,7 @@ pub fn lower_scalar_graph_mapped(
                     dst.index() as u8,
                     func.index() as u8,
                     total as u8,
-                    base as u32,
+                    base as u32 | if *detached { super::bytecode::TASK_DETACHED } else { 0 },
                 );
             }
             ScalarRegisterOp::GlobalGet {

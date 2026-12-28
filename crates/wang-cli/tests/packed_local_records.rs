@@ -113,7 +113,7 @@ fn physical_wbc_archive_and_win64_pe_match_for_packed_rows() {
 }
 
 #[test]
-fn dynamic_bounds_fail_before_read_or_following_effect_in_both_backends() {
+fn dynamic_bounds_fail_before_read_or_following_effect_on_all_backends() {
     let scratch = Scratch::new();
     let dir = &scratch.0;
     fs::write(
@@ -135,9 +135,11 @@ fn dynamic_bounds_fail_before_read_or_following_effect_in_both_backends() {
     )
     .unwrap();
     let exe = default_pe(dir, "main.wang", "native");
-    for index in ["-1", "2"] {
+    support::wbc_archive(dir, "main.wang", "bounds.wanglib");
+    for index in ["-1", "2", "4294967296"] {
         for output in [
             wang(dir, &["run", "main.wang", "--", index]),
+            wang(dir, &["run", "bounds.wanglib", "--", index]),
             run(&exe, dir, &[index], false),
         ] {
             assert!(!output.status.success(), "{output:?}");
@@ -197,7 +199,7 @@ fn checked_row_replacement_physical_vm_archive_and_pe_match() {
 }
 
 #[test]
-fn packed_store_failure_order_matches_vm_and_pe() {
+fn packed_store_failure_order_matches_vm_wbc_and_pe() {
     let scratch = Scratch::new();
     let dir = &scratch.0;
     fs::write(
@@ -231,6 +233,7 @@ fn packed_store_failure_order_matches_vm_and_pe() {
     )
     .unwrap();
     let native = default_pe(dir, "main.wang", "native");
+    support::wbc_archive(dir, "main.wang", "mutate.wanglib");
     for (mode, index, expected, error) in [
         ("0", "1", "rhs\nindex\n7\nafter\n", ""),
         (
@@ -248,9 +251,11 @@ fn packed_store_failure_order_matches_vm_and_pe() {
         ("1", "0", "rhs\n", "division by zero"),
         ("2", "0", "rhs\nindex\n", "division by zero"),
     ] {
-        for output in [
-            wang(dir, &["run", "main.wang", "--", mode, index]),
-            run(&native, dir, &[mode, index], false),
+        let wbc_error = if error == "division by zero" { "Run(DivideByZero)" } else { error };
+        for (output, error) in [
+            (wang(dir, &["run", "main.wang", "--", mode, index]), error),
+            (wang(dir, &["run", "mutate.wanglib", "--", mode, index]), wbc_error),
+            (run(&native, dir, &[mode, index], false), error),
         ] {
             assert_eq!(output.status.success(), error.is_empty(), "{output:?}");
             assert_eq!(output.stdout, expected.as_bytes(), "{output:?}");

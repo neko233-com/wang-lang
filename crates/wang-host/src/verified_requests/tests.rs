@@ -121,7 +121,15 @@ fn rejects_state_signature_and_unapproved_clock_before_publication() {
     let task = format!("fn job() {{}}\nfn not_called() {{ Task.Launch(job); }}\n{GOOD}");
     rejected(service.prepare(single(MANIFEST, &task)), "E_MODULE_DENIED");
     let external = format!("extern fn foreign_tick() -> int64;\n{GOOD}");
-    rejected(service.prepare(single(MANIFEST, &external)), "E_SESSION_SNAPSHOT");
+    // A request only admits Time. An unrestricted trusted session reaches
+    // the independent snapshot rejection even with no module allow-list.
+    rejected(service.prepare(single(MANIFEST, &external)), "E_MODULE_DENIED");
+    rejected(
+        wang_core::interp::verified::VerifiedHotSession::open(
+            wang_core::BufferHost::new(), single(MANIFEST, &external),
+        ),
+        "E_SESSION_SNAPSHOT",
+    );
     let denied = format!("{MANIFEST}\n[modules]\nallow = [\"Time\"]\ndeny = [\"Time\"]\n");
     rejected(service.prepare(single(&denied, GOOD)), "E_MODULE_DENIED");
     let different_signature = r#"

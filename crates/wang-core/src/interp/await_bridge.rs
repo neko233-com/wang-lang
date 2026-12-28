@@ -16,6 +16,7 @@ pub(super) struct BridgeCursor<'a> {
 struct BridgeStep<'p> {
     function: &'p FnDef,
     binding: ExprId,
+    span: Span,
     edge: Edge<'p>,
 }
 
@@ -71,7 +72,7 @@ fn exact_bridge_step<'p>(project: &'p CheckedProject, f: &'p FnDef) -> Option<Br
         }
         Edge::Forward { proof, target, name }
     };
-    Some(BridgeStep { function: f, binding: init.id, edge })
+    Some(BridgeStep { function: f, binding: init.id, span: init.span, edge })
 }
 
 /// Resolve only exact forwarding edges, bounded by the number of real calls
@@ -135,6 +136,24 @@ impl<H: Host> Vm<H> {
         let value = self.eval(module, scopes, argument)?;
         if !self.current_bridge_project(&project) {
             return Err(unproved());
+        }
+        if let ExprKind::Match { subject, .. } = &await_expr.kind {
+            // Typed async calls create a worker. The caller's borrowed roots
+            // cannot follow it across threads. The certified relay chain does
+            // nothing before the Join except pass the same Task, so check the
+            // actual roots here after the operand's effects and before launch.
+            let terminal = steps.last().ok_or_else(|| unproved())?;
+            super::await_frame_views::admit(scopes, &value, evaluated, None, None)
+                .map_err(|failure| failure.diagnostic(terminal.function.module, terminal.span))?;
+            let plan = crate::ir::MatchPlan::checked(await_expr, &project.resolutions)
+                .ok_or_else(|| unproved())?;
+            let worker = self.launch_task(
+                module, Value::fn_ref(target, name), vec![value], None, true, true, call_span,
+            )?;
+            let outcome = crate::builtins::task_await_outcome_bool(self, &worker, module, subject.span)?;
+            return self.eval_match_value(
+                module, scopes, await_expr.span, plan, self.expr_type(subject.id), outcome,
+            );
         }
         self.invoke_resolved_with_caller(first.function, target, vec![value], call_span, false,
             Some(CallerAwaitRoots {

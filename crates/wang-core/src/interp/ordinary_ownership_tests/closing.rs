@@ -61,6 +61,31 @@ fn assert_original(actual: &Diagnostic, expected: &Diagnostic) {
 
 #[test]
 fn close_cancels_only_real_owned_work_and_returns_the_original_error() {
+    // This test observes a *process-wide* notification sequence and parked
+    // count. An unrelated channel in a parallel test must not pulse either.
+    const ISOLATED: &str = "WANG_TEST_ISOLATED_PAIR_PARK";
+    if std::env::var_os(ISOLATED).is_none() {
+        let current = std::thread::current();
+        let name = current.name().expect("libtest thread");
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name, "--test-threads=1"])
+            .env(ISOLATED, "1")
+            .stdout(std::process::Stdio::piped())
+            .spawn().unwrap();
+        let deadline = Instant::now() + WAIT * 4;
+        while child.try_wait().unwrap().is_none() {
+            if Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("isolated channel test timed out");
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let result = child.wait_with_output().unwrap();
+        let log = String::from_utf8_lossy(&result.stdout);
+        assert!(result.status.success() && log.contains("1 passed; 0 failed"), "{log}");
+        return;
+    }
     let mut vm = loaded(SCOPED);
     install_single_worker(&mut vm);
     let foreign = call(&mut vm, "held_timer", vec![]);

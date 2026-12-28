@@ -16,7 +16,10 @@ struct Scratch(std::path::PathBuf);
 
 impl Scratch {
     fn new(label: &str) -> Self {
-        Self(support::exclusive_temp_dir(label))
+        // Run with a physical cwd. The host's temporary directory can be
+        // expressed as an 8.3 alias on Windows or a symlink on Unix.
+        let root = support::exclusive_temp_dir(label).canonicalize().unwrap();
+        Self(wang_core::source::plain_path(&root))
     }
 }
 
@@ -46,8 +49,7 @@ fn combined(output: &Output) -> String {
 
 const POSITIVE_FIXTURE: &str = r##"
 @Test fn os_platform() {
-    let platform = Os.Platform();
-    Assert(platform == "macos" || platform == "linux");
+    AssertEq(Os.Platform(), "@PLATFORM@");
 }
 
 @Test fn os_getenv_absent() {
@@ -103,8 +105,9 @@ const POSITIVE_FIXTURE: &str = r##"
 
 @Test fn fs_canonicalize() {
     Fs.CreateDirAll("canon-nested/dir");
-    AssertEq(Fs.Canonicalize("sample.txt"), Fs.Cwd() + "/sample.txt");
-    AssertEq(Fs.Canonicalize("canon-nested/dir/../../sample.txt"), Fs.Cwd() + "/sample.txt");
+    let expected = Fs.Cwd() + "@SEP@sample.txt";
+    AssertEq(Fs.Canonicalize("sample.txt"), expected);
+    AssertEq(Fs.Canonicalize("canon-nested/dir/../../sample.txt"), expected);
 }
 
 @Test fn yaml_stringify() {
@@ -156,7 +159,10 @@ fn write_positive_fixture(dir: &Path) -> &'static str {
     fs::write(dir.join("listing/b.txt"), "b").unwrap();
     fs::write(dir.join("sample.txt"), "hello 世界\n").unwrap();
     fs::write(dir.join("empty.txt"), "").unwrap();
-    fs::write(dir.join("parity.test.wang"), POSITIVE_FIXTURE).unwrap();
+    let fixture = POSITIVE_FIXTURE
+        .replace("@PLATFORM@", std::env::consts::OS)
+        .replace("@SEP@", if cfg!(windows) { r"\\" } else { "/" });
+    fs::write(dir.join("parity.test.wang"), fixture).unwrap();
     "parity.test.wang"
 }
 

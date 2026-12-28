@@ -46,11 +46,24 @@ async fn standalone(t: Task, opaque: any) -> int32 {
     return 7;
 }
 async fn step(n: int32) -> int32 { return n + 1; }
+fn local_step(n: int32) -> int32 { return n + 1; }
 async fn same_stack() -> int32 {
     let bytes = b"ABC";
     let package = new Parcel { nested: new Packet { data: 0 } };
     fill(package, bytes, true);
-    let advance = await step(1);
+    let advance = await local_step(1);
+    bytes.Set(1, 90);
+    return sample(package, true) + advance;
+}
+async fn typed_step() -> int32 {
+    let bytes = b"ABC";
+    let package = new Parcel { nested: new Packet { data: 0 } };
+    fill(package, bytes, true);
+    let advance = match (await step(1)) {
+        TaskOutcome.Ready(v) => v,
+        TaskOutcome.Cancelled() => -1,
+        TaskOutcome.Failed() => -2,
+    };
     bytes.Set(1, 90);
     return sample(package, true) + advance;
 }
@@ -88,4 +101,6 @@ fn checked_join_rejects_nested_alias_mutation_but_accepts_copies_and_sync_awaits
 
     let synchronous = vm.run_function(0, "same_stack", vec![]);
     assert!(matches!(synchronous, Ok(Value::Int(92))), "{synchronous:?}");
+    let typed = vm.run_function(0, "typed_step", vec![]);
+    assert!(matches!(typed, Ok(Value::Int(92))), "{typed:?}");
 }

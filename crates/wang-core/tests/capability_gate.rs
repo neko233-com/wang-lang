@@ -71,14 +71,24 @@ fn traversal_and_absolute_paths_are_sandboxed() {
     let mut vm = Vm::new(BufferHost::new());
     vm.load(project, false).unwrap();
 
-    for escaping in ["../escape", "/etc/hosts", "sub/../../escape"] {
+    // Windows rejects rooted paths that omit the drive before checking containment.
+    for (escaping, expected) in [
+        ("../escape", "SandboxViolation"),
+        ("sub/../../escape", "SandboxViolation"),
+        #[cfg(not(windows))]
+        ("/etc/hosts", "SandboxViolation"),
+        #[cfg(windows)]
+        ("/etc/hosts", "InvalidPath"),
+        #[cfg(windows)]
+        (r"C:\etc\hosts", "SandboxViolation"),
+    ] {
         let value = vm
             .run_function(0, "probe", vec![Value::str(escaping)])
             .unwrap();
         assert_eq!(
             envelope_kind(value),
-            "SandboxViolation",
-            "path `{escaping}` should be rejected as a sandbox escape"
+            expected,
+            "path `{escaping}` should be rejected before file access"
         );
     }
 }

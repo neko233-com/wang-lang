@@ -407,15 +407,15 @@ fn scalar_match_selected_guard_or_result_traps_without_visiting_other_arms() {
     let native = native_image(dir);
     support::wbc_archive(dir, "main.wang", "traps.wanglib");
     for (action, trace) in [("0", "1\n2\n"), ("1", "1\n3\n")] {
-        for output in [
-            wang(dir, &["run", "main.wang", "--", action, "0"]),
-            wang(dir, &["run", "traps.wanglib", "--", action, "0"]),
-            run(&native, dir, &[action, "0"]),
+        for (output, reason) in [
+            (wang(dir, &["run", "main.wang", "--", action, "0"]), "division by zero"),
+            (wang(dir, &["run", "traps.wanglib", "--", action, "0"]), "Run(DivideByZero)"),
+            (run(&native, dir, &[action, "0"]), "division by zero"),
         ] {
             assert!(!output.status.success(), "{output:?}");
             assert_eq!(output.stdout, trace.as_bytes(), "{output:?}");
             assert!(
-                String::from_utf8_lossy(&output.stderr).contains("division by zero"),
+                String::from_utf8_lossy(&output.stderr).contains(reason),
                 "{output:?}"
             );
         }

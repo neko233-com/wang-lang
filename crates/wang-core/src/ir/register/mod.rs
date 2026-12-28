@@ -183,6 +183,8 @@ pub enum Op {
         func: Reg,
         args: Box<[Reg]>,
         token: Option<Reg>,
+        /// Ordinary and token launches do not attach to the caller's scope.
+        detached: bool,
         /// Direct async calls and `Task.LaunchResumable` occupy the bounded
         /// resumable-frame pool and may suspend/release their worker.
         resumable: bool,

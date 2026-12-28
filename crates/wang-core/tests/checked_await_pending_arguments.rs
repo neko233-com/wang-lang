@@ -65,7 +65,11 @@ async fn scalar_evaluate(t: Task) {
 }
 async fn same_stack() -> int32 {
     let bytes = b"ABC";
-    return finish(bytes, make_packet(bytes, true), await step(), suffix(), true);
+    return finish(bytes, make_packet(bytes, true), match (await step()) {
+        TaskOutcome.Ready(v) => v,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    }, suffix(), true);
 }
 fn main() {}
 "#;

@@ -3382,52 +3382,7 @@ impl<H: Host> Vm<H> {
                     None => MatchPlan::lower(expr),
                 }.expect("checked match expression");
                 let subject = self.eval(module, scopes, plan.subject)?;
-                if let Some(layout) = subject_type.direct_inline_sum() {
-                    if subject.inline_layout() != Some(layout) {
-                        return Err(RuntimeError::new(module, expr.span, "invalid checked inline-sum layout"));
-                    }
-                } else if subject_type.owns_rc_handle() && subject.inline_layout() != Some(crate::types::InlineSum::RcOptionI64) {
-                    return Err(RuntimeError::new(module, expr.span, "invalid checked optional-reference layout"));
-                }
-                if let Type::PayloadEnum(key) = subject_type {
-                    if !matches!(&subject, Value::PayloadEnum(actual, _) if actual.as_ref() == key) {
-                        return Err(RuntimeError::new(module, expr.span, "invalid checked named enum identity"));
-                    }
-                }
-                for arm in plan.arms() {
-                    if !self.match_pattern(module, scopes, &subject, arm.pattern)? {
-                        continue;
-                    }
-                    let binding = match arm.pattern {
-                        PatternPlan::InlineSum(_, Some(name)) => Some((
-                            name,
-                            subject.inline_payload().expect("checked payload pattern"),
-                        )),
-                        PatternPlan::PayloadCase(case, Some(name)) => Some((
-                            name,
-                            case.payload(&subject).ok_or_else(|| RuntimeError::new(
-                                module, arm.result.span, "invalid checked named enum payload",
-                            ))?,
-                        )),
-                        _ => None,
-                    };
-                    let bound = if let Some((name, payload)) = binding {
-                        scopes.push(HashMap::from([(name.to_owned(), payload)]));
-                        true
-                    } else { false };
-                    let result = (|| {
-                        if let Some(guard) = arm.guard {
-                            let pass = self.eval(module, scopes, guard)?;
-                            if !cond_truthy(&pass, module, guard.span)? {
-                                return Ok(None);
-                            }
-                        }
-                        self.eval(module, scopes, arm.result).map(Some)
-                    })();
-                    if bound { scopes.pop(); }
-                    if let Some(value) = result? { return Ok(value); }
-                }
-                Err(RuntimeError::new(module, expr.span, "unmatched value in exhaustive match"))
+                self.eval_match_value(module, scopes, expr.span, plan, subject_type, subject)
             }
             ExprKind::WideInt(_) | ExprKind::Unary { .. } | ExprKind::Binary { .. }
             | ExprKind::Await(_) | ExprKind::Cast { .. } => {
@@ -3836,6 +3791,65 @@ impl<H: Host> Vm<H> {
                 }))
             }
         }
+    }
+
+    // Use the same checked arms for a normal match and for an already
+    // evaluated TaskOutcome. Never re-evaluate the task-producing operand.
+    fn eval_match_value(
+        &mut self,
+        module: usize,
+        scopes: &mut Vec<HashMap<String, Value>>,
+        span: Span,
+        plan: MatchPlan<'_>,
+        subject_type: Type,
+        subject: Value,
+    ) -> Result<Value, RuntimeError> {
+        if let Some(layout) = subject_type.direct_inline_sum() {
+            if subject.inline_layout() != Some(layout) {
+                return Err(RuntimeError::new(module, span, "invalid checked inline-sum layout"));
+            }
+        } else if subject_type.owns_rc_handle() && subject.inline_layout() != Some(crate::types::InlineSum::RcOptionI64) {
+            return Err(RuntimeError::new(module, span, "invalid checked optional-reference layout"));
+        }
+        if let Type::PayloadEnum(key) = subject_type {
+            if !matches!(&subject, Value::PayloadEnum(actual, _) if actual.as_ref() == key) {
+                return Err(RuntimeError::new(module, span, "invalid checked named enum identity"));
+            }
+        }
+        for arm in plan.arms() {
+            if !self.match_pattern(module, scopes, &subject, arm.pattern)? {
+                continue;
+            }
+            let binding = match arm.pattern {
+                PatternPlan::InlineSum(_, Some(name)) => Some((
+                    name,
+                    subject.inline_payload().expect("checked payload pattern"),
+                )),
+                PatternPlan::PayloadCase(case, Some(name)) => Some((
+                    name,
+                    case.payload(&subject).ok_or_else(|| RuntimeError::new(
+                        module, arm.result.span, "invalid checked named enum payload",
+                    ))?,
+                )),
+                _ => None,
+            };
+            let bound = if let Some((name, payload)) = binding {
+                scopes.push(HashMap::from([(name.to_owned(), payload)]));
+                true
+            } else { false };
+            let result = (|| {
+                if let Some(guard) = arm.guard {
+                    let pass = self.eval(module, scopes, guard)?;
+                    if !cond_truthy(&pass, module, guard.span)? {
+                        return Ok(None);
+                    }
+                }
+                self.eval(module, scopes, arm.result).map(Some)
+            })();
+            if bound { scopes.pop(); }
+            if let Some(value) = result? { return Ok(value); }
+        }
+        Err(RuntimeError::new(module, span, "unmatched value in exhaustive match"))
     }
 
     fn match_pattern(

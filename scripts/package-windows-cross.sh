@@ -75,10 +75,12 @@ if [ -z "$exe" ] || [ -z "$obj" ] || [ -z "$lib" ]; then
 fi
 
 hash_file() {
+    # GNU checksum tools escape filenames containing backslashes by adding
+    # a leading backslash to the entire line. Only hash the content here.
     if command -v sha256sum >/dev/null 2>&1; then
-        sha256sum "$1" | cut -d' ' -f1
+        sha256sum < "$1" | cut -d' ' -f1
     else
-        shasum -a 256 "$1" | cut -d' ' -f1
+        shasum -a 256 < "$1" | cut -d' ' -f1
     fi
 }
 rel() { printf '%s' "${1#"$out"/}"; }

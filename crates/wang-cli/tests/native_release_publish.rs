@@ -22,7 +22,7 @@ use windows_sys::Win32::Storage::FileSystem::{GetFileInformationByHandle, BY_HAN
 const MANIFEST: &str = "[package]\nname='terrain-release'\nversion='1.0.0'\nentry='main.wang'\n";
 const V1: &str = "fn main() { Io.Println(\"terrain generation 31\"); }\n";
 const V2: &str = "fn main() { Io.Println(\"terrain generation 53\"); }\n";
-const PRODUCT: [&str; 3] = ["terrain-release.exe", "terrain-release.obj", "wang.pack.json"];
+const PRODUCT: [&str; 4] = ["terrain-release.exe", "terrain-release.obj", "wang.pack.json", "terrain-release.whm"];
 
 struct Fixture(PathBuf);
 
@@ -109,7 +109,8 @@ struct Generation {
     image: Vec<u8>,
     object: Vec<u8>,
     pack: Vec<u8>,
-    files: [(u32, u32, u32); 3],
+    metadata: Vec<u8>,
+    files: [(u32, u32, u32); 4],
 }
 
 impl Generation {
@@ -117,7 +118,7 @@ impl Generation {
         let observed: BTreeSet<_> = fs::read_dir(path).unwrap()
             .map(|entry| entry.unwrap().file_name()).collect();
         assert_eq!(observed, BTreeSet::from(PRODUCT.map(OsString::from)));
-        let [(image_id, image), (object_id, object), (pack_id, pack)] = PRODUCT.map(|name| {
+        let [(image_id, image), (object_id, object), (pack_id, pack), (meta_id, metadata)] = PRODUCT.map(|name| {
             const LIMIT: u64 = 2 * 1024 * 1024;
             let file = fs::File::open(path.join(name)).unwrap();
             let len = file.metadata().unwrap().len();
@@ -132,7 +133,9 @@ impl Generation {
             assert_eq!(bytes.len() as u64, len);
             (id, bytes)
         });
-        Self { image, object, pack, files: [image_id, object_id, pack_id] }
+        assert!(metadata.starts_with(b"WHM1"));
+        assert!(object.windows(metadata.len()).any(|s| s == metadata.as_slice()));
+        Self { image, object, pack, metadata, files: [image_id, object_id, pack_id, meta_id] }
     }
 
     fn validate(&self, mode: &str, marker: &[u8], other: &[u8]) {
@@ -279,7 +282,7 @@ fn native_publish_new_app_generations_are_gui_and_can_relaunch_the_original() {
 }
 
 #[test]
-fn stock_release_fence_keeps_three_file_publish_and_refuses_unqualified_routes() {
+fn stock_release_fence_keeps_four_file_publish_and_refuses_unqualified_routes() {
     let f = Fixture(support::exclusive_temp_dir("stock-release-fence"));
     let root = &f.0;
     let environment = f.environment("first");

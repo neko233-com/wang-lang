@@ -95,7 +95,7 @@ fn main() { worker(-1); Io.Println("unreachable"); }
     let vm_stderr = String::from_utf8_lossy(&vm.stderr);
     assert!(vm_stderr.contains("array index -1 out of bounds (length 2)"), "{vm_stderr}");
     assert!(!vm_stderr.contains("task panic"));
-    assert_eq!(compiled.stderr, b"wang: get index out of bounds\n");
+    assert_eq!(compiled.stderr, b"wang: [E_TRAP_BOUNDS] main.wang:2: get index out of bounds\n");
 }
 
 #[test]

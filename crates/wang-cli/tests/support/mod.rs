@@ -83,6 +83,15 @@ pub fn wbc_archive_to(
     }
 }
 
+#[allow(dead_code)]
+pub fn assert_typed_wbc_refused(dir: &Path, input: &str, out: &str) {
+    let path = resolve(dir, out);
+    let prior = std::fs::read(&path).ok();
+    let error = try_wbc_archive_to(dir, input, out, "server").unwrap_err();
+    assert!(error.contains("[E_TYPED_TASK_EXECUTOR] typed tasks require the checked one-shot source VM"), "{error}");
+    assert_eq!(std::fs::read(&path).ok(), prior, "typed pack changed output");
+}
+
 /// Reserve a directory no other test process or fixture owns. Wall clocks can
 /// return the same tick to threads, and an older process ID can be reused.
 #[allow(dead_code)]

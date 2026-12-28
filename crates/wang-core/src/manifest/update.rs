@@ -186,7 +186,7 @@ pub(super) fn named_read(repo: &Path, args: &[&str]) -> Result<Vec<u8>, String> 
     Ok(output.stdout)
 }
 
-fn check_named_origin(repo: &Path, name: &str, origin: &str) -> Result<(), String> {
+pub(super) fn check_named_origin(repo: &Path, name: &str, origin: &str) -> Result<(), String> {
     let keys = named_read(repo, &["config", "--local", "--no-includes", "--name-only", "--list"])?;
     let keys = std::str::from_utf8(&keys).map_err(|_| "invalid typed Git cache configuration")?;
     if keys.lines().map(str::to_ascii_lowercase).any(|key| {

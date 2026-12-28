@@ -11,7 +11,7 @@
 use std::sync::Arc;
 use wang_core::ast::{Block, Stmt};
 use wang_core::driver::build_sources;
-use wang_core::ir::{dense_list_binding, dense_list_call};
+use wang_core::ir::{dense_list_binding, dense_list_call, DenseListBinding, DenseListOp};
 use wang_core::{BufferHost, CheckedProject, Value, Vm};
 
 fn checked(text: &str) -> Arc<CheckedProject> {
@@ -73,7 +73,7 @@ fn walk_block<'a>(block: &'a Block, inits: &mut Vec<&'a wang_core::ast::Expr>, c
 }
 
 #[test]
-fn ordinary_list_uses_keep_the_generic_representation() {
+fn only_proved_non_escaping_list_pushes_use_the_win64_dense_representation() {
     let cases: &[(&str, &str)] = &[
         ("", "rows.Push(2); rows.Push(3);"),
         ("", "let removed = rows.Pop();"),
@@ -83,7 +83,7 @@ fn ordinary_list_uses_keep_the_generic_representation() {
         ("", "let dynamic: any = rows;"),
         (" -> List<int32>", "return rows;"),
     ];
-    for (sig, tail) in cases {
+    for &(sig, tail) in cases {
         let source = format!(
             "fn holder(){sig} {{ let rows: List<int32> = List.New(); rows.Push(1); {tail} }}"
         );
@@ -93,6 +93,22 @@ fn ordinary_list_uses_keep_the_generic_representation() {
         let mut inits = Vec::new();
         let mut calls = Vec::new();
         walk_block(body, &mut inits, &mut calls);
+        if tail == "rows.Push(2); rows.Push(3);"
+            && cfg!(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))
+        {
+            assert_eq!(inits.len(), 1);
+            let Some(DenseListBinding::Allocate { owner }) =
+                dense_list_binding(&project, f.module, inits[0]).unwrap()
+            else { panic!("local int32 pushes need one proved owner") };
+            assert_eq!(calls.len(), 3);
+            for call in calls {
+                let site = dense_list_call(&project, f.module, call).unwrap().unwrap();
+                assert_eq!(site.owner, owner);
+                assert_eq!(site.op, DenseListOp::Push);
+                assert_eq!(site.operands.len(), 1);
+            }
+            continue;
+        }
         for init in inits {
             assert!(
                 dense_list_binding(&project, f.module, init).unwrap().is_none(),

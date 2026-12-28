@@ -60,21 +60,54 @@ async fn pure(t: Task) -> bool { return true; }
 
 async fn transient_prefix(t: Task) -> int32 {
     let bytes = b"ABC";
-    let result = finish(bytes, make_packet(bytes, true), await bridge(observed(t)), suffix(), true);
+    let result = finish(bytes, make_packet(bytes, true), match (await bridge(observed(t))) {
+        TaskOutcome.Ready(v) => v,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    }, suffix(), true);
     return result;
 }
 async fn changed_lexical(t: Task) {
     let bytes = b"ABC";
     let retained = make_packet(bytes, false);
-    scalar(7 as int32, await bridge(change_caller_alias(t, retained, bytes)), suffix());
+    scalar(7 as int32, match (await bridge(change_caller_alias(t, retained, bytes))) {
+        TaskOutcome.Ready(v) => v,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    }, suffix());
 }
 async fn copied_return(t: Task) -> int32 {
     let bytes = b"ABC";
-    return finish(bytes, make_packet(bytes, false), await bridge(observed(t)), suffix(), false);
+    return finish(bytes, make_packet(bytes, false), match (await bridge(observed(t))) {
+        TaskOutcome.Ready(v) => v,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    }, suffix(), false);
 }
-async fn pure_same_stack(t: Task) -> int32 {
+fn guard_once(value: bool) -> bool {
+    Io.Println("guard");
+    return value;
+}
+fn arm_once(value: bool) -> bool {
+    Io.Println("arm");
+    return value;
+}
+async fn guarded_return(t: Task) -> int32 {
     let bytes = b"ABC";
-    return finish(bytes, make_packet(bytes, true), await pure(observed(t)), suffix(), true);
+    return finish(bytes, make_packet(bytes, false), match (await bridge(observed(t))) {
+        TaskOutcome.Ready(v) if (guard_once(v)) => arm_once(v),
+        TaskOutcome.Ready(_) => false,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    }, suffix(), false);
+}
+async fn pure_without_join(t: Task) -> int32 {
+    let bytes = b"ABC";
+    return finish(bytes, make_packet(bytes, true), match (await pure(observed(t))) {
+        TaskOutcome.Ready(v) => v,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    }, suffix(), true);
 }
 fn main() {}
 "#;
@@ -101,12 +134,16 @@ fn checked_await_bridge_admits_actual_caller_roots_before_the_child_join() {
         assert_eq!(vm.host().take_out(), "prefix\noperand\n");
     }
 
-    for (entry, expected) in [("copied_return", 66), ("pure_same_stack", 90)] {
+    for (entry, expected, trace) in [
+        ("copied_return", 66, "prefix\noperand\nsuffix\ncallee\n"),
+        ("guarded_return", 66, "prefix\noperand\nguard\narm\nsuffix\ncallee\n"),
+        ("pure_without_join", 90, "prefix\noperand\nsuffix\ncallee\n"),
+    ] {
         let task = vm.run_function(0, "deadline", vec![]).unwrap();
         let result = vm.run_function(0, entry, vec![task.clone()]);
         let retired = vm.run_function(0, "retire", vec![task]);
         assert!(matches!(retired, Ok(Value::Bool(true))), "{retired:?}");
         assert!(matches!(&result, Ok(Value::Int(value)) if *value == expected), "{result:?}");
-        assert_eq!(vm.host().take_out(), "prefix\noperand\nsuffix\ncallee\n");
+        assert_eq!(vm.host().take_out(), trace);
     }
 }

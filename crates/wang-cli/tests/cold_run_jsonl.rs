@@ -170,7 +170,11 @@ fn recoverable_values_and_fatal_diagnostics_are_distinct_after_packaging() {
             if !archived {
                 let pe = launch(&src, &exe, arg, code);
                 assert_eq!(pe.stdout, stdout);
-                let error = failure.map(|message| format!("wang: {message}\n")).unwrap_or_default();
+                let error = failure.map(|message| {
+                    let call = format!("Panic(\"{message}\");");
+                    let line = SOURCE.lines().position(|s| s.contains(&call)).unwrap() + 1;
+                    format!("wang: module-0/src/main.wang:{line}: {message}\n")
+                }).unwrap_or_default();
                 assert_eq!(pe.stderr, error.as_bytes());
             }
         }

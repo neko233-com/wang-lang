@@ -272,6 +272,12 @@ impl Selections {
             .then(|| update::remote_ref(name, dep))
             .transpose()?;
         if mode == Mode::Update && source.is_some() {
+            // Refuse a foreign cache before reading HEAD for rollback. Even a
+            // newly initialized repository can point at an unrelated origin.
+            if named && cache.join(".git").is_dir() {
+                update::installed_named_slot(&cache, name)?;
+                update::check_named_origin(&cache, name, origin)?;
+            }
             // Snapshot before clone/checkout/fetch. Any later validation,
             // graph or lock-publish failure restores the prior cache states.
             self.updates.watch(&cache)?;

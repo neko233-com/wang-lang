@@ -12,6 +12,9 @@
 
 ## 2026-12-28 · 1.0.8 运行时与本地工作流检查
 
+- Win64 原始视图在类型化等待转发前检查。覆盖短路、调用栈、挂起参数、匹配守卫与同步对照。Windows 本机复测 `checked_await_*` 和两组类型化结果用例共 9 项通过。宿主同时检查模块拒绝与会话快照拒绝。移除测试观察点与异步完成的竞争，进程级通道通知计数在独立进程中断言。
+- CLI 原生错误位置来自实际表达式。冷启动归档和离线 Git 身份测试 `cargo test -p wang-cli --test cold_run_jsonl --test identity_application_lock` 共 3 项通过。只读 Git 查询仅针对 Windows 子进程初始化失败做有限重试。Linux 安装脚本在本机 Kiri 断网、无 curl/tar 环境下用两个本地版本夹具验证切换、回滚和列出，下载仍拒绝缺失工具。
+- 新生成的 WBC 可使用独立任务标记和内建编号 639。先升级消费者，再更新归档。回退时使用配套旧归档。兼容边界详见 [WBC 所有权](wbc-handle-lifetime.md)。
 - 拆开规格审计与可执行验证。首次全量检查因 6 份历史提案中断，修订后 814 项严格验证通过。之后 OpenSpec 独立运行，默认开发与发布不依赖其 CLI。Windows 夹具使用展开后的临时目录名，避免 8.3 别名引起不一致。
 - Windows 原生 `os.exec` 先复现子进程状态码 1，预期为 7。修复后 `wang test tests/NativeFs.test.wang --strict` 和追加 `--native` 均为 3 项通过，0 失败，0 跳过。
 

@@ -150,10 +150,14 @@ fn check_route(dir: &Path, exe: &Path, run: &str, archive: bool) {
         let bad = app(args, 1);
         assert!(bad.stdout.is_empty(), "{run} {args}: {:?}", bad.stdout);
         let err = std::str::from_utf8(bad.stderr.as_slice()).unwrap();
-        assert!(
-            err.lines().any(|line| line.ends_with(message)),
-            "{run} {args}: {err}"
-        );
+        if archive {
+            let detail = format!("Run(Native({message:?}))");
+            assert_eq!(err.lines().count(), 1, "{run} {args}: {err}");
+            assert!(err.starts_with("WBC main failed:") && err.trim_end().ends_with(&detail),
+                "{run} {args}: {err}");
+        } else {
+            assert!(err.lines().any(|line| line.ends_with(message)), "{run} {args}: {err}");
+        }
     };
     for (bytes, position) in [
         ("80", 0),                 // isolated continuation

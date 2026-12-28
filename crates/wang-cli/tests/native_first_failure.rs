@@ -79,7 +79,7 @@ fn standalone_first_trap_stops_before_later_argument_or_callee() {
     let native = run(&image, dir, &[]);
     assert_eq!(native.status.code(), Some(1), "{native:?}");
     assert_eq!(native.stdout, vm.stdout);
-    assert_eq!(native.stderr, b"wang: division by zero\n");
+    assert_eq!(native.stderr, b"wang: [E_TRAP_DIV_ZERO] main.wang:3: division by zero\n");
 }
 
 fn failed_suite(dir: &Path, source: &str) -> (Output, Output) {
@@ -280,14 +280,14 @@ fn change_row(index: int) {
     assert_eq!(
         diagnostics.lines().take(8).collect::<Vec<_>>(),
         [
-            "division by zero",
+            "[E_TRAP_DIV_ZERO] cases.test.wang:3: division by zero",
             "assertion failed",
             "first panic",
-            "get index out of bounds",
-            "set index out of bounds",
+            "[E_TRAP_BOUNDS] get index out of bounds",
+            "[E_TRAP_BOUNDS] set index out of bounds",
             "predicate panic",
             "packed record array index out of bounds",
-            "division by zero",
+            "[E_TRAP_DIV_ZERO] cases.test.wang:63: division by zero",
         ],
         "{diagnostics}"
     );

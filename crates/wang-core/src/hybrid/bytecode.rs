@@ -793,6 +793,8 @@ pub const BUILTIN_SEQ_REMOVE_AT_BOOL: u32 = 635;
 pub const BUILTIN_OWNER_BIND: u32 = 636;
 pub const BUILTIN_OWNER_RELEASE: u32 = 637;
 pub const BUILTIN_OWNER_END_TEMPS: u32 = 638;
+/// UTF-8 lexical order, returning -1, 0 or 1. Older readers reject this ID.
+pub const BUILTIN_STRING_COMPARE: u32 = 639;
 /// Target tag values for `BUILTIN_ANY_CAST_INT`: 0..=3 signed i8/i16/i32/i64,
 /// 4..=7 unsigned u8/u16/u32/u64.
 pub const ANY_CAST_INT_TAG_I8: i32 = 0;
@@ -845,6 +847,7 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_STRING_CONCAT => BuiltinSig { params: R2, ret: R },
         BUILTIN_STRING_CONTAINS => BuiltinSig { params: R2, ret: I64 },
         BUILTIN_STRING_EQUALS => BuiltinSig { params: R2, ret: I64 },
+        BUILTIN_STRING_COMPARE => BuiltinSig { params: R2, ret: I32 },
         BUILTIN_REFLECT_TYPE_OF => BuiltinSig { params: R1, ret: R },
         BUILTIN_MATH_ABS | BUILTIN_MATH_SQRT | BUILTIN_MATH_FLOOR | BUILTIN_MATH_CEIL
         | BUILTIN_MATH_ROUND | BUILTIN_MATH_SIN | BUILTIN_MATH_COS | BUILTIN_MATH_TAN
@@ -1491,7 +1494,19 @@ pub struct Instruction {
     pub imm: u32,
 }
 
+/// Only TaskLaunch and TaskLaunchWith use this flag. Old validators reject
+/// flagged windows as out of range. Clear bits preserve older archives.
+pub(crate) const TASK_DETACHED: u32 = 1 << 31;
+
 impl Instruction {
+    fn detached_task(&self) -> bool {
+        matches!(self.op, Op::TaskLaunch | Op::TaskLaunchWith) && self.imm & TASK_DETACHED != 0
+    }
+
+    fn task_base(&self) -> usize {
+        if self.detached_task() { (self.imm & !TASK_DETACHED) as usize } else { self.imm as usize }
+    }
+
     pub fn new(op: Op, a: u8, b: u8, c: u8, imm: u32) -> Self {
         Self { op, a, b, c, imm }
     }
@@ -1798,6 +1813,19 @@ pub trait VmHost {
         Ok(())
     }
 
+    /// A detached invocation has no parent obligation. Hosts with an
+    /// explicit scheduler may override this independently of linked launch.
+    fn spawn_detached_task(
+        &mut self,
+        method: u64,
+        args: Vec<Value>,
+        token: Option<u64>,
+        unit: &CodeUnit,
+        method_codes: &HashMap<MethodHandle, u32>,
+    ) -> Option<u64> {
+        self.spawn_task(method, args, token, unit, method_codes, false)
+    }
+
     /// Spawn a WBC task on a host-provided worker thread. Returning `None`
     /// keeps the interpreter's lazy inline task fallback.
     fn spawn_task(
@@ -1908,8 +1936,8 @@ pub fn verify_method_types(
             Op::TaskLaunch | Op::TaskLaunchAsync => {
                 reg(ins.a, pc)?;
                 reg(ins.b, pc)?;
-                let start = ins.imm as usize;
-                if start + ins.c as usize > regs {
+                let start = ins.task_base();
+                if start > regs || ins.c as usize > regs - start {
                     return Err(BytecodeError::ArgWindowOutOfRange { method, pc });
                 }
             }
@@ -2072,8 +2100,8 @@ pub fn verify_method_types(
             Op::TaskLaunchWith => {
                 reg(ins.a, pc)?;
                 reg(ins.b, pc)?;
-                let start = ins.imm as usize;
-                if start + ins.c as usize > regs {
+                let start = ins.task_base();
+                if ins.c == 0 || start > regs || ins.c as usize > regs - start {
                     return Err(BytecodeError::ArgWindowOutOfRange { method, pc });
                 }
             }
@@ -2337,7 +2365,7 @@ pub fn verify_method_types(
             Op::MakeFn => write(&mut out, ins.a, RegType::Ref),
             Op::TaskLaunch | Op::TaskLaunchAsync => {
                 read(&state, ins.b, RegType::Ref, pc)?;
-                let start = ins.imm as usize;
+                let start = ins.task_base();
                 for r in start..start + ins.c as usize {
                     if state.get(r).copied().flatten().is_none() {
                         return Err(BytecodeError::UninitializedRegister {
@@ -2412,9 +2440,9 @@ pub fn verify_method_types(
                 read_known(&state, ins.a, pc)?;
             }
             Op::FinallyEnd => {}
-            Op::TaskLaunchWith | Op::TaskLaunchAsync => {
+            Op::TaskLaunchWith => {
                 read(&state, ins.b, RegType::Ref, pc)?;
-                let start = ins.imm as usize;
+                let start = ins.task_base();
                 for r in start..start + ins.c as usize {
                     if state.get(r).copied().flatten().is_none() {
                         return Err(BytecodeError::UninitializedRegister {
@@ -2517,7 +2545,7 @@ pub fn verify_method_types(
             }
             Op::TaskLaunch | Op::TaskLaunchAsync => {
                 check(ins.b)?;
-                let start = ins.imm as usize;
+                let start = ins.task_base();
                 for r in start..start + ins.c as usize {
                     check(r as u8)?;
                 }
@@ -2562,9 +2590,9 @@ pub fn verify_method_types(
                 check(ins.c)?;
             }
             Op::Throw | Op::Rethrow => check(ins.a)?,
-            Op::TaskLaunchWith | Op::TaskLaunchAsync => {
+            Op::TaskLaunchWith => {
                 check(ins.b)?;
-                let start = ins.imm as usize;
+                let start = ins.task_base();
                 for r in start..start + ins.c as usize {
                     check(r as u8)?;
                 }
@@ -3111,6 +3139,7 @@ enum WbcTaskState {
 }
 
 struct WbcTask {
+    detached: bool,
     retire_on_terminal: bool,
     captures: Vec<Pin>,
     result_pin: Option<Pin>,
@@ -3177,6 +3206,12 @@ fn wbc_cancelled_locked(table: &HashMap<u64, WbcTask>, id: u64) -> bool {
         cursor = task.parent;
     }
     false
+}
+
+pub(super) fn wbc_can_select_pair() -> bool {
+    let Some(id) = wbc_current_task_id() else { return true };
+    let table = wbc_task_table().lock().expect("task table poisoned");
+    table.get(&id).is_some_and(|task| !task.detached)
 }
 
 /// True when the worker currently executing on this thread was cancelled.
@@ -3389,17 +3424,18 @@ fn create_wbc_task(
     args: Vec<Value>,
     token: Option<u64>,
     resumable: bool,
+    detached: bool,
 ) -> Result<u64, VmError> {
     let id = next_task_id()?;
     let handle = WBC_TASK_HANDLE_BASE | id;
     let current = wbc_current_task_id();
     let mut table = wbc_task_table().lock().expect("task table poisoned");
-    let parent = wbc_attach_parent(&mut table, current);
+    let parent = wbc_attach_parent(&mut table, current.filter(|_| !detached));
     if resumable && !wbc_resumable_capacity_available(&table) {
         table.insert(
             id,
             WbcTask {
-                retire_on_terminal: false,
+                detached, retire_on_terminal: false,
                 captures: Vec::new(),
                 result_pin: None,
                 method: function,
@@ -3433,7 +3469,7 @@ fn create_wbc_task(
     table.insert(
         id,
         WbcTask {
-            retire_on_terminal: false,
+            detached, retire_on_terminal: false,
             captures: argument_pins(&args, token),
             result_pin: None,
             method: function,
@@ -3475,6 +3511,7 @@ pub(crate) fn spawn_wbc_task_with<F>(
     runner: F,
     resumer: Option<WbcResumer>,
     resumable: bool,
+    detached: bool,
     drop_inputs: Option<Box<dyn FnOnce() -> bool + Send>>,
 ) -> Option<u64>
 where
@@ -3485,12 +3522,12 @@ where
     let current = wbc_current_task_id();
     {
         let mut table = wbc_task_table().lock().expect("task table poisoned");
-        let parent = wbc_attach_parent(&mut table, current);
+        let parent = wbc_attach_parent(&mut table, current.filter(|_| !detached));
         if resumable && !wbc_resumable_capacity_available(&table) {
             table.insert(
                 id,
                 WbcTask {
-                    retire_on_terminal: false,
+                    detached, retire_on_terminal: false,
                     captures: Vec::new(),
                     result_pin: None,
                     method,
@@ -3526,7 +3563,7 @@ where
         table.insert(
             id,
             WbcTask {
-                retire_on_terminal: false,
+                detached, retire_on_terminal: false,
                 captures: argument_pins(&args, token),
                 result_pin: None,
                 method,
@@ -3684,7 +3721,7 @@ fn ensure_wbc_resume_scheduler() {
 }
 
 fn needs_resumer(task:&WbcTask)->bool {
-    task.suspended.is_some() || task.resuming || (task.deadline_at.is_some() && task.retire_on_terminal)
+    task.suspended.is_some() || task.resuming || (task.deadline_at.is_some() && !task.body_done)
 }
 
 fn wbc_resume_tick() -> bool {
@@ -3695,7 +3732,7 @@ fn wbc_resume_tick() -> bool {
         let retired = std::mem::take(&mut *RETIRING.lock().unwrap());
         for id in retired { retire_task(&mut table,id); }
         let deadlines: Vec<_> = table.iter().filter_map(|(&id, task)| {
-            (task.retire_on_terminal && task.deadline_at.is_some()).then_some(id)
+            (!task.body_done && task.deadline_at.is_some()).then_some(id)
         }).collect();
         for id in deadlines { refresh_wbc_deadline(&mut table,id); }
         let targets: Vec<u64> = table
@@ -3861,16 +3898,20 @@ pub fn drain_wbc_tasks() {
 }
 
 fn create_wbc_after_ms_task(delay_ms: i64) -> Result<u64,VmError> {
+    let detached = false;
     let id = next_task_id()?;
     let handle = WBC_TASK_HANDLE_BASE | id;
     let current = wbc_current_task_id();
     let mut table = wbc_task_table().lock().expect("task table poisoned");
-    let parent = wbc_attach_parent(&mut table, current);
-    if (0..=60_000).contains(&delay_ms) {
+    let parent = wbc_attach_parent(&mut table, current.filter(|_| !detached));
+    // Match the process-wide Windows timer queue. Only live deadlines
+    // occupy capacity. Terminal handles can still be observed and joined.
+    let valid_delay = (0..=60_000).contains(&delay_ms);
+    if valid_delay && table.values().filter(|t| t.deadline_at.is_some() && !t.body_done).count() < 256 {
         table.insert(
             id,
             WbcTask {
-                retire_on_terminal: false,
+                detached, retire_on_terminal: false,
                 captures: Vec::new(),
                 result_pin: None,
                 method: u64::MAX,
@@ -3905,7 +3946,7 @@ fn create_wbc_after_ms_task(delay_ms: i64) -> Result<u64,VmError> {
         table.insert(
             id,
             WbcTask {
-                retire_on_terminal: false,
+                detached, retire_on_terminal: false,
                 captures: Vec::new(),
                 result_pin: None,
                 method: u64::MAX,
@@ -3924,7 +3965,7 @@ fn create_wbc_after_ms_task(delay_ms: i64) -> Result<u64,VmError> {
                 result: None,
                 thrown: Some(Value::I64(0)),
                 deadline_at: None,
-                deadline_failure: 1,
+                deadline_failure: if valid_delay { 2 } else { 1 },
                 spawned: false,
                 resumer: None,
                 suspended: None,
@@ -3935,6 +3976,9 @@ fn create_wbc_after_ms_task(delay_ms: i64) -> Result<u64,VmError> {
         );
         finalize_wbc_tasks(&mut table, id);
     }
+    if table.get(&id).is_some_and(|task| task.deadline_at.is_some()) {
+        ensure_wbc_resume_scheduler();
+    }
     Ok(resource::publish(handle))
 }
 
@@ -3944,7 +3988,7 @@ fn refresh_wbc_deadline(table: &mut HashMap<u64, WbcTask>, id: u64) {
             && !task.body_done
             && task
                 .deadline_at
-                .is_some_and(|deadline| std::time::Instant::now() >= deadline)
+                .is_some_and(|deadline| std::time::Instant::now() >= deadline || wbc_cancelled_locked(table, id))
     });
     if !reached {
         return;
@@ -4003,7 +4047,7 @@ fn join_wbc_task(
             if task.state != WbcTaskState::Pending {
                 return Ok(WbcJoined::Ready(task.state, task.result, task.thrown));
             }
-            if task.started || task.spawned || task.body_done {
+            if task.started || task.spawned || task.body_done || task.deadline_at.is_some() {
                 let _guard = wbc_task_condvar()
                     .wait_timeout(guard, std::time::Duration::from_millis(10))
                     .expect("task table poisoned")
@@ -5145,42 +5189,23 @@ fn run_body(
             Op::MakeFn => {
                 regs[a] = Value::Ref(ins.imm as u64);
             }
-            Op::TaskLaunch | Op::TaskLaunchAsync => {
+            Op::TaskLaunch | Op::TaskLaunchAsync | Op::TaskLaunchWith => {
                 let resumable = ins.op == Op::TaskLaunchAsync;
+                let detached = ins.detached_task();
                 let function = expect_ref_opt(regs[b])?;
-                let start = ins.imm as usize;
-                let worker_args = regs[start..start + c].to_vec();
-                let handle = host
-                    .spawn_task(
-                        function,
-                        worker_args.clone(),
-                        None,
-                        unit,
-                        method_codes,
-                        resumable,
-                    )
-                    .map(Ok).unwrap_or_else(|| create_wbc_task(function, worker_args, None, resumable))?;
-                regs[a] = Value::Ref(handle);
-            }
-            Op::TaskLaunchWith => {
-                let function = expect_ref_opt(regs[b])?;
-                let start = ins.imm as usize;
-                let token = match regs[start] {
-                    Value::Ref(handle) => Some(handle),
-                    _ => None,
+                let start = ins.task_base();
+                let with_token = ins.op == Op::TaskLaunchWith;
+                let token = if with_token { Some(expect_ref_opt(regs[start])?) } else { None };
+                let worker_args = regs[start + usize::from(with_token)..start + c].to_vec();
+                let handle = if detached {
+                    host.spawn_detached_task(function, worker_args.clone(), token, unit, method_codes)
+                } else {
+                    host.spawn_task(function, worker_args.clone(), token, unit, method_codes, resumable)
                 };
-                let worker_args = regs[start + 1..start + c].to_vec();
-                let handle = host
-                    .spawn_task(
-                        function,
-                        worker_args.clone(),
-                        token,
-                        unit,
-                        method_codes,
-                        false,
-                    )
-                    .map(Ok).unwrap_or_else(|| create_wbc_task(function, worker_args, token, false))?;
-                regs[a] = Value::Ref(handle);
+                regs[a] = Value::Ref(match handle {
+                    Some(handle) => handle,
+                    None => create_wbc_task(function, worker_args, token, resumable, detached)?,
+                });
             }
             Op::GetGlobalI32 => {
                 regs[a] = host.get_global(ins.imm, RegType::I32)?;
@@ -5490,6 +5515,37 @@ mod tests {
         fn exception_is_type(&mut self, thrown: &Value, catch_type: TypeHandle) -> bool {
             self.accept && matches!(thrown, Value::Ref(1)) && catch_type == TypeHandle(7)
         }
+    }
+
+    #[test]
+    fn detached_launch_flag_does_not_weaken_operand_validation() {
+        let (natives, fields) = empty_ctx();
+        let ctx = VerifyContext { natives: &natives, fields: &fields };
+        let check = |op, count, base| {
+            let code = MethodCode {
+                sig: MethodSig::new(vec![RegType::Ref, RegType::Ref], RegType::Ref),
+                num_regs: 3,
+                pool: vec![],
+                handlers: vec![],
+                code: vec![
+                    Instruction::new(op, 2, 0, count, base),
+                    Instruction::new(Op::Ret, 2, 1, 0, 0),
+                ],
+            };
+            verify_unit(&[code], &ctx)
+        };
+        for op in [Op::TaskLaunch, Op::TaskLaunchWith] {
+            let old = Instruction::new(op, 2, 0, 1, 1);
+            assert!(!old.detached_task());
+            assert_eq!(old.task_base(), 1);
+            assert!(check(op, 1, 1).is_ok());
+            assert!(check(op, 1, TASK_DETACHED | 1).is_ok());
+            for invalid in [1 << 30, (1 << 30) | TASK_DETACHED, TASK_DETACHED | 3, u32::MAX] {
+                assert!(matches!(check(op, 1, invalid), Err(BytecodeError::ArgWindowOutOfRange { .. })));
+            }
+        }
+        assert!(check(Op::TaskLaunchWith, 0, TASK_DETACHED).is_err());
+        assert!(check(Op::TaskLaunchAsync, 1, TASK_DETACHED | 1).is_err());
     }
 
     #[test]

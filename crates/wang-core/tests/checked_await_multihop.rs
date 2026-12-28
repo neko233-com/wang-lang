@@ -47,27 +47,47 @@ async fn terminal(t: Task) -> bool {
     return joined;
 }
 async fn inner_relay(t: Task) -> bool {
-    let joined = await terminal(t);
+    let joined = match (await terminal(t)) {
+        TaskOutcome.Ready(v) => v,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     return joined;
 }
 async fn outer_relay(t: Task) -> bool {
-    let joined = await inner_relay(t);
+    let joined = match (await inner_relay(t)) {
+        TaskOutcome.Ready(v) => v,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     return joined;
 }
 
 async fn pure_terminal(t: Task) -> bool { return true; }
 async fn pure_relay(t: Task) -> bool {
-    let result = await pure_terminal(t);
+    let result = match (await pure_terminal(t)) {
+        TaskOutcome.Ready(v) => v,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    };
     return result;
 }
 
 async fn retained_by_oldest(t: Task, raw: bool) -> int32 {
     let bytes = b"ABC";
-    return finish(bytes, make_packet(bytes, raw), await outer_relay(observed(t)), suffix(), raw);
+    return finish(bytes, make_packet(bytes, raw), match (await outer_relay(observed(t))) {
+        TaskOutcome.Ready(v) => v,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    }, suffix(), raw);
 }
 async fn pure_same_stack(t: Task) -> int32 {
     let bytes = b"ABC";
-    return finish(bytes, make_packet(bytes, true), await pure_relay(observed(t)), suffix(), true);
+    return finish(bytes, make_packet(bytes, true), match (await pure_relay(observed(t))) {
+        TaskOutcome.Ready(v) => v,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    }, suffix(), true);
 }
 fn main() {}
 "#;

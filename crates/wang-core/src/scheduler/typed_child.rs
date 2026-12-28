@@ -606,7 +606,8 @@ mod tests {
                     let (reserved, live, events) = ledger.snapshot();
                     let observed = (reserved, live, events,
                         queue_at_marker.state.pending.load(Ordering::SeqCst),
-                        builtins::probe_linked_dormant(parent), std::thread::current().id());
+                        builtins::probe_linked_dormant(parent), std::thread::current().id(),
+                        builtins::probe_scope(parent));
                     let _ = marked.try_send(observed);
                     if case == Case::Cancel {
                         let opened = continue_marker.recv_timeout(CAP);
@@ -619,7 +620,7 @@ mod tests {
             start_result.recv_timeout(CAP).expect("initial gate acknowledgement")
                 .expect("initial worker fixture gate timed out");
             if case != Case::Rejected {
-                let (reserved, live, events, pending, dormant, worker) = marker.recv_timeout(CAP)
+                let (reserved, live, events, pending, dormant, worker, scope_at_marker) = marker.recv_timeout(CAP)
                     .expect("unrelated queued work ran before the linked child");
                 let child = events.iter().find_map(|event| match *event {
                     Event::Bound(child, Origin::Worker(owner), Some(actual_parent), Route::Ordinary)
@@ -630,7 +631,8 @@ mod tests {
                 assert_ne!(worker, std::thread::current().id());
                 assert!(events.contains(&Event::JoinParked(parent)));
                 assert!(!events.contains(&Event::Running(child)));
-                assert_eq!(builtins::probe_scope(parent), (1, false, false));
+                // The worker can start the child as soon as it sends the marker.
+                assert_eq!(scope_at_marker, (1, false, false));
                 if case == Case::Cancel {
                     let cancelled = running.completion.cancel_linked_parent_fixture(root, queue.identity());
                     // Cancellation is requested on the already held exact

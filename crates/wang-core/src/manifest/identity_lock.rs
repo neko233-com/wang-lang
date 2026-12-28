@@ -55,7 +55,13 @@ pub(super) fn offline_git_command(root: &Path, args: &[&str]) -> Command {
     // Identity reads open packed objects too. Use the same per-process
     // path support as the named cache writer without changing OS settings.
     #[cfg(windows)]
-    git.args(["-c", "core.longpaths=true"]);
+    {
+        use std::os::windows::process::CommandExt;
+        // A detached caller has no console to inherit. Read-only Git
+        // queries use pipes and never need to create console windows.
+        git.creation_flags(0x0800_0000 /* CREATE_NO_WINDOW */)
+            .args(["-c", "core.longpaths=true"]);
+    }
     git.arg("-C")
         .arg(root)
         .args(args)
@@ -65,12 +71,25 @@ pub(super) fn offline_git_command(root: &Path, args: &[&str]) -> Command {
 }
 
 pub(super) fn git_read(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
-    let output = offline_git_command(root, args).output()
-        .map_err(|_| "cannot run Git for checked identity".to_string())?;
+    let read = || offline_git_command(root, args).output()
+        .map_err(|_| "cannot run Git for checked identity".to_string());
+    let output = read()?;
+    #[cfg(windows)]
+    let output = {
+        // STATUS_DLL_INIT_FAILED happens before Git executes. Only retry
+        // this startup failure, never a Git refusal or a mutating command.
+        let mut result = output;
+        for delay in [25, 100] {
+            if result.status.code() != Some(0xc000_0142u32 as i32) { break; }
+            std::thread::sleep(std::time::Duration::from_millis(delay));
+            result = read()?;
+        }
+        result
+    };
     if !output.status.success() {
         return Err(format!(
-            "cannot read Git {} in the installed identity cache",
-            args[0]
+            "cannot read Git {} in the installed identity cache ({})",
+            args[0], output.status
         ));
     }
     Ok(output.stdout)

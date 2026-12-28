@@ -34,7 +34,7 @@ use crate::hybrid::bytecode::{
     BUILTIN_STRING_REPLACE, BUILTIN_STRING_SPLIT, BUILTIN_STRING_STARTS_WITH,
     BUILTIN_STRING_SUBSTR, BUILTIN_STRING_TO_F64, BUILTIN_STRING_TO_I64,
     BUILTIN_STRING_TO_INT, BUILTIN_STRING_TO_LOWER, BUILTIN_STRING_TO_UPPER,
-    BUILTIN_STRING_TRIM, BUILTIN_STRING_EQUALS, BUILTIN_REFLECT_TYPE_OF,
+    BUILTIN_STRING_TRIM, BUILTIN_STRING_EQUALS, BUILTIN_STRING_COMPARE, BUILTIN_REFLECT_TYPE_OF,
     BUILTIN_MATH_ABS, BUILTIN_MATH_SQRT, BUILTIN_MATH_FLOOR, BUILTIN_MATH_CEIL,
     BUILTIN_MATH_ROUND, BUILTIN_MATH_SIN, BUILTIN_MATH_COS, BUILTIN_MATH_TAN,
     BUILTIN_MATH_LOG, BUILTIN_MATH_EXP, BUILTIN_MATH_ATAN2, BUILTIN_MATH_POW,
@@ -352,6 +352,7 @@ pub(super) fn compile(
         kinds: params,
         result,
         scopes: vec![scope],
+        packed_rows: HashMap::new(),
         scope_pinned: vec![Vec::new()],
         owners: vec![Vec::new()],
         owner_expressions: 0,
@@ -435,6 +436,9 @@ struct Lower<'a> {
     kinds: Vec<Kind>,
     result: Kind,
     scopes: Vec<HashMap<String, Reg>>,
+    // Each checked local POD row has a lexical register. No public array
+    // or mutable collection alias is created for the packed binding.
+    packed_rows: HashMap<crate::ast::ExprId, Vec<Reg>>,
     /// Pinned binding registers introduced in each lexical scope, released on pop.
     scope_pinned: Vec<Vec<Reg>>,
     owners: Vec<Vec<Reg>>,
@@ -503,6 +507,7 @@ pub(crate) fn compile_global_inits(
         kinds: Vec::new(),
         result: Kind::SIGNED64,
         scopes: vec![HashMap::new()],
+        packed_rows: HashMap::new(),
         scope_pinned: vec![Vec::new()],
         owners: vec![Vec::new()],
         owner_expressions: 0,
@@ -744,6 +749,21 @@ impl Lower<'_> {
             self.frames.push(Vec::new());
             let owners_before = self.owner_expressions;
             let next_live = match &stmt.op {
+                Statement::Bind { init, .. }
+                    if self.wbc_annotations && crate::ir::packed_record_init(self.project, init).ok()?.is_some() =>
+                {
+                    let packed = crate::ir::packed_record_init(self.project, init).ok()??;
+                    let mut rows = Vec::with_capacity(packed.layout.rows());
+                    for item in packed.items {
+                        let row = self.expr(item)?;
+                        if self.kinds[row.index()] != Kind::Ref { return None; }
+                        self.pin(row);
+                        self.scope_pinned.last_mut()?.push(row);
+                        rows.push(row);
+                    }
+                    self.packed_rows.insert(init.id, rows);
+                    true
+                }
                 Statement::Bind { name, init } => {
                     let reg = self.expr(init)?;
                     if is_scoped_owner(self.project.types.get(init.id as usize)?) {
@@ -817,6 +837,11 @@ impl Lower<'_> {
                         dst
                     } else {
                         self.expr(expr)?
+                    };
+                    let reg = if self.wbc_annotations && matches!(self.result, Kind::Float(_)) {
+                        self.coerce_kind(reg, self.result)?
+                    } else {
+                        reg
                     };
                     if self.kinds[reg.index()] != self.result {
                         return None;
@@ -896,8 +921,106 @@ impl Lower<'_> {
             .find_map(|scope| scope.get(name).copied())
     }
 
+    // Select a checked POD row without truncating a wide index. Reads
+    // snapshot the current value. Writes replace only the selected slot
+    // after the complete RHS, never mutating an earlier snapshot.
+    fn packed_access(
+        &mut self,
+        declaration: crate::ast::ExprId,
+        index: &Expr,
+        write: Option<Reg>,
+        span: Span,
+    ) -> Option<Reg> {
+        let rows = self.packed_rows.get(&declaration)?.clone();
+        let index = self.expr(index)?;
+        let index = if self.kinds[index.index()] == Kind::SIGNED64 {
+            index
+        } else {
+            let wide = self.reg(Kind::SIGNED64)?;
+            self.emit(Op::CastInteger { dst: wide, input: index })?;
+            wide
+        };
+        let result = if let Some(src) = write {
+            if self.kinds[src.index()] != Kind::Ref { return None; }
+            src
+        } else {
+            let dst = self.reg(Kind::Ref)?;
+            // The verifier also sees the syntactic fallthrough of Panic.
+            self.emit(Op::Copy(dst, *rows.first()?))?;
+            dst
+        };
+        let position = self.reg(Kind::SIGNED64)?;
+        let equal = self.reg(Kind::Bool)?;
+        let mut exits = Vec::with_capacity(rows.len());
+        for (i, row) in rows.into_iter().enumerate() {
+            self.emit(Op::Const(position, i as i64))?;
+            self.emit_equality(equal, index, position, false, span)?;
+            let next = self.emit(Op::If { input: equal, equals: false, target: usize::MAX })?;
+            self.emit(if let Some(src) = write { Op::Copy(row, src) } else { Op::Copy(result, row) })?;
+            exits.push(self.emit(Op::Jump(usize::MAX))?);
+            self.patch(next);
+        }
+        let message = self.reg(Kind::Str)?;
+        self.emit(Op::StrConst(message, crate::ir::PACKED_INDEX_ERROR.into()))?;
+        self.emit(Op::Builtin {
+            dst: position, builtin: BUILTIN_PANIC, args: vec![message].into_boxed_slice(), span,
+        })?;
+        for exit in exits { self.patch(exit); }
+        Some(result)
+    }
+
+    /// Both operands have already been evaluated. A wider RHS must not be
+    /// narrowed before division or remainder. Round or wrap only on write.
+    fn wbc_numeric_update(
+        &mut self, dst: Reg, left: Reg, right: Reg, operator: BinOp, span: Span,
+    ) -> Option<()> {
+        let target = self.kinds[dst.index()];
+        let rhs = self.kinds[right.index()];
+        let narrow = Kind::Float(crate::types::FloatTy::F32);
+        let wide = Kind::Float(crate::types::FloatTy::F64);
+        let compute = match (target, rhs) {
+            (Kind::Float(_), Kind::Float(_)) => {
+                if target == wide || rhs == wide || operator == BinOp::Mod { wide } else { narrow }
+            }
+            (Kind::Integer(a), Kind::Integer(b)) => {
+                if b.bits() > a.bits() { Kind::Integer(b) } else { target }
+            }
+            _ => return None,
+        };
+        let mut operand = |reg: Reg| -> Option<Reg> {
+            if self.kinds[reg.index()] == compute { return Some(reg); }
+            if compute.integer().is_some() {
+                let wider = self.reg(compute)?;
+                self.emit(Op::CastInteger { dst: wider, input: reg })?;
+                Some(wider)
+            } else {
+                self.coerce_kind(reg, compute)
+            }
+        };
+        let left = operand(left)?;
+        let right = operand(right)?;
+        let tmp = if target == compute { dst } else { self.reg(compute)? };
+        self.emit(Op::Binary { dst: tmp, operator, left, right, width: compute.integer(), span })?;
+        if tmp != dst {
+            if target == narrow {
+                self.emit(Op::Builtin {
+                    dst, builtin: BUILTIN_F32_FROM_F64, args: vec![tmp].into_boxed_slice(), span,
+                })?;
+            } else {
+                self.emit(Op::CastInteger { dst, input: tmp })?;
+            }
+        }
+        Some(())
+    }
+
     fn store(&mut self, store: &Store, span: Span) -> Option<()> {
         match store.destination() {
+            Place::PackedRecord { declaration, index, .. } if self.wbc_annotations => {
+                let StoreValue::Set(rhs) = store.value_plan() else { return None; };
+                let value = self.expr(rhs)?;
+                self.packed_access(declaration, index, Some(value), span)?;
+                Some(())
+            }
             Place::Local(name) => {
                 let dst = self.local(name)?;
                 let dst_kind = self.kinds[dst.index()];
@@ -929,6 +1052,11 @@ impl Lower<'_> {
                     } => {
                         let left = self.expr(read)?;
                         let right = self.expr(rhs)?;
+                        if self.wbc_annotations && dst_kind == kind
+                            && matches!(kind, Kind::Integer(_) | Kind::Float(_))
+                        {
+                            return self.wbc_numeric_update(dst, left, right, operator, span);
+                        }
                         let left = self.coerce_kind(left, kind)?;
                         let right = self.coerce_kind(right, kind)?;
                         // An unannotated integer binding settles to a narrow
@@ -1005,7 +1133,9 @@ impl Lower<'_> {
                         let left = self.expr(read)?;
                         let right = self.expr(rhs)?;
                         let tmp = self.reg(kind)?;
-                        if kind == Kind::Str && operator == BinOp::Add {
+                        if self.wbc_annotations && matches!(kind, Kind::Integer(_) | Kind::Float(_)) {
+                            self.wbc_numeric_update(tmp, left, right, operator, span)?;
+                        } else if kind == Kind::Str && operator == BinOp::Add {
                             self.emit(Op::Builtin {
                                 dst: tmp,
                                 builtin: BUILTIN_STRING_CONCAT,
@@ -1141,7 +1271,9 @@ impl Lower<'_> {
                         let left = self.expr(read)?;
                         let right = self.expr(rhs)?;
                         let tmp = self.reg(kind)?;
-                        if kind == Kind::Str && operator == BinOp::Add {
+                        if self.wbc_annotations && matches!(kind, Kind::Integer(_) | Kind::Float(_)) {
+                            self.wbc_numeric_update(tmp, left, right, operator, span)?;
+                        } else if kind == Kind::Str && operator == BinOp::Add {
                             self.emit(Op::Builtin {
                                 dst: tmp,
                                 builtin: BUILTIN_STRING_CONCAT,
@@ -2313,6 +2445,14 @@ impl Lower<'_> {
         if kind_same(have, want) {
             return Some(reg);
         }
+        if self.wbc_annotations
+            && have == Kind::Float(crate::types::FloatTy::F32)
+            && want == Kind::Float(crate::types::FloatTy::F64)
+        {
+            let dst = self.reg(want)?;
+            self.emit(Op::FloatWiden { dst, input: reg })?;
+            return Some(dst);
+        }
         let i32k = Kind::Integer(Integer::Signed(IntTy::I32));
         let u32k = Kind::Integer(Integer::Unsigned(crate::types::UIntTy::U32));
         if (have == i32k && want == Kind::SIGNED64)
@@ -2562,6 +2702,11 @@ impl Lower<'_> {
     fn expr(&mut self, expr: &Expr) -> Option<Reg> {
         let project = self.project;
         let id = expr.id as usize;
+        if self.wbc_annotations && matches!(expr.kind, ExprKind::Index { .. }) {
+            if let Some(read) = crate::ir::packed_record_read(project, expr).ok()? {
+                return self.packed_access(read.declaration, read.index, None, expr.span);
+            }
+        }
         let ty = project.types.get(id)?;
         if is_scoped_owner(ty) && !matches!(expr.kind, ExprKind::Ident(_)) {
             self.owner_expressions += 1;
@@ -3412,9 +3557,13 @@ impl Lower<'_> {
                 }
                 Inputs::Float32Arithmetic(operation, left, right) => {
                     let f32k = Kind::Float(crate::types::FloatTy::F32);
-                    if kind != f32k {
-                        return None;
-                    }
+                    // The checked outer consumer may request binary64, but
+                    // the recorded operation must still round in binary32.
+                    let result = dst;
+                    let dst = if kind == f32k { dst }
+                        else if self.wbc_annotations && kind == Kind::Float(crate::types::FloatTy::F64) {
+                            self.reg(f32k)?
+                        } else { return None; };
                     let left = self.expr(left)?;
                     let right = self.expr(right)?;
                     if self.kinds[left.index()] != f32k || self.kinds[right.index()] != f32k {
@@ -3432,13 +3581,18 @@ impl Lower<'_> {
                         args: vec![left, right].into_boxed_slice(),
                         span: expr.span,
                     })?;
-                    return Some(dst);
+                    if result != dst {
+                        self.emit(Op::FloatWiden { dst: result, input: dst })?;
+                    }
+                    return Some(result);
                 }
                 Inputs::ToFloat32(cast, input) => {
                     let f32k = Kind::Float(crate::types::FloatTy::F32);
-                    if kind != f32k {
-                        return None;
-                    }
+                    let result = dst;
+                    let dst = if kind == f32k { dst }
+                        else if self.wbc_annotations && kind == Kind::Float(crate::types::FloatTy::F64) {
+                            self.reg(f32k)?
+                        } else { return None; };
                     let input_reg = self.expr(input)?;
                     let input_kind = self.kinds[input_reg.index()];
                     match cast {
@@ -3486,18 +3640,10 @@ impl Lower<'_> {
                             {
                                 return None;
                             }
-                            let wide = if input_kind
-                                == Kind::Integer(Integer::Unsigned(crate::types::UIntTy::U64))
-                            {
-                                input_reg
-                            } else {
-                                let cast = self.reg(Kind::SIGNED64)?;
-                                self.emit(Op::CastInteger {
-                                    dst: cast,
-                                    input: input_reg,
-                                })?;
-                                cast
-                            };
+                            // The builtin reads the unsigned bits through the i64
+                            // transport. A 64-bit integer cast preserves every bit.
+                            let wide = self.reg(Kind::SIGNED64)?;
+                            self.emit(Op::CastInteger { dst: wide, input: input_reg })?;
                             self.emit(Op::Builtin {
                                 dst,
                                 builtin: BUILTIN_F32_FROM_UNSIGNED_U64,
@@ -3506,7 +3652,10 @@ impl Lower<'_> {
                             })?;
                         }
                     }
-                    return Some(dst);
+                    if result != dst {
+                        self.emit(Op::FloatWiden { dst: result, input: dst })?;
+                    }
+                    return Some(result);
                 }
                 Inputs::Constant(bits) => {
                     if let Some(width) = op.integer {
@@ -3802,6 +3951,45 @@ impl Lower<'_> {
                     let mut left = self.expr(left)?;
                     let mut right = self.expr(right)?;
                     let mut width = op.integer;
+                    if self.wbc_annotations {
+                        let narrow = Kind::Float(crate::types::FloatTy::F32);
+                        let wide = Kind::Float(crate::types::FloatTy::F64);
+                        let lk = self.kinds[left.index()];
+                        let rk = self.kinds[right.index()];
+                        if lk == Kind::Str && rk == Kind::Str
+                            && matches!(operator, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge)
+                        {
+                            let int = Kind::Integer(Integer::Signed(IntTy::I32));
+                            let cmp = self.reg(int)?;
+                            self.emit(Op::Builtin {
+                                dst: cmp, builtin: BUILTIN_STRING_COMPARE,
+                                args: vec![left, right].into_boxed_slice(), span: expr.span,
+                            })?;
+                            let zero = self.reg(int)?;
+                            self.emit(Op::Const(zero, 0))?;
+                            self.emit(Op::Binary {
+                                dst, operator, left: cmp, right: zero, width: None, span: expr.span,
+                            })?;
+                            return Some(dst);
+                        }
+                        if operator == BinOp::Mod && kind == narrow && lk == narrow && rk == narrow {
+                            // The remainder of two finite binary32 operands is exact
+                            // in binary64. Convert it back before any subsequent use.
+                            let first = self.coerce_kind(left, wide)?;
+                            let second = self.coerce_kind(right, wide)?;
+                            let rem = self.reg(wide)?;
+                            self.emit(Op::Binary {
+                                dst: rem, operator, left: first, right: second, width: None, span: expr.span,
+                            })?;
+                            return self.emit_builtin_result(
+                                dst, narrow, BUILTIN_F32_FROM_F64, vec![rem], narrow, expr.span,
+                            );
+                        }
+                        if (lk == narrow && rk == wide) || (lk == wide && rk == narrow) {
+                            left = self.coerce_kind(left, wide)?;
+                            right = self.coerce_kind(right, wide)?;
+                        }
+                    }
                     // `int` 的默认宽度为 i64；i32 方法结果参与 int 运算时按值拓宽。
                     if kind == Kind::SIGNED64 {
                         let lk = self.kinds[left.index()];
@@ -5179,6 +5367,7 @@ impl Lower<'_> {
                         func,
                         args: args.into_boxed_slice(),
                         token: token_reg,
+                        detached: matches!(name.as_str(), "Task.Launch" | "Task.LaunchWith"),
                         resumable,
                         span: expr.span,
                     })?;
@@ -6500,6 +6689,7 @@ impl Lower<'_> {
                         func,
                         args: args.into_boxed_slice(),
                         token: None,
+                        detached: false,
                         resumable: true,
                         span: expr.span,
                     })?;

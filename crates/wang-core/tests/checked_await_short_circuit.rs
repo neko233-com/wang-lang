@@ -82,7 +82,11 @@ async fn sync_condition(t: Task) -> int32 {
     let bytes = b"ABC";
     let retained = parcel();
     store(retained, bytes, true);
-    if (choose(true) && await step(t)) {
+    if (choose(true) && match (await step(t)) {
+        TaskOutcome.Ready(v) => v,
+        TaskOutcome.Cancelled() => false,
+        TaskOutcome.Failed() => false,
+    }) {
         Io.Println("body");
     }
     bytes.Set(1, 90);

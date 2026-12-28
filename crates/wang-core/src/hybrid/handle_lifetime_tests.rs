@@ -223,6 +223,7 @@ fn lock_held_final_release_and_task_worker_panic_settle() {
         || panic!("fixture panic"),
         None,
         false,
+        false,
         None,
     )
     .unwrap();

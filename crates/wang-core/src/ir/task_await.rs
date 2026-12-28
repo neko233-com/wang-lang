@@ -56,12 +56,13 @@ pub(crate) enum OrdinaryAwaitOperand {
     Bridge(OrdinaryAwaitBridge),
 }
 
-/// A same-stack await of an exact direct call. This binds the call site, not
-/// its ability to block. That additional proof comes from its checked body.
+/// An exact direct await, possibly projected by a checked TaskOutcome match.
+/// Its ability to block is proved separately from the checked callee body.
 #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct OrdinaryAwaitBridge {
     site: crate::ast::ExprId,
+    awaited: crate::ast::ExprId,
     inner: crate::ast::ExprId,
     target: usize,
     task: crate::ast::ExprId,
@@ -70,15 +71,26 @@ pub(crate) struct OrdinaryAwaitBridge {
 #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
 impl OrdinaryAwaitBridge {
     pub(crate) fn seal(expr: &Expr, types: &[Type], resolutions: &[Res]) -> Option<Self> {
-        let Res::Compute { op } = resolutions.get(expr.id as usize)? else { return None };
-        let super::Inputs::AwaitSync(inner) = op.bind(expr).ok()? else { return None };
+        let awaited = match &expr.kind {
+            ExprKind::Match { subject, .. } => subject.as_ref(),
+            _ => expr,
+        };
+        let Res::Compute { op } = resolutions.get(awaited.id as usize)? else { return None };
+        let inner = match op.bind(awaited).ok()? {
+            super::Inputs::AwaitSync(inner) if awaited.id == expr.id => inner,
+            super::Inputs::AwaitOutcome(inner)
+                if awaited.id != expr.id && types.get(expr.id as usize) == Some(&Type::Bool)
+                    && types.get(awaited.id as usize) == Some(&crate::types::task_outcome_type(&Type::Bool))
+                    && matches!(types.get(inner.id as usize), Some(Type::AsyncTask(t)) if **t == Type::Bool) => inner,
+            _ => return None,
+        };
         let call = Call::lower(inner, resolutions.get(inner.id as usize)?)?;
         let target = OrdinaryAwaitCall::target(call)?;
         let [task] = call.arguments() else { return None };
         if types.get(task.id as usize) != Some(&Type::Task) {
             return None;
         }
-        Some(Self { site: expr.id, inner: inner.id, target, task: task.id })
+        Some(Self { site: expr.id, awaited: awaited.id, inner: inner.id, target, task: task.id })
     }
 
     pub(crate) fn bind<'a>(
@@ -86,7 +98,12 @@ impl OrdinaryAwaitBridge {
         expr: &'a Expr,
         resolutions: &'a [Res],
     ) -> Option<(usize, &'a str, &'a Expr, Span)> {
-        let ExprKind::Await(inner) = &expr.kind else { return None };
+        let awaited = match &expr.kind {
+            ExprKind::Match { subject, .. } => subject.as_ref(),
+            _ => expr,
+        };
+        if awaited.id != self.awaited { return None; }
+        let ExprKind::Await(inner) = &awaited.kind else { return None };
         let call = Call::lower(inner, resolutions.get(inner.id as usize)?)?;
         let CallTarget::Function { name, .. } = call.target else { return None };
         let [task] = call.arguments() else { return None };

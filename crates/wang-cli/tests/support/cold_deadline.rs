@@ -4,6 +4,18 @@ const RUN: &[&str] = &["run", "cold.wanglib", "--error-format", "json"];
 
 fn pack(scratch: &Scratch, capture: i32) -> Vec<u8> {
     scratch.write_source(capture);
+    support::assert_typed_wbc_refused(&scratch.0, "main.wang", "cold.wanglib");
+    // Typed deadline authority is source-only. Reopen a genuine WBC
+    // async deadline, with the same delay and terminal behavior.
+    let source = format!(r#"
+        fn main() {{
+            let delay: int32 = {capture};
+            let deadline = Task.AfterMs(delay);
+            Assert(deadline.Join());
+            Io.Println(delay);
+        }}
+    "#);
+    fs::write(scratch.0.join("main.wang"), source).unwrap();
     support::wbc_archive(&scratch.0, "main.wang", "cold.wanglib");
     let bytes = fs::read(scratch.0.join("cold.wanglib")).unwrap();
     assert_eq!(&bytes[..8], b"WANGWBC1");

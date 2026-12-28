@@ -67,7 +67,7 @@ use crate::hybrid::bytecode::{
     BUILTIN_JSON_ARRAY, BUILTIN_JSON_OBJECT, BUILTIN_JSON_NULL,
     BUILTIN_JSON_FROM_STRING, BUILTIN_JSON_FROM_I64, BUILTIN_JSON_FROM_F64,
     BUILTIN_JSON_FROM_BOOL, BUILTIN_JSON_PUSH, BUILTIN_JSON_PUT,
-    BUILTIN_YAML_PARSE, BUILTIN_YAML_STRINGIFY, BUILTIN_STRING_EQUALS,
+    BUILTIN_YAML_PARSE, BUILTIN_YAML_STRINGIFY, BUILTIN_STRING_EQUALS, BUILTIN_STRING_COMPARE,
     BUILTIN_REF_EQUALS, BUILTIN_SEQ_INSERT_REF, BUILTIN_SEQ_INSERT_I32,
     BUILTIN_SEQ_INSERT_I64, BUILTIN_SEQ_INSERT_F64, BUILTIN_SEQ_INSERT_BOOL,
     BUILTIN_REFLECT_TYPE_OF, BUILTIN_MATH_ABS, BUILTIN_MATH_SQRT, BUILTIN_MATH_FLOOR,
@@ -1263,6 +1263,9 @@ fn wbc_channel_ready(channel: &Arc<WbcChannel>) -> bool {
 }
 
 fn wbc_channel_select(left: &Arc<WbcChannel>, right: &Arc<WbcChannel>) -> Result<i32, VmError> {
+    if !super::bytecode::wbc_can_select_pair() {
+        return Ok(crate::ir::ChannelSelectPair::UNSUPPORTED_SCOPE as i32);
+    }
     let same = Arc::ptr_eq(left, right);
     loop {
         if wbc_channel_ready(left) {
@@ -3147,83 +3150,8 @@ fn serve_http_wbc(host: &mut HybridHost<'_>, args: &[BcValue]) -> Result<BcValue
         Ok(BcValue::I64(0))
     }
 
-impl VmHost for HybridHost<'_> {
-    fn enter_owner_frame(&mut self, _resumed: bool) {
-        self.handles.owner_depth += 1;
-    }
-
-    fn leave_owner_frame(&mut self, result: &Result<BcValue, VmError>) {
-        let escape = match result {
-            Err(VmError::Suspend(_)) => return,
-            Ok(BcValue::Ref(h)) | Err(VmError::Thrown(BcValue::Ref(h))) => Some(*h),
-            _ => None,
-        };
-        let depth = self.handles.owner_depth;
-        self.handles.owner_depth -= 1;
-        if depth == 1 && !crate::hybrid::bytecode::in_task() {
-            if let Some(handle)=escape {
-                if let Some(pin)=resource::claim(BcValue::Ref(handle)){
-                    self.handles.process_roots.insert(handle,pin);
-                }
-            }
-        }
-        if self.handles.owner_frames.last().is_none_or(|f| f.depth != depth) {
-            return;
-        }
-        let frame = self.handles.owner_frames.pop().unwrap();
-        for handle in frame.locals.into_iter().chain(frame.temps) {
-            if Some(handle) == escape {
-                if self.handles.owner_depth != 0 {
-                    self.handles.active_owners().temps.insert(handle);
-                }
-            } else {
-                self.release_scoped_owner(handle);
-            }
-        }
-    }
-
-    fn end_owner_temporaries(&mut self, regs: &mut [BcValue]) -> Result<(), VmError> {
-        let Some(frame) = self.handles.owner_frames.last_mut()
-            .filter(|f| f.depth == self.handles.owner_depth) else { return Ok(()) };
-        if frame.temps.is_empty() {
-            return Ok(());
-        }
-        let temps = std::mem::take(&mut frame.temps);
-        for reg in regs {
-            if matches!(*reg, BcValue::Ref(h) if temps.contains(&h)) {
-                *reg = BcValue::Ref(0);
-            }
-        }
-        for h in temps {
-            self.release_scoped_owner(h);
-        }
-        Ok(())
-    }
-
-    fn call_native(
-        &mut self,
-        method: MethodHandle,
-        args: &[BcValue],
-    ) -> Result<BcValue, VmError> {
-        let Some(natives) = self.natives.as_ref() else {
-            return Err(VmError::Native(format!(
-                "hybrid host: native trampoline not installed for method {}",
-                method.0
-            )));
-        };
-        let mut natives = natives.lock().map_err(|_| {
-            VmError::Native("hybrid host: native registry lock poisoned".into())
-        })?;
-        let Some(native) = natives.get_mut(&method) else {
-            return Err(VmError::Native(format!(
-                "hybrid host: no registered native for method {}",
-                method.0
-            )));
-        };
-        (native.call)(args, self.handles)
-    }
-
-    fn spawn_task(
+impl HybridHost<'_> {
+    fn spawn_task_inner(
         &mut self,
         method: u64,
         args: Vec<BcValue>,
@@ -3231,6 +3159,7 @@ impl VmHost for HybridHost<'_> {
         unit: &CodeUnit,
         method_codes: &HashMap<MethodHandle, u32>,
         resumable: bool,
+        detached: bool,
     ) -> Option<u64> {
         let symbols = self.symbols?.clone();
         let globals = self.globals.clone();
@@ -3389,8 +3318,109 @@ impl VmHost for HybridHost<'_> {
             },
             resumer,
             resumable,
+            detached,
             Some(drop_inputs),
         )
+    }
+}
+
+impl VmHost for HybridHost<'_> {
+    fn enter_owner_frame(&mut self, _resumed: bool) {
+        self.handles.owner_depth += 1;
+    }
+
+    fn leave_owner_frame(&mut self, result: &Result<BcValue, VmError>) {
+        let escape = match result {
+            Err(VmError::Suspend(_)) => return,
+            Ok(BcValue::Ref(h)) | Err(VmError::Thrown(BcValue::Ref(h))) => Some(*h),
+            _ => None,
+        };
+        let depth = self.handles.owner_depth;
+        self.handles.owner_depth -= 1;
+        if depth == 1 && !crate::hybrid::bytecode::in_task() {
+            if let Some(handle)=escape {
+                if let Some(pin)=resource::claim(BcValue::Ref(handle)){
+                    self.handles.process_roots.insert(handle,pin);
+                }
+            }
+        }
+        if self.handles.owner_frames.last().is_none_or(|f| f.depth != depth) {
+            return;
+        }
+        let frame = self.handles.owner_frames.pop().unwrap();
+        for handle in frame.locals.into_iter().chain(frame.temps) {
+            if Some(handle) == escape {
+                if self.handles.owner_depth != 0 {
+                    self.handles.active_owners().temps.insert(handle);
+                }
+            } else {
+                self.release_scoped_owner(handle);
+            }
+        }
+    }
+
+    fn end_owner_temporaries(&mut self, regs: &mut [BcValue]) -> Result<(), VmError> {
+        let Some(frame) = self.handles.owner_frames.last_mut()
+            .filter(|f| f.depth == self.handles.owner_depth) else { return Ok(()) };
+        if frame.temps.is_empty() {
+            return Ok(());
+        }
+        let temps = std::mem::take(&mut frame.temps);
+        for reg in regs {
+            if matches!(*reg, BcValue::Ref(h) if temps.contains(&h)) {
+                *reg = BcValue::Ref(0);
+            }
+        }
+        for h in temps {
+            self.release_scoped_owner(h);
+        }
+        Ok(())
+    }
+
+    fn call_native(
+        &mut self,
+        method: MethodHandle,
+        args: &[BcValue],
+    ) -> Result<BcValue, VmError> {
+        let Some(natives) = self.natives.as_ref() else {
+            return Err(VmError::Native(format!(
+                "hybrid host: native trampoline not installed for method {}",
+                method.0
+            )));
+        };
+        let mut natives = natives.lock().map_err(|_| {
+            VmError::Native("hybrid host: native registry lock poisoned".into())
+        })?;
+        let Some(native) = natives.get_mut(&method) else {
+            return Err(VmError::Native(format!(
+                "hybrid host: no registered native for method {}",
+                method.0
+            )));
+        };
+        (native.call)(args, self.handles)
+    }
+
+    fn spawn_task(
+        &mut self,
+        method: u64,
+        args: Vec<BcValue>,
+        token: Option<u64>,
+        unit: &CodeUnit,
+        method_codes: &HashMap<MethodHandle, u32>,
+        resumable: bool,
+    ) -> Option<u64> {
+        self.spawn_task_inner(method, args, token, unit, method_codes, resumable, false)
+    }
+
+    fn spawn_detached_task(
+        &mut self,
+        method: u64,
+        args: Vec<BcValue>,
+        token: Option<u64>,
+        unit: &CodeUnit,
+        method_codes: &HashMap<MethodHandle, u32>,
+    ) -> Option<u64> {
+        self.spawn_task_inner(method, args, token, unit, method_codes, false, true)
     }
 
     fn resolve_virtual(
@@ -3687,6 +3717,11 @@ impl VmHost for HybridHost<'_> {
                 let left = ref_arg(handles, 0)?;
                 let right = ref_arg(handles, 1)?;
                 Ok(BcValue::I64(i64::from(values_equal(&left, &right))))
+            }
+            BUILTIN_STRING_COMPARE => {
+                let a = str_arg(handles, 0)?;
+                let b = str_arg(handles, 1)?;
+                Ok(BcValue::I32(a.as_bytes().cmp(b.as_bytes()) as i32))
             }
             BUILTIN_STRING_EQUALS => {
                 let a = str_arg(handles, 0)?;
@@ -5245,7 +5280,7 @@ impl VmHost for HybridHost<'_> {
                         )
                         .map_err(|e| {
                             VmError::Native(format!(
-                                "memview.as_string: invalid UTF-8 at byte {}",
+                                "bytes.as_string: invalid UTF-8 at byte {}",
                                 e.valid_up_to()
                             ))
                         })?

@@ -1,8 +1,8 @@
 #![cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
 
-// WBC executable archive coverage for typed task joins on Win64. The old
-// typed-cold `WANGLIB\x02` container and its pack-time authority checks were
-// removed with the legacy archive format.
+// Win64 typed task groups are checked for the one-shot source executor.
+// The ordinary WBC packer rejects that authority. Retain the original
+// return/status checks on the admitted executor, including hard failures.
 
 #[allow(dead_code)]
 mod support;
@@ -13,7 +13,7 @@ mod windows_job;
 use std::{fs, path::{Path, PathBuf}, time::Duration};
 use windows_job::{Capture, Image};
 
-const RUN: &str = "run app.wanglib --error-format json";
+const RUN: &str = "run main.wang --error-format json";
 
 struct Fixture(PathBuf);
 impl Drop for Fixture {
@@ -32,22 +32,23 @@ fn stock(cwd: &Path, tail: &str, exit: i32) -> Capture {
     capture
 }
 
-fn build_archive(dir: &Path, source: &str) -> Vec<u8> {
+fn checked_source(dir: &Path, source: &str) -> Vec<u8> {
     fs::write(
         dir.join("wang.toml"),
         "[package]\nname='typed-wbc-join-all'\nversion='1.0.0'\nentry='main.wang'\n",
     ).unwrap();
     fs::write(dir.join("main.wang"), source).unwrap();
-    support::wbc_archive(dir, ".", "app.wanglib");
-    let bytes = fs::read(dir.join("app.wanglib")).unwrap();
-    assert_eq!(&bytes[..8], b"WANGWBC1");
+    support::assert_typed_wbc_refused(dir, ".", "app.wanglib");
+    assert!(!dir.join("app.wanglib").exists());
+    let bytes = fs::read(dir.join("main.wang")).unwrap();
+    assert_eq!(bytes, source.as_bytes());
     bytes
 }
 
 fn install(fixture: &Path, name: &str, bytes: &[u8]) -> PathBuf {
     let dir = fixture.join(name);
     fs::create_dir(&dir).unwrap();
-    fs::write(dir.join("app.wanglib"), bytes).unwrap();
+    fs::write(dir.join("main.wang"), bytes).unwrap();
     dir
 }
 
@@ -58,10 +59,11 @@ fn one_error_json(capture: &Capture) {
     assert!(!line.contains('\n'), "{stderr}");
     let record: serde_json::Value = serde_json::from_str(line).unwrap();
     assert_eq!(record["severity"], "error");
+    assert_eq!(record["code"], "E_TYPED_TASK_FAILED");
 }
 
 #[test]
-fn wbc_server_join_all_returns_ordered_values_or_first_hard_failure() {
+fn typed_source_and_refused_wbc_join_all_returns_ordered_values_or_first_hard_failure() {
     const SOURCE: &str = r#"
 async fn left(n: int32) -> int32 { return n; }
 async fn right(n: int32) -> int32 { return n; }
@@ -75,8 +77,8 @@ fn main() -> int32 {
     let fixture = Fixture(support::exclusive_temp_dir("wbc-join-all"));
     let pack = fixture.0.join("pack");
     fs::create_dir(&pack).unwrap();
-    let original = build_archive(&pack, SOURCE);
-    let hard = build_archive(
+    let original = checked_source(&pack, SOURCE);
+    let hard = checked_source(
         &pack,
         &SOURCE.replace(
             "async fn right(n: int32) -> int32 { return n; }",
@@ -91,12 +93,12 @@ fn main() -> int32 {
     assert!(ordered.stdout.is_empty() && ordered.stderr.is_empty());
     let rejected = stock(&failed, RUN, 1);
     one_error_json(&rejected);
-    assert_eq!(fs::read(ok.join("app.wanglib")).unwrap(), original);
-    assert_eq!(fs::read(failed.join("app.wanglib")).unwrap(), hard);
+    assert_eq!(fs::read(ok.join("main.wang")).unwrap(), original);
+    assert_eq!(fs::read(failed.join("main.wang")).unwrap(), hard);
 }
 
 #[test]
-fn wbc_server_cancel_first_joins_original_second_and_preserves_failures() {
+fn typed_source_and_refused_wbc_cancel_first_joins_original_second_and_preserves_failures() {
     const SOURCE: &str = r#"
 async fn left(n: int32) -> int32 { return n; }
 async fn right(n: int32) -> int32 { return n; }
@@ -111,8 +113,8 @@ fn main() -> int32 {
     let fixture = Fixture(support::exclusive_temp_dir("wbc-cancel-first"));
     let pack = fixture.0.join("pack");
     fs::create_dir(&pack).unwrap();
-    let original = build_archive(&pack, SOURCE);
-    let hard = build_archive(
+    let original = checked_source(&pack, SOURCE);
+    let hard = checked_source(
         &pack,
         &SOURCE.replace(
             "async fn right(n: int32) -> int32 { return n; }",
@@ -135,7 +137,7 @@ fn main() -> int32 {
 }
 
 #[test]
-fn wbc_server_linked_int32_returns_parent_result_or_one_hard_failure() {
+fn typed_source_and_refused_wbc_linked_int32_returns_parent_result_or_one_hard_failure() {
     const SOURCE: &str = r#"
 async fn child(n: int32) -> int32 { return n + 1; }
 async fn parent(n: int32) -> int32 {
@@ -152,8 +154,8 @@ fn main() -> int32 {
     let fixture = Fixture(support::exclusive_temp_dir("wbc-linked-int32"));
     let pack = fixture.0.join("pack");
     fs::create_dir(&pack).unwrap();
-    let original = build_archive(&pack, SOURCE);
-    let hard = build_archive(
+    let original = checked_source(&pack, SOURCE);
+    let hard = checked_source(
         &pack,
         &SOURCE.replace(
             "async fn child(n: int32) -> int32 { return n + 1; }",
@@ -170,7 +172,7 @@ fn main() -> int32 {
 }
 
 #[test]
-fn wbc_server_wide_join_result_preserves_value_and_rejection() {
+fn typed_source_and_refused_wbc_wide_join_result_preserves_value_and_rejection() {
     const SOURCE: &str = r#"
 async fn worker(n: int64) -> int64 { return n; }
 fn main() -> int32 {
@@ -186,23 +188,25 @@ fn main() -> int32 {
     let fixture = Fixture(support::exclusive_temp_dir("wbc-wide-join-result"));
     let pack = fixture.0.join("pack");
     fs::create_dir(&pack).unwrap();
-    let ok_bytes = build_archive(&pack, SOURCE);
+    let ok_bytes = checked_source(&pack, SOURCE);
     let ok = install(&fixture.0, "ok", &ok_bytes);
     let wrong = install(
         &fixture.0,
         "wrong",
-        &build_archive(&pack, &SOURCE.replace("9007199254740993", "9007199254740992")),
+        &checked_source(&pack, &SOURCE.replacen("9007199254740993", "9007199254740992", 1)),
     );
     let rejected = install(
         &fixture.0,
         "failed",
-        &build_archive(&pack, &SOURCE.replace("return n;", "Assert(false); return n;")),
+        &checked_source(&pack, &SOURCE.replace("return n;", "Assert(false); return n;")),
     );
 
     let good = stock(&ok, RUN, 42);
     assert!(good.stdout.is_empty() && good.stderr.is_empty());
     let alternate = stock(&wrong, RUN, 17);
     assert!(alternate.stdout.is_empty() && alternate.stderr.is_empty());
-    let error = stock(&rejected, RUN, 1);
-    one_error_json(&error);
+    // JoinResult returns Result.Error(1), reaching the +50 arm above.
+    // Unlike await and JoinAll this is a caught task failure.
+    let error = stock(&rejected, RUN, 51);
+    assert!(error.stdout.is_empty() && error.stderr.is_empty());
 }
