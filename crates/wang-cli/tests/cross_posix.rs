@@ -134,7 +134,7 @@ fn native_task_launch_links_without_c_thunk() {
 
 #[cfg(target_os = "macos")]
 #[test]
-fn macos_host_builds_native_and_x64_executables() {
+fn macos_host_builds_native_arm64_executable() {
     let root = repo_root();
 
     let native = scratch("macos-native");
@@ -154,22 +154,21 @@ fn macos_host_builds_native_and_x64_executables() {
         "native stdout: {}",
         String::from_utf8_lossy(&native_run.stdout)
     );
+}
 
-    let x64 = scratch("macos-x64");
-    wang(
-        &root,
-        &[
-            "build-bin", "examples/Hello.wang", "--no-plugins", "--target", "macos-x64",
-            "-o", x64.to_str().unwrap(),
-        ],
-    );
-    let x64_exe = x64.join("Hello");
-    parse_executable(&x64_exe, BinaryFormat::MachO, Architecture::X86_64);
-    // Rosetta 2 may not be installed on every Apple Silicon host; running the
-    // x64 image is best-effort here, the Mach-O header/arch assertion stands.
-    if let Ok(run) = Command::new(&x64_exe).output() {
-        if run.status.success() {
-            assert!(String::from_utf8_lossy(&run.stdout).contains("hello wang"));
-        }
+#[test]
+fn intel_mac_targets_are_rejected_before_linking_on_every_host() {
+    let out = scratch("unsupported-mac");
+    for target in ["macos-x64", "x86_64-apple-darwin", "x86_64-apple-macosx13.0.0"] {
+        let result = Command::new(env!("CARGO_BIN_EXE_wang"))
+            .current_dir(repo_root())
+            .args(["build-bin", "examples/Hello.wang", "--no-plugins", "--target", target, "-o"])
+            .arg(&out)
+            .env("TARGET_CC", "must-not-execute")
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&result.stderr);
+        assert!(!result.status.success() && err.contains("Apple Silicon"), "{target}: {err}");
+        assert!(!out.join("Hello").exists());
     }
 }

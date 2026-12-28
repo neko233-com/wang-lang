@@ -6,7 +6,13 @@
 
 ## [Unreleased]
 
-## [1.0.8] - 2026-12-28
+## [1.0.9] - 2026-12-28
+
+### Packaging
+
+- macOS 发行目标只保留 Apple Silicon arm64。Intel Mac 不再提供安装、自动更新或编译目标。Windows 和 Linux 继续提供 x64 与 arm64。
+- 移除编译器二进制文件的 32 MiB 发布上限，保留大小记录、校验和、静态链接检查及安装回退验证。
+- 本次包含未公开发布的 1.0.8 候选版本改动。
 
 ### Added
 
@@ -16,7 +22,6 @@
 
 - `@ReturnsSelf` 校验同步 class 方法的接收者身份。严格检查沿调用链跟踪借用，结果转交给新变量后再访问旧变量会报 `E_MOVE_USE`。不合法的声明会报 `E_RETURNS_SELF`。
 - `stopwatch` 保留原地链式调用。`baseenc` 流式解码在校验成功后写入独立结果，拒绝时保留上一次成功提交的状态。
-
 
 ### Release
 - [服务端网络](docs/service.md) 增加异步 HTTP/1.1 和 HTTP/2、HTTP/3、QUIC 双向流、TLS 证书校验、Brotli/gzip 协商；源码 VM 的 server TCP 使用事件循环。

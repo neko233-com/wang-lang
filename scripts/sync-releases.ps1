@@ -15,7 +15,9 @@ try {
             draft        = $false
             prerelease   = $r.prerelease
             published_at = $r.published_at
-            assets       = @($r.assets | ForEach-Object {
+            assets       = @($r.assets | Where-Object {
+                $_.name -notmatch '-apple-darwin\.' -or $_.name -match '-aarch64-apple-darwin\.'
+            } | ForEach-Object {
                 [pscustomobject]@{
                     name                 = $_.name
                     size                 = $_.size

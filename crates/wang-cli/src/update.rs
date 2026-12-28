@@ -334,8 +334,6 @@ fn host_target() -> &'static str {
         "aarch64-pc-windows-msvc"
     } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
         "aarch64-apple-darwin"
-    } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
-        "x86_64-apple-darwin"
     } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
         "x86_64-unknown-linux-musl"
     } else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {

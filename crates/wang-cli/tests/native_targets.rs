@@ -30,7 +30,10 @@ fn target_query_reports_only_native_scope_and_actual_selector_configuration() {
     assert_eq!(document["reserved"][0], "console");
     assert_eq!(document["outside_current_native_scope"][0], "wasm");
     let rows = document["native"].as_array().unwrap();
-    assert_eq!(rows.len(), 10);
+    assert_eq!(rows.len(), 9);
+    let macs: Vec<_> = rows.iter().filter(|r| r["platform"] == "macos").collect();
+    assert_eq!(macs.len(), 1);
+    assert_eq!(macs[0]["triple"], "aarch64-apple-darwin");
     let platforms: BTreeSet<_> = rows
         .iter()
         .map(|target| target["platform"].as_str().unwrap())

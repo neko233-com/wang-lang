@@ -7,6 +7,9 @@
 use serde_json::{json, Map, Value as JsonValue};
 use std::sync::OnceLock;
 
+#[cfg(all(target_os = "macos", not(target_arch = "aarch64")))]
+compile_error!("Wang on macOS requires Apple Silicon. Use the aarch64-apple-darwin toolchain.");
+
 pub const LANGUAGE_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn cached_json(slot: &'static OnceLock<JsonValue>, init: impl FnOnce() -> JsonValue) -> JsonValue {
@@ -70,8 +73,6 @@ fn cpu_brand() -> String {
 fn target_triple() -> &'static str {
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     { return "aarch64-apple-darwin"; }
-    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
-    { return "x86_64-apple-darwin"; }
     #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
     { return "x86_64-unknown-linux-gnu"; }
     #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "musl"))]

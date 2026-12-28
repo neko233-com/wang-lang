@@ -56,13 +56,6 @@ pub static NATIVE_TARGETS: &[NativeTarget] = &[
         sdk: None,
     },
     NativeTarget {
-        name: "macos-x64",
-        aliases: &[],
-        triple: "x86_64-apple-darwin",
-        platform: "macos",
-        sdk: None,
-    },
-    NativeTarget {
         name: "android",
         aliases: &[],
         triple: "aarch64-linux-android",
@@ -86,12 +79,22 @@ pub static NATIVE_TARGETS: &[NativeTarget] = &[
 ];
 
 pub fn parse_target(raw: &str) -> Result<Triple, String> {
+    let unsupported_mac = || format!("unsupported AOT target `{raw}`: macOS requires Apple Silicon (arm64)");
+    if raw == "macos-x64" {
+        return Err(unsupported_mac());
+    }
     let text = NATIVE_TARGETS
         .iter()
         .find(|target| target.name == raw || target.aliases.contains(&raw))
         .map_or(raw, |target| target.triple);
-    text.parse::<Triple>()
-        .map_err(|e| format!("invalid AOT target `{}`: {}", raw, e))
+    let triple = text.parse::<Triple>()
+        .map_err(|e| format!("invalid AOT target `{}`: {}", raw, e))?;
+    if matches!(triple.operating_system, OperatingSystem::Darwin(_) | OperatingSystem::MacOSX(_))
+        && !matches!(triple.architecture, Architecture::Aarch64(_))
+    {
+        return Err(unsupported_mac());
+    }
+    Ok(triple)
 }
 
 pub(crate) fn supports_resumable_tasks(host: &Triple, target: &Triple) -> bool {
@@ -229,6 +232,24 @@ mod tests {
         );
         assert!(parse_target("console").is_err());
         assert!(parse_target("wasm").is_err());
+    }
+
+    #[test]
+    fn macos_targets_require_apple_silicon_even_for_explicit_triples() {
+        for rejected in [
+            "macos-x64", "x86_64-apple-darwin", "x86_64-apple-darwin23.0.0",
+            "x86_64-apple-macosx13.0.0", "i686-apple-darwin",
+        ] {
+            assert!(parse_target(rejected).is_err(), "{rejected}");
+            assert!(target_tooling(rejected).is_err(), "{rejected}");
+        }
+        for accepted in ["darwin", "macos", "osx", "aarch64-apple-darwin"] {
+            assert_eq!(parse_target(accepted).unwrap().to_string(), "aarch64-apple-darwin");
+        }
+        for accepted in ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-musl",
+                         "x86_64-linux-android", "aarch64-apple-ios"] {
+            assert!(parse_target(accepted).is_ok(), "{accepted}");
+        }
     }
 
     #[test]

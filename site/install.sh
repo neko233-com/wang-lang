@@ -1,5 +1,5 @@
 #!/bin/sh
-# Wang installer for macOS / Linux.
+# Wang installer for Apple Silicon macOS / Linux.
 # Installs into $WANG_PREFIX/versions/vX.Y.Z and switches a symlink, so older
 # versions stay on disk and can be selected again for rollback.
 set -eu
@@ -46,8 +46,6 @@ while [ $# -gt 0 ]; do
 done
 
 need() { command -v "$1" >/dev/null 2>&1 || { echo "missing required command: $1" >&2; exit 1; }; }
-need curl
-need tar
 
 normalize() { printf '%s' "$1" | sed 's/^[vV]//'; }
 current_version() {
@@ -89,19 +87,23 @@ switch_current() {
   esac
 }
 
-if [ "$ACTION" = "list" ]; then list_versions; exit 0; fi
-if [ "$ACTION" = "use" ]; then
-  [ -n "$USE_VERSION" ] || { echo "--use requires a version" >&2; exit 2; }
-  switch_current "$USE_VERSION"
-  "$PREFIX/current/wang" version
-  exit 0
-fi
-
 detect_target() {
+  # Only this command substitution may search the system tool directories.
+  # Offline activation keeps its original PATH and needs no curl or tar.
+  PATH="${PATH:+$PATH:}/usr/bin:/bin:/usr/sbin:/sbin"
   os="$(uname -s)"
   arch="$(uname -m)"
   case "$os:$arch" in
-    Darwin:x86_64) echo "x86_64-apple-darwin" ;;
+    Darwin:x86_64)
+      # An installer launched by a translated shell sees the process ISA.
+      # Request the native arm64 binary only on verified Apple Silicon.
+      if [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || :)" = 1 ] ||
+         [ "$(sysctl -n hw.optional.arm64 2>/dev/null || :)" = 1 ]; then
+        echo "aarch64-apple-darwin"
+      else
+        echo "unsupported platform: macOS requires Apple Silicon (arm64)" >&2
+        return 1
+      fi ;;
     Darwin:arm64|Darwin:aarch64) echo "aarch64-apple-darwin" ;;
     Linux:x86_64|Linux:amd64) echo "x86_64-unknown-linux-musl" ;;
     Linux:aarch64|Linux:arm64) echo "aarch64-unknown-linux-musl" ;;
@@ -114,6 +116,19 @@ if [ -z "$TARGET" ]; then
   echo "unsupported platform: $(uname -s) $(uname -m)" >&2
   exit 1
 fi
+
+if [ "$ACTION" = "list" ]; then list_versions; exit 0; fi
+if [ "$ACTION" = "use" ]; then
+  [ -n "$USE_VERSION" ] || { echo "--use requires a version" >&2; exit 2; }
+  switch_current "$USE_VERSION"
+  "$PREFIX/current/wang" version
+  exit 0
+fi
+
+# Only downloading a new release needs these tools. Installed versions
+# remain switchable on offline hosts with no archive or network utilities.
+need curl
+need tar
 
 api_get() {
   if [ -n "${GITHUB_TOKEN:-}" ]; then

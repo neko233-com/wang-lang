@@ -11416,6 +11416,7 @@ mod tests {
         let build = in_memory_build("fn main() -> int32 { return 7; }");
         for (system, format, text) in [
             ("unknown-linux-musl", BinaryFormat::Elf, ".text"),
+            #[cfg(target_arch = "aarch64")]
             ("apple-darwin", BinaryFormat::MachO, "__text"),
         ] {
             let target = format!("{}-{system}", std::env::consts::ARCH);
@@ -11881,7 +11882,12 @@ mod tests {
         "#;
         // Emit only: stay on the compiled-in architecture and require no C toolchains.
         let arch = Triple::host().architecture;
-        for suffix in ["pc-windows-msvc", "unknown-linux-musl", "apple-darwin"] {
+        for suffix in [
+            "pc-windows-msvc",
+            "unknown-linux-musl",
+            #[cfg(target_arch = "aarch64")]
+            "apple-darwin",
+        ] {
             let target = format!("{arch}-{suffix}");
             let emit = || {
                 // Every check independently seeds the maps used by AOT.

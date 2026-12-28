@@ -30,7 +30,7 @@
       <a href="/docs/" aria-current="page">文档</a>
     </nav>
     <div class="header-actions">
-      <a class="version-pill" href="/#download"><span class="dot"></span> v1.0.0</a>
+      <a class="version-pill" href="/#download"><span class="dot"></span> v1.0.9</a>
       <a class="gh-link" href="https://github.com/neko233-com/wang" target="_blank" rel="noreferrer" aria-label="GitHub">GitHub ↗</a>
     </div>
   </header>
@@ -76,16 +76,16 @@
 
     <main class="docs-main">
       <div class="docs-hero">
-        <p class="section-no">LANGUAGE DOCUMENTATION · v1.0</p>
+        <p class="section-no">LANGUAGE DOCUMENTATION · v1.0.9</p>
         <h1>Wang 文档</h1>
         <p>一份 <code>.wang</code>，三种执行方式，一个语义基线。下面是能直接跑的最小闭环，不是概念稿。</p>
       </div>
 
-      <p class="doc-note">本页描述 <code>1.0.0</code> 源码工作区，不代表已发布版本。解释器是语义基准，Cranelift 是唯一原生后端。WebAssembly 为可选实验目标；标有 <code>[planned]</code> / <code>[partial]</code> / <code>[blocked]</code> 的条目尚未生产可用。</p>
+      <p class="doc-note">本页描述 <code>1.0.9</code> 源码工作区，不代表已发布版本。解释器是语义基准，Cranelift 是唯一原生后端。WebAssembly 为可选实验目标；标有 <code>[planned]</code> / <code>[partial]</code> / <code>[blocked]</code> 的条目尚未生产可用。</p>
 
       <section id="install" class="docs-section">
         <h2>安装</h2>
-        <p>Release 页面提供 Windows、macOS、Linux 静态二进制。安装器会校验 SHA256、保留版本目录，可在任意已安装版本之间切换。Windows 默认安装目录是 <code>C:\Languages\wang\</code>，可用 <code>-Prefix</code> 覆盖；需要写入 <code>C:\Languages</code> 时请以管理员身份运行。</p>
+        <p>Release 页面提供 Windows、Linux 和 Apple Silicon Mac 安装包。安装器会校验 SHA256、保留版本目录，可在任意已安装版本之间切换。Windows 默认安装目录是 <code>C:\Languages\wang\</code>，可用 <code>-Prefix</code> 覆盖；需要写入 <code>C:\Languages</code> 时请以管理员身份运行。</p>
         <div class="doc-cols">
           <div class="doc-card"><h4>Windows</h4><pre><code># 一行安装：绕过默认 ExecutionPolicy（仅当前进程 Bypass）
 powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://wang.neko233.com/install.ps1 -OutFile install.ps1; .\install.ps1"
@@ -96,7 +96,7 @@ install.cmd -Use v1.0.0
 
 # 已下载脚本：一次性 Bypass 执行
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1</code></pre></div>
-          <div class="doc-card"><h4>macOS / Linux</h4><pre><code>curl -fsSL https://wang.neko233.com/install.sh | sh
+          <div class="doc-card"><h4>macOS (Apple Silicon) / Linux</h4><pre><code>curl -fsSL https://wang.neko233.com/install.sh | sh
 curl -fsSL https://wang.neko233.com/install.sh | sh -s -- --list
 curl -fsSL https://wang.neko233.com/install.sh | sh -s -- --use v1.0.0</code></pre></div>
         </div>
@@ -517,7 +517,7 @@ wang analysis examples/Hello.wang --serve --addr 127.0.0.1:19998 --idle-timeout 
             <tr><td>内置 fs / os</td><td><span class="tag done">implemented</span></td><td>沙箱根 + 读/写/删/遍历 capability token；越界 <code>SandboxViolation</code>；临时文件+重命名原子写；symlink 默认不跟随；跨进程文件锁、locale 系统 API 为 partial，宿主 VFS 为 planned</td></tr>
             <tr><td>嵌入 C ABI</td><td><span class="tag done">implemented</span></td><td>9 个 <code>wang_embed_*</code> 函数，<code>abi_version=1</code>；多实例 / domain 重载 / 单线程协作调度 8/8 测试；<code>wang_embed.dll</code> 3.58 MB；容器值跨 C 边界与真实 Unity WebGL 构建为 blocked / planned</td></tr>
             <tr><td>工作区工程</td><td><span class="tag done">implemented</span></td><td><code>wang.project.toml</code>：<code>[workspace] members</code>、<code>[modules] allow/deny/profiles</code>、<code>[build] before/after/on_fail</code>；<code>wang new --template plugin</code>；<code>wang.lock</code> 固定 commit，<code>wang get --update</code> 刷新</td></tr>
-            <tr><td>自研链接器</td><td><span class="tag plan">in progress</span></td><td>各平台工具链要求和六目标状态见 <code>docs/aot-cranelift.md</code>。</td></tr>
+            <tr><td>自研链接器</td><td><span class="tag plan">in progress</span></td><td>各平台工具链要求和目标支持情况见 <code>docs/aot-cranelift.md</code>。</td></tr>
             <tr><td>server / app / lib 打包</td><td><span class="tag done">implemented</span></td><td>模式编译选项与 wang.pack.json；app 窗口宿主 planned</td></tr>
             <tr><td>wangui 原生 UI</td><td><span class="tag part">partial</span></td><td>独立仓库与 demo 已通；Wang 宿主绑定未实现</td></tr>
             <tr><td>wang docker</td><td><span class="tag part">partial</span></td><td>init / build / run 已接线；Docker 运行未实测</td></tr>
@@ -542,7 +542,7 @@ wang analysis examples/Hello.wang --serve --addr 127.0.0.1:19998 --idle-timeout 
   <footer class="site-footer">
     <div class="footer-brand"><a class="brand" href="/"><svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M3 6l6.5 20L16 10l6.5 16L29 6" fill="none" stroke="currentColor" stroke-width="3.2"/></svg><span>WANG</span></a><p>为游戏客户端与后端设计的一门语言。</p></div>
     <div class="footer-cols"><div><h4>产品</h4><a href="/#runtime">执行模型</a><a href="/#reload">热重载</a><a href="/#download">下载</a><a href="/playground/">Playground</a></div><div><h4>文档</h4><a href="/tutorial/">新手教程</a><a href="/docs/#install">安装</a><a href="/docs/#language">语言</a><a href="/docs/#packages">包管理</a><a href="https://github.com/neko233-com/wang/tree/main/openspec" target="_blank" rel="noreferrer">OpenSpec</a></div><div><h4>项目</h4><a href="https://github.com/neko233-com/wang" target="_blank" rel="noreferrer">Wang 源码</a><a href="https://github.com/neko233-com/wangui" target="_blank" rel="noreferrer">wangui UI</a><a href="https://github.com/neko233-com/wang/releases" target="_blank" rel="noreferrer">Releases</a><a href="https://github.com/neko233-com/wang/blob/main/LICENSE" target="_blank" rel="noreferrer">MIT License</a></div></div>
-    <div class="footer-bottom"><span>© 2026 neko233-com</span><span>wang.neko233.com</span><span>v1.0.0</span></div>
+    <div class="footer-bottom"><span>© 2026 neko233-com</span><span>wang.neko233.com</span><span>v1.0.9</span></div>
   </footer>
 
   <script src="/assets/wang-highlight.js" defer></script>

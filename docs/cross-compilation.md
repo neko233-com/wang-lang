@@ -5,6 +5,8 @@
 
 ## 1. 发布矩阵
 
+Wang 发行五个桌面目标。macOS 仅支持 Apple Silicon（ARM64）。历史版本的下载清单按原始发布记录保留。
+
 | 平台 | Rust target | 产物 | 运行时依赖 |
 |---|---|---|---|
 | Linux x86_64 | `x86_64-unknown-linux-musl` | `wang-<ver>-x86_64-unknown-linux-musl.tar.gz` | 无（静态自包含） |
@@ -12,7 +14,6 @@
 | Windows x64 | `x86_64-pc-windows-msvc` | `wang-<ver>-x86_64-pc-windows-msvc.msi` | 系统 CRT |
 | Windows ARM64 | `aarch64-pc-windows-msvc` | `wang-<ver>-aarch64-pc-windows-msvc.msi` | 系统 CRT；v0.1.1 起纳入矩阵 |
 | macOS arm64 | `aarch64-apple-darwin` | `wang-<ver>-aarch64-apple-darwin.tar.gz` | 系统 libc |
-| macOS x64 | `x86_64-apple-darwin` | `wang-<ver>-x86_64-apple-darwin.tar.gz` | 系统 libc |
 
 打包原则是原生跨平台、默认自包含、不依赖目标系统环境：游戏后端机器、容器基础镜像、老旧发行版的库版本不可控，Linux 默认产物必须静态链接，不依赖 glibc 等系统库。**musl 只是当前实现 Linux 静态自包含的内部细节，不是用户要选择的语言变体、单独目标或发行门槛。** `--target linux` / `--target linux-arm64` 默认就是静态自包含目标；普通构建、文档和发布资产不应把 `musl` 当作 flavor。Rust musl target 仅出现在编译器自身的构建配置中。
 
@@ -44,12 +45,12 @@ cross build --release -p wang-cli --target aarch64-unknown-linux-musl
 
 CI 的 `release.yml` 已使用 `cross` 构建两个 musl target；本地不要求装 Docker。
 
-## 3. 体积预算
+## 3. 体积记录
 
-- 单个 CLI 二进制（strip 后）不得超过 **8 MiB**，CI 会硬失败。当前 Windows release 实测 7.73 MiB（8,105,472 B，含内嵌 wasm、tungstenite + rustls/ring，以及 sha2/hmac/base64/hex/flate2/ureq 等平台库）。
-- 安装器脚本本身不引入 HTTP / TLS / 异步运行时依赖；升级与下载交给 shell / PowerShell 脚本。语言内置 `ws` 为支持 `wss://` 使用 tungstenite + rustls(ring)，属运行时预算的一部分。
-- 内嵌 `wang_wasm.wasm` 约 0.9 MiB，是当前二进制体积的主要固定成本。
-- 变更后记录 `Get-Item target\release\wang.exe | Select-Object Length` 或 `ls -lh`，异常增长需要在 PR 说明。
+- 记录各目标最终 CLI 的实际字节数，供版本间比较。发布流程不设固定的 CLI 体积上限。
+- 安装器脚本本身不引入 HTTP / TLS / 异步运行时依赖；升级与下载交给 shell / PowerShell 脚本。语言内置 `ws` 为支持 `wss://` 使用 tungstenite + rustls(ring)，相关代码计入运行时体积。
+- 内嵌 `wang_wasm.wasm` 的字节数也计入 CLI。比较时需注明目标架构和是否已移除调试符号。
+- Windows 可用 `(Get-Item target\release\wang.exe).Length` 读取字节数，Unix 可用 `wc -c < target/release/wang`。异常增长需要在 PR 说明。
 
 ## 4. 静态链接验证
 
@@ -72,7 +73,7 @@ file dist/wang
 ## 6. CI 与发布纪律
 
 - `.github/workflows/release.yml` 由 tag `v*` 或手动 `workflow_dispatch` 触发。
-- 工作流只创建 **draft release**；六个目标全部成功、SHA256 生成后才允许人工发布。`v0.1.0` 实际发布五个目标（无 Windows ARM64）；Windows ARM64 自下一版起纳入矩阵，未实跑前不得宣称已发布。
+- 工作流只创建 **draft release**。五个目标全部构建成功并校验 `SHA256SUMS` 后才允许人工发布。历史版本 `v0.1.0` 的五个目标中没有 Windows ARM64，该架构从 `v0.1.1` 起纳入矩阵。
 - 任一平台失败即整体失败；不得只发布可用平台。
 - 发布前必须完成 `AGENTS.md` 的完整 checklist，尤其是三平台安装脚本实跑与官网下载验证。
 - 已发布版本的资产不允许覆盖；回滚通过安装器切旧版本或撤回 release 后重打 tag。
@@ -108,7 +109,7 @@ wang build examples/Hello.wang --target windows --mode app --no-plugins -o build
 wang build examples/Hello.wang --mode lib --target windows -o build/lib
 ```
 
-短名：`windows` / `windows-gnu` / `windows-arm64` / `linux` / `linux-arm64` / `macos` / `macos-x64` / `android` / `android-x64` / `ios`，也可直接写完整三元组（`x86_64-pc-windows-msvc`、`x86_64-pc-windows-gnu`）；可解析不代表该目标受支持或已验证。`linux` / `linux-arm64` 默认映射到静态自包含目标，无需额外选择 musl 变体。当前原生目录只列 Windows、macOS、Linux、iOS、Android。游戏主机保留，不提供目标、SDK 或验证；Wasm 是独立实验后端。`wang build --target windows` 默认 CUI 控制台子系统，`--mode app` 生成 Windows GUI 子系统 PE。`wang build --mode lib --target <windows|windows-gnu>` 产出 `wanglib/1`（little-endian target-neutral）及 sidecar 的 `native_target` / `target_layout`，供 BlackEngine 跨宿主打包；`--format` 选择已移除，`build-lib --target` 仍是部署标签而非 native 目标。
+短名：`windows` / `windows-gnu` / `windows-arm64` / `linux` / `linux-arm64` / `macos` / `android` / `android-x64` / `ios`，也可直接写完整三元组（`x86_64-pc-windows-msvc`、`x86_64-pc-windows-gnu`）；可解析不代表该目标受支持或已验证。`linux` / `linux-arm64` 默认映射到静态自包含目标，无需额外选择 musl 变体。当前原生目录只列 Windows、macOS、Linux、iOS、Android。游戏主机保留，不提供目标、SDK 或验证；Wasm 是独立实验后端。`wang build --target windows` 默认 CUI 控制台子系统，`--mode app` 生成 Windows GUI 子系统 PE。`wang build --mode lib --target <windows|windows-gnu>` 产出 `wanglib/1`（little-endian target-neutral）及 sidecar 的 `native_target` / `target_layout`，供 BlackEngine 跨宿主打包；`--format` 选择已移除，`build-lib --target` 仍是部署标签而非 native 目标。
 
 ### 7.3 零预装工具链交叉与指定交叉 C 编译器
 

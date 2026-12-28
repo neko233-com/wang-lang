@@ -20,7 +20,7 @@ jobs:
     env:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
     steps:
-      - name: Check six expected assets in SHA256SUMS
+      - name: Check supported desktop assets in SHA256SUMS
         shell: bash
         run: |
           set -euo pipefail
@@ -28,9 +28,9 @@ jobs:
           ver="${TAG#v}"
           base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG"
           curl -fsSL -o SHA256SUMS "$base/SHA256SUMS"
-          targets="x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-pc-windows-msvc aarch64-apple-darwin x86_64-apple-darwin"
+          targets="x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-pc-windows-msvc aarch64-apple-darwin"
           if [ "$TAG" = "v0.1.0" ]; then
-            echo "::warning::v0.1.0 predates Windows ARM64; verifying five assets"
+            echo "::warning::v0.1.0 predates Windows ARM64; checking supported assets"
           else
             targets="$targets aarch64-pc-windows-msvc"
           fi
@@ -67,7 +67,6 @@ jobs:
           case "$(uname -s)-$(uname -m)" in
             Linux-x86_64) target=x86_64-unknown-linux-musl ;;
             Darwin-arm64) target=aarch64-apple-darwin ;;
-            Darwin-x86_64) target=x86_64-apple-darwin ;;
             *) echo "unsupported runner: $(uname -s)-$(uname -m)"; exit 1 ;;
           esac
           base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG"

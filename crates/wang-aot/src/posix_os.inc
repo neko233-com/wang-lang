@@ -40,10 +40,10 @@ static slot_t px_rt_platform(void) {
     px_json_set(m, "endian", px_string("little"));
     px_json_set(m, "pointer_bits", t_json_int((int64_t)(sizeof(void *) * 8)));
 #if defined(__APPLE__)
-#if defined(__aarch64__)
+#if defined(__aarch64__) || defined(__arm64__)
     px_json_set(m, "target", px_string("aarch64-apple-darwin"));
 #else
-    px_json_set(m, "target", px_string("x86_64-apple-darwin"));
+#error "Wang on macOS requires Apple Silicon (arm64)"
 #endif
 #elif defined(__linux__)
 #if defined(__GLIBC__)

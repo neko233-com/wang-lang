@@ -80,7 +80,7 @@
 | T05 P1 W6 | [profiler](../openspec/specs/profiler/spec.md) | worker 聚合、递归计时、开销和 JSON 字段稳定；`wang-pprof/1` 含主函数与 worker，普通运行无插桩输出；AOT 插桩单独验证 |
 | T06 P1 W6 | [runtime-analysis](../openspec/specs/runtime-analysis/spec.md) | 堆、栈、错误与 profile 快照互相对应；`wang-analysis/1`、heap/quit、断连和空闲退出回归。确认端点默认范围与脱敏，导出到真实 collector 才算 OTLP 打通 |
 | T07 P1 W6 | [container-workflows](../openspec/specs/container-workflows/spec.md) | init 不覆盖用户文件；在真实 Docker 主机验 build/run、参数透传、停止、退出码和缺少 Docker 的明确诊断，不用生成 Dockerfile 替代实跑 |
-| T08 P1 W3/W6 | [distribution](../openspec/specs/distribution/spec.md) | CLI 六目标与自研链接器矩阵分开记录。PE 基址、RVA、导入目录和大重定位回归；ELF 静态 musl、Mach-O 双架构实跑。版本校验从仅格式升级为 Cargo/CLI/tag 一致，安装、镜像校验失败、离线回滚和站点按 PLAN §10 验收 |
+| T08 P1 W3/W6 | [distribution](../openspec/specs/distribution/spec.md) | CLI 的五个发行目标与自研链接器矩阵分开记录。PE 基址、RVA、导入目录和大重定位回归；ELF 静态 musl 与 Mach-O ARM64 实跑。版本校验从仅格式升级为 Cargo/CLI/tag 一致，安装、镜像校验失败、离线回滚和站点按 PLAN §10 验收 |
 
 ## 5. 跨规格缺口（不另造已实现的规格）
 

@@ -30,7 +30,7 @@
       <a href="/docs/">文档</a>
     </nav>
     <div class="header-actions">
-      <a class="version-pill" href="/#download"><span class="dot"></span> v1.0.0</a>
+      <a class="version-pill" href="/#download"><span class="dot"></span> v1.0.9</a>
       <a class="gh-link" href="https://github.com/neko233-com/wang" target="_blank" rel="noreferrer" aria-label="GitHub">GitHub ↗</a>
     </div>
   </header>
@@ -65,12 +65,12 @@
 
       <section id="install" class="docs-section">
         <h2>01 · 安装与运行</h2>
-        <p>Windows 默认安装到 <code>C:\Languages\wang\</code>，安装器会把当前版本链接到 <code>current</code> 并加入用户 PATH。首次写入 <code>C:\Languages</code> 需要管理员权限；也可以用 <code>-Prefix</code> 安装到其他目录。macOS 与 Linux 使用同一个 Release 的静态二进制。</p>
+        <p>Windows 默认安装到 <code>C:\Languages\wang\</code>，安装器会把当前版本链接到 <code>current</code> 并加入用户 PATH。首次写入 <code>C:\Languages</code> 需要管理员权限；也可以用 <code>-Prefix</code> 安装到其他目录。macOS 仅支持 Apple Silicon。Linux 提供 x64 和 arm64 安装包。</p>
         <div class="doc-cols">
           <div class="doc-card"><h4>Windows · PowerShell</h4><pre><code># 一行安装：绕过默认 ExecutionPolicy（仅当前进程 Bypass）
 powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://wang.neko233.com/install.ps1 -OutFile install.ps1; .\install.ps1"
 wang version</code></pre></div>
-          <div class="doc-card"><h4>macOS / Linux</h4><pre><code>curl -fsSL https://wang.neko233.com/install.sh | sh
+          <div class="doc-card"><h4>macOS (Apple Silicon) / Linux</h4><pre><code>curl -fsSL https://wang.neko233.com/install.sh | sh
 wang version</code></pre></div>
         </div>
         <p>新建 <code>hello.wang</code>：</p>
@@ -383,7 +383,7 @@ node tests/wasm_smoke.mjs dist/web</code></pre>
   <footer class="site-footer">
     <div class="footer-brand"><a class="brand" href="/"><svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M3 6l6.5 20L16 10l6.5 16L29 6" fill="none" stroke="currentColor" stroke-width="3.2"/></svg><span>WANG</span></a><p>为游戏客户端与后端设计的一门语言。</p></div>
     <div class="footer-cols"><div><h4>学习</h4><a href="/tutorial/">快速入门</a><a href="/docs/">语言参考</a><a href="/playground/">Playground</a><a href="/#download">下载</a></div><div><h4>运行时</h4><a href="/#runtime">执行模型</a><a href="/#reload">热重载</a><a href="/docs/#packaging">打包模式</a><a href="https://github.com/neko233-com/wang/tree/main/openspec" target="_blank" rel="noreferrer">OpenSpec</a></div><div><h4>项目</h4><a href="https://github.com/neko233-com/wang" target="_blank" rel="noreferrer">Wang 源码</a><a href="https://github.com/neko233-com/wangui" target="_blank" rel="noreferrer">wangui UI</a><a href="https://github.com/neko233-com/wang/releases" target="_blank" rel="noreferrer">Releases</a><a href="https://github.com/neko233-com/wang/blob/main/LICENSE" target="_blank" rel="noreferrer">MIT License</a></div></div>
-    <div class="footer-bottom"><span>© 2026 neko233-com</span><span>wang.neko233.com</span><span>v1.0.0</span></div>
+    <div class="footer-bottom"><span>© 2026 neko233-com</span><span>wang.neko233.com</span><span>v1.0.9</span></div>
   </footer>
 
   <script src="/assets/wang-highlight.js" defer></script>

@@ -56,13 +56,6 @@ fn host_dist() -> Option<ZigDist> {
                 "zig-x86_64-windows-0.14.1",
                 "554f5378228923ffd558eac35e21af020c73789d87afeabf4bfd16f2e6feed2c",
             )
-        } else if cfg!(all(target_arch = "x86_64", target_os = "macos")) {
-            (
-                "x86_64-macos",
-                "tar.xz",
-                "zig-x86_64-macos-0.14.1",
-                "b0f8bdfb9035783db58dd6c19d7dea89892acc3814421853e5752fe4573e5f43",
-            )
         } else if cfg!(all(target_arch = "aarch64", target_os = "macos")) {
             (
                 "aarch64-macos",

@@ -5,7 +5,7 @@
   const API = `https://api.github.com/repos/${REPO}/releases?per_page=30`;
   const CACHE_KEY = "wang.releases.v1";
   const MIRROR_KEY = "wang.mirror.v1";
-  const FALLBACK_VERSION = "v1.0.0";
+  const FALLBACK_VERSION = "v1.0.9";
 
   const TARGETS = {
     windows: {
@@ -13,7 +13,6 @@
       arm64: "aarch64-pc-windows-msvc",
     },
     macos: {
-      x64: "x86_64-apple-darwin",
       arm64: "aarch64-apple-darwin",
     },
     linux: {
@@ -21,7 +20,7 @@
       arm64: "aarch64-unknown-linux-musl",
     },
   };
-  const PLATFORM_LABEL = { windows: "Windows", macos: "macOS", linux: "Linux" };
+  const PLATFORM_LABEL = { windows: "Windows", macos: "macOS (Apple Silicon)", linux: "Linux" };
   const MIRRORS = {
     github: { label: "GitHub 直连", prefix: "" },
     ghfast: { label: "ghfast.top", prefix: "https://ghfast.top/" },
@@ -29,10 +28,12 @@
   };
 
   const initialOS = detectOS();
+  let preferredDesktopArch = detectArch();
   const state = {
     os: initialOS,
-    arch: detectArch(initialOS),
+    arch: initialOS === "macos" ? "arm64" : preferredDesktopArch,
     version: FALLBACK_VERSION,
+    versionChosen: false,
     releases: [],
     release: null,
     asset: null,
@@ -60,18 +61,19 @@
     return "linux";
   }
 
-  function detectArch(os = detectOS()) {
+  function detectArch() {
     const ua = navigator.userAgent || "";
     const arch = (navigator.userAgentData && navigator.userAgentData.architecture) || "";
-    if (/arm64|aarch64/i.test(arch) || /ARM64|aarch64/i.test(ua)) return "arm64";
-    if (os === "macos") return "arm64";
+    if (/^(arm|arm64|aarch64)$/i.test(arch) || /ARM64|aarch64/i.test(ua)) return "arm64";
     return "x64";
   }
 
   function releaseAssets(release) {
     return (release.assets || []).map((asset) => {
       const m = /^wang-(v?\d+\.\d+\.\d+)-(.+?)\.(msi|zip|tar\.gz)$/.exec(asset.name);
-      if (!m) return null;
+      // Old releases and cached API data can contain retired Mac builds.
+      // Exclude them here so they never surface under the Wasm fallback.
+      if (!m || (m[2].endsWith("-apple-darwin") && m[2] !== TARGETS.macos.arm64)) return null;
       return { ...asset, version: `v${normalizeVersion(m[1])}`, target: m[2], ext: m[3] };
     }).filter(Boolean);
   }
@@ -88,6 +90,7 @@
   }
 
   function preferredArch(os, desired) {
+    if (os === "macos") return "arm64";
     if (hasAssetFor(os, desired)) return desired;
     if (hasAssetFor(os, "x64")) return "x64";
     return desired;
@@ -179,7 +182,7 @@
     const select = $("#versionSelect");
     const tags = state.releases.map((r) => r.tag_name);
     const latest = state.releases[0] ? state.releases[0].tag_name : FALLBACK_VERSION;
-    state.version = tags.includes(state.version) ? state.version : latest;
+    state.version = state.versionChosen && tags.includes(state.version) ? state.version : latest;
     if (select) {
       select.innerHTML = tags.map((tag) => {
         const r = state.releases.find((x) => x.tag_name === tag);
@@ -197,7 +200,7 @@
 
   function syncRelease() {
     state.release = releaseFor(state.version) || state.releases[0] || null;
-    state.arch = preferredArch(state.os, state.arch);
+    state.arch = preferredArch(state.os, preferredDesktopArch);
     state.asset = assetFor(state.os, state.arch, state.release);
     syncArchControls();
     renderDownload();
@@ -207,11 +210,16 @@
   }
 
   function syncArchControls() {
-    $$(".arch").forEach((btn) => btn.classList.toggle("active", btn.dataset.arch === state.arch));
+    const allowed = TARGETS[state.os];
+    $$(".arch").forEach((btn) => {
+      btn.hidden = btn.disabled = !allowed[btn.dataset.arch];
+      btn.classList.toggle("active", btn.dataset.arch === state.arch);
+    });
     const archSelect = $("#archSelect");
     if (archSelect) {
       Array.from(archSelect.options).forEach((opt) => {
-        opt.disabled = opt.value === "arm64" && !hasAssetFor(state.os, "arm64");
+        opt.hidden = !allowed[opt.value];
+        opt.disabled = opt.hidden || !hasAssetFor(state.os, opt.value);
       });
       archSelect.value = state.arch;
     }
@@ -233,8 +241,8 @@
     if (!release || release.fallback || !asset) {
       if (meta) {
         meta.textContent = release && release.fallback
-          ? "第一个公开版本正在走发布门禁；发布后这里会自动出现下载。"
-          : `${osLabel} ${archLabel} 暂无对应产物，请选择其他架构或从 Releases 获取。`;
+          ? "暂时无法读取版本列表，请稍后重试。"
+          : `${osLabel} ${archLabel} 暂无对应产物，请选择其他版本。`;
       }
       if (btn) {
         btn.classList.add("disabled");
@@ -364,13 +372,11 @@
   function selectOS(os, source) {
     if (!TARGETS[os]) return;
     state.os = os;
-    state.arch = preferredArch(os, state.arch);
     $$(".os-tab").forEach((tab) => {
       const active = tab.dataset.os === os;
       tab.classList.toggle("active", active);
       tab.setAttribute("aria-selected", active ? "true" : "false");
     });
-    syncArchControls();
     syncRelease();
     if (source === "hero") {
       // Keep hero and download panel in lockstep.
@@ -378,10 +384,8 @@
   }
 
   function selectArch(arch) {
-    state.arch = arch;
-    $$(".arch").forEach((btn) => btn.classList.toggle("active", btn.dataset.arch === arch));
-    const archSelect = $("#archSelect");
-    if (archSelect) archSelect.value = arch;
+    if (!TARGETS[state.os][arch]) return;
+    if (state.os !== "macos") preferredDesktopArch = arch;
     syncRelease();
   }
 
@@ -394,6 +398,7 @@
 
     const versionSelect = $("#versionSelect");
     if (versionSelect) versionSelect.addEventListener("change", () => {
+      state.versionChosen = true;
       state.version = versionSelect.value;
       syncRelease();
     });

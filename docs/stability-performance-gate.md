@@ -48,7 +48,7 @@
 - Android APK/JNI（`aarch64-linux-android`，`wang-debug-android` AVD / Android 15 sdk 35）：`pwsh -NoProfile -File ./scripts/verify-android-apk.ps1` 与 `verify-android-jni.ps1` 通过（`ANDROID_APK_JNI_OK`、`ANDROID_EMULATOR_JNI_OK`；debug 签名 APK `53920561` bytes sha256 `e098de75...`、`com.neko233.wang.jniproof` `arm64-v8a`；Activity 运行 WBC app rc=0 `hello wang, total = 10`、退出码 7 传播、legacy `WANGLIB\x01` 拒绝 rc=2、无 main 库拒绝 rc=3；JNI `wangHostAbiVersion`=1、`wangHostRun` app/exit/protection 全通过、拒绝 rc=2/3；日志 `build/local-ci/android/{apk,jni}-793b725c.log`，候选提交 `793b725c`）。
 - 交叉结构产物：`cargo test -p wang-cli --test cross_windows --test cross_posix --test cross_linux_zig --offline` 5/5（Win64 PE/COFF/wanglib 结构/逐字节可重复、macOS 原生与 x64 构建执行、默认纯 AOT Linux musl/gnu zig 交叉及 glibc 2.39 符号版本）。
 - Linux x86_64 musl（Kiri，隔离无外网容器）：首次暴露 Alpine musl 无 `renameat2` 导出导致链接失败，已改 `syscall(SYS_renameat2)`；随后 Stable 在 `wbc_net` 的 `Net.HttpFetch` 偶发 `MISSING`，根因是测试 `HttpOrigin` 把 `EINTR` 当连接结束，修复后隔离容器 40/40 轮 `wbc_net` 全绿（`build/local-ci/kiri/wbc_net_eintr_40x.log`）。最终冻结候选的 `verify-kiri.ps1 -Scope Stable` 结果待回填。
-- Windows x64、macOS x64、Linux arm64 的最终候选矩阵与产物/签名证据仍按发布门禁单独复验；上述单平台结果不冒充其他平台已通过。
+- 最终候选须按[发布矩阵](cross-compilation.md)逐项复验五个目标的产物与签名。历史单平台结果只覆盖当时验证的目标。
 
 ## 6. 剩余门禁边界
 

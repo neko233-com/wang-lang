@@ -18,8 +18,6 @@ fn temp_root(name: &str) -> PathBuf {
 fn host_target() -> &'static str {
     if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
         "aarch64-apple-darwin"
-    } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
-        "x86_64-apple-darwin"
     } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
         "x86_64-unknown-linux-musl"
     } else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
@@ -27,6 +25,85 @@ fn host_target() -> &'static str {
     } else {
         "unsupported"
     }
+}
+
+#[test]
+fn unix_installer_detects_hardware_before_network_or_activation() {
+    let root = temp_root("detect");
+    let script = include_str!("../../../scripts/install.sh");
+    let fixture = format!(
+        r#"uname() {{ if [ "$1" = -s ]; then echo "$OS_NAME"; else echo "$ARCH_NAME"; fi; }}
+sysctl() {{ case "$2" in sysctl.proc_translated) echo "$TRANSLATED";; hw.optional.arm64) echo "$ARM";; esac; }}
+curl() {{ echo invoked >&2; echo '{{}}'; }}
+{script}"#
+    );
+    let check = |os: &str, arch: &str, translated: &str, arm: &str, args: &[&str]| {
+        let output = Command::new("/bin/sh")
+            .args(["-c", &fixture, "install.sh"])
+            .args(args)
+            .env("OS_NAME", os)
+            .env("ARCH_NAME", arch)
+            .env("TRANSLATED", translated)
+            .env("ARM", arm)
+            .env("HOME", &root)
+            .env("WANG_PREFIX", root.join("install"))
+            .env_remove("GITHUB_TOKEN")
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        text(&output.stderr)
+    };
+    for command in ["--version", "--use", "--rollback"] {
+        for value in ["0", ""] {
+            let err = check("Darwin", "x86_64", value, value, &[command, "v1.2.3"]);
+            assert!(err.contains("Apple Silicon") && !err.contains("invoked"), "{err}");
+        }
+    }
+    for (os, arch, translated, arm, target) in [
+        ("Darwin", "arm64", "", "", "aarch64-apple-darwin"),
+        ("Darwin", "x86_64", "1", "0", "aarch64-apple-darwin"),
+        ("Darwin", "x86_64", "", "1", "aarch64-apple-darwin"),
+        ("Linux", "x86_64", "", "", "x86_64-unknown-linux-musl"),
+        ("Linux", "aarch64", "", "", "aarch64-unknown-linux-musl"),
+    ] {
+        let err = check(os, arch, translated, arm, &["--version", "v1.2.3"]);
+        assert!(err.contains(&format!("wang-1.2.3-{target}.tar.gz")), "{err}");
+    }
+    assert!(!root.join("install").exists());
+    fs::remove_dir(root).unwrap();
+}
+
+#[test]
+fn unix_offline_activation_preserves_minimal_path_without_download_tools() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+
+    let root = temp_root("offline-path");
+    let bin = root.join("bin");
+    fs::create_dir(&bin).unwrap();
+    for name in ["sed", "readlink", "basename", "mkdir", "ln"] {
+        let source = ["/bin", "/usr/bin"].map(|p| Path::new(p).join(name))
+            .into_iter().find(|p| p.is_file()).unwrap();
+        symlink(source, bin.join(name)).unwrap();
+    }
+    let prefix = root.join("prefix");
+    let version = prefix.join("versions/v1.2.3");
+    fs::create_dir_all(&version).unwrap();
+    let exe = version.join("wang");
+    fs::write(&exe, "#!/bin/sh\n[ \"$PATH\" = \"$HOME/bin\" ]\n").unwrap();
+    fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+    for action in ["--use", "--rollback", "--list"] {
+        let mut command = Command::new("/bin/sh");
+        command.arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../../scripts/install.sh"))
+            .arg(action)
+            .env("PATH", &bin).env("HOME", &root).env("WANG_PREFIX", &prefix);
+        if action != "--list" {
+            command.arg("1.2.3");
+        }
+        let output = command.output().unwrap();
+        assert!(output.status.success(), "{action}: {output:?}");
+        assert_eq!(current_target(&prefix), "v1.2.3");
+    }
+    fs::remove_dir_all(root).unwrap();
 }
 
 fn tar_header(name: &str, size: usize) -> [u8; 512] {

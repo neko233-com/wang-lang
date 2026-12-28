@@ -72,7 +72,7 @@
 - [ ] 零目标工具链覆盖活跃目标（Linux x64/arm64、Windows x64/arm64、macOS arm64/x64）；Android/iOS 保留 NDK/Xcode 平台 SDK 例外并记录。
 - [ ] 交叉编译实测矩阵：各宿主构建、真实产物头/导入表/无动态解释器（按目标政策）、逐字节可重复、对应目标实跑；交叉插件边界明确拒绝或提供目标宿主。
 - [ ] 工具链用户可见命名统一为平台短名（`linux-x64` 等），不把 `musl` 作为用户可选 flavor；历史资产不改写。
-- [ ] 平台执行补证：macOS x64、Linux arm64、Windows arm64 实跑；Windows MSI 隔离安装/升级/失败回滚/卸载 + PATH/哈希。
+- [ ] 平台执行补证：Linux arm64、Windows arm64 实跑；Windows MSI 隔离安装/升级/失败回滚/卸载 + PATH/哈希。
 
 ### 2.4 诊断、编辑器与增量工具
 

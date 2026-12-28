@@ -4,6 +4,9 @@
 
 ## 0. 用户长期规范（2026-12-19）
 
+- **永久不支持 Intel Mac**。macOS 仅支持 Apple Silicon arm64，不构建、验证、上架或分发 Intel Mac 产物，不在安装器、更新器和站点提供 macOS x86_64 入口。Windows 和 Linux 各保留 x64、arm64，共五个桌面发行目标。
+- 编译器发行体积仅作统计，不设 32 MiB 或其他固定大小门槛。继续检查产物完整性、平台、安装回退及不可信输入的安全边界。
+
 - **工具链只用 Wang**：新增工具、脚本、小工具、自动化、业务代码一律用 Wang（`*.wang` / Wang CLI 子命令），禁止新增 `.py`；缺能力先写/补 Wang 库再使用。
 - **官方模块全量落地**：用 `scripts/sync-libraries.ps1` 拉取 `libraries/libraries.json` 中可访问的官方外部库到兄弟目录 `libraries/<name>`；所有库迁到最新 Wang 语法（`@Test`、`if (cond)`、PascalCase API、`.test.wang`），并跑 VM、native、AOT 三模式全功能套件；单个数字输出或只跑一个用例不算验收。
 - **无 legacy**：旧写法、旧 API、旧测试命名一律升级；不保留兼容分支。嵌入 C ABI（`wang-embed`）同样只留当前版本（当前 v2），不保留旧版结构/入口/版本探测兼容双轨；直到 1.0.0 第一版正式语言前，不背历史包袱。

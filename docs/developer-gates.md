@@ -115,7 +115,7 @@ cargo test
 
 - **站点门禁**：改 `site/` 后必须本地起 HTTP 服务检查首页、`/docs/`、`/playground/` 无 404，并跑 `node tests\site_smoke.mjs`。部署只允许 `cf` CLI 的 assets-only Worker（`.\scripts\deploy-site.ps1` / `cf deploy wang`），禁止 wrangler；cf 1.0 已移除 legacy Pages 的 `pages deploy`。发布后 `.\scripts\sync-releases.ps1` 刷新 `site/releases.json`，保证 GitHub API 限流时下载区仍可用。
 
-- **交叉编译门禁**：发布前 Linux 必须是静态自包含产物（Rust 发布构建使用 `x86_64-unknown-linux-musl` 与 `aarch64-unknown-linux-musl` 只是实现方式，不是用户可选变体）；Windows 为 `x86_64-pc-windows-msvc` 与 `aarch64-pc-windows-msvc`；macOS 同时出 `aarch64-apple-darwin` 与 `x86_64-apple-darwin`。静态验证用 `file`，必须显示 `statically linked` 或 `static-pie linked`；禁止发布依赖 glibc 的 Linux 二进制。Windows ARM64 资产从 v0.1.1 起纳入矩阵，v0.1.0 仅有五个平台。用户侧 `--target linux` / `linux-arm64` 默认即静态自包含，不暴露 musl 变体；glibc 目标仅在实际引用 `dlopen` 解析符号或插件宿主时动态链接 libc（防止双 glibc 崩溃），纯 CLI 仍静态。
+- **交叉编译门禁**：发布前 Linux 必须是静态自包含产物（Rust 发布构建使用 `x86_64-unknown-linux-musl` 与 `aarch64-unknown-linux-musl` 只是实现方式，不是用户可选变体）；Windows 为 `x86_64-pc-windows-msvc` 与 `aarch64-pc-windows-msvc`。macOS 仅支持 Apple Silicon，发布 `aarch64-apple-darwin`。静态验证用 `file`，必须显示 `statically linked` 或 `static-pie linked`；禁止发布依赖 glibc 的 Linux 二进制。Windows ARM64 资产从 v0.1.1 起纳入矩阵，v0.1.0 仅有五个平台。用户侧 `--target linux` / `linux-arm64` 默认即静态自包含，不暴露 musl 变体；glibc 目标仅在实际引用 `dlopen` 解析符号或插件宿主时动态链接 libc（防止双 glibc 崩溃），纯 CLI 仍静态。
 - **async 续体冒烟**：`run examples\Async.wang` 运行受检挂起/恢复续体，必须输出 `player = Neko, score = 427` 与 `async continuation ok`；`run examples\SyncCalls.wang` 保留同步调用输出 `sync calls ok`：
 
   ```powershell
@@ -269,7 +269,7 @@ feat(aot): align native codegen output with interpreter
 
 - 打 tag `vX.Y.Z` 触发 `.github/workflows/release.yml`，产物覆盖 Windows / macOS / Linux 三平台。工作流只创建 **draft release**，不会立刻对外可见。
 - 版本号来源：workspace version（`Cargo.toml` 的 `[workspace.package] version`）；tag 必须与该版本一致。
-- 同一提交的工作区全量测试与 Kiri 证据只收集一次。发布工作流复核日志、WBC 示例、AOT、Wasm、站点和安装回退，六目标构建与发布检查并行，全部成功才创建草稿。因构建环境失败需要重试时，可用 `gh workflow run release.yml --ref main -f tag=vX.Y.Z`，所有产物都从该标签解析出的同一提交构建，起草前再核对标签指向。不得移动标签或覆盖已发布资产。
+- 同一提交的工作区全量测试与 Kiri 证据只收集一次。发布工作流复核日志、WBC 示例、AOT、Wasm、站点和安装回退，五个目标的构建与发布检查并行，全部成功才创建草稿。因构建环境失败需要重试时，可用 `gh workflow run release.yml --ref main -f tag=vX.Y.Z`，所有产物都从该标签解析出的同一提交构建，起草前再核对标签指向。不得移动标签或覆盖已发布资产。
 - Web runtime 与浏览器 Embed SDK 从标签解析出的同一提交构建。CLI 构建前验明 runtime 来源、内容长度和 SHA-256。草稿同时要求浏览器 Embed SDK ZIP 与受保护功能启用的 Windows x64 Embed SDK ZIP，后者通过原生签名接管测试及 DLL、导入库、头文件符号检查。
 - 发布节奏必须慢：所有门禁、文档、站点、安装脚本三平台实跑全部完成前，禁止发布 draft。禁止“先发再补”。
 - 发布前 checklist：
@@ -278,7 +278,7 @@ feat(aot): align native codegen output with interpreter
   3. AOT 与解释器 stdout 逐字节一致；Wasm Node 冒烟通过；`wang pprof` 与 server/app/lib 打包冒烟通过
   4. 文档中的特性状态与矩阵一致，无把 `partial` / `planned` 写成已可用
   5. 版本号、`CHANGELOG.md`、`docs/change-records.md` 与 tag 对齐；`wang changelog --json` 的 `current_version` 与 workspace 版本一致
-  6. draft release 中六目标产物齐全（Windows 为 x64 / ARM64 两个 MSI；v0.1.0 为五平台 zip 历史产物），`SHA256SUMS` 可校验
+  6. 草稿包含五个桌面目标的安装包（Windows x64 与 ARM64 各一个 MSI，Linux x64 与 ARM64、macOS ARM64 各一个 tar.gz）。逐项核对 `SHA256SUMS`。记录 CLI 的实际体积，不设置固定大小上限。
   7. Release 构建矩阵在起草前执行桌面三平台候选包激活、版本列表、回退上一正式版和恢复候选。Windows 使用离线 MSI，Unix 解包到隔离版本目录并运行安装脚本 `--use`。发布后用 `gh workflow run verify-release.yml -f tag=vX.Y.Z` 复验（Windows x64 / macOS arm64 / Linux x64，发布事件也会自动触发）
   8. `site/` 首页、docs、playground 与下载版本选择器在 `wang.neko233.com` 验证通过
   9. Linux 产物为静态 musl；三平台产物在 workflow 产物中可见
