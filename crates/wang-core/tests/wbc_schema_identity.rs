@@ -123,3 +123,45 @@ fn wbc_omits_identities_without_stable_id_namespace() {
     let decoded = Lib2Image::decode(&bytes).unwrap();
     assert!(decoded.schema_identities.is_empty());
 }
+
+#[test]
+fn wbc_records_require_matching_stable_ids_and_live_field_layout() {
+    use wang_core::{BufferHost, Vm};
+
+    let root = project(
+        "records",
+        "[package]\nname='app'\nstable_id='test.app'\nentry='src/main.wang'\n",
+        r#"@WangRecord(id = "game.save", version = 1)
+            @WangReservedField(id = 2, wire = "bool")
+            class Save { @WangField(id = 1) score: int32; }
+            var saved: Save = new Save { score: 17 };
+            pub fn score() -> int32 { return saved.score; }
+        "#,
+    );
+    let build = build_project(&Project::discover(&root).unwrap(), None).unwrap();
+    let (image, bytes, _) = build_lib2(&build, ArchiveTarget::Server).unwrap();
+    let mut vm = Vm::new(BufferHost::new());
+    vm.load_hybrid_module(&bytes).unwrap();
+    let payload = vm.export_hybrid_record("", "saved").unwrap();
+    assert_eq!(&payload[..5], b"WNGR\x01");
+    assert_eq!(vm.export_hybrid_record("src/main.wang", "saved").unwrap(), payload);
+    assert!(vm.export_hybrid_record("main.wang", "saved").is_err());
+    assert!(vm.import_hybrid_record("other", &payload).is_err());
+    vm.import_hybrid_record("game.save", &payload).unwrap();
+
+    for mode in ["id", "field", "reserved", "type", "unscoped"] {
+        let mut invalid = image.clone();
+        let record = &mut invalid.schema_identities[0];
+        match mode {
+            "id" => record.package_namespace = "other.app".into(),
+            "field" => record.fields[0].declared_id = 3,
+            "reserved" => record.reserved[0].declared_id = 5,
+            "type" => record.fields[0].ty = Some("int64".into()),
+            _ => invalid.schema_identities.clear(),
+        }
+        let mut other = Vm::new(BufferHost::new());
+        other.load_hybrid_module(&invalid.encode().unwrap()).unwrap();
+        assert!(other.export_hybrid_record("", "saved").is_err(), "{mode}");
+        assert!(other.import_hybrid_record("game.save", &payload).is_err(), "{mode}");
+    }
+}

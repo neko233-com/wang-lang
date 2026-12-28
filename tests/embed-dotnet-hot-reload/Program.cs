@@ -20,6 +20,12 @@ internal static class Program
         byte[] provisional = File.ReadAllBytes(args[4]);
 
         using var engine = WangEngineInstance.Create();
+        string? lastDiagnostic = null;
+        engine.SetErrorCallback((_, error) =>
+        {
+            var diagnostic = Marshal.PtrToStructure<WangError>(error);
+            lastDiagnostic = Marshal.PtrToStringUTF8(diagnostic.Message, checked((int)diagnostic.MessageLen));
+        });
         int calls = 0;
         long published = 0;
         Status(engine.RegisterHostFn("publish_host", (_, arguments, count, result) =>
@@ -58,6 +64,8 @@ internal static class Program
         {
             ExpectPayload(engine, oldChild, 117);
             Status(engine.HotReload(provisional), WangStatus.Runtime, "reject provisional host callback");
+            if (lastDiagnostic?.Contains("E_HOT_RELOAD_UNCOMMITTED_HOST_CALL") != true)
+                throw new InvalidOperationException($"Unexpected provisional failure: {lastDiagnostic}");
             Number(engine, "version", 1);
             Number(engine, "current", 11);
             ExpectPayload(engine, oldChild, 117);
@@ -67,6 +75,8 @@ internal static class Program
             Status(engine.HotReload(v2), WangStatus.Ok, "hot reload v2");
             Number(engine, "version", 2);
             Number(engine, "bump", 12);
+            Status(engine.Call(null, "current", Array.Empty<WangValue>(), out _),
+                WangStatus.NoFunction, "removed v1 export must not dispatch a reused ordinal");
             newChild = RetainPayload(engine);
             ExpectPayload(engine, newChild, 229);
             ExpectPayload(engine, oldChild, 117);
@@ -87,6 +97,8 @@ internal static class Program
         }
 
         Status(engine.HotReload(incompatible), WangStatus.Runtime, "reject incompatible hot reload");
+        if (lastDiagnostic?.Contains("E_HOT_SCHEMA_INCOMPATIBLE") != true)
+            throw new InvalidOperationException($"Unexpected compatibility failure: {lastDiagnostic}");
         Number(engine, "version", 2);
         Number(engine, "bump", 13);
         Number(engine, "bump", 14);

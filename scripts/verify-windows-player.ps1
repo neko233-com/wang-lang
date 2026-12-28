@@ -24,8 +24,15 @@ $src = "$PSScriptRoot/../examples/Hello.wang"
 $fixture = Join-Path $work '插件.wang'
 $archive = Join-Path $work '更新.wanglib'
 [IO.File]::WriteAllText($fixture, 'fn main() { Io.Println("plugin-once"); }')
-& $cli build-lib $fixture -o $archive
-& $cli build-lib $fixture --target android -o "$work/android.wanglib"
+& "$PSScriptRoot/verify-player-reload.ps1" -Wang $cli -Source $fixture -Archive $archive
+# Android libraries must be fully lowered. Reject their deployment target
+# before checking the player entry or running initializers.
+[IO.File]::WriteAllText("$work/android.wang", 'pub fn probe() { Io.Println("wrong target must not execute"); }')
+& $cli build-lib "$work/android.wang" --target android -o "$work/android.wanglib"
+$mobile = Get-Content -LiteralPath "$work/android.pack.json" -Raw | ConvertFrom-Json
+if ($mobile.target -cne 'wanglib-android' -or !$mobile.execution.wbc_complete) {
+    throw 'Expected a complete Android WBC library.'
+}
 $prior = $env:WANG_HOST_RUNTIME
 $priorHostCc = $env:WANG_AOT_CC
 $env:WANG_AOT_CC = $null
@@ -34,7 +41,7 @@ function Build-Player([string]$Name,[string]$HostRuntime,[switch]$NoPlugins) {
     $env:WANG_HOST_RUNTIME = $HostRuntime
     $dest = Join-Path $work $Name
     if ($NoPlugins) { & $cli build-bin $src -o $dest --no-plugins | Out-Host }
-    else { & $cli build-bin $src -o $dest | Out-Host }
+    else { & $cli build-bin $src --plugins -o $dest | Out-Host }
     $receipt = Get-Content -LiteralPath (Join-Path $dest 'wang.pack.json') -Raw | ConvertFrom-Json -AsHashtable
     if ($receipt.target -cne 'bin-aot' -or !$receipt.retention.pe_runtime) {
         throw "Expected a self-linked Cranelift player: $dest"

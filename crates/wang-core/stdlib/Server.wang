@@ -1,12 +1,7 @@
-// wang-server — threaded TCP server + length-prefixed binary RPC client.
-//
-// Concurrency model (implemented contract): one acceptor OS thread plus one
-// worker OS thread per live connection. Thread count grows with connections;
-// clients needing larger fan-out should use an engine-provided host bridge or
-// target profile. WebAssembly masks bridged server capabilities explicitly.
-//
-// The language itself has **no async scheduler**: `async fn` / `await` evaluate
-// synchronously. This package does not add one.
+// TCP server and length-prefixed binary RPC.
+// In the source VM, one readiness loop schedules async connections for each
+// listener. Native runtime workers follow the platform implementation.
+// WebAssembly uses the existing capability mask or host bridge.
 //
 // Wire format (binary, length-prefixed, no JSON, no middle string):
 //   frame = u32 LE payload_len | payload
@@ -37,7 +32,7 @@ pub fn addr(handle: int64) -> string {
     return Sys.ServerAddr(handle);
 }
 
-/// Count of worker threads the OS refused to spawn (commit / thread limit).
+/// Connections refused due to resource limits or listener errors.
 pub fn failures(handle: int64) -> int64 {
     return Sys.ServerFailures(handle);
 }

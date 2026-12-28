@@ -65,6 +65,23 @@ fn report(message: impl AsRef<str>) {
     eprintln!("[wang-host] {}", message.as_ref());
 }
 
+/// The CLI's executable VM payloads are portable server images. Mobile
+/// libraries, on the other hand, must never be installed on another host.
+fn admit_archive_target(target: wang_core::wanglib::ArchiveTarget) -> Result<(), String> {
+    use wang_core::wanglib::ArchiveTarget;
+    let supported = match target {
+        ArchiveTarget::Server => true,
+        ArchiveTarget::Android => cfg!(target_os = "android"),
+        ArchiveTarget::Ios => cfg!(target_os = "ios"),
+        ArchiveTarget::App => false,
+    };
+    if supported {
+        Ok(())
+    } else {
+        Err(format!("unsupported WBC target '{}' on {}", target.tag(), std::env::consts::OS))
+    }
+}
+
 fn run_wbc_archive(
     path: &Path,
     bytes: &[u8],
@@ -79,6 +96,10 @@ fn run_wbc_archive(
             return 2;
         }
     };
+    if let Err(message) = admit_archive_target(image.target) {
+        report(message);
+        return 3;
+    }
     if let Some(policy) = host_policy {
         if let Err(message) = policy.validate() {
             report(format!("host policy rejected: {message}"));
@@ -124,7 +145,13 @@ fn run_wbc_archive(
     };
     let watcher = if watch {
         match wang_core::wanglib::WbcArchiveWatch::open(path) {
-            Ok((_, mut watcher)) => {
+            Ok((observed, mut watcher)) => {
+                if observed != bytes {
+                    report("WBC startup archive changed during admission");
+                    return 3;
+                }
+                let required_target = image.target;
+                let watch_policy = host_policy.cloned();
                 let slot = vm.hybrid_reload_slot();
                 let watched_path = path.to_path_buf();
                 let (stop, stopped) = std::sync::mpsc::channel::<()>();
@@ -139,7 +166,25 @@ fn run_wbc_archive(
                             }
                             match watcher.poll(&watched_path) {
                                 Ok(Some(next)) => {
+                                    let candidate = match wang_core::hybrid::Lib2Image::decode(&next) {
+                                        Ok(image) => image,
+                                        Err(error) => {
+                                            report(format!("WBC reload rejected: {error}"));
+                                            continue;
+                                        }
+                                    };
+                                    if candidate.target != required_target {
+                                        report("WBC reload rejected: archive target changed");
+                                        continue;
+                                    }
+                                    if let Some(policy) = &watch_policy {
+                                        if let Err(error) = policy.admit_static_paths(&candidate.static_paths) {
+                                            report(format!("WBC reload rejected: {error}"));
+                                            continue;
+                                        }
+                                    }
                                     *slot.lock().expect("reload slot poisoned") = Some(next);
+                                    report("queued replacement: validated WBC archive");
                                 }
                                 Ok(None) => {}
                                 Err(error) => report(format!("WBC reload rejected: {error}")),

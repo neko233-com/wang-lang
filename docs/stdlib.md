@@ -525,7 +525,7 @@ Cranelift `build-bin --backend native` 已实测 Windows x64 Winsock 和 Linux x
 
 ## 9.5 `server` 服务端与二进制 RPC
 
-线程化 TCP 服务（acceptor + 每连接 worker OS 线程）+ 长度前缀二进制帧 RPC，复用上表零拷贝字节通路。完整 API、线格式、超时/取消、优雅关闭与压测见 [`server.md`](./server.md)；Web/Wasm 目标按 [平台能力矩阵](platform-capabilities.md) 通过宿主桥接或 profile 屏蔽。
+TCP 服务（源码 VM 每个监听器一个事件循环，原生 AOT 使用平台工作线程）+ 长度前缀二进制帧 RPC，复用上表零拷贝字节通路。完整 API、线格式、超时/取消、优雅关闭与压测见 [`server.md`](./server.md)；Web/Wasm 目标按 [平台能力矩阵](platform-capabilities.md) 通过宿主桥接或 profile 屏蔽。
 
 | 函数 | 参数 | 返回 | 说明 | 备注 |
 |---|---|---|---|---|
@@ -534,7 +534,7 @@ Cranelift `build-bin --backend native` 已实测 Windows x64 Winsock 和 Linux x
 | `server.shutdown` | `handle: int64`, `drain_ms: int64` | `int64` | 停止接受 → 排空 → 强关；返回关闭耗时 µs | 同上 |
 | `server.count` | `handle: int64` | `int64` | 在途连接数 | 同上 |
 | `server.addr` | `handle: int64` | `string` | 本地绑定地址 | 同上 |
-| `server.failures` | `handle: int64` | `int64` | OS 拒绝派生 worker 线程的次数 | 同上 |
+| `server.failures` | `handle: int64` | `int64` | 资源不足或接入失败次数 | 同上 |
 | `server.frame` | `payload: byte[]` | `byte[]` | u32 LE 长度前缀封帧 | Wang 实现，已写待验 |
 | `server.frame_len` | `header: byte[]` | `int64` | 读 4 字节 LE 长度 | Wang 实现，已写待验 |
 | `server.pack_i64` | `a: int64`, `b: int64` | `byte[]` | 16 字节 i64 LE 对（`add` 入参） | Wang 实现，已写待验 |

@@ -1,0 +1,49 @@
+fn fetch(port: int64, ca: string) {
+    let options = Json.Parse(r#"{"proto":"3","method":"POST","timeoutMs":6000,"body":{"hello":23}}"#);
+    Json.Set(options, "caPem", Json.FromString(ca));
+    let response = Net.HttpFetch("https://127.0.0.1:{port}/service?q=foo", options);
+    Assert(Json.AsBool(Json.Get(response, "Ok")));
+    AssertEq(Json.AsString(Json.Get(response, "Version")), "HTTP/3");
+    AssertEq(Json.AsI64(Json.Get(response, "Status")), 201);
+    AssertEq(Json.AsString(Json.Get(response, "Body")), "H3 loopback");
+}
+
+fn exchange(port: int64, ca: string) {
+    let options = Json.Parse(r#"{"serverName":"localhost","alpn":"wang/1","base64":"QQBC","timeoutMs":6000}"#);
+    Json.Set(options, "address", Json.FromString("127.0.0.1:{port}"));
+    Json.Set(options, "caPem", Json.FromString(ca));
+    let response = Sys.QuicExchange(options);
+    AssertEq(Json.AsString(Json.Get(response, "base64")), "Y2hlY2s");
+}
+
+fn main() {
+    let config = Sys.ServiceJson(Json.FromString("config.json"));
+    let ca = Json.AsString(Json.Get(config, "caPem"));
+    let port = Sys.Http3Listen(config).AsI64();
+    Assert(port > 0);
+    let worker = Task.Launch(fetch, port, ca);
+    let req = Sys.HttpAccept(Json.FromI64(5000));
+    AssertEq(Json.AsString(Json.Get(req, "protocol")), "HTTP/3");
+    AssertEq(Json.AsString(Json.Get(req, "method")), "POST");
+    AssertEq(Json.AsString(Json.Get(req, "path")), "/service");
+    AssertEq(Json.AsString(Json.Get(req, "query.q")), "foo");
+    let data = Json.Parse(r#"{"limit":128,"status":201,"headers":{},"text":"H3 loopback"}"#);
+    Json.Set(data, "rid", Json.Get(req, "rid"));
+    AssertEq(Json.AsI64(Json.Get(Sys.HttpBody(data), "hello")), 23);
+    Assert(Json.AsBool(Sys.HttpReply(data)));
+    Assert(worker.Join());
+    Assert(Json.AsBool(Sys.Http3Close(Json.Object())));
+    Io.Println("HTTP/3 over TLS verified");
+    let port2 = Sys.QuicListen(config).AsI64();
+    Assert(port2 > 0);
+    let worker2 = Task.Launch(exchange,port2,ca);
+    let raw = Sys.QuicAccept(Json.FromI64(5000));
+    let buffer = Json.Parse(r#"{"limit":32,"base64":"Y2hlY2s"}"#);
+    Json.Set(buffer, "sid", Json.Get(raw, "sid"));
+    AssertEq(Json.AsString(Json.Get(Sys.QuicRead(buffer),"base64")), "QQBC");
+    Assert(Json.AsBool(Sys.QuicWrite(buffer)));
+    Assert(Json.AsBool(Sys.QuicClose(buffer)));
+    Assert(worker2.Join());
+    Assert(Json.AsBool(Sys.QuicShutdown(Json.Object())));
+    Io.Println("QUIC binary request and response verified");
+}

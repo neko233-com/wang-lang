@@ -162,6 +162,30 @@ $clFlags = '/nologo /O2 /Gy /Gw /GS- /Zl /Brepro /TC /DWANG_FREESTANDING /c'
 $chkstkAsm = Join-Path $srcDir 'chkstk.asm'
 $fsObj = $sources | Where-Object { [System.IO.Path]::GetFileName($_.Source) -eq 'runtime.c' } | Select-Object -First 1 -ExpandProperty Object
 
+function Invoke-WangHiddenCompilerBatch([string]$BatchFile) {
+    $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $env:SystemRoot 'System32/cmd.exe'))
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $start.ArgumentList.Add('/D')
+    $start.ArgumentList.Add('/C')
+    $start.ArgumentList.Add($BatchFile)
+    $child = [Diagnostics.Process]::Start($start)
+    try {
+        $output = $child.StandardOutput.ReadToEndAsync()
+        $errors = $child.StandardError.ReadToEndAsync()
+        if (!$child.WaitForExit(180000)) {
+            $child.Kill($true)
+            $child.WaitForExit()
+            throw 'Runtime compiler timed out'
+        }
+        if ($child.ExitCode -ne 0) {
+            throw "Runtime compiler exited $($child.ExitCode) $($output.Result) $($errors.Result)"
+        }
+    } finally { $child.Dispose() }
+}
+
 function Invoke-RuntimeCompiler($entry, [string]$entryFlags) {
     if ($ready) {
         $flags = $entryFlags.Split(' ')
@@ -175,11 +199,7 @@ function Invoke-RuntimeCompiler($entry, [string]$entryFlags) {
         Set-Content -LiteralPath $bat -Value $script -Encoding ASCII
 
         try {
-            $output = & cmd /C $bat
-            if ($LASTEXITCODE -ne 0) {
-                $output | ForEach-Object { Write-Host $_ }
-                throw "cl failed for $($entry.Source) (exit $LASTEXITCODE)"
-            }
+            Invoke-WangHiddenCompilerBatch $bat
         } finally {
             Remove-Item -LiteralPath $bat -Force -ErrorAction SilentlyContinue
         }
@@ -265,11 +285,7 @@ if (!$TypesOnly -and (Test-Path -LiteralPath $chkstkAsm)) {
         $asmScript = "@echo off`r`ncall `"$vcvars`" >nul`r`nml64 /nologo /c /Fo`"$chkstkTmp`" `"$chkstkAsm`"`r`n"
         Set-Content -LiteralPath $mergeBat -Value $asmScript -Encoding ASCII
         try {
-            $asmOut = & cmd /C $mergeBat
-            if ($LASTEXITCODE -ne 0) {
-                $asmOut | ForEach-Object { Write-Host $_ }
-                throw "ml64 failed for chkstk.asm (exit $LASTEXITCODE)"
-            }
+            Invoke-WangHiddenCompilerBatch $mergeBat
         } finally {
             Remove-Item -LiteralPath $mergeBat -Force -ErrorAction SilentlyContinue
         }

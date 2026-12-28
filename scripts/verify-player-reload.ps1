@@ -1,12 +1,51 @@
 #requires -Version 7.4
 # Exercise the bundled native host, not the CLI's separate archive watcher.
+[CmdletBinding(DefaultParameterSetName='Verify')]
 param(
     [Parameter(Mandatory)][string]$Wang,
-    [Parameter(Mandatory)][string]$Player
+    [Parameter(Mandatory, ParameterSetName='Verify')][string]$Player,
+    [Parameter(Mandatory, ParameterSetName='Pack')][string]$Source,
+    [Parameter(Mandatory, ParameterSetName='Pack')][string]$Archive
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $cli = (Resolve-Path -LiteralPath $Wang).Path
+
+function Write-PlayerArchive([string]$InputFile, [string]$Destination) {
+    # A library does not export main. Use the same executable WBC payload
+    # as the cold VM bundle and check its trailer before copying any bytes.
+    $dir = [IO.Directory]::CreateDirectory("$([IO.Path]::GetDirectoryName($Destination))/bundle").FullName
+    & $cli build-bin $InputFile --backend vm --no-plugins -o $dir | Out-Host
+    $exeFiles = @(Get-ChildItem -LiteralPath $dir -Filter '*.exe' -File)
+    if ($exeFiles.Count -ne 1) { throw 'Expected one executable VM bundle.' }
+    $stream = [IO.File]::OpenRead($exeFiles[0].FullName)
+    try {
+        $trailer = $stream.Length - 24
+        if ($trailer -lt 8) { throw 'Missing executable payload.' }
+        $stream.Position = $trailer
+        $end = [byte[]]::new(24)
+        $stream.ReadExactly($end, 0, 24)
+        $size = [BitConverter]::ToUInt64($end, 0)
+        if ([Text.Encoding]::ASCII.GetString($end, 8, 7) -cne 'WANGBIN' -or
+            $end[15] -ne 1 -or ($end[16..23] | Where-Object { $_ -ne 0 }) -or
+            $size -lt 8 -or $size -gt $trailer -or $size -gt 16MB) {
+            throw 'Invalid Wang executable trailer.'
+        }
+        $stream.Position = $trailer - [int64]$size
+        $bytes = [byte[]]::new([int]$size)
+        $stream.ReadExactly($bytes, 0, $bytes.Length)
+        if ([Text.Encoding]::ASCII.GetString($bytes, 0, 8) -cne 'WANGWBC1') {
+            throw 'Missing executable WBC image.'
+        }
+        [IO.File]::WriteAllBytes($Destination, $bytes)
+    } finally {
+        $stream.Dispose()
+    }
+}
+if ($PSCmdlet.ParameterSetName -ceq 'Pack') {
+    Write-PlayerArchive $Source ($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Archive))
+    return
+}
 $exe = (Resolve-Path -LiteralPath $Player).Path
 $work = [IO.Directory]::CreateDirectory("$PSScriptRoot/../build/hot-player/$([guid]::NewGuid().ToString('N'))").FullName
 $hostTemp = [IO.Directory]::CreateDirectory("$work/host-temp").FullName
@@ -29,13 +68,15 @@ fn main() {
         $seed = if ($version -eq 1) { '100' } else { '900' }
         $finish = if ($version -eq 3) { 'if (local == 2) { return; }' } else { '' }
         [IO.File]::WriteAllText("$work/code.wang", $program.Replace('LABEL', "v$version").Replace('SEED', $seed).Replace('FINISH', $finish))
-        & $cli build-lib code.wang -o "v$version.wanglib"
+        Write-PlayerArchive "$work/code.wang" "$work/v$version.wanglib"
     }
     [IO.File]::WriteAllText("$work/code.wang", @'
 hot var total: string = "incompatible";
 fn main() { Io.Println("rejected code must not execute"); }
 '@)
-    & $cli build-lib code.wang -o incompatible.wanglib
+    Write-PlayerArchive "$work/code.wang" "$work/incompatible.wanglib"
+    [IO.File]::WriteAllText("$work/code.wang", 'pub fn probe() { Io.Println("wrong target must not execute"); }')
+    & $cli build-lib "$work/code.wang" --target android -o "$work/wrong-target.wanglib"
 
     $live = "$work/live.wanglib"
     [IO.File]::Copy("$work/v1.wanglib", $live)
@@ -125,8 +166,14 @@ fn main() { Io.Println("rejected code must not execute"); }
         $applied = Wait-Version v2
         if (!$applied.EndsWith(':1')) { throw 'Did not observe v2 starting with migrated state.' }
 
+        # A complete mobile library must be refused before it reaches the VM
+        # mailbox. A rejected image must leave this same v2 process running.
+        [IO.File]::Move("$work/wrong-target.wanglib", $live, $true)
+        Wait-PluginLog '[wang-host] WBC reload rejected: archive target changed'
+        for ($i = 0; $i -lt 8; $i++) { $targetPreserved = Wait-Version v2 }
+
         [IO.File]::Move("$work/incompatible.wanglib", $live, $true)
-        Wait-PluginLog 'old module kept serving'
+        Wait-PluginLog '[wang] WBC hot-swap rejected:'
         for ($i = 0; $i -lt 8; $i++) { $stillServing = Wait-Version v2 }
 
         [IO.File]::Move("$work/v3.wanglib", $live, $true)
@@ -138,14 +185,15 @@ fn main() { Io.Println("rejected code must not execute"); }
         [void]$log.Append($errors.GetAwaiter().GetResult())
         $text = $log.ToString()
         if ($child.ExitCode -ne 0 -or $child.Id -ne $pidObserved -or $tail.GetAwaiter().GetResult() -or
+            [regex]::Matches($text, '\[wang-host\] WBC reload rejected: archive target changed').Count -ne 1 -or
             [regex]::Matches($text, '\[wang-host\] queued replacement:').Count -ne 3 -or
-            [regex]::Matches($text, '\[wang\] hot-swap rejected:').Count -ne 1 -or $text -match '\[wanglib\]') {
+            [regex]::Matches($text, '\[wang\] WBC hot-swap rejected:').Count -ne 1 -or $text -notmatch 'E_HOT_SCHEMA_INCOMPATIBLE' -or $text -match '\[wanglib\]') {
             throw "Unexpected native plugin publication: $text"
         }
         if (@(Get-ChildItem -LiteralPath $hostTemp -Force).Count -ne 0) {
             throw 'Player left an extracted DLL in the owned temporary directory.'
         }
-        "Embedded player PID $pidObserved, unchanged $unchanged, replaced $applied, preserved $stillServing, recovered $recovered, exit 0."
+        "Embedded player PID $pidObserved, unchanged $unchanged, replaced $applied, wrong target preserved $targetPreserved, incompatible schema preserved $stillServing, recovered $recovered, exit 0."
     } finally {
         if (!$child.HasExited) { $child.Kill(); $child.WaitForExit() }
         $child.Dispose()

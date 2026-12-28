@@ -84,7 +84,9 @@ try {
     # linux/amd64 containers through its x86 emulation layer; confirm the
     # candidate container itself is x86_64 before accepting that host.
     if ($server -cnotmatch '^linux/(x86_64|amd64|aarch64) ') { throw "Expected a Linux Docker engine: $server" }
-    $id = Kiri run -d --rm --name $name --pull never --platform linux/amd64 --network bridge --security-opt no-new-privileges --label "org.wang.local-ci=$name" --mount "type=volume,source=$registryVolume,target=/usr/local/cargo/registry" $image sleep 7200
+    # A single-job check also limits the container itself on shared desktops.
+    $limits = if ($Jobs -eq 1) { @('--cpus=1', '--memory=4g', '--memory-swap=4g', '--env=RUST_TEST_THREADS=1') } else { @() }
+    $id = Kiri run -d --rm @limits --name $name --pull never --platform linux/amd64 --network bridge --security-opt no-new-privileges --label "org.wang.local-ci=$name" --mount "type=volume,source=$registryVolume,target=/usr/local/cargo/registry" $image sleep 7200
     if ($id -cnotmatch '^[a-f0-9]{64}$') { throw 'Expected an isolated container ID.' }
     $containerArch = Kiri exec $id uname -sm
     if ($containerArch -cne 'Linux x86_64') { throw "Expected a Linux x86_64 container: $containerArch" }

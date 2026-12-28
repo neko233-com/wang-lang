@@ -191,7 +191,7 @@ fn bad_entry() -> Vec<Diagnostic> {
 }
 
 fn decode_image(bytes: &[u8]) -> Result<Lib2Image, Vec<Diagnostic>> {
-    Lib2Image::decode(bytes).map_err(|failure| {
+    let image = Lib2Image::decode(bytes).map_err(|failure| {
         let message = match failure {
             Lib2Error::UnsupportedVersion(version) => format!(
                 "legacy WANGLIB archive version {version} is not supported; expected a WANGWBC1 archive"
@@ -200,7 +200,10 @@ fn decode_image(bytes: &[u8]) -> Result<Lib2Image, Vec<Diagnostic>> {
             other => format!("WBC archive rejected: {other}"),
         };
         error("E_HOSTED_ARCHIVE_BYTES", message)
-    })
+    })?;
+    crate::admit_archive_target(image.target)
+        .map_err(|message| error("E_HOSTED_ARCHIVE_TARGET", message))?;
+    Ok(image)
 }
 
 fn resolve_entry(image: &Lib2Image, entry: &str) -> Result<String, Vec<Diagnostic>> {

@@ -28,17 +28,17 @@ try {
     $fixtures = [ordered]@{
         v1 = @'
 hot var counter: int = 10;
-fn version() -> int { return 1; }
-fn echo(value: string) -> string { return value; }
-fn current() -> int { return counter; }
-fn payload() -> List<List<int>> {
+pub fn version() -> int { return 1; }
+pub fn echo(value: string) -> string { return value; }
+pub fn current() -> int { return counter; }
+pub fn payload() -> List<List<int>> {
     let inner: List<int> = List.New();
     inner.Push(117);
     let outer: List<List<int>> = List.New();
     outer.Push(inner);
     return outer;
 }
-fn bump() -> int { counter = counter + 1; return counter; }
+pub fn bump() -> int { counter = counter + 1; return counter; }
 '@
         provisional = @'
 extern fn publish_host(value: int) -> int;
@@ -50,15 +50,15 @@ fn stage() -> int {
     return sent;
 }
 let startup = stage();
-fn version() -> int { return 3; }
+pub fn version() -> int { return 3; }
 '@
         v2 = @'
 extern fn publish_host(value: int) -> int;
 hot var counter: int = 100;
-fn version() -> int { return 2; }
-fn bump() -> int { counter = counter + 1; return counter; }
-fn publish() -> int { return publish_host(counter); }
-fn payload() -> List<List<int>> {
+pub fn version() -> int { return 2; }
+pub fn bump() -> int { counter = counter + 1; return counter; }
+pub fn publish() -> int { return publish_host(counter); }
+pub fn payload() -> List<List<int>> {
     let inner: List<int> = List.New();
     inner.Push(229);
     let outer: List<List<int>> = List.New();
@@ -68,11 +68,11 @@ fn payload() -> List<List<int>> {
 '@
         incompatible = @'
 hot var counter: string = "bad";
-fn version() -> int { return 3; }
+pub fn version() -> int { return 3; }
 '@
     }
     foreach ($fixture in $fixtures.GetEnumerator()) {
-        $source = Join-Path $output "$($fixture.Key).wang"
+        $source = Join-Path $output "main.wang"
         [System.IO.File]::WriteAllText($source, $fixture.Value)
         & $cli build-lib $source -o (Join-Path $output "$($fixture.Key).wanglib")
     }

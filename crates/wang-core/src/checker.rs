@@ -7351,6 +7351,7 @@ impl Checker {
                 )),
             ),
             "Net.TcpAccept" => simple(self, args, &[Type::Int(IntTy::I64)], Type::Int(IntTy::I64)),
+            "Net.TcpSetNonblocking" => simple(self, args, &[Type::Int(IntTy::I64), Type::Bool], Type::Void),
             "Net.TcpSend" | "Net.TcpSendHex" | "Net.UdpSend" => {
                 let params = if name == "Net.UdpSend" {
                     vec![Type::Int(IntTy::I64), Type::Str, Type::Str]

@@ -2566,7 +2566,7 @@ pub(crate) fn net_http_fetch_values(args: &[Value], module: usize, span: Span) -
     let request = crate::httpc::request_from_json(url.to_string(), &options)
         .map_err(|e| err(module, span, e.to_string()))?;
     let mut object = JsonMap::new();
-    match crate::httpc::send(&request) {
+    match crate::httpc::fetch(&request, options["decompress"] == true) {
         Ok(response) => {
             let mut headers = JsonMap::new();
             for (k, v) in response.headers {
@@ -3412,9 +3412,16 @@ pub fn call_builtin<H: Host>(
         op if crate::service::known(op) => {
             let input = as_json(&arg(&args, 0, module, span)?, module, span)?;
             let _wait = matches!(op, "Sys.HttpAccept" | "Sys.HttpBody" | "Sys.HttpForm"
-                | "Sys.HttpReply" | "Sys.ServiceExec" | "Sys.ServiceZip")
+                | "Sys.HttpReply" | "Sys.ServiceExec" | "Sys.ServiceZip" | "Sys.ServiceArchive"
+                | "Sys.Http2Accept" | "Sys.Http3Accept" | "Sys.QuicAccept" | "Sys.QuicRead" | "Sys.QuicWrite"
+                | "Sys.SendFile" | "Sys.Aio"
+                | "Sys.QuicExchange")
                 .then(|| vm.grow_scheduler());
-            let value = crate::service::invoke(op, &input.borrow()).ok_or_else(||
+            let value = if op == "Sys.SendFile" {
+                crate::service::send_file(&input.borrow(), &vm.net)
+            } else {
+                crate::service::invoke(op, &input.borrow())
+            }.ok_or_else(||
                 err(module, span, "trusted service primitive requires wang run --service")
                     .with_code("E_MODULE_DENIED"))?;
             Ok(Value::json(value))
@@ -3459,7 +3466,7 @@ pub fn call_builtin<H: Host>(
         | "Net.TcpSendHex" | "Net.TcpRecv" | "Net.TcpRecvHex" | "Net.UdpBind"
         | "Net.UdpSend" | "Net.UdpRecv" | "Net.Close" | "Net.SetTimeout" | "Net.LocalAddr"
         | "Net.PeerAddr" | "Net.TcpSendBytes" | "Net.TcpRecvInto" | "Net.UdpSendBytes"
-        | "Net.UdpRecvInto" => net_call(vm, name, &args, module, span),
+        | "Net.UdpRecvInto" | "Net.TcpSetNonblocking" => net_call(vm, name, &args, module, span),
         "WebsocketConnect" | "WebsocketListen" | "WebsocketAccept" | "WebsocketSend" | "WebsocketRecv" | "WebsocketDisconnect" => {
             net_call(vm, name, &args, module, span)
         }
@@ -4273,6 +4280,7 @@ pub fn call_builtin<H: Host>(
             }
             #[cfg(not(target_arch = "wasm32"))]
             {
+                let _wait = vm.grow_scheduler();
                 return net_http_fetch_values(&args, module, span);
             }
         }
@@ -8070,6 +8078,12 @@ pub(crate) fn net_call_registry(
         "Net.TcpListen" => {
             let addr = as_str(&arg(args, 0, module, span)?, module, span)?;
             Ok(Value::Int(net.tcp_listen(&addr).map_err(map_err)?))
+        }
+        "Net.TcpSetNonblocking" => {
+            let handle = as_i64(&arg(args, 0, module, span)?, module, span)?;
+            let enabled = as_bool(&arg(args, 1, module, span)?, module, span)?;
+            net.tcp_nonblocking(handle, enabled).map_err(map_err)?;
+            Ok(Value::Void)
         }
         "Net.TcpAccept" => {
             let handle = as_i64(&arg(&args, 0, module, span)?, module, span)?;

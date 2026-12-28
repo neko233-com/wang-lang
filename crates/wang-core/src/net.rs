@@ -29,13 +29,21 @@ pub enum NetHandle {
 pub struct NetRegistry {
     next: i64,
     handles: HashMap<i64, NetHandle>,
+    nonblocking: std::collections::HashSet<i64>,
 }
 
 impl NetRegistry {
+    pub(crate) fn file_stream(&self, id: i64) -> Option<&TcpStream> {
+        match self.handles.get(&id) {
+            Some(NetHandle::TcpStream(stream)) => Some(stream),
+            _ => None,
+        }
+    }
     pub fn new() -> Self {
         Self {
             next: 1,
             handles: HashMap::new(),
+            nonblocking: Default::default(),
         }
     }
 
@@ -47,10 +55,23 @@ impl NetRegistry {
     }
 
     pub fn close(&mut self, id: i64) -> Result<(), String> {
+        self.nonblocking.remove(&id);
         self.handles
             .remove(&id)
             .map(|_| ())
             .ok_or_else(|| format!("unknown network handle {}", id))
+    }
+
+    /// Explicitly change this VM-owned socket. Never reinterpret a timeout on
+    /// an ordinary blocking socket as a nonblocking "try again" result.
+    pub(crate) fn tcp_nonblocking(&mut self, id: i64, enabled: bool) -> Result<(), String> {
+        match self.handles.get(&id) {
+            Some(NetHandle::TcpListener(listener)) => listener.set_nonblocking(enabled),
+            Some(NetHandle::TcpStream(stream)) => stream.set_nonblocking(enabled),
+            _ => return Err(format!("expected a TCP handle, got {id}")),
+        }.map_err(|e|e.to_string())?;
+        if enabled { self.nonblocking.insert(id); } else { self.nonblocking.remove(&id); }
+        Ok(())
     }
 
     pub fn tcp_listen(&mut self, addr: &str) -> Result<i64, String> {
@@ -61,9 +82,16 @@ impl NetRegistry {
     pub fn tcp_accept(&mut self, id: i64) -> Result<i64, String> {
         match self.handles.get(&id) {
             Some(NetHandle::TcpListener(listener)) => {
-                let (stream, _) = listener
-                    .accept()
-                    .map_err(|e| format!("accept on handle {}: {}", id, e))?;
+                let (stream, _) = match listener.accept() {
+                    Ok(pair) => pair,
+                    Err(e) if self.nonblocking.contains(&id) && e.kind()==std::io::ErrorKind::WouldBlock => return Ok(-1),
+                    Err(e) => return Err(format!("accept on handle {}: {}", id, e)),
+                };
+                // Winsock may inherit the listener flag. Keep new handles
+                // blocking until the caller explicitly opts them in.
+                if self.nonblocking.contains(&id) {
+                    stream.set_nonblocking(false).map_err(|e|e.to_string())?;
+                }
                 Ok(self.insert(NetHandle::TcpStream(stream)))
             }
             Some(_) => Err(format!("handle {} is not a TCP listener", id)),
@@ -86,6 +114,13 @@ impl NetRegistry {
     pub fn tcp_send_bytes(&mut self, id: i64, data: &[u8]) -> Result<i32, String> {
         match self.handles.get_mut(&id) {
             Some(NetHandle::TcpStream(stream)) => {
+                if self.nonblocking.contains(&id) {
+                    return match stream.write(&data[..data.len().min(i32::MAX as usize)]) {
+                        Ok(n) => Ok(n as i32),
+                        Err(e) if e.kind()==std::io::ErrorKind::WouldBlock => Ok(-1),
+                        Err(e) => Err(format!("send on handle {id}: {e}")),
+                    };
+                }
                 stream
                     .write_all(data)
                     .map_err(|e| format!("send on handle {}: {}", id, e))?;
@@ -108,10 +143,11 @@ impl NetRegistry {
     pub fn tcp_recv_into(&mut self, id: i64, dst: &mut [u8]) -> Result<i32, String> {
         match self.handles.get_mut(&id) {
             Some(NetHandle::TcpStream(stream)) => {
-                let n = stream
-                    .read(dst)
-                    .map_err(|e| format!("recv on handle {}: {}", id, e))?;
-                Ok(n as i32)
+                match stream.read(dst) {
+                    Ok(n)=>Ok(n as i32),
+                    Err(e) if self.nonblocking.contains(&id) && e.kind()==std::io::ErrorKind::WouldBlock => Ok(-1),
+                    Err(e)=>Err(format!("recv on handle {id}: {e}")),
+                }
             }
             Some(_) => Err(format!("handle {} is not a TCP stream", id)),
             None => Err(format!("unknown network handle {}", id)),

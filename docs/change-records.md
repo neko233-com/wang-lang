@@ -12,6 +12,9 @@
 
 ## 2026-12-28 · 1.0.8 运行时与本地工作流检查
 
+- Windows 低负载回归运行 `cargo test -p wang-core --lib -- service:: httpc:: server::tests --test-threads=1`，18 通过、0 失败、2 个外网用例忽略。另运行 `tests/ServiceNio.wang`、服务模式的 ServiceAio、ServiceArchive 和 ServiceHttp3。HTTP/3 通过受信测试 CA 与 TLS 回环，QUIC 完成二进制请求响应。归档的 8 个格式名通过，ZIP、tar 与系统工具互通，gzip 和 Brotli 与 .NET 互通。爬虫声明 CLI 集成用例 1 项通过。
+- Windows x64 的 256 个 TCP 回环连接全部完成二进制 echo。旧版本进程线程数 5 → 261，私有字节增加 13,332,480。新 VM 两次 5 → 5，私有字节增加 454,656 和 471,040。旧样本为 release，新样本为 debug，两次执行环境不同。该对照限线程模型，未对比 Go 吞吐，不能推断长期内存上界或原生 AOT 的并发模型。
+- 单独执行 Windows 自链接播放器和可恢复任务脚本，观测到错误目标和不兼容替换都被拒绝，原进程继续运行且下一次有效替换成功。跨进程 C 记录验证及 .NET 热重载通过。WBC 记录导入导出要求稳定包身份与可识别的记录声明，预检及迁移 API 仍需源码模型。
 - Win64 原始视图在类型化等待转发前检查。覆盖短路、调用栈、挂起参数、匹配守卫与同步对照。Windows 本机复测 `checked_await_*` 和两组类型化结果用例共 9 项通过。宿主同时检查模块拒绝与会话快照拒绝。移除测试观察点与异步完成的竞争，进程级通道通知计数在独立进程中断言。
 - CLI 原生错误位置来自实际表达式。冷启动归档和离线 Git 身份测试 `cargo test -p wang-cli --test cold_run_jsonl --test identity_application_lock` 共 3 项通过。只读 Git 查询仅针对 Windows 子进程初始化失败做有限重试。Linux 安装脚本在本机 Kiri 断网、无 curl/tar 环境下用两个本地版本夹具验证切换、回滚和列出，下载仍拒绝缺失工具。
 - 回归命令 `cargo test -p wang-aot --lib wbc_backend::tests` 通过 8 项，`cargo test -p wang-core --lib -- hybrid::` 通过 191 项，13 组 CLI 集成回归 86 项通过。AOT 区分内建 639 的已知分类和未定义编号，保留后端不支持时的拒绝。Kiri 的 Scope 在 PowerShell 入口规范成 Linux 脚本要求的大小写。Rust 测试会汇总失败目标，任何失败仍返回非零。

@@ -1982,6 +1982,31 @@ impl<H: Host> Vm<H> {
         self.hybrid.export_names()
     }
 
+    /// WNGR1 snapshots use the current image's explicit record identities.
+    pub fn export_hybrid_record(&self, module: &str, global: &str) -> Result<Vec<u8>, String> {
+        self.hybrid.export_record(module, global)
+    }
+
+    /// Decode into a detached record. The caller controls handle publication.
+    pub fn import_hybrid_record(&self, schema: &str, bytes: &[u8]) -> Result<Value, String> {
+        crate::record::import_wbc(self.hybrid.record_library()?, schema, bytes)
+    }
+
+    /// Stage an Embed archive with generation-local extern bindings.
+    pub fn install_embedded_hybrid(
+        &mut self,
+        bytes: &[u8],
+        preserve_hot: bool,
+        bindings: Vec<(crate::hybrid::abi::MethodHandle, crate::hybrid::vm::RegisteredNative)>,
+    ) -> Result<crate::hybrid::vm::LoadSummary, RuntimeError> {
+        self.hybrid.set_host_args(self.host.args());
+        self.check_wbc_capabilities(bytes)?;
+        let result = self.hybrid.install_embedded(bytes, preserve_hot, bindings).map_err(hybrid_err)?;
+        self.hybrid.drain_archived();
+        self.release_new_hybrid_handles();
+        Ok(result)
+    }
+
     /// Register a host-native closure for a WBC `extern fn` method handle.
     pub fn register_hybrid_native(
         &mut self,

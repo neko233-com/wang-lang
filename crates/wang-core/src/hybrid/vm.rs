@@ -7469,6 +7469,30 @@ impl HybridRegistry {
         self.exports.keys().cloned().collect()
     }
 
+    pub(crate) fn record_library(&self) -> Result<&LoadedLib, String> {
+        if self.libs.len() != 1 { return Err("expected one active WBC image".into()); }
+        self.libs.values().next().ok_or_else(|| "missing active WBC image".to_owned())
+    }
+
+    pub(crate) fn export_record(&self, module: &str, name: &str) -> Result<Vec<u8>, String> {
+        let lib = self.record_library()?;
+        let program = lib.program().ok_or("missing WBC program")?;
+        let mut modules = program.modules.iter().filter(|m| {
+            if module.is_empty() { m.is_entry } else { m.name == module }
+        });
+        let owner = modules.next().ok_or("missing record module")?;
+        if modules.next().is_some() { return Err("ambiguous record module".into()); }
+        let mut globals = lib.globals().iter().filter(|g| g.module == owner.id && g.name == name);
+        let global = globals.next().ok_or("missing record global")?;
+        if globals.next().is_some() { return Err("ambiguous record global".into()); }
+        let storage = self.globals.get(&(lib.image_id(), lib.generation()))
+            .ok_or("missing active global storage")?;
+        let slot = storage.lock().map_err(|_| "WBC global storage unavailable")?
+            .get(global.slot, RegType::Ref).map_err(|_| "expected WBC object global")?;
+        let value = bc_to_host(slot, &self.handles);
+        crate::record::export_wbc(lib, &owner.name, &value)
+    }
+
     /// 显式注册一个原生方法闭包；若已加载镜像包含同一方法句柄，注册签名
     /// 必须与镜像 ABI 签名一致，否则拒绝注册。
     pub fn register_native(
@@ -7667,7 +7691,8 @@ impl HybridRegistry {
     /// 解码、解析外部符号并执行全局初始化；不提交方法表或替换当前库代。
     fn prepare_load(&mut self, bytes: &[u8], preserve_hot: bool) -> Result<PreparedLoad, VmModuleError> {
         let handles_before = self.handles.clone();
-        match self.prepare_load_inner(bytes, preserve_hot) {
+        let lib = LoadedLib::decode(bytes)?;
+        match self.prepare_load_inner(lib, preserve_hot, self.natives.clone()) {
             Ok(prepared) => Ok(prepared),
             Err(error) => {
                 self.handles = handles_before;
@@ -7676,8 +7701,54 @@ impl HybridRegistry {
         }
     }
 
-    fn prepare_load_inner(&mut self, bytes: &[u8], preserve_hot: bool) -> Result<PreparedLoad, VmModuleError> {
+    /// Embed binds names in the candidate's own handle space. No callback
+    /// from either generation is callable by an uncommitted hot initializer.
+    pub(crate) fn install_embedded(
+        &mut self,
+        bytes: &[u8],
+        preserve_hot: bool,
+        bindings: Vec<(MethodHandle, RegisteredNative)>,
+    ) -> Result<LoadSummary, VmModuleError> {
         let lib = LoadedLib::decode(bytes)?;
+        let mut published = HashMap::new();
+        let mut provisional = HashMap::new();
+        for (handle, native) in bindings {
+            if !lib.image.methods.iter().any(|m| m.handle == handle && m.flags.contains(
+                crate::hybrid::image::MethodFlags::NATIVE,
+            )) || lib.symbols().native_sig(handle) != Some(&native.sig)
+                || published.contains_key(&handle)
+            {
+                return Err(VmModuleError::BadImage("invalid candidate native binding".into()));
+            }
+            if preserve_hot {
+                provisional.insert(handle, RegisteredNative {
+                    sig: native.sig.clone(),
+                    call: Box::new(|_, _| Err(VmError::Native(
+                        "E_HOT_RELOAD_UNCOMMITTED_HOST_CALL".into(),
+                    ))),
+                });
+            }
+            published.insert(handle, native);
+        }
+        let published = Arc::new(Mutex::new(published));
+        let initializers = if preserve_hot { Arc::new(Mutex::new(provisional)) } else { published.clone() };
+        let handles_before = self.handles.clone();
+        let result = self.prepare_load_inner(lib, preserve_hot, initializers)
+            .and_then(|prepared| self.install_prepared(prepared));
+        if result.is_ok() {
+            self.natives = published;
+        } else {
+            self.handles = handles_before;
+        }
+        result
+    }
+
+    fn prepare_load_inner(
+        &mut self,
+        lib: LoadedLib,
+        preserve_hot: bool,
+        natives: Arc<Mutex<HashMap<MethodHandle, RegisteredNative>>>,
+    ) -> Result<PreparedLoad, VmModuleError> {
         let image_id = lib.image_id();
         if preserve_hot {
             if let Some(old) = self.libs.get(&image_id) {
@@ -7709,7 +7780,7 @@ impl HybridRegistry {
             let symbols = lib.symbols().clone();
             let mut host = HybridHost::new_with_globals(
                 &mut self.handles,
-                Some(self.natives.clone()),
+                Some(natives),
                 Some(&symbols),
                 Some(Arc::clone(&storage)),
                 random,
@@ -7794,7 +7865,8 @@ impl HybridRegistry {
         if let Some(old) = self.libs.remove(&image_id) {
             self.archived.push(old);
         }
-        // 重建导出名 → 当前代库映射。
+        // A dropped export must never dispatch a reused ordinal in the replacement.
+        self.exports.retain(|_, (owner, _, _)| *owner != image_id);
         for e in &lib.image.exports {
             self.exports.insert(
                 e.name.clone(),

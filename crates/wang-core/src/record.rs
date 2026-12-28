@@ -356,6 +356,131 @@ pub fn import(project: &CheckedProject, expected_id: &str, bytes: &[u8]) -> Resu
     }))
 }
 
+/// Reconstruct the bounded record view from checked WBC identities, not
+/// diagnostic source. Verify the nominal ids and the concrete field layout
+/// before sharing the WNGR1 scalar codec with the source interpreter.
+fn wbc_schema<'a>(
+    lib: &'a crate::hybrid::vm::LoadedLib,
+    identity: &'a crate::hybrid::container::WbcSchemaIdentity,
+) -> Result<Schema<'a>, String> {
+    use crate::stable_symbols::{field_identity_id, schema_identity_id};
+    let bad = || "invalid WBC record identity or layout".to_owned();
+    let mut classes = lib.image().types.iter().filter(|ty| {
+        ty.kind == crate::hybrid::image::TypeKind::Class && ty.name == identity.class
+    });
+    let class = classes.next().ok_or_else(bad)?;
+    if classes.next().is_some() || identity.kind != "record"
+        || identity.schema_id != schema_identity_id(&identity.package_namespace, "record", &identity.declared_id)
+        || identity.fields.len() != class.fields.len() || identity.fields.len() > MAX_FIELDS
+        || !lib.program().is_some_and(|program| program.modules.iter().any(|m| m.name == identity.module))
+    {
+        return Err(bad());
+    }
+    let mut schema = Schema {
+        id: &identity.declared_id,
+        version: identity.version,
+        fields: BTreeMap::new(),
+        reserved: Default::default(),
+        pinned_retired: BTreeMap::new(),
+        span: crate::Span::default(),
+    };
+    let mut names = std::collections::BTreeSet::new();
+    for field in &identity.fields {
+        let id = field.declared_id;
+        let name = field.name.as_deref().ok_or_else(bad)?;
+        let ty = field.ty.as_deref().and_then(Type::from_name)
+            .and_then(|ty| RecordWire::from_type(&ty)).ok_or_else(bad)?.ty();
+        let layout = class.fields.iter().find(|item| item.name == name).ok_or_else(bad)?;
+        if field.field_id != field_identity_id(&identity.schema_id, id) || !names.insert(name)
+            || crate::hybrid::build::scalar_of_type(ty).ok_or_else(bad)?.0 != layout.ty
+        {
+            return Err(bad());
+        }
+        schema.fields.insert(id, crate::hot_schema::Field { name, ty });
+    }
+    for field in &identity.reserved {
+        let id = field.declared_id;
+        if field.field_id != field_identity_id(&identity.schema_id, id)
+            || schema.fields.contains_key(&id) || !schema.reserved.insert(id)
+        {
+            return Err(bad());
+        }
+        if let Some(wire) = &field.wire {
+            schema.pinned_retired.insert(id, RecordWire::from_name(wire).ok_or_else(bad)?);
+        }
+    }
+    Ok(schema)
+}
+
+pub(crate) fn export_wbc(
+    lib: &crate::hybrid::vm::LoadedLib,
+    module: &str,
+    value: &Value,
+) -> Result<Vec<u8>, String> {
+    let Value::Obj(cell) = value else { return Err("expected a WBC record object".into()) };
+    let obj = cell.try_borrow().map_err(|_| "record is currently being modified")?;
+    let mut candidates = lib.schema_identities().iter().filter(|identity| {
+        identity.kind == "record" && identity.module == module && identity.class == obj.name
+    });
+    let identity = candidates.next().ok_or("missing WBC record schema")?;
+    if candidates.next().is_some() || obj.key != identity.class || obj.fields.len() != identity.fields.len() {
+        return Err("ambiguous or incompatible WBC record".into());
+    }
+    let schema = wbc_schema(lib, identity)?;
+    let mut out = record_header(&schema);
+    for (id, field) in &schema.fields {
+        let value = obj.get(field.name).ok_or("missing record field")?;
+        // A WBC bool can occupy an I64; unsigned lanes use the signed
+        // register bits. Reject noncanonical values before narrowing.
+        let normalized;
+        let value = match (field.ty, value) {
+            (Type::Bool, Value::Int(word @ (0 | 1))) => {
+                normalized = Value::Bool(*word == 1);
+                &normalized
+            }
+            (Type::UInt(bits), Value::Int(word)) => {
+                let raw = match bits {
+                    UIntTy::U32 if *word < 0 && i32::try_from(*word).is_ok() => *word as u32 as u64,
+                    _ => *word as u64,
+                };
+                normalized = Value::UInt(raw);
+                &normalized
+            }
+            _ => value,
+        };
+        encode_field(&mut out, *id, field.ty, value)?;
+    }
+    Ok(out)
+}
+
+pub(crate) fn import_wbc(
+    lib: &crate::hybrid::vm::LoadedLib,
+    id: &str,
+    bytes: &[u8],
+) -> Result<Value, String> {
+    if bytes.len() > MAX_RECORD_BYTES || !valid_id(id) {
+        return Err("invalid record size or id".into());
+    }
+    let mut candidates = lib.schema_identities().iter().filter(|identity| {
+        identity.kind == "record" && identity.declared_id == id
+    });
+    let identity = candidates.next().ok_or("missing WBC record schema")?;
+    if candidates.next().is_some() { return Err("ambiguous WBC record id".into()); }
+    let schema = wbc_schema(lib, identity)?;
+    let mut fields = decode_fields(&schema, bytes, false)?;
+    let mut values = Vec::with_capacity(fields.len());
+    for field in schema.fields.values() {
+        let value = fields.remove(field.name)
+            .ok_or_else(|| format!("missing required record field `{}`", field.name))?;
+        values.push((field.name.to_owned(), value));
+    }
+    Ok(Value::obj(Obj {
+        key: identity.class.clone(),
+        name: identity.class.clone(),
+        fields: values,
+    }))
+}
+
 /// A checked configuration projection carries neither a VM object nor a borrow.
 pub(crate) enum ConfigScalar {
     Bool(bool),

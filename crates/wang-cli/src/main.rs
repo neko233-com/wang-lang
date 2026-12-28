@@ -23,6 +23,7 @@ use wang_core::Vm;
 mod library_profile_tests;
 mod analysis_transport;
 mod actions;
+mod crawler_policy;
 mod ast_query;
 mod references;
 mod bench;
@@ -345,6 +346,8 @@ enum Command {
     /// Pure AOT without the hot-plugin host is the default; pass `--plugins`
     /// explicitly for hot-reloadable plugin packaging.
     BuildBin {
+        #[command(flatten)]
+        policy: crawler_policy::Policy,
         #[arg(default_value = ".")]
         path: PathBuf,
         /// Output directory.
@@ -425,6 +428,8 @@ enum Command {
     },
     /// Build with Cranelift or generate an experimental WebAssembly bundle.
     Build {
+        #[command(flatten)]
+        policy: crawler_policy::Policy,
         #[arg(default_value = ".")]
         path: PathBuf,
         /// `native` (host Cranelift, no VM fallback), `wasm`, or a native target
@@ -844,9 +849,11 @@ fn main() {
         Command::Refactor { command } => exit(refactor::run(command)),
         Command::Format { path, check } => cmd_format(&path, check),
         Command::Bytemsg233 { schema } => bytemsg233::run(&schema),
-        Command::BuildBin { path, out, mode, backend, profile, private_symbols: true, .. } =>
-            private_symbol_build::run(&path, out.as_deref(), &mode, backend.as_deref(), profile.as_deref()),
+        Command::BuildBin { path, out, mode, backend, profile, policy, private_symbols: true, .. } =>
+            policy.run(&path, out.as_deref(), true, ||
+                private_symbol_build::run(&path, out.as_deref(), &mode, backend.as_deref(), profile.as_deref())),
         Command::BuildBin {
+            policy,
             path,
             out,
             mode,
@@ -866,6 +873,10 @@ fn main() {
             derive_selector,
             derive_selector_sha256,
         } => {
+            if policy.requested() && (session || publish_new || derive_selector.is_some()) {
+                eprintln!("crawler policy requires an ordinary native build");
+                exit(2);
+            }
             if publish_new {
                 let defaults = !plugins && !session && !vm && runtime.is_none()
                     && target.is_none() && backend.is_none()
@@ -880,7 +891,8 @@ fn main() {
                 }
                 exit(native_build_session::run(&path, out.as_deref(), profile.as_deref()));
             }
-            cmd_build_bin(
+            let native = !vm && backend.as_deref().is_none_or(|b| b.eq_ignore_ascii_case("native"));
+            policy.run(&path, out.as_deref(), native, || cmd_build_bin(
                 &path,
                 out.as_deref(),
                 &mode,
@@ -894,12 +906,13 @@ fn main() {
                 &prune,
                 profile.as_deref(),
                 derive_selector.as_deref().zip(derive_selector_sha256.as_deref()),
-            )
+            ))
         }
         Command::BuildLib { path, out, target, provenance } => {
             cmd_build_lib(&path, out.as_deref(), &target, provenance)
         }
         Command::Build {
+            policy,
             path,
             target,
             out,
@@ -912,11 +925,17 @@ fn main() {
             error_format,
         } => {
             if plan {
+                if policy.requested() {
+                    eprintln!("crawler policy cannot be emitted by --plan");
+                    exit(2);
+                }
                 exit(build_plan::run(
                     &path, &target, out.as_deref(), &mode, plugins, all, profile.as_deref(),
                 ));
             }
-            cmd_build(
+            let native = !all && !mode.eq_ignore_ascii_case("lib")
+                && !matches!(target.to_ascii_lowercase().as_str(), "wasm" | "web");
+            policy.run(&path, out.as_deref(), native, || cmd_build(
                 &path,
                 &target,
                 out.as_deref(),
@@ -925,7 +944,7 @@ fn main() {
                 all,
                 profile.as_deref(),
                 &error_format,
-            )
+            ))
         }
         Command::Pprof { path, top, json, sample_rate } => {
             cmd_pprof(&path, top, json, sample_rate)

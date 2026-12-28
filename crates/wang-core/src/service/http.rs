@@ -11,8 +11,8 @@ static LISTENER: Mutex<Option<Arc<Server>>> = Mutex::new(None);
 static REQUESTS: LazyLock<Mutex<HashMap<u64, Request>>> = LazyLock::new(Default::default);
 static IDS: AtomicU64 = AtomicU64::new(1);
 const MAX_REQUESTS: usize = 1024;
-const MAX_JSON: u64 = 16 * 1024 * 1024;
-const MAX_FORM: u64 = 1024 * 1024 * 1024;
+pub(super) const MAX_JSON: u64 = 16 * 1024 * 1024;
+pub(super) const MAX_FORM: u64 = 1024 * 1024 * 1024;
 const MAX_GZIP_FILE: u64 = 8 * 1024 * 1024;
 
 fn valid_header(name: &str, value: &str) -> bool {
@@ -23,7 +23,7 @@ fn valid_header(name: &str, value: &str) -> bool {
         && value.bytes().all(|b| b == b'\t' || (32..=126).contains(&b))
 }
 
-fn request_headers(headers: &[Header]) -> Result<V> {
+pub(super) fn request_headers(headers: &[Header]) -> Result<V> {
     let mut out = json!({});
     let mut bytes = 0;
     for header in headers {
@@ -105,10 +105,47 @@ impl Drop for Staged {
     }
 }
 
-fn receive_form(req: &mut Request, d: &V) -> Result<V> {
+struct Http1Reader<'a>(&'a mut Request);
+
+impl Read for Http1Reader<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.0.as_reader().read(buf)
+    }
+}
+
+pub(super) fn receive_form(req: impl Read + Send, length: u64, d: &V) -> Result<V> {
+    let stream = futures_util::stream::try_unfold(req, |mut r| async move {
+        let mut bytes = vec![0; 65536];
+        let n = r.read(&mut bytes)?;
+        bytes.truncate(n);
+        Ok::<_, std::io::Error>(if n == 0 {
+            None
+        } else {
+            Some((bytes::Bytes::from(bytes), r))
+        })
+    });
+    futures_executor::block_on(parse_form(stream, length, d, false))
+}
+
+pub(super) async fn receive_form_stream(
+    stream: impl futures_util::Stream<Item = std::io::Result<bytes::Bytes>> + Send,
+    length: u64,
+    d: &V,
+) -> Result<V> {
+    parse_form(stream, length, d, true).await
+}
+
+// Only a single chunk of a file is owned by the writer. During cancellation
+// the staging guard follows the active file write, including while queued.
+async fn parse_form(
+    stream: impl futures_util::Stream<Item = std::io::Result<bytes::Bytes>> + Send,
+    length: u64,
+    d: &V,
+    asynchronous: bool,
+) -> Result<V> {
+    use futures_util::StreamExt;
     let max_files = num(&d["maxFiles"]);
     let max_size = num(&d["maxBytes"]);
-    let length = req.body_length().ok_or("length required")? as u64;
     if length > MAX_FORM || !(1..=1024).contains(&max_files) || !(1..=MAX_FORM).contains(&max_size)
     {
         return Err("multipart limits".into());
@@ -119,16 +156,19 @@ fn receive_form(req: &mut Request, d: &V) -> Result<V> {
         return Err("invalid staging directory".into());
     }
     let mut staged = Staged::default();
-    let stream = futures_util::stream::try_unfold(req, |r| async move {
-        let mut bytes = vec![0; 65536];
-        let n = r.as_reader().read(&mut bytes)?;
-        bytes.truncate(n);
-        Ok::<_, std::io::Error>(if n == 0 { None } else { Some((bytes, r)) })
-    });
-    futures_executor::block_on(async {
-        let mut parser = multer::Multipart::new(stream, boundary);
-        let mut files = vec![];
-        let mut fields = json!({});
+    let mut files = vec![];
+    let mut fields = json!({});
+    let mut remaining = length;
+    {
+        let checked = stream.map(|result| {
+            let bytes = result?;
+            remaining = remaining
+                .checked_sub(bytes.len() as u64)
+                .ok_or(std::io::ErrorKind::InvalidData)?;
+            Ok::<_, std::io::Error>(bytes)
+        });
+        futures_util::pin_mut!(checked);
+        let mut parser = multer::Multipart::new(checked.as_mut(), boundary);
         while let Some(mut f) = parser.next_field().await? {
             let key = f.name().unwrap_or("").to_string();
             if let Some(name) = f.file_name().map(str::to_owned) {
@@ -136,14 +176,33 @@ fn receive_form(req: &mut Request, d: &V) -> Result<V> {
                     return Err("too many".into());
                 }
                 let p = dir.join(files.len().to_string());
-                let mut output = staged.create(&p)?;
-                let mut size = 0;
+                let mut output = if asynchronous {
+                    let dest = p.clone();
+                    let (guard, file) = tokio::task::spawn_blocking(move || {
+                        let file = staged.create(&dest)?;
+                        Ok::<_, std::io::Error>((staged, file))
+                    })
+                    .await??;
+                    staged = guard;
+                    file
+                } else {
+                    staged.create(&p)?
+                };
+                let mut size = 0u64;
                 while let Some(chunk) = f.chunk().await? {
-                    size += chunk.len();
-                    if size as u64 > max_size {
+                    size += chunk.len() as u64;
+                    if size > max_size {
                         return Err("too large".into());
                     }
-                    output.write_all(&chunk)?;
+                    if asynchronous {
+                        (staged, output) = tokio::task::spawn_blocking(move || {
+                            output.write_all(&chunk)?;
+                            Ok::<_, std::io::Error>((staged, output))
+                        })
+                        .await??;
+                    } else {
+                        output.write_all(&chunk)?;
+                    }
                 }
                 files.push(json!({"name":name,"field":key,"path":p.to_string_lossy().replace('\\',"/"),"bytes":size}));
             } else {
@@ -160,11 +219,31 @@ fn receive_form(req: &mut Request, d: &V) -> Result<V> {
                 fields[key] = json!(String::from_utf8(bytes)?);
             }
         }
-        staged.0.clear();
-        Ok(json!({"files":files,"fields":fields}))
-    })
+        drop(parser);
+        // The closing delimiter may be delivered before transport EOF.
+        while let Some(extra) = checked.next().await {
+            extra?;
+        }
+    }
+    if remaining != 0 {
+        return Err("truncated form".into());
+    }
+    staged.0.clear();
+    Ok(json!({"files":files,"fields":fields}))
 }
-fn reply(req: Request, d: &V) -> Result<()> {
+
+pub(super) enum ResponseBody {
+    File(fs::File, u64),
+    Bytes(Vec<u8>),
+}
+
+pub(super) struct PreparedReply {
+    pub status: u16,
+    pub headers: Vec<Header>,
+    pub body: ResponseBody,
+}
+
+pub(super) fn prepare_reply(d: &V, accept_encoding: Option<&str>) -> Result<PreparedReply> {
     let mut status = validate_response(d)?;
     let mut headers = vec![];
     let mut header = |key: &str, val: &str| {
@@ -181,7 +260,22 @@ fn reply(req: Request, d: &V) -> Result<()> {
     } else {
         vec![]
     };
-    let gzip = d["gzip"] == true
+    let varies = d["headers"]
+        .as_object()
+        .ok_or("headers")?
+        .iter()
+        .any(|(name, val)| {
+            name.eq_ignore_ascii_case("Vary")
+                && s(val).split(',').any(|token| {
+                    let field = token.trim();
+                    field == "*" || field.eq_ignore_ascii_case("Accept-Encoding")
+                })
+        });
+    if (d["gzip"] == true || d["compress"] == true) && !varies {
+        header("Vary", "Accept-Encoding");
+    }
+    let coding = super::encoding::select(d, accept_encoding);
+    let gzip = coding.is_some()
         && status == 200
         && s(&d["range"]).is_empty()
         && (path.is_empty()
@@ -231,29 +325,21 @@ fn reply(req: Request, d: &V) -> Result<()> {
                 }
                 _ => {
                     header("Content-Range", &format!("bytes */{size}"));
-                    req.respond(Response::new(
-                        StatusCode(416),
+                    return Ok(PreparedReply {
+                        status: 416,
                         headers,
-                        std::io::empty(),
-                        Some(0),
-                        None,
-                    ))?;
-                    return Ok(());
+                        body: ResponseBody::Bytes(Vec::new()),
+                    });
                 }
             }
         }
         f.seek(SeekFrom::Start(start))?;
         let n = (end + 1 - start).min(size);
-        req.respond(
-            Response::new(
-                StatusCode(status),
-                headers,
-                f.take(n),
-                Some(n as usize),
-                None,
-            )
-            .with_chunked_threshold(usize::MAX),
-        )?;
+        return Ok(PreparedReply {
+            status,
+            headers,
+            body: ResponseBody::File(f, n),
+        });
     } else {
         if status == 304 {
             body.clear()
@@ -266,23 +352,40 @@ fn reply(req: Request, d: &V) -> Result<()> {
             }
         }
         if gzip && body.len() > 512 {
-            let mut z = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
-            z.write_all(&body)?;
-            body = z.finish()?;
-            header("Content-Encoding", "gzip")
+            let (name, bytes) = super::encoding::encode(coding.unwrap(), &body)?;
+            body = bytes;
+            header("Content-Encoding", name)
         }
-        let size = body.len();
-        req.respond(
-            Response::new(
-                StatusCode(status),
-                headers,
-                std::io::Cursor::new(body),
-                Some(size),
-                None,
-            )
-            .with_chunked_threshold(usize::MAX),
-        )?;
+        Ok(PreparedReply {
+            status,
+            headers,
+            body: ResponseBody::Bytes(body),
+        })
     }
+}
+
+fn reply(req: Request, d: &V) -> Result<()> {
+    let accept_encoding = req
+        .headers()
+        .iter()
+        .find(|h| h.field.equiv("Accept-Encoding"))
+        .map(|h| h.value.as_str());
+    let PreparedReply {
+        status,
+        headers,
+        body,
+    } = prepare_reply(d, accept_encoding)?;
+    let (reader, n): (Box<dyn Read + Send>, usize) = match body {
+        ResponseBody::File(file, len) => (Box::new(file.take(len)), usize::try_from(len)?),
+        ResponseBody::Bytes(bytes) => {
+            let len = bytes.len();
+            (Box::new(std::io::Cursor::new(bytes)), len)
+        }
+    };
+    req.respond(
+        Response::new(StatusCode(status), headers, reader, Some(n), None)
+            .with_chunked_threshold(usize::MAX),
+    )?;
     Ok(())
 }
 pub fn io(op: &str, d: &V) -> Result<V> {
@@ -293,7 +396,13 @@ pub fn io(op: &str, d: &V) -> Result<V> {
         return Ok(json!(port));
     }
     if op == "accept" {
-        let server = LISTENER.lock().unwrap().clone().ok_or("listen")?;
+        let server = LISTENER.lock().unwrap().clone();
+        let Some(server) = server else {
+            if super::tcp_http::is_listening() {
+                return super::tcp_http::io("tcp_accept", d);
+            }
+            return super::h3::io("h3_accept", d);
+        };
         let Some(req) = server.recv_timeout(Duration::from_millis(num(d)))? else {
             return Ok(V::Null);
         };
@@ -321,6 +430,9 @@ pub fn io(op: &str, d: &V) -> Result<V> {
         return Ok(v);
     }
     let id = num(&d["rid"]);
+    if super::h3::is_request(id) {
+        return super::h3::io(op, d);
+    }
     let mut req = REQUESTS.lock().unwrap().remove(&id).ok_or("request")?;
     if op == "reply" {
         reply(req, d)?;
@@ -335,7 +447,12 @@ pub fn io(op: &str, d: &V) -> Result<V> {
             _ => V::Null,
         }
     } else {
-        receive_form(&mut req, d).unwrap_or(V::Null)
+        match req.body_length() {
+            Some(length) => {
+                receive_form(Http1Reader(&mut req), length as u64, d).unwrap_or(V::Null)
+            }
+            None => V::Null,
+        }
     };
     REQUESTS.lock().unwrap().insert(id, req);
     Ok(value)

@@ -52,7 +52,7 @@ pub struct BuildReport {
     pub skipped_functions: usize,
 }
 
-fn scalar_of_type(ty: &Type) -> Option<(TypeRef, AbiType)> {
+pub(crate) fn scalar_of_type(ty: &Type) -> Option<(TypeRef, AbiType)> {
     Some(match ty {
         Type::Bool => (TypeRef::Bool, AbiType::Scalar(AbiScalar::Bool)),
         Type::Int(i) => {

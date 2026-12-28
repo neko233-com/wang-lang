@@ -1,0 +1,51 @@
+import fs;
+
+fn complete(ticket: json) -> json {
+    let poll = Json.Parse(r#"{"op":"poll","waitMs":3000}"#);
+    Json.Set(poll, "job", Json.Get(ticket, "job"));
+    let result = Sys.Aio(poll);
+    Assert(Json.AsBool(Json.Get(result, "done")));
+    AssertEq(Json.Type(Sys.Aio(poll)), "null");
+    return result;
+}
+
+fn main() {
+    let dir = fs.temp_dir("aio");
+    let put = Json.Parse(r#"{"op":"write","path":"payload","base64":"YWJjZA"}"#);
+    Json.Set(put, "root", Json.FromString(dir));
+    let saved = complete(Sys.Aio(put));
+    Assert(Json.AsBool(Json.Get(saved, "ok")));
+    AssertEq(Json.AsI64(Json.Get(saved, "bytes")), 4);
+    Assert(!Json.AsBool(Json.Get(complete(Sys.Aio(put)), "ok")));
+    let read = Json.Parse(r#"{"op":"read","path":"payload","offset":1,"length":2}"#);
+    Json.Set(read, "root", Json.FromString(dir));
+    let data = complete(Sys.Aio(read));
+    AssertEq(Json.AsString(Json.Get(data, "base64")), "YmM");
+    Json.Set(read, "path", Json.FromString("../payload"));
+    Assert(!Json.AsBool(Json.Get(complete(Sys.Aio(read)), "ok")));
+
+    let listener = Net.TcpListen("127.0.0.1:0");
+    let peer = Net.TcpConnect(Net.LocalAddr(listener));
+    let stream = Net.TcpAccept(listener);
+    Net.SetTimeout(peer, 3000);
+    let q = Json.Parse(r#"{"mode":"start","path":"payload","offset":1,"length":3}"#);
+    Json.Set(q, "root", Json.FromString(dir));
+    Json.Set(q, "handle", Json.FromI64(stream));
+    let job = Sys.SendFile(q);
+    let poll = Json.Parse(r#"{"mode":"poll","waitMs":3000}"#);
+    Json.Set(poll, "job", Json.Get(job, "job"));
+    let result = Sys.SendFile(poll);
+    Assert(Json.AsBool(Json.Get(result, "ok")));
+    AssertEq(Json.AsI64(Json.Get(result, "bytes")), 3);
+    AssertEq(Net.TcpRecv(peer, 3), "bcd");
+    Io.Println(Json.AsString(Json.Get(result, "path")));
+    Json.Set(q, "mode", Json.FromString("send"));
+    Json.Set(q, "length", Json.FromI64(4));
+    AssertEq(Json.Type(Sys.SendFile(q)), "null");
+    Net.Close(stream);
+    Net.Close(peer);
+    Net.Close(listener);
+    fs.grant("delete");
+    fs.remove_all(dir);
+    fs.revoke("delete");
+}

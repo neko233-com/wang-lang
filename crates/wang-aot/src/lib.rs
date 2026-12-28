@@ -9972,10 +9972,7 @@ fn link_hosted(
             );
             fs::write(&bat, script)
                 .map_err(|e| AotError::config(format!("cannot write {}: {}", bat.display(), e)))?;
-            let output = Command::new("cmd")
-                .arg("/C")
-                .arg(plain(&bat))
-                .output()
+            let output = run_msvc_batch(&bat)
                 .map_err(|e| AotError::toolchain_failure(format!("cannot run MSVC linker: {}", e)))?;
             if !output.status.success() {
                 return Err(AotError::toolchain_failure(format!(
@@ -10314,10 +10311,7 @@ fn compile_c(
         );
         fs::write(&bat, script)
             .map_err(|e| AotError::config(format!("cannot write {}: {}", bat.display(), e)))?;
-        let output = Command::new("cmd")
-            .arg("/C")
-            .arg(plain(&bat))
-            .output()
+        let output = run_msvc_batch(&bat)
             .map_err(|e| AotError::toolchain_failure(format!("cannot run MSVC runtime build: {}", e)))?;
         if !output.status.success() {
             return Err(AotError::toolchain_failure(format!(
@@ -10366,6 +10360,16 @@ fn jump_if_open(builder: &mut FunctionBuilder, target: Block) {
     if !is_terminated(builder) {
         builder.ins().jump(target, &[]);
     }
+}
+
+fn run_msvc_batch(path: &Path) -> std::io::Result<std::process::Output> {
+    let mut command = Command::new("cmd.exe");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    command.args(["/D", "/C"]).arg(plain(path)).output()
 }
 
 fn plain(path: &Path) -> String {

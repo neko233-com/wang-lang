@@ -595,7 +595,7 @@ try {
                 continue
             }
             $want = switch ($spec) {
-                'scope' { @{ Out = "parent drained child`nparent woke dormant child`ntoken woke dormant child`nfailure propagated without cancelling sibling`nancestor join delivered false`nmain-return before scope`nscope drained nested frame`n"; Err = "wang: task panic: nested-resumable-fault`n" } }
+                'scope' { @{ Out = "parent drained child`nparent woke dormant child`ntoken woke dormant child`nfailure propagated without cancelling sibling`nancestor join delivered false`nancestor await refused`nmain-return before scope`nscope drained nested frame`n"; Err = "wang: task panic: nested-resumable-fault`nwang: task panic: awaiting an ancestor Task is not allowed`n" } }
                 'branch' { @{ Out = "choice evaluated once`ntrue arm`nconverged once`nchoice evaluated once`nfalse arm`nconverged once`nchoice evaluated once`nchoice evaluated once`nbranch ownership clean`n"; Err = "wang: task panic: arm fault`nwang: task panic: condition fault`n" } }
                 'graph' { @{ Out = "10`n11`n20`n22`n82`n10`n12`n20`n21`n128`n10`n11`n20`nmulti-branch graph clean`n"; Err = "wang: task panic: second predicate fault`n" } }
                 'nested_graph' { @{ Out = "10`n20`n1105`n5`n105`n5`n10`n20`n2107`n7`n107`n7`n10`n14`n11`n10`n20`n10`n20`nnested lexical graph clean`n"; Err = "wang: task panic: nested condition fault`nwang: task panic: nested arm fault`n" } }

@@ -7,11 +7,16 @@
 ## [1.0.8] - 2026-12-28
 
 ### Release
+- [服务端网络](docs/service.md) 增加异步 HTTP/1.1 和 HTTP/2、HTTP/3、QUIC 双向流、TLS 证书校验、Brotli/gzip 协商；源码 VM 的 server TCP 使用事件循环。
+- [文件和网络 I/O](docs/service-io.md) 新增非阻塞 TCP、异步文件票据、Linux sendfile 和跨平台缓冲回退。可信服务支持 [tar、tar.gz、ZIP、gzip 和 Brotli](docs/service-archive.md)。
+- 原生打包可选 `--no-ai`、`--robots-txt` 和 `--agent-policy` 输出公开爬虫声明。声明不能阻止本地分析。
 - **升级顺序**。先更新运行时、宿主和 Embed SDK，再用新版编译 WBC。新生成的独立任务和字符串排序使用新增的指令标志与内建编号，旧校验器会拒绝。回退时同时恢复旧归档。见 [WBC 兼容范围](docs/wbc-handle-lifetime.md)。
 - OpenSpec 作为可选设计和审计工具，Windows 本地验收不再依赖它。保留编译、VM、原生执行、互操作和回滚验证。
 - 新增 `wang actions check --json` 离线检查 GitHub Actions 工作流，`wang actions kiri` 显式调用受信仓库的 Linux 验证脚本。详见[本地验证](docs/local-ci.md)。
 
 ### Fixed
+- 原生播放器在启动和热替换前检查目标，拒绝错误平台且保留旧版本。WBC 支持 WNGR1 记录导入导出，未提交的热更新不会执行宿主回调。
+- Windows hosted MSVC 后台编译隐藏命令行窗口。Windows 验收默认只开一个 Cargo 任务。
 - 修复 WBC 普通任务误挂接父任务、定时等待遗漏祖先取消的问题。补齐浮点运算、复合赋值、UTF-8 字符串比较和定长记录数组访问。
 - Win64 在可证明的异步任务转发中检查跨等待存活的原始视图，避免重复求值。原生算术错误、Panic 与参数解码错误指向实际源码位置。
 - Git 缓存更新在读取回滚快照前校验远端来源。离线列出、切换和回滚已安装的 Wang 版本不再要求 curl 或 tar。
@@ -131,6 +136,8 @@
 - 普通 async 切换前置迁移：`examples/Async.wang` 改为真实受检挂起/恢复续体示例（门控 worker + `Task.LaunchResumable` + `await target.Join()`，输出 `player = Neko, score = 427` / `async continuation ok`）；旧同步调用示例迁至 `examples/SyncCalls.wang`（输出 `sync calls ok`）；`tests/TypedTaskAwait.test.wang` 改为普通 `fn` 同步调用，`foundation.rs` 与 `language.rs` 的旧 `await.sync` 断言改为普通调用无 await 指令并用新异步样例断言 `await.task.join.sync`。默认 `async fn` 直接调用返回 `Task<T>` / `await` 交付 `TaskOutcome<T>` 的切换尚未执行。
 
 ### Fixed
+- 原生播放器在启动和热替换前检查目标，拒绝错误平台且保留旧版本。WBC 支持 WNGR1 记录导入导出，未提交的热更新不会执行宿主回调。
+- Windows hosted MSVC 后台编译隐藏命令行窗口。Windows 验收默认只开一个 Cargo 任务。
 - 修复 WBC HTTP 测试夹具 `HttpOrigin` 把 `EINTR` 当连接结束导致的 Kiri `wbc_net::http_client_and_fetch_builtins_match_vm_and_wbc` 偶发 `fetch=MISSING`：accept/header/body 读取循环重试 `ErrorKind::Interrupted`，并保留请求行诊断；Kiri 隔离容器连续 40/40 轮 `wbc_net` 全绿（`build/local-ci/kiri/wbc_net_eintr_40x.log`）。
 - Linux musl 静态链接修复：`manifest/install/stage.rs` 的 `rename_no_replace` 不再直接声明链接 libc `renameat2` 符号（Alpine musl 无该导出，Kiri Stable 构建链接失败），改为按架构 syscall 号（x86_64 316 / aarch64 276 / x86 353 / arm 382）调用 `syscall(SYS_renameat2, AT_FDCWD, ..., RENAME_NOREPLACE)`；未知 Linux 架构显式返回 false。保留不覆盖已有目标的原子发布语义与 macOS/iOS `renamex_np` 路径；新增 stage 单测 `rename_no_replace_moves_new_target_and_keeps_existing_target`。同时将 `scripts/server_load.ps1` 路径与临时日志跨平台化，可在 macOS/Linux 运行服务长稳/吞吐探针。
 - WBC `await task.Join()` / `await Task.Join(task)` 的布尔交付改为目标是否完成（失败/取消返回 `false`），不再把目标 worker 的返回槽强制转换为布尔；修复 `examples/Async.wang` 及续体条件分支在 WBC bundle 中因 false 跳过发送而挂起的问题，VM/WBC/native 对拍输出一致（`wbc_examples_corpus::async_continuation_example_matches_vm_and_wbc` 1/1）。
@@ -157,6 +164,8 @@
 - 新增标量 `Option.Filter(value, predicate)`：仅 `Some` 调用具名同步 `bool` 谓词，真保留原 `Some`、假返回 `None`，`None` 不调用回调；VM/WBC/native AOT 结果一致，错误操作数/回调返回类型在检查期拒绝。
 
 ### Fixed
+- 原生播放器在启动和热替换前检查目标，拒绝错误平台且保留旧版本。WBC 支持 WNGR1 记录导入导出，未提交的热更新不会执行宿主回调。
+- Windows hosted MSVC 后台编译隐藏命令行窗口。Windows 验收默认只开一个 Cargo 任务。
 - 修复 WBC 与 VM/AOT 的求值顺序差异：`Result.UnwrapOr`/`Result.ErrorOr`/`Option.UnwrapOr` 的回退参数在 WBC 寄存器 lowering 中先于分支 eager 求值（先 receiver 后 fallback），与 AST VM/native AOT 一致；`Option.OrElse` 仍只对 `None` 惰性调用回调。
 - WBC 加载期验证收紧：`LoadedLib::from_image` 现要求实际 safepoint 集合（跨边界调用/抛出/任务启动/异常处理器入口与清理 PC）与栈图完全一致，缺失、多余、重复与非 safepoint 条目均在安装前拒绝；并校验异常处理器 catch 类型存在于镜像类型表。
 - WBC program 异常表/resume 表现在按真实方法代码校验 try/handler/cleanup/await PC 边界、resume 寄存器槽位与 exception_table 下标，越界/悬空引用在安装前返回 `BadImage`。
@@ -241,6 +250,8 @@
 - 分阶段 push 与仅补丁版本发布规则写入贡献协议；中版本/大版本仍需用户确认。
 
 ### Fixed
+- 原生播放器在启动和热替换前检查目标，拒绝错误平台且保留旧版本。WBC 支持 WNGR1 记录导入导出，未提交的热更新不会执行宿主回调。
+- Windows hosted MSVC 后台编译隐藏命令行窗口。Windows 验收默认只开一个 Cargo 任务。
 - 修复 WBC 注解图缓存污染、WBC 分支下 `Sys.*` 操作名支配、WBC 可变局部整数 lowering 等问题。
 - 修复 `RuntimeInfo` 版本断言、Win64 runtime-types 资产标记、Kiri 交叉构建 BSS/工具链、Windows MSVC cfg 与 git NUL 配置、Arc 计数竞态测试等。
 

@@ -31,9 +31,9 @@ class Room {
     @WangField(id = 2) retired: bool;
 }
 var saved: Room = new Room { label: "王", hp: -15, retired: true };
-fn current() -> int { return saved.hp as int; }
-fn apply(value: Room) { saved = value; }
-fn expose() -> Room { return saved; }
+pub fn current() -> int { return saved.hp as int; }
+pub fn apply(value: Room) { saved = value; }
+pub fn expose() -> Room { return saved; }
 '@
         v2 = @'
 @WangRecord(id = "game.room", version = 2)
@@ -43,9 +43,9 @@ class RenamedRoom {
     @WangField(id = 3) title: string;
 }
 var saved: RenamedRoom = new RenamedRoom { health: 77, title: "new" };
-fn current() -> int { return saved.health as int; }
-fn apply(value: RenamedRoom) { saved = value; }
-fn expose() -> RenamedRoom { return saved; }
+pub fn current() -> int { return saved.health as int; }
+pub fn apply(value: RenamedRoom) { saved = value; }
+pub fn expose() -> RenamedRoom { return saved; }
 '@
         v3 = @'
 @WangRecord(id = "game.room", version = 3)
@@ -58,18 +58,21 @@ class RenamedRoom {
     level: int;
 }
 var saved: RenamedRoom = new RenamedRoom { health: 99, title: "v3", level: 50 };
-fn current() -> int { return saved.health as int; }
-fn apply(value: RenamedRoom) { saved = value; }
-fn expose() -> RenamedRoom { return saved; }
+pub fn current() -> int { return saved.health as int; }
+pub fn apply(value: RenamedRoom) { saved = value; }
+pub fn expose() -> RenamedRoom { return saved; }
 '@
     }
     $fixtures['v2_legacy'] = $fixtures.v2.Replace('@WangReservedField(id = 2, wire = "bool")', '@WangReservedField(id = 2)')
+    # Schema and field identities in section 13 require a stable package id.
+    $manifest = "[package]`nname='rooms'`nstable_id='test.rooms'`nentry='main.wang'`n"
+    [IO.File]::WriteAllText((Join-Path $output 'wang.toml'), $manifest)
     $archives = @{}
     foreach ($fixture in $fixtures.GetEnumerator()) {
-        $source = Join-Path $output "$($fixture.Key).wang"
+        $source = Join-Path $output "main.wang"
         [IO.File]::WriteAllText($source, $fixture.Value)
         $archives[$fixture.Key] = Join-Path $output "$($fixture.Key).wanglib"
-        & $cli build-lib $source -o $archives[$fixture.Key]
+        & $cli build-lib $output -o $archives[$fixture.Key]
     }
     $old = Join-Path $output 'v1.record'
     $new = Join-Path $output 'v2.record'

@@ -298,12 +298,11 @@ impl WangEngine {
         })
     }
 
-    fn register_wbc_extern(
+    fn wbc_binding(
         &mut self,
-        handle: u32,
         name: &str,
         sig: &wang_core::hybrid::bytecode::MethodSig,
-    ) -> Result<(), WangStatus> {
+    ) -> wang_core::hybrid::vm::RegisteredNative {
         let callback = self
             .vm
             .host()
@@ -311,7 +310,19 @@ impl WangEngine {
             .get(name)
             .and_then(|entry| entry.cb.map(|cb| (Some(cb), SendUser(entry.user))))
             .unwrap_or((None, SendUser(std::ptr::null_mut())));
-        let closure = Self::wbc_extern_closure(name.to_owned(), Some(callback), sig.clone());
+        wang_core::hybrid::vm::RegisteredNative {
+            sig: sig.clone(),
+            call: Self::wbc_extern_closure(name.to_owned(), Some(callback), sig.clone()),
+        }
+    }
+
+    fn register_wbc_extern(
+        &mut self,
+        handle: u32,
+        name: &str,
+        sig: &wang_core::hybrid::bytecode::MethodSig,
+    ) -> Result<(), WangStatus> {
+        let closure = self.wbc_binding(name, sig).call;
         self.vm
             .register_hybrid_native(
                 wang_core::hybrid::abi::MethodHandle(handle),
@@ -332,11 +343,11 @@ impl WangEngine {
         Ok(())
     }
 
-    fn register_wbc_externs(
+    fn candidate_wbc_externs(
         &mut self,
         bytes: &[u8],
         image: &wang_core::hybrid::Lib2Image,
-    ) -> Result<(), WangStatus> {
+    ) -> Result<Vec<(u32, String, wang_core::hybrid::bytecode::MethodSig)>, WangStatus> {
         use wang_core::hybrid::image::MethodFlags;
         let decoded = match wang_core::hybrid::vm::LoadedLib::decode(bytes) {
             Ok(lib) => lib,
@@ -356,8 +367,7 @@ impl WangEngine {
             };
             externs.push((method.handle.0, method.name.clone(), sig));
         }
-        self.wbc_externs = externs;
-        self.refresh_wbc_externs()
+        Ok(externs)
     }
 
     /// Pre-install capability admission for a WBC candidate. Required
@@ -522,16 +532,16 @@ impl WangEngine {
             );
             return WangStatus::Compile;
         }
-        if let Err(status) = self.register_wbc_externs(bytes, &image) {
-            return status;
-        }
-        let result = if preserve_hot {
-            self.vm.reload_hybrid_module(bytes)
-        } else {
-            self.vm.load_hybrid_module(bytes)
+        let externs = match self.candidate_wbc_externs(bytes, &image) {
+            Ok(bindings) => bindings,
+            Err(status) => return status,
         };
-        match result {
+        let bindings = externs.iter().map(|(handle, name, sig)| {
+            (wang_core::hybrid::abi::MethodHandle(*handle), self.wbc_binding(name, sig))
+        }).collect();
+        match self.vm.install_embedded_hybrid(bytes, preserve_hot, bindings) {
             Ok(_) => {
+                self.wbc_externs = externs;
                 self.installed_archive = Some((digest, ValueOrigin::from_project(None)));
                 #[cfg(feature = "publisher-archives")]
                 {
@@ -685,9 +695,12 @@ impl WangEngine {
     }
 
     pub(crate) fn export_record(&mut self, module: &str, global: &str) -> Result<Vec<u8>, WangStatus> {
-        let result = self.vm.project()
-            .ok_or_else(|| "no program loaded".to_string())
-            .and_then(|program| wang_core::record::export_global(program, self.vm.globals(), module, global));
+        let result = if self.installed_archive.is_some() {
+            self.vm.export_hybrid_record(module, global)
+        } else {
+            self.vm.project().ok_or_else(|| "no program loaded".to_string())
+                .and_then(|program| wang_core::record::export_global(program, self.vm.globals(), module, global))
+        };
         result.map_err(|message| {
             self.report(WangStatus::Invalid, module, "", message);
             WangStatus::Invalid
@@ -695,9 +708,12 @@ impl WangEngine {
     }
 
     pub(crate) fn import_record(&mut self, schema: &str, bytes: &[u8]) -> Result<WangValueHandle, WangStatus> {
-        let result = self.vm.project()
-            .ok_or_else(|| "no program loaded".to_string())
-            .and_then(|program| wang_core::record::import(program, schema, bytes));
+        let result = if self.installed_archive.is_some() {
+            self.vm.import_hybrid_record(schema, bytes)
+        } else {
+            self.vm.project().ok_or_else(|| "no program loaded".to_string())
+                .and_then(|program| wang_core::record::import(program, schema, bytes))
+        };
         match result {
             Ok(value) => self.value_register(value),
             Err(message) => Err(self.invalid_record(message)),
@@ -752,7 +768,7 @@ impl WangEngine {
         if self.signed_blocked {
             return self.signed_failure("signed update custody requires a fresh engine");
         }
-        if self.vm.project().is_none() && !self.vm.hybrid_exports().is_empty() {
+        if self.installed_archive.is_some() {
             return self.call_hybrid_wbc(module, func, args, out);
         }
         let Some(project) = self.vm.project().cloned() else {

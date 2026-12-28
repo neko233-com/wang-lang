@@ -1,4 +1,4 @@
-# server — 线程化 TCP 服务 + 长度前缀二进制 RPC
+# server — TCP 服务 + 长度前缀二进制 RPC
 
 `server` 是内置官方包：`import server;` 不需要 `wang.toml` 依赖。底层机器在解释器后端（`crates/wang-core/src/server.rs`），Wang 协议实现在 `crates/wang-core/stdlib/Server.wang`。本页同时覆盖服务生命周期、并发模型、超时/取消、优雅关闭与 RPC 线格式（RPC 不再单列 `docs/rpc.md`）。
 
@@ -12,38 +12,11 @@ RPC 请求为 1 字节至 16 MiB，空请求、超限及截断响应报错。客
 
 ## 架构与并发模型
 
-**当前实现：acceptor OS 线程 + 每连接一个 worker OS 线程。**
+源码 VM 为每个监听器运行一个事件循环，连接由 Tokio 异步任务处理。空闲连接只等待就绪事件。每个监听器同时接纳最多 65,536 条连接。请求帧为 1 字节至 16 MiB，共享 64 MiB 载荷预算，完整读写一个载荷的超时为 60 秒。echo 复用读入的缓冲区，add 在原缓冲区中写回结果。独立 AOT 运行时沿用原有线程模型。
 
-- `bind`：在指定地址上 `TcpListener::bind`，返回服务端句柄。
-- `start`：取走 listener 起一个 acceptor 线程；`accept` 成功后登记连接，并为该连接 `std::thread::spawn` 一个 worker 线程循环读帧、分发、回写。
-- worker 线程数随连接数增长；连接断开（EOF / 重置 / 写失败）后 worker 退出。
-- **并发模型契约**：acceptor + 每连接 worker 线程是当前完整实现；线程数随连接数增长，超大 fan-out 应使用引擎宿主桥接或目标 profile 屏蔽。就绪多路复用（epoll / IOCP / kqueue）是后续性能优化，不是本包 API 缺口。
+`shutdown` 停止接入后，在 `drain_ms` 内等待在途连接排空。预算耗尽就停止剩余任务，等待计数归零并返回微秒数。传入 0 可立即请求关闭。
 
-> 解释器自身的调度器是固定 worker 池（按机器并行度），Job 跑独立 `Vm`、run-to-completion；阻塞 host 调用会占住 worker，且每个 worker Vm 有自己的 `NetRegistry`，socket 句柄不能跨 Vm 共享。因此 Wang 代码层无法自行做多连接并发服务，并发服务循环落在 Rust 运行时，这是本包把 acceptor/worker 线程做在后端的原因。
-
-## 状态机与优雅关闭
-
-```text
-bind ──► start ──► serve (accept + per-conn worker)
-                        │
-                        ▼
-                     shutdown(handle, drain_ms)
-```
-
-`shutdown` 顺序：
-
-1. 置 `stopping`，关闭监听，**停止接受新连接**；
-2. 等待在途连接自然排空，上限 `drain_ms`；
-3. 超时后中断剩余连接，等待 worker 从登记表移除连接；
-4. 返回经过时间（微秒），包含退出和清理开销，故可能略高于排空预算。
-
-Windows 上单独调用 shutdown 不能可靠打断已经等待的 recv。解释器及原生 worker 在套接字暂不可用时使用 20 ms 的 WSAPoll 唤醒间隔，期间保留半帧进度，排空期限届满后检查退出标志。Linux 原生接收线程用管道唤醒 poll，工作线程阻塞读写，强关时由 shutdown 打断。
-
-关闭耗时在示例 `shutdown drain=53 us` 量级（空闲排空）。`drain_ms <= 0` 表示不等待，直接强关。
-
-## `async` 语义（如实说明）
-
-**当前无异步调度器。** `async fn` / `await` 在解释器里是同步求值：调用即执行到返回点，没有协程调度器、没有就绪队列、不跨线程切换。本包不引入真调度器，worker 线程是 OS 线程，不是语言级协程。
+服务端业务逻辑由 Wang 编写，可用 `wang func`、`Task.Launch` 和有界 `Channel` 安排工作。每个 VM 持有独立的 Net 句柄表。需要跨任务处理 HTTP 请求时传请求描述和 rid。参考[服务模式](service.md)、[非阻塞与异步文件](service-io.md)。
 
 ## 超时与取消
 
@@ -122,7 +95,7 @@ if (reply.ok && reply.length == 8) {
 | 函数 | 签名 | 返回 | 语义 |
 |---|---|---|---|
 | `server.bind` | `addr: string` | `int64` | 绑定监听地址，返回服务端句柄 |
-| `server.start` | `handle: int64, mode: string` | `void` | 起 acceptor + worker 线程；`mode` ∈ `echo` / `add` |
+| `server.start` | `handle: int64, mode: string` | `void` | 启动监听器与连接处理；`mode` ∈ `echo` / `add` |
 | `server.shutdown` | `handle: int64, drain_ms: int64` | `int64` | 停止接受、排空（上限 `drain_ms`）、强关；返回关闭耗时 µs |
 | `server.count` | `handle: int64` | `int64` | 当前在途 worker 连接数 |
 | `server.addr` | `handle: int64` | `string` | 绑定的本地地址（`127.0.0.1:port`） |
@@ -141,15 +114,17 @@ if (reply.ok && reply.length == 8) {
 | 项 | 状态 | 说明 |
 |---|---|---|
 | 解释器 echo / add RPC | [implemented] | 本机回环实测通过（`examples/server_echo.wang`、`examples/server_rpc.wang`、`server.test.wang`） |
-| 线程模型 | [implemented] | acceptor + 每连接 OS 线程；线程数随连接数增长 |
-| 就绪多路复用 | 性能优化路线 | epoll / IOCP / kqueue 事件循环不在当前包契约内；需要超大 fan-out 用宿主桥接或目标 profile |
-| 语言异步调度器 | 独立能力 | 语言无通用状态机调度器（`async fn` / `await` 为同步求值）；`server` 不依赖它 |
+| 线程模型 | [implemented] | VM 每个监听器一个事件循环，原生 AOT 使用平台工作线程 |
+| 就绪多路复用 | [implemented] | VM TCP 连接由 Tokio 调度 |
+| 语言异步调度器 | 独立能力 | 用户任务使用 Wang 调度器，TCP 就绪事件由运行时处理 |
 | 集群发现 / 心跳 / 成员 | 包外范围 | 不属于内置包，若需要由独立库/宿主提供 |
 | native AOT（Cranelift Windows x64 / Linux x86_64 musl / macOS arm64） | [implemented] | 实测 echo / add、连续帧、分片、262145 字节负载、非法长度、半帧与空闲连接关闭；macOS VM+native 10/10，Kiri Linux native 全量通过 |
 | WebAssembly 运行时 | bridged / masked | 浏览器不能直接监听 TCP；按 `platform-capabilities.md` 通过宿主桥接或 profile 屏蔽，未桥接返回明确不可用 |
-| 每连接线程上限 | 契约边界 | 线程栈与调度开销随连接数线性增长；万级长连接实测见下方压测，达到资源上限时按 `failures` 计数/错误返回，不谎报 |
+| 上限 | 按后端区分 | VM 受连接和帧预算约束，原生 AOT 仍受系统线程资源约束 |
 
-## 压测
+## 旧版每连接线程模型的历史压测
+
+以下数据仅用于对照，不能外推到当前 VM 或 Go 服务。
 
 > 机器：Windows 本机；debug 构建 `target\debug\wang.exe`；`127.0.0.1` 回环。负载驱动为外部 .NET TcpClient runspaces（`scripts/server_load.ps1`），服务端进程为 `examples/ServerLoadTarget.wang`。数字口径：QPS、P50 / P99（µs）、RSS（MB，两位小数）。下列结果来自解释器进程，受分发与线程模型主导，不代表内核回环上限。
 

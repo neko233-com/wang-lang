@@ -1,0 +1,38 @@
+// Source VM local loopback. No sleeps on the idle read or accept path.
+fn main() {
+    let listener = Net.TcpListen("127.0.0.1:0");
+    Net.TcpSetNonblocking(listener, true);
+    AssertEq(Net.TcpAccept(listener), -1);
+    let client = Net.TcpConnect(Net.LocalAddr(listener));
+    Net.SetTimeout(client, 3000);
+    var peer = Net.TcpAccept(listener);
+    var left = 500;
+    while (peer == -1 && left > 0) {
+        Time.SleepMs(1);
+        peer = Net.TcpAccept(listener);
+        left -= 1;
+    }
+    Assert(peer > 0);
+    Net.TcpSetNonblocking(peer, true);
+    let buffer = Bytes.New(8);
+    AssertEq(Net.TcpRecvInto(peer, buffer, 1, 4), -1);
+    AssertEq(Net.TcpSendBytes(client, b"pong"), 4);
+    var n = Net.TcpRecvInto(peer, buffer, 1, 4);
+    while (n == -1 && left > 0) {
+        Time.SleepMs(1);
+        n = Net.TcpRecvInto(peer, buffer, 1, 4);
+        left -= 1;
+    }
+    AssertEq(n, 4);
+    AssertEq(buffer[0], 0);
+    AssertEq(buffer[1], 112);
+    AssertEq(buffer[4], 103);
+    AssertEq(Net.TcpSendBytes(peer, b"go"), 2);
+    AssertEq(Net.TcpRecv(client, 2), "go");
+    Net.TcpSetNonblocking(peer, false);
+    Net.Close(client);
+    Net.SetTimeout(peer, 3000);
+    AssertEq(Net.TcpRecvInto(peer, buffer, 0, 1), 0);
+    Net.Close(peer);
+    Net.Close(listener);
+}

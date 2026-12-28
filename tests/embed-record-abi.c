@@ -37,9 +37,17 @@ static int64_t current(WangEngine* engine) {
     return result.i;
 }
 
+static void report_error(void* user, const WangError* err) {
+    (void)user;
+    if (err && err->message && err->message_len)
+        fprintf(stderr, "Wang %d: %.*s\n", err->code, (int)err->message_len, err->message);
+}
+
 static void write_record(WangEngine* engine, const wchar_t* path) {
     size_t needed = 0;
+    wang_embed_set_error_cb(engine, report_error, NULL);
     assert(wang_embed_record_export(engine, NULL, 0, "saved", 5, NULL, 0, &needed) == WANG_OK);
+    wang_embed_set_error_cb(engine, NULL, NULL);
     assert(needed > 12 && needed <= 1048576);
     uint8_t* data = malloc(needed);
     assert(data != NULL);
@@ -62,6 +70,7 @@ static void read_record(WangEngine* engine, const wchar_t* path, const wchar_t* 
     size_t len = 0;
     uint8_t* data = read_file(path, &len);
     uint64_t handle = UINT64_MAX;
+    if (wcscmp(expected, L"reject") != 0) wang_embed_set_error_cb(engine, report_error, NULL);
     int32_t status = wang_embed_record_import(engine, "game.room", 9, data, len, &handle);
     assert(current(engine) == cold);
     free(data);

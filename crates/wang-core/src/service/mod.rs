@@ -15,8 +15,14 @@ use std::{
 };
 use subtle::ConstantTimeEq;
 use wait_timeout::ChildExt;
+mod archive;
+mod encoding;
+mod h3;
 mod http;
+mod pending;
+mod sendfile;
 mod sql;
+mod tcp_http;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 fn s(v: &V) -> &str {
     v.as_str().unwrap_or_default()
@@ -114,7 +120,17 @@ fn dispatch(op: &str, d: &V) -> Result<V> {
     let k = s(&d["key"]);
     let v = &d["value"];
     match op {
+        "listen" if d.is_object() => return tcp_http::io("tcp_listen", d),
+        "tcp_listen" | "tcp_accept" | "tcp_close" => return tcp_http::io(op, d),
+        "body" | "form" | "reply" if tcp_http::is_request(num(&d["rid"])) => {
+            return tcp_http::io(op, d)
+        }
         "listen" | "accept" | "body" | "form" | "reply" => return http::io(op, d),
+        "archive" => return archive::io(d),
+        "aio" => return sendfile::file_io(d),
+        "h3_listen" | "h3_accept" | "h3_close" | "quic_listen" | "quic_accept"
+        | "quic_read" | "quic_write" | "quic_close" | "quic_shutdown" => return h3::io(op, d),
+        "quic_exchange" => return crate::httpc::quic_exchange(d).map_err(Into::into),
         "open" | "schema" | "migration" | "sql" | "backup" => return sql::io(op, d),
         "get" => return Ok(KV.lock().unwrap().get(s(d)).cloned().unwrap_or(V::Null)),
         "set" => {
@@ -313,6 +329,22 @@ fn operation(name: &str) -> Option<&'static str> {
         "Sys.HttpBody" => "body",
         "Sys.HttpForm" => "form",
         "Sys.HttpReply" => "reply",
+        "Sys.Http2Listen" => "tcp_listen",
+        "Sys.Http2Accept" => "tcp_accept",
+        "Sys.Http2Close" => "tcp_close",
+        "Sys.SendFile" => "sendfile",
+        "Sys.Aio" => "aio",
+        "Sys.Http3Listen" => "h3_listen",
+        "Sys.Http3Accept" => "h3_accept",
+        "Sys.Http3Close" => "h3_close",
+        "Sys.QuicListen" => "quic_listen",
+        "Sys.QuicAccept" => "quic_accept",
+        "Sys.QuicRead" => "quic_read",
+        "Sys.QuicWrite" => "quic_write",
+        "Sys.QuicClose" => "quic_close",
+        "Sys.QuicShutdown" => "quic_shutdown",
+        "Sys.QuicExchange" => "quic_exchange",
+        "Sys.ServiceArchive" => "archive",
         "Sys.SqlOpen" => "open",
         "Sys.SqlBatch" => "schema",
         "Sys.SqlMigration" => "migration",
@@ -356,6 +388,10 @@ fn operation(name: &str) -> Option<&'static str> {
 }
 pub fn known(name: &str) -> bool {
     operation(name).is_some()
+}
+pub(crate) fn send_file(data: &V, net: &crate::net::NetRegistry) -> Option<V> {
+    if !TRUSTED.load(Ordering::Acquire) { return None; }
+    Some(sendfile::io(data, net).unwrap_or(V::Null))
 }
 pub(crate) fn invoke(name: &str, data: &V) -> Option<V> {
     if !TRUSTED.load(Ordering::Acquire) {

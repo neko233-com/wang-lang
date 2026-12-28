@@ -2,10 +2,10 @@
 # Windows x64 offline foundation gate. Never fetch, push, create PRs, or publish.
 [CmdletBinding()]
 param(
-    [ValidateRange(2, 64)][int]$Jobs = 8,
+    [ValidateRange(2, 64)][int]$Jobs = 2,
     [switch]$Stable,
     [switch]$Deep,
-    [ValidateRange(1, 8)][int]$CargoJobs = 2
+    [ValidateRange(1, 8)][int]$CargoJobs = 1
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -199,6 +199,7 @@ function Suite([switch]$Native, [switch]$Serial) {
 }
 
 $callerCargoJobs = $env:CARGO_BUILD_JOBS
+$callerRustTests = $env:RUST_TEST_THREADS
 $callerTemp = $env:TEMP
 $callerTmp = $env:TMP
 Push-Location (Split-Path $PSScriptRoot -Parent)
@@ -222,6 +223,7 @@ try {
     # Direct steps also pass -j. The default reaches child scripts that call
     # Cargo themselves, such as the Deep input-robustness compile.
     $env:CARGO_BUILD_JOBS = [string]$CargoJobs
+    $env:RUST_TEST_THREADS ??= '1'
     # Windows can supply an 8.3 alias here. Fixtures that hold directory
     # handles must see the same spelling as the canonical source root.
     if ($callerTemp) { $env:TEMP = (Get-Item -LiteralPath $callerTemp).FullName }
@@ -322,5 +324,6 @@ try {
     $env:TEMP = $callerTemp
     $env:TMP = $callerTmp
     $env:CARGO_BUILD_JOBS = $callerCargoJobs
+    $env:RUST_TEST_THREADS = $callerRustTests
     Pop-Location
 }

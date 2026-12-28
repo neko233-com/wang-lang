@@ -1,69 +1,42 @@
-//! Threaded TCP server for the `server.*` builtins.
-//!
-//! Concurrency model: one acceptor OS thread + one worker OS thread per live
-//! connection. Readiness multiplexing (epoll / IOCP / kqueue) is a performance
-//! optimization outside the package contract; host bridges/profile masks cover
-//! targets that cannot host acceptor workers (for example WebAssembly).
-//!
-//! Wire protocol (binary, length-prefixed, no JSON):
-//!
-//! ```text
-//! frame  = u32 LE payload_len | payload
-//! rpc payload = params bytes (mode selected when starting the server)
-//! ```
-//!
-//! Built-in methods:
-//! - `echo`  : reply payload is the request payload unchanged.
-//! - `add`   : params = two i64 LE (16 bytes); reply = one i64 LE sum (8 bytes).
-
+//! The source VM and WBC TCP server use one readiness loop per listener.
+//! Each connection is an async task; idle clients hold no worker thread.
 use std::collections::HashMap;
-use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::atomic::{AtomicUsize, Ordering};
-#[cfg(windows)]
-use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::sync::{oneshot, Semaphore};
+use tokio::task::JoinSet;
 
-struct ServerInner {
-    listener: Option<TcpListener>,
-    acceptor: Option<thread::JoinHandle<()>>,
-    addr: String,
-    conns: HashMap<usize, Arc<std::net::TcpStream>>,
-    drained: Arc<Condvar>,
-    #[cfg(windows)]
-    forced: Arc<AtomicBool>,
-    stopping: bool,
-    active: Arc<AtomicUsize>,
-    failed: Arc<AtomicUsize>,
-    mode: String,
+const MAX_FRAME: usize = 16 * 1024 * 1024;
+const MAX_CONNECTIONS: usize = 65536;
+const FRAME_BUDGET: usize = 64 * 1024 * 1024;
+
+#[derive(Default)]
+struct Counts {
+    active: AtomicUsize,
+    failed: AtomicUsize,
 }
 
-impl ServerInner {
-    fn new(listener: TcpListener) -> Self {
-        let addr = listener
-            .local_addr()
-            .map(|a| a.to_string())
-            .unwrap_or_else(|_| "unknown".to_string());
-        Self {
-            listener: Some(listener),
-            acceptor: None,
-            addr,
-            conns: HashMap::new(),
-            drained: Arc::new(Condvar::new()),
-            #[cfg(windows)]
-            forced: Arc::new(AtomicBool::new(false)),
-            stopping: false,
-            active: Arc::new(AtomicUsize::new(0)),
-            failed: Arc::new(AtomicUsize::new(0)),
-            mode: "echo".to_string(),
-        }
+struct Active(Arc<Counts>);
+impl Drop for Active {
+    fn drop(&mut self) {
+        self.0.active.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
+struct ServerInner {
+    listener: Option<TcpListener>,
+    worker: Option<thread::JoinHandle<()>>,
+    stop: Option<oneshot::Sender<Duration>>,
+    addr: String,
+    counts: Arc<Counts>,
+}
+
 pub struct ServerRegistry {
-    servers: HashMap<i64, Arc<Mutex<ServerInner>>>,
+    servers: HashMap<i64, ServerInner>,
     next: i64,
 }
 
@@ -80,142 +53,169 @@ impl ServerRegistry {
             next: 1,
         }
     }
-
     pub fn bind(&mut self, addr: &str) -> Result<i64, String> {
-        let listener = TcpListener::bind(addr).map_err(|e| format!("bind {}: {}", addr, e))?;
+        let sock = TcpListener::bind(addr).map_err(|e| format!("bind {addr}: {e}"))?;
+        let addr = sock.local_addr().map_err(|e| e.to_string())?.to_string();
         let id = self.next;
         self.next += 1;
-        self.servers
-            .insert(id, Arc::new(Mutex::new(ServerInner::new(listener))));
+        self.servers.insert(
+            id,
+            ServerInner {
+                listener: Some(sock),
+                addr,
+                worker: None,
+                stop: None,
+                counts: Arc::default(),
+            },
+        );
         Ok(id)
+    }
+
+    fn get(&self, id: i64) -> Result<&ServerInner, String> {
+        self.servers
+            .get(&id)
+            .ok_or_else(|| format!("unknown server handle {id}"))
     }
 
     pub fn start(&mut self, id: i64, mode: &str) -> Result<(), String> {
         let inner = self
             .servers
-            .get(&id)
-            .cloned()
-            .ok_or_else(|| format!("unknown server handle {}", id))?;
+            .get_mut(&id)
+            .ok_or_else(|| format!("unknown server handle {id}"))?;
+        let sock = inner
+            .listener
+            .take()
+            .ok_or_else(|| format!("server {id} already started"))?;
+        sock.set_nonblocking(true).map_err(|e| e.to_string())?;
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| e.to_string())?;
         let listener = {
-            let mut g = inner.lock().unwrap();
-            let listener = g
-                .listener
-                .take()
-                .ok_or_else(|| format!("server {id} already started"))?;
-            listener.set_nonblocking(true).map_err(|e| e.to_string())?;
-            g.mode = mode.to_owned();
-            listener
+            let _enter = rt.enter();
+            // Register the same socket we made nonblocking. A duplicated
+            // Winsock listener may block the reactor on its next accept.
+            tokio::net::TcpListener::from_std(sock)
+                .map_err(|e| e.to_string())?
         };
-        let owner = inner.clone();
-        let acceptor = thread::Builder::new()
+        let counts = inner.counts.clone();
+        let (tx, rx) = oneshot::channel();
+        let add = mode == "add";
+        let worker = thread::Builder::new()
+            .name(format!("wang-rpc-{id}"))
             .spawn(move || {
-                let mut next = 0usize;
-                while !inner.lock().unwrap().stopping {
-                    match listener.accept() {
-                        Ok((stream, _)) => {
-                            if stream.set_nonblocking(cfg!(windows)).is_err() {
-                                continue;
-                            }
-                            let _ = stream.set_nodelay(true);
-                            let conn = Arc::new(stream);
-                            let index = next;
-                            next += 1;
-                            let mut g = inner.lock().unwrap();
-                            if g.stopping {
-                                break;
-                            }
-                            g.conns.insert(index, conn.clone());
-                            g.active.fetch_add(1, Ordering::SeqCst);
-                            let worker = inner.clone();
-                            if thread::Builder::new()
-                                .spawn(move || {
-                                    serve_conn(&conn, &worker);
-                                    let mut g = worker.lock().unwrap();
-                                    g.conns.remove(&index);
-                                    g.active.fetch_sub(1, Ordering::SeqCst);
-                                    if g.conns.is_empty() {
-                                        g.drained.notify_all();
-                                    }
-                                })
-                                .is_err()
-                            {
-                                g.active.fetch_sub(1, Ordering::SeqCst);
-                                g.failed.fetch_add(1, Ordering::SeqCst);
-                                g.conns.remove(&index);
-                            }
-                        }
-                        Err(_) => thread::sleep(Duration::from_millis(1)),
-                    }
-                }
+                rt.block_on(serve(listener, add, counts, rx));
             })
             .map_err(|e| e.to_string())?;
-        owner.lock().unwrap().acceptor = Some(acceptor);
+        inner.stop = Some(tx);
+        inner.worker = Some(worker);
         Ok(())
     }
-
-    /// Stop accepting, drain in-flight connections up to `drain_ms`, then
-    /// force-close the rest. Returns elapsed wall time in microseconds.
     pub fn shutdown(&mut self, id: i64, drain_ms: i64) -> Result<i64, String> {
         let inner = self
             .servers
-            .get(&id)
-            .cloned()
-            .ok_or_else(|| format!("unknown server handle {}", id))?;
-        {
-            let mut g = inner.lock().unwrap();
-            g.stopping = true;
-            g.listener.take();
-        }
+            .get_mut(&id)
+            .ok_or_else(|| format!("unknown server handle {id}"))?;
         let start = Instant::now();
-        let acceptor = inner.lock().unwrap().acceptor.take();
-        if let Some(handle) = acceptor {
-            let _ = handle.join();
+        inner.listener.take();
+        if let Some(tx) = inner.stop.take() {
+            let _ = tx.send(Duration::from_millis(drain_ms.max(0) as u64));
         }
-        let timeout = Duration::from_millis(drain_ms.max(0) as u64);
-        let g = inner.lock().unwrap();
-        let drained = g.drained.clone();
-        let (g, _) = drained.wait_timeout_while(
-            g, timeout.saturating_sub(start.elapsed()), |s| !s.conns.is_empty()
-        ).unwrap();
-        #[cfg(windows)]
-        g.forced.store(true, Ordering::Release);
-        for stream in g.conns.values() {
-            let _ = stream.shutdown(std::net::Shutdown::Both);
+        if let Some(worker) = inner.worker.take() {
+            worker.join().map_err(|_| "TCP reactor failed".to_owned())?;
         }
-        // The worker owns removal. Do not return a stale active count or
-        // release the registry while its workers are still unregistering.
-        drop(drained.wait_while(g, |s| !s.conns.is_empty()).unwrap());
         Ok(start.elapsed().as_micros() as i64)
     }
-
     pub fn count(&self, id: i64) -> Result<i64, String> {
-        let inner = self
-            .servers
-            .get(&id)
-            .cloned()
-            .ok_or_else(|| format!("unknown server handle {}", id))?;
-        let n = inner.lock().unwrap().active.load(Ordering::SeqCst) as i64;
-        Ok(n)
+        Ok(self.get(id)?.counts.active.load(Ordering::SeqCst) as i64)
     }
-
-    pub fn addr(&self, id: i64) -> Result<String, String> {
-        let inner = self
-            .servers
-            .get(&id)
-            .cloned()
-            .ok_or_else(|| format!("unknown server handle {}", id))?;
-        let a = inner.lock().unwrap().addr.clone();
-        Ok(a)
-    }
-
     pub fn failures(&self, id: i64) -> Result<i64, String> {
-        let inner = self
-            .servers
-            .get(&id)
-            .cloned()
-            .ok_or_else(|| format!("unknown server handle {}", id))?;
-        let n = inner.lock().unwrap().failed.load(Ordering::SeqCst) as i64;
-        Ok(n)
+        Ok(self.get(id)?.counts.failed.load(Ordering::SeqCst) as i64)
+    }
+    pub fn addr(&self, id: i64) -> Result<String, String> {
+        Ok(self.get(id)?.addr.clone())
+    }
+}
+
+async fn serve(
+    listener: tokio::net::TcpListener,
+    add: bool,
+    counts: Arc<Counts>,
+    mut stop: oneshot::Receiver<Duration>,
+) {
+    let mut clients = JoinSet::new();
+    let budget = Arc::new(Semaphore::new(FRAME_BUDGET));
+    let grace = loop {
+        tokio::select! {
+            biased;
+            request=&mut stop=>break request.unwrap_or_default(),
+            _=clients.join_next(), if !clients.is_empty()=>{},
+            conn=listener.accept()=>{
+                match conn {
+                    Ok((socket,_))=>{
+                        if clients.len()>=MAX_CONNECTIONS {
+                            counts.failed.fetch_add(1,Ordering::Relaxed);
+                            continue;
+                        }
+                        let _=socket.set_nodelay(true);
+                        counts.active.fetch_add(1,Ordering::SeqCst);
+                        let active=Active(counts.clone());
+                        let available=budget.clone();
+                        clients.spawn(async move{
+                            let _active=active;
+                            let _=serve_conn(socket, add, available).await;
+                        });
+                    }
+                    Err(_)=>{
+                        counts.failed.fetch_add(1,Ordering::Relaxed);
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
+                }
+            }
+        }
+    };
+    drop(listener);
+    if !grace.is_zero() {
+        let _ = tokio::time::timeout(grace, async {
+            while clients.join_next().await.is_some() {}
+        })
+        .await;
+    }
+    clients.shutdown().await;
+}
+
+async fn serve_conn(
+    mut socket: tokio::net::TcpStream,
+    add: bool,
+    budget: Arc<Semaphore>,
+) -> std::io::Result<()> {
+    loop {
+        let n = socket.read_u32_le().await? as usize;
+        if !(1..=MAX_FRAME).contains(&n) {
+            return Ok(());
+        }
+        // Acquire before allocation. Hold through the write, so slow readers
+        // cannot hide unbounded buffered responses outside the budget.
+        let _permit = budget
+            .acquire_many(n as u32)
+            .await
+            .map_err(|_| std::io::ErrorKind::BrokenPipe)?;
+        let mut data = vec![0; n];
+        tokio::time::timeout(Duration::from_secs(60), async {
+            socket.read_exact(&mut data).await?;
+            if add {
+                if data.len() < 16 {
+                    data.clear();
+                } else {
+                    let sum = unpack_i64(&data).wrapping_add(unpack_i64(&data[8..]));
+                    data.truncate(8);
+                    data.copy_from_slice(&sum.to_le_bytes());
+                }
+            }
+            socket.write_u32_le(data.len() as u32).await?;
+            socket.write_all(&data).await
+        })
+        .await??;
     }
 }
 
@@ -253,118 +253,40 @@ pub fn unpack_i64(buf: &[u8]) -> i64 {
     i64::from_le_bytes(buf[0..8].try_into().unwrap())
 }
 
-// On Winsock, shutdown alone does not cancel an already blocking recv.
-// Keep frame progress in read_exact/write_all and poll only on WouldBlock.
-struct RpcIo<'a> {
-    stream: &'a std::net::TcpStream,
-    #[cfg(windows)]
-    forced: &'a AtomicBool,
-}
-
-impl RpcIo<'_> {
-    #[cfg(windows)]
-    fn retry<F>(&self, writing: bool, mut io: F) -> std::io::Result<usize>
-    where
-        F: FnMut(&mut &std::net::TcpStream) -> std::io::Result<usize>,
-    {
-        use std::os::windows::io::AsRawSocket;
-        #[repr(C)]
-        struct PollFd { socket: usize, events: i16, revents: i16 }
-        #[link(name = "ws2_32")]
-        unsafe extern "system" {
-            fn WSAPoll(fds: *mut PollFd, count: u32, timeout_ms: i32) -> i32;
-        }
-        let mut fd = PollFd {
-            socket: self.stream.as_raw_socket() as usize,
-            events: if writing { 0x0010 } else { 0x0100 }, // POLLWRNORM / POLLRDNORM
-            revents: 0,
-        };
-        let mut stream = self.stream;
-        while !self.forced.load(Ordering::Acquire) {
-            match io(&mut stream) {
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
-                result => return result,
-            }
-            // SAFETY: one initialized WSAPOLLFD, borrowed socket remains
-            // alive, and the synchronous call does not retain the pointer.
-            if unsafe { WSAPoll(&mut fd, 1, 20) } < 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-        }
-        Err(std::io::ErrorKind::ConnectionAborted.into())
-    }
-}
-
-impl Read for RpcIo<'_> {
-    fn read(&mut self, dst: &mut [u8]) -> std::io::Result<usize> {
-        #[cfg(windows)]
-        { self.retry(false, |s| s.read(dst)) }
-        #[cfg(not(windows))]
-        { self.stream.read(dst) }
-    }
-}
-
-impl Write for RpcIo<'_> {
-    fn write(&mut self, src: &[u8]) -> std::io::Result<usize> {
-        #[cfg(windows)]
-        { self.retry(true, |s| s.write(src)) }
-        #[cfg(not(windows))]
-        { self.stream.write(src) }
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> { self.stream.flush() }
-}
-
-fn dispatch(mode: &str, payload: &[u8]) -> Vec<u8> {
-    match mode {
-        "add" => {
-            if payload.len() < 16 {
-                return Vec::new();
-            }
-            let a = i64::from_le_bytes(payload[0..8].try_into().unwrap());
-            let b = i64::from_le_bytes(payload[8..16].try_into().unwrap());
-            a.wrapping_add(b).to_le_bytes().to_vec()
-        }
-        _ => payload.to_vec(),
-    }
-}
-
-fn serve_conn(conn: &Arc<std::net::TcpStream>, inner: &Arc<Mutex<ServerInner>>) {
-    let state = inner.lock().unwrap();
-    let mode = state.mode.clone();
-    #[cfg(windows)]
-    let forced = state.forced.clone();
-    drop(state);
-    let mut stream = RpcIo {
-        stream: conn,
-        #[cfg(windows)]
-        forced: &forced,
-    };
-    let mut len_buf = [0u8; 4];
-    loop {
-        if stream.read_exact(&mut len_buf).is_err() {
-            break;
-        }
-        let n = u32::from_le_bytes(len_buf) as usize;
-        if n == 0 || n > 16 * 1024 * 1024 {
-            break;
-        }
-        let mut payload = vec![0u8; n];
-        if stream.read_exact(&mut payload).is_err() {
-            break;
-        }
-        let reply = dispatch(&mode, &payload);
-        let header = (reply.len() as u32).to_le_bytes();
-        if stream.write_all(&header).is_err() || stream.write_all(&reply).is_err() {
-            break;
-        }
-    }
-}
-
 impl Drop for ServerRegistry {
     fn drop(&mut self) {
         for id in self.servers.keys().copied().collect::<Vec<_>>() {
             let _ = self.shutdown(id, 0);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    #[test]
+    fn many_idle_connections_and_a_partial_body_drain_together() {
+        let mut registry = ServerRegistry::new();
+        let id = registry.bind("127.0.0.1:0").unwrap();
+        registry.start(id, "echo").unwrap();
+        assert!(registry.start(id, "echo").is_err());
+        let addr = registry.addr(id).unwrap();
+        let mut peers = Vec::new();
+        for _ in 0..128 {
+            let mut c = std::net::TcpStream::connect(&addr).unwrap();
+            c.set_read_timeout(Some(Duration::from_secs(4))).unwrap();
+            c.write_all(&[1, 0, 0, 0, 7]).unwrap();
+            let mut buf = [0; 5];
+            c.read_exact(&mut buf).unwrap();
+            assert_eq!(buf, [1, 0, 0, 0, 7]);
+            peers.push(c);
+        }
+        assert_eq!(registry.count(id), Ok(128));
+        peers[0].write_all(&[3, 0, 0, 0, 7]).unwrap();
+        registry.shutdown(id, 5).unwrap();
+        assert_eq!(registry.count(id), Ok(0));
+        assert_eq!(registry.failures(id), Ok(0));
+        assert!(std::net::TcpStream::connect(addr).is_err());
     }
 }

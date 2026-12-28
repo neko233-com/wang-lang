@@ -1,0 +1,36 @@
+# 服务端 I/O
+
+## TCP 非阻塞模式
+
+源码 VM 默认保持已有阻塞语义。调用 `Net.TcpSetNonblocking(handle, true)` 后，该监听器的 `Net.TcpAccept`、该流的 `Net.TcpRecvInto` 和 `Net.TcpSendBytes` 遇到暂不可读写返回 -1。接收非空缓冲区时，0 表示对端结束发送。非阻塞写可以只写入前缀，调用者须从实际进度继续。新接入的连接保持阻塞模式，可单独切换。用 false 还原。
+
+优先用 `server` 的事件循环或 HTTP 监听器处理长连接。只有需要掌握每段传输时再用非阻塞端口，等待期间应让出执行时间。每个 Net 句柄属于创建它的 VM。用 `Net.Close` 关闭句柄。示例为 [ServiceNio.wang](../tests/ServiceNio.wang)。
+
+## 文件异步操作
+
+受信任的 `wang run --service` 提供 `Sys.Aio`。传入 JSON 对象，`op` 可取 `read`、`stat` 或 `write`。立即返回含随机 job 的票据，调用方可继续处理其他请求。提交被拒绝时返回 null。
+
+- 由程序指定 `root`，`path` 是其下用斜杠分隔的相对路径。目录应由受信任的服务账号控制，禁止其他用户并发置换路径。拒绝父级跳转、绝对路径和链接。调用方须自行验证用户权限。
+- 读取可指定字节 `offset` 和 `length`，默认是整个剩余文件。每次读写最多 1 MiB，读写数据放在 `base64`，采用无填充的 URL-safe Base64。写入只新建文件，目标父目录须支持硬链接。
+- `op=poll` 携带 `job`，`waitMs` 默认 0，上限 30 秒。结果包含 `done`。完成后检查 `ok`、`bytes`，只允许取走一次。完成未取的票据约 60 至 65 秒后清理。取消使用 `op=cancel`，已完成的写入不会回滚。
+- 文件队列与异步发送共享 32 个票据、2 个后台工作线程。这里的 AIO 是异步提交和有界后台执行，没有使用系统专用的 io_uring 接口。
+
+## 直接发送文件
+
+`Sys.SendFile` 读取同样的 `root`、`path`、`offset` 和 `length`，另传本 VM 的 TCP 流 `handle`。默认同步，`mode=start` 异步提交。使用同一接口的 `mode=poll` 或 `mode=cancel` 处理票据。超时 `timeoutMs` 默认 30 秒，最长 300 秒。传输期间独占该流，完成后由调用者关闭。应用须处理取消、超时和已经发送部分数据的情况。
+
+Linux 明文 TCP 优先使用内核 sendfile，支持情况看结果的 `path`。值为 `sendfile` 表示内核直传，`buffered` 表示复用 64 KiB 缓冲，`mixed` 表示中途切换，`none` 表示没有传输。Windows 与 macOS 使用缓冲方式。HTTP/2、HTTP/3、TLS、压缩或重编码需要处理字节，不能用明文直传来绕开这些处理。完整示例见 [ServiceAio.wang](../tests/ServiceAio.wang)。
+
+```sh
+wang run tests/ServiceNio.wang
+wang run --service tests/ServiceAio.wang
+```
+
+## 原生打包的爬虫声明
+
+```sh
+wang build-bin examples/Hello.wang -o build/public --no-ai
+wang build examples/Hello.wang -o build/custom --robots-txt policy/robots.txt --agent-policy policy/terms.txt
+```
+
+`--no-ai` 生成对部分 AI 爬虫的拒绝指令及 Content-Signal。也可通过 `--robots-txt` 提供自己的 robots.txt，二者互斥。`--agent-policy` 将公开条款复制为 AI-USE.txt。文件必须是非空 UTF-8 普通文本，最大 500 KiB，已有不同内容不会被覆盖。部署时仅将声明放到网站根目录，勿公开整个构建目录。离线二进制不受爬虫协议保护。不要嵌入凭据，敏感逻辑留在有鉴权的服务器中。

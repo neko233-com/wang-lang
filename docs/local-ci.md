@@ -10,6 +10,10 @@
 
 开发、Stable 和 Deep 均可在没有 OpenSpec 的环境运行。修复先复现并补回归，公开接口变化同时更新相关使用文档。需要评审复杂变更时可使用 OpenSpec，单独检查对应条目，见[专项手册](developer-gates.md)。历史提案不会阻断编译和运行时测试。
 
+## 共用开发机
+
+Windows 默认 Cargo 与 Rust 测试使用单并发，Wang 套件使用 2 个任务。用 PowerShell 7 的无窗口子进程依次启动构建，避免多个构建争用同一 CLI 和磁盘。Kiri 使用 `wang actions kiri --scope stable --jobs 1` 时，验证容器上限为 1 个 CPU 和 4 GiB 内存。
+
 ## 稳定验收
 
 当前先在 Foshan 完成 Windows x64 语言和宿主功能。功能或重构还没全部落地时，只跑受影响的局部测试组，不跑整仓脚本；下面的命令是最终验收入口。Windows 签收后再启动 Kiri Linux/Windows x86_64（自包含静态打包）、macOS 与移动平台验证。Kiri 容器验证视为对应目标平台真机验证，不再以物理设备/硬件真机作为必要条件。GitHub Actions 不承担日常验证。

@@ -38,7 +38,7 @@ pub(crate) struct Schema<'a> {
     pub(crate) reserved: BTreeSet<u32>,
     /// Portable record constraints only; live migration uses just the ID.
     pub(crate) pinned_retired: BTreeMap<u32, RecordWire>,
-    span: Span,
+    pub(crate) span: Span,
 }
 
 type DeclarationError = (Span, String);
