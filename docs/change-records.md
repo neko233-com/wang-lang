@@ -75,6 +75,12 @@
 
 ## 4. 变更记录
 
+### 未发布 · Wasm 持久会话
+
+- 合入 `codex/persistent-wasm-entry`（`c03c2163`、`0d688854`、`368bc875`）。宿主通过 `wang_abi_version()` 检查版本 2，再按[会话接口](wasm.md)加载、重复执行和卸载。原有一次性入口保持冷启动语义。
+- 原分支的 1,120 帧及 BlueStacks Air 记录仅适用于当时的候选，见 [368bc875 的台账](https://github.com/neko233-com/wang-mig/blob/368bc875/docs/change-records.md)。本次合并不发布语言版本。
+- 2026-12-28 在 Windows x64 执行 `cargo test -p wang-wasm --locked --offline -j 1`，3 项通过。重新构建 wasm32 运行时后用 Node 直接实例化，验证全局计数连续 1,120 帧、坏包拒绝后继续到 1,121、两次独立冷启动和卸载后拒绝执行。未复测 Unity 或 Android。运行时 SHA-256 为 `23a49d775c3ea5e17c21d21c0f08bb651aca5523cf8ff428f9ef28b8807d9a23`。
+
 ### 1.0.7（编辑器入口与测试运行器修复）
 
 - 2026-12-27 发布提交 [619fab35](https://github.com/neko233-com/wang-mig/commit/619fab352b5380875c4fbd72a1813f03cfedec5a)。[发布流水线](https://github.com/neko233-com/wang-mig/actions/runs/52116096156) 的 12 项工作通过。六个桌面目标完成构建，Windows x64、macOS arm64 和 Linux x64 另验安装、回退及恢复。其余三种架构未在本轮实装。
