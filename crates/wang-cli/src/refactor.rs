@@ -5,6 +5,8 @@ use serde_json::json;
 use wang_core::editor::refactor::{
     find_usages, plan_rename, plan_rename_with_symbol, rename_patch, rename_patch_multi,
     plan_import_alias, lookup_module_type, lookup_qualified_module_type, ALIAS_FORMAT, TYPE_LOOKUP_FORMAT,
+    plan_builtin_alias, BUILTIN_ALIAS_FORMAT,
+    apply_import_alias, APPLY_ALIAS_FORMAT,
     rename_patch_with_plan, symbol_context, symbol_context_batch, Refusal, FORMAT, USAGES_FORMAT, CONTEXT_FORMAT,
     DEFAULT_CONTEXT_USAGES, DEFAULT_CONTEXT_SOURCE_BYTES,
 };
@@ -24,6 +26,35 @@ pub(crate) enum Command {
         replacement: String,
         #[arg(long)]
         expect_snapshot: Option<String>,
+    },
+    /// Preview canonical embedded package/alias migration in one local source.
+    ImportBuiltin {
+        project: PathBuf,
+        #[arg(long)]
+        file: String,
+        #[arg(long)]
+        old: String,
+        #[arg(long = "to")]
+        replacement: String,
+        #[arg(long)]
+        expect_snapshot: Option<String>,
+    },
+    /// Apply one reviewed local alias plan only with exact prior snapshot/plan SHA.
+    ApplyImportNames {
+        project: PathBuf,
+        #[arg(long)]
+        file: String,
+        #[arg(long)]
+        old: String,
+        #[arg(long = "to")]
+        replacement: String,
+        #[arg(long)]
+        expect_snapshot: String,
+        #[arg(long)]
+        expect_plan: String,
+        /// Apply a reviewed import-builtin plan, never an external package.
+        #[arg(long)]
+        builtin: bool,
     },
     /// Look up exact checked nominal types, with all candidates if ambiguous.
     LookupType {
@@ -228,6 +259,21 @@ pub(crate) fn run(command: Command) -> i32 {
             match plan_import_alias(&project, &file, &old, &replacement, expect_snapshot.as_deref()) {
                 Ok(plan) => (json!({ "format": ALIAS_FORMAT, "ok": true, "plan": plan, "diagnostics": [] }), 0),
                 Err(error) => (json!({ "format": ALIAS_FORMAT, "ok": false, "plan": null, "diagnostics": [error] }), 1),
+            }
+        }
+        Command::ImportBuiltin { project, file, old, replacement, expect_snapshot } => {
+            match plan_builtin_alias(&project, &file, &old, &replacement, expect_snapshot.as_deref()) {
+                Ok(plan) => (json!({ "format": BUILTIN_ALIAS_FORMAT, "ok": true, "plan": plan, "diagnostics": [] }), 0),
+                Err(error) => (json!({ "format": BUILTIN_ALIAS_FORMAT, "ok": false, "plan": null, "diagnostics": [error] }), 1),
+            }
+        }
+        Command::ApplyImportNames { project, file, old, replacement, expect_snapshot, expect_plan, builtin } => {
+            match apply_import_alias(&project, &file, &old, &replacement, &expect_snapshot, &expect_plan, builtin) {
+                Ok(receipt) => {
+                    let ok = receipt.status == "applied";
+                    (json!({ "format": APPLY_ALIAS_FORMAT, "ok": ok, "receipt": receipt, "diagnostics": [] }), if ok { 0 } else { 1 })
+                }
+                Err(error) => (json!({ "format": APPLY_ALIAS_FORMAT, "ok": false, "receipt": null, "diagnostics": [error] }), 1),
             }
         }
         Command::LookupType { project, name, module_file, from, expect_snapshot } => {

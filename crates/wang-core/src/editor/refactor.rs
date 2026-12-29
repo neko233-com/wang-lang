@@ -24,6 +24,10 @@ mod nav_hint;
 pub use nav_hint::{export_navigation_index, navigation_hints, navigation_site, NavigationCandidate, NavigationHints};
 mod patch;
 mod import_alias;
+mod builtin_alias;
+mod apply_alias;
+pub use apply_alias::{apply_import_alias, AliasApplyReceipt, APPLY_ALIAS_FORMAT};
+pub use builtin_alias::{plan_builtin_alias, BuiltinAliasPlan, BUILTIN_ALIAS_FORMAT};
 pub use import_alias::{plan_import_alias, ImportAliasPlan, ALIAS_FORMAT};
 mod module_types;
 pub use module_types::{lookup_module_type, lookup_qualified_module_type, ModuleTypeLookup, ModuleTypeSite, TYPE_LOOKUP_FORMAT};
@@ -139,6 +143,7 @@ struct Snapshot {
     lock_sha: Option<[u8; 32]>,
     names: Vec<String>,
     sha: String,
+    include_builtins: bool,
 }
 
 fn path_label(path: &Path) -> Option<String> {
@@ -162,6 +167,14 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 fn snapshot(root: &LocalWorkspaceRoot) -> Result<Snapshot, Refusal> {
+    snapshot_mode(root, false)
+}
+fn embedded_descriptor(module: &ModuleUnit) -> Option<&'static crate::builtin_packages::BuiltinPackage> {
+    let name = module.source.path.to_str()?.strip_prefix("<wang-stdlib>/")?.strip_suffix(".wang")?;
+    let package = crate::builtin_packages::lookup(name)?;
+    (name == package.name && module.source.text.as_str() == package.source).then_some(package)
+}
+fn snapshot_mode(root: &LocalWorkspaceRoot, include_builtins: bool) -> Result<Snapshot, Refusal> {
     let manifest_file = root.admit_file(&root.path().join("wang.toml")).map_err(|_| INPUT)?;
     let raw = loader::read_refactor_text(&manifest_file, loader::REFACTOR_CONFIG_BYTES).map_err(|_| INPUT)?;
     let manifest = Manifest::parse(&manifest_file, &raw).map_err(|_| INPUT)?;
@@ -174,7 +187,11 @@ fn snapshot(root: &LocalWorkspaceRoot) -> Result<Snapshot, Refusal> {
         manifest,
         single_file: false,
     };
-    let loaded = loader::load_refactor_snapshot(&project, root).map_err(|_| GRAPH)?;
+    let loaded = if include_builtins {
+        loader::load_refactor_builtin_snapshot(&project, root)
+    } else {
+        loader::load_refactor_snapshot(&project, root)
+    }.map_err(|_| GRAPH)?;
     let configs = loaded.consumed_configs.as_deref().ok_or(GRAPH)?;
     let [config] = configs else { return Err(GRAPH); };
     if config.root != root.path() || loaded.root != root.path() {
@@ -185,27 +202,51 @@ fn snapshot(root: &LocalWorkspaceRoot) -> Result<Snapshot, Refusal> {
     let mut names = Vec::with_capacity(loaded.modules.len());
     let mut unique = BTreeSet::new();
     let mut hash = Sha256::new();
-    hash.update(b"wang-refactor-local-ordinary/1\0");
+    hash.update(if include_builtins { b"wang-refactor-local-builtin/1\0".as_slice() }
+        else { b"wang-refactor-local-ordinary/1\0".as_slice() });
     hash.update(manifest_sha);
     hash.update([u8::from(lock_sha.is_some())]);
     if let Some(sha) = lock_sha { hash.update(sha); }
     hash.update((loaded.entry as u64).to_le_bytes());
     hash.update((loaded.modules.len() as u64).to_le_bytes());
     for (slot, module) in loaded.modules.iter().enumerate() {
-        let relative = module.source.path.strip_prefix(root.path()).map_err(|_| GRAPH)?;
-        let name = path_label(relative).ok_or(GRAPH)?;
+        let embedded = include_builtins.then(|| embedded_descriptor(module)).flatten();
+        let name = if let Some(package) = embedded {
+            // This label is intentionally impossible as an admitted edit path.
+            if !module.source_file_aliases.is_empty() { return Err(GRAPH); }
+            hash_field(&mut hash, package.policy_name.as_bytes());
+            hash_field(&mut hash, package.version.as_bytes());
+            format!("<wang-stdlib>/{}.wang", package.name)
+        } else {
+            let relative = module.source.path.strip_prefix(root.path()).map_err(|_| GRAPH)?;
+            path_label(relative).ok_or(GRAPH)?
+        };
         // A case-only Windows alias must not produce two edit groups.
-        if module.id != slot || module.package_root != root.path() || !unique.insert(name.to_lowercase())
-            || module.aliases.keys().any(|alias| !module.source_file_aliases.contains(alias))
-        {
+        if module.id != slot || module.package_root != root.path() || !unique.insert(name.to_lowercase()) {
             return Err(GRAPH);
+        }
+        for (alias, target) in &module.aliases {
+            if module.source_file_aliases.contains(alias) {
+                if embedded.is_some() || loaded.modules.get(*target).is_none_or(|target|
+                    !target.source.path.starts_with(root.path())) { return Err(GRAPH); }
+            } else if include_builtins {
+                let n = module.ast.items.iter().filter_map(|item| {
+                    let Item::Import(import) = item else { return None; };
+                    let crate::ast::ImportPath::Package(name) = &import.path else { return None; };
+                    (import.alias.as_deref().unwrap_or(name) == alias).then_some(name.as_str())
+                }).collect::<Vec<_>>();
+                let [declared] = n.as_slice() else { return Err(GRAPH); };
+                let descriptor = crate::builtin_packages::lookup(declared).ok_or(GRAPH)?;
+                let resolved = loaded.modules.get(*target).and_then(embedded_descriptor).ok_or(GRAPH)?;
+                if descriptor.name != resolved.name || descriptor.policy_name != resolved.policy_name { return Err(GRAPH); }
+            } else { return Err(GRAPH); }
         }
         hash.update((name.len() as u64).to_le_bytes());
         hash.update(name.as_bytes());
         hash.update(Sha256::digest(module.source.text.as_bytes()));
         names.push(name);
     }
-    Ok(Snapshot { loaded, manifest_sha, lock_sha, names, sha: hex(&hash.finalize()) })
+    Ok(Snapshot { loaded, manifest_sha, lock_sha, names, sha: hex(&hash.finalize()), include_builtins })
 }
 
 fn check(modules: Vec<ModuleUnit>, loaded: &LoadedProject) -> Result<CheckedProject, ()> {
@@ -427,18 +468,21 @@ fn rename_plan_sha256(
 }
 
 fn open_snapshot(project: &Path, expected: Option<&str>) -> Result<(LocalWorkspaceRoot, Snapshot), Refusal> {
+    open_snapshot_mode(project, expected, false)
+}
+fn open_snapshot_mode(project: &Path, expected: Option<&str>, include_builtins: bool) -> Result<(LocalWorkspaceRoot, Snapshot), Refusal> {
     if expected.is_some_and(|value| !is_sha256_pin(value)) {
         return Err(INPUT);
     }
     let root = LocalWorkspaceRoot::open(project).map_err(|_| INPUT)?;
-    let base = snapshot(&root)?;
+    let base = snapshot_mode(&root, include_builtins)?;
     if expected.is_some_and(|pin| pin != base.sha) { return Err(STALE); }
     Ok((root, base))
 }
 
 fn ensure_current(project: &Path, root: &LocalWorkspaceRoot, base: &Snapshot) -> Result<(), Refusal> {
     let observed_root = LocalWorkspaceRoot::open(project).map_err(|_| STALE)?;
-    if observed_root.path() != root.path() || snapshot(&observed_root).map_err(|_| STALE)?.sha != base.sha {
+    if observed_root.path() != root.path() || snapshot_mode(&observed_root, base.include_builtins).map_err(|_| STALE)?.sha != base.sha {
         return Err(STALE);
     }
     Ok(())

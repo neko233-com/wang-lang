@@ -68,6 +68,19 @@ These are read-only checked local-file graph queries. `lookup-type` returns `wan
 
 本轮两个 CLI 都只读，适用于受限本地文件导入图；同名类型通过精确模块文件或者导入者的实际 PascalCase 别名查找，未标注稳定 ID 的类型不得伪装永久身份。导入改名先返回原始 UTF-8 范围、哈希与计划摘要；当前仅自动规划已检查的普通限定调用，未证明的引用拒绝。不会批量修改 Git 仓库、清单或锁文件，也没有自动 apply。实际 stock `CWANG=0` 编译器 SHA-256 `bf10f793bfeafb4f28db3d052af9cb637e513c56f8fb3096b6a4f0e160fdfaac` 合成 CLI 核验通过，核心定向测试 3/3：别名计划三处编辑、两处已检查调用；同名模块类型返回两个不同且与 `stable-symbols` 完全一致的 wsym1，错误大小写、重复类型及过期快照拒绝。此证据不是全量源码迁移或全套发布验收。
 
+### Compiler-embedded import preview and reviewed single-file apply / 内置导入迁移与审核后单文件应用
+
+```sh
+wang refactor import-builtin . --file Main.wang --old baseenc --to BaseEnc
+wang refactor apply-import-names . --file Main.wang --old baseenc --to BaseEnc --builtin --expect-snapshot SNAPSHOT_SHA256 --expect-plan PLAN_SHA256
+```
+
+`import-builtin` is read-only (`wang-refactor-builtin-alias/1`). It admits a bounded local file graph with exact compiler-embedded package descriptors only; legacy and canonical names resolve to the same canonical module, source digest, version and `package:Name` capability. It plans the package spelling and PascalCase code-visible alias together, including a package-only spelling change when the explicit alias is already PascalCase. Only checked ordinary qualified direct calls are covered; unknown or typed/member/reflection uses, namespace collisions, denied capabilities, external imports and ambiguous links refuse. The virtual `<wang-stdlib>/Name.wang` input is immutable evidence, never an edit destination. Existing `import-names` and `lookup-type` stay read-only and local-file-only.
+
+`apply-import-names` is an explicit mutation of exactly one reviewed source file. Supply the exact prior snapshot and plan SHA-256; `--builtin` selects the corresponding embedded preview. It refuses any dependency declaration or lock, stale plan/source, redirected/hardlinked file, unsupported metadata or nonmatching owner/group/mode. Prospective overlay checking **and strict ownership** must pass before publication. macOS/Linux use a same-directory held-path atomic exchange (where supported), retain the displaced original, recheck exact identities and bytes and all original graph inputs, and restore only verified owned contents on failure. The cooperating local-workspace scope is not a hostile filesystem CAS, multi-file transaction, or crash-durability guarantee. If exact rollback cannot be proved, the receipt reports `recovery-conflict` and the retained recovery filename; non-applied statuses exit nonzero. No permission changes, xattr setting or stripping: macOS permits only the naturally generated sole `com.apple.provenance` attribute with exact opaque matching bytes and length, refusing other xattrs, ACLs, special flags or mismatch. Windows returns unsupported until independently verified native replacement; Linux implementation is not an actual Linux execution receipt here.
+
+实际 stock 0 冻结编译器 SHA-256 `2b378a96bdb55187de1cd4c200adfd2bfe37cbabcd9d3cb89c664c10a7420a12`，定向 core 8/8（内置预览 2、单文件应用 3、既有本地别名 2、模块类型查找 1）。Mac 两个新建合成包分别实际应用 `logic → Logic` 与 `baseenc → BaseEnc`，精确结果哈希、0640 mode、所有者/组、系统 provenance 字节保持，错误计划/过期输入拒绝、无残留 stage/lock；`IoStreams` 能力正确绑定，`Io` 原生名冲突、许可拒绝和已有 PascalCase alias 的仅包名改写已核验。此证据不代表 Windows/Linux 应用实跑或任何业务仓库的批量迁移；本轮未改动用户旧项目。
+
 ### Explain a checked dependency / 查明包为何被引入
 
 ```sh

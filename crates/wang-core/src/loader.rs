@@ -175,6 +175,16 @@ pub(crate) fn load_refactor_snapshot(
         Some(&mut failed), Some(root), None, None)
 }
 
+/// Admit only in-package files and exact compiler-embedded packages; no
+/// external package or lock/cache resolution. Same bounded read lane.
+pub(crate) fn load_refactor_builtin_snapshot(
+    project: &Project, root: &crate::project::LocalWorkspaceRoot,
+) -> Result<LoadedProject, Vec<Diagnostic>> {
+    let mut failed = FailedWatchLoad::default();
+    load_mode_with_workspace(project, None, None, None, LoadMode::LocalRefactorBuiltins,
+        Some(&mut failed), Some(root), None, None)
+}
+
 /// Only one direct source import for the native partition producer. Use
 /// regular lexer/parser, path ownership and checked snapshot bookkeeping.
 #[cfg(all(windows, target_arch = "x86_64", target_env = "msvc"))]
@@ -236,6 +246,7 @@ enum LoadMode {
     ConfigSnapshot,
     LocalSnapshot,
     LocalRefactor,
+    LocalRefactorBuiltins,
     LocalPartition,
 }
 
@@ -334,12 +345,13 @@ fn load_mode_with_workspace_reader(
         by_path: HashMap::new(),
         manifests: HashMap::new(),
         application_root: root.clone(),
-        local_only: matches!(mode, LoadMode::LocalOnly | LoadMode::LocalSnapshot | LoadMode::LocalRefactor | LoadMode::LocalPartition),
+        local_only: matches!(mode, LoadMode::LocalOnly | LoadMode::LocalSnapshot | LoadMode::LocalRefactor | LoadMode::LocalRefactorBuiltins | LoadMode::LocalPartition),
         refactor_remaining: match mode {
-            LoadMode::LocalRefactor => Some(REFACTOR_INPUT_BYTES),
+            LoadMode::LocalRefactor | LoadMode::LocalRefactorBuiltins => Some(REFACTOR_INPUT_BYTES),
             LoadMode::LocalPartition => Some(128 * 1024),
             _ => None,
         },
+        refactor_builtins: mode == LoadMode::LocalRefactorBuiltins,
         two_file_partition: mode == LoadMode::LocalPartition,
         selections,
         member_root,
@@ -426,7 +438,7 @@ fn load_mode_with_workspace_reader(
         manifests: std::mem::take(&mut loader.manifests),
         locked,
     });
-    let snapshot = matches!(mode, LoadMode::ConfigSnapshot | LoadMode::LocalSnapshot | LoadMode::LocalRefactor | LoadMode::LocalPartition);
+    let snapshot = matches!(mode, LoadMode::ConfigSnapshot | LoadMode::LocalSnapshot | LoadMode::LocalRefactor | LoadMode::LocalRefactorBuiltins | LoadMode::LocalPartition);
     let consumed_configs = snapshot.then(|| {
         let locks = &loader.native_locks;
         let mut configs: Vec<_> = std::mem::take(&mut loader.manifests).into_iter().map(|(root, manifest)| {
@@ -464,6 +476,7 @@ struct Loader<'a> {
     application_root: PathBuf,
     local_only: bool,
     refactor_remaining: Option<usize>,
+    refactor_builtins: bool,
     two_file_partition: bool,
     selections: manifest::Selections,
     member_root: Option<crate::project::LocalWorkspaceRoot>,
@@ -954,6 +967,11 @@ impl<'a> Loader<'a> {
         for import in imports {
             let alias = match &import.path {
                 ImportPath::File(path) => {
+                    if self.refactor_builtins && !source.path.starts_with(package_root) {
+                        self.diagnostics.push(Diagnostic::error_code(Some(source.clone()), import.span,
+                            "E_REFACTOR_DEPENDENCY", "embedded source cannot follow filesystem imports in refactor preview"));
+                        continue;
+                    }
                     let relative = Path::new(path);
                     // Check the original relative spelling before any
                     // Windows verbatim PathBuf join can remove "dir/..".
@@ -1016,10 +1034,13 @@ impl<'a> Loader<'a> {
                     (alias, target_id, checked_file)
                 }
                 ImportPath::Package(name) => {
-                    if self.refactor_remaining.is_some() {
+                    if self.refactor_remaining.is_some()
+                        && (!self.refactor_builtins || crate::builtin_packages::lookup(name).is_none()
+                            || manifest.dependencies.contains_key(name)) {
                         self.diagnostics.push(Diagnostic::error_code(Some(source.clone()), import.span,
                             if self.two_file_partition { "E_NATIVE_PARTITION_SOURCE" } else { "E_REFACTOR_DEPENDENCY" },
                             if self.two_file_partition { "module partition admits no package imports" }
+                            else if self.refactor_builtins { "builtin rename preview admits only exact unshadowed embedded packages and local file imports" }
                             else { "rename plan allows only in-package file imports" }));
                         continue;
                     }
@@ -1085,6 +1106,20 @@ impl<'a> Loader<'a> {
                     } else if let Some(package) = crate::builtin_packages::lookup(name) {
                         let builtin_path =
                             PathBuf::from(format!("<wang-stdlib>/{}.wang", package.name));
+                        // Bound immutable compiler source before the first
+                        // allocation. Aliases share one canonical loaded module.
+                        if self.refactor_builtins && !self.by_path.contains_key(&builtin_path) {
+                            let Some(remaining) = self.refactor_remaining.as_mut() else { unreachable!() };
+                            if self.modules.len() >= REFACTOR_INPUT_FILES
+                                || package.source.len() > REFACTOR_SOURCE_BYTES
+                                || package.source.len() > *remaining
+                            {
+                                self.diagnostics.push(Diagnostic::error_code(Some(source.clone()), import.span,
+                                    "E_REFACTOR_LIMIT", "refactor embedded source budget exceeded"));
+                                continue;
+                            }
+                            *remaining -= package.source.len();
+                        }
                         let Some(dep_id) = self.load_module_source(
                             package_root,
                             manifest,

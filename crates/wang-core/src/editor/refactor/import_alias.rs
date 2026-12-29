@@ -48,8 +48,12 @@ fn explicit_alias_token(unit: &ModuleUnit, alias: &str) -> Result<Span, Refusal>
 /// Retain checked expression identity and member, not position (which moves).
 fn qualified_sites(modules: &[ModuleUnit], program: &CheckedProject,
     owner: usize, alias: &str, target: usize) -> Result<BTreeMap<ExprId, (String, Span)>, Refusal> {
+    qualified_sites_kind(modules, program, owner, alias, target, true)
+}
+pub(super) fn qualified_sites_kind(modules: &[ModuleUnit], program: &CheckedProject,
+    owner: usize, alias: &str, target: usize, file_import: bool) -> Result<BTreeMap<ExprId, (String, Span)>, Refusal> {
     let unit = modules.get(owner).ok_or(ALIAS_SITE)?;
-    if unit.aliases.get(alias) != Some(&target) || !unit.source_file_aliases.contains(alias) {
+    if unit.aliases.get(alias) != Some(&target) || unit.source_file_aliases.contains(alias) != file_import {
         return Err(ALIAS_SITE);
     }
     let mut next = 0;
@@ -81,7 +85,7 @@ fn qualified_sites(modules: &[ModuleUnit], program: &CheckedProject,
 /// other candidate (including types/annotations/uninstantiated bodies)
 /// refuses. Literal text/comment spans never enter this lexer traversal.
 /// Interpolation is re-lexed exactly like the Index builder.
-fn prove_coverage(unit: &ModuleUnit, old: &str,
+pub(super) fn prove_coverage(unit: &ModuleUnit, old: &str,
     edited: &BTreeSet<(u32, u32)>) -> Result<(), Refusal> {
     let index = crate::editor::Index::new(&unit.source.text).map_err(|_| ALIAS_SCOPE)?;
     let map = crate::editor::utf16_map(&unit.source.text);
@@ -115,6 +119,10 @@ fn prove_coverage(unit: &ModuleUnit, old: &str,
 
 pub fn plan_import_alias(project: &Path, file: &str, old: &str,
     replacement: &str, expected: Option<&str>) -> Result<ImportAliasPlan, Refusal> {
+    plan_import_alias_mode(project,file,old,replacement,expected,false)
+}
+pub(super) fn plan_import_alias_mode(project: &Path,file:&str,old:&str,
+    replacement:&str,expected:Option<&str>, strict:bool)->Result<ImportAliasPlan,Refusal> {
     if path_label(Path::new(file)).as_deref() != Some(file) { return Err(INPUT); }
     if old == replacement || !validate_name(old) || !validate_name(replacement)
         || !replacement.as_bytes().first().is_some_and(u8::is_ascii_uppercase)
@@ -161,6 +169,7 @@ pub fn plan_import_alias(project: &Path, file: &str, old: &str,
         || !overlay[owner].source_file_aliases.insert(replacement.to_owned()) { return Err(PATCH); }
     explicit_alias_token(&overlay[owner], replacement).map_err(|_| PATCH)?;
     let after = check(overlay.clone(), &base.loaded).map_err(|_| PATCH)?;
+    if strict && !crate::ownership::check(&after).is_empty() { return Err(PATCH); }
     let after_sites = qualified_sites(&overlay, &after, owner, replacement, target).map_err(|_| PATCH)?;
     if !prior.iter().map(|(id, (member, _))| (id, member)).eq(
         after_sites.iter().map(|(id, (member, _))| (id, member))) { return Err(PATCH); }
