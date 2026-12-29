@@ -1944,3 +1944,40 @@ fn main() {
 "#).unwrap();
     compare_vm_archive_native(&scratch.0, b"yaml checked\n");
 }
+
+#[test]
+fn watch_result_contract_runs_vm_archive_native_and_rejects_root_drift() {
+    let scratch = AppScratch(scratch("watch-result-archive"));
+    let dir = &scratch.0;
+    std::fs::create_dir(dir.join("other")).unwrap();
+    std::fs::write(dir.join("watch.txt"), "baseline").unwrap();
+    std::fs::write(dir.join("other/watch.txt"), "different").unwrap();
+    std::fs::write(dir.join("main.wang"), r#"
+import fs;
+import io;
+fn main() {
+    const root = fs.root();
+    const before = io.watch_snapshot_result("watch.txt");
+    Assert(before.ok && before.exists);
+    fs.set_root_for_test(fs.join(root, "other"));
+    const drift = io.watch_poll_result(before);
+    fs.set_root_for_test(root);
+    Assert(!drift.ok);
+    Assert(drift.kind == "InvalidSnapshot");
+    Assert(io.watch_poll_result(before).event == "unchanged");
+    const absent = io.watch_snapshot_result("new.txt");
+    Assert(absent.ok && !absent.exists);
+    fs.write_text("new.txt", "created");
+    const created = io.watch_poll_result(absent);
+    Assert(created.event == "created");
+    fs.grant("delete");
+    fs.remove("new.txt");
+    fs.revoke("delete");
+    const deleted = io.watch_poll_result(created.current);
+    Assert(deleted.event == "deleted");
+    Assert(!deleted.current.exists);
+    Io.Println("watch checked");
+}
+"#).unwrap();
+    compare_vm_archive_native(dir, b"watch checked\n");
+}

@@ -176,8 +176,118 @@ pub fn watch_poll(path: string, prev: json) -> json {
     if (Json.AsI64(Json.Get(prev, "modified")) != Json.AsI64(Json.Get(cur, "modified"))) {
         changed = true;
     }
+    if (watch_kind_changed(prev, cur)) { changed = true; }
     const out = Json.Object();
     Json.Set(out, "changed", Json.FromBool(changed));
     Json.Set(out, "current", cur);
     return out;
+}
+
+
+fn watch_kind_changed(previous: json, current: json) -> bool {
+    return Json.AsBool(Json.Get(previous, "is_file")) != Json.AsBool(Json.Get(current, "is_file")) ||
+        Json.AsBool(Json.Get(previous, "is_dir")) != Json.AsBool(Json.Get(current, "is_dir")) ||
+        Json.AsBool(Json.Get(previous, "is_symlink")) != Json.AsBool(Json.Get(current, "is_symlink"));
+}
+
+fn watch_metadata_valid(value: json) -> bool {
+    return Json.Type(value) == "object" &&
+        Json.Type(Json.Get(value, "size")) == "int" &&
+        Json.Type(Json.Get(value, "modified")) == "int" &&
+        Json.Type(Json.Get(value, "is_file")) == "bool" &&
+        Json.Type(Json.Get(value, "is_dir")) == "bool" &&
+        Json.Type(Json.Get(value, "is_symlink")) == "bool";
+}
+
+// A recoverable observation of a path in one sandbox root. Absence is
+// successful only when lstat reports NotFound, never on permission denial.
+pub class WatchSnapshot {
+    ok: bool;
+    kind: string;
+    message: string;
+    path: string;
+    root: string;
+    exists: bool;
+    metadata: json;
+}
+
+pub class WatchPoll {
+    ok: bool;
+    kind: string;
+    changed: bool;
+    event: string;
+    current: WatchSnapshot;
+}
+
+fn failed_watch(path: string, root: string, kind: string, message: string) -> WatchSnapshot {
+    return new WatchSnapshot { ok: false, kind: kind, message: message,
+        path: path, root: root, exists: false, metadata: Json.Null() };
+}
+
+fn refused_watch(path: string, root: string, result: json) -> WatchSnapshot {
+    return failed_watch(path, root, Json.AsString(Json.Get(result, "kind")), Json.AsString(Json.Get(result, "message")));
+}
+
+fn capture_watch(path: string, root: string) -> WatchSnapshot {
+    const result = Sys.FsStat(path, false);
+    if (!envelope_ok(result)) {
+        if (Json.AsString(Json.Get(result, "kind")) == "NotFound") {
+            return new WatchSnapshot { ok: true, kind: "", message: "", path: path, root: root,
+                exists: false, metadata: Json.Null() };
+        }
+        return refused_watch(path, root, result);
+    }
+    const metadata = envelope_value(result);
+    if (!watch_metadata_valid(metadata)) {
+        return failed_watch(path, root, "InvalidMetadata", "unexpected filesystem metadata");
+    }
+    return new WatchSnapshot { ok: true, kind: "", message: "", path: path, root: root,
+        exists: true, metadata: metadata };
+}
+
+// Does not follow a symbolic link's target, start a background task, or
+// read file content. Captures root identity to refuse later root drift.
+pub fn watch_snapshot_result(path: string) -> WatchSnapshot {
+    const root = Sys.FsRoot();
+    if (!envelope_ok(root)) { return refused_watch(path, "", root); }
+    return capture_watch(path, Json.AsString(envelope_value(root)));
+}
+
+fn failed_poll(observation: WatchSnapshot) -> WatchPoll {
+    return new WatchPoll { ok: false, kind: observation.kind, changed: false,
+        event: "", current: observation };
+}
+
+fn invalid_baseline(previous: WatchSnapshot, message: string) -> WatchPoll {
+    return failed_poll(failed_watch(previous.path, previous.root, "InvalidSnapshot", message));
+}
+
+// Poll the same path and sandbox root; prior snapshot is never modified.
+// Failed polls must not advance the caller's baseline.
+pub fn watch_poll_result(previous: WatchSnapshot) -> WatchPoll {
+    if (!previous.ok || previous.kind != "" || previous.root == "" ||
+        (previous.exists && !watch_metadata_valid(previous.metadata)) ||
+        (!previous.exists && Json.Type(previous.metadata) != "null")) {
+        return invalid_baseline(previous, "invalid prior watch snapshot");
+    }
+    const root_result = Sys.FsRoot();
+    if (!envelope_ok(root_result)) { return failed_poll(refused_watch(previous.path, previous.root, root_result)); }
+    const root = Json.AsString(envelope_value(root_result));
+    if (root != previous.root) { return invalid_baseline(previous, "sandbox root changed"); }
+    const current = capture_watch(previous.path, root);
+    if (!current.ok) { return failed_poll(current); }
+    var event = "unchanged";
+    if (!previous.exists && current.exists) {
+        event = "created";
+    } else if (previous.exists && !current.exists) {
+        event = "deleted";
+    } else if (previous.exists && current.exists) {
+        if (watch_kind_changed(previous.metadata, current.metadata)) {
+            event = "type_changed";
+        } else if (Json.Stringify(Json.Get(previous.metadata, "size")) != Json.Stringify(Json.Get(current.metadata, "size")) ||
+            Json.Stringify(Json.Get(previous.metadata, "modified")) != Json.Stringify(Json.Get(current.metadata, "modified"))) {
+            event = "modified";
+        }
+    }
+    return new WatchPoll { ok: true, kind: "", changed: event != "unchanged", event: event, current: current };
 }

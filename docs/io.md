@@ -168,3 +168,20 @@ fn main() {
 ```powershell
 .\target\debug\wang.exe test crates\wang-core\stdlib\tests\Io.test.wang -j 4
 ```
+
+### Recoverable polling lifecycle
+
+`watch_snapshot_result(path: string) -> WatchSnapshot` captures the sandbox-root spelling and raw path, using a non-following stat. A missing path is a successful observation with `exists=false` and `metadata=null`; permission, sandbox, and other failures instead carry `ok=false`, `kind`, and `message`. A dangling symbolic link itself exists and its target is not read.
+
+`watch_poll_result(previous: WatchSnapshot) -> WatchPoll` observes the same path only while the captured root remains unchanged. The result contains `ok`, `kind`, `changed`, `event`, and `current`. Successful events are:
+
+- `created` / `deleted`: absence-to-presence or presence-to-absence.
+- `type_changed`: file/directory/symbolic-link kind changed.
+- `modified`: size or modified timestamp changed.
+- `unchanged`: neither existence nor observable metadata changed.
+
+A failed poll never advances or mutates the prior snapshot and reports `changed=false` and an empty event. Retry against the old successful snapshot after transient permission or I/O failures. Failed/malformed baselines or changed root yield `InvalidSnapshot`; an unexpected successful metadata envelope yields `InvalidMetadata`. Do not edit snapshot fields or reuse a baseline for a different path.
+
+Each observation reads only root metadata and one path stat; no threads, filesystem traversal, content reads, or hashing. This is not an inode identity or event journal. Same-kind replacements with the same observed size and timestamp may be missed, as can changes between polls. Polling a symlink observes the link, not changes in its referent. Concurrent changes to the sandbox root are outside the sequential snapshot contract. The original throwing `watch_snapshot` / `watch_poll` remain available; the latter now compares kind as already documented.
+
+2026-12-29 scoped watch receipt: the embedded Io test file passed source VM and macOS native 15/15 each in a disposable sandbox. A separate real CLI fixture passed source VM, executable WBC archive and native with actual root switch/restore and create/delete behavior. The tested new fixtures also cover permission denial without baseline mutation, malformed baselines, dangling link metadata, and type changes. No native Linux/Windows watch execution or OS-event guarantee is claimed here.

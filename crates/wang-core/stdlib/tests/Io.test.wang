@@ -180,3 +180,113 @@ fn async_wrappers_share_sync_semantics_and_watch_uses_stat_envelope() {
     Assert(!Json.AsBool(Json.Get(stat, "ok")));
     AssertEq(Json.AsString(Json.Get(stat, "kind")), "NotFound");
 }
+
+
+fn clean_watch_fixture(dir: string) {
+    const had_delete = fs.caps().Contains("delete");
+    if (!had_delete) { fs.grant("delete"); }
+    fs.remove_all(dir);
+    if (!had_delete) { fs.revoke("delete"); }
+}
+
+@Test
+fn WatchResultDistinguishesMissingCreateModifyDeleteAndKind() {
+    const dir = fs.temp_dir("watch-lifecycle");
+    const path = fs.join(dir, "watched");
+    const absent = io.watch_snapshot_result(path);
+    Assert(absent.ok);
+    Assert(!absent.exists);
+    AssertEq(Json.Type(absent.metadata), "null");
+    AssertEq(io.watch_poll_result(absent).event, "unchanged");
+
+    fs.write_text(path, "one");
+    const created = io.watch_poll_result(absent);
+    Assert(created.ok);
+    Assert(created.changed);
+    AssertEq(created.event, "created");
+    Assert(!absent.exists);
+    Assert(Json.AsBool(Json.Get(created.current.metadata, "is_file")));
+
+    fs.write_text(path, "longer after creation");
+    const modified = io.watch_poll_result(created.current);
+    Assert(modified.ok);
+    AssertEq(modified.event, "modified");
+    AssertEq(io.watch_poll_result(modified.current).event, "unchanged");
+    AssertEq(Json.AsI64(Json.Get(created.current.metadata, "size")), 3);
+
+    const had_delete = fs.caps().Contains("delete");
+    if (!had_delete) { fs.grant("delete"); }
+    fs.remove(path);
+    const deleted = io.watch_poll_result(modified.current);
+    Assert(deleted.ok);
+    AssertEq(deleted.event, "deleted");
+    Assert(!deleted.current.exists);
+    Assert(modified.current.exists);
+    AssertEq(io.watch_poll_result(deleted.current).event, "unchanged");
+
+    fs.mkdir(path);
+    const changed_kind = io.watch_poll_result(modified.current);
+    Assert(changed_kind.ok);
+    AssertEq(changed_kind.event, "type_changed");
+    Assert(Json.AsBool(Json.Get(changed_kind.current.metadata, "is_dir")));
+    fs.remove_all(dir);
+    if (!had_delete) { fs.revoke("delete"); }
+}
+
+@Test
+fn WatchResultRefusesInvalidBaselinesAndReadDenialWithoutAdvancing() {
+    const dir = fs.temp_dir("watch-error");
+    const path = fs.join(dir, "watched");
+    fs.write_text(path, "baseline");
+    const previous = io.watch_snapshot_result(path);
+    Assert(previous.ok);
+    fs.revoke("read");
+    const denied = io.watch_poll_result(previous);
+    fs.grant("read");
+    Assert(!denied.ok);
+    Assert(!denied.changed);
+    AssertEq(denied.kind, "PermissionDenied");
+    AssertEq(denied.event, "");
+    Assert(previous.exists);
+    AssertEq(io.watch_poll_result(previous).event, "unchanged");
+    AssertEq(io.watch_poll_result(denied.current).kind, "InvalidSnapshot");
+    const escaped = io.watch_snapshot_result("../outside");
+    Assert(!escaped.ok);
+    AssertEq(escaped.kind, "SandboxViolation");
+    AssertEq(io.watch_poll_result(escaped).kind, "InvalidSnapshot");
+    const other_root = io.watch_snapshot_result(path);
+    other_root.root = "different-root";
+    AssertEq(io.watch_poll_result(other_root).kind, "InvalidSnapshot");
+    const malformed = io.watch_snapshot_result(path);
+    malformed.metadata = Json.Object();
+    AssertEq(io.watch_poll_result(malformed).kind, "InvalidSnapshot");
+    const wide = io.watch_snapshot_result(path);
+    Json.Set(wide.metadata, "size", Json.Parse("18446744073709551615"));
+    const wide_result = io.watch_poll_result(wide);
+    Assert((wide_result.ok && wide_result.event == "modified") || wide_result.kind == "InvalidSnapshot");
+    clean_watch_fixture(dir);
+}
+
+@Test
+fn WatchResultUsesNonfollowingMetadataAndLegacyKindComparison() {
+    const dir = fs.temp_dir("watch-link");
+    const path = fs.join(dir, "watched");
+    fs.write_text(path, "data");
+    const prior = io.watch_snapshot(path);
+    Json.Set(prior, "is_file", Json.FromBool(false));
+    Assert(Json.AsBool(Json.Get(io.watch_poll(path, prior), "changed")));
+    if (os.platform() != "windows") {
+        const link = fs.join(dir, "dangling");
+        const absent = io.watch_snapshot_result(link);
+        Assert(absent.ok);
+        Assert(!absent.exists);
+        Assert(Json.AsBool(Json.Get(fs.symlink_result("missing-referent", link), "ok")));
+        const linked = io.watch_poll_result(absent);
+        Assert(linked.ok);
+        AssertEq(linked.event, "created");
+        Assert(linked.current.exists);
+        Assert(Json.AsBool(Json.Get(linked.current.metadata, "is_symlink")));
+        Assert(!io.watch_snapshot_result(fs.join(dir, "missing-referent")).exists);
+    }
+    clean_watch_fixture(dir);
+}
