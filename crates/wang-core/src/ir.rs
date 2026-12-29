@@ -29,6 +29,7 @@ pub(crate) use constant_call::evaluate_derive_predicate;
 mod constructor;
 mod local_class_owner;
 mod scoped_class_owner;
+pub(crate) mod shared_class_owner;
 pub use scoped_class_owner::{ClassLayout as ScopedClassLayout, ScopedClassPlan};
 pub(crate) use scoped_class_owner::SourceClassMoves;
 mod field;

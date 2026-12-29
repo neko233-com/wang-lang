@@ -174,6 +174,11 @@ pub enum Op {
         leased:bool,
     },
     ReleaseOwnedObj{owner:Reg,span:Span},
+    NewSharedClass{dst:Reg,key:Box<str>,span:Span},
+    BindSharedClass{dst:Reg,input:Reg,key:Box<str>,span:Span},
+    ReleaseSharedClass{owner:Reg,key:Box<str>,span:Span},
+    GetSharedClassField{dst:Reg,base:Reg,owner:Box<str>,field:Box<str>,span:Span},
+    GetSharedClassRc{dst:Reg,input:Reg,key:Box<str>,span:Span},
     /// 生成模块级函数值（引用类型；WBC 中编码为方法句柄）。
     FnRef {
         dst: Reg,

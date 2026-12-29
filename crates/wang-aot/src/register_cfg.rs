@@ -235,7 +235,7 @@ impl<'a> AotCompiler<'a> {
                 Jump(target) => *leaders.get_mut(*target)? = true,
                 Statement(_) | EndStatement | Const(..) | Copy(..) | CastInteger { .. }
                 | Unary { .. } | Binary { .. } | Return(_) => {}
-                StrConst(..) | BytesConst(..) | Builtin { .. } | NewObj { .. } | ReleaseOwnedObj { .. }
+                StrConst(..) | BytesConst(..) | Builtin { .. } | NewObj { .. } | ReleaseOwnedObj { .. } | NewSharedClass { .. } | BindSharedClass { .. } | ReleaseSharedClass { .. } | GetSharedClassField { .. } | GetSharedClassRc { .. }
                 | FnRef { .. } | DelegateRef { .. } | DelegateCall { .. } | ScopedCallableRef { .. } | ScopedCallableCall { .. } | TaskLaunch { .. } | ReturnVoid
                 | GlobalGet { .. } | GlobalSet { .. }
                 | GetField { .. } | SetField { .. } | CallMethod { .. }
@@ -414,7 +414,7 @@ impl<'a> AotCompiler<'a> {
                 // Ordinary native statements have no per-statement poll.
                 // Only the accepted iteration edge below retains its poll.
                 Statement(_) | EndStatement => {}
-                StrConst(..) | BytesConst(..) | Builtin { .. } | NewObj { .. } | ReleaseOwnedObj { .. }
+                StrConst(..) | BytesConst(..) | Builtin { .. } | NewObj { .. } | ReleaseOwnedObj { .. } | NewSharedClass { .. } | BindSharedClass { .. } | ReleaseSharedClass { .. } | GetSharedClassField { .. } | GetSharedClassRc { .. }
                 | FnRef { .. } | DelegateRef { .. } | DelegateCall { .. } | ScopedCallableRef { .. } | ScopedCallableCall { .. } | TaskLaunch { .. } | ReturnVoid
                 | GlobalGet { .. } | GlobalSet { .. }
                 | GetField { .. } | SetField { .. } | CallMethod { .. }

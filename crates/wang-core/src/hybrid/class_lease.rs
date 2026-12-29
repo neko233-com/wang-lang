@@ -74,15 +74,15 @@ fn is_new(i:Instruction)->bool{i.op==Op::NewOwnedObj}
 fn is_release(i:Instruction)->bool{i.op==Op::ReleaseOwnedObj}
 fn terminal(op:Op)->bool{matches!(op,Op::Ret|Op::Halt|Op::Throw|Op::Rethrow|Op::FinallyEnd)}
 fn window(base:usize,count:usize,regs:usize)->Result<Vec<Reg>>{let end=base.checked_add(count).ok_or("argument window overflow")?;if end>regs||end>256{return Err("argument window range");}(base..end).map(|r|u8::try_from(r).map_err(|_|"compact register range")).collect()}
-fn reads_and_write(i:Instruction,regs:usize,image:&WangImage)->Result<(Vec<Reg>,Option<Reg>,bool)>{
+pub(super) fn reads_and_write(i:Instruction,regs:usize,image:&WangImage)->Result<(Vec<Reg>,Option<Reg>,bool)>{
  use Op::*;
  let (reads,writes,definite)=match i.op{
   Nop|Jmp|Halt|FinallyEnd=>(vec![],None,true),
-  Const32|Const64|NewObj|GetGlobalI32|GetGlobalI64|GetGlobalF64|GetGlobalRef|MakeFn|MakeDelegate=>(vec![],Some(i.a),true),
-  Mov|NegI32|WrapI32|TruncI64ToI32|WidenI32ToI64|NegF64|ConvertI32ToF64|ConvertI64ToF64|ConvertF64ToI32|ConvertF64ToI64|ConvertU32ToF64|ConvertU64ToF64|ConvertF64ToU32|ConvertF64ToU64|NegI64|NotI64|WrapI64|IsNull|SumVariant|SumPayload=>(vec![i.b],Some(i.a),true),
+  Const32|Const64|NewObj|NewSharedClass|GetGlobalI32|GetGlobalI64|GetGlobalF64|GetGlobalRef|MakeFn|MakeDelegate=>(vec![],Some(i.a),true),
+  Mov|BindSharedClass|GetSharedClassRc|NegI32|WrapI32|TruncI64ToI32|WidenI32ToI64|NegF64|ConvertI32ToF64|ConvertI64ToF64|ConvertF64ToI32|ConvertF64ToI64|ConvertU32ToF64|ConvertU64ToF64|ConvertF64ToU32|ConvertF64ToU64|NegI64|NotI64|WrapI64|IsNull|SumVariant|SumPayload=>(vec![i.b],Some(i.a),true),
   IncI32|IncI64=>(vec![i.a],None,true),
   AddI32|SubI32|MulI32|DivI32|ModI32|DivU32|RemU32|AddI64|SubI64|MulI64|DivI64|ModI64|DivU64|RemU64|AndI64|OrI64|AddF64|SubF64|MulF64|DivF64|RemF64|EqF64|NeF64|LtF64|LeF64|GtF64|GeF64|EqI64|NeI64|LtI64|LeI64|GtI64|GeI64|EqI32|NeI32|LtI32|LeI32|GtI32|GeI32|LtU32|LeU32|GtU32|GeU32|LtU64|LeU64|GtU64|GeU64|XorI64|ShlI64|ShrSI64|ShrUI64|XorI32|ShlI32|ShrSI32|ShrUI32|EqRef|NeRef|SumEquals=>(vec![i.b,i.c],Some(i.a),true),
-  Jz|Jnz|SetGlobalI32|SetGlobalI64|SetGlobalF64|SetGlobalRef|Throw|Rethrow=>(vec![i.a],None,true),
+  ReleaseSharedClass|Jz|Jnz|SetGlobalI32|SetGlobalI64|SetGlobalF64|SetGlobalRef|Throw|Rethrow=>(vec![i.a],None,true),
   CallNative|CallVirtual=>{let def=image.method_by_handle(MethodHandle(i.imm)).ok_or("unknown external/virtual signature")?;(window(i.b as usize,i.c as usize,regs)?,(!matches!(def.ret,TypeRef::Void)).then_some(i.a),true)},
   CallBuiltin=>{let sig=builtin_sig(i.imm);(window(i.b as usize,i.c as usize,regs)?,(sig.is_none_or(|s|s.ret!=RegType::Void)).then_some(i.a),sig.is_some())},
   CallIndirect=>{let mut r=vec![i.b];r.extend(window(i.c as usize,i.imm as usize,regs)?);(r,Some(i.a),false)},
@@ -135,8 +135,8 @@ impl Check<'_>{
     match i.op{
      Op::Mov if i.a as usize>=regs||i.b as usize>=regs=>return Err("class move register bounds"),
      Op::Mov=>state.step(&Ins::Copy{dst:i.a,src:i.b},&self.auth)?,
-     Op::GetField|Op::SetField if i.a as usize>=regs||i.b as usize>=regs=>return Err("class field register bounds"),
-     Op::GetField=>state.step(&Ins::Get{dst:i.a,base:i.b,field:i.imm},&self.auth)?,
+     Op::GetField|Op::GetSharedClassField|Op::SetField if i.a as usize>=regs||i.b as usize>=regs=>return Err("class field register bounds"),
+     Op::GetField|Op::GetSharedClassField=>state.step(&Ins::Get{dst:i.a,base:i.b,field:i.imm},&self.auth)?,
      Op::SetField=>state.step(&Ins::Set{base:i.a,field:i.imm,input:i.b},&self.auth)?,
      Op::CallLocal=>{let args=window(i.b as usize,i.c as usize,regs)?;let target=i.imm as usize;let callee=unit.methods.get(target).ok_or("unknown local callee")?;if i.a as usize>=regs||args.len()!=callee.sig.params.len(){return Err("class call operands");}
       for(index,&r)in args.iter().enumerate(){if let Some(place)=state.read(r)?{let slot=u8::try_from(index).map_err(|_|"borrow param overflow")?;self.prove(target,Some((slot,place.nominal)))?;if self.auth.borrows.insert((i.imm,index),place.nominal).is_some_and(|old|old!=place.nominal){return Err("conflicting class borrow nominal");}}}

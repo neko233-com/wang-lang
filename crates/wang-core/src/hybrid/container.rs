@@ -98,6 +98,7 @@ const SECTION_TASK_LIST:u8=34;
 const SECTION_TASK_COMPLETIONS:u8=35;
 const SECTION_SCALAR_SUM_OWNERS:u8=36;
 const SECTION_CLASS_LEASE:u8=37;
+const SECTION_SHARED_CLASS:u8=38;
 const PACKED_WBC_MARKER:&[u8]=b"wang.lexical-packed/1";
 fn packed_wbc_section(image:&WangImage,program:Option<&WbcProgram>,code:&CodeUnit)->Result<Option<Vec<u8>>,Lib2Error>{
     use crate::hybrid::bytecode::*;
@@ -882,6 +883,9 @@ impl Lib2Image {
         }
         Ok(enabled)
     }
+    pub(crate) fn validate_shared_class_owners(&self)->Result<Option<super::shared_class::Authority>,Lib2Error>{
+        super::shared_class::inspect(&self.image,self.program.as_ref(),&self.code).map_err(|e|Lib2Error::InvalidSchemaIdentities(format!("E_WBC_SHARED_CLASS: {e}")))
+    }
     pub(crate) fn validate_class_owners(&self)->Result<Option<super::class_lease::Authority>,Lib2Error>{
         let proof=super::class_lease::inspect(&self.image,self.program.as_ref(),&self.code).map_err(|e|Lib2Error::InvalidSchemaIdentities(format!("E_WBC_CLASS_OWNER: {e}")))?;
         if proof.is_some()&&self.native_slab.is_some(){return Err(Lib2Error::InvalidSchemaIdentities("E_WBC_CLASS_OWNER: lexical classes have no native slab ABI".into()));}
@@ -1142,6 +1146,7 @@ impl Lib2Image {
             sections.push((SECTION_SCALAR_SUM_OWNERS,scalar_sum_owner_section(&self.image,&self.code)?.expect("verified scalar owner section")));
         }
         if let Some(proof)=self.validate_class_owners()?{sections.push((SECTION_CLASS_LEASE,super::class_lease::section(&proof).map_err(|e|Lib2Error::InvalidSchemaIdentities(e.into()))?));}
+        if let Some(proof)=self.validate_shared_class_owners()?{sections.push((SECTION_SHARED_CLASS,super::shared_class::section(&proof).map_err(|e|Lib2Error::InvalidSchemaIdentities(e.into()))?));}
         let mut out=Vec::new();
         out.extend_from_slice(WBC_MAGIC);
         out.extend_from_slice(&self.image.abi_version.to_le_bytes());
@@ -1225,10 +1230,10 @@ impl Lib2Image {
         let mut task_list_marker=None;
         let mut task_completion_marker=None;
         let mut scalar_sum_owner_marker=None;
-        let mut class_owner_marker=None;
+        let mut class_owner_marker=None;let mut shared_class_marker=None;
         let mut private_nominal_marker=None;
         let mut verified_virtual_marker=None;
-        let mut seen = [false; SECTION_CLASS_LEASE as usize + 1];
+        let mut seen = [false; SECTION_SHARED_CLASS as usize + 1];
         while r.remaining() > 0 {
             let id = r.u8()?;
             if id == 0 || id as usize >= seen.len() {
@@ -1280,6 +1285,7 @@ impl Lib2Image {
                 SECTION_TASK_COMPLETIONS=>task_completion_marker=Some(payload.to_vec()),
                 SECTION_SCALAR_SUM_OWNERS=>scalar_sum_owner_marker=Some(payload.to_vec()),
                 SECTION_CLASS_LEASE=>class_owner_marker=Some(payload.to_vec()),
+                SECTION_SHARED_CLASS=>shared_class_marker=Some(payload.to_vec()),
                 SECTION_PRIVATE_NOMINAL_BOUND=>private_nominal_marker=Some(payload.to_vec()),
                 SECTION_VERIFIED_VIRTUAL=>verified_virtual_marker=Some(payload.to_vec()),
                 // 可选段：assets 未识别时跳过，不参与校验。
@@ -1467,6 +1473,8 @@ impl Lib2Image {
         lib.validate_scalar_sum_owners()?;
         let expected_class=lib.validate_class_owners()?.as_ref().map(super::class_lease::section).transpose().map_err(|e|Lib2Error::InvalidSchemaIdentities(e.into()))?;
         if class_owner_marker.as_deref()!=expected_class.as_deref(){return Err(Lib2Error::InvalidSchemaIdentities("E_WBC_CLASS_OWNER: missing or mismatched exact lexical class marker".into()));}
+        let expected_shared=lib.validate_shared_class_owners()?.as_ref().map(super::shared_class::section).transpose().map_err(|e|Lib2Error::InvalidSchemaIdentities(e.into()))?;
+        if shared_class_marker.as_deref()!=expected_shared.as_deref(){return Err(Lib2Error::InvalidSchemaIdentities("E_WBC_SHARED_CLASS: missing or mismatched exact shared class marker".into()));}
 
 
         let expected_tree=private_pod_tree_section(&lib.image)?;

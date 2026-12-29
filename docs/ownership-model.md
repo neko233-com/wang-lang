@@ -425,8 +425,9 @@ return and skipped initializer before a borrow are refused. The preceding
 same-wave build also passed the checked class and adjacent scalar-sum
 integration tests 2/2 each and retained old scalar archive compatibility
 1/1. This is not general escaping class ownership, arbitrary class fields,
-or a platform-wide release sign-off. The separate Rc.New class payload and
-Rc.Get escaping alias lifetime accounting remains open as described above.
+or a platform-wide release sign-off. At that earlier phase, Rc.New class
+payload and Rc.Get escaping alias lifetime accounting were still open; the
+subsequent scoped WBC phase below addresses part of that work.
 
 中文：WBC 已补齐该已证明局部类树的所有权与直接同步借用；局部初始化不完整、
 伪造归属、逃逸、跨挂起及越权释放不能获得该能力。此结果不代表普通逃逸类、
@@ -466,3 +467,87 @@ payload destruction issue.
 中文：只对已证明的单次局部类 move 精确转移旧槽，不对普通标识符全局 take；
 借用参数及合法 Rc.Get 别名不受影响。源码 VM 已实测，native/WBC 移动、
 赋值/返回所有权及独立 Rc 析构问题尚未解决。
+
+
+### Scoped WBC shared Rc class payload and independent alias owners
+
+This is a distinct checked WBC ownership cohort, not the confined-class
+marker or a blanket destructor for ordinary classes. A bounded checked
+project pass identifies concrete Rc-payload class nominal shapes and their
+closed direct synchronous uses. It is cached once per checked snapshot;
+class-containing collection and global roots, ordinary identifier moves,
+Arc/task/opaque class paths and unproved shapes do not acquire this new
+authority. Their lifetime coverage remains separate. No arbitrary native
+pointer, raw object free, tracing collector or global heap scan is used.
+
+The private WBC instructions 118–122 (NewSharedClass, BindSharedClass,
+ReleaseSharedClass, GetSharedClassField and GetSharedClassRc) require
+section 38. The archive verifier recomputes exact sites, nominal shapes,
+typed argument/return boundaries and bounded sparse owner-role flow from
+the actual bytecode; stale/ambiguous registers and borrower release are
+not class ownership authority. The host independently verifies the exact
+generational slot, current owner frame, pinned nominal namespace and
+actual ordinary ObjectCell identity. An explicit initialized-field stamp
+belongs to the shared cell, not an individual alias; class publication,
+borrow, projection and Rc.New/Get require the complete admitted class
+tree. A partial constructor can retire its already acquired slot without
+publishing a partially initialized class.
+
+Rc.New retains the actual class value; the constructor's extra host slot
+retires at the checked statement/frame boundary. Rc.Get produces an
+independently retained class slot rather than borrowing the wrapper's
+lifetime. Binding adopts a current temporary or retains a distinct alias,
+and replacement acquires before release, including self-replacement.
+Returning the class transfers its exact slot to caller (or host root),
+and validated lexical and host release drop only their own actual Rc
+reference. This preserves legal aliases outliving their Rc wrapper.
+A nested field holds its own actual value; slot retirement does not free
+objects independently held by fields or another alias.
+
+The certified WBC cohort checks strong class edges before mutation with
+a bounded identity traversal (no tracing/collection): a strong cycle
+is refused and weak backedges are the intended cycle-breaking relation.
+This is stricter than the documented ordinary RC semantics, under which
+strong cycles are programmer-responsibility leaks. The cohort is
+compiler-selected, not a new source annotation. Exact source VM probe
+of the same self-backedge accepted the store and observed strong count
+2 instead of 1; the WBC certified cohort rejects it before mutation.
+That source/WBC/native certified-scope policy parity remains an explicit
+release issue, not a claim that ordinary source RC cycles are newly
+forbidden everywhere. The broader shared checker/admission and native
+typed class ownership ABI are still separate. No general cycle collector
+or automatic cycle breaking is introduced.
+
+Actual Mac arm64 stock0 evidence: grouped compiler SHA-256
+`5326b62cc4b9ec1f7bc0735716e49737d5d4143b72f8671e78de4397e0a1fae1`.
+The targeted WBC shared-class integration 3/3 includes last-wrapper
+child retirement, returned independent alias and self-replacement,
+nested field retention, partial constructor trap with stable warmed
+handle count, host-returned class slot release, stale/reused generation,
+wrong nominal, strong-cycle refusal, required marker and forged
+borrower release. Its separate legal ordinary class-containing List
+fixture keeps its existing result, without asserting complete collection
+root retirement. Adjacent confined class and scoped CLI checks passed.
+The same grouped compiler actually ran the new source VM positive
+last-wrapper/independent alias/nested field cohort 3/3. The separate
+source cycle probe failed the negative no-cycle assertion (2 vs 1), as
+described above. No new native general-owner execution is claimed.
+
+Final direct-host guard hardening is independently tested on exact core
+unit executable SHA-256
+`f29284de4dd2d08a765012691faa7491d0c673befe024707311ba4f20ac85031`
+(1/1). Direct Rust VmHost.call_builtin cannot bypass actual shared-class
+preflight: uninitialized Rc.New refuses before allocating a wrapper,
+checked initialization then permits it, opaque collection builtin
+refuses, and exact frame cleanup leaves only the interned operation name.
+Task and LINQ special dispatch reject this carrier before their
+separate paths. This last guard was exercised in the final core-only
+build; no disk-expensive final CLI rebuild/whole platform rerun is
+claimed here. Ordinary class moves in WBC/native, general escaping
+class ownership in native, typed class collection/global root lifecycle,
+and certified cycle policy parity remain release work.
+
+中文：该阶段只闭合了受检 WBC Rc 类载荷与独立别名的句柄生命周期，不是通用
+类析构或三后端全量验收。已认证 WBC 强环写入拒绝，而普通源码 VM 的 Rc 强环
+仍按原契约由程序员负责；该认证范围的三后端一致性、普通 move、类容器/全局根、
+native 真实类引用计数仍待完成。

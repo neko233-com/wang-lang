@@ -45,7 +45,11 @@ pub struct ObjectCell {
     // Private runtime-only identity; not part of Obj fields or serialized data.
     pub(crate) wbc_nominal: Option<(Arc<()>, u32)>,
     pub(crate) class_lease:RefCell<Option<ClassLeaseStamp>>,
+    pub(crate) shared_class_init:RefCell<Option<SharedClassInit>>,
 }
+
+#[derive(Debug)]
+pub(crate) struct SharedClassInit{pub namespace:Arc<()>,pub nominal:u32,pub initialized:std::collections::BTreeSet<u32>}
 
 #[derive(Debug)]
 pub(crate) struct ClassLeaseStamp{pub handle:u64,pub depth:usize,pub table:Arc<()>,pub namespace:Arc<()>}
@@ -753,7 +757,7 @@ impl Value {
     }
 
     pub(crate) fn leased_obj(object: Obj, lease: Option<Arc<crate::builtins::HandleLease>>) -> Value {
-        let handle = Rc::new(ObjectCell { inner: RefCell::new(object), lease, wbc_nominal: None, class_lease:RefCell::new(None) });
+        let handle = Rc::new(ObjectCell { inner: RefCell::new(object), lease, wbc_nominal: None, class_lease:RefCell::new(None),shared_class_init:RefCell::new(None) });
         track(HeapSlot::Obj(Rc::downgrade(&handle)));
         Value::Obj(handle)
     }
@@ -766,6 +770,7 @@ impl Value {
             lease: None,
             wbc_nominal: Some((image, type_id)),
             class_lease:RefCell::new(None),
+            shared_class_init:RefCell::new(None),
         });
         track(HeapSlot::Obj(Rc::downgrade(&handle)));
         Value::Obj(handle)

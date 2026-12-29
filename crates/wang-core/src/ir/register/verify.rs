@@ -1525,6 +1525,10 @@ impl Program {
                 Some(dst)
             }
             Op::ReleaseOwnedObj{owner,..}=>{if !self.wbc_annotations||read(owner)?!=Kind::Ref{return None;}None}
+            Op::NewSharedClass{dst,ref key,..}=>{if !self.wbc_annotations||kind(dst)?!=Kind::Ref||project.structs.get(key.as_ref())?.is_value{return None;}Some(dst)}
+            Op::BindSharedClass{dst,input,ref key,..}|Op::GetSharedClassRc{dst,input,ref key,..}=>{if !self.wbc_annotations||kind(dst)?!=Kind::Ref||read(input)?!=Kind::Ref||project.structs.get(key.as_ref())?.is_value{return None;}Some(dst)}
+            Op::ReleaseSharedClass{owner,ref key,..}=>{if !self.wbc_annotations||read(owner)?!=Kind::Ref||project.structs.get(key.as_ref())?.is_value{return None;}None}
+            Op::GetSharedClassField{dst,base,ref owner,ref field,..}=>{if !self.wbc_annotations||kind(dst)?!=Kind::Ref||read(base)?!=Kind::Ref{return None;}let def=project.structs.get(owner.as_ref())?;let Type::Struct(child)=def.field_type(field)? else{return None;};if project.structs.get(child)?.is_value{return None;}Some(dst)}
             Op::TaskLaunch {
                 dst,
                 func,

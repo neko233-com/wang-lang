@@ -574,6 +574,7 @@ pub struct CheckedProject {
     /// Exact immutable local read ID to its checked constructor ID.
     pub(crate) class_equality_origins: HashMap<ExprId, ExprId>,
     pub(crate) source_class_moves: crate::ir::SourceClassMoves,
+    pub(crate) wbc_shared_class_candidates:std::sync::OnceLock<HashSet<String>>,
     // Sparse exact pre-coercion collection origins at actual Any boundaries.
     pub(crate) collection_erasure_sites: HashMap<ExprId,Type>,
     pub(crate) wbc_collection_erasure_sites: HashMap<ExprId,Type>,
@@ -2830,6 +2831,7 @@ impl Checker {
             direct_tcp_receives: self.direct_tcp_receives.clone(),
             class_equality_origins: std::mem::take(&mut self.class_equality_origins),
             source_class_moves: Default::default(),
+            wbc_shared_class_candidates:std::sync::OnceLock::new(),
             collection_erasure_sites: std::mem::take(&mut self.collection_erasure_sites),
             wbc_collection_erasure_sites: std::mem::take(&mut self.wbc_collection_erasure_sites),
             collection_restore_sites: std::mem::take(&mut self.collection_restore_sites),

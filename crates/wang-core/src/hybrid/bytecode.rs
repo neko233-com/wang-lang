@@ -288,6 +288,7 @@ pub enum Op {
     CallScopedCallable=115,
     NewOwnedObj=116,
     ReleaseOwnedObj=117,
+    NewSharedClass=118, BindSharedClass=119, ReleaseSharedClass=120, GetSharedClassField=121, GetSharedClassRc=122,
 }
 
 /// 宿主内置（字符串/集合等）静态签名，供验证器检查调用点。
@@ -1736,6 +1737,7 @@ impl Op {
             115=>Op::CallScopedCallable,
             116=>Op::NewOwnedObj,
             117=>Op::ReleaseOwnedObj,
+            118=>Op::NewSharedClass,119=>Op::BindSharedClass,120=>Op::ReleaseSharedClass,121=>Op::GetSharedClassField,122=>Op::GetSharedClassRc,
             _ => return None,
         })
     }
@@ -1756,7 +1758,7 @@ impl Op {
                 | Op::CallIndirect
                 | Op::MakeDelegate | Op::CallDelegate | Op::MakeScopedCallable | Op::CallScopedCallable
                 | Op::CallBuiltin
-                | Op::NewOwnedObj | Op::ReleaseOwnedObj
+                | Op::NewOwnedObj | Op::ReleaseOwnedObj | Op::NewSharedClass | Op::BindSharedClass | Op::ReleaseSharedClass | Op::GetSharedClassField | Op::GetSharedClassRc
                 | Op::Throw
                 | Op::Rethrow
                 | Op::TaskLaunch
@@ -1959,6 +1961,7 @@ pub trait VmHost {
     fn make_scoped_callable(&mut self,_method:MethodHandle,_captures:&[Value])->Result<u64,VmError>{Err(VmError::Native("scoped callable host unsupported".into()))}
     fn resolve_scoped_callable(&mut self,_handle:u64,_signature:crate::ir::scoped_callable::ScopedCallableSig)->Result<(usize,crate::ir::delegate::DelegateSig,Vec<Value>),VmError>{Err(VmError::Native("scoped callable host unsupported".into()))}
     fn reject_scoped_callable_escape(&mut self,_value:Value)->Result<(),VmError>{Ok(())}
+    fn reject_shared_class_boundary(&self,_args:&[Value])->Result<(),VmError>{Ok(())}
     fn reject_callable_escape_args(&mut self,args:&[Value])->Result<(),VmError>{for v in args{self.reject_scoped_callable_escape(*v)?;}Ok(())}
     fn validate_builtin_resource_args(&mut self,_builtin:u32,args:&[Value])->Result<(),VmError>{self.reject_callable_escape_args(args)}
     fn reject_using_value(&self,_value:Value)->Result<(),VmError>{Ok(())}
@@ -1969,6 +1972,11 @@ pub trait VmHost {
     fn prepare_lexical_class_args(&mut self,_method:usize,_args:&[Value])->Result<(),VmError>{Ok(())}
     fn validate_delegate_return(&mut self,_method:usize,_value:Value)->Result<(),VmError>{Ok(())}
     fn resolve_delegate(&mut self,_handle:u64,_signature:crate::ir::delegate::DelegateSig)->Result<usize,VmError>{Err(VmError::Native("E_DELEGATE_TARGET: host does not support typed delegates".into()))}
+    fn new_shared_class(&mut self,_method:usize,_pc:usize,_ty:TypeHandle)->Result<u64,VmError>{Err(VmError::Native("shared class host unsupported".into()))}
+    fn bind_shared_class(&mut self,_method:usize,_pc:usize,_source:u64,_ty:TypeHandle)->Result<u64,VmError>{Err(VmError::Native("shared class host unsupported".into()))}
+    fn release_shared_class(&mut self,_method:usize,_pc:usize,_source:u64,_ty:TypeHandle)->Result<(),VmError>{Err(VmError::Native("shared class host unsupported".into()))}
+    fn get_shared_class_field(&mut self,_method:usize,_pc:usize,_source:u64,_field:FieldHandle)->Result<u64,VmError>{Err(VmError::Native("shared class host unsupported".into()))}
+    fn get_shared_class_rc(&mut self,_method:usize,_pc:usize,_source:u64,_ty:TypeHandle)->Result<u64,VmError>{Err(VmError::Native("shared class host unsupported".into()))}
     fn new_object(&mut self, ty: TypeHandle) -> Result<u64, VmError>;
     fn new_class_owner(&mut self,_method:usize,_pc:usize,_ty:TypeHandle)->Result<u64,VmError>{Err(VmError::Native("E_WBC_CLASS_OWNER: missing pinned class authority".into()))}
     fn release_lexical_class(&mut self,_handle:u64)->Result<(),VmError>{Err(VmError::Native("E_WBC_CLASS_OWNER: missing pinned class authority".into()))}
@@ -2248,6 +2256,8 @@ pub fn verify_method_types(
                 reg(ins.a, pc)?;
                 reg(ins.b, pc)?;
             }
+            Op::NewSharedClass|Op::ReleaseSharedClass=>{reg(ins.a,pc)?;if ins.b!=0||ins.c!=0||ins.imm==0{return Err(BytecodeError::BadTag(ins.op as u8));}}
+            Op::BindSharedClass|Op::GetSharedClassField|Op::GetSharedClassRc=>{reg(ins.a,pc)?;reg(ins.b,pc)?;if ins.c!=0||(ins.op!=Op::GetSharedClassField&&ins.imm==0){return Err(BytecodeError::BadTag(ins.op as u8));}}
             Op::NewOwnedObj|Op::ReleaseOwnedObj=>{reg(ins.a,pc)?;if ins.b!=0||ins.c!=0||(ins.op==Op::ReleaseOwnedObj&&ins.imm!=0){return Err(BytecodeError::BadTag(ins.op as u8));}}
             Op::Const32 | Op::NewObj | Op::GetGlobalI32 | Op::GetGlobalI64
             | Op::GetGlobalF64 | Op::GetGlobalRef => reg(ins.a, pc)?,
@@ -2696,8 +2706,9 @@ pub fn verify_method_types(
                     }
                 }
             }
-            Op::NewObj|Op::NewOwnedObj => write(&mut out, ins.a, RegType::Ref),
-            Op::ReleaseOwnedObj=>read(&state,ins.a,RegType::Ref,pc)?,
+            Op::NewObj|Op::NewOwnedObj|Op::NewSharedClass => write(&mut out, ins.a, RegType::Ref),
+            Op::BindSharedClass|Op::GetSharedClassField|Op::GetSharedClassRc=>{read(&state,ins.b,RegType::Ref,pc)?;write(&mut out,ins.a,RegType::Ref);}
+            Op::ReleaseOwnedObj|Op::ReleaseSharedClass=>read(&state,ins.a,RegType::Ref,pc)?,
             Op::MakeFn | Op::MakeDelegate => write(&mut out, ins.a, RegType::Ref),
             Op::MakeScopedCallable=>{
                 let sig=&ctx.natives[&MethodHandle(ins.imm)];
@@ -2922,7 +2933,8 @@ pub fn verify_method_types(
                     check(ins.a)?;
                 }
             }
-            Op::ReleaseOwnedObj=>check(ins.a)?,
+            Op::ReleaseOwnedObj|Op::ReleaseSharedClass=>check(ins.a)?,
+            Op::BindSharedClass|Op::GetSharedClassField|Op::GetSharedClassRc=>check(ins.b)?,
             Op::GetField | Op::IsNull => check(ins.b)?,
             Op::SetGlobalI32 | Op::SetGlobalI64 | Op::SetGlobalF64 | Op::SetGlobalRef => {
                 check(ins.a)?
@@ -3033,7 +3045,7 @@ fn writes_reg(ins: Instruction) -> Option<u8> {
         | Op::EqI32 | Op::NeI32 | Op::LtI32 | Op::LeI32 | Op::GtI32 | Op::GeI32
         | Op::LtU32 | Op::LeU32 | Op::GtU32 | Op::GeU32
         | Op::LtU64 | Op::LeU64 | Op::GtU64 | Op::GeU64
-        | Op::NewObj | Op::NewOwnedObj | Op::MakeFn | Op::MakeDelegate | Op::MakeScopedCallable | Op::TaskLaunch | Op::TaskLaunchWith | Op::TaskLaunchAsync
+        | Op::NewObj | Op::NewOwnedObj | Op::NewSharedClass | Op::BindSharedClass | Op::GetSharedClassField | Op::GetSharedClassRc | Op::MakeFn | Op::MakeDelegate | Op::MakeScopedCallable | Op::TaskLaunch | Op::TaskLaunchWith | Op::TaskLaunchAsync
         | Op::GetGlobalI32 | Op::GetGlobalI64 | Op::GetGlobalF64
         | Op::GetGlobalRef | Op::GetField | Op::IsNull
         | Op::CallLocal | Op::CallNative | Op::CallIndirect | Op::CallDelegate | Op::CallScopedCallable | Op::CallBuiltin | Op::CallVirtual
@@ -5016,6 +5028,7 @@ fn run_builtin_with_callbacks(
             | BUILTIN_TASK_AWAIT_OUTCOME_UINT32
             | BUILTIN_TASK_AWAIT_OUTCOME_FLOAT32 | BUILTIN_TASK_WIDE_AWAIT_I64 | BUILTIN_TASK_WIDE_AWAIT_U64 | BUILTIN_TASK_WIDE_AWAIT_F64)
     {
+        host.reject_shared_class_boundary(args)?;
         let value=run_wbc_task_builtin(unit, builtin, args, host, ctx, method_codes, depth)?;
         if matches!(builtin,BUILTIN_TASK_AFTER_MS|BUILTIN_TASK_COOPERATIVE_AFTER_MS){host.stamp_task_list_provenance(value)?;}
         return Ok(value);
@@ -5023,6 +5036,7 @@ fn run_builtin_with_callbacks(
     let Some((shape, input_tag, output_tag)) = linq_builtin_shape(builtin) else {
         return host.call_builtin(builtin, args);
     };
+    host.reject_shared_class_boundary(args)?;
     let receiver = *args.first().ok_or_else(|| {
         VmError::Native(format!("WBC builtin {builtin}: missing receiver"))
     })?;
@@ -5512,10 +5526,10 @@ fn run_body(
                 regs[a] = Value::I64(i64::from(held));
             }
             Op::CallIndirect => {
-                host.reject_callable_escape_args(&[regs[b]])?;
+                host.reject_shared_class_boundary(&[regs[b]])?;host.reject_callable_escape_args(&[regs[b]])?;
                 let target = expect_ref_opt(regs[b])?;
                 let call_args = regs[c..c + ins.imm as usize].to_vec();
-                host.reject_callable_escape_args(&call_args)?;
+                host.reject_shared_class_boundary(&call_args)?;host.reject_callable_escape_args(&call_args)?;
                 let value = host.call_native(MethodHandle(target as u32), &call_args)?;
                 regs[a] = value;
             }
@@ -5565,14 +5579,14 @@ fn run_body(
             }
             Op::CallNative => {
                 let call_args = regs[b..b + c].to_vec();
-                host.reject_callable_escape_args(&call_args)?;
+                host.reject_shared_class_boundary(&call_args)?;host.reject_callable_escape_args(&call_args)?;
                 let value = host.call_native(MethodHandle(ins.imm), &call_args)?;
                 // 签名已在验证期检查；Void 返回时结果寄存器不会被读取。
                 regs[a] = value;
             }
             Op::CallVirtual => {
                 let call_args = regs[b..b + c].to_vec();
-                host.reject_callable_escape_args(&call_args)?;
+                host.reject_shared_class_boundary(&call_args)?;host.reject_callable_escape_args(&call_args)?;
                 let receiver = call_args.first().copied().ok_or(VmError::TypeFault {
                     expected: RegType::Ref,
                     found: RegType::Void,
@@ -5735,12 +5749,12 @@ fn run_body(
             Op::TaskLaunch | Op::TaskLaunchAsync | Op::TaskLaunchWith => {
                 let resumable = ins.op == Op::TaskLaunchAsync;
                 let detached = ins.detached_task();
-                host.reject_callable_escape_args(&[regs[b]])?;
+                host.reject_shared_class_boundary(&[regs[b]])?;host.reject_callable_escape_args(&[regs[b]])?;
                 let function = expect_ref_opt(regs[b])?;
                 let start = ins.task_base();
                 let with_token = ins.op == Op::TaskLaunchWith;
                 let token = if with_token { Some(expect_ref_opt(regs[start])?) } else { None };
-                host.reject_callable_escape_args(&regs[start..start+c])?;
+                host.reject_shared_class_boundary(&regs[start..start+c])?;host.reject_callable_escape_args(&regs[start..start+c])?;
                 let worker_args = regs[start + usize::from(with_token)..start + c].to_vec();
                 let handle = if detached {
                     host.spawn_detached_task(function, worker_args.clone(), token, unit, method_codes)
@@ -5769,13 +5783,18 @@ fn run_body(
             Op::SetGlobalI32 => host.set_global(ins.imm, regs[a])?,
             Op::SetGlobalI64 => host.set_global(ins.imm, regs[a])?,
             Op::SetGlobalF64 => host.set_global(ins.imm, regs[a])?,
-            Op::SetGlobalRef => {host.reject_callable_escape_args(&[regs[a]])?;host.set_global(ins.imm, regs[a])?;},
+            Op::SetGlobalRef => {host.reject_shared_class_boundary(&[regs[a]])?;host.reject_callable_escape_args(&[regs[a]])?;host.set_global(ins.imm, regs[a])?;},
             Op::Ret => {
                 if ins.b == 0 {
                     return Ok(Value::I64(0));
                 }
                 return Ok(regs[a]);
             }
+            Op::NewSharedClass=>{let ty=TypeHandle(ins.imm);host.authorize_new_object(method_index,ty)?;regs[a]=Value::Ref(host.new_shared_class(method_index,pc,ty)?);}
+            Op::BindSharedClass=>{let h=expect_ref(regs[b])?;regs[a]=Value::Ref(host.bind_shared_class(method_index,pc,h,TypeHandle(ins.imm))?);}
+            Op::ReleaseSharedClass=>{let h=expect_ref(regs[a])?;host.release_shared_class(method_index,pc,h,TypeHandle(ins.imm))?;}
+            Op::GetSharedClassField=>{let h=expect_ref(regs[b])?;let field=FieldHandle(ins.imm);host.authorize_field(method_index,h,field)?;regs[a]=Value::Ref(host.get_shared_class_field(method_index,pc,h,field)?);}
+            Op::GetSharedClassRc=>{let h=expect_ref(regs[b])?;regs[a]=Value::Ref(host.get_shared_class_rc(method_index,pc,h,TypeHandle(ins.imm))?);}
             Op::NewOwnedObj=>{let ty=TypeHandle(ins.imm);host.authorize_new_object(method_index,ty)?;regs[a]=Value::Ref(host.new_class_owner(method_index,pc,ty)?);}
             Op::ReleaseOwnedObj=>{let handle=expect_ref(regs[a])?;host.release_lexical_class(handle)?;}
             Op::NewObj => {
@@ -5808,7 +5827,7 @@ fn run_body(
                 let variant = sum_variant(layout, ins.c)
                     .ok_or(BytecodeError::BadTag(ins.c))?;
                 let payload = sum_payload_reg(layout, variant).map(|_| regs[b]);
-                if let Some(v)=payload{host.reject_callable_escape_args(&[v])?;}
+                if let Some(v)=payload{host.reject_shared_class_boundary(&[v])?;host.reject_callable_escape_args(&[v])?;}
                 regs[a] = host.inline_sum_make(layout.code(), u32::from(ins.c), payload)?;
             }
             Op::SumVariant => {

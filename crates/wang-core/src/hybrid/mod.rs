@@ -26,6 +26,7 @@ pub mod embed_fields;
 pub mod embed_call;
 mod nominal_bound_abi;
 mod class_lease;
+mod shared_class;
 mod pod_tree;
 mod virtual_abi;
 pub mod lower;

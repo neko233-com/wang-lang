@@ -1,0 +1,112 @@
+//! Required slot-level shared-class owner wire authority. Actual cell identity
+//! and frame ownership are independently verified by the host at every op.
+use std::collections::{BTreeMap,BTreeSet,VecDeque};
+use super::{bytecode::{CodeUnit,Op},image::{WangImage,TypeDef,TypeKind,TypeRef,MethodFlags},abi::TypeHandle,program::WbcProgram};
+type Result<T>=std::result::Result<T,&'static str>;
+const MAX_SITES:usize=1<<20; const MAX_NODES:usize=64;const MAX_FIELDS:usize=256;const MAX_DEPTH:usize=8;
+#[derive(Clone,Copy,Debug)]struct Site{op:Op,imm:u32,nominal:u32,a:u8,b:u8}
+#[derive(Clone,Debug,Default)]pub(crate) struct Authority{sites:BTreeMap<(usize,usize),Site>,pub(crate) nominals:BTreeSet<u32>,pub(crate) parameters:BTreeMap<(usize,usize),u32>,pub(crate) results:BTreeMap<usize,u32>,pub(crate) fields:BTreeMap<(u32,u32),super::class_lease::FieldKind>}
+impl Authority{pub(crate) fn site(&self,method:usize,pc:usize,op:Op,imm:u32)->Option<u32>{let site=self.sites.get(&(method,pc))?;(site.op==op&&site.imm==imm).then_some(site.nominal)}}
+fn shared(op:Op)->bool{matches!(op,Op::NewSharedClass|Op::BindSharedClass|Op::ReleaseSharedClass|Op::GetSharedClassField|Op::GetSharedClassRc)}
+fn shape(ty:u32,types:&BTreeMap<u32,&TypeDef>,depth:usize,path:&mut BTreeSet<u32>,nodes:&mut usize,fields:&mut usize,out:&mut BTreeSet<u32>)->Result<()>{
+ if ty==0||depth>MAX_DEPTH||!path.insert(ty){return Err("recursive/oversized shared class shape");}
+ let def=types.get(&ty).ok_or("unknown shared class nominal")?;
+ if def.kind!=TypeKind::Class||def.generic_params!=0||def.fields.is_empty()||def.fields.len()>16{return Err("ineligible shared class shape");}
+ *nodes=nodes.checked_add(1).ok_or("shape nodes overflow")?;*fields=fields.checked_add(def.fields.len()).ok_or("shape fields overflow")?;
+ if *nodes>MAX_NODES||*fields>MAX_FIELDS{return Err("bounded shared class shape exceeded");}
+ out.insert(ty);
+ for field in &def.fields{match field.ty{
+  TypeRef::Bool|TypeRef::I8|TypeRef::I16|TypeRef::I32|TypeRef::I64|TypeRef::U8|TypeRef::U16|TypeRef::U32|TypeRef::U64|TypeRef::F32|TypeRef::F64|TypeRef::Ref(TypeHandle(0))=>{},
+  TypeRef::Ref(TypeHandle(child))=>shape(child,types,depth+1,path,nodes,fields,out)?,
+  _=>return Err("unsupported shared class field carrier"),
+ }}
+ path.remove(&ty);Ok(())
+}
+pub(crate) fn inspect(image:&WangImage,program:Option<&WbcProgram>,code:&CodeUnit)->Result<Option<Authority>>{
+ if !code.methods.iter().flat_map(|m|&m.code).any(|i|shared(i.op)){return Ok(None);}
+ let program=program.ok_or("missing checked shared class program")?;
+ let mut types=BTreeMap::new();let mut fields=BTreeMap::new();let mut fid=0u32;
+ for def in &image.types{if types.insert(def.id.0,def).is_some(){return Err("duplicate nominal type");}for field in &def.fields{fields.insert(fid,(def.id.0,field));fid=fid.checked_add(1).ok_or("field index overflow")?;}}
+ let mut defs=BTreeMap::new();for def in &image.methods{if let Some(c)=def.code.filter(|c|c.unit==0){defs.entry(c.method as usize).and_modify(|v|*v=None).or_insert(Some(def));}}
+ let mut authority=Authority::default();let mut shapes=BTreeSet::new();
+ for (method,body) in code.methods.iter().enumerate(){if !body.code.iter().any(|i|shared(i.op)){continue;}
+  let def=defs.get(&method).copied().flatten().ok_or("missing exact shared method")?;
+  if !def.flags.contains(MethodFlags::STATIC)||def.flags.contains(MethodFlags::NATIVE)||def.flags.contains(MethodFlags::VIRTUAL)||def.flags.contains(MethodFlags::SOURCE_ONLY){return Err("unsupported shared class method");}
+  let f=program.functions.get(def.handle.0 as usize).ok_or("missing checked shared function")?;if f.id!=def.handle.0||f.module!=def.owner.0||f.code_index as usize!=method||f.num_regs!=body.num_regs||program.resumes.iter().any(|r|r.function==f.id){return Err("unproved shared class method frame");}
+  for(pc,i)in body.code.iter().enumerate(){if !shared(i.op){continue;}
+   if authority.sites.len()>=MAX_SITES||i.c!=0||i.a as usize>=body.num_regs as usize{return Err("shared class site bounds");}
+   if matches!(i.op,Op::NewSharedClass|Op::ReleaseSharedClass){if i.b!=0{return Err("shared class extra operand");}}else if i.b as usize>=body.num_regs as usize{return Err("shared class input bounds");}
+   let nominal=if i.op==Op::GetSharedClassField{let(owner,field)=fields.get(&i.imm).ok_or("unknown shared class field")?;shapes.insert(*owner);match field.ty{TypeRef::Ref(TypeHandle(ty)) if ty!=0=>ty,_=>return Err("shared projection requires exact class field")}}else{i.imm};
+   shapes.insert(nominal);authority.sites.insert((method,pc),Site{op:i.op,imm:i.imm,nominal,a:i.a,b:i.b});
+  }
+ }
+ for ty in shapes{shape(ty,&types,0,&mut BTreeSet::new(),&mut 0,&mut 0,&mut authority.nominals)?;}
+ for (&fid,(owner,field)) in &fields{if authority.nominals.contains(owner){let kind=match field.ty{TypeRef::Ref(TypeHandle(0))=>super::class_lease::FieldKind::OptionRc,TypeRef::Ref(TypeHandle(ty))=>super::class_lease::FieldKind::Child(ty),_=>super::class_lease::FieldKind::Scalar};authority.fields.insert((*owner,fid),kind);}}
+ for(&method,def)in &defs{let Some(def)=def else{continue;};for(i,ty)in def.params.iter().enumerate(){if let TypeRef::Ref(TypeHandle(ty))=ty{if authority.nominals.contains(ty){authority.parameters.insert((method,i),*ty);}}}if let TypeRef::Ref(TypeHandle(ty))=def.ret{if authority.nominals.contains(&ty){authority.results.insert(method,ty);}}}
+ let mut work=0usize;let methods:BTreeSet<usize>=authority.sites.keys().map(|(method,_)|*method).collect();
+ for method in methods{prove_flow(method,image,code,&authority,&mut work)?;}
+ Ok(Some(authority))
+}
+pub(crate) fn section(authority:&Authority)->Result<Vec<u8>>{
+ let mut out=b"wang.shared-class-slot-owner/1".to_vec();fn word(out:&mut Vec<u8>,n:usize)->Result<()>{out.extend_from_slice(&u32::try_from(n).map_err(|_|"shared class marker range")?.to_le_bytes());Ok(())}
+ word(&mut out,authority.sites.len())?;for(&(method,pc),site)in &authority.sites{word(&mut out,method)?;word(&mut out,pc)?;out.push(site.op as u8);out.push(site.a);out.push(site.b);word(&mut out,site.imm as usize)?;word(&mut out,site.nominal as usize)?;}
+ word(&mut out,authority.nominals.len())?;for ty in &authority.nominals{word(&mut out,*ty as usize)?;}
+ word(&mut out,authority.parameters.len())?;for(&(method,param),&ty)in &authority.parameters{word(&mut out,method)?;word(&mut out,param)?;word(&mut out,ty as usize)?;}
+ word(&mut out,authority.results.len())?;for(&method,&ty)in &authority.results{word(&mut out,method)?;word(&mut out,ty as usize)?;}
+ word(&mut out,authority.fields.len())?;for(&(owner,field),kind)in &authority.fields{word(&mut out,owner as usize)?;word(&mut out,field as usize)?;match kind{super::class_lease::FieldKind::Scalar=>out.push(0),super::class_lease::FieldKind::OptionRc=>out.push(1),super::class_lease::FieldKind::Child(ty)=>{out.push(2);word(&mut out,*ty as usize)?;}}}Ok(out)
+}
+
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]enum Role{Temp,Bound,Borrowed,Result}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]enum Mark{Live{site:usize,ty:u32,role:Role},Dead,Poison}
+type State=BTreeMap<u8,Mark>;
+fn read(s:&State,r:u8)->Result<Option<Mark>>{match s.get(&r){Some(Mark::Dead|Mark::Poison)=>Err("stale or ambiguous shared class register"),other=>Ok(other.copied())}}
+fn put(s:&mut State,r:u8,m:Option<Mark>){if let Some(m)=m{s.insert(r,m);}else{s.remove(&r);}}
+fn end_site(s:&mut State,site:usize){for m in s.values_mut(){if matches!(m,Mark::Live{site:id,..} if *id==site){*m=Mark::Dead;}}}
+fn is_terminal(op:Op)->bool{matches!(op,Op::Ret|Op::Halt|Op::Throw|Op::Rethrow|Op::FinallyEnd)}
+fn proof_window(base:u8,count:u8,regs:usize)->Result<Vec<u8>>{let end=(base as usize).checked_add(count as usize).ok_or("shared argument window overflow")?;if end>regs||end>256{return Err("shared argument window bounds");}Ok((base as usize..end).map(|r|r as u8).collect())}
+fn prove_flow(method:usize,image:&WangImage,code:&CodeUnit,auth:&Authority,work:&mut usize)->Result<()>{
+ let body=code.methods.get(method).ok_or("missing shared method")?;
+ if !body.handlers.is_empty(){return Err("shared class exception handler transfer not yet admitted");}
+ let n=body.code.len();if n==0||n>1<<24{return Err("shared class method instruction budget");}let regs=body.num_regs as usize;
+ let mut start=State::new();for(&(m,param),&ty)in auth.parameters.range((method,0)..=(method,usize::MAX)){if m!=method||param>=regs||param>=256{return Err("shared parameter range");}start.insert(param as u8,Mark::Live{site:n+param,ty,role:Role::Borrowed});}
+ let mut leaders=BTreeSet::from([0usize]);for(pc,i)in body.code.iter().enumerate(){if matches!(i.op,Op::Jmp|Op::Jz|Op::Jnz){let to=i.imm as usize;if to>=n{return Err("shared jump bounds");}leaders.insert(to);if pc+1<n{leaders.insert(pc+1);}}else if is_terminal(i.op)&&pc+1<n{leaders.insert(pc+1);}}
+ let mut states=BTreeMap::from([(0usize,start)]);let mut queue=VecDeque::from([0usize]);let mut scheduled=BTreeSet::from([0usize]);let mut rows=states[&0].len();let mut reached=BTreeSet::new();
+ while let Some(begin)=queue.pop_front(){scheduled.remove(&begin);let mut state=states[&begin].clone();let end=leaders.range((begin+1)..).next().copied().unwrap_or(n);
+  for pc in begin..end{*work=work.checked_add(1).ok_or("shared flow work overflow")?;if *work>1<<26{return Err("shared flow work limit");}let i=body.code[pc];
+   if let Some(site)=auth.sites.get(&(method,pc)){reached.insert(pc);let ty=site.nominal;
+    match i.op{
+     Op::NewSharedClass=>put(&mut state,i.a,Some(Mark::Live{site:pc,ty,role:Role::Temp})),
+     Op::GetSharedClassRc=>{if read(&state,i.b)?.is_some(){return Err("shared Rc.Get requires wrapper");}put(&mut state,i.a,Some(Mark::Live{site:pc,ty,role:Role::Temp}));},
+     Op::GetSharedClassField=>{read(&state,i.b)?;put(&mut state,i.a,Some(Mark::Live{site:pc,ty,role:Role::Result}));},
+     Op::BindSharedClass=>{if let Some(Mark::Live{site:old,ty:actual,role})=read(&state,i.b)?{if actual!=ty{return Err("wrong shared bind nominal");}if role==Role::Temp{for m in state.values_mut(){if matches!(m,Mark::Live{site,..} if *site==old){*m=Mark::Live{site:pc,ty,role:Role::Bound};}}}}put(&mut state,i.a,Some(Mark::Live{site:pc,ty,role:Role::Bound}));},
+     Op::ReleaseSharedClass=>{let Some(Mark::Live{site:old,ty:actual,role:Role::Bound})=read(&state,i.a)? else{return Err("shared release requires exact local binding");};if actual!=ty{return Err("wrong shared release nominal");}end_site(&mut state,old);},
+     _=>return Err("invalid shared class site opcode"),
+    }continue;
+   }
+   match i.op{
+    Op::NewOwnedObj=>put(&mut state,i.a,None),
+    Op::ReleaseOwnedObj=>{if read(&state,i.a)?.is_some(){return Err("shared class in confined release");}},
+    Op::Mov=>{let mark=read(&state,i.b)?;put(&mut state,i.a,mark);},
+    Op::GetField=>{read(&state,i.b)?;put(&mut state,i.a,None);},
+    Op::SetField=>{let base=read(&state,i.a)?;let value=read(&state,i.b)?;if value.is_some()&&base.is_none(){return Err("shared class enters unproved ordinary field");}},
+    Op::CallLocal=>{let callee=i.imm as usize;for(index,r)in proof_window(i.b,i.c,regs)?.into_iter().enumerate(){if let Some(Mark::Live{ty,..})=read(&state,r)?{if auth.parameters.get(&(callee,index))!=Some(&ty){return Err("shared class enters unproved local argument");}}}
+     if code.methods.get(callee).ok_or("missing local callee")?.sig.ret!=super::bytecode::RegType::Void{put(&mut state,i.a,auth.results.get(&callee).map(|&ty|Mark::Live{site:pc,ty,role:Role::Result}));}},
+    Op::CallBuiltin=>{use super::bytecode::*;let mut any=false;for r in proof_window(i.b,i.c,regs)?{any|=read(&state,r)?.is_some();}
+     if any&&!matches!(i.imm,BUILTIN_OWNERSHIP_REF|BUILTIN_REF_EQUALS){return Err("shared class enters unproved builtin");}
+     if matches!(i.imm,BUILTIN_OWNER_END_TEMPS|BUILTIN_SCALAR_SUM_END_TEMPS){for mark in state.values_mut(){if matches!(mark,Mark::Live{role:Role::Temp|Role::Result,..}){*mark=Mark::Dead;}}}
+     if builtin_sig(i.imm).is_none_or(|sig|sig.ret!=RegType::Void){put(&mut state,i.a,None);}
+    },
+    Op::Ret=>{if i.b==1{if let Some(Mark::Live{ty,..})=read(&state,i.a)?{if auth.results.get(&method)!=Some(&ty){return Err("shared class enters unproved return");}}}},
+    _=>{let (reads,dst,_)=super::class_lease::reads_and_write(i,regs,image)?;for r in reads{if read(&state,r)?.is_some(){return Err("shared class enters unproved generic operand");}}if let Some(dst)=dst{put(&mut state,dst,None);}}
+   }
+  }
+  let last=body.code[end-1];let next=match last.op{Op::Jmp=>vec![last.imm as usize],Op::Jz|Op::Jnz=>vec![last.imm as usize,end],op if is_terminal(op)=>vec![],_=>vec![end]};
+  for to in next{if to>=n||!leaders.contains(&to){return Err("shared flow edge bounds");}
+   let changed=if let Some(old)=states.get_mut(&to){let prior=old.len();let keys:BTreeSet<u8>=old.keys().chain(state.keys()).copied().collect();let mut changed=false;for r in keys{let before=old.get(&r).copied();let after=if before.as_ref()==state.get(&r){before}else{Some(Mark::Poison)};if before!=after{put(old,r,after);changed=true;}}
+    rows=rows.checked_sub(prior).and_then(|n|n.checked_add(old.len())).ok_or("shared flow row overflow")?;changed
+   }else{rows=rows.checked_add(state.len()).ok_or("shared flow row overflow")?;states.insert(to,state.clone());true};
+   if rows>1<<20{return Err("shared flow row budget");}if changed&&scheduled.insert(to){queue.push_back(to);}
+  }
+ }
+ if auth.sites.range((method,0)..=(method,usize::MAX)).any(|(&(_,pc),_)|!reached.contains(&pc)){return Err("unreachable shared class operation");}Ok(())
+}
