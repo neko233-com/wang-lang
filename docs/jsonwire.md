@@ -42,3 +42,14 @@ fn main() {
 ```
 
 回归：`crates/wang-core/stdlib/tests/JsonWire.test.wang`（VM 严格套件），覆盖顺序/重复键原文保留、深度/token/窗口上限、UTF-8/代理对拒绝与 int64 / uint64 边界。WBC/原生后端共用同一 Wang 源码与宿主原语。2026-12-29：内置包实际 VM 与 macOS native 各 16/16 通过（包括 uint64 与唯一键模式）；本轮未单独验证 WBC 或其他平台。
+
+## Strict bounded log pages (NDJSON)
+
+`scan_log_lines_window(data, offset, length, max_input, max_line_bytes, max_records, max_depth, max_tokens, max_object_keys) -> LogLineScan` indexes a caller-owned byte window containing complete JSON object log records. It performs no filesystem read, DOM conversion, timestamp guessing or float conversion. Each successful `LogLineRecord` contains its 1-based line, half-open byte span relative to the copied page (excluding the LF or CRLF terminator), and token count. The returned page is an independent byte snapshot, and the aggregate token count spans all records.
+
+- Every record must end in LF or CRLF; bare CR inside a record, blank lines, non-object JSON, malformed JSON and a torn final record are refused. In particular, a final valid-looking object without its newline is still `unterminated_line`, not a published record.
+- `max_input` bounds the whole window before copying. `max_line_bytes` bounds raw bytes before LF, including optional CR. `max_records` is 0–65,536, `max_depth` is 0–256 and `max_tokens` caps the sum of all record tokens. Each object's decoded-key limit is 0–4,096 and the scanner rejects escaped duplicate-key aliases by the same strict policy as `scan_unique_keys_window`.
+- On refusal, `ok=false`, `code` identifies the error, `at` is the offending byte offset relative to the page (or -1 for invalid admission), and `line` is 1-based (0 for page-level admission). No partial data, records or token count are returned. Errors include `invalid_limit`, `invalid_window`, `input_limit`, `line_limit`, `record_limit`, `unterminated_line`, `empty_line`, `embedded_carriage_return`, `expected_object`, and the underlying strict JSON/duplicate/key/depth/token errors.
+- Caller-controlled streaming must keep an unfinished trailing fragment separately and submit only complete newline-delimited pages; the scanner does not retain a partial tail or load a whole log file. It is a bounded record index, not evidence of durable logger flush or OS-level log delivery.
+
+2026-12-29 scoped receipt: the embedded `JsonWire.test.wang` passed source VM and macOS native 18/18 each. A separate actual structured logger file consumer passed 1/1 in each mode using `fs.read_byte_buf_limited`; the CLI integration passed source VM, executable WBC archive and native with real JSON logger output, raw record indexing and torn final-line refusal. All fixtures were disposable and no real application logs were read. This does not establish logger filesystem durability or other platform execution.

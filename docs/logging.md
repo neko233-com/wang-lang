@@ -143,3 +143,7 @@ native 占位符参数支持字符串、布尔、整数、浮点数；结构化 
 - 时钟只在测试入口注入；生产路径仍读宿主时钟。
 - 字段 `stack` / `code` / `span` 保留位，当前不采集，序列化为 `null`。
 - 解释器以外后端的对齐清单见 `openspec/specs/logging/spec.md` 的端到端状态列。
+
+## Bounded structured log reading
+
+The pure Wang `jsonwire.scan_log_lines_window` API indexes a caller-supplied complete LF/CRLF byte page of JSON object records with exact spans and aggregate budgets; no file read or DOM conversion is implicit. It refuses duplicate decoded keys, malformed records and torn final lines without a partial page. For live tailing, retain incomplete final fragments outside the scanner until a newline arrives. `Log.Flush()` remains the existing no-op and is not a disk durability guarantee; this reader does not change logger emission, rotation, flush or multiprocess behavior. See [the page scanner contract](jsonwire.md#strict-bounded-log-pages-ndjson).

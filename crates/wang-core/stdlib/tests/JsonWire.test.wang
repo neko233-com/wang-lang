@@ -391,3 +391,68 @@ fn JsonWireChecksIndependentObjectScopesAndKeyBudgets() {
     AssertEq(jsonwire.scan_unique_keys_window(nested, 0, nested.Len(), nested.Len(), 1, 128, 4).code, "depth_limit");
     AssertEq(jsonwire.scan_unique_keys_window(nested, 0, nested.Len(), nested.Len(), 8, 1, 4).code, "token_limit");
 }
+
+
+fn log_line_refusal(result: jsonwire.LogLineScan, code: string, at: int32, line: int32) {
+    Assert(!result.ok);
+    AssertEq(result.code, code);
+    AssertEq(result.at, at);
+    AssertEq(result.line, line);
+    AssertEq(result.data.Len(), 0);
+    AssertEq(result.records.Len(), 0);
+    AssertEq(result.token_count, 0);
+}
+
+@Test
+fn JsonWireLogLinesKeepExactWindowAndRawNumericBytes() {
+    const source = b"x{}\r\n{\"id\":18446744073709551615}\ny";
+    const length = source.Len() - 2;
+    const scan = jsonwire.scan_log_lines_window(source, 1, length, length, 40, 2, 4, 7, 4);
+    Assert(scan.ok);
+    AssertEq(scan.records.Len(), 2);
+    AssertEq(scan.token_count, 7);
+    AssertEq(scan.records.Get(0).line, 1);
+    AssertEq(scan.records.Get(0).start, 0);
+    AssertEq(scan.records.Get(0).end, 2);
+    AssertEq(scan.records.Get(0).token_count, 2);
+    const second = scan.records.Get(1);
+    AssertEq(second.line, 2);
+    AssertEq(second.start, 4);
+    AssertEq(second.end, length - 1);
+    AssertEq(scan.data.Slice(second.start, second.end), b"{\"id\":18446744073709551615}");
+    source[1] = 91;
+    AssertEq(scan.data.Slice(0, 2), b"{}");
+    const empty = jsonwire.scan_log_lines_window(b"", 0, 0, 0, 0, 0, 0, 0, 0);
+    Assert(empty.ok && empty.records.Len() == 0);
+}
+
+@Test
+fn JsonWireLogLinesRefuseTornRecordsDuplicatesAndBudgets() {
+    const valid = b"{}\n{}\n";
+    log_line_refusal(jsonwire.scan_log_lines_window(valid, 0, valid.Len(), 5, 4, 2, 2, 4, 4), "input_limit", -1, 0);
+    log_line_refusal(jsonwire.scan_log_lines_window(valid, -1, 2, 6, 4, 2, 2, 4, 4), "invalid_window", -1, 0);
+    log_line_refusal(jsonwire.scan_log_lines_window(valid, 0, valid.Len(), 6, 4, 65537, 2, 4, 4), "invalid_limit", -1, 0);
+    log_line_refusal(jsonwire.scan_log_lines_window(valid, 0, valid.Len(), 6, 4, 1, 2, 4, 4), "record_limit", 3, 2);
+    log_line_refusal(jsonwire.scan_log_lines_window(valid, 0, valid.Len(), 6, 1, 2, 2, 4, 4), "line_limit", 1, 1);
+    const limited = jsonwire.scan_log_lines_window(valid, 0, valid.Len(), 6, 4, 2, 2, 3, 4);
+    Assert(!limited.ok);
+    AssertEq(limited.code, "token_limit");
+    AssertEq(limited.line, 2);
+    AssertEq(limited.records.Len(), 0);
+    log_line_refusal(jsonwire.scan_log_lines_window(b"{}\n{}", 0, 5, 5, 4, 3, 2, 6, 4), "unterminated_line", 5, 2);
+    log_line_refusal(jsonwire.scan_log_lines_window(b"{}\n\r\n", 0, 5, 5, 4, 3, 2, 6, 4), "empty_line", 3, 2);
+    log_line_refusal(jsonwire.scan_log_lines_window(b"{\r}\n", 0, 4, 4, 4, 2, 2, 6, 4), "embedded_carriage_return", 1, 1);
+    log_line_refusal(jsonwire.scan_log_lines_window(b" []\n", 0, 4, 4, 4, 2, 2, 6, 4), "expected_object", 1, 1);
+    const duplicate = b"{}\n{\"x\":0,\"\\u0078\":1}\n";
+    const denied = jsonwire.scan_log_lines_window(duplicate, 0, duplicate.Len(), duplicate.Len(), 40, 2, 4, 30, 8);
+    Assert(!denied.ok);
+    AssertEq(denied.code, "duplicate_key");
+    AssertEq(denied.line, 2);
+    AssertEq(denied.at, 10);
+    AssertEq(denied.records.Len(), 0);
+    const bad = b"{}\n{\"x\":}\n";
+    const invalid = jsonwire.scan_log_lines_window(bad, 0, bad.Len(), bad.Len(), 30, 2, 4, 30, 8);
+    Assert(!invalid.ok);
+    AssertEq(invalid.line, 2);
+    AssertEq(invalid.records.Len(), 0);
+}

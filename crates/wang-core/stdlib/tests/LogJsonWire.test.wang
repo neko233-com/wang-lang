@@ -1,0 +1,36 @@
+import jsonwire;
+import fs;
+
+@Test
+fn JsonWireReadsRealStructuredLogRecordsWithBoundedFileRead() {
+    const dir = fs.temp_dir("json-log-lines");
+    const path = fs.join(dir, "events.log");
+    Log.SetClock(1765372800000);
+    Log.Configure(path, "info", 4096, 1);
+    Log.SetAppender("file");
+    Log.SetFormat("json");
+    Log.SetLogger("watch");
+    Log.SetMaxLines(0);
+    Log.InfoFields("created", Json.Parse(r##"{"id":42,"name":"Neko"}"##));
+    Log.Event("warn", "deleted", Json.Parse(r##"{"id":42}"##));
+    Log.Flush();
+    const file = fs.read_byte_buf_limited(path, 4096);
+    Assert(file.ok);
+    const scan = jsonwire.scan_log_lines_window(file.data, 0, file.data.Len(), 4096, 1024, 2, 8, 128, 16);
+    Assert(scan.ok);
+    AssertEq(scan.records.Len(), 2);
+    const first = scan.records.Get(0);
+    const second = scan.records.Get(1);
+    const first_record = Json.Parse(scan.data.Slice(first.start, first.end).AsString());
+    const second_record = Json.Parse(scan.data.Slice(second.start, second.end).AsString());
+    AssertEq(Json.AsString(Json.Get(first_record, "message")), "created");
+    AssertEq(Json.AsString(Json.Get(second_record, "message")), "deleted");
+    AssertEq(Json.AsI64(Json.Get(first_record, "fields.id")), 42);
+    AssertEq(Json.AsString(Json.Get(second_record, "level")), "WARN");
+    Log.SetAppender("console");
+    Log.SetClock(-1);
+    const had_delete = fs.caps().Contains("delete");
+    if (!had_delete) { fs.grant("delete"); }
+    fs.remove_all(dir);
+    if (!had_delete) { fs.revoke("delete"); }
+}

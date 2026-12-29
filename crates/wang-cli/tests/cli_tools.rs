@@ -1981,3 +1981,42 @@ fn main() {
 "#).unwrap();
     compare_vm_archive_native(dir, b"watch checked\n");
 }
+
+#[test]
+fn jsonwire_structured_log_page_runs_vm_archive_native() {
+    let scratch = AppScratch(scratch("jsonwire-log-archive"));
+    let dir = &scratch.0;
+    std::fs::write(dir.join("main.wang"), r###"
+import fs;
+import jsonwire;
+fn main() {
+    Log.SetClock(1765372800000);
+    Log.Configure("events.log", "info", 4096, 1);
+    Log.SetAppender("file");
+    Log.SetFormat("json");
+    Log.SetLogger("journal");
+    Log.SetMaxLines(0);
+    Log.InfoFields("created", Json.Parse(r##"{"id":42}"##));
+    Log.Event("warn", "deleted", Json.Parse(r##"{"id":42}"##));
+    Log.Flush();
+    const input = fs.read_byte_buf_limited("events.log", 4096);
+    Assert(input.ok);
+    const page = jsonwire.scan_log_lines_window(input.data, 0, input.data.Len(), 4096, 1024, 2, 8, 128, 16);
+    Assert(page.ok);
+    Assert(page.records.Len() == 2);
+    const second = page.records.Get(1);
+    const record = Json.Parse(page.data.Slice(second.start, second.end).AsString());
+    Assert(Json.AsString(Json.Get(record, "message")) == "deleted");
+    Assert(Json.AsString(Json.Get(record, "level")) == "WARN");
+    const torn = jsonwire.scan_log_lines_window(input.data, 0, input.data.Len() - 1, 4096, 1024, 2, 8, 128, 16);
+    Assert(!torn.ok && torn.code == "unterminated_line");
+    Assert(torn.records.Len() == 0);
+    Log.SetAppender("console");
+    fs.grant("delete");
+    fs.remove("events.log");
+    fs.revoke("delete");
+    Io.Println("structured log page");
+}
+"###).unwrap();
+    compare_vm_archive_native(dir, b"structured log page\n");
+}

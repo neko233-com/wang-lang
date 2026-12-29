@@ -645,3 +645,79 @@ max_tokens: int32, max_output: int32) -> EncodedJson {
     }
     return new EncodedJson { ok: true, code: "", at: -1, data: output };
 }
+
+
+// A record span is relative to the copied page, excluding LF or CRLF.
+pub class LogLineRecord {
+    line: int32;
+    start: int32;
+    end: int32;
+    token_count: int32;
+}
+
+pub class LogLineScan {
+    ok: bool;
+    code: string;
+    at: int32;
+    line: int32;
+    data: bytes;
+    records: List<LogLineRecord>;
+    token_count: int32;
+}
+
+fn log_lines_refused(code: string, at: int32, line: int32) -> LogLineScan {
+    return new LogLineScan { ok: false, code: code, at: at, line: line,
+        data: Bytes.New(0), records: List.New(), token_count: 0 };
+}
+
+// Strict bounded page of complete JSON object records. This does not read
+// a file or retain an unfinished tail: the caller supplies a page ending
+// on a newline boundary. Reject a malformed page atomically.
+pub fn scan_log_lines_window(data: bytes, offset: int32, length: int32, max_input: int32, max_line_bytes: int32, max_records: int32, max_depth: int32, max_tokens: int32, max_object_keys: int32) -> LogLineScan {
+    if (max_input < 0 || max_line_bytes < 0 || max_records < 0 || max_records > 65536 ||
+        max_depth < 0 || max_depth > 256 || max_tokens < 0 || max_object_keys < 0 || max_object_keys > 4096) {
+        return log_lines_refused("invalid_limit", -1, 0);
+    }
+    if (offset < 0 || length < 0 || offset > data.Len() - length) {
+        return log_lines_refused("invalid_window", -1, 0);
+    }
+    if (length > max_input) { return log_lines_refused("input_limit", -1, 0); }
+    const owned = data.Slice(offset, offset + length);
+    const records: List<LogLineRecord> = List.New();
+    var total_tokens: int32 = 0;
+    var start: int32 = 0;
+    while (start < length) {
+        const line = (records.Len() as int32) + 1;
+        if (records.Len() >= max_records) { return log_lines_refused("record_limit", start, line); }
+        var end = start;
+        while (end < length && owned[end] != 10) {
+            if (end - start >= max_line_bytes) { return log_lines_refused("line_limit", end, line); }
+            end += 1;
+        }
+        if (end == length) { return log_lines_refused("unterminated_line", end, line); }
+        var json_end = end;
+        if (json_end > start && owned[json_end - 1] == 13) { json_end -= 1; }
+        if (json_end == start) { return log_lines_refused("empty_line", start, line); }
+        var i = start;
+        while (i < json_end) {
+            if (owned[i] == 13) { return log_lines_refused("embedded_carriage_return", i, line); }
+            i += 1;
+        }
+        const width = json_end - start;
+        const record = scan_unique_keys_window(owned, start, width, width, max_depth, max_tokens - total_tokens, max_object_keys);
+        if (!record.ok) {
+            var at = start;
+            if (record.at >= 0) { at += record.at; }
+            return log_lines_refused(record.code, at, line);
+        }
+        if (record.tokens.Get(0).kind != "object_start") {
+            return log_lines_refused("expected_object", start + record.tokens.Get(0).start, line);
+        }
+        const count = record.tokens.Len() as int32;
+        records.Push(new LogLineRecord { line: line, start: start, end: json_end, token_count: count });
+        total_tokens += count;
+        start = end + 1;
+    }
+    return new LogLineScan { ok: true, code: "", at: -1, line: 0,
+        data: owned, records: records, token_count: total_tokens };
+}

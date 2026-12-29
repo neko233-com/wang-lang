@@ -8,6 +8,8 @@
 
 ### Added
 
+- `jsonwire.scan_log_lines_window` indexes bounded complete LF/CRLF JSON object log pages with exact byte spans, aggregate token and per-record limits, strict duplicate keys, and atomic torn/malformed-page rejection.
+
 - `io.watch_snapshot_result` and `io.watch_poll_result` support recoverable, caller-driven file lifecycle polling without content reads or background work. Missing observations, create/delete/kind/metadata changes, sandbox-root drift and permission errors are distinct. Legacy watch polling now compares file kind as documented.
 
 - `yamlconfig.try_parse_number_text` returns recoverable configuration syntax errors without exposing a partial JSON tree. Caller-selected document, line, container-depth and item limits admit work before parsing; exact number text and previous APIs remain unchanged.
