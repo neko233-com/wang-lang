@@ -7483,7 +7483,8 @@ fn map_method(
             for (slot, value) in call_args[1..].iter_mut().zip(values) {
                 *slot = self.coerce_sig_arg(builder, value, types::I64);
             }
-            let entry = self.hosted_import("wang_h2_op", &[types::I64; 7], &[types::I64])?;
+            let symbol = if op.code == 15 { "wang_h2_event_v2" } else { "wang_h2_op" };
+            let entry = self.hosted_import(symbol, &[types::I64; 7], &[types::I64])?;
             return self.call_runtime(builder, entry, &call_args).ok_or_else(|| "invalid H2C operation".into());
         }
         if matches!(name, "Net.TryUdpRecvFrom" | "Net.TryUdpSendTo") {

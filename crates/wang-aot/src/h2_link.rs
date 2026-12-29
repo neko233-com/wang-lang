@@ -21,8 +21,11 @@ fn imported(obj: &Path, symbol: &str) -> Result<bool, AotError> {
 pub(super) fn secure_required(obj: &Path) -> Result<bool, AotError> {
     imported(obj, "wang_h2_op_https")
 }
+pub(super) fn event_v2_required(obj: &Path) -> Result<bool, AotError> {
+    imported(obj, "wang_h2_event_v2")
+}
 pub(super) fn required(obj: &Path) -> Result<bool, AotError> {
-    Ok(imported(obj, "wang_h2_op")? || secure_required(obj)?)
+    Ok(imported(obj, "wang_h2_op")? || secure_required(obj)? || event_v2_required(obj)?)
 }
 
 #[derive(Clone, Copy)]
@@ -66,6 +69,7 @@ pub(super) fn operation(name: &str) -> Option<Operation> {
         "Net.H2Trailers" => (12, &[Integer, Integer, Bytes, Integer, Integer]),
         "Net.H2Reset" => (13, &[Integer, Integer, Integer]),
         "Net.H2GoAway" => (14, &[Integer]),
+        "Net.H2NextEventWithEnd" => (15, &[Integer, Bytes, Integer, Integer]),
         _ => return None,
     };
     Some(Operation { code, operands })
@@ -121,7 +125,9 @@ impl Inputs {
             "typedef struct TWangStr { char *data; size_t len, cap, owner_len; struct TWangStr *owner; } TWangStr;\n",
             include_str!("h2_runtime.inc")
         );
-        let source = if combined { format!("#define WANG_H2_COMBINED 1\n{plain_source}") } else { plain_source.to_string() };
+        let v2_define = if event_v2_required(obj)? { "#define WANG_H2_EVENT_V2 1\n" } else { "" };
+        let combined_define = if combined { "#define WANG_H2_COMBINED 1\n" } else { "" };
+        let source = format!("{combined_define}{v2_define}{plain_source}");
         let mut hash = DefaultHasher::new();
         source.hash(&mut hash);
         target.to_string().hash(&mut hash);

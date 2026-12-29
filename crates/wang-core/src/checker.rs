@@ -7426,7 +7426,7 @@ impl Checker {
             "Net.H2Open" | "Net.H2OpenForHttps" => simple(self, args, &[Type::Bool], Type::Int(IntTy::I64)),
             "Net.H2Close" | "Net.H2TransportEof" | "Net.H2Drive" | "Net.H2Status" | "Net.H2GoAway" => simple(self, args,
                 &[Type::Int(IntTy::I64)], Type::Int(IntTy::I32)),
-            "Net.H2Feed" | "Net.H2Drain" | "Net.H2NextEvent" => simple(self, args,
+            "Net.H2Feed" | "Net.H2Drain" | "Net.H2NextEvent" | "Net.H2NextEventWithEnd" => simple(self, args,
                 &[Type::Int(IntTy::I64), Type::Bytes, Type::Int(IntTy::I64), Type::Int(IntTy::I64)], Type::Int(IntTy::I32)),
             "Net.H2Consume" | "Net.H2Reset" => simple(self, args,
                 &[Type::Int(IntTy::I64), Type::Int(IntTy::I32), Type::Int(IntTy::I32)], Type::Int(IntTy::I32)),

@@ -20,6 +20,8 @@ int32_t wang_h2_transport_eof(int64_t handle);
 int32_t wang_h2_drive(int64_t handle);
 int32_t wang_h2_status(int64_t handle);
 int32_t wang_h2_next_event(int64_t handle, uint8_t *window, int32_t length);
+/* Same event format; initial request/response code bit0 indicates receive-half end. */
+int32_t wang_h2_next_event_with_end(int64_t handle, uint8_t *window, int32_t length);
 int32_t wang_h2_consume(int64_t handle, int32_t stream_id, int32_t length);
 int32_t wang_h2_request(int64_t handle, const uint8_t *headers, int32_t length, int32_t end_stream);
 int32_t wang_h2_response(int64_t handle, int32_t stream_id, const uint8_t *headers, int32_t length, int32_t end_stream);

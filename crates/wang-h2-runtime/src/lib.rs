@@ -357,7 +357,13 @@ impl Session {
             {
                 responder.send_reset(Reason::REFUSED_STREAM);
             } else if let Some(encoded) = request_headers(&request, self.scheme) {
-                self.events.push(REQUEST, id, 0, encoded);
+                // Semantic end: the mature engine guarantees no buffered DATA or trailers.
+                self.events.push(
+                    REQUEST,
+                    id,
+                    u32::from(request.body().is_end_stream()),
+                    encoded,
+                );
                 self.streams
                     .insert(id, Stream::server(request.into_body(), responder));
                 self.opened += 1;
@@ -384,7 +390,12 @@ impl Session {
                 match f.as_mut().poll(&mut cx) {
                     Poll::Ready(Ok(response)) => {
                         if let Some(h) = response_headers(&response) {
-                            self.events.push(RESPONSE, id, 0, h);
+                            self.events.push(
+                                RESPONSE,
+                                id,
+                                u32::from(response.body().is_end_stream()),
+                                h,
+                            );
                             s.recv = Some(response.into_body());
                             s.response = None;
                         } else {
@@ -526,6 +537,9 @@ impl Session {
             })
     }
     fn next_event(&mut self, out: &mut [u8]) -> i32 {
+        self.next_event_with_end(out, false)
+    }
+    fn next_event_with_end(&mut self, out: &mut [u8], with_end: bool) -> i32 {
         let Some(event) = self.events.queue.front() else {
             return AGAIN;
         };
@@ -537,7 +551,14 @@ impl Session {
         self.events.bytes -= n;
         out[..4].copy_from_slice(&[event.kind, 0, 0, 0]);
         out[4..8].copy_from_slice(&event.stream.to_be_bytes());
-        out[8..12].copy_from_slice(&event.code.to_be_bytes());
+        // Legacy event call retains exact zero header code. The opt-in
+        // extension adds bit0 only for REQUEST/RESPONSE; END events remain.
+        let code = if !with_end && matches!(event.kind, REQUEST | RESPONSE) {
+            0
+        } else {
+            event.code
+        };
+        out[8..12].copy_from_slice(&code.to_be_bytes());
         out[12..16].copy_from_slice(&(event.payload.len() as u32).to_be_bytes());
         out[16..n].copy_from_slice(&event.payload);
         if event.kind == BODY {
@@ -1069,6 +1090,13 @@ pub unsafe extern "C" fn wang_h2_next_event(handle: i64, p: *mut u8, n: i32) -> 
     with_session(handle, |s| s.next_event(out))
 }
 #[no_mangle]
+pub unsafe extern "C" fn wang_h2_next_event_with_end(handle: i64, p: *mut u8, n: i32) -> i32 {
+    let Some(out) = (unsafe { output(p, n, HEADER + 16) }) else {
+        return ERROR;
+    };
+    with_session(handle, |s| s.next_event_with_end(out, true))
+}
+#[no_mangle]
 pub extern "C" fn wang_h2_consume(handle: i64, id: i32, n: i32) -> i32 {
     let Some(id) = stream(id) else {
         return ERROR;
@@ -1385,6 +1413,74 @@ mod tests {
         assert!(ev.iter().any(|e| e.kind == BODY && e.payload == data));
         assert_eq!(s.consume(id, DATA), 1);
     }
+    #[test]
+    fn header_end_semantics_are_opt_in_and_preserve_end_events() {
+        let mut c = Session::new(false, "http");
+        let mut s = Session::new(true, "http");
+        for _ in 0..20 {
+            step(&mut c, &mut s);
+        }
+        let old = open(&mut c, &mut s, "GET", "/old", true);
+        let head = open(&mut c, &mut s, "HEAD", "/head", true);
+        let body = open(&mut c, &mut s, "POST", "/body", false);
+        for _ in 0..20 {
+            step(&mut c, &mut s);
+        }
+        let e = event(&mut s).unwrap();
+        assert_eq!((e.kind, e.stream, e.code), (REQUEST, old, 0));
+        let mut header_end = false;
+        let mut body_open = false;
+        let mut separate_end = false;
+        let mut window = vec![0; HEADER + 16];
+        loop {
+            let n = s.next_event_with_end(&mut window, true);
+            if n == AGAIN {
+                break;
+            }
+            assert!(n >= 16);
+            let id = u32::from_be_bytes(window[4..8].try_into().unwrap());
+            let code = u32::from_be_bytes(window[8..12].try_into().unwrap());
+            if window[0] == REQUEST && id == head {
+                assert_eq!(code, 1);
+                header_end = true;
+            }
+            if window[0] == REQUEST && id == body {
+                assert_eq!(code, 0);
+                body_open = true;
+            }
+            if window[0] == END && id == head {
+                assert_eq!(code, 0);
+                separate_end = true;
+            }
+        }
+        assert!(header_end && body_open && separate_end);
+        let ok = encode_fields(vec![pseudo(":status", "200")]).unwrap();
+        assert_eq!(s.response(head, &ok, true), 1);
+        for _ in 0..20 {
+            step(&mut c, &mut s);
+        }
+        let mut response = false;
+        let mut end = false;
+        loop {
+            let n = c.next_event_with_end(&mut window, true);
+            if n == AGAIN {
+                break;
+            }
+            assert!(n >= 16);
+            let id = u32::from_be_bytes(window[4..8].try_into().unwrap());
+            let code = u32::from_be_bytes(window[8..12].try_into().unwrap());
+            if id == head && window[0] == RESPONSE {
+                assert_eq!(code, 1);
+                response = true;
+            }
+            if id == head && window[0] == END {
+                assert_eq!(code, 0);
+                end = true;
+            }
+        }
+        assert!(response && end);
+    }
+
     #[test]
     fn malformed_metadata_and_wire_caps() {
         let invalid = encode_fields(vec![

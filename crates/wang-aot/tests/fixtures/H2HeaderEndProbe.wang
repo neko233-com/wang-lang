@@ -1,0 +1,32 @@
+// Versioned header-end event proof; old event bytes remain unchanged.
+fn Metadata(names:List<string>,values:List<string>)->bytes{
+    var total:int32=2;for i in 0..names.Len(){total+=4+names.Get(i).Len()+values.Get(i).Len();}
+    const out=Bytes.New(total);out[1]=names.Len();var p:int32=2;
+    for i in 0..names.Len(){const n=names.Get(i).AsBytes();const v=values.Get(i).AsBytes();out[p]=n.Len()/256;out[p+1]=n.Len()%256;out[p+2]=v.Len()/256;out[p+3]=v.Len()%256;p+=4;for j in 0..n.Len(){out[p]=n[j];p+=1;}for j in 0..v.Len(){out[p]=v[j];p+=1;}}
+    return out;
+}
+fn Request(method:string)->bytes{
+    const names:List<string> = List.New();const values:List<string> = List.New();names.Push(":method");values.Push(method);names.Push(":scheme");values.Push("http");names.Push(":authority");values.Push("localhost");names.Push(":path");values.Push("/");return Metadata(names,values);
+}
+fn Response()->bytes{const names:List<string> = List.New();const values:List<string> = List.New();names.Push(":status");values.Push("200");return Metadata(names,values);}
+fn U32(b:bytes,at:int32)->int32{return b[at]*16777216+b[at+1]*65536+b[at+2]*256+b[at+3];}
+fn Pump(a:int64,b:int64){
+    const window=Bytes.New(16384);Net.H2Drive(a);
+    for i in 0..16{const n=Net.H2Drain(a,window,0,window.Len());if(n==-1){break;}Assert(n>0);var p:int32=0;while(p<n){const k=Net.H2Feed(b,window,p as int64,(n-p) as int64);Assert(k>0);p+=k;}}
+    Net.H2Drive(b);
+}
+fn Step(a:int64,b:int64){Pump(a,b);Pump(b,a);}
+fn main(){
+    const c=Net.H2Open(false);const s=Net.H2Open(true);Assert(c>0&&s>0);
+    for i in 0..20{Step(c,s);}const head=Request("HEAD");const post=Request("POST");
+    const id1=Net.H2Request(c,head,0,head.Len(),true);const id2=Net.H2Request(c,head,0,head.Len(),true);const id3=Net.H2Request(c,post,0,post.Len(),false);Assert(id1>0&&id2>0&&id3>0);
+    for i in 0..20{Step(c,s);}
+    const ev=Bytes.New(16400);AssertEq(Net.H2NextEventWithEnd(s,ev,-1,16),-2);AssertEq(Net.H2NextEventWithEnd(s,ev,0,1),-3);
+    Assert(Net.H2NextEvent(s,ev,0,16400)>16);AssertEq(ev[0],1);AssertEq(U32(ev,4),id1);AssertEq(U32(ev,8),0);
+    var header=false;var end=false;var open=false;
+    while(true){const n=Net.H2NextEventWithEnd(s,ev,0,16400);if(n==-1){break;}Assert(n>=16);const id=U32(ev,4);const code=U32(ev,8);if(id==id2&&ev[0]==1){AssertEq(code,1);header=true;}if(id==id2&&ev[0]==5){AssertEq(code,0);end=true;}if(id==id3&&ev[0]==1){AssertEq(code,0);open=true;}}
+    Assert(header&&end&&open);const ok=Response();AssertEq(Net.H2Response(s,id2,ok,0,ok.Len(),true),1);
+    for i in 0..20{Step(c,s);}var response=false;var responseEnd=false;
+    while(true){const n=Net.H2NextEventWithEnd(c,ev,0,16400);if(n==-1){break;}Assert(n>=16);if(U32(ev,4)==id2){if(ev[0]==2){AssertEq(U32(ev,8),1);response=true;}if(ev[0]==5){AssertEq(U32(ev,8),0);responseEnd=true;}}}
+    Assert(response&&responseEnd);AssertEq(Net.H2Close(c),1);AssertEq(Net.H2Close(s),1);Io.Println("H2 versioned header end + legacy header code + separate END PASS");
+}

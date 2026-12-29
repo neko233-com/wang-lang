@@ -112,7 +112,7 @@ pub(super) fn mutated_base<'a>(project: &'a CheckedProject, expr: &'a Expr) -> O
     match call.target {
         CallTarget::Builtin("Net.TcpPoll" | "Net.UdpPoll") => call.arguments().first(),
         CallTarget::Builtin("Net.TryUdpRecvFrom") => call.arguments().get(1),
-        CallTarget::Builtin("Net.TlsDrain" | "Net.TlsRead" | "Net.H2Drain" | "Net.H2NextEvent") => call.arguments().get(1),
+        CallTarget::Builtin("Net.TlsDrain" | "Net.TlsRead" | "Net.H2Drain" | "Net.H2NextEvent" | "Net.H2NextEventWithEnd") => call.arguments().get(1),
         CallTarget::Simd(op) if op.memory().is_some_and(|window| window.writes) => {
             call.arguments().first()
         }

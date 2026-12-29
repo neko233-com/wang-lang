@@ -94,3 +94,17 @@ int64_t wang_h2_op_https(int64_t server) {
     return wang_h2_open_https((int32_t)server);
 }
 #endif
+
+
+#ifdef WANG_H2_EVENT_V2
+extern int32_t wang_h2_next_event_with_end(int64_t, uint8_t *, int32_t);
+/* Separate imported symbol: old H2 archives and old event bytes remain
+ * unchanged unless caller explicitly opts into semantic header end. */
+int64_t wang_h2_event_v2(int64_t op, int64_t a, int64_t b, int64_t c,
+                         int64_t d, int64_t e, int64_t f) {
+    (void)e; (void)f;
+    uint8_t *out = NULL;
+    if (op != 15 || a <= 0 || !wang_h2_window(b,c,d,16400,1,&out)) return -2;
+    return wang_h2_next_event_with_end(a,out,(int32_t)d);
+}
+#endif

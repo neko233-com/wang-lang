@@ -14,6 +14,7 @@ Net.H2GoAway(handle: int64) -> int32
 Net.H2Feed(handle: int64, data: bytes, offset: int64, length: int64) -> int32
 Net.H2Drain(handle: int64, output: bytes, offset: int64, length: int64) -> int32
 Net.H2NextEvent(handle: int64, output: bytes, offset: int64, length: int64) -> int32
+Net.H2NextEventWithEnd(handle: int64, output: bytes, offset: int64, length: int64) -> int32
 Net.H2Consume(handle: int64, stream: int32, count: int32) -> int32
 Net.H2Reset(handle: int64, stream: int32, code: int32) -> int32
 Net.H2Request(handle: int64, headers: bytes, offset: int64, length: int64, end: bool) -> int32
@@ -42,3 +43,11 @@ Receipt SHA256:
 - Wang fixture 7b917da17ab9c3ce8596f753882bfaadbf3d247767e76cd533ee6d6e153c2a44
 
 No gateway/H2 TLS/Windows or production/performance claim. Next: fixed route bounded stream mapping, credit only on actual forward, actual independent H2C gateway peer, see separate dual TLS+H2/ALPN proof.
+
+## Opt-in semantic header end event
+
+`H2NextEventWithEnd` uses the same checked owner window and 16-byte event header as `H2NextEvent`, but REQUEST/RESPONSE code bit0 indicates mature h2 receive-half end with no buffered DATA or trailers. Code0 means not known ended. This is semantic end, not a promise to expose the raw frame bit. Other kinds/codes unchanged, including separate END event (caller must avoid sending a duplicate end). Existing H2NextEvent masks initial header code to zero, reserved bytes stay zero, old archives stay compatible for old imports; new call requires updated explicit archive. This allows terminal initial HEADERS at the receiving origin, avoiding a late empty DATA FIN and an early response/RST race. No change to DATA credit/replay or TLS trust.
+
+Actual v2 receipt: exact focused Rust unit (1/1) verified old header code0, new semantic GET/HEAD end flag1, streaming POST flag0, response end flag1, separate END code0. Native Wang strict/ownership and actual static Linux x64 Kiri fixture `crates/wang-aot/tests/fixtures/H2HeaderEndProbe.wang` passed the same old/new flag semantics and invalid/tiny output window. Borrowed output rejected `E_BORROW_WRITE`. Independent Go applied proxy targeted immediate GET/HEAD/204 40/40 each clear and TLS with one origin connection after forwarding terminal HEADERS directly. Original pressure had a NO_ERROR reset from late empty FIN; header-only target fixed, separate capacity/FD test not yet signed off.
+
+SHA256 frozen compiler `92faf8a68973c2c1338402b30b0ddc1ccd9add0aa677f4eb79cd293243945b74` (disjoint nested-schema source active in same build), standalone archive `d9a2a3e9a8e3fe8d392370c5a27748c38bc99940cedb91de7e975269712562bd`, combined archive `97ab6995d623d961d49fe413bc311bafcd17dc52c605c487aa92078c1aed3d17`, native ELF `174d43b904d273b947f03a138bd1517b86a8901671c30e6a9d2c697a05d84c4d`, fixture `1b6673f5d9846c72007ea3a7cf63cc48b9f64fe5645d54ebb3942857567e6087`.
