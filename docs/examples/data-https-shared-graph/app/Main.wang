@@ -1,0 +1,13 @@
+// Typecheck both installed optional adapters, never execute these network calls.
+import flink;
+import flink_https;
+import doris;
+import doris_https;
+fn checkTypedAdapters() {
+    const ca=Bytes.New(0);
+    const endpoint=flink_https.NewEndpoint("https://example.invalid:443","127.0.0.1:443","example.invalid",ca,1000,4096);
+    const jobs:flink.JobOverview=flink_https.JobsVerified(endpoint,"",2);
+    const load:doris.LoadResult=doris_https.LoadVerified("https://example.invalid:443","127.0.0.1:443","example.invalid",ca,"","","test","test","graph-check","csv",Bytes.New(0),1,1000,4096);
+    if (jobs.Ok && load.Ok) { Io.Println("typed adapters"); }
+}
+fn main() {}

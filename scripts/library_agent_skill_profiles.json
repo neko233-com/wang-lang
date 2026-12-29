@@ -84,7 +84,10 @@
       "BytesParameter",
       "QueryPreparedTyped",
       "DecodePreparedTypedRow",
-      "AuthenticateNative"
+      "AuthenticateNative",
+      "CachingSha2PasswordResponse",
+      "ValidCachingSha2Options",
+      "AuthenticateCachingSha2Tls"
     ],
     "workflow": [
       "Use trusted SQL templates and prepared parameters for untrusted values; keep SQL and parameter descriptors separate.",
@@ -92,11 +95,12 @@
       "Prefer ConnectLocalNative on a trusted literal 127.0.0.1:port for bounded checked native-password DML; inspect Connected/Error/State and BoundedDmlResult.UnknownOutcome or numerical ServerErrorCode. Explicit Begin/Commit/Rollback require verified status; never replay an uncertain COMMIT or EXECUTE. Run disposable integration/RunBoundedDml.sh only.",
       "Use QueryPrepared for trusted SELECT templates with bounded column/row caps, typed binds and exact JSON scalar row access; inspect UnknownOutcome and never retry automatically. Run integration/RunPreparedSelect.sh only against its own disposable MariaDB fixture.",
       "Use DecimalParameter(value,precision,scale) for exact fixed-scale text and BytesParameter(bytes) for raw BLOB; QueryPreparedTyped exposes PreparedValue.Kind and raw Data, exact Decimal Text and NULL distinctly. Legacy QueryPrepared uses exact DECIMAL strings and lowercase hex for bytes, not UTF8. Run integration/RunPreparedTypes.sh only against its disposable MariaDB.",
-      "For verified TLS1.3 use the separate tls child (tls/README.md and tls/.agents/skills/wang-mysql-tls/SKILL.md), one exact same-repository application v3 root+child lock. ConnectTlsNative requires independently trusted endpoint/name/DER CA and mandatory SSLRequest, no auth before verified upgrade. The root transport interface is a trusted adapter seam, not encryption by itself. Shared tlsraw transport replacement verified actual TLS-only MariaDB11.8 local source; new exact cold same-snapshot proof also passed."
+      "For verified TLS1.3 use the separate tls child (tls/README.md and tls/.agents/skills/wang-mysql-tls/SKILL.md), one exact same-repository application v3 root+child lock. ConnectTlsNative requires independently trusted endpoint/name/DER CA and mandatory SSLRequest, no auth before verified upgrade. The root transport interface is a trusted adapter seam, not encryption by itself. Shared tlsraw transport replacement verified actual TLS-only MariaDB11.8 local source; new exact cold same-snapshot proof also passed.",
+      "Optional tls child ConnectTlsCachingSha2 uses mandatory verified TLS1.3 SSLRequest then fast/full caching_sha2_password and at most one same-plugin switch; no credential response before trust, no RSA/fallback/replay. Actual independent synthetic protocol native Linux x64 21/21 and exact cold root+child strict graph; live Oracle MySQL unavailable, prior MariaDB native-password live proof separate."
     ],
     "boundaries": [
-      "No TLS or full SHA-2 interoperability claim; previous MariaDB local proof is scoped, not arbitrary production server acceptance.",
-      "Root local weak native-password challenge only, no TLS imports; optional tls child actual verified native Linux x64 TLS1.3 no ALPN and explicit SSLRequest, no downgrade or Oracle modern auth/other platform claim. Typed SELECT supports exact DECIMAL/raw binary and signed/representable unsigned integer, selected UTF8, no partial result; server schema may convert; no exactly-once."
+      "Modern caching_sha2_password TLS-only synthetic interoperability proof, not live Oracle MySQL; previous actual MariaDB local proof separate, no arbitrary production acceptance.",
+      "Root local weak native-password challenge only, no TLS imports; optional tls child actual verified native Linux x64 TLS1.3 no ALPN and explicit SSLRequest, no downgrade or live Oracle/other platform claim. Typed SELECT supports exact DECIMAL/raw binary and signed/representable unsigned integer, selected UTF8, no partial result; server schema may convert; no exactly-once."
     ]
   },
   "wang-cache": {
@@ -155,17 +159,25 @@
       "TypeDecimal",
       "NullValue",
       "BytesValue",
-      "DecimalValue"
+      "DecimalValue",
+      "TypePostgreSqlTimestamp",
+      "TypePostgreSqlTimestampWithTimeZone",
+      "TypePostgreSqlUuid",
+      "PostgreSqlTimestampValue",
+      "PostgreSqlTimestampWithTimeZoneValue",
+      "PostgreSqlUuidValue",
+      "PostgreSqlUuidBytesValue"
     ],
     "workflow": [
       "AppendColumn mutates owned metadata efficiently. Legacy AddColumn returns an independent snapshot.",
       "Pass bound SQL and parameter list separately to a real driver; no value interpolation for untrusted data.",
       "Typed CRUD uses complete exact column BindingType schema and TypedValue factories; TypeInt16/32/64, Boolean, Text, Bytes, Decimal precision/scale and explicit NullValue. Check Ok, typed order, detached Data; never interpolate values or trust arbitrary user SQL. Input schema must agree with actual database columns.",
       "PG/MySQL codecs have independent exact source wire-byte fixture WANG_GATE_COMPILER=wang python3 -B integration/CheckDriverShape.py using existing reviewed driver checkouts; no DB execution.",
-      "Optional same-repo postgresql/mysql children accept typed CRUD inputs only and call the exact bounded driver; install child/root same immutable v3 snapshot plus reviewed driver pin. Cold ordinary application synthetic protocols passed; live DB execution pending; use child skills. Wang 6d03c20e now fixes direct exact installed test entry; fresh public nested list3/VM3/native3 each also pass offline. Use RunInstalledAdapterTest.sh <reviewed source pin>."
+      "Optional same-repo postgresql/mysql children accept typed CRUD inputs only and call exact bounded driver. Install child/root same immutable v3 snapshot plus reviewed driver; actual cold nested list/VM/native4 PG and3 MySQL, lock unchanged. PG temporal/UUID actual disposable database CRUD/rollback with independent psql; MySQL remains synthetic. Use RunInstalledAdapterTest.sh <root exact pin> <PG exact pin>.",
+      "PostgreSQL-only types preserve finite naive/UTC int64 microseconds since 2000-01-01 and canonical UUID text/raw16, no conversion. Entire MySQL/SQLite schema containing them rejects, even unused/null. PG FindByPk verifies new-kind result names/OIDs/nullability; fail close on mismatch. RunPgTemporalCrud.sh only own disposable local PG."
     ],
     "boundaries": [
-      "Root has no executing adapter or DB dependency; optional postgresql/mysql children implement bounded typed CRUD, actual synthetic protocol only, live DB/transaction acceptance pending. Legacy literal CRUD only trusted values. Typed plan max128 params,64KiB each raw bytes/text,512KiB budget; no implicit numeric/text coercion, DDL introspection, arbitrary SQL, SQLite wire or production platform claim."
+      "Root has no executing adapter or DB dependency; optional postgresql/mysql children implement bounded typed CRUD, actual synthetic protocol and scoped real PG temporal CRUD/rollback, live MySQL pending. Legacy literal CRUD only trusted values. Typed plan max128 params,64KiB each raw bytes/text,512KiB budget; no implicit numeric/text coercion, DDL introspection, arbitrary SQL, SQLite wire or production platform claim."
     ]
   },
   "wang-pg": {
@@ -193,18 +205,23 @@
       "DateDaysParameter",
       "NumericParameter",
       "DecodeBinaryNumeric",
-      "AuthenticateScram"
+      "AuthenticateScram",
+      "TimestampMicrosecondsParameter",
+      "TimestampWithTimeZoneMicrosecondsParameter",
+      "UuidParameter",
+      "UuidBytesParameter"
     ],
     "workflow": [
       "Supply a fresh synthetic SCRAM nonce only in isolated tests, verify server result and use bound text/null parameters.",
       "Check Ready and UnknownOutcome; do not replay a timed-out write or assume server rollback.",
       "Use ExecuteBinary with explicitly typed OID parameters, observed UTF8 client encoding and caller column/row/total-byte limits. Inspect BinaryCell.Kind and typed fields; NULL/empty bytes/text differ. Known valid SQLSTATE preserves Ready transaction status; any malformed/unsupported/timeout after dispatch closes and returns UnknownOutcome. Run integration/RunBinarySession.sh only against its own disposable cached PG.",
       "Use finite Float32Parameter/Float64Parameter and matching BinaryCell typed fields for exact IEEE bits; DateDaysParameter uses signed days since 2000-01-01; NumericParameter/DecodeBinaryNumeric preserve exact decimal Text/NumericScale with ≤1000 expanded digits. Inspect Kind and TypeModifier; server typmod may round independently. Run integration/RunNumericSession.sh against only own disposable cached PG.",
-      "Root SessionTransport is a trusted adapter seam. Optional tls child (tls/.agents/skills/wang-pg-tls/SKILL.md) requires exact SSLRequest S, supplied trusted DER CA/name, then SCRAM once, no downgrade. Actual local-source TLS-only PG16.16 passed; new exact cold same-snapshot proof also passed. Root remains plaintext."
+      "Root SessionTransport is a trusted adapter seam. Optional tls child (tls/.agents/skills/wang-pg-tls/SKILL.md) requires exact SSLRequest S, supplied trusted DER CA/name, then SCRAM once, no downgrade. Actual local-source TLS-only PG16.16 passed; new exact cold same-snapshot proof also passed. Root remains plaintext.",
+      "Use TimestampMicrosecondsParameter and TimestampWithTimeZoneMicrosecondsParameter for distinct finite naive/UTC signed int64 micros since PostgreSQL2000 epoch, range [-211813488000000000,9223371331200000000). UUID exact canonical text or raw16 snapshot, typed null separate. Inspect BinaryCell.TimestampMicrosecondsSince2000, Kind, UUID Text/Data. Actual isolated PG16.16 VM/native plus independent psql exact rows; RunTemporalSession.sh only own disposable Kiri. New types not rerun on optional TLS."
     ],
     "boundaries": [
       "Root local trust/SCRAM subset; optional tls child verified native Linux x64 TLS1.3 SSLRequest, no remote external service or other platform guarantee; no SASLprep.",
-      "Explicit binary subset: bool, signed int2/4/8, selected text/varchar/char, bytea, finite float32/64, finite DATE, exact NUMERIC≤1000 digits and typed null. Reject nonfinite, out-of-range/oversized or unsupported OID and no implicit coercion, COPY, cursor, statement cache, multi-results or replay."
+      "Explicit binary subset: bool, signed int2/4/8, selected text/varchar/char, bytea, finite float32/64, finite DATE, exact NUMERIC≤1000 digits, finite timestamp/timestamptz and UUID, typed null. Reject nonfinite, out-of-range/oversized or unsupported OID and no implicit coercion, COPY, cursor, statement cache, multi-results or replay."
     ]
   },
   "wang-kafka": {
@@ -1577,7 +1594,7 @@
     }
   },
   "wang-s3": {
-    "description": "S3 SigV4 and exact signed range windows; optional verified native HTTPS local peer, no live cloud",
+    "description": "S3 SigV4, exact signed range, bounded typed pagination and multipart; optional verified native HTTPS synthetic peer, no live cloud",
     "api": [
       "Sign",
       "Query",
@@ -1591,8 +1608,8 @@
       "Only the scoped current receipt; no production/platform implication."
     ],
     "manual_review": {
-      "source_revision": "85b407550cf79dc74e37c99f8f498698cced2af9",
-      "skill_revision": "85b407550cf79dc74e37c99f8f498698cced2af9"
+      "source_revision": "ee52473d8e914b2de4e7d5fad4866f4f7e8b0712",
+      "skill_revision": "ee52473d8e914b2de4e7d5fad4866f4f7e8b0712"
     }
   },
   "wang-hdfs": {
@@ -1611,8 +1628,8 @@
       "Only the scoped current receipt; no production/platform implication."
     ],
     "manual_review": {
-      "source_revision": "762d7ec1b97c84bd36ab85c16375e62e88956b02",
-      "skill_revision": "762d7ec1b97c84bd36ab85c16375e62e88956b02"
+      "source_revision": "6d976e711d4036dccde7563807ab77635c7feff8",
+      "skill_revision": "6d976e711d4036dccde7563807ab77635c7feff8"
     }
   },
   "wang-spark": {

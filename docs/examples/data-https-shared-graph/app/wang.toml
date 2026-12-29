@@ -1,0 +1,12 @@
+[package]
+name = "wang-data-https-shared-graph"
+version = "0.1.0"
+entry = "Main.wang"
+
+[dependencies]
+flink = { git = "https://github.com/neko233-com/wang-flink", branch = "main" }
+flink_https = { git_package = { origin = "https://github.com/neko233-com/wang-flink", branch = "main", subdir = "https" } }
+doris = { git = "https://github.com/neko233-com/wang-doris", branch = "main" }
+doris_https = { git_package = { origin = "https://github.com/neko233-com/wang-doris", branch = "main", subdir = "https" } }
+http = { git = "https://github.com/neko233-com/wang-http", branch = "main" }
+https = { git_package = { origin = "https://github.com/neko233-com/wang-http", branch = "main", subdir = "https" } }

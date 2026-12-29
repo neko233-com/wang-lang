@@ -376,9 +376,9 @@
       "tag": null,
       "status": "partial",
       "aot": "partial",
-      "tests": 14,
-      "description": "Root bounded local native-password typed prepared DML/SELECT raw BLOB/DECIMAL/int/UTF8, optional same-repo verified native TLS1.3 SSLRequest child actual MariaDB11 x64 client; root TLS-free, no modern Oracle/other platforms; shared raw transport live source gate",
-      "published_main": "f807047bd29d505f8fca640988b25d5b63aa1ab1",
+      "tests": 16,
+      "description": "Root bounded local native-password and typed DML/SELECT raw BLOB/DECIMAL/int/UTF8; optional native TLS1.3 mandatory SSLRequest live MariaDB11 and caching_sha2_password fast/full authenticated synthetic MySQL peer; no live Oracle/remote/other platforms",
+      "published_main": "794936c61e7c1a569bf3a226e9af54ad4202200d",
       "local_only": false
     },
     {
@@ -409,9 +409,9 @@
       "local_only": false,
       "status": "partial",
       "aot": "partial",
-      "tests": 14,
-      "description": "Metadata SQL builders, owned append and add-only migrations, bounded exact typed CRUD descriptors with explicit schema/nullable/raw bytes/decimal and actual PG/MySQL wire codec proof; no executing ORM adapter/live transaction or relational mapping",
-      "published_main": "aa738e9b353ce5a11a1e465c450a7c202ddddf67"
+      "tests": 15,
+      "description": "Metadata bound CRUD and typed descriptors, optional PG/MySQL execution children; PostgreSQL exact typed temporal/UUID actual disposable database CRUD/rollback, cold installed tests both; no relational mapping or live MySQL ORM",
+      "published_main": "9770acd031d99f6cb61f92ee32f04ca1fe56c9eb"
     },
     {
       "name": "wang-pg",
@@ -421,9 +421,9 @@
       "local_only": false,
       "status": "partial",
       "aot": "partial",
-      "tests": 22,
-      "description": "Local SCRAM and bounded typed binary queries, finite IEEE/date/exact NUMERIC; optional verified native TLS1.3 SSLRequest child actual PG16 live source, exact cold same-snapshot native gate passed; root TLS-free",
-      "published_main": "ef4873e77145f69e919c840cae8a10c28cedc971"
+      "tests": 24,
+      "description": "Local SCRAM and bounded typed binary queries, finite IEEE/date/exact NUMERIC, finite timestamp/timestamptz and UUID live PG16; optional verified native TLS1.3 SSLRequest child prior exact live/cold proof, root TLS-free",
+      "published_main": "1e58cdfd97db51c6b47eac2785d0862d9c297c1d"
     },
     {
       "name": "wang-kafka",
@@ -889,24 +889,24 @@
       "path": "libraries/wang-s3",
       "remote": "https://github.com/neko233-com/wang-s3.git",
       "tag": null,
-      "published_main": "85b407550cf79dc74e37c99f8f498698cced2af9",
+      "published_main": "ee52473d8e914b2de4e7d5fad4866f4f7e8b0712",
       "local_only": false,
       "status": "partial",
       "aot": "partial",
-      "tests": 5,
-      "description": "S3 SigV4 and exact signed range windows; optional verified native Linux x64 HTTPS child actual synthetic TLS1.3, no live S3/multipart/cloud or other target"
+      "tests": 12,
+      "description": "S3 SigV4, exact signed range, typed pagination, bounded multipart local and optional verified native Linux x64 HTTPS synthetic peer; no live S3/cloud or giant streaming/other targets"
     },
     {
       "name": "wang-hdfs",
       "path": "libraries/wang-hdfs",
       "remote": "https://github.com/neko233-com/wang-hdfs.git",
       "tag": null,
-      "published_main": "762d7ec1b97c84bd36ab85c16375e62e88956b02",
+      "published_main": "6d976e711d4036dccde7563807ab77635c7feff8",
       "local_only": false,
       "status": "partial",
       "aot": "partial",
       "tests": 5,
-      "description": "Read-only WebHDFS metadata and allowlisted NameNode/DataNode windows, optional verified native TLS1.3 synthetic peer; no real HDFS/Kerberos/write"
+      "description": "Read-only WebHDFS metadata and allowlisted NameNode/DataNode windows, optional native TLS1.3 synthetic peer, internal transport privacy; no real HDFS/Kerberos/write"
     },
     {
       "name": "wang-spark",
