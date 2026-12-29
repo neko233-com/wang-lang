@@ -1237,6 +1237,37 @@ fn build_lib2_inner(
     let (schema_identities, schema_defaults) = collect_wbc_schema_metadata(build);
     lib.schema_identities = schema_identities;
     lib.schema_defaults = schema_defaults;
+    if crate::hot_schema::graph::collection_feature(project) {
+        let mut namespaces:HashMap<PathBuf,Option<String>>=HashMap::new();
+        let mut namespace=|module:usize|{
+            let root=&project.modules[module].package_root;
+            namespaces.entry(root.clone()).or_insert_with(||crate::manifest::Manifest::load(root)
+                .ok().and_then(|manifest|manifest.package.stable_id)
+                .filter(|id|crate::hot_schema::valid_id(id))).clone()
+        };
+        // Do not emit an erased graph image if a marked collection schema
+        // lacks an author-declared persistent package namespace.
+        for def in project.structs.values(){
+            if let Ok(Some(schema))=crate::hot_schema::read(def){
+                if schema.fields.values().any(|field|crate::hot_schema::graph::collection(field.ty)){
+                    let ns=namespace(def.module).ok_or("E_HOT_SCHEMA_INVALID: typed collection schema requires package stable_id")?;
+                    let id=crate::stable_symbols::schema_identity_id(&ns,"hot",schema.id);
+                    if lib.schema_identities.binary_search_by(|entry|entry.schema_id.cmp(&id)).is_err(){
+                        return Err("E_HOT_SCHEMA_INVALID: typed collection schema identity missing".into());
+                    }
+                }
+            }
+        }
+        for (key,g) in &project.globals{
+            if !g.hot||!crate::hot_schema::graph::collection(&g.ty)
+                ||!crate::hot_schema::graph::valid_field(project,g.module,&g.ty){continue;}
+            let ns=namespace(g.module).ok_or("E_HOT_SCHEMA_INVALID: typed hot collection root requires package stable_id")?;
+            let slot=*global_slots.get(key).ok_or("E_HOT_SCHEMA_INVALID: typed hot collection root has no WBC slot")?;
+            let ty=crate::hot_schema::field_identity_type(project,&ns,&g.ty);
+            lib.hot_graph_globals.push(crate::hybrid::container::HotGraphGlobalEntry{slot,ty});
+        }
+        lib.hot_graph_globals.sort_by_key(|root|root.slot);
+    }
     let mut capabilities: Vec<String> = project
         .required_capabilities()
         .chain(project.referenced_capabilities())

@@ -1678,6 +1678,8 @@ pub struct LoadedLib {
     schema_identities: Vec<crate::hybrid::container::WbcSchemaIdentity>,
     /// 与持久 schema 字段对应的已解析默认值（来自可选 section 14）。
     schema_defaults: Vec<crate::hybrid::container::WbcSchemaDefaultEntry>,
+    hot_graph_globals:Vec<crate::hybrid::container::HotGraphGlobalEntry>,
+    collection_graph:bool,
     /// 可选首发包 native slab（热更准入拒绝携带 slab 的包）。
     native_slab: Option<NativeSlab>,
     /// 方法级 native/WBC 回退表。
@@ -2065,6 +2067,8 @@ impl LoadedLib {
             .map_err(VmModuleError::Slab)?;
         let schema_identities = lib.schema_identities.clone();
         let schema_defaults = lib.schema_defaults.clone();
+        let collection_graph=crate::hybrid::container::collection_graph_fields(&lib.schema_identities)||!lib.hot_graph_globals.is_empty();
+        let hot_graph_globals=lib.hot_graph_globals.clone();
         Ok(Self {
             target: lib.target,
             image: lib.image,
@@ -2077,6 +2081,8 @@ impl LoadedLib {
             global_init,
             schema_identities,
             schema_defaults,
+            hot_graph_globals,
+            collection_graph,
             native_slab: lib.native_slab,
             fallback,
             exports,
@@ -2097,6 +2103,11 @@ impl LoadedLib {
 
     pub fn schema_defaults(&self) -> &[crate::hybrid::container::WbcSchemaDefaultEntry] {
         &self.schema_defaults
+    }
+
+    pub(crate) fn graph_global(&self,slot:u32)->Option<&str>{
+        self.hot_graph_globals.binary_search_by_key(&slot,|root|root.slot).ok()
+            .and_then(|index|self.hot_graph_globals.get(index)).map(|root|root.ty.as_str())
     }
 
     pub fn global_init(&self) -> Option<MethodHandle> {
@@ -2400,6 +2411,7 @@ impl GlobalStorage {
                         old_lib,
                         new_lib,
                         module_name(old_lib, old_entry.module).as_deref(),
+                        old_lib.graph_global(old_entry.slot),new_lib.graph_global(new.slot),
                         &format!("{new_module}::{}", new.name),
                     )?
                 } else {
@@ -2617,8 +2629,20 @@ fn migrate_wbc_hot_ref(
     old_lib: &LoadedLib,
     new_lib: &LoadedLib,
     old_module: Option<&str>,
+    old_shape:Option<&str>,new_shape:Option<&str>,
     path: &str,
 ) -> Result<BcValue, VmModuleError> {
+    if old_shape.is_some()||new_shape.is_some(){
+        if old_shape!=new_shape{return Err(hot_schema_bad(format!("`{path}`: hot collection descriptor changed or missing; load cold")));}
+        let descriptor=old_shape.expect("checked matching descriptors");
+        let shape=crate::hot_schema::graph::parse(descriptor)
+            .ok_or_else(||hot_schema_bad(format!("`{path}`: invalid collection descriptor")))?;
+        let (BcValue::Ref(old_handle),BcValue::Ref(new_handle))=(old_value,new_default)
+            else{return Err(hot_schema_bad(format!("`{path}`: typed collection root requires references")));};
+        let old=handles.resolve(old_handle).cloned().ok_or_else(||hot_schema_bad(format!("`{path}`: old typed collection root missing")))?;
+        let candidate=handles.resolve(new_handle).cloned().ok_or_else(||hot_schema_bad(format!("`{path}`: candidate typed collection root missing")))?;
+        return migrated.collection_root(handles,&old,&candidate,&shape,old_lib,new_lib,path);
+    }
     let BcValue::Ref(old_handle) = old_value else {
         return Ok(old_value);
     };
@@ -2638,6 +2662,10 @@ fn migrate_wbc_hot_ref(
         _ => Some(Err("non-reference value".into())),
     };
     let HostValue::Obj(old_obj_rc) = &old_host else {
+        if (old_lib.collection_graph||new_lib.collection_graph)&&matches!(old_host,
+            HostValue::List(_)|HostValue::Array(_)|HostValue::Map(_)|HostValue::Set(_)|HostValue::Queue(_)){
+            return Err(hot_schema_bad(format!("`{path}`: collection graph hot root lacks exact typed descriptor; load cold")));
+        }
         if matches!(old_host,HostValue::Bytes(_)|HostValue::Json(_)) {
             let candidate=match new_default { BcValue::Ref(handle)=>handles.resolve(handle).cloned(), _=>None }
                 .ok_or_else(||hot_schema_bad(format!("`{path}`: hot owned buffer default missing")))?;

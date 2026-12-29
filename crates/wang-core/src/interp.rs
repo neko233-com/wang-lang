@@ -1487,11 +1487,23 @@ impl<H: Host> Vm<H> {
             }
             // Migration stops at the first conflict. Use the same candidate
             // order as cold initialization, not the globals lookup table.
+            let old_collection_graph=crate::hot_schema::graph::collection_feature(previous);
             for global in project.globals_in_initialization_order().filter(|g| g.hot) {
                 let owner = migration.schemas.modules.new[global.module];
                 let identity = (owner, global.name.as_str());
                 let Some(prior) = sources.get(&identity) else { continue };
                 let Some(value) = self.globals.get(&prior.key) else { continue };
+                let old_graph=old_collection_graph;
+                let new_graph=migration.collection_graph;
+                let collection_type=|ty:&Type|matches!(ty,Type::List(_)|Type::Map(_,_)|Type::Array(_)|Type::Queue(_)|Type::Set(_)|Type::ReadOnlyList(_)|Type::ReadOnlyMap(_,_)|Type::ReadOnlySet(_));
+                if (old_graph||new_graph)&&(collection_type(&prior.ty)||collection_type(&global.ty))
+                    && (old_graph!=new_graph||!crate::hot_schema::graph::collection(&prior.ty)||!crate::hot_schema::graph::collection(&global.ty)
+                        ||!crate::hot_schema::graph::valid_field(previous,prior.module,&prior.ty)
+                        ||!crate::hot_schema::graph::valid_field(project,global.module,&global.ty)
+                        ||!migration.schemas.same_collection_type(previous,project,&prior.ty,&global.ty)){
+                    return Err(vec![Diagnostic::error_code(Some(project.modules[global.module].source.clone()),
+                        global.span,"E_HOT_SCHEMA_INCOMPATIBLE",format!("`{}`: hot collection descriptor changed or missing; load cold",global.name))]);
+                }
                 let staged = match (&prior.ty, &global.ty, value) {
                     (Type::Fn(..), Type::Fn(..), Value::Fn(target)) => migration.schemas
                         .rebind_local_function(previous, project, prior, global, target)
@@ -5144,6 +5156,7 @@ struct HotMigration<'a> {
     copies: HashMap<(usize, Type, Type), Value>,
     schema_nodes:usize,
     schema_edges:usize,
+    collection_graph:bool,
     dropped: Vec<String>,
     defaults: usize,
 }
@@ -5165,6 +5178,7 @@ impl<'a> HotMigration<'a> {
             copies: HashMap::new(),
             schema_nodes:0,
             schema_edges:0,
+            collection_graph:crate::hot_schema::graph::collection_feature(next),
             dropped: Vec::new(),
             defaults: 0,
         }
@@ -5286,6 +5300,18 @@ impl<'a> HotMigration<'a> {
         // depth bound without leaking a provisional Rc cycle on rejection.
         // Convert the same layout we cache. A view encountered first
         // must not turn an array into a list for its mutable owner.
+        if self.collection_graph&&crate::hot_schema::graph::collection(ty){
+            let edges=match old{
+                Value::List(items)=>hot_snapshot::read(items,path)?.len(),
+                Value::Map(items)=>hot_snapshot::read(items,path)?.len().checked_mul(2).ok_or_else(||format!("`{path}`: hot graph edge overflow"))?,
+                _=>return Err(format!("`{path}`: wrong typed hot collection runtime tag")),
+            };
+            self.schema_nodes+=1;
+            self.schema_edges=self.schema_edges.checked_add(edges).ok_or_else(||format!("`{path}`: hot graph edge overflow"))?;
+            if self.schema_nodes>crate::hot_schema::MAX_SCHEMA_GRAPH_NODES||self.schema_edges>crate::hot_schema::MAX_SCHEMA_GRAPH_EDGES{
+                return Err(format!("`{path}`: typed hot collection node or edge budget exceeded"));
+            }
+        }
         let value = self.convert(&id.1, &id.2, old, path, depth, interface_elements)?;
         self.copies.insert(id, value.clone());
         Ok(value)
@@ -5392,6 +5418,13 @@ impl<'a> HotMigration<'a> {
                     return Err(mismatch());
                 };
                 let borrowed = hot_snapshot::read(entries, path)?;
+                if self.collection_graph&&**k==Type::Str{
+                    let mut keys=std::collections::HashSet::new();
+                    for (index,(key,_)) in borrowed.iter().enumerate(){
+                        let Value::Str(key)=key else{return Err(format!("`{path}[{index}]`: hot Map key is not string"));};
+                        if !keys.insert(key.clone()){return Err(format!("`{path}[{index}]`: duplicate string key in hot Map"));}
+                    }
+                }
                 let mut collapse =
                     hot_key_collisions::Collapse::for_removal(self.previous, self.next, pk, k);
                 let mut out = Vec::with_capacity(borrowed.len());

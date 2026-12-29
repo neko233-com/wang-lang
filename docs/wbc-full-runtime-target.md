@@ -111,7 +111,7 @@ WBC 不能只覆盖算术循环。达到 Tour 和真实游戏逻辑至少需要�
 1. [基础已有，持续校验] 固化 `wbc-program/1` wire schema、版本协商、错误码和容器 section；继续增加结构/摘要/未知 section/边界与拒绝用例。
 2. [进行中] 建立 IR → WBC lowering 的函数级框架和差分测试 harness；先覆盖纯函数、控制流、类字段和集合，再补异常/闭包/泛型/async/跨模块。
 3. [进行中] 把标准库/宿主能力改为显式 import 绑定，避免 WBC 解释器反向依赖整个 CLI；section 10 profile 策略快照、section 11 profile 名诊断、section 12 静态路径清单、extern 宿主回调、`wang-host` `HostPolicy` 与 `with_modules` / `wang_host_run_with_policy` / `wang_host_session_create_with_modules` / `wang_host_session_create_with_policy` 准入已落地。
-4. [进行中] 迁移 async/异常/闭包/泛型和热更状态，逐类替换当前高层 IR 解释执行；WBC 热更已按 section 13 持久 `SchemaId`/`FieldId` 对 `@WangSchema` 类实例执行字段级迁移（改名/重排保留、别名共享、新增字段按 section 14 已解析 `@Default` 字面量或类型零值、非法默认值/墓碑与演化兼容性校验、失败恢复句柄表与旧代；`crates/wang-core/tests/wbc_hot_schema.rs` 9/9），无标记类仍按普通 `hot var` 复制；新增嵌套 class 字段尚未开放默认对象迁移；同模块标记类保留字段 DAG/别名迁移采用 section15 必需特征标记，详见 [热更 DAG 契约](hot-reload.md#有界标记类-dag-迁移)。
+4. [进行中] 迁移 async/异常/闭包/泛型和热更状态，逐类替换当前高层 IR 解释执行；WBC 热更已按 section 13 持久 `SchemaId`/`FieldId` 对 `@WangSchema` 类实例执行字段级迁移（改名/重排保留、别名共享、新增字段按 section 14 已解析 `@Default` 字面量或类型零值、非法默认值/墓碑与演化兼容性校验、失败恢复句柄表与旧代；`crates/wang-core/tests/wbc_hot_schema.rs` 9/9），无标记类仍按普通 `hot var` 复制；新增嵌套 class 字段尚未开放默认对象迁移；同模块标记类保留字段 DAG/别名迁移采用 section15 必需特征标记；有类型 List/Map 递归图及 hot 根精确 slot/类型描述符采用 section16 必需特征标记（实际源码 VM/WBC 集合5/5、相邻直接 DAG6/6，旧直接 DAG 归档无 section16 字节往返），详见 [热更 DAG 契约](hot-reload.md#有界标记类-dag-迁移)。
 5. [待推进] 接入 native slab 与 Cranelift parity；保留 WBC fallback，并把原生段限制在随 App 发布的签名基线内。
 6. [部分] 移动 release 严格模式与模拟器 CI 已有；受保护 rollback 存储与签名更新生产信任提供者已落地；完整 `benchmarks/run.ps1` 多平台基准与包体/吞吐基准仍待。
 7. [已完成] 删除公开 format1、section 5 源码载荷和端上二次 parse/typecheck 路径。

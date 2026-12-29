@@ -2,6 +2,7 @@
 //! is never rewritten: completed detached nodes enter the alias memo only
 //! after every retained child has passed exact schema/nominal checks.
 use super::*;
+mod collections;
 use crate::hybrid::container::{WbcSchemaFieldIdentity,WbcSchemaIdentity};
 use crate::hybrid::image::{TypeDef,TypeKind};
 use crate::value::ObjectCell;
@@ -13,6 +14,9 @@ pub(super) struct Migration {
     roots:HashMap<usize,u64>,
     buffers:HashMap<(u8,usize),HostValue>,
     buffer_roots:HashMap<(u8,usize),u64>,
+    collections:HashMap<(u8,usize),(String,HostValue)>,
+    collection_active:HashSet<(u8,usize)>,
+    collection_roots:HashMap<(u8,usize),u64>,
     nodes:usize,
     edges:usize,
 }
@@ -39,8 +43,11 @@ pub(super) fn validate_object(obj:&Rc<ObjectCell>,lib:&LoadedLib,def:&TypeDef,pa
 fn field_type(lib:&LoadedLib,owner:&HashMap<&str,&crate::hybrid::image::FieldDef>,field:&WbcSchemaFieldIdentity,path:&str)->Result<TypeRef,VmModuleError>{
     let name=field.name.as_deref().ok_or_else(||hot_schema_bad(format!("`{path}`: missing schema field name")))?;
     let declared=field.ty.as_deref().ok_or_else(||hot_schema_bad(format!("`{path}`: missing schema field type")))?;
-    let expected=if let Some(id)=declared.strip_prefix("schema:"){
+    let shape=crate::hot_schema::graph::parse(declared).ok_or_else(||hot_schema_bad(format!("`{path}`: invalid hot field descriptor")))?;
+    let expected=if let crate::hot_schema::graph::Kind::Schema(id)=shape.kind{
         TypeRef::Ref(schema_type(lib,schema(lib,id,path)?,path)?.id)
+    }else if crate::hot_schema::graph::collection_text(declared){
+        TypeRef::Ref(TypeHandle(0))
     } else {match declared{
         "bool"=>TypeRef::Bool,
         "int8"=>TypeRef::I8,"int16"=>TypeRef::I16,"int32"=>TypeRef::I32,"int64"=>TypeRef::I64,
@@ -102,6 +109,29 @@ impl Migration{
         };
         self.buffers.insert(id,copy.clone());Ok(copy)
     }
+    fn graph_budget(&mut self,edges:usize,path:&str)->Result<(),VmModuleError>{
+        self.nodes=self.nodes.checked_add(1).ok_or_else(||hot_schema_bad(format!("`{path}`: hot graph node overflow")))?;
+        self.edges=self.edges.checked_add(edges).ok_or_else(||hot_schema_bad(format!("`{path}`: hot graph edge overflow")))?;
+        if self.nodes>crate::hot_schema::MAX_SCHEMA_GRAPH_NODES||self.edges>crate::hot_schema::MAX_SCHEMA_GRAPH_EDGES{
+            return Err(hot_schema_bad(format!("`{path}`: nested hot schema graph exceeds node or edge budget")));
+        }
+        Ok(())
+    }
+    fn copy_scalar(&mut self,value:&HostValue,declared:&str,path:&str)->Result<HostValue,VmModuleError>{
+        if let Some(id)=buffer_key(value){
+            if !matches!((declared,id.0),("bytes"|"byte[]",1)|("json",2)){
+                return Err(hot_schema_bad(format!("`{path}`: wrong owned schema field type")));
+            }
+            return self.buffer(value,id,path);
+        }
+        if !matches!((declared,value),
+            ("bool",HostValue::Bool(_)|HostValue::Int(0|1))
+            |("int8"|"int16"|"int32"|"int64"|"uint8"|"uint16"|"uint32"|"uint64",HostValue::Int(_)|HostValue::UInt(_))
+            |("float32"|"float64",HostValue::Float(_))|("string",HostValue::Str(_))){
+            return Err(hot_schema_bad(format!("`{path}`: invalid scalar schema field value")));
+        }
+        Ok(value.clone())
+    }
     fn object(&mut self,obj:&Rc<ObjectCell>,old:&LoadedLib,new:&LoadedLib,old_schema:&WbcSchemaIdentity,
         new_schema:&WbcSchemaIdentity,path:&str,depth:usize)->Result<HostValue,VmModuleError>{
         if depth>crate::hot_schema::MAX_SCHEMA_GRAPH_DEPTH || (depth==crate::hot_schema::MAX_SCHEMA_GRAPH_DEPTH && !new_schema.fields.is_empty()) {
@@ -117,10 +147,7 @@ impl Migration{
         if let Some(copy)=self.objects.get(&id){return Ok(copy.clone());}
         if !self.active.insert(id) {return Err(hot_schema_bad(format!("`{path}`: cyclic nested hot schema graph")));}
         let result=(||{
-            self.nodes+=1;self.edges+=new_schema.fields.len();
-            if self.nodes>crate::hot_schema::MAX_SCHEMA_GRAPH_NODES||self.edges>crate::hot_schema::MAX_SCHEMA_GRAPH_EDGES{
-                return Err(hot_schema_bad(format!("`{path}`: nested hot schema graph exceeds node or edge budget")));
-            }
+            self.graph_budget(new_schema.fields.len(),path)?;
             let fields=obj.try_borrow().map_err(|_|hot_schema_bad(format!("`{path}`: borrowed hot object")))?.clone();
             if fields.name!=old_schema.class||fields.fields.len()!=old_def.fields.len(){
                 return Err(hot_schema_bad(format!("`{path}`: old schema object fields incomplete")));
@@ -142,30 +169,19 @@ impl Migration{
                     if prior.ty!=field.ty{return Err(hot_schema_bad(format!("`{field_path}`: field type changed")));}
                     let prior_name=prior.name.as_deref().unwrap_or("");
                     let value=*old_values.get(prior_name).ok_or_else(||hot_schema_bad(format!("`{field_path}`: missing retained field")))?;
-                    if let Some(id)=declared.strip_prefix("schema:"){
-                        let HostValue::Obj(child)=value else{return Err(hot_schema_bad(format!("`{field_path}`: nested field is not a schema object")));};
-                        self.object(child,old,new,schema(old,id,&field_path)?,schema(new,id,&field_path)?,&field_path,depth+1)?
-                    } else if let Some(id)=buffer_key(value){
-                        if !matches!((declared,id.0),("bytes"|"byte[]",1)|("json",2)){
-                            return Err(hot_schema_bad(format!("`{field_path}`: wrong owned schema field type")));
-                        }
-                        self.buffer(value,id,&field_path)?
-                    } else{
-                        if !matches!((declared,value),
-                            ("bool",HostValue::Bool(_)|HostValue::Int(0|1))
-                            |("int8"|"int16"|"int32"|"int64"|"uint8"|"uint16"|"uint32"|"uint64",HostValue::Int(_)|HostValue::UInt(_))
-                            |("float32"|"float64",HostValue::Float(_))
-                            |("string",HostValue::Str(_))){
-                            return Err(hot_schema_bad(format!("`{field_path}`: invalid scalar schema field value")));
-                        }
-                        value.clone()
-                    }
+                    let shape=crate::hot_schema::graph::parse(declared)
+                        .ok_or_else(||hot_schema_bad(format!("`{field_path}`: invalid typed graph field")))?;
+                    self.copy_typed(value,&shape,old,new,&field_path,depth+1)?
                 }else{
                     if declared.starts_with("schema:"){
                         return Err(hot_schema_bad(format!("`{field_path}`: added nested schema field requires explicit object default migration")));
                     }
                     if let Some(entry)=new.schema_defaults().iter().find(|entry|entry.schema_id==new_schema.schema_id&&entry.declared_id==field.declared_id){
                         wbc_schema_default_to_host(&entry.value,&field_path)?
+                    }else if declared.starts_with("list<"){
+                        HostValue::list(Vec::new())
+                    }else if declared.starts_with("map<string,"){
+                        HostValue::map(Vec::new())
                     }else{
                         wbc_schema_default(declared).ok_or_else(||hot_schema_bad(format!("`{field_path}`: no implicit default for {declared}")))?
                     }

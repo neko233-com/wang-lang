@@ -10,6 +10,7 @@ use crate::source::{Diagnostic, Span};
 use crate::types::Type;
 
 pub(crate) mod class_handle;
+pub(crate) mod graph;
 mod function;
 mod handle;
 mod identity;
@@ -261,7 +262,7 @@ fn read_schema<'a>(
             return Err(declaration_error(anno, format!("duplicate field id {id}")));
         }
         let scalar = RecordWire::from_type(ty).is_some();
-        if !(scalar || marker == SCHEMA && matches!(ty, Type::Bytes | Type::Json | Type::Struct(_))) {
+        if !(scalar || marker == SCHEMA && graph::supported(ty)) {
             return Err(declaration_error(
                 anno,
                 format!(
@@ -278,6 +279,11 @@ fn read_schema<'a>(
 /// never a display name or a loader's module/type ordinal. Only same-module
 /// marked classes pass the declaration check above; both share the package namespace.
 pub(crate) fn field_identity_type(project:&CheckedProject,namespace:&str,ty:&Type)->String {
+    match ty {
+        Type::List(inner)=>return format!("list<{}>",field_identity_type(project,namespace,inner)),
+        Type::Map(key,val) if **key==Type::Str=>return format!("map<string,{}>",field_identity_type(project,namespace,val)),
+        _=>{}
+    }
     if let Type::Struct(key)=ty {
         if let Some(schema)=project.structs.get(key).and_then(|def|read(def).ok().flatten()) {
             return format!("schema:{}",crate::stable_symbols::schema_identity_id(namespace,"hot",schema.id));
@@ -310,15 +316,9 @@ pub(crate) fn check(project: &CheckedProject) -> Vec<Diagnostic> {
         match read(def) {
             Ok(Some(schema)) => {
                 for field in schema.fields.values() {
-                    if let Type::Struct(key)=field.ty {
-                        let target=project.structs.get(key);
-                        let valid=target.is_some_and(|target| target.module==def.module
-                            && !target.is_value && target.type_params.is_empty()
-                            && target.generic_instance.is_none() && matches!(read(target),Ok(Some(_))));
-                        if !valid {
-                            diagnostics.push(diag(project,def.module,schema.span,INVALID,
-                                format!("{}.{} requires a same-module concrete @WangSchema class field",def.name,field.name)));
-                        }
+                    if !graph::valid_field(project,def.module,field.ty) {
+                        diagnostics.push(diag(project,def.module,schema.span,INVALID,
+                            format!("{}.{} requires supported scalar or List/Map<string,...> with same-module concrete @WangSchema class leaves",def.name,field.name)));
                     }
                 }
                 if let Some(first) = ids.insert(schema.id, def) {
@@ -434,17 +434,29 @@ pub(crate) struct FieldMapping<'a> {
     pub(crate) retained: BTreeSet<&'a str>,
 }
 
+fn same_graph_type(previous:&CheckedProject,next:&CheckedProject,modules:&identity::Identity<'_>,old:&Type,new:&Type)->bool{
+    match (old,new){
+        (Type::List(a),Type::List(b))=>same_graph_type(previous,next,modules,a,b),
+        (Type::Map(ak,av),Type::Map(bk,bv)) if **ak==Type::Str&&**bk==Type::Str=>same_graph_type(previous,next,modules,av,bv),
+        (Type::Struct(a),Type::Struct(b))=>previous.structs.get(a).zip(next.structs.get(b))
+            .is_some_and(|(a,b)|a.name==b.name&&modules.old[a.module]==modules.new[b.module]
+                &&read(a).ok().flatten().zip(read(b).ok().flatten()).is_some_and(|(s,t)|s.id==t.id)),
+        (Type::Struct(_)|Type::List(_)|Type::Map(_, _),_)|(_,Type::Struct(_)|Type::List(_)|Type::Map(_, _))=>false,
+        _=>old==new,
+    }
+}
+
+impl Reload<'_>{
+    pub(crate) fn same_collection_type(&self,previous:&CheckedProject,next:&CheckedProject,old:&Type,new:&Type)->bool{
+        same_graph_type(previous,next,&self.modules,old,new)
+    }
+}
+
 fn transition<'a>(
     from: &Schema<'a>, to: &Schema<'a>, previous:&CheckedProject, next:&CheckedProject,
     modules:&identity::Identity<'_>,
 ) -> Result<FieldMapping<'a>, String> {
-    let same_type=|old:&Type,new:&Type| match (old,new) {
-        (Type::Struct(a),Type::Struct(b)) => previous.structs.get(a).zip(next.structs.get(b))
-            .is_some_and(|(a,b)| a.name==b.name && modules.old[a.module]==modules.new[b.module]
-                && read(a).ok().flatten().zip(read(b).ok().flatten()).is_some_and(|(s,t)|s.id==t.id)),
-        (Type::Struct(_),_)|(_,Type::Struct(_))=>false,
-        _=>old==new,
-    };
+    let same_type=|old:&Type,new:&Type| same_graph_type(previous,next,modules,old,new);
     if to.id != from.id {
         return Err(format!(
             "schema id changed from `{}` to `{}`",

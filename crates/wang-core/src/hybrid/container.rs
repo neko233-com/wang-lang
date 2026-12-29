@@ -45,6 +45,9 @@ const SECTION_SCHEMA_DEFAULTS: u8 = 14;
 // unknown section 15 instead of shallow-copying a new graph's field values.
 const SECTION_HOT_GRAPH: u8 = 15;
 const HOT_GRAPH_MARKER:&[u8]=b"wang.hot-graph.dag/1";
+const SECTION_HOT_GRAPH_COLLECTIONS:u8=16;
+const HOT_COLLECTION_MARKER:&str="wang.hot-graph.collections/1";
+const MAX_HOT_GRAPH_GLOBALS:usize=4096;
 const MAX_SCHEMA_IDENTITIES: usize = 4096;
 const MAX_SCHEMA_FIELDS: usize = 4096;
 const MAX_SCHEMA_DEFAULTS: usize = 65_536;
@@ -378,7 +381,60 @@ impl WbcSchemaDefaultEntry {
 
 fn has_nested_hot_graph(entries:&[WbcSchemaIdentity])->bool{
     entries.iter().any(|entry|entry.fields.iter().any(|field|
-        field.ty.as_deref().is_some_and(|ty|ty.starts_with("schema:"))))
+        field.ty.as_deref().is_some_and(crate::hot_schema::graph::graph_text)))
+}
+pub(crate) fn collection_graph_fields(entries:&[WbcSchemaIdentity])->bool{
+    entries.iter().any(|entry|entry.fields.iter().any(|field|
+        field.ty.as_deref().is_some_and(crate::hot_schema::graph::collection_text)))
+}
+fn exact_graph_target<'a>(entries:&'a [WbcSchemaIdentity],target:&str)->Option<&'a WbcSchemaIdentity>{
+    entries.binary_search_by(|child|child.schema_id.as_str().cmp(target)).ok()
+        .and_then(|index|entries.get(index)).filter(|child|child.kind=="hot")
+}
+fn validate_canonical_graph_ids(entries:&[WbcSchemaIdentity])->Result<(),Lib2Error>{
+    for entry in entries.iter().filter(|entry|entry.kind=="hot") {
+        if entry.schema_id!=crate::stable_symbols::schema_identity_id(&entry.package_namespace,&entry.kind,&entry.declared_id)
+            ||entry.fields.iter().chain(&entry.reserved).any(|field|
+                field.field_id!=crate::stable_symbols::field_identity_id(&entry.schema_id,field.declared_id)){
+            return Err(Lib2Error::InvalidSchemaIdentities("nested hot graph has noncanonical persistent schema or field identity".into()));
+        }
+    }
+    Ok(())
+}
+
+#[derive(Debug,Clone,PartialEq,Eq)]
+pub struct HotGraphGlobalEntry {
+    pub slot:u32,
+    /// Canonical collection descriptor, never an erased Ref tag.
+    pub ty:String,
+}
+fn validate_graph_globals(globals:&[HotGraphGlobalEntry],entries:&[WbcSchemaIdentity],program:Option<&WbcProgram>)->Result<(),Lib2Error>{
+    if globals.len()>MAX_HOT_GRAPH_GLOBALS{
+        return Err(Lib2Error::InvalidSchemaIdentities("typed hot collection global limit exceeded".into()));
+    }
+    let modules:std::collections::HashMap<_,_>=program.into_iter().flat_map(|p|p.modules.iter()).map(|m|(m.id,m.name.as_str())).collect();
+    let mut prior=None;
+    for root in globals{
+        if prior.is_some_and(|slot|slot>=root.slot){
+            return Err(Lib2Error::InvalidSchemaIdentities("typed hot collection slots must be sorted unique".into()));
+        }
+        prior=Some(root.slot);
+        let Some(shape)=crate::hot_schema::graph::parse(&root.ty).filter(|_|crate::hot_schema::graph::collection_text(&root.ty)) else{
+            return Err(Lib2Error::InvalidSchemaIdentities("invalid hot global collection descriptor".into()));
+        };
+        let program=program.ok_or_else(||Lib2Error::InvalidSchemaIdentities("typed hot globals need program metadata".into()))?;
+        let global=program.globals.get(root.slot as usize).filter(|g|g.slot==root.slot&&g.hot&&g.reg_type==3)
+            .ok_or_else(||Lib2Error::InvalidSchemaIdentities("typed hot collection slot is not an exact hot Ref global".into()))?;
+        if let Some(id)=shape.schema_id(){
+            let module=modules.get(&global.module)
+                .ok_or_else(||Lib2Error::InvalidSchemaIdentities("typed hot collection module missing".into()))?;
+            if exact_graph_target(entries,id).is_none_or(|schema|schema.module!=*module){
+                return Err(Lib2Error::InvalidSchemaIdentities("typed hot collection root has no exact same-module target schema".into()));
+            }
+        }
+    }
+    if !globals.is_empty(){validate_canonical_graph_ids(entries)?;}
+    Ok(())
 }
 
 fn validate_schema_identities(entries: &[WbcSchemaIdentity]) -> Result<(), Lib2Error> {
@@ -400,27 +456,18 @@ fn validate_schema_identities(entries: &[WbcSchemaIdentity]) -> Result<(), Lib2E
     }
     for entry in entries {
         for field in &entry.fields {
-            let Some(target)=field.ty.as_deref().and_then(|ty|ty.strip_prefix("schema:")) else { continue; };
-            if entry.kind!="hot" || !valid_identity_hex_id(target,"wsch1:")
-                || entries.binary_search_by(|child|child.schema_id.as_str().cmp(target)).ok()
-                    .and_then(|index|entries.get(index)).is_none_or(|child|child.kind!="hot"
-                        ||child.package_namespace!=entry.package_namespace||child.module!=entry.module) {
+            let Some(text)=field.ty.as_deref().filter(|ty|crate::hot_schema::graph::graph_text(ty)) else{continue;};
+            let shape=crate::hot_schema::graph::parse(text).ok_or_else(||
+                Lib2Error::InvalidSchemaIdentities("invalid nested hot field descriptor".into()))?;
+            if entry.kind!="hot" || shape.schema_id().is_some_and(|target|
+                exact_graph_target(entries,target).is_none_or(|child|child.package_namespace!=entry.package_namespace||child.module!=entry.module)){
                 return Err(Lib2Error::InvalidSchemaIdentities("nested hot field has no exact same-module target schema".into()));
             }
         }
     }
-    // Graph-enabled images authenticate the persistent IDs themselves, not
-    // merely their printable shape. Legacy scalar-only section13 encoding
-    // remains byte-compatible and does not acquire this new feature requirement.
-    if has_nested_hot_graph(entries) {
-        for entry in entries.iter().filter(|entry|entry.kind=="hot") {
-            if entry.schema_id!=crate::stable_symbols::schema_identity_id(&entry.package_namespace,&entry.kind,&entry.declared_id)
-                ||entry.fields.iter().chain(&entry.reserved).any(|field|
-                    field.field_id!=crate::stable_symbols::field_identity_id(&entry.schema_id,field.declared_id)){
-                return Err(Lib2Error::InvalidSchemaIdentities("nested hot graph has noncanonical persistent schema or field identity".into()));
-            }
-        }
-    }
+    // Graph-enabled images authenticate persistent IDs, not printable shape.
+    // Legacy scalar-only section13 encoding remains byte-compatible.
+    if has_nested_hot_graph(entries){validate_canonical_graph_ids(entries)?;}
     Ok(())
 }
 
@@ -553,6 +600,7 @@ pub struct Lib2Image {
     pub schema_identities: Vec<WbcSchemaIdentity>,
     /// 与持久 schema 字段对应的已解析默认值（用于 WBC 热更新增字段迁移）。
     pub schema_defaults: Vec<WbcSchemaDefaultEntry>,
+    pub hot_graph_globals:Vec<HotGraphGlobalEntry>,
 }
 
 impl Lib2Image {
@@ -589,6 +637,7 @@ impl Lib2Image {
             static_paths: Vec::new(),
             schema_identities: Vec::new(),
             schema_defaults: Vec::new(),
+            hot_graph_globals:Vec::new(),
         })
     }
 
@@ -721,8 +770,17 @@ impl Lib2Image {
             sections.push((SECTION_SCHEMA_DEFAULTS, payload.buf));
         }
 
-        if has_nested_hot_graph(&self.schema_identities) {
+        validate_graph_globals(&self.hot_graph_globals,&self.schema_identities,self.program.as_ref())?;
+        let collections=collection_graph_fields(&self.schema_identities)||!self.hot_graph_globals.is_empty();
+        if has_nested_hot_graph(&self.schema_identities)||collections{
             sections.push((SECTION_HOT_GRAPH,HOT_GRAPH_MARKER.to_vec()));
+        }
+        if collections{
+            let mut payload=Writer::new();
+            payload.str(HOT_COLLECTION_MARKER);
+            payload.u32(self.hot_graph_globals.len() as u32);
+            for entry in &self.hot_graph_globals{payload.u32(entry.slot);payload.str(&entry.ty);}
+            sections.push((SECTION_HOT_GRAPH_COLLECTIONS,payload.buf));
         }
 
         let mut out = Vec::new();
@@ -789,7 +847,8 @@ impl Lib2Image {
         let mut identity_bytes: Option<Vec<u8>> = None;
         let mut defaults_bytes: Option<Vec<u8>> = None;
         let mut graph_marker: Option<Vec<u8>> = None;
-        let mut seen = [false; 16];
+        let mut collection_bytes:Option<Vec<u8>>=None;
+        let mut seen = [false; 17];
         while r.remaining() > 0 {
             let id = r.u8()?;
             if id == 0 || id as usize >= seen.len() {
@@ -821,6 +880,7 @@ impl Lib2Image {
                 SECTION_IDENTITY => identity_bytes = Some(payload.to_vec()),
                 SECTION_SCHEMA_DEFAULTS => defaults_bytes = Some(payload.to_vec()),
                 SECTION_HOT_GRAPH => graph_marker=Some(payload.to_vec()),
+                SECTION_HOT_GRAPH_COLLECTIONS=>collection_bytes=Some(payload.to_vec()),
                 // 可选段：assets 未识别时跳过，不参与校验。
                 SECTION_ASSETS => {}
                 _ => return Err(Lib2Error::UnknownSection(id)),
@@ -946,7 +1006,25 @@ impl Lib2Image {
             validate_schema_identities(&entries)?;
             lib.schema_identities = entries;
         }
-        let nested=has_nested_hot_graph(&lib.schema_identities);
+        let has_collection_section=collection_bytes.is_some();
+        if let Some(bytes)=collection_bytes{
+            let mut cr=Reader::new(&bytes);
+            if cr.str()?!=HOT_COLLECTION_MARKER{
+                return Err(Lib2Error::InvalidSchemaIdentities("invalid typed hot collection feature marker".into()));
+            }
+            let count=cr.u32()? as usize;
+            if count>MAX_HOT_GRAPH_GLOBALS{return Err(Lib2Error::InvalidSchemaIdentities("typed hot collection global limit exceeded".into()));}
+            let mut entries=Vec::with_capacity(count.min(64));
+            for _ in 0..count{entries.push(HotGraphGlobalEntry{slot:cr.u32()?,ty:cr.str()?});}
+            if cr.remaining()!=0{return Err(Lib2Error::InvalidSchemaIdentities("trailing typed hot collection section bytes".into()));}
+            validate_graph_globals(&entries,&lib.schema_identities,lib.program.as_ref())?;
+            lib.hot_graph_globals=entries;
+        }
+        let collections=collection_graph_fields(&lib.schema_identities)||!lib.hot_graph_globals.is_empty();
+        if collections!=has_collection_section{
+            return Err(Lib2Error::InvalidSchemaIdentities("required typed hot collection feature section missing or unexpected".into()));
+        }
+        let nested=has_nested_hot_graph(&lib.schema_identities)||collections;
         if (nested&&graph_marker.as_deref()!=Some(HOT_GRAPH_MARKER))
             ||(!nested&&graph_marker.is_some()){
             return Err(Lib2Error::InvalidSchemaIdentities("required nested hot graph feature marker missing, invalid or unexpected".into()));
