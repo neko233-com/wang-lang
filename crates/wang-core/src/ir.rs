@@ -27,6 +27,7 @@ pub(crate) use constant_call::check_required as check_required_const_eval;
 #[cfg(all(windows, target_arch = "x86_64", target_env = "msvc"))]
 pub(crate) use constant_call::evaluate_derive_predicate;
 mod constructor;
+mod local_class_owner;
 mod field;
 mod matching;
 mod payload_enum;
@@ -160,7 +161,7 @@ pub use register::{
 pub use statement::checked_scalar_register_graph;
 pub(crate) use statement::{checked_scalar_register_graph_entry, checked_scalar_register_graph_wbc, checked_scalar_register_graph_wbc_entry};
 pub use statement::{
-    executable_body, Body, Instruction, Jump, LoopId, LowerError, RangeBounds, ResultSuccess, Statement,
+    executable_body, executable_owned_body, Body, Instruction, Jump, LoopId, LowerError, RangeBounds, ResultSuccess, Statement,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

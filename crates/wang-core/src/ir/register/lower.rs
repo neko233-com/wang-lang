@@ -2283,6 +2283,13 @@ impl Lower<'_> {
                             }
                             _ => layout.payload_type(variant)?,
                         };
+                        // The host projects a real counted Rc payload into a
+                        // temporary handle even if the subject is a local.
+                        // Retire it at the existing statement owner boundary.
+                        // Scalar payloads do not participate in this custody.
+                        if self.wbc_annotations && layout.owns_rc() && is_scoped_owner(&payload_ty) {
+                            self.owner_expressions += 1;
+                        }
                         let payload_kind = Kind::of(&payload_ty)?;
                         let payload_reg = self.reg(payload_kind)?;
                         self.emit(Op::InlineSumPayload {

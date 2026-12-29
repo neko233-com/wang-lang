@@ -143,6 +143,7 @@ impl FunctionBody {
 #[derive(Debug, Default)]
 struct BodyCache {
     statements: OnceLock<Result<Body, LowerError>>,
+    owned_statements: OnceLock<Result<Option<Body>, LowerError>>,
     registers: OnceLock<Option<super::register::Program>>,
     wbc_registers: OnceLock<Option<super::register::Program>>,
 }
@@ -169,7 +170,7 @@ fn register_wbc_program<'a>(
     project: &CheckedProject, function: &'a FnDef,
 ) -> Option<&'a super::register::Program> {
     function.statements.0.wbc_registers.get_or_init(|| {
-        let body = executable_body(project, function).ok().flatten()?;
+        let body = executable_owned_body(project, function).ok().flatten()?;
         super::register::compile_wbc(project, function, body)
     }).as_ref()
 }
@@ -178,7 +179,7 @@ fn register_wbc_entry_program<'a>(
     project: &CheckedProject, function: &'a FnDef,
 ) -> Option<&'a super::register::Program> {
     function.statements.0.wbc_registers.get_or_init(|| {
-        let body = executable_body(project, function).ok().flatten()?;
+        let body = executable_owned_body(project, function).ok().flatten()?;
         super::register::compile_wbc_entry(project, function, body)
     }).as_ref()
 }
@@ -248,6 +249,19 @@ pub fn executable_body<'a>(
         .as_ref()
         .map(Some)
         .map_err(|error| *error)
+}
+
+/// Backend-only lexical scalar replacement; a body without an exact proof
+/// reuses the ordinary cached body. Source execution remains unchanged.
+#[doc(hidden)]
+pub fn executable_owned_body<'a>(project:&CheckedProject,function:&'a FnDef)->Result<Option<&'a Body>,LowerError>{
+    let Some(source)=&function.body else{return Ok(None);};
+    let transformed=function.statements.0.owned_statements.get_or_init(|| {
+        let owned=super::local_class_owner::lower(project,function,source)
+            .map_err(|(span,message)|LowerError{span,message})?;
+        owned.as_ref().map(|block|Body::lower(project,block)).transpose()
+    });
+    match transformed {Ok(Some(body))=>Ok(Some(body)),Ok(None)=>executable_body(project,function),Err(error)=>Err(*error)}
 }
 
 impl Body {

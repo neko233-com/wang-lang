@@ -1,0 +1,73 @@
+class Child { value:int32; }
+class Holder { child:Option<Rc<Child>>; }
+@Test
+fn HolderScopeReleasesStrongChild(){
+ const a=Rc.New(new Child{value:7});
+ const w=a.Downgrade();
+ AssertEq(w.StrongCount(),1);
+ {
+   const h=new Holder{child:w.Upgrade()};
+   AssertEq(w.StrongCount(),2);
+   AssertEq(match(h.child){Option.Some(x)=>x.Get().value,Option.None()=>-1},7);
+ }
+ AssertEq(w.StrongCount(),1);
+}
+
+fn EarlyExit(w: Weak<Child>) -> int32 {
+    const h=new Holder{child:w.Upgrade()};
+    AssertEq(w.StrongCount(),2);
+    return match(h.child){Option.Some(x)=>x.Get().value,Option.None()=>-1};
+}
+
+@Test
+fn FieldReplacementAndEarlyExit(){
+    const a=Rc.New(new Child{value:7});
+    const w=a.Downgrade();
+    {
+        const h=new Holder{child:w.Upgrade()};
+        h.child=h.child;
+        AssertEq(w.StrongCount(),2);
+        h.child=Option.None();
+        AssertEq(w.StrongCount(),1);
+        h.child=w.Upgrade();
+        AssertEq(w.StrongCount(),2);
+    }
+    AssertEq(w.StrongCount(),1);
+    AssertEq(EarlyExit(w),7);
+    AssertEq(w.StrongCount(),1);
+}
+
+@Test
+fn MatchTemporaryOwner(){
+    const a=Rc.New(new Child{value:7});
+    const w=a.Downgrade();
+    {
+        const o=w.Upgrade();
+        AssertEq(w.StrongCount(),2);
+        AssertEq(match(o){Option.Some(x)=>x.Get().value,Option.None()=>-1},7);
+        AssertEq(w.StrongCount(),2);
+    }
+    AssertEq(w.StrongCount(),1);
+}
+
+fn BorrowedRead(h:Holder)->int32 {
+    return match(h.child){Option.Some(x)=>x.Get().value,Option.None()=>-1};
+}
+
+@Test
+fn BorrowAndShadowKeepOrdinaryClassIdentity(){
+    const a=Rc.New(new Child{value:7});
+    const w=a.Downgrade();
+    const h=new Holder{child:w.Upgrade()};
+    AssertEq(BorrowedRead(h),7);
+    {
+        const h=new Holder{child:w.Upgrade()};
+        AssertEq(w.StrongCount(),3);
+        AssertEq(BorrowedRead(h),7);
+        h.child=Option.None();
+    }
+    AssertEq(w.StrongCount(),2);
+    AssertEq(BorrowedRead(h),7);
+    h.child=Option.None();
+    AssertEq(w.StrongCount(),1);
+}

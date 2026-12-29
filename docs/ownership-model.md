@@ -303,3 +303,40 @@ P0 signoff.
 缓冲区内容直接修改。整个接收者在参数求值期间保留，别名、全局、
 反射、任务/捕获或挂起使资格失效。三后端实际对拍通过，不涉及一般
 成员借用或无签名存档的真实性。
+
+## Certified lexical local class field / 受检局部类字段的所有权
+
+A fresh, immutable local instance of a concrete, non-generic top-level class
+with exactly one explicitly initialized `Option<Rc<T>>` field can be lowered
+as that existing lexical owned slot in executable WBC and native code. The
+proof checks the actual constructor, nominal class and field types, and every
+use of the unambiguous local binding. Only its direct checked field read or
+replacement may remain; a bare class alias, argument, return, captured class,
+shadowed name, callback or unproved suspension retains the ordinary class path.
+This is scalar replacement of an unobservable allocation, not implicit class
+reference counting or a change to the public class ABI. Ordinary class
+composition and the source VM are unchanged. Replacement retains the new
+owner before releasing the old, including self-assignment. The existing
+lexical owner cleanup handles scope and early return without a new C symbol,
+new WBC opcode, or broad object free. WBC additionally accounts for the real
+Rc temporary produced by a `match` payload even when the subject is a local.
+
+An exact earlier scope observation was strong count `1 → 2 → 1` in source VM
+but `1 → 2 → 2` in WBC/native. The corrected compiler SHA-256
+`6165a514bd27dbc907f671c20e32ec9cc05030620c1259cf13078f889384b24a` on physical
+Mac arm64 passed strict ownership and [four focused tests](../tests/OwnedLocalClassField.test.wang)
+4/4 each on source VM, WBC and stock native (`CWANG=0`). These include direct
+scope release, self-replacement/None/reacquisition and early return,
+independent Rc match temporary retirement, and shadowed/borrowed ordinary
+class identity with explicit field clearing. The existing `RcOptionFieldStorage`
+borrowed call and ordinary class/List/Map composition also passed WBC/native
+1/1 each. General escaping or passed owner classes do not acquire a new
+lifetime guarantee here: an ordinary `read_child(holder)` class argument is
+still accepted, but automatic lexical child retirement through that alias
+boundary has not been proved. General class owner transfer/cleanup and
+arbitrary match-guard lifetime edges remain separate work. No blanket class
+free, cycle collection, tracing GC, or cross-platform native signoff.
+
+中文：该优化仅覆盖可证明不逃逸的单字段局部类，不是通用类析构机制。
+未获证明的别名、普通类参数等保持现有行为，不宣称字段自动释放已经实现；
+以上实测只覆盖对应的 Mac arm64 源码 VM、WBC 和 stock native 范围。

@@ -35,7 +35,7 @@ use wang_core::checker::{CheckedProject, CheckedTaskLeafLink, FnDef, Res};
 use wang_core::driver::Build;
 use wang_core::ir::{CheckedMember, DynamicFixedFieldIndex, FieldPlan, FixedFieldIndex, ValueFieldKind};
 use wang_core::ir::{
-    executable_body, Assertion, AssertionInput, Body, BufferText, Call, CallTarget,
+    executable_body, executable_owned_body, Assertion, AssertionInput, Body, BufferText, Call, CallTarget,
     ClassEqualityField, ClassEqualityPlan, ConstructorPlan, CLASS_EQUALITY_ERROR,
     Division, DivisionResult,
     FloatRelation, IndexPlan, IndexStorage, Inputs, Integer, Jump, LoopId, MatchPlan, NumericTrap,
@@ -2266,7 +2266,7 @@ impl<'a> AotCompiler<'a> {
             self.emit_fail(builder, "locally produced deadline worker is continuation-only")?;
             self.emit_test_failure_check(builder, state)?;
             builder.ins().trap(cranelift_codegen::ir::TrapCode::user(1).expect("valid trap code"));
-        } else if let Some(body) = executable_body(self.program, f).map_err(|e| e.to_string())? {
+        } else if let Some(body) = executable_owned_body(self.program, f).map_err(|e| e.to_string())? {
             if self.self_link_win64 && self.runtime.plugin.is_none()
                 && !self.test_mode && !state.fallible_task_frame
             {
