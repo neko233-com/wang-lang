@@ -95,3 +95,55 @@ fn radix_round_trip() {
         base += 1;
     }
 }
+
+@Test
+fn BigIntBoundedMultiplicationValidatesRawAndLimbBudgets() {
+    const small = bigint.try_multiply_limited("-0009", "3", 5, 4);
+    Assert(small.ok);
+    AssertEq(small.value, "-27");
+    AssertEq(small.code, "");
+    const large = bigint.try_multiply_limited("-999999999999999999", "999999999999999999", 19, 9);
+    Assert(large.ok);
+    AssertEq(large.value, "-999999999999999998000000000000000001");
+    const rejected = bigint.try_multiply_limited("999999999999999999", "999999999999999999", 18, 8);
+    Assert(!rejected.ok);
+    AssertEq(rejected.code, "work_limit");
+    AssertEq(rejected.value, "");
+    AssertEq(bigint.try_multiply_limited("000001", "0", 5, 9).code, "input_limit");
+    AssertEq(bigint.try_multiply_limited("１", "2", 1, 9).code, "input_limit");
+    AssertEq(bigint.try_multiply_limited("１", "2", 3, 9).code, "invalid_operand");
+    AssertEq(bigint.try_multiply_limited("1_0", "2", 3, 9).code, "invalid_operand");
+    AssertEq(bigint.try_multiply_limited("2", "3", 0, 4).code, "invalid_limit");
+    AssertEq(bigint.try_multiply_limited("2", "3", 16385, 4).code, "invalid_limit");
+    AssertEq(bigint.try_multiply_limited("2", "3", 1, 10000001).code, "invalid_limit");
+    AssertEq(bigint.try_multiply_limited("-00", "0", 3, 1).value, "0");
+}
+
+@Test
+fn BigIntBoundedDivisionPreservesTruncationAndRejectsWithoutPartialOutput() {
+    const small = bigint.try_div_rem_limited("-17", "5", 3, 6);
+    Assert(small.ok);
+    AssertEq(small.quotient, "-3");
+    AssertEq(small.remainder, "-2");
+    AssertEq(bigint.try_div_rem_limited("-17", "5", 3, 5).code, "work_limit");
+    const long = bigint.try_div_rem_limited("-1000000000000000000", "1000000000", 20, 1158);
+    Assert(long.ok);
+    AssertEq(long.quotient, "-1000000000");
+    AssertEq(long.remainder, "0");
+    const fail = bigint.try_div_rem_limited("-1000000000000000000", "1000000000", 20, 1157);
+    Assert(!fail.ok);
+    AssertEq(fail.code, "work_limit");
+    AssertEq(fail.quotient, "");
+    AssertEq(fail.remainder, "");
+    AssertEq(bigint.try_div_rem_limited("1", "-000", 4, 6).code, "division_by_zero");
+    AssertEq(bigint.try_div_rem_limited("1", "00000", 4, 6).code, "input_limit");
+    AssertEq(bigint.try_div_rem_limited("-", "1", 4, 6).code, "invalid_operand");
+    AssertEq(bigint.try_div_rem_limited("1", "1", 4, 0).code, "invalid_limit");
+    const zero = bigint.try_div_rem_limited("-0", "-1000000000", 11, 3);
+    Assert(zero.ok);
+    AssertEq(zero.quotient, "0");
+    AssertEq(zero.remainder, "0");
+    const positive = bigint.try_div_rem_limited("17", "-5", 3, 6);
+    AssertEq(positive.quotient, "-3");
+    AssertEq(positive.remainder, "2");
+}

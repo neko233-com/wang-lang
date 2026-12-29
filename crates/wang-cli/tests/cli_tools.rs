@@ -2079,3 +2079,25 @@ fn main() {
 "#).unwrap();
     compare_vm_archive_native(dir, b"origin checked\n");
 }
+
+#[test]
+fn bigint_bounded_contract_runs_vm_archive_native() {
+    let scratch = AppScratch(scratch("bigint-bounded"));
+    let dir = &scratch.0;
+    std::fs::write(dir.join("main.wang"), r#"
+import bigint;
+fn main() {
+    const product = bigint.try_multiply_limited("-999999999999999999", "999999999999999999", 19, 9);
+    Assert(product.ok && product.value == "-999999999999999998000000000000000001");
+    const division = bigint.try_div_rem_limited("-17", "5", 3, 6);
+    Assert(division.ok && division.quotient == "-3" && division.remainder == "-2");
+    const refused = bigint.try_div_rem_limited("999999999999999999", "1000000000", 18, 10);
+    Assert(!refused.ok && refused.code == "work_limit" && refused.quotient == "" && refused.remainder == "");
+    Assert(bigint.try_div_rem_limited("1", "-00", 3, 10).code == "division_by_zero");
+    Assert(bigint.try_multiply_limited("000001", "0", 5, 9).code == "input_limit");
+    Assert(bigint.mul("2", "3") == "6");
+    Io.Println("bigint bounded");
+}
+"#).unwrap();
+    compare_vm_archive_native(dir, b"bigint bounded\n");
+}

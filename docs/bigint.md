@@ -40,3 +40,14 @@ fn main() {
 无模块策略时直接 `import bigint;`。启用 allow 时须允许 `bigint` 及用到的宿主原语（如 `Bytes`、`List`、`ToString`、`Panic`），调用方本身的 `Io` 等另计。无需文件、进程、网络或时钟权限。内置注册不等于把此包加入所有程序：没有导入边的用户模块图与 WBC 打包镜像不应出现该包。VM 宿主仍携带标准库注册表。
 
 集中验收输入：[算术与进制](../crates/wang-core/stdlib/tests/BigInt.test.wang)、[导入与归档](../crates/wang-core/tests/package_contracts.rs)、[失败与策略](../crates/wang-core/tests/stdlib_policy.rs)、[综合示例](../examples/Tests.test.wang)。需分别核对 VM、native 及归档重载；Wasm 按实验目标单列。
+
+## Recoverable bounded multiplication and division
+
+`try_multiply_limited(a, b, max_input_bytes, max_limb_work) -> MultiplyResult` and `try_div_rem_limited(a, b, max_input_bytes, max_limb_work) -> DivisionResult` reuse exact arithmetic but validate both operands before multiplication or long division. They are intended for untrusted web/game backend input. Existing APIs retain their previous panic behavior and semantics.
+
+- The byte limit applies separately to each original input, including leading sign and zeros. Accepted configured limits are 1..16,384 input bytes and 1..10,000,000 estimated limb-work units. Length is checked before constructing a parsed number, and malformed decimal operands return `invalid_operand`; signed zero is accepted and normalized.
+- With normalized base-10^9 limb counts n and m, multiplication admits work only when n+m+1+n*m is within the work limit. Division charges n+m+1+3*n for a one-limb divisor and n+m+1+128*n*(m+1) for a multi-limb divisor. These deliberately conservative algorithmic admission estimates precede arithmetic expansion. They do not measure elapsed time, CPU instructions, precise allocation, or all parsing/rendering work. Input itself is separately bounded.
+- Errors return `ok=false`, `code` as `invalid_limit`, `input_limit`, `invalid_operand`, `work_limit` or `division_by_zero` (division only); product, quotient and remainder fields are empty on failure. No partial result is exposed. Success returns `ok=true`, empty code and canonical decimal outputs. Division truncates toward zero; a nonzero remainder retains the dividend's sign. A normalized zero denominator, including `-000`, is rejected before arithmetic.
+- This is not constant-time cryptography or a cancellation/deadline guarantee. Configure smaller work limits for latency-sensitive requests.
+
+Focused Mac arm64 receipt: embedded BigInt VM/native each passed 8/8; CLI source VM, executable WBC archive and native passed one shared contract fixture. No other-platform or throughput claim.

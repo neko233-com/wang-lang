@@ -8,6 +8,8 @@
 
 ### Added
 
+- `bigint.try_multiply_limited` and `bigint.try_div_rem_limited` provide recoverable bounded exact arithmetic, rejecting malformed operands, zero division and configured work/input limits without partial results.
+
 - `uri.origin` and `uri.same_origin` provide bounded canonical textual HTTP/S origin comparison, including numeric/default ports, validated IPv6 spellings, and explicit ambiguous numeric host refusal. They do not perform DNS or authorize a network destination.
 
 - Stable bounded heap registration snapshots and data-only timer schedule snapshot/restore preserve equal-deadline order, logical clock and periodic phase. Restore validates a private candidate before changing any receiver state.

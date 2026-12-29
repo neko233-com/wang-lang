@@ -410,3 +410,68 @@ pub fn to_base(s: string, radix: int32) -> string {
     while (reversed.Len() > 0) { result.Push(reversed.Pop()); }
     return result.Join("");
 }
+
+pub class MultiplyResult {
+    ok: bool;
+    code: string;
+    value: string;
+}
+
+pub class DivisionResult {
+    ok: bool;
+    code: string;
+    quotient: string;
+    remainder: string;
+}
+
+fn multiply_failure(code: string) -> MultiplyResult {
+    return new MultiplyResult { ok: false, code: code, value: "" };
+}
+
+fn division_failure(code: string) -> DivisionResult {
+    return new DivisionResult { ok: false, code: code, quotient: "", remainder: "" };
+}
+
+// The raw budget includes the sign and leading zeros, not just normalized
+// digits. The hard limits keep admission and estimated limb work bounded.
+fn bounded_operand_error(a: string, b: string, max_input_bytes: int32, max_limb_work: int64) -> string {
+    if (max_input_bytes < 1 || max_input_bytes > 16384 || max_limb_work < 1 || max_limb_work > 10000000) {
+        return "invalid_limit";
+    }
+    if (a.Len() > max_input_bytes || b.Len() > max_input_bytes) { return "input_limit"; }
+    if (Bytes.FromString(a).Len() > max_input_bytes || Bytes.FromString(b).Len() > max_input_bytes) {
+        return "input_limit";
+    }
+    if (!is_valid(a) || !is_valid(b)) { return "invalid_operand"; }
+    return "";
+}
+
+// The estimates are explicit algorithmic admission units, not measured CPU
+// instructions, elapsed time or exact temporary allocation counts.
+pub fn try_multiply_limited(a: string, b: string, max_input_bytes: int32, max_limb_work: int64) -> MultiplyResult {
+    const code = bounded_operand_error(a, b, max_input_bytes, max_limb_work);
+    if (code != "") { return multiply_failure(code); }
+    const x = parse(a);
+    const y = parse(b);
+    const n = x.limbs.Len() as int64;
+    const m = y.limbs.Len() as int64;
+    if (n + m + 1 + n * m > max_limb_work) { return multiply_failure("work_limit"); }
+    return new MultiplyResult { ok: true, code: "", value: render(product(x, y)) };
+}
+
+pub fn try_div_rem_limited(a: string, b: string, max_input_bytes: int32, max_limb_work: int64) -> DivisionResult {
+    const code = bounded_operand_error(a, b, max_input_bytes, max_limb_work);
+    if (code != "") { return division_failure(code); }
+    const x = parse(a);
+    const y = parse(b);
+    const n = x.limbs.Len() as int64;
+    const m = y.limbs.Len() as int64;
+    if (m == 0) { return division_failure("division_by_zero"); }
+    var work = n + m + 1;
+    if (m == 1) { work += n * 3; }
+    else { work += n * (m + 1) * 128; }
+    if (work > max_limb_work) { return division_failure("work_limit"); }
+    const q = zero();
+    const r = divide(x, y, q);
+    return new DivisionResult { ok: true, code: "", quotient: render(q), remainder: render(r) };
+}
