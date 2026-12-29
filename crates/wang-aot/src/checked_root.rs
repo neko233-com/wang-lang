@@ -308,12 +308,12 @@ fn scalar_step(p: &CheckedProject, inst: &Instruction) -> bool {
     }
 }
 
-#[cfg(all(test, target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
-mod tests {
+#[cfg(test)]
+mod fixture {
     use super::*;
     use crate::tests::in_memory_build;
 
-    const SOURCE: &str = r#"
+    pub(super) const SOURCE: &str = r#"
         async fn report(event: Task) {
             const ok = await event.Join();
             if (ok) { Io.Println(42); } else { Panic("observer"); }
@@ -325,6 +325,37 @@ mod tests {
             const applied = target.Cancel();
         }
     "#;
+
+    pub(super) fn erased_build(binding: &str) -> wang_core::Build {
+        let marker = format!("const {binding} =");
+        assert_eq!(SOURCE.matches(&marker).count(), 1, "fixture binding {binding}");
+        let source = SOURCE.replacen(&marker, &format!("const {binding}: any ="), 1);
+        assert_ne!(source, SOURCE, "fixture must erase {binding}");
+        let build = in_memory_build(&source);
+        let p = build.program.as_ref();
+        let main = &p.functions[&p.main_key().unwrap()];
+        let body = executable_body(p, main).unwrap().unwrap();
+        let erased = body.instructions.iter().find_map(|inst| match &inst.op {
+            Statement::Bind { name, init } if name == binding => Some(init),
+            _ => None,
+        }).unwrap();
+        assert_eq!(ty(p, erased), Some(&Type::Any));
+        build
+    }
+
+    #[test]
+    fn fs_root_fixture_explicit_erasure_has_checked_any() {
+        for binding in ["waiter", "applied"] {
+            erased_build(binding);
+        }
+    }
+}
+
+#[cfg(all(test, target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+mod tests {
+    use super::*;
+    use super::fixture::{erased_build, SOURCE};
+    use crate::tests::in_memory_build;
 
     #[test]
     fn fs_root_plan_binds_actual_roles_without_switching_runtime() {
@@ -384,16 +415,7 @@ mod tests {
     #[test]
     fn fs_root_plan_does_not_claim_explicitly_erased_results() {
         for binding in ["waiter", "applied"] {
-            let source = SOURCE.replace(&format!("let {binding} ="), &format!("let {binding}: any ="));
-            let build = in_memory_build(&source);
-            let p = build.program.as_ref();
-            let main = &p.functions[&p.main_key().unwrap()];
-            let body = executable_body(p, main).unwrap().unwrap();
-            let erased = body.instructions.iter().find_map(|inst| match &inst.op {
-                Statement::Bind { name, init } if name == binding => Some(init),
-                _ => None,
-            }).unwrap();
-            assert_eq!(ty(p, erased), Some(&Type::Any));
+            let build = erased_build(binding);
             let compiler = AotCompiler::new(&build, false, None, Vec::new(), false).unwrap();
             assert!(compiler.root_plan.is_none(), "{binding}");
         }
