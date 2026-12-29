@@ -362,6 +362,7 @@ pub struct LoadedSymbols {
     nested_sum_boundaries:HashMap<usize,(Vec<(usize,InlineSum)>,Option<InlineSum>)>,
     using_resource_enabled:bool,
     packed_wbc_enabled:bool,
+    task_list_enabled:bool,
     scoped_callable_boundaries:HashMap<usize,Vec<(usize,crate::ir::scoped_callable::ScopedCallableSig)>>,
     owned_callable_results:HashMap<usize,crate::ir::scoped_callable::ScopedCallableSig>,
     wide_pod_boundaries:HashMap<usize,(Vec<(usize,TypeHandle,[u8;32])>,Option<(TypeHandle,[u8;32])>)>,
@@ -490,6 +491,7 @@ impl LoadedSymbols {
             nested_sum_boundaries,
             using_resource_enabled:false,
             packed_wbc_enabled:false,
+            task_list_enabled:false,
             scoped_callable_boundaries,
             owned_callable_results,
             wide_pod_boundaries,
@@ -632,7 +634,7 @@ fn scoped_owner(value: &HostValue) -> bool {
     matches!(
         value,
         HostValue::Rc(_) | HostValue::Arc(_) | HostValue::RcFromArc(_)
-            | HostValue::WeakRc(_) | HostValue::WeakArc(_) | HostValue::LocalRcOption(_) | HostValue::WideTaskOutcome(_)
+            | HostValue::WeakRc(_) | HostValue::WeakArc(_) | HostValue::LocalRcOption(_) | HostValue::WideTaskOutcome(_) | HostValue::WbcTaskList(_)
     )
 }
 
@@ -648,6 +650,10 @@ pub struct HostHandleTable {
     pub(crate) fs_grants: Arc<crate::builtins::FsGrants>,
     // Stable process handles escaping an exported call belong to this host.
     process_roots: HashMap<u64, Pin>,
+    task_root:Option<Arc<()>>,
+    task_list_authority:task_list::Authority,
+    task_list_seen:bool,
+    task_list_provenance:Option<Arc<super::bytecode::TaskListProvenance>>,
     slots: Vec<HostSlot>,
     free: Vec<u32>,
     live: usize,
@@ -691,6 +697,7 @@ impl HostHandleTable {
 
     fn insert_slot(&mut self, value: HostValue, ty: TypeHandle, pinned: bool) -> u64 {
         self.has_nested_sum_values|=value.inline_layout().is_some_and(InlineSum::has_nested);
+        self.task_list_seen|=matches!(value,HostValue::WbcTaskList(_));
         self.live += 1;
         while let Some(index) = self.free.pop() {
             let slot = &mut self.slots[index as usize];
@@ -2184,6 +2191,7 @@ impl LoadedLib {
         let mut symbols=LoadedSymbols::from_image(&lib.image);
         symbols.using_resource_enabled=lib.validate_using_resources().map_err(VmModuleError::Load)?;
         symbols.packed_wbc_enabled=lib.validate_packed_wbc().map_err(VmModuleError::Load)?;
+        symbols.task_list_enabled=lib.validate_task_lists().map_err(VmModuleError::Load)?;
         symbols.virtual_plan=virtual_plan;
         // Reject malformed bytecode before any install/activation. Previously
         // verification only ran on the first call, so a bad candidate could
@@ -2950,6 +2958,8 @@ pub type WbcReloadSlot = Arc<Mutex<Option<Vec<u8>>>>;
 
 mod private_field_scope;
 mod using_resource;
+mod task_list;
+pub use task_list::WbcTaskList;
 mod packed_wbc;
 
 pub struct HybridHost<'a> {
@@ -3476,6 +3486,8 @@ impl HybridHost<'_> {
         }
         #[cfg(not(target_arch = "wasm32"))]
         let fs_grants = self.handles.fs_grants.clone();
+        if symbols.task_list_enabled{let _=self.handles.task_root.get_or_insert_with(||Arc::new(()));}
+        let task_root=self.handles.task_root.clone();
         let worker_inputs = Arc::new(Mutex::new(Some(worker_inputs)));
         let runner_inputs = Arc::clone(&worker_inputs);
         let drop_slot = Arc::clone(&worker_inputs);
@@ -3491,6 +3503,7 @@ impl HybridHost<'_> {
             let resume_host_args = host_args.clone();
             let resume_natives = natives.clone();
             let resume_net = net.clone();
+            let resume_task_root=task_root.clone();
             #[cfg(not(target_arch = "wasm32"))]
             let resume_fs_grants = fs_grants.clone();
             let resume_unit = unit.clone();
@@ -3505,6 +3518,7 @@ impl HybridHost<'_> {
             let mut handles = HostHandleTable {
                 #[cfg(not(target_arch = "wasm32"))]
                 fs_grants: resume_fs_grants.clone(),
+                task_root:resume_task_root.clone(),
                 ..Default::default()
             };
             let mut shared_handles = Vec::with_capacity(shared.len());
@@ -3576,6 +3590,7 @@ impl HybridHost<'_> {
                 let mut handles = HostHandleTable {
                     #[cfg(not(target_arch = "wasm32"))]
                     fs_grants,
+                    task_root,
                     ..Default::default()
                 };
                 let worker_args: Vec<BcValue> = worker_inputs
@@ -3764,8 +3779,11 @@ impl VmHost for HybridHost<'_> {
     }
     fn reject_scoped_callable_suspend(&mut self)->Result<(),VmError>{if self.packed_live(){return Err(VmError::Native("E_PACKED_ESCAPE: packed owner cannot cross suspension".into()));}if !self.handles.using_leases.is_empty(){return Err(VmError::Native("E_RESOURCE_ESCAPE: using owner cannot cross suspension".into()));}if !self.handles.scoped_callables.is_empty()||self.handles.owner_frames.iter().any(|frame|!frame.wide_pod_records.is_empty()){return Err(VmError::Native("E_SCOPED_CALLABLE_ESCAPE: borrowed callable cannot cross suspension".into()));}Ok(())}
     fn reject_using_value(&self,value:BcValue)->Result<(),VmError>{self.reject_using_escape(value)}
-    fn finish_using_owner_frame(&mut self,result:Result<BcValue,VmError>)->Result<BcValue,VmError>{let result=if matches!(&result,Ok(value) if packed_wbc::is_private(*value)){Err(VmError::Native("E_PACKED_ESCAPE: packed carrier cannot return".into()))}else{result};self.finish_packed_frame();self.finish_using_owners(result)}
+    fn finish_using_owner_frame(&mut self,result:Result<BcValue,VmError>)->Result<BcValue,VmError>{let result=if matches!(&result,Ok(value) if self.is_task_list(*value)){Err(VmError::Native("E_TASK_LIST_ESCAPE: local Task list cannot return".into()))}else if matches!(&result,Ok(value) if packed_wbc::is_private(*value)){Err(VmError::Native("E_PACKED_ESCAPE: packed carrier cannot return".into()))}else{result};self.finish_packed_frame();self.finish_using_owners(result)}
     fn validate_builtin_resource_args(&mut self,builtin:u32,args:&[BcValue])->Result<(),VmError>{
+        if task_list::is_builtin(builtin)||matches!(builtin,BUILTIN_OWNER_BIND|BUILTIN_OWNER_RELEASE)&&args.first().is_some_and(|v|self.is_task_list(*v)){
+            return self.reject_callable_escape_args(args.get(1..).unwrap_or(&[]));
+        }
         if let Some(op)=crate::ir::packed_wbc::Op::decode(builtin){
             use crate::ir::packed_wbc::Op;
             let count=match op{Op::New(_)=>0,Op::Copy=>2,_=>1};
@@ -3823,6 +3841,13 @@ impl VmHost for HybridHost<'_> {
         if !Arc::ptr_eq(&tag.namespace,&lib.symbols().nominal_namespace)||self.symbols.is_none_or(|symbols|!Arc::ptr_eq(&symbols.nominal_namespace,&tag.namespace)){return Err(VmError::Native("E_DELEGATE_TARGET: stale delegate generation".into()));}
         let (actual,code)=delegate_definition(lib.image(),lib.program(),tag.method).ok_or_else(||VmError::Native("E_DELEGATE_TARGET: delegate target missing".into()))?;
         if tag.signature!=signature||actual!=signature{return Err(VmError::Native("E_DELEGATE_SIGNATURE: delegate signature mismatch".into()));}Ok(code)
+    }
+    fn stamp_task_list_provenance(&mut self,value:BcValue)->Result<(),VmError>{
+        if self.symbols.is_some_and(|s|s.task_list_enabled){
+            let provenance=self.task_list_provenance()?;
+            super::bytecode::stamp_task_list_provenance(value,provenance)?;
+        }
+        Ok(())
     }
     fn task_outcome_kind(&self, method: u64) -> Option<TaskOutcomeKind> {
         let key = MethodHandle(u32::try_from(method).ok()?);
@@ -4301,7 +4326,11 @@ impl VmHost for HybridHost<'_> {
     fn call_builtin(&mut self,builtin:u32,args:&[BcValue])->Result<BcValue,VmError>{
         if let Some(op)=crate::ir::packed_wbc::Op::decode(builtin){return self.packed_builtin(op,args);}
         if using_resource::is_builtin(builtin){return self.using_builtin(builtin,args);}
-        for &value in args{self.reject_using_escape(value)?;}
+        if task_list::is_builtin(builtin){return self.task_list_builtin(builtin,args);}
+        if matches!(builtin,BUILTIN_OWNER_BIND|BUILTIN_OWNER_RELEASE)&&args.first().is_some_and(|v|self.is_task_list(*v)){
+            self.task_list_resolve(*args.first().unwrap())?;
+            for &value in &args[1..]{self.reject_using_escape(value)?;}
+        }else{for &value in args{self.reject_using_escape(value)?;}}
         if self.handles.has_nested_sum_values{for value in args{self.reject_nested_sum_escape(*value)?;}}
         use super::bytecode::{BUILTIN_TYPED_COLLECTION_NEW,BUILTIN_TYPED_COLLECTION_ERASE,BUILTIN_TYPED_COLLECTION_RESTORE};
         if builtin==super::bytecode::BUILTIN_CHANNEL_CREATE_FIELD_I64{

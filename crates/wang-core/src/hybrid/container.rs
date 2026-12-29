@@ -94,6 +94,7 @@ fn using_resource_section(image:&WangImage,program:Option<&WbcProgram>,code:&Cod
 }
 const SECTION_PACKED_WBC:u8=32;
 const SECTION_POD_TREE:u8=33;
+const SECTION_TASK_LIST:u8=34;
 const PACKED_WBC_MARKER:&[u8]=b"wang.lexical-packed/1";
 fn packed_wbc_section(image:&WangImage,program:Option<&WbcProgram>,code:&CodeUnit)->Result<Option<Vec<u8>>,Lib2Error>{
     use crate::hybrid::bytecode::*;
@@ -119,6 +120,34 @@ fn packed_wbc_section(image:&WangImage,program:Option<&WbcProgram>,code:&CodeUni
     }
     if rows.is_empty(){return Ok(None);}
     let mut w=Writer::new();w.bytes(PACKED_WBC_MARKER);w.u32(rows.len().try_into().map_err(|_|invalid())?);
+    for (method,owner,body,pc,builtin,a,b,c) in rows{w.u32(method);w.u32(owner);w.u32(body);w.u32(pc);w.u32(builtin);w.u8(a);w.u8(b);w.u8(c);}
+    Ok(Some(w.buf))
+}
+const TASK_LIST_MARKER:&[u8]=b"wang.lexical-task-list/1";
+fn task_list_section(image:&WangImage,program:Option<&WbcProgram>,code:&CodeUnit)->Result<Option<Vec<u8>>,Lib2Error>{
+    use crate::hybrid::bytecode::*;
+    let invalid=||Lib2Error::InvalidSchemaIdentities("E_TASK_LIST_OWNER: exact task-list opcode/method provenance mismatch".into());
+    let mut rows=Vec::new();
+    for (method_index,body) in code.methods.iter().enumerate(){
+        let mut found=None;
+        for (pc,ins) in body.code.iter().enumerate(){
+            if ins.op!=Op::CallBuiltin||!(BUILTIN_TASK_LIST_NEW..=BUILTIN_TASK_LIST_CLEAR).contains(&ins.imm){continue;}
+            let method=if let Some(method)=found{method}else{
+                let mut matches=image.methods.iter().filter(|m|m.code.is_some_and(|c|c.unit==0&&c.method as usize==method_index));
+                let method=matches.next().ok_or_else(invalid)?;
+                if matches.next().is_some()||!method.flags.contains(crate::hybrid::image::MethodFlags::STATIC)||method.flags.0&(crate::hybrid::image::MethodFlags::NATIVE|crate::hybrid::image::MethodFlags::SOURCE_ONLY|crate::hybrid::image::MethodFlags::VIRTUAL)!=0{return Err(invalid());}
+                let program=program.ok_or_else(invalid)?;
+                let function=program.functions.iter().find(|f|f.id==method.handle.0);
+                let module=program.modules.iter().find(|m|m.id==method.owner.0);
+                let owner=image.types.iter().find(|t|t.id==method.owner);
+                if !function.zip(module).zip(owner).is_some_and(|((f,m),t)|f.module==m.id&&f.code_index as usize==method_index&&f.name==method.name&&t.name==m.name){return Err(invalid());}
+                found=Some(method);method
+            };
+            rows.push((method.handle.0,method.owner.0,method_index as u32,pc as u32,ins.imm,ins.a,ins.b,ins.c));
+        }
+    }
+    if rows.is_empty(){return Ok(None);}
+    let mut w=Writer::new();w.bytes(TASK_LIST_MARKER);w.u32(rows.len().try_into().map_err(|_|invalid())?);
     for (method,owner,body,pc,builtin,a,b,c) in rows{w.u32(method);w.u32(owner);w.u32(body);w.u32(pc);w.u32(builtin);w.u8(a);w.u8(b);w.u8(c);}
     Ok(Some(w.buf))
 }
@@ -805,6 +834,14 @@ impl Lib2Image {
         }
         Ok(enabled)
     }
+    pub(crate) fn validate_task_lists(&self)->Result<bool,Lib2Error>{
+        let enabled=task_list_section(&self.image,self.program.as_ref(),&self.code)?.is_some();
+        if enabled{
+            if self.native_slab.is_some(){return Err(Lib2Error::InvalidSchemaIdentities("Task list has no external native slab ABI".into()));}
+            for cap in ["List","Task"]{if !self.required_capabilities.iter().any(|c|c==cap){return Err(Lib2Error::InvalidCapabilities(format!("checked Task list requires declared {cap} capability")));}}
+        }
+        Ok(enabled)
+    }
     pub(crate) fn validate_using_resources(&self)->Result<bool,Lib2Error>{
         let enabled=using_resource_section(&self.image,self.program.as_ref(),&self.code)?.is_some();
         if enabled&&self.native_slab.is_some(){return Err(Lib2Error::InvalidSchemaIdentities("using leases have no external native slab ABI".into()));}
@@ -1047,6 +1084,9 @@ impl Lib2Image {
             let payload=using_resource_section(&self.image,self.program.as_ref(),&self.code)?.expect("verified using section");
             sections.push((SECTION_USING_RESOURCE,payload));
         }
+        if self.validate_task_lists()?{
+            sections.push((SECTION_TASK_LIST,task_list_section(&self.image,self.program.as_ref(),&self.code)?.expect("verified Task list section")));
+        }
         let mut out=Vec::new();
         out.extend_from_slice(WBC_MAGIC);
         out.extend_from_slice(&self.image.abi_version.to_le_bytes());
@@ -1127,9 +1167,10 @@ impl Lib2Image {
         let mut using_resource_marker=None;
         let mut packed_wbc_marker=None;
         let mut pod_tree_marker=None;
+        let mut task_list_marker=None;
         let mut private_nominal_marker=None;
         let mut verified_virtual_marker=None;
-        let mut seen = [false; SECTION_POD_TREE as usize + 1];
+        let mut seen = [false; SECTION_TASK_LIST as usize + 1];
         while r.remaining() > 0 {
             let id = r.u8()?;
             if id == 0 || id as usize >= seen.len() {
@@ -1177,6 +1218,7 @@ impl Lib2Image {
                 SECTION_USING_RESOURCE=>using_resource_marker=Some(payload.to_vec()),
                 SECTION_PACKED_WBC=>packed_wbc_marker=Some(payload.to_vec()),
                 SECTION_POD_TREE=>pod_tree_marker=Some(payload.to_vec()),
+                SECTION_TASK_LIST=>task_list_marker=Some(payload.to_vec()),
                 SECTION_PRIVATE_NOMINAL_BOUND=>private_nominal_marker=Some(payload.to_vec()),
                 SECTION_VERIFIED_VIRTUAL=>verified_virtual_marker=Some(payload.to_vec()),
                 // 可选段：assets 未识别时跳过，不参与校验。
@@ -1346,6 +1388,9 @@ impl Lib2Image {
         let expected_packed=packed_wbc_section(&lib.image,lib.program.as_ref(),&lib.code)?;
         if packed_wbc_marker.as_deref()!=expected_packed.as_deref(){return Err(Lib2Error::InvalidSchemaIdentities("E_PACKED_OWNER: required exact lexical packed marker missing, invalid or unexpected".into()));}
         lib.validate_packed_wbc()?;
+        let expected_task_list=task_list_section(&lib.image,lib.program.as_ref(),&lib.code)?;
+        if task_list_marker.as_deref()!=expected_task_list.as_deref(){return Err(Lib2Error::InvalidSchemaIdentities("E_TASK_LIST_OWNER: missing or mismatched exact Task list marker".into()));}
+        lib.validate_task_lists()?;
         let expected_tree=private_pod_tree_section(&lib.image)?;
         if pod_tree_marker.as_deref()!=expected_tree.as_deref()||expected_tree.is_some()&&lib.native_slab.is_some(){
             return Err(Lib2Error::InvalidSchemaIdentities("E_POD_TREE: required exact nested POD marker missing, invalid or unexpected".into()));

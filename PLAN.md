@@ -2,6 +2,10 @@
 
 **当前工作区为 1.0.10，上一公开版本为 [1.0.9](https://github.com/neko233-com/wang-mig/releases/tag/v1.0.9)（`71ef178`）。** 本次语法迁移统一使用 `const`、`var` 和逐段 PascalCase 注解。发布状态以 [GitHub Releases](https://github.com/neko233-com/wang-mig/releases) 为准。本页只把**语言本体必要缺口**列为 P0/P1；产品化、外部库、引擎和应用单列，不再混入语言阻塞项。证据入口：[EVIDENCE.md](EVIDENCE.md)、[基础契约](docs/foundation.md)、[语言参考](docs/language-reference.md)、[WBC 目标](docs/wbc-full-runtime-target.md)、`openspec/changes/*`。
 
+## 协程优先（2026-12-29 用户硬规范）
+
+ADK-wang 需要高逻辑并发，默认长期语义必须真正可挂起而非同步阻塞工作线程伪装协程。逻辑 pending/inflight、ready/timer/cancel、非阻塞 socket reactor、可复用 OS worker cap、阻塞适配器 cap、背压与拒绝分开。现有 WBC resumable start/resume 仍创建 OS 线程，source 普通阻塞 wait 会增 worker，native WResume 只有受检有界子集；都不是完整 M:N。先修 WBC 受检 Task-list process pin 生命周期，再实现可复用有界 coroutine ready pool 与索引化 wake/timer/cancel，再接入非阻塞真实 peer readiness 和可挂起 ADK Model/Tool/Provider。阶段门禁：实际 128 逻辑 parked/inflight、1/8/32（可行64）真实重叠、峰值 OS worker/线程数、队列/超时/取消/关闭/背压/释放、明确未支持平台；不启动真实 LLM 付费请求，不测百万线程，不宣称普通 Task.Launch 是协程。阻塞模式仅显式过渡。
+
 ## 0. 审核结论
 
 1. **契约“已签收”是限定范围，不等于全语言完成。** 基础契约已完成的是受证子集；`wang capabilities` 中的 signed 不能外推到通用泛型、完整借用、通用异步、全部 AOT 内建或任意反射/动态入口。

@@ -63,7 +63,7 @@ impl Checker {
             if ty.is_error() || matches!(ty, Type::Any | Type::TypeParam) {
                 continue;
             }
-            if !self.type_send_safe(&ty) {
+            if !self.type_send_safe(&ty) || !direct_payload_transport(&ty) {
                 self.error_code(
                     module,
                     capture.span,
@@ -213,6 +213,12 @@ impl Checker {
             _ => false,
         }
     }
+}
+
+// Direct Obj references have no VM/WBC/native transferable carrier yet.
+// Explicit Arc remains the existing separate checked snapshot route.
+fn direct_payload_transport(ty:&Type)->bool{
+    match ty{Type::Struct(_)=>false,Type::List(inner) if **inner==Type::Task=>false,Type::Array(inner)|Type::List(inner)=>direct_payload_transport(inner),_=>true}
 }
 
 fn scan_frozen_body(body: &Block, reject: &mut impl FnMut(Span, &str)) {

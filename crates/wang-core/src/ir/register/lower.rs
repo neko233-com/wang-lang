@@ -374,6 +374,7 @@ pub(super) fn compile(
     result: Kind,
     wbc_annotations: bool,
 ) -> Option<Program> {
+    if wbc_annotations&&(task_list_type(&f.ret)||f.params.iter().any(|(_,ty)|task_list_type(ty))){return None;}
     let count = params.len();
     let is_method = is_class_method(f);
     let mut scope = HashMap::new();
@@ -509,6 +510,7 @@ struct LoopEdges {
     continues: Vec<usize>,
 }
 
+fn task_list_type(ty:&Type)->bool{matches!(ty,Type::List(inner) if **inner==Type::Task)}
 fn is_scoped_owner(ty: &Type) -> bool {
     matches!(ty, Type::Rc(_) | Type::Arc(_) | Type::Weak(_) | Type::RcOption(_)) || crate::ir::WideTaskKind::from_outcome(ty).is_some()
 }
@@ -835,7 +837,7 @@ impl Lower<'_> {
                 }
                 Statement::Bind { name, init } => {
                     let reg = self.expr(init)?;
-                    if is_scoped_owner(self.project.types.get(init.id as usize)?) {
+                    if is_scoped_owner(self.project.types.get(init.id as usize)?)||(self.wbc_annotations&&task_list_type(self.project.types.get(init.id as usize)?)) {
                         self.owner_op(BUILTIN_OWNER_BIND, reg, stmt.span)?;
                         self.owners.last_mut()?.push(reg);
                     }
@@ -1106,7 +1108,7 @@ impl Lower<'_> {
                         } else {
                             self.coerce_kind(src, dst_kind)?
                         };
-                        if is_scoped_owner(&store.ty) && self.owners.iter().any(|s| s.contains(&dst)) {
+                        if (is_scoped_owner(&store.ty)||(self.wbc_annotations&&task_list_type(&store.ty))) && self.owners.iter().any(|s| s.contains(&dst)) {
                             // Evaluate and adopt first, including when the RHS
                             // borrows the slot being overwritten.
                             self.owner_op(BUILTIN_OWNER_BIND, src, span)?;
@@ -1296,6 +1298,7 @@ impl Lower<'_> {
                 let base_ty = self.project.types.get(base.id as usize)?.clone();
                 let i32_kind = Kind::Integer(Integer::Signed(IntTy::I32));
                 let (builtin, elem_kind) = match &base_ty {
+                    ty if self.wbc_annotations&&task_list_type(ty)=>(crate::hybrid::bytecode::BUILTIN_TASK_LIST_SET,Kind::Ref),
                     Type::Bytes => (BUILTIN_BYTES_SET, i32_kind),
                     Type::MemView => (BUILTIN_MEMVIEW_SET, i32_kind),
                     Type::Array(inner) | Type::List(inner) | Type::ReadOnlyList(inner) => {
@@ -2950,7 +2953,7 @@ impl Lower<'_> {
             }
         }
         let ty = if self.collection_erasure{project.wbc_collection_erasure_sites.get(&expr.id).or_else(||project.types.get(id))?}else{project.types.get(id)?};
-        if is_scoped_owner(ty) && !matches!(expr.kind, ExprKind::Ident(_)) {
+        if (is_scoped_owner(ty)||(self.wbc_annotations&&task_list_type(ty))) && !matches!(expr.kind, ExprKind::Ident(_)) {
             self.owner_expressions += 1;
         }
         let resolution = project.resolutions.get(id)?;
@@ -3174,6 +3177,7 @@ impl Lower<'_> {
                 (ExprKind::Index { base, index }, _) => {
                     let base_ty = project.types.get(base.id as usize)?;
                     let (builtin, elem_kind) = match base_ty {
+                        ty if self.wbc_annotations&&task_list_type(ty)=>(crate::hybrid::bytecode::BUILTIN_TASK_LIST_GET,Kind::Ref),
                         Type::Array(inner)
                         | Type::List(inner)
                         | Type::ReadOnlyList(inner) => {
@@ -4576,6 +4580,7 @@ impl Lower<'_> {
                     };
                     let arg_ty = project.types.get(arg.id as usize)?;
                     let builtin = match arg_ty {
+                        ty if self.wbc_annotations&&task_list_type(ty)=>crate::hybrid::bytecode::BUILTIN_TASK_LIST_LEN,
                         Type::Str => BUILTIN_STRING_LEN,
                         Type::Json => BUILTIN_JSON_LEN,
                         Type::Bytes => BUILTIN_BYTES_LEN,
@@ -6001,6 +6006,10 @@ impl Lower<'_> {
                         expr.span,
                     );
                 }
+                if self.wbc_annotations&&name=="List.New"&&task_list_type(ty){
+                    if !call_args.is_empty()||kind!=Kind::Ref{return None;}
+                    return self.emit_builtin_result(dst,kind,crate::hybrid::bytecode::BUILTIN_TASK_LIST_NEW,vec![],Kind::Ref,expr.span);
+                }
                 if self.collection_origins.contains(&expr.id)&&matches!(name.as_str(),"List.New"|"Map.New"|"Set.New"|"Queue.New"){
                     if !call_args.is_empty()||kind!=Kind::Ref{return None;}
                     let ordinary=match name.as_str(){"List.New"=>BUILTIN_LIST_NEW,"Map.New"=>BUILTIN_MAP_NEW,"Set.New"=>BUILTIN_SET_NEW,_=>BUILTIN_QUEUE_NEW};
@@ -6215,6 +6224,21 @@ impl Lower<'_> {
                         ret_kind,
                         expr.span,
                     );
+                }
+                if self.wbc_annotations&&task_list_type(receiver_ty){
+                    use crate::hybrid::bytecode::*;
+                    let r=self.expr(receiver)?;
+                    let (builtin,args,ret)=match (name.as_str(),call_args){
+                        ("Len",[])=>(BUILTIN_TASK_LIST_LEN,vec![r],i32_kind),
+                        ("Push"|"Add",[v])=>(BUILTIN_TASK_LIST_PUSH,vec![r,self.expr(v)?],i64_kind),
+                        ("Get",[i])=>(BUILTIN_TASK_LIST_GET,vec![r,self.index_arg(i)?],Kind::Ref),
+                        ("Set",[i,v])=>(BUILTIN_TASK_LIST_SET,vec![r,self.index_arg(i)?,self.expr(v)?],i64_kind),
+                        ("Pop",[])=>(BUILTIN_TASK_LIST_POP,vec![r],Kind::Ref),
+                        ("Remove"|"RemoveAt",[i])=>(BUILTIN_TASK_LIST_REMOVE,vec![r,self.index_arg(i)?],Kind::Ref),
+                        ("Clear",[])=>(BUILTIN_TASK_LIST_CLEAR,vec![r],i64_kind),
+                        _=>return None,
+                    };
+                    return self.emit_builtin_result(dst,kind,builtin,args,ret,expr.span);
                 }
                 // 集合 / 字节串方法：按 receiver 与元素类型映射到 WBC 内置调用。
                 match receiver_ty {

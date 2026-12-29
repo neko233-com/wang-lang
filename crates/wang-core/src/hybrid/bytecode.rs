@@ -873,6 +873,16 @@ pub const BUILTIN_USING_LISTENER_ADDR:u32=867;
 pub const BUILTIN_USING_LISTENER_NONBLOCKING:u32=868;
 pub const BUILTIN_USING_LISTENER_ACCEPT:u32=869;
 const _:()=assert!(BUILTIN_NET_TRY_CLOSE==865&&BUILTIN_USING_LISTENER_ACCEPT==869);
+// Exact lexical List<Task> carrier; no generic Ref0 sequence operations.
+pub const BUILTIN_TASK_LIST_NEW:u32=870;
+pub const BUILTIN_TASK_LIST_LEN:u32=871;
+pub const BUILTIN_TASK_LIST_PUSH:u32=872;
+pub const BUILTIN_TASK_LIST_GET:u32=873;
+pub const BUILTIN_TASK_LIST_SET:u32=874;
+pub const BUILTIN_TASK_LIST_POP:u32=875;
+pub const BUILTIN_TASK_LIST_REMOVE:u32=876;
+pub const BUILTIN_TASK_LIST_CLEAR:u32=877;
+const _:()=assert!(BUILTIN_TASK_LIST_NEW==BUILTIN_USING_LISTENER_ACCEPT+1&&BUILTIN_TASK_LIST_CLEAR==877);
 pub const BUILTIN_FS_READ_BYTE_RANGE: u32 = 652;
 // Append-only ordinary conditional Maps. Each family uses key_tag * 5 + value_tag.
 pub const BUILTIN_MAP_ADD_IF_ABSENT_BASE: u32 = 653;
@@ -1238,6 +1248,13 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_USING_ACQUIRE_LISTENER|BUILTIN_USING_LISTENER_ADDR=>BuiltinSig{params:R1,ret:R},
         BUILTIN_USING_LISTENER_NONBLOCKING=>BuiltinSig{params:&[R,I64],ret:I64},
         BUILTIN_USING_LISTENER_ACCEPT=>BuiltinSig{params:R1,ret:I64},
+        BUILTIN_TASK_LIST_NEW=>BuiltinSig{params:R0,ret:R},
+        BUILTIN_TASK_LIST_LEN=>BuiltinSig{params:R1,ret:I32},
+        BUILTIN_TASK_LIST_PUSH=>BuiltinSig{params:R2,ret:I64},
+        BUILTIN_TASK_LIST_GET|BUILTIN_TASK_LIST_REMOVE=>BuiltinSig{params:&[R,I32],ret:R},
+        BUILTIN_TASK_LIST_SET=>BuiltinSig{params:&[R,I32,R],ret:I64},
+        BUILTIN_TASK_LIST_POP=>BuiltinSig{params:R1,ret:R},
+        BUILTIN_TASK_LIST_CLEAR=>BuiltinSig{params:R1,ret:I64},
         BUILTIN_USING_IS_OK=>BuiltinSig{params:R1,ret:I64},
         BUILTIN_USING_READER_RANGE=>BuiltinSig{params:&[R,I64,I64],ret:R},
         BUILTIN_FS_BYTE_READER_SIZE | BUILTIN_FS_CLOSE_BYTE_READER | BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE => BuiltinSig { params: &[I64], ret: R },
@@ -2065,6 +2082,7 @@ pub trait VmHost {
     /// explicit scheduler may override this independently of linked launch.
     /// Exact result kind, when the host has checked source method metadata.
     fn task_outcome_kind(&self, _method: u64) -> Option<TaskOutcomeKind> { None }
+    fn stamp_task_list_provenance(&mut self,_value:Value)->Result<(),VmError>{Ok(())}
 
     fn make_wide_task_outcome(&mut self, _value: crate::ir::WideTaskOutcome) -> Result<Value, VmError> {
         Err(VmError::Native("wide TaskOutcome requires an exact host adapter".into()))
@@ -3519,7 +3537,10 @@ fn task_outcome_ready_payload_rejects_missing_wrong_kind_and_range() {
     ] { assert!(kind.encode_ready(Some(value)).is_err(), "{kind:?} {value:?}"); }
 }
 
+#[derive(Debug)]
+pub(super) struct TaskListProvenance{pub(super) root:Arc<()>,pub(super) namespace:Arc<()>}
 struct WbcTask {
+    task_list_provenance:Option<Arc<TaskListProvenance>>,
     outcome_kind: Option<TaskOutcomeKind>,
     detached: bool,
     retire_on_terminal: bool,
@@ -3556,6 +3577,19 @@ fn wbc_task_table() -> &'static Mutex<HashMap<u64, WbcTask>> {
     TABLE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+pub(super) fn stamp_task_list_provenance(value:Value,provenance:Arc<TaskListProvenance>)->Result<(),VmError>{
+    let id=wbc_task_id(value)?;
+    let mut tasks=wbc_task_table().lock().map_err(|_|VmError::Native("E_TASK_LIST_OWNER: task registry poisoned".into()))?;
+    let task=tasks.get_mut(&id).ok_or_else(||VmError::Native("E_TASK_LIST_OWNER: expired task".into()))?;
+    if let Some(existing)=&task.task_list_provenance{
+        if !Arc::ptr_eq(&existing.root,&provenance.root)||!Arc::ptr_eq(&existing.namespace,&provenance.namespace){return Err(VmError::Native("E_TASK_LIST_OWNER: foreign task provenance".into()));}
+    }else{task.task_list_provenance=Some(provenance);}
+    Ok(())
+}
+pub(super) fn task_list_provenance_matches(value:Value,provenance:&TaskListProvenance)->bool{
+    let Ok(id)=wbc_task_id(value)else{return false;};
+    wbc_task_table().lock().ok().and_then(|table|table.get(&id).and_then(|t|t.task_list_provenance.as_ref()).map(|p|Arc::ptr_eq(&p.root,&provenance.root)&&Arc::ptr_eq(&p.namespace,&provenance.namespace))).unwrap_or(false)
+}
 fn wbc_task_condvar() -> &'static Condvar {
     static COND: OnceLock<Condvar> = OnceLock::new();
     COND.get_or_init(Condvar::new)
@@ -3832,6 +3866,7 @@ fn create_wbc_task(
         table.insert(
             id,
             WbcTask {
+                    task_list_provenance:None,
                     outcome_kind,
                 detached, retire_on_terminal: false,
                 captures: Vec::new(),
@@ -3867,6 +3902,7 @@ fn create_wbc_task(
     table.insert(
         id,
         WbcTask {
+                    task_list_provenance:None,
                     outcome_kind,
             detached, retire_on_terminal: false,
             captures: argument_pins(&args, token),
@@ -3927,6 +3963,7 @@ where
             table.insert(
                 id,
                 WbcTask {
+                    task_list_provenance:None,
                     outcome_kind,
                     detached, retire_on_terminal: false,
                     captures: Vec::new(),
@@ -3964,6 +4001,7 @@ where
         table.insert(
             id,
             WbcTask {
+                    task_list_provenance:None,
                     outcome_kind,
                 detached, retire_on_terminal: false,
                 captures: argument_pins(&args, token),
@@ -4314,6 +4352,7 @@ fn create_wbc_after_ms_task(delay_ms: i64) -> Result<u64,VmError> {
         table.insert(
             id,
             WbcTask {
+                    task_list_provenance:None,
                     outcome_kind: Some(TaskOutcomeKind::Unit),
                 detached, retire_on_terminal: false,
                 captures: Vec::new(),
@@ -4350,6 +4389,7 @@ fn create_wbc_after_ms_task(delay_ms: i64) -> Result<u64,VmError> {
         table.insert(
             id,
             WbcTask {
+                    task_list_provenance:None,
                     outcome_kind: Some(TaskOutcomeKind::Unit),
                 detached, retire_on_terminal: false,
                 captures: Vec::new(),
@@ -4948,7 +4988,9 @@ fn run_builtin_with_callbacks(
             | BUILTIN_TASK_AWAIT_OUTCOME_UINT32
             | BUILTIN_TASK_AWAIT_OUTCOME_FLOAT32 | BUILTIN_TASK_WIDE_AWAIT_I64 | BUILTIN_TASK_WIDE_AWAIT_U64 | BUILTIN_TASK_WIDE_AWAIT_F64)
     {
-        return run_wbc_task_builtin(unit, builtin, args, host, ctx, method_codes, depth);
+        let value=run_wbc_task_builtin(unit, builtin, args, host, ctx, method_codes, depth)?;
+        if builtin==BUILTIN_TASK_AFTER_MS{host.stamp_task_list_provenance(value)?;}
+        return Ok(value);
     }
     let Some((shape, input_tag, output_tag)) = linq_builtin_shape(builtin) else {
         return host.call_builtin(builtin, args);
@@ -5678,6 +5720,7 @@ fn run_body(
                         create_wbc_task(function, outcome_kind, worker_args, token, resumable, detached)?
                     },
                 });
+                host.stamp_task_list_provenance(regs[a])?;
             }
             Op::GetGlobalI32 => {
                 regs[a] = host.get_global(ins.imm, RegType::I32)?;

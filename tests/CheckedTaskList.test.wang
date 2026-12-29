@@ -1,0 +1,55 @@
+fn Fast(){}
+fn Slow(){Time.SleepMs(5000);}
+fn Producer(message:string,output:Channel<string>){output.Send(message);}
+interface Launcher {fn Launch(token:CancellationToken,message:string,output:Channel<string>)->Task;}
+class Start implements Launcher{
+    fn Launch(token:CancellationToken,message:string,output:Channel<string>)->Task{
+        return Task.LaunchScopedWith(token,Producer,message,output);
+    }
+}
+fn Batch(launcher:Launcher,count:int32){
+    const token=Cancel.WithTimeout(5000);
+    const output:Channel<string> =Channel.Create(count);
+    const active:List<Task> =List.New();
+    for i in 0..count{active.Push(launcher.Launch(token,ToString(i),output));}
+    AssertEq(active.Len(),count);
+    for i in 0..count{Assert(active.Get(i).Join());}
+    AssertEq(output.Len(),count);
+    active.Clear();
+    AssertEq(active.Len(),0);
+    output.Close();
+}
+@Test
+fn CheckedTaskListLifecycle(){
+    const handles:List<Task> =List.New();
+    const first=Task.LaunchScoped(Fast);
+    const second=Task.LaunchScoped(Fast);
+    handles.Push(first);
+    handles.Push(second);
+    Assert(handles.Get(0).Join());
+    const replacement=Task.LaunchScoped(Slow);
+    handles.Set(0,replacement);
+    Assert(first.Join());
+    Assert(handles.Get(0).Cancel());
+    Assert(!replacement.Join());
+    const removed=handles.RemoveAt(0);
+    Assert(removed.IsCancelled());
+    const popped=handles.Pop();
+    Assert(popped.Join());
+    AssertEq(handles.Len(),0);
+    for i in 0..64{handles.Push(Task.LaunchScoped(Fast));}
+    for i in 0..handles.Len(){Assert(handles.Get(i).Join());}
+    handles.Clear();
+    AssertEq(handles.Len(),0);
+    for i in 0..130{
+        const local:List<Task> =List.New();
+        local.Push(Task.LaunchScoped(Fast));
+        Assert(local.Pop().Join());
+    }
+}
+@Test
+fn CoordinatorOwnedBatch(){
+    Batch(new Start{},1);
+    Batch(new Start{},8);
+    Batch(new Start{},32);
+}

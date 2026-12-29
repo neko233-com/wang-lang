@@ -60,6 +60,7 @@ impl Drop for OwnedToken{
 
 impl HybridHost<'_>{
     pub(super) fn reject_using_escape(&self,value:BcValue)->Result<(),VmError>{
+        if self.is_task_list(value){return Err(VmError::Native("E_TASK_LIST_ESCAPE: local Task list cannot cross erased, field, task or external boundary".into()));}
         if super::packed_wbc::is_private(value){return Err(VmError::Native("E_PACKED_ESCAPE: private packed carrier cannot cross an erased or external boundary".into()));}
         if is_lease(value){Err(VmError::Native("E_RESOURCE_ESCAPE: using lease cannot cross an erased or external boundary".into()))}else{Ok(())}
     }

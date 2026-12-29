@@ -820,6 +820,7 @@ impl CheckedProject {
         let windows = self.resolutions.iter()
             .any(|r| matches!(r, Res::ReadWindow { .. } | Res::WriteWindow { .. }));
         let packed = !self.packed_lists.owners.is_empty();
+        let task_list=self.types.iter().any(|ty|matches!(ty,Type::List(inner) if **inner==Type::Task));
         let tcp_window = self.resolutions.iter().any(|r|
             matches!(r, Res::Builtin { name } if name == "Net.TcpSendWindow"));
         let secure_random = self.resolutions.iter().any(|r|
@@ -828,8 +829,8 @@ impl CheckedProject {
             matches!(r, Res::Builtin { name } if name.starts_with("Ptr.") || name.starts_with("Lib.")));
         self.imported_packages().chain(simd.then_some(SimdOp::MODULE))
             .chain((windows || packed || tcp_window).then_some("Bytes"))
-            .chain(packed.then_some("List")).chain(tcp_window.then_some("Net"))
-            .chain(self.uses_typed_tasks().then_some("Task"))
+            .chain((packed||task_list).then_some("List")).chain(tcp_window.then_some("Net"))
+            .chain((self.uses_typed_tasks()||task_list).then_some("Task"))
             .chain(self.functions.values().any(|f| f.is_extern)
                 .then_some(crate::ffi::FFI_CAPABILITY))
             .chain(native_ptr.then_some(crate::ffi::NATIVE_POINTER_CAPABILITY))

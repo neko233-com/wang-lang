@@ -281,3 +281,27 @@ pub fn release() -> int { active=Channel.Create(1); return active.Len(); }
     );
     assert!(resource::borrow(value).is_none());
 }
+
+#[test]
+fn wbc_task_list_pins_release_after_lexical_clear_and_scope_exit(){
+    let src=r#"
+    pub fn Probe()->int64{
+        var count:int64=0;
+        for i in 0..8{
+            const handles:List<Task> =List.New();
+            for j in 0..32{handles.Push(Task.AfterMs(0));}
+            for j in 0..handles.Len(){Assert(handles.Get(j).Join());count+=1;}
+            if(i%2==0){handles.Clear();}
+        }
+        return count;
+    }"#;
+    let program=crate::driver::build_sources("main.wang",&[("main.wang".into(),src.into())]).unwrap();
+    let(_,bytes,report)=crate::hybrid::build::build_lib2_project(program,"task-list-lifetime").unwrap();
+    assert!(report.aot_only.is_empty(),"{report:?}");
+    let mut reg=HybridRegistry::new();let names=reg.load(&bytes).unwrap().exports;
+    THIS_CASE.with(|c|c.replace(Some(vec![])));
+    assert_eq!(reg.call_export(name(&names,".Probe"),&[]).unwrap(),Value::I64(256));
+    let ids=THIS_CASE.with(|c|c.take().unwrap());
+    assert_eq!(ids.len(),256);
+    for h in ids{assert!(resource::borrow(Value::Ref(h)).is_none());let id=h&0xffff_ffff;eventually(||!wbc_task_table().lock().unwrap().contains_key(&id));}
+}
