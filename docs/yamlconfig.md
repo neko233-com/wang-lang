@@ -47,3 +47,26 @@ fn main() {
 [Windows 局部验证](../openspec/changes/preserve-config-number-text/verification.md)：配置包与原订单示例的 VM、原生用例已通过，其他平台和整库未签收。
 
 [包用例](../crates/wang-core/stdlib/tests/YamlConfig.test.wang) · [应用示例](../examples/Tests.test.wang)
+
+## try_parse_number_text(text, max_chars, max_line_chars, max_depth, max_items) -> NumberTextResult
+
+Use this entry point for untrusted deployment and game-server configuration. It uses the existing single-document indentation parser and preserves exact number lexemes as strings, without introducing another package dependency. Ordinary malformed input returns `ok=false`, a stable error code, the original 1-based line number (or 0 for document-level budget failures), and `value=null`. No partial tree is published. The older `parse` / `parse_number_text` APIs retain their syntax-Panic behavior.
+
+- Original document/line character admission is identical to `parse_number_text`. `max_depth` must be 0–64 and limits nested containers, including inline empty arrays and objects; depth zero permits a scalar or an empty document only. `max_items` must be 0–65,536 and counts each mapping or sequence entry, including slots with omitted values and compact nested sequence entries; a root scalar consumes one item, an empty document consumes none. Size/line budget checks precede parsing. This limits admitted structure, not exact peak memory or constant-time execution.
+- Supported subset: one document, indent-based mapping/sequence, root scalar, empty flow collections, ASCII-layout delimiters, JSON-style double quotes, YAML doubled single quotes, booleans/null, and exact decimal number text. Duplicate decoded keys are rejected within each mapping independently; escaped aliases are compared as keys. Tags, anchors, aliases, block scalars and nonempty flow collections remain unsupported. Raw ASCII controls except line endings and tabs are rejected; tabs cannot be indentation or unescaped quoted JSON content. Quoted strings undergo strict framing/escape/surrogate admission before using the existing JSON decoder.
+- Error codes: `invalid_limit`, `document_too_long`, `line_too_long`, `invalid_control`, `depth_limit`, `item_limit`, `duplicate_key`, `indented_root`, `unexpected_indentation`, `inconsistent_dedent`, `mixed_container`, `tab_indentation`, `unsupported_scalar`, `unterminated_quote`, `invalid_quoted_text`, `expected_mapping_key`, `unexpected_mapping_separator`, `multiple_documents`, `invalid_document_marker`, `indented_document_end`, `content_after_document_end`, `content_after_scalar`. Budget and earlier syntax failures take precedence over later failures.
+
+```wang
+import yamlconfig;
+
+fn main() {
+    const cfg = yamlconfig.try_parse_number_text("count: 18446744073709551615", 64, 32, 4, 8);
+    Assert(cfg.ok);
+    AssertEq(Json.AsString(Json.Get(cfg.value, "count")), "18446744073709551615");
+    const duplicate = yamlconfig.try_parse_number_text("a: 1\na: 2", 64, 32, 4, 8);
+    AssertEq(duplicate.code, "duplicate_key");
+    AssertEq(duplicate.line, 2);
+}
+```
+
+2026-12-29 scoped receipt: the embedded package's affected Wang test file passed 22/22 in source VM and macOS native. The real CLI checked-configuration fixture also passed source VM, executable WBC archive, and native; its duplicate rejection returned null output. The prior ambiguous-document Panic tests and restrictive module-profile test passed; the package remains standalone with no new JsonWire/Utf8 dependency. No full workspace or other-platform gate was run.

@@ -104,7 +104,7 @@ fn main() {
 
 ## 内置包 yamlconfig（已写待验）
 
-`import yamlconfig;`，`yamlconfig.parse(text: string) -> json`。用 Wang 解析单文档缩进配置，返回 Json 值树；重复键、非法缩进和不支持的结构报错。不是完整 YAML，也不替换正式 `Yaml.Parse`。详见[配置语法](yamlconfig.md)。
+`import yamlconfig;`，`yamlconfig.parse(text: string) -> json`。用 Wang 解析单文档缩进配置，返回 Json 值树；重复键、非法缩进和不支持的结构报错。另有 `try_parse_number_text`，支持可恢复语法错误、字符/行/深度/条目预算和精确数字文本，失败不返回部分配置。不是完整 YAML，也不替换正式 `Yaml.Parse`。详见[配置语法](yamlconfig.md)。
 
 ## 内置包 bigint（已写待验）
 

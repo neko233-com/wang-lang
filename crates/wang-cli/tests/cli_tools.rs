@@ -1924,3 +1924,23 @@ fn main() {
         }));
     }
 }
+
+#[test]
+fn yamlconfig_checked_contract_runs_vm_archive_native() {
+    let scratch = AppScratch(scratch("yamlconfig-checked"));
+    std::fs::write(scratch.0.join("main.wang"), r#"
+import yamlconfig;
+fn main() {
+    const valid = yamlconfig.try_parse_number_text("a: 18446744073709551615", 64, 32, 4, 8);
+    Assert(valid.ok);
+    Assert(Json.AsString(Json.Get(valid.value, "a")) == "18446744073709551615");
+    const invalid = yamlconfig.try_parse_number_text("a: 1\na: 2", 64, 32, 4, 8);
+    Assert(!invalid.ok);
+    Assert(invalid.code == "duplicate_key");
+    Assert(invalid.line == 2);
+    Assert(Json.Type(invalid.value) == "null");
+    Io.Println("yaml checked");
+}
+"#).unwrap();
+    compare_vm_archive_native(&scratch.0, b"yaml checked\n");
+}

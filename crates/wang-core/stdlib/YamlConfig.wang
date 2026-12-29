@@ -10,8 +10,33 @@ class Frame {
     key: string;
 }
 
-fn fail(line: int32, message: string) {
-    Panic("yamlconfig line " + ToString(line) + ": " + message);
+class parseStatus {
+    recoverable: bool;
+    code: string;
+    line: int32;
+    max_depth: int32;
+    max_items: int32;
+    items: int32;
+}
+
+fn parser_status(recoverable: bool, max_depth: int32, max_items: int32) -> parseStatus {
+    return new parseStatus { recoverable: recoverable, code: "", line: 0,
+        max_depth: max_depth, max_items: max_items, items: 0 };
+}
+
+fn fail(status: parseStatus, line: int32, code: string, message: string) {
+    if (!status.recoverable) { Panic("yamlconfig line " + ToString(line) + ": " + message); }
+    if (status.code == "") { status.code = code; status.line = line; }
+}
+
+fn admit_item(status: parseStatus, line: int32) -> bool {
+    if (!status.recoverable) { return true; }
+    if (status.items >= status.max_items) {
+        fail(status, line, "item_limit", "configuration item budget exceeded");
+        return false;
+    }
+    status.items += 1;
+    return true;
 }
 
 fn space(c: string) -> bool {
@@ -31,7 +56,7 @@ fn layout_slice(text: string, chars: [string], start: int32, end: int32) -> stri
 
 // Only a quote beginning a scalar/key starts a quoted span. In particular,
 // neither the apostrophe in "don't" nor the hash in a URL begins syntax.
-fn boundary(chars: [string], comment: bool, line: int32) -> int32 {
+fn boundary(chars: [string], comment: bool, line: int32, status: parseStatus) -> int32 {
     var i: int32 = 0;
     var quote = "";
     var start = true;
@@ -59,20 +84,86 @@ fn boundary(chars: [string], comment: bool, line: int32) -> int32 {
         }
         i += 1;
     }
-    if (quote != "") { fail(line, "unterminated quote"); }
+    if (quote != "") { fail(status, line, "unterminated_quote", "unterminated quote"); }
     return -1;
 }
 
-fn plain_text(s: string, line: int32) -> string {
-    if (s.StartsWith("\"")) { return Json.AsString(Json.Parse(s)); }
+// Validate precisely one JSON quoted string before invoking the existing
+// Json.Parse decoder. No new package dependency or second decoder.
+fn quote_hex(c: int32) -> int32 {
+    if (c >= 48 && c <= 57) { return c - 48; }
+    if (c >= 65 && c <= 70) { return c - 55; }
+    if (c >= 97 && c <= 102) { return c - 87; }
+    return -1;
+}
+
+fn quote_word(data: bytes, pos: int32, end: int32) -> int32 {
+    if (pos > end - 4) { return -1; }
+    var value: int32 = 0;
+    var i: int32 = 0;
+    while (i < 4) {
+        const digit_value = quote_hex(data[pos + i] as int32);
+        if (digit_value < 0) { return -1; }
+        value = value * 16 + digit_value;
+        i += 1;
+    }
+    return value;
+}
+
+fn valid_quoted_text(s: string) -> bool {
+    // Wang strings are UTF-8; the byte pass only admits JSON framing,
+    // controls, escapes and paired UTF-16 surrogate escapes.
+    const data = Bytes.FromString(s);
+    if (data.Len() < 2 || data[0] != 34 || data[data.Len() - 1] != 34) { return false; }
+    const end = data.Len() - 1;
+    var i: int32 = 1;
+    while (i < end) {
+        const c = data[i] as int32;
+        if (c < 32 || c == 34) { return false; }
+        i += 1;
+        if (c != 92) { continue; }
+        if (i >= end) { return false; }
+        const escape = data[i] as int32;
+        i += 1;
+        if (escape == 117) {
+            const high = quote_word(data, i, end);
+            if (high < 0) { return false; }
+            i += 4;
+            if (high >= 55296 && high <= 56319) {
+                if (end - i < 6 || data[i] != 92 || data[i + 1] != 117) { return false; }
+                const low = quote_word(data, i + 2, end);
+                if (low < 56320 || low > 57343) { return false; }
+                i += 6;
+            } else if (high >= 56320 && high <= 57343) {
+                return false;
+            }
+        } else if (!(escape == 34 || escape == 92 || escape == 47 || escape == 98 ||
+            escape == 102 || escape == 110 || escape == 114 || escape == 116)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+fn plain_text(s: string, line: int32, status: parseStatus) -> string {
+    if (s.StartsWith("\"")) {
+        if (status.recoverable && !valid_quoted_text(s)) {
+            fail(status, line, "invalid_quoted_text", "invalid double quoted text"); return "";
+        }
+        return Json.AsString(Json.Parse(s));
+    }
     if (s.StartsWith("'")) {
-        if (s.Len() < 2 || !s.EndsWith("'")) { fail(line, "invalid quoted text"); }
+        if (s.Len() < 2 || !s.EndsWith("'")) { fail(status, line, "invalid_quoted_text", "invalid quoted text"); return ""; }
         const body = s.Substr(1, s.Len() - 2);
-        if (body.Replace("''", "").Contains("'")) { fail(line, "invalid single quote"); }
+        if (body.Replace("''", "").Contains("'")) { fail(status, line, "invalid_quoted_text", "invalid single quote"); return ""; }
         return body.Replace("''", "'");
     }
     if (s == "" || "!&*|>[%@?\{\}".Contains(s.Substr(0, 1)) || has_dash_separator(s)) {
-        fail(line, "unsupported scalar");
+        fail(status, line, "unsupported_scalar", "unsupported scalar");
+        return "";
+    }
+    if (status.recoverable && "],`".Contains(s.Substr(0, 1))) {
+        fail(status, line, "unsupported_scalar", "unsupported scalar"); return "";
     }
     return s;
 }
@@ -105,19 +196,29 @@ fn number(s: string) -> bool {
     return i == chars.Len();
 }
 
-fn scalar(s: string, line: int32, number_text: bool) -> json {
+fn scalar(s: string, line: int32, number_text: bool, depth: int32, status: parseStatus) -> json {
     if (s == "" || s == "~" || s == "null" || s == "Null" || s == "NULL") { return Json.Null(); }
     if (s == "true" || s == "True" || s == "TRUE") { return Json.FromBool(true); }
     if (s == "false" || s == "False" || s == "FALSE") { return Json.FromBool(false); }
-    if (s == "[]") { return Json.Array(); }
-    if (s == "\{\}") { return Json.Object(); }
+    if (s == "[]" || s == "\{\}") {
+        if (status.recoverable && depth >= status.max_depth) {
+            fail(status, line, "depth_limit", "nesting budget exceeded"); return Json.Null();
+        }
+        if (s == "[]") { return Json.Array(); }
+        return Json.Object();
+    }
     if (number(s)) {
         if (number_text) { return Json.FromString(s); }
         if (s.StartsWith("+")) { return Json.Parse(s.Substr(1, s.Len() - 1)); }
         return Json.Parse(s);
     }
-    if (boundary(s.Split(""), false, line) >= 0) { fail(line, "unexpected mapping separator"); }
-    return Json.FromString(plain_text(s, line));
+    if (boundary(s.Split(""), false, line, status) >= 0) {
+        fail(status, line, "unexpected_mapping_separator", "unexpected mapping separator"); return Json.Null();
+    }
+    if (status.code != "") { return Json.Null(); }
+    const value = plain_text(s, line, status);
+    if (status.code != "") { return Json.Null(); }
+    return Json.FromString(value);
 }
 
 fn frame(indent: int32, sequence: bool) -> Frame {
@@ -148,20 +249,22 @@ fn close_child(stack: List<Frame>) {
     attach(top(stack), child.value);
 }
 
-fn begin_item(stack: List<Frame>, indent: int32, sequence: bool, line: int32) -> Frame {
+fn begin_item(stack: List<Frame>, indent: int32, sequence: bool, line: int32, status: parseStatus) -> Frame {
+    if (!admit_item(status, line)) { return frame(indent, sequence); }
     if (stack.Len() == 0) {
-        if (indent != 0) { fail(line, "indented root"); }
+        if (indent != 0) { fail(status, line, "indented_root", "indented root"); return frame(indent, sequence); }
+        if (status.max_depth == 0) { fail(status, line, "depth_limit", "nesting budget exceeded"); return frame(indent, sequence); }
         stack.Push(frame(indent, sequence));
     } else if (indent > top(stack).indent) {
-        if (!top(stack).pending) { fail(line, "unexpected indentation"); }
-        if (stack.Len() >= 64) { fail(line, "nesting exceeds 64"); }
+        if (!top(stack).pending) { fail(status, line, "unexpected_indentation", "unexpected indentation"); return frame(indent, sequence); }
+        if (stack.Len() >= status.max_depth) { fail(status, line, "depth_limit", "nesting exceeds 64"); return frame(indent, sequence); }
         stack.Push(frame(indent, sequence));
     } else {
         while (stack.Len() > 1 && indent < top(stack).indent) { close_child(stack); }
-        if (top(stack).indent != indent) { fail(line, "inconsistent dedent"); }
+        if (top(stack).indent != indent) { fail(status, line, "inconsistent_dedent", "inconsistent dedent"); return frame(indent, sequence); }
     }
     const current = top(stack);
-    if (current.sequence != sequence) { fail(line, "mixed mapping and sequence"); }
+    if (current.sequence != sequence) { fail(status, line, "mixed_container", "mixed mapping and sequence"); return frame(indent, sequence); }
     if (current.pending) { attach(current, Json.Null()); }
     current.pending = true;
     return current;
@@ -177,36 +280,50 @@ fn dash(s: string) -> bool {
     return s == "-" || has_dash_separator(s);
 }
 
-fn item(stack: List<Frame>, column: int32, text: string, line: int32, number_text: bool) {
+fn item(stack: List<Frame>, column: int32, text: string, line: int32, number_text: bool, status: parseStatus) {
     var indent = column;
     var rest = text;
     var chars = rest.Split("");
     // "- key: value" is a sequence item whose mapping starts at key.
     // Keep that column so following keys must align exactly.
     while (dash(rest)) {
-        const list = begin_item(stack, indent, true, line);
+        const list = begin_item(stack, indent, true, line, status);
+        if (status.code != "") { return; }
         const tail = layout_slice(rest, chars, 1, chars.Len());
         if (tail == "") { return; }
         chars = tail.Split("");
-        if (!dash(tail) && boundary(chars, false, line) < 0) {
-            attach(list, scalar(tail, line, number_text));
-            return;
+        if (!dash(tail)) {
+            const separator = boundary(chars, false, line, status);
+            if (status.code != "") { return; }
+            if (separator < 0) {
+                const value = scalar(tail, line, number_text, stack.Len() as int32, status);
+                if (status.code != "") { return; }
+                attach(list, value);
+                return;
+            }
         }
         indent += rest.Len() - tail.Len();
         rest = tail;
     }
-    const split = boundary(chars, false, line);
-    if (split <= 0) { fail(line, "expected mapping key"); }
-    const key = plain_text(layout_slice(rest, chars, 0, split), line);
-    const obj = begin_item(stack, indent, false, line);
-    if (obj.keys.Has(key)) { fail(line, "duplicate key " + key); }
+    const split = boundary(chars, false, line, status);
+    if (status.code != "") { return; }
+    if (split <= 0) { fail(status, line, "expected_mapping_key", "expected mapping key"); return; }
+    const key = plain_text(layout_slice(rest, chars, 0, split), line, status);
+    if (status.code != "") { return; }
+    const obj = begin_item(stack, indent, false, line, status);
+    if (status.code != "") { return; }
+    if (obj.keys.Has(key)) { fail(status, line, "duplicate_key", "duplicate key " + key); return; }
     obj.keys.Set(key, true);
     obj.key = key;
     const value = layout_slice(rest, chars, split + 1, chars.Len());
-    if (value != "") { attach(obj, scalar(value, line, number_text)); }
+    if (value != "") {
+        const parsed = scalar(value, line, number_text, stack.Len() as int32, status);
+        if (status.code != "") { return; }
+        attach(obj, parsed);
+    }
 }
 
-fn parse_document(text: string, number_text: bool) -> json {
+fn parse_document(text: string, number_text: bool, status: parseStatus) -> json {
     const lines = text.Replace("\r\n", "\n").Replace("\r", "\n").Split("\n");
     const stack: List<Frame> = List.New();
     var marked = false;
@@ -225,31 +342,39 @@ fn parse_document(text: string, number_text: bool) -> json {
         const chars = raw.Split("");
         var indent: int32 = 0;
         while (indent < chars.Len() && chars[indent] == " ") { indent += 1; }
-        if (indent < chars.Len() && chars[indent] == "\t") { fail(i, "tab indentation"); }
-        var end = boundary(chars, true, i);
+        if (indent < chars.Len() && chars[indent] == "\t") { fail(status, i, "tab_indentation", "tab indentation"); return Json.Null(); }
+        var end = boundary(chars, true, i, status);
+        if (status.code != "") { return Json.Null(); }
         if (end < 0) { end = chars.Len(); }
         const row = layout_slice(raw, chars, indent, end);
         if (row == "") { continue; }
-        if (ended) { fail(i, "content after document end"); }
+        if (ended) { fail(status, i, "content_after_document_end", "content after document end"); return Json.Null(); }
         if (row == "---") {
-            if (indent != 0 || marked || single || stack.Len() > 0) { fail(i, "multiple documents"); }
+            if (indent != 0 || marked || single || stack.Len() > 0) { fail(status, i, "multiple_documents", "multiple documents"); return Json.Null(); }
             marked = true;
             continue;
         }
         if (row == "...") {
-            if (indent != 0) { fail(i, "indented document end"); }
+            if (indent != 0) { fail(status, i, "indented_document_end", "indented document end"); return Json.Null(); }
             ended = true;
             continue;
         }
-        if (row.StartsWith("--- ") || row.StartsWith("... ")) { fail(i, "invalid document marker"); }
-        if (single) { fail(i, "content after scalar"); }
-        if (stack.Len() == 0 && !dash(row) && boundary(row.Split(""), false, i) < 0) {
-            if (indent != 0) { fail(i, "indented root"); }
-            result = scalar(row, i, number_text);
+        if (row.StartsWith("--- ") || row.StartsWith("... ")) { fail(status, i, "invalid_document_marker", "invalid document marker"); return Json.Null(); }
+        if (single) { fail(status, i, "content_after_scalar", "content after scalar"); return Json.Null(); }
+        var root_scalar = false;
+        if (stack.Len() == 0 && !dash(row)) {
+            root_scalar = boundary(row.Split(""), false, i, status) < 0;
+            if (status.code != "") { return Json.Null(); }
+        }
+        if (root_scalar) {
+            if (indent != 0) { fail(status, i, "indented_root", "indented root"); return Json.Null(); }
+            if (!admit_item(status, i)) { return Json.Null(); }
+            result = scalar(row, i, number_text, 0, status);
             single = true;
         } else {
-            item(stack, indent, row, i, number_text);
+            item(stack, indent, row, i, number_text, status);
         }
+        if (status.code != "") { return Json.Null(); }
     }
     if (stack.Len() == 0) { return result; }
     while (stack.Len() > 1) { close_child(stack); }
@@ -259,7 +384,7 @@ fn parse_document(text: string, number_text: bool) -> json {
 }
 
 pub fn parse(text: string) -> json {
-    return parse_document(text, false);
+    return parse_document(text, false, parser_status(false, 64, 0));
 }
 
 pub class NumberTextResult {
@@ -295,8 +420,7 @@ fn first_long_line(text: string, limit: int32) -> int32 {
     return 0;
 }
 
-// Only budget errors are returned here. Syntax errors follow parse(text).
-pub fn parse_number_text(text: string, max_chars: int32, max_line_chars: int32) -> NumberTextResult {
+fn check_budgets(text: string, max_chars: int32, max_line_chars: int32) -> NumberTextResult {
     if (max_chars < 0 || max_line_chars < 0) { return rejected("invalid_limit", 0); }
     const size = text.Len();
     if (size > max_chars) { return rejected("document_too_long", 0); }
@@ -304,5 +428,46 @@ pub fn parse_number_text(text: string, max_chars: int32, max_line_chars: int32) 
         const line = first_long_line(text, max_line_chars);
         if (line != 0) { return rejected("line_too_long", line); }
     }
-    return new NumberTextResult { ok: true, code: "", line: 0, value: parse_document(text, true) };
+    return new NumberTextResult { ok: true, code: "", line: 0, value: Json.Null() };
+}
+
+// Only budget errors are returned here. Syntax errors follow parse(text).
+pub fn parse_number_text(text: string, max_chars: int32, max_line_chars: int32) -> NumberTextResult {
+    const budget = check_budgets(text, max_chars, max_line_chars);
+    if (!budget.ok) { return budget; }
+    return new NumberTextResult { ok: true, code: "", line: 0,
+        value: parse_document(text, true, parser_status(false, 64, 0)) };
+}
+
+// Reject raw ASCII control characters in checked mode, but retain escaped
+// controls in quoted strings. Track original CR/LF/CRLF line numbering.
+fn first_control_line(text: string) -> int32 {
+    const data = Bytes.FromString(text);
+    var line: int32 = 1;
+    var i: int32 = 0;
+    while (i < data.Len()) {
+        const c = data[i] as int32;
+        if (c == 13 || c == 10) {
+            if (c == 13 && i + 1 < data.Len() && (data[i + 1] as int32) == 10) { i += 1; }
+            line += 1;
+        } else if ((c < 32 && c != 9) || c == 127) {
+            return line;
+        }
+        i += 1;
+    }
+    return 0;
+}
+
+// Recoverable parser for untrusted configuration. Retains number lexemes
+// as strings and returns no partially parsed tree on any refusal.
+pub fn try_parse_number_text(text: string, max_chars: int32, max_line_chars: int32, max_depth: int32, max_items: int32) -> NumberTextResult {
+    if (max_depth < 0 || max_depth > 64 || max_items < 0 || max_items > 65536) { return rejected("invalid_limit", 0); }
+    const budget = check_budgets(text, max_chars, max_line_chars);
+    if (!budget.ok) { return budget; }
+    const control = first_control_line(text);
+    if (control != 0) { return rejected("invalid_control", control); }
+    const status = parser_status(true, max_depth, max_items);
+    const parsed = parse_document(text, true, status);
+    if (status.code != "") { return rejected(status.code, status.line); }
+    return new NumberTextResult { ok: true, code: "", line: 0, value: parsed };
 }

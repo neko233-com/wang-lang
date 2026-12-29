@@ -41,7 +41,7 @@ fn script(src: &str, profile: Option<&str>) -> Result<Build, Vec<Diagnostic>> {
     // the implementation would not prove that the import edge was checked.
     manifest.modules.allow = [
         "baseenc", "bigint", "binary", "checksum", "framing", "decimal", "flags", "heap", "timer",
-        "csvstream", "uri", "utf8", "Bytes", "List", "Map", "Simd", "Panic", "ToString", "Assert",
+        "csvstream", "uri", "utf8", "yamlconfig", "Json", "Bytes", "List", "Map", "Simd", "Panic", "ToString", "Assert",
     ]
         .into_iter().map(String::from).collect();
     manifest.modules.profiles.insert("limited".into(), ModuleProfile {
@@ -465,4 +465,23 @@ fn bigint_runtime_errors_are_explicit() {
         let errors = vm.run().expect_err(operation);
         assert!(errors.iter().any(|d| d.message.contains(reason)), "{operation}: {errors:?}");
     }
+}
+
+#[test]
+fn yamlconfig_checked_preserves_existing_package_profile() {
+    let src = r#"import yamlconfig; fn main() {
+        const old = yamlconfig.parse("a: 1");
+        Assert(Json.AsI64(Json.Get(old, "a")) == 1);
+        const checked = yamlconfig.try_parse_number_text("a: 1\na: 2", 64, 32, 4, 8);
+        Assert(!checked.ok);
+        Assert(checked.code == "duplicate_key");
+    }"#;
+    // The existing allowed package stays standalone even when Utf8 is denied.
+    let build = script(src, Some("no-utf8")).unwrap();
+    assert_eq!(capabilities(&build.program), ["yamlconfig"]);
+    assert_eq!(build.program.modules.len(), 2);
+    assert_runs(&build);
+    let errors = script(src, Some("closed")).err().expect("package denial");
+    assert_eq!(errors[0].code.as_deref(), Some("E_MODULE_DENIED"));
+    assert!(errors[0].message.contains("yamlconfig"));
 }

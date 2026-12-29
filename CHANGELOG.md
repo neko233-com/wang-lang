@@ -8,6 +8,8 @@
 
 ### Added
 
+- `yamlconfig.try_parse_number_text` returns recoverable configuration syntax errors without exposing a partial JSON tree. Caller-selected document, line, container-depth and item limits admit work before parsing; exact number text and previous APIs remain unchanged.
+
 - `decimal.try_divide_limited` provides recoverable exact decimal division with explicit admission bounds before coefficient expansion or bigint division. Legacy `divide` uses the same rounding algorithm and retains its error behavior.
 
 - `jsonwire.scan_unique_keys_window` adds an opt-in bounded decoded duplicate-key policy without changing the original lossless ordered scanner. Object key sets are independent; escaped aliases compare exactly and invalid documents never produce a partial scan.

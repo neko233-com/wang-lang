@@ -260,3 +260,81 @@ fn quoted_flow_indicators_and_empty_collections_stay_distinct() {
     exact_text(Json.Get(exact.value, "a"), "]");
     exact_text(Json.Get(exact.value, "b"), ",");
 }
+
+@Test
+fn YamlCheckedStructurePreservesNumberTextAndIndependentKeys() {
+    const text = "a:\n  x: +42\nb:\n  x: 18446744073709551615\nlist:\n  - x: 1.00\n  - x: -0";
+    const result = yamlconfig.try_parse_number_text(text, text.Len(), 40, 4, 9);
+    Assert(result.ok);
+    exact_text(Json.Get(result.value, "a.x"), "+42");
+    exact_text(Json.Get(result.value, "b.x"), "18446744073709551615");
+    exact_text(Json.Get(result.value, "list[0].x"), "1.00");
+    exact_text(Json.Get(result.value, "list[1].x"), "-0");
+    Assert(yamlconfig.try_parse_number_text("", 0, 0, 0, 0).ok);
+    Assert(yamlconfig.try_parse_number_text("null", 4, 4, 0, 1).ok);
+    const escaped = yamlconfig.try_parse_number_text(r##"key: "\uD83C\uDF75""##, 32, 32, 1, 1);
+    Assert(escaped.ok);
+    exact_text(Json.Get(escaped.value, "key"), "🍵");
+}
+
+fn checked_refusal(text: string, code: string, line: int32) {
+    refused(yamlconfig.try_parse_number_text(text, text.Len(), 128, 8, 100), code, line);
+}
+
+@Test
+fn YamlCheckedStructureRefusesDuplicatesSyntaxAndUnsupportedFeatures() {
+    checked_refusal("a: 1\na: 2", "duplicate_key", 2);
+    checked_refusal("a: 1\n\"\\u0061\": 2", "duplicate_key", 2);
+    checked_refusal("a: 1\n  b: 2", "unexpected_indentation", 2);
+    checked_refusal("a:\n  b: 1\n c: 2", "inconsistent_dedent", 3);
+    checked_refusal("  a: 1", "indented_root", 1);
+    checked_refusal("a: 1\n- x", "mixed_container", 2);
+    checked_refusal("a:\n\tkey: 2", "tab_indentation", 2);
+    checked_refusal("a: !tag hi", "unsupported_scalar", 1);
+    checked_refusal("a: &anchor value", "unsupported_scalar", 1);
+    checked_refusal("a: *alias", "unsupported_scalar", 1);
+    checked_refusal("a: |", "unsupported_scalar", 1);
+    checked_refusal("a: [1, 2]", "unsupported_scalar", 1);
+    checked_refusal("a: ]", "unsupported_scalar", 1);
+    checked_refusal("a: \"unterminated", "unterminated_quote", 1);
+    checked_refusal("a: \"\\uD800\"", "invalid_quoted_text", 1);
+    checked_refusal("a: \"\\q\"", "invalid_quoted_text", 1);
+    checked_refusal("a: \"x\" extra", "invalid_quoted_text", 1);
+    checked_refusal("a: 'x' extra", "invalid_quoted_text", 1);
+    checked_refusal("a: 1\n---\nb: 2", "multiple_documents", 2);
+    checked_refusal("a: 1\n...\nb: 2", "content_after_document_end", 3);
+    checked_refusal("a: 1\nvalue", "expected_mapping_key", 2);
+    checked_refusal("a: 1\nkey: value: extra", "unexpected_mapping_separator", 2);
+    checked_refusal("a: 1\r\nb: \u{0000}", "invalid_control", 2);
+}
+
+@Test
+fn YamlCheckedStructureEnforcesIndependentBudgets() {
+    refused(yamlconfig.try_parse_number_text("a: 1", 4, 4, -1, 1), "invalid_limit", 0);
+    refused(yamlconfig.try_parse_number_text("a: 1", 4, 4, 65, 1), "invalid_limit", 0);
+    refused(yamlconfig.try_parse_number_text("a: 1", 4, 4, 1, 65537), "invalid_limit", 0);
+    refused(yamlconfig.try_parse_number_text("a: 1", 3, 4, 1, 1), "document_too_long", 0);
+    refused(yamlconfig.try_parse_number_text("a: 1", 4, 3, 1, 1), "line_too_long", 1);
+    refused(yamlconfig.try_parse_number_text("a: 1", 4, 4, 0, 1), "depth_limit", 1);
+    refused(yamlconfig.try_parse_number_text("[]", 2, 2, 0, 1), "depth_limit", 1);
+    refused(yamlconfig.try_parse_number_text("a: []", 5, 5, 1, 1), "depth_limit", 1);
+    refused(yamlconfig.try_parse_number_text("a:\n  b: 2", 12, 10, 1, 2), "depth_limit", 2);
+    Assert(yamlconfig.try_parse_number_text("a:\n  b: 2", 12, 10, 2, 2).ok);
+    refused(yamlconfig.try_parse_number_text("a:\n  b: 2", 12, 10, 2, 1), "item_limit", 2);
+    refused(yamlconfig.try_parse_number_text("1", 1, 1, 0, 0), "item_limit", 1);
+    Assert(yamlconfig.try_parse_number_text("- - 1", 5, 5, 2, 2).ok);
+    refused(yamlconfig.try_parse_number_text("- - 1", 5, 5, 1, 2), "depth_limit", 1);
+}
+
+@Test
+fn YamlCheckedQuoteAdmissionMatchesExistingJsonDecoder() {
+    const escaped = yamlconfig.try_parse_number_text(r##"x: "\b\f\n\r\t\/\\\"\u0000\uD83D\uDE00""##, 80, 80, 1, 1);
+    Assert(escaped.ok);
+    const value = Json.AsString(Json.Get(escaped.value, "x"));
+    AssertEq(value, Json.AsString(Json.Parse(r##""\b\f\n\r\t\/\\\"\u0000\uD83D\uDE00""##)));
+    checked_refusal("x: \"raw\ttab\"", "invalid_quoted_text", 1);
+    checked_refusal("x: \"\\uZZZZ\"", "invalid_quoted_text", 1);
+    checked_refusal("x: \"\\uDE00\"", "invalid_quoted_text", 1);
+    checked_refusal("x: \"\\uD800\\u0041\"", "invalid_quoted_text", 1);
+    checked_refusal("x: \"\\u000\"", "invalid_quoted_text", 1);
+}
