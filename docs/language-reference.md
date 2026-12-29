@@ -964,7 +964,7 @@ fn read(value: Result<int32, int32>) -> int32 {
 
 Ok 和 Error 可独立选用 `bool` 或有符号/无符号 8、16、32、64 位整数。任一臂是 64 位时，VM 内联存放载荷和独立判别状态；Windows x64 原生复用宽 Option 的内部 128 位载体，不保留任何特殊值、不分配 Result 堆对象。两臂都可以是 64 位，如 `Result<int64, uint64>`。所有 Result 都不改变 C/宿主 ABI，不接受全局、字段、集合、擦除、异步、任务与外部签名；宽载体也不可用于未特化的泛型函数体。此切片不是通用 `Result<T,E>`，也不改变现有标准库的错误信封。
 
-另支持一个明确的数值布局 `Result<float32, int32>`：`Ok` 手中是原宽度的 binary32 数值，`Err` 仍是有符号 32 位错误码。先比较变体，再比较该变体的值：`Ok(+0)` 和 `Ok(-0)` 相等但保留各自的位型，`Ok(NaN)` 与自身不相等，`Ok(0)` 与 `Err(0)` 不相等。此布局复用 32 位载荷加标签的内部载体；其他浮点 `Result` 组合及原有的存储、擦除、任务、ABI、拥有者临时借用限制不变。
+标量浮点 `Result` 的 Ok/Error 均允许 `float32` 或 `float64`，可与其他受支持的非 owned 整数或 bool 组合。先比较变体，再按该活跃载荷的 primitive IEEE 语义比较：同臂 `+0` 与 `-0` 相等但保留各自位型，NaN 与自身不相等，不同臂不相等。binary32/窄载荷沿用 packed word；binary64 或其他 64 位载荷沿用现有 split carrier（独立 tag），未更改 ABI。Result 保存 primitive 已产生的值位型（例如 Float64FromBits 原有 NaN 规范化不因包装改变）；支持受检 `Result.Try`、`Map`/`MapErr`、`Option.OkOr`/`Result.ToOption`。本次 strict check、VM/native/WBC 差分见 [ResultScalarFloats](../tests/ResultScalarFloats.test.wang)。混合浮点与 owned string/bytes、一般嵌套载荷及原有存储、擦除、任务、ABI、拥有者临时借用限制不变。
 
 `Result.ToOption(result)` 把受检 `Result<Ok, Err>` 转为 `Option<Ok>`：`Ok(payload)` 返回同载荷的 `Option.Some(payload)`，`Error(_)` 丢弃错误载荷并返回 `Option.None()`。支持标量以及 owned `string`/`bytes` Ok 载荷（对应 owned Option）；`Ok` 臂映射为对应 Option 布局，VM、WBC 与 native AOT 一致。非 Result 操作数或不支持的载荷检查期拒绝；见[Option 组合子回归](../tests/OptionCombinators.test.wang)与[owned Option 回归](../tests/OptionOwnedPayloads.test.wang)。
 

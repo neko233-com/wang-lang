@@ -1,0 +1,59 @@
+// Scalar floating Result layouts: packed binary32 or split binary64 words.
+fn Propagate(r: Result<float64, float32>) -> Result<float64, float32> {
+    const value = Result.Try(r);
+    return Result.Ok(value);
+}
+fn Narrow(n: float64) -> float32 { return n as float32; }
+fn Widen(n: float32) -> float64 { return n as float64; }
+@Test
+fn ScalarFloatResults() {
+    const plus64 = Math.Float64FromBits(0x0000000000000000);
+    const minus64 = Math.Float64FromBits(0x8000000000000000);
+    const nan64 = Math.Float64FromBits(0x7ff8000000000001);
+    const plus32 = Math.Float32FromBits(0x00000000);
+    const minus32 = Math.Float32FromBits(0x80000000);
+    const nan32 = Math.Float32FromBits(0x7fc00000);
+    const ok_plus: Result<float64,float32> = Result.Ok(plus64);
+    const ok_minus: Result<float64,float32> = Result.Ok(minus64);
+    const ok_nan: Result<float64,float32> = Result.Ok(nan64);
+    const err_plus: Result<float64,float32> = Result.Error(plus32);
+    const err_minus: Result<float64,float32> = Result.Error(minus32);
+    const err_nan: Result<float64,float32> = Result.Error(nan32);
+    Assert(ok_plus == ok_minus);
+    Assert(ok_nan != ok_nan);
+    Assert(err_plus == err_minus);
+    Assert(err_nan != err_nan);
+    Assert(ok_plus != err_plus);
+    AssertEq(Math.Float64ToBits(Result.UnwrapOr(ok_minus, 1.0)), 0x8000000000000000);
+    AssertEq(Math.Float64ToBits(Result.UnwrapOr(ok_nan, 1.0)), Math.Float64ToBits(nan64));
+    AssertEq(Math.Float32ToBits(Result.ErrorOr(err_minus, 1.0)), 0x80000000);
+    AssertEq(Math.Float32ToBits(Result.ErrorOr(err_nan, 1.0)), 0x7fc00000);
+    AssertEq(Math.Float64ToBits(Result.UnwrapOr(Propagate(ok_minus), 1.0)), 0x8000000000000000);
+    AssertEq(Math.Float32ToBits(Result.ErrorOr(Propagate(err_minus), 1.0)), 0x80000000);
+    const packed_ok: Result<float32,float32> = Result.Ok(minus32);
+    const packed_zero: Result<float32,float32> = Result.Ok(plus32);
+    const packed_err: Result<float32,float32> = Result.Error(nan32);
+    Assert(packed_ok == packed_zero);
+    Assert(packed_err != packed_err);
+    const int_err: Result<int32,float32> = Result.Error(minus32);
+    const int_err_zero: Result<int32,float32> = Result.Error(plus32);
+    Assert(int_err == int_err_zero);
+    const wide_int: Result<uint64,float32> = Result.Ok(18446744073709551615);
+    AssertEq(Result.UnwrapOr(wide_int, 0), 18446744073709551615);
+    const wide_error: Result<float64,uint64> = Result.Error(18446744073709551615);
+    AssertEq(Result.ErrorOr(wide_error, 0), 18446744073709551615);
+    const double_error: Result<bool,float64> = Result.Error(minus64);
+    AssertEq(Math.Float64ToBits(Result.ErrorOr(double_error, 1.0)), 0x8000000000000000);
+    const converted = Result.Map(ok_minus, Narrow);
+    AssertEq(Math.Float32ToBits(Result.UnwrapOr(converted, 1.0)), 0x80000000);
+    const converted_error = Result.MapErr(err_minus, Widen);
+    AssertEq(Math.Float64ToBits(Result.ErrorOr(converted_error, 1.0)), 0x8000000000000000);
+    const float_option: Option<float64> = Option.Some(minus64);
+    const no_float: Option<float64> = Option.None();
+    const promoted = Option.OkOr(float_option, minus32);
+    const failed = Option.OkOr(no_float, minus32);
+    AssertEq(Math.Float64ToBits(Result.UnwrapOr(promoted, 1.0)), 0x8000000000000000);
+    AssertEq(Math.Float32ToBits(Result.ErrorOr(failed, 1.0)), 0x80000000);
+    AssertEq(Math.Float64ToBits(Option.UnwrapOr(Result.ToOption(ok_minus), 1.0)), 0x8000000000000000);
+}
+fn main() { ScalarFloatResults(); Io.Println("scalar float results passed"); }

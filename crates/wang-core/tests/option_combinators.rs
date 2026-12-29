@@ -115,7 +115,7 @@ fn invalid_option_operands_and_callbacks_are_rejected_at_check_time() {
             "expects a Result operand",
         ),
         (
-            "fn main() { const o: Option<float64> = Option.Some(1.0); const r = Option.OkOr(o, 1); }",
+            "fn main() { const o: Option<float64> = Option.Some(1.0); const r = Option.OkOr(o, \"error\"); }",
             "requires supported scalar/string/bytes",
         ),
         (

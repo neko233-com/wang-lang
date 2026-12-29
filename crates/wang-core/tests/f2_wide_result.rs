@@ -45,9 +45,9 @@ fn split_result_preserves_canonical_payload_words_and_an_independent_tag() {
 #[test]
 fn wide_result_rejects_unsupported_payloads_and_escape_contexts() {
     for (source, code) in [
-        ("fn f(x:Result<uint64,float32>) {}", "E_RESULT_PAYLOAD"),
+        ("fn f(x:Result<string,float32>) {}", "E_RESULT_PAYLOAD"),
         ("fn f(x:Result<memview,int32>) {}", "E_RESULT_PAYLOAD"),
-        ("fn f(x:Result<float64,uint64>) {}", "E_RESULT_PAYLOAD"),
+        ("fn f(x:Result<float64,string>) {}", "E_RESULT_PAYLOAD"),
         ("fn f(x:Result<uint64,int32>)->any { return x; }", "E_RESULT_CONTEXT"),
         ("const g:Result<uint64,int32> = Result.Ok(0);", "E_RESULT_CONTEXT"),
         ("class R { value: Result<uint64,int32>; }", "E_RESULT_CONTEXT"),
@@ -161,9 +161,9 @@ fn binary32_result_preserves_the_existing_packed_carrier_and_typed_propagation()
 #[test]
 fn binary32_result_does_not_admit_other_payloads_or_ownership_authority() {
     for (text, code) in [
-        ("fn f(x:Result<float64,int32>) {}", "E_RESULT_PAYLOAD"),
-        ("fn f(x:Result<float32,uint32>) {}", "E_RESULT_PAYLOAD"),
-        ("fn f(x:Result<int32,float32>) {}", "E_RESULT_PAYLOAD"),
+        ("fn f(x:Result<float64,bytes>) {}", "E_RESULT_PAYLOAD"),
+        ("fn f(x:Result<float32,string>) {}", "E_RESULT_PAYLOAD"),
+        ("fn f(x:Result<bytes,float32>) {}", "E_RESULT_PAYLOAD"),
         ("fn f(x:Result<float32,int32>)->any { return x; }", "E_RESULT_CONTEXT"),
         ("class R { value: Result<float32,int32>; }", "E_RESULT_CONTEXT"),
         ("extern fn f(x:Result<float32,int32>);", "E_RESULT_CONTEXT"),

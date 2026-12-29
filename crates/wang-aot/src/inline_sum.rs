@@ -183,16 +183,16 @@ pub(super) fn compare_float_option(
     Ok(if eq { equal } else { builder.ins().icmp_imm_s(IntCC::Equal, equal, 0) })
 }
 
-/// Checked f32 scoring Result equality. Never decode the payload of an
+/// Checked scalar floating Result equality. Never decode the payload of an
 /// inactive variant or compare floating payload bits as integer identity.
-pub(super) fn compare_float32_result(
+pub(super) fn compare_float_result(
     builder: &mut FunctionBuilder,
     layout: InlineSum,
     lhs: Value,
     rhs: Value,
     eq: bool,
 ) -> Result<Value, String> {
-    debug_assert!(layout.is_float32_result());
+    debug_assert!(layout.has_scalar_float_result());
     let left_ok = is_variant(builder, layout, lhs, InlineVariant::Ok);
     let right_ok = is_variant(builder, layout, rhs, InlineVariant::Ok);
     let same_tag = builder.ins().icmp(IntCC::Equal, left_ok, right_ok);
@@ -215,16 +215,24 @@ pub(super) fn compare_float32_result(
 
     builder.switch_to_block(oks);
     builder.seal_block(oks);
-    let (left, _) = payload(builder, layout, lhs, InlineVariant::Ok)?;
+    let (left, codec) = payload(builder, layout, lhs, InlineVariant::Ok)?;
     let (right, _) = payload(builder, layout, rhs, InlineVariant::Ok)?;
-    let equal = builder.ins().fcmp(FloatCC::Equal, left, right);
+    let equal = if matches!(codec, SumPayload::Float(_)) {
+        builder.ins().fcmp(FloatCC::Equal, left, right)
+    } else {
+        builder.ins().icmp(IntCC::Equal, left, right)
+    };
     builder.ins().jump(done, &[equal.into()]);
 
     builder.switch_to_block(errs);
     builder.seal_block(errs);
-    let (left, _) = payload(builder, layout, lhs, InlineVariant::Err)?;
+    let (left, codec) = payload(builder, layout, lhs, InlineVariant::Err)?;
     let (right, _) = payload(builder, layout, rhs, InlineVariant::Err)?;
-    let equal = builder.ins().icmp(IntCC::Equal, left, right);
+    let equal = if matches!(codec, SumPayload::Float(_)) {
+        builder.ins().fcmp(FloatCC::Equal, left, right)
+    } else {
+        builder.ins().icmp(IntCC::Equal, left, right)
+    };
     builder.ins().jump(done, &[equal.into()]);
 
     builder.switch_to_block(done);

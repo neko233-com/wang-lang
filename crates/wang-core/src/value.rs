@@ -326,14 +326,11 @@ impl InlineSumValue {
 
     fn value_eq(self, other: Self) -> bool {
         if self.layout != other.layout { return false; }
-        if self.layout.is_float32_result() {
-            return match (self.variant(), other.variant()) {
-                (InlineVariant::Ok, InlineVariant::Ok) => match (self.payload(), other.payload()) {
-                    (Some(Value::Float(left)), Some(Value::Float(right))) => left == right,
-                    _ => false,
-                },
-                (InlineVariant::Err, InlineVariant::Err) => self == other,
-                _ => false,
+        if self.layout.has_scalar_float_result() {
+            if self.variant() != other.variant() { return false; }
+            return match (self.payload(), other.payload()) {
+                (Some(Value::Float(left)), Some(Value::Float(right))) => left == right,
+                _ => self == other,
             };
         }
         if self.layout.float_option().is_none() { return self == other; }
@@ -347,7 +344,7 @@ impl InlineSumValue {
     }
 }
 
-/// Boxed Result carrier used only when one arm owns a string or byte[] payload.
+/// Boxed Result carrier used when at least one arm owns a string or byte[] payload.
 /// The payload stays shared through the ordinary VM value representation.
 #[derive(Clone, Debug)]
 pub struct OwnedResultValue {

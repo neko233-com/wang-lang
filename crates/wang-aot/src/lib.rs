@@ -8397,13 +8397,13 @@ fn map_method(
             }
             return inline_sum::compare_float_option(builder, layout, lhs, rhs, op == BinOp::Eq);
         }
-        if let Some(layout) = lhs_ty.direct_inline_sum().filter(|layout| layout.is_float32_result())
-            .or_else(|| rhs_ty.direct_inline_sum().filter(|layout| layout.is_float32_result()))
+        if let Some(layout) = lhs_ty.direct_inline_sum().filter(|layout| layout.has_scalar_float_result())
+            .or_else(|| rhs_ty.direct_inline_sum().filter(|layout| layout.has_scalar_float_result()))
         {
             if lhs_ty != rhs_ty || !matches!(op, BinOp::Eq | BinOp::Ne) {
-                return Err("AOT binary32 Result only supports same-layout equality".into());
+                return Err("AOT floating Result only supports same-layout equality".into());
             }
-            return inline_sum::compare_float32_result(builder, layout, lhs, rhs, op == BinOp::Eq);
+            return inline_sum::compare_float_result(builder, layout, lhs, rhs, op == BinOp::Eq);
         }
         if let Some(layout) = lhs_ty.direct_inline_sum().filter(|layout| layout.has_owned_payload()) {
             if lhs_ty != rhs_ty || !matches!(op, BinOp::Eq | BinOp::Ne) {

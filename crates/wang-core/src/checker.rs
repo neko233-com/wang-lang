@@ -8118,7 +8118,7 @@ impl Checker {
                                 format!("`{name}` requires supported scalar/string/bytes Ok and Error payloads, found `{et}`"));
                             return Some(Type::Error);
                         };
-                        if !matches!(et, Type::Bool | Type::Int(_) | Type::UInt(_) | Type::Str | Type::Bytes) {
+                        if !matches!(et, Type::Bool | Type::Int(_) | Type::UInt(_) | Type::Float(_) | Type::Str | Type::Bytes) {
                             self.error_code(module, error.span, "E_OPTION_OK_OR_PAYLOAD",
                                 format!("`{name}` error payload must be a supported scalar/string/bytes value, found `{et}`"));
                             return Some(Type::Error);

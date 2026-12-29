@@ -149,7 +149,7 @@ impl Checker {
             InlineFamily::Option => ("E_OPTION_PAYLOAD",
                 "Option<P> requires bool, an integer, float, string or bytes payload, or the local rc<int64> produced by Weak.Upgrade"),
             InlineFamily::Result => ("E_RESULT_PAYLOAD",
-                "Result requires bool, a signed/unsigned 8-, 16-, 32-, or 64-bit integer, string or bytes in each arm, or exactly Result<float32, int32>"),
+                "Result requires supported scalar payloads (bool, integer, float32/float64) or string/bytes; mixed float and owned payloads are unsupported"),
         };
         self.error_code(module, span, code, message);
         Type::Error

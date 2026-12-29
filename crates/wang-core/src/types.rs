@@ -132,9 +132,9 @@ pub enum SumPayload {
     Bool,
     Signed(SumWidth),
     Unsigned(SumWidth),
-    /// An ordinary checked Option float; Result remains integer/bool only.
+    /// An ordinary checked floating scalar payload.
     Float(FloatTy),
-    /// Owned handle payloads admitted only by Result (string / byte[]).
+    /// Owned string/byte[] payloads in a checked boxed sum.
     OwnedStr,
     OwnedBytes,
 }
@@ -168,6 +168,7 @@ impl SumPayload {
 
     pub fn from_result_payload(ty: &Type) -> Option<Self> {
         match ty {
+            Type::Float(width) => Some(Self::Float(*width)),
             Type::Str => Some(Self::OwnedStr),
             Type::Bytes => Some(Self::OwnedBytes),
             _ => Self::from_type(ty),
@@ -341,21 +342,14 @@ impl InlineSum {
         }
     }
 
-    /// Binary32 scoring uses the existing packed scalar carrier. Other float
-    /// Result layouts stay outside the checked ordinary sum contract.
+    /// Scalar float combinations use the existing packed or split carrier.
+    /// Mixed float/owned sums have not established a shared boxed policy.
     pub fn from_result_types(ok: &Type, err: &Type) -> Option<Self> {
-        if matches!((ok, err), (Type::Float(FloatTy::F32), Type::Int(IntTy::I32))) {
-            return Some(Self::Result(SumPayload::Float(FloatTy::F32), SumPayload::Signed(SumWidth::W32)));
-        }
-        if let (Some(ok), Some(err)) = (
-            SumPayload::from_result_payload(ok),
-            SumPayload::from_result_payload(err),
-        ) {
-            // The boxed carrier records its active tag. Both arms can own
-            // string/bytes; only the active payload is released.
-            return Some(Self::Result(ok, err));
-        }
-        None
+        let ok = SumPayload::from_result_payload(ok)?;
+        let err = SumPayload::from_result_payload(err)?;
+        let has_float = matches!(ok, SumPayload::Float(_)) || matches!(err, SumPayload::Float(_));
+        if has_float && (ok.is_owned() || err.is_owned()) { return None; }
+        Some(Self::Result(ok, err))
     }
 
     pub const fn has_owned_payload(self) -> bool {
@@ -372,6 +366,10 @@ impl InlineSum {
 
     pub const fn is_float32_result(self) -> bool {
         matches!(self, Self::Result(SumPayload::Float(FloatTy::F32), SumPayload::Signed(SumWidth::W32)))
+    }
+
+    pub const fn has_scalar_float_result(self) -> bool {
+        matches!(self, Self::Result(SumPayload::Float(_), _) | Self::Result(_, SumPayload::Float(_)))
     }
 
     /// Old ownership proofs admit only the original bool/integer lanes.
@@ -487,12 +485,7 @@ impl InlineSum {
             return None;
         };
         let has_float = matches!(ok, SumPayload::Float(_)) || matches!(err, SumPayload::Float(_));
-        if has_float
-            && !matches!(
-                (ok, err),
-                (SumPayload::Float(FloatTy::F32), SumPayload::Signed(SumWidth::W32))
-            )
-        {
+        if has_float && (ok.is_owned() || err.is_owned()) {
             return None;
         }
         Some(Self::Result(ok, err))
