@@ -98,6 +98,12 @@ pub fn SumPositive(values: List<int32>) -> int32 {
 
 **禁止例子**：通过删除验证器检查让非法归档加载；让未使用方法绕过 strict WBC 完整性；以 public 改名公开私有成员；用线程池每任务阻塞声称协程；以宿主 archive1 或静默回退证明 official stock0；未实际验证便把计划改成 `[implemented]`；只改 docs 或示例而不迁移明确需改变的编译器、ABI、消费者或测试。遇到矛盾，暂停对应变更，定位准确根因并形成可复现证据，不在其他地方打掩护。
 
+### 7.1 CLI contract smoke (maintainer-only)
+
+Run `pwsh -NoProfile -File ./scripts/verify-language-norms.ps1 -Wang <exact-compiler> -Sha256 <sha256>` to verify the public `wang check --json` boundary with explicit `CWANG=0`. It writes only 11 tiny synthetic cases in a unique temporary directory, verifies the exact compiler digest, process exits, `wang-check/1`, diagnostic token byte intervals and structured error status, then emits `wang-language-norms/1`. This is a PowerShell 7.4+ maintainer gate, not a shipped compiler/runtime dependency or broad conformance test.
+
+Actual compiler SHA-256 `787709ff78119a803cf9f60dbcd56abcf314b6665b4b6de2973acab2fc79ce50` (macOS arm64): 11/11, nine explicit rejects and two checked positives. Four rows (nested declarations, `if`, `while`, built-in `Result.Err`) have stable codes; five (``, `let`, `val`, immutable reassignment, external private method) currently return null diagnostic code and prove exact message and location only. Null-to-stable-code migration must update the fixture deliberately. The checker does not enforce every repository style/publication policy; native provider, actual execution, resource bounds, release debug isolation and full cross-backend behavior need their separate real gates.
+
 ## 8. 权威参考
 
 - [语言核心规格](../openspec/specs/language-core/spec.md)、[语言参考](language-reference.md)、[基础契约](foundation.md)
