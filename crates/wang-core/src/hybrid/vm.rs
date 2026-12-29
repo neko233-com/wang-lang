@@ -632,6 +632,7 @@ pub struct HostHandleTable {
     delegates:HashMap<(usize,u32),u64>,
     scoped_callables:HashMap<u64,ScopedCallableTag>,
     wide_pod_namespaces:HashMap<u64,Arc<()>>,
+    collection_stamps:super::collection_erasure::Stamps,
     /// Test-only mock registry backing WBC `Mock.*` builtins.
     mocks: HashMap<String, HostValue>,
     owner_frames: Vec<OwnerFrame>,
@@ -3370,6 +3371,7 @@ impl HybridHost<'_> {
         resumable: bool,
         detached: bool,
     ) -> Option<u64> {
+        if self.handles.collection_stamps.crosses_boundary(&args,self.handles){return None;}
         let symbols = self.symbols?.clone();
         let globals = self.globals.clone();
         let host_args = self.host_args.clone();
@@ -3778,6 +3780,7 @@ impl VmHost for HybridHost<'_> {
         method: MethodHandle,
         args: &[BcValue],
     ) -> Result<BcValue, VmError> {
+        if self.handles.collection_stamps.crosses_boundary(args,self.handles){return Err(VmError::Native("E_ANY_COLLECTION_IDENTITY: certified collection cannot enter native callback ABI".into()));}
         if args.iter().any(|value|matches!(value,BcValue::Ref(h) if self.handles.wide_pod_namespaces.contains_key(h))){return Err(VmError::Native("E_WIDE_POD_ESCAPE: wide POD cannot enter host callback ABI".into()));}
         if self.lib.and_then(|lib|lib.image().method_by_handle(method)).is_some_and(|m|m.has_delegate_abi()||m.has_scoped_callable_abi()||m.has_private_wide_pod_abi()||m.has_private_nominal_bound()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK)){
             return Err(VmError::Native("E_DELEGATE_ABI: internal function type cannot cross a native trampoline".into()));
@@ -3999,6 +4002,7 @@ impl VmHost for HybridHost<'_> {
         field: FieldHandle,
         value: BcValue,
     ) -> Result<(), VmError> {
+        if self.handles.collection_stamps.crosses_boundary(&[value],self.handles){return Err(VmError::Native("E_ANY_COLLECTION_IDENTITY: certified collection cannot enter object field storage".into()));}
         if matches!(value,BcValue::Ref(h) if self.handles.wide_pod_namespaces.contains_key(&h)){return Err(VmError::Native("E_WIDE_POD_ESCAPE: wide local record cannot be stored in fields".into()));}
         let (field_owner, name) = self
             .symbols
@@ -4117,6 +4121,28 @@ impl VmHost for HybridHost<'_> {
     }
 
     fn call_builtin(&mut self, builtin: u32, args: &[BcValue]) -> Result<BcValue, VmError> {
+        use super::bytecode::{BUILTIN_TYPED_COLLECTION_NEW,BUILTIN_TYPED_COLLECTION_ERASE,BUILTIN_TYPED_COLLECTION_RESTORE};
+        if (BUILTIN_TYPED_COLLECTION_NEW..=BUILTIN_TYPED_COLLECTION_RESTORE).contains(&builtin){
+            use crate::ir::erased_collection::Descriptor;
+            let invalid=||VmError::Native("E_ANY_COLLECTION_IDENTITY: invalid, missing or mismatched certified collection descriptor".into());
+            let descriptor=|value:&BcValue|match value{BcValue::I32(code)=>u16::try_from(*code).ok().and_then(Descriptor::from_code).filter(|d|d.wbc_lanes().is_some()),_=>None};
+            let value=match (builtin,args){
+                (BUILTIN_TYPED_COLLECTION_NEW,[tag])=>self.handles.collection_stamps.create(descriptor(tag).ok_or_else(invalid)?),
+                (BUILTIN_TYPED_COLLECTION_ERASE,[BcValue::Ref(handle),tag])=>{
+                    let value=self.handles.resolve(*handle).ok_or_else(invalid)?.clone();
+                    self.handles.collection_stamps.erase(value,descriptor(tag).ok_or_else(invalid)?)
+                }
+                (BUILTIN_TYPED_COLLECTION_RESTORE,[BcValue::Ref(handle),tag])=>{
+                    let value=self.handles.resolve(*handle).ok_or_else(invalid)?;
+                    self.handles.collection_stamps.restore(value,descriptor(tag).ok_or_else(invalid)?)
+                }
+                _=>None,
+            }.ok_or_else(invalid)?;
+            return Ok(BcValue::Ref(self.handles.insert(value,TypeHandle(0))));
+        }
+        if !self.handles.collection_stamps.guard(builtin,args,self.handles){
+            return Err(VmError::Native("E_ANY_COLLECTION_IDENTITY: uncertified collection operation or element carrier".into()));
+        }
         for (i,arg) in args.iter().enumerate(){
             if matches!(arg,BcValue::Ref(h) if self.handles.wide_pod_namespaces.contains_key(h))&&!(i==0&&matches!(builtin,BUILTIN_RECORD_GET_I32|BUILTIN_RECORD_GET_I64|BUILTIN_RECORD_GET_F64|BUILTIN_RECORD_SET_I32|BUILTIN_RECORD_SET_I64|BUILTIN_RECORD_SET_F64)){
                 return Err(VmError::Native("E_WIDE_POD_ESCAPE: wide POD cannot enter a generic builtin".into()));
@@ -4181,7 +4207,7 @@ impl VmHost for HybridHost<'_> {
             };
             handles
                 .resolve(*h)
-                .cloned()
+                .map(|value|if i==0&&super::collection_erasure::unwrap_read(builtin){value.erased_collection_inner().unwrap_or(value).clone()}else{value.clone()})
                 .ok_or_else(|| VmError::Native(format!("WBC builtin {builtin}: invalid handle")))
         };
         let str_arg = |handles: &HostHandleTable, i: usize| -> Result<Rc<str>, VmError> {
@@ -7902,6 +7928,7 @@ impl VmHost for HybridHost<'_> {
 
     fn set_global(&mut self, slot: u32, value: BcValue) -> Result<(), VmError> {
         self.reject_scoped_callable_escape(value)?;
+        if self.handles.collection_stamps.crosses_boundary(&[value],self.handles){return Err(VmError::Native("E_ANY_COLLECTION_IDENTITY: certified collection cannot enter global storage".into()));}
         if matches!(value,BcValue::Ref(h) if self.handles.wide_pod_namespaces.contains_key(&h)){return Err(VmError::Native("E_WIDE_POD_ESCAPE: private record cannot enter global storage".into()));}
         let Some(globals) = self.globals.as_ref() else {
             return Err(VmError::Native(format!(
@@ -10455,6 +10482,61 @@ pub fn read() -> int { return active.Get(); }
         assert!(call(&mut handles, BUILTIN_LIST_INSERT_RANGE, &[left, BcValue::I32(0), right, desc]).is_err());
         assert_eq!(call(&mut handles, BUILTIN_COLLECTION_LEN, &[left]).unwrap(), BcValue::I32(1));
         assert_eq!(call(&mut handles, BUILTIN_LIST_LAST_INDEX_OF_BASE + 5, &[left, owned, desc]).unwrap(), BcValue::I32(0));
+    }
+
+    #[test]
+    fn certified_collection_forgery_cannot_mint_identity_poison_or_escalate_readonly(){
+        use crate::hybrid::bytecode::*;
+        use crate::{ir::erased_collection::Descriptor,types::{Type,IntTy}};
+        let tag=|ty:Type|BcValue::I32(i32::from(Descriptor::of(&ty).unwrap().code()));
+        let int=Type::Int(IntTy::I32);let wide=Type::Int(IntTy::I64);
+        let narrow=tag(Type::List(Box::new(int.clone())));let other=tag(Type::List(Box::new(wide)));
+        let readonly=tag(Type::ReadOnlyList(Box::new(int)));
+        let mut handles=HostHandleTable::new();
+        let call=|handles:&mut HostHandleTable,id,args:&[BcValue]|HybridHost::new(handles,None,None).call_builtin(id,args);
+        let plain=call(&mut handles,BUILTIN_LIST_NEW,&[]).unwrap();
+        assert!(call(&mut handles,BUILTIN_TYPED_COLLECTION_ERASE,&[plain,narrow]).is_err());
+        assert!(call(&mut handles,BUILTIN_TYPED_COLLECTION_RESTORE,&[plain,narrow]).is_err());
+        assert!(call(&mut handles,BUILTIN_TYPED_COLLECTION_NEW,&[BcValue::I32(0)]).is_err());
+        assert!(call(&mut handles,BUILTIN_TYPED_COLLECTION_NEW,&[readonly]).is_err());
+        let owner=call(&mut handles,BUILTIN_TYPED_COLLECTION_NEW,&[narrow]).unwrap();
+        assert!(call(&mut handles,BUILTIN_TYPED_COLLECTION_ERASE,&[owner,other]).is_err(),"empty same-layout owner cannot be retyped");
+        assert!(call(&mut handles,BUILTIN_SEQ_PUSH_I64,&[owner,BcValue::I64(7)]).is_err());
+        assert!(call(&mut handles,BUILTIN_SEQ_PUSH_BOOL,&[owner,BcValue::I64(1)]).is_err());
+        assert_eq!(call(&mut handles,BUILTIN_COLLECTION_LEN,&[owner]).unwrap(),BcValue::I32(0));
+        call(&mut handles,BUILTIN_SEQ_PUSH_I32,&[owner,BcValue::I32(7)]).unwrap();
+        let erased=call(&mut handles,BUILTIN_TYPED_COLLECTION_ERASE,&[owner,narrow]).unwrap();
+        assert!(call(&mut handles,BUILTIN_TYPED_COLLECTION_RESTORE,&[erased,other]).is_err());
+        let view=call(&mut handles,BUILTIN_TYPED_COLLECTION_RESTORE,&[erased,readonly]).unwrap();
+        assert_eq!(call(&mut handles,BUILTIN_SEQ_GET_I32,&[view,BcValue::I32(0)]).unwrap(),BcValue::I32(7));
+        assert!(call(&mut handles,BUILTIN_SEQ_SET_I32,&[view,BcValue::I32(0),BcValue::I32(9)]).is_err());
+        assert!(call(&mut handles,BUILTIN_TYPED_COLLECTION_ERASE,&[view,narrow]).is_err());
+        assert!(call(&mut handles,BUILTIN_TYPED_COLLECTION_RESTORE,&[view,narrow]).is_err());
+        let alias=call(&mut handles,BUILTIN_TYPED_COLLECTION_RESTORE,&[erased,narrow]).unwrap();
+        call(&mut handles,BUILTIN_SEQ_SET_I32,&[alias,BcValue::I32(0),BcValue::I32(11)]).unwrap();
+        assert_eq!(call(&mut handles,BUILTIN_SEQ_GET_I32,&[owner,BcValue::I32(0)]).unwrap(),BcValue::I32(11));
+        assert_eq!(call(&mut handles,BUILTIN_SEQ_GET_I32,&[view,BcValue::I32(0)]).unwrap(),BcValue::I32(11));
+        // Native registered callbacks receive a mutable handle table. The
+        // scoped certificate has no external callback or task/field/global
+        // ownership transfer contract, so deny before dispatch/storage.
+        let count=Arc::new(std::sync::atomic::AtomicUsize::new(0));let counter=count.clone();
+        let natives=Arc::new(Mutex::new(HashMap::from([(MethodHandle(9),RegisteredNative{
+            sig:MethodSig::new(vec![RegType::Ref],RegType::I64),
+            call:Box::new(move|_,_|{counter.fetch_add(1,std::sync::atomic::Ordering::SeqCst);Ok(BcValue::I64(7))})
+        })])));
+        let mut host=HybridHost::new(&mut handles,Some(natives),None);
+        for value in [owner,erased,view,alias]{
+            let error=host.call_native(MethodHandle(9),&[value]).unwrap_err();assert!(format!("{error:?}").contains("E_ANY_COLLECTION_IDENTITY"));
+            assert!(format!("{:?}",host.set_global(0,value).unwrap_err()).contains("E_ANY_COLLECTION_IDENTITY"));
+            assert!(format!("{:?}",host.set_field(0,FieldHandle(0),value).unwrap_err()).contains("E_ANY_COLLECTION_IDENTITY"));
+            let unit=CodeUnit{methods:Vec::new()};assert!(host.spawn_task(9,vec![value],None,&unit,&HashMap::new(),false).is_none());
+        }
+        assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst),0);
+        assert_eq!(host.call_native(MethodHandle(9),&[plain]).unwrap(),BcValue::I64(7));
+        assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst),1);
+        drop(host);
+        if let BcValue::Ref(handle)=erased{assert!(handles.remove(handle));}
+        assert!(call(&mut handles,BUILTIN_TYPED_COLLECTION_RESTORE,&[erased,narrow]).is_err());
     }
 
     #[test]

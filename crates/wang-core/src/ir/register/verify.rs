@@ -413,6 +413,8 @@ fn builtin_signature(id: u32) -> Option<(Vec<Kind>, Kind)> {
         BUILTIN_CHANNEL_TRY_RECEIVE_ANY => (vec![r], Kind::Ref),
         BUILTIN_ANY_AS_I64 => (vec![r], i64k),
         BUILTIN_ANY_CAST_INT => (vec![r, i32k], i64k),
+        crate::hybrid::bytecode::BUILTIN_TYPED_COLLECTION_NEW=>(vec![i32k],r),
+        crate::hybrid::bytecode::BUILTIN_TYPED_COLLECTION_ERASE|crate::hybrid::bytecode::BUILTIN_TYPED_COLLECTION_RESTORE=>(vec![r,i32k],r),
         BUILTIN_ANY_CAST_BOOL => (vec![r], b),
         BUILTIN_ANY_CAST_F64 => (vec![r, i32k], f64k),
         BUILTIN_ANY_CAST_STR => (vec![r], s),

@@ -60,6 +60,7 @@ const SECTION_VERIFIED_VIRTUAL:u8=24;
 const SECTION_OWNED_CALLABLE:u8=25;
 const SECTION_EMBED_CLASS_FIELDS:u8=26;
 const SECTION_EMBED_OPAQUE_RESULT:u8=27;
+const SECTION_COLLECTION_ERASURE:u8=28;
 const OWNED_CALLABLE_MARKER:&[u8]=b"wang.owned-callable/1";
 // Canonical method rows bind the new lifetime mode to the exact
 // ABI bytes and private thunk identity rather than just a feature bit.
@@ -870,6 +871,10 @@ impl Lib2Image {
         if let Some(payload)=super::virtual_abi::section(&self.image,self.program.as_ref(),&self.code)?{sections.push((SECTION_VERIFIED_VIRTUAL,payload));}
         if let Some(payload)=super::embed_fields::section(&self.image,self.program.as_ref())?{sections.push((SECTION_EMBED_CLASS_FIELDS,payload));}
         if let Some(payload)=super::embed_call::section(&self.image,self.program.as_ref())?{sections.push((SECTION_EMBED_OPAQUE_RESULT,payload));}
+        if let Some(payload)=super::collection_erasure::section(&self.code)?{
+            if self.native_slab.is_some(){return Err(Lib2Error::InvalidSchemaIdentities("typed collection erasure has no native slab ABI".into()));}
+            sections.push((SECTION_COLLECTION_ERASURE,payload));
+        }
 
         let mut out = Vec::new();
         out.extend_from_slice(WBC_MAGIC);
@@ -945,9 +950,10 @@ impl Lib2Image {
         let mut private_field_marker=None;
         let mut embed_field_marker=None;
         let mut embed_opaque_result_marker=None;
+        let mut collection_erasure_marker=None;
         let mut private_nominal_marker=None;
         let mut verified_virtual_marker=None;
-        let mut seen = [false; SECTION_EMBED_OPAQUE_RESULT as usize + 1];
+        let mut seen = [false; SECTION_COLLECTION_ERASURE as usize + 1];
         while r.remaining() > 0 {
             let id = r.u8()?;
             if id == 0 || id as usize >= seen.len() {
@@ -989,6 +995,7 @@ impl Lib2Image {
                 SECTION_PRIVATE_FIELD_SCOPE=>private_field_marker=Some(payload.to_vec()),
                 SECTION_EMBED_CLASS_FIELDS=>embed_field_marker=Some(payload.to_vec()),
                 SECTION_EMBED_OPAQUE_RESULT=>embed_opaque_result_marker=Some(payload.to_vec()),
+                SECTION_COLLECTION_ERASURE=>collection_erasure_marker=Some(payload.to_vec()),
                 SECTION_PRIVATE_NOMINAL_BOUND=>private_nominal_marker=Some(payload.to_vec()),
                 SECTION_VERIFIED_VIRTUAL=>verified_virtual_marker=Some(payload.to_vec()),
                 // 可选段：assets 未识别时跳过，不参与校验。
@@ -1151,6 +1158,10 @@ impl Lib2Image {
         let expected_nominal=super::nominal_bound_abi::section(&lib.image,lib.program.as_ref())?;
         if private_nominal_marker.as_deref()!=expected_nominal.as_deref(){
             return Err(Lib2Error::InvalidSchemaIdentities("E_GENERIC_BOUND_ARGUMENT: required private nominal bound marker missing, invalid or unexpected".into()));
+        }
+        let expected_erasure=super::collection_erasure::section(&lib.code)?;
+        if collection_erasure_marker.as_deref()!=expected_erasure.as_deref()||expected_erasure.is_some()&&lib.native_slab.is_some(){
+            return Err(Lib2Error::InvalidSchemaIdentities("E_ANY_COLLECTION_IDENTITY: required collection erasure opcode marker missing, invalid or unexpected".into()));
         }
         let expected_embed_opaque=super::embed_call::section(&lib.image,lib.program.as_ref())?;
         if embed_opaque_result_marker.as_deref()!=expected_embed_opaque.as_deref(){

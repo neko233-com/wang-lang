@@ -169,7 +169,7 @@ use crate::ir::{
     LoopId, MatchPlan, PatternIndex, PatternLength, PatternPlan, Place, RangeBounds,
     ResultSuccess, SequencePlan, Statement, Store, StoreValue, ValueFieldKind,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap,HashSet};
 
 
 /// Select the typed WBC host-call variant matching the checked return kind.
@@ -331,6 +331,40 @@ impl ElemOps {
     }
 }
 
+/// Overapproximate lexical aliases within one ordinary method only. The
+/// actual fresh constructor, not this name walk, grants the runtime stamp.
+/// No cross-call factory/field/global guess, no whole-program cell overhead.
+fn collection_origins(project:&CheckedProject,f:&FnDef)->HashSet<crate::ast::ExprId>{
+    use crate::ast::{Block,Stmt,ExprKind};
+    let mut origins=HashSet::new();let mut names=HashSet::new();
+    let Some(mut block)=f.body.clone()else{return origins};
+    fn constructors(project:&CheckedProject,expr:&Expr)->bool{
+        matches!(expr.kind,ExprKind::Array(_))||matches!(project.resolutions.get(expr.id as usize),Some(Res::Builtin{name}) if matches!(name.as_str(),"List.New"|"Map.New"|"Set.New"|"Queue.New"))
+    }
+    fn observe(project:&CheckedProject,expr:&Expr,origins:&mut HashSet<crate::ast::ExprId>,names:&mut HashSet<String>){
+        let expr=if let ExprKind::Cast{expr:inner,..}=&expr.kind{inner.as_ref()}else{expr};
+        if let ExprKind::Ident(name)=&expr.kind{names.insert(name.clone());}else if constructors(project,expr){origins.insert(expr.id);}
+    }
+    crate::ast::visit_block_mut(&mut block,&mut |expr|{
+        if project.wbc_collection_erasure_sites.contains_key(&expr.id){observe(project,expr,&mut origins,&mut names);}
+    });
+    if names.is_empty(){return origins;}
+    fn bindings<'a>(block:&'a Block,out:&mut Vec<(&'a str,&'a Expr)>){
+        for stmt in &block.stmts{match stmt{
+            Stmt::Let{name,init,..}=>out.push((name,init)),
+            Stmt::Assign{target,value,..}=>if let ExprKind::Ident(name)=&target.kind{out.push((name,value));},
+            Stmt::If{then_block,else_block,..}=>{bindings(then_block,out);if let Some(else_block)=else_block{bindings(else_block,out);}},
+            Stmt::While{body,..}|Stmt::For{body,..}|Stmt::Block(body)=>bindings(body,out),_=>{}
+        }}
+    }
+    let mut edges=Vec::new();bindings(&block,&mut edges);
+    if edges.len()>4096{return HashSet::new();}
+    // Names may shadow; conservatively mark both fresh creators. This cannot
+    // forge a descriptor, since each new operation binds its own actual type.
+    for _ in 0..=edges.len(){let before=names.len();for (name,expr) in &edges{if names.contains(*name){observe(project,expr,&mut origins,&mut names);}}if names.len()==before{break;}}
+    origins
+}
+
 pub(super) fn compile(
     project: &CheckedProject,
     f: &FnDef,
@@ -367,6 +401,8 @@ pub(super) fn compile(
         frames: Vec::new(),
         wbc_annotations,
         checked_resume: project.continuation(&f.key),
+        collection_erasure: wbc_annotations&&!is_method&&!f.is_async&&!project.collection_restore_sites.is_empty(),
+        collection_origins: if wbc_annotations&&!is_method&&!f.is_async&&!project.collection_restore_sites.is_empty(){collection_origins(project,f)}else{HashSet::new()},
     };
     if lower.body(body, false)? {
         if result != Kind::Void {
@@ -455,6 +491,8 @@ struct Lower<'a> {
     frames: Vec<Vec<Reg>>,
     wbc_annotations: bool,
     checked_resume: Option<&'a crate::ir::ContinuationPlan>,
+    collection_erasure:bool,
+    collection_origins:HashSet<crate::ast::ExprId>,
 }
 
 struct LoopEdges {
@@ -524,6 +562,8 @@ pub(crate) fn compile_global_inits(
         frames: Vec::new(),
         wbc_annotations: false,
         checked_resume: None,
+        collection_erasure:false,
+        collection_origins:HashSet::new(),
     };
     for (slot, g) in entries {
         lower.frames.push(Vec::new());
@@ -2751,7 +2791,30 @@ impl Lower<'_> {
         super::signature_with_annotations(target, self.wbc_annotations)
     }
 
+    fn collection_descriptor_reg(&mut self,descriptor:crate::ir::erased_collection::Descriptor)->Option<Reg>{
+        let reg=self.reg(Kind::Integer(Integer::Signed(IntTy::I32)))?;
+        self.emit(Op::Const(reg,i64::from(descriptor.code())))?;Some(reg)
+    }
+    fn collection_new(&mut self,expr:&Expr,ty:&Type,dst:Reg,ordinary:u32)->Option<()>{
+        if self.collection_origins.contains(&expr.id){
+            let descriptor=crate::ir::erased_collection::Descriptor::of(ty)?.mutable_constructor();descriptor.wbc_lanes()?;
+            let tag=self.collection_descriptor_reg(descriptor)?;
+            self.emit(Op::Builtin{dst,builtin:crate::hybrid::bytecode::BUILTIN_TYPED_COLLECTION_NEW,args:vec![tag].into_boxed_slice(),span:expr.span})?;
+        }else{self.emit(Op::Builtin{dst,builtin:ordinary,args:Box::new([]),span:expr.span})?;}
+        Some(())
+    }
     fn expr(&mut self, expr: &Expr) -> Option<Reg> {
+        let site=self.collection_erasure.then(||self.project.wbc_collection_erasure_sites.get(&expr.id)).flatten();
+        if let Some(ty)=site{
+            let descriptor=crate::ir::erased_collection::Descriptor::of(ty)?;descriptor.wbc_lanes()?;
+            let raw=if let ExprKind::Cast{expr:inner,..}=&expr.kind{self.expr(inner)?}else{self.expr_inner(expr)?};
+            let dst=self.reg(Kind::Ref)?;let tag=self.collection_descriptor_reg(descriptor)?;
+            self.emit(Op::Builtin{dst,builtin:crate::hybrid::bytecode::BUILTIN_TYPED_COLLECTION_ERASE,args:vec![raw,tag].into_boxed_slice(),span:expr.span})?;
+            return Some(dst);
+        }
+        self.expr_inner(expr)
+    }
+    fn expr_inner(&mut self, expr: &Expr) -> Option<Reg> {
         let project = self.project;
         let id = expr.id as usize;
         if self.wbc_annotations && matches!(expr.kind, ExprKind::Index { .. }) {
@@ -2759,7 +2822,7 @@ impl Lower<'_> {
                 return self.packed_access(read.declaration, read.index, None, expr.span);
             }
         }
-        let ty = project.types.get(id)?;
+        let ty = if self.collection_erasure{project.wbc_collection_erasure_sites.get(&expr.id).or_else(||project.types.get(id))?}else{project.types.get(id)?};
         if is_scoped_owner(ty) && !matches!(expr.kind, ExprKind::Ident(_)) {
             self.owner_expressions += 1;
         }
@@ -2833,10 +2896,13 @@ impl Lower<'_> {
                 }
                 match kind {
                     Kind::Ref => {
-                        // A raw Ref carries no generic collection identity.
-                        // Refuse this lane until creation-verified erasure is
-                        // available; never emit an unchecked collection Copy.
-                        if crate::ir::erased_collection::is_collection(ty){return None;}
+                        if crate::ir::erased_collection::is_collection(ty){
+                            if !self.collection_erasure||!project.collection_restore_sites.contains(&expr.id){return None;}
+                            let descriptor=crate::ir::erased_collection::Descriptor::of(ty)?;descriptor.wbc_lanes()?;
+                            let dst=self.reg(Kind::Ref)?;let tag=self.collection_descriptor_reg(descriptor)?;
+                            self.emit(Op::Builtin{dst,builtin:crate::hybrid::bytecode::BUILTIN_TYPED_COLLECTION_RESTORE,args:vec![src,tag].into_boxed_slice(),span:expr.span})?;
+                            return Some(dst);
+                        }
                         let dst = self.reg(Kind::Ref)?;
                         self.emit(Op::Copy(dst, src))?;
                         return Some(dst);
@@ -3051,12 +3117,7 @@ impl Lower<'_> {
                         _ => return None,
                     };
                     let ops = ElemOps::of(inner)?;
-                    self.emit(Op::Builtin {
-                        dst,
-                        builtin: new_builtin,
-                        args: Box::new([]),
-                        span: expr.span,
-                    })?;
+                    self.collection_new(expr,ty,dst,new_builtin)?;
                     for item in items {
                         let value = self.expr(item)?;
                         let scratch = self.reg(Kind::SIGNED64)?;
@@ -5723,6 +5784,11 @@ impl Lower<'_> {
                         ret,
                         expr.span,
                     );
+                }
+                if self.collection_origins.contains(&expr.id)&&matches!(name.as_str(),"List.New"|"Map.New"|"Set.New"|"Queue.New"){
+                    if !call_args.is_empty()||kind!=Kind::Ref{return None;}
+                    let ordinary=match name.as_str(){"List.New"=>BUILTIN_LIST_NEW,"Map.New"=>BUILTIN_MAP_NEW,"Set.New"=>BUILTIN_SET_NEW,_=>BUILTIN_QUEUE_NEW};
+                    self.collection_new(expr,ty,dst,ordinary)?;return Some(dst);
                 }
                 let (builtin, ret_kind, expected_args) = match name.as_str() {
                     "List.New" => (BUILTIN_LIST_NEW, Kind::Ref, 0),

@@ -45,6 +45,39 @@ impl Descriptor{
         Some(Self(code))
     }
     fn kind(self)->u16{self.0&15}
+    /// WBC's existing exact five scalar operation lanes. Other primitive
+    /// descriptors remain source-only until their exact carrier is proved.
+    pub(crate) fn wbc_lanes(self)->Option<(Option<u32>,u32)>{
+        let lane=|tag|Some(match tag{1=>4,4=>1,5=>2,11=>3,12=>0,_=>return None});
+        let key=(self.0>>8)&15;
+        Some((if key==0{None}else{Some(lane(key)?)},lane((self.0>>4)&15)?))
+    }
+    pub(crate) fn readonly(self)->bool{matches!(self.kind(),READ_LIST|READ_MAP|READ_SET)}
+    pub(crate) fn mutable_constructor(self)->Self{
+        let kind=match self.kind(){READ_LIST=>LIST,READ_MAP=>MAP,READ_SET=>SET,k=>k};Self(self.0&!15|kind)
+    }
+    pub(crate) fn fresh(self)->Option<Value>{
+        self.wbc_lanes()?;
+        Some(match self.kind(){ARRAY=>Value::array(Vec::new()),LIST=>Value::list(Vec::new()),MAP=>Value::map(Vec::new()),SET=>Value::set(Vec::new()),QUEUE=>Value::queue(std::collections::VecDeque::new()),_=>return None})
+    }
+    pub(crate) fn sequence(self)->bool{matches!(self.kind(),ARRAY|LIST|QUEUE|READ_LIST)}
+    pub(crate) fn map(self)->bool{matches!(self.kind(),MAP|READ_MAP)}
+    pub(crate) fn set(self)->bool{matches!(self.kind(),SET|READ_SET)}
+    pub(crate) fn valid_contents(self,value:&Value)->bool{
+        const MAX_ITEMS:usize=1_048_576;
+        let Some((key,element))=self.wbc_lanes()else{return false};
+        let exact=|lane,value:&Value|match(lane,value){
+            (0,Value::Str(_))|(2,Value::Int(_))|(3,Value::Float(_))|(4,Value::Bool(_))=>true,
+            (1,Value::Int(v))=>i32::try_from(*v).is_ok(),_=>false,
+        };
+        match value{
+            Value::Array(v)|Value::List(v)|Value::Set(v)=>v.try_borrow().is_ok_and(|v|v.len()<=MAX_ITEMS&&v.iter().all(|item|exact(element,item))),
+            Value::Queue(v)=>v.try_borrow().is_ok_and(|v|v.len()<=MAX_ITEMS&&v.iter().all(|item|exact(element,item))),
+            Value::Map(v)=>v.try_borrow().is_ok_and(|v|v.len()<=MAX_ITEMS&&key.is_some_and(|key|v.iter().all(|(k,item)|exact(key,k)&&exact(element,item)))),
+            _=>false,
+        }
+    }
+
     /// Same element/key identity, with the existing Array->List zero-copy
     /// compatibility and one-way read-only adaptation. No reverse kind cast.
     pub fn permits(self,target:Self)->bool{

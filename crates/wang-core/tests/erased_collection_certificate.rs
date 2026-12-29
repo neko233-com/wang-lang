@@ -55,9 +55,45 @@ fn unproven_raw_host_sequence_cannot_mint_a_generic_identity(){
     assert!(matches!(vm.run_function(0,"seen",vec![]).unwrap(),Value::Int(0)));
 }
 #[test]
-fn wbc_does_not_lower_unproven_generic_restore_as_reference_copy(){
+fn wbc_collection_origin_exact_roundtrip_and_mismatch_before_effects(){
+    use wang_core::hybrid::{build::build_lib2_project,bytecode::Value as BcValue,vm::HybridRegistry};
+    let source=r#"
+        var effects:int32=0;
+        fn identity(v:any)->any{return v;}
+        pub fn Probe()->int32{const a:[int32]=[7,8];const b=a;const erased:any=b;const list=identity(erased) as List<int32>;list[0]=11;
+            const map:Map<int32,string> = Map.New(); map.Set(1,"a"); const m=identity(map) as Map<int32,string>;m.Set(1,"b");Assert(map.GetOr(1,"")=="b");
+            const set:Set<int32> = Set.New(); const s=identity(set) as Set<int32>;s.Add(31);Assert(set.Has(31));
+            const queue:Queue<int32> = Queue.New();const q=identity(queue) as Queue<int32>;q.Enqueue(37);Assert(queue.Len()==1);
+            const view:ReadOnlyList<int32> = b;const ro=identity(view) as ReadOnlyList<int32>;Assert(ro[0]==11);
+            return a[0]+a[1];}
+        pub fn Bad()->int32{const a:List<int32> = List.New();const e:any=a;const wrong=e as List<int64>;effects+=1;return wrong.Len();}
+        pub fn WrongKey()->int32{const a:Map<int32,int32> = Map.New();const e:any=a;const wrong=e as Map<int64,int32>;effects+=1;return wrong.Len();}
+        pub fn WrongReadonly()->int32{const a:[int32]=[7];const view:ReadOnlyList<int32> = a;const e:any=view;const wrong=e as List<int32>;effects+=1;return wrong.Len();}
+        pub fn Seen()->int32{return effects;}
+        fn main(){}
+    "#;
+    let checked=build_sources("Main.wang",&[("Main.wang".into(),source.into())]).unwrap();
+    let (_,bytes,report)=build_lib2_project(checked,"typed-any-collection").unwrap();
+    assert!(report.aot_only.iter().all(|row|row.key.ends_with("::main")),"{:?}",report.aot_only);
+    let mut registry=HybridRegistry::new();registry.load(&bytes).unwrap();
+    let call=|registry:&mut HybridRegistry,name:&str|{
+        let key=registry.export_names().into_iter().find(|n|n.ends_with(&format!(".{name}"))).unwrap();registry.call_export(&key,&[])
+    };
+    assert_eq!(call(&mut registry,"Probe").unwrap(),BcValue::I32(19));
+    for name in ["Bad","WrongKey","WrongReadonly"]{let error=call(&mut registry,name).unwrap_err();assert!(format!("{error:?}").contains("E_ANY_COLLECTION_IDENTITY"),"{name}: {error:?}");}
+    assert_eq!(call(&mut registry,"Seen").unwrap(),BcValue::I32(0));
+    use sha2::{Digest,Sha256};use wang_core::hybrid::container::Lib2Image;
+    let payload=&bytes[..bytes.len()-32];let mut at=12usize;let target=u32::from_le_bytes(payload[at..at+4].try_into().unwrap())as usize;at+=4+target;
+    let mut marker=None;
+    while at<payload.len(){let len=u32::from_le_bytes(payload[at+1..at+5].try_into().unwrap())as usize;let end=at+37+len;
+        if payload[at]==28{marker=Some((at,end));}at=end;}
+    let (start,end)=marker.expect("required section28");let mut missing=payload[..start].to_vec();missing.extend_from_slice(&payload[end..]);let digest=Sha256::digest(&missing);missing.extend_from_slice(&digest);assert!(Lib2Image::decode(&missing).is_err());
+    let mut bad=payload.to_vec();bad[end-1]^=1;let digest=Sha256::digest(&bad[start+37..end]);bad[start+5..start+37].copy_from_slice(&digest);let digest=Sha256::digest(&bad);bad.extend_from_slice(&digest);assert!(Lib2Image::decode(&bad).is_err());
+}
+#[test]
+fn wbc_refuses_unimplemented_descriptor_and_preserves_scalar_any(){
     use wang_core::hybrid::build::build_lib2_project;
-    let source="pub fn Generic(v:any)->int32{const items=v as [int32];return items[0];} pub fn Scalar(v:any)->int32{return v as int32;} fn main(){}";
+    let source="pub fn Generic(v:any)->uint32{const items=v as [uint32];return items[0];} pub fn Scalar(v:any)->int32{return v as int32;} fn main(){}";
     let checked=build_sources("Main.wang",&[("Main.wang".into(),source.into())]).unwrap();
     let (_,_,report)=build_lib2_project(checked,"any-collection-refusal").unwrap();
     assert!(report.aot_only.iter().any(|row|row.key.ends_with("::Generic")),"{:?}",report.aot_only);

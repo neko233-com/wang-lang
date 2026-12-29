@@ -831,6 +831,9 @@ pub const BUILTIN_FS_OPEN_NEW_BYTE_WRITER: u32 = 802;
 pub const BUILTIN_FS_APPEND_BYTE_WRITER: u32 = 803;
 pub const BUILTIN_FS_COMMIT_BYTE_WRITER: u32 = 804;
 pub const BUILTIN_FS_ABORT_BYTE_WRITER: u32 = 805;
+pub const BUILTIN_TYPED_COLLECTION_NEW:u32=806;
+pub const BUILTIN_TYPED_COLLECTION_ERASE:u32=807;
+pub const BUILTIN_TYPED_COLLECTION_RESTORE:u32=808;
 pub const BUILTIN_FS_READ_BYTE_RANGE: u32 = 652;
 // Append-only ordinary conditional Maps. Each family uses key_tag * 5 + value_tag.
 pub const BUILTIN_MAP_ADD_IF_ABSENT_BASE: u32 = 653;
@@ -1260,6 +1263,8 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_BYTES_GET => BuiltinSig { params: R_I32, ret: I32 },
         BUILTIN_LIST_NEW | BUILTIN_MAP_NEW | BUILTIN_SET_NEW | BUILTIN_QUEUE_NEW
         | BUILTIN_ARRAY_NEW => BuiltinSig { params: R0, ret: R },
+        BUILTIN_TYPED_COLLECTION_NEW=>BuiltinSig{params:&[I32],ret:R},
+        BUILTIN_TYPED_COLLECTION_ERASE|BUILTIN_TYPED_COLLECTION_RESTORE=>BuiltinSig{params:R_I32,ret:R},
         BUILTIN_SEQ_PUSH_REF => BuiltinSig { params: p(0)?, ret: I64 },
         BUILTIN_SEQ_PUSH_I32 => BuiltinSig { params: p(1)?, ret: I64 },
         BUILTIN_SEQ_PUSH_I64 => BuiltinSig { params: p(2)?, ret: I64 },

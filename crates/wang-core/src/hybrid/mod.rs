@@ -16,6 +16,7 @@ pub mod bytecode;
 #[cfg(test)]
 mod scoped_callable_suspend_test;
 pub mod container;
+mod collection_erasure;
 pub mod execution;
 pub mod image;
 #[doc(hidden)]

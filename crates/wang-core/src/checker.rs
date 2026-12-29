@@ -575,6 +575,8 @@ pub struct CheckedProject {
     pub(crate) class_equality_origins: HashMap<ExprId, ExprId>,
     // Sparse exact pre-coercion collection origins at actual Any boundaries.
     pub(crate) collection_erasure_sites: HashMap<ExprId,Type>,
+    pub(crate) wbc_collection_erasure_sites: HashMap<ExprId,Type>,
+    pub(crate) collection_restore_sites: HashSet<ExprId>,
     pub(crate) class_equality_unchecked_write: bool,
     pub(crate) resumable_tasks: HashMap<String, crate::ir::ContinuationPlan>,
     const_eval_returns: HashMap<ExprId, crate::ir::ConstantScalar>,
@@ -1065,6 +1067,8 @@ fn check_profile(
         direct_tcp_receives: HashSet::new(),
         class_equality_origins: HashMap::new(),
         collection_erasure_sites: HashMap::new(),
+        wbc_collection_erasure_sites: HashMap::new(),
+        collection_restore_sites: HashSet::new(),
         class_equality_unchecked_write: false,
         async_depth: 0,
         async_views: Default::default(),
@@ -1379,6 +1383,8 @@ struct Checker {
     direct_tcp_receives: HashSet<ExprId>,
     class_equality_origins: HashMap<ExprId, ExprId>,
     collection_erasure_sites: HashMap<ExprId,Type>,
+    wbc_collection_erasure_sites: HashMap<ExprId,Type>,
+    collection_restore_sites: HashSet<ExprId>,
     class_equality_unchecked_write: bool,
     async_depth: usize,
     async_views: async_view::Boundary,
@@ -2708,6 +2714,8 @@ impl Checker {
             direct_tcp_receives: self.direct_tcp_receives.clone(),
             class_equality_origins: std::mem::take(&mut self.class_equality_origins),
             collection_erasure_sites: std::mem::take(&mut self.collection_erasure_sites),
+            wbc_collection_erasure_sites: std::mem::take(&mut self.wbc_collection_erasure_sites),
+            collection_restore_sites: std::mem::take(&mut self.collection_restore_sites),
             class_equality_unchecked_write: self.class_equality_unchecked_write,
             resumable_tasks: HashMap::new(),
             const_eval_returns: HashMap::new(),
@@ -3297,6 +3305,9 @@ impl Checker {
                         _ => None,
                     })
                     .flatten();
+                if final_ty==Type::Any{
+                    if let Some(ty)=self.collection_erasure_sites.get(&init.id).cloned(){self.wbc_collection_erasure_sites.insert(init.id,ty);}
+                }
                 self.declare(name, final_ty, *mutable, *span);
                 if let Some(local) = self.scopes.last_mut().and_then(|scope| scope.get_mut(name)) {
                     local.class_constructor = class_constructor;
@@ -3337,6 +3348,9 @@ impl Checker {
                     self.check_owned_callable_operand(value,&target_ty);
                 } else {
                     self.check_expr(value, Some(&target_ty));
+                    if target_ty==Type::Any&&matches!(&target.kind,ExprKind::Ident(name) if self.lookup_local(name).is_some()){
+                        if let Some(ty)=self.collection_erasure_sites.get(&value.id).cloned(){self.wbc_collection_erasure_sites.insert(value.id,ty);}
+                    }
                 }
             }
             Stmt::Expr(e) => {
@@ -3436,7 +3450,10 @@ impl Checker {
                         self.error(self.current_module, v.span, "cannot return a value struct as `any`");
                     }
                     if self.current_ret == Type::Any {
-                        if crate::ir::erased_collection::is_collection(&actual){self.collection_erasure_sites.insert(v.id,actual.clone());}
+                        if crate::ir::erased_collection::is_collection(&actual){
+                            self.collection_erasure_sites.insert(v.id,actual.clone());
+                            self.wbc_collection_erasure_sites.insert(v.id,actual.clone());
+                        }
                         if actual == Type::Void && !self.is_script_echo(v, *span) {
                             self.reject_void_value(self.current_module, v.span);
                         }
@@ -3693,7 +3710,11 @@ impl Checker {
     }
 
     fn check_expr_context(&mut self, e: &Expr, expected: Option<&Type>, context: ExprContext) -> Type {
-        self.collection_erasure_sites.remove(&e.id);
+        if self.types.get(e.id as usize).is_some_and(|ty|*ty==Type::Any||crate::ir::erased_collection::is_collection(ty)){
+            self.collection_erasure_sites.remove(&e.id);
+            self.wbc_collection_erasure_sites.remove(&e.id);
+            self.collection_restore_sites.remove(&e.id);
+        }
         let actual = self.check_expr_inner(e, expected, context);
         if matches!(actual,Type::OwnedCallable(_))
             &&(self.scoped_callable_operand!=Some(e.id)||expected.is_none_or(|t|*t!=actual)||!self.runtime_delegate_context||self.in_global_init||self.loop_depth!=0){
@@ -4443,6 +4464,8 @@ impl Checker {
                     self.error(module, e.span, "value struct casts are not supported");
                     return Type::Error;
                 }
+                if target==Type::Any&&crate::ir::erased_collection::is_collection(&source){self.wbc_collection_erasure_sites.insert(e.id,source.clone());}
+                if source==Type::Any&&crate::ir::erased_collection::is_collection(&target){self.collection_restore_sites.insert(e.id);}
                 if !source.is_error() && !target.is_error() && !castable(&source, &target) {
                     self.error(
                         module,
@@ -5549,6 +5572,9 @@ impl Checker {
                     }
                 } else {
                     self.check_expr(arg, Some(ty));
+                    if *ty==Type::Any&&!f.is_extern&&!f.is_async&&f.key==format!("m{}::{}",f.module,f.name){
+                        if let Some(actual)=self.collection_erasure_sites.get(&arg.id).cloned(){self.wbc_collection_erasure_sites.insert(arg.id,actual);}
+                    }
                 }
             } else {
                 self.check_expr(arg, None);
