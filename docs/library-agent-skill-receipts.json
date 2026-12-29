@@ -557,7 +557,7 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "e6f7a6f77324f8c33e2cec25bd002d240b1d9d77",
+      "verified_remote_head": "e3a219259535f6e7bffcec3752cce96216c61b59",
       "status": "published",
       "source_revision": "9e859514dd78da662d1b3683c13a58990ba053c9",
       "skill_commit": "ef42b972d2bf8043bae24741d183e56c662dee41",
@@ -570,11 +570,11 @@
           "package": "wang-jobs-redis",
           "subdir": "redis",
           "source_revision": "9e859514dd78da662d1b3683c13a58990ba053c9",
-          "skill_commit": "e6f7a6f77324f8c33e2cec25bd002d240b1d9d77",
+          "skill_commit": "e3a219259535f6e7bffcec3752cce96216c61b59",
           "skill_path": "redis/.agents/skills/wang-jobs-redis/SKILL.md",
           "agent_path": "redis/AGENTS.md",
-          "verification": "actual Mac VM/native strict3/3 and disposable Redis8 ACL concurrent claim, exact fencing and terminal lifecycle; cold exact external transitive root E_GIT_PACKAGE_PATH not resolved",
-          "reproducibility": "checked child legacy v2 lock exact Redis root 47ee104; no cold transitive acquisition claim"
+          "verification": "actual Mac VM/native strict3/3 and disposable Redis8 ACL concurrent claim, exact fencing and terminal lifecycle; fresh cold v3 application exact jobs e6f7a6f + historical Redis root47ee104 with resolver cc71171a, offline strict VM/native actual ACL lifecycle, lock d7479273",
+          "reproducibility": "explicit two direct alias --install/--commit ordered named branch --reachable pairs, same immutable exact snapshots, no implicit transitive acquisition; checked child v2 exact external root pin preserved"
         }
       ]
     },
@@ -1195,5 +1195,5 @@
       "docs_only": true
     }
   ],
-  "updated_at_utc": "2026-12-29T05:37:35.417780+00:00"
+  "updated_at_utc": "2026-12-29T05:43:00.441219+00:00"
 }
