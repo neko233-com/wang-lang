@@ -627,6 +627,336 @@
         "summary": "无语法崩溃地解析有界单文档 YAML 配置子集。",
         "details": "将十进制数字原文保留为文本。检查原始文档及行长度、容器深度、条目数，失败返回稳定语法/预算代码、行号及 null 值。拒绝解码重复键及未支持的 YAML 特性；不返回部分文档。"
       }
+    },
+    {
+      "id": "heap::Entries",
+      "en": {
+        "summary": "Detached heap registration-order snapshot result.",
+        "details": "Use only successful results; failure leaves an empty item list."
+      },
+      "zh-CN": {
+        "summary": "分离的堆注册顺序快照结果。",
+        "details": "仅在成功时使用；失败返回空条目列表。"
+      }
+    },
+    {
+      "id": "heap::Entries.code",
+      "en": {
+        "summary": "Failure code.",
+        "details": "Empty on success; invalid_limit or item_limit on rejection."
+      },
+      "zh-CN": {
+        "summary": "失败代码。",
+        "details": "成功为空；拒绝时为 invalid_limit 或 item_limit。"
+      }
+    },
+    {
+      "id": "heap::Entries.items",
+      "en": {
+        "summary": "Detached ordered items.",
+        "details": "Live registration order, not heap priority; empty on failure."
+      },
+      "zh-CN": {
+        "summary": "分离后的有序条目。",
+        "details": "按存续注册顺序而非优先级排列；失败为空。"
+      }
+    },
+    {
+      "id": "heap::Entries.ok",
+      "en": {
+        "summary": "Whether enumeration succeeded.",
+        "details": "Check before using items."
+      },
+      "zh-CN": {
+        "summary": "是否成功枚举。",
+        "details": "使用条目前先检查。"
+      }
+    },
+    {
+      "id": "heap::PriorityQueue.entries_in_registration_order(int32)",
+      "en": {
+        "summary": "Enumerate bounded live registrations in insertion order.",
+        "details": "Priority changes keep position; removal/reinsertion appends. Copies item fields, does not mutate the queue. Negative or insufficient limits fail with no partial items."
+      },
+      "zh-CN": {
+        "summary": "按插入顺序有界枚举存续注册项。",
+        "details": "改优先级不改变位置；移除后重插追加。复制条目字段且不修改队列；负上限或上限不足均拒绝，不返回部分条目。"
+      }
+    },
+    {
+      "id": "timer::RestoreResult",
+      "en": {
+        "summary": "Recoverable schedule restore outcome.",
+        "details": "Failure never changes the receiving schedule."
+      },
+      "zh-CN": {
+        "summary": "可恢复的计时计划恢复结果。",
+        "details": "失败不修改接收端计划。"
+      }
+    },
+    {
+      "id": "timer::RestoreResult.at",
+      "en": {
+        "summary": "Zero-based invalid entry position.",
+        "details": "-1 for success or global rejection."
+      },
+      "zh-CN": {
+        "summary": "无效条目的零基索引。",
+        "details": "成功或全局拒绝时为 -1。"
+      }
+    },
+    {
+      "id": "timer::RestoreResult.code",
+      "en": {
+        "summary": "Restore failure code.",
+        "details": "Empty on success; check codes in the timer contract."
+      },
+      "zh-CN": {
+        "summary": "恢复失败代码。",
+        "details": "成功为空；具体代码见计时器契约。"
+      }
+    },
+    {
+      "id": "timer::RestoreResult.ok",
+      "en": {
+        "summary": "Whether restore committed.",
+        "details": "True only after complete validation and replacement."
+      },
+      "zh-CN": {
+        "summary": "恢复是否已提交。",
+        "details": "仅在完整验证及替换后为真。"
+      }
+    },
+    {
+      "id": "timer::Schedule.restore(Snapshot,int32,int32)",
+      "en": {
+        "summary": "Atomically restore a bounded data-only schedule.",
+        "details": "Validates caller capacity/items limits and every entry, rejects duplicate keys, preserves saved clock and tie order. Receiver and snapshot unchanged on failure. Does not restore callbacks or native handles."
+      },
+      "zh-CN": {
+        "summary": "原子恢复有界的纯数据计时计划。",
+        "details": "检查容量/条目上限及各条目，拒绝重复键，保留逻辑时钟及同到期顺序。失败不修改双方；不恢复回调或原生句柄。"
+      }
+    },
+    {
+      "id": "timer::Schedule.snapshot(int32)",
+      "en": {
+        "summary": "Capture detached bounded schedule state.",
+        "details": "Returns capacity, logical clock and entries in surviving registration order, preserving periodic phase. Negative or insufficient limits return no partial entries."
+      },
+      "zh-CN": {
+        "summary": "获取分离后的有界计时计划状态。",
+        "details": "返回容量、逻辑时钟和按存续注册顺序排列的条目，保留周期相位。负上限或上限不足不返回部分条目。"
+      }
+    },
+    {
+      "id": "timer::ScheduleEntry",
+      "en": {
+        "summary": "Data-only scheduled registration.",
+        "details": "Contains key, absolute due time and period, without callback identity."
+      },
+      "zh-CN": {
+        "summary": "纯数据计时注册项。",
+        "details": "包含键、绝对到期时间及周期，不包含回调身份。"
+      }
+    },
+    {
+      "id": "timer::ScheduleEntry.due_ms",
+      "en": {
+        "summary": "Absolute logical due time in milliseconds.",
+        "details": "Nonnegative; overdue deadlines are permitted."
+      },
+      "zh-CN": {
+        "summary": "逻辑绝对到期时间（毫秒）。",
+        "details": "非负；允许已到期值。"
+      }
+    },
+    {
+      "id": "timer::ScheduleEntry.key",
+      "en": {
+        "summary": "Registration key.",
+        "details": "Nonblank and unique within a restored schedule."
+      },
+      "zh-CN": {
+        "summary": "注册键。",
+        "details": "恢复计划内不能为空或重复。"
+      }
+    },
+    {
+      "id": "timer::ScheduleEntry.period_ms",
+      "en": {
+        "summary": "Repeat period in milliseconds.",
+        "details": "Zero denotes one-shot; negative values are invalid."
+      },
+      "zh-CN": {
+        "summary": "重复周期（毫秒）。",
+        "details": "零表示一次性；负值无效。"
+      }
+    },
+    {
+      "id": "timer::Snapshot",
+      "en": {
+        "summary": "Data-only detached logical schedule snapshot.",
+        "details": "Not a persistent file-format or cross-version ABI guarantee; callers own serialization and callback mapping."
+      },
+      "zh-CN": {
+        "summary": "分离的纯数据逻辑计时计划快照。",
+        "details": "不保证持久文件格式或跨版本 ABI；序列化与回调映射由调用者管理。"
+      }
+    },
+    {
+      "id": "timer::Snapshot.capacity",
+      "en": {
+        "summary": "Saved schedule capacity.",
+        "details": "Positive; restore additionally checks caller maximum."
+      },
+      "zh-CN": {
+        "summary": "保存的计划容量。",
+        "details": "正值；恢复时另检查调用方上限。"
+      }
+    },
+    {
+      "id": "timer::Snapshot.clock_ms",
+      "en": {
+        "summary": "Saved logical clock in milliseconds.",
+        "details": "Explicit restore may move the clock back to this nonnegative value."
+      },
+      "zh-CN": {
+        "summary": "保存的逻辑时钟（毫秒）。",
+        "details": "显式恢复可以将时钟回拨至此非负值。"
+      }
+    },
+    {
+      "id": "timer::Snapshot.code",
+      "en": {
+        "summary": "Snapshot failure code.",
+        "details": "Empty on success; invalid_limit, item_limit or invalid_state on failure."
+      },
+      "zh-CN": {
+        "summary": "快照失败代码。",
+        "details": "成功为空；失败为 invalid_limit、item_limit 或 invalid_state。"
+      }
+    },
+    {
+      "id": "timer::Snapshot.entries",
+      "en": {
+        "summary": "Detached entries in registration order.",
+        "details": "Order encodes equal-deadline tie behavior; no private heap serial identity is preserved."
+      },
+      "zh-CN": {
+        "summary": "按注册顺序排列的分离条目。",
+        "details": "顺序决定相同到期时间的先后；不保留私有堆序列号身份。"
+      }
+    },
+    {
+      "id": "timer::Snapshot.ok",
+      "en": {
+        "summary": "Whether capture succeeded.",
+        "details": "Failed snapshots contain no partial entries and cannot be restored."
+      },
+      "zh-CN": {
+        "summary": "是否成功捕获。",
+        "details": "失败快照不含部分条目，不能恢复。"
+      }
+    },
+    {
+      "id": "uri::Origin",
+      "en": {
+        "summary": "Validated canonical textual HTTP/S origin.",
+        "details": "Not DNS resolution, network authorization or an SSRF defense."
+      },
+      "zh-CN": {
+        "summary": "经过验证的 HTTP/S 规范文本源。",
+        "details": "不是 DNS 解析、网络授权或 SSRF 防御。"
+      }
+    },
+    {
+      "id": "uri::Origin.code",
+      "en": {
+        "summary": "Origin refusal code.",
+        "details": "Empty on success; includes strict URI parser codes and origin-specific limits or ambiguous_numeric_host."
+      },
+      "zh-CN": {
+        "summary": "源拒绝代码。",
+        "details": "成功为空；包含严格 URI 解析代码及源特有预算或 ambiguous_numeric_host。"
+      }
+    },
+    {
+      "id": "uri::Origin.host",
+      "en": {
+        "summary": "Canonical textual host.",
+        "details": "ASCII case normalized; bracketed IPv6 expanded; trailing DNS root dot retained."
+      },
+      "zh-CN": {
+        "summary": "规范文本主机。",
+        "details": "ASCII 大小写规范化；括号 IPv6 展开；保留 DNS 根尾点。"
+      }
+    },
+    {
+      "id": "uri::Origin.key",
+      "en": {
+        "summary": "Canonical scheme/host/effective-port key.",
+        "details": "Empty on rejection; compares textual origin only."
+      },
+      "zh-CN": {
+        "summary": "规范的协议/主机/有效端口键。",
+        "details": "拒绝时为空；仅用于文本源比较。"
+      }
+    },
+    {
+      "id": "uri::Origin.ok",
+      "en": {
+        "summary": "Whether complete input passed validation.",
+        "details": "Check before using the origin key or fields."
+      },
+      "zh-CN": {
+        "summary": "完整输入是否通过验证。",
+        "details": "使用源键或字段前检查。"
+      }
+    },
+    {
+      "id": "uri::Origin.port",
+      "en": {
+        "summary": "Effective numeric port.",
+        "details": "Omitted HTTP port becomes 80 and HTTPS 443; valid explicit decimal ports include zero."
+      },
+      "zh-CN": {
+        "summary": "有效数字端口。",
+        "details": "HTTP 缺省 80、HTTPS 缺省 443；有效显式十进制端口包含零。"
+      }
+    },
+    {
+      "id": "uri::Origin.scheme",
+      "en": {
+        "summary": "Canonical lowercase HTTP/S scheme.",
+        "details": "Only absolute HTTP/S inputs are supported."
+      },
+      "zh-CN": {
+        "summary": "规范小写 HTTP/S 协议。",
+        "details": "仅支持绝对 HTTP/S 输入。"
+      }
+    },
+    {
+      "id": "uri::origin(string,int32)",
+      "en": {
+        "summary": "Validate and canonicalize a bounded absolute HTTP/S URI origin.",
+        "details": "Budget whole input; reject ambiguous numeric hosts, malformed URI, userinfo and unsupported Unicode host. Normalize default ports, IPv6 and ASCII case, preserve trailing root dot. No DNS or SSRF guarantee."
+      },
+      "zh-CN": {
+        "summary": "验证并规范化有界绝对 HTTP/S URI 源。",
+        "details": "限制整个输入；拒绝歧义数字主机、无效 URI、用户信息和不支持的 Unicode 主机。规范缺省端口、IPv6 及 ASCII 大小写；保留根尾点。不提供 DNS/SSRF 保证。"
+      }
+    },
+    {
+      "id": "uri::same_origin(string,string,int32)",
+      "en": {
+        "summary": "Compare two validated textual origins under separate byte budgets.",
+        "details": "False on either invalid input or a different key. Use origin for diagnostic codes; not a redirect authorization check."
+      },
+      "zh-CN": {
+        "summary": "在独立字节预算下比较两个已验证文本源。",
+        "details": "任一输入无效或键不同均返回 false；诊断使用 origin，不作为重定向授权检查。"
+      }
     }
   ]
 }
