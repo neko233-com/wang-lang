@@ -662,6 +662,435 @@
       }
     },
     {
+      "id": "wang-jobs-redis::function:Ack",
+      "en": {
+        "summary": "Acknowledge exact current unexpired Redis lease.",
+        "details": "Requires current key/token; expiry or replacement refuses. Server script error may be partial writes, unknown closes; never retry blindly."
+      },
+      "zh-CN": {
+        "summary": "确认当前精确未过期 Redis 租约。",
+        "details": "要求当前键/令牌；到期或替换拒绝。服务端脚本错误可能部分写入，不确定关闭，不盲目重试。"
+      }
+    },
+    {
+      "id": "wang-jobs-redis::function:Claim",
+      "en": {
+        "summary": "Claim earliest ready Redis job with bounded expiry maintenance.",
+        "details": "Lease1ms–24h, refresh at most64 expired leases then earliest due/lexical key tie. More expiry returns maintenance; empty known Claimed=false. Exact increasing fence token; downstream enforcement, no exactly-once."
+      },
+      "zh-CN": {
+        "summary": "有界刷新过期后租用最早可执行 Redis 任务。",
+        "details": "租约1毫秒–24小时，最多刷新64条到期后选择最早/同时间键字典序。更多过期返回 maintenance；空队列明确 Claimed=false。精确递增围栏，下游强制，无恰好一次。"
+      }
+    },
+    {
+      "id": "wang-jobs-redis::function:Enqueue",
+      "en": {
+        "summary": "Atomically enqueue same-key idempotent Redis task.",
+        "details": "Key1–128 safe ASCII, UTF8 payload≤16KiB, delay0–7days. Same payload duplicate, different conflict; terminal retains capacity until Forget. Unknown script/transport outcome closes, no automatic replay."
+      },
+      "zh-CN": {
+        "summary": "原子加入同键幂等 Redis 任务。",
+        "details": "键1–128安全ASCII、UTF-8负载≤16 KiB、延迟0–7天。相同负载重复、不同冲突；终态至 Forget 保留容量。脚本/传输未知关闭，不自动重放。"
+      }
+    },
+    {
+      "id": "wang-jobs-redis::function:Forget",
+      "en": {
+        "summary": "Forget terminal Redis job and free its capacity/key.",
+        "details": "Completed/Failed only; persistent queue fencing counter retained. Single-primary store with scoped keys; crash durability depends on deployment, no auto replay."
+      },
+      "zh-CN": {
+        "summary": "忘记终态 Redis 任务，释放容量/键。",
+        "details": "仅 Completed/Failed；保留持久队列围栏计数。单主作用域键存储，崩溃持久性取决部署，不自动重放。"
+      }
+    },
+    {
+      "id": "wang-jobs-redis::function:Nack",
+      "en": {
+        "summary": "Schedule explicit retry for current Redis lease.",
+        "details": "Requires current unexpired token; retry delay0–7days or terminal Failed at attempt limit. No auto backoff/replay; unknown close."
+      },
+      "zh-CN": {
+        "summary": "为当前 Redis 租约安排显式重试。",
+        "details": "要求当前未过期令牌；重试延迟0–7天，尝试达限进入 Failed。无自动退避/重放，不确定关闭。"
+      }
+    },
+    {
+      "id": "wang-jobs-redis::function:NewStore",
+      "en": {
+        "summary": "Validate a scoped Redis queue with default dispatch deadline.",
+        "details": "Namespace1–96 safe ASCII, capacity1–4096, attempts1–1000, default5000ms; no network until operation. Reserve backing keys and use identical configuration across callers."
+      },
+      "zh-CN": {
+        "summary": "以默认派发期限校验作用域 Redis 队列。",
+        "details": "命名空间1–96安全ASCII、容量1–4096、尝试1–1000，默认5000毫秒；实际操作前不联网。专用后端键，全调用方配置一致。"
+      }
+    },
+    {
+      "id": "wang-jobs-redis::function:NewStoreBounded",
+      "en": {
+        "summary": "Validate queue policy with explicit bounded deadline.",
+        "details": "Same scoped queue config, timeout1–60000ms; checks locally, no contact. One idle single-owner trusted Redis connection per operation; no remote TLS or quorum claim."
+      },
+      "zh-CN": {
+        "summary": "按显式有界截止时间校验队列策略。",
+        "details": "同一作用域队列配置，超时1–60000毫秒；本地校验不联网。每操作用独立空闲单所有者可信 Redis 连接，不保证远程TLS或仲裁。"
+      }
+    },
+    {
+      "id": "wang-jobs-redis::function:Renew",
+      "en": {
+        "summary": "Extend exact Redis lease without shortening expiry.",
+        "details": "Current unexpired token, lease1ms–24h, preserves attempts/token and rejects shortening absolute server expiry. Server time observed monotonically; unknown close."
+      },
+      "zh-CN": {
+        "summary": "延长精确 Redis 租约且不缩短有效期。",
+        "details": "当前未过期令牌，租约1毫秒–24小时，保留尝试及令牌，拒绝缩短绝对服务端截止时间。服务端时间单调观察；未知关闭。"
+      }
+    },
+    {
+      "id": "wang-jobs::function:Ack",
+      "en": {
+        "summary": "Complete job using current unexpired token.",
+        "details": "Exact key/token and monotonic caller clock; stale/expired refused, terminal item retained until Forget."
+      },
+      "zh-CN": {
+        "summary": "用当前未过期令牌完成任务。",
+        "details": "精确键/令牌及单调调用方时钟；过期/失效拒绝，终态保留至 Forget。"
+      }
+    },
+    {
+      "id": "wang-jobs::function:Dequeue",
+      "en": {
+        "summary": "Lease earliest ready job on caller clock.",
+        "details": "Absolute exclusive expiry>now; refresh expired attempts and select earliest due, insertion order ties; monotonic increasing token never wraps. Detached snapshot, empty known, no background worker."
+      },
+      "zh-CN": {
+        "summary": "按调用方时钟租用最早可执行任务。",
+        "details": "绝对排他截止>now；刷新过期尝试并选择最早到期项，同时间插入顺序；单调递增令牌不回绕。独立快照，空队列明确，无后台工作者。"
+      }
+    },
+    {
+      "id": "wang-jobs::function:Enqueue",
+      "en": {
+        "summary": "Insert a ready/scheduled job with scoped idempotency key.",
+        "details": "Monotonic now, absolute due≥now, key length1–128/payload≤16384 string units. Same key/payload duplicate, differing payload conflict; terminal consumes capacity until Forget."
+      },
+      "zh-CN": {
+        "summary": "用作用域幂等键加入待执行/调度任务。",
+        "details": "单调 now，绝对到期≥now，键长1–128/负载≤16384字符串单位。相同键及负载重复，内容不同冲突；终态保留容量直至 Forget。"
+      }
+    },
+    {
+      "id": "wang-jobs::function:Forget",
+      "en": {
+        "summary": "Remove only terminal in-memory job record.",
+        "details": "Completed/Failed only, frees capacity/idempotency key, token counter not reset; newly reused key gets higher token."
+      },
+      "zh-CN": {
+        "summary": "仅删除内存终态任务记录。",
+        "details": "仅 Completed/Failed，释放容量及幂等键，不重置令牌计数；复用键获更高令牌。"
+      }
+    },
+    {
+      "id": "wang-jobs::function:Inspect",
+      "en": {
+        "summary": "Return detached job state at monotonic caller time.",
+        "details": "Refreshes expired lease; Ready/Leased/Completed/Failed snapshot, failure empty payload. No background polling; protect raw payload."
+      },
+      "zh-CN": {
+        "summary": "按单调调用方时间返回独立任务状态。",
+        "details": "刷新过期租约；Ready/Leased/Completed/Failed快照，失败为空负载。无后台轮询，保护原始负载。"
+      }
+    },
+    {
+      "id": "wang-jobs::function:Nack",
+      "en": {
+        "summary": "Reschedule current unexpired job explicitly.",
+        "details": "Exact key/token, absolute retryAt≥now, terminal Failed when attempts exhausted. No automatic backoff or background execution."
+      },
+      "zh-CN": {
+        "summary": "显式重调度当前未过期任务。",
+        "details": "精确键/令牌，绝对 retryAt≥now，尝试耗尽进入 Failed。无自动退避或后台执行。"
+      }
+    },
+    {
+      "id": "wang-jobs::function:NewQueue",
+      "en": {
+        "summary": "Create a bounded in-memory single-owner queue.",
+        "details": "Capacity1–4096, maxAttempts1–1000; check Ok. No background worker, shared-task safety or crash persistence; caller owns clock and state."
+      },
+      "zh-CN": {
+        "summary": "创建有界内存单所有者队列。",
+        "details": "容量1–4096、最大尝试1–1000；检查 Ok。无后台工作者、跨任务安全或崩溃持久化；时钟及状态归调用方。"
+      }
+    },
+    {
+      "id": "wang-jobs::function:Renew",
+      "en": {
+        "summary": "Extend only current unexpired in-memory lease.",
+        "details": "Exact key/token, absolute new expiry cannot shorten; equal expiry idempotent, same attempts and token. Expiry at now≥expiresAt is stale."
+      },
+      "zh-CN": {
+        "summary": "仅延长当前未过期内存租约。",
+        "details": "精确键/令牌，绝对新截止不缩短；相等截止幂等，尝试次数及令牌不变。now≥expiresAt 即过期。"
+      }
+    },
+    {
+      "id": "wang-mysql::function:BytesParameter",
+      "en": {
+        "summary": "Construct a raw binary prepared BLOB parameter.",
+        "details": "≤64KiB bytes including NUL/non-UTF8; empty bytes differ from NullParameter. No text/float conversion."
+      },
+      "zh-CN": {
+        "summary": "构造原始二进制预编译 BLOB 参数。",
+        "details": "字节≤64 KiB，含 NUL/非UTF-8；空字节不同于 NullParameter。不转文本或浮点。"
+      }
+    },
+    {
+      "id": "wang-mysql::function:ConnectLocalNative",
+      "en": {
+        "summary": "Open a bounded single-owner local native-password MySQL session.",
+        "details": "Canonical 127.0.0.1:port, protocol-10 mysql_native_password only; timeout1–60s, total reply128B–4MiB, packet≤1MiB. Check Connected/Error. Weak legacy auth, no remote/TLS fallback; use separate verified TLS child where supported."
+      },
+      "zh-CN": {
+        "summary": "打开有界单所有者本地 MySQL 原生密码会话。",
+        "details": "仅规范127.0.0.1:端口、协议10 mysql_native_password；超时1–60秒，响应总量128字节–4 MiB、包≤1 MiB。检查 Connected/Error。弱旧认证，无远程/TLS回退；支持时使用独立已验证 TLS 子包。"
+      }
+    },
+    {
+      "id": "wang-mysql::function:DecimalParameter",
+      "en": {
+        "summary": "Construct an exact canonical NEWDECIMAL parameter.",
+        "details": "Precision1–65, scale0–38 and ≤precision; exactly scale fractional digits, bounds integer digits, no exponent/plus/leading zeros/implicit rounding. Server schema decides independent conversions."
+      },
+      "zh-CN": {
+        "summary": "构造精确规范 NEWDECIMAL 参数。",
+        "details": "精度1–65、小数位0–38且不超过精度；小数位数精确、整数位受限，无指数/加号/前导零/隐式舍入。服务端结构决定独立转换。"
+      }
+    },
+    {
+      "id": "wang-mysql::method:BoundedSession.Begin",
+      "en": {
+        "summary": "Start an explicit idle-state bounded transaction.",
+        "details": "START TRANSACTION checks current idle state and returned server status before changing to transaction. Attempted-control failure unknown/close; no implicit replay."
+      },
+      "zh-CN": {
+        "summary": "从空闲状态开始显式有界事务。",
+        "details": "START TRANSACTION 验证当前 idle 和返回服务端状态才变为 transaction。控制尝试失败不确定/关闭，不隐式重放。"
+      }
+    },
+    {
+      "id": "wang-mysql::method:BoundedSession.Close",
+      "en": {
+        "summary": "Close the bounded owned MySQL session.",
+        "details": "Owner closes underlying transport; no further dispatch. Disconnect rolls back uncommitted transactional work only; no guarantee for committed/nontransactional effects."
+      },
+      "zh-CN": {
+        "summary": "关闭有界自有 MySQL 会话。",
+        "details": "所有者关闭底层传输，不再派发。断连仅回滚未提交事务性工作，不保证已提交/非事务效果。"
+      }
+    },
+    {
+      "id": "wang-mysql::method:BoundedSession.Commit",
+      "en": {
+        "summary": "Commit only the current explicit transaction.",
+        "details": "Requires transaction and correct confirmed idle status. Lost/stalled/malformed COMMIT response or untrusted state closes with unknown outcome; do not assume rollback or retry, reconcile independently."
+      },
+      "zh-CN": {
+        "summary": "仅提交当前显式事务。",
+        "details": "要求 transaction 及正确确认的 idle 状态。COMMIT 响应丢失/阻塞/非法或状态不可信则关闭并标未知；不假设回滚或重试，独立对账。"
+      }
+    },
+    {
+      "id": "wang-mysql::method:BoundedSession.ExecPrepared",
+      "en": {
+        "summary": "Execute one bounded prepared DML template.",
+        "details": "Trusted INSERT/UPDATE/DELETE/REPLACE, SQL≤64KiB, ≤128 typed binds. PREPARE/metadata rejection before EXECUTE known; post-attempt transport/server-state uncertainty closes and no replay. Numeric server error only; no exactly-once."
+      },
+      "zh-CN": {
+        "summary": "执行一个有界预编译 DML 模板。",
+        "details": "可信 INSERT/UPDATE/DELETE/REPLACE，SQL≤64 KiB，类型化绑定≤128。EXECUTE 前 PREPARE/元数据拒绝明确；尝试后传输/服务端状态不确定关闭且不重放。仅数字服务端错误，无恰好一次保证。"
+      }
+    },
+    {
+      "id": "wang-mysql::method:BoundedSession.QueryPrepared",
+      "en": {
+        "summary": "Execute typed SELECT with legacy JSON scalar rows.",
+        "details": "Same bounded typed admission; decimal exact text, bytes lowercase hex (not UTF8), SQL NULL JSON null, empty distinct. Prefer QueryPreparedTyped for raw bytes; no partial result."
+      },
+      "zh-CN": {
+        "summary": "执行以旧 JSON 标量行为结果的类型 SELECT。",
+        "details": "相同有界类型准入；decimal 精确文本、bytes 小写十六进制（不是UTF-8）、SQL NULL为JSON null，区别空值。原始字节优先 QueryPreparedTyped；无部分结果。"
+      }
+    },
+    {
+      "id": "wang-mysql::method:BoundedSession.QueryPreparedTyped",
+      "en": {
+        "summary": "Execute one bounded typed prepared SELECT.",
+        "details": "Columns1–128, rows1–4096 plus session deadline/total bytes; exact int64, UTF8, canonical DECIMAL/raw binary and null. Unsupported types/unsigned overflow reject. Pre/post metadata and transaction status checked, no partial rows or auto retry."
+      },
+      "zh-CN": {
+        "summary": "执行一次有界类型预编译 SELECT。",
+        "details": "列1–128、行1–4096及会话截止时间/总字节；精确 int64、UTF-8、规范 DECIMAL/原始二进制及 null。不支持类型/无符号溢出拒绝。校验前后元数据及事务状态，无部分行或自动重试。"
+      }
+    },
+    {
+      "id": "wang-mysql::method:BoundedSession.Rollback",
+      "en": {
+        "summary": "Roll back the current explicit transaction.",
+        "details": "Requires transaction and validates returned idle status; uncertain attempted control closes. Cannot undo already committed, nontransactional or implicit-commit effects."
+      },
+      "zh-CN": {
+        "summary": "回滚当前显式事务。",
+        "details": "要求 transaction，校验返回 idle 状态；尝试控制不确定关闭。无法撤销已提交、非事务或隐式提交效果。"
+      }
+    },
+    {
+      "id": "wang-pg::function:BeginTransaction",
+      "en": {
+        "summary": "Begin only in observed idle transaction state.",
+        "details": "Uses explicit SQL control and checks server ReadyForQuery state. Local invalid transition refuses before dispatch; uncertain attempted outcome closes, no replay."
+      },
+      "zh-CN": {
+        "summary": "仅在已观察 idle 事务状态开始。",
+        "details": "使用显式 SQL 控制，检查服务端 ReadyForQuery 状态。本地非法转换派发前拒绝；已尝试且不确定则关闭，不重放。"
+      }
+    },
+    {
+      "id": "wang-pg::function:CloseSession",
+      "en": {
+        "summary": "Close a single owned session.",
+        "details": "Bounded best-effort Terminate then close; faulted session already closed sends no further frames. Does not prove uncertain transaction rollback."
+      },
+      "zh-CN": {
+        "summary": "关闭单个自有会话。",
+        "details": "有界尽力发送 Terminate 后关闭；故障会话已关闭，不发送后续帧。不证明不确定事务已回滚。"
+      }
+    },
+    {
+      "id": "wang-pg::function:CommitTransaction",
+      "en": {
+        "summary": "Commit only a healthy observed transaction.",
+        "details": "Failed transaction cannot commit through this API; valid server response updates observed state. Transport/incomplete reply after dispatch is unknown, not proof of rollback; reconcile."
+      },
+      "zh-CN": {
+        "summary": "仅提交健康的已观察事务。",
+        "details": "失败事务不能通过此 API 提交；合法服务响应更新已观察状态。派发后传输/不完整响应未知，不证明回滚，需对账。"
+      }
+    },
+    {
+      "id": "wang-pg::function:ConnectLocalScram",
+      "en": {
+        "summary": "Open one bounded local SCRAM-SHA-256 PostgreSQL session.",
+        "details": "Literal loopback, printable ASCII user/password≤1024 password bytes, fresh caller CSPRNG nonce24–128 bytes no space/comma. Verify server signature/auth/final ReadyForQuery; reject trust/cleartext/MD5/PLUS-only downgrade. No SASLprep/TLS or implicit nonce generation."
+      },
+      "zh-CN": {
+        "summary": "打开有界本地 SCRAM-SHA-256 PostgreSQL 会话。",
+        "details": "仅字面回环，ASCII可打印用户/密码（密码≤1024字节），调用方每次新鲜 CSPRNG nonce24–128字节无空格逗号。验证服务签名/认证/最终 ReadyForQuery；拒绝 trust/明文/MD5/仅PLUS降级，无SASLprep/TLS或隐式随机生成。"
+      }
+    },
+    {
+      "id": "wang-pg::function:ConnectLocalTrust",
+      "en": {
+        "summary": "Open a trusted-development PostgreSQL loopback session with no password.",
+        "details": "Literal127.0.0.1:port, AuthenticationOk only, rejects other authentication. Check Connected/Error; explicit single owner, not remote security or TLS."
+      },
+      "zh-CN": {
+        "summary": "建立无密码的可信开发 PostgreSQL 回环会话。",
+        "details": "仅字面127.0.0.1:端口、AuthenticationOk，拒绝其他认证。检查 Connected/Error，单显式所有者，不代表远程安全或TLS。"
+      }
+    },
+    {
+      "id": "wang-pg::function:DateDaysParameter",
+      "en": {
+        "summary": "Bind exact finite DATE as signed days since 2000-01-01.",
+        "details": "OID1082; inclusive -2451545 through 2145031948. Reject infinity/out-of-range; not Unix time or timezone/calendar-string parser."
+      },
+      "zh-CN": {
+        "summary": "绑定自2000-01-01起有符号天数的精确有限 DATE。",
+        "details": "OID1082，包含边界-2451545至2145031948。拒绝无限/越界，非 Unix 时间或时区/日期字符串解析器。"
+      }
+    },
+    {
+      "id": "wang-pg::function:DecodeBinaryNumeric",
+      "en": {
+        "summary": "Decode bounded exact PostgreSQL NUMERIC bytes.",
+        "details": "Validate count, weight, sign, scale, groups and discarded precision; emit full decimal text including fractional trailing zeros. Expanded digits/scale≤1000, groups≤251, no float conversion."
+      },
+      "zh-CN": {
+        "summary": "解码有界精确 PostgreSQL NUMERIC 字节。",
+        "details": "校验数量/权重/符号/小数位/分组及隐藏丢弃精度；输出完整十进制文本含尾随小数零。展开位数/scale≤1000、组≤251，无浮点转换。"
+      }
+    },
+    {
+      "id": "wang-pg::function:ExecuteBinary",
+      "en": {
+        "summary": "Execute bounded typed extended query with exact metadata.",
+        "details": "Observed UTF8 client encoding required; columns1–128, rows1–4096, reply128B–2MiB and 4096 frames/deadline. Signed ints, bool, UTF8, bytea, finite floats, DATE, NUMERIC; unsupported OIDs fail, no partial rows, known SQLSTATE vs unknown close/no replay."
+      },
+      "zh-CN": {
+        "summary": "执行带精确元数据的有界类型扩展查询。",
+        "details": "要求已观察 UTF8 客户端编码；列1–128、行1–4096、响应128字节–2 MiB及4096帧/截止时间。支持有符号整数、布尔、UTF-8、bytea、有限浮点、DATE、NUMERIC；不支持OID拒绝，无部分行，明确SQLSTATE区别未知关闭/不重放。"
+      }
+    },
+    {
+      "id": "wang-pg::function:ExecuteParameterized",
+      "en": {
+        "summary": "Send a bounded parameterized text query on a ready session.",
+        "details": "One unnamed result through ReadyForQuery, trusted SQL template and text/null binds; local validation known, valid server error+Ready known, attempted-dispatch malformed/timeout unknown closes/no partial rows. No automatic retry."
+      },
+      "zh-CN": {
+        "summary": "在就绪会话发送有界参数化文本查询。",
+        "details": "单未命名结果直至 ReadyForQuery，可信 SQL 模板及文本/null绑定；本地校验明确，合法服务端错误+Ready明确，派发后非法/超时未知关闭且无部分行。不自动重试。"
+      }
+    },
+    {
+      "id": "wang-pg::function:ExtendedBinaryQuery",
+      "en": {
+        "summary": "Encode exact built-in OID parameters and binary result request.",
+        "details": "Unnamed Parse/Bind/Describe/Execute/Sync, SQL/value≤64KiB each, ≤128 parameters and ≤1MiB Bind. Validate range/UTF8/NUL/typed OID before dispatch; never interpolate values."
+      },
+      "zh-CN": {
+        "summary": "编码精确内建 OID 参数及二进制结果请求。",
+        "details": "未命名 Parse/Bind/Describe/Execute/Sync，SQL/值各≤64 KiB、参数≤128、Bind≤1 MiB。先校验范围/UTF-8/NUL/类型OID，不插值。"
+      }
+    },
+    {
+      "id": "wang-pg::function:ExtendedQuery",
+      "en": {
+        "summary": "Encode unnamed PostgreSQL extended text-query frames.",
+        "details": "Parse/Bind/Describe/Execute/Sync, text and explicit NULL parameters rather than SQL interpolation. Reject invalid SQL/NUL/oversize frame; no I/O."
+      },
+      "zh-CN": {
+        "summary": "编码未命名 PostgreSQL 文本扩展查询帧。",
+        "details": "Parse/Bind/Describe/Execute/Sync，文本及显式 NULL 参数而非 SQL 插值。非法 SQL/NUL/帧过大拒绝，无 I/O。"
+      }
+    },
+    {
+      "id": "wang-pg::function:NumericParameter",
+      "en": {
+        "summary": "Encode exact canonical finite NUMERIC (OID1700).",
+        "details": "Preserves scale in base-10000 groups; no exponent/plus/leading zeros/negative zero/nonfinite/float rounding. Expanded integer digits+scale≤1000, groups≤251; server typmod can independently round."
+      },
+      "zh-CN": {
+        "summary": "编码精确规范有限 NUMERIC（OID1700）。",
+        "details": "保留 scale 到万进制分组；无指数/加号/前导零/负零/非有限/浮点舍入。展开整数位+scale≤1000、组≤251；服务端 typmod 可独立舍入。"
+      }
+    },
+    {
+      "id": "wang-pg::function:RollbackTransaction",
+      "en": {
+        "summary": "Roll back an observed active or failed transaction.",
+        "details": "Explicit rollback checks ReadyForQuery idle on success, can recover synchronized failed transaction; unknown transport failure closes."
+      },
+      "zh-CN": {
+        "summary": "回滚已观察活动或失败事务。",
+        "details": "显式回滚成功校验 ReadyForQuery idle，可恢复同步失败事务；传输不确定关闭。"
+      }
+    },
+    {
       "id": "wang-redis::class:AuthConnection",
       "en": {
         "summary": "Result of explicit trusted localhost authentication.",
@@ -1209,6 +1638,116 @@
       "zh-CN": {
         "summary": "接收一条有序订阅事件。",
         "details": "截止1–60秒，有界帧；空闲区别于错误。取消、非法身份/帧关闭；取消订阅确认前活动频道消息不丢弃。保留负载字节及 UTF-8 标记。"
+      }
+    },
+    {
+      "id": "wang-websocket::function:AcceptKey",
+      "en": {
+        "summary": "Validate a WebSocket 16-byte Base64 client key and derive accept token.",
+        "details": "RFC6455 SHA-1/Base64 challenge calculation, invalid input empty. Caller owns fresh unpredictable key; not authentication or encryption."
+      },
+      "zh-CN": {
+        "summary": "校验 WebSocket 16字节 Base64 客户端键并计算接受令牌。",
+        "details": "RFC6455 SHA-1/Base64挑战计算，非法返回空。调用方负责新鲜不可预测键；不是认证或加密。"
+      }
+    },
+    {
+      "id": "wang-websocket::function:AcceptLocalServer",
+      "en": {
+        "summary": "Admit an owned accepted loopback socket and send verified 101.",
+        "details": "Both endpoints loopback, exact trusted target/host/origin/protocol and optional configured SHA256 bearer digest; empty digest requires Authorization absent. Header no overread, preserve coalesced frame. Failure closes, no remote auth/TLS."
+      },
+      "zh-CN": {
+        "summary": "准入自有接收回环套接字并发送已验证101。",
+        "details": "两端回环，精确信任目标/主机/来源/协议和可选配置 SHA256 bearer 摘要；空摘要要求无 Authorization。头部不超读，保留同批帧。失败关闭，非远程认证/TLS。"
+      }
+    },
+    {
+      "id": "wang-websocket::function:ConnectLocalClient",
+      "en": {
+        "summary": "Open exact trusted-loopback WebSocket client socket.",
+        "details": "Canonical127.0.0.1:port, exact upgrade accept/subprotocol, no redirect; caller fresh key/bearer/masks, header≤16KiB/64 fields, connect+upgrade1–60s. Local only no WSS/TLS, failure closes."
+      },
+      "zh-CN": {
+        "summary": "打开精确可信回环 WebSocket 客户端套接字。",
+        "details": "规范127.0.0.1:端口、精确升级 Accept/子协议、无重定向；调用方新鲜键/令牌/掩码，头≤16 KiB/64字段、连接+升级1–60秒。仅本地，无WSS/TLS，失败关闭。"
+      }
+    },
+    {
+      "id": "wang-websocket::function:DecodeFrameForPeer",
+      "en": {
+        "summary": "Decode a bounded frame with exact peer mask direction.",
+        "details": "Configured ≤16MiB, canonical lengths/RSV/opcode/control/close/text validation, Frame.Consumed in hex characters. Server receive requires mask, client receive unmasked. No implicit socket action."
+      },
+      "zh-CN": {
+        "summary": "按精确对端掩码方向解码有界帧。",
+        "details": "配置≤16 MiB，校验规范长度/RSV/操作码/控制/关闭/文本，Frame.Consumed为十六进制字符数。服务端接收须掩码、客户端接收无掩码。无隐式套接字动作。"
+      }
+    },
+    {
+      "id": "wang-websocket::function:DecodeMessagePart",
+      "en": {
+        "summary": "Feed one complete frame into bounded single-owner message decoder.",
+        "details": "Tracks fragmented ordering and total cap, validates fully assembled UTF8, permits interleaved controls. Protocol error poisons state; close ends decoder, no partial payload exposure or automatic responses."
+      },
+      "zh-CN": {
+        "summary": "将一条完整帧送入有界单所有者消息解码器。",
+        "details": "跟踪分片顺序及总上限，校验组装后的UTF-8，允许交错控制帧。协议错误毒化状态，关闭结束解码器，无部分负载暴露或自动回复。"
+      }
+    },
+    {
+      "id": "wang-websocket::function:EncodeFragment",
+      "en": {
+        "summary": "Encode a canonical WebSocket frame fragment as hex.",
+        "details": "Canonical extended lengths, mask XOR and opcode/control validation, payload≤16MiB, invalid empty. Clients supply fresh unpredictable4-byte mask per frame; no auto random generation."
+      },
+      "zh-CN": {
+        "summary": "把规范 WebSocket 帧片段编码为十六进制。",
+        "details": "规范扩展长度、掩码 XOR、操作码/控制帧校验，负载≤16 MiB，非法空。客户端每帧提供新鲜不可预测4字节掩码，无自动随机。"
+      }
+    },
+    {
+      "id": "wang-websocket::function:ValidateUpgradeRequest",
+      "en": {
+        "summary": "Validate one strict HTTP/1.1 Upgrade request without sockets.",
+        "details": "Header≤16KiB/64 fields, exact trusted target/Host/Origin and selected offered subprotocol, canonical client key/version13; reject duplicates/folding/body framing/extensions/trailing bytes. Empty origin requires absence. No authentication."
+      },
+      "zh-CN": {
+        "summary": "离线校验一条严格 HTTP/1.1 升级请求。",
+        "details": "头部≤16 KiB/64字段，精确信任路径/Host/Origin及已提供选中子协议，规范客户端键/版本13；拒绝重复/折行/正文定界/扩展/尾字节。空 Origin 要求不存在。非认证。"
+      }
+    },
+    {
+      "id": "wang-websocket::function:ValidateUpgradeResponse",
+      "en": {
+        "summary": "Validate exact WebSocket HTTP 101 upgrade response.",
+        "details": "Bounded complete ASCII header, correct accept/client key and expected subprotocol, no framing/extensions/unexpected selected protocol or trailing frame bytes. Caller preserves coalesced frames separately."
+      },
+      "zh-CN": {
+        "summary": "校验精确 WebSocket HTTP 101 升级响应。",
+        "details": "有界完整ASCII头，正确 Accept/客户端键及期望子协议，无报文定界/扩展/意外协议或尾随帧字节。调用方单独保留同批帧。"
+      }
+    },
+    {
+      "id": "wang-websocket::method:SocketConnection.ReceiveWithCancellation",
+      "en": {
+        "summary": "Receive one bounded native socket event with cancellation.",
+        "details": "Complete raw messages/fragment control/idle; idle only before bytes and without active fragment/close. Fragment cap total and1024 data frames with immutable first deadline; partial timeout/cancel/malformed closes, no partial payload or automatic pong/close."
+      },
+      "zh-CN": {
+        "summary": "接收一个带取消的有界原生套接字事件。",
+        "details": "完整原始消息/分片或控制/空闲；仅无字节且无活动分片/关闭时空闲。分片总量及1024数据帧上限，首分片截止不变；部分超时/取消/非法关闭，无部分负载或自动 pong/close。"
+      }
+    },
+    {
+      "id": "wang-websocket::method:SocketConnection.SendMessage",
+      "en": {
+        "summary": "Send one complete bounded text/binary message.",
+        "details": "Single owner, config cap1–1MiB, exact mask direction with fresh client mask; valid full UTF8 text. No automatic fragmentation or resend; attempted send failure unknown and closes."
+      },
+      "zh-CN": {
+        "summary": "发送一条完整有界文本/二进制消息。",
+        "details": "单所有者，配置上限1字节–1 MiB，精确掩码方向及客户端新鲜掩码；文本完整合法UTF-8。无自动分片或重发，尝试发送失败未知并关闭。"
       }
     }
   ]

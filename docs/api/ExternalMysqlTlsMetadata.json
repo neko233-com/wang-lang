@@ -1,0 +1,16 @@
+{
+  "format": "wang-api-metadata/1",
+  "entries": [
+    {
+      "id": "wang-mysql-tls::function:ConnectTlsNative",
+      "en": {
+        "summary": "Open verified native Linux x64 static TLS1.3 MySQL transport.",
+        "details": "Canonical numeric endpoint, independent trusted SAN name, one DER CA≤16KiB; plaintext SSLRequest carries no credentials before verified TLS. mysql_native_password only, timeout1–60s/reply128B–4MiB, no DNS/trust bypass/plaintext fallback. Native x64 musl with explicit matching archives, VM/WBC/other targets unsupported."
+      },
+      "zh-CN": {
+        "summary": "打开验证过的原生 Linux x64 静态 TLS1.3 MySQL 传输。",
+        "details": "规范数值端点、独立可信 SAN 名、一份DER CA≤16 KiB；明文 SSLRequest 不在验证 TLS 前发送凭据。仅 mysql_native_password，超时1–60秒/响应128字节–4 MiB，无DNS/信任绕过/明文回退。原生 x64 musl 配匹配显式归档，VM/WBC/其他目标不支持。"
+      }
+    }
+  ]
+}
