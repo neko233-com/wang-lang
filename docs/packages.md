@@ -387,7 +387,7 @@ wang add Shared --path ../shared
 wang add Utils --git https://github.com/neko233-com/utils --tag v0.2.0 --project ./mygame
 ```
 
-已有完全相同声明时输出 `already present dependency`，不改写；同名不同声明及大小写碰撞则拒绝。保留现有 TOML 注释与其他值；验证新文档后使用同目录临时文件和原清单身份/字节检查一次发布。只更新清单，绝不自动下载或改写 `wang.lock`；后续明确执行 `wang get`。 这条普通 Git/本地依赖命令不提供签名离线模块激活授权；旧 V5 签名激活与 range/1 仍使用原精确 alias 规则，不会自动将 PascalCase alias 转写为旧签名身份。
+已有完全相同声明时输出 `already present dependency`，不改写；同名不同声明及大小写碰撞则拒绝。保留现有 TOML 注释与其他值；验证新文档后使用同目录临时文件和原清单身份/字节检查一次发布。只更新清单，绝不自动下载或改写 `wang.lock`；后续明确执行 `wang get`。 这条普通 Git/本地依赖命令不提供签名离线模块激活授权；旧 V5 签名激活与 range/1 仍使用原精确 alias 规则，不会自动将 PascalCase alias 转写为旧签名身份。 内部 V6 绑定契约仅由显式类型化调用选择，保留 V5 默认编码与规则；V6 精确 PascalCase 消费 alias 与发行 route（origin/subdir/module/version）、release transcript/content pin 分离，绝不将发行名改为代码名。当前仅逻辑编码/解码及拒绝篡改的测试范围，未开放新的 CLI 激活、未经 Windows 实际持有模块树验证，range/2 和签名多模块工作区激活仍待实现。
 
 ### 7.3 `wang get [PATH]`
 

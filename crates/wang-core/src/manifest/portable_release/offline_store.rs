@@ -3,7 +3,7 @@
 use super::{
     account_policy::{AccountPolicyLease, PendingAccountRelease, VerifiedAccountPolicyRead},
     offline_input::HeldBundleInput,
-    portable_name, ExplicitProjectEnable, GitModuleRoute, GitReleaseClaims, PortableHttpsOrigin,
+    ConsumerAliasContract, ExplicitProjectEnable, GitModuleRoute, GitReleaseClaims, PortableHttpsOrigin,
     ProjectBindingPlan, ProjectLockSnapshot, Refusal,
 };
 use crate::{
@@ -115,8 +115,15 @@ pub(crate) enum ModuleEnablePlanError {
 pub(crate) fn plan_local_module_enable(
     request: ModuleEnablePlan<'_>, output: impl FnOnce(&str) -> std::io::Result<()>,
 ) -> Result<(), ModuleEnablePlanError> {
+    plan_local_module_enable_with_contract(request, output, ConsumerAliasContract::LegacyV5)
+}
+
+pub(crate) fn plan_local_module_enable_with_contract(
+    request: ModuleEnablePlan<'_>, output: impl FnOnce(&str) -> std::io::Result<()>,
+    contract: ConsumerAliasContract,
+) -> Result<(), ModuleEnablePlanError> {
     use ModuleEnablePlanError as Error;
-    if !portable_name(request.alias, false) || crate::builtin_packages::lookup(request.alias).is_some()
+    if !contract.accepts(request.alias)
         || request.profile.is_some_and(|profile| profile.is_empty() || profile.len() > 64)
     { return Err(Error::Claims); }
     let project_error = |message| Error::Project(vec![Diagnostic::error_code(None, crate::Span::default(),
@@ -153,7 +160,7 @@ pub(crate) fn plan_local_module_enable(
     let approved = pending.recheck(&current).map_err(|_| Error::Approval)?;
     let explicit = ExplicitProjectEnable { alias: request.alias, exact_route: &route,
         exact_release_sha256: &expected };
-    let prepared = PreparedOfflineEnablePreview::prepare(project, request.profile, explicit, approved, &tree)
+    let prepared = PreparedOfflineEnablePreview::prepare_with_contract(project, request.profile, explicit, approved, &tree, contract)
         .map_err(Error::Project)?;
     let preview = prepared.checked_lock_preview(|| {
         let denied = |_: Refusal| vec![Diagnostic::error_code(None, crate::Span::default(),
@@ -178,10 +185,18 @@ pub(crate) fn check_explicit_offline_project(
     project: LocalWorkspaceRoot, profile: Option<&str>, snapshot: ProjectLockSnapshot,
     request: ExplicitProjectEnable<'_>, tree: &HeldModuleTree<'_>,
 ) -> Result<(), OfflineStoreRefusal> {
+    check_explicit_offline_project_with_contract(pending, current, project, profile, snapshot, request, tree, ConsumerAliasContract::LegacyV5)
+}
+
+pub(crate) fn check_explicit_offline_project_with_contract(
+    pending: PendingAccountRelease<'_>, current: &VerifiedAccountPolicyRead<'_>,
+    project: LocalWorkspaceRoot, profile: Option<&str>, snapshot: ProjectLockSnapshot,
+    request: ExplicitProjectEnable<'_>, tree: &HeldModuleTree<'_>, contract: ConsumerAliasContract,
+) -> Result<(), OfflineStoreRefusal> {
     if snapshot.existing_lock.is_some() { return Err(OfflineStoreRefusal::ExistingProjectLock); }
     current.require_separate_tree(tree).map_err(OfflineStoreRefusal::Approval)?;
     let approved = pending.recheck(current).map_err(OfflineStoreRefusal::Approval)?;
-    let binding = ProjectBindingPlan::prepare(snapshot, request, approved)
+    let binding = ProjectBindingPlan::prepare_with_contract(snapshot, request, approved, contract)
         .map_err(OfflineStoreRefusal::Approval)?;
     let prepared = PreparedOfflineLeaf::prepare(project, profile, binding, approved, tree)
         .map_err(OfflineStoreRefusal::Check)?;
@@ -197,9 +212,18 @@ pub(crate) fn check_locked_offline_project<'lease>(
     project: LocalWorkspaceRoot, profile: Option<&str>, snapshot: ProjectLockSnapshot,
     request: ExplicitProjectEnable<'_>, tree: &HeldModuleTree<'_>,
 ) -> Result<(), OfflineStoreRefusal> {
+    check_locked_offline_project_with_contract(pending, current, reobserve, project, profile, snapshot, request, tree, ConsumerAliasContract::LegacyV5)
+}
+
+pub(crate) fn check_locked_offline_project_with_contract<'lease>(
+    pending: PendingAccountRelease<'lease>, current: &VerifiedAccountPolicyRead<'lease>,
+    reobserve: impl FnOnce() -> Result<VerifiedAccountPolicyRead<'lease>, Refusal>,
+    project: LocalWorkspaceRoot, profile: Option<&str>, snapshot: ProjectLockSnapshot,
+    request: ExplicitProjectEnable<'_>, tree: &HeldModuleTree<'_>, contract: ConsumerAliasContract,
+) -> Result<(), OfflineStoreRefusal> {
     current.require_separate_tree(tree).map_err(OfflineStoreRefusal::Approval)?;
     let approval = pending.recheck(current).map_err(OfflineStoreRefusal::Approval)?;
-    let plan = ProjectBindingPlan::prepare(snapshot, request, approval).map_err(OfflineStoreRefusal::Approval)?;
+    let plan = ProjectBindingPlan::prepare_with_contract(snapshot, request, approval, contract).map_err(OfflineStoreRefusal::Approval)?;
     let locked = PreparedLockedOfflineLeaf::prepare(project, profile, plan, approval, tree)
         .map_err(OfflineStoreRefusal::Check)?;
     locked.check(|| {

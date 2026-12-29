@@ -4,7 +4,7 @@
 use super::{LoadedProject, OfflineLeafInput};
 use crate::{
     manifest::{portable_release::{activation_lock, range_plan::require_ordinary_leaf_without_range_metadata,
-        ApprovedGitRelease, ExplicitProjectEnable,
+        ApprovedGitRelease, ConsumerAliasContract, ExplicitProjectEnable,
         ProjectBindingPlan, ProjectLockSnapshot}, store::HeldModuleTree,
         Manifest, Project},
     parser, project::LocalWorkspaceRoot, source::{Diagnostic, SourceFile, Span},
@@ -369,9 +369,9 @@ impl<'owner, 'store> PreparedOfflineLeaf<'owner, 'store> {
             &approved_project, root_id, &location.join(leaf), cap, optional);
         let local_manifest = named("wang.toml", MANIFEST_CAP, false)?
             .ok_or_else(|| deny(SCOPE, "missing project manifest"))?;
-        let local_lock = if lock_admission == LockAdmission::RequireV5 {
+        let local_lock = if lock_admission == LockAdmission::RequireExactActivation {
             let lock = named("wang.lock", activation_lock::MAX_LOCK_BYTES, false)?
-                .ok_or_else(|| deny(SCOPE, "an exact v5 module lock is required"))?;
+                .ok_or_else(|| deny(SCOPE, "an exact requested-version module lock is required"))?;
             activation_lock::verify_existing(&lock.bytes, &local_manifest.bytes, &plan, approval, tree)
                 .map_err(|_| deny("E_STORE_MODULE_LOCK", "held project lock does not match an exact independently approved module selection"))?;
             Some(lock)
@@ -503,7 +503,7 @@ impl<'owner, 'store> PreparedOfflineLeaf<'owner, 'store> {
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
-enum LockAdmission { Observe, RequireAbsent, RequireV5 }
+enum LockAdmission { Observe, RequireAbsent, RequireExactActivation }
 
 fn require_no_project_lock(owner: &LocalWorkspaceRoot) -> Result<(), Failure> {
     let lock = owner.path().join("wang.lock");
@@ -529,6 +529,14 @@ impl<'owner, 'store> PreparedOfflineEnablePreview<'owner, 'store> {
         owner: LocalWorkspaceRoot, profile: Option<&str>, request: ExplicitProjectEnable<'_>,
         approval: &'owner ApprovedGitRelease, tree: &'owner HeldModuleTree<'store>,
     ) -> Result<Self, Failure> {
+        Self::prepare_with_contract(owner, profile, request, approval, tree, ConsumerAliasContract::LegacyV5)
+    }
+
+    pub(crate) fn prepare_with_contract(
+        owner: LocalWorkspaceRoot, profile: Option<&str>, request: ExplicitProjectEnable<'_>,
+        approval: &'owner ApprovedGitRelease, tree: &'owner HeldModuleTree<'store>,
+        contract: ConsumerAliasContract,
+    ) -> Result<Self, Failure> {
         let mut lineage = LockedLineage::open(&owner)?;
         let root = lineage.0.last().ok_or_else(|| deny(SCOPE, "missing held project root"))?;
         require_no_project_lock(&owner)?;
@@ -536,7 +544,7 @@ impl<'owner, 'store> PreparedOfflineEnablePreview<'owner, 'store> {
             .ok_or_else(|| deny(SCOPE, "missing project manifest"))?;
         let snapshot = ProjectLockSnapshot::capture(&manifest.bytes, None)
             .map_err(|_| deny(STALE, "expected exact project manifest bytes"))?;
-        let plan = ProjectBindingPlan::prepare(snapshot, request, approval)
+        let plan = ProjectBindingPlan::prepare_with_contract(snapshot, request, approval, contract)
             .map_err(|_| deny("E_STORE_MODULE_APPROVAL", "exact independently approved project selection refused"))?;
         let input = PreparedOfflineLeaf::prepare_inner(owner, profile, plan, approval, tree,
             Some(&mut lineage), LockAdmission::RequireAbsent)?;
@@ -584,7 +592,7 @@ impl<'owner, 'store> PreparedLockedOfflineLeaf<'owner, 'store> {
     ) -> Result<Self, Failure> {
         let mut lineage = LockedLineage::open(&owner)?;
         let input = PreparedOfflineLeaf::prepare_inner(owner, profile, plan, approval, tree,
-            Some(&mut lineage), LockAdmission::RequireV5)?;
+            Some(&mut lineage), LockAdmission::RequireExactActivation)?;
         lineage.check()?;
         Ok(Self { lineage, input })
     }

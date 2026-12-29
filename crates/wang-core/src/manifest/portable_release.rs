@@ -267,7 +267,34 @@ pub(crate) struct ExplicitProjectEnable<'a> {
 
 /// Logical row only: no paths, credentials, environment, scope inferred
 /// from a filename, lockfile format, owner mutation, or execution endpoint.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ConsumerAliasContract {
+    LegacyV5,
+    CanonicalV6,
+}
+
+impl ConsumerAliasContract {
+    pub(crate) fn lock_version(self) -> u32 {
+        match self { Self::LegacyV5 => 5, Self::CanonicalV6 => 6 }
+    }
+
+    pub(crate) fn accepts(self, alias: &str) -> bool {
+        match self {
+            Self::LegacyV5 => portable_name(alias, false)
+                && crate::builtin_packages::lookup(alias).is_none(),
+            Self::CanonicalV6 => alias.len() <= 64
+                && alias.as_bytes().first().is_some_and(u8::is_ascii_uppercase)
+                && alias.bytes().all(|b| b.is_ascii_alphanumeric())
+                && !crate::builtin_packages::names().any(|known| known.eq_ignore_ascii_case(alias))
+                && !crate::checker::is_builtin_namespace(alias),
+        }
+    }
+}
+
+/// A plan's alias grammar/version is chosen by the explicit typed caller,
+/// never inferred from an untrusted lock or canonicalized from a route.
 pub(crate) struct ProjectBindingPlan {
+    contract: ConsumerAliasContract,
     alias: String,
     pin: ReleasePin,
     snapshot: ProjectLockSnapshot,
@@ -277,17 +304,23 @@ impl ProjectBindingPlan {
     pub(crate) fn prepare(
         snapshot: ProjectLockSnapshot, request: ExplicitProjectEnable<'_>, admitted: &ApprovedGitRelease,
     ) -> Result<Self, Refusal> {
-        if !portable_name(request.alias, false) || crate::builtin_packages::lookup(request.alias).is_some() {
-            return Err(Refusal::Alias);
-        }
+        Self::prepare_with_contract(snapshot, request, admitted, ConsumerAliasContract::LegacyV5)
+    }
+
+    pub(crate) fn prepare_with_contract(
+        snapshot: ProjectLockSnapshot, request: ExplicitProjectEnable<'_>, admitted: &ApprovedGitRelease,
+        contract: ConsumerAliasContract,
+    ) -> Result<Self, Refusal> {
+        if !contract.accepts(request.alias) { return Err(Refusal::Alias); }
         let pin = admitted.pin();
         if request.exact_route != pin.route() || request.exact_release_sha256 != pin.release_sha256() {
             return Err(Refusal::Approval);
         }
-        Ok(Self { alias: request.alias.to_owned(), pin: pin.clone(), snapshot })
+        Ok(Self { contract, alias: request.alias.to_owned(), pin: pin.clone(), snapshot })
     }
 
     pub(crate) fn alias(&self) -> &str { &self.alias }
+    pub(crate) fn contract(&self) -> ConsumerAliasContract { self.contract }
     pub(crate) fn pin(&self) -> &ReleasePin { &self.pin }
 
     pub(crate) fn verify_current(&self, manifest: &[u8], existing_lock: Option<&[u8]>) -> Result<(), Refusal> {
@@ -300,6 +333,7 @@ impl ProjectBindingPlan {
 }
 
 pub(crate) mod account_policy;
+mod activation_wire;
 pub(crate) mod range_plan;
 #[cfg(all(windows, target_arch = "x86_64", target_env = "msvc"))]
 pub(crate) mod activation_lock;
