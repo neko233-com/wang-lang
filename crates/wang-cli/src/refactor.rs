@@ -4,6 +4,7 @@ use clap::Subcommand;
 use serde_json::json;
 use wang_core::editor::refactor::{
     find_usages, plan_rename, plan_rename_with_symbol, rename_patch, rename_patch_multi,
+    plan_import_alias, lookup_module_type, lookup_qualified_module_type, ALIAS_FORMAT, TYPE_LOOKUP_FORMAT,
     rename_patch_with_plan, symbol_context, symbol_context_batch, Refusal, FORMAT, USAGES_FORMAT, CONTEXT_FORMAT,
     DEFAULT_CONTEXT_USAGES, DEFAULT_CONTEXT_SOURCE_BYTES,
 };
@@ -12,6 +13,34 @@ use wang_core::editor::refactor::{export_navigation_index, navigation_hints, nav
 
 #[derive(Subcommand)]
 pub(crate) enum Command {
+    /// Preview an exact local file-import alias rename; never writes a file.
+    ImportNames {
+        project: PathBuf,
+        #[arg(long)]
+        file: String,
+        #[arg(long)]
+        old: String,
+        #[arg(long = "to")]
+        replacement: String,
+        #[arg(long)]
+        expect_snapshot: Option<String>,
+    },
+    /// Look up exact checked nominal types, with all candidates if ambiguous.
+    LookupType {
+        project: PathBuf,
+        /// Exact type name, or Module.Type with --from.
+        #[arg(long)]
+        name: String,
+        /// Exact package-relative declaring source file.
+        #[arg(long, conflicts_with = "from")]
+        module_file: Option<String>,
+        /// Source file in which the qualified alias is bound.
+        #[arg(long, conflicts_with = "module_file")]
+        from: Option<String>,
+        #[arg(long)]
+        expect_snapshot: Option<String>,
+    },
+
     /// Preview const/var and PascalCase annotation migration of one Wang source on stdout. Never writes.
     MigrateSyntax {
         /// Explicit source file. Strings and comments are preserved; review metadata lookup strings.
@@ -195,6 +224,26 @@ fn context_batch(
 
 pub(crate) fn run(command: Command) -> i32 {
     let (value, exit) = match command {
+        Command::ImportNames { project, file, old, replacement, expect_snapshot } => {
+            match plan_import_alias(&project, &file, &old, &replacement, expect_snapshot.as_deref()) {
+                Ok(plan) => (json!({ "format": ALIAS_FORMAT, "ok": true, "plan": plan, "diagnostics": [] }), 0),
+                Err(error) => (json!({ "format": ALIAS_FORMAT, "ok": false, "plan": null, "diagnostics": [error] }), 1),
+            }
+        }
+        Command::LookupType { project, name, module_file, from, expect_snapshot } => {
+            let result = match from {
+                Some(file) => lookup_qualified_module_type(&project, &file, &name, expect_snapshot.as_deref()),
+                None => lookup_module_type(&project, module_file.as_deref(), &name, expect_snapshot.as_deref()),
+            };
+            match result {
+                Ok(report) => {
+                    let exit = match report.status { "unique" => 0, "unknown" => 2, _ => 3 };
+                    (json!({ "format": TYPE_LOOKUP_FORMAT, "ok": exit != 2, "report": report, "diagnostics": [] }), exit)
+                }
+                Err(error) => (json!({ "format": TYPE_LOOKUP_FORMAT, "ok": false, "report": null, "diagnostics": [error] }), 1),
+            }
+        }
+
         Command::MigrateSyntax { file } => {
             let source = match std::fs::read_to_string(&file) {
                 Ok(text) => wang_core::SourceFile::new(file, text),

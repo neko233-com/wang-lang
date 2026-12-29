@@ -53,6 +53,21 @@ Request 1–16 distinct ordinary functions by exact file and UTF-8 byte offset, 
 
 按输入顺序查询 1–16 个不同的普通函数，所有结果同一受检快照，均分源码字节预算。任一选择无效、重复符号、快照过期或超限则整批拒绝，不返回部分结果。调用点限额按符号计算。一次请求只构建一份受检图与直接调用索引，每项独立验证覆盖/截取；返回前重新读取整个快照并比较哈希，若发生变化则拒绝全部结果（failure_index:null）。不执行、不改写源码，不引入跨请求持久缓存，不宣称耗时倍率。
 
+### Exact module type lookup and import migration / 精确模块类型查找与导入迁移
+
+```sh
+wang refactor lookup-type . --name Bone
+wang refactor lookup-type . --name Bone --module-file A.wang
+wang refactor lookup-type . --name First.Bone --from Main.wang
+wang refactor import-names . --file Main.wang --old logic --to Logic
+```
+
+These are read-only checked local-file graph queries. `lookup-type` returns `wang-refactor-module-types/1`: exact UTF-8 name/declaration ranges, source SHA-256, package-relative module file and snapshot SHA-256. The exact code-visible alias is resolved in the importing file; `First.Bone` cannot silently resolve through another module, a differently cased alias, or a guessed filename. An unqualified name shared by two modules returns both ordered choices, status `ambiguous` and exit 3. A unique result exits 0; unknown name exits 2; invalid input/check/stale snapshot exits 1. Explicit `@WangSymbol` exports carry the existing `wsym1:` identity (and package identity); unannotated types have null stable IDs, not invented durable identities. Reuse `--expect-snapshot`. Module moves alter path-bound identities; any migration of explicitly stable metadata must be deliberate.
+
+`import-names` returns `wang-refactor-import-alias/1`, an exact reviewed edit plan for one explicit local file-import alias, currently ordinary checked qualified direct calls only. It reports source/result hashes, original byte ranges, exact target module, checked call count and plan SHA-256. Local shadow bindings, comments, literal strings and resolved interpolation are handled by the parser/checker. Unproved qualifier uses (including other type/member contexts), collisions, reflection-based dynamic contracts, missing imports and stale snapshots fail closed. No package/Git alias keys or locks are changed by this command, and no source is written. Git distribution identity, manifest dependency key, and code-visible source alias are distinct; broader migration must be separately reviewed.
+
+本轮两个 CLI 都只读，适用于受限本地文件导入图；同名类型通过精确模块文件或者导入者的实际 PascalCase 别名查找，未标注稳定 ID 的类型不得伪装永久身份。导入改名先返回原始 UTF-8 范围、哈希与计划摘要；当前仅自动规划已检查的普通限定调用，未证明的引用拒绝。不会批量修改 Git 仓库、清单或锁文件，也没有自动 apply。实际 stock `CWANG=0` 编译器 SHA-256 `bf10f793bfeafb4f28db3d052af9cb637e513c56f8fb3096b6a4f0e160fdfaac` 合成 CLI 核验通过，核心定向测试 3/3：别名计划三处编辑、两处已检查调用；同名模块类型返回两个不同且与 `stable-symbols` 完全一致的 wsym1，错误大小写、重复类型及过期快照拒绝。此证据不是全量源码迁移或全套发布验收。
+
 ### Explain a checked dependency / 查明包为何被引入
 
 ```sh

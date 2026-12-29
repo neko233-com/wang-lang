@@ -23,6 +23,10 @@ mod nav_hint;
 #[cfg(all(windows, target_arch = "x86_64", target_env = "msvc"))]
 pub use nav_hint::{export_navigation_index, navigation_hints, navigation_site, NavigationCandidate, NavigationHints};
 mod patch;
+mod import_alias;
+pub use import_alias::{plan_import_alias, ImportAliasPlan, ALIAS_FORMAT};
+mod module_types;
+pub use module_types::{lookup_module_type, lookup_qualified_module_type, ModuleTypeLookup, ModuleTypeSite, TYPE_LOOKUP_FORMAT};
 
 const MAX_EDITS: usize = 2048;
 const MAX_NAME_BYTES: usize = 128;

@@ -558,6 +558,29 @@ pub(crate) fn snapshot_exports<'a>(
     Ok((pkg.package_id, functions))
 }
 
+// Add exactly to stable_symbols.rs, using the existing wsym1 identity logic.
+// Called only after LocalWorkspaceRoot + refactor's held source graph audit.
+// The manifest is the snapshot's exact parsed disk bytes, not caller supplied.
+pub(crate) fn collect_refactor_local_symbols(
+    checked: &CheckedProject,
+    manifest: &Manifest,
+    root: &Path,
+) -> Result<Vec<StableSymbol>, Vec<Diagnostic>> {
+    // The ordinary project loader sets is_dep=true even on its entry,
+    // and propagates it to in-package file imports. It is not a package
+    // boundary. The held root and actual exact file-import alias map are.
+    if checked.modules.iter().any(|module| module.package_root != root
+        || module.ambiguous_link_target || !module.package_imports.is_empty()
+        || module.aliases.keys().any(|alias| !module.source_file_aliases.contains(alias))) {
+        return Err(vec![Diagnostic::error_plain("refactor symbol graph contains external package")]);
+    }
+    collect_checked(
+        checked,
+        |module| Ok((package_identity(manifest, None)?, module_path(module)?)),
+        |_, _| {},
+    )
+}
+
 fn collect_checked<'a>(
     checked: &'a CheckedProject,
     location: impl Fn(&CheckedModule) -> Result<(PackageIdentity, String), String>,
