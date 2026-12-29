@@ -6403,6 +6403,7 @@ enum {
     T_SYS_FS_READ_BYTE_READER_RANGE = 81,
     T_SYS_FS_CLOSE_BYTE_READER = 82,
     T_SYS_FS_WRITE_BYTE_BUF_NEW_ATOMIC = 83,
+    T_SYS_NET_TRY_UDP_BIND = 84,
     T_SYS_FS_RENAME_NEW_ATOMIC = 78,
     /* Direct legacy `Os.*` / `Fs.*` builtins: raw Wang values, trap on failure. */
     T_DIRECT_OS_PLATFORM = 217,
@@ -6418,7 +6419,7 @@ enum {
 
 /* Strict literal IPv4:decimal-port. No DNS or embedded NUL is allowed:
  * timeout applies only after this bounded numeric parse. */
-static int t_net_ipv4_literal(const char *text, uint64_t len, unsigned char ip[4], unsigned *port) {
+static int t_net_ipv4_literal_mode(const char *text, uint64_t len, unsigned char ip[4], unsigned *port, int allow_zero) {
     if (!text || len < 9 || len > 21) return 0;
     uint64_t pos = 0;
     for (int part = 0; part < 4; ++part) {
@@ -6441,9 +6442,13 @@ static int t_net_ipv4_literal(const char *text, uint64_t len, unsigned char ip[4
         value = value * 10 + (unsigned)(c - '0');
         if (value > 65535) return 0;
     }
-    if (!value) return 0;
+    if (!value && !allow_zero) return 0;
     *port = value;
     return 1;
+}
+
+static int t_net_ipv4_literal(const char *text, uint64_t len, unsigned char ip[4], unsigned *port) {
+    return t_net_ipv4_literal_mode(text, len, ip, port, 0);
 }
 
 static slot_t t_net_bad_window(int64_t off, int64_t len, uint64_t cap) {
@@ -6554,6 +6559,9 @@ static int64_t t_net_add_deadline(t_u64 socket, enum TNetKind kind, t_u64 deadli
     TNetHandle *entry = (TNetHandle *)t_alloc(sizeof(*entry));
     if (!entry) { closesocket(socket); return -1; }
     AcquireSRWLockExclusive(&t_net_lock);
+    if (t_net_next == INT64_MAX) {
+        ReleaseSRWLockExclusive(&t_net_lock); closesocket(socket); t_free(entry); return -1;
+    }
     int64_t id = ++t_net_next;
     entry->id = id;
     entry->socket = socket;
@@ -6785,6 +6793,10 @@ static int t_fs_range_valid(int64_t offset, int64_t length) {
 }
 
 static slot_t t_fs_range_error(const char *kind) {
+    return wang_result_new(1, (slot_t)(intptr_t)t_wstr_new(kind, t_strlen_(kind)));
+}
+
+static slot_t t_net_bind_error(const char *kind) {
     return wang_result_new(1, (slot_t)(intptr_t)t_wstr_new(kind, t_strlen_(kind)));
 }
 
@@ -8798,7 +8810,27 @@ slot_t wang_win_os(int64_t op, slot_t a, slot_t b, slot_t c) {
     return t_sys_err("IoError", "unknown OS operation", "");
 }
 
+/* Checked literal bind uses the same freestanding Winsock sockaddr layout. */
+static const char *t_win_udp_bind_kind(int error){
+    if(error==10048)return "AddressInUse"; /* WSAEADDRINUSE */
+    if(error==10049)return "AddressUnavailable"; /* WSAEADDRNOTAVAIL */
+    if(error==10013)return "PermissionDenied"; /* WSAEACCES */
+    return "IoError";
+}
+static slot_t t_win_udp_bind_result(TWangStr *text){
+    unsigned char ip[4];unsigned port=0;
+    if(!text||!t_net_ipv4_literal_mode(text->data,text->len,ip,&port,1))return t_net_bind_error("InvalidAddress");
+    if(t_net_init()!=0)return t_net_bind_error("IoError");
+    unsigned char addr[16]={2,0,(unsigned char)(port>>8),(unsigned char)port,ip[0],ip[1],ip[2],ip[3],0,0,0,0,0,0,0,0};
+    t_u64 sock=socket(T_AF_INET,T_SOCK_DGRAM,0);
+    if(sock==T_NET_INVALID)return t_net_bind_error(t_win_udp_bind_kind(WSAGetLastError()));
+    if(bind(sock,addr,16)!=0){int error=WSAGetLastError();closesocket(sock);return t_net_bind_error(t_win_udp_bind_kind(error));}
+    int64_t id=t_net_add(sock,TN_UDP); /* closes on failure, add monotonic overflow guard */
+    return id>0?wang_result_new(0,(slot_t)id):t_net_bind_error("IoError");
+}
+
 slot_t wang_win_net(int64_t op, slot_t a, slot_t b, slot_t c) {
+    if (op == T_SYS_NET_TRY_UDP_BIND) return t_win_udp_bind_result((TWangStr *)(intptr_t)a);
     t_sys_wstr *sa = t_sys_arg_str(a);
     t_sys_wstr *sb = t_sys_arg_str(b);
     t_sys_wstr *sc = t_sys_arg_str(c);

@@ -1012,6 +1012,12 @@ impl Lib2Image {
         }) && !lib.required_capabilities.iter().any(|cap| cap == "Sys") {
             return Err(Lib2Error::InvalidCapabilities("checked file operation requires declared Sys capability".into()));
         }
+        if lib.code.methods.iter().flat_map(|method| &method.code).any(|instruction| {
+            instruction.op == crate::hybrid::bytecode::Op::CallBuiltin
+                && instruction.imm == crate::hybrid::bytecode::BUILTIN_NET_TRY_UDP_BIND
+        }) && !lib.required_capabilities.iter().any(|cap| cap == "Net") {
+            return Err(Lib2Error::InvalidCapabilities("checked UDP bind requires declared Net capability".into()));
+        }
         if let Some(bytes) = policy_bytes {
             let policy: crate::manifest::ModulePolicy = serde_json::from_slice(&bytes)
                 .map_err(|error| Lib2Error::InvalidPolicy(error.to_string()))?;

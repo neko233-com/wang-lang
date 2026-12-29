@@ -7572,6 +7572,7 @@ impl Checker {
             "Os.Getenv" => simple(self, args, &[Type::Str], Type::Str),
             "Os.Args" => simple(self, args, &[], Type::Array(Box::new(Type::Str))),
             "Os.Platform" => simple(self, args, &[], Type::Str),
+            "Net.TryUdpBind" => simple(self, args, &[Type::Str], Type::InlineSum(InlineSum::Result(SumPayload::Signed(SumWidth::W64), SumPayload::OwnedStr))),
             "Net.TcpListen" | "Net.TcpConnect" | "Net.UdpBind" => {
                 simple(self, args, &[Type::Str], Type::Int(IntTy::I64))
             }

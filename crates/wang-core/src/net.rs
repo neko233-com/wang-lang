@@ -6,6 +6,48 @@ use std::time::Duration;
 use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Message, WebSocket};
 
+fn parse_udp_bind_literal(text: &str) -> Option<std::net::SocketAddrV4> {
+    use std::net::{Ipv4Addr, SocketAddrV4};
+    let bytes = text.as_bytes();
+    if !(9..=21).contains(&bytes.len()) { return None; }
+    let mut pos = 0usize;
+    let mut ipv4 = [0u8; 4];
+    for (part, octet) in ipv4.iter_mut().enumerate() {
+        let start = pos;
+        let mut value = 0u16;
+        while pos < bytes.len() && bytes[pos].is_ascii_digit() {
+            value = value * 10 + u16::from(bytes[pos] - b'0');
+            pos += 1;
+            if value > 255 || pos - start > 3 { return None; }
+        }
+        if pos == start || (pos - start > 1 && bytes[start] == b'0') { return None; }
+        if bytes.get(pos) != Some(&(if part == 3 { b':' } else { b'.' })) { return None; }
+        *octet = value as u8;
+        pos += 1;
+    }
+    let start = pos;
+    let mut port = 0u32;
+    while pos < bytes.len() {
+        let ch = bytes[pos];
+        if !ch.is_ascii_digit() || pos - start >= 5 { return None; }
+        pos += 1;
+        port = port * 10 + u32::from(ch - b'0');
+        if port > 65535 { return None; }
+    }
+    if pos == start { return None; }
+    Some(SocketAddrV4::new(Ipv4Addr::from(ipv4), port as u16))
+}
+fn checked_udp_bind_kind(error: std::io::Error) -> &'static str {
+    use std::io::ErrorKind;
+    match error.kind() {
+        ErrorKind::AddrInUse => "AddressInUse",
+        ErrorKind::AddrNotAvailable => "AddressUnavailable",
+        ErrorKind::PermissionDenied => "PermissionDenied",
+        _ => "IoError",
+    }
+}
+
+
 // Winsock copies the available prefix, discards the datagram tail and
 // returns WSAEMSGSIZE. Unix instead returns the number of bytes copied.
 fn recv_datagram(socket: &UdpSocket, dst: &mut [u8]) -> std::io::Result<usize> {
@@ -397,6 +439,18 @@ impl NetRegistry {
         }
     }
 
+    pub(crate) fn try_udp_bind(&mut self,address:&str)->Result<i64,&'static str> {
+        let address = parse_udp_bind_literal(address).ok_or("InvalidAddress")?;
+        if self.next <= 0 || self.next == i64::MAX { return Err("IoError"); }
+        self.handles.try_reserve(1).map_err(|_| "IoError")?;
+        self.udp_ipv4.try_reserve(1).map_err(|_| "IoError")?;
+        let socket = UdpSocket::bind(address).map_err(checked_udp_bind_kind)?;
+        if !socket.local_addr().map_err(checked_udp_bind_kind)?.is_ipv4() { return Err("IoError"); }
+        let id = self.insert(NetHandle::Udp(socket));
+        self.udp_ipv4.insert(id);
+        Ok(id)
+    }
+
     pub fn udp_bind(&mut self, addr: &str) -> Result<i64, String> {
         let socket = UdpSocket::bind(addr).map_err(|e| format!("bind udp {}: {}", addr, e))?;
         let ipv4 = socket.local_addr().map_err(|e| e.to_string())?.is_ipv4();
@@ -754,5 +808,34 @@ mod tests {
         assert_eq!(m, 4);
         assert_eq!(&dst[..4], b"ping");
         registry.close(server).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod checked_udp_bind_tests {
+    use super::*;
+    #[test]
+    fn exact_numeric_ipv4_port_grammar() {
+        for accepted in ["0.0.0.0:0","127.0.0.1:0","127.0.0.1:00000","255.255.255.255:65535"] {
+            assert!(parse_udp_bind_literal(accepted).is_some(),"{accepted}");
+        }
+        for rejected in ["","localhost:0","[::1]:0","127.0.0.01:0","127.0.0.256:0","127.0.0.1:65536","127.0.0.1:000000","127.0.0.1:+1","127.0.0.1:","127.0.0.1:0\0","127.0.0.1: 0","127.0.0.1:0 ","udp://127.0.0.1:0"] {
+            assert!(parse_udp_bind_literal(rejected).is_none(),"{rejected:?}");
+        }
+    }
+    #[test]
+    fn repeated_occupied_bind_does_not_publish_handle() {
+        let mut registry = NetRegistry::new();
+        let first = registry.try_udp_bind("127.0.0.1:0").unwrap();
+        let bound = match registry.handles.get(&first).unwrap() { NetHandle::Udp(s) => s.local_addr().unwrap().to_string(), _=>panic!("wrong registry kind") };
+        let next=registry.next;
+        for _ in 0..32 {
+            // WSAEACCES can mean externally exclusive bind; do not infer the cause.
+            let error=registry.try_udp_bind(&bound).unwrap_err();assert!(error=="AddressInUse"||cfg!(windows)&&error=="PermissionDenied","{error}");
+        }
+        assert_eq!(registry.next,next);assert_eq!(registry.handles.len(),1);assert_eq!(registry.udp_ipv4.len(),1);
+        let second=registry.try_udp_bind("127.0.0.1:0").unwrap();assert!(second>first);
+        registry.close(first).unwrap();let third=registry.try_udp_bind(&bound).unwrap();assert!(third>second);
+        registry.close(second).unwrap();registry.close(third).unwrap();assert!(registry.handles.is_empty()&&registry.udp_ipv4.is_empty());
     }
 }

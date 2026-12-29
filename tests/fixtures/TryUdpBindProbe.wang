@@ -1,0 +1,26 @@
+import os;
+fn Open(address:string)->int64{
+    const result=Net.TryUdpBind(address);Assert(Result.IsOk(result));const handle=Result.UnwrapOr(result,0 as int64);Assert(handle>0);return handle;
+}
+fn PeerFor(handle:int64)->bytes{
+    const parts=Net.LocalAddr(handle).Split(":");AssertEq(parts[0],"127.0.0.1");const port=parts[1].ToInt();Assert(port>0&&port<=65535);const peer=Bytes.New(8);peer[0]=127;peer[3]=1;peer[4]=port/256;peer[5]=port%256;return peer;
+}
+fn PollRecord(handle:int64)->bytes{
+    const record=Bytes.New(16);var id=handle;for i in 0..8{record[i]=(id%256) as int32;id/=256;}record[8]=1;return record;
+}
+fn main(){
+    const invalid:List<string> =List.New();invalid.Push("");invalid.Push("localhost:0");invalid.Push("[::1]:0");invalid.Push("127.0.0.01:0");invalid.Push("127.0.0.256:0");invalid.Push("127.0.0.1:65536");invalid.Push("127.0.0.1:000000");invalid.Push("127.0.0.1:+1");invalid.Push("127.0.0.1:");invalid.Push("127.0.0.1: 0");invalid.Push("127.0.0.1:0 ");invalid.Push("udp://127.0.0.1:0");
+    for i in 0..invalid.Len(){const result=Net.TryUdpBind(invalid.Get(i));Assert(!Result.IsOk(result));AssertEq(Result.ErrorOr(result,""),"InvalidAddress");}
+    const first=Open("127.0.0.1:00000");const address=Net.LocalAddr(first);
+    for i in 0..32{const duplicate=Net.TryUdpBind(address);Assert(!Result.IsOk(duplicate));const error=Result.ErrorOr(duplicate,"");Assert(error=="AddressInUse"||(os.platform()=="windows"&&error=="PermissionDenied"));}
+    const second=Open("127.0.0.1:0");Assert(second>first);const destination=PeerFor(first);const source=PeerFor(second);const data=Bytes.New(8);const received=Bytes.New(8);const peer=Bytes.New(8);
+    data[2]=0;data[3]=255;data[4]=17;data[5]=128;
+    AssertEq(Net.TryUdpSendTo(second,data,2,4,destination),-2);Net.UdpSetNonblocking(first,true);Net.UdpSetNonblocking(second,true);
+    AssertEq(Net.TryUdpRecvFrom(first,received,2,4,peer),-1);AssertEq(Net.TryUdpSendTo(second,data,2,4,destination),4);
+    const poll=PollRecord(first);AssertEq(Net.UdpPoll(poll,0,1,1000),1);AssertEq(poll[12],1);AssertEq(Net.TryUdpRecvFrom(first,received,2,4,peer),4);
+    for i in 0..8{AssertEq(peer[i],source[i]);}for i in 2..6{AssertEq(received[i],data[i]);}
+    AssertEq(Net.TryUdpSendTo(second,data,0,0,destination),0);AssertEq(Net.UdpPoll(poll,0,1,1000),1);AssertEq(Net.TryUdpRecvFrom(first,received,0,0,peer),0);
+    Net.Close(first);AssertEq(Net.UdpPoll(poll,0,1,0),1);AssertEq(poll[12],16);
+    const third=Open(address);Assert(third>second);Net.Close(second);Net.Close(third);
+    Io.Println("checked UDP bind invalid/occupied recoverable/new handle/source bytes/zero/stale/rebind PASS");
+}
