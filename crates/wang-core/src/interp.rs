@@ -2032,6 +2032,42 @@ impl<H: Host> Vm<H> {
         self.hybrid.record_library().ok().map(|library|library.embedding_class_writes())
     }
 
+    /// Exact method declaration of the active embedding archive export.
+    #[doc(hidden)]
+    pub fn embedding_wbc_export_method(&self,name:&str)->Option<crate::hybrid::image::MethodDef>{
+        let library=self.hybrid.record_library().ok()?;
+        let (handle,kind)=library.find_export(name)?;
+        if kind!=crate::hybrid::image::ExportKind::Method{return None;}
+        library.image().method_by_handle(handle).cloned()
+    }
+
+    /// C embedding only: the engine first admits ABI values against the
+    /// declared signature and registered exact nominal origin. Convert
+    /// scalar widths without changing the raw CLI/VM host entrypoint.
+    #[doc(hidden)]
+    pub fn embedding_wbc_call_exact(&mut self,name:&str,method:&crate::hybrid::image::MethodDef,args:&[Value])->Result<Value,RuntimeError>{
+        use crate::hybrid::embed_call;
+        let fail=|detail:&str|RuntimeError::new(0,Span::default(),detail.to_owned());
+        if self.embedding_wbc_export_method(name).as_ref()!=Some(method)||embed_call::internal_signature(method)||args.len()!=method.params.len(){
+            return Err(fail("invalid exact WBC embedding export method"));
+        }
+        self.hybrid.set_host_args(self.host.args());
+        let mut bc_args=Vec::with_capacity(args.len());
+        for (ty,value) in method.params.iter().zip(args){
+            match embed_call::encode_arg(ty,value,self.hybrid.handles_mut()){
+                Ok(value)=>bc_args.push(value),
+                Err(error)=>{self.release_new_hybrid_handles();return Err(fail(error));}
+            }
+        }
+        let result=self.hybrid.call_export(name,&bc_args);
+        let converted=match result{
+            Ok(value)=>embed_call::decode_result(method,value,self.hybrid.handles()).map_err(fail),
+            Err(error)=>Err(hybrid_err(error)),
+        };
+        self.release_new_hybrid_handles();
+        converted
+    }
+
     /// Register a host-native closure for a WBC `extern fn` method handle.
     pub fn register_hybrid_native(
         &mut self,

@@ -6,3 +6,35 @@ pub fn MakeEast()->east.Vault { return east.Make(); }
 pub fn MakeWestChild()->west.Child { return west.MakeChild(); }
 pub fn MakeEastChild()->east.Child { return east.MakeChild(); }
 pub fn ChildValue(value:west.Child)->int32 { return value.value; }
+
+var callCount:int64=0;
+pub fn Calls()->int64 { return callCount; }
+pub fn Narrow(value:int32)->int32 { callCount+=1; return value; }
+pub fn Signed8(value:int8)->int8 { callCount+=1; return value; }
+pub fn Unsigned32(value:uint32)->uint32 { callCount+=1; return value; }
+pub fn Unsigned64(value:uint64)->uint64 { callCount+=1; return value; }
+pub fn Flag(value:bool)->bool { callCount+=1; return value; }
+pub fn FloatEcho(value:float32)->float32 { callCount+=1; return value; }
+pub fn TextEcho(value:string)->string { callCount+=1; return value; }
+pub fn Notify(){ callCount+=1; }
+pub fn IgnoreWest(value:west.Child)->int64 { callCount+=1; return 19; }
+pub fn Snapshot()->[int32] { callCount+=1; return [7,9]; }
+pub fn MakeList()->List<int32> { const list:List<int32> = List.New(); list.Push(11); return list; }
+pub fn MakeMap()->Map<string,int32> { const map:Map<string,int32> = Map.New(); map.Set("a",13); return map; }
+pub fn MakeSet()->Set<int32> { const set:Set<int32> = Set.New(); set.Add(17); return set; }
+pub fn MakeQueue()->Queue<int32> { const queue:Queue<int32> = Queue.New(); queue.Enqueue(19); return queue; }
+pub fn MakeJson()->json { return Json.Array(); }
+pub fn Erased(value:any)->int64 { callCount+=1; return 21; }
+pub fn BytesReturn()->bytes { callCount+=1; return Bytes.New(1); }
+
+pub class Flags { active:bool; counter:uint32; wide:uint64; tiny:int8; floating:float32; }
+pub fn MakeFlags()->Flags {return new Flags{active:true,counter:4294967295,wide:18446744073709551615,tiny:-7,floating:1.25};}
+
+@WangRecord(id="embed.record",version=1)
+pub class HostRecord { @WangField(id=2) label:string; @WangField(id=1) score:int32; }
+@WangRecord(id="embed.nested",version=1)
+pub class HostNested { @WangField(id=2) actor:HostRecord; @WangField(id=1) points:uint64; }
+var savedRecord:HostRecord=new HostRecord{label:"exact",score:7};
+var savedNested:HostNested=new HostNested{actor:savedRecord,points:18446744073709551600};
+pub fn ApplyRecord(value:HostRecord)->int64 {return value.score as int64;}
+pub fn ApplyNested(value:HostNested)->uint64 {return value.points+(value.actor.score as uint64);}

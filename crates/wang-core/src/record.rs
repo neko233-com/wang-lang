@@ -484,11 +484,12 @@ pub(crate) fn import_wbc(
             .ok_or_else(|| format!("missing required record field `{}`", field.name))?;
         values.push((field.name.to_owned(), value));
     }
-    Ok(Value::obj(Obj {
-        key: identity.class.clone(),
-        name: identity.class.clone(),
-        fields: values,
-    }))
+    // The V1 schema check above admitted exactly one legacy class and
+    // matched every field type. Stamp only that resolved type, not a
+    // class name supplied by the C host or record bytes.
+    let class=lib.image().types.iter().find(|ty|ty.kind==crate::hybrid::image::TypeKind::Class&&ty.name==identity.class)
+        .ok_or("missing checked record class")?;
+    lib.materialize_checked_record(class.id,values)
 }
 
 /// A checked configuration projection carries neither a VM object nor a borrow.

@@ -953,39 +953,72 @@ impl WangEngine {
             );
             return WangStatus::NoFunction;
         };
-        let origin = self.current_value_origin();
-        let mut values = Vec::with_capacity(args.len());
-        for arg in args {
-            if arg.kind == crate::abi::WangValueKind::Handle as i32 {
-                match self.values.get_from(arg.u, &origin) {
-                    Ok(value) => values.push(value.clone()),
-                    Err(status) => {
-                        let message = if status == WangStatus::StaleHandle {
-                            "argument value handle is stale"
-                        } else {
-                            "argument value handle is not from the installed Wang generation"
-                        };
-                        self.report(status, module, "", message);
-                        return status;
-                    }
+        use wang_core::hybrid::{abi::STRING_TYPE_HANDLE,embed_call,image::TypeRef};
+        let Some(method)=self.vm.embedding_wbc_export_method(&name)else{
+            self.report(WangStatus::NoFunction,module,"","missing exact WBC export declaration");
+            return WangStatus::NoFunction;
+        };
+        let origin=self.current_value_origin();
+        let nominal=|ty:&TypeRef|matches!(ty,TypeRef::Ref(id) if id.0!=0&&*id!=STRING_TYPE_HANDLE&&origin.wbc_fields.as_ref().is_some_and(|authority|authority.nominal_type(*id)));
+        let scalar=|ty:&TypeRef|crate::field_write::wbc_scalar(ty).is_some();
+        let supported_ret=method.ret==TypeRef::Void||scalar(&method.ret)||nominal(&method.ret)
+            ||matches!(method.ret,TypeRef::Ref(id) if id.0==0&&embed_call::opaque_result(&method).is_some());
+        if embed_call::internal_signature(&method)||!supported_ret||method.params.iter().any(|ty|!scalar(ty)&&!nominal(ty)){
+            self.report(WangStatus::UnsupportedValue,module,"","WBC export signature is not admitted by the checked C embedding ABI");
+            return WangStatus::UnsupportedValue;
+        }
+        if args.len()!=method.params.len(){
+            self.report(WangStatus::Invalid,module,"",format!("function `{func}` expects {} argument(s), got {}",method.params.len(),args.len()));
+            return WangStatus::Invalid;
+        }
+        let mut values=Vec::with_capacity(args.len());
+        for (index,(arg,ty)) in args.iter().zip(&method.params).enumerate(){
+            if let Some(scalar_type)=crate::field_write::wbc_scalar(ty){
+                let Ok(mut value)=abi_to_value(arg)else{
+                    self.report(WangStatus::Invalid,module,"",format!("function `{func}` argument {} has incompatible scalar kind",index+1));
+                    return WangStatus::Invalid;
+                };
+                if let Err(reason)=check_call_argument(&scalar_type,arg,&mut value){
+                    self.report(WangStatus::Invalid,module,"",format!("function `{func}` argument {}: {reason}",index+1));
+                    return WangStatus::Invalid;
                 }
+                values.push(value);
                 continue;
             }
-            match abi_to_value(arg) {
-                Ok(value) => values.push(value),
-                Err(status) => {
-                    self.report(status, "", "", "argument value is not representable across the ABI");
+            let TypeRef::Ref(expected)=ty else{return WangStatus::UnsupportedValue};
+            if arg.kind!=crate::abi::WangValueKind::Handle as i32{
+                self.report(WangStatus::Invalid,module,"",format!("function `{func}` argument {} requires its exact nominal class",index+1));
+                return WangStatus::Invalid;
+            }
+            let value=match self.values.get_from(arg.u,&origin){
+                Ok(value)=>value.clone(),
+                Err(status)=>{
+                    self.report(status,module,"","argument handle is foreign, stale or from a different unapproved generation");
                     return status;
                 }
+            };
+            let exact=self.values.origin(arg.u).ok().and_then(|origin|origin.wbc_fields.as_ref())
+                .is_some_and(|authority|authority.accepts_ref(*expected,&value));
+            if !exact{
+                self.report(WangStatus::Invalid,module,"",format!("function `{func}` argument {} has wrong pinned nominal identity",index+1));
+                return WangStatus::Invalid;
             }
+            values.push(value);
         }
-        if out.is_null() {
-            return WangStatus::Null;
-        }
-        match self.vm.call_hybrid_export(&name, &values) {
-            Ok(value) => self.write_out(out, &value),
-            Err(error) => {
-                self.report(WangStatus::Runtime, module, "", error.message);
+        if out.is_null(){return WangStatus::Null;}
+        match self.vm.embedding_wbc_call_exact(&name,&method,&values){
+            Ok(value)=>{
+                if let TypeRef::Ref(expected)=method.ret{
+                    if expected.0!=0&&expected!=STRING_TYPE_HANDLE&&
+                        !self.values.accepts_wbc_result(&origin,expected,&value){
+                        self.report(WangStatus::Runtime,module,"","WBC export result has wrong pinned nominal identity");
+                        return WangStatus::Runtime;
+                    }
+                }
+                self.write_out(out,&value)
+            }
+            Err(error)=>{
+                self.report(WangStatus::Runtime,module,"",error.message);
                 WangStatus::Runtime
             }
         }

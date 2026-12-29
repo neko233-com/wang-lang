@@ -97,12 +97,20 @@ impl WbcClassWrites{
         }
         Ok(row)
     }
-    pub fn resolve(&self,obj:&ObjectCell,key:&str)->Result<(usize,&TypeRef),WbcWriteError>{
+    fn public_field(&self,obj:&ObjectCell,key:&str)->Result<(usize,&FieldDef),WbcWriteError>{
         let row=self.class(obj)?;
         let (slot,field)=row.fields.iter().enumerate().find(|(_,f)|f.name==key).ok_or(WbcWriteError::Invalid)?;
         if obj.abi_private_wbc_slots().map_err(|_|WbcWriteError::Invalid)?.is_some_and(|slots|slots.binary_search(&(slot as u32)).is_ok()){
             return Err(WbcWriteError::Invalid);
         }
+        Ok((slot,field))
+    }
+    pub fn read_type(&self,obj:&ObjectCell,key:&str)->Result<&TypeRef,WbcWriteError>{
+        Ok(&self.public_field(obj,key)?.1.ty)
+    }
+    pub fn nominal_type(&self,id:TypeHandle)->bool{id.0!=0&&self.types.contains_key(&id)}
+    pub fn resolve(&self,obj:&ObjectCell,key:&str)->Result<(usize,&TypeRef),WbcWriteError>{
+        let (slot,field)=self.public_field(obj,key)?;
         match field.access{
             FieldAccess::Readonly=>Err(WbcWriteError::Invalid),
             FieldAccess::Legacy|FieldAccess::Excluded=>Err(WbcWriteError::Unsupported),

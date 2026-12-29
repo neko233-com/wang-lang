@@ -159,18 +159,18 @@ fn decode(cat:&Catalog,shape:&Shape,bytes:&[u8],exact:bool,budget:&mut Budget,de
         _=>unreachable!(),
     };if !r.0.is_empty(){return Err("trailing bytes in record payload".into());}Ok(result)
 }
-fn materialize(cat:&Catalog,shape:&Shape,node:Node)->Result<Value,String>{match (shape,node){
+fn materialize(cat:&Catalog,shape:&Shape,node:Node,lib:Option<&LoadedLib>)->Result<Value,String>{match (shape,node){
     (Shape::Scalar(_),Node::Scalar(v))=>Ok(v),
-    (Shape::Record(id),Node::Record(mut fields))=>{let def=cat.get(id)?;let values=def.fields.iter().map(|(id,f)|Ok((f.name.clone(),materialize(cat,&f.shape,fields.remove(id).ok_or("missing record node")?)?))).collect::<Result<Vec<_>,String>>()?;Ok(Value::obj(Obj{key:def.key.clone(),name:def.name.clone(),fields:values}))},
-    (Shape::List(inner),Node::List(values))=>Ok(Value::list(values.into_iter().map(|v|materialize(cat,inner,v)).collect::<Result<Vec<_>,_>>()?)),
-    (Shape::Map(inner),Node::Map(values))=>Ok(Value::map(values.into_iter().map(|(k,v)|Ok((Value::str(&k),materialize(cat,inner,v)?))).collect::<Result<Vec<_>,String>>()?)),
+    (Shape::Record(id),Node::Record(mut fields))=>{let def=cat.get(id)?;let values=def.fields.iter().map(|(id,f)|Ok((f.name.clone(),materialize(cat,&f.shape,fields.remove(id).ok_or("missing record node")?,lib)?))).collect::<Result<Vec<_>,String>>()?;if let Some(lib)=lib{lib.materialize_checked_record(def.handle.ok_or("missing exact WBC record TypeHandle")?,values)}else{Ok(Value::obj(Obj{key:def.key.clone(),name:def.name.clone(),fields:values}))}},
+    (Shape::List(inner),Node::List(values))=>Ok(Value::list(values.into_iter().map(|v|materialize(cat,inner,v,lib)).collect::<Result<Vec<_>,_>>()?)),
+    (Shape::Map(inner),Node::Map(values))=>Ok(Value::map(values.into_iter().map(|(k,v)|Ok((Value::str(&k),materialize(cat,inner,v,lib)?))).collect::<Result<Vec<_>,String>>()?)),
     _=>Err("invalid decoded record node".into()),
 }}
 fn snapshot_bytes(cat:&Catalog,id:&str,v:&Value,lib:Option<&LoadedLib>)->Result<Vec<u8>,String>{let shape=Shape::Record(id.into());let node=snapshot(cat,&shape,v,lib,&mut Budget::default(),0)?;let mut out=Vec::new();encode(cat,&shape,&node,&mut out,&mut Budget::default(),0)?;Ok(out)}
 pub(crate) fn export_source(project:&CheckedProject,id:&str,v:&Value)->Result<Vec<u8>,String>{let cat=Catalog::source(project,id)?;snapshot_bytes(&cat,id,v,None)}
-pub(crate) fn import_source(project:&CheckedProject,id:&str,bytes:&[u8])->Result<Value,String>{let cat=Catalog::source(project,id)?;if !cat.get(id)?.v2(){return Err("WNGR2 root schema must declare a composite field".into());}let shape=Shape::Record(id.into());materialize(&cat,&shape,decode(&cat,&shape,bytes,false,&mut Budget::default(),0)?)}
+pub(crate) fn import_source(project:&CheckedProject,id:&str,bytes:&[u8])->Result<Value,String>{let cat=Catalog::source(project,id)?;if !cat.get(id)?.v2(){return Err("WNGR2 root schema must declare a composite field".into());}let shape=Shape::Record(id.into());materialize(&cat,&shape,decode(&cat,&shape,bytes,false,&mut Budget::default(),0)?,None)}
 pub(crate) fn export_wbc(lib:&LoadedLib,id:&str,v:&Value)->Result<Vec<u8>,String>{let cat=Catalog::wbc(lib,id)?;snapshot_bytes(&cat,id,v,Some(lib))}
-pub(crate) fn import_wbc(lib:&LoadedLib,id:&str,bytes:&[u8])->Result<Value,String>{let cat=Catalog::wbc(lib,id)?;if !cat.get(id)?.v2(){return Err("WNGR2 root schema must declare a composite field".into());}let shape=Shape::Record(id.into());materialize(&cat,&shape,decode(&cat,&shape,bytes,false,&mut Budget::default(),0)?)}
+pub(crate) fn import_wbc(lib:&LoadedLib,id:&str,bytes:&[u8])->Result<Value,String>{let cat=Catalog::wbc(lib,id)?;if !cat.get(id)?.v2(){return Err("WNGR2 root schema must declare a composite field".into());}let shape=Shape::Record(id.into());materialize(&cat,&shape,decode(&cat,&shape,bytes,false,&mut Budget::default(),0)?,Some(lib))}
 
 fn verify_catalog(old:&Catalog,new:&Catalog,root:&str,read_compatible:bool)->Result<(),String>{
     fn visit(old:&Catalog,new:&Catalog,id:&str,root:&str,read_compatible:bool,seen:&mut BTreeSet<String>)->Result<(),String>{

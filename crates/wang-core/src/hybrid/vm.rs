@@ -2047,6 +2047,7 @@ impl LoadedLib {
         lib.validate_delegate_abi().map_err(VmModuleError::Load)?;
         crate::hybrid::container::private_field_map::section(&lib.image,lib.program.as_ref()).map_err(VmModuleError::Load)?;
         super::embed_fields::section(&lib.image,lib.program.as_ref()).map_err(VmModuleError::Load)?;
+        super::embed_call::section(&lib.image,lib.program.as_ref()).map_err(VmModuleError::Load)?;
         super::nominal_bound_abi::section(&lib.image,lib.program.as_ref()).map_err(|e|VmModuleError::Load(e.into()))?;
         // 导出表自洽：方法导出必须能在方法表中解析。
         let mut exports = HashMap::new();
@@ -2244,6 +2245,22 @@ impl LoadedLib {
 
     pub(crate) fn embedding_class_writes(&self)->Arc<super::embed_fields::WbcClassWrites>{
         Arc::new(super::embed_fields::WbcClassWrites::new(&self.image,self.symbols.nominal_namespace.clone()))
+    }
+
+    /// Stamp only record imports which already resolved their checked
+    /// schema TypeHandle. Wire/stable-field ID ordering is independent of
+    /// the object's exact declaration slot order.
+    pub(crate) fn materialize_checked_record(&self,id:TypeHandle,values:Vec<(String,HostValue)>)->Result<HostValue,String>{
+        let ty=self.image.types.iter().find(|ty|ty.id==id&&ty.kind==TypeKind::Class&&ty.generic_params==0)
+            .ok_or("missing checked record class")?;
+        if values.len()!=ty.fields.len(){return Err("record field count differs from checked class".into());}
+        let mut fields=HashMap::with_capacity(values.len());
+        for (name,value) in values{if fields.insert(name,value).is_some(){return Err("duplicate decoded record field".into());}}
+        let declared=ty.fields.iter().map(|field|fields.remove(&field.name).map(|value|(field.name.clone(),value))
+            .ok_or("missing checked record field")).collect::<Result<Vec<_>,_>>()?;
+        if !fields.is_empty(){return Err("unexpected decoded record field".into());}
+        let object=Obj{key:ty.name.clone(),name:crate::hybrid::container::schema_type_map::display(&ty.name).to_owned(),fields:declared};
+        Ok(HostValue::wbc_obj(object,self.symbols.nominal_namespace.clone(),id.0))
     }
 
     pub fn code(&self) -> &CodeUnit {

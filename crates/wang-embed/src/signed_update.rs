@@ -31,6 +31,7 @@ struct MethodSurface {
     abi: AbiSignature,
     params: Vec<TypeRef>,
     result: TypeRef,
+    opaque_result:u8,
 }
 
 impl ArchiveSurface {
@@ -55,6 +56,7 @@ impl ArchiveSurface {
                     abi: method.abi.clone(),
                     params: method.params.clone(),
                     result: method.ret.clone(),
+                    opaque_result:wang_core::hybrid::embed_call::opaque_result_bits(method),
                 })
             })
             .collect();

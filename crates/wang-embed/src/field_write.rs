@@ -80,7 +80,7 @@ fn exact_scalar(ty:&Type,value:&Value)->bool{
         _=>false,
     }
 }
-fn wbc_scalar(ty:&TypeRef)->Option<Type>{
+pub(crate) fn wbc_scalar(ty:&TypeRef)->Option<Type>{
     Some(match ty{
         TypeRef::Bool=>Type::Bool,
         TypeRef::I8=>Type::Int(IntTy::I8),TypeRef::I16=>Type::Int(IntTy::I16),TypeRef::I32=>Type::Int(IntTy::I32),TypeRef::I64=>Type::Int(IntTy::I64),

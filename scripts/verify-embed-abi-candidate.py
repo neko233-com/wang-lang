@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = (
     "embed-handle-abi", "embed-scalar-abi", "embed-string-abi",
     "embed-checked-abi", "embed-checked-package-ceiling",
-    "embed-private-callable-abi",
+    "embed-private-callable-abi", "embed-checked-wbc-call",
 )
 
 def digest(path: Path) -> str:
@@ -92,7 +92,7 @@ def main() -> None:
         for path in sorted((ROOT / "tests/fixtures/EmbedPrivateFields").glob("*.wang")):
             shutil.copyfile(path, project / path.name)
         (project / "wang.toml").write_text(
-            "[package]\nname='embed-private'\nversion='0.1.0'\nentry='Main.wang'\n", encoding="utf-8")
+            "[package]\nname='embed-private'\nstable_id='test.embed.private'\nversion='0.1.0'\nentry='Main.wang'\n", encoding="utf-8")
         run([str(compiler), "check", "--ownership", str(project)], scratch, env)
         archive = scratch / "private.wanglib"
         run([str(compiler), "build-lib", str(project), "-o", str(archive)], scratch, env)
@@ -123,7 +123,7 @@ def main() -> None:
                 command = [cc, "-std=c11", "-Wall", "-Wextra", "-I", str(ROOT / "examples/embed"),
                            str(source), str(library), "-Wl,-rpath," + str(library.parent), "-o", str(exe)]
             run(command, scratch, env)
-            args_for_fixture = [str(archive)] if name == "embed-private-callable-abi" else []
+            args_for_fixture = [str(archive)] if name in ("embed-private-callable-abi","embed-checked-wbc-call") else []
             if args_for_fixture and legacy_archive:
                 args_for_fixture.append(str(legacy_archive))
             output = run([str(exe)] + args_for_fixture, scratch, env)

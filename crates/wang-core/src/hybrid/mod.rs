@@ -20,6 +20,8 @@ pub mod execution;
 pub mod image;
 #[doc(hidden)]
 pub mod embed_fields;
+#[doc(hidden)]
+pub mod embed_call;
 mod nominal_bound_abi;
 mod virtual_abi;
 pub mod lower;

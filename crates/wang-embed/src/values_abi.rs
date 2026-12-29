@@ -125,6 +125,17 @@ fn hidden_fields<'a>(entry:&'a Entry)->Result<HiddenFields<'a>,WangStatus>{
         .map_or(HiddenFields::None,HiddenFields::Source))
 }
 
+fn project_wbc_field(entry:&Entry,cell:&wang_core::value::ObjectCell,name:&str,value:Value)->Result<Value,WangStatus>{
+    let Some(authority)=&entry.origin.wbc_fields else{return Ok(value)};
+    if !authority.owns(cell){
+        // Host-created empty-key objects and legacy dynamic projections
+        // have no declared scalar type. Never infer a kind from a name.
+        return Ok(value);
+    }
+    let ty=authority.read_type(cell,name).map_err(|_|WangStatus::Invalid)?;
+    wang_core::hybrid::embed_call::project_scalar_field(ty,value).map_err(|_|WangStatus::Invalid)
+}
+
 impl ValueRegistry {
     #[cfg(feature = "publisher-archives")]
     pub(crate) fn is_empty(&self) -> bool {
@@ -228,7 +239,15 @@ impl ValueRegistry {
 
     pub(crate) fn get_key(&self,handle:WangValueHandle,key:&str)->Result<Value,WangStatus>{
         self.authorize_key(handle,key)?;
-        value_get_key(self.get(handle)?,key)
+        let entry=self.entries.get(&handle).ok_or(WangStatus::StaleHandle)?;
+        let value=value_get_key(&entry.value,key)?;
+        if let Value::Obj(cell)=&entry.value{project_wbc_field(entry,cell,key,value)}else{Ok(value)}
+    }
+
+    pub(crate) fn accepts_wbc_result(&self,origin:&ValueOrigin,expected:wang_core::hybrid::abi::TypeHandle,value:&Value)->bool{
+        origin.wbc_fields.as_ref().is_some_and(|authority|authority.accepts_ref(expected,value))
+            ||self.entries.values().any(|entry|entry.origin.same_as(origin)&&entry.origin.wbc_fields.as_ref()
+                .is_some_and(|authority|authority.accepts_ref(expected,value)))
     }
 
     pub fn len(&self, handle: WangValueHandle) -> Result<usize, WangStatus> {
@@ -255,7 +274,7 @@ impl ValueRegistry {
                 _=>object.fields.iter().enumerate().filter(|(i,(name,_))|!hidden.contains(*i,name))
                     .nth(cursor).map(|(_,field)|field),
             };
-            return Ok(field.map(|(name,value)|(Value::str(name.clone()),value.clone())));
+            return field.map(|(name,value)|Ok((Value::str(name.clone()),project_wbc_field(entry,cell,name,value.clone())?))).transpose();
         }
         Ok(value_next(&entry.value,cursor))
     }

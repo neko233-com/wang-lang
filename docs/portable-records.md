@@ -198,3 +198,9 @@ class Save {
 WBC 包使用 section13 的规范稳定 SchemaId/FieldId 与 `record2:` 精确递归类型元数据，必须有 append-only section18 `wang.record.graph/2`；旧读取器拒绝未知 section18，新读取器拒绝缺/错/多标记及目标身份伪造，旧 V1 包不增加此段。WBC 现阶段要求同一模块同包、唯一具体类名、精确 class 字段布局与实际当前镜像的对象名义标签；不存在显示名回退选择多个名义类，不支持跨模块同名记录。此扩展不改变 C ABI；实际 V2 源 VM/WBC 导出/导入的验证不等于 Windows DLL/原生宿主或移动平台跨进程持久化验收。
 
 本机验收：`cargo test --locked -j1 -p wang-core --test portable_record_graph --test f4_portable_records --test wbc_schema_identity`，源 VM/WBC V2 3/3 + 后补递归演进 guard 1/1（4/4），V1 F4 10/10，WBC 身份 3/3，合计 17/17。真实源 VM 与 WBC 从相同业务数据导出字节逐一相等，旧快照与完整新 seed 显式迁移保留 `uint64` 极值、UTF-8、嵌套 List/Map、稳定字段 ID，新增根值来自 seed 而非重写旧值；独立实例、规范键顺序、重复 wire 键、错名义标签、深度/循环/大小/缺字段和缺/错/多 section18 均用小样本实际验证。兼容子记录重命名及拒绝嵌套新增必需字段、复合退役、错误目标类型和隐式 V1/V2 转换的定向测试通过。尚未实跑 V2 C 宿主/平台门禁。
+
+### Loaded WBC record materialization at the C boundary
+
+A successful verified WNGR1 or WNGR2 import in an installed WBC archive constructs the exact loaded nominal class (the unique legacy V1 schema class or the verified V2 schema TypeHandle). Each materialized object, including nested records, carries the loaded image namespace, and its cells follow the checked class declaration order rather than the stable field-ID wire order. This does not alter WNGR bytes or mint class identity from an arbitrary display name. It permits exact checked exported function arguments and retained nested child arguments across C, while failed decodes still publish no value. Actual macOS C host proof: WNGR1 and composite WNGR2 export/import, declared-order read and typed apply, current and independently compiled legacy archive, completed in the seven-host ABI gate documented in [embedding.md](embedding.md).
+
+WBC 已验证的 WNGR1/2 解码按真实加载 schema 的 TypeHandle 与名义代次物化对象，字段槽使用类声明顺序（线格式仍按稳定字段 ID）；嵌套子记录亦如此。不会仅凭同名类生成身份或改变存档字节。实际 C 宿主已验证旧/新归档的导出、导入、声明顺序读取及类型化函数应用。
