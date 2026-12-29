@@ -92,7 +92,7 @@ render = { git_package = { origin = "https://example.org/studio/game", branch = 
 input  = { git_package = { origin = "https://example.org/studio/game", branch = "main", subdir = "libs/input" } }
 ```
 
-每个子包读自己的 `[package].entry`、声明的依赖和绑定的锁。相同仓库和命名引用可以共享一份精确 checkout，但不会把仓库根清单、其他包源码或本地路径当成子包。必须选一个 `branch` 或 `tag`，没有默认 HEAD 或版本范围。根项目显式声明子包后，该依赖图中的 Git 引用都必须已安装并且是命名引用；锁定后不自动取得或切换 checkout。该已安装 Git 图目前不混用 `path` 依赖；普通本地工作区仍可独立使用本地 `path`。源码导入前先验证图中所有声明的包；即使还没有按名字导入某个子包，也不能用文件相对路径跨入它。
+每个子包读自己的 `[package].entry`、声明的依赖和绑定的锁。相同仓库和命名引用可以共享一份精确 checkout，但不会把仓库根清单、其他包源码或本地路径当成子包。必须在 `branch`、`tag`、`require` 中三选一，没有默认 HEAD。根项目显式声明子包后，该依赖图中的 Git 引用都必须已安装并且是命名引用；锁定后不自动取得或切换 checkout。该已安装 Git 图目前不混用 `path` 依赖；普通本地工作区仍可独立使用本地 `path`。源码导入前先验证图中所有声明的包；即使还没有按名字导入某个子包，也不能用文件相对路径跨入它。
 
 Windows、macOS 与 Linux 上的首次安装可以显式选择一个当前包直接声明的 `git_package`，并提供该命名引用应指向的完整提交 ID。例如 `wang get . --install render --commit <完整提交 ID>`。这个入口也支持没有根 `wang.toml` 的仓库，只要求实际选中的子包各自有清单。同一仓库和命名引用下的其他子包可以使用这份 checkout；不同仓库或引用需要已有精确锁来选择可用快照，或使用已有的旧式命名缓存。命令只取得这一个引用；实际提交不符、依赖图不完整或应用清单发生改变时，不替换已有锁。安装不会前移已经锁定的提交，也不接受默认 HEAD。当前可用的获取入口仅接收普通 HTTPS 地址或显式允许的本机文件来源，不承诺交互式私库认证、全图自动首次安装或网络传输配额。
 
@@ -104,7 +104,20 @@ wang check .
 wang run .
 ```
 
-第一个命令在完整验证后写子包路径和实际提交到锁 v3；仅旧格式的根包工程仍写 v2。普通读取与新图的 get 不联网、不尝试 checkout、不改缓存；需要不同提交时由独立准备流程提供精确 checkout，不在应用中用 `--update`。普通命令不自动首次安装，也不支持监听或构建用的配置快照、已安装归档来源复验或稳定 Git 符号标识，不自动求解兼容版本或创建工作区。新版配置不同时声明旧 `git/path/tag/branch` 字段，避免旧工具误把子包读成根包。
+第一个命令在完整验证后写子包路径和实际提交到锁 v3；仅旧格式的根包工程仍写 v2。普通读取与新图的 get 不联网、不尝试 checkout、不改缓存；需要不同提交时由独立准备流程提供精确 checkout，不在应用中用 `--update`。普通命令不自动首次安装，也不支持监听或构建用的配置快照、已安装归档来源复验或稳定 Git 符号标识，不自动进行整个传递图的版本求解或创建工作区。新版配置不同时声明旧 `git/path/tag/branch` 字段，避免旧工具误把子包读成根包。
+
+**同仓库多个子包的稳定版本区间。** `git_package.require` 使用与根 Git 依赖相同的稳定语义版本规则，不能和该子包的 `tag/branch` 同时声明：
+
+```toml
+[dependencies]
+render = { git_package = { origin = "https://example.org/studio/game", require = "^1.0.0", subdir = "libs/render" } }
+input  = { git_package = { origin = "https://example.org/studio/game", require = "~1.2.0", subdir = "libs/input" } }
+```
+
+第一次显式 `wang get . --install render --commit <完整提交 ID>` 时，若同一精确 origin 的直接区间依赖都没有锁，查询该仓库稳定标签一次，选择满足全部直接区间（含同 origin 的根包区间依赖）的最高版本。例如已有 v1.2.3 和 v1.5.0 时上述两个范围选 v1.2.3，而非分别取各自的最高标签。只允许该标签实际指向给定完整提交 ID；成功后两个子包共享一个精确安装 checkout，但锁 v3 分别保存别名、subdir、tag 与 commit。已有锁是权威输入：所有同组已锁依赖须一致、满足新声明且匹配请求 commit；否则明确拒绝，不自动前移/改写锁。普通读/取也在访问 checkout 前拒绝同一声明包内精确 origin 的区间依赖锁中不同 tag/commit（即使各自满足范围）；显式 tag/branch 的非区间依赖不被强行并入该组。重复安装已存在的同组快照可离线完成。`get/run/check` 在已安装成员图中只复用锁和现存快照，没有锁不会偷偷查询远端（包括该已安装成员图内的根 Git 区间依赖；它们同样须有锁或显式安装正在持有的兼容快照）。传递依赖仅允许同一已选快照的兼容标签或独立已锁快照，不实施任意传递图的远程自动安装/回溯求解。
+
+真实小样本入口：`cargo test --locked -j 1 -p wang-cli --test git_https_fixture https_monorepo_required_ranges_share_highest_compatible_exact_checkout`；包含错误 commit、无锁普通请求不联网、无共同版本、锁冲突、一次安装两独立子包和离线共享 checkout。此阶段仍须主动提供精确 commit，不自动无锁首次安装所有仓库或推进既有成员锁。
+
 
 ## 2. 装载规则：导入的是依赖包自己的 entry
 

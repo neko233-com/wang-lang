@@ -929,3 +929,106 @@ fn explicit_private_https_scope_install_update_and_refuse_credential_spill() {
     assert_eq!(sink.requests.load(Ordering::SeqCst), 0);
     assert!(!redirected.join("wang.lock").exists());
 }
+
+#[test]
+fn https_monorepo_required_ranges_share_highest_compatible_exact_checkout() {
+    let scratch = Scratch::new();
+    fs::write(scratch.0.join("empty.gitconfig"), "").unwrap();
+    let origin = scratch.0.join("origin");
+    fs::create_dir_all(origin.join("libs/render")).unwrap();
+    fs::create_dir_all(origin.join("libs/input")).unwrap();
+    git(&scratch.0, &["init", "-q", "--initial-branch=main", "--template=", origin.to_str().unwrap()]);
+    for name in ["render", "input"] {
+        fs::write(origin.join(format!("libs/{name}/wang.toml")),
+            format!("[package]\nname='{name}'\nentry='lib.wang'\n")).unwrap();
+    }
+    let release = |answer: i32, tag: &str| {
+        fs::write(origin.join("libs/render/lib.wang"), format!("pub fn answer() -> int {{ return {answer}; }}\n")).unwrap();
+        fs::write(origin.join("libs/input/lib.wang"), format!("pub fn answer() -> int {{ return {}; }}\n", answer + 1)).unwrap();
+        git(&origin, &["add", "."]);
+        git(&origin, &["commit", "-qm", tag]);
+        git(&origin, &["tag", tag]);
+        git(&origin, &["rev-parse", "HEAD"])
+    };
+    release(10, "v1.0.0");
+    let earlier = release(20, "v1.2.0");
+    let common = release(23, "v1.2.3");
+    let newer = release(50, "v1.5.0");
+    release(90, "v2.0.0");
+    let served = scratch.0.join("served");
+    fs::create_dir_all(&served).unwrap();
+    git(&scratch.0, &["clone", "-q", "--bare", origin.to_str().unwrap(), served.join("monorepo.git").to_str().unwrap()]);
+    let server = start_server(served);
+    let ca = scratch.0.join("ca.pem");
+    fs::write(&ca, CA_PEM).unwrap();
+    let url = format!("https://127.0.0.1:{}/monorepo.git", server.port);
+    let app = scratch.0.join("app");
+    let home = scratch.0.join("home");
+    fs::create_dir_all(&app).unwrap();
+    fs::write(app.join("empty.gitconfig"), "").unwrap();
+    let manifest = |render: &str, input: &str| format!(
+        "[package]\nname='app'\nentry='main.wang'\n[dependencies]\nrender={{git_package={{origin='{url}', require='{render}', subdir='libs/render'}}}}\ninput={{git_package={{origin='{url}', require='{input}', subdir='libs/input'}}}}\n");
+    let good = manifest("^1.0.0", "~1.2.0");
+    fs::write(app.join("wang.toml"), &good).unwrap();
+    fs::write(app.join("main.wang"), "import render;\nimport input;\nfn main() { Io.Println(render.answer()+input.answer()); }\n").unwrap();
+    let env = [("GIT_ALLOW_PROTOCOL", "https"), ("GIT_SSL_CAINFO", ca.to_str().unwrap())];
+    // Merely requiring a version does not grant network access to ordinary
+    // get/check/run in the installed Git member graph.
+    let no_pin = wang(&app, &home, &env, &["get", "."]);
+    assert!(!no_pin.status.success(), "{no_pin:?}");
+    assert_eq!(server.requests.load(Ordering::SeqCst), 0);
+    assert!(!app.join("wang.lock").exists());
+    let wrong = wang(&app, &home, &env, &["get", ".", "--install", "render", "--commit", &newer]);
+    assert!(!wrong.status.success(), "{wrong:?}");
+    assert!(!app.join("wang.lock").exists());
+    let installed = wang(&app, &home, &env, &["get", ".", "--install", "render", "--commit", &common]);
+    assert!(installed.status.success(), "{installed:?}");
+    let lock = fs::read_to_string(app.join("wang.lock")).unwrap();
+    assert!(lock.contains("version = 3"));
+    assert_eq!(lock.matches("tag = \"v1.2.3\"").count(), 2);
+    assert_eq!(lock.matches(&common).count(), 2);
+    assert!(lock.contains("subdir = \"libs/render\""));
+    assert!(lock.contains("subdir = \"libs/input\""));
+    assert_eq!(fs::read_dir(home.join("pkg/installed-v1")).unwrap().count(), 1);
+    let request_count = server.requests.load(Ordering::SeqCst);
+    let offline = [("GIT_ALLOW_PROTOCOL", "none")];
+    // One exact shared checkout serves both source packages.
+    let run = wang(&app, &home, &offline, &["run", "."]);
+    assert!(run.status.success(), "{run:?}");
+    assert_eq!(run.stdout, b"47\n");
+    for args in [&["get", "."][..], &["check", "."][..]] {
+        let result = wang(&app, &home, &offline, args);
+        assert!(result.status.success(), "{result:?}");
+    }
+    // Re-installing a pinned peer with its exact same commit stays offline.
+    let again = wang(&app, &home, &offline, &["get", ".", "--install", "input", "--commit", &common]);
+    assert!(again.status.success(), "{again:?}");
+    assert_eq!(server.requests.load(Ordering::SeqCst), request_count);
+    assert_eq!(fs::read_to_string(app.join("wang.lock")).unwrap(), lock);
+    // Independently compatible but inconsistent peers in a pre-existing
+    // lock cannot silently select different revisions on ordinary loads.
+    let split_lock = lock.replacen("v1.2.3", "v1.2.0", 1).replacen(&common, &earlier, 1);
+    fs::write(app.join("wang.lock"), &split_lock).unwrap();
+    let split = wang(&app, &home, &offline, &["get", "."]);
+    assert!(!split.status.success(), "{split:?}");
+    assert!(String::from_utf8_lossy(&split.stderr).contains("E_GIT_VERSION_CONFLICT"));
+    assert_eq!(fs::read_to_string(app.join("wang.lock")).unwrap(), split_lock);
+    fs::write(app.join("wang.lock"), &lock).unwrap();
+    fs::write(app.join("wang.toml"), manifest("^2.0.0", "~1.2.0")).unwrap();
+    let conflict = wang(&app, &home, &env, &["get", ".", "--install", "render", "--commit", &common]);
+    assert!(!conflict.status.success(), "{conflict:?}");
+    assert_eq!(fs::read_to_string(app.join("wang.lock")).unwrap(), lock);
+    assert_eq!(server.requests.load(Ordering::SeqCst), request_count);
+    // An unpinned incompatible group has no common remote version and
+    // cannot publish a new lock or a new installed checkout.
+    let incompatible = scratch.0.join("incompatible");
+    fs::create_dir_all(&incompatible).unwrap();
+    fs::write(incompatible.join("empty.gitconfig"), "").unwrap();
+    fs::write(incompatible.join("wang.toml"), manifest("^2.0.0", "~1.2.0")).unwrap();
+    fs::copy(app.join("main.wang"), incompatible.join("main.wang")).unwrap();
+    let rejected = wang(&incompatible, &home, &env, &["get", ".", "--install", "render", "--commit", &common]);
+    assert!(!rejected.status.success(), "{rejected:?}");
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("E_GIT_VERSION_NO_MATCH"));
+    assert!(!incompatible.join("wang.lock").exists());
+    assert_eq!(fs::read_dir(home.join("pkg/installed-v1")).unwrap().count(), 1);
+}

@@ -3,7 +3,7 @@
 //! Discovery is read-only over the admitted Git transport; cache mutation and
 //! rollback stay in the existing update transaction. No registry or release
 //! approval store is consulted.
-use super::{admitted_git_protocol, configure_transport_git, Dependency};
+use super::{admitted_git_protocol, configure_transport_git};
 use std::process::Command;
 
 fn component(raw: Option<&str>) -> Option<u64> {
@@ -63,28 +63,24 @@ fn remote_tags(origin: &str, name: &str) -> Result<Vec<String>, String> {
     Ok(tags)
 }
 
-/// Select the highest stable tag satisfying `dep.require`.
-pub(super) fn select_tag(name: &str, dep: &Dependency) -> Result<String, String> {
-    let requirement = dep
-        .require
-        .as_deref()
-        .ok_or_else(|| format!("E_GIT_VERSION_REQUIREMENT: dependency {name} has no stable requirement"))?;
-    let origin = dep
-        .git
-        .as_deref()
-        .ok_or_else(|| format!("E_GIT_VERSION_REQUIREMENT: dependency {name} has no Git origin"))?;
+/// Select one highest stable repository tag satisfying every direct peer
+/// requirement. Do not silently pick separate revisions or downgrade.
+pub(super) fn select_shared_tag(name: &str, origin: &str, requirements: &[&str]) -> Result<String, String> {
+    if requirements.is_empty() || requirements.len() > 4096 {
+        return Err(format!("E_GIT_VERSION_REQUIREMENT: dependency {name} has an invalid group of stable requirements"));
+    }
     let tags = remote_tags(origin, name)?;
     let mut matched: Vec<((u64, u64, u64), String)> = Vec::new();
     for tag in tags {
         let Some(version) = tag_version(&tag) else { continue };
-        if !tag_matches(requirement, &tag) {
+        if !requirements.iter().all(|requirement| tag_matches(requirement, &tag)) {
             continue;
         }
         matched.push((version, tag));
     }
     let Some(highest) = matched.iter().map(|(version, _)| *version).max() else {
         return Err(format!(
-            "E_GIT_VERSION_NO_MATCH: no stable Git tag for dependency {name} satisfies requirement `{requirement}`"
+            "E_GIT_VERSION_NO_MATCH: no stable Git tag for dependency {name} satisfies all declared requirements"
         ));
     };
     let mut selected: Vec<String> = matched.into_iter()
@@ -100,7 +96,7 @@ pub(super) fn select_tag(name: &str, dep: &Dependency) -> Result<String, String>
         ));
     }
     selected.pop().ok_or_else(|| format!(
-        "E_GIT_VERSION_NO_MATCH: no stable Git tag for dependency {name} satisfies requirement `{requirement}`"
+        "E_GIT_VERSION_NO_MATCH: no stable Git tag for dependency {name} satisfies all declared requirements"
     ))
 }
 

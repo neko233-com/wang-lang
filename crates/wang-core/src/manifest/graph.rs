@@ -117,6 +117,13 @@ fn require_legacy_owner(manifest: &Manifest) -> Result<(), String> {
     Ok(())
 }
 
+fn range_coordinates(dep: &Dependency) -> Option<(&str, Option<&str>, &str)> {
+    if let Some(member) = &dep.git_package {
+        return member.require.as_deref().map(|requirement| (member.origin.as_str(), Some(member.subdir.as_str()), requirement));
+    }
+    Some((dep.git.as_deref()?, None, dep.require.as_deref()?))
+}
+
 impl Selections {
     pub(crate) fn for_application(manifest: &Manifest) -> Self {
         Self { installed_only: manifest.uses_git_packages(), ..Self::default() }
@@ -143,25 +150,60 @@ impl Selections {
             .map(|(path, _, pin)| (path, pin))
     }
 
+    /// Refuse divergent locked range peers before reading or acquiring any
+    /// dependency checkout. A freshly prepared source may supply an unpinned
+    /// peer only at the exact same compatible tag and commit.
+    fn check_installed_range_peers(
+        &self, manifest: &Manifest, app: Option<&LockFile>, parent: Option<&LockFile>,
+    ) -> Result<(), String> {
+        if !self.installed_only { return Ok(()); }
+        let mut peers: BTreeMap<&str, (&str, &str)> = BTreeMap::new();
+        for (name, dep) in &manifest.dependencies {
+            let Some((origin, subdir, requirement)) = range_coordinates(dep) else { continue; };
+            let record = |tag: &str, commit: &str| {
+                super::version_select::locked_tag_matches(name, requirement, tag)?;
+                if peers.get(origin).is_some_and(|pin| *pin != (tag, commit)) {
+                    return Err(format!("E_GIT_VERSION_CONFLICT: direct repository range peers disagree on the exact tag or commit for dependency {name}"));
+                }
+                Ok(())
+            };
+            let project = select_at(app, name, origin, subdir)?;
+            let declaring = select_at(parent, name, origin, subdir)?;
+            let mut selection = None;
+            for pin in [project, declaring].into_iter().flatten() {
+                if pin.selector != Some(LockSelector::Tag) { return Err(conflict(name)); }
+                let tag = pin.tag.as_deref().ok_or_else(|| conflict(name))?;
+                let commit = pin.commit.as_deref().ok_or_else(|| conflict(name))?;
+                record(tag, commit)?;
+                if selection.is_some_and(|pin| pin != (tag, commit)) { return Err(conflict(name)); }
+                selection = Some((tag, commit));
+            }
+            if selection.is_none() {
+                if let Some((source, _)) = &self.prepared_source {
+                    if let Some(tag) = source.selected_tag(origin) {
+                        record(tag, &source.commit)?;
+                        selection = Some((tag, source.commit.as_str()));
+                    }
+                }
+            }
+            if let Some(pin) = selection { peers.insert(origin, pin); }
+        }
+        Ok(())
+    }
+
     fn version_tag(
         &self,
         name: &str,
-        dep: &Dependency,
+        origin: &str,
+        subdir: Option<&str>,
+        requirement: &str,
         app: Option<&LockFile>,
         parent: Option<&LockFile>,
         mode: Mode,
     ) -> Result<String, String> {
-        let requirement = dep
-            .require
-            .as_deref()
-            .ok_or_else(|| format!("E_GIT_VERSION_REQUIREMENT: dependency {name} has no stable requirement"))?;
-        let origin = dep
-            .git
-            .as_deref()
-            .ok_or_else(|| format!("E_GIT_VERSION_REQUIREMENT: dependency {name} has no Git origin"))?;
         if mode != Mode::Update {
-            let project = select_at(app, name, origin, None)?;
-            let declaring = select_at(parent, name, origin, None)?;
+            let project = select_at(app, name, origin, subdir)?;
+            let declaring = select_at(parent, name, origin, subdir)?;
             if project.is_some() || declaring.is_some() {
                 let tag = project.and_then(|row| row.tag.as_deref())
                     .or_else(|| declaring.and_then(|row| row.tag.as_deref()))
@@ -172,7 +214,16 @@ impl Selections {
                 return Ok(tag.to_owned());
             }
         }
-        super::version_select::select_tag(name, dep)
+        if self.installed_only {
+            // An explicit acquisition has selected a single exact source. A
+            // transitive range may reuse that tag only when it is compatible.
+            // Ordinary installed graph load/get must never query remote tags.
+            let tag = self.prepared_source.as_ref().and_then(|(source, _)| source.selected_tag(origin))
+                .ok_or_else(|| format!("E_GIT_PACKAGE_PIN: dependency {name} has no locked compatible Git package tag; install it explicitly"))?;
+            super::version_select::locked_tag_matches(name, requirement, tag)?;
+            return Ok(tag.to_owned());
+        }
+        super::version_select::select_shared_tag(name, origin, &[requirement])
     }
 
     fn edge(
@@ -188,8 +239,9 @@ impl Selections {
             return Err("E_WORKSPACE_LOCAL_SCOPE: a versioned local dependency cannot use the legacy dependency graph".into());
         }
         let version_dep;
-        let dep = if dep.require.is_some() {
-            let tag = self.version_tag(name, dep, app, parent, mode)?;
+        let dep = if let Some(requirement) = dep.require.as_deref() {
+            let origin = dep.git.as_deref().ok_or_else(|| format!("E_GIT_VERSION_REQUIREMENT: dependency {name} has no Git origin"))?;
+            let tag = self.version_tag(name, origin, None, requirement, app, parent, mode)?;
             version_dep = Dependency { tag: Some(tag), require: None, ..dep.clone() };
             &version_dep
         } else {
@@ -207,9 +259,14 @@ impl Selections {
             Some(member) => {
                 // Reuse exact named-selector/cache validation, never the
                 // declaring-package path resolver or acquiring root fallback.
+                let tag = match member.require.as_deref() {
+                    Some(requirement) => Some(self.version_tag(name, &member.origin, Some(&member.subdir),
+                        requirement, app, parent, mode)?),
+                    None => member.tag.clone(),
+                };
                 member_dep = Dependency {
                     git: Some(member.origin.clone()),
-                    tag: member.tag.clone(),
+                    tag,
                     branch: member.branch.clone(),
                     ..Dependency::default()
                 };
@@ -558,6 +615,7 @@ impl<'a> Walk<'a> {
     ) -> Result<(), String> {
         require_legacy_owner(manifest)?;
         let installed = self.selections.is_installed_only();
+        self.selections.check_installed_range_peers(manifest, self.app, parent)?;
         for (name, dep) in &manifest.dependencies {
             if (installed || pinned) && dep.path.is_some() {
                 return Err(format!("E_GIT_PACKAGE_SCOPE: path dependency {name} is not admitted in the installed Git graph"));
@@ -685,6 +743,50 @@ pub(super) fn collect(project: &Project, update: bool) -> Result<Vec<PathBuf>, S
     Ok(walk.packages)
 }
 
+/// Direct range peers in the same repository share one selected tag. Any
+/// existing lock is authoritative and must agree with every peer and the
+/// requested exact commit; only a wholly unpinned group queries remote tags.
+/// Transitive requirements are checked on the prepared tree, not speculatively
+/// searched or granted additional network acquisition.
+fn install_shared_tag(
+    manifest: &Manifest, alias: &str, origin: &str, commit: &str, lock: Option<&LockFile>,
+) -> Result<String, String> {
+    if !super::is_commit_id(commit) {
+        return Err("E_GIT_INSTALL_PIN: supply a full lowercase commit ID".into());
+    }
+    let mut requirements = Vec::new();
+    let mut pinned_tag = None;
+    for (name, dep) in &manifest.dependencies {
+        let Some((peer_origin, subdir, requirement)) = range_coordinates(dep) else { continue; };
+        if peer_origin != origin { continue; }
+        if requirements.len() >= 4096 {
+            return Err("E_GIT_VERSION_REQUIREMENT: too many direct repository requirements".into());
+        }
+        requirements.push(requirement);
+        if let Some(pin) = select_at(lock, name, origin, subdir)? {
+            let tag = pin.tag.as_deref().ok_or_else(|| conflict(name))?;
+            if pin.selector != Some(LockSelector::Tag)
+                || pin.commit.as_deref() != Some(commit)
+                || pinned_tag.is_some_and(|previous| previous != tag)
+            {
+                return Err(conflict(name));
+            }
+            pinned_tag = Some(tag);
+        }
+    }
+    if let Some(tag) = pinned_tag {
+        for requirement in &requirements {
+            super::version_select::locked_tag_matches(alias, requirement, tag)?;
+        }
+        return Ok(tag.to_owned());
+    }
+    // Before tag discovery, enforce the same exact member origin admission
+    // (including local file custody) as the subsequent acquisition. This
+    // temporary selector only validates source policy; it is never acquired.
+    ExactSource::new(origin, Some("v0.0.0"), None, commit)?.acquisition_protocol()?;
+    super::version_select::select_shared_tag(alias, origin, &requirements)
+}
+
 pub(super) fn collect_install(project: &Project, alias: &str, commit: &str) -> Result<Vec<PathBuf>, String> {
     install::require_stage_platform()?;
     let application = LocalWorkspaceRoot::open(&project.root)
@@ -698,20 +800,25 @@ pub(super) fn collect_install(project: &Project, alias: &str, commit: &str) -> R
     require_legacy_owner(&manifest)?;
     let member = manifest.dependencies.get(alias).and_then(|dependency| dependency.git_package.as_ref())
         .ok_or("E_GIT_INSTALL_SCOPE: install must select a direct git_package alias")?;
-    let source = ExactSource::new(&member.origin, member.tag.as_deref(), member.branch.as_deref(), commit)?;
-    let pkg = install::bootstrap_cache(&project.root)?;
-    if installed_application_root(&project.root)?.path() != root {
-        return Err("E_GIT_INSTALL_PATH: application package directory changed before installation".into());
-    }
     let before = super::read_lock(root)?;
     let lock = before.as_ref().map(|(lock, _)| lock);
+    let tag = if member.require.is_some() {
+        Some(install_shared_tag(&manifest, alias, &member.origin, commit, lock)?)
+    } else {
+        member.tag.clone()
+    };
+    let source = ExactSource::new(&member.origin, tag.as_deref(), member.branch.as_deref(), commit)?;
     if let Some(pin) = select_at(lock, alias, &member.origin, Some(&member.subdir))? {
-        let expected = if member.tag.is_some() { LockSelector::Tag } else { LockSelector::Branch };
-        if pin.selector != Some(expected) || pin.tag.as_deref() != member.tag.as_deref().or(member.branch.as_deref())
+        let expected = if tag.is_some() { LockSelector::Tag } else { LockSelector::Branch };
+        if pin.selector != Some(expected) || pin.tag.as_deref() != tag.as_deref().or(member.branch.as_deref())
             || pin.commit.as_deref() != Some(commit)
         {
             return Err(conflict(alias));
         }
+    }
+    let pkg = install::bootstrap_cache(&project.root)?;
+    if installed_application_root(&project.root)?.path() != root {
+        return Err("E_GIT_INSTALL_PATH: application package directory changed before installation".into());
     }
 
     let prepared = PreparedSource::prepare(pkg, source, alias)?;

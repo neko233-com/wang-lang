@@ -53,6 +53,10 @@ impl ExactSource {
             && self.branch.as_deref() == branch.filter(|_| tag.is_none())
     }
 
+    pub(super) fn selected_tag(&self, origin: &str) -> Option<&str> {
+        if self.origin == origin { self.tag.as_deref() } else { None }
+    }
+
     fn full_ref(&self) -> String {
         match (&self.tag, &self.branch) {
             (Some(tag), _) => format!("refs/tags/{tag}"),
@@ -125,7 +129,7 @@ impl ExactSource {
         Ok(raw)
     }
 
-    fn acquisition_protocol(&self) -> Result<&'static str, String> {
+    pub(super) fn acquisition_protocol(&self) -> Result<&'static str, String> {
         let policy = std::env::var_os("GIT_ALLOW_PROTOCOL");
         let allowed = |protocol: &str| {
             policy.as_deref().and_then(|value| value.to_str())

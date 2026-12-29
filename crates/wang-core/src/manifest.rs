@@ -137,6 +137,8 @@ pub struct GitPackage {
     pub tag: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub require: Option<String>,
 }
 
 fn valid_member_subdir(path: &str) -> bool {
@@ -188,10 +190,12 @@ impl Dependency {
             || self.require.is_some()
             || !valid_member_subdir(&member.subdir) || member.origin.is_empty()
             || member.origin.chars().any(char::is_control)
-            || (member.tag.is_some() == member.branch.is_some())
-            || !member.tag.as_deref().or(member.branch.as_deref()).is_some_and(valid_lock_ref_name)
+            || [member.tag.is_some(), member.branch.is_some(), member.require.is_some()]
+                .into_iter().filter(|selected| *selected).count() != 1
+            || member.tag.as_deref().or(member.branch.as_deref()).is_some_and(|name| !valid_lock_ref_name(name))
+            || member.require.as_deref().is_some_and(|requirement| !portable_release::range_plan::valid_local_requirement(requirement))
         {
-            return Err(format!("E_GIT_PACKAGE_DECLARATION: dependency {name} requires one named ref, origin and a canonical relative Git package subdir"));
+            return Err(format!("E_GIT_PACKAGE_DECLARATION: dependency {name} requires one tag, branch or stable requirement, origin and a canonical relative Git package subdir"));
         }
         Ok(())
     }
