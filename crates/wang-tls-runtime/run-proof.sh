@@ -15,6 +15,7 @@ docker image inspect blackengine-kiri-linux:local --format '{{.Architecture}} {{
 mkdir -p "$scratch/src" "$scratch/run"
 cp "$here"/{Cargo.toml,Cargo.lock,proof.c,cc-musl,ar-musl} "$scratch/"
 cp "$here/src/lib.rs" "$scratch/src/"
+cp "$here/../wang-aot/src/tls_runtime.inc" "$scratch/"
 cd "$scratch"
 chmod +x cc-musl ar-musl
 python3 - <<'PY'

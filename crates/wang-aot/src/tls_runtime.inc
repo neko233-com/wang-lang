@@ -1,0 +1,66 @@
+/* Opt-in hosted TLS boundary. Not included by the default runtime yet.
+ * A future checked lowering may pass only a concrete owned byte[] or an
+ * immutable string and scalar integers. Never expose these pointers to Wang.
+ * The Rust adapter does not retain a borrow across a call. */
+extern int64_t proof_client(const uint8_t *, size_t);
+extern int64_t proof_server(const uint8_t *, size_t, const uint8_t *, size_t);
+extern int32_t proof_config_drop(int64_t);
+extern int64_t proof_open(int64_t, const uint8_t *, size_t);
+extern int32_t proof_status(int64_t);
+extern int32_t proof_feed(int64_t, const uint8_t *, size_t);
+extern int32_t proof_drain(int64_t, uint8_t *, size_t);
+extern int32_t proof_write(int64_t, const uint8_t *, size_t);
+extern int32_t proof_read(int64_t, uint8_t *, size_t);
+extern int32_t proof_close_notify(int64_t);
+extern int32_t proof_transport_eof(int64_t);
+extern int32_t proof_drop(int64_t);
+
+static uint8_t *wang_tls_window(int64_t handle, int64_t offset, int64_t length) {
+    TWangStr *buffer = (TWangStr *)(intptr_t)handle;
+    if (!buffer || buffer->owner != buffer || !buffer->data || buffer->len > buffer->cap ||
+        offset < 0 || length <= 0 || length > 16384 ||
+        (uint64_t)offset > buffer->len || (uint64_t)length > buffer->len - (uint64_t)offset) {
+        return NULL;
+    }
+    return (uint8_t *)buffer->data + offset;
+}
+
+/* Stable local operation mapping, intentionally private until checked
+ * lowering and opt-in archive resolution are implemented. */
+int64_t wang_tls_op(int64_t op, int64_t a, int64_t b, int64_t c, int64_t d) {
+    if (op == 0 || op == 1) {
+        TWangStr *first = (TWangStr *)(intptr_t)a;
+        if (!first || first->len > 16384) return -2;
+        uint8_t *p = wang_tls_window(a, 0, (int64_t)first->len);
+        if (!p) return -2;
+        if (op == 0) return proof_client(p, first->len);
+        TWangStr *second = (TWangStr *)(intptr_t)b;
+        if (!second || second->len > 16384) return -2;
+        uint8_t *q = wang_tls_window(b, 0, (int64_t)second->len);
+        return q ? proof_server(p, first->len, q, second->len) : -2;
+    }
+    if (op == 2) {
+        if (!b) return proof_open(a, NULL, 0);
+        TWangStr *name = (TWangStr *)(intptr_t)b;
+        if (name->owner || !name->data || !name->len || name->len > 253 || name->len > name->cap) return -2;
+        return proof_open(a, (const uint8_t *)name->data, name->len);
+    }
+    switch (op) {
+        case 3: return proof_config_drop(a);
+        case 4: return proof_status(a);
+        case 9: return proof_close_notify(a);
+        case 10: return proof_transport_eof(a);
+        case 11: return proof_drop(a);
+        default: break;
+    }
+    if (op < 5 || op > 8) return -2;
+    uint8_t *p = wang_tls_window(b, c, d);
+    if (!p) return -2;
+    switch (op) {
+        case 5: return proof_feed(a,p,(size_t)d);
+        case 6: return proof_drain(a,p,(size_t)d);
+        case 7: return proof_write(a,p,(size_t)d);
+        case 8: return proof_read(a,p,(size_t)d);
+        default: return -2;
+    }
+}

@@ -23,6 +23,45 @@ extern int32_t proof_drop(int64_t);
 extern int32_t proof_live(void);
 
 enum {ERROR=-2, AGAIN=-1, ESTABLISHED=2, FAILED=16};
+/* Exact hosted TWangStr field layout, used only by the standalone boundary fixture. */
+typedef struct TWangStr {
+    char *data; size_t len, cap, owner_len; struct TWangStr *owner;
+} TWangStr;
+#include "tls_runtime.inc"
+static TWangStr owner(char *data, size_t length) {
+    TWangStr b={data,length,length,0,NULL}; return b;
+}
+static void checked_windows(int64_t a,int64_t b) {
+    char input[5]={'x','y','z','w','q'}, output[7]={'!','!','!','!','!','!','!'};
+    TWangStr send=owner(input,sizeof input), recv=owner(output,sizeof output);
+    send.owner=&send;recv.owner=&recv;
+    TWangStr view=send; view.owner=&send;
+    #define H(x) ((int64_t)(intptr_t)&(x))
+    assert(wang_tls_op(7,a,H(send),-1,1)==ERROR);
+    assert(wang_tls_op(7,a,H(send),0,0)==ERROR);
+    TWangStr bad=send;bad.owner=&bad;bad.cap=1;
+    assert(wang_tls_op(7,a,H(bad),0,1)==ERROR);
+    assert(wang_tls_op(77,a,H(send),0,1)==ERROR);
+    assert(wang_tls_op(7,a,H(send),0,INT64_MAX)==ERROR);
+    assert(wang_tls_op(7,a,H(send),4,2)==ERROR);
+    assert(wang_tls_op(7,a,H(view),0,1)==ERROR);
+    assert(wang_tls_op(7,a,H(send),1,3)==3);
+    assert(wang_tls_op(8,b,H(recv),6,2)==ERROR);
+    assert(memcmp(output,"!!!!!!!",7)==0);
+    // Transfer real encrypted bytes using checked windows too.
+    char wire[16384];TWangStr cipher=owner(wire,sizeof wire);cipher.owner=&cipher;
+    for(int i=0;i<128;i++){
+        int64_t n=wang_tls_op(6,a,H(cipher),1,97);
+        if(n==AGAIN)break;assert(n>0&&n<=97);
+        int64_t pos=0;while(pos<n){int64_t k=wang_tls_op(5,b,H(cipher),1+pos,n-pos);assert(k>0&&k<=n-pos);pos+=k;}
+    }
+    assert(wang_tls_op(8,b,H(recv),2,3)==3);
+    assert(memcmp(output,"!!yzw!!",7)==0);
+    assert(wang_tls_op(8,b,H(recv),0,1)==AGAIN);
+    #undef H
+    puts("PASS checked owned byte windows, overflow/view rejection, encrypted transfer, untouched guard bytes");
+}
+
 struct input {uint8_t data[16384]; size_t len;};
 static struct input load(const char *name) {
     struct input b = {{0},0};
@@ -60,10 +99,14 @@ static void flush(int64_t a,int64_t b) {
     for(int i=0;i<8192;i++){int n=pump(a,b);assert(n>=0);if(!n)return;} assert(!"flush bound");
 }
 static void open_pair(int64_t cc,int64_t sc,const char*host,int64_t *a,int64_t*b) {
-    *a=proof_open(cc,(const uint8_t*)host,strlen(host)); *b=proof_open(sc,NULL,0);assert(*a>0&&*b>0);
+    TWangStr name=owner((char *)host,strlen(host));
+    *a=wang_tls_op(2,cc,(int64_t)(intptr_t)&name,0,0);
+    *b=wang_tls_op(2,sc,0,0,0);assert(*a>0&&*b>0);
+    assert(wang_tls_op(2,sc,(int64_t)(intptr_t)&name,0,0)==ERROR);
+    assert(wang_tls_op(4,*a,0,0,0)&1);
 }
 static void drop_pair(int64_t a,int64_t b) {
-    assert(proof_drop(a)==1&&proof_drop(b)==1);
+    assert(wang_tls_op(11,a,0,0,0)==1&&wang_tls_op(11,b,0,0,0)==1);
     assert(proof_drop(a)==ERROR&&proof_status(b)==ERROR);
 }
 static void payload(int64_t a,int64_t b) {
@@ -112,12 +155,14 @@ static void backpressure(int64_t a,int64_t b) {
 int main(void){
     puts("TLS lifecycle acceptance v2");
     struct input ca=load("/proof/ca.der"), untrusted=load("/proof/untrusted.der"), cert=load("/proof/server.der"), key=load("/proof/server-key.der");
-    int64_t cc=proof_client(ca.data,ca.len), bad=proof_client(untrusted.data,untrusted.len), sc=proof_server(cert.data,cert.len,key.data,key.len);
+    TWangStr ca_buf=owner((char *)ca.data,ca.len), bad_buf=owner((char *)untrusted.data,untrusted.len), cert_buf=owner((char *)cert.data,cert.len), key_buf=owner((char *)key.data,key.len);
+    ca_buf.owner=&ca_buf;bad_buf.owner=&bad_buf;cert_buf.owner=&cert_buf;key_buf.owner=&key_buf;
+    int64_t cc=wang_tls_op(0,(int64_t)(intptr_t)&ca_buf,0,0,0), bad=wang_tls_op(0,(int64_t)(intptr_t)&bad_buf,0,0,0), sc=wang_tls_op(1,(int64_t)(intptr_t)&cert_buf,(int64_t)(intptr_t)&key_buf,0,0);
     erase(key.data,sizeof key.data); assert(cc>0&&bad>0&&sc>0);
     int64_t a,b;open_pair(cc,sc,"localhost",&a,&b); assert(handshake(a,b)==1);
-    payload(a,b);payload(b,a);backpressure(a,b);
-    assert(proof_close_notify(a)==1);
-    assert(proof_close_notify(a)==1);
+    payload(a,b);payload(b,a);backpressure(a,b);checked_windows(a,b);
+    assert(wang_tls_op(9,a,0,0,0)==1);
+    assert(wang_tls_op(9,a,0,0,0)==1);
     uint8_t rejected=0x42; assert(proof_write(a,&rejected,1)==ERROR);
     flush(a,b);
     uint8_t small[8];assert(proof_read(b,small,sizeof small)==0);
@@ -125,7 +170,7 @@ int main(void){
     assert(proof_read(a,small,sizeof small)==1&&small[0]==rejected);
     assert(proof_close_notify(b)==1);flush(b,a);
     assert(proof_read(a,small,sizeof small)==0);
-    assert(proof_transport_eof(a)==1&&proof_transport_eof(b)==1);
+    assert(wang_tls_op(10,a,0,0,0)==1&&wang_tls_op(10,b,0,0,0)==1);
     assert(proof_read(a,small,sizeof small)==0&&proof_read(b,small,sizeof small)==0);
     assert(proof_feed(a,&rejected,1)==ERROR);
     assert(proof_read(a,small,sizeof small)==0);
@@ -137,7 +182,7 @@ int main(void){
     assert(proof_write(b,small,sizeof small)==ERROR);
     assert(proof_read(b,small,sizeof small)==ERROR);assert(proof_status(b)==FAILED);
     drop_pair(a,b);puts("PASS verified IP SAN and premature transport EOF rejected");
-    assert(proof_config_drop(cc)==1&&proof_config_drop(bad)==1&&proof_config_drop(sc)==1);
+    assert(wang_tls_op(3,cc,0,0,0)==1&&wang_tls_op(3,bad,0,0,0)==1&&wang_tls_op(3,sc,0,0,0)==1);
     assert(proof_config_drop(cc)==ERROR&&proof_open(cc,NULL,0)==ERROR);
     assert(proof_live()==0);puts("PASS invalid/stale handles and exact live registry count zero");
     return 0;

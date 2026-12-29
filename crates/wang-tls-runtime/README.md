@@ -75,7 +75,7 @@ locked/offline. Source proof target ~96 MiB; final stripped standalone ELF
   65,470 bytes subsequently drained without loss;
 - stale/invalid handles rejected, exact live config/session registry count 0.
 
-The earlier 09:xx proof output was produced with Zig `-O2` disabling
+The earlier proof output was produced with Zig `-O2` disabling
 C assertions; it is superseded, not independent test evidence. With assertions
 enabled, the pre-fix fixture failed at the post-close plaintext write assertion.
 After lifecycle correction, the same source fixture SHA-256
@@ -93,3 +93,34 @@ mTLS, HTTP/2/3, revocation, key rotation/zeroization, or general scheduler
 claim. Next: design checked Wang-native session/context integration and prove
 real TLS ingress/egress via nonblocking socket readiness, then protocol
 negotiation using established HTTP/2 and QUIC stacks.
+
+## Checked hosted boundary (private, not yet linked by Wang)
+
+The new `crates/wang-aot/src/tls_runtime.inc` defines a single private
+`wang_tls_op(op,a,b,c,d)` C dispatch against the exact `TWangStr` hosted
+runtime layout. It accepts only self-owned concrete byte buffers for DER
+credentials and ciphertext/plaintext windows; rejects views, negative/zero
+lengths, arithmetic overflow/out-of-range windows and invalid capacity;
+client hostname is an immutable string limited to 253 bytes. No raw
+addresses are exposed as public Wang APIs. The checked source lowering must
+prove the operand types and exclusive mutable output borrow; arbitrary
+forged pointers are outside this trusted internal ABI.
+
+Private operation IDs: 0 client config, 1 server config, 2 session open
+(client config + immutable hostname, server config + null), 3 config drop,
+4 status, 5 ciphertext feed, 6 ciphertext drain, 7 plaintext write,
+8 plaintext read, 9 close-notify, 10 transport EOF, 11 session drop.
+All synchronous calls retain no input/output pointer. The fixture checks
+config/open/drop, actual encrypted transfer through the window dispatcher,
+view/overflow/capacity/zero/unknown-op rejection, and exact unchanged
+outside-window guard bytes; all previous assertion-enabled gates remain.
+
+Dec 29 09:30 China: actual isolated Linux x64 Kiri static ELF, exit 0,
+seven PASS groups; 65,470 accepted and drained; 96 MiB owned temp removed.
+Fixture SHA-256 `33744f77a38467e863368a7eb489b99b87602123c6e4def8c0dc4f48032771cb`;
+ELF SHA-256 `5678ad9e3300ea839afe30695d50049261e5a466d6b98dd71e500dd028955b47`.
+This is a compiled C-boundary receipt using the hosted layout, not an actual
+Wang-generated program or production API. Next: checked builtin declarations
+and ownership, explicit opt-in static archive resolution for exact target,
+fail-closed unavailable builds, then a Wang CLI-built socket readiness fixture.
+Default runtime/libraries must not pay a TLS size or dependency cost.
