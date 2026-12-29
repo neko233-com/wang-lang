@@ -45,6 +45,7 @@ static void checked_windows(int64_t a,int64_t b) {
     assert(wang_tls_op(7,a,H(send),0,INT64_MAX)==ERROR);
     assert(wang_tls_op(7,a,H(send),4,2)==ERROR);
     assert(wang_tls_op(7,a,H(view),0,1)==ERROR);
+    send.owner=NULL; // native FsReadByteBuf/HexDecodeBytes header
     assert(wang_tls_op(7,a,H(send),1,3)==3);
     assert(wang_tls_op(8,b,H(recv),6,2)==ERROR);
     assert(memcmp(output,"!!!!!!!",7)==0);

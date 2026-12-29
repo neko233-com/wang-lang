@@ -7361,6 +7361,14 @@ impl Checker {
             "Net.TcpListen" | "Net.TcpConnect" | "Net.UdpBind" => {
                 simple(self, args, &[Type::Str], Type::Int(IntTy::I64))
             }
+            "Net.TlsClientConfig" => simple(self, args, &[Type::Bytes], Type::Int(IntTy::I64)),
+            "Net.TlsServerConfig" => simple(self, args, &[Type::Bytes, Type::Bytes], Type::Int(IntTy::I64)),
+            "Net.TlsOpenClient" => simple(self, args, &[Type::Int(IntTy::I64), Type::Str], Type::Int(IntTy::I64)),
+            "Net.TlsOpenServer" => simple(self, args, &[Type::Int(IntTy::I64)], Type::Int(IntTy::I64)),
+            "Net.TlsFeed" | "Net.TlsDrain" | "Net.TlsWrite" | "Net.TlsRead" => simple(self, args,
+                &[Type::Int(IntTy::I64), Type::Bytes, Type::Int(IntTy::I64), Type::Int(IntTy::I64)], Type::Int(IntTy::I32)),
+            "Net.TlsCloseConfig" | "Net.TlsStatus" | "Net.TlsCloseNotify" | "Net.TlsTransportEof" | "Net.TlsCloseSession" => simple(self, args,
+                &[Type::Int(IntTy::I64)], Type::Int(IntTy::I32)),
             "Net.TcpPoll" => simple(
                 self, args, &[Type::Bytes, Type::Int(IntTy::I64), Type::Int(IntTy::I32), Type::Int(IntTy::I32)],
                 Type::Int(IntTy::I32)),

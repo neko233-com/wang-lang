@@ -1,0 +1,61 @@
+// Explicit TLS archive lane: no network, uses disposable DER fixture arguments.
+fn Pump(a: int64, b: int64) -> int32 {
+    const wire = Bytes.New(100);
+    const count = Net.TlsDrain(a, wire, 1, 97);
+    if (count == -1) { return 0; }
+    Assert(count > 0);
+    var position: int32 = 0;
+    while (position < count) {
+        const used = Net.TlsFeed(b, wire, (position + 1) as int64, (count - position) as int64);
+        Assert(used > 0);
+        position += used;
+    }
+    return count;
+}
+fn main() {
+    const ca = Sys.FsReadByteBuf("ca.der");
+    const cert = Sys.FsReadByteBuf("server.der");
+    const key = Sys.FsReadByteBuf("server-key.der");
+    const cc = Net.TlsClientConfig(ca);
+    const sc = Net.TlsServerConfig(cert, key);
+    Assert(cc > 0 && sc > 0);
+    const a = Net.TlsOpenClient(cc, "localhost");
+    const b = Net.TlsOpenServer(sc);
+    Assert(a > 0 && b > 0);
+    var established = false;
+    var i: int32 = 0;
+    while (i < 4096) {
+        const p = Pump(a,b);
+        const q = Pump(b,a);
+        const sa = Net.TlsStatus(a);
+        const sb = Net.TlsStatus(b);
+        if (sa % 4 >= 2 && sb % 4 >= 2 && sa % 16 < 8 && sb % 16 < 8) {
+            established = true;
+            break;
+        }
+        Assert(p + q > 0);
+        i += 1;
+    }
+    Assert(established);
+    const data = Crypto.HexDecodeBytes("aa00ffbb");
+    const out = Crypto.HexDecodeBytes("77777777");
+    AssertEq(Net.TlsWrite(a,data,3,2), -2);
+    AssertEq(Net.TlsWrite(a,data,1,2), 2);
+    while (Pump(a,b) > 0) {}
+    AssertEq(Net.TlsRead(b,out,1,2), 2);
+    AssertEq(out[0], 119);
+    AssertEq(out[1], 0);
+    AssertEq(out[2], 255);
+    AssertEq(out[3], 119);
+    AssertEq(Net.TlsCloseNotify(a), 1);
+    AssertEq(Net.TlsWrite(a,data,1,1), -2);
+    while (Pump(a,b) > 0) {}
+    AssertEq(Net.TlsRead(b,out,1,2), 0);
+    AssertEq(Net.TlsTransportEof(b), 1);
+    AssertEq(Net.TlsCloseSession(a), 1);
+    AssertEq(Net.TlsCloseSession(b), 1);
+    AssertEq(Net.TlsCloseConfig(cc), 1);
+    AssertEq(Net.TlsCloseConfig(sc), 1);
+    AssertEq(Net.TlsStatus(a), -2);
+    Io.Println("PASS Wang static native TLS verified peer and bounded byte windows");
+}

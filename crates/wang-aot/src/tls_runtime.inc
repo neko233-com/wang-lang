@@ -16,8 +16,11 @@ extern int32_t proof_transport_eof(int64_t);
 extern int32_t proof_drop(int64_t);
 
 static uint8_t *wang_tls_window(int64_t handle, int64_t offset, int64_t length) {
+    /* The checked type is byte[]. Constructors may use a self link or the
+     * ordinary unlinked owned header (e.g. FsReadByteBuf, HexDecodeBytes).
+     * Only views link another header; never accept one. */
     TWangStr *buffer = (TWangStr *)(intptr_t)handle;
-    if (!buffer || buffer->owner != buffer || !buffer->data || buffer->len > buffer->cap ||
+    if (!buffer || (buffer->owner && buffer->owner != buffer) || !buffer->data || buffer->len > buffer->cap ||
         offset < 0 || length <= 0 || length > 16384 ||
         (uint64_t)offset > buffer->len || (uint64_t)length > buffer->len - (uint64_t)offset) {
         return NULL;

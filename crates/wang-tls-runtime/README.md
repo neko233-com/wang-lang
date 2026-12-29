@@ -1,7 +1,9 @@
 # Static TLS runtime bridge feasibility proof
 
-This isolated source-only experiment is **not** a Wang builtin, native gateway,
-workspace member, default build input, or production TLS library. It exercises
+This separate source-only workspace supplies a bounded **opt-in** native
+Wang Linux x64 musl transport. It is not a native gateway, default workspace
+member, default build input, or production TLS library. See
+[the checked native API](../../docs/native-tls.md). It exercises
 a Rustls TLS 1.3 state machine through a minimal C ABI from a separately linked
 static Linux x64 executable. No external endpoint, downloaded dependency,
 dynamic library, homemade cryptography, or certificate-verification bypass is
@@ -27,9 +29,9 @@ The static Rust archive needs the *matching target's* installed
 `self-contained/libunwind.a` (otherwise missing `_Unwind_*` symbols); the
 script links with Zig CC, `-static -Wl,--gc-sections -Wl,--strip-all`, and
 `-lpthread -ldl -lm`. The exact emitted standalone ELF is executed on cached
-Kiri amd64, with network disabled, memory 128 MiB and one CPU. The repo's
-default Wang build is not modified; native AOT archive selection, Mac/Win
-link support, supply-chain review and release packaging are separate gates.
+Kiri amd64, with network disabled, memory 128 MiB and one CPU. The default Wang build does not link this archive. Native x64 musl opt-in
+linking is separately verified by the optional Wang fixture below; Mac/Win
+link support, supply-chain review and release packaging remain separate.
 
 ## Proof ABI and limits
 
@@ -94,11 +96,11 @@ claim. Next: design checked Wang-native session/context integration and prove
 real TLS ingress/egress via nonblocking socket readiness, then protocol
 negotiation using established HTTP/2 and QUIC stacks.
 
-## Checked hosted boundary (private, not yet linked by Wang)
+## Checked hosted boundary (private dispatch; opt-in Wang Linux x64 AOT)
 
 The new `crates/wang-aot/src/tls_runtime.inc` defines a single private
 `wang_tls_op(op,a,b,c,d)` C dispatch against the exact `TWangStr` hosted
-runtime layout. It accepts only self-owned concrete byte buffers for DER
+runtime layout. It accepts only concrete owned byte buffers for DER
 credentials and ciphertext/plaintext windows; rejects views, negative/zero
 lengths, arithmetic overflow/out-of-range windows and invalid capacity;
 client hostname is an immutable string limited to 253 bytes. No raw
@@ -119,8 +121,9 @@ Dec 29 09:30 China: actual isolated Linux x64 Kiri static ELF, exit 0,
 seven PASS groups; 65,470 accepted and drained; 96 MiB owned temp removed.
 Fixture SHA-256 `33744f77a38467e863368a7eb489b99b87602123c6e4def8c0dc4f48032771cb`;
 ELF SHA-256 `5678ad9e3300ea839afe30695d50049261e5a466d6b98dd71e500dd028955b47`.
-This is a compiled C-boundary receipt using the hosted layout, not an actual
-Wang-generated program or production API. Next: checked builtin declarations
-and ownership, explicit opt-in static archive resolution for exact target,
-fail-closed unavailable builds, then a Wang CLI-built socket readiness fixture.
-Default runtime/libraries must not pay a TLS size or dependency cost.
+This C-boundary receipt alone does not establish Wang behavior. The subsequent
+optional real Wang CLI fixture passed checked native lowering, explicit x64
+musl archive resolution, unavailable build/VM/WBC rejection and ordinary
+non-TLS static build. See the exact [native receipt](../../docs/native-tls.md).
+Native TCP/socket readiness and full production API remain next. Default
+runtime/libraries do not link the TLS archive.

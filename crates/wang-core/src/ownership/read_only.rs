@@ -111,6 +111,7 @@ pub(super) fn mutated_base<'a>(project: &'a CheckedProject, expr: &'a Expr) -> O
     let call = Call::lower(expr, project.resolutions.get(expr.id as usize)?)?;
     match call.target {
         CallTarget::Builtin("Net.TcpPoll") => call.arguments().first(),
+        CallTarget::Builtin("Net.TlsDrain" | "Net.TlsRead") => call.arguments().get(1),
         CallTarget::Simd(op) if op.memory().is_some_and(|window| window.writes) => {
             call.arguments().first()
         }
