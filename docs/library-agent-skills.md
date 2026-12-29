@@ -65,3 +65,5 @@ For a multi-package repository, maintain an additional scoped skill and `AGENTS.
 The additional `wang-jobs/redis` scoped child skill is published (five scoped child skills total); exact Redis root dependency, live local ACL and now verified cold mixed explicit root/member install (resolver cc71171a) are recorded separately. This does not increase the repository or runtime catalog counts.
 
 The additional `hrouter-wang` public package was discovered under a non-wang-* directory name, and its verified indexed-router source and scoped repo skill are recorded as one supplemental repository, not a new official runtime catalog row.
+
+Two additional scoped `wang-orm/postgresql` and `wang-orm/mysql` Agent skill/AGENTS pairs are publicly verified (seven scoped child skills total). Their same-repo root/child exact snapshots plus independently reviewed driver root each produced a cold three-package v3 lock and offline ordinary application synthetic driver proof; installed test-runner and real database acceptance remain separate. Repository count 86 and official runtime catalog count46 unchanged.
