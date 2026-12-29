@@ -6,6 +6,9 @@ publish = false
 license = "MIT"
 description = "Isolated mature bounded HTTP/3 QUIC feasibility gate"
 
+[lib]
+crate-type = ["rlib", "staticlib"]
+
 [dependencies]
 h3 = "=0.0.9"
 h3-quinn = "=0.0.12"

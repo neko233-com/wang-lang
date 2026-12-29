@@ -4,25 +4,37 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")/../.."
 root="$PWD"
-case "${1:---mac}" in --mac|--linux) mode="${1:---mac}";; *) echo 'usage: run-proof.sh --mac|--linux' >&2;exit 2;; esac
+case "${1:---mac}" in --mac|--linux|--api-mac|--api-linux) mode="${1:---mac}";; *) echo 'usage: run-proof.sh --mac|--linux|--api-mac|--api-linux' >&2;exit 2;; esac
 scratch=$(mktemp -d /tmp/wang-h3-proof.XXXXXX)
 trap 'rm -rf "$scratch"' EXIT
 export CARGO_TARGET_DIR="$scratch/target"
 manifest=crates/wang-h3-runtime/Cargo.toml
-if [[ "$mode" == --linux ]]; then
+if [[ "$mode" == --linux || "$mode" == --api-linux ]]; then
     host=$(rustc -vV | sed -n 's/^host: //p')
     export CC_x86_64_unknown_linux_musl="$root/crates/wang-tls-runtime/cc-musl"
     export AR_x86_64_unknown_linux_musl="$root/crates/wang-tls-runtime/ar-musl"
     export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER="$(rustc --print sysroot)/lib/rustlib/$host/bin/rust-lld"
     export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS="-Clinker-flavor=ld.lld -Clink-self-contained=yes"
-    cargo build --offline --locked --release --target x86_64-unknown-linux-musl --manifest-path "$manifest" -j2
-    bin="$scratch/target/x86_64-unknown-linux-musl/release/wang_h3_proof"
+    if [[ "$mode" == --api-linux ]]; then
+        cargo build --offline --locked --release --target x86_64-unknown-linux-musl --manifest-path "$manifest" --lib --example adapter_gate -j2
+        bin="$scratch/target/x86_64-unknown-linux-musl/release/examples/adapter_gate"
+        shasum -a 256 "$scratch/target/x86_64-unknown-linux-musl/release/libwang_h3_proof.a"
+    else
+        cargo build --offline --locked --release --target x86_64-unknown-linux-musl --manifest-path "$manifest" --bin wang_h3_proof -j2
+        bin="$scratch/target/x86_64-unknown-linux-musl/release/wang_h3_proof"
+    fi
 else
-    cargo build --offline --locked --release --manifest-path "$manifest" -j2
-    bin="$scratch/target/release/wang_h3_proof"
+    if [[ "$mode" == --api-mac ]]; then
+        cargo build --offline --locked --manifest-path "$manifest" --example adapter_gate -j2
+        bin="$scratch/target/debug/examples/adapter_gate"
+    else
+        cargo build --offline --locked --release --manifest-path "$manifest" --bin wang_h3_proof -j2
+        bin="$scratch/target/release/wang_h3_proof"
+    fi
 fi
 gate="$root/crates/wang-h3-runtime/tests/peer-gate.sh"
 shasum -a 256 "$bin" "$gate" crates/wang-h3-runtime/src/main.rs crates/wang-h3-runtime/Cargo.lock
+if [[ "$mode" == --api-* ]]; then shasum -a 256 crates/wang-h3-runtime/src/lib.rs crates/wang-h3-runtime/src/metadata.rs crates/wang-h3-runtime/src/transport.rs crates/wang-h3-runtime/examples/adapter_gate.rs;fi
 mkdir -p "$scratch/cert";cd "$scratch/cert"
 cat > server.ext <<'CERT_EXT'
 basicConstraints=critical,CA:FALSE
@@ -39,7 +51,11 @@ openssl x509 -in ca.pem -outform DER -out ca.der
 openssl x509 -in untrusted.pem -outform DER -out untrusted.der
 openssl x509 -in server.pem -outform DER -out server.der
 openssl pkcs8 -topk8 -nocrypt -in server.key -outform DER -out server-key.der
-if [[ "$mode" == --linux ]]; then
+if [[ "$mode" == --api-linux ]]; then
+    docker --context kiri run --rm --pull=never --platform linux/amd64 --network none --memory 256m --cpus 1 --pids-limit 64 --mount type=bind,src="$bin",dst=/api,readonly --mount type=bind,src="$scratch/cert",dst=/cert,readonly ubuntu:24.04 timeout -k 3s 45s /api /cert
+elif [[ "$mode" == --api-mac ]]; then
+    "$bin" "$scratch/cert"
+elif [[ "$mode" == --linux ]]; then
     docker --context kiri run --rm --pull=never --platform linux/amd64 --network none --memory 256m --cpus 1 --pids-limit 64 --mount type=bind,src="$gate",dst=/gate.sh,readonly --mount type=bind,src="$bin",dst=/peer,readonly --mount type=bind,src="$scratch/cert",dst=/cert,readonly ubuntu:24.04 timeout -k 3s 45s bash /gate.sh /peer /cert
 else
     bash "$gate" "$bin" "$scratch/cert"
