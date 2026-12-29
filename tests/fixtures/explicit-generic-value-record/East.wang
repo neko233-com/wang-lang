@@ -1,0 +1,4 @@
+pub struct Leaf {
+    code: int32;
+    weight: float32;
+}

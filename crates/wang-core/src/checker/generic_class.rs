@@ -328,6 +328,19 @@ impl Checker {
         self.local_annotation_template(annotation).is_some()
     }
 
+    /// Exact visible non-generic value record named by a type argument.
+    /// The final shared layout check still proves POD, size and alignment.
+    fn visible_value_record_argument(&self, arg: &TypeRef) -> Option<Type> {
+        let TypeRefKind::Named { module: qualifier, name, args } = &arg.kind else { return None; };
+        if !args.is_empty() || (qualifier.is_none() && Type::from_name(name).is_some()) { return None; }
+        let module = self.current_module;
+        let owner = qualifier.as_ref().map_or(Some(module), |alias| self.modules[module].aliases.get(alias).copied())?;
+        let key = format!("m{owner}::{name}");
+        let def = self.structs.get(&key)?;
+        (def.is_value && def.type_params.is_empty() && def.generic_instance.is_none()
+            && (owner == module || def.is_pub)).then_some(Type::Struct(key))
+    }
+
     fn matches_readonly_generic_local(
         &self, annotation: &TypeRef, actual: &Type, permit_child: bool,
     ) -> bool {
@@ -349,6 +362,10 @@ impl Checker {
                 args.is_empty()
                     && self.visible_generic_class_key(self.current_module, None, name).is_none()
                     && Type::from_name(name).as_ref() == Some(ty)
+            } else if def.is_value {
+                // A named POD argument asserts the already checked nominal
+                // record; same display names in different modules differ.
+                self.visible_value_record_argument(arg).as_ref() == Some(ty)
             } else {
                 permit_child && self.is_scalar_class_reference(ty)
                     && self.matches_readonly_generic_local(arg, ty, false)
@@ -389,8 +406,8 @@ impl Checker {
             })
     }
 
-    fn explicit_scalar_constructor_tuple(
-        &mut self, span: Span, args: &[TypeRef], arity: usize,
+    fn explicit_constructor_tuple(
+        &mut self, span: Span, args: &[TypeRef], arity: usize, value_struct: bool,
     ) -> Option<Vec<Type>> {
         let module = self.current_module;
         if args.len() != arity {
@@ -400,23 +417,30 @@ impl Checker {
         }
         let mut tuple = Vec::with_capacity(arity);
         for arg in args {
-            // This selects explicit scalar slots in the constructor, not
-            // general named generic type resolution or authority to
-            // instantiate a child.
-            if let TypeRefKind::Named { module: None, args, .. } = &arg.kind {
-                if args.is_empty() {
+            // A value struct may select an already visible non-generic record
+            // as its exact slot. No argument authorizes materializing a nested
+            // generic specialization or changing the checked layout cap.
+            if let TypeRefKind::Named { module: qualifier, args, .. } = &arg.kind {
+                if args.is_empty() && (qualifier.is_none() || value_struct) {
                     let ty = self.resolve_type(arg, module);
-                    if ty.is_error() {
-                        return None;
-                    }
-                    if scalar_slot(&ty) {
+                    if ty.is_error() { return None; }
+                    let admitted = if value_struct {
+                        value_scalar(&ty) || self.visible_value_record_argument(arg).as_ref() == Some(&ty)
+                    } else {
+                        scalar_slot(&ty)
+                    };
+                    if admitted {
                         tuple.push(ty);
                         continue;
                     }
                 }
             }
-            self.error_code(module, arg.span, "E_GENERIC_CLASS_ARGS",
-                "an explicit class type argument must be a concrete bool, integer, float or string type");
+            let message = if value_struct {
+                "explicit generic value struct type arguments must be int32, int64, uint32, uint64, float32 or a visible non-generic value record"
+            } else {
+                "an explicit class type argument must be a concrete bool, integer, float or string type"
+            };
+            self.error_code(module, arg.span, "E_GENERIC_CLASS_ARGS", message);
             return None;
         }
         Some(tuple)
@@ -439,22 +463,12 @@ impl Checker {
                 "generic class construction requires each declared field exactly once");
             return Type::Error;
         }
+        let is_value_struct = self.structs.get(key).is_some_and(|def| def.is_value);
         let requested = if type_args.is_empty() {
             None
         } else {
-            let Some(tuple) =
-                self.explicit_scalar_constructor_tuple(whole.span, type_args, template.arity)
+            let Some(tuple) = self.explicit_constructor_tuple(whole.span, type_args, template.arity, is_value_struct)
             else { return Type::Error };
-            if self.structs.get(key).is_some_and(|def| def.is_value)
-                && !tuple.iter().all(|ty| matches!(ty,
-                    Type::Int(IntTy::I32 | IntTy::I64)
-                        | Type::UInt(crate::types::UIntTy::U32 | crate::types::UIntTy::U64)
-                        | Type::Float(crate::types::FloatTy::F32)))
-            {
-                self.error_code(self.current_module, whole.span, "E_GENERIC_CLASS_ARGS",
-                    "explicit generic value struct type arguments must be int32, int64, uint32, uint64 or float32");
-                return Type::Error;
-            }
             Some(tuple)
         };
         let mut inferred: Vec<Option<Type>> = vec![None; template.arity];

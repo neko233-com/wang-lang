@@ -1,0 +1,27 @@
+import "West.wang" as west;
+import "East.wang" as east;
+struct Envelope<T> {
+    item: T;
+    tag: int32;
+}
+struct LocalLeaf { code: int32; }
+fn main() {
+    const west_leaf = new west.Leaf { code: 7, weight: 1.5 };
+    const east_leaf = new east.Leaf { code: 9, weight: 2.5 };
+    var inferred = new Envelope { item: west_leaf, tag: 1 };
+    const initial = inferred;
+    const explicit: Envelope<west.Leaf> = new Envelope<west.Leaf> { item: west_leaf, tag: 2 };
+    inferred = explicit;
+    AssertEq(initial.tag, 1);
+    AssertEq(inferred.tag, 2);
+    AssertEq(inferred.item.code, 7);
+    AssertEq(inferred.item.weight, 1.5);
+    const distinct: Envelope<east.Leaf> = new Envelope<east.Leaf> { item: east_leaf, tag: 3 };
+    AssertEq(distinct.item.code, 9);
+    AssertEq(distinct.item.weight, 2.5);
+    const inferred_annotation: Envelope<east.Leaf> = new Envelope { item: east_leaf, tag: 4 };
+    AssertEq(inferred_annotation.tag, 4);
+    const local: Envelope<LocalLeaf> = new Envelope<LocalLeaf> { item: new LocalLeaf { code: 11 }, tag: 5 };
+    AssertEq(local.item.code, 11);
+    Io.Println("explicit qualified generic value records passed");
+}

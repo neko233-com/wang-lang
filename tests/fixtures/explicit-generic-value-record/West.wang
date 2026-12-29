@@ -1,0 +1,7 @@
+pub struct Leaf {
+    code: int32;
+    weight: float32;
+}
+struct HiddenLeaf { code: int32; }
+pub struct WideLeaf { first: int64; second: int64; }
+pub class NotValue { code: int32; }
