@@ -7667,7 +7667,7 @@ fn sys_call_native_values(
                 commit_atomic_file(&mut state, &input, &path, text.as_bytes(), op == "Sys.FsWriteTextNewAtomic")?;
                 Ok(sys_ok(JsonValue::Null))
             }
-            "Sys.FsWriteByteBufAtomic" => {
+            "Sys.FsWriteByteBufAtomic" | "Sys.FsWriteByteBufNewAtomic" => {
                 let input = arg_str(0)?;
                 require_cap(grants, Cap::Write, &input)?;
                 if input.as_bytes().contains(&0) {
@@ -7686,7 +7686,11 @@ fn sys_call_native_values(
                 let data = data.try_borrow().map_err(|_| SysErr {
                     kind: "IoError", message: "atomic byte payload is already mutably borrowed".into(), path: input.clone(),
                 })?;
-                commit_atomic_file(&mut state, &input, &path, data.as_slice(), false)?;
+                let new_only = op == "Sys.FsWriteByteBufNewAtomic";
+                if new_only && data.len() > 8 * 1024 * 1024 {
+                    return Err(SysErr { kind: "InvalidLimit", message: "new-only byte publication exceeds 8388608 bytes".into(), path: input });
+                }
+                commit_atomic_file(&mut state, &input, &path, data.as_slice(), new_only)?;
                 Ok(sys_ok(JsonValue::Null))
             }
 

@@ -128,7 +128,7 @@ static int px_write_all(int fd, const char *data, size_t n) {
 static int px_store(PXPath p, int op, const char *data, size_t n) {
     char temp[80];
     int fd = -1;
-    int atomic = op == T_SYS_FS_WRITE_TEXT_ATOMIC || op == T_SYS_FS_WRITE_TEXT_NEW_ATOMIC;
+    int atomic = op == T_SYS_FS_WRITE_TEXT_ATOMIC || op == T_SYS_FS_WRITE_TEXT_NEW_ATOMIC || op == T_SYS_FS_WRITE_BYTE_BUF_NEW_ATOMIC;
     if (atomic) {
         for (int tries = 0; tries < 64; ++tries) {
             snprintf(temp, sizeof(temp), ".tmp-%ld-%llu", (long)getpid(), (unsigned long long)++px_sequence);
@@ -145,7 +145,7 @@ static int px_store(PXPath p, int op, const char *data, size_t n) {
     if (atomic && !error && fsync(fd)) error = errno;
     if (close(fd) && !error) error = errno;
     if (atomic) {
-        if (!error && op == T_SYS_FS_WRITE_TEXT_NEW_ATOMIC) {
+        if (!error && (op == T_SYS_FS_WRITE_TEXT_NEW_ATOMIC || op == T_SYS_FS_WRITE_BYTE_BUF_NEW_ATOMIC)) {
             if (linkat(p.parent, temp, p.parent, p.leaf, 0)) error = errno;
             unlinkat(p.parent, temp, 0);
             return error;
@@ -715,7 +715,7 @@ static int px_operate(int op, PXPath p, const char *full, slot_t a, slot_t b, sl
             break;
         }
         case T_SYS_FS_WRITE_TEXT: case T_SYS_FS_WRITE_BYTES:
-        case T_SYS_FS_APPEND_TEXT: case T_SYS_FS_WRITE_TEXT_ATOMIC: case T_SYS_FS_WRITE_TEXT_NEW_ATOMIC: {
+        case T_SYS_FS_APPEND_TEXT: case T_SYS_FS_WRITE_TEXT_ATOMIC: case T_SYS_FS_WRITE_TEXT_NEW_ATOMIC: case T_SYS_FS_WRITE_BYTE_BUF_NEW_ATOMIC: {
             TWangStr *data = (TWangStr *)(intptr_t)b;
             if (!data) return EINVAL;
             if (op == T_SYS_FS_WRITE_BYTES) {
@@ -819,6 +819,13 @@ static slot_t px_fs_dispatch(int op, slot_t a, slot_t b, slot_t c) {
      * capability starts without PX_DELETE, so authorize it under PX_WRITE. */
     if (op == T_DIRECT_FS_REMOVE) need = PX_WRITE;
     if ((px_caps & need) != need) return px_error(EACCES, path ? path : "");
+    if (int_op == T_SYS_FS_WRITE_BYTE_BUF_NEW_ATOMIC) {
+        TWangStr *payload = (TWangStr *)(intptr_t)b;
+        if (!payload || !payload->data || payload->len > payload->cap)
+            return t_sys_err("InvalidArgument", "invalid atomic byte payload", path);
+        if (payload->len > 8388608)
+            return t_sys_err("InvalidLimit", "new-only byte publication exceeds 8388608 bytes", path);
+    }
     if (bounded_read) {
         int large = int_op == T_SYS_FS_READ_HEX_LIMITED_LARGE;
         if (b < 0 || b > (large ? 8388608 : 1048576))
@@ -860,11 +867,11 @@ static slot_t px_fs_dispatch(int op, slot_t a, slot_t b, slot_t c) {
     }
     err = px_normalize(path, full);
     if (err) return px_error(err, path);
-    if (int_op == T_SYS_FS_WRITE_TEXT_NEW_ATOMIC && !strcmp(full, px_root)) return px_error(EINVAL, path);
+    if ((int_op == T_SYS_FS_WRITE_TEXT_NEW_ATOMIC || int_op == T_SYS_FS_WRITE_BYTE_BUF_NEW_ATOMIC) && !strcmp(full, px_root)) return px_error(EINVAL, path);
     if (bounded_read && !strcmp(full, px_root)) return px_error(ELOOP, path);
     PXPath p;
     int allow_link = (int_op == T_SYS_FS_STAT && !b) || int_op == T_SYS_FS_REMOVE || int_op == T_SYS_FS_REMOVE_ALL;
-    int mkdirs = int_op == T_SYS_FS_MKDIR_ALL || int_op == T_SYS_FS_WRITE_TEXT_ATOMIC || int_op == T_SYS_FS_WRITE_TEXT_NEW_ATOMIC;
+    int mkdirs = int_op == T_SYS_FS_MKDIR_ALL || int_op == T_SYS_FS_WRITE_TEXT_ATOMIC || int_op == T_SYS_FS_WRITE_TEXT_NEW_ATOMIC || int_op == T_SYS_FS_WRITE_BYTE_BUF_NEW_ATOMIC;
     do { err = px_parent(full, &p, mkdirs, allow_link); }
     while (bounded_read && err == EINTR);
     if (!err) {

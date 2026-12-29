@@ -279,6 +279,7 @@ fn sys_op(name: &str) -> Option<(i64, usize)> {
         "Sys.FsAppendText" => (10, 2),
         "Sys.FsWriteTextAtomic" | "Sys.FsWriteByteBufAtomic" => (11, 2),
         "Sys.FsWriteTextNewAtomic" => (73, 2),
+        "Sys.FsWriteByteBufNewAtomic" => (83, 2),
         "Sys.FsOpenReader" => (12, 1),
         "Sys.FsOpenWriter" => (13, 1),
         "Sys.FsOpenAppend" => (14, 1),
@@ -8231,6 +8232,20 @@ fn map_method(
                     return Err("AOT atomic byte writes require a string path and owned bytes".into());
                 }
             }
+            if name == "Sys.FsWriteByteBufNewAtomic" {
+                let target = self.module.isa().triple();
+                let supported = (matches!(target.operating_system, OperatingSystem::Darwin(_) | OperatingSystem::MacOSX(_))
+                    && target.architecture == target_lexicon::Architecture::Aarch64(target_lexicon::Aarch64Architecture::Aarch64))
+                    || (target.operating_system == OperatingSystem::Linux
+                        && target.architecture == target_lexicon::Architecture::X86_64
+                        && matches!(target.environment, target_lexicon::Environment::Musl | target_lexicon::Environment::Gnu));
+                if !targets::is_win64_msvc(target) && !supported {
+                    return Err("AOT new-only byte publication requires Win64, Apple arm64, or Linux x64 GNU/musl".into());
+                }
+                if self.expr_type(args[0].id)? != Type::Str || self.expr_type(args[1].id)? != Type::Bytes {
+                    return Err("AOT new-only byte publication requires string path and owned bytes".into());
+                }
+            }
             if name == "Sys.FsWriteTextNewAtomic" {
                 let target = self.module.isa().triple();
                 let supported = matches!(target.operating_system, OperatingSystem::Darwin(_) | OperatingSystem::MacOSX(_))
@@ -8338,7 +8353,7 @@ fn map_method(
                 61 if platform == OperatingSystem::Linux => "wang_linux_exec",
                 61 if matches!(platform, OperatingSystem::Darwin(_) | OperatingSystem::MacOSX(_)) => "wang_darwin_exec",
                 63 if windows => "wang_win_read_buffer",
-                64 | 73 | 76 | 77 | 78 | 79..=82 => if windows { "wang_win_fs" } else { "wang_posix_fs" },
+                64 | 73 | 76 | 77 | 78 | 79..=83 => if windows { "wang_win_fs" } else { "wang_posix_fs" },
                 35..=38 | 40..=45 | 210..=216 => if windows { "wang_win_os" } else { "wang_posix_os" },
                 1..=34 | 39 | 60 | 62 | 63 => if windows { "wang_win_fs" } else { "wang_posix_fs" },
                 _ => return Err(format!("AOT {name} has no hosted POSIX implementation yet")),

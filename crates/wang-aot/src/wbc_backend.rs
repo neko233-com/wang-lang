@@ -188,7 +188,7 @@ fn builtin_family(id: u32) -> Option<&'static str> {
         624..=635 => "seq-mutate",
         BUILTIN_CANCEL_WITH_TIMEOUT | BUILTIN_TASK_WIDE_AWAIT_I64..=BUILTIN_TASK_WIDE_READ_F64 => "task/cancel",
         BUILTIN_NET_TRY_TCP_CONNECT..=BUILTIN_NET_TRY_TCP_RECV => "net/tcp",
-        BUILTIN_FS_READ_BYTE_RANGE | 792..=795 => "fs",
+        BUILTIN_FS_READ_BYTE_RANGE | 792..=796 => "fs",
         id if (BUILTIN_MAP_ADD_IF_ABSENT_BASE..BUILTIN_MAP_CONDITIONAL_LIMIT).contains(&id) => "map-conditional",
         id if (BUILTIN_SET_ADD_RANGE_BASE..BUILTIN_SET_BULK_LIMIT).contains(&id) => "set-bulk",
         id if (BUILTIN_QUEUE_PEEK_OR_BASE..BUILTIN_QUEUE_FALLBACK_LIMIT).contains(&id) => "queue-fallback",

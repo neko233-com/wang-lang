@@ -6402,6 +6402,7 @@ enum {
     T_SYS_FS_BYTE_READER_SIZE = 80,
     T_SYS_FS_READ_BYTE_READER_RANGE = 81,
     T_SYS_FS_CLOSE_BYTE_READER = 82,
+    T_SYS_FS_WRITE_BYTE_BUF_NEW_ATOMIC = 83,
     T_SYS_FS_RENAME_NEW_ATOMIC = 78,
     /* Direct legacy `Os.*` / `Fs.*` builtins: raw Wang values, trap on failure. */
     T_DIRECT_OS_PLATFORM = 217,
@@ -8181,16 +8182,22 @@ slot_t wang_win_fs(int64_t op, slot_t a, slot_t b, slot_t c) {
         }
         return t_sys_ok((intptr_t)buf);
     }
-    else if (op == T_SYS_FS_WRITE_TEXT || op == T_SYS_FS_APPEND_TEXT || op == T_SYS_FS_WRITE_TEXT_ATOMIC || op == T_SYS_FS_WRITE_TEXT_NEW_ATOMIC || op == T_SYS_FS_WRITE_BYTES) {
+    else if (op == T_SYS_FS_WRITE_TEXT || op == T_SYS_FS_APPEND_TEXT || op == T_SYS_FS_WRITE_TEXT_ATOMIC || op == T_SYS_FS_WRITE_TEXT_NEW_ATOMIC || op == T_SYS_FS_WRITE_BYTE_BUF_NEW_ATOMIC || op == T_SYS_FS_WRITE_BYTES) {
         const char *raw = sa ? sa->data : "";
         slot_t cap_err = t_sys_need(1, raw);
         if (cap_err) return cap_err;
+        if (op == T_SYS_FS_WRITE_BYTE_BUF_NEW_ATOMIC) {
+            if (!sb || !sb->data || sb->len > sb->cap)
+                return t_sys_err("InvalidArgument", "invalid atomic byte payload", raw);
+            if (sb->len > 8388608)
+                return t_sys_err("InvalidLimit", "new-only byte publication exceeds 8388608 bytes", raw);
+        }
         const char *text = sb ? sb->data : "";
         int64_t size = sb ? (int64_t)sb->len : 0;
         TSysLocalPath local;
         if (!t_sys_local_path(sa, &local, &err, TS_FOLLOW)) return err;
-        if (op == T_SYS_FS_WRITE_TEXT_ATOMIC || op == T_SYS_FS_WRITE_TEXT_NEW_ATOMIC) {
-            slot_t result = t_sys_write_atomic(raw, &local, text, size, op == T_SYS_FS_WRITE_TEXT_NEW_ATOMIC);
+        if (op == T_SYS_FS_WRITE_TEXT_ATOMIC || op == T_SYS_FS_WRITE_TEXT_NEW_ATOMIC || op == T_SYS_FS_WRITE_BYTE_BUF_NEW_ATOMIC) {
+            slot_t result = t_sys_write_atomic(raw, &local, text, size, op != T_SYS_FS_WRITE_TEXT_ATOMIC);
             t_sys_release_local(&local);
             return result;
         }

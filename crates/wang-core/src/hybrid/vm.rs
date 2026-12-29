@@ -174,7 +174,7 @@ use crate::hybrid::bytecode::{
     BUILTIN_HOST_CALL_REF, BUILTIN_HOST_CALL_STR, BUILTIN_HOST_CALL_I32,
     BUILTIN_HOST_CALL_I64, BUILTIN_HOST_CALL_VOID, BUILTIN_HOST_CALL_F64,
     BUILTIN_NET_TRY_TCP_CONNECT, BUILTIN_NET_TRY_TCP_EXCHANGE,
-    BUILTIN_NET_TRY_TCP_SEND, BUILTIN_NET_TRY_TCP_RECV, BUILTIN_FS_READ_BYTE_RANGE, BUILTIN_FS_OPEN_BYTE_READER, BUILTIN_FS_BYTE_READER_SIZE, BUILTIN_FS_READ_BYTE_READER_RANGE, BUILTIN_FS_CLOSE_BYTE_READER,
+    BUILTIN_NET_TRY_TCP_SEND, BUILTIN_NET_TRY_TCP_RECV, BUILTIN_FS_READ_BYTE_RANGE, BUILTIN_FS_OPEN_BYTE_READER, BUILTIN_FS_BYTE_READER_SIZE, BUILTIN_FS_READ_BYTE_READER_RANGE, BUILTIN_FS_CLOSE_BYTE_READER, BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC,
 };
 use crate::hybrid::container::{Lib2Error, Lib2Image};
 use crate::hybrid::image::{ExportKind, FieldDef, TypeDef, TypeKind, TypeRef, WangImage};
@@ -4598,6 +4598,27 @@ impl VmHost for HybridHost<'_> {
                 }
                 #[cfg(target_arch = "wasm32")]
                 { Err(VmError::Native("checked desktop held readers are not available on WebAssembly".into())) }
+            }
+            BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC => {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    let [BcValue::Ref(_), BcValue::Ref(_)] = args else {
+                        return Err(VmError::Native("invalid checked atomic byte publication arguments".into()));
+                    };
+                    let path = str_arg(handles, 0)?;
+                    let data = match ref_arg(handles, 1)? {
+                        data @ HostValue::Bytes(_) => data,
+                        _ => return Err(VmError::Native("atomic byte publication requires owned bytes".into())),
+                    };
+                    let result = wbc_host_call_values("Sys.FsWriteByteBufNewAtomic", &handles.fs_grants,
+                        &[HostValue::Str(path), data], self.host_args.as_ref().map(|a| a.as_slice()), self.net.as_ref())?;
+                    if !matches!(result, HostValue::Json(_)) {
+                        return Err(VmError::Native("atomic byte publication result is not JSON".into()));
+                    }
+                    Ok(ret_value(handles, result))
+                }
+                #[cfg(target_arch = "wasm32")]
+                { Err(VmError::Native("checked atomic byte publication is unavailable on WebAssembly".into())) }
             }
             BUILTIN_FS_READ_BYTE_RANGE => {
                 #[cfg(not(target_arch = "wasm32"))]
@@ -9340,6 +9361,30 @@ pub fn read_state() -> int32 {
         assert!(matches!(host.inline_sum_payload(result, correct.code(), 1).unwrap(), BcValue::Ref(_)));
         assert!(host.inline_sum_variant(result, wrong.code()).is_err());
         assert!(host.inline_sum_payload(result, correct.code(), 0).is_err());
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn checked_binary_publication_bridge_rejects_forged_capabilities_and_carriers() {
+        let source = r#"pub fn run() -> bool {
+            return Json.AsBool(Json.Get(Sys.FsWriteByteBufNewAtomic("unused", b"x"), "ok"));
+        }"#;
+        let project = crate::driver::build_sources("main.wang", &[("main.wang".into(), source.into())]).unwrap();
+        let (_, bytes, report) = crate::hybrid::build::build_lib2_project(project, "atomic_binary").unwrap();
+        assert!(report.aot_only.is_empty(), "{report:?}");
+        let mut image = Lib2Image::decode(&bytes).unwrap();
+        assert!(image.code.methods.iter().flat_map(|m| &m.code).any(|i|
+            i.op == Op::CallBuiltin && i.imm == BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC));
+        assert!(image.required_capabilities.iter().any(|cap| cap == "Sys"));
+        image.required_capabilities.retain(|cap| cap != "Sys");
+        assert!(matches!(Lib2Image::decode(&image.encode().unwrap()), Err(crate::hybrid::Lib2Error::InvalidCapabilities(_))));
+        let mut table = HostHandleTable::new();
+        let path = table.intern_string("unused");
+        let wrong = table.intern_string("not bytes");
+        let mut host = HybridHost::new(&mut table, None, None);
+        assert!(host.call_builtin(BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC, &[BcValue::Ref(path), BcValue::Ref(wrong)]).is_err());
+        assert!(host.call_builtin(BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC, &[BcValue::Ref(path), BcValue::Ref(0)]).is_err());
+        assert!(host.call_builtin(BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC, &[BcValue::I64(0), BcValue::Ref(wrong)]).is_err());
     }
 
     #[test]

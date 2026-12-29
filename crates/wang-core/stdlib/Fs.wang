@@ -482,6 +482,11 @@ pub fn write_text_new_atomic_result(path: string, text: string) -> json {
     return Sys.FsWriteTextNewAtomic(path, text);
 }
 
+// Publish at most 8 MiB of exact owned bytes, without replacing a destination.
+pub fn write_byte_buf_new_atomic_result(path: string, data: bytes) -> json {
+    return Sys.FsWriteByteBufNewAtomic(path, data);
+}
+
 // Publish owned bytes without text or hex conversion.
 pub fn write_byte_buf_atomic(path: string, data: bytes) -> void {
     expect_ok(Sys.FsWriteByteBufAtomic(path, data));
