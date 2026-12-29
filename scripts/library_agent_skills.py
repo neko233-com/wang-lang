@@ -63,13 +63,35 @@ def render(repo: Path, row: dict, profile: dict, revision: str) -> tuple[str, st
     if not tests:
         raise ValueError("no committed targeted tests")
     alias = name.removeprefix("wang-").replace("-", "_")
-    reviewed = row.get("published_main") or row.get("tag") or "local-only (not a release proof)"
+    reviewed = row.get("published_main") or row.get("tag") or "not catalogued (not a runtime proof)"
     profile_api = ", ".join(f"`{api}`" for api in profile["api"])
     deps = ", ".join(manifest.get("dependencies", {}).keys()) or "none"
     remote = row["remote"].removesuffix(".git")
     workflow = "\n".join("- " + line for line in profile["workflow"])
     boundaries = "\n".join("- " + line for line in profile["boundaries"])
     test_paths = ", ".join(f"`{path}`" for path in tests)
+    if profile.get("historical"):
+        return (f"""---
+name: {name}
+description: {json.dumps(profile['description'], ensure_ascii=False)}
+---
+
+{MARKER}
+# Historical frozen mirror
+
+- Source revision: `{revision}` (historical source, not current runtime proof).
+- Use the current compiler's built-in `import cron;` for new Wang projects.
+  Do not add this frozen mirror as a new external dependency.
+- Historical entry `{entry}` preserves `Parse`, `Matches`, and `Valid`;
+  read only to understand earlier behavior. Historical tests: {test_paths}.
+- Do not edit or migrate the mirror runtime, change historical tags, or claim
+  current compiler or production acceptance from this source.
+""", f"""# Historical frozen mirror
+
+- Read [the historical repository skill](.agents/skills/{name}/SKILL.md).
+- Do not modify runtime code or historical tags. Use the current built-in cron
+  package for new implementation work. Documentation may clarify this boundary.
+""")
     skill = f"""---
 name: {name}
 description: {json.dumps(profile['description'], ensure_ascii=False)}
@@ -126,6 +148,8 @@ def safe_paths(repo: Path, name: str) -> tuple[Path, Path]:
 
 def validate(repo: Path, row: dict, profile: dict) -> str:
     name = row["name"]
+    if row.get("disposition", "").startswith("deferred"):
+        return row["disposition"]
     skill_path, agents_path = safe_paths(repo, name)
     if not skill_path.is_file() or not agents_path.is_file():
         return "missing"
@@ -146,6 +170,8 @@ def validate(repo: Path, row: dict, profile: dict) -> str:
 
 def write(repo: Path, row: dict, profile: dict) -> str:
     name = row["name"]
+    if row.get("disposition", "").startswith("deferred"):
+        raise ValueError(row["disposition"])
     skill_path, agents_path = safe_paths(repo, name)
     if validate(repo, row, profile) == "checked":
         return "checked"
@@ -158,7 +184,7 @@ def write(repo: Path, row: dict, profile: dict) -> str:
     if agents_path.exists():
         old = agents_path.read_text()
         if f".agents/skills/{name}/SKILL.md" not in old:
-            agents_path.write_text(old.rstrip() + "\n\n" + agent)
+            agents_path.write_text(old.rstrip() + f"\n\n## Repository agent skill\n\n- Load [the repository skill](.agents/skills/{name}/SKILL.md) for API routing and validation; preserve the existing rules above.\n")
     else:
         agents_path.write_text(agent)
     return validate(repo, row, profile)
@@ -169,15 +195,19 @@ def main() -> int:
     parser.add_argument("--workspace", type=Path, default=CORE.parent)
     parser.add_argument("--name", action="append", help="exact catalog library; repeat to select")
     parser.add_argument("--write", action="store_true", help="write local skill/docs only")
+    parser.add_argument("--catalog-only", action="store_true", help="exclude supplemental existing repositories")
     args = parser.parse_args()
     catalog = json.loads((CORE / "libraries/libraries.json").read_text())["libraries"]
+    extras = CORE / "scripts/library_agent_skill_extras.json"
+    if not args.catalog_only and extras.is_file():
+        catalog += json.loads(extras.read_text())
     profiles = json.loads((CORE / "scripts/library_agent_skill_profiles.json").read_text())
     selected = set(args.name or [r["name"] for r in catalog])
     if args.write and not args.name:
         parser.error("--write requires exact --name selection")
     unknown = selected - {r["name"] for r in catalog}
     if unknown:
-        parser.error(f"unknown catalog library: {sorted(unknown)}")
+        parser.error(f"unknown library: {sorted(unknown)}")
     bad = 0
     for row in catalog:
         name = row["name"]

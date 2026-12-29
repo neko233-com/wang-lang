@@ -1,0 +1,199 @@
+[
+  {
+    "name": "wang-av",
+    "path": "libraries/wang-av",
+    "remote": "https://github.com/neko233-com/wang-av.git"
+  },
+  {
+    "name": "wang-base32",
+    "path": "libraries/wang-base32",
+    "remote": "https://github.com/neko233-com/wang-base32.git"
+  },
+  {
+    "name": "wang-crc",
+    "path": "libraries/wang-crc",
+    "remote": "https://github.com/neko233-com/wang-crc.git"
+  },
+  {
+    "name": "wang-deflate",
+    "path": "libraries/wang-deflate",
+    "remote": "https://github.com/neko233-com/wang-deflate.git"
+  },
+  {
+    "name": "wang-gpu",
+    "path": "libraries/wang-gpu",
+    "remote": "https://github.com/neko233-com/wang-gpu.git"
+  },
+  {
+    "name": "wang-ini",
+    "path": "libraries/wang-ini",
+    "remote": "https://github.com/neko233-com/wang-ini.git"
+  },
+  {
+    "name": "wang-json",
+    "path": "libraries/wang-json",
+    "remote": "https://github.com/neko233-com/wang-json.git",
+    "disposition": "deferred-source-reconciliation"
+  },
+  {
+    "name": "wang-jsonc",
+    "path": "libraries/wang-jsonc",
+    "remote": "https://github.com/neko233-com/wang-jsonc.git"
+  },
+  {
+    "name": "wang-jsonpath",
+    "path": "libraries/wang-jsonpath",
+    "remote": "https://github.com/neko233-com/wang-jsonpath.git"
+  },
+  {
+    "name": "wang-levenshtein",
+    "path": "libraries/wang-levenshtein",
+    "remote": "https://github.com/neko233-com/wang-levenshtein.git"
+  },
+  {
+    "name": "wang-mime",
+    "path": "libraries/wang-mime",
+    "remote": "https://github.com/neko233-com/wang-mime.git"
+  },
+  {
+    "name": "wang-ocr",
+    "path": "libraries/wang-ocr",
+    "remote": "https://github.com/neko233-com/wang-ocr.git"
+  },
+  {
+    "name": "wang-office",
+    "path": "libraries/wang-office",
+    "remote": "https://github.com/neko233-com/wang-office.git"
+  },
+  {
+    "name": "wang-regex",
+    "path": "libraries/wang-regex",
+    "remote": "https://github.com/neko233-com/wang-regex.git"
+  },
+  {
+    "name": "wang-toml",
+    "path": "libraries/wang-toml",
+    "remote": "https://github.com/neko233-com/wang-toml.git"
+  },
+  {
+    "name": "wang-utf8",
+    "path": "libraries/wang-utf8",
+    "remote": "https://github.com/neko233-com/wang-utf8.git"
+  },
+  {
+    "name": "wang-varint",
+    "path": "libraries/wang-varint",
+    "remote": "https://github.com/neko233-com/wang-varint.git"
+  },
+  {
+    "name": "wang-archive",
+    "path": "libraries/wang-archive",
+    "remote": "https://github.com/neko233-com/wang-archive.git"
+  },
+  {
+    "name": "wang-audio",
+    "path": "libraries/wang-audio",
+    "remote": "https://github.com/neko233-com/wang-audio.git"
+  },
+  {
+    "name": "wang-behaviortree",
+    "path": "libraries/wang-behaviortree",
+    "remote": "https://github.com/neko233-com/wang-behaviortree.git"
+  },
+  {
+    "name": "wang-cron",
+    "path": "libraries/wang-cron",
+    "remote": "https://github.com/neko233-com/wang-cron.git",
+    "disposition": "historical-frozen-mirror"
+  },
+  {
+    "name": "wang-dialogue",
+    "path": "libraries/wang-dialogue",
+    "remote": "https://github.com/neko233-com/wang-dialogue.git"
+  },
+  {
+    "name": "wang-ecs",
+    "path": "libraries/wang-ecs",
+    "remote": "https://github.com/neko233-com/wang-ecs.git"
+  },
+  {
+    "name": "wang-fixed",
+    "path": "libraries/wang-fixed",
+    "remote": "https://github.com/neko233-com/wang-fixed.git"
+  },
+  {
+    "name": "wang-font",
+    "path": "libraries/wang-font",
+    "remote": "https://github.com/neko233-com/wang-font.git"
+  },
+  {
+    "name": "wang-fsm",
+    "path": "libraries/wang-fsm",
+    "remote": "https://github.com/neko233-com/wang-fsm.git"
+  },
+  {
+    "name": "wang-image",
+    "path": "libraries/wang-image",
+    "remote": "https://github.com/neko233-com/wang-image.git"
+  },
+  {
+    "name": "wang-json-schema",
+    "path": "libraries/wang-json-schema",
+    "remote": "https://github.com/neko233-com/wang-json-schema.git"
+  },
+  {
+    "name": "wang-kdf",
+    "path": "libraries/wang-kdf",
+    "remote": "https://github.com/neko233-com/wang-kdf.git"
+  },
+  {
+    "name": "wang-loot",
+    "path": "libraries/wang-loot",
+    "remote": "https://github.com/neko233-com/wang-loot.git"
+  },
+  {
+    "name": "wang-msgpack",
+    "path": "libraries/wang-msgpack",
+    "remote": "https://github.com/neko233-com/wang-msgpack.git"
+  },
+  {
+    "name": "wang-noise",
+    "path": "libraries/wang-noise",
+    "remote": "https://github.com/neko233-com/wang-noise.git"
+  },
+  {
+    "name": "wang-pathfinding",
+    "path": "libraries/wang-pathfinding",
+    "remote": "https://github.com/neko233-com/wang-pathfinding.git"
+  },
+  {
+    "name": "wang-replay",
+    "path": "libraries/wang-replay",
+    "remote": "https://github.com/neko233-com/wang-replay.git"
+  },
+  {
+    "name": "wang-spatial",
+    "path": "libraries/wang-spatial",
+    "remote": "https://github.com/neko233-com/wang-spatial.git"
+  },
+  {
+    "name": "wang-timerwheel",
+    "path": "libraries/wang-timerwheel",
+    "remote": "https://github.com/neko233-com/wang-timerwheel.git"
+  },
+  {
+    "name": "wang-tween",
+    "path": "libraries/wang-tween",
+    "remote": "https://github.com/neko233-com/wang-tween.git"
+  },
+  {
+    "name": "wang-xml",
+    "path": "libraries/wang-xml",
+    "remote": "https://github.com/neko233-com/wang-xml.git"
+  },
+  {
+    "name": "wang-yaml",
+    "path": "libraries/wang-yaml",
+    "remote": "https://github.com/neko233-com/wang-yaml.git"
+  }
+]

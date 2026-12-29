@@ -66,6 +66,13 @@ class LibraryAgentSkillFixture(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "symlink"):
             skills.write(self.repo, self.row, self.profile)
 
+    def test_deferred_repository_does_not_write(self):
+        self.row["disposition"] = "deferred-source-reconciliation"
+        self.assertEqual(skills.validate(self.repo, self.row, self.profile), "deferred-source-reconciliation")
+        with self.assertRaisesRegex(ValueError, "deferred-source-reconciliation"):
+            skills.write(self.repo, self.row, self.profile)
+        self.assertFalse((self.repo / ".agents").exists())
+
     def test_preserve_existing_agent_guidance(self):
         agent = self.repo / "AGENTS.md"
         agent.write_text("# Existing\nKeep this.\n")

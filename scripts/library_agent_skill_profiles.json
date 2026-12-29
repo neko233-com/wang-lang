@@ -767,5 +767,616 @@
     "boundaries": [
       "No TLS, full HTTP/2 or streaming/real-server guarantee; retryability metadata is not automatic replay."
     ]
+  },
+  "wang-av": {
+    "description": "Inspect Wang audio/video container metadata, PCM samples and simple transport bitstreams.",
+    "api": [
+      "WavPcm16",
+      "ParseWav",
+      "ResampleMono16",
+      "ListBoxes",
+      "ParseAdts"
+    ],
+    "workflow": [
+      "Use explicit PCM rate/channels and checked result fields; inspect ISO BMFF boxes or ADTS headers for supported metadata."
+    ],
+    "boundaries": [
+      "Not a full decoder/transcoder or streaming multimedia framework; avoid large media fixtures and untrusted file size allocation."
+    ]
+  },
+  "wang-base32": {
+    "description": "Convert hex byte windows to/from RFC 4648 Base32.",
+    "api": [
+      "Encode",
+      "Decode"
+    ],
+    "workflow": [
+      "Encode standard uppercase padded form and inspect Decode.Ok, Hex and Error."
+    ],
+    "boundaries": [
+      "Encoding is not cryptographic protection; verify malformed alphabet/padding with tiny vectors."
+    ]
+  },
+  "wang-crc": {
+    "description": "Compute CRC32, Modbus CRC16 and Adler32 checksums over hex.",
+    "api": [
+      "Crc32",
+      "Crc16Modbus",
+      "Adler32",
+      "Crc32Hex"
+    ],
+    "workflow": [
+      "Choose the checksum matching the wire format and explicit hex input; compare known vectors."
+    ],
+    "boundaries": [
+      "CRC/Adler detects accidental corruption, not authentication or tamper protection."
+    ]
+  },
+  "wang-deflate": {
+    "description": "Use Wang raw DEFLATE, zlib and gzip compression and decompression.",
+    "api": [
+      "InflateRaw",
+      "InflateZlib",
+      "InflateGzip",
+      "CompressRaw",
+      "PackZlib",
+      "PackGzip"
+    ],
+    "workflow": [
+      "Select container format explicitly and pass output caps when supported; check decode result and trailer validation. Use small conformance fixtures."
+    ],
+    "boundaries": [
+      "No claim of arbitrary archive/resource streaming or decompression-bomb safety beyond documented caps."
+    ]
+  },
+  "wang-gpu": {
+    "description": "Work on Wang native Metal and Direct3D12 GPU facade with actual device and surface contracts.",
+    "api": [
+      "Backend",
+      "Offscreen",
+      "Open",
+      "Surface",
+      "Resize",
+      "Valid"
+    ],
+    "workflow": [
+      "Read existing AGENTS.md first: platform facade and both hardware backends must remain aligned. Use offscreen/device/surface validity checks and BGRA byte ownership per existing contract.",
+      "Use exact hardware-native verification in existing AGENTS; preserve separate device lifetimes and examples."
+    ],
+    "boundaries": [
+      "Metal macOS arm64 and D3D12 Windows x64 only; no software fallback, Vulkan, WebGPU, OpenGL or bridge. No new Python scripts in GPU repo."
+    ]
+  },
+  "wang-ini": {
+    "description": "Parse and serialize Wang INI sections with typed getters.",
+    "api": [
+      "Parse",
+      "Get",
+      "GetInt",
+      "GetBool",
+      "HasKey",
+      "Stringify"
+    ],
+    "workflow": [
+      "Check Ini.Ok and Error; choose typed getters intentionally and keep unknown values separate."
+    ],
+    "boundaries": [
+      "INI subset only; do not reinterpret secrets or treat parser as environment validation."
+    ]
+  },
+  "wang-json": {
+    "description": "Maintain pure Wang JSON value tree and JSON Pointer semantics.",
+    "api": [
+      "Parse",
+      "Stringify",
+      "Get",
+      "Set",
+      "NewObject"
+    ],
+    "workflow": [
+      "Check Doc.Ok/Error before access; read actual committed ownership semantics and exact key/Pointer contracts."
+    ],
+    "boundaries": [
+      "Deferred source reconciliation; older tagged syntax/ownership may fail current compiler. Do not treat pending local edits as released or parse protected secrets."
+    ]
+  },
+  "wang-jsonc": {
+    "description": "Clean and parse JSONC comments/trailing commas while preserving strings.",
+    "api": [
+      "StripComments",
+      "StripTrailingCommas",
+      "Clean",
+      "Parse",
+      "Stringify"
+    ],
+    "workflow": [
+      "Use Clean/Parse while preserving quoted escapes and URLs; check parser result and exact pinned JSON dependency."
+    ],
+    "boundaries": [
+      "JSONC subset, not JS or arbitrary config evaluation; legacy wang-json dependency may require canonical migration."
+    ]
+  },
+  "wang-jsonpath": {
+    "description": "Query a bounded supported JSONPath subset in the Wang JSON value tree.",
+    "api": [
+      "Query",
+      "First",
+      "Count"
+    ],
+    "workflow": [
+      "Use explicit query result/error, distinguish missing from null; test quoted keys, wildcards, arrays and recursive descent."
+    ],
+    "boundaries": [
+      "Subset only; no arbitrary scripting filters or full standard guarantee. Check pinned JSON compatibility."
+    ]
+  },
+  "wang-levenshtein": {
+    "description": "Compute edit distance, similarity permille and Hamming mismatch counts.",
+    "api": [
+      "Distance",
+      "RatioPermille",
+      "Hamming"
+    ],
+    "workflow": [
+      "Use Hamming only for equal lengths (negative means mismatch), and bounded strings for edit distance."
+    ],
+    "boundaries": [
+      "Similarity is not identity/authentication; avoid uncontrolled quadratic text comparisons."
+    ]
+  },
+  "wang-mime": {
+    "description": "Map file extensions to MIME types and classify text safely.",
+    "api": [
+      "TypeOf",
+      "ExtOf",
+      "IsText"
+    ],
+    "workflow": [
+      "Use TypeOf with extension only and handle unknown octet-stream; compare ExtOf fallback and actual content separately."
+    ],
+    "boundaries": [
+      "Extension is not content sniffing, authorization, or upload safety validation."
+    ]
+  },
+  "wang-ocr": {
+    "description": "Use minimal bitmap OCR preprocessing, component detection and glyph classification.",
+    "api": [
+      "Grayscale",
+      "Otsu",
+      "Threshold",
+      "Components8",
+      "Recognize"
+    ],
+    "workflow": [
+      "Specify dimensions and bounds, use tiny image fixtures, inspect components then recognition result."
+    ],
+    "boundaries": [
+      "Template glyph OCR subset, not general multilingual/document OCR or high-accuracy AI recognition."
+    ]
+  },
+  "wang-office": {
+    "description": "Read and build minimal OOXML DOCX/XLSX/PPTX documents in Wang.",
+    "api": [
+      "Docx",
+      "DocxText",
+      "Xlsx",
+      "XlsxTsv",
+      "Pptx",
+      "PptxText"
+    ],
+    "workflow": [
+      "Choose format-specific APIs, preserve original files, and validate a small synthetic roundtrip. Inspect archive/worksheet/formula capabilities before use."
+    ],
+    "boundaries": [
+      "Minimal OOXML subset, not full Office rendering/format fidelity or safe extraction of arbitrary embedded content."
+    ]
+  },
+  "wang-regex": {
+    "description": "Use the documented pure Wang regular-expression subset.",
+    "api": [
+      "Validate",
+      "Find",
+      "IsMatch",
+      "FullMatch",
+      "ReplaceAll"
+    ],
+    "workflow": [
+      "Validate syntax before matching, use Find result boundaries, FullMatch for complete input and controlled replacement text."
+    ],
+    "boundaries": [
+      "Subset only, no general PCRE/backreference guarantees; bound input and avoid pathological pattern claims."
+    ]
+  },
+  "wang-toml": {
+    "description": "Parse Wang TOML subset with literal and typed value access.",
+    "api": [
+      "Parse",
+      "Get",
+      "GetInt",
+      "GetBool",
+      "Has",
+      "Keys"
+    ],
+    "workflow": [
+      "Check Toml.Ok/Error, distinguish raw value text from typed getters and dotted key lookup."
+    ],
+    "boundaries": [
+      "Subset parser, not full TOML conformance or arbitrary config execution."
+    ]
+  },
+  "wang-utf8": {
+    "description": "Encode and validate UTF-8 codepoints over hex byte windows.",
+    "api": [
+      "CodepointHex",
+      "DecodeFirst",
+      "ValidateHex",
+      "CountRunes",
+      "FromCodepoints"
+    ],
+    "workflow": [
+      "Validate malformed input and explicit byte position; inspect Ok and bytes consumed before advancing."
+    ],
+    "boundaries": [
+      "No normalization, grapheme segmentation or complete Unicode text processing."
+    ]
+  },
+  "wang-varint": {
+    "description": "Encode and decode LEB128/ZigZag varints over Wang hex windows.",
+    "api": [
+      "EncodeUnsigned",
+      "DecodeUnsigned",
+      "EncodeSigned",
+      "DecodeSigned",
+      "ZigZagEncode"
+    ],
+    "workflow": [
+      "Use exact signed/unsigned API and check Result.Ok/Error/Next before consuming subsequent field."
+    ],
+    "boundaries": [
+      "Legacy API integer limits must be respected; not full-width arbitrary integer or schema codec."
+    ]
+  },
+  "wang-archive": {
+    "description": "Build or inspect ZIP/ZIP64 archive entries and supported encryption/container metadata.",
+    "api": [
+      "NewZip",
+      "AddStored",
+      "AddDeflated",
+      "EnableZip64",
+      "Build",
+      "Parse"
+    ],
+    "workflow": [
+      "Select explicit stored/deflated method, inspect parse result and entry limits before extracting; use forced ZIP64 on tiny samples to test metadata."
+    ],
+    "boundaries": [
+      "No claim all archive formats, arbitrary/bomb-safe extraction or audited cryptographic protection; do not extract path-traversing entries or use real passwords in fixtures."
+    ]
+  },
+  "wang-audio": {
+    "description": "Inspect audio magic and WAV headers/duration for Wang import tooling.",
+    "api": [
+      "Detect",
+      "ParseWav",
+      "WavDurationMs",
+      "DurationMs"
+    ],
+    "workflow": [
+      "Probe supported container signature/dimensions; inspect WAV fmt/data chunk metadata and report missing/invalid duration."
+    ],
+    "boundaries": [
+      "Header metadata only; no full audio decoding/playback or transcoding."
+    ]
+  },
+  "wang-behaviortree": {
+    "description": "Build deterministic behavior-tree nodes with blackboard and running-state ticks.",
+    "api": [
+      "Sequence",
+      "Selector",
+      "Condition",
+      "Wait",
+      "Tick",
+      "Reset"
+    ],
+    "workflow": [
+      "Compose nodes with explicit conditions and blackboard updates; inspect Tick success/failure/running and Reset before reuse."
+    ],
+    "boundaries": [
+      "Lightweight node runtime, not a general asynchronous AI scheduler; caller owns update loop and game object lifetime."
+    ]
+  },
+  "wang-cron": {
+    "description": "Read the historical frozen Wang cron mirror; use the current built-in cron for new work.",
+    "api": [
+      "Parse",
+      "Matches",
+      "Valid"
+    ],
+    "workflow": [
+      "Historical parser APIs are available for reading prior behavior. Current compiler includes a built-in cron package; import cron without a legacy external Git dependency."
+    ],
+    "boundaries": [
+      "Frozen mirror: no runtime code edits, new dependencies or compatibility claims from this snapshot. Historical tests only, not current compiler evidence."
+    ],
+    "historical": true
+  },
+  "wang-dialogue": {
+    "description": "Build deterministic branching dialogue graphs with variables and choices.",
+    "api": [
+      "New",
+      "AddNode",
+      "AddChoice",
+      "Start",
+      "CurrentChoices",
+      "Choose"
+    ],
+    "workflow": [
+      "Validate IDs/targets before starting, set explicit variables and choose only available options; inspect transition log."
+    ],
+    "boundaries": [
+      "Lightweight condition/action subset; no arbitrary script evaluation or LLM execution. Check JSON dependency compatibility."
+    ]
+  },
+  "wang-ecs": {
+    "description": "Use lightweight entity/component world and deterministic component queries.",
+    "api": [
+      "NewWorld",
+      "CreateEntity",
+      "DestroyEntity",
+      "AddComponent",
+      "Query",
+      "IsAlive"
+    ],
+    "workflow": [
+      "Check entity liveness before modifying map components; Query returns alive entities with required component set."
+    ],
+    "boundaries": [
+      "Map-based lightweight ECS, not evidence of packed SoA, thread-safe parallel scheduler or engine-grade performance."
+    ]
+  },
+  "wang-fixed": {
+    "description": "Use Q16.16 deterministic fixed-point math in Wang replay/simulation.",
+    "api": [
+      "FromFloat",
+      "ToFloat",
+      "Add",
+      "Mul",
+      "Div",
+      "Clamp"
+    ],
+    "workflow": [
+      "Choose explicit fixed conversion and verify arithmetic boundaries, divide-by-zero contract and deterministic vectors."
+    ],
+    "boundaries": [
+      "Q16.16 has finite range/precision; not arbitrary-precision or general floating-point replacement."
+    ]
+  },
+  "wang-font": {
+    "description": "Probe TTF/OTF/TTC table directory and supported font metrics.",
+    "api": [
+      "Parse"
+    ],
+    "workflow": [
+      "Check parse result and table bounds; use tiny font headers or permitted fixture metadata for tests."
+    ],
+    "boundaries": [
+      "Not font rasterization, shaping, glyph outlines or complete OpenType validation."
+    ]
+  },
+  "wang-fsm": {
+    "description": "Build guarded deterministic finite-state transitions with priorities and audit log.",
+    "api": [
+      "New",
+      "AddState",
+      "AddTransition",
+      "SetGuard",
+      "Start",
+      "Send"
+    ],
+    "workflow": [
+      "Define states and transitions before Start; guard explicitly and inspect CanSend/log when testing priorities and wildcard ties."
+    ],
+    "boundaries": [
+      "Deterministic lightweight FSM, not distributed workflow engine or automatic external actions."
+    ]
+  },
+  "wang-image": {
+    "description": "Probe PNG/JPEG/GIF/BMP container headers and dimensions.",
+    "api": [
+      "Inspect",
+      "FormatOf",
+      "Width",
+      "Height"
+    ],
+    "workflow": [
+      "Check header parse results and dimensions before allocating any image data; use small malformed header cases."
+    ],
+    "boundaries": [
+      "Metadata probe only, not full decode, rendering or decompression-bomb defense."
+    ]
+  },
+  "wang-json-schema": {
+    "description": "Validate the documented JSON Schema subset and structured error paths.",
+    "api": [
+      "ResolvePointer",
+      "Validate"
+    ],
+    "workflow": [
+      "Use explicit required/type/property/item constraints; inspect result paths and carefully escape JSON Pointer tokens."
+    ],
+    "boundaries": [
+      "Subset only; no full spec dialect, remote refs or replacement for application authorization."
+    ]
+  },
+  "wang-kdf": {
+    "description": "Derive keys with PBKDF2-HMAC-SHA256 using explicit cost and output length.",
+    "api": [
+      "Pbkdf2Sha256Hex",
+      "Pbkdf2Sha256Text"
+    ],
+    "workflow": [
+      "Use trusted salt and reviewed iteration/output-size policy; validate against public test vectors only."
+    ],
+    "boundaries": [
+      "Primitive not audited complete credential store; never log keys or passwords, no deployment parameters inferred from tiny vectors."
+    ]
+  },
+  "wang-loot": {
+    "description": "Use seeded deterministic weighted loot and pity counters in Wang gameplay simulation.",
+    "api": [
+      "NewRng",
+      "NewTable",
+      "AddDrop",
+      "Roll",
+      "MissesFor"
+    ],
+    "workflow": [
+      "Supply fixed seed for replay, validate weights/ranges and inspect guarantee counters; test small deterministic roll sequences."
+    ],
+    "boundaries": [
+      "Deterministic game RNG is not cryptographic or gambling fairness certification."
+    ]
+  },
+  "wang-msgpack": {
+    "description": "Encode and decode supported MessagePack wire values.",
+    "api": [
+      "NewWriter",
+      "NewReader",
+      "WriteInt",
+      "WriteString",
+      "ReadInt",
+      "ReadString"
+    ],
+    "workflow": [
+      "Match integer/string/container headers to reader windows, validate boundary before consuming next field."
+    ],
+    "boundaries": [
+      "Limited supported types; no full schema validation, arbitrary objects or hostile large input proof."
+    ]
+  },
+  "wang-noise": {
+    "description": "Generate deterministic seeded value/FBM/Worley noise for Wang tools.",
+    "api": [
+      "Value",
+      "Fbm",
+      "Worley"
+    ],
+    "workflow": [
+      "Supply explicit seed and coordinates, verify deterministic samples and output range over small grids."
+    ],
+    "boundaries": [
+      "Noise primitives, not full procedural world generator or hardware sampling/performance claim."
+    ]
+  },
+  "wang-pathfinding": {
+    "description": "Find deterministic four-neighbor grid A* paths with blocked cells.",
+    "api": [
+      "NewGrid",
+      "SetBlocked",
+      "IsBlocked",
+      "FindPath"
+    ],
+    "workflow": [
+      "Set grid bounds/blocked cells explicitly; inspect path result and cost, test blocked or unreachable cases."
+    ],
+    "boundaries": [
+      "Grid A* only, not navmesh or multi-agent collision avoidance; bound world/fixture sizes."
+    ]
+  },
+  "wang-replay": {
+    "description": "Record deterministic input frames and validate replay log checksum.",
+    "api": [
+      "New",
+      "Record",
+      "Serialize",
+      "Parse",
+      "Checksum",
+      "Verify"
+    ],
+    "workflow": [
+      "Preserve seed, ticks and input masks/axes; parse and verify checksum before replay, check truncation/index limits."
+    ],
+    "boundaries": [
+      "Checksum is integrity check, not secure signature or complete deterministic engine simulation."
+    ]
+  },
+  "wang-spatial": {
+    "description": "Use 2D AABB/circle intersection and geometry helpers.",
+    "api": [
+      "Box",
+      "CircleNew",
+      "ContainsPoint",
+      "Intersects",
+      "Union",
+      "Expand"
+    ],
+    "workflow": [
+      "Normalize geometric bounds and test edge/touch cases; consume documented hit/distance result fields."
+    ],
+    "boundaries": [
+      "Geometry primitives only, not physics solver or spatial broad-phase acceleration guarantee."
+    ]
+  },
+  "wang-timerwheel": {
+    "description": "Schedule deterministic bounded timer IDs with a tick-based wheel.",
+    "api": [
+      "New",
+      "Add",
+      "Cancel",
+      "Pending",
+      "AdvanceTicks",
+      "AdvanceMs"
+    ],
+    "workflow": [
+      "Use explicit tick duration and advance monotonically; handle cancel and due IDs in deterministic order."
+    ],
+    "boundaries": [
+      "Single-owner timer data structure, not wall-clock scheduling, background tasks or distributed timers."
+    ]
+  },
+  "wang-tween": {
+    "description": "Sample Wang easing functions and deterministic keyframe tracks.",
+    "api": [
+      "Ease",
+      "Lerp",
+      "NewTrack",
+      "Linear",
+      "BounceOut"
+    ],
+    "workflow": [
+      "Choose easing name and time range, add keys in checked order and sample deterministic track times."
+    ],
+    "boundaries": [
+      "Scalar/keyframe helper, not full animation graph, editor or GPU rendering."
+    ]
+  },
+  "wang-xml": {
+    "description": "Parse and serialize a small XML DOM with entity handling.",
+    "api": [
+      "Parse",
+      "Attr",
+      "FindChild",
+      "Serialize"
+    ],
+    "workflow": [
+      "Check parse result and explicit element/attribute paths, preserve text and escaping in roundtrip fixtures."
+    ],
+    "boundaries": [
+      "Small XML subset, not schema validation or arbitrary external entity resolution. Never fetch external entities."
+    ]
+  },
+  "wang-yaml": {
+    "description": "Parse a safe indentation-based YAML subset to flat keys.",
+    "api": [
+      "Parse",
+      "Get",
+      "DumpFlat"
+    ],
+    "workflow": [
+      "Check parse result, inspect nested dotted keys/scalar conversion and preserve explicit configuration policy."
+    ],
+    "boundaries": [
+      "No arbitrary object tags or full YAML conformance; parser alone does not authorize configuration."
+    ]
   }
 }
