@@ -352,7 +352,7 @@
     {
       "id": "views",
       "status": "ready-for-domain-recheck",
-      "evidence": "Range/generation/alias/async negative fixtures and scoped var bytes owner boundary; SoA persistent alias intentionally removed.",
+      "evidence": "Range/generation/alias/async negative fixtures and scoped var bytes owner boundary; SoA persistent alias intentionally removed. Mac arm64 Wang 1.0.10 (433ffe0c): exact source VM/WBC/native positive write-through/detached Slice and four stale Get/Set/Sub/AsString refusals; migrated same-scope read1/1 each, returned param view strict E_BORROW_ESCAPE.",
       "gap": "Re-run exact negative/positive scope paths; separate general receiver-field/lifetime-bound shared view remains memory-domain gap, do not infer from checked scoped API.",
       "paths": [
         "crates/wang-core/tests/f2_scoped_window.rs",
@@ -361,7 +361,10 @@
         "crates/wang-core/tests/f2_soa_column_window.rs",
         "crates/wang-cli/tests/wbc_view_generation.rs",
         "crates/wang-cli/tests/scoped_index_traps.rs",
-        "tests/ExclusiveBytesBorrow.test.wang"
+        "tests/ExclusiveBytesBorrow.test.wang",
+        "tests/ViewsBorrowEscape.test.wang",
+        "tests/fixtures/ViewLifetimeProbe.wang",
+        "scripts/verify-view-lifetime.py"
       ]
     },
     {

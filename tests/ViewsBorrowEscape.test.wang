@@ -1,23 +1,21 @@
-// Legal synchronous borrow controls for the E_VIEW_ESCAPE compile-time rule.
-// A view borrowed from a function parameter or from a module-level global may
-// still be returned and read locally. Views over a local temporary or local
-// buffer are rejected at compile time (checker::local_derived_memview_escape_is_rejected).
+// A synchronous parameter may be read through a local view and return a
+// scalar. Returning that borrowed memview itself is intentionally rejected.
+// The stable global owner/view control is read locally, not captured by a task.
+const Owner = b"abcdef";
+const StableGlobalView: memview = Owner.View();
 
-const owner = b"abcdef";
-const global_view: memview = owner.View();
-
-fn over_param(b: bytes) -> memview {
-    return b.View();
+fn ReadParameter(b: bytes) -> int32 {
+    const view = b.View();
+    return view.Get(0);
 }
 
 @Test
-fn parameter_and_global_borrows_stay_valid() {
-    const passed = over_param(owner);
-    AssertEq(passed.Get(0), 97);
-    AssertEq(global_view.Get(2), 99);
+fn ParameterAndStableGlobalReadLocally() {
+    AssertEq(ReadParameter(Owner), 97);
+    AssertEq(StableGlobalView.Get(2), 99);
 }
 
 fn main() {
-    parameter_and_global_borrows_stay_valid();
+    ParameterAndStableGlobalReadLocally();
     Io.Println("views borrow controls passed");
 }

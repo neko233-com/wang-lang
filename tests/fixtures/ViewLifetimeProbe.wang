@@ -1,0 +1,37 @@
+// Canonical local owner lifecycle; no cross-task borrow or alias escape.
+fn main() {
+    const args = Os.Args();
+    const owner = b"abcdef";
+    const held = owner.View().Sub(1, 4);
+    AssertEq(held.Get(0), 98);
+    if (args.Len() == 0) {
+        // Valid write-through and detached snapshot before invalidation.
+        const snapshot = owner.Slice(1, 4);
+        held.Set(1, 120);
+        AssertEq(owner.Get(2), 120);
+        AssertEq(held.Get(1), 120);
+        AssertEq(snapshot.AsString(), "bcd");
+        owner.Clear();
+        AssertEq(owner.Len(), 0);
+        const fresh = owner.View();
+        AssertEq(fresh.Len(), 0);
+        AssertEq(fresh.AsString(), "");
+        Io.Println("view lifetime positive");
+        return;
+    }
+    AssertEq(args.Len(), 1);
+    owner.Clear();
+    const mode = args[0];
+    if (mode == "get") {
+        held.Get(0);
+    } else if (mode == "set") {
+        held.Set(0, 65);
+    } else if (mode == "sub") {
+        held.Sub(0, 1);
+    } else if (mode == "text") {
+        held.AsString();
+    } else {
+        Panic("unknown stale view probe mode");
+    }
+    Io.Println("unexpected continuation");
+}
