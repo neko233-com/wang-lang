@@ -475,13 +475,14 @@ pub fn lower_scalar_graph_mapped(
                     pool_index as u32,
                 );
             }
-            ScalarRegisterOp::NewObj { dst, key, .. } => {
+            ScalarRegisterOp::NewObj { dst, key, leased, .. } => {
                 let handle = maps
                     .type_handles
                     .and_then(|m| m.get(key.as_ref()))
                     .ok_or_else(|| LowerError::UnknownSymbol(format!("type {key}")))?;
-                emit(&mut code, Op::NewObj, dst.index() as u8, 0, 0, handle.0);
+                emit(&mut code, if *leased{Op::NewOwnedObj}else{Op::NewObj}, dst.index() as u8, 0, 0, handle.0);
             }
+            ScalarRegisterOp::ReleaseOwnedObj{owner,..}=>{emit(&mut code,Op::ReleaseOwnedObj,owner.index() as u8,0,0,0);},
             ScalarRegisterOp::GetField {
                 dst,
                 base,

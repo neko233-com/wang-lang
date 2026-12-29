@@ -1508,11 +1508,12 @@ impl Program {
                 }
                 Some(dst)
             }
-            Op::NewObj { dst, ref key, .. } => {
+            Op::NewObj { dst, ref key, leased, .. } => {
                 if kind(dst)? != Kind::Ref {
                     return None;
                 }
                 let def = project.structs.get(key.as_ref())?;
+                if leased&&(!self.wbc_annotations||def.is_value){return None;}
                 if !def.type_params.is_empty() {
                     return None;
                 }
@@ -1523,6 +1524,7 @@ impl Program {
                 }
                 Some(dst)
             }
+            Op::ReleaseOwnedObj{owner,..}=>{if !self.wbc_annotations||read(owner)?!=Kind::Ref{return None;}None}
             Op::TaskLaunch {
                 dst,
                 func,

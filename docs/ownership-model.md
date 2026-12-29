@@ -373,12 +373,12 @@ stock0: source checked proof 2/2; targeted CLI actual source VM 4/4 and
 native 4/4, zero unsupported. The previous direct local class field fixture
 4/4 native and existing RcOptionFieldStorage borrowed call 1/1 native passed.
 The legal Rc.Get alias-outlives-wrapper fixture passed source/WBC/native 1/1
-each. The general WBC four cases remain an explicit outstanding scope, not
-a passed release gate.
+each. At that native-only phase, the general WBC four cases were still outstanding;
+the subsequent WBC lexical-owner phase below addresses that scoped cohort.
 
-This phase does **not** supply the corresponding general WBC lexical object
-owner marker, nor independent object lifetime accounting for ordinary
-escaping class aliases. In particular `Rc.New(new Holder{child:w.Upgrade()})`
+That native-only phase did **not** supply the corresponding WBC lexical object
+owner marker (now covered below), nor independent object lifetime accounting
+for ordinary escaping class aliases. In particular `Rc.New(new Holder{child:w.Upgrade()})`
 remains a distinct last-strong class payload destruction gap; source passed
 while WBC/native failed count 2 vs 1 in the earlier exact fixture. The
 existing legal `Rc.Get()` class alias returned from a helper can outlive its
@@ -386,3 +386,48 @@ wrapper and remains supported; blind last-wrapper raw class deallocation
 would violate that contract. Separate typed object ownership/refcount and
 canonical WBC host roots, with old archive compatibility and exact cleanup,
 are still required. No tracing/GC or whole-platform sign-off.
+
+
+### Verified WBC lexical class ownership through confined borrows
+
+The WBC counterpart uses the shared checked lexical class plan, not a
+general heap-class destructor. New private instructions `NewOwnedObj` and
+`ReleaseOwnedObj` and mandatory section 37 (lexical class owner v1) admit
+only exact checked constructors and bounded synchronous nonescaping direct
+callee borrows. Encoding and loading recompute the marker from the image,
+program and bytecode, rather than taking a serialized assertion on trust.
+The verifier tracks sparse per-block owner and definite initialized field
+paths; it rejects unproved/foreign/cyclic child attachments, escapes, stale
+registers, mismatched owner joins, borrowing before full initialization and
+release by a borrower. Each proved class tree is bounded to 64 objects,
+256 fields and eight field-path components. Explicit owner slots are
+released at lexical exits, including branch/break/continue and frame errors;
+partial constructor cleanup does not acquire uninitialized fields.
+Exception-handler and suspension/reload ownership transitions are not
+admitted by this marker. Ordinary unmarked archives remain unchanged.
+
+The runtime stamps the actual private class cell with the canonical
+generational handle, table and pinned nominal namespace. Exact child
+attachment transfers the subtree into its parent; field reads reuse its
+canonical handle and generic re-insertion cannot mint extra roots. Before
+granting a callee borrow it verifies the complete initialized subtree,
+including exact owned option carriers and canonical child identity. Scope
+retirement drops only the validated owned tree, not arbitrary object handles.
+
+Exact final compiler SHA-256
+`79a01a703aba60cf2f41d4c0c4444a5dbf36592cd272c9b0fbd11acd21825845`,
+Mac arm64 CWANG=0: scoped actual source VM/WBC/native each 5/5, including
+direct borrow/relay, multiple fields, nested ownership, replacement, early
+return and loop cleanup. Final WBC archive/retirement tests 2/2: repeated
+partial constructor trap returns strong count 1 without growing the warmed
+handle table; missing marker, foreign constructor, borrower release, stale
+return and skipped initializer before a borrow are refused. The preceding
+same-wave build also passed the checked class and adjacent scalar-sum
+integration tests 2/2 each and retained old scalar archive compatibility
+1/1. This is not general escaping class ownership, arbitrary class fields,
+or a platform-wide release sign-off. The separate Rc.New class payload and
+Rc.Get escaping alias lifetime accounting remains open as described above.
+
+中文：WBC 已补齐该已证明局部类树的所有权与直接同步借用；局部初始化不完整、
+伪造归属、逃逸、跨挂起及越权释放不能获得该能力。此结果不代表普通逃逸类、
+Rc.New/Rc.Get 类对象生命周期或全部平台已经完成。

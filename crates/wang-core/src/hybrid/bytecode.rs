@@ -286,6 +286,8 @@ pub enum Op {
     CallDelegate = 113,
     MakeScopedCallable=114,
     CallScopedCallable=115,
+    NewOwnedObj=116,
+    ReleaseOwnedObj=117,
 }
 
 /// 宿主内置（字符串/集合等）静态签名，供验证器检查调用点。
@@ -1732,6 +1734,8 @@ impl Op {
             113 => Op::CallDelegate,
             114=>Op::MakeScopedCallable,
             115=>Op::CallScopedCallable,
+            116=>Op::NewOwnedObj,
+            117=>Op::ReleaseOwnedObj,
             _ => return None,
         })
     }
@@ -1752,6 +1756,7 @@ impl Op {
                 | Op::CallIndirect
                 | Op::MakeDelegate | Op::CallDelegate | Op::MakeScopedCallable | Op::CallScopedCallable
                 | Op::CallBuiltin
+                | Op::NewOwnedObj | Op::ReleaseOwnedObj
                 | Op::Throw
                 | Op::Rethrow
                 | Op::TaskLaunch
@@ -1961,9 +1966,13 @@ pub trait VmHost {
     fn finish_scoped_callable_result(&mut self,_method:usize,value:Value)->Result<Value,VmError>{self.reject_scoped_callable_escape(value)?;Ok(value)}
     fn reject_scoped_callable_suspend(&mut self)->Result<(),VmError>{Ok(())}
     fn validate_delegate_args(&mut self,_method:usize,_args:&[Value])->Result<(),VmError>{Ok(())}
+    fn prepare_lexical_class_args(&mut self,_method:usize,_args:&[Value])->Result<(),VmError>{Ok(())}
     fn validate_delegate_return(&mut self,_method:usize,_value:Value)->Result<(),VmError>{Ok(())}
     fn resolve_delegate(&mut self,_handle:u64,_signature:crate::ir::delegate::DelegateSig)->Result<usize,VmError>{Err(VmError::Native("E_DELEGATE_TARGET: host does not support typed delegates".into()))}
     fn new_object(&mut self, ty: TypeHandle) -> Result<u64, VmError>;
+    fn new_class_owner(&mut self,_method:usize,_pc:usize,_ty:TypeHandle)->Result<u64,VmError>{Err(VmError::Native("E_WBC_CLASS_OWNER: missing pinned class authority".into()))}
+    fn release_lexical_class(&mut self,_handle:u64)->Result<(),VmError>{Err(VmError::Native("E_WBC_CLASS_OWNER: missing pinned class authority".into()))}
+    fn validate_field_input(&mut self,_object:u64,_field:FieldHandle,value:Value)->Result<(),VmError>{self.reject_callable_escape_args(&[value])}
     fn get_field(&mut self, object: u64, field: FieldHandle) -> Result<Value, VmError>;
     fn set_field(&mut self, object: u64, field: FieldHandle, value: Value) -> Result<(), VmError>;
     /// Method index is the actual executing register frame, never an operand.
@@ -2239,6 +2248,7 @@ pub fn verify_method_types(
                 reg(ins.a, pc)?;
                 reg(ins.b, pc)?;
             }
+            Op::NewOwnedObj|Op::ReleaseOwnedObj=>{reg(ins.a,pc)?;if ins.b!=0||ins.c!=0||(ins.op==Op::ReleaseOwnedObj&&ins.imm!=0){return Err(BytecodeError::BadTag(ins.op as u8));}}
             Op::Const32 | Op::NewObj | Op::GetGlobalI32 | Op::GetGlobalI64
             | Op::GetGlobalF64 | Op::GetGlobalRef => reg(ins.a, pc)?,
             Op::MakeFn => reg(ins.a, pc)?,
@@ -2686,7 +2696,8 @@ pub fn verify_method_types(
                     }
                 }
             }
-            Op::NewObj => write(&mut out, ins.a, RegType::Ref),
+            Op::NewObj|Op::NewOwnedObj => write(&mut out, ins.a, RegType::Ref),
+            Op::ReleaseOwnedObj=>read(&state,ins.a,RegType::Ref,pc)?,
             Op::MakeFn | Op::MakeDelegate => write(&mut out, ins.a, RegType::Ref),
             Op::MakeScopedCallable=>{
                 let sig=&ctx.natives[&MethodHandle(ins.imm)];
@@ -2911,6 +2922,7 @@ pub fn verify_method_types(
                     check(ins.a)?;
                 }
             }
+            Op::ReleaseOwnedObj=>check(ins.a)?,
             Op::GetField | Op::IsNull => check(ins.b)?,
             Op::SetGlobalI32 | Op::SetGlobalI64 | Op::SetGlobalF64 | Op::SetGlobalRef => {
                 check(ins.a)?
@@ -3021,7 +3033,7 @@ fn writes_reg(ins: Instruction) -> Option<u8> {
         | Op::EqI32 | Op::NeI32 | Op::LtI32 | Op::LeI32 | Op::GtI32 | Op::GeI32
         | Op::LtU32 | Op::LeU32 | Op::GtU32 | Op::GeU32
         | Op::LtU64 | Op::LeU64 | Op::GtU64 | Op::GeU64
-        | Op::NewObj | Op::MakeFn | Op::MakeDelegate | Op::MakeScopedCallable | Op::TaskLaunch | Op::TaskLaunchWith | Op::TaskLaunchAsync
+        | Op::NewObj | Op::NewOwnedObj | Op::MakeFn | Op::MakeDelegate | Op::MakeScopedCallable | Op::TaskLaunch | Op::TaskLaunchWith | Op::TaskLaunchAsync
         | Op::GetGlobalI32 | Op::GetGlobalI64 | Op::GetGlobalF64
         | Op::GetGlobalRef | Op::GetField | Op::IsNull
         | Op::CallLocal | Op::CallNative | Op::CallIndirect | Op::CallDelegate | Op::CallScopedCallable | Op::CallBuiltin | Op::CallVirtual
@@ -5176,7 +5188,7 @@ fn run_method_state(
     }
     host.enter_owner_frame(resumed.is_some());
     let mut pins = resource::Registers::default();
-    let prepared=if resumed.is_none()&&unit.methods[method_index].sig.params.contains(&RegType::Ref){host.validate_private_nominal_args(method_index,args).and_then(|_|host.prepare_private_wide_args(method_index,args))}else{Ok(None)};
+    let prepared=if resumed.is_none()&&unit.methods[method_index].sig.params.contains(&RegType::Ref){host.prepare_lexical_class_args(method_index,args).and_then(|_|host.validate_private_nominal_args(method_index,args)).and_then(|_|host.prepare_private_wide_args(method_index,args))}else{Ok(None)};
     let result=match prepared{
         Ok(copies)=>run_body(unit,method_index,copies.as_deref().unwrap_or(args),resumed,host,ctx,method_codes,depth,&mut pins),
         Err(error)=>Err(error),
@@ -5764,6 +5776,8 @@ fn run_body(
                 }
                 return Ok(regs[a]);
             }
+            Op::NewOwnedObj=>{let ty=TypeHandle(ins.imm);host.authorize_new_object(method_index,ty)?;regs[a]=Value::Ref(host.new_class_owner(method_index,pc,ty)?);}
+            Op::ReleaseOwnedObj=>{let handle=expect_ref(regs[a])?;host.release_lexical_class(handle)?;}
             Op::NewObj => {
                 host.authorize_new_object(method_index,TypeHandle(ins.imm))?;
                 let r = host.new_object(TypeHandle(ins.imm))?;
@@ -5777,7 +5791,7 @@ fn run_body(
             Op::SetField => {
                 let obj = expect_ref(regs[a])?;
                 host.authorize_field(method_index,obj,FieldHandle(ins.imm))?;
-                host.reject_callable_escape_args(&[regs[b]])?;
+                host.validate_field_input(obj,FieldHandle(ins.imm),regs[b])?;
                 host.set_field(obj, FieldHandle(ins.imm), regs[b])?;
             }
             Op::IsNull => {

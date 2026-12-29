@@ -171,7 +171,9 @@ pub enum Op {
         dst: Reg,
         key: Box<str>,
         span: Span,
+        leased:bool,
     },
+    ReleaseOwnedObj{owner:Reg,span:Span},
     /// 生成模块级函数值（引用类型；WBC 中编码为方法句柄）。
     FnRef {
         dst: Reg,

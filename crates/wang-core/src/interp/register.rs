@@ -170,7 +170,7 @@ impl<H: Host> Vm<H> {
                 Op::Const(dst, bits) => self.register_words[frame + dst.index()] = bits,
                 Op::StrConst(_, _)
                 | Op::BytesConst(_, _)
-                | Op::NewObj { .. }
+                | Op::NewObj { .. } | Op::ReleaseOwnedObj { .. }
                 | Op::GetField { .. }
                 | Op::SetField { .. }
                 | Op::CallMethod { .. }

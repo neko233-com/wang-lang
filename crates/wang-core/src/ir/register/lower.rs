@@ -409,6 +409,7 @@ pub(super) fn compile(
         checked_resume: project.continuation(&f.key),
         collection_erasure: wbc_annotations&&!is_method&&!f.is_async&&!project.collection_restore_sites.is_empty(),
         collection_origins: if wbc_annotations&&!is_method&&!f.is_async&&!project.collection_restore_sites.is_empty(){collection_origins(project,f)}else{HashSet::new()},
+        scoped_classes:if wbc_annotations&&!is_method&&!f.is_async&&!project.functions.values().any(|f|f.is_extern){crate::ir::ScopedClassPlan::checked(project,f)}else{crate::ir::ScopedClassPlan::default()},
     };
     if lower.body(body, false)? {
         if result != Kind::Void {
@@ -476,6 +477,9 @@ fn reflect_new_table_json(project: &CheckedProject) -> String {
     serde_json::json!({ "classes": classes }).to_string()
 }
 
+#[derive(Clone,Copy,PartialEq,Eq)]
+enum LexicalOwner{Strong,Scalar,Class}
+
 struct Lower<'a> {
     project: &'a CheckedProject,
     module: usize,
@@ -487,7 +491,8 @@ struct Lower<'a> {
     packed_rows: HashMap<crate::ast::ExprId, Vec<Reg>>,
     /// Pinned binding registers introduced in each lexical scope, released on pop.
     scope_pinned: Vec<Vec<Reg>>,
-    owners:Vec<Vec<(Reg,bool)>>,
+    owners:Vec<Vec<(Reg,LexicalOwner)>>,
+    scoped_classes:crate::ir::ScopedClassPlan,
     using_scopes:Vec<Vec<Reg>>,
     packed_owners:[Option<(crate::ir::PackedPlace,Reg)>;2],
     packed_loans:HashMap<crate::ast::ExprId,Reg>,
@@ -585,6 +590,7 @@ pub(crate) fn compile_global_inits(
         checked_resume: None,
         collection_erasure:false,
         collection_origins:HashSet::new(),
+        scoped_classes:crate::ir::ScopedClassPlan::default(),
     };
     for (slot, g) in entries {
         lower.frames.push(Vec::new());
@@ -721,8 +727,8 @@ impl Lower<'_> {
             for j in (0..self.packed_loan_scopes[i].len()).rev(){self.owner_op(crate::ir::packed_wbc::Op::End.id(),self.packed_loan_scopes[i][j].1,span)?;}
             for j in (0..self.using_scopes[i].len()).rev(){self.owner_op(BUILTIN_USING_RELEASE,self.using_scopes[i][j],span)?;}
             for j in (0..self.owners[i].len()).rev(){
-                let (reg,scalar)=self.owners[i][j];
-                self.owner_op(if scalar{crate::hybrid::bytecode::BUILTIN_SCALAR_SUM_RELEASE}else{BUILTIN_OWNER_RELEASE},reg,span)?;
+                let (reg,owner)=self.owners[i][j];
+                match owner{LexicalOwner::Class=>{self.emit(Op::ReleaseOwnedObj{owner:reg,span})?;},LexicalOwner::Scalar=>self.owner_op(crate::hybrid::bytecode::BUILTIN_SCALAR_SUM_RELEASE,reg,span)?,LexicalOwner::Strong=>self.owner_op(BUILTIN_OWNER_RELEASE,reg,span)?,}
             }
         }
         Some(())
@@ -850,9 +856,10 @@ impl Lower<'_> {
                     let reg = self.expr(init)?;
                     let ty=self.project.types.get(init.id as usize)?;
                     let scalar=self.wbc_annotations&&scalar_sum_owner_type(ty);
-                    if scalar||is_scoped_owner(ty)||(self.wbc_annotations&&task_list_type(ty)) {
+                    if self.scoped_classes.roots.contains(&init.id){self.owners.last_mut()?.push((reg,LexicalOwner::Class));}
+                    else if scalar||is_scoped_owner(ty)||(self.wbc_annotations&&task_list_type(ty)) {
                         self.owner_op(if scalar{crate::hybrid::bytecode::BUILTIN_SCALAR_SUM_BIND}else{BUILTIN_OWNER_BIND},reg,stmt.span)?;
-                        self.owners.last_mut()?.push((reg,scalar));
+                        self.owners.last_mut()?.push((reg,if scalar{LexicalOwner::Scalar}else{LexicalOwner::Strong}));
                     }
                     self.pin(reg);
                     self.scope_pinned.last_mut()?.push(reg);
@@ -1107,6 +1114,7 @@ impl Lower<'_> {
             }
             Place::Local(name) => {
                 let dst = self.local(name)?;
+                if self.owners.iter().flatten().any(|(r,owner)|*r==dst&&*owner==LexicalOwner::Class){return None;}
                 let dst_kind = self.kinds[dst.index()];
                 let kind = Kind::of(&store.ty)?;
                 match store.value_plan() {
@@ -1121,7 +1129,8 @@ impl Lower<'_> {
                         } else {
                             self.coerce_kind(src, dst_kind)?
                         };
-                        if let Some((_,scalar))=self.owners.iter().flatten().find(|(reg,_)|*reg==dst).copied().filter(|(_,scalar)|{if *scalar{self.wbc_annotations&&scalar_sum_owner_type(&store.ty)}else{is_scoped_owner(&store.ty)||(self.wbc_annotations&&task_list_type(&store.ty))}}) {
+                        if let Some((_,owner))=self.owners.iter().flatten().find(|(reg,_)|*reg==dst).copied().filter(|(_,owner)|match owner{LexicalOwner::Scalar=>self.wbc_annotations&&scalar_sum_owner_type(&store.ty),LexicalOwner::Strong=>is_scoped_owner(&store.ty)||(self.wbc_annotations&&task_list_type(&store.ty)),LexicalOwner::Class=>false}) {
+                            let scalar=owner==LexicalOwner::Scalar;
                             // Evaluate and adopt first, including when the RHS
                             // borrows the slot being overwritten.
                             self.owner_op(if scalar{crate::hybrid::bytecode::BUILTIN_SCALAR_SUM_BIND}else{BUILTIN_OWNER_BIND},src,span)?;
@@ -3307,6 +3316,7 @@ impl Lower<'_> {
                         dst,
                         key: key.clone().into_boxed_str(),
                         span: expr.span,
+                        leased:false,
                     })?;
                     for init in plan.initializers() {
                         let init = init.ok()?;
@@ -3356,6 +3366,7 @@ impl Lower<'_> {
                     dst,
                     key: key.clone().into_boxed_str(),
                     span: expr.span,
+                    leased:self.scoped_classes.constructors.contains_key(&expr.id),
                 })?;
                 for (fname, _, _) in &def.fields {
                     let (_, value) = fields.iter().find(|(n, _)| n == fname)?;
@@ -5282,6 +5293,7 @@ impl Lower<'_> {
                         dst,
                         key: def.key.clone().into_boxed_str(),
                         span: expr.span,
+                        leased:false,
                     })?;
                     for (field, field_ty, default) in constructor.fields() {
                         let expected = Kind::of(field_ty)?;

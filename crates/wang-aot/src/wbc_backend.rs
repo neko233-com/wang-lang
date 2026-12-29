@@ -103,7 +103,7 @@ fn opcode_name(op: Op) -> &'static str {
         ConvertU32ToF64 => "cvt.u32.f64", ConvertU64ToF64 => "cvt.u64.f64",
         ConvertF64ToU32 => "cvt.f64.u32", ConvertF64ToU64 => "cvt.f64.u64",
         Jmp => "jmp", Jz => "jz", Jnz => "jnz", CallLocal => "call.local",
-        CallNative => "call.native", Ret => "ret", NewObj => "newobj", GetField => "getfield",
+        CallNative => "call.native", Ret => "ret", NewObj => "newobj", NewOwnedObj=>"new.owned.obj", ReleaseOwnedObj=>"release.owned.obj", GetField => "getfield",
         SetField => "setfield", IsNull => "isnull", Throw => "throw", Halt => "halt",
         CallBuiltin => "call.builtin", CallVirtual => "call.virtual", MakeFn => "make.fn",
         GetGlobalI32 => "get.global.i32", GetGlobalI64 => "get.global.i64",
@@ -133,7 +133,7 @@ fn is_supported(op: Op, ret: RegType) -> bool {
         | WrapI64 | IncI64 | WrapI32 | IncI32 | NegI32 | TruncI64ToI32 | WidenI32ToI64
         | ConvertI32ToF64 | ConvertI64ToF64 | ConvertF64ToI32 | ConvertF64ToI64
         | ConvertU32ToF64 | ConvertU64ToF64 | ConvertF64ToU32 | ConvertF64ToU64 => true,
-        CallNative | CallIndirect | MakeDelegate | CallDelegate | MakeScopedCallable | CallScopedCallable | NewObj | GetField | SetField | IsNull | Throw | RemF64
+        CallNative | CallIndirect | MakeDelegate | CallDelegate | MakeScopedCallable | CallScopedCallable | NewObj | NewOwnedObj | ReleaseOwnedObj | GetField | SetField | IsNull | Throw | RemF64
         | XorI64 | ShlI64 | ShrSI64 | ShrUI64 | XorI32 | ShlI32 | ShrSI32 | ShrUI32
         | EqRef | NeRef | CallBuiltin | CallVirtual | MakeFn | GetGlobalI32 | GetGlobalI64
         | GetGlobalF64 | GetGlobalRef | SetGlobalI32 | SetGlobalI64 | SetGlobalF64
