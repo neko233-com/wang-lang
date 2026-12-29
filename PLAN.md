@@ -1,14 +1,27 @@
-# Wang 语言计划（2026-12-25 审核版）
+# Wang 语言计划（2026-12-29 审核版）
 
-**基线：`1.0.0` + 2026-12-23 后的修复。** 本页只把**语言本体必要缺口**列为 P0/P1；产品化、外部库、引擎和应用单列，不再混入语言阻塞项。证据入口：[EVIDENCE.md](EVIDENCE.md)、[基础契约](docs/foundation.md)、[语言参考](docs/language-reference.md)、[WBC 目标](docs/wbc-full-runtime-target.md)、`openspec/changes/*`。
+**发布基线：[`1.0.9`](https://github.com/neko233-com/wang-mig/releases/tag/v1.0.9)（`71ef178`）；主线在此之上持续分阶段交付。** 本页只把**语言本体必要缺口**列为 P0/P1；产品化、外部库、引擎和应用单列，不再混入语言阻塞项。证据入口：[EVIDENCE.md](EVIDENCE.md)、[基础契约](docs/foundation.md)、[语言参考](docs/language-reference.md)、[WBC 目标](docs/wbc-full-runtime-target.md)、`openspec/changes/*`。
 
 ## 0. 审核结论
 
 1. **契约“已签收”是限定范围，不等于全语言完成。** 基础契约已完成的是受证子集；`wang capabilities` 中的 signed 不能外推到通用泛型、完整借用、通用异步、全部 AOT 内建或任意反射/动态入口。
-2. **原计划范围过宽。** 原生代码保护（D07）、大型工程打包（D08）、36 个外部库、BlackEngine/编辑器、OTel/网站/编辑器插件等不是语言语义必要项，移到独立产品/生态轨道，不阻塞语言核心。
+2. **原计划范围过宽。** 原生代码保护（D07）、大型工程打包（D08）、43 个外部库、BlackEngine/编辑器、OTel/网站/编辑器插件等不是语言语义必要项，移到独立产品/生态轨道，不阻塞语言核心。
 3. **Linux 链接口径已变更，必须更正。** `bd2822e5` 后：musl 目标与纯 glibc 程序保持 `-static`；glibc 目标在链接插件宿主（appended host）或程序引用 `wang_ptr_resolve` / `wang_ffi_resolve`（`dlopen` 路径）时改为动态链接，避免静态 glibc 再加载第二份 libc 导致 SIGSEGV。不能再写“Linux 永远 `-static`”。
 4. **目录与验证分开记录。** 2026-12-27 内置包 34 项均为 implemented，逐包 VM / native / WBC 各 350 项通过，见[审计表](docs/builtin-package-audit.md)。外部库作为独立仓库验收。
-5. **最近已落地的新能力不在旧计划中：** 原生 trap 位置可移植（`7d7f4a07`）、有界桌面文件操作/深路径/并行 HTTP 包导入/`wang-fetch`/Zlib 与 JsonWire 数字处理（`2dc64018`）、Linux glibc dlopen 链接修正（`bd2822e5`）。工作树另有未提交的 manifest/锁校验改动，单独验收，不计入本页已完成。
+5. **最近已落地的新能力不在旧计划中：** 原生 trap 位置可移植（`7d7f4a07`）、有界桌面文件操作/深路径/并行 HTTP 包导入/`wang-fetch`/Zlib 与 JsonWire 数字处理（`2dc64018`）、Linux glibc dlopen 链接修正（`bd2822e5`）。锁的原子发布及冲突守卫已在 `afd2521e` 落地；私有 Git 鉴权、manifest/锁校验的完整拒绝与回滚仍单独验收。
+
+6. **最新独立阶段：** `00bd2dcf` 新增 `wang refactor context-batch`；`f01a2e38` 新增无覆盖的新文件原子发布（参见 §2.1、§2.4）。后端非阻塞 TCP、任务树/取消超时及隔离静态 TLS 桥的精确证据见[后端生态生产计划](docs/backend-ecosystem-plan.md)，不将源解释器 `--service` 的 HTTP/2、HTTP/3、QUIC 与 TLS 当作原生 AOT/WBC 网络栈已交付。`917cc2ea` 的 Linux x64 Kiri 纯 C 宿主字节窗口桥已启用断言实跑七组；仍未接入 Wang 生成程序、检查器所有权/可选链接、真实 TLS 网关，不等于完整原生 TLS（[隔离桥证据](crates/wang-tls-runtime/README.md)）。
+
+### 0.1 当前进度与验收口径
+
+| 量表 | 分母 / 计算方式 | 当前证据状态 |
+|---|---|---|
+| 语言必要契约 | [基础契约](docs/foundation.md) 21 个 P0 领域；只计完成全部退出条件且有当前证据的领域，N/21 × 100%。 | 尚未在同一冻结主线候选上完成逐领域重审；N 与百分比待核实。受证子集不算整行签收。 |
+| 加分契约 | 3 个 P1 领域独立统计，不阻塞 P0。 | 保留已有局部证据；不增加语言必要契约分子。 |
+| 主验与跨平台阶段 | 当前用户约定 Win x64 主验、Linux x64 跨平台验收，两条分别记账；以同一冻结候选的实跑全部门禁为通过（分别 0/1 或 1/1，合计 P/2 × 100%）。 | 尚无当前冻结候选的两条完整签收记录；历史 Windows 与 Linux x64 / Kiri 证据各绑定原提交。当前 Mac arm64 定向测试单独记，不替代这两条。 |
+| 定向功能验证 | 对每个阶段公布精确提交、测试选择、实跑平台/后端、通过/失败/unsupported 与未覆盖边界。 | 详见各阶段及证据链接；不同范围的通过数不相加计算语言完成率。 |
+
+完整签收必须能从精确提交复现正例、边界、拒绝与恢复；涉及 VM、WBC、native 的功能须逐端核对，平台限定另注。每个稳定阶段先按影响范围增量编译/定向验证再正常推 main，保留可复用缓存，清理该阶段的临时文件与本次测试进程；功能收齐后才冻结候选、批量跑完整回归。优先本机及 Kiri Linux x64，不依赖 GitHub Actions 预算。历史 Foshan 13/25、历史加权百分比、旧 Linux 计数仅属当时的现场，不混入当前主线分母。下方复选框含跨领域工作项，彼此重叠，不能以勾选比例作为形式契约完成率。
 
 ## 1. P0 · 语言语义与运行时（必须闭合）
 
@@ -56,7 +69,8 @@
 
 ### 2.1 内置标准库收口
 
-- [x] 逐项核对 34 个内置包的真实实现与测试：`libraries.json` 34/34 `implemented`（无 `partial`），逐项源码/测试/文档与当前 VM/native 计数见 `docs/builtin-package-audit.md`（VM 4326 passed/1 skipped、native 4326 passed/0 unsupported，34 个直接测试逐包通过）；跨平台目标显式屏蔽或宿主桥接矩阵见 `docs/platform-capabilities.md`。
+- [x] 逐项核对 34 个内置包的真实实现与测试：`libraries.json` 34/34 `implemented`（无 `partial`），逐项源码/测试/文档与历史该次 VM/native 计数见 `docs/builtin-package-audit.md`（历史该次 VM 4326 passed/1 skipped、native 4326 passed/0 unsupported；34 个直接测试逐包通过，不外推到当前冻结候选）；跨平台目标显式屏蔽或宿主桥接矩阵见 `docs/platform-capabilities.md`。
+- [x] `f01a2e38`：`Sys.FsWriteTextNewAtomic` 与 `fs.write_text_new_atomic_result` 提供新建文本的原子无覆盖发布；macOS 源 VM、WBC 归档、native 定向验证，冲突可恢复。Windows、Linux x64 实跑与全部文件并发尚待单独验证（[文件规范](docs/fs.md)）。
 - [ ] 关闭核心缺口：JSON/YAML 浮点精度/重复键/深度/往返，文件并发与 watch，异步 I/O 命名与真实行为边界，日志滚动/字段/刷新。
 - [x] 34 包清单指定的每个直接测试文件逐例执行 VM、native、WBC，见[审计表](docs/builtin-package-audit.md)及 `cargo test -p wang-core --test wbc_builtin_suites`。其他跨包回归单列。
 
@@ -64,20 +78,23 @@
 
 - [x] F04：真实获准 HTTPS 源从空缓存首装根包/子包（`git_https_fixture` 4/4：根依赖、受准 HTTPS 端口、子包 `--install --commit` Unix/Windows 契约）；传递依赖自动选版与冲突链（HTTPS 传递 `require` 选版/更新 + `git_version_selection` 3/3）；断网按锁 `get`/`run`/`check` 复用、显式升级、失败保留旧锁和回滚（`git_update_rollback` 2/2、`git_package_unix` 2/2）。
 - [ ] 私有源认证边界另证，不把 `file://` 或本地缓存冒充 HTTPS。
-- [ ] 工作树中未提交的 manifest/锁校验改动单独 review、补测试后再合入。
+- [ ] manifest/锁校验的剩余边界：已有 `afd2521e` 原子发布根锁/冲突守卫；继续覆盖错误输入、并发锁冲突、离线约束与失败回滚，不能把该提交当完整包管理签收。
 
 ### 2.3 跨平台工具链与交付
 
 - [ ] 自包含原则：默认产物零目标机环境依赖；Linux musl/纯 glibc 静态；glibc + `dlopen`/插件/宿主按 `bd2822e5` 动态链接并有回归；Windows x64 不依赖 MinGW 运行时；macOS 仅系统库。
-- [ ] 零目标工具链覆盖活跃目标（Linux x64/arm64、Windows x64/arm64、macOS arm64/x64）；Android/iOS 保留 NDK/Xcode 平台 SDK 例外并记录。
+- [ ] 零目标工具链覆盖活跃目标（Linux x64/arm64、Windows x64/arm64、macOS arm64）；Android/iOS 保留 NDK/Xcode 平台 SDK 例外并记录。
+- 当前发布目标仍包括 Windows x64/arm64、Linux x64/arm64、macOS arm64；v1.0.9 起 Intel Mac 已退役。Android/iOS 支持与 SDK/模拟器验证单列。当前阶段用户指定的主验是 Windows x64，跨平台实跑只要求 Linux x64（Kiri 可用）；其他目标的编译、结构与运行证据分别记，不把交叉生成冒充实跑，不把 ARM64 或移动端补证作为此次两条阶段门禁的分母。
 - [ ] 交叉编译实测矩阵：各宿主构建、真实产物头/导入表/无动态解释器（按目标政策）、逐字节可重复、对应目标实跑；交叉插件边界明确拒绝或提供目标宿主。
 - [ ] 工具链用户可见命名统一为平台短名（`linux-x64` 等），不把 `musl` 作为用户可选 flavor；历史资产不改写。
-- [ ] 平台执行补证：Linux arm64、Windows arm64 实跑；Windows MSI 隔离安装/升级/失败回滚/卸载 + PATH/哈希。
+- [ ] Windows x64、Linux x64 当前冻结候选实跑（按 §0.1）；Windows MSI 隔离安装/升级/失败回滚/卸载 + PATH/哈希。
+- [ ] 其他支持目标的补充证据（不阻塞当前两条平台门禁）：Linux arm64、Windows arm64 实跑，macOS arm64、Android/iOS 对应交付验证。
 
 ### 2.4 诊断、编辑器与增量工具
 
 - [x] Agent 精确符号上下文初始子集：`wang refactor context` 复用受检本地普通函数快照与直接调用证明，返回带哈希、UTF-8 区间、截断与遗漏计数的限额 JSON；后续跨包、泛型/方法、持久索引仍独立待完成（见 [Agent CLI](docs/agent-cli.md)）。
 
+- [x] `00bd2dcf`：`wang refactor context-batch` 按输入顺序收集 1–16 个不同普通函数，共享一个源码快照 pin、预算总上限 32768 字节（每项至少 128），各自限制调用点；重复、无效、过期快照或越限则整批拒绝，不写/执行源码。macOS CLI 定向测试 4/4 通过（2 个新批量 + 2 个既有精确上下文测试）；每项仍重新检查，不宣称实现共享增量缓存、泛型、方法或跨包查询（[Agent CLI](docs/agent-cli.md)）。
 - [ ] 稳定诊断码/结构化 JSON/源码位置贯穿所有入口；trap/native 位置可移植（`7d7f4a07` 的持续回归）。
 - [ ] 持久化按模块语义索引、真正增量检查/生成/缓存与源码读取量/命中率证据；不全量重查冒充增量。
 - [ ] 重构（应用补丁/跨包/方法/泛型/动态引用）、补全、跳转、调试、覆盖、LSP 与 Rider/IntelliJ、VS Code、OpenIDEA、TS API 同步验证。
@@ -97,8 +114,8 @@
 - **D07 原生代码保护**（混淆/加密/受保护会话/生产信任存储与客户端闭环）：安全与发行轨道；当前仅局部 API/夹具证据，不为语言核心阻塞。
 - **D08 大型游戏工程**（百 GB/TB 目标、资源分片、分区增量发布）：规模性能轨道；沿用 KB/MB 与虚拟偏移验证边界。
 - **WBC native slab / 热点 native 化 / 额外 JIT**：性能可选轨道；不进入语言正确性或下载型热更包。
-- **36 个外部官方库**（目录标记 19 implemented / 17 partial）与 F04 之外的服务生态：独立仓库逐库验收；不把库清单当语言核心完成度。
-- **BlackEngine / BlackEngine-Editor / wang-gui / 引擎 hub / 应用模板**：独立项目；语言发布不等待引擎功能。
+- **43 个外部官方库**（目录标记 19 implemented / 24 partial，以 `libraries/libraries.json` 为准；见[后端生态生产计划](docs/backend-ecosystem-plan.md)）与 F04 之外的服务生态：独立仓库逐库验收；不把库清单当语言核心完成度。
+- **BlackEngine / BlackEngine-Editor / wang-gui / OpenSpine / 应用模板**：独立项目；语言发布不等待引擎功能；不再维护独立 BlackEngine-Hub。
 - **Wasm 实验后端、物理设备商店签名、真实 OTel collector、网站/编辑器插件/ci 格式治理**：按产品需要单列。
 
 ## 4. 建议执行顺序
@@ -108,9 +125,9 @@
 | 1 | WBC 全语言 lowering + 差分闭环 | Tour/错误/堆栈/取消/热更语料 VM=WBC=Cranelift；缺口显式列出 |
 | 2 | 泛型/枚举/异步/闭包/所有权与持久身份 | 每项有正例/边界/拒绝和 VM+native+WBC 证据；无静默回退 |
 | 3 | 原生 AOT 与标准库一致性 | unsupported 清单清零或稳定拒绝；34 内置包逐项核对 |
-| 4 | 跨平台打包/交叉编译/平台执行与安装 | 目标矩阵真实执行、可重复产物、glibc dlopen 回归、MSI 生命周期 |
+| 4 | 跨平台打包/交叉编译/平台执行与安装 | 当前两条主验平台真实执行、可重复产物、glibc dlopen 回归、MSI 生命周期；其他支持目标补证单列 |
 | 5 | 工具链与包管理 | F04 HTTPS/锁/选版/回滚；诊断/增量/编辑器同步；长稳性能门禁 |
 
 ## 5. 历史记录
 
-旧 W 批次、历史加权百分比、7/25 快照和旧平台计数只保留在 [EVIDENCE.md](EVIDENCE.md) 与历史验证文档，不再作为当前计划口径。
+旧 W 批次、历史加权百分比、7/25 与 Foshan 13/25 快照和旧平台计数只保留在 [EVIDENCE.md](EVIDENCE.md) 与历史验证文档，不再作为当前计划口径。
