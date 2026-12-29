@@ -1,0 +1,26 @@
+// The field location is readonly; the directly allocated buffer remains mutable.
+class Holder { private readonly data: bytes; marker: int32; }
+fn patch(var data:bytes, value:int32)->int32 { data[0]=value; return data[0] as int32; }
+fn fill(var data:bytes, value:int32)->int32 {
+    const result=patch(data,value);
+    Simd.Store(data,0,Simd.Int32x4(value,value,value,value));
+    return result;
+}
+fn pair(var first:bytes,var second:bytes) { first.Set(0,11); second.Set(0,22); }
+@Test fn PrivateFieldByteReborrowWritesOriginal() {
+    const left=new Holder{data:Bytes.New(16),marker:17};
+    const right=new Holder{data:b"0123456789abcdef",marker:29};
+    AssertEq(fill(left.data,7),7);
+    AssertEq(left.data.Get(0),7);
+    AssertEq(left.data.Len(),16);
+    AssertEq(left.marker,17);
+    AssertEq(fill(left.data,9),9);
+    AssertEq(left.data[0],9);
+    pair(left.data,right.data);
+    AssertEq(left.data.Get(0),11);
+    AssertEq(right.data.Get(0),22);
+    AssertEq(right.marker,29);
+    AssertEq(fill(right.data,6),6);
+    AssertEq(right.data.Get(0),6);
+}
+fn main(){ PrivateFieldByteReborrowWritesOriginal(); Io.Println("private field bytes reborrow passed"); }

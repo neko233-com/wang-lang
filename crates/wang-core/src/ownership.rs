@@ -40,6 +40,9 @@ struct Binding {
     moved: bool,
     take_eligible: bool,
     fresh_bytes: bool,
+    // Independent, unexposed local class with one directly allocated private
+    // readonly bytes field; never a general take or mutable-class fact.
+    fresh_private_bytes_owner: bool,
     // A detached Slice allocation is usable for a scoped write window or
     // exclusive var bytes loan; it is not general byte-growth authority.
     fresh_slice_for_write_window: bool,
@@ -94,6 +97,7 @@ impl State {
                 to.moved |= from.moved;
                 to.take_eligible &= from.take_eligible;
                 to.fresh_bytes &= from.fresh_bytes;
+                to.fresh_private_bytes_owner &= from.fresh_private_bytes_owner;
                 to.fresh_slice_for_write_window &= from.fresh_slice_for_write_window;
                 if to.fresh_for_tcp_window != from.fresh_for_tcp_window {
                     to.fresh_for_tcp_window = None;

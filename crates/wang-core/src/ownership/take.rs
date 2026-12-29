@@ -41,6 +41,27 @@ fn class_handle(project: &CheckedProject, ty: &Type) -> bool {
     }
 }
 
+/// One immutable field location on an otherwise shallow concrete class.
+/// The bytes payload itself remains mutable, like a readonly array handle.
+fn private_bytes_field(def: &crate::checker::StructDef) -> Option<&str> {
+    if def.is_value || !def.type_params.is_empty() || def.generic_instance.is_some()
+        || !def.implements.is_empty() || !def.annotations.is_empty() {
+        return None;
+    }
+    let mut bytes = None;
+    for (name, ty, _) in &def.fields {
+        if *ty == Type::Bytes {
+            if bytes.is_some() || !def.private_fields.contains(name) || !def.readonly_fields.contains(name) {
+                return None;
+            }
+            bytes = Some(name.as_str());
+        } else if !copy_field(ty) {
+            return None;
+        }
+    }
+    bytes
+}
+
 pub(crate) fn check_explicit_parameters(
     project: &CheckedProject,
     byte_growth: &mut HashMap<ExprId, ByteGrowth>,
@@ -180,6 +201,34 @@ impl Proof<'_> {
         self.is_bytes(expr) && (matches!(expr.kind, ExprKind::BytesLit(_))
             || matches!(self.project.resolutions.get(expr.id as usize),
                 Some(Res::Builtin { name }) if name == "Bytes.New"))
+    }
+
+    fn fresh_private_bytes_owner(&self, expr: &Expr) -> bool {
+        if !matches!(expr.kind, ExprKind::StructLit { .. }) { return false; }
+        let Ok(plan) = ConstructorPlan::lower(self.project, expr) else { return false };
+        if plan.definition.module != self.function.module { return false; }
+        let Some(field) = private_bytes_field(plan.definition) else { return false };
+        plan.initializers().any(|init| init.is_ok_and(|init| {
+            init.name == field && *init.ty == Type::Bytes && self.fresh_bytes(init.expression)
+        }))
+    }
+
+    /// Exact local receiver and checked field declaration, independent of
+    /// the fresh-owner state. No global, parameter, nested or erased place.
+    fn private_bytes_receiver<'e>(&self, expr: &'e Expr) -> Option<(&'e str, &'e Expr)> {
+        if !matches!(expr.kind, ExprKind::Field { .. }) { return None; }
+        let crate::ir::FieldPlan::Instance(member) = crate::ir::FieldPlan::lower(self.project, expr).ok()? else {
+            return None;
+        };
+        if member.definition.module != self.function.module
+            || private_bytes_field(member.definition)? != member.name
+            || member.slot()?.ty != &Type::Bytes
+            || !matches!(self.project.resolutions.get(member.receiver.id as usize), Some(Res::None))
+        {
+            return None;
+        }
+        let ExprKind::Ident(name) = &member.receiver.kind else { return None };
+        Some((name, member.receiver))
     }
 
     fn buffer_base(&self, expr: &Expr) -> bool {
@@ -338,6 +387,7 @@ impl Proof<'_> {
                     Binding {
                         take_eligible: self.fresh(init),
                         fresh_bytes: self.fresh_bytes(init),
+                        fresh_private_bytes_owner: self.fresh_private_bytes_owner(init),
                         fresh_slice_for_write_window: self.detached_slice_binding(init),
                         fresh_for_tcp_window: self.tcp_window_birth(init),
                         arena,
@@ -378,6 +428,7 @@ impl Proof<'_> {
                             *binding = Binding {
                                 take_eligible: self.fresh(&store.rhs),
                                 fresh_bytes: self.fresh_bytes(&store.rhs),
+                                fresh_private_bytes_owner: self.fresh_private_bytes_owner(&store.rhs),
                                 arena,
                                 ..Binding::default()
                             };
@@ -519,6 +570,7 @@ impl Proof<'_> {
             if expose {
                 binding.take_eligible = false;
                 binding.fresh_bytes = false;
+                binding.fresh_private_bytes_owner = false;
                 binding.fresh_slice_for_write_window = false;
                 if !preserve_tcp {
                     binding.fresh_for_tcp_window = None;
@@ -530,6 +582,10 @@ impl Proof<'_> {
     fn inspect_base(&mut self, base: &Expr, state: &mut State) {
         if let ExprKind::Ident(name) = &base.kind {
             self.read(name, base, state, false);
+        } else if let Some((name, receiver)) = self.private_bytes_receiver(base) {
+            // Existing scalar byte index/Len/Get/Set inspect the place
+            // without exposing the mutable buffer as a value.
+            self.read(name, receiver, state, false);
         } else {
             self.expression(base, state);
         }
@@ -568,6 +624,18 @@ impl Proof<'_> {
     }
 
     fn mutable_argument<'a>(&mut self, operand: &'a Expr, state: &mut State) -> Option<&'a str> {
+        if self.is_bytes(operand) && !self.function.is_async {
+            if let Some((name, receiver)) = self.private_bytes_receiver(operand) {
+                if self.conflicts_with_var(name, receiver) { return None; }
+                if state.binding(name).is_some_and(|binding| binding.fresh_private_bytes_owner && !binding.moved) {
+                    // Reserve the entire unique local, not just the field
+                    // spelling: even another scalar projection conflicts
+                    // until all operands and the direct call have completed.
+                    self.reserved.insert(name.to_owned());
+                    return Some(name);
+                }
+            }
+        }
         if let ExprKind::Ident(name) = &operand.kind {
             if self.conflicts_with_var(name, operand) {
                 return None;
@@ -597,7 +665,7 @@ impl Proof<'_> {
         }
         self.report(operand, E_VAR_OWNER,
             if self.is_bytes(operand) {
-                "var bytes requires a fresh unaliased byte local from a literal, Bytes.New or direct Slice, or an exclusive bytes formal"
+                "var bytes requires a fresh unaliased byte local from a literal, Bytes.New or direct Slice, an exclusive bytes formal, or the private readonly bytes field of a directly constructed unexposed local owner"
             } else { "var requires a fresh unaliased class local or a still-owned take parameter" });
         self.expression(operand, state);
         None
@@ -761,7 +829,14 @@ impl Proof<'_> {
                 }
             }
             ExprKind::Field { base, .. } => {
-                if !matches!(
+                if let Some((name, receiver)) = self.private_bytes_receiver(expr) {
+                    // A first-class field read may alias the underlying
+                    // buffer. Revoke only the projection-owner fact.
+                    self.read(name, receiver, state, false);
+                    if let Some(binding) = state.binding_mut(name) {
+                        binding.fresh_private_bytes_owner = false;
+                    }
+                } else if !matches!(
                     self.project.resolutions.get(expr.id as usize),
                     Some(Res::Global { .. })
                 ) {
@@ -792,8 +867,31 @@ impl Proof<'_> {
                     }
                 }
             }
-            ExprKind::Unary { expr, .. } | ExprKind::Await(expr) | ExprKind::Cast { expr, .. } => {
+            ExprKind::Await(inner) => {
+                self.expression(inner, state);
+                if self.reserved.iter().any(|name| state.binding(name).is_some_and(|b| b.fresh_private_bytes_owner)) {
+                    self.report(expr, E_BORROW_ESCAPE, "a private field bytes loan cannot cross an await");
+                }
+                for scope in &mut state.scopes {
+                    for binding in scope.values_mut() { binding.fresh_private_bytes_owner = false; }
+                }
+            }
+            ExprKind::Unary { expr, .. } | ExprKind::Cast { expr, .. } => {
                 self.expression(expr, state)
+            }
+            ExprKind::Lambda { body, .. } => {
+                // Do not allow a deferred expression to retain an owner
+                // or its field beyond the lexical call. Conservative on
+                // shadowing and unrelated deferred bodies; no new capture ABI.
+                if !state.scopes.iter().any(|scope| scope.values().any(|b| b.fresh_private_bytes_owner)) { return; }
+                let mut captured = body.as_ref().clone();
+                crate::ast::visit_expr_mut(&mut captured, &mut |part| {
+                    if let ExprKind::Ident(name) = &part.kind {
+                        if state.binding(name).is_some_and(|b| b.fresh_private_bytes_owner) {
+                            self.read(name, part, state, true);
+                        }
+                    }
+                });
             }
             ExprKind::Int(_)
             | ExprKind::WideInt(_)
@@ -801,7 +899,6 @@ impl Proof<'_> {
             | ExprKind::Bool(_)
             | ExprKind::BytesLit(_)
             | ExprKind::EnumVariant { .. }
-            | ExprKind::Lambda { .. }
             | ExprKind::TypeApply { .. } => {}
         }
     }

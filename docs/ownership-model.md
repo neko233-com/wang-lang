@@ -118,7 +118,7 @@ fn use_item() -> int32 {
 
 可借用实参必须是尚未暴露且能证明由独立构造得到的局部句柄，或仍拥有的 `take` 形参；不能直接借临时构造、全局、字段、容器或 `any` 句柄。`const`/`var` 局部绑定均可使用，只借用对象本身，不重绑调用方的变量。同一调用从左到右求值：先复制字段再借用可行（上例）；借用一旦开始，后续实参不能再访问同一对象，即使是字段读取。两个独立对象可以同时借用。此有限证明不需要 `--ownership`，也不改变没有显式修饰符的程序。`wang symbols --json` 只在对应符号行附加从 0 起算的 `mutable_parameter_indices`。
 
-另一个受限子集是 `var data: bytes`（`byte[]`）：调用方保留同一缓冲区，不克隆、不转移所有权。仅接受尚未暴露的独立局部缓冲区（字面量、`Bytes.New`、直接 `Slice` 产生的新缓冲区）或另一个独占 `var bytes` 形参的同步直接再借用。函数可以使用索引、`Len/Get/Set`、已解析的同步 SIMD Load/Store，返回 `void` 或值标量；禁止别名、重新绑定、字段/全局/容器/临时实参、任意普通调用转发、任务、函数值、捕获或返回缓冲区。普通调用可能使本地独占资格失效，不自动推断无逃逸；读取可直接使用索引/Get/Len 或同样的限定 `var bytes` 辅助函数。参数按从左到右独占保留，后续参数不得再次访问该字节对象，包括读取。该证明无须 `--ownership`；Mac VM、WBC、native AOT 使用同一调用方缓冲区对拍通过。WBC 方法在内部标记 `SOURCE_ONLY`，不导出且拒绝宿主入口；此断言不宣称任意手工篡改内部 WBC 的别名数据流均已证明。原生 AOT 保持内部链接、不扩大公共 ABI。示例见 [ExclusiveBytesBorrow](../tests/ExclusiveBytesBorrow.test.wang)。
+另一个受限子集是 `var data: bytes`（`byte[]`）：调用方保留同一缓冲区，不克隆、不转移所有权。仅接受尚未暴露的独立局部缓冲区（字面量、`Bytes.New`、直接 `Slice` 产生的新缓冲区）或另一个独占 `var bytes` 形参的同步直接再借用，另外支持下文严格限定的本地唯一对象私有只读字节字段投影。函数可以使用索引、`Len/Get/Set`、已解析的同步 SIMD Load/Store，返回 `void` 或值标量；禁止别名、重新绑定、除下文受检投影外的字段/全局/容器/临时实参、任意普通调用转发、任务、函数值、捕获或返回缓冲区。普通调用可能使本地独占资格失效，不自动推断无逃逸；读取可直接使用索引/Get/Len 或同样的限定 `var bytes` 辅助函数。参数按从左到右独占保留，后续参数不得再次访问该字节对象，包括读取。该证明无须 `--ownership`；Mac VM、WBC、native AOT 使用同一调用方缓冲区对拍通过。WBC 方法在内部标记 `SOURCE_ONLY`，不导出且拒绝宿主入口；此断言不宣称任意手工篡改内部 WBC 的别名数据流均已证明。原生 AOT 保持内部链接、不扩大公共 ABI。示例见 [ExclusiveBytesBorrow](../tests/ExclusiveBytesBorrow.test.wang)。
 
 ### 带一个强引用字段的局部值
 
@@ -236,3 +236,70 @@ Follow-up after narrow mandatory exclusive `var bytes` validation: retired the p
 `scripts/verify-view-lifetime.py --compiler <exact Wang path> --compiler-sha256 <sha256>` verifies one owned bytes buffer and a scoped subview: exact write-through, detached slice independence, then owner Clear and a fresh empty view. Four independent operations on the stale view (Get, Set, Sub, AsString) each fail with the expected backing-window generation diagnostic and no continuation. The former borrowed-return example is now a checked same-scope parameter read returning a scalar, plus a stable global-owner local read; the separate negative source must report E_BORROW_ESCAPE. Returning a parameter-derived view is not a supported lifetime contract.
 
 Wang 1.0.10 exact compiler SHA-256 `433ffe0c37a1d43189145746bbfb9574059799c911e056273d65826657e774c3` (privacy follow-up 7d2ec809), Mac arm64: strict positive and negative checks passed; source VM, executable WBC and ordinary native each accepted the exact positive, rejected all four stale operations, and passed the migrated local-read case 1/1. This is scoped lifecycle evidence, not whole-domain/platform signoff or proof of arbitrary aliased receiver-field/lifetime-return support. Linux x64 and Windows x64 final candidate execution remain pending.
+
+
+## Exclusive private readonly byte-field projection
+
+A directly constructed, still-unexposed local ordinary concrete class may
+lend its single **private readonly bytes** field to an existing direct
+synchronous `var bytes` helper. The immutable field location does not
+imply immutable bytes content. The class is declared in the same module
+as the caller, has no generic instance/annotations/interfaces, and all its
+other fields are copy scalar/enum/string types. The field initializer
+must be a direct byte literal or `Bytes.New`, never an existing byte
+reference or opaque returned value. This is independent of the existing
+shallow-class `take`/var authority.
+
+For example:
+
+~~~wang
+class Holder {
+    private readonly data: bytes;
+    marker: int32;
+}
+fn patch(var data:bytes, value:int32) {
+    data.Set(0,value);
+}
+fn demo() {
+    const holder=new Holder {data:Bytes.New(16),marker:7};
+    patch(holder.data,9);
+    AssertEq(holder.data.Get(0),9);
+    patch(holder.data,11);
+    AssertEq(holder.data.Get(0),11);
+}
+~~~
+
+The proof reserves the whole local receiver over operand evaluation and
+the direct call: repeated/sibling field or receiver reads within that
+loan are refused. Distinct independently allocated receivers may be
+borrowed together. Safe direct scalar field or byte index/Len/Get/Set
+inspection does not publish the buffer. Reading the field as a value,
+exposing its owner (including reflection, assignment to a global,
+ordinary arguments, aliasing or deferred capture), and suspension revoke
+the independent fact; branch joins intersect it. Async observers,
+parameter/self/nested/global receiver projections, public or mutable
+field locations, multiple owned fields, returned factories, arbitrary
+reference borrowing and escaping var remain outside this scope.
+Reborrowing uses the existing byte object, not a cloned buffer or
+copy-back transform. Existing source-only WBC private-call/field checks
+and native local ABI are unchanged; this does not authenticate arbitrary
+rewritten unsigned bytecode alias flow.
+
+Exact Mac Wang 1.0.10 combined candidate SHA-256
+`5971478393463dc7aa63ad6f4f634126a4fa9cb8977f6648cca1d5a07be8c83c`.
+[PrivateFieldByteReborrow](../tests/PrivateFieldByteReborrow.test.wang):
+strict ownership zero diagnostics, actual source VM, executable WBC and
+ordinary native each 1/1 (unsupported 0). Repeated direct and nested
+reborrow, SIMD mutation through existing helper, exact original buffer
+observations and disjoint two-owner writes. Core
+`private_field_byte_reborrow` 3/3 including 16 exact diagnostic refusal
+cases and 3 rejected task/deferred captures; adjacent
+`exclusive_bytes_borrow` 2/2. Source-only var methods retain code
+and no host export. No new Linux/Windows execution or general ownership
+P0 signoff.
+
+中文：只有同模块直接构造、仍未暴露的唯一具体对象的一个
+`private readonly bytes` 字段可同步独占再借用；字段句柄不重新赋值，
+缓冲区内容直接修改。整个接收者在参数求值期间保留，别名、全局、
+反射、任务/捕获或挂起使资格失效。三后端实际对拍通过，不涉及一般
+成员借用或无签名存档的真实性。
