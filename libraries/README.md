@@ -341,3 +341,16 @@ separate; catalog count 7 is for the root suite only. Source snapshot pin
 62a7dcb contains both modules. Exact service and temporary output removed;
 shared dependency cache retained. No cluster/consensus, durable delivery or
 crash-restart, TLS, external service, full-platform or production claim.
+
+### AI SSE assembler follow-up (2026-12-29)
+
+[wang-ai d30f092](https://github.com/neko233-com/wang-ai/commit/d30f092a5e3785666696b611f7a27dcf22a19a75)
+keeps decoder mutation inside its single owner; strict package check passes,
+8 original Mac VM/native cases each. [acb8681](https://github.com/neko233-com/wang-ai/commit/acb86819b9d467fdf020ae98edb0f72a29f2d342)
+adds bounded ordered SSE tool-call assembly over fragmented UTF-8 byte input,
+stable unique IDs and complete metadata, exact arguments, explicit finish/DONE
+and EOF, failure with no call publication. Strict package and consumer check,
+5 new VM/native tests each; 9 bilingual API functions. All synthetic offline,
+no provider credentials/calls, transport, authorization or execution; no
+cross-platform or production signoff. Catalog pin acb8681, 13 total focused
+cases per lane across the two stages, not a full platform run.
