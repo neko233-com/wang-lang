@@ -1,0 +1,10 @@
+pub class Child { value:int32; }
+pub class Vault {
+    private secret:int32;
+    private hidden:Child;
+    visible:int32;
+    child:Child;
+}
+pub fn Make()->Vault {
+    return new Vault {secret:41,hidden:new Child{value:19},visible:7,child:new Child{value:23}};
+}

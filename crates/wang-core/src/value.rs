@@ -46,6 +46,26 @@ pub struct ObjectCell {
     pub(crate) wbc_nominal: Option<(Arc<()>, u32)>,
 }
 
+impl ObjectCell {
+    /// Public C embedding projection only. A verified WBC private-class
+    /// identity carries sorted private slot indices in its reserved key.
+    /// The cell must still have the pinned nominal authority; never infer
+    /// privacy or permission from a display name or an untagged object.
+    #[doc(hidden)]
+    pub fn abi_private_wbc_slots(&self) -> Result<Option<Vec<u32>>, &'static str> {
+        use crate::hybrid::container::private_field_map;
+        let object=self.inner.try_borrow().map_err(|_|"object is already borrowed")?;
+        if !object.key.starts_with(private_field_map::PREFIX) { return Ok(None); }
+        if self.wbc_nominal.is_none() { return Err("private WBC object has no nominal authority"); }
+        let scope=private_field_map::parse(&object.key).map_err(|_|"invalid private WBC object stamp")?
+            .ok_or("missing private WBC object stamp")?;
+        if scope.display!=object.name || scope.fields.iter().any(|slot|*slot as usize>=object.fields.len()) {
+            return Err("private WBC slots contradict object metadata");
+        }
+        Ok(Some(scope.fields))
+    }
+}
+
 impl std::ops::Deref for ObjectCell {
     type Target = RefCell<Obj>;
     fn deref(&self) -> &Self::Target { &self.inner }

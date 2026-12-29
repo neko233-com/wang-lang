@@ -1,0 +1,4 @@
+import "West.wang" as west;
+import "East.wang" as east;
+pub fn MakeWest()->west.Vault { return west.Make(); }
+pub fn MakeEast()->east.Vault { return east.Make(); }

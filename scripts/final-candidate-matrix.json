@@ -266,22 +266,24 @@
     {
       "id": "abi",
       "status": "implementation-gap",
-      "evidence": "Explicit FFI/type rejection, native symbol lookup and Win64 mixed FFI/cross-process fixtures; embedded Win64 Types COFF source marker validation on all host links and actual NEKO233 raw/large reader relink red→green 1a4ce97f (not broad ABI validation). Normative precheck: internal same-version ABI, independent checked C ABI v2 with explicit length and ownership, no raw internal handles. Private callable/record ABI proofs do not export those internal carriers.",
-      "gap": "Actual common-candidate Windows/Linux supported C ABI version/ownership/length positive and negative host calls; fail closed for excluded callback/value-layout/native-slab shapes. Cross-link alone is not execution. No claim arbitrary C callbacks are normative.",
+      "evidence": "Explicit FFI/type rejection, native symbol lookup and Win64 mixed FFI/cross-process fixtures; embedded Win64 Types COFF source marker validation on all host links and actual NEKO233 raw/large reader relink red→green 1a4ce97f (not broad ABI validation). Normative precheck: internal same-version ABI, independent checked C ABI v2 with explicit length and ownership, no raw internal handles. Private callable/record ABI proofs do not export those internal carriers. Actual independent C host privacy and callable preflight 6/6 (Mac arm64 compiler ceb6cbd0, lib557cacfb), malformed untagged reserved identity 1/1; historical source generation and exact WBC same-name class projection, public writes positive, not general WBC typed mutation.",
+      "gap": "Current WBC public class writes still use untyped legacy fallback; exact pinned field type/readonly admission requires repair, not a privacy failure. Actual common-candidate Windows/Linux supported C ABI v2 ownership/length positive and negative host calls and explicit rejected FFI shapes remain. Cross-link alone is not execution. No arbitrary C callback requirement.",
       "paths": [
         "crates/wang-core/tests/dll_signatures.rs",
         "crates/wang-core/tests/capability_ffi_gate.rs",
         "crates/wang-aot/tests/win64_mixed_ffi.rs",
         "crates/wang-aot/tests/macos_symbol_lookup.rs",
         "tests/embed-record-abi.ps1",
-        "scripts/verify-native-ffi.ps1"
+        "scripts/verify-native-ffi.ps1",
+        "scripts/verify-embed-abi-candidate.py",
+        "tests/embed-private-callable-abi.c"
       ]
     },
     {
       "id": "modules",
-      "status": "implementation-gap",
-      "evidence": "Pinned Git root/subpackages, paths, semver selection, local graph why, secure HTTPS fixture and pruning support; explicit reachable historical snapshot a1e0a916 and peer exact compatible lock convergence. Agent context-batch single checked local graph 45c41543 is not a persistent/cross-package index. Explicit cold multi-source root/member all-pinned acquisition cc71171a, real HTTPS fixture3/3 and public Redis/jobs cold→offline strict/native/VM consumer b55b8884; no implicit cross-source acquisition or general solver. Explicit root-only v3 pinned package opt-in 12169475, no implicit remote solve. Exact installed mixed-source HTTPS TestFile rechecks 49fcd39b and 30d6077e. Normative precheck: source/name/locked version plus module path and declaration; alias must not change identity. Persistent cross-package Agent index is tooling P1, not package identity acceptance.",
-      "gap": "Current exact supported local/file and named HTTPS graph, same-name sources, transitive/monorepo lock conflict, offline restoration and capability/pruning on both intended hosts still need common-candidate gates; private Windows ACL and approved authentication scope verified separately. No arbitrary remote solver requirement.",
+      "status": "ready-for-domain-recheck",
+      "evidence": "Pinned Git root/subpackages, paths, semver selection, local graph why, secure HTTPS fixture and pruning support; explicit reachable historical snapshot a1e0a916 and peer exact compatible lock convergence. Agent context-batch single checked local graph 45c41543 is not a persistent/cross-package index. Explicit cold multi-source root/member all-pinned acquisition cc71171a, real HTTPS fixture3/3 and public Redis/jobs cold→offline strict/native/VM consumer b55b8884; no implicit cross-source acquisition or general solver. Explicit root-only v3 pinned package opt-in 12169475, no implicit remote solve. Exact installed mixed-source HTTPS TestFile rechecks 49fcd39b and 30d6077e. Normative precheck: source/name/locked version plus module path and declaration; alias must not change identity. Persistent cross-package Agent index is tooling P1, not package identity acceptance. Portable current Mac actual local graph runner 8/8 on ceb6cbd0, graph355bece9: separate same-name packages, nested/file/builtin/alias identities, relocation byte equality, strict VM/WBC/native, exact package pruning preserves peer, profile/alias/outside refusal. Historical Win local/lock/pruning proof and real HTTPS acquisition receipts separate; no known implemented-scope defect from current audit.",
+      "gap": "Execute exact portable graph and native pruning on frozen actual Windows/Linux hosts, plus named HTTPS acquisition/transitive lock conflict/offline restore and capability admission on intended hosts. No arbitrary remote solver or persistent cross-package Agent index requirement; current candidate not signed.",
       "paths": [
         "crates/wang-core/tests/ambiguous_git_lock.rs",
         "crates/wang-cli/tests/git_package_unix.rs",
@@ -291,7 +293,8 @@
         "crates/wang-cli/tests/internal_package_workspace.rs",
         "crates/wang-cli/tests/portable_package_graph.rs",
         "crates/wang-cli/tests/package_pruning.rs",
-        "crates/wang-cli/tests/refactor_context.rs"
+        "crates/wang-cli/tests/refactor_context.rs",
+        "scripts/verify-module-graph-candidate.py"
       ]
     },
     {

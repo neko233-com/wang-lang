@@ -1,0 +1,2 @@
+pub class Vault { secret:int32; visible:int32; }
+pub fn Make()->Vault { return new Vault {secret:51,visible:13}; }

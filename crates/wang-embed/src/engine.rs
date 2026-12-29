@@ -793,6 +793,11 @@ impl WangEngine {
             );
             return WangStatus::NoFunction;
         };
+        if crate::values::private_callable_signature(function) {
+            self.report(WangStatus::UnsupportedValue, module.unwrap_or(""), "",
+                "private callable signatures are not part of the embedding ABI");
+            return WangStatus::UnsupportedValue;
+        }
         if resource_signature(function) {
             self.report(WangStatus::UnsupportedValue, module.unwrap_or(""), "",
                 "runtime resource signatures are not part of the embedding ABI");
@@ -1060,6 +1065,14 @@ impl WangEngine {
         Ok(())
     }
 
+    pub(crate) fn value_get_key(&self,handle:WangValueHandle,key:&str)->Result<Value,WangStatus>{
+        self.values.get_key(handle,key)
+    }
+
+    pub(crate) fn value_next(&self,handle:WangValueHandle,cursor:usize)->Result<Option<(Value,Value)>,WangStatus>{
+        self.values.next(handle,cursor)
+    }
+
     pub(crate) fn value_set_key(
         &mut self,
         handle: WangValueHandle,
@@ -1067,6 +1080,7 @@ impl WangEngine {
         arg: &WangValue,
         mut value: Value,
     ) -> Result<(), WangStatus> {
+        self.values.authorize_key(handle,key)?;
         if self.set_current_class_field(handle, key, arg, &mut value)? {
             return Ok(());
         }
@@ -1104,7 +1118,7 @@ impl WangEngine {
         let field = FieldWrite::resolve(class, key).ok_or(WangStatus::Invalid)?;
         let (index, name, ty) = match field.slot {
             FieldWriteSlot::Missing => return Ok(false), // legacy dynamic field policy
-            FieldWriteSlot::Readonly(_) => return Err(WangStatus::Invalid),
+            FieldWriteSlot::Readonly(_) | FieldWriteSlot::Private(_) => return Err(WangStatus::Invalid),
             FieldWriteSlot::ExplicitOnly(_) => return Err(WangStatus::UnsupportedValue),
             FieldWriteSlot::Writable { index, name, ty } => (index, name, ty),
         };

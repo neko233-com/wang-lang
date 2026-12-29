@@ -42,16 +42,23 @@ fn issue(last: &AtomicU64) -> Result<WangValueHandle, WangStatus> {
 
 // Weak allocation identity does not retain a retired project or mistake a
 // recycled ordinal/epoch for the same checked program.
+type PrivateClassFields = HashMap<String, Vec<String>>;
+
 #[derive(Clone, Default)]
-pub(crate) struct ValueOrigin(Option<Weak<CheckedProject>>);
+pub(crate) struct ValueOrigin {
+    project: Option<Weak<CheckedProject>>,
+    // Only the exact private declaration names, never the retired project.
+    // All registry handles originating in one generation share this snapshot.
+    private_fields: Option<Arc<PrivateClassFields>>,
+}
 
 impl ValueOrigin {
     pub(crate) fn from_project(project: Option<&Arc<CheckedProject>>) -> Self {
-        Self(project.map(Arc::downgrade))
+        Self { project: project.map(Arc::downgrade), private_fields: None }
     }
 
     pub(crate) fn same_as(&self, other: &Self) -> bool {
-        match (&self.0, &other.0) {
+        match (&self.project, &other.project) {
             (Some(a), Some(b)) => Weak::ptr_eq(a, b),
             (None, None) => true,
             _ => false,
@@ -68,6 +75,33 @@ struct Entry {
 #[derive(Default)]
 pub struct ValueRegistry {
     entries: HashMap<WangValueHandle, Entry>,
+    private_origins: HashMap<usize, (Weak<CheckedProject>, Weak<PrivateClassFields>)>,
+}
+
+enum HiddenFields<'a> {
+    None,
+    Source(&'a [String]),
+    Wbc(Vec<u32>),
+}
+
+impl HiddenFields<'_> {
+    fn contains(&self,index:usize,name:&str)->bool{
+        match self{
+            Self::None=>false,
+            Self::Source(names)=>names.iter().any(|field|field==name),
+            Self::Wbc(slots)=>u32::try_from(index).ok().is_some_and(|i|slots.binary_search(&i).is_ok()),
+        }
+    }
+}
+
+fn hidden_fields<'a>(entry:&'a Entry)->Result<HiddenFields<'a>,WangStatus>{
+    let Value::Obj(cell)=&entry.value else{return Ok(HiddenFields::None)};
+    if let Some(slots)=cell.abi_private_wbc_slots().map_err(|_|WangStatus::Invalid)?{
+        return Ok(HiddenFields::Wbc(slots));
+    }
+    let object=cell.try_borrow().map_err(|_|WangStatus::Invalid)?;
+    Ok(entry.origin.private_fields.as_ref().and_then(|classes|classes.get(&object.key))
+        .map_or(HiddenFields::None,|names|HiddenFields::Source(names.as_slice())))
 }
 
 impl ValueRegistry {
@@ -84,12 +118,28 @@ impl ValueRegistry {
     pub(crate) fn register_from(
         &mut self,
         value: Value,
-        origin: ValueOrigin,
+        mut origin: ValueOrigin,
     ) -> Result<WangValueHandle, WangStatus> {
         // Covers explicit child retention as well as top-level results.
         // Refuse before issuing a token or changing the caller's slot.
         if crate::values::runtime_resource(&value) {
             return Err(WangStatus::UnsupportedValue);
+        }
+        if origin.private_fields.is_none(){
+            if let Some(project)=&origin.project{
+                let key=project.as_ptr() as usize;
+                let cached=self.private_origins.get(&key).and_then(|(identity,fields)|
+                    Weak::ptr_eq(identity,project).then(||fields.upgrade()).flatten());
+                let snapshot=if let Some(fields)=cached{fields}else{
+                    let current=project.upgrade().ok_or(WangStatus::Invalid)?;
+                    let fields=Arc::new(current.structs.iter().filter(|(_,def)|!def.private_fields.is_empty())
+                        .map(|(key,def)|(key.clone(),def.private_fields.clone())).collect::<PrivateClassFields>());
+                    self.private_origins.retain(|_,(_,cached)|cached.strong_count()!=0);
+                    self.private_origins.insert(key,(project.clone(),Arc::downgrade(&fields)));
+                    fields
+                };
+                origin.private_fields=Some(snapshot);
+            }
         }
         let handle = issue(&LAST_TOKEN)?;
         self.entries.insert(handle, Entry { value, origin });
@@ -128,9 +178,54 @@ impl ValueRegistry {
         Ok(())
     }
 
+    pub(crate) fn authorize_key(&self,handle:WangValueHandle,key:&str)->Result<(),WangStatus>{
+        let entry=self.entries.get(&handle).ok_or(WangStatus::StaleHandle)?;
+        let Value::Obj(cell)=&entry.value else{return Ok(())};
+        let hidden=hidden_fields(entry)?;
+        let denied=match &hidden {
+            HiddenFields::None=>false,
+            HiddenFields::Source(names)=>names.iter().any(|name|name==key),
+            HiddenFields::Wbc(slots)=>{
+                let object=cell.try_borrow().map_err(|_|WangStatus::Invalid)?;
+                slots.iter().any(|index|object.fields[*index as usize].0==key)
+            }
+        };
+        if denied {return Err(WangStatus::Invalid);}
+        Ok(())
+    }
+
+    pub(crate) fn get_key(&self,handle:WangValueHandle,key:&str)->Result<Value,WangStatus>{
+        self.authorize_key(handle,key)?;
+        value_get_key(self.get(handle)?,key)
+    }
+
     pub fn len(&self, handle: WangValueHandle) -> Result<usize, WangStatus> {
-        let value = self.get(handle)?;
-        Ok(value_len(value))
+        let entry=self.entries.get(&handle).ok_or(WangStatus::StaleHandle)?;
+        if let Value::Obj(cell)=&entry.value{
+            let hidden=hidden_fields(entry)?;
+            let object=cell.try_borrow().map_err(|_|WangStatus::Invalid)?;
+            return Ok(match &hidden{
+                HiddenFields::None=>object.fields.len(),
+                HiddenFields::Wbc(slots)=>object.fields.len()-slots.len(),
+                HiddenFields::Source(_)=>object.fields.iter().enumerate().filter(|(i,(name,_))|!hidden.contains(*i,name)).count(),
+            });
+        }
+        Ok(value_len(&entry.value))
+    }
+
+    pub(crate) fn next(&self,handle:WangValueHandle,cursor:usize)->Result<Option<(Value,Value)>,WangStatus>{
+        let entry=self.entries.get(&handle).ok_or(WangStatus::StaleHandle)?;
+        if let Value::Obj(cell)=&entry.value{
+            let hidden=hidden_fields(entry)?;
+            let object=cell.try_borrow().map_err(|_|WangStatus::Invalid)?;
+            let field=match &hidden{
+                HiddenFields::None=>object.fields.get(cursor),
+                _=>object.fields.iter().enumerate().filter(|(i,(name,_))|!hidden.contains(*i,name))
+                    .nth(cursor).map(|(_,field)|field),
+            };
+            return Ok(field.map(|(name,value)|(Value::str(name.clone()),value.clone())));
+        }
+        Ok(value_next(&entry.value,cursor))
     }
 
     pub fn live_count(&self) -> usize {
@@ -142,6 +237,19 @@ impl ValueRegistry {
 mod tests {
     use super::*;
 
+    #[test]
+    fn private_wbc_key_without_pinned_authority_fails_closed() {
+        let mut registry=ValueRegistry::default();
+        for key in ["@wang.private-field/1:7:57:0:Vault","@wang.private-field/1:malformed"] {
+            let handle=registry.register(Value::obj(Obj{
+                key:key.into(),name:"Vault".into(),fields:vec![("secret".into(),Value::Bool(true))],
+            })).unwrap();
+            assert!(matches!(registry.len(handle),Err(WangStatus::Invalid)));
+            assert!(matches!(registry.get_key(handle,"secret"),Err(WangStatus::Invalid)));
+            assert!(matches!(registry.authorize_key(handle,"secret"),Err(WangStatus::Invalid)));
+            assert!(matches!(registry.next(handle,0),Err(WangStatus::Invalid)));
+        }
+    }
     #[test]
     fn value_tokens_never_wrap_or_return_zero_at_exhaustion() {
         let last = AtomicU64::new(u64::MAX - 1);

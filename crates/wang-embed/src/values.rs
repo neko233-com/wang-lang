@@ -12,7 +12,7 @@ use crate::abi::{sized_input_fits, WangStatus, WangValue, WangValueKind};
 // the original static type. Inspect only the value crossing this boundary.
 pub(crate) fn runtime_resource(value: &Value) -> bool {
     // A borrowed object whose identity is unavailable cannot be exported.
-    value.is_managed_task() || matches!(value, Value::CancellationToken(_)) ||
+    value.is_managed_task() || matches!(value, Value::CancellationToken(_) | Value::ScopedCallable(_)) ||
         matches!(value, Value::Obj(obj) if obj.try_borrow().map_or(true, |o| o.is_runtime_resource()))
 }
 
@@ -22,6 +22,11 @@ pub(crate) fn resource_type(ty: &Type) -> bool {
 
 pub(crate) fn resource_signature(f: &wang_core::checker::FnDef) -> bool {
     resource_type(&f.ret) || f.params.iter().any(|(_, ty)| resource_type(ty))
+}
+
+pub(crate) fn private_callable_signature(f:&wang_core::checker::FnDef)->bool{
+    std::iter::once(&f.ret).chain(f.params.iter().map(|(_,ty)|ty))
+        .any(|ty|matches!(ty,Type::Fn(..)|Type::ScopedCallable(_)|Type::OwnedCallable(_)))
 }
 
 /// Convert one outbound value. The caller must leave `scratch` untouched

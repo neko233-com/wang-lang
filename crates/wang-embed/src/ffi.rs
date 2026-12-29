@@ -887,11 +887,7 @@ pub extern "C" fn wang_embed_value_get_key(
         Ok(key) => key,
         Err(status) => return status.as_i32(),
     };
-    let value = match engine.value_get(handle) {
-        Ok(value) => value,
-        Err(status) => return status.as_i32(),
-    };
-    match crate::values_abi::value_get_key(value, key) {
+    match engine.value_get_key(handle,key) {
         Ok(item) => write_value_out(engine, out, &item).as_i32(),
         Err(status) => status.as_i32(),
     }
@@ -903,7 +899,7 @@ fn retain_child(
     engine: &mut WangEngine,
     parent: WangValueHandle,
     out: *mut WangValueHandle,
-    select: impl FnOnce(&Value) -> Result<Value, WangStatus>,
+    select: impl FnOnce(&WangEngine, WangValueHandle) -> Result<Value, WangStatus>,
 ) -> i32 {
     if out.is_null() {
         return WangStatus::Null.as_i32();
@@ -911,7 +907,7 @@ fn retain_child(
     // Projection clones the selected reference and drops the parent's
     // borrow before registration. The new entry follows the cell, not the
     // slot. Do not infer eligibility from the ABI kind (e.g. JSON is Obj).
-    let child = match engine.value_get(parent).and_then(select) {
+    let child = match select(engine,parent) {
         Ok(child) => child,
         Err(status) => return status.as_i32(),
     };
@@ -943,8 +939,8 @@ pub unsafe extern "C" fn wang_embed_value_retain_index(
         Err(status) => return status.as_i32(),
     };
     let engine = unsafe { frame.borrow_mut() };
-    retain_child(engine, parent, out, |value| {
-        crate::values_abi::value_get_index(value, index)
+    retain_child(engine, parent, out, |engine,handle| {
+        crate::values_abi::value_get_index(engine.value_get(handle)?, index)
     })
 }
 
@@ -970,11 +966,11 @@ pub unsafe extern "C" fn wang_embed_value_retain_key(
     if key.is_null() && key_len != 0 {
         return WangStatus::Null.as_i32();
     }
-    retain_child(engine, parent, out, |value| {
+    retain_child(engine, parent, out, |engine,handle| {
         // Same lookup convention as get_key: NULL + 0 selects ""; a
         // non-null key + 0 is a C string, not necessarily the empty key.
         let name = unsafe { read_str(key, key_len) }?;
-        crate::values_abi::value_get_key(value, name)
+        engine.value_get_key(handle,name)
     })
 }
 
@@ -1084,12 +1080,10 @@ pub extern "C" fn wang_embed_value_next(
         return WangStatus::Null.as_i32();
     }
     let current = unsafe { *cursor };
-    let value = match engine.value_get(handle) {
-        Ok(value) => value,
-        Err(status) => return status.as_i32(),
-    };
-    let Some((key, item)) = crate::values_abi::value_next(value, current) else {
-        return WangStatus::Invalid.as_i32();
+    let (key,item)=match engine.value_next(handle,current){
+        Ok(Some(pair))=>pair,
+        Ok(None)=>return WangStatus::Invalid.as_i32(),
+        Err(status)=>return status.as_i32(),
     };
     if crate::values::runtime_resource(&key) || crate::values::runtime_resource(&item) {
         return WangStatus::UnsupportedValue.as_i32();
