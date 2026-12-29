@@ -51,10 +51,11 @@ raise SystemExit(p.returncode)
 PY
 unwind="$(rustc --print target-libdir --target x86_64-unknown-linux-musl)/self-contained/libunwind.a"
 test -f "$unwind"
-zig cc -target x86_64-linux-musl -O2 -ffunction-sections -fdata-sections -static -Wl,--gc-sections -Wl,--strip-all \
+zig cc -target x86_64-linux-musl -O2 -UNDEBUG -ffunction-sections -fdata-sections -static -Wl,--gc-sections -Wl,--strip-all \
     proof.c target/x86_64-unknown-linux-musl/release/libwang_tls_static_proof.a "$unwind" \
     -lpthread -ldl -lm -o run/tls-proof
 file run/tls-proof
+shasum -a 256 proof.c run/tls-proof
 du -sh target
 ls -lh run/tls-proof
 # Fresh random throwaway keys, deterministic fixture identities and outcomes.

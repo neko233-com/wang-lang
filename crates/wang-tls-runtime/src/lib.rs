@@ -21,6 +21,8 @@ struct Session {
     conn: Connection,
     failed: bool,
     peer_closed: bool,
+    local_closed: bool,
+    transport_eof: bool,
 }
 #[derive(Default)]
 struct Registry {
@@ -162,6 +164,8 @@ pub unsafe extern "C" fn proof_open(config: i64, name: *const u8, n: usize) -> i
             conn,
             failed: false,
             peer_closed: false,
+            local_closed: false,
+            transport_eof: false,
         },
     );
     id
@@ -216,6 +220,9 @@ pub unsafe extern "C" fn proof_feed(id: i64, p: *const u8, n: usize) -> i32 {
         return ERROR;
     };
     session(id, |s| {
+        if s.transport_eof {
+            return ERROR;
+        }
         let count = match s.conn.read_tls(&mut bytes) {
             Ok(v) => v,
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => return AGAIN,
@@ -257,6 +264,9 @@ pub unsafe extern "C" fn proof_write(id: i64, p: *const u8, n: usize) -> i32 {
         return ERROR;
     };
     session(id, |s| {
+        if s.local_closed {
+            return ERROR;
+        }
         if s.conn.is_handshaking() {
             return AGAIN;
         }
@@ -283,15 +293,30 @@ pub extern "C" fn proof_close_notify(id: i64) -> i32 {
         if s.conn.is_handshaking() {
             return ERROR;
         }
-        s.conn.send_close_notify();
+        if !s.local_closed {
+            s.conn.send_close_notify();
+            s.local_closed = true;
+        }
         1
     })
 }
 #[no_mangle]
 pub extern "C" fn proof_transport_eof(id: i64) -> i32 {
-    session(id, |s| match s.conn.read_tls(&mut io::empty()) {
-        Ok(0) => 1,
-        _ => fail(s),
+    session(id, |s| {
+        if s.transport_eof {
+            return 1;
+        }
+        // TCP EOF without authenticated TLS close_notify is truncation.
+        if !s.peer_closed || s.conn.is_handshaking() {
+            return fail(s);
+        }
+        match s.conn.read_tls(&mut io::empty()) {
+            Ok(0) => {
+                s.transport_eof = true;
+                1
+            }
+            _ => fail(s),
+        }
     })
 }
 #[no_mangle]

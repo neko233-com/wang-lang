@@ -4,6 +4,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <assert.h>
+#ifdef NDEBUG
+#error TLS proof requires enabled assertions
+#endif
 
 extern int64_t proof_client(const uint8_t*,size_t);
 extern int64_t proof_server(const uint8_t*,size_t,const uint8_t*,size_t);
@@ -107,22 +110,32 @@ static void backpressure(int64_t a,int64_t b) {
     printf("PASS bounded no-drain backpressure after %zu bytes, exact drained bytes %zu\n",accepted,received);
 }
 int main(void){
+    puts("TLS lifecycle acceptance v2");
     struct input ca=load("/proof/ca.der"), untrusted=load("/proof/untrusted.der"), cert=load("/proof/server.der"), key=load("/proof/server-key.der");
     int64_t cc=proof_client(ca.data,ca.len), bad=proof_client(untrusted.data,untrusted.len), sc=proof_server(cert.data,cert.len,key.data,key.len);
     erase(key.data,sizeof key.data); assert(cc>0&&bad>0&&sc>0);
     int64_t a,b;open_pair(cc,sc,"localhost",&a,&b); assert(handshake(a,b)==1);
     payload(a,b);payload(b,a);backpressure(a,b);
-    assert(proof_close_notify(a)==1);flush(a,b);
+    assert(proof_close_notify(a)==1);
+    assert(proof_close_notify(a)==1);
+    uint8_t rejected=0x42; assert(proof_write(a,&rejected,1)==ERROR);
+    flush(a,b);
     uint8_t small[8];assert(proof_read(b,small,sizeof small)==0);
+    assert(proof_write(b,&rejected,1)==1);flush(b,a);
+    assert(proof_read(a,small,sizeof small)==1&&small[0]==rejected);
     assert(proof_close_notify(b)==1);flush(b,a);
     assert(proof_read(a,small,sizeof small)==0);
     assert(proof_transport_eof(a)==1&&proof_transport_eof(b)==1);
     assert(proof_read(a,small,sizeof small)==0&&proof_read(b,small,sizeof small)==0);
+    assert(proof_feed(a,&rejected,1)==ERROR);
+    assert(proof_read(a,small,sizeof small)==0);
     drop_pair(a,b);puts("PASS TLS1.3 verified localhost, ALPN http/1.1, 32KiB each direction, 97B encrypted fragments, clean close_notify");
     open_pair(cc,sc,"wrong.invalid",&a,&b);assert(handshake(a,b)==ERROR);drop_pair(a,b);puts("PASS wrong hostname rejected");
     open_pair(bad,sc,"localhost",&a,&b);assert(handshake(a,b)==ERROR);drop_pair(a,b);puts("PASS unknown private CA rejected");
     open_pair(cc,sc,"127.0.0.1",&a,&b);assert(handshake(a,b)==1);
-    assert(proof_transport_eof(b)==1);assert(proof_read(b,small,sizeof small)==ERROR);assert(proof_status(b)==FAILED);
+    assert(proof_transport_eof(b)==ERROR);
+    assert(proof_write(b,small,sizeof small)==ERROR);
+    assert(proof_read(b,small,sizeof small)==ERROR);assert(proof_status(b)==FAILED);
     drop_pair(a,b);puts("PASS verified IP SAN and premature transport EOF rejected");
     assert(proof_config_drop(cc)==1&&proof_config_drop(bad)==1&&proof_config_drop(sc)==1);
     assert(proof_config_drop(cc)==ERROR&&proof_open(cc,NULL,0)==ERROR);

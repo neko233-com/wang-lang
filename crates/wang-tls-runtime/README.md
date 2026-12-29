@@ -17,6 +17,9 @@ two build jobs, an owned temporary target (512 MiB checked cap and 180s build
 timeout), and disposable private CA/server credentials. Crypto keys are freshly
 random; SAN fixture identities and expected results are fixed. No key, CA,
 binary, build cache or container is retained by the script.
+The C fixture requires assertions; Zig `-O2` defines `NDEBUG`, so the link
+explicitly passes `-UNDEBUG` and the fixture rejects a disabled-assertion build.
+Source and ELF SHA-256 are printed before execution.
 
 The C compiler wrapper translates cc-rs' Rust target spelling
 `--target=x86_64-unknown-linux-musl` to Zig `-target x86_64-linux-musl`.
@@ -47,23 +50,38 @@ Input ciphertext, drain ciphertext, plaintext read/write and close-notify
 are separate operations. Rustls outgoing buffer limit is 64 KiB — below is
 the observed backpressure assertion, not a bound on every internal handshake
 or connection allocation. A prototype call with invalid input returns -2;
-TLS protocol/transport failure is sticky. The bridge does not open sockets,
+TLS protocol/transport failure is sticky. Local close-notify is idempotent and prevents subsequent
+plaintext writes while preserving the reverse half of the connection. An
+authenticated peer close-notify is required before accepting transport EOF;
+truncation fails immediately and subsequent calls reject. After clean EOF
+additional ciphertext is rejected, while plaintext EOF remains readable.
+The bridge does not open sockets,
 make blocking network calls, manage deadlines, schedule tasks, or claim
-complete TLS half-close/error alert/credential lifecycle semantics.
+complete TLS error alert/credential lifecycle semantics.
 
 ## Actual local receipt
 
-Dec 29, 2026: Rust 1.100.1, Zig 0.17.1, OpenSSL 4.1.1; Rustls 0.23.46,
+Dec 29, 2026 (09:28 China, assertion-enabled lifecycle gate): Rust 1.100.1, Zig 0.17.1, OpenSSL 4.1.1; Rustls 0.23.46,
 ring 0.17.14, rustls-webpki 0.103.15 and rustls-pki-types 1.15.1,
 locked/offline. Source proof target ~96 MiB; final stripped standalone ELF
 ~1.6 MiB, statically linked x86-64. Kiri exit 0:
 - verified localhost+TLS 1.3, ALPN http/1.1; 32 KiB each direction with
-  97-byte ciphertext fragments and authenticated close-notify;
+  97-byte ciphertext fragments and authenticated close-notify; reverse-direction byte after local close,
+  duplicate local close-notify, and post-close write rejection;
 - unknown private CA and wrong hostname rejected;
-- verified IP SAN and premature transport EOF rejected;
-- no-output-drain backpressure reached after 65,390 plaintext bytes; all
-  65,390 bytes subsequently drained without loss;
+- verified IP SAN and immediate premature transport EOF rejection;
+  clean EOF stable and additional ciphertext after EOF rejected;
+- no-output-drain backpressure reached after 65,470 plaintext bytes; all
+  65,470 bytes subsequently drained without loss;
 - stale/invalid handles rejected, exact live config/session registry count 0.
+
+The earlier 09:xx proof output was produced with Zig `-O2` disabling
+C assertions; it is superseded, not independent test evidence. With assertions
+enabled, the pre-fix fixture failed at the post-close plaintext write assertion.
+After lifecycle correction, the same source fixture SHA-256
+`ea0ad133e60ac62fd46ae2cec1b07f228b1be12b277f24b973d5451499cbf5a4`
+passed in Kiri with stripped ELF SHA-256
+`cf4ac04ced40ebd5fd82503a17e9dbcd3127e6fe1fa17d9ad0de34c81a1111e2`.
 
 The initial offline Zig compile needed the target-spelling wrapper; the
 initial plain link needed the matching Rust sysroot unwind archive.
