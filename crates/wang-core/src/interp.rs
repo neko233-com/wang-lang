@@ -450,7 +450,7 @@ fn hot_io_gate_classifies_operations_without_invoking_them() {
         "Fs.WriteString", "Fs.CreateDirAll", "Fs.Remove", "Fs.Future",
         "Sys.FsSetRoot", "Sys.FsRoot", "Sys.FsCaps", "Sys.FsGrant", "Sys.FsRevoke",
         "Sys.FsOpenReader", "Sys.FsReadChunk", "Sys.FsSeek", "Sys.FsClose",
-        "Sys.FsWriteTextAtomic", "Sys.FsWriteTextNewAtomic", "Sys.FsWriteByteBufAtomic", "Sys.FsLockExclusive", "Sys.FsUnlock", "Sys.FsFuture",
+        "Sys.FsWriteTextAtomic", "Sys.FsWriteTextNewAtomic", "Sys.FsRenameNewAtomic", "Sys.FsWriteByteBufAtomic", "Sys.FsLockExclusive", "Sys.FsUnlock", "Sys.FsFuture",
         "Sys.OsSetCwd", "Sys.OsMonotonicMs", "Sys.OsExit", "Sys.OsFuture",
         "Io.ReadLine", "Io.ReadAllStdin", "Io.ReadChunk", "Io.ReadBytes", "Io.WriteBytes", "Sys.Exec",
         "Log.Configure", "Log.SetLevel", "Log.SetFormat", "Log.SetAppender", "Log.SetLogger",

@@ -569,6 +569,12 @@ pub fn rename(from: string, to: string) -> void {
     expect_ok(Sys.FsRename(from, to));
 }
 
+// Exclusive held-source same-parent rename. Recoverable envelope; never
+// emulate an unsupported lane with the ordinary overwriting rename.
+pub fn rename_new_atomic_result(from: string, to: string) -> json {
+    return Sys.FsRenameNewAtomic(from, to);
+}
+
 pub fn copy(from: string, to: string) -> void {
     expect_ok(Sys.FsCopy(from, to));
 }

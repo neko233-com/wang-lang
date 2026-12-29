@@ -6357,6 +6357,7 @@ enum {
     T_SYS_NET_UDP_SET_NONBLOCKING = 75,
     T_SYS_FS_READ_HEX_LIMITED_LARGE = 76,
     T_SYS_FS_READ_BYTE_RANGE = 77,
+    T_SYS_FS_RENAME_NEW_ATOMIC = 78,
     /* Direct legacy `Os.*` / `Fs.*` builtins: raw Wang values, trap on failure. */
     T_DIRECT_OS_PLATFORM = 217,
     T_DIRECT_OS_GETENV,
@@ -7363,6 +7364,163 @@ static slot_t t_sys_write_atomic(const char *raw, TSysLocalPath *local, const ch
     return result;
 }
 
+/* Exclusive existing-file rename: only a held ordinary NTFS source and
+ * held no-write/no-delete-share directory ancestry, same parent only. Never emulate with
+ * copy/delete or an overwriting path rename. Scope is local fixed NTFS. */
+extern unsigned long GetDriveTypeW(const TWide *root);
+extern void *GetModuleHandleW(const TWide *name);
+extern void *GetProcAddress(void *module, const char *name);
+typedef long (*TSysNtSetInformationFile)(void *, void *, void *, unsigned long, int);
+typedef unsigned long (*TSysNtStatusToDosError)(long);
+extern unsigned long GetFinalPathNameByHandleW(void *h, TWide *path, unsigned long size, unsigned long flags);
+extern int GetVolumeInformationByHandleW(void *h, TWide *name, unsigned long name_size,
+    unsigned long *serial, unsigned long *max_component, unsigned long *flags,
+    TWide *fs_name, unsigned long fs_size);
+/* BY_HANDLE_FILE_INFORMATION (all members are 32-bit, including FILETIME pairs). */
+typedef struct {
+    unsigned long attributes, created_low, created_high, accessed_low, accessed_high,
+                  written_low, written_high, volume, size_high, size_low, links, index_high, index_low;
+} TSysRenameIdentity;
+extern int GetFileInformationByHandle(void *h, TSysRenameIdentity *info);
+typedef char TSysRenameIdentitySize[(sizeof(TSysRenameIdentity) == 52) ? 1 : -1];
+#define T_SYS_RENAME_CHAIN 64
+#define T_SYS_RENAME_PATH 4096
+
+typedef struct { void *handle; int units; TSysRenameIdentity identity; } TSysRenameHeld;
+typedef struct { int count; TSysRenameHeld held[T_SYS_RENAME_CHAIN]; } TSysRenameChain;
+
+static int t_sys_rename_identity(void *h, int directory, TSysRenameIdentity *id) {
+    return GetFileType(h) == 1ul && GetFileInformationByHandle(h, id) &&
+        !!(id->attributes & T_FILE_ATTRIBUTE_DIRECTORY) == directory &&
+        !(id->attributes & (T_FILE_ATTRIBUTE_REPARSE | 0x1000ul /* OFFLINE */)) &&
+        (directory || id->links == 1) && (id->index_high || id->index_low);
+}
+static int t_sys_rename_same(const TSysRenameIdentity *a, const TSysRenameIdentity *b) {
+    return a->volume == b->volume && a->index_high == b->index_high && a->index_low == b->index_low;
+}
+static int t_sys_rename_exact(void *h, TWide *path, int units, TWide *check) {
+    unsigned long n = GetFinalPathNameByHandleW(h, check, T_SYS_RENAME_PATH + 1, 0);
+    if (n != (unsigned long)units) return 0;
+    for (int i=0; i<units; ++i) if (path[i] != check[i]) return 0;
+    return 1;
+}
+static int t_sys_rename_close(TSysRenameChain *chain) {
+    int ok=1; while (chain->count) if(!CloseHandle(chain->held[--chain->count].handle)) ok=0; return ok;
+}
+static const char *t_sys_rename_hold(TSysLocalPath *local, TSysRenameChain *chain,
+    int leaf, TWide *check, int target) {
+    TWide *wide = local->wide;
+    if (local->length > T_SYS_RENAME_PATH || leaf < 7 || leaf >= local->length) return "InvalidPath";
+    TWide root[4] = {wide[4], ':', '\\', 0};
+    if (GetDriveTypeW(root) != 3 /* DRIVE_FIXED */) return "Unsupported";
+    /* Root plus every existing directory parent; opening one component at
+     * a time never traverses an unheld directory. Reject aliases by exact
+     * normalized handle name, not just a prefixed lexical path. */
+    for (int i=7; i<leaf || i==7; ++i) {
+        if (i != 7 && wide[i] != '\\') continue;
+        int end = i;
+        if (chain->count == T_SYS_RENAME_CHAIN) return "InvalidPath";
+        TWide saved = wide[end]; wide[end] = 0;
+        void *h = CreateFileW(wide, 0xa0ul /* READ_ATTRIBUTES | TRAVERSE */,
+            1ul /* SHARE_READ only */, 0, 3ul /* OPEN_EXISTING */,
+            0x02200000ul /* BACKUP_SEMANTICS | OPEN_REPARSE_POINT */, 0);
+        wide[end] = saved;
+        if (!h || h == (void *)(intptr_t)-1) return t_sys_kind_of_error(GetLastError());
+        TSysRenameHeld *row = &chain->held[chain->count++]; row->handle = h; row->units = end;
+        if (!t_sys_rename_identity(h, 1, &row->identity) || !t_sys_rename_exact(h, wide, end, check)) return "SandboxViolation";
+        if (chain->count == 1) {
+            TWide fs_name[16];
+            if (!GetVolumeInformationByHandleW(h, 0, 0, 0, 0, 0, fs_name, 16) ||
+                fs_name[0]!='N' || fs_name[1]!='T' || fs_name[2]!='F' || fs_name[3]!='S' || fs_name[4]!=0) return "Unsupported";
+        } else if (row->identity.volume != chain->held[0].identity.volume) return "Unsupported";
+    }
+    if (!chain->count) return "InvalidPath";
+    if (target) return 0;
+    if (chain->count == T_SYS_RENAME_CHAIN) return "InvalidPath";
+    void *h = CreateFileW(wide, 0x10080ul /* DELETE | READ_ATTRIBUTES */,
+        1ul /* SHARE_READ only */, 0, 3ul, 0x00200000ul /* OPEN_REPARSE_POINT */, 0);
+    if (!h || h == (void *)(intptr_t)-1) return t_sys_kind_of_error(GetLastError());
+    TSysRenameHeld *row = &chain->held[chain->count++]; row->handle=h; row->units=local->length;
+    if (!t_sys_rename_identity(h, 0, &row->identity) || !t_sys_rename_exact(h, wide, local->length, check)) return "SandboxViolation";
+    return row->identity.volume == chain->held[0].identity.volume ? 0 : "Unsupported";
+}
+static int t_sys_rename_chain_valid(TSysLocalPath *local, TSysRenameChain *chain, TWide *check, int source) {
+    for (int i=0; i<chain->count; ++i) {
+        TSysRenameHeld *row=&chain->held[i]; TSysRenameIdentity now;
+        if (!t_sys_rename_identity(row->handle, !(source && i == chain->count-1), &now) ||
+            !t_sys_rename_same(&row->identity, &now) || !t_sys_rename_exact(row->handle,local->wide,row->units,check)) return 0;
+    }
+    return 1;
+}
+static slot_t t_sys_rename_new_atomic(const TWangStr *from, const TWangStr *to) {
+    const char *raw = from ? from->data : "", *dest = to ? to->data : "";
+    if (!t_sys_cap_write) return t_sys_need(1, raw);
+    if (!t_sys_cap_delete) return t_sys_need(2, raw);
+    if (!t_sys_cap_traverse) return t_sys_err("PermissionDenied", "traverse capability is revoked", raw);
+    if (!from || !to || (int64_t)from->len != t_sys_len(raw) || (int64_t)to->len != t_sys_len(dest)) return t_sys_err("InvalidPath", "invalid rename path", raw);
+    TSysLocalPath source, target; slot_t err=0;
+    if (!t_sys_local_path(from,&source,&err,TS_DELETE)) return err;
+    if (!t_sys_local_path(to,&target,&err,TS_DELETE)) { t_sys_release_local(&source); return err; }
+    int sl=source.length, tl=target.length;
+    while(sl>0 && source.wide[sl-1]!='\\') --sl;
+    while(tl>0 && target.wide[tl-1]!='\\') --tl;
+    TSysRenameChain *chains=(TSysRenameChain *)t_alloc(2*sizeof(TSysRenameChain));
+    TWide *check=(TWide *)t_alloc((T_SYS_RENAME_PATH+1)*sizeof(TWide));
+    const char *kind=0; int committed=0, closed=1, uncertain=0;
+    if (!chains || !check) { kind="IoError"; goto rename_done; }
+    t_zero(chains,2*sizeof(TSysRenameChain));
+    if (source.length > T_SYS_RENAME_PATH || target.length > T_SYS_RENAME_PATH || sl>=source.length || tl>=target.length) { kind="InvalidPath"; goto rename_close; }
+    kind=t_sys_rename_hold(&source,&chains[0],sl,check,0); if (kind) goto rename_close;
+    kind=t_sys_rename_hold(&target,&chains[1],tl,check,1); if (kind) goto rename_close;
+    if (!t_sys_rename_same(&chains[0].held[0].identity,&chains[1].held[0].identity) ||
+        !t_sys_rename_same(&chains[0].held[chains[0].count-2].identity,&chains[1].held[chains[1].count-1].identity)) { kind="Unsupported"; goto rename_close; }
+    /* A root-relative leaf may not already exist, even if it aliases the
+     * source. The no-replace flag enforces this again at the commit point. */
+    if (GetFileAttributesW(target.wide) != T_INVALID_ATTRIBUTES) { kind="AlreadyExists"; goto rename_close; }
+    { unsigned long cause=GetLastError(); if(cause!=2ul) { kind=t_sys_kind_of_error(cause); goto rename_close; } }
+    if(!t_sys_rename_chain_valid(&source,&chains[0],check,1)||!t_sys_rename_chain_valid(&target,&chains[1],check,0)) { kind="SandboxViolation"; goto rename_close; }
+    {
+        int bytes=(target.length-tl)*sizeof(TWide);
+        unsigned long size=(unsigned long)(sizeof(TSysRenameInfo)+bytes+sizeof(TWide));
+        TSysRenameInfo *info=(TSysRenameInfo *)t_alloc(size);
+        if(!info){kind="IoError";goto rename_close;}
+        t_zero(info,size);
+        /* Simple leaf and NULL root: source handle's exact held parent.
+         * Cross-parent requires target directory write share on this host;
+         * do not weaken ancestry custody or fall back to path rename. */
+        info->bytes=(unsigned long)bytes;
+        t_copy(info->name,target.wide+tl,bytes);
+        /* Win32 FileRenameInfo may resolve a simple leaf through the
+         * process cwd. Use documented native FileRenameInformation (10),
+         * where a simple leaf plus NULL root is source-parent-relative. */
+        static const TWide ntdll_name[]={'n','t','d','l','l','.','d','l','l',0};
+        void *ntdll=GetModuleHandleW(ntdll_name);
+        TSysNtSetInformationFile set_info=ntdll?(TSysNtSetInformationFile)GetProcAddress(ntdll,"NtSetInformationFile"):0;
+        TSysNtStatusToDosError dos_error=ntdll?(TSysNtStatusToDosError)GetProcAddress(ntdll,"RtlNtStatusToDosError"):0;
+        if(!set_info||!dos_error) kind="Unsupported";
+        else {
+            uint64_t io[2]={0,0}; /* Win64 IO_STATUS_BLOCK, synchronous source handle */
+            void *source_handle=chains[0].held[chains[0].count-1].handle;
+            long status=set_info(source_handle,io,info,size,10);
+            if(status==0) committed=1;
+            else if(status==0x103L) { /* never expected with synchronous CreateFileW */
+                if(WaitForSingleObject(source_handle,10000ul)==0ul) {
+                    status=(long)io[0];
+                    if(status==0) committed=1; else kind=t_sys_kind_of_error(dos_error(status));
+                } else { kind="IoError"; uncertain=1; }
+            } else kind=t_sys_kind_of_error(dos_error(status));
+        }
+        t_free(info);
+    }
+rename_close:
+    closed=t_sys_rename_close(&chains[1]); if(!t_sys_rename_close(&chains[0])) closed=0;
+rename_done:
+    if(chains)t_free(chains);if(check)t_free(check);
+    t_sys_release_local(&target);t_sys_release_local(&source);
+    if(committed) return closed?t_sys_ok(0):t_sys_err("IoError","exclusive rename committed; handle close failed",raw);
+    return t_sys_err(kind?kind:"IoError",uncertain?"exclusive rename completion uncertain; recheck before retry":"exclusive held-file rename refused",raw);
+}
+
 /* One bounded, non-recursive inventory for walking and removal. A reparse
  * point can appear as a leaf but is never a directory to descend into. */
 typedef struct TWalkFindData {
@@ -7878,6 +8036,9 @@ slot_t wang_win_fs(int64_t op, slot_t a, slot_t b, slot_t c) {
         t_sys_release_local(&local);
         if (err) return err;
         return t_sys_ok(t_sys_str(t_sys_root, t_sys_len(t_sys_root)));
+    }
+    else if (op == T_SYS_FS_RENAME_NEW_ATOMIC) {
+        return t_sys_rename_new_atomic(sa, sb);
     }
     else if (op == T_SYS_FS_READ_BYTE_RANGE) {
         return t_sys_read_byte_range(sa, (int64_t)b, (int64_t)c);

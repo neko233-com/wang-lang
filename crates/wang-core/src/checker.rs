@@ -7906,7 +7906,7 @@ impl Checker {
                     } else { Type::Json }
                 }
             }
-            "Sys.FsWriteTextNewAtomic" => simple(self, args, &[Type::Str, Type::Str], Type::Json),
+            "Sys.FsWriteTextNewAtomic" | "Sys.FsRenameNewAtomic" => simple(self, args, &[Type::Str, Type::Str], Type::Json),
             "Sys.FsWriteByteBufAtomic" => {
                 let expected = [Type::Str, Type::Bytes];
                 if args.len() != expected.len() {

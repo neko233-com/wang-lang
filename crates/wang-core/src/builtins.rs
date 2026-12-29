@@ -7792,6 +7792,9 @@ fn sys_call_native_values(
                 remove_entry(&path, op == "Sys.FsRemoveAll").map_err(|e| map_io_err(&e, &input))?;
                 Ok(sys_ok(JsonValue::Null))
             }
+            "Sys.FsRenameNewAtomic" => Err(SysErr {
+                kind: "Unsupported", message: "held-source exclusive rename requires the qualified native Win64 implementation".into(), path: String::new(),
+            }),
             "Sys.FsRename" => {
                 let from = arg_str(0)?;
                 let to = arg_str(1)?;

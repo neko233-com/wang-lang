@@ -76,7 +76,7 @@ fn builtin_fs_path_args(name: &str) -> Option<&'static [usize]> {
 /// `Sys.Fs*` 原语中首参（或全部路径参数）为路径的调用。
 fn sys_fs_path_args(name: &str) -> Option<&'static [usize]> {
     match name {
-        "FsSymlink" => Some(&[0, 1]),
+        "FsSymlink" | "FsRenameNewAtomic" => Some(&[0, 1]),
         "FsNormalize"
         | "FsIsAbsolute"
         | "FsSetRoot"

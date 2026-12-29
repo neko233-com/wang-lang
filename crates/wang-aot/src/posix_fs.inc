@@ -808,6 +808,8 @@ static slot_t px_fs_dispatch(int op, slot_t a, slot_t b, slot_t c) {
 }
 
 slot_t wang_posix_fs(int64_t op, slot_t a, slot_t b, slot_t c) {
+    if (op == T_SYS_FS_RENAME_NEW_ATOMIC)
+        return t_sys_err("Unsupported", "held-source exclusive rename is unavailable on POSIX", "");
     pthread_mutex_lock(&px_fs_guard);
     if (op == T_SYS_FS_READ_BYTE_RANGE) {
         slot_t result = px_read_byte_range(a, (int64_t)b, (int64_t)c);
