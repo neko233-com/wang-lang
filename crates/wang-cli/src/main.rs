@@ -559,7 +559,7 @@ enum Command {
         #[arg(long, requires = "native", conflicts_with_all = ["list", "list_groups"],
             hide = !cfg!(all(windows, target_arch = "x86_64")))]
         native_timeout_ms: Option<std::num::NonZeroU64>,
-        /// Native tests only: reuse AOT-compiled test executables from DIR keyed by source inputs, compiler identity, filter and profile.
+        /// Native tests only: legacy persistent executable cache path (currently bypassed; ordinary builds, directory untouched).
         #[arg(long, requires = "native", conflicts_with_all = ["list", "list_groups"])]
         native_cache_dir: Option<PathBuf>,
         /// Select a named `[modules.profiles]` entry for module gating.

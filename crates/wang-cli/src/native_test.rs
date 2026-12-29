@@ -1,6 +1,5 @@
 //! One isolated AOT executable per test file. Compile and run at most -j
 //! files concurrently, then report them in stable discovery order.
-use sha2::{Digest, Sha256};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 #[cfg(not(all(windows, target_arch = "x86_64")))]
@@ -53,111 +52,6 @@ fn scratch_dir() -> Result<PathBuf, String> {
             Ok(()) => return Ok(dir),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e.to_string()),
-        }
-    }
-}
-
-// Stable cache identity for one selected test file. Hashing the complete
-// build input (the test plus every imported source/manifest) avoids stale
-// binaries when a dependency changes, not just the test file itself.
-fn native_cache_key(
-    file: &Path,
-    filter: Option<&str>,
-    options: TestOptions<'_>,
-    build: &wang_core::driver::Build,
-) -> Result<String, String> {
-    let mut hash = Sha256::new();
-    hash.update(b"wang-native-test-cache/1\0");
-    if wang_core::checker::is_player_projection() { hash.update(b"strip-editor/v2\0"); }
-    if wang_core::checker::editor_entry_required() { hash.update(b"editor-entry/v1\0"); }
-    hash.update(std::env::consts::OS.as_bytes());
-    hash.update(b"\0");
-    hash.update(std::env::consts::ARCH.as_bytes());
-    hash.update(b"\0");
-    hash.update(filter.unwrap_or("").as_bytes());
-    hash.update(b"\0");
-    hash.update(options.profile.unwrap_or("").as_bytes());
-    hash.update(b"\0");
-    if let Ok(exe) = std::env::current_exe() {
-        if let Ok(meta) = std::fs::metadata(&exe) {
-            hash.update(exe.to_string_lossy().as_bytes());
-            hash.update(&meta.len().to_le_bytes());
-            if let Ok(modified) = meta.modified() {
-                if let Ok(elapsed) = modified.duration_since(std::time::UNIX_EPOCH) {
-                    hash.update(&elapsed.as_nanos().to_le_bytes());
-                }
-            }
-        }
-    }
-    for key in ["WANG_AOT_CC", "WANG_AOT_CFLAGS", "WANG_AOT_LDFLAGS"] {
-        if let Ok(value) = std::env::var(key) {
-            hash.update(key.as_bytes());
-            hash.update(b"=");
-            hash.update(value.as_bytes());
-            hash.update(b"\0");
-        }
-    }
-    let canonical = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
-    hash.update(canonical.to_string_lossy().as_bytes());
-    hash.update(b"\0");
-    let mut files = build.files.clone();
-    files.sort();
-    files.dedup();
-    for source in files {
-        hash.update(source.to_string_lossy().as_bytes());
-        hash.update(b"\0");
-        let bytes = std::fs::read(&source)
-            .map_err(|e| format!("cannot hash native test input {}: {e}", source.display()))?;
-        hash.update((bytes.len() as u64).to_le_bytes());
-        hash.update(&bytes);
-    }
-    let digest = hash.finalize();
-    let mut key = String::with_capacity(digest.len() * 2);
-    for byte in digest {
-        use std::fmt::Write as _;
-        let _ = write!(key, "{byte:02x}");
-    }
-    Ok(key)
-}
-
-fn copy_native_executable(from: &Path, to: &Path) -> Result<(), String> {
-    if let Some(parent) = to.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    let data = std::fs::read(from).map_err(|e| format!("cannot read {}: {e}", from.display()))?;
-    std::fs::write(to, data).map_err(|e| format!("cannot write {}: {e}", to.display()))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(to, std::fs::Permissions::from_mode(0o755))
-            .map_err(|e| format!("cannot mark cached native test executable: {e}"))?;
-    }
-    Ok(())
-}
-
-fn cache_executable(cache_dir: &Path, key: &str, exe: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(cache_dir).map_err(|e| e.to_string())?;
-    let suffix = if cfg!(windows) { ".exe" } else { ".bin" };
-    let target = cache_dir.join(format!("{key}{suffix}"));
-    if target.is_file() {
-        return Ok(());
-    }
-    static TEMP: AtomicUsize = AtomicUsize::new(0);
-    let temp = cache_dir.join(format!(
-        ".{key}.{}.{}.tmp",
-        std::process::id(),
-        TEMP.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::copy(exe, &temp).map_err(|e| format!("cannot stage cached native test executable: {e}"))?;
-    match std::fs::rename(&temp, &target) {
-        Ok(()) => Ok(()),
-        Err(_) if target.is_file() => {
-            let _ = std::fs::remove_file(&temp);
-            Ok(())
-        }
-        Err(e) => {
-            let _ = std::fs::remove_file(&temp);
-            Err(format!("cannot publish cached native test executable: {e}"))
         }
     }
 }
@@ -245,7 +139,6 @@ fn run_file(
     options: TestOptions<'_>,
     runtime: &wang_aot::NativeTestRuntime,
     budget: Option<Duration>,
-    cache_dir: Option<&Path>,
     syntax: &mut wang_core::loader::ParseCache,
 ) -> Result<Report, String> {
     let test_frontend_started = std::time::Instant::now();
@@ -262,49 +155,20 @@ fn run_file(
         attempted: 1,
         ..Report::default()
     };
-    let cache = match cache_dir {
-        Some(root) => Some((root.to_path_buf(), native_cache_key(file, filter, options, &build)?)),
-        None => None,
-    };
-    let suffix = if cfg!(windows) { ".exe" } else { ".bin" };
-    let exe = if let Some((root, key)) = cache.as_ref() {
-        let target = root.join(format!("{key}{suffix}"));
-        if target.is_file() {
-            let stem = format!("cached-{}", &key[..16]);
-            let exe_name = if cfg!(windows) { format!("{stem}.exe") } else { stem };
-            let copy = dir.join(exe_name);
-            copy_native_executable(&target, &copy)?;
-            copy
-        } else {
-            let built = match wang_aot::build_selected_tests_with_runtime(&build, &dir, filter, runtime) {
-                Ok(exe) => exe,
-                Err(e) => {
-                    let _ = std::fs::remove_dir_all(&dir);
-                    if matches!(e.kind(), wang_aot::AotErrorKind::UnsupportedFeature) {
-                        report.unsupported = 1;
-                        report.stdout =
-                            format!("native: {} unsupported: {e}\n", file.display()).into_bytes();
-                        return Ok(report);
-                    }
-                    return Err(format!("native AOT build failed: {e}"));
-                }
-            };
-            cache_executable(root, key, &built)?;
-            built
-        }
-    } else {
-        match wang_aot::build_selected_tests_with_runtime(&build, &dir, filter, runtime) {
-            Ok(exe) => exe,
-            Err(e) => {
-                let _ = std::fs::remove_dir_all(&dir);
-                if matches!(e.kind(), wang_aot::AotErrorKind::UnsupportedFeature) {
-                    report.unsupported = 1;
-                    report.stdout =
-                        format!("native: {} unsupported: {e}\n", file.display()).into_bytes();
-                    return Ok(report);
-                }
-                return Err(format!("native AOT build failed: {e}"));
+    // Persistent opaque executable cache entries have no proof of the
+    // immutable checked read set, compiler/tool/link inputs or artifact
+    // bytes. Build from the current admitted graph; never open legacy data.
+    let exe = match wang_aot::build_selected_tests_with_runtime(&build, &dir, filter, runtime) {
+        Ok(exe) => exe,
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&dir);
+            if matches!(e.kind(), wang_aot::AotErrorKind::UnsupportedFeature) {
+                report.unsupported = 1;
+                report.stdout =
+                    format!("native: {} unsupported: {e}\n", file.display()).into_bytes();
+                return Ok(report);
             }
+            return Err(format!("native AOT build failed: {e}"));
         }
     };
     #[cfg(all(windows, target_arch = "x86_64"))]
@@ -386,10 +250,13 @@ pub fn run(
         println!("no *.test.wang files found");
         return Ok(());
     }
+    if cache_dir.is_some() {
+        eprintln!("[wang] persistent native-test executable cache bypassed: legacy entries lack exact checked input and artifact provenance; ordinary build used");
+    }
     let runtime = wang_aot::NativeTestRuntime::for_batch(files.len(), jobs);
     let results = testing::parallel_files_with_state(files, jobs,
         || testing::test_syntax_worker_cache(files.len(), jobs), |syntax, file| {
-            run_file(file, filter, verbose, options, &runtime, budget, cache_dir, syntax)
+            run_file(file, filter, verbose, options, &runtime, budget, syntax)
     })?;
     let (mut passed, mut failed, mut unsupported, mut attempted) = (0, 0, 0, 0);
     let mut file_errors = 0;

@@ -298,3 +298,38 @@ native-only stage; further shared worker scope needs targeted proof.
 
 Reproduce using `scripts/verify-test-syntax-speed.py --compiler PATH
 --compiler-sha256 SHA --compare --jobs 1` or `--reverse --jobs 2`.
+
+## Legacy persistent native-test executable cache: retired, not a speed claim
+
+The old explicit `--native-cache-dir` route hashed source file paths
+**after** loading/checking them, identified the compiler through mutable
+path/mtime/size and partial environment, then copied the opaque matching
+executable without an artifact-content receipt. A file changed after
+checking could key an older checked build under newer bytes; separate
+toolchain/link/SDK provenance and artifact integrity were missing.
+On exact compiler 16d90d10, an isolated disposable fixture passed first
+and produced one legacy entry. Replacing only that entry with inert
+non-executable bytes and repeating the command did not recompile: exit1,
+incomplete 0/1 and no fresh marker. No user cache was ever read or changed.
+
+The compatibility option remains accepted for native tests but prints an
+explicit ordinary-build bypass notice. It does not create, read, write,
+copy or remove anything at the supplied legacy path. The old opaque
+keying/copy/publication branches are removed, not replaced by a partial
+key or another executable filename. Existing checked native codegen,
+link/runner and process-owned verified syntax/runtime reuse remain.
+
+Exact compiler SHA-256
+`5971478393463dc7aa63ad6f4f634126a4fa9cb8977f6648cca1d5a07be8c83c`,
+focused CLI integration 1/1 on Mac: native and VM actual fresh marker 1;
+same-length source edit marker 2 in both; pre-existing inert cache
+artifact and directory entries unchanged; a non-directory cache path
+retained unchanged while ordinary native execution passed. This is a
+correctness guard and temporary loss of legacy opaque warm-executable
+reuse, not a claimed speed gain. No deletion of existing cache entries.
+A future opt-in persistent format must bind the immutable consumed
+checked graph, selected configs/locks, actual compiler/target/ISA/options
+and complete toolchain/link/SDK inputs to a versioned action, authenticate
+and verify separate output content identity, publish atomically and fall
+back on any unsupported input. The existing separately scoped in-tree
+Win64 native object cache is unaffected.
