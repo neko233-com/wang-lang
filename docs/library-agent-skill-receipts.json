@@ -13,7 +13,7 @@
     "deferred_total": 0,
     "local_checked_total": 92,
     "remote_only_total": 1,
-    "reviewed_manual_total": 7
+    "reviewed_manual_total": 10
   },
   "repositories": [
     {
@@ -606,15 +606,14 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "d1bf4b1efe51d09eb4f1bf2934a0b2ec751d28f7",
+      "verified_remote_head": "83a3b00480d69558d0f8848320b2048a3f385263",
       "status": "published",
-      "source_revision": "9697fb051a748dc016437ac3d7295254a0d5a1cb",
-      "skill_commit": "d1bf4b1efe51d09eb4f1bf2934a0b2ec751d28f7",
+      "source_revision": "94b242b6d8e571b53cdffc1791e47a37dfd76d4a",
+      "skill_commit": "83a3b00480d69558d0f8848320b2048a3f385263",
       "skill_path": ".agents/skills/wang-http/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true,
+      "docs_only": false,
       "agent_commit": "61685053d15964f704c3dd246e4717c401a22361",
-      "updated_skill_only": true,
       "subpackage_skills": [
         {
           "package": "wang-http-https",
@@ -633,8 +632,10 @@
           "previous_cold_lock_sha256": "256abdd5f4f0bc29f37ca132a7ad04371fff7d04f08f01dc274c39df47b3755e"
         }
       ],
-      "verification_scope": "Root prior fixed/Continue standalone scopes retained. Optional verified native TLS fixed-length PUT with explicit one bodyless100 before strict final, including before streamed body, synthetic actual19/19 including 1MiB+1, strict10/380/54, current exact HDFS/HTTP four-row cold strict12/441/66 and VM no-network; child22/12 API direct provenance. No live service.",
-      "cwang_policy_verified_remote_head": "a3198675fd51ebab46e8937aa89146b9d3f8c519"
+      "verification_scope": "Root prior fixed/Continue standalone scopes retained. Optional verified native TLS fixed-length PUT with explicit one bodyless100 before strict final, including before streamed body, synthetic actual19/19 including 1MiB+1, strict10/380/54, current exact HDFS/HTTP four-row cold strict12/441/66 and VM no-network; child22/12 API direct provenance. No live service. Exact root94b242b strict new duplicate/malformed/trailer metadata1/1 VM/native each, adjacent4/4 each; historical unchanged 418e0f6 WBC E_VIRTUAL_SIGNATURE reproduced on compiler f7ccb924, no WBC acceptance. Current parser exercised by ES cold native22/22.",
+      "cwang_policy_verified_remote_head": "83a3b00480d69558d0f8848320b2048a3f385263",
+      "review_class": "reviewed-manual",
+      "source_test_inventory": 44
     },
     {
       "repository": "neko233-com/wang-protobuf",
@@ -837,14 +838,34 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "aa3ae1148faa483a575877ed3a35b535c949a9d3",
+      "verified_remote_head": "ab1b4016146c20e7164b1e0445bcc6be4c2a0f20",
       "status": "published",
-      "source_revision": "b57aed15c6c6616b69e44dc5a1084aca0ee33801",
-      "skill_commit": "aa3ae1148faa483a575877ed3a35b535c949a9d3",
+      "source_revision": "546255b6596acf6fc4befed074c7df117cec054d",
+      "skill_commit": "ab1b4016146c20e7164b1e0445bcc6be4c2a0f20",
       "skill_path": ".agents/skills/wang-elasticsearch/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true,
-      "cwang_policy_verified_remote_head": "ad6716610128dd8b89ef2c2df5ab9ac45ce267fa"
+      "docs_only": false,
+      "cwang_policy_verified_remote_head": "ab1b4016146c20e7164b1e0445bcc6be4c2a0f20",
+      "review_class": "reviewed-manual",
+      "source_test_inventory": 7,
+      "verification_scope": "Exact shared typed planner1/1 and legacy6/6 VM/native each, strict unique UTF8 JSON and explicit legacy local plaintext. Optional official stock0 fixed-index verified HTTPS actual22/22 synthetic; no real cluster, no automatic replay/downgrade.",
+      "subpackage_skills": [
+        {
+          "package": "wang-elasticsearch-https",
+          "subdir": "https",
+          "source_revision": "799a98346f2b7fa48d69bb1a8ea89dec65443db2",
+          "skill_commit": "ab1b4016146c20e7164b1e0445bcc6be4c2a0f20",
+          "skill_path": "https/.agents/skills/wang-elasticsearch-https/SKILL.md",
+          "agent_path": "https/AGENTS.md",
+          "verification": "Actual synthetic native22/22 exact Get/Index/Search, ApiKey/Bearer after trust, invalid scope/index/id/auth/document no dial, CA/name, duplicate media/coding/JSON/trailer, status/redirect/timeout/oversize/truncation no replay. Private cert external rejection; strict12/428/61. No real cluster.",
+          "cold_lock_sha256": "fea6d5cfdab5a1a298e0337aa09e0ca75423638871a872d95b9141730c40742d",
+          "http_source_snapshot": "94b242b6d8e571b53cdffc1791e47a37dfd76d4a",
+          "compiler_sha256": "f7ccb9242241c86021b59973947b904c161ef6453d13c1d9850f3309998db9c6",
+          "elf_sha256": "d6c66a8840ca7a98cde545fca21288f298bdf6f6c7dccf736c545c65ed80a42d",
+          "peer_sha256": "c26069b86f21cf7ce6ee5c2a4a3016ecd8f8a03a9654770dd1ceb700cb75bc58",
+          "source_custody": "Four v3 rows, clean HOME/Git-only PATH, Git network denied after acquisition, unchanged lock, child empty PATH, no external archive/toolchain. Linux amd64 target guest AArch64 Kiri only."
+        }
+      ]
     },
     {
       "repository": "neko233-com/wang-config",
@@ -1019,17 +1040,36 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "0f02cd5d5d63fac67c1a04d9244da78daf2ba200",
+      "verified_remote_head": "3b782ed4c5461828757458f932e365260aa42e51",
       "status": "published",
-      "source_revision": "633e4e06690e13e099afebbba1db41763ce478a3",
-      "skill_commit": "f0467e9da5c6083b6a291c2e0adaba514082b644",
+      "source_revision": "0ea5243fcd2d136841dbcecc7032ac838c8f2b1d",
+      "skill_commit": "3b782ed4c5461828757458f932e365260aa42e51",
       "skill_path": ".agents/skills/wang-grpc/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true,
+      "docs_only": false,
       "agent_commit": "d8ca0e200d60b51785f9d504f363424eb028029d",
-      "updated_skill_only": true,
       "cold_installed_receipt": "exact grpc633e4e0+bytes44e15f7 v3 lock d078ed1f67dbaed527ae94adb638bb348740a83a9ac87b3b732513b32bf1e17d, installed nested list/VM/native1/1 and ordinary peer3/3 each; receipt 0f02cd5, source unchanged",
-      "cwang_policy_verified_remote_head": "d8413a4daa8d250ca84771c5b4196de1cd6a985d"
+      "cwang_policy_verified_remote_head": "3b782ed4c5461828757458f932e365260aa42e51",
+      "review_class": "reviewed-manual",
+      "source_test_inventory": 27,
+      "verification_scope": "Fresh factory borrowed only while creating private owned H2 wire/engine, fixed scheme/authority but no TLS assertion at root, explicit h2c preserved; pure mock1/1 and adjacent h2c10/10 each VM/native. Optional verified official stock0 H2 TLS actual20/20 synthetic.",
+      "subpackage_skills": [
+        {
+          "package": "wang-grpc-https",
+          "subdir": "https",
+          "source_revision": "922d49325bb5ce0a52fd57564927068aaa896031",
+          "skill_commit": "3b782ed4c5461828757458f932e365260aa42e51",
+          "skill_path": "https/.agents/skills/wang-grpc-https/SKILL.md",
+          "agent_path": "https/AGENTS.md",
+          "verification": "Actual native20/20 exact TLS1.3 h2 ALPN, fixed HTTPS authority/scheme and binary request, unary/fragmented finite stream/empty/known error, malformed trailer/media/reset/GOAWAY/wrong stream/timeout/truncation/cap, wrong CA/name/ALPN/no ALPN no application, bad SETTINGS, invalid endpoint/timeout no dial, no replay. Private engine external rejection. Server auth only, no real gRPC, multiplex, bearer/mTLS or VM/WBC TLS.",
+          "cold_lock_sha256": "4cb5770a2afbb47b3773e4d042fa74fe1674e98ad403c5f518574c944afc8d40",
+          "bytes_source_snapshot": "44e15f7b388dbb69010033fe22d0ef0464b548de",
+          "compiler_sha256": "f7ccb9242241c86021b59973947b904c161ef6453d13c1d9850f3309998db9c6",
+          "elf_sha256": "33e4856cba4b04f722d0dfd3049bf8b2bb0f8258aa79930bc1de7994aef96535",
+          "peer_sha256": "09dd5eb31dff386afe9ef074dd7fae15b294fb4f2f00852f3079137c1bb745af",
+          "source_custody": "Three v3 rows strict10/352/46, clean HOME/Git-only PATH, Git network disabled after acquisition, unchanged lock, child empty PATH, no external archive/toolchain. Linux amd64 target guest AArch64 Kiri only."
+        }
+      ]
     },
     {
       "repository": "neko233-com/wang-pc-installer",

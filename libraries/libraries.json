@@ -649,9 +649,9 @@
       "local_only": false,
       "status": "partial",
       "aot": "partial",
-      "tests": 43,
-      "description": "Bounded HTTP root/client/server and optional native TLS fixed-length PUT writer, explicit one bodyless100 mode also held stream; no live service",
-      "published_main": "9697fb051a748dc016437ac3d7295254a0d5a1cb"
+      "tests": 44,
+      "description": "Bounded HTTP root/client/server and optional native TLS fixed-length PUT, one bodyless100/held stream, strict singular representation metadata; no live service",
+      "published_main": "94b242b6d8e571b53cdffc1791e47a37dfd76d4a"
     },
     {
       "name": "wang-protobuf",
@@ -772,12 +772,12 @@
       "path": "libraries/wang-elasticsearch",
       "remote": "https://github.com/neko233-com/wang-elasticsearch.git",
       "tag": null,
-      "published_main": "b57aed15c6c6616b69e44dc5a1084aca0ee33801",
+      "published_main": "546255b6596acf6fc4befed074c7df117cec054d",
       "local_only": false,
       "status": "partial",
       "aot": "partial",
-      "tests": 6,
-      "description": "Bounded plaintext HTTP/JSON get/index/search; local peer only, no authenticated cluster or TLS"
+      "tests": 7,
+      "description": "Bounded typed Get/Index/Search root and optional verified fixed-index TLS HTTPS with strict JSON/unknown-no-replay, official stock0 synthetic; no real cluster"
     },
     {
       "name": "wang-config",
@@ -868,12 +868,12 @@
       "path": "libraries/wang-grpc",
       "remote": "https://github.com/neko233-com/wang-grpc.git",
       "tag": null,
-      "published_main": "633e4e06690e13e099afebbba1db41763ce478a3",
+      "published_main": "0ea5243fcd2d136841dbcecc7032ac838c8f2b1d",
       "local_only": false,
       "status": "partial",
       "aot": "partial",
-      "tests": 26,
-      "description": "Strict bounded HPACK/flow and finite unary/server-stream cleartext HTTP2 collect, strict initial and terminal metadata, no replay; no TLS, full HTTP2 or incremental streaming"
+      "tests": 27,
+      "description": "Bounded checked HPACK/H2 flow unary and finite collection, trusted owned wire and optional verified exact H2 TLS stock0 synthetic; no real service/full HTTP2/multiplex"
     },
     {
       "name": "wang-kcp",

@@ -1,7 +1,7 @@
 {
   "schema": "wang-library-cwang-policy-receipts/2",
   "verified_at_utc": "2026-12-29T09:55:10.132684+00:00",
-  "scope_note": "Managed AGENTS documentation only, no runtime, platform, or final stock-provider acceptance. All 53 catalog +40 supplemental public repository main refs audited; core/GUI/OpenSpine/proxy/BlackEngine/VBuilder are separate owner tracks. Exact v1 historical publications upgraded to v2 without changing unrelated content. Current external archive1 is transitional only; final official TLS/H2/H3/QUIC/GUI all stock0 using shipped target providers. Historical mass v2 rollout was 92 repos/112 files. Current increment adds MySQL pool and installer root/five scoped children born v2, 93/119. Git allowed for acquisition/source custody, not external compiler toolchain.",
+  "scope_note": "Managed AGENTS documentation only, no runtime, platform, or final stock-provider acceptance. All 53 catalog +40 supplemental public repository main refs audited; core/GUI/OpenSpine/proxy/BlackEngine/VBuilder are separate owner tracks. Exact v1 historical publications upgraded to v2 without changing unrelated content. Current external archive1 is transitional only; final official TLS/H2/H3/QUIC/GUI all stock0 using shipped target providers. Historical mass v2 rollout was 92 repos/112 files. Current increment adds MySQL pool and installer root/five scoped children born v2, 93/119; Elasticsearch HTTPS and gRPC HTTPS born v2 add two scoped members, 93/121. Git allowed for acquisition/source custody, not external compiler toolchain.",
   "canonical_policy_sha256_lf": {
     "root_or_pure_member": "d31a7456408daeeb64b7cfe1ae8be9b6960b55b1ad20578cff938ea6e84d8ca2",
     "external_native_member": "31d108890e4722a2fb65fd4cbbe91c1f16ddf5cc757f9c16032b7f6582ba3423",
@@ -13,8 +13,8 @@
     "supplemental": 40,
     "verified_public": 93,
     "root_agents": 93,
-    "scoped_child_agents": 26,
-    "total_agents": 119,
+    "scoped_child_agents": 28,
+    "total_agents": 121,
     "local_publications": 87,
     "remote_only_publications": 6,
     "pending": 0,
@@ -464,10 +464,11 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "ad6716610128dd8b89ef2c2df5ab9ac45ce267fa",
+      "verified_remote_head": "ab1b4016146c20e7164b1e0445bcc6be4c2a0f20",
       "status": "verified-public",
       "agent_paths": [
-        "AGENTS.md"
+        "AGENTS.md",
+        "https/AGENTS.md"
       ],
       "policy_version": 2,
       "exact_managed_block_verified": true,
@@ -586,10 +587,11 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "d8413a4daa8d250ca84771c5b4196de1cd6a985d",
+      "verified_remote_head": "3b782ed4c5461828757458f932e365260aa42e51",
       "status": "verified-public",
       "agent_paths": [
-        "AGENTS.md"
+        "AGENTS.md",
+        "https/AGENTS.md"
       ],
       "policy_version": 2,
       "exact_managed_block_verified": true,
@@ -638,7 +640,7 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "a3198675fd51ebab46e8937aa89146b9d3f8c519",
+      "verified_remote_head": "83a3b00480d69558d0f8848320b2048a3f385263",
       "status": "verified-public",
       "agent_paths": [
         "AGENTS.md",

@@ -35,7 +35,7 @@ The final read-only audit checked every exact v2 managed marker and current
 public main commit, including formal-owned roots; each v1 publication remains
 historical and was migrated only where the prior managed bytes matched.
 No runtime or dependency files were changed in the mass policy rollout.
-A subsequent scoped MySQL pool package added one v2 AGENTS (113 files, 92 repositories); the new official `wang-pc-installer` root and MSI/DMG/trust/nested signed-DMG/Agent preview children add six v2 AGENTS (born v2, no v1 history). Current incremental verified count **93/93 repositories, 119 AGENTS.md files** (93 roots +26 scoped members), 53 catalog +40 supplemental, 87 local normal publications +6 remote-only, zero pending. The original mass audit count remains historical.
+A subsequent scoped MySQL pool package added one v2 AGENTS (113 files, 92 repositories); the new official `wang-pc-installer` root and MSI/DMG/trust/nested signed-DMG/Agent preview children add six v2 AGENTS (born v2, no v1 history). Elasticsearch HTTPS and gRPC HTTPS add two new scoped v2 members. Current incremental verified count **93/93 repositories, 121 AGENTS.md files** (93 roots +28 scoped members), 53 catalog +40 supplemental, 87 local normal publications +6 remote-only, zero pending. The original mass audit count remains historical.
 
 See [machine receipts](library-cwang-policy-receipts.json) for all 93 exact
 public main refs, member paths, managed block hashes, v1/v2 publication refs

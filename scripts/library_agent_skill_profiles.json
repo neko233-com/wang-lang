@@ -608,14 +608,19 @@
       "ParseResponseBytes rejects repeated case-insensitive Content-Range or ETag including equal values. Range consumers must validate requested window, complete response length and exact representation identity separately.",
       "PrepareHttpsFixedLengthPut exact 64-bit fixed-length PUT head only, 1 byte–6GiB, ≤64KiB head, exact host/CL, reject TE/Trailer/Expect aliases. Optional https.OpenFixedLengthPut private writer, ≤65664-byte windows, one absolute deadline, explicit Finish/Abort, no auto replay. Actual native synthetic14/14 with 1MiB+1 generated stream; exact S3+HTTP four-row cold child API strict and no-network receipt, not real service.",
       "Explicit bounded PUT Continue lane: FetchPutBytesWithContinueLocal or optional verified native https.FetchPutBytesWithContinue; allow exactly one bodyless HTTP/1.1 100 before strict final, no Expect header, generic 1xx/interim forwarding, redirect/retry, duplicate Location rejects. Ordinary Fetch remains strict. Actual local10/10 each VM/native and independent synthetic TLS12/12, exact current HDFS/HTTP four-row cold strict12/441/66, VM oversized declaration refusal, lock unchanged.",
-      "Optional HTTPS OpenFixedLengthPutWithContinue: private fixed 1B–6GiB logical writer, one explicit bodyless100 before strict final including before streamed body, windows≤65664 and one deadline; ordinary strict writer unchanged. Actual synthetic19/19 native Linux x64 target in Kiri, 1MiB+1 generated, no redirect/replay/Expect. Exact HDFS four-row cold strict12/441/66 and installed child22/12 API provenance."
+      "Optional HTTPS OpenFixedLengthPutWithContinue: private fixed 1B–6GiB logical writer, one explicit bodyless100 before strict final including before streamed body, windows≤65664 and one deadline; ordinary strict writer unchanged. Actual synthetic19/19 native Linux x64 target in Kiri, 1MiB+1 generated, no redirect/replay/Expect. Exact HDFS four-row cold strict12/441/66 and installed child22/12 API provenance.",
+      "Reject repeated Content-Type/Content-Encoding case-insensitive, even equal, and those fields in trailers; adjacent valid cases retained."
     ],
     "boundaries": [
       "No TLS in bounded client, no full production server. Legacy Fetch/FetchFollow have different redirect contracts; never automatically replay writes.",
       "Existing bounded binary call remains 4 MiB total wire/1 MiB request, separate opt-in fixed-length PUT window writer only verified native Linux x64, no generic streaming or connection reuse; text FetchBounded retains EOF/UTF-8 semantics.",
-      "Root remains TLS-free. Child HTTPS only verified Linux x64 native musl with explicitly linked trusted archive and DER CA; no DNS, VM/WBC, system CA bundle, other platforms or insecure fallback.",
+      "Root remains TLS-free. Child verified official stock0 Linux amd64 guest on physical AArch64 Kiri with compiler-owned provider and DER CA; no DNS, VM/WBC, system CA bundle, other platforms or insecure fallback.",
       "Service I/O verified only explicit local service-enabled VM; pure response policy native tested, no native server transport, general request body streaming, concurrent production or external service claim."
-    ]
+    ],
+    "manual_review": {
+      "source_revision": "94b242b6d8e571b53cdffc1791e47a37dfd76d4a",
+      "skill_revision": "83a3b00480d69558d0f8848320b2048a3f385263"
+    }
   },
   "wang-protobuf": {
     "description": "Encode/decode checked proto3 wire fields using bounded hex windows.",
@@ -782,21 +787,30 @@
     ]
   },
   "wang-elasticsearch": {
-    "description": "Build and send bounded Elasticsearch HTTP request descriptors.",
+    "description": "Bounded typed Get/Index/Search root and optional verified fixed-index TLS HTTPS with strict JSON/unknown-no-replay, official stock0 synthetic; no real cluster",
     "api": [
       "NewClient",
       "BuildGet",
       "BuildIndex",
       "BuildSearch",
       "Search",
-      "GetOnSocket"
+      "GetOnSocket",
+      "PlanGet",
+      "PlanIndex",
+      "PlanSearch",
+      "CheckedJsonObject"
     ],
     "workflow": [
-      "Use trusted endpoint and explicit index/document/query arguments; distinguish transport result and HTTP/server error before interpreting JSON."
+      "Use trusted endpoint and explicit index/document/query arguments; distinguish transport result and HTTP/server error before interpreting JSON.",
+      "Use checked pure operation plans and optional fixed-index HTTPS child with independent trusted endpoint/CA and no replay."
     ],
     "boundaries": [
-      "Plain HTTP local peer proof only, no authenticated real cluster/TLS or distributed performance acceptance."
-    ]
+      "Legacy explicit plaintext local/testing compatibility. Optional verified stock0 HTTPS child synthetic22/22; no live cluster or general performance."
+    ],
+    "manual_review": {
+      "source_revision": "546255b6596acf6fc4befed074c7df117cec054d",
+      "skill_revision": "ab1b4016146c20e7164b1e0445bcc6be4c2a0f20"
+    }
   },
   "wang-config": {
     "description": "Validate typed flat configuration layers and redacted diagnostics.",
@@ -930,7 +944,7 @@
     ]
   },
   "wang-grpc": {
-    "description": "Use strict gRPC wire framing, HPACK, bounded unary and finite server-stream h2c collection.",
+    "description": "Bounded checked HPACK/H2 flow unary and finite collection, trusted owned wire and optional verified exact H2 TLS stock0 synthetic; no real service/full HTTP2/multiplex",
     "api": [
       "EncodeFrame",
       "DecodeFrame",
@@ -942,19 +956,25 @@
       "NewH2cClientBounded",
       "H2cUnaryCall",
       "H2cClose",
-      "H2cServerStreamCollect"
+      "H2cServerStreamCollect",
+      "NewH2OnTrustedWire"
     ],
     "workflow": [
       "Check frame and status results; use atomic checked connection/stream windows and validate full peer SETTINGS before ACK. Exercise only isolated local h2c fixtures.",
       "Use checked Huffman result for strict decoding; HPACK rejects malformed prefix/string, field names, EOS/padding and table/order/header budgets without partial headers.",
       "Prefer NewH2cClientBounded with a trusted numeric IPv4 endpoint and a 1–60000 ms deadline; check Connected/LastError, then inspect UnknownOutcome after dispatch and reconcile instead of replaying. Always H2cClose.",
-      "H2cServerStreamCollect shares unary transport; returns ordered owned raw messages only after valid terminal status, caps ≤128 messages/256KiB each/1MiB envelope; strict initial HTTP status/gRPC media and terminal trailers, known remote status separate from UnknownOutcome. Run WANG_GATE_COMPILER=wang python3 -B integration/RunServerStreamPeer.py for independent 17-mode loopback peer."
+      "H2cServerStreamCollect shares unary transport; returns ordered owned raw messages only after valid terminal status, caps ≤128 messages/256KiB each/1MiB envelope; strict initial HTTP status/gRPC media and terminal trailers, known remote status separate from UnknownOutcome. Run WANG_GATE_COMPILER=wang python3 -B integration/RunServerStreamPeer.py for independent 17-mode loopback peer.",
+      "Trusted root factory is not TLS proof; optional verified child owns private engine, fixed HTTPS authority/scheme, exact h2 ALPN."
     ],
     "boundaries": [
-      "No TLS, full HTTP/2, incremental delivery or real-server guarantee; finite bounded collect, no partial success or replay.",
+      "Root explicit h2c; optional verified H2/TLS child synthetic20/20 exact stock0, no full HTTP2, multiplex, incremental delivery or real server; no replay.",
       "Block-local dynamic compression only; 64 KiB wire/list, 256 fields, table <=4096.",
       "Legacy DNS-capable NewH2cClient may trap in its blocking dial; bounded constructor does not cover DNS or CPU/scheduler pauses."
-    ]
+    ],
+    "manual_review": {
+      "source_revision": "0ea5243fcd2d136841dbcecc7032ac838c8f2b1d",
+      "skill_revision": "3b782ed4c5461828757458f932e365260aa42e51"
+    }
   },
   "wang-av": {
     "description": "Inspect Wang audio/video container metadata, PCM samples and simple transport bitstreams.",
