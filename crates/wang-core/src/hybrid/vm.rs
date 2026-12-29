@@ -173,7 +173,7 @@ use crate::hybrid::bytecode::{
     BUILTIN_SYS_SYNC_CALL, BUILTIN_SYS_OS_CALL, BUILTIN_SYS_NATIVE_CALL,
     BUILTIN_HOST_CALL_REF, BUILTIN_HOST_CALL_STR, BUILTIN_HOST_CALL_I32,
     BUILTIN_HOST_CALL_I64, BUILTIN_HOST_CALL_VOID, BUILTIN_HOST_CALL_F64,
-    BUILTIN_NET_TRY_UDP_BIND, BUILTIN_NET_TRY_TCP_CONNECT, BUILTIN_NET_TRY_TCP_EXCHANGE,
+    BUILTIN_NET_TRY_UDP_BIND, BUILTIN_NET_TRY_TCP_LISTEN, BUILTIN_NET_TRY_TCP_CONNECT, BUILTIN_NET_TRY_TCP_EXCHANGE,
     BUILTIN_NET_TRY_TCP_SEND, BUILTIN_NET_TRY_TCP_RECV, BUILTIN_FS_READ_BYTE_RANGE, BUILTIN_FS_OPEN_BYTE_READER, BUILTIN_FS_BYTE_READER_SIZE, BUILTIN_FS_READ_BYTE_READER_RANGE, BUILTIN_FS_CLOSE_BYTE_READER, BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE, BUILTIN_FS_READ_PRIVATE_BYTE_READER, BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC, BUILTIN_CRYPTO_SECURE_RANDOM_BYTES,
 };
 use crate::hybrid::container::{Lib2Error, Lib2Image};
@@ -4699,7 +4699,7 @@ impl VmHost for HybridHost<'_> {
                     ))),
                 }
             }
-            BUILTIN_NET_TRY_UDP_BIND | BUILTIN_NET_TRY_TCP_CONNECT | BUILTIN_NET_TRY_TCP_EXCHANGE |
+            BUILTIN_NET_TRY_UDP_BIND | BUILTIN_NET_TRY_TCP_LISTEN | BUILTIN_NET_TRY_TCP_CONNECT | BUILTIN_NET_TRY_TCP_EXCHANGE |
             BUILTIN_NET_TRY_TCP_SEND | BUILTIN_NET_TRY_TCP_RECV => {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
@@ -4707,6 +4707,8 @@ impl VmHost for HybridHost<'_> {
                     // No free-form operation string or result descriptor from the archive.
                     // Validate exact host arguments before performing the network operation once.
                     let (op, layout, values) = match (builtin, args) {
+                        (BUILTIN_NET_TRY_TCP_LISTEN, [BcValue::Ref(_)]) => ("Net.TryTcpListen",
+                            InlineSum::Result(SumPayload::Signed(SumWidth::W64), SumPayload::OwnedStr), vec![HostValue::Str(str_arg(handles, 0)?)]),
                         (BUILTIN_NET_TRY_UDP_BIND, [BcValue::Ref(_)]) => ("Net.TryUdpBind",
                             InlineSum::Result(SumPayload::Signed(SumWidth::W64), SumPayload::OwnedStr), vec![HostValue::Str(str_arg(handles, 0)?)]),
                         (BUILTIN_NET_TRY_TCP_CONNECT, [BcValue::Ref(_)]) => ("Net.TryTcpConnect",
@@ -9479,6 +9481,48 @@ pub fn run() -> bool { const task = observe(); return task.Join(); }
         assert!(host.call_builtin(BUILTIN_NET_TRY_UDP_BIND, &[BcValue::Ref(0)]).is_err());
         assert!(host.call_builtin(BUILTIN_NET_TRY_UDP_BIND, &[BcValue::I64(0)]).is_err());
         let result = host.call_builtin(BUILTIN_NET_TRY_UDP_BIND, &[BcValue::Ref(addr)]).unwrap();
+        let correct = InlineSum::Result(SumPayload::Signed(SumWidth::W64), SumPayload::OwnedStr);
+        let wrong = InlineSum::Result(SumPayload::Bool, SumPayload::OwnedStr);
+        assert_eq!(host.inline_sum_variant(result, correct.code()).unwrap(), 1);
+        assert!(matches!(host.inline_sum_payload(result, correct.code(), 1).unwrap(), BcValue::Ref(_)));
+        assert!(host.inline_sum_variant(result, wrong.code()).is_err());
+        assert!(host.inline_sum_payload(result, correct.code(), 0).is_err());
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn checked_tcp_listen_bridge_refuses_forged_archive_and_host_args() {
+        let source = r#"pub fn run() -> int32 {
+            const result = Net.TryTcpListen("localhost:0");
+            if (Result.ErrorOr(result, "") == "InvalidAddress") { return 1; }
+            return 0;
+        }"#;
+        let project = crate::driver::build_sources("main.wang", &[("main.wang".into(), source.into())]).unwrap();
+        let (_, bytes, report) = crate::hybrid::build::build_lib2_project(project, "tcplisten").unwrap();
+        assert!(report.aot_only.is_empty(), "{report:?}");
+        let mut registry = HybridRegistry::new();
+        let summary = registry.load(&bytes).unwrap();
+        let export = summary.exports.iter().find(|name| name.ends_with(".run")).unwrap();
+        assert_eq!(registry.call_export(export, &[]).unwrap(), BcValue::I32(1));
+        let mut no_cap = Lib2Image::decode(&bytes).unwrap();
+        assert!(no_cap.required_capabilities.iter().any(|cap| cap == "Net"));
+        no_cap.required_capabilities.retain(|cap| cap != "Net");
+        assert!(matches!(Lib2Image::decode(&no_cap.encode().unwrap()), Err(crate::hybrid::Lib2Error::InvalidCapabilities(_))));
+        let mut image = Lib2Image::decode(&bytes).unwrap();
+        let call = image.code.methods.iter_mut().flat_map(|m| &mut m.code)
+            .find(|i| i.op == Op::CallBuiltin && i.imm == BUILTIN_NET_TRY_TCP_LISTEN).unwrap();
+        call.imm = u32::MAX;
+        assert!(registry.load(&image.encode().unwrap()).is_err());
+        assert_eq!(registry.call_export(export, &[]).unwrap(), BcValue::I32(1));
+        let mut table = HostHandleTable::new();
+        let bogus = table.insert(HostValue::Int(123), TypeHandle(0));
+        let addr = table.insert(HostValue::str("localhost:0"), TypeHandle(0));
+        let mut host = HybridHost::new(&mut table, None, None)
+            .with_net(Some(Arc::new(Mutex::new(crate::net::NetRegistry::new()))));
+        assert!(host.call_builtin(BUILTIN_NET_TRY_TCP_LISTEN, &[BcValue::Ref(bogus)]).is_err());
+        assert!(host.call_builtin(BUILTIN_NET_TRY_TCP_LISTEN, &[BcValue::Ref(0)]).is_err());
+        assert!(host.call_builtin(BUILTIN_NET_TRY_TCP_LISTEN, &[BcValue::I64(0)]).is_err());
+        let result = host.call_builtin(BUILTIN_NET_TRY_TCP_LISTEN, &[BcValue::Ref(addr)]).unwrap();
         let correct = InlineSum::Result(SumPayload::Signed(SumWidth::W64), SumPayload::OwnedStr);
         let wrong = InlineSum::Result(SumPayload::Bool, SumPayload::OwnedStr);
         assert_eq!(host.inline_sum_variant(result, correct.code()).unwrap(), 1);

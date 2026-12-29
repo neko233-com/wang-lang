@@ -343,6 +343,7 @@ fn sys_op(name: &str) -> Option<(i64, usize)> {
         "Net.PeerAddr" => (56, 1),
         "Net.UdpBind" => (57, 1),
         "Net.TryUdpBind" => (84, 1),
+        "Net.TryTcpListen" => (85, 1),
         "Net.UdpSend" | "Net.UdpSendBytes" => (58, 3),
         "Net.UdpRecv" => (59, 2),
         "Sys.FsSeek" => (60, 3),
@@ -8325,16 +8326,16 @@ fn map_method(
                     return Err("AOT new-only atomic publication requires string path and text".into());
                 }
             }
-            if name == "Net.TryUdpBind" {
+            if matches!(name, "Net.TryUdpBind" | "Net.TryTcpListen") {
                 let target = self.module.isa().triple();
                 let desktop = matches!(target.operating_system, OperatingSystem::Darwin(_) | OperatingSystem::MacOSX(_))
                     || (target.operating_system == OperatingSystem::Linux
                         && matches!(target.environment, target_lexicon::Environment::Musl | target_lexicon::Environment::Gnu));
                 if !targets::is_win64_msvc(target) && !desktop {
-                    return Err("AOT checked UDP bind requires a supported desktop target".into());
+                    return Err("AOT checked TCP listen/UDP bind requires a supported desktop target".into());
                 }
                 if args.len() != 1 || self.expr_type(args[0].id)? != Type::Str {
-                    return Err("AOT checked UDP bind requires exact string address".into());
+                    return Err("AOT checked TCP listen/UDP bind requires exact string address".into());
                 }
             }
             if matches!(name, "Sys.FsOpenByteReader" | "Sys.FsByteReaderSize" | "Sys.FsReadByteReaderRange" | "Sys.FsCloseByteReader") {
@@ -8428,7 +8429,7 @@ fn map_method(
                 206..=209 => "wang_frame_codec",
                 200..=205 => if windows { "wang_win_server" } else { "wang_posix_server" },
                 100..=133 => if windows { "wang_win_sync" } else { "wang_posix_sync" },
-                46..=59 | 65..=72 | 74..=75 | 84 => if windows { "wang_win_net" } else { "wang_posix_net" },
+                46..=59 | 65..=72 | 74..=75 | 84..=85 => if windows { "wang_win_net" } else { "wang_posix_net" },
                 61 if windows => "wang_win_exec",
                 61 if platform == OperatingSystem::Linux => "wang_linux_exec",
                 61 if matches!(platform, OperatingSystem::Darwin(_) | OperatingSystem::MacOSX(_)) => "wang_darwin_exec",

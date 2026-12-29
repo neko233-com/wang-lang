@@ -1059,9 +1059,9 @@ impl Lib2Image {
         }
         if lib.code.methods.iter().flat_map(|method| &method.code).any(|instruction| {
             instruction.op == crate::hybrid::bytecode::Op::CallBuiltin
-                && instruction.imm == crate::hybrid::bytecode::BUILTIN_NET_TRY_UDP_BIND
+                && matches!(instruction.imm,crate::hybrid::bytecode::BUILTIN_NET_TRY_UDP_BIND | crate::hybrid::bytecode::BUILTIN_NET_TRY_TCP_LISTEN)
         }) && !lib.required_capabilities.iter().any(|cap| cap == "Net") {
-            return Err(Lib2Error::InvalidCapabilities("checked UDP bind requires declared Net capability".into()));
+            return Err(Lib2Error::InvalidCapabilities("checked TCP listen/UDP bind requires declared Net capability".into()));
         }
         if lib.code.methods.iter().flat_map(|method| &method.code).any(|instruction| {
             instruction.op == crate::hybrid::bytecode::Op::CallBuiltin

@@ -6,7 +6,7 @@ use std::time::Duration;
 use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Message, WebSocket};
 
-fn parse_udp_bind_literal(text: &str) -> Option<std::net::SocketAddrV4> {
+fn parse_checked_ipv4_bind_literal(text: &str) -> Option<std::net::SocketAddrV4> {
     use std::net::{Ipv4Addr, SocketAddrV4};
     let bytes = text.as_bytes();
     if !(9..=21).contains(&bytes.len()) { return None; }
@@ -37,7 +37,7 @@ fn parse_udp_bind_literal(text: &str) -> Option<std::net::SocketAddrV4> {
     if pos == start { return None; }
     Some(SocketAddrV4::new(Ipv4Addr::from(ipv4), port as u16))
 }
-fn checked_udp_bind_kind(error: std::io::Error) -> &'static str {
+fn checked_socket_bind_kind(error: std::io::Error) -> &'static str {
     use std::io::ErrorKind;
     match error.kind() {
         ErrorKind::AddrInUse => "AddressInUse",
@@ -124,6 +124,31 @@ impl NetRegistry {
         }.map_err(|e|e.to_string())?;
         if enabled { self.nonblocking.insert(id); } else { self.nonblocking.remove(&id); }
         Ok(())
+    }
+
+    pub(crate) fn try_tcp_listen(&mut self,address:&str)->Result<i64,&'static str> {
+        let address = parse_checked_ipv4_bind_literal(address).ok_or("InvalidAddress")?;
+        if self.next <= 0 || self.next == i64::MAX { return Err("IoError"); }
+        self.handles.try_reserve(1).map_err(|_| "IoError")?;
+        let socket = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, Some(socket2::Protocol::TCP)).map_err(checked_socket_bind_kind)?;
+        #[cfg(unix)]
+        socket.set_reuse_address(true).map_err(checked_socket_bind_kind)?;
+        #[cfg(windows)]
+        {
+            use std::os::windows::io::AsRawSocket;
+            use windows_sys::Win32::Networking::WinSock::{setsockopt,SOL_SOCKET,SO_EXCLUSIVEADDRUSE,WSAGetLastError};
+            let yes=1i32;
+            // Windows SO_REUSEADDR can let another socket steal this address.
+            // Explicit exclusive bind before bind/listen, fail closed on error.
+            if unsafe { setsockopt(socket.as_raw_socket() as usize,SOL_SOCKET,SO_EXCLUSIVEADDRUSE,(&yes as *const i32).cast::<u8>(),4) } != 0 {
+                return Err(checked_socket_bind_kind(std::io::Error::from_raw_os_error(unsafe { WSAGetLastError() })));
+            }
+        }
+        socket.bind(&std::net::SocketAddr::V4(address).into()).map_err(checked_socket_bind_kind)?;
+        socket.listen(64).map_err(checked_socket_bind_kind)?;
+        let listener:TcpListener=socket.into();
+        if !listener.local_addr().map_err(checked_socket_bind_kind)?.is_ipv4() { return Err("IoError"); }
+        Ok(self.insert(NetHandle::TcpListener(listener)))
     }
 
     pub fn tcp_listen(&mut self, addr: &str) -> Result<i64, String> {
@@ -440,12 +465,12 @@ impl NetRegistry {
     }
 
     pub(crate) fn try_udp_bind(&mut self,address:&str)->Result<i64,&'static str> {
-        let address = parse_udp_bind_literal(address).ok_or("InvalidAddress")?;
+        let address = parse_checked_ipv4_bind_literal(address).ok_or("InvalidAddress")?;
         if self.next <= 0 || self.next == i64::MAX { return Err("IoError"); }
         self.handles.try_reserve(1).map_err(|_| "IoError")?;
         self.udp_ipv4.try_reserve(1).map_err(|_| "IoError")?;
-        let socket = UdpSocket::bind(address).map_err(checked_udp_bind_kind)?;
-        if !socket.local_addr().map_err(checked_udp_bind_kind)?.is_ipv4() { return Err("IoError"); }
+        let socket = UdpSocket::bind(address).map_err(checked_socket_bind_kind)?;
+        if !socket.local_addr().map_err(checked_socket_bind_kind)?.is_ipv4() { return Err("IoError"); }
         let id = self.insert(NetHandle::Udp(socket));
         self.udp_ipv4.insert(id);
         Ok(id)
@@ -817,10 +842,10 @@ mod checked_udp_bind_tests {
     #[test]
     fn exact_numeric_ipv4_port_grammar() {
         for accepted in ["0.0.0.0:0","127.0.0.1:0","127.0.0.1:00000","255.255.255.255:65535"] {
-            assert!(parse_udp_bind_literal(accepted).is_some(),"{accepted}");
+            assert!(parse_checked_ipv4_bind_literal(accepted).is_some(),"{accepted}");
         }
         for rejected in ["","localhost:0","[::1]:0","127.0.0.01:0","127.0.0.256:0","127.0.0.1:65536","127.0.0.1:000000","127.0.0.1:+1","127.0.0.1:","127.0.0.1:0\0","127.0.0.1: 0","127.0.0.1:0 ","udp://127.0.0.1:0"] {
-            assert!(parse_udp_bind_literal(rejected).is_none(),"{rejected:?}");
+            assert!(parse_checked_ipv4_bind_literal(rejected).is_none(),"{rejected:?}");
         }
     }
     #[test]
@@ -837,5 +862,34 @@ mod checked_udp_bind_tests {
         let second=registry.try_udp_bind("127.0.0.1:0").unwrap();assert!(second>first);
         registry.close(first).unwrap();let third=registry.try_udp_bind(&bound).unwrap();assert!(third>second);
         registry.close(second).unwrap();registry.close(third).unwrap();assert!(registry.handles.is_empty()&&registry.udp_ipv4.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod checked_tcp_listen_tests {
+    use super::*;
+    #[test]
+    fn repeated_occupied_listener_does_not_publish_handle() {
+        let mut registry=NetRegistry::new();
+        for invalid in ["","localhost:0","[::1]:0","127.0.0.1:0\0","127.0.0.01:0"] { assert_eq!(registry.try_tcp_listen(invalid),Err("InvalidAddress")); }
+        let first=registry.try_tcp_listen("127.0.0.1:0").unwrap();
+        let bound=match registry.handles.get(&first).unwrap(){ NetHandle::TcpListener(s)=>s.local_addr().unwrap().to_string(), _=>panic!("wrong registry kind") };
+        let next=registry.next;
+        for _ in 0..32 { let error=registry.try_tcp_listen(&bound).unwrap_err();assert!(error=="AddressInUse"||cfg!(windows)&&error=="PermissionDenied","{error}"); }
+        assert_eq!(registry.next,next);assert_eq!(registry.handles.len(),1);
+        // Check independent real admission after all occupied failures, without relying on a receive timeout.
+        let client=TcpStream::connect(&bound).unwrap();let peer=registry.tcp_accept(first).unwrap();assert!(peer>first);
+        drop(client);registry.close(peer).unwrap();registry.close(first).unwrap();
+        let second=registry.try_tcp_listen("127.0.0.1:0").unwrap();
+        let empty=match registry.handles.get(&second).unwrap(){ NetHandle::TcpListener(s)=>s.local_addr().unwrap().to_string(), _=>panic!("wrong registry kind") };
+        registry.close(second).unwrap();let third=registry.try_tcp_listen(&empty).unwrap();assert!(third>second);registry.close(third).unwrap();assert!(registry.handles.is_empty());
+    }
+    #[cfg(windows)]
+    #[test]
+    fn checked_listener_windows_exclusive_rejects_reuse_address() {
+        let mut registry=NetRegistry::new();let id=registry.try_tcp_listen("127.0.0.1:0").unwrap();
+        let bound=match registry.handles.get(&id).unwrap(){NetHandle::TcpListener(s)=>s.local_addr().unwrap(),_=>panic!("wrong registry kind")};
+        let intruder=socket2::Socket::new(socket2::Domain::IPV4,socket2::Type::STREAM,Some(socket2::Protocol::TCP)).unwrap();
+        intruder.set_reuse_address(true).unwrap();assert!(intruder.bind(&bound.into()).is_err());registry.close(id).unwrap();
     }
 }

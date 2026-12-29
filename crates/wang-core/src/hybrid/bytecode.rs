@@ -826,6 +826,7 @@ pub const BUILTIN_NET_TRY_UDP_BIND: u32 = 797;
 pub const BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE: u32 = 798;
 pub const BUILTIN_FS_READ_PRIVATE_BYTE_READER: u32 = 799;
 pub const BUILTIN_CRYPTO_SECURE_RANDOM_BYTES: u32 = 800;
+pub const BUILTIN_NET_TRY_TCP_LISTEN: u32 = 801;
 pub const BUILTIN_FS_READ_BYTE_RANGE: u32 = 652;
 // Append-only ordinary conditional Maps. Each family uses key_tag * 5 + value_tag.
 pub const BUILTIN_MAP_ADD_IF_ABSENT_BASE: u32 = 653;
@@ -1179,7 +1180,7 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_HOST_CALL_I32 => BuiltinSig { params: R0, ret: I32 },
         BUILTIN_HOST_CALL_I64 | BUILTIN_HOST_CALL_VOID => BuiltinSig { params: R0, ret: I64 },
         BUILTIN_HOST_CALL_F64 => BuiltinSig { params: R0, ret: F64 },
-        BUILTIN_NET_TRY_UDP_BIND => BuiltinSig { params: R1, ret: R },
+        BUILTIN_NET_TRY_UDP_BIND | BUILTIN_NET_TRY_TCP_LISTEN => BuiltinSig { params: R1, ret: R },
         BUILTIN_NET_TRY_TCP_CONNECT => BuiltinSig { params: R1, ret: R },
         BUILTIN_NET_TRY_TCP_EXCHANGE => BuiltinSig { params: R2, ret: R },
         BUILTIN_NET_TRY_TCP_SEND => BuiltinSig { params: &[I64, R], ret: R },

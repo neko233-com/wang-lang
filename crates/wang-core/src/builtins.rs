@@ -3543,7 +3543,7 @@ pub fn call_builtin<H: Host>(
         "Net.TcpReadyCreate" | "Net.TcpReadySet" | "Net.TcpReadyWait" | "Net.TcpReadyClose" => Err(err(module, span,
             "persistent TCP readiness is an explicit native Linux x64 GNU/musl or Apple arm64 capability; VM is unavailable")),
         "Net.TcpListen" | "Net.TcpAccept" | "Net.TcpConnect" | "Net.TryTcpConnect" | "Net.TryTcpExchange" | "Net.TryTcpSend" | "Net.TryTcpRecv" | "Net.TcpSend"
-        | "Net.TcpSendHex" | "Net.TcpRecv" | "Net.TcpRecvHex" | "Net.UdpBind" | "Net.TryUdpBind"
+        | "Net.TcpSendHex" | "Net.TcpRecv" | "Net.TcpRecvHex" | "Net.UdpBind" | "Net.TryUdpBind" | "Net.TryTcpListen"
         | "Net.UdpSend" | "Net.UdpRecv" | "Net.Close" | "Net.SetTimeout" | "Net.LocalAddr"
         | "Net.PeerAddr" | "Net.TcpSendBytes" | "Net.TcpRecvInto" | "Net.UdpSendBytes"
         | "Net.UdpRecvInto" | "Net.TcpSetNonblocking" | "Net.TryTcpOpen" | "Net.TryTcpRecvInto" | "Net.TryTcpSendWindow" | "Net.TcpPoll" | "Net.TryTcpOpenStart" | "Net.TryTcpOpenFinish" | "Net.TryTcpShutdownWrite" | "Net.UdpSetNonblocking" | "Net.UdpPoll" | "Net.TryUdpRecvFrom" | "Net.TryUdpSendTo" => net_call(vm, name, &args, module, span),
@@ -8855,11 +8855,12 @@ pub(crate) fn net_call_registry(
                 net.tcp_recv_into(handle, dst).map_err(map_err)? as i64,
             ))
         }
-        "Net.TryUdpBind" => {
+        "Net.TryUdpBind" | "Net.TryTcpListen" => {
             use crate::types::{InlineSum, InlineVariant, SumPayload, SumWidth};
             let addr = as_str(&arg(args, 0, module, span)?, module, span)?;
             let layout = InlineSum::Result(SumPayload::Signed(SumWidth::W64), SumPayload::OwnedStr);
-            match net.try_udp_bind(&addr) {
+            let opened=if name=="Net.TryTcpListen" {net.try_tcp_listen(&addr)} else {net.try_udp_bind(&addr)};
+            match opened {
                 Ok(id) => Ok(Value::sum_value(layout, InlineVariant::Ok, Some(&Value::Int(id)))
                     .expect("checked Result<int64,string> Ok layout")),
                 Err(kind) => Ok(Value::sum_value(layout, InlineVariant::Err, Some(&Value::str(kind)))

@@ -6404,6 +6404,7 @@ enum {
     T_SYS_FS_CLOSE_BYTE_READER = 82,
     T_SYS_FS_WRITE_BYTE_BUF_NEW_ATOMIC = 83,
     T_SYS_NET_TRY_UDP_BIND = 84,
+    T_SYS_NET_TRY_TCP_LISTEN = 85,
     T_SYS_FS_RENAME_NEW_ATOMIC = 78,
     /* Direct legacy `Os.*` / `Fs.*` builtins: raw Wang values, trap on failure. */
     T_DIRECT_OS_PLATFORM = 217,
@@ -8883,26 +8884,27 @@ slot_t wang_win_os(int64_t op, slot_t a, slot_t b, slot_t c) {
 }
 
 /* Checked literal bind uses the same freestanding Winsock sockaddr layout. */
-static const char *t_win_udp_bind_kind(int error){
+static const char *t_win_socket_bind_kind(int error){
     if(error==10048)return "AddressInUse"; /* WSAEADDRINUSE */
     if(error==10049)return "AddressUnavailable"; /* WSAEADDRNOTAVAIL */
     if(error==10013)return "PermissionDenied"; /* WSAEACCES */
     return "IoError";
 }
-static slot_t t_win_udp_bind_result(TWangStr *text){
+static slot_t t_win_checked_bind_result(TWangStr *text,int listener){
     unsigned char ip[4];unsigned port=0;
     if(!text||!t_net_ipv4_literal_mode(text->data,text->len,ip,&port,1))return t_net_bind_error("InvalidAddress");
     if(t_net_init()!=0)return t_net_bind_error("IoError");
     unsigned char addr[16]={2,0,(unsigned char)(port>>8),(unsigned char)port,ip[0],ip[1],ip[2],ip[3],0,0,0,0,0,0,0,0};
-    t_u64 sock=socket(T_AF_INET,T_SOCK_DGRAM,0);
-    if(sock==T_NET_INVALID)return t_net_bind_error(t_win_udp_bind_kind(WSAGetLastError()));
-    if(bind(sock,addr,16)!=0){int error=WSAGetLastError();closesocket(sock);return t_net_bind_error(t_win_udp_bind_kind(error));}
-    int64_t id=t_net_add(sock,TN_UDP); /* closes on failure, add monotonic overflow guard */
+    t_u64 sock=socket(T_AF_INET,listener?T_SOCK_STREAM:T_SOCK_DGRAM,0);
+    if(sock==T_NET_INVALID)return t_net_bind_error(t_win_socket_bind_kind(WSAGetLastError()));
+    if(listener){int yes=1;if(setsockopt(sock,T_SOL_SOCKET,-5 /* SO_EXCLUSIVEADDRUSE */,(const char*)&yes,sizeof(yes))!=0){int error=WSAGetLastError();closesocket(sock);return t_net_bind_error(t_win_socket_bind_kind(error));}}
+    if(bind(sock,addr,16)!=0||(listener&&listen(sock,64)!=0)){int error=WSAGetLastError();closesocket(sock);return t_net_bind_error(t_win_socket_bind_kind(error));}
+    int64_t id=t_net_add(sock,listener?TN_LISTENER:TN_UDP); /* closes on failure, add monotonic overflow guard */
     return id>0?wang_result_new(0,(slot_t)id):t_net_bind_error("IoError");
 }
 
 slot_t wang_win_net(int64_t op, slot_t a, slot_t b, slot_t c) {
-    if (op == T_SYS_NET_TRY_UDP_BIND) return t_win_udp_bind_result((TWangStr *)(intptr_t)a);
+    if (op == T_SYS_NET_TRY_UDP_BIND || op == T_SYS_NET_TRY_TCP_LISTEN) return t_win_checked_bind_result((TWangStr *)(intptr_t)a,op==T_SYS_NET_TRY_TCP_LISTEN);
     t_sys_wstr *sa = t_sys_arg_str(a);
     t_sys_wstr *sb = t_sys_arg_str(b);
     t_sys_wstr *sc = t_sys_arg_str(c);

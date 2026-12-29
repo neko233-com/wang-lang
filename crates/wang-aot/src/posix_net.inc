@@ -114,26 +114,27 @@ fail: {
 
 /* Use common t_net_ipv4_literal_mode with allow_zero=1; existing
  * t_net_ipv4_literal delegates with allow_zero=0, preserving connect API. */
-static const char *pn_udp_bind_kind(int error){
+static const char *pn_socket_bind_kind(int error){
     if(error==EADDRINUSE)return "AddressInUse";
     if(error==EADDRNOTAVAIL)return "AddressUnavailable";
     if(error==EACCES||error==EPERM)return "PermissionDenied";
     return "IoError";
 }
 
-static slot_t pn_udp_bind_result(slot_t address) {
+static slot_t pn_checked_bind_result(slot_t address,int listener) {
     TWangStr *text=(TWangStr *)(intptr_t)address;
     unsigned char ip[4];unsigned port=0;
     if(!text||!t_net_ipv4_literal_mode(text->data,text->len,ip,&port,1))return t_net_bind_error("InvalidAddress");
     struct sockaddr_in addr={0};addr.sin_family=AF_INET;addr.sin_port=htons((uint16_t)port);memcpy(&addr.sin_addr,ip,4);
-    int type=SOCK_DGRAM;
+    int type=listener?SOCK_STREAM:SOCK_DGRAM;
 #if defined(__linux__)
     type|=SOCK_CLOEXEC;
 #endif
     int fd=pn_setup(socket(AF_INET,type,0));
-    if(fd<0)return t_net_bind_error(pn_udp_bind_kind(errno));
-    if(bind(fd,(struct sockaddr *)&addr,sizeof(addr))){int error=errno;close(fd);return t_net_bind_error(pn_udp_bind_kind(error));}
-    int64_t id=pn_register_checked(fd,PX_UDP,0); /* closes fd on failure */
+    if(fd<0)return t_net_bind_error(pn_socket_bind_kind(errno));
+    if(listener){int yes=1;if(setsockopt(fd,SOL_SOCKET,SO_REUSEADDR,&yes,sizeof(yes))){int error=errno;close(fd);return t_net_bind_error(pn_socket_bind_kind(error));}}
+    if(bind(fd,(struct sockaddr *)&addr,sizeof(addr))||(listener&&listen(fd,64))){int error=errno;close(fd);return t_net_bind_error(pn_socket_bind_kind(error));}
+    int64_t id=pn_register_checked(fd,listener?PX_LISTENER:PX_UDP,0); /* closes fd on failure */
     return id>0?wang_result_new(0,(slot_t)id):t_net_bind_error("IoError");
 }
 
@@ -582,7 +583,7 @@ static slot_t pn_udp_send(int64_t id, const char *addr, TWangStr *buf) {
 
 slot_t wang_posix_net(int64_t op, slot_t a, slot_t b, slot_t c) {
     switch (op) {
-        case T_SYS_NET_TRY_UDP_BIND: return pn_udp_bind_result(a);
+        case T_SYS_NET_TRY_UDP_BIND: case T_SYS_NET_TRY_TCP_LISTEN: return pn_checked_bind_result(a,op==T_SYS_NET_TRY_TCP_LISTEN);
         case T_SYS_NET_TRY_OPEN: return pn_try_open(a, b);
         case T_SYS_NET_TRY_OPEN_START: return pn_try_open_start(a, b);
         case T_SYS_NET_TRY_OPEN_FINISH: return pn_try_open_finish(a);

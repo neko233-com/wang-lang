@@ -93,6 +93,59 @@ wang build examples/Hello.wang -o build/custom --robots-txt policy/robots.txt --
 
 `--no-ai` 生成对部分 AI 爬虫的拒绝指令及 Content-Signal。也可通过 `--robots-txt` 提供自己的 robots.txt，二者互斥。`--agent-policy` 将公开条款复制为 AI-USE.txt。文件必须是非空 UTF-8 普通文本，最大 500 KiB，已有不同内容不会被覆盖。部署时仅将声明放到网站根目录，勿公开整个构建目录。离线二进制不受爬虫协议保护。不要嵌入凭据，敏感逻辑留在有鉴权的服务器中。
 
+## Recoverable checked TCP listener
+
+`Net.TryTcpListen(address:string) -> Result<int64,string>` accepts the same
+exact numeric IPv4 grammar as `Net.TryUdpBind`: four octets (no leading
+zeros except zero), colon, 1–5 ASCII decimal digits, 0..65535 including
+port0. No DNS, IPv6, NUL, whitespace, signs, URI syntax or implicit address.
+Errors are stable full names `InvalidAddress`, `AddressInUse`,
+`AddressUnavailable`, `PermissionDenied`, `IoError`; Windows externally
+exclusive binds may be PermissionDenied rather than AddressInUse. An OK
+handle is a normal blocking TCP listener only after successful bind+listen
+and checked registry publication. Set nonblocking explicitly when needed,
+then close exactly once. No handle/ID is published on failure, and owned
+socket is closed on failure. Unix enables SO_REUSEADDR (not SO_REUSEPORT);
+Windows sets SO_EXCLUSIVEADDRUSE before bind and fails closed if the option
+cannot be installed, never SO_REUSEADDR on this checked path. Legacy
+`Net.TcpListen` is unchanged (may trap). Exact AOT operation85, WBC fixed
+opcode801, checked string/Result layout and declared Net capability; no
+legacy/erased operation, no WebAssembly fallback. No public listener,
+DNS, IPC or cross-platform physical guarantee implied by this API.
+
+中文：`Net.TryTcpListen` 返回 `Result<int64,string>`，严格数字 IPv4 和
+端口0–65535；普通绑定失败是稳定错误，不发布逻辑句柄，也不消耗 ID。
+Unix 不启用 SO_REUSEPORT，Windows 先设置独占地址，不使用 SO_REUSEADDR。
+成功 socket 默认阻塞，显式设置非阻塞并关闭。旧接口不变，不保证公网或
+未经验证宿主平台。
+
+Actual 2026-12-29 focused evidence:
+- Wang1.0.10 frozen compiler SHA256
+  `0d4bbd461055d6e069d08915cce0cc999e1b9d97ef7961cce4e590c8cb2bbc97`,
+  fixture [TryTcpListenProbe.wang](../tests/fixtures/TryTcpListenProbe.wang)
+  SHA `b9394e953a8e37e2d17c282ad4de09029eb45d68d77b14a7453b055ef1809316`.
+- Actual Mac source VM, strict WBC1/1 and native Mach-O
+  `1a0170182276b356f32b38392ab8fd5db2b56bdf24ab193d9fe00567e09096c3`
+  PASS: 13 malformed addresses including embedded NUL, occupied32 with
+  next successful ID exactly +1, fresh empty-listener close/rebind, real
+  accept and binary bytes, close-write/FIN/reverse receive and stale poll.
+- Actual focused core2/2: no new registry handle on failure, empty after
+  close, exact no phantom ID and WBC malformed capability/op/carrier/layout reject; adjacent
+  UDP core3/3. Actual cached Ubuntu24.04 Linux x64 Kiri network-none,
+  1CPU128MiB pids32 10s cap both native static TCP
+  `3c175aef92ab4d3d2f1f1b0df430a3397cdab02e0f82901cea8bd6fee8e1d60e`
+  and adjacent UDP
+  `90ace68f34b6ab6c0c3df0ca6d6ba5e636a0f06135e36125f903894991a4e90f`
+  actual PASS, own container removed. No performance claim.
+- Win64 Types-only regenerated source marker
+  `wang_types_input_v1_8744f5957bc04c23e8b99f496a88baa70fb4fbf388c074431a0179b3309c793c`,
+  COFF `3386829be067ee2e2faf0efcce178454dfff9c8b825875a5358fb34ddbca4633`,
+  PE `8bf951d88cc6c436bb854fca0de6455d9608dc8a665f2a2acefa8139d174582b` cross-link
+  and bind/listen/setsockopt imports verified. Windows physical execution
+  and exclusive against a separately reusing socket are not verified in
+  this stage (Windows-only Rust test included, not executed). No Win runtime
+  support claim from link-only.
+
 ## Persistent TCP readiness owner (native Linux x64 / Apple arm64 opt-in)
 
 The existing bounded batch `Net.TcpPoll` API and duplicate-record semantics
