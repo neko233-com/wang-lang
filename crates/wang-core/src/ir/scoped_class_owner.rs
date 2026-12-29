@@ -57,7 +57,7 @@ fn declaration_candidates<'a>(block:&'a Block,out:&mut Vec<(&'a str,&'a Expr)>,l
 
 #[derive(Clone,Copy)]
 enum Status { Visiting, Accepted, Rejected }
-struct Proof<'p>{project:&'p CheckedProject, memo:HashMap<(String,usize),Status>, visits:usize}
+struct Proof<'p>{project:&'p CheckedProject, memo:HashMap<(String,usize),Status>, visits:usize, source_move:Option<(ExprId,u32)>}
 impl Proof<'_>{
     fn tick(&mut self)->bool{if self.visits>=MAX_VISITS{return false;}self.visits+=1;true}
     fn summary(&mut self,callee:&FnDef,slot:usize)->bool{
@@ -67,7 +67,10 @@ impl Proof<'_>{
         let Some((name,Type::Struct(owner)))=callee.params.get(slot)else{return false;};
         if callee.params.iter().enumerate().any(|(i,(n,_))|i!=slot&&n==name){return false;}
         self.memo.insert(key.clone(),Status::Visiting);
+        // A lexical source move belongs to its own frame, never a callee parameter.
+        let source_move=self.source_move.take();
         let accepted=callee.body.as_ref().is_some_and(|body|self.block(body,name,owner,None));
+        self.source_move=source_move;
         self.memo.insert(key,if accepted{Status::Accepted}else{Status::Rejected});accepted
     }
     // Return the exact class key only for a direct checked class path derived
@@ -100,6 +103,12 @@ impl Proof<'_>{
     }
     fn expr(&mut self,expr:&Expr,name:&str,owner:&str,allowed:bool)->bool{
         if !self.tick(){return false;}
+        if let Some((site,end))=self.source_move{
+            if matches!(&expr.kind,ExprKind::Ident(binding) if binding==name){
+                if expr.id==site{return self.origin(expr,name,owner,0).is_some();}
+                if expr.span.start>=end{return false;}
+            }
+        }
         if self.origin(expr,name,owner,0).is_some()&&!allowed{return false;}
         match &expr.kind{
             ExprKind::Ident(binding) if binding==name=>allowed&&self.origin(expr,name,owner,0).is_some(),
@@ -160,7 +169,7 @@ impl ScopedClassPlan{
         let Some(body)=&function.body else{return result;};
         let mut candidates=Vec::new();let mut limit=MAX_VISITS;
         if declaration_candidates(body,&mut candidates,&mut limit).is_none(){return result;}
-        let mut proof=Proof{project,memo:HashMap::new(),visits:MAX_VISITS-limit};
+        let mut proof=Proof{project,memo:HashMap::new(),visits:MAX_VISITS-limit,source_move:None};
         for (name,init) in candidates{
             if function.params.iter().any(|(n,_)|n==name){continue;}
             let Some(Type::Struct(owner))=project.types.get(init.id as usize)else{continue;};
@@ -175,5 +184,103 @@ impl ScopedClassPlan{
         }
         for ((key,slot),status) in proof.memo{if matches!(status,Status::Accepted){if let Some((_,Type::Struct(owner)))=project.functions.get(&key).and_then(|f|f.params.get(slot)){result.borrow_params.insert((key,slot),owner.clone());}}}
         result
+    }
+}
+
+// Source-only proof: one direct lexical move from a freshly constructed,
+// otherwise confined class tree into a new local owner. No general alias,
+// return/assignment escape, loop-carried transfer or coroutine admission.
+#[derive(Clone,Debug)]
+pub(crate) struct SourceClassMove { pub module:usize, pub source:String, pub owner:String }
+#[derive(Clone,Debug,Default)]
+pub(crate) struct SourceClassMoves { pub by_expr:BTreeMap<ExprId,SourceClassMove>, pub frames:std::collections::BTreeSet<String> }
+
+// Do not admit a root or a move under a loop: one syntax site can be
+// executed many times, and source liveness must not be inferred from order.
+fn source_declarations<'a>(block:&'a Block,out:&mut Vec<(&'a str,&'a Expr,Option<ExprId>)>,scopes:&mut Vec<HashMap<&'a str,ExprId>>,limit:&mut usize)->Option<()> {
+    scopes.push(HashMap::new());
+    for stmt in &block.stmts {
+        *limit=limit.checked_sub(1)?;
+        match stmt {
+            Stmt::Let{name,using_resource,init,..}=>{
+                let origin=if let ExprKind::Ident(source)=&init.kind { scopes.iter().rev().find_map(|scope|scope.get(source.as_str())).copied() }else{None};
+                if !using_resource{if out.len()>=MAX_CANDIDATES{return None;}out.push((name,init,origin));}
+                scopes.last_mut()?.insert(name,init.id);
+            },
+            Stmt::If{then_block,else_block,..}=>{source_declarations(then_block,out,scopes,limit)?;if let Some(b)=else_block{source_declarations(b,out,scopes,limit)?;}},
+            Stmt::Block(b)=>source_declarations(b,out,scopes,limit)?,
+            _=>{}
+        }
+    }scopes.pop();Some(())
+}
+
+impl SourceClassMoves {
+    pub(crate) fn checked(project:&CheckedProject)->Self {
+        let mut result=Self::default();
+        let mut keys:Vec<_>=project.functions.keys().collect();keys.sort();
+        for key in keys {
+            let f=&project.functions[key];
+            if f.is_async||f.is_extern||!f.type_params.is_empty()||f.generic_instance.is_some(){continue;}
+            let Some(body)=&f.body else{continue;};
+            let mut declarations=Vec::new();let mut limit=MAX_VISITS;
+            if source_declarations(body,&mut declarations,&mut Vec::new(),&mut limit).is_none(){continue;}
+            let mut proof=Proof{project,memo:HashMap::new(),visits:MAX_VISITS-limit,source_move:None};
+            for (source,root,_) in &declarations {
+                if !matches!(root.kind,ExprKind::StructLit{..})||*source=="self"||f.params.iter().any(|(n,_)|n==*source){continue;}
+                let Some(Type::Struct(owner))=project.types.get(root.id as usize) else{continue;};
+                let mut tree=BTreeMap::new();let mut fields=0;
+                if constructor_tree(project,root,0,&mut tree,&mut fields)!=Some(true){continue;}
+                for (destination,moved,origin) in &declarations {
+                    if *source==*destination||*destination=="self"||f.params.iter().any(|(n,_)|n==*destination)
+                        || *origin!=Some(root.id)||root.span.end>moved.span.start {continue;}
+                    if !matches!(&moved.kind,ExprKind::Ident(name) if name==*source)
+                        || project.types.get(moved.id as usize)!=Some(&Type::Struct(owner.clone()))
+                        || !matches!(project.resolutions.get(moved.id as usize),Some(Res::None)){continue;}
+                    // Each name has exactly one declaration. The ordinary
+                    // confined proof rejects shadows, class stores, captures,
+                    // unknown callees and other owner uses; this one allows
+                    // only the exact move read, and no syntactically later use.
+                    proof.source_move=Some((moved.id,moved.span.end));
+                    let source_ok=proof.block(body,source,owner,Some(root.id));
+                    proof.source_move=None;
+                    if !source_ok||!proof.block(body,destination,owner,Some(moved.id)){continue;}
+                    if result.by_expr.contains_key(&moved.id){return Self::default();}
+                    result.by_expr.insert(moved.id,SourceClassMove{module:f.module,source:(*source).to_owned(),owner:owner.clone()});
+                    result.frames.insert(f.key.clone());
+                }
+            }
+        }result
+    }
+}
+
+#[cfg(test)]
+mod source_move_tests {
+    use super::*;
+    use crate::driver::build_sources;
+    const PREFIX:&str="class Child{value:int32;} class Holder{child:Option<Rc<Child>>;} class Boxed{item:Holder;} fn ReadChild(h:Holder)->int32{return match(h.child){Option.Some(x)=>x.Get().value,Option.None()=>-1};}";
+    const FRESH:&str="const r=Rc.New(new Child{value:7});const w=r.Downgrade();";
+    fn count(body:&str)->usize {
+        let source=format!("{PREFIX}{body}");
+        let project=build_sources("Main.wang",&[("Main.wang".into(),source)]).unwrap();
+        project.source_class_moves.by_expr.len()
+    }
+    #[test]
+    fn source_move_is_exact_fresh_lexical_binding() {
+        for body in [
+            "const a=new Holder{child:w.Upgrade()};{const b=a;AssertEq(ReadChild(b),7);}",
+            "var a=new Holder{child:w.Upgrade()};if(true){var b=a;AssertEq(ReadChild(b),7);}",
+        ] { assert_eq!(count(&format!("fn main(){{{FRESH}{body}}}")),1,"{body}"); }
+    }
+    #[test]
+    fn source_move_refuses_alias_escape_return_store_shadow_and_loop() {
+        for body in [
+            "const a=new Holder{child:w.Upgrade()};const b=a;AssertEq(ReadChild(a),7);AssertEq(ReadChild(b),7);",
+            "const a=new Holder{child:w.Upgrade()};{const a=new Holder{child:w.Upgrade()};const b=a;AssertEq(ReadChild(b),7);}",
+            "const a=new Holder{child:w.Upgrade()};const b=a;const boxed=new Boxed{item:b};AssertEq(ReadChild(boxed.item),7);",
+            "const a=new Holder{child:w.Upgrade()};var b=new Holder{child:Option.None()};b=a;AssertEq(ReadChild(b),7);",
+            "const a=new Holder{child:w.Upgrade()};for i in 0..1 {const b=a;AssertEq(ReadChild(b),7);}",
+        ] { assert_eq!(count(&format!("fn main(){{{FRESH}{body}}}")),0,"{body}"); }
+        assert_eq!(count("fn Borrowed(a:Holder){const b=a;AssertEq(ReadChild(b),7);} fn main(){}"),0);
+        assert_eq!(count(&format!("fn Escape()->Holder{{{FRESH}const a=new Holder{{child:w.Upgrade()}};const b=a;return b;}}fn main(){{}}")),0);
     }
 }

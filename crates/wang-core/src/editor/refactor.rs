@@ -255,6 +255,19 @@ fn check(modules: Vec<ModuleUnit>, loaded: &LoadedProject) -> Result<CheckedProj
     checker::check(modules, loaded.entry, allowed.as_ref()).map_err(|_| ())
 }
 
+fn check_import_alias(modules:Vec<ModuleUnit>,loaded:&LoadedProject,owner:usize,alias:&str,target:usize)
+    ->Result<(CheckedProject,checker::QualifierEvidence),()>{
+    let policy=&loaded.manifest.modules;
+    let allowed=(!policy.is_default()).then(||policy.effective_allow(None));
+    checker::check_for_import_alias(modules,loaded.entry,allowed.as_ref(),owner,alias,target).map_err(|_|())
+}
+fn same_qualifier_bindings(before:&checker::QualifierSites,after:&checker::QualifierSites)->bool{
+    before.values().eq(after.values())
+}
+fn qualifier_call_count(sites:&checker::QualifierSites)->usize{
+    sites.values().filter(|bindings|bindings.iter().any(|binding|binding.role=="call")).count()
+}
+
 fn decl_span(source: &Arc<SourceFile>, decl: &FnDecl) -> Option<Span> {
     // Ordinary declarations have their Fn token first, but a visibility
     // modifier can be included in the stored declaration range.

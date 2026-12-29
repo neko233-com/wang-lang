@@ -1,12 +1,12 @@
 // Draft child of editor::refactor; no workspace mutation.
-// Explicit local file import + checked ordinary qualified direct calls only.
+// Explicit local file import + checker-observed nominal and ordinary qualified bindings.
 // The existing checked snapshot, edit_plan, and final snapshot verification
 // provide exact byte/hash custody. Other alias uses refuse rather than guess.
 use super::*;
 
 pub const ALIAS_FORMAT: &str = "wang-refactor-import-alias/1";
 const ALIAS_SITE: Refusal = Refusal { code: "E_IMPORT_ALIAS_SITE", message: "select one explicit local file import alias" };
-const ALIAS_SCOPE: Refusal = Refusal { code: "E_IMPORT_ALIAS_SCOPE", message: "an alias occurrence is outside the checked direct-call or proven local-binding lane" };
+const ALIAS_SCOPE: Refusal = Refusal { code: "E_IMPORT_ALIAS_SCOPE", message: "an alias occurrence is outside the checked qualified-binding or proven local-binding lane" };
 
 #[derive(Debug, Serialize)]
 pub struct ImportAliasPlan {
@@ -20,6 +20,7 @@ pub struct ImportAliasPlan {
     pub replacement: String,
     pub declaration: SymbolSite,
     pub checked_call_count: usize,
+    pub checked_qualifier_count: usize,
     pub file: PlannedFile,
 }
 
@@ -43,41 +44,6 @@ fn explicit_alias_token(unit: &ModuleUnit, alias: &str) -> Result<Span, Refusal>
     let token = sites.next().ok_or(ALIAS_SITE)?;
     if sites.next().is_some() { return Err(ALIAS_SITE); }
     Ok(token)
-}
-
-/// Retain checked expression identity and member, not position (which moves).
-fn qualified_sites(modules: &[ModuleUnit], program: &CheckedProject,
-    owner: usize, alias: &str, target: usize) -> Result<BTreeMap<ExprId, (String, Span)>, Refusal> {
-    qualified_sites_kind(modules, program, owner, alias, target, true)
-}
-pub(super) fn qualified_sites_kind(modules: &[ModuleUnit], program: &CheckedProject,
-    owner: usize, alias: &str, target: usize, file_import: bool) -> Result<BTreeMap<ExprId, (String, Span)>, Refusal> {
-    let unit = modules.get(owner).ok_or(ALIAS_SITE)?;
-    if unit.aliases.get(alias) != Some(&target) || unit.source_file_aliases.contains(alias) != file_import {
-        return Err(ALIAS_SITE);
-    }
-    let mut next = 0;
-    let mut sites = BTreeMap::new();
-    let mut invalid = false;
-    for module in modules {
-        let mut ast = module.ast.clone();
-        ast.renumber_observed(&mut next, &mut |_, _| {}, &mut |expr| {
-            if module.id != owner { return; }
-            let ExprKind::Call { callee, .. } = &expr.kind else { return; };
-            let ExprKind::Field { base, name: member } = &callee.kind else { return; };
-            let ExprKind::Ident(spelling) = &base.kind else { return; };
-            if spelling != alias { return; }
-            let Some(Res::Fn { module: actual, name, is_extern: false, .. }) =
-                program.resolutions.get(expr.id as usize) else { return; };
-            if *actual != target || name != member { return; }
-            let Some(token) = token_suffix(&unit.source, base.span, alias) else {
-                invalid = true; return;
-            };
-            if sites.insert(expr.id, (member.clone(), token)).is_some() { invalid = true; }
-        });
-    }
-    if invalid { return Err(ALIAS_SCOPE); }
-    Ok(sites)
 }
 
 /// A non-edited old identifier must be an actual local binding or a known
@@ -137,14 +103,15 @@ pub(super) fn plan_import_alias_mode(project: &Path,file:&str,old:&str,
     let token = explicit_alias_token(unit, old)?;
     let target = *unit.aliases.get(old).ok_or(ALIAS_SITE)?;
     if target == owner || target >= modules.len() { return Err(ALIAS_SITE); }
-    let original = check(modules.clone(), &base.loaded).map_err(|_| CHECK)?;
+    if !unit.source_file_aliases.contains(old){return Err(ALIAS_SITE);}
+    let (original,evidence) = check_import_alias(modules.clone(), &base.loaded,owner,old,target).map_err(|_| CHECK)?;
     // A string-based reflection contract cannot prove that an alias spelling
     // has no runtime meaning; refuse rather than alter or preserve it blindly.
-    if original.resolutions.iter().any(|r| matches!(r, Res::Builtin { name } if name.starts_with("Reflect."))) { return Err(ALIAS_SCOPE); }
-    let prior = qualified_sites(modules, &original, owner, old, target)?;
+    if !evidence.valid||original.resolutions.iter().any(|r| matches!(r, Res::Builtin { name } if name.starts_with("Reflect."))) { return Err(ALIAS_SCOPE); }
+    let prior=evidence.sites;
     let mut edited = BTreeSet::from([(token.start, token.end)]);
-    for (_, span) in prior.values() {
-        if !edited.insert((span.start, span.end)) { return Err(ALIAS_SCOPE); }
+    for &span in prior.keys() {
+        if !edited.insert(span) { return Err(ALIAS_SCOPE); }
     }
     if edited.len() > MAX_EDITS { return Err(BOUNDS); }
     prove_coverage(unit, old, &edited)?;
@@ -168,17 +135,16 @@ pub(super) fn plan_import_alias_mode(project: &Path,file:&str,old:&str,
         || overlay[owner].aliases.insert(replacement.to_owned(), target).is_some()
         || !overlay[owner].source_file_aliases.insert(replacement.to_owned()) { return Err(PATCH); }
     explicit_alias_token(&overlay[owner], replacement).map_err(|_| PATCH)?;
-    let after = check(overlay.clone(), &base.loaded).map_err(|_| PATCH)?;
-    if strict && !crate::ownership::check(&after).is_empty() { return Err(PATCH); }
-    let after_sites = qualified_sites(&overlay, &after, owner, replacement, target).map_err(|_| PATCH)?;
-    if !prior.iter().map(|(id, (member, _))| (id, member)).eq(
-        after_sites.iter().map(|(id, (member, _))| (id, member))) { return Err(PATCH); }
+    let (after,after_evidence)=check_import_alias(overlay.clone(),&base.loaded,owner,replacement,target).map_err(|_|PATCH)?;
+    if strict&&!crate::ownership::check(&after).is_empty(){return Err(PATCH);}
+    if !after_evidence.valid||!same_qualifier_bindings(&prior,&after_evidence.sites){return Err(PATCH);}
+    let after_sites=after_evidence.sites;
     // Since all new identifier tokens were introduced by our edits, verify
     // the edited graph's replacement token inventory too, and refuse any
     // newly unbound reference.
     let new_decl = explicit_alias_token(&overlay[owner], replacement).map_err(|_| PATCH)?;
     let mut new_edited = BTreeSet::from([(new_decl.start, new_decl.end)]);
-    for (_, span) in after_sites.values() { new_edited.insert((span.start, span.end)); }
+    for &span in after_sites.keys(){new_edited.insert(span);}
     prove_coverage(&overlay[owner], replacement, &new_edited).map_err(|_| PATCH)?;
     ensure_current(project, &root, &base)?;
     let mut hash = Sha256::new();
@@ -194,13 +160,13 @@ pub(super) fn plan_import_alias_mode(project: &Path,file:&str,old:&str,
         hash_count(&mut hash, edit.end);
     }
     Ok(ImportAliasPlan {
-        scope: "checked-explicit-local-file-import-direct-calls",
+        scope: if prior.len()==qualifier_call_count(&prior){"checked-explicit-local-file-import-direct-calls"}else{"checked-explicit-local-file-import-qualifiers"},
         snapshot_sha256: base.sha.clone(), plan_sha256: hex(&hash.finalize()),
         inputs: snapshot_inputs(&base), import_file: base.names[owner].clone(),
         target_file: base.names[target].clone(), old: old.to_owned(),
         replacement: replacement.to_owned(),
         declaration: SymbolSite { path: file.to_owned(), start: token.start as usize, end: token.end as usize },
-        checked_call_count: prior.len(), file: file_plan,
+        checked_call_count:qualifier_call_count(&prior),checked_qualifier_count:prior.len(), file:file_plan,
     })
 }
 
@@ -211,9 +177,15 @@ mod tests {
     struct Fixture(PathBuf);
     impl Fixture {
         fn new(main: &str) -> Self {
-            let n = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-            let dir = std::env::temp_dir().canonicalize().unwrap().join(format!("wang-alias-{}-{n}", std::process::id()));
-            fs::create_dir(&dir).unwrap();
+            use std::sync::atomic::{AtomicU64,Ordering};
+            static NEXT:AtomicU64=AtomicU64::new(0);
+            let n=SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+            let root=std::env::temp_dir().canonicalize().unwrap();
+            let dir=(0..16).find_map(|_|{
+                let sequence=NEXT.fetch_add(1,Ordering::Relaxed);
+                let path=root.join(format!("wang-alias-{}-{n}-{sequence}",std::process::id()));
+                match fs::create_dir(&path){Ok(())=>Some(path),Err(e)if e.kind()==std::io::ErrorKind::AlreadyExists=>None,Err(e)=>panic!("fixture: {e}")}
+            }).expect("unique alias fixture");
             fs::write(dir.join("wang.toml"), "[package]\nname = \"AliasFixture\"\nentry = \"Main.wang\"\n").unwrap();
             fs::write(dir.join("Logic.wang"), "pub fn Value() -> int32 { return 7; }\n").unwrap();
             fs::write(dir.join("Main.wang"), main).unwrap();
@@ -222,7 +194,7 @@ mod tests {
     }
     impl Drop for Fixture {
         fn drop(&mut self) {
-            for name in ["Main.wang", "Logic.wang", "wang.toml"] { let _ = fs::remove_file(self.0.join(name)); }
+            for name in ["Main.wang", "Logic.wang", "Other.wang", "wang.toml"] { let _ = fs::remove_file(self.0.join(name)); }
             let _ = fs::remove_dir(&self.0);
         }
     }
@@ -246,6 +218,61 @@ mod tests {
         fs::write(f.0.join("Logic.wang"), "pub fn Value() -> int32 { return 8; }\n").unwrap();
         assert_eq!(plan_import_alias(&f.0, "Main.wang", "logic", "Logic", Some(&plan.snapshot_sha256)).unwrap_err().code, STALE.code);
     }
+    #[test]
+    fn typed_nominal_constructor_enum_static_and_shadow_exact() {
+        let text=r#"import "Logic.wang" as bones;
+import "Other.wang" as Other;
+class ReaderImpl implements bones.Reader {
+ Value:int32;
+ pub fn Read() -> int32 { return self.Value; }
+}
+fn Use(value:bones.Bone) -> int32 { return value.Value; }
+fn main() {
+ const p:bones.Point = new bones.Point {X:1};
+ const bone:bones.Bone = new bones.Bone {Value:2};
+ const other:Other.Bone = new Other.Bone {Value:3};
+ const mode:bones.Mood = bones.Mood.Ready;
+ const reader:bones.Reader = new ReaderImpl {Value:4};
+ const erased:any = new bones.Bone {Value:5};
+ const casted = erased as bones.Bone;
+ bones.Counter = 6;
+ Io.Println(Use(bone)+p.X+other.Value+bones.Counter+reader.Read()+casted.Value+bones.Make().Value);
+ {
+  const bones:bones.Bone = new bones.Bone {Value:9};
+  Io.Println(bones.Value);
+ }
+ Io.Println("bones.Bone");
+}
+"#;
+        let f=Fixture::new(text);
+        fs::write(f.0.join("Logic.wang"),r#"
+pub class Bone { Value:int32; }
+pub struct Point { X:int32; }
+pub interface Reader { fn Read() -> int32; }
+pub enum Mood { Ready = 1, Busy = 2 }
+pub var Counter:int32 = 7;
+pub fn Make() -> Bone { return new Bone {Value:8}; }
+"#).unwrap();
+        fs::write(f.0.join("Other.wang"),"pub class Bone { Value:int32; }").unwrap();
+        let plan=plan_import_alias(&f.0,"Main.wang","bones","Bones",None).unwrap();
+        assert_eq!(plan.checked_call_count,1);
+        assert_eq!(plan.checked_qualifier_count,16);
+        assert_eq!(plan.file.edits.len(),17);
+        let (_,output)=plan_file("Main.wang",text,plan.file.edits.clone()).unwrap();
+        assert!(output.contains("implements Bones.Reader"));
+        assert!(output.contains("value:Bones.Bone"));
+        assert!(output.contains("new Bones.Point"));
+        assert!(output.contains("as Bones.Bone"));
+        assert!(output.contains("Bones.Mood.Ready"));
+        assert!(output.contains("Bones.Counter = 6"));
+        assert!(output.contains("Other.Bone"));
+        assert!(output.contains("const bones:Bones.Bone = new Bones.Bone"));
+        assert!(output.contains("Io.Println(bones.Value)"));
+        assert!(output.contains(r#""bones.Bone""#));
+        assert_eq!(fs::read_to_string(f.0.join("Main.wang")).unwrap(),text);
+        assert!(plan_import_alias(&f.0,"Main.wang","bones","Bone",None).is_err());
+    }
+
     #[test]
     fn collision_native_name_wrong_case_and_unsupported_use_refuse() {
         let f = Fixture::new("import \"Logic.wang\" as logic;\nfn main() { const Logic = 1; Io.Println(logic.Value() + Logic); }\n");

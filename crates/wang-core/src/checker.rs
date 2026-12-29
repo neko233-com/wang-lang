@@ -573,6 +573,7 @@ pub struct CheckedProject {
     direct_tcp_receives: HashSet<ExprId>,
     /// Exact immutable local read ID to its checked constructor ID.
     pub(crate) class_equality_origins: HashMap<ExprId, ExprId>,
+    pub(crate) source_class_moves: crate::ir::SourceClassMoves,
     // Sparse exact pre-coercion collection origins at actual Any boundaries.
     pub(crate) collection_erasure_sites: HashMap<ExprId,Type>,
     pub(crate) wbc_collection_erasure_sites: HashMap<ExprId,Type>,
@@ -998,7 +999,7 @@ pub(crate) fn check_with_executor_profile(
     watch: Option<&mut WatchBodyCheck<'_>>,
     profile: ExecutorProfile,
 ) -> Result<CheckedProject, Vec<Diagnostic>> {
-    check_profile(modules, entry, allowed, watch, profile, false, false, None)
+    check_profile(modules, entry, allowed, watch, profile, false, false, None, None)
 }
 
 /// Exactly the stock filesystem run/build preflights that can later choose
@@ -1008,7 +1009,7 @@ pub(crate) fn check_with_stock_ordinary_branch(
     modules: Vec<ModuleUnit>, entry: usize,
     allowed: Option<&std::collections::BTreeSet<String>>, profile: ExecutorProfile,
 ) -> Result<CheckedProject, Vec<Diagnostic>> {
-    check_profile(modules, entry, allowed, None, profile, true, false, None)
+    check_profile(modules, entry, allowed, None, profile, true, false, None, None)
 }
 
 pub(crate) fn has_builtin_derive_request(modules: &[ModuleUnit]) -> bool {
@@ -1018,14 +1019,29 @@ pub(crate) fn has_builtin_derive_request(modules: &[ModuleUnit]) -> bool {
 pub(crate) fn check_ordinary_with_derives(
     modules: Vec<ModuleUnit>, entry: usize, allowed: Option<&std::collections::BTreeSet<String>>,
 ) -> Result<CheckedProject, Vec<Diagnostic>> {
-    check_profile(modules, entry, allowed, None, ExecutorProfile::Ordinary, false, true, None)
+    check_profile(modules, entry, allowed, None, ExecutorProfile::Ordinary, false, true, None, None)
 }
 
 pub(crate) fn check_ordinary_with_pinned_derive(
     modules: Vec<ModuleUnit>, entry: usize, allowed: Option<&std::collections::BTreeSet<String>>,
     selector: &derive_selector::DeriveSelector,
 ) -> Result<CheckedProject, Vec<Diagnostic>> {
-    check_profile(modules, entry, allowed, None, ExecutorProfile::Ordinary, false, true, Some(selector))
+    check_profile(modules, entry, allowed, None, ExecutorProfile::Ordinary, false, true, Some(selector), None)
+}
+
+mod refactor_qualifiers;
+pub(crate) use refactor_qualifiers::{Evidence as QualifierEvidence, Sites as QualifierSites};
+/// Refactor-only capture for one exact importing module and alias. Does not
+/// allocate a binding map or tokenize a second time during ordinary checks.
+pub(crate) fn check_for_import_alias(
+    modules:Vec<ModuleUnit>,entry:usize,allowed:Option<&std::collections::BTreeSet<String>>,
+    owner:usize,alias:&str,target:usize,
+)->Result<(CheckedProject,QualifierEvidence),Vec<Diagnostic>>{
+    let unit=modules.get(owner).ok_or_else(||vec![Diagnostic::error_plain("missing refactor module")])?;
+    let mut selected=Some(refactor_qualifiers::Capture::new(owner,alias,target,unit));
+    let checked=check_profile(modules,entry,allowed,None,ExecutorProfile::Ordinary,false,false,None,Some(&mut selected))?;
+    let evidence=selected.ok_or_else(||vec![Diagnostic::error_plain("missing refactor capture")])?.finish();
+    Ok((checked,evidence))
 }
 
 fn check_profile(
@@ -1037,6 +1053,7 @@ fn check_profile(
     stock_ordinary_branch: bool,
     filesystem_derives: bool,
     selector: Option<&derive_selector::DeriveSelector>,
+    mut capture: Option<&mut Option<refactor_qualifiers::Capture>>,
 ) -> Result<CheckedProject, Vec<Diagnostic>> {
     debug_assert!(watch.is_none() || profile == ExecutorProfile::Ordinary);
     if is_player_projection() { editor_strip::project(&mut modules, entry)?; }
@@ -1061,6 +1078,7 @@ fn check_profile(
     let payload_non_file_modules = payload_enum::non_file_modules(&modules);
     let mut checker = Checker {
         name_queries: Default::default(),
+        refactor_capture:capture.as_mut().and_then(|slot|slot.take()),
         profile,
         ordinary_nominal_bounds: profile == ExecutorProfile::Ordinary || stock_ordinary_branch,
         typed_tasks: Default::default(),
@@ -1366,6 +1384,8 @@ fn check_profile(
             return Err(vec![error]);
         }
         project.dense_lists = crate::ir::collect_dense_lists(&project);
+        project.source_class_moves = crate::ir::SourceClassMoves::checked(&project);
+        if let Some(slot)=capture{*slot=checker.refactor_capture.take();}
         Ok(project)
     } else {
         Err(diagnostics)
@@ -1392,6 +1412,7 @@ enum ExprContext {
 }
 
 struct Checker {
+    refactor_capture:Option<refactor_qualifiers::Capture>,
     name_queries: HashMap<ExprId, String>,
     profile: ExecutorProfile,
     ordinary_nominal_bounds: bool,
@@ -1460,6 +1481,10 @@ struct Checker {
 }
 
 impl Checker {
+    fn capture_qualifier(&mut self,module:usize,alias:&str,target:usize,loc:refactor_qualifiers::Location,
+        member:&str,role:&'static str,key:impl FnOnce()->String){
+        if let Some(capture)=self.refactor_capture.as_mut(){if capture.selected(module,alias){capture.record(module,alias,target,loc,member,role,key());}}
+    }
     fn run(&mut self, watch: Option<&mut WatchBodyCheck<'_>>) {
         self.collect_signatures();
         self.check_async_views();
@@ -1644,7 +1669,7 @@ impl Checker {
 
     fn resolve_enum_variant(&mut self, expr: &Expr, base: &Expr, member: &str) -> Option<Type> {
         let module = self.current_module;
-        let (owner, name, _) = self.enum_qualifier(base)?;
+        let (owner, name, alias) = self.enum_qualifier(base)?;
         let key = format!("m{owner}::{name}");
         let def = self.enums.get(&key)?;
         if def.is_payload() {
@@ -1659,6 +1684,9 @@ impl Checker {
             return Some(Type::Error);
         };
         self.set_res(expr.id, Res::EnumVariant { module: owner, value });
+        if let (Some(alias),ExprKind::Field{base:qualifier,..})=(alias,&base.kind){
+            self.capture_qualifier(module,alias,owner,refactor_qualifiers::Location::Exact(qualifier.span),name,"enum-variant",||format!("{key}::{member}={value}"));
+        }
         Some(Type::Enum(key))
     }
 
@@ -2031,7 +2059,7 @@ impl Checker {
 
     fn resolve_implemented_interfaces(&mut self, module: usize, decl: &StructDecl) -> Vec<String> {
         let mut keys = Vec::with_capacity(decl.implements.len());
-        for name in &decl.implements {
+        for (index,name) in decl.implements.iter().enumerate() {
             let Some(key) = self.named_type_key(module, name) else {
                 let (alias, _) = Self::split_qualified(name).expect("only missing aliases fail to resolve");
                 self.error(module, decl.span, format!("unknown module alias `{alias}`"));
@@ -2051,6 +2079,12 @@ impl Checker {
                 self.error_code(module, decl.span, "E_INTERFACE_IMPL_DUPLICATE",
                     format!("class `{}` implements interface `{name}` more than once", decl.name));
                 continue;
+            }
+            let target=interface.module;
+            if self.refactor_capture.is_some(){
+                if let (Some((alias,member)),Some(span))=(Self::split_qualified(name),decl.implements_spans.get(index)){
+                    self.capture_qualifier(module,alias,target,refactor_qualifiers::Location::BeforeName(*span),member,"implements",||key.clone());
+                }
             }
             keys.push(key);
         }
@@ -2795,6 +2829,7 @@ impl Checker {
             tcp_send_windows: HashMap::new(),
             direct_tcp_receives: self.direct_tcp_receives.clone(),
             class_equality_origins: std::mem::take(&mut self.class_equality_origins),
+            source_class_moves: Default::default(),
             collection_erasure_sites: std::mem::take(&mut self.collection_erasure_sites),
             wbc_collection_erasure_sites: std::mem::take(&mut self.wbc_collection_erasure_sites),
             collection_restore_sites: std::mem::take(&mut self.collection_restore_sites),
@@ -2837,10 +2872,28 @@ impl Checker {
         if ty.contains_payload_enum() && !matches!(ty, Type::PayloadEnum(_)) {
             self.error_code(module, tr.span, "E_PAYLOAD_ENUM_CONTEXT",
                 "named payload enums cannot appear in containers, references or function values");
-            Type::Error
-        } else {
-            ty
+            return Type::Error;
         }
+        if self.refactor_capture.is_some(){
+            if let TypeRefKind::Named{module:Some(alias),name,args}= &tr.kind {
+                if args.is_empty()&&self.refactor_capture.as_ref().is_some_and(|capture|capture.selected(module,alias)){
+                    if let Some(&target)=self.modules[module].aliases.get(alias){
+                        let identity=match &ty{
+                            Type::Struct(key)=>Some(("type-nominal",key)),
+                            Type::Enum(key)=>Some(("type-enum",key)),
+                            Type::PayloadEnum(key)=>Some(("type-payload-enum",key)),
+                            _=>None,
+                        };
+                        if let Some((role,key))=identity{
+                            if key==&format!("m{target}::{name}"){
+                                self.capture_qualifier(module,alias,target,refactor_qualifiers::Location::Exact(tr.span),name,role,||key.clone());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        ty
     }
 
     // Error is a recovery type, not a diagnostic. Reject absence at the
@@ -3731,6 +3784,7 @@ impl Checker {
                                         name: name.clone(),
                                     },
                                 );
+                                self.capture_qualifier(module,alias,target,refactor_qualifiers::Location::Exact(base.span),name,"global-write",||key.clone());
                                 self.set_type(e.id, g.ty.clone());
                                 return g.ty;
                             }
@@ -4352,6 +4406,7 @@ impl Checker {
                                         name: name.clone(),
                                     },
                                 );
+                                self.capture_qualifier(module,alias,target,refactor_qualifiers::Location::Exact(base.span),name,"global-read",||key.clone());
                                 return self.check_global_read_type(g.ty, e.span, &format!("{alias}.{name}"));
                             }
                             self.error(
@@ -4550,6 +4605,9 @@ impl Checker {
                     }
                 }
                 self.set_res(e.id, Res::StructCtor { key: key.clone() });
+                if let Some(alias)=qualifier{
+                    self.capture_qualifier(module,alias,def.module,refactor_qualifiers::Location::Constructor(e.span),name,"constructor",||key.clone());
+                }
                 if self.async_depth == 0 {
                     self.async_views.observe_constructor(e, &def, &self.types, &self.resolutions);
                 }
@@ -5490,6 +5548,9 @@ impl Checker {
                                     mutable_params: f.mutable_params.clone(),
                                 },
                             );
+                            if !f.is_extern{
+                                self.capture_qualifier(module,alias,target,refactor_qualifiers::Location::Exact(base.span),name,"call",||key.clone());
+                            }
                             return direct_call_result(&f);
                         }
                         self.error(

@@ -1,7 +1,7 @@
 // Exact compiler-owned embedded module alias migration, not a Git dependency
 // or virtual stdlib source edit. Same checked direct-call lane as import_alias.
 use super::*;
-use super::import_alias::{qualified_sites_kind, prove_coverage};
+use super::import_alias::prove_coverage;
 use crate::ast::ImportPath;
 
 pub const BUILTIN_ALIAS_FORMAT: &str = "wang-refactor-builtin-alias/1";
@@ -22,6 +22,7 @@ pub struct BuiltinAliasPlan {
     pub old_alias: String,
     pub replacement_alias: String,
     pub checked_call_count: usize,
+    pub checked_qualifier_count:usize,
     pub file: PlannedFile,
 }
 struct Decl {
@@ -55,12 +56,12 @@ fn declaration(unit: &ModuleUnit, old: &str) -> Result<Decl, Refusal> {
     Ok(Decl { package, declared: declared.clone(), package_token: token.span, explicit_alias })
 }
 fn alias_occurrences(unit: &ModuleUnit, alias: &str, decl: &Decl,
-    calls: &BTreeMap<ExprId, (String, Span)>) -> Result<BTreeSet<(u32,u32)>, Refusal> {
+    calls: &checker::QualifierSites) -> Result<BTreeSet<(u32,u32)>, Refusal> {
     let mut result = BTreeSet::new();
     if decl.declared == alias { result.insert((decl.package_token.start,decl.package_token.end)); }
     if let Some(token) = decl.explicit_alias { result.insert((token.start,token.end)); }
-    for (_,span) in calls.values() {
-        if !result.insert((span.start,span.end)) { return Err(BUILTIN_SITE); }
+    for &span in calls.keys(){
+        if !result.insert(span){return Err(BUILTIN_SITE);}
     }
     prove_coverage(unit, alias, &result)?;
     Ok(result)
@@ -95,9 +96,10 @@ pub(super) fn plan_builtin_alias_mode(project:&Path,file:&str,old:&str,
     if modules.get(target).and_then(embedded_descriptor).is_none_or(|d| d.name != package.name || d.policy_name != package.policy_name) {
         return Err(BUILTIN_SITE);
     }
-    let original = check(modules.clone(), &base.loaded).map_err(|_| CHECK)?;
-    if original.resolutions.iter().any(|r| matches!(r, Res::Builtin { name } if name.starts_with("Reflect."))) { return Err(SCOPE); }
-    let prior = qualified_sites_kind(modules, &original, owner, old, target, false)?;
+    if unit.source_file_aliases.contains(old){return Err(BUILTIN_SITE);}
+    let (original,evidence)=check_import_alias(modules.clone(),&base.loaded,owner,old,target).map_err(|_|CHECK)?;
+    if !evidence.valid||original.resolutions.iter().any(|r|matches!(r,Res::Builtin{name}if name.starts_with("Reflect."))){return Err(SCOPE);}
+    let prior=evidence.sites;
     let _ = alias_occurrences(unit, old, &decl, &prior)?;
     let mut edits = Vec::new();
     let mut edit = |span: Span, before: &str, after: &str| {
@@ -113,7 +115,7 @@ pub(super) fn plan_builtin_alias_mode(project:&Path,file:&str,old:&str,
             edit(decl.package_token, &decl.declared, &text);
         }
     }
-    for (_,span) in prior.values() { edit(*span,old,replacement); }
+    for &(start,end) in prior.keys(){edit(Span{start,end},old,replacement);}
     let (file_plan, replaced) = plan_file(file, &unit.source.text, edits).map_err(|_| BOUNDS)?;
     let bytes: usize = modules.iter().map(|m| m.source.text.len()).sum();
     if (bytes-unit.source.text.len()).checked_add(replaced.len()).filter(|n| *n<=loader::REFACTOR_INPUT_BYTES).is_none() {
@@ -133,13 +135,11 @@ pub(super) fn plan_builtin_alias_mode(project:&Path,file:&str,old:&str,
     if new_decl.declared != package.name || new_decl.package.name != package.name || new_decl.package.policy_name != package.policy_name {
         return Err(PATCH);
     }
-    let after=check(overlay.clone(),&base.loaded).map_err(|_| PATCH)?;
-    if strict && !crate::ownership::check(&after).is_empty() { return Err(PATCH); }
-    if !after.modules[owner].package_imports.iter().any(|(name,id)| name==package.name && *id==target) { return Err(PATCH); }
-    let after_sites=qualified_sites_kind(&overlay,&after,owner,replacement,target,false).map_err(|_| PATCH)?;
-    if !prior.iter().map(|(id,(member,_))|(id,member)).eq(after_sites.iter().map(|(id,(member,_))|(id,member))) {
-        return Err(PATCH);
-    }
+    let (after,evidence)=check_import_alias(overlay.clone(),&base.loaded,owner,replacement,target).map_err(|_|PATCH)?;
+    if strict&&!crate::ownership::check(&after).is_empty(){return Err(PATCH);}
+    if !after.modules[owner].package_imports.iter().any(|(name,id)|name==package.name&&*id==target){return Err(PATCH);}
+    if !evidence.valid||!same_qualifier_bindings(&prior,&evidence.sites){return Err(PATCH);}
+    let after_sites=evidence.sites;
     alias_occurrences(&overlay[owner],replacement,&new_decl,&after_sites).map_err(|_| PATCH)?;
     ensure_current(project,&root,&base)?;
     let mut hash=Sha256::new();
@@ -157,7 +157,7 @@ pub(super) fn plan_builtin_alias_mode(project:&Path,file:&str,old:&str,
         source_file:file.to_owned(), builtin_name:package.name.to_owned(),builtin_policy:package.policy_name.to_owned(),
         builtin_version:package.version.to_owned(),builtin_source_sha256:builtin_sha,
         old_package:decl.declared,old_alias:old.to_owned(),replacement_alias:replacement.to_owned(),
-        checked_call_count:prior.len(),file:file_plan,
+        checked_call_count:qualifier_call_count(&prior),checked_qualifier_count:prior.len(),file:file_plan,
     })
 }
 
@@ -168,9 +168,15 @@ mod tests {
     struct Fixture(PathBuf);
     impl Fixture {
         fn new(code:&str,config:&str)->Self {
+            use std::sync::atomic::{AtomicU64,Ordering};
+            static NEXT:AtomicU64=AtomicU64::new(0);
             let n=SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-            let dir=std::env::temp_dir().canonicalize().unwrap().join(format!("wang-builtin-alias-{}-{n}",std::process::id()));
-            fs::create_dir(&dir).unwrap();
+            let root=std::env::temp_dir().canonicalize().unwrap();
+            let dir=(0..16).find_map(|_|{
+                let sequence=NEXT.fetch_add(1,Ordering::Relaxed);
+                let path=root.join(format!("wang-builtin-alias-{}-{n}-{sequence}",std::process::id()));
+                match fs::create_dir(&path){Ok(())=>Some(path),Err(e)if e.kind()==std::io::ErrorKind::AlreadyExists=>None,Err(e)=>panic!("fixture: {e}")}
+            }).expect("unique builtin alias fixture");
             fs::write(dir.join("wang.toml"),format!("[package]\nname = \"embedded-alias-fixture\"\nentry = \"Main.wang\"\n{config}")).unwrap();
             fs::write(dir.join("Main.wang"),code).unwrap();
             Self(dir)
@@ -200,6 +206,25 @@ mod tests {
             assert_eq!(fs::read_to_string(f.0.join("Main.wang")).unwrap(),code);
             assert!(plan_import_alias(&f.0,"Main.wang",old,replacement,None).is_err());
         }
+    }
+    #[test]
+    fn embedded_nominal_annotation_constructor_exact(){
+        let code=r#"import csvstream;
+fn empty() -> csvstream.Batch {
+    return new csvstream.Batch { ok: true, code: "", record: 0, column: 0, rows: List.New() };
+}
+fn main() {}
+"#;
+        let f=Fixture::new(code,"");
+        let plan=plan_builtin_alias(&f.0,"Main.wang","csvstream","CsvStream",None).unwrap();
+        assert_eq!(plan.checked_call_count,0);
+        assert_eq!(plan.checked_qualifier_count,2);
+        assert_eq!(plan.file.edits.len(),3);
+        let (_,output)=plan_file("Main.wang",code,plan.file.edits).unwrap();
+        assert!(output.contains("-> CsvStream.Batch"));
+        assert!(output.contains("new CsvStream.Batch"));
+        assert_eq!(plan.builtin_policy,"package:CsvStream");
+        assert_eq!(fs::read_to_string(f.0.join("Main.wang")).unwrap(),code);
     }
     #[test]
     fn external_policy_collision_wrong_case_and_native_namespace_refuse() {

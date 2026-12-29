@@ -2443,7 +2443,8 @@ impl<H: Host> Vm<H> {
         receiver: Option<Value>,
         caller: Option<CallerAwaitRoots<'_>>,
     ) -> Result<Value, RuntimeError> {
-        let program = if receiver.is_none() && caller.is_none() {
+        let program = if receiver.is_none() && caller.is_none()
+            && !self.project.as_deref().is_some_and(|p|p.source_class_moves.frames.contains(&f.key)) {
             self.eligible_register_program(f, &args)
         } else {
             None
@@ -3521,6 +3522,9 @@ impl<H: Host> Vm<H> {
             ExprKind::Ident(name) => {
                 for scope in scopes.iter().rev() {
                     if let Some(value) = scope.get(name) {
+                        if matches!(value,Value::Void)&&matches!(ty,Type::Struct(_)){
+                            return Err(RuntimeError::new(module,expr.span,"class owner slot is retired").with_code("E_MOVE_USE"));
+                        }
                         if matches!(value, Value::OwnedRecord(_)) {
                             return Err(RuntimeError::new(module, expr.span, "unproved owning record read"));
                         }

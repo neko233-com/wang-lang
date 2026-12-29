@@ -10,6 +10,21 @@ The compiler's embedded module registry uses one static canonical PascalCase ide
 
 An explicitly enumerated historical embedded name resolves the same stock module identity as its canonical spelling. Both imports in one build resolve one module, preserving nominal identity, source bytes and the canonical logical path. Existing archive-supplied member links are not rewritten. New canonical embedded imports require a distinct PascalCase code-visible alias and cannot substitute an unrelated supplied link or manifest dependency under a reserved embedded name. Existing declared external dependency keys and explicit aliases retain exact compatibility until semantic migration; new templates and tools should generate PascalCase code-visible names. This does not rename remote repositories or signed distribution coordinates.
 
+### Final canonical release direction (user decision, 2026-12-30 01:42)
+
+The preceding exact legacy mapping is a verified **current transition**, not
+a permanent normal-language compatibility requirement. The final release
+will use canonical PascalCase at ordinary compiler/runtime/API boundaries
+and reject retired source spellings or formats explicitly. Where necessary,
+an explicit reviewed migration-only reader/planner is separate from normal
+loading, activation and execution. Never silently change signed artifact,
+lock, Git distribution or stored data identities; do not reinterpret old
+bytes under new semantics. Compiler-owned sources, templates, tools and
+fixtures must be migrated and verified first; old external Git repositories
+are migrated **after** the language release. Until the actual rejection gate
+lands, the documented exact current transition behavior below is still
+implemented, not a claim the new rule already rejects old spellings.
+
 ## Separate policy authority
 
 A compiler-owned imported module uses the canonical policy token `package:<CanonicalName>`. The historical exact lowercase spelling maps to this same imported-module authority; deny wins across the equivalent spellings. Native capabilities are distinct exact tokens: `package:IoStreams` or legacy `io` never grants native `Io`, and native `Io` never grants the imported facade. The same applies to file system and operating system facades. The source, linked-memory, VM reload, and archive capability checks use the same mapping. Old WBC archives with explicit legacy capability tokens use that mapping; old supplied archive links and external distribution identity are retained.

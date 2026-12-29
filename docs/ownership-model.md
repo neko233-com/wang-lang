@@ -431,3 +431,38 @@ Rc.Get escaping alias lifetime accounting remains open as described above.
 中文：WBC 已补齐该已证明局部类树的所有权与直接同步借用；局部初始化不完整、
 伪造归属、逃逸、跨挂起及越权释放不能获得该能力。此结果不代表普通逃逸类、
 Rc.New/Rc.Get 类对象生命周期或全部平台已经完成。
+
+### Source VM exact lexical class move retirement
+
+The source runtime now consumes only a checked direct lexical binding move
+from a fresh confined concrete class tree. The source move plan is distinct
+from native/WBC class lease certification: one exact expression ID and
+nearest lexical declaration, original class key, and a new local const/var
+owner. The shared confined proof requires nonescaping field reads and direct
+synchronous checked callee borrows, rejects later old-owner references,
+shadowed binding names, loop-carried moves, persistent stores, assignments,
+return/capture and uncertain calls. No blanket move of every identifier or
+change to unproved aliasable class programs. The source slot is exchanged
+only before any clone when the actual object cell has the exact nominal key
+and a single strong root. It remains a tombstone rather than removing the
+name and revealing a shadowed outer binding; an invalid class read reports
+`E_MOVE_USE`. Missing, foreign or multiply rooted checked move custody
+refuses, without mutating the slot. Register execution is bypassed only
+for the specifically planned source frames.
+
+Exact former compiler `22aff831b0db326aa894ad5b08bac246d0bb6a7ea06a0356c64f36c6a21f7fb8`:
+strict ownership zero yet direct local const/var and taken branch tests
+failed actual strong count 2 vs 1; borrowed formal positive passed (1/4).
+Final exact stock0 Mac compiler `9516bf1a96b4c15cbf24dc138d3c8badedce913d186350ec5bb983459169fd6f`:
+strict ownership zero (1 module, 7 functions, 2 structs), source VM 4/4
+including taken and untaken branch, with strong count 1 at the intended
+inner scope exit; independent legal `Rc.Get` alias-outlives-wrapper 1/1.
+The no-execution moved-owner negative remains `E_MOVE_USE`, line 3 column
+133. Focused checked proof and runtime foreign/multiple/missing slot tests
+passed. This does not close native/WBC general direct class transfer,
+assignment/return ownership or the distinct `Rc.New` last-strong class
+payload destruction issue.
+
+中文：只对已证明的单次局部类 move 精确转移旧槽，不对普通标识符全局 take；
+借用参数及合法 Rc.Get 别名不受影响。源码 VM 已实测，native/WBC 移动、
+赋值/返回所有权及独立 Rc 析构问题尚未解决。

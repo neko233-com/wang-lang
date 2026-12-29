@@ -33,6 +33,26 @@ pub(super) fn project(
     }
 }
 
+fn take_source_class_owner(slot:&mut Value,owner:&str)->Option<Value>{
+    let Value::Obj(object)=slot else{return None;};
+    if std::rc::Rc::strong_count(object)!=1||object.try_borrow().map_or(true,|v|v.key!=owner){return None;}
+    // Preserve the lexical slot; remove would reveal a shadowed outer name.
+    Some(std::mem::replace(slot,Value::Void))
+}
+
+#[cfg(test)]
+#[test]
+fn source_class_move_rejects_foreign_or_aliased_cells_without_mutation(){
+    let mut slot=Value::obj(crate::value::Obj{key:"m0::Holder".into(),name:"Holder".into(),fields:vec![]});
+    assert!(take_source_class_owner(&mut slot,"m1::Holder").is_none());
+    let alias=slot.clone();
+    assert!(take_source_class_owner(&mut slot,"m0::Holder").is_none());
+    drop(alias);
+    assert!(matches!(take_source_class_owner(&mut slot,"m0::Holder"),Some(Value::Obj(_))));
+    assert!(matches!(slot,Value::Void));
+    assert!(take_source_class_owner(&mut slot,"m0::Holder").is_none());
+}
+
 impl<H: Host> Vm<H> {
     pub(super) fn local_value(
         &mut self,
@@ -41,6 +61,14 @@ impl<H: Host> Vm<H> {
         rhs: &Expr,
         store: Option<&Store>,
     ) -> Result<Value, RuntimeError> {
+        if store.is_none() {
+            if let Some(site)=self.project.as_ref().and_then(|p|p.source_class_moves.by_expr.get(&rhs.id)) {
+                let invalid=||RuntimeError::new(module,rhs.span,"invalid checked lexical class owner").with_code("E_SOURCE_CLASS_MOVE");
+                if site.module!=module||!matches!(&rhs.kind,ExprKind::Ident(name) if name==&site.source){return Err(invalid());}
+                let slot=scopes.iter_mut().rev().find_map(|scope|scope.get_mut(&site.source)).ok_or_else(invalid)?;
+                return take_source_class_owner(slot,&site.owner).ok_or_else(invalid);
+            }
+        }
         let Some(project) = self.project.as_ref().filter(|p| p.owned_records.has_transfer(rhs.id))
         else { return self.eval(module, scopes, rhs) };
         let project = Arc::clone(project);

@@ -1,0 +1,3 @@
+class Child {value:int32;}
+class Holder {child:Option<Rc<Child>>;}
+fn main(){const r=Rc.New(new Child{value:7});const w=r.Downgrade();const a=new Holder{child:w.Upgrade()};{const b=a;}AssertEq(match(a.child){Option.Some(x)=>x.Get().value,Option.None()=>-1},7);}
