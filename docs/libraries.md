@@ -668,3 +668,7 @@ invalid block never publishes partial headers. Strict package and consumer,
 actual malformed local h2c block closes with no partial response. Current
 aggregate inventory 21 cases; no real service/TLS/full HTTP2 or cross-block
 dynamic compression acceptance.
+
+### Recoverable h2c deadline follow-up
+
+[wang-grpc dc89ad3](https://github.com/neko233-com/wang-grpc/commit/dc89ad31d2c408273b1adba014f5e2d94307d511): numeric IPv4 bounded dial/handshake, fresh unary deadline, recoverable nonblocking exact byte transport, explicit `UnknownOutcome` after attempted dispatch on transport or malformed result, no automated replay. Strict package and new consumer. Three new VM/native local TCP cases each plus 13 affected prior h2c/flow/HPACK cases each; aggregate inventory now 24. Legacy DNS blocking dial can trap. No real gRPC deployment, TLS, full HTTP/2, streaming, or cross-platform acceptance. Agent skill refreshed at exact `d4d34fb3bdbbd1dae4491f3d3a73e492d4bf3fd9`.

@@ -760,15 +760,20 @@
       "HpackDecode",
       "NewHttp2Connection",
       "NewH2cClient",
-      "HpackHuffmanDecodeChecked"
+      "HpackHuffmanDecodeChecked",
+      "NewH2cClientBounded",
+      "H2cUnaryCall",
+      "H2cClose"
     ],
     "workflow": [
       "Check frame and status results; use atomic checked connection/stream windows and validate full peer SETTINGS before ACK. Exercise only isolated local h2c fixtures.",
-      "Use checked Huffman result for strict decoding; HPACK rejects malformed prefix/string, field names, EOS/padding and table/order/header budgets without partial headers."
+      "Use checked Huffman result for strict decoding; HPACK rejects malformed prefix/string, field names, EOS/padding and table/order/header budgets without partial headers.",
+      "Prefer NewH2cClientBounded with a trusted numeric IPv4 endpoint and a 1–60000 ms deadline; check Connected/LastError, then inspect UnknownOutcome after dispatch and reconcile instead of replaying. Always H2cClose."
     ],
     "boundaries": [
       "No TLS, full HTTP/2 or streaming/real-server guarantee; retryability metadata is not automatic replay.",
-      "Block-local dynamic compression only; 64 KiB wire/list, 256 fields, table <=4096."
+      "Block-local dynamic compression only; 64 KiB wire/list, 256 fields, table <=4096.",
+      "Legacy DNS-capable NewH2cClient may trap in its blocking dial; bounded constructor does not cover DNS or CPU/scheduler pauses."
     ]
   },
   "wang-av": {
