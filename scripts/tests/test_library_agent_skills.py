@@ -75,6 +75,34 @@ class LibraryAgentSkillFixture(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "symlink"):
             skills.write(self.repo, self.row, self.profile)
 
+    def test_reviewed_manual_skill_immutable_and_drift(self):
+        source = skills.git(self.repo, "rev-parse", "HEAD")
+        skill = self.repo / ".agents/skills/wang-fixture/SKILL.md"
+        skill.parent.mkdir(parents=True)
+        original = "---\nname: wang-fixture\ndescription: Hand-written Ping guide.\n---\nCall Ping only on the synthetic fixture.\n"
+        skill.write_text(original)
+        (self.repo / "AGENTS.md").write_text("Read .agents/skills/wang-fixture/SKILL.md.\n")
+        self.git("add", ".agents", "AGENTS.md")
+        self.git("commit", "-qm", "manual reviewed docs")
+        sha = skills.git(self.repo, "rev-parse", "HEAD")
+        self.row["published_main"] = source
+        self.profile["manual_review"] = {"source_revision": source, "skill_revision": sha}
+        self.assertEqual(skills.validate(self.repo, self.row, self.profile), "reviewed-manual")
+        self.assertEqual(skills.write(self.repo, self.row, self.profile), "reviewed-manual")
+        self.assertEqual(skill.read_text(), original)
+        self.profile["api"] = ["Missing"]
+        self.assertEqual(skills.validate(self.repo, self.row, self.profile), "invalid-manual-api")
+        self.profile["api"] = ["Ping"]
+        skill.write_text(original + "Unreviewed change.\n")
+        self.assertEqual(skills.validate(self.repo, self.row, self.profile), "stale-manual-skill")
+        with self.assertRaisesRegex(ValueError, "requires exact manual review"):
+            skills.write(self.repo, self.row, self.profile)
+        skill.write_text(original)
+        (self.repo / "src/Lib.wang").write_text("pub fn Ping() -> bool { return false; }\n")
+        self.assertEqual(skills.validate(self.repo, self.row, self.profile), "dirty-manual-scope")
+        self.git("add", "src"); self.git("commit", "-qm", "source drift")
+        self.assertEqual(skills.validate(self.repo, self.row, self.profile), "stale-source")
+
     def test_deferred_repository_does_not_write(self):
         self.row["disposition"] = "deferred-source-reconciliation"
         self.assertEqual(skills.validate(self.repo, self.row, self.profile), "deferred-source-reconciliation")

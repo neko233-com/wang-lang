@@ -1,0 +1,49 @@
+// Synthetic local match receipt / effect demonstration only.
+import redis;
+import pg;
+fn StreamKey(ns:string) -> string { return ns+":stream:"+Crypto.Sha256(ToString(ns.AsBytes().Len())+":"+ns+"match-results"); }
+fn ApplyDelivery(session:pg.Session,batch:string,eventKey:string,fingerprint:string) -> bool {
+    Assert(pg.BeginTransaction(session).Ok);
+    const receipt=pg.ExecuteBinary(session,"INSERT INTO fixture_match_receipts(event_key,batch,fingerprint) VALUES($1,$2,$3) ON CONFLICT (event_key) DO NOTHING RETURNING event_key",[pg.BinaryTextParameter(eventKey),pg.BinaryTextParameter(batch),pg.BinaryTextParameter(fingerprint)],2,1,65536);
+    Assert(receipt.Ok&&receipt.Ready&&!receipt.UnknownOutcome);
+    var applied=false;
+    if (receipt.Rows.Len()==1) {
+        AssertEq(receipt.Rows.Get(0).Get(0).Text,eventKey);
+        const effect=pg.ExecuteBinary(session,"UPDATE fixture_match_effects SET award=award+$1 WHERE batch=$2 RETURNING award",[pg.Int64Parameter(7),pg.BinaryTextParameter(batch)],2,1,65536);
+        Assert(effect.Ok&&!effect.UnknownOutcome); AssertEq(effect.Rows.Len(),1); AssertEq(effect.Rows.Get(0).Get(0).Integer,7); applied=true;
+    } else {
+        AssertEq(receipt.Rows.Len(),0);
+        const existing=pg.ExecuteBinary(session,"SELECT batch,fingerprint FROM fixture_match_receipts WHERE event_key=$1",[pg.BinaryTextParameter(eventKey)],2,1,65536);
+        Assert(existing.Ok&&!existing.UnknownOutcome); AssertEq(existing.Rows.Len(),1); AssertEq(existing.Rows.Get(0).Get(0).Text,batch); AssertEq(existing.Rows.Get(0).Get(1).Text,fingerprint);
+    }
+    // Never ACK unless COMMIT is known successful. Any failed/unknown result
+    // stops this synthetic worker; caller owns reconciliation, not auto replay.
+    const committed=pg.CommitTransaction(session); Assert(committed.Ok&&committed.Ready&&!committed.UnknownOutcome);
+    return applied;
+}
+fn main() {
+    const args=Os.Args(); AssertEq(args.Len(),7);
+    const redisAddress=args[0]; const redisPassword=args[1]; const pgAddress=args[2]; const pgPassword=args[3]; const ns=args[4]; const nonceA=args[5]; const nonceB=args[6];
+    const raw="match:fixture-player:7".AsBytes(); const fingerprint=Crypto.Sha256Hex(Crypto.HexEncode(raw));
+    const redisA=redis.ConnectLocalAuthenticated(redisAddress,"fixture",redisPassword,1000,1048576); Assert(redisA.Ok); const producer=redisA.Client;
+    const dbA=pg.ConnectLocalScram(pgAddress,"postgres","wang",pgPassword,nonceA,3000); Assert(dbA.Connected);
+    Assert(pg.ExecuteBinary(dbA,"CREATE TABLE IF NOT EXISTS fixture_match_receipts(event_key TEXT PRIMARY KEY,batch TEXT NOT NULL,fingerprint TEXT NOT NULL)",List.New(),2,1,65536).Ok);
+    Assert(pg.ExecuteBinary(dbA,"CREATE TABLE IF NOT EXISTS fixture_match_effects(batch TEXT PRIMARY KEY,award BIGINT NOT NULL)",List.New(),2,1,65536).Ok);
+    Assert(pg.ExecuteBinary(dbA,"INSERT INTO fixture_match_effects(batch,award) VALUES($1,0)",[pg.BinaryTextParameter(ns)],2,1,65536).Ok);
+    Assert(producer.CreateStreamGroup(ns,"match-results","workers",true,1000).Ok);
+    const added=producer.AddStreamBinary(ns,"match-results",raw,1000); Assert(added.Ok);
+    const first=producer.ReadStreamGroup(ns,"match-results","workers","worker-a",1,0,1000); Assert(first.Ok); AssertEq(first.Messages.Len(),1); AssertEq(first.Messages.Get(0).Id,added.Id); AssertEq(Crypto.HexEncode(first.Messages.Get(0).Payload),Crypto.HexEncode(raw));
+    const eventKey=ns+":"+added.Id; Assert(ApplyDelivery(dbA,ns,eventKey,fingerprint));
+    const pending=producer.TryCommand(["XPENDING",StreamKey(ns),"workers"]); Assert(pending.Ok); AssertEq(Json.AsI64(Json.Get(pending.Value,"[0]")),1);
+    // Stop worker A at known post-COMMIT/pre-ACK boundary (not a crash test).
+    pg.CloseSession(dbA); producer.Close(); Time.SleepMs(100);
+    const redisB=redis.ConnectLocalAuthenticated(redisAddress,"fixture",redisPassword,1000,1048576); Assert(redisB.Ok); const consumer=redisB.Client;
+    const dbB=pg.ConnectLocalScram(pgAddress,"postgres","wang",pgPassword,nonceB,3000); Assert(dbB.Connected);
+    const recovered=consumer.AutoClaimStream(ns,"match-results","workers","worker-b",50,"0-0",1,1000); Assert(recovered.Ok); AssertEq(recovered.Messages.Len(),1); AssertEq(recovered.DeletedIds.Len(),0); AssertEq(recovered.Messages.Get(0).Id,added.Id); AssertEq(Crypto.HexEncode(recovered.Messages.Get(0).Payload),Crypto.HexEncode(raw));
+    const detail=consumer.TryCommand(["XPENDING",StreamKey(ns),"workers","-","+","1"]); Assert(detail.Ok); AssertEq(Json.Len(detail.Value),1); const row=Json.Get(detail.Value,"[0]"); AssertEq(Json.AsString(Json.Get(row,"[0]")),added.Id); AssertEq(Json.AsString(Json.Get(row,"[1]")),"worker-b"); AssertEq(Json.AsI64(Json.Get(row,"[3]")),2);
+    Assert(!ApplyDelivery(dbB,ns,eventKey,fingerprint)); AssertEq(consumer.AckStream(ns,"match-results","workers",[added.Id],1000).Count,1);
+    const empty=consumer.TryCommand(["XPENDING",StreamKey(ns),"workers"]); Assert(empty.Ok); AssertEq(Json.AsI64(Json.Get(empty.Value,"[0]")),0);
+    const final=pg.ExecuteBinary(dbB,"SELECT (SELECT COUNT(*) FROM fixture_match_receipts WHERE batch=$1),award FROM fixture_match_effects WHERE batch=$1",[pg.BinaryTextParameter(ns)],2,1,65536);
+    Assert(final.Ok&&!final.UnknownOutcome); AssertEq(final.Rows.Len(),1); AssertEq(final.Rows.Get(0).Get(0).Integer,1); AssertEq(final.Rows.Get(0).Get(1).Integer,7);
+    pg.CloseSession(dbB); consumer.Close(); Io.Println("Synthetic match receipt: deliveries=2 committed_receipts=1 effect=7 pending=0");
+}

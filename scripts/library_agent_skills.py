@@ -146,10 +146,59 @@ def safe_paths(repo: Path, name: str) -> tuple[Path, Path]:
     return skill, agents
 
 
+def validate_manual(repo: Path, row: dict, profile: dict) -> str:
+    """Audit only an explicitly reviewed immutable hand-written skill; never regenerate it."""
+    name = row["name"]
+    review = profile["manual_review"]
+    source_revision = review["source_revision"]
+    skill_revision = review["skill_revision"]
+    if (not SHA.fullmatch(source_revision) or not SHA.fullmatch(skill_revision)
+            or row.get("published_main") != source_revision):
+        return "invalid-manual-review"
+    skill_path, agents_path = safe_paths(repo, name)
+    scope = [str(skill_path.relative_to(repo)), str(agents_path.relative_to(repo))]
+    if not skill_path.is_file() or not agents_path.is_file():
+        return "missing"
+    # The immutable source must be an ancestor of the reviewed skill publication,
+    # and that publication must remain an ancestor of the checkout.
+    git(repo, "merge-base", "--is-ancestor", source_revision, skill_revision)
+    git(repo, "merge-base", "--is-ancestor", skill_revision, "HEAD")
+    manifest = tomllib.loads(read_tree(repo, source_revision, "wang.toml"))["package"]
+    if manifest["name"] != review.get("package_name", name):
+        return "invalid-manual-review"
+    entry = manifest["entry"]
+    source = read_tree(repo, source_revision, entry)
+    expected_skill = read_tree(repo, skill_revision, scope[0])
+    expected_agent = read_tree(repo, skill_revision, scope[1])
+    if (MARKER in expected_skill or not re.search(r"(?m)^name: " + re.escape(name) + r"$", expected_skill)
+            or not re.search(r"(?m)^description: .+", expected_skill)
+            or scope[0] not in expected_agent):
+        return "invalid-manual-review"
+    if not profile["api"]:
+        return "invalid-manual-review"
+    for api in profile["api"]:
+        if (not re.search(r"(?m)^\s*pub\s+(?:fn|class)\s+" + re.escape(api) + r"\b", source)
+                or not re.search(r"\b" + re.escape(api) + r"\b", expected_skill)):
+            return "invalid-manual-api"
+    source_paths = ["src", "wang.toml", "wang.lock", "tests"]
+    if not any(path.startswith("tests/") and path.endswith(".test.wang") for path in git(repo, "ls-tree", "-r", "--name-only", source_revision).splitlines()):
+        return "invalid-manual-review"
+    if git(repo, "diff", "--name-only", source_revision, "HEAD", "--", *source_paths):
+        return "stale-source"
+    if (git(repo, "diff", "--name-only", skill_revision, "HEAD", "--", *scope)
+            or skill_path.read_text().strip() != expected_skill or agents_path.read_text().strip() != expected_agent):
+        return "stale-manual-skill"
+    if git(repo, "status", "--porcelain", "--untracked-files=all", "--", *source_paths, *scope):
+        return "dirty-manual-scope"
+    return "reviewed-manual"
+
+
 def validate(repo: Path, row: dict, profile: dict) -> str:
     name = row["name"]
     if row.get("disposition", "").startswith(("deferred","remote-published")):
         return row["disposition"]
+    if "manual_review" in profile:
+        return validate_manual(repo, row, profile)
     skill_path, agents_path = safe_paths(repo, name)
     if not skill_path.is_file() or not agents_path.is_file():
         return "missing"
@@ -177,6 +226,11 @@ def write(repo: Path, row: dict, profile: dict) -> str:
     name = row["name"]
     if row.get("disposition", "").startswith(("deferred","remote-published")):
         raise ValueError(row["disposition"])
+    if "manual_review" in profile:
+        status = validate(repo, row, profile)
+        if status != "reviewed-manual":
+            raise ValueError(f"hand-written skill requires exact manual review: {status}")
+        return status
     skill_path, agents_path = safe_paths(repo, name)
     if validate(repo, row, profile) == "checked":
         return "checked"
@@ -215,6 +269,7 @@ def main() -> int:
         parser.error(f"unknown library: {sorted(unknown)}")
     bad = 0
     remote_only = 0
+    manual_checked = 0
     for row in catalog:
         name = row["name"]
         if name not in selected:
@@ -235,12 +290,14 @@ def main() -> int:
             print(f"{name}\t{status}")
             if status.startswith("remote-published"):
                 remote_only += 1
+            elif status == "reviewed-manual":
+                manual_checked += 1
             else:
                 bad += status != "checked"
         except (OSError, ValueError, KeyError, tomllib.TOMLDecodeError) as exc:
             print(f"{name}\terror: {exc}")
             bad += 1
-    print(f"checked={len(selected)-bad-remote_only} selected={len(selected)} remote_only_recorded={remote_only} pending={bad}")
+    print(f"checked={len(selected)-bad-remote_only} selected={len(selected)} reviewed_manual={manual_checked} remote_only_recorded={remote_only} pending={bad}")
     return 1 if bad else 0
 
 

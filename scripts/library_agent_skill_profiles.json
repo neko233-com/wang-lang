@@ -92,7 +92,7 @@
       "Prefer ConnectLocalNative on a trusted literal 127.0.0.1:port for bounded checked native-password DML; inspect Connected/Error/State and BoundedDmlResult.UnknownOutcome or numerical ServerErrorCode. Explicit Begin/Commit/Rollback require verified status; never replay an uncertain COMMIT or EXECUTE. Run disposable integration/RunBoundedDml.sh only.",
       "Use QueryPrepared for trusted SELECT templates with bounded column/row caps, typed binds and exact JSON scalar row access; inspect UnknownOutcome and never retry automatically. Run integration/RunPreparedSelect.sh only against its own disposable MariaDB fixture.",
       "Use DecimalParameter(value,precision,scale) for exact fixed-scale text and BytesParameter(bytes) for raw BLOB; QueryPreparedTyped exposes PreparedValue.Kind and raw Data, exact Decimal Text and NULL distinctly. Legacy QueryPrepared uses exact DECIMAL strings and lowercase hex for bytes, not UTF8. Run integration/RunPreparedTypes.sh only against its disposable MariaDB.",
-      "For verified TLS1.3 use the separate tls child (tls/README.md and tls/.agents/skills/wang-mysql-tls/SKILL.md), one exact same-repository application v3 root+child lock. ConnectTlsNative requires independently trusted endpoint/name/DER CA and mandatory SSLRequest, no auth before verified upgrade. The root transport interface is a trusted adapter seam, not encryption by itself. Shared tlsraw transport replacement verified actual TLS-only MariaDB11.8 local source; cold new source remains separate."
+      "For verified TLS1.3 use the separate tls child (tls/README.md and tls/.agents/skills/wang-mysql-tls/SKILL.md), one exact same-repository application v3 root+child lock. ConnectTlsNative requires independently trusted endpoint/name/DER CA and mandatory SSLRequest, no auth before verified upgrade. The root transport interface is a trusted adapter seam, not encryption by itself. Shared tlsraw transport replacement verified actual TLS-only MariaDB11.8 local source; new exact cold same-snapshot proof also passed."
     ],
     "boundaries": [
       "No TLS or full SHA-2 interoperability claim; previous MariaDB local proof is scoped, not arbitrary production server acceptance.",
@@ -200,7 +200,7 @@
       "Check Ready and UnknownOutcome; do not replay a timed-out write or assume server rollback.",
       "Use ExecuteBinary with explicitly typed OID parameters, observed UTF8 client encoding and caller column/row/total-byte limits. Inspect BinaryCell.Kind and typed fields; NULL/empty bytes/text differ. Known valid SQLSTATE preserves Ready transaction status; any malformed/unsupported/timeout after dispatch closes and returns UnknownOutcome. Run integration/RunBinarySession.sh only against its own disposable cached PG.",
       "Use finite Float32Parameter/Float64Parameter and matching BinaryCell typed fields for exact IEEE bits; DateDaysParameter uses signed days since 2000-01-01; NumericParameter/DecodeBinaryNumeric preserve exact decimal Text/NumericScale with ≤1000 expanded digits. Inspect Kind and TypeModifier; server typmod may round independently. Run integration/RunNumericSession.sh against only own disposable cached PG.",
-      "Root SessionTransport is a trusted adapter seam. Optional tls child (tls/.agents/skills/wang-pg-tls/SKILL.md) requires exact SSLRequest S, supplied trusted DER CA/name, then SCRAM once, no downgrade. Actual local-source TLS-only PG16.16 passed; cold new child pending. Root remains plaintext."
+      "Root SessionTransport is a trusted adapter seam. Optional tls child (tls/.agents/skills/wang-pg-tls/SKILL.md) requires exact SSLRequest S, supplied trusted DER CA/name, then SCRAM once, no downgrade. Actual local-source TLS-only PG16.16 passed; new exact cold same-snapshot proof also passed. Root remains plaintext."
     ],
     "boundaries": [
       "Root local trust/SCRAM subset; optional tls child verified native Linux x64 TLS1.3 SSLRequest, no remote external service or other platform guarantee; no SASLprep.",
@@ -1553,5 +1553,136 @@
       "Bounded single-owner startup registration: 16384 routes,128 methods,8KiB pattern/16KiB target,128 segments,64 middleware per route,512-byte handler; no concurrent mutation contract.",
       "No network listener, middleware execution, TLS/auth or radix/throughput claim; dynamic fallback scans compiled candidates. Operation-only interface is a checked API boundary, not arbitrary reflection/unsafe sandbox. Resource dependency cold acquisition not verified."
     ]
+  },
+  "wang-kcp": {
+    "description": "Bounded message-mode reliable KCP, controlled congestion and owned loopback UDP; C reference interoperability plus local fault relay; no WAN/security/performance claim",
+    "api": [
+      "Open",
+      "OpenControlled",
+      "Default",
+      "Bind",
+      "BindControlled",
+      "BindLoopback"
+    ],
+    "workflow": [
+      "Use the exact reviewed repository-local manual skill for verified operations, tests and pin boundaries."
+    ],
+    "boundaries": [
+      "Only the scoped current receipt; no production/platform implication."
+    ],
+    "manual_review": {
+      "source_revision": "9a9e22fe703222a4cde8f7f72f687a760446718e",
+      "skill_revision": "c5bc12d660f215d70afb252183bf9c372b3c4e95",
+      "package_name": "kcp"
+    }
+  },
+  "wang-s3": {
+    "description": "S3 SigV4 and exact signed range windows; optional verified native HTTPS local peer, no live cloud",
+    "api": [
+      "Sign",
+      "Query",
+      "FetchLocal",
+      "ReadRangeLocal"
+    ],
+    "workflow": [
+      "Use the exact reviewed repository-local manual skill for verified operations, tests and pin boundaries."
+    ],
+    "boundaries": [
+      "Only the scoped current receipt; no production/platform implication."
+    ],
+    "manual_review": {
+      "source_revision": "85b407550cf79dc74e37c99f8f498698cced2af9",
+      "skill_revision": "85b407550cf79dc74e37c99f8f498698cced2af9"
+    }
+  },
+  "wang-hdfs": {
+    "description": "Bounded read-only WebHDFS metadata and allowlisted NameNode/DataNode raw window; synthetic loopback, no real HDFS/Kerberos/TLS/write",
+    "api": [
+      "DecodeFileStatus",
+      "DecodeListStatus",
+      "GetFileStatusLocal",
+      "ListStatusLocal",
+      "ReadWindowLocal"
+    ],
+    "workflow": [
+      "Use the exact reviewed repository-local manual skill for verified operations, tests and pin boundaries."
+    ],
+    "boundaries": [
+      "Only the scoped current receipt; no production/platform implication."
+    ],
+    "manual_review": {
+      "source_revision": "faa651f1dcecfb3412c69b78e634f8ebc6570c42",
+      "skill_revision": "faa651f1dcecfb3412c69b78e634f8ebc6570c42"
+    }
+  },
+  "wang-spark": {
+    "description": "Exact bounded typed Spark monitoring REST apps/attempts/jobs/stages; synthetic loopback, no real cluster/TLS/Connect/compute/submission",
+    "api": [
+      "DecodeApplications",
+      "DecodeJobs",
+      "DecodeStages",
+      "ListApplicationsLocal",
+      "GetApplicationLocal",
+      "ListJobsLocal",
+      "GetJobLocal",
+      "ListStagesLocal",
+      "ListStageAttemptsLocal",
+      "GetStageAttemptLocal",
+      "GetVersionLocal"
+    ],
+    "workflow": [
+      "Use the exact reviewed repository-local manual skill for verified operations, tests and pin boundaries."
+    ],
+    "boundaries": [
+      "Only the scoped current receipt; no production/platform implication."
+    ],
+    "manual_review": {
+      "source_revision": "b0ef7421bc5ddd2345e0e5cfa9c81b8868845b5f",
+      "skill_revision": "b0ef7421bc5ddd2345e0e5cfa9c81b8868845b5f"
+    }
+  },
+  "wang-doris": {
+    "description": "Doris bounded direct-BE Stream Load request and exact raw receipt, no replay; synthetic loopback only, no TLS/auth/live Doris/SQL",
+    "api": [
+      "PrepareStreamLoad",
+      "DecodeStreamLoadResponse",
+      "LoadLocal"
+    ],
+    "workflow": [
+      "Use the exact reviewed repository-local manual skill for verified operations, tests and pin boundaries."
+    ],
+    "boundaries": [
+      "Only the scoped current receipt; no production/platform implication."
+    ],
+    "manual_review": {
+      "source_revision": "bb0cd0dc8b8a5efb1eb9fe6727a45a086de55858",
+      "skill_revision": "b2129066f99f021a779a7b802576fc2a28a88634"
+    }
+  },
+  "wang-flink": {
+    "description": "Flink read-only monitoring and explicit SQL Gateway v2 session/page lifecycle, no poll/replay; synthetic loopback only, no real cluster/TLS/SQL execution",
+    "api": [
+      "ValidJobId",
+      "ValidHandle",
+      "DecodeJobOverview",
+      "JobsLocal",
+      "JobLocal",
+      "OpenSessionLocal",
+      "SubmitStatementLocal",
+      "DecodePage",
+      "FetchPageLocal",
+      "OperationLocal",
+      "CloseSessionLocal"
+    ],
+    "workflow": [
+      "Use the exact reviewed repository-local manual skill for verified operations, tests and pin boundaries."
+    ],
+    "boundaries": [
+      "Only the scoped current receipt; no production/platform implication."
+    ],
+    "manual_review": {
+      "source_revision": "9adf5367cc6933919b6557de775e883314975691",
+      "skill_revision": "9adf5367cc6933919b6557de775e883314975691"
+    }
   }
 }

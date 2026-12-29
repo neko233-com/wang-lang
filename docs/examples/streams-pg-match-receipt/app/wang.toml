@@ -1,0 +1,7 @@
+[package]
+name = "streams-pg-match-receipt"
+version = "0.1.0"
+entry = "src/Main.wang"
+[dependencies]
+redis = { git = "https://github.com/neko233-com/wang-redis", branch = "main" }
+pg = { git = "https://github.com/neko233-com/wang-pg", branch = "main" }

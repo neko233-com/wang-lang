@@ -663,3 +663,12 @@ was left untouched.
 Outstanding: canonical gRPC and JSON dependency reconciliation, real NATS/Kafka
 service testing, authenticated and encrypted transport, distributed/durable jobs,
 full cross-platform and production gates. No new release tags or GitHub Actions.
+
+## New six-library first-stage expansion (2026-12-29)
+
+All six user-requested new packages are publicly published with exact first-stage evidence, not production-complete: `wang-kcp` controlled reliable UDP/C interop, `wang-s3` signed object/range policy, `wang-hdfs` bounded WebHDFS metadata/allowlisted reads, `wang-spark` typed monitoring, `wang-doris` strict Stream Load receipt, `wang-flink` monitoring and explicit SQL Gateway v2 paging. Current catalog 52 external rows: 19 historically implemented, 33 partial. Exact source pins, test evidence, independent peer scope and manual Agent skill receipts in [libraries.md](libraries.md), [catalog](../libraries/libraries.json) and [skill receipts](library-agent-skill-receipts.json).
+
+- [x] Public first-stage source, reviewed manual skill/AGENTS, tiny VM/native and independent peer proof for all six.
+- [ ] Real middleware/cloud cluster acceptance where appropriate, explicit TLS/auth and production backpressure/fault/operational acceptance. No large downloads or real external credentials by default.
+- [x] Actual exact cold MySQL/PG verified TLS1.3 native children and independent committed typed rows; separately actual synthetic game event Redis Streams at-least-once + PG transactional receipt/effect reconciliation (two deliveries, one effect per lane), [reproducible fixture](examples/streams-pg-match-receipt/README.md).
+- [ ] General process-crash/HA, broader SQL dialect/driver support, remote production deployment and other platform proof remain separate.

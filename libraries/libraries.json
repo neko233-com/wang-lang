@@ -422,7 +422,7 @@
       "status": "partial",
       "aot": "partial",
       "tests": 22,
-      "description": "Local SCRAM and bounded typed binary queries, finite IEEE/date/exact NUMERIC; optional verified native TLS1.3 SSLRequest child actual PG16 live source, cold new child pending; root TLS-free",
+      "description": "Local SCRAM and bounded typed binary queries, finite IEEE/date/exact NUMERIC; optional verified native TLS1.3 SSLRequest child actual PG16 live source, exact cold same-snapshot native gate passed; root TLS-free",
       "published_main": "ef4873e77145f69e919c840cae8a10c28cedc971"
     },
     {
@@ -871,6 +871,78 @@
       "aot": "partial",
       "tests": 26,
       "description": "Strict bounded HPACK/flow and finite unary/server-stream cleartext HTTP2 collect, strict initial and terminal metadata, no replay; no TLS, full HTTP2 or incremental streaming"
+    },
+    {
+      "name": "wang-kcp",
+      "path": "libraries/wang-kcp",
+      "remote": "https://github.com/neko233-com/wang-kcp.git",
+      "tag": null,
+      "published_main": "9a9e22fe703222a4cde8f7f72f687a760446718e",
+      "local_only": false,
+      "status": "partial",
+      "aot": "partial",
+      "tests": 8,
+      "description": "Bounded message-mode reliable KCP, controlled congestion and owned loopback UDP; C reference interoperability plus local fault relay; no WAN/security/performance claim"
+    },
+    {
+      "name": "wang-s3",
+      "path": "libraries/wang-s3",
+      "remote": "https://github.com/neko233-com/wang-s3.git",
+      "tag": null,
+      "published_main": "85b407550cf79dc74e37c99f8f498698cced2af9",
+      "local_only": false,
+      "status": "partial",
+      "aot": "partial",
+      "tests": 5,
+      "description": "S3 SigV4 and exact signed range windows; optional verified native Linux x64 HTTPS child actual synthetic TLS1.3, no live S3/multipart/cloud or other target"
+    },
+    {
+      "name": "wang-hdfs",
+      "path": "libraries/wang-hdfs",
+      "remote": "https://github.com/neko233-com/wang-hdfs.git",
+      "tag": null,
+      "published_main": "faa651f1dcecfb3412c69b78e634f8ebc6570c42",
+      "local_only": false,
+      "status": "partial",
+      "aot": "partial",
+      "tests": 4,
+      "description": "Bounded read-only WebHDFS metadata and allowlisted NameNode/DataNode raw window; synthetic loopback, no real HDFS/Kerberos/TLS/write"
+    },
+    {
+      "name": "wang-spark",
+      "path": "libraries/wang-spark",
+      "remote": "https://github.com/neko233-com/wang-spark.git",
+      "tag": null,
+      "published_main": "b0ef7421bc5ddd2345e0e5cfa9c81b8868845b5f",
+      "local_only": false,
+      "status": "partial",
+      "aot": "partial",
+      "tests": 4,
+      "description": "Exact bounded typed Spark monitoring REST apps/attempts/jobs/stages; synthetic loopback, no real cluster/TLS/Connect/compute/submission"
+    },
+    {
+      "name": "wang-doris",
+      "path": "libraries/wang-doris",
+      "remote": "https://github.com/neko233-com/wang-doris.git",
+      "tag": null,
+      "published_main": "bb0cd0dc8b8a5efb1eb9fe6727a45a086de55858",
+      "local_only": false,
+      "status": "partial",
+      "aot": "partial",
+      "tests": 3,
+      "description": "Doris bounded direct-BE Stream Load request and exact raw receipt, no replay; synthetic loopback only, no TLS/auth/live Doris/SQL"
+    },
+    {
+      "name": "wang-flink",
+      "path": "libraries/wang-flink",
+      "remote": "https://github.com/neko233-com/wang-flink.git",
+      "tag": null,
+      "published_main": "9adf5367cc6933919b6557de775e883314975691",
+      "local_only": false,
+      "status": "partial",
+      "aot": "partial",
+      "tests": 3,
+      "description": "Flink read-only monitoring and explicit SQL Gateway v2 session/page lifecycle, no poll/replay; synthetic loopback only, no real cluster/TLS/SQL execution"
     }
   ]
 }

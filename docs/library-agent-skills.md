@@ -50,11 +50,11 @@ not include dirty source files or move historical tags.
 
 The [machine-readable publication receipt](library-agent-skill-receipts.json)
 records the exact reviewed source, skill-only commit and verified public main
-head for 86 identified external package repositories. 46/46 catalog libraries
-and 40/40 supplemental repositories are published (86 total, including one
+head for 92 identified external package repositories. 52/52 catalog libraries
+and 40/40 supplemental repositories are published (92 total, including one
 historical frozen mirror). The JSON skill was published remotely from exact
 public source by approved additive two-file commit; the divergent local
-checkout was deliberately untouched. Local audit checks 85 repositories and
+checkout was deliberately untouched. Local audit checks 91 repositories (including six immutable manually reviewed skills) and
 records one remote-only publication pending local source reconciliation.
 These counts are agent documentation coverage, not runtime production
 acceptance. Core built-ins, GUI/style, gateway and OpenSpine are separate owner
@@ -70,4 +70,8 @@ Two additional scoped `wang-orm/postgresql` and `wang-orm/mysql` Agent skill/AGE
 
 The historical ORM installed test-runner scope blocker was resolved by Wang 6d03c20e; actual independent cold installed nested list/VM/native3/3 each child, offline unchanged locks and refreshed skills c26a697/078d3ac. Live DB remains pending; counts unchanged.
 
-Current scope: eight separately verified scoped child skill/AGENTS pairs (86 repositories, 46 catalog rows unchanged). New `wang-pg/tls` has actual local-source native Linux x64 TLS-only PG16.16 proof, exact cold application lock gate pending. MySQL child shared transport replacement also has actual local-source MariaDB11.8 proof; its older cold exact proof remains historical.
+At the database TLS stage: eight separately verified scoped child skill/AGENTS pairs (then 86 repositories, 46 catalog rows). New `wang-pg/tls` and MySQL shared transport child now both passed fresh exact public same-snapshot root+child v3 lock and actual native Linux x64 TLS-only PG16.16/MariaDB11.8.10; older local-source and original cold proofs remain historical.
+
+Six new official partial packages (`wang-kcp`, `wang-s3`, `wang-hdfs`, `wang-spark`, `wang-doris`, `wang-flink`) retain authored, useful manual skills and AGENTS. The explicit `manual_review` check verifies exact public source/skill commit ancestry, manifest and API references, unchanged tracked source/test/manifest and skill/AGENTS scope, no dirty scope and no overwriting. This is document/source audit, not new runtime or service proof.
+
+The subsequent S3 optional `wang-s3/https` child adds a ninth scoped skill/AGENTS pair, actual native Linux x64 TLS1.3 synthetic signed peer nine modes. Exact cold public four-row graph strict/provenance passed (5024e297); root and child are not additional repository rows.
