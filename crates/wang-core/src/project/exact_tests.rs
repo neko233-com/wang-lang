@@ -99,3 +99,60 @@ fn exact_workspace_members_skip_nested_packages_and_require_direct_manifests() {
         assert!(err.contains(diagnostic), "{err}");
     }
 }
+
+
+#[test]
+fn legacy_discovery_budget_checked_without_large_tree() {
+    let mut count = u64::MAX;
+    assert!(LegacyScan::charge(&mut count, u64::MAX, "entry", Path::new("virtual")).is_err());
+    assert_eq!(count, u64::MAX);
+    let mut count = 2;
+    assert!(LegacyScan::charge(&mut count, 2, "entry", Path::new("virtual")).is_err());
+    assert_eq!(count, 2);
+    let mut limits = LegacyDiscoveryLimits::default();
+    limits.max_pending = 2;
+    let scan = LegacyScan::new(limits).unwrap();
+    assert!(scan.pending(2, Path::new("virtual")).is_ok());
+    assert!(scan.pending(3, Path::new("virtual")).is_err());
+    limits.max_entries = 0;
+    assert!(LegacyScan::new(limits).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "writes only tiny owned manifests and symlinks under WANG_TEST_EXACT_WORKSPACE_DIR"]
+fn legacy_recursive_discovery_is_iterative_deduplicated_and_no_follow() {
+    use std::os::unix::fs::symlink;
+    let mut fixture = Fixture::new();
+    for dir in ["packages", "packages/game", "packages/game/nested", "target", "target/ignored"] { fixture.dir(dir); }
+    fixture.package(".", "root");
+    fixture.package("packages/game", "game");
+    fixture.package("packages/game/nested", "nested");
+    fixture.package("target/ignored", "ignored");
+    // Overlapping explicit bases and canonical dot aliases must be deduplicated.
+    fixture.file(PROJECT_FILE, "[workspace]\nmembers=['.','packages/game','./packages/game','packages/*']\n");
+    for (leaf, target) in [("packages/game/nested/back", fixture.root.clone()),
+                           ("packages/alias", fixture.root.join("packages/game"))] {
+        let path = fixture.root.join(leaf);
+        symlink(target, &path).unwrap();
+        fixture.files.push(path);
+    }
+    assert_eq!(fixture.names(), ["root", "game", "nested"]);
+    for member in ["packages/alias", "packages/alias/.", "packages/alias/"] {
+        fixture.workspace(&format!("'{member}'"), "");
+        let err = discover(&fixture.root).err().unwrap();
+        assert!(err.contains("not an ordinary directory"), "{err}");
+    }
+    fixture.workspace("'.'", "[workspace.discovery_limits]\nmax_directories=1");
+    assert!(discover(&fixture.root).err().unwrap().contains("directory limit (1)"));
+    fixture.workspace("'.'", "[workspace.discovery_limits]\nmax_entries=1");
+    assert!(discover(&fixture.root).err().unwrap().contains("entry limit (1)"));
+    fixture.workspace("'.'", "[workspace.discovery_limits]\nmax_members=1");
+    assert!(discover(&fixture.root).err().unwrap().contains("member limit (1)"));
+    fixture.workspace("'.'", "");
+    let redirected = fixture.root.join("packages/wang.toml");
+    symlink(fixture.root.join("wang.toml"), &redirected).unwrap();
+    fixture.files.push(redirected);
+    let err = discover(&fixture.root).err().unwrap();
+    assert!(err.contains("manifest is not an ordinary file") && err.contains("wang.toml"), "{err}");
+}
