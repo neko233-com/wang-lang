@@ -511,7 +511,7 @@ fn collect_wbc_schema_metadata(build: &Build) -> (Vec<WbcSchemaIdentity>, Vec<Wb
                     field_id: crate::stable_symbols::field_identity_id(&schema_id, *id),
                     declared_id: *id,
                     name: Some(field.name.to_string()),
-                    ty: Some(if kind=="hot" {crate::hot_schema::field_identity_type(project,&namespace,field.ty)} else {field.ty.to_string()}),
+                    ty: Some(if kind=="hot" {crate::hot_schema::field_identity_type(project,&namespace,field.ty)} else {crate::record::v2::metadata_type(project,def.module,field.ty)}),
                     wire: None,
                 })
                 .collect();
@@ -1264,6 +1264,11 @@ fn build_lib2_inner(
     let (schema_identities, schema_defaults) = collect_wbc_schema_metadata(build);
     lib.schema_identities = schema_identities;
     lib.schema_defaults = schema_defaults;
+    for def in project.structs.values(){if let Ok(Some(schema))=crate::hot_schema::read_record(def){if crate::record::v2::schema_v2(&schema){
+        let module=&project.modules[def.module];let namespace=crate::manifest::Manifest::load(&module.package_root).ok().and_then(|manifest|manifest.package.stable_id).filter(|id|crate::hot_schema::valid_id(id)).ok_or("E_RECORD_SCHEMA_INVALID: WNGR2 requires package stable_id")?;
+        let id=crate::stable_symbols::schema_identity_id(&namespace,"record",schema.id);
+        if lib.schema_identities.binary_search_by(|entry|entry.schema_id.cmp(&id)).is_err(){return Err("E_RECORD_SCHEMA_INVALID: WNGR2 schema identity missing".into());}
+    }}}
     if let Some(map)=schema_type_map.as_mut(){map.types.sort_by(|a,b|a.schema_id.cmp(&b.schema_id));}
     lib.schema_type_map=schema_type_map;
     if crate::hot_schema::graph::collection_feature(project) {

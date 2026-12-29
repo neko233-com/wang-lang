@@ -35,10 +35,13 @@ fn schema<'a>(lib:&'a LoadedLib,id:&str,path:&str)->Result<&'a WbcSchemaIdentity
         .and_then(|index|schemas.get(index)).filter(|s|s.kind=="hot")
         .ok_or_else(||hot_schema_bad(format!("`{path}`: missing exact nested target schema")))
 }
+impl LoadedLib{
+    pub(crate) fn record_nominal_matches(&self,obj:&ObjectCell,handle:TypeHandle)->bool{
+        obj.lease.is_none()&&obj.wbc_nominal.as_ref().is_some_and(|(namespace,id)|Arc::ptr_eq(namespace,&self.symbols().nominal_namespace)&&*id==handle.0)
+    }
+}
 pub(super) fn validate_object(obj:&Rc<ObjectCell>,lib:&LoadedLib,def:&TypeDef,path:&str)->Result<(),VmModuleError>{
-    let valid=obj.lease.is_none()&&obj.wbc_nominal.as_ref().is_some_and(|(namespace,id)|
-        Arc::ptr_eq(namespace,&lib.symbols().nominal_namespace)&&*id==def.id.0);
-    if !valid {return Err(hot_schema_bad(format!("`{path}`: stale, missing or wrong nominal schema object")));}
+    if !lib.record_nominal_matches(obj,def.id) {return Err(hot_schema_bad(format!("`{path}`: stale, missing or wrong nominal schema object")));}
     Ok(())
 }
 fn field_type(lib:&LoadedLib,owner:&HashMap<&str,&crate::hybrid::image::FieldDef>,field:&WbcSchemaFieldIdentity,path:&str)->Result<TypeRef,VmModuleError>{

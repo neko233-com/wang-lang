@@ -1,6 +1,7 @@
 //! Bounded, explicit host record wire format. Never uses the VM's object
 //! image, checked type keys, host handles, hot defaults, or package ABI.
 
+pub(crate) mod v2;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
@@ -43,6 +44,7 @@ pub fn verify_evolution(
 ) -> Result<(), String> {
     let (_, old) = select(previous, id)?;
     let (_, new) = select(next, id)?;
+    if v2::schema_v2(&old)||v2::schema_v2(&new){return v2::verify(previous,next,id,false);}
     verify_schema_evolution(&old, &new)
 }
 
@@ -56,6 +58,7 @@ pub fn verify_read_compatibility(
 ) -> Result<(), String> {
     let (_, old) = select(writer, id).map_err(|message| format!("writer: {message}"))?;
     let (_, new) = select(reader, id).map_err(|message| format!("reader: {message}"))?;
+    if v2::schema_v2(&old)||v2::schema_v2(&new){return v2::verify(writer,reader,id,true);}
     verify_schema_evolution(&old, &new)?;
     // Existing IDs are already type-checked above. Numeric order ensures a
     // stable first error, including when class/field spellings have changed.
@@ -299,6 +302,7 @@ pub fn export_global(
     let schema = read_record(def)
         .map_err(|(_, message)| message)?
         .ok_or("record global class requires @WangRecord")?;
+    if v2::schema_v2(&schema){return v2::export_source(project,schema.id,globals.get(&key).ok_or("record global missing")?);}
     let Some(Value::Obj(value)) = globals.get(&key) else {
         return Err("record global has no initialized class value".into());
     };
@@ -341,6 +345,7 @@ pub fn import(project: &CheckedProject, expected_id: &str, bytes: &[u8]) -> Resu
         return Err("record exceeds the byte limit".into());
     }
     let (def, schema) = select(project, expected_id)?;
+    if v2::schema_v2(&schema)||v2::is_wire(bytes){return v2::import_source(project,expected_id,bytes);}
     let mut fields = decode_fields(&schema, bytes, false)?;
     let mut values = Vec::with_capacity(def.fields.len());
     for (name, _, _) in &def.fields {
@@ -423,6 +428,10 @@ pub(crate) fn export_wbc(
         identity.kind == "record" && identity.module == module && identity.class == obj.name
     });
     let identity = candidates.next().ok_or("missing WBC record schema")?;
+    if identity.fields.iter().any(|f|f.ty.as_deref().is_some_and(v2::is_metadata)){
+        if candidates.next().is_some(){return Err("ambiguous WBC record".into());}
+        drop(obj);return v2::export_wbc(lib,&identity.declared_id,value);
+    }
     if candidates.next().is_some() || obj.key != identity.class || obj.fields.len() != identity.fields.len() {
         return Err("ambiguous or incompatible WBC record".into());
     }
@@ -466,6 +475,7 @@ pub(crate) fn import_wbc(
     });
     let identity = candidates.next().ok_or("missing WBC record schema")?;
     if candidates.next().is_some() { return Err("ambiguous WBC record id".into()); }
+    if v2::is_wire(bytes)||identity.fields.iter().any(|f|f.ty.as_deref().is_some_and(v2::is_metadata)){return v2::import_wbc(lib,id,bytes);}
     let schema = wbc_schema(lib, identity)?;
     let mut fields = decode_fields(&schema, bytes, false)?;
     let mut values = Vec::with_capacity(fields.len());
@@ -499,6 +509,7 @@ pub(crate) fn project_configuration(
         return Err("record exceeds the byte limit".into());
     }
     let (_, schema) = select(project, id)?;
+    if v2::schema_v2(&schema)||v2::is_wire(bytes){return Err("configuration projection requires a scalar WNGR1 record".into());}
     let fields = decode_fields(&schema, bytes, true)?;
     let selected = ids.iter().map(|&id| {
         let field = schema.fields.get(&id).ok_or_else(|| format!("configuration field {id} is not active"))?;
@@ -603,6 +614,7 @@ pub fn migrate_adjacent(
     }
     let (_, old) = select(writer, id).map_err(|e| format!("writer: {e}"))?;
     let (_, new) = select(reader, id).map_err(|e| format!("reader: {e}"))?;
+    if v2::schema_v2(&old)||v2::schema_v2(&new){return v2::migrate(writer,reader,id,input,Some(seed));}
     check_adjacent(&old, &new)?;
     reencode_step(&old, &new, input, Some(seed))
 }
@@ -683,6 +695,12 @@ pub fn migrate_chain<'a>(
         return Err("record exceeds the byte limit".into());
     }
     let (_, mut old) = select(writer, id).map_err(|e| format!("writer: {e}"))?;
+    if v2::schema_v2(&old){
+        let mut prior=writer;let mut bytes=Cow::Borrowed(input);
+        for (index,step) in steps.iter().enumerate(){let (next,seed)=match step{MigrationStep::Reencode(reader)=>(*reader,None),MigrationStep::Fill{reader,seed}=>(*reader,Some(*seed))};
+            bytes=Cow::Owned(v2::migrate(prior,next,id,&bytes,seed).map_err(|e|format!("record migration step {}: {e}",index+1))?);prior=next;}
+        return Ok(bytes.into_owned());
+    }
     let mut active_wires = BTreeMap::new();
     let mut bytes = Cow::Borrowed(input);
     for (index, &step) in steps.iter().enumerate() {
@@ -708,6 +726,7 @@ fn advance<'a>(
         return Err("record exceeds the byte limit".into());
     }
     let (_, new) = select(reader, old.id).map_err(|e| format!("reader: {e}"))?;
+    if v2::schema_v2(&new){return Err("WNGR1/WNGR2 root format transition requires an explicit conversion".into());}
     check_adjacent(old, &new)?;
 
     // Pairwise evolution forbids reuse but an untyped tombstone does not

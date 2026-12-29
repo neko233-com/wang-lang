@@ -1,6 +1,6 @@
-# 宿主可移植记录 V1
+# 宿主可移植记录 V1 / 有类型记录树 V2
 
-这是 `wang-embed` 的显式数据边界，不是运行时对象内存镜像、`.wanglib`、热更快照或 native ABI 布局。格式与平台字节序、字段偏移、类名和模块路径无关。当前在 Windows x64 真 DLL/C 宿主跨进程验证；没有宣称 Android、iOS、Web、Unity 或 BlackEngine 接入。
+这是 `wang-embed` 的显式数据边界，不是运行时对象内存镜像、`.wanglib`、热更快照或 native ABI 布局。格式与平台字节序、字段偏移、类名和模块路径无关。下述 V1 在 Windows x64 真 DLL/C 宿主跨进程验证；V2 的受证范围独立列于文末。没有宣称 Android、iOS、Web、Unity 或 BlackEngine 接入。
 
 ## 声明与演进
 
@@ -15,7 +15,7 @@ class Room {
 }
 ```
 
-只支持非泛型 `class` 的 bool、定宽有符号/无符号整数、有限 float32/float64 和 UTF-8 string。普通 `wang check` 验证该注解、ID 和字段类型（`E_RECORD_SCHEMA_INVALID`）。独立类可只标 `@WangRecord`；同时标 `@WangSchema` 时共享字段编号和墓碑，记录 ID、版本及热更判定仍各自独立。热更可继续使用 bytes/JSON 与 `@Default`；它们不是记录 V1 的格式或缺失字段规则。
+V1 只支持非泛型 `class` 的 bool、定宽有符号/无符号整数、有限 float32/float64 和 UTF-8 string。普通 `wang check` 验证该注解、ID 和字段类型（`E_RECORD_SCHEMA_INVALID`）。独立类可只标 `@WangRecord`；同时标 `@WangSchema` 时共享字段编号和墓碑，记录 ID、版本及热更判定仍各自独立。热更可继续使用 bytes/JSON 与 `@Default`；它们不是记录 V1 的格式或缺失字段规则。
 
 - 写入已安装声明的实际版本和全部活动字段；不写墓碑。字段重排、改名和纯冷进程类名变更无需改变既有 wire 字节。
 - 退役字段推荐用 `wire` 固定旧字段类型。只接受 `bool`、`int8/16/32/64`、`uint8/16/32/64`、`float32/64`、`string` 的准确拼写（如 `int64`，不是 `int`）。它只影响记录读取和演进检查，即使同一类另有热更 schema。为兼容旧声明，只写 `id` 仍允许读入所有合法的退役标量标记。
@@ -166,3 +166,35 @@ MSVC 14.44.35207 / Windows SDK 10.0.26100.0 按上面的 C11 参数编译一次�
 - 本次 `record-persist.exe` SHA-256：`62352E4D3B55AD0C1BF8BF46CEC310AB3F67C9C54D043590C0F03D6DD00509C1`。
 - `wang_embed.dll`：`99806A305119700578884C5799802BEE97C20196DFED7BBFA4D8E574E160D514`；`wang_embed.dll.lib`：`136B8F2C5A667BA5A49CEBEE586BFF891CC8BD404EBF196A5E01E99BB9774CBD`。
 - 五个 Win32 Job 均在首条指令执行前纳管，编译限 60 秒，其余各 15 秒。全部根进程退出码 0，双流 EOF，stderr 为空。三个宿主和导入检查自然清空；仅编译组在 EOF 后等 8 秒仍有已确认组内的 `vctip`，由所属 Job 回收。最后每组活动进程数均为 0。该组总收据 SHA-256：`A42C8351CBA78FB58B2C7FDB64059482642C0462BD36027C49F3C689AB1C0BF3`。
+
+
+## Wire V2：有类型记录树（源 VM / WBC）
+
+`@WangRecord` 非泛型具体 class 可声明同一模块的标记 class 字段，以及递归 `List<T>`、`Map<string,T>`；叶子为 V1 标量或同模块具体标记 class。跨模块/跨包记录声明、bytes/JSON、其他容器、非有限浮点与任意对象引用不在本阶段范围。`@WangSchema` 与 `@WangRecord` 仍为不同机制；记录是可移植值数据，不是持久对象句柄或内存图。
+
+```wang
+@WangRecord(id = "game.actor", version = 1)
+class Actor {
+    @WangField(id = 1)
+    health: int32;
+}
+@WangRecord(id = "game.save", version = 1)
+class Save {
+    @WangField(id = 1)
+    actor: Actor;
+    @WangField(id = 2)
+    members: List<Actor>;
+    @WangField(id = 3)
+    byName: Map<string, Actor>;
+}
+```
+
+含复合字段的根采用新魔数 `WNGR\x02`（5 字节），全标量根仍输出原 `WNGR\x01`，既有 V1 tag、字节和迁移行为不变。记录节点依次为魔数、`u8` 声明 SchemaId 字节长度 + UTF-8、`u32` schema version、`u16` 字段数；字段按稳定 ID 升序编码：`u32` id、`u16` descriptor 字节长度、规范 UTF-8 descriptor、`u32` payload 长度、payload。descriptor 使用 V1 准确标量名、`record:<声明SchemaId>`、`list<T>`、`map<string,T>`；嵌套记录 payload 为完整 V2 节点（即使该子类独立导出时使用 V1）。标量 payload 沿用 V1 宽度/编码。List payload 是 `u32` 数量和按顺序逐项 `u32` 长度框；Map payload 是 `u32` 数量、逐项 UTF-8 字符串键长度框和对应值长度框，键按 UTF-8 字节序严格升序；所有长度和数值小端。重复/不规范键、未知/错误 descriptor、未来/零 schema version、截断/尾随或缺失必需字段失败，不返回部分对象。
+
+资源上限沿用 1 MiB 总字节、每个记录 1024 字段，并限制 descriptor 深度 8、实际值深度 16、节点及单集合元素 4096。读取仅构造独立值；不调用业务初始化、默认值或宿主句柄发布。重复引用的无环输入按值复制，读入后各实例独立（不恢复 alias 身份），实际环、错误名义对象或借用冲突拒绝。Map 在目标对象中为规范键顺序，不承诺保留源插入顺序。快照持久内容不含运行时类型句柄/绝对路径。
+
+`verify_evolution` / `verify_read_compatibility` 递归核对保留字段 ID 与稳定目标 descriptor。保留字段改名/重排及兼容子记录版本迁移可读，显式 `migrate_chain(Reencode)` 重编码目标版本；新增根必需字段通过完整目标 seed 的 `migrate_adjacent`/`Fill`，只选新字段 ID，旧字段/嵌套数据保留。新增加的嵌套必需字段必须先按各值显式迁移，不假定 seed 可填任意旧集合；复合字段退役和 V1↔V2 根格式转换尚无隐式路径，明确拒绝。已有标量退役 wire 约束仍绑定；V2 配置投影仍要求 scalar V1，不能无声丢弃嵌套数据。
+
+WBC 包使用 section13 的规范稳定 SchemaId/FieldId 与 `record2:` 精确递归类型元数据，必须有 append-only section18 `wang.record.graph/2`；旧读取器拒绝未知 section18，新读取器拒绝缺/错/多标记及目标身份伪造，旧 V1 包不增加此段。WBC 现阶段要求同一模块同包、唯一具体类名、精确 class 字段布局与实际当前镜像的对象名义标签；不存在显示名回退选择多个名义类，不支持跨模块同名记录。此扩展不改变 C ABI；实际 V2 源 VM/WBC 导出/导入的验证不等于 Windows DLL/原生宿主或移动平台跨进程持久化验收。
+
+本机验收：`cargo test --locked -j1 -p wang-core --test portable_record_graph --test f4_portable_records --test wbc_schema_identity`，源 VM/WBC V2 3/3 + 后补递归演进 guard 1/1（4/4），V1 F4 10/10，WBC 身份 3/3，合计 17/17。真实源 VM 与 WBC 从相同业务数据导出字节逐一相等，旧快照与完整新 seed 显式迁移保留 `uint64` 极值、UTF-8、嵌套 List/Map、稳定字段 ID，新增根值来自 seed 而非重写旧值；独立实例、规范键顺序、重复 wire 键、错名义标签、深度/循环/大小/缺字段和缺/错/多 section18 均用小样本实际验证。兼容子记录重命名及拒绝嵌套新增必需字段、复合退役、错误目标类型和隐式 V1/V2 转换的定向测试通过。尚未实跑 V2 C 宿主/平台门禁。

@@ -262,7 +262,7 @@ fn read_schema<'a>(
             return Err(declaration_error(anno, format!("duplicate field id {id}")));
         }
         let scalar = RecordWire::from_type(ty).is_some();
-        if !(scalar || marker == SCHEMA && graph::supported(ty)) {
+        if !(scalar || marker == SCHEMA && graph::supported(ty) || marker==RECORD && crate::record::v2::supported(ty,0)) {
             return Err(declaration_error(
                 anno,
                 format!(
@@ -350,6 +350,9 @@ pub(crate) fn check(project: &CheckedProject) -> Vec<Diagnostic> {
     for def in records {
         match read_record(def) {
             Ok(Some(schema)) => {
+                for field in schema.fields.values(){if !crate::record::v2::valid_field(project,def.module,field.ty){
+                    diagnostics.push(diag(project,def.module,schema.span,RECORD_INVALID,format!("{}.{} requires a supported scalar or List/Map<string,T> with same-module concrete @WangRecord leaves",def.name,field.name)));
+                }}
                 if let Some(first) = record_ids.insert(schema.id, def) {
                     diagnostics.push(diag(
                         project,
