@@ -70,3 +70,9 @@ RNG，原生 Linux getrandom、macOS getentropy 每次≤256字节、Win64
 System32 BCryptGenRandom；Windows 仅链接验收，Mac/Linux 实测。
 Random/Math.Random/旧 UUID 非安全密钥/nonce 来源，不保证熵等待
 时延或内存清零。独立调用独立字节，调用方显式检查 Result。
+
+See [explicit protocol entropy examples](examples/security-entropy/README.md)
+for actual checked PG SCRAM/pool, Redis, JWT and WebSocket formats. The
+separate [wang-uuid secure RFC9562 factories](https://github.com/neko233-com/wang-uuid/commit/f691196a77a213eba4dd3f156390afdd4ea849c1)
+use this OS entropy Result; legacy wrappers remain separate, UUIDs are not
+bearer tokens/keys.

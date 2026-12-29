@@ -410,8 +410,8 @@
       "status": "partial",
       "aot": "partial",
       "tests": 15,
-      "description": "Metadata bound CRUD and typed descriptors, optional PG/MySQL execution children; PostgreSQL exact typed temporal/UUID actual disposable database CRUD/rollback, cold installed tests both; no relational mapping or live MySQL ORM",
-      "published_main": "9770acd031d99f6cb61f92ee32f04ca1fe56c9eb"
+      "description": "Metadata bound CRUD and typed descriptors, optional PG/MySQL execution children; actual disposable PG temporal/UUID and MariaDB strict typed CRUD/rollback with cold installed tests, no relational mapping/production",
+      "published_main": "3ac6a9e37fb250b45da966ccd402ac8394c30d7f"
     },
     {
       "name": "wang-pg",
@@ -633,11 +633,13 @@
       "name": "wang-uuid",
       "path": "libraries/wang-uuid",
       "remote": "https://github.com/neko233-com/wang-uuid.git",
-      "tag": "v0.1.0",
+      "tag": null,
       "status": "implemented",
       "aot": true,
-      "tests": 4,
-      "description": "UUID shape validation, version/variant inspection and builtin generator wrappers"
+      "tests": 6,
+      "description": "UUID shape/version/RFC variant, legacy seeded identifier wrappers and explicit secure RFC9562 v4/v7 OS entropy Result; actual Mac VM/native/WBC and Linux x64 native, no Win actual or global monotonic claim",
+      "published_main": "f691196a77a213eba4dd3f156390afdd4ea849c1",
+      "local_only": false
     },
     {
       "name": "wang-http",
@@ -647,9 +649,9 @@
       "local_only": false,
       "status": "partial",
       "aot": "partial",
-      "tests": 41,
-      "description": "Bounded HTTP client/server root and exact fixed-length HTTPS PUT head; optional verified native TLS1.3 fixed-length writer bounded windows to logical6GiB actual synthetic peer; root TLS-free; no external production",
-      "published_main": "ec19cda03c975cf88c085ef19447426253bcdcb7"
+      "tests": 43,
+      "description": "Bounded HTTP root/client/server and exact fixed-length optional native TLS PUT writer; explicit bounded bodyless 100 Continue PUT local/native synthetic scope, root TLS-free, no external production",
+      "published_main": "9be501bf0fae9df267ceb480c91050b86bba401d"
     },
     {
       "name": "wang-protobuf",
@@ -901,12 +903,12 @@
       "path": "libraries/wang-hdfs",
       "remote": "https://github.com/neko233-com/wang-hdfs.git",
       "tag": null,
-      "published_main": "4627db60c7915516ed4f5a56a22ac8466fe6237b",
+      "published_main": "519a351dc4630ae8c90790beaffeed9e8d47335f",
       "local_only": false,
       "status": "partial",
       "aot": "partial",
       "tests": 8,
-      "description": "Read-only WebHDFS metadata and allowlisted windows, typed bounded LISTSTATUS_BATCH cursor local and optional verified native TLS1.3 synthetic peer, no real HDFS/Kerberos/write"
+      "description": "Bounded WebHDFS metadata/windows/LISTSTATUS_BATCH and scoped CREATE local/verified native TLS1.3 synthetic peers, no real HDFS/Kerberos"
     },
     {
       "name": "wang-spark",

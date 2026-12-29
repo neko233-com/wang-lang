@@ -49,7 +49,8 @@
       "ConsumeFixedWindowQuota uses Redis7+ server TIME and exact absolute window expiry, bounded integer cost, fixed scoped digest key. Check Ok and Allowed, use denied RetryAfterMs, fail closed on policy mismatch/unknown, never replay or touch reserved keys. Run integration/RunFixedWindowQuotaAcl.sh only disposable local Redis.",
       "Prefer bounded named lease over legacy AcquireLease raw-key family: caller CSPRNG32B lower-hex owner digest only, derived reserved scope, exact uint64 decimal fence string (length then lex compare, never int64/float), renew/release require owner+fence, nonshortening expiry and explicit exhaustion. Unknown closes/no replay, enforce fencing downstream. Run integration/RunNamedLeaseAcl.sh only disposable local ACL Redis.",
       "Request idempotency fixed reserve/inspect/complete uses canonical SHA256 fingerprint, CSPRNG32B owner digest and exact uint64 fence; only Reserved grants work, Pending no new work and Completed cached bytes (16KiB cap, 2x hex). Inspect read-only reconciliation; compare-and-set completion current matching owner/fence, expired new explicit reservation not proof of prior effects. Never replay unknown, use integration/RunIdempotencyStoreAcl.sh disposable local ACL Redis.",
-      "Redis7+ Streams single payload field reserved stream: AddStreamBinary raw ≤16KiB, CreateStreamGroup explicit beginning/new-only, ReadStreamGroup new COUNT1–32 finite BLOCK (0 omit), AckStream explicit unique IDs, AutoClaimStream bounded idle/cursor and deleted pending IDs; reconcile unknown PEL, never replay/auto trim/ack. Run integration/RunStreamsAcl.sh only disposable local ACL Redis."
+      "Redis7+ Streams single payload field reserved stream: AddStreamBinary raw ≤16KiB, CreateStreamGroup explicit beginning/new-only, ReadStreamGroup new COUNT1–32 finite BLOCK (0 omit), AckStream explicit unique IDs, AutoClaimStream bounded idle/cursor and deleted pending IDs; reconcile unknown PEL, never replay/auto trim/ack. Run integration/RunStreamsAcl.sh only disposable local ACL Redis.",
+      "On verified desktop Wang core777b493d generate each fresh session/lease/idempotency owner token explicitly Crypto.SecureRandomBytes(32), check Result then Crypto.HexEncode (64 lowercase hex), entropy error before dispatch. Do not use UUID/seeded Random or automatically retry an attempted operation."
     ],
     "boundaries": [
       "No automatic replay, TLS or cluster/failover guarantee. Pipeline transport uncertainty is not exactly-once delivery.",
@@ -173,11 +174,12 @@
       "Pass bound SQL and parameter list separately to a real driver; no value interpolation for untrusted data.",
       "Typed CRUD uses complete exact column BindingType schema and TypedValue factories; TypeInt16/32/64, Boolean, Text, Bytes, Decimal precision/scale and explicit NullValue. Check Ok, typed order, detached Data; never interpolate values or trust arbitrary user SQL. Input schema must agree with actual database columns.",
       "PG/MySQL codecs have independent exact source wire-byte fixture WANG_GATE_COMPILER=wang python3 -B integration/CheckDriverShape.py using existing reviewed driver checkouts; no DB execution.",
-      "Optional same-repo postgresql/mysql children accept typed CRUD inputs only and call exact bounded driver. Install child/root same immutable v3 snapshot plus reviewed driver; actual cold nested list/VM/native4 PG and3 MySQL, lock unchanged. PG temporal/UUID actual disposable database CRUD/rollback with independent psql; MySQL remains synthetic. Use RunInstalledAdapterTest.sh <root exact pin> <PG exact pin>.",
-      "PostgreSQL-only types preserve finite naive/UTC int64 microseconds since 2000-01-01 and canonical UUID text/raw16, no conversion. Entire MySQL/SQLite schema containing them rejects, even unused/null. PG FindByPk verifies new-kind result names/OIDs/nullability; fail close on mismatch. RunPgTemporalCrud.sh only own disposable local PG."
+      "Optional same-repo postgresql/mysql children accept typed CRUD inputs only and call exact bounded drivers. Install child/root same immutable v3 snapshot plus reviewed driver; actual cold nested list/VM/native4/4 each, locks unchanged. Real disposable PG temporal/UUID and MariaDB typed CRUD/rollback verified independently; use RunInstalledAdapterTest.sh <root exact pin> <PG exact pin> <MySQL exact pin>.",
+      "PostgreSQL-only types preserve finite naive/UTC int64 microseconds since 2000-01-01 and canonical UUID text/raw16, no conversion. Entire MySQL/SQLite schema containing them rejects, even unused/null. PG FindByPk verifies new-kind result names/OIDs/nullability; fail close on mismatch. RunPgTemporalCrud.sh only own disposable local PG.",
+      "MySQL FindByPk validates ordered column name/type/signed/nullability and every cell, including empty results; DECIMAL precision/scale exact, bytes/text limits and boolean0/1. DML affects at most one row (INSERT exactly1), mismatch closes with observed count and UnknownOutcome, never replay or promise rollback. RunMysqlTypedCrud.sh only own disposable MariaDB."
     ],
     "boundaries": [
-      "Root has no executing adapter or DB dependency; optional postgresql/mysql children implement bounded typed CRUD, actual synthetic protocol and scoped real PG temporal CRUD/rollback, live MySQL pending. Legacy literal CRUD only trusted values. Typed plan max128 params,64KiB each raw bytes/text,512KiB budget; no implicit numeric/text coercion, DDL introspection, arbitrary SQL, SQLite wire or production platform claim."
+      "Root has no executing adapter or DB dependency; optional postgresql/mysql children implement bounded typed CRUD, actual synthetic protocol and scoped real PG temporal and MariaDB typed CRUD/rollback; no production DB guarantee. Legacy literal CRUD only trusted values. Typed plan max128 params,64KiB each raw bytes/text,512KiB budget; no implicit numeric/text coercion, DDL introspection, arbitrary SQL, SQLite wire or production platform claim."
     ]
   },
   "wang-pg": {
@@ -218,7 +220,8 @@
       "Use finite Float32Parameter/Float64Parameter and matching BinaryCell typed fields for exact IEEE bits; DateDaysParameter uses signed days since 2000-01-01; NumericParameter/DecodeBinaryNumeric preserve exact decimal Text/NumericScale with ≤1000 expanded digits. Inspect Kind and TypeModifier; server typmod may round independently. Run integration/RunNumericSession.sh against only own disposable cached PG.",
       "Root SessionTransport is a trusted adapter seam. Optional tls child (tls/.agents/skills/wang-pg-tls/SKILL.md) requires exact SSLRequest S, supplied trusted DER CA/name, then SCRAM once, no downgrade. Actual local-source TLS-only PG16.16 passed; new exact cold same-snapshot proof also passed. Root remains plaintext.",
       "Use TimestampMicrosecondsParameter and TimestampWithTimeZoneMicrosecondsParameter for distinct finite naive/UTC signed int64 micros since PostgreSQL2000 epoch, range [-211813488000000000,9223371331200000000). UUID exact canonical text or raw16 snapshot, typed null separate. Inspect BinaryCell.TimestampMicrosecondsSince2000, Kind, UUID Text/Data. Actual isolated PG16.16 VM/native plus independent psql exact rows; RunTemporalSession.sh only own disposable Kiri. New types not rerun on optional TLS.",
-      "Optional pool child (pool/.agents/skills/wang-pg-pool/SKILL.md) single-owner bounded local SCRAM pool 1–64 with immutable private generation lease, caller unique32B identity/fresh nonce, no raw Session or wait/replay. Release only known idle after exact DISCARD ALL or hard-close; explicit Sweep/Close. Actual disposable PG16.16 Mac VM/native plus independent psql zero residual connections; exact public cold root+pool v3 lock and offline installed tests. No TLS pool/multi-thread/remote claim."
+      "Optional pool child (pool/.agents/skills/wang-pg-pool/SKILL.md) single-owner bounded local SCRAM pool 1–64 with immutable private generation lease, caller unique32B identity/fresh nonce, no raw Session or wait/replay. Release only known idle after exact DISCARD ALL or hard-close; explicit Sweep/Close. Actual disposable PG16.16 Mac VM/native plus independent psql zero residual connections; exact public cold root+pool v3 lock and offline installed tests. No TLS pool/multi-thread/remote claim.",
+      "On verified desktop Wang core777b493d generate explicit fresh SCRAM nonce with Crypto.SecureRandomBytes(24) Result then Crypto.HexEncode (48 ASCII hex); pool identity independent32 bytes/64 hex. Stop on entropy failure before dispatch; no seeded UUID/Random or logging."
     ],
     "boundaries": [
       "Root local trust/SCRAM subset; optional tls child verified native Linux x64 TLS1.3 SSLRequest, no remote external service or other platform guarantee; no SASLprep.",
@@ -253,7 +256,8 @@
       "ClaimI64"
     ],
     "workflow": [
-      "Use binary key APIs with strong CSPRNG-generated keys; Decode is parsing only. Verify signature and issuer/audience/time policy before trusting claims."
+      "Use binary key APIs with strong CSPRNG-generated keys; Decode is parsing only. Verify signature and issuer/audience/time policy before trusting claims.",
+      "On verified desktop Wang core777b493d generate explicit >=32B CSPRNG deployment key, Crypto.SecureRandomBytes(32) Result then Crypto.HexEncode for SignHs256Hex/VerifyHs256PolicyHex. Fail before use; no UUID/seeded Random, no logging; existing side-channel and policy limits remain."
     ],
     "boundaries": [
       "Strict HS256 subset, no full JOSE or independently audited auth stack; never reuse public fixture secrets."
@@ -550,20 +554,24 @@
     ]
   },
   "wang-uuid": {
-    "description": "Generate and validate UUID v4/v7 values with explicit version checks.",
+    "description": "Generate/validate UUID v4/v7, explicit secure OS entropy Result and legacy seeded identifier wrappers.",
     "api": [
       "New",
       "V7",
       "IsValid",
       "Version",
       "Variant",
-      "Normalize"
+      "Normalize",
+      "NewSecure",
+      "Version7Secure",
+      "Version7SecureAt"
     ],
     "workflow": [
-      "Use IsValid before inspection and choose appropriate version for ID ordering needs."
+      "Use IsValid before inspection and choose appropriate version for ID ordering needs.",
+      "NewSecure RFC9562 v4 122 random bits; Version7Secure uses Unix wall clock (zero fails), Version7SecureAt exact 0..281474976710655 millis, 74 random bits. Check typed Result, no fallback, no same-ms/global monotonic ordering. Variant10 only RFC 8–B. Actual Mac VM/native6+private1 each, WBC secure1, ordinary host clock and Linux x64 native."
     ],
     "boundaries": [
-      "UUIDs are identifiers, not authentication tokens or proof of CSPRNG quality."
+      "Legacy New/V7 preserve seeded/backend-dependent identifiers, not cryptographic entropy. Secure factories use verified Crypto.SecureRandomBytes777b493d only and propagate failure. UUIDs are identifiers, not bearer tokens/keys or proof of CSPRNG quality. No Windows actual or other targets/security audit."
     ]
   },
   "wang-http": {
@@ -582,7 +590,10 @@
       "NewBinaryFrameScan",
       "AdvanceBinaryFrame",
       "FinishBinaryFrame",
-      "PrepareHttpsFixedLengthPut"
+      "PrepareHttpsFixedLengthPut",
+      "FetchPutBytesWithContinueLocal",
+      "NewPutContinueFrameScan",
+      "FinishPutContinueFrame"
     ],
     "workflow": [
       "Prefer FetchBounded for exact separately trusted IPv4 with total transport deadline, wire caps and no redirect. Check TransportOk versus HTTP status and UnknownOutcome.",
@@ -591,7 +602,8 @@
       "For binary bodies use FetchBytesBounded and owned Response.Body bytes; known fixed/chunked responses complete before EOF and the connection closes. ParseResponseBytes validates an already complete binary message.",
       "For verified TLS1.3 use the separate https subpackage (see https/README.md and https/.agents/skills/wang-http-https/SKILL.md); pure root helpers do not authenticate peers. Install child and root at one exact application v3 snapshot.",
       "ParseResponseBytes rejects repeated case-insensitive Content-Range or ETag including equal values. Range consumers must validate requested window, complete response length and exact representation identity separately.",
-      "PrepareHttpsFixedLengthPut exact 64-bit fixed-length PUT head only, 1 byte–6GiB, ≤64KiB head, exact host/CL, reject TE/Trailer/Expect aliases. Optional https.OpenFixedLengthPut private writer, ≤65664-byte windows, one absolute deadline, explicit Finish/Abort, no auto replay. Actual native synthetic14/14 with 1MiB+1 generated stream; exact S3+HTTP four-row cold child API strict and no-network receipt, not real service."
+      "PrepareHttpsFixedLengthPut exact 64-bit fixed-length PUT head only, 1 byte–6GiB, ≤64KiB head, exact host/CL, reject TE/Trailer/Expect aliases. Optional https.OpenFixedLengthPut private writer, ≤65664-byte windows, one absolute deadline, explicit Finish/Abort, no auto replay. Actual native synthetic14/14 with 1MiB+1 generated stream; exact S3+HTTP four-row cold child API strict and no-network receipt, not real service.",
+      "Explicit bounded PUT Continue lane: FetchPutBytesWithContinueLocal or optional verified native https.FetchPutBytesWithContinue; allow exactly one bodyless HTTP/1.1 100 before strict final, no Expect header, generic 1xx/interim forwarding, redirect/retry, duplicate Location rejects. Ordinary Fetch remains strict. Actual local10/10 each VM/native and independent synthetic TLS12/12, current cold child graph pending."
     ],
     "boundaries": [
       "No TLS in bounded client, no full production server. Legacy Fetch/FetchFollow have different redirect contracts; never automatically replay writes.",
@@ -885,7 +897,8 @@
     "workflow": [
       "Validate exact expected host/origin/subprotocol; feed complete frames to single-owner decoder with direction and message-size caps.",
       "Optional trusted loopback client/server: explicit 127.0.0.1 endpoint/socket; expected target/host/origin/protocol and optional canonical 32-byte bearer SHA256 digest after admitted policy. Caller supplies CSPRNG nonce/bearer and fresh mask for every client send. Never log credentials.",
-      "Single-owner bounded raw message/control receive; inspect Code and Complete, reply ping/pong/close explicitly, immutable first-fragment deadline; partial/invalid/cancel failure closes without replay. Use WANG_GATE_COMPILER=wang python3 -B integration/RunSocketLoopback.py for independent local peer modes."
+      "Single-owner bounded raw message/control receive; inspect Code and Complete, reply ping/pong/close explicitly, immutable first-fragment deadline; partial/invalid/cancel failure closes without replay. Use WANG_GATE_COMPILER=wang python3 -B integration/RunSocketLoopback.py for independent local peer modes.",
+      "On verified desktop Wang core777b493d generate fresh 16-byte client key Result then baseenc.base64(true).encode(raw bytes), no UTF8 coercion. Each frame fresh4B Result→Crypto.HexEncode mask; optional bearer independent32B/64 hex. Stop on entropy failure, no hidden retry or logging."
     ],
     "boundaries": [
       "No TLS, implicit extension negotiation, external auth guarantee, arbitrary public sockets or automatic replay/reconnect; protocol failure poisons decoder or closes transport. Outbound SendMessage is complete only, not outbound fragmentation."
@@ -1616,7 +1629,7 @@
     }
   },
   "wang-hdfs": {
-    "description": "Read-only WebHDFS metadata/windows and bounded typed LISTSTATUS_BATCH, optional verified native TLS1.3 synthetic peer; no real cluster/auth/write",
+    "description": "Bounded WebHDFS metadata/windows/LISTSTATUS_BATCH and scoped CREATE local or verified native synthetic TLS; no real cluster/Kerberos",
     "api": [
       "DecodeFileStatus",
       "DecodeListStatus",
@@ -1631,8 +1644,8 @@
       "Only the scoped current receipt; no production/platform implication."
     ],
     "manual_review": {
-      "source_revision": "4627db60c7915516ed4f5a56a22ac8466fe6237b",
-      "skill_revision": "4627db60c7915516ed4f5a56a22ac8466fe6237b"
+      "source_revision": "519a351dc4630ae8c90790beaffeed9e8d47335f",
+      "skill_revision": "519a351dc4630ae8c90790beaffeed9e8d47335f"
     }
   },
   "wang-spark": {
