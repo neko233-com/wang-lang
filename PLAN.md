@@ -5,12 +5,12 @@
 ## 0. 审核结论
 
 1. **契约“已签收”是限定范围，不等于全语言完成。** 基础契约已完成的是受证子集；`wang capabilities` 中的 signed 不能外推到通用泛型、完整借用、通用异步、全部 AOT 内建或任意反射/动态入口。
-2. **原计划范围过宽。** 原生代码保护（D07）、大型工程打包（D08）、43 个外部库、BlackEngine/编辑器、OTel/网站/编辑器插件等不是语言语义必要项，移到独立产品/生态轨道，不阻塞语言核心。
+2. **原计划范围过宽。** 原生代码保护（D07）、大型工程打包（D08）、45 个外部库、BlackEngine/编辑器、OTel/网站/编辑器插件等不是语言语义必要项，移到独立产品/生态轨道，不阻塞语言核心。
 3. **Linux 链接口径已变更，必须更正。** `bd2822e5` 后：musl 目标与纯 glibc 程序保持 `-static`；glibc 目标在链接插件宿主（appended host）或程序引用 `wang_ptr_resolve` / `wang_ffi_resolve`（`dlopen` 路径）时改为动态链接，避免静态 glibc 再加载第二份 libc 导致 SIGSEGV。不能再写“Linux 永远 `-static`”。
 4. **目录与验证分开记录。** 2026-12-27 内置包 34 项均为 implemented，逐包 VM / native / WBC 各 350 项通过，见[审计表](docs/builtin-package-audit.md)。外部库作为独立仓库验收。
 5. **最近已落地的新能力不在旧计划中：** 原生 trap 位置可移植（`7d7f4a07`）、有界桌面文件操作/深路径/并行 HTTP 包导入/`wang-fetch`/Zlib 与 JsonWire 数字处理（`2dc64018`）、Linux glibc dlopen 链接修正（`bd2822e5`）。锁的原子发布及冲突守卫已在 `afd2521e` 落地；私有 Git 鉴权、manifest/锁校验的完整拒绝与回滚仍单独验收。
 
-6. **最新独立阶段：** `00bd2dcf` 新增 `wang refactor context-batch`；`f01a2e38` 新增无覆盖的新文件原子发布（参见 §2.1、§2.4）。后端非阻塞 TCP、任务树/取消超时及隔离静态 TLS 桥的精确证据见[后端生态生产计划](docs/backend-ecosystem-plan.md)，不将源解释器 `--service` 的 HTTP/2、HTTP/3、QUIC 与 TLS 当作原生 AOT/WBC 网络栈已交付。`917cc2ea` 的 Linux x64 Kiri 纯 C 宿主字节窗口桥已启用断言实跑七组；仍未接入 Wang 生成程序、检查器所有权/可选链接、真实 TLS 网关，不等于完整原生 TLS（[隔离桥证据](crates/wang-tls-runtime/README.md)）。
+6. **最新独立阶段：** `00bd2dcf` 新增 `wang refactor context-batch`；`f01a2e38` 新增无覆盖的新文件原子发布（参见 §2.1、§2.4）。后端非阻塞 TCP、任务树/取消超时及隔离静态 TLS 桥的精确证据见[后端生态生产计划](docs/backend-ecosystem-plan.md)，不将源解释器 `--service` 的 HTTP/2、HTTP/3、QUIC 与 TLS 当作原生 AOT/WBC 网络栈已交付。`917cc2ea` 的隔离 C 桥已启用断言实跑七组；`ab80d74c` 已推进到受检 Wang 原生 Linux x64 musl 可选静态链接，真实 Kiri 内存 TLS 对端通过（非 TCP）。无默认链接依赖；VM/WBC/其他 native 目标明确拒绝，真实 TCP readiness 与网关、完整 TLS 生产验收仍待（[Native TLS](docs/native-tls.md)）。
 
 ### 0.1 当前进度与验收口径
 
@@ -70,14 +70,16 @@
 ### 2.1 内置标准库收口
 
 - [x] 逐项核对 34 个内置包的真实实现与测试：`libraries.json` 34/34 `implemented`（无 `partial`），逐项源码/测试/文档与历史该次 VM/native 计数见 `docs/builtin-package-audit.md`（历史该次 VM 4326 passed/1 skipped、native 4326 passed/0 unsupported；34 个直接测试逐包通过，不外推到当前冻结候选）；跨平台目标显式屏蔽或宿主桥接矩阵见 `docs/platform-capabilities.md`。
-- [x] `f01a2e38`：`Sys.FsWriteTextNewAtomic` 与 `fs.write_text_new_atomic_result` 提供新建文本的原子无覆盖发布；macOS 源 VM、WBC 归档、native 定向验证，冲突可恢复。Windows、Linux x64 实跑与全部文件并发尚待单独验证（[文件规范](docs/fs.md)）。
+- [x] `f01a2e38`：`Sys.FsWriteTextNewAtomic` 与 `fs.write_text_new_atomic_result` 提供新建文本的原子无覆盖发布；macOS 源 VM、WBC 归档、native 定向验证，冲突可恢复。Linux x64 静态 native 定向实跑见 `efb18353`；Windows、Linux 源 VM/WBC 与全部文件并发尚待单独验证（[文件规范](docs/fs.md)）。
+- [x] `4d8bb6fd` + `7f0ebf0f`：JsonWire 精确 uint64 十进制读入、有界对象内解码键唯一性；实际内置包 macOS VM/native 各 16/16 通过，本轮 WBC/其他平台另证；不表示全部 JSON/YAML 精度、深度、往返已验（[JsonWire](docs/jsonwire.md)）。
 - [ ] 关闭核心缺口：JSON/YAML 浮点精度/重复键/深度/往返，文件并发与 watch，异步 I/O 命名与真实行为边界，日志滚动/字段/刷新。
 - [x] 34 包清单指定的每个直接测试文件逐例执行 VM、native、WBC，见[审计表](docs/builtin-package-audit.md)及 `cargo test -p wang-core --test wbc_builtin_suites`。其他跨包回归单列。
 
 ### 2.2 包与依赖
 
 - [x] F04：真实获准 HTTPS 源从空缓存首装根包/子包（`git_https_fixture` 4/4：根依赖、受准 HTTPS 端口、子包 `--install --commit` Unix/Windows 契约）；传递依赖自动选版与冲突链（HTTPS 传递 `require` 选版/更新 + `git_version_selection` 3/3）；断网按锁 `get`/`run`/`check` 复用、显式升级、失败保留旧锁和回滚（`git_update_rollback` 2/2、`git_package_unix` 2/2）。
-- [ ] 私有源认证边界另证，不把 `file://` 或本地缓存冒充 HTTPS。
+- [x] `e7878f74` + `4bff321a`：显式私有 Git HTTPS 认证文件（Unix 持有者 0600 普通文件、精确 repo scope、Basic/Bearer 值最多 64 组/64 KiB），只通过匹配的 Git 网络子进程环境传递，不写入命令行、manifest、lock 或缓存配置，默认隔离 Git config/askpass/trace 并拒绝重定向。macOS real loopback TLS/smart-HTTP 受影响 6/6 通过，收紧文件/兄弟路径及缓存检查后定向 1/1；合成 Basic 冷安装、tag 选版、子包精确安装、拒绝更新保留旧锁/离线值、有效凭据更新、跨源重定向未触达目标（[包文档](docs/packages.md)）。
+- [ ] 私有源认证补证：Windows 文件 ACL 验证前显式拒绝该入口；Linux x64 实跑、真实企业 Git 服务、Bearer/OAuth/SSO 等按实际支持范围验证，不把 loopback 合成认证冒充公网私有服务。
 - [ ] manifest/锁校验的剩余边界：已有 `afd2521e` 原子发布根锁/冲突守卫；继续覆盖错误输入、并发锁冲突、离线约束与失败回滚，不能把该提交当完整包管理签收。
 
 ### 2.3 跨平台工具链与交付
@@ -95,6 +97,7 @@
 - [x] Agent 精确符号上下文初始子集：`wang refactor context` 复用受检本地普通函数快照与直接调用证明，返回带哈希、UTF-8 区间、截断与遗漏计数的限额 JSON；后续跨包、泛型/方法、持久索引仍独立待完成（见 [Agent CLI](docs/agent-cli.md)）。
 
 - [x] `00bd2dcf`：`wang refactor context-batch` 按输入顺序收集 1–16 个不同普通函数，共享一个源码快照 pin、预算总上限 32768 字节（每项至少 128），各自限制调用点；重复、无效、过期快照或越限则整批拒绝，不写/执行源码。macOS CLI 定向测试 4/4 通过（2 个新批量 + 2 个既有精确上下文测试）；每项仍重新检查，不宣称实现共享增量缓存、泛型、方法或跨包查询（[Agent CLI](docs/agent-cli.md)）。
+- [x] `a559bdc4`：双语 API HTML/JSON 自动生成，当前 1,045 个标准库公开声明索引（25 个有双语语义说明、1,020 个仅结构化条目；未覆盖宿主与外部库）；以 `semanticMetadata` 判断是否仍需阅读实际源码/测试。仓库生成物，不宣称网站已部署（[生成器](docs/api/README.md)）。
 - [ ] 稳定诊断码/结构化 JSON/源码位置贯穿所有入口；trap/native 位置可移植（`7d7f4a07` 的持续回归）。
 - [ ] 持久化按模块语义索引、真正增量检查/生成/缓存与源码读取量/命中率证据；不全量重查冒充增量。
 - [ ] 重构（应用补丁/跨包/方法/泛型/动态引用）、补全、跳转、调试、覆盖、LSP 与 Rider/IntelliJ、VS Code、OpenIDEA、TS API 同步验证。
@@ -114,7 +117,7 @@
 - **D07 原生代码保护**（混淆/加密/受保护会话/生产信任存储与客户端闭环）：安全与发行轨道；当前仅局部 API/夹具证据，不为语言核心阻塞。
 - **D08 大型游戏工程**（百 GB/TB 目标、资源分片、分区增量发布）：规模性能轨道；沿用 KB/MB 与虚拟偏移验证边界。
 - **WBC native slab / 热点 native 化 / 额外 JIT**：性能可选轨道；不进入语言正确性或下载型热更包。
-- **43 个外部官方库**（目录标记 19 implemented / 24 partial，以 `libraries/libraries.json` 为准；见[后端生态生产计划](docs/backend-ecosystem-plan.md)）与 F04 之外的服务生态：独立仓库逐库验收；不把库清单当语言核心完成度。
+- **45 个外部官方库**（目录标记 19 implemented / 26 partial，以 `libraries/libraries.json` 为准；见[后端生态生产计划](docs/backend-ecosystem-plan.md)）与 F04 之外的服务生态：独立仓库逐库验收；不把库清单当语言核心完成度。
 - **BlackEngine / BlackEngine-Editor / wang-gui / OpenSpine / 应用模板**：独立项目；语言发布不等待引擎功能；不再维护独立 BlackEngine-Hub。
 - **Wasm 实验后端、物理设备商店签名、真实 OTel collector、网站/编辑器插件/ci 格式治理**：按产品需要单列。
 
