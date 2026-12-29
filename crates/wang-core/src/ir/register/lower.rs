@@ -143,6 +143,8 @@ use crate::hybrid::bytecode::{
     BUILTIN_SYS_SYNC_CALL, BUILTIN_SYS_OS_CALL, BUILTIN_SYS_NATIVE_CALL,
     BUILTIN_HOST_CALL_REF, BUILTIN_HOST_CALL_STR, BUILTIN_HOST_CALL_I32,
     BUILTIN_HOST_CALL_I64, BUILTIN_HOST_CALL_VOID, BUILTIN_HOST_CALL_F64,
+    BUILTIN_NET_TRY_TCP_CONNECT, BUILTIN_NET_TRY_TCP_EXCHANGE,
+    BUILTIN_NET_TRY_TCP_SEND, BUILTIN_NET_TRY_TCP_RECV,
     BUILTIN_I32_TO_STRING, BUILTIN_I64_TO_STRING,
     BUILTIN_F64_TO_STRING, BUILTIN_BOOL_TO_STRING, BUILTIN_U32_TO_STRING,
     BUILTIN_U64_TO_STRING, BUILTIN_REF_TO_STRING, BUILTIN_MAP_SET_BASE,
@@ -161,6 +163,7 @@ use crate::hybrid::bytecode::{
     BUILTIN_LINQ_FIRST_PRED_BASE, BUILTIN_LINQ_MAP_BASE, BUILTIN_LINQ_LIMIT,
 };
 use crate::checker::Res;
+use crate::types::{SumPayload, SumWidth};
 use crate::ir::{
     Call, CallTarget, ConstructorPlan, DynamicFixedFieldIndex, FixedFieldIndex, Inputs, Jump,
     LoopId, MatchPlan, PatternIndex, PatternLength, PatternPlan, Place, RangeBounds,
@@ -4505,6 +4508,24 @@ impl Lower<'_> {
                         regs.push(self.expr(arg)?);
                     }
                     return self.emit_builtin_result(dst, kind, builtin, regs, ret, expr.span);
+                }
+                if let Some((builtin, layout)) = match name.as_str() {
+                    "Net.TryTcpConnect" => Some((BUILTIN_NET_TRY_TCP_CONNECT,
+                        InlineSum::Result(SumPayload::Bool, SumPayload::Signed(SumWidth::W32)))),
+                    "Net.TryTcpExchange" => Some((BUILTIN_NET_TRY_TCP_EXCHANGE,
+                        InlineSum::Result(SumPayload::OwnedStr, SumPayload::Signed(SumWidth::W32)))),
+                    "Net.TryTcpSend" => Some((BUILTIN_NET_TRY_TCP_SEND,
+                        InlineSum::Result(SumPayload::Signed(SumWidth::W32), SumPayload::Signed(SumWidth::W32)))),
+                    "Net.TryTcpRecv" => Some((BUILTIN_NET_TRY_TCP_RECV,
+                        InlineSum::Result(SumPayload::OwnedStr, SumPayload::Signed(SumWidth::W32)))),
+                    _ => None,
+                } {
+                    if kind != Kind::InlineSum || self.project.types.get(expr.id as usize)?.inline_sum() != Some(layout) {
+                        return None;
+                    }
+                    let mut regs = Vec::with_capacity(call_args.len());
+                    for arg in call_args { regs.push(self.expr(arg)?); }
+                    return self.emit_builtin_result(dst, kind, builtin, regs, Kind::InlineSum, expr.span);
                 }
                 if name.starts_with("Net.")
                     || name.starts_with("Http.")

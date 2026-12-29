@@ -1,0 +1,58 @@
+// Four checked recoverable TCP operations, including packed and owned results.
+fn Roundtrip(address: string) {
+    const listener = Net.TcpListen("127.0.0.1:0");
+    const localAddress = Net.LocalAddr(listener);
+    const reachable = Net.TryTcpConnect(localAddress);
+    Assert(Result.IsOk(reachable));
+    AssertEq(Result.UnwrapOr(reachable, false), true);
+    const probePeer = Net.TcpAccept(listener);
+    Net.Close(probePeer);
+    const client = Net.TryTcpOpen(localAddress, 2000);
+    Assert(client > 0);
+    const peer = Net.TcpAccept(listener);
+    Net.SetTimeout(peer, 2000);
+    Net.SetTimeout(client, 2000);
+    const sent = Net.TryTcpSend(client, "request");
+    Assert(Result.IsOk(sent));
+    AssertEq(Result.UnwrapOr(sent, 0), 7);
+    const data = Bytes.New(8);
+    AssertEq(Net.TryTcpRecvInto(peer, data, 0, 7), 7);
+    AssertEq(data[0], 114);
+    AssertEq(data[6], 116);
+    // A single write must not replay when the Result is inspected repeatedly.
+    Net.TcpSetNonblocking(peer, true);
+    AssertEq(Net.TryTcpRecvInto(peer, data, 0, 1), -1);
+    Net.TcpSetNonblocking(peer, false);
+    const replySent = Net.TryTcpSend(peer, "reply");
+    AssertEq(Result.UnwrapOr(replySent, 0), 5);
+    const reply = Net.TryTcpRecv(client, 16);
+    Assert(Result.IsOk(reply));
+    AssertEq(Result.UnwrapOr(reply, ""), "reply");
+    AssertEq(Result.UnwrapOr(reply, ""), "reply");
+    AssertEq(Net.TryTcpShutdownWrite(client), 1);
+    const afterFin = Net.TryTcpSend(client, "must not send");
+    Assert(Result.IsErr(afterFin));
+    AssertEq(Result.ErrorOr(afterFin, 0), 2);
+    AssertEq(Net.TryTcpRecvInto(peer, data, 0, 1), 0);
+    Net.Close(client);
+    const stale = Net.TryTcpRecv(client, 16);
+    AssertEq(Result.ErrorOr(stale, 0), 3);
+    Net.Close(peer);
+    Net.Close(listener);
+    const missing = Net.TryTcpConnect("invalid-address");
+    AssertEq(Result.ErrorOr(missing, 0), 1);
+    const missingExchange = Net.TryTcpExchange("invalid-address", "no replay");
+    AssertEq(Result.ErrorOr(missingExchange, 0), 1);
+    const invalidSend = Net.TryTcpSend(0, "no write");
+    AssertEq(Result.ErrorOr(invalidSend, 0), 2);
+    const invalidRecv = Net.TryTcpRecv(0, 16);
+    AssertEq(Result.ErrorOr(invalidRecv, 0), 3);
+    const exchange = Net.TryTcpExchange(address, "ping");
+    Assert(Result.IsOk(exchange));
+    AssertEq(Result.UnwrapOr(exchange, ""), "pong");
+    AssertEq(Result.UnwrapOr(exchange, ""), "pong");
+}
+fn main() {
+    Roundtrip(Os.Args()[0]);
+    Io.Println("typed TCP Result passed");
+}

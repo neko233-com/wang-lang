@@ -797,6 +797,11 @@ pub const BUILTIN_OWNER_END_TEMPS: u32 = 638;
 pub const BUILTIN_STRING_COMPARE: u32 = 639;
 /// Explicit bounded deadline cancellation token, existing handle encoding unchanged.
 pub const BUILTIN_CANCEL_WITH_TIMEOUT: u32 = 640;
+/// Fixed-arity checked TCP Result entry points; not arbitrary host dispatch.
+pub const BUILTIN_NET_TRY_TCP_CONNECT: u32 = 641;
+pub const BUILTIN_NET_TRY_TCP_EXCHANGE: u32 = 642;
+pub const BUILTIN_NET_TRY_TCP_SEND: u32 = 643;
+pub const BUILTIN_NET_TRY_TCP_RECV: u32 = 644;
 /// Target tag values for `BUILTIN_ANY_CAST_INT`: 0..=3 signed i8/i16/i32/i64,
 /// 4..=7 unsigned u8/u16/u32/u64.
 pub const ANY_CAST_INT_TAG_I8: i32 = 0;
@@ -1079,6 +1084,10 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_HOST_CALL_I32 => BuiltinSig { params: R0, ret: I32 },
         BUILTIN_HOST_CALL_I64 | BUILTIN_HOST_CALL_VOID => BuiltinSig { params: R0, ret: I64 },
         BUILTIN_HOST_CALL_F64 => BuiltinSig { params: R0, ret: F64 },
+        BUILTIN_NET_TRY_TCP_CONNECT => BuiltinSig { params: R1, ret: R },
+        BUILTIN_NET_TRY_TCP_EXCHANGE => BuiltinSig { params: R2, ret: R },
+        BUILTIN_NET_TRY_TCP_SEND => BuiltinSig { params: &[I64, R], ret: R },
+        BUILTIN_NET_TRY_TCP_RECV => BuiltinSig { params: &[I64, I32], ret: R },
         BUILTIN_RUNTIME_PLATFORM
         | BUILTIN_RUNTIME_CPU
         | BUILTIN_RUNTIME_MEMORY

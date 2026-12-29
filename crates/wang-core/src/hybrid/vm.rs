@@ -172,6 +172,8 @@ use crate::hybrid::bytecode::{
     BUILTIN_SYS_SYNC_CALL, BUILTIN_SYS_OS_CALL, BUILTIN_SYS_NATIVE_CALL,
     BUILTIN_HOST_CALL_REF, BUILTIN_HOST_CALL_STR, BUILTIN_HOST_CALL_I32,
     BUILTIN_HOST_CALL_I64, BUILTIN_HOST_CALL_VOID, BUILTIN_HOST_CALL_F64,
+    BUILTIN_NET_TRY_TCP_CONNECT, BUILTIN_NET_TRY_TCP_EXCHANGE,
+    BUILTIN_NET_TRY_TCP_SEND, BUILTIN_NET_TRY_TCP_RECV,
 };
 use crate::hybrid::container::{Lib2Error, Lib2Image};
 use crate::hybrid::image::{ExportKind, FieldDef, TypeDef, TypeKind, TypeRef, WangImage};
@@ -1463,6 +1465,16 @@ fn wbc_host_call_values(
         let mut registry = net.lock().map_err(|_| {
             VmError::Native("WBC network registry lock poisoned".into())
         })?;
+        // Bool registers use the WBC integer lane; recover this exact checked
+        // parameter before dispatch, not arbitrary integer-to-bool coercions.
+        let mut normalized;
+        let args = if op == "Net.TcpSetNonblocking" {
+            normalized = args.to_vec();
+            if let Some(HostValue::Int(v @ (0 | 1))) = normalized.get(1) {
+                normalized[1] = HostValue::Bool(*v != 0);
+            }
+            normalized.as_slice()
+        } else { args };
         return crate::builtins::net_call_registry(&mut registry, op, args, 0, Default::default())
             .map_err(|error| VmError::Native(error.message));
     }
@@ -4175,6 +4187,39 @@ impl VmHost for HybridHost<'_> {
                         "cannot cast `any` holding `{}` to `string`",
                         other.type_name()
                     ))),
+                }
+            }
+            BUILTIN_NET_TRY_TCP_CONNECT | BUILTIN_NET_TRY_TCP_EXCHANGE |
+            BUILTIN_NET_TRY_TCP_SEND | BUILTIN_NET_TRY_TCP_RECV => {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    let signed32 = SumPayload::Signed(SumWidth::W32);
+                    // No free-form operation string or result descriptor from the archive.
+                    // Validate exact host arguments before performing the network operation once.
+                    let (op, layout, values) = match (builtin, args) {
+                        (BUILTIN_NET_TRY_TCP_CONNECT, [BcValue::Ref(_)]) => ("Net.TryTcpConnect",
+                            InlineSum::Result(SumPayload::Bool, signed32), vec![HostValue::Str(str_arg(handles, 0)?)]),
+                        (BUILTIN_NET_TRY_TCP_EXCHANGE, [BcValue::Ref(_), BcValue::Ref(_)]) => ("Net.TryTcpExchange",
+                            InlineSum::Result(SumPayload::OwnedStr, signed32), vec![HostValue::Str(str_arg(handles, 0)?), HostValue::Str(str_arg(handles, 1)?)]),
+                        (BUILTIN_NET_TRY_TCP_SEND, [BcValue::I64(id), BcValue::Ref(_)]) => ("Net.TryTcpSend",
+                            InlineSum::Result(signed32, signed32), vec![HostValue::Int(*id), HostValue::Str(str_arg(handles, 1)?)]),
+                        (BUILTIN_NET_TRY_TCP_RECV, [BcValue::I64(id), BcValue::I32(max)]) => ("Net.TryTcpRecv",
+                            InlineSum::Result(SumPayload::OwnedStr, signed32), vec![HostValue::Int(*id), HostValue::Int(i64::from(*max))]),
+                        _ => return Err(VmError::Native("invalid checked TCP Result arguments".into())),
+                    };
+                    let result = wbc_host_call_values(op, &values, self.host_args.as_ref().map(|a| a.as_slice()), self.net.as_ref())?;
+                    if result.inline_layout() != Some(layout) {
+                        return Err(VmError::Native("checked TCP Result layout mismatch".into()));
+                    }
+                    let variant = result.inline_variant().ok_or_else(|| VmError::Native("missing checked TCP Result tag".into()))?;
+                    let payload = result.inline_payload().ok_or_else(|| VmError::Native("missing checked TCP Result payload".into()))?;
+                    let checked = HostValue::sum_value(layout, variant, Some(&payload))
+                        .ok_or_else(|| VmError::Native("invalid checked TCP Result payload".into()))?;
+                    Ok(ret_value(handles, checked))
+                }
+                #[cfg(target_arch = "wasm32")]
+                {
+                    Err(VmError::Native("checked TCP Result calls are not available on WebAssembly".into()))
                 }
             }
             id if (BUILTIN_HOST_CALL_REF..=BUILTIN_HOST_CALL_F64).contains(&id) => {
@@ -8301,6 +8346,44 @@ pub fn launch() -> int {
     }
 
     // ---- 句柄表：稳定、代际回收、跨 reload 不悬垂 ----
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn checked_tcp_result_bridge_refuses_malformed_archive_and_host_args() {
+        let source = r#"pub fn run() -> int32 {
+            const result = Net.TryTcpRecv(0, 16);
+            return Result.ErrorOr(result, 0);
+        }"#;
+        let project = crate::driver::build_sources("main.wang", &[("main.wang".into(), source.into())]).unwrap();
+        let (_, bytes, report) = crate::hybrid::build::build_lib2_project(project, "netresult").unwrap();
+        assert!(report.aot_only.is_empty(), "{report:?}");
+        let mut registry = HybridRegistry::new();
+        let summary = registry.load(&bytes).unwrap();
+        let export = summary.exports.iter().find(|name| name.ends_with(".run")).unwrap();
+        assert_eq!(registry.call_export(export, &[]).unwrap(), BcValue::I32(3));
+        for wrong in [BUILTIN_NET_TRY_TCP_CONNECT, BUILTIN_NET_TRY_TCP_SEND, u32::MAX] {
+            let mut image = Lib2Image::decode(&bytes).unwrap();
+            let call = image.code.methods.iter_mut().flat_map(|m| &mut m.code)
+                .find(|i| i.op == Op::CallBuiltin && i.imm == BUILTIN_NET_TRY_TCP_RECV).unwrap();
+            call.imm = wrong;
+            assert!(registry.load(&image.encode().unwrap()).is_err(), "forged builtin {wrong}");
+            assert_eq!(registry.call_export(export, &[]).unwrap(), BcValue::I32(3));
+        }
+        let mut table = HostHandleTable::new();
+        let bogus = table.insert(HostValue::Int(123), TypeHandle(0));
+        let mut host = HybridHost::new(&mut table, None, None)
+            .with_net(Some(Arc::new(Mutex::new(crate::net::NetRegistry::new()))));
+        assert!(host.call_builtin(BUILTIN_NET_TRY_TCP_CONNECT, &[BcValue::Ref(bogus)]).is_err());
+        assert!(host.call_builtin(BUILTIN_NET_TRY_TCP_CONNECT, &[BcValue::Ref(0)]).is_err());
+        assert!(host.call_builtin(BUILTIN_NET_TRY_TCP_RECV, &[BcValue::I32(0), BcValue::I32(16)]).is_err());
+        let received = host.call_builtin(BUILTIN_NET_TRY_TCP_RECV, &[BcValue::I64(0), BcValue::I32(16)]).unwrap();
+        let correct = InlineSum::Result(SumPayload::OwnedStr, SumPayload::Signed(SumWidth::W32));
+        let wrong = InlineSum::Result(SumPayload::Bool, SumPayload::Signed(SumWidth::W32));
+        assert_eq!(host.inline_sum_variant(received, correct.code()).unwrap(), 1);
+        assert_eq!(host.inline_sum_payload(received, correct.code(), 1).unwrap(), BcValue::I32(3));
+        assert!(host.inline_sum_variant(received, wrong.code()).is_err());
+        assert!(host.inline_sum_payload(received, correct.code(), 0).is_err());
+    }
 
     #[test]
     fn scoped_owner_calls_have_verified_stack_maps() {
