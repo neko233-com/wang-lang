@@ -1,4 +1,5 @@
 mod async_view;
+mod scoped_closure;
 mod typed_tasks;
 
 // A stock serial proof owns a bounded list of sites, never a pool per site.
@@ -984,6 +985,7 @@ fn check_profile(
     }
     let annotation_queries = name_queries::prepare_annotations(&mut modules)?;
     let requests = derive::expand(&mut modules, entry, filesystem_derives, selector)?;
+    scoped_closure::expand(&mut modules)?;
     debug_assert!(requests.is_empty() || watch.is_none());
     let mut next_id: ExprId = 0;
     for m in &mut modules {
@@ -3121,6 +3123,10 @@ impl Checker {
                     };
                     settle_literal(declared.unwrap_or(inferred))
                 };
+                if scoped_closure::is_capture(name) && !scoped_closure::scalar(&final_ty) {
+                    self.error_code(self.current_module,*span,"E_SCOPED_CLOSURE_CAPTURE",
+                        "scoped closure snapshots require concrete bool or numeric scalar types");
+                }
                 if *mutable && final_ty.owns_rc_handle() {
                     self.error_code(self.current_module, *span, "E_OPTION_RC_MUTABLE",
                         "use const for Option<rc<int64>>; mutable optional references are not supported");
@@ -4220,6 +4226,16 @@ impl Checker {
                 Type::Struct(key)
             }
             ExprKind::Cast { expr, ty } => {
+                if scoped_closure::is_result(ty) {
+                    let source=self.check_expr(expr,None);
+                    let target=settle_literal(source.clone());
+                    if !scoped_closure::scalar(&target) {
+                        self.error_code(module,e.span,"E_SCOPED_CLOSURE_CAPTURE","scoped closure result must be a concrete scalar");
+                        return Type::Error;
+                    }
+                    self.coerce(expr,source,&target);
+                    return target;
+                }
                 let target = self.resolve_type(ty, module);
                 let literal_context = (matches!(expr.kind, ExprKind::WideInt(_))
                     && target == Type::UInt(UIntTy::U64))

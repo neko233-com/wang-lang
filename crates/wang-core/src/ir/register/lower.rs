@@ -3731,6 +3731,15 @@ impl Lower<'_> {
                         ExprKind::Int(_) | ExprKind::WideInt(_) | ExprKind::Float(_)
                     );
 
+                    // A checked bool identity cast has no conversion or
+                    // integer-width operand. This also preserves the frozen
+                    // result type of a scoped scalar closure.
+                    if kind == Kind::Bool && from_kind == Kind::Bool && ty == &Type::Bool {
+                        let input_reg=self.expr(input)?;
+                        if self.kinds[input_reg.index()]!=Kind::Bool { return None; }
+                        self.emit(Op::Copy(dst,input_reg))?;
+                        return Some(dst);
+                    }
                     if kind == Kind::Ref && from_kind == Kind::Ref && !is_literal {
                         let input_reg = self.expr(input)?;
                         if self.kinds[input_reg.index()] != from_kind {

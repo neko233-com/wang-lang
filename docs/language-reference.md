@@ -1573,8 +1573,9 @@ fn main() {
 
 边界：
 
-- `Where` / `Any` / `All` / `Count(pred)` / `First(pred)` 的谓词可为**命名函数引用**或单参数、无捕获匿名谓词 `x => expr`；`Map` / `Option.Map` / `Option.AndThen` / `Result.Map` / `Result.MapErr` / `Result.AndThen` / `Result.OrElse` 接受单参数无捕获匿名回调 `x => expr`（结果类型由字面量、参数、算术/比较、转换、模块全局与 `Option.Some/None`、`Result.Ok/Error` 构造器保守推断；还支持[具体字段、方法与同步函数调用](lambda-calls.md)。同名局部遮蔽全局时仍按捕获拒绝）；`Option.OrElse` 还接受无参无捕获匿名回调 `() => expr`。匿名回调在检查期合成私有同步函数（谓词 `expr` 必须为 `bool`，`OrElse` 必须返回同布局 `Option`），仅可读模块全局，不得引用外层局部/参数或捕获环境；非回调上下文（如 `const f = x => x > 0`、参数不匹配的 `xs.Any(() => true)`）报 `E_LAMBDA_CONTEXT`。闭包捕获与任意一等函数值仍为 `[planned]`。
+- `Where` / `Any` / `All` / `Count(pred)` / `First(pred)` 的谓词可为**命名函数引用**或单参数、无捕获匿名谓词 `x => expr`；`Map` / `Option.Map` / `Option.AndThen` / `Result.Map` / `Result.MapErr` / `Result.AndThen` / `Result.OrElse` 接受单参数无捕获匿名回调 `x => expr`（结果类型由字面量、参数、算术/比较、转换、模块全局与 `Option.Some/None`、`Result.Ok/Error` 构造器保守推断；还支持[具体字段、方法与同步函数调用](lambda-calls.md)。同名局部遮蔽全局时仍按捕获拒绝）；`Option.OrElse` 还接受无参无捕获匿名回调 `() => expr`。匿名回调在检查期合成私有同步函数（谓词 `expr` 必须为 `bool`，`OrElse` 必须返回同布局 `Option`），仅可读模块全局，不得引用外层局部/参数或捕获环境；非回调上下文（如 `const f = x => x > 0`、参数不匹配的 `xs.Any(() => true)`）报 `E_LAMBDA_CONTEXT`。回调捕获与任意一等函数值仍为 `[planned]`；另有局部标量快照闭包（见下条）。
 - 函数引用不可捕获局部变量，不能作为 `wang func` 的参数传递。
+- **受限局部标量闭包。** 普通同步非泛型自由函数内可写 `var count:int64 = 7; const Read = () => count + 1; count = 100; AssertEq(Read(), 8);`。构造时按值快照最多四个同一词法作用域可见的 bool/数字局部或参数，后续改变原变量不会影响快照；调用时才求值（例如未执行的除零表达式不会在定义时运行）。支持多次直接无参调用及词法遮蔽，返回类型先由表达式独立确定再应用调用处转换；编译期降为私有快照及受检标量表达式，不引入函数指针、GC、公开 ABI 或动态闭包存储。只允许推断类型的 const 局部、至少一次静态直接调用、纯标量字面量/捕获/算术比较逻辑/标量转换，表达式 128 节点及单函数展开 4096 节点上限。不允许参数闭包、全局、引用/对象/容器、函数调用等副作用、别名/返回/传递/重新绑定、任务或跨生命周期；错误 `E_SCOPED_CLOSURE_CAPTURE/CONTEXT/ESCAPE`。既有无捕获 callback 与命名函数引用不变。这不是一般一等闭包。见 [局部快照闭包例](../tests/ScopedScalarClosure.test.wang)。
 - 原生路径将命名函数查询与匿名谓词查询编译为循环，不提供任意函数值装箱。
 - 不可变局部别名保留命名函数来源，可直接调用或继续传递：`const f = isEven; f(4); xs.Where(f)`（VM、WBC、原生输出一致）。`var` 别名、重绑定或来源不明的值不获得调用资格；别名仍是编译期命名引用，不是匿名闭包、一等函数指针或可捕获环境。
 

@@ -1,0 +1,45 @@
+// The scoped closure owns scalar snapshots, not references or a heap delegate.
+fn WithParameter(value:int64)->int64 {
+    const bias:int64=2;
+    const compute=()=>value+bias;
+    return compute();
+}
+@Test
+fn ScalarCaptureSnapshotsAndLexicalScopes() {
+    var initial:int64=9007199254740993;
+    var delta:int64=7;
+    const compute=()=>initial+delta;
+    initial=20;
+    delta=30;
+    AssertEq(compute(),9007199254741000);
+    {
+        const initial:int64=3;
+        const compute=()=>initial+1;
+        AssertEq(compute(),4);
+    }
+    AssertEq(compute(),9007199254741000);
+    var unsigned:uint64=18446744073709551615;
+    const bits=()=>unsigned;
+    unsigned=0;
+    AssertEq(bits(),18446744073709551615);
+    var floating:float32=Math.Float32FromBits(2147483648);
+    const zero=()=>floating;
+    floating=1.25;
+    AssertEq(Math.Float32ToBits(zero()),2147483648);
+    var flag:bool=true;
+    const ready=()=>flag;
+    flag=false;
+    Assert(ready());
+    Assert((ready() as bool));
+    var denominator:int32=0;
+    const delayed=()=>12/denominator;
+    // Capture does not execute the expression: the body is lazy.
+    if (false) { const fail=delayed(); }
+    AssertEq(WithParameter(9007199254740993),9007199254740995);
+    const literal:int32=7;
+    const narrow=()=>literal;
+    AssertEq(narrow(),7);
+    const widened:int64=narrow();
+    AssertEq(widened,7);
+}
+fn main() { ScalarCaptureSnapshotsAndLexicalScopes(); Io.Println("scoped scalar closure snapshots passed"); }

@@ -38,3 +38,11 @@ fn main() {
 ./target/debug/wang test tests/LambdaCalls.test.wang --strict --native
 cargo test -p wang-cli --test wbc_lambda_maps --test wbc_predicate_lambdas --test wbc_task_lambdas
 ```
+
+
+## 局部快照闭包（独立语境）
+
+普通同步自由函数内 `const read = () => scalar + 1;` 可快照最多四个词法 bool/数字值，然后只在原函数中直接 `read()`。快照在定义时复制，表达式在调用时求值；不接受可逃逸函数值、参数、对象或 callback 捕获，不改变上文回调的合成私有函数规则。详细边界及示例见 [语言参考](language-reference.md) 与 [实际夹具](../tests/ScopedScalarClosure.test.wang)。
+
+
+当前定向证据：核心检查/源码 VM 3/3（含 14 个拒绝例和原具名/匿名无捕获回调兼容），实际 CLI strict + VM/WBC/native 同夹具 1/1；WBC 补齐精确 bool 身份转换（同类型 Copy，不新增擦除）。诊断登记 4/4。Linux x64 Kiri 静态 ELF 实跑同夹具通过（SHA-256 `bec2783f04cf16fc2640a4f659a4ef3ceb196b6ed46e06c20124242a8e30077d`，network none / 1 CPU / 128 MiB），Windows 此轮未运行。不承诺一般闭包、跨热更持有、回调捕获或公开 ABI。
