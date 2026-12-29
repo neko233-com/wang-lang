@@ -280,6 +280,7 @@ fn collect(
                     });
                 }
                 walk_params(&f.params, source, symbol, declarations, references);
+                if let Some(ret)=&f.ret{walk_type(ret,source,symbol,references);}
                 if let Some(body) = &f.body {
                     walk_block(body, source, symbol, declarations, references);
                 }
@@ -311,6 +312,7 @@ fn collect(
                         });
                     }
                     walk_params(&method.params, source, symbol, declarations, references);
+                if let Some(ret)=&method.ret{walk_type(ret,source,symbol,references);}
                     if let Some(body) = &method.body {
                         walk_block(body, source, symbol, declarations, references);
                     }
@@ -351,6 +353,7 @@ fn collect(
                         });
                     }
                     walk_params(&method.params, source, symbol, declarations, references);
+                if let Some(ret)=&method.ret{walk_type(ret,source,symbol,references);}
                     if let Some(body) = &method.body {
                         walk_block(body, source, symbol, declarations, references);
                     }
@@ -632,6 +635,7 @@ fn walk_type(
         TypeRefKind::Array(inner) | TypeRefKind::FixedArray { element: inner, .. } => {
             walk_type(inner, source, symbol, references);
         }
+        TypeRefKind::Function { params, ret } => { for p in params { walk_type(p, source, symbol, references); } walk_type(ret, source, symbol, references); }
     }
 }
 
@@ -793,6 +797,7 @@ fn walk_project_ast(
         match item {
             Item::Fn(f) => {
                 walk_project_params(&f.params, file.clone(), module, aliases, def_keys, by_name, symbol, references);
+                if let Some(ret)=&f.ret{walk_project_type(ret,file.clone(),module,aliases,def_keys,by_name,symbol,references);}
                 if let Some(body) = &f.body {
                     walk_project_block(body, file.clone(), module, aliases, def_keys, by_name, symbol, references);
                 }
@@ -803,6 +808,7 @@ fn walk_project_ast(
                 }
                 for method in s.methods.iter().chain(s.associated.iter()) {
                     walk_project_params(&method.params, file.clone(), module, aliases, def_keys, by_name, symbol, references);
+                if let Some(ret)=&method.ret{walk_project_type(ret,file.clone(),module,aliases,def_keys,by_name,symbol,references);}
                     if let Some(body) = &method.body {
                         walk_project_block(body, file.clone(), module, aliases, def_keys, by_name, symbol, references);
                     }
@@ -811,6 +817,7 @@ fn walk_project_ast(
             Item::Interface(i) => {
                 for method in &i.methods {
                     walk_project_params(&method.params, file.clone(), module, aliases, def_keys, by_name, symbol, references);
+                if let Some(ret)=&method.ret{walk_project_type(ret,file.clone(),module,aliases,def_keys,by_name,symbol,references);}
                     if let Some(body) = &method.body {
                         walk_project_block(body, file.clone(), module, aliases, def_keys, by_name, symbol, references);
                     }
@@ -1173,6 +1180,7 @@ fn walk_project_type(
         TypeRefKind::Array(inner) | TypeRefKind::FixedArray { element: inner, .. } => {
             walk_project_type(inner, file, module, aliases, def_keys, by_name, symbol, references);
         }
+        TypeRefKind::Function { params, ret } => { for p in params { walk_project_type(p, file.clone(), module, aliases, def_keys, by_name, symbol, references); } walk_project_type(ret, file, module, aliases, def_keys, by_name, symbol, references); }
     }
 }
 
@@ -1226,6 +1234,11 @@ mod tests {
         (declarations, references)
     }
 
+    #[test]
+    fn explicit_delegate_type_references_walk_parameter_and_result(){
+        let (_,refs)=collect_for("fn Relay(callback:fn(int32) -> int32)->fn(int32) -> void {}","int32");
+        assert_eq!(refs.iter().filter(|r|r.role=="type").count(),3);
+    }
     #[test]
     fn finds_function_declaration_and_call_references() {
         let source = "fn Add(a: int32, take b: int32) -> int32 { return a + b; }\nfn main() { const c = Add(1, 2); return c; }\n";

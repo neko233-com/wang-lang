@@ -1,0 +1,35 @@
+fn Increment(value:int32)->int32 { return value+1; }
+fn Decrement(value:int32)->int32 { return value-1; }
+fn select(up:bool)->fn(int32) -> int32 {
+    if (up) { return Increment; }
+    return Decrement;
+}
+fn apply(operation:fn(int32) -> int32,value:int32)->int32 { return operation(value); }
+fn relay(operation:fn(int32) -> int32)->fn(int32) -> int32 { return operation; }
+fn choose(flag:bool)->fn(int32) -> int32 {
+    var selected:fn(int32) -> int32=Increment;
+    if (!flag) { selected=Decrement; }
+    return selected;
+}
+fn Affirm()->bool { return true; }
+fn Deny()->bool { return false; }
+fn condition(choice:bool)->fn() -> bool { if (choice) {return Affirm;} return Deny; }
+fn checkCondition(predicate:fn() -> bool)->bool { return predicate(); }
+var Count:int32=0;
+fn Increase(value:int32) { Count=Count+value; }
+fn Decrease(value:int32) { Count=Count-value; }
+fn selectAction(up:bool)->fn(int32) -> void { if (up) {return Increase;} return Decrease; }
+fn applyAction(action:fn(int32) -> void,value:int32) { action(value); }
+fn TestTypedBoundary()->int32 {
+    var selected:fn(int32) -> int32=select(true);
+    const copied=relay(selected);
+    selected=choose(false);
+    AssertEq(apply(copied,7),8);
+    AssertEq(apply(selected,7),6);
+    AssertEq(apply(Increment,7),8);
+    Assert(checkCondition(condition(true)));
+    Assert(!checkCondition(condition(false)));
+    applyAction(selectAction(true),10);applyAction(selectAction(false),3);AssertEq(Count,7);
+    return 1;
+}
+@Test fn ExactTypedDelegateParameterAndReturn() { AssertEq(TestTypedBoundary(),1); }

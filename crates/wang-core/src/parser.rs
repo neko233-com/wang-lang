@@ -1021,6 +1021,22 @@ impl Parser {
     }
 
     fn parse_type(&mut self) -> TypeRef {
+        if self.at(&TokenKind::Fn) {
+            let start = self.advance().span;
+            self.expect(&TokenKind::LParen, "expected `(` after function type");
+            let mut params = Vec::new();
+            if !self.at(&TokenKind::RParen) {
+                loop {
+                    params.push(self.nested(Self::parse_type));
+                    if self.eat(&TokenKind::Comma).is_none() { break; }
+                }
+            }
+            self.expect(&TokenKind::RParen, "expected `)` after function type parameters");
+            self.expect(&TokenKind::Arrow, "expected `->` and return type");
+            let ret = Box::new(self.nested(Self::parse_type));
+            let span = start.join(ret.span);
+            return TypeRef { kind: TypeRefKind::Function { params, ret }, span };
+        }
         if self.at(&TokenKind::LBracket) {
             let start = self.advance().span;
             let element = Box::new(self.nested(Self::parse_type));

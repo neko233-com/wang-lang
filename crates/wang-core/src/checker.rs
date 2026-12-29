@@ -1008,6 +1008,7 @@ fn check_profile(
         typed_tasks: Default::default(),
         allow_result_fn_ref: 0,
         allow_delegate_read:0,
+        delegate_operand_root:None,
         runtime_delegate_context:false,
         lambda_counter: 0,
         pending_lambdas: Vec::new(),
@@ -1371,6 +1372,7 @@ struct Checker {
     checking_channel_payload: bool,
     allow_result_fn_ref: usize,
     allow_delegate_read:usize,
+    delegate_operand_root:Option<ExprId>,
     runtime_delegate_context:bool,
     lambda_counter: usize,
     pending_lambdas: Vec<String>,
@@ -1616,6 +1618,7 @@ impl Checker {
                 .as_ref()
                 .map(|ty| self.resolve_type(ty, module))
                 .unwrap_or(Type::Void);
+            if crate::ir::delegate::has_typed_boundary(&params,&ret){self.error_code(module,method.span,"E_DELEGATE_ABI","interface signatures cannot contain function types");}
             if self.is_record(&ret) || params.iter().any(|(_, ty)| self.is_record(ty)) {
                 self.error(module, method.span, "interface signatures cannot use a value struct");
             }
@@ -1833,6 +1836,7 @@ impl Checker {
             } else {
                 self.resolve_type(&field.ty, module)
             };
+            if matches!(ty,Type::Fn(..)){self.error_code(module,field.span,"E_DELEGATE_ABI","fields cannot contain function types");}
             if decl.is_value
                 && !ty.is_error()
                 && !matches!(&ty, Type::Int(IntTy::I32 | IntTy::I64) | Type::UInt(UIntTy::U32 | UIntTy::U64)
@@ -2044,6 +2048,7 @@ impl Checker {
             .map(|t| self.resolve_free_signature_type(t, module, slot_scope))
             .unwrap_or(Type::Void);
         self.generic_params = outer;
+        if crate::ir::delegate::has_typed_boundary(&params,&ret){self.error_code(module,decl.span,"E_DELEGATE_ABI","method signatures cannot contain function types");}
         if let Some((at, message)) = crate::ownership::returns_self::validate(
             decl, Some((&self.structs[&owner_key], &ret)),
         ) {
@@ -2152,6 +2157,11 @@ impl Checker {
             .map(|t| self.resolve_free_signature_type(t, module, slot_scope))
             .unwrap_or(Type::Void);
         self.generic_params.clear();
+        if crate::ir::delegate::has_typed_boundary(&params,&ret) &&
+            (decl.is_pub || decl.is_async || decl.body.is_none() || decl.name=="main" || !decl.type_params.is_empty() || !decl.annotations.is_empty() || decl.params.iter().any(|p|p.mode!=ParamMode::Borrow) ||
+            !crate::ir::delegate::valid_boundary_types(&params,&ret)) {
+            self.error_code(module,decl.span,"E_DELEGATE_ABI","function types in signatures require private ordinary synchronous free functions with scalar or delegate parameters and return");
+        }
         if ret != Type::Void && params.iter().any(|(_, ty)| matches!(ty, Type::AsyncTask(_))) {
             self.error_code(module, decl.span, "E_TYPED_TASK_CONTEXT", "wide Task<T> capture parameters require a unit async observer");
         }
@@ -2272,6 +2282,9 @@ impl Checker {
             return;
         }
         let declared = decl.ty.as_ref().map(|t| self.resolve_type(t, module));
+        if declared.as_ref().is_some_and(|ty|matches!(ty,Type::Fn(..))){
+            self.error_code(module,decl.span,"E_DELEGATE_ABI","function values cannot be stored in globals");
+        }
         if declared.as_ref().is_some_and(Type::contains_payload_enum) {
             self.error_code(module, decl.span, "E_PAYLOAD_ENUM_CONTEXT",
                 "named payload enums cannot be stored in globals");
@@ -2470,6 +2483,7 @@ impl Checker {
         self.in_global_init = false;
         self.async_depth = usize::from(f.is_async);
         self.allow_delegate_read=0;
+        self.delegate_operand_root=None;
         self.runtime_delegate_context=!f.is_async&&!f.is_extern&&f.type_params.is_empty()&&f.generic_instance.is_none()
             &&!f.name.starts_with('$')&&f.key==format!("m{}::{}",f.module,f.name)
             &&f.annotations.iter().all(|annotation|annotation.name=="Test");
@@ -2502,6 +2516,7 @@ impl Checker {
             self.declare(name, body_ty, false, f.span);
             if let Some(local) = self.scopes.last_mut().and_then(|s| s.get_mut(name)) {
                 local.view_origin = Some(ViewOrigin::Param);
+                local.runtime_delegate=matches!(ty,Type::Fn(..));
             }
         }
         let body = f.body.as_ref().unwrap();
@@ -2672,6 +2687,10 @@ impl Checker {
     // ------------------------------------------------------------------
 
     fn resolve_type(&mut self, tr: &TypeRef, module: usize) -> Type {
+        if !matches!(tr.kind, TypeRefKind::Function { .. }) && tr.contains_function_type() {
+            self.error_code(module,tr.span,"E_DELEGATE_ABI","function types cannot be nested in containers or other types");
+            return Type::Error;
+        }
         let ty = self.resolve_type_inner(tr, module);
         if ty.contains_payload_enum() && !matches!(ty, Type::PayloadEnum(_)) {
             self.error_code(module, tr.span, "E_PAYLOAD_ENUM_CONTEXT",
@@ -2722,6 +2741,13 @@ impl Checker {
 
     fn resolve_type_inner(&mut self, tr: &TypeRef, module: usize) -> Type {
         match &tr.kind {
+            TypeRefKind::Function { params, ret } => {
+                let ty = Type::Fn(params.iter().map(|p| self.resolve_slot_type(p,module)).collect(),Box::new(self.resolve_type(ret,module)));
+                if crate::ir::delegate::DelegateSig::from_type(&ty).is_none(){
+                    self.error_code(module,tr.span,"E_DELEGATE_SIGNATURE","function types require up to four exact primitive scalar parameters and a scalar or void return");
+                    Type::Error
+                } else {ty}
+            }
             TypeRefKind::FixedArray { .. } => {
                 self.error_code(module, tr.span, "E_FIXED_ARRAY_CONTEXT",
                     "inline array types are only supported as value struct fields");
@@ -3092,8 +3118,10 @@ impl Checker {
         matches!(&expr.kind,ExprKind::Ident(name) if self.lookup_local(name).is_some_and(|local|local.runtime_delegate))
     }
     fn check_delegate_operand(&mut self,expr:&Expr,expected:Option<&Type>)->Type{
-        if self.is_runtime_delegate(expr){self.allow_delegate_read+=1;let result=self.check_expr(expr,expected);self.allow_delegate_read-=1;result}
-        else{self.check_expr(expr,expected)}
+        let prior=self.delegate_operand_root.replace(expr.id);
+        let result=if self.is_runtime_delegate(expr){self.allow_delegate_read+=1;let result=self.check_expr(expr,expected);self.allow_delegate_read-=1;result}else{self.check_expr(expr,expected)};
+        self.delegate_operand_root=prior;
+        result
     }
     fn mark_delegate_operand(&mut self,expr:&Expr,ty:&Type)->bool{
         use crate::ir::delegate::DelegateSig;
@@ -3102,6 +3130,8 @@ impl Checker {
         if self.is_runtime_delegate(expr){return true;}
         match self.resolutions.get(expr.id as usize).cloned(){
             Some(Res::DelegateRef{signature:existing,..}) if existing==signature=>true,
+            Some(Res::Fn{module,name,..}) if matches!(expr.kind,ExprKind::Call{..}) &&
+                self.functions.get(&format!("m{module}::{name}")).is_some_and(|f|DelegateSig::from_type(&f.ret)==Some(signature) && crate::ir::delegate::has_typed_boundary(&f.params,&f.ret))=>true,
             Some(Res::FnRef{module,name}) if self.functions.get(&format!("m{module}::{name}")).and_then(DelegateSig::from_def)==Some(signature)=>{
                 self.set_res(expr.id,Res::DelegateRef{module,name,signature});true
             },
@@ -3197,7 +3227,7 @@ impl Checker {
                     && self.async_views.has_operand_origin(init.id)).then_some(init.id);
                 let view_origin = (final_ty == Type::MemView || final_ty == Type::Bytes)
                     .then(|| self.classify_view_origin(init));
-                let runtime_delegate=matches!(final_ty,Type::Fn(..))&&(*mutable||runtime_copy);
+                let runtime_delegate=matches!(final_ty,Type::Fn(..))&&(*mutable||runtime_copy||ty.as_ref().is_some_and(|t|matches!(t.kind,TypeRefKind::Function{..}))||matches!(init.kind,ExprKind::Call{..}));
                 if runtime_copy&&!runtime_delegate{self.error_code(self.current_module,*span,"E_DELEGATE_ESCAPE","runtime delegates may only be copied into another exact local binding");}
                 if runtime_delegate{
                     if !self.runtime_delegate_context||self.in_global_init{self.error_code(self.current_module,*span,"E_DELEGATE_CONTEXT","runtime delegate locals require an ordinary non-effect-annotated synchronous free function");}
@@ -3336,7 +3366,9 @@ impl Checker {
                     // arithmetic operation. Keep the concrete result type for
                     // evaluation (including script tail expressions).
                     let expected = (self.current_ret != Type::Any).then(|| self.current_ret.clone());
-                    let actual = self.check_expr(v, expected.as_ref());
+                    let actual = if matches!(self.current_ret,Type::Fn(..)){
+                        let value=self.check_delegate_operand(v,expected.as_ref());self.mark_delegate_operand(v,&value);value
+                    }else{self.check_expr(v,expected.as_ref())};
                     self.reject_local_view_escape(v, &actual, "returned from a function");
                     if self.current_ret == Type::Any && self.is_record(&actual) {
                         self.error(self.current_module, v.span, "cannot return a value struct as `any`");
@@ -3587,6 +3619,11 @@ impl Checker {
 
     fn check_expr_context(&mut self, e: &Expr, expected: Option<&Type>, context: ExprContext) -> Type {
         let actual = self.check_expr_inner(e, expected, context);
+        if matches!(actual,Type::Fn(..))&&matches!(e.kind,ExprKind::Call{..})&&
+            (self.delegate_operand_root!=Some(e.id)||expected.is_some_and(|t|*t!=actual)){
+            self.error_code(self.current_module,e.span,"E_DELEGATE_ESCAPE","typed delegate results require a checked local, parameter or return boundary");
+            self.set_type(e.id,Type::Error);return Type::Error;
+        }
         let local_view_origin = match &e.kind {
             ExprKind::Ident(name) if actual == Type::Any =>
                 self.lookup_local(name).and_then(|local| local.async_view_origin),
@@ -5400,7 +5437,11 @@ impl Checker {
         }
         for (i, arg) in args.iter().enumerate() {
             if let Some((_, ty)) = f.params.get(i) {
-                if f.mutable_params.binary_search(&i).is_ok() {
+                if matches!(ty,Type::Fn(..)) {
+                    if !self.runtime_delegate_context||self.in_global_init{self.error_code(self.current_module,arg.span,"E_DELEGATE_CONTEXT","typed delegate calls require an ordinary synchronous free function");}
+                    let actual=self.check_delegate_operand(arg,Some(ty));
+                    self.mark_delegate_operand(arg,&actual);
+                }else if f.mutable_params.binary_search(&i).is_ok() {
                     // Expected-type coercion would erase an Any/interface actual.
                     let actual = self.check_expr(arg, None);
                     if actual != *ty && !actual.is_error() {

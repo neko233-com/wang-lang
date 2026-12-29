@@ -90,6 +90,7 @@ fn signature_type_ref(
         return Some(pair);
     }
     match ty {
+        Type::Fn(..)=>{let code=crate::ir::delegate::DelegateSig::from_type(ty)?.code();Some((TypeRef::Delegate(code),AbiType::Delegate(code)))},
         Type::Struct(key) => {
             let handle = *type_handles.get(key)?;
             Some((TypeRef::Ref(handle), AbiType::Ref))
@@ -169,7 +170,7 @@ fn field_type_ref(
 
 fn field_layout(ty: &TypeRef) -> FieldLayoutInput {
     match ty {
-        TypeRef::Ref(_) | TypeRef::Array(_) | TypeRef::FixedArray(_, _) | TypeRef::Generic(_) => {
+        TypeRef::Delegate(_) | TypeRef::Ref(_) | TypeRef::Array(_) | TypeRef::FixedArray(_, _) | TypeRef::Generic(_) => {
             FieldLayoutInput { size: 8, align: 8, is_ref: true }
         }
         TypeRef::Bool | TypeRef::I8 | TypeRef::U8 => {

@@ -33,6 +33,7 @@ pub enum ImageError {
     LayoutOverflow,
     LayoutHashMismatch(u32),
     WideLocalRecordBoundary(u32),
+    DelegateBoundary(u32),
     OwnerMissing(u32),
     ExportMissing(u32),
     TooMany(usize),
@@ -72,6 +73,7 @@ pub enum TypeRef {
     Ref(TypeHandle),
     /// 泛型形参（0 起）。
     Generic(u16),
+    Delegate(u32),
     /// 动态数组，元素类型。
     Array(Box<TypeRef>),
     /// 定长数组，元素类型 + 个数。
@@ -79,6 +81,7 @@ pub enum TypeRef {
 }
 
 impl TypeRef {
+    fn contains_delegate(&self)->bool{match self{Self::Delegate(_)=>true,Self::Array(t)|Self::FixedArray(t,_)=>t.contains_delegate(),_=>false}}
     fn encode(&self, w: &mut Writer) {
         match self {
             TypeRef::Void => w.u8(0),
@@ -101,6 +104,7 @@ impl TypeRef {
                 w.u8(13);
                 w.u16(*i);
             }
+            TypeRef::Delegate(code)=>{w.u8(16);w.u32(*code);},
             TypeRef::Array(inner) => {
                 w.u8(14);
                 inner.encode(w);
@@ -134,6 +138,7 @@ impl TypeRef {
                 let n = r.u32()?;
                 TypeRef::FixedArray(Box::new(TypeRef::decode(r)?), n)
             }
+            16=>{let code=r.u32()?;if crate::ir::delegate::DelegateSig::decode(code).is_none(){return Err(ImageError::DelegateBoundary(code));}TypeRef::Delegate(code)},
             tag => return Err(ImageError::Wire(WireError::BadTag(tag))),
         })
     }
@@ -360,6 +365,9 @@ pub struct MethodDef {
 }
 
 impl MethodDef {
+    pub fn has_delegate_abi(&self)->bool{
+        self.ret.contains_delegate()||self.params.iter().any(TypeRef::contains_delegate)||matches!(self.abi.ret,AbiType::Delegate(_))||self.abi.params.iter().any(|t|matches!(t,AbiType::Delegate(_)))
+    }
     pub fn key(&self, image: ImageId) -> MethodKey {
         MethodKey::new(image, self.owner, &self.name, &self.abi)
     }
@@ -439,6 +447,7 @@ impl WangImage {
             }
             let mut field_names = std::collections::HashSet::with_capacity(t.fields.len());
             for field in &t.fields {
+                if field.ty.contains_delegate(){return Err(ImageError::DelegateBoundary(t.id.0));}
                 if !field_names.insert(field.name.as_str()) {
                     return Err(ImageError::DuplicateField {
                         owner: t.id.0,
@@ -487,10 +496,26 @@ impl WangImage {
                 }
             }
         }
+        let mut code_counts=HashMap::new();
+        for m in &self.methods{if let Some(c)=m.code{*code_counts.entry((c.unit,c.method)).or_insert(0usize)+=1;}}
         let mut seen_methods = HashMap::with_capacity(self.methods.len());
         for m in &self.methods {
             if seen_methods.insert(m.handle, ()).is_some() {
                 return Err(ImageError::DuplicateMethod(m.handle.0));
+            }
+            if m.has_delegate_abi(){
+                let valid=|ty:&TypeRef,abi:AbiType|match (ty,abi){
+                    (TypeRef::Delegate(code),AbiType::Delegate(other))=>*code==other&&crate::ir::delegate::DelegateSig::decode(*code).is_some(),
+                    (TypeRef::Void,AbiType::Void)=>true,
+                    (TypeRef::Bool,AbiType::Scalar(AbiScalar::Bool))|(TypeRef::I8,AbiType::Scalar(AbiScalar::I8))|(TypeRef::I16,AbiType::Scalar(AbiScalar::I16))|(TypeRef::I32,AbiType::Scalar(AbiScalar::I32))|(TypeRef::I64,AbiType::Scalar(AbiScalar::I64))|(TypeRef::U8,AbiType::Scalar(AbiScalar::U8))|(TypeRef::U16,AbiType::Scalar(AbiScalar::U16))|(TypeRef::U32,AbiType::Scalar(AbiScalar::U32))|(TypeRef::U64,AbiType::Scalar(AbiScalar::U64))|(TypeRef::F32,AbiType::Scalar(AbiScalar::F32))|(TypeRef::F64,AbiType::Scalar(AbiScalar::F64))=>true,
+                    _=>false,
+                };
+                if !m.flags.contains(MethodFlags::STATIC)||m.flags.0&(MethodFlags::EXPORTED|MethodFlags::HOT_UPDATABLE|MethodFlags::NATIVE|MethodFlags::SOURCE_ONLY|MethodFlags::VIRTUAL)!=0||
+                    m.code.is_none_or(|c|c.unit!=0||code_counts.get(&(c.unit,c.method))!=Some(&1))||m.params.len()!=m.abi.params.len()||!valid(&m.ret,m.abi.ret)||
+                    !m.params.iter().zip(&m.abi.params).all(|(t,a)|*t!=TypeRef::Void&&valid(t,*a))||
+                    self.exports.iter().any(|e|e.kind==ExportKind::Method&&e.handle==m.handle.0){
+                    return Err(ImageError::DelegateBoundary(m.handle.0));
+                }
             }
             if wide.contains(&m.owner) || carries_wide(&m.ret, &wide)
                 || m.params.iter().any(|param| carries_wide(param, &wide))
@@ -763,6 +788,7 @@ fn encode_abi_type(ty: AbiType, w: &mut Writer) {
             encode_scalar(s, w);
         }
         AbiType::Ref => w.u8(2),
+        AbiType::Delegate(code)=>{w.u8(4);w.u32(code);},
         AbiType::Aggregate { size, align } => {
             w.u8(3);
             w.u32(size);
@@ -780,6 +806,7 @@ fn decode_abi_type(r: &mut Reader) -> Result<AbiType, ImageError> {
             size: r.u32()?,
             align: r.u32()?,
         },
+        4=>{let code=r.u32()?;if crate::ir::delegate::DelegateSig::decode(code).is_none(){return Err(ImageError::DelegateBoundary(code));}AbiType::Delegate(code)},
         tag => return Err(ImageError::Wire(WireError::BadTag(tag))),
     })
 }

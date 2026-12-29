@@ -2231,6 +2231,10 @@ impl<H: Host> Vm<H> {
         if !checked_direct_call && f.has_wide_task_capture() {
             return Err(RuntimeError::new(module, call_span, "wide Task<T> captures require a checked direct continuation call"));
         }
+        if crate::ir::delegate::has_typed_boundary(&f.params,&f.ret){
+            if !checked_direct_call{return Err(RuntimeError::new(module,call_span,"E_DELEGATE_ABI: typed delegate signatures require a checked direct Wang call"));}
+            for ((_,ty),value) in f.params.iter().zip(&args){if let Some(sig)=crate::ir::delegate::DelegateSig::from_type(ty){self.validate_source_delegate(value,sig,module,call_span)?;}}
+        }
         if !checked_direct_call && f.has_payload_signature() {
             return Err(RuntimeError::new(module, call_span,
                 "named payload enum signatures require a checked Wang source call"));
@@ -2285,7 +2289,15 @@ impl<H: Host> Vm<H> {
                 format!("function `{}` has no body", f.name),
             ));
         }
-        self.with_named_call(f, module, call_span, |vm| vm.invoke(f, args, None, caller))
+        let result=self.with_named_call(f, module, call_span, |vm| vm.invoke(f, args, None, caller))?;
+        if let Some(sig)=crate::ir::delegate::DelegateSig::from_type(&f.ret){self.validate_source_delegate(&result,sig,module,call_span)?;}
+        Ok(result)
+    }
+    fn validate_source_delegate(&self,value:&Value,sig:crate::ir::delegate::DelegateSig,module:usize,span:Span)->Result<(),RuntimeError>{
+        if let Value::Fn(target)=value{
+            if self.project.as_ref().and_then(|p|p.functions.get(&format!("m{}::{}",target.module,target.name))).and_then(crate::ir::delegate::DelegateSig::from_def)==Some(sig){return Ok(());}
+        }
+        Err(RuntimeError::new(module,span,"E_DELEGATE_SIGNATURE: function value does not match typed boundary"))
     }
 
     fn with_named_call<T>(
@@ -4100,6 +4112,7 @@ impl<H: Host> Vm<H> {
                 }
                 let owns_rc = |operand: &Expr| self.expr_type(operand.id).owns_rc_handle();
                 let checked = plan.requires_checked_direct_call() || owns_rc(expr) || plan.operands().any(owns_rc)
+                    || self.project.as_ref().and_then(|p|p.functions.get(&format!("m{target}::{name}"))).is_some_and(|f|crate::ir::delegate::has_typed_boundary(&f.params,&f.ret))
                     || self.project.as_ref().is_some_and(|project| {
                         plan.carries_direct_payload(expr.id, &project.types)
                     });

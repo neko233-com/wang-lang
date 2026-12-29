@@ -533,6 +533,7 @@ impl Builder {
 
     fn type_ref(&mut self, t: &TypeRef) {
         match &t.kind {
+            TypeRefKind::Function { params, ret } => { for param in params { self.type_ref(param); } self.type_ref(ret); },
             TypeRefKind::Array(t) | TypeRefKind::FixedArray { element: t, .. } => self.type_ref(t),
             TypeRefKind::Named { module, name, args } => {
                 if module.is_none() {

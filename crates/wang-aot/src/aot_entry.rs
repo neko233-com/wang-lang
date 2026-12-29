@@ -273,6 +273,7 @@ fn encode_type(ty: AbiType, out: &mut Vec<u8>) {
             out.push(scalar_tag(s));
         }
         AbiType::Ref => out.push(2),
+        AbiType::Delegate(code)=>{out.push(4);out.extend_from_slice(&code.to_le_bytes());},
         AbiType::Aggregate { size, align } => {
             out.push(3);
             out.extend_from_slice(&size.to_le_bytes());

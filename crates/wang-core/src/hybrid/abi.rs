@@ -120,6 +120,7 @@ pub enum AbiType {
     Void,
     Scalar(AbiScalar),
     Ref,
+    Delegate(u32),
     Aggregate { size: u32, align: u32 },
 }
 
@@ -128,7 +129,7 @@ impl AbiType {
         match self {
             AbiType::Void => 0,
             AbiType::Scalar(s) => s.size(),
-            AbiType::Ref => 8,
+            AbiType::Ref | AbiType::Delegate(_) => 8,
             AbiType::Aggregate { size, .. } => size,
         }
     }
@@ -197,6 +198,7 @@ fn encode_abi_type(ty: AbiType, out: &mut Vec<u8>) {
             });
         }
         AbiType::Ref => out.push(2),
+        AbiType::Delegate(code) => {out.push(4);out.extend_from_slice(&code.to_le_bytes());},
         AbiType::Aggregate { size, align } => {
             out.push(3);
             out.extend_from_slice(&size.to_le_bytes());
@@ -258,7 +260,7 @@ pub fn classify(params: &[AbiType], ret: AbiType) -> CallPlan {
     let ret_plan = match ret {
         AbiType::Void => (ReturnLocation::Void, false),
         AbiType::Scalar(s) if s.is_float() => (ReturnLocation::Fpr, false),
-        AbiType::Scalar(_) | AbiType::Ref => (ReturnLocation::Gpr, false),
+        AbiType::Scalar(_) | AbiType::Ref | AbiType::Delegate(_) => (ReturnLocation::Gpr, false),
         AbiType::Aggregate { size, .. } if size <= MAX_REGISTER_AGGREGATE_BYTES => {
             (ReturnLocation::GprPair, false)
         }

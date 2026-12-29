@@ -32,6 +32,7 @@ fn type_key(ty: &TypeRef, generics: &[String]) -> String {
                 )
             }
         }
+        TypeRefKind::Function { params, ret } => format!("fn({})->{}", params.iter().map(|p| type_key(p,generics)).collect::<Vec<_>>().join(","), type_key(ret,generics)),
         TypeRefKind::Array(inner) => format!("[{}]", type_key(inner, generics)),
         TypeRefKind::FixedArray {
             element, length, ..

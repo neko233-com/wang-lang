@@ -100,7 +100,7 @@ impl AotCompiler<'_> {
 
     /// 为一个可达方法声明入口描述符并生成帧栈图。extern 导入方法不进 native 表。
     pub(super) fn declare_hybrid_method(&mut self, f: &FnDef) -> Option<MethodHandle> {
-        if f.is_extern {
+        if f.is_extern || matches!(f.ret,Type::Fn(..)) || f.params.iter().any(|(_,ty)|matches!(ty,Type::Fn(..))) {
             return None;
         }
         let sig = self.hybrid_signature(f);

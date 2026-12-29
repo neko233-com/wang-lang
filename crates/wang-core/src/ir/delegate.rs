@@ -54,6 +54,13 @@ impl DelegateSig{
     pub fn packed_call(self,base:u8)->u32{(self.code()<<8)|u32::from(base)}
     pub fn decode_call(imm:u32,arity:u8)->Option<(Self,u8)>{let sig=Self::decode(imm>>8)?;(sig.arity()==arity).then_some((sig,imm as u8))}
 }
+pub(crate) fn has_typed_boundary(params:&[(String,Type)],ret:&Type)->bool{
+    matches!(ret,Type::Fn(..))||params.iter().any(|(_,ty)|matches!(ty,Type::Fn(..)))
+}
+pub(crate) fn valid_boundary_types(params:&[(String,Type)],ret:&Type)->bool{
+    let valid=|ty:&Type|DelegateScalar::from_type(ty).is_some()||DelegateSig::from_type(ty).is_some();
+    valid(ret)&&params.iter().all(|(_,ty)|*ty!=Type::Void&&valid(ty))
+}
 #[cfg(test)]
 mod tests{use super::*;
     #[test]fn scalar_delegate_descriptor_preserves_semantic_width_and_signedness(){

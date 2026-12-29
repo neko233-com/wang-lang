@@ -312,7 +312,7 @@ fn abi_type_to_reg(ty: AbiType) -> RegType {
             | AbiScalar::U32,
         ) => RegType::I32,
         AbiType::Scalar(_) => RegType::I64,
-        AbiType::Ref | AbiType::Aggregate { .. } => RegType::Ref,
+        AbiType::Ref | AbiType::Delegate(_) | AbiType::Aggregate { .. } => RegType::Ref,
     }
 }
 
@@ -328,7 +328,7 @@ fn type_ref_to_reg(ty: &TypeRef) -> RegType {
         | TypeRef::U16
         | TypeRef::U32 => RegType::I32,
         TypeRef::I64 | TypeRef::U64 => RegType::I64,
-        TypeRef::Ref(_) | TypeRef::Array(_) | TypeRef::FixedArray(_, _) | TypeRef::Generic(_) => {
+        TypeRef::Delegate(_) | TypeRef::Ref(_) | TypeRef::Array(_) | TypeRef::FixedArray(_, _) | TypeRef::Generic(_) => {
             RegType::Ref
         }
     }
@@ -351,6 +351,7 @@ pub struct LoadedSymbols {
     local_methods: HashSet<MethodHandle>,
     method_outcomes: HashMap<MethodHandle, TaskOutcomeKind>,
     method_owners: HashMap<MethodHandle, TypeHandle>,
+    delegate_boundaries:HashMap<usize,(Vec<(usize,crate::ir::delegate::DelegateSig)>,Option<crate::ir::delegate::DelegateSig>)>,
     concrete_methods: HashMap<(TypeHandle, String), MethodHandle>,
     types: HashMap<TypeHandle, TypeDef>,
     types_by_name: HashMap<String, TypeHandle>,
@@ -366,10 +367,16 @@ impl LoadedSymbols {
         let mut local_methods = HashSet::new();
         let mut method_outcomes = HashMap::new();
         let mut method_owners = HashMap::new();
+        let mut delegate_boundaries=HashMap::new();
         let mut concrete_methods = HashMap::new();
         let type_kinds: HashMap<TypeHandle, TypeKind> =
             image.types.iter().map(|t| (t.id, t.kind)).collect();
         for m in &image.methods {
+            if m.has_delegate_abi(){
+                let args=m.params.iter().enumerate().filter_map(|(i,t)|if let TypeRef::Delegate(code)=t{crate::ir::delegate::DelegateSig::decode(*code).map(|sig|(i,sig))}else{None}).collect();
+                let ret=if let TypeRef::Delegate(code)=m.ret{crate::ir::delegate::DelegateSig::decode(code)}else{None};
+                if let Some(code)=m.code{delegate_boundaries.insert(code.method as usize,(args,ret));}
+            }
             let params = m.abi.params.iter().map(|p| abi_type_to_reg(*p)).collect();
             let ret = abi_type_to_reg(m.abi.ret);
             natives.insert(m.handle, MethodSig::new(params, ret));
@@ -429,6 +436,7 @@ impl LoadedSymbols {
             local_methods,
             method_outcomes,
             method_owners,
+            delegate_boundaries,
             concrete_methods,
             types,
             types_by_name,
@@ -840,7 +848,7 @@ fn type_ref_words(ty: &TypeRef, symbols: &LoadedSymbols) -> Option<usize> {
         TypeRef::FixedArray(inner, count) => {
             type_ref_words(inner, symbols)? * (*count as usize)
         }
-        TypeRef::Void | TypeRef::Generic(_) | TypeRef::Array(_) => return None,
+        TypeRef::Void | TypeRef::Delegate(_) | TypeRef::Generic(_) | TypeRef::Array(_) => return None,
     })
 }
 
@@ -1978,6 +1986,7 @@ impl LoadedLib {
 
     pub fn from_image(lib: Lib2Image) -> Result<Self, VmModuleError> {
         lib.validate_schema_type_map().map_err(VmModuleError::Load)?;
+        lib.validate_delegate_abi().map_err(VmModuleError::Load)?;
         // 导出表自洽：方法导出必须能在方法表中解析。
         let mut exports = HashMap::new();
         for e in &lib.image.exports {
@@ -2005,6 +2014,10 @@ impl LoadedLib {
                         code.method,
                         lib.code.methods.len()
                     )));
+                }
+                if m.has_delegate_abi(){
+                    let sig=MethodSig::new(m.abi.params.iter().copied().map(abi_type_to_reg).collect(),abi_type_to_reg(m.abi.ret));
+                    if lib.code.methods[code.method as usize].sig!=sig{return Err(VmModuleError::BadImage("E_DELEGATE_ABI: method code signature does not match exact typed boundary".into()));}
                 }
             }
         }
@@ -2236,6 +2249,7 @@ impl LoadedLib {
         if method.flags.contains(crate::hybrid::image::MethodFlags::SOURCE_ONLY) {
             return Err(VmModuleError::SourceOnlyMethod(handle));
         }
+        if method.has_delegate_abi(){return Err(VmModuleError::BadImage("E_DELEGATE_ABI: host cannot invoke internal delegate signature".into()));}
         let code_ref = method.code.ok_or(VmModuleError::NoCode(handle))?;
         let method_index = code_ref.method as usize;
         let mc = self
@@ -3236,6 +3250,7 @@ impl HybridHost<'_> {
         let Some(&local) = method_codes.get(&MethodHandle(method as u32)) else {
             return None;
         };
+        if symbols.delegate_boundaries.contains_key(&(local as usize)){return None;}
         let outcome_kind = if resumable {
             symbols.method_outcomes.get(&MethodHandle(method as u32)).copied()
         } else { Some(TaskOutcomeKind::Unit) };
@@ -3406,6 +3421,18 @@ impl VmHost for HybridHost<'_> {
         let (signature,_)=delegate_definition(lib.image(),lib.program(),method).ok_or_else(||VmError::Native("E_DELEGATE_TARGET: invalid scalar delegate".into()))?;
         Ok(self.handles.intern_delegate(namespace,method,signature))
     }
+    fn validate_delegate_args(&mut self,method:usize,args:&[BcValue])->Result<(),VmError>{
+        let checked=self.symbols.and_then(|s|s.delegate_boundaries.get(&method)).map(|(args,_)|args.clone()).unwrap_or_default();
+        for (i,sig) in checked{let Some(BcValue::Ref(handle))=args.get(i)else{return Err(VmError::Native("E_DELEGATE_SIGNATURE: expected typed argument".into()));};self.resolve_delegate(*handle,sig)?;}
+        Ok(())
+    }
+    fn validate_delegate_return(&mut self,method:usize,value:BcValue)->Result<(),VmError>{
+        if let Some(sig)=self.symbols.and_then(|s|s.delegate_boundaries.get(&method)).and_then(|(_,ret)|*ret){
+            let BcValue::Ref(handle)=value else{return Err(VmError::Native("E_DELEGATE_SIGNATURE: expected typed return".into()));};
+            self.resolve_delegate(handle,sig)?;
+        }
+        Ok(())
+    }
     fn resolve_delegate(&mut self,handle:u64,signature:crate::ir::delegate::DelegateSig)->Result<usize,VmError>{
         let lib=self.lib.ok_or_else(||VmError::Native("E_DELEGATE_TARGET: missing pinned library".into()))?;
         let tag=self.handles.slot(handle).and_then(|slot|slot.delegate.as_ref()).ok_or_else(||VmError::Native("E_DELEGATE_TARGET: not a current typed delegate handle".into()))?;
@@ -3475,6 +3502,9 @@ impl VmHost for HybridHost<'_> {
         method: MethodHandle,
         args: &[BcValue],
     ) -> Result<BcValue, VmError> {
+        if self.lib.and_then(|lib|lib.image().method_by_handle(method)).is_some_and(|m|m.has_delegate_abi()){
+            return Err(VmError::Native("E_DELEGATE_ABI: internal function type cannot cross a native trampoline".into()));
+        }
         let Some(natives) = self.natives.as_ref() else {
             return Err(VmError::Native(format!(
                 "hybrid host: native trampoline not installed for method {}",
@@ -8310,6 +8340,7 @@ impl HybridRegistry {
         {
             return Err(VmModuleError::SourceOnlyMethod(handle));
         }
+        if lib.image.method_by_handle(handle).is_some_and(|m|m.has_delegate_abi()){return Err(VmModuleError::BadImage("E_DELEGATE_ABI: host cannot invoke internal delegate signature".into()));}
         let native_usable = self.native_usable(&lib, handle);
         let dispatch = lib
             .fallback_table()

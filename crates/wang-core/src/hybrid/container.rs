@@ -50,6 +50,8 @@ const HOT_GRAPH_MARKER:&[u8]=b"wang.hot-graph.dag/1";
 const SECTION_HOT_GRAPH_COLLECTIONS:u8=16;
 const SECTION_HOT_SCHEMA_TYPE_MAP:u8=17;
 const SECTION_RECORD_V2:u8=18;
+const SECTION_DELEGATE_ABI:u8=19;
+const DELEGATE_ABI_MARKER:&[u8]=b"wang.delegate.abi/1";
 const RECORD_V2_MARKER:&[u8]=b"wang.record.graph/2";
 const HOT_COLLECTION_MARKER:&str="wang.hot-graph.collections/1";
 const MAX_HOT_GRAPH_GLOBALS:usize=4096;
@@ -610,6 +612,11 @@ pub struct Lib2Image {
 }
 
 impl Lib2Image {
+    pub(crate) fn validate_delegate_abi(&self)->Result<(),Lib2Error>{
+        self.image.validate()?;
+        if self.image.methods.iter().any(|m|m.has_delegate_abi())&&self.native_slab.is_some(){return Err(Lib2Error::InvalidSchemaIdentities("typed delegate ABI is not a native slab boundary".into()));}
+        Ok(())
+    }
     pub(crate) fn validate_schema_type_map(&self)->Result<(),Lib2Error>{
         crate::record::v2::validate_metadata(&self.schema_identities).map_err(Lib2Error::InvalidSchemaIdentities)?;
         schema_type_map::validate(self.schema_type_map.as_ref(),&self.schema_identities,&self.hot_graph_globals,self.program.as_ref(),&self.image)?;
@@ -797,6 +804,8 @@ impl Lib2Image {
         }
         if let Some(map)=&self.schema_type_map{sections.push((SECTION_HOT_SCHEMA_TYPE_MAP,map.encode()));}
         if crate::record::v2::feature(&self.schema_identities){sections.push((SECTION_RECORD_V2,RECORD_V2_MARKER.to_vec()));}
+        self.validate_delegate_abi()?;
+        if self.image.methods.iter().any(|m|m.has_delegate_abi()){sections.push((SECTION_DELEGATE_ABI,DELEGATE_ABI_MARKER.to_vec()));}
 
         let mut out = Vec::new();
         out.extend_from_slice(WBC_MAGIC);
@@ -865,7 +874,8 @@ impl Lib2Image {
         let mut collection_bytes:Option<Vec<u8>>=None;
         let mut type_map_bytes:Option<Vec<u8>>=None;
         let mut record_v2_marker:Option<Vec<u8>>=None;
-        let mut seen = [false; 19];
+        let mut delegate_abi_marker=None;
+        let mut seen = [false; 20];
         while r.remaining() > 0 {
             let id = r.u8()?;
             if id == 0 || id as usize >= seen.len() {
@@ -900,6 +910,7 @@ impl Lib2Image {
                 SECTION_HOT_GRAPH_COLLECTIONS=>collection_bytes=Some(payload.to_vec()),
                 SECTION_HOT_SCHEMA_TYPE_MAP=>type_map_bytes=Some(payload.to_vec()),
                 SECTION_RECORD_V2=>record_v2_marker=Some(payload.to_vec()),
+                SECTION_DELEGATE_ABI=>delegate_abi_marker=Some(payload.to_vec()),
                 // 可选段：assets 未识别时跳过，不参与校验。
                 SECTION_ASSETS => {}
                 _ => return Err(Lib2Error::UnknownSection(id)),
@@ -1040,6 +1051,11 @@ impl Lib2Image {
         }
         lib.schema_type_map=type_map_bytes.as_deref().map(SchemaTypeMap::decode).transpose()?;
         lib.validate_schema_type_map()?;
+        lib.validate_delegate_abi()?;
+        let delegate_abi=lib.image.methods.iter().any(|m|m.has_delegate_abi());
+        if (delegate_abi&&delegate_abi_marker.as_deref()!=Some(DELEGATE_ABI_MARKER))||(!delegate_abi&&delegate_abi_marker.is_some()){
+            return Err(Lib2Error::InvalidSchemaIdentities("required typed delegate ABI marker missing, invalid or unexpected".into()));
+        }
         let records_v2=crate::record::v2::feature(&lib.schema_identities);
         if (records_v2&&record_v2_marker.as_deref()!=Some(RECORD_V2_MARKER))||(!records_v2&&record_v2_marker.is_some()){
             return Err(Lib2Error::InvalidSchemaIdentities("required WNGR2 record feature marker missing, invalid or unexpected".into()));

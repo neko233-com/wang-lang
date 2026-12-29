@@ -286,6 +286,7 @@ pub enum TypeRefKind {
         name: String,
         args: Vec<TypeRef>,
     },
+    Function { params: Vec<TypeRef>, ret: Box<TypeRef> },
     Array(Box<TypeRef>),
     FixedArray {
         element: Box<TypeRef>,
@@ -303,6 +304,14 @@ impl TypeRef {
                 args: Vec::new(),
             },
             span,
+        }
+    }
+
+    pub fn contains_function_type(&self) -> bool {
+        match &self.kind {
+            TypeRefKind::Function { .. } => true,
+            TypeRefKind::Named { args, .. } => args.iter().any(Self::contains_function_type),
+            TypeRefKind::Array(t) | TypeRefKind::FixedArray { element: t, .. } => t.contains_function_type(),
         }
     }
 
@@ -326,6 +335,7 @@ impl TypeRef {
                     )
                 }
             }
+            TypeRefKind::Function { params, ret } => format!("fn({}) -> {}", params.iter().map(TypeRef::display).collect::<Vec<_>>().join(", "), ret.display()),
             TypeRefKind::Array(inner) => format!("[{}]", inner.display()),
             TypeRefKind::FixedArray { element, length, .. } => {
                 format!("[{}; {length}]", element.display())

@@ -1797,6 +1797,8 @@ pub trait VmHost {
     }
     fn call_native(&mut self, method: MethodHandle, args: &[Value]) -> Result<Value, VmError>;
     fn make_delegate(&mut self,_method:MethodHandle)->Result<u64,VmError>{Err(VmError::Native("E_DELEGATE_TARGET: host does not support typed delegates".into()))}
+    fn validate_delegate_args(&mut self,_method:usize,_args:&[Value])->Result<(),VmError>{Ok(())}
+    fn validate_delegate_return(&mut self,_method:usize,_value:Value)->Result<(),VmError>{Ok(())}
     fn resolve_delegate(&mut self,_handle:u64,_signature:crate::ir::delegate::DelegateSig)->Result<usize,VmError>{Err(VmError::Native("E_DELEGATE_TARGET: host does not support typed delegates".into()))}
     fn new_object(&mut self, ty: TypeHandle) -> Result<u64, VmError>;
     fn get_field(&mut self, object: u64, field: FieldHandle) -> Result<Value, VmError>;
@@ -4958,7 +4960,11 @@ fn run_method(
     method_codes: &HashMap<MethodHandle, u32>,
     depth: &mut usize,
 ) -> Result<Value, VmError> {
-    run_method_state(unit, method_index, args, None, host, ctx, method_codes, depth)
+    let signature=&unit.methods[method_index].sig;
+    if signature.params.contains(&RegType::Ref){host.validate_delegate_args(method_index,args)?;}
+    let value=run_method_state(unit, method_index, args, None, host, ctx, method_codes, depth)?;
+    if signature.ret==RegType::Ref{host.validate_delegate_return(method_index,value)?;}
+    Ok(value)
 }
 
 fn run_method_state(

@@ -344,6 +344,7 @@ fn serialize_type_ref(ty: &TypeRef) -> Value {
             "name": name,
             "args": args.iter().map(serialize_type_ref).collect::<Vec<_>>(),
         }),
+        TypeRefKind::Function { params, ret } => json!({"kind":"function","params":params.iter().map(serialize_type_ref).collect::<Vec<_>>(),"return":serialize_type_ref(ret)}),
         TypeRefKind::Array(element) => json!({
             "kind": "array",
             "element": serialize_type_ref(element),
@@ -611,6 +612,12 @@ mod tests {
         json!({ "items": items })
     }
 
+    #[test]
+    fn explicit_delegate_type_json_preserves_order_and_return(){
+        let doc=parse("fn Relay(callback:fn(int32,uint64) -> bool)->fn() -> void { }");
+        let f=&doc["items"][0];let t=&f["params"][0]["type"];
+        assert_eq!(t["kind"],"function");assert_eq!(t["params"][0]["name"],"int32");assert_eq!(t["params"][1]["name"],"uint64");assert_eq!(t["return"]["name"],"bool");assert_eq!(f["ret"]["return"]["name"],"void");
+    }
     #[test]
     fn fn_declaration_keeps_params_ret_body_and_span_json() {
         let doc = parse("fn Add(a: int32, take b: int32) -> int32 { return a + b; }");
