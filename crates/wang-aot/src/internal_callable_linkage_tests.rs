@@ -55,3 +55,41 @@ fn main(){AssertEq(PublicProbe(),9007199254740993);}
     let meta=AotHybridMeta::decode(&whm).unwrap();
     for name in ["echo","observe"]{assert!(!meta.entries.entries().iter().any(|e|e.key().name_hash==wang_core::hybrid::abi::fnv1a64(name.as_bytes())));}
 }
+
+#[test]
+fn wide_generic_copy_instances_keep_hidden_sret_and_private_symbols(){
+    let project=wang_core::driver::build_sources("Main.wang",&[
+        ("Main.wang".into(),include_str!("../../../tests/fixtures/WidePodGeneric/Main.wang").into()),
+        ("West.wang".into(),include_str!("../../../tests/fixtures/WidePodGeneric/West.wang").into()),
+        ("East.wang".into(),include_str!("../../../tests/fixtures/WidePodGeneric/East.wang").into()),
+        ("Generic.wang".into(),include_str!("../../../tests/fixtures/WidePodGeneric/Generic.wang").into()),
+    ]).unwrap();
+    let build=Build::from_checked(project,".".into(),"wide-generic","0.1.0");
+    let compiler=AotCompiler::new(&build,false,None,Vec::new(),false).unwrap();
+    let instances=compiler.program.functions.values().filter(|f|f.name.starts_with("$wang-wide-copy$")).collect::<Vec<_>>();
+    assert_eq!(instances.len(),5);
+    let mut symbols=Vec::new();
+    let mut hidden=0usize;
+    for f in instances{
+        let signature=signature_for(f,&compiler).unwrap();
+        let wide_result=compiler.wide_local_words(&f.ret).is_some();
+        assert_eq!(signature.params.len(),f.params.len()+usize::from(wide_result));
+        if wide_result{
+            hidden+=1;
+            assert_eq!(signature.params[0].value_type,types::I64);
+            assert!(signature.returns.is_empty(),"wide generic result is caller-owned hidden sret");
+        }else{assert_eq!(signature.returns.len(),1);}
+        let (id,_)=&compiler.funcs[&f.key];
+        assert_eq!(compiler.module.declarations().get_function_decl(*id).linkage,Linkage::Local);
+        symbols.push((f.name.clone(),symbol_for(&f.key)));
+    }
+    assert_eq!(hidden,4);
+    let (bytes,_,whm)=compiler.compile().unwrap();
+    let file=object::File::parse(bytes.as_slice()).unwrap();
+    let meta=AotHybridMeta::decode(&whm).unwrap();
+    for (name,symbol) in symbols{
+        let emitted=file.symbols().find(|s|s.name().ok().is_some_and(|n|n.trim_start_matches('_')==symbol)).unwrap();
+        assert!(emitted.is_definition()&&emitted.scope()==SymbolScope::Compilation);
+        assert!(!meta.entries.entries().iter().any(|e|e.key().name_hash==wang_core::hybrid::abi::fnv1a64(name.as_bytes())));
+    }
+}

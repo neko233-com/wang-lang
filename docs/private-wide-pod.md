@@ -26,7 +26,7 @@ fn Demo() -> int32 {
 }
 ```
 
-Wide value records keep the earlier exact flat layout constraints: 3–8 declared `int32`, `uint32`, `float32`, `int64`, `uint64` fields, natural alignment 4/8, total size 20–32 bytes including zero padding, no partial 64-bit writes or unsealed reads. Declaring type and private helper are module-local; PascalCase functions remain publicly visible by existing convention, so use lowerCamel helper names without `pub`. Private ordinary function parameters and returns may mix wide POD and exact primitive scalars/void. Public methods/exports, externs, FFI/native slabs, async/task transport, generic/annotated/move or mutable-borrow signatures, class fields/globals, arrays/nesting/containers and Any remain outside this scope.
+Wide value records keep the earlier exact flat layout constraints: 3–8 declared `int32`, `uint32`, `float32`, `int64`, `uint64` fields, natural alignment 4/8, total size 20–32 bytes including zero padding, no partial 64-bit writes or unsealed reads. Declaring type and private helper are module-local; PascalCase functions remain publicly visible by existing convention, so use lowerCamel helper names without `pub`. Private ordinary function parameters and returns may mix wide POD and exact primitive scalars/void. Public methods/exports, externs, FFI/native slabs, async/task transport, uncertified generic/annotated/move or mutable-borrow signatures, class fields/globals, arrays/nesting/containers and Any remain outside this scope.
 
 ## Native ABI
 
@@ -40,7 +40,7 @@ The WBC callee frame creates independent copies of sealed records after checking
 
 ## 中文概要
 
-20–32 字节自然对齐平坦 POD 现在支持私有普通同步函数值传参和返回。native 形参入栈完整复制，隐藏 caller-owned sret 返回槽（绝不返回被调函数栈地址），私有符号局部链接；WBC 采用紧凑名义 TypeHandle 及独立 section21 全 layout hash 描述，不膨胀所有普通 ABI 类型，实际检查名义、镜像命名空间、完整初始化和零填充然后复制，退出帧清理临时句柄。公开/C/FFI、异步、聚合/嵌套、泛型、Any 和拥有型非 POD 布局仍不属于该范围。
+20–32 字节自然对齐平坦 POD 现在支持私有普通同步函数值传参和返回。native 形参入栈完整复制，隐藏 caller-owned sret 返回槽（绝不返回被调函数栈地址），私有符号局部链接；WBC 采用紧凑名义 TypeHandle 及独立 section21 全 layout hash 描述，不膨胀所有普通 ABI 类型，实际检查名义、镜像命名空间、完整初始化和零填充然后复制，退出帧清理临时句柄。公开/C/FFI、异步、聚合/嵌套、未获认证的泛型、Any 和拥有型非 POD 布局仍不属于该范围。
 
 
 ## Exact incremental verification (Mac Wang 1.0.10)
@@ -61,3 +61,8 @@ The exact CLI above was built immediately before separately authored disjoint op
 ### Current merged 1.0.10 recheck
 
 After the adjacent independent runtime SIMD-detection commit `6d30e52b` and private wide source commit `3798858b`, the current bounded binary-publication candidate was rebuilt with locked offline Cargo. Exact compiler SHA-256 `7866ae4d622d03709cd6bd9e8bd48910adbb2f0e8e8f006fbd7a86b84d1d3578`: private/old wide/generic core 10/10, private ABI/forged guards 2/2, AOT local-only object symbol test 1/1; actual checked Wang fixture source VM, executable WBC and ordinary native each 1/1, zero unsupported. The adjacent optional SIMD controls were also checked: core SIMD byte tests 4/4 and the POSIX native C SIMD/scalar fallback fixture 1/1. This scoped current-source receipt supersedes the prior pre-merge compiler ambiguity; no broader platform or P0 signoff.
+
+
+### Certified private wide generic copies
+
+Existing concrete private flat wide records may now be passed through a certified direct-copy generic function instance. Generic record declarations/layouts remain unsupported. See [wide-copy specialization](specialized-scalar-generics.md#private-wide-pod-direct-copy-specialization) for the exact shape, verification and limitations. The private section21 nominal boundary, callee copy and native hidden sret are unchanged; generic source templates do not become executable public wide symbols.

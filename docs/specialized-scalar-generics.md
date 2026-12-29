@@ -163,3 +163,44 @@ emitted all four specialized symbols with Compilation scope (Local)
 on the immediately prior compiler; final incremental source correction
 only excludes checker-certified non-executable templates from the WBC
 build report. No Linux/Windows execution or whole generics signoff.
+
+
+## Private wide POD direct-copy specialization
+
+Ordinary source templates such as `Identity<T>(value:T)->T`,
+`Select<T>(left:T,right:T,useLeft:bool)->T` and
+`Keep<T,U>(value:T,ignored:U)->T` can specialize on existing concrete
+module-private flat wide POD records (natural layout 20–32 bytes). The
+checked body must directly return a bare argument or select such an argument
+by a certified boolean branch; no forwarding, recursive calls, mutation,
+arbitrary expressions over the wide value, generic record declaration,
+container, mixed owned-reference/string slot, async or exported concrete
+wide-call ABI. One or two ordered slots may contain eligible concrete wide
+POD or exact primitive scalar values. Explicit qualified type arguments
+and inferred arguments share the exact tuple cache and existing budget.
+
+The generated private instance is independently checked against its original
+template and exact substituted signature before admission to the existing
+section21 wide ABI. WBC verifies the sealed nominal TypeHandle even when
+the argument is unused; equal display names and physical layout/hash are
+not sufficient. VM/native retain by-value copies, and native uses the
+existing aligned callee copy/hidden caller-owned sret without public C ABI
+changes or generic boxing claims outside the verified direct-copy case.
+
+Exact Mac Wang 1.0.10 combined candidate compiler SHA-256
+`01ddb5812e38d58660df8bfbfe684ed53042df8cbb119528676e668b5da8a987`.
+Core wide generic 4/4, prior private-wide 4/4 and specialization 23/23;
+native AOT object test 1/1 (five Compilation-local instances, four private
+sret, one ordinary scalar-result instance, no host metadata). Actual
+[fixture](../tests/fixtures/WidePodGeneric/Main.wang) strict ownership
+zero diagnostics, VM/WBC/native each 1/1, unsupported zero. The full
+executable has zero unresolved or skipped specialization templates.
+The core fixture also exercises 32 repeated calls without growing record
+handle count and an actual forged same-layout other-module specialization
+target, rejected at its private wide boundary. No Linux/Windows execution or
+whole generic/layout P0 signoff in this stage.
+
+中文：已有具体私有 20–32B 平坦 POD 支持认证的 Identity/Select/Keep
+一至两个有序泛型槽，显式/推断共用缓存；仅直接值复制/布尔选择，
+禁止复杂泛型、递归、拥有型引用、泛型结构布局及公开 ABI。实际
+三后端通过，保留 section21 精确标称和 native 局部 sret。

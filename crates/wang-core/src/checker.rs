@@ -37,6 +37,7 @@ mod sum;
 
 pub use generic_class::is_generic_class_instance_key;
 pub use specialization::{is_scalar_instance_name, is_nominal_bound_instance_name, GenericInstance, SCALAR_INSTANCE_LIMIT};
+pub(crate) use specialization::{is_wide_copy_template,is_wide_copy_instance_name};
 mod window;
 mod watch_body;
 pub(crate) use watch_body::{BodyProofs, WatchBodyCheck};

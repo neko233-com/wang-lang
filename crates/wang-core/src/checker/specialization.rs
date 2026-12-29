@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 pub(super) const MARKER: &str = "Specialize";
 const PREFIX: &str = "$wang-specialize$";
 const NOMINAL_PREFIX:&str="$wang-nominal-bound$";
+const WIDE_COPY_PREFIX:&str="$wang-wide-copy$";
 pub const SCALAR_INSTANCE_LIMIT: usize = 64;
 const TEMPLATE_DEPTH: usize = 16;
 const TEMPLATE_STATEMENTS: usize = 128;
@@ -84,6 +85,8 @@ struct TemplateSlots {
     params: Vec<Option<usize>>,
     result: TemplateResult,
     domain: ScalarDomain,
+    // Certified ordinary direct value-selection shape, never forwarding.
+    wide_copy:bool,
 }
 
 #[derive(Clone, Copy)]
@@ -132,6 +135,7 @@ impl TemplateSlots {
             params: template.params.iter().map(|(_, ty)| (*ty == Type::TypeParam).then_some(0)).collect(),
             result: TemplateResult::Slot(0),
             domain: ScalarDomain::Scalar,
+            wide_copy:false,
         }
     }
 
@@ -155,6 +159,7 @@ impl TemplateSlots {
                     params: vec![Some(0), Some(0)],
                     result: TemplateResult::Bool,
                     domain: ScalarDomain::Scalar,
+                    wide_copy:false,
                 });
         }
         let result = TemplateResult::Slot(ordinal(&template.ret)?);
@@ -168,7 +173,7 @@ impl TemplateSlots {
         if !(0..template.type_params.len()).all(|slot| params.contains(&Some(slot))) {
             return None;
         }
-        Some(Self { params, result, domain })
+        Some(Self { params, result, domain,wide_copy:false })
     }
 
     fn pair(decl: &FnDecl) -> Option<Self> {
@@ -178,7 +183,7 @@ impl TemplateSlots {
         if !params.contains(&Some(0)) || !params.contains(&Some(1)) {
             return None;
         }
-        Some(Self { params, result, domain: ScalarDomain::Scalar })
+        Some(Self { params, result, domain: ScalarDomain::Scalar,wide_copy:false })
     }
 
     fn parameter(&self, template: &FnDef, name: &str) -> Option<usize> {
@@ -192,9 +197,42 @@ impl TemplateSlots {
 }
 
 pub fn is_scalar_instance_name(name: &str) -> bool {
-    name.starts_with(PREFIX)||is_nominal_bound_instance_name(name)
+    name.starts_with(PREFIX)||is_nominal_bound_instance_name(name)||is_wide_copy_instance_name(name)
 }
 pub fn is_nominal_bound_instance_name(name:&str)->bool{name.starts_with(NOMINAL_PREFIX)}
+pub(crate) fn is_wide_copy_instance_name(name:&str)->bool{name.starts_with(WIDE_COPY_PREFIX)}
+
+/// A narrow direct by-value certificate, independently reusable at final
+/// layout validation. The normal checked template proof also runs first.
+/// No function call, field read, local mutation, recursion or erased result.
+pub(crate) fn is_wide_copy_template(f:&FnDef)->bool{
+    if method_owner(f).is_some()||!f.has_qualified_generic_slots()||!f.annotations.is_empty()
+        ||f.generic_instance.is_some()||f.is_async||f.is_extern||f.name=="main"
+        ||!(1..=2).contains(&f.type_params.len())||!f.take_params.is_empty()||!f.mutable_params.is_empty(){return false;}
+    let Some(slots)=TemplateSlots::qualified(f) else{return false;};
+    if !matches!(slots.result,TemplateResult::Slot(_))||slots.params.iter().zip(&f.params).any(|(slot,(_,ty))|slot.is_none()&&!scalar(ty)){return false;}
+    fn direct(f:&FnDef,slots:&TemplateSlots,body:&Block,depth:usize,budget:&mut usize)->bool{
+        if depth>=TEMPLATE_DEPTH{return false;}
+        body.stmts.iter().all(|stmt|{
+            let Some(next)=budget.checked_sub(1) else{return false;};*budget=next;
+            match stmt{
+                Stmt::Return{value:Some(value),..}=>matches!(&value.kind,ExprKind::Ident(name) if slots.permits_return(f,name)),
+                Stmt::If{cond,then_block,else_block,..}=>{
+                    let valid=matches!(&cond.kind,ExprKind::Bool(_))||matches!(&cond.kind,ExprKind::Ident(name) if f.params.iter().any(|(param,ty)|param==name&&*ty==Type::Bool));
+                    valid&&direct(f,slots,then_block,depth+1,budget)&&else_block.as_ref().is_none_or(|other|direct(f,slots,other,depth+1,budget))
+                }
+                Stmt::Block(inner)=>direct(f,slots,inner,depth+1,budget),
+                _=>false,
+            }
+        })
+    }
+    let Some(body)=f.body.as_ref() else{return false;};
+    let mut budget=TEMPLATE_STATEMENTS;
+    direct(f,&slots,body,0,&mut budget)&&(super::block_returns(body)||{
+        let mut budget=TEMPLATE_STATEMENTS;
+        literal_branches_return(body,0,&mut budget,&bool_literal)
+    })
+}
 
 fn scalar(ty: &Type) -> bool {
     matches!(ty, Type::Bool | Type::Int(_) | Type::UInt(_) | Type::Float(_))
@@ -560,6 +598,7 @@ impl Checker {
                         literal_branches_return(body, 0, &mut return_budget, &bool_literal)
                     })
             }) {
+                slots.wide_copy=proof.forwarded.is_none()&&is_wide_copy_template(f);
                 graph.insert(f.key.clone(), proof.forwarded);
                 proven_slots.insert(f.key.clone(), slots);
             } else if let (Some((span, returned)), TemplateResult::Slot(result)) =
@@ -587,6 +626,16 @@ impl Checker {
         for (module, span, code, reason) in failures {
             self.error_code(module, span, code, reason);
         }
+    }
+
+    fn concrete_wide_copy(&self,ty:&Type)->bool{
+        matches!(ty,Type::Struct(key) if self.structs.get(key).is_some_and(crate::layout::declared_flat_wide_pod))
+    }
+    fn wide_tuple_compatible(&mut self,slots:&TemplateSlots,concrete:&[Type],span:Span)->bool{
+        if !concrete.iter().any(|ty|self.concrete_wide_copy(ty)){return true;}
+        if slots.wide_copy&&concrete.iter().all(|ty|scalar(ty)||self.concrete_wide_copy(ty)){return true;}
+        self.error_code(self.current_module,span,"E_GENERIC_INFERENCE","wide POD copy specialization requires ordinary direct primitive or exact flat wide value slots, never mixed owned references");
+        false
     }
 
     pub(super) fn specialize_call(
@@ -683,7 +732,7 @@ impl Checker {
                 | (Type::LitFloat(_), Some(context @ Type::Float(_))) => context.clone(),
                 _ => settle_literal(actual.clone()),
             };
-            if !slots.domain.accepts(&concrete)
+            if !(slots.domain.accepts(&concrete)||(slots.wide_copy&&self.concrete_wide_copy(&concrete)))
                 || inferred[slot].as_ref().is_some_and(|previous| *previous != concrete)
             {
                 self.error_code(self.current_module, arg.span, "E_GENERIC_INFERENCE", format!(
@@ -699,6 +748,7 @@ impl Checker {
         }
         let concrete: Vec<_> = inferred.into_iter().take(template.type_params.len())
             .map(|ty| ty.expect("verified type parameter has an input")).collect();
+        if !self.wide_tuple_compatible(&slots,&concrete,span){return Type::Error;}
         let result_type = slots.result.resolve(&concrete);
         let Some(name) = self.enqueue_specialization(template, &slots.params, concrete, &result_type, span) else {
             return Type::Error;
@@ -764,7 +814,7 @@ impl Checker {
                 return Type::Error;
             }
             let ty = settle_literal(ty);
-            if !slots.domain.accepts(&ty) {
+            if !(slots.domain.accepts(&ty)||(slots.wide_copy&&self.concrete_wide_copy(&ty))) {
                 self.error_code(self.current_module, ty_ref.span, "E_GENERIC_INFERENCE", format!(
                     "explicit type argument `{}` for `{}` must be a {}",
                     ty, template.type_params[index], slots.domain.inference_description()
@@ -787,6 +837,7 @@ impl Checker {
                 return Type::Error;
             }
         }
+        if !self.wide_tuple_compatible(&slots,&concrete,span){return Type::Error;}
         let result_type = slots.result.resolve(&concrete);
         let Some(name) = self.enqueue_specialization(template, &slots.params, concrete, &result_type, span) else {
             return Type::Error;
@@ -806,7 +857,9 @@ impl Checker {
         &mut self, template: &FnDef, slots: &[Option<usize>], concrete: Vec<Type>,
         result_type: &Type, span: Span,
     ) -> Option<String> {
-        let prefix=if self.nominal_bounds.interface(&template.key).is_some(){NOMINAL_PREFIX}else{PREFIX};
+        let prefix=if self.nominal_bounds.interface(&template.key).is_some(){NOMINAL_PREFIX}
+            else if self.scalar_specialization.verified.get(&template.key).is_some_and(|slots|slots.wide_copy)&&concrete.iter().any(|ty|self.concrete_wide_copy(ty)){WIDE_COPY_PREFIX}
+            else{PREFIX};
         let mut name = format!("{prefix}{}", template.name);
         for ty in &concrete {
             name.push('$');

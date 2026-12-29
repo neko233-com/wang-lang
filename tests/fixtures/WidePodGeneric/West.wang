@@ -1,0 +1,22 @@
+import "Generic.wang" as generic;
+struct Capsule {head:int32;signed:int64;scalar:float32;unsigned:uint64;}
+struct Marker {a:int32;b:int32;c:int32;d:int32;e:int32;}
+pub fn Probe()->int64 {
+    var original=new Capsule {head:3,signed:9007199254740993,scalar:-0.0,unsigned:18446744073709551615};
+    const snapshot=generic.Identity(original);
+    const explicit=generic.Identity<Capsule>(original);
+    const replacement=new Capsule {head:8,signed:7,scalar:1.5,unsigned:9};
+    const selected=generic.Select(false,original,replacement);
+    const tag=new Marker {a:1,b:2,c:3,d:4,e:5};
+    const kept=generic.Keep<Capsule,Marker>(original,tag);
+    const scalar=generic.Keep<int64,Capsule>(9007199254740993,original);
+    original=replacement;
+    AssertEq(snapshot.head,3);
+    AssertEq(explicit.signed,9007199254740993);
+    AssertEq(Math.Float32ToBits(snapshot.scalar),2147483648);
+    AssertEq(kept.unsigned,18446744073709551615);
+    AssertEq(selected.head,8);
+    AssertEq(original.signed,7);
+    AssertEq(scalar,9007199254740993);
+    return snapshot.signed;
+}

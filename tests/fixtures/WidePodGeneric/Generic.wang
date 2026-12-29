@@ -1,0 +1,6 @@
+pub fn Identity<T>(value:T)->T {return value;}
+pub fn Select<T>(first:bool,left:T,right:T)->T {
+    if (first) {return left;}
+    return right;
+}
+pub fn Keep<T,U>(value:T,other:U)->T{return value;}

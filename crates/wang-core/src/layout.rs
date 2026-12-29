@@ -500,6 +500,43 @@ pub(crate) fn declared_wide_local(def: &StructDef) -> bool {
     end.next_multiple_of(align) > 16
 }
 
+/// Exact pre-layout eligibility for generic private by-value copying.
+/// A declaration must already be a concrete non-exported flat scalar record.
+pub(crate) fn declared_flat_wide_pod(def:&StructDef)->bool{
+    if !def.is_value||def.is_pub||def.generic_instance.is_some()||!def.type_params.is_empty()
+        ||!def.annotations.is_empty()||!(3..=MAX_LOCAL_WORDS).contains(&def.fields.len()){return false;}
+    let mut end=0u32;let mut align=4u32;
+    for (_,ty,_) in &def.fields{
+        let width=match ty{
+            Type::Int(IntTy::I32)|Type::UInt(UIntTy::U32)|Type::Float(FloatTy::F32)=>4,
+            Type::Int(IntTy::I64)|Type::UInt(UIntTy::U64)=>8,
+            _=>return false,
+        };
+        end=end.next_multiple_of(width)+width;
+        align=align.max(width);
+    }
+    (20..=32).contains(&end.next_multiple_of(align))
+}
+
+fn checked_wide_copy_instance(project:&CheckedProject,function:&crate::checker::FnDef)->bool{
+    if !crate::checker::is_wide_copy_instance_name(&function.name){return false;}
+    let Some(origin)=function.generic_instance.as_ref() else{return false;};
+    let Some(template)=project.functions.get(&origin.template) else{return false;};
+    if !crate::checker::is_wide_copy_template(template)||template.type_params.len()!=origin.concrete_types.len()
+        ||function.params.len()!=template.params.len()||function.module!=template.module{return false;}
+    let substitute=|ty:&Type|match ty{
+        Type::GenericSlot{declaration,ordinal} if declaration==&template.key=>origin.concrete_types.get(*ordinal),
+        _=>None,
+    };
+    if substitute(&template.ret)!=Some(&function.ret){return false;}
+    if !function.params.iter().zip(&template.params).all(|((actual_name,actual),(name,ty))|
+        actual_name==name&&substitute(ty).unwrap_or(ty)==actual){return false;}
+    let wide=|ty:&Type|matches!(ty,Type::Struct(key) if project.structs.get(key).is_some_and(declared_flat_wide_pod)
+        &&project.value_layout(key).is_some_and(ValueLayout::is_local_wide));
+    origin.concrete_types.iter().any(wide)&&origin.concrete_types.iter().all(|ty|
+        wide(ty)||matches!(ty,Type::Bool|Type::Int(_)|Type::UInt(_)|Type::Float(_)))
+}
+
 pub(crate) fn check(project: &mut CheckedProject) -> Vec<Diagnostic> {
     let mut defs: Vec<_> = project.structs.values()
         .filter(|d| d.is_value && d.type_params.is_empty())
@@ -527,8 +564,9 @@ pub(crate) fn check(project: &mut CheckedProject) -> Vec<Diagnostic> {
         if wide(&function.ret) || function.params.iter().any(|(_, ty)| wide(ty)) {
             let scalar=|ty:&Type|matches!(ty,Type::Bool|Type::Int(_)|Type::UInt(_)|Type::Float(_));
             let private= !function.is_pub && !function.is_async && !function.is_extern && function.body.is_some() &&
-                function.key==format!("m{}::{}",function.module,function.name)&&function.name!="main"&&!function.name.starts_with('$')&&
-                function.type_params.is_empty()&&function.generic_instance.is_none()&&function.annotations.is_empty()&&function.take_params.is_empty()&&function.mutable_params.is_empty()&&
+                function.key==format!("m{}::{}",function.module,function.name)&&function.name!="main"&&
+                ((!function.name.starts_with('$')&&function.generic_instance.is_none())||checked_wide_copy_instance(project,function))&&
+                function.type_params.is_empty()&&function.annotations.is_empty()&&function.take_params.is_empty()&&function.mutable_params.is_empty()&&
                 (function.ret==Type::Void||scalar(&function.ret)||wide(&function.ret))&&function.params.iter().all(|(_,ty)|scalar(ty)||wide(ty));
             if private{continue;}
             diagnostics.push(Diagnostic::error_code(Some(project.modules[function.module].source.clone()), function.span,
