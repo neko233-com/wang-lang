@@ -239,11 +239,11 @@ wang run             # 解释执行入口
 
 ```toml
 [modules]
-allow = ["core", "http", "json"]
-deny = ["gpu"]
+allow = ["package:BigInt", "package:IoStreams", "Io"]
+deny = ["package:TlsRaw"]
 
 [modules.profiles.server]
-allow = ["core", "http", "db", "otel"]
+allow = ["package:BigInt", "Io"]
 ```
 
 解析语义（已落地，见 `manifest.rs::ModulePolicy`）：
@@ -256,13 +256,13 @@ allow = ["core", "http", "db", "otel"]
 
 编译期拒绝（2026-12-08 实测）：被禁用模块的外部包 `import` 与 `mod.*` builtin 命名空间调用在 `check` 阶段报 `E_MODULE_DENIED`（错误码 + 模块名 + span + 允许列表 note），退出非 0，不静默回退解释器。
 
-**内置包授权变更（已写待验）**：内置包免写依赖声明，不再免模块授权。受限工程应把实际使用的内置包和传递依赖加入生效 allow，并保留各自的宿主命名空间授权。例如 `import bigint as wide;` 检查 `bigint`，不是 `wide`；选中 profile 的 deny 仍压过 allow。文件路径导入不根据同名文件推断包权限。无策略工程无需改动。
+**当前内置包授权（`b1baa38d` 定向实测）**：内置包免写依赖声明，不免模块授权。使用 `package:<CanonicalName>` 明确授权实际使用的内置包及必要传递依赖，并分别授权实际宿主命名空间。例如 `import BigInt as Wide;` 检查 `package:BigInt`，不是显示别名 `Wide`。旧精确拼写 `bigint` 仅兼容映射到相同包身份；不通用大小写折叠。选中 profile 的 deny 压过等价包 allow。`package:IoStreams`（旧 `io`）不授予 native `Io`，native `Io` 也不授予该包；`FileSystem`/`Fs`、`OperatingSystem`/`Os` 同理。文件路径导入不按同名猜测包授权；外部 Git 依赖精确键与锁定来源不变。无策略工程无需改动。详见 [module identity and capability namespaces](module-identity.md)。
 
-内存构建按导入取嵌入源码；VM 在迁移旧状态前同时回查原始包名和宿主命名空间。`wang build --mode lib --profile NAME` 用所选 profile 检查并降低 WBC；`WANGWBC1` 容器以 section 9 `required_capabilities` 记录所需模块根与 `Ffi` / `NativePointer`，以 section 10 策略快照（`Lib2Image.policy`，构建期写出排序 allow 与排序裁剪 deny，显式空 profile 通过 `profiles.default` 保留）记录生效模块策略；VM/Embed 在安装前按宿主 `allowed_modules` / `allow_ffi` / `allow_native_pointer` 与归档内 profile 策略校验（拒绝保留旧代）；容器在 section 11 记录所选 profile 名并用于 profile 名诊断，在 section 12 记录静态路径清单供宿主安装前预检（Embed `allowed_paths` 与 `wang-host::HostPolicy`）；`wang-host` 路径式 C ABI 新增 `wang_host_run_with_modules` / `wang_host_run_watch_with_modules`，C 会话 ABI 新增 `wang_host_session_create_with_modules`（默认 `create` 保持不限制）；`wang_host_run_with_policy` 与 `wang_host_session_create_with_policy` 接受宿主 manifest `HostPolicy`（模块策略、profile 名与 `allowed_paths`），在安装前及后续 apply 校验 `required_capabilities` 与静态路径清单（拒绝返回 3，无效名单返回 1），未传名单的 `wang_host_run[_watch]` 保持默认不限制（见 `openspec/specs/module-gating/spec.md` M7）；该行为不等于归档签名校验；归档策略拒绝时的 profile 名诊断来自 section 11 所选 profile 名。
+内存构建按导入取嵌入源码；VM 在迁移旧状态前分别回查 canonical 包授权与精确宿主命名空间；旧归档明确的历史包授权 token 按受检映射兼容。`wang build --mode lib --profile NAME` 用所选 profile 检查并降低 WBC；`WANGWBC1` 容器以 section 9 `required_capabilities` 记录所需模块根与 `Ffi` / `NativePointer`，以 section 10 策略快照（`Lib2Image.policy`，构建期写出排序 allow 与排序裁剪 deny，显式空 profile 通过 `profiles.default` 保留）记录生效模块策略；VM/Embed 在安装前按宿主 `allowed_modules` / `allow_ffi` / `allow_native_pointer` 与归档内 profile 策略校验（拒绝保留旧代）；容器在 section 11 记录所选 profile 名并用于 profile 名诊断，在 section 12 记录静态路径清单供宿主安装前预检（Embed `allowed_paths` 与 `wang-host::HostPolicy`）；`wang-host` 路径式 C ABI 新增 `wang_host_run_with_modules` / `wang_host_run_watch_with_modules`，C 会话 ABI 新增 `wang_host_session_create_with_modules`（默认 `create` 保持不限制）；`wang_host_run_with_policy` 与 `wang_host_session_create_with_policy` 接受宿主 manifest `HostPolicy`（模块策略、profile 名与 `allowed_paths`），在安装前及后续 apply 校验 `required_capabilities` 与静态路径清单（拒绝返回 3，无效名单返回 1），未传名单的 `wang_host_run[_watch]` 保持默认不限制（见 `openspec/specs/module-gating/spec.md` M7）；该行为不等于归档签名校验；归档策略拒绝时的 profile 名诊断来自 section 11 所选 profile 名。
 
 运行时回查：源码 VM 装载完成后比对程序引用的模块集合 ⊆ 允许集合；越界返回结构化 `E_MODULE_DENIED` 诊断并终止，不打印警告继续跑。`wang run` 从构建结果注入允许集合；`Vm::load_hybrid_module` / `reload_hybrid_module` / watch 与 `wang-embed` 安装前按 WBC `required_capabilities` 及归档 section 10 profile 策略接入预安装准入，`wang-host` 路径式 C ABI 的 `with_modules` 入口与 C 会话 ABI 的 `wang_host_session_create_with_modules` 接入预安装准入，默认入口未传名单时保持不限制。
 
-native AOT 裁剪（2026-12-10 实测）：`build-bin --backend native` 把清单 `[modules].deny`（含选中 profile 的 `deny` 并集）连同 CLI `--prune=<name>,...` 一起作为裁剪集合注入 `Build.pruned_modules`。AOT 后端按模块可达性处理：被裁模块的用户函数体、模块全局 / 静态数据不发射；可达扫描一旦碰到被裁模块的函数，或代码生成碰到被裁 builtin 命名空间调用，**编译期直接报错**（不生成调用、不拖到链接期崩）。`--profile` 透传不变。VM bundle（`--backend vm` / `build-lib`）不做代码剔除，仍走 check 拒绝 + VM 装载回查。
+native AOT 裁剪（2026-12-10 实测）：`build-bin --backend native` 把清单 `[modules].deny`（含选中 profile 的 `deny` 并集）连同 CLI `--prune=<name>,...` 一起作为裁剪集合注入 `Build.pruned_modules`。AOT 后端按模块可达性处理：被裁模块的用户函数体、模块全局 / 静态数据不发射；可达扫描一旦碰到被裁模块的函数，或代码生成碰到被裁 builtin 命名空间调用，**编译期直接报错**（不生成调用、不拖到链接期崩）。`--profile` 透传不变。VM bundle（`--backend vm` / `build-lib`）不做代码剔除，仍走 check 拒绝 + VM 装载回查。 当前 `b1baa38d` 区分外部显式 AOT pruning 兼容入口与包策略：`--prune package:IoStreams` 明确裁掉内置模块而非 native `Io`，旧 raw `--prune io` 保留原生裁剪语义，不能把两者混为一个规范。此方向性实际 Win64 cross-link 已验，不等于物理 Windows 执行。
 
 > 已写待验：native 构建按实际生成的调用声明运行时导入，并在 `wang.pack.json` 记录[保留路径与对象、映像证据](native-retention.md)。能证明调用被拒、对象未声明某个符号和最终制品没有对应代码或数据，是三件不同的事。
 

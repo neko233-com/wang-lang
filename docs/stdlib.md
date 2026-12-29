@@ -130,44 +130,46 @@ fn main() {
 
 ## 0.1 内置官方包
 
-以下包编译进编译器与 VM，`import` 即用，**不需要 `wang.toml` 依赖**，源码 VM / WBC 运行时 / native AOT / Wasm 共用同一份 Wang 源码：
+以下 36 个 canonical PascalCase 内置模块编译进编译器，`import` 即用，**不需要 `wang.toml` 依赖**。各后端使用同一份 Wang 源码，不表示所有宿主调用在所有平台可运行；`TlsRaw` 为可选 partial，实际 provider 范围见其契约。旧精确拼写仅兼容同一模块身份，旧文档历史例子可能保留旧拼写；新代码使用下表，不通用大小写折叠。能力限制用 `package:<CanonicalName>`，native `Io`/`Fs`/`Os` 独立授权（[规则与证据](module-identity.md)）：
 
 | 包 | 导入 | 说明 | 文档 |
 |---|---|---|---|
-| baseenc | `import baseenc;` | Base32 / Base32hex / Base64 / Base64URL 严格字节编解码 | [baseenc.md](./baseenc.md) |
-| utf8 | `import utf8;` | Unicode 标量编解码、跨块校验与错误定位 | [utf8.md](./utf8.md) |
-| uri | `import uri;` | HTTP 引用解析、转义与有序表单 | [uri.md](./uri.md) |
-| jsonwire | `import jsonwire;` | 有界 JSON 字节线格式扫描、字符串转义与 int64/uint64 精确整数窗口读取 | [jsonwire.md](./jsonwire.md) |
-| bigint | `import bigint;` | 任意精度整数与进制转换 | [bigint.md](./bigint.md) |
-| soa | `import soa;` | 显式列式 SoA Int32/UInt32/Float32 存储与位访问 | [soa.md](./soa.md) |
-| soa_float | `import soa_float;` | SoA Float32 列可选数值访问、点积与错误边界（依赖 Math） | [soa-float.md](./soa-float.md) |
-| binary | `import binary;` | 大小端定宽字段、全宽 uint64、ZigZag、无符号变长整数和重叠复制 | [binary.md](./binary.md) |
-| binary_float | `import binary_float;` | 显式大小端 binary16/binary32/binary64 数值读写；Windows x64 源码 VM 和原生已验证；WBC 归档覆盖按 `WANGWBC1` 套件核对 | [binary-float.md](./binary-float.md) |
-| framing | `import framing;` | 三种长度前缀、帧上限与分块解码 | [framing.md](./framing.md) |
-| checksum | `import checksum;` | CRC-32、CRC-32C、Adler-32 与分块合并 | [checksum.md](./checksum.md) |
-| zlib | `import zlib;` | 单流有界 RFC 1950/1951 DEFLATE 解码，含存储/固定/动态块 | [zlib.md](./zlib.md) |
-| csvbytes | `import csvbytes;` | 有界 UTF-8 CSV 字节窗口与规范字节批次 | [csvbytes.md](./csvbytes.md) |
-| csvstream | `import csvstream;` | 分块读写分隔文本、引号与记录限额 | [csvstream.md](./csvstream.md) |
-| decimal | `import decimal;` | 精确小数与舍入策略 | [decimal.md](./decimal.md) |
-| datetime | `import datetime;` | Joda-Time 风格不可变日期时间、格式化、ISO-8601、Duration | [datetime.md](./datetime.md) |
-| cron | `import cron;` | 五字段 cron 解析、匹配、`next_after` / `next_matches` | [cron.md](./cron.md) |
-| cli | `import cli;` | ANSI/真彩色、表格、进度条、Spinner、光标与超链接 | [cli.md](./cli.md) |
-| stopwatch | `import stopwatch;` | 单调毫秒秒表、链式 start/stop/reset/restart、lap、秒与浮点秒 | [stopwatch.md](./stopwatch.md) |
-| heap | `import heap;` | 稳定最小和最大优先队列 | [heap.md](./heap.md) |
-| timer | `import timer;` | 显式推进时间、取消和周期调度 | [timer.md](./timer.md) |
-| flags | `import flags;` | 命令行选项、重复参数与帮助 | [flags.md](./flags.md) |
-| fs | `import fs;` | 沙箱化跨平台文件系统：读写、流式、元数据、目录遍历、原子写、能力令牌 | [fs.md](./fs.md) |
-| io | `import io;` | 句柄/流 IO 门面：open/read/write/seek/close、整文件读写、gather/scatter、轮询 watch 原语；叠在 `fs` 同一套 `sys.*` 沙箱原语之上 | [io.md](./io.md) |
-| os | `import os;` | 环境变量、参数、cwd、时钟、locale、stdio 桥接、平台名 | [os.md](./os.md) |
-| sync | `import sync;` | 语言原生并发原语：Mutex/RwLock/Semaphore/CondVar/Once/WaitGroup/Barrier + AtomicI64/AtomicBool；解释器单线程语义，native 真线程 | [sync.md](./sync.md) |
-| server | `import server;` | 线程化 TCP 服务 + 长度前缀二进制 RPC（echo / add）；Web 经宿主桥接或按 profile 屏蔽 | [server.md](./server.md) |
-| yamlconfig | `import yamlconfig;` | 单文档 YAML 配置子集 | [yamlconfig.md](./yamlconfig.md) |
-| png | `import png;` | 限额、可复现的 RGBA8 PNG 输出，固定存储块，不含解码 | [png.md](./png.md) |
-| png_compressed | `import png_compressed;` | 显式压缩 RGBA8 PNG 解码（依赖 png/zlib，过滤器 0–4） | [png-compressed.md](./png-compressed.md) |
-| ticktrace | `import ticktrace;` | 有界有序 int64 帧轨迹首处差异比较 | [ticktrace.md](./ticktrace.md) |
-| minstd | `import minstd;` | 显式状态的 48271 兼容回放、对数跳步和有预算下标；不是安全随机源 | [minstd.md](./minstd.md) |
-| hit2d | `import hit2d;` | int32 方向、闭线段相交及受限 SoA 多边形点选 | [hit2d.md](./hit2d.md) |
-| wav | `import wav;` | 受限单/双声道 RIFF PCM16 检查与导出，不含播放 | [wav.md](./wav.md) |
+| BaseEnc | `import BaseEnc;` | Base32 / Base32hex / Base64 / Base64URL 严格字节编解码 | [baseenc.md](./baseenc.md) |
+| Utf8 | `import Utf8;` | Unicode 标量编解码、跨块校验与错误定位 | [utf8.md](./utf8.md) |
+| Uri | `import Uri;` | HTTP 引用解析、转义与有序表单 | [uri.md](./uri.md) |
+| JsonWire | `import JsonWire;` | 有界 JSON 字节线格式扫描、字符串转义与 int64/uint64 精确整数窗口读取 | [jsonwire.md](./jsonwire.md) |
+| BigInt | `import BigInt;` | 任意精度整数与进制转换 | [bigint.md](./bigint.md) |
+| Soa | `import Soa;` | 显式列式 SoA Int32/UInt32/Float32 存储与位访问 | [soa.md](./soa.md) |
+| SoaFloat | `import SoaFloat;` | SoA Float32 列可选数值访问、点积与错误边界（依赖 Math） | [soa-float.md](./soa-float.md) |
+| Binary | `import Binary;` | 大小端定宽字段、全宽 uint64、ZigZag、无符号变长整数和重叠复制 | [binary.md](./binary.md) |
+| BinaryFloat | `import BinaryFloat;` | 显式大小端 binary16/binary32/binary64 数值读写；Windows x64 源码 VM 和原生已验证；WBC 归档覆盖按 `WANGWBC1` 套件核对 | [binary-float.md](./binary-float.md) |
+| Framing | `import Framing;` | 三种长度前缀、帧上限与分块解码 | [framing.md](./framing.md) |
+| Checksum | `import Checksum;` | CRC-32、CRC-32C、Adler-32 与分块合并 | [checksum.md](./checksum.md) |
+| Zlib | `import Zlib;` | 单流有界 RFC 1950/1951 DEFLATE 解码，含存储/固定/动态块 | [zlib.md](./zlib.md) |
+| CsvBytes | `import CsvBytes;` | 有界 UTF-8 CSV 字节窗口与规范字节批次 | [csvbytes.md](./csvbytes.md) |
+| CsvStream | `import CsvStream;` | 分块读写分隔文本、引号与记录限额 | [csvstream.md](./csvstream.md) |
+| Decimal | `import Decimal;` | 精确小数与舍入策略 | [decimal.md](./decimal.md) |
+| DateTime | `import DateTime;` | Joda-Time 风格不可变日期时间、格式化、ISO-8601、Duration | [datetime.md](./datetime.md) |
+| Cron | `import Cron;` | 五字段 cron 解析、匹配、`next_after` / `next_matches` | [cron.md](./cron.md) |
+| Cli | `import Cli;` | ANSI/真彩色、表格、进度条、Spinner、光标与超链接 | [cli.md](./cli.md) |
+| Stopwatch | `import Stopwatch;` | 单调毫秒秒表、链式 start/stop/reset/restart、lap、秒与浮点秒 | [stopwatch.md](./stopwatch.md) |
+| Heap | `import Heap;` | 稳定最小和最大优先队列 | [heap.md](./heap.md) |
+| Timer | `import Timer;` | 显式推进时间、取消和周期调度 | [timer.md](./timer.md) |
+| TimerWheel | `import TimerWheel;` | 稀疏 radix-16 时间轮、作用域代际票据、64 位逻辑时间与有界批次 | [timer-wheel.md](./timer-wheel.md) |
+| Flags | `import Flags;` | 命令行选项、重复参数与帮助 | [flags.md](./flags.md) |
+| FileSystem | `import FileSystem;` | 沙箱化跨平台文件系统：读写、流式、元数据、目录遍历、原子写、能力令牌 | [fs.md](./fs.md) |
+| IoStreams | `import IoStreams;` | 句柄/流 IO 门面：open/read/write/seek/close、整文件读写、gather/scatter、轮询 watch 原语；叠在 `FileSystem` 同一套宿主 沙箱原语之上 | [io.md](./io.md) |
+| OperatingSystem | `import OperatingSystem;` | 环境变量、参数、cwd、时钟、locale、stdio 桥接、平台名 | [os.md](./os.md) |
+| Sync | `import Sync;` | 语言原生并发原语：Mutex/RwLock/Semaphore/CondVar/Once/WaitGroup/Barrier + AtomicI64/AtomicBool；解释器单线程语义，native 真线程 | [sync.md](./sync.md) |
+| TlsRaw | `import TlsRaw;` | 可选 partial typed TLS facade；明确 native provider 与未支持执行范围 | [tlsraw.md](./tlsraw.md) |
+| Server | `import Server;` | 线程化 TCP 服务 + 长度前缀二进制 RPC（echo / add）；Web 经宿主桥接或按 profile 屏蔽 | [server.md](./server.md) |
+| YamlConfig | `import YamlConfig;` | 单文档 YAML 配置子集 | [yamlconfig.md](./yamlconfig.md) |
+| Png | `import Png;` | 限额、可复现的 RGBA8 PNG 输出，固定存储块，不含解码 | [png.md](./png.md) |
+| PngCompressed | `import PngCompressed;` | 显式压缩 RGBA8 PNG 解码（依赖 Png/Zlib，过滤器 0–4） | [png-compressed.md](./png-compressed.md) |
+| TickTrace | `import TickTrace;` | 有界有序 int64 帧轨迹首处差异比较 | [ticktrace.md](./ticktrace.md) |
+| MinStd | `import MinStd;` | 显式状态的 48271 兼容回放、对数跳步和有预算下标；不是安全随机源 | [minstd.md](./minstd.md) |
+| Hit2D | `import Hit2D;` | int32 方向、闭线段相交及受限 SoA 多边形点选 | [hit2d.md](./hit2d.md) |
+| Wav | `import Wav;` | 受限单/双声道 RIFF PCM16 检查与导出，不含播放 | [wav.md](./wav.md) |
 
 内置包源码位于 `crates/wang-core/stdlib/`，注册表为 `crates/wang-core/src/builtin_packages.rs`。外部 Git 库与内置包是两条不同通道：常用基础能力进标准库，可选生态进 `libraries/` 独立仓库。
 
