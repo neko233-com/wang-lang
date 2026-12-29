@@ -8123,6 +8123,21 @@ impl Checker {
                     if valid{ret}else{Type::Error}
                 }
             }
+            "Sys.GuiSurfaceOpen" | "Sys.GuiSubmitFrame" | "Sys.GuiReadback" | "Sys.GuiSurfaceClose" => {
+                let i32ty=Type::Int(IntTy::I32);let i64ty=Type::Int(IntTy::I64);
+                let (expected,payload)=match name {
+                    "Sys.GuiSurfaceOpen"=>(vec![i32ty;4],SumPayload::Signed(SumWidth::W64)),
+                    "Sys.GuiSubmitFrame"=>(vec![i64ty,Type::Bytes],SumPayload::Bool),
+                    "Sys.GuiReadback"=>(vec![i64ty;2],SumPayload::OwnedBytes),
+                    _=>(vec![i64ty],SumPayload::Bool),
+                };
+                if args.len()!=expected.len(){simple(self,args,&expected,Type::Error)}else{
+                    let mut valid=true;for(arg,ty)in args.iter().zip(expected){let actual=self.check_expr(arg,None);
+                        if matches!(ty,Type::Int(_))&&matches!(&actual,Type::LitInt(_)){valid &= !self.coerce(arg,actual,&ty).is_error();}
+                        else if actual!=ty{if !actual.is_error(){self.error_code(module,arg.span,"E_GUI_SURFACE_TYPE","typed GPU surface requires exact signed int32 dimensions/backend/mode, signed int64 handle/cap and owned bytes");}valid=false;}
+                    }if valid{Type::InlineSum(InlineSum::Result(payload,SumPayload::OwnedStr))}else{Type::Error}
+                }
+            }
             "Sys.FsOpenByteReader" | "Sys.FsByteReaderSize" | "Sys.FsReadByteReaderRange" | "Sys.FsCloseByteReader" | "Sys.FsByteReaderValidatePrivate" | "Sys.FsReadPrivateByteReader" => {
                 let i64ty = Type::Int(IntTy::I64);
                 let (expected, payload) = match name {

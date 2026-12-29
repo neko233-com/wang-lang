@@ -174,7 +174,7 @@ use crate::hybrid::bytecode::{
     BUILTIN_HOST_CALL_REF, BUILTIN_HOST_CALL_STR, BUILTIN_HOST_CALL_I32,
     BUILTIN_HOST_CALL_I64, BUILTIN_HOST_CALL_VOID, BUILTIN_HOST_CALL_F64,
     BUILTIN_NET_TRY_UDP_BIND, BUILTIN_NET_TRY_TCP_LISTEN, BUILTIN_NET_TRY_TCP_CONNECT, BUILTIN_NET_TRY_TCP_EXCHANGE,
-    BUILTIN_NET_TRY_TCP_SEND, BUILTIN_NET_TRY_TCP_RECV, BUILTIN_FS_READ_BYTE_RANGE, BUILTIN_FS_OPEN_BYTE_READER, BUILTIN_FS_BYTE_READER_SIZE, BUILTIN_FS_READ_BYTE_READER_RANGE, BUILTIN_FS_CLOSE_BYTE_READER, BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE, BUILTIN_FS_READ_PRIVATE_BYTE_READER, BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC, BUILTIN_CRYPTO_SECURE_RANDOM_BYTES, BUILTIN_CRYPTO_VERIFY_ED25519, BUILTIN_FS_OPEN_NEW_BYTE_WRITER, BUILTIN_FS_APPEND_BYTE_WRITER, BUILTIN_FS_COMMIT_BYTE_WRITER, BUILTIN_FS_ABORT_BYTE_WRITER,
+    BUILTIN_NET_TRY_TCP_SEND, BUILTIN_NET_TRY_TCP_RECV, BUILTIN_FS_READ_BYTE_RANGE, BUILTIN_FS_OPEN_BYTE_READER, BUILTIN_FS_BYTE_READER_SIZE, BUILTIN_FS_READ_BYTE_READER_RANGE, BUILTIN_FS_CLOSE_BYTE_READER, BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE, BUILTIN_FS_READ_PRIVATE_BYTE_READER, BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC, BUILTIN_CRYPTO_SECURE_RANDOM_BYTES, BUILTIN_CRYPTO_VERIFY_ED25519, BUILTIN_GUI_SURFACE_OPEN, BUILTIN_GUI_SUBMIT_FRAME, BUILTIN_GUI_READBACK, BUILTIN_GUI_SURFACE_CLOSE, BUILTIN_FS_OPEN_NEW_BYTE_WRITER, BUILTIN_FS_APPEND_BYTE_WRITER, BUILTIN_FS_COMMIT_BYTE_WRITER, BUILTIN_FS_ABORT_BYTE_WRITER,
 };
 use crate::hybrid::container::{Lib2Error, Lib2Image};
 use crate::hybrid::image::{ExportKind, FieldDef, TypeDef, TypeKind, TypeRef, WangImage};
@@ -4977,6 +4977,17 @@ impl VmHost for HybridHost<'_> {
                 }
                 #[cfg(target_arch = "wasm32")]
                 { Err(VmError::Native("checked atomic byte publication is unavailable on WebAssembly".into())) }
+            }
+            BUILTIN_GUI_SURFACE_OPEN|BUILTIN_GUI_SUBMIT_FRAME|BUILTIN_GUI_READBACK|BUILTIN_GUI_SURFACE_CLOSE=>{
+                let payload=match builtin {
+                    BUILTIN_GUI_SURFACE_OPEN=>{if !matches!(args,[BcValue::I32(_),BcValue::I32(_),BcValue::I32(_),BcValue::I32(_)]){return Err(VmError::Native("invalid GUI surface open carriers".into()));}SumPayload::Signed(SumWidth::W64)},
+                    BUILTIN_GUI_SUBMIT_FRAME=>{if !matches!(args,[BcValue::I64(_),BcValue::Ref(_)])||!matches!(ref_arg(handles,1)?,HostValue::Bytes(_)){return Err(VmError::Native("invalid GUI surface submit carriers".into()));}SumPayload::Bool},
+                    BUILTIN_GUI_READBACK=>{if !matches!(args,[BcValue::I64(_),BcValue::I64(_)]){return Err(VmError::Native("invalid GUI surface readback carriers".into()));}SumPayload::OwnedBytes},
+                    _=>{if !matches!(args,[BcValue::I64(_)]){return Err(VmError::Native("invalid GUI surface close carrier".into()));}SumPayload::Bool},
+                };
+                let layout=InlineSum::Result(payload,SumPayload::OwnedStr);
+                let result=HostValue::sum_value(layout,InlineVariant::Err,Some(&HostValue::str("Unsupported"))).ok_or_else(||VmError::Native("invalid GUI surface unavailable Result".into()))?;
+                Ok(ret_value(handles,result))
             }
             BUILTIN_CRYPTO_VERIFY_ED25519 => {
                 if args.len()!=3 {return Err(VmError::Native("invalid Ed25519 arity".into()));}

@@ -144,7 +144,7 @@ use crate::hybrid::bytecode::{
     BUILTIN_HOST_CALL_REF, BUILTIN_HOST_CALL_STR, BUILTIN_HOST_CALL_I32,
     BUILTIN_HOST_CALL_I64, BUILTIN_HOST_CALL_VOID, BUILTIN_HOST_CALL_F64,
     BUILTIN_NET_TRY_UDP_BIND, BUILTIN_NET_TRY_TCP_LISTEN, BUILTIN_NET_TRY_TCP_CONNECT, BUILTIN_NET_TRY_TCP_EXCHANGE,
-    BUILTIN_NET_TRY_TCP_SEND, BUILTIN_NET_TRY_TCP_RECV, BUILTIN_FS_READ_BYTE_RANGE, BUILTIN_FS_OPEN_BYTE_READER, BUILTIN_FS_BYTE_READER_SIZE, BUILTIN_FS_READ_BYTE_READER_RANGE, BUILTIN_FS_CLOSE_BYTE_READER, BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE, BUILTIN_FS_READ_PRIVATE_BYTE_READER, BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC, BUILTIN_CRYPTO_SECURE_RANDOM_BYTES, BUILTIN_CRYPTO_VERIFY_ED25519, BUILTIN_FS_OPEN_NEW_BYTE_WRITER, BUILTIN_FS_APPEND_BYTE_WRITER, BUILTIN_FS_COMMIT_BYTE_WRITER, BUILTIN_FS_ABORT_BYTE_WRITER,
+    BUILTIN_NET_TRY_TCP_SEND, BUILTIN_NET_TRY_TCP_RECV, BUILTIN_FS_READ_BYTE_RANGE, BUILTIN_FS_OPEN_BYTE_READER, BUILTIN_FS_BYTE_READER_SIZE, BUILTIN_FS_READ_BYTE_READER_RANGE, BUILTIN_FS_CLOSE_BYTE_READER, BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE, BUILTIN_FS_READ_PRIVATE_BYTE_READER, BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC, BUILTIN_CRYPTO_SECURE_RANDOM_BYTES, BUILTIN_CRYPTO_VERIFY_ED25519, BUILTIN_GUI_SURFACE_OPEN, BUILTIN_GUI_SUBMIT_FRAME, BUILTIN_GUI_READBACK, BUILTIN_GUI_SURFACE_CLOSE, BUILTIN_FS_OPEN_NEW_BYTE_WRITER, BUILTIN_FS_APPEND_BYTE_WRITER, BUILTIN_FS_COMMIT_BYTE_WRITER, BUILTIN_FS_ABORT_BYTE_WRITER,
     BUILTIN_I32_TO_STRING, BUILTIN_I64_TO_STRING,
     BUILTIN_F64_TO_STRING, BUILTIN_BOOL_TO_STRING, BUILTIN_U32_TO_STRING,
     BUILTIN_U64_TO_STRING, BUILTIN_REF_TO_STRING, BUILTIN_MAP_SET_BASE,
@@ -4637,6 +4637,18 @@ impl Lower<'_> {
                     let mut regs = Vec::with_capacity(arity);
                     for arg in call_args { regs.push(self.expr(arg)?); }
                     return self.emit_builtin_result(dst, kind, op, regs, Kind::InlineSum, expr.span);
+                }
+                if matches!(name.as_str(),"Sys.GuiSurfaceOpen"|"Sys.GuiSubmitFrame"|"Sys.GuiReadback"|"Sys.GuiSurfaceClose") {
+                    let (id,arity,payload)=match name.as_str(){
+                        "Sys.GuiSurfaceOpen"=>(BUILTIN_GUI_SURFACE_OPEN,4,SumPayload::Signed(SumWidth::W64)),
+                        "Sys.GuiSubmitFrame"=>(BUILTIN_GUI_SUBMIT_FRAME,2,SumPayload::Bool),
+                        "Sys.GuiReadback"=>(BUILTIN_GUI_READBACK,2,SumPayload::OwnedBytes),
+                        _=>(BUILTIN_GUI_SURFACE_CLOSE,1,SumPayload::Bool),
+                    };
+                    let layout=InlineSum::Result(payload,SumPayload::OwnedStr);
+                    if kind!=Kind::InlineSum||call_args.len()!=arity||self.project.types.get(expr.id as usize)?.inline_sum()!=Some(layout){return None;}
+                    let mut regs=Vec::with_capacity(arity);for arg in call_args{regs.push(self.expr(arg)?);}
+                    return self.emit_builtin_result(dst,kind,id,regs,Kind::InlineSum,expr.span);
                 }
                 if name=="Crypto.VerifyEd25519" {
                     let layout=InlineSum::Result(SumPayload::Bool,SumPayload::OwnedStr);

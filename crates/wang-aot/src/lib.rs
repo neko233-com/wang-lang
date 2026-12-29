@@ -49,6 +49,7 @@ pub mod wbc_backend;
 mod linker;
 mod elf_stock;
 mod secure_stock_abi;
+mod gui_stock_abi;
 #[cfg(test)]
 #[path="../build_support/secure_stock_asset.rs"]
 mod secure_stock_asset_test;
@@ -2334,6 +2335,9 @@ impl<'a> AotCompiler<'a> {
     fn hosted_import(&mut self, symbol: &str, params: &[ClType], returns: &[ClType]) -> Result<RuntimeId, String> {
         if secure_stock_abi::expected_arity(symbol).is_some() && !secure_stock_abi::matches_physical(symbol,params,returns) {
             return Err(format!("official secure provider ABI signature mismatch: {symbol}"));
+        }
+        if gui_stock_abi::expected_arity(symbol).is_some() && !gui_stock_abi::matches_physical(symbol,params,returns) {
+            return Err(format!("official GUI provider ABI signature mismatch: {symbol}"));
         }
         let mut sig = Signature::new(self.call_conv);
         sig.params.extend(params.iter().copied().map(AbiParam::new));
@@ -8301,6 +8305,21 @@ fn map_method(
             let entry=self.hosted_import("wang_posix_private_reader",&[types::I64;3],&[types::I64])?;
             return self.call_runtime(builder,entry,&[op,values[0],maximum]).ok_or_else(||"invalid private held reader operation".into());
         }
+        if matches!(name,"Sys.GuiSurfaceOpen"|"Sys.GuiSubmitFrame"|"Sys.GuiReadback"|"Sys.GuiSurfaceClose") {
+            if !self.stock_no_external_ffi||!targets::is_stock_apple(self.module.isa().triple()){return Err(GUI_NATIVE_UNSUPPORTED.into());}
+            let i32ty=Type::Int(wang_core::types::IntTy::I32);let i64ty=Type::Int(wang_core::types::IntTy::I64);
+            let (symbol,expected)=match name{
+                "Sys.GuiSurfaceOpen"=>("wang_gui_surface_open",vec![i32ty;4]),
+                "Sys.GuiSubmitFrame"=>("wang_gui_submit_frame",vec![i64ty,Type::Bytes]),
+                "Sys.GuiReadback"=>("wang_gui_readback",vec![i64ty;2]),
+                _=>("wang_gui_surface_close",vec![i64ty]),
+            };
+            if args.len()!=expected.len(){return Err("invalid GUI provider arity".into());}
+            for(arg,ty)in args.iter().zip(expected){if self.expr_type(arg.id)?!=ty{return Err("invalid GUI provider exact argument type".into());}}
+            let values=self.eval_args(builder,state,args)?;let mut operands=Vec::with_capacity(values.len());for value in values{operands.push(self.coerce_sig_arg(builder,value,types::I64));}
+            let entry=self.hosted_import(symbol,&vec![types::I64;args.len()],&[types::I64])?;
+            return self.call_runtime(builder,entry,&operands).ok_or_else(||"invalid GUI provider result".into());
+        }
         let syscall = if name == "Sys.FsReadByteBuf" { Some((63, 1)) } else { sys_op(name) };
         if let Some((op, arity)) = syscall {
             let ordered_atomic = wang_core::ir::OrderedAtomicOp::from_builtin(name).is_some();
@@ -10432,6 +10451,10 @@ impl LinkRequirement {
     }
 }
 
+const GUI_NATIVE_UNSUPPORTED:&str="Sys.Gui typed native surface provider is currently available only for CWANG=0 Apple arm64 Metal offscreen; no fallback";
+fn require_gui_native_target(program:&CheckedProject,stock_apple:bool)->Result<(),AotError>{
+    if !stock_apple&&program.resolutions.iter().any(|r|matches!(r,Res::Builtin{name} if matches!(name.as_str(),"Sys.GuiSurfaceOpen"|"Sys.GuiSubmitFrame"|"Sys.GuiReadback"|"Sys.GuiSurfaceClose"))){return Err(AotError::unsupported(GUI_NATIVE_UNSUPPORTED));}Ok(())
+}
 const ED25519_NATIVE_UNSUPPORTED:&str="Crypto.VerifyEd25519 native compiler-owned provider is currently available only for CWANG=0 x86_64 Linux musl; no fallback";
 // Checked source admission precedes any hosted output directory, even
 // when a caller explicitly selects the historical external-C route.
@@ -10442,7 +10465,10 @@ fn require_ed25519_native_target(program:&CheckedProject,stock_linux:bool)->Resu
     Ok(())
 }
 
-fn require_stock_official_provider(object:&[u8],stock_linux:bool)->Result<(),AotError>{
+fn require_stock_official_provider(object:&[u8],stock_linux:bool,stock_apple:bool)->Result<(),AotError>{
+    let gui=gui_stock_abi::provider_imports(object).map_err(AotError::unsupported)?;
+    if gui{if !stock_apple{return Err(AotError::unsupported(GUI_NATIVE_UNSUPPORTED));}if elf_stock::official_provider_imports(object).map_err(AotError::unsupported)?{return Err(AotError::unsupported("combined GUI and secure stock provider is not bundled; no fallback"));}if let Some(e)=linker::APPLE_GUI_STOCK_VALIDATION_ERROR{return Err(AotError::unsupported(format!("CWANG=0 GUI provider asset invalid: {e}")));}}
+
     if elf_stock::official_provider_imports(object).map_err(AotError::unsupported)? {
         if !stock_linux {return Err(AotError::unsupported("CWANG=0 official TLS/HTTP2/HTTP3/QUIC provider is not bundled for this target yet; no fallback"));}
         if let Some(e)=linker::SECURE_STOCK_VALIDATION_ERROR {return Err(AotError::unsupported(format!("CWANG=0 official secure provider asset invalid: {e}")));}
@@ -10486,6 +10512,7 @@ fn build_bin_impl_symbols(
     let stock_linux=mode==targets::CwangMode::Stock && targets::is_stock_linux(&triple);
     require_ed25519_native_target(&build.program,stock_linux)?;
     let stock_apple=mode==targets::CwangMode::Stock && targets::is_stock_apple(&triple);
+    require_gui_native_target(&build.program,stock_apple)?;
     let stock_ffi=mode==targets::CwangMode::Stock;
     if stock_ffi && cache.is_some() {return Err(AotError::unsupported("CWANG=0 incremental native cache is not mode-keyed; use a cold build"));}
     let selected=triple.to_string();
@@ -10554,7 +10581,7 @@ fn build_bin_impl_symbols(
             (product, false)
         }
     };
-    if stock_ffi {require_stock_official_provider(&object,stock_linux)?;}
+    if stock_ffi {require_stock_official_provider(&object,stock_linux,stock_apple)?;}
     if let Some(labels) = private_labels {
         if hit {
             return Err(AotError::unsupported(private_symbols::UNSUPPORTED));
@@ -10749,13 +10776,14 @@ fn build_selected_tests_impl(
     let stock_linux=mode==targets::CwangMode::Stock && targets::is_stock_linux(&triple);
     require_ed25519_native_target(&build.program,stock_linux)?;
     let stock_apple=mode==targets::CwangMode::Stock && targets::is_stock_apple(&triple);
+    require_gui_native_target(&build.program,stock_apple)?;
     let target=triple.to_string();
     let mut compiler = AotCompiler::new(build, false, (stock_linux||stock_apple).then_some(target.as_str()), entries, false)
         .map_err(AotError::unsupported)?;
     compiler.stock_no_external_ffi=mode==targets::CwangMode::Stock;
     let self_link_win64 = compiler.self_link_win64;
     let (object, _, whm) = compiler.compile().map_err(AotError::unsupported)?;
-    if mode==targets::CwangMode::Stock {require_stock_official_provider(&object,stock_linux)?;}
+    if mode==targets::CwangMode::Stock {require_stock_official_provider(&object,stock_linux,stock_apple)?;}
     if std::env::var_os("WANG_AOT_TIMING").is_some() {
         eprintln!("[timing] native-test-codegen-us={}", test_codegen_started.elapsed().as_micros());
     }

@@ -1,0 +1,23 @@
+// Pending exact compiler-owned GUI builtin registration; no Ptr, plugin, extern.
+@Version("1")
+fn nibble(c:int32)->int32{if(c>=97){return c-87;}return c-48;}
+fn packet()->bytes{
+    const text="5747444c0100200018000000100000000300000030201000000000000000000001ff00000000ff00010000000100000009000000090000000000000000000000000000000000000018000000100000000180000000ff000004000000040000000c0000000c00000000000000000000000000000000000000180000001000000002ff0000ffffff000c0000000200000014000000020000000c0000000a0000000e000000020000000500000007000000";
+    const raw=text.AsBytes();const data=Bytes.New(raw.Len()/2);for i in 0..data.Len(){data[i]=nibble(raw[i*2])*16+nibble(raw[i*2+1]);}return data;
+}
+fn pixel(raw:bytes,x:int32,y:int32,r:int32,g:int32,b:int32,tolerance:int32){
+    const at=(y*24+x)*4;Assert(Math.Iabs(raw[at]-r)<=tolerance);Assert(Math.Iabs(raw[at+1]-g)<=tolerance);Assert(Math.Iabs(raw[at+2]-b)<=tolerance);AssertEq(raw[at+3],255);
+}
+fn main(){
+    Assert(!Result.IsOk(Sys.GuiSurfaceOpen(24,16,2,0)));Assert(!Result.IsOk(Sys.GuiSurfaceOpen(4096,513,1,0)));Assert(!Result.IsOk(Sys.GuiSurfaceOpen(24,16,1,1)));
+    const first=Sys.GuiSurfaceOpen(24,16,1,0);const second=Sys.GuiSurfaceOpen(24,16,1,0);Assert(Result.IsOk(first)&&Result.IsOk(second));const h=Result.UnwrapOr(first,0 as int64);const j=Result.UnwrapOr(second,0 as int64);Assert(h>0&&j>0&&h!=j);
+    Assert(!Result.IsOk(Sys.GuiReadback(h,1536)));const data=packet();AssertEq(Crypto.Sha256Hex(Crypto.HexEncode(data)),"aab841e5c0605e7d20ffffceb8090cc3e611f5929735b97093ab67f0e9417fdd");
+    Assert(Result.UnwrapOr(Sys.GuiSubmitFrame(h,data),false));Assert(!Result.IsOk(Sys.GuiReadback(h,1535)));const read=Sys.GuiReadback(h,1536);Assert(Result.IsOk(read));const rgba=Result.UnwrapOr(read,Bytes.New(0));AssertEq(rgba.Len(),1536);
+    pixel(rgba,0,0,16,32,48,0);pixel(rgba,2,2,255,0,0,0);pixel(rgba,6,6,127,128,0,1);pixel(rgba,10,10,8,144,24,1);pixel(rgba,14,3,255,255,255,0);pixel(rgba,13,3,16,32,48,0);pixel(rgba,23,15,16,32,48,0);
+    const digest=Crypto.Sha256Hex(Crypto.HexEncode(rgba));for i in 0..5{var invalid=data.Slice(0,data.Len());if(i==0){invalid[0]=0;}else if(i==1){invalid[24]=1;}else if(i==2){invalid[32]=9;}else if(i==3){invalid=invalid.Slice(0,invalid.Len()-1);}else{invalid[8]=25;}
+        Assert(!Result.IsOk(Sys.GuiSubmitFrame(h,invalid)));const old=Result.UnwrapOr(Sys.GuiReadback(h,1536),Bytes.New(0));AssertEq(Crypto.Sha256Hex(Crypto.HexEncode(old)),digest);}
+    Assert(!Result.IsOk(Sys.GuiReadback(j,1536)));const blue=data.Slice(0,data.Len());blue[20]=255;blue[21]=0;blue[22]=0;Assert(Result.UnwrapOr(Sys.GuiSubmitFrame(j,blue),false));const other=Result.UnwrapOr(Sys.GuiReadback(j,1536),Bytes.New(0));pixel(other,0,0,0,0,255,0);AssertEq(Crypto.Sha256Hex(Crypto.HexEncode(Result.UnwrapOr(Sys.GuiReadback(h,1536),Bytes.New(0)))),digest);
+    const third=Result.UnwrapOr(Sys.GuiSurfaceOpen(24,16,1,0),0 as int64);const fourth=Result.UnwrapOr(Sys.GuiSurfaceOpen(24,16,1,0),0 as int64);Assert(third>0&&fourth>0);Assert(!Result.IsOk(Sys.GuiSurfaceOpen(24,16,1,0)));Assert(Result.UnwrapOr(Sys.GuiSurfaceClose(third),false));Assert(Result.UnwrapOr(Sys.GuiSurfaceClose(fourth),false));Assert(Result.UnwrapOr(Sys.GuiSurfaceClose(h),false));Assert(!Result.IsOk(Sys.GuiSurfaceClose(h)));Assert(!Result.IsOk(Sys.GuiSubmitFrame(h,data)));Assert(!Result.IsOk(Sys.GuiReadback(h,1536)));
+    const newHandle=Result.UnwrapOr(Sys.GuiSurfaceOpen(24,16,1,0),0 as int64);Assert(newHandle>0&&newHandle!=h);Assert(Result.UnwrapOr(Sys.GuiSurfaceClose(newHandle),false));Assert(Result.UnwrapOr(Sys.GuiSurfaceClose(j),false));
+    Io.Println("stock0 actual Metal surface 24x16 RGBA8 "+digest);
+}

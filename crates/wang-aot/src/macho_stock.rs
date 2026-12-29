@@ -8,6 +8,15 @@ const LIMIT: usize = 16 * 1024 * 1024;
 const TEMPLATE: &[u8] = include_bytes!("../assets/runtime-arm64-macos.macho");
 const SHA: &str = include_str!("../assets/runtime-arm64-macos.sha256");
 const NOTICES: &[u8] = include_bytes!("../assets/stock-apple-NOTICES.txt");
+const GUI_TEMPLATE:&[u8]=include_bytes!("../assets/runtime-arm64-macos-gui.macho");
+const GUI_SHA:&str=include_str!("../assets/runtime-arm64-macos-gui.sha256");
+const GUI_NOTICES:&[u8]=include_bytes!("../assets/stock-apple-gui-NOTICES.txt");
+#[derive(Clone,Copy)] enum Profile{Ordinary,Gui}
+impl Profile{
+ fn notices(self)->&'static[u8]{match self{Self::Ordinary=>NOTICES,Self::Gui=>GUI_NOTICES}}
+ fn dylibs(self)->&'static[&'static str]{match self{Self::Ordinary=>&["/usr/lib/libSystem.B.dylib"],Self::Gui=>&["/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation","/System/Library/Frameworks/Metal.framework/Versions/A/Metal","/usr/lib/libSystem.B.dylib","/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation","/usr/lib/libobjc.A.dylib"]}}
+}
+
 fn bad(s: impl std::fmt::Display) -> String { format!("stock Apple Mach-O: {s}") }
 fn ensure(ok: bool, s: impl std::fmt::Display) -> Result<(), String> { if ok { Ok(()) } else { Err(bad(s)) } }
 fn add(a: usize, b: usize) -> Result<usize,String> { a.checked_add(b).ok_or_else(||bad("offset overflow")) }
@@ -54,9 +63,9 @@ const MAX_SLOT:usize=4*1024*1024;
 const SLOT_NAMES:[(&str,&str);3]=[("__WANG_RX","__wangrx"),("__WANG_RO","__wangro"),("__WANG_RW","__wangrw")];
 fn slots<'a>(t:&'a Mach<'_>)->Result<[&'a Section;3],String>{Ok([t.section(SLOT_NAMES[0].0,SLOT_NAMES[0].1)?,t.section(SLOT_NAMES[1].0,SLOT_NAMES[1].1)?,t.section(SLOT_NAMES[2].0,SLOT_NAMES[2].1)?])}
 fn kind(s:&Section)->Result<usize,String>{match(s.seg.as_str(),s.name.as_str()){("__TEXT","__text")=>Ok(0),("__TEXT","__const")=>Ok(1),("__DATA","__data")=>Ok(2),_=>Err(bad(format!("unsupported object section {}/{}",s.seg,s.name)))}}
-fn required_sizes(o:&Mach<'_>)->Result<[usize;3],String>{let mut cursor=[16,0,0];let mut seen=BTreeSet::new();for s in &o.sections{let k=kind(s)?;ensure(seen.insert(k)&&s.flags==[0x80000400,0,0][k]&&s.alignment<=14,"duplicate/unsupported object section flags/alignment")?;let end=add(align(cursor[k],1usize<<s.alignment)?,s.size)?;ensure(end<=MAX_SLOT,"slot capacity exceeded")?;cursor[k]=end;}ensure(seen.contains(&0),"generated text missing")?;cursor[1]=add(add(cursor[1],1)?,NOTICES.len())?;let mut sizes=[0;3];for i in 0..3{sizes[i]=align(cursor[i],PAGE)?.max(PAGE);ensure(sizes[i]<=MAX_SLOT,"slot capacity exceeded")?;}Ok(sizes)}
-fn validate_template(t:&Mach<'_>,original:bool)->Result<(),String>{
- ensure(t.flags&0x200000!=0&&t.flags&0x20000==0,"PIE/NX stack required")?;ensure(t.dylibs()?==["/usr/lib/libSystem.B.dylib"],"non-system dylib import")?;
+fn required_sizes_profile(o:&Mach<'_>,profile:Profile)->Result<[usize;3],String>{let mut cursor=[16,0,0];let mut seen=BTreeSet::new();for s in &o.sections{let k=kind(s)?;ensure(seen.insert(k)&&s.flags==[0x80000400,0,0][k]&&s.alignment<=14,"duplicate/unsupported object section flags/alignment")?;let end=add(align(cursor[k],1usize<<s.alignment)?,s.size)?;ensure(end<=MAX_SLOT,"slot capacity exceeded")?;cursor[k]=end;}ensure(seen.contains(&0),"generated text missing")?;cursor[1]=add(add(cursor[1],1)?,profile.notices().len())?;let mut sizes=[0;3];for i in 0..3{sizes[i]=align(cursor[i],PAGE)?.max(PAGE);ensure(sizes[i]<=MAX_SLOT,"slot capacity exceeded")?;}Ok(sizes)}
+fn validate_template_profile(t:&Mach<'_>,original:bool,profile:Profile)->Result<(),String>{
+ ensure(t.flags&0x200000!=0&&t.flags&0x20000==0,"PIE/NX stack required")?;ensure(t.dylibs()?.iter().map(String::as_str).eq(profile.dylibs().iter().copied()),"unexpected system dylib import profile")?;ensure(!t.commands.iter().any(|c|c.cmd==0x8000001c),"unexpected rpath")?;
  let dy=t.command(0xe)?;let off=u32at(t.raw,dy.off+8)? as usize;ensure(off>=12&&off<dy.size&&cstr(t.raw,add(dy.off,off)?,add(dy.off,dy.size)?)?=="/usr/lib/dyld","unexpected system interpreter")?;
  let slots=slots(t)?;let text=t.segments.iter().find(|s|s.name=="__TEXT").ok_or_else(||bad("text segment missing"))?;let rx=&slots[0];let first=rx.segment;ensure(first>=2&&first+4==t.segments.len()&&t.segments[first+3].name=="__LINKEDIT","expected last contiguous user segments and LinkEdit")?;ensure(text.off==0&&text.prot==5&&text.max==5,"entry segment mismatch")?;
  let mut vm_ranges=Vec::new();let mut file_ranges=Vec::new();for s in &t.segments{ensure(s.prot&6!=6&&s.max&6!=6&&s.prot&!7==0&&s.max&!7==0,"W+X or invalid segment protections")?;let end=va_add(s.va,s.size)?;if s.size>0{ensure(s.va%PAGE as u64==0&&s.size%PAGE as u64==0,"VM segment page bounds")?;for(a,b)in &vm_ranges{ensure(end<=*a||s.va>=*b,"overlapping VM segments")?;}vm_ranges.push((s.va,end));}if s.files>0{let end=add(s.off,s.files)?;ensure(s.off%PAGE==0&&s.va%PAGE as u64==0,"file segment page bounds")?;for(a,b)in &file_ranges{ensure(end<=*a||s.off>=*b,"overlapping file segments")?;}file_ranges.push((s.off,end));}}
@@ -75,8 +84,8 @@ fn set32(out:&mut[u8],p:usize,n:usize)->Result<(),String>{put(out,p,&u32::try_fr
 fn set64(out:&mut[u8],p:usize,n:usize)->Result<(),String>{put(out,p,&u64::try_from(n).map_err(|_|bad("Mach-O 64-bit field overflow"))?.to_le_bytes())}
 fn setbe32(out:&mut[u8],p:usize,n:usize)->Result<(),String>{put(out,p,&u32::try_from(n).map_err(|_|bad("CodeDirectory 32-bit field overflow"))?.to_be_bytes())}
 struct ExpandedSignature{off:usize,size:usize,blob_len:usize,header:Vec<u8>,page:usize}
-fn expand(t:&Mach<'_>,sizes:[usize;3])->Result<(Vec<u8>,ExpandedSignature),String>{
- validate_template(t,true)?;let old=signature_data(t)?;let slots=slots(t)?;let first=slots[0].segment;let link=&t.segments[first+3];ensure(old.offset>=link.off&&add(link.off,link.files)?==t.raw.len()&&old.offset+old.size==t.raw.len(),"LinkEdit/signature extent")?;
+fn expand(t:&Mach<'_>,sizes:[usize;3],profile:Profile)->Result<(Vec<u8>,ExpandedSignature),String>{
+ validate_template_profile(t,true,profile)?;let old=signature_data(t)?;let slots=slots(t)?;let first=slots[0].segment;let link=&t.segments[first+3];ensure(old.offset>=link.off&&add(link.off,link.files)?==t.raw.len()&&old.offset+old.size==t.raw.len(),"LinkEdit/signature extent")?;
  let mut inserts=[(0usize,0usize);3];for i in 0..3{let s=slots[i];let next=&t.segments[s.segment+1];ensure(sizes[i]>=PAGE&&sizes[i]%PAGE==0&&sizes[i]<=MAX_SLOT&&va_add(s.va,sizes[i] as u64)?<=next.va,"slot virtual capacity exceeded")?;inserts[i]=(add(s.off,PAGE)?,sizes[i]-PAGE);}
  let shift=|pos:usize|->Result<usize,String>{if pos==0{return Ok(0);}let mut n=pos;for(at,delta)in inserts{if pos>=at{n=add(n,delta)?;}}Ok(n)};
  let off=shift(old.offset)?;let count=align(off,old.page)?/old.page;let cd_len=add(old.header.len(),mul(count,32)?)?;let blob_len=add(20,cd_len)?;let size=align(blob_len,16)?;let total=add(off,size)?;ensure(total<=LIMIT,"expanded image capacity exceeded")?;
@@ -93,8 +102,8 @@ fn expand(t:&Mach<'_>,sizes:[usize;3])->Result<(Vec<u8>,ExpandedSignature),Strin
   0xe|0x1b|0x32|0x2a|0x80000028|0xc=>{},_=>return Err(bad(format!("unsupported scalable Mach-O load command {:#x}",c.cmd))),}}
  let mut header=old.header;setbe32(&mut header,4,cd_len)?;setbe32(&mut header,28,count)?;setbe32(&mut header,32,off)?;Ok((out,ExpandedSignature{off,size,blob_len,header,page:old.page}))
 }
-fn sign_expanded(out:&mut[u8],data:ExpandedSignature)->Result<(),String>{
- ensure(add(data.off,data.size)?==out.len(),"new signature extent")?;let mut blob=vec![0;data.size];for(p,n)in [(0,0xfade0cc0),(4,data.blob_len),(8,1),(12,0),(16,20)]{setbe32(&mut blob,p,n)?;}put(&mut blob,20,&data.header)?;let mut pos=add(20,data.header.len())?;for begin in (0..data.off).step_by(data.page){let end=add(begin,data.page)?.min(data.off);let hash=Sha256::digest(slice(out,begin,end-begin)?);put(&mut blob,pos,hash.as_slice())?;pos=add(pos,32)?;}ensure(pos==data.blob_len,"new signature hash extent")?;put(out,data.off,&blob)?;let parsed=Mach::parse(out,2)?;validate_template(&parsed,false)?;signature_data(&parsed)?;Ok(())
+fn sign_expanded(out:&mut[u8],data:ExpandedSignature,profile:Profile)->Result<(),String>{
+ ensure(add(data.off,data.size)?==out.len(),"new signature extent")?;let mut blob=vec![0;data.size];for(p,n)in [(0,0xfade0cc0),(4,data.blob_len),(8,1),(12,0),(16,20)]{setbe32(&mut blob,p,n)?;}put(&mut blob,20,&data.header)?;let mut pos=add(20,data.header.len())?;for begin in (0..data.off).step_by(data.page){let end=add(begin,data.page)?.min(data.off);let hash=Sha256::digest(slice(out,begin,end-begin)?);put(&mut blob,pos,hash.as_slice())?;pos=add(pos,32)?;}ensure(pos==data.blob_len,"new signature hash extent")?;put(out,data.off,&blob)?;let parsed=Mach::parse(out,2)?;validate_template_profile(&parsed,false,profile)?;signature_data(&parsed)?;Ok(())
 }
 
 #[derive(Clone,Copy)] struct Place{va:u64,off:usize,source_va:u64,size:usize,kind:usize}
@@ -104,16 +113,32 @@ fn symbol_addr(o:&Mach<'_>,places:&BTreeMap<usize,Place>,runtime:&BTreeMap<&str,
  runtime.get(s.name.as_str()).copied().ok_or_else(||bad(format!("unsupported runtime symbol {}",s.name)))
 }
 pub(super) fn prepare(bytes:&[u8])->Result<Vec<u8>,String>{
+ let gui=super::gui_stock_abi::provider_imports(bytes).map_err(bad)?;
+ if gui{
+  ensure(!super::elf_stock::official_provider_imports(bytes).map_err(bad)?,"combined GUI/secure provider unavailable")?;
+  if let Some(e)=super::linker::APPLE_GUI_STOCK_VALIDATION_ERROR{return Err(bad(e));}
+  ensure(format!("{:x}",Sha256::digest(GUI_TEMPLATE))==GUI_SHA.trim(),"embedded GPU runtime digest mismatch")?;
+  return prepare_with_profile(GUI_TEMPLATE,bytes,Profile::Gui);
+ }
  if let Some(e)=super::linker::APPLE_STOCK_VALIDATION_ERROR{return Err(bad(e));}
-
- let digest=format!("{:x}",Sha256::digest(TEMPLATE));ensure(digest==SHA.trim(),"embedded runtime digest mismatch")?;ensure(!NOTICES.is_empty(),"runtime notices missing")?;prepare_with(TEMPLATE,bytes)
+ let digest=format!("{:x}",Sha256::digest(TEMPLATE));ensure(digest==SHA.trim(),"embedded runtime digest mismatch")?;prepare_with_profile(TEMPLATE,bytes,Profile::Ordinary)
 }
-pub(super) fn prepare_with(template:&[u8],bytes:&[u8])->Result<Vec<u8>,String>{
- let t=Mach::parse(template,2)?;let o=Mach::parse(bytes,1)?;let sizes=required_sizes(&o)?;let (mut out,signature)=expand(&t,sizes)?;
- let expanded=Mach::parse(&out,2)?;validate_template(&expanded,false)?;let slots=slots(&expanded)?.map(Clone::clone);drop(expanded);
+#[cfg(test)] fn required_sizes(o:&Mach<'_>)->Result<[usize;3],String>{required_sizes_profile(o,Profile::Ordinary)}
+#[cfg(test)] fn validate_template(t:&Mach<'_>,original:bool)->Result<(),String>{validate_template_profile(t,original,Profile::Ordinary)}
+pub(super) fn prepare_with(template:&[u8],bytes:&[u8])->Result<Vec<u8>,String>{prepare_with_profile(template,bytes,Profile::Ordinary)}
+fn prepare_with_profile(template:&[u8],bytes:&[u8],profile:Profile)->Result<Vec<u8>,String>{
+ let imported_gui=super::gui_stock_abi::provider_imports(bytes).map_err(bad)?;ensure(imported_gui==matches!(profile,Profile::Gui),"GUI template/profile mismatch")?;
+ let t=Mach::parse(template,2)?;let o=Mach::parse(bytes,1)?;let sizes=required_sizes_profile(&o,profile)?;let (mut out,signature)=expand(&t,sizes,profile)?;
+ let expanded=Mach::parse(&out,2)?;validate_template_profile(&expanded,false,profile)?;let slots=slots(&expanded)?.map(Clone::clone);drop(expanded);
  let mut cursor=[16usize,0,0];let mut places=BTreeMap::new();let mut seen_kind=BTreeSet::new();let mut object_ranges:Vec<(usize,usize)>=Vec::new();
  for (i,s) in o.sections.iter().enumerate(){let kind=match(s.seg.as_str(),s.name.as_str()){("__TEXT","__text")=>0,("__TEXT","__const")=>1,("__DATA","__data")=>2,_=>return Err(bad(format!("unsupported object section {}/{}",s.seg,s.name)))};ensure(seen_kind.insert(kind)&&s.flags==[0x80000400,0,0][kind]&&s.alignment<=14,"duplicate/unsupported object section flags/alignment")?;let end=add(s.off,s.size)?;for (a,b) in &object_ranges{ensure(end<=*a||s.off>=*b,"overlapping object section data")?;}object_ranges.push((s.off,end));let slot=&slots[kind];let pos=align(cursor[kind],1usize<<s.alignment)?;let finish=add(pos,s.size)?;ensure(finish<=slot.size,"fixed slot capacity exceeded")?;let va=va_add(slot.va,pos as u64)?;let off=add(slot.off,pos)?;put(&mut out,off,slice(bytes,s.off,s.size)?)?;places.insert(i+1,Place{va,off,source_va:s.va,size:s.size,kind});cursor[kind]=finish;}
- ensure(seen_kind.contains(&0),"generated text missing")?;let mut runtime=BTreeMap::new();for s in &t.symbols{if s.typ&0xe==0xe&&s.typ&1!=0{ensure(runtime.insert(s.name.as_str(),s.val).is_none(),"duplicate runtime symbol")?;}}
+ ensure(seen_kind.contains(&0),"generated text missing")?;
+ let ordinary=if matches!(profile,Profile::Gui){Some(Mach::parse(TEMPLATE,2)?)}else{None};
+ let ordinary_exports:BTreeSet<&str>=ordinary.iter().flat_map(|m|m.symbols.iter()).filter(|s|s.typ&0xe==0xe&&s.typ&1!=0).map(|s|s.name.as_str()).collect();
+ let mut runtime=BTreeMap::new();for s in &t.symbols{if s.typ&0xe==0xe&&s.typ&1!=0{
+  if matches!(profile,Profile::Gui)&&!ordinary_exports.contains(s.name.as_str())&&super::gui_stock_abi::expected_arity(s.name.strip_prefix('_').unwrap_or(&s.name)).is_none(){continue;}
+  ensure(runtime.insert(s.name.as_str(),s.val).is_none(),"duplicate runtime symbol")?;
+ }}
  for (index,p) in &places{let s=&o.sections[*index-1];if s.nrel==0{continue;}ensure(p.kind==0,"non-code relocation unsupported")?;let mut rels=BTreeMap::new();
   for i in 0..s.nrel{let q=add(s.rel,mul(i,8)?)?;let offset=u32at(bytes,q)? as usize;let w=u32at(bytes,q+4)?;let sn=(w&0xffffff)as usize;let pc=(w>>24)&1;let length=(w>>25)&3;let ext=(w>>27)&1;let typ=w>>28;ensure(offset%4==0&&add(offset,4)?<=p.size&&length==2&&ext==1&&matches!(typ,2|5|6),"unsupported relocation shape")?;ensure(rels.insert(offset,(sn,pc,typ)).is_none(),"duplicate relocation offset")?;}
   for (&offset,&(sn,pc,typ)) in &rels{let target=symbol_addr(&o,&places,&runtime,sn)?;let at=va_add(p.va,offset as u64)?;let where_=add(p.off,offset)?;let inst=u32at(&out,where_)?;
@@ -126,10 +151,10 @@ pub(super) fn prepare_with(template:&[u8],bytes:&[u8])->Result<Vec<u8>,String>{
  }
  // Carry exact open-source runtime notice in read-only signed bytes. A
  // separately copied executable does not depend on an adjacent license file.
- let notice_at=add(cursor[1],1)?;let notice_end=add(notice_at,NOTICES.len())?;ensure(!NOTICES.is_empty()&&notice_end<=slots[1].size,"read-only notice slot overflow")?;
- put(&mut out,add(slots[1].off,cursor[1])?,&[0])?;put(&mut out,add(slots[1].off,notice_at)?,NOTICES)?;
+ let notices=profile.notices();let notice_at=add(cursor[1],1)?;let notice_end=add(notice_at,notices.len())?;ensure(!notices.is_empty()&&notice_end<=slots[1].size,"read-only notice slot overflow")?;
+ put(&mut out,add(slots[1].off,cursor[1])?,&[0])?;put(&mut out,add(slots[1].off,notice_at)?,notices)?;
  let mut mains=o.symbols.iter().enumerate().filter(|(_,s)|s.name=="_main"&&s.typ&0xe==0xe);let (i,s)=mains.next().ok_or_else(||bad("generated main missing"))?;ensure(mains.next().is_none()&&places.get(&(s.sec as usize)).map(|p|p.kind)==Some(0),"ambiguous/non-code main")?;let entry=symbol_addr(&o,&places,&runtime,i)?;let rx=&slots[0];let delta=sub(entry,rx.va)?;ensure(delta%4==0&&(16..rx.size as u64).contains(&delta),"entry outside RX")?;let branch=0x14000000|((delta/4)as u32);put(&mut out,rx.off,&branch.to_le_bytes())?;
- sign_expanded(&mut out,signature)?;Ok(out)
+ sign_expanded(&mut out,signature,profile)?;Ok(out)
 }
 
 

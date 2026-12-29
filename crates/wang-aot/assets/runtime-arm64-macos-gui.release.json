@@ -1,0 +1,23 @@
+{
+  "asset_sha256": "de99d4b3127273db4783d1f489e1a4a8dcbd6fc814088b8ed4ba07f4f02a3896",
+  "notices_sha256": "7aa07eb5a3fc56907723c06eaa329f5d895d14c2c91678bd425d97ff6a7ca742",
+  "source_manifest_sha256": "1aa0ecfcf27bb22e1d4fe6b99f85c26088ec8fae195824d7c1d15052843f9ee3",
+  "renderer_sha256": "e8f4f4f079988d4bbe4742eaedef7ee43ed62c63c17f8546a0607d5f029617f2",
+  "base_renderer_sha256": "441864e222a207223691b6323fd58a78c3bc25b566a58923a37a9ba8bf423b43",
+  "provider_abi_sha256": "bbcc5a6563031077b878f24f7e23525127b0e5116b8cd40d487145e09fc8c15e",
+  "toolchain": "Apple clang version 21.0.0 (clang-2100.5.3.3)",
+  "layout": "sparse-virtual-user-segments/1",
+  "provider": "offscreen-metal/1",
+  "slots_bytes_each": 16384,
+  "virtual_slot_capacity_bytes_each": 4194304,
+  "repeat_link_equal": true,
+  "sdk_stubs_redistributed": false,
+  "system_imports": [
+    "/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation",
+    "/System/Library/Frameworks/Metal.framework/Versions/A/Metal",
+    "/usr/lib/libSystem.B.dylib",
+    "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation",
+    "/usr/lib/libobjc.A.dylib"
+  ],
+  "scope": "explicit typed Metal offscreen profile; actual macOS arm64 only; release-time toolchain; no user FFI, SDK, compiler or fallback"
+}
