@@ -1,0 +1,31 @@
+// Actual local synthetic raw TLS facade with explicit protocol prelude.
+import tlsraw;
+import os;
+fn main(){
+ const a=os.args();AssertEq(a.Len(),3);const mode=a.Get(0);const endpoint="127.0.0.1:"+a.Get(1);const ca=Crypto.HexDecodeBytes(a.Get(2));
+ const deadline=Time.NowUs()+4000000;
+ var name="localhost";if(mode=="name"){name="wrong.invalid";}
+ if(mode=="preflight"){
+  const p=tlsraw.Open(endpoint,name,Bytes.New(1),deadline);Assert(!p.IsOpen());Assert(!p.IsVerified());AssertEq(p.LastError(),"invalid_tls_trust");p.Close();Io.Println("preflight-ok");return;
+ }
+ const p=tlsraw.Open(endpoint,name,ca,deadline);Assert(p.IsOpen());Assert(!p.IsVerified());Assert(!p.WriteAll(Bytes.New(1),deadline).Ok);
+ if(mode=="deadline"){
+  const rejected=p.Upgrade(deadline+1);Assert(!rejected.Ok);Assert(!p.IsOpen());Assert(!p.IsVerified());AssertEq(p.LastError(),"invalid_tls_admission_deadline");p.Close();Io.Println("deadline-ok");return;
+ }
+ const prelude=Bytes.New(1);prelude[0]=83;Assert(p.WritePlainPrelude(prelude,deadline).Ok);const reply=p.ReadPlainPrelude(1,deadline);Assert(reply.Ok);AssertEq(reply.Data[0],89);
+ const upgrade=p.Upgrade(deadline);
+ if(mode=="name"||mode=="ca"){
+  Assert(!upgrade.Ok);Assert(!p.IsVerified());Assert(!p.IsOpen());Assert(p.LastError()!="");Assert(!p.WriteAll(Bytes.New(1),deadline).Ok);p.Close();Io.Println(mode+"-ok");return;
+ }
+ Assert(upgrade.Ok);Assert(p.IsVerified());Assert(!p.WritePlainPrelude(prelude,Time.NowUs()+2000000).Ok);Assert(!p.ReadPlainPrelude(1,Time.NowUs()+2000000).Ok);
+ const data=Bytes.New(65537);for i in 0..data.Len(){data[i]=(i*31+7)%251;}
+ Assert(p.WriteAll(data,Time.NowUs()+3000000).Ok);
+ const received=p.ReadExact(data.Len(),Time.NowUs()+3000000);
+ if(mode=="truncated"){
+  Assert(!received.Ok);AssertEq(received.Data.Len(),0);Assert(!p.IsOpen());Assert(!p.IsVerified());Assert(p.LastError()!="");Assert(!p.WriteAll(data,Time.NowUs()+2000000).Ok);
+ }else{
+  AssertEq(mode,"good");Assert(received.Ok);AssertEq(received.Data.Len(),data.Len());for i in 0..data.Len(){AssertEq(received.Data[i],data[i]);}
+  const empty=p.ReadExact(0,Time.NowUs()+2000000);Assert(empty.Ok);AssertEq(empty.Data.Len(),0);Assert(p.WriteAll(Bytes.New(0),Time.NowUs()+2000000).Ok);
+ }
+ p.Close();p.Close();Assert(!p.IsOpen());Assert(!p.IsVerified());Io.Println(mode+"-ok");
+}

@@ -1,56 +1,56 @@
-// tlsraw: explicit optional native raw TLS1.3 TCP transport. Import only for protocols
+// tlsraw: explicit optional verified native raw TLS1.3 TCP transport. Import only for protocols
 // that require verified no-ALPN TLS. Not a default runtime dependency.
 pub class RawRead { Ok:bool; Data:bytes; Error:string; }
 pub class RawWrite { Ok:bool; Error:string; }
 const Window:int32=16384;
 pub class Pipe {
-    Socket:int64; Config:int64; Session:int64; Name:string; Verified:bool; UpgradeAttempted:bool; PreludeReadBytes:int32; PreludeWriteBytes:int32;
-    Input:bytes; Output:bytes; Poll:bytes; Start:int32; End:int32; AdmissionDeadline:int64; Deadline:int64; Error:string;
-    fn Within() -> bool {
+    private Socket:int64; private Config:int64; private Session:int64; private Name:string; private Verified:bool; private UpgradeAttempted:bool; private PreludeReadBytes:int32; private PreludeWriteBytes:int32;
+    private Input:bytes; private Output:bytes; private Poll:bytes; private Start:int32; private End:int32; private AdmissionDeadline:int64; private Deadline:int64; private Error:string;
+    fn withinDeadline() -> bool {
         if (Time.NowUs()<self.Deadline) { return true; }
         self.Error="timeout"; return false;
     }
-    fn Wait(interest:int32) -> bool {
+    fn waitForSocket(interest:int32) -> bool {
         self.Poll[8]=interest;
-        while (self.Within()) {
+        while (self.withinDeadline()) {
             const remaining=self.Deadline-Time.NowUs(); if (remaining<=0) { break; }
             const ready=Net.TcpPoll(self.Poll,0,1,Math.Imin(1000,(remaining+999)/1000) as int32);
             if (ready<0) { self.Error="poll_failed"; return false; }
             if (ready>0) {
                 if (interest==2 && self.Poll[12]>=4 && self.Poll[12]%4<2) { self.Error="connection_closed"; return false; }
-                return self.Within();
+                return self.withinDeadline();
             }
         }
         self.Error="timeout"; return false;
     }
-    fn SendCipher(data:bytes,offset:int32,length:int32) -> bool {
+    fn sendCiphertext(data:bytes,offset:int32,length:int32) -> bool {
         var used:int32=0;
-        while (used<length && self.Within()) {
+        while (used<length && self.withinDeadline()) {
             const n=Net.TryTcpSendWindow(self.Socket,data,offset+used,length-used);
-            if (n==-1) { if (!self.Wait(2)) { break; } continue; }
+            if (n==-1) { if (!self.waitForSocket(2)) { break; } continue; }
             if (n<=0) { self.Error="send_failed"; break; }
             used+=n;
         }
         return used==length;
     }
-    fn Flush() -> bool {
-        while (self.Within()) {
+    fn flushCiphertext() -> bool {
+        while (self.withinDeadline()) {
             const n=Net.TlsDrain(self.Session,self.Output,0,Window as int64);
             if (n==-1) { return true; }
             if (n<=0) { self.Error="tls_drain_failed"; return false; }
-            if (!self.SendCipher(self.Output,0,n)) { return false; }
+            if (!self.sendCiphertext(self.Output,0,n)) { return false; }
         }
         return false;
     }
-    fn Feed() -> bool {
-        while (self.Within()) {
+    fn feedCiphertext() -> bool {
+        while (self.withinDeadline()) {
             if (self.Start<self.End) {
                 const consumed=Net.TlsFeed(self.Session,self.Input,self.Start as int64,(self.End-self.Start) as int64);
                 if (consumed<=0) { self.Error="tls_peer_rejected_or_invalid_record"; return false; }
                 self.Start+=consumed; return true;
             }
             const n=Net.TryTcpRecvInto(self.Socket,self.Input,0,Window);
-            if (n==-1) { if (!self.Wait(1)) { return false; } continue; }
+            if (n==-1) { if (!self.waitForSocket(1)) { return false; } continue; }
             if (n<0) { self.Error="receive_failed"; return false; }
             if (n==0) {
                 if (Net.TlsTransportEof(self.Session)==1) { self.Error="connection_closed"; }
@@ -68,12 +68,12 @@ pub class Pipe {
         self.Deadline=deadline;
         self.Session=Net.TlsOpenClient(self.Config,self.Name);
         if (self.Session<=0) { self.Error="invalid_tls_session"; self.Close(); return new RawWrite { Ok:false, Error:self.Error }; }
-        while (self.Within()) {
-            if (!self.Flush()) { break; }
+        while (self.withinDeadline()) {
+            if (!self.flushCiphertext()) { break; }
             const status=Net.TlsStatus(self.Session);
             if (status<0 || status%32>=16) { self.Error="tls_handshake_failed"; break; }
             if (status%4>=2) { self.Verified=true; return new RawWrite { Ok:true, Error:"" }; }
-            if (!self.Feed()) { break; }
+            if (!self.feedCiphertext()) { break; }
         }
         var reason=self.Error; if (reason=="") { reason="tls_handshake_failed"; }
         self.Close(); return new RawWrite { Ok:false, Error:reason };
@@ -87,9 +87,9 @@ pub class Pipe {
         }
         self.Deadline=deadline;
         const data=Bytes.New(count); var offset:int32=0;
-        while (offset<count && self.Within()) {
+        while (offset<count && self.withinDeadline()) {
             const n=Net.TryTcpRecvInto(self.Socket,data,offset,count-offset);
-            if (n==-1) { if (!self.Wait(1)) { break; } continue; }
+            if (n==-1) { if (!self.waitForSocket(1)) { break; } continue; }
             if (n<=0) { self.Error="connection_closed"; break; } offset+=n;
         }
         if (offset!=count) {
@@ -106,7 +106,7 @@ pub class Pipe {
             return new RawWrite { Ok:false, Error:"invalid_plaintext_deadline" };
         }
         self.Deadline=deadline;
-        if (!self.SendCipher(data,0,data.Len())) {
+        if (!self.sendCiphertext(data,0,data.Len())) {
             const reason=self.Error; self.Close(); return new RawWrite { Ok:false, Error:reason };
         }
         self.PreludeWriteBytes+=data.Len(); return new RawWrite { Ok:true, Error:"" };
@@ -118,13 +118,13 @@ pub class Pipe {
         if (!ValidDeadline(Time.NowUs(),deadline,deadline)) { self.Error="invalid_secure_deadline"; self.Close(); return new RawRead { Ok:false, Error:self.Error, Data:Bytes.New(0) }; }
         self.Deadline=deadline;
         const data=Bytes.New(count); var offset:int32=0;
-        while (offset<count && self.Within()) {
-            if (!self.Flush()) { break; }
+        while (offset<count && self.withinDeadline()) {
+            if (!self.flushCiphertext()) { break; }
             const n=Net.TlsRead(self.Session,data,offset as int64,Math.Imin(Window,count-offset));
             if (n>0) { offset+=n; continue; }
             if (n==0) { self.Error="connection_closed"; break; }
             if (n==-2) { self.Error="tls_read_failed"; break; }
-            if (!self.Feed()) { break; }
+            if (!self.feedCiphertext()) { break; }
         }
         if (offset!=count) {
             var reason=self.Error; if (reason=="") { reason="truncated_transport"; }
@@ -137,21 +137,23 @@ pub class Pipe {
         if (!ValidDeadline(Time.NowUs(),deadline,deadline)) { self.Error="invalid_secure_deadline"; self.Close(); return new RawWrite { Ok:false, Error:self.Error }; }
         self.Deadline=deadline;
         var offset:int32=0;
-        while (offset<data.Len() && self.Within()) {
-            if (!self.Flush()) { break; }
+        while (offset<data.Len() && self.withinDeadline()) {
+            if (!self.flushCiphertext()) { break; }
             const n=Net.TlsWrite(self.Session,data,offset as int64,Math.Imin(Window,data.Len()-offset));
             if (n<=0) { self.Error="tls_write_failed"; break; }
             offset+=n;
         }
-        if (offset==data.Len() && self.Flush()) { return new RawWrite { Ok:true, Error:"" }; }
+        if (offset==data.Len() && self.flushCiphertext()) { return new RawWrite { Ok:true, Error:"" }; }
         var reason=self.Error; if (reason=="") { reason="tls_write_failed"; }
         self.Close(); return new RawWrite { Ok:false, Error:reason };
     }
     pub fn IsOpen() -> bool { return self.Socket>0; }
     pub fn IsVerified() -> bool { return self.Verified && self.Socket>0; }
+    // Diagnostic snapshot only; never a caller-controlled transport state.
+    pub fn LastError() -> string { return self.Error; }
     pub fn Close() {
         if (self.Session>0) {
-            if (self.Verified && self.Error=="" && Time.NowUs()<self.Deadline && Net.TlsCloseNotify(self.Session)==1) { self.Flush(); }
+            if (self.Verified && self.Error=="" && Time.NowUs()<self.Deadline && Net.TlsCloseNotify(self.Session)==1) { self.flushCiphertext(); }
             Net.TlsCloseSession(self.Session); self.Session=-1;
         }
         if (self.Socket>0) { Net.Close(self.Socket); self.Socket=-1; }
@@ -186,19 +188,19 @@ pub fn ValidName(name:string) -> bool {
 pub fn ValidDeadline(now:int64,deadline:int64,ceiling:int64) -> bool {
     return now>=0 && deadline>now && deadline<=ceiling && deadline-now<=60000000;
 }
-fn ClosedPipe(reason:string) -> Pipe {
+fn closedPipe(reason:string) -> Pipe {
     return new Pipe { Socket:-1, Config:-1, Session:-1, Name:"", Verified:false, UpgradeAttempted:false, PreludeReadBytes:0, PreludeWriteBytes:0, Input:Bytes.New(0), Output:Bytes.New(0), Poll:Bytes.New(0), Start:0, End:0, AdmissionDeadline:0, Deadline:0, Error:reason };
 }
 // Caller supplies an absolute operation deadline (1–60000 ms from now).
 // Endpoint and trusted certificate name are independent explicit inputs.
 pub fn Open(address:string,trustedName:string,caDer:bytes,deadline:int64) -> Pipe {
-    if (!ValidDeadline(Time.NowUs(),deadline,deadline) || !ValidEndpoint(address) || !ValidName(trustedName) || caDer.Len()<1 || caDer.Len()>16384) { return ClosedPipe("invalid_tls_connect_options"); }
+    if (!ValidDeadline(Time.NowUs(),deadline,deadline) || !ValidEndpoint(address) || !ValidName(trustedName) || caDer.Len()<1 || caDer.Len()>16384) { return closedPipe("invalid_tls_connect_options"); }
     const config=Net.TlsRawClientConfig(caDer);
-    if (config<=0) { return ClosedPipe("invalid_tls_trust"); }
+    if (config<=0) { return closedPipe("invalid_tls_trust"); }
     const timeout=deadline-Time.NowUs();
-    if (timeout<=0) { Net.TlsCloseConfig(config); return ClosedPipe("timeout"); }
+    if (timeout<=0) { Net.TlsCloseConfig(config); return closedPipe("timeout"); }
     const socket=Net.TryTcpOpen(address,((timeout+999)/1000) as int32);
-    if (socket<=0) { Net.TlsCloseConfig(config); return ClosedPipe("connect_failed"); }
+    if (socket<=0) { Net.TlsCloseConfig(config); return closedPipe("connect_failed"); }
     var poll=Bytes.New(16); var handle=socket;
     for i in 0..8 { poll[i]=(handle%256) as int32; handle/=256; }
     Net.TcpSetNonblocking(socket,true);
