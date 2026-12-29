@@ -1,0 +1,126 @@
+{
+  "format": "wang-api-metadata/1",
+  "entries": [
+    {
+      "id": "wang-http::function:FetchBytesBounded",
+      "en": {
+        "summary": "Send one bounded binary plaintext HTTP request.",
+        "details": "Uses an exact trusted IPv4 endpoint, bounded response bytes and deadline, with early framing completion. No redirect or automatic retry; an incomplete dispatched operation may have unknown outcome."
+      },
+      "zh-CN": {
+        "summary": "执行一次有界二进制明文 HTTP 请求。",
+        "details": "绑定精确受信任 IPv4 端点、响应字节上限与截止时间，可在帧完整时提前结束。不自动重定向或重试，已派发未完成的操作可能结果未知。"
+      }
+    },
+    {
+      "id": "wang-http::function:FetchBounded",
+      "en": {
+        "summary": "Send one bounded UTF-8 HTTP request.",
+        "details": "Uses the exact caller-trusted IPv4 endpoint and bounded transport; the body and returned response text must be handled as UTF-8. No redirect; transport outcome may be uncertain."
+      },
+      "zh-CN": {
+        "summary": "执行一次有界 UTF-8 HTTP 请求。",
+        "details": "使用调用方精确信任的 IPv4 端点和有界传输；请求正文与响应文本按 UTF-8 处理。不重定向，传输结果可能未知。"
+      }
+    },
+    {
+      "id": "wang-http-https::function:FetchBytesBounded",
+      "en": {
+        "summary": "Send one native TLS bounded binary HTTPS request.",
+        "details": "Explicit trust DER 1–16384 bytes, timeout 1–60000 ms, response 1–4194304 bytes; caller-trusted endpoint and name. No replay after application dispatch; uncertainty is explicit. Optional native package, not a VM TLS support claim."
+      },
+      "zh-CN": {
+        "summary": "执行一次原生 TLS 有界二进制 HTTPS 请求。",
+        "details": "显式 DER 信任1–16384字节，超时1–60000毫秒，响应1–4194304字节，调用方信任端点与名称。应用派发后不重放，明确报告结果不确定。可选原生包，并非 VM TLS 支持承诺。"
+      }
+    },
+    {
+      "id": "wang-redis::function:RespDecodeChecked",
+      "en": {
+        "summary": "Parse exactly one RESP reply offline.",
+        "details": "1–16777216-byte limit, bounded parser node budget, rejects trailing bytes. Server errors stay distinct from parser errors."
+      },
+      "zh-CN": {
+        "summary": "离线解析恰好一条 RESP 响应。",
+        "details": "限制1–16777216字节、解析节点有界，拒绝尾随字节。区分服务端错误和解析错误。"
+      }
+    },
+    {
+      "id": "wang-redis::function:AcquireLease",
+      "en": {
+        "summary": "Acquire a named Redis lease with fencing token.",
+        "details": "Atomic script tests absence, increments the separate fence key and sets owner token/expiry. Exact positive Redis INT64 fence; keys must differ. No guarantee of atomic external work."
+      },
+      "zh-CN": {
+        "summary": "获取带围栏令牌的 Redis 命名租约。",
+        "details": "原子脚本检查租约不存在，递增独立围栏键并设置所有者令牌和过期时间。精确正 Redis INT64 围栏值，两键必须不同。不保证外部业务原子执行。"
+      }
+    },
+    {
+      "id": "wang-redis::function:RenewLease",
+      "en": {
+        "summary": "Renew only the matching owner lease.",
+        "details": "Compares owner token atomically and extends expiry; stale or replaced owner cannot renew. TTL validated up to 86400000 ms."
+      },
+      "zh-CN": {
+        "summary": "仅续租匹配所有者的租约。",
+        "details": "原子比较所有者令牌并延长过期时间，过期或已替换的所有者无法续租。TTL 校验至86400000毫秒。"
+      }
+    },
+    {
+      "id": "wang-redis::function:ReleaseLease",
+      "en": {
+        "summary": "Release only the matching owner lease.",
+        "details": "Atomically compare token and delete matching key; never deletes replacement owner."
+      },
+      "zh-CN": {
+        "summary": "仅释放匹配所有者的租约。",
+        "details": "原子比较令牌并删除匹配键，不删除已替换的所有者租约。"
+      }
+    },
+    {
+      "id": "wang-redis::function:ClaimOnce",
+      "en": {
+        "summary": "Create an expiring deduplication marker.",
+        "details": "Uses SET NX PX; applied=false if marker exists, bounded TTL. Does not atomically perform external work or guarantee exactly-once delivery."
+      },
+      "zh-CN": {
+        "summary": "创建有过期时间的去重标记。",
+        "details": "使用 SET NX PX，已存在时 applied=false，TTL 有界。不原子执行外部任务，也不保证恰好一次投递。"
+      }
+    },
+    {
+      "id": "wang-gui::function:offscreen_supported",
+      "en": {
+        "summary": "Check support for a bounded no-window GPU surface.",
+        "details": "Metal macOS arm64 and D3D12 Windows x64 native paths, maximum 2048×1536 and 2097152 pixels. A support result is not physical input or actual rendered output proof."
+      },
+      "zh-CN": {
+        "summary": "检查有界无窗口 GPU 表面的支持。",
+        "details": "原生路径为 macOS arm64 Metal 与 Windows x64 D3D12，最大2048×1536及2097152像素。支持结果并非物理输入或实际画面验收证据。"
+      }
+    },
+    {
+      "id": "wang-gui::function:command_search",
+      "en": {
+        "summary": "Search a stable scoped command snapshot.",
+        "details": "Exact current context/catalog/context revision, deterministic AND-ranked search with bounded pages up to 64. Optional disabled results do not grant execution."
+      },
+      "zh-CN": {
+        "summary": "查询稳定作用域命令快照。",
+        "details": "精确上下文、目录及上下文版本，确定性 AND 排序查询，每页最多64项。包含禁用结果并不授予执行权限。"
+      }
+    },
+    {
+      "id": "wang-gui-dev::method:Session.EnableVerifiedCapture",
+      "en": {
+        "summary": "Opt into verified capture before the first publication.",
+        "details": "Requires an open session with zero revision and no pending request. App must confirm actual draw and request stamp; never infer pixel equality solely from semantic metadata."
+      },
+      "zh-CN": {
+        "summary": "首帧发布前选择验证捕获。",
+        "details": "需要已打开会话、版本为零且无待处理请求。应用必须确认实际绘制和请求戳，不得仅凭语义元数据推断像素一致。"
+      }
+    }
+  ]
+}
