@@ -3505,6 +3505,10 @@ impl Lower<'_> {
             {
                 Op::Const(dst, *value)
             }
+            Res::ScopedCallableRef{module,name,captures,signature,capture_signature} if kind==Kind::Ref=>{
+                let args=captures.iter().map(|(name,_)|self.local(name)).collect::<Option<Vec<_>>>()?;
+                Op::ScopedCallableRef{dst,module:*module,name:name.clone().into_boxed_str(),args:args.into_boxed_slice(),signature:*signature,capture_signature:*capture_signature,span:expr.span}
+            },
             Res::DelegateRef {module,name,signature} if kind==Kind::Ref=>Op::DelegateRef{dst,module:*module,name:name.clone().into_boxed_str(),signature:*signature,span:expr.span},
             Res::FnRef { module, name } if kind == Kind::Ref => Op::FnRef {
                 dst,
@@ -6799,6 +6803,15 @@ impl Lower<'_> {
                     }
                     _ => return None,
                 }
+            }
+            Res::ScopedCallableCall{signature}=>{
+                let ExprKind::Call{callee,args}=&expr.kind else{return None;};
+                if !args.is_empty(){return None;}
+                let result=Kind::of(&signature.result().ty())?;
+                let widened=if kind==result{None}else if kind==Kind::SIGNED64&&result==Kind::Integer(Integer::Signed(IntTy::I32)){Some(self.reg(result)?)}else{return None;};
+                let target=self.expr(callee)?;if self.kinds[target.index()]!=Kind::Ref{return None;}
+                self.emit(Op::ScopedCallableCall{dst:widened.unwrap_or(dst),target,signature:*signature,span:expr.span})?;
+                if let Some(input)=widened{self.emit(Op::CastInteger{dst,input})?;}return Some(dst);
             }
             Res::DelegateCall {signature}=>{
                 let ExprKind::Call{callee,args}=&expr.kind else{return None;};

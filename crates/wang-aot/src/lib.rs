@@ -109,6 +109,7 @@ use owned_record::{Cleanup, ContainerKind};
 mod pointer;
 mod reflection;
 mod register_cfg;
+mod scoped_callable;
 mod simd;
 mod value_struct;
 mod inline_sum;
@@ -434,6 +435,7 @@ fn is_handle_type(ty: &Type) -> bool {
             | Type::Any
             | Type::TypeParam
             | Type::Fn(_, _)
+            | Type::ScopedCallable(_)
     )
 }
 
@@ -1477,6 +1479,7 @@ struct AotCompiler<'a> {
     thunk_count: u32,
     thunk_ids: HashMap<String, FuncId>,
     resume_thunk_ids: HashMap<String, FuncId>,
+    closure_thunk_ids:HashMap<String,FuncId>,
     fma32_id: Option<FuncId>,
     test_mode: bool,
     test_entries: Vec<(String, String)>,
@@ -1714,6 +1717,7 @@ impl<'a> AotCompiler<'a> {
             thunk_count: 0,
             thunk_ids: HashMap::new(),
             resume_thunk_ids: HashMap::new(),
+            closure_thunk_ids:HashMap::new(),
             fma32_id: None,
             test_mode,
             test_entries,
@@ -4158,6 +4162,9 @@ impl<'a> AotCompiler<'a> {
         expr: &Expr,
         ty: Type,
     ) -> Result<Value, String> {
+        if let Some(Res::ScopedCallableRef{module,name,captures,signature,capture_signature})=self.program.resolutions.get(expr.id as usize).cloned(){
+            return self.scoped_callable_environment(builder,state,module,&name,&captures,signature,capture_signature);
+        }
         if let Some(Res::DelegateRef{module,name,signature})=self.program.resolutions.get(expr.id as usize){
             let key=format!("m{module}::{name}");
             if self.program.functions.get(&key).and_then(wang_core::ir::delegate::DelegateSig::from_def)!=Some(*signature){return Err("E_DELEGATE_SIGNATURE: inconsistent native target".into());}
@@ -5052,6 +5059,10 @@ impl<'a> AotCompiler<'a> {
         let plan = self.call_plan(call_expr)?;
         let args = plan.arguments();
         match plan.target {
+            CallTarget::ScopedCallable{callee,signature}=>{
+                if !args.is_empty(){return Err("scoped callable has zero arguments".into());}
+                self.call_scoped_callable(builder,state,callee,signature)
+            }
             CallTarget::Delegate{callee,signature}=>{
                 if args.len()!=signature.arity() as usize{return Err("E_DELEGATE_SIGNATURE: native call arity mismatch".into());}
                 let pointer=self.expr(builder,state,callee)?;
@@ -9991,7 +10002,7 @@ fn collect_calls_block(block: &Body, program: &CheckedProject, calls: &mut BTree
 
 fn collect_calls_expr(expr: &Expr, program: &CheckedProject, calls: &mut BTreeSet<String>) {
     // A named query callback is an identifier, not a Call expression.
-    if let Some(Res::FnRef { module, name } | Res::DelegateRef {module,name,..}) = program.resolutions.get(expr.id as usize) {
+    if let Some(Res::FnRef { module, name } | Res::DelegateRef {module,name,..} | Res::ScopedCallableRef{module,name,..}) = program.resolutions.get(expr.id as usize) {
         calls.insert(format!("m{}::{}", module, name));
     }
     match &expr.kind {
@@ -10022,7 +10033,7 @@ fn collect_calls_expr(expr: &Expr, program: &CheckedProject, calls: &mut BTreeSe
                         }
                     }
                 }
-                CallTarget::Delegate { .. } | CallTarget::Builtin(_) | CallTarget::ResultCombinator { .. }
+                CallTarget::ScopedCallable{..} | CallTarget::Delegate { .. } | CallTarget::Builtin(_) | CallTarget::ResultCombinator { .. }
                 | CallTarget::OptionCombinator { .. } | CallTarget::OptionOkOr { .. }
                 | CallTarget::BuiltinMethod { .. }
                 | CallTarget::IntegerShift(_) | CallTarget::Fma32

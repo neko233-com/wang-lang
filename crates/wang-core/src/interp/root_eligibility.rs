@@ -331,7 +331,7 @@ impl<'p> Pass<'p> {
             | CallTarget::InterfaceMethod { .. } | CallTarget::ReadWindow { .. }
             | CallTarget::WriteWindow { .. } | CallTarget::Fma32
             | CallTarget::ResultCombinator { .. } | CallTarget::OptionCombinator { .. }
-            | CallTarget::OptionOkOr { .. } | CallTarget::Delegate { .. } => Err(Declined::Opaque),
+            | CallTarget::OptionOkOr { .. } | CallTarget::Delegate { .. } | CallTarget::ScopedCallable{..} => Err(Declined::Opaque),
         }
     }
 

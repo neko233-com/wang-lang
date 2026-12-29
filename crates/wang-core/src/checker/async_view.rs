@@ -102,7 +102,7 @@ impl Boundary {
 fn visible<'a>(ty: &'a Type, class: &mut impl FnMut(&'a str) -> bool) -> bool {
     use Type::*;
     match ty {
-        MemView | PackedFloat32List | PackedFloat32Read | PackedFloat32Write
+        ScopedCallable(_) | MemView | PackedFloat32List | PackedFloat32Read | PackedFloat32Write
         | PackedInt32List | PackedInt32Read | PackedInt32Write
         | PackedUInt32List | PackedUInt32Read | PackedUInt32Write => true,
         Struct(key) => class(key),

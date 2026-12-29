@@ -284,6 +284,8 @@ pub enum Op {
     MakeDelegate = 112,
     /// a=dst,b=delegate,c=arity,imm=canonical exact signature + arg base.
     CallDelegate = 113,
+    MakeScopedCallable=114,
+    CallScopedCallable=115,
 }
 
 /// 宿主内置（字符串/集合等）静态签名，供验证器检查调用点。
@@ -1589,6 +1591,8 @@ impl Op {
             111 => Op::TaskLaunchAsync,
             112 => Op::MakeDelegate,
             113 => Op::CallDelegate,
+            114=>Op::MakeScopedCallable,
+            115=>Op::CallScopedCallable,
             _ => return None,
         })
     }
@@ -1607,7 +1611,7 @@ impl Op {
             Op::CallNative
                 | Op::CallVirtual
                 | Op::CallIndirect
-                | Op::MakeDelegate | Op::CallDelegate
+                | Op::MakeDelegate | Op::CallDelegate | Op::MakeScopedCallable | Op::CallScopedCallable
                 | Op::CallBuiltin
                 | Op::Throw
                 | Op::Rethrow
@@ -1804,6 +1808,10 @@ pub trait VmHost {
     }
     fn call_native(&mut self, method: MethodHandle, args: &[Value]) -> Result<Value, VmError>;
     fn make_delegate(&mut self,_method:MethodHandle)->Result<u64,VmError>{Err(VmError::Native("E_DELEGATE_TARGET: host does not support typed delegates".into()))}
+    fn make_scoped_callable(&mut self,_method:MethodHandle,_captures:&[Value])->Result<u64,VmError>{Err(VmError::Native("scoped callable host unsupported".into()))}
+    fn resolve_scoped_callable(&mut self,_handle:u64,_signature:crate::ir::scoped_callable::ScopedCallableSig)->Result<(usize,crate::ir::delegate::DelegateSig,Vec<Value>),VmError>{Err(VmError::Native("scoped callable host unsupported".into()))}
+    fn reject_scoped_callable_escape(&mut self,_value:Value)->Result<(),VmError>{Ok(())}
+    fn reject_scoped_callable_suspend(&mut self)->Result<(),VmError>{Ok(())}
     fn validate_delegate_args(&mut self,_method:usize,_args:&[Value])->Result<(),VmError>{Ok(())}
     fn validate_delegate_return(&mut self,_method:usize,_value:Value)->Result<(),VmError>{Ok(())}
     fn resolve_delegate(&mut self,_handle:u64,_signature:crate::ir::delegate::DelegateSig)->Result<usize,VmError>{Err(VmError::Native("E_DELEGATE_TARGET: host does not support typed delegates".into()))}
@@ -2078,6 +2086,11 @@ pub fn verify_method_types(
             Op::Const32 | Op::NewObj | Op::GetGlobalI32 | Op::GetGlobalI64
             | Op::GetGlobalF64 | Op::GetGlobalRef => reg(ins.a, pc)?,
             Op::MakeFn => reg(ins.a, pc)?,
+            Op::MakeScopedCallable=>{
+                reg(ins.a,pc)?;
+                if ins.c==0||ins.c>4||ins.b as usize+ins.c as usize>regs||!ctx.natives.contains_key(&MethodHandle(ins.imm)){return Err(BytecodeError::InvalidDelegate{method,pc});}
+            },
+            Op::CallScopedCallable=>{reg(ins.a,pc)?;reg(ins.b,pc)?;if ins.c!=0||crate::ir::scoped_callable::ScopedCallableSig::decode(ins.imm).is_none(){return Err(BytecodeError::InvalidDelegate{method,pc});}},
             Op::MakeDelegate=>{reg(ins.a,pc)?;if ins.b!=0||ins.c!=0{return Err(BytecodeError::InvalidDelegate{method,pc});}},
             Op::CallDelegate=>{
                 reg(ins.a,pc)?;reg(ins.b,pc)?;
@@ -2514,6 +2527,16 @@ pub fn verify_method_types(
             }
             Op::NewObj => write(&mut out, ins.a, RegType::Ref),
             Op::MakeFn | Op::MakeDelegate => write(&mut out, ins.a, RegType::Ref),
+            Op::MakeScopedCallable=>{
+                let sig=&ctx.natives[&MethodHandle(ins.imm)];
+                check_arg_types(method,pc,&state,ins,&sig.params)?;
+                write(&mut out,ins.a,RegType::Ref);
+            },
+            Op::CallScopedCallable=>{
+                let signature=crate::ir::scoped_callable::ScopedCallableSig::decode(ins.imm).ok_or(BytecodeError::InvalidDelegate{method,pc})?;
+                read(&state,ins.b,RegType::Ref,pc)?;
+                write(&mut out,ins.a,signature.result().register());
+            },
             Op::CallDelegate=>{
                 let (signature,base)=crate::ir::delegate::DelegateSig::decode_call(ins.imm,ins.c).ok_or(BytecodeError::InvalidDelegate{method,pc})?;
                 read(&state,ins.b,RegType::Ref,pc)?;
@@ -2707,6 +2730,8 @@ pub fn verify_method_types(
                     check(r as u8)?;
                 }
             }
+            Op::MakeScopedCallable=>{for r in ins.b as usize..ins.b as usize+ins.c as usize{check(r as u8)?;}},
+            Op::CallScopedCallable=>check(ins.b)?,
             Op::CallDelegate=>{check(ins.b)?;let (_,base)=crate::ir::delegate::DelegateSig::decode_call(ins.imm,ins.c).ok_or(BytecodeError::InvalidDelegate{method,pc})?;for r in base as usize..base as usize+ins.c as usize{check(r as u8)?;}},
             Op::CallIndirect => {
                 check(ins.b)?;
@@ -2835,10 +2860,10 @@ fn writes_reg(ins: Instruction) -> Option<u8> {
         | Op::EqI32 | Op::NeI32 | Op::LtI32 | Op::LeI32 | Op::GtI32 | Op::GeI32
         | Op::LtU32 | Op::LeU32 | Op::GtU32 | Op::GeU32
         | Op::LtU64 | Op::LeU64 | Op::GtU64 | Op::GeU64
-        | Op::NewObj | Op::MakeFn | Op::MakeDelegate | Op::TaskLaunch | Op::TaskLaunchWith | Op::TaskLaunchAsync
+        | Op::NewObj | Op::MakeFn | Op::MakeDelegate | Op::MakeScopedCallable | Op::TaskLaunch | Op::TaskLaunchWith | Op::TaskLaunchAsync
         | Op::GetGlobalI32 | Op::GetGlobalI64 | Op::GetGlobalF64
         | Op::GetGlobalRef | Op::GetField | Op::IsNull
-        | Op::CallLocal | Op::CallNative | Op::CallIndirect | Op::CallDelegate | Op::CallBuiltin | Op::CallVirtual
+        | Op::CallLocal | Op::CallNative | Op::CallIndirect | Op::CallDelegate | Op::CallScopedCallable | Op::CallBuiltin | Op::CallVirtual
         | Op::XorI64 | Op::ShlI64 | Op::ShrSI64 | Op::ShrUI64
         | Op::XorI32 | Op::ShlI32 | Op::ShrSI32 | Op::ShrUI32
         | Op::EqRef | Op::NeRef
@@ -4992,6 +5017,11 @@ fn run_method_state(
     host.enter_owner_frame(resumed.is_some());
     let mut pins = resource::Registers::default();
     let result = run_body(unit, method_index, args, resumed, host, ctx, method_codes, depth, &mut pins);
+    let result=match result{
+        Ok(value)=>host.reject_scoped_callable_escape(value).map(|_|value),
+        Err(VmError::Thrown(value))=>match host.reject_scoped_callable_escape(value){Ok(())=>Err(VmError::Thrown(value)),Err(error)=>Err(error)},
+        Err(error)=>Err(error),
+    };
     if let Ok(value) | Err(VmError::Thrown(value)) = &result {
         if let Some(pin) = resource::claim(*value) {
             resource::handoff(Some(pin));
@@ -5476,6 +5506,21 @@ fn run_body(
             }
             Op::MakeFn => {
                 regs[a] = Value::Ref(ins.imm as u64);
+            }
+            Op::MakeScopedCallable=>{
+                regs[a]=Value::Ref(host.make_scoped_callable(MethodHandle(ins.imm),&regs[b..b+c])?);
+            }
+            Op::CallScopedCallable=>{
+                let signature=crate::ir::scoped_callable::ScopedCallableSig::decode(ins.imm).ok_or_else(||VmError::Native("E_SCOPED_CALLABLE_SIGNATURE: invalid return descriptor".into()))?;
+                let handle=expect_ref_opt(regs[b])?;
+                let (callee,capture_sig,captures)=host.resolve_scoped_callable(handle,signature)?;
+                let code=unit.methods.get(callee).ok_or_else(||VmError::Native("invalid scoped callable code index".into()))?;
+                if code.sig.params.iter().copied().ne(capture_sig.params().iter().map(|p|p.register()))||code.sig.ret!=signature.result().register(){return Err(VmError::Native("E_SCOPED_CALLABLE_SIGNATURE: code signature mismatch".into()));}
+                match run_method(unit,callee,&captures,host,ctx,method_codes,depth){
+                    Ok(value)=>regs[a]=signature.result().canonical_word(value).ok_or_else(||VmError::Native("E_SCOPED_CALLABLE_SIGNATURE: noncanonical result".into()))?,
+                    Err(VmError::Thrown(thrown))=>{if dispatch_thrown(mc,pc,thrown,host,&mut regs,&mut pc,&mut pending_unwind,pins){continue;}return Err(VmError::Thrown(thrown));},
+                    Err(error)=>return Err(error),
+                }
             }
             Op::MakeDelegate=>{regs[a]=Value::Ref(host.make_delegate(MethodHandle(ins.imm))?);}
             Op::CallDelegate=>{

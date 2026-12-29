@@ -1113,7 +1113,7 @@ impl Program {
                                 | Op::CallMethod { .. }
                                 | Op::CallInterface { .. }
                                 | Op::Builtin { .. }
-                                | Op::FnRef { .. } | Op::DelegateRef { .. } | Op::DelegateCall { .. }
+                                | Op::FnRef { .. } | Op::DelegateRef { .. } | Op::DelegateCall { .. } | Op::ScopedCallableRef { .. } | Op::ScopedCallableCall { .. }
                                 | Op::GlobalGet { .. }
                                 | Op::GetField { .. }
                                 | Op::RecordGetLane { .. }
@@ -1471,6 +1471,16 @@ impl Program {
                     read(*arg)?;
                 }
                 Some(dst)
+            }
+            Op::ScopedCallableRef{dst,module,ref name,ref args,signature,capture_signature,..}=>{
+                if kind(dst)?!=Kind::Ref||!name.starts_with(crate::ir::scoped_callable::THUNK_PREFIX){return None;}
+                let target=project.functions.get(&format!("m{module}::{name}"))?;
+                if signature.capture_signature(&target.params.iter().map(|(_,t)|t.clone()).collect::<Vec<_>>())!=Some(capture_signature)||target.ret!=signature.result().ty()||args.len()!=usize::from(capture_signature.arity()){return None;}
+                for (&reg,scalar) in args.iter().zip(capture_signature.params()){if !kind_compatible(read(reg)?,Kind::of(&scalar.ty())?){return None;}}
+                Some(dst)
+            }
+            Op::ScopedCallableCall{dst,target,signature,..}=>{
+                if read(target)?!=Kind::Ref||kind(dst)?!=Kind::of(&signature.result().ty())?{return None;}Some(dst)
             }
             Op::DelegateRef {dst,module,ref name,signature,..}=>{
                 if kind(dst)?!=Kind::Ref{return None;}let target=project.functions.get(&format!("m{module}::{name}"))?;

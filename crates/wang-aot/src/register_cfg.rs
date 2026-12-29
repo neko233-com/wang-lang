@@ -236,7 +236,7 @@ impl<'a> AotCompiler<'a> {
                 Statement(_) | EndStatement | Const(..) | Copy(..) | CastInteger { .. }
                 | Unary { .. } | Binary { .. } | Return(_) => {}
                 StrConst(..) | BytesConst(..) | Builtin { .. } | NewObj { .. }
-                | FnRef { .. } | DelegateRef { .. } | DelegateCall { .. } | TaskLaunch { .. } | ReturnVoid
+                | FnRef { .. } | DelegateRef { .. } | DelegateCall { .. } | ScopedCallableRef { .. } | ScopedCallableCall { .. } | TaskLaunch { .. } | ReturnVoid
                 | GlobalGet { .. } | GlobalSet { .. }
                 | GetField { .. } | SetField { .. } | CallMethod { .. }
                 | CallInterface { .. }
@@ -296,7 +296,7 @@ impl<'a> AotCompiler<'a> {
         // No new permission to enter from a worker, error-catching native
         // case, callee reference or foreign callback. Over-admission is more
         // costly than keeping the pre-existing structured path.
-        !self.program.resolutions.iter().any(|res| matches!(res, Res::FnRef { .. } | Res::DelegateRef { .. })
+        !self.program.resolutions.iter().any(|res| matches!(res, Res::FnRef { .. } | Res::DelegateRef { .. } | Res::ScopedCallableRef { .. })
             || matches!(res, Res::Builtin { name } if name.starts_with("Task.")))
             && !self.program.functions.values().any(|f| f.is_async || f.is_extern || f.dll.is_some()
                 || f.body.as_ref().is_some_and(super::local_strong::spawns))
@@ -414,7 +414,7 @@ impl<'a> AotCompiler<'a> {
                 // Only the accepted iteration edge below retains its poll.
                 Statement(_) | EndStatement => {}
                 StrConst(..) | BytesConst(..) | Builtin { .. } | NewObj { .. }
-                | FnRef { .. } | DelegateRef { .. } | DelegateCall { .. } | TaskLaunch { .. } | ReturnVoid
+                | FnRef { .. } | DelegateRef { .. } | DelegateCall { .. } | ScopedCallableRef { .. } | ScopedCallableCall { .. } | TaskLaunch { .. } | ReturnVoid
                 | GlobalGet { .. } | GlobalSet { .. }
                 | GetField { .. } | SetField { .. } | CallMethod { .. }
                 | CallInterface { .. }

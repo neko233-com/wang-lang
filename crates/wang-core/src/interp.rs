@@ -2233,6 +2233,17 @@ impl<H: Host> Vm<H> {
         if !checked_direct_call && f.has_wide_task_capture() {
             return Err(RuntimeError::new(module, call_span, "wide Task<T> captures require a checked direct continuation call"));
         }
+        if f.name.starts_with(crate::ir::scoped_callable::THUNK_PREFIX)&&!checked_direct_call{return Err(RuntimeError::new(module,call_span,"E_SCOPED_CALLABLE_TARGET: private thunk requires checked captured call"));}
+        if f.params.iter().any(|(_,t)|matches!(t,Type::ScopedCallable(_))){
+            if !checked_direct_call{return Err(RuntimeError::new(module,call_span,"E_SCOPED_CALLABLE_ESCAPE: host cannot invoke scoped callable signatures"));}
+            for ((_,ty),value) in f.params.iter().zip(&args){
+                if let Type::ScopedCallable(ret)=ty{
+                    if !matches!(value,Value::ScopedCallable(c) if crate::ir::scoped_callable::ScopedCallableSig::from_return(ret)==Some(c.signature)){
+                        return Err(RuntimeError::new(module,call_span,"E_SCOPED_CALLABLE_SIGNATURE: invalid scoped callable parameter"));
+                    }
+                }
+            }
+        }
         if crate::ir::delegate::has_typed_boundary(&f.params,&f.ret){
             if !checked_direct_call{return Err(RuntimeError::new(module,call_span,"E_DELEGATE_ABI: typed delegate signatures require a checked direct Wang call"));}
             for ((_,ty),value) in f.params.iter().zip(&args){if let Some(sig)=crate::ir::delegate::DelegateSig::from_type(ty){self.validate_source_delegate(value,sig,module,call_span)?;}}
@@ -3423,6 +3434,11 @@ impl<H: Host> Vm<H> {
                 ))
             }
             ExprKind::Lambda { .. } => match self.resolution(expr.id) {
+                Res::ScopedCallableRef{module:target_module,name,captures,signature,capture_signature}=>{
+                    let values=captures.iter().map(|(name,_)|scopes.iter().rev().find_map(|scope|scope.get(name)).cloned().ok_or_else(||RuntimeError::new(module,expr.span,"E_SCOPED_CALLABLE_CAPTURE: missing live lexical capture"))).collect::<Result<Vec<_>,_>>()?;
+                    let target=crate::value::ScopedCallableValue{module:target_module,name,signature,capture_signature,captures:values};
+                    Ok(Value::ScopedCallable(std::rc::Rc::new(target)))
+                },
                 Res::FnRef { module, name } | Res::DelegateRef { module,name,.. } => Ok(Value::fn_ref(module, name)),
                 _ => Err(RuntimeError::new(module, expr.span, "unchecked lambda expression")),
             },
@@ -4047,6 +4063,13 @@ impl<H: Host> Vm<H> {
             return crate::builtins::apply_assertion(self, assertion.failure, &values, class_equal, module, span);
         }
         match plan.target {
+            CallTarget::ScopedCallable{callee,signature}=>{
+                let Value::ScopedCallable(target)=self.eval(module,scopes,callee)? else{return Err(RuntimeError::new(module,span,"E_SCOPED_CALLABLE_SIGNATURE: invalid scoped callable"))};
+                if target.signature!=signature||!target.name.starts_with(crate::ir::scoped_callable::THUNK_PREFIX)||self.project.as_ref().and_then(|p|p.functions.get(&format!("m{}::{}",target.module,target.name))).and_then(|f|signature.capture_signature(&f.params.iter().map(|(_,t)|t.clone()).collect::<Vec<_>>()))!=Some(target.capture_signature){
+                    return Err(RuntimeError::new(module,span,"E_SCOPED_CALLABLE_SIGNATURE: invalid capture thunk signature"));
+                }
+                self.invoke_function(target.module,&target.name,target.captures.clone(),span,true)
+            }
             CallTarget::Delegate {callee,signature}=>{
                 let Value::Fn(target)=self.eval(module,scopes,callee)? else{return Err(RuntimeError::new(module,span,"invalid runtime delegate value"));};
                 let exact=self.project.as_deref().and_then(|project|project.functions.get(&format!("m{}::{}",target.module,target.name))).and_then(crate::ir::delegate::DelegateSig::from_def);
@@ -4114,7 +4137,7 @@ impl<H: Host> Vm<H> {
                 }
                 let owns_rc = |operand: &Expr| self.expr_type(operand.id).owns_rc_handle();
                 let checked = plan.requires_checked_direct_call() || owns_rc(expr) || plan.operands().any(owns_rc)
-                    || self.project.as_ref().and_then(|p|p.functions.get(&format!("m{target}::{name}"))).is_some_and(|f|crate::ir::delegate::has_typed_boundary(&f.params,&f.ret))
+                    || self.project.as_ref().and_then(|p|p.functions.get(&format!("m{target}::{name}"))).is_some_and(|f|crate::ir::delegate::has_typed_boundary(&f.params,&f.ret)||f.params.iter().any(|(_,ty)|matches!(ty,Type::ScopedCallable(_))))
                     || self.project.as_ref().is_some_and(|project| {
                         plan.carries_direct_payload(expr.id, &project.types)
                     });
@@ -4986,6 +5009,7 @@ fn checked_any_cast(
         },
         Type::Cancellation => matches!(value, Value::CancellationToken(_)),
         Type::Fn(_, _) => matches!(value, Value::Fn(_)),
+        Type::ScopedCallable(_)=>false, // scoped callable cannot cross an erased boundary
         Type::Enum(_) | Type::PayloadEnum(_) => false, // nominal enum identity cannot be restored from erasure
         Type::Struct(key) => match &value {
             Value::Obj(obj) => {
@@ -5141,7 +5165,7 @@ fn default_value(ty: &Type) -> Value {
         Type::ReadOnlyMap(_, _) => Value::map(Vec::new()),
         Type::ReadOnlySet(_) => Value::set(Vec::new()),
         Type::Struct(_) | Type::Enum(_) | Type::PayloadEnum(_) => Value::Void,
-        Type::Fn(_, _) => Value::Void,
+        Type::Fn(_, _) | Type::ScopedCallable(_) => Value::Void,
         Type::Any | Type::TypeParam => Value::Void,
         Type::LitInt(v) => Value::Int(*v),
         Type::LitFloat(bits) => Value::Float(f64::from_bits(*bits)),

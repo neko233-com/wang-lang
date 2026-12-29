@@ -81,6 +81,14 @@ pub struct FnValue {
     pub module: usize,
     pub name: String,
 }
+#[derive(Clone,Debug)]
+pub struct ScopedCallableValue {
+    pub(crate) module:usize,
+    pub(crate) name:String,
+    pub(crate) signature:crate::ir::scoped_callable::ScopedCallableSig,
+    pub(crate) capture_signature:crate::ir::delegate::DelegateSig,
+    pub(crate) captures:Vec<Value>,
+}
 
 /// Zero-copy window over a [`Value::Bytes`] buffer. Holds a strong `Rc` to the
 /// backing buffer so it is not reclaimed while the view lives; `offset`/`len`
@@ -518,6 +526,7 @@ pub enum Value {
     #[doc(hidden)]
     ManagedTask(crate::builtins::managed_task::Observer),
     Fn(Rc<FnValue>),
+    ScopedCallable(Rc<ScopedCallableValue>),
     /// Owned mutable byte buffer (`byte[]`).
     Bytes(Rc<RefCell<Vec<u8>>>),
     /// Zero-copy view over a [`Value::Bytes`] buffer.
@@ -735,6 +744,7 @@ impl Value {
             #[cfg(all(feature = "private-win64-managed-task-vm", target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
             Value::ManagedTask(_) => "Task".to_string(),
             Value::Fn(_) => "fn".to_string(),
+            Value::ScopedCallable(_)=>"closure".to_string(),
             Value::Bytes(_) => "byte[]".to_string(),
             Value::MemView(_) => "memview".to_string(),
             Value::Ptr(_) => "ptr".to_string(),
@@ -816,6 +826,7 @@ impl Value {
             #[cfg(all(feature = "private-win64-managed-task-vm", target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
             Value::ManagedTask(_) => "<Task>".to_string(),
             Value::Fn(f) => format!("<fn {}>", f.name),
+            Value::ScopedCallable(_)=>"<scoped callable>".into(),
             Value::Bytes(b) => crate::ir::BufferText::Bytes.render(&b.borrow()),
             Value::MemView(v) => {
                 let data = v.data.borrow();

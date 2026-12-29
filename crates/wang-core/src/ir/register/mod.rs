@@ -54,7 +54,7 @@ impl Kind {
             Type::PayloadEnum(_) => Some(Self::PayloadEnum),
             Type::InlineSum(_) | Type::RcOption(_) => Some(Self::InlineSum),
             Type::Str => Some(Self::Str),
-            Type::Any | Type::Fn(_, _) => Some(Self::Ref),
+            Type::Any | Type::Fn(_, _) | Type::ScopedCallable(_) => Some(Self::Ref),
             Type::Rc(_) | Type::Arc(_) | Type::Weak(_) => Some(Self::Ref),
             Type::Arena | Type::ArenaRef(_) => Some(Self::Ref),
             Type::Struct(_) => Some(Self::Ref),
@@ -180,6 +180,8 @@ pub enum Op {
     },
     DelegateRef {dst:Reg,module:usize,name:Box<str>,signature:crate::ir::delegate::DelegateSig,span:Span},
     DelegateCall {dst:Reg,target:Reg,args:Box<[Reg]>,signature:crate::ir::delegate::DelegateSig,span:Span},
+    ScopedCallableRef {dst:Reg,module:usize,name:Box<str>,args:Box<[Reg]>,signature:crate::ir::scoped_callable::ScopedCallableSig,capture_signature:crate::ir::delegate::DelegateSig,span:Span},
+    ScopedCallableCall {dst:Reg,target:Reg,signature:crate::ir::scoped_callable::ScopedCallableSig,span:Span},
     /// 启动 Task：`func` 是函数值寄存器，`args` 是工作参数。
     TaskLaunch {
         dst: Reg,

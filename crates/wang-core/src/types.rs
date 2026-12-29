@@ -722,6 +722,7 @@ pub enum Type {
     PayloadEnum(String),
     /// Function reference: parameter types and return type.
     Fn(Vec<Type>, Box<Type>),
+    ScopedCallable(Box<Type>),
     /// Explicit top type: every value is assignable to `any`, but `any` only
     /// flows back to a concrete type through a checked `as` cast.
     Any,
@@ -862,7 +863,7 @@ impl Type {
     fn carries_checked_identity(&self) -> bool {
         use Type::*;
         match self {
-            Struct(_) | Enum(_) | PayloadEnum(_) | Fn(_, _) | Rc(_) | Arc(_)
+            Struct(_) | Enum(_) | PayloadEnum(_) | Fn(_, _) | ScopedCallable(_) | Rc(_) | Arc(_)
             | Weak(_) | RcOption(_) | ArenaRef(_) | Channel(_) | TaskResult(_) | AsyncTask(_) | Arena | Task
             | Cancellation | Ptr | MemView => true,
             Array(t) | List(t) | ReadOnlyList(t) | Set(t) | ReadOnlySet(t) | Queue(t) => {
@@ -889,7 +890,7 @@ impl Type {
                     return wanted.carries_checked_identity();
                 }
                 match wanted {
-                    Fn(_, _) => true,
+                    Fn(_, _) | ScopedCallable(_) => true,
                     Array(t) | List(t) | ReadOnlyList(t) | Set(t) | ReadOnlySet(t) | Queue(t)
                     | Rc(t) | Arc(t) | Weak(t) | RcOption(t) | ArenaRef(t) | Channel(t)
                     | TaskResult(t) | AsyncTask(t) => {
@@ -988,6 +989,7 @@ impl Type {
             Struct(k) => format!("nominal:{}:{k}", k.len()),
             Enum(k) => format!("enum:{}:{k}", k.len()),
             PayloadEnum(k) => format!("payload-enum:{}:{k}", k.len()),
+            ScopedCallable(ret)=>format!("closure()->{}",ret.key()),
             Fn(args, ret) => format!("fn({})->{}", args.iter().map(Type::key).collect::<Vec<_>>().join(","), ret.key()),
             Map(k, v) => format!("map<{},{}>", k.key(), v.key()),
             ReadOnlyMap(k, v) => format!("readonly-map<{},{}>", k.key(), v.key()),
@@ -1102,6 +1104,7 @@ impl fmt::Display for Type {
             Type::Cancellation => write!(f, "Cancellation"),
             Type::Struct(key) => write!(f, "{}", key.rsplit("::").next().unwrap_or(key)),
             Type::Enum(key) | Type::PayloadEnum(key) => write!(f, "enum {}", key.rsplit("::").next().unwrap_or(key)),
+            Type::ScopedCallable(ret)=>write!(f,"closure() -> {}",ret),
             Type::Fn(params, ret) => {
                 write!(f, "fn(")?;
                 for (i, p) in params.iter().enumerate() {

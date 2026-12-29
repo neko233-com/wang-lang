@@ -51,6 +51,8 @@ const SECTION_HOT_GRAPH_COLLECTIONS:u8=16;
 const SECTION_HOT_SCHEMA_TYPE_MAP:u8=17;
 const SECTION_RECORD_V2:u8=18;
 const SECTION_DELEGATE_ABI:u8=19;
+const SECTION_SCOPED_CALLABLE:u8=20;
+const SCOPED_CALLABLE_MARKER:&[u8]=b"wang.scoped-callable/1";
 const DELEGATE_ABI_MARKER:&[u8]=b"wang.delegate.abi/1";
 const RECORD_V2_MARKER:&[u8]=b"wang.record.graph/2";
 const HOT_COLLECTION_MARKER:&str="wang.hot-graph.collections/1";
@@ -614,7 +616,7 @@ pub struct Lib2Image {
 impl Lib2Image {
     pub(crate) fn validate_delegate_abi(&self)->Result<(),Lib2Error>{
         self.image.validate()?;
-        if self.image.methods.iter().any(|m|m.has_delegate_abi())&&self.native_slab.is_some(){return Err(Lib2Error::InvalidSchemaIdentities("typed delegate ABI is not a native slab boundary".into()));}
+        if self.image.methods.iter().any(|m|m.has_delegate_abi()||m.has_scoped_callable_abi()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK))&&self.native_slab.is_some(){return Err(Lib2Error::InvalidSchemaIdentities("typed delegate ABI is not a native slab boundary".into()));}
         Ok(())
     }
     pub(crate) fn validate_schema_type_map(&self)->Result<(),Lib2Error>{
@@ -806,6 +808,7 @@ impl Lib2Image {
         if crate::record::v2::feature(&self.schema_identities){sections.push((SECTION_RECORD_V2,RECORD_V2_MARKER.to_vec()));}
         self.validate_delegate_abi()?;
         if self.image.methods.iter().any(|m|m.has_delegate_abi()){sections.push((SECTION_DELEGATE_ABI,DELEGATE_ABI_MARKER.to_vec()));}
+        if self.image.methods.iter().any(|m|m.has_scoped_callable_abi()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK)){sections.push((SECTION_SCOPED_CALLABLE,SCOPED_CALLABLE_MARKER.to_vec()));}
 
         let mut out = Vec::new();
         out.extend_from_slice(WBC_MAGIC);
@@ -875,7 +878,8 @@ impl Lib2Image {
         let mut type_map_bytes:Option<Vec<u8>>=None;
         let mut record_v2_marker:Option<Vec<u8>>=None;
         let mut delegate_abi_marker=None;
-        let mut seen = [false; 20];
+        let mut scoped_callable_marker=None;
+        let mut seen = [false; 21];
         while r.remaining() > 0 {
             let id = r.u8()?;
             if id == 0 || id as usize >= seen.len() {
@@ -911,6 +915,7 @@ impl Lib2Image {
                 SECTION_HOT_SCHEMA_TYPE_MAP=>type_map_bytes=Some(payload.to_vec()),
                 SECTION_RECORD_V2=>record_v2_marker=Some(payload.to_vec()),
                 SECTION_DELEGATE_ABI=>delegate_abi_marker=Some(payload.to_vec()),
+                SECTION_SCOPED_CALLABLE=>scoped_callable_marker=Some(payload.to_vec()),
                 // 可选段：assets 未识别时跳过，不参与校验。
                 SECTION_ASSETS => {}
                 _ => return Err(Lib2Error::UnknownSection(id)),
@@ -1052,6 +1057,10 @@ impl Lib2Image {
         lib.schema_type_map=type_map_bytes.as_deref().map(SchemaTypeMap::decode).transpose()?;
         lib.validate_schema_type_map()?;
         lib.validate_delegate_abi()?;
+        let scoped=lib.image.methods.iter().any(|m|m.has_scoped_callable_abi()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK));
+        if (scoped&&scoped_callable_marker.as_deref()!=Some(SCOPED_CALLABLE_MARKER))||(!scoped&&scoped_callable_marker.is_some()){
+            return Err(Lib2Error::InvalidSchemaIdentities("required scoped callable marker missing, invalid or unexpected".into()));
+        }
         let delegate_abi=lib.image.methods.iter().any(|m|m.has_delegate_abi());
         if (delegate_abi&&delegate_abi_marker.as_deref()!=Some(DELEGATE_ABI_MARKER))||(!delegate_abi&&delegate_abi_marker.is_some()){
             return Err(Lib2Error::InvalidSchemaIdentities("required typed delegate ABI marker missing, invalid or unexpected".into()));

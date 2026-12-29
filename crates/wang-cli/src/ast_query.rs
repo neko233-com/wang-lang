@@ -344,7 +344,7 @@ fn serialize_type_ref(ty: &TypeRef) -> Value {
             "name": name,
             "args": args.iter().map(serialize_type_ref).collect::<Vec<_>>(),
         }),
-        TypeRefKind::Function { params, ret } => json!({"kind":"function","params":params.iter().map(serialize_type_ref).collect::<Vec<_>>(),"return":serialize_type_ref(ret)}),
+        TypeRefKind::Function { params, ret, scoped } => json!({"kind":if *scoped{"closure"}else{"function"},"params":params.iter().map(serialize_type_ref).collect::<Vec<_>>(),"return":serialize_type_ref(ret)}),
         TypeRefKind::Array(element) => json!({
             "kind": "array",
             "element": serialize_type_ref(element),
@@ -612,6 +612,14 @@ mod tests {
         json!({ "items": items })
     }
 
+    #[test]
+    fn explicit_scoped_callable_type_json_preserves_borrowed_identity(){
+        let doc=parse("fn apply(callback:closure() -> int64)->int64 { return callback(); }");
+        let t=&doc["items"][0]["params"][0]["type"];
+        assert_eq!(t["kind"],"closure");
+        assert_eq!(t["params"],json!([]));
+        assert_eq!(t["return"]["name"],"int64");
+    }
     #[test]
     fn explicit_delegate_type_json_preserves_order_and_return(){
         let doc=parse("fn Relay(callback:fn(int32,uint64) -> bool)->fn() -> void { }");

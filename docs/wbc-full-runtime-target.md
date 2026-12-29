@@ -125,3 +125,5 @@ A WBC-created class now retains a private immutable runtime nominal tag (loaded 
 Focused Mac arm64 evidence: actual duplicate Reader classes in two local modules with distinct methods survived nested class fields and List/Map getters in source VM, executable WBC and native; the prior strict stdlib grouped consumer including csvbytes.Reader also passed all three. Runtime negative forged/stale tag test 1/1; existing WBC schema migration/rollback suite 10/10. No other-platform or performance claim.
 
 局部运行期具名标量委托：append-only WBC opcode112 `MakeDelegate`/113 `CallDelegate` 使用实际私有代际句柄、当前镜像名义及完整标量签名（不使用旧裸 `MakeFn`/`CallIndirect`）；窄整数/Bool/F32 规范实参与返回值检查，错误签名、旧句柄/伪造目标拒绝。源 VM 与 Cranelift 真有类型间接调用已通过本机三后端各2/2、strict ownership、相关 core4/4+私有单元2/2。范围为普通同步自由函数的推断局部/分支/复制与直接调用；新增显式私有普通同步函数类型参数/返回 ABI（TypeRef16、AbiType4、必选 section19）；不是公共宿主 ABI 或一般捕获闭包，Linux/Windows 本阶段未实跑。见 [runtime scalar delegates](runtime-scalar-delegate.md)。
+
+显式 [借用型捕获 callable](scoped-callable.md)：独立 TypeRef17/AbiType5、必选 section20、opcode114/115（真实私有捕获环境和代际句柄，不是局部展开）。仅普通私有同步参数、零实参/精确标量返回、最多四个标量捕获及四个创建点，创建帧退出/异常回收，禁止返回、聚合/全局、Any、任务与挂起逃逸。

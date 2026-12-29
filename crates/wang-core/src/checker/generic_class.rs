@@ -216,7 +216,7 @@ fn references_self(decl: &StructDecl) -> bool {
             TypeRefKind::Named { module, name: n, args } => {
                 (module.is_none() && n == name) || args.iter().any(|arg| scans(arg, name))
             }
-            TypeRefKind::Function { params, ret } => params.iter().any(|p| scans(p, name)) || scans(ret, name),
+            TypeRefKind::Function { params, ret, .. } => params.iter().any(|p| scans(p, name)) || scans(ret, name),
             TypeRefKind::Array(inner) => scans(inner, name),
             TypeRefKind::FixedArray { element, .. } => scans(element, name),
         }

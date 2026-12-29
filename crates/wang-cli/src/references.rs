@@ -635,7 +635,7 @@ fn walk_type(
         TypeRefKind::Array(inner) | TypeRefKind::FixedArray { element: inner, .. } => {
             walk_type(inner, source, symbol, references);
         }
-        TypeRefKind::Function { params, ret } => { for p in params { walk_type(p, source, symbol, references); } walk_type(ret, source, symbol, references); }
+        TypeRefKind::Function { params, ret, .. } => { for p in params { walk_type(p, source, symbol, references); } walk_type(ret, source, symbol, references); }
     }
 }
 
@@ -1180,7 +1180,7 @@ fn walk_project_type(
         TypeRefKind::Array(inner) | TypeRefKind::FixedArray { element: inner, .. } => {
             walk_project_type(inner, file, module, aliases, def_keys, by_name, symbol, references);
         }
-        TypeRefKind::Function { params, ret } => { for p in params { walk_project_type(p, file.clone(), module, aliases, def_keys, by_name, symbol, references); } walk_project_type(ret, file, module, aliases, def_keys, by_name, symbol, references); }
+        TypeRefKind::Function { params, ret, .. } => { for p in params { walk_project_type(p, file.clone(), module, aliases, def_keys, by_name, symbol, references); } walk_project_type(ret, file, module, aliases, def_keys, by_name, symbol, references); }
     }
 }
 

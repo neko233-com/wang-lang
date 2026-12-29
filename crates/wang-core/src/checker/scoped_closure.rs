@@ -24,7 +24,7 @@ pub(super) fn scalar(ty:&Type)->bool {
 }
 fn local_closure(block:&Block)->bool {
     block.stmts.iter().any(|stmt| match stmt {
-        Stmt::Let{init,..}=>matches!(&init.kind,ExprKind::Lambda{param,..} if param.is_empty()),
+        Stmt::Let{init,ty,..}=>!ty.as_ref().is_some_and(super::scoped_callable::explicit_annotation)&&matches!(&init.kind,ExprKind::Lambda{param,..} if param.is_empty()),
         Stmt::If{then_block,else_block,..}=>local_closure(then_block)||else_block.as_ref().is_some_and(local_closure),
         Stmt::For{body,..}|Stmt::While{body,..}|Stmt::Block(body)=>local_closure(body),
         _=>false,
@@ -92,6 +92,7 @@ impl Expander<'_> {
             if let Stmt::Let{name,mutable,ty,init,span}=&mut stmt {
                 if let ExprKind::Lambda{param,body}=&init.kind {
                     if param.is_empty() {
+                        if ty.as_ref().is_some_and(super::scoped_callable::explicit_annotation){self.declare(name,Binding::Local,*span)?;next.push(stmt);continue;}
                         if *mutable||ty.is_some() {
                             return Err(self.error(*span,"E_SCOPED_CLOSURE_CONTEXT","scoped closure requires an inferred const binding"));
                         }

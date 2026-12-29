@@ -193,7 +193,7 @@ pub fn lower_scalar_graph_mapped(
     let mut has_shift = false;
     for op in ops {
         match op {
-            ScalarRegisterOp::DelegateCall {args,..} | ScalarRegisterOp::Call { args, .. }
+            ScalarRegisterOp::ScopedCallableRef {args,..} | ScalarRegisterOp::DelegateCall {args,..} | ScalarRegisterOp::Call { args, .. }
             | ScalarRegisterOp::Builtin { args, .. }
             | ScalarRegisterOp::CallMethod { args, .. }
             | ScalarRegisterOp::CallInterface { args, .. } => {
@@ -481,6 +481,16 @@ pub fn lower_scalar_graph_mapped(
                     args.len() as u8,
                     handle.0,
                 );
+            }
+            ScalarRegisterOp::ScopedCallableRef{dst,module,name,args,..}=>{
+                let key=format!("m{module}::{name}");let handle=maps.method_handles.and_then(|handles|handles.get(&key)).copied().ok_or_else(||LowerError::UnknownSymbol(key))?;
+                let pattern=args.iter().map(|arg|kind_reg(kinds[arg.index()])).collect::<Result<Vec<_>,_>>()?;
+                let base=scratch_window(&pattern);
+                for (i,arg) in args.iter().enumerate(){emit(&mut code,Op::Mov,(base+i) as u8,arg.index() as u8,0,0);}
+                emit(&mut code,Op::MakeScopedCallable,dst.index() as u8,base as u8,args.len() as u8,handle.0);
+            }
+            ScalarRegisterOp::ScopedCallableCall{dst,target,signature,..}=>{
+                emit(&mut code,Op::CallScopedCallable,dst.index() as u8,target.index() as u8,0,signature.code());
             }
             ScalarRegisterOp::DelegateRef {dst,module,name,..}=>{
                 let key=format!("m{module}::{name}");

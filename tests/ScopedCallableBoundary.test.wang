@@ -1,0 +1,38 @@
+// Real scoped capturing callable: immutable captures across private synchronous calls.
+fn apply64(operation: closure() -> int64) -> int64 {
+    return operation();
+}
+fn applyBool(operation: closure() -> bool) -> bool {
+    return operation();
+}
+fn applyFloat(operation: closure() -> float32) -> float32 {
+    return operation();
+}
+fn relay64(operation: closure() -> int64) -> int64 {
+    return apply64(operation)+apply64(operation);
+}
+fn Compute(value:int64)->int64 {
+    var bias:int64=7;
+    const captured:closure() -> int64=()=>value+bias;
+    bias=100;
+    return relay64(captured);
+}
+@Test fn RealBorrowedClosureSnapshots() {
+    var amount:int64=9007199254740993;
+    var bias:int64=11;
+    const captured:closure() -> int64=()=>amount+bias;
+    amount=1;
+    bias=2;
+    AssertEq(apply64(captured),9007199254741004);
+    AssertEq(captured(),9007199254741004);
+    AssertEq(relay64(captured),18014398509482008);
+    AssertEq(Compute(9007199254740993),18014398509482000);
+    var flag:bool=true;
+    const condition:closure() -> bool=()=>flag;
+    flag=false;
+    Assert(applyBool(condition));
+    var number:float32=Math.Float32FromBits(2147483648);
+    const floating:closure() -> float32=()=>number;
+    number=1.25;
+    AssertEq(Math.Float32ToBits(applyFloat(floating)),2147483648);
+}

@@ -91,6 +91,7 @@ fn signature_type_ref(
     }
     match ty {
         Type::Fn(..)=>{let code=crate::ir::delegate::DelegateSig::from_type(ty)?.code();Some((TypeRef::Delegate(code),AbiType::Delegate(code)))},
+        Type::ScopedCallable(ret)=>{let code=crate::ir::scoped_callable::ScopedCallableSig::from_return(ret)?.code();Some((TypeRef::ScopedCallable(code),AbiType::ScopedCallable(code)))},
         Type::Struct(key) => {
             let handle = *type_handles.get(key)?;
             Some((TypeRef::Ref(handle), AbiType::Ref))
@@ -170,7 +171,7 @@ fn field_type_ref(
 
 fn field_layout(ty: &TypeRef) -> FieldLayoutInput {
     match ty {
-        TypeRef::Delegate(_) | TypeRef::Ref(_) | TypeRef::Array(_) | TypeRef::FixedArray(_, _) | TypeRef::Generic(_) => {
+        TypeRef::ScopedCallable(_) | TypeRef::Delegate(_) | TypeRef::Ref(_) | TypeRef::Array(_) | TypeRef::FixedArray(_, _) | TypeRef::Generic(_) => {
             FieldLayoutInput { size: 8, align: 8, is_ref: true }
         }
         TypeRef::Bool | TypeRef::I8 | TypeRef::U8 => {
@@ -816,7 +817,7 @@ fn build_lib2_inner(
         match signature_of(project, &type_handles, f, None) {
             Some((params, ret, abi)) => {
                 let scoped_bytes = f.mutable_params.iter().any(|&i| matches!(f.params.get(i), Some((_, Type::Bytes))));
-                let flags = if f.has_payload_signature() || scoped_bytes || f.has_wide_task_capture() {
+                let flags = if f.name.starts_with(crate::ir::scoped_callable::THUNK_PREFIX){MethodFlags(MethodFlags::STATIC).with(MethodFlags::SCOPED_CALLABLE_THUNK)}else if f.has_payload_signature() || scoped_bytes || f.has_wide_task_capture() {
                     MethodFlags(MethodFlags::STATIC).with(MethodFlags::SOURCE_ONLY)
                 } else if f.is_extern {
                     MethodFlags(MethodFlags::STATIC).with(MethodFlags::NATIVE)

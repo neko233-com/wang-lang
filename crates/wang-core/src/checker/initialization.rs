@@ -573,7 +573,7 @@ impl<'a, 'm> Scan<'a, 'm> {
 
     fn call_effect(&self, site: ExprId, plan: Call<'_>) -> CallEffect<'a> {
         let callee = match plan.target {
-            CallTarget::Delegate {..}=>return CallEffect::Unproven,
+            CallTarget::Delegate {..} | CallTarget::ScopedCallable{..}=>return CallEffect::Unproven,
             CallTarget::Function {
                 module,
                 name,

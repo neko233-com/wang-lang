@@ -1,5 +1,6 @@
 mod async_view;
 mod scoped_closure;
+mod scoped_callable;
 mod typed_tasks;
 
 // A stock serial proof owns a bounded list of sites, never a pool per site.
@@ -338,6 +339,8 @@ pub enum Res {
     /// Runtime-selected, lexically local named scalar callable.
     DelegateRef { module:usize,name:String,signature:crate::ir::delegate::DelegateSig },
     DelegateCall { signature:crate::ir::delegate::DelegateSig },
+    ScopedCallableRef {module:usize,name:String,captures:Vec<(String,Type)>,signature:crate::ir::scoped_callable::ScopedCallableSig,capture_signature:crate::ir::delegate::DelegateSig},
+    ScopedCallableCall {signature:crate::ir::scoped_callable::ScopedCallableSig},
     Extension {
         module: usize,
         name: String,
@@ -1009,6 +1012,8 @@ fn check_profile(
         allow_result_fn_ref: 0,
         allow_delegate_read:0,
         delegate_operand_root:None,
+        scoped_callable_operand:None,
+        scoped_callable_creations:0,
         runtime_delegate_context:false,
         lambda_counter: 0,
         pending_lambdas: Vec::new(),
@@ -1373,6 +1378,8 @@ struct Checker {
     allow_result_fn_ref: usize,
     allow_delegate_read:usize,
     delegate_operand_root:Option<ExprId>,
+    scoped_callable_operand:Option<ExprId>,
+    scoped_callable_creations:usize,
     runtime_delegate_context:bool,
     lambda_counter: usize,
     pending_lambdas: Vec<String>,
@@ -1618,6 +1625,7 @@ impl Checker {
                 .as_ref()
                 .map(|ty| self.resolve_type(ty, module))
                 .unwrap_or(Type::Void);
+            if scoped_callable::has_boundary(&params,&ret){self.error_code(module,method.span,"E_SCOPED_CALLABLE_ESCAPE","interface signatures cannot use borrowed callable types");}
             if crate::ir::delegate::has_typed_boundary(&params,&ret){self.error_code(module,method.span,"E_DELEGATE_ABI","interface signatures cannot contain function types");}
             if self.is_record(&ret) || params.iter().any(|(_, ty)| self.is_record(ty)) {
                 self.error(module, method.span, "interface signatures cannot use a value struct");
@@ -1836,6 +1844,7 @@ impl Checker {
             } else {
                 self.resolve_type(&field.ty, module)
             };
+            if matches!(ty,Type::ScopedCallable(_)){self.error_code(module,field.span,"E_SCOPED_CALLABLE_ESCAPE","fields cannot contain borrowed callable types");}
             if matches!(ty,Type::Fn(..)){self.error_code(module,field.span,"E_DELEGATE_ABI","fields cannot contain function types");}
             if decl.is_value
                 && !ty.is_error()
@@ -2048,6 +2057,7 @@ impl Checker {
             .map(|t| self.resolve_free_signature_type(t, module, slot_scope))
             .unwrap_or(Type::Void);
         self.generic_params = outer;
+        if scoped_callable::has_boundary(&params,&ret){self.error_code(module,decl.span,"E_SCOPED_CALLABLE_ESCAPE","method signatures cannot use borrowed callable types");}
         if crate::ir::delegate::has_typed_boundary(&params,&ret){self.error_code(module,decl.span,"E_DELEGATE_ABI","method signatures cannot contain function types");}
         if let Some((at, message)) = crate::ownership::returns_self::validate(
             decl, Some((&self.structs[&owner_key], &ret)),
@@ -2157,6 +2167,10 @@ impl Checker {
             .map(|t| self.resolve_free_signature_type(t, module, slot_scope))
             .unwrap_or(Type::Void);
         self.generic_params.clear();
+        if scoped_callable::has_boundary(&params,&ret)&&
+            (decl.is_pub||decl.is_async||decl.body.is_none()||decl.name=="main"||!decl.type_params.is_empty()||!decl.annotations.is_empty()||decl.params.iter().any(|p|p.mode!=ParamMode::Borrow)||!scoped_callable::valid_boundary(&params,&ret)){
+            self.error_code(module,decl.span,"E_SCOPED_CALLABLE_CONTEXT","scoped callable parameters require a private synchronous scalar free function; returning a borrowed callable is forbidden");
+        }
         if crate::ir::delegate::has_typed_boundary(&params,&ret) &&
             (decl.is_pub || decl.is_async || decl.body.is_none() || decl.name=="main" || !decl.type_params.is_empty() || !decl.annotations.is_empty() || decl.params.iter().any(|p|p.mode!=ParamMode::Borrow) ||
             !crate::ir::delegate::valid_boundary_types(&params,&ret)) {
@@ -2282,6 +2296,7 @@ impl Checker {
             return;
         }
         let declared = decl.ty.as_ref().map(|t| self.resolve_type(t, module));
+        if declared.as_ref().is_some_and(|ty|matches!(ty,Type::ScopedCallable(_))){self.error_code(module,decl.span,"E_SCOPED_CALLABLE_ESCAPE","globals cannot store borrowed callable types");}
         if declared.as_ref().is_some_and(|ty|matches!(ty,Type::Fn(..))){
             self.error_code(module,decl.span,"E_DELEGATE_ABI","function values cannot be stored in globals");
         }
@@ -2484,6 +2499,8 @@ impl Checker {
         self.async_depth = usize::from(f.is_async);
         self.allow_delegate_read=0;
         self.delegate_operand_root=None;
+        self.scoped_callable_operand=None;
+        self.scoped_callable_creations=0;
         self.runtime_delegate_context=!f.is_async&&!f.is_extern&&f.type_params.is_empty()&&f.generic_instance.is_none()
             &&!f.name.starts_with('$')&&f.key==format!("m{}::{}",f.module,f.name)
             &&f.annotations.iter().all(|annotation|annotation.name=="Test");
@@ -2522,7 +2539,8 @@ impl Checker {
         let body = f.body.as_ref().unwrap();
         // A watch body replay does not carry the private helper's affine
         // checker rows. Reconstruct them from that original source body.
-        let replayed = typed_outer.is_none() && self.diagnostics.is_empty() && watch.as_deref_mut()
+        let scoped_creator=scoped_callable::creator_body(body);
+        let replayed = !scoped_creator && typed_outer.is_none() && self.diagnostics.is_empty() && watch.as_deref_mut()
             .is_some_and(|session| session.replay(f, &mut self.types, &mut self.resolutions));
         if !replayed {
             self.check_block(body, true);
@@ -2542,7 +2560,7 @@ impl Checker {
             }
             if let Some(session) = watch {
                 session.stats.checked += 1;
-                if self.diagnostics.is_empty() {
+                if !scoped_creator&&self.diagnostics.is_empty() {
                     session.record(f, &self.types, &self.resolutions);
                 }
             }
@@ -2741,7 +2759,13 @@ impl Checker {
 
     fn resolve_type_inner(&mut self, tr: &TypeRef, module: usize) -> Type {
         match &tr.kind {
-            TypeRefKind::Function { params, ret } => {
+            TypeRefKind::Function { params, ret, scoped } => {
+                if *scoped{
+                    let result=self.resolve_type(ret,module);
+                    if params.is_empty()&&crate::ir::scoped_callable::ScopedCallableSig::from_return(&result).is_some(){return Type::ScopedCallable(Box::new(result));}
+                    self.error_code(module,tr.span,"E_SCOPED_CALLABLE_SIGNATURE","closure() requires zero parameters and one exact primitive scalar return");
+                    return Type::Error;
+                }
                 let ty = Type::Fn(params.iter().map(|p| self.resolve_slot_type(p,module)).collect(),Box::new(self.resolve_type(ret,module)));
                 if crate::ir::delegate::DelegateSig::from_type(&ty).is_none(){
                     self.error_code(module,tr.span,"E_DELEGATE_SIGNATURE","function types require up to four exact primitive scalar parameters and a scalar or void return");
@@ -3148,6 +3172,7 @@ impl Checker {
                 init,
                 span,
             } => {
+                if self.check_callable_binding(name,*mutable,ty.as_ref(),init,*span){return;}
                 if self.check_typed_task_binding(name, *mutable, ty.as_ref(), init, *span) {
                     return;
                 }
@@ -3848,6 +3873,9 @@ impl Checker {
                         return Type::Error;
                     }
                     let ty = local.ty.clone();
+                    if matches!(ty,Type::ScopedCallable(_))&&self.scoped_callable_operand!=Some(e.id){
+                        self.error_code(module,e.span,"E_SCOPED_CALLABLE_ESCAPE","scoped callable may only be invoked or synchronously borrowed by an exact private typed parameter");return Type::Error;
+                    }
                     if local.runtime_delegate&&self.allow_delegate_read==0{
                         self.error_code(module,e.span,"E_DELEGATE_ESCAPE","runtime delegate may only be directly called or copied to an exact local binding");return Type::Error;
                     }
@@ -5118,6 +5146,7 @@ impl Checker {
                 }
             }
         }
+        if let Some(ty)=self.check_callable_call(call,callee,args){return ty;}
         if self.is_runtime_delegate(callee){
             use crate::ir::delegate::DelegateSig;
             let ExprKind::Ident(name)=&callee.kind else{unreachable!()};
@@ -5437,7 +5466,8 @@ impl Checker {
         }
         for (i, arg) in args.iter().enumerate() {
             if let Some((_, ty)) = f.params.get(i) {
-                if matches!(ty,Type::Fn(..)) {
+                if matches!(ty,Type::ScopedCallable(_)){self.check_callable_arg(arg,ty);}
+                else if matches!(ty,Type::Fn(..)) {
                     if !self.runtime_delegate_context||self.in_global_init{self.error_code(self.current_module,arg.span,"E_DELEGATE_CONTEXT","typed delegate calls require an ordinary synchronous free function");}
                     let actual=self.check_delegate_operand(arg,Some(ty));
                     self.mark_delegate_operand(arg,&actual);
@@ -8704,6 +8734,7 @@ fn assignable(from: &Type, to: &Type) -> bool {
         // needs an explicit checked `as`. Generic erasure is bidirectional
         // only outside the typed boundaries checked above.
         (Void, Any | TypeParam) => false,
+        (ScopedCallable(_),_)|(_,ScopedCallable(_))=>false,
         (_, Any) => true,
         (TypeParam, _) | (_, TypeParam) => true,
         (List(inner), ReadOnlyList(view)) | (Array(inner), ReadOnlyList(view)) => {

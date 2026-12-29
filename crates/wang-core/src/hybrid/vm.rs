@@ -312,7 +312,7 @@ fn abi_type_to_reg(ty: AbiType) -> RegType {
             | AbiScalar::U32,
         ) => RegType::I32,
         AbiType::Scalar(_) => RegType::I64,
-        AbiType::Ref | AbiType::Delegate(_) | AbiType::Aggregate { .. } => RegType::Ref,
+        AbiType::Ref | AbiType::Delegate(_) | AbiType::ScopedCallable(_) | AbiType::Aggregate { .. } => RegType::Ref,
     }
 }
 
@@ -328,12 +328,18 @@ fn type_ref_to_reg(ty: &TypeRef) -> RegType {
         | TypeRef::U16
         | TypeRef::U32 => RegType::I32,
         TypeRef::I64 | TypeRef::U64 => RegType::I64,
-        TypeRef::Delegate(_) | TypeRef::Ref(_) | TypeRef::Array(_) | TypeRef::FixedArray(_, _) | TypeRef::Generic(_) => {
+        TypeRef::ScopedCallable(_) | TypeRef::Delegate(_) | TypeRef::Ref(_) | TypeRef::Array(_) | TypeRef::FixedArray(_, _) | TypeRef::Generic(_) => {
             RegType::Ref
         }
     }
 }
 
+fn scoped_callable_definition(image:&WangImage,program:Option<&crate::hybrid::program::WbcProgram>,method:MethodHandle)->Option<(crate::ir::delegate::DelegateSig,usize)>{
+    let def=image.method_by_handle(method)?;let signature=crate::ir::scoped_callable::verified_thunk(def)?;let code=def.code?;
+    let program=program?;let function=program.functions.get(method.0 as usize)?;
+    if function.id!=method.0||function.module!=def.owner.0||function.code_index!=code.method||code.unit!=0||!program.modules.iter().any(|module|module.id==function.module){return None;}
+    Some((signature,code.method as usize))
+}
 fn delegate_definition(image:&WangImage,program:Option<&crate::hybrid::program::WbcProgram>,method:MethodHandle)->Option<(crate::ir::delegate::DelegateSig,usize)>{
     let def=image.method_by_handle(method)?;let signature=crate::ir::delegate::DelegateSig::from_method(def)?;let code=def.code?;
     let program=program?;let function=program.functions.get(method.0 as usize)?;
@@ -352,6 +358,7 @@ pub struct LoadedSymbols {
     method_outcomes: HashMap<MethodHandle, TaskOutcomeKind>,
     method_owners: HashMap<MethodHandle, TypeHandle>,
     delegate_boundaries:HashMap<usize,(Vec<(usize,crate::ir::delegate::DelegateSig)>,Option<crate::ir::delegate::DelegateSig>)>,
+    scoped_callable_boundaries:HashMap<usize,Vec<(usize,crate::ir::scoped_callable::ScopedCallableSig)>>,
     concrete_methods: HashMap<(TypeHandle, String), MethodHandle>,
     types: HashMap<TypeHandle, TypeDef>,
     types_by_name: HashMap<String, TypeHandle>,
@@ -368,10 +375,15 @@ impl LoadedSymbols {
         let mut method_outcomes = HashMap::new();
         let mut method_owners = HashMap::new();
         let mut delegate_boundaries=HashMap::new();
+        let mut scoped_callable_boundaries=HashMap::new();
         let mut concrete_methods = HashMap::new();
         let type_kinds: HashMap<TypeHandle, TypeKind> =
             image.types.iter().map(|t| (t.id, t.kind)).collect();
         for m in &image.methods {
+            if m.has_scoped_callable_abi(){
+                let args=m.params.iter().enumerate().filter_map(|(i,t)|if let TypeRef::ScopedCallable(code)=t{crate::ir::scoped_callable::ScopedCallableSig::decode(*code).map(|sig|(i,sig))}else{None}).collect();
+                if let Some(code)=m.code{scoped_callable_boundaries.insert(code.method as usize,args);}
+            }
             if m.has_delegate_abi(){
                 let args=m.params.iter().enumerate().filter_map(|(i,t)|if let TypeRef::Delegate(code)=t{crate::ir::delegate::DelegateSig::decode(*code).map(|sig|(i,sig))}else{None}).collect();
                 let ret=if let TypeRef::Delegate(code)=m.ret{crate::ir::delegate::DelegateSig::decode(code)}else{None};
@@ -437,6 +449,7 @@ impl LoadedSymbols {
             method_outcomes,
             method_owners,
             delegate_boundaries,
+            scoped_callable_boundaries,
             concrete_methods,
             types,
             types_by_name,
@@ -537,6 +550,8 @@ fn unpack_handle(handle: u64) -> (u32, u32) {
 
 #[derive(Debug,Clone)]
 struct DelegateTag{namespace:Arc<()>,method:MethodHandle,signature:crate::ir::delegate::DelegateSig}
+#[derive(Debug,Clone)]
+struct ScopedCallableTag{signature:crate::ir::scoped_callable::ScopedCallableSig,creator_depth:usize,captures:Vec<BcValue>}
 #[derive(Debug, Clone)]
 struct HostSlot {
     generation: u32,
@@ -552,6 +567,7 @@ struct OwnerFrame {
     depth: usize,
     temps: HashSet<u64>,
     locals: HashSet<u64>,
+    scoped_callables:Vec<u64>,
 }
 
 fn scoped_owner(value: &HostValue) -> bool {
@@ -580,6 +596,7 @@ pub struct HostHandleTable {
     /// 字符串常量驻留缓存；句柄失效后惰性重建。
     strings: HashMap<String, u64>,
     delegates:HashMap<(usize,u32),u64>,
+    scoped_callables:HashMap<u64,ScopedCallableTag>,
     /// Test-only mock registry backing WBC `Mock.*` builtins.
     mocks: HashMap<String, HostValue>,
     owner_frames: Vec<OwnerFrame>,
@@ -746,6 +763,7 @@ impl HostHandleTable {
         slot.pinned = false;
         slot.value = HostValue::Void;
         if let Some(tag)=slot.delegate.take(){self.delegates.remove(&(Arc::as_ptr(&tag.namespace) as usize,tag.method.0));}
+        self.scoped_callables.remove(&handle);
         self.free.push(index);
         self.live -= 1;
         self.strings.retain(|_, cached| *cached != handle);
@@ -852,7 +870,7 @@ fn type_ref_words(ty: &TypeRef, symbols: &LoadedSymbols) -> Option<usize> {
         TypeRef::FixedArray(inner, count) => {
             type_ref_words(inner, symbols)? * (*count as usize)
         }
-        TypeRef::Void | TypeRef::Delegate(_) | TypeRef::Generic(_) | TypeRef::Array(_) => return None,
+        TypeRef::Void | TypeRef::ScopedCallable(_) | TypeRef::Delegate(_) | TypeRef::Generic(_) | TypeRef::Array(_) => return None,
     })
 }
 
@@ -2018,7 +2036,7 @@ impl LoadedLib {
                         lib.code.methods.len()
                     )));
                 }
-                if m.has_delegate_abi(){
+                if m.has_delegate_abi()||m.has_scoped_callable_abi()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK){
                     let sig=MethodSig::new(m.abi.params.iter().copied().map(abi_type_to_reg).collect(),abi_type_to_reg(m.abi.ret));
                     if lib.code.methods[code.method as usize].sig!=sig{return Err(VmModuleError::BadImage("E_DELEGATE_ABI: method code signature does not match exact typed boundary".into()));}
                 }
@@ -2059,6 +2077,11 @@ impl LoadedLib {
             }
         }
         for method in &lib.code.methods{for ins in &method.code{if ins.op==crate::hybrid::bytecode::Op::MakeDelegate&&delegate_definition(&lib.image,lib.program.as_ref(),MethodHandle(ins.imm)).is_none(){return Err(VmModuleError::BadImage("E_DELEGATE_TARGET: invalid typed delegate creation target".into()));}}}
+        for method in &lib.code.methods{for ins in &method.code{
+            if ins.op==crate::hybrid::bytecode::Op::MakeScopedCallable&&scoped_callable_definition(&lib.image,lib.program.as_ref(),MethodHandle(ins.imm)).is_none(){
+                return Err(VmModuleError::BadImage("E_SCOPED_CALLABLE_TARGET: invalid private capture thunk".into()));
+            }
+        }}
         let symbols = LoadedSymbols::from_image(&lib.image);
         // Reject malformed bytecode before any install/activation. Previously
         // verification only ran on the first call, so a bad candidate could
@@ -2252,7 +2275,7 @@ impl LoadedLib {
         if method.flags.contains(crate::hybrid::image::MethodFlags::SOURCE_ONLY) {
             return Err(VmModuleError::SourceOnlyMethod(handle));
         }
-        if method.has_delegate_abi(){return Err(VmModuleError::BadImage("E_DELEGATE_ABI: host cannot invoke internal delegate signature".into()));}
+        if method.has_delegate_abi()||method.has_scoped_callable_abi()||method.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK){return Err(VmModuleError::BadImage("E_DELEGATE_ABI: host cannot invoke internal callable signature".into()));}
         let code_ref = method.code.ok_or(VmModuleError::NoCode(handle))?;
         let method_index = code_ref.method as usize;
         let mc = self
@@ -3253,7 +3276,7 @@ impl HybridHost<'_> {
         let Some(&local) = method_codes.get(&MethodHandle(method as u32)) else {
             return None;
         };
-        if symbols.delegate_boundaries.contains_key(&(local as usize)){return None;}
+        if symbols.delegate_boundaries.contains_key(&(local as usize))||symbols.scoped_callable_boundaries.contains_key(&(local as usize)){return None;}
         let outcome_kind = if resumable {
             symbols.method_outcomes.get(&MethodHandle(method as u32)).copied()
         } else { Some(TaskOutcomeKind::Unit) };
@@ -3436,7 +3459,42 @@ impl VmHost for HybridHost<'_> {
         let (signature,_)=delegate_definition(lib.image(),lib.program(),method).ok_or_else(||VmError::Native("E_DELEGATE_TARGET: invalid scalar delegate".into()))?;
         Ok(self.handles.intern_delegate(namespace,method,signature))
     }
+    fn make_scoped_callable(&mut self,method:MethodHandle,captures:&[BcValue])->Result<u64,VmError>{
+        let lib=self.lib.ok_or_else(||VmError::Native("E_SCOPED_CALLABLE_TARGET: missing pinned library".into()))?;
+        let (capture_sig,_)=scoped_callable_definition(lib.image(),lib.program(),method).ok_or_else(||VmError::Native("E_SCOPED_CALLABLE_TARGET: invalid private thunk".into()))?;
+        let signature=crate::ir::scoped_callable::ScopedCallableSig::from_capture_signature(capture_sig).ok_or_else(||VmError::Native("invalid scoped callable result".into()))?;
+        if self.handles.owner_depth==0||self.handles.active_owners().scoped_callables.len()>=crate::ir::scoped_callable::MAX_CREATOR_SITES||captures.len()!=usize::from(capture_sig.arity()){
+            return Err(VmError::Native("E_SCOPED_CALLABLE_CONTEXT: invalid creator frame or capture count".into()));
+        }
+        let values=captures.iter().copied().zip(capture_sig.params()).map(|(word,lane)|lane.canonical_word(word).ok_or_else(||VmError::Native("E_SCOPED_CALLABLE_CAPTURE: noncanonical captured scalar".into()))).collect::<Result<Vec<_>,_>>()?;
+        let handle=self.handles.insert_slot(HostValue::Void,TypeHandle(0),false);
+        self.handles.slots[unpack_handle(handle).0 as usize].delegate=Some(DelegateTag{namespace:lib.symbols().nominal_namespace.clone(),method,signature:capture_sig});
+        let creator_depth=self.handles.owner_depth;
+        self.handles.scoped_callables.insert(handle,ScopedCallableTag{signature,creator_depth,captures:values});
+        self.handles.active_owners().scoped_callables.push(handle);
+        Ok(handle)
+    }
+    fn resolve_scoped_callable(&mut self,handle:u64,signature:crate::ir::scoped_callable::ScopedCallableSig)->Result<(usize,crate::ir::delegate::DelegateSig,Vec<BcValue>),VmError>{
+        let lib=self.lib.ok_or_else(||VmError::Native("E_SCOPED_CALLABLE_TARGET: missing pinned library".into()))?;
+        let data=self.handles.scoped_callables.get(&handle).ok_or_else(||VmError::Native("E_SCOPED_CALLABLE_TARGET: stale/non-closure handle".into()))?;
+        let tag=self.handles.slot(handle).and_then(|slot|slot.delegate.as_ref()).ok_or_else(||VmError::Native("E_SCOPED_CALLABLE_TARGET: stale slot".into()))?;
+        if data.signature!=signature||!Arc::ptr_eq(&tag.namespace,&lib.symbols().nominal_namespace)||!self.handles.owner_frames.iter().any(|frame|frame.depth==data.creator_depth&&frame.scoped_callables.contains(&handle)){
+            return Err(VmError::Native("E_SCOPED_CALLABLE_SIGNATURE: expired owner or wrong signature".into()));
+        }
+        let (actual,code)=scoped_callable_definition(lib.image(),lib.program(),tag.method).ok_or_else(||VmError::Native("missing scoped callable target".into()))?;
+        if actual!=tag.signature{return Err(VmError::Native("E_SCOPED_CALLABLE_TARGET: exact thunk metadata changed".into()));}
+        Ok((code,tag.signature,data.captures.clone()))
+    }
+    fn reject_scoped_callable_suspend(&mut self)->Result<(),VmError>{if !self.handles.scoped_callables.is_empty(){return Err(VmError::Native("E_SCOPED_CALLABLE_ESCAPE: borrowed callable cannot cross suspension".into()));}Ok(())}
+    fn reject_scoped_callable_escape(&mut self,value:BcValue)->Result<(),VmError>{
+        if matches!(value,BcValue::Ref(h) if self.handles.scoped_callables.contains_key(&h)){return Err(VmError::Native("E_SCOPED_CALLABLE_ESCAPE: borrowed callable cannot return or escape its creator frame".into()));}Ok(())
+    }
     fn validate_delegate_args(&mut self,method:usize,args:&[BcValue])->Result<(),VmError>{
+        let scoped=self.symbols.and_then(|s|s.scoped_callable_boundaries.get(&method)).cloned().unwrap_or_default();
+        for (i,sig) in scoped{
+            let Some(BcValue::Ref(handle))=args.get(i) else{return Err(VmError::Native("E_SCOPED_CALLABLE_SIGNATURE: expected typed scoped argument".into()));};
+            self.resolve_scoped_callable(*handle,sig)?;
+        }
         let checked=self.symbols.and_then(|s|s.delegate_boundaries.get(&method)).map(|(args,_)|args.clone()).unwrap_or_default();
         for (i,sig) in checked{let Some(BcValue::Ref(handle))=args.get(i)else{return Err(VmError::Native("E_DELEGATE_SIGNATURE: expected typed argument".into()));};self.resolve_delegate(*handle,sig)?;}
         Ok(())
@@ -3483,6 +3541,7 @@ impl VmHost for HybridHost<'_> {
             return;
         }
         let frame = self.handles.owner_frames.pop().unwrap();
+        for handle in frame.scoped_callables{self.handles.remove(handle);}
         for handle in frame.locals.into_iter().chain(frame.temps) {
             if Some(handle) == escape {
                 if self.handles.owner_depth != 0 {
@@ -3517,7 +3576,7 @@ impl VmHost for HybridHost<'_> {
         method: MethodHandle,
         args: &[BcValue],
     ) -> Result<BcValue, VmError> {
-        if self.lib.and_then(|lib|lib.image().method_by_handle(method)).is_some_and(|m|m.has_delegate_abi()){
+        if self.lib.and_then(|lib|lib.image().method_by_handle(method)).is_some_and(|m|m.has_delegate_abi()||m.has_scoped_callable_abi()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK)){
             return Err(VmError::Native("E_DELEGATE_ABI: internal function type cannot cross a native trampoline".into()));
         }
         let Some(natives) = self.natives.as_ref() else {
@@ -7513,6 +7572,7 @@ impl VmHost for HybridHost<'_> {
     }
 
     fn set_global(&mut self, slot: u32, value: BcValue) -> Result<(), VmError> {
+        self.reject_scoped_callable_escape(value)?;
         let Some(globals) = self.globals.as_ref() else {
             return Err(VmError::Native(format!(
                 "hybrid host: global slots are not attached (slot {slot})"
@@ -8385,7 +8445,7 @@ impl HybridRegistry {
         {
             return Err(VmModuleError::SourceOnlyMethod(handle));
         }
-        if lib.image.method_by_handle(handle).is_some_and(|m|m.has_delegate_abi()){return Err(VmModuleError::BadImage("E_DELEGATE_ABI: host cannot invoke internal delegate signature".into()));}
+        if lib.image.method_by_handle(handle).is_some_and(|m|m.has_delegate_abi()||m.has_scoped_callable_abi()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK)){return Err(VmModuleError::BadImage("E_DELEGATE_ABI: host cannot invoke internal delegate signature".into()));}
         let native_usable = self.native_usable(&lib, handle);
         let dispatch = lib
             .fallback_table()
@@ -8605,6 +8665,41 @@ mod tests {
         assert_eq!(host.get_field(obj,field(first.id,"signed")).unwrap(),BcValue::I64(i64::MIN));
         assert_eq!(host.get_field(obj,field(first.id,"tail")).unwrap(),BcValue::I64(-1));
         assert!(host.get_field(obj,field(other,"signed")).is_err());
+    }
+
+    #[test]
+    fn scoped_callable_private_frame_limit_and_stale_handles(){
+        use crate::ir::scoped_callable::ScopedCallableSig;
+        let source="pub fn Probe(seed:int64)->int64{const c:closure() -> int64=()=>seed;return c();}fn main(){}";
+        let project=crate::driver::build_sources("Main.wang",&[("Main.wang".into(),source.into())]).unwrap();
+        let (_,bytes,_)=crate::hybrid::build::build_lib2_project(project,"scoped-callable-frame").unwrap();
+        let lib=LoadedLib::from_image(Lib2Image::decode(&bytes).unwrap()).unwrap();
+        let handle=lib.image().methods.iter().find(|m|m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK)).unwrap().handle;
+        let sig=ScopedCallableSig::from_return(&crate::types::Type::Int(crate::types::IntTy::I64)).unwrap();
+        let wrong=ScopedCallableSig::from_return(&crate::types::Type::Bool).unwrap();
+        let mut table=HostHandleTable::new();
+        let mut host=HybridHost::new(&mut table,None,Some(lib.symbols())).with_lib(&lib);
+        host.enter_owner_frame(false);
+        let mut values=Vec::new();
+        for n in 0..4{values.push(host.make_scoped_callable(handle,&[BcValue::I64(n)]).unwrap());}
+        assert!(host.make_scoped_callable(handle,&[BcValue::I64(4)]).is_err());
+        assert!(host.resolve_scoped_callable(values[0],wrong).is_err());
+        assert!(host.resolve_delegate(values[0],crate::ir::delegate::DelegateSig::decode(sig.code()).unwrap()).is_err());
+        assert!(host.handles.resolve(values[0]).is_none());
+        assert!(host.reject_scoped_callable_suspend().is_err());
+        assert!(host.set_global(0,BcValue::Ref(values[0])).is_err());
+        host.enter_owner_frame(false);
+        assert_eq!(host.resolve_scoped_callable(values[2],sig).unwrap().2,[BcValue::I64(2)]);
+        host.leave_owner_frame(&Ok(BcValue::I64(2)));
+        host.leave_owner_frame(&Err(VmError::Native("unwind proof".into())));
+        assert_eq!(host.handles.live(),0);
+        assert!(host.resolve_scoped_callable(values[0],sig).is_err());
+        host.enter_owner_frame(false);
+        let fresh=host.make_scoped_callable(handle,&[BcValue::I64(9)]).unwrap();
+        assert!(!values.contains(&fresh));
+        assert!(host.resolve_scoped_callable(values[0],sig).is_err());
+        host.leave_owner_frame(&Ok(BcValue::I64(9)));
+        assert_eq!(host.handles.live(),0);
     }
 
     #[test]

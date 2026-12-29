@@ -175,7 +175,7 @@ impl<H: Host> Vm<H> {
                 | Op::SetField { .. }
                 | Op::CallMethod { .. }
                 | Op::CallInterface { .. }
-                | Op::FnRef { .. } | Op::DelegateRef { .. } | Op::DelegateCall { .. }
+                | Op::FnRef { .. } | Op::DelegateRef { .. } | Op::DelegateCall { .. } | Op::ScopedCallableRef { .. } | Op::ScopedCallableCall { .. }
                 | Op::TaskLaunch { .. }
                 | Op::ReturnVoid
                 | Op::GlobalGet { .. }

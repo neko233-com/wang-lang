@@ -242,7 +242,7 @@ impl Scan {
                         CallTarget::ResultCombinator { callback_module, callback_name, .. }
                         | CallTarget::OptionCombinator { callback_module, callback_name, .. } =>
                             Some(format!("m{callback_module}::{callback_name}")),
-                        CallTarget::Delegate {..} | CallTarget::Builtin(_) | CallTarget::BuiltinMethod { .. }
+                        CallTarget::Delegate {..} | CallTarget::ScopedCallable{..} | CallTarget::Builtin(_) | CallTarget::BuiltinMethod { .. }
                         | CallTarget::OptionOkOr { .. }
                         | CallTarget::IntegerShift(_) | CallTarget::Fma32 | CallTarget::Simd(_) | CallTarget::InlineSum { .. }
                         | CallTarget::PayloadCase(_) | CallTarget::InterfaceMethod { .. } => None,
