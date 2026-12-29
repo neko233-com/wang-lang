@@ -181,7 +181,7 @@ fn ReadName() -> string { return GlobalName; }
 |---|---|
 | `[T]` / `Array<T>` | 动态数组的两种拼写，字面量 `[1, 2, 3]`；owned `Option/Result` 元素也支持显式拼写 |
 | `List<T>` | 可变列表，`List.New()` 构造 |
-| [`PackedList<T>`](packed-float32-list.md) | 局部紧密列表；这里只接受 `float32`、`int32` 或 `uint32`，用显式 `const` 和对应的 `List.NewPackedFloat32`、`List.NewPackedInt32` 或 `List.NewPackedUInt32` 建立，不与普通列表互转 |
+| [`PackedList<T>`](packed-float32-list.md) | 局部紧密列表；这里只接受 `float32`、`int32` 或 `uint32`，用显式 `const` 和对应的 `List.NewPackedFloat32`、`List.NewPackedInt32` 或 `List.NewPackedUInt32` 建立，不与普通列表互转；现有局部 owner/窗口完整受检路径支持 strict VM/WBC/stock native（见链接实际平台范围） |
 | [`PackedRead<T>` / `PackedWrite<T>`](packed-float32-list.md) | 这里只接受 `float32`、`int32` 或 `uint32`，且必须与所有者一致。只允许普通同步函数嵌套块中的局部只读 / 独占写窗口，不是可传递的值类型 |
 | `Map<K, V>` | 键值映射，`Map.New()` 构造 |
 | `Set<T>` | 去重集合，`Set.New()` 构造 |

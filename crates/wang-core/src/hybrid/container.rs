@@ -92,6 +92,35 @@ fn using_resource_section(image:&WangImage,program:Option<&WbcProgram>,code:&Cod
     for (method,owner,body,pc,builtin,a,b,c) in rows{w.u32(method);w.u32(owner);w.u32(body);w.u32(pc);w.u32(builtin);w.u8(a);w.u8(b);w.u8(c);}
     Ok(Some(w.buf))
 }
+const SECTION_PACKED_WBC:u8=32;
+const PACKED_WBC_MARKER:&[u8]=b"wang.lexical-packed/1";
+fn packed_wbc_section(image:&WangImage,program:Option<&WbcProgram>,code:&CodeUnit)->Result<Option<Vec<u8>>,Lib2Error>{
+    use crate::hybrid::bytecode::*;
+    let invalid=||Lib2Error::InvalidSchemaIdentities("E_PACKED_OWNER: checked packed opcode/method provenance mismatch".into());
+    let mut rows=Vec::new();
+    for (method_index,body) in code.methods.iter().enumerate(){
+        let mut found=None;
+        for (pc,ins) in body.code.iter().enumerate(){
+            if ins.op!=Op::CallBuiltin||crate::ir::packed_wbc::Op::decode(ins.imm).is_none(){continue;}
+            let method=if let Some(method)=found{method}else{
+                let mut matches=image.methods.iter().filter(|m|m.code.is_some_and(|c|c.unit==0&&c.method as usize==method_index));
+                let method=matches.next().ok_or_else(invalid)?;
+                if matches.next().is_some()||!method.flags.contains(crate::hybrid::image::MethodFlags::STATIC)||method.flags.0&(crate::hybrid::image::MethodFlags::NATIVE|crate::hybrid::image::MethodFlags::SOURCE_ONLY|crate::hybrid::image::MethodFlags::VIRTUAL)!=0{return Err(invalid());}
+                let program=program.ok_or_else(invalid)?;
+                let function=program.functions.iter().find(|f|f.id==method.handle.0);
+                let module=program.modules.iter().find(|m|m.id==method.owner.0);
+                let owner=image.types.iter().find(|t|t.id==method.owner);
+                if !function.zip(module).zip(owner).is_some_and(|((f,m),t)|f.module==m.id&&f.code_index as usize==method_index&&f.name==method.name&&t.name==m.name){return Err(invalid());}
+                found=Some(method);method
+            };
+            rows.push((method.handle.0,method.owner.0,method_index as u32,pc as u32,ins.imm,ins.a,ins.b,ins.c));
+        }
+    }
+    if rows.is_empty(){return Ok(None);}
+    let mut w=Writer::new();w.bytes(PACKED_WBC_MARKER);w.u32(rows.len().try_into().map_err(|_|invalid())?);
+    for (method,owner,body,pc,builtin,a,b,c) in rows{w.u32(method);w.u32(owner);w.u32(body);w.u32(pc);w.u32(builtin);w.u8(a);w.u8(b);w.u8(c);}
+    Ok(Some(w.buf))
+}
 const NESTED_SCALAR_SUM_MARKER:&[u8]=b"wang.nested-scalar-sum/1";
 /// Canonical exact boundary and instruction rows. Older readers reject the
 /// required section; current readers reject missing and mismatched rows.
@@ -747,6 +776,17 @@ fn private_wide_pod_section(image:&WangImage)->Result<Option<Vec<u8>>,Lib2Error>
     Ok(Some(w.buf))
 }
 impl Lib2Image {
+    pub(crate) fn validate_packed_wbc(&self)->Result<bool,Lib2Error>{
+        let enabled=packed_wbc_section(&self.image,self.program.as_ref(),&self.code)?.is_some();
+        if enabled&&self.native_slab.is_some(){return Err(Lib2Error::InvalidSchemaIdentities("packed owners have no external native slab ABI".into()));}
+        if enabled{
+            for cap in ["List","Bytes"]{if !self.required_capabilities.iter().any(|c|c==cap){return Err(Lib2Error::InvalidCapabilities(format!("checked packed owners require declared {cap} capability")));}}
+            if self.code.methods.iter().flat_map(|m|m.code.iter()).any(|i|i.op==crate::hybrid::bytecode::Op::CallBuiltin&&matches!(crate::ir::packed_wbc::Op::decode(i.imm),Some(crate::ir::packed_wbc::Op::Load4|crate::ir::packed_wbc::Op::Store4)))&&!self.required_capabilities.iter().any(|c|c=="Simd"){
+                return Err(Lib2Error::InvalidCapabilities("packed SIMD requires declared Simd capability".into()));
+            }
+        }
+        Ok(enabled)
+    }
     pub(crate) fn validate_using_resources(&self)->Result<bool,Lib2Error>{
         let enabled=using_resource_section(&self.image,self.program.as_ref(),&self.code)?.is_some();
         if enabled&&self.native_slab.is_some(){return Err(Lib2Error::InvalidSchemaIdentities("using leases have no external native slab ABI".into()));}
@@ -969,6 +1009,9 @@ impl Lib2Image {
             sections.push((SECTION_NESTED_SCALAR_SUM,payload));
         }
 
+        if self.validate_packed_wbc()?{
+            sections.push((SECTION_PACKED_WBC,packed_wbc_section(&self.image,self.program.as_ref(),&self.code)?.expect("verified packed section")));
+        }
         if self.validate_using_resources()?{
             let payload=using_resource_section(&self.image,self.program.as_ref(),&self.code)?.expect("verified using section");
             sections.push((SECTION_USING_RESOURCE,payload));
@@ -1051,9 +1094,10 @@ impl Lib2Image {
         let mut channel_field_marker=None;
         let mut nested_sum_marker=None;
         let mut using_resource_marker=None;
+        let mut packed_wbc_marker=None;
         let mut private_nominal_marker=None;
         let mut verified_virtual_marker=None;
-        let mut seen = [false; SECTION_USING_RESOURCE as usize + 1];
+        let mut seen = [false; SECTION_PACKED_WBC as usize + 1];
         while r.remaining() > 0 {
             let id = r.u8()?;
             if id == 0 || id as usize >= seen.len() {
@@ -1099,6 +1143,7 @@ impl Lib2Image {
                 SECTION_CHANNEL_FIELD=>channel_field_marker=Some(payload.to_vec()),
                 SECTION_NESTED_SCALAR_SUM=>nested_sum_marker=Some(payload.to_vec()),
                 SECTION_USING_RESOURCE=>using_resource_marker=Some(payload.to_vec()),
+                SECTION_PACKED_WBC=>packed_wbc_marker=Some(payload.to_vec()),
                 SECTION_PRIVATE_NOMINAL_BOUND=>private_nominal_marker=Some(payload.to_vec()),
                 SECTION_VERIFIED_VIRTUAL=>verified_virtual_marker=Some(payload.to_vec()),
                 // 可选段：assets 未识别时跳过，不参与校验。
@@ -1265,6 +1310,9 @@ impl Lib2Image {
         let expected_using=using_resource_section(&lib.image,lib.program.as_ref(),&lib.code)?;
         if using_resource_marker.as_deref()!=expected_using.as_deref(){return Err(Lib2Error::InvalidSchemaIdentities("E_RESOURCE_OWNER: required exact lexical-resource marker missing, invalid or unexpected".into()));}
         lib.validate_using_resources()?;
+        let expected_packed=packed_wbc_section(&lib.image,lib.program.as_ref(),&lib.code)?;
+        if packed_wbc_marker.as_deref()!=expected_packed.as_deref(){return Err(Lib2Error::InvalidSchemaIdentities("E_PACKED_OWNER: required exact lexical packed marker missing, invalid or unexpected".into()));}
+        lib.validate_packed_wbc()?;
         let expected_nested=nested_scalar_sum_section(&lib.image,lib.program.as_ref(),&lib.code)?;
         if nested_sum_marker.as_deref()!=expected_nested.as_deref()||expected_nested.is_some()&&lib.native_slab.is_some(){return Err(Lib2Error::InvalidSchemaIdentities("E_NESTED_SUM_BOUNDARY: required exact nested scalar sum marker missing, invalid or unexpected".into()));}
         let expected_channel=super::channel_field::section(&lib.image,lib.program.as_ref(),&lib.code)?;

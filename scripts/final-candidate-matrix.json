@@ -351,8 +351,8 @@
     {
       "id": "containers",
       "status": "implementation-gap",
-      "evidence": "Fixed Float32/packed growth and owned methods; scoped SoA no whole-buffer copy. Ordinary conditional Map 6bcff4ed (3/3 Mac three lanes), Set bulk/Queue fallback 1bdac1c8 (4/4 each, int32 simulated bounds), explicit scalar/string scope and forged WBC ref refusal. Checked List ranges and reverse structural search 2b16e1f7, actual Mac three-lane 5/5, exact direct owned sum retention and bounds scopes.",
-      "gap": "Generic continuous storage/capacity, broad owned/nested containers, allocation/iterator/lifetime semantics; fixed column 4MB not general List proof.",
+      "evidence": "Fixed Float32/packed growth and owned methods; scoped SoA no whole-buffer copy. Ordinary conditional Map 6bcff4ed (3/3 Mac three lanes), Set bulk/Queue fallback 1bdac1c8 (4/4 each, int32 simulated bounds), explicit scalar/string scope and forged WBC ref refusal. Checked List ranges and reverse structural search 2b16e1f7, actual Mac three-lane 5/5, exact direct owned sum retention and bounds scopes. Existing tightly packed owner/window/copy/reborrow/SIMD family now strict WBC (compilerf07036df, actual prior unsupported red→8/8 Mac VM/WBC/stock0 native each; VM/WBC outputs exact; core archive1/private frame1/shared kernel9/ID1). Mandatory section32 and private frame nonce, 130 actual forged release refusals and clean calls, no backing copy/escape.",
+      "gap": "Generic continuous storage/capacity for arbitrary element shapes, broad owned/nested containers, allocation/iterator/lifetime semantics. Exact existing three packed local lanes now covered, not general List proof or public packed ABI.",
       "paths": [
         "crates/wang-core/tests/containers_generic_list_layout.rs",
         "crates/wang-core/tests/containers_fixed_column_million.rs",
@@ -369,7 +369,9 @@
         "crates/wang-core/tests/set_queue_bulk.rs",
         "tests/ListRanges.test.wang",
         "crates/wang-core/tests/list_ranges.rs",
-        "crates/wang-cli/tests/list_range_traps.rs"
+        "crates/wang-cli/tests/list_range_traps.rs",
+        "crates/wang-core/tests/packed_wbc.rs",
+        "crates/wang-cli/tests/packed_wbc.rs"
       ]
     },
     {
@@ -402,7 +404,7 @@
     {
       "id": "views",
       "status": "ready-for-domain-recheck",
-      "evidence": "Range/generation/alias/async negative fixtures and scoped var bytes owner boundary; SoA persistent alias intentionally removed. Mac arm64 Wang 1.0.10 (433ffe0c): exact source VM/WBC/native positive write-through/detached Slice and four stale Get/Set/Sub/AsString refusals; migrated same-scope read1/1 each, returned param view strict E_BORROW_ESCAPE.",
+      "evidence": "Range/generation/alias/async negative fixtures and scoped var bytes owner boundary; SoA persistent alias intentionally removed. Mac arm64 Wang 1.0.10 (433ffe0c): exact source VM/WBC/native positive write-through/detached Slice and four stale Get/Set/Sub/AsString refusals; migrated same-scope read1/1 each, returned param view strict E_BORROW_ESCAPE. Existing local packed read/write/subwindow/copy/packet operations actual strict WBC plus source/native 8/8 each on f07036df, exact private frame namespace/expiry/forged release and no partial copy; same candidate cross-host still required.",
       "gap": "Re-run exact negative/positive scope paths; separate general receiver-field/lifetime-bound shared view remains memory-domain gap, do not infer from checked scoped API.",
       "paths": [
         "crates/wang-core/tests/f2_scoped_window.rs",
@@ -414,7 +416,9 @@
         "tests/ExclusiveBytesBorrow.test.wang",
         "tests/ViewsBorrowEscape.test.wang",
         "tests/fixtures/ViewLifetimeProbe.wang",
-        "scripts/verify-view-lifetime.py"
+        "scripts/verify-view-lifetime.py",
+        "crates/wang-core/tests/packed_wbc.rs",
+        "crates/wang-cli/tests/packed_wbc.rs"
       ]
     },
     {

@@ -5161,7 +5161,7 @@ fn checked_any_cast(
 
 // Keep the owner handle. Never publish partial storage or change the original
 // allocation on rejection. Capacity for prefix and tail is reserved once.
-fn try_grow_bytes(data: &mut Vec<u8>, length: i64) -> bool {
+pub(crate) fn try_grow_bytes(data: &mut Vec<u8>, length: i64) -> bool {
     if !(0..=i64::from(i32::MAX)).contains(&length) {
         return false;
     }

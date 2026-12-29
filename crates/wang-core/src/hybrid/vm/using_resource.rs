@@ -41,6 +41,7 @@ impl Drop for OwnedToken{
 
 impl HybridHost<'_>{
     pub(super) fn reject_using_escape(&self,value:BcValue)->Result<(),VmError>{
+        if super::packed_wbc::is_private(value){return Err(VmError::Native("E_PACKED_ESCAPE: private packed carrier cannot cross an erased or external boundary".into()));}
         if is_lease(value){Err(VmError::Native("E_RESOURCE_ESCAPE: using lease cannot cross an erased or external boundary".into()))}else{Ok(())}
     }
     fn resolve_using(&self,value:BcValue)->Result<(u64,Lease),VmError>{

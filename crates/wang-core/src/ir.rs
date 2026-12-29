@@ -43,6 +43,7 @@ pub use owned_record::{owned_projection, owned_transfer, OwnedInput, OwnedProjec
 pub(crate) use owned_record::{check_owned_records, OwnedRecords};
 mod packed_record;
 mod packed_list;
+pub(crate) mod packed_wbc;
 mod packed_read;
 pub use packed_read::{packed_span_binding, packed_span_call, PackedFloatPacket, PackedLoan,
     PackedLoanMode, PackedReadWindow, PackedSpanBinding, PackedSpanCall, PACKED_F32_PACKET_LANES};

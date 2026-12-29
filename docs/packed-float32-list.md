@@ -116,3 +116,12 @@ Io.Println(samples.Get(1));
 用 `List.NewPackedInt32(capacity)` 或 `List.NewPackedUInt32(capacity)` 和明确的 `PackedList<int32>` 或 `PackedList<uint32>` 创建所有者。读写窗口必须使用相同的元素类型。字段按既有四字节小端槽保存；`int32` 读出时保留符号，`uint32` 保留高位而不变成负数。它们不经过浮点转换，原有 float32 数值规则不变。
 
 三种类型合计仍至多两个所有者；同类型的直接别名跟随原所有者扩容。活动窗口存续时不允许通过同一所有者或别名扩容，另一独立列不受限。只有同一元素类型才能 `CopyFrom`，即使槽大小一样也不会隐式解释位。没有任意泛型元素、可传给其他函数的窗口、可逃逸地址、异步借用、装箱或公开 ABI。见[Windows 定向验收方案](../openspec/changes/admit-packed-int32-and-uint32-lanes/verification.md)。
+
+
+## 受检 WBC 执行与所有者生命周期
+
+既有三个 32 位元素类型、两个局部所有者、别名、增长、读写窗口、单层写子窗口、跨窗口复制、重叠整理和 float32 SIMD 读写现在也有真实的严格 WBC 路径。源 VM 与 WBC 共享受检存储几何、分配、增长、数值位型和复制内核；native 保持既有受检 IR。每个 WBC 调用帧仅在实际创建 packed owner 时分配私有状态；别名引用同一所有者，不复制整个 backing，不泄露字节句柄。两个 owner 的已初始化长度、容量及活动借用独立。活动窗口通过不可重用的不透明令牌、当前创建帧和镜像命名空间验证；父写窗口暂停，子窗口退出恢复；跨作用域/函数/任务/擦除值/宿主传递及 suspend 拒绝。退出、异常和取消清理该帧的私有存储，旧快照不能复活 owner。
+
+WBC append-only IDs 824–851 与必需 section 32 `wang.lexical-packed/1` 绑定确切程序/模块/方法及调用位置，要求 List + Bytes，使用 packet 时要求 Simd。未知、缺失、重算哈希后的错误 marker，错误元素、非活动或过期窗口、跨帧/镜像、非栈顶释放拒绝。普通旧无 packed image 不加该段。此处不是独立签名或公开容器 ABI，无任意泛型元素、可传递窗口、Task 共享或动态 List 紧密布局承诺。
+
+**Exact scoped proof (macOS arm64, CWANG=0):** compiler SHA-256 `f07036df5cd63b64d6c868c1a2845ab32ba2d8541d83dd5449f084cefc5c9d11`. Before this change compiler81046bbb strictly refused the existing ContainersPackedList fixture (0 executed, 1 unsupported, 4 unresolved methods). Current unchanged owner/7 span fixtures run 8/8 each in strict source VM, WBC and stock native (no skip/unsupported); VM/WBC captured outputs matched exactly. Core actual archive 1/1 (130 clean exported calls, 130 forged non-top releases, same-wire wrong element rejected, required section/capability forgery rejected), private frame 1/1 (owner limit, active write parent, expired nonce, copy preflight/no partial write, retirement), shared adjacent storage 9/9 (including reservation refusal and expired loan), append ID 1/1. No C/runtime asset changes. Linux/Windows same frozen execution still separate. See [corpus runner](../crates/wang-cli/tests/packed_wbc.rs), [archive adversaries](../crates/wang-core/tests/packed_wbc.rs).

@@ -361,6 +361,7 @@ pub struct LoadedSymbols {
     delegate_boundaries:HashMap<usize,(Vec<(usize,crate::ir::delegate::DelegateSig)>,Option<crate::ir::delegate::DelegateSig>)>,
     nested_sum_boundaries:HashMap<usize,(Vec<(usize,InlineSum)>,Option<InlineSum>)>,
     using_resource_enabled:bool,
+    packed_wbc_enabled:bool,
     scoped_callable_boundaries:HashMap<usize,Vec<(usize,crate::ir::scoped_callable::ScopedCallableSig)>>,
     owned_callable_results:HashMap<usize,crate::ir::scoped_callable::ScopedCallableSig>,
     wide_pod_boundaries:HashMap<usize,(Vec<(usize,TypeHandle,[u8;32])>,Option<(TypeHandle,[u8;32])>)>,
@@ -485,6 +486,7 @@ impl LoadedSymbols {
             delegate_boundaries,
             nested_sum_boundaries,
             using_resource_enabled:false,
+            packed_wbc_enabled:false,
             scoped_callable_boundaries,
             owned_callable_results,
             wide_pod_boundaries,
@@ -618,6 +620,7 @@ struct OwnerFrame {
     wide_pod_records:Vec<u64>,
     using_leases:Vec<u64>,
     using_failures:Vec<String>,
+    packed:Option<Rc<std::cell::RefCell<packed_wbc::Frame>>>,
 }
 
 fn scoped_owner(value: &HostValue) -> bool {
@@ -686,7 +689,7 @@ impl HostHandleTable {
         self.live += 1;
         while let Some(index) = self.free.pop() {
             let slot = &mut self.slots[index as usize];
-            if slot.generation >= using_resource::USING_TAG - 1 { continue; }
+            if slot.generation >= packed_wbc::PACKED_TAG - 1 { continue; }
             slot.generation += 1;
             slot.occupied = true;
             slot.pinned = pinned;
@@ -2175,6 +2178,7 @@ impl LoadedLib {
         let virtual_plan=super::virtual_abi::plan(&lib.image,lib.program.as_ref(),&lib.code).map_err(VmModuleError::Load)?;
         let mut symbols=LoadedSymbols::from_image(&lib.image);
         symbols.using_resource_enabled=lib.validate_using_resources().map_err(VmModuleError::Load)?;
+        symbols.packed_wbc_enabled=lib.validate_packed_wbc().map_err(VmModuleError::Load)?;
         symbols.virtual_plan=virtual_plan;
         // Reject malformed bytecode before any install/activation. Previously
         // verification only ran on the first call, so a bad candidate could
@@ -2941,6 +2945,7 @@ pub type WbcReloadSlot = Arc<Mutex<Option<Vec<u8>>>>;
 
 mod private_field_scope;
 mod using_resource;
+mod packed_wbc;
 
 pub struct HybridHost<'a> {
     handles: &'a mut HostHandleTable,
@@ -3751,10 +3756,15 @@ impl VmHost for HybridHost<'_> {
         self.reject_scoped_callable_escape(value)?;
         Ok(value)
     }
-    fn reject_scoped_callable_suspend(&mut self)->Result<(),VmError>{if !self.handles.using_leases.is_empty(){return Err(VmError::Native("E_RESOURCE_ESCAPE: using owner cannot cross suspension".into()));}if !self.handles.scoped_callables.is_empty()||self.handles.owner_frames.iter().any(|frame|!frame.wide_pod_records.is_empty()){return Err(VmError::Native("E_SCOPED_CALLABLE_ESCAPE: borrowed callable cannot cross suspension".into()));}Ok(())}
+    fn reject_scoped_callable_suspend(&mut self)->Result<(),VmError>{if self.packed_live(){return Err(VmError::Native("E_PACKED_ESCAPE: packed owner cannot cross suspension".into()));}if !self.handles.using_leases.is_empty(){return Err(VmError::Native("E_RESOURCE_ESCAPE: using owner cannot cross suspension".into()));}if !self.handles.scoped_callables.is_empty()||self.handles.owner_frames.iter().any(|frame|!frame.wide_pod_records.is_empty()){return Err(VmError::Native("E_SCOPED_CALLABLE_ESCAPE: borrowed callable cannot cross suspension".into()));}Ok(())}
     fn reject_using_value(&self,value:BcValue)->Result<(),VmError>{self.reject_using_escape(value)}
-    fn finish_using_owner_frame(&mut self,result:Result<BcValue,VmError>)->Result<BcValue,VmError>{self.finish_using_owners(result)}
+    fn finish_using_owner_frame(&mut self,result:Result<BcValue,VmError>)->Result<BcValue,VmError>{let result=if matches!(&result,Ok(value) if packed_wbc::is_private(*value)){Err(VmError::Native("E_PACKED_ESCAPE: packed carrier cannot return".into()))}else{result};self.finish_packed_frame();self.finish_using_owners(result)}
     fn validate_builtin_resource_args(&mut self,builtin:u32,args:&[BcValue])->Result<(),VmError>{
+        if let Some(op)=crate::ir::packed_wbc::Op::decode(builtin){
+            use crate::ir::packed_wbc::Op;
+            let count=match op{Op::New(_)=>0,Op::Copy=>2,_=>1};
+            return self.reject_callable_escape_args(args.get(count..).unwrap_or(&[]));
+        }
         if using_resource::is_builtin(builtin)&&builtin!=super::bytecode::BUILTIN_USING_ACQUIRE_READER{
             self.reject_callable_escape_args(args.get(1..).unwrap_or(&[]))
         }else{self.reject_callable_escape_args(args)}
@@ -4229,7 +4239,7 @@ impl VmHost for HybridHost<'_> {
 
 
     fn can_suspend_regs(&self, regs:&[BcValue])->bool{
-        if !self.handles.using_leases.is_empty()||regs.iter().any(|v|using_resource::is_lease(*v)){return false;}
+        if self.packed_live()||!self.handles.using_leases.is_empty()||regs.iter().any(|v|using_resource::is_lease(*v)||packed_wbc::is_private(*v)){return false;}
         if self.handles.has_nested_sum_values&&regs.iter().any(|v|self.reject_nested_sum_escape(*v).is_err()){return false;}
         regs.iter().all(|value| match value {
             BcValue::Ref(0) => true,
@@ -4253,6 +4263,7 @@ impl VmHost for HybridHost<'_> {
     }
 
     fn call_builtin(&mut self,builtin:u32,args:&[BcValue])->Result<BcValue,VmError>{
+        if let Some(op)=crate::ir::packed_wbc::Op::decode(builtin){return self.packed_builtin(op,args);}
         if using_resource::is_builtin(builtin){return self.using_builtin(builtin,args);}
         for &value in args{self.reject_using_escape(value)?;}
         if self.handles.has_nested_sum_values{for value in args{self.reject_nested_sum_escape(*value)?;}}

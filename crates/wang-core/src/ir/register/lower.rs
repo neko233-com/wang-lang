@@ -394,6 +394,7 @@ pub(super) fn compile(
         scope_pinned: vec![Vec::new()],
         owners:vec![Vec::new()],
         using_scopes:vec![Vec::new()],
+        packed_owners:[None,None],packed_loans:HashMap::new(),packed_loan_scopes:vec![Vec::new()],
         owner_expressions: 0,
         ops: Vec::new(),
         loops: Vec::new(),
@@ -485,6 +486,9 @@ struct Lower<'a> {
     scope_pinned: Vec<Vec<Reg>>,
     owners:Vec<Vec<Reg>>,
     using_scopes:Vec<Vec<Reg>>,
+    packed_owners:[Option<(crate::ir::PackedPlace,Reg)>;2],
+    packed_loans:HashMap<crate::ast::ExprId,Reg>,
+    packed_loan_scopes:Vec<Vec<(crate::ast::ExprId,Reg)>>,
     owner_expressions: usize,
     ops: Vec<Op>,
     loops: Vec<LoopEdges>,
@@ -557,6 +561,7 @@ pub(crate) fn compile_global_inits(
         scope_pinned: vec![Vec::new()],
         owners:vec![Vec::new()],
         using_scopes:vec![Vec::new()],
+        packed_owners:[None,None],packed_loans:HashMap::new(),packed_loan_scopes:vec![Vec::new()],
         owner_expressions: 0,
         ops: Vec::new(),
         loops: Vec::new(),
@@ -669,12 +674,14 @@ impl Lower<'_> {
         self.scope_pinned.push(Vec::new());
         self.owners.push(Vec::new());
         self.using_scopes.push(Vec::new());
+        self.packed_loan_scopes.push(Vec::new());
     }
 
     fn pop_scope(&mut self) -> Option<()> {
         self.scopes.pop()?;
         self.owners.pop()?;
         self.using_scopes.pop()?;
+        for (site,_) in self.packed_loan_scopes.pop()?{self.packed_loans.remove(&site);}
         for reg in self.scope_pinned.pop()? {
             if let Some(pinned) = self.pinned.get_mut(reg.index()) {
                 if *pinned {
@@ -699,6 +706,7 @@ impl Lower<'_> {
 
     fn end_scopes(&mut self, from: usize, span: Span) -> Option<()> {
         for i in (from..self.owners.len()).rev(){
+            for j in (0..self.packed_loan_scopes[i].len()).rev(){self.owner_op(crate::ir::packed_wbc::Op::End.id(),self.packed_loan_scopes[i][j].1,span)?;}
             for j in (0..self.using_scopes[i].len()).rev(){self.owner_op(BUILTIN_USING_RELEASE,self.using_scopes[i][j],span)?;}
             for j in (0..self.owners[i].len()).rev(){
                 self.owner_op(BUILTIN_OWNER_RELEASE, self.owners[i][j], span)?;
@@ -816,6 +824,14 @@ impl Lower<'_> {
                     }
                     self.packed_rows.insert(init.id, rows);
                     true
+                }
+                Statement::Bind { init, .. } if self.wbc_annotations && crate::ir::packed_span_binding(self.project,self.module,init).ok()?.is_some()=>{
+                    let plan=crate::ir::packed_span_binding(self.project,self.module,init).ok()??;
+                    self.packed_bind_loan(plan,stmt.span)?;true
+                }
+                Statement::Bind { init, .. } if self.wbc_annotations && crate::ir::packed_binding(self.project,self.module,init).ok()?.is_some()=>{
+                    let plan=crate::ir::packed_binding(self.project,self.module,init).ok()??;
+                    self.packed_bind_owner(plan,stmt.span)?;true
                 }
                 Statement::Bind { name, init } => {
                     let reg = self.expr(init)?;
@@ -2552,6 +2568,7 @@ impl Lower<'_> {
         let i32k = Kind::Integer(Integer::Signed(IntTy::I32));
         let u32k = Kind::Integer(Integer::Unsigned(crate::types::UIntTy::U32));
         if (have == i32k && want == Kind::SIGNED64)
+            || (self.wbc_annotations && have==u32k && want==Kind::Integer(Integer::Unsigned(crate::types::UIntTy::U64)))
             || ((have == Kind::SIGNED64
                 || have == Kind::Integer(Integer::Unsigned(crate::types::UIntTy::U64)))
                 && (want == i32k || want == u32k))
@@ -2840,7 +2857,80 @@ impl Lower<'_> {
         }else{self.emit(Op::Builtin{dst,builtin:ordinary,args:Box::new([]),span:expr.span})?;}
         Some(())
     }
+    fn packed_emit(&mut self,op:crate::ir::packed_wbc::Op, mut args:Vec<Reg>,span:Span)->Option<Reg>{
+        let (kinds,result)=op.kinds();
+        if args.len()!=kinds.len(){return None;}
+        for (arg,kind) in args.iter_mut().zip(kinds){*arg=self.coerce_kind(*arg,kind)?;}
+        let dst=self.reg(result)?;
+        self.emit(Op::Builtin{dst,builtin:op.id(),args:args.into_boxed_slice(),span})?;
+        Some(dst)
+    }
+    fn packed_owner_reg(&self,place:crate::ir::PackedPlace)->Option<Reg>{
+        self.packed_owners.get(place.slot())?.filter(|(p,_)|*p==place).map(|(_,r)|r)
+    }
+    fn packed_bind_owner(&mut self,plan:crate::ir::PackedBinding<'_>,span:Span)->Option<()>{
+        match plan{
+            crate::ir::PackedBinding::Alias{owner}=>{self.packed_owner_reg(owner)?;}
+            crate::ir::PackedBinding::Allocate{owner,capacity}=>{
+                if self.packed_owners[owner.slot()].is_some(){return None;}
+                let capacity=self.expr(capacity)?;
+                let reg=self.packed_emit(crate::ir::packed_wbc::Op::New(owner.element()),vec![capacity],span)?;
+                self.pin(reg);self.scope_pinned.last_mut()?.push(reg);
+                self.packed_owners[owner.slot()]=Some((owner,reg));
+            }
+        }Some(())
+    }
+    fn packed_bind_loan(&mut self,plan:crate::ir::PackedSpanBinding<'_>,span:Span)->Option<()>{
+        use crate::ir::{PackedLoanMode,packed_wbc::Op as P};
+        let parent=if let Some(parent)=plan.parent{*self.packed_loans.get(&parent.view)?}else{self.packed_owner_reg(plan.loan.owner)?};
+        let start=self.expr(plan.start)?;let count=self.expr(plan.count)?;
+        let op=match plan.loan.mode{PackedLoanMode::Read=>P::Read,PackedLoanMode::Write=>P::Write};
+        let reg=self.packed_emit(op,vec![parent,start,count],span)?;
+        self.pin(reg);self.scope_pinned.last_mut()?.push(reg);
+        if self.packed_loans.insert(plan.loan.view,reg).is_some(){return None;}
+        self.packed_loan_scopes.last_mut()?.push((plan.loan.view,reg));
+        Some(())
+    }
+    fn packed_owner_call(&mut self,plan:crate::ir::PackedCall<'_>,span:Span)->Option<Reg>{
+        use crate::ir::{PackedOp as O,packed_wbc::Op as P};
+        let e=plan.owner.element();let op=match plan.op{O::Len=>P::Len,O::Capacity=>P::Capacity,O::Get=>P::Get(e),O::Set=>P::Set(e),O::TryPush=>P::Push(e)};
+        let mut args=vec![self.packed_owner_reg(plan.owner)?];
+        for arg in plan.args{args.push(self.expr(arg)?);}
+        self.packed_emit(op,args,span)
+    }
+    fn packed_loan_call(&mut self,plan:crate::ir::PackedSpanCall<'_>,span:Span)->Option<Reg>{
+        use crate::ir::{PackedOp as O,PackedFloatPacket,packed_wbc::Op as P};
+        let mut args=vec![*self.packed_loans.get(&plan.loan.view)?];
+        let op=if let Some((source,operands))=plan.copy(){
+            args.push(*self.packed_loans.get(&source.view)?);
+            for operand in operands{args.push(self.expr(operand)?);}P::Copy
+        }else if let Some(operands)=plan.copy_within(){
+            for operand in operands{args.push(self.expr(operand)?);}P::Within
+        }else if let Some(packet)=plan.float_packet(){
+            match packet{
+                PackedFloatPacket::Load{offset}=>{args.push(self.expr(offset)?);P::Load4}
+                PackedFloatPacket::Store{offset,value}=>{args.push(self.expr(offset)?);args.push(self.expr(value)?);P::Store4}
+            }
+        }else{
+            let (op,operands)=plan.lane()?;for operand in operands{args.push(self.expr(operand)?);}
+            let e=plan.loan.owner.element();match op{O::Len=>P::SpanLen,O::Get=>P::SpanGet(e),O::Set=>P::SpanSet(e),_=>return None}
+        };
+        self.packed_emit(op,args,span)
+    }
+
     fn expr(&mut self, expr: &Expr) -> Option<Reg> {
+        if self.wbc_annotations{
+            if let Some(plan)=crate::ir::packed_span_call(self.project,self.module,expr).ok()?{
+                let reg=self.packed_loan_call(plan,expr.span)?;
+                let want=Kind::of(self.project.types.get(expr.id as usize)?)?;
+                return if want==Kind::Void{Some(reg)}else{self.coerce_kind(reg,want)}
+            }
+            if let Some(plan)=crate::ir::packed_call(self.project,self.module,expr).ok()?{
+                let reg=self.packed_owner_call(plan,expr.span)?;
+                let want=Kind::of(self.project.types.get(expr.id as usize)?)?;
+                return if want==Kind::Void{Some(reg)}else{self.coerce_kind(reg,want)}
+            }
+        }
         let site=self.collection_erasure.then(||self.project.wbc_collection_erasure_sites.get(&expr.id)).flatten();
         if let Some(ty)=site{
             let descriptor=crate::ir::erased_collection::Descriptor::of(ty)?;descriptor.wbc_lanes()?;

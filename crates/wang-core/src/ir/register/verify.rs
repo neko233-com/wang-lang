@@ -162,6 +162,7 @@ use crate::hybrid::bytecode::{
 };
 
 fn builtin_signature(id: u32) -> Option<(Vec<Kind>, Kind)> {
+    if let Some(op)=crate::ir::packed_wbc::Op::decode(id){return Some(op.kinds());}
     let s = Kind::Str;
     let r = Kind::Ref;
     let i32k = Kind::Integer(Integer::Signed(IntTy::I32));

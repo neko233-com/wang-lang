@@ -4,6 +4,7 @@ use super::*;
 use crate::ir::{PackedBinding, PackedCall, PackedF32, PackedLoan, PackedLoanMode, PackedOp,
     PackedPlace, PackedFloatPacket, PackedReadWindow, PackedSpanBinding, PackedSpanCall};
 use crate::types::PackedElement;
+use crate::packed_storage::{count_and_capacity,pack_lane,unpack_lane,append};
 use crate::value::Float32x4;
 
 #[derive(Clone, Copy)]
@@ -20,13 +21,7 @@ struct Owner {
 
 impl Owner {
     fn allocate(place: PackedPlace, cap: i64) -> Option<Self> {
-        let size = PackedF32::bytes(cap)? as usize;
-        let mut data = Vec::new();
-        data.try_reserve_exact(size).ok()?;
-        data.resize(size, 0);
-        // Use the VM's usual heap accounting without publishing a byte
-        // value in the Wang scope or allocating an object for each lane.
-        let Value::Bytes(storage) = Value::bytes(data) else { unreachable!() };
+        let storage=crate::packed_storage::allocate(cap)?;
         Some(Self { place, loan: None, storage })
     }
 }
@@ -65,48 +60,6 @@ impl Drop for Frame {
             drop(owner.take());
         }
     }
-}
-
-fn count_and_capacity(data: &[u8]) -> Option<(i64, i64)> {
-    let size = i64::try_from(data.len()).ok()?;
-    let capacity = (size - PackedF32::HEADER) / PackedF32::WIDTH;
-    if PackedF32::bytes(capacity) != Some(size) {
-        return None;
-    }
-    let count = i64::from(u32::from_le_bytes(data[..4].try_into().ok()?));
-    (count <= capacity).then_some((count, capacity))
-}
-
-fn pack_lane(element: PackedElement, value: Value) -> Option<u32> {
-    match (element, value) {
-        (PackedElement::F32, Value::Float(v)) => Some(crate::builtins::numeric_f32_bits(v)),
-        (PackedElement::I32, Value::Int(v)) => i32::try_from(v).ok().map(|word| word as u32),
-        (PackedElement::U32, Value::UInt(v)) => u32::try_from(v).ok(),
-        _ => None,
-    }
-}
-
-fn unpack_lane(element: PackedElement, bits: u32) -> Value {
-    match element {
-        PackedElement::F32 => Value::Float(crate::builtins::numeric_f32_value(bits)),
-        PackedElement::I32 => Value::Int(i64::from(bits as i32)),
-        PackedElement::U32 => Value::UInt(u64::from(bits)),
-    }
-}
-
-// Never publish a count before the data. The only possible refusal after
-// validation is a failed reservation, which leaves the original Vec intact.
-fn append(data: &mut Vec<u8>, count: i64, cap: i64, bits: u32,
-          grow: fn(&mut Vec<u8>, i64) -> bool) -> bool {
-    let Some(next) = PackedF32::next(count, cap) else { return false };
-    let Some(total) = PackedF32::bytes(next) else { return false };
-    let offset = (PackedF32::HEADER + count * PackedF32::WIDTH) as usize;
-    if next != cap && !grow(data, total) {
-        return false;
-    }
-    data[offset..offset + 4].copy_from_slice(&bits.to_le_bytes());
-    data[..4].copy_from_slice(&((count + 1) as u32).to_le_bytes());
-    true
 }
 
 impl<H: Host> Vm<H> {
@@ -192,16 +145,7 @@ impl<H: Host> Vm<H> {
         let src = src_owner.loan.filter(|loan| loan.identity == src_loan).ok_or_else(invalid)?;
         let mut dst_bytes = dst_owner.storage.try_borrow_mut().map_err(|_| invalid())?;
         let src_bytes = src_owner.storage.try_borrow().map_err(|_| invalid())?;
-        let dst_len = count_and_capacity(&dst_bytes).ok_or_else(invalid)?.0;
-        let src_len = count_and_capacity(&src_bytes).ok_or_else(invalid)?.0;
-        let (Some(dst_range), Some(src_range)) = (dst.range.copy_bytes(dst_len, dst_at, count),
-            src.range.copy_bytes(src_len, src_at, count)) else { return Ok(Value::Bool(false)) };
-        if count != 0 {
-            let output = dst_bytes.get_mut(dst_range).ok_or_else(invalid)?;
-            let input = src_bytes.get(src_range).ok_or_else(invalid)?;
-            output.copy_from_slice(input);
-        }
-        Ok(Value::Bool(true))
+        Ok(Value::Bool(crate::packed_storage::copy_from(&mut dst_bytes,dst.range,&src_bytes,src.range,dst_at,src_at,count).ok_or_else(invalid)?))
     }
 
     fn copy_within_packed_span(
@@ -218,17 +162,7 @@ impl<H: Host> Vm<H> {
         let owner = self.packed_lists.get(loan.owner).ok_or_else(invalid)?;
         let view = owner.loan.filter(|active| active.identity == loan).ok_or_else(invalid)?.range;
         let mut data = owner.storage.try_borrow_mut().map_err(|_| invalid())?;
-        let (len, _) = count_and_capacity(&data).ok_or_else(invalid)?;
-        if view.copy_bytes(len, 0, view.len()).is_none() {
-            return Ok(Value::Bool(false));
-        }
-        let (Some(dst), Some(src)) = (view.copy_bytes(len, dst_at, count), view.copy_bytes(len, src_at, count))
-            else { return Ok(Value::Bool(false)) };
-        // count_and_capacity validated the actual allocation size and len <= cap.
-        if !src.is_empty() && src.start != dst.start {
-            data.copy_within(src, dst.start);
-        }
-        Ok(Value::Bool(true))
+        Ok(Value::Bool(crate::packed_storage::copy_within(&mut data,view,dst_at,src_at,count).ok_or_else(invalid)?))
     }
 
     pub(super) fn eval_packed_span(

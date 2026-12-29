@@ -850,6 +850,7 @@ pub const BUILTIN_USING_READER_SIZE:u32=820;
 pub const BUILTIN_USING_READER_RANGE:u32=821;
 pub const BUILTIN_GUI_TEXTURE_UPLOAD: u32 = 822;
 pub const BUILTIN_GUI_TEXTURE_CLOSE: u32 = 823;
+// IDs 824..=851 are reserved by ir::packed_wbc, exact lexical owner/span family.
 pub const BUILTIN_FS_READ_BYTE_RANGE: u32 = 652;
 // Append-only ordinary conditional Maps. Each family uses key_tag * 5 + value_tag.
 pub const BUILTIN_MAP_ADD_IF_ABSENT_BASE: u32 = 653;
@@ -940,6 +941,7 @@ const TYPED_ELEM_REGS: &[RegType] = &[
 ];
 
 pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
+    if let Some(op)=crate::ir::packed_wbc::Op::decode(id){return Some(op.wire());}
     const R: RegType = RegType::Ref;
     const I32: RegType = RegType::I32;
     const I64: RegType = RegType::I64;

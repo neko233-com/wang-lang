@@ -21,6 +21,7 @@ pub mod hybrid;
 pub mod host;
 mod hot_schema;
 pub mod interp;
+mod packed_storage;
 pub mod trap;
 pub mod stable_symbols;
 pub mod ir;
