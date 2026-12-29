@@ -3239,11 +3239,11 @@
       "id": "tlsraw::Open(string,string,bytes,int64)",
       "en": {
         "summary": "Open an explicit raw-TLS client transport candidate.",
-        "details": "Requires canonical IPv4:port, trusted certificate name, DER bytes 1..16384 and positive remaining absolute Time.NowUs deadline up to 60,000,000µs. Creates native config/socket but does not authenticate until Upgrade. Invalid preflight returns a closed Pipe; no DNS or insecure fallback."
+        "details": "Requires canonical IPv4:port, trusted certificate name, DER bytes 1..16384 and positive remaining absolute Time.NowUs deadline up to 60,000,000µs. Creates native config/socket but does not authenticate until Upgrade. Invalid preflight returns a closed Pipe; no DNS or insecure fallback. Open records a fixed admission ceiling for all plaintext negotiation and Upgrade."
       },
       "zh-CN": {
         "summary": "打开显式原始 TLS 客户端候选传输。",
-        "details": "要求规范 IPv4:port、受信证书名称、1..16384 DER 字节及 Time.NowUs 绝对截止剩余 1..60000000 微秒。创建原生配置/套接字，但须 Upgrade 才验证身份；预检无效返回已关闭 Pipe，不做 DNS 或不安全回退。"
+        "details": "要求规范 IPv4:port、受信证书名称、1..16384 DER 字节及 Time.NowUs 绝对截止剩余 1..60000000 微秒。创建原生配置/套接字，但须 Upgrade 才验证身份；预检无效返回已关闭 Pipe，不做 DNS 或不安全回退。 Open 保存所有前置明文协商与 Upgrade 的固定接入截止上限。"
       }
     },
     {
@@ -3294,55 +3294,55 @@
       "id": "tlsraw::Pipe.Upgrade(int64)",
       "en": {
         "summary": "Attempt TLS handshake once per transport.",
-        "details": "Accepts absolute Time.NowUs deadline; success records verified handshake, failures after an attempted upgrade close the candidate. Repeated upgrade is rejected; no plaintext application fallback."
+        "details": "Accepts absolute Time.NowUs deadline; success records verified handshake, failures after an attempted upgrade close the candidate. Repeated upgrade is rejected; no plaintext application fallback. The deadline must not exceed the initial admission ceiling; invalid attempted upgrade closes."
       },
       "zh-CN": {
         "summary": "对传输尝试一次 TLS 握手。",
-        "details": "参数为 Time.NowUs 绝对截止；成功记录已验证握手，实际尝试失败关闭候选。重复 Upgrade 被拒绝，不回退明文应用数据。"
+        "details": "参数为 Time.NowUs 绝对截止；成功记录已验证握手，实际尝试失败关闭候选。重复 Upgrade 被拒绝，不回退明文应用数据。 截止不可超过初始接入上限；实际升级尝试的非法截止会关闭。"
       }
     },
     {
       "id": "tlsraw::Pipe.ReadPlainPrelude(int32,int64)",
       "en": {
         "summary": "Read an exact explicit pre-TLS negotiation window.",
-        "details": "Only before any upgrade attempt, cumulative 4096 bytes maximum. Returns detached data on success; partial failure closes and returns empty data. Not for sending or reading application secrets."
+        "details": "Only before any upgrade attempt, cumulative 4096 bytes maximum. Returns detached data on success; partial failure closes and returns empty data. Not for sending or reading application secrets. Deadline cannot extend the original admission ceiling; an expired admission closes."
       },
       "zh-CN": {
         "summary": "读取明确的 TLS 前置协商窗口。",
-        "details": "仅在任何升级尝试之前使用，累计最多 4096 字节。成功返回独立数据；部分失败关闭并返回空数据。不可用于传输应用敏感数据。"
+        "details": "仅在任何升级尝试之前使用，累计最多 4096 字节。成功返回独立数据；部分失败关闭并返回空数据。不可用于传输应用敏感数据。 截止不可延长原接入上限；接入过期关闭。"
       }
     },
     {
       "id": "tlsraw::Pipe.WritePlainPrelude(bytes,int64)",
       "en": {
         "summary": "Write explicit pre-TLS negotiation bytes.",
-        "details": "Only before any upgrade attempt; nonempty data, cumulative 4096-byte maximum. Partial send failure closes the candidate; no application secrets."
+        "details": "Only before any upgrade attempt; nonempty data, cumulative 4096-byte maximum. Partial send failure closes the candidate; no application secrets. Deadline cannot extend the original admission ceiling; an expired admission closes."
       },
       "zh-CN": {
         "summary": "写入明确的 TLS 前置协商字节。",
-        "details": "仅升级尝试前使用；数据非空、累计最多 4096 字节。部分发送失败关闭候选，不可发送应用敏感数据。"
+        "details": "仅升级尝试前使用；数据非空、累计最多 4096 字节。部分发送失败关闭候选，不可发送应用敏感数据。 截止不可延长原接入上限；接入过期关闭。"
       }
     },
     {
       "id": "tlsraw::Pipe.ReadExact(int32,int64)",
       "en": {
         "summary": "Read exactly requested authenticated application bytes.",
-        "details": "Requires verified active session; count 0..4194304, deadline absolute Time.NowUs. No partial data published after a failed transfer, close on transport failure. No streaming beyond this window."
+        "details": "Requires verified active session; count 0..4194304, deadline absolute Time.NowUs. No partial data published after a failed transfer, close on transport failure. No streaming beyond this window. Each secure call requires positive budget <=60,000,000 microseconds; invalid deadline closes."
       },
       "zh-CN": {
         "summary": "精确读取已认证的应用字节。",
-        "details": "要求已验证活动会话，count 0..4194304，Time.NowUs 绝对截止。传输失败不返回部分数据并关闭连接，不代表支持更大窗口的流式读取。"
+        "details": "要求已验证活动会话，count 0..4194304，Time.NowUs 绝对截止。传输失败不返回部分数据并关闭连接，不代表支持更大窗口的流式读取。 每次安全读取要求正的≤60,000,000微秒预算；非法截止关闭。"
       }
     },
     {
       "id": "tlsraw::Pipe.WriteAll(bytes,int64)",
       "en": {
         "summary": "Write authenticated application data with an explicit deadline.",
-        "details": "Requires verified active session, at most 4194304 bytes; drains ciphertext, closes on transport failure. Success does not confirm remote application receipt."
+        "details": "Requires verified active session, at most 4194304 bytes; drains ciphertext, closes on transport failure. Success does not confirm remote application receipt. Each secure call requires positive budget <=60,000,000 microseconds; invalid deadline closes."
       },
       "zh-CN": {
         "summary": "按明确截止写入已认证应用数据。",
-        "details": "要求已验证活动会话，最多 4194304 字节；排空密文，传输失败关闭连接。成功不代表远端应用已确认接收。"
+        "details": "要求已验证活动会话，最多 4194304 字节；排空密文，传输失败关闭连接。成功不代表远端应用已确认接收。 每次安全写入要求正的≤60,000,000微秒预算；非法截止关闭。"
       }
     },
     {
@@ -3426,11 +3426,11 @@
       "id": "tlsraw::ValidEndpoint(string)",
       "en": {
         "summary": "Validate canonical IPv4 and decimal port syntax.",
-        "details": "Four decimal octets 0..255 and port 1..65535; no leading zeroes, whitespace, hostname or IPv6. This is pure syntax, not reachability or network authorization."
+        "details": "Four decimal octets 0..255 and port 1..65535; no leading zeroes, whitespace, hostname or IPv6. This is pure syntax, not reachability or network authorization. Reject text over 21 UTF-8 bytes before splitting into components."
       },
       "zh-CN": {
         "summary": "验证规范 IPv4 与十进制端口语法。",
-        "details": "四个 0..255 十进制段，端口 1..65535；不接受前导零、空白、主机名或 IPv6。仅语法校验，不代表可达或授权。"
+        "details": "四个 0..255 十进制段，端口 1..65535；不接受前导零、空白、主机名或 IPv6。仅语法校验，不代表可达或授权。 分割前拒绝超过21 UTF-8 字节的文本。"
       }
     },
     {
@@ -4641,6 +4641,28 @@
       "zh-CN": {
         "summary": "内部解析器实现存储。",
         "details": "内部可选单字母别名。 不直接构造或修改；通过支持的方法注册规则并查询 Parsed。"
+      }
+    },
+    {
+      "id": "tlsraw::ValidDeadline(int64,int64,int64)",
+      "en": {
+        "summary": "Check a pure absolute monotonic deadline against a ceiling.",
+        "details": "Requires nonnegative now, deadline>now, deadline<=ceiling and delta<=60,000,000µs. Uses subtraction only after ordering validation; no clock access or I/O."
+      },
+      "zh-CN": {
+        "summary": "纯校验绝对单调时钟截止与上限。",
+        "details": "要求 now 非负、deadline>now、deadline<=ceiling，且差值≤60,000,000 微秒。先验证顺序再减法，不访问时钟或进行 I/O。"
+      }
+    },
+    {
+      "id": "tlsraw::Pipe.AdmissionDeadline",
+      "en": {
+        "summary": "Internal constructor-established admission ceiling.",
+        "details": "Open records a fixed ceiling for plaintext negotiation and Upgrade; supported methods never extend it. Visible internal field, do not set, reconstruct, or mutate handles/state directly."
+      },
+      "zh-CN": {
+        "summary": "内部构造时确定的接入截止上限。",
+        "details": "Open 保存前置明文协商和 Upgrade 的固定上限；受支持方法不会延长。该字段内部可见，不得直接赋值、重建或修改句柄/状态。"
       }
     }
   ]
