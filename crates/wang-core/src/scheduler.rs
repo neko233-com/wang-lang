@@ -1726,6 +1726,55 @@ mod resume_tests {
     const TIMEOUT: Duration = Duration::from_secs(10);
 
     #[test]
+    fn wide_captured_continuation_releases_single_worker_and_cleans_delivery() {
+        use crate::{builtins::probe_finish_wide, ir::WideTaskKind, Value};
+        let source = format!("{}\nfn ProbeChannel()->Channel<int> {{ return Channel.Create(1); }} fn ProbeRead(output:Channel<int>)->int {{ return output.ReceiveOr(0); }}", include_str!("../../../tests/WideTaskContinuation.test.wang"));
+        let program = build_sources("Main.wang", &[("Main.wang".into(), source)]).unwrap();
+        for mode in ["ready", "target-cancel", "observer-cancel", "wrong-kind"] {
+            let scheduler = Scheduler::new(1, Arc::default());
+            let mut vm = Vm::new(crate::host::BufferHost::default());
+            vm.attach_scheduler(scheduler.clone());
+            vm.mark_worker();
+            vm.load(program.clone(), false).unwrap();
+            let output = vm.run_function(0, "ProbeChannel", vec![]).unwrap();
+            let (target, _) = create_task_state(None, None, scheduler.identity());
+            let (waiting, cancel) = create_task_state(None, None, scheduler.identity());
+            let captures = [Some(SendValue::from_value(&task_object(target)).unwrap()), Some(SendValue::from_value(&output).unwrap()), None, None];
+            let target_pin = resume_target(&task_object(target), scheduler.identity(), 0, Span::default()).unwrap();
+            let targets = [Some(target_pin.clone()), None, None, None];
+            let frame = scheduler.prepare_resume(program.clone(), 0, "ObserveSigned".into(), captures, targets, waiting, cancel).unwrap();
+            register_resume(target_pin, waiting, frame);
+            assert_eq!(probe_resume(target).0, 1);
+            assert_eq!(scheduler.resumable.load(Ordering::SeqCst), 1);
+            let (sender, witness) = mpsc::channel();
+            scheduler.enqueue(Work::Probe(Box::new(move || sender.send(()).unwrap())));
+            let free = witness.recv_timeout(TIMEOUT);
+            // Release all owned work even if the worker-liveness assertion fails.
+            match mode {
+                "ready" => probe_finish_wide(target, WideTaskKind::Int64, i64::MIN as u64),
+                "target-cancel" => { cancel_resume_probe(target); task_finish(target); }
+                "observer-cancel" => { cancel_resume_probe(waiting); task_finish(target); }
+                "wrong-kind" => probe_finish_wide(target, WideTaskKind::UInt64, u64::MAX),
+                _ => unreachable!(),
+            }
+            free.expect("the only worker must be free while the wide observer is parked");
+            let deadline = Instant::now() + TIMEOUT;
+            while scheduler.state.pending.load(Ordering::SeqCst) != 0 {
+                assert!(Instant::now() < deadline, "wide resume ticket did not drain: {mode}");
+                std::thread::yield_now();
+            }
+            assert_eq!(scheduler.workers.load(Ordering::SeqCst), 1);
+            assert_eq!(scheduler.resumable.load(Ordering::SeqCst), 0);
+            assert_eq!(probe_resume(target).0, 0);
+            let expected = match mode { "ready" => 1, "target-cancel" => 2, _ => 0 };
+            assert!(matches!(vm.run_function(0, "ProbeRead", vec![output.clone()]).unwrap(), Value::Int(n) if n == expected), "{mode}");
+            assert!(matches!(vm.run_function(0, "ProbeRead", vec![output]).unwrap(), Value::Int(0)), "no duplicate tail: {mode}");
+            assert_eq!(probe_resume(waiting), (0, mode == "observer-cancel", mode == "wrong-kind"));
+        }
+    }
+
+
+    #[test]
     fn p01_vm_join_delivery_cannot_fall_back_or_be_replayed() {
         use crate::{ast::Stmt, checker::Res, ir::Code, Value};
 

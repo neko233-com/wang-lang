@@ -1163,6 +1163,14 @@ fn check_profile(
             )),
         }
     }
+    let mut wide_workers: Vec<_> = project.functions.values().filter(|worker| worker.has_wide_task_capture()).collect();
+    wide_workers.sort_by(|a, b| a.key.cmp(&b.key));
+    for worker in wide_workers {
+        if project.continuation(&worker.key).is_none() {
+            resume_errors.push(Diagnostic::error_code(Some(project.modules[worker.module].source.clone()), worker.span,
+                "E_TASK_RESUME_UNPROVEN", "wide Task<T> captures require a checked single-await unit continuation and direct pure capture operands"));
+        }
+    }
     if !resume_errors.is_empty() {
         return Err(resume_errors);
     }
@@ -2114,7 +2122,15 @@ impl Checker {
                 );
                 continue;
             }
-            let ty = self.resolve_free_signature_type(&p.ty, module, slot_scope);
+            let wide_capture = if decl.is_async && decl.body.is_some() && decl.type_params.is_empty() && decl.annotations.is_empty() {
+                if let TypeRefKind::Named { module: None, name, args } = &p.ty.kind {
+                    if name == "Task" && args.len() == 1 {
+                        let payload = self.resolve_type(&args[0], module);
+                        crate::ir::WideTaskKind::from_payload(&payload).map(|_| Type::AsyncTask(Box::new(payload)))
+                    } else { None }
+                } else { None }
+            } else { None };
+            let ty = wide_capture.unwrap_or_else(|| self.resolve_free_signature_type(&p.ty, module, slot_scope));
             if ty == Type::Void {
                 self.error(module, p.span, "parameters cannot have type `void`");
             }
@@ -2126,6 +2142,9 @@ impl Checker {
             .map(|t| self.resolve_free_signature_type(t, module, slot_scope))
             .unwrap_or(Type::Void);
         self.generic_params.clear();
+        if ret != Type::Void && params.iter().any(|(_, ty)| matches!(ty, Type::AsyncTask(_))) {
+            self.error_code(module, decl.span, "E_TYPED_TASK_CONTEXT", "wide Task<T> capture parameters require a unit async observer");
+        }
         if !decl.type_bounds.is_empty() && !self.declare_nominal_bound(module, &key, &decl, &params, &ret) {
             return;
         }
@@ -3786,6 +3805,10 @@ impl Checker {
                             "named payload enum functions cannot be used as callable values");
                     }
                     if context != ExprContext::ResumableTarget {
+                        if f.has_wide_task_capture() {
+                            self.error_code(module, e.span, "E_TYPED_TASK_CONTEXT", "wide Task<T> capture worker requires a direct checked continuation call");
+                            return Type::Error;
+                        }
                         if let Some(AsyncResult::Value(result)) = AsyncResult::of(&f) {
                             self.error_code(module, e.span, "E_ASYNC_RESULT_ERASURE",
                                 format!("async function `{name}` returning `{result}` requires a direct call, not a function value"));
@@ -5254,6 +5277,9 @@ impl Checker {
                 }
                 Some(Res::Fn { mutable_params, .. }) if !mutable_params.is_empty() => {
                     Some(("E_VAR_TARGET", "a var call cannot be used as a task target"))
+                }
+                Some(Res::Fn { module, name, .. }) if self.functions.get(&format!("m{module}::{name}")).is_some_and(FnDef::has_wide_task_capture) => {
+                    Some(("E_TYPED_TASK_CONTEXT", "wide Task<T> capture worker requires a direct checked continuation call"))
                 }
                 Some(Res::Fn { name, .. }) if is_scalar_instance_name(name) => {
                     Some(("E_GENERIC_TARGET", "a specialized generic call cannot be used as a task target"))

@@ -33,6 +33,30 @@ fn main() {
 - **资源边界。** 每个调度器/原生进程最多 256 个在途固定帧；所有阶段共用一个容量及排空票据。超限返回已失败的、没有运行副作用的 Task。首次分配失败不能返回有效句柄，直接报告运行错误；Win64 线程/队列 admission 失败会清理已交接捕获后发布失败。任务句柄登记仍保留到进程结束；这不是 Task/Channel 句柄回收、零分配池，或任意等待环检测。
 - **目标。** 多线程 VM 与 Windows x64 MSVC Cranelift（默认独立 PE 及显式宿主）。WebAssembly、其他原生目标和热更新实验入口显式拒绝，不回退到阻塞。普通 `await`、调用 async 函数及其他 Task 启动方式均不变。任意悬挂点、通用跨点活局部值、任意作用域组合与单线程异步调度仍为计划。
 
+## 宽标量捕获续体
+
+宽标量普通 async 生产者可返回 `int64`、`uint64`、`float64`。观察者的显式 `Task<T>` 参数目前只在顶层返回 `void` 的受检普通 async 捕获路径开放，必须恰好一个这种捕获、唯一首句 `const outcome = await task;`；其余捕获仍遵守固定槽和纯操作数约束。直接调用观察者（或受检 `Task.LaunchResumable`）在目标完成之前登记休眠，不占 worker。其他 `Task<T>` 声明位置、动态函数值、宿主导出、复杂控制流或多点活结果仍拒绝，既有 stock TaskResult 路径不变。
+
+~~~wang
+async fn Observe(target: Task<uint64>, output: Channel<int>) {
+    const outcome = await target;
+    const code = match (outcome) {
+        TaskOutcome.Ready(v) if (v == 18446744073709551615) => 1,
+        TaskOutcome.Ready(_) => 0,
+        TaskOutcome.Cancelled() => 2,
+        TaskOutcome.Failed() => 3,
+    };
+    output.TrySend(code);
+}
+~~~
+
+恢复沿用现有调度器的已登记目标与三态终态交接；源码 VM 验证递交状态与保留目标的终态一致并读取不可变结果，native AOT 读取已就绪交接的 64 位结果而非再次 Join，取消/失败载荷为零。原生私有四字槽不改变任务句柄或公共 ABI。WBC 宽结果以精确 kind/tag 的局部所有者跨帧移动，原始函数引用只有同一固定镜像中确有 WBC 代码的方法才可保存；未知标识及不同代镜像的恢复帧均拒绝。当前实际证据：
+
+- [WideTaskContinuation.test.wang](../tests/WideTaskContinuation.test.wang)：Mac strict/source VM/WBC/native 均通过，两个观察者同一目标，最小有符号 64 位整数、最大无符号 64 位整数、64 位浮点负零、取消及失败。
+- `wide_captured_continuation_releases_single_worker_and_cleans_delivery`：仅一个源码 VM worker 时休眠观察者不妨碍独立工作执行，目标取消/观察者取消/错误 kind 均清理登记且无重复尾部。
+- `wide_wbc_continuation_parks_twice_and_retains_exact_prior_outcome`：动态本地生产任务的两处宽等待真实挂起计数至少 2；跨第二次挂起保留第一次结果，未知方法引用不能保存。
+- [ObserverPressure.wang](../tests/fixtures/wide-task-resume/ObserverPressure.wang)：Mac native 一个门控生产者加 32 个休眠观察者，`ps -M -p PID` 采样真实线程数，基线 2、休眠阶段峰值 2，全部 32 个尾部各执行一次。仅本轮 Mac hosted 原生执行证据；跨目标 Linux x64 WResume 仍由已有平台门禁拒绝，Windows 本轮未运行。
+
 ## 受检定时任务
 
 `Task.AfterMs(40)` 返回一个没有用户函数体的 `Task`。它在单调时钟到期后完成，从有句柄的任务内调用时挂接到该作用域，父任务直接取消或绑定令牌取消会唤醒定时服务并撤销其等候。0 毫秒只表示可立即投递，调用返回时不保证 `IsDone()`；同一截止时刻按注册顺序处理，不以内联方式运行用户函数。

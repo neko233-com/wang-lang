@@ -3134,6 +3134,8 @@ pub(crate) const WBC_TASK_HANDLE_TAG: u32 = 0xFFFF_FFFF;
 pub(crate) enum WbcFrameValue {
     Scalar(Value),
     RawHandle(u64),
+    /// Exact local-code handle in the frame's pinned symbol generation.
+    MethodRef(MethodHandle),
     /// Index into the frame's deduplicated owned heap values.
     Shared(usize),
 }
@@ -3144,6 +3146,7 @@ pub(crate) struct WbcResumeFrame {
     pub(crate) pc: usize,
     pub(crate) target: u64,
     pub(crate) random: crate::interp::GameRandom,
+    pub(crate) nominal_namespace: Option<Arc<()>>,
     pub(crate) regs: Vec<WbcFrameValue>,
     pub(crate) shared: Vec<crate::interp::SendValue>,
     /// Indices in shared, with true marking a lexical binding (false: temporary).

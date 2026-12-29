@@ -411,6 +411,16 @@ impl ContinuationPlan {
             &mut loop_proof,
         )?;
 
+        if worker.has_wide_task_capture() {
+            let typed_captures = worker.params.iter().filter(|(_, ty)| matches!(ty, Type::AsyncTask(_))).count();
+            let [site] = sites.as_slice() else { return Err("wide Task<T> observers require one checked await".into()); };
+            let typed_await = worker.params.get(site.task_slot).is_some_and(|(_, ty)| matches!(ty,
+                Type::AsyncTask(payload) if crate::ir::WideTaskKind::from_payload(payload).is_some()
+                    && project.types.get(site.await_id as usize) == Some(&crate::types::task_outcome_type(payload))));
+            if typed_captures != 1 || !typed_await || loop_proof.is_some() || site.alternate_task.is_some() {
+                return Err("wide Task<T> observers require exactly one typed capture and its single checked await, without loops or outcome spills".into());
+            }
+        }
         let regions = sites.iter().map(|site| site.region).collect::<Vec<_>>();
         let mut spills = Vec::new();
         let counted_loop = loop_proof.map(|(proof, counter)| {
@@ -1066,6 +1076,9 @@ impl ContinuationPlan {
             {
                 Ok(inner)
             }
+            (Some(ty), Inputs::AwaitOutcome(inner))
+                if matches!(project.types.get(inner.id as usize), Some(Type::AsyncTask(payload))
+                    if crate::ir::WideTaskKind::from_payload(payload).is_some() && ty == crate::types::task_outcome_type(payload)) => Ok(inner),
             _ => Err(error.into()),
         }
     }
@@ -1085,7 +1098,8 @@ impl ContinuationPlan {
         worker
             .params
             .iter()
-            .position(|(param, ty)| param == name && *ty == Type::Task)
+            .position(|(param, ty)| param == name && project.types.get(task.id as usize) == Some(ty)
+                && (*ty == Type::Task || matches!(ty, Type::AsyncTask(payload) if crate::ir::WideTaskKind::from_payload(payload).is_some())))
             .ok_or_else(|| error.into())
     }
 
@@ -1157,6 +1171,7 @@ impl ContinuationPlan {
         Some(match ty {
             ty if scalar(ty) => ResumeSlot::Scalar,
             Type::Task => ResumeSlot::Task,
+            Type::AsyncTask(payload) if crate::ir::WideTaskKind::from_payload(payload).is_some() => ResumeSlot::Task,
             Type::Channel(payload) if integer(payload) => ResumeSlot::Channel,
             Type::Arc(payload) if integer(payload) => ResumeSlot::RetainedArc,
             _ => return None,

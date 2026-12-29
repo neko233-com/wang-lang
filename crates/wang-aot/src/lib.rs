@@ -540,7 +540,7 @@ fn authored_function_linkage(f: &FnDef) -> Linkage {
     let internal_float_vector = f.ret == Type::Float32x4
         || f.params.iter().any(|(_, ty)| *ty == Type::Float32x4);
     if f.take_params.is_empty() && f.mutable_params.is_empty()
-        && !internal_sum && !internal_payload && !internal_float_vector && f.generic_instance.is_none()
+        && !internal_sum && !internal_payload && !internal_float_vector && !f.has_wide_task_capture() && f.generic_instance.is_none()
     {
         Linkage::Export
     } else {
@@ -4206,11 +4206,33 @@ impl<'a> AotCompiler<'a> {
                     Inputs::AwaitSync(inner) => self.expr(builder, state, inner)?,
                     Inputs::AwaitOutcome(inner) => {
                         if let Some(kind) = wang_core::ir::WideTaskKind::from_outcome(&ty) {
-                            if state.ready_await.is_some_and(|(id, _)| id == expr.id) {
-                                return Err("AOT wide TaskOutcome requires ordinary checked wait".into());
-                            }
                             if !matches!(self.expr_type(inner.id)?, Type::AsyncTask(payload) if *payload == kind.payload_type()) {
                                 return Err("AOT wide TaskOutcome target type mismatch".into());
+                            }
+                            if let Some((_, delivered)) = state.ready_await.filter(|(id, _)| *id == expr.id) {
+                                if !matches!(inner.kind, ExprKind::Ident(_)) { return Err("AOT wide continuation requires a captured task identifier".into()); }
+                                self.emit_cancel_check(builder, state)?;
+                                let cycle = builder.ins().icmp_imm_s(IntCC::Equal, delivered, 4);
+                                let ok = builder.create_block();
+                                let refused = builder.create_block();
+                                builder.ins().brif(cycle, refused, &[], ok, &[]);
+                                builder.switch_to_block(refused);
+                                self.emit_checked_task_failure(builder, state, "awaiting an ancestor Task is not allowed")?;
+                                self.emit_fail(builder, "awaiting an ancestor Task is not allowed")?;
+                                builder.ins().trap(cranelift_codegen::ir::TrapCode::user(1).expect("valid trap code"));
+                                builder.switch_to_block(ok);
+                                // This worker runs only after the native waiter
+                                // published terminal status. No task_join call.
+                                let task = self.expr(builder, state, inner)?;
+                                let raw = self.call_runtime(builder, self.runtime.task_result, &[task]).ok_or("AOT task_result returned no value")?;
+                                let ready_tag = builder.ins().iconst(types::I32, 1);
+                                let cancelled_tag = builder.ins().iconst(types::I32, 2);
+                                let failed_tag = builder.ins().iconst(types::I32, 3);
+                                let is_ready = builder.ins().icmp_imm_s(IntCC::Equal, delivered, 0);
+                                let is_cancel = builder.ins().icmp_imm_s(IntCC::Equal, delivered, 1);
+                                let non_ready = builder.ins().select(is_cancel, cancelled_tag, failed_tag);
+                                let tag = builder.ins().select(is_ready, ready_tag, non_ready);
+                                return Ok(wide_task_outcome::pack(builder, raw, tag));
                             }
                             let task = self.expr(builder, state, inner)?;
                             let joined = self.call_runtime(builder, self.runtime.task_join, &[task]).ok_or("AOT task_join returned no status")?;

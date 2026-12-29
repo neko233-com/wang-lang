@@ -895,6 +895,11 @@ fn task_finish_value(id: i64, value: TaskValue) {
     task_finish_with(id, Some(value), |_, _| {});
 }
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) fn probe_finish_wide(id: i64, kind: crate::ir::WideTaskKind, bits: u64) {
+    task_finish_value(id, TaskValue::Wide(kind, bits));
+}
+
 #[allow(dead_code)] // Observation does not expose an in-flight candidate.
 fn observed_task_value(id: i64) -> Option<TaskValue> {
     let slot = observed_task_record(id)?;
@@ -1747,12 +1752,16 @@ pub(crate) fn task_await_outcome_wide<H: Host>(
     vm: &mut Vm<H>, receiver: &Value, module: usize, span: Span,
     kind: crate::ir::WideTaskKind,
 ) -> R<Value> {
-    use crate::ir::{WideTaskOutcome, WideTaskState};
     let id = handle_id(receiver, "Task")
         .ok_or_else(|| err(module, span, "expected a Task receiver"))?;
     let _ = task_join(vm, id, module, span)?;
     let slot = task_slot(id, module, span)?;
     let state = slot.state.lock().expect("task state poisoned");
+    wide_outcome_from_state(&state, kind, module, span)
+}
+
+fn wide_outcome_from_state(state: &TaskState, kind: crate::ir::WideTaskKind, module: usize, span: Span) -> R<Value> {
+    use crate::ir::{WideTaskOutcome, WideTaskState};
     let outcome = match state.terminal {
         Some(TaskOutcome::Completed) => match state.return_value {
             Some(TaskValue::Wide(actual, bits)) if actual == kind => WideTaskOutcome::ready(kind, bits),
@@ -1762,6 +1771,21 @@ pub(crate) fn task_await_outcome_wide<H: Host>(
         Some(TaskOutcome::Failed) | None => WideTaskOutcome::terminal(kind, WideTaskState::Failed).expect("inactive state"),
     };
     Ok(Value::WideTaskOutcome(outcome))
+}
+
+/// Scheduler already delivered this target's immutable terminal state. A
+/// resumed observer may read the exact result without joining or polling.
+pub(crate) fn task_resume_wide_outcome(receiver: &Value, module: usize, span: Span,
+    kind: crate::ir::WideTaskKind, delivered: TaskOutcome,
+) -> R<Value> {
+    let id = handle_id(receiver, "Task")
+        .ok_or_else(|| err(module, span, "expected an exact captured Task receiver"))?;
+    let slot = task_slot(id, module, span)?;
+    let state = slot.state.lock().expect("task state poisoned");
+    if state.terminal != Some(delivered) {
+        return Err(err(module, span, "wide TaskOutcome resume delivery does not match terminal target"));
+    }
+    wide_outcome_from_state(&state, kind, module, span)
 }
 
 pub(crate) fn task_await_outcome_lane<H: Host>(

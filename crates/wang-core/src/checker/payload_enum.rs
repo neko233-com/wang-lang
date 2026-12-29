@@ -69,6 +69,11 @@ impl EnumDef {
 }
 
 impl FnDef {
+    /// Exact ordinary wide task handle capture; never a public host ABI.
+    pub fn has_wide_task_capture(&self) -> bool {
+        self.params.iter().any(|(_, ty)| matches!(ty, Type::AsyncTask(payload) if crate::ir::WideTaskKind::from_payload(payload).is_some()))
+    }
+
     /// Named payload words are a Wang source-call carrier, never a host ABI.
     pub fn has_payload_signature(&self) -> bool {
         self.ret.contains_payload_enum()

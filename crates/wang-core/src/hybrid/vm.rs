@@ -340,6 +340,7 @@ pub struct LoadedSymbols {
     fields: HashMap<FieldHandle, RegType>,
     field_names: HashMap<FieldHandle, (TypeHandle, String)>,
     method_names: HashMap<MethodHandle, String>,
+    local_methods: HashSet<MethodHandle>,
     method_outcomes: HashMap<MethodHandle, TaskOutcomeKind>,
     method_owners: HashMap<MethodHandle, TypeHandle>,
     concrete_methods: HashMap<(TypeHandle, String), MethodHandle>,
@@ -354,6 +355,7 @@ impl LoadedSymbols {
     pub(crate) fn from_image(image: &WangImage) -> Self {
         let mut natives = HashMap::new();
         let mut method_names = HashMap::new();
+        let mut local_methods = HashSet::new();
         let mut method_outcomes = HashMap::new();
         let mut method_owners = HashMap::new();
         let mut concrete_methods = HashMap::new();
@@ -364,6 +366,7 @@ impl LoadedSymbols {
             let ret = abi_type_to_reg(m.abi.ret);
             natives.insert(m.handle, MethodSig::new(params, ret));
             method_names.insert(m.handle, m.name.clone());
+            if m.code.is_some() { local_methods.insert(m.handle); }
             method_outcomes.insert(m.handle, match &m.ret {
                 TypeRef::Void => TaskOutcomeKind::Unit,
                 TypeRef::Bool => TaskOutcomeKind::Bool,
@@ -416,6 +419,7 @@ impl LoadedSymbols {
             fields,
             field_names,
             method_names,
+            local_methods,
             method_outcomes,
             method_owners,
             concrete_methods,
@@ -991,8 +995,9 @@ fn serialize_wbc_regs(
     for value in suspend.regs {
         match value {
             BcValue::Ref(0) => regs.push(WbcFrameValue::RawHandle(0)),
-            BcValue::Ref(handle) if wbc_process_handle(handle) => {
-                regs.push(WbcFrameValue::RawHandle(handle))
+            BcValue::Ref(handle) if wbc_process_handle(handle) => regs.push(WbcFrameValue::RawHandle(handle)),
+            BcValue::Ref(handle) if host.is_wbc_method_ref(handle) => {
+                regs.push(WbcFrameValue::MethodRef(MethodHandle(handle as u32)));
             }
             BcValue::Ref(handle) => {
                 let index = if let Some(&index) = seen.get(&handle) {
@@ -1022,6 +1027,7 @@ fn serialize_wbc_regs(
         pc: suspend.pc,
         target: suspend.target,
         random: host.random,
+        nominal_namespace: host.symbols.map(|symbols| symbols.nominal_namespace.clone()),
         regs,
         shared,
         owners,
@@ -2795,6 +2801,11 @@ impl<'a> HybridHost<'a> {
         self.handles.remove(handle);
     }
 
+    fn is_wbc_method_ref(&self, handle: u64) -> bool {
+        u32::try_from(handle).ok().is_some_and(|id|
+            self.symbols.is_some_and(|symbols| symbols.local_methods.contains(&MethodHandle(id))))
+    }
+
     pub fn new(
         handles: &'a mut HostHandleTable,
         natives: Option<Arc<Mutex<HashMap<MethodHandle, RegisteredNative>>>>,
@@ -3262,7 +3273,11 @@ impl HybridHost<'_> {
             let resume_method_codes = method_codes.clone();
             Some(Arc::new(move |frame| {
             use crate::hybrid::bytecode::WbcFrameValue;
-            let crate::hybrid::bytecode::WbcResumeFrame { pc, regs, shared, random, owners, pins: _pins, .. } = frame;
+            let crate::hybrid::bytecode::WbcResumeFrame { pc, regs, shared, random, nominal_namespace, owners, pins: _pins, .. } = frame;
+            if !nominal_namespace.as_ref().is_some_and(|namespace| Arc::ptr_eq(namespace, &resume_symbols.nominal_namespace))
+                || regs.iter().any(|reg| matches!(reg, WbcFrameValue::MethodRef(method) if !resume_symbols.local_methods.contains(method))) {
+                return crate::hybrid::bytecode::WbcStepOutcome::Done(Err(VmError::Native("WBC resume frame does not belong to the pinned code generation".into())));
+            }
             let mut handles = HostHandleTable::default();
             let mut shared_handles = Vec::with_capacity(shared.len());
             for value in shared {
@@ -3285,6 +3300,7 @@ impl HybridHost<'_> {
                 .map(|value| match value {
                     WbcFrameValue::Scalar(value) => value,
                     WbcFrameValue::RawHandle(handle) => BcValue::Ref(handle),
+                    WbcFrameValue::MethodRef(method) => BcValue::Ref(u64::from(method.0)),
                     WbcFrameValue::Shared(index) => BcValue::Ref(shared_handles[index]),
                 })
                 .collect();
@@ -3708,7 +3724,7 @@ impl VmHost for HybridHost<'_> {
     fn can_suspend_regs(&self, regs: &[BcValue]) -> bool {
         regs.iter().all(|value| match value {
             BcValue::Ref(0) => true,
-            BcValue::Ref(handle) if wbc_process_handle(*handle) => true,
+            BcValue::Ref(handle) if wbc_process_handle(*handle) || self.is_wbc_method_ref(*handle) => true,
             BcValue::Ref(handle) => self.handles.resolve(*handle).is_some_and(|resolved| {
                 matches!(
                     resolved,
@@ -8403,6 +8419,55 @@ pub fn launch() -> int {
             suspended >= 2,
             "each await transition must suspend its WBC frame, saw {suspended}"
         );
+    }
+
+    #[test]
+    fn wide_wbc_continuation_parks_twice_and_retains_exact_prior_outcome() {
+        let source = r#"
+async fn signed(ready:Channel<int>,gate:Channel<int>)->int64 { ready.Send(1); gate.Receive(); return -9223372036854775808; }
+async fn floating(ready:Channel<int>,gate:Channel<int>)->float64 { ready.Send(1); gate.Receive(); return Math.Float64FromBits(9223372036854775808); }
+async fn observe(ready:Channel<int>,gate1:Channel<int>,gate2:Channel<int>,out:Channel<int>) {
+    const first=signed(ready,gate1);
+    const a=await first;
+    const second=floating(ready,gate2);
+    const b=await second;
+    const signedOk=match(a) { TaskOutcome.Ready(v) => v == -9223372036854775808, TaskOutcome.Cancelled() => false, TaskOutcome.Failed() => false };
+    const floatOk=match(b) { TaskOutcome.Ready(v) => Math.Float64ToBits(v) == 9223372036854775808, TaskOutcome.Cancelled() => false, TaskOutcome.Failed() => false };
+    if (signedOk && floatOk) { out.TrySend(7); }
+}
+pub fn Launch()->int {
+    const ready:Channel<int> = Channel.Create(1);
+    const gate1:Channel<int> = Channel.Create(1);
+    const gate2:Channel<int> = Channel.Create(1);
+    const out:Channel<int> = Channel.Create(1);
+    const worker=observe(ready,gate1,gate2,out);
+    AssertEq(ready.Receive(),1); Time.SleepMs(20); Assert(!worker.IsDone()); gate1.Send(1);
+    AssertEq(ready.Receive(),1); Time.SleepMs(20); Assert(!worker.IsDone()); gate2.Send(1);
+    Assert(worker.Join()); return out.Receive();
+}
+fn main() {}
+"#;
+        let project = crate::driver::build_sources("Main.wang", &[("Main.wang".into(), source.into())]).unwrap();
+        let (_, bytes, _) = crate::hybrid::build::build_lib2_project(project, "wide-wbc-resume").unwrap();
+        let loaded = LoadedLib::decode(&bytes).unwrap();
+        let launch = loaded.export_names().into_iter().find(|name| name.ends_with(".Launch")).unwrap();
+        let known = loaded.image.methods.iter().find(|m| m.handle.0 > 0 && m.code.is_some()).unwrap().handle;
+        let unknown = MethodHandle(u32::MAX);
+        let mut handles = HostHandleTable::new();
+        let mut host = HybridHost::new(&mut handles, None, Some(loaded.symbols()));
+        assert!(host.can_suspend_regs(&[BcValue::Ref(u64::from(known.0))]));
+        assert!(!host.can_suspend_regs(&[BcValue::Ref(u64::from(unknown.0))]));
+        let frame = serialize_wbc_regs(&mut host, crate::hybrid::bytecode::WbcSuspend { pc: 0, target: 1, pins: vec![], regs: vec![BcValue::Ref(u64::from(known.0))] }).unwrap();
+        assert!(matches!(frame.regs.as_slice(), [crate::hybrid::bytecode::WbcFrameValue::MethodRef(method)] if *method == known));
+        let other_symbols = LoadedSymbols::from_image(&loaded.image);
+        assert!(!Arc::ptr_eq(frame.nominal_namespace.as_ref().unwrap(), &other_symbols.nominal_namespace));
+        assert!(serialize_wbc_regs(&mut host, crate::hybrid::bytecode::WbcSuspend { pc: 0, target: 1, pins: vec![], regs: vec![BcValue::Ref(u64::from(unknown.0))] }).is_none());
+        let before = crate::hybrid::bytecode::wbc_suspension_count();
+        let mut registry = HybridRegistry::new();
+        registry.load(&bytes).unwrap();
+        assert_eq!(registry.call_export(&launch, &[]).unwrap(), BcValue::I64(7));
+        let parked = crate::hybrid::bytecode::wbc_suspension_count() - before;
+        assert!(parked >= 2, "expected both typed waits to park, observed {parked}");
     }
 
     #[test]

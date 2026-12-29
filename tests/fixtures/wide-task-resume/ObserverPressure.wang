@@ -1,0 +1,34 @@
+// Native worker-pressure probe: one genuinely blocked producer and 32 parked
+// typed observers, same target, each must run its tail exactly once.
+async fn Producer(ready:Channel<int>, gate:Channel<int>) -> uint64 {
+    ready.Send(1);
+    gate.Receive();
+    return 18446744073709551615;
+}
+async fn Observer(target:Task<uint64>, output:Channel<int>) {
+    const outcome = await target;
+    const code = match (outcome) {
+        TaskOutcome.Ready(v) if (v == 18446744073709551615) => 1,
+        TaskOutcome.Ready(_) => 0,
+        TaskOutcome.Cancelled() => -1,
+        TaskOutcome.Failed() => -2,
+    };
+    output.TrySend(code);
+}
+fn main() {
+    const ready:Channel<int> = Channel.Create(1);
+    const gate:Channel<int> = Channel.Create(1);
+    const output:Channel<int> = Channel.Create(32);
+    const target = Producer(ready,gate);
+    AssertEq(ready.Receive(),1);
+    Io.Println("baseline");
+    Time.SleepMs(400);
+    for i in 0..32 { Observer(target,output); }
+    Io.Println("parked");
+    Time.SleepMs(400);
+    gate.Send(1);
+    Assert(target.Join());
+    for i in 0..32 { AssertEq(output.Receive(),1); }
+    AssertEq(output.Len(),0);
+    Io.Println("all-32-resumed");
+}

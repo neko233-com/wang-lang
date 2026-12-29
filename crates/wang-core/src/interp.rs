@@ -2216,6 +2216,9 @@ impl<H: Host> Vm<H> {
             return Err(RuntimeError::new(module, call_span,
                 "specialized generic functions require a direct checked call"));
         }
+        if !checked_direct_call && f.has_wide_task_capture() {
+            return Err(RuntimeError::new(module, call_span, "wide Task<T> captures require a checked direct continuation call"));
+        }
         if !checked_direct_call && f.has_payload_signature() {
             return Err(RuntimeError::new(module, call_span,
                 "named payload enum signatures require a checked Wang source call"));
@@ -3446,7 +3449,23 @@ impl<H: Host> Vm<H> {
                                 std::mem::replace(&mut self.await_delivery, AwaitDelivery::Closed)
                             else { return Err(invalid()); };
                             let Type::PayloadEnum(key) = &ty else { return Err(invalid()); };
-                            if id != expr.id || self.expr_type(inner.id) != Type::Task
+                            if id != expr.id { return Err(invalid()); }
+                            if let Some(kind) = crate::ir::WideTaskKind::from_key(key) {
+                                if !matches!(self.expr_type(inner.id), Type::AsyncTask(payload) if *payload == kind.payload_type())
+                                    || !matches!(inner.kind, ExprKind::Ident(_)) { return Err(invalid()); }
+                                let delivered = match delivery {
+                                    crate::builtins::ResumeJoin::Terminal(outcome) => outcome,
+                                    crate::builtins::ResumeJoin::Cycle => {
+                                        let message = "awaiting an ancestor Task is not allowed";
+                                        let mut error = RuntimeError::new(module, expr.span, message);
+                                        error.captured_task_panic = self.capture_task_panic(message);
+                                        return Err(error);
+                                    }
+                                };
+                                let target = self.eval(module, scopes, inner)?;
+                                return crate::builtins::task_resume_wide_outcome(&target, module, expr.span, kind, delivered);
+                            }
+                            if self.expr_type(inner.id) != Type::Task
                                 || key.as_str() != crate::types::TASK_OUTCOME_VOID_KEY
                             {
                                 return Err(invalid());

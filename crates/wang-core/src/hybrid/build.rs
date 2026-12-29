@@ -788,7 +788,7 @@ fn build_lib2_inner(
         match signature_of(project, &type_handles, f, None) {
             Some((params, ret, abi)) => {
                 let scoped_bytes = f.mutable_params.iter().any(|&i| matches!(f.params.get(i), Some((_, Type::Bytes))));
-                let flags = if f.has_payload_signature() || scoped_bytes {
+                let flags = if f.has_payload_signature() || scoped_bytes || f.has_wide_task_capture() {
                     MethodFlags(MethodFlags::STATIC).with(MethodFlags::SOURCE_ONLY)
                 } else if f.is_extern {
                     MethodFlags(MethodFlags::STATIC).with(MethodFlags::NATIVE)
