@@ -37,3 +37,12 @@ Regenerate/validate guide: `pwsh -NoProfile -File scripts/build-builtin-agent-in
   and owner close, no stale FD reuse or silent poll fallback. VM/WBC/Mac/Win
   unsupported. Actual both Linux native ABIs and integrated C lifetime proof,
   not scheduler or gateway throughput. See [service I/O](../../../docs/service-io.md).
+
+- Private credential files: `Sys.FsByteReaderValidatePrivate` and
+  `Sys.FsReadPrivateByteReader` use the same checked held descriptor,
+  current grant, effective UID/owner-read/no group/world/special bits,
+  fail-closed detected ACL query, single owned maximum16KiB read with
+  before/after size/mode and EOF sentinel. Wipe caller-owned bytes after
+  handoff, always close handle; no path-stat fallback, immutable snapshot
+  or all-memory/Windows ACL claim. Actual Mac VM/WBC/native and Linux
+  x64 static guest synthetic ACL/foreign UID. See [filesystem](../../../docs/fs.md).

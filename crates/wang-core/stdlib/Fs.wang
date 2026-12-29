@@ -456,6 +456,16 @@ pub fn byte_reader_size(handle: int64) -> Result<int64, string> {
 pub fn read_byte_reader_range(handle: int64, offset: int64, max_bytes: int64) -> Result<bytes, string> {
     return Sys.FsReadByteReaderRange(handle, offset, max_bytes);
 }
+/// Same held descriptor: owner/read mode, no group/world/special mode and no detected extended ACL.
+/// Supported Linux x64 and Apple arm64; others return Unsupported or reject native lowering.
+pub fn validate_private_byte_reader(handle: int64) -> Result<bool, string> {
+    return Sys.FsByteReaderValidatePrivate(handle);
+}
+/// Single owned complete private file read, 1..16384 maximum, pre/post same-descriptor checks.
+/// Caller must wipe returned bytes; no mutable-content snapshot or all-memory zeroization guarantee.
+pub fn read_private_byte_reader(handle: int64, maximum: int64) -> Result<bytes, string> {
+    return Sys.FsReadPrivateByteReader(handle, maximum);
+}
 /// Invalidate and close a held reader; stale tokens fail.
 pub fn close_byte_reader(handle: int64) -> Result<bool, string> {
     return Sys.FsCloseByteReader(handle);

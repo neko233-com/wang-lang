@@ -6270,7 +6270,7 @@ fn fs_reader_bool_value(result: Result<bool, &'static str>) -> Value {
 fn fs_reader_kind(error: SysErr) -> &'static str {
     match error.kind {
         "InvalidHandle" | "CapacityExceeded" | "InvalidRange" | "NotFound" |
-        "PermissionDenied" | "SandboxViolation" | "InvalidPath" | "Unsupported" => error.kind,
+        "PermissionDenied" | "SandboxViolation" | "InvalidPath" | "Unsupported" | "LimitExceeded" | "FileChanged" => error.kind,
         _ => "IoError",
     }
 }
@@ -7572,6 +7572,23 @@ fn sys_call_native_values(
                 })();
                 Ok(fs_range_value(result.map_err(fs_reader_kind)))
             }
+            "Sys.FsByteReaderValidatePrivate" => {
+                let result=(||->Result<bool,SysErr>{
+                    require_cap(grants,Cap::Read,"")?;
+                    let id=as_i64(&arg(args,0,module,span)?,module,span)?;
+                    state.held_byte_readers.validate_private(id)
+                })();
+                Ok(fs_reader_bool_value(result.map_err(fs_reader_kind)))
+            }
+            "Sys.FsReadPrivateByteReader" => {
+                let result=(||->Result<Vec<u8>,SysErr>{
+                    require_cap(grants,Cap::Read,"")?;
+                    let id=as_i64(&arg(args,0,module,span)?,module,span)?;
+                    let maximum=as_i64(&arg(args,1,module,span)?,module,span)?;
+                    state.held_byte_readers.read_private(id,maximum)
+                })();
+                Ok(fs_range_value(result.map_err(fs_reader_kind)))
+            }
             "Sys.FsCloseByteReader" => {
                 let result = (|| -> Result<bool, SysErr> {
                     let id = as_i64(&arg(args, 0, module, span)?, module, span)?;
@@ -8230,8 +8247,8 @@ fn sys_call_wasm<H: Host>(
     let arg_str = |i: usize| -> R<String> { as_str(&arg(args, i, module, span)?, module, span) };
     match op {
         "Sys.FsOpenByteReader" | "Sys.FsByteReaderSize" => Ok(fs_reader_i64_value(Err("Unsupported"))),
-        "Sys.FsReadByteReaderRange" => Ok(fs_range_value(Err("Unsupported"))),
-        "Sys.FsCloseByteReader" => Ok(fs_reader_bool_value(Err("Unsupported"))),
+        "Sys.FsReadByteReaderRange" | "Sys.FsReadPrivateByteReader" => Ok(fs_range_value(Err("Unsupported"))),
+        "Sys.FsCloseByteReader" | "Sys.FsByteReaderValidatePrivate" => Ok(fs_reader_bool_value(Err("Unsupported"))),
         "Sys.FsReadByteRange" => Ok(fs_range_value(Err("Unsupported"))),
         "Sys.FsMkdir" | "Sys.FsMkdirAll" => Ok(sys_ok(JsonValue::Null)),
         "Sys.FsExists" => {

@@ -14,6 +14,83 @@ impl Default for HeldByteReaders {
 fn error(kind: &'static str) -> SysErr {
     SysErr { kind, message: String::new(), path: String::new() }
 }
+// Private material is deliberately narrower than ordinary raw readers.
+// No path-based stat/reopen, payload scratch copy or growable allocation.
+#[cfg(any(all(target_os="linux",target_arch="x86_64"),all(target_os="macos",target_arch="aarch64")))]
+mod private {
+    use super::*;
+    use std::{io::{Read, Seek, SeekFrom}, os::unix::{fs::MetadataExt, io::AsRawFd}};
+    #[cfg(target_os="macos")]
+    unsafe extern "C" {
+        fn acl_get_fd_np(fd: libc::c_int, kind: libc::c_int) -> *mut libc::c_void;
+        fn acl_free(acl: *mut libc::c_void) -> libc::c_int;
+    }
+    fn acl_error(code:i32)->SysErr {
+        if code==libc::EACCES||code==libc::EPERM {error("PermissionDenied")}
+        else if code==libc::ENOTSUP||code==libc::EOPNOTSUPP {error("Unsupported")}
+        else {error("IoError")}
+    }
+    fn no_extended_acl(file:&File)->Result<(),SysErr> {
+        #[cfg(target_os="linux")]
+        {
+            let n=unsafe{libc::fgetxattr(file.as_raw_fd(),b"system.posix_acl_access\0".as_ptr().cast(),std::ptr::null_mut(),0)};
+            if n>=0{return Err(error("PermissionDenied"));}
+            let code=std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO);
+            if code==libc::ENODATA {Ok(())}else{Err(acl_error(code))}
+        }
+        #[cfg(target_os="macos")]
+        {
+            // Apple extended ACL type per <sys/acl.h>. Absent ACL is ENOENT;
+            // conservatively reject any present ACL object, not infer access
+            // solely from the POSIX mode bits.
+            let acl=unsafe{acl_get_fd_np(file.as_raw_fd(),0x00000100)};
+            if !acl.is_null(){unsafe{acl_free(acl)};return Err(error("PermissionDenied"));}
+            let code=std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO);
+            if code==libc::ENOENT {Ok(())}else{Err(acl_error(code))}
+        }
+    }
+    pub(super) fn metadata(file:&File)->Result<u64,SysErr>{
+        let meta=file.metadata().map_err(|e| map_io_err(&e,""))?;
+        if !meta.is_file(){return Err(error("InvalidHandle"));}
+        let mode=meta.mode();
+        if meta.uid()!=unsafe{libc::geteuid()}||mode&0o400==0||mode&0o077!=0||mode&0o7000!=0{
+            return Err(error("PermissionDenied"));
+        }
+        no_extended_acl(file)?;
+        Ok(meta.len())
+    }
+    fn wipe(bytes:&mut [u8]){
+        for byte in bytes {unsafe{std::ptr::write_volatile(byte,0)};}
+        std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+    }
+    pub(super) fn read(file:&mut File,maximum:i64)->Result<Vec<u8>,SysErr>{
+        let size=metadata(file)?;
+        if size==0{return Err(error("InvalidRange"));}
+        if size>maximum as u64{return Err(error("LimitExceeded"));}
+        let expected=size as usize;
+        let mut data=Vec::new();
+        data.try_reserve_exact(expected+1).map_err(|_|error("IoError"))?;
+        data.resize(expected+1,0);
+        let checked=(||->Result<(),SysErr>{
+            file.seek(SeekFrom::Start(0)).map_err(|e|map_io_err(&e,""))?;
+            let mut used=0;
+            while used<data.len(){
+                match file.read(&mut data[used..]){
+                    Ok(0)=>break,
+                    Ok(n)=>used+=n,
+                    Err(e) if e.kind()==std::io::ErrorKind::Interrupted=>continue,
+                    Err(e)=>return Err(map_io_err(&e,"")),
+                }
+            }
+            let after=metadata(file)?;
+            if used!=expected||after!=size{return Err(error("FileChanged"));}
+            Ok(())
+        })();
+        if let Err(e)=checked{wipe(&mut data);return Err(e);}
+        // The extra sentinel was initialized to zero and never returned.
+        data.truncate(expected);Ok(data)
+    }
+}
 impl HeldByteReaders {
     pub(super) fn open(&mut self, root: &Path, path: &Path, input: &str) -> Result<i64, SysErr> {
         if self.files.len() >= CAP { return Err(error("CapacityExceeded")); }
@@ -36,6 +113,22 @@ impl HeldByteReaders {
         let file = self.files.get_mut(&id).ok_or_else(|| error("InvalidHandle"))?;
         // Outer SysState mutex serializes seek/read/close. No pathname reopen.
         limited_file_read::read_range(file, range, "")
+    }
+    pub(super) fn validate_private(&self,id:i64)->Result<bool,SysErr>{
+        #[cfg(any(all(target_os="linux",target_arch="x86_64"),all(target_os="macos",target_arch="aarch64")))]
+        {let file=self.files.get(&id).ok_or_else(||error("InvalidHandle"))?;private::metadata(file).map(|_|true)}
+        #[cfg(not(any(all(target_os="linux",target_arch="x86_64"),all(target_os="macos",target_arch="aarch64"))))]
+        {let _=id;Err(error("Unsupported"))}
+    }
+    pub(super) fn read_private(&mut self,id:i64,maximum:i64)->Result<Vec<u8>,SysErr>{
+        #[cfg(any(all(target_os="linux",target_arch="x86_64"),all(target_os="macos",target_arch="aarch64")))]
+        {
+            if !(1..=16384).contains(&maximum){return Err(error("InvalidRange"));}
+            let file=self.files.get_mut(&id).ok_or_else(||error("InvalidHandle"))?;
+            private::read(file,maximum)
+        }
+        #[cfg(not(any(all(target_os="linux",target_arch="x86_64"),all(target_os="macos",target_arch="aarch64"))))]
+        {let _=(id,maximum);Err(error("Unsupported"))}
     }
     pub(super) fn clear(&mut self) { self.files.clear(); }
     pub(super) fn close(&mut self, id: i64) -> Result<bool, SysErr> {

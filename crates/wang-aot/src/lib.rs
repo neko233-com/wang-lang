@@ -8263,6 +8263,23 @@ fn map_method(
                 .call_runtime(builder, dispatch, &[op_value, slots[0], slots[1], slots[2]])
                 .ok_or_else(|| format!("AOT `{name}` returned no value"));
         }
+        if matches!(name,"Sys.FsByteReaderValidatePrivate"|"Sys.FsReadPrivateByteReader") {
+            let target=self.module.isa().triple();
+            let supported=(target.operating_system==OperatingSystem::Linux
+                && target.architecture==target_lexicon::Architecture::X86_64
+                && matches!(target.environment,target_lexicon::Environment::Gnu|target_lexicon::Environment::Musl))
+                || (matches!(target.operating_system,OperatingSystem::Darwin(_)|OperatingSystem::MacOSX(_))
+                    && target.architecture==target_lexicon::Architecture::Aarch64(target_lexicon::Aarch64Architecture::Aarch64));
+            if !supported{return Err("private held reader requires native Linux x64 GNU/musl or Apple arm64".into());}
+            let read=name=="Sys.FsReadPrivateByteReader";
+            if args.len()!=if read{2}else{1}{return Err("private held reader arity".into());}
+            for arg in args {if self.expr_type(arg.id)?!=Type::Int(wang_core::types::IntTy::I64){return Err("private held reader needs exact signed int64 operands".into());}}
+            let values=self.eval_args(builder,state,args)?;
+            let op=builder.ins().iconst(types::I64,i64::from(read));
+            let maximum=if read{values[1]}else{builder.ins().iconst(types::I64,0)};
+            let entry=self.hosted_import("wang_posix_private_reader",&[types::I64;3],&[types::I64])?;
+            return self.call_runtime(builder,entry,&[op,values[0],maximum]).ok_or_else(||"invalid private held reader operation".into());
+        }
         let syscall = if name == "Sys.FsReadByteBuf" { Some((63, 1)) } else { sys_op(name) };
         if let Some((op, arity)) = syscall {
             let ordered_atomic = wang_core::ir::OrderedAtomicOp::from_builtin(name).is_some();

@@ -823,6 +823,8 @@ pub const BUILTIN_FS_READ_BYTE_READER_RANGE: u32 = 794;
 pub const BUILTIN_FS_CLOSE_BYTE_READER: u32 = 795;
 pub const BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC: u32 = 796;
 pub const BUILTIN_NET_TRY_UDP_BIND: u32 = 797;
+pub const BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE: u32 = 798;
+pub const BUILTIN_FS_READ_PRIVATE_BYTE_READER: u32 = 799;
 pub const BUILTIN_FS_READ_BYTE_RANGE: u32 = 652;
 // Append-only ordinary conditional Maps. Each family uses key_tag * 5 + value_tag.
 pub const BUILTIN_MAP_ADD_IF_ABSENT_BASE: u32 = 653;
@@ -1182,7 +1184,8 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_NET_TRY_TCP_SEND => BuiltinSig { params: &[I64, R], ret: R },
         BUILTIN_NET_TRY_TCP_RECV => BuiltinSig { params: &[I64, I32], ret: R },
         BUILTIN_FS_OPEN_BYTE_READER => BuiltinSig { params: &[R], ret: R },
-        BUILTIN_FS_BYTE_READER_SIZE | BUILTIN_FS_CLOSE_BYTE_READER => BuiltinSig { params: &[I64], ret: R },
+        BUILTIN_FS_BYTE_READER_SIZE | BUILTIN_FS_CLOSE_BYTE_READER | BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE => BuiltinSig { params: &[I64], ret: R },
+        BUILTIN_FS_READ_PRIVATE_BYTE_READER => BuiltinSig { params: &[I64,I64], ret: R },
         BUILTIN_FS_READ_BYTE_READER_RANGE => BuiltinSig { params: &[I64, I64, I64], ret: R },
         BUILTIN_FS_READ_BYTE_RANGE => BuiltinSig { params: &[R, I64, I64], ret: R },
         BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC => BuiltinSig { params: R2, ret: R },

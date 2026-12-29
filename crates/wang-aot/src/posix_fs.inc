@@ -5,6 +5,11 @@
 #include <limits.h>
 #include <sys/file.h>
 #include <sys/stat.h>
+#if defined(__linux__) && defined(__x86_64__)
+#include <sys/xattr.h>
+#elif defined(__APPLE__) && defined(__aarch64__)
+#include <sys/acl.h>
+#endif
 
 enum { PX_READ = 1, PX_WRITE = 2, PX_DELETE = 4, PX_WALK = 8 };
 static pthread_mutex_t px_fs_guard = PTHREAD_MUTEX_INITIALIZER;
@@ -365,6 +370,70 @@ static slot_t px_byte_reader_read(int64_t id,int64_t offset,int64_t length) {
     if(err){t_drop_owned_string(buffer);return px_range_error(err);}
     return wang_result_new(0,(slot_t)(intptr_t)buffer);
 }
+#if (defined(__linux__) && defined(__x86_64__)) || (defined(__APPLE__) && defined(__aarch64__))
+static const char *px_private_acl_error(int code){
+    if(code==EACCES||code==EPERM)return "PermissionDenied";
+    if(code==ENOTSUP||code==EOPNOTSUPP)return "Unsupported";
+    return "IoError";
+}
+static const char *px_private_meta(int fd,struct stat *held){
+    int r;do{r=fstat(fd,held);}while(r&&errno==EINTR);
+    if(r)return "IoError";
+    if(!S_ISREG(held->st_mode))return "InvalidHandle";
+    if(held->st_uid!=geteuid()||!(held->st_mode&0400)||(held->st_mode&0077)||(held->st_mode&07000))return "PermissionDenied";
+#if defined(__linux__)
+    ssize_t n=fgetxattr(fd,"system.posix_acl_access",NULL,0);
+    if(n>=0)return "PermissionDenied";
+    if(errno!=ENODATA)return px_private_acl_error(errno);
+#else
+    acl_t acl=acl_get_fd_np(fd,ACL_TYPE_EXTENDED);
+    if(acl){acl_free(acl);return "PermissionDenied";}
+    if(errno!=ENOENT)return px_private_acl_error(errno);
+#endif
+    return NULL;
+}
+static void px_private_wipe(TWangStr *buffer){
+    volatile unsigned char *data=(volatile unsigned char*)buffer->data;
+    for(uint64_t i=0;i<buffer->cap;i++)data[i]=0;
+}
+static slot_t px_private_reader(int64_t op,int64_t id,int64_t maximum){
+    int err=px_init();if(err)return px_range_error(err);
+    if(!(px_caps&PX_READ))return t_fs_range_error("PermissionDenied");
+    if(op!=0&&op!=1)return t_fs_range_error("Unsupported");
+    if(op==1&&(maximum<1||maximum>16384))return t_fs_range_error("InvalidRange");
+    PXByteReader *slot=px_byte_reader_find(id);if(!slot)return t_fs_range_error("InvalidHandle");
+    struct stat initial,after;const char *failure=px_private_meta(slot->fd,&initial);
+    if(failure)return t_fs_range_error(failure);
+    if(op==0)return wang_result_new(0,1);
+    if(initial.st_size<=0)return t_fs_range_error("InvalidRange");
+    if(initial.st_size>maximum)return t_fs_range_error("LimitExceeded");
+    size_t expected=(size_t)initial.st_size,used=0;
+    off_t seek;do{seek=lseek(slot->fd,0,SEEK_SET);}while(seek<0&&errno==EINTR);
+    if(seek!=0)return t_fs_range_error("IoError");
+    // Single allocation with one EOF sentinel. Read directly into owner,
+    // no stack payload window or reallocating secret copies.
+    TWangStr *buffer=t_wstr_new(NULL,(int64_t)(expected+1));
+    if(!buffer)return t_fs_range_error("IoError");
+    buffer->owner=buffer;failure=NULL;
+    while(used<expected+1){
+        ssize_t n=read(slot->fd,buffer->data+used,expected+1-used);
+        if(n<0&&errno==EINTR)continue;
+        if(n<0){failure="IoError";break;}
+        if(n==0)break;
+        used+=(size_t)n;
+    }
+    if(!failure)failure=px_private_meta(slot->fd,&after);
+    if(!failure&&(used!=expected||after.st_size!=initial.st_size))failure="FileChanged";
+    if(failure){px_private_wipe(buffer);t_drop_owned_string(buffer);return t_fs_range_error(failure);}
+    buffer->len=(uint64_t)expected;buffer->data[expected]=0;
+    return wang_result_new(0,(slot_t)(intptr_t)buffer);
+}
+slot_t wang_posix_private_reader(int64_t op,int64_t id,int64_t maximum){
+    pthread_mutex_lock(&px_fs_guard);
+    slot_t result=px_private_reader(op,id,maximum);
+    pthread_mutex_unlock(&px_fs_guard);return result;
+}
+#endif
 static slot_t px_byte_reader_close(int64_t id) {
     PXByteReader *slot=px_byte_reader_find(id);if(!slot)return t_fs_range_error("InvalidHandle");
     int fd=slot->fd;slot->id=0;slot->fd=-1;

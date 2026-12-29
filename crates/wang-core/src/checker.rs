@@ -8025,12 +8025,13 @@ impl Checker {
             "Http.Post" => simple(self, args, &[Type::Str, Type::Str], Type::Json),
             "Http.Serve" => simple(self, args, &[Type::Int(IntTy::I32), Type::Str], Type::Void),
             "Sys.FsReadByteBuf" => simple(self, args, &[Type::Str], Type::Bytes),
-            "Sys.FsOpenByteReader" | "Sys.FsByteReaderSize" | "Sys.FsReadByteReaderRange" | "Sys.FsCloseByteReader" => {
+            "Sys.FsOpenByteReader" | "Sys.FsByteReaderSize" | "Sys.FsReadByteReaderRange" | "Sys.FsCloseByteReader" | "Sys.FsByteReaderValidatePrivate" | "Sys.FsReadPrivateByteReader" => {
                 let i64ty = Type::Int(IntTy::I64);
                 let (expected, payload) = match name {
                     "Sys.FsOpenByteReader" => (vec![Type::Str], SumPayload::Signed(SumWidth::W64)),
                     "Sys.FsByteReaderSize" => (vec![i64ty], SumPayload::Signed(SumWidth::W64)),
                     "Sys.FsReadByteReaderRange" => (vec![i64ty.clone(), i64ty.clone(), i64ty], SumPayload::OwnedBytes),
+                    "Sys.FsReadPrivateByteReader" => (vec![i64ty.clone(), i64ty], SumPayload::OwnedBytes),
                     _ => (vec![i64ty], SumPayload::Bool),
                 };
                 if args.len() != expected.len() {

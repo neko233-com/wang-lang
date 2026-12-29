@@ -362,3 +362,80 @@ Stable errors: `InvalidHandle`, `CapacityExceeded`, `InvalidRange`, `PermissionD
 **Scoped implementation receipt (2026-12-29).** Grouped compiler SHA-256 `c9920faadccf02bb16526f75d3e7483bac4bf053b89dbb042debaea0174c9652` includes held-reader source and unrelated resolver patch. Exact `tests/fixtures/HeldByteReaderProbe.wang` strict/VM/emitted WBC/native actual Mac passed binary, replacement/truncation, legacy/stale IDs, capacity and current grants/root invalidation. Strict width/type negatives 5/5, direct registry3/3, forged WBC opcode/capability/register/Result layout rejection1/1, no full regression. Mac native SHA `e04ddb942c053f95c2b9e1f0ab96adfc9b812c9f21e62c7b92b5fca7e14ab2fc`; emitted WBC executable SHA `821646c1bae844e4a7830d8321974a64b0d2cc522f3447e103cffebb6c3d9af6`. Win64 Types-only regenerated source marker `wang_types_input_v1_13d7acb208cb12bc413fa53cd022bcfc74da52799c869143e7cc3118ce6e9479`, COFF SHA `7f58e327e90455ab2125d1b716ac6421458c222e5dfc3974e28366f9715e9e3f`, PE SHA `944b37180ba928bf89bd53c48fcb303e030c8df3a6847c7ff2317e54b10819b7` (cross-link, actual host proof separate). Linux x64 statically linked ELF SHA `d42ce519e9dab3e53cbceaff008625e57095fbadbdeb0deecdd19d5d26387aa9`; execution deferred while independent Kiri CI saturated. Probe uses few bytes physically, high signed offset EOF seek rather than a giant file. No broader filesystem/platform acceptance.
 
 **Actual Win64 held-reader receipt (NEKO233, 2026-12-29).** The exact PE SHA `944b37180ba928bf89bd53c48fcb303e030c8df3a6847c7ff2317e54b10819b7` from the above fresh Types/runtime/compiler was transferred and executed on the actual Windows x64 host, exit code 0, empty stderr, exact stdout `checked held reader binary/rename/truncate/stale/cap/legacy/current grants/root invalidation PASS`. A tiny temporary root with `child/inside.bin` exact ASCII `inside`; no optional dangling symlink was created on Windows (missing-path refusal still checked). The same source tests prior descriptor survives pathname rename/replacement, in-place truncation visible, stale/legacy/capacity and current grants/root invalidation. High offset EOF seek, no large file. Exact disposable test files/transfer removed; no host installation or system permission change. This is scoped Win64 native proof, not Windows VM/WBC or all filesystem guarantees.
+
+### Private held binary reader (bounded credential material)
+
+`fs.validate_private_byte_reader(handle:int64) -> Result<bool,string>` /
+`Sys.FsByteReaderValidatePrivate` checks the *same* currently live held
+descriptor (no pathname stat/reopen), current read grant, regular file,
+effective UID owner, owner-readable mode, no group/other bits and no
+setuid/setgid/sticky bits. It conservatively rejects detected access ACLs:
+Linux `system.posix_acl_access` xattr present, Apple extended ACL object
+present. Only the platform's exact no-ACL response (ENODATA / ENOENT)
+accepts absence; query unsupported is Unsupported, other failure is
+recoverable/fail-closed. This is an exact local POSIX descriptor UID/mode
+and named ACL-query contract, not a general filesystem/ACL security audit.
+Windows ACL semantics are explicitly unsupported, not inferred from mode.
+No path labels or key bytes in error strings.
+
+`fs.read_private_byte_reader(handle:int64, maximum:int64) -> Result<bytes,string>` /
+`Sys.FsReadPrivateByteReader` reads one nonempty complete file from offset0
+with maximum1..16384, same descriptor pre/post checks above, size before/
+after and one EOF sentinel. One owned size+1 allocation, direct read into
+buffer, no payload stack/reallocation copy. If invalid maximum/empty:
+InvalidRange; size exceeds maximum: LimitExceeded; observed short/extra
+read or size change: FileChanged; invalid/stale ID: InvalidHandle; mode/
+owner/ACL/current scope denial: PermissionDenied; unsupported or IO failure
+stable full errors. Failed allocated read uses volatile wipe of the whole
+temporary allocation before freeing/dropping. On success returned owner
+contains only the exact file bytes; caller must explicitly overwrite
+all bytes after handoff or error. The extra sentinel is zero. No claim of
+all-memory/third-party TLS key zeroization, no immutable content snapshot
+or detection of transient/same-size external writes between observations.
+Close using existing held reader operation on all paths; root replacement
+invalidates old IDs. Existing ordinary readers remain unchanged.
+
+Native capability: Linux x64 GNU/musl and Apple arm64 via a separate
+checked POSIX host symbol (no global syscall ID or Win Types asset changes).
+Win/other native lowering rejects explicitly. Source VM and typed WBC use
+the corresponding same-descriptor Rust implementation on those scoped
+POSIX host targets; other hosts return Unsupported (not actual Windows
+runtime evidence). Append-only WBC IDs798/799, exact signed int64 operands
+and bool/owned-bytes Result layout, explicit Sys capability declaration,
+no operation-string/erased fallback. No WebAssembly runtime claim.
+
+中文：同一已打开的受检文件描述符上检查当前读取授权、实际所有者/euid、
+owner 可读、无 group/world/特殊权限位、无检测到的扩展 ACL；不重新通过
+路径查找密钥。私密读取上限16KiB且非空，单独 owned 缓冲区加一个 EOF
+哨兵，前后权限和长度检查，失败擦除临时缓冲；成功由调用方在交给 TLS
+后主动擦除。不声称不可变文件快照、所有内存都零化或完整 ACL/Windows
+权限保障。Windows 原生明确不支持。
+
+**Exact focused actual (2026-12-29):** Mac arm64 source VM1/1, strict
+executable WBC1/1, native actual complete fixture with real synthetic
+extended ACL despite ordinary mode bits; native and source VM separate
+post-open chmod/growth actual both passed. Same native fixture on Kiri
+Linux x64 static musl network-none 1CPU/128MiB with synthetic guest-only
+UID65534 and real POSIX access ACL xattr (mode0600), complete and live
+both passed. Exact positive owner mode0600/0400, special bits/group mode/
+ACL/foreign UID (Linux), no-follow symlink, empty/size1..16KiB/limit,
+binary exact and caller wipe, held pathname replacement, real mutable
+content/truncate, stale/forged, current grant/root invalidation. Persistent
+mode/growth changes observed after open; no deterministic in-read race
+injection or same-size mutation detection claim. Win native compile
+explicit unsupported. First Mac fixture native artifact basename typo
+after VM/WBC success corrected only unexecuted native/live; all actual
+final lanes passed, no duplicate VM/WBC run.
+
+Compiler SHA256 `895a2d1d756af2bba35c6ec1a589e2892118e27ef78c41a3d250e9a0096516e1`
+(grouped build also included disjoint WBC session source; not stock
+release provenance). Fixture
+`f4f602c5a39037af93ed1e0a994b7c56494ef90bb5c44237ced97fb2bad273d5`,
+live fixture `bf6da14aeef85d644994753936916d2c6ea9b6370338f7be8f7d0fd41efb93e9`.
+Mac main `c36987232c0bc261ccb2f79d40c1d6c9675e7051c69115e5d334128066662909`,
+live `ee9484c812ae6c483e866f9eba832d22b43fbeadc902259ea03567b4d80b29ce`.
+Linux main `a1f5223749276530e47e5c586e415e1b72b1eb707e2dd9af65725b201b39d440`,
+live `268b345f0ee2f2a2aebc241f6cf6a779da8c7c4091f8c6e90eb2adec1a1835f9`,
+ACL helper `6ce00ee20557aa992fa4e672ea41f0a24a7ae903ccf64ed458004a11a6bd87f0`.
+See `tests/fixtures/private-byte-reader` for exact reproducible local and
+guest-only fixture scripts; no user credential files or host chown.

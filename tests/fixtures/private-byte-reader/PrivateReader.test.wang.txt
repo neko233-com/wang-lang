@@ -1,0 +1,39 @@
+import os;
+fn Ok(value:json){Assert(Json.AsBool(Json.Get(value,"ok")));}
+fn Open(path:string)->int64{const r=Sys.FsOpenByteReader(path);Assert(Result.IsOk(r));return Result.UnwrapOr(r,0 as int64);}
+fn Close(id:int64){const r=Sys.FsCloseByteReader(id);Assert(Result.IsOk(r)&&Result.UnwrapOr(r,false));}
+fn Private(id:int64){const r=Sys.FsByteReaderValidatePrivate(id);Assert(Result.IsOk(r)&&Result.UnwrapOr(r,false));}
+fn InvalidPrivate(id:int64,kind:string){const r=Sys.FsByteReaderValidatePrivate(id);Assert(!Result.IsOk(r));AssertEq(Result.ErrorOr(r,""),kind);}
+fn Read(id:int64,maximum:int64)->bytes{const r=Sys.FsReadPrivateByteReader(id,maximum);Assert(Result.IsOk(r));return Result.UnwrapOr(r,b"");}
+fn InvalidRead(id:int64,maximum:int64,kind:string){const r=Sys.FsReadPrivateByteReader(id,maximum);Assert(!Result.IsOk(r));AssertEq(Result.ErrorOr(r,""),kind);}
+@Test
+fn PrivateHeldReader(){
+    const root=Fs.Cwd();Ok(Sys.FsSetRoot(root));Ok(Sys.FsGrant("delete"));
+    const first=Open("good.bin");Private(first);
+    const data=Read(first,4);AssertEq(data.Len(),4);AssertEq(data[0],0);AssertEq(data[1],255);AssertEq(data[2],17);AssertEq(data[3],128);
+    // Caller owns and must explicitly wipe material after use.
+    for i in 0..data.Len(){data[i]=0;}for i in 0..data.Len(){AssertEq(data[i],0);}
+    InvalidRead(first,3,"LimitExceeded");InvalidRead(first,0,"InvalidRange");InvalidRead(first,16385,"InvalidRange");
+    const readOnly=Open("readonly.bin");Private(readOnly);const secondData=Read(readOnly,16384);AssertEq(secondData.Len(),4);for i in 0..secondData.Len(){secondData[i]=0;}Close(readOnly);
+    const unsafeId=Open("unsafe.bin");InvalidPrivate(unsafeId,"PermissionDenied");InvalidRead(unsafeId,16384,"PermissionDenied");Close(unsafeId);
+    const special=Open("special.bin");InvalidPrivate(special,"PermissionDenied");InvalidRead(special,16384,"PermissionDenied");Close(special);
+    const acl=Open("acl.bin");InvalidPrivate(acl,"PermissionDenied");InvalidRead(acl,16384,"PermissionDenied");Close(acl);
+    const empty=Open("empty.bin");Private(empty);InvalidRead(empty,16384,"InvalidRange");Close(empty);
+    const large=Open("large.bin");Private(large);InvalidRead(large,16384,"LimitExceeded");Close(large);
+    const edge=Open("edge.bin");const full=Read(edge,16384);AssertEq(full.Len(),16384);AssertEq(full[0],71);AssertEq(full[16383],71);for i in 0..full.Len(){full[i]=0;}Close(edge);
+    if(Json.AsBool(Json.Get(Sys.FsExists("foreign.bin"),"value"))){const foreign=Open("foreign.bin");InvalidPrivate(foreign,"PermissionDenied");InvalidRead(foreign,16384,"PermissionDenied");Close(foreign);}
+    Assert(!Result.IsOk(Sys.FsOpenByteReader("link.bin")));
+    const held=Open("held.bin");Private(held);
+    Ok(Sys.FsRename("held.bin","held-old.bin"));Ok(Sys.FsRename("replacement.bin","held.bin"));
+    const old=Read(held,16384);AssertEq(old.Len(),4);AssertEq(old[1],255);for i in 0..old.Len(){old[i]=0;}
+    const replaced=Open("held.bin");InvalidPrivate(replaced,"PermissionDenied");Close(replaced);
+    // A held inode can change, not an immutable snapshot.
+    Ok(Sys.FsWriteByteBuf("held-old.bin",b"new"));const changed=Read(held,16384);AssertEq(changed.Len(),3);AssertEq(changed[0],110);for i in 0..changed.Len(){changed[i]=0;}
+    Ok(Sys.FsWriteByteBuf("held-old.bin",b""));InvalidRead(held,16384,"InvalidRange");Close(held);
+    Ok(Sys.FsRevoke("read"));InvalidPrivate(first,"PermissionDenied");InvalidRead(first,16384,"PermissionDenied");Close(first);Ok(Sys.FsGrant("read"));
+    InvalidPrivate(first,"InvalidHandle");InvalidRead(first,16384,"InvalidHandle");InvalidPrivate(1,"InvalidHandle");InvalidRead(1,16384,"InvalidHandle");
+    const beforeRoot=Open("good.bin");Ok(Sys.FsSetRoot(root+"/child"));InvalidPrivate(beforeRoot,"InvalidHandle");InvalidRead(beforeRoot,16384,"InvalidHandle");
+    const current=Open("inside.bin");Private(current);const inside=Read(current,16384);AssertEq(inside.Len(),1);AssertEq(inside[0],90);inside[0]=0;Close(current);
+    Io.Println("private held reader mode/ACL/size/EOF/rename/stale/current grants/root PASS");
+}
+fn main(){PrivateHeldReader();}

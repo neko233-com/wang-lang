@@ -1,0 +1,12 @@
+fn Open(path:string)->int64{const r=Sys.FsOpenByteReader(path);Assert(Result.IsOk(r));return Result.UnwrapOr(r,0 as int64);}
+fn WaitMarker(path:string){var attempts=0;while(attempts<400){const m=Sys.FsStat(path,false);if(Json.AsBool(Json.Get(m,"ok"))){return;}Time.SleepMs(5);attempts+=1;}Assert(false);}
+fn main(){
+    const a=Open("mode.bin");const b=Open("grow.bin");
+    Assert(Result.IsOk(Sys.FsByteReaderValidatePrivate(a)));Assert(Result.IsOk(Sys.FsByteReaderValidatePrivate(b)));
+    Sys.OsStdioWrite("stdout","held ready\n");WaitMarker("changed.marker");
+    AssertEq(Result.ErrorOr(Sys.FsByteReaderValidatePrivate(a),""),"PermissionDenied");
+    AssertEq(Result.ErrorOr(Sys.FsReadPrivateByteReader(a,16384),""),"PermissionDenied");
+    AssertEq(Result.ErrorOr(Sys.FsReadPrivateByteReader(b,16384),""),"LimitExceeded");
+    Assert(Result.IsOk(Sys.FsCloseByteReader(a)));Assert(Result.IsOk(Sys.FsCloseByteReader(b)));
+    Io.Println("private held mode/growth observed after open PASS");
+}

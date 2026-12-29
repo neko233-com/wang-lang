@@ -174,7 +174,7 @@ use crate::hybrid::bytecode::{
     BUILTIN_HOST_CALL_REF, BUILTIN_HOST_CALL_STR, BUILTIN_HOST_CALL_I32,
     BUILTIN_HOST_CALL_I64, BUILTIN_HOST_CALL_VOID, BUILTIN_HOST_CALL_F64,
     BUILTIN_NET_TRY_UDP_BIND, BUILTIN_NET_TRY_TCP_CONNECT, BUILTIN_NET_TRY_TCP_EXCHANGE,
-    BUILTIN_NET_TRY_TCP_SEND, BUILTIN_NET_TRY_TCP_RECV, BUILTIN_FS_READ_BYTE_RANGE, BUILTIN_FS_OPEN_BYTE_READER, BUILTIN_FS_BYTE_READER_SIZE, BUILTIN_FS_READ_BYTE_READER_RANGE, BUILTIN_FS_CLOSE_BYTE_READER, BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC,
+    BUILTIN_NET_TRY_TCP_SEND, BUILTIN_NET_TRY_TCP_RECV, BUILTIN_FS_READ_BYTE_RANGE, BUILTIN_FS_OPEN_BYTE_READER, BUILTIN_FS_BYTE_READER_SIZE, BUILTIN_FS_READ_BYTE_READER_RANGE, BUILTIN_FS_CLOSE_BYTE_READER, BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE, BUILTIN_FS_READ_PRIVATE_BYTE_READER, BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC,
 };
 use crate::hybrid::container::{Lib2Error, Lib2Image};
 use crate::hybrid::image::{ExportKind, FieldDef, TypeDef, TypeKind, TypeRef, WangImage};
@@ -4712,7 +4712,7 @@ impl VmHost for HybridHost<'_> {
                     Err(VmError::Native("checked network Result calls are not available on WebAssembly".into()))
                 }
             }
-            BUILTIN_FS_OPEN_BYTE_READER | BUILTIN_FS_BYTE_READER_SIZE | BUILTIN_FS_READ_BYTE_READER_RANGE | BUILTIN_FS_CLOSE_BYTE_READER => {
+            BUILTIN_FS_OPEN_BYTE_READER | BUILTIN_FS_BYTE_READER_SIZE | BUILTIN_FS_READ_BYTE_READER_RANGE | BUILTIN_FS_CLOSE_BYTE_READER | BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE | BUILTIN_FS_READ_PRIVATE_BYTE_READER => {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     let (name, payload, values) = match builtin {
@@ -4720,13 +4720,19 @@ impl VmHost for HybridHost<'_> {
                             let [BcValue::Ref(_)] = args else { return Err(VmError::Native("invalid held reader open arguments".into())); };
                             ("Sys.FsOpenByteReader", SumPayload::Signed(SumWidth::W64), vec![HostValue::Str(str_arg(handles, 0)?)])
                         }
-                        BUILTIN_FS_BYTE_READER_SIZE | BUILTIN_FS_CLOSE_BYTE_READER => {
+                        BUILTIN_FS_BYTE_READER_SIZE | BUILTIN_FS_CLOSE_BYTE_READER | BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE => {
                             let [BcValue::I64(handle)] = args else { return Err(VmError::Native("invalid held reader handle".into())); };
                             if builtin == BUILTIN_FS_BYTE_READER_SIZE {
                                 ("Sys.FsByteReaderSize", SumPayload::Signed(SumWidth::W64), vec![HostValue::Int(*handle)])
+                            } else if builtin==BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE {
+                                ("Sys.FsByteReaderValidatePrivate", SumPayload::Bool, vec![HostValue::Int(*handle)])
                             } else {
                                 ("Sys.FsCloseByteReader", SumPayload::Bool, vec![HostValue::Int(*handle)])
                             }
+                        }
+                        BUILTIN_FS_READ_PRIVATE_BYTE_READER => {
+                            let [BcValue::I64(handle),BcValue::I64(maximum)]=args else{return Err(VmError::Native("invalid private held reader arguments".into()));};
+                            ("Sys.FsReadPrivateByteReader",SumPayload::OwnedBytes,vec![HostValue::Int(*handle),HostValue::Int(*maximum)])
                         }
                         _ => {
                             let [BcValue::I64(handle), BcValue::I64(offset), BcValue::I64(length)] = args else { return Err(VmError::Native("invalid held reader range arguments".into())); };
