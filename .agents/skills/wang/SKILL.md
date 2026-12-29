@@ -1,0 +1,23 @@
+---
+name: wang
+description: Develop, inspect, refactor and verify Wang language code and embedded standard-library packages using exact CLI declarations, ownership checks, locked dependencies and focused local tests.
+---
+
+# Wang development
+
+- Record `wang version`; inspect `wang capabilities --json` for actual backend/contract boundaries. A declaration or release tag does not imply production support.
+- Choose a package using [the builtin guide](references/Builtins.md), then `wang api-reference --json --package <name>`. For project APIs use `wang symbols <path> --json`, `wang package-graph <path> --json` and exact source. Verify `wang <command> --help` instead of guessing commands.
+- `site/docs/api/search.json` contains IDs, signatures, source and bilingual anchors. `semanticMetadata=false` is structural only; true can include internal-use warnings. Read current package contract/source. api-reference does not inventory every host primitive.
+- Prefer verified builtins; otherwise use the explicit external repository skill and locked dependency ([external library policy](../../../docs/library-agent-skills.md)). Preserve locks and shared package cache; do not guess APIs.
+- Syntax: `const` immutable, `var` mutable, `@Test` and annotations PascalCase, business filenames/types `DemoController.wang`, full names (`Result.Error`), parentheses on if/while. Match exact existing builtin/import spellings, do not mechanically rename public contracts. See `docs/language-reference.md`, `docs/naming-pascalcase.md`, `docs/ownership-model.md`, `docs/packages.md`.
+- `wang check <entry> --ownership` explicitly checks strict ownership; `wang test --strict` instead rejects empty/unsupported tests. Do not disable ownership or let borrowed aliases escape. `soa` and transitive `soa_float`/`hit2d` have a documented strict zero-copy wrapping blocker; do not silently clone large buffers.
+
+## Incremental validation
+
+- Inspect `wang test <path> --list-groups` or `wang test <path> --list --json`, then run affected file/filter only: `wang test <file> --strict -j 1`, then `wang test <file> --strict --native -j 1` where relevant. Reuse compiler/cache and one shared build lane.
+- WBC/native parity uses actual archive/native executable fixtures in `crates/wang-cli/tests/cli_tools.rs`. Separate VM, WBC, native, host/platform receipts; link success is not execution.
+- Bound input/output/work/retained state using tiny samples. Clean only owned scratch/processes, not other Wang instances. Prefer local/approved Kiri/Docker, no GitHub Actions cost or full regression by default. Full gate after features complete. Verify exact staged paths/authorized stable pushes; no implicit publish permission.
+
+## Maintain
+
+Regenerate/validate guide: `pwsh -NoProfile -File scripts/build-builtin-agent-index.ps1 -Wang <compiler>` and `-Check`. Update reviewed profile only with real source/ABI evidence. English instructions stay concise; authoritative bilingual behavior is the API reference. External repositories maintain `.agents/skills/<repo>/SKILL.md`.
