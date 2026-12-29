@@ -1,0 +1,4 @@
+pub class Payload { value:int32; }
+pub class Impostor { value:int32; }
+pub interface Lookup { fn Use(value:Payload)->int32; fn Ignore(value:Payload)->int32; fn Echo(text:string)->string; }
+pub interface Factory { fn Make()->Payload; }

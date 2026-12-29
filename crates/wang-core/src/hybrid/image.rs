@@ -85,7 +85,7 @@ pub enum TypeRef {
 impl TypeRef {
     fn contains_scoped_callable(&self)->bool{match self{Self::ScopedCallable(_)=>true,Self::Array(t)|Self::FixedArray(t,_)=>t.contains_scoped_callable(),_=>false}}
     fn contains_delegate(&self)->bool{match self{Self::Delegate(_)=>true,Self::Array(t)|Self::FixedArray(t,_)=>t.contains_delegate(),_=>false}}
-    fn encode(&self, w: &mut Writer) {
+    pub(crate) fn encode(&self, w: &mut Writer) {
         match self {
             TypeRef::Void => w.u8(0),
             TypeRef::Bool => w.u8(1),
@@ -341,6 +341,7 @@ impl MethodFlags {
     pub const NATIVE: u32 = 1 << 5;
     pub const SCOPED_CALLABLE_THUNK:u32=1<<6;
     pub const PRIVATE_NOMINAL_BOUND:u32=1<<7;
+    pub const VERIFIED_VIRTUAL:u32=1<<8;
 
     pub fn contains(self, flag: u32) -> bool {
         self.0 & flag == flag

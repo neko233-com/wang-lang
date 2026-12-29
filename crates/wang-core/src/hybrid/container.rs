@@ -56,6 +56,7 @@ const SECTION_SCOPED_CALLABLE:u8=20;
 const SECTION_PRIVATE_WIDE_POD:u8=21;
 const SECTION_PRIVATE_FIELD_SCOPE:u8=22;
 const SECTION_PRIVATE_NOMINAL_BOUND:u8=23;
+const SECTION_VERIFIED_VIRTUAL:u8=24;
 const PRIVATE_WIDE_POD_MARKER:&[u8]=b"wang.private-wide-pod/1";
 const SCOPED_CALLABLE_MARKER:&[u8]=b"wang.scoped-callable/1";
 const DELEGATE_ABI_MARKER:&[u8]=b"wang.delegate.abi/1";
@@ -842,6 +843,7 @@ impl Lib2Image {
         if let Some(payload)=private_wide_pod_section(&self.image)?{sections.push((SECTION_PRIVATE_WIDE_POD,payload));}
         if let Some(payload)=private_field_map::section(&self.image,self.program.as_ref())?{sections.push((SECTION_PRIVATE_FIELD_SCOPE,payload));}
         if let Some(payload)=super::nominal_bound_abi::section(&self.image,self.program.as_ref())?{sections.push((SECTION_PRIVATE_NOMINAL_BOUND,payload));}
+        if let Some(payload)=super::virtual_abi::section(&self.image,self.program.as_ref(),&self.code)?{sections.push((SECTION_VERIFIED_VIRTUAL,payload));}
 
         let mut out = Vec::new();
         out.extend_from_slice(WBC_MAGIC);
@@ -915,7 +917,8 @@ impl Lib2Image {
         let mut private_wide_marker=None;
         let mut private_field_marker=None;
         let mut private_nominal_marker=None;
-        let mut seen = [false; 24];
+        let mut verified_virtual_marker=None;
+        let mut seen = [false; 25];
         while r.remaining() > 0 {
             let id = r.u8()?;
             if id == 0 || id as usize >= seen.len() {
@@ -955,6 +958,7 @@ impl Lib2Image {
                 SECTION_PRIVATE_WIDE_POD=>private_wide_marker=Some(payload.to_vec()),
                 SECTION_PRIVATE_FIELD_SCOPE=>private_field_marker=Some(payload.to_vec()),
                 SECTION_PRIVATE_NOMINAL_BOUND=>private_nominal_marker=Some(payload.to_vec()),
+                SECTION_VERIFIED_VIRTUAL=>verified_virtual_marker=Some(payload.to_vec()),
                 // 可选段：assets 未识别时跳过，不参与校验。
                 SECTION_ASSETS => {}
                 _ => return Err(Lib2Error::UnknownSection(id)),
@@ -1102,6 +1106,10 @@ impl Lib2Image {
         lib.schema_type_map=type_map_bytes.as_deref().map(SchemaTypeMap::decode).transpose()?;
         lib.validate_schema_type_map()?;
         lib.validate_delegate_abi()?;
+        let expected_virtual=super::virtual_abi::section(&lib.image,lib.program.as_ref(),&lib.code)?;
+        if verified_virtual_marker.as_deref()!=expected_virtual.as_deref(){
+            return Err(Lib2Error::InvalidSchemaIdentities("E_VIRTUAL_SIGNATURE: required verified virtual marker missing, invalid or unexpected".into()));
+        }
         let expected_nominal=super::nominal_bound_abi::section(&lib.image,lib.program.as_ref())?;
         if private_nominal_marker.as_deref()!=expected_nominal.as_deref(){
             return Err(Lib2Error::InvalidSchemaIdentities("E_GENERIC_BOUND_ARGUMENT: required private nominal bound marker missing, invalid or unexpected".into()));

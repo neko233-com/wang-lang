@@ -1878,6 +1878,9 @@ pub trait VmHost {
         ))
     }
 
+    fn validate_virtual_args(&self,_method:MethodHandle,_args:&[Value])->Result<(),VmError>{Ok(())}
+    fn validate_virtual_result(&self,_method:MethodHandle,_value:Value)->Result<(),VmError>{Ok(())}
+
     /// 按 receiver 的运行时类型解析虚方法/接口方法目标句柄。
     fn resolve_virtual(
         &mut self,
@@ -5408,10 +5411,13 @@ fn run_body(
                     expected: RegType::Ref,
                     found: RegType::Void,
                 })?;
-                let target = host.resolve_virtual(&receiver, MethodHandle(ins.imm))?;
+                let method=MethodHandle(ins.imm);
+                let target = host.resolve_virtual(&receiver,method)?;
+                host.validate_virtual_args(method,&call_args)?;
                 if let Some(&local) = method_codes.get(&target) {
                     match run_method(unit, local as usize, &call_args, host, ctx, method_codes, depth) {
                         Ok(value) => {
+                            host.validate_virtual_result(method,value)?;
                             if unit.methods[local as usize].sig.ret != RegType::Void {
                                 regs[a] = value;
                             }
@@ -5434,7 +5440,9 @@ fn run_body(
                         Err(error) => return Err(error),
                     }
                 } else {
-                    regs[a] = host.call_native(target, &call_args)?;
+                    let value=host.call_native(target,&call_args)?;
+                    host.validate_virtual_result(method,value)?;
+                    regs[a]=value;
                 }
             }
             Op::CallBuiltin => {

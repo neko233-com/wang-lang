@@ -1,0 +1,39 @@
+import "Contract.wang" as contract;
+import "West.wang" as west;
+import "East.wang" as east;
+class Both implements west.Reader,east.Reader {
+    bias:int32;
+    fn Read(input:int32)->int32 {return self.bias-input;}
+}
+pub fn WestRead(value:west.Reader)->int32 {return value.Read(2);}
+pub fn EastRead(value:east.Reader)->int32 {return value.Read(2);}
+pub fn PayloadRead(value:contract.Lookup,payload:contract.Payload)->int32 {return value.Use(payload);}
+pub fn Forgeable(provider:contract.Lookup,payload:contract.Payload,other:contract.Impostor)->int32 {
+    return provider.Ignore(payload)+other.value;
+}
+pub fn FactoryProbe()->int32 {
+    const actor=new west.Actor {bias:5};
+    const factory:contract.Factory=actor;
+    const output=factory.Make();
+    return output.value;
+}
+pub fn MakeEast()->east.Actor {return new east.Actor {bias:7};}
+pub fn Probe()->int32 {
+    const a=new west.Actor {bias:5};
+    const b=new east.Actor {bias:7};
+    AssertEq(a.Other(1),4);
+    const first:west.Reader=a;
+    const second:east.Reader=b;
+    // Select each nominal interface with a distinct owned instance;
+    // single-owner values cannot create two owning interface aliases.
+    const bothWest:west.Reader=new Both {bias:11};
+    const bothEast:east.Reader=new Both {bias:11};
+    const provider:contract.Lookup=new west.Actor {bias:5};
+    const data=new contract.Payload {value:3};
+    const other=new contract.Impostor {value:77};
+    AssertEq(Forgeable(provider,data,other),82);
+    AssertEq(provider.Echo("wang"),"wang");
+    AssertEq(FactoryProbe(),5);
+    return WestRead(first)+EastRead(second)+WestRead(bothWest)+EastRead(bothEast)+PayloadRead(provider,data);
+}
+fn main(){AssertEq(Probe(),47);}

@@ -1,0 +1,5 @@
+pub interface Reader { fn Read(input:int32)->int32; }
+pub class Actor implements Reader {
+    bias:int32;
+    fn Read(input:int32)->int32 { return self.bias*input; }
+}

@@ -363,6 +363,7 @@ pub struct LoadedSymbols {
     private_fields:private_field_scope::PrivateFields,
     private_nominal_bounds:HashMap<usize,Vec<super::nominal_bound_abi::Row>>,
     concrete_methods: HashMap<(TypeHandle, String), MethodHandle>,
+    virtual_plan:super::virtual_abi::VirtualPlan,
     types: HashMap<TypeHandle, TypeDef>,
     types_by_name: HashMap<String, TypeHandle>,
     // Clones of one loaded symbol table share this identity. A different
@@ -466,6 +467,7 @@ impl LoadedSymbols {
             private_fields:private_field_scope::PrivateFields::from_image(image),
             private_nominal_bounds,
             concrete_methods,
+            virtual_plan:Default::default(),
             types,
             types_by_name,
             nominal_namespace: Arc::new(()),
@@ -513,11 +515,13 @@ impl LoadedSymbols {
             .method_owners
             .get(&method)
             .ok_or_else(|| VmError::Native(format!("unknown virtual method {}", method.0)))?;
+        if self.virtual_plan.strict&&!self.virtual_plan.methods.contains(&method){
+            return Err(VmError::Native("E_VIRTUAL_SIGNATURE: unknown verified virtual method".into()));
+        }
         let owner_kind = self.types.get(&owner).map(|t| t.kind);
         let method_name = self
             .method_names
             .get(&method)
-            .cloned()
             .ok_or_else(|| VmError::Native(format!("unknown virtual method {}", method.0)))?;
         if owner_kind == Some(TypeKind::Interface) {
             let receiver_def = self.types.get(&receiver_ty).ok_or_else(|| {
@@ -531,6 +535,10 @@ impl LoadedSymbols {
                     "virtual dispatch: type `{}` does not implement interface {}",
                     crate::hybrid::container::schema_type_map::display(&receiver_def.name), owner.0
                 )));
+            }
+            if self.virtual_plan.methods.contains(&method){
+                return self.virtual_plan.targets.get(&(receiver_ty,method)).copied()
+                    .ok_or_else(||VmError::Native("E_VIRTUAL_SIGNATURE: exact checked interface implementation missing".into()));
             }
             return self
                 .concrete_methods
@@ -2103,7 +2111,9 @@ impl LoadedLib {
                 return Err(VmModuleError::BadImage("E_SCOPED_CALLABLE_TARGET: invalid private capture thunk".into()));
             }
         }}
-        let symbols = LoadedSymbols::from_image(&lib.image);
+        let virtual_plan=super::virtual_abi::plan(&lib.image,lib.program.as_ref(),&lib.code).map_err(VmModuleError::Load)?;
+        let mut symbols = LoadedSymbols::from_image(&lib.image);
+        symbols.virtual_plan=virtual_plan;
         // Reject malformed bytecode before any install/activation. Previously
         // verification only ran on the first call, so a bad candidate could
         // publish method slots before failing.
@@ -2865,6 +2875,24 @@ pub struct HybridHost<'a> {
 }
 
 impl<'a> HybridHost<'a> {
+    fn check_virtual_reference(&self,symbols:&LoadedSymbols,expected:TypeHandle,value:BcValue)->Result<(),VmError>{
+        let invalid=||VmError::Native("E_VIRTUAL_SIGNATURE: virtual nominal argument or result mismatches pinned class/interface/string".into());
+        let BcValue::Ref(handle)=value else{return Err(invalid());};
+        let actual=self.handles.resolve(handle).ok_or_else(invalid)?;
+        if expected==crate::hybrid::abi::STRING_TYPE_HANDLE{
+            return if matches!(actual,HostValue::Str(_)){Ok(())}else{Err(invalid())};
+        }
+        let HostValue::Obj(object)=actual else{return Err(invalid());};
+        let Some((namespace,id))=object.wbc_nominal.as_ref() else{return Err(invalid());};
+        if !Arc::ptr_eq(namespace,&symbols.nominal_namespace){return Err(invalid());}
+        let actual=TypeHandle(*id);
+        let def=symbols.type_def(actual).filter(|t|t.kind==TypeKind::Class).ok_or_else(invalid)?;
+        match symbols.type_def(expected).map(|t|t.kind){
+            Some(TypeKind::Class) if actual==expected=>Ok(()),
+            Some(TypeKind::Interface) if def.interfaces.contains(&expected)=>Ok(()),
+            _=>Err(invalid()),
+        }
+    }
     fn copy_private_wide(&mut self,handle:u64,nominal:TypeHandle,layout:[u8;32])->Result<u64,VmError>{
         let symbols=self.symbols.ok_or_else(||VmError::Native("missing pinned private wide POD symbols".into()))?;
         let def=symbols.type_def(nominal).filter(|def|def.layout_hash==layout&&def.wide_local_mask().is_some()).ok_or_else(||VmError::Native("E_WIDE_POD_SIGNATURE: invalid nominal layout descriptor".into()))?;
@@ -3712,6 +3740,21 @@ impl VmHost for HybridHost<'_> {
         self.spawn_task_inner(method, args, token, unit, method_codes, false, true)
     }
 
+    fn validate_virtual_args(&self,method:MethodHandle,args:&[BcValue])->Result<(),VmError>{
+        let Some(symbols)=self.symbols else{return Ok(());};
+        let Some(boundary)=symbols.virtual_plan.refs.get(&method) else{return Ok(());};
+        for (slot,expected) in &boundary.params{
+            let value=*args.get(*slot).ok_or_else(||VmError::Native("E_VIRTUAL_SIGNATURE: virtual argument missing".into()))?;
+            self.check_virtual_reference(symbols,*expected,value)?;
+        }
+        Ok(())
+    }
+    fn validate_virtual_result(&self,method:MethodHandle,value:BcValue)->Result<(),VmError>{
+        let Some(symbols)=self.symbols else{return Ok(());};
+        let Some(expected)=symbols.virtual_plan.refs.get(&method).and_then(|boundary|boundary.ret) else{return Ok(());};
+        self.check_virtual_reference(symbols,expected,value)
+    }
+
     fn resolve_virtual(
         &mut self,
         receiver: &BcValue,
@@ -3727,7 +3770,13 @@ impl VmHost for HybridHost<'_> {
             VmError::Native("hybrid host: virtual dispatch requires image symbols".into())
         })?;
         let mut ty = self.handles.type_of(*h).unwrap_or(TypeHandle(0));
-        if let Some(HostValue::Obj(obj)) = self.handles.resolve(*h) {
+        let Some(HostValue::Obj(obj))=self.handles.resolve(*h) else{
+            return Err(VmError::Native("E_VIRTUAL_SIGNATURE: receiver is not a live object".into()));
+        };
+        {
+            if symbols.virtual_plan.strict&&obj.wbc_nominal.is_none(){
+                return Err(VmError::Native("E_VIRTUAL_SIGNATURE: verified virtual receiver requires pinned nominal identity".into()));
+            }
             if let Some((namespace, type_id)) = &obj.wbc_nominal {
                 if !Arc::ptr_eq(namespace, &symbols.nominal_namespace) {
                     return Err(VmError::Native("virtual dispatch: stale object nominal identity".into()));

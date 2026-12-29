@@ -19,6 +19,7 @@ pub mod container;
 pub mod execution;
 pub mod image;
 mod nominal_bound_abi;
+mod virtual_abi;
 pub mod lower;
 pub mod program;
 mod resource;
