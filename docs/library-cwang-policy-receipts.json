@@ -27,7 +27,7 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "b7ffee92f4619f7198e1589ea78e8ab2a07d7aaa",
+      "verified_remote_head": "9d5d0a47626d7db574ceee2ef1bdc1585a994870",
       "status": "verified-public",
       "agent_paths": [
         "AGENTS.md",
@@ -42,7 +42,7 @@
       "publication_mode": "local",
       "v2_policy_publication_head": "cb3653704d43c15dfbd3b08244ef902e03239963",
       "born_v2": true,
-      "latest_recheck_utc": "2026-12-29T12:05:08.549323+00:00",
+      "latest_recheck_utc": "2026-12-29T12:28:10.399400+00:00",
       "latest_audit_mode": "local read-only exact clean scope; no repository writes"
     },
     {
@@ -620,7 +620,7 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "5a9a13bbc6055f888c53884893d408b65d73d77d",
+      "verified_remote_head": "68f34ce286f6f61dd851256bd22c89be42216d04",
       "status": "verified-public",
       "agent_paths": [
         "AGENTS.md",
@@ -631,7 +631,7 @@
       "publication_mode": "formal-owned-local",
       "historical_v1_head": "c3bbd813bb24f1281cbe1295fde7a5e082942c67",
       "v2_policy_publication_head": "2f31797e6beecd3b5d4b3a58dba15201fc62e313",
-      "latest_recheck_utc": "2026-12-29T09:58:23.095967+00:00"
+      "latest_recheck_utc": "2026-12-29T12:28:10.399400+00:00"
     },
     {
       "repository": "neko233-com/wang-http",
@@ -1352,7 +1352,7 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "94dc07598c8378993707b4acee59b78830eaeab0",
+      "verified_remote_head": "718e587443970b2465a16406e2f1507cac4a1f16",
       "status": "verified-public",
       "agent_paths": [
         "AGENTS.md",
@@ -1363,7 +1363,7 @@
       "publication_mode": "formal-owned-local",
       "historical_v1_head": "fa5edc64d86286b3e2c5264cfb40b97800c1f1cc",
       "v2_policy_publication_head": "e85d743a88b0e4b7a40be3dbc062165fc8ede183",
-      "latest_recheck_utc": "2026-12-29T09:58:23.095967+00:00"
+      "latest_recheck_utc": "2026-12-29T12:28:10.399400+00:00"
     },
     {
       "repository": "neko233-com/wang-semver",
@@ -1387,7 +1387,7 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "970e0c0b588da7610026ba0d556ae702846f3a19",
+      "verified_remote_head": "f1809d7e97671a6df329017f241a3cf8211e30a5",
       "status": "verified-public",
       "agent_paths": [
         "AGENTS.md",
@@ -1400,7 +1400,7 @@
       "publication_mode": "formal-owned-local",
       "historical_v1_head": "d1099c7d5f4f6e6af930d1a2161c00ab060aff58",
       "v2_policy_publication_head": "e8aedc919e204a0897ae5fb424c46c4c18771ff9",
-      "latest_recheck_utc": "2026-12-29T09:58:23.095967+00:00"
+      "latest_recheck_utc": "2026-12-29T12:28:10.399400+00:00"
     },
     {
       "repository": "neko233-com/wang-spatial",
