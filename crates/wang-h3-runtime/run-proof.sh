@@ -35,6 +35,16 @@ fi
 gate="$root/crates/wang-h3-runtime/tests/peer-gate.sh"
 shasum -a 256 "$bin" "$gate" crates/wang-h3-runtime/src/main.rs crates/wang-h3-runtime/Cargo.lock
 if [[ "$mode" == --api-* ]]; then shasum -a 256 crates/wang-h3-runtime/src/lib.rs crates/wang-h3-runtime/src/metadata.rs crates/wang-h3-runtime/src/transport.rs crates/wang-h3-runtime/examples/adapter_gate.rs;fi
+if [[ "$mode" == --linux || "$mode" == --api-linux ]]; then
+    cargo build --offline --locked --release --target x86_64-unknown-linux-musl --manifest-path "$manifest" --example ephemeral_cert -j2
+    certgen="$scratch/target/x86_64-unknown-linux-musl/release/examples/ephemeral_cert"
+    if [[ "$mode" == --api-linux ]]; then
+        docker --context kiri run --rm --pull=never --platform linux/amd64 --network none --memory 256m --cpus 1 --pids-limit 64 --mount type=bind,src="$bin",dst=/api,readonly --mount type=bind,src="$certgen",dst=/fixture-certgen,readonly ubuntu:24.04 timeout -k 3s 45s sh -c 'umask 077; mkdir /tmp/h3-test-certs; /fixture-certgen /tmp/h3-test-certs; /api /tmp/h3-test-certs'
+    else
+        docker --context kiri run --rm --pull=never --platform linux/amd64 --network none --memory 256m --cpus 1 --pids-limit 64 --mount type=bind,src="$gate",dst=/gate.sh,readonly --mount type=bind,src="$bin",dst=/peer,readonly --mount type=bind,src="$certgen",dst=/fixture-certgen,readonly ubuntu:24.04 timeout -k 3s 45s sh -c 'umask 077; mkdir /tmp/h3-test-certs; /fixture-certgen /tmp/h3-test-certs; bash /gate.sh /peer /tmp/h3-test-certs'
+    fi
+    exit 0
+fi
 mkdir -p "$scratch/cert";cd "$scratch/cert"
 cat > server.ext <<'CERT_EXT'
 basicConstraints=critical,CA:FALSE
@@ -51,12 +61,8 @@ openssl x509 -in ca.pem -outform DER -out ca.der
 openssl x509 -in untrusted.pem -outform DER -out untrusted.der
 openssl x509 -in server.pem -outform DER -out server.der
 openssl pkcs8 -topk8 -nocrypt -in server.key -outform DER -out server-key.der
-if [[ "$mode" == --api-linux ]]; then
-    docker --context kiri run --rm --pull=never --platform linux/amd64 --network none --memory 256m --cpus 1 --pids-limit 64 --mount type=bind,src="$bin",dst=/api,readonly --mount type=bind,src="$scratch/cert",dst=/cert,readonly ubuntu:24.04 timeout -k 3s 45s /api /cert
-elif [[ "$mode" == --api-mac ]]; then
+if [[ "$mode" == --api-mac ]]; then
     "$bin" "$scratch/cert"
-elif [[ "$mode" == --linux ]]; then
-    docker --context kiri run --rm --pull=never --platform linux/amd64 --network none --memory 256m --cpus 1 --pids-limit 64 --mount type=bind,src="$gate",dst=/gate.sh,readonly --mount type=bind,src="$bin",dst=/peer,readonly --mount type=bind,src="$scratch/cert",dst=/cert,readonly ubuntu:24.04 timeout -k 3s 45s bash /gate.sh /peer /cert
 else
     bash "$gate" "$bin" "$scratch/cert"
 fi

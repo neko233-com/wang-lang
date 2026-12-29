@@ -51,6 +51,7 @@ mod linker;
 mod runtime_cache;
 mod tls_link;
 mod h2_link;
+mod h3_link;
 mod zig_cc;
 #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "musl"))]
 mod musl_test_runtime;
@@ -7488,6 +7489,22 @@ fn map_method(
             let entry = self.hosted_import(symbol, &[types::I64; 7], &[types::I64])?;
             return self.call_runtime(builder, entry, &call_args).ok_or_else(|| "invalid H2C operation".into());
         }
+        if let Some(op) = h3_link::operation(name) {
+            if !h3_link::supported(self.module.isa().triple()) {
+                return Err("native H3 currently requires x86_64-unknown-linux-musl".into());
+            }
+            if args.len()!=op.operands.len(){return Err(format!("AOT {name} needs {} checked operands", op.operands.len()));}
+            for (arg,expected) in args.iter().zip(op.operands){
+                let ty=self.expr_type(arg.id)?;
+                if !expected.accepts(&ty){return Err(format!("AOT {name} requires concrete typed H3 operands, got {ty}"));}
+            }
+            let values=self.eval_args(builder,state,args)?;
+            let zero=builder.ins().iconst(types::I64,0);
+            let mut call_args=[zero;7];call_args[0]=builder.ins().iconst(types::I64,op.code);
+            for (slot,value) in call_args[1..].iter_mut().zip(values){*slot=self.coerce_sig_arg(builder,value,types::I64);}
+            let entry=self.hosted_import("wang_h3_op",&[types::I64;7],&[types::I64])?;
+            return self.call_runtime(builder,entry,&call_args).ok_or_else(||"invalid H3 operation".into());
+        }
         if matches!(name, "Net.TryUdpRecvFrom" | "Net.TryUdpSendTo") {
             let values = self.eval_args(builder, state, args)?;
             if values.len() != 5 { return Err("UDP peer window needs five checked operands".into()); }
@@ -10088,9 +10105,9 @@ fn link_hosted(
     _subsystem: WindowsSubsystem,
 ) -> Result<Option<PeRuntimeSections>, AotError> {
     #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "musl"))]
-    if !cross && !plugins && !appended_host && !tls_link::required(obj)? && !h2_link::required(obj)? {
+    if !cross && !plugins && !appended_host && !tls_link::required(obj)? && !h2_link::required(obj)? && !h3_link::required(obj)? {
         if let Some((runtime, types)) = _test_runtime.and_then(|session| session.musl.objects(target)) {
-            link_hosted_posix(obj, exe, runtime, types, target, false, None, None)?;
+            link_hosted_posix(obj, exe, runtime, types, target, false, None, None, None)?;
             return check_linked_executable(exe);
         }
     }
@@ -10099,6 +10116,10 @@ fn link_hosted(
         .map_err(|e| AotError::config(format!("cannot create AOT cache {}: {}", cache.display(), e)))?;
     // One explicitly selected combined Rust archive, not two independent
     // staticlibs with duplicate dependency/allocator/unwind symbols.
+    if h3_link::required(obj)? && (tls_link::required(obj)? || h2_link::required(obj)?) {
+        return Err(AotError::unsupported("simultaneous H3 and TLS/H2 archives are not yet validated; use standalone H3"));
+    }
+    let h3 = h3_link::Inputs::resolve(obj,&cache,target,cross)?;
     let combined = tls_link::alpn_required(obj)? || h2_link::secure_required(obj)? || (tls_link::required(obj)? && h2_link::required(obj)?);
     let tls = tls_link::Inputs::resolve(obj, &cache, target, cross, combined)?;
     let h2 = h2_link::Inputs::resolve(obj, &cache, target, cross, combined)?;
@@ -10165,7 +10186,7 @@ fn link_hosted(
         && target.environment != Environment::Musl
         && program_needs_dynamic_linux(obj, plugins, appended_host);
     if cross {
-        cross_link(obj, exe, &runtime_obj, &rt_types_obj, cross_sync_obj.as_deref(), target, linux_dynamic, tls.as_ref(), h2.as_ref())?;
+        cross_link(obj, exe, &runtime_obj, &rt_types_obj, cross_sync_obj.as_deref(), target, linux_dynamic, tls.as_ref(), h2.as_ref(), h3.as_ref())?;
     } else {
         #[cfg(windows)]
         {
@@ -10217,7 +10238,7 @@ fn link_hosted(
         }
 
         #[cfg(not(windows))]
-        link_hosted_posix(obj, exe, &runtime_obj, &rt_types_obj, target, linux_dynamic, tls.as_ref(), h2.as_ref())?;
+        link_hosted_posix(obj, exe, &runtime_obj, &rt_types_obj, target, linux_dynamic, tls.as_ref(), h2.as_ref(), h3.as_ref())?;
     }
     check_linked_executable(exe)
 }
@@ -10279,6 +10300,7 @@ fn program_needs_dynamic_linux(obj: &Path, plugins: bool, appended_host: bool) -
 
 fn link_hosted_posix(
     obj: &Path, exe: &Path, runtime: &Path, types: &Path, target: &Triple, dynamic_linux: bool, tls: Option<&tls_link::Inputs>, h2: Option<&h2_link::Inputs>,
+    h3: Option<&h3_link::Inputs>,
 ) -> Result<(), AotError> {
     let cc = std::env::var("CC").unwrap_or_else(|_| "cc".to_string());
     let mut command = Command::new(&cc);
@@ -10287,6 +10309,7 @@ fn link_hosted_posix(
     if let Some(h2) = h2 { h2.append_shim(&mut command); }
     if let Some(tls) = tls { tls.append_archive(&mut command); }
     else if let Some(h2) = h2 { h2.append_archive(&mut command); }
+    if let Some(h3) = h3 { h3.append(&mut command); }
     command.arg("-o").arg(exe);
     if cfg!(target_os = "linux") {
         linux_link_flags(&mut command, target, dynamic_linux);
@@ -10427,6 +10450,7 @@ fn cross_link(
     dynamic_linux: bool,
     tls: Option<&tls_link::Inputs>,
     h2: Option<&h2_link::Inputs>,
+    h3: Option<&h3_link::Inputs>,
 ) -> Result<(), AotError> {
     let (mut command, cc) = cross_cc_command(target)?;
     command
@@ -10442,6 +10466,7 @@ fn cross_link(
     if let Some(h2) = h2 { h2.append_shim(&mut command); }
     if let Some(tls) = tls { tls.append_archive(&mut command); }
     else if let Some(h2) = h2 { h2.append_archive(&mut command); }
+    if let Some(h3) = h3 { h3.append(&mut command); }
     command.arg("-o").arg(exe);
     match target.operating_system {
         OperatingSystem::Linux => {

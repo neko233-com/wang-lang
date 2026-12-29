@@ -18,6 +18,10 @@ tokio = { version = "=1.55.0", features = ["rt", "macros", "time", "net", "sync"
 http = "=1.6.0"
 bytes = "=1.12.2"
 
+[dev-dependencies]
+rcgen = { version = "=0.13.2", default-features = false, features = ["ring"] }
+time = "=0.3.55"
+
 [profile.release]
 panic = "abort"
 debug = false

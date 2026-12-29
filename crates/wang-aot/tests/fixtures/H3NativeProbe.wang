@@ -1,0 +1,116 @@
+// Actual Wang native H3 peer; same mature QUIC stack as independent process
+// Rust proof, no raw pointer or host erasure, fixed local fixture only.
+import os;
+const Chunk:int32=8192;const Total:int32=262144;
+fn Metadata(names:List<string>,values:List<string>)->bytes{
+    var total:int32=2;for i in 0..names.Len(){total+=4+names.Get(i).Len()+values.Get(i).Len();}
+    const out=Bytes.New(total);out[1]=names.Len();var p:int32=2;
+    for i in 0..names.Len(){const n=names.Get(i).AsBytes();const v=values.Get(i).AsBytes();out[p]=n.Len()/256;out[p+1]=n.Len()%256;out[p+2]=v.Len()/256;out[p+3]=v.Len()%256;p+=4;for j in 0..n.Len(){out[p]=n[j];p+=1;}for j in 0..v.Len(){out[p]=v[j];p+=1;}}
+    return out;
+}
+fn Request(method:string,path:string,authority:string)->bytes{
+    const names:List<string> = List.New();const values:List<string> = List.New();names.Push(":method");values.Push(method);names.Push(":scheme");values.Push("https");names.Push(":authority");values.Push(authority);names.Push(":path");values.Push(path);return Metadata(names,values);
+}
+fn Pair(name:string,value:string)->bytes{const names:List<string> = List.New();const values:List<string> = List.New();names.Push(name);values.Push(value);return Metadata(names,values);}
+fn GetI64(b:bytes,p:int32)->int64{var v:int64=0;for i in 0..8{v=v*256+b[p+i];}return v;}
+fn GetU32(b:bytes,p:int32)->int32{return b[p]*16777216+b[p+1]*65536+b[p+2]*256+b[p+3];}
+fn Field(b:bytes,length:int32,name:string)->string{
+    Assert(length>=2);const count=b[32]*256+b[33];var p:int32=34;
+    for i in 0..count{Assert(p+4<=length+32);const n=b[p]*256+b[p+1];const v=b[p+2]*256+b[p+3];p+=4;Assert(p+n+v<=length+32);const k=b.Slice(p,p+n).AsString();p+=n;if(k==name){return b.Slice(p,p+v).AsString();}p+=v;}return "";
+}
+class Link{
+    handle:int64;event:bytes;conn:int64;id:int64;kind:int32;code:int32;length:int32;small:bool;closed:bool;
+    fn Drive()->int32{return Net.H3Drive(self.handle,1);}
+    fn Event()->bool{
+        if(!self.small){const n=Net.H3NextEvent(self.handle,self.event,0,1);if(n==-3){self.small=true;}else{AssertEq(n,-1);}}
+        const n=Net.H3NextEvent(self.handle,self.event,0,16416);if(n==-1){return false;}
+        Assert(n>=32);AssertEq(self.event[1],0);AssertEq(self.event[2],0);AssertEq(self.event[3],0);AssertEq(GetU32(self.event,28),0);
+        self.kind=self.event[0];self.code=GetU32(self.event,4);self.conn=GetI64(self.event,8);self.id=GetI64(self.event,16);self.length=GetU32(self.event,24);AssertEq(n,self.length+32);return true;
+    }
+    fn Close(){AssertEq(Net.H3Close(self.handle),1);AssertEq(Net.H3Status(self.handle),-2);AssertEq(Net.H3Close(self.handle),-2);}
+}
+fn New(h:int64)->Link{
+    Assert(h>0);const guard=Bytes.New(8);guard[0]=119;guard[7]=119;
+    AssertEq(Net.H3NextEvent(h,guard,-1,1),-2);AssertEq(Net.H3NextEvent(h,guard,7,2),-2);AssertEq(Net.H3LocalAddr(h,guard,0,0),-2);AssertEq(Net.H3Drive(h,6),-2);
+    AssertEq(guard[0],119);AssertEq(guard[7],119);
+    return new Link{handle:h,event:Bytes.New(16416),conn:0,id:0,kind:0,code:0,length:0,small:false,closed:false};
+}
+class DataWindow{b:bytes;fn Fill(at:int32){for i in 0..Chunk{self.b[i]=(at+i)%251;}}}
+fn Server(cert:string,key:string){
+    const link=New(Net.H3Listen(Sys.FsReadByteBuf(cert),Sys.FsReadByteBuf(key),"127.0.0.1:0"));
+    const address=Bytes.New(64);AssertEq(Net.H3LocalAddr(link.handle,address,0,1),-3);
+    const n=Net.H3LocalAddr(link.handle,address,0,64);Assert(n>0);Sys.OsStdioWrite("stdout","ready "+address.Slice(0,n).AsString()+"\n");
+    const response=Pair(":status","200");const trailer=Pair("x-server-proof","complete");const window=new DataWindow{b:Bytes.New(Chunk)};
+    var conn:int64=0;var hold:int64=0;var fast:int64=0;var after:int64=0;var reset:int64=0;
+    var received:int32=0;var held:int32=0;var sent:int32=0;var fastHeader=false;var fastDone=false;var holdHeader=false;var gotTrailer=false;var gotEnd=false;var holdDone=false;var afterHeader=false;var afterDone=false;var resetDone=false;
+    const until=Time.NowUs()/1000+15000;
+    while(Time.NowUs()/1000<until){
+        const status=link.Drive();Assert(status>=0&&status%8<4);
+        while(link.Event()){
+            if(link.kind==1){AssertEq(conn,0);conn=link.conn;Assert(conn>0);}
+            else if(link.kind==2){AssertEq(link.conn,conn);const path=Field(link.event,link.length,":path");
+                if(path=="/hold"){hold=link.id;}
+                else if(path=="/fast"){fast=link.id;}
+                else if(path=="/reset"){reset=link.id;AssertEq(Net.H3Cancel(link.handle,reset),1);AssertEq(Net.H3Cancel(link.handle,reset),-2);}
+                else if(path=="/after"){after=link.id;}else{Assert(false);}
+            }else if(link.kind==4){AssertEq(link.id,hold);for i in 0..link.length{AssertEq(link.event[32+i],(received+i)%251);}received+=link.length;Assert(received<=Total);
+                if(!fastDone){AssertEq(held,0);held=link.length;AssertEq(Net.H3Consume(link.handle,hold,held+1),-2);}
+                else{AssertEq(Net.H3Consume(link.handle,hold,link.length),1);}
+            }else if(link.kind==5){AssertEq(link.id,hold);AssertEq(Field(link.event,link.length,"x-client-proof"),"complete");gotTrailer=true;}
+            else if(link.kind==6){if(link.id==hold){gotEnd=true;}else{Assert(link.id==fast||link.id==after||link.id==reset);}}
+            else if(link.kind==7){AssertEq(link.id,reset);resetDone=true;}
+            else if(link.kind==8){link.closed=true;}else{Assert(false);}
+        }
+        if(fast>0&&held>0&&!fastHeader){const r=Net.H3Response(link.handle,fast,response,0,response.Len(),false);if(r==1){fastHeader=true;}else{AssertEq(r,-1);}}
+        if(fastHeader&&!fastDone){const data=b"fast";const r=Net.H3Data(link.handle,fast,data,0,data.Len(),true);if(r==4){fastDone=true;}else{AssertEq(r,-1);}}
+        if(fastDone&&held>0){AssertEq(Net.H3Consume(link.handle,hold,held),1);held=0;}
+        if(gotEnd&&!holdHeader){Assert(gotTrailer&&received==Total);const r=Net.H3Response(link.handle,hold,response,0,response.Len(),false);if(r==1){holdHeader=true;}else{AssertEq(r,-1);}}
+        if(holdHeader&&sent<Total){window.Fill(sent);const r=Net.H3Data(link.handle,hold,window.b,0,Chunk,false);if(r>0){AssertEq(r,Chunk);sent+=r;}else{AssertEq(r,-1);}}
+        if(sent==Total&&!holdDone){const r=Net.H3Trailers(link.handle,hold,trailer,0,trailer.Len());if(r==1){holdDone=true;}else{AssertEq(r,-1);}}
+        if(after>0&&!afterHeader){const r=Net.H3Response(link.handle,after,response,0,response.Len(),false);if(r==1){afterHeader=true;}else{AssertEq(r,-1);}}
+        if(afterHeader&&!afterDone){const b=b"after";const r=Net.H3Data(link.handle,after,b,0,b.Len(),true);if(r==5){afterDone=true;}else{AssertEq(r,-1);}}
+        if(link.closed){Assert(holdDone&&fastDone&&resetDone&&afterDone&&link.small);link.Close();Io.Println("Wang native H3 server 256KiB, held/fast, trailers, cancel and after PASS");return;}
+    }link.Close();Assert(false);
+}
+fn Client(address:string,ca:string,name:string){
+    const link=New(Net.H3Connect(Sys.FsReadByteBuf(ca),name,address));
+    const authority="localhost:"+address.Substr(10,(address.Len()-10)as int32);
+    const holdHead=Request("POST","/hold",authority);const fastHead=Request("GET","/fast",authority);const resetHead=Request("GET","/reset",authority);const afterHead=Request("GET","/after",authority);const trailer=Pair("x-client-proof","complete");const window=new DataWindow{b:Bytes.New(Chunk)};
+    var conn:int64=0;var hold:int64=0;var fast:int64=0;var reset:int64=0;var after:int64=0;
+    var sent:int32=0;var received:int32=0;var fastBytes:int32=0;var afterBytes:int32=0;var holdDone=false;var fastDone=false;var resetDone=false;var afterDone=false;var uploadTrailer=false;var responseTrailer=false;
+    const until=Time.NowUs()/1000+15000;
+    while(Time.NowUs()/1000<until){
+        const status=link.Drive();Assert(status>=0&&status%8<4);
+        while(link.Event()){
+            if(link.kind==1){AssertEq(conn,0);conn=link.conn;Assert(conn>0);}
+            else if(link.kind==3){AssertEq(link.conn,conn);AssertEq(Field(link.event,link.length,":status"),"200");}
+            else if(link.kind==4){
+                if(link.id==hold){for i in 0..link.length{AssertEq(link.event[32+i],(received+i)%251);}received+=link.length;Assert(received<=Total);}
+                else if(link.id==fast){const b=b"fast";for i in 0..link.length{AssertEq(link.event[32+i],b[fastBytes+i]);}fastBytes+=link.length;}
+                else{AssertEq(link.id,after);const b=b"after";for i in 0..link.length{AssertEq(link.event[32+i],b[afterBytes+i]);}afterBytes+=link.length;}
+                AssertEq(Net.H3Consume(link.handle,link.id,link.length),1);
+            }else if(link.kind==5){AssertEq(link.id,hold);AssertEq(Field(link.event,link.length,"x-server-proof"),"complete");responseTrailer=true;}
+            else if(link.kind==6){if(link.id==hold){holdDone=true;}else if(link.id==fast){Assert(sent<Total);fastDone=true;}else{AssertEq(link.id,after);afterDone=true;}}
+            else if(link.kind==7){AssertEq(link.id,reset);resetDone=true;}
+            else{Assert(false);}
+        }
+        if(conn>0&&hold==0){const id=Net.H3Request(link.handle,conn,holdHead,0,holdHead.Len(),false);if(id>0){hold=id;}else{AssertEq(id,-1);}}
+        if(hold>0&&fast==0){const id=Net.H3Request(link.handle,conn,fastHead,0,fastHead.Len(),true);if(id>0){fast=id;Assert(fast>hold);}else{AssertEq(id,-1);}}
+        if(hold>0&&sent<Total){window.Fill(sent);const r=Net.H3Data(link.handle,hold,window.b,0,Chunk,false);if(r>0){AssertEq(r,Chunk);sent+=r;}else{AssertEq(r,-1);}}
+        if(sent==Total&&!uploadTrailer){const r=Net.H3Trailers(link.handle,hold,trailer,0,trailer.Len());if(r==1){uploadTrailer=true;}else{AssertEq(r,-1);}}
+        if(holdDone&&fastDone&&reset==0){Assert(responseTrailer&&received==Total&&sent==Total&&fastBytes==4);const id=Net.H3Request(link.handle,conn,resetHead,0,resetHead.Len(),true);if(id>0){reset=id;}else{AssertEq(id,-1);}}
+        if(resetDone&&after==0){AssertEq(Net.H3Consume(link.handle,reset,1),-2);const id=Net.H3Request(link.handle,conn,afterHead,0,afterHead.Len(),true);if(id>0){after=id;}else{AssertEq(id,-1);}}
+        if(afterDone){AssertEq(afterBytes,5);Assert(link.small&&resetDone&&holdDone&&fastDone);const grace=Time.NowUs()/1000+100;while(Time.NowUs()/1000<grace){Assert(link.Drive()>=0);}AssertEq(Net.H3CloseConnection(link.handle,conn),1);AssertEq(Net.H3CloseConnection(link.handle,conn),-2);link.Close();Io.Println("Wang native H3 client 256KiB, fast while held, trailers, cancel and after PASS");return;}
+    }link.Close();Assert(false);
+}
+fn Reject(address:string,ca:string,name:string){
+    const link=New(Net.H3Connect(Sys.FsReadByteBuf(ca),name,address));const until=Time.NowUs()/1000+5000;
+    while(Time.NowUs()/1000<until){const status=link.Drive();Assert(status>=0);if(status%8>=4){Assert(link.Event());AssertEq(link.kind,9);AssertEq(link.conn,0);Assert(!link.Event());link.Close();Io.Println("Wang H3 reject before app PASS");return;}while(link.Event()){Assert(false);}}
+    link.Close();Assert(false);
+}
+fn main(){
+    const args=os.args();Assert(args.Len()>0);
+    if(args.Get(0)=="server"){AssertEq(args.Len(),3);Server(args.Get(1),args.Get(2));}
+    else if(args.Get(0)=="client"){AssertEq(args.Len(),4);Client(args.Get(1),args.Get(2),args.Get(3));}
+    else{AssertEq(args.Get(0),"reject-client");AssertEq(args.Len(),4);Reject(args.Get(1),args.Get(2),args.Get(3));}
+}

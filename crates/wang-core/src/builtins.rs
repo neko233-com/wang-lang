@@ -3534,6 +3534,8 @@ pub fn call_builtin<H: Host>(
         "Os.Platform" => Ok(Value::str(std::env::consts::OS)),
         name if name.starts_with("Net.Tls") => Err(err(module, span,
             "TLS static transport is currently an explicit native Linux x64 musl capability; VM is unavailable")),
+        name if name.starts_with("Net.H3") => Err(err(module, span,
+            "H3 static QUIC transport is currently an explicit native Linux x64 musl capability; VM is unavailable")),
         name if name.starts_with("Net.H2") => Err(err(module, span,
             "H2C static transport is currently an explicit native Linux x64 musl capability; VM is unavailable")),
         "Net.TcpListen" | "Net.TcpAccept" | "Net.TcpConnect" | "Net.TryTcpConnect" | "Net.TryTcpExchange" | "Net.TryTcpSend" | "Net.TryTcpRecv" | "Net.TcpSend"
@@ -8201,8 +8203,8 @@ pub(crate) fn net_call_registry(
 ) -> R<Value> {
     let map_err = |e: String| err(module, span, e);
     match name {
-        name if name.starts_with("Net.Tls") || name.starts_with("Net.H2") => Err(err(module, span,
-            "TLS/H2 static transport is currently an explicit native Linux x64 musl capability; VM/WBC is unavailable")),
+        name if name.starts_with("Net.Tls") || name.starts_with("Net.H2") || name.starts_with("Net.H3") => Err(err(module, span,
+            "TLS/H2/H3 static transport is currently an explicit native Linux x64 musl capability; VM/WBC is unavailable")),
         "Net.TcpListen" => {
             let addr = as_str(&arg(args, 0, module, span)?, module, span)?;
             Ok(Value::Int(net.tcp_listen(&addr).map_err(map_err)?))
