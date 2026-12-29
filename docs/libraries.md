@@ -491,3 +491,14 @@ each; real local TCP fixtures, 29 bilingual API entries regenerated.
 No TLS, redirect in bounded API, external service or throughput guarantee.
 
 Both pins are exact main snapshots, not new tags or releases. No Actions.
+
+### WebSocket upgrade validation follow-up (2026-12-29)
+
+[wang-websocket 91708e0](https://github.com/neko233-com/wang-websocket/commit/91708e02ec94472386a2840022eb0056e2c87df4)
+adds bounded strict HTTP Upgrade/101 validation, trusted exact target/Host/
+Origin policy, canonical key and expected subprotocol, rejecting duplicates,
+body framing and extensions. Existing frame tests 7/7 and new upgrade tests
+4/4 strict Mac arm64 VM/native each, separate invocations; RFC golden plus
+caller-owned actual local TCP upgrade and masked Hello. Generated bilingual
+API HTML documents 12 exports; no integrated socket lifecycle, TLS, remote
+service or cross-platform guarantee. Latest catalog pin is 91708e0.

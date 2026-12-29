@@ -829,12 +829,12 @@
       "path": "libraries/wang-websocket",
       "remote": "https://github.com/neko233-com/wang-websocket.git",
       "tag": null,
-      "published_main": "2528507e7c446e77e8528594f1727f3070dac65a",
+      "published_main": "91708e02ec94472386a2840022eb0056e2c87df4",
       "local_only": false,
       "status": "partial",
       "aot": "partial",
-      "tests": 7,
-      "description": "RFC 6455 handshake key, role-aware frame codec, fragmentation and UTF-8 validation; no production transport/session"
+      "tests": 11,
+      "description": "RFC6455 strict explicit-policy HTTP upgrade codec, role-aware frame codec, fragmentation and UTF-8 checks; caller-owned loopback proof, no integrated transport/TLS"
     },
     {
       "name": "wang-bytes",
