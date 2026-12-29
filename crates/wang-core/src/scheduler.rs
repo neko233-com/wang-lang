@@ -1775,6 +1775,66 @@ mod resume_tests {
 
 
     #[test]
+    fn wide_multi_scalar_continuation_releases_one_worker_at_each_wait() {
+        use crate::{builtins::probe_finish_wide, ir::WideTaskKind, Value};
+        let source = format!("{}\nfn ProbeChannel()->Channel<int> {{ return Channel.Create(1); }} fn ProbeRead(output:Channel<int>)->int {{ return output.ReceiveOr(0); }}",
+            include_str!("../../../tests/fixtures/wide-task-resume/MultiScalarSpills.wang"));
+        let program = build_sources("Main.wang", &[("Main.wang".into(), source)]).unwrap();
+        for cancel_midway in [false, true] {
+            let scheduler = Scheduler::new(1, Arc::default());
+            let mut vm = Vm::new(crate::host::BufferHost::default());
+            vm.attach_scheduler(scheduler.clone());
+            vm.mark_worker();
+            vm.load(program.clone(), false).unwrap();
+            let output = vm.run_function(0, "ProbeChannel", vec![]).unwrap();
+            let ids: [i64; 3] = std::array::from_fn(|_| create_task_state(None, None, scheduler.identity()).0);
+            let (waiting, cancel) = create_task_state(None, None, scheduler.identity());
+            let captures = [Some(SendValue::from_value(&task_object(ids[0])).unwrap()),
+                Some(SendValue::from_value(&task_object(ids[1])).unwrap()),
+                Some(SendValue::from_value(&task_object(ids[2])).unwrap()),
+                Some(SendValue::from_value(&output).unwrap())];
+            let targets = [Some(resume_target(&task_object(ids[0]), scheduler.identity(), 0, Span::default()).unwrap()),
+                Some(resume_target(&task_object(ids[1]), scheduler.identity(), 0, Span::default()).unwrap()),
+                Some(resume_target(&task_object(ids[2]), scheduler.identity(), 0, Span::default()).unwrap()), None];
+            let first = targets[0].as_ref().unwrap().clone();
+            let frame = scheduler.prepare_resume(program.clone(), 0, "ObserveThree".into(), captures, targets, waiting, cancel).unwrap();
+            register_resume(first, waiting, frame);
+            for (index, (kind,bits)) in [(WideTaskKind::Int64,i64::MIN as u64),
+                (WideTaskKind::UInt64,u64::MAX),(WideTaskKind::Float64,1u64<<63)].into_iter().enumerate()
+            {
+                let deadline=Instant::now()+TIMEOUT;
+                while probe_resume(ids[index]).0 != 1 {
+                    assert!(Instant::now()<deadline, "stage {index} did not register");
+                    std::thread::yield_now();
+                }
+                assert_eq!(scheduler.resumable.load(Ordering::SeqCst),1);
+                let (sender,witness)=mpsc::channel();
+                scheduler.enqueue(Work::Probe(Box::new(move || sender.send(()).unwrap())));
+                witness.recv_timeout(TIMEOUT).expect("only worker must be free at every wide await");
+                if index == 1 && cancel_midway {
+                    assert!(cancel_resume_probe(waiting));
+                    probe_finish_wide(ids[1],kind,bits);
+                    probe_finish_wide(ids[2],WideTaskKind::Float64,1u64<<63);
+                    break;
+                }
+                probe_finish_wide(ids[index],kind,bits);
+            }
+            let deadline=Instant::now()+TIMEOUT;
+            while scheduler.state.pending.load(Ordering::SeqCst)!=0 {
+                assert!(Instant::now()<deadline,"multi-await ticket did not drain");
+                std::thread::yield_now();
+            }
+            assert_eq!(scheduler.workers.load(Ordering::SeqCst),1);
+            assert_eq!(scheduler.resumable.load(Ordering::SeqCst),0);
+            for id in ids { assert_eq!(probe_resume(id).0,0); }
+            assert_eq!(probe_resume(waiting),(0,cancel_midway,false));
+            let expected=if cancel_midway {0} else {1};
+            assert!(matches!(vm.run_function(0,"ProbeRead",vec![output.clone()]).unwrap(), Value::Int(n) if n==expected));
+            assert!(matches!(vm.run_function(0,"ProbeRead",vec![output]).unwrap(),Value::Int(0)));
+        }
+    }
+
+    #[test]
     fn p01_vm_join_delivery_cannot_fall_back_or_be_replayed() {
         use crate::{ast::Stmt, checker::Res, ir::Code, Value};
 

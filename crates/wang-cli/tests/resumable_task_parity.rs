@@ -1449,3 +1449,12 @@ fn channel_select_pair_unavailable_routes_fail_before_emitting_an_artifact() {
         assert!(!dir.0.join("hosted/entry.obj").exists());
     }
 }
+
+#[test]
+fn wide_multi_scalar_continuation_three_backend_parity() {
+    verify_case(
+        include_str!("../../../tests/fixtures/wide-task-resume/MultiScalarSpills.wang"),
+        b"wide multi scalar spills passed\n",
+        b"wang: task panic: expected later typed continuation failure\n",
+    );
+}

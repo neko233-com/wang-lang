@@ -412,13 +412,50 @@ impl ContinuationPlan {
         )?;
 
         if worker.has_wide_task_capture() {
-            let typed_captures = worker.params.iter().filter(|(_, ty)| matches!(ty, Type::AsyncTask(_))).count();
-            let [site] = sites.as_slice() else { return Err("wide Task<T> observers require one checked await".into()); };
-            let typed_await = worker.params.get(site.task_slot).is_some_and(|(_, ty)| matches!(ty,
-                Type::AsyncTask(payload) if crate::ir::WideTaskKind::from_payload(payload).is_some()
-                    && project.types.get(site.await_id as usize) == Some(&crate::types::task_outcome_type(payload))));
-            if typed_captures != 1 || !typed_await || loop_proof.is_some() || site.alternate_task.is_some() {
-                return Err("wide Task<T> observers require exactly one typed capture and its single checked await, without loops or outcome spills".into());
+            // Reuse the existing bounded scalar frame: each site authenticates
+            // exactly one captured wide task. The outcome is local to that
+            // site; only its already extracted scalar may cross the next wait.
+            let typed_captures: BTreeSet<_> = worker.params.iter().enumerate()
+                .filter_map(|(slot, (_, ty))| matches!(ty, Type::AsyncTask(_)).then_some(slot))
+                .collect();
+            let mut used = BTreeSet::new();
+            let mut expired_outcomes = BTreeSet::new();
+            if loop_proof.is_some() {
+                return Err("wide Task<T> observers require straight-line checked awaits".into());
+            }
+            for (i, site) in sites.iter().enumerate() {
+                let expected_edge = sites.get(i + 1)
+                    .map_or(ResumeEdge::Stop, |next| ResumeEdge::Jump(next.pc));
+                let typed_await = worker.params.get(site.task_slot).is_some_and(|(_, ty)| matches!(ty,
+                    Type::AsyncTask(payload) if crate::ir::WideTaskKind::from_payload(payload).is_some()
+                        && project.types.get(site.await_id as usize) == Some(&crate::types::task_outcome_type(payload))));
+                if !typed_await || site.region != ResumeRegion::ROOT || site.edge != expected_edge
+                    || site.alternate_task.is_some()
+                {
+                    return Err("wide Task<T> observers require straight-line checked wide awaits".into());
+                }
+                used.insert(site.task_slot);
+                let statements = body.stmts.get(site.range.clone()).ok_or("invalid wide await range")?;
+                let Some(Stmt::Let { name, .. }) = statements.first() else {
+                    return Err("missing wide await binding".into());
+                };
+                // No stale outcome may be read in a later stage. Validate the
+                // exact lexical ranges rather than extrapolating ExprId order.
+                let mut segment = crate::ast::Block { stmts: statements.to_vec(), span: body.span };
+                let mut stale = false;
+                crate::ast::visit_block_mut(&mut segment, &mut |expr| {
+                    if let ExprKind::Ident(name) = &expr.kind {
+                        stale |= expired_outcomes.contains(name)
+                            && matches!(project.resolutions.get(expr.id as usize), Some(Res::None));
+                    }
+                });
+                if stale {
+                    return Err("wide TaskOutcome cannot survive a later await; extract a scalar first".into());
+                }
+                expired_outcomes.insert(name.clone());
+            }
+            if used != typed_captures {
+                return Err("wide Task<T> observers must await every typed capture".into());
             }
         }
         let regions = sites.iter().map(|site| site.region).collect::<Vec<_>>();
@@ -971,7 +1008,8 @@ impl ContinuationPlan {
         }
         let ty = settle_literal(project.types[init.id as usize].clone());
         if matches!(init.kind, ExprKind::Await(_))
-            && ty == crate::types::task_outcome_type(&Type::Void)
+            && (ty == crate::types::task_outcome_type(&Type::Void)
+                || (worker.has_wide_task_capture() && crate::ir::WideTaskKind::from_outcome(&ty).is_some()))
         {
             // The nominal outcome is consumed by the immediately following
             // checked match; only its scalar bindings may cross an await.
@@ -979,6 +1017,9 @@ impl ContinuationPlan {
         }
         if mutable && !scalar(&ty) {
             return Err("a resumable accumulator must be a checked scalar".into());
+        }
+        if worker.has_wide_task_capture() && !scalar(&ty) {
+            return Err("only extracted scalars may cross a wide Task await".into());
         }
         if region != ResumeRegion::ROOT && !scalar(&ty) {
             return Err("only scalars may cross a suspension from a lexical arm".into());

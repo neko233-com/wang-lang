@@ -8471,6 +8471,22 @@ fn main() {}
     }
 
     #[test]
+    fn wide_wbc_captured_multi_scalar_continuation_parks_three_times() {
+        let source = format!("{}\npub fn MultiLaunch()->int {{ Run(1); return 1; }}",
+            include_str!("../../../../tests/fixtures/wide-task-resume/MultiScalarSpills.wang"));
+        let project = crate::driver::build_sources("Main.wang", &[("Main.wang".into(), source)]).unwrap();
+        let (_, bytes, _) = crate::hybrid::build::build_lib2_project(project, "wide-wbc-captured-multi").unwrap();
+        let loaded = LoadedLib::decode(&bytes).unwrap();
+        let launch = loaded.export_names().into_iter().find(|name| name.ends_with(".MultiLaunch")).unwrap();
+        let before = crate::hybrid::bytecode::wbc_suspension_count();
+        let mut registry = HybridRegistry::new();
+        registry.load(&bytes).unwrap();
+        assert_eq!(registry.call_export(&launch, &[]).unwrap(), BcValue::I64(1));
+        let parked = crate::hybrid::bytecode::wbc_suspension_count() - before;
+        assert!(parked >= 3, "expected captured wide waits to park; observed {parked}");
+    }
+
+    #[test]
     fn decode_rejects_bad_magic_and_tampered() {
         let (bytes, _, _) = demo_lib();
         assert!(matches!(

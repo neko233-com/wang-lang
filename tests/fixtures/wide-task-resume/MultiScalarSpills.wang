@@ -1,0 +1,70 @@
+// Future bounded straight-line typed continuation: only matched scalar values
+// cross the next await, never the TaskOutcome carrier itself.
+async fn Signed(ready:Channel<int>, gate:Channel<int>) -> int64 {
+    ready.Send(1); gate.Receive(); return -9223372036854775808;
+}
+async fn Unsigned(ready:Channel<int>, gate:Channel<int>) -> uint64 {
+    ready.Send(1); gate.Receive(); return 18446744073709551615;
+}
+async fn Floating(ready:Channel<int>, gate:Channel<int>, fail:bool) -> float64 {
+    ready.Send(1); gate.Receive();
+    if (fail) { Panic("expected later typed continuation failure"); }
+    return Math.Float64FromBits(9223372036854775808);
+}
+async fn ObserveThree(first:Task<int64>, second:Task<uint64>, third:Task<float64>, output:Channel<int>) {
+    const signedOutcome = await first;
+    const signed = match (signedOutcome) {
+        TaskOutcome.Ready(v) => v,
+        TaskOutcome.Cancelled() => 0 as int64,
+        TaskOutcome.Failed() => 0 as int64,
+    };
+    const unsignedOutcome = await second;
+    const unsigned = match (unsignedOutcome) {
+        TaskOutcome.Ready(v) => v,
+        TaskOutcome.Cancelled() => 2 as uint64,
+        TaskOutcome.Failed() => 3 as uint64,
+    };
+    const floatOutcome = await third;
+    const bits = match (floatOutcome) {
+        TaskOutcome.Ready(v) => Math.Float64ToBits(v),
+        TaskOutcome.Cancelled() => 2 as uint64,
+        TaskOutcome.Failed() => 3 as uint64,
+    };
+    const code = match (signed == -9223372036854775808) {
+        true => match (unsigned) {
+            18446744073709551615 => match(bits) { 9223372036854775808 => 1, 3 => 3, _ => 0 },
+            2 => 2,
+            _ => 0,
+        },
+        false => 0,
+    };
+    output.TrySend(code);
+}
+fn Run(mode:int32) {
+    const ready:Channel<int> = Channel.Create(1);
+    const g1:Channel<int> = Channel.Create(1);
+    const g2:Channel<int> = Channel.Create(1);
+    const g3:Channel<int> = Channel.Create(1);
+    const out:Channel<int> = Channel.Create(1);
+    const first = Signed(ready,g1); AssertEq(ready.Receive(),1);
+    const second = Unsigned(ready,g2); AssertEq(ready.Receive(),1);
+    // Keep a single exact third Task<float64> type independent of outcome.
+    const third = Floating(ready,g3,mode == 3);
+    AssertEq(ready.Receive(),1);
+    const observer = ObserveThree(first,second,third,out);
+    Time.SleepMs(30); Assert(!observer.IsDone());
+    g1.Send(1); Assert(first.Join());
+    Time.SleepMs(30); Assert(!observer.IsDone());
+    if (mode == 4) {
+        Assert(observer.Cancel()); Assert(!observer.Join()); Assert(observer.IsCancelled());
+        g2.Send(1); g3.Send(1); Assert(second.Join()); Assert(third.Join()); AssertEq(out.Len(),0);
+        return;
+    }
+    if (mode == 2) { Assert(second.Cancel()); Assert(!second.Join()); }
+    else { g2.Send(1); Assert(second.Join()); }
+    Time.SleepMs(30); Assert(!observer.IsDone());
+    g3.Send(1);
+    if (mode == 3) { Assert(!third.Join()); } else { Assert(third.Join()); }
+    Assert(observer.Join()); AssertEq(out.Receive(),mode); AssertEq(out.Len(),0);
+}
+fn main() { Run(1); Run(2); Run(3); Run(4); Io.Println("wide multi scalar spills passed"); }

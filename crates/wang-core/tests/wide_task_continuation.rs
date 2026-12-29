@@ -31,7 +31,7 @@ fn wide_task_capture_rejects_unsupported_context_kind_and_unproven_worker() {
         "fn Invalid(t:Task<int64>) {} fn main() {}",
         "async fn Invalid(t:Task<int32>) {} fn main() {}",
         "async fn Invalid(t:Task<int64>)->int64 { return 1; } fn main() {}",
-        "async fn Invalid(t:Task<int64>) { const a=await t; const b=await t; } fn main() { const p=Producer(); Invalid(p); }",
+        "async fn Invalid(t:Task<int64>) { const a=await t; const b=await t; const c=match(a) { TaskOutcome.Ready(v)=>v, _=>0 as int64 }; } fn main() { const p=Producer(); Invalid(p); }",
         "async fn Invalid(t:Task<int64>,u:Task<int64>) { const a=await t; } fn main() { const p=Producer(); Invalid(p,p); }",
         "async fn Unit() {} async fn Invalid(t:Task<int64>,u:Task) { const a=await u; } fn main() { const p=Producer(); const q=Unit(); Invalid(p,q); }",
         "async fn Observe(t:Task<int64>) { const a=await t; } fn main() { Observe(Producer()); }",
@@ -41,4 +41,38 @@ fn wide_task_capture_rejects_unsupported_context_kind_and_unproven_worker() {
     ] {
         assert!(build_sources("Main.wang", &[("Main.wang".into(), format!("{source_prefix}{case}"))]).is_err(),"{case}");
     }
+}
+
+#[test]
+fn wide_task_capture_multi_scalar_spills_and_exact_edges() {
+    use wang_core::types::{Type, IntTy, UIntTy};
+    let source = include_str!("../../../tests/fixtures/wide-task-resume/MultiScalarSpills.wang");
+    let project = build_sources("Main.wang", &[("Main.wang".into(), source.into())]).unwrap();
+    let plan = project.continuation("m0::ObserveThree").expect("checked three-site continuation");
+    assert_eq!(plan.slots, vec![ResumeSlot::Task, ResumeSlot::Task, ResumeSlot::Task, ResumeSlot::Channel]);
+    assert_eq!(plan.sites.len(), 3);
+    assert_eq!(plan.sites.iter().map(|s| s.task_slot).collect::<Vec<_>>(), vec![0,1,2]);
+    assert_eq!(plan.sites.iter().map(|s| s.incoming_mask).collect::<Vec<_>>(), vec![0,1,3]);
+    assert_eq!(plan.sites.iter().map(|s| s.new_spill_mask).collect::<Vec<_>>(), vec![1,2,0]);
+    assert_eq!(plan.spills.len(), 2);
+    assert_eq!(plan.spills[0].binding, "signed");
+    assert_eq!(plan.spills[0].ty, Type::Int(IntTy::I64));
+    assert_eq!(plan.spills[1].binding, "unsigned");
+    assert_eq!(plan.spills[1].ty, Type::UInt(UIntTy::U64));
+    assert!(plan.spills.iter().all(|s| !s.mutable));
+    assert!(plan.counted_loop.is_none());
+}
+
+#[test]
+fn wide_task_capture_bounds_and_rejects_unsupported_spills() {
+    let prefix="async fn Producer()->int64 { return 7; } ";
+    let try_worker = |body: &str| build_sources("Main.wang", &[("Main.wang".into(), format!("{prefix} async fn Observe(t:Task<int64>) {{ {body} }} fn main() {{ const p=Producer(); Observe(p); }}"))]);
+    let waits = |n:usize| (0..n).map(|i| format!("const result{i}=await t; ")).collect::<String>();
+    assert!(try_worker(&waits(8)).is_ok());
+    assert!(try_worker(&waits(9)).is_err());
+    assert!(try_worker("const a=await t; const copy=a; const b=await t;").is_err());
+    assert!(try_worker("const a=await t; for i in 0..3 { const item=await t; } const b=await t;").is_err());
+    assert!(try_worker("const a=await t; if(true) {const b=await t;} else {const c=await t;} const d=await t;").is_err());
+    let spills=(0..13).map(|i| format!("const n{i}={i} as int64; ")).collect::<String>();
+    assert!(try_worker(&format!("const a=await t; {spills} const b=await t;")).is_err());
 }

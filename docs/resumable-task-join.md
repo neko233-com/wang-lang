@@ -35,7 +35,7 @@ fn main() {
 
 ## 宽标量捕获续体
 
-宽标量普通 async 生产者可返回 `int64`、`uint64`、`float64`。观察者的显式 `Task<T>` 参数目前只在顶层返回 `void` 的受检普通 async 捕获路径开放，必须恰好一个这种捕获、唯一首句 `const outcome = await task;`；其余捕获仍遵守固定槽和纯操作数约束。直接调用观察者（或受检 `Task.LaunchResumable`）在目标完成之前登记休眠，不占 worker。其他 `Task<T>` 声明位置、动态函数值、宿主导出、复杂控制流或多点活结果仍拒绝，既有 stock TaskResult 路径不变。
+宽标量普通 async 生产者可返回 `int64`、`uint64`、`float64`。观察者的显式 `Task<T>` 参数目前只在顶层返回 `void` 的受检普通 async 捕获路径开放，首句为 `const outcome = await task;`；支持最多八处直线宽 await，每个宽捕获至少等待一次，最多四个固定捕获、十二个已有标量保存槽。每处仅使用该处绑定的结果，可将匹配提取的精确标量跨下一次等待保存；整体结果、引用、循环、分支挂起与其他未证明路径不得跨等待。其余捕获仍遵守固定槽和纯操作数约束。直接调用观察者（或受检 `Task.LaunchResumable`）在各目标完成之前登记休眠，不占 worker。其他 `Task<T>` 声明位置、动态函数值、宿主导出、复杂控制流或多点活结果仍拒绝，既有 stock TaskResult 路径不变。
 
 ~~~wang
 async fn Observe(target: Task<uint64>, output: Channel<int>) {
@@ -55,6 +55,7 @@ async fn Observe(target: Task<uint64>, output: Channel<int>) {
 - [WideTaskContinuation.test.wang](../tests/WideTaskContinuation.test.wang)：Mac strict/source VM/WBC/native 均通过，两个观察者同一目标，最小有符号 64 位整数、最大无符号 64 位整数、64 位浮点负零、取消及失败。
 - `wide_captured_continuation_releases_single_worker_and_cleans_delivery`：仅一个源码 VM worker 时休眠观察者不妨碍独立工作执行，目标取消/观察者取消/错误 kind 均清理登记且无重复尾部。
 - `wide_wbc_continuation_parks_twice_and_retains_exact_prior_outcome`：动态本地生产任务的两处宽等待真实挂起计数至少 2；跨第二次挂起保留第一次结果，未知方法引用不能保存。
+- [MultiScalarSpills.wang](../tests/fixtures/wide-task-resume/MultiScalarSpills.wang)：三个不同宽类型捕获加输出 Channel、三处直线 await；首两个结果仅提取 int64 最小值、uint64 最大值进既有标量槽，末点读取 float64 负零位。Mac 源码 VM/WBC/hosted native CLI 对拍四种终态（成功、第二目标取消、第三目标失败、观察者中途取消）及完全一致输出/错误。源 VM 单 worker 实测每处登记后仍能完成独立 Probe；中途取消清理三目标等待登记并拒绝重复尾部。WBC 同一固定镜像实际观察至少三次挂起；门控延时只防止测试提前完成目标，计数本身为真实挂起证据。计划单测 4/4，拒绝第九处 await、十三个 spill、过期结果引用/别名及循环/分支；不扩展私有帧 ABI。Linux x64 Kiri 静态 ELF 同样实跑四种终态、输出一致（SHA-256 `79192aa4092ebef49e75e865067039a17308729cbffafa548f7c8af32006c962`，network none / 1 CPU / 128 MiB）；Windows 此轮未实跑。
 - [ObserverPressure.wang](../tests/fixtures/wide-task-resume/ObserverPressure.wang)：Mac native 一个门控生产者加 32 个休眠观察者，`ps -M -p PID` 采样真实线程数，基线 2、休眠阶段峰值 2，全部 32 个尾部各执行一次。本轮 Mac hosted 原生证据如上，Linux x64 静态 musl 同样实测通过；Windows 本轮未运行。
 - Linux x64 独立平台门禁：本机缓存 Ubuntu 24.04 amd64 Kiri（network none、1 CPU、128 MiB）运行静态 ELF 的宽任务捕获续体与原有 `ResumableTaskCountedLoop.wang`（Arc 强引用恢复、失败迭代清理、正常图排空），输出全部通过。压力夹具提供可选的调用方自有 phase-marker 文件（避免重定向 stdout 缓冲）：在 `/proc/PID/status` 读取真实线程数，32 个休眠观察者前后基线 2、峰值 2，全部各恢复一次。ELF SHA-256：wide `c66a11f137acdd87eebea4f3521062ddadc289a8de9cfef8f48e1d81b86f3fc0`，counted `200188dada8f46e0857fb5a4f3b2036b56d2c30bcaea4a89731050ad9b6aec5c`，pressure `730008d37ff3c905db03d839d1a31ddcfa732367c02eb374509313086658387b`。目标分类单测 1/1；跨 Linux ARM64 与 Linux `Task.AfterMs` 构建均保持拒绝。本轮不扩展其他目标、不外推至任意异步或物理平台全量生产验收。
 
