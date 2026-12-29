@@ -76,4 +76,6 @@ Six new official partial packages (`wang-kcp`, `wang-s3`, `wang-hdfs`, `wang-spa
 
 The subsequent S3 optional `wang-s3/https` child adds a ninth scoped skill/AGENTS pair, actual native Linux x64 TLS1.3 synthetic signed peer nine modes. Exact cold public four-row graph strict/provenance passed (5024e297); root and child are not additional repository rows.
 
-Current 14 scoped child skill/AGENTS pairs: prior nine plus Doris/https, HDFS/https, Spark/https, Spark/standalone and Flink/https. Exact current manual root source reviews unchanged count6; child skill source/receipt, scoped actual and cold evidence are separate in machine receipts. No runtime/production claim from skills.
+At the earlier big-data stage, 14 scoped child skill/AGENTS pairs: prior nine plus Doris/https, HDFS/https, Spark/https, Spark/standalone and Flink/https. Exact current manual root source reviews unchanged count6; child skill source/receipt, scoped actual and cold evidence are separate in machine receipts. No runtime/production claim from skills.
+
+Current 15 scoped child skill/AGENTS pairs: additional optional wang-pg/pool private single-owner lease receives exact public child skill and AGENTS, actual disposable PostgreSQL and fresh same-source v3 cold installed test. Repository skill totals92 (52 official/40 supplemental) unchanged; child is not another repository or runtime catalog row.

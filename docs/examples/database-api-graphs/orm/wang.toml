@@ -1,0 +1,8 @@
+[package]
+name = "backend-api-orm"
+version = "0.1.0"
+entry = "Main.wang"
+[dependencies]
+orm = { git = "https://github.com/neko233-com/wang-orm", branch = "main" }
+adapter = { git_package = { origin = "https://github.com/neko233-com/wang-orm", branch = "main", subdir = "postgresql" } }
+pg = { git = "https://github.com/neko233-com/wang-pg", branch = "main" }

@@ -1,0 +1,9 @@
+[package]
+name = "backend-api-pool-tls"
+version = "0.1.0"
+entry = "Main.wang"
+[dependencies]
+pg = { git = "https://github.com/neko233-com/wang-pg", branch = "main" }
+pool = { git_package = { origin = "https://github.com/neko233-com/wang-pg", branch = "main", subdir = "pool" } }
+mysql = { git = "https://github.com/neko233-com/wang-mysql", branch = "main" }
+mysql_tls = { git_package = { origin = "https://github.com/neko233-com/wang-mysql", branch = "main", subdir = "tls" } }

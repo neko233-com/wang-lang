@@ -422,8 +422,8 @@
       "status": "partial",
       "aot": "partial",
       "tests": 24,
-      "description": "Local SCRAM and bounded typed binary queries, finite IEEE/date/exact NUMERIC, finite timestamp/timestamptz and UUID live PG16; optional verified native TLS1.3 SSLRequest child prior exact live/cold proof, root TLS-free",
-      "published_main": "1e58cdfd97db51c6b47eac2785d0862d9c297c1d"
+      "description": "Local SCRAM and bounded typed binary queries, finite IEEE/date/exact NUMERIC, finite timestamp/timestamptz and UUID live PG16; optional verified native TLS1.3 SSLRequest child prior exact live/cold proof, root TLS-free; optional single-owner private lease pool actual disposable PG16 reset/rollback/unknown close",
+      "published_main": "6d079526be2438a5bb7c72bd40f890bd50db1381"
     },
     {
       "name": "wang-kafka",
@@ -647,9 +647,9 @@
       "local_only": false,
       "status": "partial",
       "aot": "partial",
-      "tests": 39,
-      "description": "HTTP client/server helpers, bounded text/binary framing and exact fail-closed prepared response policy (actual service VM loopback); optional verified native TLS1.3 HTTPS child, root TLS-free, no full production/platform proof; duplicate Content-Range/ETag refused",
-      "published_main": "10438542735efc1cada32c6839fe6da36e35032d"
+      "tests": 41,
+      "description": "Bounded HTTP client/server root and exact fixed-length HTTPS PUT head; optional verified native TLS1.3 fixed-length writer bounded windows to logical6GiB actual synthetic peer; root TLS-free; no external production",
+      "published_main": "ec19cda03c975cf88c085ef19447426253bcdcb7"
     },
     {
       "name": "wang-protobuf",
@@ -889,24 +889,24 @@
       "path": "libraries/wang-s3",
       "remote": "https://github.com/neko233-com/wang-s3.git",
       "tag": null,
-      "published_main": "ee52473d8e914b2de4e7d5fad4866f4f7e8b0712",
+      "published_main": "517078f74860ebd267782fb01b676279792a8d9a",
       "local_only": false,
       "status": "partial",
       "aot": "partial",
-      "tests": 12,
-      "description": "S3 SigV4, exact signed range, typed pagination, bounded multipart local and optional verified native Linux x64 HTTPS synthetic peer; no live S3/cloud or giant streaming/other targets"
+      "tests": 17,
+      "description": "S3 SigV4 range/pagination/multipart, native verified HTTPS held-stream upload and resumable bounded download segment/checkpoint actual synthetic peers; root TLS-free, no live cloud"
     },
     {
       "name": "wang-hdfs",
       "path": "libraries/wang-hdfs",
       "remote": "https://github.com/neko233-com/wang-hdfs.git",
       "tag": null,
-      "published_main": "6d976e711d4036dccde7563807ab77635c7feff8",
+      "published_main": "4627db60c7915516ed4f5a56a22ac8466fe6237b",
       "local_only": false,
       "status": "partial",
       "aot": "partial",
-      "tests": 5,
-      "description": "Read-only WebHDFS metadata and allowlisted NameNode/DataNode windows, optional native TLS1.3 synthetic peer, internal transport privacy; no real HDFS/Kerberos/write"
+      "tests": 8,
+      "description": "Read-only WebHDFS metadata and allowlisted windows, typed bounded LISTSTATUS_BATCH cursor local and optional verified native TLS1.3 synthetic peer, no real HDFS/Kerberos/write"
     },
     {
       "name": "wang-spark",
