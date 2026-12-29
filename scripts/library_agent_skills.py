@@ -20,6 +20,69 @@ SHA = re.compile(r"[0-9a-f]{40}")
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 
 
+CWANG_START_V1 = "<!-- wang-cwang-policy:v1 -->"
+CWANG_END_V1 = "<!-- /wang-cwang-policy:v1 -->"
+CWANG_POLICY_V1 = """## Native dependency policy
+
+- Default validation is explicit `CWANG=0`. Prefer `CWANG=0 wang check .` and only the affected VM/WBC or supported stock native tests. Keep normal Wang packages free of unnecessary system toolchain/library dependencies.
+- Never silently set `CWANG=1` or retry using a hosted toolchain after a stock failure. Unset transitional behavior or a link-only artifact is not proof of stock native execution. Report unsupported targets and actual gaps honestly.
+- `CWANG=1` is restricted to an explicitly selected, separately documented external C/native-adapter build (such as a reviewed TLS archive or FFI); it is not the normal/default validation gate. Preserve exact dependency pins and do not broaden runtime/platform claims."""
+CWANG_NATIVE_V1 = "- This optional native adapter requires explicit `CWANG=1` and the exact reviewed external archive for its targeted native gate. Keep pure/source checks at `CWANG=0` where supported; do not claim stock native, VM/WBC TLS or unstaged platforms."
+CWANG_HISTORICAL = "- This repository is a frozen historical mirror. Apply current stock validation to the compiler's built-in package, not this mirror; never migrate or re-verify its historical runtime as current production evidence."
+
+# The universal official-feature requirement also includes compiler-owned
+# cross-platform GUI providers and self-drawn controls; no user runtime/toolchain.
+CWANG_START = "<!-- wang-cwang-policy:v2 -->"
+CWANG_END = "<!-- /wang-cwang-policy:v2 -->"
+CWANG_POLICY = """## Native dependency policy
+
+- Default validation and final acceptance for every official Wang library/feature, including optional TLS, H2, H3 and QUIC, require explicit `CWANG=0` with compiler-shipped verified target providers. No user-installed external archive, native library or C toolchain for official features. Prefer only affected VM/WBC or supported stock native tests.
+- Never silently set `CWANG=1` or retry using a hosted toolchain after a stock failure. Unset transitional behavior or a link-only artifact is not proof of stock native execution. Report unsupported targets and actual gaps honestly.
+- `CWANG=1` is restricted to an explicitly selected user-supplied foreign C ABI, dynamic library or external provider. Current official adapters that still need a separately supplied archive may have explicitly selected `CWANG=1` transitional compatibility receipts only; this is not final/default acceptance. Keep exact pins and do not broaden runtime/platform claims."""
+CWANG_NATIVE = "- This official optional native adapter must ultimately work in stock `CWANG=0` with compiler-owned target providers. Its current external-archive `CWANG=1` gate, if any, is transitional only; do not claim stock native, VM/WBC TLS or unstaged platforms until actually verified."
+
+
+def cwang_policy_block(*, external_native: bool = False, historical: bool = False,
+                       version: int = 2) -> str:
+    if version == 1:
+        start, policy, native, end = CWANG_START_V1, CWANG_POLICY_V1, CWANG_NATIVE_V1, CWANG_END_V1
+    elif version == 2:
+        start, policy, native, end = CWANG_START, CWANG_POLICY, CWANG_NATIVE, CWANG_END
+    else:
+        raise ValueError("unknown CWANG policy version")
+    lines = [start, policy]
+    if external_native:
+        lines.append(native)
+    if historical:
+        lines.append(CWANG_HISTORICAL)
+    return "\n".join([*lines, end]) + "\n"
+
+
+def append_cwang_policy(original: bytes, *, external_native: bool = False,
+                        historical: bool = False) -> bytes:
+    """Append v2 or migrate only an exact previous managed v1 block.
+
+    Preserve every unrelated byte. Never replace conflicting, malformed or
+    user-edited policy. Normalize only the managed block's newline style.
+    """
+    newline = b"\r\n" if b"\r\n" in original and b"\n" not in original.replace(b"\r\n", b"") else b"\n"
+    def encoded(version: int) -> bytes:
+        return cwang_policy_block(external_native=external_native,historical=historical,version=version).encode().replace(b"\n",newline)
+    block, previous=encoded(2),encoded(1)
+    start,end=CWANG_START.encode(),CWANG_END.encode()
+    old_start,old_end=CWANG_START_V1.encode(),CWANG_END_V1.encode()
+    if start in original or end in original:
+        if original.count(start)!=1 or original.count(end)!=1 or block not in original or old_start in original or old_end in original:
+            raise ValueError("conflicting or malformed existing CWANG policy marker")
+        return original
+    if old_start in original or old_end in original:
+        if original.count(old_start)!=1 or original.count(old_end)!=1 or previous not in original:
+            raise ValueError("conflicting or malformed previous CWANG policy marker")
+        return original.replace(previous,block,1)
+    separator=b"" if not original or original.endswith(newline*2) else (newline if original.endswith(newline) else newline*2)
+    return original+separator+block
+
+
 def git(repo: Path, *args: str) -> str:
     run = subprocess.run(["git", "-C", str(repo), *args], text=True,
                          capture_output=True, check=False)
@@ -215,7 +278,12 @@ def validate(repo: Path, row: dict, profile: dict) -> str:
         # A newly verified API can be absent from the older reviewed source.
         # Report drift so explicit write can regenerate from current HEAD.
         return "stale-profile"
-    if expected != skill or f".agents/skills/{name}/SKILL.md" not in agents_path.read_text():
+    if expected != skill:
+        # The exact managed rule may also be appended to a generated skill by
+        # a package owner. Accept only that deterministic append, not drift.
+        if append_cwang_policy(expected.encode(), historical=bool(profile.get("historical"))).decode()!=skill:
+            return "stale-profile"
+    if f".agents/skills/{name}/SKILL.md" not in agents_path.read_text():
         return "stale-profile"
     if git(repo, "diff", "--name-only", revision, "HEAD", "--", "src", "wang.toml", "wang.lock", "tests"):
         return "stale-source"
@@ -233,11 +301,22 @@ def write(repo: Path, row: dict, profile: dict) -> str:
         return status
     skill_path, agents_path = safe_paths(repo, name)
     if validate(repo, row, profile) == "checked":
+        old_agent = agents_path.read_bytes()
+        updated = append_cwang_policy(old_agent, historical=bool(profile.get("historical")))
+        if updated != old_agent:
+            agents_path.write_bytes(updated)
         return "checked"
     if skill_path.exists() and MARKER not in skill_path.read_text():
         raise ValueError("existing hand-written skill: review rather than overwrite")
     revision = git(repo, "rev-parse", "HEAD")
     skill, agent = render(repo, row, profile, revision)
+    if skill_path.exists():
+        previous=skill_path.read_bytes()
+        if any(marker.encode() in previous for marker in (CWANG_START,CWANG_START_V1,CWANG_END,CWANG_END_V1)):
+            # Preserve an exact owner-managed policy attached to generated
+            # skill docs, refuse conflicting marker rather than erase it.
+            append_cwang_policy(previous,historical=bool(profile.get("historical")))
+            skill=append_cwang_policy(skill.encode(),historical=bool(profile.get("historical"))).decode()
     skill_path.parent.mkdir(parents=True, exist_ok=True)
     skill_path.write_text(skill)
     if agents_path.exists():
@@ -246,6 +325,10 @@ def write(repo: Path, row: dict, profile: dict) -> str:
             agents_path.write_text(old.rstrip() + f"\n\n## Repository agent skill\n\n- Load [the repository skill](.agents/skills/{name}/SKILL.md) for API routing and validation; preserve the existing rules above.\n")
     else:
         agents_path.write_text(agent)
+    old_agent = agents_path.read_bytes()
+    updated = append_cwang_policy(old_agent, historical=bool(profile.get("historical")))
+    if updated != old_agent:
+        agents_path.write_bytes(updated)
     return validate(repo, row, profile)
 
 

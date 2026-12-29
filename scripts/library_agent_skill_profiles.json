@@ -644,10 +644,11 @@
     "workflow": [
       "Set*/Push* return void and mutate owner; no chaining. Nested insertion and owned Find/GetDoc/GetArray snapshot only at ownership boundary.",
       "Check command result and close connection on protocol failure; use synthetic local OP_MSG fixtures.",
-      "Prefer optional scram child (scram/.agents/skills/wang-mongo-scram/SKILL.md) OpenLocalScram, recoverable operation-only Ping/InsertOne/FindOne/Count/DeleteOne/Close, strict BSON/OP_MSG, explicit unknown/no replay, exact shared crypto SCRAM member. Actual isolated Mongo7.0.50 ARM64 cached DB on matching aarch64 Kiri and Mac VM/native, independent mongosh exact two rows; synthetic peer9/9 each. Trusted loopback only; no TLS."
+      "Prefer optional scram child (scram/.agents/skills/wang-mongo-scram/SKILL.md) OpenLocalScram, recoverable operation-only Ping/InsertOne/FindOne/Count/DeleteOne/Close, strict BSON/OP_MSG, explicit unknown/no replay, exact shared crypto SCRAM member. Actual isolated Mongo7.0.50 ARM64 cached DB on matching aarch64 Kiri and Mac VM/native, independent mongosh exact two rows; synthetic peer9/9 each. Trusted loopback only; no TLS.",
+      "Optional scram-tls member (scram-tls/.agents/skills/wang-mongo-scram-tls/SKILL.md) reuses one bounded private transport/engine; exact mandatory verified TLS1.3 before hello/SCRAM and no fallback; current transitional explicit CWANG=1 external reviewed archive native Linux amd64 guest only; final official TLS requires compiler-shipped stock CWANG=0, not yet verified. Actual disposable TLS-only Mongo7.0.50 ARM64 Kiri + independent Go trust refusal2 and TLS mongosh exact one record; four-row cold strict/native link separate. Pure local explicit Linux stock CWANG=0 actual independent Python fragment/wrong proof2/2 no archive; unset Mac transitional hosted, not stock0."
     ],
     "boundaries": [
-      "Root legacy plaintext/panic-capable permissive BSON is not production default; new optional strict bounded SCRAM subset supports trusted loopback only, no TLS, live external, cursor/multithread/HA or general BSON/driver claim."
+      "Root legacy plaintext/panic-capable permissive BSON is not production default; optional strict SCRAM subset supports trusted loopback or separate mandatory verified TLS1.3 native adapter only. No live external, cursor/multithread/HA or general BSON driver production claim."
     ]
   },
   "wang-crypto": {
@@ -1609,7 +1610,7 @@
     ],
     "manual_review": {
       "source_revision": "9a9e22fe703222a4cde8f7f72f687a760446718e",
-      "skill_revision": "c5bc12d660f215d70afb252183bf9c372b3c4e95",
+      "skill_revision": "b243d12b94ed97d8d5c3ba44d2b4764e255206ec",
       "package_name": "kcp"
     }
   },
@@ -1629,7 +1630,7 @@
     ],
     "manual_review": {
       "source_revision": "ea3e23f62935bc6345b2894054b0919e8fc38d1f",
-      "skill_revision": "beaa3aa02f59e361fad09c9832d8e4be9e4bacc0"
+      "skill_revision": "e85d743a88b0e4b7a40be3dbc062165fc8ede183"
     }
   },
   "wang-hdfs": {
@@ -1649,11 +1650,11 @@
     ],
     "manual_review": {
       "source_revision": "82f2e513d2583a97b26a1ff5c895c853a550765b",
-      "skill_revision": "036ec861a48e653de4495212ff4badb36d186a7e"
+      "skill_revision": "2f31797e6beecd3b5d4b3a58dba15201fc62e313"
     }
   },
   "wang-spark": {
-    "description": "Typed bounded Spark monitoring, optional verified native HTTPS synthetic peer, separate explicit standalone diagnostic submission/status; no real cluster/compute/Connect",
+    "description": "Typed bounded Spark REST monitoring, optional native HTTPS synthetic, standalone diagnostic and local finite Spark Connect h2c/Arrow scalar subset; no live cluster/engine",
     "api": [
       "DecodeApplications",
       "DecodeJobs",
@@ -1674,8 +1675,8 @@
       "Only the scoped current receipt; no production/platform implication."
     ],
     "manual_review": {
-      "source_revision": "eaddbcdb4a90e406b642c3ab1d7cbd89bc1a5857",
-      "skill_revision": "eaddbcdb4a90e406b642c3ab1d7cbd89bc1a5857"
+      "source_revision": "90d13c8e8a22d4e70524190bc815073610308c95",
+      "skill_revision": "471fa8607cb07f3f02e0ca714363188c0af435e0"
     }
   },
   "wang-doris": {
@@ -1693,7 +1694,7 @@
     ],
     "manual_review": {
       "source_revision": "6d315c7569e5ec9349e26e58db328db7e86d6edd",
-      "skill_revision": "6d315c7569e5ec9349e26e58db328db7e86d6edd"
+      "skill_revision": "ba23c0e5a4f509ce3210bb29e2870155fc010999"
     }
   },
   "wang-flink": {
@@ -1731,7 +1732,7 @@
     ],
     "manual_review": {
       "source_revision": "6756500f59b76df3aa8deb219072e679fd021da6",
-      "skill_revision": "6756500f59b76df3aa8deb219072e679fd021da6"
+      "skill_revision": "0f23474d98ff04fc8fd9cb816e41c561a74a8e7b"
     }
   }
 }

@@ -125,5 +125,59 @@ class LibraryAgentSkillFixture(unittest.TestCase):
         self.assertEqual(agent.read_text().count(".agents/skills/wang-fixture/SKILL.md"), 1)
 
 
+    def test_cwang_policy_idempotent_preserves_original_bytes(self):
+        original = b"# Existing\r\nKeep trailing spaces.  \r\n"
+        updated = skills.append_cwang_policy(original)
+        self.assertTrue(updated.startswith(original))
+        self.assertIn(b"CWANG=0", updated)
+        self.assertNotIn(b"\n", updated.replace(b"\r\n", b""))
+        self.assertEqual(skills.append_cwang_policy(updated), updated)
+        native = skills.append_cwang_policy(b"existing", external_native=True)
+        self.assertIn(skills.CWANG_NATIVE.encode(), native)
+        self.assertEqual(skills.append_cwang_policy(native, external_native=True), native)
+        with self.assertRaisesRegex(ValueError, "conflicting"):
+            skills.append_cwang_policy(native)
+        with self.assertRaisesRegex(ValueError, "conflicting"):
+            skills.append_cwang_policy(b"existing\n" + skills.CWANG_START.encode())
+
+    def test_generator_preserves_and_adds_rule_to_existing_checked_agent(self):
+        self.assertEqual(skills.write(self.repo, self.row, self.profile), "checked")
+        path = self.repo / "AGENTS.md"
+        data = path.read_bytes()
+        self.assertIn(skills.CWANG_START.encode(), data)
+        self.assertEqual(data.count(skills.CWANG_START.encode()), 1)
+        self.git("add", "AGENTS.md", ".agents")
+        self.git("commit", "-qm", "docs")
+        self.assertEqual(skills.write(self.repo, self.row, self.profile), "checked")
+        self.assertEqual(path.read_bytes(), data)
+
+
+    def test_v1_managed_policy_migration_preserves_unrelated_content(self):
+        original = b"# Existing\nKeep precisely.  \n\n"
+        old = skills.cwang_policy_block(external_native=True,version=1).encode()
+        tail = b"\n# Unrelated user note\nNever replace this.\n"
+        updated = skills.append_cwang_policy(original+old+tail,external_native=True)
+        expected = original+skills.cwang_policy_block(external_native=True).encode()+tail
+        self.assertEqual(updated,expected)
+        self.assertIn(b"compiler-shipped verified target providers",updated)
+        self.assertIn(b"transitional only",updated)
+        self.assertNotIn(skills.CWANG_START_V1.encode(),updated)
+        self.assertEqual(skills.append_cwang_policy(updated,external_native=True),updated)
+        with self.assertRaisesRegex(ValueError,"malformed previous"):
+            skills.append_cwang_policy(original+old.replace(b"exact reviewed",b"modified")+tail,external_native=True)
+
+
+    def test_generated_skill_accepts_exact_owner_appended_policy(self):
+        self.assertEqual(skills.write(self.repo,self.row,self.profile),"checked")
+        path=self.repo/".agents/skills/wang-fixture/SKILL.md"
+        path.write_bytes(skills.append_cwang_policy(path.read_bytes()))
+        self.git("add","AGENTS.md",".agents");self.git("commit","-qm","owner policy")
+        self.assertEqual(skills.validate(self.repo,self.row,self.profile),"checked")
+        self.assertIn(skills.CWANG_START.encode(),path.read_bytes())
+        self.profile["workflow"].append("New reviewed workflow.")
+        self.assertEqual(skills.write(self.repo,self.row,self.profile),"checked")
+        self.assertIn(skills.CWANG_START.encode(),path.read_bytes())
+
+
 if __name__ == "__main__":
     unittest.main()

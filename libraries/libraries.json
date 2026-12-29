@@ -674,8 +674,8 @@
       "status": "partial",
       "aot": "partial",
       "tests": 5,
-      "description": "Legacy BSON/OP_MSG and optional recoverable bounded local SCRAM-SHA256 standalone typed CRUD, actual disposable MongoDB7; no TLS or general driver",
-      "published_main": "5b973108a05333c4e3a5d9d9cbcd09b75af23e1f"
+      "description": "Legacy BSON/OP_MSG and optional shared recoverable bounded SCRAM-SHA256 standalone CRUD trusted local or mandatory verified native TLS1.3, actual disposable Mongo7 and pure stock Linux fixture; no general production driver",
+      "published_main": "a96a184984584ff4c66c4bf2104f325b2c02ffa5"
     },
     {
       "name": "wang-crypto",
@@ -916,12 +916,12 @@
       "path": "libraries/wang-spark",
       "remote": "https://github.com/neko233-com/wang-spark.git",
       "tag": null,
-      "published_main": "eaddbcdb4a90e406b642c3ab1d7cbd89bc1a5857",
+      "published_main": "90d13c8e8a22d4e70524190bc815073610308c95",
       "local_only": false,
       "status": "partial",
       "aot": "partial",
       "tests": 5,
-      "description": "Typed bounded Spark monitoring, optional verified native HTTPS synthetic peer, separate explicit standalone diagnostic submission/status; no real cluster/compute/Connect"
+      "description": "Bounded Spark monitoring/standalone diagnostics and optional local finite Spark Connect v4 ExecutePlan + narrow exact Arrow scalar int32/int64/float64 bits, actual synthetic stock Linux; no real cluster/engine"
     },
     {
       "name": "wang-doris",

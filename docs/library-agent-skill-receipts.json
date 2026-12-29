@@ -30,7 +30,8 @@
       "docs_only": true,
       "agent_commit": "604a85609d9e9b91da2cb60aec0b359b1b71b680",
       "updated_skill_only": true,
-      "entropy_guidance": "Explicit desktop Crypto.SecureRandomBytes Result usage and protocol format documentation only; current runtime sources unchanged, no new network/auth proof."
+      "entropy_guidance": "Explicit desktop Crypto.SecureRandomBytes Result usage and protocol format documentation only; current runtime sources unchanged, no new network/auth proof.",
+      "cwang_policy_verified_remote_head": "63907fa72030a97e306497e2d80288bb0e391a00"
     },
     {
       "repository": "neko233-com/wang-mysql",
@@ -92,7 +93,8 @@
         "structural_only": 137,
         "inventory_sha256": "8ad299a353cc68107c3ff3c6a31d4389eab749a4f5d091470d1990546d5f25dc",
         "deterministic_check": true
-      }
+      },
+      "cwang_policy_verified_remote_head": "4b41166fd69991bc67e34b5398cf4529180de5b3"
     },
     {
       "repository": "neko233-com/wang-cache",
@@ -105,7 +107,8 @@
       "skill_commit": "b7635599ed4aba920b1bf54489f7af45fce46fa5",
       "skill_path": ".agents/skills/wang-cache/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "67f6fbe35f09ebb6dcb154c60506a1e6b55fe596"
     },
     {
       "repository": "neko233-com/wang-guava",
@@ -118,7 +121,8 @@
       "skill_commit": "5df2a38966577617f4a4d260840c6748971ee2da",
       "skill_path": ".agents/skills/wang-guava/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "ab50c16c3e99ec0e1eea95440fb2c9e81dd0ffa1"
     },
     {
       "repository": "neko233-com/wang-orm",
@@ -177,7 +181,8 @@
         "structural_only": 73,
         "inventory_sha256": "890772c33dbe2a41dc7f35d163f55b1ecbf27761eeb0747d3f4696dcc54556ab",
         "deterministic_check": true
-      }
+      },
+      "cwang_policy_verified_remote_head": "4945a0ec35a62d3ae1de78bd03ea6454bbb70c92"
     },
     {
       "repository": "neko233-com/wang-pg",
@@ -254,7 +259,8 @@
         "inventory_sha256": "2725de6d3a5ca731f66a1dcdfb03604b481de56ce027c18d4795b6f3ac5e047c",
         "deterministic_check": true
       },
-      "entropy_guidance": "Explicit desktop Crypto.SecureRandomBytes Result usage and protocol format documentation only; current runtime sources unchanged, no new network/auth proof."
+      "entropy_guidance": "Explicit desktop Crypto.SecureRandomBytes Result usage and protocol format documentation only; current runtime sources unchanged, no new network/auth proof.",
+      "cwang_policy_verified_remote_head": "0549ad294472b391ab8e5a87fac5a2ba15b963ea"
     },
     {
       "repository": "neko233-com/wang-kafka",
@@ -267,7 +273,8 @@
       "skill_commit": "760ef9a72846231339431b438256aa32083e376e",
       "skill_path": ".agents/skills/wang-kafka/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "6b4d9232ae3a35f689f06db267d92e24b996d8dc"
     },
     {
       "repository": "neko233-com/wang-jwt",
@@ -281,7 +288,8 @@
       "skill_path": ".agents/skills/wang-jwt/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": true,
-      "entropy_guidance": "Explicit desktop Crypto.SecureRandomBytes Result usage and protocol format documentation only; current runtime sources unchanged, no new network/auth proof."
+      "entropy_guidance": "Explicit desktop Crypto.SecureRandomBytes Result usage and protocol format documentation only; current runtime sources unchanged, no new network/auth proof.",
+      "cwang_policy_verified_remote_head": "de816c095e541aa1e81591cada9e7423f4101e1c"
     },
     {
       "repository": "neko233-com/wang-id",
@@ -294,7 +302,8 @@
       "skill_commit": "88ee31a70b5871a9091f7c0fd173004f5ced3e36",
       "skill_path": ".agents/skills/wang-id/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "ecb1a52e8716145574a8c9d6abb23cadd931eb7a"
     },
     {
       "repository": "neko233-com/wang-csv",
@@ -307,7 +316,8 @@
       "skill_commit": "038f0e52d0dbf04ccadb3d181945663f5d5f8746",
       "skill_path": ".agents/skills/wang-csv/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "cc5cfa3fb4207634fa426f7900f15bf50d58d077"
     },
     {
       "repository": "neko233-com/wang-mail",
@@ -320,7 +330,8 @@
       "skill_commit": "8aea2f78e79c1548b3fa80ad87c5970fccda6be5",
       "skill_path": ".agents/skills/wang-mail/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "efb67535452f4195fe9ac51eb88a742452192db1"
     },
     {
       "repository": "neko233-com/wang-prometheus",
@@ -334,7 +345,8 @@
       "skill_path": ".agents/skills/wang-prometheus/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": true,
-      "updated_skill_only": true
+      "updated_skill_only": true,
+      "cwang_policy_verified_remote_head": "4327cc1b8e4cf828c7b328ae33fa6c8f2050d72e"
     },
     {
       "repository": "neko233-com/wang-bytemsg233",
@@ -347,7 +359,8 @@
       "skill_commit": "30018a42884028ee53f59e5f47fb6a9049adc3fb",
       "skill_path": ".agents/skills/wang-bytemsg233/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "d38b143abe4b4aa0e27bd1c58affbb5f10a408d8"
     },
     {
       "repository": "neko233-com/wang-qcp",
@@ -360,7 +373,8 @@
       "skill_commit": "b1d52733678efb4692a625707365b66b28f7a977",
       "skill_path": ".agents/skills/wang-qcp/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "9048fdadaa412c6b8c45756774e0c86e980a1d6b"
     },
     {
       "repository": "neko233-com/wang-url",
@@ -373,7 +387,8 @@
       "skill_commit": "57112a72db3cd633a2c97f5806f18a851a12f389",
       "skill_path": ".agents/skills/wang-url/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "3a9816da5423d3b2a2846207082d00a8796c843b"
     },
     {
       "repository": "neko233-com/wang-base64",
@@ -386,7 +401,8 @@
       "skill_commit": "cb0c690614e11482d2164caa4ec407cd9839f044",
       "skill_path": ".agents/skills/wang-base64/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "69a7823c366a24a0aaf8cd76ee621642fb389248"
     },
     {
       "repository": "neko233-com/wang-semver",
@@ -399,7 +415,8 @@
       "skill_commit": "c5b7ee6d2bf3c46b5e633821d01f670eb9cde2fa",
       "skill_path": ".agents/skills/wang-semver/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "8bb72d6354a67601120a9d5452bfeb005cf5d670"
     },
     {
       "repository": "neko233-com/wang-retry",
@@ -412,7 +429,8 @@
       "skill_commit": "6e30c484746466527feb88f7e06a9a86484b47f1",
       "skill_path": ".agents/skills/wang-retry/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "9d2f1c17a7ff7864b136997712a7d47c8a2b104e"
     },
     {
       "repository": "neko233-com/wang-pool",
@@ -425,7 +443,8 @@
       "skill_commit": "78c0a44726aaa6496ba95a2789b1beb1462319d9",
       "skill_path": ".agents/skills/wang-pool/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "19b166e2b0055cf4ec3aa8d07062803212038a6b"
     },
     {
       "repository": "neko233-com/wang-ringbuffer",
@@ -438,7 +457,8 @@
       "skill_commit": "d2368d4ee0ccacec696ce19be82e312bc4b4b2c1",
       "skill_path": ".agents/skills/wang-ringbuffer/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "49f90bb2f8b92970dfbc0a4d4b93d66f3c4d8a2b"
     },
     {
       "repository": "neko233-com/wang-bloom",
@@ -451,7 +471,8 @@
       "skill_commit": "a8e7f672b83185a4ef27036c8d6588dfa841200c",
       "skill_path": ".agents/skills/wang-bloom/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "be7b0d01780be4cef4da06ec83c0bc1a2e0ebc6a"
     },
     {
       "repository": "neko233-com/wang-validation",
@@ -464,7 +485,8 @@
       "skill_commit": "c35723bcf376f1db46ae9ac8851bf47a4ec3d3af",
       "skill_path": ".agents/skills/wang-validation/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "9772a39c5b021d9b31cef7538fb2564cc1ad21ea"
     },
     {
       "repository": "neko233-com/wang-log",
@@ -477,7 +499,8 @@
       "skill_commit": "d224bc572404267ff1dd98850aaeab60048318e8",
       "skill_path": ".agents/skills/wang-log/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "879da80db05bbf44bfb1404138d1ea83762d13b9"
     },
     {
       "repository": "neko233-com/wang-otel",
@@ -490,7 +513,8 @@
       "skill_commit": "18d3954caff455b80323acdeb9767e44c0653605",
       "skill_path": ".agents/skills/wang-otel/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "d7d9df5e268291a65cabceaa24a67769105fc68e"
     },
     {
       "repository": "neko233-com/wang-timeutil",
@@ -503,7 +527,8 @@
       "skill_commit": "a4c17a12ece4555493a12d6791bf19c756f331bb",
       "skill_path": ".agents/skills/wang-timeutil/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "0c1b8b7d495bed9097d200d641f8308ed68452c7"
     },
     {
       "repository": "neko233-com/wang-uuid",
@@ -518,17 +543,18 @@
       "agent_path": "AGENTS.md",
       "docs_only": true,
       "updated_skill_only": true,
-      "verification_scope": "Legacy New/V7 preserved seeded/backend-dependent behavior; const migration and RFC Variant10 only8–B correction. Explicit secure RFC9562 V4/V7 exact bound Unix48 ms+OS entropy Result. Actual strict, VM/native6/6 and private golden1/1 each, WBC affected1, ordinary wall timestamp/OS smoke actual Mac VM/native and Linux x64 static Kiri PASS. No Windows actual or monotonic/secret-token guarantee."
+      "verification_scope": "Legacy New/V7 preserved seeded/backend-dependent behavior; const migration and RFC Variant10 only8–B correction. Explicit secure RFC9562 V4/V7 exact bound Unix48 ms+OS entropy Result. Actual strict, VM/native6/6 and private golden1/1 each, WBC affected1, ordinary wall timestamp/OS smoke actual Mac VM/native and Linux x64 static Kiri PASS. No Windows actual or monotonic/secret-token guarantee.",
+      "cwang_policy_verified_remote_head": "80a13519ea81e150517f26eb4dc5fdbe7a8a1c9a"
     },
     {
       "repository": "neko233-com/wang-http",
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "369b94e6203daab8cd449a14500f6904bc4c0ea8",
+      "verified_remote_head": "d1bf4b1efe51d09eb4f1bf2934a0b2ec751d28f7",
       "status": "published",
       "source_revision": "9697fb051a748dc016437ac3d7295254a0d5a1cb",
-      "skill_commit": "369b94e6203daab8cd449a14500f6904bc4c0ea8",
+      "skill_commit": "d1bf4b1efe51d09eb4f1bf2934a0b2ec751d28f7",
       "skill_path": ".agents/skills/wang-http/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": true,
@@ -541,7 +567,7 @@
           "skill_path": "https/.agents/skills/wang-http-https/SKILL.md",
           "agent_path": "https/AGENTS.md",
           "source_revision": "9697fb051a748dc016437ac3d7295254a0d5a1cb",
-          "skill_commit": "8256131006482d9e435421b91d5cdafe757853ac",
+          "skill_commit": "d1bf4b1efe51d09eb4f1bf2934a0b2ec751d28f7",
           "verification": "Verified native TLS1.3 private fixed-length writer with explicit one bodyless100 before strict final actual19/19, 1MiB+1, no replay/redirect/Expect; ordinary strict retained. Exact cold HDFS/HTTP four-row strict12/441/66, VM no-network, installed22/12 direct API provenance ebbb992ea3626718249a6ad87da0d9e3e3f5eb2d87e6c8514f7f5c94de120842.",
           "reproducibility": "explicit --reachable on Wang core a1e0a916, max depth 512, same exact snapshot lock",
           "historical_source_revision": "2ed83e615e8d610656d9cceb45221002a0f5397c",
@@ -552,7 +578,8 @@
           "previous_cold_lock_sha256": "256abdd5f4f0bc29f37ca132a7ad04371fff7d04f08f01dc274c39df47b3755e"
         }
       ],
-      "verification_scope": "Root prior fixed/Continue standalone scopes retained. Optional verified native TLS fixed-length PUT with explicit one bodyless100 before strict final, including before streamed body, synthetic actual19/19 including 1MiB+1, strict10/380/54, current exact HDFS/HTTP four-row cold strict12/441/66 and VM no-network; child22/12 API direct provenance. No live service."
+      "verification_scope": "Root prior fixed/Continue standalone scopes retained. Optional verified native TLS fixed-length PUT with explicit one bodyless100 before strict final, including before streamed body, synthetic actual19/19 including 1MiB+1, strict10/380/54, current exact HDFS/HTTP four-row cold strict12/441/66 and VM no-network; child22/12 API direct provenance. No live service.",
+      "cwang_policy_verified_remote_head": "a3198675fd51ebab46e8937aa89146b9d3f8c519"
     },
     {
       "repository": "neko233-com/wang-protobuf",
@@ -565,35 +592,52 @@
       "skill_commit": "8609bfb3ee28944938191b22cbcb41f43a549ec2",
       "skill_path": ".agents/skills/wang-protobuf/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "bf91a98285ec0128629638291c9a7d2a52d26fd2"
     },
     {
       "repository": "neko233-com/wang-mongo",
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "149852e61297027b301e3c4caf4d65f821059635",
+      "verified_remote_head": "f3c118293dca00d7353b7d5dc23171f884836dc9",
       "status": "published",
-      "source_revision": "5b973108a05333c4e3a5d9d9cbcd09b75af23e1f",
-      "skill_commit": "149852e61297027b301e3c4caf4d65f821059635",
+      "source_revision": "a96a184984584ff4c66c4bf2104f325b2c02ffa5",
+      "skill_commit": "f3c118293dca00d7353b7d5dc23171f884836dc9",
       "skill_path": ".agents/skills/wang-mongo/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": true,
-      "verification_scope": "Legacy root unchanged, no production default. Optional recoverable standalone local SCRAM-SHA256 explicit auth, strict BSON/OP_MSG, exact typed bounded CRUD actual cached Mongo7.0.50 ARM64 matching Kiri daemon 512MiB1CPU and Mac VM/native; independent mongosh exact two committed records. Independent Python peer9/9 each, exact cold nested2/2 each. No TLS/remote.",
+      "verification_scope": "Shared bounded Mongo SCRAM engine, trusted local actual historical Mongo7.0.50 CRUD and current adjacent synthetic9/9+admission2/2 each transitional hosted Mac. Actual explicit CWANG=0 stock Linux amd64 target guest on AArch64 Kiri pure peer2/2; optional TLS current transitional CWANG=1 native guest actual mandatory TLS1.3 real disposable Mongo7 + independent trust negatives and one exact committed row. Stock0 TLS currently rejected; final compiler-shipped provider pending. Exact four-row cold strict/native link separate, no production.",
       "subpackage_skills": [
         {
           "package": "wang-mongo-scram",
           "subdir": "scram",
-          "source_revision": "5b973108a05333c4e3a5d9d9cbcd09b75af23e1f",
-          "skill_commit": "149852e61297027b301e3c4caf4d65f821059635",
+          "source_revision": "a96a184984584ff4c66c4bf2104f325b2c02ffa5",
+          "skill_commit": "f3c118293dca00d7353b7d5dc23171f884836dc9",
           "skill_path": "scram/.agents/skills/wang-mongo-scram/SKILL.md",
           "agent_path": "scram/AGENTS.md",
-          "verification": "Strict source5/189/23; actual Mac VM/native both Mongo7.0.50 disposable SCRAM-SHA256-only user typed CRUD/wrong auth, duplicate write unknown close; independent exact two rows/no residue. Synthetic Python peer9/9 each wrong proof/nonce/conversation/duplicate/fragment/third round/timeout/BSON/correlation. Cold strict6/190/23 nested2/2 each unchanged. Trusted loopback only no TLS, no user database.",
+          "verification": "Shared trusted single connection transport engine and private local wrapper; current adjacent independent Python9/9 and pure2/2 each Mac VM/native transitional unset. Explicit CWANG=0 Linux stock in-tree ELF b09141b7 actual fragment/wrong proof2/2 amd64 guest on ARM64 Kiri, no external archive/compiler in guest; previous actual cached Mongo7 CRUD and cold nested2/2 historical.",
           "crypto_source": "19bcc762daa36fda8e96c394311f5e5e4b82dc1f",
           "cold_lock_sha256": "291ff9d96f7154e60ed599c73138cde55a73cec505f33c756dc60e165e626320",
-          "compiler_sha256": "2dcb5f22773f6d4a134db167619eaa9b3b5f58f4fabc22b122f50b03136f3882"
+          "compiler_sha256": "2dcb5f22773f6d4a134db167619eaa9b3b5f58f4fabc22b122f50b03136f3882",
+          "historical_source_revision": "5b973108a05333c4e3a5d9d9cbcd09b75af23e1f",
+          "current_cold_lock_sha256": "cf4ce2ced28d88db100cb4846f3446946f6bc291bb4ea5c889a7ed7f449901c4"
+        },
+        {
+          "package": "wang-mongo-scram-tls",
+          "subdir": "scram-tls",
+          "source_revision": "a96a184984584ff4c66c4bf2104f325b2c02ffa5",
+          "skill_commit": "f3c118293dca00d7353b7d5dc23171f884836dc9",
+          "skill_path": "scram-tls/.agents/skills/wang-mongo-scram-tls/SKILL.md",
+          "agent_path": "scram-tls/AGENTS.md",
+          "verification": "Current transitional explicit CWANG=1 mandatory verified native TLS1.3 actual disposable Mongo7.0.50 ARM64 matching Kiri daemon, amd64 guest; Go two ClientHello trust failures no handshake/plaintext, actual wrong auth/name and typed CRUD; independent TLS mongosh exact one row/no residue. Explicit CWANG=0 external archive rejected before output; final official bundled provider pending. Cold strict8/234/30 and native link separate.",
+          "cold_lock_sha256": "cf4ce2ced28d88db100cb4846f3446946f6bc291bb4ea5c889a7ed7f449901c4",
+          "compiler_sha256": "00463a9a0f02204f36873916923f59156105b8ca357412517121f124ed9d32a3",
+          "elf_sha256": "09457743ee2111708b15db6b4beb98d4e2244596c083ce3657c4b882cbdf8d48",
+          "cold_link_elf_sha256": "445dfb94a49dde0d79b86c788862859483c26196a6153514207d75448ce120d2"
         }
-      ]
+      ],
+      "cwang_policy_verified_remote_head": "f3c118293dca00d7353b7d5dc23171f884836dc9"
     },
     {
       "repository": "neko233-com/wang-crypto",
@@ -620,7 +664,8 @@
           "compiler_sha256": "2dcb5f22773f6d4a134db167619eaa9b3b5f58f4fabc22b122f50b03136f3882",
           "cold_graph_lock_sha256": "291ff9d96f7154e60ed599c73138cde55a73cec505f33c756dc60e165e626320"
         }
-      ]
+      ],
+      "cwang_policy_verified_remote_head": "9ff37e035f4bf2aa5fff70442092476bf8fe5ccd"
     },
     {
       "repository": "neko233-com/wang-codec",
@@ -633,7 +678,8 @@
       "skill_commit": "b10c2a520ad1a1815d49c23117955ed9e9881750",
       "skill_path": ".agents/skills/wang-codec/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "48a6c9b74f75c42ce19e78f3f767e3c0f94fb984"
     },
     {
       "repository": "neko233-com/wang-obj",
@@ -646,7 +692,8 @@
       "skill_commit": "df2754ef6f864fdb939bc6db77155a5650c96c7c",
       "skill_path": ".agents/skills/wang-obj/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "782eb5a7ce4cb67c96004a00a8b9a58c1607b567"
     },
     {
       "repository": "neko233-com/wang-tiled",
@@ -659,7 +706,8 @@
       "skill_commit": "b15f61ca1567d75a4ef6c19f65fdd36e5248c0f2",
       "skill_path": ".agents/skills/wang-tiled/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "1db1b0b83587684272bdf2cf148c94a6bc913a92"
     },
     {
       "repository": "neko233-com/wang-lz4",
@@ -672,7 +720,8 @@
       "skill_commit": "a3a1ef98e62cf4857695ab91aad478f1d8c0b99c",
       "skill_path": ".agents/skills/wang-lz4/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "df649101523af9f2229e28c9e6121243c2570034"
     },
     {
       "repository": "neko233-com/wang-gltf",
@@ -685,7 +734,8 @@
       "skill_commit": "170526aed275b0949cd9cc02327c322d0bedcf06",
       "skill_path": ".agents/skills/wang-gltf/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "7029f8a30c66bda56ed691aef2005298fb653dea"
     },
     {
       "repository": "neko233-com/wang-aseprite",
@@ -698,7 +748,8 @@
       "skill_commit": "6ef44b032bbd8e6b72e47b9c4be90f3e31b96c0d",
       "skill_path": ".agents/skills/wang-aseprite/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "ca6c49873234dc6224b4d239a3999db989c73e7a"
     },
     {
       "repository": "neko233-com/wang-nats",
@@ -711,7 +762,8 @@
       "skill_commit": "6fb175287f161190036862ddc4f6d949bb4c8b13",
       "skill_path": ".agents/skills/wang-nats/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "c1627f8153073608512a2d285d7557ac3f85b13f"
     },
     {
       "repository": "neko233-com/wang-elasticsearch",
@@ -724,7 +776,8 @@
       "skill_commit": "aa3ae1148faa483a575877ed3a35b535c949a9d3",
       "skill_path": ".agents/skills/wang-elasticsearch/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "ad6716610128dd8b89ef2c2df5ab9ac45ce267fa"
     },
     {
       "repository": "neko233-com/wang-config",
@@ -737,7 +790,8 @@
       "skill_commit": "99a8c339c6818ddaa24880cea765ec63232abd8d",
       "skill_path": ".agents/skills/wang-config/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "4c651969ebcbb13df42946559bddfe30e6212cf7"
     },
     {
       "repository": "neko233-com/wang-jobs",
@@ -763,7 +817,8 @@
           "verification": "actual Mac VM/native strict3/3 and disposable Redis8 ACL concurrent claim, exact fencing and terminal lifecycle; fresh cold v3 application exact jobs e6f7a6f + historical Redis root47ee104 with resolver cc71171a, offline strict VM/native actual ACL lifecycle, lock d7479273",
           "reproducibility": "explicit two direct alias --install/--commit ordered named branch --reachable pairs, same immutable exact snapshots, no implicit transitive acquisition; checked child v2 exact external root pin preserved"
         }
-      ]
+      ],
+      "cwang_policy_verified_remote_head": "08ce856181a5170fbef945f8fef291f512608cc9"
     },
     {
       "repository": "neko233-com/wang-ai",
@@ -790,7 +845,8 @@
           "verification": "real installed four-row two-snapshot v3 lock (HTTP/HTTPS 76aa1faa26665c7aea378f7d384d2caf575b30d1), strict consumer and Linux x64 native 13 synthetic Go TLS1.3 modes; no provider/tool execution",
           "reproducibility": "actual cold public historical four-row v3 lock on new --reachable core a1e0a916; offline strict and pure admission, unchanged lock SHA256 c388e806894f24cc830c935edc9c2aa2cefcd43643d914e967377e0f45b456bf"
         }
-      ]
+      ],
+      "cwang_policy_verified_remote_head": "c256fcb77f72d356202702203f55292cdc51d30a"
     },
     {
       "repository": "neko233-com/wang-openapi",
@@ -803,7 +859,8 @@
       "skill_commit": "0500b50c188639db5b8610f417ba51daaa5a6114",
       "skill_path": ".agents/skills/wang-openapi/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "0f9580ef5b8767ba31ff2c9b4e2684f03ca19072"
     },
     {
       "repository": "neko233-com/wang-clickhouse",
@@ -829,7 +886,8 @@
           "skill_commit": "1dd80777d8a844d5da600aa52d5b421b948debc3",
           "verification": "exact cold installed 4-row v3 graph (HTTP/HTTPS b1b89ca4fe805ac4a7ede1e0072dd90020861dc0), offline strict ordinary native build, actual Kiri Linux x64 independent Go TLS1.3 peer 15 modes; no live database"
         }
-      ]
+      ],
+      "cwang_policy_verified_remote_head": "5f4f0c0c326e54f45a4f2a359ce21c0f0bcc7dac"
     },
     {
       "repository": "neko233-com/wang-websocket",
@@ -844,7 +902,8 @@
       "agent_path": "AGENTS.md",
       "docs_only": true,
       "updated_skill_only": true,
-      "entropy_guidance": "Explicit desktop Crypto.SecureRandomBytes Result usage and protocol format documentation only; current runtime sources unchanged, no new network/auth proof."
+      "entropy_guidance": "Explicit desktop Crypto.SecureRandomBytes Result usage and protocol format documentation only; current runtime sources unchanged, no new network/auth proof.",
+      "cwang_policy_verified_remote_head": "97cde4bd13ed9fd5fa79ae460a7e6a658a8f7ec5"
     },
     {
       "repository": "neko233-com/wang-bytes",
@@ -857,7 +916,8 @@
       "skill_commit": "4c7bce4274913375f9e20c83b2b53936663ccae0",
       "skill_path": ".agents/skills/wang-bytes/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "75c7845a1b53cef0519abba4428d9d6677bda095"
     },
     {
       "repository": "neko233-com/wang-grpc",
@@ -873,7 +933,8 @@
       "docs_only": true,
       "agent_commit": "d8ca0e200d60b51785f9d504f363424eb028029d",
       "updated_skill_only": true,
-      "cold_installed_receipt": "exact grpc633e4e0+bytes44e15f7 v3 lock d078ed1f67dbaed527ae94adb638bb348740a83a9ac87b3b732513b32bf1e17d, installed nested list/VM/native1/1 and ordinary peer3/3 each; receipt 0f02cd5, source unchanged"
+      "cold_installed_receipt": "exact grpc633e4e0+bytes44e15f7 v3 lock d078ed1f67dbaed527ae94adb638bb348740a83a9ac87b3b732513b32bf1e17d, installed nested list/VM/native1/1 and ordinary peer3/3 each; receipt 0f02cd5, source unchanged",
+      "cwang_policy_verified_remote_head": "d8413a4daa8d250ca84771c5b4196de1cd6a985d"
     },
     {
       "repository": "neko233-com/wang-av",
@@ -886,7 +947,8 @@
       "skill_commit": "7d0830addd4268266a788be60edd7e29e857c4a3",
       "skill_path": ".agents/skills/wang-av/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "828d5700b0179f837b759121f764af18c16e8c2a"
     },
     {
       "repository": "neko233-com/wang-base32",
@@ -899,7 +961,8 @@
       "skill_commit": "95890db10712124548887f0db4890fb533ce85e2",
       "skill_path": ".agents/skills/wang-base32/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "be644b311abfeb0d4ebc61c445adddfe024e012d"
     },
     {
       "repository": "neko233-com/wang-crc",
@@ -912,7 +975,8 @@
       "skill_commit": "d0242fc9b95417e9d1611916202f73b5c46ca895",
       "skill_path": ".agents/skills/wang-crc/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "f5915e7c62b345cfef2df0e2b4b1e57c1af2247d"
     },
     {
       "repository": "neko233-com/wang-deflate",
@@ -925,7 +989,8 @@
       "skill_commit": "f516eaf453469ba9ef09638c0a36faf88fc1c44b",
       "skill_path": ".agents/skills/wang-deflate/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "9e0760b1d43ae6d0eb0d97d9d2074428cf8a0a4e"
     },
     {
       "repository": "neko233-com/wang-gpu",
@@ -938,7 +1003,8 @@
       "skill_commit": "594960c60399c241591c05f5cf578558f49367a3",
       "skill_path": ".agents/skills/wang-gpu/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "48661d7085771322237edb0f51cd8eb26275c646"
     },
     {
       "repository": "neko233-com/wang-ini",
@@ -951,7 +1017,8 @@
       "skill_commit": "d3df7c552ba61b0518b994a6e2ae5e243da49691",
       "skill_path": ".agents/skills/wang-ini/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "839cc9032438e0f2e2c7041a915a65fb48a34555"
     },
     {
       "repository": "neko233-com/wang-json",
@@ -966,7 +1033,8 @@
       "skill_path": ".agents/skills/wang-json/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": true,
-      "local_checkout_status": "unreconciled-preserved"
+      "local_checkout_status": "unreconciled-preserved",
+      "cwang_policy_verified_remote_head": "23e981c531ed10b0adc3b7a849bcc6636b2def0c"
     },
     {
       "repository": "neko233-com/wang-jsonc",
@@ -979,7 +1047,8 @@
       "skill_commit": "dd1b2af181354dcef448818a92f20644ea03540b",
       "skill_path": ".agents/skills/wang-jsonc/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "aaf96a788a25695e31836bd4fc429d327175d825"
     },
     {
       "repository": "neko233-com/wang-jsonpath",
@@ -992,7 +1061,8 @@
       "skill_commit": "1d3d695715a63dddab063909c76e9b7e95ff924f",
       "skill_path": ".agents/skills/wang-jsonpath/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "a57192de98d39ed7583e0389e026070b34d6b589"
     },
     {
       "repository": "neko233-com/wang-levenshtein",
@@ -1005,7 +1075,8 @@
       "skill_commit": "46415d711bd659d7f850ae800565d3350eec7df6",
       "skill_path": ".agents/skills/wang-levenshtein/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "a873c35c1add35f825272cd757145f5310977ebb"
     },
     {
       "repository": "neko233-com/wang-mime",
@@ -1018,7 +1089,8 @@
       "skill_commit": "53754e522b5b5cb8ebfe2e313e471e50f1aeafbb",
       "skill_path": ".agents/skills/wang-mime/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "748e74e9a22fb95acc4453a00e3c3e5ae28920e8"
     },
     {
       "repository": "neko233-com/wang-ocr",
@@ -1031,7 +1103,8 @@
       "skill_commit": "ff0826182c228f85036ce608c1e2130a156b793c",
       "skill_path": ".agents/skills/wang-ocr/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "32c64a049e185f0900313253b54635635f46ccaa"
     },
     {
       "repository": "neko233-com/wang-office",
@@ -1044,7 +1117,8 @@
       "skill_commit": "17bf6d58142b77c98bd68b3cca1849ec4551c686",
       "skill_path": ".agents/skills/wang-office/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "8319202d7529a98e568dc7f48167b7a9d328eff6"
     },
     {
       "repository": "neko233-com/wang-regex",
@@ -1057,7 +1131,8 @@
       "skill_commit": "012667895e4b54eda0c49b969a15010d38fbf78c",
       "skill_path": ".agents/skills/wang-regex/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "70b634254b0f7a7598e791b2619f5d8ebd066da1"
     },
     {
       "repository": "neko233-com/wang-toml",
@@ -1070,7 +1145,8 @@
       "skill_commit": "470abcf7e51d357367d3e20ad0897105721574d0",
       "skill_path": ".agents/skills/wang-toml/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "a218906c3b1ae1476770ff5dd32ccaa6529c2808"
     },
     {
       "repository": "neko233-com/wang-utf8",
@@ -1083,7 +1159,8 @@
       "skill_commit": "bfa7e51aabfb7291e9659915499886f4e41b96a0",
       "skill_path": ".agents/skills/wang-utf8/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "727c099c47f74074976821db2ed9377f97e08c4f"
     },
     {
       "repository": "neko233-com/wang-varint",
@@ -1096,7 +1173,8 @@
       "skill_commit": "ae8023a544f20512f2e2a33cd890aed9b53d39ea",
       "skill_path": ".agents/skills/wang-varint/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "8c09826fc8803aebe6daa3b9b262320336d7360e"
     },
     {
       "repository": "neko233-com/wang-archive",
@@ -1109,7 +1187,8 @@
       "skill_commit": "729ac6c0d02619bc7e324388c7e38ed641957b3d",
       "skill_path": ".agents/skills/wang-archive/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "1f40fa64bd1c66371a652e6f8b6c6e4270643951"
     },
     {
       "repository": "neko233-com/wang-audio",
@@ -1122,7 +1201,8 @@
       "skill_commit": "49223f4867a06a246507177e91e7d736d2594894",
       "skill_path": ".agents/skills/wang-audio/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "4b941c2a1fb0b5ea74312ac8d9d35c5431b5012f"
     },
     {
       "repository": "neko233-com/wang-behaviortree",
@@ -1135,7 +1215,8 @@
       "skill_commit": "bd1b3be292535cf646e2249aa1b68c6c84b95b6c",
       "skill_path": ".agents/skills/wang-behaviortree/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "08b23ee3607e848c740a3c03ffae4558fd653ed1"
     },
     {
       "repository": "neko233-com/wang-cron",
@@ -1148,7 +1229,8 @@
       "skill_commit": "cb9cb7f4f41f77436b6051407d6b256b4c50dfb7",
       "skill_path": ".agents/skills/wang-cron/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "5f1f5a599637e504dab7832c1750d1c3d583c34a"
     },
     {
       "repository": "neko233-com/wang-dialogue",
@@ -1161,7 +1243,8 @@
       "skill_commit": "0f66d48dbfc65774a56020bb43b95e27d1de1b4b",
       "skill_path": ".agents/skills/wang-dialogue/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "49bb9eae4829fcee39698df09005bef88c84158a"
     },
     {
       "repository": "neko233-com/wang-ecs",
@@ -1174,7 +1257,8 @@
       "skill_commit": "2df5da0ae9c479dc96a79256731870236bea1b68",
       "skill_path": ".agents/skills/wang-ecs/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "d3361a123b94449ec2532d0b48f49b8dea1c33b3"
     },
     {
       "repository": "neko233-com/wang-fixed",
@@ -1187,7 +1271,8 @@
       "skill_commit": "7689d9e09a6a448bee1b7f41c9b3a64a591f1d6c",
       "skill_path": ".agents/skills/wang-fixed/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "6628d9d4f54f48f12875f8044b4c2c9a4cfafcd0"
     },
     {
       "repository": "neko233-com/wang-font",
@@ -1200,7 +1285,8 @@
       "skill_commit": "3d2b9ced182fdb8cde7127e4dae31a6cbdfb56d8",
       "skill_path": ".agents/skills/wang-font/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "5682470ae9ab23ee00895d23d9cf1a0b7fc845b5"
     },
     {
       "repository": "neko233-com/wang-fsm",
@@ -1213,7 +1299,8 @@
       "skill_commit": "d982f7bb830a75584accd0f3ab2df692f9dbf62b",
       "skill_path": ".agents/skills/wang-fsm/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "c292a6fb51fe6622d83cdbbca18fdaa2529ea6bc"
     },
     {
       "repository": "neko233-com/wang-image",
@@ -1226,7 +1313,8 @@
       "skill_commit": "4651d2ac6c2c8ba4650f91eb2742611697258041",
       "skill_path": ".agents/skills/wang-image/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "79ca7e5a97d5eb236f25a162f6cdd8929ce7ded5"
     },
     {
       "repository": "neko233-com/wang-json-schema",
@@ -1239,7 +1327,8 @@
       "skill_commit": "65251c76b6a68260adc167fa42a8d8f69bbbcb88",
       "skill_path": ".agents/skills/wang-json-schema/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "5a487c6ae8353e5c68aeb28b18068a08c96d9dff"
     },
     {
       "repository": "neko233-com/wang-kdf",
@@ -1252,7 +1341,8 @@
       "skill_commit": "373ff878fd90377e0fbeb967b56fcebe3729d2d3",
       "skill_path": ".agents/skills/wang-kdf/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "b2c7041e0aa78cc8d3612577fc7c58fb38d80693"
     },
     {
       "repository": "neko233-com/wang-loot",
@@ -1265,7 +1355,8 @@
       "skill_commit": "808c35a58507947a632c76d57e8c51eaaf4424db",
       "skill_path": ".agents/skills/wang-loot/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "a8729c1a12a01cc508913fbacdbcc73ba662a42e"
     },
     {
       "repository": "neko233-com/wang-msgpack",
@@ -1278,7 +1369,8 @@
       "skill_commit": "be5df5cf06340a5e37fcc7b0cb4a5d5d0b4ecb18",
       "skill_path": ".agents/skills/wang-msgpack/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "6e4e33f6bf47e9b4147327da8b619301e7dc5a7a"
     },
     {
       "repository": "neko233-com/wang-noise",
@@ -1291,7 +1383,8 @@
       "skill_commit": "6fd49cf0b7d83f46ed3cc83429f998ff8806d623",
       "skill_path": ".agents/skills/wang-noise/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "9026f19dd720c307a819b703a7e1a1ef8ba8e718"
     },
     {
       "repository": "neko233-com/wang-pathfinding",
@@ -1304,7 +1397,8 @@
       "skill_commit": "5bc283c237bdc880eec8678103a7136e325d3fe0",
       "skill_path": ".agents/skills/wang-pathfinding/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "cb054149c00b2a235e71b64caf159618973d278c"
     },
     {
       "repository": "neko233-com/wang-replay",
@@ -1317,7 +1411,8 @@
       "skill_commit": "1ad739db41abc82e31442c68cbca626650b185cd",
       "skill_path": ".agents/skills/wang-replay/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "cd8f8545831dc99156c8df802bc12e8966812677"
     },
     {
       "repository": "neko233-com/wang-spatial",
@@ -1330,7 +1425,8 @@
       "skill_commit": "49399b4f0c72c2835a8b8bd97ea7b50f9576bad2",
       "skill_path": ".agents/skills/wang-spatial/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "c491d173431a02c4ba40819e5b8a6507ab9ccfc4"
     },
     {
       "repository": "neko233-com/wang-timerwheel",
@@ -1343,7 +1439,8 @@
       "skill_commit": "5d400e8250d5da64eba675337a459a05c4aaf85d",
       "skill_path": ".agents/skills/wang-timerwheel/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "3d3fc0ad090e52c23c24f0303cb0f680025a0341"
     },
     {
       "repository": "neko233-com/wang-tween",
@@ -1356,7 +1453,8 @@
       "skill_commit": "3aab572b1a7e0d0b2a42dc29452da39a63a441d8",
       "skill_path": ".agents/skills/wang-tween/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "5a21345bda62407c978bf24b73e5535f1b762c88"
     },
     {
       "repository": "neko233-com/wang-xml",
@@ -1369,7 +1467,8 @@
       "skill_commit": "f1f1aaca72fb81a6fb3179163c88b48a07958cbc",
       "skill_path": ".agents/skills/wang-xml/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "a7337cddd3ea4fd1fbbe89fed4d4e5e19075e33c"
     },
     {
       "repository": "neko233-com/wang-yaml",
@@ -1382,7 +1481,8 @@
       "skill_commit": "b878b1314e749304fdff9452bdf884eecf86ce25",
       "skill_path": ".agents/skills/wang-yaml/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "7faefcc6f227618305a792b6518f780aeb23ae54"
     },
     {
       "repository": "neko233-com/hrouter-wang",
@@ -1395,7 +1495,8 @@
       "skill_commit": "3d88b18bde7a9503ef76335ed6a76ae177939aa1",
       "skill_path": ".agents/skills/hrouter-wang/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "cwang_policy_verified_remote_head": "ad5c1a8821e2df4b6b2c7f8ccd992e891acaf839"
     },
     {
       "repository": "neko233-com/wang-kcp",
@@ -1411,17 +1512,18 @@
       "docs_only": true,
       "review_class": "reviewed-manual",
       "source_test_inventory": 8,
-      "verification_scope": "Bounded message-mode reliable KCP, controlled congestion and owned loopback UDP; C reference interoperability plus local fault relay; no WAN/security/performance claim"
+      "verification_scope": "Bounded message-mode reliable KCP, controlled congestion and owned loopback UDP; C reference interoperability plus local fault relay; no WAN/security/performance claim",
+      "cwang_policy_verified_remote_head": "b243d12b94ed97d8d5c3ba44d2b4764e255206ec"
     },
     {
       "repository": "neko233-com/wang-s3",
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "beaa3aa02f59e361fad09c9832d8e4be9e4bacc0",
+      "verified_remote_head": "e85d743a88b0e4b7a40be3dbc062165fc8ede183",
       "status": "published",
       "source_revision": "ea3e23f62935bc6345b2894054b0919e8fc38d1f",
-      "skill_commit": "beaa3aa02f59e361fad09c9832d8e4be9e4bacc0",
+      "skill_commit": "e85d743a88b0e4b7a40be3dbc062165fc8ede183",
       "skill_path": ".agents/skills/wang-s3/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": false,
@@ -1433,7 +1535,7 @@
           "package": "wang-s3-https",
           "subdir": "https",
           "source_revision": "ea3e23f62935bc6345b2894054b0919e8fc38d1f",
-          "skill_commit": "beaa3aa02f59e361fad09c9832d8e4be9e4bacc0",
+          "skill_commit": "e85d743a88b0e4b7a40be3dbc062165fc8ede183",
           "skill_path": "https/.agents/skills/wang-s3-https/SKILL.md",
           "agent_path": "https/AGENTS.md",
           "reproducibility": "Exact cold docs beaa3aa; previous resumable segment route retained.",
@@ -1443,17 +1545,18 @@
           "historical_small_multipart_cold_lock_sha256": "46e89eb2d9070a816f66bdc21f45bd9fd3f88201b7c474f14d67ae23dc38db39",
           "previous_cold_lock_sha256": "6c355d92ece65e63e8b446c221bd233f2a7471a70d4e2177b62f8c26ec30e533"
         }
-      ]
+      ],
+      "cwang_policy_verified_remote_head": "94dc07598c8378993707b4acee59b78830eaeab0"
     },
     {
       "repository": "neko233-com/wang-hdfs",
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "036ec861a48e653de4495212ff4badb36d186a7e",
+      "verified_remote_head": "2f31797e6beecd3b5d4b3a58dba15201fc62e313",
       "status": "published",
       "source_revision": "82f2e513d2583a97b26a1ff5c895c853a550765b",
-      "skill_commit": "036ec861a48e653de4495212ff4badb36d186a7e",
+      "skill_commit": "2f31797e6beecd3b5d4b3a58dba15201fc62e313",
       "skill_path": ".agents/skills/wang-hdfs/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": false,
@@ -1465,7 +1568,7 @@
           "package": "wang-hdfs-https",
           "subdir": "https",
           "source_revision": "82f2e513d2583a97b26a1ff5c895c853a550765b",
-          "skill_commit": "036ec861a48e653de4495212ff4badb36d186a7e",
+          "skill_commit": "2f31797e6beecd3b5d4b3a58dba15201fc62e313",
           "skill_path": "https/.agents/skills/wang-hdfs-https/SKILL.md",
           "agent_path": "https/AGENTS.md",
           "verification": "Actual native TLS1.3 synthetic held-source CREATE15/15 with 1MiB+1, exact scoped NameNode/DataNode, no automatic redirect/replay. Current exact cold four-row strict12/441/66, VM no-network oversized refusal, child13/6 direct provenance05b96fc9b543aa23f205a854c42a16be3995a0a0c9286bd4e725539c37997058. No real cluster.",
@@ -1474,23 +1577,24 @@
           "reproducibility": "Exact cold docs036ec861, shared HTTP9697fb05.",
           "previous_cold_lock_sha256": "256abdd5f4f0bc29f37ca132a7ad04371fff7d04f08f01dc274c39df47b3755e"
         }
-      ]
+      ],
+      "cwang_policy_verified_remote_head": "5a9a13bbc6055f888c53884893d408b65d73d77d"
     },
     {
       "repository": "neko233-com/wang-spark",
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "d0cf9ea48905cbda822f78bcbf9ab7498c4773a1",
+      "verified_remote_head": "471fa8607cb07f3f02e0ca714363188c0af435e0",
       "status": "published",
-      "source_revision": "eaddbcdb4a90e406b642c3ab1d7cbd89bc1a5857",
-      "skill_commit": "eaddbcdb4a90e406b642c3ab1d7cbd89bc1a5857",
+      "source_revision": "90d13c8e8a22d4e70524190bc815073610308c95",
+      "skill_commit": "471fa8607cb07f3f02e0ca714363188c0af435e0",
       "skill_path": ".agents/skills/wang-spark/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": false,
       "review_class": "reviewed-manual",
       "source_test_inventory": 5,
-      "verification_scope": "Typed bounded Spark monitoring, optional verified native HTTPS synthetic peer, separate explicit standalone diagnostic submission/status; no real cluster/compute/Connect",
+      "verification_scope": "Previous typed monitoring/HTTPS/standalone diagnostic scopes retained. Optional Spark Connect v4.0.0 finite local h2c ExecutePlan, raw Arrow IPC/narrow nonnull scalar int32/int64/float64 raw bits, exact explicit CWANG=0 pure wide+adjacent int32 2/2 each VM/WBC; independent synthetic wide wire VM2/2 and stock Linux amd64 guest native2/2 on ARM64 Kiri. Empty PATH identical artifact; no external archive or compiler. Current four-row child exact cold strict10/351/45, actual offline VM malformed refuse, API18/12 direct provenance. No real Spark/compute/production.",
       "subpackage_skills": [
         {
           "package": "wang-spark-https",
@@ -1511,8 +1615,21 @@
           "agent_path": "standalone/AGENTS.md",
           "verification": "Independent synthetic loopback explicit standalone submission/status, bounded pure4/4 and peer13/13 each VM/native, matching approval fingerprint, strict8/282/47. No actual cluster/job/TLS control. Exact cold public three-row graph strict9/283/47 and unchanged lock, docs d0cf9ea.",
           "cold_lock_sha256": "64926eb00fe5692a37a87d2a474853dbc39edd3f675055266c24fb2643ac194d"
+        },
+        {
+          "package": "wang-spark-connect",
+          "subdir": "connect",
+          "source_revision": "90d13c8e8a22d4e70524190bc815073610308c95",
+          "skill_commit": "471fa8607cb07f3f02e0ca714363188c0af435e0",
+          "skill_path": "connect/.agents/skills/wang-spark-connect/SKILL.md",
+          "agent_path": "connect/AGENTS.md",
+          "verification": "Official Spark Connect v4.0.0 local finite h2c ExecutePlan, raw Arrow and narrow exact scalar decode. Historical synthetic17/17 each VM/native. Current stock CWANG0 int64 and float64 exact bits, pure wide+old2/2 each VM/WBC, wide peer VM2/2 and stock Linux amd64 guest2/2 on ARM64 Kiri, built identical empty PATH. Cold exact four rows child+grpc/protobuf/bytes strict10/351/45, actual VM no-network malformed refuse; API18/12 direct provenance8820b52ac5af4b4fa3cd0f80e29cfc8a7ec36288347e3f4e976f62acd60e322c. No real cluster/production.",
+          "cold_lock_sha256": "9ebffb55672fe565aa2ae043e31f6b3516e4e59dd8605f50e9c211692fde6d12",
+          "compiler_sha256": "ce3e6a5e5100dbfdc3eb2b5c66ce060cea13f1bd27431954cff15a98b64b31f2",
+          "elf_sha256": "c700d662aa3b7816d8556a9601a94cc7ea8e2506f81840c79b575a6cf2535c05"
         }
-      ]
+      ],
+      "cwang_policy_verified_remote_head": "970e0c0b588da7610026ba0d556ae702846f3a19"
     },
     {
       "repository": "neko233-com/wang-doris",
@@ -1540,7 +1657,8 @@
           "verification": "Actual native synthetic TLS1.3 direct BE14/14, trust/auth/unknown/no replay, cold four-row strict12/369/54 offline unchanged. No real Doris.",
           "cold_lock_sha256": "5f5df6512d1eab67d4eb8b1c827b11c055abdc1204b3dae091a7abd0c2f1cfa7"
         }
-      ]
+      ],
+      "cwang_policy_verified_remote_head": "ba23c0e5a4f509ce3210bb29e2870155fc010999"
     },
     {
       "repository": "neko233-com/wang-flink",
@@ -1569,8 +1687,10 @@
           "cold_lock_sha256": "88acfe1944c0cac158c9ed36475f092b5ec2616515efd53fd181339378a5d36f"
         }
       ],
-      "cold_installed_rows": "source9dba1b8+HTTP1043854 root-only v3 lock10a0a831d50bb12555bd40b962cd0cb49841e94d481fcf02606c541170ed60d8, offline nested list and VM/native3/3, docs95700db"
+      "cold_installed_rows": "source9dba1b8+HTTP1043854 root-only v3 lock10a0a831d50bb12555bd40b962cd0cb49841e94d481fcf02606c541170ed60d8, offline nested list and VM/native3/3, docs95700db",
+      "cwang_policy_verified_remote_head": "0f23474d98ff04fc8fd9cb816e41c561a74a8e7b"
     }
   ],
-  "updated_at_utc": "2026-12-29T09:31:15.428190+00:00"
+  "updated_at_utc": "2026-12-29T09:55:10.132684+00:00",
+  "cwang_policy_receipt": "docs/library-cwang-policy-receipts.json"
 }

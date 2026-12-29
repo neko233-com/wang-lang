@@ -1,0 +1,1616 @@
+{
+  "schema": "wang-library-cwang-policy-receipts/2",
+  "verified_at_utc": "2026-12-29T09:55:10.132684+00:00",
+  "scope_note": "Managed AGENTS documentation only, no runtime, platform, or final stock-provider acceptance. All 52 catalog +40 supplemental public repository main refs audited; core/GUI/OpenSpine/proxy/BlackEngine/VBuilder are separate owner tracks. Exact v1 historical publications upgraded to v2 without changing unrelated content. Current external archive1 is transitional only; final official TLS/H2/H3/QUIC/GUI all stock0 using shipped target providers.",
+  "canonical_policy_sha256_lf": {
+    "root_or_pure_member": "d31a7456408daeeb64b7cfe1ae8be9b6960b55b1ad20578cff938ea6e84d8ca2",
+    "external_native_member": "31d108890e4722a2fb65fd4cbbe91c1f16ddf5cc757f9c16032b7f6582ba3423",
+    "historical_mirror": "1248892c1b18d97f552f40dda8e1973e189dc14a94d199255eb56dc96aac3e17"
+  },
+  "summary": {
+    "repositories": 92,
+    "catalog": 52,
+    "supplemental": 40,
+    "verified_public": 92,
+    "root_agents": 92,
+    "scoped_child_agents": 20,
+    "total_agents": 112,
+    "local_publications": 86,
+    "remote_only_publications": 6,
+    "pending": 0,
+    "historical_v1_publications": 92,
+    "formal_owned_repositories": 4
+  },
+  "repositories": [
+    {
+      "repository": "neko233-com/hrouter-wang",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "ad5c1a8821e2df4b6b2c7f8ccd992e891acaf839",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "0982a6c15f6afa7afa35b1f217d791ff2c30e185",
+      "v2_policy_publication_head": "ad5c1a8821e2df4b6b2c7f8ccd992e891acaf839",
+      "pre_v1_public_head": "3d88b18bde7a9503ef76335ed6a76ae177939aa1"
+    },
+    {
+      "repository": "neko233-com/wang-ai",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "c256fcb77f72d356202702203f55292cdc51d30a",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md",
+        "https/AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "ba93c3caecf04a47e42ce0ced3e69c1aaade66c4",
+      "v2_policy_publication_head": "c256fcb77f72d356202702203f55292cdc51d30a",
+      "pre_v1_public_head": "d2b1e6f9c3c7b08668e14f31f6e0a7de9ae27762"
+    },
+    {
+      "repository": "neko233-com/wang-archive",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "1f40fa64bd1c66371a652e6f8b6c6e4270643951",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "remote-only",
+      "historical_v1_head": "27d4bc6a2739398705f0535078e41ad3f51fc72a",
+      "v2_policy_publication_head": "1f40fa64bd1c66371a652e6f8b6c6e4270643951",
+      "pre_v1_public_head": "152bf2ccbba7e1f6ecfbc2ffd8ca17596b42937b",
+      "local_untouched": true
+    },
+    {
+      "repository": "neko233-com/wang-aseprite",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "ca6c49873234dc6224b4d239a3999db989c73e7a",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "remote-only",
+      "historical_v1_head": "b1b5bb9fcc06a9e51bb38a6a7ec1156f5084d467",
+      "v2_policy_publication_head": "ca6c49873234dc6224b4d239a3999db989c73e7a",
+      "pre_v1_public_head": "6ef44b032bbd8e6b72e47b9c4be90f3e31b96c0d",
+      "local_untouched": true
+    },
+    {
+      "repository": "neko233-com/wang-audio",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "4b941c2a1fb0b5ea74312ac8d9d35c5431b5012f",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "30ee901f43a4f92f18390fa0261719bde00695e9",
+      "v2_policy_publication_head": "4b941c2a1fb0b5ea74312ac8d9d35c5431b5012f",
+      "pre_v1_public_head": "49223f4867a06a246507177e91e7d736d2594894"
+    },
+    {
+      "repository": "neko233-com/wang-av",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "828d5700b0179f837b759121f764af18c16e8c2a",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "22725e8be165b93aaab488da00cacb033cdb824c",
+      "v2_policy_publication_head": "828d5700b0179f837b759121f764af18c16e8c2a",
+      "pre_v1_public_head": "f5214ce933bcc7f1da3f0b38c348362e841e4861"
+    },
+    {
+      "repository": "neko233-com/wang-base32",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "be644b311abfeb0d4ebc61c445adddfe024e012d",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "9afa7e7ef5167eafd787ec556efc4477ee9dbb82",
+      "v2_policy_publication_head": "be644b311abfeb0d4ebc61c445adddfe024e012d",
+      "pre_v1_public_head": "1aa3ce759566b2d0eb854b60e1bb16bb385fce9a"
+    },
+    {
+      "repository": "neko233-com/wang-base64",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "69a7823c366a24a0aaf8cd76ee621642fb389248",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "6addef26f6de75a3d9893d09a4fd0bb8e639a83c",
+      "v2_policy_publication_head": "69a7823c366a24a0aaf8cd76ee621642fb389248",
+      "pre_v1_public_head": "cb0c690614e11482d2164caa4ec407cd9839f044"
+    },
+    {
+      "repository": "neko233-com/wang-behaviortree",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "08b23ee3607e848c740a3c03ffae4558fd653ed1",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "506306fb21ec95a6e367945a97064fd12cfd5b43",
+      "v2_policy_publication_head": "08b23ee3607e848c740a3c03ffae4558fd653ed1",
+      "pre_v1_public_head": "bd1b3be292535cf646e2249aa1b68c6c84b95b6c"
+    },
+    {
+      "repository": "neko233-com/wang-bloom",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "be7b0d01780be4cef4da06ec83c0bc1a2e0ebc6a",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "f7d63d1a09987b93067347aee6d4aaba395c1f91",
+      "v2_policy_publication_head": "be7b0d01780be4cef4da06ec83c0bc1a2e0ebc6a",
+      "pre_v1_public_head": "a8e7f672b83185a4ef27036c8d6588dfa841200c"
+    },
+    {
+      "repository": "neko233-com/wang-bytemsg233",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "d38b143abe4b4aa0e27bd1c58affbb5f10a408d8",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "06bafa032095bd3597c2e0f072561c6675c0c346",
+      "v2_policy_publication_head": "d38b143abe4b4aa0e27bd1c58affbb5f10a408d8",
+      "pre_v1_public_head": "65e7b35a0fce5137aa3de42dffae4d3ee89a3ff0"
+    },
+    {
+      "repository": "neko233-com/wang-bytes",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "75c7845a1b53cef0519abba4428d9d6677bda095",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "d413ffdbacd3025f635ae68d997f694c2da074b6",
+      "v2_policy_publication_head": "75c7845a1b53cef0519abba4428d9d6677bda095",
+      "pre_v1_public_head": "4c7bce4274913375f9e20c83b2b53936663ccae0"
+    },
+    {
+      "repository": "neko233-com/wang-cache",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "67f6fbe35f09ebb6dcb154c60506a1e6b55fe596",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "3c70ce39b6b37f708afcc9c8bc77dd5485597f6e",
+      "v2_policy_publication_head": "67f6fbe35f09ebb6dcb154c60506a1e6b55fe596",
+      "pre_v1_public_head": "b7635599ed4aba920b1bf54489f7af45fce46fa5"
+    },
+    {
+      "repository": "neko233-com/wang-clickhouse",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "5f4f0c0c326e54f45a4f2a359ce21c0f0bcc7dac",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md",
+        "https/AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "e374a0e2989bdfab6db3bd24a7c868ee7e66b5b8",
+      "v2_policy_publication_head": "5f4f0c0c326e54f45a4f2a359ce21c0f0bcc7dac",
+      "pre_v1_public_head": "5a06fdd89cbf09b629f8891c798225647fc6ec99"
+    },
+    {
+      "repository": "neko233-com/wang-codec",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "48a6c9b74f75c42ce19e78f3f767e3c0f94fb984",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "638fcba5599e6218d917b5b72a66e1b9414001d7",
+      "v2_policy_publication_head": "48a6c9b74f75c42ce19e78f3f767e3c0f94fb984",
+      "pre_v1_public_head": "b10c2a520ad1a1815d49c23117955ed9e9881750"
+    },
+    {
+      "repository": "neko233-com/wang-config",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "4c651969ebcbb13df42946559bddfe30e6212cf7",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "234157c8e4db29fd4618a90f2f3b9165b032feb3",
+      "v2_policy_publication_head": "4c651969ebcbb13df42946559bddfe30e6212cf7",
+      "pre_v1_public_head": "99a8c339c6818ddaa24880cea765ec63232abd8d"
+    },
+    {
+      "repository": "neko233-com/wang-crc",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "f5915e7c62b345cfef2df0e2b4b1e57c1af2247d",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "d74cf2225a6219c032e291a0489630a233b48a0a",
+      "v2_policy_publication_head": "f5915e7c62b345cfef2df0e2b4b1e57c1af2247d",
+      "pre_v1_public_head": "6a7981bd5f1ef82e999a5fe31e8e821af0537a78"
+    },
+    {
+      "repository": "neko233-com/wang-cron",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "5f1f5a599637e504dab7832c1750d1c3d583c34a",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "c2adf02c96377cb760ce57d20bdbf0424765fc5f",
+      "v2_policy_publication_head": "5f1f5a599637e504dab7832c1750d1c3d583c34a",
+      "pre_v1_public_head": "cb9cb7f4f41f77436b6051407d6b256b4c50dfb7"
+    },
+    {
+      "repository": "neko233-com/wang-crypto",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "9ff37e035f4bf2aa5fff70442092476bf8fe5ccd",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md",
+        "scram/AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "fd2cbebb945b87394be750b20f24001acb3ac703",
+      "v2_policy_publication_head": "9ff37e035f4bf2aa5fff70442092476bf8fe5ccd",
+      "pre_v1_public_head": "a6bcac5642ca06af01d22553b72b26f4f9613c62"
+    },
+    {
+      "repository": "neko233-com/wang-csv",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "cc5cfa3fb4207634fa426f7900f15bf50d58d077",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "74768fafe30ac9e8ea0f82a33096ff1efde3d1b2",
+      "v2_policy_publication_head": "cc5cfa3fb4207634fa426f7900f15bf50d58d077",
+      "pre_v1_public_head": "52fa75563d563e88a36536d8c3ff617b3cc354f1"
+    },
+    {
+      "repository": "neko233-com/wang-deflate",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "9e0760b1d43ae6d0eb0d97d9d2074428cf8a0a4e",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "6b549bc0678769e5887284b1a4411e4b435e8a52",
+      "v2_policy_publication_head": "9e0760b1d43ae6d0eb0d97d9d2074428cf8a0a4e",
+      "pre_v1_public_head": "62b13e4374b25ad8b9b13ccd87fe6a0a437b0432"
+    },
+    {
+      "repository": "neko233-com/wang-dialogue",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "49bb9eae4829fcee39698df09005bef88c84158a",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "a4d7df5c9d0c0e08e91f35e7e8f631409d32d8a5",
+      "v2_policy_publication_head": "49bb9eae4829fcee39698df09005bef88c84158a",
+      "pre_v1_public_head": "0f66d48dbfc65774a56020bb43b95e27d1de1b4b"
+    },
+    {
+      "repository": "neko233-com/wang-doris",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "ba23c0e5a4f509ce3210bb29e2870155fc010999",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md",
+        "https/AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "a376b4fdd6e479e7e5274ecd5ec44e051f9c6e46",
+      "v2_policy_publication_head": "ba23c0e5a4f509ce3210bb29e2870155fc010999",
+      "pre_v1_public_head": "1d66928ede618c3c2ee1885667f0ed55a77a8022"
+    },
+    {
+      "repository": "neko233-com/wang-ecs",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "d3361a123b94449ec2532d0b48f49b8dea1c33b3",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "5ce400ea8f03194e6863b40010beb9a992284c55",
+      "v2_policy_publication_head": "d3361a123b94449ec2532d0b48f49b8dea1c33b3",
+      "pre_v1_public_head": "2df5da0ae9c479dc96a79256731870236bea1b68"
+    },
+    {
+      "repository": "neko233-com/wang-elasticsearch",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "ad6716610128dd8b89ef2c2df5ab9ac45ce267fa",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "3ef637390a4710945fba902de4eeab0e68285689",
+      "v2_policy_publication_head": "ad6716610128dd8b89ef2c2df5ab9ac45ce267fa",
+      "pre_v1_public_head": "aa3ae1148faa483a575877ed3a35b535c949a9d3"
+    },
+    {
+      "repository": "neko233-com/wang-fixed",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "6628d9d4f54f48f12875f8044b4c2c9a4cfafcd0",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "b6713ee5d3d95bc4935fa606969a80d90edd504c",
+      "v2_policy_publication_head": "6628d9d4f54f48f12875f8044b4c2c9a4cfafcd0",
+      "pre_v1_public_head": "7689d9e09a6a448bee1b7f41c9b3a64a591f1d6c"
+    },
+    {
+      "repository": "neko233-com/wang-flink",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "0f23474d98ff04fc8fd9cb816e41c561a74a8e7b",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md",
+        "https/AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "97daf79c3d42a6013ba35459d13a547be9cd9c4d",
+      "v2_policy_publication_head": "0f23474d98ff04fc8fd9cb816e41c561a74a8e7b",
+      "pre_v1_public_head": "ffed6adddfba247c9c85f4b993c2a212198b7c3c"
+    },
+    {
+      "repository": "neko233-com/wang-font",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "5682470ae9ab23ee00895d23d9cf1a0b7fc845b5",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "e6eeb5773661b5fd5543bd11be56ffa46d0fb384",
+      "v2_policy_publication_head": "5682470ae9ab23ee00895d23d9cf1a0b7fc845b5",
+      "pre_v1_public_head": "3d2b9ced182fdb8cde7127e4dae31a6cbdfb56d8"
+    },
+    {
+      "repository": "neko233-com/wang-fsm",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "c292a6fb51fe6622d83cdbbca18fdaa2529ea6bc",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "76450c4d1aeb70eff57114322e535cb7d22a6513",
+      "v2_policy_publication_head": "c292a6fb51fe6622d83cdbbca18fdaa2529ea6bc",
+      "pre_v1_public_head": "d982f7bb830a75584accd0f3ab2df692f9dbf62b"
+    },
+    {
+      "repository": "neko233-com/wang-gltf",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "7029f8a30c66bda56ed691aef2005298fb653dea",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "remote-only",
+      "historical_v1_head": "46a745d02bf6e14fd3c99cc934750e9b28bc64f2",
+      "v2_policy_publication_head": "7029f8a30c66bda56ed691aef2005298fb653dea",
+      "pre_v1_public_head": "170526aed275b0949cd9cc02327c322d0bedcf06",
+      "local_untouched": true
+    },
+    {
+      "repository": "neko233-com/wang-gpu",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "48661d7085771322237edb0f51cd8eb26275c646",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "remote-only",
+      "historical_v1_head": "b12fcd62d4bdaae521e5bc56ed09ae002ba7a63a",
+      "v2_policy_publication_head": "48661d7085771322237edb0f51cd8eb26275c646",
+      "pre_v1_public_head": "c0d227c541411165002a23193c626898edaa80bb",
+      "local_untouched": true
+    },
+    {
+      "repository": "neko233-com/wang-grpc",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "d8413a4daa8d250ca84771c5b4196de1cd6a985d",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "eafe4e675cc73e02614277a50c16262846ac85e3",
+      "v2_policy_publication_head": "d8413a4daa8d250ca84771c5b4196de1cd6a985d",
+      "pre_v1_public_head": "0f02cd5d5d63fac67c1a04d9244da78daf2ba200"
+    },
+    {
+      "repository": "neko233-com/wang-guava",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "ab50c16c3e99ec0e1eea95440fb2c9e81dd0ffa1",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "df57fe46cbb223353b4281a1646a081769452992",
+      "v2_policy_publication_head": "ab50c16c3e99ec0e1eea95440fb2c9e81dd0ffa1",
+      "pre_v1_public_head": "5df2a38966577617f4a4d260840c6748971ee2da"
+    },
+    {
+      "repository": "neko233-com/wang-hdfs",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "5a9a13bbc6055f888c53884893d408b65d73d77d",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md",
+        "https/AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "formal-owned-local",
+      "historical_v1_head": "c3bbd813bb24f1281cbe1295fde7a5e082942c67",
+      "v2_policy_publication_head": "2f31797e6beecd3b5d4b3a58dba15201fc62e313",
+      "latest_recheck_utc": "2026-12-29T09:58:23.095967+00:00"
+    },
+    {
+      "repository": "neko233-com/wang-http",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "a3198675fd51ebab46e8937aa89146b9d3f8c519",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md",
+        "https/AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "formal-owned-local",
+      "historical_v1_head": "fcfe7cfc06f23f7a2b7fa61e4c6f3952467d1791",
+      "v2_policy_publication_head": "d1bf4b1efe51d09eb4f1bf2934a0b2ec751d28f7",
+      "latest_recheck_utc": "2026-12-29T09:58:23.095967+00:00"
+    },
+    {
+      "repository": "neko233-com/wang-id",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "ecb1a52e8716145574a8c9d6abb23cadd931eb7a",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "729a953af7f281badf6b4848fd027b7a34b44e34",
+      "v2_policy_publication_head": "ecb1a52e8716145574a8c9d6abb23cadd931eb7a",
+      "pre_v1_public_head": "88ee31a70b5871a9091f7c0fd173004f5ced3e36"
+    },
+    {
+      "repository": "neko233-com/wang-image",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "79ca7e5a97d5eb236f25a162f6cdd8929ce7ded5",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "279658abd65a06edfb30b6a1c11083ee8d8cd767",
+      "v2_policy_publication_head": "79ca7e5a97d5eb236f25a162f6cdd8929ce7ded5",
+      "pre_v1_public_head": "4651d2ac6c2c8ba4650f91eb2742611697258041"
+    },
+    {
+      "repository": "neko233-com/wang-ini",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "839cc9032438e0f2e2c7041a915a65fb48a34555",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "e324d2c26eed8344d20966a33a547d20b529289d",
+      "v2_policy_publication_head": "839cc9032438e0f2e2c7041a915a65fb48a34555",
+      "pre_v1_public_head": "6a6c8780e4e1b8767dd3f54af67ca4c1b766d2db"
+    },
+    {
+      "repository": "neko233-com/wang-jobs",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "08ce856181a5170fbef945f8fef291f512608cc9",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md",
+        "redis/AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "ff27b8f5fb147a40b9c44afe7022341c3f44b669",
+      "v2_policy_publication_head": "08ce856181a5170fbef945f8fef291f512608cc9",
+      "pre_v1_public_head": "e3a219259535f6e7bffcec3752cce96216c61b59"
+    },
+    {
+      "repository": "neko233-com/wang-json",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "23e981c531ed10b0adc3b7a849bcc6636b2def0c",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "remote-only",
+      "historical_v1_head": "e1e02f343f43b6ed9678304d658f04673639a455",
+      "v2_policy_publication_head": "23e981c531ed10b0adc3b7a849bcc6636b2def0c",
+      "pre_v1_public_head": "e0625eabf1a249e1762656912cf96feaa14d00dd",
+      "local_untouched": true
+    },
+    {
+      "repository": "neko233-com/wang-json-schema",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "5a487c6ae8353e5c68aeb28b18068a08c96d9dff",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "4b0cef55236ce6c92a80e3b0bda0a0238cae208c",
+      "v2_policy_publication_head": "5a487c6ae8353e5c68aeb28b18068a08c96d9dff",
+      "pre_v1_public_head": "65251c76b6a68260adc167fa42a8d8f69bbbcb88"
+    },
+    {
+      "repository": "neko233-com/wang-jsonc",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "aaf96a788a25695e31836bd4fc429d327175d825",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "f5ab0dc87e09356c6d8d1ad83c4dfb065f8e50f6",
+      "v2_policy_publication_head": "aaf96a788a25695e31836bd4fc429d327175d825",
+      "pre_v1_public_head": "bb32b6403cd906255b2e047306d2203bde231638"
+    },
+    {
+      "repository": "neko233-com/wang-jsonpath",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "a57192de98d39ed7583e0389e026070b34d6b589",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "e0486107e3fb13365d9950cbb1d53086f8fb05fc",
+      "v2_policy_publication_head": "a57192de98d39ed7583e0389e026070b34d6b589",
+      "pre_v1_public_head": "f538a6697f874818264bc03326fd88b683caa590"
+    },
+    {
+      "repository": "neko233-com/wang-jwt",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "de816c095e541aa1e81591cada9e7423f4101e1c",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "2ddd8d4674541d5f8ebf62510e17c6ac2d8699d3",
+      "v2_policy_publication_head": "de816c095e541aa1e81591cada9e7423f4101e1c",
+      "pre_v1_public_head": "5d9ed2ff51d20dff739aa6e2225aace21b6714db"
+    },
+    {
+      "repository": "neko233-com/wang-kafka",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "6b4d9232ae3a35f689f06db267d92e24b996d8dc",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "1add5b4b1b1305a96ef85a6118b128f8e857b877",
+      "v2_policy_publication_head": "6b4d9232ae3a35f689f06db267d92e24b996d8dc",
+      "pre_v1_public_head": "760ef9a72846231339431b438256aa32083e376e"
+    },
+    {
+      "repository": "neko233-com/wang-kcp",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "b243d12b94ed97d8d5c3ba44d2b4764e255206ec",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "b108ca455c2f695868efb9dcfc00080503c39172",
+      "v2_policy_publication_head": "b243d12b94ed97d8d5c3ba44d2b4764e255206ec",
+      "pre_v1_public_head": "c5bc12d660f215d70afb252183bf9c372b3c4e95"
+    },
+    {
+      "repository": "neko233-com/wang-kdf",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "b2c7041e0aa78cc8d3612577fc7c58fb38d80693",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "2d8951826b7e8879d4e6f96770365a5a4d92a718",
+      "v2_policy_publication_head": "b2c7041e0aa78cc8d3612577fc7c58fb38d80693",
+      "pre_v1_public_head": "373ff878fd90377e0fbeb967b56fcebe3729d2d3"
+    },
+    {
+      "repository": "neko233-com/wang-levenshtein",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "a873c35c1add35f825272cd757145f5310977ebb",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "270f19f483a5472b7f87eb8d069f20dbd7caadcc",
+      "v2_policy_publication_head": "a873c35c1add35f825272cd757145f5310977ebb",
+      "pre_v1_public_head": "c9054d10e7ad0f353294d845d3602351ed98a5d5"
+    },
+    {
+      "repository": "neko233-com/wang-log",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "879da80db05bbf44bfb1404138d1ea83762d13b9",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "a365eba74b4a1b3fc2fdfd1e297d29c555a2895a",
+      "v2_policy_publication_head": "879da80db05bbf44bfb1404138d1ea83762d13b9",
+      "pre_v1_public_head": "d224bc572404267ff1dd98850aaeab60048318e8"
+    },
+    {
+      "repository": "neko233-com/wang-loot",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "a8729c1a12a01cc508913fbacdbcc73ba662a42e",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "107c068f8c57e7021ade9003876f469391409d7d",
+      "v2_policy_publication_head": "a8729c1a12a01cc508913fbacdbcc73ba662a42e",
+      "pre_v1_public_head": "808c35a58507947a632c76d57e8c51eaaf4424db"
+    },
+    {
+      "repository": "neko233-com/wang-lz4",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "df649101523af9f2229e28c9e6121243c2570034",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "remote-only",
+      "historical_v1_head": "5ac3aaec3df7a5e1655bdefde9ec66c7fdec47ec",
+      "v2_policy_publication_head": "df649101523af9f2229e28c9e6121243c2570034",
+      "pre_v1_public_head": "a3a1ef98e62cf4857695ab91aad478f1d8c0b99c",
+      "local_untouched": true
+    },
+    {
+      "repository": "neko233-com/wang-mail",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "efb67535452f4195fe9ac51eb88a742452192db1",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "72f34aecf8e7a3e0c83702125e4c6153dd464ad6",
+      "v2_policy_publication_head": "efb67535452f4195fe9ac51eb88a742452192db1",
+      "pre_v1_public_head": "8aea2f78e79c1548b3fa80ad87c5970fccda6be5"
+    },
+    {
+      "repository": "neko233-com/wang-mime",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "748e74e9a22fb95acc4453a00e3c3e5ae28920e8",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "bcb0413794b44d49ab7664c03cce746355c97e0f",
+      "v2_policy_publication_head": "748e74e9a22fb95acc4453a00e3c3e5ae28920e8",
+      "pre_v1_public_head": "8bcef560cffb52c05aa179fed3a0e99f545d2b35"
+    },
+    {
+      "repository": "neko233-com/wang-mongo",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "f3c118293dca00d7353b7d5dc23171f884836dc9",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md",
+        "scram-tls/AGENTS.md",
+        "scram/AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "9653d51a804f4c5dcebc079afb720de3eb88b445",
+      "v2_policy_publication_head": "a80d193c609909ca61eadafb1ee0c70bb875eb74",
+      "pre_v1_public_head": "c5646744aed41856138f7e43d5c23aeecf3d7db4"
+    },
+    {
+      "repository": "neko233-com/wang-msgpack",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "6e4e33f6bf47e9b4147327da8b619301e7dc5a7a",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "c8e35c632c6555dfff7125cdaf2376e8747e590d",
+      "v2_policy_publication_head": "6e4e33f6bf47e9b4147327da8b619301e7dc5a7a",
+      "pre_v1_public_head": "be5df5cf06340a5e37fcc7b0cb4a5d5d0b4ecb18"
+    },
+    {
+      "repository": "neko233-com/wang-mysql",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "4b41166fd69991bc67e34b5398cf4529180de5b3",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md",
+        "tls/AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "af8b8739956565083b91aadfa1672fd4049cc972",
+      "v2_policy_publication_head": "4b41166fd69991bc67e34b5398cf4529180de5b3",
+      "pre_v1_public_head": "7e8934a2dcec8c1518b3e8f33667a551f01a59e9"
+    },
+    {
+      "repository": "neko233-com/wang-nats",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "c1627f8153073608512a2d285d7557ac3f85b13f",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "37aa2050174ef4cce1a9d1d92e53bc0dfdb485f1",
+      "v2_policy_publication_head": "c1627f8153073608512a2d285d7557ac3f85b13f",
+      "pre_v1_public_head": "6fb175287f161190036862ddc4f6d949bb4c8b13"
+    },
+    {
+      "repository": "neko233-com/wang-noise",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "9026f19dd720c307a819b703a7e1a1ef8ba8e718",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "ba0232b143ffb0fc41effd1600890912e9518f1f",
+      "v2_policy_publication_head": "9026f19dd720c307a819b703a7e1a1ef8ba8e718",
+      "pre_v1_public_head": "6fd49cf0b7d83f46ed3cc83429f998ff8806d623"
+    },
+    {
+      "repository": "neko233-com/wang-obj",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "782eb5a7ce4cb67c96004a00a8b9a58c1607b567",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "eb0a857ca53b1e5f80bbe0b3fedb2468a0e193e1",
+      "v2_policy_publication_head": "782eb5a7ce4cb67c96004a00a8b9a58c1607b567",
+      "pre_v1_public_head": "df2754ef6f864fdb939bc6db77155a5650c96c7c"
+    },
+    {
+      "repository": "neko233-com/wang-ocr",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "32c64a049e185f0900313253b54635635f46ccaa",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "4e48a6557f5ccde97f8d3be5c02a91290890f969",
+      "v2_policy_publication_head": "32c64a049e185f0900313253b54635635f46ccaa",
+      "pre_v1_public_head": "cb884cb623a438e660f86165f9e6d1d049750bec"
+    },
+    {
+      "repository": "neko233-com/wang-office",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "8319202d7529a98e568dc7f48167b7a9d328eff6",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "ea956c8cb9f8403364a4c3c380894a179d0d9618",
+      "v2_policy_publication_head": "8319202d7529a98e568dc7f48167b7a9d328eff6",
+      "pre_v1_public_head": "49628347fefdf5f789182b9955dbd9167e4e0937"
+    },
+    {
+      "repository": "neko233-com/wang-openapi",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "0f9580ef5b8767ba31ff2c9b4e2684f03ca19072",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "66fff926e3a7e486a32cb828486f8bf38866ae23",
+      "v2_policy_publication_head": "0f9580ef5b8767ba31ff2c9b4e2684f03ca19072",
+      "pre_v1_public_head": "0500b50c188639db5b8610f417ba51daaa5a6114"
+    },
+    {
+      "repository": "neko233-com/wang-orm",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "4945a0ec35a62d3ae1de78bd03ea6454bbb70c92",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md",
+        "mysql/AGENTS.md",
+        "postgresql/AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "34eabab4d42285d2c0dcd30346142baea21e16a2",
+      "v2_policy_publication_head": "4945a0ec35a62d3ae1de78bd03ea6454bbb70c92",
+      "pre_v1_public_head": "c5a5fe87df54b92b517672ebba9efaad075b3b76"
+    },
+    {
+      "repository": "neko233-com/wang-otel",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "d7d9df5e268291a65cabceaa24a67769105fc68e",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "7464333efebda660fb9ed5a096414538a9395717",
+      "v2_policy_publication_head": "d7d9df5e268291a65cabceaa24a67769105fc68e",
+      "pre_v1_public_head": "18d3954caff455b80323acdeb9767e44c0653605"
+    },
+    {
+      "repository": "neko233-com/wang-pathfinding",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "cb054149c00b2a235e71b64caf159618973d278c",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "0f1c68eac8eef011ba255ab0609a6d1b5b7bff2b",
+      "v2_policy_publication_head": "cb054149c00b2a235e71b64caf159618973d278c",
+      "pre_v1_public_head": "5bc283c237bdc880eec8678103a7136e325d3fe0"
+    },
+    {
+      "repository": "neko233-com/wang-pg",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "0549ad294472b391ab8e5a87fac5a2ba15b963ea",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md",
+        "pool-tls/AGENTS.md",
+        "pool/AGENTS.md",
+        "tls/AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "0245edace1313d6a95a7c0f4dc4026d2b9d9b71e",
+      "v2_policy_publication_head": "0549ad294472b391ab8e5a87fac5a2ba15b963ea",
+      "pre_v1_public_head": "a5c714b06694c347fd5a00608eb8edf3cd8aa349"
+    },
+    {
+      "repository": "neko233-com/wang-pool",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "19b166e2b0055cf4ec3aa8d07062803212038a6b",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "551451931dde142639435be287eda25b68852d99",
+      "v2_policy_publication_head": "19b166e2b0055cf4ec3aa8d07062803212038a6b",
+      "pre_v1_public_head": "54eb919072f139d69a14ecd96beb5a3abd862f91"
+    },
+    {
+      "repository": "neko233-com/wang-prometheus",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "4327cc1b8e4cf828c7b328ae33fa6c8f2050d72e",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "0ec4dcffeb8c5139541512254eb6fc230f98d11d",
+      "v2_policy_publication_head": "4327cc1b8e4cf828c7b328ae33fa6c8f2050d72e",
+      "pre_v1_public_head": "50da8bd0163106c6dc67b8b5697076938c6d1cf6"
+    },
+    {
+      "repository": "neko233-com/wang-protobuf",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "bf91a98285ec0128629638291c9a7d2a52d26fd2",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "12a0cef1226c85ff80450b09374381bdd8fec595",
+      "v2_policy_publication_head": "bf91a98285ec0128629638291c9a7d2a52d26fd2",
+      "pre_v1_public_head": "8609bfb3ee28944938191b22cbcb41f43a549ec2"
+    },
+    {
+      "repository": "neko233-com/wang-qcp",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "9048fdadaa412c6b8c45756774e0c86e980a1d6b",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "f8c84ab6a4d91010e449c234cf13a4d70b1620e4",
+      "v2_policy_publication_head": "9048fdadaa412c6b8c45756774e0c86e980a1d6b",
+      "pre_v1_public_head": "b1d52733678efb4692a625707365b66b28f7a977"
+    },
+    {
+      "repository": "neko233-com/wang-redis",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "63907fa72030a97e306497e2d80288bb0e391a00",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "b05f6262fe16b2e2fdad7facfffa2300c9d79218",
+      "v2_policy_publication_head": "63907fa72030a97e306497e2d80288bb0e391a00",
+      "pre_v1_public_head": "7ab983b95b0c715f75a6b7e2d4172db2595b44b4"
+    },
+    {
+      "repository": "neko233-com/wang-regex",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "70b634254b0f7a7598e791b2619f5d8ebd066da1",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "2a3f74dd81c3808e380b940dbd4bec37b26d9811",
+      "v2_policy_publication_head": "70b634254b0f7a7598e791b2619f5d8ebd066da1",
+      "pre_v1_public_head": "bbadb02830475aa5e37f7b23f5a3cd1ac21f9cb6"
+    },
+    {
+      "repository": "neko233-com/wang-replay",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "cd8f8545831dc99156c8df802bc12e8966812677",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "bf80909b83691fbe31d24466686ffe26b444091d",
+      "v2_policy_publication_head": "cd8f8545831dc99156c8df802bc12e8966812677",
+      "pre_v1_public_head": "1ad739db41abc82e31442c68cbca626650b185cd"
+    },
+    {
+      "repository": "neko233-com/wang-retry",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "9d2f1c17a7ff7864b136997712a7d47c8a2b104e",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "46ffb8a644f944e815ee616cc63346ea7356913d",
+      "v2_policy_publication_head": "9d2f1c17a7ff7864b136997712a7d47c8a2b104e",
+      "pre_v1_public_head": "31fe8c5102fa857d05076557879bc45584507e45"
+    },
+    {
+      "repository": "neko233-com/wang-ringbuffer",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "49f90bb2f8b92970dfbc0a4d4b93d66f3c4d8a2b",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "cd56176ad5ed07d399a658435c75fb2f081013f4",
+      "v2_policy_publication_head": "49f90bb2f8b92970dfbc0a4d4b93d66f3c4d8a2b",
+      "pre_v1_public_head": "d2368d4ee0ccacec696ce19be82e312bc4b4b2c1"
+    },
+    {
+      "repository": "neko233-com/wang-s3",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "94dc07598c8378993707b4acee59b78830eaeab0",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md",
+        "https/AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "formal-owned-local",
+      "historical_v1_head": "fa5edc64d86286b3e2c5264cfb40b97800c1f1cc",
+      "v2_policy_publication_head": "e85d743a88b0e4b7a40be3dbc062165fc8ede183",
+      "latest_recheck_utc": "2026-12-29T09:58:23.095967+00:00"
+    },
+    {
+      "repository": "neko233-com/wang-semver",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "8bb72d6354a67601120a9d5452bfeb005cf5d670",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "c63c5b6e0403823a896d1fc977d0f1b5c2debc34",
+      "v2_policy_publication_head": "8bb72d6354a67601120a9d5452bfeb005cf5d670",
+      "pre_v1_public_head": "c5b7ee6d2bf3c46b5e633821d01f670eb9cde2fa"
+    },
+    {
+      "repository": "neko233-com/wang-spark",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "970e0c0b588da7610026ba0d556ae702846f3a19",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md",
+        "connect/AGENTS.md",
+        "https/AGENTS.md",
+        "standalone/AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "formal-owned-local",
+      "historical_v1_head": "d1099c7d5f4f6e6af930d1a2161c00ab060aff58",
+      "v2_policy_publication_head": "e8aedc919e204a0897ae5fb424c46c4c18771ff9",
+      "latest_recheck_utc": "2026-12-29T09:58:23.095967+00:00"
+    },
+    {
+      "repository": "neko233-com/wang-spatial",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "c491d173431a02c4ba40819e5b8a6507ab9ccfc4",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "896c181c698e356af84f4aeb34c84e8d4d2c1225",
+      "v2_policy_publication_head": "c491d173431a02c4ba40819e5b8a6507ab9ccfc4",
+      "pre_v1_public_head": "49399b4f0c72c2835a8b8bd97ea7b50f9576bad2"
+    },
+    {
+      "repository": "neko233-com/wang-tiled",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "1db1b0b83587684272bdf2cf148c94a6bc913a92",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "66dc2f50443390ad9e727d78c5ec60630459528d",
+      "v2_policy_publication_head": "1db1b0b83587684272bdf2cf148c94a6bc913a92",
+      "pre_v1_public_head": "b15f61ca1567d75a4ef6c19f65fdd36e5248c0f2"
+    },
+    {
+      "repository": "neko233-com/wang-timerwheel",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "3d3fc0ad090e52c23c24f0303cb0f680025a0341",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "597b454179e8cfb93e2d712003d7b31ef881a4da",
+      "v2_policy_publication_head": "3d3fc0ad090e52c23c24f0303cb0f680025a0341",
+      "pre_v1_public_head": "5d400e8250d5da64eba675337a459a05c4aaf85d"
+    },
+    {
+      "repository": "neko233-com/wang-timeutil",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "0c1b8b7d495bed9097d200d641f8308ed68452c7",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "5a1e08bbca34323436c716e2d43bfb057695abbb",
+      "v2_policy_publication_head": "0c1b8b7d495bed9097d200d641f8308ed68452c7",
+      "pre_v1_public_head": "a4c17a12ece4555493a12d6791bf19c756f331bb"
+    },
+    {
+      "repository": "neko233-com/wang-toml",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "a218906c3b1ae1476770ff5dd32ccaa6529c2808",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "c45e262d2aad3987f9107c70154273953de0adc5",
+      "v2_policy_publication_head": "a218906c3b1ae1476770ff5dd32ccaa6529c2808",
+      "pre_v1_public_head": "8685c9649adf1739798e223f674c47723e9f1612"
+    },
+    {
+      "repository": "neko233-com/wang-tween",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "5a21345bda62407c978bf24b73e5535f1b762c88",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "e27987e52d6f19a45c1990cb5b2449c243455a55",
+      "v2_policy_publication_head": "5a21345bda62407c978bf24b73e5535f1b762c88",
+      "pre_v1_public_head": "3aab572b1a7e0d0b2a42dc29452da39a63a441d8"
+    },
+    {
+      "repository": "neko233-com/wang-url",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "3a9816da5423d3b2a2846207082d00a8796c843b",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "a56ca91fe66c5de60fbb7b419e436757b7a5a3aa",
+      "v2_policy_publication_head": "3a9816da5423d3b2a2846207082d00a8796c843b",
+      "pre_v1_public_head": "57112a72db3cd633a2c97f5806f18a851a12f389"
+    },
+    {
+      "repository": "neko233-com/wang-utf8",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "727c099c47f74074976821db2ed9377f97e08c4f",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "0f2bcc8fb9927185c80c4f68b245eb7db5e6dd6f",
+      "v2_policy_publication_head": "727c099c47f74074976821db2ed9377f97e08c4f",
+      "pre_v1_public_head": "362abe610e56806d3baef2dac428e1b9a0b9ac14"
+    },
+    {
+      "repository": "neko233-com/wang-uuid",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "80a13519ea81e150517f26eb4dc5fdbe7a8a1c9a",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "b2004f812e43372b842feab698fb7d5434ad0a9e",
+      "v2_policy_publication_head": "80a13519ea81e150517f26eb4dc5fdbe7a8a1c9a",
+      "pre_v1_public_head": "be75a851538e331d1cf05b119a291205fcf9a4c2"
+    },
+    {
+      "repository": "neko233-com/wang-validation",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "9772a39c5b021d9b31cef7538fb2564cc1ad21ea",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "71f0b0b2c62775ec1ac2254db7d65d1fac0ea914",
+      "v2_policy_publication_head": "9772a39c5b021d9b31cef7538fb2564cc1ad21ea",
+      "pre_v1_public_head": "c35723bcf376f1db46ae9ac8851bf47a4ec3d3af"
+    },
+    {
+      "repository": "neko233-com/wang-varint",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "8c09826fc8803aebe6daa3b9b262320336d7360e",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "8eb4fec514ae7ccc48c9f4fcecd3103df1a14cdd",
+      "v2_policy_publication_head": "8c09826fc8803aebe6daa3b9b262320336d7360e",
+      "pre_v1_public_head": "19063dce7b112d4cbcabbae720fffe9ff51b2d63"
+    },
+    {
+      "repository": "neko233-com/wang-websocket",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "97cde4bd13ed9fd5fa79ae460a7e6a658a8f7ec5",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "dc22aa2e2e291ad3a045429fcbd866e06026695d",
+      "v2_policy_publication_head": "97cde4bd13ed9fd5fa79ae460a7e6a658a8f7ec5",
+      "pre_v1_public_head": "7d74bbb3c499a11c4dc43282a4436a5a295184de"
+    },
+    {
+      "repository": "neko233-com/wang-xml",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "a7337cddd3ea4fd1fbbe89fed4d4e5e19075e33c",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "378ec7784665a58e1f9551f25bc4abaaa9401e7c",
+      "v2_policy_publication_head": "a7337cddd3ea4fd1fbbe89fed4d4e5e19075e33c",
+      "pre_v1_public_head": "f1f1aaca72fb81a6fb3179163c88b48a07958cbc"
+    },
+    {
+      "repository": "neko233-com/wang-yaml",
+      "scope": "supplemental",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "7faefcc6f227618305a792b6518f780aeb23ae54",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "historical_v1_head": "8556d909cbf9a525244585577af0751d66102793",
+      "v2_policy_publication_head": "7faefcc6f227618305a792b6518f780aeb23ae54",
+      "pre_v1_public_head": "b878b1314e749304fdff9452bdf884eecf86ce25"
+    }
+  ]
+}
