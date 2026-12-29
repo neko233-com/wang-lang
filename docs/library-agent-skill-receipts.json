@@ -101,10 +101,10 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "f1701b5ffa28aae0e3d2550dee65102feb356145",
+      "verified_remote_head": "9f36b405c00babf18e7a37e4bbeea5362b2c2b96",
       "status": "published",
-      "source_revision": "d83b7d30a66b1c326dd2eb4ba18d3d0a14044f8a",
-      "skill_commit": "f1701b5ffa28aae0e3d2550dee65102feb356145",
+      "source_revision": "01ce1b73e797532e48ce15353433acaa2a960e63",
+      "skill_commit": "9f36b405c00babf18e7a37e4bbeea5362b2c2b96",
       "skill_path": ".agents/skills/wang-pg/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": true

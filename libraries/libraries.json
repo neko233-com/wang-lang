@@ -421,9 +421,9 @@
       "local_only": false,
       "status": "partial",
       "aot": "partial",
-      "tests": 21,
-      "description": "Local PostgreSQL trust/SCRAM, text and explicit binary OID int/bool/UTF8/bytea/NULL plus finite IEEE/date/exact bounded NUMERIC, transaction/deadline/unknown; actual PG16.16 VM/native, no TLS/remote/general types",
-      "published_main": "d83b7d30a66b1c326dd2eb4ba18d3d0a14044f8a"
+      "tests": 22,
+      "description": "Local PostgreSQL trust/SCRAM, explicit binary int/bool/UTF8/bytea/NULL, finite IEEE/date/exact NUMERIC; owned root transport seam preflight, prior actual PG16.16, new TLS/live regression pending",
+      "published_main": "01ce1b73e797532e48ce15353433acaa2a960e63"
     },
     {
       "name": "wang-kafka",

@@ -147,13 +147,15 @@
       "Float64Parameter",
       "DateDaysParameter",
       "NumericParameter",
-      "DecodeBinaryNumeric"
+      "DecodeBinaryNumeric",
+      "AuthenticateScram"
     ],
     "workflow": [
       "Supply a fresh synthetic SCRAM nonce only in isolated tests, verify server result and use bound text/null parameters.",
       "Check Ready and UnknownOutcome; do not replay a timed-out write or assume server rollback.",
       "Use ExecuteBinary with explicitly typed OID parameters, observed UTF8 client encoding and caller column/row/total-byte limits. Inspect BinaryCell.Kind and typed fields; NULL/empty bytes/text differ. Known valid SQLSTATE preserves Ready transaction status; any malformed/unsupported/timeout after dispatch closes and returns UnknownOutcome. Run integration/RunBinarySession.sh only against its own disposable cached PG.",
-      "Use finite Float32Parameter/Float64Parameter and matching BinaryCell typed fields for exact IEEE bits; DateDaysParameter uses signed days since 2000-01-01; NumericParameter/DecodeBinaryNumeric preserve exact decimal Text/NumericScale with ≤1000 expanded digits. Inspect Kind and TypeModifier; server typmod may round independently. Run integration/RunNumericSession.sh against only own disposable cached PG."
+      "Use finite Float32Parameter/Float64Parameter and matching BinaryCell typed fields for exact IEEE bits; DateDaysParameter uses signed days since 2000-01-01; NumericParameter/DecodeBinaryNumeric preserve exact decimal Text/NumericScale with ≤1000 expanded digits. Inspect Kind and TypeModifier; server typmod may round independently. Run integration/RunNumericSession.sh against only own disposable cached PG.",
+      "The owned root SessionTransport seam is for trusted optional adapters only; AuthenticateScram sends startup/SCRAM once over already verified transport when used by a secure child. Existing root local APIs remain plaintext/no TLS import; this seam is checked preflight, not a new actual TLS proof."
     ],
     "boundaries": [
       "Local-only trust/SCRAM subset; no remote TLS, SASLprep or full database production guarantee.",
