@@ -416,17 +416,17 @@ pub class BoundedByteRead {
 // read or a lossy text stream. Other VMs can return Unsupported and other
 // native backends may reject the bounded primitive during compilation.
 pub fn read_byte_buf_limited(path: string, max_bytes: int64) -> BoundedByteRead {
-    return DecodeBoundedByteRead(Sys.FsReadHexLimited(path, max_bytes));
+    return decode_bounded_byte_read(Sys.FsReadHexLimited(path, max_bytes));
 }
 
 // Explicit larger desktop asset read, 0..8388608 bytes inclusive.
 // Same held regular file, no redirects or partial result; temporary hex
 // carrier and decoded bytes are allocated. This is not a streaming API.
 pub fn read_byte_buf_limited_large(path: string, max_bytes: int64) -> BoundedByteRead {
-    return DecodeBoundedByteRead(Sys.FsReadHexLimitedLarge(path, max_bytes));
+    return decode_bounded_byte_read(Sys.FsReadHexLimitedLarge(path, max_bytes));
 }
 
-fn DecodeBoundedByteRead(result: json) -> BoundedByteRead {
+fn decode_bounded_byte_read(result: json) -> BoundedByteRead {
     if (!envelope_ok(result)) {
         return new BoundedByteRead {
             ok: false, kind: envelope_kind(result), path: envelope_path(result), data: Bytes.New(0)
@@ -435,6 +435,13 @@ fn DecodeBoundedByteRead(result: json) -> BoundedByteRead {
     return new BoundedByteRead {
         ok: true, kind: "", path: "", data: Crypto.HexDecodeBytes(Json.AsString(envelope_value(result)))
     };
+}
+
+// One raw desktop file window, at most 1 MiB. Near or after EOF the
+// successful independent buffer may be short/empty. Stable full error
+// kinds, no JSON/hex carrier; independent calls are not a file snapshot.
+pub fn read_byte_range(path: string, offset: int64, max_bytes: int64) -> Result<bytes, string> {
+    return Sys.FsReadByteRange(path, offset, max_bytes);
 }
 
 pub fn write_byte_buf(path: string, data: bytes) -> void {

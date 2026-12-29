@@ -810,6 +810,8 @@ pub const BUILTIN_TASK_WIDE_TAG: u32 = 648;
 pub const BUILTIN_TASK_WIDE_READ_I64: u32 = 649;
 pub const BUILTIN_TASK_WIDE_READ_U64: u32 = 650;
 pub const BUILTIN_TASK_WIDE_READ_F64: u32 = 651;
+// Exact checked desktop raw range host bridge, no operation string.
+pub const BUILTIN_FS_READ_BYTE_RANGE: u32 = 652;
 /// Target tag values for `BUILTIN_ANY_CAST_INT`: 0..=3 signed i8/i16/i32/i64,
 /// 4..=7 unsigned u8/u16/u32/u64.
 pub const ANY_CAST_INT_TAG_I8: i32 = 0;
@@ -1100,6 +1102,7 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_NET_TRY_TCP_EXCHANGE => BuiltinSig { params: R2, ret: R },
         BUILTIN_NET_TRY_TCP_SEND => BuiltinSig { params: &[I64, R], ret: R },
         BUILTIN_NET_TRY_TCP_RECV => BuiltinSig { params: &[I64, I32], ret: R },
+        BUILTIN_FS_READ_BYTE_RANGE => BuiltinSig { params: &[R, I64, I64], ret: R },
         BUILTIN_RUNTIME_PLATFORM
         | BUILTIN_RUNTIME_CPU
         | BUILTIN_RUNTIME_MEMORY

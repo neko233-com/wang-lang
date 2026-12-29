@@ -6356,6 +6356,7 @@ enum {
     T_SYS_NET_TRY_SHUTDOWN_WRITE = 74,
     T_SYS_NET_UDP_SET_NONBLOCKING = 75,
     T_SYS_FS_READ_HEX_LIMITED_LARGE = 76,
+    T_SYS_FS_READ_BYTE_RANGE = 77,
     /* Direct legacy `Os.*` / `Fs.*` builtins: raw Wang values, trap on failure. */
     T_DIRECT_OS_PLATFORM = 217,
     T_DIRECT_OS_GETENV,
@@ -6728,7 +6729,119 @@ static char *t_net_hex_decode(const char *src, int64_t *len) {
 
 #if defined(_WIN32)
 slot_t wang_win_net(int64_t op, slot_t a, slot_t b, slot_t c);
+#endif
 int64_t wang_result_new(int64_t tag, slot_t payload);
+
+/* Direct owned range result; only checked error names cross the public ABI. */
+static int t_fs_range_valid(int64_t offset, int64_t length) {
+    return offset >= 0 && length >= 0 && length <= 1048576 && offset <= INT64_MAX - length;
+}
+
+static slot_t t_fs_range_error(const char *kind) {
+    return wang_result_new(1, (slot_t)(intptr_t)t_wstr_new(kind, t_strlen_(kind)));
+}
+
+static TWangStr *t_fs_range_buffer(void) {
+    TWangStr *buffer = t_wstr_new(0, 0);
+    if (buffer) buffer->owner = buffer;
+    return buffer;
+}
+
+/* Allocate only from actual bytes, clamped to the checked 1MiB window. */
+static int t_fs_range_append(TWangStr *buffer, const char *bytes, uint64_t count, uint64_t limit) {
+    if (count > limit - buffer->len) return 0;
+    uint64_t need = buffer->len + count;
+    if (need > buffer->cap) {
+        uint64_t next = buffer->cap * 2;
+        if (next < need) next = need;
+        if (next > limit) next = limit;
+        char *grown = (char *)t_alloc(next + 1);
+        if (!grown) return 0;
+        t_copy(grown, buffer->data, buffer->len);
+        t_free(buffer->data);
+        buffer->data = grown;
+        buffer->cap = next;
+    }
+    t_copy(buffer->data + buffer->len, bytes, count);
+    buffer->len = need;
+    buffer->data[need] = 0;
+    return 1;
+}
+
+#if defined(_WIN32)
+static int t_fs_range_kind_is(const TWangStr *value, const char *name) {
+    if (!value || value->len != (t_u64)t_strlen_(name)) return 0;
+    for (t_u64 i = 0; i < value->len; ++i) if (value->data[i] != name[i]) return 0;
+    return 1;
+}
+
+/* Existing checked Windows path/open helper returns an owned internal
+ * t_env_map error. Convert only its known kind and retire that exact
+ * temporary envelope (not arbitrary user JSON). No data enters JSON. */
+static slot_t t_fs_range_open_error(slot_t envelope) {
+    if (!envelope) return t_fs_range_error("IoError");
+    WangMap *map = (WangMap *)(intptr_t)envelope;
+    const char *kind = "IoError";
+    for (int64_t i = 0; i < map->len; ++i) {
+        TWangStr *key = (TWangStr *)(intptr_t)map->entries[i].key;
+        if (t_fs_range_kind_is(key, "kind")) {
+            TWangStr *value = (TWangStr *)(intptr_t)map->entries[i].val;
+            if (t_fs_range_kind_is(value, "NotFound")) kind = "NotFound";
+            else if (t_fs_range_kind_is(value, "PermissionDenied")) kind = "PermissionDenied";
+            else if (t_fs_range_kind_is(value, "SandboxViolation")) kind = "SandboxViolation";
+            else if (t_fs_range_kind_is(value, "InvalidPath")) kind = "InvalidPath";
+            else if (t_fs_range_kind_is(value, "Unsupported")) kind = "Unsupported";
+        }
+        if (t_fs_range_kind_is(key, "kind") || t_fs_range_kind_is(key, "message") || t_fs_range_kind_is(key, "path")) {
+            TWangStr *value = (TWangStr *)(intptr_t)map->entries[i].val;
+            if (value) t_drop_owned_string(value);
+        }
+        if (key && !map->entries[i].owned_key) t_drop_owned_string(key);
+    }
+    wang_map_free(envelope);
+    return t_fs_range_error(kind);
+}
+
+static const char *t_fs_range_win_kind(unsigned long error) {
+    if (error == 2 || error == 3) return "NotFound";
+    if (error == 5 || error == 32) return "PermissionDenied";
+    if (error == 87 || error == 123 || error == 161 || error == 267 || error == 206) return "InvalidPath";
+    return "IoError";
+}
+
+static slot_t t_sys_read_byte_range(const TWangStr *path, int64_t offset, int64_t length) {
+    if (!t_sys_cap_read) return t_fs_range_error("PermissionDenied");
+    if (!t_fs_range_valid(offset, length)) return t_fs_range_error("InvalidRange");
+    slot_t err = 0;
+    void *handle = t_sys_open_read(path, &err);
+    if (!handle) return t_fs_range_open_error(err);
+    long long actual = 0;
+    if (!SetFilePointerEx(handle, (long long)offset, &actual, 0)) {
+        const char *kind = t_fs_range_win_kind(GetLastError());
+        CloseHandle(handle);
+        return t_fs_range_error(kind);
+    }
+    if (actual != offset) { CloseHandle(handle); return t_fs_range_error("IoError"); }
+    TWangStr *buffer = t_fs_range_buffer();
+    if (!buffer) { CloseHandle(handle); return t_fs_range_error("IoError"); }
+    const char *kind = 0;
+    char scratch[4096];
+    while (buffer->len < (t_u64)length) {
+        t_u64 remaining = (t_u64)length - buffer->len;
+        unsigned long want = (unsigned long)(remaining < sizeof(scratch) ? remaining : sizeof(scratch));
+        unsigned long count = 0;
+        if (!ReadFile(handle, scratch, want, &count, 0)) {
+            kind = t_fs_range_win_kind(GetLastError()); break;
+        }
+        if (!count) break;
+        if (count > want || !t_fs_range_append(buffer, scratch, count, (t_u64)length)) {
+            kind = "IoError"; break;
+        }
+    }
+    if (!CloseHandle(handle) && !kind) kind = "IoError";
+    if (kind) { t_drop_owned_string(buffer); return t_fs_range_error(kind); }
+    return wang_result_new(0, (slot_t)(intptr_t)buffer);
+}
 #endif
 #include "server_runtime.inc"
 #include "ownership_runtime.inc"
@@ -7765,6 +7878,9 @@ slot_t wang_win_fs(int64_t op, slot_t a, slot_t b, slot_t c) {
         t_sys_release_local(&local);
         if (err) return err;
         return t_sys_ok(t_sys_str(t_sys_root, t_sys_len(t_sys_root)));
+    }
+    else if (op == T_SYS_FS_READ_BYTE_RANGE) {
+        return t_sys_read_byte_range(sa, (int64_t)b, (int64_t)c);
     }
     else if (op == T_SYS_FS_READ_HEX_LIMITED || op == T_SYS_FS_READ_HEX_LIMITED_LARGE) {
         return t_sys_read_hex_limited(sa, (int64_t)b, op == T_SYS_FS_READ_HEX_LIMITED_LARGE);

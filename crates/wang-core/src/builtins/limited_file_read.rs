@@ -1,5 +1,5 @@
 use std::fs::File;
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 use super::{map_io_err, SysErr};
@@ -29,6 +29,51 @@ impl Limit {
 
 fn failure(kind: &'static str, message: &str, path: &str) -> SysErr {
     SysErr { kind, message: message.into(), path: path.into() }
+}
+
+pub(super) struct ByteRange {
+    offset: u64,
+    length: usize,
+}
+
+impl ByteRange {
+    pub(super) fn checked(offset: i64, length: i64, path: &str) -> Result<Self, SysErr> {
+        if offset < 0 || !(0..=MAX_BYTES).contains(&length) || offset.checked_add(length).is_none() {
+            return Err(failure("InvalidRange", "file byte range requires nonnegative offset, length <= 1048576, and no signed overflow", path));
+        }
+        Ok(Self { offset: offset as u64, length: length as usize })
+    }
+}
+
+// Read at most one requested raw window on a previously validated held file.
+// A short read means EOF; each call has its own handle, not a file-version
+// snapshot. No read-ahead probe, hex carrier or partial result on error.
+pub(super) fn read_range(input: &mut (impl Read + Seek), range: ByteRange, path: &str) -> Result<Vec<u8>, SysErr> {
+    let actual = input.seek(SeekFrom::Start(range.offset)).map_err(|e| map_io_err(&e, path))?;
+    if actual != range.offset {
+        return Err(failure("IoError", "file seek returned an unexpected offset", path));
+    }
+    let mut output = Vec::new();
+    let mut scratch = [0u8; 4096];
+    while output.len() < range.length {
+        let want = (range.length - output.len()).min(scratch.len());
+        let count = match input.read(&mut scratch[..want]) {
+            Ok(count) => count,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(map_io_err(&error, path)),
+        };
+        if count > want {
+            return Err(failure("IoError", "file returned an invalid read length", path));
+        }
+        if count == 0 { break; }
+        let needed = output.len() + count;
+        if needed > output.capacity() {
+            let target = needed.max(output.capacity().saturating_mul(2)).min(range.length);
+            output.try_reserve_exact(target - output.len()).map_err(|_| failure("IoError", "file range allocation failed", path))?;
+        }
+        output.extend_from_slice(&scratch[..count]);
+    }
+    Ok(output)
 }
 
 // Keep unknown ABIs closed: openat flags differ even between Linux targets.
@@ -220,6 +265,42 @@ mod tests {
         for name in ["角色/alias", "link/data"] {
             assert!(super::open(&root.0, &root.0.join(name), name).is_err());
         }
+    }
+
+    #[test]
+    fn limited_file_read_raw_range_bounds_and_short_eof() {
+        use super::{ByteRange, read_range};
+        let data = [0, 255, 128, 66, 10];
+        for (offset, length) in [(-1, 1), (0, -1), (0, 1_048_577), (i64::MAX, 1)] {
+            assert!(matches!(ByteRange::checked(offset, length, "data"), Err(error) if error.kind == "InvalidRange"));
+        }
+        let mut held = Cursor::new(data);
+        let range = ByteRange::checked(1, 2, "data").ok().unwrap();
+        assert_eq!(read_range(&mut held, range, "data").ok().unwrap(), [255, 128]);
+        assert_eq!(held.position(), 3);
+        let range = ByteRange::checked(3, 1_048_576, "data").ok().unwrap();
+        let result = read_range(&mut held, range, "data").ok().unwrap();
+        assert_eq!(result, [66, 10]);
+        assert!(result.capacity() <= 4096);
+        assert_eq!(held.position(), 5);
+        let range = ByteRange::checked(20, 1, "data").ok().unwrap();
+        assert!(read_range(&mut held, range, "data").ok().unwrap().is_empty());
+        let range = ByteRange::checked(i64::MAX, 0, "data").ok().unwrap();
+        assert!(read_range(&mut held, range, "data").ok().unwrap().is_empty());
+        struct Fault(bool);
+        impl Read for Fault {
+            fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+                if self.0 { return Err(io::Error::other("synthetic read error")); }
+                self.0 = true; out[0] = 0xff; Ok(1)
+            }
+        }
+        impl std::io::Seek for Fault {
+            fn seek(&mut self, pos: std::io::SeekFrom) -> io::Result<u64> {
+                match pos { std::io::SeekFrom::Start(value) => Ok(value), _ => unreachable!() }
+            }
+        }
+        let range = ByteRange::checked(5, 2, "data").ok().unwrap();
+        assert!(matches!(read_range(&mut Fault(false), range, "data"), Err(error) if error.kind == "IoError"));
     }
 
     #[test]

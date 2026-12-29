@@ -110,6 +110,7 @@ fn main() {
 | `read_byte_buf` | `(path: string) -> byte[]` | 整文件读为原始字节序列，不经 hex / UTF-8 有损转换 |
 | `read_byte_buf_limited` | `(path: string, max_bytes: int64) -> BoundedByteRead` | 默认 1 MiB 显式限额；失败返回空缓冲区 |
 | `read_byte_buf_limited_large` | `(path: string, max_bytes: int64) -> BoundedByteRead` | 显式选择最高 8 MiB 资产读取；不扩大默认上限 |
+| `read_byte_range` | `(path: string, offset: int64, max_bytes: int64) -> Result<bytes,string>` | 64 位偏移，独立原始字节窗口最多 1 MiB，无 hex/JSON 成功载体 |
 | `write_text` | `(path: string, text: string) -> void` | 覆盖写文本 |
 | `write_bytes` | `(path: string, hex: string) -> void` | 覆盖写 hex 解码后的字节（旧 hex 通路，保留兼容） |
 | `write_byte_buf` | `(path: string, data: byte[]) -> void` | 覆盖写原始字节序列 |
@@ -299,3 +300,23 @@ Focused Mac arm64 acceptance: embedded virtual path/index VM/native each passed 
 - `lookup_guid(raw) -> VirtualAssetLookup` accepts the same two GUID spellings, returns ok/code, original ordinal at, canonical guid and normalized key. Invalid input or unknown ID returns `invalid_guid` or `not_found`, with at=-1 and empty strings; failed/fabricated invalid index shapes refuse `invalid_index`. Use factory-created successful indices, not hand-built ordinal vectors.
 - Factory failure returns no partial keys/IDs/ordinals. Count mismatch is `guid_count_mismatch` with global at/other=-1, then lexical path index validation (existing path/budget/owner codes), then GUID admission from left to right; duplicate aliases are reported with the earliest later occurrence and original first owner (zero-based at/other). The index does not read or modify files. Page max_files remains 4,096; original path input/key budget and component-node bounds still apply. GUID text is separately bounded to at most 36 bytes per admitted member, not included in the path byte budget.
 - To track an asset rename, retain its GUID while constructing a new manifest with the new path. Lookup resolves the new path in the new index; the prior snapshot remains unchanged. No automatic file moves, GUID generation, sidecar write, cross-page uniqueness, Unicode host-equivalence or persistent database is performed. Larger projects can partition manifests, with cross-page ID uniqueness managed separately.
+
+## 原始分页读取 / Raw paged reads
+
+`fs.read_byte_range(path, offset, max_bytes)` / `Sys.FsReadByteRange` (native op 77) opens and validates one held regular file, then seeks to the requested signed 64-bit nonnegative byte offset and reads at most 0–1,048,576 bytes. The offset plus requested length must fit signed int64. It never reads the whole file, expands bytes as hex or carries successful bytes through JSON. A successful buffer is independent; a short or empty buffer means EOF was observed (a full-sized window does not prove more data exists). Zero-length still validates permissions, path and seek. Each invocation opens its own file; this is not atomic across calls, a file-version snapshot, or a reusable stream handle. For a continuously mutating file, callers must arrange an independent stable version. Existing owned Result extraction may copy the bounded window; no zero-copy promise.
+
+```wang
+const page = fs.read_byte_range("assets/atlas.bin", 1048576, 65536);
+if (Result.IsOk(page)) {
+    const data = Result.UnwrapOr(page, b"");
+    // consume the raw bytes; data.Len() < 65536 observed EOF
+} else {
+    const kind = Result.ErrorOr(page, "IoError");
+}
+```
+
+Stable full error kind names (no path or arbitrary OS message): `InvalidRange` (negative offset/length, over 1 MiB request or signed addition overflow), `NotFound`, `PermissionDenied`, `SandboxViolation`, `InvalidPath`, `IoError`, `Unsupported`. An I/O failure discards partial bytes. Reuses the held-file no-follow/regular-file and capability checks; unsupported targets reject rather than fall back to an unbounded read. Windows errors from the existing checked path helper are converted to these stable names; no successful JSON data.
+
+适用于大资产按页读取，非整个游戏工程全量加载。偏移和长度必须为 int64；长度最多 1 MiB，不能出现负数或偏移加长度溢出。返回独立原始字节，错误不含任意系统消息或路径。短读表示观察到 EOF；不保证多次调用使用同一文件版本，也不声称通用零拷贝或 TB 工程性能已验证。
+
+**Scoped runtime evidence.** Mac actual strict source, VM, WBC and native passed the same raw range fixture plus import-only strict WBC (no whole-image regression); sparse logical 4,294,967,307 bytes with 4,096 physical bytes on the tested filesystem (16 MiB logical sparse preflight before extension). Core checked reader/type gate 5/5 and exact WBC bridge malformed/host/required-capability gate 1/1; unknown opcode, wrong register/handle/descriptor/tag and omitted Sys declaration refuse, no source fallback. WBC fixed ID 652 has exact string/int64/int64 inputs and checked dual-owned Result layout; desktop host I/O is the same held-file range operation. Linux x64 static native same sparse fixture passed cached network-none Kiri with guest stat eight 512-byte blocks, one CPU/256 MiB; ELF SHA-256 `67a8235a2f5f682bebe9dd0a60866f1adc79720326a8be8814fe865cec93e875`. Win64 PE cross-link SHA-256 `1426644774243329dcc3f6b536fbffe3171c574a8896a6739af9e4843e67f04d` (link only), both native artifacts from compiler `a07d69617215e8ba6902e0a78f96b1e49d2690b4ef3b164448dd558963137a06` before bytecode-only correction; final Mac three-lane compiler SHA-256 `00aae01ec353ad9bf0728fdcaa2d81e0350b18163161b94c8034444933801a45`. Win64 new-entry runtime and exact Linux WBC CLI remain pending; no whole-project storage/performance claim.

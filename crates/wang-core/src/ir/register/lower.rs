@@ -144,7 +144,7 @@ use crate::hybrid::bytecode::{
     BUILTIN_HOST_CALL_REF, BUILTIN_HOST_CALL_STR, BUILTIN_HOST_CALL_I32,
     BUILTIN_HOST_CALL_I64, BUILTIN_HOST_CALL_VOID, BUILTIN_HOST_CALL_F64,
     BUILTIN_NET_TRY_TCP_CONNECT, BUILTIN_NET_TRY_TCP_EXCHANGE,
-    BUILTIN_NET_TRY_TCP_SEND, BUILTIN_NET_TRY_TCP_RECV,
+    BUILTIN_NET_TRY_TCP_SEND, BUILTIN_NET_TRY_TCP_RECV, BUILTIN_FS_READ_BYTE_RANGE,
     BUILTIN_I32_TO_STRING, BUILTIN_I64_TO_STRING,
     BUILTIN_F64_TO_STRING, BUILTIN_BOOL_TO_STRING, BUILTIN_U32_TO_STRING,
     BUILTIN_U64_TO_STRING, BUILTIN_REF_TO_STRING, BUILTIN_MAP_SET_BASE,
@@ -4499,6 +4499,19 @@ impl Lower<'_> {
                 }
                 if matches!(name.as_str(), "Rc.New" | "Arc.New" | "Weak.New" | "Arena.Begin") {
                     return self.ownership_call(name, call_args, kind, expr.span);
+                }
+                // A raw range returns a checked dual-owned sum. Never lower it
+                // through the generic operation-string/ref result bridge.
+                if name == "Sys.FsReadByteRange" {
+                    let layout = InlineSum::Result(SumPayload::OwnedBytes, SumPayload::OwnedStr);
+                    if kind != Kind::InlineSum || call_args.len() != 3
+                        || self.project.types.get(expr.id as usize)?.inline_sum() != Some(layout)
+                    {
+                        return None;
+                    }
+                    let mut regs = Vec::with_capacity(3);
+                    for arg in call_args { regs.push(self.expr(arg)?); }
+                    return self.emit_builtin_result(dst, kind, BUILTIN_FS_READ_BYTE_RANGE, regs, Kind::InlineSum, expr.span);
                 }
                 let sys_op = if name.starts_with("Sys.Sync") {
                     Some(BUILTIN_SYS_SYNC_CALL)

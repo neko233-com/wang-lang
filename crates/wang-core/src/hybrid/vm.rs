@@ -174,7 +174,7 @@ use crate::hybrid::bytecode::{
     BUILTIN_HOST_CALL_REF, BUILTIN_HOST_CALL_STR, BUILTIN_HOST_CALL_I32,
     BUILTIN_HOST_CALL_I64, BUILTIN_HOST_CALL_VOID, BUILTIN_HOST_CALL_F64,
     BUILTIN_NET_TRY_TCP_CONNECT, BUILTIN_NET_TRY_TCP_EXCHANGE,
-    BUILTIN_NET_TRY_TCP_SEND, BUILTIN_NET_TRY_TCP_RECV,
+    BUILTIN_NET_TRY_TCP_SEND, BUILTIN_NET_TRY_TCP_RECV, BUILTIN_FS_READ_BYTE_RANGE,
 };
 use crate::hybrid::container::{Lib2Error, Lib2Image};
 use crate::hybrid::image::{ExportKind, FieldDef, TypeDef, TypeKind, TypeRef, WangImage};
@@ -4300,6 +4300,29 @@ impl VmHost for HybridHost<'_> {
                 #[cfg(target_arch = "wasm32")]
                 {
                     Err(VmError::Native("checked TCP Result calls are not available on WebAssembly".into()))
+                }
+            }
+            BUILTIN_FS_READ_BYTE_RANGE => {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    let [BcValue::Ref(_), BcValue::I64(offset), BcValue::I64(length)] = args else {
+                        return Err(VmError::Native("invalid checked file range arguments".into()));
+                    };
+                    let values = [HostValue::Str(str_arg(handles, 0)?), HostValue::Int(*offset), HostValue::Int(*length)];
+                    let layout = InlineSum::Result(SumPayload::OwnedBytes, SumPayload::OwnedStr);
+                    let result = wbc_host_call_values("Sys.FsReadByteRange", &values, self.host_args.as_ref().map(|a| a.as_slice()), self.net.as_ref())?;
+                    if result.inline_layout() != Some(layout) {
+                        return Err(VmError::Native("checked file range Result layout mismatch".into()));
+                    }
+                    let variant = result.inline_variant().ok_or_else(|| VmError::Native("missing checked file range Result tag".into()))?;
+                    let payload = result.inline_payload().ok_or_else(|| VmError::Native("missing checked file range Result payload".into()))?;
+                    let checked = HostValue::sum_value(layout, variant, Some(&payload))
+                        .ok_or_else(|| VmError::Native("invalid checked file range Result payload".into()))?;
+                    Ok(ret_value(handles, checked))
+                }
+                #[cfg(target_arch = "wasm32")]
+                {
+                    Err(VmError::Native("checked desktop file ranges are not available on WebAssembly".into()))
                 }
             }
             id if (BUILTIN_HOST_CALL_REF..=BUILTIN_HOST_CALL_F64).contains(&id) => {
@@ -8686,6 +8709,49 @@ pub fn run() -> bool { const task = observe(); return task.Join(); }
         assert_eq!(host.inline_sum_payload(received, correct.code(), 1).unwrap(), BcValue::I32(3));
         assert!(host.inline_sum_variant(received, wrong.code()).is_err());
         assert!(host.inline_sum_payload(received, correct.code(), 0).is_err());
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn checked_fs_range_bridge_refuses_malformed_archive_and_host_args() {
+        let source = r#"pub fn run() -> int32 {
+            const result = Sys.FsReadByteRange("unused", -1, 1);
+            if (Result.ErrorOr(result, "") == "InvalidRange") { return 1; }
+            return 0;
+        }"#;
+        let project = crate::driver::build_sources("main.wang", &[("main.wang".into(), source.into())]).unwrap();
+        let (_, bytes, report) = crate::hybrid::build::build_lib2_project(project, "fsrange").unwrap();
+        assert!(report.aot_only.is_empty(), "{report:?}");
+        let mut registry = HybridRegistry::new();
+        let summary = registry.load(&bytes).unwrap();
+        let export = summary.exports.iter().find(|name| name.ends_with(".run")).unwrap();
+        assert_eq!(registry.call_export(export, &[]).unwrap(), BcValue::I32(1));
+        let mut no_cap = Lib2Image::decode(&bytes).unwrap();
+        assert!(no_cap.required_capabilities.iter().any(|cap| cap == "Sys"));
+        no_cap.required_capabilities.retain(|cap| cap != "Sys");
+        assert!(matches!(Lib2Image::decode(&no_cap.encode().unwrap()), Err(crate::hybrid::Lib2Error::InvalidCapabilities(_))));
+        for wrong in [BUILTIN_NET_TRY_TCP_RECV, u32::MAX] {
+            let mut image = Lib2Image::decode(&bytes).unwrap();
+            let call = image.code.methods.iter_mut().flat_map(|m| &mut m.code)
+                .find(|i| i.op == Op::CallBuiltin && i.imm == BUILTIN_FS_READ_BYTE_RANGE).unwrap();
+            call.imm = wrong;
+            assert!(registry.load(&image.encode().unwrap()).is_err(), "forged builtin {wrong}");
+            assert_eq!(registry.call_export(export, &[]).unwrap(), BcValue::I32(1));
+        }
+        let mut table = HostHandleTable::new();
+        let bogus = table.insert(HostValue::Int(123), TypeHandle(0));
+        let path = table.insert(HostValue::str("unused"), TypeHandle(0));
+        let mut host = HybridHost::new(&mut table, None, None);
+        assert!(host.call_builtin(BUILTIN_FS_READ_BYTE_RANGE, &[BcValue::Ref(bogus), BcValue::I64(-1), BcValue::I64(1)]).is_err());
+        assert!(host.call_builtin(BUILTIN_FS_READ_BYTE_RANGE, &[BcValue::Ref(0), BcValue::I64(-1), BcValue::I64(1)]).is_err());
+        assert!(host.call_builtin(BUILTIN_FS_READ_BYTE_RANGE, &[BcValue::Ref(path), BcValue::I32(-1), BcValue::I64(1)]).is_err());
+        let result = host.call_builtin(BUILTIN_FS_READ_BYTE_RANGE, &[BcValue::Ref(path), BcValue::I64(-1), BcValue::I64(1)]).unwrap();
+        let correct = InlineSum::Result(SumPayload::OwnedBytes, SumPayload::OwnedStr);
+        let wrong = InlineSum::Result(SumPayload::OwnedStr, SumPayload::OwnedBytes);
+        assert_eq!(host.inline_sum_variant(result, correct.code()).unwrap(), 1);
+        assert!(matches!(host.inline_sum_payload(result, correct.code(), 1).unwrap(), BcValue::Ref(_)));
+        assert!(host.inline_sum_variant(result, wrong.code()).is_err());
+        assert!(host.inline_sum_payload(result, correct.code(), 0).is_err());
     }
 
     #[test]

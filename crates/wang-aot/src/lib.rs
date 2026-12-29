@@ -339,6 +339,7 @@ fn sys_op(name: &str) -> Option<(i64, usize)> {
         "Fs.Exists" => (62, 1),
         "Sys.FsReadHexLimited" => (64, 2),
         "Sys.FsReadHexLimitedLarge" => (76, 2),
+        "Sys.FsReadByteRange" => (77, 3),
         // wang_win_sync in runtime_types.c
         "Sys.SyncMutexNew" => (100, 0),
         "Sys.SyncMutexLock" => (101, 2),
@@ -7718,7 +7719,7 @@ fn map_method(
                     return Err("AOT new-only atomic publication requires string path and text".into());
                 }
             }
-            if matches!(name, "Sys.FsReadHexLimited" | "Sys.FsReadHexLimitedLarge") {
+            if matches!(name, "Sys.FsReadHexLimited" | "Sys.FsReadHexLimitedLarge" | "Sys.FsReadByteRange") {
                 let target = self.module.isa().triple();
                 let posix_desktop = matches!(target.operating_system,
                     OperatingSystem::Darwin(_) | OperatingSystem::MacOSX(_))
@@ -7730,8 +7731,9 @@ fn map_method(
                 }
                 if self.expr_type(args[0].id)? != Type::Str
                     || self.expr_type(args[1].id)? != Type::Int(wang_core::types::IntTy::I64)
+                    || (name == "Sys.FsReadByteRange" && self.expr_type(args[2].id)? != Type::Int(wang_core::types::IntTy::I64))
                 {
-                    return Err("AOT bounded file reads require a string path and signed int64 limit".into());
+                    return Err("AOT bounded file reads require a string path and signed int64 range/limit".into());
                 }
             }
             if name == "Sys.Exec" {
@@ -7799,7 +7801,7 @@ fn map_method(
                 61 if platform == OperatingSystem::Linux => "wang_linux_exec",
                 61 if matches!(platform, OperatingSystem::Darwin(_) | OperatingSystem::MacOSX(_)) => "wang_darwin_exec",
                 63 if windows => "wang_win_read_buffer",
-                64 | 73 | 76 => if windows { "wang_win_fs" } else { "wang_posix_fs" },
+                64 | 73 | 76 | 77 => if windows { "wang_win_fs" } else { "wang_posix_fs" },
                 35..=38 | 40..=45 | 210..=216 => if windows { "wang_win_os" } else { "wang_posix_os" },
                 1..=34 | 39 | 60 | 62 | 63 => if windows { "wang_win_fs" } else { "wang_posix_fs" },
                 _ => return Err(format!("AOT {name} has no hosted POSIX implementation yet")),

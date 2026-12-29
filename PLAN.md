@@ -10,7 +10,7 @@
 4. **目录与验证分开记录。** 2026-12-27 内置包 34 项均为 implemented，逐包 VM / native / WBC 各 350 项通过，见[审计表](docs/builtin-package-audit.md)。外部库作为独立仓库验收。
 5. **最近已落地的新能力不在旧计划中：** 原生 trap 位置可移植（`7d7f4a07`）、有界桌面文件操作/深路径/并行 HTTP 包导入/`wang-fetch`/Zlib 与 JsonWire 数字处理（`2dc64018`）、Linux glibc dlopen 链接修正（`bd2822e5`）。锁的原子发布及冲突守卫已在 `afd2521e` 落地；私有 Git 鉴权、manifest/锁校验的完整拒绝与回滚仍单独验收。
 
-6. **最新独立阶段与证据索引：** `f3247b22` 固化[最终候选 21 P0 矩阵](docs/final-candidate-matrix.md)及只读脚本（7 个领域可优先进入同候选复审、14 个仍有实施缺口，非 7/21 完成）。`6b260480` 解除最后 SoA 持久借用逃逸，34 个内置包显式 strict import 全通过；`57455f8c` 受限对齐混合宽度值记录；`c7d6ba01` 受限宽标量多 await 真挂起；`a1e0a916` 显式可达历史分支快照；`ff66de5f` / `31984c20` 原生 Linux x64 musl 独立可选 H2C / TLS1.3 ALPN H2 实跑。范围、失败拒绝及剩余条件见下方对应行；外部生态和网关独立接受，不将源解释器 `--service`、可选 native 传输或单机样例当作通用生产网络/运行时签收。
+6. **最新独立阶段与证据索引：** `f3247b22` 固化[最终候选 21 P0 矩阵](docs/final-candidate-matrix.md)及只读脚本（7 个领域可优先进入同候选复审、14 个仍有实施缺口，非 7/21 完成）。`6b260480` 解除最后 SoA 持久借用逃逸，34 个内置包显式 strict import 全通过；`57455f8c` 受限对齐混合宽度值记录；`c7d6ba01` 受限宽标量多 await 真挂起；`a1e0a916` 显式可达历史分支快照；`ff66de5f` / `31984c20` 原生 Linux x64 musl 独立可选 H2C / TLS1.3 ALPN H2 实跑；`719fa20b` 真实 WBC 测试入口、`75b8338f` 局部标量捕获闭包、`ec92720d` 受限热 schema DAG、`3fd4e214` 显式大资产读取。范围、失败拒绝及剩余条件见下方对应行；外部生态和网关独立接受，不将源解释器 `--service`、可选 native 传输或单机样例当作通用生产网络/运行时签收。
 
 ### 0.1 当前进度与验收口径
 
@@ -31,7 +31,7 @@
 - [ ] WBC 加载期验证器补齐虚调用、异常边、泛型实参类型、跳转/栈图/常量池边界；不降低即显式失败。
 - [ ] 全量差分门禁：Tour、错误、堆栈/源码位置、取消、确定性、热更状态在同语料上 VM ↔ WBC ↔ Cranelift 逐字节/逐事件一致。
 - [x] `a5b0787e`：WBC 对同名跨模块类使用受检对象创建时的精确名义身份（镜像命名空间与类型标识），字段/容器重新载入不再按 DisplayName 猜测，过期/伪造身份拒绝。同名 Reader 实际 VM/WBC/native、受影响 stdlib 严格消费者及 WBC 热 schema 10/10；仍非任意动态擦除/对象图迁移签收。
-- [x] WBC 热更已覆盖 `@WangSchema` 类按持久字段编号迁移、字面量默认值、旧帧存活和失败回滚，见[受证范围](docs/hot-reload.md)。
+- [x] WBC 热更已覆盖 `@WangSchema` 类按持久字段编号迁移、字面量默认值、旧帧存活和失败回滚；`ec92720d` 新增同模块标注无环对象 DAG，source/WBC 保留别名、独立候选迁移/失败回滚、canonical 身份及旧 scalar 镜像，定向6/6；不是任意容器图及循环迁移，见[受证范围](docs/hot-reload.md)。
 - [ ] 一般嵌套对象与容器图的热迁移仍须证明布局兼容和失败清理。
 - [ ] WBC 基准：包体、启动、解释吞吐、AOT 命中、内存峰值，和 VM/Cranelift 同机同输入对照。
 
@@ -56,7 +56,8 @@
 
 ### 1.4 闭包、委托与函数值
 
-- [ ] 匿名函数/闭包、按值或引用捕获、逃逸与跨线程限制、ABI/调用约定、热更换代后的旧闭包寿命。
+- [x] `75b8338f`：受检局部标量快照闭包，直接作用域调用、精确拒绝逃逸等不支持形态；实际 Mac strict VM/WBC/native 与 Linux x64 静态夹具通过。
+- [ ] 一般匿名函数/闭包、引用捕获、逃逸与跨线程限制、ABI/调用约定、热更换代后的旧闭包寿命。
 - [ ] 命名函数引用之外的一等委托/函数值调用与错误处理；保持 `@NoAlloc` 等证明边界不被静默破坏。
 
 ### 1.5 所有权、借用、视图与热更
@@ -86,8 +87,9 @@
 - [x] `6251b1b9` + `da122b0e`：recoverable Io 文件生命周期轮询，内置包 macOS VM/native 15/15 各，独立实际 CLI VM/WBC/native 通过；Linux x64 Kiri 静态 native 真文件树生命周期定向通过，Windows/全部平台另证；不承诺 OS 无损事件订阅（[Io](docs/io.md)）。
 - [x] `d39227c9`：有界严格结构化日志分页扫描，JsonWire 内置包 macOS VM/native 18/18 各，独立实际日志文件消费者各 1/1 与 CLI VM/WBC/native；撕裂末行拒绝，未证明生产日志耐久/轮转（[JsonWire](docs/jsonwire.md)）。
 - [ ] 关闭核心缺口：JSON/YAML 浮点精度/重复键/深度/往返，文件并发与 watch，异步 I/O 命名与真实行为边界，日志滚动/字段/刷新。
-- [x] 34 包清单指定的每个直接测试文件已有历史 VM/native/WBC 逐例证据；当前 `a5b0787e` + `6b260480` 完成严格 import 修复（34/34），不是当前冻结候选的全库重测。见[审计表](docs/builtin-package-audit.md)、[所有权模型](docs/ownership-model.md)。最终在同一 Rust 工作区门禁使用 `WANG_WBC_STDLIB_FULL=1` 扩大现有 WBC stdlib suite，不重复整套测试；完整 root @Test WBC 差分仍待补齐。
+- [x] 34 包清单指定的每个直接测试文件已有历史 VM/native/WBC 逐例证据；当前 `a5b0787e` + `6b260480` 完成严格 import 修复（34/34），不是当前冻结候选的全库重测。见[审计表](docs/builtin-package-audit.md)、[所有权模型](docs/ownership-model.md)。最终在同一 Rust 工作区门禁使用 `WANG_WBC_STDLIB_FULL=1` 扩大现有 WBC stdlib suite，不重复整套测试；`719fa20b` 已有实际 `wang test --wbc --strict --result-json`（Mac 4/4 + VM 相邻 9/9），稳定检查身份、完整镜像无 fallback、每例子进程限时；Linux 缓存工具链实际离线预检，但确切 CLI 缓存已旧、缺依赖，完整 root 同候选 VM/native/WBC 差分与 Windows/Linux 新 runner 执行仍待。无需因已实现入口虚报全量签收。
 - [x] `129d0d4b`：有界资源虚拟路径/GUID 配对索引，接受精确 32/36 十六进制形式、归一化 32 小写、拒绝 nil/重复/路径冲突，保留原始位置并二分查找；VM/native 各 15/15，实际 CLI VM/WBC/native 1/1；不读取磁盘，不生成 GUID，不宣称 TB 实盘或跨页唯一（[文件规范](docs/fs.md)）。
+- [x] `3fd4e214` 独立 8 MiB 限额完整资产读取（旧 1 MiB 不扩容）；新增原始 `fs.read_byte_range` 非负 int64 偏移、最多 1 MiB、检查溢出及 held-file 路径权限、错误返回稳定完整名称、成功无 JSON/hex；实际 Mac strict VM/WBC/native、WBC import-only、malformed gate 1/1、Linux x64 静态原生通过，>32 位稀疏逻辑 4 GiB 实际 4 KiB。Win64 PE 仅 link，非实机；无跨调用快照、TB 实盘或零拷贝性能签收（[文件规范](docs/fs.md)）。
 
 ### 2.2 包与依赖
 
@@ -115,7 +117,7 @@
 
 - [x] `00bd2dcf`：`wang refactor context-batch` 按输入顺序收集 1–16 个不同普通函数，共享一个源码快照 pin、预算总上限 32768 字节（每项至少 128），各自限制调用点；重复、无效、过期快照或越限则整批拒绝，不写/执行源码。macOS CLI 定向测试 4/4 通过（2 个新批量 + 2 个既有精确上下文测试）；每项仍重新检查，不宣称实现共享增量缓存、泛型、方法或跨包查询（[Agent CLI](docs/agent-cli.md)）。
 - [x] `a559bdc4`：双语 API HTML/JSON 自动生成，该次 1,045 个标准库公开声明索引（25 个有双语语义说明、1,020 个仅结构化条目；未覆盖宿主与外部库）；以 `semanticMetadata` 判断是否仍需阅读实际源码/测试。仓库生成物，不宣称网站已部署（[生成器](docs/api/README.md)）。
-- [x] `75096e01`：最新双语 HTML/JSON 1,211 个标准库公开声明索引；192 有双语说明（184 行为 + 8 内部状态警告）、1,019 结构化，所有中英稳定锚点与确定性 Preview/Check 通过，退役 SoA wrap 不再列出。不宣称网站部署或全部语义文档完成（[生成器](docs/api/README.md)）。
+- [x] `75096e01` 后续最新双语 HTML/JSON 1,213 个标准库公开声明索引；195 有双语说明（187 行为 + 8 内部状态警告）、1,018 结构化，所有中英稳定锚点与确定性 Preview/Check 通过，退役 SoA wrap 不再列出。不宣称网站部署或全部语义文档完成（[生成器](docs/api/README.md)）。
 - [x] 核心 34 个 Agent 内置包已更新真实编译器索引，外部 85 个独立仓库（46 官方目录、39 补充）均有公开 skill 发行证据；本机 84 个核对、1 个 JSON 精确远程 docs-only 发行，不改分歧本机源码。Agent skill 覆盖不是库生产验收（[skill 策略及收据](docs/library-agent-skills.md)）。
 - [x] `e3706a40`：`wang package-graph --why-package` 按精确相对包根解释本地已检查导入图；最短路径最多 64 跳，声明入边 0–64 与遗漏计数，不运行/改写/联网，同名不猜测。实际 Mac CLI 1/1（双父依赖、同名隔离、限额/拒绝）及环/不可达/歧义投影单测 1/1；非增量全仓索引（[Agent CLI](docs/agent-cli.md)）。
 - [x] `8f6386cc`：`wang explain` 新增 17 个确切私库、包版本、缓存、依赖解释、语法迁移、批量重构拒绝码，注册表 363 项有序唯一快照；不可变绑定修复建议用 `const`。实际 CLI 4/4、内部注册表 4/4；不是全部诊断覆盖（[Agent CLI](docs/agent-cli.md)）。

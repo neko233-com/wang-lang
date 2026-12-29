@@ -185,24 +185,33 @@ static int px_read_all(PXPath p, char **data, size_t *n) {
 
 /* Reject special files before opening them, then check the actual descriptor.
  * O_NONBLOCK also covers a FIFO substituted between those two checks. */
-static slot_t px_read_hex_limited(PXPath p, const char *path, size_t limit) {
+static int px_open_bounded(PXPath p, int *out) {
     struct stat before, held;
     int rc;
     do { rc = fstatat(p.parent, p.leaf, &before, AT_SYMLINK_NOFOLLOW); } while (rc && errno == EINTR);
-    if (rc) return px_error(errno, path);
-    if (S_ISLNK(before.st_mode)) return px_error(ELOOP, path);
-    if (!S_ISREG(before.st_mode)) return px_error(EINVAL, path);
+    if (rc) return errno;
+    if (S_ISLNK(before.st_mode)) return ELOOP;
+    if (!S_ISREG(before.st_mode)) return EINVAL;
 
     int fd;
     do {
         fd = openat(p.parent, p.leaf, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
     } while (fd < 0 && errno == EINTR);
-    if (fd < 0) return px_error(errno, path);
+    if (fd < 0) return errno;
     do { rc = fstat(fd, &held); } while (rc && errno == EINTR);
     int err = 0;
     if (rc) err = errno;
     else if (!S_ISREG(held.st_mode)) err = EINVAL;
     else if (before.st_dev != held.st_dev || before.st_ino != held.st_ino) err = ELOOP;
+    if (err) { close(fd); return err; }
+    *out = fd;
+    return 0;
+}
+
+static slot_t px_read_hex_limited(PXPath p, const char *path, size_t limit) {
+    int fd = -1;
+    int err = px_open_bounded(p, &fd);
+    if (err) return px_error(err, path);
     unsigned char scratch[4096];
     char *hex = NULL;
     size_t used = 0, capacity = 0;
@@ -244,6 +253,62 @@ static slot_t px_read_hex_limited(PXPath p, const char *path, size_t limit) {
     free(hex);
     if (exceeded) return t_sys_err("LimitExceeded", "file exceeds the byte limit", path);
     return err ? px_error(err, path) : t_sys_ok(value);
+}
+
+/* Raw range: use exactly the same no-follow held-file checks as the
+ * bounded whole-file reader. Per-call read only; no cross-call snapshot. */
+static slot_t px_range_error(int error) {
+    if (error == ENOENT) return t_fs_range_error("NotFound");
+    if (error == EACCES || error == EPERM) return t_fs_range_error("PermissionDenied");
+    if (error == ELOOP) return t_fs_range_error("SandboxViolation");
+    if (error == EINVAL || error == ENOTDIR || error == ENAMETOOLONG) return t_fs_range_error("InvalidPath");
+    return t_fs_range_error("IoError");
+}
+
+static slot_t px_read_byte_range(slot_t path_slot, int64_t offset, int64_t length) {
+    int err = px_init();
+    if (err) return px_range_error(err);
+    if (!(px_caps & PX_READ)) return t_fs_range_error("PermissionDenied");
+    if (!t_fs_range_valid(offset, length)) return t_fs_range_error("InvalidRange");
+    const char *path = px_text(path_slot);
+    if (!path) return t_fs_range_error("InvalidPath");
+    if (!(px_caps & PX_WALK)) return t_fs_range_error("PermissionDenied");
+    char full[PATH_MAX];
+    err = px_normalize(path, full);
+    if (err) return px_range_error(err);
+    if (!strcmp(full, px_root)) return t_fs_range_error("InvalidPath");
+    PXPath parent;
+    do { err = px_parent(full, &parent, 0, 0); } while (err == EINTR);
+    if (err) return px_range_error(err);
+    int fd = -1;
+    err = px_open_bounded(parent, &fd);
+    close(parent.parent);
+    if (err) return px_range_error(err);
+    if (sizeof(off_t) < 8) { close(fd); return t_fs_range_error("Unsupported"); }
+    off_t actual;
+    do { actual = lseek(fd, (off_t)offset, SEEK_SET); } while (actual < 0 && errno == EINTR);
+    if (actual != (off_t)offset) {
+        err = actual < 0 ? errno : EIO;
+        close(fd);
+        return px_range_error(err);
+    }
+    TWangStr *buffer = t_fs_range_buffer();
+    if (!buffer) { close(fd); return t_fs_range_error("IoError"); }
+    char scratch[4096];
+    while (buffer->len < (uint64_t)length) {
+        uint64_t remaining = (uint64_t)length - buffer->len;
+        size_t want = remaining < sizeof(scratch) ? (size_t)remaining : sizeof(scratch);
+        ssize_t count = read(fd, scratch, want);
+        if (count < 0 && errno == EINTR) continue;
+        if (count < 0) { err = errno; break; }
+        if (!count) break;
+        if ((size_t)count > want || !t_fs_range_append(buffer, scratch, (uint64_t)count, (uint64_t)length)) {
+            err = EIO; break;
+        }
+    }
+    if (close(fd) && !err) err = errno;
+    if (err) { t_drop_owned_string(buffer); return px_range_error(err); }
+    return wang_result_new(0, (slot_t)(intptr_t)buffer);
 }
 
 /* A handle is a generation-independent token, never the reusable OS fd. */
@@ -744,6 +809,11 @@ static slot_t px_fs_dispatch(int op, slot_t a, slot_t b, slot_t c) {
 
 slot_t wang_posix_fs(int64_t op, slot_t a, slot_t b, slot_t c) {
     pthread_mutex_lock(&px_fs_guard);
+    if (op == T_SYS_FS_READ_BYTE_RANGE) {
+        slot_t result = px_read_byte_range(a, (int64_t)b, (int64_t)c);
+        pthread_mutex_unlock(&px_fs_guard);
+        return result;
+    }
     slot_t envelope = px_fs_dispatch((int)op, a, b, c);
     pthread_mutex_unlock(&px_fs_guard);
     if (op >= T_DIRECT_FS_READ_TO_STRING && op <= T_DIRECT_FS_CANONICALIZE) {

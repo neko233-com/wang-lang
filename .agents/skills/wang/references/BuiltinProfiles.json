@@ -53,7 +53,7 @@
   ],
   "fs": [
     "fs::index_virtual_assets(string,ReadOnlyList<string>,ReadOnlyList<string>,int32,int32,int32)",
-    "Bounded canonical GUID/path index; no host-equivalence claim or implicit ID generation. No-replace publish for new output."
+    "Bounded canonical GUID/path index; no host-equivalence or implicit ID generation. No-replace publish. Raw read_byte_range for 1 MiB pages; opt-in 8 MiB whole-asset reader uses temporary hex/JSON."
   ],
   "heap": [
     "heap::min_queue()",

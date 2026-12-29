@@ -879,6 +879,14 @@ impl Lib2Image {
             }
             lib.required_capabilities = capabilities;
         }
+        // A forged exact host opcode cannot omit the same Sys declaration
+        // a checked source call requires. Admission then enforces host/profile.
+        if lib.code.methods.iter().flat_map(|method| &method.code).any(|instruction| {
+            instruction.op == crate::hybrid::bytecode::Op::CallBuiltin
+                && instruction.imm == crate::hybrid::bytecode::BUILTIN_FS_READ_BYTE_RANGE
+        }) && !lib.required_capabilities.iter().any(|cap| cap == "Sys") {
+            return Err(Lib2Error::InvalidCapabilities("raw file range requires declared Sys capability".into()));
+        }
         if let Some(bytes) = policy_bytes {
             let policy: crate::manifest::ModulePolicy = serde_json::from_slice(&bytes)
                 .map_err(|error| Lib2Error::InvalidPolicy(error.to_string()))?;

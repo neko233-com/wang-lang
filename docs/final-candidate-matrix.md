@@ -48,7 +48,7 @@ Evidence: [crates/wang-cli/tests/wbc_test_runner.rs](../crates/wang-cli/tests/wb
 
 ### linux-x64
 
-offline-runner-preflight-needed. Existing hosted script starts Kiri alpine and installs apk packages; do not invoke full final gate until cached x64 image/toolchain offline preflight, same frozen source and CLI SHA, bounded memory/CPU, network-none/no pulls, exact cleanup and structured result. Cached blackengine-kiri-linux image observed amd64; availability/toolchain not proved by image listing. Existing actual focused static Linux probes count only scoped evidence.
+offline-toolchain-preflight-passed-exact-cli-pending. Actual cached isolated amd64 Kiri Rust image ran x86_64, rustc/cargo 1.100.1, installed x86_64-unknown-linux-musl and cc; no separate zig/musl-gcc, no network/pulls. Existing target/kiri-check has stale Dec22 CLI and no dependency/fingerprint directories, so no cheap exact-candidate incremental Linux build; preserve cache and defer fresh build. Existing hosted script installs apk packages; do not invoke full final gate until dependencies and necessary linker are available offline, same frozen source and exact CLI SHA, bounded memory/CPU, network-none/no pulls, exact cleanup and structured result. Existing actual focused static Linux probes count only scoped evidence.
 
 Evidence: [scripts/verify-hosted-linux.ps1](../scripts/verify-hosted-linux.ps1), [scripts/verify-kiri.ps1](../scripts/verify-kiri.ps1)
 

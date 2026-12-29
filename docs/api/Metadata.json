@@ -2112,6 +2112,39 @@
         "summary": "在已验证排序窗口查找相等键之后的位置。",
         "details": "返回请求排序的绝对位置，校验访问过的行；范围或探查无效返回 -1。不重新校验所有未访问位置。"
       }
+    },
+    {
+      "id": "fs::read_byte_buf_limited(string,int64)",
+      "en": {
+        "summary": "Read one complete bounded regular file, default 1 MiB ceiling.",
+        "details": "Budget 0–1,048,576 bytes inclusive; exact EOF checked, no partial result on error. Desktop held-file sandbox and read/traverse capabilities apply. Temporary hex/JSON carrier amplifies memory."
+      },
+      "zh-CN": {
+        "summary": "默认最高 1 MiB 的普通文件完整限额读取。",
+        "details": "预算 0–1,048,576 字节，恰好 EOF 校验，错误不返回部分数据。桌面持有文件沙箱、读及遍历权限检查；临时 hex/JSON 载体有内存开销。"
+      }
+    },
+    {
+      "id": "fs::read_byte_buf_limited_large(string,int64)",
+      "en": {
+        "summary": "Opt in to one complete desktop asset of at most 8 MiB.",
+        "details": "Separate 0–8,388,608-byte ceiling, same held-file and exact EOF checks, old 1 MiB API unchanged. Temporary hex/JSON plus decoded buffers amplify memory; not streaming or a file snapshot."
+      },
+      "zh-CN": {
+        "summary": "显式选择最高 8 MiB 的独立桌面资产完整读取。",
+        "details": "独立预算 0–8,388,608 字节，沿用持有文件及准确 EOF 检查；旧 1 MiB API 不变。hex/JSON 与解码缓冲有额外内存开销，不是流式读取或文件快照。"
+      }
+    },
+    {
+      "id": "fs::read_byte_range(string,int64,int64)",
+      "en": {
+        "summary": "Read one bounded raw window at a checked signed 64-bit file offset.",
+        "details": "At most 1 MiB per window; nonnegative offset and signed offset+length checked. Short/empty success observes EOF; no partial result on error, no successful JSON/hex data. Result.Error gives stable full error kind. Each call has its own held regular file; no version snapshot or zero-copy promise."
+      },
+      "zh-CN": {
+        "summary": "按受检有符号 64 位偏移读取一个原始文件窗口。",
+        "details": "单窗最多 1 MiB，检查非负偏移及有符号加法溢出。短/空成功表示观察到 EOF，错误无部分数据，成功字节不走 JSON/hex。Result.Error 返回完整稳定错误类别。每次独立持有普通文件，无跨调用快照或零拷贝承诺。"
+      }
     }
   ]
 }

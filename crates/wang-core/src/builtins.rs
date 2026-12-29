@@ -5946,6 +5946,17 @@ fn json_obj(pairs: Vec<(&str, JsonValue)>) -> JsonValue {
     JsonValue::Object(map)
 }
 
+// Direct raw window result; the successful bytes never enter Json/hex.
+fn fs_range_value(result: Result<Vec<u8>, &'static str>) -> Value {
+    use crate::types::{InlineSum, SumPayload};
+    let layout = InlineSum::Result(SumPayload::OwnedBytes, SumPayload::OwnedStr);
+    let (variant, payload) = match result {
+        Ok(bytes) => (InlineVariant::Ok, Value::bytes(bytes)),
+        Err(kind) => (InlineVariant::Err, Value::str(kind)),
+    };
+    Value::sum_value(layout, variant, Some(&payload)).expect("checked Result<bytes,string> layout")
+}
+
 fn sys_ok(value: JsonValue) -> Value {
     Value::json(json_obj(vec![
         ("ok", JsonValue::Bool(true)),
@@ -7210,6 +7221,27 @@ fn sys_call_native_values(
                 let hex = limited_file_read::read_hex(&mut file, limit, &input)?;
                 Ok(sys_ok(JsonValue::String(hex)))
             }
+            "Sys.FsReadByteRange" => {
+                let range_data = (|| -> Result<Vec<u8>, SysErr> {
+                    let input = arg_str(0)?;
+                    require_cap(grants, Cap::Read, &input)?;
+                    let offset = as_i64(&arg(args, 1, module, span)?, module, span)?;
+                    let length = as_i64(&arg(args, 2, module, span)?, module, span)?;
+                    let range = limited_file_read::ByteRange::checked(offset, length, &input)?;
+                    if input.as_bytes().contains(&0) {
+                        return Err(SysErr { kind: "InvalidPath", message: "bounded file path contains NUL".into(), path: String::new() });
+                    }
+                    require_cap(grants, Cap::Traverse, &input)?;
+                    let path = resolve(&state, &input, true)?;
+                    let mut file = limited_file_read::open(&state.root, &path, &input)?;
+                    limited_file_read::read_range(&mut file, range, &input)
+                })();
+                // Only stable public kind names; no OS text or path disclosure.
+                Ok(fs_range_value(range_data.map_err(|error| match error.kind {
+                    "InvalidRange" | "NotFound" | "PermissionDenied" | "SandboxViolation" | "InvalidPath" | "Unsupported" => error.kind,
+                    _ => "IoError",
+                })))
+            }
             "Sys.FsWriteText" => {
                 let input = arg_str(0)?;
                 let text = arg_str(1)?;
@@ -7832,6 +7864,7 @@ fn sys_call_wasm<H: Host>(
 ) -> R<Value> {
     let arg_str = |i: usize| -> R<String> { as_str(&arg(args, i, module, span)?, module, span) };
     match op {
+        "Sys.FsReadByteRange" => Ok(fs_range_value(Err("Unsupported"))),
         "Sys.FsMkdir" | "Sys.FsMkdirAll" => Ok(sys_ok(JsonValue::Null)),
         "Sys.FsExists" => {
             let path = arg_str(0)?;

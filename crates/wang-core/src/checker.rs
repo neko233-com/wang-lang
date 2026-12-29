@@ -7782,25 +7782,29 @@ impl Checker {
             "Http.Post" => simple(self, args, &[Type::Str, Type::Str], Type::Json),
             "Http.Serve" => simple(self, args, &[Type::Int(IntTy::I32), Type::Str], Type::Void),
             "Sys.FsReadByteBuf" => simple(self, args, &[Type::Str], Type::Bytes),
-            "Sys.FsReadHexLimited" | "Sys.FsReadHexLimitedLarge" => {
-                let expected = [Type::Str, Type::Int(IntTy::I64)];
+            "Sys.FsReadHexLimited" | "Sys.FsReadHexLimitedLarge" | "Sys.FsReadByteRange" => {
+                let range = name == "Sys.FsReadByteRange";
+                let mut expected = vec![Type::Str, Type::Int(IntTy::I64)];
+                if range { expected.push(Type::Int(IntTy::I64)); }
                 if args.len() != expected.len() {
                     simple(self, args, &expected, Type::Error)
                 } else {
                     let mut valid = true;
                     for (index, (arg, ty)) in args.iter().zip(expected).enumerate() {
                         let actual = self.check_expr(arg, None);
-                        if index == 1 && matches!(&actual, Type::LitInt(_)) {
+                        if index > 0 && matches!(&actual, Type::LitInt(_)) {
                             valid &= !self.coerce(arg, actual, &ty).is_error();
                         } else if actual != ty {
                             if !actual.is_error() {
                                 self.error_code(module, arg.span, "E_FS_READ_LIMIT_TYPE",
-                                    "bounded file reads require a string path and signed int64 limit");
+                                    if range { "file byte ranges require a string path and signed int64 offset and length" } else { "bounded file reads require a string path and signed int64 limit" });
                             }
                             valid = false;
                         }
                     }
-                    if valid { Type::Json } else { Type::Error }
+                    if !valid { Type::Error } else if range {
+                        Type::InlineSum(InlineSum::Result(SumPayload::OwnedBytes, SumPayload::OwnedStr))
+                    } else { Type::Json }
                 }
             }
             "Sys.FsWriteTextNewAtomic" => simple(self, args, &[Type::Str, Type::Str], Type::Json),
@@ -8357,8 +8361,13 @@ fn limited_file_read_requires_exact_arguments_without_io() {
     };
     let valid = check(r#"fn load(path: string, limit: int64) -> json {
         return Sys.FsReadHexLimited(path, limit); }
-        fn main() { Sys.FsReadHexLimited("tiles", 44); Sys.FsReadHexLimitedLarge("atlas", 8388608); }"#).unwrap();
+        fn main() { Sys.FsReadHexLimited("tiles", 44); Sys.FsReadHexLimitedLarge("atlas", 8388608); Sys.FsReadByteRange("atlas", 0, 1048576); }"#).unwrap();
     assert!(valid.referenced_capabilities().any(|name| name == "Sys"));
+    for (offset, length) in [("int32", "int64"), ("int64", "uint64"), ("any", "int64")] {
+        let source = format!("fn read(path: string, offset: {offset}, length: {length}) -> Result<bytes, string> {{ return Sys.FsReadByteRange(path, offset, length); }} fn main() {{}}");
+        let errors = check(&source).err().unwrap();
+        assert!(errors.iter().any(|error| error.code.as_deref() == Some("E_FS_READ_LIMIT_TYPE")), "{errors:?}");
+    }
     for (path, limit) in [("any", "int64"), ("bytes", "int64"), ("string", "any"),
                           ("string", "int32"), ("string", "uint64")] {
         for builtin in ["FsReadHexLimited", "FsReadHexLimitedLarge"] {
