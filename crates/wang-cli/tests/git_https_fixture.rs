@@ -1276,12 +1276,39 @@ fn https_explicit_multi_source_cold_root_and_member_graph_is_atomic() {
         .collect::<Vec<_>>();
     assert_eq!(traces(&disabled),[0,0]);
     assert_eq!(traces(&enabled),[0,3],"{enabled:?}");
+    let result_batch=|wbc:bool,reuse:&str| {
+        let mut args=vec!["test","tests/nested","--strict","--result-json","-j","1"];
+        if wbc { args.push("--wbc"); }
+        wang(&app,&home,&[("GIT_ALLOW_PROTOCOL","none"),("WANG_AOT_TIMING","1"),("WANG_TEST_SYNTAX_REUSE",reuse)],&args)
+    };
+    let comparable=|output:&Output| {
+        let mut doc:serde_json::Value=serde_json::from_slice(&output.stdout).unwrap();
+        for file in doc["files"].as_array_mut().unwrap() {
+            for case in file["cases"].as_array_mut().unwrap() {
+                assert!(case.as_object_mut().unwrap().remove("elapsed_ms").is_some());
+            }
+        }
+        doc
+    };
+    for wbc in [false,true] {
+        let cold=result_batch(wbc,"0");let warm=result_batch(wbc,"1");
+        assert!(cold.status.success()&&warm.status.success(),"{cold:?}/{warm:?}");
+        let before=comparable(&cold);let after=comparable(&warm);
+        assert_eq!(before["counts"]["passed"].as_u64(),Some(2));
+        assert_eq!(before,after);
+        assert_eq!(traces(&cold),[0,0]);assert_eq!(traces(&warm),[0,3],"{warm:?}");
+    }
     fs::write(app.join("tests/Helper.wang"),"pub fn local_value() -> int { return @; }\n").unwrap();
     let cold_bad=native_batch("0"); let cache_bad=native_batch("1");
     assert!(!cold_bad.status.success() && !cache_bad.status.success(),"{cold_bad:?}/{cache_bad:?}");
     assert_eq!(cold_bad.stdout,cache_bad.stdout);
     let diagnostics=|result:&Output| String::from_utf8_lossy(&result.stderr).lines().filter(|line|!line.starts_with("[timing]")).map(str::to_owned).collect::<Vec<_>>();
     assert_eq!(diagnostics(&cold_bad),diagnostics(&cache_bad));
+    for wbc in [false,true] {
+        let cold=result_batch(wbc,"0");let warm=result_batch(wbc,"1");
+        assert!(!cold.status.success()&&!warm.status.success(),"{cold:?}/{warm:?}");
+        assert_eq!(comparable(&cold),comparable(&warm));
+    }
     fs::write(app.join("tests/Helper.wang"),"pub fn local_value() -> int { return 1; }\n").unwrap();
     fs::remove_file(&second_test).unwrap();
     // An explicit file argument must not turn a redirected source into a

@@ -155,11 +155,15 @@ fn collect(
     let reports = if let Some((strict, jobs, timeout)) = wbc {
         let paths: Vec<_> = selected.iter().map(|entry| entry.path.clone()).collect();
         let entries: std::collections::BTreeMap<_, _> = selected.iter().map(|entry| (entry.path.clone(), entry)).collect();
-        testing::parallel_files(&paths, jobs.clamp(1, 8), |path| {
-            run_file(entries[path], filter, profile, Some((strict, timeout)))
+        let jobs = jobs.clamp(1, 8);
+        testing::parallel_files_with_state(&paths, jobs,
+            || testing::test_syntax_worker_cache(paths.len(), jobs), |syntax, path| {
+                run_file(entries[path], filter, profile, Some((strict, timeout)), syntax)
         }).map_err(plain)?.into_iter().map(|(_, row)| row).collect::<Vec<_>>()
     } else {
-        selected.iter().map(|entry| run_file(entry, filter, profile, None)).collect()
+        // Preserve the established sequential JSON execution path.
+        let mut syntax = testing::test_syntax_worker_cache(selected.len(), 1);
+        selected.iter().map(|entry| run_file(entry, filter, profile, None, &mut syntax)).collect()
     };
     for (row, failed) in reports {
         any_failed |= failed;
@@ -195,6 +199,7 @@ fn run_file(
     filter: Option<&str>,
     profile: Option<&str>,
     wbc: Option<(bool, Duration)>,
+    syntax: &mut wang_core::loader::ParseCache,
 ) -> (FileRow, bool) {
     let project = match Project::discover(&entry.path) {
         Ok(project) => project,
@@ -226,7 +231,7 @@ fn run_file(
         return (row, true);
     }
 
-    let mut build = match testing::build_test_project(&project, profile) {
+    let mut build = match testing::build_test_project_cached(&project, profile, syntax) {
         Ok(build) => build,
         Err(diagnostics) => {
             let row = FileRow {

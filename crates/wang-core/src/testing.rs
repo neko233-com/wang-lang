@@ -501,7 +501,7 @@ pub fn run_selected_files(
     if path.is_file() {
         let [file] = files else { return Err("expected one selected test file".into()); };
         relative_label(path, file)?;
-        let (stats, output) = run_one_file(file, filter, jobs, verbose, None, options)?;
+        let (stats, output) = run_one_file(file, filter, jobs, verbose, None, options, None)?;
         print!("{output}");
         if options.strict && stats.passed + stats.failed == 0 {
             return Err("no runnable tests selected".into());
@@ -532,9 +532,9 @@ pub fn run_selected_files(
     let labels: std::collections::BTreeMap<_, _> = files.iter()
         .map(|file| Ok((file.as_path(), relative_label(path, file)?)))
         .collect::<Result<_, String>>()?;
-    let reports = parallel_files(files, jobs, |file| {
+    let reports = parallel_files_with_state(files, jobs, || test_syntax_worker_cache(files.len(), jobs), |syntax, file| {
         let label = labels.get(file).expect("labels built for every selected file");
-        run_one_file(file, filter, file_jobs, verbose, Some(label), options)
+        run_one_file(file, filter, file_jobs, verbose, Some(label), options, Some(syntax))
     })?;
     for (index, result) in reports {
         let label = &labels[files[index].as_path()];
@@ -588,10 +588,14 @@ fn run_one_file(
     verbose: bool,
     prefix: Option<&str>,
     options: TestOptions<'_>,
+    syntax: Option<&mut crate::loader::ParseCache>,
 ) -> Result<(FileStats, String), String> {
     let program = {
         let _read = CWD.read().map_err(|_| "test directory lock poisoned")?;
-        build_test(path, options.profile)?.program
+        match syntax {
+            Some(cache) => build_test_cached(path, options.profile, cache)?,
+            None => build_test(path, options.profile)?,
+        }.program
     };
     let cases = discover_cases(&program, filter, |name, _, reason| {
         eprintln!("[wang] skipping `{name}`: {reason}");

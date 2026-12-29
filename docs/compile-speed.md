@@ -333,3 +333,49 @@ and complete toolchain/link/SDK inputs to a versioned action, authenticate
 and verify separate output content identity, publish atomically and fall
 back on any unsupported input. The existing separately scoped in-tree
 Win64 native object cache is unaffected.
+
+## Extend measured TestFile syntax reuse to VM and complete WBC
+
+The ordinary VM text directory runner now gives each file worker the
+same bounded exact-byte syntax-only cache; existing CWD read lock,
+discovery order and single-file execution preserved. VM result JSON
+keeps its prior sequential semantics with one bounded worker cache.
+WBC result JSON uses its existing bounded file-worker pool, each with
+independent syntax; complete WBC image verification/child execution,
+unsupported/error handling and timeout unchanged. All routes use the
+same real TestFile loader, current package/profile/lock admission and
+fresh checked graph per file. No changes to declared test listing,
+checked graph/bytecode caching or cross-process artifact reuse.
+`WANG_TEST_SYNTAX_REUSE=0` remains a retention-only control.
+
+Exact compiler SHA-256
+`086874b8797a3aabd734345283143b7ba3ae11b86b5204c00f2044f99f08111f`.
+Same eight-file 72,127-byte shared-import fixture
+`be7eb8fa04538bcee0065cd4bb73838969bd7efcdf903488395d02ac76da3665`.
+All 8/8 actual case identities, status, counts, diagnostics and output
+match per mode (VM text elapsed suffix and JSON `elapsed_ms` only
+removed for comparison); each file actually checked in both modes.
+
+| Backend | Disable→default misses/hits | Loader aggregate ms | Fresh check aggregate ms | Frontend median ms | End-to-end ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Ordinary VM, j2, reversed | 40/0 → 16/24 | 123.227 → 46.528 | 155.343 → 163.271 | 36.029 → 21.868 | 153.901 → 120.988 |
+| Sequential VM JSON | 40/0 → 12/28 | 106.334 → 22.590 | 116.971 → 121.092 | 27.736 → 16.091 | 240.918 → 161.049 |
+| Complete WBC, j2, reversed | 40/0 → 16/24 | 118.756 → 44.294 | 147.999 → 144.319 | 33.209 → 19.182 | 885.420 → 832.775 |
+
+Observed wall differences ~21%, ~33% and ~5.9%; small single-machine
+fixtures, not universal rates. Frontend median here is loader+fresh
+check per file; phase sums are not parallel wall, and check-time
+variation is retained. The actual WBC codegen and independent child
+execution were deliberately not skipped.
+
+Focused core TestFile and ordinary VM directory tests 2+4/6 passed;
+actual VM JSON9/9 and complete WBC runner4/4, installed HTTPS root/member
+v3 nested fixture1/1. Installed actual off/on VM JSON and WBC each
+run both selected tests, 0→3 shared syntax hits, exact semantic JSON;
+malformed local helper both modes same failure and all existing
+lock/path/redirect/undeclared refusals preserved, no server requests
+after installation. Reproduce with `scripts/verify-test-syntax-speed.py
+--compiler PATH --compiler-sha256 SHA --compare --backend vm --jobs 2
+--reverse`, or `--backend vm-json --jobs 1`, or `--backend wbc --jobs 2
+--reverse`. This is process-local syntax reuse, not general build-bin
+or whole-language production acceptance.
