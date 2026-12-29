@@ -1414,3 +1414,53 @@ fn https_explicit_root_only_exact_v3_opt_in_preserves_legacy_v2() {
     let conflict=wang(&exact,&home,&env,&["get",".","--install","lib","--commit",&tip,"--reachable"]); assert!(!conflict.status.success());
     assert_eq!(server.requests.load(Ordering::SeqCst),before); assert_eq!(fs::read(exact.join("wang.lock")).unwrap(),lock);
 }
+
+#[test]
+fn exact_nested_monorepo_owner_prefix_matches_both_entry_shadow_orders() {
+    let scratch=Scratch::new(); fs::write(scratch.0.join("empty.gitconfig"), "").unwrap();
+    let origin=scratch.0.join("source");
+    git(&scratch.0,&["init","-q","--initial-branch=main","--template=",origin.to_str().unwrap()]);
+    fs::create_dir_all(origin.join("parent/child")).unwrap();
+    let parent_manifest=origin.join("parent/wang.toml");
+    fs::write(&parent_manifest,"[package]\nname='parent'\nentry='Lib.wang'\n").unwrap();
+    fs::write(origin.join("parent/Lib.wang"),"pub fn answer() -> int { return 10; }\n").unwrap();
+    fs::write(origin.join("parent/child/wang.toml"),"[package]\nname='child'\nentry='Lib.wang'\n").unwrap();
+    fs::write(origin.join("parent/child/Lib.wang"),"pub fn answer() -> int { return 20; }\n").unwrap();
+    git(&origin,&["add","."]); git(&origin,&["commit","-qm","valid owners"]);
+    let good=git(&origin,&["rev-parse","HEAD"]);
+    let url=format!("file://{}",origin.canonicalize().unwrap().display());
+    let app=|name:&str,parent_first:bool| {
+        let dir=scratch.0.join(name); fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("empty.gitconfig"),"").unwrap();
+        let (a,b)=if parent_first { ("parent","parent/child") } else { ("parent/child","parent") };
+        fs::write(dir.join("wang.toml"),format!("[package]\nname='app'\nentry='Main.wang'\n[dependencies]\na={{git_package={{origin='{url}',branch='main',subdir='{a}'}}}}\nz={{git_package={{origin='{url}',branch='main',subdir='{b}'}}}}\n")).unwrap();
+        fs::write(dir.join("Main.wang"),"import a; import z; fn main() { Io.Println(a.answer()+z.answer()); }\n").unwrap();dir
+    };
+    let acquire=[("GIT_ALLOW_PROTOCOL","file")]; let offline=[("GIT_ALLOW_PROTOCOL","none")];
+    let home=scratch.0.join("home");
+    let valid=app("valid",true);
+    let result=wang(&valid,&home,&acquire,&["get",".","--install","a","--commit",&good]);
+    assert!(result.status.success(),"{result:?}");
+    let original=fs::read(valid.join("wang.lock")).unwrap();
+    assert_eq!(fs::read_dir(home.join("pkg/installed-v1")).unwrap().count(),1);
+    let run=wang(&valid,&home,&offline,&["run","."]);
+    assert!(run.status.success(),"{run:?}");assert_eq!(run.stdout,b"30\n");
+    // Same exact nested pin is allowed, but a parent's entry must not fall
+    // under its separately admitted child. Both declaration orders fail
+    // with the original distinct diagnostic before any new lock publication.
+    fs::write(&parent_manifest,"[package]\nname='parent'\nentry='child/Lib.wang'\n").unwrap();
+    git(&origin,&["add","."]);git(&origin,&["commit","-qm","shadowed entry"]);
+    let bad=git(&origin,&["rev-parse","HEAD"]);
+    for (name,parent_first,diagnostic) in [("parent-first",true,"conflicting installed package ownership"),
+        ("child-first",false,"uses another package's entry")] {
+        let candidate=app(name,parent_first);
+        let result=wang(&candidate,&home,&acquire,&["get",".","--install","a","--commit",&bad]);
+        assert!(!result.status.success(),"{result:?}");
+        assert!(String::from_utf8_lossy(&result.stderr).contains(diagnostic),"{result:?}");
+        assert!(!candidate.join("wang.lock").exists());
+        assert_eq!(fs::read(valid.join("wang.lock")).unwrap(),original);
+        assert_eq!(fs::read_dir(home.join("pkg/installed-v1")).unwrap().count(),1);
+    }
+    let run=wang(&valid,&home,&offline,&["run","."]);
+    assert!(run.status.success(),"{run:?}");assert_eq!(run.stdout,b"30\n");
+}

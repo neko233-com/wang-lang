@@ -7,7 +7,8 @@ use super::{
 use super::install::{self, ExactSource, PreparedSource};
 use crate::project::LocalWorkspaceRoot;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -513,7 +514,7 @@ pub(crate) fn installed_application_root(root: &Path) -> Result<LocalWorkspaceRo
 pub(crate) fn installed_source_graph(
     root: &Path, manifest: &Manifest, lock: Option<&LockFile>,
 ) -> Result<InstalledSourceGraph, String> {
-    let mut walk = Walk::new(root, Selections::for_application(manifest, lock), Mode::Load, lock);
+    let mut walk = Walk::new(root, Selections::for_application(manifest, lock), Mode::Load, lock)?;
     walk.visit(root, manifest, None, false)?;
     walk.verify_installed_entries()?;
     Ok(InstalledSourceGraph {
@@ -523,6 +524,122 @@ pub(crate) fn installed_source_graph(
     })
 }
 
+/// A native-component trie of installed ownership, with one summary per
+/// actually observed prefix. No full prefix PathBuf is duplicated in the
+/// index and pin identities are shared by Arc. The checked owner map below
+/// remains the authoritative source of pins and exact duplicate decisions.
+#[derive(Eq, PartialEq, Hash)]
+enum OwnerComponent {
+    Prefix(PathBuf), Root, Current, Parent, Normal(std::ffi::OsString),
+}
+impl OwnerComponent {
+    fn from_component(component: Component<'_>) -> Self {
+        match component {
+            // Native Path equality preserves platform prefix semantics;
+            // do not lowercase ordinary components or compare lossy display.
+            Component::Prefix(prefix) => Self::Prefix(PathBuf::from(prefix.as_os_str())),
+            Component::RootDir => Self::Root,
+            Component::CurDir => Self::Current,
+            Component::ParentDir => Self::Parent,
+            Component::Normal(name) => Self::Normal(name.to_owned()),
+        }
+    }
+    fn retained_bytes(&self) -> usize {
+        match self {
+            Self::Prefix(path) => path.as_os_str().len(),
+            Self::Normal(name) => name.len(),
+            _ => 0,
+        }
+    }
+}
+type SharedOwner = Option<Arc<SelectedPin>>;
+#[derive(Default)]
+enum OwnerSummary {
+    #[default] Empty,
+    Uniform(SharedOwner),
+    Mixed,
+}
+impl OwnerSummary {
+    fn conflicts(&self, pin: Option<&SelectedPin>) -> bool {
+        match self {
+            Self::Empty => false,
+            Self::Uniform(previous) => previous.as_deref() != pin,
+            Self::Mixed => true,
+        }
+    }
+    fn observe(&mut self, pin: &SharedOwner) {
+        match self {
+            Self::Empty => *self = Self::Uniform(pin.clone()),
+            Self::Uniform(previous) if previous != pin => *self = Self::Mixed,
+            _ => {}
+        }
+    }
+}
+#[derive(Default)]
+struct OwnerNode {
+    children: HashMap<OwnerComponent, usize>,
+    // Outer Some is an actual owner; inner None is the application owner.
+    owner: Option<SharedOwner>,
+    summary: OwnerSummary,
+}
+struct OwnerPrefixIndex {
+    nodes: Vec<OwnerNode>,
+    component_bytes: usize,
+}
+impl Default for OwnerPrefixIndex {
+    fn default() -> Self { Self { nodes: vec![OwnerNode::default()], component_bytes: 0 } }
+}
+impl OwnerPrefixIndex {
+    fn conflicts(&self, path: &Path, pin: Option<&SelectedPin>) -> bool {
+        let mut index = 0;
+        for component in path.components() {
+            let node = &self.nodes[index];
+            if node.owner.as_ref().is_some_and(|prior| prior.as_deref() != pin) { return true; }
+            let key = OwnerComponent::from_component(component);
+            let Some(&next) = node.children.get(&key) else { return false; };
+            index = next;
+        }
+        self.nodes[index].summary.conflicts(pin)
+    }
+    fn record(&mut self, path: &Path, pin: Option<&SelectedPin>) -> Result<(), String> {
+        let exhausted = || "E_GIT_PACKAGE_SCOPE: installed package owner prefix index exhausted".to_owned();
+        let pin = pin.cloned().map(Arc::new);
+        let mut index = 0;
+        self.nodes[index].summary.observe(&pin);
+        for component in path.components() {
+            let key = OwnerComponent::from_component(component);
+            let next = match self.nodes[index].children.get(&key) {
+                Some(&next) => next,
+                None => {
+                    let bytes = self.component_bytes.checked_add(key.retained_bytes()).ok_or_else(exhausted)?;
+                    self.nodes.len().checked_add(1).ok_or_else(exhausted)?;
+                    self.nodes.try_reserve(1).map_err(|_| exhausted())?;
+                    self.nodes[index].children.try_reserve(1).map_err(|_| exhausted())?;
+                    let next = self.nodes.len();
+                    self.nodes.push(OwnerNode::default());
+                    self.nodes[index].children.insert(key, next);
+                    self.component_bytes = bytes;
+                    next
+                }
+            };
+            index = next;
+            self.nodes[index].summary.observe(&pin);
+        }
+        self.nodes[index].owner = Some(pin);
+        Ok(())
+    }
+}
+
+/// A newly declared child must not shadow an already admitted parent entry.
+fn shadows_parent_entry(entries: &BTreeMap<PathBuf, PathBuf>, path: &Path) -> bool {
+    path.ancestors().skip(1).any(|owner| entries.get(owner).is_some_and(|entry| entry.starts_with(path)))
+}
+
+/// A newly admitted parent entry cannot be inside an existing child owner.
+fn entry_is_owned_by_child(owners: &HashMap<PathBuf, Option<SelectedPin>>, path: &Path, entry: &Path) -> bool {
+    entry.ancestors().any(|owner| owner != path && owner.starts_with(path) && owners.contains_key(owner))
+}
+
 struct Walk<'a> {
     app: Option<&'a LockFile>,
     mode: Mode,
@@ -530,6 +647,7 @@ struct Walk<'a> {
     visited: HashSet<PathBuf>,
     active: HashSet<PathBuf>,
     owners: HashMap<PathBuf, Option<SelectedPin>>,
+    owner_prefix: OwnerPrefixIndex,
     entries: BTreeMap<PathBuf, PathBuf>,
     manifests: HashMap<PathBuf, Manifest>,
     edges: HashMap<PathBuf, HashMap<String, PathBuf>>,
@@ -539,19 +657,21 @@ struct Walk<'a> {
 }
 
 impl<'a> Walk<'a> {
-    fn new(root: &Path, selections: Selections, mode: Mode, app: Option<&'a LockFile>) -> Self {
+    fn new(root: &Path, selections: Selections, mode: Mode, app: Option<&'a LockFile>) -> Result<Self, String> {
+        let mut owner_prefix = OwnerPrefixIndex::default();
         let owners = if selections.is_installed_only() {
+            owner_prefix.record(root, None)?;
             HashMap::from([(root.to_owned(), None)])
         } else {
             HashMap::new()
         };
-        Self {
-            app, mode, selections, owners,
+        Ok(Self {
+            app, mode, selections, owners, owner_prefix,
             visited: HashSet::new(),
             active: HashSet::from([root.to_owned()]),
             entries: BTreeMap::new(), manifests: HashMap::new(), edges: HashMap::new(),
             installed_edges: 0, packages: Vec::new(), rows: Vec::new(),
-        }
+        })
     }
 
     fn verify_installed_entries(&self) -> Result<(), String> {
@@ -588,22 +708,14 @@ impl<'a> Walk<'a> {
         // Do not read a second overlapping manifest under a less restrictive
         // path authority. Two different logical Git roots may nest only inside
         // the same checked snapshot, e.g. repo root plus one member.
-        for (other, previous) in &self.owners {
-            if (path.starts_with(other) || other.starts_with(path))
-                && (pin.is_some() || previous.is_some())
-                && (pin.is_none() || pin != previous.as_ref())
-            {
-                return Err(conflict());
-            }
-        }
-        if self.entries.iter().any(|(owner, entry)| {
-            path != owner && path.starts_with(owner) && entry.starts_with(path)
-        }) {
+        if self.owner_prefix.conflicts(path, pin) { return Err(conflict()); }
+        if shadows_parent_entry(&self.entries, path) {
             return Err(conflict());
         }
         if self.owners.len() >= 4096 || self.active.len() >= crate::loader::MAX_IMPORT_DEPTH {
             return Err("E_GIT_PACKAGE_SCOPE: installed package graph exceeds its bounded size or depth".into());
         }
+        self.owner_prefix.record(path, pin)?;
         self.owners.insert(path.to_owned(), pin.cloned());
         Ok(())
     }
@@ -648,8 +760,7 @@ impl<'a> Walk<'a> {
             }
             let (child, child_lock) = if let Some(pin) = &selected {
                 let (child, lock, entry) = validate_pinned_member(&path, pin)?;
-                if self.owners.keys().any(|owner| owner != &path && owner.starts_with(&path)
-                    && entry.starts_with(owner))
+                if entry_is_owned_by_child(&self.owners, &path, &entry)
                 {
                     return Err(format!("E_GIT_PACKAGE_SCOPE: dependency {name} uses another package's entry"));
                 }
@@ -724,7 +835,7 @@ pub(super) fn collect(project: &Project, update: bool) -> Result<Vec<PathBuf>, S
     let root = boundary.as_ref().map_or(project.root.as_path(), LocalWorkspaceRoot::path);
     let before = match early { Some(read) => read, None => super::read_lock(root)? };
     let mode = if update { Mode::Update } else { Mode::Get };
-    let mut walk = Walk::new(root, selections, mode, before.as_ref().map(|(lock, _)| lock));
+    let mut walk = Walk::new(root, selections, mode, before.as_ref().map(|(lock, _)| lock))?;
     walk.visit(root, &project.manifest, None, false)?;
     if installed_only {
         walk.verify_installed_entries()?;
@@ -861,7 +972,7 @@ pub(super) fn collect_install_sources(project: &Project, requested: &[(&str, &st
     let validate = |locations: &[(ExactSource, PathBuf)]| -> Result<(Vec<PathBuf>, String), String> {
         let mut selections = Selections::exact_application();
         selections.prepared_sources = locations.to_vec();
-        let mut walk = Walk::new(root, selections, Mode::Get, lock);
+        let mut walk = Walk::new(root, selections, Mode::Get, lock)?;
         walk.visit(root, &manifest, None, false)?;
         walk.verify_installed_entries()?;
         let encoded = LockFile { version: MEMBER_LOCK_VERSION, packages: walk.rows }.encode()?;
@@ -1053,4 +1164,76 @@ fn write_member_lock(
         return result;
     }
     Err("cannot reserve an owned application lock stage".into())
+}
+
+#[cfg(test)]
+mod owner_prefix_tests {
+    use super::*;
+    fn pin(checkout: &str, commit: &str, strict: bool) -> Option<SelectedPin> {
+        Some(SelectedPin { checkout: checkout.into(), commit: commit.into(), strict })
+    }
+    fn old_pin_conflict(owners: &HashMap<PathBuf, Option<SelectedPin>>, path: &Path, pin: Option<&SelectedPin>) -> bool {
+        owners.iter().any(|(other, previous)| (path.starts_with(other) || other.starts_with(path))
+            && (pin.is_some() || previous.is_some()) && (pin.is_none() || pin != previous.as_ref()))
+    }
+    fn exact_differential(paths: &[PathBuf]) {
+        let pins = [None, pin("cache/a", "a", true), pin("cache/a", "a", false),
+            pin("cache/b", "a", true), pin("cache/a", "b", true)];
+        let mut state = 1_u64;
+        let mut next = |n: usize| { state = state.wrapping_mul(6364136223846793005).wrapping_add(1); ((state >> 32) as usize) % n };
+        for _ in 0..256 {
+            let mut index = OwnerPrefixIndex::default();
+            let mut owners = HashMap::new();
+            let mut entries = BTreeMap::new();
+            for _ in 0..64 {
+                let path = &paths[next(paths.len())];
+                let pin = pins[next(pins.len())].as_ref();
+                let old = old_pin_conflict(&owners, path, pin);
+                assert_eq!(index.conflicts(path, pin), old, "{path:?}");
+                let old_shadow = entries.iter().any(|(owner, entry): (&PathBuf, &PathBuf)| {
+                    path != owner && path.starts_with(owner) && entry.starts_with(path)
+                });
+                assert_eq!(shadows_parent_entry(&entries, path), old_shadow, "{path:?}");
+                if owners.contains_key(path) || old || old_shadow { continue; }
+                index.record(path, pin).unwrap();
+                owners.insert(path.clone(), pin.cloned());
+                let entry = path.join(["Main.wang", "a/Main.wang", "b/Main.wang", "b/c/Main.wang"][next(4)]);
+                let old_child = owners.keys().any(|owner| owner != path && owner.starts_with(path) && entry.starts_with(owner));
+                assert_eq!(entry_is_owned_by_child(&owners, path, &entry), old_child, "{path:?} {entry:?}");
+                if !old_child { entries.insert(path.clone(), entry); }
+            }
+        }
+    }
+    #[test]
+    fn owner_prefix_differential_and_entry_shadow_preserve_exact_lexical_semantics() {
+        let paths = ["/r", "/r/a", "/r/a/b", "/r/a/b/c", "/r/aa", "/r/aa/c", "/r/b", "/r/b/a",
+            "/R/a", "/rr", "/r2/a", "/r/a/./d", "/r/a/../e", "relative", "relative/child"];
+        exact_differential(&paths.into_iter().map(PathBuf::from).collect::<Vec<_>>());
+        #[cfg(windows)]
+        exact_differential(&[r"C:\repo", r"c:\repo\a", r"C:\repo\A", r"C:/repo/a", r"C:\repo\aa",
+            r"D:\repo", r"D:\repo\a", r"\\server\share\repo", r"\\server\share\repo\child",
+            r"\\SERVER\share\repo", r"\\?\C:\repo", r"\\?\C:\repo\a"].into_iter().map(PathBuf::from).collect::<Vec<_>>());
+    }
+    #[test]
+    fn owner_prefix_virtual_width_retains_one_node_per_actual_component() {
+        let mut index = OwnerPrefixIndex::default();
+        let pin = pin("cache/root", "same", true);
+        // The existing graph admission cap remains unchanged; these are
+        // virtual component paths, no package checkout or filesystem operation.
+        for i in 0..4096 {
+            let path = PathBuf::from(format!("virtual/repo/member{i:04}"));
+            assert!(!index.conflicts(&path, pin.as_ref()));
+            index.record(&path, pin.as_ref()).unwrap();
+        }
+        assert_eq!(index.nodes.len(), 1 + 2 + 4096);
+        assert_eq!(index.component_bytes, "virtual".len() + "repo".len() + 4096 * "member0000".len());
+        assert!(!index.conflicts(Path::new("virtual/repo"), pin.as_ref()));
+        assert!(index.conflicts(Path::new("virtual/repo"), None));
+        assert!(!index.conflicts(Path::new("virtual/repository"), None));
+        // A different sibling pin makes the parent summary mixed, never a
+        // fallback to the first encountered pin.
+        index.record(Path::new("virtual/repo/other"), None).unwrap();
+        assert!(index.conflicts(Path::new("virtual/repo"), pin.as_ref()));
+        assert!(index.conflicts(Path::new("virtual/repo"), None));
+    }
 }
