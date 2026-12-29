@@ -75,24 +75,100 @@ fn kind_reg(kind: ScalarRegisterKind) -> Result<RegType, LowerError> {
     }
 }
 
-fn intern_scratch_pattern(
-    patterns: &mut Vec<(Vec<RegType>, usize)>,
-    total: &mut usize,
-    pattern: Vec<RegType>,
-) -> usize {
-    if pattern.is_empty() {
-        return 0;
+#[derive(Debug, Clone)]
+struct ScratchPattern {
+    types: Vec<RegType>,
+    offset: usize,
+    // RecordSetLane overwrites its first Ref argument with an I64 result.
+    // Keep the old isolated window for that whole pattern: no new overlap.
+    exclusive: bool,
+}
+
+fn intern_scratch_pattern(patterns: &mut Vec<ScratchPattern>, pattern: Vec<RegType>, exclusive: bool) {
+    if pattern.is_empty() { return; }
+    if let Some(existing) = patterns.iter_mut().find(|p| p.types == pattern) {
+        existing.exclusive |= exclusive;
+        return;
     }
-    if let Some((_, offset)) = patterns
-        .iter()
-        .find(|(existing, _)| *existing == pattern)
-    {
-        return *offset;
+    patterns.push(ScratchPattern { types: pattern, offset: 0, exclusive });
+}
+
+/// Pack only physically identical RegType slots. Every ordinary window is
+/// fully written before consumption, and results go to graph registers.
+/// Record setters mutate their own argument slot and remain isolated.
+/// Longest-first (stable original ordinal), minimum extent, then minimum
+/// prefix shift and lowest offset make this deterministic. The layout search
+/// is bounded by the existing physical register budget.
+fn pack_scratch_patterns(patterns: &mut [ScratchPattern], fixed: usize) -> Result<usize, LowerError> {
+    if fixed > MAX_REGS { return Err(LowerError::TooManyRegisters(fixed)); }
+    let limit = MAX_REGS - fixed;
+    let mut exclusive_total = 0usize;
+    for pattern in patterns.iter() {
+        if pattern.types.is_empty() || pattern.types.len() > u8::MAX as usize {
+            return Err(LowerError::BadShape("scratch argument count"));
+        }
+        if pattern.exclusive {
+            exclusive_total = exclusive_total.checked_add(pattern.types.len())
+                .ok_or(LowerError::TooManyRegisters(usize::MAX))?;
+        }
     }
-    let offset = *total;
-    *total += pattern.len();
-    patterns.push((pattern, offset));
-    offset
+    if exclusive_total > limit {
+        return Err(LowerError::TooManyRegisters(fixed.saturating_add(exclusive_total)));
+    }
+    let normal_limit = limit - exclusive_total;
+    let mut order: Vec<_> = (0..patterns.len()).filter(|&i| !patterns[i].exclusive).collect();
+    order.sort_by(|&a,&b| patterns[b].types.len().cmp(&patterns[a].types.len()).then_with(|| a.cmp(&b)));
+    let mut layout: Vec<RegType> = Vec::new();
+    let mut placed: Vec<usize> = Vec::new();
+    for i in order {
+        let len = patterns[i].types.len();
+        // Layout<=MAX_REGS and pattern length<=u8::MAX, so signed offsets
+        // cannot overflow. Include adjacency on both sides.
+        let l = layout.len() as isize;
+        let n = len as isize;
+        let mut best: Option<(usize,usize,usize)> = None; // extent, prefix shift, offset
+        for start in -n..=l {
+            let from = start.max(0);
+            let to = (start+n).min(l);
+            if (from..to).any(|slot| layout[slot as usize] != patterns[i].types[(slot-start) as usize]) {
+                continue;
+            }
+            let left = start.min(0);
+            let extent = ((start+n).max(l)-left) as usize;
+            let candidate = (extent, (-left) as usize, (start-left) as usize);
+            if best.is_none_or(|old| candidate < old) { best = Some(candidate); }
+        }
+        let (extent, shift, offset) = best.ok_or(LowerError::BadShape("scratch placement"))?;
+        if extent > normal_limit {
+            return Err(LowerError::TooManyRegisters(fixed + exclusive_total + extent));
+        }
+        if shift != 0 {
+            let mut next = Vec::with_capacity(extent);
+            next.extend_from_slice(&patterns[i].types[..shift]);
+            next.extend_from_slice(&layout);
+            layout = next;
+            for &j in &placed { patterns[j].offset += shift; }
+        }
+        let overlap = layout.len().saturating_sub(offset).min(len);
+        layout.extend_from_slice(&patterns[i].types[overlap..]);
+        if layout.len()!=extent { return Err(LowerError::BadShape("scratch extent")); }
+        patterns[i].offset = offset;
+        placed.push(i);
+    }
+    // Independently check every final shared pattern (including shifts).
+    let mut total = layout.len();
+    for pattern in patterns.iter_mut() {
+        if pattern.exclusive {
+            pattern.offset = total;
+            total += pattern.types.len();
+        } else if layout.get(pattern.offset..pattern.offset+pattern.types.len()) != Some(pattern.types.as_slice()) {
+            return Err(LowerError::BadShape("scratch type overlap"));
+        }
+    }
+    if total > limit || total != layout.len()+exclusive_total {
+        return Err(LowerError::TooManyRegisters(fixed+total));
+    }
+    Ok(total)
 }
 
 fn intern_i64_pool(pool: &mut Vec<PoolConst>, value: i64) -> u32 {
@@ -182,12 +258,11 @@ pub fn lower_scalar_graph_mapped(
         kind_reg(*k)?;
     }
     let ret_type = kind_reg(graph.result())?;
-    if kinds.len() + 2 >= MAX_REGS {
+    if kinds.len() > MAX_REGS {
         return Err(LowerError::TooManyRegisters(kinds.len()));
     }
 
-    let mut scratch_patterns: Vec<(Vec<RegType>, usize)> = Vec::new();
-    let mut scratch_total = 0usize;
+    let mut scratch_patterns: Vec<ScratchPattern> = Vec::new();
     let mut has_range = false;
     let mut has_payload = false;
     let mut has_shift = false;
@@ -201,7 +276,7 @@ pub fn lower_scalar_graph_mapped(
                     .iter()
                     .map(|arg| kind_reg(kinds[arg.index()]))
                     .collect::<Result<Vec<_>, _>>()?;
-                intern_scratch_pattern(&mut scratch_patterns, &mut scratch_total, pattern);
+                intern_scratch_pattern(&mut scratch_patterns, pattern, false);
             }
             ScalarRegisterOp::TaskLaunch { args, token, .. } => {
                 let mut pattern = Vec::with_capacity(args.len() + usize::from(token.is_some()));
@@ -211,7 +286,7 @@ pub fn lower_scalar_graph_mapped(
                 for arg in args {
                     pattern.push(kind_reg(kinds[arg.index()])?);
                 }
-                intern_scratch_pattern(&mut scratch_patterns, &mut scratch_total, pattern);
+                intern_scratch_pattern(&mut scratch_patterns, pattern, false);
             }
             ScalarRegisterOp::RecordSetLane { input, .. } => {
                 let pattern = vec![
@@ -220,11 +295,11 @@ pub fn lower_scalar_graph_mapped(
                     RegType::I32,
                     kind_reg(kinds[input.index()])?,
                 ];
-                intern_scratch_pattern(&mut scratch_patterns, &mut scratch_total, pattern);
+                intern_scratch_pattern(&mut scratch_patterns, pattern, true);
             }
             ScalarRegisterOp::RecordGetLane { .. } => {
                 let pattern = vec![RegType::Ref, RegType::I32, RegType::I32];
-                intern_scratch_pattern(&mut scratch_patterns, &mut scratch_total, pattern);
+                intern_scratch_pattern(&mut scratch_patterns, pattern, false);
             }
             ScalarRegisterOp::RecordGetLaneDynamic { index, .. } => {
                 let pattern = vec![
@@ -232,7 +307,7 @@ pub fn lower_scalar_graph_mapped(
                     RegType::I32,
                     kind_reg(kinds[index.index()])?,
                 ];
-                intern_scratch_pattern(&mut scratch_patterns, &mut scratch_total, pattern);
+                intern_scratch_pattern(&mut scratch_patterns, pattern, false);
             }
             ScalarRegisterOp::Binary {
                 operator: BinOp::Eq | BinOp::Ne,
@@ -244,8 +319,7 @@ pub fn lower_scalar_graph_mapped(
             {
                 intern_scratch_pattern(
                     &mut scratch_patterns,
-                    &mut scratch_total,
-                    vec![RegType::Ref, RegType::Ref],
+                    vec![RegType::Ref, RegType::Ref], false,
                 );
             }
             ScalarRegisterOp::Binary {
@@ -258,8 +332,7 @@ pub fn lower_scalar_graph_mapped(
             {
                 intern_scratch_pattern(
                     &mut scratch_patterns,
-                    &mut scratch_total,
-                    vec![RegType::F64, RegType::F64],
+                    vec![RegType::F64, RegType::F64], false,
                 );
             }
             ScalarRegisterOp::RangeCheck { .. } => has_range = true,
@@ -279,33 +352,30 @@ pub fn lower_scalar_graph_mapped(
             )
         )
     });
+    let payload_regs = if has_payload { 5 } else if has_narrow || has_shift { 4 } else { 0 };
+    let fixed = kinds.len() + usize::from(has_range) + payload_regs;
+    let scratch_total = pack_scratch_patterns(&mut scratch_patterns, fixed)?;
     let range_tmp = kinds.len() + scratch_total;
     let payload_tmp = range_tmp + usize::from(has_range);
-    let total_regs = payload_tmp
-        + if has_payload {
-            5
-        } else if has_narrow || has_shift {
-            4
-        } else {
-            0
-        };
-    if total_regs > MAX_REGS {
-        return Err(LowerError::TooManyRegisters(total_regs));
-    }
+    let total_regs = payload_tmp + payload_regs;
+    if total_regs > MAX_REGS { return Err(LowerError::TooManyRegisters(total_regs)); }
+    // A one-past-end slot 256 is legal when no scratch is needed, but must
+    // never silently truncate to physical register 0.
+    let narrow_tmp = if payload_regs != 0 { u8::try_from(payload_tmp).map_err(|_| LowerError::TooManyRegisters(total_regs))? } else { 0 };
 
     let mut code: Vec<Instruction> = Vec::new();
     let mut pool: Vec<PoolConst> = Vec::new();
     let mut labels: Vec<usize> = Vec::with_capacity(ops.len());
     let mut patches: Vec<Patch> = Vec::new();
-    let scratch_window = |pattern: &[RegType]| -> usize {
-        if pattern.is_empty() {
-            return 0;
+    let scratch_window = |pattern: &[RegType]| -> Result<usize, LowerError> {
+        if pattern.is_empty() { return Ok(0); }
+        let entry = scratch_patterns.iter().find(|p| p.types.as_slice() == pattern)
+            .ok_or(LowerError::BadShape("missing scratch pattern"))?;
+        let base = kinds.len() + entry.offset;
+        if pattern.len() > u8::MAX as usize || base + pattern.len() > range_tmp {
+            return Err(LowerError::BadShape("scratch operand range"));
         }
-        scratch_patterns
-            .iter()
-            .find(|(existing, _)| existing.as_slice() == pattern)
-            .map(|(_, offset)| kinds.len() + *offset)
-            .unwrap_or(0)
+        Ok(base)
     };
 
     let mut emit = |code: &mut Vec<Instruction>, op: Op, a: u8, b: u8, c: u8, imm: u32| -> usize {
@@ -462,7 +532,7 @@ pub fn lower_scalar_graph_mapped(
                     .iter()
                     .map(|arg| kind_reg(kinds[arg.index()]))
                     .collect::<Result<Vec<_>, _>>()?;
-                let base = scratch_window(&pattern);
+                let base = scratch_window(&pattern)?;
                 for (i, arg) in args.iter().enumerate() {
                     emit(
                         &mut code,
@@ -485,7 +555,7 @@ pub fn lower_scalar_graph_mapped(
             ScalarRegisterOp::ScopedCallableRef{dst,module,name,args,..}=>{
                 let key=format!("m{module}::{name}");let handle=maps.method_handles.and_then(|handles|handles.get(&key)).copied().ok_or_else(||LowerError::UnknownSymbol(key))?;
                 let pattern=args.iter().map(|arg|kind_reg(kinds[arg.index()])).collect::<Result<Vec<_>,_>>()?;
-                let base=scratch_window(&pattern);
+                let base=scratch_window(&pattern)?;
                 for (i,arg) in args.iter().enumerate(){emit(&mut code,Op::Mov,(base+i) as u8,arg.index() as u8,0,0);}
                 emit(&mut code,Op::MakeScopedCallable,dst.index() as u8,base as u8,args.len() as u8,handle.0);
             }
@@ -499,7 +569,7 @@ pub fn lower_scalar_graph_mapped(
             }
             ScalarRegisterOp::DelegateCall {dst,target,args,signature,..}=>{
                 let pattern=args.iter().map(|arg|kind_reg(kinds[arg.index()])).collect::<Result<Vec<_>,_>>()?;
-                let base=scratch_window(&pattern);
+                let base=scratch_window(&pattern)?;
                 for (i,arg) in args.iter().enumerate(){emit(&mut code,Op::Mov,(base+i) as u8,arg.index() as u8,0,0);}
                 emit(&mut code,Op::CallDelegate,dst.index() as u8,target.index() as u8,args.len() as u8,signature.packed_call(base as u8));
             }
@@ -543,7 +613,7 @@ pub fn lower_scalar_graph_mapped(
                 for arg in args {
                     pattern.push(kind_reg(kinds[arg.index()])?);
                 }
-                let base = scratch_window(&pattern);
+                let base = scratch_window(&pattern)?;
                 let total = pattern.len();
                 let mut offset = 0usize;
                 if let Some(token) = token {
@@ -867,7 +937,7 @@ pub fn lower_scalar_graph_mapped(
                             IntegerShiftOp::LogicalRight => Op::ShrUI32,
                         };
                         emit(&mut code, op, d, s, count_reg, 0);
-                        emit_narrow_normalize(&mut code, d, kinds[dst.index()], payload_tmp as u8);
+                        emit_narrow_normalize(&mut code, d, kinds[dst.index()], narrow_tmp);
                     }
                     RegType::I64 => {
                         let count_reg = payload_tmp as u8;
@@ -976,7 +1046,7 @@ pub fn lower_scalar_graph_mapped(
                     RegType::I32,
                     kind_reg(kinds[input.index()])?,
                 ];
-                let window = scratch_window(&pattern);
+                let window = scratch_window(&pattern)?;
                 emit(
                     &mut code,
                     Op::Mov,
@@ -1024,7 +1094,7 @@ pub fn lower_scalar_graph_mapped(
                     .and_then(|m| m.get(&(owner.to_string(), field.to_string())))
                     .ok_or_else(|| LowerError::UnknownSymbol(format!("field {owner}.{field}")))?;
                 let pattern = vec![RegType::Ref, RegType::I32, RegType::I32];
-                let window = scratch_window(&pattern);
+                let window = scratch_window(&pattern)?;
                 emit(
                     &mut code,
                     Op::Mov,
@@ -1068,7 +1138,7 @@ pub fn lower_scalar_graph_mapped(
                     RegType::I32,
                     kind_reg(kinds[index.index()])?,
                 ];
-                let window = scratch_window(&pattern);
+                let window = scratch_window(&pattern)?;
                 emit(
                     &mut code,
                     Op::Mov,
@@ -1112,7 +1182,7 @@ pub fn lower_scalar_graph_mapped(
                     .iter()
                     .map(|arg| kind_reg(kinds[arg.index()]))
                     .collect::<Result<Vec<_>, _>>()?;
-                let base = scratch_window(&pattern);
+                let base = scratch_window(&pattern)?;
                 for (i, arg) in args.iter().enumerate() {
                     emit(
                         &mut code,
@@ -1147,7 +1217,7 @@ pub fn lower_scalar_graph_mapped(
                 let to = kinds[dst.index()];
                 let d = dst.index() as u8;
                 let src = input.index() as u8;
-                let tmp_i64 = payload_tmp as u8;
+                let tmp_i64 = narrow_tmp;
                 let from_i32 = kind_reg(from)? == RegType::I32;
                 let to_i32 = kind_reg(to)? == RegType::I32;
                 match (from, to) {
@@ -1355,7 +1425,7 @@ pub fn lower_scalar_graph_mapped(
                         BinOp::Div => BUILTIN_F32_DIV,
                         _ => return Err(LowerError::UnsupportedBinary("f32 operator")),
                     };
-                    let base = scratch_window(&[RegType::F64, RegType::F64]);
+                    let base = scratch_window(&[RegType::F64, RegType::F64])?;
                     emit(&mut code, Op::Mov, base as u8, left.index() as u8, 0, 0);
                     emit(&mut code, Op::Mov, (base + 1) as u8, right.index() as u8, 0, 0);
                     emit(
@@ -1448,7 +1518,7 @@ pub fn lower_scalar_graph_mapped(
                     if kd != ScalarRegisterKind::Bool || dd != RegType::I64 {
                         return Err(LowerError::UnsupportedBinary("ref compare dst kind"));
                     }
-                    let base = scratch_window(&[RegType::Ref, RegType::Ref]);
+                    let base = scratch_window(&[RegType::Ref, RegType::Ref])?;
                     emit(&mut code, Op::Mov, base as u8, left.index() as u8, 0, 0);
                     emit(&mut code, Op::Mov, (base + 1) as u8, right.index() as u8, 0, 0);
                     emit(
@@ -1476,7 +1546,7 @@ pub fn lower_scalar_graph_mapped(
                     0,
                 );
                 if !compares {
-                    emit_narrow_normalize(&mut code, dst.index() as u8, kd, payload_tmp as u8);
+                    emit_narrow_normalize(&mut code, dst.index() as u8, kd, narrow_tmp);
                 }
             }
             ScalarRegisterOp::If {
@@ -1597,7 +1667,7 @@ pub fn lower_scalar_graph_mapped(
                     .iter()
                     .map(|arg| kind_reg(kinds[arg.index()]))
                     .collect::<Result<Vec<_>, _>>()?;
-                let base = scratch_window(&pattern);
+                let base = scratch_window(&pattern)?;
                 for (i, arg) in args.iter().enumerate() {
                     emit(
                         &mut code,
@@ -1731,6 +1801,78 @@ mod tests {
                 .map(CallTarget::Local)
         })
         .unwrap()
+    }
+
+    #[test]
+    fn scratch_overlap_contains_and_prepends_only_exact_reg_types() {
+        use RegType::{I32,I64,F64,Ref};
+        let mut patterns=vec![];
+        for p in [vec![Ref,I32,I64],vec![I32,I64],vec![I64,F64],vec![F64,Ref],vec![Ref,I32,I64]] {
+            intern_scratch_pattern(&mut patterns,p,false);
+        }
+        assert_eq!(patterns.len(),4);
+        assert_eq!(pack_scratch_patterns(&mut patterns,251),Ok(5));
+        let first:Vec<_>=patterns.iter().map(|p|p.offset).collect();
+        assert_eq!(first,vec![0,1,2,3]);
+        assert_eq!(pack_scratch_patterns(&mut patterns,251),Ok(5));
+        assert_eq!(patterns.iter().map(|p|p.offset).collect::<Vec<_>>(),first);
+        let mut prepend=vec![];
+        intern_scratch_pattern(&mut prepend,vec![I64,Ref],false);
+        intern_scratch_pattern(&mut prepend,vec![I32,I64],false);
+        assert_eq!(pack_scratch_patterns(&mut prepend,253),Ok(3));
+        assert_eq!(prepend.iter().map(|p|p.offset).collect::<Vec<_>>(),vec![1,0]);
+    }
+
+    #[test]
+    fn scratch_conflicting_types_and_mutated_windows_never_overlap() {
+        use RegType::{I32,I64,Ref};
+        let mut patterns=vec![];
+        intern_scratch_pattern(&mut patterns,vec![I32,Ref],false);
+        intern_scratch_pattern(&mut patterns,vec![I64,Ref],false);
+        assert_eq!(pack_scratch_patterns(&mut patterns,253),Err(LowerError::TooManyRegisters(257)));
+        assert_eq!(pack_scratch_patterns(&mut patterns,252),Ok(4));
+        let mut exclusive=vec![];
+        intern_scratch_pattern(&mut exclusive,vec![Ref,I32,I32,I64],false);
+        intern_scratch_pattern(&mut exclusive,vec![Ref,I32,I32,I64],true);
+        intern_scratch_pattern(&mut exclusive,vec![Ref,I32,I32],false);
+        assert_eq!(pack_scratch_patterns(&mut exclusive,249),Ok(7));
+        assert!(exclusive[0].exclusive);
+        assert_eq!(exclusive.iter().map(|p|p.offset).collect::<Vec<_>>(),vec![3,0]);
+        assert_eq!(pack_scratch_patterns(&mut exclusive,250),Err(LowerError::TooManyRegisters(257)));
+    }
+
+    #[test]
+    fn scratch_packing_property_exact_type_and_exclusive_disjoint() {
+        use RegType::{I32,I64,F64,Ref};
+        let alphabet=[I32,I64,F64,Ref];
+        let mut state=0x5f3b_7c91u32;
+        let mut next=||{state=state.wrapping_mul(1664525).wrapping_add(1013904223);state};
+        for _ in 0..256 {
+            let mut patterns=vec![];
+            for _ in 0..12 {
+                let n=(next()%5+1)as usize;
+                let types=(0..n).map(|_|alphabet[((next()>>16)%4)as usize]).collect();
+                let exclusive=next()%7==0;
+                intern_scratch_pattern(&mut patterns,types,exclusive);
+            }
+            let old_total:usize=patterns.iter().map(|p|p.types.len()).sum();
+            let fixed=MAX_REGS-old_total;
+            let total=pack_scratch_patterns(&mut patterns,fixed).unwrap();
+            assert!(total<=old_total);
+            let positions:Vec<_>=patterns.iter().map(|p|p.offset).collect();
+            for (i,a) in patterns.iter().enumerate(){
+                assert!(a.offset+a.types.len()<=total);
+                for b in patterns.iter().skip(i+1){
+                    let start=a.offset.max(b.offset);let end=(a.offset+a.types.len()).min(b.offset+b.types.len());
+                    if start<end{
+                        assert!(!a.exclusive&&!b.exclusive);
+                        for k in start..end{assert_eq!(a.types[k-a.offset],b.types[k-b.offset]);}
+                    }
+                }
+            }
+            assert_eq!(pack_scratch_patterns(&mut patterns,fixed),Ok(total));
+            assert_eq!(patterns.iter().map(|p|p.offset).collect::<Vec<_>>(),positions);
+        }
     }
 
     #[test]
