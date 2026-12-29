@@ -63,3 +63,11 @@ Regenerate/validate guide: `pwsh -NoProfile -File scripts/build-builtin-agent-in
   Checked Mac VM/WBC/native and actual Linux x64 native; Win64 link-only,
   unsupported targets refuse. See [secure-random](../../../docs/secure-random.md),
   always check Result, never log secret bytes.
+
+- Signature verification: `Crypto.VerifyEd25519(publicKey:bytes,message:bytes,signature:bytes)`
+  returns `Result<bool,string>` (32-byte key, 64-byte signature, message≤1MiB,
+  empty allowed; wrong signature is Ok(false), bad sizes are Error). Use only
+  trusted pinned publisher keys and exact domain-separated signed bytes;
+  valid signature alone is not installer or update authority. Actual desktop
+  VM/WBC and Linux musl stock0 native, Apple/Win native explicitly pending.
+  See [Ed25519](../../../docs/ed25519.md).

@@ -3,3 +3,4 @@
 *.h text eol=lf
 *.inc text eol=lf
 *.S text eol=lf
+secure_stock_abi.txt text eol=lf

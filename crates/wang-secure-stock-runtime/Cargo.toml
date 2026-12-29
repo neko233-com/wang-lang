@@ -7,6 +7,7 @@ publish = false
 [lib]
 crate-type = ["staticlib"]
 [dependencies]
+ring = "=0.17.14"
 wang_h2_static_proof = { path = "../wang-h2-runtime" }
 wang_tls_static_proof = { path = "../wang-tls-runtime" }
 wang_h3_proof = { path = "../wang-h3-runtime" }

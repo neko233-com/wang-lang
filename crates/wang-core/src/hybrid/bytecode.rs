@@ -835,6 +835,7 @@ pub const BUILTIN_TYPED_COLLECTION_NEW:u32=806;
 pub const BUILTIN_TYPED_COLLECTION_ERASE:u32=807;
 pub const BUILTIN_TYPED_COLLECTION_RESTORE:u32=808;
 pub const BUILTIN_CHANNEL_CREATE_FIELD_I64:u32=809;
+pub const BUILTIN_CRYPTO_VERIFY_ED25519: u32 = 810;
 pub const BUILTIN_FS_READ_BYTE_RANGE: u32 = 652;
 // Append-only ordinary conditional Maps. Each family uses key_tag * 5 + value_tag.
 pub const BUILTIN_MAP_ADD_IF_ABSENT_BASE: u32 = 653;
@@ -1199,6 +1200,7 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_FS_READ_BYTE_READER_RANGE => BuiltinSig { params: &[I64, I64, I64], ret: R },
         BUILTIN_FS_READ_BYTE_RANGE => BuiltinSig { params: &[R, I64, I64], ret: R },
         BUILTIN_CRYPTO_SECURE_RANDOM_BYTES => BuiltinSig { params: &[I64], ret: R },
+        BUILTIN_CRYPTO_VERIFY_ED25519 => BuiltinSig { params: R3, ret: R },
         BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC => BuiltinSig { params: R2, ret: R },
         BUILTIN_FS_OPEN_NEW_BYTE_WRITER => BuiltinSig { params: &[R,I64], ret:R },
         BUILTIN_FS_APPEND_BYTE_WRITER => BuiltinSig { params: &[I64,I64,R], ret:R },

@@ -821,7 +821,7 @@ impl CheckedProject {
         let tcp_window = self.resolutions.iter().any(|r|
             matches!(r, Res::Builtin { name } if name == "Net.TcpSendWindow"));
         let secure_random = self.resolutions.iter().any(|r|
-            matches!(r, Res::Builtin { name } if name == "Crypto.SecureRandomBytes"));
+            matches!(r, Res::Builtin { name } if matches!(name.as_str(),"Crypto.SecureRandomBytes"|"Crypto.VerifyEd25519")));
         let native_ptr = self.resolutions.iter().any(|r|
             matches!(r, Res::Builtin { name } if name.starts_with("Ptr.") || name.starts_with("Lib.")));
         self.imported_packages().chain(simd.then_some(SimdOp::MODULE))
@@ -8026,6 +8026,22 @@ impl Checker {
             "Mock.GetBool" => simple(self, args, &[Type::Str], Type::Bool),
             "Mock.Has" => simple(self, args, &[Type::Str], Type::Bool),
             "Mock.Clear" => simple(self, args, &[], Type::Void),
+            "Crypto.VerifyEd25519" => {
+                if args.len()!=3 {
+                    simple(self,args,&[Type::Bytes,Type::Bytes,Type::Bytes],Type::Error)
+                } else {
+                    let mut valid=true;
+                    for arg in args {
+                        let actual=self.check_expr(arg,None);
+                        if actual!=Type::Bytes {
+                            if !actual.is_error(){self.error_code(module,arg.span,"E_ED25519_BYTES_TYPE","Crypto.VerifyEd25519 requires exact owned bytes");}
+                            valid=false;
+                        }
+                    }
+                    if valid {Type::InlineSum(InlineSum::Result(SumPayload::Bool,SumPayload::OwnedStr))}
+                    else {Type::Error}
+                }
+            }
             "Crypto.SecureRandomBytes" => {
                 let expected = Type::Int(IntTy::I64);
                 if args.len()!=1 {
@@ -8711,6 +8727,19 @@ fn secure_random_requires_exact_signed_count_and_capability() {
         let source=format!("fn random(count:{ty})->Result<bytes,string>{{return Crypto.SecureRandomBytes(count);}} fn main(){{}}");
         let errors=check(&source).err().unwrap();
         assert!(errors.iter().any(|error|error.code.as_deref()==Some("E_SECURE_RANDOM_LENGTH_TYPE")),"{errors:?}");
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn ed25519_requires_exact_owned_bytes_and_capability() {
+    let check=|source:&str|crate::driver::build_sources("main.wang",&[("main.wang".into(),source.into())]);
+    let valid=check("fn verify(key:bytes,message:bytes,signature:bytes)->Result<bool,string>{return Crypto.VerifyEd25519(key,message,signature);} fn main(){}").unwrap();
+    assert!(valid.required_capabilities().any(|name|name=="Crypto"));
+    for ty in ["string","any","int64","memview"] {
+        let source=format!("fn verify(key:{ty},message:bytes,signature:bytes)->Result<bool,string>{{return Crypto.VerifyEd25519(key,message,signature);}} fn main(){{}}");
+        let errors=check(&source).err().unwrap();
+        assert!(errors.iter().any(|e|e.code.as_deref()==Some("E_ED25519_BYTES_TYPE")),"{errors:?}");
     }
 }
 

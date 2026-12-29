@@ -4120,6 +4120,17 @@ pub fn call_builtin<H: Host>(
             vm.mock_clear();
             Ok(Value::Void)
         }
+        "Crypto.VerifyEd25519" => {
+            if args.len()!=3 {return Err(err(module,span,"Crypto.VerifyEd25519 expects three arguments"));}
+            let k=arg(&args,0,module,span)?;
+            let m=arg(&args,1,module,span)?;
+            let s=arg(&args,2,module,span)?;
+            let (Value::Bytes(k),Value::Bytes(m),Value::Bytes(s))=(k,m,s) else {
+                return Err(err(module,span,"Crypto.VerifyEd25519 requires exact owned bytes"));
+            };
+            let result=crate::ed25519_verify::value(&k.borrow(),&m.borrow(),&s.borrow());
+            Ok(result)
+        }
         "Crypto.SecureRandomBytes" => {
             let count=as_i64(&arg(&args,0,module,span)?,module,span)?;
             Ok(crate::secure_random::secure_random_value(count))

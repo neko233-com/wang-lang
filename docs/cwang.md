@@ -8,7 +8,8 @@ The current implementation has **experimental/native scope limits**, not full al
 
 Git is an explicitly permitted source-acquisition tool, not a native code
 compiler or linker. An explicitly declared Git dependency may use configured
-installed Git under CWANG=0, with the existing exact URL/commit/lock, cache
+installed Git under CWANG=0, including custody verification of locked installed
+source during `wang build`, with the existing exact URL/commit/lock, cache
 custody and isolated-auth checks. Never auto-install Git or relax source
 verification. A dependency-free local build requires no Git; its clean gate
 continues denying arbitrary external exec and network. An installed-dependency
@@ -211,12 +212,43 @@ static-PIE (or another verified ASLR-capable linker design).
 
 ## Official Linux x64 secure stock provider (verified experimental)
 
-The ordinary 577,808-byte stock template remains unchanged. Exact compiler-emitted typed TLS/H2/H3 operations select the separate [secure asset receipt](../crates/wang-aot/assets/runtime-x64-linux-secure-musl.release.json), never an environment-supplied archive or external linker. The unified [maintainer release runtime](../crates/wang-secure-stock-runtime/) has one pinned Rustls/H2/Quinn/H3 dependency graph (87 package lock, each exact registry version/checksum already present in the existing transport locks), one Rust allocator/unwind graph, and the existing checked C shims. The final 7,801,000-byte static template SHA-256 `2a18bba9522be465740e1537cbc68ac313151cd7ce5f075e6517a1131f075f00` was produced by the offline [release renderer](../scripts/build-aot-linux-secure-stock.py) with explicit cached Rust1.100.1, Zig0.14.1, LLD23.1.5, target CRT/libc/compiler-rt/unwind records. Repeat link was byte-identical. Compiler build validates source coverage, asset, ABI and notice digests with no host discovery. The target asset contains no private maintainer home/build paths (source, registry, build and toolchain path remapped). The first candidate's sysroot-path scan failed and was corrected before this asset; no earlier binary is shipped.
+The ordinary 577,808-byte stock template remains unchanged. Exact compiler-emitted typed TLS/H2/H3 operations select the separate [secure asset receipt](../crates/wang-aot/assets/runtime-x64-linux-secure-musl.release.json), never an environment-supplied archive or external linker. The unified [maintainer release runtime](../crates/wang-secure-stock-runtime/) has one pinned Rustls/H2/Quinn/H3 dependency graph (87 package lock, each exact registry version/checksum already present in the existing transport locks), one Rust allocator/unwind graph, and the existing checked C shims. The initial 7,801,000-byte static template SHA-256 `2a18bba9522be465740e1537cbc68ac313151cd7ce5f075e6517a1131f075f00` was produced by the offline [release renderer](../scripts/build-aot-linux-secure-stock.py) with explicit cached Rust1.100.1, Zig0.14.1, LLD23.1.5, target CRT/libc/compiler-rt/unwind records. Repeat link was byte-identical. Compiler build validates source coverage, asset, ABI and notice digests with no host discovery. The target asset contains no private maintainer home/build paths (source, registry, build and toolchain path remapped). The first candidate's sysroot-path scan failed and was corrected before this asset; no earlier binary is shipped.
 
-The exact [legal notice bundle](../crates/wang-aot/assets/stock-linux-secure-NOTICES.txt), SHA-256 `6225e843e3731b6d3de45527d7396a19fa77ba4a96ce0bffe0c3e9dea4b41baf`, is incorporated into the standalone secure executable's read-only segment; 60 resolved registry package notice sets include nested ring/BoringSSL/fiat licenses, Rust target library/toolchain copyrights and ordinary Zig/musl notices. File bytes are retained, deduplicated only on exact content hash. The [physical dispatcher table](../crates/wang-aot/src/secure_stock_abi.txt), SHA-256 `93836f1c89dd766b5bdfa875d55eb09175950a7decde603941ba7a7747f9be6b`, independently matches all eight C shim signatures and actual AOT import declaration widths/arity. Only exact official imports select the provider, and the linker resolves only ordinary runtime exports plus those eight dispatchers; arbitrary same-prefix and raw `proof_feed` symbol forgery reject. Metadata-only ABI-fingerprint refresh binds all source/lock hashes and exact unchanged asset/notice bytes, preserves previous manifest/renderer lineage in release receipt, and does not claim a second archive compilation. Final source manifest SHA `f2d7c21c0dbb18a14ad60b7b7d048cb18334d575586f6b27c4069496b601f052`.
+The exact [legal notice bundle](../crates/wang-aot/assets/stock-linux-secure-NOTICES.txt), SHA-256 `6225e843e3731b6d3de45527d7396a19fa77ba4a96ce0bffe0c3e9dea4b41baf`, is incorporated into the standalone secure executable's read-only segment; 60 resolved registry package notice sets include nested ring/BoringSSL/fiat licenses, Rust target library/toolchain copyrights and ordinary Zig/musl notices. File bytes are retained, deduplicated only on exact content hash. The initial [physical dispatcher table](../crates/wang-aot/src/secure_stock_abi.txt), SHA-256 `93836f1c89dd766b5bdfa875d55eb09175950a7decde603941ba7a7747f9be6b`, independently matched all eight original C shim signatures and actual AOT import declaration widths/arity. Only exact official imports select the provider, and the linker resolves only ordinary runtime exports plus those eight dispatchers; arbitrary same-prefix and raw `proof_feed` symbol forgery reject. Metadata-only ABI-fingerprint refresh binds all source/lock hashes and exact unchanged asset/notice bytes, preserves previous manifest/renderer lineage in release receipt, and does not claim a second archive compilation. Final source manifest SHA `f2d7c21c0dbb18a14ad60b7b7d048cb18334d575586f6b27c4069496b601f052`.
 
 Actual direct `CWANG=0` Wang compiler SHA `6fdfb5f27f0ba849518a9791eb18ed4c4bda66aaf3972310fc38e95a01b63d41` after signature guard: three targeted AOT tests (exact dispatch/raw symbol denial, width/arity, mismatched signature fingerprint) passed. Independent macOS clean build sandbox denied network/arbitrary external exec/original user tool/cache access, poisoned operator archive paths and CC overrides, zero invoked tool guards and zero sampled build children. Exact public proxysss-wang source `82f0c8de62ad8b07ddbc0452246a47a1e17be1da` produced 5/5 static x64 ELF artifacts, final bit-identical to immediately preceding actual runtime gate compiler `2d636f80a6e14828cda58fc3a7c2a3969fafdee011d8b35389d59b47abb70acf`: plain gateway 808,896 bytes/no secure notice (`1620df61`), H1 TLS 7,547,589 (`959044e9`), H2 TLS 7,529,476 (`092b72c7`), H3 7,513,471 (`4cc210ec`), H3 peer 7,490,316 (`9f937ee8`). No PT_INTERP/DT_NEEDED/W+X load, explicit NX GNU_STACK. Raw `Ptr.Resolve` rejected before output and Apple/Windows TLS targets refused (3/3 negatives). No redundant runtime rerun after exact byte equality.
 
 Actual independent bounded Kiri network-none Linux amd64 guest on ARM64-backed host (not native physical x64 claim), 1CPU/384MiB, exact cached image, synthetic private keys created only inside disposable guest, container cleaned: H1 independent Go TLS1.3/HTTP1.1 verified SNI/ALPN/trust, wrong CA/name refused with zero unauthorized origin requests, exact 32KiB binary duplex and recovery (two authenticated origin requests); H2 independent Go one client/one origin TCP, held upload independent fast stream, exact 256KiB duplex, request/response trailers, authority isolation, cancellation/reset surviving stream, wrong CA/name/H1/no ALPN/plaintext refused with one origin attempt and no application bytes/replay; H3 same mature stack scoped QUIC lifecycle/drain, 32KiB active/trailer complete alongside idle, no new stream/admission, forced cancellation/deadline and stale/dangling markers refused. This does not claim independent H3 interoperability, physical x64 speed, TLS/QUIC throughput, secure provider parity on Apple/Windows, or production PIE/ASLR. No external user C toolchain, archive, or SDK is required for this stock path.
 
 Scoped checkout attributes preserve byte-exact runtime sources/manifests/notices and binary assets; actual tiny `core.autocrlf=true` fixture retained six exact payload/source/lock/script bytes. Inherited root LICENSE is canonicalized only from CRLF to LF for provider validation; any other content change is refused. No live checkout mass renormalization.
+
+## Official bounded Ed25519 stock extension
+
+The initial eight-dispatcher secure asset above is now superseded by the
+nine-dispatcher compiler-owned asset in [bounded Ed25519](ed25519.md).
+Exact asset SHA10f9c3021be7491e8eeecd908b272d8ab8609a7b1382477e32d82392b3b9ed32
+(7,800,720 bytes) adds `wang_crypto_verify_ed25519 3 i64 i64`, owned checked
+byte carriers only, typed WBC810 and no arbitrary raw provider import.
+Same pinned Ring0.17.14 already in graph; notice bundle unchanged. Ordinary
+stock template unchanged. Actual Linux x64 guest Ed25519, desktop VM/WBC,
+and final unsupported modes refusal documented separately. No native
+Apple/Windows or installer trust/activation claim. Adjacent official secure
+provider H1/H2 independent actual and H3 minimal recovery passed on the
+new asset; see exact final comparison below.
+
+Final compiler SHA
+`afc6a807544132929773d7fa833d85f7eeda60d5c6c9f2a47e264657f1d12e8b`:
+independent clean direct stock0 builds 8/8 (five ELF plus three prior
+unsupported guards), zero external executable/network fallback. The five
+artifacts are byte-identical to the immediately preceding actual cohort
+from compiler39457c36: plain `1620df61ed666f987d213e7a1daab17bc5a3ac7f047d7c072c829385de797615`,
+H1 `cdcbcb2c8689bd9d2625c9167eb9af8f6497d6cce889bed4a3251fb7536501d9`,
+H2 `4c970dffa93a5b0b99fe1a29e04cf32fe32eccb30b3a1820f09f0e3a1e73aa10`,
+H3 `1e6d8e18f2f030efc437154349f5882fbb44df1b9eecfa46f06e6a29c458f2b2` and
+H3 peer `9980e874a35ab27334aa86adad91a25c5570f1eeffbed2cc2ad0c43c784e6314`. Actual bounded Kiri amd64 guest on
+AArch64 server passed independent Go H1 TLS trust/name/SNI/ALPN/32KiB
+duplex/recovery and H2 ALPN/256KiB duplex/held-fast/authority/reset/trailers/
+no replay (bad CA/name/ALPN/plaintext zero app bytes); H3 same-stack
+one real request/response recovery only on this asset. Full earlier H3
+lifecycle/drain receipt belongs to the initial asset. No duplicate execution
+after exact byte equality, no physical x64 throughput/production claim.

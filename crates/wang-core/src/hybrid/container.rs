@@ -1079,9 +1079,9 @@ impl Lib2Image {
         }
         if lib.code.methods.iter().flat_map(|method| &method.code).any(|instruction| {
             instruction.op == crate::hybrid::bytecode::Op::CallBuiltin
-                && instruction.imm == crate::hybrid::bytecode::BUILTIN_CRYPTO_SECURE_RANDOM_BYTES
+                && matches!(instruction.imm, crate::hybrid::bytecode::BUILTIN_CRYPTO_SECURE_RANDOM_BYTES | crate::hybrid::bytecode::BUILTIN_CRYPTO_VERIFY_ED25519)
         }) && !lib.required_capabilities.iter().any(|cap| cap=="Crypto") {
-            return Err(Lib2Error::InvalidCapabilities("secure random operation requires declared Crypto capability".into()));
+            return Err(Lib2Error::InvalidCapabilities("secure random/Ed25519 operation requires declared Crypto capability".into()));
         }
         if let Some(bytes) = policy_bytes {
             let policy: crate::manifest::ModulePolicy = serde_json::from_slice(&bytes)

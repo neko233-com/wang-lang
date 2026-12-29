@@ -1,6 +1,6 @@
 {
-  "asset_bytes": 7801000,
-  "asset_sha256": "2a18bba9522be465740e1537cbc68ac313151cd7ce5f075e6517a1131f075f00",
+  "asset_bytes": 7800720,
+  "asset_sha256": "10f9c3021be7491e8eeecd908b272d8ab8609a7b1382477e32d82392b3b9ed32",
   "format": "wang-stock-linux-secure-release/1",
   "inputs_sha256": {
     "cargo": "432da83b271c72c79fcb29a09d71a29f1fc6e7ccb09253545b7b0e1175908808",
@@ -37,22 +37,18 @@
     "rust-target:libtest-a08e08c03f0bcb5d.rlib": "a05e62e17104c2f6b1d65093347ef1309786e8f5052c5618611366c4e33f27c4",
     "rust-target:libunwind-9b1a2fda4f97bda0.rlib": "8b3d058d9ed67db629a2dc5a9aeb6d1ce5ed2747b20cf7bcf57b6f5aa33fdfcd",
     "rustc": "e0dcbc50f9763a8e66cc16316bf6d70193897fa7059573f6fbedc5d4fad47359",
-    "secure_archive": "3816081d3a55ae854bb5c16d0c59b3531a61256554a0a8de7df3024ab63e83a1",
-    "unified_cargo_lock": "04db5b11b06085b172fd73f1e29fbc2feedf0a63518940953ca6a729e0af113b",
+    "secure_archive": "1ceafd4c0ae83ef32f1c7cf131a5c9b27fd8da75834cca927feff5d15eccf7ec",
+    "unified_cargo_lock": "c800053b8d19792e9845116cf5d80ca94c8f040924ec750b3a6d868a7d980b67",
     "unwind": "18ad5e6b1b383da0f07b64e94f68f20021412490d38835e99268569a03c7f449",
     "zig": "b3de43be2f2a65738c11d6bba5520e3e2f75a3aadbedd4ac3640a6a107fcd593"
   },
   "kind": "official-secure-template",
   "lld_version": "LLD 23.1.5 (https://github.com/rust-lang/llvm-project.git 0a5579eb649d3634a9c30ac873300cc2944fa070) (compatible with GNU linkers)",
-  "metadata_lineage": {
-    "asset_unchanged": true,
-    "previous_renderer_sha256": "1a9918804fb046d6fd4c7bfaf5bf2a72953fcabf98058fb3ebb88c68ef1e70a5",
-    "previous_source_manifest_sha256": "8b3d43f494add61134cfe02b1bc27b49cac8cd69e0c1ee0964e8bd3e66851c90"
-  },
   "notices_sha256": "6225e843e3731b6d3de45527d7396a19fa77ba4a96ce0bffe0c3e9dea4b41baf",
   "provider_abi": "wang-secure-stock-v1",
-  "provider_signature_sha256": "93836f1c89dd766b5bdfa875d55eb09175950a7decde603941ba7a7747f9be6b",
+  "provider_signature_sha256": "be2cf2edbde1b813b0d84f0db4b1c95ceb62f4d094a8f8e040f41b9dd79810ad",
   "provider_symbols": [
+    "wang_crypto_verify_ed25519",
     "wang_h2_event_v2",
     "wang_h2_op",
     "wang_h2_op_https",
@@ -66,7 +62,7 @@
   "remapped_build_paths": true,
   "repeat_link_equal": true,
   "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: aarch64-apple-darwin\nrelease: 1.100.1\nLLVM version: 23.1.5",
-  "source_manifest_sha256": "f2d7c21c0dbb18a14ad60b7b7d048cb18334d575586f6b27c4069496b601f052",
+  "source_manifest_sha256": "8e8993a706944df2a986a75909d56b7acea624106b70b78958b54a497cb6fc4c",
   "target": "x86_64-unknown-linux-musl",
   "zig_version": "0.14.1"
 }

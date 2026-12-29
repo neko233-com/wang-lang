@@ -192,6 +192,7 @@ fn builtin_family(id: u32) -> Option<&'static str> {
         806..=808 => "checked collection erasure",
         809 => "checked Channel field",
         wang_core::hybrid::bytecode::BUILTIN_CRYPTO_SECURE_RANDOM_BYTES => "crypto-secure-random",
+        wang_core::hybrid::bytecode::BUILTIN_CRYPTO_VERIFY_ED25519 => "crypto-ed25519",
         id if (BUILTIN_MAP_ADD_IF_ABSENT_BASE..BUILTIN_MAP_CONDITIONAL_LIMIT).contains(&id) => "map-conditional",
         id if (BUILTIN_SET_ADD_RANGE_BASE..BUILTIN_SET_BULK_LIMIT).contains(&id) => "set-bulk",
         id if (BUILTIN_QUEUE_PEEK_OR_BASE..BUILTIN_QUEUE_FALLBACK_LIMIT).contains(&id) => "queue-fallback",

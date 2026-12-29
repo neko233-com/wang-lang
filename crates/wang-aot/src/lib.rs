@@ -8962,6 +8962,18 @@ fn map_method(
             return self.call_runtime(builder, id, &operands)
                 .ok_or_else(|| format!("AOT {name} returned no value"));
         }
+        if name=="Crypto.VerifyEd25519" {
+            if !self.stock_no_external_ffi || !targets::is_stock_linux(self.module.isa().triple()) {
+                return Err(ED25519_NATIVE_UNSUPPORTED.into());
+            }
+            if args.len()!=3 {return Err("Crypto.VerifyEd25519 requires three exact owned bytes".into());}
+            for arg in args {if self.expr_type(arg.id)?!=Type::Bytes{return Err("Crypto.VerifyEd25519 requires exact owned bytes".into());}}
+            let values=self.eval_args(builder,state,args)?;
+            let mut operands=Vec::with_capacity(3);
+            for value in values {operands.push(self.coerce_sig_arg(builder,value,types::I64));}
+            let entry=self.hosted_import("wang_crypto_verify_ed25519",&[types::I64;3],&[types::I64])?;
+            return self.call_runtime(builder,entry,&operands).ok_or_else(||"invalid Ed25519 provider result".into());
+        }
         if name=="Crypto.SecureRandomBytes" {
             if args.len()!=1 || self.expr_type(args[0].id)? != Type::Int(wang_core::types::IntTy::I64) {
                 return Err("AOT Crypto.SecureRandomBytes requires exact signed int64".into());
@@ -10416,6 +10428,16 @@ impl LinkRequirement {
     }
 }
 
+const ED25519_NATIVE_UNSUPPORTED:&str="Crypto.VerifyEd25519 native compiler-owned provider is currently available only for CWANG=0 x86_64 Linux musl; no fallback";
+// Checked source admission precedes any hosted output directory, even
+// when a caller explicitly selects the historical external-C route.
+fn require_ed25519_native_target(program:&CheckedProject,stock_linux:bool)->Result<(),AotError>{
+    if !stock_linux && program.resolutions.iter().any(|r|matches!(r,Res::Builtin{name} if name=="Crypto.VerifyEd25519")){
+        return Err(AotError::unsupported(ED25519_NATIVE_UNSUPPORTED));
+    }
+    Ok(())
+}
+
 fn require_stock_official_provider(object:&[u8],stock_linux:bool)->Result<(),AotError>{
     if elf_stock::official_provider_imports(object).map_err(AotError::unsupported)? {
         if !stock_linux {return Err(AotError::unsupported("CWANG=0 official TLS/HTTP2/HTTP3/QUIC provider is not bundled for this target yet; no fallback"));}
@@ -10458,6 +10480,7 @@ fn build_bin_impl_symbols(
     let mode=targets::admit_native(target,plugins).map_err(AotError::unsupported)?;
     let triple=targets::selected_target(target,mode).map_err(AotError::config)?;
     let stock_linux=mode==targets::CwangMode::Stock && targets::is_stock_linux(&triple);
+    require_ed25519_native_target(&build.program,stock_linux)?;
     let stock_apple=mode==targets::CwangMode::Stock && targets::is_stock_apple(&triple);
     let stock_ffi=mode==targets::CwangMode::Stock;
     if stock_ffi && cache.is_some() {return Err(AotError::unsupported("CWANG=0 incremental native cache is not mode-keyed; use a cold build"));}
@@ -10720,6 +10743,7 @@ fn build_selected_tests_impl(
     let mode=targets::admit_native(None,false).map_err(AotError::unsupported)?;
     let triple=targets::selected_target(None,mode).map_err(AotError::config)?;
     let stock_linux=mode==targets::CwangMode::Stock && targets::is_stock_linux(&triple);
+    require_ed25519_native_target(&build.program,stock_linux)?;
     let stock_apple=mode==targets::CwangMode::Stock && targets::is_stock_apple(&triple);
     let target=triple.to_string();
     let mut compiler = AotCompiler::new(build, false, (stock_linux||stock_apple).then_some(target.as_str()), entries, false)

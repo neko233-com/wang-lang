@@ -4,9 +4,9 @@ import argparse,hashlib,json,os,re,shlex,subprocess,sys,tempfile
 from pathlib import Path
 from collections import defaultdict
 ROOT=Path(__file__).resolve().parents[1]
-NAMES=('runtime.c','runtime_types.c','log_runtime.c','linux_stock_start.c','linux_stock_slots.S','tls_runtime.inc','h2_runtime.inc','h3_runtime.inc')
+NAMES=('runtime.c','runtime_types.c','log_runtime.c','linux_stock_start.c','linux_stock_slots.S','tls_runtime.inc','h2_runtime.inc','h3_runtime.inc','crypto_runtime.inc')
 CRATES=('wang-tls-runtime','wang-h2-runtime','wang-h3-runtime','wang-secure-stock-runtime')
-ABI=('wang_h2_event_v2','wang_h2_op','wang_h2_op_https','wang_h3_drain_op','wang_h3_op','wang_tls_h2_config','wang_tls_op','wang_tls_raw_config')
+ABI=('wang_crypto_verify_ed25519','wang_h2_event_v2','wang_h2_op','wang_h2_op_https','wang_h3_drain_op','wang_h3_op','wang_tls_h2_config','wang_tls_op','wang_tls_raw_config')
 ABI_FILE='crates/wang-aot/src/secure_stock_abi.txt'
 RENDERER='scripts/build-aot-linux-secure-stock.py'
 STEM='runtime-x64-linux-secure-musl'
@@ -29,7 +29,7 @@ def source():
 def checked_abi(src):
  table=src[ABI_FILE];rows=[line.split() for line in table.decode().splitlines()];assert [r[0] for r in rows]==list(ABI) and all(len(r)==4 and r[2:]==['i64','i64'] and r[1].isdigit() for r in rows)
  actual={}
- for name in ('tls','h2','h3'):
+ for name in ('tls','h2','h3','crypto'):
   text=src['crates/wang-aot/src/'+name+'_runtime.inc'].decode()
   for m in re.finditer(r'(?m)^int64_t\s+(wang_[a-z0-9_]+)\(([^)]*)\)\s*\{',text):
    args=m[2].split(',');assert all(re.fullmatch(r'\s*int64_t\s+[A-Za-z_][A-Za-z0-9_]*\s*',a) for a in args);assert m[1] not in actual;actual[m[1]]=len(args)
@@ -80,7 +80,7 @@ def main():
    for f in base.iterdir():(c/f.name).write_bytes(f.read_bytes())
    (c/'base.c').write_bytes((c/'runtime.c').read_bytes()+b'\n'+(c/'log_runtime.c').read_bytes());(c/'types.c').write_bytes((c/'runtime_types.c').read_bytes())
    prefix='#include <stdint.h>\n#include <stddef.h>\n#include <limits.h>\ntypedef struct TWangStr { char *data; size_t len, cap, owner_len; struct TWangStr *owner; } TWangStr;\n'
-   for name,flags in [('tls','#define WANG_TLS_COMBINED 1\n#define WANG_TLS_RAW 1\n'),('h2','#define WANG_H2_COMBINED 1\n#define WANG_H2_EVENT_V2 1\n'),('h3','#define WANG_H3_DRAIN 1\n')]: (c/(name+'.c')).write_text(flags+prefix+(c/(name+'_runtime.inc')).read_text())
+   for name,flags in [('tls','#define WANG_TLS_COMBINED 1\n#define WANG_TLS_RAW 1\n'),('h2','#define WANG_H2_COMBINED 1\n#define WANG_H2_EVENT_V2 1\n'),('h3','#define WANG_H3_DRAIN 1\n'),('crypto','')]: (c/(name+'.c')).write_text(flags+prefix+(c/(name+'_runtime.inc')).read_text())
    cc=w/'cc';cc.write_text('#!/bin/bash\nargs=()\nfor arg in "$@";do case "$arg" in --target=x86_64-unknown-linux-musl) ;; *) args+=("$arg");;esac;done\nexec '+shlex.quote(str(a.zig))+' cc -target x86_64-linux-musl "${args[@]}"\n');cc.chmod(0o700)
    ar=w/'ar';ar.write_text('#!/bin/sh\nexec '+shlex.quote(str(a.zig))+' ar "$@"\n');ar.chmod(0o700)
    env={k:v for k,v in os.environ.items() if not (k.startswith(('CARGO_TARGET_','CARGO_PROFILE_','RUSTC_','CARGO_BUILD_')) or k in ('RUSTFLAGS','CARGO_ENCODED_RUSTFLAGS','CC','AR','CFLAGS'))};env.update({'CARGO_HOME':str(a.cargo_home),'CARGO_NET_OFFLINE':'true','CARGO_TARGET_DIR':str(w/'target'),'RUSTC':str(a.rustc),'CC_x86_64_unknown_linux_musl':str(cc),'AR_x86_64_unknown_linux_musl':str(ar),'RUSTFLAGS':f'--remap-path-prefix={source_dir}=/wang/source --remap-path-prefix={a.cargo_home}=/wang/registry --remap-path-prefix={w}=/wang/build --remap-path-prefix={rust_sysroot}=/wang/rust-toolchain','CFLAGS_x86_64_unknown_linux_musl':f'-ffile-prefix-map={w}=/wang/build -ffile-prefix-map={a.cargo_home}=/wang/registry','ZIG_GLOBAL_CACHE_DIR':str(w/'zig-global'),'ZIG_LOCAL_CACHE_DIR':str(w/'zig-local'),'SOURCE_DATE_EPOCH':'0'});env.pop('CARGO_ENCODED_RUSTFLAGS',None)
@@ -89,9 +89,9 @@ def main():
    pkg=source_dir/'crates/wang-secure-stock-runtime';run([a.cargo,'build','--offline','--locked','--release','--target','x86_64-unknown-linux-musl','-j2'],pkg)
    md=json.loads(report([a.cargo,'metadata','--offline','--locked','--format-version','1','--filter-platform','x86_64-unknown-linux-musl'],pkg));notice,rows=notices(md,Path(report([a.rustc,'--print','sysroot']).strip()),src)
    archive=w/'target/x86_64-unknown-linux-musl/release/libwang_secure_stock_runtime.a';assert archive.is_file()
-   for n in ('base','types','tls','h2','h3'):run([a.zig,'cc','-target','x86_64-linux-musl','-O2','-DNDEBUG','-c',n+'.c','-o',n+'.o'])
+   for n in ('base','types','tls','h2','h3','crypto'):run([a.zig,'cc','-target','x86_64-linux-musl','-O2','-DNDEBUG','-c',n+'.c','-o',n+'.o'])
    run([a.zig,'cc','-target','x86_64-linux-musl','-O2','-c','linux_stock_start.c','-o','start.o']);run([a.zig,'cc','-target','x86_64-linux-musl','-c','linux_stock_slots.S','-o','slots.o'])
-   command=[a.lld,'-flavor','gnu','-m','elf_x86_64','-static','-e','_start','--no-gc-sections','--strip-debug','-z','noexecstack','-z','separate-loadable-segments','--section-start=.wang_user_rx=0x2000000','--section-start=.wang_user_r=0x4000000','--section-start=.wang_user_rw=0x6000000',a.crt,'start.o','slots.o','base.o','types.o','tls.o','h2.o','h3.o','--start-group',archive,a.unwind,a.libc,a.compiler_rt,'--end-group']
+   command=[a.lld,'-flavor','gnu','-m','elf_x86_64','-static','-e','_start','--no-gc-sections','--strip-debug','-z','noexecstack','-z','separate-loadable-segments','--section-start=.wang_user_rx=0x2000000','--section-start=.wang_user_r=0x4000000','--section-start=.wang_user_rw=0x6000000',a.crt,'start.o','slots.o','base.o','types.o','tls.o','h2.o','h3.o','crypto.o','--start-group',archive,a.unwind,a.libc,a.compiler_rt,'--end-group']
    run(command+['-o','template']);run(command+['-o','template-repeat']);image=(c/'template').read_bytes();assert image==(c/'template-repeat').read_bytes() and 0<len(image)<=16*1024*1024;assert all(str(p).encode() not in image for p in (Path.home(),w,source_dir)), 'private maintainer build path retained in image';assert src==source(), 'source changed during release build'
    inputs={n:sha(getattr(a,n).read_bytes()) for n in ('zig','lld','crt','libc','compiler_rt','rustc','cargo','unwind')};inputs['secure_archive']=sha(archive.read_bytes());inputs['unified_cargo_lock']=sha(src['crates/wang-secure-stock-runtime/Cargo.lock']);sysroot=Path(report([a.rustc,'--print','sysroot']).strip());target_lib=Path(report([a.rustc,'--print','target-libdir','--target','x86_64-unknown-linux-musl']).strip());
    for f in sorted(target_lib.glob('*.rlib')):inputs['rust-target:'+f.name]=sha(f.read_bytes())

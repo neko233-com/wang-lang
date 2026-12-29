@@ -609,6 +609,7 @@ dependencies = [
 name = "wang_secure_stock_runtime"
 version = "0.1.0"
 dependencies = [
+ "ring",
  "wang_h2_static_proof",
  "wang_h3_proof",
  "wang_tls_static_proof",

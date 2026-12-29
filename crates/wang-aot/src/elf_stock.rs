@@ -22,7 +22,7 @@ pub(super) fn official_provider_imports(bytes:&[u8])->Result<bool,String>{
     let file=object::File::parse(bytes).map_err(|e|bad(&e.to_string()))?;let mut required=false;
     for sym in file.symbols().filter(|s|s.is_undefined()) {
         let n=sym.name().map_err(|_|bad("invalid imported symbol"))?;let n=n.strip_prefix('_').unwrap_or(n);
-        if n.starts_with("wang_tls_")||n.starts_with("wang_h2_")||n.starts_with("wang_h3_") {
+        if n.starts_with("wang_tls_")||n.starts_with("wang_h2_")||n.starts_with("wang_h3_")||n.starts_with("wang_crypto_verify_") {
             if !official_symbol(n){return Err(bad("unknown official secure provider dispatcher"));}required=true;
         }
     }Ok(required)
@@ -269,6 +269,27 @@ mod tests {
         assert!(official_provider_imports(&obj).unwrap());let image=prepare(&obj).unwrap();assert!(image.windows(SECURE_NOTICES.len()).any(|w|w==SECURE_NOTICES));assert!(headers(&image).is_ok());assert_eq!(image,prepare(&obj).unwrap());
         let mut unknown=obj.clone();let at=unknown.windows(b"wang_tls_op\0".len()).position(|w|w==b"wang_tls_op\0").unwrap();put(&mut unknown,at,b"wang_tls_no\0").unwrap();assert!(official_provider_imports(&unknown).unwrap_err().contains("unknown official"));
         let mut raw=obj.clone();let at=raw.windows(b"wang_h2_op\0".len()).position(|w|w==b"wang_h2_op\0").unwrap();put(&mut raw,at,b"proof_feed\0").unwrap();assert!(official_provider_imports(&raw).unwrap());assert!(prepare(&raw).unwrap_err().contains("unsupported runtime symbol proof_feed"));
+    }
+    #[test]
+    fn ed25519_stock_exact_dispatcher_only() {
+        let build=crate::tests::in_memory_build("fn main(){const r=Crypto.VerifyEd25519(Bytes.New(32),Bytes.New(0),Bytes.New(64));Assert(Result.IsOk(r));Io.Println(Net.TlsStatus(0 as int64));}");
+        let mut compiler=crate::AotCompiler::new(&build,false,Some("x86_64-unknown-linux-musl"),Vec::new(),false).unwrap();
+        compiler.stock_no_external_ffi=true;
+        let (obj,_,_)=compiler.compile().unwrap();
+        assert!(official_provider_imports(&obj).unwrap());
+        let image=prepare(&obj).unwrap();
+        assert!(image.windows(SECURE_NOTICES.len()).any(|w|w==SECURE_NOTICES));
+        assert!(headers(&image).is_ok());
+        assert_eq!(image,prepare(&obj).unwrap());
+        let symbol=b"wang_crypto_verify_ed25519\0";
+        let at=obj.windows(symbol.len()).position(|w|w==symbol).unwrap();
+        let mut unknown=obj.clone();put(&mut unknown,at,b"wang_crypto_verify_ed25518\0").unwrap();
+        assert!(official_provider_imports(&unknown).unwrap_err().contains("unknown official"));
+        let mut raw=obj.clone();put(&mut raw,at,b"wang_secure_verify_ed25519\0").unwrap();
+        assert!(official_provider_imports(&raw).unwrap());
+        assert!(prepare(&raw).unwrap_err().contains("unsupported runtime symbol wang_secure_verify_ed25519"));
+        let hosted=crate::AotCompiler::new(&build,false,Some("x86_64-unknown-linux-musl"),Vec::new(),false).unwrap();
+        assert!(hosted.compile().is_err());
     }
     #[test]
     fn stock_template_page_wx_and_truncation_rejected() {

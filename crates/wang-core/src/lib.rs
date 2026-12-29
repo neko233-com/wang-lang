@@ -3,6 +3,7 @@ pub mod analysis;
 pub mod builtin_packages;
 pub mod builtins;
 mod secure_random;
+mod ed25519_verify;
 pub mod ffi;
 pub mod ffi_abi;
 pub mod ffi_loader;
