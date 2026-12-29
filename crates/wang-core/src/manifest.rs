@@ -70,6 +70,7 @@ pub(crate) mod store;
 mod install;
 mod update;
 mod version_select;
+mod git_auth;
 
 fn default_version() -> String {
     "0.1.0".to_string()
@@ -157,6 +158,9 @@ pub(crate) fn valid_local_package_name(name: &str) -> bool {
 
 impl Dependency {
     fn validate_source(&self, name: &str) -> Result<(), String> {
+        if let Some(origin) = self.git.as_deref().or_else(|| self.git_package.as_ref().map(|member| member.origin.as_str())) {
+            git_auth::reject_https_credentials(origin)?;
+        }
         if let Some(local) = &self.local_package {
             if self.path.is_some() || self.git.is_some() || self.tag.is_some()
                 || self.branch.is_some() || self.git_package.is_some()
@@ -597,12 +601,18 @@ fn configure_named_git(command: &mut Command) {
         "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE",
         "GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_SYSTEM",
         "GIT_REPLACE_REF_BASE", "GIT_TEMPLATE_DIR", "GIT_SHALLOW_FILE",
+        git_auth::FILE_ENV, "GIT_TRACE", "GIT_TRACE_PACKET", "GIT_TRACE_PACKFILE",
+        "GIT_TRACE_CURL", "GIT_CURL_VERBOSE", "GIT_TRACE_CURL_NO_DATA",
+        "GIT_TRACE2_CONFIG_PARAMS", "GIT_TRACE2_ENV_VARS",
     ] {
         command.env_remove(key);
     }
     command.env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", isolated_git_config_file())
         .env("GIT_NO_REPLACE_OBJECTS", "1")
+        .env("GIT_TRACE2", "0").env("GIT_TRACE2_EVENT", "0").env("GIT_TRACE2_PERF", "0")
+        .env("GIT_TRACE_REDACT", "1")
+        .arg("-c").arg("credential.helper=")
         .arg("-c").arg("core.hooksPath=")
         .arg("-c").arg("core.fsmonitor=false");
     // Git for Windows can exceed MAX_PATH in transient pack filenames
@@ -619,6 +629,7 @@ pub(super) fn admit_git_protocol(origin: &str, policy: Option<&str>) -> Result<&
         policy.is_none_or(|value| value.split(':').any(|entry| entry == protocol))
     };
     if origin.starts_with("https://") {
+        git_auth::reject_https_credentials(origin)?;
         return if allows("https") {
             Ok("https")
         } else {
@@ -641,7 +652,7 @@ pub(super) fn admitted_git_protocol(origin: &str) -> Result<&'static str, String
 
 /// Isolated Git execution with an explicit transport allowlist, no prompts,
 /// no redirects, no lazy promisor fetches and bounded network stalls.
-pub(super) fn configure_transport_git(command: &mut Command, protocol: &str) {
+pub(super) fn configure_transport_git(command: &mut Command, protocol: &str, origin: Option<&str>) -> Result<(), String> {
     configure_named_git(command);
     command
         .env("GIT_ALLOW_PROTOCOL", protocol)
@@ -658,6 +669,8 @@ pub(super) fn configure_transport_git(command: &mut Command, protocol: &str) {
             "-c",
             "http.lowSpeedTime=15",
         ]);
+    if let Some(origin) = origin { git_auth::configure(command, origin)?; }
+    Ok(())
 }
 
 fn local_git_output(repo: &Path, args: &[&str]) -> Result<std::process::Output, String> {
@@ -698,7 +711,7 @@ pub fn resolve_dependency(root: &Path, dep: &Dependency) -> Result<PathBuf, Stri
     std::fs::create_dir_all(target.parent().unwrap())
         .map_err(|e| format!("cannot create package cache: {}", e))?;
     let mut command = Command::new("git");
-    configure_transport_git(&mut command, protocol);
+    configure_transport_git(&mut command, protocol, Some(git))?;
     let reference = dep.tag.as_ref().or(dep.branch.as_ref());
     command.arg("clone").arg("--depth").arg("1");
     if let Some(reference) = reference {
@@ -711,11 +724,8 @@ pub fn resolve_dependency(root: &Path, dep: &Dependency) -> Result<PathBuf, Stri
         .output()
         .map_err(|e| format!("cannot run git: {}", e))?;
     if !output.status.success() {
-        return Err(format!(
-            "git clone {} failed: {}",
-            git,
-            String::from_utf8_lossy(&output.stderr).trim()
-        ));
+        // Remote diagnostics may contain echoed credentials or private URLs.
+        return Err("git clone failed for the admitted dependency".into());
     }
     Ok(target)
 }
@@ -808,19 +818,20 @@ fn ensure_commit(repo: &Path, commit: &str, origin: &str) -> Result<(), String> 
     };
     if !present(repo)? {
         let protocol = admitted_git_protocol(origin)?;
+        if std::env::var_os(git_auth::FILE_ENV).is_some() {
+            update::check_named_origin(repo, "pinned checkout", origin)?;
+        }
         let mut fetch = Command::new("git");
         fetch.arg("-C").arg(repo);
-        configure_transport_git(&mut fetch, protocol);
+        configure_transport_git(&mut fetch, protocol, Some(origin))?;
         let fetch = fetch
             .args(["fetch", "--no-recurse-submodules", "--tags", "origin"])
             .output()
             .map_err(|e| format!("cannot run git: {}", e))?;
         if !fetch.status.success() {
             return Err(format!(
-                "cannot fetch pinned commit {} in {}: {}",
-                commit,
-                repo.display(),
-                String::from_utf8_lossy(&fetch.stderr).trim()
+                "cannot fetch pinned commit {} in the admitted dependency",
+                commit
             ));
         }
         if !present(repo)? {
@@ -828,17 +839,15 @@ fn ensure_commit(repo: &Path, commit: &str, origin: &str) -> Result<(), String> 
             // once, then require the exact object to exist.
             let mut unshallow = Command::new("git");
             unshallow.arg("-C").arg(repo);
-            configure_transport_git(&mut unshallow, protocol);
+            configure_transport_git(&mut unshallow, protocol, Some(origin))?;
             let unshallow = unshallow
                 .args(["fetch", "--no-recurse-submodules", "--unshallow", "origin"])
                 .output()
                 .map_err(|e| format!("cannot run git: {}", e))?;
             if !unshallow.status.success() {
                 return Err(format!(
-                    "cannot fetch pinned commit {} in {}: {}",
-                    commit,
-                    repo.display(),
-                    String::from_utf8_lossy(&unshallow.stderr).trim()
+                    "cannot fetch pinned commit {} in the admitted dependency",
+                    commit
                 ));
             }
         }
@@ -911,6 +920,7 @@ fn ambiguous_git_pin(name: &str) -> String {
 impl LockFile {
     fn check_selectors(&self) -> Result<(), String> {
         for row in &self.packages {
+            if let Some(origin) = row.git.as_deref() { git_auth::reject_https_credentials(origin)?; }
             if let Some(path) = &row.subdir {
                 if self.version != MEMBER_LOCK_VERSION || !valid_member_subdir(path)
                     || !row.git.as_ref().is_some_and(|origin| !origin.is_empty())
@@ -1015,7 +1025,7 @@ mod git_isolation_tests {
         let old_home = std::env::var_os("WANG_HOME");
         std::env::set_var("WANG_HOME", &home);
         let mut cmd = Command::new("git");
-        configure_transport_git(&mut cmd, "https");
+        configure_transport_git(&mut cmd, "https", None).unwrap();
         let env: std::collections::HashMap<_, _> = cmd
             .get_envs()
             .filter_map(|(k, v)| v.map(|v| (k.to_string_lossy().into_owned(), v.to_os_string())))

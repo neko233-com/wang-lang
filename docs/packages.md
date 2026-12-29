@@ -515,3 +515,26 @@ target\debug\wang.exe build-lib examples\hotpatch -o build\hotpatch.wanglib
 源清单的 package.version 保存在 `.pack.json` / `wang.pack.json` sidecar 的 `package_version` 中，`compiler_version` 记录工具链版本；`WANGWBC1` 容器本身不携带包名/版本/源码归档 JSON 头，WyABI/target 校验独立于这些版本字段，版本元数据不等于签名。旧 `WANGLIB\x01/\x02` 源码归档的 `version` 字段与读取兼容已随格式移除。
 
 源码与归档都允许最多 64 个正在装载的嵌套模块（含入口）。已装载的循环回引和兄弟模块不会额外累计层数；超过上限的源码在打包前诊断。
+
+## 私有 Git HTTPS 凭据（显式本机文件）
+
+仓库清单、锁文件只允许无凭据的 HTTPS origin；不要把用户、密码、token 或查询参数写进 Git URL。默认仍拒绝交互式凭据，也不会继承系统/全局 Git 配置、credential helper、askpass 或任意 Git 配置注入。需要企业私有仓库时，仅在执行包获取/显式更新的 Wang 进程中传入 `WANG_GIT_HTTPS_AUTH_FILE`，指向当前用户拥有的本机普通文件。当前支持 macOS/Linux（Unix），Windows 因尚未实现 ACL 所有权验证，设置该变量执行 HTTPS 获取会明确拒绝；无凭据的公开 HTTPS 与已有锁的离线使用不受影响。
+
+文件为 UTF-8，按两行一组写入 **完整、精确的 HTTPS 仓库根地址** 与 **Authorization 值**。允许多个不同源，最多 64 组、总计 64 KiB，每个值最多 4096 字节；禁止重复源、查询、片段、URL 凭据、换行注入和模糊前缀，不支持主机级共享授权。仅允许普通 ASCII 主机名（可含端口）及路径段。示意（以下值只是占位符，非实际凭据）：
+
+```text
+https://git.example.invalid/team/first.git
+Bearer REPLACE_WITH_REPO_ACCESS_TOKEN
+https://git.example.invalid/team/second.git
+Basic REPLACE_WITH_BASE64_USERNAME_COLON_TOKEN
+```
+
+在 Unix 先以仅用户可读写的 0600 权限创建文件，再用可信编辑器/秘密管理器写入；不得纳入源码/Git、传给 Agent 或打印。文件最后一段路径不能是符号链接。显式获取时将变量设置为该文件路径（不是凭据值）：
+
+```sh
+WANG_GIT_HTTPS_AUTH_FILE="$HOME/.config/wang/private-repos.auth" wang get . --update
+```
+
+每次 HTTPS 网络操作仅给与声明 origin **字节完全相同**的那一组凭据；Git 子进程通过隔离环境接收该仓库范围的 HTTP header，允许其 smart-HTTP 路径，不写进命令行、本地 Git 配置、manifest 或 lock，不打开 Git trace，不允许重定向。子模块递归获取仍禁止；传递依赖须各有匹配的授权组，不会继承父模块凭据。错误仅报告固定提示；认证失败不前移已锁定的 commit，已安装且锁定的依赖仍可离线用。此机制不替代 Git 服务端权限、证书验证、凭据轮换或密码管理器；仅向已经获准的私有源使用最小范围的读取 token。
+
+验收入口：`cargo test --locked -j 1 -p wang-cli --test git_https_fixture`。macOS 真实 loopback TLS/smart-HTTP 使用合成 Basic 凭据验证首次安装、tag 选版、子包精确提交、拒绝更新并保留旧锁、同主机不同路径隔离、跨源重定向拒绝及缓存配置不含凭据。Windows 的凭据文件 ACL 与真实企业服务端另行验收；不等于公网连通或 OAuth/SSO 支持。

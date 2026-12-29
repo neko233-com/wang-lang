@@ -63,6 +63,8 @@ struct Server {
     stop: Arc<AtomicBool>,
     thread: Option<thread::JoinHandle<()>>,
     auth_denials: Arc<AtomicUsize>,
+    auth_accepts: Arc<AtomicUsize>,
+    requests: Arc<AtomicUsize>,
 }
 
 impl Drop for Server {
@@ -188,6 +190,10 @@ fn start_server(root: PathBuf) -> Server {
 }
 
 fn start_server_with_auth(root: PathBuf, require_auth: Arc<AtomicBool>) -> Server {
+    start_server_options(root, require_auth, None)
+}
+
+fn start_server_options(root: PathBuf, require_auth: Arc<AtomicBool>, redirect: Option<String>) -> Server {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let cert = CertificateDer::from(SERVER_DER.to_vec());
     let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(SERVER_KEY_DER.to_vec()));
@@ -207,6 +213,10 @@ fn start_server_with_auth(root: PathBuf, require_auth: Arc<AtomicBool>) -> Serve
     let stop_thread = Arc::clone(&stop);
     let auth_denials = Arc::new(AtomicUsize::new(0));
     let denial_count = Arc::clone(&auth_denials);
+    let auth_accepts = Arc::new(AtomicUsize::new(0));
+    let accept_count = Arc::clone(&auth_accepts);
+    let requests = Arc::new(AtomicUsize::new(0));
+    let request_count = Arc::clone(&requests);
     let thread = thread::spawn(move || {
         while !stop_thread.load(Ordering::SeqCst) {
             let (tcp, _) = match listener.accept() {
@@ -223,6 +233,10 @@ fn start_server_with_auth(root: PathBuf, require_auth: Arc<AtomicBool>) -> Serve
             let Ok(conn) = rustls::ServerConnection::new(Arc::clone(&config)) else { continue };
             let mut stream = rustls::StreamOwned::new(conn, tcp);
             let Some((method, target, headers, body)) = read_request(&mut stream) else { continue };
+            request_count.fetch_add(1, Ordering::SeqCst);
+            if headers.contains_key("authorization") {
+                accept_count.fetch_add(1, Ordering::SeqCst);
+            }
             // Synthetic fixture credential only. Never log Authorization headers.
             if require_auth.load(Ordering::SeqCst)
                 && headers.get("authorization").map(String::as_str) != Some("Basic Zml4dHVyZTp3YW5nLWZpeHR1cmUtc2VjcmV0")
@@ -232,13 +246,19 @@ fn start_server_with_auth(root: PathBuf, require_auth: Arc<AtomicBool>) -> Serve
                 let _ = stream.flush();
                 continue;
             }
+            if let Some(location) = &redirect {
+                let response = format!("HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                let _ = stream.write_all(response.as_bytes());
+                let _ = stream.flush();
+                continue;
+            }
             let Ok((response_head, response_body)) = handle_request(&root, &method, &target, &headers, &body) else { continue };
             let _ = stream.write_all(response_head.as_bytes());
             let _ = stream.write_all(&response_body);
             let _ = stream.flush();
         }
     });
-    Server { port, stop, thread: Some(thread), auth_denials }
+    Server { port, stop, thread: Some(thread), auth_denials, auth_accepts, requests }
 }
 
 fn wang(app: &Path, home: &Path, extra_env: &[(&str, &str)], args: &[&str]) -> Output {
@@ -733,4 +753,179 @@ fn private_https_auth_denial_preserves_lock_and_ignores_inherited_git_config() {
     let offline = wang(&app, &home, &[("GIT_ALLOW_PROTOCOL", "none")], &["run", "main.wang"]);
     assert!(offline.status.success(), "{offline:?}");
     assert_eq!(offline.stdout, b"7\n");
+}
+
+#[test]
+fn explicit_private_https_scope_install_update_and_refuse_credential_spill() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    const VALUE: &str = "Basic Zml4dHVyZTp3YW5nLWZpeHR1cmUtc2VjcmV0";
+    let scratch = Scratch::new();
+    fs::write(scratch.0.join("empty.gitconfig"), "").unwrap();
+    let origin = scratch.0.join("origin");
+    fs::create_dir_all(origin.join("libs/render")).unwrap();
+    git(&scratch.0, &["init", "-q", "--initial-branch=main", "--template=", origin.to_str().unwrap()]);
+    fs::write(origin.join("wang.toml"), "[package]\nname='library'\nentry='lib.wang'\n").unwrap();
+    fs::write(origin.join("lib.wang"), "pub fn answer() -> int { return 7; }\n").unwrap();
+    fs::write(origin.join("libs/render/wang.toml"), "[package]\nname='render'\nentry='lib.wang'\n").unwrap();
+    fs::write(origin.join("libs/render/lib.wang"), "pub fn answer() -> int { return 42; }\n").unwrap();
+    git(&origin, &["add", "."]);
+    git(&origin, &["commit", "-qm", "v1"]);
+    git(&origin, &["tag", "v1.0.0"]);
+    let served = scratch.0.join("served");
+    fs::create_dir_all(&served).unwrap();
+    let bare = served.join("repo.git");
+    git(&scratch.0, &["clone", "-q", "--bare", origin.to_str().unwrap(), bare.to_str().unwrap()]);
+    let server = start_server_with_auth(served.clone(), Arc::new(AtomicBool::new(true)));
+    let ca = scratch.0.join("ca.pem");
+    fs::write(&ca, CA_PEM).unwrap();
+    let url = format!("https://127.0.0.1:{}/repo.git", server.port);
+    let app = scratch.0.join("app");
+    let home = scratch.0.join("home");
+    write_app(&app, &url);
+    let auth = scratch.0.join("auth.txt");
+    let save_auth = |contents: &str| {
+        fs::write(&auth, contents).unwrap();
+        fs::set_permissions(&auth, fs::Permissions::from_mode(0o600)).unwrap();
+    };
+    let call = |app: &Path, home: &Path, auth_file: &Path, args: &[&str]| wang(app, home,
+        &[("GIT_ALLOW_PROTOCOL", "https"), ("GIT_SSL_CAINFO", ca.to_str().unwrap()),
+          ("WANG_GIT_HTTPS_AUTH_FILE", auth_file.to_str().unwrap()),
+          ("GIT_TRACE_CURL", "1"), ("GIT_TRACE_REDACT", "0")], args);
+    let no_secret = |output: &Output| {
+        for bytes in [&output.stdout, &output.stderr] {
+            let text = String::from_utf8_lossy(bytes);
+            assert!(!text.contains("wang-fixture-secret"));
+            assert!(!text.contains(VALUE));
+            assert!(!text.contains(auth.to_str().unwrap()));
+        }
+    };
+    let deny = |output: Output| {
+        assert!(!output.status.success(), "{output:?}");
+        no_secret(&output);
+    };
+
+    // Exact scoping must not match a sibling or longer path sharing the host.
+    save_auth(&format!("{url}/other\n{VALUE}\n"));
+    deny(call(&app, &home, &auth, &["get", ".", "--update"]));
+    assert!(server.auth_denials.load(Ordering::SeqCst) > 0);
+    assert_eq!(server.auth_accepts.load(Ordering::SeqCst), 0);
+    assert!(!app.join("wang.lock").exists());
+    // A sibling repository on the same TLS host must not receive this header.
+    save_auth(&format!("{url}\n{VALUE}\n"));
+    let sibling = scratch.0.join("sibling");
+    let sibling_url = format!("https://127.0.0.1:{}/sibling.git", server.port);
+    write_app(&sibling, &sibling_url);
+    deny(call(&sibling, &scratch.0.join("sibling-home"), &auth, &["get", ".", "--update"]));
+    assert_eq!(server.auth_accepts.load(Ordering::SeqCst), 0);
+    assert!(!sibling.join("wang.lock").exists());
+    let before = server.requests.load(Ordering::SeqCst);
+    // Reject malformed/duplicate entries and the legacy credential-bearing URL.
+    save_auth(&format!("{url}\n{VALUE}\n{url}\n{VALUE}\n"));
+    deny(call(&app, &home, &auth, &["get", ".", "--update"]));
+    save_auth(&format!("{url}\n{VALUE}\nInjected: x\n"));
+    deny(call(&app, &home, &auth, &["get", ".", "--update"]));
+    save_auth(&format!("{url}\n{VALUE}\n"));
+    fs::set_permissions(&auth, fs::Permissions::from_mode(0o644)).unwrap();
+    deny(call(&app, &home, &auth, &["get", ".", "--update"]));
+    fs::set_permissions(&auth, fs::Permissions::from_mode(0o600)).unwrap();
+    let alias = scratch.0.join("auth-link");
+    symlink(&auth, &alias).unwrap();
+    deny(call(&app, &home, &alias, &["get", ".", "--update"]));
+    assert_eq!(server.requests.load(Ordering::SeqCst), before);
+    let bad_app = scratch.0.join("bad-app");
+    let bad_origin = format!("https://fixture:wang-fixture-secret@127.0.0.1:{}/repo.git", server.port);
+    write_app(&bad_app, &bad_origin);
+    deny(call(&bad_app, &scratch.0.join("bad-home"), &auth, &["get", ".", "--update"]));
+    assert!(!bad_app.join("wang.lock").exists());
+    assert_eq!(server.requests.load(Ordering::SeqCst), before);
+
+    // Actual private clone and offline pin.
+    let initial = call(&app, &home, &auth, &["get", ".", "--update"]);
+    no_secret(&initial);
+    assert!(initial.status.success(), "{initial:?}");
+    assert!(server.auth_accepts.load(Ordering::SeqCst) > 0);
+    let lock = fs::read_to_string(app.join("wang.lock")).unwrap();
+    assert!(!lock.contains(VALUE));
+    assert!(lock.contains(&url));
+    let offline = wang(&app, &home, &[("GIT_ALLOW_PROTOCOL", "none")], &["run", "main.wang"]);
+    assert!(offline.status.success(), "{offline:?}");
+    assert_eq!(offline.stdout, b"7\n");
+
+    // A wrong credential cannot advance a pinned branch.
+    fs::write(origin.join("lib.wang"), "pub fn answer() -> int { return 9; }\n").unwrap();
+    git(&origin, &["add", "lib.wang"]);
+    git(&origin, &["commit", "-qm", "v2"]);
+    git(&origin, &["tag", "v1.1.0"]);
+    let commit = git(&origin, &["rev-parse", "HEAD"]);
+    git(&scratch.0, &["--git-dir", bare.to_str().unwrap(), "fetch", "-q", "--tags", "origin", "+refs/heads/main:refs/heads/main"]);
+    save_auth(&format!("{url}\nBasic d3Jvbmc=\n"));
+    deny(call(&app, &home, &auth, &["get", ".", "--update"]));
+    assert_eq!(fs::read_to_string(app.join("wang.lock")).unwrap(), lock);
+    let offline = wang(&app, &home, &[("GIT_ALLOW_PROTOCOL", "none")], &["run", "main.wang"]);
+    assert!(offline.status.success(), "{offline:?}");
+    assert_eq!(offline.stdout, b"7\n");
+    save_auth(&format!("{url}\n{VALUE}\n"));
+    let updated = call(&app, &home, &auth, &["get", ".", "--update"]);
+    no_secret(&updated);
+    assert!(updated.status.success(), "{updated:?}");
+    let lock = fs::read_to_string(app.join("wang.lock")).unwrap();
+    assert!(lock.contains(&commit));
+    assert!(!lock.contains(VALUE));
+
+    // Tag discovery and independent explicit immutable subpackage install.
+    let tagged = scratch.0.join("tagged");
+    write_app(&tagged, &url);
+    fs::write(tagged.join("wang.toml"), format!("[package]\nname='app'\nentry='main.wang'\n[dependencies]\nlib={{ git='{url}', require='^1.0.0' }}\n")).unwrap();
+    let tagged_home = scratch.0.join("tagged-home");
+    let fetched = call(&tagged, &tagged_home, &auth, &["get", ".", "--update"]);
+    no_secret(&fetched);
+    assert!(fetched.status.success(), "{fetched:?}");
+    assert!(fs::read_to_string(tagged.join("wang.lock")).unwrap().contains("v1.1.0"));
+    let render = scratch.0.join("render");
+    write_app(&render, &url);
+    fs::write(render.join("wang.toml"), format!("[package]\nname='app'\nentry='main.wang'\n[dependencies]\nlib={{ git_package={{ origin='{url}', branch='main', subdir='libs/render' }} }}\n")).unwrap();
+    let render_home = scratch.0.join("render-home");
+    let installed = call(&render, &render_home, &auth, &["get", ".", "--install", "lib", "--commit", &commit]);
+    no_secret(&installed);
+    assert!(installed.status.success(), "{installed:?}");
+    let run = wang(&render, &render_home, &[("GIT_ALLOW_PROTOCOL", "none")], &["run", "."]);
+    assert!(run.status.success(), "{run:?}");
+    assert_eq!(run.stdout, b"42\n");
+    // The scoped header belongs only to the child process, never the local
+    // checkout config/lock. Inspect the owned tiny cache trees, not real homes.
+    fn configs(path: &Path, count: &mut usize) {
+        for entry in fs::read_dir(path).unwrap() {
+            let entry = entry.unwrap();
+            let path = entry.path();
+            let kind = entry.file_type().unwrap();
+            if kind.is_dir() { configs(&path, count); }
+            else if kind.is_file() && path.file_name().is_some_and(|name| name == "config")
+                && path.parent().and_then(Path::file_name).is_some_and(|name| name == ".git")
+            {
+                *count += 1;
+                let config = fs::read_to_string(path).unwrap();
+                assert!(!config.to_ascii_lowercase().contains("extraheader"));
+                assert!(!config.contains(VALUE));
+                assert!(!config.contains("wang-fixture-secret"));
+                assert!(!config.contains("auth.txt"));
+            }
+        }
+    }
+    let mut config_count = 0;
+    for cache in [&home, &tagged_home, &render_home] { configs(cache, &mut config_count); }
+    assert!(config_count >= 3);
+
+    // Authenticated redirect must not contact the second origin at all.
+    let sink = start_server(served.clone());
+    let location = format!("https://127.0.0.1:{}/repo.git/info/refs?service=git-upload-pack", sink.port);
+    let redirect = start_server_options(served, Arc::new(AtomicBool::new(true)), Some(location));
+    let redirect_url = format!("https://127.0.0.1:{}/redirect.git", redirect.port);
+    save_auth(&format!("{redirect_url}\n{VALUE}\n"));
+    let redirected = scratch.0.join("redirected");
+    write_app(&redirected, &redirect_url);
+    deny(call(&redirected, &scratch.0.join("redirected-home"), &auth, &["get", ".", "--update"]));
+    assert!(redirect.auth_accepts.load(Ordering::SeqCst) > 0);
+    assert_eq!(sink.requests.load(Ordering::SeqCst), 0);
+    assert!(!redirected.join("wang.lock").exists());
 }

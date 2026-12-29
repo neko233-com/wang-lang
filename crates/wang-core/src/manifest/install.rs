@@ -1,6 +1,6 @@
 //! Explicit acquisition of one named Git source into an independent snapshot.
 //! Ordinary dependency resolution never enters this acquisition path.
-use super::{configure_named_git, is_commit_id, package_cache_dir_under, update, wang_home};
+use super::{configure_transport_git, is_commit_id, package_cache_dir_under, update, wang_home};
 use crate::project::LocalWorkspaceRoot;
 use sha2::{Digest, Sha256};
 use std::{
@@ -301,19 +301,19 @@ impl PreparedSource {
         let repo = stage.reserve_repo(&generation, CHECKOUT)?;
         require_git_cwd(&repo)?;
         let format = if source.commit.len() == 40 { "--object-format=sha1" } else { "--object-format=sha256" };
-        invoke_git(&repo, protocol, false, &["init", "--quiet", "--template=", format],
+        invoke_git(&repo, protocol, &source.origin, false, &["init", "--quiet", "--template=", format],
             "initialize the owned repository")?;
-        invoke_git(&repo, protocol, true, &["config", "--local", "--add", "remote.origin.url", &source.origin],
+        invoke_git(&repo, protocol, &source.origin, true, &["config", "--local", "--add", "remote.origin.url", &source.origin],
             "bind the origin")?;
         let full = source.full_ref();
-        invoke_git(&repo, protocol, false, &["check-ref-format", &full], "validate the named Git ref")?;
+        invoke_git(&repo, protocol, &source.origin, false, &["check-ref-format", &full], "validate the named Git ref")?;
         let refspec = format!("{full}:{PRIVATE_REF}");
-        invoke_git(&repo, protocol, true,
+        invoke_git(&repo, protocol, &source.origin, true,
             &["fetch", "--quiet", "--depth=1", "--no-tags", "--no-recurse-submodules",
                 "--no-write-fetch-head", "--refmap=", "origin", &refspec],
             "fetch the one selected Git ref")?;
         let raw = source.verify_selected_ref(&repo)?;
-        invoke_git(&repo, protocol, true,
+        invoke_git(&repo, protocol, &source.origin, true,
             &["checkout", "--quiet", "--no-recurse-submodules", "--detach", &source.commit],
             "materialize the exact detached commit")?;
         let stamp = format!("{}:{}", source.slot, source.commit);
@@ -322,7 +322,7 @@ impl PreparedSource {
             ("wang.install-full-ref", full.as_str()),
             ("wang.install-raw-ref", raw.as_str()),
         ] {
-            invoke_git(&repo, protocol, true, &["config", "--local", "--add", key, value],
+            invoke_git(&repo, protocol, &source.origin, true, &["config", "--local", "--add", key, value],
                 "record the exact Git source identity")?;
         }
         let repo = source.verify_checkout(&repo, name, Some(&raw))?;
@@ -369,18 +369,11 @@ fn require_git_cwd(path: &Path) -> Result<(), String> {
 fn require_git_cwd(_path: &Path) -> Result<(), String> { Ok(()) }
 
 fn invoke_git(
-    repo: &Path, protocol: &str, bind: bool, args: &[&str], step: &str,
+    repo: &Path, protocol: &str, origin: &str, bind: bool, args: &[&str], step: &str,
 ) -> Result<(), String> {
     let mut command = Command::new("git");
     command.arg("-C").arg(repo);
-    configure_named_git(&mut command);
-    command.env("GIT_ALLOW_PROTOCOL", protocol)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GIT_NO_LAZY_FETCH", "1")
-        .env_remove("GIT_ASKPASS")
-        .env_remove("SSH_ASKPASS")
-        .env_remove("GIT_SSL_NO_VERIFY")
-        .args(["-c", "http.followRedirects=false", "-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=15"]);
+    configure_transport_git(&mut command, protocol, (args.first().copied() == Some("fetch")).then_some(origin))?;
     if bind {
         command.args(["--git-dir=.git", "--work-tree=."]);
     }

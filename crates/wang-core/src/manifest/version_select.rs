@@ -33,7 +33,7 @@ pub(super) fn tag_matches(requirement: &str, tag: &str) -> bool {
 fn remote_tags(origin: &str, name: &str) -> Result<Vec<String>, String> {
     let protocol = admitted_git_protocol(origin)?;
     let mut git = Command::new("git");
-    configure_transport_git(&mut git, protocol);
+    configure_transport_git(&mut git, protocol, Some(origin))?;
     let output = git
         .args(["ls-remote", "--tags", "--refs", origin])
         .output()

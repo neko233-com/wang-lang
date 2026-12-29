@@ -54,13 +54,13 @@ pub(super) fn refresh_to_tip(
     let named = dep.tag.is_some() || dep.branch.is_some();
     let origin = dep.git.as_deref().ok_or("missing Git origin")?;
     let protocol = super::admitted_git_protocol(origin)?;
-    if named {
+    if named || std::env::var_os(super::git_auth::FILE_ENV).is_some() {
         check_named_origin(repo, name, origin)?;
     }
     let run = |args: &[&str], step: &str| -> Result<Vec<u8>, String> {
         let mut git = Command::new("git");
         git.arg("-C").arg(repo);
-        super::configure_transport_git(&mut git, protocol);
+        super::configure_transport_git(&mut git, protocol, (args.first().copied() == Some("fetch")).then_some(origin))?;
         if named {
             bind_checkout(&mut git);
         }
@@ -192,6 +192,7 @@ pub(super) fn check_named_origin(repo: &Path, name: &str, origin: &str) -> Resul
     if keys.lines().map(str::to_ascii_lowercase).any(|key| {
         key.starts_with("include.") || key.starts_with("includeif.")
             || key.starts_with("filter.") || key.starts_with("url.")
+            || key.starts_with("http.") || key.starts_with("credential.") || key.starts_with("trace2.")
             || key == "core.worktree" || key == "extensions.worktreeconfig"
             || key == "remote.origin.uploadpack" || key == "remote.origin.receivepack"
     }) {
