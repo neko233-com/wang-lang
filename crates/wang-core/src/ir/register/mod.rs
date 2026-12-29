@@ -858,6 +858,34 @@ mod tests {
     }
 
     #[test]
+    fn sequential_range_pairs_reuse_checked_hidden_storage(){
+        let mut source=String::from("fn work(flag:bool)->int64 { var total:int64=0; ");
+        for _ in 0..192{source.push_str("for j in 0..1 { total+=j+1; } ");}
+        source.push_str("if(flag){for j in 0..2 {for k in 0..2 {total+=j+k;}}}else{for j in 0..1 {total+=j;}} return total; } fn main() {}");
+        let project=build_sources("main.wang",&[("main.wang".into(),source)]).unwrap();
+        let function=&project.functions["m0::work"];
+        let body=crate::ir::executable_body(&project,function).unwrap().unwrap();
+        let make=||{let (params,result)=signature(function).unwrap();lower::compile(&project,function,body,params,result,true).unwrap()};
+        let valid=make();assert!(valid.verify(&project));assert!(valid.kinds.len()<32,"{}",valid.kinds.len());
+        let starts=valid.ops.iter().enumerate().filter_map(|(pc,op)|match op{
+            Op::RangeStart{cursor,limit,..}=>Some((pc,*cursor,*limit)),_=>None
+        }).collect::<Vec<_>>();
+        assert_eq!(starts.len(),195);
+        assert!(starts[..192].iter().all(|&(_,c,l)|(c,l)==(starts[0].1,starts[0].2)));
+        let (_,outer_c,outer_l)=starts[192];let (inner_pc,inner_c,inner_l)=starts[193];
+        assert_ne!((inner_c,inner_l),(outer_c,outer_l));
+        let mut nested=make();
+        if let Op::RangeStart{cursor,limit,..}=&mut nested.ops[inner_pc]{*cursor=outer_c;*limit=outer_l;}
+        if let Op::RangeCheck{cursor,limit,..}=&mut nested.ops[inner_pc+1]{*cursor=outer_c;*limit=outer_l;}
+        assert!(!nested.verify(&project));
+        let (pc,c,l)=starts[1];let mut swapped=make();
+        if let Op::RangeStart{cursor,limit,..}=&mut swapped.ops[pc]{*cursor=l;*limit=c;}
+        if let Op::RangeCheck{cursor,limit,..}=&mut swapped.ops[pc+1]{*cursor=l;*limit=c;}
+        assert!(!swapped.verify(&project));
+        let mut ordinary=make();ordinary.ops[pc-1]=Op::Const(c,0);assert!(!ordinary.verify(&project));
+    }
+
+    #[test]
     fn range_verification_rejects_unguarded_edges_and_missing_incoming_writes() {
         let project =
             build_sources("main.wang", &[("main.wang".into(), "fn main() {}".into())]).unwrap();

@@ -1106,6 +1106,7 @@ impl Program {
         let mut regions = Vec::new();
         let mut nesting = Vec::new();
         let mut hidden = Mask::empty();
+        let mut range_pairs=[None;MAX_REGISTERS];
         for (pc, op) in self.ops.iter().enumerate() {
             let (check, exit, range) = match *op {
                 Op::RangeStart { cursor, limit, .. } => {
@@ -1117,13 +1118,23 @@ impl Program {
                     if !range_ok
                         || self.kinds.get(limit.index()) != cursor_kind.as_ref()
                         || cursor == limit
-                        || !(hidden & (bit(cursor) | bit(limit))).is_empty()
-                        || !matches!(self.ops.get(pc+1), Some(Op::RangeCheck {
-                            cursor: c, limit: l, ..
-                        }) if *c == cursor && *l == limit)
+
                     {
                         return None;
                     }
+                    let Some(Op::RangeCheck{cursor:c,limit:l,exit,..})=self.ops.get(pc+1)else{return None;};
+                    if *c!=cursor||*l!=limit{return None;}
+                    // Reuse requires the same hidden pair, in the same roles, only
+                    // after the previous lexical region ended. No partial reuse,
+                    // swapping, ordinary temporary writes or active nested aliasing.
+                    match (range_pairs.get(cursor.index())?,range_pairs.get(limit.index())?){
+                        (None,None)=>{},
+                        (Some((old_cursor,old_limit,old_exit)),Some(other))
+                            if *old_cursor==cursor&&*old_limit==limit&&*other==(*old_cursor,*old_limit,*old_exit)&&*old_exit<=pc=>{},
+                        _=>return None,
+                    }
+                    range_pairs[cursor.index()]=Some((cursor,limit,*exit));
+                    range_pairs[limit.index()]=Some((cursor,limit,*exit));
                     hidden = hidden | bit(cursor) | bit(limit);
                     continue;
                 }

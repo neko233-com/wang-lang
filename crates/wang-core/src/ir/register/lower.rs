@@ -401,6 +401,7 @@ pub(super) fn compile(
         loops: Vec::new(),
         reflect_new_table: None,
         free: Vec::new(),
+        free_ranges:Vec::new(),
         pinned: vec![false; count],
         frames: Vec::new(),
         wbc_annotations,
@@ -495,6 +496,8 @@ struct Lower<'a> {
     loops: Vec<LoopEdges>,
     reflect_new_table: Option<Reg>,
     free: Vec<(Kind, Reg)>,
+    // Hidden range registers are never used as ordinary temporaries.
+    free_ranges:Vec<(Kind,Reg,Reg)>,
     pinned: Vec<bool>,
     frames: Vec<Vec<Reg>>,
     wbc_annotations: bool,
@@ -569,6 +572,7 @@ pub(crate) fn compile_global_inits(
         loops: Vec::new(),
         reflect_new_table: None,
         free: Vec::new(),
+        free_ranges:Vec::new(),
         pinned: Vec::new(),
         frames: Vec::new(),
         wbc_annotations: false,
@@ -1391,8 +1395,12 @@ impl Lower<'_> {
         if self.kinds[start.index()] != range_kind || self.kinds[end.index()] != range_kind {
             return None;
         }
-        let cursor = self.reg_fresh_pinned(range_kind)?;
-        let limit = self.reg_fresh_pinned(range_kind)?;
+        let (cursor,limit)=if let Some(index)=self.free_ranges.iter().rposition(|(kind,_,_)|*kind==range_kind){
+            let (_,cursor,limit)=self.free_ranges.swap_remove(index);
+            (cursor,limit)
+        }else{
+            (self.reg_fresh_pinned(range_kind)?,self.reg_fresh_pinned(range_kind)?)
+        };
         self.pin(cursor);
         self.pin(limit);
         self.emit(Op::RangeStart {
@@ -1414,6 +1422,7 @@ impl Lower<'_> {
         let breaks = self.loop_body(id, header, body)?;
         self.pop_scope()?;
         self.patch_loop_exit(header, breaks);
+        self.free_ranges.push((range_kind,cursor,limit));
         Some(())
     }
 
