@@ -1,0 +1,26 @@
+{
+  "archive_members_extracted": {
+    "libc.a": 286,
+    "libcompiler_rt.a": 1
+  },
+  "asset_bytes": 577808,
+  "asset_sha256": "9d5d3ab593dedec11192a6151f4f26b270d66941820ace35a85d5de008496e40",
+  "format": "wang-stock-linux-release/1",
+  "inputs_sha256": {
+    "crt1.o": "d9fb8b39e74390d9527fca525760c8abd0744d41e877e6df028695a04e2dd0fc",
+    "libc.a": "092511fcd134e3bdd8780feadb768a7efb0d93edc416e47242b9309cd903c1fc",
+    "libcompiler_rt.a": "0d13ac9783f3caaa7598a621d96d160cece304d849e20955706cc74a06b2ac3f",
+    "lld": "46bde9e42657f742f3d7fae9f261057ad0bfd2b3055ba37ae02089a80c2200fc",
+    "lld-support-0:libLLVM.dylib": "c3f41a97c17c618aa66177a9b475b87d9ffa2963b306b7476c5c0714de5ec3e5",
+    "musl-license": "f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af",
+    "zig": "b3de43be2f2a65738c11d6bba5520e3e2f75a3aadbedd4ac3640a6a107fcd593",
+    "zig-license": "5c537d6853e005298a285d508cff9ac7192cea23576c840d485b2b586a7ff177"
+  },
+  "kind": "fixed-et-exec-feasibility",
+  "lld_version": "LLD 23.1.5 (https://github.com/rust-lang/llvm-project.git 0a5579eb649d3634a9c30ac873300cc2944fa070) (compatible with GNU linkers)",
+  "notices_sha256": "d701fcb6cfe4a68b9ce891931001a7c7ac2e43226f53f6cfa169ad4a8cd35348",
+  "repeat_link_equal": true,
+  "source_manifest_sha256": "30f450eb94a6e19ce5e30da1dab255657838285e93442cac032e872d1d6da7c3",
+  "target": "x86_64-unknown-linux-musl",
+  "zig_version": "0.14.1"
+}

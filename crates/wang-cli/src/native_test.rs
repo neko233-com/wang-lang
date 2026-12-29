@@ -246,6 +246,7 @@ pub fn run(
     budget: Option<Duration>,
     cache_dir: Option<&Path>,
 ) -> Result<(), String> {
+    wang_aot::targets::admit_native(None,false)?;
     if files.is_empty() && !options.strict {
         println!("no *.test.wang files found");
         return Ok(());

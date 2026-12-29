@@ -22,6 +22,7 @@ impl AotCompiler<'_> {
         entry: Block,
         f: &FnDef,
     ) -> Result<(), String> {
+        if self.stock_no_external_ffi {return Err("external C FFI requires CWANG=1".into());}
         let dll = f
             .dll
             .as_ref()
@@ -79,6 +80,9 @@ impl AotCompiler<'_> {
         name: &str,
         args: &[Expr],
     ) -> Result<Value, String> {
+        if self.stock_no_external_ffi && (name=="Ptr.Resolve" || name.starts_with("Ptr.Call")) {
+            return Err(format!("{name} external C FFI requires CWANG=1"));
+        }
         if !self.supports_pointer_abi()
         {
             return Err(format!("AOT {name} requires Windows x64 or 64-bit Linux/macOS"));

@@ -86,7 +86,7 @@ file dist/wang
 
 | 通道 | 命令 | 中间产物 | 链接 |
 |---|---|---|---|
-| Cranelift（默认） | `wang build-bin --target <t>` / `wang build --target <t>` | Cranelift 目标 `.obj`/`.o` + 目标运行时 | Win64 x64 MSVC/GNU 任意宿主走仓库内自研 PE 链接器；其余交叉目标当前用目标平台 `cc`（零工具链覆盖见 PLAN 待办） |
+| Cranelift（默认） | `wang build-bin --target <t>` / `wang build --target <t>` | Cranelift 目标 `.obj`/`.o` + 目标运行时 | Win64 x64 自链接；显式 `CWANG=0` Linux x64 musl 受限实验性内置 ELF 链接器，其余目标暂仍 hosted（过渡期未设变量保持旧行为，详见 [CWANG](cwang.md)）。 |
 
 `--target linux` / `linux-arm64` 默认静态自包含（musl 目标链接始终带 `-static`）；glibc 目标默认 `-static`，但使用 `Ptr.Resolve`/FFI 动态加载或插件宿主时自动改动态 glibc 链接以保证 `dlopen` 只存在一份 libc。
 

@@ -84,7 +84,16 @@ fn proc_cache() -> &'static Mutex<ProcCache> {
 
 /// Resolve a dynamic-library export to its raw machine address (used by
 /// `ptr.resolve` and the extern thunk).
+pub(crate) fn require_external_c(module:usize,span:Span)->R<()> {
+    match std::env::var_os("CWANG") {
+        None=>Ok(()), // transitional until all supported stock native targets ship
+        Some(mode) if mode=="1"=>Ok(()),
+        Some(mode) if mode=="0"=>Err(err(module,span,"external C FFI requires CWANG=1")),
+        _=>Err(err(module,span,"CWANG must be exactly 0 or 1")),
+    }
+}
 pub fn resolve_export(dll: &str, fn_name: &str) -> R<usize> {
+    require_external_c(0,Span::default())?;
     let key = format!("{}!{}", dll, fn_name);
     if let Some(addr) = proc_cache().lock().unwrap().procs.get(&key) {
         return Ok(*addr);
@@ -137,6 +146,7 @@ fn marshal_float(v: &Value, module: usize, span: Span) -> R<f64> {
 
 /// Call the bound dynamic-library export under the host ABI.
 pub fn call_dll(f: &FnDef, args: &[Value], span: Span) -> R<Value> {
+    require_external_c(f.module,span)?;
     let dll = f.dll.as_deref().ok_or_else(|| {
         err(f.module, span, format!("extern function `{}` has no library binding", f.name))
     })?;
@@ -185,6 +195,7 @@ pub enum RawRet {
 /// `args` are the C-side arguments (the fn pointer itself is `addr`). A null
 /// `addr` is rejected before any call. This is not the VM DLL adapter.
 pub fn call_raw(addr: usize, args: &[Value], ret: RawRet, module: usize, span: Span) -> R<Value> {
+    require_external_c(module,span)?;
     if addr == 0 {
         return Err(err(module, span, "ptr.call: null function pointer"));
     }

@@ -156,11 +156,52 @@ pub(crate) fn is_clang_family(cc: &str) -> bool {
     cfg!(target_os = "macos") && (base == "cc" || base == "clang")
 }
 
+/// Transitional policy: only an exact opt-in selects the new static ELF
+/// route. Unset retains historical hosted targets until Apple stock ships.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CwangMode { Stock, Hosted, Transitional }
+pub fn cwang_mode() -> Result<CwangMode,String> {
+    match std::env::var_os("CWANG") {
+        None => Ok(CwangMode::Transitional),
+        Some(v) if v == "0" => Ok(CwangMode::Stock),
+        Some(v) if v == "1" => Ok(CwangMode::Hosted),
+        _ => Err("CWANG must be exactly 0 or 1".into()),
+    }
+}
+pub fn is_stock_linux(target:&Triple)->bool {
+    target.architecture==Architecture::X86_64 && target.operating_system==OperatingSystem::Linux
+        && target.environment==Environment::Musl && target.binary_format==target_lexicon::BinaryFormat::Elf
+}
+pub(crate) fn selected_target(raw:Option<&str>, mode:CwangMode)->Result<Triple,String>{
+    match raw {
+        Some(raw)=>parse_target(raw),
+        None if mode==CwangMode::Stock && cfg!(all(target_os="linux",target_arch="x86_64"))=>parse_target("linux"),
+        None=>Ok(Triple::host()),
+    }
+}
+/// Admission only, before user hooks, output creation, or external tool discovery.
+pub fn admit_native(raw:Option<&str>, plugins:bool)->Result<CwangMode,String>{
+    let mode=cwang_mode()?;
+    if mode==CwangMode::Stock {
+        let target=selected_target(raw,mode)?;
+        if plugins {return Err("CWANG=0 stock native plugin host is not admitted; use CWANG=1 for external native adapters".into());}
+        if !is_win64_msvc(&target) && !is_stock_linux(&target) {
+            return Err(format!("CWANG=0 stock native target {target} is not implemented; CWANG=1 explicitly selects hosted tooling"));
+        }
+    }
+    Ok(mode)
+}
+pub(crate) fn hosted_win_override()->bool{
+    cwang_mode()!=Ok(CwangMode::Stock) && std::env::var_os("WANG_AOT_CC").is_some()
+}
+
 /// Read only the selection used by the actual native linker. Never run a C
 /// compiler, inspect an alternative SDK, or disclose environment values.
 #[derive(Debug, PartialEq, Eq)]
 pub enum TargetTooling {
     InTreePe,
+    InTreeElfExperimental,
+    StockUnsupported,
     HostToolchain,
     ConfiguredCrossCompiler(String),
     DefaultCrossCompiler,
@@ -169,6 +210,11 @@ pub enum TargetTooling {
 pub fn target_tooling(raw: &str) -> Result<TargetTooling, String> {
     let target = parse_target(raw)?;
     let host = Triple::host();
+    if cwang_mode()?==CwangMode::Stock {
+        return Ok(if is_win64_msvc(&target){TargetTooling::InTreePe}
+            else if is_stock_linux(&target) && crate::linker::LINUX_STOCK_VALIDATION_ERROR.is_none(){TargetTooling::InTreeElfExperimental}
+            else {TargetTooling::StockUnsupported});
+    }
     // The in-tree PE linker is host-independent: whenever the target is Win64
     // MSVC it links the embedded freestanding runtime without an external
     // compiler. `WANG_AOT_CC` is the explicit hosted-MSVC override for a

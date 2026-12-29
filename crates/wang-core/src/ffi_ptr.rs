@@ -108,6 +108,9 @@ pub fn ptr_call(
     module: usize,
     span: Span,
 ) -> R<Value> {
+    if name.starts_with("Lib.") || name=="Ptr.Resolve" || name.starts_with("Ptr.Call") {
+        ffi::require_external_c(module,span)?;
+    }
     match name {
         "Ptr.Null" => Ok(Value::ptr(0)),
         "Ptr.Alloc" => {

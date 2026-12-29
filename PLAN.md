@@ -169,6 +169,8 @@
 
 #### 2.4.2 默认无系统 C 工具链（CWANG，独立交付轨道）
 
+- [x] 显式0初期 Linux x64 musl 原位 ELF 链接 + Win64 stock PE 路由（**实验性，非最终默认/生产**）：[精确资产、许可、政策、实际收据](docs/cwang.md)。577,808B 发行时固定 ET_EXEC 模板，28 源输入/资产/许可校验并内嵌 notice，Rust in-process 有界 relocation/页 W^X/NX/TLS；最终 CLI ce3e6a5e 独立干净环境无工具/网络7/7（6二进制逐字节与此前00463a9a相同，Linux x64 guest on AArch64 Kiri 实跑3/3；Win仅结构），AOT拒绝2/2、实际 stale/hash/notice防护、policy18/18（显式1 Mac C FFI3次真实clang）。显式0旧Win cache/session/publication及原生hooks暂拒，不触碰旧文件；Mac stock与静态PIE/ASLR仍欠。此前默认未设值过渡行为未全局切换，不改变21 P0签收。
+
 - [ ] 最终默认未设环境变量等价于 `CWANG=0`，普通 Wang 程序原生构建仅用随编译器交付的代码生成器、运行时和链接器；不探测宿主 CC、SDK、Zig、Rust linker、PATH、第三方共享库或自动下载。系统 OS ABI 仍是平台边界，不等于无操作系统依赖。纯 VM/WBC 和 Wang 自有插件不因此依赖 C 工具链；自注册 host callback 与原始内存操作不应误判为第三方 C 动态 FFI。
 - [ ] 分阶段迁移，非当前默认已完成：Win64 现有内置 COFF/PE 自链接为基础；Linux x64 优先静态 musl compiler-owned runtime/startup 与内置或随发行物交付且校验的链接器；Apple arm64 用 compiler-owned Mach-O 链接器及自有公共 OS ABI 导入信息，不复制未经许可的专有 SDK stubs。宿主 C 工具只可用于发行时构造并验证 runtime 资产，不可要求终端用户安装。过渡期普通非 Win 构建未设值仍保留历史 hosted 路径，显式0必须不探测、不回退；两个真实自链接路径及发行/本机验收齐备才全局切换默认。
 - [ ] 明确 `CWANG=1` 才选择 hosted/第三方动态 C FFI 或操作员外部 TLS/H2/H3 原生 archive（尚未随编译器内置的 provider）；无明文/VM/其他系统工具隐式回退。内置 socket、timer、OS entropy 的安全实现保持 stock0。read-only build plan 报告 effective mode/provider，不提前探测宿主工具；缓存/会话不得跨 mode 混用。非法值与显式0不支持的目标在生成输出、发现工具之前清晰拒绝。

@@ -47,6 +47,7 @@ use wang_core::types::Type;
 mod any_integer;
 pub mod wbc_backend;
 mod linker;
+mod elf_stock;
 mod runtime_cache;
 mod tls_link;
 mod h2_link;
@@ -1482,6 +1483,7 @@ struct AotCompiler<'a> {
     typed_frame: Option<(native_typed_frame::NativeScalarFrame<'a>, linker::QualifiedTypedFrameRuntime)>,
     hosted_win64_leaf: bool,
     self_link_win64: bool,
+    stock_no_external_ffi: bool,
     pruned_names: HashSet<String>,
     prune_implicit_json_defaults: bool,
     pruned_packages: BTreeSet<String>,
@@ -1573,7 +1575,7 @@ impl<'a> AotCompiler<'a> {
         if symbols.enabled() && (plugins || target.is_some() || !test_entries.is_empty()
             || fast_compile || !packages.is_empty() || origin.is_some()
             || !build.pruned_modules.is_empty() || build.program.uses_typed_tasks()
-            || !is_win64_msvc(&Triple::host()) || std::env::var_os("WANG_AOT_CC").is_some())
+            || !is_win64_msvc(&Triple::host()) || targets::hosted_win_override())
         {
             return Err(private_symbols::UNSUPPORTED.into());
         }
@@ -1582,7 +1584,7 @@ impl<'a> AotCompiler<'a> {
         let mut typed_frame = None;
         let typed_plan = if let Some(source) = origin {
             if !std::ptr::eq(build, source.build()) || !program.uses_typed_tasks()
-                || !is_win64_msvc(&Triple::host()) || std::env::var_os("WANG_AOT_CC").is_some()
+                || !is_win64_msvc(&Triple::host()) || targets::hosted_win_override()
                 || plugins || target.is_some() || !test_entries.is_empty() || fast_compile
                 || !packages.is_empty() || !build.pruned_modules.is_empty()
             {
@@ -1636,8 +1638,8 @@ impl<'a> AotCompiler<'a> {
         // The in-tree Win64 COFF -> PE linker is pure Rust and uses only the
         // embedded freestanding runtime objects, so it also serves cross builds
         // from macOS/Linux hosts targeting Windows x86-64 MSVC.
-        let in_tree_win64 = is_win64_msvc(&target) && (cross || std::env::var_os("WANG_AOT_CC").is_none());
-        let hosted_win64_leaf = local_win64 && std::env::var_os("WANG_AOT_CC").is_some();
+        let in_tree_win64 = is_win64_msvc(&target) && (cross || !targets::hosted_win_override());
+        let hosted_win64_leaf = local_win64 && targets::hosted_win_override();
         if hosted_win64_leaf && program.has_nullary_checked_task_leaf(CheckedTaskLeafLink::Unlinked)
         {
             return Err("checked ordinary task leaves require the default Windows x64 MSVC self-linker".into());
@@ -1655,7 +1657,7 @@ impl<'a> AotCompiler<'a> {
                 || target.operating_system != OperatingSystem::Windows
                 || target.architecture != target_lexicon::Architecture::X86_64
                 || target.environment != target_lexicon::Environment::Msvc
-                || std::env::var_os("WANG_AOT_CC").is_some()
+                || targets::hosted_win_override()
                 || plugins)
         {
             return Err("Channel.Select requires default self-linked Windows x64 MSVC with --no-plugins; hosted and other targets are unsupported".into());
@@ -1665,7 +1667,7 @@ impl<'a> AotCompiler<'a> {
                 || target.operating_system != OperatingSystem::Windows
                 || target.architecture != target_lexicon::Architecture::X86_64
                 || target.environment != target_lexicon::Environment::Msvc
-                || std::env::var_os("WANG_AOT_CC").is_some()
+                || targets::hosted_win_override()
             {
                 return Err("Task.AfterMs requires the default self-linked Windows x64 MSVC backend; hosted and other targets are not supported".into());
             }
@@ -1715,6 +1717,7 @@ impl<'a> AotCompiler<'a> {
             checked_leaf_frames,
             hosted_win64_leaf,
             self_link_win64: in_tree_win64,
+            stock_no_external_ffi: false,
             root_plan: None,
             typed_plan,
             #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
@@ -10310,7 +10313,7 @@ pub fn build_bin_with_subsystem(
 pub fn native_object_cache_supported(plugins: bool, target: Option<&str>) -> bool {
     cfg!(all(windows, target_arch = "x86_64", target_env = "msvc"))
         && !plugins
-        && std::env::var_os("WANG_AOT_CC").is_none()
+        && !targets::hosted_win_override()
         && target.is_none_or(|raw| parse_target(raw).is_ok_and(|triple| triple == Triple::host()))
 }
 
@@ -10436,12 +10439,13 @@ fn build_bin_impl_symbols(
         return Err(AotError::unsupported(typed_root::EXECUTOR));
     }
     let host = Triple::host();
-    let triple = match target {
-        Some(raw) => {
-            parse_target(raw).map_err(|e| AotError::config(e))?
-        }
-        None => host.clone(),
-    };
+    let mode=targets::admit_native(target,plugins).map_err(AotError::unsupported)?;
+    let triple=targets::selected_target(target,mode).map_err(AotError::config)?;
+    let stock_linux=mode==targets::CwangMode::Stock && targets::is_stock_linux(&triple);
+    let stock_ffi=mode==targets::CwangMode::Stock;
+    if stock_ffi && cache.is_some() {return Err(AotError::unsupported("CWANG=0 incremental native cache is not mode-keyed; use a cold build"));}
+    let selected=triple.to_string();
+    let target=if stock_linux {Some(selected.as_str())} else {target};
     let cross = triple != host;
     if cross && plugins {
         return Err(AotError::config(
@@ -10462,6 +10466,7 @@ fn build_bin_impl_symbols(
     // Carry forward the in-tree lane chosen by the compiler. Do not consult
     // the hosted override again after codegen or change linkers on failure.
     let self_link_win64 = compiler.self_link_win64;
+    compiler.stock_no_external_ffi=stock_ffi;
     // The CLI's earlier environment check is not the final backend decision.
     requirement.check(self_link_win64)?;
     if symbols.enabled() && !self_link_win64 {
@@ -10471,7 +10476,7 @@ fn build_bin_impl_symbols(
         return Err(AotError::unsupported(typed_root::EXECUTOR));
     }
     let typed_frame = compiler.frame_runtime();
-    if !self_link_win64 { create_output()?; }
+    if !self_link_win64 && !stock_linux && !stock_ffi { create_output()?; }
     let retained_by = std::mem::take(&mut compiler.retained_by);
     let excluded_modules = compiler.pruned_modules.iter().map(|(&k, v)| (k, v.clone())).collect();
     let requested_pruning = compiler.pruned_names.iter().cloned()
@@ -10541,6 +10546,11 @@ fn build_bin_impl_symbols(
     } else {
         None
     };
+    let stock_image=if stock_linux {
+        let image=elf_stock::prepare(&object).map_err(AotError::unsupported)?;
+        create_output()?;
+        Some(image)
+    } else {None};
     let tc = std::time::Instant::now();
     fs::write(&obj_path, &object)
         .map_err(|e| AotError::config(format!("cannot write {}: {}", obj_path.display(), e)))?;
@@ -10560,6 +10570,9 @@ fn build_bin_impl_symbols(
     // A prepared typed or ordinary self-link cannot fall back to hosted.
     let pe_runtime = if let Some(prepared) = prepared {
         linker::write_prepared_pe(prepared, &exe_path)?
+    } else if let Some(image)=stock_image {
+        write_stock_elf(&exe_path,&image)?;
+        None
     } else {
         link_hosted(
             &obj_path, &exe_path, &dir, plugins, &triple, cross, host.is_some(),
@@ -10686,15 +10699,19 @@ fn build_selected_tests_impl(
     }
     let stem = sanitize_file(&build.name);
     let test_codegen_started = std::time::Instant::now();
-    let compiler = AotCompiler::new(build, false, None, entries, false)
+    let mode=targets::admit_native(None,false).map_err(AotError::unsupported)?;
+    let triple=targets::selected_target(None,mode).map_err(AotError::config)?;
+    let stock_linux=mode==targets::CwangMode::Stock && targets::is_stock_linux(&triple);
+    let target=triple.to_string();
+    let mut compiler = AotCompiler::new(build, false, stock_linux.then_some(target.as_str()), entries, false)
         .map_err(AotError::unsupported)?;
+    compiler.stock_no_external_ffi=mode==targets::CwangMode::Stock;
     let self_link_win64 = compiler.self_link_win64;
     let (object, _, whm) = compiler.compile().map_err(AotError::unsupported)?;
     if std::env::var_os("WANG_AOT_TIMING").is_some() {
         eprintln!("[timing] native-test-codegen-us={}", test_codegen_started.elapsed().as_micros());
     }
     let test_object_started = std::time::Instant::now();
-    let triple = Triple::host();
     let obj_name = if triple.binary_format == BinaryFormat::Coff {
         format!("{stem}.obj")
     } else {
@@ -10704,6 +10721,7 @@ fn build_selected_tests_impl(
     let prepared = self_link_win64.then(|| {
         linker::prepare_ordinary_pe(&object, &obj_path, WindowsSubsystem::Console)
     }).transpose()?;
+    let stock_image=if stock_linux {Some(elf_stock::prepare(&object).map_err(AotError::unsupported)?)} else {None};
     fs::create_dir_all(out_dir)
         .map_err(|e| AotError::config(format!("cannot create {}: {}", out_dir.display(), e)))?;
     if !whm.is_empty() {
@@ -10724,6 +10742,8 @@ fn build_selected_tests_impl(
     }
     if let Some(prepared) = prepared {
         linker::write_prepared_pe(prepared, &exe_path)?;
+    } else if let Some(image)=stock_image {
+        write_stock_elf(&exe_path,&image)?;
     } else {
         link_hosted(
             &obj_path, &exe_path, out_dir, false, &triple, false, false, runtime,
@@ -10731,6 +10751,15 @@ fn build_selected_tests_impl(
         )?;
     }
     Ok(exe_path)
+}
+
+fn write_stock_elf(path:&Path,image:&[u8])->Result<(),AotError>{
+    fs::write(path,image).map_err(|e|AotError::config(format!("cannot write stock ELF {}: {e}",path.display())))?;
+    #[cfg(unix)] {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path,fs::Permissions::from_mode(0o755)).map_err(|e|AotError::config(format!("cannot mark stock ELF executable: {e}")))?;
+    }
+    Ok(())
 }
 
 fn sanitize_file(name: &str) -> String {
@@ -10760,6 +10789,10 @@ fn link_hosted(
     _test_runtime: Option<&NativeTestRuntime>,
     _subsystem: WindowsSubsystem,
 ) -> Result<Option<PeRuntimeSections>, AotError> {
+    if targets::cwang_mode().map_err(AotError::config)?==targets::CwangMode::Stock {
+        return Err(AotError::unsupported("CWANG=0 does not admit hosted external tools"));
+    }
+
     #[cfg(not(unix))]
     {
         let _=(obj,exe,plugins,target,cross,appended_host);

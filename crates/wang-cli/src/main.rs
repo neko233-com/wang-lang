@@ -913,6 +913,16 @@ fn main() {
                 eprintln!("crawler policy requires an ordinary native build");
                 exit(2);
             }
+            if publish_new || session {
+                match wang_aot::targets::cwang_mode() {
+                    Ok(wang_aot::targets::CwangMode::Stock) => {
+                        eprintln!("CWANG=0 does not yet admit native generation sessions/publication; use a cold ordinary stock build");
+                        exit(2);
+                    }
+                    Err(error) => {eprintln!("{error}");exit(2);}
+                    _ => {}
+                }
+            }
             if publish_new {
                 let defaults = !plugins && !session && !vm && runtime.is_none()
                     && target.is_none() && backend.is_none()
@@ -2512,6 +2522,12 @@ fn cmd_build_bin(
     if incremental && (use_bundle || !wang_aot::native_object_cache_supported(plugins, target)) {
         return Err("`--incremental` requires the Win64 MSVC native self-linker with `--no-plugins` and no `WANG_AOT_CC` override".into());
     }
+    if !use_bundle {
+        let cwang=wang_aot::targets::admit_native(target,plugins)?;
+        if incremental && cwang==wang_aot::targets::CwangMode::Stock {
+            return Err("CWANG=0 incremental native cache is not mode-keyed; use a cold build".into());
+        }
+    }
     if derive_selector.is_some() {
         if use_bundle || runtime.is_some() || plugins || target.is_some() || mode != "server"
             || fast_compile || incremental || !prune.is_empty()
@@ -2529,6 +2545,7 @@ fn cmd_build_bin(
     // A requested profile is an admission boundary. An unknown one must
     // not open the incremental cache or run this package's lifecycle hooks.
     validate_profile(&project, module_profile)?;
+    if !use_bundle {admit_stock_hooks(&project)?;}
     let build = || {
         let cache = if incremental { wang_aot::NativeObjectCache::open_current() } else { None };
         with_lifecycle(&project, module_profile, || {
@@ -2739,6 +2756,9 @@ fn cmd_build(
     module_profile: Option<&str>,
     _error_format: &str,
 ) -> Result<(), String> {
+    if !mode.eq_ignore_ascii_case("lib") && !matches!(target,"wasm"|"web") {
+        wang_aot::targets::admit_native((target!="native").then_some(target),plugins)?;
+    }
     let Some(workspace) = requested_workspace(path, all)? else {
         return cmd_build_one(path, target, out, mode, plugins, module_profile);
     };
@@ -2766,6 +2786,7 @@ fn cmd_build_one(
 ) -> Result<(), String> {
     let project = Project::discover(path)?;
     validate_profile(&project, module_profile)?;
+    if !mode.eq_ignore_ascii_case("lib") && !matches!(target,"wasm"|"web") {admit_stock_hooks(&project)?;}
     with_lifecycle(&project, module_profile, || {
         cmd_build_inner(path, target, out, mode, plugins, module_profile)
     })
@@ -2889,6 +2910,7 @@ fn cmd_test(
     options: wang_core::testing::TestOptions<'_>,
 ) -> Result<(), String> {
     use wang_core::testing;
+    if native && !list_groups {wang_aot::targets::admit_native(None,false)?;}
     if native_timeout.is_some() && !cfg!(all(windows, target_arch = "x86_64")) {
         return Err("--native-timeout-ms requires Windows x64 native execution".into());
     }
@@ -2908,7 +2930,10 @@ fn cmd_test(
             }
         };
         match Project::discover(root) {
-            Ok(project) => with_lifecycle(&project, None, runner),
+            Ok(project) => {
+                if native {admit_stock_hooks(&project)?;}
+                with_lifecycle(&project, None, runner)
+            }
             Err(_) => runner(),
         }
     };
@@ -3133,6 +3158,17 @@ fn run_hook(project: &Project, profile: Option<&str>, phase: &str, rel: &str) ->
     }
 }
 
+// User lifecycle programs may explicitly invoke operating-system processes.
+// The initial explicit stock delivery lane cannot certify those hooks, so
+// refuse before any hook runs. VM/WBC package operations remain unchanged.
+fn admit_stock_hooks(project:&Project)->Result<(),String>{
+    if wang_aot::targets::cwang_mode()?==wang_aot::targets::CwangMode::Stock &&
+        project.manifest.build.as_ref().is_some_and(|h|h.before.is_some()||h.after.is_some()||h.on_fail.is_some()) {
+        return Err("CWANG=0 does not yet admit native package lifecycle hooks; use a hook-free stock build".into());
+    }
+    Ok(())
+}
+
 /// Wrap a build/test/pack operation with the package's `[build]` lifecycle
 /// hooks: `before` runs first, `after` on success, `on_fail` when the main
 /// operation fails. Hook failures abort the operation; an `on_fail` failure
@@ -3231,6 +3267,8 @@ fn cmd_targets(json: bool) -> Result<(), String> {
     for target in NATIVE_TARGETS {
         let (selection, setting) = match target_tooling(target.triple)? {
             TargetTooling::InTreePe => ("in-tree-pe", None),
+            TargetTooling::InTreeElfExperimental => ("in-tree-elf-experimental", None),
+            TargetTooling::StockUnsupported => ("stock-unsupported", None),
             TargetTooling::HostToolchain => ("host-toolchain", None),
             TargetTooling::ConfiguredCrossCompiler(name) => ("configured-cross-compiler", Some(name)),
             TargetTooling::DefaultCrossCompiler => ("default-cross-compiler", None),
@@ -3240,6 +3278,11 @@ fn cmd_targets(json: bool) -> Result<(), String> {
                 "name": target.name, "aliases": target.aliases, "triple": target.triple,
                 "platform": target.platform, "sdk": target.sdk,
                 "toolchain": selection, "compiler_setting": setting,
+                "cwang": match wang_aot::targets::cwang_mode()? {
+                    wang_aot::targets::CwangMode::Stock => "0",
+                    wang_aot::targets::CwangMode::Hosted => "1",
+                    wang_aot::targets::CwangMode::Transitional => "transitional-unset",
+                },
             }));
         } else {
             let suffix = setting.map(|name| format!(" ({name})")).unwrap_or_default();
