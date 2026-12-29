@@ -298,6 +298,14 @@ pub(super) fn link_plain_scalar_partition(
 }
 
 fn embedded_objects(code_bytes: &[u8]) -> Result<Vec<&[u8]>, AotError> {
+    // Fail before assembling or publishing a PE, even when the compiler
+    // itself is a macOS/Linux executable. Otherwise a stale embedded types
+    // object can silently dispatch newer host operations to an older ABI.
+    if let Some(error) = WINDOWS_RUNTIME_VALIDATION_ERROR {
+        return Err(AotError::linker_internal(format!(
+            "E_WIN64_RUNTIME_INVALID: selected embedded runtime failed current source/owner validation: {error}. Regenerate the types object with pwsh -NoProfile -File scripts/build-aot-runtime.ps1 -TypesOnly (or all runtime objects if other owners are invalid), then rebuild wang-cli."
+        )));
+    }
     let runtime = embedded_asset(RUNTIME_X64_WIN_PREFIX)
         .ok_or_else(|| AotError::linker_internal(REPAIR_RUNTIME))?;
 

@@ -89,7 +89,7 @@
 - [ ] 关闭核心缺口：JSON/YAML 浮点精度/重复键/深度/往返，文件并发与 watch，异步 I/O 命名与真实行为边界，日志滚动/字段/刷新。
 - [x] 34 包清单指定的每个直接测试文件已有历史 VM/native/WBC 逐例证据；当前 `a5b0787e` + `6b260480` 完成严格 import 修复（34/34），不是当前冻结候选的全库重测。见[审计表](docs/builtin-package-audit.md)、[所有权模型](docs/ownership-model.md)。最终在同一 Rust 工作区门禁使用 `WANG_WBC_STDLIB_FULL=1` 扩大现有 WBC stdlib suite，不重复整套测试；`719fa20b` 已有实际 `wang test --wbc --strict --result-json`（Mac 4/4 + VM 相邻 9/9），稳定检查身份、完整镜像无 fallback、每例子进程限时；Linux 缓存工具链实际离线预检，但确切 CLI 缓存已旧、缺依赖，完整 root 同候选 VM/native/WBC 差分与 Windows/Linux 新 runner 执行仍待。无需因已实现入口虚报全量签收。
 - [x] `129d0d4b`：有界资源虚拟路径/GUID 配对索引，接受精确 32/36 十六进制形式、归一化 32 小写、拒绝 nil/重复/路径冲突，保留原始位置并二分查找；VM/native 各 15/15，实际 CLI VM/WBC/native 1/1；不读取磁盘，不生成 GUID，不宣称 TB 实盘或跨页唯一（[文件规范](docs/fs.md)）。
-- [x] `3fd4e214` 独立 8 MiB 限额完整资产读取（旧 1 MiB 不扩容）；新增原始 `fs.read_byte_range` 非负 int64 偏移、最多 1 MiB、检查溢出及 held-file 路径权限、错误返回稳定完整名称、成功无 JSON/hex；实际 Mac strict VM/WBC/native、WBC import-only、malformed gate 1/1、Linux x64 静态原生通过，>32 位稀疏逻辑 4 GiB 实际 4 KiB。Win64 PE 仅 link，非实机；无跨调用快照、TB 实盘或零拷贝性能签收（[文件规范](docs/fs.md)）。
+- [x] `3fd4e214` 独立 8 MiB 限额完整资产读取（旧 1 MiB 不扩容）；新增原始 `fs.read_byte_range` 非负 int64 偏移、最多 1 MiB、检查溢出及 held-file 路径权限、错误返回稳定完整名称、成功无 JSON/hex；实际 Mac strict VM/WBC/native、WBC import-only、malformed gate 1/1、Linux x64 静态原生通过，>32 位稀疏逻辑 4 GiB 实际 4 KiB。Win64 初次跨主机 PE 真实失败（Types 源标记过期），修复后同一源范围在 NEKO233 两条原生夹具均 exit0；仅小偏移与 1.05 MiB 输入，非 Win64 全量、超 32 位偏移或 WBC/VM 签收。所有宿主 Win64 链接拒绝过期 Types 对象。无跨调用快照、TB 实盘或零拷贝性能签收（[文件规范](docs/fs.md)）。
 
 ### 2.2 包与依赖
 

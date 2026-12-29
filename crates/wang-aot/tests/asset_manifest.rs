@@ -189,3 +189,48 @@ fn checked_in_win64_runtime_assets_are_complete_and_pass_windows_pair_validation
     // the clang-cross assets must be accepted by a Windows-host checkout too.
     windows_pair::validate(&assets, &names).unwrap();
 }
+
+
+// The source-marker guard runs for cross-host builds as well as native
+// Windows builds. A well-formed selected COFF with a stale marker must fail
+// rather than allowing newer filesystem syscall IDs into an older runtime.
+#[test]
+fn windows_types_stale_source_marker_is_refused() {
+    let root = std::env::temp_dir().join(format!("wang-types-marker-proof-{}-{}", std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    fs::create_dir(&root).unwrap();
+    struct Owned(PathBuf);
+    impl Drop for Owned { fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); } }
+    let owned = Owned(root);
+    let assets = owned.0.join("assets");
+    let src = owned.0.join("src");
+    let support = owned.0.join("build_support");
+    for dir in [&assets, &src, &support] { fs::create_dir(dir).unwrap(); }
+    let package = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let list = package.join("build_support/windows_types.inputs");
+    fs::copy(&list, support.join("windows_types.inputs")).unwrap();
+    for name in fs::read_to_string(list).unwrap().lines() {
+        fs::copy(package.join("src").join(name), src.join(name)).unwrap();
+    }
+    let filename = "runtime-types-x64-windows.obj";
+    let path = assets.join(filename);
+    let mut bytes = fs::read(package.join("assets").join(filename)).unwrap();
+    fs::write(&path, &bytes).unwrap();
+    let names = discover(&assets).unwrap();
+    windows_pair::validate(&assets, &names).unwrap();
+    let marker = b"wang_types_input_v1_";
+    let mut changed = 0;
+    let mut index = 0;
+    while index + marker.len() < bytes.len() {
+        if &bytes[index..index + marker.len()] == marker {
+            let hex = index + marker.len();
+            bytes[hex] = if bytes[hex] == b'0' { b'1' } else { b'0' };
+            changed += 1;
+            index = hex + 1;
+        } else { index += 1; }
+    }
+    assert!(changed > 0);
+    fs::write(&path, &bytes).unwrap();
+    let error = windows_pair::validate(&assets, &names).unwrap_err();
+    assert!(error.contains("stale or invalid types source marker"), "{error}");
+}

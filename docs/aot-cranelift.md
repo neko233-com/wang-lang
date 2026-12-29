@@ -448,6 +448,11 @@ Windows x64 MSVC/GNU 目标（本机或 macOS/Linux 交叉宿主）默认用内�
 
 ### 8.5 内置 Windows PE 与托管平台的实际边界
 
+**跨宿主 runtime 新鲜度门禁（2026-12-29）。** Mac/Linux 构建的 Wang CLI 同样在构建期对实际选中的 Win64 Types COFF 与当前 [输入清单](../crates/wang-aot/build_support/windows_types.inputs) 的标识及 FS/Types 符号所有者进行检查；普通 VM 和其他目标不被过期 Windows 资产牵连，但 Win64 自链在生成/发布 PE 前明确拒绝：`E_WIN64_RUNTIME_INVALID`。Windows 宿主仍在 Cargo 构建期拒绝不匹配资产。执行 `pwsh -NoProfile -File scripts/build-aot-runtime.ps1 -TypesOnly` 刷新 Types 对象再重建 CLI；其他所有者失效需刷新相应完整运行库。此门禁不声称同步/log/FS 的全部源码标识或生产角色已验证。
+
+Actual red→green receipt: old selected Types marker `wang_types_input_v1_bb74583b6b08be1a35c4ae9e32ad262cd87df849d800b52a9c43316373eff23f` lacked the new FS ops; Mac cross-link previously produced stale Win64 PEs that actually failed on NEKO233. With the guard, the same stale asset refused a tiny Win64 link before any PE was written, while the ordinary source VM still ran. Two `-TypesOnly` regenerations were byte-identical: SHA-256 `aa5e52870c04834f6ce291f5f76d9629881e0a3c1e7ae566b6ff3df02c726955`, source marker `wang_types_input_v1_1155b3bdda96813e171cbc250df9da697c45994905a7f4a2bdb4cfba1ac6183a`; only Types object changed. Eight asset tests passed, including a forged stale marker rejected by the selected-pair validator; `wang explain E_WIN64_RUNTIME_INVALID` resolves. The exact rebuilt compiler `ae49dbda4c1059c1a64f41abc2c43f89a841f27a5cda39fa698b3b376abad0a9` linked and ran both same-source Win64 FS probes on NEKO233 (see [FS receipt](fs.md)). No full Windows production signoff.
+
+
 | 目标 | Cranelift 目标文件 | 正式链接路径与验收边界 |
 |---|---|---|
 | Windows x64 | COFF | 本机与 macOS/Linux 宿主均默认内置 PE32+ 链接器（MSVC/GNU），显式 `WANG_AOT_CC=1` 使用托管工具链；跨宿主产物已结构验证并在 Windows 真机实跑（Hello/GUI/SIMD/Net 等 7 例 EXIT=0）；Kiri Windows（Wine）已实跑全量 Wang 测试与 symlink 越界拒绝探针。 |

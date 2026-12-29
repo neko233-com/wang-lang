@@ -22,14 +22,19 @@ fn main() {
     let names = asset_manifest::discover(&assets)
         .unwrap_or_else(|e| panic!("cannot enumerate AOT assets in {}: {e}", assets.display()));
 
+    // The PE linker is host-independent. Always evaluate the selected
+    // embedded COFF marker against current C inputs, including non-Windows
+    // development hosts. Keep the native Windows build-time guard and
+    // defer refusal on other hosts to Win64 link, not unrelated VM work.
+    let windows_validation_error = windows_pair::validate(&assets, &names).err();
     if env::var("TARGET").is_ok_and(|t| t.starts_with("x86_64-pc-windows-")) {
-        windows_pair::validate(&assets, &names).unwrap_or_else(|e| {
+        if let Some(e) = &windows_validation_error {
             panic!(
                 "Incompatible Windows AOT runtime: {e}. Run pwsh -NoProfile -File \
                  scripts/build-aot-runtime.ps1 and rebuild wang-cli. For just a stale types \
                  marker, pass -TypesOnly to the script."
-            )
-        });
+            );
+        }
         let missing = asset_manifest::missing_windows_objects(&names);
         if !missing.is_empty() {
             println!(
@@ -41,7 +46,12 @@ fn main() {
     }
 
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    fs::write(out.join("wang_aot_assets.rs"), asset_manifest::render(&names))
+    let mut generated = asset_manifest::render(&names);
+    generated.push_str(&format!(
+        "pub const WINDOWS_RUNTIME_VALIDATION_ERROR: Option<&str> = {:?};\n",
+        windows_validation_error.as_deref()
+    ));
+    fs::write(out.join("wang_aot_assets.rs"), generated)
         .expect("cannot write AOT asset manifest");
 
     if env::var_os("CARGO_FEATURE_WIN64_DEADLINE_PRODUCTION_ASSETS").is_some() {

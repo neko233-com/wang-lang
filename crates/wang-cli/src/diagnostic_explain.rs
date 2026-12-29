@@ -383,6 +383,7 @@ const REGISTRY: &[Entry] = &[
     Entry { code: "E_WORKSPACE_PLAN_ROOT", severity: "error", summary: "expected an explicit ordinary local workspace directory", help: "Point the plan at an explicit ordinary local workspace directory." },
     Entry { code: "E_WORKSPACE_PLAN_SELECTOR", severity: "error", summary: "workspace member selector is invalid", help: "Use an exact declared member selector." },
     Entry { code: "E_WORKSPACE_PLAN_TARGET", severity: "error", summary: "workspace plan target is invalid", help: "The planned member target does not resolve to an admitted local package." },
+    Entry { code: "E_WIN64_RUNTIME_INVALID", severity: "error", summary: "selected embedded Win64 runtime failed source-marker or owner validation", help: "Refresh a stale types object with pwsh -NoProfile -File scripts/build-aot-runtime.ps1 -TypesOnly and rebuild wang-cli. Regenerate all runtime objects if another owner is invalid. A cross-host linker must not emit a PE with stale objects." },
     Entry { code: "E_WRITE_WINDOW", severity: "error", summary: "write window is invalid", help: "Open the write window through Bytes.WithWriteWindow." },
     Entry { code: "E_WRITE_WINDOW_OWNER", severity: "error", summary: "write window owner is not the checked binding", help: "Keep the window bound to its owning mutable Bytes binding." },
     Entry { code: "E_WRITE_WINDOW_TARGET", severity: "error", summary: "var memview writer requires Bytes.WithWriteWindow", help: "Bind the writer through an explicit write window, not an ordinary call." },
