@@ -128,6 +128,8 @@ static slot_t px_writer_commit(int64_t id){
     return px_writer_receipt(1,1,stable,durable,accepted,stable?(durable?"":"DurabilityUnconfirmed"):(durable?"PathUnconfirmed":"PathAndDurabilityUnconfirmed"));
 }
 static slot_t px_writer_abort(int64_t id){PXWriter *w=px_writer_find(id);if(!w)return t_fs_range_error("InvalidHandle");px_writer_drop(w);return wang_result_new(0,(slot_t)1);}
+#elif defined(__APPLE__) && defined(__aarch64__)
+#include "mac_cooperating_writer.inc"
 #else
 static void px_writer_clear(void){}
 static slot_t px_writer_open(slot_t input,int64_t total){(void)input;(void)total;return t_fs_range_error("Unsupported");}

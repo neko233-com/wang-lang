@@ -343,6 +343,7 @@ fn sys_op(name: &str) -> Option<(i64, usize)> {
         "Net.TcpRecv" => (51, 2),
         "Net.TcpRecvHex" => (52, 2),
         "Net.Close" => (53, 1),
+        "Net.TryClose" => (95, 1),
         "Net.SetTimeout" => (54, 2),
         "Net.TcpSetNonblocking" => (69, 2),
         "Net.TryTcpOpen" => (70, 2),
@@ -364,6 +365,11 @@ fn sys_op(name: &str) -> Option<(i64, usize)> {
         "Sys.FsReadHexLimitedLarge" => (76, 2),
         "Sys.FsOpenByteReader" => (79, 1),
         "Sys.FsOpenNewByteWriter" => (86, 2),
+        "Crypto.Sha256Begin" => (90, 1),
+        "Crypto.Sha256Append" => (91, 3),
+        "Crypto.Sha256Finish" => (92, 1),
+        "Crypto.Sha256Abort" => (93, 1),
+        "Sys.FsOpenCooperatingByteWriter" => (94, 2),
         "Sys.FsAppendByteWriter" => (87, 3),
         "Sys.FsCommitByteWriter" => (88, 1),
         "Sys.FsAbortByteWriter" => (89, 1),
@@ -3751,16 +3757,20 @@ impl<'a> AotCompiler<'a> {
                         builder.def_var(var, stored);
                     }
                     ResultSuccess::BindResource{name,kind}=>{
-                        if *kind!=wang_core::ir::resource_using::ResourceKind::HeldByteReader||ty!=Type::Int(wang_core::types::IntTy::I64)||!owned{
+                        if ty!=Type::Int(wang_core::types::IntTy::I64)||!owned{
                             return Err("AOT invalid checked using acquisition".into());
                         }
                         let var=state.bind_typed(builder,name,ClTy::I64,ty);
                         builder.def_var(var,payload);
                         self.own(builder,242,raw,None);
-                        let symbol=if targets::is_win64_msvc(self.module.isa().triple()){"wang_win_fs"}else{"wang_posix_fs"};
+                        let win=targets::is_win64_msvc(self.module.isa().triple());
+                        let (symbol,opcode)=match kind{
+                            wang_core::ir::resource_using::ResourceKind::HeldByteReader=>(if win{"wang_win_fs"}else{"wang_posix_fs"},82),
+                            wang_core::ir::resource_using::ResourceKind::TcpListener=>(if win{"wang_win_net"}else{"wang_posix_net"},95),
+                        };
                         let dispatch=self.hosted_import(symbol,&[types::I64;4],&[types::I64])?;
                         let message=self.make_c_str(builder,b"E_RESOURCE_CLEANUP: failed lexical finalizers=")?;
-                        state.drops.push(Cleanup::CheckedUsingReader{variable:var,dispatch,failure_message:message});
+                        state.drops.push(Cleanup::CheckedUsingResource{variable:var,dispatch,opcode,failure_message:message});
                     }
                     ResultSuccess::ReturnOk => {
                         self.emit_propagated_return(builder,state,plan.output(),InlineVariant::Ok,payload)?;
@@ -8411,12 +8421,18 @@ fn map_method(
                     return Err("AOT atomic byte writes require a string path and owned bytes".into());
                 }
             }
-            if matches!(name,"Sys.FsOpenNewByteWriter"|"Sys.FsAppendByteWriter"|"Sys.FsCommitByteWriter"|"Sys.FsAbortByteWriter"){
+            if matches!(name,"Crypto.Sha256Begin"|"Crypto.Sha256Append"|"Crypto.Sha256Finish"|"Crypto.Sha256Abort"){
+                let target=self.module.isa().triple();let supported=targets::is_win64_msvc(target)||targets::is_stock_apple(target)||(target.operating_system==OperatingSystem::Linux&&target.architecture==target_lexicon::Architecture::X86_64&&matches!(target.environment,target_lexicon::Environment::Musl|target_lexicon::Environment::Gnu));
+                if !supported{return Err("AOT SHA stream requires desktop Linux x64, Mac arm64 or Win64".into());}
+                let i64ty=Type::Int(wang_core::types::IntTy::I64);let expected=if name=="Crypto.Sha256Append"{vec![i64ty.clone(),i64ty,Type::Bytes]}else{vec![i64ty]};
+                for(arg,ty)in args.iter().zip(expected){if self.expr_type(arg.id)?!=ty{return Err("AOT SHA stream requires exact signed int64 and owned bytes".into());}}
+            }
+            if matches!(name,"Sys.FsOpenNewByteWriter"|"Sys.FsOpenCooperatingByteWriter"|"Sys.FsAppendByteWriter"|"Sys.FsCommitByteWriter"|"Sys.FsAbortByteWriter"){
                 let target=self.module.isa().triple();
                 let supported=targets::is_win64_msvc(target)||(matches!(target.operating_system,OperatingSystem::Darwin(_)|OperatingSystem::MacOSX(_))&&target.architecture==target_lexicon::Architecture::Aarch64(target_lexicon::Aarch64Architecture::Aarch64))||(target.operating_system==OperatingSystem::Linux&&target.architecture==target_lexicon::Architecture::X86_64&&matches!(target.environment,target_lexicon::Environment::Musl|target_lexicon::Environment::Gnu));
                 if !supported{return Err("AOT held byte writer is only admitted on hosted Linux x64, Mac arm64 and Win64 (explicit Unsupported on Mac/Win)".into());}
                 let i64ty=Type::Int(wang_core::types::IntTy::I64);
-                let expected=match name{"Sys.FsOpenNewByteWriter"=>vec![Type::Str,i64ty],"Sys.FsAppendByteWriter"=>vec![i64ty.clone(),i64ty,Type::Bytes],_=>vec![i64ty]};
+                let expected=match name{"Sys.FsOpenNewByteWriter"|"Sys.FsOpenCooperatingByteWriter"=>vec![Type::Str,i64ty],"Sys.FsAppendByteWriter"=>vec![i64ty.clone(),i64ty,Type::Bytes],_=>vec![i64ty]};
                 for (arg,ty) in args.iter().zip(expected){if self.expr_type(arg.id)?!=ty{return Err("AOT held byte writer requires exact signed int64 and owned bytes".into());}}
             }
             if name == "Sys.FsWriteByteBufNewAtomic" {
@@ -8547,12 +8563,12 @@ fn map_method(
                 206..=209 => "wang_frame_codec",
                 200..=205 => if windows { "wang_win_server" } else { "wang_posix_server" },
                 100..=133 => if windows { "wang_win_sync" } else { "wang_posix_sync" },
-                46..=59 | 65..=72 | 74..=75 | 84..=85 => if windows { "wang_win_net" } else { "wang_posix_net" },
+                46..=59 | 65..=72 | 74..=75 | 84..=85 | 95 => if windows { "wang_win_net" } else { "wang_posix_net" },
                 61 if windows => "wang_win_exec",
                 61 if platform == OperatingSystem::Linux => "wang_linux_exec",
                 61 if matches!(platform, OperatingSystem::Darwin(_) | OperatingSystem::MacOSX(_)) => "wang_darwin_exec",
                 63 if windows => "wang_win_read_buffer",
-                64 | 73 | 76 | 77 | 78 | 79..=83 | 86..=89 => if windows { "wang_win_fs" } else { "wang_posix_fs" },
+                64 | 73 | 76 | 77 | 78 | 79..=83 | 86..=94 => if windows { "wang_win_fs" } else { "wang_posix_fs" },
                 35..=38 | 40..=45 | 210..=216 => if windows { "wang_win_os" } else { "wang_posix_os" },
                 1..=34 | 39 | 60 | 62 | 63 => if windows { "wang_win_fs" } else { "wang_posix_fs" },
                 _ => return Err(format!("AOT {name} has no hosted POSIX implementation yet")),
@@ -10558,7 +10574,8 @@ fn require_stock_official_provider(object:&[u8],stock_linux:bool,stock_apple:boo
     let font=font_stock_abi::provider_imports(object).map_err(AotError::unsupported)?;
     if font {
         if !stock_apple{return Err(AotError::unsupported(FONT_NATIVE_UNSUPPORTED));}
-        if gui_stock_abi::provider_imports(object).map_err(AotError::unsupported)?||elf_stock::official_provider_imports(object).map_err(AotError::unsupported)?||msi_stock_abi::provider_imports(object).map_err(AotError::unsupported)?{return Err(AotError::unsupported("CWANG=0 font mixed provider profile is not yet bundled; no fallback"));}
+        if elf_stock::official_provider_imports(object).map_err(AotError::unsupported)?||msi_stock_abi::provider_imports(object).map_err(AotError::unsupported)?{return Err(AotError::unsupported("CWANG=0 font mixed secure/MSI provider profile is not yet bundled; no fallback"));}
+        if gui_stock_abi::provider_imports(object).map_err(AotError::unsupported)?{if let Some(e)=linker::APPLE_GUI_FONT_STOCK_VALIDATION_ERROR{return Err(AotError::unsupported(format!("CWANG=0 official GUI/font provider asset invalid: {e}")));}return Ok(());}
         if let Some(e)=linker::APPLE_FONT_STOCK_VALIDATION_ERROR{return Err(AotError::unsupported(format!("CWANG=0 official font provider asset invalid: {e}")));}return Ok(());
     }
 
@@ -11097,6 +11114,8 @@ fn hosted_runtime_types() -> String {
         .replace("#include \"posix_os.inc\"", include_str!("posix_os.inc"))
         .replace("#include \"posix_fs.inc\"", include_str!("posix_fs.inc"))
         .replace("#include \"held_byte_writer.inc\"", include_str!("held_byte_writer.inc"))
+        .replace("#include \"mac_cooperating_writer.inc\"", include_str!("mac_cooperating_writer.inc"))
+        .replace("#include \"sha_stream.inc\"", include_str!("sha_stream.inc"))
         .replace("#include \"posix_exec.inc\"", include_str!("posix_exec.inc"))
         .replace("#include \"posix_net.inc\"", include_str!("posix_net.inc"))
         .replace("#include \"posix_net_registry.inc\"", include_str!("posix_net_registry.inc"))

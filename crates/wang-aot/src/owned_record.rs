@@ -15,7 +15,7 @@ pub(super) enum Cleanup {
     /// Last use proved across the full lexical suffix, including all exits.
     ScopedResource { variable: Variable, dispose: RuntimeId },
     /// Exact checked acquisition; raw owner never escapes the lexical slot.
-    CheckedUsingReader {variable:Variable,dispatch:RuntimeId,failure_message:Value},
+    CheckedUsingResource {variable:Variable,dispatch:RuntimeId,opcode:i64,failure_message:Value},
     /// An acquired temporary that cannot be reassigned.
     Fixed(Value, i64),
     /// A lexical binding can hold different owners on different exit edges.
@@ -91,11 +91,11 @@ impl AotCompiler<'_> {
                     let current = builder.use_var(variable);
                     self.call_runtime(builder, dispose, &[current]);
                 }
-                Cleanup::CheckedUsingReader{variable,dispatch,failure_message}=>{
+                Cleanup::CheckedUsingResource{variable,dispatch,opcode,failure_message}=>{
                     let raw=builder.use_var(variable);
-                    let op=builder.ins().iconst(types::I64,82);
+                    let op=builder.ins().iconst(types::I64,opcode);
                     let zero=builder.ins().iconst(types::I64,0);
-                    let result=self.call_runtime(builder,dispatch,&[op,raw,zero,zero]).expect("checked held reader close returns Result");
+                    let result=self.call_runtime(builder,dispatch,&[op,raw,zero,zero]).expect("checked resource close returns Result");
                     let tag=self.call_runtime(builder,self.runtime.result_tag,&[result]).expect("checked Result tag");
                     let payload=self.call_runtime(builder,self.runtime.result_payload,&[result]).expect("checked Result payload");
                     let wrong_tag=builder.ins().icmp_imm_s(IntCC::NotEqual,tag,0);

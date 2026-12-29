@@ -823,7 +823,7 @@ impl CheckedProject {
         let tcp_window = self.resolutions.iter().any(|r|
             matches!(r, Res::Builtin { name } if name == "Net.TcpSendWindow"));
         let secure_random = self.resolutions.iter().any(|r|
-            matches!(r, Res::Builtin { name } if matches!(name.as_str(),"Crypto.SecureRandomBytes"|"Crypto.VerifyEd25519")));
+            matches!(r, Res::Builtin { name } if matches!(name.as_str(),"Crypto.SecureRandomBytes"|"Crypto.VerifyEd25519"|"Crypto.Sha256Begin"|"Crypto.Sha256Append"|"Crypto.Sha256Finish"|"Crypto.Sha256Abort")));
         let native_ptr = self.resolutions.iter().any(|r|
             matches!(r, Res::Builtin { name } if name.starts_with("Ptr.") || name.starts_with("Lib.")));
         self.imported_packages().chain(simd.then_some(SimdOp::MODULE))
@@ -7844,6 +7844,7 @@ impl Checker {
                 &[Type::Int(IntTy::I64), Type::Int(IntTy::I32)],
                 Type::Str,
             ),
+            "Net.TryClose" => simple(self,args,&[Type::Int(IntTy::I64)],Type::InlineSum(InlineSum::Result(SumPayload::Bool,SumPayload::OwnedStr))),
             "Net.Close" | "WebsocketDisconnect" => simple(self, args, &[Type::Int(IntTy::I64)], Type::Void),
             "Net.TcpSendBytes" => simple(
                 self,
@@ -8088,6 +8089,22 @@ impl Checker {
             "Mock.GetBool" => simple(self, args, &[Type::Str], Type::Bool),
             "Mock.Has" => simple(self, args, &[Type::Str], Type::Bool),
             "Mock.Clear" => simple(self, args, &[], Type::Void),
+            "Crypto.Sha256Begin"|"Crypto.Sha256Append"|"Crypto.Sha256Finish"|"Crypto.Sha256Abort" => {
+                let i64ty=Type::Int(IntTy::I64);
+                let (expected,payload)=match name{
+                    "Crypto.Sha256Append"=>(vec![i64ty.clone(),i64ty,Type::Bytes],SumPayload::Signed(SumWidth::W64)),
+                    "Crypto.Sha256Begin"=>(vec![i64ty],SumPayload::Signed(SumWidth::W64)),
+                    "Crypto.Sha256Finish"=>(vec![i64ty],SumPayload::OwnedStr),
+                    _=>(vec![i64ty],SumPayload::Bool),
+                };
+                if args.len()!=expected.len(){simple(self,args,&expected,Type::Error)}else{
+                    let mut valid=true;for(arg,ty)in args.iter().zip(expected){let actual=self.check_expr(arg,None);
+                        if ty==Type::Int(IntTy::I64)&&matches!(&actual,Type::LitInt(_)){valid &= !self.coerce(arg,actual,&ty).is_error();}
+                        else if actual!=ty{if !actual.is_error(){self.error_code(module,arg.span,"E_SHA_STREAM_TYPE","SHA stream requires exact signed int64 and owned bytes");}valid=false;}
+                    }
+                    if valid{Type::InlineSum(InlineSum::Result(payload,SumPayload::OwnedStr))}else{Type::Error}
+                }
+            }
             "Crypto.VerifyEd25519" => {
                 if args.len()!=3 {
                     simple(self,args,&[Type::Bytes,Type::Bytes,Type::Bytes],Type::Error)
@@ -8162,10 +8179,10 @@ impl Checker {
             "Http.Post" => simple(self, args, &[Type::Str, Type::Str], Type::Json),
             "Http.Serve" => simple(self, args, &[Type::Int(IntTy::I32), Type::Str], Type::Void),
             "Sys.FsReadByteBuf" => simple(self, args, &[Type::Str], Type::Bytes),
-            "Sys.FsOpenNewByteWriter" | "Sys.FsAppendByteWriter" | "Sys.FsAbortByteWriter" | "Sys.FsCommitByteWriter" => {
+            "Sys.FsOpenNewByteWriter" | "Sys.FsOpenCooperatingByteWriter" | "Sys.FsAppendByteWriter" | "Sys.FsAbortByteWriter" | "Sys.FsCommitByteWriter" => {
                 let i64ty=Type::Int(IntTy::I64);
                 let (expected,ret)=match name {
-                    "Sys.FsOpenNewByteWriter"=>(vec![Type::Str,i64ty],Type::InlineSum(InlineSum::Result(SumPayload::Signed(SumWidth::W64),SumPayload::OwnedStr))),
+                    "Sys.FsOpenNewByteWriter"|"Sys.FsOpenCooperatingByteWriter"=>(vec![Type::Str,i64ty],Type::InlineSum(InlineSum::Result(SumPayload::Signed(SumWidth::W64),SumPayload::OwnedStr))),
                     "Sys.FsAppendByteWriter"=>(vec![i64ty.clone(),i64ty,Type::Bytes],Type::InlineSum(InlineSum::Result(SumPayload::Signed(SumWidth::W64),SumPayload::OwnedStr))),
                     "Sys.FsAbortByteWriter"=>(vec![i64ty],Type::InlineSum(InlineSum::Result(SumPayload::Bool,SumPayload::OwnedStr))),
                     _=>(vec![i64ty],Type::Json),

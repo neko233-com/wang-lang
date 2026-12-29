@@ -3,8 +3,8 @@
     "libc.a": 286,
     "libcompiler_rt.a": 1
   },
-  "asset_bytes": 577808,
-  "asset_sha256": "9d5d3ab593dedec11192a6151f4f26b270d66941820ace35a85d5de008496e40",
+  "asset_bytes": 578392,
+  "asset_sha256": "467d1e856beae4c866b062ef721eeb4ae04dfcc8026d96a9be4f527e513c4e94",
   "format": "wang-stock-linux-release/1",
   "inputs_sha256": {
     "crt1.o": "d9fb8b39e74390d9527fca525760c8abd0744d41e877e6df028695a04e2dd0fc",
@@ -20,7 +20,7 @@
   "lld_version": "LLD 23.1.5 (https://github.com/rust-lang/llvm-project.git 0a5579eb649d3634a9c30ac873300cc2944fa070) (compatible with GNU linkers)",
   "notices_sha256": "d701fcb6cfe4a68b9ce891931001a7c7ac2e43226f53f6cfa169ad4a8cd35348",
   "repeat_link_equal": true,
-  "source_manifest_sha256": "30f450eb94a6e19ce5e30da1dab255657838285e93442cac032e872d1d6da7c3",
+  "source_manifest_sha256": "d27317babf66add814d9af9ed3ba553cc6bb341752aac1b15791f2de6f36c148",
   "target": "x86_64-unknown-linux-musl",
   "zig_version": "0.14.1"
 }

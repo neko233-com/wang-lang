@@ -98,6 +98,8 @@ fn main() {
     generated.push_str(&format!("pub const APPLE_GUI_SECURE_STOCK_VALIDATION_ERROR: Option<&str> = {:?};\n",apple_combined_error.as_deref()));
     let apple_font_error=apple_font_stock_asset::validate(&package).err();
     generated.push_str(&format!("pub const APPLE_FONT_STOCK_VALIDATION_ERROR: Option<&str> = {:?};\n",apple_font_error.as_deref()));
+    let apple_gui_font_error=apple_font_stock_asset::validate_gui_font(&package).err();
+    generated.push_str(&format!("pub const APPLE_GUI_FONT_STOCK_VALIDATION_ERROR: Option<&str> = {:?};\n",apple_gui_font_error.as_deref()));
     fs::write(out.join("wang_aot_assets.rs"), generated)
         .expect("cannot write AOT asset manifest");
 

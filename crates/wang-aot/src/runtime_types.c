@@ -6409,6 +6409,12 @@ enum {
     T_SYS_FS_APPEND_BYTE_WRITER = 87,
     T_SYS_FS_COMMIT_BYTE_WRITER = 88,
     T_SYS_FS_ABORT_BYTE_WRITER = 89,
+    T_SYS_SHA256_BEGIN = 90,
+    T_SYS_SHA256_APPEND = 91,
+    T_SYS_SHA256_FINISH = 92,
+    T_SYS_SHA256_ABORT = 93,
+    T_SYS_FS_OPEN_COOPERATING_BYTE_WRITER = 94,
+    T_SYS_NET_TRY_CLOSE = 95,
     T_SYS_FS_RENAME_NEW_ATOMIC = 78,
     /* Direct legacy `Os.*` / `Fs.*` builtins: raw Wang values, trap on failure. */
     T_DIRECT_OS_PLATFORM = 217,
@@ -6652,16 +6658,20 @@ static int64_t t_net_write(t_u64 socket, const char *data, int64_t n, int nonblo
     return sent;
 }
 
-static void t_net_drop(int64_t id) {
+static int t_net_retire(int64_t id) {
     AcquireSRWLockExclusive(&t_net_lock);
     TNetHandle **link = &t_net_handles;
     while (*link && (*link)->id != id) link = &(*link)->next;
     TNetHandle *entry = *link;
     if (entry) *link = entry->next;
     ReleaseSRWLockExclusive(&t_net_lock);
-    if (!entry) { t_net_handle_error(id, 0); return; }
+    if (!entry) return 0;
     closesocket(entry->socket);
     t_free(entry);
+    return 1;
+}
+static void t_net_drop(int64_t id) {
+    if (!t_net_retire(id)) t_net_handle_error(id, 0);
 }
 
 /* Splits the interpreter's `host:port` form. IPv6 literals are not part of the
@@ -6872,6 +6882,8 @@ static int t_fs_range_valid(int64_t offset, int64_t length) {
 static slot_t t_fs_range_error(const char *kind) {
     return wang_result_new(1, (slot_t)(intptr_t)t_wstr_new(kind, t_strlen_(kind)));
 }
+
+#include "sha_stream.inc"
 
 static slot_t t_net_bind_error(const char *kind) {
     return wang_result_new(1, (slot_t)(intptr_t)t_wstr_new(kind, t_strlen_(kind)));
@@ -8099,6 +8111,8 @@ static slot_t t_sys_symlink(const TWangStr *source, const TWangStr *link) {
 }
 
 slot_t wang_win_fs(int64_t op, slot_t a, slot_t b, slot_t c) {
+    if(op>=T_SYS_SHA256_BEGIN&&op<=T_SYS_SHA256_ABORT)return t_sha_stream_call(op,a,b,c);
+    if(op==T_SYS_FS_OPEN_COOPERATING_BYTE_WRITER)return t_fs_range_error("Unsupported");
     if(op==T_SYS_FS_COMMIT_BYTE_WRITER)return t_sys_err("Unsupported","","");
     if(op==T_SYS_FS_OPEN_NEW_BYTE_WRITER||op==T_SYS_FS_APPEND_BYTE_WRITER||op==T_SYS_FS_ABORT_BYTE_WRITER)return t_fs_range_error("Unsupported");
     if (op >= T_DIRECT_FS_READ_TO_STRING && op <= T_DIRECT_FS_CANONICALIZE) {
@@ -8910,6 +8924,7 @@ static slot_t t_win_checked_bind_result(TWangStr *text,int listener){
 }
 
 slot_t wang_win_net(int64_t op, slot_t a, slot_t b, slot_t c) {
+    if (op == T_SYS_NET_TRY_CLOSE) return t_net_retire(a) ? wang_result_new(0,1) : t_net_bind_error("InvalidHandle");
     if (op == T_SYS_NET_TRY_UDP_BIND || op == T_SYS_NET_TRY_TCP_LISTEN) return t_win_checked_bind_result((TWangStr *)(intptr_t)a,op==T_SYS_NET_TRY_TCP_LISTEN);
     t_sys_wstr *sa = t_sys_arg_str(a);
     t_sys_wstr *sb = t_sys_arg_str(b);

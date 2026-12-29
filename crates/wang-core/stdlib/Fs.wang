@@ -474,6 +474,12 @@ pub fn close_byte_reader(handle: int64) -> Result<bool, string> {
 // Linux x64 only: one anonymous held file, existing private destination directory,
 // exact nonnegative int64 total, no named stage, no overwrite or implicit mkdir.
 // All write errors consume the handle. Abort remains available despite revoked grants.
+// macOS arm64 ordinary cooperating owner-private directory scope only.
+// Not descriptor-only: no malicious same-UID or protected-anchor guarantee.
+// Same append/commit/abort contract; durable always false for this profile.
+pub fn open_cooperating_byte_writer(path: string, total: int64) -> Result<int64, string> {
+    return Sys.FsOpenCooperatingByteWriter(path, total);
+}
 pub fn open_new_byte_writer(path: string, total: int64) -> Result<int64, string> {
     return Sys.FsOpenNewByteWriter(path, total);
 }

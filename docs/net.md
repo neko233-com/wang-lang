@@ -38,6 +38,26 @@
 | `Net.PeerAddr` | `handle: int64` | `string` | 对端地址 |
 | `Net.Close` | `handle: int64` | `void` | 关闭句柄（当前非幂等） |
 
+### Recoverable retirement and checked lexical listeners
+
+`Net.TryClose(handle: int64) -> Result<bool,string>` retires an existing socket handle from its exact registry once. Success is `Result.Ok(true)`; an invalid, already-retired, or negative handle is `Result.Error("InvalidHandle")`. It is not an idempotent close, a flush, or a guarantee that in-flight kernel IO has drained. The existing `Net.Close` remains fail-fast on an invalid handle and uses the same retirement primitive. The error does not reinsert the handle.
+
+```wang
+fn LocalProbe() -> Result<string,string> {
+    using const listener = Result.Try(Net.TryTcpListen("127.0.0.1:0"));
+    Net.TcpSetNonblocking(listener,true);
+    const address = Net.LocalAddr(listener);
+    AssertEq(Net.TcpAccept(listener),-1 as int64);
+    return Result.Ok(address);
+}
+```
+
+`using const` accepts a direct `Result.Try(Net.TryTcpListen(...))` in an ordinary synchronous helper returning a compatible Result. The listener is closed in lexical LIFO order on normal/supported early exits and on later acquisition failure. Only direct `Net.LocalAddr`, `Net.TcpSetNonblocking`, and `Net.TcpAccept` borrows are admitted. A successfully accepted stream is a separate handle; its caller remains responsible for closing it. The listener cannot be returned, copied, transferred to a task, manually closed or stored. Native cleanup is not a guarantee of arbitrary unrecoverable process-trap unwinding.
+
+关闭失败通过显式 Result 处理，成功表示准确注册表中句柄已退役，不代表并发 IO 已排空。受检 listener 的退出自动释放与 held reader 共用 LIFO 词法协议；不能保存或裸传 listener ID。WBC section31 仍校验精确帧/模块，监听 lease 另绑定实际网络注册表；原有 reader 的格式与行为不变。新 WBC 865–869；不允许任意资源或用户定义 Dispose。
+
+Actual Mac arm64 strict CWANG=0 VM/WBC/native each passed the same `UsingTcpListeners` fixture: 130 early/normal/failed-acquisition loop iterations, rebinding an identical loopback address, nested break/continue, mixed held reader/listener, invalid handles, UDP retirement and an accepted stream after the listener scope. Core verified exact same-ID foreign registry isolation and forged LIFO/family/capability failures. This is a lexical cleanup contract, not a full network scheduler or cross-host signoff.
+
 ## 语义与错误
 
 - **零拷贝契约**：send 侧把缓冲的借用切片直接交给 `write_all`；recv 侧在调用方缓冲的借用切片上 `read`。通路本身不分配新的字节缓冲、不构造中间字符串。`memview` 对象本身是一个小的 `Rc` 句柄（视图分配），不是字节拷贝；复用同一 `memview` 可避免该句柄开销。

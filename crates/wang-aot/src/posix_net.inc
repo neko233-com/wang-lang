@@ -699,6 +699,7 @@ slot_t wang_posix_net(int64_t op, slot_t a, slot_t b, slot_t c) {
             return pn_register(client, PX_STREAM);
         }
         case T_SYS_NET_CLOSE: return pn_close(a);
+        case T_SYS_NET_TRY_CLOSE: return pn_retire(a) ? wang_result_new(0,1) : t_net_bind_error("InvalidHandle");
         case T_SYS_NET_LOCAL_ADDR: case T_SYS_NET_PEER_ADDR: {
             enum PxSocketKind kind;
             int fd = pn_borrow(a, PX_ANY, &kind, 1);

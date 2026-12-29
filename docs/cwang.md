@@ -618,3 +618,54 @@ Mixed Windows GUI+Ed, Linux texture and explicit hosted Win texture refused
 before output; focused AOT object/asset/tamper D3D12 and adjacent Ed tests
 both passed. See [scalable Ed-only installer preview](ed25519.md#scalable-windows-ed-only-profile-and-real-installer-preview)
 for the separate exact Windows compatibility-execution evidence.
+
+### Consolidated native runtime refresh: Linux and Windows stock profiles
+
+One frozen common runtime source includes incremental SHA256, scoped
+TCP listener close/using, the separate macOS cooperating writer and
+Windows MSI authoring request changes. Linux/Windows release assets were
+regenerated from exact cached release tools, not metadata-only refresh:
+Linux ordinary ELF 578,392B SHA `467d1e856beae4c866b062ef721eeb4ae04dfcc8026d96a9be4f527e513c4e94`
+(30 exact source files), Linux secure ELF 7,804,632B SHA
+`30fd3327afec414ee140a7ffcac48bc84f19997b0cd9f22668373dad671f3b18`
+(53 exact source files, offline locked Rust release 28.64s, newly rendered
+secure archive SHA `c31d489605bf4f636e5ccd22b2d6b942d14b71015008e84c95134d8e670eba73`).
+Both repeated links were identical; exact licenses/notices remain
+byte-identical. Linux fixed ET_EXEC remains experimental; production
+PIE/ASLR is a separate qualification.
+Windows Ed template 436,736B SHA
+`c2593d5d1100eb3c3b961acb15da8831e63f9d4fc9d4fee96b7cba9a65225984`
+(40 exact source files) and D3D12 template 74,752B SHA
+`e5a46e7b23012702d892c2294902c479b720be7ddf9a1ed5e9337ce6532ed52c`
+(43 exact source files) repeated byte-identical with unchanged exact
+named OS imports and notices. Ordinary Windows Types COFF SHA
+`c5afb926ed175a4baad45d1d6c0d4e17f52d42111931c97fcfbba7fd6a09e8b3`
+has exact source marker `wang_types_input_v1_3632b2eb96a49943dd3130093c5c89ffeeca6517057a1f0f1f606033345bb3f5`.
+Unaffected ordinary FS, Log and Sync assets remain unchanged.
+
+Exact compiler SHA `b0b70e536c15cfb93a9718e68f0fd65470ee0edc696f9b744ae5f0246e9d0c5e`
+strict ownership and six stock0 clean Linux/Windows crossbuilds with
+fresh HOME, absent PATH, poisoned compiler overrides, no external child
+execution/network and denied pre-existing user compiler caches.
+Linux actual cached amd64 guest on AArch64 Kiri, isolated network
+namespace with loopback, 1 CPU/256 MiB, fresh HOME and absent PATH:
+bounded incremental SHA vectors/caps `3f89af9cafd1ead0ba69611e430059d42b6b6797ebcb0ff7b8f99dfc58085660`,
+130 scoped TCP listener rebind/close/accepted-stream cases
+`702fb70d0a48f98c6a57a3f7bae16f3d31a01391ad3d06d8cb52c506005ab399`,
+and mixed streaming SHA + RFC8032 Ed actual secure profile
+`51bdf094269608a5e766c171e72405fe198a4cd5d6695031f2c2785f3cf6f4d1`
+all passed. Exact three executable hashes and the one-byte owned asset
+hash matched before and after; container removed. Windows crosslink-only
+counterparts SHA `2384e441ee1073e222c4588edd8914f6ef38a83fa94b15d63741da644dfc0ddb`,
+listener `c6f77889a3d0c4f3502a5264a7f8dbc247f60d120a15f393ebbb88b5cce3fd5b`,
+mixed Ed `cea2978b9880e06b6382edaa46d192a6a9a76e60a0fd1df871834a4e67c38221`.
+The same three exact Windows PEs also passed one scoped runtime
+compatibility group in the cached Wine 6 amd64 guest on AArch64 Kiri
+(network-none, 1 CPU/512 MiB, fresh prefix): all three exit0, SHA stream
+PASS, listener-ok (including scoped rebind and accepted stream), SHA + Ed
+stock PASS. All three original PE hashes and the one-byte fixture hash
+matched before and after; guest wrapper exit0 and container removed.
+First-prefix Wine initialization diagnostics only. This is compatibility
+execution, not physical Windows or full all-platform production
+qualification. Optional provider combinations remain explicit, not a
+fallback.

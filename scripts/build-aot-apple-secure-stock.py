@@ -56,7 +56,7 @@ def notices(metadata,sysroot,source):
 def main():
  p=argparse.ArgumentParser();p.add_argument('--repo',type=Path,default=ROOT)
  for n in ('rustc','cargo','clang','ar'):p.add_argument('--'+n,required=True,type=tool)
- p.add_argument('--cargo-home',type=Path,required=True);p.add_argument('--output',type=Path,required=True);a=p.parse_args();assert os.uname().sysname=='Darwin' and os.uname().machine=='arm64';repo=a.repo.resolve();a.cargo_home=a.cargo_home.resolve();assert a.cargo_home.is_dir();out=a.output.resolve();out.mkdir(parents=False,exist_ok=False)
+ p.add_argument('--cargo-home',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--retain-paired-archive',action='store_true',help='maintainer output only; exact fresh archive for paired GUI release, not a distributed asset');a=p.parse_args();assert os.uname().sysname=='Darwin' and os.uname().machine=='arm64';repo=a.repo.resolve();a.cargo_home=a.cargo_home.resolve();assert a.cargo_home.is_dir();out=a.output.resolve();out.mkdir(parents=False,exist_ok=False)
  src=inputs(repo);fingerprint,symbols=abi_check(src);manifest=''.join(f'{sha(b)}  {n}\n' for n,b in sorted(src.items())).encode();sysroot=Path(subprocess.check_output([str(a.rustc),'--print','sysroot'],text=True).strip()).resolve()
  try:
   with tempfile.TemporaryDirectory(prefix='.release-',dir=out) as temp:
@@ -95,8 +95,10 @@ def main():
    if settings.is_file():inputs_hash['apple-sdk-settings']=sha(settings.read_bytes())
    receipt={'format':'wang-stock-apple-secure-release/1','target':'aarch64-apple-darwin','kind':'official-secure-template','layout':'sparse-virtual-user-segments/1','provider_abi':'wang-secure-stock-v1','provider_symbols':symbols,'provider_signature_sha256':fingerprint,'asset_sha256':sha(image),'asset_bytes':len(image),'notices_sha256':sha(notice),'source_manifest_sha256':sha(manifest),'inputs_sha256':inputs_hash,'rustc':report([a.rustc,'-Vv']),'toolchain':report([a.clang,'--version']).splitlines()[0],'sdk_version':report(['/usr/bin/xcrun','--sdk','macosx','--show-sdk-version']),'minimum_macos':'12.0 declaration only','slots_bytes_each':16384,'virtual_slot_capacity_bytes_each':4194304,'system_imports':['/usr/lib/libSystem.B.dylib'],'sdk_stubs_redistributed':False,'registry_notice_packages':count,'repeat_link_equal':True,'remapped_build_paths':True}
    for name,b in ((STEM+'.macho',image),(STEM+'.sha256',(sha(image)+'\n').encode()),(STEM+'.sources',manifest),(STEM+'.release.json',(json.dumps(receipt,sort_keys=True,indent=2)+'\n').encode()),('stock-apple-secure-NOTICES.txt',notice)):(out/name).write_bytes(b)
+   if a.retain_paired_archive:
+    with (out/'paired-secure-runtime.a').open('xb') as f:f.write(archive.read_bytes())
    print(json.dumps(receipt,sort_keys=True))
  except Exception:
-  for name in (STEM+'.macho',STEM+'.sha256',STEM+'.sources',STEM+'.release.json','stock-apple-secure-NOTICES.txt'):(out/name).unlink(missing_ok=True)
+  for name in (STEM+'.macho',STEM+'.sha256',STEM+'.sources',STEM+'.release.json','stock-apple-secure-NOTICES.txt','paired-secure-runtime.a'):(out/name).unlink(missing_ok=True)
   out.rmdir();raise
 if __name__=='__main__':main()

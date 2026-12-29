@@ -104,14 +104,18 @@ impl NetRegistry {
         id
     }
 
-    pub fn close(&mut self, id: i64) -> Result<(), String> {
+    /// Exactly-once retirement from this registry, not a guarantee that
+    /// a concurrent in-flight OS operation has already drained.
+    pub fn try_close(&mut self,id:i64)->Result<bool,&'static str>{
+        let handle=self.handles.remove(&id).ok_or("InvalidHandle")?;
         self.nonblocking.remove(&id);
         self.write_shutdown.remove(&id);
         self.udp_ipv4.remove(&id);
-        self.handles
-            .remove(&id)
-            .map(|_| ())
-            .ok_or_else(|| format!("unknown network handle {}", id))
+        drop(handle);
+        Ok(true)
+    }
+    pub fn close(&mut self, id: i64) -> Result<(), String> {
+        self.try_close(id).map(|_|()).map_err(|_|format!("unknown network handle {}", id))
     }
 
     /// Explicitly change this VM-owned socket. Never reinterpret a timeout on

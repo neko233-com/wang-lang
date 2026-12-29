@@ -1,0 +1,35 @@
+// Run from wang-gui repository root with two existing public licensed inputs.
+@Version("1")
+fn U32(data:bytes,at:int32)->int64{return data[at] as int64+(data[at+1] as int64)*256+(data[at+2] as int64)*65536+(data[at+3] as int64)*16777216;}
+fn OpenHeld(path:string,pin:string,expected:int64)->int64{
+    const r=Result.UnwrapOr(Sys.FsOpenByteReader(path),0 as int64);Assert(r>0);const size=Result.UnwrapOr(Sys.FsByteReaderSize(r),0 as int64);AssertEq(size,expected);
+    const up=Result.UnwrapOr(Sys.FontFaceBegin(size,pin,0),0 as int64);Assert(up>0);var at:int64=0;while(at<size){var n=size-at;if(n>1048576){n=1048576;}const data=Result.UnwrapOr(Sys.FsReadByteReaderRange(r,at,n),Bytes.New(0));AssertEq(data.Len() as int64,n);Assert(Result.UnwrapOr(Sys.FontFaceAppend(up,at,data),false));at+=n;}
+    AssertEq(Result.UnwrapOr(Sys.FsByteReaderSize(r),0 as int64),size);Assert(Result.UnwrapOr(Sys.FsCloseByteReader(r),false));const face=Result.UnwrapOr(Sys.FontFaceFinish(up),0 as int64);Assert(face>0&&face!=up);return face;
+}
+fn Shape(face:int64,text:string,script:int32,language:string)->bytes{
+    const result=Result.UnwrapOr(Sys.FontFaceShape(face,48,1,script,language,Bytes.New(0),text,0),Bytes.New(0));Assert(result.Len()>=44);AssertEq(result.Len() as int64,16+U32(result,4)*28);return result;
+}
+fn Mask(face:int64)->string{const shaped=Shape(face,"中",1214344809,"zh-cn");AssertEq(U32(shaped,4),1);const glyph=U32(shaped,16) as int32;const mask=Result.UnwrapOr(Sys.FontFaceRaster(face,glyph,50,1,0,0),Bytes.New(0));Assert(mask.Len()>28);AssertEq(mask.Len() as int64,28+U32(mask,24));return Crypto.Sha256Hex(Crypto.HexEncode(mask.Slice(28,mask.Len())));}
+fn Put32(var p:bytes,at:int32,v:int64){var n:int64=v;for i in 0..4{p[at+i]=(n%256) as int32;n=n/256;}}
+fn Put64(var p:bytes,at:int32,v:int64){var n:int64=v;for i in 0..8{p[at+i]=(n%256) as int32;n=n/256;}}
+fn Triangle(var p:bytes,index:int32,h:int64,mode:int32,ax:int32,ay:int32,bx:int32,by:int32,cx:int32,cy:int32,u0:int32,v0:int32,u1:int32,v1:int32,u2:int32,v2:int32){
+    const a=32+index*96;p[a]=3;p[a+1]=255;p[a+2]=mode;Put32(p,a+4,16777215);Put32(p,a+8,(ax as int64)*256);Put32(p,a+12,(ay as int64)*256);Put32(p,a+16,(bx as int64)*256);Put32(p,a+20,(by as int64)*256);Put32(p,a+24,(cx as int64)*256);Put32(p,a+28,(cy as int64)*256);
+    Put32(p,a+40,32);Put32(p,a+44,32);Put64(p,a+48,h);Put32(p,a+56,u0 as int64);Put32(p,a+60,v0 as int64);Put32(p,a+64,u1 as int64);Put32(p,a+68,v1 as int64);Put32(p,a+72,u2 as int64);Put32(p,a+76,v2 as int64);
+}
+fn Packet(tex:int64,w:int32,h:int32)->bytes{
+    const p=Bytes.New(224);p[0]=87;p[1]=71;p[2]=68;p[3]=76;p[4]=2;p[6]=32;p[8]=32;p[12]=32;p[16]=2;p[24]=96;
+    Triangle(p,0,tex,0,3,4,3+w,4,3,4+h,0,0,65536,0,0,65536);
+    Triangle(p,1,tex,0,3,4+h,3+w,4,3+w,4+h,0,65536,65536,0,65536,65536);return p;
+}
+fn Raster(face:int64)->bytes{const shape=Shape(face,"中",1214344809,"zh-cn");return Result.UnwrapOr(Sys.FontFaceRaster(face,U32(shape,16) as int32,50,1,0,0),Bytes.New(0));}
+fn Upload(surface:int64,mask:bytes)->int64{const w=U32(mask,4)%65536;const h=(U32(mask,4)/65536)%65536;Assert(w>0&&h>0);AssertEq(mask.Len() as int64,28+w*h);const rgba=Bytes.New((w*h*4) as int32);for i in 0..(w*h) as int32{rgba[i*4]=255;rgba[i*4+1]=255;rgba[i*4+2]=255;rgba[i*4+3]=mask[28+i];}const tex=Result.UnwrapOr(Sys.GuiTextureUpload(surface,w as int32,h as int32,rgba),0 as int64);Assert(tex>0);for i in 0..rgba.Len(){rgba[i]=0;}return tex;}
+fn Frame(surface:int64)->bytes{return Result.UnwrapOr(Sys.GuiReadback(surface,4096),Bytes.New(0));}
+fn Check(surface:int64,mask:bytes){const w=(U32(mask,4)%65536) as int32;const h=((U32(mask,4)/65536)%65536) as int32;const frame=Frame(surface);AssertEq(frame.Len(),4096);var partial=0;for y in 0..32{for x in 0..32{var a=0;if(x>=3&&x<3+w&&y>=4&&y<4+h){a=mask[28+(y-4)*w+x-3];if(a>0&&a<255){partial+=1;}}const at=(y*32+x)*4;AssertEq(frame[at],a);AssertEq(frame[at+1],a);AssertEq(frame[at+2],a);AssertEq(frame[at+3],255);}}Assert(partial>0);}
+fn main(){
+ const old=OpenHeld("fonts/NotoSansSC-Regular.ttf","d45f67f0a7c0ca3f256950777ce6a61cc7ce5f9696d02900cbbaac25f8aa7d16",10559284);const candidate=OpenHeld("fonts/NotoSerifSC-Regular.ttf","c358a69de3df5f423a8946a7b03e3126fb6ba116f1130a463455b4e39e1f0742",14807636);
+ const surface=Result.UnwrapOr(Sys.GuiSurfaceOpen(32,32,1,0),0 as int64);Assert(surface>0);const a=Raster(old);const b=Raster(candidate);Assert(Crypto.HexEncode(a)!=Crypto.HexEncode(b));
+ const ta=Upload(surface,a);const pa=Packet(ta,(U32(a,4)%65536) as int32,(U32(a,4)/65536) as int32);Assert(Result.UnwrapOr(Sys.GuiSubmitFrame(surface,pa),false));Check(surface,a);
+ Assert(Result.UnwrapOr(Sys.FontFaceClose(old),false));Assert(!Result.IsOk(Sys.FontFaceInfo(old)));Assert(!Result.IsOk(Sys.GuiTextureUpload(surface,1,1,Bytes.New(3))));Check(surface,a);
+ const tb=Upload(surface,b);const pb=Packet(tb,(U32(b,4)%65536) as int32,(U32(b,4)/65536) as int32);Assert(!Result.IsOk(Sys.GuiSubmitFrame(surface,Bytes.New(32))));Check(surface,a);Assert(Result.UnwrapOr(Sys.GuiSubmitFrame(surface,pb),false));Check(surface,b);
+ Assert(Result.UnwrapOr(Sys.FontFaceClose(candidate),false));Assert(Result.UnwrapOr(Sys.GuiTextureClose(surface,ta),false));Assert(!Result.IsOk(Sys.GuiSubmitFrame(surface,pa)));Check(surface,b);Assert(Result.UnwrapOr(Sys.GuiTextureClose(surface,tb),false));Assert(Result.UnwrapOr(Sys.GuiSurfaceClose(surface),false));Io.Println("stock0 custom hinted Sans/Serif + Metal exact mask and accepted frame lifetime PASS");
+}

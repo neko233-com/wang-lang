@@ -15,3 +15,70 @@ The Windows-only Type entry `runtime_types_windows.c` includes the original shar
 - Earlier actual Windows COM author/readback in wang-pc-installer was a distinct maintainer feasibility proof for a smaller table set, not this Wang provider. Native physical Windows NTFS verification, actual database readback, no residual cleanup on success, and standard Windows Installer sequence/install/repair/upgrade/uninstall remain open.
 
 Reproduce the source/bytecode/cross-link test with `cargo test --locked -p wang-cli --test stock_msi_authoring`; maintainer parser and mock with `python3 crates/wang-cli/tests/fixtures/msi-stock-authoring/RunMaintainerProof.py`; native synthetic source `crates/wang-cli/tests/fixtures/msi-stock-authoring/NativeProbe.wang` (requires a uniquely owned root with an existing scratch subdirectory, invokes no install). Treat diagnostic output as **not success** unless the exact database is independently read back. No actual user installation is authorized by any of these checks.
+
+## Localized WMSI0002 authoring candidate (scoped maintainer proof)
+
+The same existing Win64-only `Sys.MsiAuthoringDatabase(bytes,string)` entry
+(WBC815) dispatches by exact version magic; WMSI0001 remains accepted only by
+its existing parser. The new localized parser validates bounded WMSI0002
+before any OS operation, with canonical explicit locale/codepage, exact short
+and long names, optional independent menu/desktop components, GUIDs and CAB.
+The shared fixed writer/readback has no arbitrary SQL, installer action or path
+injection; WMSI2 uses 14 fixed tables, 24 standard sequence rows, 22 SQL NULL
+conditions, product-only CreateFolder, fixed rollback/long-name/per-user
+conditions and ReallySuppress. No CustomAction, install, repair, upgrade,
+uninstall, reboot or registry mutation is executed by this authoring API.
+
+For locale936/2052 or1252/1033, exact UTF8 to UTF16 and Windows codepage
+roundtrip without best-fit/default-character substitution is mandatory.
+A fixed _ForceCodepage IDT is written/read in the already checked private
+scratch, imported before fixed DDL; export readback must match the exact
+codepage and owned file identity. A mismatch/uncertain cleanup returns no MSI
+bytes; no downgrade to WMSI1 or blind path deletion. Windows APIs are built-in
+msi.dll/system ABI only. WMSI3 streaming larger than4MiB remains a distinct
+future held-reader/writer/digest profile; no giant native return or image.
+
+Maintainer C fixtures in `crates/wang-aot/tests/fixtures/msi/` exercise exact
+production parser/common DB writer/readback/codepage helper source without
+calling Windows Installer. Earlier isolated exact candidate receipts:
+parser accepted five synthetic WMSI2 records and rejected1297 malformed inputs
+without modifying output, WMSI1 positive-only version isolation; common writer
+legacy401 injected failures unchanged, localized936 870 and1252 691 injected
+API/Unicode failures no leaked/double-close handles, exact fixed sequence and
+scope; readback text/int/NULL16, stream11, file rows16 and summary2 injected
+failures; held codepage import/export mock18 phases each locale, malformed or
+preexisting output refuses. Freestanding Win x64 syntax passed. These are
+host-maintainer mocks, not actual OS authoring or stock PE execution. Physical
+Windows independent synthetic COM 14-table/24-row localized readback and NTFS
+owner ACE/handle custody are separate reference proofs in
+[wang-pc-installer](https://github.com/neko233-com/wang-pc-installer/commit/a2359b6519cf99fadcd03d5cbc478eca6e4f92fd).
+The earlier actual stock WMSI1 Wine ACL rejection remains; no physical Wang PE
+or installation lifecycle success claimed by localized source/mock proof.
+
+To reproduce the C fixtures, obtain exact synthetic CN/EN WMSI2 goldens and
+legacy WMSI1 golden from the reviewed installer MSI integration fixtures
+(`LocalizedEnvelope.wang`, `ProviderEnvelope.wang`) and independent
+`VerifyLocalizedEnvelope.py` at source91accd3. Use the existing maintainer
+Python decoder to build the transient case stream, not a shipped binary
+corpus. `ParserProof2.c` input is consecutive little-endian (kind:u8,length:u32,
+bytes), kind1 accepted WMSI2, kind0 refused WMSI2, kind2 WMSI1 positive only;
+include both original envelopes, separately enabled menu/desktop, opaque
+payload mutation (not authentication), and the 1297 independent rejects.
+`WriterV2Proof.c` takes each exact raw WMSI2 envelope; `ReadbackProof.c`
+uses its own tiny mocks. `CodepageScratchProof.c` includes a transient
+`CodepageScratchExact.inc` extracted verbatim from current
+`msi_authoring_windows.inc` from the WmsiCodepageScratch typedef through
+wmsi_cp_remove_owned (before the `Requires read/write/delete/traverse` comment).
+Compile each maintainer fixture with host clang `-std=c11 -fshort-wchar
+-fsanitize=address,undefined -I crates/wang-aot/src` plus the transient include
+directory; no user C toolchain requirement. Clean owned temporary fixture data.
+
+The consolidated stock compiler SHA256
+`b0b70e536c15cfb93a9718e68f0fd65470ee0edc696f9b744ae5f0246e9d0c5e`
+also strictly checked one small two-locale request fixture (2 modules, 15
+functions, no structs) and cross-linked it with CWANG=0 and a literally empty
+PATH. It embeds the exact reviewed synthetic WMSI2 Chinese2052 both-shortcut
+and English1033 neither-shortcut requests. Result: PE32+ Windows x64, 187904
+bytes, SHA256 `a28be19a3f3c03b466127cdac0acf0f272892505138aee11d6f6e940b599aca7`.
+This is cross-link-only evidence, not Windows runtime execution, actual
+database creation/readback or installation acceptance.

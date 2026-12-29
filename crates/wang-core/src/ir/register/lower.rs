@@ -1,6 +1,6 @@
 use super::*;
 use crate::ast::{Expr, ExprKind, StrSeg};
-use crate::hybrid::bytecode::{BUILTIN_USING_ACQUIRE_READER,BUILTIN_USING_IS_OK,BUILTIN_USING_ERROR,BUILTIN_USING_RELEASE,BUILTIN_USING_READER_SIZE,BUILTIN_USING_READER_RANGE};
+use crate::hybrid::bytecode::{BUILTIN_USING_ACQUIRE_READER,BUILTIN_USING_IS_OK,BUILTIN_USING_ERROR,BUILTIN_USING_RELEASE,BUILTIN_USING_READER_SIZE,BUILTIN_USING_READER_RANGE,BUILTIN_USING_ACQUIRE_LISTENER,BUILTIN_USING_LISTENER_ADDR,BUILTIN_USING_LISTENER_NONBLOCKING,BUILTIN_USING_LISTENER_ACCEPT};
 use crate::hybrid::bytecode::{
     BUILTIN_ARRAY_NEW, BUILTIN_BYTES_AS_STRING, BUILTIN_BYTES_CLEAR,
     BUILTIN_BYTES_FROM_STRING, BUILTIN_BYTES_GET, BUILTIN_BYTES_LEN, BUILTIN_BYTES_NEW,
@@ -144,8 +144,8 @@ use crate::hybrid::bytecode::{
     BUILTIN_SYS_SYNC_CALL, BUILTIN_SYS_OS_CALL, BUILTIN_SYS_NATIVE_CALL,
     BUILTIN_HOST_CALL_REF, BUILTIN_HOST_CALL_STR, BUILTIN_HOST_CALL_I32,
     BUILTIN_HOST_CALL_I64, BUILTIN_HOST_CALL_VOID, BUILTIN_HOST_CALL_F64,
-    BUILTIN_NET_TRY_UDP_BIND, BUILTIN_NET_TRY_TCP_LISTEN, BUILTIN_NET_TRY_TCP_CONNECT, BUILTIN_NET_TRY_TCP_EXCHANGE,
-    BUILTIN_NET_TRY_TCP_SEND, BUILTIN_NET_TRY_TCP_RECV, BUILTIN_FS_READ_BYTE_RANGE, BUILTIN_FS_OPEN_BYTE_READER, BUILTIN_FS_BYTE_READER_SIZE, BUILTIN_FS_READ_BYTE_READER_RANGE, BUILTIN_FS_CLOSE_BYTE_READER, BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE, BUILTIN_FS_READ_PRIVATE_BYTE_READER, BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC, BUILTIN_CRYPTO_SECURE_RANDOM_BYTES, BUILTIN_CRYPTO_VERIFY_ED25519, BUILTIN_GUI_SURFACE_OPEN, BUILTIN_GUI_SUBMIT_FRAME, BUILTIN_GUI_READBACK, BUILTIN_GUI_SURFACE_CLOSE, BUILTIN_GUI_TEXTURE_UPLOAD, BUILTIN_GUI_TEXTURE_CLOSE, BUILTIN_FONT_FACE_BEGIN, BUILTIN_FONT_FACE_APPEND, BUILTIN_FONT_FACE_FINISH, BUILTIN_FONT_FACE_ABORT, BUILTIN_FONT_FACE_CLOSE, BUILTIN_FONT_FACE_INFO, BUILTIN_FONT_FACE_SHAPE, BUILTIN_FONT_FACE_RASTER, BUILTIN_MSI_AUTHORING_DATABASE, BUILTIN_FS_OPEN_NEW_BYTE_WRITER, BUILTIN_FS_APPEND_BYTE_WRITER, BUILTIN_FS_COMMIT_BYTE_WRITER, BUILTIN_FS_ABORT_BYTE_WRITER,
+    BUILTIN_NET_TRY_UDP_BIND, BUILTIN_NET_TRY_TCP_LISTEN, BUILTIN_NET_TRY_CLOSE, BUILTIN_NET_TRY_TCP_CONNECT, BUILTIN_NET_TRY_TCP_EXCHANGE,
+    BUILTIN_NET_TRY_TCP_SEND, BUILTIN_NET_TRY_TCP_RECV, BUILTIN_FS_READ_BYTE_RANGE, BUILTIN_FS_OPEN_BYTE_READER, BUILTIN_FS_BYTE_READER_SIZE, BUILTIN_FS_READ_BYTE_READER_RANGE, BUILTIN_FS_CLOSE_BYTE_READER, BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE, BUILTIN_FS_READ_PRIVATE_BYTE_READER, BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC, BUILTIN_CRYPTO_SECURE_RANDOM_BYTES, BUILTIN_CRYPTO_VERIFY_ED25519, BUILTIN_GUI_SURFACE_OPEN, BUILTIN_GUI_SUBMIT_FRAME, BUILTIN_GUI_READBACK, BUILTIN_GUI_SURFACE_CLOSE, BUILTIN_GUI_TEXTURE_UPLOAD, BUILTIN_GUI_TEXTURE_CLOSE, BUILTIN_FONT_FACE_BEGIN, BUILTIN_FONT_FACE_APPEND, BUILTIN_FONT_FACE_FINISH, BUILTIN_FONT_FACE_ABORT, BUILTIN_FONT_FACE_CLOSE, BUILTIN_FONT_FACE_INFO, BUILTIN_FONT_FACE_SHAPE, BUILTIN_FONT_FACE_RASTER, BUILTIN_MSI_AUTHORING_DATABASE, BUILTIN_FS_OPEN_NEW_BYTE_WRITER, BUILTIN_CRYPTO_SHA256_BEGIN, BUILTIN_CRYPTO_SHA256_APPEND, BUILTIN_CRYPTO_SHA256_FINISH, BUILTIN_CRYPTO_SHA256_ABORT, BUILTIN_FS_OPEN_COOPERATING_BYTE_WRITER, BUILTIN_FS_APPEND_BYTE_WRITER, BUILTIN_FS_COMMIT_BYTE_WRITER, BUILTIN_FS_ABORT_BYTE_WRITER,
     BUILTIN_I32_TO_STRING, BUILTIN_I64_TO_STRING,
     BUILTIN_F64_TO_STRING, BUILTIN_BOOL_TO_STRING, BUILTIN_U32_TO_STRING,
     BUILTIN_U64_TO_STRING, BUILTIN_REF_TO_STRING, BUILTIN_MAP_SET_BASE,
@@ -2330,7 +2330,7 @@ impl Lower<'_> {
         let [path]=args.as_slice()else{return None;};
         let path=self.expr(path)?;
         let outcome=self.reg(Kind::Ref)?;
-        let acquisition=match kind{crate::ir::resource_using::ResourceKind::HeldByteReader=>BUILTIN_USING_ACQUIRE_READER};
+        let acquisition=match kind{crate::ir::resource_using::ResourceKind::HeldByteReader=>BUILTIN_USING_ACQUIRE_READER,crate::ir::resource_using::ResourceKind::TcpListener=>BUILTIN_USING_ACQUIRE_LISTENER};
         self.emit(Op::Builtin{dst:outcome,builtin:acquisition,args:Box::new([path]),span})?;
         let test=self.reg(Kind::Bool)?;
         self.emit(Op::Builtin{dst:test,builtin:BUILTIN_USING_IS_OK,args:Box::new([outcome]),span})?;
@@ -4725,10 +4725,11 @@ impl Lower<'_> {
                 if matches!(name.as_str(), "Rc.New" | "Arc.New" | "Weak.New" | "Arena.Begin") {
                     return self.ownership_call(name, call_args, kind, expr.span);
                 }
-                if matches!(name.as_str(),"Sys.FsOpenNewByteWriter"|"Sys.FsAppendByteWriter"|"Sys.FsCommitByteWriter"|"Sys.FsAbortByteWriter"){
+                if matches!(name.as_str(),"Sys.FsOpenNewByteWriter"|"Sys.FsOpenCooperatingByteWriter"|"Sys.FsAppendByteWriter"|"Sys.FsCommitByteWriter"|"Sys.FsAbortByteWriter"){
                     let i64ty=crate::types::Type::Int(crate::types::IntTy::I64);
                     let (builtin,expected,ret,payload)=match name.as_str(){
                         "Sys.FsOpenNewByteWriter"=>(BUILTIN_FS_OPEN_NEW_BYTE_WRITER,vec![crate::types::Type::Str,i64ty],Kind::InlineSum,Some(SumPayload::Signed(SumWidth::W64))),
+                        "Sys.FsOpenCooperatingByteWriter"=>(BUILTIN_FS_OPEN_COOPERATING_BYTE_WRITER,vec![crate::types::Type::Str,i64ty],Kind::InlineSum,Some(SumPayload::Signed(SumWidth::W64))),
                         "Sys.FsAppendByteWriter"=>(BUILTIN_FS_APPEND_BYTE_WRITER,vec![i64ty.clone(),i64ty,crate::types::Type::Bytes],Kind::InlineSum,Some(SumPayload::Signed(SumWidth::W64))),
                         "Sys.FsAbortByteWriter"=>(BUILTIN_FS_ABORT_BYTE_WRITER,vec![i64ty],Kind::InlineSum,Some(SumPayload::Bool)),
                         _=>(BUILTIN_FS_COMMIT_BYTE_WRITER,vec![i64ty],Kind::Ref,None),
@@ -4813,6 +4814,18 @@ impl Lower<'_> {
                     let mut regs=Vec::with_capacity(arity);for arg in call_args{regs.push(self.expr(arg)?);}
                     return self.emit_builtin_result(dst,kind,id,regs,Kind::InlineSum,expr.span);
                 }
+                if matches!(name.as_str(),"Crypto.Sha256Begin"|"Crypto.Sha256Append"|"Crypto.Sha256Finish"|"Crypto.Sha256Abort"){
+                    let i64ty=crate::types::Type::Int(crate::types::IntTy::I64);
+                    let (id,expected,payload)=match name.as_str(){
+                        "Crypto.Sha256Begin"=>(BUILTIN_CRYPTO_SHA256_BEGIN,vec![i64ty],SumPayload::Signed(SumWidth::W64)),
+                        "Crypto.Sha256Append"=>(BUILTIN_CRYPTO_SHA256_APPEND,vec![i64ty.clone(),i64ty,crate::types::Type::Bytes],SumPayload::Signed(SumWidth::W64)),
+                        "Crypto.Sha256Finish"=>(BUILTIN_CRYPTO_SHA256_FINISH,vec![i64ty],SumPayload::OwnedStr),
+                        _=>(BUILTIN_CRYPTO_SHA256_ABORT,vec![i64ty],SumPayload::Bool)
+                    };
+                    if kind!=Kind::InlineSum||call_args.len()!=expected.len()||call_args.iter().zip(expected).any(|(arg,ty)|self.project.types.get(arg.id as usize)!=Some(&ty))||self.project.types.get(expr.id as usize)?.inline_sum()!=Some(InlineSum::Result(payload,SumPayload::OwnedStr)){return None;}
+                    let mut regs=Vec::with_capacity(call_args.len());for arg in call_args{regs.push(self.expr(arg)?);}
+                    return self.emit_builtin_result(dst,kind,id,regs,Kind::InlineSum,expr.span);
+                }
                 if name=="Crypto.VerifyEd25519" {
                     let layout=InlineSum::Result(SumPayload::Bool,SumPayload::OwnedStr);
                     if kind!=Kind::InlineSum || call_args.len()!=3
@@ -4877,7 +4890,20 @@ impl Lower<'_> {
                     }
                     return self.emit_builtin_result(dst, kind, builtin, regs, ret, expr.span);
                 }
+                if let Some(Expr{kind:ExprKind::Ident(local),..})=call_args.first(){
+                    if let Some(lease)=self.local(local).filter(|reg|self.using_scopes.iter().flatten().any(|r|r==reg)){
+                        let (builtin,ret)=match name.as_str(){
+                            "Net.LocalAddr"=>(BUILTIN_USING_LISTENER_ADDR,Kind::Str),
+                            "Net.TcpSetNonblocking"=>(BUILTIN_USING_LISTENER_NONBLOCKING,i64_kind),
+                            "Net.TcpAccept"=>(BUILTIN_USING_LISTENER_ACCEPT,i64_kind),
+                            _=>return None,
+                        };
+                        let mut regs=vec![lease];for arg in &call_args[1..]{regs.push(self.expr(arg)?);}
+                        return self.emit_builtin_result(dst,kind,builtin,regs,ret,expr.span);
+                    }
+                }
                 if let Some((builtin, layout)) = match name.as_str() {
+                    "Net.TryClose"=>Some((BUILTIN_NET_TRY_CLOSE,InlineSum::Result(SumPayload::Bool,SumPayload::OwnedStr))),
                     "Net.TryTcpListen" => Some((BUILTIN_NET_TRY_TCP_LISTEN,
                         InlineSum::Result(SumPayload::Signed(SumWidth::W64), SumPayload::OwnedStr))),
                     "Net.TryUdpBind" => Some((BUILTIN_NET_TRY_UDP_BIND,

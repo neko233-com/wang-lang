@@ -1043,7 +1043,7 @@ fn read_page(path: string) -> Result<bytes, string> {
 }
 ```
 
-`using` 是上下文修饰符，仍可作普通标识符。当前受检协议注册 held binary reader，初始化必须直接来自确切的取得资源操作及 Result.Try，所有者是不可重绑定的词法绑定；只可用于已注册的直接借用操作（读取范围/大小），不可复制、存储、返回、手工关闭、捕获或传入任意函数。普通同步自由函数支持正常离开、return、Result.Try 失败、break/continue 的 LIFO 清理；取得失败前已取得的资源也关闭。WBC 使用不透明的确切帧和模块 lease 及必需 section 31（816–821），不把裸 int64 令牌暴露为可复制值。无任意异步/泛型、其他资源类型或用户定义 Dispose 准入。不能保证不可恢复进程 trap 的栈展开。
+`using` 是上下文修饰符，仍可作普通标识符。当前受检协议注册 held binary reader 与 TCP listener（直接 Net.TryTcpListen），初始化必须直接来自确切的取得资源操作及 Result.Try，所有者是不可重绑定的词法绑定；只可用于已注册的直接借用操作（reader 读取范围/大小；listener LocalAddr/TcpSetNonblocking/TcpAccept），不可复制、存储、返回、手工关闭、捕获或传入任意函数。普通同步自由函数支持正常离开、return、Result.Try 失败、break/continue 的 LIFO 清理；取得失败前已取得的资源也关闭。WBC 使用不透明的确切帧和模块 lease 及必需 section 31（reader 816–821，listener 866–869；监听 owner 额外固定所属网络注册表），不把裸 int64 令牌暴露为可复制值。无任意异步/泛型、其他资源类型或用户定义 Dispose 准入。不能保证不可恢复进程 trap 的栈展开。
 
 **English:** checked lexical ownership closes each successfully acquired held reader exactly once, in reverse order, including recoverable early exits and scoped cancellation in the supported synchronous helper shape. A failed close is an invariant diagnostic E_RESOURCE_CLEANUP: remaining active owners are still attempted. Source/WBC preserve the pending primary Result.Error; native test mode reports the count and preserves an already-recorded runtime diagnostic, but does not yet append a pending Result.Error string. Standalone native invariant failure remains a hard failure. No general exception unwind, listener, arbitrary host resource or GC claim.
 

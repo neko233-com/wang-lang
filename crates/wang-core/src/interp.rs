@@ -437,7 +437,7 @@ fn requires_io_commit(name: &str) -> bool {
         "Fs.ReadToString" | "Fs.Exists" | "Fs.ListDir" | "Fs.Cwd" | "Fs.Canonicalize" => false,
         // The checked VM's flush is a no-op; level only reads the current policy.
         "Log.Level" | "Log.Flush" => false,
-        "Sys.Exec" | "Io.ReadLine" | "Io.ReadAllStdin" | "Io.ReadChunk" | "Io.ReadBytes" | "Io.WriteBytes" | "Net.TcpSendWindow" => true,
+        "Sys.Exec" | "Io.ReadLine" | "Io.ReadAllStdin" | "Io.ReadChunk" | "Io.ReadBytes" | "Io.WriteBytes" | "Net.TcpSendWindow" | "Net.TryTcpListen" | "Net.TryClose" | "Crypto.Sha256Begin"|"Crypto.Sha256Append"|"Crypto.Sha256Finish"|"Crypto.Sha256Abort" => true,
         _ => name.starts_with("Fs.") || name.starts_with("Sys.Fs")
             || name.starts_with("Sys.Os") || name.starts_with("Log."),
     }
@@ -2599,7 +2599,12 @@ impl<H: Host> Vm<H> {
         let mut errors=Vec::new();
         while self.using_owners.len()>using_start{
             let owner=self.using_owners.pop().expect("checked lexical resource stack");
-            if let Err(error)=crate::builtins::release_using_resource(owner.kind,owner.raw){errors.push((owner,error));}
+            let closed=match owner.kind{
+                #[cfg(not(target_arch="wasm32"))]
+                crate::ir::resource_using::ResourceKind::TcpListener=>self.net.try_close(owner.raw).map(|_|()).map_err(str::to_owned),
+                _=>crate::builtins::release_using_resource(owner.kind,owner.raw),
+            };
+            if let Err(error)=closed{errors.push((owner,error));}
         }
         self.restore_packed_loans(prior_loans);
         if push_scope{scopes.pop();}

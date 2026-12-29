@@ -963,9 +963,18 @@ static slot_t px_fs_dispatch(int op, slot_t a, slot_t b, slot_t c) {
 }
 
 slot_t wang_posix_fs(int64_t op, slot_t a, slot_t b, slot_t c) {
+    if(op>=T_SYS_SHA256_BEGIN&&op<=T_SYS_SHA256_ABORT)return t_sha_stream_call(op,a,b,c);
     if (op == T_SYS_FS_RENAME_NEW_ATOMIC)
         return t_sys_err("Unsupported", "held-source exclusive rename is unavailable on POSIX", "");
     pthread_mutex_lock(&px_fs_guard);
+    if(op==T_SYS_FS_OPEN_COOPERATING_BYTE_WRITER){
+#if defined(__APPLE__) && defined(__aarch64__)
+        slot_t result=px_writer_open_cooperating(a,(int64_t)b);
+#else
+        slot_t result=t_fs_range_error("Unsupported");
+#endif
+        pthread_mutex_unlock(&px_fs_guard);return result;
+    }
     if(op>=T_SYS_FS_OPEN_NEW_BYTE_WRITER&&op<=T_SYS_FS_ABORT_BYTE_WRITER){
         slot_t result;
         if(op==T_SYS_FS_OPEN_NEW_BYTE_WRITER)result=px_writer_open(a,(int64_t)b);

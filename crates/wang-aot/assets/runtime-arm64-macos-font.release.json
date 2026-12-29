@@ -1,7 +1,7 @@
 {
-  "asset_bytes": 1845928,
-  "asset_sha256": "0476b26046cd39edab38d276c9fc65d6af7c80910231c9f5e66b0a64c51f3ac2",
-  "base_asset_sha256": "2a63b578d1415d696f40f45d2058e5182b98f1c159987597b9892b2eda5c2da5",
+  "asset_bytes": 1862568,
+  "asset_sha256": "b795576f51f602f8c4418c516f9b7c8956d0fd9fbd2bfc08f9cde42715ecaee5",
+  "base_asset_sha256": "b29128587f53f9ba6d23f642d29adf1cf2f12df91ab289443b3db1562625199e",
   "base_renderer_sha256": "441864e222a207223691b6323fd58a78c3bc25b566a58923a37a9ba8bf423b43",
   "exact_export_count": 278,
   "exact_export_names_sha256": "b92cb2de109d199a6fe105aab78b21b1f007a730f292f6c100e67721acd9637e",
@@ -30,7 +30,7 @@
     "wang_font_face_shape"
   ],
   "remapped_build_paths": true,
-  "renderer_sha256": "c74d3492aed2fa9b58991977eb861ecf524496e2bd707f94a36aa1578fb265d8",
+  "renderer_sha256": "09ceb30eb3051da11dbcc879f0280889681381c501d1da86450e4c3a9ef3fdbd",
   "repeat_link_equal": true,
   "restricted_ft_options": {
     "ftmodule.h": [
@@ -49,7 +49,7 @@
     "freetype-2.15.0.tar.xz": "93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5",
     "harfbuzz-15.2.0.tar.xz": "e2ec49090744383cdbe7df808c1cedaafba06a97be8dc4211fe546ba585f12cb"
   },
-  "source_manifest_sha256": "6c95e98fc735ba7588681b3ddf12e21940a4318ba30ab45c64440b550baa9028",
+  "source_manifest_sha256": "1069d94b14ee7b8afe479221f9ea6e97f575a4bc7793755124591df3b7c8de10",
   "system_imports": [
     "/usr/lib/libc++.1.dylib",
     "/usr/lib/libSystem.B.dylib"

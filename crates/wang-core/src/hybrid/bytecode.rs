@@ -861,6 +861,18 @@ pub const BUILTIN_FONT_FACE_INFO:u32=857;
 pub const BUILTIN_FONT_FACE_SHAPE:u32=858;
 pub const BUILTIN_FONT_FACE_RASTER:u32=859;
 const _:()=assert!(BUILTIN_FONT_FACE_BEGIN>crate::ir::packed_wbc::LAST && BUILTIN_FONT_FACE_RASTER==859);
+pub const BUILTIN_CRYPTO_SHA256_BEGIN:u32=860;
+pub const BUILTIN_CRYPTO_SHA256_APPEND:u32=861;
+pub const BUILTIN_CRYPTO_SHA256_FINISH:u32=862;
+pub const BUILTIN_CRYPTO_SHA256_ABORT:u32=863;
+pub const BUILTIN_FS_OPEN_COOPERATING_BYTE_WRITER:u32=864;
+const _:()=assert!(BUILTIN_CRYPTO_SHA256_BEGIN==860&&BUILTIN_FS_OPEN_COOPERATING_BYTE_WRITER==864);
+pub const BUILTIN_NET_TRY_CLOSE:u32=865;
+pub const BUILTIN_USING_ACQUIRE_LISTENER:u32=866;
+pub const BUILTIN_USING_LISTENER_ADDR:u32=867;
+pub const BUILTIN_USING_LISTENER_NONBLOCKING:u32=868;
+pub const BUILTIN_USING_LISTENER_ACCEPT:u32=869;
+const _:()=assert!(BUILTIN_NET_TRY_CLOSE==865&&BUILTIN_USING_LISTENER_ACCEPT==869);
 pub const BUILTIN_FS_READ_BYTE_RANGE: u32 = 652;
 // Append-only ordinary conditional Maps. Each family uses key_tag * 5 + value_tag.
 pub const BUILTIN_MAP_ADD_IF_ABSENT_BASE: u32 = 653;
@@ -1222,6 +1234,10 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_NET_TRY_TCP_RECV => BuiltinSig { params: &[I64, I32], ret: R },
         BUILTIN_FS_OPEN_BYTE_READER => BuiltinSig { params: &[R], ret: R },
         BUILTIN_USING_ACQUIRE_READER|BUILTIN_USING_ERROR|BUILTIN_USING_RELEASE|BUILTIN_USING_READER_SIZE=>BuiltinSig{params:R1,ret:R},
+        BUILTIN_NET_TRY_CLOSE=>BuiltinSig{params:&[I64],ret:R},
+        BUILTIN_USING_ACQUIRE_LISTENER|BUILTIN_USING_LISTENER_ADDR=>BuiltinSig{params:R1,ret:R},
+        BUILTIN_USING_LISTENER_NONBLOCKING=>BuiltinSig{params:&[R,I64],ret:I64},
+        BUILTIN_USING_LISTENER_ACCEPT=>BuiltinSig{params:R1,ret:I64},
         BUILTIN_USING_IS_OK=>BuiltinSig{params:R1,ret:I64},
         BUILTIN_USING_READER_RANGE=>BuiltinSig{params:&[R,I64,I64],ret:R},
         BUILTIN_FS_BYTE_READER_SIZE | BUILTIN_FS_CLOSE_BYTE_READER | BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE => BuiltinSig { params: &[I64], ret: R },
@@ -1246,7 +1262,9 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_FONT_FACE_SHAPE => BuiltinSig {params:&[I64,I32,I32,I32,R,R,R,I32],ret:R},
         BUILTIN_FONT_FACE_RASTER => BuiltinSig {params:&[I64,I32,I32,I32,I32,I32],ret:R},
         BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC => BuiltinSig { params: R2, ret: R },
-        BUILTIN_FS_OPEN_NEW_BYTE_WRITER => BuiltinSig { params: &[R,I64], ret:R },
+        BUILTIN_FS_OPEN_NEW_BYTE_WRITER|BUILTIN_FS_OPEN_COOPERATING_BYTE_WRITER => BuiltinSig { params: &[R,I64], ret:R },
+        BUILTIN_CRYPTO_SHA256_BEGIN|BUILTIN_CRYPTO_SHA256_FINISH|BUILTIN_CRYPTO_SHA256_ABORT=>BuiltinSig{params:&[I64],ret:R},
+        BUILTIN_CRYPTO_SHA256_APPEND=>BuiltinSig{params:&[I64,I64,R],ret:R},
         BUILTIN_FS_APPEND_BYTE_WRITER => BuiltinSig { params: &[I64,I64,R], ret:R },
         BUILTIN_FS_COMMIT_BYTE_WRITER | BUILTIN_FS_ABORT_BYTE_WRITER => BuiltinSig { params:&[I64],ret:R },
         BUILTIN_RUNTIME_PLATFORM

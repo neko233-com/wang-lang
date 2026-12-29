@@ -182,21 +182,24 @@ mod linux {
 }
 #[cfg(all(target_os="linux", target_arch="x86_64"))]
 use linux::Writer;
-#[cfg(not(all(target_os="linux", target_arch="x86_64")))]
+#[cfg(all(target_os="macos",target_arch="aarch64"))]
+use super::mac_cooperating_writer::{self as mac,Writer};
+#[cfg(not(any(all(target_os="linux", target_arch="x86_64"),all(target_os="macos",target_arch="aarch64"))))]
 struct Writer;
 pub(super) struct HeldByteWriters{files:HashMap<i64,Writer>,next:Option<i64>,
-    #[cfg(all(target_os="linux", target_arch="x86_64"))]
+    #[cfg(any(all(target_os="linux", target_arch="x86_64"),all(target_os="macos",target_arch="aarch64")))]
     root_anchor:Result<std::fs::File,SysErr>,
 }
 impl HeldByteWriters{
     pub(super) fn new(root:&Path)->Self{
-        #[cfg(not(all(target_os="linux", target_arch="x86_64")))] let _=root;
-        Self{files:HashMap::new(),next:Some(FIRST),#[cfg(all(target_os="linux", target_arch="x86_64"))]root_anchor:linux::root_open(root)}
+        #[cfg(not(any(all(target_os="linux", target_arch="x86_64"),all(target_os="macos",target_arch="aarch64"))))] let _=root;
+        Self{files:HashMap::new(),next:Some(FIRST),#[cfg(all(target_os="linux", target_arch="x86_64"))]root_anchor:linux::root_open(root),#[cfg(all(target_os="macos",target_arch="aarch64"))]root_anchor:mac::root_open(root)}
     }
     pub(super) fn set_root(&mut self,root:&Path){
         self.files.clear();
         #[cfg(all(target_os="linux", target_arch="x86_64"))] {self.root_anchor=linux::root_open(root);}
-        #[cfg(not(all(target_os="linux", target_arch="x86_64")))] let _=root;
+        #[cfg(all(target_os="macos",target_arch="aarch64"))] {self.root_anchor=mac::root_open(root);}
+        #[cfg(not(any(all(target_os="linux", target_arch="x86_64"),all(target_os="macos",target_arch="aarch64"))))] let _=root;
     }
     pub(super) fn open(&mut self,root:&Path,input:&str,total:i64)->Result<i64,SysErr>{
         #[cfg(all(target_os="linux", target_arch="x86_64"))]
@@ -209,26 +212,37 @@ impl HeldByteWriters{
         #[cfg(not(all(target_os="linux", target_arch="x86_64")))]
         {let _=(root,input,total);Err(error("Unsupported"))}
     }
+    pub(super) fn open_cooperating(&mut self,root:&Path,input:&str,total:i64)->Result<i64,SysErr>{
+        #[cfg(all(target_os="macos",target_arch="aarch64"))]{
+            if self.files.len()>=CAP{return Err(error("CapacityExceeded"));}
+            let id=self.next.filter(|n|*n<LIMIT).ok_or_else(||error("CapacityExceeded"))?;
+            let anchor=self.root_anchor.as_ref().map_err(|e|error(e.kind))?;let writer=Writer::open(root,anchor,input,total)?;
+            self.next=id.checked_add(1);self.files.insert(id,writer);Ok(id)
+        }
+        #[cfg(not(all(target_os="macos",target_arch="aarch64")))]{let _=(root,input,total);Err(error("Unsupported"))}
+    }
     pub(super) fn append(&mut self,root:&Path,id:i64,offset:i64,data:&[u8])->Result<i64,SysErr>{
-        #[cfg(all(target_os="linux", target_arch="x86_64"))]
+        #[cfg(any(all(target_os="linux", target_arch="x86_64"),all(target_os="macos",target_arch="aarch64")))]
         {
             let mut writer=self.files.remove(&id).ok_or_else(||error("InvalidHandle"))?;
             let next=writer.append(root,offset,data)?;
             self.files.insert(id,writer);Ok(next)
         }
-        #[cfg(not(all(target_os="linux", target_arch="x86_64")))]
+        #[cfg(not(any(all(target_os="linux", target_arch="x86_64"),all(target_os="macos",target_arch="aarch64"))))]
         {let _=(root,id,offset,data);Err(error("Unsupported"))}
     }
     pub(super) fn commit(&mut self,root:&Path,id:i64)->Result<PublishReceipt,SysErr>{
-        #[cfg(all(target_os="linux", target_arch="x86_64"))]
+        #[cfg(any(all(target_os="linux", target_arch="x86_64"),all(target_os="macos",target_arch="aarch64")))]
         {self.files.remove(&id).ok_or_else(||error("InvalidHandle"))?.commit(root)}
-        #[cfg(not(all(target_os="linux", target_arch="x86_64")))]
+        #[cfg(not(any(all(target_os="linux", target_arch="x86_64"),all(target_os="macos",target_arch="aarch64"))))]
         {let _=(root,id);Err(error("Unsupported"))}
     }
     pub(super) fn abort(&mut self,id:i64)->Result<bool,SysErr>{
+        #[cfg(all(target_os="macos",target_arch="aarch64"))]
+        {self.files.remove(&id).ok_or_else(||error("InvalidHandle"))?.abort()}
         #[cfg(all(target_os="linux", target_arch="x86_64"))]
         {self.files.remove(&id).map(|_|true).ok_or_else(||error("InvalidHandle"))}
-        #[cfg(not(all(target_os="linux", target_arch="x86_64")))]
+        #[cfg(not(any(all(target_os="linux", target_arch="x86_64"),all(target_os="macos",target_arch="aarch64"))))]
         {let _=id;Err(error("Unsupported"))}
     }
     pub(super) fn clear(&mut self){self.files.clear();}

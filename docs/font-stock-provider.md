@@ -1,12 +1,12 @@
-# Official stock0 Apple font-only provider
+# Official stock0 Apple font provider
 
-**Current actual scope**: compiler-owned Apple arm64 font-only stock0 native
-AOT. TTF and own synthetic CFF OpenType have actual typed Wang execution;
+**Current actual scope**: compiler-owned Apple arm64 font-only and exact
+GUI+Font stock0 native AOT. TTF and own synthetic CFF OpenType have actual typed Wang execution;
 TTC face-index actual checked native provider test. This is not a complete
-GUI renderer, mixed font+Metal/secure profile, Windows/Linux font provider,
+onscreen GUI renderer, mixed font+secure profile, Windows/Linux font provider,
 variable/color font or all Unicode layout acceptance. VM/WBC return typed
 `Unsupported`; unsupported native targets, CWANG1 and mixed providers fail
-before output. No raw Ptr, user SDK/CC/library/archives/system font lookup.
+before output except admitted exact Apple GUI+Font. No raw Ptr, user SDK/CC/library/archives/system font lookup.
 
 ## Exact APIs and custody
 
@@ -103,7 +103,7 @@ full notice23,099B SHA `d8775e9b20641a6e346965d16b0bcb6ebb5deea7808a5b404facb8a0
 This software is based in part on the work of the FreeType Team. Included
 FTL, Old MIT, MS USE, Unicode and actual source-specific notices; use exact
 asset notices, original OFL license remains with separately provisioned fonts.
-Ordinary/Metal/secure/combined/Windows assets unchanged. Minimum macOS12
+At that historical font-only proof, ordinary/Metal/secure/combined/Windows assets were unchanged. Minimum macOS12
 is deployment declaration only, not physical older macOS proof.
 
 Physical Mac arm64 exact Wang CLI
@@ -134,5 +134,33 @@ include explicit U+F900 Sans fallback and hint mode comparison.
 Scoped tests: AOT exact scoped selector/unknown dispatcher/signature/notice1/1;
 CLI font VM/WBC all eight IDs852–859 actual typed Unsupported, forged cap/
 wrong-carrier/MemView/target/I/O-no-output and stock0 synthetic native,
-ordinary no font notice and mixed GUI refusal2/2; existing WBC append-only
+ordinary no font notice and then-unsupported mixed GUI refusal2/2; existing WBC append-only
 numeric uniqueness1/1. No broad platform or GUI signoff.
+
+## Consolidated runtime wave: actual Apple GUI + Font
+
+Exact frozen common-source wave regenerated all six Apple assets; font-only
+1,862,568B SHA `b795576f51f602f8c4418c516f9b7c8956d0fd9fbd2bfc08f9cde42715ecaee5`;
+new GUI+Font 1,881,776B SHA
+`902799f970ef9851662ab5e663a931009a3f98d32d5043906808dfd931db041d`
+(284 exact ordinary+typed exports, no internal provider exports, six OS
+dylibs/frameworks only, exact FT/HB cache hashes, repeat-link equality and
+strict ad-hoc signing). All six Apple source/notice/hash/import/signature
+checks passed. Mixed font+secure/MSI and all other unavailable profiles
+still fail closed; VM/WBC custom font remains Unsupported.
+
+Physical Mac actual typed `GuiFontProbe.wang`, frozen compiler
+`b0b70e536c15cfb93a9718e68f0fd65470ee0edc696f9b744ae5f0246e9d0c5e`,
+strict-signed Mach-O SHA
+`5c9a52a0a228c7d9b315838d6b4b4e1502b528d4bece650b00340b4aecb4c8fd`.
+Fresh private HOME, empty PATH, CWANG=0 build/run, no user archive/tools.
+Actual exact held original licensed Sans 10,559,284B and Serif 14,807,636B
+faces, hinted 中 quarter-ppem50/phaseX1, explicit Metal backend1, two
+32x32 RGBA frames with every pixel matching the CPU grayscale masks.
+The old face was closed and upload RGBA buffer cleared; invalid texture
+and frame retained the old accepted image, new face frame committed exactly,
+stale old texture submission failed without changing the new frame. Initial
+fixture had mistakenly requested D3D12 backend2 and correctly received
+Unsupported; fixed fixture only, no change to exact compiler/assets.
+This is offscreen actual GPU and lifetime evidence, not onscreen text,
+Windows/Linux, arbitrary shaping/fallback or production GUI signoff.

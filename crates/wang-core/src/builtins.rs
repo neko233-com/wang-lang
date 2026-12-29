@@ -53,6 +53,10 @@ mod limited_file_read;
 mod held_byte_reader;
 #[cfg(not(target_arch = "wasm32"))]
 mod held_byte_writer;
+#[cfg(not(target_arch="wasm32"))]
+mod sha_stream;
+#[cfg(all(target_os="macos",target_arch="aarch64"))]
+mod mac_cooperating_writer;
 
 // The numeric lane contract is shared with packed binary32 storage.
 // Raw byte operations remain the way to preserve an arbitrary NaN payload.
@@ -3546,7 +3550,7 @@ pub fn call_builtin<H: Host>(
             "persistent TCP readiness is an explicit native Linux x64 GNU/musl or Apple arm64 capability; VM is unavailable")),
         "Net.TcpListen" | "Net.TcpAccept" | "Net.TcpConnect" | "Net.TryTcpConnect" | "Net.TryTcpExchange" | "Net.TryTcpSend" | "Net.TryTcpRecv" | "Net.TcpSend"
         | "Net.TcpSendHex" | "Net.TcpRecv" | "Net.TcpRecvHex" | "Net.UdpBind" | "Net.TryUdpBind" | "Net.TryTcpListen"
-        | "Net.UdpSend" | "Net.UdpRecv" | "Net.Close" | "Net.SetTimeout" | "Net.LocalAddr"
+        | "Net.UdpSend" | "Net.UdpRecv" | "Net.Close" | "Net.TryClose" | "Net.SetTimeout" | "Net.LocalAddr"
         | "Net.PeerAddr" | "Net.TcpSendBytes" | "Net.TcpRecvInto" | "Net.UdpSendBytes"
         | "Net.UdpRecvInto" | "Net.TcpSetNonblocking" | "Net.TryTcpOpen" | "Net.TryTcpRecvInto" | "Net.TryTcpSendWindow" | "Net.TcpPoll" | "Net.TryTcpOpenStart" | "Net.TryTcpOpenFinish" | "Net.TryTcpShutdownWrite" | "Net.UdpSetNonblocking" | "Net.UdpPoll" | "Net.TryUdpRecvFrom" | "Net.TryUdpSendTo" => net_call(vm, name, &args, module, span),
         "WebsocketConnect" | "WebsocketListen" | "WebsocketAccept" | "WebsocketSend" | "WebsocketRecv" | "WebsocketDisconnect" => {
@@ -4119,6 +4123,12 @@ pub fn call_builtin<H: Host>(
         "Mock.Clear" => {
             vm.mock_clear();
             Ok(Value::Void)
+        }
+        "Crypto.Sha256Begin"|"Crypto.Sha256Append"|"Crypto.Sha256Finish"|"Crypto.Sha256Abort" => {
+            #[cfg(not(target_arch="wasm32"))]
+            {sha_stream_call(&vm.fs_grants,name,&args,module,span)}
+            #[cfg(target_arch="wasm32")]
+            {Ok(sha_stream_error(name,"Unsupported"))}
         }
         "Crypto.VerifyEd25519" => {
             if args.len()!=3 {return Err(err(module,span,"Crypto.VerifyEd25519 expects three arguments"));}
@@ -6192,6 +6202,7 @@ pub(crate) fn release_using_resource(kind:crate::ir::resource_using::ResourceKin
     {let _=(kind,raw);return Err("Unsupported".into());}
     #[cfg(not(target_arch="wasm32"))]
     match kind{
+        crate::ir::resource_using::ResourceKind::TcpListener=>Err("listener owner requires exact network registry".into()),
         crate::ir::resource_using::ResourceKind::HeldByteReader=>{
             let mut state=sys_state().lock().map_err(|_|"held reader registry poisoned".to_owned())?;
             match state.held_byte_readers.close(raw){Ok(true)=>Ok(()),Ok(false)=>Err("InvalidHandle".into()),Err(error)=>Err(fs_reader_kind(error).to_owned())}
@@ -6236,13 +6247,13 @@ enum Cap {
 // and advisory locks remain in the process I/O registry.
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug)]
-pub(crate) struct FsGrants(std::sync::atomic::AtomicU8);
+pub(crate) struct FsGrants(std::sync::atomic::AtomicU8, Mutex<sha_stream::ShaStreams>);
 
 #[cfg(not(target_arch = "wasm32"))]
 impl Default for FsGrants {
     fn default() -> Self {
         let initial = Cap::Read as u8 | Cap::Write as u8 | Cap::Traverse as u8;
-        Self(std::sync::atomic::AtomicU8::new(initial))
+        Self(std::sync::atomic::AtomicU8::new(initial),Mutex::new(sha_stream::ShaStreams::default()))
     }
 }
 
@@ -6291,6 +6302,32 @@ fn fs_reader_i64_value(result: Result<i64, &'static str>) -> Value {
         Err(kind) => (InlineVariant::Err, Value::str(kind)),
     };
     Value::sum_value(layout, variant, Some(&payload)).expect("checked reader scalar Result")
+}
+fn sha_stream_string_value(result:Result<String,&'static str>)->Value{
+    use crate::types::{InlineSum,SumPayload};
+    let (tag,payload)=match result{Ok(s)=>(InlineVariant::Ok,Value::str(s)),Err(e)=>(InlineVariant::Err,Value::str(e))};
+    Value::sum_value(InlineSum::Result(SumPayload::OwnedStr,SumPayload::OwnedStr),tag,Some(&payload)).expect("checked SHA result")
+}
+fn sha_stream_error(name:&str,e:&'static str)->Value{
+    match name{"Crypto.Sha256Finish"=>sha_stream_string_value(Err(e)),"Crypto.Sha256Abort"=>fs_reader_bool_value(Err(e)),_=>fs_reader_i64_value(Err(e))}
+}
+#[cfg(not(target_arch="wasm32"))]
+pub(crate) fn sha_stream_call(grants:&FsGrants,name:&str,args:&[Value],module:usize,span:Span)->R<Value>{
+    let mut registry=match grants.1.lock(){Ok(v)=>v,Err(_)=>return Ok(sha_stream_error(name,"IoError"))};
+    let arity=if name=="Crypto.Sha256Append"{3}else{1};
+    if args.len()!=arity{return Err(err(module,span,"invalid SHA stream arity"));}
+    let Some(Value::Int(id))=args.first() else{return Err(err(module,span,"SHA stream requires signed int64"));};
+    Ok(match name{
+        "Crypto.Sha256Begin"=>fs_reader_i64_value(registry.begin(*id)),
+        "Crypto.Sha256Append"=>{
+            let (Some(Value::Int(offset)),Some(Value::Bytes(data)))=(args.get(1),args.get(2))else{return Err(err(module,span,"SHA stream requires signed int64 and owned bytes"));};
+            let data=match data.try_borrow(){Ok(d)=>d,Err(_)=>return Ok(sha_stream_error(name,"IoError"))};
+            fs_reader_i64_value(registry.append(*id,*offset,data.as_slice()))
+        },
+        "Crypto.Sha256Finish"=>sha_stream_string_value(registry.finish(*id)),
+        "Crypto.Sha256Abort"=>fs_reader_bool_value(registry.abort(*id)),
+        _=>sha_stream_error(name,"Unsupported")
+    })
 }
 fn fs_reader_bool_value(result: Result<bool, &'static str>) -> Value {
     use crate::types::{InlineSum, SumPayload};
@@ -7611,13 +7648,13 @@ fn sys_call_native_values(
                 })();
                 Ok(fs_reader_i64_value(result.map_err(fs_reader_kind)))
             }
-            "Sys.FsOpenNewByteWriter" => {
+            "Sys.FsOpenNewByteWriter"|"Sys.FsOpenCooperatingByteWriter" => {
                 let result=(||->Result<i64,SysErr>{
                     let input=arg_str(0)?;
                     let total=as_i64(&arg(args,1,module,span)?,module,span)?;
                     require_cap(grants,Cap::Write,"")?;require_cap(grants,Cap::Traverse,"")?;
                     let root=state.root.clone();
-                    state.held_byte_writers.open(&root,&input,total)
+                    if op=="Sys.FsOpenCooperatingByteWriter"{state.held_byte_writers.open_cooperating(&root,&input,total)}else{state.held_byte_writers.open(&root,&input,total)}
                 })();
                 Ok(fs_reader_i64_value(result.map_err(fs_writer_kind)))
             }
@@ -8340,7 +8377,7 @@ fn sys_call_wasm<H: Host>(
         "Sys.GuiSurfaceOpen" | "Sys.GuiTextureUpload" => Ok(fs_reader_i64_value(Err("Unsupported"))),
         "Sys.GuiSubmitFrame" | "Sys.GuiSurfaceClose" | "Sys.GuiTextureClose" => Ok(fs_reader_bool_value(Err("Unsupported"))),
         "Sys.GuiReadback" | "Sys.MsiAuthoringDatabase" => Ok(fs_range_value(Err("Unsupported"))),
-        "Sys.FsOpenByteReader" | "Sys.FsByteReaderSize" | "Sys.FsOpenNewByteWriter" | "Sys.FsAppendByteWriter" => Ok(fs_reader_i64_value(Err("Unsupported"))),
+        "Sys.FsOpenByteReader" | "Sys.FsByteReaderSize" | "Sys.FsOpenNewByteWriter" | "Sys.FsOpenCooperatingByteWriter" | "Sys.FsAppendByteWriter" => Ok(fs_reader_i64_value(Err("Unsupported"))),
         "Sys.FsAbortByteWriter" => Ok(fs_reader_bool_value(Err("Unsupported"))),
         "Sys.FsCommitByteWriter" => Ok(sys_err_value("Unsupported",String::new(),String::new())),
         "Sys.FsReadByteReaderRange" | "Sys.FsReadPrivateByteReader" => Ok(fs_range_value(Err("Unsupported"))),
@@ -9026,6 +9063,10 @@ pub(crate) fn net_call_registry(
             Ok(Value::Int(
                 net.udp_recv_into(handle, dst).map_err(map_err)? as i64,
             ))
+        }
+        "Net.TryClose" => {
+            let handle=as_i64(&arg(args,0,module,span)?,module,span)?;
+            Ok(fs_reader_bool_value(net.try_close(handle)))
         }
         "Net.Close" | "WebsocketDisconnect" => {
             let handle = as_i64(&arg(&args, 0, module, span)?, module, span)?;

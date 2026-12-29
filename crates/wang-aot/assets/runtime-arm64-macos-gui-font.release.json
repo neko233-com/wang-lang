@@ -1,0 +1,75 @@
+{
+  "asset_bytes": 1881776,
+  "asset_sha256": "902799f970ef9851662ab5e663a931009a3f98d32d5043906808dfd931db041d",
+  "base_asset_sha256": "b29128587f53f9ba6d23f642d29adf1cf2f12df91ab289443b3db1562625199e",
+  "base_renderer_sha256": "441864e222a207223691b6323fd58a78c3bc25b566a58923a37a9ba8bf423b43",
+  "exact_export_count": 284,
+  "exact_export_names_sha256": "257fd493679f613ebab90279a7c72ff8127d622f7f37d9749b82a3e1977b8101",
+  "font_asset_sha256": "b795576f51f602f8c4418c516f9b7c8956d0fd9fbd2bfc08f9cde42715ecaee5",
+  "format": "wang-stock-apple-gui-font-release/1",
+  "freetype_archive_sha256": "7e60da25e8a3662dfc535628a9f48833c286c1ac772613ac7ecfe132bf2dc609",
+  "gui_asset_sha256": "a74702bf42bb03eae45db82b3b7ac32b4cfbbeb54ea57252e9a803d60e191944",
+  "gui_notices_sha256": "7aa07eb5a3fc56907723c06eaa329f5d895d14c2c91678bd425d97ff6a7ca742",
+  "gui_provider_signature_sha256": "5a56d21bef993f123d5d9e29ef73d9ff58c92be059ed8c8d775653320a26b803",
+  "gui_renderer_sha256": "75c00571b3ddda07b7a785636d43da31798d3ecbff3c69df3d90fc2bf5645473",
+  "harfbuzz_archive_sha256": "dfef7f48bedf628c397fdf83290fc0f788d5f9f908af95721c5857cfa60e0dfc",
+  "hb_compile_flags": "-DHB_CUSTOM_MALLOC -DHB_NO_GETENV -DHB_NO_SETLOCALE -DHB_NO_OPEN -DHB_NO_MMAP -DHB_BUFFER_MAX_LEN_FACTOR=8 -DHB_BUFFER_MAX_LEN_MIN=1024 -DHB_BUFFER_MAX_LEN_DEFAULT=8192 -DHB_BUFFER_MAX_OPS_FACTOR=8192 -DHB_BUFFER_MAX_OPS_MIN=524288 -DHB_BUFFER_MAX_OPS_DEFAULT=8388608",
+  "layout": "sparse-virtual-user-segments/1",
+  "library_config_hashes": {
+    "ft-final/include/freetype/config/ftconfig.h": "2f8c64d2eaaaff98966291b17fe1ac9c4f286143989c770112d294bee8ae8bda",
+    "ft-final/include/freetype/config/ftoption.h": "874f52a5f5de48e51083c3b8cb3df034cef0096d69ae515dde8f12eee9a5cfa1"
+  },
+  "maintainer_exact_cache_reused": true,
+  "minimum_macos": "12.0 declaration only",
+  "notices_sha256": "fdd7f18348f0210b41f1ed7fc8d82197457bf2bb70b7e12a6ebb910f4028698f",
+  "provider_abi": "wang-gui-font-stock-v1",
+  "provider_signature_sha256": "fbc4817b59685081bc60af51529f7fb0200fc4b0de900f57d47de103c09b4d16",
+  "provider_symbols": [
+    "wang_font_face_abort",
+    "wang_font_face_append",
+    "wang_font_face_begin",
+    "wang_font_face_close",
+    "wang_font_face_finish",
+    "wang_font_face_info",
+    "wang_font_face_raster",
+    "wang_font_face_shape",
+    "wang_gui_readback",
+    "wang_gui_submit_frame",
+    "wang_gui_surface_close",
+    "wang_gui_surface_open",
+    "wang_gui_texture_close",
+    "wang_gui_texture_upload"
+  ],
+  "remapped_build_paths": true,
+  "renderer_sha256": "09ceb30eb3051da11dbcc879f0280889681381c501d1da86450e4c3a9ef3fdbd",
+  "repeat_link_equal": true,
+  "restricted_ft_options": {
+    "ftmodule.h": [
+      "f695657e4a8b02427296414d144d9dafc5b073538718d5e0c4290ba9d318c579",
+      "f7161fc43a39175c4f2353c743cf2d6fc194220675b5090aef1b353b37edb3b9"
+    ],
+    "ftoption.h": [
+      "2115ceb051433d1596a63649923ace29441debd9f10de43c4c61259fc7b81384",
+      "9d1a44111c66736ac3cba9ae98d5f30cca95753dfd5b605024943672e6280e24"
+    ]
+  },
+  "sdk_stubs_redistributed": false,
+  "slots_bytes_each": 16384,
+  "source_archives": {
+    "Unicode-LICENSE.txt": "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96",
+    "freetype-2.15.0.tar.xz": "93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5",
+    "harfbuzz-15.2.0.tar.xz": "e2ec49090744383cdbe7df808c1cedaafba06a97be8dc4211fe546ba585f12cb"
+  },
+  "source_manifest_sha256": "d0e688cb810dc16fffb4574d66494dfbd337a42711014a46c8e6b4a78b4de414",
+  "system_imports": [
+    "/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation",
+    "/System/Library/Frameworks/Metal.framework/Versions/A/Metal",
+    "/usr/lib/libc++.1.dylib",
+    "/usr/lib/libSystem.B.dylib",
+    "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation",
+    "/usr/lib/libobjc.A.dylib"
+  ],
+  "target": "aarch64-apple-darwin",
+  "toolchain": "Apple clang version 21.0.0 (clang-2100.5.3.3)",
+  "virtual_slot_capacity_bytes_each": 4194304
+}

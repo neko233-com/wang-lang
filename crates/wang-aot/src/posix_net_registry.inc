@@ -166,14 +166,14 @@ static slot_t pn_set_handle_mode_kind(int64_t id, int enabled, int udp) {
 static slot_t pn_set_handle_mode(int64_t id, int enabled) {
     return pn_set_handle_mode_kind(id, enabled, 0);
 }
-static slot_t pn_close(int64_t id) {
+static int pn_retire(int64_t id) {
     pthread_mutex_lock(&pn_guard);
     PxSocket **link = pn_bucket(id);
     while (*link && (*link)->id != id) link = &(*link)->next;
     PxSocket *s = *link;
     if (!s) {
         pthread_mutex_unlock(&pn_guard);
-        return pn_fail("unknown network handle %lld", (long long)id);
+        return 0;
     }
 #if defined(PN_PERSISTENT_READY)
     pn_ready_socket_closed_locked(s);
@@ -186,7 +186,10 @@ static slot_t pn_close(int64_t id) {
         shutdown(s->fd, SHUT_RDWR);
     if (!s->pins) { close(s->fd); free(s); }
     pthread_mutex_unlock(&pn_guard);
-    return 0;
+    return 1;
+}
+static slot_t pn_close(int64_t id) {
+    return pn_retire(id) ? 0 : pn_fail("unknown network handle %lld", (long long)id);
 }
 
 #if defined(PN_PERSISTENT_READY)

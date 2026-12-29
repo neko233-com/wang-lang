@@ -72,7 +72,7 @@ fn using_resource_section(image:&WangImage,program:Option<&WbcProgram>,code:&Cod
     for (method_index,body) in code.methods.iter().enumerate(){
         let mut found=None;
         for (pc,ins) in body.code.iter().enumerate(){
-            if ins.op!=Op::CallBuiltin||!matches!(ins.imm,BUILTIN_USING_ACQUIRE_READER|BUILTIN_USING_IS_OK|BUILTIN_USING_ERROR|BUILTIN_USING_RELEASE|BUILTIN_USING_READER_SIZE|BUILTIN_USING_READER_RANGE){continue;}
+            if ins.op!=Op::CallBuiltin||!matches!(ins.imm,BUILTIN_USING_ACQUIRE_READER|BUILTIN_USING_IS_OK|BUILTIN_USING_ERROR|BUILTIN_USING_RELEASE|BUILTIN_USING_READER_SIZE|BUILTIN_USING_READER_RANGE|BUILTIN_USING_ACQUIRE_LISTENER|BUILTIN_USING_LISTENER_ADDR|BUILTIN_USING_LISTENER_NONBLOCKING|BUILTIN_USING_LISTENER_ACCEPT){continue;}
             let method=if let Some(method)=found{method}else{
                 let mut matches=image.methods.iter().filter(|m|m.code.is_some_and(|c|c.unit==0&&c.method as usize==method_index));
                 let method=matches.next().ok_or_else(invalid)?;
@@ -808,7 +808,16 @@ impl Lib2Image {
     pub(crate) fn validate_using_resources(&self)->Result<bool,Lib2Error>{
         let enabled=using_resource_section(&self.image,self.program.as_ref(),&self.code)?.is_some();
         if enabled&&self.native_slab.is_some(){return Err(Lib2Error::InvalidSchemaIdentities("using leases have no external native slab ABI".into()));}
-        if enabled&&!self.required_capabilities.iter().any(|cap|cap=="Sys"){return Err(Lib2Error::InvalidCapabilities("checked held reader using requires declared Sys capability".into()));}
+        if enabled{
+            use crate::hybrid::bytecode::*;
+            let mut needs_sys=false;let mut needs_net=false;
+            for ins in self.code.methods.iter().flat_map(|m|m.code.iter()).filter(|i|i.op==Op::CallBuiltin){
+                needs_sys|=matches!(ins.imm,BUILTIN_USING_ACQUIRE_READER|BUILTIN_USING_READER_SIZE|BUILTIN_USING_READER_RANGE);
+                needs_net|=matches!(ins.imm,BUILTIN_USING_ACQUIRE_LISTENER|BUILTIN_USING_LISTENER_ADDR|BUILTIN_USING_LISTENER_NONBLOCKING|BUILTIN_USING_LISTENER_ACCEPT);
+            }
+            if !needs_sys&&!needs_net{return Err(Lib2Error::InvalidSchemaIdentities("E_RESOURCE_OWNER: missing acquisition protocol".into()));}
+            for (needed,cap) in [(needs_sys,"Sys"),(needs_net,"Net")]{if needed&&!self.required_capabilities.iter().any(|c|c==cap){return Err(Lib2Error::InvalidCapabilities(format!("checked using requires declared {cap} capability")));}}
+        }
         Ok(enabled)
     }
     pub(crate) fn validate_delegate_abi(&self)->Result<(),Lib2Error>{
@@ -1232,19 +1241,19 @@ impl Lib2Image {
         // a checked source call requires. Admission then enforces host/profile.
         if lib.code.methods.iter().flat_map(|method| &method.code).any(|instruction| {
             instruction.op == crate::hybrid::bytecode::Op::CallBuiltin
-                && matches!(instruction.imm, crate::hybrid::bytecode::BUILTIN_FS_READ_BYTE_RANGE | crate::hybrid::bytecode::BUILTIN_FS_OPEN_BYTE_READER | crate::hybrid::bytecode::BUILTIN_FS_BYTE_READER_SIZE | crate::hybrid::bytecode::BUILTIN_FS_READ_BYTE_READER_RANGE | crate::hybrid::bytecode::BUILTIN_FS_CLOSE_BYTE_READER | crate::hybrid::bytecode::BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE | crate::hybrid::bytecode::BUILTIN_FS_READ_PRIVATE_BYTE_READER | crate::hybrid::bytecode::BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC | crate::hybrid::bytecode::BUILTIN_FS_OPEN_NEW_BYTE_WRITER | crate::hybrid::bytecode::BUILTIN_FS_APPEND_BYTE_WRITER | crate::hybrid::bytecode::BUILTIN_FS_COMMIT_BYTE_WRITER | crate::hybrid::bytecode::BUILTIN_FS_ABORT_BYTE_WRITER | crate::hybrid::bytecode::BUILTIN_GUI_SURFACE_OPEN | crate::hybrid::bytecode::BUILTIN_GUI_SUBMIT_FRAME | crate::hybrid::bytecode::BUILTIN_GUI_READBACK | crate::hybrid::bytecode::BUILTIN_GUI_SURFACE_CLOSE | crate::hybrid::bytecode::BUILTIN_GUI_TEXTURE_UPLOAD | crate::hybrid::bytecode::BUILTIN_GUI_TEXTURE_CLOSE | crate::hybrid::bytecode::BUILTIN_FONT_FACE_BEGIN | crate::hybrid::bytecode::BUILTIN_FONT_FACE_APPEND | crate::hybrid::bytecode::BUILTIN_FONT_FACE_FINISH | crate::hybrid::bytecode::BUILTIN_FONT_FACE_ABORT | crate::hybrid::bytecode::BUILTIN_FONT_FACE_CLOSE | crate::hybrid::bytecode::BUILTIN_FONT_FACE_INFO | crate::hybrid::bytecode::BUILTIN_FONT_FACE_SHAPE | crate::hybrid::bytecode::BUILTIN_FONT_FACE_RASTER | crate::hybrid::bytecode::BUILTIN_MSI_AUTHORING_DATABASE)
+                && matches!(instruction.imm, crate::hybrid::bytecode::BUILTIN_FS_READ_BYTE_RANGE | crate::hybrid::bytecode::BUILTIN_FS_OPEN_BYTE_READER | crate::hybrid::bytecode::BUILTIN_FS_BYTE_READER_SIZE | crate::hybrid::bytecode::BUILTIN_FS_READ_BYTE_READER_RANGE | crate::hybrid::bytecode::BUILTIN_FS_CLOSE_BYTE_READER | crate::hybrid::bytecode::BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE | crate::hybrid::bytecode::BUILTIN_FS_READ_PRIVATE_BYTE_READER | crate::hybrid::bytecode::BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC | crate::hybrid::bytecode::BUILTIN_FS_OPEN_COOPERATING_BYTE_WRITER | crate::hybrid::bytecode::BUILTIN_FS_OPEN_NEW_BYTE_WRITER | crate::hybrid::bytecode::BUILTIN_FS_APPEND_BYTE_WRITER | crate::hybrid::bytecode::BUILTIN_FS_COMMIT_BYTE_WRITER | crate::hybrid::bytecode::BUILTIN_FS_ABORT_BYTE_WRITER | crate::hybrid::bytecode::BUILTIN_GUI_SURFACE_OPEN | crate::hybrid::bytecode::BUILTIN_GUI_SUBMIT_FRAME | crate::hybrid::bytecode::BUILTIN_GUI_READBACK | crate::hybrid::bytecode::BUILTIN_GUI_SURFACE_CLOSE | crate::hybrid::bytecode::BUILTIN_GUI_TEXTURE_UPLOAD | crate::hybrid::bytecode::BUILTIN_GUI_TEXTURE_CLOSE | crate::hybrid::bytecode::BUILTIN_FONT_FACE_BEGIN | crate::hybrid::bytecode::BUILTIN_FONT_FACE_APPEND | crate::hybrid::bytecode::BUILTIN_FONT_FACE_FINISH | crate::hybrid::bytecode::BUILTIN_FONT_FACE_ABORT | crate::hybrid::bytecode::BUILTIN_FONT_FACE_CLOSE | crate::hybrid::bytecode::BUILTIN_FONT_FACE_INFO | crate::hybrid::bytecode::BUILTIN_FONT_FACE_SHAPE | crate::hybrid::bytecode::BUILTIN_FONT_FACE_RASTER | crate::hybrid::bytecode::BUILTIN_MSI_AUTHORING_DATABASE)
         }) && !lib.required_capabilities.iter().any(|cap| cap == "Sys") {
             return Err(Lib2Error::InvalidCapabilities("checked file operation requires declared Sys capability".into()));
         }
         if lib.code.methods.iter().flat_map(|method| &method.code).any(|instruction| {
             instruction.op == crate::hybrid::bytecode::Op::CallBuiltin
-                && matches!(instruction.imm,crate::hybrid::bytecode::BUILTIN_NET_TRY_UDP_BIND | crate::hybrid::bytecode::BUILTIN_NET_TRY_TCP_LISTEN)
+                && matches!(instruction.imm,crate::hybrid::bytecode::BUILTIN_NET_TRY_UDP_BIND | crate::hybrid::bytecode::BUILTIN_NET_TRY_TCP_LISTEN | crate::hybrid::bytecode::BUILTIN_NET_TRY_CLOSE)
         }) && !lib.required_capabilities.iter().any(|cap| cap == "Net") {
             return Err(Lib2Error::InvalidCapabilities("checked TCP listen/UDP bind requires declared Net capability".into()));
         }
         if lib.code.methods.iter().flat_map(|method| &method.code).any(|instruction| {
             instruction.op == crate::hybrid::bytecode::Op::CallBuiltin
-                && matches!(instruction.imm, crate::hybrid::bytecode::BUILTIN_CRYPTO_SECURE_RANDOM_BYTES | crate::hybrid::bytecode::BUILTIN_CRYPTO_VERIFY_ED25519)
+                && matches!(instruction.imm, crate::hybrid::bytecode::BUILTIN_CRYPTO_SECURE_RANDOM_BYTES | crate::hybrid::bytecode::BUILTIN_CRYPTO_VERIFY_ED25519 | crate::hybrid::bytecode::BUILTIN_CRYPTO_SHA256_BEGIN | crate::hybrid::bytecode::BUILTIN_CRYPTO_SHA256_APPEND | crate::hybrid::bytecode::BUILTIN_CRYPTO_SHA256_FINISH | crate::hybrid::bytecode::BUILTIN_CRYPTO_SHA256_ABORT)
         }) && !lib.required_capabilities.iter().any(|cap| cap=="Crypto") {
             return Err(Lib2Error::InvalidCapabilities("secure random/Ed25519 operation requires declared Crypto capability".into()));
         }

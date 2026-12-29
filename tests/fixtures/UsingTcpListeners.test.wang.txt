@@ -1,0 +1,67 @@
+// Harness creates a one-byte asset.bin and uses only ephemeral localhost listeners.
+fn ListenerScope(address:string,fail:bool)->Result<int64,string>{
+    using const listener=Result.Try(Net.TryTcpListen(address));
+    AssertEq(Net.LocalAddr(listener),address);
+    Net.TcpSetNonblocking(listener,true);
+    AssertEq(Net.TcpAccept(listener),-1 as int64);
+    if(fail){return Result.Error("intentional");}
+    using const reader=Result.Try(Sys.FsOpenByteReader("asset.bin"));
+    const size=Result.Try(Sys.FsByteReaderSize(reader));
+    return Result.Ok(size);
+}
+fn FailedAcquire(address:string)->Result<int64,string>{
+    using const first=Result.Try(Net.TryTcpListen(address));
+    using const second=Result.Try(Net.TryTcpListen(address));
+    return Result.Ok(0 as int64);
+}
+fn NestedLoops(address:string)->Result<int64,string>{
+    var count:int64=0;
+    for i in 0..8{
+        using const server=Result.Try(Net.TryTcpListen(address));
+        AssertEq(Net.LocalAddr(server),address);
+        count+=1;
+        if(i%2==0){continue;}
+    }
+    while(true){
+        using const server=Result.Try(Net.TryTcpListen(address));
+        count+=1;
+        break;
+    }
+    return Result.Ok(count);
+}
+fn AcceptedStream()->Result<int64,string>{
+    using const listener=Result.Try(Net.TryTcpListen("127.0.0.1:0"));
+    const client=Net.TcpConnect(Net.LocalAddr(listener));
+    const stream=Net.TcpAccept(listener);
+    Assert(client>0&&stream>0);
+    AssertEq(Net.TcpSend(client,"x"),1);
+    Assert(Result.UnwrapOr(Net.TryClose(client),false));
+    return Result.Ok(stream);
+}
+@Test
+fn UsingListenersRetireExactlyOnce(){
+    const initial=Result.UnwrapOr(Net.TryTcpListen("127.0.0.1:0"),-1 as int64);
+    Assert(initial>0);
+    const address=Net.LocalAddr(initial);
+    Assert(Result.UnwrapOr(Net.TryClose(initial),false));
+    AssertEq(Result.ErrorOr(Net.TryClose(initial),""),"InvalidHandle");
+    AssertEq(Result.ErrorOr(Net.TryClose(-1 as int64),""),"InvalidHandle");
+    for i in 0..130{
+        AssertEq(Result.ErrorOr(ListenerScope(address,true),""),"intentional");
+        AssertEq(Result.UnwrapOr(ListenerScope(address,false),-1 as int64),1 as int64);
+        Assert(Result.IsErr(FailedAcquire(address)));
+    }
+    AssertEq(Result.UnwrapOr(NestedLoops(address),-1 as int64),9 as int64);
+    const rebound=Result.UnwrapOr(Net.TryTcpListen(address),-1 as int64);
+    Assert(rebound>0);
+    Net.Close(rebound);
+    AssertEq(Result.ErrorOr(Net.TryClose(rebound),""),"InvalidHandle");
+    const stream=Result.UnwrapOr(AcceptedStream(),-1 as int64);
+    Assert(stream>0);
+    AssertEq(Net.TcpRecv(stream,1),"x");
+    Assert(Result.UnwrapOr(Net.TryClose(stream),false));
+    const datagram=Result.UnwrapOr(Net.TryUdpBind("127.0.0.1:0"),-1 as int64);
+    Assert(datagram>0);
+    Assert(Result.UnwrapOr(Net.TryClose(datagram),false));
+    AssertEq(Result.ErrorOr(Net.TryClose(datagram),""),"InvalidHandle");
+}

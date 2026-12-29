@@ -1,0 +1,27 @@
+fn begin(total:int64)->int64{const r=Crypto.Sha256Begin(total);Assert(Result.IsOk(r));return Result.UnwrapOr(r,0 as int64);}
+fn append(id:int64,off:int64,data:bytes)->int64{const r=Crypto.Sha256Append(id,off,data);Assert(Result.IsOk(r));return Result.UnwrapOr(r,-1 as int64);}
+fn finish(id:int64)->string{const r=Crypto.Sha256Finish(id);Assert(Result.IsOk(r));return Result.UnwrapOr(r,"");}
+@Test
+fn ExactShaStreamBoundaries(){
+ const empty=begin(0);AssertEq(finish(empty),"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+ const a=begin(3);const b=begin(3);Assert(a!=b);
+ AssertEq(Result.ErrorOr(Crypto.Sha256Append(a,1,b"a"),""),"InvalidRange");
+ AssertEq(append(a,0,b"a"),1);AssertEq(append(b,0,b"abc"),3);AssertEq(append(a,1,b"bc"),3);
+ const golden="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+ AssertEq(finish(a),golden);AssertEq(finish(b),golden);
+ AssertEq(Result.ErrorOr(Crypto.Sha256Finish(a),""),"InvalidHandle");
+ const sizes:List<int32> = List.New();sizes.Push(55);sizes.Push(56);sizes.Push(63);sizes.Push(64);sizes.Push(65);sizes.Push(127);sizes.Push(128);sizes.Push(129);
+ for i in 0..sizes.Len(){const n=sizes.Get(i);const bytes=Bytes.New(n);for j in 0..n{bytes[j]=(j*131+17)%256;}const id=begin(n as int64);var at:int64=0;while(at<(n as int64)){var len=(n as int64)-at;if(len>7){len=7;}at=append(id,at,bytes.Slice(at as int32,(at+len) as int32));}AssertEq(finish(id),Crypto.Sha256Hex(Crypto.HexEncode(bytes)));}
+}
+@Test
+fn ShaStreamCapsAndTerminalStates(){
+ AssertEq(Result.ErrorOr(Crypto.Sha256Begin(-1 as int64),""),"InvalidRange");
+ AssertEq(Result.ErrorOr(Crypto.Sha256Begin(1099511627777 as int64),""),"InvalidRange");
+ const max=begin(1099511627776 as int64);Assert(Result.UnwrapOr(Crypto.Sha256Abort(max),false));AssertEq(Result.ErrorOr(Crypto.Sha256Abort(max),""),"InvalidHandle");
+ const short=begin(2);AssertEq(append(short,0,b"x"),1);AssertEq(Result.ErrorOr(Crypto.Sha256Finish(short),""),"Incomplete");AssertEq(Result.ErrorOr(Crypto.Sha256Append(short,1,b"x"),""),"InvalidHandle");
+ const id=begin(1048577);const bytes=Bytes.New(1048577);
+ AssertEq(Result.ErrorOr(Crypto.Sha256Append(id,0,bytes),""),"InvalidRange");
+ AssertEq(append(id,0,bytes.Slice(0,1048576)),1048576);AssertEq(append(id,1048576,bytes.Slice(1048576,1048577)),1048577);
+ AssertEq(finish(id),"2cb74edba754a81d121c9db6833704a8e7d417e5b13d1a19f4a52f007d644264");
+ const ids:List<int64> = List.New();for i in 0..64{ids.Push(begin(0));}AssertEq(Result.ErrorOr(Crypto.Sha256Begin(0),""),"CapacityExceeded");for i in 0..ids.Len(){Assert(Result.UnwrapOr(Crypto.Sha256Abort(ids.Get(i)),false));}
+}

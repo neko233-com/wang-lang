@@ -4,7 +4,7 @@
 No user build calls this script. Exact checked C/Rust/lock, cached toolchain,
 canonical paths and target notices. No downloads or SDK stub redistribution.
 """
-import argparse,hashlib,json,os,re,shlex,subprocess,tempfile
+import argparse,hashlib,json,os,re,runpy,shlex,subprocess,tempfile
 from pathlib import Path
 from collections import defaultdict
 ROOT=Path(__file__).resolve().parent.parent
@@ -63,7 +63,7 @@ def notices(metadata,sysroot,source):
 def main():
  p=argparse.ArgumentParser();p.add_argument('--repo',type=Path,default=ROOT)
  for n in ('rustc','cargo','clang','ar'):p.add_argument('--'+n,required=True,type=tool)
- p.add_argument('--cargo-home',type=Path,required=True);p.add_argument('--output',type=Path,required=True);a=p.parse_args();assert os.uname().sysname=='Darwin' and os.uname().machine=='arm64';repo=a.repo.resolve();a.cargo_home=a.cargo_home.resolve();assert a.cargo_home.is_dir();out=a.output.resolve();out.mkdir(parents=False,exist_ok=False)
+ p.add_argument('--cargo-home',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--paired-secure-release',type=Path,help='exact fresh secure renderer output, source/tool/archive hashes verified');a=p.parse_args();assert os.uname().sysname=='Darwin' and os.uname().machine=='arm64';repo=a.repo.resolve();a.cargo_home=a.cargo_home.resolve();assert a.cargo_home.is_dir();out=a.output.resolve();out.mkdir(parents=False,exist_ok=False)
  src=inputs(repo);fingerprint,symbols=abi_check(src);manifest=''.join(f'{sha(b)}  {n}\n' for n,b in sorted(src.items())).encode();sysroot=Path(subprocess.check_output([str(a.rustc),'--print','sysroot'],text=True).strip()).resolve()
  try:
   with tempfile.TemporaryDirectory(prefix='.release-',dir=out) as temp:
@@ -82,11 +82,22 @@ def main():
    env={k:v for k,v in os.environ.items() if not(k.startswith(('CARGO_TARGET_','CARGO_PROFILE_','RUSTC_','CARGO_BUILD_')) or k in ('RUSTFLAGS','CARGO_ENCODED_RUSTFLAGS','CC','AR','CFLAGS'))};env.update({'CARGO_HOME':str(a.cargo_home),'CARGO_NET_OFFLINE':'true','CARGO_TARGET_DIR':str(w/'target'),'RUSTC':str(a.rustc),'CC_aarch64_apple_darwin':str(a.clang),'AR_aarch64_apple_darwin':str(a.ar),'RUSTFLAGS':rflags,'CFLAGS_aarch64_apple_darwin':'-mmacosx-version-min=12.0 '+cflags,'MACOSX_DEPLOYMENT_TARGET':'12.0','SOURCE_DATE_EPOCH':'0'})
    def run(args,cwd=c):subprocess.run(list(map(str,args)),cwd=cwd,env=env,check=True)
    def report(args,cwd=c):return subprocess.check_output(list(map(str,args)),cwd=cwd,env=env,text=True).strip()
-   pkg=source/'crates/wang-secure-stock-runtime';run([a.cargo,'build','--offline','--locked','--release','--target','aarch64-apple-darwin','-j2'],pkg);md=json.loads(report([a.cargo,'metadata','--offline','--locked','--format-version','1','--filter-platform','aarch64-apple-darwin'],pkg));notice,count=notices(md,sysroot,src);assert sha(notice)=="30f71f4f3264c470f8d383d38129a367d6324dd81f1b6714af7af9b520140a58";notice+=b"\n\n----- Exact Apple GUI provider notice -----\n"+src[GUI_NOTICE]
-   archive=w/'target/aarch64-apple-darwin/release/libwang_secure_stock_runtime.a';assert archive.is_file();flags=['-arch','arm64','-mmacosx-version-min=12.0','-O2','-DNDEBUG']
+   pkg=source/'crates/wang-secure-stock-runtime';archive=w/'target/aarch64-apple-darwin/release/libwang_secure_stock_runtime.a';paired=None
+   if a.paired_secure_release:
+    release=a.paired_secure_release.resolve();paired=json.loads((release/'runtime-arm64-macos-secure.release.json').read_bytes());exact_secure=runpy.run_path(str(repo/SECURE_RENDERER))['inputs'](repo);exact_manifest=''.join(f'{sha(b)}  {n}\n' for n,b in sorted(exact_secure.items())).encode();assert (release/'runtime-arm64-macos-secure.sources').read_bytes()==exact_manifest and paired['source_manifest_sha256']==sha(exact_manifest)
+    assert paired['format']=='wang-stock-apple-secure-release/1' and paired['target']=='aarch64-apple-darwin' and paired['provider_signature_sha256']==sha(src[ABI]) and paired['repeat_link_equal'] is True and paired['remapped_build_paths'] is True
+    for n in ('rustc','cargo','clang','ar'):assert paired['inputs_sha256'][n]==sha(getattr(a,n).read_bytes())
+    assert paired['inputs_sha256']['unified_cargo_lock']==sha(src['crates/wang-secure-stock-runtime/Cargo.lock']);secure_image=(release/'runtime-arm64-macos-secure.macho').read_bytes();assert sha(secure_image)==paired['asset_sha256'] and len(secure_image)==paired['asset_bytes']
+    carried=release/'paired-secure-runtime.a';assert carried.is_file() and not carried.is_symlink();archive.parent.mkdir(parents=True);archive.write_bytes(carried.read_bytes());assert sha(archive.read_bytes())==paired['inputs_sha256']['secure_archive']
+   else:run([a.cargo,'build','--offline','--locked','--release','--target','aarch64-apple-darwin','-j2'],pkg)
+   md=json.loads(report([a.cargo,'metadata','--offline','--locked','--format-version','1','--filter-platform','aarch64-apple-darwin'],pkg));notice,count=notices(md,sysroot,src)
+   if paired:assert notice==(release/'stock-apple-secure-NOTICES.txt').read_bytes() and sha(notice)==paired['notices_sha256'] and count==paired['registry_notice_packages']
+   else:assert sha(notice)==sha((repo/'crates/wang-aot/assets/stock-apple-secure-NOTICES.txt').read_bytes())
+   notice+=b"\n\n----- Exact Apple GUI provider notice -----\n"+src[GUI_NOTICE]
+   assert archive.is_file();flags=['-arch','arm64','-mmacosx-version-min=12.0','-O2','-DNDEBUG']
    for n in ('base','runtime_types','tls','h2','h3','crypto'):run([a.clang,*flags,'-c',n+'.c','-o',n+'.o'])
    run([a.clang,*flags,'-fobjc-arc','-c','GuiMetalProvider.m','-o','gui.o']);run([a.clang,'-arch','arm64','-mmacosx-version-min=12.0','-c','apple_stock_slots.S','-o','slots.o'])
-   base_asset=source/BASE_ASSET;assert sha(base_asset.read_bytes())=="2a63b578d1415d696f40f45d2058e5182b98f1c159987597b9892b2eda5c2da5"
+   base_asset=source/BASE_ASSET;assert sha(base_asset.read_bytes())==(repo/"crates/wang-aot/assets/runtime-arm64-macos.sha256").read_text().strip()
    def globals_defined(path):
     rows=report(['/usr/bin/nm','-gU',path]).splitlines();out=[]
     for row in rows:
@@ -107,6 +118,7 @@ def main():
    for f in sorted(target_lib.glob('*.rlib')):inputs_hash['rust-target:'+f.name]=sha(f.read_bytes())
    sdk=Path(report(['/usr/bin/xcrun','--sdk','macosx','--show-sdk-path']));settings=sdk/'SDKSettings.json'
    if settings.is_file():inputs_hash['apple-sdk-settings']=sha(settings.read_bytes())
+   if paired:assert inputs_hash==paired['inputs_sha256']
    receipt={'format':'wang-stock-apple-gui-secure-release/1','target':'aarch64-apple-darwin','kind':'official-gui-secure-template','layout':'sparse-virtual-user-segments/1','provider_abi':'wang-gui-secure-stock-v2','secure_provider_signature_sha256':sha(src[ABI]),'gui_provider_signature_sha256':sha(src[GUI_ABI]),'provider_symbols':symbols,'provider_signature_sha256':fingerprint,'exact_export_names_sha256':sha(export_bytes),'exact_export_count':len(exact_exports),'asset_sha256':sha(image),'asset_bytes':len(image),'notices_sha256':sha(notice),'source_manifest_sha256':sha(manifest),'inputs_sha256':inputs_hash,'rustc':report([a.rustc,'-Vv']),'toolchain':report([a.clang,'--version']).splitlines()[0],'sdk_version':report(['/usr/bin/xcrun','--sdk','macosx','--show-sdk-version']),'minimum_macos':'12.0 declaration only','slots_bytes_each':16384,'virtual_slot_capacity_bytes_each':4194304,'system_imports':imports,'sdk_stubs_redistributed':False,'registry_notice_packages':count,'repeat_link_equal':True,'remapped_build_paths':True}
    for name,b in ((STEM+'.macho',image),(STEM+'.sha256',(sha(image)+'\n').encode()),(STEM+'.sources',manifest),(STEM+'.release.json',(json.dumps(receipt,sort_keys=True,indent=2)+'\n').encode()),('stock-apple-gui-secure-NOTICES.txt',notice)):(out/name).write_bytes(b)
    print(json.dumps(receipt,sort_keys=True))

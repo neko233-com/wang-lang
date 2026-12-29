@@ -173,8 +173,8 @@ use crate::hybrid::bytecode::{
     BUILTIN_SYS_SYNC_CALL, BUILTIN_SYS_OS_CALL, BUILTIN_SYS_NATIVE_CALL,
     BUILTIN_HOST_CALL_REF, BUILTIN_HOST_CALL_STR, BUILTIN_HOST_CALL_I32,
     BUILTIN_HOST_CALL_I64, BUILTIN_HOST_CALL_VOID, BUILTIN_HOST_CALL_F64,
-    BUILTIN_NET_TRY_UDP_BIND, BUILTIN_NET_TRY_TCP_LISTEN, BUILTIN_NET_TRY_TCP_CONNECT, BUILTIN_NET_TRY_TCP_EXCHANGE,
-    BUILTIN_NET_TRY_TCP_SEND, BUILTIN_NET_TRY_TCP_RECV, BUILTIN_FS_READ_BYTE_RANGE, BUILTIN_FS_OPEN_BYTE_READER, BUILTIN_FS_BYTE_READER_SIZE, BUILTIN_FS_READ_BYTE_READER_RANGE, BUILTIN_FS_CLOSE_BYTE_READER, BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE, BUILTIN_FS_READ_PRIVATE_BYTE_READER, BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC, BUILTIN_CRYPTO_SECURE_RANDOM_BYTES, BUILTIN_CRYPTO_VERIFY_ED25519, BUILTIN_GUI_SURFACE_OPEN, BUILTIN_GUI_SUBMIT_FRAME, BUILTIN_GUI_READBACK, BUILTIN_GUI_SURFACE_CLOSE, BUILTIN_GUI_TEXTURE_UPLOAD, BUILTIN_GUI_TEXTURE_CLOSE, BUILTIN_FONT_FACE_BEGIN, BUILTIN_FONT_FACE_APPEND, BUILTIN_FONT_FACE_FINISH, BUILTIN_FONT_FACE_ABORT, BUILTIN_FONT_FACE_CLOSE, BUILTIN_FONT_FACE_INFO, BUILTIN_FONT_FACE_SHAPE, BUILTIN_FONT_FACE_RASTER, BUILTIN_MSI_AUTHORING_DATABASE, BUILTIN_FS_OPEN_NEW_BYTE_WRITER, BUILTIN_FS_APPEND_BYTE_WRITER, BUILTIN_FS_COMMIT_BYTE_WRITER, BUILTIN_FS_ABORT_BYTE_WRITER,
+    BUILTIN_NET_TRY_UDP_BIND, BUILTIN_NET_TRY_TCP_LISTEN, BUILTIN_NET_TRY_CLOSE, BUILTIN_NET_TRY_TCP_CONNECT, BUILTIN_NET_TRY_TCP_EXCHANGE,
+    BUILTIN_NET_TRY_TCP_SEND, BUILTIN_NET_TRY_TCP_RECV, BUILTIN_FS_READ_BYTE_RANGE, BUILTIN_FS_OPEN_BYTE_READER, BUILTIN_FS_BYTE_READER_SIZE, BUILTIN_FS_READ_BYTE_READER_RANGE, BUILTIN_FS_CLOSE_BYTE_READER, BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE, BUILTIN_FS_READ_PRIVATE_BYTE_READER, BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC, BUILTIN_CRYPTO_SECURE_RANDOM_BYTES, BUILTIN_CRYPTO_VERIFY_ED25519, BUILTIN_GUI_SURFACE_OPEN, BUILTIN_GUI_SUBMIT_FRAME, BUILTIN_GUI_READBACK, BUILTIN_GUI_SURFACE_CLOSE, BUILTIN_GUI_TEXTURE_UPLOAD, BUILTIN_GUI_TEXTURE_CLOSE, BUILTIN_FONT_FACE_BEGIN, BUILTIN_FONT_FACE_APPEND, BUILTIN_FONT_FACE_FINISH, BUILTIN_FONT_FACE_ABORT, BUILTIN_FONT_FACE_CLOSE, BUILTIN_FONT_FACE_INFO, BUILTIN_FONT_FACE_SHAPE, BUILTIN_FONT_FACE_RASTER, BUILTIN_MSI_AUTHORING_DATABASE, BUILTIN_FS_OPEN_NEW_BYTE_WRITER, BUILTIN_CRYPTO_SHA256_BEGIN, BUILTIN_CRYPTO_SHA256_APPEND, BUILTIN_CRYPTO_SHA256_FINISH, BUILTIN_CRYPTO_SHA256_ABORT, BUILTIN_FS_OPEN_COOPERATING_BYTE_WRITER, BUILTIN_FS_APPEND_BYTE_WRITER, BUILTIN_FS_COMMIT_BYTE_WRITER, BUILTIN_FS_ABORT_BYTE_WRITER,
 };
 use crate::hybrid::container::{Lib2Error, Lib2Image};
 use crate::hybrid::image::{ExportKind, FieldDef, TypeDef, TypeKind, TypeRef, WangImage};
@@ -3771,7 +3771,7 @@ impl VmHost for HybridHost<'_> {
             let count=match op{Op::New(_)=>0,Op::Copy=>2,_=>1};
             return self.reject_callable_escape_args(args.get(count..).unwrap_or(&[]));
         }
-        if using_resource::is_builtin(builtin)&&builtin!=super::bytecode::BUILTIN_USING_ACQUIRE_READER{
+        if using_resource::is_builtin(builtin)&&!matches!(builtin,super::bytecode::BUILTIN_USING_ACQUIRE_READER|super::bytecode::BUILTIN_USING_ACQUIRE_LISTENER){
             self.reject_callable_escape_args(args.get(1..).unwrap_or(&[]))
         }else{self.reject_callable_escape_args(args)}
     }
@@ -4915,7 +4915,7 @@ impl VmHost for HybridHost<'_> {
                     ))),
                 }
             }
-            BUILTIN_NET_TRY_UDP_BIND | BUILTIN_NET_TRY_TCP_LISTEN | BUILTIN_NET_TRY_TCP_CONNECT | BUILTIN_NET_TRY_TCP_EXCHANGE |
+            BUILTIN_NET_TRY_UDP_BIND | BUILTIN_NET_TRY_TCP_LISTEN | BUILTIN_NET_TRY_CLOSE | BUILTIN_NET_TRY_TCP_CONNECT | BUILTIN_NET_TRY_TCP_EXCHANGE |
             BUILTIN_NET_TRY_TCP_SEND | BUILTIN_NET_TRY_TCP_RECV => {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
@@ -4923,6 +4923,7 @@ impl VmHost for HybridHost<'_> {
                     // No free-form operation string or result descriptor from the archive.
                     // Validate exact host arguments before performing the network operation once.
                     let (op, layout, values) = match (builtin, args) {
+                        (BUILTIN_NET_TRY_CLOSE,[BcValue::I64(id)])=>("Net.TryClose",InlineSum::Result(SumPayload::Bool,SumPayload::OwnedStr),vec![HostValue::Int(*id)]),
                         (BUILTIN_NET_TRY_TCP_LISTEN, [BcValue::Ref(_)]) => ("Net.TryTcpListen",
                             InlineSum::Result(SumPayload::Signed(SumWidth::W64), SumPayload::OwnedStr), vec![HostValue::Str(str_arg(handles, 0)?)]),
                         (BUILTIN_NET_TRY_UDP_BIND, [BcValue::Ref(_)]) => ("Net.TryUdpBind",
@@ -4990,13 +4991,34 @@ impl VmHost for HybridHost<'_> {
                 #[cfg(target_arch = "wasm32")]
                 { Err(VmError::Native("checked desktop held readers are not available on WebAssembly".into())) }
             }
-            BUILTIN_FS_OPEN_NEW_BYTE_WRITER | BUILTIN_FS_APPEND_BYTE_WRITER | BUILTIN_FS_COMMIT_BYTE_WRITER | BUILTIN_FS_ABORT_BYTE_WRITER => {
+            BUILTIN_CRYPTO_SHA256_BEGIN|BUILTIN_CRYPTO_SHA256_APPEND|BUILTIN_CRYPTO_SHA256_FINISH|BUILTIN_CRYPTO_SHA256_ABORT=>{
+                #[cfg(not(target_arch="wasm32"))]{
+                    let (op,values,payload)=match builtin{
+                        BUILTIN_CRYPTO_SHA256_APPEND=>{
+                            let [BcValue::I64(id),BcValue::I64(offset),BcValue::Ref(_)]=args else{return Err(VmError::Native("invalid SHA stream append arguments".into()));};
+                            let data=match ref_arg(handles,2)?{data@HostValue::Bytes(_)=>data,_=>return Err(VmError::Native("SHA stream requires owned bytes".into()))};
+                            ("Crypto.Sha256Append",vec![HostValue::Int(*id),HostValue::Int(*offset),data],SumPayload::Signed(SumWidth::W64))
+                        },
+                        _=>{
+                            let [BcValue::I64(id)]=args else{return Err(VmError::Native("invalid SHA stream scalar arguments".into()));};
+                            let (name,payload)=match builtin{BUILTIN_CRYPTO_SHA256_BEGIN=>("Crypto.Sha256Begin",SumPayload::Signed(SumWidth::W64)),BUILTIN_CRYPTO_SHA256_FINISH=>("Crypto.Sha256Finish",SumPayload::OwnedStr),_=>("Crypto.Sha256Abort",SumPayload::Bool)};
+                            (name,vec![HostValue::Int(*id)],payload)
+                        }
+                    };
+                    let layout=InlineSum::Result(payload,SumPayload::OwnedStr);
+                    let value=crate::builtins::sha_stream_call(&handles.fs_grants,op,&values,0,Default::default()).map_err(|e|VmError::Native(e.message))?;
+                    if value.inline_layout()!=Some(layout){return Err(VmError::Native("SHA stream Result layout mismatch".into()));}
+                    Ok(ret_value(handles,value))
+                }
+                #[cfg(target_arch="wasm32")] {Err(VmError::Native("SHA stream desktop scope unavailable on WebAssembly".into()))}
+            }
+            BUILTIN_FS_OPEN_NEW_BYTE_WRITER | BUILTIN_FS_OPEN_COOPERATING_BYTE_WRITER | BUILTIN_FS_APPEND_BYTE_WRITER | BUILTIN_FS_COMMIT_BYTE_WRITER | BUILTIN_FS_ABORT_BYTE_WRITER => {
                 #[cfg(not(target_arch="wasm32"))]
                 {
                     let (name,values,layout)=match builtin {
-                        BUILTIN_FS_OPEN_NEW_BYTE_WRITER=>{
+                        BUILTIN_FS_OPEN_NEW_BYTE_WRITER|BUILTIN_FS_OPEN_COOPERATING_BYTE_WRITER=>{
                             let [BcValue::Ref(_),BcValue::I64(total)]=args else{return Err(VmError::Native("invalid held writer open arguments".into()));};
-                            ("Sys.FsOpenNewByteWriter",vec![HostValue::Str(str_arg(handles,0)?),HostValue::Int(*total)],Some(InlineSum::Result(SumPayload::Signed(SumWidth::W64),SumPayload::OwnedStr)))
+                            (if builtin==BUILTIN_FS_OPEN_COOPERATING_BYTE_WRITER{"Sys.FsOpenCooperatingByteWriter"}else{"Sys.FsOpenNewByteWriter"},vec![HostValue::Str(str_arg(handles,0)?),HostValue::Int(*total)],Some(InlineSum::Result(SumPayload::Signed(SumWidth::W64),SumPayload::OwnedStr)))
                         }
                         BUILTIN_FS_APPEND_BYTE_WRITER=>{
                             let [BcValue::I64(id),BcValue::I64(offset),BcValue::Ref(_)] =args else{return Err(VmError::Native("invalid held writer append arguments".into()));};
