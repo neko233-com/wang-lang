@@ -922,6 +922,8 @@ fn ambiguous_git_pin(name: &str) -> String {
 }
 
 impl LockFile {
+    pub(crate) fn uses_exact_snapshots(&self) -> bool { self.version == MEMBER_LOCK_VERSION }
+
     fn check_selectors(&self) -> Result<(), String> {
         for row in &self.packages {
             if let Some(origin) = row.git.as_deref() { git_auth::reject_https_credentials(origin)?; }

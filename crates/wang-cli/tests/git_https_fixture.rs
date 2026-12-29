@@ -1279,3 +1279,47 @@ fn exact_file_member_cached_reinstall_is_offline_after_origin_moves() {
     let cold=scratch.0.join("cold"); let still_refused=wang(&app,&cold,&[("GIT_ALLOW_PROTOCOL","file")],&args); assert!(!still_refused.status.success());
     assert_eq!(fs::read(app.join("wang.lock")).unwrap(),lock);
 }
+
+#[test]
+fn https_explicit_root_only_exact_v3_opt_in_preserves_legacy_v2() {
+    let scratch=Scratch::new(); fs::write(scratch.0.join("empty.gitconfig"),"").unwrap();
+    let served=scratch.0.join("served"); fs::create_dir(&served).unwrap(); let server=start_server(served.clone());
+    let url=format!("https://127.0.0.1:{}/root.git",server.port);
+    let origin=scratch.0.join("origin"); git(&scratch.0,&["init","-q","--initial-branch=main","--template=",origin.to_str().unwrap()]);
+    fs::write(origin.join("wang.toml"),"[package]\nname='rootlib'\nentry='Lib.wang'\n").unwrap();
+    fs::write(origin.join("Lib.wang"),"pub fn answer() -> int { return 17; }\n").unwrap();
+    git(&origin,&["add","wang.toml","Lib.wang"]); git(&origin,&["commit","-qm","reviewed"]);
+    let old=git(&origin,&["rev-parse","HEAD"]);
+    git(&origin,&["checkout","-qb","side"]); fs::write(origin.join("Lib.wang"),"pub fn answer() -> int { return 99; }\n").unwrap(); git(&origin,&["commit","-qam","side"]); let side=git(&origin,&["rev-parse","HEAD"]);
+    git(&origin,&["checkout","-q","main"]); fs::write(origin.join("Lib.wang"),"pub fn answer() -> int { return 19; }\n").unwrap(); git(&origin,&["commit","-qam","current"]); let tip=git(&origin,&["rev-parse","HEAD"]);
+    git(&scratch.0,&["clone","-q","--bare",origin.to_str().unwrap(),served.join("root.git").to_str().unwrap()]);
+    let ca=scratch.0.join("ca.pem"); fs::write(&ca,CA_PEM).unwrap(); let env=[("GIT_ALLOW_PROTOCOL","https"),("GIT_SSL_CAINFO",ca.to_str().unwrap())]; let offline=[("GIT_ALLOW_PROTOCOL","none")];
+    let app_for=|name:&str,selector:&str| { let app=scratch.0.join(name); fs::create_dir(&app).unwrap();
+        fs::write(app.join("wang.toml"),format!("[package]\nname='{name}'\nentry='Main.wang'\n[dependencies]\nlib={{git='{url}'{selector}}}\n")).unwrap();
+        fs::write(app.join("Main.wang"),"import lib;\nfn main() { Io.Println(lib.answer()); }\n").unwrap(); app };
+    let legacy=app_for("legacy",",branch='main'"); let legacy_home=scratch.0.join("legacy-home");
+    let ordinary=wang(&legacy,&legacy_home,&env,&["get",".","--update"]); assert!(ordinary.status.success(),"{ordinary:?}");
+    let legacy_lock=fs::read(legacy.join("wang.lock")).unwrap(); let parsed=toml::from_str::<toml::Value>(std::str::from_utf8(&legacy_lock).unwrap()).unwrap(); assert_eq!(parsed["version"].as_integer(),Some(2)); assert_eq!(parsed["packages"][0]["commit"].as_str(),Some(tip.as_str()));
+    let run=wang(&legacy,&legacy_home,&offline,&["run","."]); assert!(run.status.success(),"{run:?}"); assert_eq!(run.stdout,b"19\n");
+    let legacy_get=wang(&legacy,&legacy_home,&offline,&["get","."]); assert!(legacy_get.status.success(),"{legacy_get:?}"); assert_eq!(fs::read(legacy.join("wang.lock")).unwrap(),legacy_lock);
+    let rejected=wang(&legacy,&legacy_home,&env,&["get",".","--install","lib","--commit",&old,"--reachable"]); assert!(!rejected.status.success()); assert_eq!(fs::read(legacy.join("wang.lock")).unwrap(),legacy_lock);
+    let migrated=wang(&legacy,&legacy_home,&env,&["get",".","--install","lib","--commit",&tip]); assert!(migrated.status.success(),"{migrated:?}");
+    let migration_lock=fs::read(legacy.join("wang.lock")).unwrap(); let parsed=toml::from_str::<toml::Value>(std::str::from_utf8(&migration_lock).unwrap()).unwrap(); assert_eq!(parsed["version"].as_integer(),Some(3)); assert_eq!(parsed["packages"][0]["commit"].as_str(),Some(tip.as_str()));
+    assert!(wang(&legacy,&legacy_home,&offline,&["get","."]).status.success()); assert_eq!(fs::read(legacy.join("wang.lock")).unwrap(),migration_lock);
+    let unqualified=app_for("unqualified",""); let unqualified_home=scratch.0.join("unqualified-home"); let before=server.requests.load(Ordering::SeqCst);
+    let refused=wang(&unqualified,&unqualified_home,&env,&["get",".","--install","lib","--commit",&old]); assert!(!refused.status.success()); assert!(!unqualified.join("wang.lock").exists()); assert_eq!(server.requests.load(Ordering::SeqCst),before);
+    let ambiguous=app_for("ambiguous",",branch='main',tag='stable'"); let ambiguous_home=scratch.0.join("ambiguous-home");
+    let refused=wang(&ambiguous,&ambiguous_home,&env,&["get",".","--install","lib","--commit",&old]); assert!(!refused.status.success()); assert!(!ambiguous.join("wang.lock").exists()); assert_eq!(server.requests.load(Ordering::SeqCst),before);
+    let exact=app_for("exact",",branch='main'"); let home=scratch.0.join("exact-home");
+    let wrong=wang(&exact,&home,&env,&["get",".","--install","lib","--commit",&side,"--reachable"]); assert!(!wrong.status.success() && String::from_utf8_lossy(&wrong.stderr).contains("E_GIT_INSTALL_UNREACHABLE"),"{wrong:?}"); assert!(!exact.join("wang.lock").exists());
+    let installed=wang(&exact,&home,&env,&["get",".","--install","lib","--commit",&old,"--reachable"]); assert!(installed.status.success(),"{installed:?}");
+    let lock=fs::read(exact.join("wang.lock")).unwrap(); let parsed=toml::from_str::<toml::Value>(std::str::from_utf8(&lock).unwrap()).unwrap(); assert_eq!(parsed["version"].as_integer(),Some(3)); assert_eq!(parsed["packages"][0]["commit"].as_str(),Some(old.as_str())); assert!(parsed["packages"][0].get("subdir").is_none());
+    let before=server.requests.load(Ordering::SeqCst);
+    let check=wang(&exact,&home,&offline,&["check","."]); assert!(check.status.success(),"{check:?}");
+    let run=wang(&exact,&home,&offline,&["run","."]); assert!(run.status.success(),"{run:?}"); assert_eq!(run.stdout,b"17\n");
+    assert!(wang(&exact,&home,&offline,&["get","."]).status.success());
+    assert!(wang(&exact,&home,&offline,&["get",".","--install","lib","--commit",&old,"--reachable"]).status.success());
+    let update=wang(&exact,&home,&env,&["get",".","--update"]); assert!(!update.status.success()&&String::from_utf8_lossy(&update.stderr).contains("E_GIT_PACKAGE_OFFLINE"),"{update:?}");
+    let conflict=wang(&exact,&home,&env,&["get",".","--install","lib","--commit",&tip,"--reachable"]); assert!(!conflict.status.success());
+    assert_eq!(server.requests.load(Ordering::SeqCst),before); assert_eq!(fs::read(exact.join("wang.lock")).unwrap(),lock);
+}

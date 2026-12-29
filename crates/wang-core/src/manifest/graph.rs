@@ -125,9 +125,11 @@ fn range_coordinates(dep: &Dependency) -> Option<(&str, Option<&str>, &str)> {
 }
 
 impl Selections {
-    pub(crate) fn for_application(manifest: &Manifest) -> Self {
-        Self { installed_only: manifest.uses_git_packages(), ..Self::default() }
+    pub(crate) fn for_application(manifest: &Manifest, lock: Option<&LockFile>) -> Self {
+        Self { installed_only: manifest.uses_git_packages() || lock.is_some_and(LockFile::uses_exact_snapshots), ..Self::default() }
     }
+
+    fn exact_application() -> Self { Self { installed_only: true, ..Self::default() } }
 
     pub(crate) fn is_installed_only(&self) -> bool { self.installed_only }
 
@@ -251,7 +253,7 @@ impl Selections {
         if member.is_some() {
             dep.validate_source(name)?;
             if !self.installed_only || mode == Mode::Update {
-                return Err("E_GIT_PACKAGE_SCOPE: declare a Git member in the application manifest and use offline wang get with its separately installed named checkout".into());
+                return Err("E_GIT_PACKAGE_SCOPE: use an explicit exact v3 Git graph and offline wang get with its separately installed named checkout".into());
             }
         }
         let member_dep;
@@ -511,7 +513,7 @@ pub(crate) fn installed_application_root(root: &Path) -> Result<LocalWorkspaceRo
 pub(crate) fn installed_source_graph(
     root: &Path, manifest: &Manifest, lock: Option<&LockFile>,
 ) -> Result<InstalledSourceGraph, String> {
-    let mut walk = Walk::new(root, Selections::for_application(manifest), Mode::Load, lock);
+    let mut walk = Walk::new(root, Selections::for_application(manifest, lock), Mode::Load, lock);
     walk.visit(root, manifest, None, false)?;
     walk.verify_installed_entries()?;
     Ok(InstalledSourceGraph {
@@ -710,14 +712,17 @@ fn validate_pinned_member(
 
 pub(super) fn collect(project: &Project, update: bool) -> Result<Vec<PathBuf>, String> {
     require_legacy_owner(&project.manifest)?;
-    let selections = Selections::for_application(&project.manifest);
+    // Member manifests opt in before reading locks. Root-only graphs opt in
+    // only through an actual v3 lock written by explicit exact acquisition.
+    let early = if project.manifest.uses_git_packages() { None } else { Some(super::read_lock(&project.root)?) };
+    let selections = Selections::for_application(&project.manifest, early.as_ref().and_then(|read| read.as_ref()).map(|(lock, _)| lock));
     if update && selections.is_installed_only() {
-        return Err("E_GIT_PACKAGE_OFFLINE: Git member graphs use installed named checkouts; provision the exact repository ref separately, then run wang get without --update".into());
+        return Err("E_GIT_PACKAGE_OFFLINE: exact Git graphs use installed named checkouts; provision reviewed pins explicitly, then run wang get without --update".into());
     }
     let installed_only = selections.is_installed_only();
     let boundary = installed_only.then(|| installed_application_root(&project.root)).transpose()?;
     let root = boundary.as_ref().map_or(project.root.as_path(), LocalWorkspaceRoot::path);
-    let before = super::read_lock(root)?;
+    let before = match early { Some(read) => read, None => super::read_lock(root)? };
     let mode = if update { Mode::Update } else { Mode::Get };
     let mut walk = Walk::new(root, selections, mode, before.as_ref().map(|(lock, _)| lock));
     walk.visit(root, &project.manifest, None, false)?;
@@ -727,9 +732,9 @@ pub(super) fn collect(project: &Project, update: bool) -> Result<Vec<PathBuf>, S
     // The only write follows graph validation and serialization. Cache
     // checkouts are rolled back on any earlier failure; lock publication stays
     // atomic and crash durability is not promised.
-    if walk.rows.iter().any(|row| row.git.is_some()) {
+    if installed_only || walk.rows.iter().any(|row| row.git.is_some()) {
         let lock = LockFile {
-            version: if walk.rows.iter().any(|row| row.subdir.is_some()) { MEMBER_LOCK_VERSION } else { LOCK_VERSION },
+            version: if installed_only { MEMBER_LOCK_VERSION } else { LOCK_VERSION },
             packages: walk.rows,
         };
         let text = lock.encode()?;
@@ -803,10 +808,8 @@ pub(super) fn collect_install_sources(project: &Project, requested: &[(&str, &st
     let manifest = Manifest::parse(&root.join("wang.toml"), std::str::from_utf8(&manifest_bytes)
         .map_err(|_| "E_GIT_INSTALL_PATH: application manifest is not UTF-8")?)?;
     require_legacy_owner(&manifest)?;
-    // A v3 member graph owns exact snapshots. Root-only legacy projects retain
-    // their existing resolver behavior; this path supports their root aliases
-    // as explicit direct prerequisites inside that v3 graph.
-    if !manifest.uses_git_packages() { return Err("E_GIT_INSTALL_SCOPE: exact root aliases require an application Git member graph".into()); }
+    // Explicit installation opts this application into exact v3 snapshots;
+    // existing v2 pins constrain migration and are never silently advanced.
     let before = super::read_lock(root)?;
     let lock = before.as_ref().map(|(lock, _)| lock);
     let mut aliases = HashSet::new();
@@ -820,6 +823,9 @@ pub(super) fn collect_install_sources(project: &Project, requested: &[(&str, &st
         } else if let Some(origin) = dep.git.as_deref().filter(|_| dep.path.is_none() && dep.require.is_none()) {
             (origin, None, dep.branch.as_deref(), dep.tag.as_deref(), None)
         } else { return Err("E_GIT_INSTALL_SCOPE: install must select a direct named Git alias".into()); };
+        if subdir.is_none() && (branch.is_some() == declared_tag.is_some() || branch.or(declared_tag).is_some_and(|name| !super::valid_lock_ref_name(name))) {
+            return Err("E_GIT_INSTALL_SCOPE: exact root alias requires one valid named tag or branch".into());
+        }
         if reachable && (branch.is_none() || declared_tag.is_some() || requirement.is_some()) {
             return Err("E_GIT_INSTALL_SCOPE: --reachable requires an explicit named branch, never a tag or version range".into());
         }
@@ -853,7 +859,7 @@ pub(super) fn collect_install_sources(project: &Project, requested: &[(&str, &st
     let mut prepared = Vec::with_capacity(sources.len());
     for (alias, _, source) in sources { prepared.push((alias, PreparedSource::prepare(pkg.clone(), source, alias, reachable)?)); }
     let validate = |locations: &[(ExactSource, PathBuf)]| -> Result<(Vec<PathBuf>, String), String> {
-        let mut selections = Selections::for_application(&manifest);
+        let mut selections = Selections::exact_application();
         selections.prepared_sources = locations.to_vec();
         let mut walk = Walk::new(root, selections, Mode::Get, lock);
         walk.visit(root, &manifest, None, false)?;

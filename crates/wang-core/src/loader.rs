@@ -274,7 +274,20 @@ fn load_mode_with_workspace_reader(
         return Err(vec![Diagnostic::error_code(None, Span::default(), "E_WORKSPACE_LOCAL_SCOPE",
             "versioned local dependencies require an explicit checked workspace member")]);
     }
-    let member_root = if project.manifest.uses_git_packages() {
+    // An ordinary root-only project adopts the exact installed graph only
+    // if its actual lock is v3. Capture it once before selecting the mode;
+    // special held/workspace/script modes keep their existing read boundary.
+    let early_root_lock = if !project.manifest.uses_git_packages() && mode == LoadMode::Ordinary
+        && workspace.is_none() && script.is_none() && !project.single_file
+        && explicit_members.is_none() && offline_leaf.is_none()
+    {
+        Some(manifest::read_lock(&project.root).map_err(|error| {
+            vec![Diagnostic::error_code(None, Span::default(), "E_PACKAGE_LOCK", error)]
+        })?)
+    } else { None };
+    let exact_lock = early_root_lock.as_ref().and_then(|read| read.as_ref()).map(|(lock, _)| lock);
+    let selections = manifest::Selections::for_application(&project.manifest, exact_lock);
+    let member_root = if selections.is_installed_only() {
         if mode != LoadMode::Ordinary || workspace.is_some() || script.is_some() || project.single_file {
             return Err(vec![Diagnostic::error_code(None, Span::default(), "E_GIT_PACKAGE_SCOPE",
                 "installed Git packages require an ordinary filesystem source project")]);
@@ -310,7 +323,7 @@ fn load_mode_with_workspace_reader(
             _ => None,
         },
         two_file_partition: mode == LoadMode::LocalPartition,
-        selections: manifest::Selections::for_application(&project.manifest),
+        selections,
         member_root,
         member_edges: HashMap::new(),
         ordinary_pins: HashMap::new(),
@@ -333,8 +346,19 @@ fn load_mode_with_workspace_reader(
     // The held-store preparation already witnessed raw prior lock bytes;
     // they are not a V1-3 Git/package lookup or authority to mutate a lock.
     if offline_leaf.is_none() {
-        if let Err(error) = loader.validate_lock(&root) {
+        if let Some(captured) = early_root_lock {
+            let input = captured.map(|(lock, text)| (lock, Sha256::digest(text.as_bytes()).into()));
+            loader.native_locks.insert(root.clone(), input);
+        } else if let Err(error) = loader.validate_lock(&root) {
             return Err(vec![Diagnostic::error_code(None, Span::default(), "E_PACKAGE_LOCK", error)]);
+        }
+        // Non-ordinary modes cannot use an exact root-only v3 lock through
+        // their legacy resolution path; refuse rather than silently demote.
+        if loader.member_root.is_none() && loader.native_locks.get(&root).and_then(|input| input.as_ref())
+            .is_some_and(|(lock, _)| lock.uses_exact_snapshots())
+        {
+            return Err(vec![Diagnostic::error_code(None, Span::default(), "E_GIT_PACKAGE_SCOPE",
+                "installed Git packages require an ordinary filesystem source project")]);
         }
     }
     loader.manifests.insert(root.clone(), project.manifest.clone());

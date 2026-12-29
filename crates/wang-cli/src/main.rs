@@ -616,7 +616,7 @@ enum Command {
         /// Refresh legacy root lock revisions to the current tag/branch tip.
         #[arg(long)]
         update: bool,
-        /// Install a direct named root/member source in a Git member graph; repeat with matching --commit.
+        /// Install a direct named root/member source into an exact v3 graph; repeat with matching --commit.
         #[arg(long, value_name = "ALIAS", requires = "commit", conflicts_with = "update")]
         install: Vec<String>,
         /// Full expected commit ID for each --install alias, in order; never update a lock pin.

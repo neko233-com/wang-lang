@@ -112,9 +112,9 @@ redis = { git = "https://github.com/neko233-com/wang-redis", branch = "main" }
 wang get . --install jobs --commit <reviewed-jobs-commit> --install redis --commit <reviewed-redis-commit> --reachable
 ```
 
-Use `--reachable` only when all supplied aliases explicitly name a branch; omit it for exact current ref/tag installs. A root alias requires a named tag/branch and a v3 member-containing application; root-only legacy graphs keep existing `get` behavior. Aliases must be distinct and declared; multiple requested aliases of the same origin must select the same ref and commit. All local declarations are validated, each reviewed snapshot prepared, the complete graph checked against declaring/application locks before publication, then verified again against actual immutable installed checkouts before a single atomic v3 lock publication. A failed acquisition/graph validation does not replace the application lock; complete immutable snapshots already published if a later publication/lock fails are reusable, never delete a concurrent cache generation. No implicit transitive network acquisition, no arbitrary SHA/ref drift. Ordinary and explicit cached reads remain offline with no live transport permission or origin directory requirement; new file acquisition still requires explicit file transport and exact source custody, HTTPS trust is unchanged.
+Use `--reachable` only when all supplied aliases explicitly name a branch; omit it for exact current ref/tag installs. A root alias requires exactly one named tag or branch. A root-only legacy graph keeps existing `get` behavior until it explicitly installs reviewed exact sources into v3; see the root-only section below. Aliases must be distinct and declared; multiple requested aliases of the same origin must select the same ref and commit. All local declarations are validated, each reviewed snapshot prepared, the complete graph checked against declaring/application locks before publication, then verified again against actual immutable installed checkouts before a single atomic v3 lock publication. A failed acquisition/graph validation does not replace the application lock; complete immutable snapshots already published if a later publication/lock fails are reusable, never delete a concurrent cache generation. No implicit transitive network acquisition, no arbitrary SHA/ref drift. Ordinary and explicit cached reads remain offline with no live transport permission or origin directory requirement; new file acquisition still requires explicit file transport and exact source custody, HTTPS trust is unchanged.
 
-中文：含 Git 子包的 v3 应用可一次显式传入 1–32 个已声明直接依赖 alias/commit 对，包括独立仓库根包与成员包。仅分支可用 `--reachable`；同源请求必须同引用同提交，声明/精确旧锁冲突拒绝。全部准备并验证依赖图后一次原子写锁，失败不替换锁。不隐式联网取得未声明的传递依赖，也不自动更新旧锁。已安装精确快照可在断网或本机源目录移动后继续复用，新获取仍严格校验传输和本机源路径。根包独立旧式应用流程不变。
+中文：含 Git 子包的 v3 应用可一次显式传入 1–32 个已声明直接依赖 alias/commit 对，包括独立仓库根包与成员包。仅分支可用 `--reachable`；同源请求必须同引用同提交，声明/精确旧锁冲突拒绝。全部准备并验证依赖图后一次原子写锁，失败不替换锁。不隐式联网取得未声明的传递依赖，也不自动更新旧锁。已安装精确快照可在断网或本机源目录移动后继续复用，新获取仍严格校验传输和本机源路径。根包独立旧式应用在显式安装 v3 前流程不变；详见下节。
 
 
 验证（Mac arm64，2026-12-29）：本地真实 TLS Git smart-HTTP 小型夹具证明冷缓存旧提交成功、默认 tip-exact 拒绝、根/子包同快照 v3 锁、离线运行、锁前移拒绝、raw ref/历史模式/graft 篡改拒绝、非祖先和 512 深度上限拒绝、tag 模式提前拒绝及失败不发布快照。较长 Git RPC 的 gzip 压缩由夹具有界解压，不涉及运行时行为改变。另在独立空缓存真实公开仓库安装 HTTP/HTTPS `76aa1faa26665c7aea378f7d384d2caf575b30d1` 及已非 main tip 的 AI/adapter `62e987c5c91697237c8efd83281ca649464bc96d`，四条锁记录 SHA-256 `c388e806894f24cc830c935edc9c2aa2cefcd43643d914e967377e0f45b456bf` 离线 strict check 与纯入参拒绝运行前后一致，900 KiB 自有缓存清除。未发起 AI 服务商请求，不代表 Windows/Linux 或任意网络规模验证。
@@ -584,6 +584,25 @@ WANG_GIT_HTTPS_AUTH_FILE="$HOME/.config/wang/private-repos.auth" wang get . --up
 每次 HTTPS 网络操作仅给与声明 origin **字节完全相同**的那一组凭据；Git 子进程通过隔离环境接收该仓库范围的 HTTP header，允许其 smart-HTTP 路径，不写进命令行、本地 Git 配置、manifest 或 lock，不打开 Git trace，不允许重定向。子模块递归获取仍禁止；传递依赖须各有匹配的授权组，不会继承父模块凭据。错误仅报告固定提示；认证失败不前移已锁定的 commit，已安装且锁定的依赖仍可离线用。此机制不替代 Git 服务端权限、证书验证、凭据轮换或密码管理器；仅向已经获准的私有源使用最小范围的读取 token。
 
 验收入口：`cargo test --locked -j 1 -p wang-cli --test git_https_fixture`。macOS 真实 loopback TLS/smart-HTTP 使用合成 Basic 凭据验证首次安装、tag 选版、子包精确提交、拒绝更新并保留旧锁、同主机不同路径隔离、跨源重定向拒绝及缓存配置不含凭据。Windows 的凭据文件 ACL 与真实企业服务端另行验收；不等于公网连通或 OAuth/SSO 支持。
+
+### Explicit root-only v3 opt-in
+
+A standalone Git repository root is also an exact package source. A root-only application may author a named direct dependency and explicitly acquire its reviewed complete commit:
+
+```toml
+[dependencies]
+redis = { git = "https://github.com/neko233-com/wang-redis", branch = "main" }
+```
+
+```sh
+wang get . --install redis --commit <reviewed-full-commit> --reachable
+```
+
+Omit `--reachable` for a current named branch/tag exact source. One explicit valid tag or branch is required; default HEAD, ambiguous tag+branch, root range selection and path selectors are not admitted by this exact install entry. Existing root v2 lock pins constrain explicit migration: only the same pins are admitted, never advance silently. Before explicit install, ordinary v2 behavior remains (cold named root uses deliberate `get --update`, existing pinned reads offline). Successful explicit install writes v3, including root-only rows with no subdir. Ordinary loader uses the actual captured v3 lock to select installed-only source proof; `get`, `check`, `run` and explicit cached re-install remain offline; `get --update` refuses, and plain `get` never downgrades v3. Exact v3 is ordinary filesystem projects only, not a fallback into other editor/script/workspace resolution modes. Existing exact snapshots still require source provenance and installed cache custody; only real acquisition requires network/file origin access. Multiple reviewed direct root/member pairs obey the same bounded explicit graph contract; no implicit transitive fetch, root range selection via this entry, private authentication or version drift.
+
+中文：仓库根包可直接显式安装精确提交，`--reachable` 仅历史命名分支。旧 v2 锁只能在保持原提交的前提下迁移；未显式安装前旧 v2 流程保持（冷缓存命名根依赖明确 `get --update`）。根包 v3 锁不包含 subdir 也保持 v3，普通 get/check/run 与已有精确快照复用均离线，拒绝 --update 静默前移；不通过其他脚本/编辑模式降级绕过精确锁。未声明传递来源绝不自动联网。
+
+Actual Mac arm64 root-only HTTPS fixture1/1 (legacy v2 cold update/exact offline and same-pin explicit migration, historical root, invalid/default/dual selector no requests, unreachable, v3 offline repeat/rollback/update refusal) plus adjacent mixed HTTPS1/1 and cached moved local file1/1. Frozen compiler SHA256 `c9920faadccf02bb16526f75d3e7483bac4bf053b89dbb042debaea0174c9652`. Independent empty public root-only consumer acquired exact historical Wang Redis `8aa4e73820b9cfb1367a938899bd4b433b62c43a`; v3 root lock SHA256 `6f039d81f8b7ce1ce16962fc1774ba0f0da5e5e79093cac05eed95916765cb0b` unchanged with transport disabled `get`, strict owner check (3 modules/158 functions/27 structs), VM and native AOT consumer, and rejected `--update`. No external Redis service needed for this package-acquisition proof. Owned cache/app/output removed. No all-platform signoff.
 
 ### Explicit mixed graph acceptance receipt
 
