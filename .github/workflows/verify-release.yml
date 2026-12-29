@@ -7,8 +7,7 @@ on:
         description: Release tag to verify
         required: true
         type: string
-  release:
-    types: [published]
+  # Post-publication verification runs locally unless manually requested.
 
 permissions:
   contents: read
@@ -22,16 +21,37 @@ jobs:
     name: Verify asset matrix
     runs-on: ubuntu-latest
     env:
-      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    outputs:
+      commit: ${{ steps.pins.outputs.commit }}
+      sums_sha: ${{ steps.pins.outputs.sums_sha }}
     steps:
-      - name: Check supported desktop assets in SHA256SUMS
+      - name: Verify published release and supported desktop asset identities
+        id: pins
         shell: bash
         run: |
           set -euo pipefail
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
           ver="${TAG#v}"
+          commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)"
+          [[ "$commit" =~ ^[a-f0-9]{40}$ ]] || exit 1
+          release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG")"
+          jq -e --arg tag "$TAG" '.tag_name == $tag and .draft == false and .prerelease == false' <<<"$release" >/dev/null
+          sums_digest="$(jq -er '[.assets[] | select(.name == "SHA256SUMS") | .digest] | select(length == 1) | .[0] | select(test("^sha256:[a-f0-9]{64}$"))' <<<"$release")"
+          sums_sha="${sums_digest#sha256:}"
           base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG"
           curl -fsSL -o SHA256SUMS "$base/SHA256SUMS"
+          test "$(sha256sum SHA256SUMS | awk '{print $1}')" = "$sums_sha"
+          # Every checksum entry names one exact published asset, not a path.
+          while IFS= read -r row || [[ -n "$row" ]]; do
+            [[ "$row" =~ ^([a-f0-9]{64})[[:space:]][[:space:]]([a-zA-Z0-9._-]+)$ ]] || exit 1
+            digest="${BASH_REMATCH[1]}"
+            asset="${BASH_REMATCH[2]}"
+            jq -e --arg asset "$asset" --arg digest "sha256:$digest" '[.assets[] | select(.name == $asset)] | length == 1 and .[0].digest == $digest and .[0].size > 0' <<<"$release" >/dev/null
+          done < SHA256SUMS
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "sums_sha=$sums_sha" >> "$GITHUB_OUTPUT"
           targets="x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-pc-windows-msvc aarch64-apple-darwin"
           if [ "$TAG" = "v0.1.0" ]; then
             echo "::warning::v0.1.0 predates Windows ARM64; checking supported assets"
@@ -60,7 +80,9 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     env:
-      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      TAG: ${{ inputs.tag }}
+      EXPECTED_COMMIT: ${{ needs.assets.outputs.commit }}
+      EXPECTED_SUMS_SHA: ${{ needs.assets.outputs.sums_sha }}
       GITHUB_TOKEN: ${{ github.token }}
     steps:
       - name: Download, checksum, run, install
@@ -68,6 +90,7 @@ jobs:
         run: |
           set -euo pipefail
           ver="${TAG#v}"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)" = "$EXPECTED_COMMIT"
           case "$(uname -s)-$(uname -m)" in
             Linux-x86_64) target=x86_64-unknown-linux-musl ;;
             Darwin-arm64) target=aarch64-apple-darwin ;;
@@ -78,6 +101,12 @@ jobs:
           curl -fsSL -o "$asset" "$base/$asset"
           curl -fsSL -o SHA256SUMS "$base/SHA256SUMS"
           curl -fsSL -o install.sh "$base/install.sh"
+          if command -v sha256sum >/dev/null; then
+            sums_actual="$(sha256sum SHA256SUMS | awk '{print $1}')"
+          else
+            sums_actual="$(shasum -a 256 SHA256SUMS | awk '{print $1}')"
+          fi
+          test "$sums_actual" = "$EXPECTED_SUMS_SHA"
           for file in "$asset" install.sh; do
             expected="$(awk -v file="$file" '$2 == file {print $1}' SHA256SUMS)"
             if command -v sha256sum >/dev/null; then
@@ -112,7 +141,9 @@ jobs:
     needs: assets
     runs-on: windows-latest
     env:
-      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      TAG: ${{ inputs.tag }}
+      EXPECTED_COMMIT: ${{ needs.assets.outputs.commit }}
+      EXPECTED_SUMS_SHA: ${{ needs.assets.outputs.sums_sha }}
       GITHUB_TOKEN: ${{ github.token }}
     steps:
       - name: Download, checksum, run, install
@@ -121,6 +152,8 @@ jobs:
           $ErrorActionPreference = "Stop"
           $PSNativeCommandUseErrorActionPreference = $true
           $ver = $env:TAG.TrimStart("v")
+          $commit = gh api "repos/$env:GITHUB_REPOSITORY/commits/refs/tags/$env:TAG" --jq .sha
+          if ($commit -cne $env:EXPECTED_COMMIT) { throw 'Release tag identity changed' }
           $target = "x86_64-pc-windows-msvc"
           $base = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/download/$env:TAG"
           $asset = "wang-$ver-$target.msi"
@@ -130,6 +163,7 @@ jobs:
           Invoke-WebRequest -UseBasicParsing "$base/$asset" -OutFile $asset
           Invoke-WebRequest -UseBasicParsing "$base/SHA256SUMS" -OutFile SHA256SUMS
           Invoke-WebRequest -UseBasicParsing "$base/install.ps1" -OutFile install.ps1
+          if ((Get-FileHash SHA256SUMS -Algorithm SHA256).Hash.ToLowerInvariant() -cne $env:EXPECTED_SUMS_SHA) { throw 'Release checksum manifest identity changed' }
           foreach ($file in $asset, 'install.ps1') {
             $actual = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
             $entries = @(Get-Content SHA256SUMS | Where-Object { $_.EndsWith("  $file") })

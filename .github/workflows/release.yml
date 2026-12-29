@@ -1,9 +1,7 @@
 name: Release
 
 on:
-  push:
-    tags:
-      - 'v*'
+  # Local validation is the default. Tag publication does not spend hosted CI.
   workflow_dispatch:
     inputs:
       tag:
@@ -14,12 +12,16 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: wang-release-${{ inputs.tag }}
+  cancel-in-progress: false
+
 # Default verification is stock only. Hosted external C adapters are a separate opt-in lane.
 env:
   CWANG: '0'
 
 # 发布纪律：
-#   1. tag 只负责产出 draft release，不会直接对用户可见。
+#   1. 显式 manual dispatch 才构建 draft release；推送 tag 不自动运行。
 #   2. 人工核对三平台产物、SHA256 与安装脚本后，才把 draft 发布。
 #   3. 任一平台失败即整体失败；禁止用单平台产物冒充完整发布。
 jobs:
@@ -31,23 +33,37 @@ jobs:
       previous: ${{ steps.meta.outputs.previous }}
       commit: ${{ steps.meta.outputs.commit }}
     steps:
+      - name: Validate explicit manual tag
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
       - uses: actions/checkout@v4
         with:
-          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          ref: refs/tags/${{ inputs.tag }}
           persist-credentials: false
       - name: Extract version
         id: meta
         env:
-          TAG: ${{ inputs.tag || github.ref_name }}
+          TAG: ${{ inputs.tag }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           version="$(cargo metadata --no-deps --format-version 1 \
             | jq -r '.packages[] | select(.name == "wang-cli") | .version')"
           [[ "$TAG" == "v$version" ]] || { echo "::error::tag and workspace version differ"; exit 1; }
-          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          previous="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
+          commit="$(git rev-parse HEAD)"
+          [[ "$commit" =~ ^[a-f0-9]{40}$ ]] || exit 1
+          test "$commit" = "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          previous_release="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease)"
+          previous="$(jq -er 'select(.isDraft == false and .isPrerelease == false) | .tagName' <<<"$previous_release")"
           [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$previous" != "$TAG" ]] || exit 1
+          test "$(printf '%s\n' "$previous" "$TAG" | sort -V | tail -n 1)" = "$TAG"
+          existing="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | [.tag_name,.draft] | @tsv' | awk -F '\t' -v tag="$TAG" '$1 == tag {print $2}')"
+          [[ -z "$existing" || "$existing" == true ]] || { echo "::error::will not rebuild a published release"; exit 1; }
           echo "previous=$previous" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "resolved version: $version"
@@ -552,7 +568,7 @@ jobs:
     needs: version
     uses: ./.github/workflows/editors.yml
     with:
-      tag: ${{ github.event.inputs.tag || github.ref_name }}
+      tag: ${{ inputs.tag }}
       commit: ${{ needs.version.outputs.commit }}
 
   release:
@@ -568,12 +584,14 @@ jobs:
           persist-credentials: false
       - name: Ensure the release tag still points to the tested commit
         env:
-          TAG: ${{ inputs.tag || github.ref_name }}
+          TAG: ${{ inputs.tag }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           current="$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)"
           test "$(git rev-parse HEAD)" = "$current"
+          existing="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | [.tag_name,.draft] | @tsv' | awk -F '\t' -v tag="$TAG" '$1 == tag {print $2}')"
+          [[ -z "$existing" || "$existing" == true ]] || { echo "::error::release was already published; never overwrite it"; exit 1; }
 
       - name: Download desktop and native SDK candidates
         uses: actions/download-artifact@v4
@@ -611,10 +629,19 @@ jobs:
           ls -la dist
           cat dist/SHA256SUMS
 
+      - name: Recheck exact manual draft destination
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)"
+          existing="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | [.tag_name,.draft] | @tsv' | awk -F '\t' -v tag="$TAG" '$1 == tag {print $2}')"
+          [[ -z "$existing" || "$existing" == true ]] || { echo "::error::release was already published; stop"; exit 1; }
       - name: Create draft release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          tag_name: ${{ inputs.tag }}
           name: Wang ${{ needs.version.outputs.version }}
           files: |
             dist/*.msi

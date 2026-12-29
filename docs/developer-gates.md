@@ -270,9 +270,9 @@ feat(aot): align native codegen output with interpreter
 
 ## 发布流程
 
-- 打 tag `vX.Y.Z` 触发 `.github/workflows/release.yml`，产物覆盖 Windows / macOS / Linux 三平台。工作流只创建 **draft release**，不会立刻对外可见。
+- 默认本地验证，不消耗 GitHub Actions 配额。推送 tag 或发布 Release 不自动运行任何发布、复验、官网部署工作流；仅显式 `workflow_dispatch` 允许托管执行。发布工作流只创建 **draft release**，不会立刻对外可见。
 - 版本号来源：workspace version（`Cargo.toml` 的 `[workspace.package] version`）；tag 必须与该版本一致。
-- 同一提交的工作区全量测试与 Kiri 证据只收集一次。发布工作流复核日志、WBC 示例、AOT、Wasm、站点和安装回退，五个目标的构建与发布检查并行，全部成功才创建草稿。因构建环境失败需要重试时，可用 `gh workflow run release.yml --ref main -f tag=vX.Y.Z`，所有产物都从该标签解析出的同一提交构建，起草前再核对标签指向。不得移动标签或覆盖已发布资产。
+- 同一冻结提交的工作区全量测试与 Kiri 证据只收集一次，记录 CLI 哈希与实际目标。发布复核日志、WBC 示例、AOT、Wasm、站点和安装回退，五个目标全部通过才能创建草稿。仅主动选择托管后备时运行 `gh workflow run release.yml --ref main -f tag=vX.Y.Z`；工作流验证版本、已发布的上一稳定版本与标签 SHA，起草前再核对。不得移动标签或覆盖已发布资产。禁止把 experimental、StockUnsupported 或 partial 目标冒充稳定通过。
 - Web runtime 与浏览器 Embed SDK 从标签解析出的同一提交构建。CLI 构建前验明 runtime 来源、内容长度和 SHA-256。草稿同时要求浏览器 Embed SDK ZIP 与受保护功能启用的 Windows x64 Embed SDK ZIP，后者通过原生签名接管测试及 DLL、导入库、头文件符号检查。
 - 发布节奏必须慢：所有门禁、文档、站点、安装脚本三平台实跑全部完成前，禁止发布 draft。禁止“先发再补”。
 - 发布前 checklist：
@@ -282,11 +282,13 @@ feat(aot): align native codegen output with interpreter
   4. 文档中的特性状态与矩阵一致，无把 `partial` / `planned` 写成已可用
   5. 版本号、`CHANGELOG.md`、`docs/change-records.md` 与 tag 对齐；`wang changelog --json` 的 `current_version` 与 workspace 版本一致
   6. 草稿包含五个桌面目标的安装包（Windows x64 与 ARM64 各一个 MSI，Linux x64 与 ARM64、macOS ARM64 各一个 tar.gz）。逐项核对 `SHA256SUMS`。记录 CLI 的实际体积，不设置固定大小上限。
-  7. Release 构建矩阵在起草前执行桌面三平台候选包激活、版本列表、回退上一正式版和恢复候选。Windows 使用离线 MSI，Unix 解包到隔离版本目录并运行安装脚本 `--use`。发布后用 `gh workflow run verify-release.yml -f tag=vX.Y.Z` 复验（Windows x64 / macOS arm64 / Linux x64，发布事件也会自动触发）
+  7. Release 构建矩阵在起草前执行桌面三平台候选包激活、版本列表、回退上一正式版和恢复候选。Windows 使用离线 MSI，Unix 解包到隔离版本目录并运行安装脚本 `--use`。发布后本地复验同一批产物；仅主动选择托管复验时运行 `gh workflow run verify-release.yml --ref main -f tag=vX.Y.Z`（Windows x64 / macOS arm64 / Linux x64），复验绑定标签 SHA、SHA256SUMS 和 GitHub 资产摘要
   8. `site/` 首页、docs、playground 与下载版本选择器在 `wang.neko233.com` 验证通过
   9. Linux 产物为静态 musl；三平台产物在 workflow 产物中可见
   10. 官方库清单与状态和 `libraries.json` / `docs/libraries.md` / 官网一致；宣布为 implemented 的库测试与 AOT smoke 全过
-- 发布后如需回滚：切换旧版本目录或撤回 release 并重新打 tag；禁止覆盖已发布版本的产物文件。
+- 本地发布路线：冻结清洁源码与版本，默认全程显式 `CWANG=0`。Windows 维护机使用 `scripts/verify-main.ps1 -Stable -CargoJobs 1 -Jobs 2`；Kiri 使用 `scripts/verify-kiri.ps1 -Commit <SHA> -Scope Stable -Jobs 1 -ImageId sha256:<已准备镜像>`；Mac ARM64 使用同一提交离线构建 CLI/host 并实测 VM、WBC、AOT。按发布工作流完整保留 Wasm、编辑器、五目标打包、安装回退和受保护 Windows SDK 的签名接管与 ABI 检验；不能复用旧 SDK 或以 checksum 取代独立发布签名。全部验证完成才可创建对应标签的草稿，逐项验证远端资产摘要及大小后发布，禁止覆盖既有正式资产。
+- 官网部署仅在最新已发布稳定标签确认且 release catalogue 同步、站点构建及 smoke 全过后执行。主动选择托管部署时用 `gh workflow run publish-site.yml --ref main -f tag=vX.Y.Z`；同步失败不得沿用旧 catalogue。Cloudflare 凭据检查不变。
+- 发布后如需回滚：切换旧版本目录或用新版本修复；禁止移动旧标签或覆盖已发布版本的产物文件。
 
 ## 官网与分发
 
