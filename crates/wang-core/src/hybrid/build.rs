@@ -479,6 +479,15 @@ fn schema_field_default(
     annotation_literal_default(ty, literal)
 }
 
+/// One namespace source for all schema metadata paths. A scoped local
+/// build cannot read a manifest even if a graph metadata path is reached.
+fn schema_package_namespace(build:&Build, consumed:Option<Option<&str>>, root:&Path)->Option<String>{
+    match consumed{
+        Some(namespace) => if root==build.root {namespace.map(str::to_owned)} else {None},
+        None => crate::manifest::Manifest::load(root).ok().and_then(|manifest|manifest.package.stable_id),
+    }.filter(|id|crate::hot_schema::valid_id(id))
+}
+
 /// Collect checked schema/field identities that have an author-declared
 /// package namespace. Builds without a readable manifest or stable_id simply
 /// omit persistent metadata; archive encoding never invents an identity.
@@ -498,11 +507,7 @@ fn collect_wbc_schema_metadata(build: &Build, consumed: Option<Option<&str>>) ->
         let namespace = namespaces
             .entry(module.package_root.clone())
             .or_insert_with(|| {
-                match consumed {
-                    Some(namespace) => if module.package_root==build.root {namespace.map(str::to_owned)} else {None},
-                    None => crate::manifest::Manifest::load(&module.package_root)
-                        .ok().and_then(|manifest| manifest.package.stable_id),
-                }.filter(|id| crate::hot_schema::valid_id(id))
+                schema_package_namespace(build,consumed,&module.package_root)
             })
             .clone();
         let Some(namespace) = namespace else { continue };
@@ -594,9 +599,8 @@ pub fn build_wbc_executable(
     build_lib2_inner(build, target, true, None)
 }
 
-/// Strict local-session lowering input. Scalar declared schema identities
-/// derive from the exact consumed manifest, not a live filesystem reread.
-/// Graph and typed collection schemas remain outside this proven lane.
+/// Strict local-session lowering input. Root-local declared schema identities
+/// derive only from the exact consumed manifest, not a live filesystem reread.
 #[doc(hidden)]
 pub fn build_lib2_checked_local(
     build: &Build,
@@ -615,17 +619,15 @@ fn build_lib2_inner(
     let project = build.program.as_ref();
     let checked_paths=consumed.is_some();
     if let Some(namespace)=consumed {
-        let reject=|| "E_WBC_BUILD_SESSION_SCHEMA: scalar root-local schema and valid consumed package stable_id required".to_owned();
-        if crate::hot_schema::graph::type_map_feature(project)||crate::hot_schema::graph::collection_feature(project){return Err(reject());}
+        let reject=|| "E_WBC_BUILD_SESSION_SCHEMA: root-local schema and valid consumed package stable_id required".to_owned();
         for def in project.structs.values(){
             for schema in [crate::hot_schema::read(def),crate::hot_schema::read_record(def)] {
-                let Some(schema)=schema.map_err(|_|reject())? else {continue;};
+                let Some(_schema)=schema.map_err(|_|reject())? else {continue;};
                 let module=&project.modules[def.module];
                 if !namespace.is_some_and(crate::hot_schema::valid_id)
                     || def.is_value||!def.type_params.is_empty()||def.generic_instance.is_some()
                     || module.package_root!=build.root
                     || crate::stable_symbols::module_path(module).ok().as_deref()!=Some(logical_module_path(build,module,true).as_str())
-                    || schema.fields.values().any(|field|!matches!(field.ty,Type::Bool|Type::Int(_)|Type::UInt(_)|Type::Float(_)|Type::Str))
                 {return Err(reject());}
             }
         }
@@ -633,8 +635,7 @@ fn build_lib2_inner(
     let mut report = BuildReport::default();
     let mut schema_type_map=if crate::hot_schema::graph::type_map_feature(project){
         let root=&project.modules[project.entry].package_root;
-        let namespace=crate::manifest::Manifest::load(root).ok().and_then(|manifest|manifest.package.stable_id)
-            .filter(|id|crate::hot_schema::valid_id(id)).ok_or("E_HOT_SCHEMA_INVALID: nominal schema map requires package stable_id")?;
+        let namespace=schema_package_namespace(build,consumed,root).ok_or("E_HOT_SCHEMA_INVALID: nominal schema map requires package stable_id")?;
         let mut modules=Vec::new();
         for module in &project.modules{
             if &module.package_root!=root{continue;}
@@ -1323,10 +1324,15 @@ fn build_lib2_inner(
     let mut lib = Lib2Image::new(target, image, code, stackmaps, None, Some(program))
         .map_err(|e: Lib2Error| format!("E_HYBRID_IMAGE: {e}"))?;
     let (schema_identities, schema_defaults) = collect_wbc_schema_metadata(build, consumed);
+    // Scoped admission cannot silently omit a marked declaration.
+    if checked_paths {
+        let count=project.structs.values().map(|def|usize::from(matches!(crate::hot_schema::read(def),Ok(Some(_))))+usize::from(matches!(crate::hot_schema::read_record(def),Ok(Some(_))))).sum::<usize>();
+        if schema_identities.len()!=count{return Err("E_WBC_BUILD_SESSION_SCHEMA: incomplete marked schema identities".into());}
+    }
     lib.schema_identities = schema_identities;
     lib.schema_defaults = schema_defaults;
     for def in project.structs.values(){if let Ok(Some(schema))=crate::hot_schema::read_record(def){if crate::record::v2::schema_v2(&schema){
-        let module=&project.modules[def.module];let namespace=crate::manifest::Manifest::load(&module.package_root).ok().and_then(|manifest|manifest.package.stable_id).filter(|id|crate::hot_schema::valid_id(id)).ok_or("E_RECORD_SCHEMA_INVALID: WNGR2 requires package stable_id")?;
+        let module=&project.modules[def.module];let namespace=schema_package_namespace(build,consumed,&module.package_root).ok_or("E_RECORD_SCHEMA_INVALID: WNGR2 requires package stable_id")?;
         let id=crate::stable_symbols::schema_identity_id(&namespace,"record",schema.id);
         if lib.schema_identities.binary_search_by(|entry|entry.schema_id.cmp(&id)).is_err(){return Err("E_RECORD_SCHEMA_INVALID: WNGR2 schema identity missing".into());}
     }}}
@@ -1336,9 +1342,7 @@ fn build_lib2_inner(
         let mut namespaces:HashMap<PathBuf,Option<String>>=HashMap::new();
         let mut namespace=|module:usize|{
             let root=&project.modules[module].package_root;
-            namespaces.entry(root.clone()).or_insert_with(||crate::manifest::Manifest::load(root)
-                .ok().and_then(|manifest|manifest.package.stable_id)
-                .filter(|id|crate::hot_schema::valid_id(id))).clone()
+            namespaces.entry(root.clone()).or_insert_with(||schema_package_namespace(build,consumed,root)).clone()
         };
         // Do not emit an erased graph image if a marked collection schema
         // lacks an author-declared persistent package namespace.

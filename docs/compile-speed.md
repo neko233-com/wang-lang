@@ -396,10 +396,11 @@ or existing generation writes. Actual consumed raw root manifest, optional
 lock absence/bytes and immutable SourceFile text are bound; no fallback
 sample or live schema namespace reread. Checked-path WBC lowering uses
 captured logical paths. The initial phase refused all explicit persistent
-schema identity; the follow-up admits root-local scalar marked hot/record
-classes from the exact consumed namespace (see the receipt below). Nested
-graphs, typed collections and WNGR2 still require ordinary build-lib,
-not stripped semantics.
+schema identity; the follow-ups admit root-local marked hot/record classes,
+including the existing checked graph, typed collection, cross-module
+nominal type-map and WNGR2 metadata lanes, from the exact consumed
+namespace (see the receipts below). Unsupported provenance or incomplete
+metadata refuses; no stripped semantics.
 See [protocol, admission and atomic pair publication](query-diagnostics.md#本地-wbc-检查构建候选会话首阶段-mac-arm64).
 
 Actual focused core held-publication/readset 3/3: exclusive directory
@@ -459,3 +460,31 @@ identical candidate bytes, and the two earlier archives remain intact.
 The session does not activate anything; the separate registry test is
 only present scalar migration/rollback evidence, not signed live update
 or full graph identity support. No new Linux or Windows claim.
+
+### Follow-up: consumed graph namespace and portable records, Mac arm64
+
+Actual grouped Wang 1.0.10 SHA-256
+`5edf6c7407460ca4ee8c103f7c8e233be5415b8e62a123af64678a59e1905973`:
+held generation core 4/4, cross-module hot schema 3/3, portable record
+graph 4/4, typed hot schema collections 5/5, CLI WBC session 4/4.
+Build lowering has exactly one namespace resolver: only ordinary one-shot
+mode reads manifests, whereas scoped mode uses the observed parsed root
+namespace for schema identities, cross-module nominal type map, WNGR2
+identities and typed hot globals. Scoped mode refuses non-root marked
+types, missing namespace, noncanonical checked paths or incomplete marked
+identity count. Existing checker/lowering/decoder conditions remain.
+
+The core readset fixture combines all four metadata lanes; changes the
+live manifest after checking, then verifies the old bytes remain exactly
+identical, old namespace is retained across metadata, publish refuses,
+mixed checked graphs/readsets refuse, and the current fresh namespace
+differs. Actual strict session old/new fixtures compare complete WBC and
+pack with ordinary cold builds, including cross-module nested hot fields,
+typed List field and hot root, and Map field. Independent WBC registry
+seeded read=35, compatible migration=63 after retained values plus new
+defaults; a different namespace is rejected and still reads 63. A WNGR2
+nested record exported from the candidate is imported and checks hp=17,
+count=2; the new candidate produces the same bytes and accepts the
+record. Missing namespace produces no generation and both earlier
+archives remain unchanged. No automatic activation, signing, arbitrary
+graph support, native build-bin, Linux or Windows session claim.

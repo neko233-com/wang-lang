@@ -709,7 +709,7 @@ mod tests {
         );
     }
     #[test]
-    fn scalar_schema_origin_is_the_consumed_manifest_not_live_path() {
+    fn graph_schema_origin_is_the_consumed_manifest_not_live_path() {
         use crate::hybrid::build::build_lib2_checked_local;
         use crate::wanglib::ArchiveTarget;
         let t = Temp::new();
@@ -719,7 +719,26 @@ mod tests {
             format!("[package]\nname='held-origin'\nentry='Lib.wang'\nstable_id='{namespace}'\n")
         };
         fs::write(&manifest, config("game.old")).unwrap();
-        fs::write(root.path().join("Lib.wang"),"@WangSchema(id=\"state\",version=1) class State{@WangField(id=1) hp:int;} pub fn Probe()->int{return 1;}").unwrap();
+        fs::write(
+            root.path().join("Leaf.wang"),
+            r#"@WangSchema(id="leaf",version=1)
+pub class Leaf{@WangField(id=1) hp:int;}"#,
+        )
+        .unwrap();
+        fs::write(
+            root.path().join("Lib.wang"),
+            r#"import "Leaf.wang" as Leaf;
+@WangSchema(id="state",version=1)
+class State{@WangField(id=1) child:Leaf.Leaf;@WangField(id=2) items:List<Leaf.Leaf>;}
+hot var state:State=new State{child:new Leaf.Leaf{hp:3},items:List.New()};
+hot var items:List<Leaf.Leaf> = List.New();
+@WangRecord(id="actor",version=1) class SaveActor{@WangField(id=1) hp:int;}
+@WangRecord(id="save",version=1) class Save{@WangField(id=1) actor:SaveActor;}
+var saved:Save=new Save{actor:new SaveActor{hp:5}};
+pub fn Probe()->int{return state.child.hp;}"#,
+        )
+        .unwrap();
+
         let mut publisher = WbcGenerationPublisher::new(&root, Path::new("out")).unwrap();
         let mut checker = crate::driver::SourceWatchSession::local_only_with_body_replay();
         let old = checker
@@ -728,11 +747,27 @@ mod tests {
         let observed = checker.checked_local_wbc_snapshot(&root, &old).unwrap();
         let (old_image, old_bytes, _) =
             build_lib2_checked_local(&old, &observed, ArchiveTarget::Server).unwrap();
-        assert_eq!(old_image.schema_identities[0].package_namespace, "game.old");
+        assert_eq!(old_image.schema_identities.len(), 4);
+        assert!(old_image
+            .schema_identities
+            .iter()
+            .all(|s| s.package_namespace == "game.old"));
+        assert_eq!(
+            old_image.schema_type_map.as_ref().unwrap().namespace,
+            "game.old"
+        );
+        assert!(!old_image.hot_graph_globals.is_empty());
         fs::write(&manifest, config("game.new")).unwrap();
         let (old_again, after_edit, _) =
             build_lib2_checked_local(&old, &observed, ArchiveTarget::Server).unwrap();
-        assert_eq!(old_again.schema_identities[0].package_namespace, "game.old");
+        assert!(old_again
+            .schema_identities
+            .iter()
+            .all(|s| s.package_namespace == "game.old"));
+        assert_eq!(
+            old_again.schema_type_map.as_ref().unwrap().namespace,
+            "game.old"
+        );
         assert_eq!(old_bytes, after_edit);
         assert!(observed.verify_current(&publisher).is_err());
         assert!(publisher
@@ -748,7 +783,14 @@ mod tests {
         assert!(build_lib2_checked_local(&old, &fresh, ArchiveTarget::Server).is_err());
         let (new_image, new_bytes, _) =
             build_lib2_checked_local(&current, &fresh, ArchiveTarget::Server).unwrap();
-        assert_eq!(new_image.schema_identities[0].package_namespace, "game.new");
+        assert!(new_image
+            .schema_identities
+            .iter()
+            .all(|s| s.package_namespace == "game.new"));
+        assert_eq!(
+            new_image.schema_type_map.as_ref().unwrap().namespace,
+            "game.new"
+        );
         assert_ne!(
             old_image.schema_identities[0].schema_id,
             new_image.schema_identities[0].schema_id

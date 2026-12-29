@@ -458,7 +458,7 @@ fn consumed_scalar_schema_generation_and_registry_rollback() {
     );
     assert!(registry.load(&different).is_err());
     assert_eq!(probe(&mut registry), BcValue::I64(27));
-    schema_manifest(root, Some("game.example"));
+    schema_manifest(root, None);
     fs::write(
         root.join("Lib.wang"),
         r#"@WangSchema(id="leaf",version=1)
@@ -471,10 +471,150 @@ pub fn Probe(seed:int)->int{return seed;}"#,
     let graph = session.request("build");
     assert_eq!(graph["code"], "E_WBC_BUILD_SESSION_SCHEMA", "{graph}");
     assert!(!root.join("candidate/generation-0004").exists());
+    schema_manifest(root, Some("game.example"));
     fs::write(root.join("Lib.wang"), SCHEMA_V2).unwrap();
     let recovery = session.request("build");
     check_ok(&recovery, false);
     assert_eq!(artifact(root, &recovery, 4, 99), new);
+    assert_eq!(
+        fs::read(root.join("candidate/generation-0001/program.wanglib")).unwrap(),
+        old
+    );
+    assert_eq!(
+        fs::read(root.join("candidate/generation-0002/program.wanglib")).unwrap(),
+        new
+    );
+    session.finish(1);
+}
+
+const GRAPH_RECORD: &str = r#"
+@WangRecord(id="save.actor",version=1)
+class SaveActor{@WangField(id=1) hp:int;}
+@WangRecord(id="save.snapshot",version=1)
+class Snapshot{@WangField(id=1) actor:SaveActor; @WangField(id=2) count:int;}
+var saved:Snapshot=new Snapshot{actor:new SaveActor{hp:17},count:2};
+"#;
+const GRAPH_OLD: &str = r#"
+import "Leaf.wang" as Leaf;
+@WangSchema(id="game.root",version=1)
+class Root{@WangField(id=1) actor:Leaf.Actor; @WangField(id=2) items:List<Leaf.Actor>;@WangField(id=3) lookup:Map<string,Leaf.Actor>;}
+hot var state:Root=new Root{actor:new Leaf.Actor{hp:19},items:List.New(),lookup:Map.New()};
+hot var items:List<Leaf.Actor> = List.New();
+pub fn Seed()->int{state.items.Push(new Leaf.Actor{hp:3});items.Push(new Leaf.Actor{hp:5});state.lookup.Set("k",new Leaf.Actor{hp:7});return 1;}
+pub fn Probe(seed:int)->int{
+    var value=state.actor.hp+seed;
+    if(state.items.Len()>0){value+=state.items.Get(0).hp;}
+    if(items.Len()>0){value+=items.Get(0).hp;}
+    if(state.lookup.Has("k")){value+=state.lookup.Get("k").hp;}
+    return value;
+}
+"#;
+const GRAPH_NEW: &str = r#"
+import "Leaf.wang" as Leaf;
+@WangSchema(id="game.root",version=2)
+class Root{@WangField(id=1) player:Leaf.Actor; @WangField(id=2) members:List<Leaf.Actor>;@WangField(id=3) byName:Map<string,Leaf.Actor>;}
+hot var state:Root=new Root{player:new Leaf.Actor{health:-1,level:99},members:List.New(),byName:Map.New()};
+hot var items:List<Leaf.Actor> = List.New();
+pub fn Seed()->int{return 1;}
+pub fn Probe(seed:int)->int{
+    var value=state.player.health+state.player.level+seed;
+    if(state.members.Len()>0){value+=state.members.Get(0).health+state.members.Get(0).level;}
+    if(items.Len()>0){value+=items.Get(0).health+items.Get(0).level;}
+    if(state.byName.Has("k")){value+=state.byName.Get("k").health+state.byName.Get("k").level;}
+    return value;
+}
+"#;
+fn graph_fixture(root: &Path, new: bool) {
+    let body = if new { GRAPH_NEW } else { GRAPH_OLD };
+    fs::write(root.join("Lib.wang"), format!("{body}\n{GRAPH_RECORD}")).unwrap();
+    fs::write(
+        root.join("Leaf.wang"),
+        if new {
+            r#"@WangSchema(id="game.actor",version=2)
+pub class Actor{@WangField(id=1) health:int;@WangField(id=2) @Default(7) level:int;}"#
+        } else {
+            r#"@WangSchema(id="game.actor",version=1) pub class Actor{@WangField(id=1) hp:int;}"#
+        },
+    )
+    .unwrap();
+}
+#[test]
+fn consumed_graph_schema_and_portable_record_candidates() {
+    use wang_core::{BufferHost, Value as HostValue, Vm};
+    let scratch = Scratch(support::exclusive_temp_dir("wbc-build-graph-session"));
+    let root = &scratch.0;
+    schema_manifest(root, Some("game.graph"));
+    graph_fixture(root, false);
+    let mut session = Session::open(root, "candidate");
+    let first = session.request("build");
+    check_ok(&first, false);
+    let old = artifact(root, &first, 1, 20);
+    cold_matches(root, &first, &old);
+    graph_fixture(root, true);
+    let second = session.request("build");
+    check_ok(&second, false);
+    let new = artifact(root, &second, 2, 99);
+    cold_matches(root, &second, &new);
+    let decode = |b: &[u8]| wang_core::hybrid::Lib2Image::decode(b).unwrap();
+    for image in [decode(&old), decode(&new)] {
+        assert_eq!(image.schema_identities.len(), 4);
+        assert!(image
+            .schema_identities
+            .iter()
+            .all(|s| s.package_namespace == "game.graph"));
+        let map = image
+            .schema_type_map
+            .as_ref()
+            .expect("cross-module type map");
+        assert_eq!(map.namespace, "game.graph");
+        assert!(map.modules.iter().any(|(_, path)| path == "Leaf.wang"));
+        assert!(map.modules.iter().any(|(_, path)| path == "Lib.wang"));
+        assert!(!image.hot_graph_globals.is_empty());
+    }
+    let mut registry = HybridRegistry::new();
+    registry.load(&old).unwrap();
+    let seed = registry
+        .export_names()
+        .into_iter()
+        .find(|n| n.ends_with(".Seed"))
+        .unwrap();
+    assert_eq!(registry.call_export(&seed, &[]).unwrap(), BcValue::I64(1));
+    assert_eq!(probe(&mut registry), BcValue::I64(35));
+    registry.load(&new).unwrap();
+    assert_eq!(probe(&mut registry), BcValue::I64(63));
+    let mut vm = Vm::new(BufferHost::default());
+    vm.load_hybrid_module(&old).unwrap();
+    let persisted = vm.export_hybrid_record("", "saved").unwrap();
+    assert!(persisted.starts_with(b"WNGR\x02"));
+    let HostValue::Obj(snapshot) = vm
+        .import_hybrid_record("save.snapshot", &persisted)
+        .unwrap()
+    else {
+        panic!("snapshot")
+    };
+    let snapshot = snapshot.borrow();
+    assert!(matches!(snapshot.get("count"), Some(HostValue::Int(2))));
+    let Some(HostValue::Obj(actor)) = snapshot.get("actor") else {
+        panic!("actor")
+    };
+    assert!(matches!(actor.borrow().get("hp"), Some(HostValue::Int(17))));
+    let mut next = Vm::new(BufferHost::default());
+    next.load_hybrid_module(&new).unwrap();
+    assert_eq!(next.export_hybrid_record("", "saved").unwrap(), persisted);
+    assert!(next
+        .import_hybrid_record("save.snapshot", &persisted)
+        .is_ok());
+    schema_manifest(root, None);
+    let missing = session.request("build");
+    assert_eq!(missing["code"], "E_WBC_BUILD_SESSION_SCHEMA", "{missing}");
+    assert!(!root.join("candidate/generation-0003").exists());
+    schema_manifest(root, Some("game.other"));
+    let other = session.request("build");
+    check_ok(&other, false);
+    let different = artifact(root, &other, 3, 99);
+    cold_matches(root, &other, &different);
+    assert!(registry.load(&different).is_err());
+    assert_eq!(probe(&mut registry), BcValue::I64(63));
     assert_eq!(
         fs::read(root.join("candidate/generation-0001/program.wanglib")).unwrap(),
         old

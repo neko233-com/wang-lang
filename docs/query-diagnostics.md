@@ -122,13 +122,16 @@ Windows 及其他目标明确 `E_WBC_BUILD_SESSION_PLATFORM` 拒绝，不回退
 输出目录、不降低代码；build 仍从该次已验证图执行实际完整 WBC 降低
 及容器校验，明确拒绝 unresolved/skipped/native slab/source fallback。
 接受根包内标注 `@WangSchema` / `@WangRecord` 的非泛型普通类，
-字段限 bool/int/uint/float/string，使用实际发现/解析 manifest 时
-消费的有效 `[package].stable_id`，与该次 checked Arc、profile 和模块
-策略绑定；绝不为 schema 重读活体 manifest 或重新解释 source path。
-嵌套 graph、typed collection、WNGR2 和跨包身份尚不接纳；缺少合法 namespace
-或不支持的 schema 返回 `E_WBC_BUILD_SESSION_SCHEMA`，不要移除标注
-掩盖拒绝，使用原普通 build-lib。普通未标注类仍按完整 WBC lowering
-判定；发布只产生候选，仍不自动激活。
+包括现有 checked schema 支持的标量、嵌套 hot graph、typed collection、
+根包内跨模块 nominal schema 与 WNGR2（保留普通 WNGR2 本身的同模块
+约束），使用实际发现/解析 manifest 时消费的有效 `[package].stable_id`，
+与当次 checked Arc、profile 和模块策略绑定；同一 namespace 提供器覆盖
+schema、type map、typed hot root 和 WNGR2 metadata，绝不重读活体
+manifest 或重新解释 source path。
+缺失合法 namespace、跨包 schema 或不完整身份集合返回
+`E_WBC_BUILD_SESSION_SCHEMA`，既有 schema/执行契约不变，无法完整
+降低仍拒绝。不要移除标注掩盖拒绝，使用原普通 build-lib。发布只产生
+候选，仍不自动激活，也不扩大运行时既有 schema graph 支持。
 
 首次有效 build 才独占创建 output root。每次成功生成
 `<leaf>/generation-000N/program.wanglib` 与 `program.pack.json`；
