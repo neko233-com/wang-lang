@@ -1050,6 +1050,9 @@ impl WangEngine {
     }
 
     fn write_out(&mut self,out:*mut WangValue,value:&Value,source_type:Option<&wang_core::Type>)->WangStatus{
+        // Erased results project the original cell as opaque, never as a
+        // new typed mutable owner.
+        let value=value.erased_collection_inner().unwrap_or(value);
         if out.is_null() {
             return WangStatus::Null;
         }

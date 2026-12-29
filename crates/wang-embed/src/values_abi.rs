@@ -198,6 +198,9 @@ impl ValueRegistry {
         let entry=self.entries.get(&parent).ok_or(WangStatus::StaleHandle)?;
         let origin=entry.origin.clone();
         let host_managed=entry.host_managed;
+        if let Some(raw)=value.erased_collection_inner(){
+            return self.register_projected(raw.clone(),origin,Projection::OpaqueGuest,false);
+        }
         let declared=if is_collection(&value){
             match (&entry.value,key,&origin.source_fields){
                 (Value::Obj(obj),Some(key),Some(authority))=>authority.public_type(obj,key).ok().cloned(),

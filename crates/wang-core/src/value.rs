@@ -538,6 +538,9 @@ pub enum Value {
     Str(Rc<str>),
     Json(Rc<RefCell<JsonValue>>),
     Array(Rc<RefCell<Vec<Value>>>),
+    /// Checked scalar collection erasure carries exact type metadata and the same backing cell.
+    #[doc(hidden)]
+    ErasedCollection(Rc<crate::ir::erased_collection::ErasedCollection>),
     List(Rc<RefCell<Vec<Value>>>),
     Map(Rc<RefCell<Vec<(Value, Value)>>>),
     Set(Rc<RefCell<Vec<Value>>>),
@@ -740,6 +743,13 @@ impl Value {
         matches!(self, Value::Rc(_) | Value::RcFromArc(_))
     }
 
+    /// Read-only access to the original collection for opaque host/display
+    /// projection. Does not grant a typed mutable restore.
+    #[doc(hidden)]
+    pub fn erased_collection_inner(&self)->Option<&Value>{
+        match self{Value::ErasedCollection(value)=>Some(value.inner()),_=>None}
+    }
+
     pub fn type_name(&self) -> String {
         match self {
             Value::Void => "void".to_string(),
@@ -758,6 +768,7 @@ impl Value {
             Value::Str(_) => "string".to_string(),
             Value::Json(_) => "json".to_string(),
             Value::Array(_) => crate::ir::SequenceKind::Array.concrete_name().unwrap().to_string(),
+            Value::ErasedCollection(value)=>value.inner().type_name(),
             Value::List(_) => crate::ir::SequenceKind::List.concrete_name().unwrap().to_string(),
             Value::Map(_) => "map".to_string(),
             Value::Set(_) => "set".to_string(),
@@ -782,6 +793,7 @@ impl Value {
 
     pub fn display(&self) -> String {
         match self {
+            Value::ErasedCollection(value)=>value.inner().display(),
             Value::Void => String::new(),
             Value::Bool(v) => v.to_string(),
             Value::PayloadEnum(key, _) => format!("enum {}", key.rsplit("::").next().unwrap_or(key)),
@@ -1087,6 +1099,8 @@ fn equal_depth(a: &Value, b: &Value, depth: usize) -> bool {
     if depth > MAX_STRUCTURAL_EQUALITY_DEPTH {
         return false;
     }
+    let a=a.erased_collection_inner().unwrap_or(a);
+    let b=b.erased_collection_inner().unwrap_or(b);
     match (a, b) {
         (Value::Void, Value::Void) => true,
         (Value::Bool(a), Value::Bool(b)) => a == b,

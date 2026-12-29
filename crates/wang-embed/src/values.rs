@@ -93,6 +93,7 @@ pub fn value_to_abi(value: &Value, scratch: &mut String) -> WangValue {
 /// A callback-only string view points into the immutable Wang value. The
 /// original argument slice must outlive both the call and result conversion.
 pub(crate) fn borrowed_value(value: &Value) -> WangValue {
+    let value=value.erased_collection_inner().unwrap_or(value);
     let mut out = WangValue::default();
     if runtime_resource(value) {
         out.kind = WangValueKind::Unsupported as i32;

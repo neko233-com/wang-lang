@@ -3299,7 +3299,7 @@ pub fn call_builtin<H: Host>(
         "Random.Float" => Ok(Value::Float(vm.random_f64())),
         "Len" => {
             let value = arg(&args, 0, module, span)?;
-            match value {
+            match value.erased_collection_inner().unwrap_or(&value) {
                 Value::Str(s) => Ok(Value::Int(s.chars().count() as i64)),
                 Value::Array(items) => Ok(Value::Int(items.borrow().len() as i64)),
                 Value::List(items) => Ok(Value::Int(items.borrow().len() as i64)),
@@ -4377,7 +4377,7 @@ pub fn call_builtin<H: Host>(
 
 #[cfg(not(target_arch = "wasm32"))]
 fn wang_data_to_json(value: &Value) -> Result<JsonValue, String> {
-    Ok(match value {
+    Ok(match value.erased_collection_inner().unwrap_or(value) {
         Value::Void => JsonValue::Null,
         Value::Bool(b) => JsonValue::Bool(*b),
         Value::Int(i) => JsonValue::from(*i),
@@ -5390,7 +5390,7 @@ pub(crate) fn wj_to_value(w: crate::json_order::WangJson) -> Value {
 }
 
 pub(crate) fn value_json_write(v: &Value, out: &mut String, module: usize, span: Span) -> R<()> {
-    match v {
+    match v.erased_collection_inner().unwrap_or(v) {
         Value::Void => out.push_str("null"),
         Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
         Value::Int(i) => out.push_str(&i.to_string()),
@@ -6316,7 +6316,7 @@ fn sys_err_value(kind: &str, message: String, path: String) -> Value {
 #[cfg(not(target_arch = "wasm32"))]
 fn sys_exec(args: &[Value], module: usize, span: Span) -> R<Value> {
     let program = as_str(&arg(args, 0, module, span)?, module, span)?;
-    let argv: Vec<String> = match args.get(1) {
+    let argv: Vec<String> = match args.get(1).map(|value|value.erased_collection_inner().unwrap_or(value)) {
         Some(Value::Array(items)) | Some(Value::List(items)) => items
             .borrow()
             .iter()

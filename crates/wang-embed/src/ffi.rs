@@ -913,6 +913,7 @@ fn retain_child(
         | Value::Map(_)
         | Value::Set(_)
         | Value::Queue(_)
+        | Value::ErasedCollection(_)
         | Value::Obj(_) => write_handle_out(engine.value_register_child(parent,child,key.as_deref()),out),
         _ => WangStatus::UnsupportedValue.as_i32(),
     }

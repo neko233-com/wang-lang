@@ -2833,6 +2833,10 @@ impl Lower<'_> {
                 }
                 match kind {
                     Kind::Ref => {
+                        // A raw Ref carries no generic collection identity.
+                        // Refuse this lane until creation-verified erasure is
+                        // available; never emit an unchecked collection Copy.
+                        if crate::ir::erased_collection::is_collection(ty){return None;}
                         let dst = self.reg(Kind::Ref)?;
                         self.emit(Op::Copy(dst, src))?;
                         return Some(dst);

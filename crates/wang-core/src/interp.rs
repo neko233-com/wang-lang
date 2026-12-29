@@ -3412,6 +3412,10 @@ impl<H: Host> Vm<H> {
         expr: &Expr,
     ) -> Result<Value, RuntimeError> {
         let ty = self.expr_type(expr.id);
+        let erased=if ty==Type::Any||crate::ir::erased_collection::is_collection(&ty){
+            self.project.as_ref().and_then(|p|p.collection_erasure_sites.get(&expr.id)).cloned()
+        }else{None};
+        let ty=erased.clone().unwrap_or(ty);
         // Typed handles have no generic runtime representation. A stale
         // descriptor or a leaked local must not reach Boolean Await/Join.
         if matches!(ty, Type::TaskResult(_))
@@ -3423,7 +3427,8 @@ impl<H: Host> Vm<H> {
         }
         let concrete_list = matches!(ty, Type::List(_));
         let value = self.eval_checked(module, scopes, expr, ty)?;
-        Ok(Self::retag_checked_list(concrete_list, value))
+        let value=Self::retag_checked_list(concrete_list,value);
+        if let Some(ty)=erased.as_ref(){erase_collection(value,ty,module,expr.span)}else{Ok(value)}
     }
 
     fn retag_checked_list(concrete_list: bool, value: Value) -> Value {
@@ -4948,6 +4953,15 @@ fn float_value(v: f64, ty: &Type) -> Value {
     }
 }
 
+fn erase_collection(value:Value,ty:&Type,module:usize,span:Span)->Result<Value,RuntimeError>{
+    use crate::ir::erased_collection::{Descriptor,ErasedCollection};
+    // Unsupported nested/nominal carriers remain opaque and cannot grant
+    // a generic restore. Preserve their existing dynamic display/host read.
+    let Some(descriptor)=Descriptor::of(ty)else{return Ok(value)};
+    ErasedCollection::new(descriptor,value).map(|value|Value::ErasedCollection(Rc::new(value)))
+        .ok_or_else(||RuntimeError::new(module,span,"checked collection erasure has incompatible backing cell").with_code("E_ANY_COLLECTION_IDENTITY"))
+}
+
 fn cast_value(
     value: Value,
     ty: &Type,
@@ -4963,8 +4977,13 @@ fn cast_value(
             "cannot restore a typed channel from an erased value",
         ));
     }
-    if matches!(source, Some(Type::Any)) {
+    if matches!(source, Some(Type::Any)) || matches!(source,Some(Type::TypeParam))&&crate::ir::erased_collection::is_collection(ty) {
         return checked_any_cast(value, ty, project, module, span);
+    }
+    if *ty==Type::Any{
+        if let Some(source)=source.filter(|from|crate::ir::erased_collection::is_collection(from)){
+            return erase_collection(value,source,module,span);
+        }
     }
     match ty {
         Type::Int(int_ty) => Ok(Value::Int(int_ty.wrap(value.as_i64().unwrap_or(0)))),
@@ -5011,6 +5030,13 @@ fn checked_any_cast(
     module: usize,
     span: Span,
 ) -> Result<Value, RuntimeError> {
+    if crate::ir::erased_collection::is_collection(ty){
+        use crate::ir::erased_collection::Descriptor;
+        if let (Value::ErasedCollection(erased),Some(wanted))=(&value,Descriptor::of(ty)){
+            if let Some(restored)=erased.restore(wanted){return Ok(restored);}
+        }
+        return Err(RuntimeError::new(module,span,format!("cannot restore exact collection identity from `any` as `{ty}`")).with_code("E_ANY_COLLECTION_IDENTITY"));
+    }
     let ok = match ty {
         Type::Any | Type::TypeParam => true,
         Type::GenericSlot { .. } => false,
@@ -5042,16 +5068,12 @@ fn checked_any_cast(
         Type::Bytes => matches!(value, Value::Bytes(_)),
         Type::MemView => matches!(value, Value::MemView(_)),
         Type::Ptr => matches!(value, Value::Ptr(_)),
-        Type::Array(_) => matches!(value, Value::Array(_)),
+        Type::Array(_) => false,
         Type::FixedFieldArray(_) | Type::PackedFloat32List | Type::PackedFloat32Read | Type::PackedFloat32Write
         | Type::PackedInt32List | Type::PackedInt32Read | Type::PackedInt32Write
         | Type::PackedUInt32List | Type::PackedUInt32Read | Type::PackedUInt32Write => false, // no standalone runtime value
-        Type::List(_) | Type::ReadOnlyList(_) => {
-            matches!(value, Value::List(_) | Value::Array(_))
-        }
-        Type::Map(_, _) | Type::ReadOnlyMap(_, _) => matches!(value, Value::Map(_)),
-        Type::Set(_) | Type::ReadOnlySet(_) => matches!(value, Value::Set(_)),
-        Type::Queue(_) => matches!(value, Value::Queue(_)),
+        Type::List(_) | Type::ReadOnlyList(_) | Type::Map(..) | Type::ReadOnlyMap(..)
+        | Type::Set(_) | Type::ReadOnlySet(_) | Type::Queue(_) => false,
         Type::Channel(_) => false, // the opaque handle cannot prove a payload type
         Type::Rc(_) => value.is_local_rc(),
         Type::Arc(_) => matches!(value, Value::Arc(_)),

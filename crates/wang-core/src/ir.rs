@@ -6,6 +6,7 @@ use crate::types::{FloatTy, IntTy, Type, UIntTy};
 use crate::Span;
 
 mod any_integer;
+pub mod erased_collection;
 pub use any_integer::IntegerPayload;
 mod assertion;
 pub use assertion::{Assertion, AssertionFailure, AssertionInput};

@@ -573,6 +573,8 @@ pub struct CheckedProject {
     direct_tcp_receives: HashSet<ExprId>,
     /// Exact immutable local read ID to its checked constructor ID.
     pub(crate) class_equality_origins: HashMap<ExprId, ExprId>,
+    // Sparse exact pre-coercion collection origins at actual Any boundaries.
+    pub(crate) collection_erasure_sites: HashMap<ExprId,Type>,
     pub(crate) class_equality_unchecked_write: bool,
     pub(crate) resumable_tasks: HashMap<String, crate::ir::ContinuationPlan>,
     const_eval_returns: HashMap<ExprId, crate::ir::ConstantScalar>,
@@ -1062,6 +1064,7 @@ fn check_profile(
         tcp_send_window_requests: Vec::new(),
         direct_tcp_receives: HashSet::new(),
         class_equality_origins: HashMap::new(),
+        collection_erasure_sites: HashMap::new(),
         class_equality_unchecked_write: false,
         async_depth: 0,
         async_views: Default::default(),
@@ -1375,6 +1378,7 @@ struct Checker {
     tcp_send_window_requests: Vec<(ExprId, usize, Span)>,
     direct_tcp_receives: HashSet<ExprId>,
     class_equality_origins: HashMap<ExprId, ExprId>,
+    collection_erasure_sites: HashMap<ExprId,Type>,
     class_equality_unchecked_write: bool,
     async_depth: usize,
     async_views: async_view::Boundary,
@@ -2703,6 +2707,7 @@ impl Checker {
             tcp_send_windows: HashMap::new(),
             direct_tcp_receives: self.direct_tcp_receives.clone(),
             class_equality_origins: std::mem::take(&mut self.class_equality_origins),
+            collection_erasure_sites: std::mem::take(&mut self.collection_erasure_sites),
             class_equality_unchecked_write: self.class_equality_unchecked_write,
             resumable_tasks: HashMap::new(),
             const_eval_returns: HashMap::new(),
@@ -3431,6 +3436,7 @@ impl Checker {
                         self.error(self.current_module, v.span, "cannot return a value struct as `any`");
                     }
                     if self.current_ret == Type::Any {
+                        if crate::ir::erased_collection::is_collection(&actual){self.collection_erasure_sites.insert(v.id,actual.clone());}
                         if actual == Type::Void && !self.is_script_echo(v, *span) {
                             self.reject_void_value(self.current_module, v.span);
                         }
@@ -3687,6 +3693,7 @@ impl Checker {
     }
 
     fn check_expr_context(&mut self, e: &Expr, expected: Option<&Type>, context: ExprContext) -> Type {
+        self.collection_erasure_sites.remove(&e.id);
         let actual = self.check_expr_inner(e, expected, context);
         if matches!(actual,Type::OwnedCallable(_))
             &&(self.scoped_callable_operand!=Some(e.id)||expected.is_none_or(|t|*t!=actual)||!self.runtime_delegate_context||self.in_global_init||self.loop_depth!=0){
@@ -4642,6 +4649,9 @@ impl Checker {
                 return Type::Error;
             }
         }
+        if *expected==Type::Any&&crate::ir::erased_collection::is_collection(&actual){
+            self.collection_erasure_sites.insert(e.id,actual);
+        }else if *expected!=Type::Any{self.collection_erasure_sites.remove(&e.id);}
         self.set_type(e.id, expected.clone());
         expected.clone()
     }
