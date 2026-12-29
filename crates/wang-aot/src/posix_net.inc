@@ -36,11 +36,6 @@ static int pn_is_nonblocking(int fd) {
     int flags = fcntl(fd, F_GETFL);
     return flags >= 0 && (flags & O_NONBLOCK);
 }
-static int pn_set_mode(int fd, int enabled) {
-    int flags = fcntl(fd, F_GETFL);
-    if (flags < 0) return -1;
-    return fcntl(fd, F_SETFL, enabled ? flags | O_NONBLOCK : flags & ~O_NONBLOCK);
-}
 static int pn_would_block(int error) {
     return error == EAGAIN || error == EWOULDBLOCK;
 }
@@ -283,9 +278,9 @@ static int pn_send_full(int fd, const char *data, size_t len) {
     return 0;
 }
 
-static ssize_t pn_send_count(int fd, const char *data, size_t len, int *error) {
+static ssize_t pn_send_count_mode(int fd, const char *data, size_t len, int *error, int nonblocking) {
     *error = 0;
-    if (!pn_is_nonblocking(fd)) {
+    if (!nonblocking) {
         *error = pn_send_full(fd, data, len);
         return *error ? 0 : (ssize_t)len;
     }
@@ -301,6 +296,9 @@ static ssize_t pn_send_count(int fd, const char *data, size_t len, int *error) {
     } while (n < 0 && errno == EINTR);
     if (n < 0 && !pn_would_block(errno)) *error = errno;
     return n;
+}
+static ssize_t pn_send_count(int fd, const char *data, size_t len, int *error) {
+    return pn_send_count_mode(fd, data, len, error, pn_is_nonblocking(fd));
 }
 static ssize_t pn_recv(int fd, char *data, size_t len) {
     ssize_t n;
@@ -382,7 +380,7 @@ slot_t wang_posix_recv_into(int64_t op, slot_t id, slot_t bytes, slot_t offset, 
         }
         pthread_mutex_lock(&pn_guard);
         for (unsigned i = 0; i < used; ++i) {
-            int removed = pn_unpin_poll_locked(pins[i]);
+            int removed = pn_unpin_locked(pins[i]);
             short event = fds[i].revents;
             results[i] = (unsigned char)(removed ? 16U : ((event & POLLIN ? 1 : 0) | (event & POLLOUT ? 2 : 0) |
                 (event & POLLHUP ? 4 : 0) | (event & POLLERR ? 8 : 0) | (event & POLLNVAL ? 16 : 0)));
@@ -407,19 +405,19 @@ slot_t wang_posix_recv_into(int64_t op, slot_t id, slot_t bytes, slot_t offset, 
         TWangStr *buf = (TWangStr *)(intptr_t)bytes;
         if (!buf || (buf->owner && buf->owner != buf) || offset < 0 || length < 0 || length > 2147483647 ||
             (uint64_t)offset > buf->len || (uint64_t)length > buf->len - (uint64_t)offset) return -2;
-        int fd = pn_borrow(id, PX_STREAM, NULL, 0);
-        if (fd < 0) return -2;
-        if (!length) { close(fd); return 0; }
+        int nonblocking = 0;
+        PxSocket *pin = pn_pin_stream(id, &nonblocking);
+        if (!pin) return -2;
+        if (!length) { pn_unpin_stream(pin); return 0; }
         if (op == 18) {
             int error = 0;
-            ssize_t count = pn_send_count(fd, buf->data + offset, (size_t)length, &error);
-            close(fd);
+            ssize_t count = pn_send_count_mode(pin->fd, buf->data + offset, (size_t)length, &error, nonblocking);
+            pn_unpin_stream(pin);
             return error || !count ? -2 : count;
         }
-        int nonblocking = pn_is_nonblocking(fd);
-        ssize_t count = pn_recv(fd, buf->data + offset, (size_t)length);
+        ssize_t count = pn_recv(pin->fd, buf->data + offset, (size_t)length);
         int error = errno;
-        close(fd);
+        pn_unpin_stream(pin);
         if (count < 0) return nonblocking && pn_would_block(error) ? -1 : -2;
         return count;
     }
@@ -582,18 +580,7 @@ slot_t wang_posix_net(int64_t op, slot_t a, slot_t b, slot_t c) {
             if (n < 0) return wang_result_new(1, 3);
             return wang_result_new(0, reply);
         }
-        case T_SYS_NET_SET_NONBLOCKING: {
-            enum PxSocketKind kind;
-            int fd = pn_borrow(a, PX_ANY, &kind, 1);
-            if (fd < 0) return 0;
-            if (kind != PX_STREAM && kind != PX_LISTENER) {
-                close(fd);
-                return pn_fail("expected TCP handle, got %lld", (long long)a);
-            }
-            int error = pn_set_mode(fd, b != 0) ? errno : 0;
-            close(fd);
-            return error ? pn_fail("set_nonblocking on handle %lld: %s", (long long)a, strerror(error)) : 0;
-        }
+        case T_SYS_NET_SET_NONBLOCKING: return pn_set_handle_mode(a, b != 0);
         case T_SYS_NET_ACCEPT: {
             int fd = pn_borrow(a, PX_LISTENER, NULL, 1);
             if (fd < 0) return 0;

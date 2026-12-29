@@ -72,7 +72,38 @@ fn RecoverableSendWindowReportsBoundedBackpressure() {
     Net.Close(peer);
     Net.Close(listener);
 }
+@Test
+fn RecoverableModeTransitionsDistinguishBlockingTimeout() {
+    const listener = Net.TcpListen("127.0.0.1:0");
+    Net.TcpSetNonblocking(listener, true);
+    const client = Net.TryTcpOpen(Net.LocalAddr(listener), 2000);
+    Assert(client > 0);
+    var peer = Net.TcpAccept(listener);
+    var retries = 100;
+    while (peer == -1 && retries > 0) {
+        Time.SleepMs(1);
+        peer = Net.TcpAccept(listener);
+        retries -= 1;
+    }
+    Assert(peer > 0);
+    Net.SetTimeout(peer, 30);
+    const buffer = Bytes.New(1);
+    // Accepted sockets are blocking even if the listener was nonblocking.
+    AssertEq(Net.TryTcpRecvInto(peer, buffer, 0, 1), -2);
+    Net.TcpSetNonblocking(peer, true);
+    AssertEq(Net.TryTcpRecvInto(peer, buffer, 0, 1), -1);
+    Net.TcpSetNonblocking(peer, false);
+    AssertEq(Net.TryTcpRecvInto(peer, buffer, 0, 1), -2);
+    buffer[0] = 99;
+    AssertEq(Net.TryTcpSendWindow(client, buffer, 0, 1), 1);
+    AssertEq(Net.TryTcpRecvInto(peer, buffer, 0, 1), 1);
+    AssertEq(buffer[0], 99);
+    Net.Close(peer);
+    Net.Close(client);
+    Net.Close(listener);
+}
 fn main() {
+    RecoverableModeTransitionsDistinguishBlockingTimeout();
     ConnectRefusalDoesNotTrapOrLeakProbe();
     RecoverableWindowRoundtripDistinguishesProgressEofAndError();
     RecoverableSendWindowReportsBoundedBackpressure();

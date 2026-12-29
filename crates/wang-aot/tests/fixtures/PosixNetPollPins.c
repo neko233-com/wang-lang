@@ -12,7 +12,9 @@
 #include <sys/socket.h>
 #include <unistd.h>
 typedef int64_t slot_t;
+static int expected_trap;
 static int64_t pn_fail(const char *format, ...) {
+    if (expected_trap && strstr(format, "active I/O")) return -2;
     fprintf(stderr, "unexpected trap: %s\n", format);
     abort();
 }
@@ -34,7 +36,7 @@ static void stream_race(void) {
         pins[i] = pn_pin_poll_locked(id, i % 2 ? 1U : 2U);
         REQUIRE(pins[i] && pins[i]->fd == oldfd);
     }
-    REQUIRE(pins[0]->poll_pins == 256);
+    REQUIRE(pins[0]->pins == 256);
     REQUIRE(!pn_pin_poll_locked(id, 4));
     pthread_mutex_unlock(&pn_guard);
     pthread_t closer;
@@ -54,7 +56,7 @@ static void stream_race(void) {
     REQUIRE(!pn_pin_poll_locked(id, 1));
     REQUIRE(pn_find_locked(successor)->fd == fresh[0]);
     for (unsigned i = 0; i < 256; ++i) {
-        REQUIRE(pn_unpin_poll_locked(pins[i]) == 1);
+        REQUIRE(pn_unpin_locked(pins[i]) == 1);
         if (i != 255) REQUIRE(fcntl(oldfd, F_GETFD) >= 0);
     }
     pthread_mutex_unlock(&pn_guard);
@@ -63,6 +65,43 @@ static void stream_race(void) {
     REQUIRE(recv(fresh[0], &byte, 1, 0) == 1 && byte == 'z');
     REQUIRE(pn_close(successor) == 0);
     close(fresh[1]); close(pair[1]);
+}
+static void stream_io_pin_race(void) {
+    int pair[2], fresh[2];
+    REQUIRE(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0);
+    const int fd = pair[0];
+    int64_t id = pn_register(fd, PX_STREAM);
+    REQUIRE(pn_set_handle_mode(id, 1) == 0);
+    REQUIRE(fcntl(fd, F_GETFL) & O_NONBLOCK);
+    int mode = 0;
+    PxSocket *pin = pn_pin_stream(id, &mode);
+    REQUIRE(pin && pin->fd == fd && mode == 1);
+    expected_trap = 1;
+    REQUIRE(pn_set_handle_mode(id, 0) == -2);
+    expected_trap = 0;
+    REQUIRE(fcntl(fd, F_GETFL) & O_NONBLOCK);
+    char byte;
+    REQUIRE(recv(fd, &byte, 1, 0) == -1 && (errno == EAGAIN || errno == EWOULDBLOCK));
+    pn_unpin_stream(pin);
+    REQUIRE(pn_set_handle_mode(id, 0) == 0);
+    REQUIRE(!(fcntl(fd, F_GETFL) & O_NONBLOCK));
+    pin = pn_pin_stream(id, &mode);
+    REQUIRE(pin && mode == 0);
+    pthread_t closer;
+    REQUIRE(pthread_create(&closer, NULL, close_worker, &id) == 0);
+    // Close shuts down the stream and wakes a read while the original fd
+    // remains pinned, whether close runs before or after the read begins.
+    REQUIRE(recv(pin->fd, &byte, 1, 0) == 0);
+    REQUIRE(pthread_join(closer, NULL) == 0);
+    REQUIRE(!pn_pin_stream(id, &mode));
+    REQUIRE(fcntl(fd, F_GETFD) >= 0);
+    REQUIRE(socketpair(AF_UNIX, SOCK_STREAM, 0, fresh) == 0);
+    REQUIRE(fresh[0] != fd && fresh[1] != fd);
+    pn_unpin_stream(pin);
+    REQUIRE(fcntl(fd, F_GETFD) == -1 && errno == EBADF);
+    REQUIRE(send(fresh[1], "x", 1, 0) == 1);
+    REQUIRE(recv(fresh[0], &byte, 1, 0) == 1 && byte == 'x');
+    close(fresh[0]); close(fresh[1]); close(pair[1]);
 }
 static void listener_and_collision(void) {
     int listener = socket(AF_INET, SOCK_STREAM, 0);
@@ -90,15 +129,15 @@ static void listener_and_collision(void) {
     REQUIRE(fcntl(listener, F_GETFD) >= 0);
     pthread_mutex_lock(&pn_guard);
     REQUIRE(!pn_find_locked(a) && pn_find_locked(b));
-    REQUIRE(pn_unpin_poll_locked(pin) == 1);
+    REQUIRE(pn_unpin_locked(pin) == 1);
     pthread_mutex_unlock(&pn_guard);
     REQUIRE(fcntl(listener, F_GETFD) == -1 && errno == EBADF);
     REQUIRE(pn_close(b) == 0);
     REQUIRE(fcntl(udp, F_GETFD) == -1 && errno == EBADF);
 }
 int main(void) {
-    for (int i = 0; i < 128; ++i) stream_race();
+    for (int i = 0; i < 128; ++i) { stream_race(); stream_io_pin_race(); }
     listener_and_collision();
-    puts("POSIX poll pin lifetime, 128 races, duplicate and collision gates passed");
+    puts("POSIX poll + I/O pins, 128 each close races, mode, duplicate and collision gates passed");
     return 0;
 }
