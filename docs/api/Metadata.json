@@ -6941,6 +6941,556 @@
         "summary": "可恢复关闭确切持有二进制读取器令牌。",
         "details": "撤销读权限后仍可清理；过期/旧文本令牌拒绝。根变化令旧句柄失效，ID 不复用。"
       }
+    },
+    {
+      "id": "cli::Progress",
+      "en": {
+        "summary": "Small terminal progress counter and string renderer.",
+        "details": "Create with progress; advance saturates count, render returns styled text only. Choose a reasonable width; no timer or automatic printing."
+      },
+      "zh-CN": {
+        "summary": "小型终端进度计数及文本渲染。",
+        "details": "用 progress 创建；advance 饱和计数，render 只返回样式文本。选择合理宽度，不自动计时或打印。"
+      }
+    },
+    {
+      "id": "cli::Progress.advance(int64)",
+      "en": {
+        "summary": "Advance or recede the configured progress count.",
+        "details": "Clamps to 0..total without overflowing signed addition; nonpositive total resets current to zero."
+      },
+      "zh-CN": {
+        "summary": "推进或回退进度计数。",
+        "details": "无有符号加法溢出地限制为0..total；total 非正则 current 归零。"
+      }
+    },
+    {
+      "id": "cli::Progress.current",
+      "en": {
+        "summary": "Internal current progress count.",
+        "details": "Use advance for saturating updates rather than assigning state directly; percent/render clamp their derived units."
+      },
+      "zh-CN": {
+        "summary": "内部当前进度计数。",
+        "details": "使用 advance 饱和更新而非直接赋值；percent/render 限定派生单位。"
+      }
+    },
+    {
+      "id": "cli::Progress.label",
+      "en": {
+        "summary": "Progress label rendered before the bar.",
+        "details": "Trusted application text; rendering does not sanitize terminal controls."
+      },
+      "zh-CN": {
+        "summary": "渲染于进度条前的标签。",
+        "details": "可信业务文本；渲染不清理终端控制。"
+      }
+    },
+    {
+      "id": "cli::Progress.percent()",
+      "en": {
+        "summary": "Return integer floor percentage.",
+        "details": "Clamps completed progress to 100, nonpositive count/total to 0; exact integer arithmetic rather than float rounding."
+      },
+      "zh-CN": {
+        "summary": "返回向下取整的整数百分比。",
+        "details": "完成限制为100，非正计数/总数为0；精确整数而非浮点舍入。"
+      }
+    },
+    {
+      "id": "cli::Progress.render()",
+      "en": {
+        "summary": "Format label, colored bar and integer percentage.",
+        "details": "Returns a string only, no terminal write. Width is caller-selected and output grows with it; not a bounded streaming renderer."
+      },
+      "zh-CN": {
+        "summary": "格式化标签、彩色进度条和整数百分比。",
+        "details": "仅返回文本，不写终端。宽度由调用者选择且输出随之增长；非有界流式渲染。"
+      }
+    },
+    {
+      "id": "cli::Progress.total",
+      "en": {
+        "summary": "Configured total work units.",
+        "details": "Nonpositive totals render zero percent; advance never increases count beyond positive total."
+      },
+      "zh-CN": {
+        "summary": "配置总工作单位。",
+        "details": "非正总数渲染0%；advance 不超过正总数。"
+      }
+    },
+    {
+      "id": "cli::Progress.width",
+      "en": {
+        "summary": "Configured logical progress-bar length.",
+        "details": "Choose small nonnegative width; each unit is a bar glyph, not terminal-cell measured width."
+      },
+      "zh-CN": {
+        "summary": "配置逻辑进度条长度。",
+        "details": "选择较小非负宽度；单位是条形字形，非终端格宽度测量。"
+      }
+    },
+    {
+      "id": "cli::Spinner",
+      "en": {
+        "summary": "Caller-ticked textual spinner.",
+        "details": "Create with spinner; each tick returns one frame and label without any delay, task or output."
+      },
+      "zh-CN": {
+        "summary": "调用者驱动的文本旋转提示。",
+        "details": "用 spinner 创建；每次 tick 返回一帧和标签，不延时、启动任务或输出。"
+      }
+    },
+    {
+      "id": "cli::Spinner.index",
+      "en": {
+        "summary": "Internal frame counter.",
+        "details": "Use tick to advance; do not mutate negative or arbitrary counter state."
+      },
+      "zh-CN": {
+        "summary": "内部帧计数器。",
+        "details": "使用 tick 推进；勿修改为负值或任意计数状态。"
+      }
+    },
+    {
+      "id": "cli::Spinner.label",
+      "en": {
+        "summary": "Text returned with each animation frame.",
+        "details": "Trusted application text, no terminal sanitization or automatic printing."
+      },
+      "zh-CN": {
+        "summary": "每帧一起返回的文本。",
+        "details": "可信业务文本，无终端清理或自动打印。"
+      }
+    },
+    {
+      "id": "cli::Spinner.tick()",
+      "en": {
+        "summary": "Return the next braille-style spinner frame.",
+        "details": "Cycles ten frames from the creation state and appends label; caller controls timing and rendering."
+      },
+      "zh-CN": {
+        "summary": "返回下一盲文风格旋转帧。",
+        "details": "创建后循环10帧并附加标签；调用者控制时序与渲染。"
+      }
+    },
+    {
+      "id": "cli::Table",
+      "en": {
+        "summary": "Text table builder with ANSI-aware scalar padding.",
+        "details": "Create with table and add_row; render uses header column count, optional border, not a virtualized UI or terminal-cell-width calculation."
+      },
+      "zh-CN": {
+        "summary": "ANSI 感知标量补齐的文本表格构建器。",
+        "details": "用 table 和 add_row；按表头列数、可选边框渲染，非虚拟化 UI 或终端格宽度计算。"
+      }
+    },
+    {
+      "id": "cli::Table.add_row([string])",
+      "en": {
+        "summary": "Append one row to the table.",
+        "details": "Escapes embedded row separator characters for internal storage. Render fills absent cells with empty text and ignores extra cells beyond header columns."
+      },
+      "zh-CN": {
+        "summary": "向表格追加一行。",
+        "details": "内部存储转义嵌入分隔符；渲染缺列为空、忽略超出表头的列。"
+      }
+    },
+    {
+      "id": "cli::Table.border",
+      "en": {
+        "summary": "Whether horizontal borders are rendered.",
+        "details": "Controls top/header/bottom separator lines; pipe-delimited cells are used regardless."
+      },
+      "zh-CN": {
+        "summary": "是否渲染水平边框。",
+        "details": "控制顶部、表头、底部横线；无论是否开启都使用竖线分隔单元格。"
+      }
+    },
+    {
+      "id": "cli::Table.clear()",
+      "en": {
+        "summary": "Remove table rows.",
+        "details": "Headers and border configuration stay unchanged."
+      },
+      "zh-CN": {
+        "summary": "清空表格行。",
+        "details": "保留表头及边框配置。"
+      }
+    },
+    {
+      "id": "cli::Table.headers",
+      "en": {
+        "summary": "Internal copied header labels.",
+        "details": "Table factory takes a snapshot of supplied headers; use a new table for a different column shape."
+      },
+      "zh-CN": {
+        "summary": "内部已复制表头标签。",
+        "details": "工厂捕获所给表头的快照；改变列结构建议新建表格。"
+      }
+    },
+    {
+      "id": "cli::Table.render()",
+      "en": {
+        "summary": "Format all table headers and rows as one string.",
+        "details": "Widths are max visible Unicode scalars with recognized ANSI removed; headers are bold, optional horizontal borders. No display-cell or untrusted terminal sanitation promise."
+      },
+      "zh-CN": {
+        "summary": "将所有表头及行格式化为一段文本。",
+        "details": "宽度为去识别ANSI后的最大可见 Unicode 标量数，表头加粗、可选横边框。不承诺显示格宽或不可信终端清理。"
+      }
+    },
+    {
+      "id": "cli::Table.rows",
+      "en": {
+        "summary": "Internal separator-encoded row storage.",
+        "details": "Use add_row and clear; direct strings can violate encoding/shape assumptions."
+      },
+      "zh-CN": {
+        "summary": "内部经分隔符编码的行存储。",
+        "details": "使用 add_row 和 clear；直接字符串可能破坏编码/形状假设。"
+      }
+    },
+    {
+      "id": "cli::bg(string,string)",
+      "en": {
+        "summary": "Wrap text with the selected ANSI background color.",
+        "details": "Trim and case-fold supported name; unknown falls back to white, gray/grey uses bright gray. Appends SGR reset and returns text, not output."
+      },
+      "zh-CN": {
+        "summary": "以指定 ANSI 背景色包裹文本。",
+        "details": "规整并忽略大小写匹配支持名称；未知回退白色，gray/grey 为亮灰。追加 SGR reset，仅返回文本。"
+      }
+    },
+    {
+      "id": "cli::blue(string)",
+      "en": {
+        "summary": "Wrap text with ANSI blue foreground.",
+        "details": "SGR 34 then reset; no auto terminal capability detection or output."
+      },
+      "zh-CN": {
+        "summary": "以 ANSI 蓝色前景包裹文本。",
+        "details": "SGR 34 后 reset；不自动检测终端支持或输出。"
+      }
+    },
+    {
+      "id": "cli::bold(string)",
+      "en": {
+        "summary": "Wrap text with ANSI bold style.",
+        "details": "SGR 1 then reset; no nested-style restoration or terminal write."
+      },
+      "zh-CN": {
+        "summary": "以 ANSI 加粗样式包裹文本。",
+        "details": "SGR 1 后 reset；不恢复外部嵌套样式或写终端。"
+      }
+    },
+    {
+      "id": "cli::center(string,int64)",
+      "en": {
+        "summary": "Center text using recognized-ANSI-stripped scalar length.",
+        "details": "No truncation; split padding with an extra space on the right for odd gap. Does not count wide or combining terminal cells."
+      },
+      "zh-CN": {
+        "summary": "按去识别ANSI后的标量长度居中文本。",
+        "details": "不截断；奇数空隙右侧多一空格。非宽字符或组合字符终端格计数。"
+      }
+    },
+    {
+      "id": "cli::clear_screen()",
+      "en": {
+        "summary": "Return ANSI clear-screen and home sequence.",
+        "details": "No direct terminal operation until caller writes the returned string."
+      },
+      "zh-CN": {
+        "summary": "返回 ANSI 清屏及回原点序列。",
+        "details": "调用者输出返回文本前不直接操作终端。"
+      }
+    },
+    {
+      "id": "cli::cyan(string)",
+      "en": {
+        "summary": "Wrap text with ANSI cyan foreground.",
+        "details": "SGR 36 then reset; returns styled text only."
+      },
+      "zh-CN": {
+        "summary": "以 ANSI 青色前景包裹文本。",
+        "details": "SGR 36 后 reset；仅返回样式文本。"
+      }
+    },
+    {
+      "id": "cli::dim(string)",
+      "en": {
+        "summary": "Wrap text with ANSI dim style.",
+        "details": "SGR 2 then reset; actual rendering depends on terminal."
+      },
+      "zh-CN": {
+        "summary": "以 ANSI 暗淡样式包裹文本。",
+        "details": "SGR 2 后 reset；实际呈现取决于终端。"
+      }
+    },
+    {
+      "id": "cli::fg(string,string)",
+      "en": {
+        "summary": "Wrap text with a named ANSI foreground color.",
+        "details": "Names black/red/green/yellow/blue/magenta/cyan/white/gray/grey, trimmed and case-folded; unknown defaults to white. No output or sanitization."
+      },
+      "zh-CN": {
+        "summary": "以命名 ANSI 前景色包裹文本。",
+        "details": "支持 black/red/green/yellow/blue/magenta/cyan/white/gray/grey，去空白忽略大小写；未知默认白色。不输出或清理。"
+      }
+    },
+    {
+      "id": "cli::gray(string)",
+      "en": {
+        "summary": "Wrap text with ANSI bright gray foreground.",
+        "details": "SGR 90 then reset; terminal-dependent appearance."
+      },
+      "zh-CN": {
+        "summary": "以 ANSI 亮灰前景包裹文本。",
+        "details": "SGR 90 后 reset；呈现依赖终端。"
+      }
+    },
+    {
+      "id": "cli::green(string)",
+      "en": {
+        "summary": "Wrap text with ANSI green foreground.",
+        "details": "SGR 32 then reset; returns text only."
+      },
+      "zh-CN": {
+        "summary": "以 ANSI 绿色前景包裹文本。",
+        "details": "SGR 32 后 reset；仅返回文本。"
+      }
+    },
+    {
+      "id": "cli::hide_cursor()",
+      "en": {
+        "summary": "Return ANSI private-mode cursor-hide sequence.",
+        "details": "No I/O or restoration on exit; caller manages paired show_cursor."
+      },
+      "zh-CN": {
+        "summary": "返回 ANSI 私有模式隐藏光标序列。",
+        "details": "无 I/O 或退出恢复；调用者管理配对 show_cursor。"
+      }
+    },
+    {
+      "id": "cli::home()",
+      "en": {
+        "summary": "Return ANSI home-cursor sequence.",
+        "details": "Does not write to terminal directly."
+      },
+      "zh-CN": {
+        "summary": "返回 ANSI 光标回原点序列。",
+        "details": "不直接写终端。"
+      }
+    },
+    {
+      "id": "cli::hyperlink(string,string)",
+      "en": {
+        "summary": "Construct a terminal OSC 8 hyperlink label.",
+        "details": "Wraps URL and text without escaping or validation. Only trusted values; not an HTML URL or safe untrusted-input sanitizer."
+      },
+      "zh-CN": {
+        "summary": "构造终端 OSC 8 超链接标签。",
+        "details": "不转义/验证 URL 及文本；只用于可信值，不是 HTML URL 或安全不可信输入清理器。"
+      }
+    },
+    {
+      "id": "cli::italic(string)",
+      "en": {
+        "summary": "Wrap text with ANSI italic style.",
+        "details": "SGR 3 then reset; no auto terminal support detection."
+      },
+      "zh-CN": {
+        "summary": "以 ANSI 斜体样式包裹文本。",
+        "details": "SGR 3 后 reset；不自动检测终端支持。"
+      }
+    },
+    {
+      "id": "cli::magenta(string)",
+      "en": {
+        "summary": "Wrap text with ANSI magenta foreground.",
+        "details": "SGR 35 then reset; returns styled text."
+      },
+      "zh-CN": {
+        "summary": "以 ANSI 品红前景包裹文本。",
+        "details": "SGR 35 后 reset；返回样式文本。"
+      }
+    },
+    {
+      "id": "cli::move_to(int64,int64)",
+      "en": {
+        "summary": "Return ANSI cursor-position sequence.",
+        "details": "Formats caller coordinates without clamping or terminal validation; caller should use valid positive row and column."
+      },
+      "zh-CN": {
+        "summary": "返回 ANSI 光标定位序列。",
+        "details": "按调用者坐标格式化且不限制或验证终端；调用者应使用有效正行列。"
+      }
+    },
+    {
+      "id": "cli::pad_left(string,int64)",
+      "en": {
+        "summary": "Prepend spaces to a target scalar-visible width.",
+        "details": "No truncation or padding when already wide or nonpositive target. Checks encoded padded length; not a grapheme/cell width function."
+      },
+      "zh-CN": {
+        "summary": "前补空格至目标可见标量宽度。",
+        "details": "足够宽或目标非正不补齐、不截断。检查编码补齐长度；非字素簇/格宽函数。"
+      }
+    },
+    {
+      "id": "cli::pad_right(string,int64)",
+      "en": {
+        "summary": "Append spaces to a target scalar-visible width.",
+        "details": "Keeps original styling bytes; no truncation; checks encoded padded length. Terminal wide glyphs and combining marks are not cell-measured."
+      },
+      "zh-CN": {
+        "summary": "后补空格至目标可见标量宽度。",
+        "details": "保留原样式字节，不截断，检查编码补齐长度。不测终端宽字形及组合符格宽。"
+      }
+    },
+    {
+      "id": "cli::progress(int64,int64,string)",
+      "en": {
+        "summary": "Create progress state starting at zero.",
+        "details": "Stores total, width and label as supplied; sensible small rendering width remains caller responsibility."
+      },
+      "zh-CN": {
+        "summary": "创建从零开始的进度状态。",
+        "details": "原样保存总数、宽度及标签；合理小渲染宽度由调用者负责。"
+      }
+    },
+    {
+      "id": "cli::red(string)",
+      "en": {
+        "summary": "Wrap text with ANSI red foreground.",
+        "details": "SGR 31 then reset; returns styled text only."
+      },
+      "zh-CN": {
+        "summary": "以 ANSI 红色前景包裹文本。",
+        "details": "SGR 31 后 reset；仅返回样式文本。"
+      }
+    },
+    {
+      "id": "cli::repeat(string,int64)",
+      "en": {
+        "summary": "Concatenate text count times.",
+        "details": "Nonpositive count yields empty string. No explicit caller budget or streaming guarantee; avoid untrusted large counts."
+      },
+      "zh-CN": {
+        "summary": "重复拼接文本 count 次。",
+        "details": "非正 count 返回空串；无显式调用者预算或流式保证，避免不可信大计数。"
+      }
+    },
+    {
+      "id": "cli::reset()",
+      "en": {
+        "summary": "Return ANSI SGR reset sequence.",
+        "details": "Caller writes the string; does not restore an outer style stack."
+      },
+      "zh-CN": {
+        "summary": "返回 ANSI SGR 重置序列。",
+        "details": "由调用者写出，不恢复外部样式栈。"
+      }
+    },
+    {
+      "id": "cli::rgb_bg(string,int64,int64,int64)",
+      "en": {
+        "summary": "Wrap text with ANSI 24-bit background color.",
+        "details": "Each channel clamps to 0–255; appends SGR reset. Terminal support dependent."
+      },
+      "zh-CN": {
+        "summary": "以 ANSI 24位背景色包裹文本。",
+        "details": "通道各限制0–255，附 SGR reset，依赖终端支持。"
+      }
+    },
+    {
+      "id": "cli::rgb_fg(string,int64,int64,int64)",
+      "en": {
+        "summary": "Wrap text with ANSI 24-bit foreground color.",
+        "details": "Each channel clamps to 0–255; appends SGR reset. No terminal output or detection."
+      },
+      "zh-CN": {
+        "summary": "以 ANSI 24位前景色包裹文本。",
+        "details": "通道各限制0–255，附 SGR reset，无终端输出或检测。"
+      }
+    },
+    {
+      "id": "cli::show_cursor()",
+      "en": {
+        "summary": "Return ANSI private-mode cursor-show sequence.",
+        "details": "Use as counterpart to hide_cursor; no direct I/O."
+      },
+      "zh-CN": {
+        "summary": "返回 ANSI 私有模式显示光标序列。",
+        "details": "与 hide_cursor 配对使用，无直接 I/O。"
+      }
+    },
+    {
+      "id": "cli::spinner(string)",
+      "en": {
+        "summary": "Create spinner state at frame zero.",
+        "details": "Only allocates state for manual tick; no background task."
+      },
+      "zh-CN": {
+        "summary": "创建帧0旋转器状态。",
+        "details": "仅分配手动 tick 状态，无后台任务。"
+      }
+    },
+    {
+      "id": "cli::strip_ansi(string)",
+      "en": {
+        "summary": "Remove a limited set of recognized CLI formatting sequences.",
+        "details": "Recognizes package CSI numeric m/H/J/K, cursor visibility and OSC8; leaves other/malformed controls literal. For label measurement, never security sanitization."
+      },
+      "zh-CN": {
+        "summary": "移除限定的可识别 CLI 格式化序列。",
+        "details": "识别本包数字 CSI m/H/J/K、光标可见性及 OSC8；其他或非法控制原样保留。用于标签测量，绝非安全清理。"
+      }
+    },
+    {
+      "id": "cli::table([string],bool)",
+      "en": {
+        "summary": "Construct empty table from a copied header array.",
+        "details": "Records border preference; number of rendered columns equals supplied headers."
+      },
+      "zh-CN": {
+        "summary": "由复制表头数组创建空表格。",
+        "details": "保存边框选项；渲染列数由所给表头决定。"
+      }
+    },
+    {
+      "id": "cli::underline(string)",
+      "en": {
+        "summary": "Wrap text with ANSI underline style.",
+        "details": "SGR 4 then reset; returns styled text."
+      },
+      "zh-CN": {
+        "summary": "以 ANSI 下划线样式包裹文本。",
+        "details": "SGR 4 后 reset；返回样式文本。"
+      }
+    },
+    {
+      "id": "cli::visible_len(string)",
+      "en": {
+        "summary": "Count Unicode scalars after supported ANSI sequence stripping.",
+        "details": "Not a grapheme count or terminal display-cell width; unknown control sequences remain in the measured string."
+      },
+      "zh-CN": {
+        "summary": "去支持 ANSI 序列后统计 Unicode 标量。",
+        "details": "非字素簇或终端显示格宽；未知控制仍在被计数文本中。"
+      }
+    },
+    {
+      "id": "cli::yellow(string)",
+      "en": {
+        "summary": "Wrap text with ANSI yellow foreground.",
+        "details": "SGR 33 then reset; returns text only."
+      },
+      "zh-CN": {
+        "summary": "以 ANSI 黄色前景包裹文本。",
+        "details": "SGR 33 后 reset；仅返回文本。"
+      }
     }
   ]
 }
