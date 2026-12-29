@@ -15,11 +15,7 @@ are imported like any module but require **no `wang.toml` dependency**, and the
 same Wang source is used by the interpreter, native AOT, Wasm bundles, and
 `.wanglib` archives.
 
-The 34 built-in packages share the workspace version. All are marked `implemented` in
-[`libraries.json`](../libraries/libraries.json). The [package audit](builtin-package-audit.md)
-lists each source file and test suite. All 350 direct cases passed on each of the
-interpreter, native AOT and WBC on macOS arm64. For target restrictions and
-required host bridges, see [platform capabilities](platform-capabilities.md).
+The built-in packages share the workspace version. The historical 34-package audit marked those 34 `implemented`; all 350 direct cases passed on each interpreter, native AOT and WBC on macOS arm64. The current [catalog](../libraries/libraries.json) has 35 registered packages (34 existing plus optional `tlsraw`, currently partial and explicit native Linux x64 TLS capability only). Pure tlsraw policy import passes VM/native/WBC without any TLS link; actual new shared-pump database gates remain pending. This is not a new full standard-library audit. See the [historical audit](builtin-package-audit.md) and [platform capabilities](platform-capabilities.md).
 Wasm is experimental. External packages have separate release checks.
 
 | Package | Import | Source | Tests |
@@ -58,6 +54,7 @@ Wasm is experimental. External packages have separate release checks.
 | [minstd](./minstd.md) | `import minstd;` | [MinStd.wang](../crates/wang-core/stdlib/MinStd.wang) | [MinStd.test.wang](../crates/wang-core/stdlib/tests/MinStd.test.wang) |
 | [hit2d](./hit2d.md) | `import hit2d;` | [Hit2D.wang](../crates/wang-core/stdlib/Hit2D.wang) | [Hit2D.test.wang](../crates/wang-core/stdlib/tests/Hit2D.test.wang) |
 | [wav](./wav.md) | `import wav;` | [Wav.wang](../crates/wang-core/stdlib/Wav.wang) | [Wav.test.wang](../crates/wang-core/stdlib/tests/Wav.test.wang) |
+| [tlsraw](./native-tls.md) | `import tlsraw;` (explicit optional) | [TlsRaw.wang](../crates/wang-core/stdlib/TlsRaw.wang) | [TlsRaw.test.wang](../crates/wang-core/stdlib/tests/TlsRaw.test.wang) (pure policy only) |
 
 ```wang
 import datetime;

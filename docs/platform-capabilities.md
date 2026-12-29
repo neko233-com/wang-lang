@@ -37,7 +37,7 @@
 
 ## 4. 标准库非 partial 收口清单（发布门禁）
 
-所有 34 个 `libraries/libraries.json` 内置包均为 `implemented`。2026-12-27 在 macOS arm64 逐包重跑，VM、native、WBC 各通过 350 个直接用例。逐包源码、测试、文档和计数见 [builtin-package-audit.md](builtin-package-audit.md)，变更台账见 `docs/change-records.md` §5。目标矩阵描述各宿主应提供的能力，本轮未执行移动端验证。
+2026-12-27 的历史 34 个内置包均为 `implemented`；macOS arm64 逐包重跑 VM、native、WBC 各通过 350 个直接用例。当前注册 35 个（原 34 + 显式可选 `tlsraw` 标记 partial），纯 policy import 各 runner 通过且不链接 TLS；真实共享 TLS transport 仍须限定 Linux x64 musl 验证，非默认跨平台能力，也不将历史 350 计为当前全量。逐包源码、测试、文档和计数见 [builtin-package-audit.md](builtin-package-audit.md)，变更台账见 `docs/change-records.md` §5。目标矩阵描述各宿主应提供的能力，本轮未执行移动端验证。
 
 | 包 | 已收口内容 | 验收证据 |
 |---|---|---|

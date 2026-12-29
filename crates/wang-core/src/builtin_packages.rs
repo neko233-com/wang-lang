@@ -53,6 +53,7 @@ const PACKAGES: &[BuiltinPackage] = &[
     builtin!("io", "Io.wang"),
     builtin!("os", "Os.wang"),
     builtin!("sync", "Sync.wang"),
+    builtin!("tlsraw", "TlsRaw.wang"),
     builtin!("server", "Server.wang"),
     builtin!("yamlconfig", "YamlConfig.wang"),
     builtin!("png", "Png.wang"),
@@ -144,6 +145,7 @@ mod tests {
         assert!(lookup("io").is_some());
         assert!(lookup("os").is_some());
         assert!(lookup("sync").is_some());
+        assert!(lookup("tlsraw").is_some());
         assert!(lookup("server").is_some());
         assert!(lookup("yamlconfig").is_some());
         assert!(lookup("redis").is_none());

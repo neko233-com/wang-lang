@@ -1,0 +1,191 @@
+// tlsraw: explicit optional native raw TLS1.3 TCP transport. Import only for protocols
+// that require verified no-ALPN TLS. Not a default runtime dependency.
+pub class RawRead { Ok:bool; Data:bytes; Error:string; }
+pub class RawWrite { Ok:bool; Error:string; }
+const Window:int32=16384;
+pub class Pipe {
+    Socket:int64; Config:int64; Session:int64; Name:string; Verified:bool; UpgradeAttempted:bool; PreludeReadBytes:int32; PreludeWriteBytes:int32;
+    Input:bytes; Output:bytes; Poll:bytes; Start:int32; End:int32; Deadline:int64; Error:string;
+    fn Within() -> bool {
+        if (Time.NowUs()<self.Deadline) { return true; }
+        self.Error="timeout"; return false;
+    }
+    fn Wait(interest:int32) -> bool {
+        self.Poll[8]=interest;
+        while (self.Within()) {
+            const remaining=self.Deadline-Time.NowUs(); if (remaining<=0) { break; }
+            const ready=Net.TcpPoll(self.Poll,0,1,Math.Imin(1000,(remaining+999)/1000) as int32);
+            if (ready<0) { self.Error="poll_failed"; return false; }
+            if (ready>0) {
+                if (interest==2 && self.Poll[12]>=4 && self.Poll[12]%4<2) { self.Error="connection_closed"; return false; }
+                return self.Within();
+            }
+        }
+        self.Error="timeout"; return false;
+    }
+    fn SendCipher(data:bytes,offset:int32,length:int32) -> bool {
+        var used:int32=0;
+        while (used<length && self.Within()) {
+            const n=Net.TryTcpSendWindow(self.Socket,data,offset+used,length-used);
+            if (n==-1) { if (!self.Wait(2)) { break; } continue; }
+            if (n<=0) { self.Error="send_failed"; break; }
+            used+=n;
+        }
+        return used==length;
+    }
+    fn Flush() -> bool {
+        while (self.Within()) {
+            const n=Net.TlsDrain(self.Session,self.Output,0,Window as int64);
+            if (n==-1) { return true; }
+            if (n<=0) { self.Error="tls_drain_failed"; return false; }
+            if (!self.SendCipher(self.Output,0,n)) { return false; }
+        }
+        return false;
+    }
+    fn Feed() -> bool {
+        while (self.Within()) {
+            if (self.Start<self.End) {
+                const consumed=Net.TlsFeed(self.Session,self.Input,self.Start as int64,(self.End-self.Start) as int64);
+                if (consumed<=0) { self.Error="tls_peer_rejected_or_invalid_record"; return false; }
+                self.Start+=consumed; return true;
+            }
+            const n=Net.TryTcpRecvInto(self.Socket,self.Input,0,Window);
+            if (n==-1) { if (!self.Wait(1)) { return false; } continue; }
+            if (n<0) { self.Error="receive_failed"; return false; }
+            if (n==0) {
+                if (Net.TlsTransportEof(self.Session)==1) { self.Error="connection_closed"; }
+                else { self.Error="tls_truncated_transport"; }
+                return false;
+            }
+            self.Start=0; self.End=n;
+        }
+        return false;
+    }
+    pub fn Upgrade(deadline:int64) -> RawWrite {
+        self.Deadline=deadline;
+        if (self.Socket<=0 || self.UpgradeAttempted || self.Config<=0) { return new RawWrite { Ok:false, Error:"invalid_tls_upgrade_state" }; }
+        self.UpgradeAttempted=true;
+        if (!self.Within()) { self.Close(); return new RawWrite { Ok:false, Error:"timeout" }; }
+        self.Session=Net.TlsOpenClient(self.Config,self.Name);
+        if (self.Session<=0) { self.Error="invalid_tls_session"; self.Close(); return new RawWrite { Ok:false, Error:self.Error }; }
+        while (self.Within()) {
+            if (!self.Flush()) { break; }
+            const status=Net.TlsStatus(self.Session);
+            if (status<0 || status%32>=16) { self.Error="tls_handshake_failed"; break; }
+            if (status%4>=2) { self.Verified=true; return new RawWrite { Ok:true, Error:"" }; }
+            if (!self.Feed()) { break; }
+        }
+        var reason=self.Error; if (reason=="") { reason="tls_handshake_failed"; }
+        self.Close(); return new RawWrite { Ok:false, Error:reason };
+    }
+    // Explicit plaintext negotiation only. No use after any upgrade attempt.
+    pub fn ReadPlainPrelude(count:int32,deadline:int64) -> RawRead {
+        self.Deadline=deadline;
+        if (self.Socket<=0 || self.UpgradeAttempted || count<0 || count>4096-self.PreludeReadBytes) { return new RawRead { Ok:false, Error:"invalid_plaintext_prelude", Data:Bytes.New(0) }; }
+        const data=Bytes.New(count); var offset:int32=0;
+        while (offset<count && self.Within()) {
+            const n=Net.TryTcpRecvInto(self.Socket,data,offset,count-offset);
+            if (n==-1) { if (!self.Wait(1)) { break; } continue; }
+            if (n<=0) { self.Error="connection_closed"; break; } offset+=n;
+        }
+        if (offset!=count) {
+            var reason=self.Error; if (reason=="") { reason="truncated_plaintext_prelude"; }
+            self.Close(); return new RawRead { Ok:false, Error:reason, Data:Bytes.New(0) };
+        }
+        self.PreludeReadBytes+=count;
+        return new RawRead { Ok:true, Error:"", Data:data };
+    }
+    pub fn WritePlainPrelude(data:bytes,deadline:int64) -> RawWrite {
+        self.Deadline=deadline;
+        if (self.Socket<=0 || self.UpgradeAttempted || data.Len()<1 || data.Len()>4096-self.PreludeWriteBytes) { return new RawWrite { Ok:false, Error:"invalid_plaintext_prelude" }; }
+        if (!self.SendCipher(data,0,data.Len())) {
+            const reason=self.Error; self.Close(); return new RawWrite { Ok:false, Error:reason };
+        }
+        self.PreludeWriteBytes+=data.Len(); return new RawWrite { Ok:true, Error:"" };
+    }
+    // Application bytes are admitted only inside an established verified TLS
+    // session. Partial I/O/certificate failure closes; no plaintext fallback.
+    pub fn ReadExact(count:int32,deadline:int64) -> RawRead {
+        self.Deadline=deadline;
+        if (count<0 || count>4194304 || self.Socket<=0 || !self.Verified) { return new RawRead { Ok:false, Error:"secure_transport_required", Data:Bytes.New(0) }; }
+        const data=Bytes.New(count); var offset:int32=0;
+        while (offset<count && self.Within()) {
+            if (!self.Flush()) { break; }
+            const n=Net.TlsRead(self.Session,data,offset as int64,Math.Imin(Window,count-offset));
+            if (n>0) { offset+=n; continue; }
+            if (n==0) { self.Error="connection_closed"; break; }
+            if (n==-2) { self.Error="tls_read_failed"; break; }
+            if (!self.Feed()) { break; }
+        }
+        if (offset!=count) {
+            var reason=self.Error; if (reason=="") { reason="truncated_transport"; }
+            self.Close(); return new RawRead { Ok:false, Error:reason, Data:Bytes.New(0) };
+        }
+        return new RawRead { Ok:true, Error:"", Data:data };
+    }
+    pub fn WriteAll(data:bytes,deadline:int64) -> RawWrite {
+        self.Deadline=deadline;
+        if (self.Socket<=0 || !self.Verified || data.Len()>4194304) { return new RawWrite { Ok:false, Error:"secure_transport_required" }; }
+        var offset:int32=0;
+        while (offset<data.Len() && self.Within()) {
+            if (!self.Flush()) { break; }
+            const n=Net.TlsWrite(self.Session,data,offset as int64,Math.Imin(Window,data.Len()-offset));
+            if (n<=0) { self.Error="tls_write_failed"; break; }
+            offset+=n;
+        }
+        if (offset==data.Len() && self.Flush()) { return new RawWrite { Ok:true, Error:"" }; }
+        var reason=self.Error; if (reason=="") { reason="tls_write_failed"; }
+        self.Close(); return new RawWrite { Ok:false, Error:reason };
+    }
+    pub fn IsOpen() -> bool { return self.Socket>0; }
+    pub fn IsVerified() -> bool { return self.Verified && self.Socket>0; }
+    pub fn Close() {
+        if (self.Session>0) {
+            if (self.Verified && self.Error=="" && Time.NowUs()<self.Deadline && Net.TlsCloseNotify(self.Session)==1) { self.Flush(); }
+            Net.TlsCloseSession(self.Session); self.Session=-1;
+        }
+        if (self.Socket>0) { Net.Close(self.Socket); self.Socket=-1; }
+        if (self.Config>0) { Net.TlsCloseConfig(self.Config); self.Config=-1; }
+        self.Verified=false;
+    }
+}
+pub fn ValidEndpoint(address:string) -> bool {
+    const split=address.Split(":"); if (split.Len()!=2) { return false; }
+    const ip=split[0].Split("."); if (ip.Len()!=4) { return false; }
+    for i in 0..4 {
+        const item=ip[i]; if (item.Len()<1 || item.Len()>3) { return false; }
+        for j in 0..item.Len() { if (item.Substr(j,1)<"0" || item.Substr(j,1)>"9") { return false; } }
+        const value=ParseI32(item); if (value<0 || value>255 || ToString(value)!=item) { return false; }
+    }
+    const port=split[1]; if (port.Len()<1 || port.Len()>5) { return false; }
+    for i in 0..port.Len() { if (port.Substr(i,1)<"0" || port.Substr(i,1)>"9") { return false; } }
+    const value=ParseI32(port); return value>=1 && value<=65535 && ToString(value)==port;
+}
+pub fn ValidName(name:string) -> bool {
+    if (name.Len()<1 || name.Len()>253) { return false; }
+    const bytes=name.AsBytes();
+    for i in 0..bytes.Len() {
+        const b=bytes[i];
+        if (!((b>=48 && b<=57) || (b>=65 && b<=90) || (b>=97 && b<=122) || b==45 || b==46)) { return false; }
+    }
+    return true;
+}
+fn ClosedPipe(reason:string) -> Pipe {
+    return new Pipe { Socket:-1, Config:-1, Session:-1, Name:"", Verified:false, UpgradeAttempted:false, PreludeReadBytes:0, PreludeWriteBytes:0, Input:Bytes.New(0), Output:Bytes.New(0), Poll:Bytes.New(0), Start:0, End:0, Deadline:0, Error:reason };
+}
+// Caller supplies an absolute operation deadline (1–60000 ms from now).
+// Endpoint and trusted certificate name are independent explicit inputs.
+pub fn Open(address:string,trustedName:string,caDer:bytes,deadline:int64) -> Pipe {
+    const remaining=deadline-Time.NowUs();
+    if (remaining<1 || remaining>60000000 || !ValidEndpoint(address) || !ValidName(trustedName) || caDer.Len()<1 || caDer.Len()>16384) { return ClosedPipe("invalid_tls_connect_options"); }
+    const config=Net.TlsRawClientConfig(caDer);
+    if (config<=0) { return ClosedPipe("invalid_tls_trust"); }
+    const timeout=deadline-Time.NowUs();
+    if (timeout<=0) { Net.TlsCloseConfig(config); return ClosedPipe("timeout"); }
+    const socket=Net.TryTcpOpen(address,((timeout+999)/1000) as int32);
+    if (socket<=0) { Net.TlsCloseConfig(config); return ClosedPipe("connect_failed"); }
+    var poll=Bytes.New(16); var handle=socket;
+    for i in 0..8 { poll[i]=(handle%256) as int32; handle/=256; }
+    Net.TcpSetNonblocking(socket,true);
+    return new Pipe { Socket:socket, Config:config, Session:-1, Name:trustedName, Verified:false, UpgradeAttempted:false, PreludeReadBytes:0, PreludeWriteBytes:0, Input:Bytes.New(Window), Output:Bytes.New(Window), Poll:poll, Start:0, End:0, Deadline:deadline, Error:"" };
+}

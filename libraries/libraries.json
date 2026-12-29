@@ -342,6 +342,18 @@
       "native_windows_x64_tests": true,
       "wasm": false,
       "description": "Bounded mono/stereo RIFF PCM16 window inspection and deterministic WAVE export in Wang"
+    },
+    {
+      "name": "tlsraw",
+      "source": "crates/wang-core/stdlib/TlsRaw.wang",
+      "tests": "crates/wang-core/stdlib/tests/TlsRaw.test.wang",
+      "status": "partial",
+      "aot": true,
+      "native_windows_x64_tests": false,
+      "wasm": false,
+      "capability": "explicit_native_linux_x64_musl_tls",
+      "default_link": false,
+      "description": "Opt-in shared verified raw TLS1.3 TCP transport with bounded plaintext negotiation, secure-only byte windows, exact endpoint/name and pure policy; TLS native Linux x64 only"
     }
   ],
   "libraries": [

@@ -132,3 +132,31 @@ Run `WANG_TLS_TEST_WANG=/absolute/path/to/wang crates/wang-tls-runtime/run-raw-p
 No portable TLS or production guarantee.
 
 Frozen raw follow-up: WBC wrapper explicitly failed TLS/H2/H3 capability, unsupported aarch64 Linux musl native lowering explicitly rejected. Actual raw C static ELF SHA-256 `b087bd8a7f3929fb18e4bd6bfe3e01e22dab1b490a3b4e5604a5e79db6529428`, native config ELF `b55b892cfc3efda62c82153d7e92a98cc83393142266fc3ed784157deb6d3392`. The exact public MySQL tls child a separate protocol-level [actual TLS-only MariaDB receipt](libraries.md) uses this raw client.
+
+## Optional shared Wang transport preflight
+
+The 35th registered builtin `tlsraw` is a separate explicitly imported,
+capability-gated package; default builds/imports do not link TLS. Pure
+`ValidEndpoint`/`ValidName` remain portable. `Open` requires numeric IPv4:port,
+an independently trusted name and one DER CA with absolute ≤60s deadline.
+`ReadPlainPrelude`/`WritePlainPrelude` are explicit plaintext negotiation only,
+at most 4 KiB cumulative in each direction, no use after any upgrade attempt.
+The application protocol must authorize exact prelude bytes and never send
+credentials before `Upgrade` verifies CA/name and no ALPN. `ReadExact`/
+`WriteAll` accept secure bytes only after verified upgrade, max 4 MiB each
+call, bounded TLS windows/deadlines; failure closes, no downgrade or replay.
+Adapters retain their own caps, protocol state and credential policy.
+No default TLS1.3 support outside native Linux x64 musl.
+
+Registration preflight (partial): exact compiler
+`79251bf5f36cb1ff54f16182f518d38103c456a23763c7a124bf640db4c7e2b2`,
+catalog match 1/1, pure policy strict VM/native/WBC 2/2 each; Mac native
+pure import built with no TLS archive. Existing unused ordinary builds
+remain unaffected in this scoped import test, not a new 34-package run.
+MySQL and PG native Linux x64 shared-pipe adapter consumers strict compile,
+static ELF SHA-256 respectively
+`a7b699d14266c5fc3192f5e96178e4438e389edc20bca5f31072360c8d208389`
+and `7723a68bcbdd4fa67485a457ae9769f8f9a523f2024b06d5433324f53a499bc8`.
+The earlier independent MySQL actual TLS proof used its original pipe;
+**new shared-pipe live database tests are pending** while unrelated local CI
+uses both Kiri CPUs. No production/platform or full regression claim.
