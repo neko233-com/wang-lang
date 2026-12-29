@@ -342,3 +342,14 @@ path and old Bash cleanup failed as fixture issues; exact artifacts unchanged,
 only affected H3 final rerun. No independent H3 interoperability, new
 throughput claim, combined GUI+secure profile, physical Windows provider,
 production release parity or comprehensive all-platform signoff claimed.
+
+
+## Official Windows x64 Ed-only stock0 provider
+
+The [exact Windows Ed25519 compatibility receipt](ed25519.md#official-windows-x64-stock0-ed-only-profile-compatibility-verified)
+records the dedicated prelinked PE profile and actual generated native-test
+2/2 Wine amd64 guest on ARM64 Kiri. Ordinary stock PE remains unchanged;
+Linux/Apple secure providers and Windows MSI stay separate. Final stock0/unset
+clean build uses no external tool or network; mixed MSI/Ed, Windows TLS/H2/H3
+and explicit1 Ed are rejected before output. Physical Windows remains pending;
+this is not full stock0 or signed release qualification.

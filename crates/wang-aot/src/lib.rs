@@ -48,6 +48,7 @@ mod any_integer;
 pub mod wbc_backend;
 mod linker;
 mod elf_stock;
+mod win_ed_stock;
 mod secure_stock_abi;
 mod gui_stock_abi;
 mod msi_stock_abi;
@@ -9015,7 +9016,7 @@ fn map_method(
                 .ok_or_else(|| format!("AOT {name} returned no value"));
         }
         if name=="Crypto.VerifyEd25519" {
-            if !self.stock_no_external_ffi || !(targets::is_stock_linux(self.module.isa().triple()) || targets::is_stock_apple(self.module.isa().triple())) {
+            if !self.stock_no_external_ffi || !(targets::is_stock_linux(self.module.isa().triple()) || targets::is_stock_apple(self.module.isa().triple()) || targets::is_win64_msvc(self.module.isa().triple())) {
                 return Err(ED25519_NATIVE_UNSUPPORTED.into());
             }
             if args.len()!=3 {return Err("Crypto.VerifyEd25519 requires three exact owned bytes".into());}
@@ -10473,7 +10474,7 @@ enum LinkRequirement {
 }
 
 impl LinkRequirement {
-    fn check(self, self_link_win64: bool) -> Result<(), AotError> {
+    fn check(&self, self_link_win64: bool) -> Result<(), AotError> {
         if matches!(self, Self::DerivedWin64) && !self_link_win64 {
             return Err(AotError::unsupported("E_DERIVE_NATIVE: source derives require the actual Win64 self-linker"));
         }
@@ -10488,7 +10489,7 @@ const GUI_NATIVE_UNSUPPORTED:&str="Sys.Gui typed native surface provider is curr
 fn require_gui_native_target(program:&CheckedProject,stock_apple:bool)->Result<(),AotError>{
     if !stock_apple&&program.resolutions.iter().any(|r|matches!(r,Res::Builtin{name} if matches!(name.as_str(),"Sys.GuiSurfaceOpen"|"Sys.GuiSubmitFrame"|"Sys.GuiReadback"|"Sys.GuiSurfaceClose"))){return Err(AotError::unsupported(GUI_NATIVE_UNSUPPORTED));}Ok(())
 }
-const ED25519_NATIVE_UNSUPPORTED:&str="Crypto.VerifyEd25519 native compiler-owned provider is currently available only for CWANG=0 x86_64 Linux musl or Apple arm64; no fallback";
+const ED25519_NATIVE_UNSUPPORTED:&str="Crypto.VerifyEd25519 native compiler-owned provider is currently available only for CWANG=0 x86_64 Linux musl, Apple arm64 or ordinary Windows x64 MSVC Ed-only profile; no fallback";
 // Checked source admission precedes any hosted output directory, even
 // when a caller explicitly selects the historical external-C route.
 fn require_ed25519_native_target(program:&CheckedProject,stock_secure:bool)->Result<(),AotError>{
@@ -10507,6 +10508,11 @@ fn require_stock_official_provider(object:&[u8],stock_linux:bool,stock_apple:boo
     let gui=gui_stock_abi::provider_imports(object).map_err(AotError::unsupported)?;
     if gui{if !stock_apple{return Err(AotError::unsupported(GUI_NATIVE_UNSUPPORTED));}if elf_stock::official_provider_imports(object).map_err(AotError::unsupported)?{return Err(AotError::unsupported("combined GUI and secure stock provider is not bundled; no fallback"));}if let Some(e)=linker::APPLE_GUI_STOCK_VALIDATION_ERROR{return Err(AotError::unsupported(format!("CWANG=0 GUI provider asset invalid: {e}")));}}
 
+    if stock_win && win_ed_stock::requested(object).map_err(AotError::unsupported)? {
+        if msi_stock_abi::provider_imports(object).map_err(AotError::unsupported)? {return Err(AotError::unsupported("combined Windows MSI and Ed25519 provider is not bundled; no fallback"));}
+        if let Some(e)=linker::WIN_ED_STOCK_VALIDATION_ERROR{return Err(AotError::unsupported(format!("CWANG=0 Windows Ed25519 provider asset invalid: {e}")));}
+        return Ok(());
+    }
     if elf_stock::official_provider_imports(object).map_err(AotError::unsupported)? {
         if !stock_linux&&!stock_apple {return Err(AotError::unsupported("CWANG=0 official TLS/HTTP2/HTTP3/QUIC provider is not bundled for this target yet; no fallback"));}
         let asset_error=if stock_apple{linker::APPLE_SECURE_STOCK_VALIDATION_ERROR}else{linker::SECURE_STOCK_VALIDATION_ERROR};
@@ -10550,9 +10556,9 @@ fn build_bin_impl_symbols(
     let triple=targets::selected_target(target,mode).map_err(AotError::config)?;
     let stock_linux=mode==targets::CwangMode::Stock && targets::is_stock_linux(&triple);
     let stock_apple=mode==targets::CwangMode::Stock && targets::is_stock_apple(&triple);
-    require_ed25519_native_target(&build.program,stock_linux||stock_apple)?;
-    require_gui_native_target(&build.program,stock_apple)?;
     let stock_win=mode==targets::CwangMode::Stock&&targets::is_win64_msvc(&triple);
+    require_ed25519_native_target(&build.program,stock_linux||stock_apple||stock_win)?;
+    require_gui_native_target(&build.program,stock_apple)?;
     require_msi_native_target(&build.program,stock_win)?;
     let stock_ffi=mode==targets::CwangMode::Stock;
     if stock_ffi && cache.is_some() {return Err(AotError::unsupported("CWANG=0 incremental native cache is not mode-keyed; use a cold build"));}
@@ -10643,7 +10649,9 @@ fn build_bin_impl_symbols(
         format!("{}.o", stem)
     };
     let obj_path = dir.join(obj_name);
-    let prepared = if self_link_win64 {
+    let win_ed=stock_win&&win_ed_stock::requested(&object).map_err(AotError::unsupported)?;
+    if win_ed&&(origin.is_some()||plugins||subsystem!=WindowsSubsystem::Console||!matches!(requirement,LinkRequirement::Configured)){return Err(AotError::unsupported("Windows Ed25519 stock profile supports ordinary console builds only; no fallback"));}
+    let prepared = if self_link_win64 && !win_ed {
         let start = std::time::Instant::now();
         let prepared = if origin.is_some() {
             linker::prepare_typed_pe(&object, &obj_path, typed_frame)?
@@ -10659,8 +10667,8 @@ fn build_bin_impl_symbols(
     } else {
         None
     };
-    let stock_image=if stock_linux||stock_apple {
-        let image=if stock_linux {elf_stock::prepare(&object)} else {macho_stock::prepare(&object)}.map_err(AotError::unsupported)?;
+    let stock_image=if stock_linux||stock_apple||win_ed {
+        let image=if stock_linux {elf_stock::prepare(&object)} else if stock_apple {macho_stock::prepare(&object)} else {win_ed_stock::prepare(&object)}.map_err(AotError::unsupported)?;
         create_output()?;
         Some(image)
     } else {None};
@@ -10816,9 +10824,9 @@ fn build_selected_tests_impl(
     let triple=targets::selected_target(None,mode).map_err(AotError::config)?;
     let stock_linux=mode==targets::CwangMode::Stock && targets::is_stock_linux(&triple);
     let stock_apple=mode==targets::CwangMode::Stock && targets::is_stock_apple(&triple);
-    require_ed25519_native_target(&build.program,stock_linux||stock_apple)?;
-    require_gui_native_target(&build.program,stock_apple)?;
     let stock_win=mode==targets::CwangMode::Stock&&targets::is_win64_msvc(&triple);
+    require_ed25519_native_target(&build.program,stock_linux||stock_apple||stock_win)?;
+    require_gui_native_target(&build.program,stock_apple)?;
     require_msi_native_target(&build.program,stock_win)?;
     let target=triple.to_string();
     let mut compiler = AotCompiler::new(build, false, (stock_linux||stock_apple).then_some(target.as_str()), entries, false)
@@ -10837,10 +10845,11 @@ fn build_selected_tests_impl(
         format!("{stem}.o")
     };
     let obj_path = out_dir.join(obj_name);
-    let prepared = self_link_win64.then(|| {
+    let win_ed=stock_win&&win_ed_stock::requested(&object).map_err(AotError::unsupported)?;
+    let prepared = (self_link_win64&&!win_ed).then(|| {
         linker::prepare_ordinary_pe(&object, &obj_path, WindowsSubsystem::Console)
     }).transpose()?;
-    let stock_image=if stock_linux||stock_apple {Some(if stock_linux {elf_stock::prepare(&object)} else {macho_stock::prepare(&object)}.map_err(AotError::unsupported)?)} else {None};
+    let stock_image=if stock_linux||stock_apple||win_ed {Some(if stock_linux {elf_stock::prepare(&object)} else if stock_apple {macho_stock::prepare(&object)} else {win_ed_stock::prepare(&object)}.map_err(AotError::unsupported)?)} else {None};
     fs::create_dir_all(out_dir)
         .map_err(|e| AotError::config(format!("cannot create {}: {}", out_dir.display(), e)))?;
     if !whm.is_empty() {

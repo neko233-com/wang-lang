@@ -1,0 +1,19 @@
+[package]
+name = "wang_win_ed25519_runtime"
+version = "0.1.0"
+edition = "2021"
+publish = false
+[lib]
+crate-type = ["staticlib"]
+[dependencies]
+ring = { version = "=0.17.14", default-features = false }
+[profile.release]
+panic = "abort"
+opt-level = 2
+codegen-units = 1
+debug = false
+incremental = false
+
+
+[workspace]
+resolver = "2"
