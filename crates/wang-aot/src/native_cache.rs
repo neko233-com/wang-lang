@@ -31,6 +31,8 @@ pub(super) mod module_root;
 mod windows;
 #[cfg(all(test, target_arch = "x86_64"))]
 mod tests;
+#[cfg(test)]
+mod stock_mode_tests;
 
 const TAG: &[u8] = b"WangNativeObjectV2\0";
 const BUCKETS: usize = 2;
@@ -95,6 +97,7 @@ pub(super) fn admitted(
     compiler: &AotCompiler<'_>, plugins: bool,
 ) -> bool {
     compiler.self_link_win64 && !plugins && compiler.module.isa().flags().enable_verifier()
+        && (!compiler.stock_no_external_ffi || super::linker::WINDOWS_RUNTIME_VALIDATION_ERROR.is_none())
         && std::ptr::eq(source.build(), build)
         && std::ptr::eq(compiler.program, build.program.as_ref())
 }
@@ -136,6 +139,14 @@ fn key_with_input(
     field(domain);
     field(b"native-bin-self-link-without-plugins");
     field(store.image());
+    // Versioned mode boundary: previous cache keys did not bind CWANG, so
+    // both stock and bridge get a miss rather than reusing old authority.
+    field(b"wang-native-cache-cwang-mode/1");
+    field(if compiler.stock_no_external_ffi { b"CWANG=0" } else { b"CWANG=1" });
+    field(env!("CARGO_PKG_VERSION").as_bytes());
+    if compiler.stock_no_external_ffi {
+        field(super::linker::stock_win_cache_runtime_identity());
+    }
     field(input_digest);
     if let Some(plan) = &compiler.root_plan {
         plan.bind_compat_cache(&mut field);
@@ -167,7 +178,14 @@ fn key_with_input(
     }
     let build = origin.build();
     let entry = &build.program.modules[build.program.entry].source.path;
-    EntryKey { scope: root_scope(&build.root, entry), exact: input.finalize().into() }
+    let mut scope = root_scope(&build.root, entry);
+    if compiler.stock_no_external_ffi {
+        let mut mode_scope = Sha256::new();
+        mode_scope.update(b"wang-native-stock-root-placement/1");
+        mode_scope.update(scope);
+        scope = mode_scope.finalize().into();
+    }
+    EntryKey { scope, exact: input.finalize().into() }
 }
 
 pub(super) fn get_or_codegen(

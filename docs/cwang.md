@@ -47,9 +47,11 @@ rather than silently link another provider. The official TLS/H2/H3/QUIC
 providers must be shipped compiler-owned per target with license, ABI, size
 and content hashes and actual native acceptance; no user archive selection. Wang VM/WBC build and schema paths remain
 ordinary pure Wang; the appended native plugin host, arbitrary native package lifecycle hooks,
-and old Win64 persistent incremental cache/generation session/publication
-are not admitted in this initial explicit stock mode (generation provenance
-is not mode-keyed; old files remain untouched).
+and Win64 generation session/publication remain separately restricted. The opt-in
+ordinary Win64 native object/closed scalar leaf cache now binds the exact CWANG
+mode and compiler-owned runtime closure (see [native object cache](native-object-cache.md));
+its production store remains Windows-host-only and actual physical stock-cache
+qualification is still pending. Historical cache keys do not authorize a hit.
 
 ```sh
 CWANG=0 wang build-bin examples/Hello.wang --target linux -o build/stock-linux

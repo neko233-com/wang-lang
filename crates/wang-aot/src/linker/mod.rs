@@ -185,6 +185,35 @@ fn embedded_asset(prefix: &str) -> Option<&'static [u8]> {
     Some(EMBEDDED_ASSETS[index].1)
 }
 
+/// Exact compiler-bundled Win64 runtime closure, including optional official
+/// provider identities. Hash once per compiler process; actual link/provider
+/// validation is still mandatory on every cache hit. Conservative invalidation
+/// on any bundled provider update avoids a pre-codegen provider guess.
+pub(super) fn stock_win_cache_runtime_identity() -> &'static [u8;32] {
+    use sha2::{Digest,Sha256};
+    static ID: std::sync::OnceLock<[u8;32]> = std::sync::OnceLock::new();
+    ID.get_or_init(|| {
+        let mut input=Sha256::new();
+        let mut field=|bytes:&[u8]|{input.update((bytes.len() as u64).to_le_bytes());input.update(bytes);};
+        field(b"wang-stock-win-cache-runtime/1");
+        for prefix in [RUNTIME_X64_WIN_PREFIX,RUNTIME_TYPES_PREFIX,RUNTIME_SYNC_PREFIX,RUNTIME_LOG_PREFIX] {
+            field(prefix.as_bytes());
+            if let Some(bytes)=embedded_asset(prefix){field(b"present");field(bytes);}else{field(b"missing");}
+        }
+        // The release validator pins the actual binary hash and exact source
+        // manifest. Include both, plus provenance, not an arbitrary provider.
+        for (name,bytes) in [
+            ("ed25519-sha",include_bytes!("../../assets/runtime-x64-windows-ed25519.sha256").as_slice()),
+            ("ed25519-sources",include_bytes!("../../assets/runtime-x64-windows-ed25519.sources").as_slice()),
+            ("ed25519-release",include_bytes!("../../assets/runtime-x64-windows-ed25519.release.json").as_slice()),
+            ("d3d12-sha",include_bytes!("../../assets/runtime-x64-windows-d3d12.sha256").as_slice()),
+            ("d3d12-sources",include_bytes!("../../assets/runtime-x64-windows-d3d12.sources").as_slice()),
+            ("d3d12-release",include_bytes!("../../assets/runtime-x64-windows-d3d12.release.json").as_slice()),
+        ] {field(name.as_bytes());field(bytes);}
+        input.finalize().into()
+    })
+}
+
 /// Link a Windows x86-64 COFF object into a PE32+ executable at `exe`.
 ///
 /// The embedded FS object supplies the entry stub. Additional freestanding

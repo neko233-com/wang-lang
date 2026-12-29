@@ -2524,10 +2524,7 @@ fn cmd_build_bin(
         return Err("`--incremental` requires the Win64 MSVC native self-linker with `--no-plugins` and no `WANG_AOT_CC` override".into());
     }
     if !use_bundle {
-        let cwang=wang_aot::targets::admit_native(target,plugins)?;
-        if incremental && cwang==wang_aot::targets::CwangMode::Stock {
-            return Err("CWANG=0 incremental native cache is not mode-keyed; use a cold build".into());
-        }
+        wang_aot::targets::admit_native(target,plugins)?;
     }
     if derive_selector.is_some() {
         if use_bundle || runtime.is_some() || plugins || target.is_some() || mode != "server"

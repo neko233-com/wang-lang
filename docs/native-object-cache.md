@@ -8,6 +8,11 @@ This applies to the Windows x64 MSVC freestanding self-linker. The VM, test,
 plugin, cross-target, hosted C compiler and default commands are unchanged.
 `--fast-compile`, the selected module profile and pruning still apply.
 
+The ordinary opt-in Windows-host route supports explicit/default stock `CWANG=0`
+and explicit `CWANG=1` as distinct cache authorities. It never enables a
+production cross-host store. Typed executor/generation session, package
+lifecycle and provider-specific restrictions still apply.
+
 The compiler reads current source, resolves imports against the selected
 manifest and exact lock input, and redoes authorization and semantic checking.
 Only then can it reuse the **Wang-generated COFF object** and its reflection
@@ -27,9 +32,9 @@ input are still bound. This caches one whole object, not individual modules
 or functions.
 
 The V2 cache is a fixed four-entry table: two buckets with two ways each
-under the OS-known Local AppData directory. Bucket placement uses only a
-hash of the canonical checked package root and exact entry path, never a
-path supplied as cache configuration. A rebuild refreshes its root's own
+under the OS-known Local AppData directory. Bucket placement uses a
+hash of the canonical checked package root and exact entry path, with a separate
+stock mode placement domain, never a path supplied as cache configuration. A rebuild refreshes its root's own
 way before evicting any other root. A free or corrupt way is preferred to
 eviction; when the bucket fills, replacement is deterministic. Multiple
 project roots can therefore remain warm after a shared dependency edit: any requested root still gets a fresh
@@ -127,3 +132,30 @@ These tests do not claim that output executable/manifest publication
 is atomic on arbitrary output I/O failures, or that any portion of one
 monolithic object skips type checking, lowering or code generation. Hosted
 runtime object caching is separate.
+
+
+## Stock mode identity and scoped cross-codegen evidence
+
+The cache key now explicitly binds a versioned CWANG mode token, compiler
+version, existing exact running compiler image digest, target/ISA/ABI flags,
+checked source/config/lock/pruning, and, for stock, the selected embedded
+Win64 base/types/sync/log object bytes plus the exact Ed25519/D3D12 bundled
+provider binary SHA, source manifest and release receipt. The runtime closure
+hash is computed once per compiler process. It conservatively invalidates on
+any bundled Win64 provider update. Link-time stock validation still runs on
+hits. Both earlier unmode-keyed whole-object and scalar-bank keys are misses;
+no format guessing, legacy authority upgrade, or global cache cleanup. The
+fixed authenticated DPAPI store and bounded writer custody are unchanged.
+
+Exact stock0 compiler `736294720925e520771a213380e4f06ec3027643f0cbc3685b5e815f3a4073eb`:
+private HMAC test-store and real Win64 x86_64 cross-codegen/embedded PE linker
+on the Mac host passed `stock_mode_keys_and_changed_leaf_relink_exact_without_cross_host_production_cache`
+(1/1). Cold two eligible leaves compiled; one dependency implementation edit
+compiled one changed leaf and reused one unchanged independent leaf. Warm
+and uncached current COFF and linked PE bytes matched exactly; changed output
+was not the old object. Wrong CWANG mode and foreign protector/compiler miss;
+corrupt scalar bank misses, changed dependency signature fails checking before
+old reuse. Actual stock0 CLI cross-host `--incremental --target windows`
+refused before output. This is not a production Mac cache or physical
+Windows DPAPI/cold-warm/OS execution signoff. Physical same-current-compiler
+Windows-host verification remains an explicit release gate.

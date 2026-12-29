@@ -10702,7 +10702,6 @@ fn build_bin_impl_symbols(
     require_font_native_target(&build.program,stock_apple)?;
     require_msi_native_target(&build.program,stock_win)?;
     let stock_ffi=mode==targets::CwangMode::Stock;
-    if stock_ffi && cache.is_some() {return Err(AotError::unsupported("CWANG=0 incremental native cache is not mode-keyed; use a cold build"));}
     let selected=triple.to_string();
     let target=if stock_linux||stock_apple {Some(selected.as_str())} else {target};
     let cross = triple != host;
