@@ -80,6 +80,8 @@ fn main() {
     generated.push_str(&format!("pub const APPLE_GUI_STOCK_VALIDATION_ERROR: Option<&str> = {:?};\n",apple_gui_error.as_deref()));
     let secure_stock_error = secure_stock_asset::validate(&package).err();
     generated.push_str(&format!("pub const SECURE_STOCK_VALIDATION_ERROR: Option<&str> = {:?};\n",secure_stock_error.as_deref()));
+    let apple_secure_error=secure_stock_asset::validate_apple(&package).err();
+    generated.push_str(&format!("pub const APPLE_SECURE_STOCK_VALIDATION_ERROR: Option<&str> = {:?};\n",apple_secure_error.as_deref()));
     fs::write(out.join("wang_aot_assets.rs"), generated)
         .expect("cannot write AOT asset manifest");
 

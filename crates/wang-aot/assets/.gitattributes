@@ -8,3 +8,5 @@
 stock-*-NOTICES.txt -text
 # Release legal text is assembled from exact upstream bytes, not rewritten.
 stock-linux-secure-NOTICES.txt -text -diff
+
+stock-apple-secure-NOTICES.txt -text -diff

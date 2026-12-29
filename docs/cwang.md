@@ -271,3 +271,74 @@ now has actual Wang native GPU readback, checked owner/generation/packet ABI,
 separate exact bundled GUI profile and clean environment execution proof.
 VM/WBC explicit Unsupported and physical/visible GUI, Windows/Linux, texture
 atlas, and combined GUI+secure profile remain separate acceptance gates.
+
+
+## Official Apple arm64 secure stock provider (verified experimental)
+
+The separate compiler-owned secure profile now supports the nine exact typed
+TLS/H2/H3/QUIC/Ed25519 dispatchers on Apple arm64 with `CWANG=0`. The ordinary
+Mach-O profile and the Metal GUI profile remain separate. Reachable exact
+compiler-emitted symbol imports select the profile deterministically;
+unknown dispatcher names and raw private provider symbols are rejected.
+Only ordinary runtime exports plus the canonical typed secure ABI are
+admitted from the secure asset. Mixed GUI+secure requests explicitly refuse
+before output; a combined reviewed provider is a separate gate. No user
+archive, external FFI, tool download, external process/linker/SDK or hosted
+fallback is used. The existing bounded sparse 4MiB-per-user-section writer
+internally validates and regenerates the ad-hoc CodeDirectory; secure and
+ordinary profiles import only OS `/usr/lib/libSystem.B.dylib` (PIE, NX stack,
+no W+X). Apple minimum macOS12 is a declaration, actual physical macOS27.3.
+
+[Exact release metadata](../crates/wang-aot/assets/runtime-arm64-macos-secure.release.json):
+asset SHA256 `940b81abdf9e11d2b45e7c97f9680eac8a9780168610affca52611b6fdec6ab1`
+(5,235,608B), 50 source inputs manifest
+`6aa5a57e8deb391f3faa8f1d5cfc8e6008a1f581ef370f934fdb5a63a7c5fea7`,
+canonical nine-dispatcher physical signature fingerprint
+`be2cf2edbde1b813b0d84f0db4b1c95ceb62f4d094a8f8e040f41b9dd79810ad`,
+exact 59 registry package notice sets plus target Rust/base notices
+SHA256 `30f71f4f3264c470f8d383d38129a367d6324dd81f1b6714af7af9b520140a58`
+embedded in signed read-only bytes. Maintainer-only locked offline Rust/Apple
+clang build, repeat link byte-identical; source/build paths remapped and
+checked absent; no redistributed proprietary SDK stubs. Final asset and
+source/notice receipts are target-bound; cross-host hash inputs use LF, exact
+binary/notice bytes remain unconverted. First remap attempt missed lexical
+vs canonical own scratch aliases; corrected final asset passed path scan.
+
+Exact compiler SHA256
+`13d2b4c4cded37d5eb0b22e5f315c7496b8c3f7ef8d158d824357cf8a46dfec4`:
+focused AOT1/1 (deterministic secure/ordinary profile, signature and notice,
+unknown/private imports, hosted and mixed GUI+secure rejection). Independent
+clean stock0 build sandbox denied network and arbitrary external exec/original
+cache access, fresh HOME, poisoned CC/operator archive overrides, zero guard
+invocations and sampled child processes. Eight scoped build cases passed
+(six signed Mach-O outputs, two early negatives), exact `codesign --verify
+--strict` independently after build; user build does not invoke codesign.
+
+| Artifact | Exact SHA256 | Bytes | Signed pages |
+| --- | --- | ---: | ---: |
+| Ed25519 vectors/bounds | `de8e1f9ba294de59fb4072b4c2e72df6039a5eb5339666aabbd8a9f5c0502691` | 7,101,472 | 1721 |
+| Ordinary (no secure notice/profile) | `223ae46259c30660d1774637bc21fbfbed61f0d9ab7fbe24fc8d1a57023e79ca` | 296,752 | 72 |
+| H1 | `28a8c8585edba2ff2d2296901306fe3fd4eb2f127ac02354c03b868539809756` | 7,184,032 | 1741 |
+| H2 | `16291a7affce32873d3c0ef36a479ebfe72e6eefcef4fe220e803d6f7726bb0e` | 7,151,008 | 1733 |
+| H3 | `f7383fa8945f914ab7023a1152bc840accb7a4203d3c213cfef6d223160d1d1a` | 7,151,008 | 1733 |
+| H3 peer | `9bd9b7d0bb5c11705026b23691695df1334d7c155d91cd4c070574b14147783c` | 7,117,984 | 1725 |
+
+Exact stock0 native physical Mac execution: Ed25519 RFC8032 two vectors,
+wrong/tampered signatures and bounds, and plain stdout passed with empty
+PATH/fresh HOME. Gateway source pinned `proxysss-wang` public
+`49303547edaef094683b4feb87c970457342b3be`: H1 independent Go TLS1.3
+SNI/ALPN/trust, wrong CA/name 502 before application request, exact 32KiB
+binary duplex and recovery (two authorized origin requests); H2 independent
+Go one TCP each side, held/fast independent stream, exact 256KiB duplex,
+request/response trailers, authority/header policy, cancellation/reset +
+surviving stream, wrong CA/name/H1/no ALPN/plaintext refused without app
+bytes/replay. H3 same mature stack bounded drain: active 32KiB/trailer,
+idle/no-new-stream/new admission denied, forced active cancellation,
+stale/dangling marker; actual final fixture exit0 and owned child/scratch
+cleanup. The independent peers use synthetic local-loopback TLS identities;
+Mac fixture changes only paths inside owned working directory and Bash3
+empty-array trap cleanup. Initial H3 missing script, then lexical `/tmp`
+path and old Bash cleanup failed as fixture issues; exact artifacts unchanged,
+only affected H3 final rerun. No independent H3 interoperability, new
+throughput claim, combined GUI+secure profile, physical Windows provider,
+production release parity or comprehensive all-platform signoff claimed.

@@ -7933,8 +7933,8 @@ fn map_method(
             return Ok(out);
         }
         if name == "Net.TlsRawClientConfig" {
-            if !tls_link::supported(self.module.isa().triple()) {
-                return Err("native raw TLS currently requires x86_64-unknown-linux-musl".into());
+            if !(tls_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && targets::is_stock_apple(self.module.isa().triple()))) {
+                return Err("native raw TLS requires stock0 Linux x64 musl or Apple arm64 (historical hosted Linux musl only)".into());
             }
             if args.len() != 1 || self.expr_type(args[0].id)? != Type::Bytes {
                 return Err("raw TLS configuration requires a concrete byte owner".into());
@@ -7945,8 +7945,8 @@ fn map_method(
             return self.call_runtime(builder, entry, &[ca]).ok_or_else(|| "invalid raw TLS operation".into());
         }
         if name == "Net.TlsH2ClientConfig" || name == "Net.TlsH2ServerConfig" {
-            if !tls_link::supported(self.module.isa().triple()) {
-                return Err("native H2 ALPN currently requires x86_64-unknown-linux-musl".into());
+            if !(tls_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && targets::is_stock_apple(self.module.isa().triple()))) {
+                return Err("native H2 ALPN requires stock0 Linux x64 musl or Apple arm64 (historical hosted Linux musl only)".into());
             }
             let server = name == "Net.TlsH2ServerConfig";
             if args.len() != if server { 2 } else { 1 } {
@@ -8014,8 +8014,8 @@ fn map_method(
             "Net.TlsCloseSession" => Some(11), _ => None,
         };
         if let Some(op) = tls_op {
-            if !tls_link::supported(self.module.isa().triple()) {
-                return Err("native TLS currently requires x86_64-unknown-linux-musl".into());
+            if !(tls_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && targets::is_stock_apple(self.module.isa().triple()))) {
+                return Err("native TLS requires stock0 Linux x64 musl or Apple arm64 (historical hosted Linux musl only)".into());
             }
             let values = self.eval_args(builder, state, args)?;
             let zero = builder.ins().iconst(types::I64, 0);
@@ -8028,8 +8028,8 @@ fn map_method(
             return self.call_runtime(builder, entry, &call_args).ok_or_else(|| "invalid TLS operation".into());
         }
         if name == "Net.H2OpenForHttps" {
-            if !h2_link::supported(self.module.isa().triple()) || args.len() != 1 || self.expr_type(args[0].id)? != Type::Bool {
-                return Err("native H2 HTTPS mode requires x86_64 Linux musl and a concrete bool".into());
+            if !(h2_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && targets::is_stock_apple(self.module.isa().triple()))) || args.len() != 1 || self.expr_type(args[0].id)? != Type::Bool {
+                return Err("native H2 HTTPS mode requires a supported secure target and a concrete bool".into());
             }
             let values = self.eval_args(builder, state, args)?;
             let server = self.coerce_sig_arg(builder, values[0], types::I64);
@@ -8037,8 +8037,8 @@ fn map_method(
             return self.call_runtime(builder, entry, &[server]).ok_or_else(|| "invalid H2 HTTPS mode".into());
         }
         if let Some(op) = h2_link::operation(name) {
-            if !h2_link::supported(self.module.isa().triple()) {
-                return Err("native H2C currently requires x86_64-unknown-linux-musl".into());
+            if !(h2_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && targets::is_stock_apple(self.module.isa().triple()))) {
+                return Err("native H2C requires stock0 Linux x64 musl or Apple arm64 (historical hosted Linux musl only)".into());
             }
             if args.len() != op.operands.len() {
                 return Err(format!("AOT {name} needs {} checked operands", op.operands.len()));
@@ -8063,8 +8063,8 @@ fn map_method(
             return self.call_runtime(builder, entry, &call_args).ok_or_else(|| "invalid H2C operation".into());
         }
         if let Some(op) = h3_link::operation(name) {
-            if !h3_link::supported(self.module.isa().triple()) {
-                return Err("native H3 currently requires x86_64-unknown-linux-musl".into());
+            if !(h3_link::supported(self.module.isa().triple()) || (self.stock_no_external_ffi && targets::is_stock_apple(self.module.isa().triple()))) {
+                return Err("native H3 requires stock0 Linux x64 musl or Apple arm64 (historical hosted Linux musl only)".into());
             }
             if args.len()!=op.operands.len(){return Err(format!("AOT {name} needs {} checked operands", op.operands.len()));}
             for (arg,expected) in args.iter().zip(op.operands){
@@ -8982,7 +8982,7 @@ fn map_method(
                 .ok_or_else(|| format!("AOT {name} returned no value"));
         }
         if name=="Crypto.VerifyEd25519" {
-            if !self.stock_no_external_ffi || !targets::is_stock_linux(self.module.isa().triple()) {
+            if !self.stock_no_external_ffi || !(targets::is_stock_linux(self.module.isa().triple()) || targets::is_stock_apple(self.module.isa().triple())) {
                 return Err(ED25519_NATIVE_UNSUPPORTED.into());
             }
             if args.len()!=3 {return Err("Crypto.VerifyEd25519 requires three exact owned bytes".into());}
@@ -10455,11 +10455,11 @@ const GUI_NATIVE_UNSUPPORTED:&str="Sys.Gui typed native surface provider is curr
 fn require_gui_native_target(program:&CheckedProject,stock_apple:bool)->Result<(),AotError>{
     if !stock_apple&&program.resolutions.iter().any(|r|matches!(r,Res::Builtin{name} if matches!(name.as_str(),"Sys.GuiSurfaceOpen"|"Sys.GuiSubmitFrame"|"Sys.GuiReadback"|"Sys.GuiSurfaceClose"))){return Err(AotError::unsupported(GUI_NATIVE_UNSUPPORTED));}Ok(())
 }
-const ED25519_NATIVE_UNSUPPORTED:&str="Crypto.VerifyEd25519 native compiler-owned provider is currently available only for CWANG=0 x86_64 Linux musl; no fallback";
+const ED25519_NATIVE_UNSUPPORTED:&str="Crypto.VerifyEd25519 native compiler-owned provider is currently available only for CWANG=0 x86_64 Linux musl or Apple arm64; no fallback";
 // Checked source admission precedes any hosted output directory, even
 // when a caller explicitly selects the historical external-C route.
-fn require_ed25519_native_target(program:&CheckedProject,stock_linux:bool)->Result<(),AotError>{
-    if !stock_linux && program.resolutions.iter().any(|r|matches!(r,Res::Builtin{name} if name=="Crypto.VerifyEd25519")){
+fn require_ed25519_native_target(program:&CheckedProject,stock_secure:bool)->Result<(),AotError>{
+    if !stock_secure && program.resolutions.iter().any(|r|matches!(r,Res::Builtin{name} if name=="Crypto.VerifyEd25519")){
         return Err(AotError::unsupported(ED25519_NATIVE_UNSUPPORTED));
     }
     Ok(())
@@ -10470,8 +10470,9 @@ fn require_stock_official_provider(object:&[u8],stock_linux:bool,stock_apple:boo
     if gui{if !stock_apple{return Err(AotError::unsupported(GUI_NATIVE_UNSUPPORTED));}if elf_stock::official_provider_imports(object).map_err(AotError::unsupported)?{return Err(AotError::unsupported("combined GUI and secure stock provider is not bundled; no fallback"));}if let Some(e)=linker::APPLE_GUI_STOCK_VALIDATION_ERROR{return Err(AotError::unsupported(format!("CWANG=0 GUI provider asset invalid: {e}")));}}
 
     if elf_stock::official_provider_imports(object).map_err(AotError::unsupported)? {
-        if !stock_linux {return Err(AotError::unsupported("CWANG=0 official TLS/HTTP2/HTTP3/QUIC provider is not bundled for this target yet; no fallback"));}
-        if let Some(e)=linker::SECURE_STOCK_VALIDATION_ERROR {return Err(AotError::unsupported(format!("CWANG=0 official secure provider asset invalid: {e}")));}
+        if !stock_linux&&!stock_apple {return Err(AotError::unsupported("CWANG=0 official TLS/HTTP2/HTTP3/QUIC provider is not bundled for this target yet; no fallback"));}
+        let asset_error=if stock_apple{linker::APPLE_SECURE_STOCK_VALIDATION_ERROR}else{linker::SECURE_STOCK_VALIDATION_ERROR};
+        if let Some(e)=asset_error {return Err(AotError::unsupported(format!("CWANG=0 official secure provider asset invalid: {e}")));}
     }
     Ok(())
 }
@@ -10510,8 +10511,8 @@ fn build_bin_impl_symbols(
     let mode=targets::admit_native(target,plugins).map_err(AotError::unsupported)?;
     let triple=targets::selected_target(target,mode).map_err(AotError::config)?;
     let stock_linux=mode==targets::CwangMode::Stock && targets::is_stock_linux(&triple);
-    require_ed25519_native_target(&build.program,stock_linux)?;
     let stock_apple=mode==targets::CwangMode::Stock && targets::is_stock_apple(&triple);
+    require_ed25519_native_target(&build.program,stock_linux||stock_apple)?;
     require_gui_native_target(&build.program,stock_apple)?;
     let stock_ffi=mode==targets::CwangMode::Stock;
     if stock_ffi && cache.is_some() {return Err(AotError::unsupported("CWANG=0 incremental native cache is not mode-keyed; use a cold build"));}
@@ -10774,8 +10775,8 @@ fn build_selected_tests_impl(
     let mode=targets::admit_native(None,false).map_err(AotError::unsupported)?;
     let triple=targets::selected_target(None,mode).map_err(AotError::config)?;
     let stock_linux=mode==targets::CwangMode::Stock && targets::is_stock_linux(&triple);
-    require_ed25519_native_target(&build.program,stock_linux)?;
     let stock_apple=mode==targets::CwangMode::Stock && targets::is_stock_apple(&triple);
+    require_ed25519_native_target(&build.program,stock_linux||stock_apple)?;
     require_gui_native_target(&build.program,stock_apple)?;
     let target=triple.to_string();
     let mut compiler = AotCompiler::new(build, false, (stock_linux||stock_apple).then_some(target.as_str()), entries, false)

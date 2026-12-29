@@ -11,10 +11,13 @@ const NOTICES: &[u8] = include_bytes!("../assets/stock-apple-NOTICES.txt");
 const GUI_TEMPLATE:&[u8]=include_bytes!("../assets/runtime-arm64-macos-gui.macho");
 const GUI_SHA:&str=include_str!("../assets/runtime-arm64-macos-gui.sha256");
 const GUI_NOTICES:&[u8]=include_bytes!("../assets/stock-apple-gui-NOTICES.txt");
-#[derive(Clone,Copy)] enum Profile{Ordinary,Gui}
+const SECURE_TEMPLATE:&[u8]=include_bytes!("../assets/runtime-arm64-macos-secure.macho");
+const SECURE_SHA:&str=include_str!("../assets/runtime-arm64-macos-secure.sha256");
+const SECURE_NOTICES:&[u8]=include_bytes!("../assets/stock-apple-secure-NOTICES.txt");
+#[derive(Clone,Copy)] enum Profile{Ordinary,Gui,Secure}
 impl Profile{
- fn notices(self)->&'static[u8]{match self{Self::Ordinary=>NOTICES,Self::Gui=>GUI_NOTICES}}
- fn dylibs(self)->&'static[&'static str]{match self{Self::Ordinary=>&["/usr/lib/libSystem.B.dylib"],Self::Gui=>&["/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation","/System/Library/Frameworks/Metal.framework/Versions/A/Metal","/usr/lib/libSystem.B.dylib","/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation","/usr/lib/libobjc.A.dylib"]}}
+ fn notices(self)->&'static[u8]{match self{Self::Ordinary=>NOTICES,Self::Gui=>GUI_NOTICES,Self::Secure=>SECURE_NOTICES}}
+ fn dylibs(self)->&'static[&'static str]{match self{Self::Ordinary|Self::Secure=>&["/usr/lib/libSystem.B.dylib"],Self::Gui=>&["/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation","/System/Library/Frameworks/Metal.framework/Versions/A/Metal","/usr/lib/libSystem.B.dylib","/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation","/usr/lib/libobjc.A.dylib"]}}
 }
 
 fn bad(s: impl std::fmt::Display) -> String { format!("stock Apple Mach-O: {s}") }
@@ -109,16 +112,22 @@ fn sign_expanded(out:&mut[u8],data:ExpandedSignature,profile:Profile)->Result<()
 #[derive(Clone,Copy)] struct Place{va:u64,off:usize,source_va:u64,size:usize,kind:usize}
 fn symbol_addr(o:&Mach<'_>,places:&BTreeMap<usize,Place>,runtime:&BTreeMap<&str,u64>,index:usize)->Result<u64,String>{let s=o.symbols.get(index).ok_or_else(||bad("symbol index"))?;let typ=s.typ&0xe;
  if typ==0xe {let p=places.get(&(s.sec as usize)).ok_or_else(||bad("symbol section"))?;let delta=sub(s.val,p.source_va)?;ensure(delta<=p.size as u64,"symbol section bounds")?;return va_add(p.va,delta);}
- ensure(typ==0&&s.name.starts_with("_wang_")&&!s.name.starts_with("_wang_ffi_resolve")&&s.name!="_wang_ptr_resolve"&&!s.name.starts_with("_wang_plugin")&&!s.name.starts_with("_wang_tls_")&&!s.name.starts_with("_wang_h2_")&&!s.name.starts_with("_wang_h3_"),format!("external symbol {} requires CWANG=1",s.name))?;
+ ensure(typ==0&&s.name.starts_with("_wang_")&&!s.name.starts_with("_wang_ffi_resolve")&&s.name!="_wang_ptr_resolve"&&!s.name.starts_with("_wang_plugin"),format!("external symbol {} requires CWANG=1",s.name))?;
  runtime.get(s.name.as_str()).copied().ok_or_else(||bad(format!("unsupported runtime symbol {}",s.name)))
 }
 pub(super) fn prepare(bytes:&[u8])->Result<Vec<u8>,String>{
  let gui=super::gui_stock_abi::provider_imports(bytes).map_err(bad)?;
+ let secure=super::elf_stock::official_provider_imports(bytes).map_err(bad)?;
+ ensure(!(gui&&secure),"combined GUI/secure provider unavailable")?;
  if gui{
-  ensure(!super::elf_stock::official_provider_imports(bytes).map_err(bad)?,"combined GUI/secure provider unavailable")?;
   if let Some(e)=super::linker::APPLE_GUI_STOCK_VALIDATION_ERROR{return Err(bad(e));}
   ensure(format!("{:x}",Sha256::digest(GUI_TEMPLATE))==GUI_SHA.trim(),"embedded GPU runtime digest mismatch")?;
   return prepare_with_profile(GUI_TEMPLATE,bytes,Profile::Gui);
+ }
+ if secure{
+  if let Some(e)=super::linker::APPLE_SECURE_STOCK_VALIDATION_ERROR{return Err(bad(e));}
+  ensure(format!("{:x}",Sha256::digest(SECURE_TEMPLATE))==SECURE_SHA.trim(),"embedded secure runtime digest mismatch")?;
+  return prepare_with_profile(SECURE_TEMPLATE,bytes,Profile::Secure);
  }
  if let Some(e)=super::linker::APPLE_STOCK_VALIDATION_ERROR{return Err(bad(e));}
  let digest=format!("{:x}",Sha256::digest(TEMPLATE));ensure(digest==SHA.trim(),"embedded runtime digest mismatch")?;prepare_with_profile(TEMPLATE,bytes,Profile::Ordinary)
@@ -128,15 +137,17 @@ pub(super) fn prepare(bytes:&[u8])->Result<Vec<u8>,String>{
 pub(super) fn prepare_with(template:&[u8],bytes:&[u8])->Result<Vec<u8>,String>{prepare_with_profile(template,bytes,Profile::Ordinary)}
 fn prepare_with_profile(template:&[u8],bytes:&[u8],profile:Profile)->Result<Vec<u8>,String>{
  let imported_gui=super::gui_stock_abi::provider_imports(bytes).map_err(bad)?;ensure(imported_gui==matches!(profile,Profile::Gui),"GUI template/profile mismatch")?;
+ let imported_secure=super::elf_stock::official_provider_imports(bytes).map_err(bad)?;ensure(imported_secure==matches!(profile,Profile::Secure),"secure template/profile mismatch")?;
  let t=Mach::parse(template,2)?;let o=Mach::parse(bytes,1)?;let sizes=required_sizes_profile(&o,profile)?;let (mut out,signature)=expand(&t,sizes,profile)?;
  let expanded=Mach::parse(&out,2)?;validate_template_profile(&expanded,false,profile)?;let slots=slots(&expanded)?.map(Clone::clone);drop(expanded);
  let mut cursor=[16usize,0,0];let mut places=BTreeMap::new();let mut seen_kind=BTreeSet::new();let mut object_ranges:Vec<(usize,usize)>=Vec::new();
  for (i,s) in o.sections.iter().enumerate(){let kind=match(s.seg.as_str(),s.name.as_str()){("__TEXT","__text")=>0,("__TEXT","__const")=>1,("__DATA","__data")=>2,_=>return Err(bad(format!("unsupported object section {}/{}",s.seg,s.name)))};ensure(seen_kind.insert(kind)&&s.flags==[0x80000400,0,0][kind]&&s.alignment<=14,"duplicate/unsupported object section flags/alignment")?;let end=add(s.off,s.size)?;for (a,b) in &object_ranges{ensure(end<=*a||s.off>=*b,"overlapping object section data")?;}object_ranges.push((s.off,end));let slot=&slots[kind];let pos=align(cursor[kind],1usize<<s.alignment)?;let finish=add(pos,s.size)?;ensure(finish<=slot.size,"fixed slot capacity exceeded")?;let va=va_add(slot.va,pos as u64)?;let off=add(slot.off,pos)?;put(&mut out,off,slice(bytes,s.off,s.size)?)?;places.insert(i+1,Place{va,off,source_va:s.va,size:s.size,kind});cursor[kind]=finish;}
  ensure(seen_kind.contains(&0),"generated text missing")?;
- let ordinary=if matches!(profile,Profile::Gui){Some(Mach::parse(TEMPLATE,2)?)}else{None};
+ let ordinary=if matches!(profile,Profile::Gui|Profile::Secure){Some(Mach::parse(TEMPLATE,2)?)}else{None};
  let ordinary_exports:BTreeSet<&str>=ordinary.iter().flat_map(|m|m.symbols.iter()).filter(|s|s.typ&0xe==0xe&&s.typ&1!=0).map(|s|s.name.as_str()).collect();
  let mut runtime=BTreeMap::new();for s in &t.symbols{if s.typ&0xe==0xe&&s.typ&1!=0{
-  if matches!(profile,Profile::Gui)&&!ordinary_exports.contains(s.name.as_str())&&super::gui_stock_abi::expected_arity(s.name.strip_prefix('_').unwrap_or(&s.name)).is_none(){continue;}
+  let n=s.name.strip_prefix('_').unwrap_or(&s.name);
+  if !ordinary_exports.contains(s.name.as_str())&&match profile{Profile::Ordinary=>false,Profile::Gui=>super::gui_stock_abi::expected_arity(n).is_none(),Profile::Secure=>super::secure_stock_abi::expected_arity(n).is_none()}{continue;}
   ensure(runtime.insert(s.name.as_str(),s.val).is_none(),"duplicate runtime symbol")?;
  }}
  for (index,p) in &places{let s=&o.sections[*index-1];if s.nrel==0{continue;}ensure(p.kind==0,"non-code relocation unsupported")?;let mut rels=BTreeMap::new();
@@ -165,4 +176,15 @@ mod tests {
  #[test]fn apple_stock_actual_cranelift_relocation_and_signed_notice(){let obj=object("fn main(){Io.Println(\"stock\");}");let image=prepare(&obj).unwrap();assert_eq!(image,prepare(&obj).unwrap());assert!(image.windows(NOTICES.len()).any(|b|b==NOTICES));let final_=Mach::parse(&image,2).unwrap();validate_template(&final_,false).unwrap();signature_data(&final_).unwrap();let o=Mach::parse(&obj,1).unwrap();let text=o.section("__TEXT","__text").unwrap();assert!(text.nrel>2);let mut unsupported=obj.clone();let word=u32at(&obj,text.rel+4).unwrap();put(&mut unsupported,text.rel+4,&(word&0x0fffffff).to_le_bytes()).unwrap();assert!(prepare(&unsupported).unwrap_err().contains("unsupported relocation"));let mut overlap=obj.clone();let first=u32at(&obj,text.rel).unwrap();put(&mut overlap,text.rel+8,&first.to_le_bytes()).unwrap();assert!(prepare(&overlap).is_err());}
  #[test]fn apple_stock_capacity_and_template_hash_wx_reject(){let obj=object("fn main(){}");assert!(prepare_with(&TEMPLATE[..32],&obj).is_err());let t=Mach::parse(TEMPLATE,2).unwrap();let rx=t.section("__WANG_RX","__wangrx").unwrap();let mut tamper=TEMPLATE.to_vec();tamper[rx.off+16]^=1;assert!(prepare_with(&tamper,&obj).unwrap_err().contains("CodeDirectory"));let mut wx=TEMPLATE.to_vec();let cmd=t.commands.iter().find(|c|c.cmd==0x19&&str_fixed(TEMPLATE,c.off+8).unwrap()=="__WANG_RX").unwrap();put(&mut wx,cmd.off+56,&7u32.to_le_bytes()).unwrap();assert!(prepare_with(&wx,&obj).unwrap_err().contains("W+X"));let mut o=Mach::parse(&obj,1).unwrap();o.sections.iter_mut().find(|s|s.name=="__text").unwrap().size=MAX_SLOT+1;assert!(required_sizes(&o).unwrap_err().contains("capacity"));}
  #[test]fn apple_stock_actual_large_cranelift_ro_grows_without_padding(){let small=object("fn main(){Io.Println(\"x\");}");let large=object(&format!("fn main(){{Io.Println(\"{}\");}}","a".repeat(5*PAGE+1)));let small=prepare(&small).unwrap();let large=prepare(&large).unwrap();let a=Mach::parse(&small,2).unwrap();let b=Mach::parse(&large,2).unwrap();let ar=slots(&a).unwrap();let br=slots(&b).unwrap();assert_eq!(ar[0].va,br[0].va);assert_eq!(ar[1].va,br[1].va);assert_eq!(ar[2].va,br[2].va);assert!(br[1].size>4*PAGE);assert!(large.len()>small.len()&&large.len()<small.len()+10*PAGE);signature_data(&b).unwrap();}
+ #[test]fn apple_secure_stock_exact_dispatcher_selection_and_signature(){
+  let src="fn main(){const r=Crypto.VerifyEd25519(Bytes.New(32),Bytes.New(0),Bytes.New(64));Assert(Result.IsOk(r));Io.Println(Net.TlsStatus(0 as int64));}";
+  let build=crate::tests::in_memory_build(src);let mut c=crate::AotCompiler::new(&build,false,Some("aarch64-apple-darwin"),Vec::new(),false).unwrap();c.stock_no_external_ffi=true;let(obj,_,_)=c.compile().unwrap();
+  let image=prepare(&obj).unwrap();assert_eq!(image,prepare(&obj).unwrap());assert!(image.windows(SECURE_NOTICES.len()).any(|w|w==SECURE_NOTICES));let m=Mach::parse(&image,2).unwrap();validate_template_profile(&m,false,Profile::Secure).unwrap();signature_data(&m).unwrap();
+  let base=prepare(&object("fn main(){} ")).unwrap();assert!(base.len()<SECURE_TEMPLATE.len());assert!(!base.windows(SECURE_NOTICES.len()).any(|w|w==SECURE_NOTICES));assert!(prepare_with_profile(SECURE_TEMPLATE,&object("fn main(){}"),Profile::Secure).is_err());
+  let symbol=b"_wang_crypto_verify_ed25519\0";let at=obj.windows(symbol.len()).position(|w|w==symbol).unwrap();let mut unknown=obj.clone();put(&mut unknown,at,b"_wang_crypto_verify_ed25518\0").unwrap();assert!(prepare(&unknown).unwrap_err().contains("unknown official"));
+  let mut raw=obj.clone();put(&mut raw,at,b"_wang_secure_verify_ed25519\0").unwrap();assert!(prepare(&raw).unwrap_err().contains("unsupported runtime symbol _wang_secure_verify_ed25519"));
+  assert!(crate::AotCompiler::new(&build,false,Some("aarch64-apple-darwin"),Vec::new(),false).unwrap().compile().is_err());
+  let mixed=crate::tests::in_memory_build("fn main(){Io.Println(Net.TlsStatus(0 as int64));Assert(!Result.IsOk(Sys.GuiSurfaceOpen(24,16,2,0)));}");let mut c=crate::AotCompiler::new(&mixed,false,Some("aarch64-apple-darwin"),Vec::new(),false).unwrap();c.stock_no_external_ffi=true;let(obj,_,_)=c.compile().unwrap();assert!(super::super::gui_stock_abi::provider_imports(&obj).unwrap());assert!(super::super::elf_stock::official_provider_imports(&obj).unwrap());assert!(prepare(&obj).unwrap_err().contains("combined GUI/secure"));
+ }
+
 }
