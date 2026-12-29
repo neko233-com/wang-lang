@@ -90,7 +90,7 @@ fn slots<'a>(t:&'a Mach<'_>)->Result<[&'a Section;3],String>{Ok([t.section(SLOT_
 fn kind(s:&Section)->Result<usize,String>{match(s.seg.as_str(),s.name.as_str()){("__TEXT","__text")=>Ok(0),("__TEXT","__const")=>Ok(1),("__DATA","__data")=>Ok(2),_=>Err(bad(format!("unsupported object section {}/{}",s.seg,s.name)))}}
 fn required_sizes_profile(o:&Mach<'_>,profile:Profile)->Result<[usize;3],String>{let mut cursor=[16,0,0];let mut seen=BTreeSet::new();for s in &o.sections{let k=kind(s)?;ensure(seen.insert(k)&&s.flags==[0x80000400,0,0][k]&&s.alignment<=14,"duplicate/unsupported object section flags/alignment")?;let end=add(align(cursor[k],1usize<<s.alignment)?,s.size)?;ensure(end<=MAX_SLOT,"slot capacity exceeded")?;cursor[k]=end;}ensure(seen.contains(&0),"generated text missing")?;cursor[1]=add(add(cursor[1],1)?,profile.notices().len())?;let mut sizes=[0;3];for i in 0..3{sizes[i]=align(cursor[i],PAGE)?.max(PAGE);ensure(sizes[i]<=MAX_SLOT,"slot capacity exceeded")?;}Ok(sizes)}
 fn validate_template_profile(t:&Mach<'_>,original:bool,profile:Profile)->Result<(),String>{
- ensure(t.flags&0x200000!=0&&t.flags&0x20000==0,"PIE/NX stack required")?;ensure(t.dylibs()?.iter().map(String::as_str).eq(profile.dylibs().iter().copied()),"unexpected system dylib import profile")?;ensure(!t.commands.iter().any(|c|c.cmd==0x8000001c),"unexpected rpath")?;
+ ensure(t.flags&0x200000!=0&&t.flags&0x20000==0,"PIE/NX stack required")?;let build=t.command(0x32)?;ensure(build.size>=24&&u32at(t.raw,build.off+8)?==1&&u32at(t.raw,build.off+12)?==super::targets::APPLE_STOCK_MINIMUM_BUILD_VERSION&&u32at(t.raw,build.off+16)?>=super::targets::APPLE_STOCK_MINIMUM_BUILD_VERSION&&add(24,mul(u32at(t.raw,build.off+20)? as usize,8)?)?==build.size,"unexpected Apple deployment load command")?;ensure(t.dylibs()?.iter().map(String::as_str).eq(profile.dylibs().iter().copied()),"unexpected system dylib import profile")?;ensure(!t.commands.iter().any(|c|c.cmd==0x8000001c),"unexpected rpath")?;
  let dy=t.command(0xe)?;let off=u32at(t.raw,dy.off+8)? as usize;ensure(off>=12&&off<dy.size&&cstr(t.raw,add(dy.off,off)?,add(dy.off,dy.size)?)?=="/usr/lib/dyld","unexpected system interpreter")?;
  let slots=slots(t)?;let text=t.segments.iter().find(|s|s.name=="__TEXT").ok_or_else(||bad("text segment missing"))?;let rx=&slots[0];let first=rx.segment;ensure(first>=2&&first+4==t.segments.len()&&t.segments[first+3].name=="__LINKEDIT","expected last contiguous user segments and LinkEdit")?;ensure(text.off==0&&text.prot==5&&text.max==5,"entry segment mismatch")?;
  let mut vm_ranges=Vec::new();let mut file_ranges=Vec::new();for s in &t.segments{ensure(s.prot&6!=6&&s.max&6!=6&&s.prot&!7==0&&s.max&!7==0,"W+X or invalid segment protections")?;let end=va_add(s.va,s.size)?;if s.size>0{ensure(s.va%PAGE as u64==0&&s.size%PAGE as u64==0,"VM segment page bounds")?;for(a,b)in &vm_ranges{ensure(end<=*a||s.va>=*b,"overlapping VM segments")?;}vm_ranges.push((s.va,end));}if s.files>0{let end=add(s.off,s.files)?;ensure(s.off%PAGE==0&&s.va%PAGE as u64==0,"file segment page bounds")?;for(a,b)in &file_ranges{ensure(end<=*a||s.off>=*b,"overlapping file segments")?;}file_ranges.push((s.off,end));}}
@@ -132,10 +132,20 @@ fn sign_expanded(out:&mut[u8],data:ExpandedSignature,profile:Profile)->Result<()
 }
 
 #[derive(Clone,Copy)] struct Place{va:u64,off:usize,source_va:u64,size:usize,kind:usize}
-fn symbol_addr(o:&Mach<'_>,places:&BTreeMap<usize,Place>,runtime:&BTreeMap<&str,u64>,index:usize)->Result<u64,String>{let s=o.symbols.get(index).ok_or_else(||bad("symbol index"))?;let typ=s.typ&0xe;
+#[derive(Clone,Copy)] struct RuntimeSymbol{address:u64,executable_instruction:bool}
+fn stock_anchor(name:&str)->bool{matches!(name,"_wang_stock_rx_slot"|"_wang_stock_ro_slot"|"_wang_stock_rw_slot")}
+fn symbol_addr(o:&Mach<'_>,places:&BTreeMap<usize,Place>,runtime:&BTreeMap<&str,RuntimeSymbol>,index:usize)->Result<u64,String>{let s=o.symbols.get(index).ok_or_else(||bad("symbol index"))?;let typ=s.typ&0xe;
+ ensure(s.typ&0xe0==0,"debug/STAB symbol is not a relocation target")?;
  if typ==0xe {let p=places.get(&(s.sec as usize)).ok_or_else(||bad("symbol section"))?;let delta=sub(s.val,p.source_va)?;ensure(delta<=p.size as u64,"symbol section bounds")?;return va_add(p.va,delta);}
- ensure(typ==0&&s.name.starts_with("_wang_")&&!s.name.starts_with("_wang_ffi_resolve")&&s.name!="_wang_ptr_resolve"&&!s.name.starts_with("_wang_plugin"),format!("external symbol {} requires CWANG=1",s.name))?;
- runtime.get(s.name.as_str()).copied().ok_or_else(||bad(format!("unsupported runtime symbol {}",s.name)))
+ ensure(typ==0&&s.typ&1!=0&&s.sec==0&&s.val==0,"unsupported undefined/common symbol metadata")?;
+ ensure(!stock_anchor(&s.name),"private stock anchor import")?;
+ ensure(s.name.starts_with("_wang_")&&!s.name.starts_with("_wang_ffi_resolve")&&s.name!="_wang_ptr_resolve"&&!s.name.starts_with("_wang_plugin"),format!("external symbol {} requires CWANG=1",s.name))?;
+ runtime.get(s.name.as_str()).map(|r|r.address).ok_or_else(||bad(format!("unsupported runtime symbol {}",s.name)))
+}
+fn branch_target(o:&Mach<'_>,places:&BTreeMap<usize,Place>,runtime:&BTreeMap<&str,RuntimeSymbol>,index:usize,target:u64)->Result<(),String>{
+ let s=o.symbols.get(index).ok_or_else(||bad("branch symbol index"))?;
+ let executable=if s.typ&0xe==0xe{let p=places.get(&(s.sec as usize)).ok_or_else(||bad("branch symbol section"))?;p.kind==0&&target.checked_sub(p.va).is_some_and(|d|d%4==0&&d.checked_add(4).is_some_and(|end|end<=p.size as u64))}else{runtime.get(s.name.as_str()).is_some_and(|r|r.address==target&&r.executable_instruction)};
+ ensure(executable,"BR26 target outside an actual executable instruction extent")
 }
 pub(super) fn prepare(bytes:&[u8])->Result<Vec<u8>,String>{
  let gui=super::gui_stock_abi::provider_imports(bytes).map_err(bad)?;
@@ -196,7 +206,15 @@ fn prepare_with_profile(template:&[u8],bytes:&[u8],profile:Profile)->Result<Vec<
  let mut runtime=BTreeMap::new();for s in &t.symbols{if s.typ&0xe==0xe&&s.typ&1!=0{
   let n=s.name.strip_prefix('_').unwrap_or(&s.name);
   if !ordinary_exports.contains(s.name.as_str())&&match profile{Profile::Ordinary=>false,Profile::Font=>super::font_stock_abi::expected_arity(n).is_none(),Profile::GuiFont=>super::font_stock_abi::expected_arity(n).is_none()&&super::gui_stock_abi::expected_arity(n).is_none(),Profile::Gui=>super::gui_stock_abi::expected_arity(n).is_none(),Profile::Secure=>super::secure_stock_abi::expected_arity(n).is_none(),Profile::Combined=>super::secure_stock_abi::expected_arity(n).is_none()&&super::gui_stock_abi::expected_arity(n).is_none()}{continue;}
-  ensure(runtime.insert(s.name.as_str(),s.val).is_none(),"duplicate runtime symbol")?;
+  // Only generated Wang ABI names can be resolved; the private segment
+  // anchors and Mach-O entry/header names are linker metadata, not imports.
+  if !s.name.starts_with("_wang_")||stock_anchor(&s.name){continue;}
+  ensure(s.typ&0xe0==0&&s.sec!=0,"runtime symbol metadata")?;
+  let section=t.sections.get(s.sec as usize-1).ok_or_else(||bad("runtime symbol section"))?;
+  let segment=t.segments.get(section.segment).ok_or_else(||bad("runtime symbol segment"))?;
+  ensure(!segment.name.starts_with("__WANG_")&&s.val>=section.va&&s.val.checked_sub(section.va).is_some_and(|d|d<section.size as u64),"runtime symbol outside actual section")?;
+  let executable_instruction=segment.prot&4!=0&&section.flags&0x80000400!=0&&s.val%4==0&&s.val-section.va+4<=section.size as u64;
+  ensure(runtime.insert(s.name.as_str(),RuntimeSymbol{address:s.val,executable_instruction}).is_none(),"duplicate runtime symbol")?;
  }}
  for (index,p) in &places{let s=&o.sections[*index-1];if s.nrel==0{continue;}ensure(p.kind==0,"non-code relocation unsupported")?;// A compact fallible bounded table: <=1,048,572 entries, 24 bytes
   // each on the 64-bit compiler (under 24 MiB), no per-entry tree
@@ -208,7 +226,7 @@ fn prepare_with_profile(template:&[u8],bytes:&[u8],profile:Profile)->Result<Vec<
   ensure(rels.windows(2).all(|w|w[0].0!=w[1].0),"duplicate relocation offset")?;
   for (ri,&(offset,sn,pc,typ)) in rels.iter().enumerate(){let target=symbol_addr(&o,&places,&runtime,sn)?;let at=va_add(p.va,offset as u64)?;let where_=add(p.off,offset)?;let inst=u32at(&out,where_)?;
    match typ{
-    2=>{let rx=&slots[0];let executable=t.segments.iter().any(|s|s.prot&4!=0&&target>=s.va&&target.checked_sub(s.va).is_some_and(|d|d<s.files as u64))||(target>=rx.va&&target.checked_sub(rx.va).is_some_and(|d|d<rx.size as u64));ensure(executable&&pc==1&&inst&0x7c000000==0x14000000&&inst&0x03ffffff==0,"BR26 executable target/instruction")?;let delta=target as i128-at as i128;ensure(delta%4==0&&(-(1i128<<27)..(1i128<<27)).contains(&delta),"BR26 overflow")?;let code=inst|(((delta/4)as u32)&0x03ffffff);put(&mut out,where_,&code.to_le_bytes())?;},
+    2=>{branch_target(&o,&places,&runtime,sn,target)?;ensure(pc==1&&inst&0x7c000000==0x14000000&&inst&0x03ffffff==0,"BR26 executable target/instruction")?;let delta=target as i128-at as i128;ensure(delta%4==0&&(-(1i128<<27)..(1i128<<27)).contains(&delta),"BR26 overflow")?;let code=inst|(((delta/4)as u32)&0x03ffffff);put(&mut out,where_,&code.to_le_bytes())?;},
     5=>{ensure(pc==1&&rels.get(add(ri,1)?)==Some(&(add(offset,4)?,sn,0,6)),"GOT page pair")?;let next=add(where_,4)?;let ldr=u32at(&out,next)?;ensure(inst&0x9f000000==0x90000000&&inst&0x60ffffe0==0&&ldr&0xffc00000==0xf9400000&&(ldr>>10)&0xfff==0&&(inst&31)==((ldr>>5)&31),"GOT pair instruction")?;let delta=(target>>12)as i128-(at>>12)as i128;ensure((-(1i128<<20)..(1i128<<20)).contains(&delta),"ADRP overflow")?;let imm=(delta as u32)&0x1fffff;let adrp=inst|((imm&3)<<29)|((imm>>2)<<5);let addend=0x91000000|(((target&0xfff)as u32)<<10)|(ldr&0x3ff);put(&mut out,where_,&adrp.to_le_bytes())?;put(&mut out,next,&addend.to_le_bytes())?;},
     6=>{ensure(pc==0&&offset>=4&&ri.checked_sub(1).and_then(|i|rels.get(i))==Some(&(offset-4,sn,1,5)),"orphan GOT offset")?;},_=>return Err(bad("unsupported relocation")),
    }
@@ -218,7 +236,7 @@ fn prepare_with_profile(template:&[u8],bytes:&[u8],profile:Profile)->Result<Vec<
  // separately copied executable does not depend on an adjacent license file.
  let notices=profile.notices();let notice_at=add(cursor[1],1)?;let notice_end=add(notice_at,notices.len())?;ensure(!notices.is_empty()&&notice_end<=slots[1].size,"read-only notice slot overflow")?;
  put(&mut out,add(slots[1].off,cursor[1])?,&[0])?;put(&mut out,add(slots[1].off,notice_at)?,notices)?;
- let mut mains=o.symbols.iter().enumerate().filter(|(_,s)|s.name=="_main"&&s.typ&0xe==0xe);let (i,s)=mains.next().ok_or_else(||bad("generated main missing"))?;ensure(mains.next().is_none()&&places.get(&(s.sec as usize)).map(|p|p.kind)==Some(0),"ambiguous/non-code main")?;let entry=symbol_addr(&o,&places,&runtime,i)?;let rx=&slots[0];let delta=sub(entry,rx.va)?;ensure(delta%4==0&&(16..rx.size as u64).contains(&delta),"entry outside RX")?;let branch=0x14000000|((delta/4)as u32);put(&mut out,rx.off,&branch.to_le_bytes())?;
+ let mut mains=o.symbols.iter().enumerate().filter(|(_,s)|s.name=="_main"&&s.typ&0xe==0xe);let (i,s)=mains.next().ok_or_else(||bad("generated main missing"))?;ensure(mains.next().is_none()&&places.get(&(s.sec as usize)).map(|p|p.kind)==Some(0),"ambiguous/non-code main")?;let entry=symbol_addr(&o,&places,&runtime,i)?;branch_target(&o,&places,&runtime,i,entry)?;let rx=&slots[0];let delta=sub(entry,rx.va)?;ensure(delta%4==0&&(16..rx.size as u64).contains(&delta),"entry outside RX")?;let branch=0x14000000|((delta/4)as u32);put(&mut out,rx.off,&branch.to_le_bytes())?;
  sign_expanded(&mut out,signature,profile)?;Ok(out)
 }
 
@@ -238,6 +256,23 @@ mod tests {
   s.nrel=65536;assert!(relocation_bound(2,&s).is_ok());
  }
  #[test]fn apple_stock_actual_cranelift_relocation_and_signed_notice(){let obj=object("fn main(){Io.Println(\"stock\");}");let image=prepare(&obj).unwrap();assert_eq!(image,prepare(&obj).unwrap());assert!(image.windows(NOTICES.len()).any(|b|b==NOTICES));let final_=Mach::parse(&image,2).unwrap();validate_template(&final_,false).unwrap();signature_data(&final_).unwrap();let o=Mach::parse(&obj,1).unwrap();let text=o.section("__TEXT","__text").unwrap();assert!(text.nrel>2);let mut unsupported=obj.clone();let word=u32at(&obj,text.rel+4).unwrap();put(&mut unsupported,text.rel+4,&(word&0x0fffffff).to_le_bytes()).unwrap();assert!(prepare(&unsupported).unwrap_err().contains("unsupported relocation"));let mut overlap=obj.clone();let first=u32at(&obj,text.rel).unwrap();put(&mut overlap,text.rel+8,&first.to_le_bytes()).unwrap();assert!(prepare(&overlap).is_err());}
+ #[test]fn apple_stock_forged_symbols_and_one_past_text_are_rejected(){
+  let obj=object("fn Helper(x:int64)->int64{return x+1;} fn main(){const b=Bytes.New(1);b[0]=2;Io.Println(Helper(b[0] as int64));}");
+  let o=Mach::parse(&obj,1).unwrap();let symcmd=o.command(2).unwrap();let symoff=u32at(&obj,symcmd.off+8).unwrap() as usize;
+  let text=o.section("__TEXT","__text").unwrap();let main=o.symbols.iter().position(|s|s.name=="_main").unwrap();
+  let mut one_past=obj.clone();put(&mut one_past,symoff+main*16+8,&(text.va+text.size as u64).to_le_bytes()).unwrap();assert!(prepare(&one_past).unwrap_err().contains("actual executable instruction extent"));
+  // A real defined-symbol BR26 is used for the helper call if the checker
+  // does not inline it. The direct bounded branch test below independently
+  // covers the same rule even if compiler optimization changes this object.
+  for j in 0..text.nrel{let w=u32at(&obj,text.rel+j*8+4).unwrap();let si=(w&0xffffff)as usize;if w>>28==2&&o.symbols[si].typ&0xe==0xe&&o.symbols[si].sec==o.symbols[main].sec{let mut forged=obj.clone();put(&mut forged,symoff+si*16+8,&(text.va+text.size as u64).to_le_bytes()).unwrap();assert!(prepare(&forged).unwrap_err().contains("actual executable instruction extent"));break;}}
+  let mut parsed=Mach::parse(&obj,1).unwrap();let sec=parsed.symbols[main].sec as usize;let mut places=BTreeMap::new();places.insert(sec,Place{va:0x1000,off:0,source_va:text.va,size:text.size,kind:0});parsed.symbols[main].val=text.va+text.size as u64;let runtime=BTreeMap::new();let target=symbol_addr(&parsed,&places,&runtime,main).unwrap();assert!(branch_target(&parsed,&places,&runtime,main,target).is_err());
+  let mut import=None;for sec in &o.sections{for j in 0..sec.nrel{let w=u32at(&obj,sec.rel+j*8+4).unwrap();let i=(w&0xffffff)as usize;if o.symbols[i].typ&0xe==0{import=Some(i);break;}}if import.is_some(){break;}}
+  let import=import.expect("actual undefined symbol relocation");
+  let mut stab=obj.clone();stab[symoff+import*16+4]|=0xe0;assert!(prepare(&stab).unwrap_err().contains("debug/STAB"));
+  let mut common=obj.clone();put(&mut common,symoff+import*16+8,&1u64.to_le_bytes()).unwrap();assert!(prepare(&common).unwrap_err().contains("undefined/common"));
+  let oldstroff=u32at(&obj,symcmd.off+16).unwrap() as usize;let oldstrsize=u32at(&obj,symcmd.off+20).unwrap() as usize;
+  for name in ["_wang_stock_rx_slot","_wang_stock_ro_slot","_wang_stock_rw_slot"]{let mut forged=obj.clone();let newstroff=forged.len();forged.extend_from_slice(slice(&obj,oldstroff,oldstrsize).unwrap());forged.extend_from_slice(name.as_bytes());forged.push(0);set32(&mut forged,symcmd.off+16,newstroff).unwrap();set32(&mut forged,symcmd.off+20,oldstrsize+name.len()+1).unwrap();set32(&mut forged,symoff+import*16,oldstrsize).unwrap();assert!(prepare(&forged).unwrap_err().contains("private stock anchor"),"{name}");}
+ }
  #[test]fn apple_stock_capacity_and_template_hash_wx_reject(){let obj=object("fn main(){}");assert!(prepare_with(&TEMPLATE[..32],&obj).is_err());let t=Mach::parse(TEMPLATE,2).unwrap();let rx=t.section("__WANG_RX","__wangrx").unwrap();let mut tamper=TEMPLATE.to_vec();tamper[rx.off+16]^=1;assert!(prepare_with(&tamper,&obj).unwrap_err().contains("CodeDirectory"));let mut wx=TEMPLATE.to_vec();let cmd=t.commands.iter().find(|c|c.cmd==0x19&&str_fixed(TEMPLATE,c.off+8).unwrap()=="__WANG_RX").unwrap();put(&mut wx,cmd.off+56,&7u32.to_le_bytes()).unwrap();assert!(prepare_with(&wx,&obj).unwrap_err().contains("W+X"));let mut o=Mach::parse(&obj,1).unwrap();o.sections.iter_mut().find(|s|s.name=="__text").unwrap().size=MAX_SLOT+1;assert!(required_sizes(&o).unwrap_err().contains("capacity"));}
  #[test]fn apple_stock_actual_large_cranelift_ro_grows_without_padding(){let small=object("fn main(){Io.Println(\"x\");}");let large=object(&format!("fn main(){{Io.Println(\"{}\");}}","a".repeat(5*PAGE+1)));let small=prepare(&small).unwrap();let large=prepare(&large).unwrap();let a=Mach::parse(&small,2).unwrap();let b=Mach::parse(&large,2).unwrap();let ar=slots(&a).unwrap();let br=slots(&b).unwrap();assert_eq!(ar[0].va,br[0].va);assert_eq!(ar[1].va,br[1].va);assert_eq!(ar[2].va,br[2].va);assert!(br[1].size>4*PAGE);assert!(large.len()>small.len()&&large.len()<small.len()+10*PAGE);signature_data(&b).unwrap();}
  #[test]fn apple_secure_stock_exact_dispatcher_selection_and_signature(){

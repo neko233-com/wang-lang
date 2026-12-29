@@ -172,10 +172,30 @@ pub fn is_stock_linux(target:&Triple)->bool {
     target.architecture==Architecture::X86_64 && target.operating_system==OperatingSystem::Linux
         && target.environment==Environment::Musl && target.binary_format==target_lexicon::BinaryFormat::Elf
 }
-pub fn is_stock_apple(target:&Triple)->bool {
+/// Exact LC_BUILD_VERSION minimum of every current Apple stock profile.
+/// This is the asset's declaration, not a physical macOS 12 execution claim.
+pub const APPLE_STOCK_MINIMUM_MACOS: &str = "12.0.0";
+pub(crate) const APPLE_STOCK_MINIMUM_BUILD_VERSION: u32 = 12 << 16;
+fn is_apple_arm64_macho(target:&Triple)->bool {
     target.architecture==Architecture::Aarch64(target_lexicon::Aarch64Architecture::Aarch64)
         && matches!(target.operating_system,OperatingSystem::Darwin(_)|OperatingSystem::MacOSX(_))
         && target.binary_format==target_lexicon::BinaryFormat::Macho
+}
+fn stock_apple_deployment(target:&Triple)->Result<(),String>{
+    // macOS 12 starts at Darwin kernel major 21. Distinguish the two
+    // explicit triple spellings; never compare a Darwin major to macOS 12.
+    let too_old=match target.operating_system {
+        OperatingSystem::MacOSX(Some(v))=>v.major<12,
+        OperatingSystem::Darwin(Some(v))=>v.major<21,
+        _=>false,
+    };
+    if is_apple_arm64_macho(target)&&too_old {
+        return Err("E_APPLE_STOCK_DEPLOYMENT: CWANG=0 Apple arm64 stock assets require macOS 12.0.0 or newer (Darwin 21 or newer); use a supported target".into());
+    }
+    Ok(())
+}
+pub fn is_stock_apple(target:&Triple)->bool {
+    is_apple_arm64_macho(target)&&stock_apple_deployment(target).is_ok()
 }
 pub(crate) fn selected_target(raw:Option<&str>, mode:CwangMode)->Result<Triple,String>{
     match raw {
@@ -190,6 +210,7 @@ pub fn admit_native(raw:Option<&str>, plugins:bool)->Result<CwangMode,String>{
     if mode==CwangMode::Stock {
         let target=selected_target(raw,mode)?;
         if plugins {return Err("CWANG=0 stock native plugin host is not admitted; use CWANG=1 for external native adapters".into());}
+        stock_apple_deployment(&target)?;
         if !is_win64_msvc(&target) && !is_stock_linux(&target) && !is_stock_apple(&target) {
             return Err(format!("CWANG=0 stock native target {target} is not implemented; CWANG=1 explicitly selects hosted tooling"));
         }
@@ -219,6 +240,7 @@ pub fn target_tooling(raw: &str) -> Result<TargetTooling, String> {
     let target = parse_target(raw)?;
     let host = Triple::host();
     if cwang_mode()?==CwangMode::Stock {
+        stock_apple_deployment(&target)?;
         return Ok(if is_win64_msvc(&target){TargetTooling::InTreePe}
             else if is_stock_linux(&target) && crate::linker::LINUX_STOCK_VALIDATION_ERROR.is_none(){TargetTooling::InTreeElfExperimental}
             else if is_stock_apple(&target) && crate::linker::APPLE_STOCK_VALIDATION_ERROR.is_none(){TargetTooling::InTreeMachoExperimental}
@@ -315,6 +337,15 @@ mod tests {
         }
     }
 
+    #[test]
+    fn apple_stock_deployment_floor_distinguishes_macos_and_darwin() {
+        for raw in ["aarch64-apple-macosx10.14.6","aarch64-apple-macosx11.7.0","aarch64-apple-darwin20.6.0"] {
+            let t=parse_target(raw).unwrap();assert!(!is_stock_apple(&t));assert!(stock_apple_deployment(&t).unwrap_err().contains("E_APPLE_STOCK_DEPLOYMENT"),"{raw}");
+        }
+        for raw in ["macos","aarch64-apple-macosx","aarch64-apple-macosx12.0.0","aarch64-apple-macosx13.0.0","aarch64-apple-darwin21.0.0","aarch64-apple-darwin23.0.0"] {
+            let t=parse_target(raw).unwrap();assert!(is_stock_apple(&t),"{raw}");assert!(stock_apple_deployment(&t).is_ok());
+        }
+    }
     #[test]
     fn linux_defaults_to_static_self_contained_targets() {
         assert_eq!(

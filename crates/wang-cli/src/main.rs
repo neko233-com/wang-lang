@@ -3279,6 +3279,7 @@ fn cmd_targets(json: bool) -> Result<(), String> {
                 "name": target.name, "aliases": target.aliases, "triple": target.triple,
                 "platform": target.platform, "sdk": target.sdk,
                 "toolchain": selection, "compiler_setting": setting,
+                "minimum_deployment": if selection=="in-tree-macho-experimental" {Some(serde_json::json!({"platform":"macos","declared":wang_aot::targets::APPLE_STOCK_MINIMUM_MACOS,"minimum_version_physically_verified":false}))} else {None},
                 "cwang": match wang_aot::targets::cwang_mode()? {
                     wang_aot::targets::CwangMode::Stock => "0",
                     wang_aot::targets::CwangMode::Hosted => "1",
