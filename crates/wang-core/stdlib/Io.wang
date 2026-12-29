@@ -253,13 +253,15 @@ pub fn watch_snapshot_result(path: string) -> WatchSnapshot {
     return capture_watch(path, Json.AsString(envelope_value(root)));
 }
 
-fn failed_poll(observation: WatchSnapshot) -> WatchPoll {
-    return new WatchPoll { ok: false, kind: observation.kind, changed: false,
-        event: "", current: observation };
+// Construct a fresh failed observation from owned scalar fields. A borrowed
+// WatchSnapshot argument must not escape through the returned class.
+fn failed_poll(path: string, root: string, kind: string, message: string) -> WatchPoll {
+    return new WatchPoll { ok: false, kind: kind, changed: false,
+        event: "", current: failed_watch(path, root, kind, message) };
 }
 
 fn invalid_baseline(previous: WatchSnapshot, message: string) -> WatchPoll {
-    return failed_poll(failed_watch(previous.path, previous.root, "InvalidSnapshot", message));
+    return failed_poll(previous.path, previous.root, "InvalidSnapshot", message);
 }
 
 // Poll the same path and sandbox root; prior snapshot is never modified.
@@ -271,11 +273,14 @@ pub fn watch_poll_result(previous: WatchSnapshot) -> WatchPoll {
         return invalid_baseline(previous, "invalid prior watch snapshot");
     }
     const root_result = Sys.FsRoot();
-    if (!envelope_ok(root_result)) { return failed_poll(refused_watch(previous.path, previous.root, root_result)); }
+    if (!envelope_ok(root_result)) {
+        return failed_poll(previous.path, previous.root, Json.AsString(Json.Get(root_result, "kind")),
+            Json.AsString(Json.Get(root_result, "message")));
+    }
     const root = Json.AsString(envelope_value(root_result));
     if (root != previous.root) { return invalid_baseline(previous, "sandbox root changed"); }
     const current = capture_watch(previous.path, root);
-    if (!current.ok) { return failed_poll(current); }
+    if (!current.ok) { return failed_poll(current.path, current.root, current.kind, current.message); }
     var event = "unchanged";
     if (!previous.exists && current.exists) {
         event = "created";

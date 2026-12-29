@@ -1979,6 +1979,8 @@ fn main() {
     Io.Println("watch checked");
 }
 "#).unwrap();
+    let strict = wang().current_dir(dir).args(["check", "main.wang", "--ownership"]).output().unwrap();
+    assert!(strict.status.success(), "watch strict ownership: {}", String::from_utf8_lossy(&strict.stderr));
     compare_vm_archive_native(dir, b"watch checked\n");
 }
 
