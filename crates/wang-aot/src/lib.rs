@@ -1253,6 +1253,7 @@ struct FnState {
     typed_i32_leaf: bool,
     ordinary_invocation_rollback: bool,
     ready_await: Option<(u32, Value)>,
+    ready_wide_alternate: bool,
     packed_local: [Option<packed_local::PackedLocalSlot>; wang_core::ir::PackedRecordLayout::PLACES_PER_FRAME],
     packed_loans: [Option<packed_list::Loan>; wang_core::ir::PackedPlace::LIMIT],
     dense_i32: bool,
@@ -1304,6 +1305,7 @@ impl FnState {
             typed_i32_leaf: false,
             ordinary_invocation_rollback: false,
             ready_await: None,
+            ready_wide_alternate: false,
             packed_local: [None; wang_core::ir::PackedRecordLayout::PLACES_PER_FRAME],
             packed_loans: [None; wang_core::ir::PackedPlace::LIMIT],
             dense_i32: false,
@@ -2125,6 +2127,7 @@ impl<'a> AotCompiler<'a> {
             let raw = builder.block_params(entry)[index + 1];
             let site = plan.site(pc).ok_or("missing checked resume PC")?;
             state.ready_await = Some((site.await_id, builder.block_params(entry)[index]));
+            state.ready_wide_alternate = site.alternate_task.is_some();
             let body = executable_body(self.program, f).map_err(|e| e.to_string())?.ok_or("missing resume body")?;
             use wang_core::ir::{ResumeEdge, RESUME_SLOTS};
             let iteration = if matches!(site.edge, ResumeEdge::Repeat { .. }) {
@@ -4274,7 +4277,7 @@ impl<'a> AotCompiler<'a> {
                                 return Err("AOT wide TaskOutcome target type mismatch".into());
                             }
                             if let Some((_, delivered)) = state.ready_await.filter(|(id, _)| *id == expr.id) {
-                                if !matches!(inner.kind, ExprKind::Ident(_)) { return Err("AOT wide continuation requires a captured task identifier".into()); }
+                                if !(matches!(inner.kind, ExprKind::Ident(_)) || (state.ready_wide_alternate && MatchPlan::checked(inner, &self.program.resolutions).is_some())) { return Err("AOT wide continuation requires a checked captured or alternating task".into()); }
                                 self.emit_cancel_check(builder, state)?;
                                 let cycle = builder.ins().icmp_imm_s(IntCC::Equal, delivered, 4);
                                 let ok = builder.create_block();

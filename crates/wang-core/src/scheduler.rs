@@ -1835,6 +1835,61 @@ mod resume_tests {
     }
 
     #[test]
+    fn wide_counted_loop_releases_single_worker_and_drains_cancel_or_wrong_kind() {
+        use crate::{builtins::probe_finish_wide, ir::WideTaskKind, Value};
+        let source = format!("{}\nfn ProbeChannel()->Channel<int> {{ return Channel.Create(8); }} fn ProbeRead(output:Channel<int>)->int {{ return output.ReceiveOr(0); }}",
+            include_str!("../../../tests/fixtures/wide-task-resume/BranchAndCountedLoop.wang"));
+        let program = build_sources("Main.wang", &[("Main.wang".into(), source)]).unwrap();
+        for mode in 0..3 {
+            let scheduler = Scheduler::new(1, Arc::default());
+            let mut vm = Vm::new(crate::host::BufferHost::default());
+            vm.attach_scheduler(scheduler.clone());
+            vm.mark_worker();
+            vm.load(program.clone(),false).unwrap();
+            let output = vm.run_function(0,"ProbeChannel",vec![]).unwrap();
+            let ids:[i64;3] = std::array::from_fn(|_| create_task_state(None,None,scheduler.identity()).0);
+            let (waiting,cancel) = create_task_state(None,None,scheduler.identity());
+            let captures=[Some(SendValue::from_value(&task_object(ids[0])).unwrap()),
+                Some(SendValue::from_value(&task_object(ids[1])).unwrap()),
+                Some(SendValue::from_value(&task_object(ids[2])).unwrap()),
+                Some(SendValue::from_value(&output).unwrap())];
+            let targets=[Some(resume_target(&task_object(ids[0]),scheduler.identity(),0,Span::default()).unwrap()),
+                Some(resume_target(&task_object(ids[1]),scheduler.identity(),0,Span::default()).unwrap()),
+                Some(resume_target(&task_object(ids[2]),scheduler.identity(),0,Span::default()).unwrap()),None];
+            let first=targets[0].as_ref().unwrap().clone();
+            let frame=scheduler.prepare_resume(program.clone(),0,"ObserveLoop".into(),captures,targets,waiting,cancel).unwrap();
+            register_resume(first,waiting,frame);
+            for index in 0..3 {
+                let deadline=Instant::now()+TIMEOUT;
+                while probe_resume(ids[index]).0!=1 {
+                    assert!(Instant::now()<deadline,"loop await {index} failed registration");
+                    std::thread::yield_now();
+                }
+                assert_eq!(scheduler.resumable.load(Ordering::SeqCst),1);
+                let (sender,witness)=mpsc::channel();
+                scheduler.enqueue(Work::Probe(Box::new(move || sender.send(()).unwrap())));
+                witness.recv_timeout(TIMEOUT).expect("sole worker must be released at pending loop await");
+                if index==2 && mode==1 { assert!(cancel_resume_probe(waiting)); }
+                let kind=if index==2 && mode==2 {WideTaskKind::UInt64} else {WideTaskKind::Int64};
+                probe_finish_wide(ids[index],kind,3+index as u64);
+            }
+            let deadline=Instant::now()+TIMEOUT;
+            while scheduler.state.pending.load(Ordering::SeqCst)!=0 {
+                assert!(Instant::now()<deadline,"loop ticket failed to drain");
+                std::thread::yield_now();
+            }
+            assert_eq!(scheduler.workers.load(Ordering::SeqCst),1);
+            assert_eq!(scheduler.resumable.load(Ordering::SeqCst),0);
+            for id in ids { assert_eq!(probe_resume(id).0,0); }
+            assert_eq!(probe_resume(waiting),(0,mode==1,mode==2));
+            let expected=if mode==0 {vec![10,21,12,23,30,0]} else {vec![10,0]};
+            for value in expected {
+                assert!(matches!(vm.run_function(0,"ProbeRead",vec![output.clone()]).unwrap(),Value::Int(n) if n==value),"mode {mode}, expected {value}");
+            }
+        }
+    }
+
+    #[test]
     fn p01_vm_join_delivery_cannot_fall_back_or_be_replayed() {
         use crate::{ast::Stmt, checker::Res, ir::Code, Value};
 

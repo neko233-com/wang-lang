@@ -71,8 +71,8 @@ fn wide_task_capture_bounds_and_rejects_unsupported_spills() {
     assert!(try_worker(&waits(8)).is_ok());
     assert!(try_worker(&waits(9)).is_err());
     assert!(try_worker("const a=await t; const copy=a; const b=await t;").is_err());
-    assert!(try_worker("const a=await t; for i in 0..3 { const item=await t; } const b=await t;").is_err());
-    assert!(try_worker("const a=await t; if(true) {const b=await t;} else {const c=await t;} const d=await t;").is_err());
+    assert!(try_worker("const a=await t; for i in 0..3 { const item=await t; } const b=await t;").is_ok());
+    assert!(try_worker("const a=await t; if(true) {const b=await t;} else {const c=await t;} const d=await t;").is_ok());
     let spills=(0..13).map(|i| format!("const n{i}={i} as int64; ")).collect::<String>();
     assert!(try_worker(&format!("const a=await t; {spills} const b=await t;")).is_err());
 }

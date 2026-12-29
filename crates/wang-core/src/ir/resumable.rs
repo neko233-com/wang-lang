@@ -419,40 +419,61 @@ impl ContinuationPlan {
                 .filter_map(|(slot, (_, ty))| matches!(ty, Type::AsyncTask(_)).then_some(slot))
                 .collect();
             let mut used = BTreeSet::new();
-            let mut expired_outcomes = BTreeSet::new();
-            if loop_proof.is_some() {
-                return Err("wide Task<T> observers require straight-line checked awaits".into());
+            // Every outcome has one lexical site and a globally distinct
+            // binding in this bounded worker. On repeats this binding is
+            // freshly materialized; no previous carrier is retained.
+            let mut outcome_names = BTreeSet::new();
+            for site in &sites {
+                let region = site.region.source(body).ok_or("invalid wide await region")?;
+                let Some(Stmt::Let { name, .. }) = region.stmts.get(site.range.start) else {
+                    return Err("missing wide await binding".into());
+                };
+                if !outcome_names.insert(name.clone()) {
+                    return Err("wide TaskOutcome sites require distinct local bindings".into());
+                }
             }
-            for (i, site) in sites.iter().enumerate() {
-                let expected_edge = sites.get(i + 1)
-                    .map_or(ResumeEdge::Stop, |next| ResumeEdge::Jump(next.pc));
+            for site in &sites {
                 let typed_await = worker.params.get(site.task_slot).is_some_and(|(_, ty)| matches!(ty,
                     Type::AsyncTask(payload) if crate::ir::WideTaskKind::from_payload(payload).is_some()
                         && project.types.get(site.await_id as usize) == Some(&crate::types::task_outcome_type(payload))));
-                if !typed_await || site.region != ResumeRegion::ROOT || site.edge != expected_edge
-                    || site.alternate_task.is_some()
-                {
-                    return Err("wide Task<T> observers require straight-line checked wide awaits".into());
+                if !typed_await {
+                    return Err("wide Task<T> observers require checked wide awaits".into());
                 }
                 used.insert(site.task_slot);
-                let statements = body.stmts.get(site.range.clone()).ok_or("invalid wide await range")?;
+                if let Some(alternate) = site.alternate_task {
+                    if !matches!(site.edge, ResumeEdge::Repeat { .. })
+                        || !worker.params.get(alternate.slot).zip(worker.params.get(site.task_slot))
+                            .is_some_and(|((_, alt), (_, primary))| alt == primary)
+                    {
+                        return Err("wide alternating awaits require exact matching typed captures".into());
+                    }
+                    used.insert(alternate.slot);
+                }
+                let region = site.region.source(body).ok_or("invalid wide await region")?;
+                let statements = region.stmts.get(site.range.clone()).ok_or("invalid wide await range")?;
                 let Some(Stmt::Let { name, .. }) = statements.first() else {
                     return Err("missing wide await binding".into());
                 };
-                // No stale outcome may be read in a later stage. Validate the
-                // exact lexical ranges rather than extrapolating ExprId order.
-                let mut segment = crate::ast::Block { stmts: statements.to_vec(), span: body.span };
+                // No read of another site's outcome, including on an edge
+                // condition; each selected path restores only scalar masks.
                 let mut stale = false;
-                crate::ast::visit_block_mut(&mut segment, &mut |expr| {
-                    if let ExprKind::Ident(name) = &expr.kind {
-                        stale |= expired_outcomes.contains(name)
+                let mut reject_stale = |expr: &mut Expr| {
+                    if let ExprKind::Ident(binding) = &expr.kind {
+                        stale |= binding != name && outcome_names.contains(binding)
                             && matches!(project.resolutions.get(expr.id as usize), Some(Res::None));
                     }
-                });
+                };
+                let mut segment = crate::ast::Block { stmts: statements.to_vec(), span: region.span };
+                crate::ast::visit_block_mut(&mut segment, &mut reject_stale);
+                if let ResumeEdge::Select { branch, .. } = site.edge {
+                    let Some(Stmt::If { cond, .. }) = region.stmts.get(branch) else {
+                        return Err("missing wide resume branch predicate".into());
+                    };
+                    crate::ast::visit_expr_mut(&mut cond.clone(), &mut reject_stale);
+                }
                 if stale {
                     return Err("wide TaskOutcome cannot survive a later await; extract a scalar first".into());
                 }
-                expired_outcomes.insert(name.clone());
             }
             if used != typed_captures {
                 return Err("wide Task<T> observers must await every typed capture".into());

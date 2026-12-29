@@ -580,7 +580,7 @@ struct CallerAwaitRoots<'a> {
 #[cfg(not(target_arch = "wasm32"))]
 enum AwaitDelivery {
     Ordinary,
-    Armed(ExprId, crate::builtins::ResumeJoin),
+    Armed(ExprId, crate::builtins::ResumeJoin, bool),
     Closed,
 }
 
@@ -930,7 +930,7 @@ impl<H: Host> Vm<H> {
             ) {
                 return Err(RuntimeError::new(module, worker.span, "invalid checked resume binding"));
             }
-            self.await_delivery = AwaitDelivery::Armed(site.await_id, result);
+            self.await_delivery = AwaitDelivery::Armed(site.await_id, result, site.alternate_task.is_some());
             let guard = iteration.and_then(|(loop_, _)| loop_.break_at);
             let break_target = guard.map(|ordinal| {
                 site.loop_break_target(body, ordinal)
@@ -3476,7 +3476,7 @@ impl<H: Host> Vm<H> {
                     match inputs {
                         Inputs::AwaitTaskJoin(join) => {
                             self.check_cancelled(module, join.join_span)?;
-                            let AwaitDelivery::Armed(id, delivery) =
+                            let AwaitDelivery::Armed(id, delivery, _alternate) =
                                 std::mem::replace(&mut self.await_delivery, AwaitDelivery::Closed)
                             else { return Err(invalid()); };
                             if id != expr.id || ty != Type::Bool {
@@ -3490,14 +3490,14 @@ impl<H: Host> Vm<H> {
                         }
                         Inputs::AwaitOutcome(inner) => {
                             self.check_cancelled(module, expr.span)?;
-                            let AwaitDelivery::Armed(id, delivery) =
+                            let AwaitDelivery::Armed(id, delivery, alternate) =
                                 std::mem::replace(&mut self.await_delivery, AwaitDelivery::Closed)
                             else { return Err(invalid()); };
                             let Type::PayloadEnum(key) = &ty else { return Err(invalid()); };
                             if id != expr.id { return Err(invalid()); }
                             if let Some(kind) = crate::ir::WideTaskKind::from_key(key) {
                                 if !matches!(self.expr_type(inner.id), Type::AsyncTask(payload) if *payload == kind.payload_type())
-                                    || !matches!(inner.kind, ExprKind::Ident(_)) { return Err(invalid()); }
+                                    || !(matches!(inner.kind, ExprKind::Ident(_)) || (alternate && crate::ir::MatchPlan::lower(inner).is_some())) { return Err(invalid()); }
                                 let delivered = match delivery {
                                     crate::builtins::ResumeJoin::Terminal(outcome) => outcome,
                                     crate::builtins::ResumeJoin::Cycle => {

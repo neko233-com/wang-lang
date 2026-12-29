@@ -366,6 +366,7 @@ pub(super) fn compile(
         pinned: vec![false; count],
         frames: Vec::new(),
         wbc_annotations,
+        checked_resume: project.continuation(&f.key),
     };
     if lower.body(body, false)? {
         if result != Kind::Void {
@@ -453,6 +454,7 @@ struct Lower<'a> {
     pinned: Vec<bool>,
     frames: Vec<Vec<Reg>>,
     wbc_annotations: bool,
+    checked_resume: Option<&'a crate::ir::ContinuationPlan>,
 }
 
 struct LoopEdges {
@@ -521,6 +523,7 @@ pub(crate) fn compile_global_inits(
         pinned: Vec::new(),
         frames: Vec::new(),
         wbc_annotations: false,
+        checked_resume: None,
     };
     for (slot, g) in entries {
         lower.frames.push(Vec::new());
@@ -3572,7 +3575,32 @@ impl Lower<'_> {
                         },
                         _ => BUILTIN_TASK_AWAIT_OUTCOME,
                     };
-                    let task_reg = self.expr(inner)?;
+                    let certified_alternate = self.checked_resume.is_some_and(|plan|
+                        plan.sites.iter().any(|site| site.await_id == expr.id && site.alternate_task.is_some()));
+                    let task_reg = if certified_alternate && matches!(project.types.get(inner.id as usize),
+                        Some(Type::AsyncTask(payload)) if crate::ir::WideTaskKind::from_payload(payload).is_some()) {
+                        // The continuation checker proves two exhaustive bool
+                        // arms, one exact same-kind captured handle each, and
+                        // the bounded induction predicate. No erased general
+                        // reference match is admitted through this path.
+                        let match_plan = MatchPlan::checked(inner, &project.resolutions)?;
+                        let arms: Vec<_> = match_plan.arms().collect();
+                        if arms.len() != 2 || arms.iter().any(|arm| arm.guard.is_some()
+                            || !matches!(arm.pattern, PatternPlan::Constant(test) if matches!(test.kind, ExprKind::Bool(_)))
+                            || !matches!(arm.result.kind, ExprKind::Ident(_))
+                            || project.types.get(arm.result.id as usize) != project.types.get(inner.id as usize)) {
+                            return None;
+                        }
+                        let literal = |arm: &crate::ir::MatchArmPlan<'_>| match arm.pattern {
+                            PatternPlan::Constant(test) => match test.kind { ExprKind::Bool(b) => Some(b), _ => None },
+                            _ => None,
+                        };
+                        if literal(&arms[0]) == literal(&arms[1]) { return None; }
+                        let dst = self.reg(Kind::Ref)?;
+                        self.match_value_with_enum_tail(match_plan, dst)?
+                    } else {
+                        self.expr(inner)?
+                    };
                     if self.kinds[task_reg.index()] != Kind::Ref {
                         return None;
                     }

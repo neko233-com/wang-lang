@@ -1,0 +1,77 @@
+// All captures are exact typed handles. Only extracted scalars may spill.
+async fn Signed(gate:Channel<int>, value:int64)->int64 {
+    gate.Receive(); return value;
+}
+async fn Unsigned(gate:Channel<int>)->uint64 {
+    gate.Receive(); return 18446744073709551615;
+}
+async fn Floating(gate:Channel<int>)->float64 {
+    gate.Receive(); return Math.Float64FromBits(9223372036854775808);
+}
+async fn ObserveBranch(first:Task<int64>, second:Task<uint64>, third:Task<float64>, output:Channel<int>) {
+    const a = await first;
+    const choose = match(a) { TaskOutcome.Ready(v)=>v < 0, _=>false };
+    if (choose) {
+        const b = await second;
+        const exact = match(b) { TaskOutcome.Ready(v)=>v == 18446744073709551615, _=>false };
+        output.TrySend(match(exact) { true=>11, false=>-11 });
+    } else {
+        const c = await third;
+        const bits = match(c) { TaskOutcome.Ready(v)=>Math.Float64ToBits(v), _=>0 as uint64 };
+        output.TrySend(match(bits == 9223372036854775808) { true=>12, false=>-12 });
+    }
+    const d = await first;
+    const exactAgain = match(d) { TaskOutcome.Ready(v)=>v != 0, _=>false };
+    output.TrySend(match(exactAgain) { true=>13, false=>-13 });
+}
+async fn ObserveLoop(initial:Task<int64>, left:Task<int64>, right:Task<int64>, output:Channel<int>) {
+    const a = await initial;
+    const initialValue = match(a) { TaskOutcome.Ready(v)=>v, _=>0 as int64 };
+    for i in 0..4 {
+        const b = await match(i % 2 == 0) { true=>left, false=>right };
+        const item = match(b) { TaskOutcome.Ready(v)=>v, TaskOutcome.Cancelled()=>-1 as int64, TaskOutcome.Failed()=>-2 as int64 };
+        output.TrySend(match(item + initialValue) { 7=>10 + i, 8=>20 + i, _=>-100 });
+    }
+    const c = await initial;
+    const endValue = match(c) { TaskOutcome.Ready(v)=>v, _=>0 as int64 };
+    output.TrySend(match(endValue == initialValue) { true=>30, false=>-30 });
+}
+fn RunBranch(mode:int32) {
+    const g1:Channel<int> = Channel.Create(1);
+    const g2:Channel<int> = Channel.Create(1);
+    const g3:Channel<int> = Channel.Create(1);
+    const out:Channel<int> = Channel.Create(4);
+    const first = Signed(g1,match(mode == 1) { true=>-7 as int64, false=>7 as int64 });
+    const second = Unsigned(g2);
+    const third = Floating(g3);
+    const observer = ObserveBranch(first,second,third,out);
+    Time.SleepMs(20); Assert(!observer.IsDone());
+    g1.Send(1); Assert(first.Join()); Time.SleepMs(20); Assert(!observer.IsDone());
+    if (mode == 1) { g2.Send(1); Assert(second.Join()); }
+    else { g3.Send(1); Assert(third.Join()); }
+    Assert(observer.Join());
+    AssertEq(out.Receive(),10+mode); AssertEq(out.Receive(),13); AssertEq(out.Len(),0);
+    if (mode == 1) { g3.Send(1); Assert(third.Join()); }
+    else { g2.Send(1); Assert(second.Join()); }
+}
+fn RunLoop(cancel:bool) {
+    const g0:Channel<int> = Channel.Create(1);
+    const g1:Channel<int> = Channel.Create(1);
+    const g2:Channel<int> = Channel.Create(1);
+    const out:Channel<int> = Channel.Create(8);
+    const initial = Signed(g0,3);
+    const left = Signed(g1,4);
+    const right = Signed(g2,5);
+    const observer = ObserveLoop(initial,left,right,out);
+    g0.Send(1); Assert(initial.Join()); Time.SleepMs(20); Assert(!observer.IsDone());
+    g1.Send(1); Assert(left.Join()); AssertEq(out.Receive(),10);
+    Time.SleepMs(20); Assert(!observer.IsDone());
+    if (cancel) {
+        Assert(observer.Cancel()); Assert(!observer.Join()); Assert(observer.IsCancelled());
+        g2.Send(1); Assert(right.Join()); AssertEq(out.Len(),0); return;
+    }
+    g2.Send(1); Assert(right.Join()); Assert(observer.Join());
+    AssertEq(out.Receive(),21); AssertEq(out.Receive(),12); AssertEq(out.Receive(),23);
+    AssertEq(out.Receive(),30); AssertEq(out.Len(),0);
+}
+fn main() { RunBranch(1); RunBranch(2); RunLoop(false); RunLoop(true); Io.Println("wide branch and loop passed"); }

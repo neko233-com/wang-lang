@@ -1185,7 +1185,7 @@ fn check_profile(
     for worker in wide_workers {
         if project.continuation(&worker.key).is_none() {
             resume_errors.push(Diagnostic::error_code(Some(project.modules[worker.module].source.clone()), worker.span,
-                "E_TASK_RESUME_UNPROVEN", "wide Task<T> captures require a checked bounded straight-line wide-await unit continuation and direct pure capture operands"));
+                "E_TASK_RESUME_UNPROVEN", "wide Task<T> captures require a checked bounded wide-await unit continuation and direct pure capture operands"));
         }
     }
     if !resume_errors.is_empty() {

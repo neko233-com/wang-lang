@@ -35,7 +35,7 @@ fn main() {
 
 ## 宽标量捕获续体
 
-宽标量普通 async 生产者可返回 `int64`、`uint64`、`float64`。观察者的显式 `Task<T>` 参数目前只在顶层返回 `void` 的受检普通 async 捕获路径开放，首句为 `const outcome = await task;`；支持最多八处直线宽 await，每个宽捕获至少等待一次，最多四个固定捕获、十二个已有标量保存槽。每处仅使用该处绑定的结果，可将匹配提取的精确标量跨下一次等待保存；整体结果、引用、循环、分支挂起与其他未证明路径不得跨等待。其余捕获仍遵守固定槽和纯操作数约束。直接调用观察者（或受检 `Task.LaunchResumable`）在各目标完成之前登记休眠，不占 worker。其他 `Task<T>` 声明位置、动态函数值、宿主导出、复杂控制流或多点活结果仍拒绝，既有 stock TaskResult 路径不变。
+宽标量普通 async 生产者可返回 `int64`、`uint64`、`float64`。观察者的显式 `Task<T>` 参数目前只在顶层返回 `void` 的受检普通 async 捕获路径开放，首句为 `const outcome = await task;`；支持最多八处受检宽 await（直线、已有两层词法分支及一个顶层字面范围 0..N，N≤8），每个宽捕获须出现在受检等待图中，最多四个固定捕获、十二个已有标量保存槽。每处仅使用该处唯一绑定的结果，可将匹配提取的精确标量跨下一次等待保存；整体结果、引用、任意循环/分支及其他未证明路径不得跨等待。其余捕获仍遵守固定槽和纯操作数约束。直接调用观察者（或受检 `Task.LaunchResumable`）在各目标完成之前登记休眠，不占 worker。其他 `Task<T>` 声明位置、动态函数值、宿主导出、复杂控制流或多点活结果仍拒绝，既有 stock TaskResult 路径不变。
 
 ~~~wang
 async fn Observe(target: Task<uint64>, output: Channel<int>) {
@@ -133,3 +133,45 @@ fn main() {
 - `cargo test -p wang-cli --test resumable_task_parity`：普通检查拒绝、运行时拒绝、成功与失败、挂起链、固定槽 ABI、容量拒绝与退出排空。
 - `pwsh -NoProfile -File scripts/verify-windows-resumable-tasks.ps1 -Wang target/debug/wang.exe`：VM、默认 PE 与显式宿主三条真实路径，精确输出和退出状态；通道门控 100 次竞争/轮。等待的目标由通道阻塞，额外的文件标记只让外部测试在固定阶段采样真实 OS 线程 ID。注册 128 个仍休眠的帧前后，线程清单必须完全相同，不能用运行时配置并行度冒充实测。三个独立目标分别门控，验证独立 PE 在每次重新休眠前归还前一阶段的 OS worker；宿主池允许运行后空闲线程继续存在，所以总线程数不是占用证明。还覆盖第八个 PC、第十二个槽、两种越界拒绝和同一 Task 重复使用。结构化夹具验证父等待子、父及绑定令牌取消、嵌套故障与兄弟不受影响、祖先 Join 返回 false。条件夹具固定左右两条分支及共同汇合的输出和故障，分别实测选中分支与独立汇合目标休眠时的线程数，并与父作用域取消竞争。Win64 还验证两组依次选择相反目标、八个静态位置、第二条件故障和第二分支继承取消，不重复执行前一条件；嵌套夹具验证标量遮蔽与恢复、挂起不占 PE worker、故障时清理 Arc，以及内层休眠的父取消。计数夹具另验证真实同 PC 回边、故障及取消停在当轮、两个等待目标门控。新增图形以 VM/Win64 证据为准，Linux 此轮未复验。
 - Windows 门禁每次使用新输出根目录。显式 Hosted 用例只在本轮共用经收据校验的 C 运行时目标文件；运行时内容（含生成的 C 胶水）不同时使用不同缓存键并按需重编。每个用例仍独立链接，并只从原来的用例目录执行本轮新建的 PE。默认 PE 和 VM 路径不变。
+
+
+### Wide typed branch and counted loop / 宽类型分支与有界循环
+
+The existing bounded continuation graph now accepts wide typed awaits in
+its checked lexical if/else branches (explicit convergence) and one
+top-level literal counted range 0..N, 1≤N≤8. It reuses the four capture and
+twelve scalar spill slots, eight static await PCs, and existing private
+resume masks/loop descriptor; no task handle or persistent frame ABI
+expansion. A bounded induction selector may alternate two distinct
+exact same-kind captured wide tasks using the existing pure boolean
+proof. The checker authenticates per-site payload type, both capture
+slots and selector schedule. Separate sites have distinct outcome
+bindings; references to another site's carrier, even in a branch
+condition, fail closed. Only extracted checked scalars can spill.
+Mixed-kind alternates, arbitrary selectors, unbounded loops, erased
+result carriers and general async remain unsupported.
+
+The interpreter's exact armed await ID and alternate-site proof and the
+native compiler's corresponding checked site guard admit only the certified
+match selector. WBC uses the proven exhaustive two Bool arms with exact
+same-type captured task references, not a generic Ref-returning match or
+ordinary erased value admission. No general exception or platform claim.
+
+Exact Mac Wang 1.0.10 scoped combined compiler
+`16d90d10f827f457a0c9c04cace0355a275d4e4da490a84887ae202b360f34a5`.
+[Branch and counted-loop fixture](../tests/fixtures/wide-task-resume/BranchAndCountedLoop.wang):
+strict ownership zero diagnostics, actual source VM/WBC/hosted native each
+1/1 (unsupported 0), both branch choices, exact i64/u64/f64 bits,
+four alternating iterations and mid-loop observer cancellation. Core
+`wide_task_control_flow` 2/2, prior `wide_task_continuation` 4/4.
+Actual WBC park counter unit 1/1 (at least eight pending suspensions);
+source VM sole-worker probe unit 1/1 verifies worker remains available
+at each pending loop target, normal drain, mid-loop cancellation and
+forged wrong-kind Ready payload rejection, all registrations cleared,
+no repeated tail. Native execution passes the same fixture; new
+cross-host/native thread pressure is not separately claimed for this
+graph. No Linux/Windows execution this stage.
+
+中文：实际双分支选择、同 kind 交替四轮、单 worker 休眠/恢复、
+观察者中途取消和错误 kind 拒绝均验证。仅受检有界图，并非通用
+async 状态机或完整 tasks P0 验收。

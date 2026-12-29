@@ -9147,6 +9147,22 @@ fn main() {}
     }
 
     #[test]
+    fn wide_wbc_branch_and_counted_loop_resume_actual_sites() {
+        let source = format!("{}\npub fn ControlLaunch()->int {{ RunBranch(1); RunBranch(2); RunLoop(false); RunLoop(true); return 1; }}",
+            include_str!("../../../../tests/fixtures/wide-task-resume/BranchAndCountedLoop.wang"));
+        let project = crate::driver::build_sources("Main.wang", &[("Main.wang".into(), source)]).unwrap();
+        let (_, bytes, _) = crate::hybrid::build::build_lib2_project(project, "wide-wbc-control").unwrap();
+        let loaded = LoadedLib::decode(&bytes).unwrap();
+        let launch = loaded.export_names().into_iter().find(|name| name.ends_with(".ControlLaunch")).unwrap();
+        let before = crate::hybrid::bytecode::wbc_suspension_count();
+        let mut registry = HybridRegistry::new();
+        registry.load(&bytes).unwrap();
+        assert_eq!(registry.call_export(&launch, &[]).unwrap(), BcValue::I64(1));
+        let parked = crate::hybrid::bytecode::wbc_suspension_count() - before;
+        assert!(parked >= 8, "expected branch and loop pending typed waits; observed {parked}");
+    }
+
+    #[test]
     fn decode_rejects_bad_magic_and_tampered() {
         let (bytes, _, _) = demo_lib();
         assert!(matches!(
