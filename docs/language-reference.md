@@ -1382,7 +1382,7 @@ fn main() {
 | `Task.LaunchScopedWith(token, fn, args...)` | 同时绑定显式取消令牌与当前父任务；父任务等子树完成，令牌取消通知所有绑定任务；取消单个子任务不取消令牌或兄弟任务 |
 | `Task.LaunchFallible(fn, args...)` | 同样挂接；指定的同步调用闭包或零参数无捕获 lambda 可捕获语言 `Panic(string)`、断言失败、已检查的数值错误和索引读取越界 |
 | `Task.LaunchResumable(fn, args...)` | [实验] 挂接当前有句柄的任务，使用固定帧休眠等待，不占 worker；见 [非阻塞 Task Join](resumable-task-join.md) |
-| `Task.AfterMs(ms)` | [实验] Windows x64 MSVC 下用单调时钟建立可取消的定时任务；接收受检 `int32` 表达式，范围 0–60,000。原生用 `wang build --no-plugins`，见 [受检定时任务](resumable-task-join.md#受检定时任务) |
+| `Task.AfterMs(ms)` | [实验] 普通源码 VM：Windows x64 MSVC / macOS arm64 / Linux x64；单调时钟，受检 `int32` 0–60,000 毫秒。原生仍仅 Windows x64 MSVC 默认自链接，其他原生目标拒绝；本轮新增实际 Mac 源 VM，见 [定时任务](portable-source-deadline.md)。 |
 | `Task.DeadlineFailureCode(task)` | [实验] 返回本定时任务的 `int32` 失败原因：0 无，1 时长越界，2 容量耗尽，3 服务不可用 |
 | `Cancel() -> bool` | 只请求取消该任务，不取消共享令牌。已结束或已请求取消返回 `false` |
 | `Join()` / `Await() -> bool` | 等待终态。已记录为完成返回 `true`，取消或失败返回 `false` |

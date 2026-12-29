@@ -79,9 +79,10 @@ impl<T: DeadlineTicket> TimerAdmission<T> {
         let Some(queue) = self.0.upgrade() else {
             return false;
         };
-        let Ok(_state) = queue.state.lock() else {
+        let Ok(mut state) = queue.state.lock() else {
             return false;
         };
+        state.cancel_dirty = true;
         queue.changed.notify_all();
         true
     }
@@ -89,11 +90,12 @@ impl<T: DeadlineTicket> TimerAdmission<T> {
     #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
     pub(crate) fn try_cancellation_changed(&self) -> Result<bool, ReactorRetireError> {
         let queue = self.0.upgrade().ok_or(ReactorRetireError::State)?;
-        let _state = match queue.state.try_lock() {
+        let mut state = match queue.state.try_lock() {
             Ok(state) => state,
             Err(TryLockError::WouldBlock) => return Ok(false),
             Err(TryLockError::Poisoned(_)) => return Err(ReactorRetireError::Poisoned),
         };
+        state.cancel_dirty = true;
         queue.changed.notify_all();
         Ok(true)
     }

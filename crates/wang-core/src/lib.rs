@@ -43,7 +43,7 @@ pub mod service;
 // Private Windows owned-handle completion experiment; no Wang API.
 #[cfg(all(test, target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
 mod local_io;
-#[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+#[cfg(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64")))]
 mod timer_queue;
 #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
 mod arc_task_handoff;

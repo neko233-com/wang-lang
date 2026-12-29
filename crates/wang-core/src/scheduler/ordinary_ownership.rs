@@ -26,7 +26,7 @@ pub(crate) enum Origin {
     #[cfg(any(test, all(target_os = "windows", target_arch = "x86_64", target_env = "msvc")))]
     Entry,
     Worker(i64),
-    #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+    #[cfg(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64")))]
     ResumeProducer(i64),
 }
 
@@ -34,7 +34,7 @@ pub(crate) enum Origin {
 pub(crate) enum Route {
     Ordinary,
     Resumed,
-    #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+    #[cfg(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64")))]
     Deadline,
 }
 
@@ -54,7 +54,7 @@ enum Dispatch {
     ReceiveArmed(u64),
     #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
     ReceiveQueued(u64),
-    #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+    #[cfg(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64")))]
     DeadlineClaimed,
     Rejected,
 }
@@ -69,7 +69,7 @@ struct Active {
     terminal: Option<TaskOutcome>,
     handoff_tails: usize,
     wake: Option<closing::Wake>,
-    #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+    #[cfg(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64")))]
     frame_deadline_reserved: bool,
     #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
     stock_linked_offered: bool,
@@ -114,7 +114,7 @@ pub(crate) enum Event {
     Running(i64),
     #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
     SleepWait(i64),
-    #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+    #[cfg(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64")))]
     DeadlineClaimed(i64),
     Rejected(i64),
     FrameAdmitted(i64),
@@ -266,7 +266,7 @@ impl Authority {
             #[cfg(any(test, all(target_os = "windows", target_arch = "x86_64", target_env = "msvc")))]
             Origin::Entry => None,
             Origin::Worker(id) => Some(id),
-            #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+            #[cfg(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64")))]
             Origin::ResumeProducer(_) => unreachable!("a frame is not ordinary worker authority"),
         }
     }
@@ -471,7 +471,7 @@ impl Reservation {
         route: Route,
     ) -> (BodyReceipt, TerminalReceipt) {
         match self.origin {
-            #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+            #[cfg(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64")))]
             Origin::ResumeProducer(parent) => {
                 assert_eq!(route, Route::Deadline);
                 assert_eq!(linked_parent, Some(parent), "a frame deadline must keep its actual parent");
@@ -495,7 +495,7 @@ impl Reservation {
                 terminal: None,
                 handoff_tails: 0,
                 wake: None,
-                #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+                #[cfg(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64")))]
                 frame_deadline_reserved: false,
                 #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
                 stock_linked_offered: false,
@@ -536,7 +536,7 @@ impl QueueObservation {
         self.ledger.0.lock().expect("ordinary ownership ledger").queued(self.id);
     }
 
-    #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+    #[cfg(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64")))]
     pub(super) fn deadline_accepted(self, service: &Arc<super::TimerQueue>) {
         let late = {
             let mut state = self.ledger.0.lock().expect("ordinary ownership ledger");
@@ -638,7 +638,7 @@ impl BodyReceipt {
     // A real timer popped by the reactor proves registration even if the
     // producer has not yet observed register() returning successfully.
     // There is intentionally no Authority result for a reactor.
-    #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+    #[cfg(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64")))]
     pub(super) fn claim_deadline(&self) {
         let mut state = self.ledger.0.lock().expect("ordinary ownership ledger");
         state.queued(self.id);
@@ -737,7 +737,7 @@ impl BodyReceipt {
 
     // Only the genuine executed deadline-start arm asks for this child
     // reservation. The frame grants no generic VM or reactor authority.
-    #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+    #[cfg(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64")))]
     pub(super) fn reserve_frame_deadline(&self) -> Option<Reservation> {
         let mut state = self.ledger.0.lock().expect("ordinary ownership ledger");
         if state.closing {

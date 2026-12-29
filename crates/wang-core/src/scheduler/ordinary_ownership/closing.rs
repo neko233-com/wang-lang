@@ -12,7 +12,7 @@ pub(super) enum Wake {
     Frame(Weak<crate::builtins::ResumeRegistration>),
     #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
     Receive(Weak<crate::builtins::ordinary_receive::Registration>),
-    #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+    #[cfg(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64")))]
     Deadline(Weak<super::super::TimerQueue>),
 }
 
@@ -71,7 +71,7 @@ impl CloseScope {
         // Only concrete locators from this domain. Never call public
         // Task.Cancel, flip caller tokens, mutate an observed dependency,
         // or hold the ownership gate across a wake.
-        #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+        #[cfg(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64")))]
         let mut pulsed = std::collections::HashSet::new();
         for wake in wakes {
             match wake {
@@ -86,7 +86,7 @@ impl CloseScope {
                         registration.cancel();
                     }
                 }
-                #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+                #[cfg(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64")))]
                 Wake::Deadline(service) => {
                     if let Some(service) = service.upgrade() {
                         if pulsed.insert(Arc::as_ptr(&service)) {

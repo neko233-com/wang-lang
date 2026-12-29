@@ -646,6 +646,19 @@ impl TaskCancellation {
             .is_some_and(|flag| flag.load(Ordering::SeqCst))
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn deadline_at(&self) -> Option<std::time::Instant> {
+        let mut earliest = None;
+        let mut node = Some(self);
+        while let Some(task) = node {
+            if let Some(at) = task.token.as_ref().and_then(|t| t.deadline_at()) {
+                earliest = Some(earliest.map_or(at, |prev: std::time::Instant| prev.min(at)));
+            }
+            node = task.parent.as_deref();
+        }
+        earliest
+    }
+
     pub(crate) fn has_deadline(&self) -> bool {
         let mut node = Some(self);
         while let Some(task) = node {
@@ -1329,7 +1342,7 @@ fn wake_cancelled_resumes() {
     let affected: Vec<_> = dormant_resumes().lock().expect("dormant index poisoned")
         .values().filter(|waiter| waiter.cancel.is_cancelled()).cloned().collect();
     for waiter in affected { waiter.cancel(); }
-    #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+    #[cfg(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64")))]
     crate::scheduler::notify_timer_cancellation();
     #[cfg(all(test, target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
     crate::scheduler::notify_private_local_io_cancellation();
@@ -1650,7 +1663,7 @@ pub(crate) fn task_mark_failed(id: i64) {
     }
 }
 
-#[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+#[cfg(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64")))]
 pub(crate) fn task_mark_deadline_failed(id: i64, reason: crate::ir::DeadlineFailure) {
     let Some(slot) = task_record(id) else { return };
     let mut state = slot.state.lock().expect("task state poisoned");

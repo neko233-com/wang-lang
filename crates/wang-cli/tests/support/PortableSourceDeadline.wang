@@ -1,0 +1,38 @@
+// Source-VM-only portability gate. No claim about native AOT on new hosts.
+fn arm(armed: Channel<int>) {
+    for i in 0..32 {
+        const pending=Task.AfterMs(60000);
+        Assert(!pending.IsDone());
+    }
+    armed.Send(1);
+}
+async fn localTimer(delay:int32, ready:Channel<int>) {
+    const timer=Task.AfterMs(delay);
+    const outcome=await timer;
+    const ok=match(outcome) {
+        TaskOutcome.Ready()=>true,
+        TaskOutcome.Cancelled()=>false,
+        TaskOutcome.Failed()=>false,
+    };
+    if(ok){ready.TrySend(1);}else{ready.TrySend(-1);}
+}
+fn main() {
+    const armed:Channel<int> = Channel.Create(1);
+    const manual=Task.Launch(arm,armed);
+    AssertEq(armed.Receive(),1);
+    Assert(!manual.IsDone());
+    Assert(manual.Cancel());
+    Assert(!manual.Join()&&manual.IsCancelled());
+    const token=Cancel.WithTimeout(1000);
+    const begun=Time.NowUs();
+    const inherited=Task.LaunchScopedWith(token,arm,armed);
+    AssertEq(armed.Receive(),1);
+    Assert(!inherited.Join()&&inherited.IsCancelled());
+    Assert(Time.NowUs()-begun<4000000);
+    const ready:Channel<int> = Channel.Create(1);
+    const delay:int32=20;
+    const active=localTimer(delay,ready);
+    Assert(active.Join()&&active.IsCompleted());
+    AssertEq(ready.Receive(),1);
+    Io.Println("portable deadlines: manual32, token32 no pulse, local continuation ready");
+}

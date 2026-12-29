@@ -1408,11 +1408,11 @@ impl<H: Host> Vm<H> {
             )]);
         }
         if project.uses_deadline_tasks()
-            && !cfg!(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))
+            && !cfg!(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64")))
         {
             return Err(vec![Diagnostic::error_code(
                 None, Span::default(), "E_TASK_DEADLINE_TARGET",
-                "Task.AfterMs requires the Windows x64 MSVC VM",
+                "Task.AfterMs requires a supported desktop source VM (Windows x64 MSVC, macOS arm64 or Linux x64)",
             )]);
         }
         if preserve_hot && (project.uses_deadline_tasks()
@@ -3140,7 +3140,7 @@ impl<H: Host> Vm<H> {
         span: Span,
     ) -> Result<Value, RuntimeError> {
         self.require_committed_effect(PublicationEffect::Worker, module, span)?;
-        #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+        #[cfg(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64")))]
         {
             let scheduler = self.ensure_scheduler();
             let reserved = match &self.ordinary_owner {
@@ -3152,10 +3152,10 @@ impl<H: Host> Vm<H> {
             let task = scheduler.produce_deadline(self.current_task, delay, reserved);
             Ok(crate::builtins::publish_task(task))
         }
-        #[cfg(not(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc")))]
+        #[cfg(not(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64"))))]
         {
             let _ = delay;
-            Err(RuntimeError::new(module, span, "Task.AfterMs requires the Windows x64 MSVC VM"))
+            Err(RuntimeError::new(module, span, "Task.AfterMs requires a supported desktop source VM (Windows x64 MSVC, macOS arm64 or Linux x64)"))
         }
     }
 

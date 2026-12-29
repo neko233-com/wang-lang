@@ -21,7 +21,7 @@ fn main() {
 }
 ~~~
 
-- **目标范围。** 源代码 VM 在全部宿主可用；原生 AOT 在 Windows x64 MSVC 与本地 hosted macOS/Linux-glibc 宿主使用同一 `runtime.c` 调度池（`task_spawn_resumable`/`WResume`）执行，另已支持经过实际验证的跨目标 Linux x64 静态 musl；Linux ARM64、跨 glibc、Android/iOS 等其他跨目标仍显式拒绝。`Task.AfterMs` 仍仅 Windows x64 MSVC 默认自链接。`resumable_task_parity` 在 unix hosted 宿主同时构建并运行同一批 WM/native 续体夹具（正例、失败、取消、作用域、条件、循环与容量排空）。
+- **目标范围。** 源代码 VM 在全部宿主可用；原生 AOT 在 Windows x64 MSVC 与本地 hosted macOS/Linux-glibc 宿主使用同一 `runtime.c` 调度池（`task_spawn_resumable`/`WResume`）执行，另已支持经过实际验证的跨目标 Linux x64 静态 musl；Linux ARM64、跨 glibc、Android/iOS 等其他跨目标仍显式拒绝。`Task.AfterMs` 原生仍仅 Windows x64 MSVC 默认自链接；源码 VM 另准入 macOS arm64/Linux x64（本轮实际 Mac、Linux 源 VM 待独立复验）。`resumable_task_parity` 在 unix hosted 宿主同时构建并运行同一批 WM/native 续体夹具（正例、失败、取消、作用域、条件、循环与容量排空）。
 - **运行语义。** 等待中的续体不占 worker、不进 ready 队列。目标终态尚未发布时注册；已完成目标则立即安排恢复。结果为成功 `true`，取消或失败 `false`。同一受检的 await 指令恢复时直接读取该 `bool`，不重新执行 Join。只有 ready 的工作由 VM/显式 Windows 宿主池调度，默认 Windows x64 PE 在 ready 时才创建线程。
 - **结果交接。** VM 和默认 Windows x64 PE 对已完成和休眠后唤醒两条路径都保留目标的成功、取消、失败终态，单独标记依赖环拒绝；在受检 Join 消费时才转为布尔值。等待者自身取消不改写目标状态。这不是普通异步函数的类型化返回值。
 - **作用域、取消与失败。** 从有句柄任务内启动，和 `Task.LaunchScoped` 一样挂接父作用域；顶层/无句柄的 `wang func` 启动仍形成根。父任务在所有后代清理完成并发布终态以后才结束。父任务直接取消或继承的绑定令牌被取消时，休眠后代不等被等待目标就能撤销；目标不会被顺带取消，已就绪任务在递交检查点撤销，已经发生的副作用不撤回。子任务失败按现有规则向上汇总为失败，不取消兄弟。等待目标失败只注入 `false`；若目标是自己或祖先，也立即注入 `false`，不注册等待。
@@ -61,7 +61,7 @@ async fn Observe(target: Task<uint64>, output: Channel<int>) {
 
 ## 受检定时任务
 
-`Task.AfterMs(40)` 返回一个没有用户函数体的 `Task`。它在单调时钟到期后完成，从有句柄的任务内调用时挂接到该作用域，父任务直接取消或绑定令牌取消会唤醒定时服务并撤销其等候。0 毫秒只表示可立即投递，调用返回时不保证 `IsDone()`；同一截止时刻按注册顺序处理，不以内联方式运行用户函数。
+`Task.AfterMs(40)` 返回一个没有用户函数体的 `Task`。它在单调时钟到期后完成，从有句柄的任务内调用时挂接到该作用域，父任务直接取消或绑定令牌取消会唤醒定时服务并撤销其等候。源码 VM 的索引还负责最早继承令牌实际时限，即使没有显式取消通知，也不必等到更远的定时任务到期。0 毫秒只表示可立即投递，调用返回时不保证 `IsDone()`；同一截止时刻按注册顺序处理，不以内联方式运行用户函数。
 
 ~~~wang
 async fn after(deadline: Task) {
@@ -81,11 +81,11 @@ fn main() {
 
 `Task.DeadlineFailureCode(task)` 返回稳定的 `int32` 原因：0 = 此句柄没有自己的定时失败（也用于还未结束、已取消或普通任务），1 = 运行期时长越界，2 = 定时容量耗尽，3 = 定时服务不可用。查询是只读的，可以在续体中确认收到 `false` 的原因。子任务的失败仍向父级聚合，但不会把自己的定时原因写到父任务上。
 
-Windows x64 MSVC VM 可直接运行；原生用 `wang build --no-plugins` 走默认自链接。显式 Hosted、其他目标、Wasm、插件和热更拒绝。阻塞 `Time.SleepMs` 与普通 async 行为不变。
+Windows x64 MSVC、macOS arm64、Linux x64 的普通源码 VM 可以直接运行此有界定时路径（新增实际 Mac 证据，Linux/Windows 当前合并编译器实机尚未复验）。原生仍仅 Windows x64 MSVC 用 `wang build --no-plugins` 走默认自链接。显式 Hosted 原生、其他原生目标、Wasm、插件和热更拒绝。阻塞 `Time.SleepMs`、未获证普通 async、非 Win 普通根错误等待排空的现有行为不变。见 [本轮源码 VM 证据](portable-source-deadline.md)。
 
 ## 在续体内创建一个定时任务
 
-Windows x64 MSVC 源码 VM、冷启动 `.wanglib` 和默认自链接 PE 可在同一个
+上述受支持普通源码 VM、冷启动 `.wanglib` 以及 Windows x64 MSVC 默认自链接 PE 可在同一个
 受检帧里开始执行、创建一个局部定时 Task，随后释放 worker 等待它。普通
 `async fn` 直接调用的 unit 默认切换已落地为 `Task`/`TaskOutcome<void>` 首切片（见语言参考 §13），但定时续体夹具仍以 `Task.LaunchResumable` 显式启动。
 

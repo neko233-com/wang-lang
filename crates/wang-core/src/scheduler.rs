@@ -90,7 +90,7 @@ pub(crate) struct Scheduler {
     #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
     ordinary_joins: AtomicUsize,
     identity: u64,
-    #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+    #[cfg(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64")))]
     timers: std::sync::OnceLock<Arc<TimerQueue>>,
     #[cfg(all(test, target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
     local_io: std::sync::OnceLock<Arc<LocalIoService>>,
@@ -452,7 +452,7 @@ impl ResumeJob {
         }
         match result {
             Ok(Ok(ResumeStep::Deadline(delay))) => {
-                #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+                #[cfg(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64")))]
                 {
                     if self.cancel.is_cancelled() { self.discard(false); return; }
                     let scheduler = self.ticket.0.clone();
@@ -473,7 +473,7 @@ impl ResumeJob {
                         Err(_) => self.discard(true),
                     }
                 }
-                #[cfg(not(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc")))]
+                #[cfg(not(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64"))))]
                 { let _ = delay; self.discard(true); }
             }
             Ok(Ok(ResumeStep::Await(Some(next)))) => {
@@ -525,10 +525,10 @@ impl ResumeJob {
     }
 }
 
-#[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+#[cfg(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64")))]
 type TimerQueue = crate::timer_queue::TimerQueue<TimerTicket>;
 
-#[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+#[cfg(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64")))]
 struct TimerTicket {
     id: i64,
     cancel: Arc<crate::builtins::TaskCancellation>,
@@ -536,7 +536,7 @@ struct TimerTicket {
     ownership: Option<ordinary_ownership::BodyReceipt>,
 }
 
-#[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+#[cfg(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64")))]
 impl TimerTicket {
     fn publish_terminal(self) -> Option<ordinary_ownership::BodyReceipt> {
         let Self { id, cancel, pending, ownership } = self;
@@ -556,13 +556,15 @@ impl TimerTicket {
     }
 }
 
-#[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+#[cfg(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64")))]
 impl crate::timer_queue::DeadlineTicket for TimerTicket {
     type Retirement = ordinary_ownership::BodyReceipt;
 
     fn cancelled(&self) -> bool {
         self.cancel.is_cancelled()
     }
+
+    fn cancel_at(&self) -> Option<std::time::Instant> { self.cancel.deadline_at() }
 
     fn finish(self) -> Option<Self::Retirement> {
         if let Some(ownership) = &self.ownership {
@@ -572,14 +574,14 @@ impl crate::timer_queue::DeadlineTicket for TimerTicket {
     }
 }
 
-#[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+#[cfg(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64")))]
 fn timer_services() -> &'static Mutex<Vec<std::sync::Weak<TimerQueue>>> {
     static SERVICES: std::sync::OnceLock<Mutex<Vec<std::sync::Weak<TimerQueue>>>> =
         std::sync::OnceLock::new();
     SERVICES.get_or_init(|| Mutex::new(Vec::new()))
 }
 
-#[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+#[cfg(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64")))]
 pub(crate) fn notify_timer_cancellation() {
     let live = {
         let mut services = timer_services().lock().expect("timer service index poisoned");
@@ -684,7 +686,7 @@ impl Scheduler {
             #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
             ordinary_joins: AtomicUsize::new(0),
             identity: next_scheduler_identity(),
-            #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+            #[cfg(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64")))]
             timers: std::sync::OnceLock::new(),
             #[cfg(all(test, target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
             local_io: std::sync::OnceLock::new(),
@@ -695,7 +697,7 @@ impl Scheduler {
         self.identity
     }
 
-    #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+    #[cfg(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64")))]
     pub(crate) fn schedule_deadline(
         self: &Arc<Self>,
         parent: Option<i64>,
@@ -795,7 +797,7 @@ impl Scheduler {
         }))
     }
 
-    #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+    #[cfg(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64")))]
     pub(crate) fn produce_deadline(
         self: &Arc<Self>,
         parent: Option<i64>,
@@ -811,7 +813,7 @@ impl Scheduler {
         }
     }
 
-    #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+    #[cfg(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64")))]
     pub(crate) fn reject_deadline(
         &self,
         parent: Option<i64>,
@@ -1237,7 +1239,7 @@ impl Scheduler {
                 .wait(guard)
                 .expect("scheduler wait poisoned");
         }
-        #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+        #[cfg(any(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"), all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64")))]
         {
             drop(guard);
             if let Some(service) = self.timers.get() {

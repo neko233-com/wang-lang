@@ -5,6 +5,7 @@
 use crate::ir::DeadlineFailure;
 
 use std::{
+    collections::{BTreeMap, BTreeSet},
     sync::{Arc, Condvar, Mutex},
     thread,
     time::Instant,
@@ -21,42 +22,69 @@ pub(crate) trait DeadlineTicket: Send + 'static {
 
     fn cancelled(&self) -> bool;
 
+    // Earliest immutable user/ancestor token deadline, if present.
+    fn cancel_at(&self) -> Option<Instant> { None }
+
     /// Publish this item outside the service gate. If supplied, the
     /// retirement receipt must outlive this item's active-count decrement.
     fn finish(self) -> Option<Self::Retirement>;
 }
 
-struct Deadline<T, K = Instant> {
-    at: K,
+struct Deadline<T, K> {
     ticket: T,
+    cancel_at: Option<K>,
 }
 
+// Ordered span keys include a monotonic registration sequence; equal due
+// times retain FIFO, and cancellation/normal delivery remove the same key.
 struct Deadlines<T, K = Instant> {
-    queue: Vec<Deadline<T, K>>,
+    queue: BTreeMap<(K, u64), Deadline<T, K>>,
+    timed_cancel: BTreeSet<(K, K, u64)>,
+    cancelled: BTreeSet<(K, u64)>,
+    next_seq: u64,
 }
-
 impl<T, K: Copy + Ord> Deadlines<T, K> {
-    fn add(&mut self, at: K, ticket: T) -> bool {
-        let index = self.queue.partition_point(|deadline| deadline.at <= at);
-        self.queue.insert(index, Deadline { at, ticket });
-        index == 0
+    fn new() -> Self {
+        Self { queue: BTreeMap::new(), timed_cancel: BTreeSet::new(), cancelled: BTreeSet::new(), next_seq: 0 }
     }
-
+    fn add(&mut self, at: K, ticket: T, cancel_at: Option<K>, cancelled: bool) -> bool {
+        let previous = self.next();
+        let seq = self.next_seq;
+        self.next_seq = seq.checked_add(1).expect("admission checked sequence capacity");
+        let key = (at, seq);
+        if let Some(cancel_at) = cancel_at { self.timed_cancel.insert((cancel_at, at, seq)); }
+        if cancelled { self.cancelled.insert(key); }
+        self.queue.insert(key, Deadline { ticket, cancel_at });
+        self.next() != previous
+    }
     fn next(&self) -> Option<K> {
-        self.queue.first().map(|entry| entry.at)
+        let due = self.queue.first_key_value().map(|((at,_),_)| *at);
+        let cancel = self.timed_cancel.first().map(|(at,_,_)| *at);
+        match (due, cancel) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a,b) => a.or(b),
+        }
     }
-
-    fn pop_due(&mut self, now: K) -> Option<T> {
-        self.next().filter(|head| *head <= now)?;
-        Some(self.queue.remove(0).ticket)
+    fn take(&mut self, key: (K,u64)) -> Option<T> {
+        let deadline = self.queue.remove(&key)?;
+        if let Some(at) = deadline.cancel_at { self.timed_cancel.remove(&(at, key.0, key.1)); }
+        self.cancelled.remove(&key);
+        Some(deadline.ticket)
     }
-
-    fn pop_cancelled(&mut self, cancelled: impl Fn(&T) -> bool) -> Option<T> {
-        let index = self
-            .queue
-            .iter()
-            .position(|entry| cancelled(&entry.ticket))?;
-        Some(self.queue.remove(index).ticket)
+    // Only scan this bounded live queue on an explicit cancellation pulse;
+    // ordinary expiry and equal-time delivery use indexed operations.
+    fn refresh_cancelled(&mut self, cancelled: impl Fn(&T) -> bool) {
+        for (key, deadline) in &self.queue {
+            if cancelled(&deadline.ticket) { self.cancelled.insert(*key); }
+        }
+    }
+    fn pop_ready(&mut self, now: K) -> Option<T> {
+        if let Some(key) = self.cancelled.first().copied() { return self.take(key); }
+        if let Some((_,due,seq)) = self.timed_cancel.first().copied().filter(|(at,_,_)| *at <= now) {
+            return self.take((due,seq));
+        }
+        let key = self.queue.first_key_value().map(|(key,_)| *key).filter(|(at,_)| *at <= now)?;
+        self.take(key)
     }
 }
 
@@ -87,6 +115,7 @@ struct State<T> {
     // A reactor may own a ticket after it is unlinked and before publishing
     // terminal outcome. It still counts against the service admission cap.
     active: usize,
+    cancel_dirty: bool,
 }
 
 pub(crate) struct TimerQueue<T> {
@@ -117,7 +146,7 @@ impl<T: DeadlineTicket> TimerQueue<T> {
         Arc::new(Self {
             state: Mutex::new(State {
                 admission,
-                deadlines: Deadlines { queue: Vec::new() },
+                deadlines: Deadlines::new(),
                 running: false,
                 thread: None,
                 #[cfg(test)]
@@ -127,6 +156,7 @@ impl<T: DeadlineTicket> TimerQueue<T> {
                 #[cfg(all(test, windows, target_arch = "x86_64"))]
                 owned_idle_exit: None,
                 active: 0,
+                cancel_dirty: false,
             }),
             changed: Condvar::new(),
         })
@@ -159,6 +189,9 @@ impl<T: DeadlineTicket> TimerQueue<T> {
         if state.active == MAX_PENDING {
             return Err((ticket, DeadlineFailure::Capacity));
         }
+        if state.deadlines.next_seq == u64::MAX {
+            return Err((ticket, DeadlineFailure::ServiceUnavailable));
+        }
         if !state.running {
             // Hold the gate until the first entry is linked, so the new
             // service cannot observe an empty queue and leave early.
@@ -184,7 +217,8 @@ impl<T: DeadlineTicket> TimerQueue<T> {
         // before this ticket was linked. A cancelled tail must also wake
         // the reactor, even when it leaves an unrelated head unchanged.
         let cancelled = ticket.cancelled();
-        let changed = state.deadlines.add(at, ticket);
+        let cancel_at = ticket.cancel_at();
+        let changed = state.deadlines.add(at, ticket, cancel_at, cancelled);
         state.active += 1;
         if changed || cancelled {
             self.changed.notify_all();
@@ -195,7 +229,8 @@ impl<T: DeadlineTicket> TimerQueue<T> {
     /// Flags are published before this call. Locking the same gate as the
     /// waiter prevents a cancel/rearm notification from being lost.
     pub(crate) fn cancellation_changed(&self) {
-        let _state = self.state.lock().expect("deadline queue poisoned");
+        let mut state = self.state.lock().expect("deadline queue poisoned");
+        state.cancel_dirty = true;
         self.changed.notify_all();
     }
 
@@ -224,10 +259,8 @@ impl<T: DeadlineTicket> TimerQueue<T> {
     fn run(&self) {
         let mut state = self.state.lock().expect("deadline queue poisoned");
         loop {
-            let ticket = state
-                .deadlines
-                .pop_cancelled(DeadlineTicket::cancelled)
-                .or_else(|| state.deadlines.pop_due(Instant::now()));
+            if std::mem::take(&mut state.cancel_dirty) { state.deadlines.refresh_cancelled(DeadlineTicket::cancelled); }
+            let ticket = state.deadlines.pop_ready(Instant::now());
             if let Some(ticket) = ticket {
                 drop(state);
                 // Never hold the service gate when publishing terminal Task
@@ -306,25 +339,20 @@ mod tests {
 
     #[test]
     fn authored_deadline_order_uses_fifo_ties_and_cancel_claims_once() {
-        let mut deadlines = Deadlines { queue: Vec::new() };
-        assert!(deadlines.add(30, "late"));
-        assert!(deadlines.add(10, "first eligible"));
-        assert!(!deadlines.add(10, "second eligible"));
-        assert!(!deadlines.add(20, "cancelled in middle"));
+        let mut deadlines = Deadlines::new();
+        assert!(deadlines.add(30, "late", None, false));
+        assert!(deadlines.add(10, "first eligible", None, false));
+        assert!(!deadlines.add(10, "second eligible", None, false));
+        assert!(!deadlines.add(20, "cancelled in middle", None, false));
         assert_eq!(deadlines.next(), Some(10));
-        assert_eq!(deadlines.pop_due(9), None);
-        assert_eq!(
-            deadlines.pop_cancelled(|t| *t == "cancelled in middle"),
-            Some("cancelled in middle")
-        );
-        assert_eq!(
-            deadlines.pop_cancelled(|t| *t == "cancelled in middle"),
-            None
-        );
-        assert_eq!(deadlines.pop_due(10), Some("first eligible"));
-        assert_eq!(deadlines.pop_due(10), Some("second eligible"));
-        assert_eq!(deadlines.pop_due(10), None);
-        assert_eq!(deadlines.pop_due(30), Some("late"));
+        assert_eq!(deadlines.pop_ready(9), None);
+        deadlines.refresh_cancelled(|t| *t == "cancelled in middle");
+        assert_eq!(deadlines.pop_ready(9), Some("cancelled in middle"));
+        assert_eq!(deadlines.pop_ready(9), None);
+        assert_eq!(deadlines.pop_ready(10), Some("first eligible"));
+        assert_eq!(deadlines.pop_ready(10), Some("second eligible"));
+        assert_eq!(deadlines.pop_ready(10), None);
+        assert_eq!(deadlines.pop_ready(30), Some("late"));
         assert_eq!(deadlines.next(), None);
     }
 
@@ -438,5 +466,62 @@ mod tests {
         assert_eq!((id, cancelled), (34, false));
         assert_ne!(reactor, next);
         queue.wait_idle();
+    }
+
+    #[derive(Debug)]
+    struct TimedTicket {
+        id: usize,
+        deadline: Instant,
+        done: Sender<(usize, bool, thread::ThreadId)>,
+    }
+    impl DeadlineTicket for TimedTicket {
+        type Retirement = ();
+        fn cancelled(&self) -> bool { Instant::now() >= self.deadline }
+        fn cancel_at(&self) -> Option<Instant> { Some(self.deadline) }
+        fn finish(self) -> Option<Self::Retirement> {
+            self.done.send((self.id,self.cancelled(),thread::current().id())).unwrap();
+            None
+        }
+    }
+    #[test]
+    fn token_deadline_wakes_32_far_future_tickets_without_manual_pulse() {
+        let q = TimerQueue::<TimedTicket>::new();
+        let (send, done) = mpsc::channel();
+        let cancelled_at = Instant::now() + Duration::from_millis(100);
+        let due = Instant::now() + Duration::from_secs(60);
+        for id in 0..32 {
+            q.register(due, TimedTicket { id, deadline: cancelled_at, done: send.clone() }).unwrap();
+        }
+        assert_eq!(q.state.lock().unwrap().active, 32);
+        let reactor = q.state.lock().unwrap().thread.as_ref().unwrap().thread().id();
+        let mut seen = [false; 32];
+        for _ in 0..32 {
+            let (id, cancelled, worker) = done.recv_timeout(Duration::from_secs(2)).unwrap();
+            assert!(cancelled);
+            assert_eq!(worker, reactor);
+            assert!(!seen[id]); seen[id]=true;
+        }
+        q.wait_idle();
+        let state = q.state.lock().unwrap();
+        assert_eq!(state.active,0);assert!(state.deadlines.queue.is_empty());
+        assert!(state.deadlines.cancelled.is_empty() && state.deadlines.timed_cancel.is_empty());
+        assert!(state.thread.is_none() && !state.running);
+        eprintln!("32 timed cancellations, one actual reactor thread ID, zero retained after join");
+    }
+
+    #[test]
+    fn indexed_cancel_and_expiry_remove_each_exact_ticket_once() {
+        let mut q = Deadlines::new();
+        assert!(q.add(40,1,Some(5),false));
+        assert!(!q.add(40,2,Some(10),false));
+        assert!(!q.add(20,3,None,false));
+        assert_eq!(q.next(),Some(5));
+        q.refresh_cancelled(|ticket| *ticket==2);
+        assert_eq!(q.pop_ready(1),Some(2)); // explicit pulse before own token deadline
+        assert_eq!(q.pop_ready(4),None);
+        assert_eq!(q.pop_ready(5),Some(1)); // timed cancel removes due row
+        assert_eq!(q.pop_ready(20),Some(3));
+        assert_eq!(q.pop_ready(40),None);
+        assert!(q.queue.is_empty()&&q.timed_cancel.is_empty()&&q.cancelled.is_empty());
     }
 }
