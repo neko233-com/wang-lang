@@ -9,9 +9,11 @@ use serde_json::{json, Value};
 use std::{
     io::{self, Write},
     path::Path,
+    sync::{Arc,Weak},
     time::Instant,
 };
 use wang_core::{
+    checker::CheckedProject,
     driver::{Build, LocalWbcReadset, SourceWatchError, SourceWatchSession},
     hybrid::{build::build_lib2_checked_local, ExecutionContract, Lib2Image},
     project::{LocalWorkspaceRoot, WbcGenerationPublisher},
@@ -68,6 +70,55 @@ fn hex(bytes: &[u8; 32]) -> String {
     out
 }
 
+// Single process-owned verified artifact; never read prior output as a cache.
+// Compiler and target are fixed by this session. Exact local readset binds
+// manifest bytes, profile, namespace, lock observation and all source bytes.
+struct ArchiveMemo {
+    generation:Weak<CheckedProject>,
+    readset:[u8;32],
+    bytes:Vec<u8>,
+    pack:Vec<u8>,
+    image_digest:String,
+    pack_digest:String,
+    contract:ExecutionContract,
+}
+impl ArchiveMemo {
+    fn matches(&self,build:&Build,snapshot:&LocalWbcReadset)->bool{
+        self.generation.ptr_eq(&Arc::downgrade(&build.program))&&self.readset==*snapshot.digest()&&snapshot.matches_checked_build(build)
+    }
+    fn lower(build:&Build,snapshot:&LocalWbcReadset)->Result<Self,Failure>{
+        let (image,bytes,report)=build_lib2_checked_local(build,snapshot,ArchiveTarget::Server).map_err(|message|{
+            if message.starts_with("E_WBC_BUILD_SESSION_SCHEMA:"){
+                Failure::new("E_WBC_BUILD_SESSION_SCHEMA","root-local marked schema requires valid consumed stable_id and complete checked identity metadata")
+            }else{Failure::new("E_WBC_BUILD_SESSION_LOWER","current checked source could not lower to WBC")}
+        })?;
+        let contract=ExecutionContract::for_wbc_build(&report,ArchiveTarget::Server);
+        contract.require_strict_wbc().map_err(|_|Failure::new("E_WBC_INCOMPLETE","session requires complete WBC with no unresolved or skipped functions"))?;
+        let image_digest=crate::sha256_hex(&bytes);
+        let pack=crate::pack_lib2_manifest(build,ArchiveTarget::Server,&report,&contract,&image.static_paths,&image_digest,bytes.len(),false,None)
+            .map_err(|_|Failure::new("E_WBC_BUILD_SESSION_VERIFY","could not produce checked artifact sidecar"))?;
+        // Same published artifact bounds, one entry, no prior entry during a miss.
+        if bytes.is_empty()||bytes.len()>32*1024*1024||pack.is_empty()||pack.len()>2*1024*1024{return Err(output_refused());}
+        let pack_digest=crate::sha256_hex(&pack);
+        Ok(Self{generation:Arc::downgrade(&build.program),readset:*snapshot.digest(),bytes,pack,image_digest,pack_digest,contract})
+    }
+    fn verify(&self,build:&Build,snapshot:&LocalWbcReadset)->Result<(),Failure>{
+        let fail=||Failure::new("E_WBC_BUILD_SESSION_VERIFY","complete source-free WBC artifact identity did not verify");
+        if !self.matches(build,snapshot)||crate::sha256_hex(&self.bytes)!=self.image_digest||crate::sha256_hex(&self.pack)!=self.pack_digest{return Err(fail());}
+        self.contract.require_strict_wbc().map_err(|_|fail())?;
+        let decoded=Lib2Image::decode(&self.bytes).map_err(|_|fail())?;
+        let pack:Value=serde_json::from_slice(&self.pack).map_err(|_|fail())?;
+        if decoded.target!=ArchiveTarget::Server||decoded.source.is_some()||decoded.native_slab.is_some()||decoded.program.is_none()
+            ||decoded.selected_profile!=build.profile||pack["format"]!="wang-pack/1"
+            ||pack["compiler_version"]!=env!("CARGO_PKG_VERSION")||pack["package"]!=build.name||pack["package_version"]!=build.package_version
+            ||pack["mode"]!="lib"||pack["target"]!="wanglib-server"||pack["module_profile"]!=json!(build.profile)
+            ||pack["static_paths"]!=json!(decoded.static_paths)||pack["image"]["sha256"]!=self.image_digest||pack["image"]["bytes"]!=self.bytes.len()
+            ||pack["stats"]["lowered"]!=self.contract.wbc_methods||pack["stats"]["aot_only"]!=0||pack["stats"]["skipped"]!=0
+            ||pack["execution"]["wbc_complete"]!=true||pack["execution"]["native_slab_present"]!=false{return Err(fail());}
+        Ok(())
+    }
+}
+
 struct Session {
     root: LocalWorkspaceRoot,
     publisher: WbcGenerationPublisher,
@@ -76,6 +127,7 @@ struct Session {
     checker: SourceWatchSession,
     memo: OwnershipMemo,
     last: Option<Build>,
+    archive_memo:Option<ArchiveMemo>,
 }
 impl Session {
     fn new(path: &Path, leaf: &Path, profile: Option<String>) -> Result<Self, Failure> {
@@ -95,6 +147,7 @@ impl Session {
             checker: session_checker(),
             memo: OwnershipMemo::default(),
             last: None,
+            archive_memo:None,
         })
     }
     fn current(&mut self) -> Result<(Build, LocalWbcReadset, Value), Failure> {
@@ -118,69 +171,32 @@ impl Session {
         op: &str,
         compile_us: &mut u64,
         publish_us: &mut u64,
+        archive_hits:&mut u64,
+        lowering_runs:&mut u64,
     ) -> Result<Value, Failure> {
         let (build, snapshot, checked) = self.current()?;
         self.last = Some(build);
         let build = self.last.as_ref().expect("just retained");
         let mut result = json!({"format":FORMAT,"ok":true,"op":op,"checked":checked,
             "checked_source_sha256":hex(snapshot.digest()),"diagnostics":{"items":[],"truncated":false}});
+        // Revoke stale artifact even on a check-only frame. Fresh check,
+        // authorization, strict ownership and readset verification precede this.
+        if !self.archive_memo.as_ref().is_some_and(|m|m.matches(build,&snapshot)){self.archive_memo=None;}
         if op == "check" {
             return Ok(result);
         }
         let started = Instant::now();
-        let (image,bytes,report)=build_lib2_checked_local(build,&snapshot,ArchiveTarget::Server).map_err(|message|{
-            if message.starts_with("E_WBC_BUILD_SESSION_SCHEMA:"){
-                Failure::new("E_WBC_BUILD_SESSION_SCHEMA","root-local marked schema requires valid consumed stable_id and complete checked identity metadata")
-            }else{Failure::new("E_WBC_BUILD_SESSION_LOWER","current checked source could not lower to WBC")}
-        })?;
-        let contract = ExecutionContract::for_wbc_build(&report, ArchiveTarget::Server);
-        contract.require_strict_wbc().map_err(|_| {
-            Failure::new(
-                "E_WBC_INCOMPLETE",
-                "session requires complete WBC with no unresolved or skipped functions",
-            )
-        })?;
-        let decoded = Lib2Image::decode(&bytes).map_err(|_| {
-            Failure::new(
-                "E_WBC_BUILD_SESSION_VERIFY",
-                "constructed WBC image did not verify",
-            )
-        })?;
-        if decoded.target != ArchiveTarget::Server
-            || decoded.source.is_some()
-            || decoded.native_slab.is_some()
-            || decoded.program.is_none()
-            || decoded.selected_profile != build.profile
-            || decoded.static_paths != image.static_paths
-        {
-            return Err(Failure::new(
-                "E_WBC_BUILD_SESSION_VERIFY",
-                "constructed complete source-free WBC identity mismatch",
-            ));
+        let reused=self.archive_memo.is_some();if !reused{
+            *lowering_runs=1;
+            self.archive_memo=Some(ArchiveMemo::lower(build,&snapshot)?);
         }
-        let image_digest = crate::sha256_hex(&bytes);
-        let pack = crate::pack_lib2_manifest(
-            build,
-            ArchiveTarget::Server,
-            &report,
-            &contract,
-            &image.static_paths,
-            &image_digest,
-            bytes.len(),
-            false,
-            None,
-        )
-        .map_err(|_| {
-            Failure::new(
-                "E_WBC_BUILD_SESSION_VERIFY",
-                "could not produce checked artifact sidecar",
-            )
-        })?;
+        let artifact=self.archive_memo.as_ref().expect("complete artifact memo");
+        artifact.verify(build,&snapshot)?;*archive_hits=u64::from(reused);
         *compile_us = elapsed_us(started);
         let started = Instant::now();
         let receipt = self
             .publisher
-            .publish_checked(&bytes, &pack, &snapshot)
+            .publish_checked(&artifact.bytes, &artifact.pack, &snapshot)
             .map_err(|error| {
                 if error.kind() == io::ErrorKind::Interrupted {
                     changed()
@@ -204,10 +220,12 @@ impl Session {
         let started = Instant::now();
         let mut compile_us = 0;
         let mut publish_us = 0;
-        let result = self.work(op, &mut compile_us, &mut publish_us);
+        let (mut archive_hits,mut lowering_runs)=(0,0);
+        let result = self.work(op, &mut compile_us, &mut publish_us,&mut archive_hits,&mut lowering_runs);
         let ok = result.is_ok();
         let mut doc = result.unwrap_or_else(|failure| {
             self.memo.clear();
+            self.archive_memo=None;
             json!({"format":FORMAT,"ok":false,"op":op,"code":failure.code,"message":failure.message,
                 "diagnostics":bounded_source_diagnostics(self.root.path(),failure.diagnostics)})
         });
@@ -216,7 +234,7 @@ impl Session {
         doc["checked_reused"] = json!(ok && checked.hits > stats.hits);
         doc["ownership_reused"] = json!(ok && owned.hits > ownership.hits);
         let log=trace.then(||{let parsed=self.checker.parse_stats();let bodies=self.checker.body_stats().unwrap_or_default();
-            format!("[wang] wbc-build-session n={count} op={op} syntax_hits={} syntax_misses={} ownership_hits={} ownership_checks={} ownership_us={} body_checks={} body_replays={} body_us={} semantic_hits={} checks={} compile_us={compile_us} publish_us={publish_us} request_us={}",
+            format!("[wang] wbc-build-session n={count} op={op} syntax_hits={} syntax_misses={} ownership_hits={} ownership_checks={} ownership_us={} body_checks={} body_replays={} body_us={} semantic_hits={} checks={} archive_hits={archive_hits} lowering_runs={lowering_runs} compile_us={compile_us} publish_us={publish_us} request_us={}",
                 parsed.hits-syntax.hits,parsed.misses-syntax.misses,owned.hits-ownership.hits,owned.checks-ownership.checks,
                 owned.elapsed_us-ownership.elapsed_us,bodies.checked-body.checked,bodies.replayed-body.replayed,bodies.elapsed_us-body.elapsed_us,
                 checked.hits-stats.hits,checked.checks-stats.checks,elapsed_us(started))

@@ -42,13 +42,15 @@ impl Drop for Session {
     }
 }
 impl Session {
-    fn open(root: &Path, leaf: &str) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_wang"))
+    fn open(root: &Path, leaf: &str) -> Self {Self::open_profile(root,leaf,None)}
+    fn open_profile(root:&Path,leaf:&str,profile:Option<&str>)->Self{
+        let mut command=Command::new(env!("CARGO_BIN_EXE_wang"));
+        if let Some(profile)=profile{command.args(["build-lib",".","--session","--out",leaf,"--profile",profile]);}else{command.args(["build-lib",".","--session","--out",leaf]);}
+        let mut child=command
             .current_dir(root)
             .env("WANG_HOME", root.join("home"))
             .env("GIT_ALLOW_PROTOCOL", "none")
             .env("WANG_WATCH_STATS", "1")
-            .args(["build-lib", ".", "--session", "--out", leaf])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -289,8 +291,31 @@ fn eight_frame_check_build_reuses_current_graph_and_atomically_announces_native_
         "{trace}"
     );
     assert!(rows[7].contains("semantic_hits=0 checks=1"), "{trace}");
+    for (row,hits,runs) in [(0,0,0),(1,0,1),(2,1,0),(3,0,0),(4,0,1),(5,0,0),(6,0,1),(7,0,0)]{
+        assert!(rows[row].contains(&format!("archive_hits={hits} lowering_runs={runs}")),"{trace}");
+    }
     eprintln!("{trace}");
     assert_eq!(fs::read_dir(root.join("candidate")).unwrap().count(), 4);
+}
+
+#[test]
+fn wbc_archive_memo_never_reads_prior_output_and_revalidates_profile_and_failed_source(){
+    let scratch=Scratch(support::exclusive_temp_dir("wbc-archive-memo"));let root=&scratch.0;fixture(root);
+    let manifest="[package]\nname='local-session'\nentry='Lib.wang'\n[modules.profiles.local]\nallow=[]\n";
+    fs::write(root.join("wang.toml"),manifest).unwrap();
+    let mut session=Session::open_profile(root,"candidate",Some("local"));
+    let first=session.request("build");check_ok(&first,false);let bytes=artifact(root,&first,1,4);
+    let previous=root.join("candidate/generation-0001/program.wanglib");
+    fs::set_permissions(&previous,fs::Permissions::from_mode(0o600)).unwrap();fs::write(&previous,b"corrupt-owned-test-output").unwrap();
+    let warm=session.request("build");check_ok(&warm,true);assert_eq!(artifact(root,&warm,2,4),bytes);
+    assert_eq!(fs::read(&previous).unwrap(),b"corrupt-owned-test-output");
+    fs::write(root.join("wang.toml"),manifest.replace("allow=[]","allow=['Io']")).unwrap();
+    let changed=session.request("build");check_ok(&changed,false);assert_ne!(changed["checked_source_sha256"],warm["checked_source_sha256"]);artifact(root,&changed,3,4);
+    fs::write(root.join("Leaf.wang"),"pub fn Value(seed:int)->int { return \"bad\"; }").unwrap();
+    let failure=session.request("build");assert_eq!(failure["ok"],false);assert!(!root.join("candidate/generation-0004").exists());
+    leaf(root,3);let repaired=session.request("build");assert_eq!(repaired["ok"],true);artifact(root,&repaired,4,4);
+    let trace=session.finish(1);let rows:Vec<_>=trace.lines().filter(|l|l.starts_with("[wang] wbc-build-session ")).collect();assert_eq!(rows.len(),5);
+    for (row,hits,runs) in [(0,0,1),(1,1,0),(2,0,1),(3,0,0),(4,0,1)]{assert!(rows[row].contains(&format!("archive_hits={hits} lowering_runs={runs}")),"{trace}");}
 }
 
 #[test]

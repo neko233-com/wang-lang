@@ -428,12 +428,39 @@ before output. All fixture outputs cleaned.
 | 7 | Recovered build | 0/1 | 0/1 | 792 | 10776 | 12310 |
 | 8 | Raw manifest change check | 0/1 | 0/1 | 0 | 0 | 868 |
 
-Unchanged build requests eliminate duplicate semantic/ownership work,
-but still lower/verify and publish a fresh complete WBC candidate; the
-small fixture is dominated by file sync/publication. No end-to-end A/B
+At this historical stage unchanged build requests eliminated duplicate
+semantic/ownership work, but still lowered/verified and published a fresh
+complete WBC candidate; the small fixture was dominated by file sync/publication.
+The process-local archive memo follow-up below now also avoids repeat lowering. No end-to-end A/B
 universal speed rate, native build-bin improvement, Linux execution or
 Windows support is claimed. Initial public admission is Mac arm64 only;
 internal Linux x64 implementation awaits actual target qualification.
+
+### Follow-up: one-entry process-owned WBC archive memo, Mac arm64
+
+Actual grouped compiler SHA-256
+`7db8b06f0b1b3c8213bbf9302e8fcb53071ff65d83579e2d7da0a105ca56db78`,
+two focused CLI integration tests passed (8 and 5 frames respectively).
+`archive_hits/lowering_runs` actual assertions:
+
+- Eight-frame check/build/edit/failure/repair/config sequence:
+  0/0, 0/1, 1/0, 0/0, 0/1, 0/0, 0/1, 0/0.
+- Five-frame cold/warm/profile edit/invalid source/repair sequence:
+  0/1, 1/0, 0/1, 0/0, 0/1.
+
+The warm pair equals the cold bytes and the earlier generation is never
+used as cache input: deliberately corrupting only the earlier fixture
+output leaves those corrupt bytes unchanged, while the next generation
+is independently verified and runs its exact WBC export. Profile and
+source/config changes require fresh authority and lowering; failed
+source publishes nothing. The held source/manifest/lock readset and
+strict ownership are still verified under the existing check contract.
+The single private memo is bounded by the existing 32 MiB archive + 2 MiB
+sidecar limits; each reuse validates digest, decoded archive, execution
+contract and metadata, then publishes atomically under the existing
+session budget. No persistent disk cache, cross-member artifact reuse,
+declared dependency/hook support, speedup benchmark or other target
+acceptance is claimed.
 
 ### Follow-up: consumed scalar hot/record identity, Mac arm64
 

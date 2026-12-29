@@ -136,8 +136,13 @@ Windows 及其他目标明确 `E_WBC_BUILD_SESSION_PLATFORM` 拒绝，不回退
 回复版本 `wang-wbc-build/1`。成功含 `op`、`checked`（严格所有权）、
 `checked_source_sha256`（该本地 consumed readset 证据，不是跨进程编译器
 缓存 key）、`checked_reused` 和 `ownership_reused`。成功 check 不创建
-输出目录、不降低代码；build 仍从该次已验证图执行实际完整 WBC 降低
-及容器校验，明确拒绝 unresolved/skipped/native slab/source fallback。
+输出目录、不降低代码；首次 build 或已验证图/readset 变化时执行完整 WBC 降低。
+同一会话内仅允许一份进程私有 archive+sidecar memo（32 MiB + 2 MiB），
+命中必须匹配当前 checked Arc、exact readset、profile/namespace/模块策略；
+每次 build 均重新验证完整 archive/sidecar 摘要、目标/元数据、严格执行契约和当前源码，
+明确拒绝 unresolved/skipped/native slab/source fallback；不读取既有输出作为缓存。
+检查失败、图变化清除旧 memo；每次成功仍独立发布新 generation pair。
+不是跨进程、跨成员或持久缓存。
 接受根包内标注 `@WangSchema` / `@WangRecord` 的非泛型普通类，
 包括现有 checked schema 支持的标量、嵌套 hot graph、typed collection、
 根包内跨模块 nominal schema 与 WNGR2（保留普通 WNGR2 本身的同模块
@@ -169,6 +174,7 @@ no-replace directory rename 使完整 pair 同时可见。旧 generation
 失败含稳定 code、固定简述和有界相对 source diagnostic rows；构建
 拒绝后正常退出 1，选项、协议和 I/O 拒绝退出 2。可选
 `WANG_WATCH_STATS=1` stderr 每帧分列实际语法/语义/ownership 命中和
-降低/发布/request 微秒；既有 check/Win64 build frame 行为不变。
+降低/发布/request 微秒；新增 `archive_hits`（实际验证通过的复用）和
+`lowering_runs`（执行完整降低的次数），不改变 frame JSON；既有 check/Win64 build frame 行为不变。
 此入口不执行生成产物。实际 Mac 8 帧、4 份完成候选、旧版仍可实际执行，
 及两份普通 cold archive+pack 字节一致见 [编译速度阶段证据](compile-speed.md)。
