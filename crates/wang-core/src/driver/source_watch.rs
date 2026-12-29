@@ -293,7 +293,7 @@ impl SourceWatchSession {
         project: &Project,
         profile: Option<&str>,
     ) -> Result<Build, Vec<Diagnostic>> {
-        self.build_project_scoped(project, profile, None)
+        self.build_project_scoped(project, profile, None, None)
     }
 
     /// The editor requests a fresh local-only observation of a member already
@@ -304,7 +304,18 @@ impl SourceWatchSession {
         project: &Project,
         profile: Option<&str>,
     ) -> Result<Build, Vec<Diagnostic>> {
-        self.build_project_scoped(project, profile, Some(root))
+        self.build_project_scoped(project, profile, Some(root), None)
+    }
+
+    /// Share syntax only with the owner of this exact local workspace session.
+    /// The loader must still read and authorize this member independently;
+    /// checked programs, body proofs, profile/config and ownership never share.
+    #[doc(hidden)]
+    pub fn build_workspace_member_with_parse_cache(
+        &mut self, root:&crate::project::LocalWorkspaceRoot, project:&Project,
+        profile:Option<&str>, cache:&mut ParseCache,
+    )->Result<Build,Vec<Diagnostic>>{
+        self.build_project_scoped(project,profile,Some(root),Some(cache))
     }
 
     fn build_project_scoped(
@@ -312,17 +323,19 @@ impl SourceWatchSession {
         project: &Project,
         profile: Option<&str>,
         workspace: Option<&crate::project::LocalWorkspaceRoot>,
+        shared_syntax:Option<&mut ParseCache>,
     ) -> Result<Build, Vec<Diagnostic>> {
         // Every attempt reads and verifies config, resolves all imports and
         // authorizes them before the session may consider a checked hit.
         self.failed_watch = None;
         let mut failed_load = loader::FailedWatchLoad::default();
+        let syntax=shared_syntax.unwrap_or(&mut self.parse);
         let attempt = match workspace {
             Some(root) => loader::load_workspace_snapshot(
-                project, profile, &mut self.parse, &mut failed_load, root,
+                project, profile, syntax, &mut failed_load, root,
             ),
             None => loader::load_watch_snapshot(
-                project, profile, &mut self.parse, &mut failed_load, self.local_only,
+                project, profile, syntax, &mut failed_load, self.local_only,
             ),
         };
         let mut loaded = match attempt {

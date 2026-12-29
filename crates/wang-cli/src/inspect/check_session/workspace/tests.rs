@@ -133,3 +133,55 @@ fn workspace_session_reports_current_same_name_members_and_recovers_after_edit()
     assert!(stats[2].contains("ownership_hits=1 ownership_checks=0"), "{log:?}");
     assert_eq!(tree.inventory(), initial);
 }
+
+// One shared physical leaf read by four independently checked members.
+// Exact cache counts prove syntax reuse only, not sharing of authority or types.
+#[test]
+fn workspace_session_shares_identical_syntax_but_rechecks_each_affected_member(){
+    let owned=Tree::new();
+    let root=owned.0.join("diamond");fs::create_dir(&root).unwrap();
+    let members=["AppsA","AppsB","Bridge","Shared","Independent"];
+    fs::write(root.join("wang.project.toml"),"[workspace]\nrecursive=false\nmembers=['AppsA','AppsB','Bridge','Shared','Independent']\n").unwrap();
+    let definitions=[
+        ("AppsA","[dependencies]\nBridge={path='../Bridge'}\nShared={path='../Shared'}\n","import Bridge; import Shared; fn main(){AssertEq(Bridge.Total()+Shared.Value(),42);}"),
+        ("AppsB","[dependencies]\nShared={path='../Shared'}\n","import Shared; fn main(){AssertEq(Shared.Value(),14);}"),
+        ("Bridge","[dependencies]\nShared={path='../Shared'}\n","import Shared; fn Total()->int32{return Shared.Value()*2;}"),
+        ("Shared","","fn Value()->int32{return 14;}"),
+        ("Independent","","fn main(){Io.Println(7);}"),
+    ];
+    struct Cleanup(PathBuf,[&'static str;5]);
+    impl Drop for Cleanup{fn drop(&mut self){for member in self.1{let p=self.0.join(member);for f in ["wang.toml","Main.wang"]{let _=fs::remove_file(p.join(f));}let _=fs::remove_dir(p);}let _=fs::remove_file(self.0.join("wang.project.toml"));let _=fs::remove_dir(&self.0);}}
+    let _cleanup=Cleanup(root.clone(),members);
+    for (name,deps,source) in definitions{let member=root.join(name);fs::create_dir(&member).unwrap();fs::write(member.join("wang.toml"),format!("[package]\nname='{name}'\nentry='Main.wang'\n{deps}")).unwrap();fs::write(member.join("Main.wang"),source).unwrap();}
+    let input=Input{path:root.clone(),profile:None,json:true};
+    let mut s=WorkspaceSession::default();
+    let mut check=|n:usize|{
+        let reply=s.check(&input,crate::inspect::OwnershipMode::Relaxed,n,true);
+        // The normal protocol frame has exactly the same result and stats.
+        reply
+    };
+    // Frame is serialized by protocol; verify actual counters and results
+    // using the same existing `Frame` value fields (see super::Frame).
+    let cold=check(1); let warm=check(2);
+    fs::write(root.join("Shared/Main.wang"),"fn Value()->int32{return 14+0;}").unwrap();let body=check(3);
+    fs::write(root.join("Shared/Main.wang"),"fn Value()->string{return \"bad\";}").unwrap();let signature=check(4);
+    fs::write(root.join("Shared/Main.wang"),"fn Value()->int32{return 14;}").unwrap();let repaired=check(5);
+    fs::write(root.join("AppsA/Main.wang"),"import Bridge; import Shared; fn main(){AssertEq(Bridge.Total()+Shared.Value(),40+2);}").unwrap();let app=check(6);
+    for (frame,hits,misses,checks) in [(&cold,4,5,5),(&warm,9,0,0),(&body,8,1,4),(&signature,8,1,4),(&repaired,8,1,4),(&app,8,1,1)]{
+        assert!(frame.log.as_ref().unwrap().contains(&format!("syntax_hits={hits} syntax_misses={misses}")),"{:?}",frame.log);
+        assert!(frame.log.as_ref().unwrap().ends_with(&format!("checks={checks}")),"{:?}",frame.log);
+    }
+    for frame in [&cold,&warm,&body,&repaired,&app]{assert_eq!(frame.doc["ok"],true);}
+    assert_eq!(signature.doc["ok"],false);
+    let rows=signature.doc["members"].as_array().unwrap();
+    let failures=rows.iter().filter(|row|row["ok"]==false).map(|row|row["path"].as_str().unwrap()).collect::<Vec<_>>();
+    assert_eq!(failures,["AppsA","AppsB","Bridge"]);assert!(rows.iter().filter(|row|row["ok"]==false).all(|row|row["result"].is_null()));
+    // A cache hit for identical source bytes cannot authorize a removed import.
+    let manifest=root.join("AppsB/wang.toml");let declared=fs::read_to_string(&manifest).unwrap();
+    fs::write(&manifest,"[package]\nname='AppsB'\nentry='Main.wang'\n").unwrap();
+    let denied=check(7);assert_eq!(denied.doc["ok"],false);
+    let rows=denied.doc["members"].as_array().unwrap();
+    assert_eq!(rows.iter().filter(|r|r["ok"]==false).map(|r|r["path"].as_str().unwrap()).collect::<Vec<_>>(),["AppsB"]);
+    assert!(rows.iter().find(|r|r["path"]=="AppsB").unwrap()["result"].is_null());
+    fs::write(&manifest,declared).unwrap();let readmitted=check(8);assert_eq!(readmitted.doc["ok"],true);
+}

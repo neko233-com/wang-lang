@@ -5,6 +5,7 @@ use std::path::{Component, Path, PathBuf};
 use std::time::Instant;
 
 use wang_core::driver::{Build, SourceWatchSession};
+use wang_core::loader::ParseCache;
 use wang_core::project::{discover_local_workspace, LocalWorkspaceRoot};
 use wang_core::{Diagnostic, manifest::Project};
 
@@ -16,6 +17,8 @@ const FORMAT: &str = "wang-workspace-check/1";
 struct WorkspaceSession {
     root: Option<PathBuf>,
     members: Vec<MemberCheck>,
+    // One bounded syntax cache, never a shared checked graph or authority.
+    syntax:ParseCache,
 }
 
 struct MemberCheck {
@@ -143,6 +146,11 @@ impl WorkspaceSession {
                 path: path.clone(), canonical: canonical.clone(),
                 checker: session_checker(), last_success: None, ownership_memo: OwnershipMemo::default(),
             }).collect();
+            // Preserve the previous aggregate retention ceiling (not eager
+            // allocation), with one deterministic LRU across all members.
+            // discover_local_workspace already limits member count.
+            self.syntax=ParseCache::new(current.len().saturating_mul(256),
+                current.len().saturating_mul(16*1024*1024));
             self.root = Some(root.path().to_owned());
         }
         Ok((root, current))
@@ -165,13 +173,13 @@ impl WorkspaceSession {
         let (mut ownership_hits, mut ownership_checks, mut ownership_us) = (0, 0, 0);
         let (mut body_checks, mut body_replays, mut body_us) = (0, 0, 0);
         for (slot, (path, _, project)) in self.members.iter_mut().zip(current) {
-            let syntax = slot.checker.parse_stats();
+            let syntax = self.syntax.stats();
             let semantic = slot.checker.check_stats();
             let body = slot.checker.body_stats().unwrap_or_default();
             let owned = slot.ownership_memo.stats;
             let checked = project.validate_profile(input.profile.as_deref())
                 .map_err(|_| vec![DiagnosticRow::fixed("E_CHECK_SESSION_PROFILE", "the selected member profile is unavailable")])
-                .and_then(|()| slot.checker.build_workspace_member(&root, &project, input.profile.as_deref())
+                .and_then(|()| slot.checker.build_workspace_member_with_parse_cache(&root, &project, input.profile.as_deref(), &mut self.syntax)
                     .map_err(|errors| source_rows(root.path(), errors)))
                 .and_then(|build| {
                     if build.root != slot.canonical {
@@ -192,7 +200,7 @@ impl WorkspaceSession {
             body_checks += bodies.checked - body.checked;
             body_replays += bodies.replayed - body.replayed;
             body_us += bodies.elapsed_us - body.elapsed_us;
-            let parsed = slot.checker.parse_stats();
+            let parsed = self.syntax.stats();
             let stats = slot.checker.check_stats();
             syntax_hits += parsed.hits - syntax.hits;
             syntax_misses += parsed.misses - syntax.misses;
