@@ -5,7 +5,7 @@
 ## 0. 审核结论
 
 1. **契约“已签收”是限定范围，不等于全语言完成。** 基础契约已完成的是受证子集；`wang capabilities` 中的 signed 不能外推到通用泛型、完整借用、通用异步、全部 AOT 内建或任意反射/动态入口。
-2. **原计划范围过宽。** 原生代码保护（D07）、大型工程打包（D08）、45 个外部库、BlackEngine/编辑器、OTel/网站/编辑器插件等不是语言语义必要项，移到独立产品/生态轨道，不阻塞语言核心。
+2. **原计划范围过宽。** 原生代码保护（D07）、大型工程打包（D08）、46 个外部库、BlackEngine/编辑器、OTel/网站/编辑器插件等不是语言语义必要项，移到独立产品/生态轨道，不阻塞语言核心。
 3. **Linux 链接口径已变更，必须更正。** `bd2822e5` 后：musl 目标与纯 glibc 程序保持 `-static`；glibc 目标在链接插件宿主（appended host）或程序引用 `wang_ptr_resolve` / `wang_ffi_resolve`（`dlopen` 路径）时改为动态链接，避免静态 glibc 再加载第二份 libc 导致 SIGSEGV。不能再写“Linux 永远 `-static`”。
 4. **目录与验证分开记录。** 2026-12-27 内置包 34 项均为 implemented，逐包 VM / native / WBC 各 350 项通过，见[审计表](docs/builtin-package-audit.md)。外部库作为独立仓库验收。
 5. **最近已落地的新能力不在旧计划中：** 原生 trap 位置可移植（`7d7f4a07`）、有界桌面文件操作/深路径/并行 HTTP 包导入/`wang-fetch`/Zlib 与 JsonWire 数字处理（`2dc64018`）、Linux glibc dlopen 链接修正（`bd2822e5`）。锁的原子发布及冲突守卫已在 `afd2521e` 落地；私有 Git 鉴权、manifest/锁校验的完整拒绝与回滚仍单独验收。
@@ -129,7 +129,7 @@
 - **D07 原生代码保护**（混淆/加密/受保护会话/生产信任存储与客户端闭环）：安全与发行轨道；当前仅局部 API/夹具证据，不为语言核心阻塞。
 - **D08 大型游戏工程**（百 GB/TB 目标、资源分片、分区增量发布）：规模性能轨道；沿用 KB/MB 与虚拟偏移验证边界。
 - **WBC native slab / 热点 native 化 / 额外 JIT**：性能可选轨道；不进入语言正确性或下载型热更包。
-- **45 个外部官方库**（目录标记 19 implemented / 26 partial，以 `libraries/libraries.json` 为准；见[后端生态生产计划](docs/backend-ecosystem-plan.md)）与 F04 之外的服务生态：独立仓库逐库验收；不把库清单当语言核心完成度。
+- **46 个外部官方库**（目录标记 19 implemented / 27 partial，以 `libraries/libraries.json` 为准；见[后端生态生产计划](docs/backend-ecosystem-plan.md)）与 F04 之外的服务生态：独立仓库逐库验收；不把库清单当语言核心完成度。
 - **BlackEngine / BlackEngine-Editor / wang-gui / OpenSpine / 应用模板**：独立项目；语言发布不等待引擎功能；不再维护独立 BlackEngine-Hub。
 - **Wasm 实验后端、物理设备商店签名、真实 OTel collector、网站/编辑器插件/ci 格式治理**：按产品需要单列。
 
