@@ -286,7 +286,7 @@
     {
       "id": "containers",
       "status": "implementation-gap",
-      "evidence": "Fixed Float32/packed growth and owned methods; scoped SoA no whole-buffer copy. Ordinary conditional Map 6bcff4ed (3/3 Mac three lanes), Set bulk/Queue fallback 1bdac1c8 (4/4 each, int32 simulated bounds), explicit scalar/string scope and forged WBC ref refusal.",
+      "evidence": "Fixed Float32/packed growth and owned methods; scoped SoA no whole-buffer copy. Ordinary conditional Map 6bcff4ed (3/3 Mac three lanes), Set bulk/Queue fallback 1bdac1c8 (4/4 each, int32 simulated bounds), explicit scalar/string scope and forged WBC ref refusal. Checked List ranges and reverse structural search 2b16e1f7, actual Mac three-lane 5/5, exact direct owned sum retention and bounds scopes.",
       "gap": "Generic continuous storage/capacity, broad owned/nested containers, allocation/iterator/lifetime semantics; fixed column 4MB not general List proof.",
       "paths": [
         "crates/wang-core/tests/containers_generic_list_layout.rs",
@@ -301,7 +301,10 @@
         "tests/ConditionalMap.test.wang",
         "tests/SetQueueBulk.test.wang",
         "crates/wang-core/tests/conditional_map.rs",
-        "crates/wang-core/tests/set_queue_bulk.rs"
+        "crates/wang-core/tests/set_queue_bulk.rs",
+        "tests/ListRanges.test.wang",
+        "crates/wang-core/tests/list_ranges.rs",
+        "crates/wang-cli/tests/list_range_traps.rs"
       ]
     },
     {
@@ -338,14 +341,15 @@
     {
       "id": "determinism",
       "status": "ready-for-domain-recheck",
-      "evidence": "Explicit 10k integer-frame replay, digest and first-difference probes plus deterministic clock.",
-      "gap": "Run same explicit seeds and compare per-frame/final digest on frozen VM/WBC/native; no broad game/network/floating task determinism promise.",
+      "evidence": "Explicit 10k integer-frame replay, digest and first-difference probes plus deterministic clock. Exact strict 10k scalar recurrence against closed-form state oracle, independent rolling final digest 18430 and first mismatch at 0/2500/9999: Mac source VM/WBC/native each 2/2.",
+      "gap": "Repeat the exact scalar and existing particle replay gates on frozen required Windows x64 and Linux x64. No broader game/network/floating task determinism promise.",
       "paths": [
         "crates/wang-core/tests/deterministic_frame_replay.rs",
         "crates/wang-core/tests/deterministic_replay_summary.rs",
         "crates/wang-core/tests/deterministic_host_clock.rs",
         "crates/wang-cli/tests/wbc_examples_corpus.rs",
-        "scripts/verify-windows-particle-replay.ps1"
+        "scripts/verify-windows-particle-replay.ps1",
+        "tests/DeterministicScalarReplay.test.wang"
       ]
     },
     {
