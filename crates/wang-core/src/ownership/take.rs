@@ -81,9 +81,16 @@ pub(crate) fn check_explicit_parameters(
         }
         for &i in def.mutable_params.iter() {
             if let Some((name, ty)) = def.params.get(i) {
-                if !window_writer && !class_handle(project, ty) {
+                if *ty == Type::Bytes {
+                    // This lane is a synchronous lexical borrow, not an owned
+                    // ABI argument or general alias. Return only copy scalars.
+                    if !matches!(def.ret, Type::Void | Type::Bool | Type::Int(_) | Type::UInt(_) | Type::Float(_) | Type::Enum(_)) {
+                        diagnostics.push(Diagnostic::error_code(Some(file.clone()), def.span,
+                            E_VAR_SIGNATURE, format!("var bytes parameter {name} requires a void or copy-scalar return")));
+                    }
+                } else if !window_writer && !class_handle(project, ty) {
                     diagnostics.push(Diagnostic::error_code(Some(file.clone()), def.span,
-                        E_VAR_SIGNATURE, format!("var parameter {name} requires a concrete class with only scalar, enum or string fields")));
+                        E_VAR_SIGNATURE, format!("var parameter {name} requires a concrete class with only scalar, enum or string fields, or a scoped bytes parameter")));
                 }
             }
         }
@@ -246,7 +253,7 @@ impl Proof<'_> {
         let ExprKind::Ident(name) = &owner.kind else { return false };
         if !matches!(self.project.resolutions.get(owner.id as usize), Some(Res::None))
             || !state.binding(name).is_some_and(|binding| {
-                binding.fresh_bytes && !binding.moved && !binding.mutable_formal
+                !binding.moved && (binding.fresh_bytes || binding.fresh_slice_for_write_window || binding.mutable_formal)
             })
         {
             return false;
@@ -356,6 +363,10 @@ impl Proof<'_> {
                 self.expression(&store.rhs, &mut state);
                 match store.destination() {
                     Place::Local(name) if matches!(store.value_plan(), StoreValue::Set(_)) => {
+                        if state.binding(name).is_some_and(|b| b.mutable_formal) {
+                            self.report(&store.target, E_BORROW_ESCAPE, "a var parameter cannot be rebound");
+                            return Edges::fallthrough(state);
+                        }
                         // Do not carry a loop's Begin site across iterations
                         // as if it identified one runtime frame.
                         let arena = if self.in_loop || state.binding(name).is_some_and(|b| b.mutable_formal) {
@@ -566,7 +577,14 @@ impl Proof<'_> {
                     self.report(operand, E_MOVE_USE, format!("value {name} was already taken"));
                     return None;
                 }
-                if binding.mutable_formal {
+                if self.is_bytes(operand) {
+                    if binding.mutable_formal || binding.fresh_bytes || binding.fresh_slice_for_write_window {
+                        // A direct exclusive byte borrow may be reborrowed
+                        // synchronously, but not aliased or forwarded as any.
+                        self.reserved.insert(name.clone());
+                        return Some(name);
+                    }
+                } else if binding.mutable_formal {
                     self.report(operand, E_BORROW_ESCAPE, "a var parameter cannot be forwarded");
                     return None;
                 }
@@ -578,7 +596,9 @@ impl Proof<'_> {
             }
         }
         self.report(operand, E_VAR_OWNER,
-            "var requires a fresh unaliased class local or a still-owned take parameter");
+            if self.is_bytes(operand) {
+                "var bytes requires a fresh unaliased byte local from a literal, Bytes.New or direct Slice, or an exclusive bytes formal"
+            } else { "var requires a fresh unaliased class local or a still-owned take parameter" });
         self.expression(operand, state);
         None
     }

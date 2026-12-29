@@ -221,7 +221,7 @@ fn signature_of_kind(
         || !f.take_params.is_empty()
         || (!f.mutable_params.is_empty()
             && !f.mutable_params.iter().all(|&i| {
-                matches!(f.params.get(i), Some((_, Type::MemView)))
+                matches!(f.params.get(i), Some((_, Type::MemView | Type::Bytes)))
             }))
     {
         return None;
@@ -787,7 +787,8 @@ fn build_lib2_inner(
         let f = &project.functions[key];
         match signature_of(project, &type_handles, f, None) {
             Some((params, ret, abi)) => {
-                let flags = if f.has_payload_signature() {
+                let scoped_bytes = f.mutable_params.iter().any(|&i| matches!(f.params.get(i), Some((_, Type::Bytes))));
+                let flags = if f.has_payload_signature() || scoped_bytes {
                     MethodFlags(MethodFlags::STATIC).with(MethodFlags::SOURCE_ONLY)
                 } else if f.is_extern {
                     MethodFlags(MethodFlags::STATIC).with(MethodFlags::NATIVE)
@@ -1115,7 +1116,7 @@ fn build_lib2_inner(
         let Some(key) = &plan.source_key else { continue };
         let f = &project.functions[key];
         let entry = include_main && f.name == "main" && f.module == project.entry;
-        if (!f.is_pub && !entry) || f.has_payload_signature() || !provision.contains(key) {
+        if (!f.is_pub && !entry) || plan.flags.contains(MethodFlags::SOURCE_ONLY) || !provision.contains(key) {
             continue;
         }
         let module_name = logical_module_path(build, &project.modules[f.module]);

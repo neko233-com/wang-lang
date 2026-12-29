@@ -566,7 +566,7 @@ fn scalar_signature_allow_main(f: &FnDef) -> Option<(Vec<Kind>, Kind)> {
         || !f.take_params.is_empty()
         || (!f.mutable_params.is_empty()
             && !f.mutable_params.iter().all(|&i| {
-                matches!(f.params.get(i), Some((_, Type::MemView)))
+                matches!(f.params.get(i), Some((_, Type::MemView | Type::Bytes)))
             }))
         || f.params.len() + usize::from(method) > MAX_ARGS
         || (!top_level && !method)

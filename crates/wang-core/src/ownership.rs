@@ -40,7 +40,8 @@ struct Binding {
     moved: bool,
     take_eligible: bool,
     fresh_bytes: bool,
-    // A detached Slice allocation is usable only for a scoped write window.
+    // A detached Slice allocation is usable for a scoped write window or
+    // exclusive var bytes loan; it is not general byte-growth authority.
     fresh_slice_for_write_window: bool,
     // Exact Bytes.New initializer ExprId, not a name or erased type.
     // A synchronous Net.TcpRecvInto may keep only this private proof.

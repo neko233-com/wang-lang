@@ -1,0 +1,34 @@
+// Narrow exclusive mutable byte[] borrow: caller keeps ownership.
+fn Patch(var data: bytes, value: int32) -> int32 {
+    data[0] = value;
+    return data[0] as int32;
+}
+fn Fill(var data: bytes, value: int32) -> int32 {
+    AssertEq(data.Len(), 16);
+    const result = Patch(data, value);
+    Simd.Store(data, 0, Simd.Int32x4(value, value, value, value));
+    return result;
+}
+fn Distinct(var first: bytes, var second: bytes) {
+    first.Set(0, 11);
+    second.Set(0, 22);
+}
+@Test
+fn ExclusiveBorrowMutatesOriginalAndCanReborrow() {
+    var owner = Bytes.New(16);
+    AssertEq(Fill(owner, 7), 7);
+    AssertEq(owner.Get(0), 7);
+    AssertEq(Fill(owner, 9), 9);
+    AssertEq(owner.Get(0), 9);
+    const source = Bytes.New(16);
+    const sourceAlias = source;
+    const detached = source.Slice(0, 16);
+    AssertEq(Fill(detached, 4), 4);
+    AssertEq(detached.Get(0), 4);
+    AssertEq(sourceAlias.Get(0), 0);
+    const literal = b"0123456789abcdef";
+    Distinct(literal, owner);
+    AssertEq(literal.Get(0), 11);
+    AssertEq(owner.Get(0), 22);
+}
+fn main() { ExclusiveBorrowMutatesOriginalAndCanReborrow(); Io.Println("exclusive bytes borrow passed"); }
