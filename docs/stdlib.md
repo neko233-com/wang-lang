@@ -137,7 +137,7 @@ fn main() {
 | baseenc | `import baseenc;` | Base32 / Base32hex / Base64 / Base64URL 严格字节编解码 | [baseenc.md](./baseenc.md) |
 | utf8 | `import utf8;` | Unicode 标量编解码、跨块校验与错误定位 | [utf8.md](./utf8.md) |
 | uri | `import uri;` | HTTP 引用解析、转义与有序表单 | [uri.md](./uri.md) |
-| jsonwire | `import jsonwire;` | 有界 JSON 字节线格式扫描、字符串转义与 int64 窗口读取 | [jsonwire.md](./jsonwire.md) |
+| jsonwire | `import jsonwire;` | 有界 JSON 字节线格式扫描、字符串转义与 int64/uint64 精确整数窗口读取 | [jsonwire.md](./jsonwire.md) |
 | bigint | `import bigint;` | 任意精度整数与进制转换 | [bigint.md](./bigint.md) |
 | soa | `import soa;` | 显式列式 SoA Int32/UInt32/Float32 存储与位访问 | [soa.md](./soa.md) |
 | soa_float | `import soa_float;` | SoA Float32 列可选数值访问、点积与错误边界（依赖 Math） | [soa-float.md](./soa-float.md) |

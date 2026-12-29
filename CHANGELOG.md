@@ -8,6 +8,8 @@
 
 ### Added
 
+- `jsonwire.read_u64_window` reads exact unsigned 64-bit decimal JSON lexemes, including IDs above JavaScript number precision and the signed int64 range, with strict grammar and recoverable overflow errors.
+
 - `Sys.FsWriteTextNewAtomic` and `fs.write_text_new_atomic_result` publish complete new text files without replacing an existing destination; conflicting writers receive ordinary recoverable errors. Verified in macOS source VM, WBC archive and native.
 
 - `wang refactor context` returns a bounded checked symbol declaration and direct call excerpts with source byte ranges, SHA-256, snapshot-specific identity, and omitted counts. It is read-only and compatible with pinned rename previews.

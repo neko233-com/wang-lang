@@ -306,3 +306,39 @@ fn jsonwire_refuses_negative_limits_and_empty_depth_budget_for_containers() {
     AssertEq(jsonwire.quote_string_window(b"a", 0, 1, 1, -1).code, "invalid_limit");
     AssertEq(jsonwire.compact_window(b"42", 0, 2, 2, 0, 1, -1).code, "invalid_limit");
 }
+
+@Test
+fn JsonWireUnsignedIntegerExactIdentityAndBounds() {
+    const zero = jsonwire.read_u64_window(b"0", 0, 1);
+    Assert(zero.ok);
+    AssertEq(zero.value, 0 as uint64);
+    const beyondFloat = jsonwire.read_u64_window(b"9007199254740993", 0, 16);
+    Assert(beyondFloat.ok);
+    AssertEq(beyondFloat.value, 9007199254740993 as uint64);
+    const signedBoundary = jsonwire.read_u64_window(b"9223372036854775808", 0, 19);
+    Assert(signedBoundary.ok);
+    AssertEq(signedBoundary.value, (9223372036854775807 as uint64) + (1 as uint64));
+    const maximum = jsonwire.read_u64_window(b"x18446744073709551615y", 1, 20);
+    Assert(maximum.ok);
+    AssertEq(maximum.value, (-1) as uint64);
+    const overflow = jsonwire.read_u64_window(b"18446744073709551616", 0, 20);
+    Assert(!overflow.ok);
+    AssertEq(overflow.code, "integer_range");
+    AssertEq(overflow.value, 0 as uint64);
+}
+
+@Test
+fn JsonWireUnsignedIntegerRejectsInvalidSpellingAndWindows() {
+    AssertEq(jsonwire.read_u64_window(b"", 0, 0).code, "invalid_integer");
+    AssertEq(jsonwire.read_u64_window(b"0", -1, 1).code, "invalid_window");
+    AssertEq(jsonwire.read_u64_window(b"0", 0, 2).code, "invalid_window");
+    AssertEq(jsonwire.read_u64_window(b"-0", 0, 2).code, "invalid_integer");
+    AssertEq(jsonwire.read_u64_window(b"-1", 0, 2).code, "invalid_integer");
+    AssertEq(jsonwire.read_u64_window(b"+1", 0, 2).code, "invalid_integer");
+    AssertEq(jsonwire.read_u64_window(b"01", 0, 2).code, "invalid_integer");
+    AssertEq(jsonwire.read_u64_window(b"1e0", 0, 3).code, "invalid_integer");
+    AssertEq(jsonwire.read_u64_window(b"1.0", 0, 3).code, "invalid_integer");
+    AssertEq(jsonwire.read_u64_window(b"9999999999999999999e", 0, 20).code, "invalid_integer");
+    AssertEq(jsonwire.read_u64_window(b"99999999999999999999", 0, 20).code, "integer_range");
+    AssertEq(jsonwire.read_u64_window(b"184467440737095516150", 0, 21).code, "integer_width");
+}

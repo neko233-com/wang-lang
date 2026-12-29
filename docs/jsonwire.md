@@ -8,6 +8,7 @@
 |---|---|---|
 | `jsonwire.scan_window` | `data: bytes, offset: int32, length: int32, max_input: int32, max_depth: int32, max_tokens: int32` | 返回 `Scan { ok, code, at, data, tokens }`；只扫描给定窗口，保留有序 `Token { kind, start, end }` 原始字节区间（`start/end` 相对窗口/数据） |
 | `jsonwire.read_i64_window` | `data: bytes, offset: int32, length: int32` | 返回 `Integer { ok, code, value }`；只接受一个规范十进制 `int64`（可带 `-`/`+` 前后分隔检查由窗口决定），按精确数学值检查范围 |
+| `jsonwire.read_u64_window` | `data: bytes, offset: int32, length: int32` | 返回 `UnsignedInteger { ok, code, value: uint64 }`；无符号十进制窗口，精确支持 0 至 18446744073709551615 |
 | `jsonwire.decode_string_window` | `data: bytes, offset: int32, length: int32, max_input: int32, max_output: int32` | 返回 `DecodedString { ok, code, at, data }`；只接受恰好一个带引号 JSON 字符串并解码转义，输出为独立字节 |
 | `jsonwire.quote_string_window` | `data: bytes, offset: int32, length: int32, max_input: int32, max_output: int32` | 返回 `EncodedJson { ok, code, at, data }`；输出 JSON 字符串转义后的独立字节 |
 | `jsonwire.quote_string_into` | `dst: bytes, offset: int32, capacity: int32, data: bytes, start: int32, length: int32, max_input: int32, max_output: int32` | 返回 `QuoteWrite { ok, code, at, written }`；支持同缓冲区重叠窗口写入，失败保持目标不变 |
@@ -18,6 +19,7 @@
 - 所有扫描/解码都受输入窗口、深度、token 数和输出预算限制；失败返回 `ok: false` 与稳定 `code`/`at`，不返回部分有效数据。
 - 字符串解码严格校验 UTF-8、转义与代理对；非法控制字符、未配对代理项、无效转义、截断和尾随输入显式拒绝。
 - `read_i64_window` 只接受规范整数拼写；`-9223372036854775808` 与 `9223372036854775807` 可还原，越界报 `integer_range`/`integer_width`，小数/指数/前导零/显式 `+` 报 `invalid_integer`。
+- `read_u64_window` 保留超过 IEEE 754 及有符号 64 位范围的 ID；拒绝任何正负号、前导零、小数与指数。先验证全部有界数字字符，再检查数值范围；失败时 value 为 0，不返回截断值。
 - 数字扫描保留原始 lexeme（包括大数、负零、指数写法）；不把数字转换为浮点。
 
 ## 示例
@@ -37,4 +39,4 @@ fn main() {
 }
 ```
 
-回归：`crates/wang-core/stdlib/tests/JsonWire.test.wang`（VM 严格套件），覆盖顺序/重复键原文保留、深度/token/窗口上限、UTF-8/代理对拒绝与 int64 边界。WBC/原生后端共用同一 Wang 源码与宿主原语。
+回归：`crates/wang-core/stdlib/tests/JsonWire.test.wang`（VM 严格套件），覆盖顺序/重复键原文保留、深度/token/窗口上限、UTF-8/代理对拒绝与 int64 / uint64 边界。WBC/原生后端共用同一 Wang 源码与宿主原语。2026-12-29：内置包实际 VM 与 macOS native 各 14/14 通过；本轮未单独验证 WBC 或其他平台。

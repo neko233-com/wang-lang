@@ -321,6 +321,44 @@ pub fn read_i64_window(data: bytes, offset: int32, length: int32) -> Integer {
     return new Integer { ok: true, code: "", value: value };
 }
 
+pub class UnsignedInteger {
+    ok: bool;
+    code: string;
+    value: uint64;
+}
+
+fn bad_unsigned_integer(code: string) -> UnsignedInteger {
+    return new UnsignedInteger { ok: false, code: code, value: 0 as uint64 };
+}
+
+// Exact unsigned decimal identity for IDs/offsets above the signed and
+// floating-point precision limits. Validate all bytes before range checks.
+pub fn read_u64_window(data: bytes, offset: int32, length: int32) -> UnsignedInteger {
+    if (offset < 0 || length < 0 || offset > data.Len() - length) { return bad_unsigned_integer("invalid_window"); }
+    if (length == 0) { return bad_unsigned_integer("invalid_integer"); }
+    if (length > 20) { return bad_unsigned_integer("integer_width"); }
+    const captured = data.Slice(offset, offset + length);
+    if (captured[0] == 48 && length > 1) { return bad_unsigned_integer("invalid_integer"); }
+    var pos: int32 = 0;
+    while (pos < length) {
+        if (!digit(captured[pos] as int32)) { return bad_unsigned_integer("invalid_integer"); }
+        pos += 1;
+    }
+    // UINT64_MAX / 10 and UINT64_MAX % 10. Check before each multiply/add.
+    const cutoff: uint64 = 1844674407370955161;
+    var value: uint64 = 0;
+    pos = 0;
+    while (pos < length) {
+        const part = ((captured[pos] as int32) - 48) as uint64;
+        if (value > cutoff || (value == cutoff && part > (5 as uint64))) {
+            return bad_unsigned_integer("integer_range");
+        }
+        value = value * (10 as uint64) + part;
+        pos += 1;
+    }
+    return new UnsignedInteger { ok: true, code: "", value: value };
+}
+
 pub class DecodedString {
     ok: bool;
     code: string;
