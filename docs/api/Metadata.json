@@ -957,6 +957,380 @@
         "summary": "在独立字节预算下比较两个已验证文本源。",
         "details": "任一输入无效或键不同均返回 false；诊断使用 origin，不作为重定向授权检查。"
       }
+    },
+    {
+      "id": "bigint::DivisionResult",
+      "en": {
+        "summary": "Recoverable exact integer division outcome.",
+        "details": "Failure contains no quotient or remainder text; check ok."
+      },
+      "zh-CN": {
+        "summary": "可恢复的精确整数除法结果。",
+        "details": "失败不提供商或余数文本；检查 ok。"
+      }
+    },
+    {
+      "id": "bigint::DivisionResult.code",
+      "en": {
+        "summary": "Division failure code.",
+        "details": "Empty on success; invalid_limit, input_limit, invalid_operand, work_limit or division_by_zero on rejection."
+      },
+      "zh-CN": {
+        "summary": "除法失败代码。",
+        "details": "成功为空；拒绝时为 invalid_limit、input_limit、invalid_operand、work_limit 或 division_by_zero。"
+      }
+    },
+    {
+      "id": "bigint::DivisionResult.ok",
+      "en": {
+        "summary": "Whether exact division succeeded.",
+        "details": "A false value means neither output is available."
+      },
+      "zh-CN": {
+        "summary": "精确除法是否成功。",
+        "details": "false 表示两个输出均不可用。"
+      }
+    },
+    {
+      "id": "bigint::DivisionResult.quotient",
+      "en": {
+        "summary": "Canonical signed decimal quotient.",
+        "details": "Truncates toward zero; empty on failure."
+      },
+      "zh-CN": {
+        "summary": "规范有符号十进制商。",
+        "details": "向零截断；失败为空。"
+      }
+    },
+    {
+      "id": "bigint::DivisionResult.remainder",
+      "en": {
+        "summary": "Canonical signed decimal remainder.",
+        "details": "Nonzero remainder has dividend's sign; empty on failure."
+      },
+      "zh-CN": {
+        "summary": "规范有符号十进制余数。",
+        "details": "非零余数与被除数同号；失败为空。"
+      }
+    },
+    {
+      "id": "bigint::MultiplyResult",
+      "en": {
+        "summary": "Recoverable exact integer product outcome.",
+        "details": "Check ok; failure has empty text rather than a partial product."
+      },
+      "zh-CN": {
+        "summary": "可恢复的精确整数乘积结果。",
+        "details": "检查 ok；失败返回空文本，不返回部分乘积。"
+      }
+    },
+    {
+      "id": "bigint::MultiplyResult.code",
+      "en": {
+        "summary": "Multiplication failure code.",
+        "details": "Empty on success; invalid_limit, input_limit, invalid_operand or work_limit otherwise."
+      },
+      "zh-CN": {
+        "summary": "乘法失败代码。",
+        "details": "成功为空；失败为 invalid_limit、input_limit、invalid_operand 或 work_limit。"
+      }
+    },
+    {
+      "id": "bigint::MultiplyResult.ok",
+      "en": {
+        "summary": "Whether exact multiplication succeeded.",
+        "details": "A false value means no product text was returned."
+      },
+      "zh-CN": {
+        "summary": "精确乘法是否成功。",
+        "details": "false 表示未返回乘积文本。"
+      }
+    },
+    {
+      "id": "bigint::MultiplyResult.value",
+      "en": {
+        "summary": "Canonical signed decimal product.",
+        "details": "Zero is represented as 0; failure yields empty text."
+      },
+      "zh-CN": {
+        "summary": "规范有符号十进制乘积。",
+        "details": "零表示为 0；失败返回空文本。"
+      }
+    },
+    {
+      "id": "bigint::try_div_rem_limited(string,string,int32,int64)",
+      "en": {
+        "summary": "Compute bounded recoverable exact quotient and remainder.",
+        "details": "Per-operand raw byte budget including sign/leading zeros (1..16,384), conservative normalized limb-work admission (1..10,000,000). Reject zero divisor, malformed input and excess work before division. Not a timing guarantee."
+      },
+      "zh-CN": {
+        "summary": "计算有界可恢复的精确商及余数。",
+        "details": "每个原始操作数分别限制字节（含符号及前导零，1..16,384），并检查规范化分块保守工作量（1..10,000,000）。除零、非法输入和超量在除法前拒绝；不保证运行时间。"
+      }
+    },
+    {
+      "id": "bigint::try_multiply_limited(string,string,int32,int64)",
+      "en": {
+        "summary": "Compute bounded recoverable exact product.",
+        "details": "Per-operand raw byte budget and normalized limb-work admission before multiplication. Failure yields no partial output; not a timing guarantee."
+      },
+      "zh-CN": {
+        "summary": "计算有界可恢复的精确乘积。",
+        "details": "分别限制原始操作数的字节数，在乘法前检查规范化分块工作量。失败无部分输出；不保证运行时间。"
+      }
+    },
+    {
+      "id": "cron::CronSchedule.try_next_after(int64,int32)",
+      "en": {
+        "summary": "Find a strict successor under a bounded minute horizon.",
+        "details": "1..2,635,201 successive minute starts after the containing minute, existing fixed offset and calendar skips. Recoverably rejects range exhaustion or no match; no DST semantics or timing guarantee."
+      },
+      "zh-CN": {
+        "summary": "在有界分钟范围查找严格后继。",
+        "details": "从当前所在分钟后计算 1..2,635,201 个分钟起点，沿用固定偏移及日历跳跃；可恢复地拒绝范围溢尽或无匹配。不提供 DST 语义或时间保证。"
+      }
+    },
+    {
+      "id": "cron::CronSchedule.try_next_matches(int64,int32,int32)",
+      "en": {
+        "summary": "Find up to 4,096 requested matches under one total horizon.",
+        "details": "Returns exactly count ordered matches or no partial list. Zero count succeeds with a valid horizon. Fixed offset only; no named timezone or DST behavior."
+      },
+      "zh-CN": {
+        "summary": "在一个总范围内查找最多 4,096 个请求匹配。",
+        "details": "恰好返回请求数量的有序匹配，失败不返回部分列表。合法范围下零数量成功。仅固定偏移，不支持命名时区或 DST。"
+      }
+    },
+    {
+      "id": "cron::MatchesResult",
+      "en": {
+        "summary": "Recoverable bounded cron match batch.",
+        "details": "Successful result contains exactly requested count; failure contains no partial list."
+      },
+      "zh-CN": {
+        "summary": "可恢复的有界 Cron 匹配批次。",
+        "details": "成功恰好返回请求数量；失败无部分列表。"
+      }
+    },
+    {
+      "id": "cron::MatchesResult.code",
+      "en": {
+        "summary": "Match batch refusal code.",
+        "details": "Empty on success; invalid_limit, no_match_within_horizon or range_exhausted otherwise."
+      },
+      "zh-CN": {
+        "summary": "匹配批次拒绝代码。",
+        "details": "成功为空；失败为 invalid_limit、no_match_within_horizon 或 range_exhausted。"
+      }
+    },
+    {
+      "id": "cron::MatchesResult.ok",
+      "en": {
+        "summary": "Whether all requested matches were found.",
+        "details": "Check before using times."
+      },
+      "zh-CN": {
+        "summary": "是否找到所有请求匹配。",
+        "details": "使用 times 前检查。"
+      }
+    },
+    {
+      "id": "cron::MatchesResult.times",
+      "en": {
+        "summary": "Detached ordered epoch-millisecond matches.",
+        "details": "Strictly ascending with no duplicates; empty on rejection."
+      },
+      "zh-CN": {
+        "summary": "分离的有序纪元毫秒匹配时间。",
+        "details": "严格递增且无重复；拒绝时为空。"
+      }
+    },
+    {
+      "id": "cron::NextResult",
+      "en": {
+        "summary": "Recoverable strict successor search outcome.",
+        "details": "Use ok to distinguish a real epoch zero from failure."
+      },
+      "zh-CN": {
+        "summary": "可恢复的严格后继搜索结果。",
+        "details": "用 ok 区分真实的纪元零与失败。"
+      }
+    },
+    {
+      "id": "cron::NextResult.code",
+      "en": {
+        "summary": "Successor refusal code.",
+        "details": "Empty on success; invalid_limit, no_match_within_horizon or range_exhausted otherwise."
+      },
+      "zh-CN": {
+        "summary": "后继拒绝代码。",
+        "details": "成功为空；拒绝为 invalid_limit、no_match_within_horizon 或 range_exhausted。"
+      }
+    },
+    {
+      "id": "cron::NextResult.epoch_ms",
+      "en": {
+        "summary": "Strict successor epoch time in milliseconds.",
+        "details": "Zero is valid on success; also zero on rejection."
+      },
+      "zh-CN": {
+        "summary": "严格后继的纪元毫秒时间。",
+        "details": "成功时零为合法值；拒绝时也返回零。"
+      }
+    },
+    {
+      "id": "cron::NextResult.ok",
+      "en": {
+        "summary": "Whether a successor was found.",
+        "details": "Check before using epoch_ms."
+      },
+      "zh-CN": {
+        "summary": "是否找到后继。",
+        "details": "使用 epoch_ms 前检查。"
+      }
+    },
+    {
+      "id": "csvstream::EncodeResult",
+      "en": {
+        "summary": "Bounded CSV page encoding outcome.",
+        "details": "Check ok before using text; rejected page never exposes partial text."
+      },
+      "zh-CN": {
+        "summary": "有界 CSV 页编码结果。",
+        "details": "使用文本前检查 ok；拒绝整页且不返回部分文本。"
+      }
+    },
+    {
+      "id": "csvstream::EncodeResult.chars",
+      "en": {
+        "summary": "Encoded Unicode scalar count.",
+        "details": "Includes doubled quotes, delimiters and CRLF; zero on rejection. Not UTF-8 byte length."
+      },
+      "zh-CN": {
+        "summary": "编码后的 Unicode 标量数。",
+        "details": "包含双引号转义、分隔符及 CRLF；拒绝时为零，不是 UTF-8 字节数。"
+      }
+    },
+    {
+      "id": "csvstream::EncodeResult.code",
+      "en": {
+        "summary": "CSV page refusal code.",
+        "details": "Empty on success, otherwise invalid_limit, invalid_delimiter, record_limit, column_limit, empty_record or output_limit."
+      },
+      "zh-CN": {
+        "summary": "CSV 页拒绝代码。",
+        "details": "成功为空；失败为 invalid_limit、invalid_delimiter、record_limit、column_limit、empty_record 或 output_limit。"
+      }
+    },
+    {
+      "id": "csvstream::EncodeResult.ok",
+      "en": {
+        "summary": "Whether entire page was accepted.",
+        "details": "False means no encoded text is available."
+      },
+      "zh-CN": {
+        "summary": "整页是否成功。",
+        "details": "false 表示编码文本不可用。"
+      }
+    },
+    {
+      "id": "csvstream::EncodeResult.record",
+      "en": {
+        "summary": "One-based row-local diagnostic number.",
+        "details": "Zero for success or global failure."
+      },
+      "zh-CN": {
+        "summary": "行级诊断号（从一开始）。",
+        "details": "成功或全局失败为零。"
+      }
+    },
+    {
+      "id": "csvstream::EncodeResult.text",
+      "en": {
+        "summary": "Complete encoded page text.",
+        "details": "Identical to encode_rows on success; empty on rejection. Formula-looking data stays literal."
+      },
+      "zh-CN": {
+        "summary": "完整编码页文本。",
+        "details": "成功时与 encode_rows 相同；拒绝时为空。保留类似公式的原始数据。"
+      }
+    },
+    {
+      "id": "csvstream::try_encode_rows_limited(ReadOnlyList<Row>,string,int32,int32,int32)",
+      "en": {
+        "summary": "Preflight and encode a bounded CSV page atomically.",
+        "details": "Check record, column and Unicode scalar limits before rendering. Quoting, escaping, CRLF and delimiter count toward budget. No partial text; single-owner page, not a constant-memory or byte-size guarantee."
+      },
+      "zh-CN": {
+        "summary": "原子预检并编码有界 CSV 页。",
+        "details": "渲染前检查记录、列及 Unicode 标量上限。引号、转义、CRLF 与分隔符均计入预算。不返回部分文本；需独占页，不保证恒定内存或字节数。"
+      }
+    },
+    {
+      "id": "datetime::TimestampResult",
+      "en": {
+        "summary": "Recoverable strict wire timestamp outcome.",
+        "details": "Check ok before reading epoch or offset, because zero is also a valid successful timestamp."
+      },
+      "zh-CN": {
+        "summary": "可恢复的严格时间戳结果。",
+        "details": "读取纪元值或偏移前检查 ok；零也可能是合法时间戳。"
+      }
+    },
+    {
+      "id": "datetime::TimestampResult.code",
+      "en": {
+        "summary": "Timestamp refusal code.",
+        "details": "Empty on success; reports invalid input length/date/separator/time/fraction/offset, unsupported precision or unknown offset."
+      },
+      "zh-CN": {
+        "summary": "时间戳拒绝代码。",
+        "details": "成功为空；报告非法长度、日期、分隔符、时间、小数、偏移、不支持的精度或未知偏移。"
+      }
+    },
+    {
+      "id": "datetime::TimestampResult.epoch_ms",
+      "en": {
+        "summary": "Exact UTC epoch milliseconds.",
+        "details": "Zero on refusal; convert successful values with from_epoch_ms_at to retain offset."
+      },
+      "zh-CN": {
+        "summary": "精确 UTC 纪元毫秒。",
+        "details": "拒绝时为零；成功值可通过 from_epoch_ms_at 保留偏移转换。"
+      }
+    },
+    {
+      "id": "datetime::TimestampResult.offset_minutes",
+      "en": {
+        "summary": "Explicit known offset from UTC in minutes.",
+        "details": "Zero on rejection or a valid UTC timestamp; check ok."
+      },
+      "zh-CN": {
+        "summary": "显式已知 UTC 分钟偏移。",
+        "details": "拒绝或合法 UTC 时间戳均为零；检查 ok。"
+      }
+    },
+    {
+      "id": "datetime::TimestampResult.ok",
+      "en": {
+        "summary": "Whether strict input was accepted.",
+        "details": "False means numeric fields are not valid parsed timestamp data."
+      },
+      "zh-CN": {
+        "summary": "严格输入是否已被接受。",
+        "details": "false 表示数字字段不是有效解析时间戳数据。"
+      }
+    },
+    {
+      "id": "datetime::try_parse_rfc3339(string)",
+      "en": {
+        "summary": "Parse a strict recoverable RFC 3339 millisecond subset.",
+        "details": "Explicit known Z or ±HH:MM, Gregorian date, uppercase T/Z, 1..3 optional fractional digits without truncation. Refuse unknown -00:00, leap seconds, malformed/overlong input; no locale, timezone database or DST."
+      },
+      "zh-CN": {
+        "summary": "解析严格可恢复的 RFC 3339 毫秒子集。",
+        "details": "显式已知 Z 或 ±HH:MM、格里高利日期、大写 T/Z，可选 1..3 小数位且不截断。拒绝未知 -00:00、闰秒、非法或超长输入；不使用区域设置、时区数据库或 DST。"
+      }
     }
   ]
 }
