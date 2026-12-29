@@ -40,3 +40,7 @@ Machine-readable schemas: [Inventory.schema.json](Inventory.schema.json) and [Me
 ## 中文说明
 
 `-DocsOnly` 在本机重新生成双语 HTML 和 JSON 搜索索引，不构建 Wasm、不发布站点。默认清单从编译器内嵌的标准库源码提取公共声明，不包含宿主原语、合成符号及外部仓库。预览模式对未补全语义说明的 API 明确标注，仅展示真实签名和本地化结构说明；`-Audit` 输出待补全 ID，严格构建与检查会拒绝缺失、重复或多余的元数据。不要将结构化页面数量冒充人工双语语义说明数量，也不要将 GitHub Linguist 提交冒充已被 GitHub 收录。
+
+## Latest local preview receipt (2026-12-29)
+
+The compiler-generated Wang 1.0.9 snapshot indexes 1,045 declarations. Of these, 25 have curated bilingual behavior notes; 1,020 remain structural. The inventory follows the language's PascalCase exported-declaration rule; implementation helpers such as `jsonwire::KeyScope` can therefore appear structurally but are not curated stability promises. Host primitives, including the opt-in native TLS dispatch, are not represented by this source inventory. The local `-Preview` and `-Preview -Check` commands produced byte-identical outputs, and all 1,045 English and Chinese anchors resolved to matching IDs. This is a repository-generation receipt, not proof of live website deployment.

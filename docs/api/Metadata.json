@@ -198,6 +198,83 @@
         "summary": "计算原始字节的 Castagnoli CRC-32C 校验值。",
         "details": "返回以非负 int64 表示的无符号 32 位余数。"
       }
+    },
+    {
+      "id": "fs::write_text_new_atomic_result(string,string)",
+      "en": {
+        "summary": "Publish a complete new UTF-8 file without replacing an existing destination.",
+        "details": "Uses exclusive publication after staging and flushing. Returns the Sys result envelope; a competing writer receives an ordinary error, not a replacement. Directory power-loss durability and hostile ancestor changes are outside this guarantee."
+      },
+      "zh-CN": {
+        "summary": "完整发布新的 UTF-8 文件，不替换已有目标。",
+        "details": "先暂存并刷新数据，再独占发布。返回 Sys 结果信封；竞争写入方收到普通错误，不发生覆盖。不保证掉电时目录持久性或恶意并发修改祖先路径。"
+      }
+    },
+    {
+      "id": "jsonwire::UnsignedInteger",
+      "en": {
+        "summary": "Result of exact unsigned integer lexeme reading.",
+        "details": "Check ok before consuming value; rejected input carries an error code and zero value rather than a partial number."
+      },
+      "zh-CN": {
+        "summary": "精确无符号整数词法读取结果。",
+        "details": "读取 value 前检查 ok；拒绝结果包含错误代码且 value 为零，不返回截断数字。"
+      }
+    },
+    {
+      "id": "jsonwire::UnsignedInteger.ok",
+      "en": {
+        "summary": "Whether the entire input window is a valid in-range unsigned integer.",
+        "details": "True only when all bytes conform to the unsigned decimal integer grammar and fit uint64."
+      },
+      "zh-CN": {
+        "summary": "输入窗口是否完整符合无符号整数语法且处于范围内。",
+        "details": "只有全部字节符合十进制无符号整数语法并可用 uint64 表示时才为 true。"
+      }
+    },
+    {
+      "id": "jsonwire::UnsignedInteger.code",
+      "en": {
+        "summary": "Recoverable unsigned integer decoding error code.",
+        "details": "Empty on success; failure uses invalid_window, invalid_integer, integer_width, or integer_range."
+      },
+      "zh-CN": {
+        "summary": "可恢复的无符号整数解码错误代码。",
+        "details": "成功时为空；失败时使用 invalid_window、invalid_integer、integer_width 或 integer_range。"
+      }
+    },
+    {
+      "id": "jsonwire::UnsignedInteger.value",
+      "en": {
+        "summary": "Exact decoded unsigned 64-bit value.",
+        "details": "All values through 18446744073709551615 are representable. The value is zero on rejection; inspect ok to distinguish successful zero."
+      },
+      "zh-CN": {
+        "summary": "精确解码出的 64 位无符号值。",
+        "details": "最大可表示 18446744073709551615。拒绝时返回零；必须检查 ok 以区分成功读取零。"
+      }
+    },
+    {
+      "id": "jsonwire::read_u64_window(bytes,int32,int32)",
+      "en": {
+        "summary": "Read an exact unsigned decimal integer from a byte window.",
+        "details": "Accepts 0 through UINT64_MAX without floating-point conversion. Rejects signs, leading zeros, decimals, exponents and overflow; no partial value is returned."
+      },
+      "zh-CN": {
+        "summary": "从字节窗口读取精确无符号十进制整数。",
+        "details": "无需浮点转换，支持 0 至 UINT64_MAX。拒绝正负号、前导零、小数、指数及溢出；不返回部分数值。"
+      }
+    },
+    {
+      "id": "jsonwire::scan_unique_keys_window(bytes,int32,int32,int32,int32,int32,int32)",
+      "en": {
+        "summary": "Scan a bounded JSON document and reject repeated decoded object keys.",
+        "details": "Retains original bytes and token order on success. Each object independently allows 0–4096 keys as selected by the caller. Escaped aliases compare exactly without Unicode normalization. Returns duplicate_key or object_key_limit at the offending key; malformed JSON is rejected first and failure carries no tokens or buffer."
+      },
+      "zh-CN": {
+        "summary": "扫描有界 JSON 文档并拒绝解码后的重复对象键。",
+        "details": "成功时保留原始字节及 token 顺序。调用者为各独立对象设置 0–4096 个键上限。转义别名按原文精确比较，不做 Unicode 归一化。在违规键位置返回 duplicate_key 或 object_key_limit；优先拒绝 JSON 语法错误，失败无 token 或缓冲区。"
+      }
     }
   ]
 }
