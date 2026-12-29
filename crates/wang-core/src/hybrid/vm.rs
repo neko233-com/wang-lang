@@ -1120,7 +1120,10 @@ fn serialize_wbc_regs(
     host: &mut HybridHost<'_>,
     suspend: crate::hybrid::bytecode::WbcSuspend,
 ) -> Option<crate::hybrid::bytecode::WbcResumeFrame> {
-    use crate::hybrid::bytecode::{WbcFrameValue, WbcResumeFrame};
+    use crate::hybrid::bytecode::{WbcFrameValue, WbcFrameOwned, WbcResumeFrame};
+    // All byte cells are checked before consuming any host slot; unique
+    // ownership makes the move deterministic and leaves no foreign aliases.
+    if !host.can_suspend_regs(&suspend.regs){return None;}
     let mut regs = Vec::with_capacity(suspend.regs.len());
     let mut shared = Vec::new();
     let mut seen = HashMap::new();
@@ -1137,7 +1140,10 @@ fn serialize_wbc_regs(
                     index
                 } else {
                     let owned = host.handles.take(handle)?;
-                    let copied = crate::interp::SendValue::take_value(owned).ok()?;
+                    let copied=match owned{
+                        HostValue::Bytes(cell)=>WbcFrameOwned::Bytes(Rc::try_unwrap(cell).ok()?.into_inner()),
+                        value=>WbcFrameOwned::Send(crate::interp::SendValue::take_value(value).ok()?),
+                    };
                     let index = shared.len();
                     if let Some(frame) = host.handles.owner_frames.last() {
                         if frame.locals.contains(&handle) {
@@ -4319,10 +4325,19 @@ impl VmHost for HybridHost<'_> {
     fn can_suspend_regs(&self, regs:&[BcValue])->bool{
         if self.packed_live()||!self.handles.using_leases.is_empty()||regs.iter().any(|v|using_resource::is_lease(*v)||packed_wbc::is_private(*v)){return false;}
         if self.handles.has_nested_sum_values&&regs.iter().any(|v|self.reject_nested_sum_escape(*v).is_err()){return false;}
+        let mut byte_slots=HashSet::new();
+        let mut byte_capacity=0usize;
         regs.iter().all(|value| match value {
             BcValue::Ref(0) => true,
             BcValue::Ref(handle) if wbc_process_handle(*handle) || self.is_wbc_method_ref(*handle) => true,
             BcValue::Ref(handle) => self.handles.resolve(*handle).is_some_and(|resolved| {
+                if let HostValue::Bytes(cell)=resolved{
+                    if self.handles.slot(*handle).is_none_or(|slot|slot.pinned||slot.ty!=TypeHandle(0))||Rc::strong_count(cell)!=1{return false;}
+                    let Ok(buffer)=cell.try_borrow()else{return false;};
+                    if buffer.capacity()>1_048_576{return false;}
+                    if byte_slots.insert(*handle){byte_capacity=byte_capacity.saturating_add(buffer.capacity());}
+                    return byte_capacity<=8*1_048_576;
+                }
                 matches!(
                     resolved,
                     HostValue::Void
@@ -9665,6 +9680,40 @@ pub fn launch() -> int {
             suspended >= 2,
             "each await transition must suspend its WBC frame, saw {suspended}"
         );
+    }
+
+    #[test]
+    fn unique_frame_bytes_move_allocation_and_reject_aliased_pinned_expired_or_oversized(){
+        use crate::hybrid::bytecode::{WbcFrameOwned,WbcFrameValue,WbcSuspend};
+        let mut handles=HostHandleTable::new();
+        let original=handles.insert(HostValue::bytes(vec![17u8;16384]),TypeHandle(0));
+        let pointer=match handles.resolve(original).unwrap(){HostValue::Bytes(cell)=>cell.borrow().as_ptr(),_=>panic!()};
+        let mut host=HybridHost::new(&mut handles,None,None);
+        let refs=vec![BcValue::Ref(original),BcValue::Ref(original)];
+        assert!(host.can_suspend_regs(&refs));
+        let frame=serialize_wbc_regs(&mut host,WbcSuspend{pc:1,target:7,regs:refs.clone(),pins:vec![]}).unwrap();
+        assert_eq!(frame.shared.len(),1);
+        assert!(matches!(&frame.regs[..],[WbcFrameValue::Shared(0),WbcFrameValue::Shared(0)]));
+        assert!(!host.can_suspend_regs(&refs),"old handle is stale");
+        let owned=frame.shared.into_iter().next().unwrap();
+        assert!(matches!(&owned,WbcFrameOwned::Bytes(bytes) if bytes.as_ptr()==pointer));
+        let restored=owned.into_value();
+        match &restored{
+            HostValue::Bytes(cell)=>{assert_eq!(cell.borrow().as_ptr(),pointer);cell.borrow_mut()[0]=90;assert_eq!(cell.borrow()[16383],17);}
+            _=>panic!(),
+        }
+        let restored_handle=host.handles.insert(restored,TypeHandle(0));
+        let alias=host.handles.resolve(restored_handle).unwrap().clone();
+        let alias_handle=host.handles.insert(alias,TypeHandle(0));
+        assert!(!host.can_suspend_regs(&[BcValue::Ref(restored_handle),BcValue::Ref(alias_handle)]));
+        assert!(host.handles.remove(alias_handle));
+        assert!(host.can_suspend_regs(&[BcValue::Ref(restored_handle)]));
+        let pinned=host.handles.insert_pinned(HostValue::bytes(vec![1]),TypeHandle(0));
+        assert!(!host.can_suspend_regs(&[BcValue::Ref(pinned)]));
+        let oversize=host.handles.insert(HostValue::bytes(Vec::with_capacity(1_048_577)),TypeHandle(0));
+        assert!(!host.can_suspend_regs(&[BcValue::Ref(oversize)]));
+        let too_many=(0..9).map(|_|BcValue::Ref(host.handles.insert(HostValue::bytes(Vec::with_capacity(1_048_576)),TypeHandle(0)))).collect::<Vec<_>>();
+        assert!(!host.can_suspend_regs(&too_many));
     }
 
     #[test]

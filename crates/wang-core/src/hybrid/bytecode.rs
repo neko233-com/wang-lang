@@ -3424,7 +3424,19 @@ pub(crate) enum WbcFrameValue {
     Shared(usize),
 }
 
-#[derive(Clone, Debug)]
+/// Sole-owned frame payload. Unlike ordinary worker/channel SendValue,
+/// a parked frame cannot be cloned or duplicate its byte allocation.
+#[derive(Debug)]
+pub(crate) enum WbcFrameOwned {
+    Send(crate::interp::SendValue),
+    Bytes(Vec<u8>),
+}
+impl WbcFrameOwned {
+    pub(crate) fn into_value(self)->crate::value::Value{
+        match self{Self::Send(value)=>value.into_value(),Self::Bytes(bytes)=>crate::value::Value::bytes(bytes)}
+    }
+}
+#[derive(Debug)]
 pub(crate) struct WbcResumeFrame {
     pub(super) pins: Vec<Pin>,
     pub(crate) pc: usize,
@@ -3432,7 +3444,7 @@ pub(crate) struct WbcResumeFrame {
     pub(crate) random: crate::interp::GameRandom,
     pub(crate) nominal_namespace: Option<Arc<()>>,
     pub(crate) regs: Vec<WbcFrameValue>,
-    pub(crate) shared: Vec<crate::interp::SendValue>,
+    pub(crate) shared: Vec<WbcFrameOwned>,
     /// Indices in shared, with true marking a lexical binding (false: temporary).
     pub(crate) owners: Vec<(usize, bool)>,
 }
@@ -5537,8 +5549,10 @@ fn run_body(
                             if wbc_current_task_resumable()
                                 && pending_unwind.is_none()
                                 && wbc_target_can_suspend(target)
-                                && host.can_suspend_regs(&regs)
                             {
+                                if !host.can_suspend_regs(&regs){
+                                    if coroutine::active(){return Err(VmError::Native("E_WBC_COROUTINE_FRAME: non-owned, aliased, expired or oversized live value cannot suspend".into()));}
+                                }else{
                                 #[cfg(test)]
                                 WBC_SUSPENSIONS.fetch_add(1, Ordering::Relaxed);
                                 return Err(VmError::Suspend(Box::new(WbcSuspend {
@@ -5547,6 +5561,7 @@ fn run_body(
                                     pins: regs.iter().copied().filter_map(resource::borrow).collect(),
                                     regs,
                                 })));
+                                }
                             }
                         }
                     }

@@ -17,14 +17,18 @@ fn SendOne(id:int64){
     AssertEq(n,1);
 }
 async fn Observe(socket:int64,deadline:int64,token:CancellationToken,started:Channel<int64>,done:Channel<int64>){
+    // This 16 KiB buffer starts in the worker, moves into the parked
+    // frame, then receives into the exact owned buffer after resumption.
+    const data=Bytes.New(16384);
+    data[0]=65;data[16383]=73;
     const task=Net.TcpAwaitReady(socket,Net.ReadyRead(),deadline,token);
     Assert(started.TrySend(1));
     const result=await task;
     const status=match(result){TaskOutcome.Ready(value)=>value,TaskOutcome.Cancelled()=>-3,TaskOutcome.Failed()=>-4};
     Assert(status>0 && status%2==Net.ReadyRead());
-    const data=Bytes.New(1);
+    AssertEq(data[0],65);AssertEq(data[16383],73);
     AssertEq(Net.TryTcpRecvInto(socket,data,0,1),1);
-    AssertEq(data[0],90);
+    AssertEq(data[0],90);AssertEq(data[16383],73);
     Assert(done.TrySend(1));
 }
 pub fn RunPeer(count:int32)->int64{

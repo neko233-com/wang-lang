@@ -1,0 +1,22 @@
+async fn KeepOwnedBuffer(first:Task,second:Task,output:Channel<int64>){
+    const data=Bytes.New(16384);
+    data[0]=19;data[16383]=71;
+    const a=await first;
+    Assert(match(a){TaskOutcome.Ready()=>true,TaskOutcome.Cancelled()=>false,TaskOutcome.Failed()=>false});
+    AssertEq(data[0],19);AssertEq(data[16383],71);
+    data[0]=52;
+    const b=await second;
+    Assert(match(b){TaskOutcome.Ready()=>true,TaskOutcome.Cancelled()=>false,TaskOutcome.Failed()=>false});
+    AssertEq(data[0],52);AssertEq(data[16383],71);
+    Assert(output.TrySend(1));
+}
+@Test
+fn NoCloneOwnedBytesAcrossAwait(){
+    const output:Channel<int64> = Channel.Create(1);
+    const first=Task.AfterMs(80);
+    const second=Task.AfterMs(160);
+    const task=KeepOwnedBuffer(first,second,output);
+    Assert(task.Join());
+    AssertEq(output.Receive(),1);
+    output.Close();
+}
