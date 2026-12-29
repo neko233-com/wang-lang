@@ -1,6 +1,6 @@
 # Wang 语言参考手册
 
-> **语言版本：1.0.9**，与 [workspace 版本](../Cargo.toml)一致，可用 `wang version` 核对；发布变化见 [CHANGELOG.md](../CHANGELOG.md) 与 `wang changelog`。业务包版本、注解元数据与宿主 ABI 独立编号。版本号不等于所有后端均已验收；见[稳定性计划](../PLAN.md)和[缺口清单](roadmap.md)。
+> **语言版本：1.0.10**，与 [workspace 版本](../Cargo.toml)一致，可用 `wang version` 核对；发布变化见 [CHANGELOG.md](../CHANGELOG.md) 与 `wang changelog`。业务包版本、注解元数据与宿主 ABI 独立编号。版本号不等于所有后端均已验收；见[稳定性计划](../PLAN.md)和[缺口清单](roadmap.md)。
 >
 > 状态口径：`[implemented]` 表示解析、检查、解释执行链路已通并有源码/实机依据；`[partial]` 表示链路部分打通、存在已知缺陷；`[planned]` 表示仅为规划，当前不能编译运行。
 > 状态时间锚点：**截至 2026-12-06 21:25 构建实测**。源码正在并行推进，每条状态后附可复跑的探测命令；不要把当前状态读成永久结论，也不写"稳定 / 生产可用"。
@@ -140,6 +140,8 @@ const shader = r"vec3 p = position;";
 
 ### 源码迁移 / Source migration
 
+从 1.0.10 开始，旧的 `let` 和 `val` 绑定声明会被拒绝。例如，旧注解 `@editor.run_test` 应改为 `@Editor.RunTest`，调用 `Reflect.Get` 时也要核对字符串中的注解名称。无法推断大写开头时，预览会报错，请手动命名。
+
 ```wang
 public static const GlobalName: string = "xxx";
 public static var GlobalCount: int32 = 0;
@@ -147,7 +149,7 @@ fn ReadName() -> string { return GlobalName; }
 @Test fn Example() { const value = ReadName(); AssertEq(value, "xxx"); }
 ```
 
-`const` declares an immutable binding, not a mandatory compile-time expression. `var` is mutable. `public static` explicitly declares visible module storage; `pub` remains available for other declarations. Annotation segments use PascalCase. The preview command `wang refactor migrate-syntax Main.wang` emits migrated source to stdout without writing a file. Inspect its output before applying it: comments and quoted payloads are retained, so reflection metadata string keys and generated source strings require explicit review. Run the project check after migration.
+`const` declares an immutable binding, not a mandatory compile-time expression. `var` is mutable. `public static` explicitly declares visible module storage; `pub` remains available for other declarations. Each dot-separated annotation segment starts with an uppercase letter and continues with letters or digits. Underscores are rejected. The preview command `wang refactor migrate-syntax Main.wang` emits migrated source to stdout without writing a file. Inspect its output before applying it: comments and quoted payloads are retained, so reflection metadata string keys and generated source strings require explicit review. Run the project check after migration.
 
 `const` 声明不可变绑定，允许运行时初始化；`var` 可变，`public static` 明确公开模块字段。注解的每一段使用 PascalCase。迁移预览命令仅输出文本，不写文件；字符串元数据与生成的代码需人工核查，并在迁移后执行项目检查。
 
@@ -654,7 +656,7 @@ pub fn lowercase_but_public() -> int { return 3; }
 
 ### 5.8 注解
 
-语法：`@Name`、`@Name(pos..., k = v, ...)`。注解值只能是 **int / float / string / bool** 四种字面量；注解字符串内不允许插值。
+注解写成 `@Name`、`@Name(pos..., k = v, ...)` 或 `@Editor.Button`。每个以点分隔的名称都必须以大写字母开头，后续只接受字母和数字。名称中不能包含下划线。普通注解参数可以是 **int / float / string / bool** 字面量，字符串中不允许插值。编辑器回调参数另有检查规则。
 
 ```wang
 @Version("1")

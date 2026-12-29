@@ -8,6 +8,6 @@ fn build() -> Arc<int64> {
 }
 
 fn main() {
-    let x = new entry { id: 7, owner: build() };
+    const x = new entry { id: 7, owner: build() };
     Io.Println(x.id);
 }

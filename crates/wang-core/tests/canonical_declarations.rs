@@ -42,6 +42,50 @@ fn immutable_assignments_and_non_pascal_annotations_are_rejected() {
 }
 
 #[test]
+fn annotation_segments_reject_word_separators_but_preserve_identifier_syntax() {
+    use wang_core::{parser::parse_file, SourceFile};
+    for name in ["Meta.Some_value", "Tools.X__Y", "Meta.Beta_", "Feature_A1", "A.B.C_d", "中文"] {
+        let input = format!("@{name} fn demo_handler() {{}}");
+        let (_, diagnostics) = parse_file(SourceFile::new("Bad.wang", input));
+        assert!(
+            diagnostics.iter().any(|d| d.message.contains("PascalCase") && d.message.contains(name)),
+            "missing PascalCase diagnostic for @{name}: {diagnostics:?}"
+        );
+    }
+    run(r#"
+        @UI.HTTP2View.Écran2("中文")
+        fn demo_handler() {}
+        fn main() {
+            const 数量_1 = 42;
+            AssertEq(数量_1, 42);
+            AssertEq(Reflect.Get("fn:demo_handler", "UI.HTTP2View.Écran2", "0"), "中文");
+        }
+    "#).unwrap();
+}
+
+#[test]
+fn migration_joins_annotation_words_only_and_preserves_acronyms() {
+    use wang_core::{lexer::canonicalize_legacy_declarations_and_annotations as migrate, SourceFile};
+    let input = r#"// @editor.show_if
+@editor.show_if("some_flag")
+@profile.HTTP2__mesh_ID_2
+@ui.écran_名称
+fn some_flag() { let value_name = "@editor.show_if"; }"#;
+    let expected = r#"// @editor.show_if
+@Editor.ShowIf("some_flag")
+@Profile.HTTP2MeshID2
+@Ui.Écran名称
+fn some_flag() { const value_name = "@editor.show_if"; }"#;
+    let actual = migrate(SourceFile::new("Preview.wang", input)).unwrap();
+    assert_eq!(actual, expected);
+    assert_eq!(migrate(SourceFile::new("Again.wang", actual)).unwrap(), expected);
+    for name in ["_", "__", "_2", "中文"] {
+        let source = format!("@Meta.{name} fn main() {{}}");
+        assert!(migrate(SourceFile::new("Invalid.wang", source)).is_err());
+    }
+}
+
+#[test]
 fn migration_preserves_comment_literal_and_existing_identifier() {
     use wang_core::{lexer::canonicalize_legacy_declarations_and_annotations, SourceFile};
     let old = r##"@test fn Check() {}

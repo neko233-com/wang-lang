@@ -751,7 +751,7 @@ pub class VirtualAssetIndex {
     // factory-produced index, not a serialization or cross-version ABI.
     pub fn lookup_guid(raw: string) -> VirtualAssetLookup {
         if (!self.ok || self.guids.Len() != self.keys.Len() ||
-            self.guids.Len() != self.sorted_ordinals.Len()) { return missing_asset("invalid_index"); }
+        self.guids.Len() != self.sorted_ordinals.Len()) { return missing_asset("invalid_index"); }
         const guid = normalize_asset_guid(raw);
         if (guid == "") { return missing_asset("invalid_guid"); }
         var left: int32 = 0;
@@ -781,7 +781,7 @@ fn asset_index_error(code: string, at: int32, other: int32) -> VirtualAssetIndex
 }
 
 pub fn index_virtual_assets(base: string, members: ReadOnlyList<string>, guids: ReadOnlyList<string>,
-                            max_files: int32, max_input_bytes: int32, max_key_bytes: int32) -> VirtualAssetIndex {
+max_files: int32, max_input_bytes: int32, max_key_bytes: int32) -> VirtualAssetIndex {
     if (members.Len() != guids.Len()) { return asset_index_error("guid_count_mismatch", -1, -1); }
     const paths = index_virtual_files_ascii_case_consistent(base, members, max_files, max_input_bytes, max_key_bytes);
     if (!paths.ok) { return asset_index_error(paths.code, paths.at, paths.other); }

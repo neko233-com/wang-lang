@@ -79,7 +79,7 @@ fn a_known_work_producer_may_run_in_main_but_not_in_a_replayed_initializer() {
     let owned = checked(&format!("{VALUES}\nfn main() {{ const value = setup(); }}"));
     assert!(Eligibility::prove(&owned).is_ok());
     assert_declines(
-        &format!("{VALUES}\nlet early: int64 = setup();\nfn main() {{ const value = setup(); }}"),
+        &format!("{VALUES}\nconst early: int64 = setup();\nfn main() {{ const value = setup(); }}"),
         Declined::UnownedProducer,
     );
 }

@@ -181,7 +181,6 @@ fn async_wrappers_share_sync_semantics_and_watch_uses_stat_envelope() {
     AssertEq(Json.AsString(Json.Get(stat, "kind")), "NotFound");
 }
 
-
 fn clean_watch_fixture(dir: string) {
     const had_delete = fs.caps().Contains("delete");
     if (!had_delete) { fs.grant("delete"); }

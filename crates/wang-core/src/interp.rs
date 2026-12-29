@@ -702,6 +702,7 @@ impl<H: Host> Vm<H> {
     /// This does not seed worker VMs or control clocks, I/O, scheduling, or
     /// native programs. It is not a cryptographic random generator.
     pub fn with_random_seed(host: H, seed: std::num::NonZeroU64) -> Self {
+        let hybrid = crate::hybrid::vm::HybridRegistry::with_random_seed(seed);
         Self {
             project: None,
             host,
@@ -735,7 +736,7 @@ impl<H: Host> Vm<H> {
             #[cfg(not(target_arch = "wasm32"))]
             await_delivery: AwaitDelivery::Ordinary,
             #[cfg(not(target_arch = "wasm32"))]
-            fs_grants: Arc::default(),
+            fs_grants: hybrid.handles().fs_grants.clone(),
             #[cfg(not(target_arch = "wasm32"))]
             scheduler: None,
             #[cfg(not(target_arch = "wasm32"))]
@@ -760,7 +761,7 @@ impl<H: Host> Vm<H> {
             net: NetRegistry::new(),
             allowed_modules: None,
             host_profile: None,
-            hybrid: crate::hybrid::vm::HybridRegistry::with_random_seed(seed),
+            hybrid,
         }
     }
 
@@ -784,6 +785,7 @@ impl<H: Host> Vm<H> {
         use crate::scheduler::SchedulerBinding;
         assert!(!matches!(&self.scheduler, Some(SchedulerBinding::Owned(_))), "cannot replace an owned VM scheduler");
         self.fs_grants = scheduler.fs_grants.clone();
+        self.hybrid.handles_mut().fs_grants = self.fs_grants.clone();
         self.scheduler = Some(SchedulerBinding::Attached(scheduler));
     }
 

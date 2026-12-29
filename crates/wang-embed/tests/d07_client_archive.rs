@@ -133,7 +133,7 @@ fn ordinary_app_hot_replay_keeps_incumbent_state_and_handle_generation() {
     "#,
     );
     let rejected = wbc_single(
-        "fn bad() -> int32 { Assert(false); return 0; }\nlet candidate: int32 = bad();\nfn main() {}",
+        "fn bad() -> int32 { Assert(false); return 0; }\nconst candidate: int32 = bad();\nfn main() {}",
     );
     assert!(first.len() <= ARCHIVE_LIMIT);
     let client = Client::new();

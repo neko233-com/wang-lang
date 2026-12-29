@@ -458,26 +458,26 @@ fn generate_append(out: &mut String, append: &str, name: &str, fields: &[Field],
             // scalars, so also cap and validate the actual raw UTF-8 bytes.
             // Capture each value once. Keep all allocations and sorting
             // strictly before any write to the caller's destination.
-            writeln!(out, "    let bmsg_n_{i} = {field}.Len();\n    if (bmsg_n_{i} > {MAX_COLLECTION_ITEMS} - bmsg_total_items) {{ return -1; }}\n    bmsg_total_items += bmsg_n_{i};\n    let bmsg_keys_{i} = {field}.Keys();\n    if (bmsg_keys_{i}.Len() != bmsg_n_{i}) {{ return -1; }}\n    let bmsg_raw_keys_{i}: List<bytes> = List.New();\n    let bmsg_values_{i}: List<int32> = List.New();\n    var bmsg_body_{i} = bmsg_width(bmsg_n_{i} as uint64);\n    var bmsg_m_{i}: int32 = 0;\n    while (bmsg_m_{i} < bmsg_n_{i}) {{\n        const logical_key = bmsg_keys_{i}.Get(bmsg_m_{i});\n        if (logical_key.Len() > {MAX_MAP_KEY_BYTES}) {{ return -1; }}\n        const key = logical_key.AsBytes();\n        if (key.Len() > {MAX_MAP_KEY_BYTES} || !Bytes.IsValidUtf8(key)) {{ return -1; }}\n        const item = {field}.Get(logical_key);\n        bmsg_body_{i} += bmsg_width(key.Len() as uint64) + key.Len() + bmsg_width(bmsg_zigzag(item));\n        if (bmsg_body_{i} > 16384 - size) {{ return -1; }}\n        bmsg_raw_keys_{i}.Push(key);\n        bmsg_values_{i}.Push(item);\n        bmsg_m_{i} += 1;\n    }}\n    let bmsg_order_{i} = bmsg_sorted_key_indices(bmsg_raw_keys_{i});\n    if (bmsg_n_{i} != 0) {{ size += bmsg_width({} as uint64) + bmsg_width(bmsg_body_{i} as uint64) + bmsg_body_{i}; }}", f.tag * 8 + 2).unwrap();
+            writeln!(out, "    const bmsg_n_{i} = {field}.Len();\n    if (bmsg_n_{i} > {MAX_COLLECTION_ITEMS} - bmsg_total_items) {{ return -1; }}\n    bmsg_total_items += bmsg_n_{i};\n    const bmsg_keys_{i} = {field}.Keys();\n    if (bmsg_keys_{i}.Len() != bmsg_n_{i}) {{ return -1; }}\n    const bmsg_raw_keys_{i}: List<bytes> = List.New();\n    const bmsg_values_{i}: List<int32> = List.New();\n    var bmsg_body_{i} = bmsg_width(bmsg_n_{i} as uint64);\n    var bmsg_m_{i}: int32 = 0;\n    while (bmsg_m_{i} < bmsg_n_{i}) {{\n        const logical_key = bmsg_keys_{i}.Get(bmsg_m_{i});\n        if (logical_key.Len() > {MAX_MAP_KEY_BYTES}) {{ return -1; }}\n        const key = logical_key.AsBytes();\n        if (key.Len() > {MAX_MAP_KEY_BYTES} || !Bytes.IsValidUtf8(key)) {{ return -1; }}\n        const item = {field}.Get(logical_key);\n        bmsg_body_{i} += bmsg_width(key.Len() as uint64) + key.Len() + bmsg_width(bmsg_zigzag(item));\n        if (bmsg_body_{i} > 16384 - size) {{ return -1; }}\n        bmsg_raw_keys_{i}.Push(key);\n        bmsg_values_{i}.Push(item);\n        bmsg_m_{i} += 1;\n    }}\n    const bmsg_order_{i} = bmsg_sorted_key_indices(bmsg_raw_keys_{i});\n    if (bmsg_n_{i} != 0) {{ size += bmsg_width({} as uint64) + bmsg_width(bmsg_body_{i} as uint64) + bmsg_body_{i}; }}", f.tag * 8 + 2).unwrap();
         } else if matches!(f.kind, Kind::MapU32I32) {
             // Bound count before generating the key array; sort numerically
             // in-place, then freeze values. No destination mutation in sizing.
-            writeln!(out, "    let bmsg_n_{i} = {field}.Len();\n    if (bmsg_n_{i} > {MAX_COLLECTION_ITEMS} - bmsg_total_items) {{ return -1; }}\n    bmsg_total_items += bmsg_n_{i};\n    let bmsg_keys_{i} = {field}.Keys();\n    if (bmsg_keys_{i}.Len() != bmsg_n_{i}) {{ return -1; }}\n    var bmsg_j_{i}: int32 = 1;\n    while (bmsg_j_{i} < bmsg_n_{i}) {{\n        const key = bmsg_keys_{i}.Get(bmsg_j_{i});\n        var rank = bmsg_j_{i};\n        while (rank > 0 && (bmsg_keys_{i}.Get(rank - 1) as int64) > (key as int64)) {{\n            bmsg_keys_{i}.Set(rank, bmsg_keys_{i}.Get(rank - 1));\n            rank -= 1;\n        }}\n        bmsg_keys_{i}.Set(rank, key);\n        bmsg_j_{i} += 1;\n    }}\n    let bmsg_values_{i}: List<int32> = List.New();\n    var bmsg_body_{i} = bmsg_width(bmsg_n_{i} as uint64);\n    var bmsg_m_{i}: int32 = 0;\n    while (bmsg_m_{i} < bmsg_n_{i}) {{\n        const key = bmsg_keys_{i}.Get(bmsg_m_{i});\n        const item = {field}.Get(key);\n        bmsg_values_{i}.Push(item);\n        bmsg_body_{i} += bmsg_width(key as uint64) + bmsg_width(bmsg_zigzag(item));\n        bmsg_m_{i} += 1;\n    }}\n    if (bmsg_n_{i} != 0) {{ size += bmsg_width({} as uint64) + bmsg_width(bmsg_body_{i} as uint64) + bmsg_body_{i}; }}", f.tag * 8 + 2).unwrap();
+            writeln!(out, "    const bmsg_n_{i} = {field}.Len();\n    if (bmsg_n_{i} > {MAX_COLLECTION_ITEMS} - bmsg_total_items) {{ return -1; }}\n    bmsg_total_items += bmsg_n_{i};\n    const bmsg_keys_{i} = {field}.Keys();\n    if (bmsg_keys_{i}.Len() != bmsg_n_{i}) {{ return -1; }}\n    var bmsg_j_{i}: int32 = 1;\n    while (bmsg_j_{i} < bmsg_n_{i}) {{\n        const key = bmsg_keys_{i}.Get(bmsg_j_{i});\n        var rank = bmsg_j_{i};\n        while (rank > 0 && (bmsg_keys_{i}.Get(rank - 1) as int64) > (key as int64)) {{\n            bmsg_keys_{i}.Set(rank, bmsg_keys_{i}.Get(rank - 1));\n            rank -= 1;\n        }}\n        bmsg_keys_{i}.Set(rank, key);\n        bmsg_j_{i} += 1;\n    }}\n    const bmsg_values_{i}: List<int32> = List.New();\n    var bmsg_body_{i} = bmsg_width(bmsg_n_{i} as uint64);\n    var bmsg_m_{i}: int32 = 0;\n    while (bmsg_m_{i} < bmsg_n_{i}) {{\n        const key = bmsg_keys_{i}.Get(bmsg_m_{i});\n        const item = {field}.Get(key);\n        bmsg_values_{i}.Push(item);\n        bmsg_body_{i} += bmsg_width(key as uint64) + bmsg_width(bmsg_zigzag(item));\n        bmsg_m_{i} += 1;\n    }}\n    if (bmsg_n_{i} != 0) {{ size += bmsg_width({} as uint64) + bmsg_width(bmsg_body_{i} as uint64) + bmsg_body_{i}; }}", f.tag * 8 + 2).unwrap();
         } else if let Kind::List(item) = f.kind {
-            writeln!(out, "    let bmsg_list_{i} = {field};\n    let bmsg_n_{i} = bmsg_list_{i}.Len();\n    if (bmsg_n_{i} > {MAX_COLLECTION_ITEMS} - bmsg_total_items) {{ return -1; }}\n    bmsg_total_items += bmsg_n_{i};\n    var bmsg_body_{i} = bmsg_width(bmsg_n_{i} as uint64);").unwrap();
+            writeln!(out, "    const bmsg_list_{i} = {field};\n    const bmsg_n_{i} = bmsg_list_{i}.Len();\n    if (bmsg_n_{i} > {MAX_COLLECTION_ITEMS} - bmsg_total_items) {{ return -1; }}\n    bmsg_total_items += bmsg_n_{i};\n    var bmsg_body_{i} = bmsg_width(bmsg_n_{i} as uint64);").unwrap();
             if let Repeated::Child(child) = item {
                 let leaf = &all[child].name;
                 let header = f.tag * 8 + 2;
                 // Copy each exact scalar-child result before reusing the
                 // bounded scratch; never stage a nominal pointer for output.
-                writeln!(out, "    let bmsg_payloads_{i}: List<bytes> = List.New();\n    if (bmsg_n_{i} != 0) {{\n        const scratch = Bytes.New({MAX_CHILD_BYTES});\n        var j: int32 = 0;\n        while (j < bmsg_n_{i}) {{\n            const len = Append_{leaf}(scratch, 0, bmsg_list_{i}.Get(j));\n            if (len < 0 || len > {MAX_CHILD_BYTES}) {{ return -1; }}\n            const new_body = bmsg_body_{i} + bmsg_width(len as uint64) + len;\n            if (new_body + bmsg_width({header} as uint64) + bmsg_width(new_body as uint64) > 16384 - size) {{ return -1; }}\n            bmsg_body_{i} = new_body;\n            bmsg_payloads_{i}.Push(bmsg_copy_payload(scratch, 0, len));\n            j += 1;\n        }}\n    }}").unwrap();
+                writeln!(out, "    const bmsg_payloads_{i}: List<bytes> = List.New();\n    if (bmsg_n_{i} != 0) {{\n        const scratch = Bytes.New({MAX_CHILD_BYTES});\n        var j: int32 = 0;\n        while (j < bmsg_n_{i}) {{\n            const len = Append_{leaf}(scratch, 0, bmsg_list_{i}.Get(j));\n            if (len < 0 || len > {MAX_CHILD_BYTES}) {{ return -1; }}\n            const new_body = bmsg_body_{i} + bmsg_width(len as uint64) + len;\n            if (new_body + bmsg_width({header} as uint64) + bmsg_width(new_body as uint64) > 16384 - size) {{ return -1; }}\n            bmsg_body_{i} = new_body;\n            bmsg_payloads_{i}.Push(bmsg_copy_payload(scratch, 0, len));\n            j += 1;\n        }}\n    }}").unwrap();
             } else if matches!(item, Repeated::Bool) {
                 writeln!(out, "    bmsg_body_{i} += bmsg_n_{i};").unwrap();
             } else if let Some((bits, width)) = item.fixed() {
                 // Every list entry is present. Preserve signed zero and
                 // infinity, but refuse NaN before any caller-buffer writes.
                 let header = f.tag * 8 + 2;
-                writeln!(out, "    bmsg_body_{i} += bmsg_n_{i} * {width};\n    if (bmsg_n_{i} != 0 && bmsg_body_{i} + bmsg_width({header} as uint64) + bmsg_width(bmsg_body_{i} as uint64) > 16384 - size) {{ return -1; }}\n    let bmsg_fixed_{i}: List<uint{bits}> = List.New();\n    var j_{i}: int32 = 0;\n    while (j_{i} < bmsg_n_{i}) {{\n        const raw = Math.Float{bits}ToBits(bmsg_list_{i}.Get(j_{i}));\n        if (bmsg_nan{bits}(raw)) {{ return -1; }}\n        bmsg_fixed_{i}.Push(raw);\n        j_{i} += 1;\n    }}").unwrap();
+                writeln!(out, "    bmsg_body_{i} += bmsg_n_{i} * {width};\n    if (bmsg_n_{i} != 0 && bmsg_body_{i} + bmsg_width({header} as uint64) + bmsg_width(bmsg_body_{i} as uint64) > 16384 - size) {{ return -1; }}\n    const bmsg_fixed_{i}: List<uint{bits}> = List.New();\n    var j_{i}: int32 = 0;\n    while (j_{i} < bmsg_n_{i}) {{\n        const raw = Math.Float{bits}ToBits(bmsg_list_{i}.Get(j_{i}));\n        if (bmsg_nan{bits}(raw)) {{ return -1; }}\n        bmsg_fixed_{i}.Push(raw);\n        j_{i} += 1;\n    }}").unwrap();
             } else if item.is_delimited() {
                 // Charge the complete field's byte budget before capturing each
                 // item. Blob elements can alias the caller's output or siblings.
@@ -487,7 +487,7 @@ fn generate_append(out: &mut String, append: &str, name: &str, fields: &[Field],
                 let validate = if matches!(item, Repeated::Text) {
                     "        if (captured.Len() != len || !Bytes.IsValidUtf8(captured)) { return -1; }\n"
                 } else { "" };
-                writeln!(out, "    let bmsg_payloads_{i}: List<bytes> = List.New();\n    var j_{i}: int32 = 0;\n    while (j_{i} < bmsg_n_{i}) {{\n        const left = 16384 - size - bmsg_body_{i};\n        if (left < 1) {{ return -1; }}\n        const item = bmsg_list_{i}.Get(j_{i});\n        const len = {measure};\n        if (len < 0 || len >= left) {{ return -1; }}\n        const new_body = bmsg_body_{i} + bmsg_width(len as uint64) + len;\n        if (new_body + bmsg_width({header} as uint64) + bmsg_width(new_body as uint64) > 16384 - size) {{ return -1; }}\n        bmsg_body_{i} = new_body;\n        const captured = {capture};\n{validate}        bmsg_payloads_{i}.Push(captured);\n        j_{i} += 1;\n    }}").unwrap();
+                writeln!(out, "    const bmsg_payloads_{i}: List<bytes> = List.New();\n    var j_{i}: int32 = 0;\n    while (j_{i} < bmsg_n_{i}) {{\n        const left = 16384 - size - bmsg_body_{i};\n        if (left < 1) {{ return -1; }}\n        const item = bmsg_list_{i}.Get(j_{i});\n        const len = {measure};\n        if (len < 0 || len >= left) {{ return -1; }}\n        const new_body = bmsg_body_{i} + bmsg_width(len as uint64) + len;\n        if (new_body + bmsg_width({header} as uint64) + bmsg_width(new_body as uint64) > 16384 - size) {{ return -1; }}\n        bmsg_body_{i} = new_body;\n        const captured = {capture};\n{validate}        bmsg_payloads_{i}.Push(captured);\n        j_{i} += 1;\n    }}").unwrap();
             } else {
                 let width = match item {
                     Repeated::Signed | Repeated::OpenEnum => format!("bmsg_width(bmsg_zigzag(bmsg_list_{i}.Get(j)))"),
@@ -501,14 +501,14 @@ fn generate_append(out: &mut String, append: &str, name: &str, fields: &[Field],
             if matches!(f.kind, Kind::Text) {
                 // Wang string.Len() counts Unicode scalars. This first guard
                 // bounds any .AsBytes() allocation to at most 4 * 16384.
-                writeln!(out, "    if ({field}.Len() > 16384) {{ return -1; }}\n    let bmsg_input_{i} = {field}.AsBytes();").unwrap();
+                writeln!(out, "    if ({field}.Len() > 16384) {{ return -1; }}\n    const bmsg_input_{i} = {field}.AsBytes();").unwrap();
             } else {
-                writeln!(out, "    let bmsg_input_{i} = {field};").unwrap();
+                writeln!(out, "    const bmsg_input_{i} = {field};").unwrap();
             }
-            writeln!(out, "    let bmsg_len_{i} = bmsg_input_{i}.Len();\n    if (bmsg_len_{i} > 16384) {{ return -1; }}\n    if (bmsg_len_{i} != 0) {{ size += bmsg_width({} as uint64) + bmsg_width(bmsg_len_{i} as uint64) + bmsg_len_{i}; }}", f.tag * 8 + 2).unwrap();
+            writeln!(out, "    const bmsg_len_{i} = bmsg_input_{i}.Len();\n    if (bmsg_len_{i} > 16384) {{ return -1; }}\n    if (bmsg_len_{i} != 0) {{ size += bmsg_width({} as uint64) + bmsg_width(bmsg_len_{i} as uint64) + bmsg_len_{i}; }}", f.tag * 8 + 2).unwrap();
         } else if let Some((wire, width)) = f.kind.fixed() {
             let (bits, sign) = if width == 4 { (32, 2147483648u64) } else { (64, 9223372036854775808) };
-            writeln!(out, "    let bmsg_bits_{i} = Math.Float{bits}ToBits({field});\n    if (bmsg_nan{bits}(bmsg_bits_{i})) {{ return -1; }}\n    let bmsg_emit_{i} = bmsg_bits_{i} != 0 && bmsg_bits_{i} != {sign};\n    if (bmsg_emit_{i}) {{ size += bmsg_width({} as uint64) + {width}; }}", f.tag * 8 + wire).unwrap();
+            writeln!(out, "    const bmsg_bits_{i} = Math.Float{bits}ToBits({field});\n    if (bmsg_nan{bits}(bmsg_bits_{i})) {{ return -1; }}\n    const bmsg_emit_{i} = bmsg_bits_{i} != 0 && bmsg_bits_{i} != {sign};\n    if (bmsg_emit_{i}) {{ size += bmsg_width({} as uint64) + {width}; }}", f.tag * 8 + wire).unwrap();
         } else if matches!(f.kind, Kind::Signed64) {
             writeln!(out, "    if ({field} != 0) {{ size += bmsg_width({} as uint64) + bmsg_zigzag64_width({field}); }}", f.tag * 8).unwrap();
         } else {
@@ -522,15 +522,15 @@ fn generate_append(out: &mut String, append: &str, name: &str, fields: &[Field],
     // field. Capture each before writing *any* headers or payloads.
     for (i, f) in fields.iter().enumerate() {
         if matches!(f.kind, Kind::Bytes) {
-            writeln!(out, "    let bmsg_owned_{i} = bmsg_copy_payload(bmsg_input_{i}, 0, bmsg_len_{i});").unwrap();
+            writeln!(out, "    const bmsg_owned_{i} = bmsg_copy_payload(bmsg_input_{i}, 0, bmsg_len_{i});").unwrap();
         }
     }
     out.push_str("    var pos = offset;\n");
     for (i, f) in fields.iter().enumerate() {
         if let Kind::Nested(_) = f.kind {
-            writeln!(out, "    if (bmsg_child_len_{i} != 0) {{\n        pos += binary.put_uvarint(data, pos, {} as uint64);\n        pos += binary.put_uvarint(data, pos, bmsg_child_len_{i} as uint64);\n        bmsg_store_prefix(data, pos, bmsg_child_{i}, bmsg_child_len_{i});\n        pos += bmsg_child_len_{i};\n    }}", f.tag * 8 + 2).unwrap();
+            writeln!(out, "    if (bmsg_child_len_{i} != 0) {{\n        pos += binary.put_uvarint(data, pos, {} as uint64);\n        pos += binary.put_uvarint(data, pos, bmsg_child_len_{i} as uint64);\n        if (!binary.copy(data, pos, bmsg_child_{i}, 0, bmsg_child_len_{i})) {{ return -1; }}\n        pos += bmsg_child_len_{i};\n    }}", f.tag * 8 + 2).unwrap();
         } else if matches!(f.kind, Kind::MapTextI32) {
-            writeln!(out, "    if (bmsg_n_{i} != 0) {{\n        pos += binary.put_uvarint(data, pos, {} as uint64);\n        pos += binary.put_uvarint(data, pos, bmsg_body_{i} as uint64);\n        pos += binary.put_uvarint(data, pos, bmsg_n_{i} as uint64);\n        var j: int32 = 0;\n        while (j < bmsg_n_{i}) {{\n            const rank = bmsg_order_{i}.Get(j);\n            const key = bmsg_raw_keys_{i}.Get(rank);\n            pos += binary.put_uvarint(data, pos, key.Len() as uint64);\n            bmsg_store_payload(data, pos, key);\n            pos += key.Len();\n            pos += binary.put_uvarint(data, pos, bmsg_zigzag(bmsg_values_{i}.Get(rank)));\n            j += 1;\n        }}\n    }}", f.tag * 8 + 2).unwrap();
+            writeln!(out, "    if (bmsg_n_{i} != 0) {{\n        pos += binary.put_uvarint(data, pos, {} as uint64);\n        pos += binary.put_uvarint(data, pos, bmsg_body_{i} as uint64);\n        pos += binary.put_uvarint(data, pos, bmsg_n_{i} as uint64);\n        var j: int32 = 0;\n        while (j < bmsg_n_{i}) {{\n            const rank = bmsg_order_{i}.Get(j);\n            const key = bmsg_raw_keys_{i}.Get(rank);\n            pos += binary.put_uvarint(data, pos, key.Len() as uint64);\n            if (!binary.copy(data, pos, key, 0, key.Len())) {{ return -1; }}\n            pos += key.Len();\n            pos += binary.put_uvarint(data, pos, bmsg_zigzag(bmsg_values_{i}.Get(rank)));\n            j += 1;\n        }}\n    }}", f.tag * 8 + 2).unwrap();
         } else if matches!(f.kind, Kind::MapU32I32) {
             writeln!(out, "    if (bmsg_n_{i} != 0) {{\n        pos += binary.put_uvarint(data, pos, {} as uint64);\n        pos += binary.put_uvarint(data, pos, bmsg_body_{i} as uint64);\n        pos += binary.put_uvarint(data, pos, bmsg_n_{i} as uint64);\n        var j: int32 = 0;\n        while (j < bmsg_n_{i}) {{\n            pos += binary.put_uvarint(data, pos, bmsg_keys_{i}.Get(j) as uint64);\n            pos += binary.put_uvarint(data, pos, bmsg_zigzag(bmsg_values_{i}.Get(j)));\n            j += 1;\n        }}\n    }}", f.tag * 8 + 2).unwrap();
         } else if let Kind::List(item) = f.kind {
@@ -544,13 +544,13 @@ fn generate_append(out: &mut String, append: &str, name: &str, fields: &[Field],
                 Repeated::Signed64 => format!("            pos += binary.put_varint(data, pos, {value});\n"),
                 Repeated::Unsigned64 => format!("            pos += binary.put_uvarint(data, pos, {value});\n"),
                 Repeated::Text | Repeated::Bytes | Repeated::Child(_) => format!(
-                    "            const payload = bmsg_payloads_{i}.Get(j);\n            pos += binary.put_uvarint(data, pos, payload.Len() as uint64);\n            bmsg_store_payload(data, pos, payload);\n            pos += payload.Len();\n"
+                    "            const payload = bmsg_payloads_{i}.Get(j);\n            pos += binary.put_uvarint(data, pos, payload.Len() as uint64);\n            if (!binary.copy(data, pos, payload, 0, payload.Len())) {{ return -1; }}\n            pos += payload.Len();\n"
                 ),
             };
             writeln!(out, "    if (bmsg_n_{i} != 0) {{\n        pos += binary.put_uvarint(data, pos, {} as uint64);\n        pos += binary.put_uvarint(data, pos, bmsg_body_{i} as uint64);\n        pos += binary.put_uvarint(data, pos, bmsg_n_{i} as uint64);\n        var j: int32 = 0;\n        while (j < bmsg_n_{i}) {{\n{write_item}            j += 1;\n        }}\n    }}", f.tag * 8 + 2).unwrap();
         } else if f.kind.is_delimited() {
             let storage = if matches!(f.kind, Kind::Bytes) { "owned" } else { "input" };
-            writeln!(out, "    if (bmsg_len_{i} != 0) {{\n        pos += binary.put_uvarint(data, pos, {} as uint64);\n        pos += binary.put_uvarint(data, pos, bmsg_len_{i} as uint64);\n        bmsg_store_payload(data, pos, bmsg_{storage}_{i});\n        pos += bmsg_len_{i};\n    }}", f.tag * 8 + 2).unwrap();
+            writeln!(out, "    if (bmsg_len_{i} != 0) {{\n        pos += binary.put_uvarint(data, pos, {} as uint64);\n        pos += binary.put_uvarint(data, pos, bmsg_len_{i} as uint64);\n        if (!binary.copy(data, pos, bmsg_{storage}_{i}, 0, bmsg_len_{i})) {{ return -1; }}\n        pos += bmsg_len_{i};\n    }}", f.tag * 8 + 2).unwrap();
         } else if let Some((wire, width)) = f.kind.fixed() {
             let store = if width == 4 { format!("binary.write_le(data, pos, 4, bmsg_bits_{i} as int64)") }
                 else { format!("binary.write_uint64_le(data, pos, bmsg_bits_{i})") };
@@ -573,7 +573,7 @@ fn generate(schema: Schema) -> String {
     writeln!(out, "\npub fn ProtocolVersion() -> uint64 {{ return {}; }}", schema.version).unwrap();
     for definition in &schema.enums {
         for (label, number) in &definition.values {
-            writeln!(out, "pub let {}: int32 = {number};", enum_symbol(&definition.name, label)).unwrap();
+            writeln!(out, "pub const {}: int32 = {number};", enum_symbol(&definition.name, label)).unwrap();
         }
     }
     let named = schema.messages.len() > 1;
@@ -610,9 +610,9 @@ fn generate_message(out: &mut String, message: &Message, named: bool, all: &[Mes
     writeln!(out, "\nfn {empty}() -> {name} {{").unwrap();
     for (i, f) in message.fields.iter().enumerate() {
         if let Kind::List(item) = f.kind {
-            writeln!(out, "    let bmsg_default_{i}: {} = List.New();", list_type(item, all)).unwrap();
+            writeln!(out, "    const bmsg_default_{i}: {} = List.New();", list_type(item, all)).unwrap();
         } else if matches!(f.kind, Kind::MapU32I32 | Kind::MapTextI32) {
-            writeln!(out, "    let bmsg_default_{i}: {} = Map.New();", f.kind.ty()).unwrap();
+            writeln!(out, "    const bmsg_default_{i}: {} = Map.New();", f.kind.ty()).unwrap();
         }
     }
     writeln!(out, "    return new {name} {{").unwrap();

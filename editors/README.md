@@ -9,6 +9,8 @@ The Wang distribution builds these four pinned Git submodules. Rider is the prim
 | [OpenIDEA](openidea/) | .oiplugin | Language definition, highlighting, format, definition, hover, occurrences, rename, parser diagnostics |
 | [TypeScript](typescript/) | .tgz | Browser and Node ESM API with Wasm, declarations and source-range edits |
 
+The bundled snippets include immutable and mutable bindings (`const`, `var`), typed public module fields (`wang-public-const`, `wang-public-var`), `wang-version` and `wang-test`. The TextMate tests run against the grammar packaged with VS Code and Rider. Pinned TypeScript, JetBrains and OpenIDEA test fixtures are updated by the reviewed patches in [fixtures/](fixtures/) in private build directories. The build fails if a patch no longer applies. Neither compiler inputs nor application source are rewritten. Remove a patch when its submodule pin includes the corresponding fixture updates.
+
 Navigation is single-document. Rename is restricted to parameters, loop variables and local bindings. No LSP or cross-file refactoring. See the [setup, tests and update guide](../docs/editor-plugins.md). Marketplace listing/signing steps and the Wang-authored WebAssembly target are documented in [OpenIDEA marketplace](../docs/openidea-marketplace.md); the signed/listed stage needs GitHub login and a publisher key that are not stored in this repository.
 
 ```powershell

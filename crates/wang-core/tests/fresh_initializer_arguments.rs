@@ -6,7 +6,7 @@ use wang_core::{
 
 const BASE: &str = include_str!("../../../tests/fixtures/FreshColdInitializerArguments.wang");
 const BEFORE: &str = "const before: int32 = inspect(new Eager { bias: 10 }, 2);";
-const VIEW: &str = "const later_src = b\"ab\";\nlet later: memview = later_src.View();";
+const VIEW: &str = "const later_src = b\"ab\";\nconst later: memview = later_src.View();";
 
 fn check(source: &str) -> Result<Arc<CheckedProject>, Vec<Diagnostic>> {
     build_sources("main.wang", &[("main.wang".to_owned(), source.to_owned())])
@@ -58,7 +58,7 @@ fn fresh_argument_premature_receiver_has_the_actual_reader_and_declaration() {
     assert!(issue.message.contains("`premature`") && issue.message.contains("`later`"));
     assert_eq!(source.matches(VIEW).count(), 1);
     let earlier = source.replacen(VIEW, "", 1)
-        .replacen("let audit_label", &format!("{VIEW}\nlet audit_label"), 1);
+        .replacen("const audit_label", &format!("{VIEW}\nconst audit_label"), 1);
     assert!(check(&earlier).is_ok(), "initializing the dependency first is valid");
 }
 
@@ -77,9 +77,9 @@ fn fresh_arguments_keep_same_helper_and_parameter_context_separate() {
     let declaration = "fn second(a: Reader, b: Reader) -> int32 { return b.sample(2); }";
     let allowed = "second(new Deferred { bias: 20 }, new Eager { bias: 10 })";
     let denied = "second(new Eager { bias: 10 }, new Deferred { bias: 20 })";
-    assert!(check(&prepend(&format!("{declaration}\nlet only = {allowed};"))).is_ok());
+    assert!(check(&prepend(&format!("{declaration}\nconst only = {allowed};"))).is_ok());
     for result in [format!("{allowed} + {denied}"), format!("{denied} + {allowed}")] {
-        let source = prepend(&format!("{declaration}\nlet combined: int32 = {result};"));
+        let source = prepend(&format!("{declaration}\nconst combined: int32 = {result};"));
         let issue = refused(&source, denied, "later");
         assert!(issue.notes[0].starts_with("read in `Deferred.sample` at "));
     }

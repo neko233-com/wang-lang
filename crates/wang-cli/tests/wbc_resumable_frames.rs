@@ -145,7 +145,7 @@ fn main() {
     const out: Channel<int> = Channel.Create(16);
 "#);
     for i in 0..16 {
-        source.push_str(&format!("    let w{i} = waiter(target, started, out);\n"));
+        source.push_str(&format!("    const w{i} = waiter(target, started, out);\n"));
     }
     source.push_str("    var i: int32 = 0;\n    while (i < 16) { AssertEq(started.Receive(), 1); i += 1; }\n");
     for i in 0..16 {

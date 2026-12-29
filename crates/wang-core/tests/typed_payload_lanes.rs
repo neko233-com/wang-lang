@@ -81,12 +81,27 @@ fn new_lanes_do_not_relax_declarations_nominal_matching_or_unguarded_coverage() 
         "enum WideFloat { Pending(), Sample(float64) }",
         "enum Textual { Pending(), Sample(string) }",
         "enum Nested { Pending(), Sample(Option<bool>) }",
-        "enum Mixed { Pending = 2, Sample(bool) }",
-        "enum NoUnit { Left(bool), Right(uint32) }",
         "enum NoPayload { Left(), Right() }",
     ] {
         rejects(format!("{decl}\nfn main() {{}}"), Some("E_PAYLOAD_ENUM_DECL"), "named");
     }
+    rejects(
+        "enum Mixed { Pending = 2, Sample(bool) }\nfn main() {}".into(),
+        Some("E_PAYLOAD_ENUM_DECL"),
+        "integral enum values are unsupported",
+    );
+    // Every case may carry a value. Without a unit case, both patterns are
+    // still required to cover the two different payload lanes.
+    let all_payload = "enum NoUnit { Left(bool), Right(uint32) } fn main() { \
+        const value = NoUnit.Left(true); \
+        const result = match (value) { NoUnit.Left(flag) => flag, NoUnit.Right(_) => false }; \
+        Assert(result); }";
+    build_sources("main.wang", &[("main.wang".into(), all_payload.into())]).unwrap();
+    rejects(
+        all_payload.replace(", NoUnit.Right(_) => false", ""),
+        Some("E_MATCH_MISSING"),
+        "NoUnit.Right",
+    );
     for (body, code, text) in [
         ("const v = match (Contact.OnGround(false)) { Other.OnGround(flag) => 0, _ => 1 };",
             "E_PAYLOAD_ENUM_PATTERN", "exact enum"),

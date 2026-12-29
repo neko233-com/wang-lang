@@ -5,10 +5,10 @@ import "right.wang" as right;
 pub fn observe(_receiver:any) -> int32 { return 5; }
 
 fn main() {
-    let a = new left.Cell { value:7 };
-    let b = new right.Cell { item:9 };
-    let first = a.Get();
-    let second = b.Get();
+    const a = new left.Cell { value:7 };
+    const b = new right.Cell { item:9 };
+    const first = a.Get();
+    const second = b.Get();
     Io.Println(first);
     Io.Println(second);
     Io.Println(first.Note());

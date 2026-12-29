@@ -107,11 +107,11 @@ fn native_matches_the_vm_cutoff_for_deep_values_and_inner_aliases() {
         ("x", "[]"),
         ("y", "[]"),
     ] {
-        writeln!(program, "    let {name}1: [int] = {value};").unwrap();
+        writeln!(program, "    const {name}1: [int] = {value};").unwrap();
         for level in 2..=34 {
             let prev = level - 1;
             // Infer the nested type a layer at a time without hitting parser nesting limits.
-            writeln!(program, "    let {name}{level} = [{name}{prev}];").unwrap();
+            writeln!(program, "    const {name}{level} = [{name}{prev}];").unwrap();
         }
     }
     for comparison in [

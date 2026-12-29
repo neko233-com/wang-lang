@@ -31,7 +31,7 @@
       <a href="/engine/">游戏引擎</a>
     </nav>
     <div class="header-actions">
-      <a class="version-pill" href="/#download"><span class="dot"></span> v1.0.9</a>
+      <a class="version-pill" href="/#download"><span class="dot"></span> v1.0.10</a>
       <a class="gh-link" href="https://github.com/neko233-com/wang-mig" target="_blank" rel="noreferrer" aria-label="GitHub">GitHub ↗</a>
     </div>
   </header>
@@ -78,12 +78,12 @@
 
     <main class="docs-main">
       <div class="docs-hero">
-        <p class="section-no">LANGUAGE DOCUMENTATION · v1.0.9</p>
+        <p class="section-no">LANGUAGE DOCUMENTATION · v1.0.10</p>
         <h1>Wang 文档</h1>
         <p>一份 <code>.wang</code>，三种执行方式，一个语义基线。下面是能直接跑的最小闭环，不是概念稿。</p>
       </div>
 
-      <p class="doc-note">本页对应 Wang 1.0.9 正式版。解释器定义语义，Cranelift 编译原生程序。WebAssembly 继续标注为实验目标，平台能力与未完成项按当前源码文档说明。<a href="https://github.com/neko233-com/wang-mig/blob/main/docs/platform-capabilities.md">查看平台矩阵 ↗</a> · <a href="https://github.com/neko233-com/wang-mig/blob/v1.0.9/CHANGELOG.md">查看 1.0.9 更新 ↗</a> · <a href="/engine/">BlackEngine 游戏引擎 ↗</a></p>
+      <p class="doc-note">本页对应 Wang 1.0.10 正式版。解释器定义语义，Cranelift 编译原生程序。WebAssembly 继续标注为实验目标，平台能力与未完成项按当前源码文档说明。<a href="https://github.com/neko233-com/wang-mig/blob/main/docs/platform-capabilities.md">查看平台矩阵 ↗</a> · <a href="https://github.com/neko233-com/wang-mig/blob/v1.0.10/CHANGELOG.md">查看 1.0.10 更新 ↗</a> · <a href="/engine/">BlackEngine 游戏引擎 ↗</a></p>
 
       <section id="install" class="docs-section">
         <h2>安装</h2>
@@ -94,13 +94,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://wang.neko233
 
 # 或用随包 install.cmd 入口（CMD / 双击）
 install.cmd -List
-install.cmd -Use v1.0.9
+install.cmd -Use v1.0.10
 
 # 已下载脚本：一次性 Bypass 执行
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1</code></pre></div>
           <div class="doc-card"><h4>macOS (Apple Silicon) / Linux</h4><pre><code>curl -fsSL https://wang.neko233.com/install.sh | sh
 curl -fsSL https://wang.neko233.com/install.sh | sh -s -- --list
-curl -fsSL https://wang.neko233.com/install.sh | sh -s -- --use v1.0.9</code></pre></div>
+curl -fsSL https://wang.neko233.com/install.sh | sh -s -- --use v1.0.10</code></pre></div>
         </div>
         <p class="doc-note">从源码构建：<code>cargo build --release -p wang-cli</code>。Linux 发布产物使用 <code>*-unknown-linux-musl</code>，不依赖 glibc。</p>
       </section>
@@ -108,7 +108,7 @@ curl -fsSL https://wang.neko233.com/install.sh | sh -s -- --use v1.0.9</code></p
       <section id="first" class="docs-section">
         <h2>第一段 Wang</h2>
         <p>所有语句以 <code>;</code> 结尾。入口是 <code>fn main()</code> 或 <code>async fn main()</code>。</p>
-        <pre><code><span class="anno">@component</span>(priority = <span class="num">10</span>)
+        <pre><code><span class="anno">@Component</span>(priority = <span class="num">10</span>)
 <span class="kw">class</span> <span class="type">Player</span> {
     name: <span class="type">string</span>;
     hp: <span class="type">int</span>;
@@ -121,7 +121,7 @@ curl -fsSL https://wang.neko233.com/install.sh | sh -s -- --use v1.0.9</code></p
 
 <span class="kw">fn</span> <span class="fn">main</span>() {
     <span class="kw">const</span> p = <span class="kw">new</span> <span class="type">Player</span> { name: <span class="str">"Neko"</span>, hp: <span class="num">100</span> };
-    io.println(<span class="str">"heal -&gt; {p.heal(20)}"</span>);
+    Io.Println(<span class="str">"heal -&gt; {p.heal(20)}"</span>);
 }</code></pre>
         <pre class="term"><code>$ wang run player.wang
 heal -&gt; 120</code></pre>
@@ -143,7 +143,7 @@ heal -&gt; 120</code></pre>
             <tr><td><code>wang pprof</code></td><td>解释器函数级 inclusive 性能表</td></tr>
             <tr><td><code>wang analysis</code></td><td>堆 / 栈 / profile / 错误快照，可 TCP NDJSON 在线查询</td></tr>
             <tr><td><code>wang docker init/build/run</code></td><td>生成并调用多阶段容器工作流</td></tr>
-            <tr><td><code>wang test &lt;dir&gt; -j 8</code></td><td>递归发现 <code>*.test.wang</code>，收集 <code>@test</code> 并行执行；<code>--all</code> 跑工作区全部成员；<code>--native</code> 经原生 AOT 二进制跑测试，不支持的构造计入 <code>unsupported</code>，不静默回退解释器</td></tr>
+            <tr><td><code>wang test &lt;dir&gt; -j 8</code></td><td>递归发现 <code>*.test.wang</code>，收集 <code>@Test</code> 并行执行；<code>--all</code> 跑工作区全部成员；<code>--native</code> 经原生 AOT 二进制跑测试，不支持的构造计入 <code>unsupported</code>，不静默回退解释器</td></tr>
             <tr><td><code>wang task &lt;name&gt;</code></td><td>执行 <code>wang.tasks.toml</code> 任务</td></tr>
             <tr><td><code>wang new PATH</code></td><td>脚手架包；<code>--template default|plugin</code>、<code>--lib</code></td></tr>
             <tr><td><code>wang get / add</code></td><td>Git tag 依赖解析与写入；<code>--update</code> 重新解析并刷新 <code>wang.lock</code></td></tr>
@@ -153,24 +153,20 @@ heal -&gt; 120</code></pre>
 
       <section id="syntax" class="docs-section">
         <h2>基础语法</h2>
-        <pre><code><span class="comment">// 变量：const 不可变，var 可变，hot var 跨热重载保留</span>
-<span class="kw">const</span> maxLevel = <span class="num">60</span>;
-<span class="kw">var</span> tick = <span class="num">0</span>;
-<span class="kw">hot var</span> generation: <span class="type">int</span> = <span class="num">1</span>;
+        <p>Wang 1.0.10 用 <code>const</code> 声明不可变绑定，初始值可以在运行时计算。需要重新赋值时使用 <code>var</code>。模块字段可写成 <code>public static const</code> 或 <code>public static var</code>。</p>
+        <p>旧工程可先运行 <code>wang refactor migrate-syntax Main.wang</code> 预览改动。它只向标准输出写入结果。请核对反射键名和生成器中的字符串，迁移依赖与调用方后运行 <code>wang check Main.wang --ownership</code>。</p>
+        <pre><code>public static const MaxLevel: int = 60;
+hot var generation: int = 1;
 
-<span class="comment">// 控制流</span>
-<span class="kw">for</span> i <span class="kw">in</span> <span class="num">0</span>..<span class="num">10</span> {
-    <span class="kw">if</span> (i % <span class="num">2</span> == <span class="num">0</span>) { io.println(<span class="str">"even {i}"</span>); }
-}
-
-<span class="comment">// 字符串插值、原始字符串、强制转换</span>
-io.println(<span class="str">"hp={p.hp}"</span>);
-<span class="kw">const</span> doc = json.parse(<span class="str">r#"{"name":"wang"}"#</span>);
-<span class="kw">const</span> ratio = <span class="num">7</span> <span class="kw">as</span> <span class="type">float64</span>;
-
-<span class="comment">// 模块</span>
-<span class="kw">import</span> <span class="str">"room.wang"</span> <span class="kw">as</span> room;
-<span class="kw">import</span> github.com/neko233-com/ecs;</code></pre>
+fn main() {
+    var tick = 0;
+    for i in 0..10 {
+        if (i % 2 == 0) { tick += 1; }
+    }
+    const doc = Json.Parse(r#"{"name":"wang"}"#);
+    const ratio = (tick as float64) / (MaxLevel as float64);
+    Io.Println("{Json.AsString(Json.Get(doc, "name"))} tick={tick} ratio={ratio}");
+}</code></pre>
       </section>
 
       <section id="class" class="docs-section">
@@ -208,84 +204,99 @@ io.println(<span class="str">"hp={p.hp}"</span>);
 
       <section id="annotations" class="docs-section">
         <h2>注解与反射</h2>
-        <p>注解比 Go 的 tag 更接近 Java annotation：可以标在 class、field、method、global 上，值支持字符串、数字、布尔与位置参数，运行期通过 <code>reflect.*</code> 读取。</p>
-        <pre><code><span class="anno">@component</span>(priority = <span class="num">10</span>)
-<span class="kw">class</span> <span class="type">Player</span> {
-    <span class="anno">@json</span>(name = <span class="str">"player_name"</span>)
-    name: <span class="type">string</span>;
+        <p>注解可以标在类型、字段、方法和全局变量上。名称区分大小写，每一段都要用 PascalCase，以大写字母开头，后续只用字母和数字。例如 <code>@Editor.Button</code>。用 <code>Reflect.Get</code> 查询时，字符串中的注解名也应保持一致。</p>
+        <pre><code>@Component(priority = 10)
+class Player {
+    @Json(name = "player_name")
+    name: string;
+    hp: int;
 
-    <span class="anno">@command</span>(<span class="str">"buff"</span>)
-    <span class="kw">fn</span> <span class="fn">buff</span>(mult: <span class="type">int</span>) -&gt; <span class="type">int</span> { <span class="kw">return</span> self.hp * mult; }
+    @Command("buff")
+    fn buff(mult: int) -&gt; int { return self.hp * mult; }
 }
 
-reflect.kind(<span class="str">"Player"</span>);                    <span class="comment">// "type"</span>
-reflect.kind(<span class="str">"Player.buff"</span>);               <span class="comment">// "method"</span>
-reflect.get(<span class="str">"Player"</span>, <span class="str">"component"</span>, <span class="str">"priority"</span>); <span class="comment">// 10</span>
-reflect.field_get(<span class="str">"Player"</span>, <span class="str">"name"</span>, <span class="str">"json"</span>, <span class="str">"name"</span>); <span class="comment">// "player_name"</span></code></pre>
-        <p>完整 API：<code>type_of</code>、<code>kind</code>、<code>fields</code>、<code>annotations</code>、<code>has</code>、<code>get</code>、<code>field_type</code>、<code>field_annotations</code>、<code>field_get</code>。</p>
+fn main() {
+    Io.Println(Reflect.Kind("Player"));
+    Io.Println(Reflect.Kind("Player.buff"));
+    Io.Println(Reflect.Get("Player", "Component", "priority")); // 10
+    Io.Println(Reflect.FieldGet("Player", "name", "Json", "name")); // player_name
+}</code></pre>
+        <p>更多反射函数可查阅 <a href="/docs/api/zh-CN/">内置 API 参考</a> 中的 <code>Reflect</code> 模块。</p>
       </section>
 
       <section id="generics" class="docs-section">
         <h2>泛型容器</h2>
         <p>四个常用容器是语言内置，不需要先写集合库；类型参数在创建时确定。</p>
-        <pre><code><span class="kw">const</span> xs: <span class="type">List&lt;int&gt;</span> = list.new();
-xs.push(<span class="num">1</span>); xs.push(<span class="num">4</span>);
+        <pre><code>fn main() {
+    const xs: List&lt;int&gt; = List.New();
+    xs.Push(1); xs.Push(4);
 
-<span class="kw">const</span> scores: <span class="type">Map&lt;string, int&gt;</span> = map.new();
-scores.set(<span class="str">"wang"</span>, <span class="num">100</span>);
+    const scores: Map&lt;string, int&gt; = Map.New();
+    scores.Set("wang", 100);
 
-<span class="kw">const</span> seen: <span class="type">Set&lt;string&gt;</span> = set.new();
-seen.add(<span class="str">"a"</span>);
+    const seen: Set&lt;string&gt; = Set.New();
+    seen.Add("a");
 
-<span class="kw">const</span> q: <span class="type">Queue&lt;int&gt;</span> = queue.new();
-q.push(<span class="num">1</span>); io.println(<span class="str">"{q.peek()}"</span>);</code></pre>
+    const q: Queue&lt;int&gt; = Queue.New();
+    q.Push(1); Io.Println("{q.Peek()}");
+}</code></pre>
         <p class="doc-note">内置容器泛型已可用；<code>class Box&lt;T&gt;</code> / <code>Pair&lt;T, U&gt;</code> 与泛型函数 <code>fn identity&lt;T&gt;(value: T) -&gt; T</code> 按类型擦除在解释器与 AOT 运行。约束与单态化仍在路线图中。</p>
-        <pre><code><span class="kw">class</span> <span class="type">Box&lt;T&gt;</span> {
+        <pre><code>class Box&lt;T&gt; {
     value: T;
 
     fn get() -&gt; T {
-        <span class="kw">return</span> self.value;
+        return self.value;
     }
 }
 
-<span class="kw">const</span> b: <span class="type">Box&lt;int&gt;</span> = <span class="kw">new</span> Box { value: <span class="num">42</span> };
-io.println(b.get());</code></pre>
+fn main() {
+    const b: Box&lt;int&gt; = new Box&lt;int&gt; { value: 42 };
+    Io.Println(b.get());
+}</code></pre>
       </section>
 
       <section id="any-readonly" class="docs-section">
         <h2>any 与只读视图</h2>
         <p><code>any</code> 是显式动态类型：装进去不用转换，取出来必须 <code>as</code>，运行期校验真实类型。它不替代泛型，也不允许静默变回具体类型。</p>
-        <pre><code><span class="kw">const</span> boxed: <span class="type">any</span> = <span class="kw">new</span> <span class="type">Player</span> { id: <span class="num">1</span>, name: <span class="str">"Neko"</span>, hp: <span class="num">100</span> };
-<span class="kw">if</span> (reflect.is_type(boxed, <span class="str">"Player"</span>)) {
-    <span class="kw">const</span> player = boxed <span class="kw">as</span> <span class="type">Player</span>;
-    io.println(player.name);
-}
+        <pre><code>class Player { name: string; }
 
-<span class="kw">const</span> xs: <span class="type">List&lt;int&gt;</span> = list.new();
-xs.push(<span class="num">1</span>); xs.push(<span class="num">2</span>);
-<span class="kw">const</span> ro: <span class="type">ReadOnlyList&lt;int&gt;</span> = xs;
-io.println(ro.len()); <span class="comment">// 2；ro.push(...) 编译错误</span></code></pre>
+fn main() {
+    const boxed: any = new Player { name: "Neko" };
+    if (Reflect.IsType(boxed, "Player")) {
+        const player = boxed as Player;
+        Io.Println(player.name);
+    }
+    const xs: List&lt;int&gt; = List.New();
+    xs.Push(1);
+    xs.Push(2);
+    const ro: ReadOnlyList&lt;int&gt; = xs;
+    Io.Println(ro.Len()); // 2
+}</code></pre>
         <p class="doc-note"><code>ReadOnlyList</code> / <code>ReadOnlyMap</code> / <code>ReadOnlySet</code> 是编译期契约，运行时仍是同一个容器，零包装开销。变异方法在只读类型上直接报错。完整规则见仓库 <code>docs/language-reference.md</code> §4.5–4.6。</p>
       </section>
 
       <section id="extensions" class="docs-section">
         <h2>扩展方法与集合查询</h2>
         <p>UFCS 扩展：自由函数的第一个参数是接收者类型时，可直接用方法语法调用。不需要声明 <code>extend</code> 块，也不会生成隐式包装。</p>
-        <pre><code><span class="kw">fn</span> <span class="fn">shout</span>(text: <span class="type">string</span>) -&gt; <span class="type">string</span> {
-    <span class="kw">return</span> text.to_upper() + <span class="str">"!"</span>;
+        <pre><code>fn shout(text: string) -&gt; string {
+    return text.ToUpper() + "!";
 }
 
-io.println(<span class="str">"wang"</span>.shout()); <span class="comment">// WANG!</span></code></pre>
-        <p>数组与 <code>List&lt;T&gt;</code> 支持 <code>where</code> / <code>map</code> / <code>any</code> / <code>all</code> / <code>count</code> / <code>first</code>，谓词是命名函数引用。</p>
-        <pre><code><span class="kw">fn</span> <span class="fn">is_even</span>(n: <span class="type">int</span>) -&gt; <span class="type">bool</span> { <span class="kw">return</span> n % <span class="num">2</span> == <span class="num">0</span>; }
-<span class="kw">fn</span> <span class="fn">double</span>(n: <span class="type">int</span>) -&gt; <span class="type">int</span> { <span class="kw">return</span> n * <span class="num">2</span>; }
+fn main() {
+    Io.Println("wang".shout()); // WANG!
+}</code></pre>
+        <p>数组与 <code>List&lt;T&gt;</code> 支持 <code>Where</code> / <code>Map</code> / <code>Any</code> / <code>All</code> / <code>Count</code> / <code>First</code>，谓词是命名函数引用。</p>
+        <pre><code>fn is_even(n: int) -&gt; bool { return n % 2 == 0; }
+fn double(n: int) -&gt; int { return n * 2; }
 
-<span class="kw">const</span> xs: <span class="type">List&lt;int&gt;</span> = list.new();
-xs.push(<span class="num">1</span>); xs.push(<span class="num">2</span>); xs.push(<span class="num">3</span>); xs.push(<span class="num">4</span>);
-io.println(xs.where(is_even));  <span class="comment">// [2, 4]</span>
-io.println(xs.map(double));     <span class="comment">// [2, 4, 6, 8]</span>
-io.println(xs.count(is_even));  <span class="comment">// 2</span></code></pre>
-        <p class="doc-note">当前只接受命名函数引用，匿名 lambda 为 <code>[planned]</code>；<code>first</code> 在空集合或无匹配时运行期报错。</p>
+fn main() {
+    const xs: List&lt;int&gt; = List.New();
+    xs.Push(1); xs.Push(2); xs.Push(3); xs.Push(4);
+    Io.Println(xs.Where(is_even));  // [2, 4]
+    Io.Println(xs.Map(double));     // [2, 4, 6, 8]
+    Io.Println(xs.Count(is_even));  // 2
+}</code></pre>
+        <p class="doc-note">可以传入命名谓词，也可以使用 <code>xs.Where(x =&gt; x % 2 == 0)</code> 这样的表达式。调用 <code>First</code> 前，应确认存在匹配项。</p>
       </section>
 
       <section id="format" class="docs-section">
@@ -298,16 +309,17 @@ wang format examples --check</code></pre>
 
       <section id="async" class="docs-section">
         <h2>协程与 async</h2>
-        <p><code>wang func f(args);</code> 启动协程，参数支持可复制标量、字符串、数组，以及 <code>Channel</code> / <code>Task</code> / <code>CancellationToken</code> 句柄。native 是固定大小工作线程池（M:N，任务数可大于 worker 数），每任务隔离 VM，退出前等待全部任务；阻塞调用会占住 worker，属于运行到完成模型。wasm32 是单线程 FIFO 任务队列，在 <code>time.sleep_ms</code> / <code>thread.yield_now()</code> / 退出时排空。<code>thread.id()</code> 在 wasm 恒为 0，<code>thread.available_parallelism()</code> 恒为 1；不开放裸线程创建。</p>
-        <p><code>Channel&lt;T&gt;</code> 提供 <code>send</code> / <code>receive</code> / <code>trySend</code> / <code>tryReceive</code> / <code>receiveOr</code> / <code>close</code> / <code>select</code>；<code>task.launch</code> / <code>launch_with</code> 返回 <code>Task</code>，支持 <code>join</code>、<code>cancel</code>、<code>isDone</code>、<code>isCancelled</code>。取消是协作式的，在语句、循环和阻塞通道操作处检查。</p>
-        <pre><code><span class="kw">async fn</span> <span class="fn">load</span>(id: <span class="type">int</span>) -&gt; <span class="type">Player</span> {
-    <span class="kw">const</span> p = <span class="kw">await</span> <span class="type">Player</span>.load(id); <span class="comment">// async 方法</span>
-    <span class="kw">return</span> p;
+        <p><code>wang func f(args);</code> 启动协程，参数支持可复制标量、字符串、数组，以及 <code>Channel</code> / <code>Task</code> / <code>CancellationToken</code> 句柄。native 是固定大小工作线程池（M:N，任务数可大于 worker 数），每任务隔离 VM，退出前等待全部任务；阻塞调用会占住 worker，属于运行到完成模型。wasm32 是单线程 FIFO 任务队列，在 <code>Time.SleepMs</code> / <code>Thread.YieldNow()</code> / 退出时排空。<code>Thread.Id()</code> 在 wasm 恒为 0，<code>Thread.AvailableParallelism()</code> 恒为 1；不开放裸线程创建。</p>
+        <p><code>Channel&lt;T&gt;</code> 提供 <code>Send</code> / <code>Receive</code> / <code>TrySend</code> / <code>TryReceive</code> / <code>ReceiveOr</code> / <code>Close</code> / <code>Channel.Select</code>；<code>Task.Launch</code> / <code>Task.LaunchWith</code> 返回 <code>Task</code>，支持 <code>Join</code>、<code>Cancel</code>、<code>IsDone</code>、<code>IsCancelled</code>。取消是协作式的，在语句、循环和阻塞通道操作处检查。</p>
+        <pre><code>class Player { name: string; }
+
+async fn load(id: int) -&gt; Player {
+    return new Player { name: "Player {id}" };
 }
 
-<span class="kw">async fn</span> <span class="fn">main</span>() {
-    <span class="kw">const</span> p = <span class="kw">await</span> load(<span class="num">42</span>);
-    io.println(<span class="str">"player = {p.name}"</span>);
+async fn main() {
+    const p = await load(42);
+    Io.Println("player = {p.name}");
 }</code></pre>
         <p><b>当前语义：</b><code>await</code> 确定性同步求值，保证语法、类型检查与三端一致性；无分配状态机、调度器、取消/超时仍是 planned。目标模型参考 C# ETTask 与 Rust Future：无 GC、可池化、零分配。</p>
       </section>
@@ -319,8 +331,8 @@ wang format examples --check</code></pre>
 
 <span class="kw">async fn</span> <span class="fn">main</span>() {
     <span class="kw">while</span> (<span class="bool">true</span>) {
-        io.println(<span class="str">"gen={generation}"</span>);
-        time.sleep_ms(<span class="num">1000</span>);
+        Io.Println(<span class="str">"gen={generation}"</span>);
+        Time.SleepMs(<span class="num">1000</span>);
     }
 }</code></pre>
         <pre class="term"><code>$ wang run server.wang --watch
@@ -342,10 +354,12 @@ wang run app.wanglib --watch</code></pre>
 
       <section id="logging" class="docs-section">
         <h2>官方日志</h2>
-        <p><code>log</code> 是标准库命名空间，不靠第三方包。级别过滤、结构化字段、JSON Lines、按大小滚动都在运行时内。</p>
-        <pre><code>log.configure(<span class="str">"logs/server.log"</span>, <span class="str">"info"</span>, <span class="num">10</span> * <span class="num">1024</span> * <span class="num">1024</span>, <span class="num">7</span>);
-log.info(<span class="str">"server started"</span>);
-log.info_fields(<span class="str">"player joined"</span>, json.parse(<span class="str">r#"{"player":"Neko","level":42}"#</span>));</code></pre>
+        <p><code>Log</code> 是标准库命名空间，不靠第三方包。级别过滤、结构化字段、JSON Lines、按大小滚动都在运行时内。</p>
+        <pre><code>fn main() {
+    Log.Configure("logs/server.log", "info", 10 * 1024 * 1024, 7);
+    Log.Info("server started");
+    Log.InfoFields("player joined", Json.Parse(r#"{"player":"Neko","level":42}"#));
+}</code></pre>
         <pre class="term"><code><span class="t-out">2026-12-06T15:47:49.745Z INFO  player joined level=42 player="Neko"</span></code></pre>
         <p class="doc-note">解释器和 Cranelift 原生程序可写日志文件；Wasm 只有 console，传文件路径会显式报错。</p>
       </section>
@@ -425,9 +439,9 @@ wang add github.com/neko233-com/wang-ecs@v0.1.0</code></pre>
 
 <span class="kw">fn</span> main() {
     <span class="kw">const</span> now = datetime.now();
-    io.println(now.format(<span class="str">"yyyy-MM-dd HH:mm:ss"</span>));
-    io.println(cron.next(<span class="str">"*/15 * * * *"</span>, now.to_epoch_ms()));
-    io.println(cli.bold(<span class="str">"wang"</span>));
+    Io.Println(now.format(<span class="str">"yyyy-MM-dd HH:mm:ss"</span>));
+    Io.Println(cron.next(<span class="str">"*/15 * * * *"</span>, now.to_epoch_ms()));
+    Io.Println(cli.bold(<span class="str">"wang"</span>));
 }</code></pre>
         <p>其余官方库是 <code>libraries/</code> 下的独立 Git 仓库，不是 submodule。主仓库只跟踪清单与同步脚本；库自己拥有 tag、issue 与发布节奏。消费方式与普通 Git 依赖一致：</p>
         <pre><code><span class="comment">// wang.toml</span>
@@ -442,14 +456,14 @@ redis = { git = <span class="str">"https://github.com/neko233-com/wang-mig-redis
       <section id="platform-stdlib" class="docs-section">
         <h2>UUID、密码学、压缩与 HTTP</h2>
         <p>下列示例面向解释器。原生网络当前以 TCP/UDP 为主，不能从解释器的 HTTP 示例推断 Cranelift 已提供 HTTP 或 TLS 支持。</p>
-        <pre><code><span class="kw">const</span> id = uuid.new();                         <span class="comment">// v4</span>
-<span class="kw">const</span> ordered = uuid.v7();                     <span class="comment">// time-ordered</span>
-<span class="kw">const</span> digest = crypto.sha256(<span class="str">"abc"</span>);       <span class="comment">// hex</span>
-<span class="kw">const</span> password = crypto.pbkdf2_sha256(<span class="str">"pw"</span>, <span class="str">"salt"</span>, <span class="num">100000</span>);
-<span class="kw">const</span> packed = compress.gzip_base64(<span class="str">"hello"</span>);
-<span class="kw">const</span> res = http.get(<span class="str">"http://example.com/"</span>);
-io.println(json.as_i64(json.get(res, <span class="str">"status"</span>)));</code></pre>
-        <p class="doc-note"><code>http.get</code> / <code>http.post</code> 返回 <code>{status, headers, body}</code>；<code>http.serve(port, "handler")</code> 是最小阻塞式 HTTP/1.1 服务端，handler 收原始请求并返回响应文本。<code>http.method/path/query/header/response</code> 提供基础路由 helper；没有路由表/HTTP2/streaming。密码哈希提供 PBKDF2-HMAC-SHA-256，Argon2/bcrypt 适配仍为 <code>[planned]</code>。<code>uuid.*</code> 当前用 VM 进程 RNG，不是 CSPRNG，不可用于密钥/令牌。</p>
+        <pre><code>fn main() {
+    const id = Uuid.New();
+    const ordered = Uuid.V7();
+    const digest = Crypto.Sha256("abc");
+    const packed = Compress.GzipBase64("hello");
+    Io.Println("{id} {ordered} {digest} {packed}");
+}</code></pre>
+        <p class="doc-note"><code>Http.Get</code> / <code>Http.Post</code> 返回 <code>{status, headers, body}</code>；<code>Http.Serve(port, "handler")</code> 是最小阻塞式 HTTP/1.1 服务端，handler 收原始请求并返回响应文本。<code>Http.Method</code>、<code>Http.Path</code>、<code>Http.Query</code>、<code>Http.Header</code> 和 <code>Http.Response</code> 提供基础路由 helper；没有路由表/HTTP2/streaming。密码哈希提供 PBKDF2-HMAC-SHA-256，Argon2/bcrypt 适配仍为 <code>[planned]</code>。<code>Uuid.*</code> 当前用 VM 进程 RNG，不是 CSPRNG，不可用于密钥/令牌。</p>
       </section>
 
       <section id="fs-os" class="docs-section">
@@ -464,7 +478,7 @@ io.println(json.as_i64(json.get(res, <span class="str">"status"</span>)));</code
         <pre><code>wang build . --mode server -o build/server
 wang build . --mode app -o build/app
 wang build . --mode lib -o build/game.wanglib</code></pre>
-        <p><code>server</code> 面向长驻后端，<code>app</code> 面向桌面/移动宿主，<code>lib</code> 等价 <code>build-lib</code> 产出源码归档。当前 <code>app</code> 的窗口/GPU 宿主仍未接线，窗口 UI 走独立 <code>wangui</code> 仓库。</p>
+        <p><code>server</code> 面向长驻后端，<code>app</code> 面向桌面/移动宿主，<code>lib</code> 等价 <code>build-lib</code> 产出源码归档。当前 <code>app</code> 的窗口/GPU 宿主仍未接线，窗口 UI 走独立 <code>wang-gui</code> 仓库。</p>
       </section>
 
       <section id="embed" class="docs-section">
@@ -489,9 +503,9 @@ wang analysis examples/Hello.wang --serve --addr 127.0.0.1:19998 --idle-timeout 
 
       <section id="testing" class="docs-section">
         <h2>测试与任务</h2>
-        <pre><code><span class="anno">@test</span>
+        <pre><code><span class="anno">@Test</span>
 <span class="fn">fn</span> test_math() {
-    assert(<span class="num">1</span> + <span class="num">1</span> == <span class="num">2</span>);
+    Assert(<span class="num">1</span> + <span class="num">1</span> == <span class="num">2</span>);
 }</code></pre>
         <pre><code>wang test examples -j 8</code></pre>
         <p>目录下递归发现 <code>*.test.wang</code>（跳过 <code>target</code> / <code>build</code> / <code>dist</code> 等目录）；<code>--all</code> 跑 <code>wang.project.toml</code> 工作区全部成员。<code>--native</code> 用原生 AOT 二进制跑同一批测试文件，编译不了的构造显式计入 <code>unsupported</code>，不静默回退解释器。<code>wang.tasks.toml</code> 提供 Taskfile 式任务：<code>wang task check</code>、<code>build</code>、<code>test</code>、<code>build-wasm</code>、<code>wasm-runtime</code>。</p>
@@ -499,8 +513,8 @@ wang analysis examples/Hello.wang --serve --addr 127.0.0.1:19998 --idle-timeout 
       </section>
 
       <section id="status" class="docs-section">
-        <h2>1.0.9 发布范围</h2>
-        <p>这张表对应 Wang 1.0.9 正式发行版。可选目标和未完成能力在代码、文档与构建检查中分别标注。</p>
+        <h2>1.0.10 发布范围</h2>
+        <p>这张表对应 Wang 1.0.10 正式发行版。可选目标和未完成能力在代码、文档与构建检查中分别标注。</p>
         <div class="table-wrap"><table>
           <thead><tr><th>能力</th><th>当前发布范围</th></tr></thead>
           <tbody>
@@ -511,7 +525,7 @@ wang analysis examples/Hello.wang --serve --addr 127.0.0.1:19998 --idle-timeout 
             <tr><td>功能状态</td><td><code>[partial]</code>、<code>[planned]</code> 和 <code>[blocked]</code> 明确标出适用范围，不代表生产完成。</td></tr>
           </tbody>
         </table></div>
-        <p>完整的目标支持、宿主能力与限制见 <a href="https://github.com/neko233-com/wang-mig/blob/v1.0.9/docs/platform-capabilities.md">平台能力矩阵 ↗</a>。全部用户可见改动见 <a href="https://github.com/neko233-com/wang-mig/blob/v1.0.9/CHANGELOG.md">Wang 1.0.9 更新记录 ↗</a>。</p>
+        <p>完整的目标支持、宿主能力与限制见 <a href="https://github.com/neko233-com/wang-mig/blob/v1.0.10/docs/platform-capabilities.md">平台能力矩阵 ↗</a>。全部用户可见改动见 <a href="https://github.com/neko233-com/wang-mig/blob/v1.0.10/CHANGELOG.md">Wang 1.0.10 更新记录 ↗</a>。</p>
       </section>
 
       <div class="docs-next">
@@ -524,8 +538,8 @@ wang analysis examples/Hello.wang --serve --addr 127.0.0.1:19998 --idle-timeout 
 
   <footer class="site-footer">
     <div class="footer-brand"><a class="brand" href="/"><svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M3 6l6.5 20L16 10l6.5 16L29 6" fill="none" stroke="currentColor" stroke-width="3.2"/></svg><span>WANG</span></a><p>为游戏客户端与后端设计的一门语言。</p></div>
-    <div class="footer-cols"><div><h4>产品</h4><a href="/#runtime">执行模型</a><a href="/#reload">热重载</a><a href="/#download">下载</a><a href="/playground/">Playground</a></div><div><h4>文档</h4><a href="/tutorial/">新手教程</a><a href="/docs/#install">安装</a><a href="/docs/#language">语言</a><a href="/docs/#packages">包管理</a><a href="https://github.com/neko233-com/wang-mig/tree/main/openspec" target="_blank" rel="noreferrer">OpenSpec</a></div><div><h4>项目</h4><a href="https://github.com/neko233-com/wang-mig" target="_blank" rel="noreferrer">Wang 源码</a><a href="https://github.com/neko233-com/wang-migui" target="_blank" rel="noreferrer">wangui UI</a><a href="https://github.com/neko233-com/wang-mig/releases" target="_blank" rel="noreferrer">Releases</a><a href="https://github.com/neko233-com/wang-mig/blob/main/LICENSE" target="_blank" rel="noreferrer">MIT License</a></div></div>
-    <div class="footer-bottom"><span>© 2026 neko233-com</span><span>wang.neko233.com</span><span>v1.0.9</span></div>
+    <div class="footer-cols"><div><h4>产品</h4><a href="/#runtime">执行模型</a><a href="/#reload">热重载</a><a href="/#download">下载</a><a href="/playground/">Playground</a></div><div><h4>文档</h4><a href="/tutorial/">新手教程</a><a href="/docs/#install">安装</a><a href="/docs/#language">语言</a><a href="/docs/#packages">包管理</a><a href="https://github.com/neko233-com/wang-mig/tree/main/openspec" target="_blank" rel="noreferrer">OpenSpec</a></div><div><h4>项目</h4><a href="https://github.com/neko233-com/wang-mig" target="_blank" rel="noreferrer">Wang 源码</a><a href="https://github.com/neko233-com/wang-gui" target="_blank" rel="noreferrer">wang-gui</a><a href="https://github.com/neko233-com/wang-mig/releases" target="_blank" rel="noreferrer">Releases</a><a href="https://github.com/neko233-com/wang-mig/blob/main/LICENSE" target="_blank" rel="noreferrer">MIT License</a></div></div>
+    <div class="footer-bottom"><span>© 2026 neko233-com</span><span>wang.neko233.com</span><span>v1.0.10</span></div>
   </footer>
 
   <script src="/assets/wang-highlight.js" defer></script>

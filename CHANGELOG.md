@@ -6,6 +6,18 @@
 
 ## [Unreleased]
 
+## [1.0.10] - 2026-12-29
+
+### Release
+
+- Declare immutable bindings with `const` and mutable bindings with `var`. Use PascalCase in every annotation segment, for example `@Test`, `@Version` and `@Editor.Button`. Existing source using `let`, `val` or lowercase annotations requires migration.
+- Preview a file with `wang refactor migrate-syntax File.wang`. Review the result before replacing the file. Check string-based reflection keys separately. The preview does not write files.
+- 不可变绑定统一使用 `const`，可变绑定使用 `var`。注解各段采用 PascalCase。升级工具链后，请先迁移依赖和生成器，再检查工程及测试。
+- Native `Runtime.Version()` and `Runtime.Info()` now use the compiler package version on Windows and POSIX. This corrects a stale native version string.
+- The CLI updater now sends API credentials only to the official GitHub metadata endpoint. The installers and CLI fetch checksums directly from the release source and reject conflicting digests. Existing offline installations remain switchable.
+- Fixed an assignment error in generated browser pages. The playground tests now run the generated JavaScript through loading, editing, execution and reset.
+- Filesystem grants now belong to one WBC host registry. Revoking access in another independent registry no longer changes a running program. Workers and resumptions inherit grants from their parent registry.
+
 ### Added
 
 - `fs.index_virtual_assets` provides bounded lexical stable GUID-to-path lookup, normalized 32/36 hex identifiers, duplicate diagnostics and detached binary-search ordinals without disk access or implicit GUID generation.

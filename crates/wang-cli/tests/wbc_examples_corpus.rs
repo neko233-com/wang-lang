@@ -123,7 +123,7 @@ fn repeated_scoped_bindings_narrow_globals_and_float_literals_match_vm_and_wbc()
     let mut source = String::from("const CHUNK = 65536;\nfn main() {\n    var total: int64 = 0;\n");
     for i in 0..280 {
         source.push_str(&format!(
-            "    if (Time.NowMs() >= 0) {{ let v{i}: int64 = {i}; total += v{i}; }}\n"
+            "    if (Time.NowMs() >= 0) {{ const v{i}: int64 = {i}; total += v{i}; }}\n"
         ));
     }
     source.push_str(

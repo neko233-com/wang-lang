@@ -1,6 +1,6 @@
 # Wang 语言计划（2026-12-29 审核版）
 
-**发布基线：[`1.0.9`](https://github.com/neko233-com/wang-mig/releases/tag/v1.0.9)（`71ef178`）；主线在此之上持续分阶段交付。** 本页只把**语言本体必要缺口**列为 P0/P1；产品化、外部库、引擎和应用单列，不再混入语言阻塞项。证据入口：[EVIDENCE.md](EVIDENCE.md)、[基础契约](docs/foundation.md)、[语言参考](docs/language-reference.md)、[WBC 目标](docs/wbc-full-runtime-target.md)、`openspec/changes/*`。
+**当前工作区为 1.0.10，上一公开版本为 [1.0.9](https://github.com/neko233-com/wang-mig/releases/tag/v1.0.9)（`71ef178`）。** 本次语法迁移统一使用 `const`、`var` 和逐段 PascalCase 注解。发布状态以 [GitHub Releases](https://github.com/neko233-com/wang-mig/releases) 为准。本页只把**语言本体必要缺口**列为 P0/P1；产品化、外部库、引擎和应用单列，不再混入语言阻塞项。证据入口：[EVIDENCE.md](EVIDENCE.md)、[基础契约](docs/foundation.md)、[语言参考](docs/language-reference.md)、[WBC 目标](docs/wbc-full-runtime-target.md)、`openspec/changes/*`。
 
 ## 0. 审核结论
 

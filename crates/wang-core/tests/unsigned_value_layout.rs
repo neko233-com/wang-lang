@@ -152,9 +152,22 @@ fn signed_sources_width_changes_and_nonliteral_lanes_are_not_implicit() {
 }
 
 #[test]
-fn record_limit_is_four_words_and_eight_aligned_packed_places_are_supported() {
+fn small_carriers_and_wide_locals_use_distinct_alignment_limits() {
     reject(include_str!("../../../tests/fixtures/value-uint32/limit.wang.txt"), "E_VALUE_LAYOUT", None);
-    reject(include_str!("../../../tests/fixtures/value-uint32/padded-overflow.wang.txt"), "E_VALUE_LAYOUT", None);
+    // Alignment pushes this flat record beyond the four-word ABI carrier,
+    // but it is valid as a private, synchronous local (up to eight words).
+    let padded = include_str!("../../../tests/fixtures/value-uint32/padded-overflow.wang.txt");
+    let project = check(padded).unwrap();
+    let wide = project.value_layout("m0::TooWide").unwrap();
+    assert!(wide.is_local_wide() && !wide.is_pod());
+    assert_eq!((wide.size, wide.align), (24, 8));
+    assert_eq!((wide.fields[1].offset, wide.fields[2].offset), (8, 16));
+    reject(&format!("{padded}\nfn consume(value: TooWide) {{}}"), "E_VALUE_LAYOUT", None);
+    // Scalar fields total only 28 bytes. Internal and tail padding make 40.
+    reject(
+        &padded.replace("last: uint32;", "last: uint32; extra: uint64; end: uint32;"),
+        "E_VALUE_LAYOUT", None,
+    );
     let input = include_str!("../../../tests/fixtures/value-uint32/aligned-rows.wang.txt");
     wang_core::driver::build_sources("main.wang", &[("main.wang".into(), input.into())])
         .expect("checked eight-byte layout can be used as a packed place");

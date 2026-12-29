@@ -51,10 +51,11 @@
     io: 1, fs: 1, os: 1, env: 1, proc: 1, json: 1, yaml: 1, toml: 1, math: 1,
     time: 1, random: 1, net: 1, ws: 1, reflect: 1, list: 1, map: 1, set: 1,
     queue: 1, str: 1, log: 1, uuid: 1, crypto: 1, compress: 1, http: 1,
-    Simd: 1, Io: 1, Bytes: 1, soa: 1, datetime: 1, cron: 1, cli: 1, stopwatch: 1, table: 1, redis: 1, cache: 1,
+    Simd: 1, Io: 1, Bytes: 1, Reflect: 1, Thread: 1, Channel: 1, Task: 1, Time: 1,
+    Uuid: 1, Json: 1, Yaml: 1, Crypto: 1, Compress: 1, Http: 1, Math: 1, soa: 1, datetime: 1, cron: 1, cli: 1, stopwatch: 1, table: 1, redis: 1, cache: 1,
     guava: 1, dborm: 1, mysql: 1, gc: 1
   };
-  var BUILTIN_FNS = { panic: 1, assert: 1, assert_eq: 1, assert_ne: 1 };
+  var BUILTIN_FNS = { Panic: 1, Assert: 1, AssertEq: 1, AssertNe: 1 };
   var CONSTANTS = { true: 1, false: 1, none: 1, null: 1 };
 
   var CLASS_OF = {

@@ -1062,7 +1062,7 @@ mod tests {
         let len = "𐐀lane".encode_utf16().count();
         let message = "UTF-16 offset splits a Unicode scalar";
         assert_eq!(expected.len(), 2);
-        assert_eq!(expected[0], 25, "BOM, BMP, astral pair and CRLF count in the stdin buffer");
+        assert_eq!(expected[0], 27, "BOM, BMP, astral pair and CRLF count in the stdin buffer");
         for &at in &expected {
             let symbol = idx.query(at, Some("renamed")).unwrap();
             assert_eq!(symbol.name, "𐐀lane");
@@ -1212,7 +1212,14 @@ mod tests {
         let index = Index::new(src).unwrap();
         assert_eq!(index.query(src.rfind("raw").unwrap(), None).unwrap().ty.as_deref(), Some("uint64"));
         assert_eq!(index.query(src.rfind("code").unwrap(), None).unwrap().ty.as_deref(), Some("int64"));
-        assert_eq!(inline_payload_name(Some("Result<uint64, float64>"), crate::types::InlineVariant::Ok), None);
+        // Result supports mixed numeric payloads, but not arbitrary type names.
+        for (variant, expected) in [
+            (crate::types::InlineVariant::Ok, "uint64"),
+            (crate::types::InlineVariant::Err, "float64"),
+        ] {
+            assert_eq!(inline_payload_name(Some("Result<uint64, float64>"), variant).as_deref(), Some(expected));
+            assert_eq!(inline_payload_name(Some("Result<uint64, Unknown>"), variant), None);
+        }
     }
 
     #[test]

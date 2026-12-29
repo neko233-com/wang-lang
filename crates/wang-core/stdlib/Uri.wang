@@ -465,7 +465,6 @@ pub fn resolve(base: string, reference: string) -> Address {
     return result;
 }
 
-
 // A canonical textual HTTP/S origin, not a DNS result or network decision.
 pub class Origin {
     ok: bool;

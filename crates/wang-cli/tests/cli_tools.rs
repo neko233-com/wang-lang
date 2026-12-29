@@ -1399,7 +1399,7 @@ fn build_bin_outputs_a_standalone_executable() {
 fn format_rejects_invalid_source_without_rewriting() {
     let dir = scratch("format-invalid");
     let file = dir.join("broken.wang");
-    let original = "fn main() {\nlet a = ;\n}\n";
+    let original = "fn main() {\nconst a = ;\n}\n";
     std::fs::write(&file, original).expect("write probe");
     let out = wang()
         .arg("format")

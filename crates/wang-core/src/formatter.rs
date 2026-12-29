@@ -274,7 +274,7 @@ mod tests {
 
     #[test]
     fn formats_indentation_and_preserves_strings() {
-        let source = "fn main() {\nlet x = \"a{b}\";\nif (x == \"}\") {\nio.println(x)\n}\n}\n";
+        let source = "fn main() {\nconst x = \"a{b}\";\nif (x == \"}\") {\nio.println(x)\n}\n}\n";
         let result = format_source(source);
         assert!(result.changed);
         assert_eq!(
@@ -308,7 +308,7 @@ mod tests {
 
     #[test]
     fn preserves_multiline_raw_string_contents() {
-        let source = "fn main() {\nlet s = r#\"line1\n  line2\nline3\"#\nio.println(s)\n}\n";
+        let source = "fn main() {\nconst s = r#\"line1\n  line2\nline3\"#\nio.println(s)\n}\n";
         let result = format_source(source);
         assert_eq!(
             result.text,
@@ -325,7 +325,7 @@ mod tests {
 
     #[test]
     fn preserves_multiline_string_and_crlf() {
-        let source = "fn main() {\r\nlet s = \"a\r\n  b\"\r\n}\r\n";
+        let source = "fn main() {\r\nconst s = \"a\r\n  b\"\r\n}\r\n";
         let result = format_source(source);
         assert_eq!(
             result.text,
@@ -336,7 +336,7 @@ mod tests {
     #[test]
     fn rejects_invalid_source() {
         let path = Path::new("broken.wang");
-        assert!(validate_syntax(path, "fn main() {\nlet a = ;\n}\n").is_err());
-        assert!(validate_syntax(path, "fn main() {\nlet a = 1;\n}\n").is_ok());
+        assert!(validate_syntax(path, "fn main() {\nconst a = ;\n}\n").is_err());
+        assert!(validate_syntax(path, "fn main() {\nconst a = 1;\n}\n").is_ok());
     }
 }

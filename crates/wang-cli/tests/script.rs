@@ -88,7 +88,7 @@ eval!(array, "[1, 2, 3]", "[1, 2, 3]\n");
 eval!(unicode, "\"你好 🐾\"", "你好 🐾\n");
 eval!(suppressed, "1 + 2; // quiet", "");
 eval!(void_not_echoed, "Io.Println(\"hello\")", "hello\n");
-eval!(interpolation, "const a = 4\nlet b = 2\n\"{a}{b}\"", "42\n");
+eval!(interpolation, "const a = 4\nconst b = 2\n\"{a}{b}\"", "42\n");
 eval!(multiline, "const n = (2 +\n 5) * 6\nn // comment", "42\n");
 eval!(
     raw_string,
@@ -117,7 +117,7 @@ eval!(
     "const x = 42; fn main() { Io.Println(x); }",
     "42\n"
 );
-eval!(class_method,"class Cell { x: int; fn get() -> int { return self.x; } }\nlet c = new Cell { x: 42 }\nc.get()","42\n");
+eval!(class_method,"class Cell { x: int; fn get() -> int { return self.x; } }\nconst c = new Cell { x: 42 }\nc.get()","42\n");
 eval!(
     import_datetime,
     "import datetime\ndatetime.is_leap_year(2000)",
@@ -157,7 +157,7 @@ fn files_args_and_relative_imports() {
         "tools/math.wang",
         "pub fn double(n: int) -> int { return n * 2; }",
     );
-    s.put("tools/有 空格.script.wang","\u{feff}#!/usr/bin/env -S wang script\r\nimport \"math.wang\" as m\r\nlet n = m.double(21)\r\nIo.Println(args[0])\r\nIo.Println(Os.Args()[1])\r\nn");
+    s.put("tools/有 空格.script.wang","\u{feff}#!/usr/bin/env -S wang script\r\nimport \"math.wang\" as m\r\nconst n = m.double(21)\r\nIo.Println(args[0])\r\nIo.Println(Os.Args()[1])\r\nn");
     for prefix in [vec![], vec!["-f"], vec!["--file"]] {
         let mut args = prefix;
         args.extend(["tools/有 空格.script.wang", "--", "a b", "--flag"]);
@@ -299,7 +299,7 @@ fn json_diagnostics_have_source_positions() {
     let s = Sandbox::new();
     s.put(
         "input.script.wang",
-        "#!/usr/bin/env -S wang script\nlet n = 1\nmissing + n",
+        "#!/usr/bin/env -S wang script\nconst n = 1\nmissing + n",
     );
     for (args, line) in [
         (vec!["input.script.wang"], 3),
@@ -489,6 +489,6 @@ fn format_is_script_aware_and_idempotent() {
     s.cli(&["format", "a.script.wang"], "", 0);
     s.cli(&["format", "a.script.wang", "--check"], "", 0);
     assert_eq!(s.script(&["a.script.wang"], "", 0).0, "1\n");
-    s.put("a.script.wang", "let = ?");
+    s.put("a.script.wang", "const = ?");
     s.cli(&["format", "a.script.wang"], "", 1);
 }

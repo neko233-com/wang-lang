@@ -84,7 +84,7 @@ fn missing_control_openers_do_not_absorb_else_or_following_statements() {
     let src = "fn main() { if (true) else { const retained = 1; } while (false) const sibling = 2; } fn tail() {}";
     let (ast, errors) = parse_file(SourceFile::new("main.wang", src));
     assert_eq!(errors.len(), 2, "{errors:?}");
-    for (diag, marker) in errors.iter().zip(["else", "let sibling"]) {
+    for (diag, marker) in errors.iter().zip(["else", "const sibling"]) {
         let at = src.find(marker).unwrap();
         assert_eq!(diag.code.as_deref(), Some("E_CONTROL_BLOCK"), "{diag:?}");
         assert_eq!(diag.span, Some(Span::new(at, at)), "{diag:?}");
@@ -111,7 +111,7 @@ fn incomplete_condition_operand_keeps_following_statement_tokens() {
     );
     let (ast, errors) = parse_file(SourceFile::new("main.wang", src));
     assert_eq!(errors.len(), 7, "{errors:?}");
-    for (index, marker, width) in [(0, "let retained", 3), (3, "return", 6)] {
+    for (index, marker, width) in [(0, "const retained", 5), (3, "return", 6)] {
         let at = src.find(marker).unwrap();
         assert_eq!(errors[index].code.as_deref(), Some("E_CONDITION_EXPR"));
         assert_eq!(errors[index].span, Some(Span::new(at, at + width)));
@@ -130,7 +130,7 @@ fn incomplete_condition_operand_keeps_following_statement_tokens() {
          if then_block.stmts.is_empty() && name == "retained" && body.stmts.is_empty()));
 
     let repaired = src
-        .replace("&& /* \u{5165}\u{53e3} */ let", "&& /* \u{5165}\u{53e3} */ true) {} let")
+        .replace("&& /* \u{5165}\u{53e3} */ const", "&& /* \u{5165}\u{53e3} */ true) {} const")
         .replace("|| return", "|| true) {} return")
         .replace("if false {}", "if (false) {}");
     assert!(parse(&repaired).is_empty());

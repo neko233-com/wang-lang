@@ -477,7 +477,7 @@ mod tests {
     fn two_stage_result_sites_reject_unproved_paths() {
         const SECOND: &str = "        const applied = Result.Try(apply(allow_apply, stock.Get() + reservation.Get()));";
         let main_tail = "    }\n}\n\nfn outcome";
-        let block_start = "    {\n        let reservation";
+        let block_start = "    {\n        const reservation";
         assert_eq!(TWO_STAGE_SOURCE.matches(SECOND).count(), 1);
         assert_eq!(TWO_STAGE_SOURCE.matches(block_start).count(), 1);
         assert_eq!(TWO_STAGE_SOURCE.matches(main_tail).count(), 1);
@@ -488,8 +488,8 @@ mod tests {
                 "{SECOND}\n        const third = Result.Try(apply(allow_apply, applied));")),
             TWO_STAGE_SOURCE.replace(SECOND, "        var applied = Result.Try(apply(allow_apply, stock.Get() + reservation.Get()));"),
             TWO_STAGE_SOURCE.replace(SECOND, &format!("        return Result.Error(-31);\n{SECOND}")),
-            TWO_STAGE_SOURCE.replace(block_start, "    if (allow_apply) {\n        let reservation").replace(main_tail, suffix),
-            TWO_STAGE_SOURCE.replace(block_start, "    for row in 0..1 {\n        let reservation").replace(main_tail, suffix),
+            TWO_STAGE_SOURCE.replace(block_start, "    if (allow_apply) {\n        const reservation").replace(main_tail, suffix),
+            TWO_STAGE_SOURCE.replace(block_start, "    for row in 0..1 {\n        const reservation").replace(main_tail, suffix),
             TWO_STAGE_SOURCE.replace(
                 "    const prepared = Result.Try(prepare(allow_prepare, stock.Get()));",
                 "    {\n        const prepared = Result.Try(prepare(allow_prepare, stock.Get()));\n    }",

@@ -4,7 +4,8 @@ param(
     [string]$Commit = 'HEAD',
     [ValidateSet('Smoke','Stable')][string]$Scope = 'Stable',
     [ValidateRange(1,16)][int]$Jobs = 4,
-    [string]$Context = 'kiri'
+    [string]$Context = 'kiri',
+    [ValidateRange(1,480)][int]$TimeoutMinutes = 120
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -73,7 +74,9 @@ try {
     $imageIdFile = "$evidence/image.id"
     # Use the requested commit for the harness and Dockerfile too. Never bind
     # the live checkout or the Docker socket into a test container.
-    git archive --format=tar --output=$tar $sha
+    # Archive the complete commit even when the driver is in a staged source tree.
+    $repository = git rev-parse --show-toplevel
+    git -C $repository archive --format=tar --output=$tar $sha
     $contextDir = [IO.Directory]::CreateDirectory("$evidence/image").FullName
     tar -xf $tar -C $contextDir --strip-components 2 scripts/kiri-ci/Dockerfile
     Kiri build --platform linux/amd64 --load --iidfile $imageIdFile $contextDir
@@ -86,7 +89,7 @@ try {
     if ($server -cnotmatch '^linux/(x86_64|amd64|aarch64) ') { throw "Expected a Linux Docker engine: $server" }
     # A single-job check also limits the container itself on shared desktops.
     $limits = if ($Jobs -eq 1) { @('--cpus=1', '--memory=4g', '--memory-swap=4g', '--env=RUST_TEST_THREADS=1') } else { @() }
-    $id = Kiri run -d --rm @limits --name $name --pull never --platform linux/amd64 --network bridge --security-opt no-new-privileges --label "org.wang.local-ci=$name" --mount "type=volume,source=$registryVolume,target=/usr/local/cargo/registry" $image sleep 7200
+    $id = Kiri run -d --rm @limits --name $name --pull never --platform linux/amd64 --network bridge --security-opt no-new-privileges --label "org.wang.local-ci=$name" --mount "type=volume,source=$registryVolume,target=/usr/local/cargo/registry" $image sleep ($TimeoutMinutes * 60)
     if ($id -cnotmatch '^[a-f0-9]{64}$') { throw 'Expected an isolated container ID.' }
     $containerArch = Kiri exec $id uname -sm
     if ($containerArch -cne 'Linux x86_64') { throw "Expected a Linux x86_64 container: $containerArch" }
@@ -102,7 +105,7 @@ try {
     $cases = if ($Scope -ceq 'Stable') { Check-CaseIdentities $evidence } else { $null }
     $result = [ordered]@{
         format='wang-local-ci/1'; commit=$sha; platform='linux-amd64-musl'
-        image_id=$image; docker_engine=$server; scope=$Scope; jobs=$Jobs
+        image_id=$image; docker_engine=$server; scope=$Scope; jobs=$Jobs; timeout_minutes=$TimeoutMinutes
         external_network_during_tests=$false; cases=$cases
         completed_utc=[DateTime]::UtcNow.ToString('o')
     }

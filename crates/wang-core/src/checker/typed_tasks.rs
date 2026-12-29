@@ -1384,10 +1384,10 @@ mod tests {
         for count in 3..=MAX_STOCK_TYPED_GROUP + 1 {
             let mut example = String::from("async fn work(n: int32) -> int32 { return n; } fn main() -> int32 {");
             for i in 0..count {
-                example.push_str(&format!("let t{i}: Task<int32> = Task.Launch(work, {i});"));
+                example.push_str(&format!("const t{i}: Task<int32> = Task.Launch(work, {i});"));
             }
             for i in 0..count {
-                example.push_str(&format!("let a{i}: int32 = await t{i};"));
+                example.push_str(&format!("const a{i}: int32 = await t{i};"));
             }
             example.push_str("return a0 + a1 - a2; }");
             if count > MAX_STOCK_TYPED_GROUP {
@@ -1566,7 +1566,7 @@ mod tests {
                     && sites[0].wait().site < sites[1].launch().site));
         let mut chain = String::new();
         for i in 0..=MAX_STOCK_TYPED_PAIRS {
-            chain.push_str(&format!("let t{i}: Task<int32> = Task.Launch(work, {i}); let a{i}: int32 = await t{i};"));
+            chain.push_str(&format!("const t{i}: Task<int32> = Task.Launch(work, {i}); const a{i}: int32 = await t{i};"));
             if i + 1 < MAX_STOCK_TYPED_PAIRS { continue; }
             let source = format!("async fn work(n: int32) -> int32 {{ return n; }} fn main() -> int32 {{ {chain} return a{i}; }}");
             assert!(source.len() < 1024);

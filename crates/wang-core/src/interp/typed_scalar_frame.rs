@@ -955,7 +955,7 @@ mod tests {
                     // 6 * 2^10 UTF-8 bytes at runtime, from a tiny source file.
                     let mut prefix = format!("const s0: string = \"{capture}\";");
                     for at in 0..10 {
-                        prefix.push_str(&format!("let s{}: string = s{at} + s{at};", at + 1));
+                        prefix.push_str(&format!("const s{}: string = s{at} + s{at};", at + 1));
                     }
                     prefix + "const label: string = s10;"
                 } else {

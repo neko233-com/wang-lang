@@ -1,19 +1,19 @@
 fn read_live(stop: bool) -> int64 {
-    let frame = Arena.Begin();
-    let owner = frame;
-    let slot: arenaref<int64> = owner.Alloc(42);
-    let copy = slot;
+    const frame = Arena.Begin();
+    const owner = frame;
+    const slot: arenaref<int64> = owner.Alloc(42);
+    const copy = slot;
     if (stop) {
         owner.End();
         return 0;
     }
     {
-        let other = Arena.Begin();
-        let owner = other;
+        const other = Arena.Begin();
+        const owner = other;
         owner.End();
         AssertEq(owner.Len(), 0);
     }
-    let value = copy.Get();
+    const value = copy.Get();
     frame.End();
     return value;
 }
@@ -23,18 +23,18 @@ fn main() {
     AssertEq(read_live(false), 42);
     var i: int64 = 0;
     while (i < 2) {
-        let first = Arena.Begin();
-        let slot: arenaref<int64> = first.Alloc(i);
+        const first = Arena.Begin();
+        const slot: arenaref<int64> = first.Alloc(i);
         var owner = first;
         var copy = slot;
-        let second = Arena.Begin();
-        let fresh: arenaref<int64> = second.Alloc(17);
+        const second = Arena.Begin();
+        const fresh: arenaref<int64> = second.Alloc(17);
         AssertEq(copy.Get(), i);
         owner = second;
         copy = fresh;
         first.End();
         AssertEq(copy.Get(), 17);
-        let after: arenaref<int64> = owner.Alloc(18);
+        const after: arenaref<int64> = owner.Alloc(18);
         AssertEq(after.Get(), 18);
         AssertEq(owner.Len(), 2);
         second.End();

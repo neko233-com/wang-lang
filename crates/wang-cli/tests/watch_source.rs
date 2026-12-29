@@ -964,7 +964,7 @@ fn missing_local_leaf_recovers_without_retouching_its_importer() {
 
     // The first save exists but does not parse. Another save of only that
     // dependency must retry because its actual input was observed on failure.
-    replace_input(&later, "pub fn value() -> int { let = ; }");
+    replace_input(&later, "pub fn value() -> int { const = ; }");
     assert_eq!(wait_for(&watcher.stderr, "syntax phase=reload"),
         "[wang] source-watch syntax phase=reload hits=1 misses=1 checked=false");
     assert_eq!(wait_for(&watcher.stderr, "semantic phase=reload"),

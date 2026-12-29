@@ -1,5 +1,5 @@
 {
-  "description": "The test runner discovers and executes @test functions; durations are normalised.",
+  "description": "The test runner discovers and executes @Test functions; durations are normalised.",
   "input": "Input.test.wang",
   "invocations": [
     {

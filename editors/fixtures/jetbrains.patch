@@ -1,0 +1,29 @@
+diff --git a/test/FormatTest.java b/test/FormatTest.java
+index 27cd382..56256b8 100644
+--- a/test/FormatTest.java
++++ b/test/FormatTest.java
+@@ -6,7 +6,7 @@ import java.nio.file.Path;
+ public final class FormatTest {
+     public static void main(String[] args) throws Exception {
+         Path cli = Path.of(args[0]);
+-        String text = "// 🐾\nfn f(p: int) { let x = p; Io.Println(\"{x}\"); }";
++        String text = "// 🐾\nfn f(p: int) { const x = p; Io.Println(\"{x}\"); }";
+         var symbol = WangFormat.query(cli, text, text.indexOf("x}"), "score");
+         if (!java.util.Arrays.equals(symbol.offsets(), new int[]{text.indexOf("x ="), text.indexOf("x}")}))
+             throw new AssertionError("Bad UTF-16 usages");
+@@ -16,12 +16,12 @@ public final class FormatTest {
+         } catch (IOException expected) {
+             if (!expected.getMessage().contains("occupied")) throw expected;
+         }
+-        String source = "fn main() {\r\nlet n = 1;   // 汪\r\n}\r\n";
++        String source = "fn main() {\r\nconst n = 1;   // 汪\r\n}\r\n";
+         String result = WangFormat.run(cli, source);
+-        if (!result.equals(source.replace("let", "    let"))
++        if (!result.equals(source.replace("const", "    const"))
+             || !result.equals(WangFormat.run(cli, result))) throw new AssertionError(result);
+         try {
+-            WangFormat.run(cli, "fn main() { let n = ; }");
++            WangFormat.run(cli, "fn main() { const n = ; }");
+             throw new AssertionError("Invalid input must fail");
+         } catch (IOException expected) {
+             if (!expected.getMessage().contains("refusing to format")) throw expected;

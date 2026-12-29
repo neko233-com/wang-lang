@@ -145,7 +145,7 @@ fn exercise(i: usize, bits: u32) {
     let ty = if reject { "bool" } else { "int" };
     let value = bits % 30000;
     let op = ["+", "-", "*", "%"][(bits >> 30) as usize];
-    let code = format!("fn main() {{\nlet v{i}: {ty} = {value} {op} 2;\n}}\n");
+    let code = format!("fn main() {{\nconst v{i}: {ty} = {value} {op} 2;\n}}\n");
     let formatted = formatter::format_source(&code);
     assert!(
         !formatter::format_source(&formatted.text).changed,

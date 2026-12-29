@@ -35,9 +35,9 @@ fn main() {{ Io.Println(skipped); Io.Println(chosen.value); Io.Println(branch); 
 #[test]
 fn selected_reads_mutable_condition_and_required_left_operand_still_fail() {
     for (root, expression) in [
-        ("let result", "((0 as uint8) == (0 as uint8)) && unready()"),
-        ("let result", "unready() && ((0 as uint8) == (1 as uint8))"),
-        ("let result", "unknown || unready()"),
+        ("const result", "((0 as uint8) == (0 as uint8)) && unready()"),
+        ("const result", "unready() && ((0 as uint8) == (1 as uint8))"),
+        ("const result", "unknown || unready()"),
         ("const result: Config",
          "match ((0 as int32) < (1 as int32)) { true => later, _ => new Config { value: 1 } }"),
     ] {
@@ -48,7 +48,7 @@ fn selected_reads_mutable_condition_and_required_left_operand_still_fail() {
             "{expression}: {errors:?}");
     }
 
-    let dead_type_error = format!("{PREFIX}\nlet result: Config = match ((0 as int32) < (1 as int32)) \
+    let dead_type_error = format!("{PREFIX}\nconst result: Config = match ((0 as int32) < (1 as int32)) \
         {{ true => new Config {{ value: 1 }}, _ => false }};\n{END}\nfn main() {{}}");
     let errors = build_sources("main.wang", &[("main.wang".into(), dead_type_error)]).unwrap_err();
     assert!(errors.iter().any(|error| error.message.contains("type mismatch")), "{errors:?}");

@@ -146,11 +146,17 @@ fn is_supported(op: Op, ret: RegType) -> bool {
 /// IDs are append-only in `wang_core::hybrid::bytecode`; `None` marks an ID outside
 /// the current table so it can never silently fall through as a known builtin.
 fn builtin_family(id: u32) -> Option<&'static str> {
-    if wang_core::hybrid::bytecode::builtin_sig(id).is_none() {
+    use wang_core::hybrid::bytecode::{
+        builtin_sig, BUILTIN_CANCEL_WITH_TIMEOUT, BUILTIN_FS_READ_BYTE_RANGE,
+        BUILTIN_MAP_ADD_IF_ABSENT_BASE, BUILTIN_MAP_CONDITIONAL_LIMIT,
+        BUILTIN_NET_TRY_TCP_CONNECT, BUILTIN_NET_TRY_TCP_RECV, BUILTIN_STRING_COMPARE,
+        BUILTIN_TASK_WIDE_AWAIT_I64, BUILTIN_TASK_WIDE_READ_F64,
+    };
+    if builtin_sig(id).is_none() {
         return None;
     }
     Some(match id {
-        0..=347 | wang_core::hybrid::bytecode::BUILTIN_STRING_COMPARE => "core-stdlib",
+        0..=347 | BUILTIN_STRING_COMPARE => "core-stdlib",
         348..=395 => "simd",
         396..=428 => "assert/stdlib",
         429..=448 => "task/cancel",
@@ -178,6 +184,10 @@ fn builtin_family(id: u32) -> Option<&'static str> {
         615..=618 => "any-cast",
         619..=622 => "channel",
         624..=635 => "seq-mutate",
+        BUILTIN_CANCEL_WITH_TIMEOUT | BUILTIN_TASK_WIDE_AWAIT_I64..=BUILTIN_TASK_WIDE_READ_F64 => "task/cancel",
+        BUILTIN_NET_TRY_TCP_CONNECT..=BUILTIN_NET_TRY_TCP_RECV => "net/tcp",
+        BUILTIN_FS_READ_BYTE_RANGE => "fs",
+        id if (BUILTIN_MAP_ADD_IF_ABSENT_BASE..BUILTIN_MAP_CONDITIONAL_LIMIT).contains(&id) => "map-conditional",
         _ => return None,
     })
 }
@@ -1100,7 +1110,15 @@ mod tests {
         assert_eq!(builtin_family(595), Some("seq-query"));
         assert_eq!(builtin_family(606), Some("seq-query"));
         assert_eq!(builtin_family(639), Some("core-stdlib"));
-        for id in 0..=639 {
+        assert_eq!(builtin_family(640), Some("task/cancel"));
+        for id in 641..=644 {
+            assert_eq!(builtin_family(id), Some("net/tcp"));
+        }
+        for id in 645..=651 {
+            assert_eq!(builtin_family(id), Some("task/cancel"));
+        }
+        assert_eq!(builtin_family(652), Some("fs"));
+        for id in 0..=652 {
             assert!(builtin_sig(id).is_some(), "WBC verifier missing builtin {id}");
             assert!(builtin_family(id).is_some(), "missing WBC builtin {id}");
         }
@@ -1115,7 +1133,19 @@ mod tests {
         for id in 636..=638 {
             assert_eq!(builtin_family(id), Some("ownership"));
         }
-        for id in [640, 1024, u32::MAX] {
+        use wang_core::hybrid::bytecode::{BUILTIN_MAP_ADD_IF_ABSENT_BASE, BUILTIN_MAP_CONDITIONAL_LIMIT};
+        // Each of four operations reserves a 5 by 5 table. All five
+        // floating-point key slots in each table must remain invalid.
+        let mut supported = 0;
+        for id in BUILTIN_MAP_ADD_IF_ABSENT_BASE..BUILTIN_MAP_CONDITIONAL_LIMIT {
+            let key = ((id - BUILTIN_MAP_ADD_IF_ABSENT_BASE) % 25) / 5;
+            let expected = (key != 3).then_some("map-conditional");
+            assert_eq!(builtin_sig(id).is_some(), expected.is_some(), "Map signature {id}");
+            assert_eq!(builtin_family(id), expected, "Map family {id}");
+            supported += usize::from(expected.is_some());
+        }
+        assert_eq!(supported, 80);
+        for id in [BUILTIN_MAP_CONDITIONAL_LIMIT, 1024, u32::MAX] {
             assert_eq!(builtin_sig(id), None, "unexpected WBC builtin {id}");
             assert_eq!(builtin_family(id), None, "unknown builtin {id} must be rejected");
         }
@@ -1123,8 +1153,12 @@ mod tests {
 
     #[test]
     fn rejects_new_builtin_ids_with_classified_family() {
-        use wang_core::hybrid::bytecode::{builtin_sig, BUILTIN_SYS_NATIVE_CALL};
-        for id in 548..=639 {
+        use wang_core::hybrid::bytecode::{
+            builtin_sig, BUILTIN_MAP_ADD_IF_ABSENT_BASE, BUILTIN_MAP_CONDITIONAL_LIMIT, BUILTIN_SYS_NATIVE_CALL,
+        };
+        let maps = (BUILTIN_MAP_ADD_IF_ABSENT_BASE..BUILTIN_MAP_CONDITIONAL_LIMIT)
+            .filter(|&id| ((id - BUILTIN_MAP_ADD_IF_ABSENT_BASE) % 25) / 5 != 3);
+        for id in (548..=652).chain(maps) {
             let builtin = builtin_sig(id).expect("known WBC builtin");
             let variadic = id == BUILTIN_SYS_NATIVE_CALL || (573..=584).contains(&id);
             let (sig, code) = if variadic {
@@ -1173,7 +1207,7 @@ mod tests {
 
     #[test]
     fn unknown_builtin_id_is_rejected_before_codegen() {
-        let unit = CodeUnit {
+        let mut unit = CodeUnit {
             methods: vec![MethodCode {
                 sig: MethodSig::new(vec![], RegType::I64),
                 num_regs: 2,
@@ -1187,8 +1221,17 @@ mod tests {
         };
         let (natives, fields) = ctx();
         let vctx = VerifyContext { natives: &natives, fields: &fields };
-        let err = compile_wbc_unit(&unit, &["wbc_unknown_builtin".to_string()], &vctx).unwrap_err();
-        assert!(matches!(err, WbcAotError::Verify(_)), "{err:?}");
+        use wang_core::hybrid::bytecode::{BUILTIN_MAP_ADD_IF_ABSENT_BASE, BUILTIN_MAP_CONDITIONAL_LIMIT};
+        // Known operations reject missing arguments. Reserved key slots and
+        // ids outside the registered range must also fail verification.
+        for id in [
+            585, BUILTIN_MAP_ADD_IF_ABSENT_BASE, BUILTIN_MAP_ADD_IF_ABSENT_BASE + 15,
+            BUILTIN_MAP_CONDITIONAL_LIMIT, 1024, u32::MAX,
+        ] {
+            unit.methods[0].code[0].imm = id;
+            let err = compile_wbc_unit(&unit, &["wbc_unknown_builtin".to_string()], &vctx).unwrap_err();
+            assert!(matches!(err, WbcAotError::Verify(_)), "builtin {id}: {err:?}");
+        }
     }
 
     #[test]

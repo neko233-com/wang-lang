@@ -4,7 +4,7 @@ struct entry {
 }
 
 fn main() {
-    let rows: [entry; 2] = [
+    const rows: [entry; 2] = [
     new entry { id: 7, owner: Arc.New(4000000000) },
     new entry { id: 8, owner: Arc.New(5000000000) },
     ];

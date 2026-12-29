@@ -44,9 +44,9 @@ fn both_visited_and_memoized_facts_distinguish_the_actual_class() {
 #[test]
 fn the_parameter_index_and_checked_selector_both_matter() {
     let helper = "fn pick(a: Reader, b: Reader) -> int32 { return b.sample(2); }";
-    accepts(&format!("{helper}\nlet result = pick(replica, ready);"));
+    accepts(&format!("{helper}\nconst result = pick(replica, ready);"));
     let source = project(&format!(
-        "{helper}\nlet result = pick(replica, ready) + pick(ready, concrete);"
+        "{helper}\nconst result = pick(replica, ready) + pick(ready, concrete);"
     ));
     let issue = refusal(&source, "pick(ready, concrete)", &[]);
     assert!(issue.notes[0].contains("read in `Deferred.sample` at "));
@@ -72,7 +72,7 @@ fn shadowing_ends_at_scope_exit_and_starts_after_the_initializer() {
         "const r = r.sample(2); return r;",
     ] {
         let source = project(&format!(
-            "fn inspect(r: Reader) -> int32 {{ {body} }}\nlet result = inspect(replica);"
+            "fn inspect(r: Reader) -> int32 {{ {body} }}\nconst result = inspect(replica);"
         ));
         let issue = refusal(&source, "inspect(replica)", &[]);
         assert!(issue.notes[0].contains("read in `Deferred.sample` at "));

@@ -57,7 +57,7 @@ if (-not $offline -and $EffectivePolicy -in @("Restricted", "AllSigned")) {
 }
 
 if (-not $offline) {
-    $Repo = "neko233-com/wang"
+    $Repo = "neko233-com/wang-mig"
     $Api = "https://api.github.com/repos/$Repo/releases"
     $Headers = @{ "User-Agent" = "wang-installer"; "Accept" = "application/vnd.github+json" }
     if ($env:GITHUB_TOKEN) {
@@ -349,10 +349,12 @@ function Resolve-Release([string]$Requested) {
         return Invoke-RestMethod -Uri "$Api/latest" -Headers $Headers -UseBasicParsing
     }
     $v = Normalize-Version $Requested
+    if ($v -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9._-]+)?$') { throw "Invalid Wang version." }
     return Invoke-RestMethod -Uri "$Api/tags/v$v" -Headers $Headers -UseBasicParsing
 }
 
 function Mirror-Urls([string]$Url) {
+    if ($Url.EndsWith("/SHA256SUMS", [StringComparison]::Ordinal)) { return @($Url) }
     switch ($Mirror) {
         "github"  { return @($Url) }
         "ghfast"  { return @("https://ghfast.top/$Url") }
@@ -578,6 +580,21 @@ if (-not $offline -and -not $asset) {
 if (-not $asset) {
     $available = ($release.assets | ForEach-Object { $_.name }) -join ", "
     throw "Release v$ver 没有 $assetName。现有文件：$available"
+}
+
+if (-not $offline) {
+    if ($release.draft -or ($Version -eq "latest" -and $release.prerelease) -or
+        $ver -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9._-]+)?$' -or $release.tag_name -cne "v$ver" -or
+        ($Version -ne "latest" -and $ver -cne (Normalize-Version $Version))) {
+        throw "Expected the requested official Wang release tag."
+    }
+    foreach ($name in @($assetName, "SHA256SUMS")) {
+        $selected = @($release.assets | Where-Object { $_.name -eq $name })
+        if ($selected.Count -ne 1 -or $selected[0].name -cne $name -or
+            $selected[0].browser_download_url -cne "https://github.com/$Repo/releases/download/v$ver/$name") {
+            throw "Missing or ambiguous official Wang release asset: $name"
+        }
+    }
 }
 
 # Release-driven activation requires a usable manifest even for an

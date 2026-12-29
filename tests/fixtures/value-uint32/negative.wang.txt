@@ -3,5 +3,5 @@ struct Flags {
 }
 
 fn main() {
-    let invalid = new Flags { words: [0, -1] };
+    const invalid = new Flags { words: [0, -1] };
 }

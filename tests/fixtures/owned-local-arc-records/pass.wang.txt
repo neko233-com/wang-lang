@@ -8,6 +8,6 @@ fn read(x: entry) -> int64 {
 }
 
 fn main() {
-    let x = new entry { id: 7, owner: Arc.New(4000000000) };
+    const x = new entry { id: 7, owner: Arc.New(4000000000) };
     Io.Println(read(x));
 }

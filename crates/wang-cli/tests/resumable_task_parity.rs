@@ -1088,10 +1088,10 @@ fn sequential_joins_at_three_distinct_targets_and_eight_pcs() {
 fn ninth_site_and_thirteenth_spill_are_rejected_without_blocking_fallback() {
     let dir = Scratch::new();
     let sites = (0..9)
-        .map(|n| format!("let a{n} = await task.Join();"))
+        .map(|n| format!("const a{n} = await task.Join();"))
         .collect::<String>();
     let scalars = (0..12)
-        .map(|n| format!("let s{n} = {n};"))
+        .map(|n| format!("const s{n} = {n};"))
         .collect::<String>();
     let spills = format!("const first = await task.Join(); {scalars} const last = await task.Join();");
     for (body, reason) in [(sites, "at most eight"), (spills, "twelve spill slots")] {
@@ -1156,16 +1156,18 @@ fn unsupported_runtime_targets_are_explicit_errors() {
                 "build-bin",
                 "entry.wang",
                 "--target",
+                // A different architecture ensures this is a cross build.
+                // Static Linux x64 now supports resumable tasks on every host.
                 if cfg!(target_arch = "x86_64") {
                     "aarch64-unknown-linux-musl"
                 } else {
-                    "x86_64-unknown-linux-musl"
+                    "x86_64-unknown-linux-gnu"
                 },
                 "--no-plugins",
                 "-o",
                 "linux",
             ],
-            "only supported on Windows x64 MSVC",
+            "Task.LaunchResumable native execution requires Windows x64 MSVC, static Linux x64 musl, or the local hosted target",
         ),
         (
             vec!["run", "entry.wang", "--watch"],
@@ -1179,6 +1181,7 @@ fn unsupported_runtime_targets_are_explicit_errors() {
     }
     assert!(!dir.0.join("web/bundle.json").exists());
     assert!(!dir.0.join("linux/entry").exists());
+    assert!(!dir.0.join("linux/entry.o").exists());
 }
 
 #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]

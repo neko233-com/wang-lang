@@ -133,7 +133,6 @@ fn uri_merge_and_dot_segments() {
     AssertEq(uri.resolve("https://a", "%").code, "bad_escape");
 }
 
-
 @Test
 fn UriOriginCanonicalizesAsciiSchemeHostAndEffectivePort() {
     const first = uri.origin("HTTPS://Example.Test:00443/a?b=c#d", 128);

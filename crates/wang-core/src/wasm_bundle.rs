@@ -400,8 +400,8 @@ editor.addEventListener('input', paintEditor);
 editor.addEventListener('scroll', syncEditorScroll, { passive: true });
 window.addEventListener('resize', syncEditorScroll);
 
-const wasm = null;
-const memory = null;
+let wasm = null;
+let memory = null;
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
 
@@ -455,7 +455,7 @@ function run() {
   new Uint8Array(memory.buffer, ptr, bytes.length).set(bytes);
   setStatus('running', 'running');
   const started = performance.now();
-  const code = 70;
+  let code = 70;
   try {
     code = wasm.wang_run_bundle(ptr, bytes.length);
   } catch (error) {

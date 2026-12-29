@@ -17,6 +17,16 @@ use std::{env, fs, path::PathBuf};
 
 fn main() {
     let package = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
+    // The freestanding COFF builder compiles this C file directly, without
+    // running Cargo. Refuse a stale native language version on every host.
+    let runtime = package.join("src/runtime_types.c");
+    println!("cargo:rerun-if-changed={}", runtime.display());
+    let definitions = fs::read_to_string(&runtime).expect("read native runtime version");
+    let mut versions = definitions.lines().filter_map(|line| line.strip_prefix("#define WANG_LANGUAGE_VERSION "));
+    assert_eq!(versions.next(), Some(concat!("\"", env!("CARGO_PKG_VERSION"), "\"")),
+               "native runtime version must match the Wang workspace");
+    assert_eq!(versions.next(), None, "ambiguous native runtime version");
+
     let assets = package.join("assets");
     println!("cargo:rerun-if-changed={}", assets.display());
     let names = asset_manifest::discover(&assets)
