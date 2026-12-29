@@ -352,9 +352,9 @@
       "tag": null,
       "status": "implemented",
       "aot": "partial",
-      "tests": 15,
-      "description": "Ownership-safe RESP2 client, bounded localhost ACL AUTH, transactional MULTI/EXEC, deadline pipeline and single-primary lease/fencing/idempotency; actual Redis8 VM/native proof, no TLS or cluster/failover",
-      "published_main": "368c25807c661b1b6fad2db806f1ede9b69ab849",
+      "tests": 16,
+      "description": "Ownership-safe RESP2 local ACL AUTH, bounded MULTI/EXEC, pipeline, lease/fencing/idempotency and dedicated cancellable single-channel binary pub/sub; actual Redis8 VM/native, no TLS/cluster",
+      "published_main": "0d63e34e74d922eec301cbded515dbc72ec375ed",
       "local_only": false
     },
     {
