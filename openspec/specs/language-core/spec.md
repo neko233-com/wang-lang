@@ -144,7 +144,7 @@ MUST 支持十进制整数、带小数点的浮点、指数形式；`..` MUST �
 
 #### Scenario: R6-decl-items 场景
 - **Given** 顶层出现 `123`，**When** 检查，**Then** 诊断以 `expected an item` 开头并给出实际 token。
-- **Given** `@version(\"1\") pub fn f() {}` 与 `pub @version(\"1\") fn f() {}`，**When** 检查，**Then** 两者都通过且注解都挂在 `f` 上。
+- **Given** `@Version(\"1\") pub fn f() {}` 与 `pub @Version(\"1\") fn f() {}`，**When** 检查，**Then** 两者都通过且注解都挂在 `f` 上。
 
 ### Requirement: R6a-type-names — Go 风格类型名 [implemented]
 
@@ -220,7 +220,7 @@ MUST 支持十进制整数、带小数点的浮点、指数形式；`..` MUST �
 
 ### Requirement: R9-decl-annot — 注解位置 [implemented]
 
-注解 MUST 可出现在 class/struct、字段、函数、全局声明之前，形式为 `@name` 或 `@name(args)`。
+注解 MUST 可出现在 class/struct、字段、函数、全局声明之前，形式为 `@Name` 或 `@Name(args)`。
 
 - 依据：`crates/wang-core/src/parser.rs`（`parse_annotations`）、`ast.rs`（`Annotation`）
 - 约束：参数值仅限 int / float / string / bool；命名参数 `k = v` 与位置参数可混用。
@@ -228,9 +228,9 @@ MUST 支持十进制整数、带小数点的浮点、指数形式；`..` MUST �
 - 约束：语义（反射读取、校验）见 [`../annotations-reflection/spec.md`](../annotations-reflection/spec.md)。
 
 #### Scenario: R9-decl-annot 场景
-- **Given** `@component(order = 10) class Enemy { }`，**When** 运行 `Reflect.Get("Enemy", "component", "order")`，**Then** 返回 `"10"`。
-- **Given** `@tag("a", 1, true) fn f() {}`，**When** 用 `reflect` 读取位置参数，**Then** 依次得到 `a`、`1`、`true` 的字符串形式。
-- **Given** `@route("/player") class Player { }`，**When** 运行 `Reflect.Get("Player", "route", "value")`，**Then** 返回 `"/player"`。
+- **Given** `@Component(order = 10) class Enemy { }`，**When** 运行 `Reflect.Get("Enemy", "Component", "order")`，**Then** 返回 `"10"`。
+- **Given** `@Tag("a", 1, true) fn f() {}`，**When** 用 `reflect` 读取位置参数，**Then** 依次得到 `a`、`1`、`true` 的字符串形式。
+- **Given** `@Route("/player") class Player { }`，**When** 运行 `Reflect.Get("Player", "Route", "value")`，**Then** 返回 `"/player"`。
 
 ### Requirement: R10-stmt — 语句集合 [implemented]
 
@@ -354,7 +354,7 @@ Native SHALL 在入口前按 VM 顺序初始化全局槽，同一程序中全局
 - **THEN** 后续读取可观察到累计结果，下一用例不继承。
 
 ### Requirement: R18-script-entry — 独立脚本入口
-仅脚本入口 SHALL 可使用顶层语句、import 和普通声明。语句原序进入隐式函数，let/var 为局部。导入模块仍用普通语法；显式 main 使用完整模块规则，不得混入自由语句。入口支持 UTF-8 BOM、首行 #!，错误指向原始行列。
+仅脚本入口 SHALL 可使用顶层语句、import 和普通声明。语句原序进入隐式函数，const/var 为局部。导入模块仍用普通语法；显式 main 使用完整模块规则，不得混入自由语句。入口支持 UTF-8 BOM、首行 #!，错误指向原始行列。
 
 #### Scenario: 脚本语句与退出
 - **WHEN** 使用脚本入口且不显式声明 main

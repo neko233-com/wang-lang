@@ -1,9 +1,9 @@
 fn cast_path(prefer_signed: bool, signed_word: int64, unsigned_word: uint64) -> int64 {
     if (prefer_signed) {
-        let narrowed: int8 = signed_word as int8;
+        const narrowed: int8 = signed_word as int8;
         return narrowed as int64;
     } else {
-        let narrowed: uint8 = unsigned_word as uint8;
+        const narrowed: uint8 = unsigned_word as uint8;
         return narrowed as int64;
     }
 }

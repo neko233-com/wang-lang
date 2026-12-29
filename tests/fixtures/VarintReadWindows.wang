@@ -20,17 +20,17 @@ fn emit_signed(item: binary.Varint) {
 }
 
 fn split_frame() {
-    let chunk = Bytes.New(134);
+    const chunk = Bytes.New(134);
     chunk.Set(0, 119);
     chunk.Set(1, 130);
     chunk.Set(2, 1);
     chunk.Set(3, 255);
     chunk.Set(132, 128);
     chunk.Set(133, 136);
-    let decoder = framing.decoder("varint", 130);
-    let first = decoder.next_window(chunk, 1, 1);
+    const decoder = framing.decoder("varint", 130);
+    const first = decoder.next_window(chunk, 1, 1);
     Assert(first.ok && !first.ready);
-    let second = decoder.next_window(chunk, first.next, 131);
+    const second = decoder.next_window(chunk, first.next, 131);
     Assert(second.ok && second.ready);
     AssertEq(decoder.finish(), "");
     chunk.Set(3, 7);
@@ -41,7 +41,7 @@ fn split_frame() {
 }
 
 fn main() {
-    let small = Crypto.HexDecodeBytes("deac02ab028000ee");
+    const small = Crypto.HexDecodeBytes("deac02ab028000ee");
     emit_unsigned(binary.read_uvarint_window(small, 1, 1));
     emit_unsigned(binary.read_uvarint_window(small, 1, 2));
     emit_signed(binary.read_varint_window(small, 3, 1));
@@ -56,11 +56,11 @@ fn main() {
     emit_unsigned(binary.read_uvarint(small, -1));
     emit_unsigned(binary.read_uvarint(small, small.Len()));
 
-    let max = Crypto.HexDecodeBytes("7affffffffffffffffff015b");
-    let positive = Crypto.HexDecodeBytes("6bfeffffffffffffffff015c");
-    let too_wide = Crypto.HexDecodeBytes("a5808080808080808080025a");
+    const max = Crypto.HexDecodeBytes("7affffffffffffffffff015b");
+    const positive = Crypto.HexDecodeBytes("6bfeffffffffffffffff015c");
+    const too_wide = Crypto.HexDecodeBytes("a5808080808080808080025a");
     emit_unsigned(binary.read_uvarint_window(max, 1, 9));
-    let full = binary.read_uvarint_window(max, 1, 10);
+    const full = binary.read_uvarint_window(max, 1, 10);
     AssertEq(full.value, (-1) as uint64);
     emit_unsigned(full);
     emit_signed(binary.read_varint_window(max, 1, 10));

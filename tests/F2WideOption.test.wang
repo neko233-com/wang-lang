@@ -9,12 +9,12 @@ fn observe(value: uint64) -> uint64 {
 
 @Test
 fn full_width_option_distinguishes_presence_at_every_payload_extreme() {
-    let low: uint64 = 4294967295;
-    let high: uint64 = (9223372036854775807 as uint64) + 1;
-    let largest: uint64 = (-1) as uint64;
-    let empty: Option<uint64> = Option.None();
-    let zero: Option<uint64> = Option.Some(0);
-    let max = Option.Some(largest);
+    const low: uint64 = 4294967295;
+    const high: uint64 = (9223372036854775807 as uint64) + 1;
+    const largest: uint64 = (-1) as uint64;
+    const empty: Option<uint64> = Option.None();
+    const zero: Option<uint64> = Option.Some(0);
+    const max = Option.Some(largest);
     Assert(empty != zero);
     Assert(empty != max);
     Assert(zero != max);
@@ -29,12 +29,12 @@ fn full_width_option_distinguishes_presence_at_every_payload_extreme() {
 
 @Test
 fn full_width_option_matches_the_typed_payload_and_evaluates_once() {
-    let maximum: uint64 = (-1) as uint64;
+    const maximum: uint64 = (-1) as uint64;
     producer_calls = 0;
     var result = Option.Some(observe(maximum));
-    let remembered = result;
+    const remembered = result;
     result = bridge.choose(false, maximum);
-    let selected = match (bridge.forward(remembered)) {
+    const selected = match (bridge.forward(remembered)) {
         Option.Some(value) if (value == maximum) => value,
         Option.Some(fallback) => fallback - 1,
         Option.None() => 0,

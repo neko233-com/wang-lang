@@ -10,18 +10,18 @@ fn frame_ticks(index: int64, phase: int64) -> int64 {
 // Move the leader first. The follower reads the new position on the ring.
 @Pure @Deterministic
 fn chase_step(state: int64, ticks: int64) -> int64 {
-    let random = minstd.step(state / 16777216);
-    let old_leader = state / 4096 % 4096;
-    let old_follower = state % 4096;
-    let leader = (old_leader + ticks * (1 + random % 17)) % 4096;
-    let gap = (leader + 4096 - old_follower) % 4096;
-    let follower = (old_follower + gap * ticks / 4) % 4096;
+    const random = minstd.step(state / 16777216);
+    const old_leader = state / 4096 % 4096;
+    const old_follower = state % 4096;
+    const leader = (old_leader + ticks * (1 + random % 17)) % 4096;
+    const gap = (leader + 4096 - old_follower) % 4096;
+    const follower = (old_follower + gap * ticks / 4) % 4096;
     return random * 16777216 + leader * 4096 + follower;
 }
 
 // The recorder owns its list. No output or ambient input during the run.
 fn record_chase(seed: int64, phase: int64) -> List<int64> {
-    let frames: List<int64> = List.New();
+    const frames: List<int64> = List.New();
     var state: int64 = seed * 16777216 + 4094 * 4096 + 4090;
     var index: int64 = 0;
     while (index < 10000) {
@@ -33,13 +33,13 @@ fn record_chase(seed: int64, phase: int64) -> List<int64> {
 }
 
 fn main() {
-    let frames = record_chase(233, 2);
+    const frames = record_chase(233, 2);
     AssertEq(frames.Len(), 10000);
     for i in 0..10000 {
-        let frame = i + 1;
-        let state = frames.Get(i);
-        let random = state / 16777216;
-        let positions = state % 16777216;
+        const frame = i + 1;
+        const state = frames.Get(i);
+        const random = state / 16777216;
+        const positions = state % 16777216;
         Io.Println("{frame}:{random}:{positions}");
     }
 }

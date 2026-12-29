@@ -37,14 +37,14 @@ pub fn encode_row_limited(fields: ReadOnlyList<string>, delimiter: string, max_c
     var remaining = max_chars - 1 - fields.Len() * 3;
     var i: int32 = 0;
     while (i < fields.Len()) {
-        let field = fields.Get(i);
-        let size = field.Len();
+        const field = fields.Get(i);
+        const size = field.Len();
         if (size > remaining) { return ""; }
         remaining -= size;
         // Count extra doubled quotes only after bounding this field. The
         // temporary stripped string cannot be larger than the admitted input.
         if (field.Contains("\"")) {
-            let escapes = size - field.Replace("\"", "").Len();
+            const escapes = size - field.Replace("\"", "").Len();
             if (escapes > remaining) { return ""; }
             remaining -= escapes;
         }
@@ -55,7 +55,7 @@ pub fn encode_row_limited(fields: ReadOnlyList<string>, delimiter: string, max_c
 
 pub fn encode_rows(rows: ReadOnlyList<Row>, delimiter: string) -> string {
     check_delimiter(delimiter);
-    let parts: List<string> = List.New();
+    const parts: List<string> = List.New();
     var i: int32 = 0;
     while (i < rows.Len()) {
         parts.Push(encode_checked_row(rows.Get(i).fields, delimiter));
@@ -66,7 +66,7 @@ pub fn encode_rows(rows: ReadOnlyList<Row>, delimiter: string) -> string {
 
 fn encode_checked_row(fields: ReadOnlyList<string>, delimiter: string) -> string {
     if (fields.Len() == 0) { Panic("csvstream: expected at least one field"); }
-    let parts: List<string> = List.New();
+    const parts: List<string> = List.New();
     var i: int32 = 0;
     while (i < fields.Len()) {
         parts.Push("\"" + fields.Get(i).Replace("\"", "\"\"") + "\"");
@@ -115,7 +115,7 @@ pub class Reader {
         self.end_field();
         // Move the list to the caller. Clearing it would mutate a delivered row.
         batch.rows.Push(new Row { fields: self.fields });
-        let fresh: List<string> = List.New();
+        const fresh: List<string> = List.New();
         self.fields = fresh;
         self.width = 0;
         self.number += 1;
@@ -130,7 +130,7 @@ pub class Reader {
     }
 
     fn consume(chunk: string, limited: bool, max_chunk_chars: int32) -> Batch {
-        let batch = empty_batch();
+        const batch = empty_batch();
         if (self.failure != "") { return self.reject(batch, self.failure); }
         if (self.finished) { return self.report_failure(batch, "finished"); }
         // A refused chunk consumes nothing. In particular it cannot clear a
@@ -139,10 +139,10 @@ pub class Reader {
             if (max_chunk_chars < 0) { return self.report_failure(batch, "invalid_chunk_limit"); }
             if (chunk.Len() > max_chunk_chars) { return self.report_failure(batch, "chunk_too_long"); }
         }
-        let symbols = chunk.Split("");
+        const symbols = chunk.Split("");
         var i: int32 = 0;
         while (i < symbols.Len()) {
-            let c = symbols[i];
+            const c = symbols[i];
             i += 1;
             if (self.first) {
                 self.first = false;
@@ -185,7 +185,7 @@ pub class Reader {
     }
 
     pub fn finish() -> Batch {
-        let batch = empty_batch();
+        const batch = empty_batch();
         if (self.failure != "") { return self.reject(batch, self.failure); }
         if (self.finished) { return batch; }
         if (self.state == 2) { return self.reject(batch, "unterminated_quote"); }
@@ -227,15 +227,15 @@ fn append_plain_row(batch: Batch, raw: string, terminated: bool, number: int64, 
     if (number == 1 && row.StartsWith("\u{feff}")) { row = row.Substr(1, row.Len() - 1); }
     if (!terminated && row == "") { return batch; }
     if (number > max_records) { return plain_failure("too_many_records", number, 1); }
-    let parts = row.Split(delimiter);
-    let fields: List<string> = List.New();
+    const parts = row.Split(delimiter);
+    const fields: List<string> = List.New();
     var remaining = max_chars;
     var i: int32 = 0;
-    let last = parts.Len() - 1;
+    const last = parts.Len() - 1;
     while (i <= last) {
-        let field = parts[i];
-        let width = field.Len();
-        let column = (i as int64) + 1;
+        const field = parts[i];
+        const width = field.Len();
+        const column = (i as int64) + 1;
         if (width > remaining) { return plain_failure("record_too_long", number, column); }
         remaining -= width;
         if (i != last) {
@@ -251,29 +251,29 @@ fn append_plain_row(batch: Batch, raw: string, terminated: bool, number: int64, 
 }
 
 fn parse_plain(text: string, delimiter: string, max_columns: int32, max_chars: int32, max_records: int64) -> Batch {
-    let batch = empty_batch();
-    let lines = text.Split("\n");
-    let last_line = lines.Len() - 1;
+    const batch = empty_batch();
+    const lines = text.Split("\n");
+    const last_line = lines.Len() - 1;
     var number: int64 = 1;
     var i: int32 = 0;
     while (i <= last_line) {
-        let line = lines[i];
-        let lf = i != last_line;
+        const line = lines[i];
+        const lf = i != last_line;
         if (!line.Contains("\r")) {
-            let step = append_plain_row(batch, line, lf, number, delimiter, max_columns, max_chars, max_records);
+            const step = append_plain_row(batch, line, lf, number, delimiter, max_columns, max_chars, max_records);
             if (!step.ok) { return step; }
             number += 1;
         } else {
-            let fragments = line.Split("\r");
-            let last_fragment = fragments.Len() - 1;
+            const fragments = line.Split("\r");
+            const last_fragment = fragments.Len() - 1;
             var j: int32 = 0;
             while (j <= last_fragment) {
-                let fragment = fragments[j];
-                let cr = j != last_fragment;
+                const fragment = fragments[j];
+                const cr = j != last_fragment;
                 // A trailing CR already ended its row. Its empty tail is
                 // neither another row at EOF nor another row at the paired LF.
                 if (!cr && fragment == "") { break; }
-                let step = append_plain_row(batch, fragment, cr || lf, number, delimiter, max_columns, max_chars, max_records);
+                const step = append_plain_row(batch, fragment, cr || lf, number, delimiter, max_columns, max_chars, max_records);
                 if (!step.ok) { return step; }
                 number += 1;
                 j += 1;
@@ -288,18 +288,18 @@ pub fn parse(text: string, delimiter: string, max_columns: int32, max_chars: int
     check_reader_options(delimiter, max_columns, max_chars, max_records);
     if (!text.Contains("\"")) {
         // A split can have one more piece than the original scalar count.
-        let length = text.Len();
+        const length = text.Len();
         if (length >= 0 && length < 2147483647) {
             return parse_plain(text, delimiter, max_columns, max_chars, max_records as int64);
         }
     }
-    let decoder = new_reader(delimiter, max_columns, max_chars, max_records);
-    let batch = decoder.feed(text);
+    const decoder = new_reader(delimiter, max_columns, max_chars, max_records);
+    const batch = decoder.feed(text);
     if (!batch.ok) {
         batch.rows.Clear();
         return batch;
     }
-    let tail = decoder.finish();
+    const tail = decoder.finish();
     if (!tail.ok) { return tail; }
     if (tail.rows.Len() != 0) { batch.rows.Push(tail.rows.Get(0)); }
     return batch;

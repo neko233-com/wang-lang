@@ -3,7 +3,7 @@ import soa_float;
 
 // Keep the output independent of float formatting. No uint32 maps to a negative code.
 fn report(answer: Result<uint32, int32>) {
-    let line: int64 = match (answer) {
+    const line: int64 = match (answer) {
         Result.Ok(word) => word as int64,
         Result.Error(code) => (0 as int64) - (code as int64),
     };
@@ -11,8 +11,8 @@ fn report(answer: Result<uint32, int32>) {
 }
 
 fn prefixes() {
-    let left = soa.float32_column(11);
-    let right = soa.float32_column(12);
+    const left = soa.float32_column(11);
+    const right = soa.float32_column(12);
     left.set_bits(0, 0xffc1_2345);
     left.set_bits(10, 0xffc1_2345);
     right.set_bits(1, 0x7f80_0000);
@@ -36,8 +36,8 @@ fn prefixes() {
     right.set(8, 1.5);
     right.set(10, -2.0);
 
-    let x = left.data.Slice(0, left.data.Len());
-    let y = right.data.Slice(0, right.data.Len());
+    const x = left.data.Slice(0, left.data.Len());
+    const y = right.data.Slice(0, right.data.Len());
     for n in 0..10 {
         report(soa_float.dot_bits(left, 1, right, 2, n));
     }
@@ -47,8 +47,8 @@ fn prefixes() {
 }
 
 fn rounding() {
-    let a = soa.float32_column(4);
-    let b = soa.float32_column(4);
+    const a = soa.float32_column(4);
+    const b = soa.float32_column(4);
     a.set(0, -1.0);
     b.set(0, 1.0);
     a.set_bits(1, 0x3f80_0001);
@@ -72,8 +72,8 @@ fn rounding() {
 }
 
 fn windows() {
-    let a = soa.float32_column(5);
-    let b = soa.float32_column(4);
+    const a = soa.float32_column(5);
+    const b = soa.float32_column(4);
     report(soa_float.dot_bits(a, 5, b, 4, 0));
     report(soa_float.dot_bits(a, -1, b, -1, -1));
     report(soa_float.dot_bits(a, -1, b, -1, 0));

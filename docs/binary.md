@@ -6,7 +6,7 @@
 import binary;
 
 fn main() {
-    let header = Bytes.New(4);
+    const header = Bytes.New(4);
     binary.write_le(header, 0, 3, 66051);
     header[3] = 255;
     AssertEq(Crypto.HexEncode(header), "030201ff");
@@ -41,10 +41,10 @@ fn main() {
 import binary;
 
 fn main() {
-    let packet = Bytes.New(5);
-    let n = binary.put_uint_be(packet, 0, 2, 300);
+    const packet = Bytes.New(5);
+    const n = binary.put_uint_be(packet, 0, 2, 300);
     if (n == 0) { Panic("invalid id"); }
-    let m = binary.put_int_le(packet, n, 3, -257);
+    const m = binary.put_int_le(packet, n, 3, -257);
     if (m == 0) { Panic("invalid delta"); }
     AssertEq(Crypto.HexEncode(packet), "012cfffeff");
     AssertEq(binary.put_int_be(packet, 0, 1, 128), 0);
@@ -69,8 +69,8 @@ import binary;
 
 fn main() {
     // 源有两行 RGB，每行 3 字节，行间有 2 字节填充。
-    let src = Crypto.HexDecodeBytes("ff0000eeee00ff00");
-    let dst = Bytes.New(6);
+    const src = Crypto.HexDecodeBytes("ff0000eeee00ff00");
+    const dst = Bytes.New(6);
     if (!binary.copy_rows(dst, 0, 3, src, 0, 5, 3, 2)) { Panic("short rows"); }
     AssertEq(Crypto.HexEncode(dst), "ff000000ff00");
 }
@@ -99,17 +99,17 @@ fn main() {
 import binary;
 
 fn main() {
-    let packet = Bytes.New(20);
-    let n = binary.put_uvarint(packet, 0, 300);
-    let m = binary.put_varint(packet, n, -150);
-    let used = n + m;
+    const packet = Bytes.New(20);
+    const n = binary.put_uvarint(packet, 0, 300);
+    const m = binary.put_varint(packet, n, -150);
+    const used = n + m;
     // 后面的空间可保留其他记录，不能补完本次逻辑窗口内的字段。
     packet.Set(used, 119);
     AssertEq(Crypto.HexEncode(packet.Slice(0, used)), "ac02ab02");
     AssertEq(binary.read_uvarint_window(packet, 0, 1).code, "truncated");
-    let id = binary.read_uvarint_window(packet, 0, used);
+    const id = binary.read_uvarint_window(packet, 0, used);
     if (!id.ok) { Panic(id.code); }
-    let adjustment = binary.read_varint_window(packet, id.size, used - id.size);
+    const adjustment = binary.read_varint_window(packet, id.size, used - id.size);
     Assert(adjustment.ok);
     AssertEq(adjustment.value, -150);
 }

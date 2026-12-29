@@ -20,13 +20,13 @@ fn err_flag() -> Result<bool, int32> {
 
 @Test
 fn int_result_combinators_select_ok_payload_or_fallback() {
-    let a = ok_int();
+    const a = ok_int();
     Assert(Result.IsOk(a));
     Assert(!Result.IsErr(a));
     AssertEq(Result.UnwrapOr(a, 0), 42);
     AssertEq(Result.ErrorOr(a, -1), -1);
 
-    let b = err_int();
+    const b = err_int();
     Assert(!Result.IsOk(b));
     Assert(Result.IsErr(b));
     AssertEq(Result.UnwrapOr(b, 0), 0);
@@ -35,12 +35,12 @@ fn int_result_combinators_select_ok_payload_or_fallback() {
 
 @Test
 fn bool_result_combinators_preserve_flag_payload() {
-    let a = ok_flag();
+    const a = ok_flag();
     Assert(Result.IsOk(a));
     AssertEq(Result.UnwrapOr(a, false), true);
     AssertEq(Result.ErrorOr(a, -1), -1);
 
-    let b = err_flag();
+    const b = err_flag();
     Assert(Result.IsErr(b));
     AssertEq(Result.UnwrapOr(b, false), false);
     AssertEq(Result.ErrorOr(b, -1), 2);

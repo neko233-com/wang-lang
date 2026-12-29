@@ -3,23 +3,23 @@
 // Output line: json n=<n> total=<total> ms=<ms>
 fn main() {
     var n: int64 = 10000;
-    let doc = Json.Object();
+    const doc = Json.Object();
     Json.Put(doc, "name", Json.FromString("wang"));
     Json.Put(doc, "version", Json.FromI64(1));
-    let tags = Json.Array();
+    const tags = Json.Array();
     Json.Push(tags, Json.FromString("dev"));
     Json.Push(tags, Json.FromString("game"));
     Json.Put(doc, "tags", tags);
     var total: int64 = 0;
     for i in 0..100 {
-        let t = Json.Stringify(doc);
-        let back = Json.Parse(t);
+        const t = Json.Stringify(doc);
+        const back = Json.Parse(t);
         total += Json.AsI64(Json.Get(back, "version"));
     }
-    let start = Time.NowMs();
+    const start = Time.NowMs();
     for i in 0..n {
-        let t = Json.Stringify(doc);
-        let back = Json.Parse(t);
+        const t = Json.Stringify(doc);
+        const back = Json.Parse(t);
         total += Json.AsI64(Json.Get(back, "version"));
     }
     Io.Println("json n={n} total={total} ms={Time.NowMs() - start}");

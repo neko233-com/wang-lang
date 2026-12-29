@@ -27,15 +27,15 @@ class Deferred implements Reader {
     }
 }
 
-let ready: Reader = new Eager { bias: 10 };
-let concrete = new Deferred { bias: 20 };
-let selected: Reader = concrete;
-let replica = selected;
+const ready: Reader = new Eager { bias: 10 };
+const concrete = new Deferred { bias: 20 };
+const selected: Reader = concrete;
+const replica = selected;
 
-let early = ready.sample(2);
-let later_src = b"ab";
-let later: memview = later_src.View();
-let after = replica.sample(1);
+const early = ready.sample(2);
+const later_src = b"ab";
+const later: memview = later_src.View();
+const after = replica.sample(1);
 
 @Test
 fn only_the_selected_implementation_reads_the_view() {

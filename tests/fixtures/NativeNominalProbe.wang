@@ -11,20 +11,20 @@ fn mark() -> int32 {
 }
 
 fn main() {
-    let buy: any = new bids.Order { units: 17 };
-    let alias: any = buy;
-    let sell: any = new asks.Order { units: 25 };
-    let buy_is_bid = Reflect.IsType(alias, "Bid");
-    let sell_is_bid = Reflect.IsType(sell, "Bid");
-    let sell_is_ask = Reflect.IsType(sell, "Ask");
-    let buy_is_ask = Reflect.IsType(alias, "Ask");
-    let buy_is_quote = Reflect.IsType(buy, "Quote");
+    const buy: any = new bids.Order { units: 17 };
+    const alias: any = buy;
+    const sell: any = new asks.Order { units: 25 };
+    const buy_is_bid = Reflect.IsType(alias, "Bid");
+    const sell_is_bid = Reflect.IsType(sell, "Bid");
+    const sell_is_ask = Reflect.IsType(sell, "Ask");
+    const buy_is_ask = Reflect.IsType(alias, "Ask");
+    const buy_is_quote = Reflect.IsType(buy, "Quote");
 
-    let bid = alias as bids.Bid;
-    let ask = sell as asks.Ask;
-    let quote = Reflect.New("Quote");
-    let has_quote = Reflect.IsType(quote, "Quote");
-    let marked_is_bid = Reflect.IsType(new Quote { units: mark() }, "Bid");
+    const bid = alias as bids.Bid;
+    const ask = sell as asks.Ask;
+    const quote = Reflect.New("Quote");
+    const has_quote = Reflect.IsType(quote, "Quote");
+    const marked_is_bid = Reflect.IsType(new Quote { units: mark() }, "Bid");
 
     Assert(buy_is_bid);
     Assert(!sell_is_bid);

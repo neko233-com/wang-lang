@@ -1,8 +1,8 @@
 import "Dep.wang" as dep;
 
 var counter: int64 = dep.next();
-let snapshot = dep.counter;
-let unused: int64 = dep.next();
+const snapshot = dep.counter;
+const unused: int64 = dep.next();
 
 fn step() -> int64 {
     counter += 1;
@@ -14,7 +14,7 @@ fn pair(first: int64, second: int64) -> string {
 }
 
 fn shadow() -> int64 {
-    let counter: int64 = 25;
+    const counter: int64 = 25;
     return counter;
 }
 
@@ -28,9 +28,9 @@ fn main() {
     dep.counter += 10;
     AssertEq(dep.next(), 20);
     AssertEq(counter, 9);
-    let epsilon = 1e-12;
+    const epsilon = 1e-12;
     Assert(Math.Abs(2.5E+2 - 2_5_0.0) < epsilon);
-    let high: uint64 = -1 as uint64;
+    const high: uint64 = -1 as uint64;
     AssertEq(ToString(high), "18446744073709551615");
     AssertEq(ToString(high / 3), "6148914691236517205");
     Io.Println("state {counter} {dep.counter} {epsilon}");

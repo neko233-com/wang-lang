@@ -10,7 +10,7 @@
 import stopwatch;
 
 fn main() {
-    let watch = stopwatch.start_new();
+    const watch = stopwatch.start_new();
     // ... work ...
     Io.Println(watch.elapsed_ms());
     Io.Println(watch.elapsed_float_seconds());
@@ -48,15 +48,15 @@ fn main() {
 import stopwatch;
 
 fn main() {
-    let watch = stopwatch.start_new();
+    const watch = stopwatch.start_new();
     // 第一段工作
-    let first = watch.lap_ms();
+    const first = watch.lap_ms();
     watch.stop();
     // 暂停期间，业务进度不计时
     watch.start();
     // 第二段工作
     watch.stop();
-    let rest = watch.lap_ms();
+    const rest = watch.lap_ms();
     AssertEq(first + rest, watch.elapsed_ms());
     AssertEq(watch.lap_ms(), 0);
 }

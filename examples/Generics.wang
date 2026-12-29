@@ -15,10 +15,10 @@ class Holder<T> {
 }
 
 fn main() {
-    let number = identity(42);
-    let text = identity("neko");
-    let first_value = first(7, "ignored");
-    let holder = new Holder { value: 9 };
+    const number = identity(42);
+    const text = identity("neko");
+    const first_value = first(7, "ignored");
+    const holder = new Holder { value: 9 };
     Io.Println("identity int = {number}");
     Io.Println("identity string = {text}");
     Io.Println("first = {first_value}");

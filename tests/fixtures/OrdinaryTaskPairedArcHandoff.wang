@@ -4,9 +4,9 @@ fn read_pair(left: Arc<int64>, right: Arc<int64>) {
 }
 
 fn main() -> int32 {
-    let first: Arc<int64> = Arc.New(42);
-    let second: Arc<int64> = Arc.New(9001);
-    let task = Task.Launch(read_pair, first, second);
+    const first: Arc<int64> = Arc.New(42);
+    const second: Arc<int64> = Arc.New(9001);
+    const task = Task.Launch(read_pair, first, second);
     Assert(task.Join());
     Assert(task.IsCompleted());
     AssertEq(first.Get(), 42);

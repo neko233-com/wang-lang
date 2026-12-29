@@ -2,9 +2,9 @@ import fs;
 
 @Test
 fn atomic_text_makes_missing_parents_and_replaces() {
-    let dir = fs.temp_dir("save-new");
-    let parent = fs.join(dir, "chapters/slot 1");
-    let target = fs.join(parent, "state.txt");
+    const dir = fs.temp_dir("save-new");
+    const parent = fs.join(dir, "chapters/slot 1");
+    const target = fs.join(parent, "state.txt");
     fs.write_text_atomic(target, "first checkpoint");
     AssertEq(fs.read_text(target), "first checkpoint");
     fs.write_text_atomic(target, "v2");
@@ -14,9 +14,9 @@ fn atomic_text_makes_missing_parents_and_replaces() {
 
 @Test
 fn atomic_text_empty_and_nul_do_not_touch_a_neighbor() {
-    let dir = fs.temp_dir("save-next");
-    let target = fs.join(dir, "player.txt");
-    let neighbor = target + ".tmp-00";
+    const dir = fs.temp_dir("save-next");
+    const target = fs.join(dir, "player.txt");
+    const neighbor = target + ".tmp-00";
     fs.write_text(target, "old contents");
     fs.write_text(neighbor, "occupied");
     fs.write_text_atomic(target, "");
@@ -29,12 +29,12 @@ fn atomic_text_empty_and_nul_do_not_touch_a_neighbor() {
 
 @Test
 fn atomic_text_cannot_replace_a_nonempty_directory() {
-    let dir = fs.temp_dir("save-reject");
-    let target = fs.join(dir, "slot");
-    let state = fs.join(target, "current");
+    const dir = fs.temp_dir("save-reject");
+    const target = fs.join(dir, "slot");
+    const state = fs.join(target, "current");
     fs.mkdir(target);
     fs.write_text(state, "preserved");
-    let result = Sys.FsWriteTextAtomic(target, "not a directory");
+    const result = Sys.FsWriteTextAtomic(target, "not a directory");
     Assert(!Json.AsBool(Json.Get(result, "ok")));
     Assert(Json.AsString(Json.Get(result, "kind")) != "");
     Assert(Json.AsString(Json.Get(result, "message")) != "");

@@ -25,9 +25,9 @@ fn specializes_real_scalar_results_without_context() {
     AssertEq(pass(7), 7);
     AssertEq(select(false, 1.25, 2.5), 2.5);
     AssertEq(select(true, true, false), true);
-    let f: float32 = 0.125;
-    let u: uint64 = 4294967295;
-    let n: int16 = -7;
+    const f: float32 = 0.125;
+    const u: uint64 = 4294967295;
+    const n: int16 = -7;
     AssertEq(pass(f), f);
     AssertEq(pass(u), u);
     AssertEq(pass(n), n);

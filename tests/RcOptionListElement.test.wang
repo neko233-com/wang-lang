@@ -3,12 +3,12 @@ class A { n: int32; }
 
 @Test
 fn probe_list() {
-    let a = Rc.New(new A { n: 7 });
-    let w = a.Downgrade();
-    let list: List<Option<Rc<A>>> = List.New();
+    const a = Rc.New(new A { n: 7 });
+    const w = a.Downgrade();
+    const list: List<Option<Rc<A>>> = List.New();
     list.Push(w.Upgrade());
     AssertEq(w.StrongCount(), 2);
-    let v = match (list.Get(0)) {
+    const v = match (list.Get(0)) {
         Option.Some(x) => x.Get().n,
         Option.None() => -1,
     };

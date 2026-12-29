@@ -11,13 +11,13 @@ fn shout(text: string) -> string {
 }
 
 fn main() {
-    let xs: List<int> = List.New();
+    const xs: List<int> = List.New();
     xs.Push(1);
     xs.Push(2);
     xs.Push(3);
     xs.Push(4);
 
-    let evens = xs.Where(is_even);
+    const evens = xs.Where(is_even);
     Io.Println(evens);
     Io.Println(evens.Map(square));
     Io.Println(xs.Any(is_even));

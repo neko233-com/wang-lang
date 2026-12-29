@@ -17,7 +17,7 @@ fn pair(a: int32, b: int32) -> int32 {
 }
 
 fn main() {
-    let m: Map<string, int32> = Map.New();
+    const m: Map<string, int32> = Map.New();
     m.Set("present", 0);
     Io.Println(pair(read_value(m), after_read()));
 }

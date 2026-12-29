@@ -13,10 +13,10 @@ fn read_child(h: Holder) -> int32 {
 
 @Test
 fn probe_field() {
-    let a = Rc.New(new A { n: 7 });
-    let w = a.Downgrade();
+    const a = Rc.New(new A { n: 7 });
+    const w = a.Downgrade();
     AssertEq(w.StrongCount(), 1);
-    let h = new Holder { child: w.Upgrade() };
+    const h = new Holder { child: w.Upgrade() };
     AssertEq(w.StrongCount(), 2);
     AssertEq(read_child(h), 7);
     h.child = Option.None();

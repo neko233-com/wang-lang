@@ -6,16 +6,16 @@
 import timer;
 
 fn main() {
-    let s = timer.schedule(0, 32);
+    const s = timer.schedule(0, 32);
     s.every("save", 5, 10);
     s.after("reconnect", 8);
     s.cancel("reconnect");
 
-    let frame = s.advance(36, 4);
+    const frame = s.advance(36, 4);
     if (!frame.ok) { Io.Println(frame.code); return; }
     var i: int32 = 0;
     while (i < frame.events.Len()) {
-        let event = frame.events.Get(i);
+        const event = frame.events.Get(i);
         Io.Println(event.key + " skipped=" + ToString(event.skipped)); // save skipped=3
         i += 1;
     }

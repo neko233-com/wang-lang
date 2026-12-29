@@ -19,12 +19,12 @@ fn equal(trace: Channel<int>) {
 }
 
 fn already_failed(trace: Channel<int>) -> int {
-    let zero = mark(trace, 6, 0);
+    const zero = mark(trace, 6, 0);
     return 1 / zero;
 }
 
 fn worker(owner: Arc<int>, trace: Channel<int>, kind: int) {
-    let keep = owner.Clone();
+    const keep = owner.Clone();
     trace.Send(keep.Get());
     if (kind == 1) {
         Assert(condition(trace));
@@ -49,9 +49,9 @@ fn assert_failed(task: Task) {
 
 @Test
 fn assertions_take_the_checked_edge_and_cleanup_before_join_returns() {
-    let owner = Arc.New(41);
-    let before = owner.StrongCount();
-    let trace: Channel<int> = Channel.Create(8);
+    const owner = Arc.New(41);
+    const before = owner.StrongCount();
+    const trace: Channel<int> = Channel.Create(8);
 
     assert_failed(Task.LaunchFallible(worker, owner, trace, 1));
     AssertEq(trace.Len(), 2);
@@ -91,14 +91,14 @@ fn linked(owner: Arc<int>, trace: Channel<int>, release: Channel<int>, handles: 
 
 @Test
 fn a_failed_assertion_rolls_up_without_cancelling_its_sibling() {
-    let owner = Arc.New(53);
-    let before = owner.StrongCount();
-    let trace: Channel<int> = Channel.Create(8);
-    let release: Channel<int> = Channel.Create(1);
-    let handles: Channel<Task> = Channel.Create(2);
-    let parent = Task.LaunchScoped(linked, owner, trace, release, handles);
-    let child = handles.Receive();
-    let sibling = handles.Receive();
+    const owner = Arc.New(53);
+    const before = owner.StrongCount();
+    const trace: Channel<int> = Channel.Create(8);
+    const release: Channel<int> = Channel.Create(1);
+    const handles: Channel<Task> = Channel.Create(2);
+    const parent = Task.LaunchScoped(linked, owner, trace, release, handles);
+    const child = handles.Receive();
+    const sibling = handles.Receive();
     assert_failed(child);
     Assert(!parent.IsDone());
     Assert(!sibling.IsCancelled());

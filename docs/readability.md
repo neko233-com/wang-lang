@@ -67,11 +67,11 @@ fn frame_once(scene: Scene, cam: Camera, img: Image, st: RenderStats) -> int64 {
 
 ```wang
 fn feed_inspector(batch: Batch, e: Entity, x: int64, y: int64) {
-    let rows = List.New();
+    const rows = List.New();
     rows.push("Pos");
     rows.push("Rot");
     rows.push("Scl");
-    let i = 0;
+    const i = 0;
     while (i < rows.len()) {
         text_row(batch, x, y + i * 12, rows.get(i));
         i = i + 1;

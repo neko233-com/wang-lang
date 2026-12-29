@@ -5,11 +5,11 @@
 // ---- 字符串 ----
 @Test
 fn string_concat_equality_and_unicode() {
-    let a = "王";
-    let b = "233";
-    let joined = a + "-" + b;
+    const a = "王";
+    const b = "233";
+    const joined = a + "-" + b;
     AssertEq(joined, "王-233");
-    let copy = joined;
+    const copy = joined;
     AssertEq(joined, copy);
     Assert(joined != "other");
 }
@@ -17,20 +17,20 @@ fn string_concat_equality_and_unicode() {
 // ---- 容器 ----
 @Test
 fn map_queue_and_list_shared_slots() {
-    let counts: Map<string, int64> = Map.New();
+    const counts: Map<string, int64> = Map.New();
     counts.Set("a", 1);
     counts.Set("b", 2);
     AssertEq(counts.GetOr("a", 0), 1);
     AssertEq(counts.GetOr("missing", 9), 9);
     AssertEq(counts.Len(), 2);
 
-    let q: Queue<int64> = Queue.New();
+    const q: Queue<int64> = Queue.New();
     q.Enqueue(10);
     q.Enqueue(20);
     AssertEq(q.Dequeue(), 10);
     AssertEq(q.Pop(), 20);
 
-    let items: List<string> = List.New();
+    const items: List<string> = List.New();
     items.Push("x");
     items.Push("y");
     AssertEq(items.Get(1), "y");
@@ -46,7 +46,7 @@ fn divide(n: int32) -> Result<int32, int16> {
 }
 
 fn chain(n: int32) -> Result<int32, int16> {
-    let v = Result.Try(divide(n));
+    const v = Result.Try(divide(n));
     return Result.Ok(v + 1);
 }
 
@@ -68,7 +68,7 @@ fn noop() {}
 
 @Test
 fn plain_task_join_completes() {
-    let task = Task.Launch(noop);
+    const task = Task.Launch(noop);
     Assert(task.Join());
     Assert(task.IsCompleted());
 }

@@ -13,7 +13,7 @@ fn stock(selected: bool) -> Stock {
 fn lookup(id: int32, limit: int32) -> Option<int64> {
     var i = 0;
     while (i < limit) {
-        let row = stock(i == 0);
+        const row = stock(i == 0);
         if (row.id == id) {
             return Option.Some(row.count);
         }
@@ -44,16 +44,16 @@ fn increment(value: int64) -> int64 {
 
 @Test
 fn callbacks_and_owners_receive_real_values() {
-    let items: List<int64> = List.New();
+    const items: List<int64> = List.New();
     items.Push(3);
     items.Push(7);
-    let mapped = items.Map(increment);
+    const mapped = items.Map(increment);
     AssertEq(mapped[0], 4);
     AssertEq(mapped[1], 8);
-    let owner: rc<int64> = Rc.New(mapped[0]);
-    let shared: arc<int64> = Arc.New(mapped[1]);
-    let frame = Arena.Begin();
-    let row: arenaref<int64> = frame.Alloc(owner.Get() + shared.Get());
+    const owner: rc<int64> = Rc.New(mapped[0]);
+    const shared: arc<int64> = Arc.New(mapped[1]);
+    const frame = Arena.Begin();
+    const row: arenaref<int64> = frame.Alloc(owner.Get() + shared.Get());
     AssertEq(row.Get(), 12);
     frame.End();
 }
@@ -73,11 +73,11 @@ fn retain_value(input: any) -> any {
 fn statements_and_dynamic_arguments_remain_valid() {
     calls = 0;
     note();
-    let scalar: any = retain_value(7);
-    let values = [1, 2];
-    let sequence: any = retain_value(values);
+    const scalar: any = retain_value(7);
+    const values = [1, 2];
+    const sequence: any = retain_value(values);
     AssertEq(calls, 3);
-    let object = Json.Order.New();
+    const object = Json.Order.New();
     Json.Order.Set(object, "id", 7);
     AssertEq(Json.Order.AsI64(Json.Order.Get(object, "id")), 7);
 }

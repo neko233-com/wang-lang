@@ -8,10 +8,10 @@ import soa;
 
 fn main() {
     // 表默认填零。三个顶点依次为 (0,0)、(8,0)、(0,8)。
-    let map = soa.int32_table(3, 2);
+    const map = soa.int32_table(3, 2);
     map.set(0, 1, 8);
     map.set(1, 2, 8);
-    let p = hit2d.point(3, 4);
+    const p = hit2d.point(3, 4);
     AssertEq(hit2d.locate(map, 0, 1, 0, 3, 3, p), 1);
 }
 ```
@@ -51,8 +51,8 @@ fn main() {
 例如[地图示例的内院](../examples/SelectRegion.wang)从行 1 开始，外圈占 4 行，内圈占 4 行：
 
 ```wang
-let rings: [int32] = [4, 4];
-let result = hit2d.locate_rings(map, 1, 2, 1, 8, rings, 8, hit2d.point(6, 6));
+const rings: [int32] = [4, 4];
+const result = hit2d.locate_rings(map, 1, 2, 1, 8, rings, 8, hit2d.point(6, 6));
 AssertEq(result, 0); // 在内院里，不在地面上
 ```
 

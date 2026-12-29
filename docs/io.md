@@ -146,15 +146,15 @@ import io;
 import fs;
 
 fn main() {
-    let dir = fs.temp_dir("io-demo");
-    let path = fs.join(dir, "demo.txt");
+    const dir = fs.temp_dir("io-demo");
+    const path = fs.join(dir, "demo.txt");
 
-    let w = io.open(path, "w");
+    const w = io.open(path, "w");
     io.write(w, "hello ");
     io.write(w, "wang");
     io.close(w);
 
-    let r = io.open(path, "r");
+    const r = io.open(path, "r");
     io.seek(r, 6, 0);
     Io.Println(io.read(r, 16)); // wang
     io.close(r);

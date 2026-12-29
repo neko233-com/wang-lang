@@ -2,7 +2,7 @@ import "reflect-distinct-classes/Left.wang" as left;
 import "reflect-distinct-classes/Right.wang" as right;
 
 class Summary {
-    @column("code", "units")
+    @Column("code", "units")
     count: int32;
 }
 
@@ -12,16 +12,16 @@ fn mark(text: string) -> string {
 }
 
 fn main() {
-    let a = new left.Cell { a: 17 };
-    let b = new right.Cell { b: 25 };
-    let summary = new Summary { count: a.a + b.b };
-    let target = "type:Summary";
-    let names = Reflect.Fields(target);
-    let tags = Reflect.FieldAnnotations(target, "count");
-    let column = Reflect.FieldGet(mark(target), mark("count"), mark("column"), mark("+001"));
-    let missing = Reflect.FieldType(mark("Unknown"), "absent");
+    const a = new left.Cell { a: 17 };
+    const b = new right.Cell { b: 25 };
+    const summary = new Summary { count: a.a + b.b };
+    const target = "type:Summary";
+    const names = Reflect.Fields(target);
+    const tags = Reflect.FieldAnnotations(target, "count");
+    const column = Reflect.FieldGet(mark(target), mark("count"), mark("Column"), mark("+001"));
+    const missing = Reflect.FieldType(mark("Unknown"), "absent");
     AssertEq(names[0], "count");
-    AssertEq(tags[0], "column");
+    AssertEq(tags[0], "Column");
     AssertEq(Reflect.FieldType("Summary", "count"), "int32");
     AssertEq(Reflect.FieldType(target, "count"), "int32");
     AssertEq(column, "units");

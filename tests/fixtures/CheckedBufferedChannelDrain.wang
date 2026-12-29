@@ -27,11 +27,11 @@ fn fallback(label: int32) -> int64 {
 }
 
 fn main() {
-    let mailbox: Channel<int64> = Channel.Create(2);
-    let alias = mailbox;
-    let separate: Channel<int64> = Channel.Create(1);
-    let producer = Task.Launch(publish, mailbox);
-    let closed = observe_close(alias);
+    const mailbox: Channel<int64> = Channel.Create(2);
+    const alias = mailbox;
+    const separate: Channel<int64> = Channel.Create(1);
+    const producer = Task.Launch(publish, mailbox);
+    const closed = observe_close(alias);
     if (closed) {
         Io.Println(alias.IsClosed());
         Io.Println(alias.IsClosedForReceive());
@@ -42,7 +42,7 @@ fn main() {
         Io.Println(alias.ReceiveOr(fallback(40)));
         Io.Println(mailbox.Size());
     }
-    let joined = producer.Join();
+    const joined = producer.Join();
     Assert(closed);
     Io.Println(joined);
 }

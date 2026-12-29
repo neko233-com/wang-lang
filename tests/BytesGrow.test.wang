@@ -8,13 +8,13 @@ fn first(window: memview) -> int32 {
 }
 
 fn exercise_growth() {
-    let data = Bytes.New(2);
+    const data = Bytes.New(2);
     data[0] = 40;
     data[1] = 255;
     AssertEq(Bytes.WithWriteWindow(data, 0, 1, patch), 41);
     AssertEq(Bytes.WithReadWindow(data, 0, 1, first), 41);
-    let target: int32 = 5;
-    let grew = Bytes.TryGrow(data, target);
+    const target: int32 = 5;
+    const grew = Bytes.TryGrow(data, target);
     Assert(grew);
     AssertEq(data.Len(), 5);
     AssertEq(data[0], 41);
@@ -24,20 +24,20 @@ fn exercise_growth() {
     AssertEq(data[4], 0);
     AssertEq(Bytes.WithWriteWindow(data, 4, 5, patch), 1);
 
-    let same = Bytes.TryGrow(data, 5);
-    let shorter = Bytes.TryGrow(data, 3);
+    const same = Bytes.TryGrow(data, 5);
+    const shorter = Bytes.TryGrow(data, 3);
     Assert(same);
     Assert(!shorter);
     AssertEq(data.Len(), 5);
     AssertEq(Bytes.WithReadWindow(data, 4, 5, first), 1);
-    let again = Bytes.TryGrow(data, 9);
+    const again = Bytes.TryGrow(data, 9);
     Assert(again);
     AssertEq(data.Len(), 9);
     AssertEq(data[4], 1);
     AssertEq(data[8], 0);
 
     // Raw views can only follow the last growth of this allocation.
-    let tail = data.View().Sub(7, 9);
+    const tail = data.View().Sub(7, 9);
     tail.Set(0, 31);
     AssertEq(data[7], 31);
 }

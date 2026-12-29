@@ -12,21 +12,21 @@ fn not_ready(step: framing.FrameWindow, ok: bool, code: string, offset: int32) {
 }
 
 fn inspect_two(format: string, packet: string, header: int32) {
-    let data = Crypto.HexDecodeBytes(packet);
-    let start: int32 = 1;
-    let count = data.Len() - 2;
+    const data = Crypto.HexDecodeBytes(packet);
+    const start: int32 = 1;
+    const count = data.Len() - 2;
     not_ready(framing.inspect_window(format, data, start, header - 1, 2), true, "incomplete_header", start);
     not_ready(framing.inspect_window(format, data, start, header + 1, 2), true, "incomplete_payload", start);
     not_ready(framing.inspect_window(format, data, start, count, 1), false, "too_large", start);
 
-    let first = framing.inspect_window(format, data, start, count, 2);
+    const first = framing.inspect_window(format, data, start, count, 2);
     Assert(first.ok && first.ready);
     AssertEq(first.code, "");
     AssertEq(first.payload_offset, start + header);
     AssertEq(first.payload_count, 2);
     AssertEq(binary.read_be(data, first.payload_offset, first.payload_count), 255);
     AssertEq(first.next, start + header + 2);
-    let empty = framing.inspect_window(format, data, first.next, start + count - first.next, 0);
+    const empty = framing.inspect_window(format, data, first.next, start + count - first.next, 0);
     Assert(empty.ok && empty.ready);
     AssertEq(empty.payload_count, 0);
     AssertEq(empty.next, start + count);
@@ -35,7 +35,7 @@ fn inspect_two(format: string, packet: string, header: int32) {
 }
 
 fn inspect_varint_boundaries() {
-    let two = Crypto.HexDecodeBytes("a180017f");
+    const two = Crypto.HexDecodeBytes("a180017f");
     not_ready(framing.inspect_window("varint", two, 1, 1, 128), true, "incomplete_header", 1);
     not_ready(framing.inspect_window("varint", two, 1, 2, 128), true, "incomplete_payload", 1);
     not_ready(framing.inspect_window("varint", two, 1, 2, 127), false, "too_large", 1);
@@ -46,18 +46,18 @@ fn inspect_varint_boundaries() {
     not_ready(framing.inspect_window("varint", Crypto.HexDecodeBytes("8000"), 0, 2, 128), false, "non_canonical", 0);
     not_ready(framing.inspect_window("varint", Crypto.HexDecodeBytes("80808080808080808002"), 0, 10, 128), false, "overflow", 0);
     not_ready(framing.inspect_window("varint", Crypto.HexDecodeBytes("80808080808080808001"), 0, 10, 128), false, "too_large", 0);
-    let oversized = Crypto.HexDecodeBytes("ffffffff");
+    const oversized = Crypto.HexDecodeBytes("ffffffff");
     not_ready(framing.inspect_window("le", oversized, 0, 4, 2147483647), false, "too_large", 0);
     not_ready(framing.inspect_window("be", oversized, 0, 4, 2147483647), false, "too_large", 0);
 
-    let full = Bytes.New(132);
+    const full = Bytes.New(132);
     full[0] = 161;
     full[1] = 128;
     full[2] = 1;
     full[3] = 17;
     full[130] = 255;
     full[131] = 127;
-    let observed = framing.inspect_window("varint", full, 1, 130, 128);
+    const observed = framing.inspect_window("varint", full, 1, 130, 128);
     Assert(observed.ok && observed.ready);
     AssertEq(observed.payload_offset, 3);
     AssertEq(observed.payload_count, 128);

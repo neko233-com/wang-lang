@@ -11,7 +11,7 @@ fn payload(value: uint64) -> uint64 {
 }
 
 fn choose(absent: bool, inner: bool, guard_value: bool, word: uint64) -> Option<uint64> {
-    let result = match (note(1, absent)) {
+    const result = match (note(1, absent)) {
         true => match (note(2, inner)) {
             true if (note(3, guard_value)) => match (note(4, true)) {
                 true => Option.None(),
@@ -33,7 +33,7 @@ fn unwrap(value: Option<uint64>) -> uint64 {
 }
 
 fn main() {
-    let max: uint64 = 18446744073709551615;
+    const max: uint64 = 18446744073709551615;
     trace = 0;
     Io.Println(unwrap(choose(true, true, true, max)));
     Io.Println(trace);

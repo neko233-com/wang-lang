@@ -5,8 +5,8 @@ import ticktrace;
 // 0 is no action, 1 turns, 2 dashes. The tick duration is input data.
 @Pure @Deterministic
 fn recorded_input(frame: int64) -> int64 {
-    let ticks = 1 + (frame + 1) % 3;
-    let phase = frame % 4;
+    const ticks = 1 + (frame + 1) % 3;
+    const phase = frame % 4;
     if (phase == 0) { return ticks * 16 + 6; } // turn, then dash
     if (phase == 1) { return ticks * 16 + 4; } // turn
     if (phase == 2) { return ticks * 16 + 8; } // dash
@@ -28,30 +28,30 @@ fn move_by(pos: int64, facing: int64, cells: int64) -> int64 {
 @Pure @Deterministic
 fn apply_input(state: int64, action: int64) -> int64 {
     if (action == 0) { return state; }
-    let rng = state / 32768;
-    let facing = state % 2;
-    let stamina = state / 2 % 16;
-    let pos = state / 32 % 1024;
+    const rng = state / 32768;
+    const facing = state % 2;
+    const stamina = state / 2 % 16;
+    const pos = state / 32 % 1024;
     if (action == 1) { return checkpoint(rng, pos, stamina, 1 - facing); }
-    let next = move_by(pos, facing, 1 + stamina % 3);
+    const next = move_by(pos, facing, 1 + stamina % 3);
     if (stamina == 0) { return checkpoint(rng, next, 0, facing); }
     return checkpoint(rng, next, stamina - 1, facing);
 }
 
 @Pure @Deterministic
 fn arena_tick(state: int64, ticks: int64, first: int64, second: int64) -> int64 {
-    let after_first = apply_input(state, first);
-    let after = apply_input(after_first, second);
-    let rng = minstd.step(after / 32768);
-    let facing = after % 2;
+    const after_first = apply_input(state, first);
+    const after = apply_input(after_first, second);
+    const rng = minstd.step(after / 32768);
+    const facing = after % 2;
     var stamina = after / 2 % 16;
     if (rng % 7 == 0 && stamina < 15) { stamina += 1; }
-    let pos = move_by(after / 32 % 1024, facing, ticks);
+    const pos = move_by(after / 32 % 1024, facing, ticks);
     return checkpoint(rng, pos, stamina, facing);
 }
 
 fn input_tape() -> List<int64> {
-    let tape: List<int64> = List.New();
+    const tape: List<int64> = List.New();
     var frame: int64 = 1;
     while (frame <= 10000) {
         tape.Push(recorded_input(frame));
@@ -61,14 +61,14 @@ fn input_tape() -> List<int64> {
 }
 
 fn record(seed: int64, tape: ReadOnlyList<int64>, reverse_at: int32) -> List<int64> {
-    let log: List<int64> = List.New();
+    const log: List<int64> = List.New();
     var state = checkpoint(seed, 1020, 5, 0);
     var i: int32 = 0;
     while (i < tape.Len()) {
-        let input = tape.Get(i);
-        let ticks = input / 16;
-        let first = input / 4 % 4;
-        let second = input % 4;
+        const input = tape.Get(i);
+        const ticks = input / 16;
+        const first = input / 4 % 4;
+        const second = input % 4;
         // The control reads the same immutable tape and changes only the
         // order of two valid, separately applied actions at one frame.
         if (i + 1 == reverse_at) {
@@ -83,25 +83,25 @@ fn record(seed: int64, tape: ReadOnlyList<int64>, reverse_at: int32) -> List<int
 }
 
 fn main() {
-    let tape = input_tape();
+    const tape = input_tape();
     AssertEq(tape.Len(), 10000);
     AssertEq(tape.Get(4999) % 16, 6);
-    let baseline = record(233, tape, 0);
-    let replay = record(233, tape, 0);
-    let reordered = record(233, tape, 5000);
+    const baseline = record(233, tape, 0);
+    const replay = record(233, tape, 0);
+    const reordered = record(233, tape, 5000);
     AssertEq(baseline.Len(), 10000);
     AssertEq(replay.Len(), 10000);
     AssertEq(reordered.Len(), 10000);
-    let same = ticktrace.first_difference(baseline, replay, 10000);
+    const same = ticktrace.first_difference(baseline, replay, 10000);
     AssertEq(same.code, "");
     AssertEq(same.frame, 0);
     Assert(!same.has_expected && !same.has_actual);
-    let hold = ticktrace.first_difference(baseline, replay, 9999);
+    const hold = ticktrace.first_difference(baseline, replay, 9999);
     AssertEq(hold.code, "frame_limit");
     AssertEq(hold.frame, 0);
     Assert(!hold.has_expected && !hold.has_actual);
 
-    let first = ticktrace.first_difference(baseline, reordered, 10000);
+    const first = ticktrace.first_difference(baseline, reordered, 10000);
     AssertEq(first.code, "different_state");
     AssertEq(first.frame, 5000);
     Assert(first.has_expected && first.has_actual);
@@ -109,15 +109,15 @@ fn main() {
     AssertEq(first.actual, 54957569379168);
     AssertEq(baseline.Get(9999), 22536922733280);
 
-    let short: List<int64> = List.New();
+    const short: List<int64> = List.New();
     short.Push(baseline.Get(0));
     short.Push(baseline.Get(1));
-    let head: List<int64> = List.New();
+    const head: List<int64> = List.New();
     head.Push(baseline.Get(0));
     head.Push(baseline.Get(1));
     head.Push(baseline.Get(2));
-    let missing_actual = ticktrace.first_difference(head, short, 3);
-    let missing_expected = ticktrace.first_difference(short, head, 3);
+    const missing_actual = ticktrace.first_difference(head, short, 3);
+    const missing_expected = ticktrace.first_difference(short, head, 3);
     AssertEq(missing_actual.code, "missing_actual");
     AssertEq(missing_actual.frame, 3);
     Assert(missing_actual.has_expected && !missing_actual.has_actual);
@@ -131,16 +131,16 @@ fn main() {
     // place during any simulation; emit each full checkpoint after replay.
     var i: int32 = 0;
     while (i < baseline.Len()) {
-        let frame = i + 1;
-        let state = baseline.Get(i);
+        const frame = i + 1;
+        const state = baseline.Get(i);
         Io.Println("{frame}:{state}");
         i += 1;
     }
-    let at = first.frame;
-    let expected = first.expected;
-    let actual = first.actual;
+    const at = first.frame;
+    const expected = first.expected;
+    const actual = first.actual;
     Io.Println("first:{at}:{expected}:{actual}");
-    let a = missing_actual.frame;
-    let b = missing_expected.frame;
+    const a = missing_actual.frame;
+    const b = missing_expected.frame;
     Io.Println("missing:{a}:{b}");
 }

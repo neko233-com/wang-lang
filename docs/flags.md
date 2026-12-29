@@ -6,13 +6,13 @@
 import flags;
 
 fn main() {
-    let p = flags.parser("build [options] FILE");
+    const p = flags.parser("build [options] FILE");
     p.flag("verbose", "v", "Show steps");
     p.many("define", "D", "KEY=VALUE", "Set property");
     p.option("output", "o", "PATH", "Output file");
     p.require("output");
 
-    let args = p.parse(["-vDmode=fast", "-D", "tag=a=b", "--output=a b", "--", "-input"]);
+    const args = p.parse(["-vDmode=fast", "-D", "tag=a=b", "--output=a b", "--", "-input"]);
     if (!args.ok) {
         Io.Println(args.error);
         Io.Println(p.usage());

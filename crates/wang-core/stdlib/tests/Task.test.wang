@@ -9,10 +9,10 @@ fn worker(ch: Channel<int>) {
 
 @Test
 fn launch_join_completes_and_state_visible() {
-    let ch: Channel<int> = Channel.Create(1);
-    let t: Task = Task.Launch(worker, ch);
-    let value = ch.Receive();
+    const ch: Channel<int> = Channel.Create(1);
+    const t: Task = Task.Launch(worker, ch);
+    const value = ch.Receive();
     Assert(value == 41);
-    let joined = t.Join();
+    const joined = t.Join();
     Assert(joined == true);
 }

@@ -54,7 +54,7 @@ error: runtime error: log message has 2 placeholder(s) `{}` but 1 argument(s)
 `Log.InfoFields(message, fields)` 使用 INFO；`Log.Event(level, message, fields)` 接收动态级别。两者都把消息当作字面文本，`{}` 不触发占位符替换。参数先求值一次；低于阈值时跳过字段渲染与写入。
 
 ```wang
-let fields = Json.Parse(r#"{"player":"Neko","level":42}"#);
+const fields = Json.Parse(r#"{"player":"Neko","level":42}"#);
 Log.InfoFields("player joined", fields);
 Log.Event("warning", "player left", fields);
 ```

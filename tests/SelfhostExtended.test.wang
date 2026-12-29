@@ -7,18 +7,18 @@ import "../selfhost/Eval.wang" as eval;
 import "../selfhost/Modules.wang" as modules;
 
 fn runSrc(src: string) -> int64 {
-    let stmts = parser.parse_program(src);
+    const stmts = parser.parse_program(src);
     return eval.eval_program(stmts);
 }
 
 fn runLimited(src: string, limit: int32) -> eval.Flow {
-    let stmts = parser.parse_program(src);
+    const stmts = parser.parse_program(src);
     return eval.eval_program_ex(stmts, limit);
 }
 
 @Test
 fn ext_if_else_both_branches() {
-    AssertEq(runSrc("let a = 2; let b = 7; if (a > 5) \{ a \} else \{ a + 1 \} if (b > 5) \{ b * 2 \} else \{ b \}"), 14);
+    AssertEq(runSrc("const a = 2; const b = 7; if (a > 5) \{ a \} else \{ a + 1 \} if (b > 5) \{ b * 2 \} else \{ b \}"), 14);
 }
 
 @Test
@@ -29,7 +29,7 @@ fn ext_all_comparisons() {
 
 @Test
 fn ext_while_bounded() {
-    AssertEq(runSrc("let i = 0; let s = 0; while (i < 5) \{ let s = s + i; let i = i + 1; \} s"), 10);
+    AssertEq(runSrc("const i = 0; const s = 0; while (i < 5) \{ const s = s + i; const i = i + 1; \} s"), 10);
 }
 
 @Test
@@ -46,20 +46,20 @@ fn ext_nested_calls() {
 
 @Test
 fn ext_step_budget_bounds_infinite_loop() {
-    let f = runLimited("while (1) \{ \}", 5);
+    const f = runLimited("while (1) \{ \}", 5);
     AssertEq(f.overflow, 1);
     Assert(f.steps > 5);
-    let g = runLimited("let i = 0; while (i < 3) \{ let i = i + 1; \} i", 100);
+    const g = runLimited("const i = 0; while (i < 3) \{ const i = i + 1; \} i", 100);
     AssertEq(g.overflow, 0);
     AssertEq(g.value, 3);
 }
 
 @Test
 fn ext_merge_sources_is_pure() {
-    let parts: List<string> = List.New();
+    const parts: List<string> = List.New();
     parts.Push("fn inc(n) \{ return n + 1; \}\n");
     parts.Push("inc(41)\n");
-    let src = modules.merge_sources(parts);
+    const src = modules.merge_sources(parts);
     AssertEq(runSrc(src), 42);
 }
 
@@ -75,13 +75,13 @@ fn ext_mutation_unary_and_remainder() {
 fn ext_loop_control_is_local() {
     AssertEq(runSrc("var i = 0; var n = 0; while (i < 3) \{ i += 1; while (1) \{ if (i == 2) \{ break; \} n += 1; break; \} \} n"), 2);
     AssertEq(runSrc("fn pick() \{ var n = 0; while (1) \{ n += 1; if (n < 4) \{ continue; \} return n; \} \} pick()"), 4);
-    let limited = runLimited("while (1) \{ continue; \}", 40);
+    const limited = runLimited("while (1) \{ continue; \}", 40);
     AssertEq(limited.overflow, 1);
 }
 
 @Test
 fn ext_arithmetic_regression() {
     AssertEq(runSrc("1+2*3"), 7);
-    AssertEq(runSrc("let n = 20 / 3; n"), 6);
+    AssertEq(runSrc("const n = 20 / 3; n"), 6);
     AssertEq(runSrc("10 - 2 - 3"), 5);
 }

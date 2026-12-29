@@ -20,7 +20,7 @@ fn uri_escape_modes() {
 
 @Test
 fn uri_ordered_form() {
-    let params = uri.form("&tag=a%26b&&tag=+&empty=&flag&=v&x%3Dy=a=b&", 6);
+    const params = uri.form("&tag=a%26b&&tag=+&empty=&flag&=v&x%3Dy=a=b&", 6);
     Assert(params.ok);
     AssertEq(params.pairs.Len(), 6);
     AssertEq(params.values("tag").Join("|"), "a&b| ");
@@ -38,14 +38,14 @@ fn uri_ordered_form() {
     AssertEq(uri.form("a&b", 1).code, "too_many_pairs");
     AssertEq(uri.form("a&b", 1).pairs.Len(), 0);
     AssertEq(uri.form("a&%=1", 2).code, "bad_escape");
-    let bad = uri.form("ok=yes&name=%ED%A0%80", 2);
+    const bad = uri.form("ok=yes&name=%ED%A0%80", 2);
     Assert(!bad.ok);
     AssertEq(bad.code, "invalid_utf8");
     AssertEq(bad.pairs.Len(), 0);
 }
 
 fn roundtrip(raw: string) {
-    let ref = uri.parse(raw);
+    const ref = uri.parse(raw);
     Assert(ref.ok);
     AssertEq(ref.text(), raw);
 }
@@ -60,7 +60,7 @@ fn uri_preserves_spelling_and_empty_parts() {
     roundtrip("https://[::ffff:192.0.2.1]/");
     roundtrip("https://[1:2:3:4:5:6:7:8]:65535/");
     roundtrip("//127.0.0.1/hello");
-    let ref = uri.parse("//[2001:db8::1]:8080/path?#");
+    const ref = uri.parse("//[2001:db8::1]:8080/path?#");
     Assert(ref.ok);
     AssertEq(ref.host, "[2001:db8::1]");
     AssertEq(ref.port, "8080");
@@ -72,7 +72,7 @@ fn uri_preserves_spelling_and_empty_parts() {
 }
 
 fn rejects(raw: string, reason: string) {
-    let ref = uri.parse(raw);
+    const ref = uri.parse(raw);
     Assert(!ref.ok);
     AssertEq(ref.code, reason);
     AssertEq(ref.text(), "");
@@ -109,7 +109,7 @@ fn uri_rejects_invalid_inputs() {
 }
 
 fn resolved(ref: string, expected: string) {
-    let link = uri.resolve("https://shop.test:443/a/b/c?q=1#old", ref);
+    const link = uri.resolve("https://shop.test:443/a/b/c?q=1#old", ref);
     Assert(link.ok);
     AssertEq(link.text(), expected);
 }

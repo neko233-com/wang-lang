@@ -13,11 +13,11 @@ fn signed(ok: bool, value: int) -> int {
 }
 
 async fn work(first: Task, second: Task, out: Channel<int>, owner: Arc<int>) {
-    let first_ok = await first.Join();
-    let retained = owner.Clone();
-    let saved = signed(first_ok, retained.Get() + 1);
+    const first_ok = await first.Join();
+    const retained = owner.Clone();
+    const saved = signed(first_ok, retained.Get() + 1);
     out.TrySend(saved);
-    let second_ok = await second.Await();
+    const second_ok = await second.Await();
     out.TrySend(signed(second_ok, saved + retained.Get()));
 }
 
@@ -35,42 +35,42 @@ fn consume(a: int, b: int, c: int) {
 }
 
 async fn partial(first: Task, second: Task, owner: Arc<int>, divisor: int) {
-    let a = await first.Join();
-    let held = owner.Clone();
-    let saved = divide(divisor);
-    let b = await Task.Join(second);
+    const a = await first.Join();
+    const held = owner.Clone();
+    const saved = divide(divisor);
+    const b = await Task.Join(second);
     Io.Println("unexpected-middle-continuation");
 }
 
 async fn final_trap(first: Task, second: Task, owner: Arc<int>, divisor: int) {
-    let a = await Task.Join(first);
-    let held = owner.Clone();
-    let saved = held.Get() + 3;
-    let b = await second.Join();
+    const a = await Task.Join(first);
+    const held = owner.Clone();
+    const saved = held.Get() + 3;
+    const b = await second.Join();
     consume(saved, divide(divisor), never());
 }
 
 async fn drain_two(first: Task, second: Task, out: Channel<int>) {
-    let started = await first.Join();
+    const started = await first.Join();
     out.TrySend(1);
-    let finished = await second.Join();
+    const finished = await second.Join();
     if (started && finished) {
         Io.Println("second-drained");
     }
 }
 
 fn main() {
-    let owner = Arc.New(20);
-    let base = owner.StrongCount();
-    let out: Channel<int> = Channel.Create(4);
-    let ready: Channel<int> = Channel.Create(2);
-    let g1: Channel<int> = Channel.Create(1);
-    let g2: Channel<int> = Channel.Create(1);
-    let a = Task.Launch(gated, ready, g1);
-    let b = Task.Launch(gated, ready, g2);
+    const owner = Arc.New(20);
+    const base = owner.StrongCount();
+    const out: Channel<int> = Channel.Create(4);
+    const ready: Channel<int> = Channel.Create(2);
+    const g1: Channel<int> = Channel.Create(1);
+    const g2: Channel<int> = Channel.Create(1);
+    const a = Task.Launch(gated, ready, g1);
+    const b = Task.Launch(gated, ready, g2);
     ready.Receive();
     ready.Receive();
-    let both = Task.LaunchResumable(work, a, b, out, owner);
+    const both = Task.LaunchResumable(work, a, b, out, owner);
     Assert(!both.IsDone());
     g1.Send(1);
     Io.Println(out.Receive());
@@ -80,11 +80,11 @@ fn main() {
     Io.Println(out.Receive());
     AssertEq(owner.StrongCount(), base);
 
-    let immediate = Task.Launch(done);
+    const immediate = Task.Launch(done);
     Assert(immediate.Join());
-    let pending = Task.Launch(gated, ready, g1);
+    const pending = Task.Launch(gated, ready, g1);
     ready.Receive();
-    let parked = Task.LaunchResumable(work, immediate, pending, out, owner);
+    const parked = Task.LaunchResumable(work, immediate, pending, out, owner);
     Io.Println(out.Receive());
     Assert(!parked.IsDone());
     Assert(pending.Cancel());
@@ -93,23 +93,23 @@ fn main() {
     Io.Println(out.Receive());
     AssertEq(owner.StrongCount(), base);
 
-    let late = Task.Launch(gated, ready, g1);
+    const late = Task.Launch(gated, ready, g1);
     ready.Receive();
-    let second_already = Task.LaunchResumable(work, late, immediate, out, owner);
+    const second_already = Task.LaunchResumable(work, late, immediate, out, owner);
     Assert(late.Cancel());
     Assert(!late.Join());
     Assert(second_already.Join());
     Io.Println(out.Receive());
     Io.Println(out.Receive());
 
-    let same = Task.LaunchResumable(work, immediate, immediate, out, owner);
+    const same = Task.LaunchResumable(work, immediate, immediate, out, owner);
     Assert(same.Join());
     Io.Println(out.Receive());
     Io.Println(out.Receive());
 
-    let hold = Task.Launch(gated, ready, g1);
+    const hold = Task.Launch(gated, ready, g1);
     ready.Receive();
-    let cancelled = Task.LaunchResumable(work, immediate, hold, out, owner);
+    const cancelled = Task.LaunchResumable(work, immediate, hold, out, owner);
     AssertEq(out.Receive(), 21);
     Assert(cancelled.Cancel());
     Assert(!cancelled.Join());
@@ -120,17 +120,17 @@ fn main() {
     Assert(hold.Join());
     AssertEq(out.Len(), 0);
 
-    let fail_mid = Task.LaunchResumable(partial, immediate, immediate, owner, 0);
+    const fail_mid = Task.LaunchResumable(partial, immediate, immediate, owner, 0);
     Assert(!fail_mid.Join());
     Assert(fail_mid.IsFailed());
     AssertEq(owner.StrongCount(), base);
-    let fail_end = Task.LaunchResumable(final_trap, immediate, immediate, owner, 0);
+    const fail_end = Task.LaunchResumable(final_trap, immediate, immediate, owner, 0);
     Assert(!fail_end.Join());
     Assert(fail_end.IsFailed());
     AssertEq(owner.StrongCount(), base);
     Io.Println("two-joins-clean");
 
-    let unjoined = Task.Launch(gated, ready, g2);
+    const unjoined = Task.Launch(gated, ready, g2);
     ready.Receive();
     Task.LaunchResumable(drain_two, immediate, unjoined, out);
     AssertEq(out.Receive(), 1);

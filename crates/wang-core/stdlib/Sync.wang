@@ -44,7 +44,7 @@ pub class Mutex {
 }
 
 pub fn mutex() -> Mutex {
-    let h: int64 = Json.AsI64(expect_ok(Sys.SyncMutexNew()));
+    const h: int64 = Json.AsI64(expect_ok(Sys.SyncMutexNew()));
     return new Mutex { handle: h };
 }
 
@@ -71,7 +71,7 @@ pub class RwLock {
 }
 
 pub fn rwlock() -> RwLock {
-    let h: int64 = Json.AsI64(expect_ok(Sys.SyncRwlockNew()));
+    const h: int64 = Json.AsI64(expect_ok(Sys.SyncRwlockNew()));
     return new RwLock { handle: h };
 }
 
@@ -90,7 +90,7 @@ pub class Semaphore {
 }
 
 pub fn semaphore(permits: int64) -> Semaphore {
-    let h: int64 = Json.AsI64(expect_ok(Sys.SyncSemNew(permits)));
+    const h: int64 = Json.AsI64(expect_ok(Sys.SyncSemNew(permits)));
     return new Semaphore { handle: h };
 }
 
@@ -116,7 +116,7 @@ pub class CondVar {
 }
 
 pub fn condvar() -> CondVar {
-    let h: int64 = Json.AsI64(expect_ok(Sys.SyncCondNew()));
+    const h: int64 = Json.AsI64(expect_ok(Sys.SyncCondNew()));
     return new CondVar { handle: h };
 }
 
@@ -137,7 +137,7 @@ pub class Once {
 }
 
 pub fn once() -> Once {
-    let h: int64 = Json.AsI64(expect_ok(Sys.SyncOnceNew()));
+    const h: int64 = Json.AsI64(expect_ok(Sys.SyncOnceNew()));
     return new Once { handle: h };
 }
 
@@ -160,7 +160,7 @@ pub class WaitGroup {
 }
 
 pub fn wait_group() -> WaitGroup {
-    let h: int64 = Json.AsI64(expect_ok(Sys.SyncWgNew()));
+    const h: int64 = Json.AsI64(expect_ok(Sys.SyncWgNew()));
     return new WaitGroup { handle: h };
 }
 
@@ -177,7 +177,7 @@ pub class Barrier {
 }
 
 pub fn barrier(parties: int64) -> Barrier {
-    let h: int64 = Json.AsI64(expect_ok(Sys.SyncBarrierNew(parties)));
+    const h: int64 = Json.AsI64(expect_ok(Sys.SyncBarrierNew(parties)));
     return new Barrier { handle: h };
 }
 
@@ -212,7 +212,7 @@ pub class AtomicI64 {
 }
 
 pub fn atomic_i64(initial: int64) -> AtomicI64 {
-    let h: int64 = Json.AsI64(expect_ok(Sys.SyncAtomI64New(initial)));
+    const h: int64 = Json.AsI64(expect_ok(Sys.SyncAtomI64New(initial)));
     return new AtomicI64 { handle: h };
 }
 
@@ -236,7 +236,7 @@ pub class AtomicBool {
 }
 
 pub fn atomic_bool(initial: bool) -> AtomicBool {
-    let h: int64 = Json.AsI64(expect_ok(Sys.SyncAtomBoolNew(initial)));
+    const h: int64 = Json.AsI64(expect_ok(Sys.SyncAtomBoolNew(initial)));
     return new AtomicBool { handle: h };
 }
 

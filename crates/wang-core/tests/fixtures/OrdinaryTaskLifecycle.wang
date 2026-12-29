@@ -7,18 +7,18 @@ fn complete() {
 }
 
 fn main() {
-    let armed: Channel<int> = Channel.Create(1);
-    let release: Channel<int> = Channel.Create(1);
-    let task = Task.LaunchScoped(gated, armed, release);
+    const armed: Channel<int> = Channel.Create(1);
+    const release: Channel<int> = Channel.Create(1);
+    const task = Task.LaunchScoped(gated, armed, release);
     armed.Receive();
     Assert(!task.IsDone());
     Io.Println("task-lifecycle-held");
     release.Send(1);
     Assert(task.Join());
-    let observer = task;
+    const observer = task;
 
     for i in 0..128 {
-        let next = Task.Launch(complete);
+        const next = Task.Launch(complete);
         Assert(next.Join());
     }
 

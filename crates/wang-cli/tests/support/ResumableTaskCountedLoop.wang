@@ -14,34 +14,34 @@ fn must(value: bool) {
 }
 
 async fn counted(first: Task, step: Task, last: Task, owner: Arc<int>) {
-    let start = await first.Join();
-    let held = owner.Clone();
-    let i = held.Get();
+    const start = await first.Join();
+    const held = owner.Clone();
+    const i = held.Get();
     Io.Println("enter counted range");
     for i in 0..8 {
-        let ready = await step.Join();
-        let lexical = held.Clone();
+        const ready = await step.Join();
+        const lexical = held.Clone();
         observe(i, lexical.Get(), ready);
     }
-    let done = await last.Join();
+    const done = await last.Join();
     must(start && done && i == held.Get());
     Io.Println(i);
 }
 
 fn drive(value: int) {
-    let ready: Channel<int> = Channel.Create(3);
-    let fa: Channel<int> = Channel.Create(1);
-    let fb: Channel<int> = Channel.Create(1);
-    let fc: Channel<int> = Channel.Create(1);
-    let a = Task.Launch(gated, ready, fa);
-    let b = Task.Launch(gated, ready, fb);
-    let c = Task.Launch(gated, ready, fc);
+    const ready: Channel<int> = Channel.Create(3);
+    const fa: Channel<int> = Channel.Create(1);
+    const fb: Channel<int> = Channel.Create(1);
+    const fc: Channel<int> = Channel.Create(1);
+    const a = Task.Launch(gated, ready, fa);
+    const b = Task.Launch(gated, ready, fb);
+    const c = Task.Launch(gated, ready, fc);
     ready.Receive();
     ready.Receive();
     ready.Receive();
-    let owner = Arc.New(value);
-    let baseline = owner.StrongCount();
-    let task = Task.LaunchResumable(counted, a, b, c, owner);
+    const owner = Arc.New(value);
+    const baseline = owner.StrongCount();
+    const task = Task.LaunchResumable(counted, a, b, c, owner);
     fa.Send(1);
     fb.Send(1);
     if (value > 0) {

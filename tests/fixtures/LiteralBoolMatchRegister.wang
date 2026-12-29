@@ -13,7 +13,7 @@ fn tick(value: int64) -> int64 {
 fn picked(lo: int64, hi: int64, divisor: int64) -> int64 {
     var total: int64 = 0;
     for i in lo..hi {
-        let value: int64 = match (false) {
+        const value: int64 = match (false) {
             true if (touch()) => tick(100),
             false if (false) => 20 / divisor,
             false if (true) => i + 2,

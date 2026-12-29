@@ -25,7 +25,7 @@
 `strip_ansi(text)` 去掉本包产生的完整样式、清屏、定位、显示和隐藏光标指令，以及 `hyperlink` 的起止标记；保留链接标签与周边文本。可以互相嵌套，例如：
 
 ```wang
-let label = cli.hide_cursor() + cli.hyperlink(cli.bold("图🙂"), "https://example.test/a") + cli.show_cursor();
+const label = cli.hide_cursor() + cli.hyperlink(cli.bold("图🙂"), "https://example.test/a") + cli.show_cursor();
 AssertEq(cli.strip_ansi(label), "图🙂");
 AssertEq(cli.visible_len(label), 2);
 AssertEq(cli.strip_ansi(cli.center(label, 5)), " 图🙂  ");
@@ -61,12 +61,12 @@ import cli;
 fn main() {
     Io.Println(cli.bold(cli.cyan("wang")));
 
-    let table = cli.table(["name", "score"], true);
+    const table = cli.table(["name", "score"], true);
     table.add_row(["Neko", "100"]);
     table.add_row(["Mika", "98"]);
     Io.Println(table.render());
 
-    let bar = cli.progress(10, 20, "build");
+    const bar = cli.progress(10, 20, "build");
     bar.advance(3);
     Io.Println(bar.render());
 

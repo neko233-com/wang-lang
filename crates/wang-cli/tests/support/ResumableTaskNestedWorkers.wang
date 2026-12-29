@@ -14,44 +14,44 @@ fn must(value: bool) {
 }
 
 async fn nested(first: Task, outer: Task, inner: Task, merge: Task) {
-    let a = await first.Join();
+    const a = await first.Join();
     if (decide(a, 1)) {
-        let b = await outer.Join();
-        let local = 23;
+        const b = await outer.Join();
+        const local = 23;
         if (decide(b, 2)) {
-            let c = await inner.Join();
+            const c = await inner.Join();
             must(c && local == 23);
             Io.Println("inner arm completed");
         } else {
-            let c = await first.Join();
+            const c = await first.Join();
             Panic("wrong nested arm");
         }
-        let joined = await merge.Join();
+        const joined = await merge.Join();
         must(joined && local == 23);
     } else {
-        let other = await inner.Join();
+        const other = await inner.Join();
         Panic("wrong outer arm");
     }
-    let z = await first.Join();
+    const z = await first.Join();
     must(z);
     Io.Println("nested converged");
 }
 
 fn main() {
-    let ready: Channel<int> = Channel.Create(4);
-    let ga: Channel<int> = Channel.Create(1);
-    let gb: Channel<int> = Channel.Create(1);
-    let gc: Channel<int> = Channel.Create(1);
-    let gd: Channel<int> = Channel.Create(1);
-    let a = Task.Launch(gated, ready, ga);
-    let b = Task.Launch(gated, ready, gb);
-    let c = Task.Launch(gated, ready, gc);
-    let d = Task.Launch(gated, ready, gd);
+    const ready: Channel<int> = Channel.Create(4);
+    const ga: Channel<int> = Channel.Create(1);
+    const gb: Channel<int> = Channel.Create(1);
+    const gc: Channel<int> = Channel.Create(1);
+    const gd: Channel<int> = Channel.Create(1);
+    const a = Task.Launch(gated, ready, ga);
+    const b = Task.Launch(gated, ready, gb);
+    const c = Task.Launch(gated, ready, gc);
+    const d = Task.Launch(gated, ready, gd);
     ready.Receive();
     ready.Receive();
     ready.Receive();
     ready.Receive();
-    let worker = Task.LaunchResumable(nested, a, b, c, d);
+    const worker = Task.LaunchResumable(nested, a, b, c, d);
     Io.Println("nested baseline");
     while (!Fs.Exists("nested-release-first")) { Time.SleepMs(2); }
     ga.Send(1);

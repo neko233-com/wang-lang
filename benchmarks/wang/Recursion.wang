@@ -8,8 +8,8 @@ fn fib(n: int) -> int64 {
 }
 
 fn main() {
-    let warm = fib(22);
-    let start = Time.NowMs();
-    let result = fib(30);
+    const warm = fib(22);
+    const start = Time.NowMs();
+    const result = fib(30);
     Io.Println("recursion fib30={result} warm={warm} ms={Time.NowMs() - start}");
 }

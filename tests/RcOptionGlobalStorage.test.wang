@@ -13,8 +13,8 @@ fn read_global() -> int32 {
 
 @Test
 fn probe_global() {
-    let a = Rc.New(new A { n: 7 });
-    let w = a.Downgrade();
+    const a = Rc.New(new A { n: 7 });
+    const w = a.Downgrade();
     AssertEq(w.StrongCount(), 1);
     g = w.Upgrade();
     AssertEq(w.StrongCount(), 2);

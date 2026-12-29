@@ -6,23 +6,23 @@ import fs;
 
 @Test
 fn read_text_record_serves_present_file_and_missing_path_without_trap() {
-    let root = fs.temp_dir("errors-fs-read-result");
-    let file = root + "/note.txt";
+    const root = fs.temp_dir("errors-fs-read-result");
+    const file = root + "/note.txt";
 
-    let written = fs.try_write_text(file, "hello");
+    const written = fs.try_write_text(file, "hello");
     Assert(Result.IsOk(written));
     AssertEq(Result.UnwrapOr(written, false), true);
 
-    let present = fs.read_text_record(file);
+    const present = fs.read_text_record(file);
     AssertEq(present.ok, true);
     AssertEq(present.data, "hello");
 
     // `try_read_text` is the public recoverable entry, same record shape.
-    let via_try = fs.try_read_text(file);
+    const via_try = fs.try_read_text(file);
     AssertEq(via_try.ok, true);
     AssertEq(via_try.data, "hello");
 
-    let missing = fs.read_text_record(root + "/does-not-exist.txt");
+    const missing = fs.read_text_record(root + "/does-not-exist.txt");
     AssertEq(missing.ok, false);
     AssertEq(missing.data, "");
 

@@ -53,7 +53,7 @@ import cron;
 import cli;
 
 fn main() {
-    let now = datetime.now();
+    const now = datetime.now();
     Io.Println(now.format("yyyy-MM-dd HH:mm:ss"));
     Io.Println(cron.next("*/15 * * * *", now.to_epoch_ms()));
     Io.Println(cli.bold("wang"));

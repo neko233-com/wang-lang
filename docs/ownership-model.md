@@ -16,29 +16,29 @@ Rust 的心智负担主要来自三件事：
 | `&` / `&mut` 到处出现 | 调用点全是符号噪音 | **参数默认借用（只读）**，写操作显式标 `var` |
 | `&mut` 独占 + NLL 借用检查 | 借用跨语句、跨结构体字段时难推理 | 借用**不跨语句存活**，不能存进字段/容器；需要长生命周期就转移所有权 |
 
-结论：Wang 不引入引用类型。要么拥有（`let a = obj`），要么临时借来看一眼（调用参数）。没有第三种。
+结论：Wang 不引入引用类型。要么拥有（`const a = obj`），要么临时借来看一眼（调用参数）。没有第三种。
 
 ---
 
-## 1.5 可变性用 `val` / `var` 表达，不用 `&mut`
+## 1.5 使用 `const` 和 `var` 声明绑定
 
-Kotlin 的 `val` / `var` 已经把可变性表达清楚了，Wang 直接沿用：
+根据绑定是否需要重新赋值选择关键字。
 
 ```wang
-val hp = 100;        // 不可变绑定（= let）
+const hp = 100;        // 不可变绑定
 var state = new Ctx { n: 0 };   // 可变绑定
 ```
 
-- `val` 是 `let` 的别名，AST 与检查器完全一致；`wang format` 不改写关键字，两种写法都原样保留。
+- `const` 声明不可变绑定，允许使用运行时初始值。`wang format` 不改写关键字。
 - 没有任何位置的 `&mut`：可变性只存在于**绑定**（`var`）和**参数修饰**（`var`，[限定子集](#显式-var-限定子集)）。
 - 对比 Rust：`let mut x = Foo; foo(&mut x);` → Wang `var x = Foo; reset(x);`（`reset(var c: Ctx)` 声明可变借用）。
-- 对比 Kotlin：`val`/`var` 一样；额外多了“单所有者”的移动规则，防止无 GC 下的悬垂。
+- 与 Kotlin 的 `val` 和 `var` 相比，Wang 额外多了“单所有者”的移动规则，防止无 GC 下的悬垂。
 
 ---
 
 ## 2. 五条规则（全部）
 
-1. **每个对象只有一个所有者。** `let b = a;` 把所有权从 `a` 移到 `b`，此后 `a` 失效。
+1. **每个对象只有一个所有者。** `const b = a;` 把所有权从 `a` 移到 `b`，此后 `a` 失效。
 2. **参数默认借用，不转移。** `fn draw(s: Sprite)` 里 `s` 是只读视图；调用方仍然拥有它。要拿走，写 `fn consume(take s: Sprite)`（仅支持下文限定子集）。
 3. **借用不跨语句。** 借来的东西不能存进字段、容器、闭包或返回值；编译器报 `E_BORROW_ESCAPE`。需要留下就转移所有权。
 4. **返回即转移。** `return local` 把所有权交给调用方，不需要任何标注。
@@ -52,8 +52,8 @@ var state = new Ctx { n: 0 };   // 可变绑定
 
 ```wang
 // 所有
-let a = new Ctx { n: 0 };
-let b = a;          // 移动：a 之后不可用
+const a = new Ctx { n: 0 };
+const b = a;          // 移动：a 之后不可用
 b.n = 1;            // ok
 
 // 借用（默认）
@@ -62,15 +62,15 @@ tick(b);             // b 仍可用
 
 // 需要可变借用
 fn reset(var c: Ctx) { c.n = 0; }
-let fresh = new Ctx { n: 1 };
+const fresh = new Ctx { n: 1 };
 reset(fresh);       // 独占借用，返回后 fresh 仍可用
 
 // 需要留下引用 → 直接转移
-let owned = b;       // b 失效，owned 拥有
+const owned = b;       // b 失效，owned 拥有
 
 // 每帧 arena（引擎热路径）
 arena frame {
-    let v = new Vec3 { x: 0.0, y: 0.0, z: 0.0 };
+    const v = new Vec3 { x: 0.0, y: 0.0, z: 0.0 };
     // ... 本帧所有临时对象
 }   // 整块释放，零 GC
 ```
@@ -89,7 +89,7 @@ fn count_and_take(previous: int32, take item: Item) -> int32 {
 }
 
 fn use_item() -> int32 {
-    let item = new Item { count: 21 };
+    const item = new Item { count: 21 };
     return count_and_take(item.count, item);
 }
 ```
@@ -108,7 +108,7 @@ fn update(previous: int32, var item: Item) {
 }
 
 fn use_item() -> int32 {
-    let item = new Item { count: 41 };
+    const item = new Item { count: 41 };
     update(item.count, item);
     return item.count;
 }
@@ -116,7 +116,7 @@ fn use_item() -> int32 {
 
 `var` 形参只借用具体非泛型浅类的句柄，不转移所有权；返回后调用方可继续读取、再借用或显式 `take`。类字段只支持标量、枚举和字符串。函数体可读取并修改这些字段、复制字段值，但不能重绑定形参、保留或返回整个句柄，也不能把句柄转交其他调用（包括另一个 `var` 函数）。与 `take` 一样，仅模块级、直接、同步、无注解的普通函数受支持，原生符号不会导出。按模块可见性允许导入后的直接调用，宿主、任务入口和动态函数值不得绕过检查。
 
-可借用实参必须是尚未暴露且能证明由独立构造得到的局部句柄，或仍拥有的 `take` 形参；不能直接借临时构造、全局、字段、容器或 `any` 句柄。`let`/`var` 局部绑定均可使用，只借用对象本身，不重绑调用方的变量。同一调用从左到右求值：先复制字段再借用可行（上例）；借用一旦开始，后续实参不能再访问同一对象，即使是字段读取。两个独立对象可以同时借用。此有限证明不需要 `--ownership`，也不改变没有显式修饰符的程序。`wang symbols --json` 只在对应符号行附加从 0 起算的 `mutable_parameter_indices`。
+可借用实参必须是尚未暴露且能证明由独立构造得到的局部句柄，或仍拥有的 `take` 形参；不能直接借临时构造、全局、字段、容器或 `any` 句柄。`const`/`var` 局部绑定均可使用，只借用对象本身，不重绑调用方的变量。同一调用从左到右求值：先复制字段再借用可行（上例）；借用一旦开始，后续实参不能再访问同一对象，即使是字段读取。两个独立对象可以同时借用。此有限证明不需要 `--ownership`，也不改变没有显式修饰符的程序。`wang symbols --json` 只在对应符号行附加从 0 起算的 `mutable_parameter_indices`。
 
 ### 带一个强引用字段的局部值
 
@@ -130,9 +130,9 @@ struct ticket {
 
 fn inspect() {
     var current = new ticket { serial: 7, payload: Arc.New(4000000000) };
-    let first = current.payload.Downgrade();
+    const first = current.payload.Downgrade();
     {
-        let saved = current;
+        const saved = current;
         current = new ticket { serial: 8, payload: Arc.New(5000000000) };
         AssertEq(saved.payload.Get(), 4000000000);
         AssertEq(first.StrongCount(), 1);
@@ -191,7 +191,7 @@ fn inspect() {
 
 | 阶段 | 内容 | 状态 |
 | --- | --- | --- |
-| v0 | `wang check --ownership`：`let b = a` 移动 + use-after-move 检测 + 测试 | `[implemented]` 2026-12-09 |
+| v0 | `wang check --ownership`：`const b = a` 移动 + use-after-move 检测 + 测试 | `[implemented]` 2026-12-09 |
 | v1 | `take` / `var` 参数修饰、`clone` 显式深拷贝、借用逃逸检查 | `[partial]` 限定 take、var 与可追踪返回值和显式写入；完整契约待做 |
 | v2 | 解释器 arena 分配器、`arena { }` 语句、`E_ALLOC_IN_NOGC` | `[planned]` |
 | v3 | AOT 侧 arena + 零分配验证（`wang bench --alloc`） | `[planned]` |

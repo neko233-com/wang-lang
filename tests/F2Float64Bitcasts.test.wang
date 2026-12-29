@@ -24,9 +24,9 @@ fn finite_boundaries_zeros_and_infinities_keep_their_exact_words() {
 
 @Test
 fn numeric_nan_is_quiet_canonical_and_does_not_mutate_the_input_word() {
-    let word: uint64 = (-1407374883553214) as uint64;
-    let positive = Math.Float64FromBits(9218868437227405313);
-    let negative = Math.Float64FromBits(word);
+    const word: uint64 = (-1407374883553214) as uint64;
+    const positive = Math.Float64FromBits(9218868437227405313);
+    const negative = Math.Float64FromBits(word);
     Assert(positive != positive);
     Assert(negative != negative);
     AssertEq(Math.Float64ToBits(positive), 9221120237041090560 as uint64);
@@ -50,7 +50,7 @@ fn word_arg(counter: BitcastCounter) -> uint64 {
 
 @Test
 fn each_operand_runs_once() {
-    let counter = new BitcastCounter { calls: 0 };
+    const counter = new BitcastCounter { calls: 0 };
     AssertEq(Math.Float64ToBits(float_arg(counter)), (-9223372036854775807 - 1) as uint64);
     AssertEq(counter.calls, 1);
     AssertEq(Math.Float64FromBits(word_arg(counter)), 1.5);

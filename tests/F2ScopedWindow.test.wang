@@ -25,7 +25,7 @@ fn head(window: memview) -> int32 {
 @Test
 fn scope_reads_original_payload_in_order_and_allows_empty_tail() {
     order = 0;
-    let owner = b"ABCD";
+    const owner = b"ABCD";
     AssertEq(Bytes.WithReadWindow(owner, first(), last(), total), 133);
     AssertEq(order, 12);
     owner.Set(1, 90);
@@ -39,7 +39,7 @@ fn fresh_rebinding_and_non_window_raw_views_are_separate() {
     var owner = Bytes.New(2);
     owner[0] = 41;
     AssertEq(Bytes.WithReadWindow(owner, 0, 1, head), 41);
-    let old = owner.View();
+    const old = owner.View();
     old.Set(0, 57);
     owner = b"W";
     AssertEq(Bytes.WithReadWindow(owner, 0, owner.Len(), head), 87);

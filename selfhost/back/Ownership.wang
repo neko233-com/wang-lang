@@ -15,7 +15,7 @@ fn uses_handle(e: ir.Expr) -> bool {
 fn uses_scope(body: List<ir.Step>) -> bool {
     var i: int32 = 0;
     while (i < body.Len()) {
-        let s = body.Get(i);
+        const s = body.Get(i);
         if (uses_handle(s.value) || uses_handle(s.limit)) { return true; }
         if (uses_scope(s.body) || uses_scope(s.alt)) { return true; }
         i += 1;

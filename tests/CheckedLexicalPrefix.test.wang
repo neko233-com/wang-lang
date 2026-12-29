@@ -1,7 +1,7 @@
 import "fixtures/checked-lexical-prefix/Unused.wang" as unused;
 import "fixtures/checked-lexical-prefix/Kept.wang" as kept;
 
-let INITIAL: int = kept.Initialize();
+const INITIAL: int = kept.Initialize();
 
 fn direct_return() {
     Io.Println("return");
@@ -23,11 +23,11 @@ fn returning_value() -> int {
 }
 
 fn loop_exits() {
-    let owner: Arc<int> = Arc.New(19);
-    let count = owner.StrongCount();
+    const owner: Arc<int> = Arc.New(19);
+    const count = owner.StrongCount();
     for i in 0..2 {
         {
-            let local = owner.Clone();
+            const local = owner.Clone();
             Io.Println(local.Get() + i);
             continue;
             unused.Trace();
@@ -36,7 +36,7 @@ fn loop_exits() {
     }
     AssertEq(owner.StrongCount(), count);
     for i in 0..2 {
-        let local = owner.Clone();
+        const local = owner.Clone();
         Io.Println(local.Get() + 100);
         break;
         unused.Trace();
@@ -50,7 +50,7 @@ fn terminal_prefix_keeps_live_operands_and_loop_cleanup() {
     AssertEq(INITIAL, 5);
     direct_return();
     scoped_return();
-    let value = returning_value();
+    const value = returning_value();
     AssertEq(value, 73);
     Io.Println(value);
     loop_exits();

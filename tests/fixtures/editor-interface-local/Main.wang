@@ -10,7 +10,7 @@ class Provider implements Ticket, Reader {
     fn carry(item: Ticket) -> Ticket { return item; }
 }
 fn use_reader(source: Reader) -> int32 {
-    let amount = 3;
+    const amount = 3;
     return amount;
 }
 fn main() {}

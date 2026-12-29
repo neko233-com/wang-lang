@@ -8,7 +8,7 @@ fn remainder(x: int64, y: int64) -> int64 {
 
 @Test
 fn signed_division_boundaries() {
-    let m: int64 = -9223372036854775807 - 1;
+    const m: int64 = -9223372036854775807 - 1;
     AssertEq(quotient(m, -1), m);
     AssertEq(remainder(m, -1), 0);
     AssertEq(quotient(-7, 3), -2);
@@ -25,8 +25,8 @@ fn signed_division_boundaries() {
 
 @Test
 fn signed_wrapping_and_comparison() {
-    let high: int64 = 9223372036854775807;
-    let low: int64 = -9223372036854775807 - 1;
+    const high: int64 = 9223372036854775807;
+    const low: int64 = -9223372036854775807 - 1;
     AssertEq(high + 1, low);
     AssertEq(low - 1, high);
     AssertEq(-low, low);

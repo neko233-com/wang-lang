@@ -18,7 +18,7 @@ Owner lane: `selfhost/**`, `tests/SelfhostGate.test.wang`,
 
 ```text
 program   := stmt*
-stmt      := ("let" | "var") IDENT "=" expr ";"
+stmt      := ("const" | "var") IDENT "=" expr ";"
            | IDENT ("=" | "+=" | "-=" | "*=" | "/=" | "%=") expr ";"
            | ("break" | "continue") ";"
            | "return" expr ";"
@@ -48,13 +48,13 @@ lists; blocks are `List<Node>`.
 - Values include integers, strings, lists, maps and structs. Comparisons
   yield 1 or 0. Integer arithmetic follows the host, including signed remainder.
 - Bindings share a flat environment within a call. Only simple `var` bindings
-  can be assigned. Parameters and `let` bindings cannot. Compound assignments
+  can be assigned. Parameters and `const` bindings cannot. Compound assignments
   evaluate the RHS once. Redeclaration is still permitted in this subset.
 - A loop consumes its own break/continue; branches forward control unchanged.
   Top-level or cross-function loop control is rejected.
 - Top-level `fn` nodes are hoisted into an explicit `Map<string, Node>`.
   Duplicate names are rejected. Functions see **only their parameters** —
-  no closure over top-level `let` bindings, no globals.
+  no closure over top-level `const` bindings, no globals.
 - No recursion: call depth is capped at 8 (`f(g(1))` is fine); exceeding it is
   a hard error. Arity mismatch is a hard error.
 - Every statement, expression token and loop iteration consumes one step.
@@ -63,7 +63,7 @@ lists; blocks are `List<Node>`.
   deterministically instead of hanging. No wall clock, no randomness.
 - The observable result is the value of the last executed bare expression
   (including one inside `if` / `while`) or the early `return` value. A program
-  with only `let`s yields `0`.
+  with only `const`s yields `0`.
 - Not supported: `&&` / `||`, chained comparisons, floats, checked casts,
   field assignment, general user methods, closures,
   AOT of the interpreted source, real compiler diagnostics/spans, `test`,
@@ -148,7 +148,7 @@ cannot be a golden).
 ```
 
 `main()` takes no parameters (AOT entry rule); all input comes from
-`Os.Args()`. Interpreter sources contain no top-level `var` / `let`; every
+`Os.Args()`. Interpreter sources contain no top-level `var` / `const`; every
 mutable object is a local `Map`/`List` threaded through parameters. Three
 fresh native processes plus one interpreter run agree on six cases. Script:
 `selfhost/gates/zero_gc.ps1` → PASS.

@@ -6,14 +6,14 @@ import "../src/Parallel.wang" as parallel;
 // payload must be rejected before either transport or filesystem writes.
 @Test
 fn JoinWorkersOnValidationErrors() {
-    let pool = parallel.New(3, 2);
-    let a: Channel<string> = Channel.Create(1);
-    let b: Channel<string> = Channel.Create(1);
-    let key = "https://example.invalid/a\nrefs/tags/v1\n";
-    let badPin = key + "not-a-pin\n\n";
-    let badPath = key + "11223344556677889900aabbccddeeff00112233\n库/sub\n";
-    let first = worker.Start(badPin, "", a);
-    let second = worker.Start(badPath, "", b);
+    const pool = parallel.New(3, 2);
+    const a: Channel<string> = Channel.Create(1);
+    const b: Channel<string> = Channel.Create(1);
+    const key = "https://example.invalid/a\nrefs/tags/v1\n";
+    const badPin = key + "not-a-pin\n\n";
+    const badPath = key + "11223344556677889900aabbccddeeff00112233\n库/sub\n";
+    const first = worker.Start(badPin, "", a);
+    const second = worker.Start(badPath, "", b);
     pool.Attach(first, a);
     pool.Attach(second, b);
     AssertEq(pool.Next(), -1);
@@ -26,9 +26,9 @@ fn JoinWorkersOnValidationErrors() {
 
 @Test
 fn MissingPayloadDoesNotBlockReceive() {
-    let pool = parallel.New(1, 1);
-    let reply: Channel<string> = Channel.Create(1);
-    let task = worker.Start("only one field", "", reply);
+    const pool = parallel.New(1, 1);
+    const reply: Channel<string> = Channel.Create(1);
+    const task = worker.Start("only one field", "", reply);
     pool.Attach(task, reply);
     AssertEq(pool.Next(), -1);
     AssertEq(pool.error, "invalid worker request");

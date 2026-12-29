@@ -1,4 +1,4 @@
 fn main() {
-    let xs: List<int> = List.New();
+    const xs: List<int> = List.New();
     Io.Println(xs.Get(3));
 }

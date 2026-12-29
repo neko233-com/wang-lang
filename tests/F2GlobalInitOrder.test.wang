@@ -1,8 +1,8 @@
-let zero_before_init: int = read_number();
+const zero_before_init: int = read_number();
 var number: int = 7;
-let earlier_src = b"wang";
-let earlier: memview = earlier_src.View();
-let observed: int32 = through_helper();
+const earlier_src = b"wang";
+const earlier: memview = earlier_src.View();
+const observed: int32 = through_helper();
 var later_src = b"after";
 var later: memview = later_src.View();
 
@@ -33,9 +33,9 @@ fn ready_globals_can_be_read_and_valid_defaults_keep_their_meaning() {
 class InitWord {
     value: int;
 }
-let z_word = new InitWord { value: 42 };
-let a_field: int = z_word.value;
-let inferred_field = z_word.value;
+const z_word = new InitWord { value: 42 };
+const a_field: int = z_word.value;
+const inferred_field = z_word.value;
 
 @Test
 fn global_field_types_follow_source_order() {

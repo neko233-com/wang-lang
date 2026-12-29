@@ -9,7 +9,7 @@ fn main() {
         sum = sum * 31 + (i % 10007);
         acc += i as float64 * 0.5;
     }
-    let start = Time.NowMs();
+    const start = Time.NowMs();
     for i in 0..n {
         sum = sum * 31 + (i % 10007);
         acc += i as float64 * 0.5;

@@ -2,7 +2,7 @@ import soa;
 
 @Test
 fn float32_raw_words_are_little_endian_and_lossless() {
-    let column = soa.float32_column(6);
+    const column = soa.float32_column(6);
     column.set_bits(0, 1069547520);
     column.set_bits(1, 2147483648);
     column.set_bits(2, 1);
@@ -27,7 +27,7 @@ fn float32_raw_words_are_little_endian_and_lossless() {
 
 @Test
 fn a_million_float32_rows_use_four_million_payload_bytes() {
-    let column = soa.float32_column(1000000);
+    const column = soa.float32_column(1000000);
     AssertEq(column.rows, 1000000);
     AssertEq(column.data.Len(), 4000000);
     AssertEq(column.get_bits(500000), 0 as uint32);
@@ -41,8 +41,8 @@ fn a_million_float32_rows_use_four_million_payload_bytes() {
 
 @Test
 fn float32_column_and_existing_int32_columns_use_separate_backing() {
-    let float_column = soa.float32_column(1);
-    let int_table = soa.int32_table(1, 1);
+    const float_column = soa.float32_column(1);
+    const int_table = soa.int32_table(1, 1);
     AssertEq(soa.float32_column(0).data.Len(), 0);
     float_column.set_bits(0, 1069547520);
     int_table.set(0, 0, -19);

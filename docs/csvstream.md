@@ -8,8 +8,8 @@
 import csvstream;
 
 fn main() {
-    let text = csvstream.encode_row(["0001", "A,B", "19.99"], ",");
-    let result = csvstream.parse(text, ",", 3, 256, 10);
+    const text = csvstream.encode_row(["0001", "A,B", "19.99"], ",");
+    const result = csvstream.parse(text, ",", 3, 256, 10);
     if (!result.ok) {
         Io.Println(result.code);
         return;
@@ -24,7 +24,7 @@ fn main() {
 
 `encode_row(fields, delimiter)` 接受只读字符串列表或数组，每列加双引号，内部双引号写成两个，引号内换行不变，行尾写 CRLF。一个空字符串编码为 `""` 加 CRLF。它不会修改以等号等开头的内容，不提供电子表格公式防护。
 
-`encode_rows(rows: ReadOnlyList<Row>, delimiter)` 直接接受 `parse(...).rows` 或其他只读行序列，顺序拼接相同的逐行编码。例：`let output = csvstream.encode_rows(result.rows, ",");`。空表输出空字符串；一个空字段的行仍输出 `""` 加 CRLF，零字段行仍失败。两种写法都要求有效分隔符，不修改输入字段或自动补齐短行。整表写出会累积输出文本；大表可循环用 `encode_row`，由调用方写往目标。
+`encode_rows(rows: ReadOnlyList<Row>, delimiter)` 直接接受 `parse(...).rows` 或其他只读行序列，顺序拼接相同的逐行编码。例：`const output = csvstream.encode_rows(result.rows, ",");`。空表输出空字符串；一个空字段的行仍输出 `""` 加 CRLF，零字段行仍失败。两种写法都要求有效分隔符，不修改输入字段或自动补齐短行。整表写出会累积输出文本；大表可循环用 `encode_row`，由调用方写往目标。
 
 ## 分块输入
 
@@ -32,13 +32,13 @@ fn main() {
 import csvstream;
 
 fn main() {
-    let d = csvstream.reader(",", 5, 4096, 10000);
-    let first = d.feed("id,note\r\n0001,\"two");
+    const d = csvstream.reader(",", 5, 4096, 10000);
+    const first = d.feed("id,note\r\n0001,\"two");
     if (!first.ok) { Io.Println(first.code); return; }
     Io.Println(first.rows.Get(0).fields.Join("|"));
-    let second = d.feed("\nlines\"");
+    const second = d.feed("\nlines\"");
     if (!second.ok) { Io.Println(second.code); return; }
-    let tail = d.finish();
+    const tail = d.finish();
     if (!tail.ok) { Io.Println(tail.code); return; }
     Io.Println(tail.rows.Get(0).fields.Get(1));
 }
@@ -61,11 +61,11 @@ fn main() {
 import csvstream;
 
 fn main() {
-    let d = csvstream.reader(",", 2, 8, 1);
-    let line = csvstream.encode_row_limited(["A", "🧾"], ",", 9);
+    const d = csvstream.reader(",", 2, 8, 1);
+    const line = csvstream.encode_row_limited(["A", "🧾"], ",", 9);
     AssertEq(line, "\"A\",\"🧾\"\r\n");
     AssertEq(d.feed_limited(line, 8).code, "chunk_too_long");
-    let result = d.feed_limited(line, 9);
+    const result = d.feed_limited(line, 9);
     Assert(result.ok);
     AssertEq(result.rows.Get(0).fields.Join("|"), "A|🧾");
     Assert(d.finish().ok);

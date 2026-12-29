@@ -84,9 +84,9 @@ while (count < limit) {
 类型只使用 Go 风格全称：`int`、`int8`、`int16`、`int32`、`int64`、`uint`、`uint8`、`uint16`、`uint32`、`uint64`、`byte`、`rune`、`float32`、`float64`。`i8` / `i16` / `i32` / `i64` / `u8` / `u16` / `u32` / `u64` / `f32` / `f64` 等短名不解析，检查期报 `unknown type` 并提示对应全称，不要写短名。
 
 ```wang
-let count: int = 0;
-let ratio: float64 = 1.5;
-let token: byte = 255;
+const count: int = 0;
+const ratio: float64 = 1.5;
+const token: byte = 255;
 ```
 
 指针 `*T` / `&value` 尚未实现，见 [`./language-reference.md`](./language-reference.md) §4.4；不要在文档或库 API 里提前写成可用。
@@ -146,7 +146,7 @@ Io.Println(Reflect.Get("Player", "Component", "priority"));
 
 - 所有 `import` 集中在文件顶部，不穿插在函数或类型之间。
 - 文件导入与包导入分开排列；别名遵循 §2 命名。
-- 语句必须以 `;` 结尾：表达式语句、`let` / `var` / `return` / `import` 都不例外（见语言参考 §2.6）。
+- 语句必须以 `;` 结尾：表达式语句、`const` / `var` / `return` / `import` 都不例外（见语言参考 §2.6）。
 
 ```wang
 import "Helper.wang" as helper;
@@ -192,7 +192,7 @@ for i in 0..xs.len() {
 
 ```wang
 // 推荐
-let label = "level {level}";
+const label = "level {level}";
 Io.Println("{label}");
 
 // 不推荐：插值里塞复杂表达式
@@ -218,7 +218,7 @@ wang format . --check
 2. **用 `hot var` 保存不可重建的非幂等状态**：hot 全局用于重载后需要保留、且可安全延续的状态；依赖随机数、外部句柄、单次订阅关系的内容不要标 hot。热更语义见 [`./hot-reload.md`](./hot-reload.md)。
 3. **在方法里做过深计算**：方法只封装字段相关的薄逻辑；复杂规则下沉到全局函数或拆成小步骤。
 4. **依赖 tag 漂移**：不要用分支头或可变 tag 当固定版本；锁定到具体 tag，并让 `wang.lock` 记录 commit，升级时显式换 tag。见 [`./packages.md`](./packages.md) §5。
-5. **滥用可变全局当局部变量**：只在真正跨函数共享的状态上用全局 `var`；函数内临时状态走局部 `let` / `var`，避免全局表膨胀与重载状态混乱。
+5. **滥用可变全局当局部变量**：只在真正跨函数共享的状态上用全局 `var`；函数内临时状态走局部 `const` / `var`，避免全局表膨胀与重载状态混乱。
 6. **单文件堆砌多个不相关类型**：按职责拆成模块文件，用 `import` 引入；一个文件只承载一个内聚的概念。
 7. **深层 `if/else` 链与嵌套回调**：优先提前返回、拆分函数；把分支判断变成查表或独立谓词函数。
 8. **把数组字面量当可变列表用**：`[1, 2, 3]` 是数组字面量；需要追加 / 弹出的动态集合用 `List.New()` 等容器构造器，方法表见 [`./stdlib.md`](./stdlib.md) §12。

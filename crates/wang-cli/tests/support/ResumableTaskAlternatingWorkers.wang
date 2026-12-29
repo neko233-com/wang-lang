@@ -18,40 +18,40 @@ fn must(value: bool) {
 }
 
 async fn alternate(first: Task, left: Task, right: Task, last: Task) {
-    let start = await first.Join();
+    const start = await first.Join();
     must(start);
     var sum = 0;
     Io.Println("even target pending");
     for i in 0..4 {
-        let ready = await Task.Join(match (i % 2 == 0) {
+        const ready = await Task.Join(match (i % 2 == 0) {
             true => left,
             false => right,
         });
-        let value = score(ready, i);
+        const value = score(ready, i);
         sum += value;
         Io.Println(value);
         mark_next(i);
     }
-    let done = await last.Join();
+    const done = await last.Join();
     must(done && sum == 2);
     Io.Println("alternating converged");
 }
 
 fn main() {
-    let ready: Channel<int> = Channel.Create(4);
-    let ga: Channel<int> = Channel.Create(1);
-    let gl: Channel<int> = Channel.Create(1);
-    let gr: Channel<int> = Channel.Create(1);
-    let gz: Channel<int> = Channel.Create(1);
-    let a = Task.Launch(gated, ready, ga);
-    let l = Task.Launch(gated, ready, gl);
-    let r = Task.Launch(gated, ready, gr);
-    let z = Task.Launch(gated, ready, gz);
+    const ready: Channel<int> = Channel.Create(4);
+    const ga: Channel<int> = Channel.Create(1);
+    const gl: Channel<int> = Channel.Create(1);
+    const gr: Channel<int> = Channel.Create(1);
+    const gz: Channel<int> = Channel.Create(1);
+    const a = Task.Launch(gated, ready, ga);
+    const l = Task.Launch(gated, ready, gl);
+    const r = Task.Launch(gated, ready, gr);
+    const z = Task.Launch(gated, ready, gz);
     ready.Receive();
     ready.Receive();
     ready.Receive();
     ready.Receive();
-    let pending = Task.LaunchResumable(alternate, a, l, r, z);
+    const pending = Task.LaunchResumable(alternate, a, l, r, z);
     Io.Println("alternating baseline");
     while (!Fs.Exists("alternating-release-first")) { Time.SleepMs(2); }
     ga.Send(1);

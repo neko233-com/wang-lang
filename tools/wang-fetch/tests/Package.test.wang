@@ -6,13 +6,13 @@ import "../src/Tree.wang" as tree;
 class Files {
     a:pack.Archive;v:tree.View;
     fn Put(path:string,text:string){
-        let i=self.a.items.Len();
+        const i=self.a.items.Len();
         self.a.items.Push(new pack.Object{oid:"",kind:"blob",data:text.AsBytes()});
         self.v.items.Push(new tree.Entry{path:path,index:i});
     }
 }
 fn Fill(a:pack.Archive,v:tree.View,manifest:string,source:string){
-    let files=new Files{a:a,v:v};
+    const files=new Files{a:a,v:v};
     files.Put("wang.toml","[package]\nname = 'alpha'\nversion = '1.0.0'\nentry = 'src/Main.wang'\n"+manifest);
     files.Put("src/Main.wang",source);
     files.Put("src/lib/Helper.wang",r#"import "../Number.wang" as number;"#+r#"\npub fn Number()->int32{return number.Get();}"#);
@@ -26,18 +26,18 @@ fn Fill(a:pack.Archive,v:tree.View,manifest:string,source:string){
 }
 @Test
 fn OnlyReachableWangAndNotices(){
-    let a=new pack.Archive{ok:true,error:"",items:List.New()};
-    let v=new tree.View{ok:true,error:"",items:List.New()};
+    const a=new pack.Archive{ok:true,error:"",items:List.New()};
+    const v=new tree.View{ok:true,error:"",items:List.New()};
     Fill(a,v,"[dependencies]\n","// comment\nimport math;\n"+r#"import "lib/Helper.wang" as helper;"#+"\n@Version("+r#""1""#+r#")\npub fn Value()->int32{return helper.Number();}"#);
-    let p=project.Plan(a,v);
+    const p=project.Plan(a,v);
     if(!p.ok){Panic(p.error);}
     Assert(p.name=="alpha" && p.version=="1.0.0" && p.files.Len()==5);
     Assert(p.files.Contains("LICENSE") && p.files.Contains("src/lib/Helper.wang") && p.files.Contains("src/Number.wang"));
     Assert(!p.files.Contains("src/Debug.wang") && !p.files.Contains("src/Main.test.wang"));
 }
 fn Invalid(extra:string,source:string)->bool{
-    let a=new pack.Archive{ok:true,error:"",items:List.New()};
-    let v=new tree.View{ok:true,error:"",items:List.New()};
+    const a=new pack.Archive{ok:true,error:"",items:List.New()};
+    const v=new tree.View{ok:true,error:"",items:List.New()};
     Fill(a,v,extra,source);
     return !project.Plan(a,v).ok;
 }

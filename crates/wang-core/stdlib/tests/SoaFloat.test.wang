@@ -21,8 +21,8 @@ fn value_once(column: soa.Float32Column) -> float32 {
 
 @Test
 fn store_uses_the_existing_row_and_evaluates_arguments_once() {
-    let column = soa.float32_column(3);
-    let backing = column.data;
+    const column = soa.float32_column(3);
+    const backing = column.data;
     column.set_bits(2, 305419896);
     receiver(column).set(index_once(column), value_once(column));
     AssertEq(backing.Len(), 12);
@@ -32,13 +32,13 @@ fn store_uses_the_existing_row_and_evaluates_arguments_once() {
     AssertEq(backing[6], 72);
     AssertEq(backing[7], 193);
     AssertEq(column.get_bits(2), 305419896 as uint32);
-    let expected: float32 = -12.5;
+    const expected: float32 = -12.5;
     AssertEq(soa_float.read(column, 1), expected);
 }
 
 @Test
 fn both_zero_signs_subnormal_and_infinity_survive() {
-    let column = soa.float32_column(4);
+    const column = soa.float32_column(4);
     column.set(0, Math.Float32FromBits(2147483648));
     soa_float.write(column, 1, 0.0);
     column.set_bits(2, 1);
@@ -55,9 +55,9 @@ fn both_zero_signs_subnormal_and_infinity_survive() {
 
 @Test
 fn only_numeric_writes_canonicalize_nan_in_storage() {
-    let column = soa.float32_column(2);
+    const column = soa.float32_column(2);
     column.set_bits(0, 4290847557);
-    let value: float32 = column.get(0);
+    const value: float32 = column.get(0);
     AssertEq(Math.Float32ToBits(value), 2143289344 as uint32);
     column.set(1, value);
     AssertEq(column.get_bits(0), 4290847557 as uint32);
@@ -66,16 +66,16 @@ fn only_numeric_writes_canonicalize_nan_in_storage() {
 
 @Test
 fn overlapping_dot_uses_pairwise_rows_without_changing_the_column() {
-    let column = soa.float32_column(6);
+    const column = soa.float32_column(6);
     column.set(0, 1.0);
     column.set(1, 2.0);
     column.set(2, 3.0);
     column.set(3, 4.0);
     column.set(4, 5.0);
     column.set(5, 6.0);
-    let snapshot = column.data.Slice(0, column.data.Len());
-    let answer = soa_float.dot_bits(column, 0, column, 1, 5);
-    let bits: uint32 = match (answer) {
+    const snapshot = column.data.Slice(0, column.data.Len());
+    const answer = soa_float.dot_bits(column, 0, column, 1, 5);
+    const bits: uint32 = match (answer) {
         Result.Ok(word) => word,
         Result.Error(code) => code as uint32,
     };

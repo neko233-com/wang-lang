@@ -1,15 +1,15 @@
 fn buffer_keys() {
-    let a = Bytes.New(3);
+    const a = Bytes.New(3);
     a.Set(1, 255);
     a.Set(2, 65);
-    let twin = a.Slice(0, 3);
-    let b = a.Slice(0, 3);
+    const twin = a.Slice(0, 3);
+    const b = a.Slice(0, 3);
     b.Set(2, 66);
-    let prefix = a.Slice(0, 2);
-    let empty = Bytes.New(0);
+    const prefix = a.Slice(0, 2);
+    const empty = Bytes.New(0);
 
-    let list: List<bytes> = List.New();
-    let items: ReadOnlyList<bytes> = list;
+    const list: List<bytes> = List.New();
+    const items: ReadOnlyList<bytes> = list;
     list.Push(a);
     Assert(items.Contains(twin));
     Assert(!list.Contains(b));
@@ -18,8 +18,8 @@ fn buffer_keys() {
     list.Push(empty);
     Assert(items.Contains(a.Slice(1, 1)));
 
-    let m: Map<bytes, int32> = Map.New();
-    let index: ReadOnlyMap<bytes, int32> = m;
+    const m: Map<bytes, int32> = Map.New();
+    const index: ReadOnlyMap<bytes, int32> = m;
     m.Set(a, 7);
     m.Set(b, 13);
     m.Set(twin, 11);
@@ -28,28 +28,28 @@ fn buffer_keys() {
     AssertEq(index.Get(a), 11);
     AssertEq(index.GetOr(twin, 31), 11);
     AssertEq(index.GetOr(prefix, 31), 31);
-    let keys = index.Keys();
-    let values = index.Values();
+    const keys = index.Keys();
+    const values = index.Values();
     Assert(keys.Contains(twin));
     AssertEq(m.Remove(twin), 11);
     Assert(!index.Has(a));
     m.Set(twin, 17);
-    let live = index.Keys();
+    const live = index.Keys();
     AssertEq(live.Len(), 2);
 
-    let s: Set<bytes> = Set.New();
-    let members: ReadOnlySet<bytes> = s;
+    const s: Set<bytes> = Set.New();
+    const members: ReadOnlySet<bytes> = s;
     Assert(s.Add(a));
     Assert(s.Add(b));
     Assert(!s.Add(twin));
     Assert(members.Has(twin));
     Assert(!s.Has(prefix));
-    let saved = members.Values();
+    const saved = members.Values();
     AssertEq(saved[0].Get(2), 65);
     Assert(s.Remove(twin));
     Assert(!members.Has(a));
     Assert(s.Add(twin));
-    let current = members.Values();
+    const current = members.Values();
     AssertEq(current.Len(), 2);
 
     Io.Println(keys.Len());
@@ -76,27 +76,27 @@ fn buffer_keys() {
 
 fn view_keys() {
     // Same 00 ff 41 at offsets one and two, with different adjacent bytes.
-    let left = Bytes.New(5);
+    const left = Bytes.New(5);
     left.Set(0, 10);
     left.Set(2, 255);
     left.Set(3, 65);
     left.Set(4, 11);
-    let right = Bytes.New(6);
+    const right = Bytes.New(6);
     right.Set(1, 20);
     right.Set(3, 255);
     right.Set(4, 65);
     right.Set(5, 21);
-    let other = right.Slice(0, 6);
+    const other = right.Slice(0, 6);
     other.Set(4, 66);
-    let a = left.View().Sub(1, 4);
-    let twin = right.View().Sub(2, 5);
-    let b = other.View().Sub(2, 5);
-    let prefix = right.View().Sub(2, 4);
-    let empty = left.View().Sub(4, 4);
-    let gap = right.View().Sub(1, 1);
+    const a = left.View().Sub(1, 4);
+    const twin = right.View().Sub(2, 5);
+    const b = other.View().Sub(2, 5);
+    const prefix = right.View().Sub(2, 4);
+    const empty = left.View().Sub(4, 4);
+    const gap = right.View().Sub(1, 1);
 
-    let list: List<memview> = List.New();
-    let items: ReadOnlyList<memview> = list;
+    const list: List<memview> = List.New();
+    const items: ReadOnlyList<memview> = list;
     list.Push(a);
     Assert(list.Contains(twin));
     Assert(!items.Contains(b));
@@ -105,8 +105,8 @@ fn view_keys() {
     list.Push(empty);
     Assert(items.Contains(gap));
 
-    let m: Map<memview, int32> = Map.New();
-    let index: ReadOnlyMap<memview, int32> = m;
+    const m: Map<memview, int32> = Map.New();
+    const index: ReadOnlyMap<memview, int32> = m;
     m.Set(a, 7);
     m.Set(b, 13);
     m.Set(twin, 11);
@@ -115,28 +115,28 @@ fn view_keys() {
     AssertEq(index.Get(a), 11);
     AssertEq(index.GetOr(twin, 31), 11);
     AssertEq(index.GetOr(prefix, 31), 31);
-    let keys = index.Keys();
-    let values = index.Values();
+    const keys = index.Keys();
+    const values = index.Values();
     Assert(keys.Contains(twin));
     AssertEq(m.Remove(twin), 11);
     Assert(!index.Has(a));
     m.Set(twin, 17);
-    let live = index.Keys();
+    const live = index.Keys();
     AssertEq(live.Len(), 2);
 
-    let s: Set<memview> = Set.New();
-    let members: ReadOnlySet<memview> = s;
+    const s: Set<memview> = Set.New();
+    const members: ReadOnlySet<memview> = s;
     Assert(s.Add(a));
     Assert(s.Add(b));
     Assert(!s.Add(twin));
     Assert(members.Has(twin));
     Assert(!s.Has(prefix));
-    let saved = members.Values();
+    const saved = members.Values();
     AssertEq(saved[0].Get(2), 65);
     Assert(s.Remove(twin));
     Assert(!members.Has(a));
     Assert(s.Add(twin));
-    let current = members.Values();
+    const current = members.Values();
     AssertEq(current.Len(), 2);
     Assert(s.Add(empty));
     Assert(!s.Add(gap));

@@ -20,23 +20,23 @@ fn mark(label: int32, coordinate: int32) -> int32 {
 }
 
 fn main() {
-    let pair = new TilePair {
+    const pair = new TilePair {
         left: new west.Cell { coordinate: mark(11, -12), occupied: true },
         right: new east.Cell { occupied: false, coordinate: mark(22, 34) },
     };
-    let from_west = pair.LeftCell();
-    let from_east = pair.RightCell();
+    const from_west = pair.LeftCell();
+    const from_east = pair.RightCell();
     Io.Println(from_west.Coordinate());
     Io.Println(from_east.Coordinate());
     Io.Println(from_west.Occupied());
     Io.Println(from_east.Occupied());
 
-    let west_next = new west.Cell { coordinate: -55, occupied: false };
-    let east_next = new east.Cell { occupied: true, coordinate: 66 };
-    let reversed = new TilePair { left: east_next, right: west_next };
-    let same = new TilePair { right: east_next, left: west_next };
-    let reversed_first = reversed.LeftCell();
-    let reversed_second = reversed.RightCell();
+    const west_next = new west.Cell { coordinate: -55, occupied: false };
+    const east_next = new east.Cell { occupied: true, coordinate: 66 };
+    const reversed = new TilePair { left: east_next, right: west_next };
+    const same = new TilePair { right: east_next, left: west_next };
+    const reversed_first = reversed.LeftCell();
+    const reversed_second = reversed.RightCell();
     Io.Println(reversed_first.Coordinate());
     Io.Println(reversed_second.Coordinate());
     Io.Println(same.left.coordinate);

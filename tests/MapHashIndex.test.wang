@@ -1,6 +1,6 @@
 @Test
 fn int_map_grows_rehashes_and_preserves_order() {
-    let m: Map<int, int> = Map.New();
+    const m: Map<int, int> = Map.New();
     for i in 0..2000 {
         m.Set(i, i * 3);
     }
@@ -9,7 +9,7 @@ fn int_map_grows_rehashes_and_preserves_order() {
         AssertEq(m.Get(i), i * 3);
         Assert(m.Has(i));
     }
-    let keys = m.Keys();
+    const keys = m.Keys();
     AssertEq(keys.Len(), 2000);
     AssertEq(keys[0], 0);
     AssertEq(keys[1999], 1999);
@@ -28,7 +28,7 @@ fn int_map_grows_rehashes_and_preserves_order() {
 
 @Test
 fn string_map_hash_lookup_and_collision_keys() {
-    let m: Map<string, int> = Map.New();
+    const m: Map<string, int> = Map.New();
     for i in 0..300 {
         m.Set("key-" + ToString(i), i);
     }

@@ -16,7 +16,7 @@ fn read_stat(player: Arc<int64>, bonus: int64) -> int64 {
 }
 
 fn validate_stat(allowed: bool, player: Arc<int64>, bonus: int64) -> Result<int64, int32> {
-    let proposed = read_stat(player, bonus);
+    const proposed = read_stat(player, bonus);
     if (allowed) {
         return Result.Ok(proposed);
     }
@@ -24,7 +24,7 @@ fn validate_stat(allowed: bool, player: Arc<int64>, bonus: int64) -> Result<int6
 }
 
 fn commit_stat(player: Arc<int64>, ready: bool) -> Result<int64, int32> {
-    let accepted = Result.Try(validate_stat(permission(ready), player.Clone(), reserve_bonus(9)));
+    const accepted = Result.Try(validate_stat(permission(ready), player.Clone(), reserve_bonus(9)));
     trace = trace * 10 + 3;
     return Result.Ok(accepted);
 }
@@ -37,11 +37,11 @@ fn outcome(result: Result<int64, int32>) -> int64 {
 }
 
 fn main() {
-    let player: Arc<int64> = Arc.New(14000);
-    let watched = player.Downgrade();
-    let owners_before = watched.StrongCount();
+    const player: Arc<int64> = Arc.New(14000);
+    const watched = player.Downgrade();
+    const owners_before = watched.StrongCount();
     AssertEq(owners_before, 1);
-    let rejected = outcome(commit_stat(player, false));
+    const rejected = outcome(commit_stat(player, false));
     AssertEq(rejected, -77);
     AssertEq(trace, 12);
     AssertEq(watched.StrongCount(), owners_before);
@@ -49,7 +49,7 @@ fn main() {
     Io.Println(trace);
 
     trace = 0;
-    let accepted = outcome(commit_stat(player, true));
+    const accepted = outcome(commit_stat(player, true));
     AssertEq(accepted, 14009);
     AssertEq(trace, 123);
     AssertEq(watched.StrongCount(), owners_before);

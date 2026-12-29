@@ -21,13 +21,13 @@ orders:
 
 @Test
 fn csv_and_yaml_have_the_same_ledger_rules() {
-    let header = "\u{feff}currency,id,status,price,quantity\r\n";
-    let rows = "CNY,0001,paid,19.99,3\r\nCNY,0002,refunded,4.20,1\r\nCNY,0003,paid,0.10,2";
-    let none: List<string> = List.New();
-    let csv = report.summarize_csv(header + rows, none);
+    const header = "\u{feff}currency,id,status,price,quantity\r\n";
+    const rows = "CNY,0001,paid,19.99,3\r\nCNY,0002,refunded,4.20,1\r\nCNY,0003,paid,0.10,2";
+    const none: List<string> = List.New();
+    const csv = report.summarize_csv(header + rows, none);
     Assert(csv.ok);
     AssertEq(Json.Stringify(csv.data), Json.Stringify(report.summarize(sample(), none).data));
-    let large = report.summarize_csv(header + "USD,\"00,\"\"1\",paid,0.01,18446744073709551616", ["paid"]);
+    const large = report.summarize_csv(header + "USD,\"00,\"\"1\",paid,0.01,18446744073709551616", ["paid"]);
     Assert(large.ok);
     AssertEq(Json.AsString(Json.Get(large.data, "orders[0].id")), "00,\"1");
     AssertEq(Json.AsString(Json.Get(large.data, "net")), "184467440737095516.16");
@@ -35,8 +35,8 @@ fn csv_and_yaml_have_the_same_ledger_rules() {
 
 @Test
 fn csv_never_publishes_invalid_or_mixed_ledgers() {
-    let header = "currency,id,status,price,quantity\n";
-    let first = header + "USD,x,paid,1.00,1\n";
+    const header = "currency,id,status,price,quantity\n";
+    const first = header + "USD,x,paid,1.00,1\n";
     Assert(!report.summarize_csv(header, ["paid"]).ok);
     Assert(!report.summarize_csv(first.Replace("id,status", "status,id"), ["paid"]).ok);
     Assert(!report.summarize_csv(first, ["other"]).ok);
@@ -44,51 +44,51 @@ fn csv_never_publishes_invalid_or_mixed_ledgers() {
     Assert(!report.summarize_csv(first + "USD,y,refunded,0.01,1,", ["paid"]).ok);
     Assert(!report.summarize_csv(first + "USD,y,refunded,0.011,1", ["paid"]).ok);
     Assert(!report.summarize_csv(first + "USD,y,refunded,0.01,0", ["paid"]).ok);
-    let mixed = report.summarize_csv(first + "CNY,y,refunded,0.01,1", ["paid"]);
+    const mixed = report.summarize_csv(first + "CNY,y,refunded,0.01,1", ["paid"]);
     Assert(!mixed.ok);
     AssertEq(Json.Type(mixed.data), "null");
-    let duplicate = report.summarize_csv(first + "USD,x,refunded,0.01,1", ["paid"]);
+    const duplicate = report.summarize_csv(first + "USD,x,refunded,0.01,1", ["paid"]);
     AssertEq(duplicate.error, "CSV record 3: duplicate id");
-    let broken = report.summarize_csv(first + "USD,\"private", ["paid"]);
+    const broken = report.summarize_csv(first + "USD,\"private", ["paid"]);
     AssertEq(broken.error, "CSV record 3 column 2: unterminated_quote");
 }
 
 @Test
 fn order_ledger() {
-    let none: List<string> = List.New();
-    let result = report.summarize(sample(), none);
+    const none: List<string> = List.New();
+    const result = report.summarize(sample(), none);
     Assert(result.ok);
     AssertEq(Json.AsString(Json.Get(result.data, "paid")), "60.17");
     AssertEq(Json.AsString(Json.Get(result.data, "refunded")), "4.20");
     AssertEq(Json.AsString(Json.Get(result.data, "net")), "55.97");
     AssertEq(Json.AsString(Json.Get(result.data, "orders[0].id")), "0001");
     AssertEq(Json.AsString(Json.Get(result.data, "orders[0].amount")), "59.97");
-    let paid = report.summarize(sample(), ["paid", "paid"]);
+    const paid = report.summarize(sample(), ["paid", "paid"]);
     Assert(paid.ok);
     AssertEq(Json.Len(Json.Get(paid.data, "orders")), 2);
     AssertEq(Json.AsString(Json.Get(paid.data, "orders[1].id")), "0003");
     AssertEq(Json.AsString(Json.Get(paid.data, "net")), "60.17");
-    let refunds = report.summarize(sample(), ["refunded"]);
+    const refunds = report.summarize(sample(), ["refunded"]);
     AssertEq(Json.AsString(Json.Get(refunds.data, "net")), "-4.20");
 }
 
 @Test
 fn huge_quantity_keeps_every_digit() {
-    let input = Json.Parse(r#"{"currency":"USD","orders":[{"id":"A","price":"0.01","quantity":"18446744073709551616","status":"paid"}]}"#);
-    let result = report.summarize(input, ["paid"]);
+    const input = Json.Parse(r#"{"currency":"USD","orders":[{"id":"A","price":"0.01","quantity":"18446744073709551616","status":"paid"}]}"#);
+    const result = report.summarize(input, ["paid"]);
     Assert(result.ok);
     AssertEq(Json.AsString(Json.Get(result.data, "net")), "184467440737095516.16");
 }
 
 @Test
 fn filter_cannot_hide_invalid_rows() {
-    let duplicate = sample();
+    const duplicate = sample();
     Json.Set(duplicate, "orders[1].id", Json.FromString("0001"));
-    let result = report.summarize(duplicate, ["paid"]);
+    const result = report.summarize(duplicate, ["paid"]);
     Assert(!result.ok);
     Assert(result.error.Contains("orders[1]: duplicate id"));
     AssertEq(Json.Type(result.data), "null");
-    let invalid = sample();
+    const invalid = sample();
     Json.Set(invalid, "orders[1].quantity", Json.FromI64(0));
     Assert(!report.summarize(invalid, ["paid"]).ok);
     Json.Set(invalid, "orders[1].quantity", Json.FromI64(1));
@@ -101,12 +101,12 @@ fn filter_cannot_hide_invalid_rows() {
 
 @Test
 fn bounded_csv_splits_utf8_crlf_quotes_and_amounts_without_changing_the_ledger() {
-    let text = "\u{feff}currency,id,status,price,quantity\r\n" +
+    const text = "\u{feff}currency,id,status,price,quantity\r\n" +
     "USD,\"图,1\",paid,0.01,18446744073709551616\r\nUSD,0002,refunded,0.01,1";
-    let statuses: List<string> = List.New();
-    let expected = report.summarize_csv(text, statuses);
-    let one = bounded.summarize(Bytes.FromString(text), statuses, 1);
-    let seven = bounded.summarize(Bytes.FromString(text), statuses, 7);
+    const statuses: List<string> = List.New();
+    const expected = report.summarize_csv(text, statuses);
+    const one = bounded.summarize(Bytes.FromString(text), statuses, 1);
+    const seven = bounded.summarize(Bytes.FromString(text), statuses, 7);
     Assert(expected.ok && one.ok && seven.ok);
     AssertEq(Json.Stringify(one.data), Json.Stringify(expected.data));
     AssertEq(Json.Stringify(seven.data), Json.Stringify(expected.data));
@@ -116,20 +116,20 @@ fn bounded_csv_splits_utf8_crlf_quotes_and_amounts_without_changing_the_ledger()
 
 @Test
 fn bounded_csv_keeps_late_utf8_and_grammar_failures_out_of_the_report() {
-    let header = "currency,id,status,price,quantity\n";
-    let good = header + "USD,x,paid,1.00,1\n";
-    let bad = Bytes.FromString(good + "?");
-    let at = bad.Len() - 1;
+    const header = "currency,id,status,price,quantity\n";
+    const good = header + "USD,x,paid,1.00,1\n";
+    const bad = Bytes.FromString(good + "?");
+    const at = bad.Len() - 1;
     bad[at] = 255;
-    let utf8 = bounded.summarize(bad, ["paid"], 2);
+    const utf8 = bounded.summarize(bad, ["paid"], 2);
     Assert(!utf8.ok);
     AssertEq(Json.Type(utf8.data), "null");
     AssertEq(utf8.error, "CSV utf8 at byte " + ToString(at) + ": invalid_utf8");
-    let syntax = bounded.summarize(Bytes.FromString(good + "USD,x,paid,1.00,1\nUSD,\"bad"), ["paid"], 3);
+    const syntax = bounded.summarize(Bytes.FromString(good + "USD,x,paid,1.00,1\nUSD,\"bad"), ["paid"], 3);
     Assert(!syntax.ok);
     AssertEq(syntax.error, "CSV record 4 column 2: unterminated_quote");
     AssertEq(Json.Type(syntax.data), "null");
-    let duplicate = bounded.summarize(Bytes.FromString(good + "USD,x,refunded,1.00,1"), ["paid"], 4);
+    const duplicate = bounded.summarize(Bytes.FromString(good + "USD,x,refunded,1.00,1"), ["paid"], 4);
     Assert(!duplicate.ok);
     AssertEq(duplicate.error, "CSV record 3: duplicate id");
     AssertEq(Json.Type(duplicate.data), "null");

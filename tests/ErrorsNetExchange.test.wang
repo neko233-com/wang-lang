@@ -8,23 +8,23 @@
 
 @Test
 fn try_send_recv_roundtrip_on_loopback_without_trap() {
-    let listener = Net.TcpListen("127.0.0.1:0");
-    let addr = Net.LocalAddr(listener);
+    const listener = Net.TcpListen("127.0.0.1:0");
+    const addr = Net.LocalAddr(listener);
 
-    let client = Net.TcpConnect(addr);
-    let server = Net.TcpAccept(listener);
+    const client = Net.TcpConnect(addr);
+    const server = Net.TcpAccept(listener);
 
-    let sent = Net.TryTcpSend(client, "ping");
+    const sent = Net.TryTcpSend(client, "ping");
     Assert(Result.IsOk(sent));
     AssertEq(Result.UnwrapOr(sent, 0), 4);
 
-    let received: bytes = Bytes.New(16);
-    let n = Net.TcpRecvInto(server, received, 0, 16);
+    const received: bytes = Bytes.New(16);
+    const n = Net.TcpRecvInto(server, received, 0, 16);
     AssertEq(n, 4);
-    let echo: memview = received.View().Sub(0, n);
+    const echo: memview = received.View().Sub(0, n);
     Net.TcpSendBytes(server, echo);
 
-    let reply = Net.TryTcpRecv(client, 65536);
+    const reply = Net.TryTcpRecv(client, 65536);
     Assert(Result.IsOk(reply));
     AssertEq(Result.UnwrapOr(reply, ""), "ping");
 
@@ -35,7 +35,7 @@ fn try_send_recv_roundtrip_on_loopback_without_trap() {
 
 @Test
 fn try_exchange_recovers_on_refused_port_without_trap() {
-    let refused = Net.TryTcpExchange("127.0.0.1:1", "ping");
+    const refused = Net.TryTcpExchange("127.0.0.1:1", "ping");
     Assert(!Result.IsOk(refused));
     Assert(Result.IsErr(refused));
     // Stage 1 = connect failure.
@@ -45,7 +45,7 @@ fn try_exchange_recovers_on_refused_port_without_trap() {
 @Test
 fn try_send_on_invalid_handle_returns_err_two() {
     // Handle 0 is never registered; the send must fail at stage 2.
-    let sent = Net.TryTcpSend(0, "x");
+    const sent = Net.TryTcpSend(0, "x");
     Assert(Result.IsErr(sent));
     AssertEq(Result.ErrorOr(sent, 0), 2);
 }
@@ -53,22 +53,22 @@ fn try_send_on_invalid_handle_returns_err_two() {
 @Test
 fn try_recv_on_invalid_handle_returns_err_three() {
     // Handle 0 is never registered; the receive must fail at stage 3.
-    let received = Net.TryTcpRecv(0, 16);
+    const received = Net.TryTcpRecv(0, 16);
     Assert(Result.IsErr(received));
     AssertEq(Result.ErrorOr(received, 0), 3);
 }
 
 @Test
 fn send_after_close_on_loopback_client_returns_err_two() {
-    let listener = Net.TcpListen("127.0.0.1:0");
-    let addr = Net.LocalAddr(listener);
+    const listener = Net.TcpListen("127.0.0.1:0");
+    const addr = Net.LocalAddr(listener);
 
-    let client = Net.TcpConnect(addr);
+    const client = Net.TcpConnect(addr);
     Net.Close(client);
 
     // The handle is gone from the registry after Close; a second send must
     // stay recoverable as Err(2) rather than trapping.
-    let sent = Net.TryTcpSend(client, "x");
+    const sent = Net.TryTcpSend(client, "x");
     Assert(Result.IsErr(sent));
     AssertEq(Result.ErrorOr(sent, 0), 2);
 

@@ -22,7 +22,7 @@ Wang 是面向游戏行业的**同一门语言全栈**方案：客户端与后�
 
 - `struct` 为有限定布局的值，`class` 为引用对象，两者不再兼容别名。
 - 解释器是语义基准，Cranelift 是唯一原生后端，默认原生构建不回退 VM。`.wanglib` 或显式 VM 包单列实际消费；Wasm 是实验目标。
-- 注解（`@name(k = v)`）可标在 class / field / fn / global，编译期保留，运行期通过 `reflect.*` 读取
+- 注解（`@Name(k = v)`）可标在 class / field / fn / global，编译期保留，运行期通过 `Reflect.*` 读取
 - `interface` + `implements` 显式契约，调用按运行时类动态分派
 - 内置容器泛型 `List<T>` / `Map<K, V>` / `Set<T>` / `Queue<T>`
 - 有限普通自由函数使用限定槽位实例化；单只读字段泛型类按构造实参生成具体实例，其他类形状不以擦除执行
@@ -53,7 +53,7 @@ capability 之间不重叠；一条需求只归属一个 capability，跨领域�
 |---|---|---|---|
 | 1 | `language-core` | 词法、声明、语句、表达式、模块、入口 | `lexer.rs` `parser.rs` `ast.rs` |
 | 2 | `type-system-generics` | 类型、隐式转换、容器泛型、struct 字面量 | `types.rs` `checker.rs` |
-| 3 | `annotations-reflection` | 注解语法、元数据保留、`reflect.*` | `ast.rs` `checker.rs` `builtins.rs` |
+| 3 | `annotations-reflection` | 注解语法、元数据保留、`Reflect.*` | `ast.rs` `checker.rs` `builtins.rs` |
 | 4 | `interpreter` | VM 执行、值语义、错误与退出码 | `interp.rs` `value.rs` |
 | 5 | `native-source-export-retirement` | C++ 源码导出已退役，旧参数应拒绝且不生成产物 | `wang-cli/src/main.rs`、`crates/wang-cli/tests/cli_tools.rs` |
 | 6 | `wasm-target` | wasm32 目标与浏览器包 | `wasm_bundle.rs`、`crates/wang-wasm` |
@@ -61,7 +61,7 @@ capability 之间不重叠；一条需求只归属一个 capability，跨领域�
 | 8 | `package-registry-git` | `wang.toml`、git tag 依赖、`wang.lock`、缓存 | `manifest.rs` `loader.rs` |
 | 9 | `stdlib-network` | TCP / UDP / WebSocket | `net.rs` `builtins.rs` |
 | 10 | `stdlib-serialization` | JSON / YAML | `builtins.rs` |
-| 11 | `testing-runner` | `@test` + 并行 `wang test` | `testing.rs` |
+| 11 | `testing-runner` | `@Test` + 并行 `wang test` | `testing.rs` |
 | 12 | `task-runner` | `wang.tasks.toml` + `wang task` | `tasks.rs` |
 | 13 | `coroutines` | `wang func` 协程模型 | `lexer.rs` `parser.rs` `interp.rs` |
 | 14 | `gc-memory` | 引用计数、对象存活、环引用泄漏边界 | `value.rs` `interp.rs` |

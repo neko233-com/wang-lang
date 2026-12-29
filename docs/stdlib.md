@@ -14,9 +14,9 @@
 
 ```wang
 fn main() {
-    let data = Bytes.New(17);
+    const data = Bytes.New(17);
     Simd.Store(data, 1, Simd.Int32x4(1, 2, 3, 4));
-    let copy = Simd.Load(data, 1);
+    const copy = Simd.Load(data, 1);
     data[1] = 0;
     AssertEq(Simd.Lane(copy, 0), 1);
 }
@@ -177,7 +177,7 @@ fn main() {
 | `parse_f64` | `s: string` | `float64` | 解析为浮点 | 失败报错 `cannot parse ... as float64` |
 | `ToString` | `v` | `string` | 将支持的值按显示形式转字符串 | 值结构请逐字段转换；向量可用 `Io.Println` 或插值 |
 
-测试框架：`@test` + `wang test`，支持 `-j` 并行与 `@skip`；断言用 `assert` / `assert_eq` / `assert_ne` / `panic`。mock 当前有两层：`Mock.Set/get/has/clear` 按名称替换显式读取的测试值；接口替身用“接口 + 假类”（`examples/mock.wang`）。自动 mock 生成器仍未实现。
+测试框架：`@Test` + `wang test`，支持 `-j` 并行与 `@Skip`；断言用 `Assert` / `AssertEq` / `AssertNe` / `Panic`。mock 当前有两层：`Mock.Set/Get/Has/Clear` 按名称替换显式读取的测试值；接口替身用“接口 + 假类”（`examples/mock.wang`）。自动 mock 生成器仍未实现。
 
 | 函数 | 参数 | 返回 | 说明 |
 |---|---|---|---|
@@ -468,8 +468,8 @@ fn worker(ch: Channel<int>) {
 }
 
 fn main() {
-    let ch: Channel<int> = Channel.Create(1);
-    let task: Task = Task.Launch(worker, ch);
+    const ch: Channel<int> = Channel.Create(1);
+    const task: Task = Task.Launch(worker, ch);
     Io.Println("{ch.receive()} {Task.Join()}");
 }
 ```
@@ -693,8 +693,8 @@ Cranelift `build-bin --backend native` 已实测 Windows x64 Winsock 和 Linux x
 
 ```wang
 fn main() {
-    let text = r#"{"name": "wang", "stars": 5, "tags": ["dev", "game"]}"#;
-    let cfg = Json.Parse(text);
+    const text = r#"{"name": "wang", "stars": 5, "tags": ["dev", "game"]}"#;
+    const cfg = Json.Parse(text);
 
     Io.Println("name={Json.AsString(Json.Get(cfg, "name"))}");
     Io.Println("stars={Json.AsI64(Json.Get(cfg, "stars"))}");
@@ -712,11 +712,11 @@ fn main() {
 
 ```wang
 fn main() {
-    let doc = Yaml.Parse("engine: wang\nhot: true\nratio: 1.5\n");
+    const doc = Yaml.Parse("engine: wang\nhot: true\nratio: 1.5\n");
     Io.Println("engine={Json.AsString(Json.Get(doc, "engine"))}");
     Io.Println("ratio={Json.AsF64(Json.Get(doc, "ratio"))}");
 
-    let out = Json.Object();
+    const out = Json.Object();
     Json.Put(out, "engine", Json.FromString("wang"));
     Io.Println(Yaml.Stringify(out));
 }
@@ -756,10 +756,10 @@ wang check echo.wang
 
 ```wang
 fn main() {
-    let listener = WebsocketListen("127.0.0.1:18765");
+    const listener = WebsocketListen("127.0.0.1:18765");
     Io.Println("ws server listening");
-    let client = WebsocketAccept(listener);
-    let message = WebsocketRecv(client);
+    const client = WebsocketAccept(listener);
+    const message = WebsocketRecv(client);
     Io.Println("recv={message}");
     WebsocketSend(client, "echo:{message}");
     WebsocketDisconnect(client);
@@ -771,7 +771,7 @@ fn main() {
 
 ```wang
 fn main() {
-    let client = WebsocketConnect("ws://127.0.0.1:18765");
+    const client = WebsocketConnect("ws://127.0.0.1:18765");
     WebsocketSend(client, "hello");
     Io.Println("reply={WebsocketRecv(client)}");
     WebsocketDisconnect(client);
@@ -790,16 +790,16 @@ class Node {
 }
 
 fn main() {
-    let kept = new Node { children: List.New() };
+    const kept = new Node { children: List.New() };
     kept.children.push(kept);
     Io.Println("reachable children={kept.children.len()}"); // 1
 
     {
-        let a = new Node { children: List.New() };
+        const a = new Node { children: List.New() };
         a.children.push(a); // 自环，不被回收（leak by design）
     }
 
-    let plain: List<int> = List.New();
+    const plain: List<int> = List.New();
     plain.push(1);
     plain.push(2);
     Io.Println("plain len={plain.len()}"); // 2
@@ -877,7 +877,7 @@ fn main() {
 
 ```wang
 fn main() {
-    let packed = Compress.GzipBase64("hello wang");
+    const packed = Compress.GzipBase64("hello wang");
     Io.Println(Compress.GunzipBase64(packed));
 }
 ```
@@ -905,7 +905,7 @@ native 与 AOT 可用；Wasm 显式不支持。返回 `json` 对象：
 
 ```wang
 fn main() {
-    let r = Http.Get("https://example.com/");
+    const r = Http.Get("https://example.com/");
     Io.Println("status={Json.AsI64(Json.Get(r, "status"))}");
     Io.Println(Json.AsString(Json.Get(r, "body")));
 }

@@ -20,7 +20,7 @@ fn bonus() -> int {
 fn worker(id: int) {
     var r = 0;
     while (r < 5) {
-        let v = compute(id, r);
+        const v = compute(id, r);
         Io.Println("worker {id} cc-v2 round={r} v={v} bonus={bonus()}");
         Time.SleepMs(10);
         r += 1;

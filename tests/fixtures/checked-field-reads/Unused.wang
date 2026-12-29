@@ -2,6 +2,6 @@ pub enum Tag {
     Ready = 303,
 }
 
-pub let Total: int = 804;
+pub const Total: int = 804;
 
-pub let Marker: string = "field-prune-marker-21f4036d";
+pub const Marker: string = "field-prune-marker-21f4036d";

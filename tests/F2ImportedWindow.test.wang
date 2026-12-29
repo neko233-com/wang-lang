@@ -19,7 +19,7 @@ fn scan(view: memview) -> int32 {
 
 @Test
 fn direct_imported_readers_are_nominal_scoped_and_ordered() {
-    let owner = b"ABCD";
+    const owner = b"ABCD";
     trace = 0;
     AssertEq(Bytes.WithReadWindow(owner, start_at(), stop_at(), histogram.scan), 2113);
     AssertEq(trace, 12);

@@ -1,6 +1,6 @@
 // In-memory construction only. No server, sockets, or requests.
 fn response(status: int64, mime: string, body: string) {
-    let result = Http.Response(status, mime, body);
+    const result = Http.Response(status, mime, body);
     Io.Println(Crypto.HexEncode(result));
 }
 

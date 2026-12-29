@@ -30,14 +30,14 @@ pub class Parsed {
 
     pub fn get_or(name: string, fallback: string) -> string {
         if (!self.values.Has(name)) { return fallback; }
-        let items = self.values.Get(name).items;
+        const items = self.values.Get(name).items;
         return items.Get(items.Len() - 1);
     }
 
     pub fn all(name: string) -> List<string> {
-        let copy: List<string> = List.New();
+        const copy: List<string> = List.New();
         if (self.values.Has(name)) {
-            let items = self.values.Get(name).items;
+            const items = self.values.Get(name).items;
             var i: int32 = 0;
             while (i < items.Len()) {
                 copy.Push(items.Get(i));
@@ -67,7 +67,7 @@ fn valid_name(s: string) -> bool {
     if (s == "" || !letter(s.Substr(0, 1))) { return false; }
     var i: int32 = 1;
     while (i < s.Len()) {
-        let c = s.Substr(i, 1);
+        const c = s.Substr(i, 1);
         if (!letter(c) && !digit(c) && c != "-" && c != "_") { return false; }
         i += 1;
     }
@@ -78,7 +78,7 @@ fn valid_name(s: string) -> bool {
 // unambiguous. Never convert them here: the application owns numeric precision.
 fn negative(s: string) -> bool {
     if (!s.StartsWith("-") || s.Len() < 2) { return false; }
-    let chars = s.Split("");
+    const chars = s.Split("");
     var i: int32 = 1;
     var digits: int32 = 0;
     while (i < chars.Len() && digit(chars[i])) {
@@ -96,7 +96,7 @@ fn negative(s: string) -> bool {
     if (i < chars.Len() && (chars[i] == "e" || chars[i] == "E")) {
         i += 1;
         if (i < chars.Len() && (chars[i] == "+" || chars[i] == "-")) { i += 1; }
-        let first = i;
+        const first = i;
         while (i < chars.Len() && digit(chars[i])) { i += 1; }
         if (i == first) { return false; }
     }
@@ -111,7 +111,7 @@ fn record(parsed: Parsed, name: string, value: string) {
     if (!parsed.values.Has(name)) {
         parsed.values.Set(name, new Occurrences { items: List.New() });
     }
-    let group = parsed.values.Get(name);
+    const group = parsed.values.Get(name);
     group.items.Push(value);
 }
 
@@ -128,7 +128,7 @@ pub class Parser {
         }
         if (self.by_name.Has(name)) { Panic("flags: duplicate long name " + name); }
         if (short != "" && self.by_short.Has(short)) { Panic("flags: duplicate short name " + short); }
-        let rule = new Rule {
+        const rule = new Rule {
             name: name, short: short, label: label, help: help,
             repeated: repeated, required: false
         };
@@ -153,16 +153,16 @@ pub class Parser {
 
     pub fn require(name: string) {
         if (!self.by_name.Has(name)) { Panic("flags: unknown required option " + name); }
-        let rule = self.by_name.Get(name);
+        const rule = self.by_name.Get(name);
         rule.required = true;
     }
 
     pub fn usage() -> string {
-        let lines: List<string> = List.New();
+        const lines: List<string> = List.New();
         lines.Push("Usage: " + self.synopsis);
         var i: int32 = 0;
         while (i < self.rules.Len()) {
-            let rule = self.rules.Get(i);
+            const rule = self.rules.Get(i);
             var line = "  ";
             if (rule.short != "") { line += "-" + rule.short + ", "; }
             line += "--" + rule.name;
@@ -177,12 +177,12 @@ pub class Parser {
     }
 
     pub fn parse(argv: ReadOnlyList<string>) -> Parsed {
-        let parsed = result("", "", -1);
+        const parsed = result("", "", -1);
         var ended = false;
         var i: int32 = 0;
         while (i < argv.Len()) {
-            let index = i;
-            let arg = argv.Get(i);
+            const index = i;
+            const arg = argv.Get(i);
             i += 1;
             if (ended || !option_token(arg)) {
                 parsed.positionals.Push(arg);
@@ -193,8 +193,8 @@ pub class Parser {
                 continue;
             }
 
-            let long_form = arg.StartsWith("--");
-            let length = arg.Len();
+            const long_form = arg.StartsWith("--");
+            const length = arg.Len();
             var cursor: int32 = 1;
             while (cursor < length) {
                 var name = "";
@@ -207,7 +207,7 @@ pub class Parser {
                         return result("unknown", "unknown long option", index);
                     }
                 } else {
-                    let short = arg.Substr(cursor, 1);
+                    const short = arg.Substr(cursor, 1);
                     cursor += 1;
                     if (!self.by_short.Has(short)) {
                         return result("unknown", "unknown short option", index);
@@ -215,11 +215,11 @@ pub class Parser {
                     name = self.by_short.Get(short).name;
                 }
 
-                let rule = self.by_name.Get(name);
+                const rule = self.by_name.Get(name);
                 if (!rule.repeated && parsed.has(name)) {
                     return result("duplicate", "duplicate option --" + name, index);
                 }
-                let equals = cursor < length && arg.Substr(cursor, 1) == "=";
+                const equals = cursor < length && arg.Substr(cursor, 1) == "=";
                 var value = "true";
                 if (equals) {
                     cursor += 1;
@@ -246,7 +246,7 @@ pub class Parser {
 
         var r: int32 = 0;
         while (r < self.rules.Len()) {
-            let rule = self.rules.Get(r);
+            const rule = self.rules.Get(r);
             if (rule.required && !parsed.has(rule.name)) {
                 return result("required", "required option --" + rule.name, argv.Len());
             }

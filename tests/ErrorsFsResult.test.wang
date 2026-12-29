@@ -6,19 +6,19 @@ import fs;
 
 @Test
 fn try_exists_tracks_present_and_absent_paths_without_trap() {
-    let root = fs.temp_dir("errors-fs-result");
-    let file = root + "/probe.txt";
+    const root = fs.temp_dir("errors-fs-result");
+    const file = root + "/probe.txt";
 
     // 路径不存在是正常的 Ok(false)，不是 Err；Err 只表示探测本身失败。
-    let absent = fs.try_exists(file);
+    const absent = fs.try_exists(file);
     Assert(Result.IsOk(absent));
     AssertEq(Result.UnwrapOr(absent, true), false);
 
-    let written = fs.try_write_text(file, "ok");
+    const written = fs.try_write_text(file, "ok");
     Assert(Result.IsOk(written));
     AssertEq(Result.UnwrapOr(written, false), true);
 
-    let present = fs.try_exists(file);
+    const present = fs.try_exists(file);
     Assert(Result.IsOk(present));
     AssertEq(Result.UnwrapOr(present, false), true);
 

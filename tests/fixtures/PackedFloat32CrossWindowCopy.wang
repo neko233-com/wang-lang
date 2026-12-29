@@ -4,9 +4,9 @@ fn trace_bound(trace: List<int32>, step: int32, value: int32) -> int32 {
 }
 
 fn main() {
-    let current: PackedList<float32> = List.NewPackedFloat32(7);
-    let next: PackedList<float32> = List.NewPackedFloat32(9);
-    let destination = next;
+    const current: PackedList<float32> = List.NewPackedFloat32(7);
+    const next: PackedList<float32> = List.NewPackedFloat32(9);
+    const destination = next;
     Assert(current.TryPush(900.0));
     Assert(current.TryPush(1.0));
     Assert(current.TryPush(Math.Float32FromBits(2147483648)));
@@ -23,12 +23,12 @@ fn main() {
     Assert(next.TryPush(60.0));
     Assert(next.TryPush(70.0));
     Assert(next.TryPush(200.0));
-    let trace: List<int32> = List.New();
+    const trace: List<int32> = List.New();
     {
-        let read: PackedRead<float32> = current.ReadSpan(1, 5);
-        let parent: PackedWrite<float32> = destination.WriteSpan(1, 7);
+        const read: PackedRead<float32> = current.ReadSpan(1, 5);
+        const parent: PackedWrite<float32> = destination.WriteSpan(1, 7);
         {
-            let region: PackedWrite<float32> = parent.WriteSpan(1, 5);
+            const region: PackedWrite<float32> = parent.WriteSpan(1, 5);
             Assert(region.CopyFrom(read, trace_bound(trace, 11, 1), trace_bound(trace, 12, 1), trace_bound(trace, 13, 3)));
             Assert(!region.CopyFrom(read, 4, 0, 2));
             Assert(!region.CopyFrom(read, 0, 4, 2));

@@ -90,10 +90,10 @@ fn virtual_device(data: bytes, start: int32, end: int32) -> bool {
     var stop = start;
     while (stop < end && (data[stop] as int32) != 46) { stop += 1; }
     while (stop > start && (data[stop - 1] as int32) == 32) { stop -= 1; }
-    let size = stop - start;
+    const size = stop - start;
     if (size < 3 || size > 7) { return false; }
 
-    let folded = Bytes.New(size);
+    const folded = Bytes.New(size);
     var i: int32 = 0;
     while (i < size) {
         var c = data[start + i] as int32;
@@ -101,17 +101,17 @@ fn virtual_device(data: bytes, start: int32, end: int32) -> bool {
         folded[i] = c;
         i += 1;
     }
-    let stem = folded.AsString();
+    const stem = folded.AsString();
     if (stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL") { return true; }
     if (stem == "CONIN$" || stem == "CONOUT$") { return true; }
     if (!stem.StartsWith("COM") && !stem.StartsWith("LPT")) { return false; }
     if (size == 4) {
-        let digit = folded[3] as int32;
+        const digit = folded[3] as int32;
         return digit >= 49 && digit <= 57;
     }
     // Windows also treats superscript 1, 2 and 3 as device digits.
     if (size != 5 || (folded[3] as int32) != 194) { return false; }
-    let tail = folded[4] as int32;
+    const tail = folded[4] as int32;
     return tail == 185 || tail == 178 || tail == 179;
 }
 
@@ -119,7 +119,7 @@ fn virtual_device(data: bytes, start: int32, end: int32) -> bool {
 pub fn virtual_path(path: string) -> VirtualPath {
     if (path == "") { return virtual_error("empty_path"); }
     if (path.Len() > 4096) { return virtual_error("path_too_long"); }
-    let data = Bytes.FromString(path);
+    const data = Bytes.FromString(path);
     return virtual_from_bytes(data);
 }
 
@@ -130,12 +130,12 @@ fn virtual_from_bytes(data: bytes) -> VirtualPath {
     if (data.Len() > 4096) { return virtual_error("path_too_long"); }
     if (virtual_separator(data[0] as int32)) { return virtual_error("rooted_path"); }
 
-    let parts: List<string> = List.New();
+    const parts: List<string> = List.New();
     var start: int32 = 0;
     while (start < data.Len()) {
         var end = start;
         while (end < data.Len()) {
-            let c = data[end] as int32;
+            const c = data[end] as int32;
             if (virtual_separator(c)) { break; }
             if (c < 32 || c == 127 || c == 34 || c == 42 || c == 58 || c == 60 || c == 62 || c == 63 || c == 124) {
                 return virtual_error("invalid_name");
@@ -146,12 +146,12 @@ fn virtual_from_bytes(data: bytes) -> VirtualPath {
             // Input is the UTF-8 snapshot of a string. Both ASCII path
             // separators are scalar boundaries. Avoid a second byte array
             // for every component of a deeply nested path.
-            let part = Bytes.SnapshotUtf8Window(data, start, end);
+            const part = Bytes.SnapshotUtf8Window(data, start, end);
             if (part == "..") {
                 if (parts.Len() == 0) { return virtual_error("parent_escape"); }
                 parts.Pop();
             } else if (part != ".") {
-                let last = data[end - 1] as int32;
+                const last = data[end - 1] as int32;
                 if (last == 32 || last == 46) { return virtual_error("invalid_name"); }
                 if (virtual_device(data, start, end)) { return virtual_error("reserved_name"); }
                 parts.Push(part);
@@ -165,9 +165,9 @@ fn virtual_from_bytes(data: bytes) -> VirtualPath {
 
 // Normalize independently: a parent in child must never remove a base segment.
 pub fn resolve_virtual(base: string, child: string) -> VirtualPath {
-    let prefix = virtual_path(base);
+    const prefix = virtual_path(base);
     if (!prefix.ok) { return prefix; }
-    let suffix = virtual_path(child);
+    const suffix = virtual_path(child);
     if (!suffix.ok) { return suffix; }
     if (prefix.value == ".") { return suffix; }
     if (suffix.value == ".") { return prefix; }
@@ -199,7 +199,7 @@ fn virtual_file_node() -> VirtualFileNode {
 }
 
 fn virtual_index_error(code: string, at: int32, other: int32) -> VirtualFileIndex {
-    let empty: List<string> = List.New();
+    const empty: List<string> = List.New();
     return new VirtualFileIndex { ok: false, code: code, at: at, other: other, keys: empty };
 }
 
@@ -219,45 +219,45 @@ pub fn index_virtual_files(base: string, members: ReadOnlyList<string>, max_file
     // String.Len counts scalars, giving a cheap byte lower bound before
     // materializing any UTF-8 scratch. The 4096-scalar check also caps that
     // temporary conversion at 16 KiB; all retained key bytes are checked below.
-    let base_chars = base.Len();
+    const base_chars = base.Len();
     if (base_chars > 4096) { return virtual_index_error("path_too_long", -1, -1); }
     if (base_chars > max_input_bytes) { return virtual_index_error("input_limit_exceeded", -1, -1); }
-    let raw_base = base.AsBytes();
+    const raw_base = base.AsBytes();
     if (raw_base.Len() > max_input_bytes) { return virtual_index_error("input_limit_exceeded", -1, -1); }
-    let prefix = virtual_from_bytes(raw_base);
+    const prefix = virtual_from_bytes(raw_base);
     if (!prefix.ok) { return virtual_index_error(prefix.code, -1, -1); }
     var raw_total = raw_base.Len();
     var key_total: int32 = 0;
     var prefix_bytes: int32 = 0;
     if (prefix.value != ".") { prefix_bytes = prefix.value.AsBytes().Len() + 1; }
 
-    let nodes: List<VirtualFileNode> = List.New();
+    const nodes: List<VirtualFileNode> = List.New();
     nodes.Push(virtual_file_node());
-    let keys: List<string> = List.New();
+    const keys: List<string> = List.New();
     var at: int32 = 0;
     while (at < members.Len()) {
-        let member = members.Get(at);
-        let scalars = member.Len();
+        const member = members.Get(at);
+        const scalars = member.Len();
         if (scalars > 4096) { return virtual_index_error("path_too_long", at, -1); }
         if (scalars > max_input_bytes - raw_total) { return virtual_index_error("input_limit_exceeded", at, -1); }
-        let raw_member = member.AsBytes();
+        const raw_member = member.AsBytes();
         if (raw_member.Len() > max_input_bytes - raw_total) { return virtual_index_error("input_limit_exceeded", at, -1); }
         raw_total += raw_member.Len();
-        let child = virtual_from_bytes(raw_member);
+        const child = virtual_from_bytes(raw_member);
         if (!child.ok) { return virtual_index_error(child.code, at, -1); }
         if (child.value == ".") { return virtual_index_error("root_member", at, -1); }
-        let combined = prefix_bytes + child.value.AsBytes().Len();
+        const combined = prefix_bytes + child.value.AsBytes().Len();
         if (combined > 4096) { return virtual_index_error("path_too_long", at, -1); }
         if (combined > max_key_bytes - key_total) { return virtual_index_error("key_limit_exceeded", at, -1); }
 
-        let parts: [string] = child.value.Split("/");
+        const parts: [string] = child.value.Split("/");
         var node_index: int32 = 0;
         var i: int32 = 0;
         while (i < parts.Len()) {
-            let node = nodes.Get(node_index);
+            const node = nodes.Get(node_index);
             if (node.file_at >= 0) { return virtual_index_error("file_prefix_collision", at, node.file_at); }
             if (node.first_under < 0) { node.first_under = at; }
-            let part = parts[i];
+            const part = parts[i];
             if (node.children.Has(part)) {
                 node_index = node.children.Get(part);
             } else {
@@ -269,7 +269,7 @@ pub fn index_virtual_files(base: string, members: ReadOnlyList<string>, max_file
             }
             i += 1;
         }
-        let leaf = nodes.Get(node_index);
+        const leaf = nodes.Get(node_index);
         if (leaf.file_at >= 0) { return virtual_index_error("duplicate_file", at, leaf.file_at); }
         if (leaf.first_under >= 0) { return virtual_index_error("file_prefix_collision", at, leaf.first_under); }
         leaf.file_at = at;
@@ -302,7 +302,7 @@ pub fn read_bytes(path: string) -> string {
 // string payload on both VM and native. A missing/inaccessible path returns
 // Err(1) instead of crossing the panic/trap boundary.
 pub fn read_text_try(path: string) -> Result<string, int32> {
-    let envelope = Sys.FsReadText(path);
+    const envelope = Sys.FsReadText(path);
     if (!envelope_ok(envelope)) {
         return Result.Error(1);
     }
@@ -326,7 +326,7 @@ pub class TextReadResult {
 // instead of a trap. `kind`/`path` carry the failure envelope; `data` is ""
 // when `ok` is false.
 pub fn read_text_record(path: string) -> TextReadResult {
-    let result = Sys.FsReadText(path);
+    const result = Sys.FsReadText(path);
     if (!envelope_ok(result)) {
         return new TextReadResult {
             ok: false, kind: envelope_kind(result), path: envelope_path(result), data: ""
@@ -349,7 +349,7 @@ pub fn write_text(path: string, text: string) -> void {
 // Recoverable scalar-Result entry: write failure returns Err instead of a
 // panic boundary trap.
 pub fn try_write_text(path: string, text: string) -> Result<bool, int32> {
-    let envelope = Sys.FsWriteText(path, text);
+    const envelope = Sys.FsWriteText(path, text);
     if (Json.AsBool(Json.Get(envelope, "ok"))) {
         return Result.Ok(true);
     }
@@ -377,7 +377,7 @@ pub class BoundedByteRead {
 // read or a lossy text stream. Other VMs can return Unsupported and other
 // native backends may reject the bounded primitive during compilation.
 pub fn read_byte_buf_limited(path: string, max_bytes: int64) -> BoundedByteRead {
-    let result = Sys.FsReadHexLimited(path, max_bytes);
+    const result = Sys.FsReadHexLimited(path, max_bytes);
     if (!envelope_ok(result)) {
         return new BoundedByteRead {
             ok: false, kind: envelope_kind(result), path: envelope_path(result), data: Bytes.New(0)
@@ -415,7 +415,7 @@ pub class Reader {
     eof: bool;
 
     pub fn read_chunk(max: int64) -> string {
-        let value = expect_ok(Sys.FsReadChunk(self.handle, max));
+        const value = expect_ok(Sys.FsReadChunk(self.handle, max));
         self.eof = Json.AsBool(Json.Get(value, "eof"));
         return Json.AsString(Json.Get(value, "data"));
     }
@@ -442,17 +442,17 @@ pub class Writer {
 }
 
 pub fn open_reader(path: string) -> Reader {
-    let handle = Json.AsI64(expect_ok(Sys.FsOpenReader(path)));
+    const handle = Json.AsI64(expect_ok(Sys.FsOpenReader(path)));
     return new Reader { handle: handle, eof: false };
 }
 
 pub fn open_writer(path: string) -> Writer {
-    let handle = Json.AsI64(expect_ok(Sys.FsOpenWriter(path)));
+    const handle = Json.AsI64(expect_ok(Sys.FsOpenWriter(path)));
     return new Writer { handle: handle };
 }
 
 pub fn open_append(path: string) -> Writer {
-    let handle = Json.AsI64(expect_ok(Sys.FsOpenAppend(path)));
+    const handle = Json.AsI64(expect_ok(Sys.FsOpenAppend(path)));
     return new Writer { handle: handle };
 }
 
@@ -478,7 +478,7 @@ pub fn exists(path: string) -> bool {
 // channel because the checked inline Result carrier currently admits scalar
 // payloads only.
 pub fn try_exists(path: string) -> Result<bool, int32> {
-    let envelope = Sys.FsExists(path);
+    const envelope = Sys.FsExists(path);
     if (Json.AsBool(Json.Get(envelope, "ok"))) {
         return Result.Ok(Json.AsBool(Json.Get(envelope, "value")));
     }
@@ -512,9 +512,9 @@ pub fn copy(from: string, to: string) -> void {
 }
 
 pub fn walk(path: string) -> List<string> {
-    let arr = expect_ok(Sys.FsWalk(path));
-    let out: List<string> = List.New();
-    let n: int64 = Json.Len(arr);
+    const arr = expect_ok(Sys.FsWalk(path));
+    const out: List<string> = List.New();
+    const n: int64 = Json.Len(arr);
     var i: int64 = 0;
     while (i < n) {
         out.Push(Json.AsString(Json.Get(arr, "[" + ToString(i) + "]")));
@@ -565,9 +565,9 @@ pub fn revoke(cap: string) -> void {
 }
 
 pub fn caps() -> List<string> {
-    let arr = expect_ok(Sys.FsCaps());
-    let out: List<string> = List.New();
-    let n: int64 = Json.Len(arr);
+    const arr = expect_ok(Sys.FsCaps());
+    const out: List<string> = List.New();
+    const n: int64 = Json.Len(arr);
     var i: int64 = 0;
     while (i < n) {
         out.Push(Json.AsString(Json.Get(arr, "[" + ToString(i) + "]")));

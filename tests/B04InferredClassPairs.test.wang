@@ -23,16 +23,16 @@ fn record_payload(trace: List<int>) -> bool {
 
 @Test
 fn readonly_pairs_follow_declarations_and_keep_each_slot() {
-    let trace: List<int> = List.New();
-    let first = new Entry { key: record_key(trace), payload: record_payload(trace) };
-    let copy = first;
-    let again = new Entry { payload: true, key: 42 };
-    let swapped = new Entry { key: false, payload: 43 };
-    let equal_types = new Entry { key: 44, payload: 45 };
-    let signed: int8 = -128;
-    let unsigned: uint8 = 255;
-    let bytes_pair = new Entry { key: signed, payload: unsigned };
-    let named = new Entry { key: "wolf", payload: 1.25 };
+    const trace: List<int> = List.New();
+    const first = new Entry { key: record_key(trace), payload: record_payload(trace) };
+    const copy = first;
+    const again = new Entry { payload: true, key: 42 };
+    const swapped = new Entry { key: false, payload: 43 };
+    const equal_types = new Entry { key: 44, payload: 45 };
+    const signed: int8 = -128;
+    const unsigned: uint8 = 255;
+    const bytes_pair = new Entry { key: signed, payload: unsigned };
+    const named = new Entry { key: "wolf", payload: 1.25 };
 
     AssertEq(trace.Len(), 2);
     AssertEq(trace.Get(0), 2);

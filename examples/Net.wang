@@ -1,23 +1,23 @@
 // TCP + UDP loopback smoke test. WebSocket uses the same handle model via
 // ws.connect / ws.send / ws.recv (see docs/stdlib.md).
 fn main() {
-    let listener = Net.TcpListen("127.0.0.1:0");
-    let addr = Net.LocalAddr(listener);
+    const listener = Net.TcpListen("127.0.0.1:0");
+    const addr = Net.LocalAddr(listener);
     Io.Println("tcp listen {addr}");
-    let client = Net.TcpConnect(addr);
-    let server = Net.TcpAccept(listener);
+    const client = Net.TcpConnect(addr);
+    const server = Net.TcpAccept(listener);
     Net.TcpSend(client, "ping");
-    let got = Net.TcpRecv(server, 16);
+    const got = Net.TcpRecv(server, 16);
     Io.Println("tcp got={got}");
     Net.Close(server);
     Net.Close(client);
     Net.Close(listener);
 
-    let server_udp = Net.UdpBind("127.0.0.1:0");
-    let uaddr = Net.LocalAddr(server_udp);
-    let client_udp = Net.UdpBind("127.0.0.1:0");
+    const server_udp = Net.UdpBind("127.0.0.1:0");
+    const uaddr = Net.LocalAddr(server_udp);
+    const client_udp = Net.UdpBind("127.0.0.1:0");
     Net.UdpSend(client_udp, uaddr, "pong");
-    let got_udp = Net.UdpRecv(server_udp, 16);
+    const got_udp = Net.UdpRecv(server_udp, 16);
     Io.Println("udp got={got_udp}");
     Net.Close(client_udp);
     Net.Close(server_udp);

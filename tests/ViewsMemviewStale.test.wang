@@ -12,8 +12,8 @@
 // 因此过期窗口无法在任务探针里复现。
 
 fn exercise_write_through_then_clear() {
-    let owner = b"abcdef";
-    let view = owner.View().Sub(1, 4);
+    const owner = b"abcdef";
+    const view = owner.View().Sub(1, 4);
     AssertEq(view[0], 98);
     view.Set(1, 120);
     // The sub window writes straight through to the shared buffer.
@@ -23,7 +23,7 @@ fn exercise_write_through_then_clear() {
     owner.Clear();
     AssertEq(owner.Len(), 0);
     // A fresh view over the truncated backing is an empty clean window.
-    let fresh = owner.View();
+    const fresh = owner.View();
     AssertEq(fresh.Len(), 0);
 }
 

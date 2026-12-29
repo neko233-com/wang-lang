@@ -7,15 +7,15 @@ import "front/Ir.wang" as ir;
 import "back/C.wang" as backend;
 
 fn main() {
-    let args = os.args();
+    const args = os.args();
     if (args.Len() < 2) {
         Panic("usage: compile <file|project> check|ir|c|test-ir|test-c [--stdlib dir] [--profile name] [--entry file] [--package name file]...");
     }
-    let links: Map<string, string> = Map.New();
-    let options: Map<string, string> = Map.New();
+    const links: Map<string, string> = Map.New();
+    const options: Map<string, string> = Map.New();
     var i: int32 = 2;
     while (i < args.Len()) {
-        let key = args.Get(i);
+        const key = args.Get(i);
         if (key == "--package") {
             if (i + 2 >= args.Len()) { Panic("expected --package name file"); }
             graph.link(links, args.Get(i + 1), args.Get(i + 2));
@@ -28,14 +28,14 @@ fn main() {
             i += 2;
         }
     }
-    let mode = args.Get(1);
-    let files = graph.resolve_project(args.Get(0), links, options.GetOr("--stdlib", ""), options.GetOr("--profile", ""), options.GetOr("--entry", ""));
+    const mode = args.Get(1);
+    const files = graph.resolve_project(args.Get(0), links, options.GetOr("--stdlib", ""), options.GetOr("--profile", ""), options.GetOr("--entry", ""));
     if (mode == "check") {
         checker.check(files);
         Io.Println("check ok");
         return;
     }
-    let program = checker.build(files, mode == "test-ir" || mode == "test-c");
+    const program = checker.build(files, mode == "test-ir" || mode == "test-c");
     if (mode == "ir" || mode == "test-ir") {
         Io.Println(ir.dump(program));
     } else if (mode == "c" || mode == "test-c") {

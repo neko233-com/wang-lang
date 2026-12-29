@@ -6,10 +6,10 @@
 import soa;
 
 fn main() {
-    let p = soa.int32_table(5, 2);
+    const p = soa.int32_table(5, 2);
     p.store4(0, 0, Simd.Int32x4(1, 2, 3, 4));
     p.set(0, 4, 5);
-    let x = p.load4(0, 0);
+    const x = p.load4(0, 0);
     p.store4(1, 0, Simd.Add(x, x));
     Io.Println(p.get(1, 3));
 }
@@ -32,9 +32,9 @@ fn main() {
 import soa;
 
 fn main() {
-    let layout = soa.int32_layout(7, 2);
-    let data = Bytes.New(layout.size);
-    let p = soa.wrap_int32(layout, data);
+    const layout = soa.int32_layout(7, 2);
+    const data = Bytes.New(layout.size);
+    const p = soa.wrap_int32(layout, data);
     Assert(p.try_fill(1, 0, 7, -2));
     Assert(p.try_add_scaled(0, 1, 0, 7, 3));
     AssertEq(p.get(0, 6), -6);
@@ -48,9 +48,9 @@ fn main() {
 `table.column_window(column, start, count)` 校验整表形状与缓冲区长度，再给出同一列 `[start, start + count)` 的 `start_byte`／`end_byte`。`Int32ColumnWindow` 为两个 int32 的值描述，大小 8 字节、对齐 4、偏移 0 和 4；不分配数据区。列号须合法，列末允许空窗口。跨列、负参数和不匹配的缓冲区报 `soa: invalid column window`，不会当成合法空窗口。
 
 ```wang
-let table = soa.int32_table(5, 2);
-let window = table.column_window(1, 2, 3);
-let view = table.data.View().Sub(window.start_byte, window.end_byte);
+const table = soa.int32_table(5, 2);
+const window = table.column_window(1, 2, 3);
+const view = table.data.View().Sub(window.start_byte, window.end_byte);
 view.Set(0, 41);
 AssertEq(table.get(1, 2), 41);
 ```
@@ -71,11 +71,11 @@ AssertEq(table.get(1, 2), 41);
 用 `table.try_order_rows(dst, key, start, count, descending) -> bool` 按一列的有符号 int32 键生成索引。前四个参数都是 int32，最后一个为 bool。适合按深度绘制粒子，同时保留模拟中的位置、速度和实体行号。
 
 ```wang
-let t = soa.int32_table(7, 2);
+const t = soa.int32_table(7, 2);
 t.store4(0, 2, Simd.Int32x4(3, -1, 3, -1));
 Assert(t.try_order_rows(1, 0, 2, 4, true));
 // 第 1 列的第 2 到 5 行现在是 [2, 4, 3, 5]。
-let row = t.get(1, 3);
+const row = t.get(1, 3);
 AssertEq(row, 4);
 AssertEq(t.get(0, row), 3);
 ```
@@ -101,12 +101,12 @@ AssertEq(t.get(0, row), 3);
 排序成功后可以直接查询。若索引来自外部，或键列、索引列可能被**共享缓冲区的其他别名**修改，先重新排序，或用相同参数完整检查一次，只有返回 true 才继续。查询时不要并发改表。检查成本为 O(count)，二分查询为 O(log(count + 1))。二分只校验访问到的行号，不能发现所有顺序错误或未访问的坏槽；返回值不是有效期凭证。四个方法均不写表，也不分配临时列。
 
 ```wang
-let t = soa.int32_table(7, 2);
+const t = soa.int32_table(7, 2);
 t.store4(0, 2, Simd.Int32x4(3, -1, 3, -1));
 Assert(t.try_order_rows(1, 0, 2, 4, true));
 Assert(t.is_ordered_rows(1, 0, 2, 4, true));
 // 降序键为 3、3、-1、-1，索引列的有效槽是 [2, 6)。
-let layer = t.ordered_range(1, 0, 2, 4, true, 3, 3);
+const layer = t.ordered_range(1, 0, 2, 4, true, 3, 3);
 AssertEq(layer.start_slot, 2);
 AssertEq(layer.end_slot, 4);
 AssertEq(t.get(1, layer.start_slot + 1), 4);
@@ -123,7 +123,7 @@ AssertEq(t.upper_bound(1, 0, 2, 4, true, 2), 4);
 `soa.float32_column(rows)` 申请一个由 Wang 持有的定长缓冲区。每行使用正好 4 个连续小端字节，初始位型为 0。`get_bits(row)` 与 `set_bits(row, uint32)` 直接读写 IEEE-754 binary32 位型，不把数字强制转换为整数；符号零、无穷、次正规数以及 NaN 的符号和负载均原样保留。
 
 ```wang
-let column = soa.float32_column(1000000);
+const column = soa.float32_column(1000000);
 column.set_bits(0, 1069547520); // 1.5 的 binary32 位型
 AssertEq(column.get_bits(0), 1069547520 as uint32);
 AssertEq(column.data.Len(), 4000000);
@@ -137,7 +137,7 @@ AssertEq(column.data.Len(), 4000000);
 
 ```wang
 column.set_bits(0, Math.Float32ToBits(1.5));
-let value = Math.Float32FromBits(column.get_bits(0));
+const value = Math.Float32FromBits(column.get_bits(0));
 AssertEq(value, 1.5);
 ```
 
@@ -152,9 +152,9 @@ import soa;
 import soa_float;
 
 fn main() {
-    let column = soa.float32_column(2);
+    const column = soa.float32_column(2);
     column.set(0, 1.5);
-    let first: float32 = column.get(0);
+    const first: float32 = column.get(0);
     soa_float.write(column, 1, first);
     AssertEq(column.get_bits(1), 1069547520 as uint32);
 }
@@ -164,14 +164,14 @@ fn main() {
 
 ### 计算两段行的点积
 
-直接算分时使用 `soa_float.dot(left, left_start, right, right_start, count)`，其返回 `Result<float32, int32>`。成功后可直接继续做 binary32 运算，例如在同错误类型的函数中使用 `let score = Result.Try(soa_float.dot(features, 8, weights, 0, 5));`。原有 `dot_bits` 仍返回 `Result<uint32, int32>`，对同一成功数值调用现有的 `Math.Float32ToBits`；两者共用左折叠、行窗口检查和 1/2/3 错误优先级，均不修改输入。
+直接算分时使用 `soa_float.dot(left, left_start, right, right_start, count)`，其返回 `Result<float32, int32>`。成功后可直接继续做 binary32 运算，例如在同错误类型的函数中使用 `const score = Result.Try(soa_float.dot(features, 8, weights, 0, 5));`。原有 `dot_bits` 仍返回 `Result<uint32, int32>`，对同一成功数值调用现有的 `Math.Float32ToBits`；两者共用左折叠、行窗口检查和 1/2/3 错误优先级，均不修改输入。
 
 `soa_float.dot_bits(left, left_start, right, right_start, count)` 适合用一段权重给一段特征打分。两列都是 `soa.Float32Column`，起点和长度为 `int32`，单位是行而非字节。两段可以在同一列重叠。计算只读，不要在调用中途改动列数据。
 
 ```wang
 // features 和 weights 已经填好。从第 8 行起取 5 个特征，权重从第 0 行起。
-let score = soa_float.dot_bits(features, 8, weights, 0, 5);
-let line: int64 = match (score) {
+const score = soa_float.dot_bits(features, 8, weights, 0, 5);
+const line: int64 = match (score) {
     Result.Ok(bits) => bits as int64,
     Result.Error(code) => (0 as int64) - (code as int64),
 };

@@ -18,13 +18,13 @@ class LaneChoice {
 
 @Test
 fn checked_generic_literals_keep_exact_integer_lanes() {
-    let signed: int8 = 127;
-    let minimum: int8 = -128;
-    let unsigned: uint8 = 255;
-    let zero: uint8 = 0;
-    let wide: uint64 = 18446744073709551615;
-    let wide_one: uint64 = 1;
-    let choice = new LaneChoice { prefer_first: true };
+    const signed: int8 = 127;
+    const minimum: int8 = -128;
+    const unsigned: uint8 = 255;
+    const zero: uint8 = 0;
+    const wide: uint64 = 18446744073709551615;
+    const wide_one: uint64 = 1;
+    const choice = new LaneChoice { prefer_first: true };
     AssertEq(add_delta(signed, 1), minimum);
     AssertEq(add_delta(1, signed), minimum);
     AssertEq(add_delta(-1, minimum), signed);
@@ -39,9 +39,9 @@ fn checked_generic_literals_keep_exact_integer_lanes() {
 
 fn main() {
     checked_generic_literals_keep_exact_integer_lanes();
-    let signed: int8 = 127;
-    let unsigned: uint8 = 255;
-    let wide: uint64 = 18446744073709551615;
+    const signed: int8 = 127;
+    const unsigned: uint8 = 255;
+    const wide: uint64 = 18446744073709551615;
     Io.Println(add_delta(signed, 1));
     Io.Println(add_delta(1, unsigned));
     Io.Println(add_delta(wide, 2));

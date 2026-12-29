@@ -4,7 +4,7 @@ fn observed_invalid() -> string {
 }
 
 fn main() {
-    let value = ParseF64(observed_invalid());
+    const value = ParseF64(observed_invalid());
     Io.Println(value == 0.0);
     Io.Println("after");
 }

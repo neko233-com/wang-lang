@@ -75,7 +75,7 @@ Cranelift 后端把 `CheckedProject` 直接降到 Cranelift IR，发射 COFF / E
 
 - `fn main()`，无参数；返回 `void`、`bool` 或整数时映射为进程退出码。
 - 顶层普通函数：参数和返回值支持 `int` / `uint` / `bool` / `float` / `string`。
-- `let` / `var`、局部变量、变量遮蔽、作用域。
+- `const` / `var`、局部变量、变量遮蔽、作用域。
 - 赋值：`=`、`+=`、`-=`、`*=`、`/=`、`%=`。
 - 控制流：`if` / `else`、`while`、`for i in start..end`、`break`、`continue`、`return`。
 - 表达式：整数、浮点、布尔、字符串字面量、字符串插值 `"{expr}"`、变量、一元 `-` / `!`、算术、比较、`&&` / `||`、cast、函数调用。
@@ -198,7 +198,7 @@ Windows 明确选择托管链接时，按以下顺序定位 MSVC 环境；Window
 
 ### 4.2 `wang test --native`：用原生 AOT 二进制跑测试
 
-解释器测试跑在 VM 里；`--native` 路径把每个 `*.test.wang` 编成**一个**原生测试可执行文件，`main` 依次调用选中的 `@test` 函数，不经过解释器，也不静默回退 VM。
+解释器测试跑在 VM 里；`--native` 路径把每个 `*.test.wang` 编成**一个**原生测试可执行文件，`main` 依次调用选中的 `@Test` 函数，不经过解释器，也不静默回退 VM。
 
 库 API（`crates/wang-aot/src/lib.rs`）：
 
@@ -211,7 +211,7 @@ pub fn build_test_bin(
 
 用例选择规则与解释器测试器一致：
 
-- 注解 `@test` / `@Test`；`@skip` / `@ignore` 排除；
+- 注解 `@Test`；`@Skip` / `@Ignore` 排除；
 - 跳过带参数、`extern`、无函数体的函数；
 - 按函数名排序，只编译从这些用例可达的函数（测试文件不需要 `main`）。
 
@@ -544,13 +544,13 @@ MSVC 密集 `switch` 会生成 `.rdata` 里的 32 位绝对偏移跳转表，早
 - `task.spawn` 多线程在 `examples/Coroutine.wang` native 下全部 worker 事件可达（交错顺序不保证）。
 - **未绑定 `extern fn` 不再静默返 0**：native 编译在调用点显式报错 `extern function `<name>` is not bound by the host`（带函数名），extern 声明不会被编译成零返回桩；Rust 回归用例 `extern_unbound_fails_with_function_name` 锁定该行为。
 - **`Task.Join()` 与解释器对齐**：等待任务完成后返回 `true`（被取消才返回 `false`），共享状态经通道在 join 后可见；`task.test.wang::launch_join_completes_and_state_visible` 双后端通过。
-- **顶层 `var`/`let` 模块级全局落地**：native 为每个全局分配一个 8 字节可写槽位，在装载期（`main` / 测试入口之前）按解释器排序口径一次性求值 initializer 并落槽；可变全局跨函数持久，容器全局共享同一实例，不再在构建期拒绝（`cannot assign unknown variable`），也不再每次访问重建。`global.test.wang` 双后端通过；256 项查表 100 万次（debug 构建）native 4 ms vs 解释器 4274 ms，两端 `acc=127500000` 一致。初始化时机为装载期，禁止懒初始化。
+- **顶层 `var`/`const` 模块级全局落地**：native 为每个全局分配一个 8 字节可写槽位，在装载期（`main` / 测试入口之前）按解释器排序口径一次性求值 initializer 并落槽；可变全局跨函数持久，容器全局共享同一实例，不再在构建期拒绝（`cannot assign unknown variable`），也不再每次访问重建。`global.test.wang` 双后端通过；256 项查表 100 万次（debug 构建）native 4 ms vs 解释器 4274 ms，两端 `acc=127500000` 一致。初始化时机为装载期，禁止懒初始化。
 
 ### 内存与释放（2026-12-10 实测，`WANG_AOT_MEMSTATS=1`）
 
 默认 freestanding Win64 PE 正常从 `main` 返回时，在 stderr 输出进程级 Wang free-list arena 统计。`alloc_n` 每次成功从该 arena 取得块都会计数，包括复用；不是当前存活数。统计不覆盖系统堆、栈、arena 虚拟内存预留大小或 VM 的 Rust 内部存储。`alloc_bytes` 在首次取块时含头、复用时计对齐载荷，不应作为精确存活或 RSS 字节数。`@NoAlloc` 的语言级范围见[效果契约](effects.md)。
 
-探针：`while i < 200000 { let s = "x" + "{i}"; total += s.len(); }`，native 构建。
+探针：`while i < 200000 { const s = "x" + "{i}"; total += s.len(); }`，native 构建。
 
 | 状态 | alloc_bytes | free_bytes | cur_bytes | peak_bytes |
 |---|---|---|---|---|

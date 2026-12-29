@@ -28,13 +28,13 @@ pub fn abort(message: string, code: int64) {
 pub fn options(argv: List<string>, portable: bool) -> Selection {
     var heading = "order-report-win64 [options] CSV";
     if (portable) { heading = "order-report [options] FILE"; }
-    let p = flags.parser(heading);
+    const p = flags.parser(heading);
     p.flag("help", "h", "Show this help");
     p.flag("pretty", "p", "Indent JSON");
     if (portable) { p.flag("csv", "c", "Read a CSV ledger instead of YAML"); }
     p.many("status", "s", "STATUS", "Include paid or refunded orders; default: both");
     p.option("output", "o", "PATH", "Write a new file instead of stdout");
-    let args = p.parse(argv);
+    const args = p.parse(argv);
     if (!args.ok) {
         abort(args.error + "\n" + p.usage(), 2);
         return skipped();
@@ -47,7 +47,7 @@ pub fn options(argv: List<string>, portable: bool) -> Selection {
         abort("expected one input file\n" + p.usage(), 2);
         return skipped();
     }
-    let statuses = args.all("status");
+    const statuses = args.all("status");
     var i: int32 = 0;
     while (i < statuses.Len()) {
         if (!report.valid_status(statuses.Get(i))) {
@@ -56,7 +56,7 @@ pub fn options(argv: List<string>, portable: bool) -> Selection {
         }
         i += 1;
     }
-    let output = args.get_or("output", "");
+    const output = args.get_or("output", "");
     if (args.has("output") && output.Trim() == "") {
         abort("empty output path", 2);
         return skipped();

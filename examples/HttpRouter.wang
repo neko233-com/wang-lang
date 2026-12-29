@@ -1,5 +1,5 @@
 fn handle(request: string) -> string {
-    let path = Http.Path(request);
+    const path = Http.Path(request);
     if (path == "/health") {
         return Http.Response(200, "text/plain", "ok");
     }

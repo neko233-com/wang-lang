@@ -22,8 +22,8 @@ fn finish_value(a: int, b: int) -> int {
 }
 
 fn division_worker(owner: Arc<int>, out: Channel<int>, divisor: int) {
-    let local = owner.Clone();
-    let value = finish_value(nested_divide(out, local.Get(), divisor), marker_int(out, 3, 1));
+    const local = owner.Clone();
+    const value = finish_value(nested_divide(out, local.Get(), divisor), marker_int(out, 3, 1));
     out.Send(value);
 }
 
@@ -34,7 +34,7 @@ fn compound_worker(out: Channel<int>, divisor: uint64) {
 }
 
 fn float_worker(out: Channel<int>, zero: float64) {
-    let lhs = marker_float(out, 1, zero / zero);
+    const lhs = marker_float(out, 1, zero / zero);
     if (lhs >= marker_float(out, 2, 3.0)) {
         out.Send(3);
     }
@@ -62,15 +62,15 @@ fn assert_initial_markers(out: Channel<int>) {
 
 @Test
 fn nested_numeric_failure_releases_worker_capture_and_local() {
-    let owner: Arc<int> = Arc.New(18);
-    let before = owner.StrongCount();
-    let out: Channel<int> = Channel.Create(4);
-    let failed = Task.LaunchFallible(division_worker, owner, out, 0);
+    const owner: Arc<int> = Arc.New(18);
+    const before = owner.StrongCount();
+    const out: Channel<int> = Channel.Create(4);
+    const failed = Task.LaunchFallible(division_worker, owner, out, 0);
     assert_failed(failed);
     assert_initial_markers(out);
     AssertEq(owner.StrongCount(), before);
 
-    let normal = Task.LaunchFallible(division_worker, owner, out, 3);
+    const normal = Task.LaunchFallible(division_worker, owner, out, 3);
     Assert(normal.Join());
     Assert(normal.IsCompleted());
     Assert(!normal.IsFailed());
@@ -84,10 +84,10 @@ fn nested_numeric_failure_releases_worker_capture_and_local() {
 
 @Test
 fn compound_numeric_failure_rolls_up_without_a_write_or_continuation() {
-    let children: Channel<Task> = Channel.Create(1);
-    let out: Channel<int> = Channel.Create(3);
-    let root = Task.LaunchScoped(linked_parent, children, out);
-    let child = children.Receive();
+    const children: Channel<Task> = Channel.Create(1);
+    const out: Channel<int> = Channel.Create(3);
+    const root = Task.LaunchScoped(linked_parent, children, out);
+    const child = children.Receive();
     assert_failed(child);
     assert_failed(root);
     assert_initial_markers(out);
@@ -95,8 +95,8 @@ fn compound_numeric_failure_rolls_up_without_a_write_or_continuation() {
 
 @Test
 fn unordered_numeric_failure_stops_the_active_worker() {
-    let out: Channel<int> = Channel.Create(4);
-    let failed = Task.LaunchFallible(float_worker, out, 0.0);
+    const out: Channel<int> = Channel.Create(4);
+    const failed = Task.LaunchFallible(float_worker, out, 0.0);
     assert_failed(failed);
     assert_initial_markers(out);
 }

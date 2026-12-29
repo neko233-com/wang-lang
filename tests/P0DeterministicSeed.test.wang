@@ -13,10 +13,10 @@ fn fixed_seed_stream(seed: uint32, count: int32) -> uint32 {
 
 @Test
 fn explicit_seeds_have_repeatable_distinct_completed_results() {
-    let a: uint32 = 233;
-    let b: uint32 = 234;
-    let expected_a: uint32 = 2357036393;
-    let expected_b: uint32 = 367486826;
+    const a: uint32 = 233;
+    const b: uint32 = 234;
+    const expected_a: uint32 = 2357036393;
+    const expected_b: uint32 = 367486826;
     AssertEq(fixed_seed_stream(a, 128), expected_a);
     AssertEq(fixed_seed_stream(a, 128), expected_a);
     AssertEq(fixed_seed_stream(b, 128), expected_b);

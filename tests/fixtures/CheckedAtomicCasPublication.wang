@@ -47,19 +47,19 @@ fn observe_publication(ready: int64, order: string) -> bool {
 }
 
 fn main() {
-    let control = int_value(Sys.SyncAtomBoolNew(false));
+    const control = int_value(Sys.SyncAtomBoolNew(false));
     Io.Println(bool_value(Sys.SyncAtomBoolCas(mark_handle(control), mark_bool(20),
     mark_bool(30), mark_order())));
 
-    let payload = int_value(Sys.SyncAtomI64New(0));
-    let ready = int_value(Sys.SyncAtomBoolNew(false));
-    let sender = Task.Launch(publish, payload, ready);
-    let observed = observe_publication(ready, "acq_rel");
+    const payload = int_value(Sys.SyncAtomI64New(0));
+    const ready = int_value(Sys.SyncAtomBoolNew(false));
+    const sender = Task.Launch(publish, payload, ready);
+    const observed = observe_publication(ready, "acq_rel");
     if (observed) {
         // Read before Join; no Join or alternative acquiring read precedes it.
         Io.Println(int_value(Sys.SyncAtomI64Load(payload, "relaxed")));
     }
-    let joined = sender.Join();
+    const joined = sender.Join();
     Assert(observed);
     Io.Println(joined);
 }

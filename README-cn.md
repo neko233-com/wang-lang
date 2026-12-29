@@ -35,7 +35,7 @@ Wang 想做的事情是：保留 Go 那种**简单、好读、低心智负担**�
 
 - 桌面原生二进制配小型运行时；移动宿主打包和设备验证单独验收。
 - 解释器 + `.wanglib` 支撑开发期热重载与业务层热修复。
-- Java 风格注解可标在 class / field / method / global 上，`reflect.*` 在运行时读取，用于对象注册、序列化、UI 绑定、编辑器工具。
+- Java 风格注解可标在 class / field / method / global 上，`Reflect.*` 在运行时读取，用于对象注册、序列化、UI 绑定、编辑器工具。
 - UI/GPU 不进入语言核心。BlackEngine-Editor 使用独立的纯 Wang 库 `wang-gui`，已验证 Windows x64 原生 AOT。
 - iOS/Android 打包目标与平台合规是语言的一级设计约束，不是事后补丁。
 
@@ -55,7 +55,7 @@ Wang 想做的事情是：保留 Go 那种**简单、好读、低心智负担**�
 
 1. **语法小、可读性高。** 一个声明尽量只有一种显然写法，避免 C# 级仪式感。
 2. **从类型判断复制行为。** `class` 保存对象引用，可定义方法；`struct` 按值复制，字段只读。两者都用 `new T { ... }` 构造，不支持 `partial`。
-3. **注解是元数据，不是宏。** `@name(key = value)` 可标 class / field / method / global；`reflect.*` 读取。不做编译期代码生成。
+3. **注解是元数据，不是宏。** `@Name(key = value)` 可标 class / field / method / global；`Reflect.*` 读取。不做编译期代码生成。
 4. **开放 Git 依赖，不需要私人 registry。** 依赖就是机器能访问的 Git 仓库：公网 GitHub、内网 GitLab、Gitea、本地 path 都行；支持 tag / branch / path。
 5. **多后端，一套语义。** 解释器是基准；AOT 与 Wasm 必须对齐。差异是 bug，不是“后端特性”。
 6. **平台边界必须显式。** 原生后端不支持的语言特性直接报错。原生构建失败不生成 VM 包；需要解释器包时显式使用 `build-bin --backend vm`。
@@ -69,7 +69,7 @@ Wang 想做的事情是：保留 Go 那种**简单、好读、低心智负担**�
 ```powershell
 wang script -e '6 * 7'
 '{"id":42}' | wang script --input -e 'Json.Order.Get(Json.Order.Parse(input), "id")'
-wang script -e 'let who = args[0]; "Hello, {who}!"' -- Wang
+wang script -e 'const who = args[0]; "Hello, {who}!"' -- Wang
 wang script scripts/WangSourceReport.script.wang -- crates/wang-core/stdlib
 ' one ', ' two ' | wang script --each -e '"{lineNo}: {line.Trim()}"'
 ```
@@ -148,7 +148,7 @@ struct Vector3 {
 fn twice(n: int32) -> int32 { return n + n; }
 
 fn main() {
-    let p = new Vector3 { x: 1.0, y: 2.0, z: 3.0 };
+    const p = new Vector3 { x: 1.0, y: 2.0, z: 3.0 };
     var q = p;
     q = new Vector3 { x: 9.0, y: p.y, z: p.z };
     Io.Println(p.x);
@@ -165,7 +165,7 @@ fn main() {
 - `fn`、`class`、字段、隐式 `self` 方法、`new Class { ... }`。
 - `interface` + `implements` + 运行时动态分派，支持跨模块 `module.Interface`。
 - Java 风格注解标 class / field / method / global；`reflect.type_of`、`kind`、`fields`、`annotations`、`has`、`get`、`field_type`、`field_annotations`、`field_get`。
-- `let` / `var`、`if` / `else`、`while`、`for i in 0..n`、`break`、`continue`、`return`。
+- `const` / `var`、`if` / `else`、`while`、`for i in 0..n`、`break`、`continue`、`return`。
 - `wang func f(args);` 协程：native 为可增长 M:N 工作线程池 + 每任务隔离 VM（初始 worker 数取可用并行度，协程在 `task.join` 阻塞时按需扩容，上限 1024）；wasm32 为单线程 FIFO 任务队列，在 `time.sleep_ms`、`thread.yield_now()` 与退出时排空。`go` 不是 Wang 关键字。
 - `Channel<T>` / `Task` / `CancellationToken`，Kotlin 风格工厂与方法：`channel.create/buffered/unlimited/rendezvous/select`、`send/trySend/receive/tryReceive/receiveOr/close`、`task.launch/launch_with/cancel/join/isDone/isCompleted/isCancelled`、`cancel.token/cancel/isCancelled/throwIfCancelled`。取消在语句、循环与阻塞通道操作处协作检查。
 - `thread.id` / `thread.available_parallelism` / `thread.yield_now` 运行时探测；wasm 分别返回 `0` / `1` / 协作让出。不开放裸线程创建 `thread.create`。
@@ -192,22 +192,22 @@ fn main() {
 注解保存为元数据，运行时读取。目标场景：游戏对象注册、路由表、序列化提示、编辑器工具、后端 handler。
 
 ```wang
-@route("/player")
+@Route("/player")
 class Player {
-    @column("player_id")
+    @Column("player_id")
     id: int64;
 
-    @json("display_name")
+    @Json("display_name")
     name: string;
 }
 
 fn main() {
-    io.println(reflect.get("Player", "route", "value")); // /player
-    io.println(reflect.field_type("Player", "id"));       // int64
+    Io.Println(Reflect.Get("Player", "Route", "value")); // /player
+    Io.Println(Reflect.FieldType("Player", "id"));       // int64
 }
 ```
 
-`reflect.get(type, annotation, key)` 支持命名参数，也支持 Java 风格的 `"value"` 回退到第一个位置参数。
+`Reflect.Get(type, annotation, key)` 支持命名参数，也支持 Java 风格的 `"value"` 回退到第一个位置参数。
 
 ## 开放的 Git 包管理
 
@@ -275,7 +275,7 @@ class FakeGreeter implements Greeter {
 
 @Test
 fn mock_replaces_dependency() {
-    let greeter: Greeter = new FakeGreeter {};
+    const greeter: Greeter = new FakeGreeter {};
     assert_eq(greeter.greet("wang"), "fake:wang");
 }
 ```
@@ -329,8 +329,8 @@ import cli;
 import stopwatch;
 
 fn main() {
-    let watch = stopwatch.start_new();
-    let now = datetime.now();
+    const watch = stopwatch.start_new();
+    const now = datetime.now();
     Io.Println(now.format("yyyy-MM-dd HH:mm:ss"));
     Io.Println(cron.next("*/15 * * * *", now.to_epoch_ms()));
     Io.Println(cli.bold("wang"));
@@ -613,7 +613,7 @@ wang/
 ## 最小示例
 
 ```wang
-@version("1")
+@Version("1")
 class Player {
     name: string;
     hp: int;
@@ -624,16 +624,16 @@ fn greet(p: Player) -> string {
 }
 
 fn main() {
-    let p = new Player { name: "Neko", hp: 100 };
+    const p = new Player { name: "Neko", hp: 100 };
     io.println(greet(p));
 
-    let xs: List<int> = list.new();
+    const xs: List<int> = list.new();
     for i in 1..6 {
         xs.push(i * i);
     }
     io.println("list len={xs.len()}");
 
-    let doc = json.parse(r#"{"name":"wang","stars":5}"#);
+    const doc = json.parse(r#"{"name":"wang","stars":5}"#);
     io.println("json name={json.as_string(json.get(doc, "name"))}");
 }
 ```

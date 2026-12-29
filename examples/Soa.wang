@@ -2,7 +2,7 @@ import soa;
 
 // Position, velocity, drawing depth and a separate row index.
 fn main() {
-    let particles = soa.int32_table(5, 4);
+    const particles = soa.int32_table(5, 4);
     var i: int32 = 0;
     while (i < particles.rows) {
         particles.set(0, i, i);
@@ -11,8 +11,8 @@ fn main() {
     }
     i = 0;
     while (particles.rows - i >= 4) {
-        let x = particles.load4(0, i);
-        let velocity = particles.load4(1, i);
+        const x = particles.load4(0, i);
+        const velocity = particles.load4(1, i);
         particles.store4(0, i, Simd.Add(x, velocity));
         i += 4;
     }
@@ -28,21 +28,21 @@ fn main() {
     // One depth, a band of visible depths, and the insertion slot of a
     // missing layer. Query positions refer to column 3, not entity rows.
     Assert(particles.is_ordered_rows(3, 2, 0, 5, true));
-    let visible = particles.ordered_range(3, 2, 0, 5, true, 2, 5);
+    const visible = particles.ordered_range(3, 2, 0, 5, true, 2, 5);
     AssertEq(visible.start_slot, 0);
     AssertEq(visible.end_slot, 4);
-    let front = particles.lower_bound(3, 2, 0, 5, true, 5);
-    let behind = particles.upper_bound(3, 2, 0, 5, true, 5);
+    const front = particles.lower_bound(3, 2, 0, 5, true, 5);
+    const behind = particles.upper_bound(3, 2, 0, 5, true, 5);
     AssertEq(front, 0);
     AssertEq(behind, 2);
     AssertEq(particles.get(0, particles.get(3, front)), 11);
-    let gap = particles.ordered_range(3, 2, 0, 5, true, 4, 4);
+    const gap = particles.ordered_range(3, 2, 0, 5, true, 4, 4);
     AssertEq(gap.start_slot, 2);
     AssertEq(gap.end_slot, 2);
-    let drawn_x: [int32] = [11, 13, 10, 14, 12];
+    const drawn_x: [int32] = [11, 13, 10, 14, 12];
     i = 0;
     while (i < particles.rows) {
-        let row = particles.get(3, i);
+        const row = particles.get(3, i);
         AssertEq(particles.get(0, row), drawn_x[i]);
         i += 1;
     }

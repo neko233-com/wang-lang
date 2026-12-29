@@ -8,14 +8,14 @@ fn must(value: bool) {
 }
 
 async fn observe_failure(timer: Task) {
-    let ok = await timer.Join();
+    const ok = await timer.Join();
     must(!ok);
     must(Task.DeadlineFailureCode(timer) == 1);
     Io.Println("resumable received range rejection");
 }
 
 fn ordinary_worker(ms: int32) {
-    let rejected = Task.AfterMs(computed(ms));
+    const rejected = Task.AfterMs(computed(ms));
     Assert(rejected.IsDone());
     Assert(rejected.IsFailed());
     Assert(!rejected.IsCancelled());
@@ -25,30 +25,30 @@ fn ordinary_worker(ms: int32) {
 }
 
 fn main() {
-    let ready = Task.AfterMs(computed(40));
+    const ready = Task.AfterMs(computed(40));
     Assert(ready.Join());
     Assert(Task.DeadlineFailureCode(ready) == 0);
-    let zero = Task.AfterMs(computed(0));
+    const zero = Task.AfterMs(computed(0));
     Assert(zero.Join());
 
-    let negative = Task.AfterMs(computed(-1));
+    const negative = Task.AfterMs(computed(-1));
     Assert(negative.IsDone());
     Assert(negative.IsFailed());
     Assert(!negative.Cancel());
     Assert(!negative.Join());
     Assert(Task.DeadlineFailureCode(negative) == 1);
-    let observed = Task.LaunchResumable(observe_failure, negative);
+    const observed = Task.LaunchResumable(observe_failure, negative);
     Assert(observed.Join());
 
-    let worker = Task.Launch(ordinary_worker, 60001);
+    const worker = Task.Launch(ordinary_worker, 60001);
     Assert(!worker.Join());
     Assert(worker.IsFailed());
     Assert(Task.DeadlineFailureCode(worker) == 0);
-    let min = Task.AfterMs(computed(-2147483648));
+    const min = Task.AfterMs(computed(-2147483648));
     Assert(min.IsFailed());
     Assert(Task.DeadlineFailureCode(min) == 1);
 
-    let last = Task.AfterMs(computed(60000));
+    const last = Task.AfterMs(computed(60000));
     Assert(Task.DeadlineFailureCode(last) == 0);
     Assert(last.Cancel());
     Assert(!last.Join());

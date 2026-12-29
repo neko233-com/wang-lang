@@ -1,5 +1,5 @@
 pub var counter: int64 = 7;
-pub let start: int64 = counter;
+pub const start: int64 = counter;
 
 pub fn next() -> int64 {
     counter += 1;

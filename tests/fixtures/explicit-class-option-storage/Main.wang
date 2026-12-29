@@ -15,10 +15,10 @@ fn clear(cell: Cell) {
 }
 
 fn main() -> int32 {
-    let a = new Cell { marker: 9, choice: Option.Some(0) };
-    let b = new Cell { choice: Option.None(), marker: 7 };
-    let alias = a;
-    let copy = a.choice;
+    const a = new Cell { marker: 9, choice: Option.Some(0) };
+    const b = new Cell { choice: Option.None(), marker: 7 };
+    const alias = a;
+    const copy = a.choice;
     Assert(read(alias) == 0);
     Assert(read(b) == -99);
     alias.choice = Option.Some(-17);

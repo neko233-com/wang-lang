@@ -356,7 +356,7 @@ try {
     $appSource = Join-Path $temp 'app.wang'
     Set-Content -Path $appSource -Encoding utf8NoBOM -Value @'
 fn main() {
-    let name = "wang";
+    const name = "wang";
     var total: int = 0;
     for i in 0..5 {
         total += i;

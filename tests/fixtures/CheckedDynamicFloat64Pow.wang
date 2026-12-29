@@ -8,42 +8,42 @@ fn pow_word(base: float64, power: float64) -> uint64 {
 }
 
 fn check_reciprocal_overflow() {
-    let positive_base = Math.Float64FromBits(0x601d_d557_45cb_b7ed); // approx. 1e155
-    let negative_base = Math.Float64FromBits(0xd551_dbf3_16b3_46e8); // approx. -1e103
-    let first_normal: uint64 = 0x0010_0000_0000_0000;
-    let negative_zero_word: uint64 = 0x8000_0000_0000_0000;
-    let first_negative_normal: uint64 = 0x8010_0000_0000_0000;
-    let positive = pow_word(positive_base, -2.0);
-    let negative = pow_word(negative_base, -3.0);
+    const positive_base = Math.Float64FromBits(0x601d_d557_45cb_b7ed); // approx. 1e155
+    const negative_base = Math.Float64FromBits(0xd551_dbf3_16b3_46e8); // approx. -1e103
+    const first_normal: uint64 = 0x0010_0000_0000_0000;
+    const negative_zero_word: uint64 = 0x8000_0000_0000_0000;
+    const first_negative_normal: uint64 = 0x8010_0000_0000_0000;
+    const positive = pow_word(positive_base, -2.0);
+    const negative = pow_word(negative_base, -3.0);
     // Exact class and sign, not an all-input, bit-exact transcendental promise.
     Assert(positive > 0 && positive < first_normal);
     Assert(negative > negative_zero_word && negative < first_negative_normal);
     AssertEq(pow_word(positive_base, -3.0), 0);
     AssertEq(pow_word(-positive_base, -3.0), negative_zero_word);
     AssertEq(pow_word(positive_base, 2.0), 0x7ff0_0000_0000_0000);
-    let finite = pow_word(3.0, -1.0);
+    const finite = pow_word(3.0, -1.0);
     Assert(finite > 0x3fd0_0000_0000_0000 && finite < 0x3fe0_0000_0000_0000);
     AssertEq(pow_word(3.0, 2.0), 0x4022_0000_0000_0000);
 }
 
 fn main() {
     check_reciprocal_overflow();
-    let zero_word: uint64 = 0;
-    let tiny_word: uint64 = 1;
-    let sign: uint64 = 9223372036854775808;
-    let negative_tiny_word: uint64 = 9223372036854775809;
-    let one_word: uint64 = 4607182418800017408;
-    let minus_one_word: uint64 = 13830554455654793216;
-    let nine_word: uint64 = 4621256167635550208;
-    let inf_word: uint64 = 9218868437227405312;
-    let negative_inf_word: uint64 = 18442240474082181120;
-    let nan_word: uint64 = 9221120237041090560;
-    let inf = Math.Float64FromBits(inf_word);
-    let negative_inf = Math.Float64FromBits(negative_inf_word);
-    let negative_zero = Math.Float64FromBits(sign);
-    let tiny = Math.Float64FromBits(tiny_word);
-    let negative_tiny = Math.Float64FromBits(negative_tiny_word);
-    let nan = Math.Float64FromBits(nan_word);
+    const zero_word: uint64 = 0;
+    const tiny_word: uint64 = 1;
+    const sign: uint64 = 9223372036854775808;
+    const negative_tiny_word: uint64 = 9223372036854775809;
+    const one_word: uint64 = 4607182418800017408;
+    const minus_one_word: uint64 = 13830554455654793216;
+    const nine_word: uint64 = 4621256167635550208;
+    const inf_word: uint64 = 9218868437227405312;
+    const negative_inf_word: uint64 = 18442240474082181120;
+    const nan_word: uint64 = 9221120237041090560;
+    const inf = Math.Float64FromBits(inf_word);
+    const negative_inf = Math.Float64FromBits(negative_inf_word);
+    const negative_zero = Math.Float64FromBits(sign);
+    const tiny = Math.Float64FromBits(tiny_word);
+    const negative_tiny = Math.Float64FromBits(negative_tiny_word);
+    const nan = Math.Float64FromBits(nan_word);
 
     Io.Println(pow_word(mark(10, -2.0), mark(20, inf)) == inf_word);
     Io.Println(pow_word(-2.0, negative_inf) == zero_word);

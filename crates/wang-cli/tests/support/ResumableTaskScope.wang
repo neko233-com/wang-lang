@@ -6,34 +6,34 @@ fn gated(ready: Channel<int>, gate: Channel<int>) {
 fn empty() {}
 
 async fn suspended(target: Task, owner: Arc<int>, out: Channel<int>) {
-    let ok = await target.Join();
+    const ok = await target.Join();
     if (ok) {
         out.TrySend(owner.Get());
     }
 }
 
 fn parent(target: Task, owner: Arc<int>, out: Channel<int>, children: Channel<Task>) {
-    let child = Task.LaunchResumable(suspended, target, owner, out);
+    const child = Task.LaunchResumable(suspended, target, owner, out);
     children.Send(child);
 }
 
 fn exercise_scope(mode: int) {
-    let ready: Channel<int> = Channel.Create(1);
-    let gate: Channel<int> = Channel.Create(1);
-    let children: Channel<Task> = Channel.Create(1);
-    let out: Channel<int> = Channel.Create(1);
-    let owner = Arc.New(77);
-    let baseline = owner.StrongCount();
-    let external = Task.Launch(gated, ready, gate);
+    const ready: Channel<int> = Channel.Create(1);
+    const gate: Channel<int> = Channel.Create(1);
+    const children: Channel<Task> = Channel.Create(1);
+    const out: Channel<int> = Channel.Create(1);
+    const owner = Arc.New(77);
+    const baseline = owner.StrongCount();
+    const external = Task.Launch(gated, ready, gate);
     AssertEq(ready.Receive(), 1);
-    let token = Cancel.Token();
+    const token = Cancel.Token();
     var scope = external;
     if (mode == 2) {
         scope = Task.LaunchWith(token, parent, external, owner, out, children);
     } else {
         scope = Task.LaunchScoped(parent, external, owner, out, children);
     }
-    let child = children.Receive();
+    const child = children.Receive();
     Assert(!scope.IsDone());
     if (mode == 0) {
         gate.Send(1);
@@ -64,14 +64,14 @@ fn exercise_scope(mode: int) {
 }
 
 async fn nested_panic(target: Task) {
-    let ok = await target.Join();
+    const ok = await target.Join();
     if (ok) {
         Panic("nested-resumable-fault");
     }
 }
 
 async fn resumed_parent(first: Task, target: Task) {
-    let ok = await first.Join();
+    const ok = await first.Join();
     if (ok) {
         Task.LaunchResumable(nested_panic, target);
     }
@@ -87,17 +87,17 @@ fn failure_tree(first: Task, target: Task, siblings: Channel<int>, children: Cha
 }
 
 fn exercise_failure() {
-    let ready: Channel<int> = Channel.Create(1);
-    let gate: Channel<int> = Channel.Create(1);
-    let siblings: Channel<int> = Channel.Create(1);
-    let children: Channel<Task> = Channel.Create(2);
-    let stable = Task.Launch(empty);
+    const ready: Channel<int> = Channel.Create(1);
+    const gate: Channel<int> = Channel.Create(1);
+    const siblings: Channel<int> = Channel.Create(1);
+    const children: Channel<Task> = Channel.Create(2);
+    const stable = Task.Launch(empty);
     Assert(stable.Join());
-    let target = Task.Launch(gated, ready, gate);
+    const target = Task.Launch(gated, ready, gate);
     AssertEq(ready.Receive(), 1);
-    let scope = Task.LaunchScoped(failure_tree, stable, target, siblings, children);
-    let branch = children.Receive();
-    let sibling = children.Receive();
+    const scope = Task.LaunchScoped(failure_tree, stable, target, siblings, children);
+    const branch = children.Receive();
+    const sibling = children.Receive();
     Assert(!scope.IsDone());
     Assert(!branch.IsDone());
     gate.Send(1);
@@ -116,8 +116,8 @@ fn exercise_failure() {
 }
 
 async fn constrained(ready: Task, ancestor: Task, answer: Channel<int>) {
-    let a = await ready.Join();
-    let b = await ancestor.Await();
+    const a = await ready.Join();
+    const b = await ancestor.Await();
     if (a && !b) {
         answer.TrySend(1);
     } else {
@@ -126,19 +126,19 @@ async fn constrained(ready: Task, ancestor: Task, answer: Channel<int>) {
 }
 
 fn ancestor_parent(ready: Task, selves: Channel<Task>, children: Channel<Task>, answer: Channel<int>) {
-    let own = selves.Receive();
+    const own = selves.Receive();
     children.Send(Task.LaunchResumable(constrained, ready, own, answer));
 }
 
 fn exercise_ancestor() {
-    let stable = Task.Launch(empty);
+    const stable = Task.Launch(empty);
     Assert(stable.Join());
-    let selves: Channel<Task> = Channel.Create(1);
-    let children: Channel<Task> = Channel.Create(1);
-    let answer: Channel<int> = Channel.Create(1);
-    let scope = Task.LaunchScoped(ancestor_parent, stable, selves, children, answer);
+    const selves: Channel<Task> = Channel.Create(1);
+    const children: Channel<Task> = Channel.Create(1);
+    const answer: Channel<int> = Channel.Create(1);
+    const scope = Task.LaunchScoped(ancestor_parent, stable, selves, children, answer);
     selves.Send(scope);
-    let child = children.Receive();
+    const child = children.Receive();
     Assert(scope.Join());
     Assert(child.Join());
     AssertEq(answer.Receive(), 1);
@@ -146,14 +146,14 @@ fn exercise_ancestor() {
 }
 
 async fn drain_leaf(target: Task) {
-    let completed = await target.Join();
+    const completed = await target.Join();
     if (completed) {
         Io.Println("scope drained nested frame");
     }
 }
 
 async fn drain_parent(started: Task, target: Task, announced: Channel<int>) {
-    let ready = await started.Join();
+    const ready = await started.Join();
     if (ready) {
         Task.LaunchResumable(drain_leaf, target);
         announced.TrySend(1);
@@ -171,12 +171,12 @@ fn main() {
     exercise_failure();
     exercise_ancestor();
 
-    let ready: Channel<int> = Channel.Create(1);
-    let gate: Channel<int> = Channel.Create(1);
-    let announced: Channel<int> = Channel.Create(1);
-    let started = Task.Launch(empty);
+    const ready: Channel<int> = Channel.Create(1);
+    const gate: Channel<int> = Channel.Create(1);
+    const announced: Channel<int> = Channel.Create(1);
+    const started = Task.Launch(empty);
     Assert(started.Join());
-    let target = Task.Launch(gated, ready, gate);
+    const target = Task.Launch(gated, ready, gate);
     AssertEq(ready.Receive(), 1);
     Task.LaunchScoped(drain_scope, started, target, announced);
     AssertEq(announced.Receive(), 1);

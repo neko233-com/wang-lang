@@ -68,6 +68,6 @@ try {
     & $cli script --check scripts/WangSourceReport.script.wang
     & $cli script scripts/WangSourceReport.script.wang -- crates/wang-core/stdlib
     if ((& $cli script -e 'import datetime; datetime.is_leap_year(2028)') -cne 'true') { throw 'datetime mismatch' }
-    if ((& $cli script -e 'let who = args[0]; "Hello, {who}!"' -- Wang) -cne 'Hello, Wang!') { throw 'args mismatch' }
+    if ((& $cli script -e 'const who = args[0]; "Hello, {who}!"' -- Wang) -cne 'Hello, Wang!') { throw 'args mismatch' }
     & "$PSScriptRoot/script-smoke.ps1" -Wang $cli
 } finally { Pop-Location }

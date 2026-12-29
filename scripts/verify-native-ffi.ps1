@@ -38,17 +38,17 @@ Check-Fixture widths 'extern "kernel32.dll" {
     fn GetCurrentProcessId() -> uint32;
 }
 fn main() {
-    let kernel = "kernel32" + ".dll";
-    let s = Ptr.ToCstr("engine probe");
-    let f = Ptr.Resolve(kernel, "lstrlenA");
-    let len = Ptr.CallI32(f, s);
+    const kernel = "kernel32" + ".dll";
+    const s = Ptr.ToCstr("engine probe");
+    const f = Ptr.Resolve(kernel, "lstrlenA");
+    const len = Ptr.CallI32(f, s);
     AssertEq(len, 12);
     AssertEq(lstrlenA(s), 12);
     Assert(GetCurrentProcessId() > 0);
-    let dst = Ptr.Alloc(16);
+    const dst = Ptr.Alloc(16);
     Ptr.CallVoid(Ptr.Resolve(kernel, "RtlMoveMemory"), dst, s, 13);
     AssertEq(Ptr.ReadCstr(dst), "engine probe");
-    let mod = Ptr.CallPtr(Ptr.Resolve(kernel, "GetModuleHandleA"), Ptr.Null());
+    const mod = Ptr.CallPtr(Ptr.Resolve(kernel, "GetModuleHandleA"), Ptr.Null());
     Assert(!Ptr.IsNull(mod));
     Assert(Ptr.CallI64(Ptr.Resolve(kernel, "GetTickCount64")) > 0);
     Io.Println(Ptr.ReadCstr(dst));

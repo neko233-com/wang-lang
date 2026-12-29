@@ -1,7 +1,7 @@
 fn exercise_write_through() {
-    let owner = b"abcdef";
-    let view = owner.View();
-    let child = view.Sub(2, 5);
+    const owner = b"abcdef";
+    const view = owner.View();
+    const child = view.Sub(2, 5);
     AssertEq(view.Len(), 6);
     AssertEq(child.Len(), 3);
     AssertEq(child.Get(0), 99);
@@ -15,20 +15,20 @@ fn exercise_write_through() {
 }
 
 fn exercise_slice_is_independent() {
-    let owner = b"abcdef";
-    let snapshot = owner.Slice(1, 4);
+    const owner = b"abcdef";
+    const snapshot = owner.Slice(1, 4);
     AssertEq(snapshot.Len(), 3);
     snapshot.Set(0, 7);
     // A Slice copies bytes; mutating it cannot touch the owner buffer.
     AssertEq(owner[1], 98);
     AssertEq(snapshot.Get(0), 7);
-    let empty = owner.Slice(owner.Len(), owner.Len());
+    const empty = owner.Slice(owner.Len(), owner.Len());
     AssertEq(empty.Len(), 0);
 }
 
 fn exercise_read_only_window_helper() {
-    let owner = b"abcd";
-    let view = owner.View().Sub(1, 4);
+    const owner = b"abcd";
+    const view = owner.View().Sub(1, 4);
     AssertEq(view.Get(0), 98);
     AssertEq(view.Get(1), 99);
     AssertEq(view.Get(2), 100);

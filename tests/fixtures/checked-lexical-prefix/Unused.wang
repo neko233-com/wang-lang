@@ -1,4 +1,4 @@
-pub let Marker: string = "excluded-lexical-module-491bd864";
+pub const Marker: string = "excluded-lexical-module-491bd864";
 
 pub fn Trace() -> int {
     Io.Println("unreachable-function-marker-2238df79");

@@ -7,11 +7,11 @@ fn producer(ch: Channel<int>) {
 }
 
 fn main() {
-    let ch: Channel<int> = Channel.Create(2);
-    let task: Task = Task.Launch(producer, ch);
+    const ch: Channel<int> = Channel.Create(2);
+    const task: Task = Task.Launch(producer, ch);
     var total: int64 = 0;
     while (true) {
-        let value = ch.TryReceive();
+        const value = ch.TryReceive();
         if (Reflect.IsType(value, "void")) {
             if (ch.IsClosed()) {
                 break;
@@ -21,6 +21,6 @@ fn main() {
         }
         total = total + (value as int64);
     }
-    let completed = task.Join();
+    const completed = task.Join();
     Io.Println("total={total} completed={completed}");
 }

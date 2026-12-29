@@ -20,31 +20,31 @@ fn right8(value: int8) -> int8 {
 }
 
 fn main() {
-    let trace = new ShiftTrace { calls: 0 };
-    let bit: int8 = 1;
+    const trace = new ShiftTrace { calls: 0 };
+    const bit: int8 = 1;
     Io.Println(left8(trace, bit));
     AssertEq(trace.calls, 1);
     Io.Println(left64(bit));
     Io.Println(right8(-3));
 
-    let byte_high: uint8 = 0x80;
+    const byte_high: uint8 = 0x80;
     Io.Println(Math.ShiftRight(byte_high, 7));
-    let word_one: uint16 = 1;
+    const word_one: uint16 = 1;
     Io.Println(Math.ShiftLeft(word_one, 15));
-    let word_min: int16 = -32768;
+    const word_min: int16 = -32768;
     Io.Println(Math.ShiftRight(word_min, 15));
 
-    let dword_one: uint32 = 1;
-    let dword_high = Math.ShiftLeft(dword_one, 31);
+    const dword_one: uint32 = 1;
+    const dword_high = Math.ShiftLeft(dword_one, 31);
     Io.Println(dword_high);
     Io.Println(Math.ShiftRight(dword_high, 31));
 
-    let qword_one: uint64 = 1;
-    let qword_high = Math.ShiftLeft(qword_one, 63);
+    const qword_one: uint64 = 1;
+    const qword_high = Math.ShiftLeft(qword_one, 63);
     Io.Println(qword_high);
     Io.Println(Math.ShiftRight(qword_high, 63));
-    let signed_min: int64 = -9223372036854775807 - 1;
+    const signed_min: int64 = -9223372036854775807 - 1;
     Io.Println(Math.ShiftRight(signed_min, 63));
-    let all_bits: uint64 = 18446744073709551615;
+    const all_bits: uint64 = 18446744073709551615;
     Io.Println(Math.ShiftRight(all_bits, 0));
 }

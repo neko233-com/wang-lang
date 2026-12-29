@@ -32,10 +32,10 @@
 
 ```wang
 fn main() {
-    let order = Json.Null();
-    let alias = order;
+    const order = Json.Null();
+    const alias = order;
     alias.Set("items[2].id", Json.FromString("A"));
-    let items = order.Get("items");
+    const items = order.Get("items");
     items.Set("[2].id", Json.FromString("B"));
     Io.Println(order.Get("items[2].id").AsString()); // A
     order.Set("items", items);

@@ -23,7 +23,7 @@ fn action_score(action: int, accept: bool) -> int {
 fn sweep(start: int, end: int) -> int {
     var score: int = 0;
     for code in start..end {
-        let delta: int = match (code) {
+        const delta: int = match (code) {
             0 => 2,
             1 if (code == 1) => 3,
             _ => 1,
@@ -79,9 +79,9 @@ fn guarded_scalar_dispatch_preserves_subject_guard_and_selected_result() {
     AssertEq(steps(0), 1);
     Assert(bool_route(true));
     Assert(!bool_route(false));
-    let highest: uint64 = 18446744073709551615;
-    let high_bit: uint64 = 9223372036854775808;
-    let low: uint64 = 0;
+    const highest: uint64 = 18446744073709551615;
+    const high_bit: uint64 = 9223372036854775808;
+    const low: uint64 = 0;
     AssertEq(high_dispatch(highest), 7);
     AssertEq(high_dispatch(high_bit), 9);
     AssertEq(high_dispatch(low), 11);

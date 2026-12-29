@@ -4,28 +4,28 @@ fn gated(ready: Channel<int>, gate: Channel<int>) {
 }
 
 async fn parked(first: Task, second: Task, third: Task, out: Channel<int>) {
-    let a = await first.Join();
+    const a = await first.Join();
     out.TrySend(1);
-    let b = await second.Join();
+    const b = await second.Join();
     out.TrySend(2);
-    let c = await third.Join();
+    const c = await third.Join();
     Io.Println("unexpected PC3 body");
 }
 
 fn main() {
-    let ready: Channel<int> = Channel.Create(3);
-    let ga: Channel<int> = Channel.Create(1);
-    let gb: Channel<int> = Channel.Create(1);
-    let gc: Channel<int> = Channel.Create(1);
-    let out: Channel<int> = Channel.Create(1);
-    let a = Task.Launch(gated, ready, ga);
-    let b = Task.Launch(gated, ready, gb);
-    let c = Task.Launch(gated, ready, gc);
+    const ready: Channel<int> = Channel.Create(3);
+    const ga: Channel<int> = Channel.Create(1);
+    const gb: Channel<int> = Channel.Create(1);
+    const gc: Channel<int> = Channel.Create(1);
+    const out: Channel<int> = Channel.Create(1);
+    const a = Task.Launch(gated, ready, ga);
+    const b = Task.Launch(gated, ready, gb);
+    const c = Task.Launch(gated, ready, gc);
     ready.Receive();
     ready.Receive();
     ready.Receive();
     Io.Println("baseline");
-    let probe = Task.LaunchResumable(parked, a, b, c, out);
+    const probe = Task.LaunchResumable(parked, a, b, c, out);
     Io.Println("pc1 dormant");
     while (!Fs.Exists("resume-stage-one")) { Time.SleepMs(2); }
     ga.Send(1);

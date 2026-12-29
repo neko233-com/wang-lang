@@ -11,14 +11,14 @@ fn div(a: float32x4, b: float32x4) -> int32x4 {
 }
 
 fn main() {
-    let qnan: int32 = 2143289344;
-    let snan: int32 = 2139169605;
-    let pos_inf: int32 = 2139095040;
-    let neg_inf: int32 = -8388608;
-    let neg_zero: int32 = -2147483648;
-    let one: int32 = 1065353216;
-    let two: int32 = 1073741824;
-    let three: int32 = 1077936128;
+    const qnan: int32 = 2143289344;
+    const snan: int32 = 2139169605;
+    const pos_inf: int32 = 2139095040;
+    const neg_inf: int32 = -8388608;
+    const neg_zero: int32 = -2147483648;
+    const one: int32 = 1065353216;
+    const two: int32 = 1073741824;
+    const three: int32 = 1077936128;
 
     // +inf - +inf, -0 - +0, min subnormal - +0, +0 - -0.
     Assert(sub(words(pos_inf, neg_zero, 1, 0), words(pos_inf, 0, 0, neg_zero))

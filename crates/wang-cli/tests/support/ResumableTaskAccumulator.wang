@@ -30,12 +30,12 @@ fn must(value: bool) {
 }
 
 async fn tally(first: Task, step: Task, last: Task, owner: Arc<int>) {
-    let start = await first.Join();
-    let held = owner.Clone();
+    const start = await first.Join();
+    const held = owner.Clone();
     var sum = initial();
     for i in 0..4 {
-        let ready = await step.Join();
-        let local = held.Clone();
+        const ready = await step.Join();
+        const local = held.Clone();
         must(ready);
         sum += delta();
         sum = advance(sum);
@@ -46,25 +46,25 @@ async fn tally(first: Task, step: Task, last: Task, owner: Arc<int>) {
         sum += delta();
         Io.Println(sum);
     }
-    let done = await last.Join();
+    const done = await last.Join();
     must(start && done);
     Io.Println(sum);
 }
 
 fn drive(value: int) {
-    let ready: Channel<int> = Channel.Create(3);
-    let ga: Channel<int> = Channel.Create(1);
-    let gb: Channel<int> = Channel.Create(1);
-    let gc: Channel<int> = Channel.Create(1);
-    let a = Task.Launch(gated, ready, ga);
-    let b = Task.Launch(gated, ready, gb);
-    let c = Task.Launch(gated, ready, gc);
+    const ready: Channel<int> = Channel.Create(3);
+    const ga: Channel<int> = Channel.Create(1);
+    const gb: Channel<int> = Channel.Create(1);
+    const gc: Channel<int> = Channel.Create(1);
+    const a = Task.Launch(gated, ready, ga);
+    const b = Task.Launch(gated, ready, gb);
+    const c = Task.Launch(gated, ready, gc);
     ready.Receive();
     ready.Receive();
     ready.Receive();
-    let owner = Arc.New(value);
-    let baseline = owner.StrongCount();
-    let tally_task = Task.LaunchResumable(tally, a, b, c, owner);
+    const owner = Arc.New(value);
+    const baseline = owner.StrongCount();
+    const tally_task = Task.LaunchResumable(tally, a, b, c, owner);
     ga.Send(1);
     gb.Send(1);
     if (value >= 0) {

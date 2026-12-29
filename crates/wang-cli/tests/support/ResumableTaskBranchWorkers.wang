@@ -11,39 +11,39 @@ fn choose(selected: bool) -> bool {
 fn must(value: bool) { if (!value) { Panic("invalid delivery"); } }
 
 async fn branch(first: Task, left: Task, right: Task, last: Task) {
-    let initial = await first.Join();
+    const initial = await first.Join();
     if (choose(initial)) {
-        let ready = await left.Join();
+        const ready = await left.Join();
         must(ready);
         Io.Println("true arm completed");
     } else {
-        let ready = await right.Join();
+        const ready = await right.Join();
         must(ready);
         Io.Println("false arm completed");
     }
-    let finish = await last.Join();
+    const finish = await last.Join();
     must(finish);
     Io.Println("branch convergence completed");
 }
 
 fn main() {
-    let ready: Channel<int> = Channel.Create(4);
-    let ga: Channel<int> = Channel.Create(1);
-    let gl: Channel<int> = Channel.Create(1);
-    let gr: Channel<int> = Channel.Create(1);
-    let gz: Channel<int> = Channel.Create(1);
-    let a = Task.Launch(gated, ready, ga);
-    let l = Task.Launch(gated, ready, gl);
-    let r = Task.Launch(gated, ready, gr);
-    let z = Task.Launch(gated, ready, gz);
+    const ready: Channel<int> = Channel.Create(4);
+    const ga: Channel<int> = Channel.Create(1);
+    const gl: Channel<int> = Channel.Create(1);
+    const gr: Channel<int> = Channel.Create(1);
+    const gz: Channel<int> = Channel.Create(1);
+    const a = Task.Launch(gated, ready, ga);
+    const l = Task.Launch(gated, ready, gl);
+    const r = Task.Launch(gated, ready, gr);
+    const z = Task.Launch(gated, ready, gz);
     ready.Receive();
     ready.Receive();
     ready.Receive();
     ready.Receive();
-    let worker = Task.LaunchResumable(branch, a, l, r, z);
+    const worker = Task.LaunchResumable(branch, a, l, r, z);
     Io.Println("branch baseline");
     while (!Fs.Exists("branch-release-first")) { Time.SleepMs(2); }
-    let take_false = Fs.Exists("branch-take-false");
+    const take_false = Fs.Exists("branch-take-false");
     if (take_false) {
         Assert(a.Cancel());
         Assert(!a.Join());

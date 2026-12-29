@@ -24,7 +24,7 @@ fn run_case() -> int32 {
             result += 1000;
         }
     }
-    let guarded: int32 = match (n == 3) {
+    const guarded: int32 = match (n == 3) {
         true if (mark(true)) => 1,
         _ => 0,
     };

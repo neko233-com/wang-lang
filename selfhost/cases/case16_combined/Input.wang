@@ -7,9 +7,9 @@ struct Bag {
 fn total(b: Bag) -> int64 {
     return b.xs.get(0) + b.scores.get(b.name);
 }
-let xs = list.new();
+const xs = list.new();
 xs.push(3);
-let sc = map.new();
+const sc = map.new();
 sc.set("n", 9);
-let bag = new Bag { name: "n", xs: xs, scores: sc };
+const bag = new Bag { name: "n", xs: xs, scores: sc };
 total(bag)

@@ -11,11 +11,11 @@ class Cell {
 }
 
 fn main() {
-    let a = new Cell { marker: Marker.Low, priority: 19, active: true };
-    let alias = a;
-    let b = new Cell { marker: Marker.High, priority: 19, active: true };
-    let c = new Cell { marker: Marker.Negative, priority: 19, active: true };
-    let signed_twin = new Cell { marker: Marker.Negative, priority: 19, active: true };
+    const a = new Cell { marker: Marker.Low, priority: 19, active: true };
+    const alias = a;
+    const b = new Cell { marker: Marker.High, priority: 19, active: true };
+    const c = new Cell { marker: Marker.Negative, priority: 19, active: true };
+    const signed_twin = new Cell { marker: Marker.Negative, priority: 19, active: true };
     Assert(a == alias);
     Assert(a != b);
     AssertNe(a, c);
@@ -25,7 +25,7 @@ fn main() {
     AssertEq(a, b);
     alias.priority = 20;
     AssertNe(a, b);
-    let flags = new Cell { marker: Marker.High, priority: 20, active: false };
+    const flags = new Cell { marker: Marker.High, priority: 20, active: false };
     Assert(a != flags);
     Io.Println("class-enum-equality: full signed slot");
 }

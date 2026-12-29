@@ -19,12 +19,12 @@ fn pack_scalar(x: float32) -> Sample {
 
 @Test
 fn integer_literal_converts_numerically_before_record_packing() {
-    let p = pack_scalar(2);
+    const p = pack_scalar(2);
     AssertEq(p.x, 2.0);
     AssertEq(p.scale, 3.0);
-    let big = pack_scalar(16777216);
-    let one = pack_scalar(1);
-    let result = pack_scalar((big.x + one.x) - big.x);
+    const big = pack_scalar(16777216);
+    const one = pack_scalar(1);
+    const result = pack_scalar((big.x + one.x) - big.x);
     AssertEq(result.x, 0.0);
     var n = big.x;
     n += one.x;
@@ -46,9 +46,9 @@ fn increment_counter(value: MutableCounter) {
 
 @Test
 fn record_assignments_and_calls_copy_fields() {
-    let original = new Sample { count: 7, scale: 2.5, id: -2147483648, x: 16777217.0 };
+    const original = new Sample { count: 7, scale: 2.5, id: -2147483648, x: 16777217.0 };
     var copy = original;
-    let saved = duplicate_sample(copy);
+    const saved = duplicate_sample(copy);
     copy = increment_sample(copy);
     AssertEq(original.count, 7);
     AssertEq(saved.count, 7);
@@ -61,7 +61,7 @@ fn record_assignments_and_calls_copy_fields() {
 
 @Test
 fn class_parameters_still_share_their_object() {
-    let counter = new MutableCounter { count: 7 };
+    const counter = new MutableCounter { count: 7 };
     increment_counter(counter);
     AssertEq(counter.count, 8);
 }

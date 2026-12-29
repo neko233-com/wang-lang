@@ -9,21 +9,21 @@ fn worker_revision() -> int64 {
 }
 
 fn recovery_worker(out: Channel<int64>) {
-    let value = worker_revision();
+    const value = worker_revision();
     Assert(value == 229);
     Assert(out.TrySend(value - 204));
     Io.Println("W87_V3_WORKER_{value}");
 }
 
 fn main() -> int64 {
-    let value = root_revision();
+    const value = root_revision();
     Assert(value == 211);
     Assert(points == 11);
     Io.Println("W87_V3_ENTRY_{value}_POINTS_{points}");
-    let out: Channel<int64> = Channel.Create(1);
-    let task = Task.Launch(recovery_worker, out);
+    const out: Channel<int64> = Channel.Create(1);
+    const task = Task.Launch(recovery_worker, out);
     Assert(task.Join());
-    let bonus = out.Receive();
+    const bonus = out.Receive();
     out.Close();
     return points + bonus;
 }

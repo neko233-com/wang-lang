@@ -11,8 +11,8 @@
 //
 // Latency: 64 B ping-pong, 1000 samples, P50/P99 in microseconds.
 
-let CHUNK = 65536;
-let MIB = 1048576;
+const CHUNK = 65536;
+const MIB = 1048576;
 
 fn fill_pattern(p: bytes) {
     for i in 0..p.Len() {
@@ -24,8 +24,8 @@ fn mbps(bytes_moved: int64, us: int64) -> float64 {
     if (us <= 0) {
         return 0.0;
     }
-    let mb = bytes_moved as float64 / 1048576.0;
-    let sec = us as float64 / 1000000.0;
+    const mb = bytes_moved as float64 / 1048576.0;
+    const sec = us as float64 / 1000000.0;
     return mb / sec;
 }
 
@@ -65,10 +65,10 @@ fn bench_hex_legacy(client: int64, server: int64, pattern: bytes, size: int64, c
     var loops = size / chunk;
     var t0 = Time.NowUs();
     for k in 0..loops {
-        let text: string = pattern.AsString();
-        let hex: string = Crypto.HexEncode(text);
+        const text: string = pattern.AsString();
+        const hex: string = Crypto.HexEncode(text);
         Net.TcpSendHex(client, hex);
-        let back1: string = Net.TcpRecvHex(server, (chunk * 2) as int32);
+        const back1: string = Net.TcpRecvHex(server, (chunk * 2) as int32);
         Net.TcpSendHex(server, back1);
         Net.TcpRecvHex(client, (chunk * 2) as int32);
     }
@@ -90,10 +90,10 @@ fn sort_list(a: List<int64>, n: int32) {
 }
 
 fn main() {
-    let listener = Net.TcpListen("127.0.0.1:0");
-    let addr = Net.LocalAddr(listener);
-    let client = Net.TcpConnect(addr);
-    let server = Net.TcpAccept(listener);
+    const listener = Net.TcpListen("127.0.0.1:0");
+    const addr = Net.LocalAddr(listener);
+    const client = Net.TcpConnect(addr);
+    const server = Net.TcpAccept(listener);
 
     var pattern: bytes = Bytes.New(CHUNK);
     fill_pattern(pattern);
@@ -104,17 +104,17 @@ fn main() {
     sizes.Push(64 * MIB);
 
     for s in 0..sizes.Len() {
-        let size = sizes.Get(s);
-        let mib = size / MIB;
+        const size = sizes.Get(s);
+        const mib = size / MIB;
 
-        let us_reuse = bench_bytes_reuse(client, server, pattern, size, CHUNK);
-        let mbps_reuse = mbps(2 * size, us_reuse);
+        const us_reuse = bench_bytes_reuse(client, server, pattern, size, CHUNK);
+        const mbps_reuse = mbps(2 * size, us_reuse);
 
-        let us_alloc = bench_bytes_alloc(client, server, pattern, size, CHUNK);
-        let mbps_alloc = mbps(2 * size, us_alloc);
+        const us_alloc = bench_bytes_alloc(client, server, pattern, size, CHUNK);
+        const mbps_alloc = mbps(2 * size, us_alloc);
 
-        let us_hex = bench_hex_legacy(client, server, pattern, size, CHUNK);
-        let mbps_hex = mbps(2 * size, us_hex);
+        const us_hex = bench_hex_legacy(client, server, pattern, size, CHUNK);
+        const mbps_hex = mbps(2 * size, us_hex);
 
         Io.Println("size={mib}MiB chunk={CHUNK}");
         Io.Println("  bytes-reuse: {us_reuse} us, {mbps_reuse} MB/s");

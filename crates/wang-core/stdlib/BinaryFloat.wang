@@ -36,8 +36,8 @@ pub fn write_float64_be(data: bytes, offset: int32, value: float64) {
 // IEEE binary16 is a storage format. Convert fields as nonnegative int64
 // values, never by truncating binary32 or doing host floating arithmetic.
 fn widen_half(word: int64) -> float32 {
-    let sign = word / 32768 * 2147483648;
-    let exponent = word / 1024 % 32;
+    const sign = word / 32768 * 2147483648;
+    const exponent = word / 1024 % 32;
     var fraction = word % 1024;
     if (exponent == 31) {
         if (fraction != 0) { return Math.Float32FromBits(2143289344); }
@@ -58,17 +58,17 @@ fn widen_half(word: int64) -> float32 {
 }
 
 fn nearest_even(n: int64, step: int64) -> int64 {
-    let whole = n / step;
-    let twice = n % step * 2;
+    const whole = n / step;
+    const twice = n % step * 2;
     if (twice > step || (twice == step && whole % 2 == 1)) { return whole + 1; }
     return whole;
 }
 
 fn narrow_half(value: float32) -> int64 {
-    let bits = Math.Float32ToBits(value) as int64;
-    let sign = bits / 2147483648 * 32768;
-    let exponent = bits / 8388608 % 256;
-    let fraction = bits % 8388608;
+    const bits = Math.Float32ToBits(value) as int64;
+    const sign = bits / 2147483648 * 32768;
+    const exponent = bits / 8388608 % 256;
+    const fraction = bits % 8388608;
     if (exponent == 255 && fraction != 0) { return 32256; }
     if (exponent > 142) { return sign + 31744; }
     if (exponent < 102) { return sign; }

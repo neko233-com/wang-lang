@@ -15,10 +15,10 @@ fn magnitude(n: int32) -> int32 {
 
 // Use the exact Paeth tie order: left, above, above-left.
 fn paeth(left: int32, above: int32, corner: int32) -> int32 {
-    let p = left + above - corner;
-    let dl = magnitude(p - left);
-    let da = magnitude(p - above);
-    let dc = magnitude(p - corner);
+    const p = left + above - corner;
+    const dl = magnitude(p - left);
+    const da = magnitude(p - above);
+    const dc = magnitude(p - corner);
     if (dl <= da && dl <= dc) { return left; }
     if (da <= dc) { return above; }
     return corner;
@@ -48,22 +48,22 @@ pub fn decode_rgba8(data: bytes, offset: int32, length: int32, max_bytes: int32,
     if (length > max_bytes) { return bad_decode("byte_limit"); }
     // Cover input snapshot, chunk traversal/CRC, and exact IDAT extraction.
     // These units bound the algorithm, not wall time or total live memory.
-    let container_work = 1024 + (length as int64) * 8;
+    const container_work = 1024 + (length as int64) * 8;
     if (max_work < container_work) { return bad_decode("work_limit"); }
-    let payload = png.checked_idat_snapshot(data, offset, length, max_bytes, max_output_bytes);
+    const payload = png.checked_idat_snapshot(data, offset, length, max_bytes, max_output_bytes);
     if (payload.code != "") { return bad_decode(payload.code); }
 
-    let row = payload.width * 4;
-    let packed = row * payload.height;
-    let filtered = (packed as int64) + (payload.height as int64);
+    const row = payload.width * 4;
+    const packed = row * payload.height;
+    const filtered = (packed as int64) + (payload.height as int64);
     if (filtered > 2147483647) { return bad_decode("scanline_limit"); }
     // Read filter and raw bytes, write compacted bytes, then allocate and
     // copy the exact packed image. Reserve this before native-independent
     // inflate work starts; unused reservation is not credited back.
-    let filter_work = filtered + (packed as int64) * 3;
-    let remaining = max_work - container_work;
+    const filter_work = filtered + (packed as int64) * 3;
+    const remaining = max_work - container_work;
     if (remaining < filter_work) { return bad_decode("work_limit"); }
-    let stream = zlib.decode_window(payload.data, 0, payload.data.Len(), payload.data.Len(),
+    const stream = zlib.decode_window(payload.data, 0, payload.data.Len(), payload.data.Len(),
     filtered as int32, remaining - filter_work);
     if (!stream.ok) {
         if (stream.code == "output_limit") { return bad_decode("invalid_scanline_length"); }
@@ -73,23 +73,23 @@ pub fn decode_rgba8(data: bytes, offset: int32, length: int32, max_bytes: int32,
 
     // Each row consumes one extra filter byte, so forward compaction never
     // overwrites unread input. Predictions read only the produced prefix.
-    let flat = stream.data;
+    const flat = stream.data;
     var src: int32 = 0;
     var dst: int32 = 0;
     while (dst < packed) {
-        let filter = flat[src] as int32;
+        const filter = flat[src] as int32;
         src += 1;
         if (filter > 4) { return bad_decode("unsupported_filter"); }
         var column: int32 = 0;
         while (column < row) {
-            let sample = flat[src] as int32;
+            const sample = flat[src] as int32;
             flat[dst] = (sample + predict(filter, flat, dst, column, row)) % 256;
             src += 1;
             dst += 1;
             column += 1;
         }
     }
-    let image = Bytes.New(packed);
+    const image = Bytes.New(packed);
     binary.copy(image, 0, flat, 0, packed);
     return new png.Decoded { ok: true, code: "", width: payload.width, height: payload.height, data: image };
 }

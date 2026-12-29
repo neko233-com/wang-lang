@@ -2,7 +2,7 @@ import binary;
 
 @Test
 fn field_vectors() {
-    let buf = Crypto.HexDecodeBytes("bb000000aa");
+    const buf = Crypto.HexDecodeBytes("bb000000aa");
     binary.write_le(buf, 1, 3, 11259375);
     AssertEq(Crypto.HexEncode(buf), "bbefcdabaa");
     AssertEq(binary.read_le(buf, 1, 3), 11259375);
@@ -14,8 +14,8 @@ fn field_vectors() {
 
 @Test
 fn signed_vectors() {
-    let buf = Bytes.New(9);
-    let min: int64 = -9223372036854775807 - 1;
+    const buf = Bytes.New(9);
+    const min: int64 = -9223372036854775807 - 1;
     binary.write_signed_be(buf, 1, 8, min);
     AssertEq(Crypto.HexEncode(buf), "008000000000000000");
     AssertEq(binary.read_signed_be(buf, 1, 8), min);
@@ -28,12 +28,12 @@ fn signed_vectors() {
 
 @Test
 fn window_vectors() {
-    let buf = b"abcd";
-    let v = buf.View().Sub(1, 3);
+    const buf = b"abcd";
+    const v = buf.View().Sub(1, 3);
     v.Set(0, 255);
     v.Set(1, 0);
     AssertEq(Crypto.HexEncode(v), "ff00");
-    let part = buf.Slice(1, 3);
+    const part = buf.Slice(1, 3);
     part[1] = 255;
     AssertEq(Crypto.HexEncode(buf), "61ff0064");
     AssertEq(Crypto.HexEncode(binary.xor_bytes(part, Crypto.HexDecodeBytes("a501"))), "5afe");
@@ -46,10 +46,10 @@ fn alias_buffer(data: byte[]) -> bytes {
 
 @Test
 fn annotated_buffers() {
-    let buf: byte[] = b"abc";
-    let items: List<byte[]> = List.New();
+    const buf: byte[] = b"abc";
+    const items: List<byte[]> = List.New();
     items.Push(alias_buffer(buf));
-    let same: bytes = items.Get(0);
+    const same: bytes = items.Get(0);
     same[1] = 120;
     AssertEq(buf[1], 120);
     AssertEq(Reflect.TypeOf(same), "byte[]");
@@ -57,7 +57,7 @@ fn annotated_buffers() {
 
 @Test
 fn overlapping_windows_are_atomic() {
-    let data = b"abcde";
+    const data = b"abcde";
     Assert(binary.copy(data, 1, data, 0, 4));
     AssertEq(data.AsString(), "aabcd");
     Assert(binary.copy(data, 0, data, 1, 4));
@@ -73,8 +73,8 @@ fn overlapping_windows_are_atomic() {
 
 @Test
 fn full_width_unsigned_fields() {
-    let data = Crypto.HexDecodeBytes("aa8000000000000001bb");
-    let high = binary.read_uint64_be(data, 1);
+    const data = Crypto.HexDecodeBytes("aa8000000000000001bb");
+    const high = binary.read_uint64_be(data, 1);
     AssertEq(high as int64, -9223372036854775807);
     binary.write_uint64_le(data, 1, high);
     AssertEq(Crypto.HexEncode(data), "aa0100000000000080bb");
@@ -84,20 +84,20 @@ fn full_width_unsigned_fields() {
 }
 
 fn unsigned_case(bits: int64, hex: string) {
-    let value = bits as uint64;
-    let encoded = binary.uvarint(value);
+    const value = bits as uint64;
+    const encoded = binary.uvarint(value);
     AssertEq(Crypto.HexEncode(encoded), hex);
-    let raw = Crypto.HexDecodeBytes("ff" + hex + "01");
-    let item = binary.read_uvarint(raw, 1);
+    const raw = Crypto.HexDecodeBytes("ff" + hex + "01");
+    const item = binary.read_uvarint(raw, 1);
     Assert(item.ok);
     AssertEq(item.size, encoded.Len());
     AssertEq(item.value as int64, bits);
-    let target = Bytes.New(item.size + 2);
+    const target = Bytes.New(item.size + 2);
     AssertEq(binary.put_uvarint(target, 1, value), item.size);
     AssertEq(Crypto.HexEncode(target), "00" + hex + "00");
     var i: int32 = 0;
     while (i < item.size) {
-        let short = encoded.Slice(0, i);
+        const short = encoded.Slice(0, i);
         AssertEq(binary.read_uvarint(short, 0).code, "truncated");
         AssertEq(binary.put_uvarint(short, 0, value), 0);
         AssertEq(short, encoded.Slice(0, i));
@@ -106,13 +106,13 @@ fn unsigned_case(bits: int64, hex: string) {
 }
 
 fn signed_case(value: int64, hex: string) {
-    let encoded = binary.varint(value);
+    const encoded = binary.varint(value);
     AssertEq(Crypto.HexEncode(encoded), hex);
-    let decoded = binary.read_varint(Crypto.HexDecodeBytes(hex + "ff"), 0);
+    const decoded = binary.read_varint(Crypto.HexDecodeBytes(hex + "ff"), 0);
     Assert(decoded.ok);
     AssertEq(decoded.value, value);
     AssertEq(decoded.size, encoded.Len());
-    let target = Bytes.New(decoded.size + 1);
+    const target = Bytes.New(decoded.size + 1);
     AssertEq(binary.put_varint(target, 1, value), decoded.size);
     AssertEq(Crypto.HexEncode(target), "00" + hex);
 }
@@ -140,9 +140,9 @@ fn canonical_integer_vectors() {
 }
 
 fn bad_varint(hex: string, code: string) {
-    let data = Crypto.HexDecodeBytes(hex);
-    let u = binary.read_uvarint(data, 0);
-    let s = binary.read_varint(data, 0);
+    const data = Crypto.HexDecodeBytes(hex);
+    const u = binary.read_uvarint(data, 0);
+    const s = binary.read_varint(data, 0);
     Assert(!u.ok);
     Assert(!s.ok);
     AssertEq(u.code, code);
@@ -160,7 +160,7 @@ fn invalid_numbers_do_not_consume_or_write() {
     bad_varint("80808080808080808002", "overflow");
     bad_varint("80808080808080808080", "overflow");
     bad_varint("ffffffffffffffffffff00", "overflow");
-    let data = b"ABC";
+    const data = b"ABC";
     AssertEq(binary.read_varint(data, 3).code, "truncated");
     AssertEq(binary.read_uvarint(data, -1).code, "invalid_offset");
     AssertEq(binary.read_varint(data, 4).code, "invalid_offset");
@@ -172,12 +172,12 @@ fn invalid_numbers_do_not_consume_or_write() {
 
 @Test
 fn fixed_put_known_vectors() {
-    let packet = Crypto.HexDecodeBytes("aa0000000000000000bb");
+    const packet = Crypto.HexDecodeBytes("aa0000000000000000bb");
     AssertEq(binary.put_uint_be(packet, 1, 3, 11259375), 3);
     AssertEq(binary.put_int_le(packet, 4, 3, -257), 3);
     AssertEq(binary.put_int_be(packet, 7, 2, -32768), 2);
     AssertEq(Crypto.HexEncode(packet), "aaabcdeffffeff8000bb");
-    let min: int64 = -9223372036854775807 - 1;
+    const min: int64 = -9223372036854775807 - 1;
     AssertEq(binary.put_int_le(packet, 1, 8, min), 8);
     AssertEq(Crypto.HexEncode(packet), "aa0000000000000080bb");
     AssertEq(binary.put_int_be(packet, 1, 8, 9223372036854775807), 8);
@@ -193,15 +193,15 @@ fn fixed_put_all_narrow_widths() {
     var width: int32 = 1;
     var limit: int64 = 256;
     while (width < 8) {
-        let dst = Bytes.New(width);
-        let half = limit / 2;
+        const dst = Bytes.New(width);
+        const half = limit / 2;
         AssertEq(binary.put_uint_le(dst, 0, width, (limit - 1) as uint64), width);
         AssertEq(binary.read_le(dst, 0, width), limit - 1);
         AssertEq(binary.put_int_be(dst, 0, width, -half), width);
         AssertEq(binary.read_signed_be(dst, 0, width), -half);
         AssertEq(binary.put_int_le(dst, 0, width, half - 1), width);
         AssertEq(binary.read_signed_le(dst, 0, width), half - 1);
-        let snapshot = Crypto.HexEncode(dst);
+        const snapshot = Crypto.HexEncode(dst);
         AssertEq(binary.put_int_le(dst, 0, width, -half - 1), 0);
         AssertEq(binary.put_int_be(dst, 0, width, half), 0);
         AssertEq(binary.put_uint_be(dst, 0, width, limit as uint64), 0);
@@ -214,7 +214,7 @@ fn fixed_put_all_narrow_widths() {
 
 @Test
 fn fixed_put_invalid_windows_do_not_mutate() {
-    let dst = b"ABCD";
+    const dst = b"ABCD";
     AssertEq(binary.put_uint_le(dst, -1, 1, 0), 0);
     AssertEq(binary.put_uint_be(dst, 0, 0, 0), 0);
     AssertEq(binary.put_int_le(dst, 0, -1, 0), 0);
@@ -231,12 +231,12 @@ fn fixed_put_invalid_windows_do_not_mutate() {
 
 @Test
 fn rows_preserve_padding_and_raw_pixels() {
-    let pixels = Crypto.HexDecodeBytes("aa00ff80eeeeff8100");
-    let atlas = b".___..___.";
+    const pixels = Crypto.HexDecodeBytes("aa00ff80eeeeff8100");
+    const atlas = b".___..___.";
     Assert(binary.copy_rows(atlas, 1, 5, pixels, 1, 5, 3, 2));
     AssertEq(Crypto.HexEncode(atlas), "2e00ff802e2eff81002e");
     AssertEq(Crypto.HexEncode(pixels), "aa00ff80eeeeff8100");
-    let packed = Bytes.New(6);
+    const packed = Bytes.New(6);
     Assert(binary.copy_rows(packed, 0, 3, atlas, 1, 5, 3, 2));
     AssertEq(Crypto.HexEncode(packed), "00ff80ff8100");
 }
@@ -245,20 +245,20 @@ fn rows_preserve_padding_and_raw_pixels() {
 fn rows_move_in_both_directions_in_place() {
     // Row 1 writes into source 0; row 2 writes into source 3.
     // Neither naive forward nor naive backward iteration works here.
-    let spread = b"abcdefghijklmn";
+    const spread = b"abcdefghijklmn";
     Assert(binary.copy_rows(spread, 0, 4, spread, 3, 2, 2, 4));
     AssertEq(spread.AsString(), "decdfgghhikljk");
     Assert(binary.copy_rows(spread, 3, 2, spread, 0, 4, 2, 4));
     AssertEq(spread.AsString(), "decdefghijkljk");
-    let packed = b"abcdefg";
+    const packed = b"abcdefg";
     Assert(binary.copy_rows(packed, 1, 2, packed, 0, 2, 2, 3));
     AssertEq(packed.AsString(), "aabcdef");
 }
 
 @Test
 fn rows_reject_whole_extent_then_retry() {
-    let dst = b"1234567";
-    let src = b"ab.cd.ef";
+    const dst = b"1234567";
+    const src = b"ab.cd.ef";
     Assert(!binary.copy_rows(dst, 0, 3, src, 0, 3, 2, 3));
     Assert(!binary.copy_rows(dst, 0, 2, src, 1, 3, 2, 3));
     Assert(!binary.copy_rows(dst, 0, 1, src, 0, 3, 2, 3));
@@ -277,8 +277,8 @@ fn rows_reject_whole_extent_then_retry() {
 
 @Test
 fn rows_empty_extents_still_validate_arguments() {
-    let dst = b"raw";
-    let src = Bytes.New(0);
+    const dst = b"raw";
+    const src = Bytes.New(0);
     Assert(binary.copy_rows(dst, 3, 0, src, 0, 0, 0, 2147483647));
     Assert(binary.copy_rows(dst, 3, 0, src, 0, 0, 2147483647, 0));
     Assert(!binary.copy_rows(dst, 4, 0, src, 0, 0, 0, 0));
@@ -294,14 +294,14 @@ fn rows_empty_extents_still_validate_arguments() {
 
 // Reference reads only the untouched source, never another output byte.
 fn compare_row_layout(d: int32, ds: int32, s: int32, ss: int32, width: int32, rows: int32) {
-    let src = b"abcdefghijklmnopq";
-    let shared = src.Slice(0, src.Len());
-    let separate = Bytes.New(src.Len());
-    let shared_expected = src.Slice(0, src.Len());
-    let separate_expected = Bytes.New(src.Len());
+    const src = b"abcdefghijklmnopq";
+    const shared = src.Slice(0, src.Len());
+    const separate = Bytes.New(src.Len());
+    const shared_expected = src.Slice(0, src.Len());
+    const separate_expected = Bytes.New(src.Len());
     for i in 0..rows {
         for j in 0..width {
-            let value = src[s + i * ss + j] as int32;
+            const value = src[s + i * ss + j] as int32;
             shared_expected[d + i * ds + j] = value;
             separate_expected[d + i * ds + j] = value;
         }
@@ -332,14 +332,14 @@ fn rows_match_independent_snapshots() {
 fn compare_move(dst: int32, src: int32, size: int32) {
     var end = dst + size;
     if (src > dst) { end = src + size; }
-    let original = Bytes.New(end);
+    const original = Bytes.New(end);
     for i in 0..end {
         original[i] = (i * 197 + 29) % 256;
     }
-    let shared = original.Slice(0, end);
-    let separate = Bytes.New(end);
-    let shared_expected = original.Slice(0, end);
-    let separate_expected = Bytes.New(end);
+    const shared = original.Slice(0, end);
+    const separate = Bytes.New(end);
+    const shared_expected = original.Slice(0, end);
+    const separate_expected = Bytes.New(end);
     for i in 0..size {
         shared_expected[dst + i] = original[src + i] as int32;
         separate_expected[dst + i] = original[src + i] as int32;
@@ -354,7 +354,7 @@ fn compare_move(dst: int32, src: int32, size: int32) {
 fn unaligned_moves_match_whole_snapshot_at_block_edges() {
     for blocks in 1..4 {
         for fringe in 0..3 {
-            let size = blocks * 16 + fringe - 1;
+            const size = blocks * 16 + fringe - 1;
             for distance in 0..18 {
                 compare_move(1, 1 + distance, size);
                 compare_move(1 + distance, 1, size);
@@ -365,11 +365,11 @@ fn unaligned_moves_match_whole_snapshot_at_block_edges() {
 
 @Test
 fn short_block_windows_reject_before_writing_then_retry() {
-    let data = Bytes.New(34);
+    const data = Bytes.New(34);
     for i in 0..34 {
         data[i] = (i * 193 + 129) % 256;
     }
-    let before = data.Slice(0, 34);
+    const before = data.Slice(0, 34);
     Assert(!binary.copy(data, 1, data, 2, 33));
     AssertEq(data, before);
     Assert(!binary.copy(data, 2, data, 1, 33));
@@ -383,11 +383,11 @@ fn short_block_windows_reject_before_writing_then_retry() {
 
 @Test
 fn strided_blocks_preserve_padding_when_row_direction_changes() {
-    let data = Bytes.New(96);
+    const data = Bytes.New(96);
     for i in 0..96 {
         data[i] = (i * 131 + 39) % 256;
     }
-    let expected = data.Slice(0, 96);
+    const expected = data.Slice(0, 96);
     for row in 0..4 {
         for col in 0..17 {
             expected[1 + row * 26 + col] = data[13 + row * 17 + col] as int32;
@@ -422,9 +422,9 @@ fn main() {
 
 fn scan_byte_match_window(m: binary.ByteMatcher, data: bytes, from: int32, count: int32, seen: List<int64>) {
     var i = from;
-    let end = from + count;
+    const end = from + count;
     while (i < end) {
-        let event = m.next_window(data, i, end - i);
+        const event = m.next_window(data, i, end - i);
         Assert(event.ok);
         Assert(event.next > i && event.next <= end);
         if (event.found) {
@@ -438,7 +438,7 @@ fn scan_byte_match_window(m: binary.ByteMatcher, data: bytes, from: int32, count
 }
 
 fn expected_byte_matches(pattern: bytes, stream: bytes) -> List<int64> {
-    let result: List<int64> = List.New();
+    const result: List<int64> = List.New();
     var i: int32 = 0;
     while (i <= stream.Len() - pattern.Len()) {
         var j: int32 = 0;
@@ -450,11 +450,11 @@ fn expected_byte_matches(pattern: bytes, stream: bytes) -> List<int64> {
 }
 
 fn matcher_oracle(pattern: bytes, stream: bytes) {
-    let expected = expected_byte_matches(pattern, stream);
+    const expected = expected_byte_matches(pattern, stream);
     var split: int32 = 0;
     while (split <= stream.Len()) {
-        let found: List<int64> = List.New();
-        let m = binary.compile_byte_matcher(pattern, 0, pattern.Len(), stream.Len() as int64);
+        const found: List<int64> = List.New();
+        const m = binary.compile_byte_matcher(pattern, 0, pattern.Len(), stream.Len() as int64);
         scan_byte_match_window(m, stream, 0, split, found);
         scan_byte_match_window(m, stream, split, stream.Len() - split, found);
         AssertEq(found.Len(), expected.Len());
@@ -471,34 +471,34 @@ fn matcher_oracle(pattern: bytes, stream: bytes) {
 
 @Test
 fn stream_byte_matcher_keeps_overlaps_and_caller_cursors() {
-    let wire = Bytes.New(7);
+    const wire = Bytes.New(7);
     wire[0] = 9;
     wire[1] = 255;
     wire[3] = 255;
     wire[5] = 255;
     wire[6] = 8;
-    let needle_bytes = Bytes.New(3);
+    const needle_bytes = Bytes.New(3);
     needle_bytes[0] = 255;
     needle_bytes[2] = 255;
     matcher_oracle(needle_bytes, wire);
 
-    let scratch = Bytes.FromString("!aba?");
-    let m = binary.compile_byte_matcher(scratch, 1, 3, 5);
+    const scratch = Bytes.FromString("!aba?");
+    const m = binary.compile_byte_matcher(scratch, 1, 3, 5);
     scratch[1] = 88;
     scratch[2] = 88;
     scratch[3] = 88;
-    let a = Bytes.FromString("!ababa?");
-    let first = m.next_window(a, 1, 2);
+    const a = Bytes.FromString("!ababa?");
+    const first = m.next_window(a, 1, 2);
     Assert(first.ok && !first.found);
     AssertEq(first.next, 3);
     a[1] = 0;
     a[2] = 0;
-    let next = m.next_window(a, first.next, 3);
+    const next = m.next_window(a, first.next, 3);
     Assert(next.ok && next.found);
     AssertEq(next.next, 4);
     AssertEq(next.absolute, 0);
     AssertEq(m.consumed(), 3);
-    let overlap = m.next_window(a, next.next, 2);
+    const overlap = m.next_window(a, next.next, 2);
     Assert(overlap.ok && overlap.found);
     AssertEq(overlap.next, 6);
     AssertEq(overlap.absolute, 2);
@@ -515,14 +515,14 @@ fn stream_byte_matcher_falls_back_across_repeated_prefixes() {
     matcher_oracle(b"aaaaa", b"aaaaaaaaaaaaaa");
     matcher_oracle(b"x", b"xx_xxx_");
     matcher_oracle(b"absent", b"abse");
-    let exact = Bytes.New(4096);
+    const exact = Bytes.New(4096);
     AssertEq(binary.compile_byte_matcher(exact, 0, exact.Len(), 0).finish(), "");
 }
 
 @Test
 fn stream_byte_matcher_admits_full_offer_and_refuses_without_commit() {
-    let over = binary.compile_byte_matcher(b"a", 0, 1, 3);
-    let bad = over.next_window(b"aaaa", 0, 4);
+    const over = binary.compile_byte_matcher(b"a", 0, 1, 3);
+    const bad = over.next_window(b"aaaa", 0, 4);
     Assert(!bad.ok && !bad.found);
     AssertEq(bad.code, "limit_exceeded");
     AssertEq(bad.next, 0);
@@ -531,25 +531,25 @@ fn stream_byte_matcher_admits_full_offer_and_refuses_without_commit() {
     AssertEq(over.next_window(b"a", 0, 1).code, "limit_exceeded");
     AssertEq(over.finish(), "limit_exceeded");
 
-    let m = binary.compile_byte_matcher(b"aba", 0, 3, 4);
+    const m = binary.compile_byte_matcher(b"aba", 0, 3, 4);
     Assert(m.next_window(b"ab", 0, 2).ok);
-    let bad_window = m.next_window(b"!aX", 1, 2147483647);
+    const bad_window = m.next_window(b"!aX", 1, 2147483647);
     AssertEq(bad_window.code, "invalid_window");
     AssertEq(bad_window.next, 1);
     AssertEq(m.consumed(), 2);
     Assert(m.next_window(b"", 0, 0).ok);
-    let hit = m.next_window(b"!aX", 1, 2);
+    const hit = m.next_window(b"!aX", 1, 2);
     Assert(hit.ok && hit.found);
     AssertEq(hit.absolute, 0);
     AssertEq(hit.next, 2);
     AssertEq(m.consumed(), 3);
-    let tail = m.next_window(b"!aX", hit.next, 1);
+    const tail = m.next_window(b"!aX", hit.next, 1);
     Assert(tail.ok && !tail.found);
     AssertEq(tail.next, 3);
     AssertEq(m.consumed(), 4);
     AssertEq(m.finish(), "");
 
-    let wide = binary.compile_byte_matcher(b"a", 0, 1, 9223372036854775807);
+    const wide = binary.compile_byte_matcher(b"a", 0, 1, 9223372036854775807);
     AssertEq(wide.next_window(b"xa", 0, 2).absolute, 1);
     AssertEq(binary.compile_byte_matcher(b"a", 1, 1, 2).finish(), "invalid_pattern_window");
     AssertEq(binary.compile_byte_matcher(b"a", 0, 1, -1).finish(), "invalid_limit");

@@ -6,7 +6,7 @@ import soa_float;
 
 @Test
 fn million_float32_column_is_one_four_megabyte_payload() {
-    let column = soa.float32_column(1000000);
+    const column = soa.float32_column(1000000);
     AssertEq(column.data.Len(), 4000000);
 
     column.set(0, 1.5);

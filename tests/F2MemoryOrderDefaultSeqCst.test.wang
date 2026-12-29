@@ -19,7 +19,7 @@ fn flag(reply: json) -> bool {
 
 @Test
 fn omitted_order_defaults_to_seq_cst_on_int64_and_bool() {
-    let atom = number(Sys.SyncAtomI64New(10));
+    const atom = number(Sys.SyncAtomI64New(10));
 
     // load with no order operand
     AssertEq(number(Sys.SyncAtomI64Load(atom)), 10);
@@ -36,7 +36,7 @@ fn omitted_order_defaults_to_seq_cst_on_int64_and_bool() {
     Assert(flag(Sys.SyncAtomI64Cas(atom, 25, 30)));
     AssertEq(number(Sys.SyncAtomI64Load(atom)), 30);
 
-    let on = number(Sys.SyncAtomBoolNew(false));
+    const on = number(Sys.SyncAtomBoolNew(false));
     Assert(!flag(Sys.SyncAtomBoolLoad(on)));
     Sys.SyncAtomBoolStore(on, true);
     Assert(flag(Sys.SyncAtomBoolLoad(on)));

@@ -5,9 +5,9 @@ import os;
 fn worker() {}
 
 fn unused() {
-    let vacant = Rc.New(1);
+    const vacant = Rc.New(1);
     vacant.Clone();
-    let frame = Arena.Begin();
+    const frame = Arena.Begin();
     frame.Alloc(9);
     frame.End();
     Ptr.Free(Ptr.Alloc(4));
@@ -15,22 +15,22 @@ fn unused() {
     Log.Configure("unused.log", "debug", 1024, 1);
     Log.Info("unused");
     Mock.Set("unused", 1);
-    let job: Task = Task.Launch(worker);
-    let channel: Channel<int> = Channel.Create(1);
+    const job: Task = Task.Launch(worker);
+    const channel: Channel<int> = Channel.Create(1);
     Sys.SyncMutexNew();
     fs.read_text("unused");
     os.exec("unused", [], "");
-    let listener = Net.TcpListen("127.0.0.1:0");
+    const listener = Net.TcpListen("127.0.0.1:0");
     Net.Close(listener);
     Sys.ServerBind("127.0.0.1:0");
-    let clock = Time.NowMs();
-    let j = Json.Parse("null");
+    const clock = Time.NowMs();
+    const j = Json.Parse("null");
     Io.Println(Json.Stringify(j));
     Io.Println(Crypto.Sha256("unused"));
     Io.Println("unused".Replace("", "-"));
-    let q: Queue<int> = Queue.New();
+    const q: Queue<int> = Queue.New();
     q.Push(Math.Iabs(-1));
-    let data = Crypto.HexDecodeBytes("00");
+    const data = Crypto.HexDecodeBytes("00");
     Io.Println(Crypto.HexEncode(data));
     Io.Println(clock);
 }

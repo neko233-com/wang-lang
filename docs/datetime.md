@@ -7,7 +7,7 @@ fresh project can import it without a `wang.toml` dependency:
 import datetime;
 
 fn main() {
-    let now = datetime.now();
+    const now = datetime.now();
     Io.Println(now.format("yyyy-MM-dd HH:mm:ss"));
 }
 ```
@@ -114,8 +114,8 @@ form, not the number of characters to read. For example, both `May` and
 import datetime;
 
 fn main() {
-    let pattern = "yyyy'年'MMMM dd EEEE";
-    let t = datetime.parse("2024年September 01 Sunday", pattern);
+    const pattern = "yyyy'年'MMMM dd EEEE";
+    const t = datetime.parse("2024年September 01 Sunday", pattern);
     Io.Println(t.to_date_string()); // 2024-09-01
     Io.Println(t.format("EEE, dd MMM yyyy")); // Sun, 01 Sep 2024
 }

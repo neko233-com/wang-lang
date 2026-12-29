@@ -1,6 +1,6 @@
 fn main() {
-    let samples: PackedList<float32> = List.NewPackedFloat32(8);
-    let alias = samples;
+    const samples: PackedList<float32> = List.NewPackedFloat32(8);
+    const alias = samples;
     var i: int32 = 0;
     while (i < 8) {
         Assert(samples.TryPush(i as float32));

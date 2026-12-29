@@ -15,7 +15,7 @@
 import binary_float;
 
 fn main() {
-    let frame = Bytes.New(10);
+    const frame = Bytes.New(10);
     frame[0] = 2;
     frame[9] = 9;
     binary_float.write_float64_be(frame, 1, -12.5);
@@ -38,7 +38,7 @@ fn main() {
 import binary_float;
 
 fn main() {
-    let packet = Bytes.New(5);
+    const packet = Bytes.New(5);
     packet[0] = 1;
     AssertEq(binary_float.put_float16_le(packet, 1, 0.125), 2);
     AssertEq(binary_float.put_float16_le(packet, 3, 0.75), 2);

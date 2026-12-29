@@ -8,10 +8,10 @@ fn note(tag: int, value: int) -> int {
 fn collect(start: int, end: int, effects: bool) -> int {
     var total: int = 0;
     var outer: int = 90;
-    let captured = outer;
+    const captured = outer;
     outer = 5;
     var allowed: bool = false;
-    let skipped = allowed;
+    const skipped = allowed;
     allowed = effects;
     for outer in note(1, start)..note(2, end) {
         if (outer == 1) {

@@ -4,8 +4,8 @@ fn leaf() {
 
 fn main() -> int32 {
     Task.Launch(leaf);
-    let observed = Task.Launch(leaf);
-    let alias = observed;
+    const observed = Task.Launch(leaf);
+    const alias = observed;
     Assert(alias.Join());
     Assert(observed.IsCompleted());
     Io.Println("ordinary Task observer control completed");

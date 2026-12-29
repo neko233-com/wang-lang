@@ -6,12 +6,12 @@ import "../selfhost/Parser.wang" as parser;
 import "../selfhost/Eval.wang" as eval;
 
 fn runSrc(src: string) -> int64 {
-    let stmts = parser.parse_program(src);
+    const stmts = parser.parse_program(src);
     return eval.eval_program(stmts);
 }
 
 fn runLimited(src: string, limit: int32) -> eval.Flow {
-    let stmts = parser.parse_program(src);
+    const stmts = parser.parse_program(src);
     return eval.eval_program_ex(stmts, limit);
 }
 
@@ -20,7 +20,7 @@ fn gram_string_literals() {
     AssertEq(runSrc("\"x\" == \"x\""), 1);
     AssertEq(runSrc("\"x\" != \"y\""), 1);
     AssertEq(runSrc("\"a\" + \"b\" == \"ab\""), 1);
-    AssertEq(runSrc("fn tag(s) \{ if (s == \"ab\") \{ return 1; \} return 0; \} let a = \"a\"; let b = \"b\"; tag(a + b)"), 1);
+    AssertEq(runSrc("fn tag(s) \{ if (s == \"ab\") \{ return 1; \} return 0; \} const a = \"a\"; const b = \"b\"; tag(a + b)"), 1);
 }
 
 @Test
@@ -32,38 +32,38 @@ fn gram_var_and_type_annotations() {
 
 @Test
 fn gram_struct_fields() {
-    AssertEq(runSrc("struct P \{ x: int64; label: string; \} let p = new P \{ x: 7, label: \"hi\" \}; if (p.label == \"hi\") \{ p.x \} else \{ 0 \}"), 7);
-    AssertEq(runSrc("struct P \{ x: int64; \} let p = new P \{ x: 41 \}; p.x + 1"), 42);
+    AssertEq(runSrc("struct P \{ x: int64; label: string; \} const p = new P \{ x: 7, label: \"hi\" \}; if (p.label == \"hi\") \{ p.x \} else \{ 0 \}"), 7);
+    AssertEq(runSrc("struct P \{ x: int64; \} const p = new P \{ x: 41 \}; p.x + 1"), 42);
 }
 
 @Test
 fn gram_list_new_push_get() {
-    AssertEq(runSrc("let xs = list.new(); xs.push(4); xs.push(6); xs.get(0) + xs.get(1) + xs.len()"), 12);
-    AssertEq(runSrc("let xs = list.new(); xs.push(9); xs.get(0)"), 9);
+    AssertEq(runSrc("const xs = list.new(); xs.push(4); xs.push(6); xs.get(0) + xs.get(1) + xs.len()"), 12);
+    AssertEq(runSrc("const xs = list.new(); xs.push(9); xs.get(0)"), 9);
 }
 
 @Test
 fn gram_map_new_set_get() {
-    AssertEq(runSrc("let m = map.new(); m.set(\"a\", 7); m.set(2, 5); m.get(\"a\") + m.get(2)"), 12);
-    AssertEq(runSrc("let m = map.new(); m.set(\"a\", 7); m.has(\"z\")"), 0);
-    AssertEq(runSrc("let m = map.new(); m.set(\"a\", 7); m.has(\"a\") + m.len()"), 2);
+    AssertEq(runSrc("const m = map.new(); m.set(\"a\", 7); m.set(2, 5); m.get(\"a\") + m.get(2)"), 12);
+    AssertEq(runSrc("const m = map.new(); m.set(\"a\", 7); m.has(\"z\")"), 0);
+    AssertEq(runSrc("const m = map.new(); m.set(\"a\", 7); m.has(\"a\") + m.len()"), 2);
 }
 
 @Test
 fn gram_combined_struct_list_map() {
-    AssertEq(runSrc("struct B \{ name: string; xs: List<int64>; sc: Map<string, int64>; \} fn total(b: B) -> int64 \{ return b.xs.get(0) + b.sc.get(b.name); \} let xs = list.new(); xs.push(3); let sc = map.new(); sc.set(\"n\", 9); let bag = new B \{ name: \"n\", xs: xs, sc: sc \}; total(bag)"), 12);
+    AssertEq(runSrc("struct B \{ name: string; xs: List<int64>; sc: Map<string, int64>; \} fn total(b: B) -> int64 \{ return b.xs.get(0) + b.sc.get(b.name); \} const xs = list.new(); xs.push(3); const sc = map.new(); sc.set(\"n\", 9); const bag = new B \{ name: \"n\", xs: xs, sc: sc \}; total(bag)"), 12);
 }
 
 @Test
 fn gram_core_regression() {
     AssertEq(runSrc("1+2*3"), 7);
     AssertEq(runSrc("fn add(a, b) \{ return a + b; \} add(3, 4)"), 7);
-    AssertEq(runSrc("let i = 0; let s = 0; while (i < 5) \{ let s = s + i; let i = i + 1; \} s"), 10);
+    AssertEq(runSrc("const i = 0; const s = 0; while (i < 5) \{ const s = s + i; const i = i + 1; \} s"), 10);
 }
 
 @Test
 fn gram_step_budget_still_bounds_loops() {
-    let f = runLimited("while (1) \{ \}", 5);
+    const f = runLimited("while (1) \{ \}", 5);
     AssertEq(f.overflow, 1);
     Assert(f.steps > 5);
 }

@@ -6,9 +6,9 @@ class Summary {
 }
 
 fn main() {
-    let first = new left.Cell { a: 17 };
-    let second = new right.Cell { b: 25 };
-    let summary = Reflect.New("Summary") as Summary;
+    const first = new left.Cell { a: 17 };
+    const second = new right.Cell { b: 25 };
+    const summary = Reflect.New("Summary") as Summary;
     Io.Println(first.a);
     Io.Println(second.b);
     Io.Println(summary.count);

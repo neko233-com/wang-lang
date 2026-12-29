@@ -4,8 +4,8 @@ fn leaf(status: Channel<int>, release: Channel<int>) {
 }
 
 fn middle(status: Channel<int>, leaf_release: Channel<int>, own_release: Channel<int>) {
-    let child = Task.LaunchScoped(leaf, status, leaf_release);
-    let alias = child;
+    const child = Task.LaunchScoped(leaf, status, leaf_release);
+    const alias = child;
     Assert(child.Join());
     Assert(alias.IsCompleted());
     Assert(!alias.IsCancelled());
@@ -16,8 +16,8 @@ fn middle(status: Channel<int>, leaf_release: Channel<int>, own_release: Channel
 }
 
 fn top(status: Channel<int>, leaf_release: Channel<int>, middle_release: Channel<int>) {
-    let child = Task.LaunchScoped(middle, status, leaf_release, middle_release);
-    let alias = child;
+    const child = Task.LaunchScoped(middle, status, leaf_release, middle_release);
+    const alias = child;
     Assert(alias.Join());
     Assert(child.IsCompleted());
     Assert(!alias.Cancel());
@@ -42,11 +42,11 @@ fn fail_top() {
 }
 
 fn main() {
-    let status: Channel<int> = Channel.Create(1);
-    let leaf_release: Channel<int> = Channel.Create(1);
-    let middle_release: Channel<int> = Channel.Create(1);
-    let root = Task.LaunchScoped(top, status, leaf_release, middle_release);
-    let alias = root;
+    const status: Channel<int> = Channel.Create(1);
+    const leaf_release: Channel<int> = Channel.Create(1);
+    const middle_release: Channel<int> = Channel.Create(1);
+    const root = Task.LaunchScoped(top, status, leaf_release, middle_release);
+    const alias = root;
     Assert(status.Receive() == 1);
     Assert(!root.IsDone());
     Io.Println("task-scope-held");
@@ -60,9 +60,9 @@ fn main() {
     Assert(alias.IsCompleted());
     Assert(!alias.Cancel());
 
-    let blocked: Channel<int> = Channel.Create(1);
-    let cancelled = Task.LaunchScoped(cancel_top, status, blocked);
-    let cancelled_alias = cancelled;
+    const blocked: Channel<int> = Channel.Create(1);
+    const cancelled = Task.LaunchScoped(cancel_top, status, blocked);
+    const cancelled_alias = cancelled;
     Assert(status.Receive() == 3);
     Assert(cancelled.Cancel());
     Assert(!cancelled_alias.Join());
@@ -70,8 +70,8 @@ fn main() {
     Assert(!cancelled_alias.IsFailed());
     Assert(!cancelled.Cancel());
 
-    let failed = Task.LaunchScoped(fail_top);
-    let failed_alias = failed;
+    const failed = Task.LaunchScoped(fail_top);
+    const failed_alias = failed;
     Assert(!failed.Join());
     Assert(failed_alias.IsFailed());
     Assert(!failed_alias.IsCancelled());

@@ -17,7 +17,7 @@ fn route(state: EnumOrderState, events: ReadOnlyList<string>) -> string {
 }
 
 fn main() {
-    let events: List<string> = ["paid", "audit", "address-ok"];
+    const events: List<string> = ["paid", "audit", "address-ok"];
     Io.Println(route(EnumOrderState.Packed, events));
     Io.Println(route(EnumOrderState.Sent, events));
 }

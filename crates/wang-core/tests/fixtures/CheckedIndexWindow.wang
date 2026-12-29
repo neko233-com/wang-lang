@@ -9,7 +9,7 @@ fn window_index() -> int {
 }
 
 fn main() {
-    let window = b"abc".View().Sub(1, 2);
+    const window = b"abc".View().Sub(1, 2);
     Io.Println(window_base(window)[window_index()]);
     Io.Println("unreachable");
 }

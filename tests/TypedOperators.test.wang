@@ -20,17 +20,17 @@ fn nested_add(n: int) -> int {
 }
 
 fn sync_score(n: int) -> int {
-    let first = nested_add(n);
+    const first = nested_add(n);
     return nested_add(first);
 }
 
 @Test
 fn arithmetic_captures_each_width() {
-    let folded: int8 = (120 + 7) + 1;
+    const folded: int8 = (120 + 7) + 1;
     AssertEq(folded, -128);
     AssertEq(narrow_next(127), folded);
-    let n: int8 = 127;
-    let wide: int64 = 1;
+    const n: int8 = 127;
+    const wide: int64 = 1;
     AssertEq((n + n) + wide, -1);
     AssertEq((255 as int8) + wide, 0);
     var counter = new SmallCounter { value: 127 };
@@ -44,15 +44,15 @@ fn arithmetic_captures_each_width() {
     var byte_value: uint8 = 255;
     byte_value += 1;
     AssertEq(byte_value, 0);
-    let word: uint32 = 0 - 1;
+    const word: uint32 = 0 - 1;
     AssertEq(word, 4294967295);
-    let min: int32 = -2147483648;
+    const min: int32 = -2147483648;
     AssertEq(-min, min);
 }
 
 @Test
 fn unsigned_operators_use_the_high_bit() {
-    let top = (-1) as uint64;
+    const top = (-1) as uint64;
     Assert(top > 1);
     Assert(top >= 1);
     Assert(1 < top);
@@ -68,8 +68,8 @@ fn unsigned_operators_use_the_high_bit() {
 
 @Test
 fn lazy_and_ordered_operations() {
-    let log: List<int> = List.New();
-    let sum = order_marker(log, 1) + order_marker(log, 2);
+    const log: List<int> = List.New();
+    const sum = order_marker(log, 1) + order_marker(log, 2);
     AssertEq(sum, 3);
     Assert(true || order_marker(log, 3) == 0);
     Assert(!(false && order_marker(log, 4) == 0));

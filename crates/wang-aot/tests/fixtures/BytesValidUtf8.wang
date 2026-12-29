@@ -6,7 +6,7 @@ fn main() {
     Io.Println(Bytes.IsValidUtf8(Crypto.HexDecodeBytes("c080")));
     Io.Println(Bytes.IsValidUtf8(Crypto.HexDecodeBytes("eda080")));
     Io.Println(Bytes.IsValidUtf8(Crypto.HexDecodeBytes("f4908080")));
-    let data = Crypto.HexDecodeBytes("e6b5");
+    const data = Crypto.HexDecodeBytes("e6b5");
     Io.Println(Bytes.IsValidUtf8(data));
     Io.Println(data[0] == 230 && data[1] == 181);
 }

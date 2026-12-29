@@ -17,8 +17,8 @@
 import baseenc;
 
 fn main() {
-    let url = baseenc.base64url(false);
-    let shelf = url.decode_limited("-_8", 2);
+    const url = baseenc.base64url(false);
+    const shelf = url.decode_limited("-_8", 2);
     if (!shelf.ok || shelf.data.Len() != 2) { Panic("invalid shelf id"); }
     Io.Println(baseenc.base32(true).encode(shelf.data));
 }
@@ -71,10 +71,10 @@ fn main() {
 import baseenc;
 
 fn main() {
-    let packet = b"!00aBFf?";
-    let field = baseenc.hex_decode_window(packet, 1, 6, 3);
+    const packet = b"!00aBFf?";
+    const field = baseenc.hex_decode_window(packet, 1, 6, 3);
     if (!field.ok) { Panic(field.code); }
-    let label = baseenc.hex_encode_window(field.data, 0, field.data.Len(), 6);
+    const label = baseenc.hex_encode_window(field.data, 0, field.data.Len(), 6);
     if (!label.ok) { Panic(label.code); }
     Io.Println(label.text); // 00abff
 }

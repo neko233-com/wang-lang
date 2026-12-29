@@ -23,8 +23,8 @@ fn exact_length_and_integer_boundaries() {
 
 @Test
 fn transparent_pixel_keeps_rgb() {
-    let pixel = Crypto.HexDecodeBytes("12408000");
-    let result = png.encode_rgba8(pixel, 0, 1, 1, 2147483647, 73);
+    const pixel = Crypto.HexDecodeBytes("12408000");
+    const result = png.encode_rgba8(pixel, 0, 1, 1, 2147483647, 73);
     Assert(result.ok);
     AssertEq(result.code, "");
     AssertEq(Crypto.HexEncode(result.data), "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c48900000010494441547801010500faff0012408000020d00d3cc9ae8040000000049454e44ae426082");
@@ -32,13 +32,13 @@ fn transparent_pixel_keeps_rgb() {
 
 @Test
 fn atlas_padding_is_not_image_data() {
-    let atlas = Crypto.HexDecodeBytes("aaff0000ff00ff00ffdead0000ff80ffffffff");
-    let packed = Crypto.HexDecodeBytes("ff0000ff00ff00ff0000ff80ffffffff");
+    const atlas = Crypto.HexDecodeBytes("aaff0000ff00ff00ffdead0000ff80ffffffff");
+    const packed = Crypto.HexDecodeBytes("ff0000ff00ff00ff0000ff80ffffffff");
     rejected(png.encode_rgba8(atlas, 1, 2, 2, 10, 85), "limit_exceeded");
     rejected(png.encode_rgba8(atlas.Slice(0, 18), 1, 2, 2, 10, 86), "invalid_window");
-    let first = png.encode_rgba8(atlas, 1, 2, 2, 10, 86);
-    let second = png.encode_rgba8(atlas, 1, 2, 2, 10, 86);
-    let tight = png.encode_rgba8(packed, 0, 2, 2, 8, 2147483647);
+    const first = png.encode_rgba8(atlas, 1, 2, 2, 10, 86);
+    const second = png.encode_rgba8(atlas, 1, 2, 2, 10, 86);
+    const tight = png.encode_rgba8(packed, 0, 2, 2, 8, 2147483647);
     Assert(first.ok && second.ok && tight.ok);
     AssertEq(first.data.Len(), 86);
     AssertEq(Crypto.HexEncode(atlas), "aaff0000ff00ff00ffdead0000ff80ffffffff");
@@ -52,8 +52,8 @@ fn atlas_padding_is_not_image_data() {
 
 @Test
 fn invalid_layouts_and_limits_fail_without_output() {
-    let empty = Bytes.New(0);
-    let data = b"abcdefgh";
+    const empty = Bytes.New(0);
+    const data = b"abcdefgh";
     rejected(png.encode_rgba8(empty, 0, 0, 0, 0, -1), "invalid_limit");
     rejected(png.encode_rgba8(empty, 0, 0, 1, 0, 0), "invalid_dimensions");
     rejected(png.encode_rgba8(data, 0, 1, 0, 4, 80), "invalid_dimensions");
@@ -72,12 +72,12 @@ fn invalid_layouts_and_limits_fail_without_output() {
 
 @Test
 fn stored_block_splits_the_last_pixel() {
-    let pixels = Bytes.New(4096);
+    const pixels = Bytes.New(4096);
     pixels[4094] = 121;
     pixels[4095] = 255;
-    let result = png.encode_rgba8(pixels, 0, 1024, 1, 4096, 4170);
+    const result = png.encode_rgba8(pixels, 0, 1024, 1, 4096, 4170);
     Assert(result.ok);
-    let out = result.data;
+    const out = result.data;
     AssertEq(out.Len(), 4170);
     AssertEq(binary.read_be(out, 33, 4), 4113);
     AssertEq(Crypto.HexEncode(out.Slice(41, 49)), "7801000010ffef00");
@@ -86,20 +86,20 @@ fn stored_block_splits_the_last_pixel() {
 
 @Test
 fn filter_byte_can_finish_a_block() {
-    let pixels = Bytes.New(3648);
+    const pixels = Bytes.New(3648);
     pixels[3640] = 39;
     pixels[3647] = 255;
-    let result = png.encode_rgba8(pixels, 0, 2, 456, 8, 4177);
+    const result = png.encode_rgba8(pixels, 0, 2, 456, 8, 4177);
     Assert(result.ok);
-    let out = result.data;
+    const out = result.data;
     AssertEq(out.Len(), 4177);
     AssertEq(Crypto.HexEncode(out.Slice(4143, 4150)), "00010800f7ff27");
     AssertEq(out[4156], 255);
 }
 
 fn decode_refused(encoded: string, code: string) {
-    let bytes = Crypto.HexDecodeBytes(encoded);
-    let image = png.decode_rgba8(bytes, 0, bytes.Len(), bytes.Len(), 4);
+    const bytes = Crypto.HexDecodeBytes(encoded);
+    const image = png.decode_rgba8(bytes, 0, bytes.Len(), bytes.Len(), 4);
     Assert(!image.ok);
     AssertEq(image.code, code);
     AssertEq(image.data.Len(), 0);
@@ -111,20 +111,20 @@ fn decode_refused(encoded: string, code: string) {
 fn decode_stored_rgba8_filters_and_split_idat() {
     // Authored independent wire fixture: 5 filters, 3 stored blocks,
     // 5 IDATs including split zlib header, block and Adler32 trailer.
-    let png_bytes = Crypto.HexDecodeBytes("89504e470d0a1a0a0000000d49484452000000020000000508060000006fb33d9c00000001494441547876e684e6000000064944415401000100feffe42b8ebe000000044944415400000b0009d73ecc0000003549444154f4fffa01e600052ac8ff010458012100deffc909d8a937f902fbd391f7d8ec15fd0381b3d8ffa726ecff044c5afa01c9504dfffb8f97e51427000000024944415417b65b7a2f950000000049454e44ae426082");
-    let input = Bytes.New(png_bytes.Len() + 7);
+    const png_bytes = Crypto.HexDecodeBytes("89504e470d0a1a0a0000000d49484452000000020000000508060000006fb33d9c00000001494441547876e684e6000000064944415401000100feffe42b8ebe000000044944415400000b0009d73ecc0000003549444154f4fffa01e600052ac8ff010458012100deffc909d8a937f902fbd391f7d8ec15fd0381b3d8ffa726ecff044c5afa01c9504dfffb8f97e51427000000024944415417b65b7a2f950000000049454e44ae426082");
+    const input = Bytes.New(png_bytes.Len() + 7);
     input[1] = 99;
     binary.copy(input, 3, png_bytes, 0, png_bytes.Len());
-    let image = png.decode_rgba8(input, 3, png_bytes.Len(), png_bytes.Len(), 40);
+    const image = png.decode_rgba8(input, 3, png_bytes.Len(), png_bytes.Len(), 40);
     Assert(image.ok);
     AssertEq(image.width, 2);
     AssertEq(image.height, 5);
     AssertEq(Crypto.HexEncode(image.data), "fa01e600052ac8ff0458c909dc010002ff2b5a00b4ed15ff00c805ff0100f9fe4c22ff0015504cff");
     AssertEq(input[1], 99);
     AssertEq(input.Slice(3, 3 + png_bytes.Len()), png_bytes);
-    let output_denied = png.decode_rgba8(input, 3, png_bytes.Len(), png_bytes.Len(), 39);
+    const output_denied = png.decode_rgba8(input, 3, png_bytes.Len(), png_bytes.Len(), 39);
     AssertEq(output_denied.code, "output_limit");
-    let input_denied = png.decode_rgba8(input, 3, png_bytes.Len(), png_bytes.Len() - 1, 40);
+    const input_denied = png.decode_rgba8(input, 3, png_bytes.Len(), png_bytes.Len() - 1, 40);
     AssertEq(input_denied.code, "byte_limit");
 }
 
@@ -137,12 +137,12 @@ fn decode_stored_rgba8_bounds_integrity_and_atomic_refusal() {
     decode_refused("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c48900000011494441547801010600f9ff00124080000002e000d3e0d2c0730000000049454e44ae426082", "invalid_scanline_length");
     decode_refused("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489000000064d4441547801010500fa09f801500000000a49444154ff0012408000020d00d318a887270000000049454e44ae426082", "invalid_structure");
 
-    let pixels = Bytes.New(4096);
+    const pixels = Bytes.New(4096);
     pixels[4094] = 121;
     pixels[4095] = 0;
-    let encoded = png.encode_rgba8(pixels, 0, 1024, 1, 4096, 4170);
+    const encoded = png.encode_rgba8(pixels, 0, 1024, 1, 4096, 4170);
     Assert(encoded.ok);
-    let image = png.decode_rgba8(encoded.data, 0, encoded.data.Len(), 4170, 4096);
+    const image = png.decode_rgba8(encoded.data, 0, encoded.data.Len(), 4170, 4096);
     Assert(image.ok);
     AssertEq(image.data, pixels);
     image.data[4094] = 10;

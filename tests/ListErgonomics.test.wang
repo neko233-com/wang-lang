@@ -3,7 +3,7 @@
 // same on the VM and on the AOT runtime.
 
 fn check_add_alias() {
-    let seq: List<int> = List.New();
+    const seq: List<int> = List.New();
     seq.Add(1);
     seq.Add(2);
     AssertEq(seq.Len(), 2);
@@ -13,7 +13,7 @@ fn check_add_alias() {
 }
 
 fn check_is_empty() {
-    let seq: List<int> = List.New();
+    const seq: List<int> = List.New();
     AssertEq(seq.IsEmpty(), true);
     seq.Add(0);
     AssertEq(seq.IsEmpty(), false);
@@ -22,7 +22,7 @@ fn check_is_empty() {
 }
 
 fn check_first_last() {
-    let seq: List<string> = List.New();
+    const seq: List<string> = List.New();
     seq.Add("a");
     seq.Add("b");
     seq.Add("c");
@@ -33,7 +33,7 @@ fn check_first_last() {
 }
 
 fn check_index_of() {
-    let seq: List<int> = List.New();
+    const seq: List<int> = List.New();
     seq.Add(7);
     seq.Add(9);
     seq.Add(7);
@@ -45,7 +45,7 @@ fn check_index_of() {
 }
 
 fn check_remove_value() {
-    let seq: List<int> = List.New();
+    const seq: List<int> = List.New();
     seq.Add(1);
     seq.Add(2);
     seq.Add(1);
@@ -60,13 +60,13 @@ fn check_remove_value() {
 }
 
 fn check_remove_value_on_empty() {
-    let seq: List<int> = List.New();
+    const seq: List<int> = List.New();
     AssertEq(seq.RemoveValue(1), false);
     AssertEq(seq.IsEmpty(), true);
 }
 
 fn check_remove_at() {
-    let seq: List<int> = List.New();
+    const seq: List<int> = List.New();
     seq.Add(4);
     seq.Add(5);
     seq.Add(6);
@@ -76,7 +76,7 @@ fn check_remove_at() {
 }
 
 fn check_swap_reverse() {
-    let seq: List<int> = List.New();
+    const seq: List<int> = List.New();
     seq.Add(1);
     seq.Add(2);
     seq.Add(3);
@@ -96,7 +96,7 @@ fn check_swap_reverse() {
 }
 
 fn check_fill() {
-    let seq: List<int> = List.New();
+    const seq: List<int> = List.New();
     seq.Add(1);
     seq.Add(2);
     seq.Add(3);
@@ -104,13 +104,13 @@ fn check_fill() {
     AssertEq(seq.Len(), 3);
     AssertEq(seq.Get(0), 8);
     AssertEq(seq.Get(2), 8);
-    let empty: List<int> = List.New();
+    const empty: List<int> = List.New();
     empty.Fill(5);
     AssertEq(empty.IsEmpty(), true);
 }
 
 fn check_truncate() {
-    let seq: List<int> = List.New();
+    const seq: List<int> = List.New();
     var i = 0;
     while (i < 5) {
         seq.Add(i);
@@ -126,10 +126,10 @@ fn check_truncate() {
 }
 
 fn check_add_range() {
-    let a: List<int> = List.New();
+    const a: List<int> = List.New();
     a.Add(1);
     a.Add(2);
-    let b: List<int> = List.New();
+    const b: List<int> = List.New();
     b.Add(3);
     b.AddRange(a);
     AssertEq(b.Len(), 3);

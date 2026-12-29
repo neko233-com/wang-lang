@@ -31,8 +31,8 @@ fn init_f32(trace: List<int>, marker: int) -> float32 {
 
 @Test
 fn reordered_class_keeps_declaration_order_and_field_values() {
-    let trace: List<int> = List.New();
-    let sample = new ConstructorClass {
+    const trace: List<int> = List.New();
+    const sample = new ConstructorClass {
         weight: init_f64(trace, 3),
         enabled: init_flag(trace, 2),
         count: init_count(trace, 1, 7),
@@ -53,8 +53,8 @@ fn reordered_class_keeps_declaration_order_and_field_values() {
 
 @Test
 fn reordered_value_constructor_keeps_slot_order_and_copy_semantics() {
-    let trace: List<int> = List.New();
-    let p = new ConstructorValue { y: init_f32(trace, 2), x: init_count(trace, 1, 6) };
+    const trace: List<int> = List.New();
+    const p = new ConstructorValue { y: init_f32(trace, 2), x: init_count(trace, 1, 6) };
     var q = p;
     q = new ConstructorValue { y: 5.5, x: 8 };
     AssertEq(trace.Len(), 2);

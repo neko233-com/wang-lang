@@ -30,21 +30,21 @@ fn write_word(data: bytes, start: int32, word: uint32) {
 }
 
 fn read_word(data: bytes, start: int32) -> uint32 {
-    let a = data[start] as uint32;
-    let b = data[start + 1] as uint32;
-    let c = data[start + 2] as uint32;
-    let d = data[start + 3] as uint32;
+    const a = data[start] as uint32;
+    const b = data[start + 1] as uint32;
+    const c = data[start + 2] as uint32;
+    const d = data[start + 3] as uint32;
     return a + b * 256 + c * 65536 + d * 16777216;
 }
 
 fn show_bits(data: bytes, start: int32, expected: uint32) {
-    let v = read_word(data, start);
+    const v = read_word(data, start);
     AssertEq(v, expected);
     Io.Println(v);
 }
 
 fn print_float_words(v: float32x4, a: uint32, b: uint32, c: uint32, d: uint32) {
-    let bytes = Bytes.New(19);
+    const bytes = Bytes.New(19);
     bytes[0] = 105;
     bytes[17] = 106;
     bytes[18] = 107;
@@ -59,17 +59,17 @@ fn print_float_words(v: float32x4, a: uint32, b: uint32, c: uint32, d: uint32) {
 }
 
 fn main() {
-    let i = Simd.Int32x4(10, -21, 32, 43);
+    const i = Simd.Int32x4(10, -21, 32, 43);
     print_int(Simd.PermuteInt32(mark_int(i, 1), 2, 0, 3, 1), 32, 10, 43, -21);
     print_int(Simd.PermuteInt32(mark_int(i, 2), 1, 1, 3, 0), -21, -21, 43, 10);
     Assert(i == Simd.Int32x4(10, -21, 32, 43));
 
-    let source = Bytes.New(17);
+    const source = Bytes.New(17);
     write_word(source, 1, 0x80000000);
     write_word(source, 5, 0xff812345);
     write_word(source, 9, 1);
     write_word(source, 13, 0x7f800000);
-    let f = Simd.LoadFloat32(source, 1);
+    const f = Simd.LoadFloat32(source, 1);
     print_float_words(Simd.PermuteFloat32(mark_float(f, 3), 1, 3, 0, 1),
     0xff812345, 0x7f800000, 0x80000000, 0xff812345);
     print_float_words(Simd.PermuteFloat32(mark_float(f, 4), 3, 2, 1, 0),

@@ -7,10 +7,10 @@ fn apply(chunk: csvbytes.Chunk, order: List<string>, labels: Map<string, string>
     AssertEq(chunk.byte_at, -1);
     var i: int32 = 0;
     while (i < chunk.batch.rows.Len()) {
-        let row = chunk.batch.rows.Get(i).fields;
+        const row = chunk.batch.rows.Get(i).fields;
         i += 1;
         AssertEq(row.Len(), 2);
-        let key = row.Get(0);
+        const key = row.Get(0);
         if (key == "key") {
             AssertEq(order.Len(), 0);
             AssertEq(row.Get(1), "zh");
@@ -23,29 +23,29 @@ fn apply(chunk: csvbytes.Chunk, order: List<string>, labels: Map<string, string>
 }
 
 fn main() {
-    let reader = csvbytes.reader(",", 2, 32, 4);
-    let order: List<string> = List.New();
-    let labels: Map<string, string> = Map.New();
+    const reader = csvbytes.reader(",", 2, 32, 4);
+    const order: List<string> = List.New();
+    const labels: Map<string, string> = Map.New();
 
     // Each independent owner has two sentinel bytes on either side.
     // The valid payload splits BOM, a four-byte scalar, CRLF and a quote pair.
-    let first = Crypto.HexDecodeBytes("a57eef55bb");
-    let second = Crypto.HexDecodeBytes("a57ebbbf6b65792c7a680d0a303030372c22e9be99f09f55bb");
-    let third = Crypto.HexDecodeBytes("a57ea7be220d55bb");
-    let fourth = Crypto.HexDecodeBytes("a57e0a303030382c22e5bc95e58fb7202255bb");
-    let fifth = Crypto.HexDecodeBytes("a57e22412222220d0a30303155bb");
-    let sixth = Crypto.HexDecodeBytes("a57e322ce7bb93e7ae9755bb");
-    let initial = reader.feed_window(first, 2, 1, 21);
+    const first = Crypto.HexDecodeBytes("a57eef55bb");
+    const second = Crypto.HexDecodeBytes("a57ebbbf6b65792c7a680d0a303030372c22e9be99f09f55bb");
+    const third = Crypto.HexDecodeBytes("a57ea7be220d55bb");
+    const fourth = Crypto.HexDecodeBytes("a57e0a303030382c22e5bc95e58fb7202255bb");
+    const fifth = Crypto.HexDecodeBytes("a57e22412222220d0a30303155bb");
+    const sixth = Crypto.HexDecodeBytes("a57e322ce7bb93e7ae9755bb");
+    const initial = reader.feed_window(first, 2, 1, 21);
     AssertEq(initial.batch.rows.Len(), 0);
     apply(initial, order, labels);
 
-    let held = reader.feed_window(second, 2, 21, 20);
+    const held = reader.feed_window(second, 2, 21, 20);
     Assert(!held.ok);
     AssertEq(held.stage, "input");
     AssertEq(held.code, "chunk_too_long");
     AssertEq(held.byte_at, -1);
     AssertEq(held.batch.rows.Len(), 0);
-    let outside = reader.feed_window(second, second.Len(), 1, 21);
+    const outside = reader.feed_window(second, second.Len(), 1, 21);
     Assert(!outside.ok);
     AssertEq(outside.code, "invalid_window");
     AssertEq(outside.batch.rows.Len(), 0);
@@ -68,7 +68,7 @@ fn main() {
     AssertEq(order.Get(2), "0012");
     AssertEq(labels.Get("0012"), "结算");
     AssertEq(reader.finish().batch.rows.Len(), 0);
-    let after = reader.feed_window(sixth, sixth.Len(), 0, 21);
+    const after = reader.feed_window(sixth, sixth.Len(), 0, 21);
     Assert(!after.ok);
     AssertEq(after.stage, "lifecycle");
     AssertEq(after.code, "finished");
@@ -78,7 +78,7 @@ fn main() {
 
     var i: int32 = 0;
     while (i < order.Len()) {
-        let key = order.Get(i);
+        const key = order.Get(i);
         Io.Println(key + "=" + labels.Get(key));
         i += 1;
     }

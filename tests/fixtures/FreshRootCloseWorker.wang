@@ -9,7 +9,7 @@ fn stop() {
 }
 
 fn main() {
-    let ready: Channel<bool> = Channel.Create(1);
+    const ready: Channel<bool> = Channel.Create(1);
     Task.Launch(worker, ready);
     Assert(ready.Receive());
     stop();

@@ -18,7 +18,7 @@ fn main() {
     Io.Println(neg_u16(32768));
     Io.Println(neg_u32(1));
     Io.Println(neg_u64(0));
-    let max: uint64 = 18446744073709551615;
+    const max: uint64 = 18446744073709551615;
     Io.Println(neg_u64(max));
     Io.Println(neg_u64(1));
     Io.Println(neg_once(-32768));

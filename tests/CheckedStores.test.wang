@@ -3,7 +3,7 @@ class StoreCursor {
 
     fn locate(log: List<int>) -> int {
         log.Push(2);
-        let at = self.next;
+        const at = self.next;
         self.next += 1;
         return at;
     }
@@ -26,8 +26,8 @@ fn store_rhs(log: List<int>, value: int) -> int {
 
 @Test
 fn plain_store_evaluates_rhs_before_location() {
-    let trace: List<int> = List.New();
-    let items: List<int> = List.New();
+    const trace: List<int> = List.New();
+    const items: List<int> = List.New();
     items.Push(10);
     store_base(trace, items)[store_index(trace, 0)] = store_rhs(trace, 8);
     AssertEq(items.Get(0), 8);
@@ -39,11 +39,11 @@ fn plain_store_evaluates_rhs_before_location() {
 
 @Test
 fn compound_store_can_write_to_a_different_place_than_it_read() {
-    let trace: List<int> = List.New();
-    let items: List<int> = List.New();
+    const trace: List<int> = List.New();
+    const items: List<int> = List.New();
     items.Push(10);
     items.Push(20);
-    let cursor = new StoreCursor { next: 0 };
+    const cursor = new StoreCursor { next: 0 };
     store_base(trace, items)[cursor.locate(trace)] += store_rhs(trace, 7);
     AssertEq(cursor.next, 2);
     AssertEq(items.Get(0), 10);
@@ -66,7 +66,7 @@ fn checked_local_store_wraps_and_append_keeps_published_alias() {
     var n: int8 = 127;
     n = n + 1;
     AssertEq(n, -128);
-    let aliases: List<string> = List.New();
+    const aliases: List<string> = List.New();
     var text = "original text stored in the current buffer";
     text = text + store_publish(aliases, text);
     AssertEq(text, "original text stored in the current buffer appended");

@@ -45,7 +45,7 @@ pub class Schedule {
     }
 
     pub fn wait_ms() -> int64 {
-        let due = self.next_due_ms();
+        const due = self.next_due_ms();
         if (due < 0) { return -1; }
         if (due <= self.clock) { return 0; }
         return due - self.clock;
@@ -94,19 +94,19 @@ pub class Schedule {
         if (now_ms < self.clock) { return batch("clock_reversed"); }
         if (budget < 0) { return batch("invalid_budget"); }
         self.clock = now_ms;
-        let result = batch("");
+        const result = batch("");
         var due = self.next_due_ms();
         while (result.events.Len() < budget && due >= 0 && due <= now_ms) {
-            let head = self.deadlines.peek();
-            let late = now_ms - head.priority;
+            const head = self.deadlines.peek();
+            const late = now_ms - head.priority;
             var skipped: int64 = 0;
             var next_ms: int64 = -1;
             if (self.periods.Has(head.key)) {
-                let period = self.periods.Get(head.key);
+                const period = self.periods.Get(head.key);
                 skipped = late / period;
                 // Advance to the next phase boundary without multiplying a
                 // possibly huge tick count or adding one to INT64_MAX.
-                let gap = period - late % period;
+                const gap = period - late % period;
                 if (gap <= 9223372036854775807 - now_ms) { next_ms = now_ms + gap; }
             }
             if (next_ms < 0) {

@@ -22,28 +22,28 @@ fn hex_digit(c: int32) -> int32 {
 
 fn octet(data: bytes, pos: int32, end: int32) -> int32 {
     if (end - pos < 3) { return -1; }
-    let high = hex_digit(data[pos + 1] as int32);
-    let low = hex_digit(data[pos + 2] as int32);
+    const high = hex_digit(data[pos + 1] as int32);
+    const low = hex_digit(data[pos + 2] as int32);
     if (high < 0 || low < 0) { return -1; }
     return high * 16 + low;
 }
 
 fn encode(text: string, plus: bool) -> string {
-    let data = Bytes.FromString(text);
+    const data = Bytes.FromString(text);
     var size = data.Len() as int64;
     var i: int32 = 0;
     while (i < data.Len()) {
-        let c = data[i] as int32;
+        const c = data[i] as int32;
         if (!safe(c, plus) && !(plus && c == 32)) { size += 2; }
         i += 1;
     }
     if (size > 2147483647) { Panic("uri: encoded component too long"); }
-    let result = Bytes.New(size as int32);
-    let hex = b"0123456789ABCDEF";
+    const result = Bytes.New(size as int32);
+    const hex = b"0123456789ABCDEF";
     i = 0;
     var j: int32 = 0;
     while (i < data.Len()) {
-        let c = data[i] as int32;
+        const c = data[i] as int32;
         if (safe(c, plus)) {
             result[j] = c;
         } else if (plus && c == 32) {
@@ -88,9 +88,9 @@ fn decoded_size(data: bytes, start: int32, end: int32) -> int32 {
 }
 
 fn decode(data: bytes, start: int32, end: int32, plus: bool) -> Decoded {
-    let size = decoded_size(data, start, end);
+    const size = decoded_size(data, start, end);
     if (size < 0) { return new Decoded { ok: false, code: "bad_escape", value: "" }; }
-    let result = Bytes.New(size);
+    const result = Bytes.New(size);
     var i = start;
     var j: int32 = 0;
     // data is the private source snapshot and cannot change between passes.
@@ -113,12 +113,12 @@ fn decode(data: bytes, start: int32, end: int32, plus: bool) -> Decoded {
 }
 
 pub fn unescape(text: string) -> Decoded {
-    let data = Bytes.FromString(text);
+    const data = Bytes.FromString(text);
     return decode(data, 0, data.Len(), false);
 }
 
 pub fn form_unescape(text: string) -> Decoded {
-    let data = Bytes.FromString(text);
+    const data = Bytes.FromString(text);
     return decode(data, 0, data.Len(), true);
 }
 
@@ -134,10 +134,10 @@ pub class Form {
     pairs: List<Pair>;
 
     pub fn values(key: string) -> List<string> {
-        let matches: List<string> = List.New();
+        const matches: List<string> = List.New();
         var i: int32 = 0;
         while (i < self.pairs.Len()) {
-            let item = self.pairs.Get(i);
+            const item = self.pairs.Get(i);
             if (item.key == key) { matches.Push(item.value); }
             i += 1;
         }
@@ -150,10 +150,10 @@ pub class Form {
     }
 
     pub fn text() -> string {
-        let parts: List<string> = List.New();
+        const parts: List<string> = List.New();
         var i: int32 = 0;
         while (i < self.pairs.Len()) {
-            let item = self.pairs.Get(i);
+            const item = self.pairs.Get(i);
             var part = form_escape(item.key);
             if (item.has_equals) { part += "=" + form_escape(item.value); }
             parts.Push(part);
@@ -175,19 +175,19 @@ fn find(data: bytes, start: int32, end: int32, target: int32) -> int32 {
 
 pub fn form(raw: string, max_pairs: int32) -> Form {
     if (max_pairs < 0) { return empty_form("invalid_limit"); }
-    let result = empty_form("");
-    let data = Bytes.FromString(raw);
+    const result = empty_form("");
+    const data = Bytes.FromString(raw);
     var start: int32 = 0;
     while (start < data.Len()) {
-        let end = find(data, start, data.Len(), 38);
+        const end = find(data, start, data.Len(), 38);
         if (end > start) {
             if (result.pairs.Len() >= max_pairs) { return empty_form("too_many_pairs"); }
-            let eq = find(data, start, end, 61);
-            let key = decode(data, start, eq, true);
+            const eq = find(data, start, end, 61);
+            const key = decode(data, start, eq, true);
             if (!key.ok) { return empty_form(key.code); }
             var value = "";
             if (eq < end) {
-                let v = decode(data, eq + 1, end, true);
+                const v = decode(data, eq + 1, end, true);
                 if (!v.ok) { return empty_form(v.code); }
                 value = v.value;
             }
@@ -205,12 +205,12 @@ fn ipv4(data: bytes, start: int32, end: int32) -> bool {
     var pos = start;
     var fields: int32 = 0;
     while (pos < end) {
-        let stop = find(data, pos, end, 46);
+        const stop = find(data, pos, end, 46);
         if (stop == pos || stop - pos > 3) { return false; }
         if (stop - pos > 1 && (data[pos] as int32) == 48) { return false; }
         var value: int32 = 0;
         while (pos < stop) {
-            let c = data[pos] as int32;
+            const c = data[pos] as int32;
             if (!digit(c)) { return false; }
             value = value * 10 + c - 48;
             pos += 1;
@@ -234,7 +234,7 @@ fn ipv6(data: bytes, start: int32, end: int32) -> bool {
         pos += 2;
     }
     while (pos < end) {
-        let stop = find(data, pos, end, 58);
+        const stop = find(data, pos, end, 58);
         if (stop == pos) { return false; }
         if (stop == end && find(data, pos, end, 46) < end) {
             if (!ipv4(data, pos, end)) { return false; }
@@ -268,11 +268,11 @@ fn hostname(data: bytes, start: int32, end: int32) -> bool {
     var pos = start;
     var numeric = true;
     while (pos < last) {
-        let stop = find(data, pos, last, 46);
+        const stop = find(data, pos, last, 46);
         if (stop == pos || stop - pos > 63) { return false; }
         if ((data[pos] as int32) == 45 || (data[stop - 1] as int32) == 45) { return false; }
         while (pos < stop) {
-            let c = data[pos] as int32;
+            const c = data[pos] as int32;
             if (!digit(c)) {
                 if (!alpha(c) && c != 45) { return false; }
                 numeric = false;
@@ -324,7 +324,7 @@ fn authority(result: Address, data: bytes, start: int32, end: int32) -> string {
     if (find(data, start, end, 64) < end) { return "userinfo"; }
     var stop = end;
     if ((data[start] as int32) == 91) {
-        let close = find(data, start + 1, end, 93);
+        const close = find(data, start + 1, end, 93);
         if (close == end || !ipv6(data, start + 1, close)) { return "bad_host"; }
         stop = close + 1;
         if (stop < end && (data[stop] as int32) != 58) { return "bad_host"; }
@@ -338,7 +338,7 @@ fn authority(result: Address, data: bytes, start: int32, end: int32) -> string {
     if (i == end) { return "bad_port"; }
     var port: int32 = 0;
     while (i < end) {
-        let c = data[i] as int32;
+        const c = data[i] as int32;
         if (!digit(c)) { return "bad_port"; }
         port = port * 10 + c - 48;
         if (port > 65535) { return "bad_port"; }
@@ -352,7 +352,7 @@ fn authority(result: Address, data: bytes, start: int32, end: int32) -> string {
 fn component(data: bytes, start: int32, end: int32, question: bool) -> string {
     var i = start;
     while (i < end) {
-        let c = data[i] as int32;
+        const c = data[i] as int32;
         if (c == 37) {
             if (octet(data, i, end) < 0) { return "bad_escape"; }
             i += 3;
@@ -368,16 +368,16 @@ fn component(data: bytes, start: int32, end: int32, question: bool) -> string {
 }
 
 pub fn parse(raw: string) -> Address {
-    let data = Bytes.FromString(raw);
-    let end = data.Len();
-    let hash = find(data, 0, end, 35);
-    let query = find(data, 0, hash, 63);
-    let result = address("");
-    let slash = find(data, 0, query, 47);
-    let colon = find(data, 0, slash, 58);
+    const data = Bytes.FromString(raw);
+    const end = data.Len();
+    const hash = find(data, 0, end, 35);
+    const query = find(data, 0, hash, 63);
+    const result = address("");
+    const slash = find(data, 0, query, 47);
+    const colon = find(data, 0, slash, 58);
     var start: int32 = 0;
     if (colon < slash) {
-        let scheme = data.Slice(0, colon).AsString();
+        const scheme = data.Slice(0, colon).AsString();
         if (scheme.ToLower() != "http" && scheme.ToLower() != "https") {
             return address("unsupported_scheme");
         }
@@ -385,25 +385,25 @@ pub fn parse(raw: string) -> Address {
         start = colon + 1;
     }
     if (query - start >= 2 && (data[start] as int32) == 47 && (data[start + 1] as int32) == 47) {
-        let path = find(data, start + 2, query, 47);
-        let error = authority(result, data, start + 2, path);
+        const path = find(data, start + 2, query, 47);
+        const error = authority(result, data, start + 2, path);
         if (error != "") { return address(error); }
         start = path;
     } else if (result.scheme != "") {
         return address("missing_authority");
     }
 
-    let path_error = component(data, start, query, false);
+    const path_error = component(data, start, query, false);
     if (path_error != "") { return address(path_error); }
     result.path = data.Slice(start, query).AsString();
     if (query < hash) {
-        let error = component(data, query + 1, hash, true);
+        const error = component(data, query + 1, hash, true);
         if (error != "") { return address(error); }
         result.has_query = true;
         result.query = data.Slice(query + 1, hash).AsString();
     }
     if (hash < end) {
-        let error = component(data, hash + 1, end, true);
+        const error = component(data, hash + 1, end, true);
         if (error != "") { return address(error); }
         result.has_fragment = true;
         result.fragment = data.Slice(hash + 1, end).AsString();
@@ -415,12 +415,12 @@ pub fn parse(raw: string) -> Address {
 // Empty segments are real segments. Only literal dots affect the stack.
 fn clean_path(path: string) -> string {
     if (path == "") { return ""; }
-    let data = Bytes.FromString(path);
-    let parts: List<string> = List.New();
+    const data = Bytes.FromString(path);
+    const parts: List<string> = List.New();
     var start: int32 = 1;
     while (start <= data.Len()) {
-        let end = find(data, start, data.Len(), 47);
-        let part = data.Slice(start, end).AsString();
+        const end = find(data, start, data.Len(), 47);
+        const part = data.Slice(start, end).AsString();
         if (part == "." || part == "..") {
             if (part == ".." && parts.Len() > 0) { parts.Pop(); }
             if (end == data.Len()) { parts.Push(""); }
@@ -436,16 +436,16 @@ fn clean_path(path: string) -> string {
 fn merge_path(base: string, path: string) -> string {
     if (path.StartsWith("/")) { return path; }
     if (base == "") { return "/" + path; }
-    let data = Bytes.FromString(base);
+    const data = Bytes.FromString(base);
     var i = data.Len();
     while (i > 0 && (data[i - 1] as int32) != 47) { i -= 1; }
     return data.Slice(0, i).AsString() + path;
 }
 
 pub fn resolve(base: string, reference: string) -> Address {
-    let origin = parse(base);
+    const origin = parse(base);
     if (!origin.ok || origin.scheme == "") { return address("bad_base"); }
-    let result = parse(reference);
+    const result = parse(reference);
     if (!result.ok) { return result; }
     if (result.scheme == "") { result.scheme = origin.scheme; }
     if (result.host == "") {

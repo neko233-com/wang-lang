@@ -14,7 +14,7 @@ pub class Stopwatch {
         if (!self.running) {
             // While stopped, started_at is the frozen end of the last run.
             // Carry only its unclaimed tail, not the time spent paused.
-            let pending = self.started_at - self.last_lap;
+            const pending = self.started_at - self.last_lap;
             self.started_at = Time.NowMs();
             self.last_lap = self.started_at - pending;
             self.running = true;
@@ -24,7 +24,7 @@ pub class Stopwatch {
 
     pub fn stop() -> Stopwatch {
         if (self.running) {
-            let now = Time.NowMs();
+            const now = Time.NowMs();
             self.accumulated += now - self.started_at;
             self.started_at = now;
             self.running = false;
@@ -65,7 +65,7 @@ pub class Stopwatch {
         if (self.running) {
             now = Time.NowMs();
         }
-        let since = now - self.last_lap;
+        const since = now - self.last_lap;
         self.last_lap = now;
         return since;
     }

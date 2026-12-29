@@ -9,13 +9,13 @@ fn desired(recipe: List<int32>) -> List<int32> {
 }
 
 fn main() {
-    let ore: List<int32> = [2, 7];
-    let same_components: List<int32> = [2, 7];
-    let other_order: List<int32> = [7, 2];
-    let empty_recipe: List<int32> = [];
-    let other_empty_recipe: List<int32> = [];
-    let recipes: List<List<int32>> = [ore, empty_recipe];
-    let empty_board: List<List<int32>> = [];
+    const ore: List<int32> = [2, 7];
+    const same_components: List<int32> = [2, 7];
+    const other_order: List<int32> = [7, 2];
+    const empty_recipe: List<int32> = [];
+    const other_empty_recipe: List<int32> = [];
+    const recipes: List<List<int32>> = [ore, empty_recipe];
+    const empty_board: List<List<int32>> = [];
     Io.Println(board(other_order, ore).Contains(desired(same_components)));
     Io.Println(recipes.Contains(other_order));
     Io.Println(recipes.Contains(ore));

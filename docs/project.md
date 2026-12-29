@@ -197,7 +197,7 @@ wang new labels --template extension # Wang 语言扩展库（已写待验），
 | `wang.toml` | 包清单，含 `[build]` before / after 钩子示例 |
 | `src/main.wang` | 入口，引用热更模块 |
 | `src/plugin.wang` | 热更模块：`hot var` + 导出函数 |
-| `tests/main.test.wang` | `@test` 用例；测试文件后缀固定为 `*.test.wang` |
+| `tests/main.test.wang` | `@Test` 用例；测试文件后缀固定为 `*.test.wang` |
 | `scripts/before.wang` / `scripts/after.wang` | 生命周期钩子示例 |
 | `.gitignore` | 忽略 `build/` / `dist/` |
 

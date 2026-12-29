@@ -1,7 +1,7 @@
 async fn activate(delay: int32, signals: Channel<int64>, payload: Arc<int64>) {
     Io.Println("wave prologue");
-    let deadline = Task.AfterMs(delay + 0);
-    let ready = await deadline.Join();
+    const deadline = Task.AfterMs(delay + 0);
+    const ready = await deadline.Join();
     if (ready) {
         signals.TrySend(payload.Get());
     } else {
@@ -10,25 +10,25 @@ async fn activate(delay: int32, signals: Channel<int64>, payload: Arc<int64>) {
 }
 
 fn main() {
-    let signals: Channel<int64> = Channel.Create(1);
-    let payload: Arc<int64> = Arc.New(233);
-    let base = payload.StrongCount();
-    let immediate: int32 = 0;
-    let first = Task.LaunchResumable(activate, immediate, signals, payload);
+    const signals: Channel<int64> = Channel.Create(1);
+    const payload: Arc<int64> = Arc.New(233);
+    const base = payload.StrongCount();
+    const immediate: int32 = 0;
+    const first = Task.LaunchResumable(activate, immediate, signals, payload);
     Assert(first.Join() && first.IsCompleted());
     Assert(!first.Cancel() && payload.StrongCount() == base);
     AssertEq(signals.Receive(), 233);
     Io.Println("frame activated");
 
-    let positive: int32 = 40;
-    let timed = Task.LaunchResumable(activate, positive, signals, payload);
+    const positive: int32 = 40;
+    const timed = Task.LaunchResumable(activate, positive, signals, payload);
     Assert(timed.Join() && timed.IsCompleted());
     AssertEq(signals.Receive(), 233);
     AssertEq(payload.StrongCount(), base);
     Io.Println("cooldown expired");
 
-    let invalid: int32 = 60001;
-    let rejected = Task.LaunchResumable(activate, invalid, signals, payload);
+    const invalid: int32 = 60001;
+    const rejected = Task.LaunchResumable(activate, invalid, signals, payload);
     Assert(!rejected.Join() && rejected.IsFailed() && !rejected.IsCancelled());
     Assert(!rejected.Cancel() && payload.StrongCount() == base);
     AssertEq(signals.Receive(), -1);

@@ -10,7 +10,7 @@ fn vertex(map: soa.Int32Table, row: int32, x: int32, y: int32) {
 // Two independently closed rings: a square floor with an open courtyard.
 // Flattening them into one path would invent a wall through (1, 10).
 fn courtyard() {
-    let map = soa.int32_table(10, 3);
+    const map = soa.int32_table(10, 3);
     vertex(map, 1, 0, 0);
     vertex(map, 2, 12, 0);
     vertex(map, 3, 12, 12);
@@ -19,7 +19,7 @@ fn courtyard() {
     vertex(map, 6, 8, 4);
     vertex(map, 7, 8, 8);
     vertex(map, 8, 4, 8);
-    let rings: [int32] = [4, 4];
+    const rings: [int32] = [4, 4];
     AssertEq(hit2d.locate_rings(map, 1, 2, 1, 8, rings, 8, hit2d.point(1, 10)), 1);
     AssertEq(hit2d.locate_rings(map, 1, 2, 1, 8, rings, 8, hit2d.point(6, 6)), 0);
     AssertEq(hit2d.locate_rings(map, 1, 2, 1, 8, rings, 8, hit2d.point(4, 6)), 2);
@@ -27,7 +27,7 @@ fn courtyard() {
 
 fn main() {
     courtyard();
-    let map = soa.int32_table(8, 3);
+    const map = soa.int32_table(8, 3);
     vertex(map, 1, 0, 0);
     vertex(map, 2, 8, 0);
     vertex(map, 3, 8, 3);
@@ -36,9 +36,9 @@ fn main() {
     vertex(map, 6, 0, 8);
 
     // Only this room's six rows, without materializing point objects per row.
-    let floor = hit2d.locate(map, 1, 2, 1, 6, 6, hit2d.point(2, 6));
-    let wall = hit2d.locate(map, 1, 2, 1, 6, 6, hit2d.point(3, 6));
-    let gap = hit2d.locate(map, 1, 2, 1, 6, 6, hit2d.point(5, 6));
+    const floor = hit2d.locate(map, 1, 2, 1, 6, 6, hit2d.point(2, 6));
+    const wall = hit2d.locate(map, 1, 2, 1, 6, 6, hit2d.point(3, 6));
+    const gap = hit2d.locate(map, 1, 2, 1, 6, 6, hit2d.point(5, 6));
     AssertEq(floor, 1);
     AssertEq(wall, 2);
     AssertEq(gap, 0);

@@ -18,18 +18,18 @@ class Deferred implements Reader {
 }
 
 fn select_reader(prefer: bool) -> int32 {
-    let receiver: Reader = match (prefer) {
+    const receiver: Reader = match (prefer) {
         true => new Early { bias: 10 },
         false => new Alternate { bias: 20 },
     };
     return receiver.sample();
 }
 
-let ready_source = b"abc";
-let ready: memview = ready_source.View();
-let first = select_reader(ready.Len() > 0);
-let later_source = b"four";
-let later: memview = later_source.View();
+const ready_source = b"abc";
+const ready: memview = ready_source.View();
+const first = select_reader(ready.Len() > 0);
+const later_source = b"four";
+const later: memview = later_source.View();
 
 fn main() {
     Io.Println(first);

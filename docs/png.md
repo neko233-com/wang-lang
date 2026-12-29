@@ -7,8 +7,8 @@ import png;
 
 fn main() {
     // 两个像素：红色、不透明；蓝色、半透明。
-    let pixels = Crypto.HexDecodeBytes("ff0000ff0000ff80");
-    let image = png.encode_rgba8(pixels, 0, 2, 1, 8, 1024);
+    const pixels = Crypto.HexDecodeBytes("ff0000ff0000ff80");
+    const image = png.encode_rgba8(pixels, 0, 2, 1, 8, 1024);
     if (!image.ok) { Panic(image.code); }
     AssertEq(image.data.Len(), png.encoded_len_rgba8(2, 1));
     Io.Println(Crypto.HexEncode(image.data));

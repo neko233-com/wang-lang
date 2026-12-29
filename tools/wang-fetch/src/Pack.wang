@@ -4,11 +4,11 @@ import binary;
 import zlib;
 import "Delta.wang" as delta;
 
-let MaxInput: int32 = 33554432;
-let MaxObject: int32 = 16777216;
-let MaxTotal: int32 = 100663296;
-let MaxCount: int32 = 65536;
-let MaxDepth: int32 = 64;
+const MaxInput: int32 = 33554432;
+const MaxObject: int32 = 16777216;
+const MaxTotal: int32 = 100663296;
+const MaxCount: int32 = 65536;
+const MaxDepth: int32 = 64;
 
 pub class Object {
     oid: string;
@@ -16,12 +16,12 @@ pub class Object {
     data: bytes;
 
     fn Identify() {
-        let name = self.kind + " " + ToString(self.data.Len());
+        const name = self.kind + " " + ToString(self.data.Len());
         self.oid = Crypto.Sha1Hex(Crypto.HexEncode(Bytes.FromString(name)) + "00" + Crypto.HexEncode(self.data));
     }
 
     fn Resolve(base: Object, limit: int32) -> string {
-        let result = delta.Apply(base.data, self.data, limit);
+        const result = delta.Apply(base.data, self.data, limit);
         if (!result.ok) { return result.error; }
         self.kind = base.kind;
         self.data = result.data;
@@ -88,12 +88,12 @@ class Reader {
     fn Offset(start: int32) -> string {
         var distance: int64 = 0;
         while (self.pos < self.end) {
-            let byte = self.data[self.pos] as int32;
+            const byte = self.data[self.pos] as int32;
             self.pos += 1;
             distance += (byte % 128) as int64;
             if (distance > start as int64) { return ""; }
             if (byte < 128) {
-                let key = "@" + ToString(start - distance as int32);
+                const key = "@" + ToString(start - distance as int32);
                 if (!self.offsets.Has(key)) { return ""; }
                 return key;
             }
@@ -103,13 +103,13 @@ class Reader {
     }
 
     fn Read() -> string {
-        let start = self.pos;
+        const start = self.pos;
         if (start >= self.end) { return "missing object"; }
-        let first = self.data[start] as int32;
+        const first = self.data[start] as int32;
         self.pos += 1;
-        let code = first / 16 % 8;
+        const code = first / 16 % 8;
         if (code == 0 || code == 5) { return "object type"; }
-        let size = self.Size(first);
+        const size = self.Size(first);
         if (size < 0 || size > self.Limit()) { return "object size"; }
         var parent = "";
         if (code == 6) {
@@ -120,15 +120,15 @@ class Reader {
             parent = Crypto.HexEncode(self.data.Slice(self.pos, self.pos + 20));
             self.pos += 20;
         }
-        let out = zlib.DecodePrefix(self.data, self.pos, self.end - self.pos, MaxInput, size, self.work);
+        const out = zlib.DecodePrefix(self.data, self.pos, self.end - self.pos, MaxInput, size, self.work);
         if (!out.ok) { return "zlib " + out.code; }
         if (out.data.Len() != size) { return "object length"; }
         self.pos += out.consumed;
         self.budget -= size;
         self.work = out.remaining;
-        let index = self.items.Len();
-        let item = new Object { oid: "", kind: Kind(code), data: out.data };
-        let key = "@" + ToString(start);
+        const index = self.items.Len();
+        const item = new Object { oid: "", kind: Kind(code), data: out.data };
+        const key = "@" + ToString(start);
         self.keys.Push(key);
         self.offsets.Set(key, index);
         self.depth.Push(0);
@@ -149,13 +149,13 @@ class Reader {
     // once and keep the public list in pack order, even for mixed chains.
     fn Resolve(key: string, parent: int32) -> string {
         if (!self.pending.Has(key)) { return ""; }
-        let depth = self.depth.Get(parent) + 1;
+        const depth = self.depth.Get(parent) + 1;
         if (depth > MaxDepth) { return "delta depth"; }
-        let base = self.items.Get(parent);
+        const base = self.items.Get(parent);
         var child = self.pending.Get(key);
         while (child >= 0) {
-            let item = self.items.Get(child);
-            let issue = item.Resolve(base, self.Limit());
+            const item = self.items.Get(child);
+            const issue = item.Resolve(base, self.Limit());
             if (issue != "") { return issue; }
             self.budget -= item.data.Len();
             self.depth.Set(child, depth);
@@ -169,13 +169,13 @@ class Reader {
         if (self.pos != self.end) { return "trailing bytes"; }
         var i: int32 = 0;
         while (i < self.ready.Len()) {
-            let index = self.ready.Get(i);
-            let oid = self.items.Get(index).oid;
+            const index = self.ready.Get(i);
+            const oid = self.items.Get(index).oid;
             if (self.ids.Has(oid)) { return "duplicate object"; }
             self.ids.Set(oid, index);
-            let offsetError = self.Resolve(self.keys.Get(index), index);
+            const offsetError = self.Resolve(self.keys.Get(index), index);
             if (offsetError != "") { return offsetError; }
-            let refError = self.Resolve(oid, index);
+            const refError = self.Resolve(oid, index);
             if (refError != "") { return refError; }
             i += 1;
         }
@@ -188,28 +188,28 @@ pub fn Decode(data: bytes) -> Archive {
     if (data.Len() < 32 || data.Len() > MaxInput || binary.read_be(data, 0, 4) != 1346454347) {
         return Failure("pack header");
     }
-    let version = binary.read_be(data, 4, 4);
+    const version = binary.read_be(data, 4, 4);
     if (version != 2 && version != 3) { return Failure("pack version"); }
-    let count = binary.read_be(data, 8, 4);
+    const count = binary.read_be(data, 8, 4);
     if (count > MaxCount as int64) { return Failure("object count"); }
-    let end = data.Len() - 20;
-    let checksum = Crypto.Sha1Hex(Crypto.HexEncode(data.Slice(0, end)));
+    const end = data.Len() - 20;
+    const checksum = Crypto.Sha1Hex(Crypto.HexEncode(data.Slice(0, end)));
     if (checksum != Crypto.HexEncode(data.Slice(end, data.Len()))) { return Failure("pack checksum"); }
     // The result owns only newly inflated/reconstructed bytes. The input
     // and pending queues live for this call, not for the archive's lifetime.
-    let items: List<Object> = List.New();
-    let reader = new Reader {
+    const items: List<Object> = List.New();
+    const reader = new Reader {
         data: data, pos: 12, end: end, budget: MaxTotal, work: 2147483648,
         items: items, offsets: Map.New(), keys: List.New(), depth: List.New(), ready: List.New(),
         pending: Map.New(), link: List.New(), ids: Map.New()
     };
     var i: int64 = 0;
     while (i < count) {
-        let issue = reader.Read();
+        const issue = reader.Read();
         if (issue != "") { return Failure(issue); }
         i += 1;
     }
-    let reason = reader.Finish();
+    const reason = reader.Finish();
     if (reason != "") { return Failure(reason); }
     return new Archive { ok: true, error: "", items: items };
 }

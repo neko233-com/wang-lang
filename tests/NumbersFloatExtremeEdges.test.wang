@@ -30,11 +30,11 @@ fn finite_extremes_roundtrip_and_overflow_to_infinity() {
     AssertEq(b32(Math.Float32FromBits(0x0080_0000)), 0x0080_0000);
     AssertEq(b32(Math.Float32FromBits(0x007f_ffff)), 0x007f_ffff);
     AssertEq(b32(Math.Float32FromBits(0x8000_0001)), 0x8000_0001);
-    let max = Math.Float32FromBits(0x7f7f_ffff);
-    let neg_max = Math.Float32FromBits(0xff7f_ffff);
+    const max = Math.Float32FromBits(0x7f7f_ffff);
+    const neg_max = Math.Float32FromBits(0xff7f_ffff);
     AssertEq(b32(max + max), 0x7f80_0000);
     AssertEq(b32(neg_max - max), 0xff80_0000);
-    let min_normal = Math.Float32FromBits(0x0080_0000);
+    const min_normal = Math.Float32FromBits(0x0080_0000);
     AssertEq(b32(min_normal / 2.0), 0x0040_0000);
 }
 

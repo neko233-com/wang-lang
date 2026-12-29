@@ -1,32 +1,32 @@
 async fn activate(delay: int32, shared: Arc<int64>, effects: Channel<int64>) {
     Io.Println("deadline prologue");
-    let deadline = Task.AfterMs(delay);
-    let ready = await deadline.Join();
+    const deadline = Task.AfterMs(delay);
+    const ready = await deadline.Join();
     if (ready) {
         effects.TrySend(shared.Get());
     }
 }
 
 fn scene(delay: int32, shared: Arc<int64>, effects: Channel<int64>, report: Channel<Task>) {
-    let activation = Task.LaunchResumable(activate, delay, shared, effects);
+    const activation = Task.LaunchResumable(activate, delay, shared, effects);
     report.Send(activation);
 }
 
 fn main() {
-    let shared: Arc<int64> = Arc.New(233);
-    let baseline = shared.StrongCount();
-    let effects: Channel<int64> = Channel.Create(1);
-    let report: Channel<Task> = Channel.Create(1);
-    let delay: int32 = 60000;
-    let service = Task.AfterMs(delay);
+    const shared: Arc<int64> = Arc.New(233);
+    const baseline = shared.StrongCount();
+    const effects: Channel<int64> = Channel.Create(1);
+    const report: Channel<Task> = Channel.Create(1);
+    const delay: int32 = 60000;
+    const service = Task.AfterMs(delay);
     Assert(!service.IsDone());
     Io.Println("timer baseline");
     while (!Fs.Exists("start-produced-deadline")) {
         Time.SleepMs(2);
     }
 
-    let scope = Task.LaunchScoped(scene, delay, shared, effects, report);
-    let activation = report.Receive();
+    const scope = Task.LaunchScoped(scene, delay, shared, effects, report);
+    const activation = report.Receive();
     Assert(!activation.IsDone() && !scope.IsDone());
     Io.Println("scope waiting");
     while (!Fs.Exists("cancel-produced-deadline")) {

@@ -6,7 +6,7 @@ fn note(digit: int32) -> int32 {
 }
 
 fn read_pair(left: Arc<int32>, right: Rc<int32>, extra: int32) -> int32 {
-    let total = left.Get() + right.Get() + extra;
+    const total = left.Get() + right.Get() + extra;
     if (total < 0) {
         return -total;
     }
@@ -35,44 +35,44 @@ fn checked_value(value: Rc<int32>, accept: bool) -> Result<int32, int32> {
 
 @Test
 fn direct_observers() {
-    let left: Arc<int32> = Arc.New(7);
-    let right: Rc<int32> = Rc.New(2);
-    let weak_left = left.Downgrade();
-    let weak_right = right.Downgrade();
-    let before_left = weak_left.StrongCount();
-    let before_right = weak_right.StrongCount();
+    const left: Arc<int32> = Arc.New(7);
+    const right: Rc<int32> = Rc.New(2);
+    const weak_left = left.Downgrade();
+    const weak_right = right.Downgrade();
+    const before_left = weak_left.StrongCount();
+    const before_right = weak_right.StrongCount();
 
     read_trace = 0;
-    let direct = read_pair(Arc.New(note(1)), Rc.New(note(2)), note(3));
+    const direct = read_pair(Arc.New(note(1)), Rc.New(note(2)), note(3));
     AssertEq(direct, 6);
     AssertEq(read_trace, 123);
     read_trace = 0;
-    let extension = Arc.New(note(1)).WithOffset(Rc.New(note(2)), note(3));
+    const extension = Arc.New(note(1)).WithOffset(Rc.New(note(2)), note(3));
     AssertEq(extension, 2);
     AssertEq(read_trace, 123);
 
-    let count = read_count(Arc.New(0));
+    const count = read_count(Arc.New(0));
     Assert(count > 0);
-    let during = read_during(left.Clone(), weak_left.StrongCount());
+    const during = read_during(left.Clone(), weak_left.StrongCount());
     AssertEq(during, before_left + 1);
     AssertEq(weak_left.StrongCount(), before_left);
-    let borrowed = read_pair(left, right.Clone(), -10);
+    const borrowed = read_pair(left, right.Clone(), -10);
     AssertEq(borrowed, 1);
-    let nested = left.Clone().WithOffset(right, read_pair(left.Clone(), right.Clone(), 1));
+    const nested = left.Clone().WithOffset(right, read_pair(left.Clone(), right.Clone(), 1));
     AssertEq(nested, 15);
 
-    let success = checked_value(right.Clone(), true);
-    let failure = checked_value(right.Clone(), false);
-    let expected_ok: Result<int32, int32> = Result.Ok(2);
-    let expected_err: Result<int32, int32> = Result.Error(2);
+    const success = checked_value(right.Clone(), true);
+    const failure = checked_value(right.Clone(), false);
+    const expected_ok: Result<int32, int32> = Result.Ok(2);
+    const expected_err: Result<int32, int32> = Result.Error(2);
     Assert(success == expected_ok);
     Assert(failure == expected_err);
     AssertEq(weak_left.StrongCount(), before_left);
     AssertEq(weak_right.StrongCount(), before_right);
 
     for i in 0..16 {
-        let a = read_pair(left.Clone(), right.Clone(), 1);
-        let b = left.Clone().WithOffset(right.Clone(), 1);
+        const a = read_pair(left.Clone(), right.Clone(), 1);
+        const b = left.Clone().WithOffset(right.Clone(), 1);
         AssertEq(a + b, 16);
         AssertEq(weak_left.StrongCount(), before_left);
         AssertEq(weak_right.StrongCount(), before_right);

@@ -13,7 +13,7 @@ pub fn Ref() -> bytes {
 }
 
 pub fn Start(count: int32) -> string {
-    let size = Bytes.New(4);
+    const size = Bytes.New(4);
     binary.write_be(size, 0, 4, count as int64);
     return "5041434b00000002" + Crypto.HexEncode(size);
 }
@@ -24,9 +24,9 @@ pub fn Seal(hex: string) -> bytes {
 
 // Test-only stored DEFLATE block with a genuine Adler checksum.
 pub fn Stream(data: bytes) -> string {
-    let size = data.Len();
+    const size = data.Len();
     Assert(size <= 65535);
-    let frame = Bytes.New(size + 11);
+    const frame = Bytes.New(size + 11);
     frame[0] = 120;
     frame[1] = 1;
     frame[2] = 1;
@@ -38,7 +38,7 @@ pub fn Stream(data: bytes) -> string {
 }
 
 pub fn Entry(kind: int32, data: bytes) -> string {
-    let header = Bytes.New(4);
+    const header = Bytes.New(4);
     var rest = data.Len() / 16;
     var octet = kind * 16 + data.Len() % 16;
     var at: int32 = 0;

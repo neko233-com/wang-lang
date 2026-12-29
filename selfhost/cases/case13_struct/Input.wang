@@ -3,5 +3,5 @@ struct Point {
     x: int64;
     label: string;
 }
-let p = new Point { x: 7, label: "hi" };
+const p = new Point { x: 7, label: "hi" };
 if (p.label == "hi") { p.x } else { 0 }

@@ -6,7 +6,7 @@ fn read_count() -> int32 {
 }
 
 fn main() {
-    let serial: uint64 = 18446744073709551615;
+    const serial: uint64 = 18446744073709551615;
     Io.Eprintln(read_count());
     Io.Eprintln(serial);
     Io.Eprintln(serial == 0);

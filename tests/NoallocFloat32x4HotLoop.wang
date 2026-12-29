@@ -5,8 +5,8 @@ fn step(positions: float32x4, movement: float32x4, dt: float32x4) -> float32x4 {
 @NoAlloc
 fn integrate_positions(steps: int32) -> float32 {
     var positions = Simd.Float32x4(1.0, 2.0, 3.0, 4.0);
-    let movement = Simd.Float32x4(2.0, -1.0, 0.5, 0.25);
-    let dt = Simd.Float32x4(0.5, 0.5, 0.5, 0.5);
+    const movement = Simd.Float32x4(2.0, -1.0, 0.5, 0.25);
+    const dt = Simd.Float32x4(0.5, 0.5, 0.5, 0.5);
     var tick: int32 = 0;
     while (tick < steps) {
         positions = step(positions, movement, dt);

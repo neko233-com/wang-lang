@@ -23,11 +23,11 @@ fn read(state: also.Motion) -> int32 {
 }
 
 fn exercise(emit: bool) {
-    let original = initial();
-    let advanced: also.Motion = physics.step(original, mark(7, 2));
-    let backwards = physics.Seed(mark(-8, 3));
-    let stopped = physics.step(backwards, mark(8, 4));
-    let score = physics.Score(stopped);
+    const original = initial();
+    const advanced: also.Motion = physics.step(original, mark(7, 2));
+    const backwards = physics.Seed(mark(-8, 3));
+    const stopped = physics.step(backwards, mark(8, 4));
+    const score = physics.Score(stopped);
     AssertEq(read(original), -1);
     AssertEq(read(advanced), 7);
     AssertEq(read(backwards), -8);

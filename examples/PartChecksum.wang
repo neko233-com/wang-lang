@@ -2,11 +2,11 @@
 import checksum;
 
 fn main() {
-    let first = checksum.new_crc32c();
+    const first = checksum.new_crc32c();
     first.write(b"1234");
-    let suffix = b"56789";
-    let second = checksum.crc32c(suffix);
-    let combined = first.combine(second, suffix.Len());
+    const suffix = b"56789";
+    const second = checksum.crc32c(suffix);
+    const combined = first.combine(second, suffix.Len());
     if (combined < 0) { Panic("invalid part metadata"); }
     Io.Println(combined);
     first.write(suffix);

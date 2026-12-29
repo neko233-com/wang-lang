@@ -7,7 +7,7 @@ pub enum Tag {
     Ready = 7,
 }
 
-pub let Shared: Cell = new Cell { enabled: true, score: 31 };
+pub const Shared: Cell = new Cell { enabled: true, score: 31 };
 pub var Total: int = 10;
 
 pub fn Switch() -> int {

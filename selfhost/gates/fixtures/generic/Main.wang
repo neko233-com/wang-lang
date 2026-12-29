@@ -15,27 +15,27 @@ class Holder<T> {
 }
 
 fn main() {
-    let one = new Holder { item: 17 };
-    let two = new Holder { item: "中文" };
-    let one_value: int32 = one.get();
-    let two_value: string = two.get();
-    let first_choice: int32 = echo(choose(false, 4));
-    let second_choice: string = choose(2, "ok");
+    const one = new Holder { item: 17 };
+    const two = new Holder { item: "中文" };
+    const one_value: int32 = one.get();
+    const two_value: string = two.get();
+    const first_choice: int32 = echo(choose(false, 4));
+    const second_choice: string = choose(2, "ok");
     AssertEq(one_value, 17);
     AssertEq(two_value, "中文");
     AssertEq(first_choice, 4);
     AssertEq(second_choice, "ok");
-    let items: List<int> = List.New();
+    const items: List<int> = List.New();
     items.Push(3);
-    let snapshot: ReadOnlyList<int> = items;
+    const snapshot: ReadOnlyList<int> = items;
     items.Push(8);
     AssertEq(snapshot.Get(1), 8);
-    let weights: Map<float64, bool> = Map.New();
+    const weights: Map<float64, bool> = Map.New();
     weights.Set(-0.0, false);
     weights.Set(0.0, true);
     AssertEq(weights.Len(), 1);
     Assert(weights.Get(-0.0));
-    let index: Map<bool, string> = Map.New();
+    const index: Map<bool, string> = Map.New();
     index.Set(true, "yes");
     AssertEq(index.Keys()[0], true);
     AssertEq(index.Get(true), "yes");

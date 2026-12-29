@@ -12,25 +12,25 @@ fn peer(release: Channel<bool>, acknowledged: Channel<bool>) {
 }
 
 fn observe(target: Task, report: Channel<bool>) {
-    let joined = target.Join();
+    const joined = target.Join();
     report.Send(joined);
 }
 
 fn main() {
-    let release: Channel<bool> = Channel.Create(1);
-    let acknowledged: Channel<bool> = Channel.Create(1);
-    let report: Channel<bool> = Channel.Create(1);
-    let target = Task.Launch(peer, release, acknowledged);
-    let observer = Task.Launch(observe, target, report);
+    const release: Channel<bool> = Channel.Create(1);
+    const acknowledged: Channel<bool> = Channel.Create(1);
+    const report: Channel<bool> = Channel.Create(1);
+    const target = Task.Launch(peer, release, acknowledged);
+    const observer = Task.Launch(observe, target, report);
 
-    let observer_result = observer.Join();
-    let observer_done_before_release = observer.IsDone();
-    let peer_still_pending = !target.IsDone();
-    let no_report_before_release = report.Len() == 0;
+    const observer_result = observer.Join();
+    const observer_done_before_release = observer.IsDone();
+    const peer_still_pending = !target.IsDone();
+    const no_report_before_release = report.Len() == 0;
 
     // Release unconditionally before assertions, even on a missed park or cancel.
-    let released = release.TrySend(true);
-    let peer_result = target.Join();
+    const released = release.TrySend(true);
+    const peer_result = target.Join();
 
     Assert(released);
     Assert(observer_done_before_release);

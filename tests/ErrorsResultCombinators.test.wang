@@ -11,12 +11,12 @@ fn inner(value: int32) -> Result<int32, int16> {
 }
 
 fn layer_one(input: Result<int32, int16>) -> Result<int32, int16> {
-    let passed = Result.Try(input);
+    const passed = Result.Try(input);
     return Result.Ok(passed + 1);
 }
 
 fn layer_two(input: Result<int32, int16>) -> Result<int32, int16> {
-    let passed = Result.Try(layer_one(input));
+    const passed = Result.Try(layer_one(input));
     return Result.Ok(passed + 1);
 }
 
@@ -50,19 +50,19 @@ fn traced_chain(ok: bool, value: int32) -> Result<int32, int16> {
         mark(2);
         input = Result.Error(-7);
     }
-    let first = Result.Try(input);
+    const first = Result.Try(input);
     mark(3);
     return Result.Ok(first);
 }
 
 fn cleanup_middle(shared: Arc<int32>, value: int32) -> Result<int32, int16> {
-    let clone = shared.Clone();
-    let passed = Result.Try(inner(value));
+    const clone = shared.Clone();
+    const passed = Result.Try(inner(value));
     return Result.Ok(passed + clone.Get());
 }
 
 fn cleanup_outer(shared: Arc<int32>, value: int32) -> Result<int32, int16> {
-    let passed = Result.Try(cleanup_middle(shared, value));
+    const passed = Result.Try(cleanup_middle(shared, value));
     return Result.Ok(passed);
 }
 
@@ -88,12 +88,12 @@ fn early_return_skips_trailing_trace_on_error_edge() {
 
 @Test
 fn err_propagation_releases_cross_call_clones() {
-    let shared: Arc<int32> = Arc.New(40);
-    let before = shared.StrongCount();
-    let good = cleanup_outer(shared, 5);
+    const shared: Arc<int32> = Arc.New(40);
+    const before = shared.StrongCount();
+    const good = cleanup_outer(shared, 5);
     AssertEq(read_ok(good), 50);
     AssertEq(shared.StrongCount(), before);
-    let bad = cleanup_outer(shared, -3);
+    const bad = cleanup_outer(shared, -3);
     AssertEq(read_err(bad), -7);
     AssertEq(shared.StrongCount(), before);
     AssertEq(shared.Get(), 40);

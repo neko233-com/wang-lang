@@ -17,12 +17,12 @@
 - 写成 `hot let` 或非可变声明时编译期报错：
   - parser 错误原文：`` `hot` globals must be declared with `var` so their state can be restored ``（`parser.rs`）；
   - checker 错误原文：`` `hot` globals must be mutable ``（`checker.rs`）。
-- 普通 `var` / `let` 全局不是 hot，重载时按非 hot 处理（见第 2 节）。
+- 普通 `var` / `const` 全局不是 hot，重载时按非 hot 处理（见第 2 节）。
 
 ```wang
 hot var hp: int = 100;      // 热更保留
 var tick: int = 0;          // 非 hot，重载重置
-let MAX_LEVEL = 60;         // 不可变全局，重载后按初始化表达式重建
+const MAX_LEVEL = 60;         // 不可变全局，重载后按初始化表达式重建
 ```
 
 ### 1.2 重装时的值保留规则
@@ -280,8 +280,8 @@ fixture：`examples/hotpatch/SrvV1.wang` / `SrvV2.wang` / `SrvBad.wang`。服务
 |---|---|---|---|
 | hot 全局 | `hot var hp: int = 100;` | 兼容则按 §1.6 迁移保留，跳过初始化；不兼容拒绝换装并回滚，旧模块继续服务 | `interp.rs` `load` / `migrate_hot_value` |
 | 非 hot 可变全局 | `var tick: int = 0;` | 重置为类型默认值，重新执行初始化表达式 | `interp.rs` `load` |
-| 不可变全局 | `let MAX_LEVEL = 60;` | 重载后按新工程的初始化表达式重建，不保留旧值 | `interp.rs` `load` |
-| 局部变量 | 函数体内 `let k = 3;` / `var y = 2;` | 不跨重载保留；换入后从新 `main` 重新开始，旧栈帧在安全点回卷时丢弃 | `interp.rs` 作用域表；`Vm::run` reload 分支 |
+| 不可变全局 | `const MAX_LEVEL = 60;` | 重载后按新工程的初始化表达式重建，不保留旧值 | `interp.rs` `load` |
+| 局部变量 | 函数体内 `const k = 3;` / `var y = 2;` | 不跨重载保留；换入后从新 `main` 重新开始，旧栈帧在安全点回卷时丢弃 | `interp.rs` 作用域表；`Vm::run` reload 分支 |
 | 方法栈 / 在途调用帧 | 正在执行的函数调用链 | 在语句安全点检测到新 program 后，当前调用链以 reload 标记回卷并丢弃；不会出现旧帧继续执行旧函数体的长期共存 | `interp.rs` `exec_stmt` / `run`；watcher `publish_reload` |
 
 > 已知边界：当前重载是**整工程替换**。若脚本在持有资源（网络连接、文件句柄、协程）的状态下被替换，旧资源的析构时机没有专门保证。wasm32 下协程是单线程 FIFO 延迟任务，重载会丢弃尚未排空的旧队列；native 下协程由独立线程跑独立 VM 实例。

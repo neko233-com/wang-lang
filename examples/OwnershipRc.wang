@@ -5,12 +5,12 @@
 //   wang run examples/OwnershipRc.wang
 
 fn main() {
-    let a: rc<int> = Rc.New(100);
-    let b: rc<int> = a.Clone();
+    const a: rc<int> = Rc.New(100);
+    const b: rc<int> = a.Clone();
     Io.Println("a = {a.Get()}, b = {b.Get()}, strong = {a.StrongCount()}");
 
-    let w: weak<int> = a.Downgrade();
-    let message = match (w.Upgrade()) {
+    const w: weak<int> = a.Downgrade();
+    const message = match (w.Upgrade()) {
         Option.Some(revived) => "weak upgrade -> {revived.Get()}",
         Option.None() => "weak upgrade expired",
     };

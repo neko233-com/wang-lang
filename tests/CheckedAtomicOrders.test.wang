@@ -23,14 +23,14 @@ fn reject(reply: json, operation: string) {
 
 @Test
 fn all_five_orders_apply_only_to_legal_operations() {
-    let a = int_value(Sys.SyncAtomI64New(7));
-    let b = int_value(Sys.SyncAtomBoolNew(false));
-    let orders: [string] = ["relaxed", "acquire", "release", "acq_rel", "seq_cst"];
+    const a = int_value(Sys.SyncAtomI64New(7));
+    const b = int_value(Sys.SyncAtomBoolNew(false));
+    const orders: [string] = ["relaxed", "acquire", "release", "acq_rel", "seq_cst"];
     var i: int = 0;
     while (i < 5) {
-        let order = orders[i];
-        let load_a = Sys.SyncAtomI64Load(a, order);
-        let load_b = Sys.SyncAtomBoolLoad(b, order);
+        const order = orders[i];
+        const load_a = Sys.SyncAtomI64Load(a, order);
+        const load_b = Sys.SyncAtomBoolLoad(b, order);
         if (order == "release" || order == "acq_rel") {
             reject(load_a, "load");
             reject(load_b, "load");
@@ -39,8 +39,8 @@ fn all_five_orders_apply_only_to_legal_operations() {
             AssertEq(bool_value(load_b), false);
         }
 
-        let store_a = Sys.SyncAtomI64Store(a, 9, order);
-        let store_b = Sys.SyncAtomBoolStore(b, true, order);
+        const store_a = Sys.SyncAtomI64Store(a, 9, order);
+        const store_b = Sys.SyncAtomBoolStore(b, true, order);
         if (order == "acquire" || order == "acq_rel") {
             reject(store_a, "store");
             reject(store_b, "store");
@@ -94,15 +94,15 @@ fn mark_order(counter: OrderReads, order: string) -> string {
 
 @Test
 fn unknown_order_is_not_a_silent_seq_cst_fallback() {
-    let a = int_value(Sys.SyncAtomI64New(11));
-    let b = int_value(Sys.SyncAtomBoolNew(false));
+    const a = int_value(Sys.SyncAtomI64New(11));
+    const b = int_value(Sys.SyncAtomBoolNew(false));
     reject_for_all_atoms(a, b, "typo");
     reject_for_all_atoms(a, b, "");
     reject_for_all_atoms(a, b, "Seq_Cst");
     reject_for_all_atoms(a, b, "relaxed ");
     reject_for_all_atoms(a, b, "seq_cst\0");
 
-    let counter = new OrderReads { calls: 0 };
+    const counter = new OrderReads { calls: 0 };
     reject(Sys.SyncAtomI64Cas(a, 11, 23, mark_order(counter, "bad")), "read-modify-write");
     AssertEq(bool_value(Sys.SyncAtomBoolCas(b, false, true, mark_order(counter, "release"))), true);
     AssertEq(counter.calls, 2);
@@ -140,9 +140,9 @@ fn publish(data: int64, ready: int64) {
 
 @Test
 fn acquire_observes_concurrent_release_before_join() {
-    let data = int_value(Sys.SyncAtomI64New(0));
-    let ready = int_value(Sys.SyncAtomBoolNew(false));
-    let sender = Task.Launch(publish, data, ready);
+    const data = int_value(Sys.SyncAtomI64New(0));
+    const ready = int_value(Sys.SyncAtomBoolNew(false));
+    const sender = Task.Launch(publish, data, ready);
     var i: int64 = 1;
     while (i <= 16) {
         Assert(wait_for_signal(ready, true));
@@ -155,8 +155,8 @@ fn acquire_observes_concurrent_release_before_join() {
 
 @Test
 fn public_wrappers_keep_default_and_explicit_orders() {
-    let a = sync.atomic_i64(11);
-    let flag = sync.atomic_bool(false);
+    const a = sync.atomic_i64(11);
+    const flag = sync.atomic_bool(false);
     a.store(17, "release");
     AssertEq(a.load("acquire"), 17);
     AssertEq(a.add(2, "acq_rel"), 17);

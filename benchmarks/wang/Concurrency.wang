@@ -3,7 +3,7 @@
 // Output line: concurrency n=<n> ms=<ms>
 fn echo(inbox: Channel<int>, outbox: Channel<int>) {
     while (true) {
-        let value = inbox.Receive();
+        const value = inbox.Receive();
         if (value < 0) {
             break;
         }
@@ -13,13 +13,13 @@ fn echo(inbox: Channel<int>, outbox: Channel<int>) {
 
 fn main() {
     var n: int64 = 100000;
-    let inbox: Channel<int> = Channel.Create(1);
-    let outbox: Channel<int> = Channel.Create(1);
+    const inbox: Channel<int> = Channel.Create(1);
+    const outbox: Channel<int> = Channel.Create(1);
     wang func echo(inbox, outbox);
-    let start = Time.NowMs();
+    const start = Time.NowMs();
     for i in 0..n {
         inbox.Send(i);
-        let value = outbox.Receive();
+        const value = outbox.Receive();
     }
     inbox.Send(-1);
     Io.Println("concurrency n={n} ms={Time.NowMs() - start}");

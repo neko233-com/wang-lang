@@ -24,7 +24,7 @@ Abre `examples/Hello.wang`. El intervalo excluye el límite superior, así que e
 
 ```wang
 fn main() {
-    let name = "wang";
+    const name = "wang";
     var total: int = 0;
     for i in 0..5 {
         total += i;
@@ -44,7 +44,7 @@ Un script corto no necesita `main`. La última expresión muestra su valor salvo
 
 ```powershell
 & $wang script -e '6 * 7'
-& $wang script -e 'let who = args[0]; "Hello, {who}!"' -- Wang
+& $wang script -e 'const who = args[0]; "Hello, {who}!"' -- Wang
 '{"id":42}' | & $wang script --input -e 'Json.Order.Get(Json.Order.Parse(input), "id")'
 ' A ', ' B ' | & $wang script --each -e '"{lineNo}: {line.Trim()}"'
 & $wang script --check scripts/WangSourceReport.script.wang

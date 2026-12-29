@@ -14,7 +14,7 @@ class Flight {
 
     fn Finish() -> string {
         self.joined = true;
-        let ok = self.task.Join();
+        const ok = self.task.Join();
         self.reply.Close();
         if (!ok) { return "worker terminated"; }
         if (self.reply.Len() != 1) { return "worker returned no result"; }
@@ -43,9 +43,9 @@ pub class Pool {
         while (true) {
             var i: int32 = 0;
             while (i < self.started) {
-                let flight = self.flights.Get(i);
+                const flight = self.flights.Get(i);
                 if (!flight.joined && flight.task.IsDone()) {
-                    let issue = flight.Finish();
+                    const issue = flight.Finish();
                     self.errors.Set(i, issue);
                     self.active -= 1;
                     if (issue != "" && self.error == "") { self.error = issue; }
@@ -63,7 +63,7 @@ pub class Pool {
 }
 
 pub fn New(count: int32, jobs: int32) -> Pool {
-    let queue = new Pool { width: jobs, started: 0, active: 0, error: "", errors: List.New(), flights: List.New() };
+    const queue = new Pool { width: jobs, started: 0, active: 0, error: "", errors: List.New(), flights: List.New() };
     if (!Valid(count, jobs)) { queue.error = "invalid queue bounds"; return queue; }
     var i: int32 = 0;
     while (i < count) {

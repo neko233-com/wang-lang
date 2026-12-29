@@ -21,16 +21,16 @@ fn skipped() -> Selection {
 }
 
 pub fn options(argv: List<string>) -> Selection {
-    let p = flags.parser("wang-test-plan [options] CURRENT.json");
+    const p = flags.parser("wang-test-plan [options] CURRENT.json");
     p.flag("help", "h", "Show this help");
     p.flag("allow-empty", "", "Allow no discovered rows, never lost, skipped-only or excluded-only selections");
     p.option("baseline", "b", "PRIOR.json", "Check for lost runnable tests in the same selection and host");
     p.option("case-results", "", "CASES.json", "Compare checked discovery with exact VM and Native identity sets");
-    let args = p.parse(argv);
+    const args = p.parse(argv);
     if (!args.ok) { reject(args.error); return skipped(); }
     if (args.enabled("help")) { Io.Println(p.usage()); return skipped(); }
-    let compare = args.has("baseline");
-    let cases = args.has("case-results");
+    const compare = args.has("baseline");
+    const cases = args.has("case-results");
     var path = args.get_or("baseline", "");
     if (cases) { path = args.get_or("case-results", ""); }
     if (args.positionals.Len() != 1 || ((compare || cases) && path == "")

@@ -3,7 +3,7 @@ import fs;
 import os;
 
 pub fn LocalFolder() -> string {
-    let parts = fs.temp_dir("paths").Replace("\\", "/").Split("/");
+    const parts = fs.temp_dir("paths").Replace("\\", "/").Split("/");
     var folder = ".wang-tmp/" + parts.Get(parts.Len() - 1);
     while (folder.AsBytes().Len() < 310) {
         folder += "/场景-贴图-预载";
@@ -21,12 +21,12 @@ fn LastName() -> string {
 }
 
 pub fn AtomicLimit() {
-    let folder = LocalFolder();
-    let name = LastName();
+    const folder = LocalFolder();
+    const name = LastName();
     AssertEq(name.Len(), 255);
-    let file = folder + "/" + name;
+    const file = folder + "/" + name;
     fs.write_text(file, "before");
-    let write = Sys.FsWriteTextAtomic(file, "after");
+    const write = Sys.FsWriteTextAtomic(file, "after");
     if (!Json.AsBool(Json.Get(write, "ok"))) {
         AssertEq(fs.read_text(file), "before");
         AssertEq(fs.walk(folder).Len(), 1);
@@ -43,8 +43,8 @@ fn Reject(result: json, kind: string) {
 }
 
 fn WalkAndDelete(folder: string, extended: bool) {
-    let tree = folder + "/集合";
-    let keep = folder + "/集合-保留";
+    const tree = folder + "/集合";
+    const keep = folder + "/集合-保留";
     fs.write_text(keep, "neighbor");
     fs.mkdir(tree);
     fs.write_text(tree + "/z", "last");
@@ -54,11 +54,11 @@ fn WalkAndDelete(folder: string, extended: bool) {
     if (extended) { segment = "/模型场景_连续关节和轨迹_测试子目录_贴图和动画"; }
     var chain = "a";
     for i in 0..28 { chain += segment; }
-    let leaf = tree + "/" + chain;
+    const leaf = tree + "/" + chain;
     if (extended) { Assert(leaf.Len() > 1024); }
     fs.mkdir_all(leaf);
     fs.write_text(leaf + "/末端", "tip");
-    let entries = fs.walk(tree);
+    const entries = fs.walk(tree);
     AssertEq(entries.Len(), 32);
     var expected = "a";
     AssertEq(entries.Get(0), expected);
@@ -82,15 +82,15 @@ fn WalkAndDelete(folder: string, extended: bool) {
 }
 
 fn MoveAndCopy(folder: string) {
-    let from = folder + "/角色 [A] #+%.bin";
-    let data = Crypto.HexDecodeBytes("00ff804100");
+    const from = folder + "/角色 [A] #+%.bin";
+    const data = Crypto.HexDecodeBytes("00ff804100");
     fs.write_byte_buf(from, data);
-    let copied = folder + "/" + LastName();
+    const copied = folder + "/" + LastName();
     fs.copy(from, copied);
     AssertEq(fs.read_byte_buf(copied), data);
     Reject(Sys.FsWriteText(copied + "y", "invalid"), "");
     AssertEq(fs.read_byte_buf(copied), data);
-    let to = fs.join(folder, "新名字.bin");
+    const to = fs.join(folder, "新名字.bin");
     fs.write_text(to, "replaced");
     fs.rename(copied, to);
     Assert(!fs.exists(copied));
@@ -104,14 +104,14 @@ fn MoveAndCopy(folder: string) {
 }
 
 fn Streams(folder: string) {
-    let path = folder + "/流式读写.txt";
-    let output = fs.open_writer(path);
+    const path = folder + "/流式读写.txt";
+    const output = fs.open_writer(path);
     AssertEq(output.write_chunk("01234"), 5);
     output.close();
-    let append = fs.open_append(path);
+    const append = fs.open_append(path);
     AssertEq(append.write_chunk("56789"), 5);
     append.close();
-    let input = fs.open_reader(path);
+    const input = fs.open_reader(path);
     AssertEq(input.read_chunk(2), "01");
     AssertEq(Json.AsI64(Json.Get(Sys.FsSeek(input.handle, 2, 1), "value")), 4);
     AssertEq(input.read_chunk(3), "456");
@@ -127,16 +127,16 @@ fn Streams(folder: string) {
 }
 
 fn SaveAndLock(folder: string) {
-    let path = folder + "/项目/草案.txt";
+    const path = folder + "/项目/草案.txt";
     fs.write_text_atomic(path, "原始");
     fs.write_text_atomic(path, "新版本");
     AssertEq(fs.read_text(path), "新版本");
     AssertEq(fs.walk(folder + "/项目").Join(","), "草案.txt");
-    let guard = folder + "/写入.lock";
-    let first = fs.lock_exclusive(guard);
+    const guard = folder + "/写入.lock";
+    const first = fs.lock_exclusive(guard);
     Reject(Sys.FsLockExclusive(guard), "AlreadyExists");
     fs.unlock(first);
-    let second = fs.lock_exclusive(guard);
+    const second = fs.lock_exclusive(guard);
     fs.unlock(second);
     if (os.platform() == "windows") {
         Reject(Sys.FsLockExclusive(folder + "/CON.txt"), "InvalidPath");
@@ -152,10 +152,10 @@ pub fn CheckFiles(folder: string, extended: bool) {
     SaveAndLock(folder);
 
     // Narrow the root after closing streams. Temp files use the sandbox root.
-    let project = fs.normalize(folder);
+    const project = fs.normalize(folder);
     AssertEq(fs.set_root_for_test(project), project);
-    let scratch = fs.temp_dir("目录");
-    let file = fs.create_temp("素材");
+    const scratch = fs.temp_dir("目录");
+    const file = fs.create_temp("素材");
     Assert(Json.AsBool(Json.Get(fs.lstat(scratch), "is_dir")));
     Assert(Json.AsBool(Json.Get(fs.lstat(file), "is_file")));
     AssertEq(fs.read_byte_buf(file).Len(), 0);
@@ -176,7 +176,7 @@ fn RejectAmbiguousPath(path: string) {
 
 fn CheckFile(path: string, expected: string) {
     AssertEq(fs.read_text(path), expected);
-    let info = fs.lstat(path);
+    const info = fs.lstat(path);
     Assert(Json.AsBool(Json.Get(info, "is_file")));
     Assert(!Json.AsBool(Json.Get(info, "is_symlink")));
     AssertEq(Json.AsI64(Json.Get(info, "size")), expected.AsBytes().Len());
@@ -187,7 +187,7 @@ fn CheckFile(path: string, expected: string) {
 // names let the calling host verify the actual destination before cleanup.
 pub fn WindowsCase(link: bool) {
     if (os.platform() != "windows") { Panic("Windows filesystem probe requires Windows"); }
-    let expected = os.env("WANG_SANDBOX").Replace("/", "\\");
+    const expected = os.env("WANG_SANDBOX").Replace("/", "\\");
     Assert(fs.is_absolute(expected));
     Assert(expected.ToLower() != os.cwd().Replace("/", "\\").ToLower());
     AssertEq(fs.root(), expected);
@@ -195,13 +195,13 @@ pub fn WindowsCase(link: bool) {
     if (link) {
         // Only the link's parent contains this directory. Resolving the
         // target from cwd or the sandbox root would choose the file flag.
-        let child = "同级目录";
+        const child = "同级目录";
         Assert(!fs.exists(child));
         fs.mkdir("link-case");
         fs.mkdir("link-case/" + child);
         fs.write_text("link-case/" + child + "/marker.txt", "sibling");
-        let alias = "link-case/relative";
-        let made = fs.symlink_result(child, alias);
+        const alias = "link-case/relative";
+        const made = fs.symlink_result(child, alias);
         if (!Json.AsBool(Json.Get(made, "ok"))) {
             Panic("Windows directory link unverified: " + Json.AsString(Json.Get(made, "kind")) +
             " " + Json.AsString(Json.Get(made, "message")));
@@ -216,10 +216,10 @@ pub fn WindowsCase(link: bool) {
     RejectAmbiguousPath("\\foo");
     RejectAmbiguousPath("/foo");
     fs.mkdir("root-case");
-    let file = "root-case/记录.txt";
-    let text = "中文目录 | 42";
+    const file = "root-case/记录.txt";
+    const text = "中文目录 | 42";
     fs.write_text(file, text);
-    let full = fs.join(expected, file);
+    const full = fs.join(expected, file);
     AssertEq(full, expected + "\\root-case\\记录.txt");
     CheckFile(full, text);
     fs.write_text("root-case/空.txt", "");

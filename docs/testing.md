@@ -18,9 +18,9 @@ wang test examples/Tests.test.wang --list
 
 ## 执行与分组
 
-系统专用的 `@test` 函数可附一个 `@platform("windows")`、`@platform("linux")` 或 `@platform("macos")`。匹配的是执行测试的宿主，不是编译目标。文件仍要通过检查；不匹配时 VM 报告 skipped，native 不生成测试入口。拼写错误、重复标注和 `--strict` 下零执行均返回非零。示例见 `crates/wang-core/stdlib/tests/PtrCall.test.wang`：只有调用 kernel32 的用例限于 Windows。
+系统专用的 `@Test` 函数可附一个 `@Platform("windows")`、`@Platform("linux")` 或 `@Platform("macos")`。匹配的是执行测试的宿主，不是编译目标。文件仍要通过检查；不匹配时 VM 报告 skipped，native 不生成测试入口。拼写错误、重复标注和 `--strict` 下零执行均返回非零。示例见 `crates/wang-core/stdlib/tests/PtrCall.test.wang`：只有调用 kernel32 的用例限于 Windows。
 
-每个文件是一个叶组，目录是父组，每个无参 `@test fn` 是一条独立用例。例如在 `tests/conformance` 下，`codec` 包括 `codec/sha1` 和 `codec/sha256` 等子组；后者对应 `codec/sha256.test.wang`。不需要额外注册。父组按路径段匹配，`math` 不匹配 `math2`。
+每个文件是一个叶组，目录是父组，每个无参 `@Test fn` 是一条独立用例。例如在 `tests/conformance` 下，`codec` 包括 `codec/sha1` 和 `codec/sha256` 等子组；后者对应 `codec/sha256.test.wang`。不需要额外注册。父组按路径段匹配，`math` 不匹配 `math2`。
 
 ```powershell
 wang test tests/conformance --list-groups
@@ -79,7 +79,7 @@ Rust 三组共 363 条测试：244 条格式化（28 组语法 × 8 种布局、
 
 ## 51,968 条跨后端回归
 
-14 个父组、83 个叶组。原有 43 × 256 条，新增 40 × 1,024 条。每个向量有独立的 `@test fn`、失败位置和预期结果。不是 51,968 种语言特性，也不是覆盖率百分比。生成器用 .NET 和独立公式求值，拒绝同组相同测试体；验证器拒绝重名、缺例、多例、错组或过期文件。生成代码标记为 linguist-generated，不用作独立采用证据。
+14 个父组、83 个叶组。原有 43 × 256 条，新增 40 × 1,024 条。每个向量有独立的 `@Test fn`、失败位置和预期结果。不是 51,968 种语言特性，也不是覆盖率百分比。生成器用 .NET 和独立公式求值，拒绝同组相同测试体；验证器拒绝重名、缺例、多例、错组或过期文件。生成代码标记为 linguist-generated，不用作独立采用证据。
 
 自举编译器复用同一目录，不另维护一份语料。Windows VS 开发者 pwsh 运行 `pwsh -NoProfile -File selfhost/gates/compile.ps1 -WangBin ./target/debug/wang.exe -Conformance`；Kiri 使用 `pwsh -NoProfile -File scripts/verify-hosted-linux.ps1 -Full -Conformance`。对每个文件检查生成入口对应的测试标识和目标唯一性、种子与第三代的 C 字节，再链接运行第三代结果与宿主核对。与下文宿主 VM、native 验证共享向量，不能重复累计为更多用例。见[自举说明](selfhost-compiler.md)。
 

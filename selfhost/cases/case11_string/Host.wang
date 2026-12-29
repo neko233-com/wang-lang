@@ -3,7 +3,7 @@ fn tag(s: string) -> int64 {
     return 0;
 }
 fn main() {
-    let a = "a";
-    let b = "b";
+    const a = "a";
+    const b = "b";
     Io.Println(ToString(tag(a + b) + tag("ab") - tag("zz")));
 }

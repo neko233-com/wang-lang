@@ -3,14 +3,14 @@
 // Output line: collections n=<n> hit=<hit> ms=<ms>
 fn main() {
     var n: int64 = 1000000;
-    let xs: List<int> = List.New();
-    let m: Map<int, int> = Map.New();
+    const xs: List<int> = List.New();
+    const m: Map<int, int> = Map.New();
     var hit: int = 0;
     for i in 0..10000 {
         xs.Push(i);
         m.Set(i, i * 7);
     }
-    let start = Time.NowMs();
+    const start = Time.NowMs();
     for i in 0..n {
         xs.Push(i);
         m.Set(i, i * 7);

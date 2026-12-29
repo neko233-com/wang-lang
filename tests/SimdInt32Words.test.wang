@@ -15,14 +15,14 @@ fn show_words(v: int32x4, expected: int32x4) {
 
 fn main() {
     // Four by-value packed row words, independent of any float conversion.
-    let old = Simd.Int32x4(-2147483640, 16779009, -1, 0);
-    let field = Simd.Int32x4(-2147483648, 3840, 16711680, 255);
-    let replacement = Simd.Int32x4(0, 768, 5570560, 129);
-    let mixed = Simd.BitSelectInt32(mark(field, 1), mark(replacement, 2), mark(old, 3));
+    const old = Simd.Int32x4(-2147483640, 16779009, -1, 0);
+    const field = Simd.Int32x4(-2147483648, 3840, 16711680, 255);
+    const replacement = Simd.Int32x4(0, 768, 5570560, 129);
+    const mixed = Simd.BitSelectInt32(mark(field, 1), mark(replacement, 2), mark(old, 3));
     show_words(mixed, Simd.Int32x4(8, 16777985, -11141121, 129));
     // All four masks are nonzero, so old whole-lane select behaves differently.
     Assert(Simd.SelectInt32(field, replacement, old) == replacement);
-    let tag = Simd.BitAndInt32(mark(mixed, 4), mark(Simd.Int32x4(8, 8, 8, 8), 5));
+    const tag = Simd.BitAndInt32(mark(mixed, 4), mark(Simd.Int32x4(8, 8, 8, 8), 5));
     Assert(tag == Simd.Int32x4(8, 0, 8, 0));
     AssertEq(Simd.MaskBits(tag), 5);
     Io.Println(Simd.MaskBits(tag));
@@ -31,7 +31,7 @@ fn main() {
     show_words(Simd.BitXorInt32(old, replacement), Simd.Int32x4(-2147483640, 16778241, -5570561, 129));
     show_words(Simd.BitNotInt32(mark(old, 6)), Simd.Int32x4(2147483639, -16779010, 0, -1));
 
-    let high = Simd.Int32x4(-2147483647, -1, 1073741824, 2147483647);
+    const high = Simd.Int32x4(-2147483647, -1, 1073741824, 2147483647);
     Assert(Simd.ShiftLeftInt32(high, 0) == high);
     Assert(Simd.ShiftRightLogicalInt32(high, 0) == high);
     Assert(Simd.ShiftRightArithmeticInt32(high, 0) == high);

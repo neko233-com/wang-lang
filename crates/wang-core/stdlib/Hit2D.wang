@@ -22,17 +22,17 @@ fn negative_product(a: int64, b: int64) -> bool {
 // A coordinate difference fits int64, but a product can exceed INT64_MAX.
 // Each magnitude fits uint64. Compare signed products without subtracting.
 fn turn(ax: int32, ay: int32, bx: int32, by: int32, px: int32, py: int32) -> int32 {
-    let dx = (bx as int64) - (ax as int64);
-    let dy = (by as int64) - (ay as int64);
-    let x = (px as int64) - (ax as int64);
-    let y = (py as int64) - (ay as int64);
-    let neg = negative_product(dx, y);
+    const dx = (bx as int64) - (ax as int64);
+    const dy = (by as int64) - (ay as int64);
+    const x = (px as int64) - (ax as int64);
+    const y = (py as int64) - (ay as int64);
+    const neg = negative_product(dx, y);
     if (neg != negative_product(dy, x)) {
         if (neg) { return -1; }
         return 1;
     }
-    let left = magnitude(dx) * magnitude(y);
-    let right = magnitude(dy) * magnitude(x);
+    const left = magnitude(dx) * magnitude(y);
+    const right = magnitude(dy) * magnitude(x);
     if (left == right) { return 0; }
     if ((left < right) != neg) { return -1; }
     return 1;
@@ -51,10 +51,10 @@ fn in_box(p: Point, a: Point, b: Point) -> bool {
 }
 
 pub fn segments_intersect(a: Point, b: Point, c: Point, d: Point) -> bool {
-    let abc = orientation(a, b, c);
-    let abd = orientation(a, b, d);
-    let cda = orientation(c, d, a);
-    let cdb = orientation(c, d, b);
+    const abc = orientation(a, b, c);
+    const abd = orientation(a, b, d);
+    const cda = orientation(c, d, a);
+    const cdb = orientation(c, d, b);
     if (abc == 0 && in_box(c, a, b)) { return true; }
     if (abd == 0 && in_box(d, a, b)) { return true; }
     if (cda == 0 && in_box(a, c, d)) { return true; }
@@ -71,14 +71,14 @@ pub fn locate(table: soa.Int32Table, x_col: int32, y_col: int32, first: int32, c
     if (first < 0 || count < 3 || first > table.rows - count || max_vertices < 0) { return -1; }
     if (count > max_vertices) { return -2; }
 
-    let px = query.x;
-    let py = query.y;
-    let start_x = table.get(x_col, first);
-    let start_y = table.get(y_col, first);
+    const px = query.x;
+    const py = query.y;
+    const start_x = table.get(x_col, first);
+    const start_y = table.get(y_col, first);
     var ax = start_x;
     var ay = start_y;
     var i = first + 1;
-    let end = first + count;
+    const end = first + count;
     var parity: int32 = 0;
     while (i <= end) {
         var bx = start_x;
@@ -88,7 +88,7 @@ pub fn locate(table: soa.Int32Table, x_col: int32, y_col: int32, first: int32, c
             by = table.get(y_col, i);
         }
         if (between(py, ay, by)) {
-            let side = turn(ax, ay, bx, by, px, py);
+            const side = turn(ax, ay, bx, by, px, py);
             if (side == 0 && between(px, ax, bx)) { return 2; }
             // Count only crossings to the right. Include the lower endpoint
             // and exclude the upper; horizontal edges never toggle parity.
@@ -113,12 +113,12 @@ pub fn locate_rings(table: soa.Int32Table, x_col: int32, y_col: int32, first: in
 
     // Validate the entire partition before the budget or an early edge hit.
     // Subtract from a known valid span instead of summing unchecked lengths.
-    let rings = sizes.Len();
+    const rings = sizes.Len();
     if (rings == 0 || rings > count / 3) { return -1; }
     var remaining = count;
     var i: int32 = 0;
     while (i < rings) {
-        let n = sizes[i];
+        const n = sizes[i];
         if (n < 3 || n > remaining) { return -1; }
         remaining -= n;
         i += 1;
@@ -130,8 +130,8 @@ pub fn locate_rings(table: soa.Int32Table, x_col: int32, y_col: int32, first: in
     var parity: int32 = 0;
     i = 0;
     while (i < rings) {
-        let n = sizes[i];
-        let hit = locate(table, x_col, y_col, row, n, n, query);
+        const n = sizes[i];
+        const hit = locate(table, x_col, y_col, row, n, n, query);
         if (hit == 2 || hit < 0) { return hit; }
         if (hit == 1) { parity = 1 - parity; }
         row += n;
@@ -169,13 +169,13 @@ first_region: int32, region_count: int32, max_regions: int32, max_vertices: int3
     }
     if (region_count > max_regions) { return layer_pick(-1, -2); }
 
-    let end = first_region + region_count;
+    const end = first_region + region_count;
     var row = first_region;
     var remaining = max_vertices;
     var over = false;
     while (row < end) {
-        let start = regions.get(0, row);
-        let count = regions.get(1, row);
+        const start = regions.get(0, row);
+        const count = regions.get(1, row);
         if (start < 0 || count < 3 || start > vertices.rows - count) { return layer_pick(-1, -1); }
         // Overlapping spans still count their full size each time. Keep
         // checking descriptors after exceeding the budget, without summing
@@ -195,13 +195,13 @@ first_region: int32, region_count: int32, max_regions: int32, max_vertices: int3
     var winning_hit: int32 = 0;
     row = first_region;
     while (row < end) {
-        let priority = regions.get(2, row);
+        const priority = regions.get(2, row);
         // An equal layer cannot beat an earlier hit. Skip geometry only
         // after admission and after actually finding that earlier hit.
         if (winner < 0 || priority > layer) {
-            let start = regions.get(0, row);
-            let count = regions.get(1, row);
-            let hit = locate(vertices, x_col, y_col, start, count, count, query);
+            const start = regions.get(0, row);
+            const count = regions.get(1, row);
+            const hit = locate(vertices, x_col, y_col, start, count, count, query);
             if (hit < 0) { return layer_pick(-1, hit); }
             if (hit > 0) {
                 winner = row;

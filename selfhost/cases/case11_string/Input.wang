@@ -3,6 +3,6 @@ fn tag(s) {
     if (s == "ab") { return 1; }
     return 0;
 }
-let a = "a";
-let b = "b";
+const a = "a";
+const b = "b";
 tag(a + b) + tag("ab") - tag("zz")

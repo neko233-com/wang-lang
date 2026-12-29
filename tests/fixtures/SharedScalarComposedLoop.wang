@@ -3,8 +3,8 @@ fn composed(lo: int64, hi: int64, seed: int64, take_guard: bool) -> int64 {
     for i in lo..hi {
         var j: int64 = 0;
         while (j < 2) {
-            let flag: bool = (seed + i - j) as bool;
-            let base: int64 = match (flag) {
+            const flag: bool = (seed + i - j) as bool;
+            const base: int64 = match (flag) {
                 true if (take_guard) => i,
                 true => -i,
                 false => j,

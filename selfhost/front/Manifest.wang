@@ -42,9 +42,9 @@ pub class Policy {
 }
 
 pub fn select_policy(cfg: Config, profile: string) -> Policy {
-    let base = cfg.modules;
-    let active = base.allow.Len() > 0 || base.deny.Len() > 0 || cfg.profiles.Len() > 0;
-    let policy = new Policy { active: active, allow: base.allow, deny: [] };
+    const base = cfg.modules;
+    const active = base.allow.Len() > 0 || base.deny.Len() > 0 || cfg.profiles.Len() > 0;
+    const policy = new Policy { active: active, allow: base.allow, deny: [] };
     var i: int32 = 0;
     while (i < base.deny.Len()) {
         policy.deny.Push(base.deny[i]);
@@ -52,7 +52,7 @@ pub fn select_policy(cfg: Config, profile: string) -> Policy {
     }
     if (profile != "") {
         if (!cfg.profiles.Has(profile)) { Panic("unknown profile " + profile); }
-        let selected = cfg.profiles.Get(profile);
+        const selected = cfg.profiles.Get(profile);
         policy.allow = selected.allow;
         i = 0;
         while (i < selected.deny.Len()) {
@@ -79,7 +79,7 @@ class Reader {
     }
 
     fn take() -> string {
-        let ch = self.peek();
+        const ch = self.peek();
         if (ch == "") { self.bad("unexpected end of file"); }
         self.pos += 1;
         if (ch == "\n") { self.line += 1; }
@@ -117,9 +117,9 @@ class Reader {
 
     fn quoted() -> string {
         self.spaces();
-        let quote = self.take();
+        const quote = self.take();
         if (quote != "\"" && quote != "'") { self.bad("expected quoted string"); }
-        let pieces: List<string> = List.New();
+        const pieces: List<string> = List.New();
         while (self.peek() != quote) {
             var c = self.take();
             if (c < " " && c != "\t") { self.bad("invalid control character in string"); }
@@ -138,7 +138,7 @@ class Reader {
 
     fn key() -> string {
         self.spaces();
-        let valid = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-";
+        const valid = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-";
         var key = "";
         while (self.peek() != "" && valid.Contains(self.peek())) { key += self.take(); }
         if (key == "") { self.bad("expected bare key"); }
@@ -147,7 +147,7 @@ class Reader {
 
     fn strings() -> [string] {
         self.expect("[");
-        let items: [string] = [];
+        const items: [string] = [];
         self.gap();
         while (self.peek() != "]") {
             items.Push(self.quoted());
@@ -172,7 +172,7 @@ fn dep_field(r: Reader, fields: Map<string, string>, key: string) {
     }
     if (fields.Has(key)) { r.bad("duplicate dependency key " + key); }
     r.expect("=");
-    let value = r.quoted();
+    const value = r.quoted();
     if (value.Trim() == "") { r.bad("blank dependency " + key); }
     fields.Set(key, value);
 }
@@ -186,9 +186,9 @@ fn dependency(r: Reader, cfg: Config, name: string, fields: Map<string, string>)
 
 fn inline_dep(r: Reader, cfg: Config, name: string) {
     r.expect("\{");
-    let fields: Map<string, string> = Map.New();
+    const fields: Map<string, string> = Map.New();
     while (true) {
-        let key = r.key();
+        const key = r.key();
         dep_field(r, fields, key);
         r.spaces();
         if (r.peek() == "\}") { break; }
@@ -199,9 +199,9 @@ fn inline_dep(r: Reader, cfg: Config, name: string) {
 }
 
 pub fn parse(source: string, text: string) -> Config {
-    let r = new Reader { source: source, chars: text.Split(""), pos: 0, line: 1 };
-    let cfg = empty();
-    let seen: Map<string, bool> = Map.New();
+    const r = new Reader { source: source, chars: text.Split(""), pos: 0, line: 1 };
+    const cfg = empty();
+    const seen: Map<string, bool> = Map.New();
     var section = "";
     var current = cfg.modules;
     var dep = "";
@@ -227,7 +227,7 @@ pub fn parse(source: string, text: string) -> Config {
                     r.take();
                     if (r.key() != "profiles") { r.bad("expected modules.profiles"); }
                     r.expect(".");
-                    let profile = r.key();
+                    const profile = r.key();
                     section += ".profiles." + profile;
                     current = rules();
                     cfg.profiles.Set(profile, current);
@@ -238,7 +238,7 @@ pub fn parse(source: string, text: string) -> Config {
             unique(r, seen, "[" + section + "]");
             r.expect("]");
         } else {
-            let key = r.key();
+            const key = r.key();
             unique(r, seen, section + "." + key);
             if (dep != "") {
                 dep_field(r, fields, key);

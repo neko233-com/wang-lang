@@ -54,37 +54,37 @@ fn i32_min_rem_minus_one(a: int32, b: int32) -> int32 {
 }
 
 fn shl_one_30() -> int32 {
-    let one: int32 = 1;
+    const one: int32 = 1;
     return Math.ShiftLeft(one, 30);
 }
 
 fn shl_one_31() -> int32 {
-    let one: int32 = 1;
+    const one: int32 = 1;
     return Math.ShiftLeft(one, 31);
 }
 
 fn shr_arithmetic_min() -> int32 {
-    let value: int32 = -2147483648;
+    const value: int32 = -2147483648;
     return Math.ShiftRight(value, 31);
 }
 
 fn shr_arithmetic_neg3() -> int32 {
-    let value: int32 = -3;
+    const value: int32 = -3;
     return Math.ShiftRight(value, 1);
 }
 
 fn shr_logical_hi() -> uint32 {
-    let value: uint32 = 2147483648;
+    const value: uint32 = 2147483648;
     return Math.ShiftRight(value, 31);
 }
 
 fn shr_logical_half() -> uint32 {
-    let value: uint32 = 2147483648;
+    const value: uint32 = 2147483648;
     return Math.ShiftRight(value, 1);
 }
 
 fn shl_u64_63() -> uint64 {
-    let one: uint64 = 1;
+    const one: uint64 = 1;
     return Math.ShiftLeft(one, 63);
 }
 
@@ -94,7 +94,7 @@ fn shr_zero_count(value: int32) -> int32 {
 
 @Test
 fn signed_integer_arithmetic_wraps_two_s_complement() {
-    let i32_min: int32 = -2147483648;
+    const i32_min: int32 = -2147483648;
     AssertEq(i32_max_plus_one(2147483647, 1), i32_min);
     AssertEq(i32_min_minus_one(i32_min, 1), 2147483647);
     AssertEq(i32_negate_min(i32_min), i32_min);
@@ -142,8 +142,8 @@ fn marker_int(out: Channel<int32>, tag: int32, value: int32) -> int32 {
 }
 
 fn div_zero_worker(out: Channel<int32>, divisor: int32) {
-    let value = marker_int(out, 1, 36);
-    let result = value / marker_int(out, 2, divisor);
+    const value = marker_int(out, 1, 36);
+    const result = value / marker_int(out, 2, divisor);
     out.Send(result);
 }
 
@@ -164,7 +164,7 @@ fn marker_float(out: Channel<int32>, tag: int32, value: float64) -> float64 {
 }
 
 fn nan_compare_worker(out: Channel<int32>, zero: float64) {
-    let lhs = zero / zero;
+    const lhs = zero / zero;
     if (lhs < marker_float(out, 2, 3.0)) {
         out.Send(3);
     }
@@ -181,14 +181,14 @@ fn assert_failed(task: Task) {
 
 @Test
 fn division_by_zero_stops_the_fallible_worker() {
-    let out: Channel<int32> = Channel.Create(4);
-    let failed = Task.LaunchFallible(div_zero_worker, out, 0);
+    const out: Channel<int32> = Channel.Create(4);
+    const failed = Task.LaunchFallible(div_zero_worker, out, 0);
     assert_failed(failed);
     AssertEq(out.Len(), 2);
     AssertEq(out.ReceiveOr(-1), 1);
     AssertEq(out.ReceiveOr(-1), 2);
 
-    let normal = Task.LaunchFallible(div_zero_worker, out, 3);
+    const normal = Task.LaunchFallible(div_zero_worker, out, 3);
     Assert(normal.Join());
     Assert(normal.IsCompleted());
     Assert(!normal.IsFailed());
@@ -200,8 +200,8 @@ fn division_by_zero_stops_the_fallible_worker() {
 
 @Test
 fn remainder_by_zero_is_the_same_failure_edge() {
-    let out: Channel<int32> = Channel.Create(4);
-    let failed = Task.LaunchFallible(rem_zero_worker, out, 0);
+    const out: Channel<int32> = Channel.Create(4);
+    const failed = Task.LaunchFallible(rem_zero_worker, out, 0);
     assert_failed(failed);
     AssertEq(out.Len(), 2);
     AssertEq(out.ReceiveOr(-1), 1);
@@ -210,8 +210,8 @@ fn remainder_by_zero_is_the_same_failure_edge() {
 
 @Test
 fn ordered_comparison_against_nan_traps() {
-    let out: Channel<int32> = Channel.Create(4);
-    let failed = Task.LaunchFallible(nan_compare_worker, out, 0.0);
+    const out: Channel<int32> = Channel.Create(4);
+    const failed = Task.LaunchFallible(nan_compare_worker, out, 0.0);
     assert_failed(failed);
     AssertEq(out.Len(), 1);
     AssertEq(out.ReceiveOr(-1), 2);

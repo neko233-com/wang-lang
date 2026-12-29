@@ -4,7 +4,7 @@ import "PackFixtures.wang" as sample;
 import "../../../crates/wang-core/stdlib/Zlib.wang" as stream;
 
 fn Reject(data: bytes, code: string) {
-    let result = pack.Decode(data);
+    const result = pack.Decode(data);
     Assert(!result.ok);
     AssertEq(result.items.Len(), 0);
     AssertEq(result.error, code);
@@ -12,8 +12,8 @@ fn Reject(data: bytes, code: string) {
 
 @Test
 fn PrefixLeavesFollowingDataUntouched() {
-    let frame = Crypto.HexDecodeBytes("aa78010300000000017801030000000001");
-    let first = stream.DecodePrefix(frame, 1, 16, 16, 0, 100000);
+    const frame = Crypto.HexDecodeBytes("aa78010300000000017801030000000001");
+    const first = stream.DecodePrefix(frame, 1, 16, 16, 0, 100000);
     Assert(first.ok);
     AssertEq(first.consumed, 8);
     AssertEq(first.data.Len(), 0);
@@ -22,7 +22,7 @@ fn PrefixLeavesFollowingDataUntouched() {
     AssertEq(stream.DecodePrefix(frame, 9, 8, 8, 0, 0).code, "work_limit");
     AssertEq(stream.DecodePrefix(frame, 9, 8, 7, 0, 9000).code, "input_limit");
     frame[8] = 9;
-    let bad = stream.DecodePrefix(frame, 1, 16, 16, 0, 100000);
+    const bad = stream.DecodePrefix(frame, 1, 16, 16, 0, 100000);
     Assert(!bad.ok);
     AssertEq(bad.code, "checksum_mismatch");
     AssertEq(bad.consumed, 0);
@@ -33,7 +33,7 @@ fn BoundedFinalBufferGrowth() {
     // Final fixed Huffman block, 4000 literal zeros followed by end-of-block.
     // Each literal reserves one byte. The 2048 -> 4000 final expansion must
     // not repeatedly copy every byte decoded so far.
-    let frame = Bytes.New(4008);
+    const frame = Bytes.New(4008);
     frame[0] = 120;
     frame[1] = 1;
     frame[2] = 99;
@@ -42,7 +42,7 @@ fn BoundedFinalBufferGrowth() {
     frame[4004] = 15;
     frame[4005] = 160;
     frame[4007] = 1;
-    let out = stream.DecodePrefix(frame, 0, frame.Len(), frame.Len(), 4000, 65536);
+    const out = stream.DecodePrefix(frame, 0, frame.Len(), frame.Len(), 4000, 65536);
     AssertEq(out.code, "");
     AssertEq(out.data, Bytes.New(4000));
     AssertEq(out.consumed, frame.Len());
@@ -53,9 +53,9 @@ fn BoundedFinalBufferGrowth() {
 @Test
 fn V3TypesAndEmpty() {
     Assert(pack.Decode(sample.Seal(sample.Start(0))).ok);
-    let body = "5041434b0000000300000004" + sample.Entry(1, Bytes.FromString("test")) +
+    const body = "5041434b0000000300000004" + sample.Entry(1, Bytes.FromString("test")) +
     sample.Entry(2, Bytes.New(0)) + sample.Entry(3, Bytes.New(0)) + sample.Entry(4, Bytes.FromString("tag"));
-    let result = pack.Decode(sample.Seal(body));
+    const result = pack.Decode(sample.Seal(body));
     Assert(result.ok);
     AssertEq(result.items.Len(), 4);
     AssertEq(result.items.Get(0).kind, "commit");
@@ -68,12 +68,12 @@ fn V3TypesAndEmpty() {
 
 @Test
 fn RealGitOfsAndRef() {
-    let files: List<bytes> = [sample.Ofs(), sample.Ref()];
+    const files: List<bytes> = [sample.Ofs(), sample.Ref()];
     var index: int32 = 0;
     while (index < files.Len()) {
-        let raw = files.Get(index);
+        const raw = files.Get(index);
         index += 1;
-        let result = pack.Decode(raw);
+        const result = pack.Decode(raw);
         Assert(result.ok);
         AssertEq(result.items.Len(), 3);
         AssertEq(result.items.Get(0).oid, "cf22201ef45590ed55a6929010d81ea4607fcf03");
@@ -82,16 +82,16 @@ fn RealGitOfsAndRef() {
         AssertEq(result.items.Get(1).kind, "blob");
         AssertEq(result.items.Get(2).data.Slice(1081, 1087), Bytes.FromString("World\n"));
     }
-    let ref = sample.Ref();
-    let ahead = sample.Seal(sample.Start(3) + Crypto.HexEncode(ref.Slice(52,137)) + Crypto.HexEncode(ref.Slice(12,52)));
-    let reordered = pack.Decode(ahead);
+    const ref = sample.Ref();
+    const ahead = sample.Seal(sample.Start(3) + Crypto.HexEncode(ref.Slice(52,137)) + Crypto.HexEncode(ref.Slice(12,52)));
+    const reordered = pack.Decode(ahead);
     Assert(reordered.ok);
     AssertEq(reordered.items.Get(0).oid, "a9ca621c4ca508867f5cdec23f16acca8a08b904");
 }
 
 @Test
 fn RejectArchiveAndBudgetViolations() {
-    let good = sample.Seal(sample.Start(1) + sample.Entry(3, Bytes.New(0)));
+    const good = sample.Seal(sample.Start(1) + sample.Entry(3, Bytes.New(0)));
     good[good.Len() - 1] = 19;
     Reject(good, "pack checksum");
     Reject(good.Slice(0, 20), "pack header");
@@ -105,18 +105,18 @@ fn RejectArchiveAndBudgetViolations() {
     Reject(sample.Seal(sample.Start(1) + "30780103000000"), "zlib invalid_zlib_header");
     Reject(sample.Seal(sample.Start(1) + "6001"), "delta offset");
     Reject(sample.Seal(sample.Start(1) + "7001"), "delta reference");
-    let ref = sample.Ref();
+    const ref = sample.Ref();
     Reject(sample.Seal(sample.Start(2) + Crypto.HexEncode(ref.Slice(52,137))), "missing delta base");
-    let empty = sample.Entry(3, Bytes.New(0));
+    const empty = sample.Entry(3, Bytes.New(0));
     Reject(sample.Seal(sample.Start(2) + empty + empty), "duplicate object");
 }
 
 fn TryDelta(code: string, expected: string) {
-    let base = sample.Entry(3, Bytes.FromString("abc"));
-    let payload = Crypto.HexDecodeBytes(code);
-    let data = sample.Seal(sample.Start(2) + base + sample.Entry(6, payload).Substr(0,2) + "0f" + sample.Stream(payload));
+    const base = sample.Entry(3, Bytes.FromString("abc"));
+    const payload = Crypto.HexDecodeBytes(code);
+    const data = sample.Seal(sample.Start(2) + base + sample.Entry(6, payload).Substr(0,2) + "0f" + sample.Stream(payload));
     if (expected == "") {
-        let archive = pack.Decode(data);
+        const archive = pack.Decode(data);
         Assert(archive.ok);
         AssertEq(archive.items.Get(1).data, Bytes.FromString("bc!"));
     } else { Reject(data, expected); }
@@ -137,13 +137,13 @@ fn DeltaBoundsAndCopy() {
 
 @Test
 fn BoundaryChainAndVariableOffset() {
-    let payload = Bytes.New(128);
-    let first = sample.Entry(3, payload);
+    const payload = Bytes.New(128);
+    const first = sample.Entry(3, payload);
     // 141 bytes back from the second entry, Git's biased encoding 80 0d.
-    let second = "65800d" + sample.Stream(Crypto.HexDecodeBytes("8001010141"));
-    let short = sample.Start(2) + first + second;
-    let original = sample.Seal(short);
-    let result = pack.Decode(original);
+    const second = "65800d" + sample.Stream(Crypto.HexDecodeBytes("8001010141"));
+    const short = sample.Start(2) + first + second;
+    const original = sample.Seal(short);
+    const result = pack.Decode(original);
     Assert(result.ok);
     original[23] = 99;
     AssertEq(result.items.Get(0).data[1], 0);
@@ -154,7 +154,7 @@ fn BoundaryChainAndVariableOffset() {
     var distance = "0d";
     var i: int32 = 1;
     while (i <= 65) {
-        let change = Bytes.New(4);
+        const change = Bytes.New(4);
         change[0] = 1;
         change[1] = 1;
         change[2] = 1;
@@ -162,7 +162,7 @@ fn BoundaryChainAndVariableOffset() {
         body += "64" + distance + sample.Stream(change);
         distance = "11";
         if (i == 64) {
-            let deep = pack.Decode(sample.Seal(sample.Start(65) + body));
+            const deep = pack.Decode(sample.Seal(sample.Start(65) + body));
             Assert(deep.ok);
             AssertEq(deep.items.Get(64).data[0], 64);
         }
@@ -173,11 +173,11 @@ fn BoundaryChainAndVariableOffset() {
 
 @Test
 fn BoundaryDeltaDefaultLengthAndLimits() {
-    let source = Bytes.New(65536);
+    const source = Bytes.New(65536);
     source[65535] = 77;
-    let patch = Crypto.HexDecodeBytes("80800480800480");
+    const patch = Crypto.HexDecodeBytes("80800480800480");
     AssertEq(delta.Apply(source, patch, 65535).error, "delta size");
-    let full = delta.Apply(source, patch, 65536);
+    const full = delta.Apply(source, patch, 65536);
     Assert(full.ok);
     AssertEq(full.data[65535], 77);
     AssertEq(delta.Apply(source, Crypto.HexDecodeBytes("808004018880"), 1).error, "delta copy");

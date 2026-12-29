@@ -20,16 +20,16 @@ fn mark_lanes(state: OperandOrder, id: int32, value: int32x4) -> int32x4 {
 // A variable-length signed tile-delta packet with bytes outside the record.
 // Process the active 0..4 words with the same packed clipping step.
 fn clamp_packet(count: int32, incoming: string, result: string, loaded: int32x4, expected: string) {
-    let packet = Crypto.HexDecodeBytes(incoming);
-    let output = Crypto.HexDecodeBytes(result);
+    const packet = Crypto.HexDecodeBytes(incoming);
+    const output = Crypto.HexDecodeBytes(result);
     var base: int32 = 1;
     if (count == 0) { base = packet.Len(); }
-    let state = new OperandOrder { trace: 0 };
-    let lanes = Simd.LoadInt32Tail(mark_buffer(state, 1, packet),
+    const state = new OperandOrder { trace: 0 };
+    const lanes = Simd.LoadInt32Tail(mark_buffer(state, 1, packet),
     mark_int(state, 2, base), mark_int(state, 3, count));
     Assert(lanes == loaded);
 
-    let bounded = Simd.ClampInt32(lanes, Simd.Int32x4(-7, -2, -3, 0), Simd.Int32x4(7, -1, 11, 123));
+    const bounded = Simd.ClampInt32(lanes, Simd.Int32x4(-7, -2, -3, 0), Simd.Int32x4(7, -1, 11, 123));
     Simd.StoreInt32Tail(mark_buffer(state, 4, output), mark_int(state, 5, base),
     mark_int(state, 6, count), mark_lanes(state, 7, bounded));
     AssertEq(state.trace, 1234567);
@@ -39,7 +39,7 @@ fn clamp_packet(count: int32, incoming: string, result: string, loaded: int32x4,
 }
 
 fn main() {
-    let empty = Bytes.New(0);
+    const empty = Bytes.New(0);
     Assert(Simd.LoadInt32Tail(empty, 0, 0) == Simd.Int32x4(0, 0, 0, 0));
     Simd.StoreInt32Tail(empty, 0, 0, Simd.Int32x4(-1, -1, -1, -1));
     AssertEq(empty.Len(), 0);

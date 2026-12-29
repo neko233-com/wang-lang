@@ -1,7 +1,7 @@
 import decimal;
 
 fn checked_amount(raw: string, places: int32, mode: string, expected: string) {
-    let amount = decimal.try_round(raw, places, mode);
+    const amount = decimal.try_round(raw, places, mode);
     Assert(amount.ok);
     AssertEq(amount.code, "");
     AssertEq(amount.value, expected);
@@ -12,7 +12,7 @@ fn checked_amount(raw: string, places: int32, mode: string, expected: string) {
 }
 
 fn rejected_amount(raw: string, places: int32, mode: string, expected: string) -> string {
-    let amount = decimal.try_round(raw, places, mode);
+    const amount = decimal.try_round(raw, places, mode);
     Assert(!amount.ok);
     AssertEq(amount.value, "");
     AssertEq(amount.code, expected);
@@ -36,10 +36,10 @@ fn main() {
     checked_amount("-0.00", 4, "exact", "0.0000");
 
     // Bad price input is a normal result, not a call to the legacy Panic path.
-    let places = rejected_amount("1x", -1, "unknown", "invalid_places");
+    const places = rejected_amount("1x", -1, "unknown", "invalid_places");
     AssertEq(rejected_amount("1", 1000001, "half_even", "invalid_places"), places);
-    let mode = rejected_amount("1x", 2, "unknown", "invalid_mode");
-    let token = rejected_amount("1x", 2, "half_even", "invalid_number");
-    let inexact = rejected_amount("12.0001", 3, "exact", "rounding_required");
+    const mode = rejected_amount("1x", 2, "unknown", "invalid_mode");
+    const token = rejected_amount("1x", 2, "half_even", "invalid_number");
+    const inexact = rejected_amount("12.0001", 3, "exact", "rounding_required");
     Io.Println(places + "|" + mode + "|" + token + "|" + inexact);
 }

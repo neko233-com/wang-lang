@@ -1,10 +1,10 @@
 // C11 runtime for ordinary JSON and separate insertion-ordered values. No VM or external JSON library.
 // Features are selected from reachable typed IR, never from source text.
 pub fn generate(needs: Map<string, bool>) -> string {
-    let paths = needs.Has("json_has") || needs.Has("json_get") || needs.Has("json_set") || needs.Has("json_remove");
-    let copies = needs.Has("json_get") || needs.Has("json_set") || needs.Has("json_put") || needs.Has("json_push");
-    let parse = needs.Has("json_parse") || needs.Has("order_parse");
-    let convert = needs.Has("order_i64") || needs.Has("order_f64") || needs.Has("json_i64") || needs.Has("json_f64") || needs.Has("json_bool");
+    const paths = needs.Has("json_has") || needs.Has("json_get") || needs.Has("json_set") || needs.Has("json_remove");
+    const copies = needs.Has("json_get") || needs.Has("json_set") || needs.Has("json_put") || needs.Has("json_push");
+    const parse = needs.Has("json_parse") || needs.Has("order_parse");
+    const convert = needs.Has("order_i64") || needs.Has("order_f64") || needs.Has("json_i64") || needs.Has("json_f64") || needs.Has("json_bool");
     var s = base() + constructors();
     if (parse || paths || copies || needs.Has("host") || needs.Has("sync") || needs.Has("ordered")) { s += collection(); }
     if (copies) { s += clone_tree(); }

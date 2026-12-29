@@ -17,17 +17,17 @@ fn check_places(places: int32) {
 // A negative return denotes malformed input. Byte offsets and character
 // offsets coincide after this scan because every accepted token is ASCII.
 fn scan(s: string) -> int32 {
-    let data = Bytes.FromString(s);
+    const data = Bytes.FromString(s);
     var i: int32 = 0;
     if (data.Len() > 0) {
-        let first = data[0] as int32;
+        const first = data[0] as int32;
         if (first == 43 || first == 45) { i = 1; }
     }
-    let start = i;
+    const start = i;
     var point: int32 = -1;
     if (i == data.Len()) { return -1; }
     while (i < data.Len()) {
-        let c = data[i] as int32;
+        const c = data[i] as int32;
         if (c == 46 && i > start && point < 0 && i + 1 < data.Len()) {
             point = i;
         } else if (c < 48 || c > 57) {
@@ -40,15 +40,15 @@ fn scan(s: string) -> int32 {
 }
 
 pub fn is_valid(s: string) -> bool {
-    let places = scan(s);
+    const places = scan(s);
     return places_valid(places);
 }
 
 fn parse(s: string) -> Fixed {
-    let places = scan(s);
+    const places = scan(s);
     if (places < 0) { Panic("decimal: expected signed decimal digits"); }
     check_places(places);
-    let coefficient = bigint.normalize(s.Replace(".", ""));
+    const coefficient = bigint.normalize(s.Replace(".", ""));
     return new Fixed { coefficient: coefficient, places: places };
 }
 
@@ -83,7 +83,7 @@ fn render(coefficient: string, places: int32, fixed_scale: bool) -> string {
     var scale = places;
     var end = digits.Len();
     if (!fixed_scale) {
-        let data = Bytes.FromString(digits);
+        const data = Bytes.FromString(digits);
         while (scale > 0 && end > 0 && (data[end - 1] as int32) == 48) {
             scale -= 1;
             end -= 1;
@@ -95,22 +95,22 @@ fn render(coefficient: string, places: int32, fixed_scale: bool) -> string {
 }
 
 pub fn normalize(s: string) -> string {
-    let n = parse(s);
+    const n = parse(s);
     return render(n.coefficient, n.places, false);
 }
 
 pub fn sign(s: string) -> int32 {
-    let n = parse(s);
+    const n = parse(s);
     return bigint.sign(n.coefficient);
 }
 
 pub fn neg(s: string) -> string {
-    let n = parse(s);
+    const n = parse(s);
     return render(bigint.neg(n.coefficient), n.places, false);
 }
 
 pub fn abs(s: string) -> string {
-    let n = parse(s);
+    const n = parse(s);
     return render(bigint.abs(n.coefficient), n.places, false);
 }
 
@@ -127,45 +127,45 @@ fn align(x: Fixed, y: Fixed) -> int32 {
 }
 
 pub fn compare(a: string, b: string) -> int32 {
-    let x = parse(a);
-    let y = parse(b);
+    const x = parse(a);
+    const y = parse(b);
     align(x, y);
     return bigint.compare(x.coefficient, y.coefficient);
 }
 
 pub fn add(a: string, b: string) -> string {
-    let x = parse(a);
-    let y = parse(b);
-    let scale = align(x, y);
+    const x = parse(a);
+    const y = parse(b);
+    const scale = align(x, y);
     return render(bigint.add(x.coefficient, y.coefficient), scale, false);
 }
 
 pub fn sub(a: string, b: string) -> string {
-    let x = parse(a);
-    let y = parse(b);
-    let scale = align(x, y);
+    const x = parse(a);
+    const y = parse(b);
+    const scale = align(x, y);
     return render(bigint.sub(x.coefficient, y.coefficient), scale, false);
 }
 
 pub fn rem(a: string, b: string) -> string {
-    let x = parse(a);
-    let y = parse(b);
+    const x = parse(a);
+    const y = parse(b);
     if (y.coefficient == "0") { Panic("decimal: division by zero"); }
-    let scale = align(x, y);
+    const scale = align(x, y);
     return render(bigint.rem(x.coefficient, y.coefficient), scale, false);
 }
 
 pub fn mul(a: string, b: string) -> string {
-    let x = parse(a);
-    let y = parse(b);
-    let scale = x.places + y.places;
+    const x = parse(a);
+    const y = parse(b);
+    const scale = x.places + y.places;
     check_places(scale);
     return render(bigint.mul(x.coefficient, y.coefficient), scale, false);
 }
 
 pub fn pow(s: string, exponent: int32) -> string {
     if (exponent < 0) { Panic("decimal: negative exponent"); }
-    let n = parse(s);
+    const n = parse(s);
     if (n.places > 0 && exponent > 1000000 / n.places) {
         Panic("decimal: places outside 0..1000000");
     }
@@ -191,7 +191,7 @@ fn increment(q: string, r: string, divisor: string, negative: bool, mode: string
     if (mode == "away_zero") { return true; }
     if (mode == "floor") { return negative; }
     if (mode == "ceiling") { return !negative; }
-    let order = bigint.compare(bigint.add(r, r), divisor);
+    const order = bigint.compare(bigint.add(r, r), divisor);
     if (order != 0) { return order > 0; }
     if (mode == "half_up") { return true; }
     if (mode == "half_down") { return false; }
@@ -201,17 +201,17 @@ fn increment(q: string, r: string, divisor: string, negative: bool, mode: string
 pub fn divide(a: string, b: string, places: int32, mode: string) -> string {
     check_places(places);
     check_mode(mode);
-    let x = parse(a);
-    let y = parse(b);
+    const x = parse(a);
+    const y = parse(b);
     if (y.coefficient == "0") { Panic("decimal: division by zero"); }
     if (x.coefficient == "0") { return render("0", places, true); }
-    let negative = x.coefficient.StartsWith("-") != y.coefficient.StartsWith("-");
+    const negative = x.coefficient.StartsWith("-") != y.coefficient.StartsWith("-");
     var numerator = bigint.abs(x.coefficient);
     var divisor = bigint.abs(y.coefficient);
-    let shift = places + y.places - x.places;
+    const shift = places + y.places - x.places;
     if (shift > 0) { numerator = extend(numerator, shift); }
     if (shift < 0) { divisor = extend(divisor, -shift); }
-    let parts = bigint.div_rem(numerator, divisor);
+    const parts = bigint.div_rem(numerator, divisor);
     var q = parts.quotient;
     if (increment(q, parts.remainder, divisor, negative, mode)) { q = bigint.add(q, "1"); }
     if (negative && q != "0") { q = "-" + q; }
@@ -238,21 +238,21 @@ fn round_coefficient(coefficient: string, original_places: int32, places: int32,
         return render(extend(coefficient, places - original_places), places, true);
     }
 
-    let negative = coefficient.StartsWith("-");
+    const negative = coefficient.StartsWith("-");
     var magnitude = coefficient;
     if (negative) { magnitude = coefficient.Substr(1, coefficient.Len() - 1); }
-    let keep = magnitude.Len() - (original_places - places);
+    const keep = magnitude.Len() - (original_places - places);
     var q = "0";
     var discarded = true;
     var midpoint: int32 = -1;
     if (keep >= 0) {
         if (keep > 0) { q = magnitude.Substr(0, keep); }
-        let bytes = Bytes.FromString(magnitude);
+        const bytes = Bytes.FromString(magnitude);
         // At least one place is removed, so keep is strictly below Len().
-        let lead = bytes[keep] as int32;
+        const lead = bytes[keep] as int32;
         var i = keep + 1;
         while (i < bytes.Len() && bytes[i] == 48) { i += 1; }
-        let sticky = i < bytes.Len();
+        const sticky = i < bytes.Len();
         discarded = lead != 48 || sticky;
         if (lead == 53 && !sticky) { midpoint = 0; }
         if (lead > 53 || (lead == 53 && sticky)) { midpoint = 1; }
@@ -270,8 +270,8 @@ fn round_coefficient(coefficient: string, original_places: int32, places: int32,
 pub fn round(s: string, places: int32, mode: string) -> string {
     check_places(places);
     check_mode(mode);
-    let n = parse(s);
-    let rounded = round_coefficient(n.coefficient, n.places, places, mode);
+    const n = parse(s);
+    const rounded = round_coefficient(n.coefficient, n.places, places, mode);
     if (rounded == "") { Panic("decimal: rounding required"); }
     return rounded;
 }
@@ -289,11 +289,11 @@ fn round_error(code: string) -> Rounded {
 pub fn try_round(s: string, places: int32, mode: string) -> Rounded {
     if (!places_valid(places)) { return round_error("invalid_places"); }
     if (!mode_valid(mode)) { return round_error("invalid_mode"); }
-    let original_places = scan(s);
+    const original_places = scan(s);
     if (original_places < 0) { return round_error("invalid_number"); }
     if (!places_valid(original_places)) { return round_error("source_places_out_of_range"); }
-    let coefficient = bigint.normalize(s.Replace(".", ""));
-    let rounded = round_coefficient(coefficient, original_places, places, mode);
+    const coefficient = bigint.normalize(s.Replace(".", ""));
+    const rounded = round_coefficient(coefficient, original_places, places, mode);
     if (rounded == "") { return round_error("rounding_required"); }
     return new Rounded { ok: true, code: "", value: rounded };
 }

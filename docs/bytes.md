@@ -22,8 +22,8 @@
 
 ```wang
 fn main() {
-    let b: bytes = b"hello";
-    let v: memview = b.view();
+    const b: bytes = b"hello";
+    const v: memview = b.view();
 }
 ```
 
@@ -34,8 +34,8 @@ fn main() {
 `b"..."`：转义规则与普通字符串一致，转义后按 UTF-8 编码成字节；**不做插值**。
 
 ```wang
-let a = b"abc";
-let b = b"A\x41\n";   // 0x41 0x41 0x0A，长度 4
+const a = b"abc";
+const b = b"A\x41\n";   // 0x41 0x41 0x0A，长度 4
 ```
 
 `hex"..."` 字面量为 [planned]；十六进制构造当前用 `Crypto.HexDecodeBytes(hex)`。
@@ -51,7 +51,7 @@ byte[] index 3 out of bounds (length 3)
 ```
 
 ```wang
-let b = b"abc";
+const b = b"abc";
 Io.Println(b[1]);        // 98
 b[1] = 120;               // b -> axc
 ```
@@ -85,9 +85,9 @@ fn read_or_missing(buffer: bytes, index: int64) -> int32 {
 ### 写穿透证据
 
 ```wang
-let b = b"abcdef";
-let v = b.view();
-let w = v.sub(2, 5);
+const b = b"abcdef";
+const v = b.view();
+const w = v.sub(2, 5);
 w.set(0, 120);   // 'x'
 // b[2] == 120, v[2] == 120, w[0] == 120 —— 同一 buffer
 ```

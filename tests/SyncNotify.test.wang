@@ -5,14 +5,14 @@ fn acquired(r: json) -> bool {
 }
 
 fn wait_worker(m: int64, cv: int64, ready: Channel<int>, done: Channel<int>) {
-    let locked = acquired(Sys.SyncMutexLock(m, 5000));
+    const locked = acquired(Sys.SyncMutexLock(m, 5000));
     ready.Send(1);
     if (!locked) {
         done.Send(-1);
         return;
     }
-    let woke = acquired(Sys.SyncCondWait(cv, m, 5000));
-    let reentered = acquired(Sys.SyncMutexLock(m, 0));
+    const woke = acquired(Sys.SyncCondWait(cv, m, 5000));
+    const reentered = acquired(Sys.SyncMutexLock(m, 0));
     Sys.SyncMutexUnlock(m);
     if (woke && !reentered) {
         done.Send(1);
@@ -23,12 +23,12 @@ fn wait_worker(m: int64, cv: int64, ready: Channel<int>, done: Channel<int>) {
 
 @Test
 fn registered_waiters_reacquire_after_signal_and_broadcast() {
-    let m = Json.AsI64(Json.Get(Sys.SyncMutexNew(), "value"));
-    let cv = Json.AsI64(Json.Get(Sys.SyncCondNew(), "value"));
-    let ready: Channel<int> = Channel.Create(2);
-    let done: Channel<int> = Channel.Create(2);
-    let t1: Task = Task.Launch(wait_worker, m, cv, ready, done);
-    let t2: Task = Task.Launch(wait_worker, m, cv, ready, done);
+    const m = Json.AsI64(Json.Get(Sys.SyncMutexNew(), "value"));
+    const cv = Json.AsI64(Json.Get(Sys.SyncCondNew(), "value"));
+    const ready: Channel<int> = Channel.Create(2);
+    const done: Channel<int> = Channel.Create(2);
+    const t1: Task = Task.Launch(wait_worker, m, cv, ready, done);
+    const t2: Task = Task.Launch(wait_worker, m, cv, ready, done);
     ready.Receive();
     ready.Receive();
     // Both sent ready under m: obtaining m closes the registration race.
@@ -46,8 +46,8 @@ fn registered_waiters_reacquire_after_signal_and_broadcast() {
 
 @Test
 fn notifications_are_not_saved_and_handles_are_typed() {
-    let m = Json.AsI64(Json.Get(Sys.SyncMutexNew(), "value"));
-    let cv = Json.AsI64(Json.Get(Sys.SyncCondNew(), "value"));
+    const m = Json.AsI64(Json.Get(Sys.SyncMutexNew(), "value"));
+    const cv = Json.AsI64(Json.Get(Sys.SyncCondNew(), "value"));
     Sys.SyncCondSignal(cv);
     Assert(acquired(Sys.SyncMutexLock(m, 1000)));
     Assert(!acquired(Sys.SyncCondWait(cv, m, 1)));
@@ -58,9 +58,9 @@ fn notifications_are_not_saved_and_handles_are_typed() {
 
 @Test
 fn atomic_i64_preserves_all_bits() {
-    let high: int64 = 9223372036854775807;
-    let low: int64 = -9223372036854775807 - 1;
-    let a = sync.atomic_i64(high);
+    const high: int64 = 9223372036854775807;
+    const low: int64 = -9223372036854775807 - 1;
+    const a = sync.atomic_i64(high);
     AssertEq(a.add(1, "seq_cst"), high);
     AssertEq(a.load("seq_cst"), low);
     AssertEq(a.sub(1, "seq_cst"), low);

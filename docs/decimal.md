@@ -6,7 +6,7 @@
 import decimal;
 
 fn main() {
-    let subtotal = decimal.mul("19.99", "3");
+    const subtotal = decimal.mul("19.99", "3");
     Io.Println(decimal.round(subtotal, 2, "exact"));
     Io.Println(decimal.divide(subtotal, "2", 2, "half_even"));
 }

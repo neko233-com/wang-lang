@@ -27,16 +27,16 @@ float64、float32 的 `%`、`%=` 使用向零截断商的余数；保留被除�
 目标已经是 `float32` 时，按整数原值一次舍入到最近的 binary32，中点取偶。`Simd.Float32x4` 的四个参数与标量相同。若需要旧代码先经过 binary64 的结果，显式保留中间值：
 
 ```wang
-let direct: float32 = 9007199791611905;   // 位型 0x5a000001
-let wide: float64 = 9007199791611905;     // 先舍入到 9007199791611904
-let staged = wide as float32;             // 位型 0x5a000000
+const direct: float32 = 9007199791611905;   // 位型 0x5a000001
+const wide: float64 = 9007199791611905;     // 先舍入到 9007199791611904
+const staged = wide as float32;             // 位型 0x5a000000
 ```
 
 这项整数字面量规则不改变已定型整数的显式转换要求或整数字面量的范围。受影响的原生程序需重新构建。
 
 ### 十进制字面量直接填入 float32
 
-十进制字面量被直接检查为 `float32` 时，按原始十进制值一次舍入到 binary32，中点取偶；不会先经过 binary64。比如 `let x: float32 = 1.0000000596046448;` 的位型为 `0x3f800001`。同一个字面量先存入 `float64` 再显式转换，则仍为 `0x3f800000`。保留有符号零；有限的 binary64 字面量可在 binary32 溢出时得到同号无穷。超出有限 binary64 范围仍报告 `E_FLOAT_RANGE`，注解中的浮点值仍是 binary64。这里只调整直接落入已检查 binary32 槽位的十进制字面量，不改变已定型值的转换。
+十进制字面量被直接检查为 `float32` 时，按原始十进制值一次舍入到 binary32，中点取偶；不会先经过 binary64。比如 `const x: float32 = 1.0000000596046448;` 的位型为 `0x3f800001`。同一个字面量先存入 `float64` 再显式转换，则仍为 `0x3f800000`。保留有符号零；有限的 binary64 字面量可在 binary32 溢出时得到同号无穷。超出有限 binary64 范围仍报告 `E_FLOAT_RANGE`，注解中的浮点值仍是 binary64。这里只调整直接落入已检查 binary32 槽位的十进制字面量，不改变已定型值的转换。
 
 ## 数值复合赋值
 
@@ -46,11 +46,11 @@ let staged = wide as float32;             // 位型 0x5a000000
 
 ```wang
 var n: uint8 = 255;
-let divisor: uint16 = 256;
+const divisor: uint16 = 256;
 n /= divisor;             // 0，除数没有被先截成零
 
 var x: float32 = -16777216.0;
-let delta: float64 = 16777217.0;
+const delta: float64 = 16777217.0;
 x += delta;               // 1；若右侧直接写 16777217，则先按 float32 舍入，结果是 0
 ```
 
@@ -61,11 +61,11 @@ x += delta;               // 1；若右侧直接写 16777217，则先按 float32
 两边之一是已定型浮点值，另一边是由整数常量和一元负号组成的未定型字面量时，选定的浮点类型也作用于负号内部。即使把乘积存入没有类型标注的变量，两边交换也不改变零的符号。
 
 ```wang
-let one: float64 = 1.0;
-let negative = one * -0;       // 负零，1.0 / negative 为负无穷
-let positive = -(-0) * one;    // 正零
-let saved: int32 = -0;
-let converted = saved as float64; // 先按整数求值，转为正零
+const one: float64 = 1.0;
+const negative = one * -0;       // 负零，1.0 / negative 为负无穷
+const positive = -(-0) * one;    // 正零
+const saved: int32 = -0;
+const converted = saved as float64; // 先按整数求值，转为正零
 ```
 
 相等比较不能分辨这两个零；可用 `Math.Float32ToBits` 或 `Math.Float64ToBits` 观察。这里没有新增隐式整数到浮点的提升许可。默认标量表达式的回归语料也包含先乘后加分别舍入、次正规数以及顺序不同的显式求和循环，不代表任意并行归约固定了顺序。[效果约束](effects.md)中的 `@Deterministic` 仍不放行浮点。

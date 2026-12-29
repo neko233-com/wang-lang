@@ -8,36 +8,36 @@ fn must(result: bool) {
 }
 
 async fn deadline_success(upstream: Task) {
-    let success = await upstream.Join();
+    const success = await upstream.Join();
     must(success);
     Io.Println("deadline ready");
 }
 
 async fn deadline_cancelled(upstream: Task) {
-    let success = await Task.Join(upstream);
+    const success = await Task.Join(upstream);
     must(!success);
     Io.Println("deadline cancelled");
 }
 
 fn main() {
-    let zero = Task.AfterMs(0);
+    const zero = Task.AfterMs(0);
     Assert(Task.Join(zero));
     Io.Println("zero ready");
 
-    let short = Task.AfterMs(40);
-    let delivered = Task.LaunchResumable(deadline_success, short);
+    const short = Task.AfterMs(40);
+    const delivered = Task.LaunchResumable(deadline_success, short);
     Assert(delivered.Join());
 
-    let long = Task.AfterMs(60000);
-    let waiting = Task.LaunchResumable(deadline_cancelled, long);
+    const long = Task.AfterMs(60000);
+    const waiting = Task.LaunchResumable(deadline_cancelled, long);
     Assert(!long.IsDone());
     Assert(long.Cancel());
     Assert(!long.Join());
     Assert(waiting.Join());
     Assert(!long.Cancel());
 
-    let armed: Channel<int> = Channel.Create(1);
-    let parent = Task.Launch(owner, armed);
+    const armed: Channel<int> = Channel.Create(1);
+    const parent = Task.Launch(owner, armed);
     armed.Receive();
     Assert(!parent.IsDone());
     Assert(parent.Cancel());
@@ -46,6 +46,6 @@ fn main() {
     Io.Println("scope drained");
 
     Io.Println("main released final handle");
-    let final_timer = Task.AfterMs(40);
+    const final_timer = Task.AfterMs(40);
     Task.LaunchResumable(deadline_success, final_timer);
 }

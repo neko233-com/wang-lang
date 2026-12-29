@@ -1,5 +1,5 @@
 fn main() {
-    let client = WebsocketConnect("ws://127.0.0.1:18765");
+    const client = WebsocketConnect("ws://127.0.0.1:18765");
     WebsocketSend(client, "hello");
     Io.Println("reply={WebsocketRecv(client)}");
     WebsocketDisconnect(client);

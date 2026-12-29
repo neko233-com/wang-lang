@@ -4,7 +4,7 @@ fn child() {
 }
 
 fn parent() {
-    let handle = Task.Launch(child);
+    const handle = Task.Launch(child);
 }
 
 fn main() {

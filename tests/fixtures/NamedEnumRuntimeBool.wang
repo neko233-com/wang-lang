@@ -24,9 +24,9 @@ fn action_code(event: GateEvent) -> int32 {
 }
 
 fn main() {
-    let opened = GateEvent.Unlocked(gate_path().StartsWith(gate_rule()));
-    let blocked = GateEvent.Unlocked("blocked:blue".StartsWith("spawn:"));
-    let knockback: int32 = -7;
+    const opened = GateEvent.Unlocked(gate_path().StartsWith(gate_rule()));
+    const blocked = GateEvent.Unlocked("blocked:blue".StartsWith("spawn:"));
+    const knockback: int32 = -7;
     Io.Println(action_code(opened));
     Io.Println(action_code(blocked));
     Io.Println(action_code(GateEvent.Unlocked(true)));

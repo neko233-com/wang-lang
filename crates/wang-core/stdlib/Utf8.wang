@@ -28,15 +28,15 @@ fn write_scalar(data: bytes, offset: int32, point: int32, n: int32) {
 }
 
 pub fn put_scalar(data: bytes, offset: int32, point: int32) -> int32 {
-    let n = width(point);
+    const n = width(point);
     if (n == 0 || !fits(data, offset, n)) { return 0; }
     write_scalar(data, offset, point, n);
     return n;
 }
 
 pub fn encode(point: int32) -> bytes {
-    let n = width(point);
-    let data = Bytes.New(n);
+    const n = width(point);
+    const data = Bytes.New(n);
     if (n != 0) { write_scalar(data, 0, point, n); }
     return data;
 }
@@ -81,7 +81,7 @@ pub fn read_window(data: bytes, offset: int32, length: int32) -> Scalar {
 // The caller has already checked that the byte window is nonempty and in bounds.
 fn read_point(data: bytes, offset: int32, length: int32) -> int32 {
     var lead = data[offset] as int32;
-    let n = sequence_size(lead);
+    const n = sequence_size(lead);
     if (n == 0 || n > length) { return -1; }
     var point = lead;
     if (n == 2) { point -= 192; }
@@ -89,7 +89,7 @@ fn read_point(data: bytes, offset: int32, length: int32) -> int32 {
     if (n == 4) { point -= 240; }
     var i: int32 = 1;
     while (i < n) {
-        let c = data[offset + i] as int32;
+        const c = data[offset + i] as int32;
         if (!accepts(lead, c)) { return -1; }
         point = point * 64 + c - 128;
         lead = 0;
@@ -121,12 +121,12 @@ pub class Validator {
     pub fn feed_window(chunk: bytes, offset: int32, length: int32) -> bool {
         if (self.closed || self.failed || !fits(chunk, offset, length)) { return false; }
         var i = offset;
-        let end = offset + length;
+        const end = offset + length;
         while (i < end) {
-            let c = chunk[i] as int32;
+            const c = chunk[i] as int32;
             if (self.remaining == 0) {
                 self.start = self.position;
-                let n = sequence_size(c);
+                const n = sequence_size(c);
                 if (n == 0) {
                     self.failed = true;
                     return false;
@@ -162,7 +162,7 @@ pub fn validator() -> Validator {
 }
 
 pub fn first_error(data: bytes) -> int32 {
-    let state = validator();
+    const state = validator();
     state.feed(data);
     state.finish();
     return state.error_at() as int32;
@@ -173,7 +173,7 @@ pub fn valid(data: bytes) -> bool {
 }
 
 pub fn count(data: bytes) -> int32 {
-    let state = validator();
+    const state = validator();
     if (!state.feed(data) || !state.finish()) { return -1; }
     return state.completed() as int32;
 }
@@ -192,8 +192,8 @@ fn rejected(code: string, at: int32) -> Transcoded {
 }
 
 fn read_unit(data: bytes, pos: int32, little: bool) -> int32 {
-    let a = data[pos] as int32;
-    let b = data[pos + 1] as int32;
+    const a = data[pos] as int32;
+    const b = data[pos + 1] as int32;
     if (little) { return a + b * 256; }
     return a * 256 + b;
 }
@@ -201,10 +201,10 @@ fn read_unit(data: bytes, pos: int32, little: bool) -> int32 {
 fn field_point(data: bytes, pos: int32, length: int32, wide: bool, little: bool) -> int32 {
     if (!wide) { return read_point(data, pos, length); }
     if (length < 2) { return -1; }
-    let first = read_unit(data, pos, little);
+    const first = read_unit(data, pos, little);
     if (first < 0xd800 || first > 0xdfff) { return first; }
     if (first >= 0xdc00 || length < 4) { return -1; }
-    let second = read_unit(data, pos + 2, little);
+    const second = read_unit(data, pos + 2, little);
     if (second < 0xdc00 || second > 0xdfff) { return -1; }
     return 0x10000 + (first - 0xd800) * 1024 + (second - 0xdc00);
 }
@@ -230,7 +230,7 @@ fn write_wide(data: bytes, pos: int32, point: int32, little: bool) {
         write_unit(data, pos, point, little);
         return;
     }
-    let pair = point - 0x10000;
+    const pair = point - 0x10000;
     write_unit(data, pos, 0xd800 + pair / 1024, little);
     write_unit(data, pos + 2, 0xdc00 + pair % 1024, little);
 }
@@ -241,7 +241,7 @@ fn measure(data: bytes, start: int32, end: int32, from_wide: bool, little: bool)
     var pos = start;
     var total: int64 = 0;
     while (pos < end) {
-        let point = field_point(data, pos, end - pos, from_wide, little);
+        const point = field_point(data, pos, end - pos, from_wide, little);
         if (point < 0) { return -1 - (pos as int64); }
         total += field_width(point, !from_wide) as int64;
         pos += field_width(point, from_wide);
@@ -252,21 +252,21 @@ fn measure(data: bytes, start: int32, end: int32, from_wide: bool, little: bool)
 fn transcode(data: bytes, offset: int32, length: int32, max_bytes: int32, from_wide: bool, little: bool) -> Transcoded {
     if (!fits(data, offset, length)) { return rejected("invalid_window", -1); }
     if (max_bytes < 0) { return rejected("invalid_limit", -1); }
-    let end = offset + length;
-    let size = measure(data, offset, end, from_wide, little);
+    const end = offset + length;
+    const size = measure(data, offset, end, from_wide, little);
     if (size < 0) {
-        let at = (-1 - size) as int32;
+        const at = (-1 - size) as int32;
         if (from_wide) { return rejected("invalid_utf16", at); }
         return rejected("invalid_utf8", at);
     }
     if (size > (max_bytes as int64)) { return rejected("byte_limit", -1); }
 
-    let out = Bytes.New(size as int32);
+    const out = Bytes.New(size as int32);
     var pos = offset;
     var dest: int32 = 0;
     while (pos < end) {
-        let point = field_point(data, pos, end - pos, from_wide, little);
-        let n = field_width(point, !from_wide);
+        const point = field_point(data, pos, end - pos, from_wide, little);
+        const n = field_width(point, !from_wide);
         if (point < 0 || n > out.Len() - dest) { return rejected("input_changed", -1); }
         if (from_wide) {
             write_scalar(out, dest, point, n);
@@ -319,8 +319,8 @@ pub class Decoder {
     // and a contiguous run of complete scalars from this window.
     fn prefix(data: bytes, offset: int32, end: int32) -> string {
         if (self.used == 0) { return Bytes.SnapshotUtf8Window(data, offset, end); }
-        let width = sequence_size(self.pending[0] as int32);
-        let first = Bytes.New(width);
+        const width = sequence_size(self.pending[0] as int32);
+        const first = Bytes.New(width);
         var i: int32 = 0;
         while (i < self.used) {
             first[i] = self.pending[i] as int32;
@@ -349,7 +349,7 @@ pub class Decoder {
 
         // The provisional scan includes at most three saved bytes. Never
         // deliver a valid prefix of an invalid call, even across a split.
-        let scan = validator();
+        const scan = validator();
         if (!scan.feed_window(self.pending, 0, self.used) || !scan.feed_window(data, offset, length)) {
             self.failed_at = self.position - (self.used as int64) + scan.error_at();
             return decoded("invalid_utf8", self.failed_at, "");
@@ -367,7 +367,7 @@ pub class Decoder {
         }
         // If nothing completed, append to the existing suffix. Otherwise
         // the entire new suffix is in this window, after the emitted prefix.
-        let end = offset + length;
+        const end = offset + length;
         while (pos < end) {
             self.pending[self.used] = data[pos] as int32;
             self.used += 1;

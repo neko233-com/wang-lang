@@ -46,7 +46,7 @@ meta-interpretation check (case10). Full contract:
 - `Lexer.wang` — integers, string literals (subset escapes), identifiers,
   `+ - * / % ( ) { } = ; , < > <= >= == != ! : . ->`, `//` comments; explicit error
   on unsupported characters.
-- `Parser.wang` — `let`/`var` (optional type annotation), `return`, `if`/`else`,
+- `Parser.wang` — `const`/`var` (optional type annotation), `return`, `if`/`else`,
   bounded `while`, typed `fn` params/return, `struct` definitions, `new` literals,
   field access, `list.new()/map.new()` and method calls, strings, comparisons,
   precedence, parentheses → `Node` tree with flat RPN expressions.
@@ -63,7 +63,7 @@ meta-interpretation check (case10). Full contract:
 
 Simple `var` assignments, integer compound assignments (including `%=`), unary `-`/`!` and loop-local `break`/`continue` are executable. The gate also verifies invalid control flow, immutable assignment, remainder by zero, and 17 self-parse summaries.
 
-Values: early `return` value, else last executed bare expression; `let`-only
+Values: early `return` value, else last executed bare expression; `const`-only
 programs produce `0`. Strings concat with `+`, compare with `==`/`!=`, and are
 truthy when non-empty. List/map containers are reference values mutated in place.
 Details and boundaries: [`../docs/selfhost-grammar.md`](../docs/selfhost-grammar.md). Conditions: `0` false, nonzero true. Functions see only
@@ -107,7 +107,7 @@ Each `selfhost/cases/<name>/` has `Input.wang` (subset), `Host.wang`
 | Case | Feature | Result |
 |---|---|---|
 | case1_arith | arithmetic | 7 |
-| case2_let | let variables | 5 |
+| case2_let | const bindings | 5 |
 | case3_nested | parentheses | 18 |
 | case4_div | division | 6 |
 | case5_ifelse | if/else + comparisons | 14 |

@@ -9,7 +9,7 @@ fn edit(var window: memview) -> int32 {
     if (window.Len() == 0) {
         return 0;
     }
-    let last = window.Len() - 1;
+    const last = window.Len() - 1;
     window.Set(0, window.Get(0) + 1);
     window[last] = window[0] + 2;
     return window.Get(0) + window[last];
@@ -22,8 +22,8 @@ fn first(window: memview) -> int32 {
 @Test
 fn write_window_is_exclusive_for_a_single_range() {
     order = 0;
-    let owner = b"ABCDE";
-    let pair = Bytes.WithWriteWindow(owner, bound(1, 1), bound(2, 4), edit);
+    const owner = b"ABCDE";
+    const pair = Bytes.WithWriteWindow(owner, bound(1, 1), bound(2, 4), edit);
     AssertEq(order, 12);
     AssertEq(pair, 136);
     AssertEq(owner[0], 65);
@@ -33,7 +33,7 @@ fn write_window_is_exclusive_for_a_single_range() {
     AssertEq(owner[4], 69);
     AssertEq(Bytes.WithReadWindow(owner, 1, 4, first), 67);
     AssertEq(Bytes.WithWriteWindow(owner, owner.Len(), owner.Len(), edit), 0);
-    let snapshot = owner.Slice(1, 4);
+    const snapshot = owner.Slice(1, 4);
     owner.Set(1, 0);
     AssertEq(snapshot[0], 67);
 }
@@ -41,7 +41,7 @@ fn write_window_is_exclusive_for_a_single_range() {
 @Test
 fn write_window_does_not_retarget_an_older_raw_alias() {
     var owner = Bytes.New(2);
-    let old = owner.View();
+    const old = owner.View();
     old.Set(0, 27);
     owner = b"JK";
     AssertEq(Bytes.WithWriteWindow(owner, 0, 2, edit), 152);

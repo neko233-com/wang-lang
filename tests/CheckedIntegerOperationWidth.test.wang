@@ -3,12 +3,12 @@ fn widen(left: int8, right: int8) -> int64 {
 }
 
 fn staged(left: int8, right: int8) -> int64 {
-    let sum = left + right;
+    const sum = left + right;
     return sum;
 }
 
 fn difference(left: int16, right: int16) -> int64 {
-    let value: int64 = left - right;
+    const value: int64 = left - right;
     return value;
 }
 

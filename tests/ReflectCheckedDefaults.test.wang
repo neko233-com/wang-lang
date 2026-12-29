@@ -19,8 +19,8 @@ class Parent {
 
 @Test
 fn reflection_defaults_are_present_and_independent() {
-    let first = Reflect.New("Defaults") as Defaults;
-    let second = Reflect.New("Defaults") as Defaults;
+    const first = Reflect.New("Defaults") as Defaults;
+    const second = Reflect.New("Defaults") as Defaults;
     AssertEq(first.id, 0);
     AssertEq(first.counter, 0 as uint32);
     AssertEq(first.title, "");
@@ -38,7 +38,7 @@ fn reflection_defaults_are_present_and_independent() {
     AssertEq(second.history.Len(), 0);
     Assert(Reflect.FieldSet(first, "title", "ready"));
     AssertEq(second.title, "");
-    let parent = new Parent { item: first };
+    const parent = new Parent { item: first };
     AssertEq(parent.item.title, "ready");
     AssertEq(Reflect.TypeOf(parent.item), "Defaults");
 }

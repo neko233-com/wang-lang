@@ -7,7 +7,7 @@ fn full_scalar_casing_keeps_expansions_and_unicode_widths() {
     AssertEq("İIÉ".ToLower(), "i\u{307}ié");
     AssertEq("\u{10428}𠀀🙂".ToUpper(), "\u{10400}𠀀🙂");
     AssertEq("\u{10400}𠀀🙂".ToLower(), "\u{10428}𠀀🙂");
-    let with_nul = "A\0ß".ToUpper();
+    const with_nul = "A\0ß".ToUpper();
     AssertEq(with_nul, "A\0SS");
     AssertEq(with_nul.Len(), 4);
     AssertEq(with_nul.Substr(2, 2), "SS");

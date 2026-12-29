@@ -9,7 +9,7 @@ fn match_float(yes: bool) -> float64 {
 fn checked_match_coerces_literal_once() {
     AssertEq(match_float(true), 3.0);
     AssertEq(match_float(false), 4.5);
-    let narrow: float32 = match (true) {
+    const narrow: float32 = match (true) {
         true => 3,
         false => 0.5,
     };
@@ -34,10 +34,10 @@ fn match_result(trace: List<int>, marker: int) -> int {
 
 @Test
 fn checked_pattern_guards_do_not_speculate_and_recheck_length() {
-    let trace: List<int> = List.New();
-    let source: List<int> = List.New();
+    const trace: List<int> = List.New();
+    const source: List<int> = List.New();
     source.Push(7);
-    let result = match (match_subject(trace, source)) {
+    const result = match (match_subject(trace, source)) {
         [7, .., 9] => match_result(trace, 99),
         [7] if (match_guard(trace, source)) => match_result(trace, 98),
         [.., 9] => match_result(trace, 3),

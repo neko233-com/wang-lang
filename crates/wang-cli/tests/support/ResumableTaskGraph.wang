@@ -14,55 +14,55 @@ fn must(value: bool) {
 }
 
 async fn chain(first: Task, left: Task, right: Task, owner: Arc<int>) {
-    let a = await first.Join();
-    let held = owner.Clone();
-    let value = held.Get();
+    const a = await first.Join();
+    const held = owner.Clone();
+    const value = held.Get();
     if (predicate(a, 10, value)) {
-        let selected = await left.Join();
-        let local = held.Clone();
+        const selected = await left.Join();
+        const local = held.Clone();
         must(selected && local.Get() == value);
         Io.Println(11);
     } else {
-        let selected = await Task.Join(right);
-        let local = held.Clone();
+        const selected = await Task.Join(right);
+        const local = held.Clone();
         must(selected && local.Get() == value);
         Io.Println(12);
     }
-    let b = await first.Await();
-    let another = owner.Clone();
-    let subtotal = held.Get() + another.Get();
+    const b = await first.Await();
+    const another = owner.Clone();
+    const subtotal = held.Get() + another.Get();
     if (predicate(!b, 20, value)) {
-        let selected = await left.Join();
-        let local = another.Clone();
+        const selected = await left.Join();
+        const local = another.Clone();
         must(selected && local.Get() == value);
         Io.Println(21);
     } else {
-        let selected = await right.Join();
-        let local = another.Clone();
+        const selected = await right.Join();
+        const local = another.Clone();
         must(selected && local.Get() == value);
         Io.Println(22);
     }
-    let c = await first.Join();
-    let d = await first.Join();
+    const c = await first.Join();
+    const d = await first.Join();
     must(a == b && b == c && c == d);
     must(subtotal == held.Get() + another.Get());
     Io.Println(subtotal);
 }
 
 fn drive(take_left: bool, value: int) {
-    let owner = Arc.New(value);
-    let baseline = owner.StrongCount();
-    let ready: Channel<int> = Channel.Create(3);
-    let ga: Channel<int> = Channel.Create(1);
-    let gl: Channel<int> = Channel.Create(1);
-    let gr: Channel<int> = Channel.Create(1);
-    let a = Task.Launch(gated, ready, ga);
-    let l = Task.Launch(gated, ready, gl);
-    let r = Task.Launch(gated, ready, gr);
+    const owner = Arc.New(value);
+    const baseline = owner.StrongCount();
+    const ready: Channel<int> = Channel.Create(3);
+    const ga: Channel<int> = Channel.Create(1);
+    const gl: Channel<int> = Channel.Create(1);
+    const gr: Channel<int> = Channel.Create(1);
+    const a = Task.Launch(gated, ready, ga);
+    const l = Task.Launch(gated, ready, gl);
+    const r = Task.Launch(gated, ready, gr);
     ready.Receive();
     ready.Receive();
     ready.Receive();
-    let worker = Task.LaunchResumable(chain, a, l, r, owner);
+    const worker = Task.LaunchResumable(chain, a, l, r, owner);
     if (take_left) {
         ga.Send(1);
         Assert(a.Join());

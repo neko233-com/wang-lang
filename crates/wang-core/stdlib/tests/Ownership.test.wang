@@ -15,19 +15,19 @@
 
 @Test
 fn rc_clone_count_delta_and_get() {
-    let x: rc<int> = Rc.New(7);
+    const x: rc<int> = Rc.New(7);
     AssertEq(x.Get(), 7);
-    let before: int64 = x.StrongCount();
-    let y: rc<int> = x.Clone();
-    let after: int64 = y.StrongCount();
+    const before: int64 = x.StrongCount();
+    const y: rc<int> = x.Clone();
+    const after: int64 = y.StrongCount();
     AssertEq(after, before + 1);
 }
 
 @Test
 fn weak_upgrade_revives_alive_handle() {
-    let x: rc<int> = Rc.New(42);
-    let w: weak<int> = x.Downgrade();
-    let value = match (w.Upgrade()) {
+    const x: rc<int> = Rc.New(42);
+    const w: weak<int> = x.Downgrade();
+    const value = match (w.Upgrade()) {
         Option.Some(revived) => revived.Get(),
         Option.None() => 0,
     };
@@ -36,11 +36,11 @@ fn weak_upgrade_revives_alive_handle() {
 
 @Test
 fn local_clone_is_released_on_loop_exits() {
-    let owner: rc<int> = Rc.New(17);
-    let before = owner.StrongCount();
+    const owner: rc<int> = Rc.New(17);
+    const before = owner.StrongCount();
     var n = 0;
     while (n < 5) {
-        let copy: rc<int> = owner.Clone();
+        const copy: rc<int> = owner.Clone();
         AssertEq(copy.Get(), 17);
         n += 1;
         if (n == 1) {
@@ -57,9 +57,9 @@ fn local_clone_is_released_on_loop_exits() {
 
 @Test
 fn arena_alloc_len_and_end() {
-    let ar = Arena.Begin();
-    let r0: arenaref<int> = ar.Alloc(11);
-    let r1: arenaref<int> = ar.Alloc(22);
+    const ar = Arena.Begin();
+    const r0: arenaref<int> = ar.Alloc(11);
+    const r1: arenaref<int> = ar.Alloc(22);
     AssertEq(ar.Len(), 2);
     AssertEq(r0.Get(), 11);
     AssertEq(r1.Get(), 22);
@@ -69,10 +69,10 @@ fn arena_alloc_len_and_end() {
 
 @Test
 fn arena_nested_scopes_release_in_lifo_order() {
-    let outer = Arena.Begin();
+    const outer = Arena.Begin();
     outer.Alloc(1);
     {
-        let inner = Arena.Begin();
+        const inner = Arena.Begin();
         inner.Alloc(2);
         AssertEq(inner.Len(), 1);
         inner.End();
@@ -84,11 +84,11 @@ fn arena_nested_scopes_release_in_lifo_order() {
 
 @Test
 fn arena_refs_survive_multiple_slot_reallocations() {
-    let frame = Arena.Begin();
-    let first: arenaref<int> = frame.Alloc(99);
+    const frame = Arena.Begin();
+    const first: arenaref<int> = frame.Alloc(99);
     var i = 0;
     while (i < 40) {
-        let next: arenaref<int> = frame.Alloc(i);
+        const next: arenaref<int> = frame.Alloc(i);
         AssertEq(next.Get(), i);
         i += 1;
     }

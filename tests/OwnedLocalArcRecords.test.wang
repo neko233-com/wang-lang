@@ -5,12 +5,12 @@ struct ticket {
 
 fn release(replace: bool) -> Weak<int64> {
     var live = new ticket { payload: Arc.New(4000000000), serial: 2147483648 };
-    let first = live.payload.Downgrade();
+    const first = live.payload.Downgrade();
     AssertEq(first.StrongCount(), 1);
     live = live;
     AssertEq(first.StrongCount(), 1);
     {
-        let saved = live;
+        const saved = live;
         AssertEq(first.StrongCount(), 2);
         if (replace) {
             live = new ticket { serial: 1, payload: Arc.New(-4000000000) };
@@ -19,7 +19,7 @@ fn release(replace: bool) -> Weak<int64> {
             live = saved;
             AssertEq(first.StrongCount(), 2);
         }
-        let high: uint32 = 2147483648;
+        const high: uint32 = 2147483648;
         AssertEq(saved.serial, high);
         AssertEq(saved.payload.Get(), 4000000000);
         if (!replace) {
@@ -29,14 +29,14 @@ fn release(replace: bool) -> Weak<int64> {
     AssertEq(first.StrongCount(), 0);
     AssertEq(live.serial, 1 as uint32);
     AssertEq(live.payload.Get(), -4000000000);
-    let second = live.payload.Downgrade();
+    const second = live.payload.Downgrade();
     AssertEq(second.StrongCount(), 1);
     return second;
 }
 
 fn dead(weak: Weak<int64>) {
     AssertEq(weak.StrongCount(), 0);
-    let value = match (weak.Upgrade()) {
+    const value = match (weak.Upgrade()) {
         Option.Some(owner) => owner.Get(),
         Option.None() => 0,
     };
@@ -44,16 +44,16 @@ fn dead(weak: Weak<int64>) {
 }
 
 fn exercise() {
-    let existing: Arc<int64> = Arc.New(4000000000);
-    let watcher = existing.Downgrade();
+    const existing: Arc<int64> = Arc.New(4000000000);
+    const watcher = existing.Downgrade();
     {
-        let copy = new ticket { serial: 2, payload: existing };
+        const copy = new ticket { serial: 2, payload: existing };
         AssertEq(watcher.StrongCount(), 2);
         AssertEq(copy.payload.Get(), existing.Get());
     }
     AssertEq(watcher.StrongCount(), 1);
     for i in 0..3 {
-        let repeated = new ticket { serial: 0, payload: existing };
+        const repeated = new ticket { serial: 0, payload: existing };
         AssertEq(watcher.StrongCount(), 2);
         if (i == 0) {
             continue;
@@ -61,8 +61,8 @@ fn exercise() {
         break;
     }
     AssertEq(watcher.StrongCount(), 1);
-    let early = release(false);
-    let replaced = release(true);
+    const early = release(false);
+    const replaced = release(true);
     dead(early);
     dead(replaced);
 }

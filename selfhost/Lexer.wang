@@ -84,7 +84,7 @@ fn scalar_text(n: int32) -> string {
     if (n >= 65536) { size = 4; lead = 240; }
     else if (n >= 2048) { size = 3; lead = 224; }
     else if (n >= 128) { size = 2; lead = 192; }
-    let raw = Bytes.New(size);
+    const raw = Bytes.New(size);
     var x = n;
     var i = size - 1;
     while (i > 0) {
@@ -97,7 +97,7 @@ fn scalar_text(n: int32) -> string {
 }
 
 fn hex_digit(c: string) -> int32 {
-    let digits = "0123456789abcdefABCDEF";
+    const digits = "0123456789abcdefABCDEF";
     var i: int32 = 0;
     while (i < digits.Len()) {
         if (digits.Substr(i, 1) == c) {
@@ -111,7 +111,7 @@ fn hex_digit(c: string) -> int32 {
 }
 
 fn span_text(src: [string], first: int32, end: int32) -> string {
-    let parts: List<string> = List.New();
+    const parts: List<string> = List.New();
     var k = first;
     while (k < end) {
         parts.Push(src[k]);
@@ -124,13 +124,13 @@ fn span_text(src: [string], first: int32, end: int32) -> string {
 // token; return the index just after the closing quote.
 fn scan_string(src: [string], i: int32, out: List<Token>, buffer: bool) -> int32 {
     var j: int32 = i + 1;
-    let parts: List<string> = List.New();
+    const parts: List<string> = List.New();
     var closed: int32 = 0;
     // Distinguish literal escaped braces from interpolation in the compiler.
     var interpolated: int32 = 0;
     var escaped: int32 = 0;
     while (j < src.Len()) {
-        let d = src[j];
+        const d = src[j];
         if (d == "\"") {
             if (buffer) {
                 out.Push(new Token { kind: 14, text: parts.Join(""), aux: 0 });
@@ -148,12 +148,12 @@ fn scan_string(src: [string], i: int32, out: List<Token>, buffer: bool) -> int32
             if (j + 1 >= src.Len()) {
                 Panic("selfhost lexer: dangling string escape at " + ToString(j));
             }
-            let e = src[j + 1];
+            const e = src[j + 1];
             if (e == "u") {
                 j += 2;
                 if (j >= src.Len() || src[j] != "\{") { Panic("selfhost lexer: invalid unicode escape"); }
                 j += 1;
-                let start = j;
+                const start = j;
                 var scalar: int32 = 0;
                 while (j < src.Len() && src[j] != "\}") {
                     scalar = scalar * 16 + hex_digit(src[j]);
@@ -185,10 +185,10 @@ fn radix_integer(src: [string], first: int32, radix: int64, out: List<Token>) ->
     var n: int64 = 0;
     var seen = false;
     while (j < src.Len()) {
-        let c = src[j];
+        const c = src[j];
         if (c == "_") { j += 1; continue; }
         if (!"0123456789abcdefABCDEF".Contains(c)) { break; }
-        let digit = hex_digit(c) as int64;
+        const digit = hex_digit(c) as int64;
         if (digit >= radix) { Panic("invalid binary digit"); }
         if (n > (9223372036854775807 - digit) / radix) { Panic("integer literal is too large"); }
         n = n * radix + digit;
@@ -202,7 +202,7 @@ fn radix_integer(src: [string], first: int32, radix: int64, out: List<Token>) ->
 
 fn scan_number(src: [string], i: int32, out: List<Token>) -> int32 {
     if (src[i] == "0" && i + 1 < src.Len()) {
-        let prefix = src[i + 1];
+        const prefix = src[i + 1];
         if (prefix == "x" || prefix == "X") { return radix_integer(src, i + 2, 16, out); }
         if (prefix == "b" || prefix == "B") { return radix_integer(src, i + 2, 2, out); }
     }
@@ -222,7 +222,7 @@ fn scan_number(src: [string], i: int32, out: List<Token>) -> int32 {
         if (j >= src.Len() || !is_digit(src[j])) { Panic("selfhost lexer: missing exponent digits"); }
         while (j < src.Len() && (is_digit(src[j]) || src[j] == "_")) { j += 1; }
     }
-    let digits = span_text(src, i, j).Replace("_", "");
+    const digits = span_text(src, i, j).Replace("_", "");
     out.Push(new Token { kind: kind, text: digits, aux: 0 });
     return j;
 }
@@ -231,7 +231,7 @@ fn scan_ident(src: [string], i: int32, out: List<Token>) -> int32 {
     var j: int32 = i;
     var text: string = "";
     while (j < src.Len()) {
-        let d = src[j];
+        const d = src[j];
         if (!is_letter(d) && !is_digit(d)) { break; }
         text = text + d;
         j += 1;
@@ -250,7 +250,7 @@ fn raw_end(src: [string], i: int32, out: List<Token>) -> int32 {
     }
     if (j == src.Len() || src[j] != "\"") { return i; }
     j += 1;
-    let start = j;
+    const start = j;
     while (j + close.Len() <= src.Len()) {
         if (src[j] == "\"" && span_text(src, j, j + close.Len()) == close) {
             out.Push(new Token { kind: 6, text: span_text(src, start, j), aux: 0 });
@@ -267,11 +267,11 @@ fn raw_end(src: [string], i: int32, out: List<Token>) -> int32 {
 pub fn tokenize(source: string) -> List<Token> {
     // Keep Unicode scalar positions, but avoid rescanning the source for
     // every character. This also exercises array indexing during bootstrap.
-    let src = source.Split("");
-    let out: List<Token> = List.New();
+    const src = source.Split("");
+    const out: List<Token> = List.New();
     var i: int32 = 0;
     while (i < src.Len()) {
-        let c = src[i];
+        const c = src[i];
         if (c == " " || c == "\t" || c == "\n" || c == "\r") {
             i += 1;
             continue;
@@ -295,7 +295,7 @@ pub fn tokenize(source: string) -> List<Token> {
             continue;
         }
         if (c == "r") {
-            let end = raw_end(src, i, out);
+            const end = raw_end(src, i, out);
             if (end != i) {
                 i = end;
                 continue;
@@ -306,7 +306,7 @@ pub fn tokenize(source: string) -> List<Token> {
             continue;
         }
         if (i + 1 < src.Len()) {
-            let two = src[i] + src[i + 1];
+            const two = src[i] + src[i + 1];
             if (is_two_char_symbol(two)) {
                 out.Push(new Token { kind: 3, text: two, aux: 0 });
                 i += 2;

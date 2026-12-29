@@ -3,11 +3,11 @@ fn emit_marker() -> int64 {
     return 7;
 }
 fn initialize() -> int64 {
-    let value = emit_marker();
+    const value = emit_marker();
     Panic("analysis initializer refused");
     return value;
 }
-let startup: int64 = initialize();
+const startup: int64 = initialize();
 fn main() -> int64 {
     Io.Println("entered main");
     return startup - 7;

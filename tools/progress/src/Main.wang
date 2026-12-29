@@ -8,7 +8,7 @@ fn fail(message: string) {
 }
 
 fn read_document(path: string) -> json {
-    let result = fs.read_text_result(path);
+    const result = fs.read_text_result(path);
     if (!Json.AsBool(Json.Get(result, "ok"))) {
         fail("cannot read: " + path);
         return Json.Object();
@@ -17,18 +17,18 @@ fn read_document(path: string) -> json {
 }
 
 fn main() {
-    let inputs = os.args();
+    const inputs = os.args();
     if (inputs.Len() < 1 || inputs.Len() > 2) {
         fail("usage: wang-progress ESTIMATE.json [WINDOWS-STABLE-RECEIPT.json]");
         return;
     }
-    let estimate = read_document(inputs.Get(0));
+    const estimate = read_document(inputs.Get(0));
     var receipt = Json.Object();
-    let has_receipt = inputs.Len() == 2;
+    const has_receipt = inputs.Len() == 2;
     if (has_receipt) {
         receipt = read_document(inputs.Get(1));
     }
-    let result = report.summarize(estimate, receipt, has_receipt);
+    const result = report.summarize(estimate, receipt, has_receipt);
     if (!result.ok) {
         fail(result.error);
         return;

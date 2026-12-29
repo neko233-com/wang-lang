@@ -8,12 +8,12 @@
 import minstd;
 
 fn main() {
-    let draw = minstd.draw_below(2147483646, 1073741824, 3);
+    const draw = minstd.draw_below(2147483646, 1073741824, 3);
     if (draw.index < 0) { Panic("no spawn ticket"); }
     AssertEq(draw.index, 856088760);
     AssertEq(draw.consumed, 3);
     AssertEq(draw.state, 856088761);
-    let next = minstd.draw_below(draw.state, 1073741824, 3);
+    const next = minstd.draw_below(draw.state, 1073741824, 3);
     AssertEq(next.index, 232763009);
 }
 ```
@@ -56,8 +56,8 @@ fn choose(seed: int32, budget: int32) -> minstd.Draw {
 }
 
 fn main() {
-    let held = choose(2147483646, 2);
-    let next = choose(held.state, 3);
+    const held = choose(2147483646, 2);
+    const next = choose(held.state, 3);
     Io.Println(next.index); // 856088760
 }
 ```
@@ -69,7 +69,7 @@ fn main() {
 若只保留了最后状态和每次调用的 `consumed`，按事件从新到旧倒带即可还原各个检查点，无需先求累计步数。[生成点示例](../examples/ReplaySpawns.wang)会从最后状态撤销两次生成，再向前重播，逐项核对两个结果的状态、索引和实际步数：
 
 ```wang
-let middle = minstd.rewind(232763010, 1); // 第二次只用一步
+const middle = minstd.rewind(232763010, 1); // 第二次只用一步
 AssertEq(middle, 856088761);
 AssertEq(minstd.rewind(middle, 3), 2147483646); // 第一次有两次拒绝
 AssertEq(minstd.rewind(middle, 1), 1964877853); // 退一个事件不等于退一步

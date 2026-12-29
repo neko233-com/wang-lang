@@ -3,31 +3,31 @@
 import minstd;
 
 fn spawn(state: int32) -> minstd.Draw {
-    let draw = minstd.draw_below(state, 1073741824, 16);
+    const draw = minstd.draw_below(state, 1073741824, 16);
     if (draw.index < 0) { Panic("spawn budget exhausted"); }
     return draw;
 }
 
 fn main() {
-    let seed: int32 = 2147483646;
-    let first = spawn(seed);
-    let second = spawn(first.state);
+    const seed: int32 = 2147483646;
+    const first = spawn(seed);
+    const second = spawn(first.state);
 
     // Reconstruct the checkpoint from the seed and the number of raw steps,
     // not the number of spawns: this first ticket required three attempts.
-    let checkpoint = minstd.advance(seed as int64, first.consumed as int64);
+    const checkpoint = minstd.advance(seed as int64, first.consumed as int64);
     AssertEq(checkpoint, first.state as int64);
     // Roll back from the latest checkpoint using only the two raw counts.
     // Replaying from there must reconstruct both complete spawn events.
-    let before_second = minstd.rewind(second.state as int64, second.consumed as int64);
-    let before_first = minstd.rewind(before_second, first.consumed as int64);
+    const before_second = minstd.rewind(second.state as int64, second.consumed as int64);
+    const before_first = minstd.rewind(before_second, first.consumed as int64);
     AssertEq(before_second, checkpoint);
     AssertEq(before_first, seed as int64);
-    let replayed = spawn(before_first as int32);
+    const replayed = spawn(before_first as int32);
     AssertEq(replayed.state, first.state);
     AssertEq(replayed.index, first.index);
     AssertEq(replayed.consumed, first.consumed);
-    let restored = spawn(replayed.state);
+    const restored = spawn(replayed.state);
     AssertEq(restored.state, second.state);
     AssertEq(restored.index, second.index);
     AssertEq(restored.consumed, second.consumed);

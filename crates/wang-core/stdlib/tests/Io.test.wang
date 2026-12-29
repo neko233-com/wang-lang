@@ -4,30 +4,30 @@ import os;
 
 @Test
 fn open_write_read_close_roundtrips() {
-    let dir = fs.temp_dir("io-rw");
-    let path = fs.join(dir, "a.txt");
-    let h = io.open(path, "w");
+    const dir = fs.temp_dir("io-rw");
+    const path = fs.join(dir, "a.txt");
+    const h = io.open(path, "w");
     io.write(h, "hello ");
     io.write(h, "wang");
     io.close(h);
 
     AssertEq(io.read_all(path), "hello wang");
 
-    let r = io.open(path, "r");
-    let chunk = io.read(r, 32);
+    const r = io.open(path, "r");
+    const chunk = io.read(r, 32);
     io.close(r);
     AssertEq(chunk, "hello wang");
 }
 
 @Test
 fn seek_walks_from_set_cur_end() {
-    let dir = fs.temp_dir("io-seek");
-    let path = fs.join(dir, "seek.bin");
-    let w = io.open(path, "w");
+    const dir = fs.temp_dir("io-seek");
+    const path = fs.join(dir, "seek.bin");
+    const w = io.open(path, "w");
     io.write(w, "0123456789");
     io.close(w);
 
-    let r = io.open(path, "r");
+    const r = io.open(path, "r");
     // whence 0 = start
     AssertEq(io.seek(r, 5, 0), 5);
     AssertEq(io.read(r, 5), "56789");
@@ -42,15 +42,15 @@ fn seek_walks_from_set_cur_end() {
 
 @Test
 fn writev_gathers_segments_into_one_write() {
-    let dir = fs.temp_dir("io-writev");
-    let path = fs.join(dir, "gather.bin");
-    let w = io.open(path, "w");
-    let buffers: List<string> = List.New();
+    const dir = fs.temp_dir("io-writev");
+    const path = fs.join(dir, "gather.bin");
+    const w = io.open(path, "w");
+    const buffers: List<string> = List.New();
     buffers.Push("0123");
     buffers.Push("4567");
     buffers.Push("89ab");
     buffers.Push("cdef");
-    let written = io.writev(w, buffers);
+    const written = io.writev(w, buffers);
     io.close(w);
     AssertEq(written, 16);
     AssertEq(io.read_all(path), "0123456789abcdef");
@@ -58,15 +58,15 @@ fn writev_gathers_segments_into_one_write() {
 
 @Test
 fn readv_fills_each_capacity_slot() {
-    let dir = fs.temp_dir("io-readv");
-    let path = fs.join(dir, "scatter.bin");
+    const dir = fs.temp_dir("io-readv");
+    const path = fs.join(dir, "scatter.bin");
     fs.write_text(path, "0123456789abcdef");
-    let r = io.open(path, "r");
-    let caps: List<int64> = List.New();
+    const r = io.open(path, "r");
+    const caps: List<int64> = List.New();
     caps.Push(4);
     caps.Push(4);
     caps.Push(8);
-    let parts = io.readv(r, caps);
+    const parts = io.readv(r, caps);
     io.close(r);
     AssertEq(parts.Len(), 3);
     AssertEq(parts.Get(0), "0123");
@@ -76,8 +76,8 @@ fn readv_fills_each_capacity_slot() {
 
 @Test
 fn async_wrappers_are_synchronous_roundtrip() {
-    let dir = fs.temp_dir("io-async");
-    let path = fs.join(dir, "async.txt");
+    const dir = fs.temp_dir("io-async");
+    const path = fs.join(dir, "async.txt");
     io.async_write(path, "sync-eval body");
     AssertEq(io.async_read(path), "sync-eval body");
     io.async_write_all(path, "second");
@@ -86,39 +86,39 @@ fn async_wrappers_are_synchronous_roundtrip() {
 
 @Test
 fn watch_poll_detects_size_and_mtime_change() {
-    let dir = fs.temp_dir("io-watch");
-    let path = fs.join(dir, "watched.txt");
+    const dir = fs.temp_dir("io-watch");
+    const path = fs.join(dir, "watched.txt");
     fs.write_text(path, "v1");
-    let prev = io.watch_snapshot(path);
+    const prev = io.watch_snapshot(path);
 
     fs.write_text(path, "v2 longer body");
-    let polled = io.watch_poll(path, prev);
+    const polled = io.watch_poll(path, prev);
     Assert(Json.AsBool(Json.Get(polled, "changed")));
 
-    let again = io.watch_poll(path, Json.Get(polled, "current"));
+    const again = io.watch_poll(path, Json.Get(polled, "current"));
     Assert(!Json.AsBool(Json.Get(again, "changed")));
 }
 
 @Test
 fn caller_driven_poll_loop_detects_mutation() {
-    let dir = fs.temp_dir("io-watch-loop");
-    let path = fs.join(dir, "loop.txt");
+    const dir = fs.temp_dir("io-watch-loop");
+    const path = fs.join(dir, "loop.txt");
     fs.write_text(path, "v1");
     var prev = io.watch_snapshot(path);
     // Round 1: unchanged.
-    let r1 = io.watch_poll(path, prev);
+    const r1 = io.watch_poll(path, prev);
     Assert(!Json.AsBool(Json.Get(r1, "changed")));
     prev = Json.Get(r1, "current");
     // Mutate between rounds, then poll again.
     fs.write_text(path, "v2 longer body");
-    let r2 = io.watch_poll(path, prev);
+    const r2 = io.watch_poll(path, prev);
     Assert(Json.AsBool(Json.Get(r2, "changed")));
 }
 
 @Test
 fn traversal_escape_still_rejected_through_sys_envelope() {
     // Regression: the io facade must not weaken fs sandbox containment.
-    let result = Sys.FsReadText("../secret");
+    const result = Sys.FsReadText("../secret");
     Assert(!Json.AsBool(Json.Get(result, "ok")));
     AssertEq(Json.AsString(Json.Get(result, "kind")), "SandboxViolation");
 }
@@ -131,31 +131,31 @@ fn absolute_path_escape_still_rejected() {
     } else {
         outside = "/etc";
     }
-    let result = Sys.FsReadText(outside);
+    const result = Sys.FsReadText(outside);
     Assert(!Json.AsBool(Json.Get(result, "ok")));
     AssertEq(Json.AsString(Json.Get(result, "kind")), "SandboxViolation");
 }
 
 @Test
 fn missing_file_opens_as_not_found() {
-    let dir = fs.temp_dir("io-missing");
-    let missing = Sys.FsOpenReader(fs.join(dir, "nope.txt"));
+    const dir = fs.temp_dir("io-missing");
+    const missing = Sys.FsOpenReader(fs.join(dir, "nope.txt"));
     Assert(!Json.AsBool(Json.Get(missing, "ok")));
     AssertEq(Json.AsString(Json.Get(missing, "kind")), "NotFound");
 }
 
 @Test
 fn append_mode_and_invalid_whence_envelope() {
-    let dir = fs.temp_dir("io-append");
-    let path = fs.join(dir, "append.txt");
-    let w = io.open(path, "a");
+    const dir = fs.temp_dir("io-append");
+    const path = fs.join(dir, "append.txt");
+    const w = io.open(path, "a");
     AssertEq(io.write(w, "first"), 5);
     AssertEq(io.write(w, "second"), 6);
     io.close(w);
     AssertEq(io.read_all(path), "firstsecond");
 
-    let r = io.open(path, "r");
-    let bad = Sys.FsSeek(r.handle, 0, 9);
+    const r = io.open(path, "r");
+    const bad = Sys.FsSeek(r.handle, 0, 9);
     Assert(!Json.AsBool(Json.Get(bad, "ok")));
     AssertEq(Json.AsString(Json.Get(bad, "kind")), "InvalidPath");
     io.close(r);
@@ -163,8 +163,8 @@ fn append_mode_and_invalid_whence_envelope() {
 
 @Test
 fn async_wrappers_share_sync_semantics_and_watch_uses_stat_envelope() {
-    let dir = fs.temp_dir("io-naming");
-    let path = fs.join(dir, "sync-eval.txt");
+    const dir = fs.temp_dir("io-naming");
+    const path = fs.join(dir, "sync-eval.txt");
     io.async_write(path, "alpha");
     AssertEq(io.read_all(path), "alpha");
     io.write_all(path, "beta");
@@ -173,10 +173,10 @@ fn async_wrappers_share_sync_semantics_and_watch_uses_stat_envelope() {
     io.async_write_all(path, "");
     AssertEq(io.async_read(path), "");
 
-    let snapshot = io.watch_snapshot(path);
+    const snapshot = io.watch_snapshot(path);
     AssertEq(Json.AsI64(Json.Get(snapshot, "size")), 0);
-    let missing = fs.join(dir, "absent.txt");
-    let stat = Sys.FsStat(missing, false);
+    const missing = fs.join(dir, "absent.txt");
+    const stat = Sys.FsStat(missing, false);
     Assert(!Json.AsBool(Json.Get(stat, "ok")));
     AssertEq(Json.AsString(Json.Get(stat, "kind")), "NotFound");
 }

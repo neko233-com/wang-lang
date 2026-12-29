@@ -8,12 +8,12 @@ fn must(value: bool) {
 }
 
 async fn counted(first: Task, step: Task, last: Task) {
-    let start = await first.Join();
+    const start = await first.Join();
     must(start);
     Io.Println("loop target pending");
     var sum = 0;
     for i in 0..3 {
-        let ready = await step.Join();
+        const ready = await step.Join();
         must(ready);
         sum += i + 1;
         Io.Println(i);
@@ -22,23 +22,23 @@ async fn counted(first: Task, step: Task, last: Task) {
         }
         Io.Println(10 + i);
     }
-    let done = await last.Join();
+    const done = await last.Join();
     must(done && sum == 3);
     Io.Println("loop converged");
 }
 
 fn main() {
-    let ready: Channel<int> = Channel.Create(3);
-    let ga: Channel<int> = Channel.Create(1);
-    let gb: Channel<int> = Channel.Create(1);
-    let gc: Channel<int> = Channel.Create(1);
-    let a = Task.Launch(gated, ready, ga);
-    let b = Task.Launch(gated, ready, gb);
-    let c = Task.Launch(gated, ready, gc);
+    const ready: Channel<int> = Channel.Create(3);
+    const ga: Channel<int> = Channel.Create(1);
+    const gb: Channel<int> = Channel.Create(1);
+    const gc: Channel<int> = Channel.Create(1);
+    const a = Task.Launch(gated, ready, ga);
+    const b = Task.Launch(gated, ready, gb);
+    const c = Task.Launch(gated, ready, gc);
     ready.Receive();
     ready.Receive();
     ready.Receive();
-    let worker = Task.LaunchResumable(counted, a, b, c);
+    const worker = Task.LaunchResumable(counted, a, b, c);
     Io.Println("loop baseline");
     while (!Fs.Exists("loop-release-first")) { Time.SleepMs(2); }
     ga.Send(1);

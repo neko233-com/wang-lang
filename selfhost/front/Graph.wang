@@ -32,31 +32,31 @@ class Project {
 
     fn locate(file: string, name: string) -> string {
         if (self.stdlib == "" && (name == "fs" || name == "os")) { return ""; }
-        let physical = builtin_source_file(name);
-        let standard = physical != "";
+        const physical = builtin_source_file(name);
+        const standard = physical != "";
         if (standard && self.stdlib != "") {
             var source = fs.join(self.stdlib, physical);
             if (!fs.exists(source)) { source = fs.join(self.stdlib, name + ".wang"); }
             self.register(source, "");
             return source;
         }
-        let owner = self.owners.Get(file);
-        let config = self.configs.Get(owner);
+        const owner = self.owners.Get(file);
+        const config = self.configs.Get(owner);
         if (!standard) { self.policy.require_module(name, file); }
         if (self.links.Has(name)) {
             if (config.paths.Has(name)) { Panic("ambiguous package link " + name); }
-            let source = fs.normalize(self.links.Get(name));
+            const source = fs.normalize(self.links.Get(name));
             self.register(source, "");
             return source;
         }
         if (standard && config.paths.Has(name)) { Panic("reserved standard package " + name); }
         if (!config.paths.Has(name)) { return ""; }
-        let path = config.paths.Get(name);
+        const path = config.paths.Get(name);
         if (path == "") { Panic("offline compiler cannot fetch git dependency " + name); }
-        let root = fs.join(modules.dirname(owner), path);
-        let key = fs.join(root, "wang.toml");
+        const root = fs.join(modules.dirname(owner), path);
+        const key = fs.join(root, "wang.toml");
         if (!self.configs.Has(key)) { self.configs.Set(key, manifest.load(key)); }
-        let source = fs.join(root, self.configs.Get(key).entry);
+        const source = fs.join(root, self.configs.Get(key).entry);
         self.register(source, key);
         return source;
     }
@@ -90,7 +90,7 @@ fn stem(path: string) -> string {
     var end: int32 = path.Len();
     var i: int32 = 0;
     while (i < path.Len()) {
-        let c = path.Substr(i, 1);
+        const c = path.Substr(i, 1);
         if (c == "/" || c == "\\") {
             start = i + 1;
             end = path.Len();
@@ -103,10 +103,10 @@ fn stem(path: string) -> string {
 }
 
 fn valid_alias(name: string) -> bool {
-    let letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_";
+    const letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_";
     var i: int32 = 0;
     while (i < name.Len()) {
-        let c = name.Substr(i, 1);
+        const c = name.Substr(i, 1);
         if (!letters.Contains(c) && (i == 0 || !"0123456789".Contains(c))) {
             return false;
         }
@@ -125,8 +125,8 @@ pub fn link(links: Map<string, string>, name: string, path: string) {
 }
 
 fn read_unit(path: string, project: Project) -> SourceUnit {
-    let nodes = parser.parse_program(fs.read_text(path));
-    let unit = new SourceUnit {
+    const nodes = parser.parse_program(fs.read_text(path));
+    const unit = new SourceUnit {
         path: path,
         nodes: nodes,
         dependencies: List.New(),
@@ -134,10 +134,10 @@ fn read_unit(path: string, project: Project) -> SourceUnit {
         packages: Map.New(),
         policy: project.policy,
     };
-    let base = modules.dirname(path);
+    const base = modules.dirname(path);
     var i: int32 = 0;
     while (i < nodes.Len()) {
-        let node = nodes.Get(i);
+        const node = nodes.Get(i);
         i += 1;
         if (node.kind != 8) {
             continue;
@@ -155,12 +155,12 @@ fn read_unit(path: string, project: Project) -> SourceUnit {
             Panic("selfhost graph: duplicate import alias " + alias + " in " + path);
         }
         if (node.aux == 1) {
-            let target = fs.join(base, node.name);
+            const target = fs.join(base, node.name);
             project.register(target, project.owners.Get(path));
             unit.files.Set(alias, target);
             unit.dependencies.Push(target);
         } else {
-            let target = project.locate(path, node.name);
+            const target = project.locate(path, node.name);
             if (target == "") {
                 unit.packages.Set(alias, node.name);
             } else {
@@ -178,7 +178,7 @@ fn visit(path: string, project: Project) -> Visit {
 
 // Explicit DFS: a long chain of files must not recurse through the Wang VM.
 pub fn resolve(entry: string) -> List<SourceUnit> {
-    let empty: Map<string, string> = Map.New();
+    const empty: Map<string, string> = Map.New();
     return resolve_linked(entry, empty);
 }
 
@@ -187,14 +187,14 @@ pub fn resolve_linked(entry: string, links: Map<string, string>) -> List<SourceU
 }
 
 pub fn resolve_project(input: string, links: Map<string, string>, stdlib: string, profile: string, override_entry: string) -> List<SourceUnit> {
-    let configs: Map<string, manifest.Config> = Map.New();
+    const configs: Map<string, manifest.Config> = Map.New();
     configs.Set("", manifest.empty());
     var owner = "";
     var root = fs.normalize(input);
     if (!input.EndsWith(".wang")) {
         owner = root;
         if (!input.EndsWith(".toml")) { owner = fs.join(root, "wang.toml"); }
-        let cfg = manifest.load(owner);
+        const cfg = manifest.load(owner);
         configs.Set(owner, cfg);
         var entry = cfg.entry;
         if (override_entry != "") { entry = override_entry; }
@@ -204,33 +204,33 @@ pub fn resolve_project(input: string, links: Map<string, string>, stdlib: string
         Panic("profile and entry require a project manifest");
     }
     if (stdlib != "") {
-        let names = links.Keys();
+        const names = links.Keys();
         var i: int32 = 0;
         while (i < names.Len()) {
             if (builtin_package(names[i])) { Panic("ambiguous standard package " + names[i]); }
             i += 1;
         }
     }
-    let project = new Project {
+    const project = new Project {
         links: links, stdlib: stdlib, configs: configs, owners: Map.New(),
         policy: manifest.select_policy(configs.Get(owner), profile)
     };
     project.register(root, owner);
-    let order: List<SourceUnit> = List.New();
-    let stack: List<Visit> = List.New();
-    let state: Map<string, int32> = Map.New();
+    const order: List<SourceUnit> = List.New();
+    const stack: List<Visit> = List.New();
+    const state: Map<string, int32> = Map.New();
     stack.Push(visit(root, project));
     state.Set(root, 1);
     while (stack.Len() > 0) {
-        let top = stack.Get(stack.Len() - 1);
-        let unit = top.unit;
+        const top = stack.Get(stack.Len() - 1);
+        const unit = top.unit;
         if (top.next == unit.dependencies.Len()) {
             state.Set(unit.path, 2);
             order.Push(unit);
             stack.Pop();
             continue;
         }
-        let path = unit.dependencies.Get(top.next);
+        const path = unit.dependencies.Get(top.next);
         top.next = top.next + 1;
         if (!state.Has(path)) {
             state.Set(path, 1);
@@ -239,7 +239,7 @@ pub fn resolve_project(input: string, links: Map<string, string>, stdlib: string
             var chain = "";
             var i: int32 = 0;
             while (i < stack.Len()) {
-                let parent = stack.Get(i);
+                const parent = stack.Get(i);
                 if (parent.unit.path == path || chain != "") {
                     chain = chain + parent.unit.path + " -> ";
                 }
@@ -252,14 +252,14 @@ pub fn resolve_project(input: string, links: Map<string, string>, stdlib: string
 }
 
 fn main() {
-    let args = os.args();
+    const args = os.args();
     if (args.Len() != 1) {
         Panic("usage: graph <entry.wang>");
     }
-    let units = resolve(args.Get(0));
+    const units = resolve(args.Get(0));
     var i: int32 = 0;
     while (i < units.Len()) {
-        let unit = units.Get(i);
+        const unit = units.Get(i);
         Io.Println(unit.path);
         i += 1;
     }

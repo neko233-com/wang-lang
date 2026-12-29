@@ -9,7 +9,7 @@ fn release(fire: Channel<int>, gate: Channel<int>) {
 }
 
 async fn continuation(target: Task, effects: Channel<int>) {
-    let ok = await target.Join();
+    const ok = await target.Join();
     if (ok) {
         effects.TrySend(1);
     }
@@ -21,29 +21,29 @@ fn parent(target: Task, children: Channel<Task>, effects: Channel<int>) {
 
 fn main() {
     for i in 0..100 {
-        let ready: Channel<int> = Channel.Create(1);
-        let gate: Channel<int> = Channel.Create(1);
-        let fire: Channel<int> = Channel.Create(1);
-        let children: Channel<Task> = Channel.Create(1);
-        let effects: Channel<int> = Channel.Create(2);
-        let target = Task.Launch(gate_worker, ready, gate);
+        const ready: Channel<int> = Channel.Create(1);
+        const gate: Channel<int> = Channel.Create(1);
+        const fire: Channel<int> = Channel.Create(1);
+        const children: Channel<Task> = Channel.Create(1);
+        const effects: Channel<int> = Channel.Create(2);
+        const target = Task.Launch(gate_worker, ready, gate);
         AssertEq(ready.Receive(), 1);
-        let scope = Task.LaunchScoped(parent, target, children, effects);
-        let child = children.Receive();
-        let trigger = Task.Launch(release, fire, gate);
+        const scope = Task.LaunchScoped(parent, target, children, effects);
+        const child = children.Receive();
+        const trigger = Task.Launch(release, fire, gate);
         fire.Send(1);
-        let accepted = scope.Cancel();
+        const accepted = scope.Cancel();
         Assert(trigger.Join());
         Assert(target.Join());
-        let scoped_ok = scope.Join();
-        let child_ok = child.Join();
+        const scoped_ok = scope.Join();
+        const child_ok = child.Join();
         Assert(!scope.IsFailed());
         Assert(!child.IsFailed());
         Assert(scope.IsCancelled() != scoped_ok);
         Assert(child.IsCancelled() != child_ok);
         Assert(accepted != scoped_ok);
         if (scoped_ok) { Assert(child_ok); }
-        let count = effects.Len();
+        const count = effects.Len();
         Assert(count <= 1);
         if (child_ok) { AssertEq(count, 1); }
         if (count == 1) { AssertEq(effects.Receive(), 1); }

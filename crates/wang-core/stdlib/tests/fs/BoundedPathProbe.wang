@@ -10,7 +10,7 @@ import "DeepPaths.wang" as paths;
 import "DeepFileOps.wang" as ops;
 
 fn Denied(file: string, n: int64, kind: string) {
-    let read = fs.read_byte_buf_limited(file, n);
+    const read = fs.read_byte_buf_limited(file, n);
     Assert(!read.ok && read.data.Len()==0);
     if (kind!="") { AssertEq(read.kind, kind); }
 }
@@ -18,29 +18,29 @@ fn Denied(file: string, n: int64, kind: string) {
 fn LongProject(folder: string) -> string {
     var deep = folder;
     for i in 0..10 { deep+="/反复加载资源和校验引用_角色动作和预载资源_场景层与高光贴图_" + ToString(i); }
-    let path = deep + "/动作数据.bin";
+    const path = deep + "/动作数据.bin";
     Assert(path.AsBytes().Len()>1024);
-    let expected = Crypto.HexDecodeBytes("ff001023800001");
+    const expected = Crypto.HexDecodeBytes("ff001023800001");
     fs.mkdir_all(deep);
     fs.write_byte_buf(path,expected);
-    let full=fs.join(deep,"动作数据.bin");
+    const full=fs.join(deep,"动作数据.bin");
     AssertEq(fs.normalize(path),full);
     Assert(fs.is_absolute(full) && fs.exists(path));
     AssertEq(Json.AsI64(Json.Get(fs.lstat(full),"size")),7);
     AssertEq(fs.read_byte_buf(path),expected);
-    let data=fs.read_byte_buf_limited(full,7);
+    const data=fs.read_byte_buf_limited(full,7);
     Assert(data.ok);
     AssertEq(data.data,expected);
     Denied(path,6,"LimitExceeded");
-    let original=os.cwd();
+    const original=os.cwd();
     os.set_cwd(fs.normalize(deep));
-    let here=os.cwd();
+    const here=os.cwd();
     Assert(!here.StartsWith("\\\\?\\"));
     AssertEq(fs.join(here,"动作数据.bin"),full);
     os.set_cwd(original);
     if(os.platform()=="windows"){
-        let before=fs.root();
-        let project=fs.normalize(deep);
+        const before=fs.root();
+        const project=fs.normalize(deep);
         AssertEq(fs.set_root_for_test(project),project);
         AssertEq(fs.read_byte_buf_limited("动作数据.bin",7).data,expected);
         Denied("../动作数据.bin",7,"SandboxViolation");
@@ -51,31 +51,31 @@ fn LongProject(folder: string) -> string {
 }
 
 fn main() {
-    let args=Os.Args();
+    const args=Os.Args();
     if(args.Len()==1 && args.Get(0)=="--windows-root"){ops.WindowsCase(false);return;}
     if(args.Len()==1 && args.Get(0)=="--windows-link"){ops.WindowsCase(true);return;}
     if(args.Len()==1 && args.Get(0)=="--local"){ops.CheckFiles(ops.LocalFolder(),false);return;}
     if(args.Len()==1 && args.Get(0)=="--atomic-limit"){ops.AtomicLimit();return;}
-    let folder = paths.Folder();
-    let full = folder + "/二进制.bin";
-    let empty = folder + "/空白.bin";
-    let bytesIn = Crypto.HexDecodeBytes("00ff80c3280001");
+    const folder = paths.Folder();
+    const full = folder + "/二进制.bin";
+    const empty = folder + "/空白.bin";
+    const bytesIn = Crypto.HexDecodeBytes("00ff80c3280001");
     fs.write_byte_buf(full, bytesIn);
     fs.write_byte_buf(empty, Bytes.New(0));
-    let exact = fs.read_byte_buf_limited(full, 7);
+    const exact = fs.read_byte_buf_limited(full, 7);
     if (!exact.ok) {
         AssertEq(exact.data.Len(), 0);
         Panic("bounded read unavailable: " + exact.kind);
     }
     AssertEq(exact.data, bytesIn);
-    let over = fs.read_byte_buf_limited(full, 6);
+    const over = fs.read_byte_buf_limited(full, 6);
     Assert(!over.ok);
     AssertEq(over.kind, "LimitExceeded");
     AssertEq(over.data.Len(), 0);
-    let zero = fs.read_byte_buf_limited(empty, 0);
+    const zero = fs.read_byte_buf_limited(empty, 0);
     Assert(zero.ok);
     AssertEq(zero.data.Len(), 0);
-    let nonempty = fs.read_byte_buf_limited(full, 0);
+    const nonempty = fs.read_byte_buf_limited(full, 0);
     Assert(!nonempty.ok);
     AssertEq(nonempty.kind, "LimitExceeded");
     AssertEq(nonempty.data.Len(), 0);
@@ -84,11 +84,11 @@ fn main() {
     Denied(folder,8,"");
     Denied("../outside.bin",8,"SandboxViolation");
     Denied(folder+"/missing",8,"NotFound");
-    let large=folder+"/boundary.bin";
-    let payload=Bytes.New(1048576);
+    const large=folder+"/boundary.bin";
+    const payload=Bytes.New(1048576);
     payload[0]=255;payload[4095]=192;payload[4096]=16;payload[1048575]=17;
     fs.write_byte_buf(large,payload);
-    let all=fs.read_byte_buf_limited(large,1048576);
+    const all=fs.read_byte_buf_limited(large,1048576);
     Assert(all.ok);
     AssertEq(all.data,payload);
     Denied(large,1048575,"LimitExceeded");
@@ -101,7 +101,7 @@ fn main() {
     Assert(fs.read_byte_buf_limited(full,7).ok);
     var project = "";
     for i in 0..args.Len(){
-        let mode=args.Get(i);
+        const mode=args.Get(i);
         if(mode=="--long"){project=LongProject(folder);}
         else if(mode=="--special"){
             Denied("ordinary-link.bin",32,"");

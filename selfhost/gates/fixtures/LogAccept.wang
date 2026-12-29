@@ -4,12 +4,12 @@ import fs;
 import os;
 
 fn main() {
-    let args = os.args();
+    const args = os.args();
     if (args.Len() < 1) {
         Io.Println("usage: log_accept.wang <output-path>");
         return;
     }
-    let path = args.Get(0);
+    const path = args.Get(0);
     Log.SetClock(1765372800000);
     Log.Configure(path, "info", 10485760, 7);
     Log.SetAppender("file");

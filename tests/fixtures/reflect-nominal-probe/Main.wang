@@ -10,8 +10,8 @@ fn probe(value: any, target: string) -> bool {
 }
 
 fn main() {
-    let buy: any = new bids.Order { units: 17 };
-    let sell: any = new asks.Order { units: 25 };
+    const buy: any = new bids.Order { units: 17 };
+    const sell: any = new asks.Order { units: 25 };
     AssertEq(Reflect.TypeOf(buy), "Order");
     AssertEq(Reflect.TypeOf(sell), "Order");
     Assert(Reflect.IsType(buy, "Bid"));
@@ -19,19 +19,19 @@ fn main() {
     Assert(probe(sell, "Ask"));
     Assert(!probe(buy, "Ask"));
 
-    let quote: any = new Quote { units: 42 };
+    const quote: any = new Quote { units: 42 };
     Assert(probe(quote, "Quote"));
     Assert(!probe(sell, "Quote"));
     Assert(!probe(quote, "Missing"));
     Assert(probe(buy, "Any"));
-    let label = new bids.string { units: 1 };
-    let venue = new bids.Channel { units: 2 };
+    const label = new bids.string { units: 1 };
+    const venue = new bids.Channel { units: 2 };
     Assert(!Reflect.IsType(label, "string"));
     Assert(!probe(venue, "Channel"));
     Assert(probe("order", "string"));
-    let pipe: Channel<int> = Channel.Create(1);
+    const pipe: Channel<int> = Channel.Create(1);
     Assert(probe(pipe, "Channel"));
     pipe.Close();
-    let typed = quote as Quote;
+    const typed = quote as Quote;
     Io.Println(typed.units);
 }

@@ -2,10 +2,10 @@
 // One eight-byte request and no more than one eight-byte reply per connection.
 
 fn read_sequence(packet: byte[]) -> int64 {
-    let low = packet.Get(1) as int64;
-    let second = packet.Get(2) as int64;
-    let third = packet.Get(3) as int64;
-    let high = packet.Get(4) as int64;
+    const low = packet.Get(1) as int64;
+    const second = packet.Get(2) as int64;
+    const third = packet.Get(3) as int64;
+    const high = packet.Get(4) as int64;
     return low + second * 256 + third * 65536 + high * 16777216;
 }
 
@@ -14,7 +14,7 @@ pub fn request_kind(packet: byte[], expected: int64) -> int32 {
     if (packet.Len() != 8) { return 0; }
     if (packet.Get(6) != 87 || packet.Get(7) != 49) { return 0; }
     if (read_sequence(packet) != expected) { return 0; }
-    let op = packet.Get(0);
+    const op = packet.Get(0);
     if (op == 1) { return 1; }
     if (op == 2 && packet.Get(5) == 0) { return 2; }
     return 0;
@@ -37,9 +37,9 @@ pub fn reply_octet(offset: int32, op: int32, sequence: int64, digest: int64) -> 
 }
 
 fn through_frame(value: int64) -> int64 {
-    let frame = Arena.Begin();
-    let slot: arenaref<int64> = frame.Alloc(value);
-    let result = slot.Get();
+    const frame = Arena.Begin();
+    const slot: arenaref<int64> = frame.Alloc(value);
+    const result = slot.Get();
     frame.End();
     return result;
 }
@@ -47,7 +47,7 @@ fn through_frame(value: int64) -> int64 {
 fn receive_one(socket: int64, packet: byte[]) -> bool {
     var used: int32 = 0;
     while (used < 8) {
-        let got = Net.TcpRecvInto(socket, packet, used, 8 - used);
+        const got = Net.TcpRecvInto(socket, packet, used, 8 - used);
         if (got <= 0 || got > 8 - used) { return false; }
         used += got;
     }
@@ -55,26 +55,26 @@ fn receive_one(socket: int64, packet: byte[]) -> bool {
 }
 
 fn send_one(socket: int64, op: int32, sequence: int64, digest: int64) -> bool {
-    let reply = Bytes.New(8);
+    const reply = Bytes.New(8);
     var offset: int32 = 0;
     while (offset < 8) {
         reply.Set(offset, reply_octet(offset, op, sequence, digest));
         offset += 1;
     }
-    let sent = Net.TcpSendWindow(socket, reply, 0, 8);
+    const sent = Net.TcpSendWindow(socket, reply, 0, 8);
     return sent == 8;
 }
 
 fn main() -> int32 {
-    let listener = Net.TcpListen("127.0.0.1:0");
+    const listener = Net.TcpListen("127.0.0.1:0");
     Io.Println("READY " + Net.LocalAddr(listener));
 
-    let packet = Bytes.New(8);
+    const packet = Bytes.New(8);
     var sequence: int64 = 0;
     var digest: int64 = 1;
     var accepted: int64 = 0;
     while (accepted < 1000000000) {
-        let socket = Net.TcpAccept(listener);
+        const socket = Net.TcpAccept(listener);
         accepted += 1;
         Net.SetTimeout(socket, 1000);
         var op: int32 = 0;

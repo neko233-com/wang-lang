@@ -17,10 +17,10 @@ fn mark_right(keys: Set<int32>) -> Set<int32> {
 }
 
 fn main() {
-    let left: Set<int32> = Set.New();
-    let right: Set<int32> = Set.New();
-    let empty: Set<int32> = Set.New();
-    let also_empty: Set<int32> = Set.New();
+    const left: Set<int32> = Set.New();
+    const right: Set<int32> = Set.New();
+    const empty: Set<int32> = Set.New();
+    const also_empty: Set<int32> = Set.New();
     Assert(empty == also_empty);
     Assert(!((empty != also_empty)));
     Assert(left.Add(1));
@@ -37,29 +37,29 @@ fn main() {
     Assert(right.Has(2));
     Assert(left.Has(1));
 
-    let first: Set<uint64> = Set.New();
-    let second: Set<uint64> = Set.New();
-    let max: uint64 = 18446744073709551615;
-    let high: uint64 = 9223372036854775808;
+    const first: Set<uint64> = Set.New();
+    const second: Set<uint64> = Set.New();
+    const max: uint64 = 18446744073709551615;
+    const high: uint64 = 9223372036854775808;
     Assert(first.Add(max));
     Assert(first.Add(high));
     Assert(second.Add(high));
     Assert(second.Add(max));
     Assert(wide_equal(first, second));
 
-    let text1: Set<string> = Set.New();
-    let text2: Set<string> = Set.New();
+    const text1: Set<string> = Set.New();
+    const text2: Set<string> = Set.New();
     Assert(text1.Add("member"));
     Assert(text2.Add("mem" + "ber"));
-    let view1: ReadOnlySet<string> = text1;
-    let view2: ReadOnlySet<string> = text2;
+    const view1: ReadOnlySet<string> = text1;
+    const view2: ReadOnlySet<string> = text2;
     Assert(!text_differs(view1, view2));
     Assert(text2.Remove("member"));
     Assert(text2.Add("other"));
     Assert(text_differs(view1, view2));
 
-    let flags: Set<bool> = Set.New();
-    let reordered: Set<bool> = Set.New();
+    const flags: Set<bool> = Set.New();
+    const reordered: Set<bool> = Set.New();
     Assert(flags.Add(true));
     Assert(flags.Add(false));
     Assert(reordered.Add(false));

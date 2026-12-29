@@ -1,9 +1,9 @@
 var trace: int64 = 0;
-let zero: any = 0;
-let snapshot: any = remember(zero, 1);
-let local_copy: any = read_local();
+const zero: any = 0;
+const snapshot: any = remember(zero, 1);
+const local_copy: any = read_local();
 var later: any = remember(3, 3);
-let last: any = remember(later, 4);
+const last: any = remember(later, 4);
 
 fn remember(value: any, step: int64) -> any {
     trace = trace * 10 + step;
@@ -14,7 +14,7 @@ fn read_local() -> any {
     if (false) {
         return later;
     }
-    let later: any = 7;
+    const later: any = 7;
     return remember(later, 2);
 }
 

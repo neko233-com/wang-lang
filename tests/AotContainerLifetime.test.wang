@@ -1,12 +1,12 @@
 fn make_list() -> List<int> {
-    let xs: List<int> = List.New();
+    const xs: List<int> = List.New();
     xs.Push(7);
     xs.Push(9);
     return xs;
 }
 
 fn make_map() -> Map<string, int> {
-    let m: Map<string, int> = Map.New();
+    const m: Map<string, int> = Map.New();
     m.Set("a", 11);
     return m;
 }
@@ -19,9 +19,9 @@ fn read_list(xs: List<int>) -> int {
 fn local_loop_containers_release_without_corruption() {
     var sink: int64 = 0;
     for i in 0..2000 {
-        let xs: List<int> = List.New();
-        let m: Map<string, int> = Map.New();
-        let s = "item-" + ToString(i);
+        const xs: List<int> = List.New();
+        const m: Map<string, int> = Map.New();
+        const s = "item-" + ToString(i);
         xs.Push(i);
         m.Set(s, i);
         sink += xs[0] + m.Get(s);
@@ -31,17 +31,17 @@ fn local_loop_containers_release_without_corruption() {
 
 @Test
 fn returned_and_aliased_locals_survive() {
-    let a = make_list();
+    const a = make_list();
     AssertEq(a.Len(), 2);
     AssertEq(a[0], 7);
     AssertEq(a[1], 9);
-    let alias = a;
+    const alias = a;
     alias.Push(11);
     AssertEq(a.Len(), 3);
     AssertEq(a[2], 11);
-    let m = make_map();
+    const m = make_map();
     AssertEq(m.Get("a"), 11);
-    let m2 = m;
+    const m2 = m;
     m2.Set("b", 13);
     AssertEq(m.Get("b"), 13);
     AssertEq(read_list(a), 10);
@@ -51,8 +51,8 @@ fn returned_and_aliased_locals_survive() {
 fn loop_transfers_release_locals_without_double_free() {
     var sum: int = 0;
     for i in 0..100 {
-        let xs: List<int> = List.New();
-        let m: Map<int, int> = Map.New();
+        const xs: List<int> = List.New();
+        const m: Map<int, int> = Map.New();
         xs.Push(i);
         m.Set(i, i * 2);
         if (i % 2 == 0) {
@@ -67,16 +67,16 @@ fn loop_transfers_release_locals_without_double_free() {
 }
 
 fn keys_snapshot_outlives_map() -> [string] {
-    let m: Map<string, int> = Map.New();
+    const m: Map<string, int> = Map.New();
     m.Set("a", 1);
     m.Set("b", 2);
     return m.Keys();
 }
 
 fn map_key_copy_outlives_inner_string() -> int {
-    let m: Map<string, int> = Map.New();
+    const m: Map<string, int> = Map.New();
     {
-        let s = "key-" + ToString(7);
+        const s = "key-" + ToString(7);
         m.Set(s, 42);
     }
     return m.Get("key-7");
@@ -84,7 +84,7 @@ fn map_key_copy_outlives_inner_string() -> int {
 
 @Test
 fn owned_map_keys_survive_snapshot_and_inner_scope_exit() {
-    let keys = keys_snapshot_outlives_map();
+    const keys = keys_snapshot_outlives_map();
     AssertEq(keys[0], "a");
     AssertEq(keys[1], "b");
     AssertEq(map_key_copy_outlives_inner_string(), 42);

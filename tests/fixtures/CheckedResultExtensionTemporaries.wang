@@ -13,17 +13,17 @@ fn delta_after_argument(value: int32, owner: Weak<int32>, before: int64) -> int3
 }
 
 fn read_result(first: Arc<int32>, flag: bool, second: Rc<int32>, delta: int32) -> Result<int32, int32> {
-    let sum = first.Get() + second.Get() + delta;
+    const sum = first.Get() + second.Get() + delta;
     if (flag) { return Result.Ok(sum); }
     return Result.Error(sum);
 }
 
 fn checked_ext(owner: Arc<int32>, other: Rc<int32>, flag: bool) -> Result<int32, int32> {
-    let watch_a = owner.Downgrade();
-    let watch_b = other.Downgrade();
-    let before_a = watch_a.StrongCount();
-    let before_b = watch_b.StrongCount();
-    let result = Result.Try(owner.Clone().read_result(
+    const watch_a = owner.Downgrade();
+    const watch_b = other.Downgrade();
+    const before_a = watch_a.StrongCount();
+    const before_b = watch_b.StrongCount();
+    const result = Result.Try(owner.Clone().read_result(
     flag_after_receiver(flag, watch_a, before_a),
     other.Clone(),
     delta_after_argument(1, watch_b, before_b)
@@ -39,14 +39,14 @@ fn borrowed_receiver(owner: Arc<int32>, other: Rc<int32>) -> Result<int32, int32
 }
 
 fn main() {
-    let owner = Arc.New(7);
-    let other = Rc.New(5);
-    let a = owner.Downgrade();
-    let b = other.Downgrade();
-    let before_a = a.StrongCount();
-    let before_b = b.StrongCount();
-    let expected_ok: Result<int32, int32> = Result.Ok(13);
-    let expected_err: Result<int32, int32> = Result.Error(13);
+    const owner = Arc.New(7);
+    const other = Rc.New(5);
+    const a = owner.Downgrade();
+    const b = other.Downgrade();
+    const before_a = a.StrongCount();
+    const before_b = b.StrongCount();
+    const expected_ok: Result<int32, int32> = Result.Ok(13);
+    const expected_err: Result<int32, int32> = Result.Error(13);
     trace = 0;
     Assert(checked_ext(owner, other, false) == expected_err);
     AssertEq(trace, 12);

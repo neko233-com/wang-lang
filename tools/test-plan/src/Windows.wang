@@ -3,16 +3,16 @@ import "Cli.wang" as cli;
 import "WindowsManifest.wang" as files;
 
 fn main() {
-    let selection = cli.options(os.args());
+    const selection = cli.options(os.args());
     if (!selection.ready) { return; }
-    let current = files.read(selection.current);
+    const current = files.read(selection.current);
     if (!current.ok) {
         cli.reject("cannot read " + selection.current + ": " + current.kind);
         return;
     }
     var prior = Json.Null();
     if (selection.compare || selection.case_results) {
-        let baseline = files.read(selection.baseline);
+        const baseline = files.read(selection.baseline);
         if (!baseline.ok) {
             cli.reject("cannot read " + selection.baseline + ": " + baseline.kind);
             return;

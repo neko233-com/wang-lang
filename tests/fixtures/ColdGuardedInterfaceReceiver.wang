@@ -23,7 +23,7 @@ class Deferred implements Reader {
 }
 
 fn select_guarded_reader(prefer: bool, gate: bool) -> int32 {
-    let receiver: Reader = match (prefer) {
+    const receiver: Reader = match (prefer) {
         true if (gate) => new Guarded { bias: 10 },
         true => new Fallback { bias: 20 },
         false => new Opposite { bias: 30 },
@@ -31,11 +31,11 @@ fn select_guarded_reader(prefer: bool, gate: bool) -> int32 {
     return receiver.sample();
 }
 
-let ready_source = b"abc";
-let ready: memview = ready_source.View();
-let first = select_guarded_reader(ready.Len() > 0, ready.Len() == 3);
-let later_source = b"four";
-let later: memview = later_source.View();
+const ready_source = b"abc";
+const ready: memview = ready_source.View();
+const first = select_guarded_reader(ready.Len() > 0, ready.Len() == 3);
+const later_source = b"four";
+const later: memview = later_source.View();
 
 fn main() {
     Io.Println(first);

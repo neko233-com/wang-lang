@@ -6,11 +6,11 @@
 import uri;
 
 fn main() {
-    let filters = uri.form("", 0);
+    const filters = uri.form("", 0);
     filters.add("tag", "new arrivals");
     filters.add("tag", "C++");
-    let ref = uri.escape("茶/42") + "?" + filters.text();
-    let link = uri.resolve("https://shop.test/v1/orders/", ref);
+    const ref = uri.escape("茶/42") + "?" + filters.text();
+    const link = uri.resolve("https://shop.test/v1/orders/", ref);
     if (!link.ok) { Panic(link.code); }
     Io.Println(link.text());
 }

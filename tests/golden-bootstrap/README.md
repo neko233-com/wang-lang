@@ -91,7 +91,7 @@ case green; a changed expectation is a language/compiler behaviour change and ne
 | `type-error` | `check` | stable type-mismatch diagnostic, exit 1 |
 | `parse-error` | `check` | stable parser diagnostics, exit 1 |
 | `runtime-error` | `run` | stable out-of-bounds diagnostic, exit 1 |
-| `test-runner` | `test -j 1` | `@test` discovery, summary line, normalised durations |
+| `test-runner` | `test -j 1` | `@Test` discovery, summary line, normalised durations |
 
 The corpus is intentionally small. It covers the `run`, `check` and `test`
 surfaces that a bootstrap compiler must match first.

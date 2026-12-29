@@ -21,9 +21,9 @@ fn bits(value: float32) -> uint32 {
 
 @Test
 fn lanes_are_evaluated_once_in_order_and_vectors_copy_by_value() {
-    let trace: List<int> = List.New();
-    let first = marked_vector(trace);
-    let second = first as float32x4;
+    const trace: List<int> = List.New();
+    const first = marked_vector(trace);
+    const second = first as float32x4;
     var changed = second;
     changed = Simd.MulFloat32(changed, Simd.Float32x4(2.0, 2.0, 2.0, 2.0));
     AssertEq(Simd.LaneFloat32(first, 3), 4.0);
@@ -33,18 +33,18 @@ fn lanes_are_evaluated_once_in_order_and_vectors_copy_by_value() {
     AssertEq(trace[1], 2);
     AssertEq(trace[2], 3);
     AssertEq(trace[3], 4);
-    let zero = Simd.LaneFloat32(marked_vector(trace), 0);
+    const zero = Simd.LaneFloat32(marked_vector(trace), 0);
     AssertEq(zero, 1.0);
     AssertEq(trace.Len(), 8);
 }
 
 @Test
 fn checked_float_lanes_round_binary32_without_fusing_multiply_and_add() {
-    let tiny = Math.Float32FromBits(1);
-    let neg_zero = Math.Float32FromBits(0x8000_0000);
-    let plus_inf = Math.Float32FromBits(0x7f80_0000);
-    let minus_inf = Math.Float32FromBits(0xff80_0000);
-    let sum = add_vec(
+    const tiny = Math.Float32FromBits(1);
+    const neg_zero = Math.Float32FromBits(0x8000_0000);
+    const plus_inf = Math.Float32FromBits(0x7f80_0000);
+    const minus_inf = Math.Float32FromBits(0xff80_0000);
+    const sum = add_vec(
     Simd.Float32x4(16777216.0, tiny, neg_zero, plus_inf),
     Simd.Float32x4(1.0, tiny, neg_zero, minus_inf)
     );
@@ -53,9 +53,9 @@ fn checked_float_lanes_round_binary32_without_fusing_multiply_and_add() {
     Assert(bits(Simd.LaneFloat32(sum, 2)) == 0x8000_0000);
     Assert(bits(Simd.LaneFloat32(sum, 3)) == 0x7fc0_0000);
 
-    let above_one = Math.Float32FromBits(0x3f80_0001);
-    let below_one = Math.Float32FromBits(0x3f7f_ffff);
-    let separate = rounded_then_added(
+    const above_one = Math.Float32FromBits(0x3f80_0001);
+    const below_one = Math.Float32FromBits(0x3f7f_ffff);
+    const separate = rounded_then_added(
     Simd.Float32x4(above_one, 2.0, -3.0, 4.0),
     Simd.Float32x4(below_one, 3.0, 2.0, 5.0),
     Simd.Float32x4(-1.0, 1.0, 2.0, 3.0)

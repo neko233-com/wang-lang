@@ -2,11 +2,11 @@ import os;
 
 // Model the players array in a room checkpoint; no clock, file or network.
 fn checkpoint() {
-    let room = Json.Parse(r#"{"players":[{"id":"save"},null,{"id":"二号🙂"}]}"#);
-    let alias = room;
-    let before = room.Get("players");
-    let second = "players[\u{3000}+01\u{00A0}]";
-    let fourth = "players[\u{202F}3\u{2009}]";
+    const room = Json.Parse(r#"{"players":[{"id":"save"},null,{"id":"二号🙂"}]}"#);
+    const alias = room;
+    const before = room.Get("players");
+    const second = "players[\u{3000}+01\u{00A0}]";
+    const fourth = "players[\u{202F}3\u{2009}]";
     Assert(Json.Has(room, second));
     Assert(!room.Has(fourth));
     Io.Println(room.Get(second).TypeName() + ":" + Json.Type(Json.Get(room, fourth)));
@@ -22,14 +22,14 @@ fn checkpoint() {
 }
 
 fn main() {
-    let args = os.args();
+    const args = os.args();
     if (args.Len() == 0) {
         checkpoint();
         return;
     }
     AssertEq(args.Len(), 1);
-    let key = args.Get(0);
-    let doc = Json.Array();
+    const key = args.Get(0);
+    const doc = Json.Array();
     if (key == "depth") {
         var path = "";
         for i in 0..128 {

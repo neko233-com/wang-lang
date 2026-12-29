@@ -1,10 +1,10 @@
 import utf8;
 
 fn scalar_case(point: int32, hex: string) {
-    let data = Crypto.HexDecodeBytes(hex);
+    const data = Crypto.HexDecodeBytes(hex);
     AssertEq(utf8.width(point), data.Len());
     AssertEq(Crypto.HexEncode(utf8.encode(point)), hex);
-    let guarded = Bytes.New(data.Len() + 2);
+    const guarded = Bytes.New(data.Len() + 2);
     guarded[0] = 170;
     guarded[data.Len() + 1] = 255;
     AssertEq(utf8.put_scalar(guarded, 1, point), data.Len());
@@ -14,7 +14,7 @@ fn scalar_case(point: int32, hex: string) {
     Assert(utf8.valid(data));
     AssertEq(utf8.count(data), 1);
     AssertEq(utf8.first_error(data), -1);
-    let item = utf8.read(data, 0);
+    const item = utf8.read(data, 0);
     AssertEq(item.point, point);
     AssertEq(item.size, data.Len());
 }
@@ -39,7 +39,7 @@ fn utf8_scalar_boundaries() {
 
 @Test
 fn utf8_byte_offsets_and_stream_cuts() {
-    let data = Bytes.FromString("aé字🍵");
+    const data = Bytes.FromString("aé字🍵");
     AssertEq(utf8.count(data), 4);
     AssertEq(utf8.read(data, 1).point, 233);
     AssertEq(utf8.read(data, 3).point, 23383);
@@ -49,7 +49,7 @@ fn utf8_byte_offsets_and_stream_cuts() {
     AssertEq(utf8.read(data, data.Len()).size, 0);
     var i: int32 = 0;
     while (i <= data.Len()) {
-        let state = utf8.validator();
+        const state = utf8.validator();
         Assert(state.feed(data.Slice(0, i)));
         Assert(state.feed(Bytes.New(0)));
         Assert(state.feed(data.Slice(i, data.Len())));
@@ -64,12 +64,12 @@ fn utf8_byte_offsets_and_stream_cuts() {
 }
 
 fn bad_sequence(hex: string) {
-    let data = Crypto.HexDecodeBytes("616263" + hex);
+    const data = Crypto.HexDecodeBytes("616263" + hex);
     AssertEq(utf8.count(data), -1);
     AssertEq(utf8.first_error(data), 3);
     Assert(!utf8.valid(data));
     AssertEq(utf8.read(data, 3).size, 0);
-    let state = utf8.validator();
+    const state = utf8.validator();
     var i: int32 = 0;
     while (i < data.Len()) {
         state.feed(data.Slice(i, i + 1));
@@ -94,8 +94,8 @@ fn utf8_strict_sequences_and_incomplete_eof() {
     bad_sequence("f5808080");
     bad_sequence("f09080");
     bad_sequence("ff");
-    let state = utf8.validator();
-    let prefix = Crypto.HexDecodeBytes("61ed");
+    const state = utf8.validator();
+    const prefix = Crypto.HexDecodeBytes("61ed");
     Assert(state.feed(prefix));
     prefix[1] = 224;
     Assert(!state.feed(Crypto.HexDecodeBytes("a080")));
@@ -105,7 +105,7 @@ fn utf8_strict_sequences_and_incomplete_eof() {
 
 @Test
 fn utf8_scalar_window_preflight_and_guards() {
-    let packet = Crypto.HexDecodeBytes("ff11223344");
+    const packet = Crypto.HexDecodeBytes("ff11223344");
     AssertEq(utf8.put_scalar(packet, 2, 1114111), 0);
     AssertEq(utf8.put_scalar(packet, -1, 65), 0);
     AssertEq(utf8.put_scalar(packet, packet.Len(), 0), 0);
@@ -131,10 +131,10 @@ fn utf8_scalar_window_preflight_and_guards() {
 
 @Test
 fn utf8_validator_window_all_cuts_and_retry() {
-    let packet = Crypto.HexDecodeBytes("ff61c3a9e5ad97f09f8db5ff");
+    const packet = Crypto.HexDecodeBytes("ff61c3a9e5ad97f09f8db5ff");
     var cut: int32 = 0;
     while (cut <= 10) {
-        let stream = utf8.validator();
+        const stream = utf8.validator();
         Assert(stream.feed_window(packet, 1, cut));
         Assert(stream.feed_window(packet, packet.Len(), 0));
         Assert(!stream.feed_window(packet, -1, 1));
@@ -155,8 +155,8 @@ fn utf8_validator_window_all_cuts_and_retry() {
 
 @Test
 fn utf8_validator_window_logical_error_position() {
-    let stream = utf8.validator();
-    let packet = Crypto.HexDecodeBytes("ffff61edff");
+    const stream = utf8.validator();
+    const packet = Crypto.HexDecodeBytes("ffff61edff");
     Assert(stream.feed_window(packet, 2, 2));
     packet[3] = 224;
     Assert(!stream.feed_window(Crypto.HexDecodeBytes("ffa080"), 1, 2));
@@ -165,7 +165,7 @@ fn utf8_validator_window_logical_error_position() {
     Assert(!stream.feed_window(packet, 2, 1));
     Assert(!stream.finish());
     AssertEq(stream.error_at(), 1);
-    let partial = utf8.validator();
+    const partial = utf8.validator();
     Assert(partial.feed(b"ab"));
     Assert(partial.feed_window(Crypto.HexDecodeBytes("fff0908080"), 1, 3));
     Assert(!partial.finish());
@@ -188,11 +188,11 @@ fn conversion_failed(result: utf8.Transcoded, code: string, at: int32) {
 }
 
 fn field_case(text: string, le: string, be: string) {
-    let src = Crypto.HexDecodeBytes("aa" + text + "ff");
-    let little = Crypto.HexDecodeBytes("bb" + le + "dd");
-    let big = Crypto.HexDecodeBytes("cc" + be + "ee");
-    let n = src.Len() - 2;
-    let m = little.Len() - 2;
+    const src = Crypto.HexDecodeBytes("aa" + text + "ff");
+    const little = Crypto.HexDecodeBytes("bb" + le + "dd");
+    const big = Crypto.HexDecodeBytes("cc" + be + "ee");
+    const n = src.Len() - 2;
+    const m = little.Len() - 2;
     converted(utf8.to_utf16_le(src, 1, n, m), le);
     converted(utf8.to_utf16_be(src, 1, n, m), be);
     converted(utf8.from_utf16_le(little, 1, m, n), text);
@@ -212,19 +212,19 @@ fn utf16_explicit_endian_roundtrip_at_unaligned_offsets() {
     // Preserve initial/interior FEFF, a zero and decomposed e + acute.
     field_case("efbbbf0065cc81efbbbfefbfbe", "fffe000065000103fffefeff", "feff000000650301fefffffe");
     // The same pair of bytes is not a byte-order switch.
-    let mark = Crypto.HexDecodeBytes("feff");
+    const mark = Crypto.HexDecodeBytes("feff");
     converted(utf8.from_utf16_le(mark, 0, 2, 3), "efbfbe");
     converted(utf8.from_utf16_be(mark, 0, 2, 3), "efbbbf");
 }
 
 @Test
 fn utf16_byte_windows_limits_and_independent_outputs() {
-    let packet = Crypto.HexDecodeBytes("ffefbbbf0041cc");
+    const packet = Crypto.HexDecodeBytes("ffefbbbf0041cc");
     conversion_failed(utf8.to_utf16_be(packet, 1, 5, 5), "byte_limit", -1);
-    let field = utf8.to_utf16_be(packet, 1, 5, 6);
+    const field = utf8.to_utf16_be(packet, 1, 5, 6);
     converted(field, "feff00000041");
     conversion_failed(utf8.from_utf16_be(field.data, 0, 6, 4), "byte_limit", -1);
-    let decoded = utf8.from_utf16_be(field.data, 0, 6, 5);
+    const decoded = utf8.from_utf16_be(field.data, 0, 6, 5);
     packet[1] = 0;
     converted(field, "feff00000041");
     field.data[0] = 0;
@@ -240,8 +240,8 @@ fn utf16_byte_windows_limits_and_independent_outputs() {
 }
 
 fn malformed_wide(le: string, be: string) {
-    let little = Crypto.HexDecodeBytes("ff4100" + le);
-    let big = Crypto.HexDecodeBytes("ff0041" + be);
+    const little = Crypto.HexDecodeBytes("ff4100" + le);
+    const big = Crypto.HexDecodeBytes("ff0041" + be);
     conversion_failed(utf8.from_utf16_le(little, 1, little.Len() - 1, 0), "invalid_utf16", 3);
     conversion_failed(utf8.from_utf16_be(big, 1, big.Len() - 1, 128), "invalid_utf16", 3);
 }
@@ -256,7 +256,7 @@ fn utf16_surrogates_and_incomplete_units_fail_at_sequence_start() {
     malformed_wide("00d800d8", "d800d800");
     malformed_wide("ffdb00e0", "dbffe000");
     malformed_wide("00d80000", "d8000000");
-    let le = Crypto.HexDecodeBytes("ff410036833cd875dfcc");
+    const le = Crypto.HexDecodeBytes("ff410036833cd875dfcc");
     conversion_failed(utf8.from_utf16_le(le, 1, 5, 0), "invalid_utf16", 5);
     conversion_failed(utf8.from_utf16_le(le, 1, 6, 0), "invalid_utf16", 5);
     conversion_failed(utf8.from_utf16_le(le, 1, 7, 0), "invalid_utf16", 5);
@@ -266,15 +266,15 @@ fn utf16_surrogates_and_incomplete_units_fail_at_sequence_start() {
 
 @Test
 fn utf16_conversion_rejects_invalid_utf8_before_output_limit() {
-    let bad: [string] = ["80", "c080", "df", "e09fbf", "eda080", "e18061", "f08fbfbf", "f4908080", "f5808080", "f09080", "ff"];
+    const bad: [string] = ["80", "c080", "df", "e09fbf", "eda080", "e18061", "f08fbfbf", "f4908080", "f5808080", "f09080", "ff"];
     var i: int32 = 0;
     while (i < bad.Len()) {
-        let packet = Crypto.HexDecodeBytes("ff6162" + bad[i]);
+        const packet = Crypto.HexDecodeBytes("ff6162" + bad[i]);
         conversion_failed(utf8.to_utf16_le(packet, 1, packet.Len() - 1, 0), "invalid_utf8", 3);
         conversion_failed(utf8.to_utf16_be(packet, 1, packet.Len() - 1, 128), "invalid_utf8", 3);
         i += 1;
     }
-    let src = Crypto.HexDecodeBytes("ff41e88cb6f09f8db5ff");
+    const src = Crypto.HexDecodeBytes("ff41e88cb6f09f8db5ff");
     conversion_failed(utf8.to_utf16_be(src, 1, 7, 8), "invalid_utf8", 5);
     converted(utf8.to_utf16_be(src, 1, 8, 8), "00418336d83cdf75");
 }

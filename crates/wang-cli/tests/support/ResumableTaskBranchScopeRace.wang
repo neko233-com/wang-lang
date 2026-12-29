@@ -14,45 +14,45 @@ fn arm(ready: bool, out: Channel<int>, marker: int) {
 }
 
 async fn branch(first: Task, left: Task, right: Task, out: Channel<int>) {
-    let choice = await first.Join();
+    const choice = await first.Join();
     out.TrySend(1);
     if (choice) {
-        let ready = await left.Join();
+        const ready = await left.Join();
         arm(ready, out, 2);
     } else {
-        let ready = await right.Join();
+        const ready = await right.Join();
         arm(ready, out, -2);
     }
-    let done = await first.Join();
+    const done = await first.Join();
     out.TrySend(3);
 }
 
 fn parent(first: Task, left: Task, pipe: Channel<Task>, out: Channel<int>) {
-    let right = pipe.Receive();
+    const right = pipe.Receive();
     pipe.Send(Task.LaunchResumable(branch, first, left, right, out));
     out.Send(10);
 }
 
 fn main() {
     for i in 0..100 {
-        let ready: Channel<int> = Channel.Create(3);
-        let ga: Channel<int> = Channel.Create(1);
-        let gl: Channel<int> = Channel.Create(1);
-        let gr: Channel<int> = Channel.Create(1);
-        let out: Channel<int> = Channel.Create(3);
-        let fire: Channel<int> = Channel.Create(1);
-        let children: Channel<Task> = Channel.Create(1);
-        let a = Task.Launch(gated, ready, ga);
-        let l = Task.Launch(gated, ready, gl);
-        let r = Task.Launch(gated, ready, gr);
+        const ready: Channel<int> = Channel.Create(3);
+        const ga: Channel<int> = Channel.Create(1);
+        const gl: Channel<int> = Channel.Create(1);
+        const gr: Channel<int> = Channel.Create(1);
+        const out: Channel<int> = Channel.Create(3);
+        const fire: Channel<int> = Channel.Create(1);
+        const children: Channel<Task> = Channel.Create(1);
+        const a = Task.Launch(gated, ready, ga);
+        const l = Task.Launch(gated, ready, gl);
+        const r = Task.Launch(gated, ready, gr);
         ready.Receive();
         ready.Receive();
         ready.Receive();
-        let take_left = i % 2 == 0;
+        const take_left = i % 2 == 0;
         children.Send(r);
-        let scope = Task.LaunchScoped(parent, a, l, children, out);
+        const scope = Task.LaunchScoped(parent, a, l, children, out);
         AssertEq(out.Receive(), 10);
-        let waiting = children.Receive();
+        const waiting = children.Receive();
         if (take_left) {
             ga.Send(1);
             Assert(a.Join());
@@ -63,17 +63,17 @@ fn main() {
         AssertEq(out.Receive(), 1);
         var selected = gl;
         if (!take_left) { selected = gr; }
-        let trigger = Task.Launch(release, fire, selected);
+        const trigger = Task.Launch(release, fire, selected);
         fire.Send(1);
-        let accepted = scope.Cancel();
+        const accepted = scope.Cancel();
         Assert(trigger.Join());
-        let scope_ok = scope.Join();
-        let child_ok = waiting.Join();
+        const scope_ok = scope.Join();
+        const child_ok = waiting.Join();
         Assert(!scope.IsFailed());
         Assert(!waiting.IsFailed());
         Assert(accepted != scope_ok);
         if (scope_ok) { Assert(child_ok); }
-        let count = out.Len();
+        const count = out.Len();
         Assert(count <= 2);
         if (child_ok) { AssertEq(count, 2); }
         if (count > 0) {

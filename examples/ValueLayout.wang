@@ -9,8 +9,8 @@ fn translated(v: Vector3) -> Vector3 {
 }
 
 fn main() {
-    let original = new Vector3 { x: 1.0, y: 2.0, z: 3.0 };
-    let moved = translated(original);
+    const original = new Vector3 { x: 1.0, y: 2.0, z: 3.0 };
+    const moved = translated(original);
     Io.Println(original.x);
     Io.Println(moved.x);
 }

@@ -35,9 +35,9 @@ fn global_nonzero() -> bool {
 }
 
 fn main() {
-    let high32: uint64 = 4294967296;
-    let high63: uint64 = 9223372036854775808;
-    let max: uint64 = 18446744073709551615;
+    const high32: uint64 = 4294967296;
+    const high63: uint64 = 9223372036854775808;
+    const max: uint64 = 18446744073709551615;
     Assert(!signed_nonzero(256));
     Assert(signed_nonzero(-129));
     Assert(!word_nonzero(0));

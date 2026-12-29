@@ -6,9 +6,9 @@
 
 ```powershell
 wang script -e '6 * 7'
-wang script -e 'let who = args[0]; "Hello, {who}!"' -- 王
+wang script -e 'const who = args[0]; "Hello, {who}!"' -- 王
 wang script -e 'import datetime; datetime.is_leap_year(2028)'
-'let n = 21', 'n * 2' | wang script -
+'const n = 21', 'n * 2' | wang script -
 '  pear ', ' apple ' | wang script --each -e '"{lineNo}: {line.Trim()}"'
 ```
 
@@ -24,8 +24,8 @@ if (args.Len() != 1) {
     Io.Eprintln("expected a path")
     return 2
 }
-let path = args[0]
-let body = fs.read_text(path)
+const path = args[0]
+const body = fs.read_text(path)
 Io.Println("{path}: {body.Len()}")
 ```
 
@@ -49,7 +49,7 @@ wang format report.script.wang --check
 
 ```powershell
 '{"user.id":42}' | wang script --input -e 'Json.Order.Get(Json.Order.Parse(input), args[0])' -- user.id
-' OK a ', ' ERR b ' | wang script --each -e 'let t = line.Trim(); if (t.StartsWith("ERR ")) { Io.Println(t) }'
+' OK a ', ' ERR b ' | wang script --each -e 'const t = line.Trim(); if (t.StartsWith("ERR ")) { Io.Println(t) }'
 ```
 
 `--input` 把整段数据读入内存，保留空串、引号和实际收到的换行。调用端 shell 可能自行补换行。处理大文件或持续到来的日志请用 `--each`，不要为每行启动一个进程。**裸 `wang script -` 是执行源码**，不要传入未信任数据。见[实测与原始样本](script-benchmark/README.md)。
@@ -70,7 +70,7 @@ wang format report.script.wang --check
 
 ## 语义和边界
 
-- 顶层普通 `let`、`var` 是隐式入口的局部变量。可定义普通函数和类型；辅助函数不能捕获入口局部变量，显式传参。导入模块、函数体和类型声明仍用正常语法。
+- 顶层普通 `const`、`var` 是隐式入口的局部变量。可定义普通函数和类型；辅助函数不能捕获入口局部变量，显式传参。导入模块、函数体和类型声明仍用正常语法。
 - 自由语句与 import 在完整表达式后的换行、右花括号或文件末尾可省略分号。同一行需分号分隔；可继续解析的多行表达式不会被按行切断。显式 `return` 后换行即空返回。
 - 无脚本级 `return` 时，最后一个未写分号的表达式自动输出非 void 的值。写分号则不回显；`Io.Println` 不重复输出。存在脚本级 return 时改用退出码模式：显式输出用 `Io.Println`，`return 7` 传递 7，空返回及正常结束返回 0。脚本错误为 1。
 - `--each` 提供 `line: string`（除换行外保留原文）和 `lineNo: int`（从 1 开始）。每行局部变量重新创建，已加载模块和全局状态共享；空行保留，末尾无换行也处理。空输入不执行行体。非零返回或错误立即停止，运行错误附带输入记录编号。不要在此模式再用 `Io.ReadLine()` 消费相同的输入流。

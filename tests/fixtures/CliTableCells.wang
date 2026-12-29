@@ -1,7 +1,7 @@
 import cli;
 
 fn main() {
-    let table = cli.table(["K", "S"], true);
+    const table = cli.table(["K", "S"], true);
     var cells: [string] = ["A\u{001f}B", "95"];
     table.add_row(cells);
     cells[0] = "A";

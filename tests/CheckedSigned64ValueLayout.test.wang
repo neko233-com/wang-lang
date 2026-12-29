@@ -58,17 +58,17 @@ fn wrap_tick(delta: int64) -> WrappedTick64 {
 }
 
 fn main() {
-    let minimum: int64 = -9223372036854775808;
-    let maximum: int64 = 9223372036854775807;
-    let negative: int64 = -4294967297;
+    const minimum: int64 = -9223372036854775808;
+    const maximum: int64 = 9223372036854775807;
+    const negative: int64 = -4294967297;
     var current = frame_sample(minimum);
-    let saved = current;
-    let pair = tick_pair(negative, maximum);
+    const saved = current;
+    const pair = tick_pair(negative, maximum);
     AssertEq(order, 1234);
     AssertEq(saved.tag, 2147483648 as uint32);
     AssertEq(saved.delta, minimum);
 
-    let signed32: int32 = -9;
+    const signed32: int32 = -9;
     current = new FrameDelta64 { tag: 1, delta: signed32 };
     AssertEq(current.delta, -9);
     AssertEq(saved.delta, minimum);
@@ -77,10 +77,10 @@ fn main() {
     AssertEq(tick_at(pair, 1), maximum);
     AssertEq(pair.ticks[1], maximum);
 
-    let stamp = aligned_stamp(negative);
+    const stamp = aligned_stamp(negative);
     AssertEq(stamp.tag, 7 as uint32);
     AssertEq(stamp.ticks[0], negative);
-    let nested = wrap_tick(saved.delta);
+    const nested = wrap_tick(saved.delta);
     AssertEq(nested.tick.value, minimum);
     AssertEq(nested.tag, 5 as uint32);
 
