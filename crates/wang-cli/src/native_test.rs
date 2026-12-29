@@ -247,7 +247,11 @@ fn run_file(
     budget: Option<Duration>,
     cache_dir: Option<&Path>,
 ) -> Result<Report, String> {
+    let test_frontend_started = std::time::Instant::now();
     let build = testing::build_test(file, options.profile)?;
+    if std::env::var_os("WANG_AOT_TIMING").is_some() {
+        eprintln!("[timing] native-test-frontend-us={}", test_frontend_started.elapsed().as_micros());
+    }
     let entries = wang_aot::select_tests(&build.program, filter)?;
     if entries.is_empty() {
         return Ok(Report::default());
@@ -381,7 +385,7 @@ pub fn run(
         println!("no *.test.wang files found");
         return Ok(());
     }
-    let runtime = wang_aot::NativeTestRuntime::default();
+    let runtime = wang_aot::NativeTestRuntime::for_batch(files.len(), jobs);
     let results = testing::parallel_files(files, jobs, |file| {
         run_file(file, filter, verbose, options, &runtime, budget, cache_dir)
     })?;

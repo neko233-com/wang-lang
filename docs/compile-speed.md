@@ -172,3 +172,75 @@ edits amortize it. Public wrappers remain ineligible. A full checked
 interface/export query graph and persisted native build artifacts remain
 separate work. Exact core parse-cache tests 23/23 and CLI check-session
 8/8 both passed on this compiler. No broader frozen production signoff.
+
+## Process-owned Apple arm64 native test runtime sharing
+
+An isolated native-test output previously compiled the same two embedded C
+runtime files independently for every uncached ordinary native test file.
+This optimization shares only those two ordinary homogeneous C objects
+within one eligible Mac arm64 native-test command. Each test still gets
+ordinary source discovery/check/ownership, its own AOT codegen, object,
+link, executable and actual test execution. Nothing is persisted or
+trusted from a previous process. Windows/Linux, standalone build-bin,
+other targets, plugin/appended-host/TLS/H2/H3 variants and explicit compiler
+paths retain their prior routes. `WANG_MACOS_TEST_RUNTIME_REUSE=0` disables
+sharing only.
+
+The default Apple Clang admission uses root-owned fixed tool paths and
+exact SDK/resource and target/version identity, full command environment,
+ordinary driver argument receipt and exact transitive SDK header stamps.
+The two preprocessing passes must agree in their dependency listing and
+SHA256 of actual bytes, with unchanged source/header identity; the prepared
+object is private, read-only Mach-O arm64, with recorded digest, and each use
+revalidates environment/tool/SDK/driver/header identities and object bytes.
+Custom includes/configs, arbitrary compiler paths and ambiguous or changed
+inputs fall back to ordinary compilation. The scope trusts immutable
+system-installed tooling/SDK (not a hostile concurrent root administrator).
+No arbitrary project headers or persistent content-addressed cache.
+
+Initial ordinary exact fa4ad0eb baseline 3 files/one worker was 4.136 s,
+without C-specific timers. Early experimental 01ddb581 shared candidate
+had the expected 6→2 C compile count (3/3 exact test output; explicit
+CC=/usr/bin/cc fallback 6/0), but was **slower**: 5.129→7.186 s.
+Actual isolated root Apple Clang 127,819,376-byte SHA-256 measurement:
+unoptimized Rust digest 4,640,655 μs versus fixed root-owned
+`/usr/bin/openssl dgst -sha256 -binary` 53,108 μs, exact digest equality.
+The platform digest is fed a bounded held file, before/after exact
+handle/path/tool stamps and 32-byte output required, stripped environment
+and no shell/ambient PATH or config. No digest/verification removed.
+Oversize input refused. Four focused AOT checks passed (depfile refusal,
+tool/path refusal, same-size replacement rejection and digest equality),
+plus independent measured admission test 1/1.
+
+Corrected candidate a92ab857 measured same binary A/B (each output exact
+case ID, value marker and result, fresh scratch). Two distinct fixture
+source SHA256 values: three files
+`3d355d3b03e4ba9a9515132ab44a6fe14cb00ce19a6ceb67cce0ac97c739e854`,
+eight files `31d4e304fcaac018fc6367c066cbaa47b546105a9069f66f41e1059831f646ff`.
+
+| Files / requested workers | Disable → share wall seconds | Ordinary C → shared C | Result |
+| --- | ---: | ---: | --- |
+| 3 / 1 (reverse order) | 3.609 → 3.378 | 6 → 2 | 3/3 each; small ~6.4% observation |
+| 3 / 2 | 2.448 → 2.047 | 6 → 2 | 3/3 each; ~16.4% observation |
+| 8 / 2 | 5.732 → 2.332 | 16 → 2 | 8/8 each; ~59.3% observation |
+| 8 / 4 | 2.995 → 2.086 | 16 → 2 | 8/8 each; ~30.4% observation |
+| 3 / 4 | 1.383 → 1.999 | 6 → 2 | 3/3 each; **~44.6% slower, rejected** |
+
+Default admission is deliberately conservative: >=3 files with effective
+workers 1–2; >=8 with 3–4; higher/unmeasured worker counts ordinary.
+The exact final compiler SHA-256
+`dfcf9d9e75e08f1c0b124199db22c6e70b78bc9afe0b9bfc68e4a271c417c407`
+re-tested 3 files/requested4: ordinary C6/shared0 in both modes, 3/3
+exact outcomes (no speed claim for the variable wall times).
+At 8 files/requested4 (reverse order), wall **3.104→2.064 s (~33.5%)**;
+16 ordinary C compiles→2 shared compiles and 8 validated uses, identical
+8/8 results both modes. Tool capture 135 ms, two preprocessed preparations
+83+211 ms, two actual C compilation/verification phases 287+861 ms,
+per-use verification 81–85 ms, link 34–39 ms each. These phases are not
+additive wall because workers run in parallel. The explicit custom compiler
+path retained six ordinary compiles/zero shared uses, exact 3/3.
+All intermediate private temp outputs were cleaned. Reproduce with
+`scripts/verify-native-runtime-speed.py --compiler PATH --compiler-sha256 SHA --compare --files 8 --jobs 4`
+and `--expect-fallback --files 3 --jobs 4`. These are small Mac native
+test observations, not universal build-bin, Linux/Windows, or production
+signoff. Persistent artifact and checked IR build reuse remain separate.

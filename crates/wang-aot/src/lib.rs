@@ -55,6 +55,8 @@ mod h3_link;
 mod zig_cc;
 #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "musl"))]
 mod musl_test_runtime;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+mod macos_test_runtime;
 #[cfg(test)]
 mod class_equality_tests;
 #[cfg(test)]
@@ -10561,11 +10563,23 @@ pub fn build_selected_tests(build: &Build, out_dir: &Path, filter: Option<&str>)
 }
 
 /// One process-owned runtime scope for a parallel native test command.
-/// Only the x64 musl hosted lane can prepare shared C objects.
+/// Ordinary x64 musl and sufficiently large Mac arm64 batches can share C objects.
 #[derive(Default)]
 pub struct NativeTestRuntime {
     #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "musl"))]
     musl: musl_test_runtime::Session,
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    macos: Option<macos_test_runtime::Session>,
+}
+
+impl NativeTestRuntime {
+    pub fn for_batch(_file_count: usize, _jobs: usize) -> Self {
+        Self {
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            macos: macos_test_runtime::batch_admitted(_file_count, _jobs).then(macos_test_runtime::Session::default),
+            ..Self::default()
+        }
+    }
 }
 
 pub fn build_selected_tests_with_runtime(
@@ -10589,10 +10603,15 @@ fn build_selected_tests_impl(
         return Err(AotError::config("no eligible `@Test` functions found"));
     }
     let stem = sanitize_file(&build.name);
+    let test_codegen_started = std::time::Instant::now();
     let compiler = AotCompiler::new(build, false, None, entries, false)
         .map_err(AotError::unsupported)?;
     let self_link_win64 = compiler.self_link_win64;
     let (object, _, whm) = compiler.compile().map_err(AotError::unsupported)?;
+    if std::env::var_os("WANG_AOT_TIMING").is_some() {
+        eprintln!("[timing] native-test-codegen-us={}", test_codegen_started.elapsed().as_micros());
+    }
+    let test_object_started = std::time::Instant::now();
     let triple = Triple::host();
     let obj_name = if triple.binary_format == BinaryFormat::Coff {
         format!("{stem}.obj")
@@ -10618,6 +10637,9 @@ fn build_selected_tests_impl(
         ""
     };
     let exe_path = out_dir.join(format!("{stem}{suffix}"));
+    if std::env::var_os("WANG_AOT_TIMING").is_some() {
+        eprintln!("[timing] native-test-object-us={}", test_object_started.elapsed().as_micros());
+    }
     if let Some(prepared) = prepared {
         linker::write_prepared_pe(prepared, &exe_path)?;
     } else {
@@ -10663,6 +10685,13 @@ fn link_hosted(
             return check_linked_executable(exe);
         }
     }
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    if !cross && !plugins && !appended_host && !tls_link::required(obj)? && !h2_link::required(obj)? && !h3_link::required(obj)? {
+        if let Some((runtime, types)) = _test_runtime.and_then(|session| session.macos.as_ref()?.objects(target)) {
+            link_hosted_posix(obj, exe, runtime, types, target, false, None, None, None)?;
+            return check_linked_executable(exe);
+        }
+    }
     let cache = dir.join(".wang-aot");
     fs::create_dir_all(&cache)
         .map_err(|e| AotError::config(format!("cannot create AOT cache {}: {}", cache.display(), e)))?;
@@ -10703,7 +10732,12 @@ fn link_hosted(
         defines.push("WANG_HOST_APPENDED");
     }
     runtime_cache::materialize(&runtime_obj, &source, |from, to| {
-        compile_c(from, to, &defines, target, cross, "")
+        let started = std::time::Instant::now();
+        compile_c(from, to, &defines, target, cross, "")?;
+        if std::env::var_os("WANG_AOT_TIMING").is_some() {
+            eprintln!("[timing] hosted-runtime-c=compiled base duration_us={}", started.elapsed().as_micros());
+        }
+        Ok(())
     })?;
     /* Lane-owned type/runtime helpers: separate obj until the in-tree
      * self-linker merges multiple objects. */
@@ -10717,7 +10751,12 @@ fn link_hosted(
     let stem = format!("runtime_types_{:016x}", hash.finish());
     let rt_types_obj = cache.join(format!("{stem}.{obj_ext}"));
     runtime_cache::materialize(&rt_types_obj, &source, |from, to| {
-        compile_c(from, to, &[], target, cross, "")
+        let started = std::time::Instant::now();
+        compile_c(from, to, &[], target, cross, "")?;
+        if std::env::var_os("WANG_AOT_TIMING").is_some() {
+            eprintln!("[timing] hosted-runtime-c=compiled types duration_us={}", started.elapsed().as_micros());
+        }
+        Ok(())
     })?;
 
     let cross_sync_obj = if cross && target.operating_system == OperatingSystem::Windows {
@@ -10866,8 +10905,12 @@ fn link_hosted_posix(
     if cfg!(target_os = "linux") {
         linux_link_flags(&mut command, target, dynamic_linux);
     }
+    let started = std::time::Instant::now();
     let output = command.output()
         .map_err(|e| spawn_error(&cc, &e, "C linker", Some(host_cc_suggestion(&cc))))?;
+    if std::env::var_os("WANG_AOT_TIMING").is_some() {
+        eprintln!("[timing] hosted-link-us={}", started.elapsed().as_micros());
+    }
     if !output.status.success() {
         return Err(AotError::toolchain_failure(format!(
             "AOT link failed:\n{}",

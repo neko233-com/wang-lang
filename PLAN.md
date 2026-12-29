@@ -154,6 +154,7 @@
 - [x] 同编译器安全 A/B control（fa4ad0eb）：WANG_CHECK_OWNERSHIP_MEMO=0 与默认，5模块241函数，warm 12帧中位2.365→0.754ms、max2.716→0.992ms，每次 ownership check1→0；21帧及6个唯一 cold 状态字节一致、历史负例各2/2。仅关闭复用不关闭实际检查。
 - [x] 窄直接导入普通 i64 私有函数检查复用（fa4ad0eb）：5模块185函数8次真实叶子实现编辑，body_checks185→5/replays0→180，全局 ownership仍1；签名变化0重放，每模式11帧各11 cold 字节相同。leaf 中位3.477→3.280ms（约5.7%），初次11.392→11.873ms；不是普适build提速。core23/23、CLI8/8，实际 VM/WBC 新实现/alias结果与cold一致，WANG_CHECK_BODY_REPLAY=0仅禁用复用。PascalCase public wrapper不具资格，通用接口图仍待。
 - [ ] 接口与实现指纹分离：按安全依赖边发布 checked public export；叶子仅实现变更时复用已证明不变的下游接口查询，真实变更依赖传播；泛型、宏、导入闭包、全局/布局、所有权推断与生成代码指纹按实际语义触发失效。不得将不重跑错误检查或失效代码冒充增量。
+- [x] Mac arm64 单命令 native-test 普通 C runtime 双对象共享（dfcf9d9e）：默认保守门槛1–2 worker≥3文件、3–4 worker≥8文件，其余原路径；真实3-j4早期共享慢44.6%已拒绝，最终自动普通6/0；8-j4 exact A/B 3.104→2.064s、C16→2且8/8同结果，早期8-j2 59.3%、3-j2 16.4%、3-j1约6.4%。工具实际127.8MB SHA同值4.641s→0.053s，保留工具/SDK/header/driver/对象验证、私有只读对象和自定义CC普通回退。仅Mac同命令 scoped native tests，不宣称 build-bin或跨平台（[阶段计时及拒绝样本](docs/compile-speed.md)）。
 - [ ] check→build/test/Agent 批次复用，严格复用已检查内容+权限+编译器/选项+模块策略；不重做可安全复用的 parse/check/lowering；保持独立 action key 与产物 hash 及 recompute 校验、可删除共享本机缓存、版本无效即冷构建。
 - [ ] 分阶段计时/可回归基准：同一冻结候选及前版在 Mac、Windows x64、Linux x64 各实测小/中型固定语料，冷构建/热重复/叶子实现修改/公开签名变化、失败与恢复；输出 parse/check/ownership/lowering/codegen/object/link 分项、语义/IR/产物缓存 hit/miss 与可观察失效、读量和执行结果。当前 AOT 已有前端聚合、codegen/object/link 局部 timing；真正分解和可移植增量 native 缓存仍需实现。报告原始分布/中位/P95，区分 OS 文件缓存及进程 startup；只使用有界样例，不虚报规模加速或 20%。
 - [ ] 基于真实热点推进模块并行及关键路径、增量原生编译/链接，确定性产物与错误拒绝对照；接口/产物安全稳定后再考虑持久化跨进程查询，避免重复缓存序列化成本或无限增长。
