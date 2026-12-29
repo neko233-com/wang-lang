@@ -51,3 +51,10 @@ fn main() {
 - `write_float16_le/be(data, offset, value)` 和 `put_float16_le/be(data, offset, value)` 从 **float32** 按最接近值舍入，中点取末位为偶数的结果。不是从 float64 直接舍入。有限输入的绝对值在 65504 到 65520（不含）时写最大同号有限值，达到 65520 时写同号无穷。最小正次正规值是 2⁻²⁴；绝对值不超过 2⁻²⁵ 时写同号零。NaN 写为 `0x7e00`，无穷保留符号。
 - 窗口有效时 put 返回 2，即使有舍入或溢出。偏移非法或空间不足时返回 0，缓冲保持原样，可以更换窗口重试。每次检查只覆盖本字段；要一次写一对 UV，先像[顶点示例](../examples/HalfVertices.wang)一样检查 4 字节空间。
 - 每字段只用整数和已有 Math 位转换，不构造中间字节缓冲。非正规范围的处理最多循环 11 次。需要保留任意 NaN 载荷时，用 `binary.read_le(data, offset, 2)` 等整数接口。
+
+
+## Portable numeric acceptance
+
+Run `python3 scripts/verify-numeric-corpus.py --compiler /absolute/path/to/wang --compiler-sha256 EXACT_SHA256` on POSIX. The existing `ScalarFloatOrder.wang` body is used unchanged, with only its entry exposed as a test. The expected output is extracted from the original Windows Rust fixture's independent 28 IEEE word values and signed int8 minimum control; no duplicate arithmetic implementation. Three existing numeric suites (Fma32 specials/subnormal, fixed float32x4 reduction, signed wrap/divrem/shift and checked failure tasks) are copied into an owned temporary group. Strict checking and sequential source VM/WBC/native test runs verify exact file/case identities and golden output; the native route requires actual native test case count and output. WBC uses complete images, zero unsupported; a first differing byte is diagnosed for available golden output. The same bounded process-group helper as the UTF-8 corpus cleans owned scratch.
+
+Mac arm64 actual receipt: four strict source files, source VM/WBC/native each **14/14** including exactly 29 output rows (28 unsigned IEEE words and one signed control). Compiler SHA-256 `a8fc3a07379ba3a10f11ef987bf60c45a7c3ac60bcbd9b97c313472514d9b536` (typed delegate 7aac7092); scalar source `629f41617cd0752139af9df2d5a13d3191dc1776e2d3cacdce5e9a3450c334dd`, independent golden `623990f9a5178b0f15ffb3b800d36b677788ef5edda67cb17aaa8c3aeb87d561`. Not a current frozen Windows/Linux signoff, general float ABI, every SIMD type or full numerical regression.

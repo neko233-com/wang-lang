@@ -58,6 +58,7 @@
 
 - [x] `75b8338f`：受检局部标量快照闭包，直接作用域调用、精确拒绝逃逸等不支持形态；实际 Mac strict VM/WBC/native 与 Linux x64 静态夹具通过。
 - [x] `d6f585b4` 真实局部运行时具名标量委托：同签名复制/赋值、0–4 个窄/宽整数、bool/浮点实参及标量/void 返回；WBC 代际句柄/规范值校验、native 有类型间接调用。Mac strict+VM/WBC/native 各2/2，核心定向4/4、内部2/2；显式函数参数返回、环境捕获、逃逸、FFI 与全平台仍单独待验（[委托契约](docs/runtime-scalar-delegate.md)）。
+- [x] `7aac7092` 私有普通同步函数显式标量 `fn(...)->...` 型变量/参数/返回及受检调用边界；WBC section19 必需标记和真实错误签名/代际拒绝、Cranelift 内部有类型 ABI。Mac strict VM/WBC/native 各1/1，core3/3 + prior4/4；公开宿主 ABI、闭包捕获/容器/任务等未泛化（[委托契约](docs/runtime-scalar-delegate.md)）。
 - [ ] 一般匿名函数/闭包、引用捕获、逃逸与跨线程限制、ABI/调用约定、热更换代后的旧闭包寿命。
 - [ ] 命名函数引用之外的一等委托/函数值调用与错误处理；保持 `@NoAlloc` 等证明边界不被静默破坏。
 
@@ -142,6 +143,7 @@
 - [x] `f3247b22` 只读 [21 P0 最终矩阵](docs/final-candidate-matrix.md)：所有领域与实际 tracked 测试入口对应，7 项优先复审、14 项仍有实施缺口；`python3 scripts/final-candidate-plan.py --check-markdown` 可验证，给定精确 commit/CLI SHA 且干净源码才判 frozen preflight。Windows 已有单次 `verify-main.ps1 -Stable`，Linux Kiri 离线工具链/资源上限与结构化收据仍需预检，不把规划脚本当作执行结果。
 - [x] 10,000 帧纯整数独立 oracle：逐帧状态与 rolling 摘要、最终 state=192/digest=18430，注入首帧/第 2500/末帧偏差精确定位；Mac strict source check、source VM/WBC/native 各 2/2。最终矩阵新增只读 `--recheck-plan ready|all`，按 Cargo package 去重并分隔 Wang 夹具、平台脚本和延后的全量目标；仍需同候选 Windows x64/Linux x64 实跑，不把局部结果计入签收。
 - [x] 复用旧 UTF8 Windows corpus 与独立 298 字节 golden，新增 POSIX 有界验收脚本：Mac strict、source VM/WBC/native 各 24/24（1 精确输出、23 应拒绝），组合字符、NUL、ZWJ、UTF-8 相对字节位置和边界，首分歧字节诊断；Linux x64 Kiri 忙暂缓，同候选 Windows/Linux 仍未签收（[UTF-8 门禁](docs/utf8.md)）。
+- [x] 复用旧 IEEE28+有符号最小值 golden 与三个已有小型 FMA/固定归约/整数回绕及失败任务测试组，新增 POSIX 有界验收脚本；Mac 四文件 strict、source VM/WBC/native 各14/14，零 unsupported，golden 输出 29 行精确。同冻结 Windows/Linux 及全数值回归仍待（[数值验收](docs/binary-float.md)）。
 - [ ] 冻结候选上的完整 VM/native/WBC 对拍（正例、边界、拒绝、恢复），各平台分别留证；不为单平台结果冒充全平台。
 - [ ] 长稳与性能：解析/装载变异输入、并发取消、热更回滚、服务长跑、固定输入回放；记录吞吐/延迟/峰值/产物大小。
 - [ ] 文档、规格、测试与实现同步；发布资产/安装脚本/校验和/许可证一致，禁止覆盖历史资产。

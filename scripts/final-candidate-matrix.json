@@ -113,7 +113,7 @@
     {
       "id": "ir",
       "status": "implementation-gap",
-      "evidence": "Checked statement/constructor/match/store plans and bounded VM/native control-flow differential. Scoped scalar snapshot closure 75b8338f and local runtime-selected named scalar delegates d6f585b4, checked exact WBC descriptors/real indirect native calls; actual Mac strict three-lane2/2 for delegates.",
+      "evidence": "Checked statement/constructor/match/store plans and bounded VM/native control-flow differential. Scoped scalar snapshot closure 75b8338f and local runtime-selected named scalar delegates d6f585b4, checked exact WBC descriptors/real indirect native calls; actual Mac strict three-lane2/2 for delegates. Private explicit scalar fn type and parameter/return ABI 7aac7092 (section19 and wrong-signature verifier guards, direct runtime-selected calls), Mac three lanes1/1.",
       "gap": "Not all source and WBC/native paths use common typed IR; exceptional edges/unwind, closures, broad generics/task paths and cleanup not unified.",
       "paths": [
         "crates/wang-core/tests/ir_flow_contract.rs",
@@ -126,7 +126,9 @@
         "crates/wang-core/tests/scoped_scalar_closure.rs",
         "crates/wang-cli/tests/scoped_scalar_closure.rs",
         "crates/wang-core/tests/runtime_scalar_delegate.rs",
-        "tests/RuntimeScalarDelegate.test.wang"
+        "tests/RuntimeScalarDelegate.test.wang",
+        "crates/wang-core/tests/typed_delegate_boundary.rs",
+        "tests/TypedDelegateBoundary.test.wang"
       ]
     },
     {
@@ -228,7 +230,7 @@
     {
       "id": "numbers",
       "status": "ready-for-domain-recheck",
-      "evidence": "Existing exact widths, NaN/negative zero, binary32 FMA/fold and scalar/SIMD reduction fixtures; earlier Win64 numeric gate historical.",
+      "evidence": "Existing exact widths, NaN/negative zero, binary32 FMA/fold and scalar/SIMD reduction fixtures; earlier Win64 numeric gate historical. Portable exact existing IEEE28+signed control and Fma32 special/subnormal, fixed ordered reduction, signed wrap/divrem/shift and failure-task group, Mac strict and source VM/WBC/native each14/14.",
       "gap": "Repeat identical goldens on frozen current VM/WBC/native and actual two host lanes. Check minimum signed, subnormals, NaN, −0, FMA and fixed reduction; no mixed unsignoff inference.",
       "paths": [
         "crates/wang-core/tests/numeric_failure_edges.rs",
@@ -240,7 +242,11 @@
         "crates/wang-cli/tests/scalar_float_order.rs",
         "tests/CheckedWideIntegerLiterals.test.wang",
         "tests/NumbersSimdSum.test.wang",
-        "tests/NumbersInt32SumWide.test.wang"
+        "tests/NumbersInt32SumWide.test.wang",
+        "scripts/verify-numeric-corpus.py",
+        "tests/NumbersFma32Specials.test.wang",
+        "tests/NumbersFloat32x4Reduction.test.wang",
+        "tests/NumbersIntegerWrap.test.wang"
       ]
     },
     {
