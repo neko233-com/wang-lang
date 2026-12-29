@@ -41,54 +41,45 @@ pub class Int32Table {
     readonly columns: int32;
     readonly data: bytes;
 
+    fn layout() -> Int32Layout {
+        return new Int32Layout { rows: self.rows, columns: self.columns, size: self.data.Len() };
+    }
+
     fn offset(column: int32, row: int32, width: int32) -> int32 {
-        if (column < 0 || column >= self.columns || row < 0 || row > self.rows - width) {
-            Panic("soa: column or row out of bounds");
-        }
-        if (self.data.Len() != byte_count(self.rows, self.columns)) {
-            Panic("soa: inconsistent buffer size");
-        }
-        return (column * self.rows + row) * 4;
+        return int32_offset(self.layout(), self.data.Len(), column, row, width);
     }
 
     pub fn get(column: int32, row: int32) -> int32 {
-        return binary.read_signed_le(self.data, self.offset(column, row, 1), 4) as int32;
+        const at = self.offset(column, row, 1);
+        if (at < 0) { return 0; }
+        return binary.read_signed_le(self.data, at, 4) as int32;
     }
 
     pub fn set(column: int32, row: int32, value: int32) {
-        binary.write_signed_le(self.data, self.offset(column, row, 1), 4, value as int64);
+        const at = self.offset(column, row, 1);
+        if (at < 0) { return; }
+        binary.write_signed_le(self.data, at, 4, value as int64);
     }
 
     pub fn load4(column: int32, row: int32) -> int32x4 {
-        return Simd.Load(self.data, self.offset(column, row, 4));
+        const at = self.offset(column, row, 4);
+        if (at < 0) { return Simd.Int32x4(0, 0, 0, 0); }
+        return Simd.Load(self.data, at);
     }
 
     pub fn store4(column: int32, row: int32, value: int32x4) {
-        Simd.Store(self.data, self.offset(column, row, 4), value);
+        const at = self.offset(column, row, 4);
+        if (at < 0) { return; }
+        Simd.Store(self.data, at, value);
     }
 
     // Reject invalid tables and ranges before calculating any byte offset.
     fn contains_rows(start: int32, count: int32) -> bool {
-        if (self.rows < 0 || self.columns < 1 || self.rows > 536870911 / self.columns) {
-            return false;
-        }
-        if (start < 0 || count < 0 || start > self.rows - count) {
-            return false;
-        }
-        return self.data.Len() == self.rows * self.columns * 4;
+        return int32_contains_rows(self.layout(), self.data.Len(), start, count);
     }
 
     pub fn column_window(column: int32, start: int32, count: int32) -> Int32ColumnWindow {
-        if (column < 0 || column >= self.columns || !self.contains_rows(start, count)) {
-            Panic("soa: invalid column window");
-            // Native test-mode failure callbacks can return. Never hand out
-            // a valid empty window to a caller after reporting failure.
-            return new Int32ColumnWindow { start_byte: -1, end_byte: -1 };
-        }
-        // contains_rows bounds both the complete shape and start+count. No
-        // int32 intermediate exceeds the checked total size of the table.
-        const start_byte = (column * self.rows + start) * 4;
-        return new Int32ColumnWindow { start_byte: start_byte, end_byte: start_byte + count * 4 };
+        return int32_column_window(self.layout(), self.data.Len(), column, start, count);
     }
 
     pub fn try_fill(column: int32, start: int32, count: int32, value: int32) -> bool {
@@ -112,9 +103,7 @@ pub class Int32Table {
     // The root belongs at the end of the requested order. A tie always
     // puts the larger original row later, even when keys are descending.
     fn later(a: int32, row_a: int32, b: int32, row_b: int32, descending: bool) -> bool {
-        if (a == b) { return row_a > row_b; }
-        if (descending) { return a < b; }
-        return a > b;
+        return int32_later(a, row_a, b, row_b, descending);
     }
 
     fn sift_rows(dst: int32, key: int32, start: int32, size: int32, root: int32, row: int32, descending: bool) {
@@ -168,8 +157,7 @@ pub class Int32Table {
     }
 
     fn valid_order_window(index: int32, key: int32, start: int32, count: int32) -> bool {
-        if (index == key || index < 0 || key < 0 || index >= self.columns || key >= self.columns) { return false; }
-        return self.contains_rows(start, count);
+        return int32_valid_order_window(self.layout(), self.data.Len(), index, key, start, count);
     }
 
     // Strict (key, row) order makes every row distinct. With exactly count
@@ -279,17 +267,255 @@ pub class Int32Table {
     }
 }
 
-pub fn wrap_int32(layout: Int32Layout, data: bytes) -> Int32Table {
-    const size = byte_count(layout.rows, layout.columns);
-    if (size != layout.size || size != data.Len()) {
-        Panic("soa: inconsistent buffer size");
+
+// Caller-owned fixed buffer operations. Every write is a scoped exclusive
+// borrow; no persistent table alias is constructed or returned. Queries also use an exclusive
+// read-only scope so callers can continue mutating the same owner afterward.
+fn int32_shape_matches(layout: Int32Layout, size: int32) -> bool {
+    if (layout.rows < 0 || layout.columns < 1 || layout.rows > 536870911 / layout.columns) { return false; }
+    return layout.size == layout.rows * layout.columns * 4 && size == layout.size;
+}
+
+fn int32_write_word(var data: bytes, at: int32, value: int64) {
+    var remaining = value;
+    var i: int32 = 0;
+    while (i < 4) {
+        var octet = remaining % 256;
+        if (octet < 0) { octet += 256; }
+        data[at + i] = octet as int32;
+        remaining = (remaining - octet) / 256;
+        i += 1;
     }
-    return new Int32Table { rows: layout.rows, columns: layout.columns, data: data };
+}
+
+fn int32_read_word_exclusive(var data: bytes, at: int32) -> int64 {
+    var value = data[at + 3] as int64;
+    if (value >= 128) { value -= 256; }
+    value = value * 256 + (data[at + 2] as int64);
+    value = value * 256 + (data[at + 1] as int64);
+    return value * 256 + (data[at] as int64);
+}
+
+
+fn int32_offset(layout: Int32Layout, size: int32, column: int32, row: int32, width: int32) -> int32 {
+    if (column < 0 || column >= layout.columns || row < 0 || layout.rows < width || row > layout.rows - width) {
+        Panic("soa: column or row out of bounds");
+        return -1;
+    }
+    if (!int32_shape_matches(layout, size)) {
+        Panic("soa: inconsistent buffer size");
+        return -1;
+    }
+    return (column * layout.rows + row) * 4;
+}
+
+pub fn int32_get(layout: Int32Layout, var data: bytes, column: int32, row: int32) -> int32 {
+    const at = int32_offset(layout, data.Len(), column, row, 1);
+    if (at < 0) { return 0; }
+    return int32_read_word_exclusive(data, at) as int32;
+}
+
+pub fn int32_set(layout: Int32Layout, var data: bytes, column: int32, row: int32, value: int32) {
+    const at = int32_offset(layout, data.Len(), column, row, 1);
+    if (at < 0) { return; }
+    int32_write_word(data, at, value as int64);
+}
+
+pub fn int32_store4(layout: Int32Layout, var data: bytes, column: int32, row: int32, value: int32x4) {
+    const at = int32_offset(layout, data.Len(), column, row, 4);
+    if (at < 0) { return; }
+    Simd.Store(data, at, value);
+}
+
+fn int32_contains_rows(layout: Int32Layout, size: int32, start: int32, count: int32) -> bool {
+    if (layout.rows < 0 || layout.columns < 1 || layout.rows > 536870911 / layout.columns) {
+        return false;
+    }
+    if (start < 0 || count < 0 || start > layout.rows - count) {
+        return false;
+    }
+    return int32_shape_matches(layout, size);
+}
+
+pub fn int32_column_window(layout: Int32Layout, size: int32, column: int32, start: int32, count: int32) -> Int32ColumnWindow {
+    if (column < 0 || column >= layout.columns || !int32_contains_rows(layout, size, start, count)) {
+        Panic("soa: invalid column window");
+        // Native test-mode failure callbacks can return. Never hand out
+        // a valid empty window to a caller after reporting failure.
+        return new Int32ColumnWindow { start_byte: -1, end_byte: -1 };
+    }
+    // contains_rows bounds both the complete shape and start+count. No
+    // int32 intermediate exceeds the checked total size of the table.
+    const start_byte = (column * layout.rows + start) * 4;
+    return new Int32ColumnWindow { start_byte: start_byte, end_byte: start_byte + count * 4 };
+}
+
+pub fn int32_try_fill(layout: Int32Layout, var data: bytes, column: int32, start: int32, count: int32, value: int32) -> bool {
+    if (column < 0 || column >= layout.columns || !int32_contains_rows(layout, data.Len(), start, count)) {
+        return false;
+    }
+    const lanes = Simd.Int32x4(value, value, value, value);
+    var at = (column * layout.rows + start) * 4;
+    const end = at + count * 4;
+    while (end - at >= 16) {
+        Simd.Store(data, at, lanes);
+        at += 16;
+    }
+    while (at < end) {
+        int32_write_word(data, at, value as int64);
+        at += 4;
+    }
+    return true;
+}
+
+fn int32_later(a: int32, row_a: int32, b: int32, row_b: int32, descending: bool) -> bool {
+    if (a == b) { return row_a > row_b; }
+    if (descending) { return a < b; }
+    return a > b;
+}
+
+fn int32_sift_rows(layout: Int32Layout, var data: bytes, dst: int32, key: int32, start: int32, size: int32, root: int32, row: int32, descending: bool) {
+    const value = int32_get(layout, data, key, row);
+    var hole = root;
+    // Only internal nodes have children. This check bounds 2*hole+1
+    // below size before computing it, even for an incomplete last level.
+    while (hole < size / 2) {
+        var child = hole * 2 + 1;
+        var next = int32_get(layout, data, dst, start + child);
+        var other = int32_get(layout, data, key, next);
+        if (child + 1 < size) {
+            const right = int32_get(layout, data, dst, start + child + 1);
+            const right_key = int32_get(layout, data, key, right);
+            if (int32_later(right_key, right, other, next, descending)) {
+                child += 1;
+                next = right;
+                other = right_key;
+            }
+        }
+        if (!int32_later(other, next, value, row, descending)) { break; }
+        int32_set(layout, data, dst, start + hole, next);
+        hole = child;
+    }
+    int32_set(layout, data, dst, start + hole, row);
+}
+
+pub fn int32_try_order_rows(layout: Int32Layout, var data: bytes, dst: int32, key: int32, start: int32, count: int32, descending: bool) -> bool {
+    if (dst == key || dst < 0 || key < 0 || dst >= layout.columns || key >= layout.columns) { return false; }
+    if (!int32_contains_rows(layout, data.Len(), start, count)) { return false; }
+    var i: int32 = 0;
+    while (i < count) {
+        int32_set(layout, data, dst, start + i, start + i);
+        i += 1;
+    }
+    var parent = count / 2;
+    while (parent > 0) {
+        parent -= 1;
+        const parent_row = int32_get(layout, data, dst, start + parent);
+        int32_sift_rows(layout, data, dst, key, start, count, parent, parent_row, descending);
+    }
+    var size = count;
+    while (size > 1) {
+        size -= 1;
+        const tail = int32_get(layout, data, dst, start + size);
+        const root_row = int32_get(layout, data, dst, start);
+        int32_set(layout, data, dst, start + size, root_row);
+        int32_sift_rows(layout, data, dst, key, start, size, 0, tail, descending);
+    }
+    return true;
+}
+
+fn int32_valid_order_window(layout: Int32Layout, size: int32, index: int32, key: int32, start: int32, count: int32) -> bool {
+    if (index == key || index < 0 || key < 0 || index >= layout.columns || key >= layout.columns) { return false; }
+    return int32_contains_rows(layout, size, start, count);
+}
+
+pub fn int32_is_ordered_rows(layout: Int32Layout, var data: bytes, index: int32, key: int32, start: int32, count: int32, descending: bool) -> bool {
+    if (!int32_valid_order_window(layout, data.Len(), index, key, start, count)) { return false; }
+    const end = start + count;
+    var at = start;
+    var previous_row: int32 = 0;
+    var previous_key: int32 = 0;
+    while (at < end) {
+        const row = int32_get(layout, data, index, at);
+        if (row < start || row >= end) { return false; }
+        const value = int32_get(layout, data, key, row);
+        if (at > start && !int32_later(value, row, previous_key, previous_row, descending)) { return false; }
+        previous_row = row;
+        previous_key = value;
+        at += 1;
+    }
+    return true;
+}
+
+fn int32_order_bound(layout: Int32Layout, var data: bytes, index: int32, key: int32, start: int32, count: int32, descending: bool, value: int32, upper: bool) -> int32 {
+    if (!int32_valid_order_window(layout, data.Len(), index, key, start, count)) { return -1; }
+    const end = start + count;
+    var left = start;
+    var right = end;
+    while (left < right) {
+        const mid = left + (right - left) / 2;
+        const row = int32_get(layout, data, index, mid);
+        if (row < start || row >= end) { return -1; }
+        const current = int32_get(layout, data, key, row);
+        var before = current < value;
+        if (descending) { before = current > value; }
+        if (before || (upper && current == value)) {
+            left = mid + 1;
+        } else {
+            right = mid;
+        }
+    }
+    return left;
+}
+
+pub fn int32_lower_bound(layout: Int32Layout, var data: bytes, index: int32, key: int32, start: int32, count: int32, descending: bool, value: int32) -> int32 {
+    return int32_order_bound(layout, data, index, key, start, count, descending, value, false);
+}
+
+pub fn int32_upper_bound(layout: Int32Layout, var data: bytes, index: int32, key: int32, start: int32, count: int32, descending: bool, value: int32) -> int32 {
+    return int32_order_bound(layout, data, index, key, start, count, descending, value, true);
+}
+
+pub fn int32_try_add_scaled(layout: Int32Layout, var data: bytes, dst: int32, src: int32, start: int32, count: int32, scale: int32) -> bool {
+    if (dst < 0 || dst >= layout.columns || src < 0 || src >= layout.columns) {
+        return false;
+    }
+    if (!int32_contains_rows(layout, data.Len(), start, count)) { return false; }
+    const same_column = dst == src;
+    const lanes = Simd.Int32x4(scale, scale, scale, scale);
+    var out = (dst * layout.rows + start) * 4;
+    var input = (src * layout.rows + start) * 4;
+    const end = out + count * 4;
+    while (end - out >= 16) {
+        const x = Simd.Load(data, out);
+        // Equal column indices and the same validated row interval name
+        // the exact same four words. Reuse the old copy before the store.
+        var y = x;
+        if (!same_column) { y = Simd.Load(data, input); }
+        Simd.Store(data, out, Simd.Add(x, Simd.Mul(y, lanes)));
+        out += 16;
+        input += 16;
+    }
+    while (out < end) {
+        const x = int32_read_word_exclusive(data, out);
+        var y = x;
+        if (!same_column) { y = int32_read_word_exclusive(data, input); }
+        // The full sum fits int64. Normalize a signed remainder to the
+        // same two's-complement range as one SIMD lane.
+        const stride: int64 = 4294967296;
+        var value = (x + y * (scale as int64)) % stride;
+        if (value < -2147483648) { value += stride; }
+        if (value > 2147483647) { value -= stride; }
+        int32_write_word(data, out, value);
+        out += 4;
+        input += 4;
+    }
+    return true;
 }
 
 pub fn int32_table(rows: int32, columns: int32) -> Int32Table {
     const layout = int32_layout(rows, columns);
-    return wrap_int32(layout, Bytes.New(layout.size));
+    return new Int32Table { rows: layout.rows, columns: layout.columns, data: Bytes.New(layout.size) };
 }
 
 // One owned, fixed byte buffer: one little-endian IEEE-754 binary32 word per row.

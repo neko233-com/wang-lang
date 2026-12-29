@@ -26,7 +26,7 @@ fn main() {
 
 `soa.int32_layout(rows, columns)` 只计算容量，不分配数据区。返回的 `Int32Layout` 是按值复制的只读结构，包含三个 int32 字段 `rows`、`columns` 和 `size`（字节数）。逻辑布局 12 字节，对齐 4。最大合法单列为 536,870,911 行。
 
-`soa.wrap_int32(layout, data)` 重新核对尺寸与 `data.Len()`，大小不完全相同就拒绝。返回的表与原始 Wang `bytes` 共享数据，不复制内容。两个表复用同一布局但传入不同缓冲区时数据独立；传入同一缓冲区时一方修改对另一方可见。表对象本身仍需分配，这不是对宿主指针的借用。
+**破坏性迁移：** `soa.wrap_int32(layout, data)` 已移除。以前它创建可逃逸、长期保留的可变字节别名；严格单一所有者检查无法认可这种设计。直接拥有数据请使用 `soa.int32_table(rows, columns)`。如调用者已拥有固定缓冲区，则使用以下 `int32_*` 操作，每次调用临时独占借用原始 `bytes`，不新建表对象、不复制缓冲区，也不保留或返回别名。布局描述是独立的值，同一布局可用于两个不同所有者。
 
 ```wang
 import soa;
@@ -34,14 +34,19 @@ import soa;
 fn main() {
     const layout = soa.int32_layout(7, 2);
     const data = Bytes.New(layout.size);
-    const p = soa.wrap_int32(layout, data);
-    Assert(p.try_fill(1, 0, 7, -2));
-    Assert(p.try_add_scaled(0, 1, 0, 7, 3));
-    AssertEq(p.get(0, 6), -6);
-    Assert(!p.try_fill(0, 1, 7, 99));
-    AssertEq(p.get(0, 6), -6);
+    Assert(soa.int32_try_fill(layout, data, 1, 0, 7, -2));
+    Assert(soa.int32_try_add_scaled(layout, data, 0, 1, 0, 7, 3));
+    AssertEq(soa.int32_get(layout, data, 0, 6), -6);
+    Assert(!soa.int32_try_fill(layout, data, 0, 1, 7, 99));
+    AssertEq(soa.int32_get(layout, data, 0, 6), -6);
 }
 ```
+
+Raw buffer API: `int32_get`, `int32_set`, `int32_store4`, `int32_try_fill`, `int32_try_add_scaled`, `int32_try_order_rows`, `int32_is_ordered_rows`, `int32_lower_bound`, and `int32_upper_bound` validate the complete layout and actual buffer length. They use the narrow checked `var bytes` parameter even for scalar reads so a fresh owner remains eligible for the next write. A normal arbitrary call with the bytes, an alias, a field/global actual, a retained view, or a task capture makes the direct exclusive borrow ineligible. Operations do not silently restore freshness, clone data, or provide a persistent mutable alias. See [ownership model](ownership-model.md).
+
+For raw SIMD reads, compute `const span = soa.int32_column_window(layout, data.Len(), column, row, 4);` then use `Simd.Load(data, span.start_byte)`. This descriptor-only function takes the measured byte length, not the buffer, and does not create a view. For raw ordered ranges, compose the scalar lower and upper bounds in the requested sort direction. The owned `Int32Table` retains its existing value-returning `load4` and `ordered_range` methods; raw `var bytes` does not yet admit SIMD or record returns. The owned table's mutating receiver methods remain direct rather than claiming an unproven exclusive field borrow.
+
+No extra whole-buffer allocation is introduced. This is a scoped language contract, not a host-pointer or concurrent mutation guarantee, not general lifetime inference, and not a benchmark claim.
 
 ## 一列中的字节窗口
 
@@ -212,4 +217,4 @@ pwsh -NoProfile -File scripts/verify-windows-particle-frame.ps1 -Wang ./target/d
 - 加 `-Measure` 时，源码 VM、历史 ABI2 归档 VM（旧源码归档格式已移除）、默认 Win64 PE 各先预热 256 帧，再记录 10,000 个帧更新耗时。样本缓冲区预分配，写样本、断言结果与打印均在计时区间外。另记录 10,000 对空时钟读取，按就近秩分别报告 p50/p95/p99 和最大值，不扣除两组分位数。
 - 原始记录和汇总在本次临时目录。某次测量只反映这台机器、本次工具链和该固定负载；不是性能门槛、引擎整帧预算、停顿归因或全进程零分配证明。
 
-Strict single-owner import limitation: `wrap_int32(layout, data)` intentionally retains an alias to the caller's mutable byte buffer; both tables and caller-visible bytes share changes. Current strict ownership rejects this borrowed escape (`E_BORROW_ESCAPE`). `soa`, and transitive importers `soa_float` and `hit2d`, therefore remain outside the all-builtins strict-import signoff. Do not suppress checking or silently clone large game buffers; a genuine lifetime-bound view or explicit owned sharing/transfer needs a later core ownership design and verifier evidence.
+Mac arm64 scoped receipt: explicit `wang check --ownership` imports all 34 embedded packages, including soa, soa_float and hit2d. Direct Soa/SoaFloat/Hit2D VM and native tests each passed 33/33 with zero unsupported, the actual alias-vector/scalar-tail fixture passed source VM, executable WBC and native against unchanged golden bytes, and direct layout/window tests passed 2/2. Malformed window CLI VM/native rejection and the same canonical level-table migration VM/native output also passed. No general runtime/platform performance parity or fully lifetime-bound shared view signoff.

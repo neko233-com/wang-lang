@@ -1323,7 +1323,7 @@ fn invalid_column_and_vector_windows_fail_in_vm_and_native() {
     let project = AppScratch(scratch("column-bounds"));
     let dir = &project.0;
     for (expr, message) in [
-        ("soa.wrap_int32(soa.int32_layout(5, 2), Bytes.New(39))", "inconsistent buffer size"),
+        ("const raw = Bytes.New(39); soa.int32_get(soa.int32_layout(5, 2), raw, 0, 0)", "inconsistent buffer size"),
         ("soa.int32_table(-1, 2)", "invalid shape"),
         ("soa.int32_table(536870912, 2)", "table too large"),
         ("soa.int32_table(5, 2).load4(0, 2)", "column or row out of bounds"),
@@ -2260,6 +2260,19 @@ fn main() {
 }
 
 #[test]
+fn scoped_soa_owner_mutation_matches_vm_archive_native() {
+    let scratch = AppScratch(scratch("soa-scoped-owner"));
+    let dir = &scratch.0;
+    std::fs::write(dir.join("main.wang"), include_str!("../../../tests/SoaAddScaledAlias.test.wang")).unwrap();
+    let checked = wang().current_dir(dir).args(["check", "main.wang", "--ownership"]).output().unwrap();
+    assert!(checked.status.success(), "{}", String::from_utf8_lossy(&checked.stderr));
+    compare_vm_archive_native(dir, concat!(
+        "6f000000010000800000008015cd5b0700000000ffffffff01000000ffffffbf22ffffffb3feffff0700000000000080ffffff7ff5ffffff21000000b3ffffff8ed73e0dbc0100005b0000005c0000005d0000005e0000005f00000060000000610000006200000063000000\n",
+        "6f000000faffffff0000000016cd5b070b000080deffff7f4e0000807128c1b222ffffffb3feffff0700000000000080ffffff7ff5ffffff21000000b3ffffff8ed73e0dbc0100005b0000005c0000005d0000005e0000005f00000060000000610000006200000063000000\n",
+    ).as_bytes());
+}
+
+#[test]
 fn stdlib_ownership_repair_contract_runs_vm_archive_native() {
     let scratch = AppScratch(scratch("stdlib-ownership-repair"));
     let dir = &scratch.0;
@@ -2267,20 +2280,14 @@ fn stdlib_ownership_repair_contract_runs_vm_archive_native() {
     let packages = [
         "baseenc", "bigint", "binary", "binary_float", "checksum", "cli", "cron",
         "csvbytes", "csvstream", "datetime", "decimal", "flags", "framing", "fs",
-        "heap", "io", "jsonwire", "minstd", "os", "png", "png_compressed", "server",
+        "heap", "hit2d", "io", "jsonwire", "minstd", "os", "png", "png_compressed", "server", "soa", "soa_float",
         "stopwatch", "sync", "ticktrace", "timer", "uri", "utf8", "wav", "yamlconfig", "zlib",
     ];
     let mut source = packages.iter().map(|name| format!("import {name};\n")).collect::<String>();
     source.push_str("fn main() {}\n");
     std::fs::write(&strict_imports, source).unwrap();
     let strict = wang().current_dir(dir).arg("check").arg(&strict_imports).arg("--ownership").output().unwrap();
-    assert!(strict.status.success(), "31 strict builtin imports: {}", String::from_utf8_lossy(&strict.stderr));
-
-    let soa_source = dir.join("SoaAlias.wang");
-    std::fs::write(&soa_source, "import soa;\nfn main() {}\n").unwrap();
-    let soa = wang().current_dir(dir).arg("check").arg(&soa_source).arg("--ownership").output().unwrap();
-    assert!(!soa.status.success(), "soa shared alias contract must not be silently bypassed");
-    assert!(String::from_utf8_lossy(&soa.stderr).contains("E_BORROW_ESCAPE"), "{soa:?}");
+    assert!(strict.status.success(), "34 strict builtin imports: {}", String::from_utf8_lossy(&strict.stderr));
 
     std::fs::write(dir.join("main.wang"), r#"
 import yamlconfig;

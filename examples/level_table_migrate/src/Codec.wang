@@ -82,13 +82,12 @@ pub fn decode(data: bytes, offset: int32, length: int32, max_rows: int32, max_by
         return bad_input("checksum_mismatch");
     }
 
-    const layout = soa.int32_layout(rows, 3);
-    const owner = Bytes.New(layout.size);
+    const tiles = soa.int32_table(rows, 3);
     // These are detached bytes, not a shifted view into the original save.
     // Bytes.New zeroes the new material column when the source is V1.
-    if (!binary.copy(owner, 0, data, offset + 16, body)) { return bad_input("copy_failed"); }
+    if (!binary.copy(tiles.data, 0, data, offset + 16, body)) { return bad_input("copy_failed"); }
     return new Decoded {
-        ok: true, code: "", version: version as int32, tiles: soa.wrap_int32(layout, owner)
+        ok: true, code: "", version: version as int32, tiles: tiles
     };
 }
 

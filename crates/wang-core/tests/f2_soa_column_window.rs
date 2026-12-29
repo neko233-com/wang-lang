@@ -9,18 +9,19 @@ fn checked(source: &str) -> Arc<CheckedProject> {
 fn window_is_an_eight_byte_value_and_existing_view_shares_the_same_payload() {
     let source = r#"
 import soa;
+import binary;
 const raw = Bytes.New(60);
-const table = soa.wrap_int32(soa.int32_layout(5, 3), raw);
 fn make() -> memview {
-    const window = table.column_window(1, 2, 3);
-    return table.data.View().Sub(window.start_byte, window.end_byte);
+    const layout = soa.int32_layout(5, 3);
+    const window = soa.int32_column_window(layout, raw.Len(), 1, 2, 3);
+    return raw.View().Sub(window.start_byte, window.end_byte);
 }
 const view: memview = make();
 fn main() {
     view.Set(0, 41);
-    AssertEq(table.get(1, 2), 41);
-    AssertEq(table.get(1, 1), 0);
-    AssertEq(table.get(2, 0), 0);
+    AssertEq(binary.read_signed_le(raw, 28, 4), 41);
+    AssertEq(binary.read_signed_le(raw, 24, 4), 0);
+    AssertEq(binary.read_signed_le(raw, 40, 4), 0);
 }
 "#;
     let program = checked(source);

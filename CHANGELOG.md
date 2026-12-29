@@ -63,6 +63,8 @@
 
 ### Changed
 
+- Breaking SoA migration: retire the persistent mutable alias returned by `soa.wrap_int32`. Use directly owned `soa.int32_table` or checked scoped `int32_*` operations on an unaliased caller-owned buffer, no extra whole-buffer copy. All 34 embedded packages now pass explicit strict import ownership on the Mac receipt.
+
 - `@ReturnsSelf` 校验同步 class 方法的接收者身份。严格检查沿调用链跟踪借用，结果转交给新变量后再访问旧变量会报 `E_MOVE_USE`。不合法的声明会报 `E_RETURNS_SELF`。
 - `stopwatch` 保留原地链式调用。`baseenc` 流式解码在校验成功后写入独立结果，拒绝时保留上一次成功提交的状态。
 

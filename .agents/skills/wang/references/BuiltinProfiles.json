@@ -52,8 +52,8 @@
     "Length-prefixed messages; zero-copy descriptor versus owned decoder copy. Fragmented completion has bounded additional copy."
   ],
   "fs": [
-    "fs::index_virtual_files_ascii_case_consistent(string,ReadOnlyList<string>,int32,int32,int32)",
-    "Lexical asset paths versus actual authorized filesystem; no path-to-host equivalence claim. No-replace publish for new output."
+    "fs::index_virtual_assets(string,ReadOnlyList<string>,ReadOnlyList<string>,int32,int32,int32)",
+    "Bounded canonical GUID/path index; no host-equivalence claim or implicit ID generation. No-replace publish for new output."
   ],
   "heap": [
     "heap::min_queue()",
@@ -61,7 +61,7 @@
   ],
   "hit2d": [
     "hit2d::orientation(Point,Point,Point)",
-    "Pure deterministic 2D picking/hit math; transitive SoA strict ownership blocker remains."
+    "Pure deterministic 2D picking/hit math; strict import passes, verify actual consumer and backend."
   ],
   "io": [
     "io::watch_snapshot_result(string)",
@@ -92,12 +92,12 @@
     "Length-framed TCP serving; check current backend/platform and readiness support; no TLS/H2 production extrapolation."
   ],
   "soa": [
-    "soa::wrap_int32(Int32Layout,bytes)",
-    "Zero-copy shared buffer alias by contract; strict import E_BORROW_ESCAPE remains explicit; never silently clone large buffers."
+    "soa::int32_try_add_scaled(Int32Layout,var bytes,int32,int32,int32,int32,int32)",
+    "Scoped exclusive owner buffer operation; no persistent alias or implicit copy. Use int32_table for owned receiver; raw layout query requires proven owner."
   ],
   "soa_float": [
     "soa_float::dot(soa.Float32Column,int32,soa.Float32Column,int32,int32)",
-    "Packed float columns; transitive SoA strict ownership blocked; check rounding/layout/backend evidence."
+    "Packed float columns; strict import passes, check rounding/layout/backend evidence."
   ],
   "stopwatch": [
     "stopwatch::start_new()",
