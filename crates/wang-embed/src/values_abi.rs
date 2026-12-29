@@ -42,22 +42,40 @@ fn issue(last: &AtomicU64) -> Result<WangValueHandle, WangStatus> {
 
 // Weak allocation identity does not retain a retired project or mistake a
 // recycled ordinal/epoch for the same checked program.
-type PrivateClassFields = HashMap<String, Vec<String>>;
+use crate::field_write::SourceClassWrites;
+use wang_core::hybrid::embed_fields::WbcClassWrites;
 
 #[derive(Clone, Default)]
 pub(crate) struct ValueOrigin {
     project: Option<Weak<CheckedProject>>,
-    // Only the exact private declaration names, never the retired project.
-    // All registry handles originating in one generation share this snapshot.
-    private_fields: Option<Arc<PrivateClassFields>>,
+    // Exact class declarations and nominal relations, never guest code or
+    // a strong reference to the retired project. Shared per generation.
+    pub(crate) source_fields: Option<Arc<SourceClassWrites>>,
+    // A new ordinary archive installation owns a fresh token even when
+    // wire identity repeats. Only an explicitly authenticated exact-surface
+    // compatible transition may keep its already-admitted host session.
+    archive_epoch: Option<Arc<()>>,
+    pub(crate) wbc_fields: Option<Arc<WbcClassWrites>>,
 }
 
 impl ValueOrigin {
     pub(crate) fn from_project(project: Option<&Arc<CheckedProject>>) -> Self {
-        Self { project: project.map(Arc::downgrade), private_fields: None }
+        Self { project:project.map(Arc::downgrade),..Self::default() }
+    }
+    pub(crate) fn from_archive(wbc_fields:Option<Arc<WbcClassWrites>>)->Self{
+        Self{archive_epoch:Some(Arc::new(())),wbc_fields,..Self::default()}
     }
 
+    #[cfg(feature="publisher-archives")]
+    pub(crate) fn compatible_archive(&self,wbc_fields:Option<Arc<WbcClassWrites>>)->Self{
+        Self{archive_epoch:self.archive_epoch.clone().or_else(||Some(Arc::new(()))),wbc_fields,..Self::default()}
+    }
     pub(crate) fn same_as(&self, other: &Self) -> bool {
+        match (&self.archive_epoch,&other.archive_epoch){
+            (Some(a),Some(b))=>return Arc::ptr_eq(a,b),
+            (Some(_),None)|(None,Some(_))=>return false,
+            (None,None)=>{}
+        }
         match (&self.project, &other.project) {
             (Some(a), Some(b)) => Weak::ptr_eq(a, b),
             (None, None) => true,
@@ -75,7 +93,10 @@ struct Entry {
 #[derive(Default)]
 pub struct ValueRegistry {
     entries: HashMap<WangValueHandle, Entry>,
-    private_origins: HashMap<usize, (Weak<CheckedProject>, Weak<PrivateClassFields>)>,
+    // Keep one metadata-only snapshot for the active source generation.
+    // Released-object hot loops must not rebuild every class descriptor.
+    // Historical children already carry their original strong snapshot.
+    active_source:Option<(Weak<CheckedProject>,Arc<SourceClassWrites>)>,
 }
 
 enum HiddenFields<'a> {
@@ -100,8 +121,8 @@ fn hidden_fields<'a>(entry:&'a Entry)->Result<HiddenFields<'a>,WangStatus>{
         return Ok(HiddenFields::Wbc(slots));
     }
     let object=cell.try_borrow().map_err(|_|WangStatus::Invalid)?;
-    Ok(entry.origin.private_fields.as_ref().and_then(|classes|classes.get(&object.key))
-        .map_or(HiddenFields::None,|names|HiddenFields::Source(names.as_slice())))
+    Ok(entry.origin.source_fields.as_ref().and_then(|classes|classes.private(&object.key))
+        .map_or(HiddenFields::None,HiddenFields::Source))
 }
 
 impl ValueRegistry {
@@ -125,20 +146,30 @@ impl ValueRegistry {
         if crate::values::runtime_resource(&value) {
             return Err(WangStatus::UnsupportedValue);
         }
-        if origin.private_fields.is_none(){
+        if origin.source_fields.is_none(){
             if let Some(project)=&origin.project{
-                let key=project.as_ptr() as usize;
-                let cached=self.private_origins.get(&key).and_then(|(identity,fields)|
-                    Weak::ptr_eq(identity,project).then(||fields.upgrade()).flatten());
-                let snapshot=if let Some(fields)=cached{fields}else{
+                let snapshot=if let Some((_,fields))=self.active_source.as_ref().filter(|(identity,_)|Weak::ptr_eq(identity,project)){
+                    fields.clone()
+                }else{
                     let current=project.upgrade().ok_or(WangStatus::Invalid)?;
-                    let fields=Arc::new(current.structs.iter().filter(|(_,def)|!def.private_fields.is_empty())
-                        .map(|(key,def)|(key.clone(),def.private_fields.clone())).collect::<PrivateClassFields>());
-                    self.private_origins.retain(|_,(_,cached)|cached.strong_count()!=0);
-                    self.private_origins.insert(key,(project.clone(),Arc::downgrade(&fields)));
+                    let fields=Arc::new(SourceClassWrites::new(&current));
+                    self.active_source=Some((project.clone(),fields.clone()));
                     fields
                 };
-                origin.private_fields=Some(snapshot);
+                origin.source_fields=Some(snapshot);
+            }
+        }
+        // An authenticated compatible update can return a retained
+        // object from the prior image. Reuse its exact metadata only if a
+        // live registry entry proves the same admitted host session and the
+        // object's original pinned nominal namespace. Ordinary fresh calls
+        // hit the active authority without searching the registry.
+        if let (Some(active),Value::Obj(obj))=(&origin.wbc_fields,&value){
+            if !active.owns(obj){
+                if let Some(authority)=self.entries.values().filter(|entry|entry.origin.same_as(&origin))
+                    .filter_map(|entry|entry.origin.wbc_fields.as_ref()).find(|authority|authority.owns(obj)){
+                    origin.wbc_fields=Some(authority.clone());
+                }
             }
         }
         let handle = issue(&LAST_TOKEN)?;
@@ -146,6 +177,7 @@ impl ValueRegistry {
         Ok(handle)
     }
 
+    pub(crate) fn clear_source_cache(&mut self){self.active_source=None;}
     pub fn get(&self, handle: WangValueHandle) -> Result<&Value, WangStatus> {
         self.entries.get(&handle).map(|entry| &entry.value).ok_or(WangStatus::StaleHandle)
     }

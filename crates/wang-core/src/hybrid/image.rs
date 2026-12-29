@@ -260,12 +260,30 @@ fn round_up(value: u32, align: u32) -> Option<u32> {
     value.checked_add(mask).map(|v| v & !mask)
 }
 
+/// C host write admission, independent of source/runtime field layout.
+/// The legacy value encodes exactly the historical field size. New ordinary
+/// checked class descriptors use the two reserved high size bits on wire;
+/// neither bit is exposed as a logical width or stored in object payloads.
+#[repr(u8)]
+#[derive(Debug,Clone,Copy,PartialEq,Eq)]
+pub enum FieldAccess { Legacy=0, Readonly=1, Excluded=2, Writable=3 }
+const FIELD_SIZE_MASK:u32=(1<<30)-1;
+impl FieldAccess{
+    fn decode_size(wire:u32)->(u32,Self){
+        let access=match wire>>30{0=>Self::Legacy,1=>Self::Readonly,2=>Self::Excluded,_=>Self::Writable};
+        (wire&FIELD_SIZE_MASK,access)
+    }
+}
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FieldDef {
     pub name: String,
     pub ty: TypeRef,
     pub offset: u32,
     pub size: u32,
+    pub access:FieldAccess,
+}
+impl FieldDef{
+    fn wire_size(&self)->u32{self.size|((self.access as u32)<<30)}
 }
 
 /// 热更兼容判定用的布局哈希。覆盖类型名、种类、每个字段的名字/偏移/大小/类型等完整描述。
@@ -285,7 +303,7 @@ pub fn layout_hash(type_name: &str, kind: TypeKind, layout: &TypeLayout, fields:
         w.str(&f.name);
         f.ty.encode(&mut w);
         w.u32(f.offset);
-        w.u32(f.size);
+        w.u32(f.wire_size());
     }
     let digest = Sha256::digest(&w.buf);
     let mut out = [0u8; 32];
@@ -478,6 +496,9 @@ impl WangImage {
             }
             // 字段偏移必须落在对象尺寸内且与声明偏移自洽。
             for f in &t.fields {
+                if f.size>FIELD_SIZE_MASK || (f.access!=FieldAccess::Legacy&&t.kind!=TypeKind::Class) {
+                    return Err(ImageError::LayoutOverflow);
+                }
                 let end = f.offset.checked_add(f.size).ok_or(ImageError::LayoutOverflow)?;
                 if end > t.layout.size_bytes {
                     return Err(ImageError::LayoutOverflow);
@@ -610,7 +631,7 @@ impl WangImage {
                 w.str(&f.name);
                 f.ty.encode(&mut w);
                 w.u32(f.offset);
-                w.u32(f.size);
+                w.u32(f.wire_size());
             }
             w.u32(t.interfaces.len() as u32);
             for i in &t.interfaces {
@@ -696,12 +717,11 @@ impl WangImage {
             let field_count = bounded(r.u32()?)?;
             let mut fields = Vec::with_capacity(field_count.min(256));
             for _ in 0..field_count {
-                fields.push(FieldDef {
-                    name: r.str()?,
-                    ty: TypeRef::decode(&mut r)?,
-                    offset: r.u32()?,
-                    size: r.u32()?,
-                });
+                let name=r.str()?;
+                let ty=TypeRef::decode(&mut r)?;
+                let offset=r.u32()?;
+                let (size,access)=FieldAccess::decode_size(r.u32()?);
+                fields.push(FieldDef{name,ty,offset,size,access});
             }
             let iface_count = bounded(r.u32()?)?;
             let mut interfaces = Vec::with_capacity(iface_count.min(64));
@@ -922,14 +942,12 @@ mod tests {
                 name: "id".into(),
                 ty: TypeRef::U64,
                 offset: 0,
-                size: 8,
-            },
+                size: 8, access: FieldAccess::Legacy, },
             FieldDef {
                 name: "name".into(),
                 ty: TypeRef::Ref(TypeHandle(10)),
                 offset: 8,
-                size: 8,
-            },
+                size: 8, access: FieldAccess::Legacy, },
         ];
         let layout = compute_struct_layout(&[
             FieldLayoutInput { size: 8, align: 8, is_ref: false },

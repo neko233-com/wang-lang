@@ -2046,6 +2046,7 @@ impl LoadedLib {
         lib.validate_schema_type_map().map_err(VmModuleError::Load)?;
         lib.validate_delegate_abi().map_err(VmModuleError::Load)?;
         crate::hybrid::container::private_field_map::section(&lib.image,lib.program.as_ref()).map_err(VmModuleError::Load)?;
+        super::embed_fields::section(&lib.image,lib.program.as_ref()).map_err(VmModuleError::Load)?;
         super::nominal_bound_abi::section(&lib.image,lib.program.as_ref()).map_err(|e|VmModuleError::Load(e.into()))?;
         // 导出表自洽：方法导出必须能在方法表中解析。
         let mut exports = HashMap::new();
@@ -2239,6 +2240,10 @@ impl LoadedLib {
 
     pub fn image(&self) -> &WangImage {
         &self.image
+    }
+
+    pub(crate) fn embedding_class_writes(&self)->Arc<super::embed_fields::WbcClassWrites>{
+        Arc::new(super::embed_fields::WbcClassWrites::new(&self.image,self.symbols.nominal_namespace.clone()))
     }
 
     pub fn code(&self) -> &CodeUnit {
@@ -9959,6 +9964,7 @@ pub fn read() -> int { return active.Get(); }
             ty: TypeRef::I64,
             offset: 0,
             size: 8,
+            access: crate::hybrid::image::FieldAccess::Legacy,
         }];
         let types = vec![TypeDef {
             id: TypeHandle(3),

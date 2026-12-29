@@ -542,7 +542,8 @@ impl WangEngine {
         match self.vm.install_embedded_hybrid(bytes, preserve_hot, bindings) {
             Ok(_) => {
                 self.wbc_externs = externs;
-                self.installed_archive = Some((digest, ValueOrigin::from_project(None)));
+                self.installed_archive = Some((digest, ValueOrigin::from_archive(self.vm.embedding_wbc_field_snapshot())));
+                self.values.clear_source_cache();
                 #[cfg(feature = "publisher-archives")]
                 {
                     self.archive_surface = protected_base_eligible
@@ -633,7 +634,8 @@ impl WangEngine {
         let Some(base) = &self.archive_surface else {
             return self.signed_failure("missing reviewed base archive");
         };
-        let next_surface = match base.check_candidate(image, !self.values.is_empty()) {
+        let host_values_live=!self.values.is_empty();
+        let next_surface = match base.check_candidate(image, host_values_live) {
             Ok(surface) => surface,
             Err(error) => return self.signed_failure(error),
         };
@@ -657,7 +659,16 @@ impl WangEngine {
         }
         state.record(epoch, wire);
         self.archive_surface = Some(next_surface);
-        self.installed_archive = Some((Sha256::digest(candidate.envelope_payload()).into(), ValueOrigin::from_project(None)));
+        let writes=self.vm.embedding_wbc_field_snapshot();
+        // The authenticated candidate passed the exact reviewed type and
+        // export surface comparison when host values were live. Keep only
+        // that explicitly admitted session identity, not its old code.
+        let origin=if host_values_live{
+            self.installed_archive.as_ref().map(|(_,origin)|origin.compatible_archive(writes.clone()))
+                .unwrap_or_else(||ValueOrigin::from_archive(writes))
+        }else{ValueOrigin::from_archive(writes)};
+        self.installed_archive = Some((Sha256::digest(candidate.envelope_payload()).into(),origin));
+        self.values.clear_source_cache();
         WangStatus::Ok
     }
 
@@ -942,7 +953,7 @@ impl WangEngine {
             );
             return WangStatus::NoFunction;
         };
-        let origin = ValueOrigin::from_project(self.vm.project());
+        let origin = self.current_value_origin();
         let mut values = Vec::with_capacity(args.len());
         for arg in args {
             if arg.kind == crate::abi::WangValueKind::Handle as i32 {
@@ -1020,8 +1031,12 @@ impl WangEngine {
 
     // ---- registry accessors used by the value ABI --------------------------
 
+    fn current_value_origin(&self)->ValueOrigin{
+        self.installed_archive.as_ref().map(|(_,origin)|origin.clone())
+            .unwrap_or_else(||ValueOrigin::from_project(self.vm.project()))
+    }
     pub fn value_register(&mut self, value: Value) -> Result<WangValueHandle, WangStatus> {
-        let origin = ValueOrigin::from_project(self.vm.project());
+        let origin = self.current_value_origin();
         self.values.register_from(value, origin)
     }
 
@@ -1081,79 +1096,31 @@ impl WangEngine {
         mut value: Value,
     ) -> Result<(), WangStatus> {
         self.values.authorize_key(handle,key)?;
-        if self.set_current_class_field(handle, key, arg, &mut value)? {
+        if self.set_checked_class_field(handle, key, arg, &mut value)? {
             return Ok(());
         }
         crate::values_abi::value_set_key(self.value_get_mut(handle)?, key, value)
     }
 
-    // A live token is also usable for host-created and historical values;
-    // only a concrete class in the currently installed checked generation
-    // has this checked field contract.
-    fn set_current_class_field(
-        &self,
-        token: WangValueHandle,
-        key: &str,
-        arg: &WangValue,
-        value: &mut Value,
-    ) -> Result<bool, WangStatus> {
-        use wang_core::reflection::{FieldWrite, FieldWriteSlot};
-        use wang_core::types::Type;
-
-        let Some(project) = self.vm.project() else { return Ok(false); };
-        let origin = ValueOrigin::from_project(Some(project));
-        if !self.values.origin(token)?.same_as(&origin) {
-            return Ok(false);
-        }
-        let Value::Obj(handle) = self.values.get_from(token, &origin)? else {
-            return Ok(false);
-        };
-        // Inspect both operands before any mutable borrow. A valid
-        // reference can alias the checked receiver.
-        let object = handle.try_borrow().map_err(|_| WangStatus::Invalid)?;
-        let Some(class) = project.structs.get(&object.key).filter(|def|
-            !object.is_runtime_resource() && !def.is_value
-                && def.type_params.is_empty() && def.generic_instance.is_none())
-        else { return Ok(false); };
-        let field = FieldWrite::resolve(class, key).ok_or(WangStatus::Invalid)?;
-        let (index, name, ty) = match field.slot {
-            FieldWriteSlot::Missing => return Ok(false), // legacy dynamic field policy
-            FieldWriteSlot::Readonly(_) | FieldWriteSlot::Private(_) => return Err(WangStatus::Invalid),
-            FieldWriteSlot::ExplicitOnly(_) => return Err(WangStatus::UnsupportedValue),
-            FieldWriteSlot::Writable { index, name, ty } => (index, name, ty),
-        };
-        match ty {
-            Type::Bool | Type::Int(_) | Type::UInt(_) | Type::Float(_) | Type::Str => {
-                check_call_argument(ty, arg, value).map_err(|_| WangStatus::Invalid)?;
-            }
-            Type::Struct(expected) => {
-                let concrete = project.structs.get(expected).is_some_and(|definition|
-                    !definition.is_value && definition.type_params.is_empty()
-                        && definition.generic_instance.is_none());
-                if !concrete && !project.interfaces.contains_key(expected) {
-                    // A Type::Struct is not necessarily a nominal reference:
-                    // keep the old path for value or generic expected layouts.
-                    return Ok(false);
-                }
-                // resolve_arg has already admitted any Handle against the
-                // destination's generation; the class/interface is separate.
-                if arg.kind != crate::abi::WangValueKind::Handle as i32
-                    || !FieldWrite::matches_nominal_reference(project, expected, value)
-                {
-                    return Err(WangStatus::Invalid);
-                }
-            }
-            // Keep existing writable collections and other old carriers.
-            _ => return Ok(false),
-        }
-        if !object.fields.get(index).is_some_and(|(actual, _)| actual.as_str() == name) {
-            return Err(WangStatus::Invalid);
-        }
-        drop(object);
-        // The engine is exclusively owned and there is no callback between
-        // checking the exact slot and committing this one replacement.
-        let mut object = handle.try_borrow_mut().map_err(|_| WangStatus::Invalid)?;
-        object.fields[index].1 = std::mem::replace(value, Value::Void);
+    // Source and WBC object writes consult the original generation's
+    // exact field contract. Only untyped host-created dynamic objects
+    // (empty nominal key) use legacy key insertion/replacement.
+    fn set_checked_class_field(
+        &self,token:WangValueHandle,key:&str,arg:&WangValue,value:&mut Value,
+    )->Result<bool,WangStatus>{
+        let Value::Obj(obj)=self.values.get(token)? else{return Ok(false)};
+        if obj.try_borrow().map_err(|_|WangStatus::Invalid)?.key.is_empty(){return Ok(false);}
+        let origin=self.values.origin(token)?;
+        let slot=if let Some(authority)=&origin.wbc_fields{
+            crate::field_write::authorize_wbc(authority,obj,key,arg,value)?
+        }else if let Some(authority)=&origin.source_fields{
+            authority.authorize(obj,key,arg,value)?
+        }else{return Err(WangStatus::UnsupportedValue);};
+        // No guest code/callback or mutation occurs between authorization
+        // and this single slot commit.
+        let mut actual=obj.try_borrow_mut().map_err(|_|WangStatus::Invalid)?;
+        let field=actual.fields.get_mut(slot).filter(|(name,_)|name==key).ok_or(WangStatus::Invalid)?;
+        field.1=std::mem::replace(value,Value::Void);
         Ok(true)
     }
 

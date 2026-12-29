@@ -2,3 +2,7 @@ import "West.wang" as west;
 import "East.wang" as east;
 pub fn MakeWest()->west.Vault { return west.Make(); }
 pub fn MakeEast()->east.Vault { return east.Make(); }
+
+pub fn MakeWestChild()->west.Child { return west.MakeChild(); }
+pub fn MakeEastChild()->east.Child { return east.MakeChild(); }
+pub fn ChildValue(value:west.Child)->int32 { return value.value; }

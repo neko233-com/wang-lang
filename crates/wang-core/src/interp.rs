@@ -2024,6 +2024,14 @@ impl<H: Host> Vm<H> {
         Ok(result)
     }
 
+    /// Exact metadata for the currently installed C embedding generation.
+    /// A retained snapshot pins only metadata/nominal identity, not guest
+    /// code or live runtime objects.
+    #[doc(hidden)]
+    pub fn embedding_wbc_field_snapshot(&self)->Option<std::sync::Arc<crate::hybrid::embed_fields::WbcClassWrites>>{
+        self.hybrid.record_library().ok().map(|library|library.embedding_class_writes())
+    }
+
     /// Register a host-native closure for a WBC `extern fn` method handle.
     pub fn register_hybrid_native(
         &mut self,

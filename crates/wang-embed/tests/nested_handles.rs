@@ -160,6 +160,12 @@ fn nested_wang_inventory_shares_cells_not_slots() {
     assert_eq!(wang_embed_value_set_index(e.0, bag, 0, &integer(37)), 0);
     assert_eq!(e.first(alias), 37);
     assert_eq!(e.call("equipped", &[handle(hero)]).i, 37);
+    let mut incompatible = 0;
+    assert_eq!(wang_embed_value_new_list(e.0,&mut incompatible),0);
+    assert_eq!(wang_embed_value_push(e.0,incompatible,&flag),0);
+    assert_eq!(wang_embed_value_set_key(e.0,hero,name,3,&handle(incompatible)),WangStatus::Invalid.as_i32());
+    e.release(incompatible);
+    assert_eq!(e.call("equipped", &[handle(hero)]).i,37);
     let mut replacement = 0;
     assert_eq!(wang_embed_value_new_list(e.0, &mut replacement), 0);
     assert_eq!(wang_embed_value_push(e.0, replacement, &integer(99)), 0);

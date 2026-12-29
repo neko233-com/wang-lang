@@ -18,6 +18,8 @@ mod scoped_callable_suspend_test;
 pub mod container;
 pub mod execution;
 pub mod image;
+#[doc(hidden)]
+pub mod embed_fields;
 mod nominal_bound_abi;
 mod virtual_abi;
 pub mod lower;

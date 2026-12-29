@@ -51,9 +51,15 @@ def main() -> None:
     parser.add_argument("--cc", help="explicit C11 compiler, defaults to cc or cl.exe")
     parser.add_argument("--import-library", type=Path)
     parser.add_argument("--import-library-sha256")
+    parser.add_argument("--legacy-compiler", type=Path,
+                        help="optional exact pre-section26 compiler for independent older archive proof")
+    parser.add_argument("--legacy-compiler-sha256")
     args = parser.parse_args()
     compiler = checked(args.compiler, args.compiler_sha256)
     library = checked(args.library, args.library_sha256)
+    if bool(args.legacy_compiler) != bool(args.legacy_compiler_sha256):
+        raise ValueError("legacy compiler and SHA-256 must be provided together")
+    legacy_compiler = checked(args.legacy_compiler,args.legacy_compiler_sha256) if args.legacy_compiler else None
     machine = platform.machine().lower()
     system = platform.system()
     if machine not in ("x86_64", "amd64", "arm64", "aarch64") or system not in ("Darwin", "Linux", "Windows"):
@@ -91,6 +97,12 @@ def main() -> None:
         archive = scratch / "private.wanglib"
         run([str(compiler), "build-lib", str(project), "-o", str(archive)], scratch, env)
         receipt["archiveSha256"] = digest(archive)
+        legacy_archive = None
+        if legacy_compiler:
+            legacy_archive = scratch / "legacy.wanglib"
+            run([str(legacy_compiler), "build-lib", str(project), "-o", str(legacy_archive)], scratch, env)
+            receipt["legacyCompilerSha256"]=digest(legacy_compiler)
+            receipt["legacyArchiveSha256"]=digest(legacy_archive)
         if windows:
             copied = scratch / "wang_embed.dll"
             shutil.copyfile(library, copied)
@@ -111,9 +123,14 @@ def main() -> None:
                 command = [cc, "-std=c11", "-Wall", "-Wextra", "-I", str(ROOT / "examples/embed"),
                            str(source), str(library), "-Wl,-rpath," + str(library.parent), "-o", str(exe)]
             run(command, scratch, env)
-            output = run([str(exe)] + ([str(archive)] if name == "embed-private-callable-abi" else []), scratch, env)
+            args_for_fixture = [str(archive)] if name == "embed-private-callable-abi" else []
+            if args_for_fixture and legacy_archive:
+                args_for_fixture.append(str(legacy_archive))
+            output = run([str(exe)] + args_for_fixture, scratch, env)
             receipt["cases"].append({"name":name,"sourceSha256":digest(source),"output":output.strip()})
         checked(compiler,args.compiler_sha256); checked(library,args.library_sha256)
+        if legacy_compiler:
+            checked(legacy_compiler,args.legacy_compiler_sha256)
     receipt["passed"] = len(receipt["cases"])
     print(json.dumps(receipt,ensure_ascii=False,sort_keys=True))
 if __name__ == "__main__":

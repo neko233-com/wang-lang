@@ -1,2 +1,4 @@
-pub class Vault { secret:int32; visible:int32; }
-pub fn Make()->Vault { return new Vault {secret:51,visible:13}; }
+pub class Child { value:int32; }
+pub class Vault { secret:int32; readonly visible:int32; small:int8; text:string; }
+pub fn Make()->Vault { return new Vault {secret:51,visible:13,small:7,text:"east"}; }
+pub fn MakeChild()->Child { return new Child {value:81}; }

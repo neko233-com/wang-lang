@@ -18,6 +18,7 @@ pub mod values;
 pub mod values_abi;
 
 mod ffi;
+mod field_write;
 #[cfg(target_arch = "wasm32")]
 mod web_scratch;
 #[cfg(feature = "publisher-archives")]

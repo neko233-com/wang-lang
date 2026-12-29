@@ -169,7 +169,7 @@ fn field_type_ref(
     }
 }
 
-fn field_layout(ty: &TypeRef) -> FieldLayoutInput {
+pub(crate) fn field_layout(ty: &TypeRef) -> FieldLayoutInput {
     match ty {
         TypeRef::ScopedCallable(_) | TypeRef::Delegate(_) | TypeRef::Ref(_) | TypeRef::Array(_) | TypeRef::FixedArray(_, _) | TypeRef::Generic(_) => {
             FieldLayoutInput { size: 8, align: 8, is_ref: true }
@@ -738,6 +738,8 @@ fn build_lib2_inner(
         let mut fields_def = Vec::with_capacity(def.fields.len());
         let mut layout_inputs = Vec::with_capacity(def.fields.len());
         let mut offset = 0u32;
+        let embed_fields=def.type_params.is_empty()&&def.generic_instance.is_none()
+            &&!def.annotations.iter().any(|anno|matches!(anno.name.as_str(),"WangSchema"|"WangRecord"));
         for (fname, ty, _) in &def.fields {
             let t = field_type_ref(ty, &type_handles);
             let input = field_layout(&t);
@@ -745,11 +747,21 @@ fn build_lib2_inner(
             let aligned = (offset + align - 1) & !(align - 1);
             let (size, _) = type_ref_offset_size(&t);
             offset = aligned.saturating_add(size);
+            use crate::hybrid::image::FieldAccess;
+            let access=if !embed_fields{FieldAccess::Legacy}
+                else if def.readonly_fields.contains(fname){FieldAccess::Readonly}
+                else if scalar_of_type(ty).is_some()||matches!(ty,Type::Struct(key)
+                    if type_handles.contains_key(key)&&(
+                        project.interfaces.contains_key(key)||project.structs.get(key).is_some_and(|row|
+                            !row.is_value&&row.type_params.is_empty()&&row.generic_instance.is_none()))){
+                    FieldAccess::Writable
+                }else{FieldAccess::Excluded};
             fields_def.push(FieldDef {
                 name: fname.clone(),
                 ty: t,
                 offset: aligned,
                 size,
+                access,
             });
             layout_inputs.push(input);
             field_handles.insert((key.clone(), fname.clone()), FieldHandle(next_field));
@@ -813,6 +825,7 @@ fn build_lib2_inner(
                 ty: field_ref,
                 offset: field_layout.offset,
                 size: field_layout.size,
+                access: crate::hybrid::image::FieldAccess::Legacy,
             });
             field_handles.insert((key.clone(), fname.clone()), FieldHandle(next_field));
             next_field += 1;

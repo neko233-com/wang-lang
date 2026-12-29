@@ -266,8 +266,8 @@
     {
       "id": "abi",
       "status": "implementation-gap",
-      "evidence": "Explicit FFI/type rejection, native symbol lookup and Win64 mixed FFI/cross-process fixtures; embedded Win64 Types COFF source marker validation on all host links and actual NEKO233 raw/large reader relink red→green 1a4ce97f (not broad ABI validation). Normative precheck: internal same-version ABI, independent checked C ABI v2 with explicit length and ownership, no raw internal handles. Private callable/record ABI proofs do not export those internal carriers. Actual independent C host privacy and callable preflight 6/6 (Mac arm64 compiler ceb6cbd0, lib557cacfb), malformed untagged reserved identity 1/1; historical source generation and exact WBC same-name class projection, public writes positive, not general WBC typed mutation.",
-      "gap": "Current WBC public class writes still use untyped legacy fallback; exact pinned field type/readonly admission requires repair, not a privacy failure. Actual common-candidate Windows/Linux supported C ABI v2 ownership/length positive and negative host calls and explicit rejected FFI shapes remain. Cross-link alone is not execution. No arbitrary C callback requirement.",
+      "evidence": "Explicit FFI/type rejection, native symbol lookup and Win64 mixed FFI/cross-process fixtures; embedded Win64 Types COFF source marker validation on all host links and actual NEKO233 raw/large reader relink red→green 1a4ce97f (not broad ABI validation). Normative precheck: internal same-version ABI, independent checked C ABI v2 with explicit length and ownership, no raw internal handles. Private callable/record ABI proofs do not export those internal carriers. Actual independent C host privacy and callable preflight 6/6 (Mac arm64 compiler ceb6cbd0, lib557cacfb), malformed untagged reserved identity 1/1; historical source generation and exact WBC same-name class projection, public writes positive, not general WBC typed mutation. Section26 typed public fields and exact historical source/WBC generation: actual red incompatible/readonly/unknown WBC writes all returned 0; corrected actual C6/6 including separate pre26 archive read-only and old handle retention, core28+image7+embed9+signed compatible Session1 on CLI d96b5252/lib9300e5c9. Scalar/string/exact nominal WBC mutable writes and bounded homogeneous source List replacement verified; no retained container mutation claim.",
+      "gap": "Direct WBC C export call exact preflight still broken (actual i32 positive Runtime status4; same-image wrong nominal ignored arg incorrectly succeeds status0). Exact scalar carrier/kind/width, nominal and erased-result policy must be fixed before ABI recheck eligibility. Retained typed container element mutations separate. Execute current Windows/Linux supported checked C ABI v2 and FFI gates; no arbitrary C callback requirement.",
       "paths": [
         "crates/wang-core/tests/dll_signatures.rs",
         "crates/wang-core/tests/capability_ffi_gate.rs",
@@ -276,7 +276,10 @@
         "tests/embed-record-abi.ps1",
         "scripts/verify-native-ffi.ps1",
         "scripts/verify-embed-abi-candidate.py",
-        "tests/embed-private-callable-abi.c"
+        "tests/embed-private-callable-abi.c",
+        "crates/wang-core/tests/embed_field_authority.rs",
+        "crates/wang-embed/tests/nested_handles.rs",
+        "crates/wang-embed/tests/signed_update.rs"
       ]
     },
     {
