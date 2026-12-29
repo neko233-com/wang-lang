@@ -358,7 +358,7 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "76aa1faa26665c7aea378f7d384d2caf575b30d1",
+      "verified_remote_head": "b1b89ca4fe805ac4a7ede1e0072dd90020861dc0",
       "status": "published",
       "source_revision": "8d4014a854650e86a0be3452c6bdd2f3750ba225",
       "skill_commit": "76aa1faa26665c7aea378f7d384d2caf575b30d1",
@@ -374,8 +374,9 @@
           "skill_path": "https/.agents/skills/wang-http-https/SKILL.md",
           "agent_path": "https/AGENTS.md",
           "source_revision": "2ed83e615e8d610656d9cceb45221002a0f5397c",
-          "skill_commit": "8d4014a854650e86a0be3452c6bdd2f3750ba225",
-          "verification": "real installed same-snapshot v3 lock + strict consumer + Linux x64 native Go TLS1.3 gate 12 modes/20 repeat; no VM/WBC/other targets"
+          "skill_commit": "b1b89ca4fe805ac4a7ede1e0072dd90020861dc0",
+          "verification": "real installed same-snapshot v3 lock + strict consumer + Linux x64 native Go TLS1.3 gate 12 modes/20 repeat; no VM/WBC/other targets",
+          "reproducibility": "explicit --reachable on Wang core a1e0a916, max depth 512, same exact snapshot lock"
         }
       ]
     },
@@ -553,7 +554,7 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "842b2a99073dd890705e0747f3bdf8322b860134",
+      "verified_remote_head": "d2b1e6f9c3c7b08668e14f31f6e0a7de9ae27762",
       "status": "published",
       "source_revision": "4523ab73798e0ccb1d8c60842ddf3cbb9410b618",
       "skill_commit": "842b2a99073dd890705e0747f3bdf8322b860134",
@@ -569,8 +570,9 @@
           "skill_path": "https/.agents/skills/wang-ai-https/SKILL.md",
           "agent_path": "https/AGENTS.md",
           "source_revision": "62e987c5c91697237c8efd83281ca649464bc96d",
-          "skill_commit": "4523ab73798e0ccb1d8c60842ddf3cbb9410b618",
-          "verification": "real installed four-row two-snapshot v3 lock (HTTP/HTTPS 76aa1faa26665c7aea378f7d384d2caf575b30d1), strict consumer and Linux x64 native 13 synthetic Go TLS1.3 modes; no provider/tool execution"
+          "skill_commit": "d2b1e6f9c3c7b08668e14f31f6e0a7de9ae27762",
+          "verification": "real installed four-row two-snapshot v3 lock (HTTP/HTTPS 76aa1faa26665c7aea378f7d384d2caf575b30d1), strict consumer and Linux x64 native 13 synthetic Go TLS1.3 modes; no provider/tool execution",
+          "reproducibility": "actual cold public historical four-row v3 lock on new --reachable core a1e0a916; offline strict and pure admission, unchanged lock SHA256 c388e806894f24cc830c935edc9c2aa2cefcd43643d914e967377e0f45b456bf"
         }
       ]
     },
@@ -1151,5 +1153,5 @@
       "docs_only": true
     }
   ],
-  "updated_at_utc": "2026-12-29T03:38:52+00:00"
+  "updated_at_utc": "2026-12-29T03:48:16+00:00"
 }
