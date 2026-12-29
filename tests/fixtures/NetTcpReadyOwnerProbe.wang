@@ -77,6 +77,11 @@ fn main() {
         attempts += 1;
     }
     AssertEq(connected, 1);
+    // Disable the writable pending watch and wait for actual listener
+    // admission before nonblocking accept (portable kernel timing).
+    AssertEq(Net.TcpReadySet(owner,1,0,0),1);
+    AssertEq(Net.TcpReadyWait(owner,output,1000),1);
+    AssertRecord(output,1,0,listener,1);
     const peer = Net.TcpAccept(listener);
     Assert(peer > 0);
     Net.TcpSetNonblocking(peer, true);
@@ -94,6 +99,7 @@ fn main() {
     attempts = 0;
     while (count != 2 && attempts < 20) {
         count = Net.TcpReadyWait(owner, output, 50);
+        if(count!=2){Time.SleepMs(1);}
         attempts += 1;
     }
     AssertEq(count, 2);
@@ -103,6 +109,17 @@ fn main() {
     AssertEq(bytes[0], 73);
     AssertEq(Net.TryTcpRecvInto(client, bytes, 0, 1), 1);
     AssertEq(bytes[0], 74);
+    AssertEq(Net.TcpReadySet(owner,0,peer,3),1);
+    bytes[0]=76;AssertEq(Net.TryTcpSendWindow(client,bytes,0,1),1);
+    var merged=false;attempts=0;
+    while(!merged&&attempts<100){
+        AssertEq(Net.TcpReadyWait(owner,output,10),1);
+        merged=output[4]%4==3;if(!merged){Time.SleepMs(1);}attempts+=1;
+    }
+    Assert(merged);AssertRecord(output,1,0,peer,1);AssertRecord(output,1,0,peer,2);
+    AssertEq(Net.TryTcpRecvInto(peer,bytes,0,1),1);AssertEq(bytes[0],76);
+    AssertEq(Net.TcpReadySet(owner,0,peer,1),1);
+    AssertEq(Net.TcpReadyWait(owner,output,0),0);
     AssertEq(Net.TcpReadySet(owner, 1, 0, 0), 1);
     AssertEq(Net.TcpReadySet(owner, 1, 0, 0), 1);
     AssertEq(Net.TryTcpShutdownWrite(client), 1);
@@ -123,7 +140,7 @@ fn main() {
     var hup = false;
     while (!hup && attempts < 20) {
         AssertEq(Net.TcpReadyWait(owner, output, 50), 1);
-        hup = output[4] / 4 % 2 == 1;
+        hup = output[4] / 4 % 2 == 1;if(!hup){Time.SleepMs(1);}
         attempts += 1;
     }
     Assert(hup);

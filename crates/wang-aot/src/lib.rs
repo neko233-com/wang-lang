@@ -7956,11 +7956,13 @@ fn map_method(
         };
         if let Some((op, expected)) = ready_op {
             let target = self.module.isa().triple();
-            if target.operating_system != OperatingSystem::Linux
-                || target.architecture != target_lexicon::Architecture::X86_64
-                || !matches!(target.environment, target_lexicon::Environment::Gnu | target_lexicon::Environment::Musl)
-            {
-                return Err("persistent TCP readiness requires native Linux x64 GNU/musl".into());
+            let supported = (target.operating_system == OperatingSystem::Linux
+                && target.architecture == target_lexicon::Architecture::X86_64
+                && matches!(target.environment, target_lexicon::Environment::Gnu | target_lexicon::Environment::Musl))
+                || (matches!(target.operating_system, OperatingSystem::Darwin(_) | OperatingSystem::MacOSX(_))
+                    && target.architecture == target_lexicon::Architecture::Aarch64(target_lexicon::Aarch64Architecture::Aarch64));
+            if !supported {
+                return Err("persistent TCP readiness requires native Linux x64 GNU/musl or Apple arm64".into());
             }
             if args.len() != expected.len() {
                 return Err(format!("AOT {name} needs {} checked operands", expected.len()));

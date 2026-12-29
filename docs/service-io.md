@@ -93,12 +93,12 @@ wang build examples/Hello.wang -o build/custom --robots-txt policy/robots.txt --
 
 `--no-ai` 生成对部分 AI 爬虫的拒绝指令及 Content-Signal。也可通过 `--robots-txt` 提供自己的 robots.txt，二者互斥。`--agent-policy` 将公开条款复制为 AI-USE.txt。文件必须是非空 UTF-8 普通文本，最大 500 KiB，已有不同内容不会被覆盖。部署时仅将声明放到网站根目录，勿公开整个构建目录。离线二进制不受爬虫协议保护。不要嵌入凭据，敏感逻辑留在有鉴权的服务器中。
 
-## Persistent TCP readiness owner (native Linux x64 opt-in)
+## Persistent TCP readiness owner (native Linux x64 / Apple arm64 opt-in)
 
 The existing bounded batch `Net.TcpPoll` API and duplicate-record semantics
-remain unchanged. The following optional level-triggered epoll owner requires
-native AOT Linux x64 GNU or musl. Mac/Windows native lowering explicitly
-rejects it; source VM rejects it, strict WBC compilation is incomplete and
+remain unchanged. The following optional level-triggered owner requires
+native AOT Linux x64 GNU/musl (epoll) or Apple arm64 (kqueue). Intel Mac/
+Windows native lowering explicitly rejects it; source VM rejects it, strict WBC compilation is incomplete and
 cannot execute it (a build-lib AOT-only archive is not an executable WBC
 image). A generic WebAssembly bundle is not support. No silent poll fallback,
 scheduler/M:N or automatic ownership transfer.
@@ -133,8 +133,8 @@ scheduler/M:N or automatic ownership transfer.
   readiness even if a descriptor number is recycled.
 
 Owner and socket lifetime transitions use the existing shared POSIX guard;
-epoll/eventfd fds are CLOEXEC, only one owner wait lease, no socket fd duplicate
-or persistent socket pin. Wait releases guard around epoll_wait, then validates
+queue/wake fds are CLOEXEC, only one owner wait lease, no socket fd duplicate
+or persistent socket pin. Wait releases guard around epoll_wait or kevent, then validates
 generation token, exact logical handle and backreference before emitting.
 Timeout recomputes remaining after EINTR; a failed wake cannot extend the 1s
 bound. A close after return may invalidate the reported handle, ordinary
@@ -142,15 +142,15 @@ checked I/O still rejects it. Caller serializes logical socket I/O and
 independently owned output access. No new background worker, public bind,
 TCP scheduler, or throughput claim.
 
-中文：Linux x64 原生可选 epoll 持久就绪集合；最多16个 owner、每个256槽。
+中文：Linux x64 原生 epoll 或 Apple arm64 原生 kqueue 可选持久就绪集合；最多16个 owner、每个256槽。
 显式注册/更新/释放，不拥有 socket；关闭 socket 唤醒并返回旧逻辑 ID 的
 INVALID，绝不把已复用的描述符当成旧 socket。输出只有返回记录数前缀有效，
-READ/WRITE/HUP/ERROR/INVALID 与现有 TcpPoll 一致；VM/WBC/Mac/Win 不支持，
+READ/WRITE/HUP/ERROR/INVALID 与现有 TcpPoll 一致；VM/WBC/Intel Mac/Win 不支持，
 不隐式回退。此为局部原生能力，不代表网关生产性能。
 
-### Exact focused evidence
+### Initial Linux-only exact focused evidence
 
-Actual 2026-12-29 Kiri Linux x64 isolated network-none, 1CPU/128MiB,
+Before the Apple arm64 extension, actual 2026-12-29 Kiri Linux x64 isolated network-none, 1CPU/128MiB,
 pids64, 12s cap, completed four gates in <1s:
 - [Native Wang real socket fixture](../tests/fixtures/NetTcpReadyOwnerProbe.wang)
   both musl static ELF and separate GNU dynamically linked ELF executed.
@@ -177,3 +177,48 @@ pids64, 12s cap, completed four gates in <1s:
   integrated C ELF `57def9b67c85ec671d91a97cc12d68fad88cdebe3f94cfb8d8257a45a50ef8fc`,
   adjacent C ELF `56b84aedaeca4fe695931152fb2fbf4fbcb0c669e0db90c5eb81818cd59bad82`.
   No claim stock Wang release or current application throughput.
+
+
+### Apple arm64 kqueue extension
+
+The same checked opt-in native owner API now supports Apple arm64, with
+bounded level-triggered kqueue READ/WRITE filters sharing a generation
+token and compact merged record. One queue fd marked CLOEXEC, EVFILT_USER
+wake for close, EV_RECEIPT changes under same logical socket registry guard.
+Any incomplete/failed receipt may represent partial application and therefore
+retires owner closed, never reports old mixed interest state as live.
+Read-filter EV_EOF is not full TCP HUP: only rare terminal events consult
+zero-timeout poll on the exact guarded descriptor for HUP4/ERROR8 semantics;
+no readiness hot-scan or duplicate descriptor. All owner/slot caps,
+single wait lease, stale logical IDs, exact output and no fallback unchanged.
+
+Linux x64 GNU/musl epoll remains unchanged semantic backend; Apple arm64
+kqueue only. Mac Intel/Windows/VM/WBC unsupported, native guard explicit.
+No IOCP, scheduler/M:N, general latency/throughput or platform-wide claim.
+
+### Exact Apple extension evidence (2026-12-29)
+
+- One incremental CLI build 11.76s; frozen Wang1.0.10 compiler SHA256
+  `dcee34b3f4430bebaf7f98d6fcbb113dc14ac52384b86045896c75bf55cc0934`. Checked
+  source exact `b56cdab5af43ea7aba4a6fe877b85c59e9c65d6e48e4ac6c1595bef164554391`.
+- Actual Mac arm64 native Wang real socket probe
+  `fbfc39a075a3d494f7ef81898b2b97dbf7e0fe031cac013294ba5e662278f3e0` passed.
+  Actual integrated native C fixture
+  `ff4f6be2e520139fa43e253239a0032538aa9451cec871760758b917ef9b5998`
+  verified 64/64 socket-close wakes, 64/64 owner-close wakes, forced exact
+  own FD100 reuse64/64, FD4→4, merged READ+WRITE, stale WRITE removal,
+  bounded EINTR, two INVALID records, both FIN and full HUP. Adjacent C
+  poll/I/O pins 128+128 passed.
+- Same final shared owner C fixture executed actual cached Ubuntu24.04 Linux
+  x64 Kiri, network-none, 1CPU128MiB, pids64, 12s cap. Integrated C
+  `9d6616ba5e1780b0ee62212f80f852bc62dc26f445e9b2ae2e185e62629ef235`
+  same 64/64/64, FD12→12, adjacent C
+  `cb90f97d263bdc44593aeace10487a36334f9d10102ed31bf5abd037e6584f09`
+  128+128, Wang musl native
+  `75c3aa5dcb6168b9e46ca35bd556b7de3f4d3e8d8ac6bc97827c6fbc1c0181a1` PASS.
+  GNU was actual in the earlier Linux-only receipt; not rerun here.
+- Borrowed output E_BORROW_WRITE, erased any and memview rejected; source VM
+  explicit runtime capability reject, strict WBC unsupported1/1 zero cases
+  executed, Win64 native explicit target reject. No fallback.
+- No Intel Mac physical execution, IOCP, app throughput or stock release
+  performance claim. Portable TcpPoll remains unchanged.

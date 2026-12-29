@@ -3,7 +3,7 @@
  * completes. Poll and recoverable windows pin; legacy I/O still duplicates. */
 #include <limits.h>
 enum PxSocketKind { PX_ANY, PX_LISTENER, PX_STREAM, PX_UDP, PX_PENDING, PX_FAILED };
-#if defined(__linux__) && defined(__x86_64__)
+#if (defined(__linux__) && defined(__x86_64__)) || (defined(__APPLE__) && defined(__aarch64__))
 #define PN_PERSISTENT_READY 1
 #endif
 typedef struct PxSocket {
