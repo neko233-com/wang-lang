@@ -3685,6 +3685,963 @@
         "summary": "内部实现面，不是受支持的调用者 API。",
         "details": "内部截止检查及错误设置。 因 PascalCase 声明规则而可见；不得直接调用或修改、持久化句柄，也不可视为安全边界。"
       }
+    },
+    {
+      "id": "binary::Varint",
+      "en": {
+        "summary": "Recoverable canonical varint decode result.",
+        "details": "Inspect ok before using size/value. Failure has size=0, value=0 and a code; no partial value."
+      },
+      "zh-CN": {
+        "summary": "可恢复的规范变长整数解码结果。",
+        "details": "先核对 ok 再使用 size/value。失败时 size=0、value=0，并附错误码；不交付部分结果。"
+      }
+    },
+    {
+      "id": "binary::Varint.ok",
+      "en": {
+        "summary": "Whether one complete canonical integer decoded.",
+        "details": "False includes invalid input range, truncated, overflow or non-canonical encoding."
+      },
+      "zh-CN": {
+        "summary": "是否成功解码一个完整规范整数。",
+        "details": "false 包括非法输入范围、截断、溢出或非规范编码。"
+      }
+    },
+    {
+      "id": "binary::Varint.code",
+      "en": {
+        "summary": "Stable decode refusal kind.",
+        "details": "Empty on success; otherwise invalid_offset, invalid_window, truncated, overflow or non_canonical as applicable."
+      },
+      "zh-CN": {
+        "summary": "稳定解码拒绝种类。",
+        "details": "成功为空；失败按场景为 invalid_offset、invalid_window、truncated、overflow 或 non_canonical。"
+      }
+    },
+    {
+      "id": "binary::Varint.size",
+      "en": {
+        "summary": "Consumed encoded bytes.",
+        "details": "1..10 on success, relative to input offset; zero on failure."
+      },
+      "zh-CN": {
+        "summary": "消耗的编码字节数。",
+        "details": "成功 1..10，按输入偏移计算；失败为 0。"
+      }
+    },
+    {
+      "id": "binary::Varint.value",
+      "en": {
+        "summary": "Decoded numeric value.",
+        "details": "signed int64 decoded with ZigZag; default zero on failure, so check ok."
+      },
+      "zh-CN": {
+        "summary": "解码数值。",
+        "details": "ZigZag 解码的 int64 有符号整数；失败默认 0，须检查 ok。"
+      }
+    },
+    {
+      "id": "binary::UVarint",
+      "en": {
+        "summary": "Recoverable canonical varint decode result.",
+        "details": "Inspect ok before using size/value. Failure has size=0, value=0 and a code; no partial value."
+      },
+      "zh-CN": {
+        "summary": "可恢复的规范变长整数解码结果。",
+        "details": "先核对 ok 再使用 size/value。失败时 size=0、value=0，并附错误码；不交付部分结果。"
+      }
+    },
+    {
+      "id": "binary::UVarint.ok",
+      "en": {
+        "summary": "Whether one complete canonical integer decoded.",
+        "details": "False includes invalid input range, truncated, overflow or non-canonical encoding."
+      },
+      "zh-CN": {
+        "summary": "是否成功解码一个完整规范整数。",
+        "details": "false 包括非法输入范围、截断、溢出或非规范编码。"
+      }
+    },
+    {
+      "id": "binary::UVarint.code",
+      "en": {
+        "summary": "Stable decode refusal kind.",
+        "details": "Empty on success; otherwise invalid_offset, invalid_window, truncated, overflow or non_canonical as applicable."
+      },
+      "zh-CN": {
+        "summary": "稳定解码拒绝种类。",
+        "details": "成功为空；失败按场景为 invalid_offset、invalid_window、truncated、overflow 或 non_canonical。"
+      }
+    },
+    {
+      "id": "binary::UVarint.size",
+      "en": {
+        "summary": "Consumed encoded bytes.",
+        "details": "1..10 on success, relative to input offset; zero on failure."
+      },
+      "zh-CN": {
+        "summary": "消耗的编码字节数。",
+        "details": "成功 1..10，按输入偏移计算；失败为 0。"
+      }
+    },
+    {
+      "id": "binary::UVarint.value",
+      "en": {
+        "summary": "Decoded numeric value.",
+        "details": "full uint64 decoded from unsigned LEB128; default zero on failure, so check ok."
+      },
+      "zh-CN": {
+        "summary": "解码数值。",
+        "details": "无符号 LEB128 解码的完整 uint64；失败默认 0，须检查 ok。"
+      }
+    },
+    {
+      "id": "binary::read_le(bytes,int32,int32)",
+      "en": {
+        "summary": "Read an unsigned little-endian field into int64.",
+        "details": "Unaligned width 1..8; invalid window or 8-byte unsigned value above INT64_MAX panics. For full uint64 use read_uint64_le."
+      },
+      "zh-CN": {
+        "summary": "读取小端无符号字段到 int64。",
+        "details": "非对齐宽度 1..8；范围非法或 8 字节数值超出 INT64_MAX 时 panic。完整 uint64 使用 read_uint64_le。"
+      }
+    },
+    {
+      "id": "binary::read_signed_le(bytes,int32,int32)",
+      "en": {
+        "summary": "Read a signed little-endian field.",
+        "details": "Unaligned width 1..8, sign-extended two's complement into int64. Invalid window panics."
+      },
+      "zh-CN": {
+        "summary": "读取小端有符号字段。",
+        "details": "非对齐宽度 1..8，二进制补码符号扩展至 int64。非法窗口 panic。"
+      }
+    },
+    {
+      "id": "binary::read_uint64_le(bytes,int32)",
+      "en": {
+        "summary": "Read all eight little-endian bytes as uint64.",
+        "details": "Preserves the complete high-bit range, including values above INT64_MAX. Invalid 8-byte window panics."
+      },
+      "zh-CN": {
+        "summary": "读取完整 8 字节小端 uint64。",
+        "details": "保留完整高位范围，包括大于 INT64_MAX 的值；非法 8 字节窗口 panic。"
+      }
+    },
+    {
+      "id": "binary::write_le(bytes,int32,int32,int64)",
+      "en": {
+        "summary": "Write an unsigned little-endian field from nonnegative int64.",
+        "details": "Validate all 1..8-byte window/value bounds first; invalid range or negative value panics before writing."
+      },
+      "zh-CN": {
+        "summary": "将非负 int64 写入小端无符号字段。",
+        "details": "先校验完整 1..8 字节窗口及数值；越界或负值 panic，不进行写入。"
+      }
+    },
+    {
+      "id": "binary::write_signed_le(bytes,int32,int32,int64)",
+      "en": {
+        "summary": "Write a signed little-endian field.",
+        "details": "Validate the complete 1..8-byte window and signed width before writing; overflow or invalid range panics."
+      },
+      "zh-CN": {
+        "summary": "写入小端有符号字段。",
+        "details": "写入前校验完整 1..8 字节窗口与有符号宽度；溢出或非法范围 panic。"
+      }
+    },
+    {
+      "id": "binary::write_uint64_le(bytes,int32,uint64)",
+      "en": {
+        "summary": "Write all eight little-endian bytes from uint64.",
+        "details": "Preserve all 64 bits, including high bit. Invalid 8-byte field panics."
+      },
+      "zh-CN": {
+        "summary": "将 uint64 写成完整 8 字节小端。",
+        "details": "保留全部 64 位含最高位；非法 8 字节字段 panic。"
+      }
+    },
+    {
+      "id": "binary::put_uint_le(bytes,int32,int32,uint64)",
+      "en": {
+        "summary": "Recoverably write an unsigned little-endian integer field.",
+        "details": "Width 1..8; returns exactly width if value and window fit, or 0 without mutation. Width eight preserves full uint64."
+      },
+      "zh-CN": {
+        "summary": "可恢复地写入小端无符号字段。",
+        "details": "宽度 1..8；数值与窗口适配时返回 width，否则返回 0 且不修改。宽度 8 保留完整 uint64。"
+      }
+    },
+    {
+      "id": "binary::put_int_le(bytes,int32,int32,int64)",
+      "en": {
+        "summary": "Recoverably write a signed little-endian integer field.",
+        "details": "Width 1..8; returns width on valid two's-complement value and complete window, otherwise 0 without mutation."
+      },
+      "zh-CN": {
+        "summary": "可恢复地写入小端有符号字段。",
+        "details": "宽度 1..8；补码数值与完整窗口合法时返回 width，否则 0 且不修改。"
+      }
+    },
+    {
+      "id": "binary::read_be(bytes,int32,int32)",
+      "en": {
+        "summary": "Read an unsigned big-endian field into int64.",
+        "details": "Unaligned width 1..8; invalid window or 8-byte unsigned value above INT64_MAX panics. For full uint64 use read_uint64_be."
+      },
+      "zh-CN": {
+        "summary": "读取大端无符号字段到 int64。",
+        "details": "非对齐宽度 1..8；范围非法或 8 字节数值超出 INT64_MAX 时 panic。完整 uint64 使用 read_uint64_be。"
+      }
+    },
+    {
+      "id": "binary::read_signed_be(bytes,int32,int32)",
+      "en": {
+        "summary": "Read a signed big-endian field.",
+        "details": "Unaligned width 1..8, sign-extended two's complement into int64. Invalid window panics."
+      },
+      "zh-CN": {
+        "summary": "读取大端有符号字段。",
+        "details": "非对齐宽度 1..8，二进制补码符号扩展至 int64。非法窗口 panic。"
+      }
+    },
+    {
+      "id": "binary::read_uint64_be(bytes,int32)",
+      "en": {
+        "summary": "Read all eight big-endian bytes as uint64.",
+        "details": "Preserves the complete high-bit range, including values above INT64_MAX. Invalid 8-byte window panics."
+      },
+      "zh-CN": {
+        "summary": "读取完整 8 字节大端 uint64。",
+        "details": "保留完整高位范围，包括大于 INT64_MAX 的值；非法 8 字节窗口 panic。"
+      }
+    },
+    {
+      "id": "binary::write_be(bytes,int32,int32,int64)",
+      "en": {
+        "summary": "Write an unsigned big-endian field from nonnegative int64.",
+        "details": "Validate all 1..8-byte window/value bounds first; invalid range or negative value panics before writing."
+      },
+      "zh-CN": {
+        "summary": "将非负 int64 写入大端无符号字段。",
+        "details": "先校验完整 1..8 字节窗口及数值；越界或负值 panic，不进行写入。"
+      }
+    },
+    {
+      "id": "binary::write_signed_be(bytes,int32,int32,int64)",
+      "en": {
+        "summary": "Write a signed big-endian field.",
+        "details": "Validate the complete 1..8-byte window and signed width before writing; overflow or invalid range panics."
+      },
+      "zh-CN": {
+        "summary": "写入大端有符号字段。",
+        "details": "写入前校验完整 1..8 字节窗口与有符号宽度；溢出或非法范围 panic。"
+      }
+    },
+    {
+      "id": "binary::write_uint64_be(bytes,int32,uint64)",
+      "en": {
+        "summary": "Write all eight big-endian bytes from uint64.",
+        "details": "Preserve all 64 bits, including high bit. Invalid 8-byte field panics."
+      },
+      "zh-CN": {
+        "summary": "将 uint64 写成完整 8 字节大端。",
+        "details": "保留全部 64 位含最高位；非法 8 字节字段 panic。"
+      }
+    },
+    {
+      "id": "binary::put_uint_be(bytes,int32,int32,uint64)",
+      "en": {
+        "summary": "Recoverably write an unsigned big-endian integer field.",
+        "details": "Width 1..8; returns exactly width if value and window fit, or 0 without mutation. Width eight preserves full uint64."
+      },
+      "zh-CN": {
+        "summary": "可恢复地写入大端无符号字段。",
+        "details": "宽度 1..8；数值与窗口适配时返回 width，否则返回 0 且不修改。宽度 8 保留完整 uint64。"
+      }
+    },
+    {
+      "id": "binary::put_int_be(bytes,int32,int32,int64)",
+      "en": {
+        "summary": "Recoverably write a signed big-endian integer field.",
+        "details": "Width 1..8; returns width on valid two's-complement value and complete window, otherwise 0 without mutation."
+      },
+      "zh-CN": {
+        "summary": "可恢复地写入大端有符号字段。",
+        "details": "宽度 1..8；补码数值与完整窗口合法时返回 width，否则 0 且不修改。"
+      }
+    },
+    {
+      "id": "binary::varint(int64)",
+      "en": {
+        "summary": "Encode one integer into a new exact-sized byte buffer.",
+        "details": "ZigZag followed by canonical unsigned LEB128; 1..10 encoded bytes, no caller storage retained."
+      },
+      "zh-CN": {
+        "summary": "将一个整数编码成新的精确长度缓冲区。",
+        "details": "ZigZag 后接规范无符号 LEB128；编码 1..10 字节，不保留调用者存储。"
+      }
+    },
+    {
+      "id": "binary::put_varint(bytes,int32,int64)",
+      "en": {
+        "summary": "Write one canonical varint into caller storage.",
+        "details": "ZigZag followed by canonical unsigned LEB128; returns 1..10 bytes on success or 0 if invalid offset/insufficient space, with no partial write."
+      },
+      "zh-CN": {
+        "summary": "将一个规范变长整数写入调用者缓冲区。",
+        "details": "ZigZag 后接规范无符号 LEB128；成功返回 1..10 字节，偏移非法或空间不足返回 0 且不部分写入。"
+      }
+    },
+    {
+      "id": "binary::read_varint(bytes,int32)",
+      "en": {
+        "summary": "Decode one canonical varint from offset to buffer end.",
+        "details": "ZigZag followed by canonical unsigned LEB128; offset may equal length (then truncated). Reject malformed/overflow/non-canonical encoding, report actual consumed size."
+      },
+      "zh-CN": {
+        "summary": "自偏移至缓冲区末尾解码一个规范变长整数。",
+        "details": "ZigZag 后接规范无符号 LEB128；偏移允许等于长度（结果为截断）。拒绝畸形、溢出、非规范编码，返回实际消耗长度。"
+      }
+    },
+    {
+      "id": "binary::read_varint_window(bytes,int32,int32)",
+      "en": {
+        "summary": "Decode within one caller-admitted byte window.",
+        "details": "ZigZag followed by canonical unsigned LEB128; only [offset, offset+count) can complete the integer. Invalid/truncated returns refusal, no bytes outside the window."
+      },
+      "zh-CN": {
+        "summary": "仅在调用者指定字节窗口内解码。",
+        "details": "ZigZag 后接规范无符号 LEB128；仅 [offset, offset+count) 可用于完成字段。非法/截断拒绝，不读取窗口外字节。"
+      }
+    },
+    {
+      "id": "binary::uvarint(uint64)",
+      "en": {
+        "summary": "Encode one integer into a new exact-sized byte buffer.",
+        "details": "canonical unsigned LEB128; 1..10 encoded bytes, no caller storage retained."
+      },
+      "zh-CN": {
+        "summary": "将一个整数编码成新的精确长度缓冲区。",
+        "details": "规范无符号 LEB128；编码 1..10 字节，不保留调用者存储。"
+      }
+    },
+    {
+      "id": "binary::put_uvarint(bytes,int32,uint64)",
+      "en": {
+        "summary": "Write one canonical varint into caller storage.",
+        "details": "canonical unsigned LEB128; returns 1..10 bytes on success or 0 if invalid offset/insufficient space, with no partial write."
+      },
+      "zh-CN": {
+        "summary": "将一个规范变长整数写入调用者缓冲区。",
+        "details": "规范无符号 LEB128；成功返回 1..10 字节，偏移非法或空间不足返回 0 且不部分写入。"
+      }
+    },
+    {
+      "id": "binary::read_uvarint(bytes,int32)",
+      "en": {
+        "summary": "Decode one canonical varint from offset to buffer end.",
+        "details": "canonical unsigned LEB128; offset may equal length (then truncated). Reject malformed/overflow/non-canonical encoding, report actual consumed size."
+      },
+      "zh-CN": {
+        "summary": "自偏移至缓冲区末尾解码一个规范变长整数。",
+        "details": "规范无符号 LEB128；偏移允许等于长度（结果为截断）。拒绝畸形、溢出、非规范编码，返回实际消耗长度。"
+      }
+    },
+    {
+      "id": "binary::read_uvarint_window(bytes,int32,int32)",
+      "en": {
+        "summary": "Decode within one caller-admitted byte window.",
+        "details": "canonical unsigned LEB128; only [offset, offset+count) can complete the integer. Invalid/truncated returns refusal, no bytes outside the window."
+      },
+      "zh-CN": {
+        "summary": "仅在调用者指定字节窗口内解码。",
+        "details": "规范无符号 LEB128；仅 [offset, offset+count) 可用于完成字段。非法/截断拒绝，不读取窗口外字节。"
+      }
+    },
+    {
+      "id": "binary::copy(bytes,int32,bytes,int32,int32)",
+      "en": {
+        "summary": "Copy one exact byte window with overlap-safe direction.",
+        "details": "Validate both ranges and nonnegative length before writing, including empty windows. Move-style semantics for same buffer, SIMD blocks plus checked tail, no partial invalid-range write."
+      },
+      "zh-CN": {
+        "summary": "按重叠安全方向复制一个精确字节窗口。",
+        "details": "先校验两个范围及非负长度（含空窗口）；同缓冲区具 memmove 语义，完整 SIMD 块及受检尾部，非法范围不部分写入。"
+      }
+    },
+    {
+      "id": "binary::copy_rows(bytes,int32,int32,bytes,int32,int32,int32,int32)",
+      "en": {
+        "summary": "Copy checked strided rows, preserving padding.",
+        "details": "Preflight both extents without overflow; nonempty rows require stride>=row_bytes. Empty rows/width do nothing; same-buffer overlap uses ordered moves, no whole-image temporary or concurrent-use guarantee."
+      },
+      "zh-CN": {
+        "summary": "复制受检跨步行，保留填充字节。",
+        "details": "无溢出地预检两侧范围；非空行要求 stride>=row_bytes。空行数/宽度不写入；同缓冲区重叠按顺序移动，不建立整图临时副本或并发保证。"
+      }
+    },
+    {
+      "id": "binary::xor_bytes(bytes,bytes)",
+      "en": {
+        "summary": "Return independent bytewise XOR output.",
+        "details": "Input lengths must be equal or panic; inputs unchanged. This is byte arithmetic, not encryption/authentication."
+      },
+      "zh-CN": {
+        "summary": "返回独立逐字节异或结果。",
+        "details": "两输入长度须一致，否则 panic；输入不变。只是字节运算，不是加密或认证。"
+      }
+    },
+    {
+      "id": "binary::ByteMatch",
+      "en": {
+        "summary": "Result of one incremental exact-pattern window.",
+        "details": "ok indicates accepted window, found indicates match; absolute is logical stream offset, next is first caller byte not consumed."
+      },
+      "zh-CN": {
+        "summary": "一次增量精确模式窗口的结果。",
+        "details": "ok 表示接受窗口，found 表示命中；absolute 为逻辑流位置，next 为首个未消耗的调用者字节。"
+      }
+    },
+    {
+      "id": "binary::ByteMatch.ok",
+      "en": {
+        "summary": "Whether the window was accepted.",
+        "details": "False on invalid/finished/limited matcher state; found is false on refusal."
+      },
+      "zh-CN": {
+        "summary": "窗口是否被接受。",
+        "details": "非法窗口、完成或超限状态时 false；拒绝时 found 为 false。"
+      }
+    },
+    {
+      "id": "binary::ByteMatch.found",
+      "en": {
+        "summary": "Whether a match completed in this call.",
+        "details": "May span previously accepted windows; overlapping matches are supported."
+      },
+      "zh-CN": {
+        "summary": "本次调用是否完成匹配。",
+        "details": "可能跨越此前接受窗口，支持相互重叠的匹配。"
+      }
+    },
+    {
+      "id": "binary::ByteMatch.code",
+      "en": {
+        "summary": "Refusal kind or empty on success.",
+        "details": "Invalid window is recoverable; limit_exceeded or compile failure is retained; feeding after finish returns finished if no prior failure."
+      },
+      "zh-CN": {
+        "summary": "拒绝种类，成功为空。",
+        "details": "invalid_window 可恢复；limit_exceeded 或编译失败会保留；完成后输入在无先前失败时返回 finished。"
+      }
+    },
+    {
+      "id": "binary::ByteMatch.next",
+      "en": {
+        "summary": "First caller index not consumed.",
+        "details": "Original offset on refusal; after match resume at next, allowing remaining offered bytes to be fed."
+      },
+      "zh-CN": {
+        "summary": "首个未消耗的调用者下标。",
+        "details": "拒绝时为原偏移；命中后从 next 继续输入剩余字节。"
+      }
+    },
+    {
+      "id": "binary::ByteMatch.absolute",
+      "en": {
+        "summary": "Zero-based match start in logical stream.",
+        "details": "-1 when not found; counts bytes accepted since matcher creation across windows."
+      },
+      "zh-CN": {
+        "summary": "逻辑流中从零开始的匹配起点。",
+        "details": "未命中为 -1；跨窗口累计自建立匹配器起消耗的字节。"
+      }
+    },
+    {
+      "id": "binary::ByteMatcher",
+      "en": {
+        "summary": "Bounded incremental exact-byte KMP matcher.",
+        "details": "Single-consumer ordered windows, copied 1..4096-byte pattern and prefix table, explicit accepted-byte limit, overlapping matches; no retained input buffer."
+      },
+      "zh-CN": {
+        "summary": "有界增量精确字节 KMP 匹配器。",
+        "details": "单消费方按序窗口，复制 1..4096 字节模式及前缀表，有明确接收字节限额，支持重叠匹配，不保留输入缓冲区。"
+      }
+    },
+    {
+      "id": "binary::ByteMatcher.consumed()",
+      "en": {
+        "summary": "Total accepted logical stream bytes.",
+        "details": "Includes only the prefix consumed up to a match when found, not the whole offered window."
+      },
+      "zh-CN": {
+        "summary": "已接受的逻辑流累计字节数。",
+        "details": "命中时仅计入实际消耗到匹配结束的前缀，不把整个提供窗口都计入。"
+      }
+    },
+    {
+      "id": "binary::ByteMatcher.next_window(bytes,int32,int32)",
+      "en": {
+        "summary": "Process an admitted caller window until first match or end.",
+        "details": "Validate range and entire offered count against remaining budget first. Invalid_window leaves state unchanged; limit_exceeded sticky; resume at result.next on found. No input retained."
+      },
+      "zh-CN": {
+        "summary": "处理合法调用者窗口至首个命中或末尾。",
+        "details": "先校验范围及整个提供 count 的剩余预算。invalid_window 不改变状态，limit_exceeded 持续；命中从 next 继续。不保留输入。"
+      }
+    },
+    {
+      "id": "binary::ByteMatcher.finish()",
+      "en": {
+        "summary": "Close input and return persistent error kind.",
+        "details": "Repeated finish returns same result; an ordinary unmatched tail is not an error. Further feeds refuse."
+      },
+      "zh-CN": {
+        "summary": "关闭输入，返回持续错误种类。",
+        "details": "重复 finish 结果一致；普通未命中尾部不是错误。后续输入拒绝。"
+      }
+    },
+    {
+      "id": "binary::compile_byte_matcher(bytes,int32,int32,int64)",
+      "en": {
+        "summary": "Compile a bounded copied exact-byte pattern.",
+        "details": "Validate window, nonempty pattern length <=4096 and nonnegative stream byte limit. Invalid pattern_window/limit/empty/too-large yields persistent error matcher, not a partial matcher."
+      },
+      "zh-CN": {
+        "summary": "编译有界复制的精确字节模式。",
+        "details": "验证窗口、非空且长度≤4096的模式及非负流字节预算。错误模式窗口、预算、空模式或过大模式生成持续错误匹配器，不交付部分匹配器。"
+      }
+    },
+    {
+      "id": "binary::ByteMatcher.accepted",
+      "en": {
+        "summary": "Internal matcher state.",
+        "details": "Accepted-stream internal counter. Do not construct or mutate directly; use compile_byte_matcher and checked methods."
+      },
+      "zh-CN": {
+        "summary": "内部匹配器状态。",
+        "details": "内部流接收计数。 不直接构造或修改；使用 compile_byte_matcher 与受检方法。"
+      }
+    },
+    {
+      "id": "binary::ByteMatcher.closed",
+      "en": {
+        "summary": "Internal matcher state.",
+        "details": "Internal finished flag. Do not construct or mutate directly; use compile_byte_matcher and checked methods."
+      },
+      "zh-CN": {
+        "summary": "内部匹配器状态。",
+        "details": "内部完成标志。 不直接构造或修改；使用 compile_byte_matcher 与受检方法。"
+      }
+    },
+    {
+      "id": "binary::ByteMatcher.failure",
+      "en": {
+        "summary": "Internal matcher state.",
+        "details": "Persistent matcher error state. Do not construct or mutate directly; use compile_byte_matcher and checked methods."
+      },
+      "zh-CN": {
+        "summary": "内部匹配器状态。",
+        "details": "持续匹配器错误状态。 不直接构造或修改；使用 compile_byte_matcher 与受检方法。"
+      }
+    },
+    {
+      "id": "binary::ByteMatcher.limit",
+      "en": {
+        "summary": "Internal matcher state.",
+        "details": "Constructor-validated maximum accepted stream bytes. Do not construct or mutate directly; use compile_byte_matcher and checked methods."
+      },
+      "zh-CN": {
+        "summary": "内部匹配器状态。",
+        "details": "构造时受检的最大接收流字节数。 不直接构造或修改；使用 compile_byte_matcher 与受检方法。"
+      }
+    },
+    {
+      "id": "binary::ByteMatcher.matched",
+      "en": {
+        "summary": "Internal matcher state.",
+        "details": "Current KMP matched-prefix length. Do not construct or mutate directly; use compile_byte_matcher and checked methods."
+      },
+      "zh-CN": {
+        "summary": "内部匹配器状态。",
+        "details": "当前 KMP 已匹配前缀长度。 不直接构造或修改；使用 compile_byte_matcher 与受检方法。"
+      }
+    },
+    {
+      "id": "binary::ByteMatcher.needle",
+      "en": {
+        "summary": "Internal matcher state.",
+        "details": "Copied readonly pattern octets. Do not construct or mutate directly; use compile_byte_matcher and checked methods."
+      },
+      "zh-CN": {
+        "summary": "内部匹配器状态。",
+        "details": "复制的只读模式字节。 不直接构造或修改；使用 compile_byte_matcher 与受检方法。"
+      }
+    },
+    {
+      "id": "binary::ByteMatcher.prefix",
+      "en": {
+        "summary": "Internal matcher state.",
+        "details": "Copied readonly KMP prefix-suffix table. Do not construct or mutate directly; use compile_byte_matcher and checked methods."
+      },
+      "zh-CN": {
+        "summary": "内部匹配器状态。",
+        "details": "复制的只读 KMP 前后缀表。 不直接构造或修改；使用 compile_byte_matcher 与受检方法。"
+      }
+    },
+    {
+      "id": "flags::parser(string)",
+      "en": {
+        "summary": "Create a tokenized argument parser.",
+        "details": "Usage string supplies synopsis only; register flag/option/many then parse explicit argv (do not include executable name unless intended positional). No OS/process access."
+      },
+      "zh-CN": {
+        "summary": "建立已分词参数解析器。",
+        "details": "usage 仅提供用法概要；注册 flag/option/many 后解析显式 argv（除非需要作为位置参数，不含程序名）。不访问操作系统或进程。"
+      }
+    },
+    {
+      "id": "flags::Parser",
+      "en": {
+        "summary": "Reusable parser of explicit argv tokens.",
+        "details": "Registration panics on invalid or duplicate names; parse reads the rules without modifying them, returns recoverable Parsed. No shell expansion, numeric conversion or implicit help behavior."
+      },
+      "zh-CN": {
+        "summary": "显式 argv 分词的可复用解析器。",
+        "details": "注册名称无效/重复会 panic；parse 只读取规则，返回可恢复 Parsed。不做 Shell 展开、数字转换或隐式帮助行为。"
+      }
+    },
+    {
+      "id": "flags::Parser.flag(string,string,string)",
+      "en": {
+        "summary": "Register a non-repeated boolean option.",
+        "details": "Long name starts ASCII letter then letters/digits/hyphen/underscore; optional short must be one ASCII letter. No value label; bare occurrence records true, explicit =true/=false accepted, repeated rejected."
+      },
+      "zh-CN": {
+        "summary": "注册不可重复的布尔选项。",
+        "details": "长名以 ASCII 字母开头，之后可含字母、数字、连字符和下划线；可选短名为一个 ASCII 字母。无值标签；裸出现为 true，接受 =true/=false，拒绝重复。"
+      }
+    },
+    {
+      "id": "flags::Parser.option(string,string,string,string)",
+      "en": {
+        "summary": "Register a single-occurrence string-valued option.",
+        "details": "Nonblank value label required; same name policy as flag. Accept string token or equals/attached short value; empty explicit value is allowed. Duplicate occurrence refuses."
+      },
+      "zh-CN": {
+        "summary": "注册只出现一次的字符串值选项。",
+        "details": "要求非空白值标签，命名规则同 flag。接受字符串 token、等号或短参数附带值；允许显式空值。重复出现拒绝。"
+      }
+    },
+    {
+      "id": "flags::Parser.many(string,string,string,string)",
+      "en": {
+        "summary": "Register a repeatable string-valued option.",
+        "details": "Nonblank label required; same value forms and names as option. Preserve all occurrences in argv order, without numeric conversion."
+      },
+      "zh-CN": {
+        "summary": "注册可重复的字符串值选项。",
+        "details": "要求非空白标签；输入形式及命名同 option。按 argv 顺序保留所有出现值，不做数字转换。"
+      }
+    },
+    {
+      "id": "flags::Parser.require(string)",
+      "en": {
+        "summary": "Mark a registered option as required.",
+        "details": "Unknown long name panics. Requirement means occurrence present, not its truth or nonempty value; explicit false qualifies."
+      },
+      "zh-CN": {
+        "summary": "将已注册选项标记为必需。",
+        "details": "未知长名 panic。必需表示出现，而不是值为真或非空；显式 false 满足要求。"
+      }
+    },
+    {
+      "id": "flags::Parser.usage()",
+      "en": {
+        "summary": "Render registered usage/help text.",
+        "details": "Deterministic registration order with short/long forms, label, repetition and required markers. Does not auto-print or exit."
+      },
+      "zh-CN": {
+        "summary": "生成已注册用法/帮助文本。",
+        "details": "按注册顺序显示短长名、值标签、重复和必需标记。不自动打印或退出。"
+      }
+    },
+    {
+      "id": "flags::Parser.parse(ReadOnlyList<string>)",
+      "en": {
+        "summary": "Parse explicit ordered argv tokens recoverably.",
+        "details": "Long/short, clusters/attached values, equals, -- terminator; standalone '-' and valid negative decimal tokens are operands, not options. Unknown/duplicate/boolean/missing_value/required refuse whole result; no shell parsing or numeric conversion."
+      },
+      "zh-CN": {
+        "summary": "可恢复地解析显式有序 argv token。",
+        "details": "长/短选项、短组合或附值、等号及 -- 终止符；单独 '-' 和合法负十进制 token 是操作数而非选项。unknown/duplicate/boolean/missing_value/required 整体拒绝；不做 Shell 解析或数字转换。"
+      }
+    },
+    {
+      "id": "flags::Parsed",
+      "en": {
+        "summary": "Recoverable argument parse result.",
+        "details": "On success positionals and named occurrences correspond to original tokens; refusal has empty positionals/values, stable code and index. Read named values using accessor methods."
+      },
+      "zh-CN": {
+        "summary": "可恢复的参数解析结果。",
+        "details": "成功时位置参数与命名出现值对应原 token；拒绝时位置和值为空，并提供稳定 code/index。用访问方法读取命名值。"
+      }
+    },
+    {
+      "id": "flags::Parsed.ok",
+      "en": {
+        "summary": "Whether parsing and requirement validation succeeded.",
+        "details": "True only after every token and required occurrence passes."
+      },
+      "zh-CN": {
+        "summary": "解析与必需参数验证是否成功。",
+        "details": "逐项 token 和必需出现项都通过才为 true。"
+      }
+    },
+    {
+      "id": "flags::Parsed.code",
+      "en": {
+        "summary": "Stable refusal code.",
+        "details": "Empty on success; possible codes are unknown, duplicate, boolean, missing_value and required."
+      },
+      "zh-CN": {
+        "summary": "稳定拒绝码。",
+        "details": "成功为空；可能为 unknown、duplicate、boolean、missing_value、required。"
+      }
+    },
+    {
+      "id": "flags::Parsed.error",
+      "en": {
+        "summary": "Human-readable refusal description.",
+        "details": "Empty on success; use code and index for stable control flow rather than parsing this string."
+      },
+      "zh-CN": {
+        "summary": "面向人的拒绝说明。",
+        "details": "成功为空；程序控制流应使用 code/index，而非解析该字符串。"
+      }
+    },
+    {
+      "id": "flags::Parsed.index",
+      "en": {
+        "summary": "Zero-based original token index of error.",
+        "details": "-1 on success; required at end reports argv.Len(). The index identifies the failing option token, not its attached value or short character."
+      },
+      "zh-CN": {
+        "summary": "错误的原始 token 零基下标。",
+        "details": "成功为 -1；末尾缺必需项时为 argv.Len()。指向出错选项 token，不单列附带值或短名字符位置。"
+      }
+    },
+    {
+      "id": "flags::Parsed.positionals",
+      "en": {
+        "summary": "Operands in original input order.",
+        "details": "Includes tokens after '--', lone '-', and valid negative number tokens when used as operands. Refused parse returns an empty list."
+      },
+      "zh-CN": {
+        "summary": "按输入顺序保留的位置操作数。",
+        "details": "包含 -- 后 token、单独 '-' 和作为操作数的合法负数 token；解析拒绝返回空列表。"
+      }
+    },
+    {
+      "id": "flags::Parsed.has(string)",
+      "en": {
+        "summary": "Whether the long-name option occurred.",
+        "details": "Does not imply truth or a nonempty string; absent is false even if registered required or default intended by application."
+      },
+      "zh-CN": {
+        "summary": "长名选项是否出现。",
+        "details": "不表示真值或非空；未出现为 false，包括应用想要默认或已注册必需项。"
+      }
+    },
+    {
+      "id": "flags::Parsed.enabled(string)",
+      "en": {
+        "summary": "Read exact boolean presence/value.",
+        "details": "Returns true iff last occurrence text equals 'true'; absent or explicit false returns false. Not a general truthy conversion."
+      },
+      "zh-CN": {
+        "summary": "读取精确布尔出现值。",
+        "details": "仅最后一次值文本等于 'true' 时 true；缺失或显式 false 为 false。不进行一般真值转换。"
+      }
+    },
+    {
+      "id": "flags::Parsed.get_or(string,string)",
+      "en": {
+        "summary": "Read last occurrence or caller fallback.",
+        "details": "Presence, not nonempty text, controls fallback; repeated options return last value. Absent returns fallback unchanged."
+      },
+      "zh-CN": {
+        "summary": "读取最后一次出现值或调用者备用值。",
+        "details": "是否出现而非文本非空决定备用值；重复项返回最后一个。缺失原样返回 fallback。"
+      }
+    },
+    {
+      "id": "flags::Parsed.all(string)",
+      "en": {
+        "summary": "Return independent ordered occurrence list.",
+        "details": "All values for a long name in original order; absent returns fresh empty list. Mutating this list does not edit Parse result."
+      },
+      "zh-CN": {
+        "summary": "返回独立有序出现值列表。",
+        "details": "按原序返回长名所有值；缺失返回新的空列表。修改列表不会编辑解析结果。"
+      }
+    },
+    {
+      "id": "flags::Occurrences",
+      "en": {
+        "summary": "Internal parser implementation storage.",
+        "details": "Internal group for one option's occurrence list. Do not construct or mutate directly; register rules and query Parsed through supported methods."
+      },
+      "zh-CN": {
+        "summary": "内部解析器实现存储。",
+        "details": "某个选项出现值的内部组。 不直接构造或修改；通过支持的方法注册规则并查询 Parsed。"
+      }
+    },
+    {
+      "id": "flags::Occurrences.items",
+      "en": {
+        "summary": "Internal parser implementation storage.",
+        "details": "Internal ordered occurrence storage. Do not construct or mutate directly; register rules and query Parsed through supported methods."
+      },
+      "zh-CN": {
+        "summary": "内部解析器实现存储。",
+        "details": "内部有序出现值存储。 不直接构造或修改；通过支持的方法注册规则并查询 Parsed。"
+      }
+    },
+    {
+      "id": "flags::Parsed.values",
+      "en": {
+        "summary": "Internal parser implementation storage.",
+        "details": "Internal name-to-occurrences map. Do not construct or mutate directly; register rules and query Parsed through supported methods."
+      },
+      "zh-CN": {
+        "summary": "内部解析器实现存储。",
+        "details": "内部名称到出现值映射。 不直接构造或修改；通过支持的方法注册规则并查询 Parsed。"
+      }
+    },
+    {
+      "id": "flags::Parser.by_name",
+      "en": {
+        "summary": "Internal parser implementation storage.",
+        "details": "Internal long-name lookup. Do not construct or mutate directly; register rules and query Parsed through supported methods."
+      },
+      "zh-CN": {
+        "summary": "内部解析器实现存储。",
+        "details": "内部长名查找索引。 不直接构造或修改；通过支持的方法注册规则并查询 Parsed。"
+      }
+    },
+    {
+      "id": "flags::Parser.by_short",
+      "en": {
+        "summary": "Internal parser implementation storage.",
+        "details": "Internal short-name lookup. Do not construct or mutate directly; register rules and query Parsed through supported methods."
+      },
+      "zh-CN": {
+        "summary": "内部解析器实现存储。",
+        "details": "内部短名查找索引。 不直接构造或修改；通过支持的方法注册规则并查询 Parsed。"
+      }
+    },
+    {
+      "id": "flags::Parser.rules",
+      "en": {
+        "summary": "Internal parser implementation storage.",
+        "details": "Internal registration-order sequence. Do not construct or mutate directly; register rules and query Parsed through supported methods."
+      },
+      "zh-CN": {
+        "summary": "内部解析器实现存储。",
+        "details": "内部注册顺序序列。 不直接构造或修改；通过支持的方法注册规则并查询 Parsed。"
+      }
+    },
+    {
+      "id": "flags::Parser.synopsis",
+      "en": {
+        "summary": "Internal parser implementation storage.",
+        "details": "Internal usage synopsis. Do not construct or mutate directly; register rules and query Parsed through supported methods."
+      },
+      "zh-CN": {
+        "summary": "内部解析器实现存储。",
+        "details": "内部用法概要。 不直接构造或修改；通过支持的方法注册规则并查询 Parsed。"
+      }
+    },
+    {
+      "id": "flags::Rule",
+      "en": {
+        "summary": "Internal parser implementation storage.",
+        "details": "Internal registration rule. Do not construct or mutate directly; register rules and query Parsed through supported methods."
+      },
+      "zh-CN": {
+        "summary": "内部解析器实现存储。",
+        "details": "内部注册规则。 不直接构造或修改；通过支持的方法注册规则并查询 Parsed。"
+      }
+    },
+    {
+      "id": "flags::Rule.help",
+      "en": {
+        "summary": "Internal parser implementation storage.",
+        "details": "Internal descriptive help string. Do not construct or mutate directly; register rules and query Parsed through supported methods."
+      },
+      "zh-CN": {
+        "summary": "内部解析器实现存储。",
+        "details": "内部帮助说明。 不直接构造或修改；通过支持的方法注册规则并查询 Parsed。"
+      }
+    },
+    {
+      "id": "flags::Rule.label",
+      "en": {
+        "summary": "Internal parser implementation storage.",
+        "details": "Internal required value label, empty for boolean flag. Do not construct or mutate directly; register rules and query Parsed through supported methods."
+      },
+      "zh-CN": {
+        "summary": "内部解析器实现存储。",
+        "details": "内部必需值标签，布尔标志为空。 不直接构造或修改；通过支持的方法注册规则并查询 Parsed。"
+      }
+    },
+    {
+      "id": "flags::Rule.name",
+      "en": {
+        "summary": "Internal parser implementation storage.",
+        "details": "Internal exact canonical long name. Do not construct or mutate directly; register rules and query Parsed through supported methods."
+      },
+      "zh-CN": {
+        "summary": "内部解析器实现存储。",
+        "details": "内部精确长名称。 不直接构造或修改；通过支持的方法注册规则并查询 Parsed。"
+      }
+    },
+    {
+      "id": "flags::Rule.repeated",
+      "en": {
+        "summary": "Internal parser implementation storage.",
+        "details": "Internal permission for repeated occurrence. Do not construct or mutate directly; register rules and query Parsed through supported methods."
+      },
+      "zh-CN": {
+        "summary": "内部解析器实现存储。",
+        "details": "内部是否允许重复出现。 不直接构造或修改；通过支持的方法注册规则并查询 Parsed。"
+      }
+    },
+    {
+      "id": "flags::Rule.required",
+      "en": {
+        "summary": "Internal parser implementation storage.",
+        "details": "Internal presence requirement. Do not construct or mutate directly; register rules and query Parsed through supported methods."
+      },
+      "zh-CN": {
+        "summary": "内部解析器实现存储。",
+        "details": "内部是否必须出现。 不直接构造或修改；通过支持的方法注册规则并查询 Parsed。"
+      }
+    },
+    {
+      "id": "flags::Rule.short",
+      "en": {
+        "summary": "Internal parser implementation storage.",
+        "details": "Internal optional one-letter alias. Do not construct or mutate directly; register rules and query Parsed through supported methods."
+      },
+      "zh-CN": {
+        "summary": "内部解析器实现存储。",
+        "details": "内部可选单字母别名。 不直接构造或修改；通过支持的方法注册规则并查询 Parsed。"
+      }
     }
   ]
 }

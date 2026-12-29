@@ -100,7 +100,7 @@
     {
       "id": "layout",
       "status": "implementation-gap",
-      "evidence": "Wide local POD 5–8 scalars verified in 6df86d85, prior fixed stride/array and explicit generic records.",
+      "evidence": "Wide local POD 5–8 scalars (6df86d85), private mixed-width naturally aligned records 20–32 bytes align4/8 (57455f8c, Mac three-lane and Linux x64 static), earlier fixed stride/array and explicit generic records.",
       "gap": "No general arbitrary value record/array/reference/public ABI signoff; nesting, alignment and non-Copy ownership beyond proven shapes require verifier/native evidence.",
       "paths": [
         "crates/wang-core/tests/wide_local_value_records.rs",
@@ -175,7 +175,7 @@
     {
       "id": "memory-order",
       "status": "ready-for-domain-recheck",
-      "evidence": "Declared scalar atomic order, invalid combinations, publication/visibility, channels and checked thread captures have prior focused evidence.",
+      "evidence": "Declared scalar atomic order, invalid combinations, channel/checked capture publication historical evidence; completion-aware Once with explicit winning lease, terminal failure and acquire-visible success (04dbe12a, actual Mac VM/WBC/native 4/4).",
       "gap": "Re-run in same frozen candidate on actual Windows x64 and Linux x64; verify cancellation and visibility, not extrapolate arbitrary shared mutation.",
       "paths": [
         "crates/wang-cli/tests/checked_atomic_order.rs",
@@ -183,13 +183,14 @@
         "crates/wang-core/tests/thread_safe_class_captures.rs",
         "crates/wang-core/tests/channel_ingress.rs",
         "tests/CheckedAtomicOrders.test.wang",
-        "tests/ChannelCheckedIngress.test.wang"
+        "tests/ChannelCheckedIngress.test.wang",
+        "tests/OnceCompletion.test.wang"
       ]
     },
     {
       "id": "runtime",
       "status": "implementation-gap",
-      "evidence": "Shared source stdlib, module pruning and artifact retention, incremental host capability stages.",
+      "evidence": "Shared stdlib/pruning and incremental host capability stages; opt-in raw file range 79351c35, stale Win64 asset refusal/actual focused repair 1a4ce97f, native H2/H3 and raw TLS scoped gates, 35 registered builtins (34 prior implemented + tlsraw partial d9bab37d); conditional Map 6bcff4ed and Set/Queue 1bdac1c8 actual Mac three lanes.",
       "gap": "Common strings/containers/tasks/errors runtime and module-specific native/VM/WBC parity still contain separate implementations; full WBC builtins and unsupported reports needed.",
       "paths": [
         "crates/wang-core/tests/module_policy_artifact.rs",
@@ -197,13 +198,16 @@
         "crates/wang-cli/tests/package_pruning.rs",
         "crates/wang-cli/tests/aot_direct_builtin_parity.rs",
         "crates/wang-core/tests/wbc_builtin_suites.rs",
-        "crates/wang-cli/tests/wbc_examples_corpus.rs"
+        "crates/wang-cli/tests/wbc_examples_corpus.rs",
+        "tests/ConditionalMap.test.wang",
+        "tests/SetQueueBulk.test.wang",
+        "crates/wang-core/stdlib/tests/TlsRaw.test.wang"
       ]
     },
     {
       "id": "reload",
       "status": "implementation-gap",
-      "evidence": "Verified WBC schema identity and bounded hot-session/migration publication cases; prior player reload evidence.",
+      "evidence": "Bounded nested hot DAG ec92720d, typed List/Map graph 77ad0c48, exact cross-module nominal graph provenance 0af1d295, strict signed hot updates bb76d1d6 and prior player reload evidence. Scoped graph tests only.",
       "gap": "General object/container graph, old frame/closure lifetime, layout conflict and atomic rollback across supported hosts and signed hot-update path.",
       "paths": [
         "crates/wang-core/tests/wbc_hot_schema.rs",
@@ -211,7 +215,10 @@
         "crates/wang-core/tests/f4_hot_publication.rs",
         "crates/wang-cli/tests/hot_session.rs",
         "scripts/verify-windows-player.ps1",
-        "tests/embed-dotnet-hot-reload.ps1"
+        "tests/embed-dotnet-hot-reload.ps1",
+        "crates/wang-core/tests/nested_hot_schema.rs",
+        "crates/wang-core/tests/typed_hot_schema_collections.rs",
+        "crates/wang-core/tests/cross_module_hot_schema.rs"
       ]
     },
     {
@@ -235,7 +242,7 @@
     {
       "id": "abi",
       "status": "implementation-gap",
-      "evidence": "Explicit FFI/type rejection, native symbol lookup and Win64 mixed FFI/cross-process record fixtures.",
+      "evidence": "Explicit FFI/type rejection, native symbol lookup and Win64 mixed FFI/cross-process fixtures; embedded Win64 Types COFF source marker validation on all host links and actual NEKO233 raw/large reader relink red→green 1a4ce97f (not broad ABI validation).",
       "gap": "Broader ABI version/coercion/ownership, general value records, callbacks and actual runtime proof on both required hosts; no cross-link-as-execution.",
       "paths": [
         "crates/wang-core/tests/dll_signatures.rs",
@@ -249,7 +256,7 @@
     {
       "id": "modules",
       "status": "implementation-gap",
-      "evidence": "Pinned Git subpackages, paths, semver selection, local graph why, secure HTTPS fixture and pruning support.",
+      "evidence": "Pinned Git root/subpackages, paths, semver selection, local graph why, secure HTTPS fixture and pruning support; explicit reachable historical snapshot a1e0a916 and peer exact compatible lock convergence. Agent context-batch single checked local graph 45c41543 is not a persistent/cross-package index.",
       "gap": "General transitive/monorepo conflict and offline lock restoration on both hosts; private Windows ACL/enterprise Git and consumed-package artifact isolation pending.",
       "paths": [
         "crates/wang-core/tests/ambiguous_git_lock.rs",
@@ -259,7 +266,8 @@
         "crates/wang-cli/tests/package_graph_why.rs",
         "crates/wang-cli/tests/internal_package_workspace.rs",
         "crates/wang-cli/tests/portable_package_graph.rs",
-        "crates/wang-cli/tests/package_pruning.rs"
+        "crates/wang-cli/tests/package_pruning.rs",
+        "crates/wang-cli/tests/refactor_context.rs"
       ]
     },
     {
@@ -278,7 +286,7 @@
     {
       "id": "containers",
       "status": "implementation-gap",
-      "evidence": "Fixed Float32 column measurement, packed list growth/bounds and owned collection methods; scoped SoA no extra buffer copy.",
+      "evidence": "Fixed Float32/packed growth and owned methods; scoped SoA no whole-buffer copy. Ordinary conditional Map 6bcff4ed (3/3 Mac three lanes), Set bulk/Queue fallback 1bdac1c8 (4/4 each, int32 simulated bounds), explicit scalar/string scope and forged WBC ref refusal.",
       "gap": "Generic continuous storage/capacity, broad owned/nested containers, allocation/iterator/lifetime semantics; fixed column 4MB not general List proof.",
       "paths": [
         "crates/wang-core/tests/containers_generic_list_layout.rs",
@@ -289,7 +297,11 @@
         "crates/wang-cli/tests/wbc_owned_set.rs",
         "crates/wang-cli/tests/wbc_owned_queue.rs",
         "crates/wang-cli/tests/wbc_owned_option_list.rs",
-        "tests/ContainersPackedList.test.wang"
+        "tests/ContainersPackedList.test.wang",
+        "tests/ConditionalMap.test.wang",
+        "tests/SetQueueBulk.test.wang",
+        "crates/wang-core/tests/conditional_map.rs",
+        "crates/wang-core/tests/set_queue_bulk.rs"
       ]
     },
     {
@@ -355,7 +367,7 @@
     {
       "id": "schema",
       "status": "implementation-gap",
-      "evidence": "Stable FieldId/portable record/hot schema bounded proof and rollback cases.",
+      "evidence": "Stable IDs, bounded hot schema graph and rollback (ec92720d/77ad0c48/0af1d295); bounded portable recursive WNGR2 snapshot+alias graph/evolution 48d8ade9; signed strict update bb76d1d6. No general cross-platform identity claim.",
       "gap": "General persisted SymbolId/SchemaId, cross-process/version migration, unknown field/rename/downgrade and rollback for nested owned graph across all hosts.",
       "paths": [
         "crates/wang-core/tests/f4_stable_field_ids.rs",
@@ -363,13 +375,17 @@
         "crates/wang-core/tests/wbc_hot_schema.rs",
         "crates/wang-core/tests/wbc_schema_identity.rs",
         "crates/wang-core/tests/f4_hot_publication.rs",
-        "tests/embed-record-abi.ps1"
+        "tests/embed-record-abi.ps1",
+        "crates/wang-core/tests/portable_record_graph.rs",
+        "crates/wang-core/tests/nested_hot_schema.rs",
+        "crates/wang-core/tests/typed_hot_schema_collections.rs",
+        "crates/wang-core/tests/cross_module_hot_schema.rs"
       ]
     },
     {
       "id": "capabilities",
       "status": "ready-for-domain-recheck",
-      "evidence": "Checker and host admission gates, symlink/junction escape, grant/revoke and WBC dominance historical evidence; atomic no-replace publish 2-platform scoped.",
+      "evidence": "Checker/host admission, symlink/junction and revoke historical gates; atomic no-replace publish Mac/Linux scope; bounded raw file range 79351c35 actual Mac VM/WBC/native and Linux x64 static; actual NEKO233 exact raw/large read repair 1a4ce97f (no Windows >32-bit sparse proof).",
       "gap": "Repeat checker + runtime deny, path escape and revoke on actual frozen hosts. Windows unknown/current and platform-specific path policy not inferred from PE cross-link.",
       "paths": [
         "crates/wang-core/tests/capability_gate.rs",
