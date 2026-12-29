@@ -377,8 +377,8 @@
       "status": "partial",
       "aot": "partial",
       "tests": 14,
-      "description": "Root bounded local native-password typed prepared DML/SELECT raw BLOB/DECIMAL/int/UTF8, optional same-repo verified native TLS1.3 SSLRequest child actual MariaDB11 x64 client; root TLS-free, no modern Oracle/other platforms",
-      "published_main": "af0be60a5d17c67b7bbae1f50db364ef97c73a4f",
+      "description": "Root bounded local native-password typed prepared DML/SELECT raw BLOB/DECIMAL/int/UTF8, optional same-repo verified native TLS1.3 SSLRequest child actual MariaDB11 x64 client; root TLS-free, no modern Oracle/other platforms; shared raw transport live source gate",
+      "published_main": "f807047bd29d505f8fca640988b25d5b63aa1ab1",
       "local_only": false
     },
     {
@@ -422,8 +422,8 @@
       "status": "partial",
       "aot": "partial",
       "tests": 22,
-      "description": "Local PostgreSQL trust/SCRAM, explicit binary int/bool/UTF8/bytea/NULL, finite IEEE/date/exact NUMERIC; owned root transport seam preflight, prior actual PG16.16, new TLS/live regression pending",
-      "published_main": "01ce1b73e797532e48ce15353433acaa2a960e63"
+      "description": "Local SCRAM and bounded typed binary queries, finite IEEE/date/exact NUMERIC; optional verified native TLS1.3 SSLRequest child actual PG16 live source, cold new child pending; root TLS-free",
+      "published_main": "ef4873e77145f69e919c840cae8a10c28cedc971"
     },
     {
       "name": "wang-kafka",
@@ -647,9 +647,9 @@
       "local_only": false,
       "status": "partial",
       "aot": "partial",
-      "tests": 38,
-      "description": "HTTP client/server helpers, bounded text/binary framing and exact fail-closed prepared response policy (actual service VM loopback); optional verified native TLS1.3 HTTPS child, root TLS-free, no full production/platform proof",
-      "published_main": "9d76f3926d21ef76c64b49ae931cf3dc67b659f9"
+      "tests": 39,
+      "description": "HTTP client/server helpers, bounded text/binary framing and exact fail-closed prepared response policy (actual service VM loopback); optional verified native TLS1.3 HTTPS child, root TLS-free, no full production/platform proof; duplicate Content-Range/ETag refused",
+      "published_main": "10438542735efc1cada32c6839fe6da36e35032d"
     },
     {
       "name": "wang-protobuf",
@@ -865,12 +865,12 @@
       "path": "libraries/wang-grpc",
       "remote": "https://github.com/neko233-com/wang-grpc.git",
       "tag": null,
-      "published_main": "dc89ad31d2c408273b1adba014f5e2d94307d511",
+      "published_main": "633e4e06690e13e099afebbba1db41763ce478a3",
       "local_only": false,
       "status": "partial",
       "aot": "partial",
-      "tests": 24,
-      "description": "Canonical strict gRPC framing, bounded HPACK, atomic checked flow/SETTINGS and recoverable deadline unary h2c with unknown-outcome/no auto replay; exact bytes lock, no real server/TLS/full HTTP2 or streaming"
+      "tests": 26,
+      "description": "Strict bounded HPACK/flow and finite unary/server-stream cleartext HTTP2 collect, strict initial and terminal metadata, no replay; no TLS, full HTTP2 or incremental streaming"
     }
   ]
 }

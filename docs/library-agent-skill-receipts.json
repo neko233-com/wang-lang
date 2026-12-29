@@ -35,10 +35,10 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "464f9b69493947c60fa78052114ff968a860ad7e",
+      "verified_remote_head": "7bf3c18da0d21972d09dc084c1d834664c097f76",
       "status": "published",
-      "source_revision": "11b78a1fd8c7b7333ca4be93c431636458b8c621",
-      "skill_commit": "464f9b69493947c60fa78052114ff968a860ad7e",
+      "source_revision": "f807047bd29d505f8fca640988b25d5b63aa1ab1",
+      "skill_commit": "7bf3c18da0d21972d09dc084c1d834664c097f76",
       "skill_path": ".agents/skills/wang-mysql/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": true,
@@ -50,10 +50,15 @@
           "subdir": "tls",
           "skill_path": "tls/.agents/skills/wang-mysql-tls/SKILL.md",
           "agent_path": "tls/AGENTS.md",
-          "source_revision": "af0be60a5d17c67b7bbae1f50db364ef97c73a4f",
-          "skill_commit": "11b78a1fd8c7b7333ca4be93c431636458b8c621",
-          "verification": "actual cold same-snapshot v3 root+tls lock strict consumer native Linux x64, TLS-required MariaDB11.8.10 private Kiri network, TLSv1.3, wrong CA/name/password, 10 fresh sessions, independent plaintext rejection and committed typed row; no VM/WBC/other native target",
-          "reproducibility": "exact --reachable source, one child alias install resolves both same-source rows, raw native core 96b4a7a7 or later"
+          "source_revision": "f807047bd29d505f8fca640988b25d5b63aa1ab1",
+          "skill_commit": "f807047bd29d505f8fca640988b25d5b63aa1ab1",
+          "verification": "Shared tlsraw transport local-source actual Linux x64 TLS1.3-only MariaDB11.8.10, 10 fresh sessions, wrong CA/name/password, typed commit independently verified; new exact cold public snapshot pending.",
+          "reproducibility": "exact --reachable source, one child alias install resolves both same-source rows, raw native core 96b4a7a7 or later",
+          "historical_cold_verification": {
+            "source_revision": "af0be60a5d17c67b7bbae1f50db364ef97c73a4f",
+            "skill_commit": "11b78a1fd8c7b7333ca4be93c431636458b8c621",
+            "verification": "actual cold same-snapshot v3 root+tls lock strict consumer native Linux x64, TLS-required MariaDB11.8.10 private Kiri network, TLSv1.3, wrong CA/name/password, 10 fresh sessions, independent plaintext rejection and committed typed row; no VM/WBC/other native target"
+          }
         }
       ]
     },
@@ -126,13 +131,26 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "9f36b405c00babf18e7a37e4bbeea5362b2c2b96",
+      "verified_remote_head": "1a2ea61633a6578ce896399f7bb0aa628517a22b",
       "status": "published",
-      "source_revision": "01ce1b73e797532e48ce15353433acaa2a960e63",
-      "skill_commit": "9f36b405c00babf18e7a37e4bbeea5362b2c2b96",
+      "source_revision": "ef4873e77145f69e919c840cae8a10c28cedc971",
+      "skill_commit": "1a2ea61633a6578ce896399f7bb0aa628517a22b",
       "skill_path": ".agents/skills/wang-pg/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "updated_skill_only": true,
+      "subpackage_skills": [
+        {
+          "package": "wang-pg-tls",
+          "subdir": "tls",
+          "source_revision": "ef4873e77145f69e919c840cae8a10c28cedc971",
+          "skill_commit": "ef4873e77145f69e919c840cae8a10c28cedc971",
+          "skill_path": "tls/.agents/skills/wang-pg-tls/SKILL.md",
+          "agent_path": "tls/AGENTS.md",
+          "reproducibility": "explicit exact same-source root+child application v3 lock; cold new gate pending",
+          "verification": "Actual local-source native Linux x64 TLS1.3-only PG16.16, SSLRequest S/N/X fail closed before startup, SCRAM, wrong CA/name/password, 10 fresh, independently verified typed row; no VM/WBC/other target."
+        }
+      ]
     },
     {
       "repository": "neko233-com/wang-kafka",
@@ -400,10 +418,10 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "69d24835449f46714ec5499bc4818ee0e750e8ac",
+      "verified_remote_head": "de3977c9174b0190a72ca665f2be5856c90843af",
       "status": "published",
-      "source_revision": "0db1f40e779fc446e7748ef0ea8d0c22ff6cf3c4",
-      "skill_commit": "69d24835449f46714ec5499bc4818ee0e750e8ac",
+      "source_revision": "10438542735efc1cada32c6839fe6da36e35032d",
+      "skill_commit": "de3977c9174b0190a72ca665f2be5856c90843af",
       "skill_path": ".agents/skills/wang-http/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": true,
@@ -702,10 +720,10 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "d4d34fb3bdbbd1dae4491f3d3a73e492d4bf3fd9",
+      "verified_remote_head": "f0467e9da5c6083b6a291c2e0adaba514082b644",
       "status": "published",
-      "source_revision": "8f089bc32b8b4cddedf3decfa22256edae34bce8",
-      "skill_commit": "d4d34fb3bdbbd1dae4491f3d3a73e492d4bf3fd9",
+      "source_revision": "633e4e06690e13e099afebbba1db41763ce478a3",
+      "skill_commit": "f0467e9da5c6083b6a291c2e0adaba514082b644",
       "skill_path": ".agents/skills/wang-grpc/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": true,
@@ -1235,5 +1253,5 @@
       "docs_only": true
     }
   ],
-  "updated_at_utc": "2026-12-29T07:02:27+00:00"
+  "updated_at_utc": "2026-12-29T07:15:22Z"
 }

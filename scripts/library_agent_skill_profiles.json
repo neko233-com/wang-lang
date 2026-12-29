@@ -92,7 +92,7 @@
       "Prefer ConnectLocalNative on a trusted literal 127.0.0.1:port for bounded checked native-password DML; inspect Connected/Error/State and BoundedDmlResult.UnknownOutcome or numerical ServerErrorCode. Explicit Begin/Commit/Rollback require verified status; never replay an uncertain COMMIT or EXECUTE. Run disposable integration/RunBoundedDml.sh only.",
       "Use QueryPrepared for trusted SELECT templates with bounded column/row caps, typed binds and exact JSON scalar row access; inspect UnknownOutcome and never retry automatically. Run integration/RunPreparedSelect.sh only against its own disposable MariaDB fixture.",
       "Use DecimalParameter(value,precision,scale) for exact fixed-scale text and BytesParameter(bytes) for raw BLOB; QueryPreparedTyped exposes PreparedValue.Kind and raw Data, exact Decimal Text and NULL distinctly. Legacy QueryPrepared uses exact DECIMAL strings and lowercase hex for bytes, not UTF8. Run integration/RunPreparedTypes.sh only against its disposable MariaDB.",
-      "For verified TLS1.3 use the separate tls child (tls/README.md and tls/.agents/skills/wang-mysql-tls/SKILL.md), one exact same-repository application v3 root+child lock. ConnectTlsNative requires independently trusted endpoint/name/DER CA and mandatory SSLRequest, no auth before verified upgrade. The root transport interface is a trusted adapter seam, not encryption by itself."
+      "For verified TLS1.3 use the separate tls child (tls/README.md and tls/.agents/skills/wang-mysql-tls/SKILL.md), one exact same-repository application v3 root+child lock. ConnectTlsNative requires independently trusted endpoint/name/DER CA and mandatory SSLRequest, no auth before verified upgrade. The root transport interface is a trusted adapter seam, not encryption by itself. Shared tlsraw transport replacement verified actual TLS-only MariaDB11.8 local source; cold new source remains separate."
     ],
     "boundaries": [
       "No TLS or full SHA-2 interoperability claim; previous MariaDB local proof is scoped, not arbitrary production server acceptance.",
@@ -200,10 +200,10 @@
       "Check Ready and UnknownOutcome; do not replay a timed-out write or assume server rollback.",
       "Use ExecuteBinary with explicitly typed OID parameters, observed UTF8 client encoding and caller column/row/total-byte limits. Inspect BinaryCell.Kind and typed fields; NULL/empty bytes/text differ. Known valid SQLSTATE preserves Ready transaction status; any malformed/unsupported/timeout after dispatch closes and returns UnknownOutcome. Run integration/RunBinarySession.sh only against its own disposable cached PG.",
       "Use finite Float32Parameter/Float64Parameter and matching BinaryCell typed fields for exact IEEE bits; DateDaysParameter uses signed days since 2000-01-01; NumericParameter/DecodeBinaryNumeric preserve exact decimal Text/NumericScale with ≤1000 expanded digits. Inspect Kind and TypeModifier; server typmod may round independently. Run integration/RunNumericSession.sh against only own disposable cached PG.",
-      "The owned root SessionTransport seam is for trusted optional adapters only; AuthenticateScram sends startup/SCRAM once over already verified transport when used by a secure child. Existing root local APIs remain plaintext/no TLS import; this seam is checked preflight, not a new actual TLS proof."
+      "Root SessionTransport is a trusted adapter seam. Optional tls child (tls/.agents/skills/wang-pg-tls/SKILL.md) requires exact SSLRequest S, supplied trusted DER CA/name, then SCRAM once, no downgrade. Actual local-source TLS-only PG16.16 passed; cold new child pending. Root remains plaintext."
     ],
     "boundaries": [
-      "Local-only trust/SCRAM subset; no remote TLS, SASLprep or full database production guarantee.",
+      "Root local trust/SCRAM subset; optional tls child verified native Linux x64 TLS1.3 SSLRequest, no remote external service or other platform guarantee; no SASLprep.",
       "Explicit binary subset: bool, signed int2/4/8, selected text/varchar/char, bytea, finite float32/64, finite DATE, exact NUMERIC≤1000 digits and typed null. Reject nonfinite, out-of-range/oversized or unsupported OID and no implicit coercion, COPY, cursor, statement cache, multi-results or replay."
     ]
   },
@@ -570,7 +570,8 @@
       "Use caller-owned local socket fixtures for framing and server tests.",
       "PrepareReply validates response payload exclusivity, no-body statuses 204/205/304, exact case-insensitive header policy and ≤4 MiB inline body before consuming the request; malformed descriptors become a fixed 500 without original fields. Trusted file paths only, no user-controlled descriptors. Use WANG_GATE_COMPILER=wang python3 -B integration/RunServerResponsePolicy.py for independent ephemeral local service VM.",
       "For binary bodies use FetchBytesBounded and owned Response.Body bytes; known fixed/chunked responses complete before EOF and the connection closes. ParseResponseBytes validates an already complete binary message.",
-      "For verified TLS1.3 use the separate https subpackage (see https/README.md and https/.agents/skills/wang-http-https/SKILL.md); pure root helpers do not authenticate peers. Install child and root at one exact application v3 snapshot."
+      "For verified TLS1.3 use the separate https subpackage (see https/README.md and https/.agents/skills/wang-http-https/SKILL.md); pure root helpers do not authenticate peers. Install child and root at one exact application v3 snapshot.",
+      "ParseResponseBytes rejects repeated case-insensitive Content-Range or ETag including equal values. Range consumers must validate requested window, complete response length and exact representation identity separately."
     ],
     "boundaries": [
       "No TLS in bounded client, no full production server. Legacy Fetch/FetchFollow have different redirect contracts; never automatically replay writes.",
@@ -888,7 +889,7 @@
     ]
   },
   "wang-grpc": {
-    "description": "Use gRPC wire framing, HPACK and bounded unary cleartext HTTP/2 helpers.",
+    "description": "Use strict gRPC wire framing, HPACK, bounded unary and finite server-stream h2c collection.",
     "api": [
       "EncodeFrame",
       "DecodeFrame",
@@ -899,15 +900,17 @@
       "HpackHuffmanDecodeChecked",
       "NewH2cClientBounded",
       "H2cUnaryCall",
-      "H2cClose"
+      "H2cClose",
+      "H2cServerStreamCollect"
     ],
     "workflow": [
       "Check frame and status results; use atomic checked connection/stream windows and validate full peer SETTINGS before ACK. Exercise only isolated local h2c fixtures.",
       "Use checked Huffman result for strict decoding; HPACK rejects malformed prefix/string, field names, EOS/padding and table/order/header budgets without partial headers.",
-      "Prefer NewH2cClientBounded with a trusted numeric IPv4 endpoint and a 1–60000 ms deadline; check Connected/LastError, then inspect UnknownOutcome after dispatch and reconcile instead of replaying. Always H2cClose."
+      "Prefer NewH2cClientBounded with a trusted numeric IPv4 endpoint and a 1–60000 ms deadline; check Connected/LastError, then inspect UnknownOutcome after dispatch and reconcile instead of replaying. Always H2cClose.",
+      "H2cServerStreamCollect shares unary transport; returns ordered owned raw messages only after valid terminal status, caps ≤128 messages/256KiB each/1MiB envelope; strict initial HTTP status/gRPC media and terminal trailers, known remote status separate from UnknownOutcome. Run WANG_GATE_COMPILER=wang python3 -B integration/RunServerStreamPeer.py for independent 17-mode loopback peer."
     ],
     "boundaries": [
-      "No TLS, full HTTP/2 or streaming/real-server guarantee; retryability metadata is not automatic replay.",
+      "No TLS, full HTTP/2, incremental delivery or real-server guarantee; finite bounded collect, no partial success or replay.",
       "Block-local dynamic compression only; 64 KiB wire/list, 256 fields, table <=4096.",
       "Legacy DNS-capable NewH2cClient may trap in its blocking dial; bounded constructor does not cover DNS or CPU/scheduler pauses."
     ]
