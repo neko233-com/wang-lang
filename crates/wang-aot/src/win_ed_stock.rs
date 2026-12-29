@@ -6,7 +6,7 @@ use object::{
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 const MAX: usize = 16 * 1024 * 1024;
-const SLOT: usize = 65536;
+const SLOT: usize = 4 * 1024 * 1024;
 const PAGE: usize = 4096;
 const TEMPLATE: &[u8] = include_bytes!("../assets/runtime-x64-windows-ed25519.exe");
 const SHA: &str = include_str!("../assets/runtime-x64-windows-ed25519.sha256");
@@ -350,6 +350,9 @@ fn secure_official_set(bytes: &[u8]) -> Result<BTreeSet<String>, String> {
     }
     Ok(set)
 }
+pub(super) fn colocated_runtime_import(name: &str) -> bool {
+    EXPORTS.lines().any(|symbol| symbol == name)
+}
 pub(super) fn requested(bytes: &[u8]) -> Result<bool, String> {
     let set = secure_official_set(bytes)?;
     if set.is_empty() {
@@ -387,8 +390,8 @@ fn prepare_inner(template: &[u8], bytes: &[u8]) -> Result<Vec<u8>, String> {
             imports: IMPORTS,
             notices: NOTICES,
             capacity: SLOT,
-            seed: SLOT,
-            scalable: false,
+            seed: PAGE,
+            scalable: true,
         },
         bytes,
     )
@@ -809,7 +812,7 @@ mod tests {
                 if let (RelocationFlags::Coff { typ }, RelocationTarget::Symbol(ix)) =
                     (r.flags(), r.target())
                 {
-                    if typ.0 == 1 && obj.symbol_by_index(ix).unwrap().is_undefined() {
+                    if typ.0 == 4 && obj.symbol_by_index(ix).unwrap().is_undefined() {
                         fields = Some((s.file_range().unwrap().0 + off) as usize);
                         break;
                     }
@@ -821,7 +824,7 @@ mod tests {
         }
         let field = fields.unwrap();
         let mut forged = b.clone();
-        forged[field..field + 8].copy_from_slice(&1u64.to_le_bytes());
+        forged[field..field + 4].copy_from_slice(&1u32.to_le_bytes());
         assert!(prepare(&forged)
             .unwrap_err()
             .contains("external relocation addend"));

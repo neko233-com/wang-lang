@@ -534,3 +534,87 @@ licensed fonts and synthetic CFF, TTC direct native engine. No user SDK,
 compiler or archives; ordinary stock image unchanged. Font+Metal/secure,
 Windows/Linux font, full custom GUI frame/atlas and complex Unicode fallback
 remain separate gates. VM/WBC explicit Unsupported.
+
+### Consolidated Windows D3D12 v1/v2 immutable texture profile
+
+The earlier 20-export v1-only receipt above is historical. The current
+dedicated stock0 Windows x64 offscreen profile also admits the existing
+two typed `Sys.GuiTextureUpload/GuiTextureClose` operations (same checked
+ABI, no new user FFI). Backend 2 is hardware D3D12 and backend 4 is explicit
+WARP; neither falls back. Existing v1 geometry remains unchanged. WGDL/v2
+has the exact 32-byte header, 96-byte records, Q8 screen position / Q16
+normalized UV, mixed solid and textured triangles, half-open clips, nearest
+and transparent-color-safe premultiplied-linear reconstruction, RGB tint and
+opacity with source-over once on a linear RGBA8 target. The provider validates
+all record shapes and all exact owner/parent/generation texture handles
+before mutating a frame.
+
+Texture limits: 16 live immutable textures per surface, at most 2,097,152
+pixels / 8 MiB per upload, 8,388,608 texture pixels per surface and
+16,777,216 across the process. Reserve capacity before allocation; fixed
+shader-visible descriptor heap per surface; private caller-byte copy to a
+bounded upload resource (≤9 MiB staging per in-flight surface), copy and
+resource-state transition, actual completion fence before publication and
+staging release. Failed pending work stays quarantined under the existing
+capacity and owner slot until completion/device removal; lost device does
+not claim a stale current frame. Close exact texture once; stale/foreign
+handles and invalid whole frames refuse. No runtime D3DCompile, user shader,
+SDK, external C toolchain, arbitrary pointer, window, or visible UI. No
+Windows GUI+font/secure/MSI mixed profile or native texture performance
+qualification claimed.
+
+Current compiler-owned template 74,752 bytes SHA-256
+`04156e98a79cd48f00ec63b1d7c05b1dec5ca0cb7dabbd6237a0867547aba1fa`,
+two canonical release links byte-identical. The 28 exact runtime map
+exports add six measured class/loop/Result helper calls (`wang_cancel_check`,
+`wang_obj_get/new/set/set_type`, `wang_result_new`) and the two typed
+texture calls, not a blanket runtime export. Named OS imports 58 (the
+class runtime adds only QueryPerformanceCounter/Frequency; no new texture
+DLL). The 41-file exact canonical source closure binds both verified fixed
+shader families; runtime 67 DIR64 preserved. Previous genuine v1 HW/WARP,
+class and ≥80 KiB object links are deterministic under this expanded asset.
+The initial measured class-source SHA `17d00ca9d7d7094db6bf71ec006c20f54a68eb537242bc7a8cde2bcbde06affd`
+emitted genuine COFF6425B with 96 relocations and precisely the six missing
+known imports above. No historical fake successful claim for that old
+v1-only class refusal.
+
+Independent **physical OS** texture feasibility on Windows x64 build
+26300: RTX 5070 Ti hardware and separately WARP software (no fallback),
+2×2 straight RGBA red/green/half-alpha blue/transparent yellow, real private
+GPU upload (256-byte row pitch), texture sampling and render/readback
+fence1, 16×16 target. Across all 256 RGBA pixels against an independent
+CPU oracle: hardware max channel delta1, WARP delta0, alpha255 on all
+pixels; nearest, premultiplied-linear (no transparent-color bleed), tint,
+opacity, UV flip and clip all exercised. Exact maintainer source SHA
+`8fb2dce609f29cbc916f100cab13391871bbbc7efdbdf47dce761a295202cbfd`.
+Texture shader source and tested/reproduced fixed DXBC: VS1280B
+`7676b527187e3fe5cad4a21a6ddc98322571622e54905d8621866afcda40fe65`,
+PS2452B `0995815f4124ee184e48011af53ab2655f929c81ee9c7eef300ac77725b2c478`,
+root132B `52bac488ec7f3100d2bf7468728809f34e5baf8cd923a00a6252204713a0e94f`.
+Maintainer-only generation with installed OS APIs; shipped compiler checks
+all individual shader bytes/digests. The extracted exact v1/v2 parser
+passed positive mixed shape and 17 malformed shape/bounds cases under
+address/undefined sanitizers. These are scoped evidence, not physical
+execution of the typed Wang PE.
+
+Final compiler SHA-256
+`560774f2fb72f8b40086d1186a298f17f53d6ebe956636aab79fecdd902bd4d2`
+strict checked ownership and clean stock0 Windows crossbuilds with fresh
+HOME, absent PATH, poisoned C overrides, denied absolute child execution,
+network and user compiler caches: HW
+`7eab4422f271e07a5090ca3d1f8073c3d8732e7d6777312bb11afc75c08e8e23`,
+WARP `122c72c2a93d687500eed263d23e370297b64b2aa9ed8b8e5cd8adf1e4c3db16`,
+class `0f55d67723127d4b7b234dc960210627ec300d785842df07ee2d5a09f2ff9c55`,
+typed v2 both explicit adapter calls (72,906B)
+`8fe3552d5bec41fb7d89cdcfd77f70e52f175de7bc137fa1300cbb74393f400f`
+(repeat byte-identical), 80 KiB large fixture
+`0c4ed7f9b35c245d959e6d0cb640f9ed2ec4d57488d1e5e82a39569a136a249d`.
+The typed v2 fixture checks immutable caller upload, nearest/linear pixel
+expectations, cross-surface and stale texture, malformed packet, last-frame
+readback and explicit closes; these checks are compiled, not executed on
+Windows in this receipt. Existing ordinary Hello remains byte-identical
+`914035a43133c0d08befe12bf65c4f4dc6bdfd981ee8a0df4a60da0d2b896c84`.
+Mixed Windows GUI+Ed, Linux texture and explicit hosted Win texture refused
+before output; focused AOT object/asset/tamper D3D12 and adjacent Ed tests
+both passed. See [scalable Ed-only installer preview](ed25519.md#scalable-windows-ed-only-profile-and-real-installer-preview)
+for the separate exact Windows compatibility-execution evidence.

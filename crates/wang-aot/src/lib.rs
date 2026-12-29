@@ -1494,6 +1494,7 @@ struct AotCompiler<'a> {
     hosted_win64_leaf: bool,
     self_link_win64: bool,
     stock_no_external_ffi: bool,
+    reachable_ed: bool,
     pruned_names: HashSet<String>,
     prune_implicit_json_defaults: bool,
     pruned_packages: BTreeSet<String>,
@@ -1728,6 +1729,7 @@ impl<'a> AotCompiler<'a> {
             hosted_win64_leaf,
             self_link_win64: in_tree_win64,
             stock_no_external_ffi: false,
+            reachable_ed: false,
             root_plan: None,
             typed_plan,
             #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
@@ -1758,7 +1760,9 @@ impl<'a> AotCompiler<'a> {
             test_entries,
             hybrid: AotHybridMeta::new(),
         };
-        compiler.retained_by = compiler.collect_reachable()?;
+        let (retained, reachable_ed) = compiler.collect_reachable()?;
+        compiler.retained_by = retained;
+        compiler.reachable_ed = reachable_ed;
         compiler.reachable = compiler.retained_by.keys()
             .map(|key| program.functions[key].clone()).collect();
         if compiler.has_typed_owner() && (!compiler.self_link_win64 || compiler.reachable.len() != 2
@@ -1801,7 +1805,8 @@ impl<'a> AotCompiler<'a> {
         self.frame_launch().is_some_and(|launch| launch.owner_entry == key)
     }
 
-    fn collect_reachable(&self) -> Result<BTreeMap<String, RetainedBy>, String> {
+    fn collect_reachable(&self) -> Result<(BTreeMap<String, RetainedBy>,bool), String> {
+        let mut reachable_ed=false;
         let mut queue = VecDeque::new();
         let mut retained = BTreeMap::new();
         let mut enqueue = |queue: &mut VecDeque<String>, key: String, reason: RetainedBy| {
@@ -1831,7 +1836,7 @@ impl<'a> AotCompiler<'a> {
         for global in globals {
             if let Some(expr) = &global.init {
                 let mut calls = BTreeSet::new();
-                collect_calls_expr(expr, self.program, &mut calls);
+                collect_calls_expr(expr, self.program, &mut calls,&mut reachable_ed);
                 for call in calls {
                     enqueue(&mut queue, call, RetainedBy::Initializer(global.key.clone()));
                 }
@@ -1846,13 +1851,13 @@ impl<'a> AotCompiler<'a> {
             }
             if let Some(body) = executable_body(self.program, f).map_err(|e| e.to_string())? {
                 let mut calls = BTreeSet::new();
-                collect_calls_block(body, self.program, &mut calls);
+                collect_calls_block(body, self.program, &mut calls,&mut reachable_ed);
                 for call in calls {
                     enqueue(&mut queue, call, RetainedBy::Caller(key.clone()));
                 }
             }
         }
-        Ok(retained)
+        Ok((retained,reachable_ed))
     }
 
     fn declare_functions(&mut self) -> Result<(), String> {
@@ -2653,7 +2658,17 @@ impl<'a> AotCompiler<'a> {
                 }
             }
         };
-        self.module.declare_func_in_func(id, func)
+        let reference=self.module.declare_func_in_func(id, func);
+        // Exact reachable Ed stock profile only: every admitted named
+        // runtime function is a verified executable address within the same
+        // bounded PE image. Never hint a raw OS import or ordinary profile.
+        if self.stock_no_external_ffi&&self.self_link_win64&&self.reachable_ed {
+            let decl=self.module.declarations().get_function_decl(id);
+            if decl.linkage==Linkage::Import&&decl.name.as_deref().is_some_and(win_ed_stock::colocated_runtime_import){
+                func.dfg.ext_funcs[reference].colocated=true;
+            }
+        }
+        reference
     }
 
     fn call_runtime(
@@ -8365,7 +8380,7 @@ fn map_method(
         }
         if matches!(name,"Sys.GuiSurfaceOpen"|"Sys.GuiSubmitFrame"|"Sys.GuiReadback"|"Sys.GuiSurfaceClose"|"Sys.GuiTextureUpload"|"Sys.GuiTextureClose") {
             let target=self.module.isa().triple();
-            if !self.stock_no_external_ffi||!(targets::is_stock_apple(target)||targets::is_win64_msvc(target)&&!matches!(name,"Sys.GuiTextureUpload"|"Sys.GuiTextureClose")){return Err(GUI_NATIVE_UNSUPPORTED.into());}
+            if !self.stock_no_external_ffi||!(targets::is_stock_apple(target)||targets::is_win64_msvc(target)){return Err(GUI_NATIVE_UNSUPPORTED.into());}
             let i32ty=Type::Int(wang_core::types::IntTy::I32);let i64ty=Type::Int(wang_core::types::IntTy::I64);
             let (symbol,expected)=match name{
                 "Sys.GuiSurfaceOpen"=>("wang_gui_surface_open",vec![i32ty;4]),
@@ -10212,45 +10227,45 @@ fn literal_string(expr: &Expr) -> Option<String> {
     None
 }
 
-fn collect_calls_block(block: &Body, program: &CheckedProject, calls: &mut BTreeSet<String>) {
+fn collect_calls_block(block: &Body, program: &CheckedProject, calls: &mut BTreeSet<String>, reachable_ed:&mut bool) {
     for instruction in block.executable_prefix() {
         match &instruction.op {
             Statement::Bind { init, .. } | Statement::PropagateResult { operand: init, .. } => {
-                collect_calls_expr(init, program, calls)
+                collect_calls_expr(init, program, calls, reachable_ed)
             }
             Statement::Assign(store) => {
                 for operand in store.operands() {
-                    collect_calls_expr(operand, program, calls);
+                    collect_calls_expr(operand, program, calls, reachable_ed);
                 }
             }
-            Statement::Evaluate(expr) => collect_calls_expr(expr, program, calls),
+            Statement::Evaluate(expr) => collect_calls_expr(expr, program, calls, reachable_ed),
             Statement::Branch { condition, if_true, if_false } => {
-                collect_calls_expr(condition, program, calls);
-                collect_calls_block(if_true, program, calls);
+                collect_calls_expr(condition, program, calls, reachable_ed);
+                collect_calls_block(if_true, program, calls, reachable_ed);
                 if let Some(block) = if_false {
-                    collect_calls_block(block, program, calls);
+                    collect_calls_block(block, program, calls, reachable_ed);
                 }
             }
             Statement::While { condition, body, .. } => {
-                collect_calls_expr(condition, program, calls);
-                collect_calls_block(body, program, calls);
+                collect_calls_expr(condition, program, calls, reachable_ed);
+                collect_calls_block(body, program, calls, reachable_ed);
             }
             Statement::Range { bounds, body, .. } => {
-                collect_calls_expr(&bounds.start, program, calls);
-                collect_calls_expr(&bounds.end, program, calls);
-                collect_calls_block(body, program, calls);
+                collect_calls_expr(&bounds.start, program, calls, reachable_ed);
+                collect_calls_expr(&bounds.end, program, calls, reachable_ed);
+                collect_calls_block(body, program, calls, reachable_ed);
             }
-            Statement::Return(Some(value)) => collect_calls_expr(value, program, calls),
+            Statement::Return(Some(value)) => collect_calls_expr(value, program, calls, reachable_ed),
             // Match emit_task_spawn: the checked call, not an arbitrary
             // identically named function from another module, owns the edge.
-            Statement::Spawn(call) => collect_calls_expr(call, program, calls),
-            Statement::Scope(block) => collect_calls_block(block, program, calls),
+            Statement::Spawn(call) => collect_calls_expr(call, program, calls, reachable_ed),
+            Statement::Scope(block) => collect_calls_block(block, program, calls, reachable_ed),
             Statement::Jump(_) | Statement::Return(None) => {}
         }
     }
 }
 
-fn collect_calls_expr(expr: &Expr, program: &CheckedProject, calls: &mut BTreeSet<String>) {
+fn collect_calls_expr(expr: &Expr, program: &CheckedProject, calls: &mut BTreeSet<String>, reachable_ed:&mut bool) {
     // A named query callback is an identifier, not a Call expression.
     if let Some(Res::FnRef { module, name } | Res::DelegateRef {module,name,..} | Res::ScopedCallableRef{module,name,..}) = program.resolutions.get(expr.id as usize) {
         calls.insert(format!("m{}::{}", module, name));
@@ -10283,6 +10298,7 @@ fn collect_calls_expr(expr: &Expr, program: &CheckedProject, calls: &mut BTreeSe
                         }
                     }
                 }
+                CallTarget::Builtin("Crypto.VerifyEd25519") => {*reachable_ed=true;}
                 CallTarget::ScopedCallable{..} | CallTarget::Delegate { .. } | CallTarget::Builtin(_) | CallTarget::ResultCombinator { .. }
                 | CallTarget::OptionCombinator { .. } | CallTarget::OptionOkOr { .. }
                 | CallTarget::BuiltinMethod { .. }
@@ -10292,53 +10308,53 @@ fn collect_calls_expr(expr: &Expr, program: &CheckedProject, calls: &mut BTreeSe
             // A direct FnRef operand (e.g. Task.Launch or a query predicate)
             // is retained by the recursive visit, not by guessing its name.
             for operand in plan.operands() {
-                collect_calls_expr(operand, program, calls);
+                collect_calls_expr(operand, program, calls, reachable_ed);
             }
         }
-        ExprKind::Unary { expr, .. } => collect_calls_expr(expr, program, calls),
-        ExprKind::Await(expr) => collect_calls_expr(expr, program, calls),
+        ExprKind::Unary { expr, .. } => collect_calls_expr(expr, program, calls, reachable_ed),
+        ExprKind::Await(expr) => collect_calls_expr(expr, program, calls, reachable_ed),
         ExprKind::Match { .. } => {
             let plan = MatchPlan::checked(expr, &program.resolutions).expect("checked match expression");
-            collect_calls_expr(plan.subject, program, calls);
+            collect_calls_expr(plan.subject, program, calls, reachable_ed);
             for arm in plan.arms() {
-                arm.pattern.visit_constants(&mut |e| collect_calls_expr(e, program, calls));
+                arm.pattern.visit_constants(&mut |e| collect_calls_expr(e, program, calls, reachable_ed));
                 if let Some(guard) = arm.guard {
-                    collect_calls_expr(guard, program, calls);
+                    collect_calls_expr(guard, program, calls, reachable_ed);
                 }
-                collect_calls_expr(arm.result, program, calls);
+                collect_calls_expr(arm.result, program, calls, reachable_ed);
             }
         }
         ExprKind::Binary { left, right, .. } => {
-            collect_calls_expr(left, program, calls);
-            collect_calls_expr(right, program, calls);
+            collect_calls_expr(left, program, calls, reachable_ed);
+            collect_calls_expr(right, program, calls, reachable_ed);
         }
         ExprKind::Range { start, end } => {
-            collect_calls_expr(start, program, calls);
-            collect_calls_expr(end, program, calls);
+            collect_calls_expr(start, program, calls, reachable_ed);
+            collect_calls_expr(end, program, calls, reachable_ed);
         }
-        ExprKind::Field { base, .. } => collect_calls_expr(base, program, calls),
+        ExprKind::Field { base, .. } => collect_calls_expr(base, program, calls, reachable_ed),
         ExprKind::Index { base, index } => {
-            collect_calls_expr(base, program, calls);
-            collect_calls_expr(index, program, calls);
+            collect_calls_expr(base, program, calls, reachable_ed);
+            collect_calls_expr(index, program, calls, reachable_ed);
         }
         ExprKind::Array(items) => {
             for item in items {
-                collect_calls_expr(item, program, calls);
+                collect_calls_expr(item, program, calls, reachable_ed);
             }
         }
         ExprKind::StructLit { .. } => {
             if let Ok(plan) = ConstructorPlan::lower(program, expr) {
                 for field in plan.initializers().flatten() {
-                    collect_calls_expr(field.expression, program, calls);
+                    collect_calls_expr(field.expression, program, calls, reachable_ed);
                 }
             }
         }
-        ExprKind::Cast { expr, .. } => collect_calls_expr(expr, program, calls),
+        ExprKind::Cast { expr, .. } => collect_calls_expr(expr, program, calls, reachable_ed),
         ExprKind::Str(_) => {
             let plan = TextPlan::lower(expr).expect("checked text expression");
             for operand in plan.operands() {
                 if let TextOperand::Display(expr) = operand {
-                    collect_calls_expr(expr, program, calls);
+                    collect_calls_expr(expr, program, calls, reachable_ed);
                 }
             }
         }
@@ -10512,11 +10528,11 @@ impl LinkRequirement {
     }
 }
 
-const GUI_NATIVE_UNSUPPORTED:&str="Sys.Gui typed native surface provider needs CWANG=0 Apple arm64 Metal or Windows x64 D3D12 v1 offscreen; Windows texture and other targets unsupported; no fallback";
+const GUI_NATIVE_UNSUPPORTED:&str="Sys.Gui typed native surface provider needs CWANG=0 Apple arm64 Metal or Windows x64 D3D12 v1/v2 offscreen; other targets unsupported; no fallback";
 fn require_gui_native_target(program:&CheckedProject,stock_apple:bool,stock_win:bool)->Result<(),AotError>{
     if program.resolutions.iter().any(|r|matches!(r,Res::Builtin{name} if match name.as_str(){
         "Sys.GuiSurfaceOpen"|"Sys.GuiSubmitFrame"|"Sys.GuiReadback"|"Sys.GuiSurfaceClose"=>!stock_apple&&!stock_win,
-        "Sys.GuiTextureUpload"|"Sys.GuiTextureClose"=>!stock_apple,
+        "Sys.GuiTextureUpload"|"Sys.GuiTextureClose"=>!stock_apple&&!stock_win,
         _=>false,
     })){return Err(AotError::unsupported(GUI_NATIVE_UNSUPPORTED));}Ok(())
 }

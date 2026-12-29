@@ -1,0 +1,8 @@
+@Version("1")
+class Session {
+    Ok:bool;Handle:int64;
+    pub fn Close()->bool{if(!self.Ok||self.Handle<=0){return false;}if(!Result.UnwrapOr(Sys.GuiSurfaceClose(self.Handle),false)){return false;}self.Handle=0;self.Ok=false;return true;}
+}
+fn Open()->Session{const r=Sys.GuiSurfaceOpen(8,8,2,0);const h=Result.UnwrapOr(r,0 as int64);return new Session{Ok:h>0,Handle:h};}
+fn Submit(s:Session,packet:bytes)->Result<bool,string>{if(!s.Ok||s.Handle<=0){return Result.Error("InvalidHandle");}if(packet.Len()<32||packet[4]!=1){return Result.Error("UnsupportedFrameVersion");}return Sys.GuiSubmitFrame(s.Handle,packet);}
+fn main(){var s=Open();Assert(s.Ok);const data=Bytes.New(32);data[0]=87;data[1]=71;data[2]=68;data[3]=76;data[4]=1;data[6]=32;data[8]=8;data[12]=8;data[20]=48;data[21]=32;data[22]=16;Assert(Result.UnwrapOr(Submit(s,data),false));const raw=Result.UnwrapOr(Sys.GuiReadback(s.Handle,256),Bytes.New(0));AssertEq(raw.Len(),256);for i in 0..64{AssertEq(raw[i*4],16);AssertEq(raw[i*4+1],32);AssertEq(raw[i*4+2],48);AssertEq(raw[i*4+3],255);}Assert(s.Close());}

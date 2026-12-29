@@ -3,13 +3,13 @@
   "target": "x86_64-pc-windows-msvc",
   "format": "PE32+/AMD64",
   "provider_abi": "wang_crypto_verify_ed25519 3 i64 i64",
-  "asset_sha256": "14655a5f757d2a5651bb2b781b9ebccb062b65620f31ace62037e59abc8d284a",
-  "asset_bytes": 582144,
-  "source_manifest_sha256": "3cb57f753cb0469c4949e2f78f015a902e5454c7ebce265a7455622460ee5077",
+  "asset_sha256": "859bf5be2b189b8688e2a260936e4780819f5c2fdd9049ead89f487629f552e9",
+  "asset_bytes": 434688,
+  "source_manifest_sha256": "12c3f101369117f1eb8e3ee0c6e69a47d9d6680cd6899c9c208893ee2ddf8f67",
   "notices_sha256": "77d0a5fde75784e685f77589d3b3a1133393c5e38ebbc3d2e4455f7734fe309c",
-  "exports_sha256": "bcb31c89ee326aedde25b060aaa57c73d7808d4bf5637671526bd144f58abb95",
-  "imports_sha256": "a1ca4e6bed981ba1ff33881d594b68f14c63ef65e7c4c6b9fd12b256b4c72900",
-  "slots_bytes_each": 65536,
+  "exports_sha256": "98fedb9967036782b1369562cf4f35a468ec609a0a34829e15d0f2dcfec8ca1b",
+  "imports_sha256": "167c20f42adda856354e6288a63981db64de9547560ce242757897c6bf65a737",
+  "slots_bytes_each": 4194304,
   "repeat_link_equal": true,
   "rust_target": "x86_64-pc-windows-gnu",
   "rust_version": "1.100.1 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
@@ -22,5 +22,6 @@
   "libsynchronization_sha256": "f39569d1b524380974779abe92b64ae37308ec6d72f061902db49d2513b80822",
   "rust_archive_sha256": "7ad36828df7536190a64c77cde69f883dca0c09a328bcba1e9226aa1f92c3308",
   "remapped_build_paths": true,
-  "sdk_stubs_redistributed": false
+  "sdk_stubs_redistributed": false,
+  "raw_seed_bytes_each": 4096
 }

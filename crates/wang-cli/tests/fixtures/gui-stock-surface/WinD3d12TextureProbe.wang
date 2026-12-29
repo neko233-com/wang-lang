@@ -1,0 +1,26 @@
+fn Put32(var p:bytes,at:int32,v:int64){var n:int64=v;for i in 0..4{p[at+i]=(n%256) as int32;n=n/256;}}
+fn Put64(var p:bytes,at:int32,v:int64){var n:int64=v;for i in 0..8{p[at+i]=(n%256) as int32;n=n/256;}}
+fn Triangle(var p:bytes,index:int32,h:int64,mode:int32,ax:int32,ay:int32,bx:int32,by:int32,cx:int32,cy:int32,u0:int32,v0:int32,u1:int32,v1:int32,u2:int32,v2:int32){
+    const a=32+index*96;p[a]=3;p[a+1]=255;p[a+2]=mode;Put32(p,a+4,16777215);Put32(p,a+8,(ax as int64)*256);Put32(p,a+12,(ay as int64)*256);Put32(p,a+16,(bx as int64)*256);Put32(p,a+20,(by as int64)*256);Put32(p,a+24,(cx as int64)*256);Put32(p,a+28,(cy as int64)*256);
+    Put32(p,a+40,16);Put32(p,a+44,8);Put64(p,a+48,h);Put32(p,a+56,u0 as int64);Put32(p,a+60,v0 as int64);Put32(p,a+64,u1 as int64);Put32(p,a+68,v1 as int64);Put32(p,a+72,u2 as int64);Put32(p,a+76,v2 as int64);
+}
+fn Quad(var p:bytes,index:int32,h:int64,mode:int32,x:int32){
+    Triangle(p,index,h,mode,x,0,x+8,0,x,8,0,0,65536,0,0,65536);
+    Triangle(p,index+1,h,mode,x,8,x+8,0,x+8,8,0,65536,65536,0,65536,65536);
+}
+fn Pixel(p:bytes,x:int32,y:int32,r:int32,g:int32,b:int32){const at=(y*16+x)*4;Assert(Math.Iabs(p[at]-r)<=1);Assert(Math.Iabs(p[at+1]-g)<=1);Assert(Math.Iabs(p[at+2]-b)<=1);AssertEq(p[at+3],255);}
+fn Check(backend:int32){
+    const h=Result.UnwrapOr(Sys.GuiSurfaceOpen(16,8,backend,0),0 as int64);Assert(h>0);
+    const data=Bytes.New(16);data[0]=255;data[3]=255;data[5]=255;data[7]=255;data[10]=255;data[11]=128;data[12]=255;data[13]=255;
+    Assert(!Result.IsOk(Sys.GuiTextureUpload(h,2,2,Bytes.New(15))));
+    const tex=Result.UnwrapOr(Sys.GuiTextureUpload(h,2,2,data),0 as int64);Assert(tex>0);data[0]=0;
+    const packet=Bytes.New(416);packet[0]=87;packet[1]=71;packet[2]=68;packet[3]=76;packet[4]=2;packet[6]=32;packet[8]=16;packet[12]=8;packet[16]=4;packet[20]=48;packet[21]=32;packet[22]=16;packet[24]=96;
+    Quad(packet,0,tex,0,0);Quad(packet,2,tex,1,8);Assert(Result.UnwrapOr(Sys.GuiSubmitFrame(h,packet),false));
+    const rgba=Result.UnwrapOr(Sys.GuiReadback(h,512),Bytes.New(0));AssertEq(rgba.Len(),512);Pixel(rgba,1,1,255,0,0);Pixel(rgba,6,1,0,255,0);Pixel(rgba,1,6,8,16,152);Pixel(rgba,6,6,16,32,48);Pixel(rgba,11,6,11,22,113);
+    const other=Result.UnwrapOr(Sys.GuiSurfaceOpen(16,8,backend,0),0 as int64);Assert(other>0);Assert(!Result.IsOk(Sys.GuiTextureClose(other,tex)));Assert(!Result.IsOk(Sys.GuiSubmitFrame(other,packet)));
+    packet[32+2]=2;Assert(!Result.IsOk(Sys.GuiSubmitFrame(h,packet)));packet[32+2]=0;
+    Assert(Result.UnwrapOr(Sys.GuiTextureClose(h,tex),false));Assert(!Result.IsOk(Sys.GuiTextureClose(h,tex)));Assert(!Result.IsOk(Sys.GuiSubmitFrame(h,packet)));
+    const old=Result.UnwrapOr(Sys.GuiReadback(h,512),Bytes.New(0));Pixel(old,1,1,255,0,0);Pixel(old,11,6,11,22,113);
+    Assert(Result.UnwrapOr(Sys.GuiSurfaceClose(other),false));Assert(Result.UnwrapOr(Sys.GuiSurfaceClose(h),false));
+}
+fn main(){Check(2);Check(4);Io.Println("D3D12 v2 explicit hardware and WARP atlas");}

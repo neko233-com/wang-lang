@@ -12,6 +12,8 @@ KERNEL32.dll!HeapAlloc
 KERNEL32.dll!HeapFree
 KERNEL32.dll!InitializeCriticalSection
 KERNEL32.dll!LeaveCriticalSection
+KERNEL32.dll!QueryPerformanceCounter
+KERNEL32.dll!QueryPerformanceFrequency
 KERNEL32.dll!ReleaseSRWLockExclusive
 KERNEL32.dll!SetUnhandledExceptionFilter
 KERNEL32.dll!Sleep

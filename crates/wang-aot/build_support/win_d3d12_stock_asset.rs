@@ -66,7 +66,7 @@ pub fn validate(root: &Path) -> Result<(), String> {
         ("format", "PE32+/AMD64".into()),
         (
             "provider_abi",
-            "WGDL/v1 surface open/submit/readback/close".into(),
+            "WGDL/v1+v2 surface and immutable texture".into(),
         ),
     ] {
         field(&receipt, k, &format!("\"{v}\""))?
@@ -76,30 +76,45 @@ pub fn validate(root: &Path) -> Result<(), String> {
     field(&receipt, "raw_seed_bytes_each", "4096")?;
     field(&receipt, "repeat_link_equal", "true")?;
     field(&receipt, "sdk_stubs_redistributed", "false")?;
-    let shader = text(&src.join("GuiD3d12Shaders.h"))?;
-    for (name, key, size) in [
-        ("wg_d3d12_vs", "shader_vs_sha256", 1384),
-        ("wg_d3d12_ps", "shader_ps_sha256", 520),
-        ("wg_d3d12_root", "shader_root_sha256", 92),
+    for (header, blobs) in [
+        (
+            "GuiD3d12Shaders.h",
+            [
+                ("wg_d3d12_vs", "shader_vs_sha256", 1384),
+                ("wg_d3d12_ps", "shader_ps_sha256", 520),
+                ("wg_d3d12_root", "shader_root_sha256", 92),
+            ],
+        ),
+        (
+            "GuiD3d12TextureShaders.h",
+            [
+                ("wg_d3d12_tex_vs", "texture_vs_sha256", 1280),
+                ("wg_d3d12_tex_ps", "texture_ps_sha256", 2452),
+                ("wg_d3d12_tex_root", "texture_root_sha256", 132),
+            ],
+        ),
     ] {
-        let marker = format!("static const unsigned char {name}[] = {{");
-        let body = shader
-            .split_once(&marker)
-            .and_then(|(_, tail)| tail.split_once("};"))
-            .ok_or("missing D3D12 shader array")?
-            .0;
-        let mut bytes = Vec::new();
-        for row in body.split(',').map(str::trim).filter(|v| !v.is_empty()) {
-            let x = row.strip_prefix("0x").ok_or("D3D12 shader token")?;
-            if x.len() != 2 {
-                return Err("D3D12 shader token width".into());
+        let shader = text(&src.join(header))?;
+        for (name, key, size) in blobs {
+            let marker = format!("static const unsigned char {name}[] = {{");
+            let body = shader
+                .split_once(&marker)
+                .and_then(|(_, tail)| tail.split_once("};"))
+                .ok_or("missing D3D12 shader array")?
+                .0;
+            let mut bytes = Vec::new();
+            for row in body.split(',').map(str::trim).filter(|v| !v.is_empty()) {
+                let x = row.strip_prefix("0x").ok_or("D3D12 shader token")?;
+                if x.len() != 2 {
+                    return Err("D3D12 shader token width".into());
+                }
+                bytes.push(u8::from_str_radix(x, 16).map_err(|_| "D3D12 shader hex")?);
             }
-            bytes.push(u8::from_str_radix(x, 16).map_err(|_| "D3D12 shader hex")?);
+            if bytes.len() != size || !bytes.starts_with(b"DXBC") {
+                return Err("D3D12 shader size/header".into());
+            }
+            field(&receipt, key, &format!("\"{}\"", hash(&bytes)))?;
         }
-        if bytes.len() != size || !bytes.starts_with(b"DXBC") {
-            return Err("D3D12 shader size/header".into());
-        }
-        field(&receipt, key, &format!("\"{}\"", hash(&bytes)))?;
     }
     let abi = text(&src.join("gui_stock_abi.txt"))?;
     for row in [
@@ -107,6 +122,8 @@ pub fn validate(root: &Path) -> Result<(), String> {
         "wang_gui_submit_frame 2 i64 i64",
         "wang_gui_readback 2 i64 i64",
         "wang_gui_surface_close 1 i64 i64",
+        "wang_gui_texture_upload 4 i64 i64",
+        "wang_gui_texture_close 2 i64 i64",
     ] {
         if abi.lines().filter(|v| *v == row).count() != 1 {
             return Err("D3D12 typed ABI mismatch".into());
@@ -167,6 +184,7 @@ pub fn validate(root: &Path) -> Result<(), String> {
         "crates/wang-aot/src/D3d12Imports.txt",
         "crates/wang-aot/src/gui_stock_abi.txt",
         "crates/wang-aot/src/GuiD3d12Geometry.hlsl",
+        "crates/wang-aot/src/GuiD3d12Texture.hlsl",
         "LICENSE",
     ];
     for n in extras {

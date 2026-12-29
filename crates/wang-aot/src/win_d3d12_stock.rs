@@ -1,4 +1,4 @@
-//! Compiler-owned Windows x64 D3D12 surface-v1 profile, no host tooling.
+//! Compiler-owned Windows x64 D3D12 surface-v1/v2 profile, no host tooling.
 use super::win_ed_stock::{self, Profile};
 use object::{Object, ObjectSymbol};
 const TEMPLATE: &[u8] = include_bytes!("../assets/runtime-x64-windows-d3d12.exe");
@@ -20,11 +20,11 @@ pub(super) fn requested(bytes: &[u8]) -> Result<bool, String> {
                     | "wang_gui_submit_frame"
                     | "wang_gui_readback"
                     | "wang_gui_surface_close"
+                    | "wang_gui_texture_upload"
+                    | "wang_gui_texture_close"
             )
         {
-            return Err(
-                "Windows D3D12 v1 texture/unknown provider unsupported; no fallback".into(),
-            );
+            return Err("Windows D3D12 unknown provider unsupported; no fallback".into());
         }
     }
     if super::elf_stock::official_provider_imports(bytes)?
@@ -79,6 +79,18 @@ mod tests {
             assert_eq!(a, prepare(&b).unwrap());
             assert!(a.len() < 256 * 1024);
         }
+        let class =
+            include_str!("../../wang-cli/tests/fixtures/gui-stock-surface/WinD3d12ClassProbe.wang");
+        let class_object = object(class);
+        let class_image = prepare(&class_object).unwrap();
+        assert_eq!(class_image, prepare(&class_object).unwrap());
+        let texture = include_str!(
+            "../../wang-cli/tests/fixtures/gui-stock-surface/WinD3d12TextureProbe.wang"
+        );
+        let texture_object = object(texture);
+        let texture_image = prepare(&texture_object).unwrap();
+        assert_eq!(texture_image, prepare(&texture_object).unwrap());
+        assert!(texture_image.len() < 256 * 1024);
         let literal = "x".repeat(81920);
         let source=format!("fn main(){{const text=\"{literal}\";Io.Println(text.Len());const r=Sys.GuiSurfaceOpen(8,8,2,0);Assert(Result.IsOk(r));const h=Result.UnwrapOr(r,0 as int64);Assert(Result.UnwrapOr(Sys.GuiSurfaceClose(h),false));}}");
         let b = object(&source);

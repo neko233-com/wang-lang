@@ -18,16 +18,24 @@ wang_user_slot_entry:
 .globl wang_provider_map
 wang_provider_map:
 .quad 0x00314d50474e4157
-.quad 20
+.quad 28
 .quad wang_bytes_op
+.quad wang_cancel_check
 .quad wang_fail
 .quad wang_gui_readback
 .quad wang_gui_submit_frame
 .quad wang_gui_surface_close
 .quad wang_gui_surface_open
+.quad wang_gui_texture_close
+.quad wang_gui_texture_upload
+.quad wang_obj_get
+.quad wang_obj_new
+.quad wang_obj_set
+.quad wang_obj_set_type
 .quad wang_println_int
 .quad wang_println_str
 .quad wang_result_clone_payload
+.quad wang_result_new
 .quad wang_result_payload
 .quad wang_result_release
 .quad wang_result_tag

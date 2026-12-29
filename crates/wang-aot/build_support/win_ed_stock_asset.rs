@@ -72,7 +72,8 @@ pub fn validate(root: &Path) -> Result<(), String> {
         field(&receipt, k, &format!("\"{v}\""))?
     }
     field(&receipt, "asset_bytes", &template.len().to_string())?;
-    field(&receipt, "slots_bytes_each", "65536")?;
+    field(&receipt, "slots_bytes_each", "4194304")?;
+    field(&receipt, "raw_seed_bytes_each", "4096")?;
     field(&receipt, "repeat_link_equal", "true")?;
     field(&receipt, "remapped_build_paths", "true")?;
     field(&receipt, "sdk_stubs_redistributed", "false")?;
