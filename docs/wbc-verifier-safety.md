@@ -1,0 +1,5 @@
+# WBC verifier argument-kind and compact-window bounds
+
+WBC builtin IDs overlap the separate local/native/virtual method namespaces. The JSON Any-argument exception is valid only for a real CallBuiltin instruction, never merely for its numeric immediate. An extracted exact prior checker accepted forged I32 arguments against I64 local/native/virtual signatures when the method ID collided with builtin560; the corrected checker rejects all three while preserving the admitted builtin Any exception. Compact variadic exclusive-end arithmetic now uses checked usize and validates register255, not a saturating u8 end that omits the last slot. Earlier definite-assignment verification already caught the observed uninitialized final register; both verification passes now agree.
+
+Exact grouped stock0 compiler 286b2568e9837d3766715da2d1a9071a1aa927de1b814fcd240b52eb22fe1ec8, actual two scoped core units 2/2: only_builtin_ids_may_use_json_any_argument_exemptions and variadic_builtin_checks_final_compact_register. No wire format change, no general wide-register claim.

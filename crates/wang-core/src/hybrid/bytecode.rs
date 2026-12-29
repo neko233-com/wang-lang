@@ -2629,8 +2629,13 @@ pub fn verify_method_types(
                     if ins.c == 0 {
                         return Err(BytecodeError::UnknownBuiltin { method, pc, id: ins.imm });
                     }
-                    for r in ins.b..ins.b.saturating_add(ins.c) {
-                        read_known(&state, r, pc)?;
+                    let start = ins.b as usize;
+                    let end = start.checked_add(ins.c as usize)
+                        .filter(|end| *end <= regs)
+                        .ok_or(BytecodeError::ArgWindowOutOfRange { method, pc })?;
+                    for r in start..end {
+                        let reg = u8::try_from(r).map_err(|_| BytecodeError::ArgWindowOutOfRange { method, pc })?;
+                        read_known(&state, reg, pc)?;
                     }
                     let first = read_known(&state, ins.b, pc)?;
                     if first != RegType::Ref {
@@ -2953,7 +2958,7 @@ fn check_arg_types(
         let r = ins.b as usize + i;
         match state[r] {
             None => return Err(BytecodeError::UninitializedRegister { method, pc, reg: r as u8 }),
-            Some(found) if found != *expected && !builtin_any_arg(ins.imm, i) => {
+            Some(found) if found != *expected && !(ins.op == Op::CallBuiltin && builtin_any_arg(ins.imm, i)) => {
                 return Err(BytecodeError::TypeMismatch {
                     method,
                     pc,
@@ -5846,6 +5851,45 @@ mod tests {
 
     fn empty_ctx() -> (HashMap<MethodHandle, MethodSig>, HashMap<FieldHandle, RegType>) {
         (HashMap::new(), HashMap::new())
+    }
+
+    #[test]
+    fn only_builtin_ids_may_use_json_any_argument_exemptions() {
+        let id=BUILTIN_JSON_ORDER_AS_I64;
+        let mut natives=HashMap::new();
+        natives.insert(MethodHandle(id),MethodSig::new(vec![RegType::I64],RegType::I64));
+        let fields=HashMap::new();let ctx=VerifyContext{natives:&natives,fields:&fields};
+        let caller=|op,ty| MethodCode {
+            sig:MethodSig::new(vec![ty],RegType::I64),num_regs:2,
+            code:vec![Instruction::new(op,1,0,1,id),Instruction::new(Op::Ret,1,1,0,0)],
+            pool:vec![],handlers:vec![],
+        };
+        for op in [Op::CallNative,Op::CallVirtual] {
+            assert!(matches!(verify_unit(&[caller(op,RegType::I32)],&ctx),
+                Err(BytecodeError::TypeMismatch{expected:RegType::I64,found:RegType::I32,..})));
+            assert!(verify_unit(&[caller(op,RegType::I64)],&ctx).is_ok());
+        }
+        let target=MethodCode{sig:MethodSig::new(vec![RegType::I64],RegType::I64),num_regs:1,
+            code:vec![Instruction::new(Op::Ret,0,1,0,0)],pool:vec![],handlers:vec![]};
+        let mut unit=vec![target;id as usize+1];
+        unit[0]=caller(Op::CallLocal,RegType::I32);
+        assert!(matches!(verify_unit(&unit,&ctx),Err(BytecodeError::TypeMismatch{method:0,expected:RegType::I64,found:RegType::I32,..})));
+        unit[0]=caller(Op::CallLocal,RegType::I64);assert!(verify_unit(&unit,&ctx).is_ok());
+        assert!(verify_unit(&[caller(Op::CallBuiltin,RegType::I32)],&ctx).is_ok());
+    }
+    #[test]
+    fn variadic_builtin_checks_final_compact_register() {
+        let (natives,fields)=empty_ctx();let ctx=VerifyContext{natives:&natives,fields:&fields};
+        let make=|last_initialized| {
+            let mut code=vec![Instruction::new(Op::Const64,254,0,0,0)];
+            if last_initialized {code.push(Instruction::new(Op::Const32,255,0,0,7));}
+            code.extend([Instruction::new(Op::CallBuiltin,0,254,2,BUILTIN_LOG_TRACE),
+                Instruction::new(Op::Ret,0,1,0,0)]);
+            MethodCode{sig:MethodSig::new(vec![],RegType::I64),num_regs:256,code,
+                pool:vec![PoolConst::Str("x".into())],handlers:vec![]}
+        };
+        assert!(verify_unit(&[make(true)],&ctx).is_ok());
+        assert!(matches!(verify_unit(&[make(false)],&ctx),Err(BytecodeError::UninitializedRegister{reg:255,..})));
     }
 
     #[test]
