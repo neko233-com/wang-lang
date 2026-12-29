@@ -7491,6 +7491,831 @@
         "summary": "以 ANSI 黄色前景包裹文本。",
         "details": "SGR 33 后 reset；仅返回文本。"
       }
+    },
+    {
+      "id": "checksum::Adler32.a",
+      "en": {
+        "summary": "Internal first Adler-32 residue.",
+        "details": "Modulo 65521; do not assign directly; use write/reset."
+      },
+      "zh-CN": {
+        "summary": "内部 Adler-32 第一余数。",
+        "details": "以65521取模；使用 write/reset，不直接赋值。"
+      }
+    },
+    {
+      "id": "checksum::Adler32.b",
+      "en": {
+        "summary": "Internal running second residue.",
+        "details": "Accumulates first residue modulo 65521; not a separate checksum."
+      },
+      "zh-CN": {
+        "summary": "内部第二累计余数。",
+        "details": "累加第一余数并以65521取模，不是独立校验值。"
+      }
+    },
+    {
+      "id": "checksum::Crc32.lookup",
+      "en": {
+        "summary": "Internal 256-entry CRC remainder lookup.",
+        "details": "Derived from the chosen polynomial; do not replace or edit."
+      },
+      "zh-CN": {
+        "summary": "内部256项 CRC 余数表。",
+        "details": "从所选多项式生成，不替换或修改。"
+      }
+    },
+    {
+      "id": "checksum::Crc32.poly",
+      "en": {
+        "summary": "Internal reflected CRC polynomial.",
+        "details": "IEEE 0xEDB88320 or Castagnoli 0x82F63B78; use the matching factory."
+      },
+      "zh-CN": {
+        "summary": "内部反射 CRC 多项式。",
+        "details": "IEEE 0xEDB88320 或 Castagnoli 0x82F63B78；用相应工厂。"
+      }
+    },
+    {
+      "id": "checksum::Crc32.table",
+      "en": {
+        "summary": "Internal nibble XOR lookup bytes.",
+        "details": "Algorithm implementation table, not an input or output payload."
+      },
+      "zh-CN": {
+        "summary": "内部半字节异或查找表。",
+        "details": "算法实现表，不是输入或输出载荷。"
+      }
+    },
+    {
+      "id": "checksum::Crc32.word",
+      "en": {
+        "summary": "Internal unfinalized CRC residue.",
+        "details": "Reset initializes all ones; sum applies final XOR. Do not serialize raw word as checksum."
+      },
+      "zh-CN": {
+        "summary": "内部未终结 CRC 余数。",
+        "details": "reset 初始化全1，sum 执行最终异或；不直接序列化 word。"
+      }
+    },
+    {
+      "id": "png::Container",
+      "en": {
+        "summary": "Checked restricted PNG container descriptor.",
+        "details": "inspect_rgba8_container verifies framing and CRC only, not inflated pixels. Numeric snapshot, no retained input."
+      },
+      "zh-CN": {
+        "summary": "受限 PNG 容器检查描述。",
+        "details": "inspect_rgba8_container 仅校验封装及 CRC，不证明解压像素；数值快照不保留输入。"
+      }
+    },
+    {
+      "id": "png::Container.code",
+      "en": {
+        "summary": "Stable container inspection error code.",
+        "details": "Empty on success; otherwise first validation failure, not source authentication."
+      },
+      "zh-CN": {
+        "summary": "稳定容器检查错误码。",
+        "details": "成功为空；否则首个校验错误，不代表来源认证。"
+      }
+    },
+    {
+      "id": "png::Container.height",
+      "en": {
+        "summary": "Verified IHDR height in pixels.",
+        "details": "Positive only on success; zero on rejection."
+      },
+      "zh-CN": {
+        "summary": "已校验 IHDR 像素高。",
+        "details": "成功为正，失败为0。"
+      }
+    },
+    {
+      "id": "png::Container.idat_bytes",
+      "en": {
+        "summary": "Length of single IDAT payload in bytes.",
+        "details": "CRC-checked size; zero on rejection, not decompressed size."
+      },
+      "zh-CN": {
+        "summary": "单个 IDAT 载荷字节数。",
+        "details": "CRC 已检查的长度；失败为0，不是解压尺寸。"
+      }
+    },
+    {
+      "id": "png::Container.idat_offset",
+      "en": {
+        "summary": "Absolute byte offset of IDAT payload.",
+        "details": "Relative to original data buffer, not the selected PNG window. -1 on failure; valid only at inspection time."
+      },
+      "zh-CN": {
+        "summary": "IDAT 载荷绝对字节偏移。",
+        "details": "相对整个 data 而非所选 PNG 窗口；失败为-1，仅检查当时有效。"
+      }
+    },
+    {
+      "id": "png::Container.ok",
+      "en": {
+        "summary": "Container inspection succeeded.",
+        "details": "Checks only the three-chunk RGBA8 framing/CRC subset; does not decode IDAT."
+      },
+      "zh-CN": {
+        "summary": "容器检查成功。",
+        "details": "仅三块 RGBA8 封装与 CRC 子集，不解码 IDAT。"
+      }
+    },
+    {
+      "id": "png::Container.width",
+      "en": {
+        "summary": "Verified IHDR width in pixels.",
+        "details": "Positive only on success; zero on rejection."
+      },
+      "zh-CN": {
+        "summary": "已校验 IHDR 像素宽。",
+        "details": "成功为正，失败为0。"
+      }
+    },
+    {
+      "id": "png::Decoded",
+      "en": {
+        "summary": "Owned compact RGBA8 decoding result.",
+        "details": "Both PNG decode entrypoints return complete unpremultiplied scanlines or empty data and zero dimensions on failure."
+      },
+      "zh-CN": {
+        "summary": "拥有独立紧凑 RGBA8 解码结果。",
+        "details": "两种 PNG 解码入口返回完整未预乘扫描线；失败数据为空尺寸为0。"
+      }
+    },
+    {
+      "id": "png::Decoded.code",
+      "en": {
+        "summary": "Stable decoding error code.",
+        "details": "Empty on success; check ok before consuming pixel data."
+      },
+      "zh-CN": {
+        "summary": "稳定解码错误码。",
+        "details": "成功为空；使用像素前检查 ok。"
+      }
+    },
+    {
+      "id": "png::Decoded.data",
+      "en": {
+        "summary": "Independent compact RGBA8 bytes.",
+        "details": "Top-to-bottom, left-to-right, four bytes per pixel; no channel conversion, empty on failure."
+      },
+      "zh-CN": {
+        "summary": "独立紧凑 RGBA8 字节。",
+        "details": "从上到下、从左到右，每像素四字节；无通道转换，失败为空。"
+      }
+    },
+    {
+      "id": "png::Decoded.height",
+      "en": {
+        "summary": "Decoded image height.",
+        "details": "Pixels, zero on failure."
+      },
+      "zh-CN": {
+        "summary": "解码图像高。",
+        "details": "像素数，失败为0。"
+      }
+    },
+    {
+      "id": "png::Decoded.ok",
+      "en": {
+        "summary": "Complete decoded image accepted.",
+        "details": "No partial image on failure; not an arbitrary PNG decoder contract."
+      },
+      "zh-CN": {
+        "summary": "完整解码图像通过。",
+        "details": "失败不返回部分图像，非任意 PNG 解码契约。"
+      }
+    },
+    {
+      "id": "png::Decoded.width",
+      "en": {
+        "summary": "Decoded image width.",
+        "details": "Pixels, zero on failure."
+      },
+      "zh-CN": {
+        "summary": "解码图像宽。",
+        "details": "像素数，失败为0。"
+      }
+    },
+    {
+      "id": "png::Encoded",
+      "en": {
+        "summary": "Owned deterministic stored-block PNG result.",
+        "details": "Successful data is independent; failures return empty data and stable code."
+      },
+      "zh-CN": {
+        "summary": "独立确定性存储块 PNG 结果。",
+        "details": "成功数据独立；失败为空数据与稳定错误码。"
+      }
+    },
+    {
+      "id": "png::Encoded.code",
+      "en": {
+        "summary": "Stable encode failure reason.",
+        "details": "Empty on success; check ok before writing a file."
+      },
+      "zh-CN": {
+        "summary": "稳定编码失败原因。",
+        "details": "成功为空；写文件前检查 ok。"
+      }
+    },
+    {
+      "id": "png::Encoded.data",
+      "en": {
+        "summary": "Complete encoded PNG byte sequence.",
+        "details": "Independent raw binary, one IDAT and no time/ancillary chunks; empty on failure."
+      },
+      "zh-CN": {
+        "summary": "完整 PNG 编码字节。",
+        "details": "独立原始二进制，单 IDAT、无时间/其它附属块；失败为空。"
+      }
+    },
+    {
+      "id": "png::Encoded.ok",
+      "en": {
+        "summary": "Encode succeeded.",
+        "details": "Data fits declared output budget, not a promise of arbitrary process memory sufficiency."
+      },
+      "zh-CN": {
+        "summary": "编码成功。",
+        "details": "数据符合声明输出预算，不保证任意进程内存充足。"
+      }
+    },
+    {
+      "id": "png::Idat",
+      "en": {
+        "summary": "Internal verified layout before extraction.",
+        "details": "Private helper with structurally indexed fields; not a public decoding or retained-input contract."
+      },
+      "zh-CN": {
+        "summary": "提取前内部已校验布局。",
+        "details": "结构索引可见的私有辅助状态，非公开解码或保留输入契约。"
+      }
+    },
+    {
+      "id": "png::Idat.code",
+      "en": {
+        "summary": "Internal validation status.",
+        "details": "Empty on complete layout; use public result instead."
+      },
+      "zh-CN": {
+        "summary": "内部校验状态。",
+        "details": "完整布局为空；使用公开结果。"
+      }
+    },
+    {
+      "id": "png::Idat.count",
+      "en": {
+        "summary": "Internal total contiguous IDAT payload bytes.",
+        "details": "Checked across consecutive IDAT frames; do not use as unvalidated input length."
+      },
+      "zh-CN": {
+        "summary": "内部连续 IDAT 载荷总字节。",
+        "details": "跨连续 IDAT 帧校验；不作未校验输入长度。"
+      }
+    },
+    {
+      "id": "png::Idat.height",
+      "en": {
+        "summary": "Internal IHDR height.",
+        "details": "Validated by helper; use public decoded dimensions."
+      },
+      "zh-CN": {
+        "summary": "内部 IHDR 高。",
+        "details": "辅助函数校验；使用公开解码尺寸。"
+      }
+    },
+    {
+      "id": "png::Idat.single",
+      "en": {
+        "summary": "Internal single-IDAT optimization flag.",
+        "details": "Allows legacy decoder to avoid assembling a stream; not an exposed storage contract."
+      },
+      "zh-CN": {
+        "summary": "内部单 IDAT 优化标志。",
+        "details": "旧解码器可免拼接；非公开存储契约。"
+      }
+    },
+    {
+      "id": "png::Idat.width",
+      "en": {
+        "summary": "Internal IHDR width.",
+        "details": "Validated by helper; use public decoded dimensions."
+      },
+      "zh-CN": {
+        "summary": "内部 IHDR 宽。",
+        "details": "辅助函数校验；使用公开解码尺寸。"
+      }
+    },
+    {
+      "id": "png::IdatSnapshot",
+      "en": {
+        "summary": "Owned restricted IDAT stream snapshot.",
+        "details": "Copied source window and extracted verified consecutive IDAT payloads. Empty code means success; no decompression proof or retained alias."
+      },
+      "zh-CN": {
+        "summary": "独立受限 IDAT 流快照。",
+        "details": "复制输入窗口并提取已校验连续 IDAT；code 为空表示成功，不证明解压且不保留别名。"
+      }
+    },
+    {
+      "id": "png::IdatSnapshot.code",
+      "en": {
+        "summary": "Snapshot validation error code.",
+        "details": "Empty on success; failure has empty data and zero dimensions."
+      },
+      "zh-CN": {
+        "summary": "快照校验错误码。",
+        "details": "成功为空；失败数据为空尺寸为0。"
+      }
+    },
+    {
+      "id": "png::IdatSnapshot.data",
+      "en": {
+        "summary": "Exact joined IDAT bytes.",
+        "details": "Independent zlib stream candidate, framing/CRCs checked; still must validate decompression and Adler checksum."
+      },
+      "zh-CN": {
+        "summary": "精确拼接 IDAT 字节。",
+        "details": "独立候选 zlib 流，封装/CRC 已查；仍须解压并校验 Adler。"
+      }
+    },
+    {
+      "id": "png::IdatSnapshot.height",
+      "en": {
+        "summary": "Validated image height.",
+        "details": "Zero on failure; output size budget checked before extraction."
+      },
+      "zh-CN": {
+        "summary": "已校验图像高。",
+        "details": "失败为0；提取前检查输出尺寸预算。"
+      }
+    },
+    {
+      "id": "png::IdatSnapshot.width",
+      "en": {
+        "summary": "Validated image width.",
+        "details": "Zero on failure; output size budget checked before extraction."
+      },
+      "zh-CN": {
+        "summary": "已校验图像宽。",
+        "details": "失败为0；提取前检查输出尺寸预算。"
+      }
+    },
+    {
+      "id": "png::checked_idat_snapshot(bytes,int32,int32,int32,int32)",
+      "en": {
+        "summary": "Copy and validate a bounded RGBA8 PNG window.",
+        "details": "Copies the selected input then joins consecutive CRC-checked IDATs; only IHDR/IDAT/IEND, exact window, packed pixel budget; does not decompress. Caller must avoid concurrent mutation during capture."
+      },
+      "zh-CN": {
+        "summary": "复制并校验有界 RGBA8 PNG 窗口。",
+        "details": "复制所选输入后拼接连续 CRC 通过 IDAT；仅 IHDR/IDAT/IEND、精确窗口与紧凑像素预算；不解压。捕获期间输入不得并发修改。"
+      }
+    },
+    {
+      "id": "png::decode_rgba8(bytes,int32,int32,int32,int32)",
+      "en": {
+        "summary": "Decode restricted RGBA8 stored-DEFLATE PNG.",
+        "details": "Bounded input window/output bytes, verifies all CRCs and Adler, handles filters 0–4, consecutive IDAT; refuses compressed block kinds/other formats. No partial output; single IDAT avoids join copy."
+      },
+      "zh-CN": {
+        "summary": "解码受限 RGBA8 存储 DEFLATE PNG。",
+        "details": "有界输入窗口/输出字节，校验全部 CRC 与 Adler，过滤器0–4与连续 IDAT；拒绝压缩块/其它格式，无部分输出；单 IDAT 免拼接复制。"
+      }
+    },
+    {
+      "id": "png::encode_rgba8(bytes,int32,int32,int32,int32,int32)",
+      "en": {
+        "summary": "Encode a strided RGBA8 pixel region deterministically.",
+        "details": "Byte offset, stride at least width*4, full output budget. Filter 0 and stored 4096-byte DEFLATE blocks; one IDAT, no metadata. Excludes padding and retains transparent RGB; no premultiply or conversion."
+      },
+      "zh-CN": {
+        "summary": "确定性编码带步幅 RGBA8 区域。",
+        "details": "字节偏移、stride 至少 width*4、完整输出预算。过滤器0及4096字节存储 DEFLATE 块；单 IDAT 无元数据；不含填充、保留透明 RGB、不预乘不转换。"
+      }
+    },
+    {
+      "id": "png::encoded_len_rgba8(int32,int32)",
+      "en": {
+        "summary": "Calculate exact encoded PNG length in bytes.",
+        "details": "No pixel input or allocation; -1 for nonpositive dimensions or length above int32 max. Formula 63+R+5*ceil(R/4096), R=(4*width+1)*height."
+      },
+      "zh-CN": {
+        "summary": "计算精确 PNG 编码字节数。",
+        "details": "无需像素输入或分配；非正尺寸或超 int32 返回-1。公式63+R+5*ceil(R/4096)，R=(4*width+1)*height。"
+      }
+    },
+    {
+      "id": "png::inspect_rgba8_container(bytes,int32,int32,int32,int64)",
+      "en": {
+        "summary": "Inspect exact three-chunk RGBA8 PNG container.",
+        "details": "Validates byte-window/pixel budget, signature, IHDR, one IDAT, IEND and CRCs. Does not inflate or inspect filter/pixels; numeric offset relative to source, no alias retention."
+      },
+      "zh-CN": {
+        "summary": "检查精确三块 RGBA8 PNG 容器。",
+        "details": "校验字节窗口/像素预算、签名、IHDR、单 IDAT、IEND 与 CRC；不解压或检查过滤器/像素，偏移相对输入且不保留别名。"
+      }
+    },
+    {
+      "id": "png_compressed::decode_rgba8(bytes,int32,int32,int32,int32,int64)",
+      "en": {
+        "summary": "Decode restricted compressed or stored RGBA8 PNG with independent budgets.",
+        "details": "Exact CRC-checked consecutive IDAT snapshot, zlib stored/fixed/dynamic blocks and Adler, filters 0–4. Input bytes, packed output and deterministic algorithm work limit; failure has no partial result, non-RGBA8/interlace/ancillary chunks refused."
+      },
+      "zh-CN": {
+        "summary": "独立预算解码受限压缩或存储 RGBA8 PNG。",
+        "details": "连续 IDAT CRC 快照，zlib 存储/固定/动态块及 Adler，过滤器0–4。输入字节、紧凑输出和确定性算法工作量预算；失败无部分结果，拒绝非 RGBA8、交错、附属块。"
+      }
+    },
+    {
+      "id": "zlib::Boundary",
+      "en": {
+        "summary": "Internal successful member boundary.",
+        "details": "Written only on complete validated stream; callers use DecodePrefix output."
+      },
+      "zh-CN": {
+        "summary": "内部成功成员边界。",
+        "details": "仅完整合法流写入；调用者使用 DecodePrefix 输出。"
+      }
+    },
+    {
+      "id": "zlib::Boundary.consumed",
+      "en": {
+        "summary": "Internal consumed member byte count.",
+        "details": "Includes CMF/FLG and Adler trailer; zero until completed."
+      },
+      "zh-CN": {
+        "summary": "内部已消费成员字节数。",
+        "details": "含 CMF/FLG 与 Adler 尾；完成前为0。"
+      }
+    },
+    {
+      "id": "zlib::Boundary.remaining",
+      "en": {
+        "summary": "Internal remaining work count.",
+        "details": "Assigned on success; not a wall-clock or memory measure."
+      },
+      "zh-CN": {
+        "summary": "内部剩余工作量。",
+        "details": "成功时设置，不是耗时或内存计量。"
+      }
+    },
+    {
+      "id": "zlib::DecodePrefix(bytes,int32,int32,int32,int32,int64)",
+      "en": {
+        "summary": "Decode one complete zlib member at the start of a bounded window.",
+        "details": "Returns owned data, consumed bytes including header and Adler trailer, remaining algorithm work; trailing bytes permitted but not decoded, failure has zero counts and empty data."
+      },
+      "zh-CN": {
+        "summary": "从有界窗口起始解码一个完整 zlib 成员。",
+        "details": "返回独立数据、含头与 Adler 尾的消费字节、剩余算法工作量；允许尾部字节但不解码，失败计数为0数据为空。"
+      }
+    },
+    {
+      "id": "zlib::Decoded",
+      "en": {
+        "summary": "Owned bounded complete zlib output.",
+        "details": "Use ok/code before reading data; no partial decode on failure."
+      },
+      "zh-CN": {
+        "summary": "独立有界完整 zlib 输出。",
+        "details": "读取 data 前检查 ok/code；失败无部分解压。"
+      }
+    },
+    {
+      "id": "zlib::Decoded.code",
+      "en": {
+        "summary": "Stable decoder error code.",
+        "details": "Empty only on successful decode; malformed input/budget errors are recoverable."
+      },
+      "zh-CN": {
+        "summary": "稳定解压错误码。",
+        "details": "成功为空；格式或预算错误可恢复。"
+      }
+    },
+    {
+      "id": "zlib::Decoded.data",
+      "en": {
+        "summary": "Exact independent decompressed bytes.",
+        "details": "Length is filled output, not allocated capacity; empty on rejected input."
+      },
+      "zh-CN": {
+        "summary": "精确独立解压字节。",
+        "details": "长度为填充输出而非分配容量；拒绝时为空。"
+      }
+    },
+    {
+      "id": "zlib::Decoded.ok",
+      "en": {
+        "summary": "Complete zlib stream accepted.",
+        "details": "Header, blocks, declared distance window, Adler and budget checked."
+      },
+      "zh-CN": {
+        "summary": "完整 zlib 流通过。",
+        "details": "头、块、声明回溯窗口、Adler 与预算已检查。"
+      }
+    },
+    {
+      "id": "zlib::Input",
+      "en": {
+        "summary": "Internal bounded bit-reader state.",
+        "details": "Private implementation, never construct or mutate; source bytes consumed synchronously."
+      },
+      "zh-CN": {
+        "summary": "内部有界位读取状态。",
+        "details": "私有实现，不构造或修改；同步读取源字节。"
+      }
+    },
+    {
+      "id": "zlib::Input.code",
+      "en": {
+        "summary": "Internal first error latch.",
+        "details": "Retains first failure; not public status object."
+      },
+      "zh-CN": {
+        "summary": "内部首错误锁存。",
+        "details": "保留首个错误，不是公开状态对象。"
+      }
+    },
+    {
+      "id": "zlib::Input.data",
+      "en": {
+        "summary": "Internal source bytes carrier.",
+        "details": "Decoder-local read-only source, not an output buffer."
+      },
+      "zh-CN": {
+        "summary": "内部源字节载体。",
+        "details": "解码器局部只读源，非输出缓冲。"
+      }
+    },
+    {
+      "id": "zlib::Input.end",
+      "en": {
+        "summary": "Internal exclusive compressed input boundary.",
+        "details": "Reserved trailer outside readable bit region; do not adjust."
+      },
+      "zh-CN": {
+        "summary": "内部压缩输入排他边界。",
+        "details": "尾部校验不在可读位区；不调整。"
+      }
+    },
+    {
+      "id": "zlib::Input.left",
+      "en": {
+        "summary": "Internal remaining reservoir bits.",
+        "details": "Reset on alignment; not an input length."
+      },
+      "zh-CN": {
+        "summary": "内部位储存剩余位数。",
+        "details": "对齐时归零，不是输入长度。"
+      }
+    },
+    {
+      "id": "zlib::Input.octet",
+      "en": {
+        "summary": "Internal current bit reservoir.",
+        "details": "LSB-first for non-Huffman fields; do not depend on current contents."
+      },
+      "zh-CN": {
+        "summary": "内部当前位储存。",
+        "details": "非 Huffman 字段低位优先；不依赖当前内容。"
+      }
+    },
+    {
+      "id": "zlib::Input.pos",
+      "en": {
+        "summary": "Internal next input byte position.",
+        "details": "Validated reader cursor, not a reusable public offset."
+      },
+      "zh-CN": {
+        "summary": "内部下一输入字节位置。",
+        "details": "已检查读取游标，非可复用公开偏移。"
+      }
+    },
+    {
+      "id": "zlib::Input.work",
+      "en": {
+        "summary": "Internal remaining algorithm budget.",
+        "details": "Decremented before counted operations; not CPU or exact allocations."
+      },
+      "zh-CN": {
+        "summary": "内部剩余算法预算。",
+        "details": "计数操作前扣减，不是 CPU 或精确分配计量。"
+      }
+    },
+    {
+      "id": "zlib::Output",
+      "en": {
+        "summary": "Internal geometrically grown decoded buffer.",
+        "details": "Tracks filled prefix and checked maximum; use returned owned result."
+      },
+      "zh-CN": {
+        "summary": "内部几何扩容解压缓冲。",
+        "details": "维护已填充前缀和检查上限；使用返回的独立结果。"
+      }
+    },
+    {
+      "id": "zlib::Output.data",
+      "en": {
+        "summary": "Internal capacity-bearing output buffer.",
+        "details": "May contain unfilled capacity; not exposed as result until exact completion."
+      },
+      "zh-CN": {
+        "summary": "内部带容量输出缓冲。",
+        "details": "可含未填充容量；仅精确完成后公开结果。"
+      }
+    },
+    {
+      "id": "zlib::Output.filled",
+      "en": {
+        "summary": "Internal produced byte prefix length.",
+        "details": "Checked before append and copy; not capacity."
+      },
+      "zh-CN": {
+        "summary": "内部已产生字节前缀长度。",
+        "details": "追加及复制前检查，不是容量。"
+      }
+    },
+    {
+      "id": "zlib::Output.limit",
+      "en": {
+        "summary": "Internal maximum output bytes.",
+        "details": "Caller budget enforced before growth, not a total-process memory cap."
+      },
+      "zh-CN": {
+        "summary": "内部最大输出字节数。",
+        "details": "扩容前执行调用者预算，非进程总内存上限。"
+      }
+    },
+    {
+      "id": "zlib::Prefix",
+      "en": {
+        "summary": "Owned bounded first-member decoding result.",
+        "details": "Includes exact consumption and remaining deterministic work; no partial output on failure."
+      },
+      "zh-CN": {
+        "summary": "独立有界首成员解码结果。",
+        "details": "含精确消费字节及剩余确定性工作量；失败无部分输出。"
+      }
+    },
+    {
+      "id": "zlib::Prefix.code",
+      "en": {
+        "summary": "Stable prefix decode error.",
+        "details": "Empty on success; failure fields remain empty or zero."
+      },
+      "zh-CN": {
+        "summary": "稳定前缀解码错误码。",
+        "details": "成功为空；失败字段为空或0。"
+      }
+    },
+    {
+      "id": "zlib::Prefix.consumed",
+      "en": {
+        "summary": "Bytes consumed by complete first member.",
+        "details": "Relative to supplied window start, includes zlib header and Adler trailer. Zero on failure."
+      },
+      "zh-CN": {
+        "summary": "完整首成员消费字节数。",
+        "details": "相对输入窗口起点，含 zlib 头及 Adler 尾；失败为0。"
+      }
+    },
+    {
+      "id": "zlib::Prefix.data",
+      "en": {
+        "summary": "Independent decoded member bytes.",
+        "details": "Exact produced length; not subsequent members or trailing data."
+      },
+      "zh-CN": {
+        "summary": "独立已解码成员字节。",
+        "details": "精确产出长度，不含后续成员或尾部数据。"
+      }
+    },
+    {
+      "id": "zlib::Prefix.ok",
+      "en": {
+        "summary": "First member completed within limits.",
+        "details": "Does not establish validity of remaining bytes."
+      },
+      "zh-CN": {
+        "summary": "首成员在预算内完整解码。",
+        "details": "不证明剩余字节有效。"
+      }
+    },
+    {
+      "id": "zlib::Prefix.remaining",
+      "en": {
+        "summary": "Remaining algorithm work budget.",
+        "details": "Zero on failure, not elapsed duration or memory capacity."
+      },
+      "zh-CN": {
+        "summary": "剩余算法工作预算。",
+        "details": "失败为0，不是耗时或内存容量。"
+      }
+    },
+    {
+      "id": "zlib::Tree",
+      "en": {
+        "summary": "Internal canonical Huffman code tree descriptor.",
+        "details": "Constructed from checked code lengths; not a public coding API."
+      },
+      "zh-CN": {
+        "summary": "内部规范 Huffman 码树描述。",
+        "details": "由已校验码长构建，非公开编解码 API。"
+      }
+    },
+    {
+      "id": "zlib::Tree.counts",
+      "en": {
+        "summary": "Internal counts by code length.",
+        "details": "Used by canonical decoder, not validated external input."
+      },
+      "zh-CN": {
+        "summary": "内部各码长计数。",
+        "details": "规范解码器使用，非已校验外部输入。"
+      }
+    },
+    {
+      "id": "zlib::Tree.depth",
+      "en": {
+        "summary": "Internal maximum code length.",
+        "details": "Zero means absent tree; do not alter."
+      },
+      "zh-CN": {
+        "summary": "内部最大码长。",
+        "details": "0表示无树，不修改。"
+      }
+    },
+    {
+      "id": "zlib::Tree.symbols",
+      "en": {
+        "summary": "Internal symbols sorted by code length and value.",
+        "details": "Derived order; not a user-facing symbol lookup table."
+      },
+      "zh-CN": {
+        "summary": "内部按码长及值排序的符号。",
+        "details": "派生顺序，非用户符号查找表。"
+      }
+    },
+    {
+      "id": "zlib::Trees",
+      "en": {
+        "summary": "Internal pair of literal/length and distance trees.",
+        "details": "Fixed or dynamic block state; not persistent between independent streams."
+      },
+      "zh-CN": {
+        "summary": "内部字面/长度及距离树对。",
+        "details": "固定或动态块状态，独立流之间不持久化。"
+      }
+    },
+    {
+      "id": "zlib::Trees.distances",
+      "en": {
+        "summary": "Internal distance-code tree.",
+        "details": "Used with checked back-reference distances and declared window."
+      },
+      "zh-CN": {
+        "summary": "内部距离码树。",
+        "details": "用于已检查回溯距离及声明窗口。"
+      }
+    },
+    {
+      "id": "zlib::Trees.literals",
+      "en": {
+        "summary": "Internal literal/length code tree.",
+        "details": "Includes end marker and checked length codes; private state."
+      },
+      "zh-CN": {
+        "summary": "内部字面/长度码树。",
+        "details": "包含结束标记与已检查长度码；私有状态。"
+      }
+    },
+    {
+      "id": "zlib::decode_window(bytes,int32,int32,int32,int32,int64)",
+      "en": {
+        "summary": "Decode exactly one complete bounded zlib stream.",
+        "details": "RFC1950/1951 stored/fixed/dynamic blocks, Adler checksum, no dictionary or trailing data; independent input/output/work limits before growth, no partial result. Not total memory or wall-time guarantee."
+      },
+      "zh-CN": {
+        "summary": "解码精确一个完整有界 zlib 流。",
+        "details": "RFC1950/1951 存储/固定/动态块及 Adler，不支持字典/尾随数据；扩容前独立输入/输出/工作量上限，无部分结果；非总内存或耗时保证。"
+      }
+    },
+    {
+      "id": "fs::write_byte_buf_new_atomic_result(string,bytes)",
+      "en": {
+        "summary": "Publish a complete new raw binary file without replacing a destination.",
+        "details": "At most 8 MiB; concrete owned bytes, no UTF-8 or hex conversion. Checked write/path permission and no-replace commit; conflict is recoverable, over-limit before parent creation. No power-loss durability or hostile concurrent ancestor replacement guarantee."
+      },
+      "zh-CN": {
+        "summary": "无覆盖原子发布完整新原始二进制文件。",
+        "details": "最多8 MiB，具体拥有 bytes，不转 UTF-8/十六进制。检查写权限及路径、无覆盖提交；冲突可恢复，超预算先拒绝不创建父目录；非断电持久性或恶意祖先并发替换保证。"
+      }
     }
   ]
 }
