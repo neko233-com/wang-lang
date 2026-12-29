@@ -18,11 +18,13 @@
 
 ## 0. 两条后端路径与边界
 
+**当前默认 CWANG=0（未设置同样为0）**。普通 Win64 自链接与实验性 Linux x64 ELF / Apple arm64 Mach-O 使用随编译器交付的目标资产，不查找或安装宿主 C 工具、SDK、Zig、第三方动态库，不支持即明确拒绝；全部官方 TLS/H2/H3/QUIC/GUI 等最终必须同样 stock0。本文其他历史 hosted 运行时、自动 Zig、CC/TARGET_CC 和外部 archive/FFI 控制仅用于显式 CWANG=1 的暂行/可选通道，不计默认，不能作为失败回退。具体最新状态和实测见 [CWANG](cwang.md)。
+
 | 维度 | native 后端（Cranelift AOT） | vm 后端（自包含 bundle） |
 |---|---|---|
 | 产物 | 单文件原生可执行文件 | 当前 `wang` 运行时副本 + 尾部 `WANGWBC1` 载荷 + `WANGBIN\x01` 固定 trailer |
 | 执行方式 | 机器码直跑，无解释器 | 启动时读 trailer，负载交给内置 VM 解释执行 |
-| 工具链依赖 | Windows x64（MSVC/GNU）本机与跨宿主自链接 PE 均用内置目标文件与 in-tree 链接器；其余平台依赖目标工具链（MSVC、`cc` / `$CC` 或 `TARGET_CC`） | **零工具链**：不调用编译器、链接器，不依赖同目录运行时文件；读取 `current_exe()` |
+| 工具链依赖 | 默认 stock0：Win64 PE、实验性 Linux x64 ELF / Apple arm64 Mach-O 由内置资产自链接；其他未实现即拒绝。仅显式1外部 hosted 控制依赖目标工具链 | **零工具链**：不调用编译器、链接器，不依赖同目录运行时文件；读取 `current_exe()` |
 | 语言覆盖 | 本文 3.1 子集；3.2 特性构建期报错 | 完整语言面（与解释器一致） |
 | 性能定位 | 接近原生；无解释器分派与堆值装箱成本 | 解释器级别；启动与内存成本等于运行时本身 |
 | 产物体积（本机 debug，hello，见 §7） | 0.14 MB（`--no-plugins`）/ 8.91 MB（内嵌宿主） | 25.48 MB（内嵌整个 debug 运行时） |
@@ -53,7 +55,7 @@ Cranelift 后端把 `CheckedProject` 直接降到 Cranelift IR，发射 COFF / E
   → wang-aot：AST → Cranelift IR
   → cranelift-object：COFF / ELF / Mach-O
   → C 运行时 runtime.c（字符串、打印、插件 bootstrap）
-  → Windows x64 内置 COFF 链接器，或对应目标的托管工具链（MSVC / cc / TARGET_CC）
+  → CWANG=0 compiler-owned PE/ELF/Mach-O；仅显式1允许托管工具链（MSVC / cc / TARGET_CC）
   → 单文件原生二进制
 ```
 
@@ -127,15 +129,15 @@ Windows x64 由 `crates/wang-cli/tests/cli_tools.rs` 检查 PE；Kiri Linux x86_
 
 **符号剔除边界（已写待验）**：运行时 ABI 目录不再一次性向对象声明全量符号；首次生成调用时才绑定该入口。保留路径、实际未定义符号与重定位、最终映像可见符号和字节数见[原生保留证据](native-retention.md)。仍需单独核对最终链接器合入的运行时节、数据和动态库。
 
-### 3.5 Linux hosted 运行时
+### 3.5 Linux hosted 运行时（仅显式 CWANG=1，非默认门禁）
 
 Linux 的 C 运行时按函数和数据分节，链接使用 `--gc-sections`。musl 目标需要目标 C 编译器及静态库，不是无工具链自链接。编译器根据可达调用分别导入同步、文件、时钟与环境、子进程、帧编解码、网络、接收窗口和 RPC 服务入口。裁剪粒度是入口域，不保证剔除同一入口内的每个分支，也不改变 VM 包。
 
-在配置了 Rust musl 交叉工具链、Kiri 上已有 `alpine:3.20` 的 pwsh 中执行：
+仅执行独立 hosted 控制时，在配置了 Rust musl 交叉工具链、Kiri 上已有 `alpine:3.20` 的 pwsh 中显式设 `$env:CWANG='1'` 后执行：
 
 ```powershell
-pwsh -NoProfile -File scripts/verify-hosted-linux.ps1
-pwsh -NoProfile -File scripts/verify-hosted-linux.ps1 -Full
+pwsh -NoProfile -File scripts/verify-hosted-linux.ps1 -HostedControl
+pwsh -NoProfile -File scripts/verify-hosted-linux.ps1 -HostedControl -Full
 ```
 
 脚本只用 Docker 的 `kiri` 上下文，在临时容器内安装 GCC、musl 头文件、binutils 和 file，不挂载仓库。模块门禁已写待验：检查 Linux x86_64 静态 ELF 与无插件原生产物的 `wang.pack.json`，核对 `retention.granularity = module`、入口及依赖模块状态、实际文件字节数。可选模块分别按启用和排除构建，检查其唯一数据标记、真实输出及禁止引用诊断。记录两份产物的大小，不假定每次裁切都能缩小对齐后的文件。
@@ -157,7 +159,7 @@ pwsh -NoProfile -File scripts/verify-hosted-linux.ps1 -Full
 
 独立的 `selfhost/gates/compile.ps1` 对照 VM、Cranelift 和子集编译器产物。求值顺序、缓冲区、数组以及错误场景的诊断和退出码按实际运行后端分别记账。
 
-Linux 使用 `pwsh -NoProfile -File scripts/verify-hosted-linux.ps1 -Full -Libraries 'wang-redis,wang-mysql,wang-cache,wang-guava'`。先跑仓库套件，再为编译器重建创建独立副本，避免二次发现内置包测试。省略 `-Libraries` 不复制独立库，不能与含库结果直接比较。
+Linux 使用 `pwsh -NoProfile -File scripts/verify-hosted-linux.ps1 -HostedControl -Full -Libraries 'wang-redis,wang-mysql,wang-cache,wang-guava'`。先跑仓库套件，再为编译器重建创建独立副本，避免二次发现内置包测试。省略 `-Libraries` 不复制独立库，不能与含库结果直接比较。
 
 本次包含集合回归 4 项、binary 内置包 4 项及当前四个独立库的 29 项，不同检出范围的总数不可直接比较。历史记录：Windows 和 Linux 的 VM、Cranelift、旧版 wang2cpp 均运行了 `tests/collection_parity.test.wang` 所覆盖的四组断言：只读别名、集合清空与快照、GetOr 默认值及类型槽、环形队列跨界扩容。Windows 自研链接器遇到未定义的 `wang_` 内部符号会在链接阶段提示重建资产，不再把它们列入 kernel32 的导入表。改动 C 运行时后先用 `pwsh -NoProfile -File scripts/build-aot-runtime.ps1` 重建目标文件再构建 CLI。
 
@@ -392,7 +394,7 @@ iOS 禁止原生动态库，因此 iOS 上只能走 `.wanglib` 解释模块；�
 
 - 交叉构建默认即纯 AOT（无插件宿主）；显式 `--plugins` 与交叉 `--target` 同传会被显式拒绝，因为 `wang_host` 是平台相关的；
 - Windows x64 MSVC/GNU 跨宿主默认走仓库内 in-tree PE 链接器 + 内嵌四个 freestanding Win64 COFF 运行时对象，不需要 `TARGET_CC`（跨宿主不依赖 `WANG_AOT_CC`；Windows 本机显式 hosted 诊断暂拒绝）；
-- Linux musl/gnu 交叉默认无需预装工具链，自动使用 `zig cc` 完成运行时编译与静态/链接，首次下载 Zig 后离线可复用缓存；
+- Linux musl/gnu 历史 hosted1 交叉可自动使用 Zig；这不属于默认0。当前真正 stock0 Linux x64/Apple arm64 实验性自链接不安装/发现 Zig；其他 stock 目标未实现即拒绝；
 - macOS 目标需要 macOS SDK 与对应 clang。
 
 ## 7. 构建缓存与体积

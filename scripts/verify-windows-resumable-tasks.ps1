@@ -367,6 +367,8 @@ foreach ($request in $Fixtures) {
 }
 $selected = if ($Fixtures) { $suite | Where-Object { $_ -cin $Fixtures } } else { $suite }
 $previous = $env:WANG_AOT_CC
+$previousCwang = $env:CWANG
+$env:CWANG = '0'
 try {
     foreach ($mode in $Modes) {
         $env:WANG_AOT_CC = $null
@@ -605,5 +607,6 @@ try {
         }
     }
 } finally {
+    $env:CWANG = $previousCwang
     $env:WANG_AOT_CC = $previous
 }

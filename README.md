@@ -108,18 +108,32 @@ Select `--backend native` when comparing output against the interpreter. The exe
 
 ### Hot plugins and maximum-performance builds
 
-AOT binaries enable the plugin host by default. The CLI reads the platform `wang_host` runtime at build time and embeds it in the executable, so the result is still one file: no `wang_host.dll` / `libwang_host.so` sidecar to ship. At startup, `wang_plugin_bootstrap()` looks for `WANG_PLUGIN`; when set, it extracts the embedded host to a temporary file, loads it, hands over the module path, and removes the temporary file where the OS permits. When `WANG_PLUGIN` is unset, the AOT `main` runs directly and no host file is written.
-
-Pass `--no-plugins` to compile out the bootstrap and the embedded host entirely. This is the recommended mode for high-performance gateways and latency-sensitive services: no `dlopen`, no extraction, no interpreter, no plugin payload. The trade-off is that the resulting binary cannot load `.wanglib` business modules at runtime. Local debug measurements: the native binary with the embedded host is about 8.91 MB, `--no-plugins` is about 0.14 MB, and the zero-toolchain `vm` bundle is about 25.48 MB (full debug runtime embedded).
-
-Cross-compilation needs a target C toolchain for non-Win64 targets. Set `TARGET_CC` (for example `x86_64-linux-musl-gcc`) or `CC_<sanitized-triple>`, then run:
+AOT binaries are pure native by default, without the appended plugin host.
+`CWANG=0` is the default even when unset. The compiler-owned stock linker
+does not discover or install an external C compiler/linker, SDK, Zig or
+third-party runtime. Current ordinary targets are Win64 PE and experimental
+Linux x64 static ELF / Apple arm64 Mach-O. Unsupported targets or shapes fail
+closed. The appended native plugin host, arbitrary external C FFI and
+unmode-keyed native generation/cache paths are not yet admitted in the
+stock route; ordinary Wang WBC libraries remain independent.
 
 ```powershell
-wang build-bin app.wang --backend native --target linux --no-plugins
+$env:CWANG = '0'
+wang build-bin app.wang --backend native --target linux
+wang targets --json
 ```
 
-Cross builds require `--no-plugins` because the plugin host is platform-specific. On Windows x64, a local native build links the PE with embedded runtime objects, without invoking a host toolchain. Set `WANG_AOT_CC=1` explicitly for MSVC hosted linking. `--target linux` / `linux-arm64` produce static self-contained binaries by default; musl is only an internal implementation detail, not a user-facing variant. macOS uses the Darwin toolchain. See the [target and verification matrix](docs/aot-cranelift.md#85-内置-windows-pe-与托管平台的实际边界) for supported paths and evidence.
-
+Every official Wang package, including TLS/HTTP2/HTTP3/QUIC and GUI, must
+ultimately work in stock0 with a verified compiler-owned target provider,
+not a user-supplied archive or toolchain. Current external official
+transport archives are a temporary implementation gap. `CWANG=1` is only
+for intentionally chosen external C ABI/dynamic FFI/non-official providers
+or separate temporary maintainer controls; it cannot certify stock
+acceptance. Win64 MSVC hosted diagnostics additionally require the
+specific existing override and are currently fail-closed. See the
+[CWANG stage and verification boundaries](docs/cwang.md). Historical
+hosted bundle size measurements predate these stock providers and are not
+current benchmarks.
 
 ### AOT + hot update: host runtime
 

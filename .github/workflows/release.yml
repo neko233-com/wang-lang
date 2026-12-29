@@ -14,6 +14,10 @@ on:
 permissions:
   contents: read
 
+# Default verification is stock only. Hosted external C adapters are a separate opt-in lane.
+env:
+  CWANG: '0'
+
 # 发布纪律：
 #   1. tag 只负责产出 draft release，不会直接对用户可见。
 #   2. 人工核对三平台产物、SHA256 与安装脚本后，才把 draft 发布。
@@ -339,11 +343,6 @@ jobs:
         with:
           key: ${{ matrix.target }}
 
-      - name: Prepare embedded Windows x64 runtime from this checkout
-        if: matrix.target == 'x86_64-pc-windows-msvc'
-        shell: pwsh
-        run: pwsh -NoProfile -File scripts/build-aot-runtime.ps1
-
       - name: Build release binary
         shell: bash
         run: |
@@ -356,6 +355,30 @@ jobs:
             cargo build "${flags[@]}"
           fi
 
+      - name: Require all desktop stock providers before packaging
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $doc = (& './target/x86_64-pc-windows-msvc/release/wang.exe' targets --json | Out-String) | ConvertFrom-Json
+          foreach ($name in 'windows','windows-arm64','linux','linux-arm64','macos') {
+            $row = @($doc.native | Where-Object { $_.name -ceq $name })
+            if ($row.Count -ne 1 -or $row[0].cwang -cne '0' -or $row[0].toolchain -cnotmatch '^in-tree-(pe|elf|macho)$') {
+              throw "Desktop release blocked: $name lacks a qualified CWANG=0 stock provider."
+            }
+          }
+
+      - name: Require actual Unix stock program before packaging
+        if: matrix.target == 'x86_64-unknown-linux-musl' || matrix.target == 'aarch64-apple-darwin'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cli="./target/${{ matrix.target }}/release/wang"
+          out="$(mktemp -d)"
+          trap 'rm -rf -- "$out"' EXIT
+          "$cli" build-bin examples/Hello.wang --backend native --no-plugins -o "$out"
+          test "$("$out/Hello")" = 'hello wang, total = 10'
+
       - name: Require a working Windows x64 self-linker before packaging
         if: matrix.target == 'x86_64-pc-windows-msvc'
         shell: pwsh
@@ -363,7 +386,6 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $cli = './target/x86_64-pc-windows-msvc/release/wang.exe'
           $out = Join-Path $env:RUNNER_TEMP ("wang-pe-" + [guid]::NewGuid().ToString('N'))
-          Remove-Item Env:WANG_AOT_CC -ErrorAction SilentlyContinue
           & $cli build-bin examples/Hello.wang --backend native --no-plugins -o $out
           if ($LASTEXITCODE -ne 0) { throw 'release CLI failed to self-link hello' }
           $pack = Get-Content -Raw -LiteralPath (Join-Path $out 'wang.pack.json') | ConvertFrom-Json

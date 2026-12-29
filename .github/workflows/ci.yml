@@ -14,6 +14,10 @@ on:
 permissions:
   contents: read
 
+# Default verification is stock only. Hosted external C adapters are a separate opt-in lane.
+env:
+  CWANG: '0'
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -67,13 +71,20 @@ jobs:
       - name: Cargo check
         run: cargo check --workspace --all-targets
 
-      - name: Compile freestanding runtime for native tests
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: pwsh -NoProfile -File scripts/build-aot-runtime.ps1
-
       - name: Cargo build (release)
         run: cargo build --workspace --release
+
+      - name: Require explicit stock native provider on this host
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $wang = if ($IsWindows) { './target/release/wang.exe' } else { './target/release/wang' }
+          $name = if ($IsWindows) { 'windows' } elseif ($IsMacOS) { 'macos' } else { 'linux' }
+          $doc = (& $wang targets --json | Out-String) | ConvertFrom-Json
+          $row = @($doc.native | Where-Object { $_.name -ceq $name })
+          if ($row.Count -ne 1 -or $row[0].cwang -cne '0' -or $row[0].toolchain -cnotmatch '^in-tree-(pe|elf|macho)(-experimental)?$') {
+            throw "Missing actual CWANG=0 stock provider for $name; do not fall back."
+          }
 
       - name: Verify Windows self-linked player host
         if: runner.os == 'Windows'

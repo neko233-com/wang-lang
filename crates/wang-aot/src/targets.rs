@@ -156,13 +156,13 @@ pub(crate) fn is_clang_family(cc: &str) -> bool {
     cfg!(target_os = "macos") && (base == "cc" || base == "clang")
 }
 
-/// Transitional policy: explicit stock selects in-tree PE/ELF/Mach-O.
-/// Unset still retains historical hosted selection until the default gate.
+/// Stock is the default across all native delivery. An unimplemented
+/// provider fails closed; only exact CWANG=1 admits external C tools.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum CwangMode { Stock, Hosted, Transitional }
+pub enum CwangMode { Stock, Hosted }
 pub fn cwang_mode() -> Result<CwangMode,String> {
     match std::env::var_os("CWANG") {
-        None => Ok(CwangMode::Transitional),
+        None => Ok(CwangMode::Stock),
         Some(v) if v == "0" => Ok(CwangMode::Stock),
         Some(v) if v == "1" => Ok(CwangMode::Hosted),
         _ => Err("CWANG must be exactly 0 or 1".into()),
@@ -193,12 +193,13 @@ pub fn admit_native(raw:Option<&str>, plugins:bool)->Result<CwangMode,String>{
         if !is_win64_msvc(&target) && !is_stock_linux(&target) && !is_stock_apple(&target) {
             return Err(format!("CWANG=0 stock native target {target} is not implemented; CWANG=1 explicitly selects hosted tooling"));
         }
+        if is_stock_linux(&target) {if let Some(e)=crate::linker::LINUX_STOCK_VALIDATION_ERROR {return Err(format!("CWANG=0 stock Linux runtime release asset invalid: {e}"));}}
         if is_stock_apple(&target) {if let Some(e)=crate::linker::APPLE_STOCK_VALIDATION_ERROR {return Err(format!("CWANG=0 stock Apple runtime release asset invalid: {e}"));}}
     }
     Ok(mode)
 }
 pub(crate) fn hosted_win_override()->bool{
-    cwang_mode()!=Ok(CwangMode::Stock) && std::env::var_os("WANG_AOT_CC").is_some()
+    cwang_mode()==Ok(CwangMode::Hosted) && std::env::var_os("WANG_AOT_CC").is_some()
 }
 
 /// Read only the selection used by the actual native linker. Never run a C

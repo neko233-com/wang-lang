@@ -28,7 +28,9 @@ def main():
         (pkg/"Hook.wang").write_text(f'fn main(){{Io.Println("{marker}");}}')
         (pkg/"Only.test.wang").write_text('@Test fn TestOnly(){AssertEq(1,1);}')
         def run(name,mode,args,success,contains,out=None,extra=None,forbid_marker=False):
-            env=os.environ.copy();env["CWANG"]=mode
+            env=os.environ.copy()
+            if mode is None:env.pop("CWANG",None)
+            else:env["CWANG"]=mode
             if extra:env.update(extra)
             q=subprocess.run([str(wang),*[str(x) for x in args]],env=env,capture_output=True,text=True,timeout=30)
             log=q.stdout+"\n"+q.stderr
@@ -38,9 +40,14 @@ def main():
         run("pure-pointer-vm","0",["run",pure],True,"pure pointer PASS")
         run("ptr-resolve-vm-deny","0",["run",ptr],False,"CWANG=1")
         run("lib-open-vm-deny","0",["run",ext],False,"CWANG=1")
+        run("default-pure-pointer-vm",None,["run",pure],True,"pure pointer PASS")
+        run("default-external-ptr-deny",None,["run",ptr],False,"CWANG=1")
+        run("default-external-lib-deny",None,["run",ext],False,"CWANG=1")
         for t in ("linux","windows"):
             out=root/("ffi-"+t)
             run("ptr-native-deny-"+t,"0",["build-bin",ptr,"--target",t,"--out",out],False,"CWANG=1",out)
+            default_out=root/("default-ffi-"+t)
+            run("default-ptr-native-deny-"+t,None,["build-bin",ptr,"--target",t,"--out",default_out],False,"CWANG=1",default_out)
         for command in ("build-bin","build"):
             out=root/("hook-"+command)
             run("native-hook-deny-"+command,"0",[command,pkg,"--target","linux","--out",out],False,"lifecycle hooks",out,forbid_marker=True)

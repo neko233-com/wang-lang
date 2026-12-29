@@ -7,10 +7,13 @@ param(
     [Parameter(Mandatory, ParameterSetName = 'HostedIdleC')][string]$HostedIdleCScratchRoot
 )
 if ($PSCmdlet.ParameterSetName -ceq 'HostedIdleC') {
+    if ($env:CWANG -cne '1') { throw 'Optional HostedIdleC control requires explicit CWANG=1; not a stock gate.' }
     & (Join-Path $PSScriptRoot 'verify-windows-hosted-idle-c.ps1') -Plan $HostedIdleCPlan -PlanSha256 $HostedIdleCPlanSha256 -ScratchRoot $HostedIdleCScratchRoot
     return
 }
 $ErrorActionPreference = 'Stop'
+# Default validation is stock-only; optional hosted controls are separate.
+$env:CWANG = '0'
 $PSNativeCommandUseErrorActionPreference = $true
 if (!$IsWindows -or [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -ne 'X64') { throw 'This fixture requires Windows x64.' }
 $cli = (Resolve-Path -LiteralPath $Wang).Path

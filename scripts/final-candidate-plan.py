@@ -176,6 +176,7 @@ def main():
                 receipt=json.loads(args.windows_receipt.read_text(encoding="utf-8-sig"))
                 require(receipt['format'] == 'wang-local-ci/1' and receipt['commit'] == head and (receipt['platform'] == 'windows-amd64-msvc'), "validation failed: receipt['format'] == 'wang-local-ci/1' and receipt['commit'] == head and (receipt['platform'] == 'windows-amd64-msvc')")
                 require(receipt['scope'] == 'Stable' and receipt['cli_sha256'].lower() == args.compiler_sha256, "validation failed: receipt['scope'] == 'Stable' and receipt['cli_sha256'].lower() == args.compiler_sha256")
+                require(receipt.get('cwang') == '0' and receipt.get('native_provider') == 'in-tree-pe', 'receipt is not the explicit stock CWANG=0 Win64 gate')
                 require(receipt['cases']['matched'] is True and receipt['cases']['passed_per_backend'] > 0, "validation failed: receipt['cases']['matched'] is True and receipt['cases']['passed_per_backend'] > 0")
                 out["windowsReceiptIdentityMatches"]=True
         if args.recheck_plan:

@@ -6,6 +6,8 @@ param(
     [switch]$Batch
 )
 $ErrorActionPreference = 'Stop'
+# Default validation is stock-only; optional hosted controls are separate.
+$env:CWANG = '0'
 $root = (Resolve-Path "$PSScriptRoot/..").Path
 Set-Location $root
 $wangExe = if (Test-Path 'target/debug/wang.exe') { Join-Path $root 'target/debug/wang.exe' } else { Join-Path $root 'target/debug/wang' }

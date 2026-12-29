@@ -1,9 +1,13 @@
 #requires -Version 7.5
 # Run from the configured musl cross-build environment. No repository mounts.
 [CmdletBinding()]
-param([switch]$Full, [string]$Libraries = '', [switch]$Conformance)
+param([switch]$Full, [string]$Libraries = '', [switch]$Conformance, [switch]$HostedControl)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
+if (!$HostedControl -or $env:CWANG -cne '1') {
+    throw 'Optional hosted C-toolchain verification requires explicit CWANG=1 and -HostedControl; it is not the default stock gate.'
+}
+Write-Host 'Optional CWANG=1 hosted control; do not count as stock acceptance.'
 $root = Split-Path -Parent $PSScriptRoot
 if ($Conformance -and !$Full) { throw '-Conformance requires -Full' }
 if ($Libraries -and !$Full) { throw '-Libraries requires -Full' }
@@ -85,7 +89,7 @@ try {
     Expect (Kiri run --rm --pull never --platform linux/amd64 alpine:3.20 uname -sm) 'Linux x86_64'
     cargo build --locked -p wang-cli --target x86_64-unknown-linux-musl --target-dir target/kiri-check
     $bin = (Resolve-Path './target/kiri-check/x86_64-unknown-linux-musl/debug/wang').Path
-    $id = Kiri run -d --rm --pull never --platform linux/amd64 --name $name -w /tmp/suite alpine:3.20 sleep ($Conformance ? 1800 : 900)
+    $id = Kiri run -d --rm --pull never --platform linux/amd64 --env CWANG=1 --name $name -w /tmp/suite alpine:3.20 sleep ($Conformance ? 1800 : 900)
     if ($id -notmatch '^[a-f0-9]{64}$') { throw 'Missing container ID' }
     Kiri cp $bin "${id}:/tmp/wang"
     RunLinux chmod 755 /tmp/wang

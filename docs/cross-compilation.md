@@ -86,9 +86,9 @@ file dist/wang
 
 | 通道 | 命令 | 中间产物 | 链接 |
 |---|---|---|---|
-| Cranelift（默认） | `wang build-bin --target <t>` / `wang build --target <t>` | Cranelift 目标 `.obj`/`.o` + 目标运行时 | Win64 x64 自链接；显式 `CWANG=0` Linux x64 musl 受限实验性内置 ELF 链接器，其余目标暂仍 hosted（过渡期未设变量保持旧行为，详见 [CWANG](cwang.md)）。 |
+| Cranelift（默认） | `wang build-bin --target <t>` / `wang build --target <t>` | Cranelift 目标 `.obj`/`.o` + 目标运行时 | Win64 x64 自链接；显式 `CWANG=0` Linux x64 musl 受限实验性内置 ELF 链接器，Apple arm64 实验性自链接；未设变量也为 stock0，其他目标未完成即拒绝，需显式1才选择外部 hosted 工具（详见 [CWANG](cwang.md)）。 |
 
-`--target linux` / `linux-arm64` 默认静态自包含（musl 目标链接始终带 `-static`）；glibc 目标默认 `-static`，但使用 `Ptr.Resolve`/FFI 动态加载或插件宿主时自动改动态 glibc 链接以保证 `dlopen` 只存在一份 libc。
+`--target linux` 为 stock0 实验性固定静态 ELF；`linux-arm64` 映射 musl，但当前 stock0 未实现，明确拒绝。下面的 glibc/musl hosted 参数与动态 FFI 是历史或显式 `CWANG=1` 外部工具路径，不是默认。
 
 Windows x64（`x86_64-pc-windows-msvc` 与 `x86_64-pc-windows-gnu`，短名 `windows` / `windows-gnu`）在任意宿主上都是零外部工具链目标：Cranelift 产物 + 内嵌的 4 个 freestanding Win64 COFF 运行时对象（`runtime-{fs,types,sync,log}-x64-windows.obj`）由仓库内自研 PE 链接器直接落成 `.exe`，不调用 `cl.exe`/`link.exe`/`clang`。macOS ARM64 与 Linux x86_64 宿主交叉构建均已在 `crates/wang-cli/tests/cross_windows.rs` 实跑结构断言（PE32+ 头/子系统/节/导入表/重定位/无 overlay、COFF 符号与重定位、WHM1 嵌入、逐字节可重复），并在 Windows 真机（NEKO233/POKO）实跑 7 个交叉 PE（Hello console/app、GUI、SIMD Sum/MinMax/Tail、Net Result/Exchange）均 EXIT=0；clang 最新生成的运行时资产又在 Windows 真机复跑 Hello/Net/NetResult/SIMD Sum/MinMax 5 例 EXIT=0，导入表无 `__chkstk`/`strtol` 幻影导入；Windows junction（`capability_junction_escape` 1 passed）、`install.ps1` 隔离安装/回滚与 Windows-only hosted Rust 测试在 Windows 真机通过；Kiri Windows（Wine）已实跑全量 `wang test . --strict -q -j 4` 与 symlink 越界拒绝探针。默认即为纯 AOT（不嵌入插件宿主），无需再手动加 `--no-plugins`；显式 `--plugins` 才会要求插件宿主；链接静态导入 `kernel32`（网络符号按调用裁剪），产物不依赖 MinGW 运行时 DLL。
 
@@ -113,22 +113,24 @@ wang build examples/Hello.wang --mode lib --target windows -o build/lib
 
 ### 7.3 零预装工具链交叉与指定交叉 C 编译器
 
-Win64 MSVC/GNU 跨宿主默认不读 `TARGET_CC`，使用内嵌运行时对象与 in-tree PE 链接器（零外部工具链）；跨宿主继续自链接；Windows 本机显式 `WANG_AOT_CC` 托管诊断在私有 DACL stage 验证前明确拒绝。
+Win64 MSVC/GNU 跨宿主默认不读 `TARGET_CC`，使用内嵌运行时对象与 in-tree PE 链接器（零外部工具链）；跨宿主继续自链接；Windows 本机只有显式 `CWANG=1` 和 `WANG_AOT_CC` 才选择托管诊断，该路径在私有 DACL stage 验证前明确拒绝；stock0 忽略该 override。
 
-Windows ARM64 的纯 AOT 交叉构建可直接运行 `wang build-bin examples/MatchSnapshot.wang --target windows-arm64 --no-plugins -o build/snapshot-win-arm64`。Cranelift 使用 Windows ARM64 MSVC 目标，直接写入 COFF 的页基址和低位偏移重定位。显式 `TARGET_CC` / `CC_aarch64_pc_windows_msvc` 优先。缺少指定驱动时，复用下述 Zig 引导器，以 `aarch64-windows-gnu` 编译宿主 C 运行时并静态链接工具链支持库，最终 PE 依赖 Windows 系统库和系统 CRT。原生 Windows 发布的 CLI 仍由 MSVC 构建。
+Windows ARM64 stock0 尚未实现。历史/显式1 hosted 纯 AOT 交叉控制可在 `CWANG=1` 下运行 `wang build-bin examples/MatchSnapshot.wang --target windows-arm64 --no-plugins -o build/snapshot-win-arm64`。Cranelift 使用 Windows ARM64 MSVC 目标，直接写入 COFF 的页基址和低位偏移重定位。显式 `TARGET_CC` / `CC_aarch64_pc_windows_msvc` 优先。缺少指定驱动时，复用下述 Zig 引导器，以 `aarch64-windows-gnu` 编译宿主 C 运行时并静态链接工具链支持库，最终 PE 依赖 Windows 系统库和系统 CRT。原生 Windows 发布的 CLI 仍由 MSVC 构建。
 
-Linux 交叉目标（`--target linux` 静态 musl、`linux-arm64`、`x86_64-unknown-linux-gnu` 等）在**默认纯 AOT（无插件宿主）**下支持零预装交叉 C 工具链：`TARGET_CC` / `CC_<triple>` 均未设置时，Wang 按顺序解析 `zig cc`：环境变量 `WANG_ZIG`/`ZIG` → PATH 上的 `zig` → `~/.wang/tools/zig/` 下缓存的 Zig 0.14.1 → 自动下载官方 Zig 0.14.1（硬编码 SHA-256 校验，系统 `tar` 解包，缓存复用；`WANG_ZIG_AUTO_DOWNLOAD=0` 关闭联网下载；`WANG_ZIG_BASE_URL` 可指向自建镜像目录或直链 tarball URL 以加速下载；自动下载使用系统自带 `curl` 与 `tar`：支持 Range 且包体 ≥4 MB 时默认 16 路并发分块下载（逐块长度校验 + 合并后 SHA-256 强校验，任一失败回退单连接），并在 Windows 下为子进程设 `CREATE_NO_WINDOW` 避免弹控制台）。gnu 交叉目标在自动 `zig cc` 模式下显式传 `-target <arch>-linux-gnu.2.39`，保证 glibc 最低基线为 **Ubuntu 24.04 LTS（glibc 2.39）**，产物为动态 glibc（需目标宿主有 `/lib64/ld-linux-x86-64.so.2`）；该模式追加 `-Wl,-z,norelro`，因为 Zig/Lld 会把 `.bss` 放到 RELRO 之后的独立零文件长度 `PT_LOAD`，Rosetta 会以 `bss_size overflow` 拒绝加载。`--target linux`（musl）产物始终静态自包含，可在任意 Linux 发行版运行。
+仅供显式 `CWANG=1` hosted 控制：Linux 交叉目标（`--target linux` 静态 musl、`linux-arm64`、`x86_64-unknown-linux-gnu` 等）历史上提供自动交叉 C 工具引导（不是无依赖 stock0）：`TARGET_CC` / `CC_<triple>` 均未设置时，Wang 按顺序解析 `zig cc`：环境变量 `WANG_ZIG`/`ZIG` → PATH 上的 `zig` → `~/.wang/tools/zig/` 下缓存的 Zig 0.14.1 → 自动下载官方 Zig 0.14.1（硬编码 SHA-256 校验，系统 `tar` 解包，缓存复用；`WANG_ZIG_AUTO_DOWNLOAD=0` 关闭联网下载；`WANG_ZIG_BASE_URL` 可指向自建镜像目录或直链 tarball URL 以加速下载；自动下载使用系统自带 `curl` 与 `tar`：支持 Range 且包体 ≥4 MB 时默认 16 路并发分块下载（逐块长度校验 + 合并后 SHA-256 强校验，任一失败回退单连接），并在 Windows 下为子进程设 `CREATE_NO_WINDOW` 避免弹控制台）。gnu 交叉目标在自动 `zig cc` 模式下显式传 `-target <arch>-linux-gnu.2.39`，保证 glibc 最低基线为 **Ubuntu 24.04 LTS（glibc 2.39）**，产物为动态 glibc（需目标宿主有 `/lib64/ld-linux-x86-64.so.2`）；该模式追加 `-Wl,-z,norelro`，因为 Zig/Lld 会把 `.bss` 放到 RELRO 之后的独立零文件长度 `PT_LOAD`，Rosetta 会以 `bss_size overflow` 拒绝加载。`--target linux`（musl）产物始终静态自包含，可在任意 Linux 发行版运行。
 
-显式指定交叉 C 编译器的查找顺序：非空 `TARGET_CC` → 非空 `CC_<规范三元组，非字母数字换成 _>` → 自动 `zig cc`（Linux）→ 命令 `cc`。`CC` 用于相应本机宿主路径，不是交叉路径的环境变量。
+仅在 CWANG=1 下显式指定交叉 C 编译器的查找顺序：非空 `TARGET_CC` → 非空 `CC_<规范三元组，非字母数字换成 _>` → 自动 `zig cc`（Linux）→ 命令 `cc`。`CC` 用于相应本机宿主路径，不是交叉路径的环境变量。
 
 ```powershell
+# 显式 hosted 外部 C 控制（非默认）：
+$env:CWANG = '1'
 # 可选全局覆盖（优先于下面的目标专用设置）：
 # $env:TARGET_CC = "C:\llvm\bin\clang.exe"
 $env:CC_aarch64_linux_android = "$env:ANDROID_NDK\...\aarch64-linux-android21-clang.cmd"
 # iOS 用可执行的 clang 包装器，内含 xcrun --sdk iphoneos clang。
 ```
 
-编译器为 clang 族（路径含 `clang`，或 macOS 默认的 `cc` 包装器）时自动补 `--target=<三元组>`；gcc 交叉工具链（如 `x86_64-linux-musl-gcc`）不需要额外参数。链接参数按目标自动追加：Linux musl 目标始终 `-static -no-pie -Wl,--gc-sections -lm -ldl -lpthread`；glibc Linux 目标默认同样 `-static`，仅当程序引用 `wang_ptr_resolve`/`wang_ffi_resolve` 或启用插件/嵌入宿主时省略 `-static` 动态链接 glibc（此类产物依赖目标机动态加载器与 libc.so.6，交叉 gnu GUI 已验证）；Android `-no-pie`；Windows 交叉 `-static -lkernel32 -lws2_32`。macOS 目标必须在搭载 Darwin SDK 的 macOS 宿主上链接，clang 默认架构标志由 `--target=<三元组>` 推断。
+编译器为 clang 族（路径含 `clang`，或 macOS 默认的 `cc` 包装器）时自动补 `--target=<三元组>`；gcc 交叉工具链（如 `x86_64-linux-musl-gcc`）不需要额外参数。链接参数按目标自动追加：Linux musl 目标始终 `-static -no-pie -Wl,--gc-sections -lm -ldl -lpthread`；glibc Linux 目标默认同样 `-static`，仅当程序引用 `wang_ptr_resolve`/`wang_ffi_resolve` 或启用插件/嵌入宿主时省略 `-static` 动态链接 glibc（此类产物依赖目标机动态加载器与 libc.so.6，交叉 gnu GUI 已验证）；Android `-no-pie`；Windows 交叉 `-static -lkernel32 -lws2_32`。以上为 hosted1 路径：macOS hosted 目标必须在搭载 Darwin SDK 的 macOS 宿主上链接，clang 默认架构标志由 `--target=<三元组>` 推断。
 
 其他交叉目标（`android`、`ios`）需要已安装的对应交叉工具链；宿主默认 `cc` 是本机编译器时，交叉链接会在目标文件格式/重定位阶段失败。按上面的 `TARGET_CC` / `CC_<triple>` 指定交叉编译器包装器，否则该方向只保证 Cranelift 目标文件可发射，不承诺链接出可执行文件。
 
@@ -137,7 +139,7 @@ $env:CC_aarch64_linux_android = "$env:ANDROID_NDK\...\aarch64-linux-android21-cl
 ### 7.4 交叉目标的运行时边界（不得写成已支持）
 
 - Cranelift 的 TCP/UDP 已在 Windows x64 Winsock 与 Kiri Linux x86_64 上实跑；后者使用 hosted C 运行时、pthread 与静态 libc。macOS ARM64 已在本机实跑 `verify-aot.ps1`（27 samples / 32 workers 通过）与 Kiri Wine 交叉验证的 Windows x86_64 PE。不得推断 Android/iOS 或 WebSocket/TLS 支持。
-- Linux 纯计算 CLI 与默认 musl 产物静态自包含，`file` 应为 `statically linked` 或 `static-pie linked`；需要 `dlopen`（`Ptr.Resolve`、libcurl、X11/GL）的 glibc 产物按上条例外动态链接 libc 属预期行为，验证 `file` 含 `ld-linux` 解释器且目标机可直接运行不崩溃。零预装交叉工具链已覆盖 **Win64 x64（内嵌 COFF 运行时 + in-tree PE 链接器）** 与 **Linux musl/gnu（自动 `zig cc` 引导，gnu.2.39 基线）**；macOS 交叉、Android NDK、iOS SDK 仍需对应平台工具链。
+- Linux 纯计算 CLI 与默认 musl 产物静态自包含，`file` 应为 `statically linked` 或 `static-pie linked`；需要 `dlopen`（`Ptr.Resolve`、libcurl、X11/GL）的 glibc 产物按上条例外动态链接 libc 属预期行为，验证 `file` 含 `ld-linux` 解释器且目标机可直接运行不崩溃。当前真正 stock0 覆盖 Win64 x64 普通 PE、Linux x64 实验性静态 ELF 与 Apple arm64 实验性 Mach-O；历史自动 Zig 是显式1 hosted 控制而非 stock。Android/iOS 与其他桌面目标的 stock 路径尚待实施，默认拒绝。
 - `ws.*` 在 Cranelift 上不支持；不要把解释器的 WebSocket 结果算作原生通过。
 - Win64 跨宿主产物已做结构级/可加载结构验证（`cross_windows`：PE/COFF、导入表、重定位、符号、SHA256、逐字节可重复、SIMD `shufps/addss`、symlink 导入 `CreateSymbolicLinkW`）；并在 Windows 真机实跑 7 个交叉 PE（Hello console/app、GUI、SIMD Sum/MinMax/Tail、Net Result/Exchange）EXIT=0，Windows junction（`capability_junction_escape` 1 passed）与 `install.ps1` 隔离安装/回滚、Windows-only hosted Rust 测试均通过；Kiri Windows（Wine）已实跑全量测试与越界拒绝探针。
 - `https://` / `wss://` 在原生后端显式拒绝，错误文本含 `not available in the AOT backend yet`。

@@ -11,7 +11,7 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 if ($Deep -and !$Stable) { throw '-Deep requires -Stable.' }
 if (!$IsWindows -or [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -ne 'X64') {
-    throw 'Run the Windows x64 gate in a VS Developer pwsh with MSVC, Python and cached dependencies.'
+    throw 'Run the Windows x64 gate using an existing maintainer Rust development shell and cached dependencies; Wang user builds are stock CWANG=0.'
 }
 
 function Step([string]$Name, [scriptblock]$Run) {
@@ -34,36 +34,6 @@ function Assert-StableRuntimeObject([string]$ExpectedBlob, [string]$Phase) {
     if ($LASTEXITCODE -ne 0 -or $actualBlob -cne $ExpectedBlob) {
         throw ('{0}: Windows FS runtime bytes differ from the committed candidate. Regenerate and verify in an isolated checkout, commit the measured object as a new candidate, then run the gate again.' -f $Phase)
     }
-}
-
-# Respect an existing developer shell. An SDK cached as NuGet packages
-# also works on machines with VS Build Tools but no system Windows Kits.
-function Initialize-LocalTools {
-    $python = (Get-Command python.exe -ErrorAction SilentlyContinue).Source
-    if (!$python -or $python -like '*\Microsoft\WindowsApps\python.exe') {
-        $bundled = [IO.Path]::GetFullPath("$PSHOME\..\..\python")
-        if (!(Test-Path -LiteralPath "$bundled\python.exe")) { throw 'Python 3 is required on PATH.' }
-        $env:PATH = "$bundled;$env:PATH"
-    }
-    if ($env:LIB -or $env:INCLUDE) { return }
-    $packages = $env:NUGET_PACKAGES ?? "$HOME\.nuget\packages"
-    $pair = Get-ChildItem "$packages\microsoft.windows.sdk.cpp" -Directory -ErrorAction SilentlyContinue |
-        Where-Object { Test-Path "$packages\microsoft.windows.sdk.cpp.x64\$($_.Name)\c\um\x64\kernel32.lib" } |
-        Sort-Object { $_.Name -as [version] } -Descending | Select-Object -First 1
-    if (!$pair) { return }
-    $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-    if (!$env:WANG_MSVC -and (Test-Path -LiteralPath $vswhere)) {
-        $env:WANG_MSVC = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-    }
-    if (!(Test-Path "$env:WANG_MSVC\VC\Tools\MSVC")) { return }
-    $vc = (Get-ChildItem "$env:WANG_MSVC\VC\Tools\MSVC" -Directory |
-        Sort-Object { $_.Name -as [version] } -Descending | Select-Object -First 1).FullName
-    $sdk = "$($pair.FullName)\c"
-    $inc = Get-ChildItem "$sdk\Include" -Directory | Sort-Object Name -Descending | Select-Object -First 1
-    $lib = "$packages\microsoft.windows.sdk.cpp.x64\$($pair.Name)\c"
-    $env:PATH = "$vc\bin\Hostx64\x64;$sdk\bin\$($inc.Name)\x64;$env:PATH"
-    $env:LIB = "$vc\lib\x64;$lib\um\x64;$lib\ucrt\x64"
-    $env:INCLUDE = "$vc\include;$inc\ucrt;$inc\um;$inc\shared;$inc\winrt"
 }
 
 # VM reports path::name and a duration. Native -v reports bare names within
@@ -198,12 +168,14 @@ function Suite([switch]$Native, [switch]$Serial) {
     }
 }
 
+$callerCwang = $env:CWANG
 $callerCargoJobs = $env:CARGO_BUILD_JOBS
 $callerRustTests = $env:RUST_TEST_THREADS
 $callerTemp = $env:TEMP
 $callerTmp = $env:TMP
 Push-Location (Split-Path $PSScriptRoot -Parent)
 try {
+    $env:CWANG = '0'
     $candidate = $null
     if ($Stable) {
         $candidate = git rev-parse --verify HEAD
@@ -215,8 +187,7 @@ try {
         if ($LASTEXITCODE -ne 0 -or $candidateRuntimeBlob -cnotmatch '^[a-f0-9]{40}$') {
             throw 'Stable Windows verification requires a committed Windows FS runtime object.'
         }
-        Assert-StableRuntimeObject $candidateRuntimeBlob 'Before regeneration'
-        $env:WANG_AOT_CC = $null
+        Assert-StableRuntimeObject $candidateRuntimeBlob 'Before compiler build'
         Write-Host "Windows stable candidate: $candidate"
     }
     $env:CARGO_NET_OFFLINE = 'true'
@@ -231,21 +202,25 @@ try {
     $env:RUSTUP_TOOLCHAIN ??= 'stable-x86_64-pc-windows-msvc'
     $env:CARGO_PROFILE_DEV_DEBUG ??= '0'
     $env:CARGO_PROFILE_TEST_DEBUG ??= '0'
-    Initialize-LocalTools
+    # Do not discover SDK/CC or regenerate runtime objects during the
+    # default gate. Release engineering provides the checked assets.
     $target = $env:CARGO_TARGET_DIR ?? 'target'
-    Step 'Windows runtime' {
-        if ($Stable) { pwsh -NoProfile -File scripts/build-aot-runtime.ps1 -Force -Verify }
-        else { pwsh -NoProfile -File scripts/build-aot-runtime.ps1 -Force }
-    }
     if ($Stable) {
-        Assert-StableRuntimeObject $candidateRuntimeBlob 'After regeneration, before Cargo'
+        Assert-StableRuntimeObject $candidateRuntimeBlob 'Before Cargo'
         if ((git rev-parse --verify HEAD) -cne $candidate -or (git -c core.fsmonitor=false status --porcelain=v1 --untracked-files=no)) {
-            throw 'Windows runtime regeneration changed the tracked candidate before Cargo. Inspect the isolated checkout; do not continue or reuse this run as Stable evidence.'
+            throw 'The committed stock candidate changed before Cargo.'
         }
     }
     Step 'Workspace check' { cargo check --workspace --all-targets --locked --offline -j $CargoJobs }
     Step 'Build CLI' { cargo build --workspace --locked --offline -j $CargoJobs }
     $cli = (Get-Item -LiteralPath (Join-Path $target 'debug/wang.exe')).FullName
+    Step 'CWANG=0 stock provider' {
+        $targets = (& $cli targets --json | Out-String) | ConvertFrom-Json
+        $row = @($targets.native | Where-Object { $_.name -ceq 'windows' })
+        if ($row.Count -ne 1 -or $row[0].cwang -cne '0' -or $row[0].toolchain -cne 'in-tree-pe') {
+            throw 'The default gate requires the actual CWANG=0 Win64 stock provider.'
+        }
+    }
     Step 'Capability docs' { pwsh -NoProfile -File scripts/check-capability-docs.ps1 -Wang $cli }
     Step 'Wang format' { & $cli format . --check }
     Step 'Rust tests' { cargo test --workspace --all-targets --locked --offline --no-fail-fast -j $CargoJobs }
@@ -295,13 +270,13 @@ try {
         Step 'README' { pwsh -NoProfile -File scripts/check-readmes.ps1 -Wang $cli }
         Step 'VM/native samples' { pwsh -NoProfile -File scripts/verify-aot.ps1 -Wang $cli }
         if ($Deep) { Step 'Repeated conformance' { pwsh -NoProfile -File scripts/verify-conformance.ps1 -Wang $cli -Jobs $Jobs } }
-        Step 'Hosted refusal and stock self-link' { pwsh -NoProfile -File scripts/verify-windows-hosted-link.ps1 -Wang $cli }
+        Step 'Stock self-link ignores hosted overrides' { pwsh -NoProfile -File scripts/verify-windows-hosted-link.ps1 -Wang $cli }
         $rounds = if ($Deep) { 5 } else { 1 }
         Step 'Resumable task phases' { pwsh -NoProfile -File scripts/verify-windows-resumable-tasks.ps1 -Wang $cli -Rounds $rounds }
         $embed = (Get-Item -LiteralPath (Join-Path $target 'debug/wang_embed.dll')).FullName
         Step '.NET hot reload' { pwsh -NoProfile -File tests/embed-dotnet-hot-reload.ps1 -Wang $cli -Embed $embed }
         Step 'Cross-process C records' { pwsh -NoProfile -File tests/embed-record-abi.ps1 -Wang $cli -Embed $embed }
-        Step 'Native byte-window backing and allocation' {
+        Step 'Maintainer C ABI byte-window fixture (not a stock user build)' {
             $fixture = (Resolve-Path 'crates/wang-aot/tests/fixtures/read_window_runtime.c').Path
             $exe = Join-Path $caseRun.dir 'read-window-runtime.exe'
             cl.exe /nologo /TC /W4 "/Fo$($caseRun.dir)/read-window-runtime.obj" "/Fe:$exe" $fixture
@@ -313,17 +288,18 @@ try {
         Assert-StableRuntimeObject $candidateRuntimeBlob 'At end of Stable'
         $result = [ordered]@{
             format='wang-local-ci/1'; commit=$candidate; platform='windows-amd64-msvc'
-            scope='Stable'; cargo_jobs=$CargoJobs; jobs=$Jobs; deep=[bool]$Deep; cli_sha256=(Get-FileHash -LiteralPath $cli).Hash
+            scope='Stable'; cwang='0'; native_provider='in-tree-pe'; cargo_jobs=$CargoJobs; jobs=$Jobs; deep=[bool]$Deep; cli_sha256=(Get-FileHash -LiteralPath $cli).Hash
             cases=[ordered]@{ passed_per_backend=$counts.vm; vm_expected_skipped=$counts.skipped; matched=$true; vm_serial_tested=[bool]$Deep }
             resumable_race_rounds=$rounds
             case_manifest_sha256=(Get-FileHash -LiteralPath "$($caseRun.dir)/vm.txt").Hash
-            hosted_link=$true; resumable_tasks=$true; dotnet_hot_reload=$true; c_record_abi=$true; scoped_byte_window_abi=$true
+            stock_override_ignored=$true; resumable_tasks=$true; dotnet_hot_reload=$true; c_record_abi=$true; scoped_byte_window_abi=$true
             completed_utc=[DateTime]::UtcNow.ToString('o')
         }
         $result | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath "$($caseRun.dir)/result.json" -Encoding utf8
     }
     Write-Host 'Local Windows x64 checks passed. No remote actions.'
 } finally {
+    $env:CWANG = $callerCwang
     $env:TEMP = $callerTemp
     $env:TMP = $callerTmp
     $env:CARGO_BUILD_JOBS = $callerCargoJobs

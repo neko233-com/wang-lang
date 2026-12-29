@@ -86,7 +86,7 @@ fn proc_cache() -> &'static Mutex<ProcCache> {
 /// `ptr.resolve` and the extern thunk).
 pub(crate) fn require_external_c(module:usize,span:Span)->R<()> {
     match std::env::var_os("CWANG") {
-        None=>Ok(()), // transitional until all supported stock native targets ship
+        None=>Err(err(module,span,"external C FFI requires CWANG=1")),
         Some(mode) if mode=="1"=>Ok(()),
         Some(mode) if mode=="0"=>Err(err(module,span,"external C FFI requires CWANG=1")),
         _=>Err(err(module,span,"CWANG must be exactly 0 or 1")),

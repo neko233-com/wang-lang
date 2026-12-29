@@ -4,6 +4,8 @@
 
 ## 改动纪律
 
+- **默认验证只用显式 `CWANG=0`（2026-12-29）**：开发定向、全量、CI、发行和安装后原生程序验收都设置该值，未设值也为0，禁止历史 hosted 回退、hosted1 或自动探测/安装用户 C 工具链通过。全部官方/第一方模块（包括 TLS/H2/H3/QUIC/crypto/GUI）必须最终由已校验、随编译器交付的 provider 在 stock0 工作；当前官方 operator archive1 仅是过渡实施缺口，必须消除。只有任意用户自带外部 C ABI/动态 FFI/非官方第三方 provider 独立明确选用 `CWANG=1`，不计默认。编译器本体的 Rust/发行时资产生成/宿主 ABI 夹具属于维护者工具工作，不等于用户编译依赖；默认 stock 用户程序测试必须另证实际不调用外部工具。缺失/实验性目标及历史 hosted 用例仍是未满足的默认门禁，不能静默跳过。见 [CWANG](cwang.md)。
+
 - **发布前标准库硬门禁（2026-12-26）**：所有内置标准库（34 项）必须从 `partial` 收口为 `implemented`，且每项具备适用后端的正反例证据；跨平台目标必须按 [平台能力矩阵](platform-capabilities.md) 显式屏蔽或宿主桥接模块（如 Web 的 `fs` 桥接），不得静默回退或伪装可用。未满足时禁止推送发布标签/发布资产。
 - 遵循 [AGENTS.md §3](../AGENTS.md)。公开行为变化同步测试、使用文档和版本日志。按需单独运行 `openspec validate <id> --type change --strict --no-interactive` 检查一份提案。需要盘点历史时可运行 `openspec validate --all --strict --no-interactive`，不占用构建或发布流程。
 - **语言风格基线**：类型名用 Go 风格全称（`int` / `int64` / `byte` / `float64`），不再新增短名兼容；class 和 struct 字段以 `;` 结束；`if` / `while` 条件写括号；代码格式化命令是 `wang format`，禁止写 `fmt` 或新增 `fmt` 子命令。
@@ -54,13 +56,14 @@
 
 **当前 Foshan Windows 功能优先**：开发只运行受影响的局部测试组；待 Windows 功能和计划内重构全部落地，再对同一精确提交执行[整仓门禁](local-ci.md)。Windows 签收之前不启动跨平台门禁。局部失败、非预期跳过或 unsupported 均需查清，不用阶段结果冒充生产稳定。
 
-Windows x64 使用 VS 开发者 pwsh 7.5+、MSVC Rust、Windows SDK、Python 及缓存的 Cargo 依赖。下方仅用于 Windows 功能和重构全部落地后的整仓验收，不需要 GitHub：
+Windows x64 维护者可在现有 Rust 开发者 pwsh 7.5+ 与缓存 Cargo 依赖中构建编译器；宿主 C ABI 夹具另依现有维护者工具，不自动获取。用户运行已发行 Wang 的 stock 程序不需要这些工具。下方仅用于 Windows 功能和重构全部落地后的整仓验收，不需要 GitHub：
 
 ```powershell
+$env:CWANG = '0'
 pwsh -NoProfile -File ./scripts/verify-main.ps1 -Jobs 8 -Stable
 ```
 
-默认重建运行时与 CLI，检查工作区、Rust 测试（含所有目标和文档测试）、Wang 格式以及严格 VM/native。稳定候选用 `wang test . --list --json` 核对一轮 VM 与一轮 native 的相对路径及函数名，写入 `build/stability/cases-<id>/`；同时查生成用例、README、样例和真实 Windows 宿主。Windows 功能完成或专项风险需要时显式传 `-Stable -Deep`，追加 VM 串行复核、重复一致性和[输入鲁棒性](input-robustness.md)，任务竞争从一轮增至五轮。VM 和 native 通过数必须一致；Windows 跳过清单只含一个显式跳过示例和三个 Linux 专项。按影响加跑本页专项门禁。脚本不改 Git 状态；运行时对象由构建脚本重建，提交前须核对差异。通过不代表跨平台、外部库、引擎或发布验收。
+默认使用候选已提交的运行时资产（不重建、不探测 SDK/CC），只重建维护者 CLI，检查工作区、Rust 测试（含所有目标和文档测试）、Wang 格式以及严格 VM/native。稳定候选用 `wang test . --list --json` 核对一轮 VM 与一轮 native 的相对路径及函数名，写入 `build/stability/cases-<id>/`；同时查生成用例、README、样例和真实 Windows 宿主。Windows 功能完成或专项风险需要时显式传 `-Stable -Deep`，追加 VM 串行复核、重复一致性和[输入鲁棒性](input-robustness.md)，任务竞争从一轮增至五轮。VM 和 native 通过数必须一致；Windows 跳过清单只含一个显式跳过示例和三个 Linux 专项。按影响加跑本页专项门禁。脚本不改 Git 状态；运行时资产由单独维护者发行工具生成后，按确切字节、许可与源哈希验证提交，不在默认门禁临时重建。通过不代表跨平台、外部库、引擎或发布验收。
 
 手动检查时，除上面各项外不要遗漏基础检查：
 
@@ -148,12 +151,12 @@ cargo test
   docker --context kiri run --rm --platform linux/amd64 --mount "type=bind,src=$bin,dst=/wang,readonly" --mount "type=bind,src=$src,dst=/hello.wang,readonly" alpine:3.20 /wang run /hello.wang
   ```
 
-  - **Linux 原生运行时**：上面的冒烟通过后执行 `pwsh -NoProfile -File scripts/verify-hosted-linux.ps1`。脚本在一次性 Kiri 容器里安装构建工具，检查静态 ELF、按域裁剪、参数、文件、子进程、线程唤醒、TCP/UDP、RPC 半帧关闭、指针、整数所有权、日志双流字节一致及错误诊断。加 `-Full` 再跑解释器与原生严格套件。必须分别报告通过用例数、失败和不支持文件数；存在 unsupported 不算全绿。
+  - **Linux 默认 stock 原生门禁**：`$env:CWANG='0'; pwsh -NoProfile -File scripts/verify-kiri.ps1 -ImageId <本地已准备维护者镜像的精确 sha256:ID> -Scope Stable`。不构建/拉取镜像、不下载 Cargo/工具，network-none，缺本地工具或缓存即显式失败；Stock 实验性 provider 只允许 Smoke，不允许 Stable。现有历史 hosted 脚本只在明确 `$env:CWANG='1'; pwsh -NoProfile -File scripts/verify-hosted-linux.ps1 -HostedControl` 时执行，独立可选外部工具通道，不计默认。
   - **研究原型说明**：以下六项历史“自举”特指 `selfhost/` 编译器实验，不改变上文日常术语定义，也不是业务自托管的验收条件。现有 Linux `-Full` 脚本也会调用原型门禁，执行时分项报告，不隐瞒失败，不据此要求改写正式编译器。
-  - **自举回归**：仅在专门开展 `selfhost/` 研究的集中验收阶段，在 Windows x64 的 VS 开发者 pwsh 中用 `pwsh -NoProfile -File selfhost/gates/stage_fixedpoint.ps1 -WangBin ./target/debug/wang.exe` 检查子集求值、自解析和文件图；再用 `pwsh -NoProfile -File selfhost/gates/compile.ps1 -WangBin ./target/debug/wang.exe` 比对 IR、生成 C、最终 stdout 及负例。后者还须在独立输入目录完成三代重建、同平台 C 和二进制逐字节比对、第三代编译运行样例及源码变更传播。Linux 由 `pwsh -NoProfile -File scripts/verify-hosted-linux.ps1 -Full` 调用。见 [自举子集编译器](selfhost-compiler.md)。子集重建不代表完整 CLI 自举。
-  - **自举包与计数**：第三代须实际构建子集解释器与自解析工具，运行 `binary`、`stopwatch`、`cli`、`cron`、`datetime` 的入口及向量测试，并验证修改隔离包副本会触发对应断言失败。按文件核对种子与第三代的生成 C、宿主和独立程序的通过数；同时验证数组越界与类型错误。Linux 仓库套件须先于自举副本创建运行。需要与当前本机四库范围比较时用 `pwsh -NoProfile -File scripts/verify-hosted-linux.ps1 -Full -Libraries 'wang-redis,wang-mysql,wang-cache,wang-guava'`。不重复累加内置包或第三代测试，不将四库结果视作全清单通过。
+  - **自举回归**：仅在专门开展 `selfhost/` 研究的集中验收阶段，在 Windows x64 的 VS 开发者 pwsh 中用 `pwsh -NoProfile -File selfhost/gates/stage_fixedpoint.ps1 -WangBin ./target/debug/wang.exe` 检查子集求值、自解析和文件图；再用 `pwsh -NoProfile -File selfhost/gates/compile.ps1 -WangBin ./target/debug/wang.exe` 比对 IR、生成 C、最终 stdout 及负例。后者还须在独立输入目录完成三代重建、同平台 C 和二进制逐字节比对、第三代编译运行样例及源码变更传播。Linux 由 `pwsh -NoProfile -File scripts/verify-hosted-linux.ps1 -HostedControl -Full` 调用。见 [自举子集编译器](selfhost-compiler.md)。子集重建不代表完整 CLI 自举。
+  - **自举包与计数**：第三代须实际构建子集解释器与自解析工具，运行 `binary`、`stopwatch`、`cli`、`cron`、`datetime` 的入口及向量测试，并验证修改隔离包副本会触发对应断言失败。按文件核对种子与第三代的生成 C、宿主和独立程序的通过数；同时验证数组越界与类型错误。Linux 仓库套件须先于自举副本创建运行。需要与当前本机四库范围比较时用 `pwsh -NoProfile -File scripts/verify-hosted-linux.ps1 -HostedControl -Full -Libraries 'wang-redis,wang-mysql,wang-cache,wang-guava'`。不重复累加内置包或第三代测试，不将四库结果视作全清单通过。
   - **离线工程自举**：用 `selfhost/project/wang.toml` 驱动三代重建，并对照单文件入口。工程门禁须验证传递依赖别名隔离、模块 profile、未引用依赖不加载和运行时裁剪。独立检出 `wang-cache` 与 `wang-guava` 后，Windows 给 `compile.ps1` 加 `-WithLibraries`；Linux 完整门禁的 `-Libraries` 同时列出两库即启用。不得用复制进主仓的替身代替实际库。
-  - **自举一致性全目录**：专项核对子集编译器与一致性用例时，Windows 给 `compile.ps1` 加 `-Conformance`；Kiri 使用 `pwsh -NoProfile -File scripts/verify-hosted-linux.ps1 -Full -Conformance`。逐文件比对种子和第三代的 C、实际链接运行第三代结果，并核对 VM 数量。摘要算法改动须同步核对 `crates/wang-aot/src/runtime_types.c` 与 `selfhost/back/Codec.wang`，禁止为通过门禁过滤失败组。测试向量不重复计入仓库总数。
+  - **自举一致性全目录**：专项核对子集编译器与一致性用例时，Windows 给 `compile.ps1` 加 `-Conformance`；Kiri 使用 `pwsh -NoProfile -File scripts/verify-hosted-linux.ps1 -HostedControl -Full -Conformance`。逐文件比对种子和第三代的 C、实际链接运行第三代结果，并核对 VM 数量。摘要算法改动须同步核对 `crates/wang-aot/src/runtime_types.c` 与 `selfhost/back/Codec.wang`，禁止为通过门禁过滤失败组。测试向量不重复计入仓库总数。
   - **自举网络**：整组门禁包括 Net 和 server 回环、超时、半帧、关闭以及纯帧程序裁剪。已独立检出 MySQL 与 Redis 时，Windows 增加 `-WithProtocolLibraries`，Linux 的 `-Libraries` 同时列出 `wang-mysql,wang-redis`。离线测试不能替代真实服务验证；后者只允许在无端口映射、网络隔离的一次性实例上进行。
   - **自举宿主与泛型**：原型专项验收时执行上述门禁。三代编译用 `--stdlib crates/wang-core/stdlib` 读取实际 fs、os 包；检查编译器自身未保留文件写入和创建子进程的代码。fs、io、os 用原始测试复核；子进程用例只在可信临时目录运行。保持 `tests/StringAlias.test.wang` VM 与原生对照，并将泛型函数和类的实例化样例与 VM 逐字节比较。不得把平台跳过算作执行通过。
   - **macOS ARM64**：Windows 上安装 Rust 目标并配置目标 C 编译器和归档器后，运行 `cargo check --locked -p wang-cli --target aarch64-apple-darwin`，只能记作交叉检查。macOS 原生验证需在 Darwin 环境执行；Kiri 容器验证（Linux/Windows x86_64，含 Wine）可直接记为对应平台真机通过，不再要求物理 Windows 主机。实机或 macOS 在 pwsh 下确认 `uname -sm` 为 `Darwin arm64`，再运行 `cargo build --locked -p wang-cli --target aarch64-apple-darwin` 和 `./target/aarch64-apple-darwin/debug/wang run examples/Hello.wang`，退出 0 且输出同上即原生通过。

@@ -10409,6 +10409,19 @@ impl LinkRequirement {
     }
 }
 
+fn require_stock_official_provider(object:&[u8])->Result<(),AotError>{
+    use object::{Object,ObjectSymbol};
+    let file=object::File::parse(object).map_err(|e|AotError::unsupported(format!("CWANG=0 invalid native object: {e}")))?;
+    for symbol in file.symbols().filter(|s|s.is_undefined()) {
+        let name=symbol.name().map_err(|_|AotError::unsupported("CWANG=0 invalid native symbol"))?;
+        let name=name.strip_prefix('_').unwrap_or(name);
+        if name.starts_with("wang_tls_") || name.starts_with("wang_h2_") || name.starts_with("wang_h3_") {
+            return Err(AotError::unsupported("CWANG=0 official TLS/HTTP2/HTTP3/QUIC provider is not bundled for this target yet; no fallback (CWANG=1 is a temporary external-provider control only)"));
+        }
+    }
+    Ok(())
+}
+
 fn build_bin_impl_symbols(
     build: &Build,
     out: Option<&Path>,
@@ -10512,6 +10525,7 @@ fn build_bin_impl_symbols(
             (product, false)
         }
     };
+    if stock_ffi {require_stock_official_provider(&object)?;}
     if let Some(labels) = private_labels {
         if hit {
             return Err(AotError::unsupported(private_symbols::UNSUPPORTED));
@@ -10711,6 +10725,7 @@ fn build_selected_tests_impl(
     compiler.stock_no_external_ffi=mode==targets::CwangMode::Stock;
     let self_link_win64 = compiler.self_link_win64;
     let (object, _, whm) = compiler.compile().map_err(AotError::unsupported)?;
+    if mode==targets::CwangMode::Stock {require_stock_official_provider(&object)?;}
     if std::env::var_os("WANG_AOT_TIMING").is_some() {
         eprintln!("[timing] native-test-codegen-us={}", test_codegen_started.elapsed().as_micros());
     }

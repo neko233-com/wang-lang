@@ -3282,7 +3282,6 @@ fn cmd_targets(json: bool) -> Result<(), String> {
                 "cwang": match wang_aot::targets::cwang_mode()? {
                     wang_aot::targets::CwangMode::Stock => "0",
                     wang_aot::targets::CwangMode::Hosted => "1",
-                    wang_aot::targets::CwangMode::Transitional => "transitional-unset",
                 },
             }));
         } else {

@@ -1,6 +1,8 @@
 #!/bin/sh
 # Invoked from the exact candidate archive, in a network-isolated container.
 set -eu
+[ "${CWANG:-}" = 0 ] || { echo 'Default Kiri gate requires explicit CWANG=0' >&2; exit 1; }
+export CWANG=0
 [ "$(uname -sm)" = 'Linux x86_64' ]
 rustc --version | grep -E '^rustc 1\.100\.1 '
 jobs="$1"
@@ -39,6 +41,14 @@ static_elf() {
 
 step build cargo build --locked --offline --target "$triple" -p wang-cli --bin wang
 static_elf "$bin" "$out/cli-elf.txt"
+step stock-provider "$bin" targets --json
+grep -q '"cwang":"0"' "$out/stock-provider.out"
+grep -Eq '"toolchain":"in-tree-elf(-experimental)?"' "$out/stock-provider.out"
+if [ "$scope" = Stable ] && grep -q '"toolchain":"in-tree-elf-experimental"' "$out/stock-provider.out"; then
+    echo 'Experimental fixed-address stock ELF is not qualified for Stable; use Smoke only' >&2
+    exit 1
+fi
+
 step format "$bin" format . --check
 step smoke-vm "$bin" run examples/Hello.wang
 step smoke-build "$bin" build-bin examples/Hello.wang --backend native --no-plugins -o /tmp/wang-ci-hello
@@ -51,7 +61,7 @@ if [ "$scope" = Smoke ]; then exit 0; fi
 test "$scope" = Stable
 
 step rust cargo test --locked --offline --no-fail-fast --target "$triple" -p wang-core -p wang-aot -p wang-cli --all-targets
-step byte-window-build cc -std=c11 -O2 -Wall -static crates/wang-aot/tests/fixtures/read_window_runtime.c -o /tmp/wang-ci-window
+step maintainer-byte-window-build cc -std=c11 -O2 -Wall -static crates/wang-aot/tests/fixtures/read_window_runtime.c -o /tmp/wang-ci-window
 step byte-window-runtime /tmp/wang-ci-window
 step discover "$bin" test . --list --json
 step vm-serial "$bin" test . --strict -j 1

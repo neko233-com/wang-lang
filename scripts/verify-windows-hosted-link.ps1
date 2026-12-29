@@ -1,8 +1,9 @@
 #requires -Version 7.4
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Wang)
+param([Parameter(Mandatory)][string]$Wang, [switch]$HostedControl)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
+if ($HostedControl -and $env:CWANG -cne '1') { throw 'Optional hosted control requires explicit CWANG=1.' }
 if (!$IsWindows -or [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -ne 'X64') {
     throw 'Windows x64 is required.'
 }
@@ -59,7 +60,9 @@ function Check([hashtable]$Got, [hashtable]$Want, [string]$Label) {
 }
 
 $previous = $env:WANG_AOT_CC
+$previousCwang = $env:CWANG
 try {
+    if (!$HostedControl) { $env:CWANG = '0' }
     $hello = "$base/examples/Hello.wang"
     $panic = "$base/crates/wang-cli/tests/support/FalliblePanic.wang"
     $wantHello = Run $wangExe @('run', $hello)
@@ -75,13 +78,19 @@ try {
     $digest = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($inert)).ToLowerInvariant()
     [IO.File]::WriteAllBytes($object, $inert)
     [IO.File]::WriteAllText($receipt, $digest)
-    $null = Run $wangExe @('build', $hello, '-o', $hostHello, '--no-plugins') -ExpectUnsupported
-    if ((Test-Path -LiteralPath "$hostHello/Hello.exe") -or
-        (Test-Path -LiteralPath "$hostHello/wang.pack.json") -or
-        @(Get-ChildItem -LiteralPath $legacy -Force).Count -ne 2 -or
+    if ($HostedControl) {
+        $null = Run $wangExe @('build', $hello, '-o', $hostHello, '--no-plugins') -ExpectUnsupported
+        if ((Test-Path -LiteralPath "$hostHello/Hello.exe") -or (Test-Path -LiteralPath "$hostHello/wang.pack.json")) {
+            throw 'Hosted refusal produced an executable or pack.'
+        }
+    } else {
+        Build $hello $hostHello $true
+        Check (Run "$hostHello/Hello.exe") $wantHello 'CWANG=0 ignores hosted override'
+    }
+    if (@(Get-ChildItem -LiteralPath $legacy -Force).Count -ne 2 -or
         [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([IO.File]::ReadAllBytes($object))).ToLowerInvariant() -cne $digest -or
         [IO.File]::ReadAllText($receipt) -cne $digest) {
-        throw 'Hosted refusal produced a linked artifact or touched old cache contents.'
+        throw 'Stock/hosted refusal touched old cache contents.'
     }
 
     $env:WANG_AOT_CC = $null
@@ -92,7 +101,9 @@ try {
     $selfPanic = "$work/self-linked-panic"
     Build $panic $selfPanic $true
     Check (Run "$selfPanic/FalliblePanic.exe") $wantPanic 'default self-linked fallible task'
-    'Explicit Win64 hosted diagnostic refused; legacy pair untouched and no executable/pack. Default stock self-link hello and fallible task parity passed.'
+    if ($HostedControl) { 'Optional CWANG=1 hosted diagnostic refused; legacy pair untouched. Separate from default stock evidence.' }
+    else { 'CWANG=0 stock self-link ignored hosted override, legacy pair untouched; hello and fallible task parity passed.' }
 } finally {
+    $env:CWANG = $previousCwang
     $env:WANG_AOT_CC = $previous
 }

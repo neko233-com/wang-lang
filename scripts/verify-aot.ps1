@@ -2,6 +2,8 @@
 # Compare default Cranelift output with the interpreter in separate working folders.
 param([string]$Wang = "$PSScriptRoot/../target/release/wang.exe")
 $ErrorActionPreference = 'Stop'
+# Default validation is stock-only; optional hosted controls are separate.
+$env:CWANG = '0'
 . "$PSScriptRoot/particle-replay-checkpoints.ps1"
 $cli = (Get-Item -LiteralPath $Wang).FullName
 $root = Split-Path $PSScriptRoot

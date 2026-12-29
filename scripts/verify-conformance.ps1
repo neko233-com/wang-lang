@@ -6,6 +6,8 @@ param(
     [switch]$VmOnly
 )
 $ErrorActionPreference = 'Stop'
+# Default validation is stock-only; optional hosted controls are separate.
+$env:CWANG = '0'
 $Wang = (Resolve-Path -LiteralPath $Wang).Path
 & "$PSScriptRoot/generate-conformance.ps1" -Check
 $root = Join-Path $PSScriptRoot '../tests/conformance' -Resolve

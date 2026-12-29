@@ -9,6 +9,7 @@
       "status": "await-frozen-source-and-actual-host",
       "platform": "windows-x64",
       "env": {
+        "CWANG": "0",
         "WANG_WBC_STDLIB_FULL": "1",
         "CARGO_NET_OFFLINE": "true",
         "CARGO_BUILD_JOBS": "1",
@@ -25,7 +26,7 @@
         "-CargoJobs",
         "1"
       ],
-      "notes": "One existing stable run, not -Deep: Rust workspace incl full WBC stdlib through env, checked VM/native exact case identities, player/reload/C ABI/resumable fixtures. Do not rerun separate full Rust or WBC stdlib. Verify result.json exact commit/CLI SHA. Existing known source/compiler gaps and host availability must first be resolved."
+      "notes": "One existing stable run, not -Deep, explicit CWANG=0: Rust workspace incl full WBC stdlib through env, checked VM/native exact case identities, player/reload/C ABI/resumable fixtures. No hosted1 or runtime regeneration/discovery to pass; maintainer C ABI fixtures are separate from user toolchain independence. Verify result.json exact commit/CLI SHA and stock provider. Existing Win mode-keyed session/cache, source/compiler gaps and host availability must first be resolved."
     },
     {
       "id": "wbc-root-parity",
@@ -37,17 +38,24 @@
         "crates/wang-cli/tests/wbc_examples_corpus.rs",
         "crates/wang-cli/tests/cli_tools.rs"
       ],
-      "notes": "Existing catalog/full stdlib covers annotated stdlib suites and exact focused WBC executable fixtures; examples corpus includes lowering-only coverage. Raw pointer suites deliberately refuse WBC. Actual `wang test PATH --wbc --strict --result-json` uses checked IDs, complete bytecode only and bounded per-case process isolation; focused Mac CLI 4/4 plus VM JSON 9/9. Root same-candidate whole-corpus VM/native/WBC differential, exact unsupported policy and actual Windows/Linux runner remain pending. Do not count lowering or VM fallback as strict WBC execution."
+      "notes": "Existing catalog/full stdlib covers annotated stdlib suites and exact focused WBC executable fixtures; examples corpus includes lowering-only coverage. Raw pointer suites deliberately refuse WBC. Actual `wang test PATH --wbc --strict --result-json` uses checked IDs, complete bytecode only and bounded per-case process isolation; focused Mac CLI 4/4 plus VM JSON 9/9. Root same-candidate whole-corpus VM/native/WBC differential, exact unsupported policy and actual Windows/Linux runner remain pending. Do not count lowering or VM fallback as strict WBC execution.",
+      "env": {
+        "CWANG": "0"
+      }
     },
     {
       "id": "linux-x64",
-      "status": "offline-toolchain-preflight-passed-exact-cli-pending",
+      "status": "experimental-stock-functional-await-qualified-frozen-host",
       "platform": "linux-x64",
       "paths": [
-        "scripts/verify-hosted-linux.ps1",
-        "scripts/verify-kiri.ps1"
+        "scripts/verify-kiri.ps1",
+        "scripts/kiri-ci/run.sh"
       ],
-      "notes": "Actual cached isolated amd64 Kiri Rust image ran x86_64, rustc/cargo 1.100.1, installed x86_64-unknown-linux-musl and cc; no separate zig/musl-gcc, no network/pulls. Existing target/kiri-check has stale Dec22 CLI and no dependency/fingerprint directories, so no cheap exact-candidate incremental Linux build; preserve cache and defer fresh build. Existing hosted script installs apk packages; do not invoke full final gate until dependencies and necessary linker are available offline, same frozen source and exact CLI SHA, bounded memory/CPU, network-none/no pulls, exact cleanup and structured result. Existing actual focused static Linux probes count only scoped evidence."
+      "notes": "Exact 24d1ed41 stock ELF source: clean no-external-tool builds, 3/3 actual Linux x64 guest on AArch64 Kiri, fixed ET_EXEC experimental (not PIE/ASLR or production qualification); full exact Linux CLI/local Rust suite still pending. Default gate uses only exact preexisting maintainer image/registry volume, network-none, no pull/build/fetch. Stable refuses experimental stock route. Existing hosted1 script is optional, no default signoff. Preserve old cache; no fresh large build until features complete. Exact guest architecture, compiler SHA, bounded resources and cleanup required.",
+      "env": {
+        "CWANG": "0",
+        "WANG_KIRI_STOCK_IMAGE": "<exact-preexisting-image-id>"
+      }
     },
     {
       "id": "api-and-capabilities",

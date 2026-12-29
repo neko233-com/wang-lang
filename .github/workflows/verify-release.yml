@@ -13,6 +13,10 @@ on:
 permissions:
   contents: read
 
+# Default verification is stock only. Hosted external C adapters are a separate opt-in lane.
+env:
+  CWANG: '0'
+
 jobs:
   assets:
     name: Verify asset matrix
@@ -90,6 +94,9 @@ jobs:
           printf 'fn main() { Io.Println("release ok"); }\n' > hello.wang
           actual="$(./bin/wang run hello.wang)"
           test "$actual" = 'release ok'
+          ./bin/wang targets --json | grep -q '"cwang":"0"'
+          ./bin/wang build-bin hello.wang --backend native --no-plugins -o stock-package
+          test "$(./stock-package/hello)" = 'release ok'
 
           prefix="$RUNNER_TEMP/wang-prefix"
           sh ./install.sh --version "$TAG" --prefix "$prefix" --mirror github
@@ -97,6 +104,8 @@ jobs:
           test "$actual" = "wang $ver"
           actual="$("$prefix/current/wang" run hello.wang)"
           test "$actual" = 'release ok'
+          "$prefix/current/wang" build-bin hello.wang --backend native --no-plugins -o stock-installed
+          test "$(./stock-installed/hello)" = 'release ok'
 
   windows:
     name: Verify windows-latest
@@ -138,8 +147,15 @@ jobs:
           if ((& $exe.FullName version) -cne "wang $ver") { throw 'Unexpected package version' }
           Set-Content -Encoding utf8 hello.wang 'fn main() { Io.Println("release ok"); }'
           if ((& $exe.FullName run hello.wang) -cne 'release ok') { throw 'Unexpected package output' }
+          $targets = (& $exe.FullName targets --json | Out-String) | ConvertFrom-Json
+          $stock = @($targets.native | Where-Object { $_.name -ceq 'windows' })
+          if ($stock.Count -ne 1 -or $stock[0].cwang -cne '0' -or $stock[0].toolchain -cne 'in-tree-pe') { throw 'Missing CWANG=0 Win64 stock provider' }
+          & $exe.FullName build-bin hello.wang --backend native --no-plugins -o stock-package
+          if ((& ./stock-package/hello.exe) -cne 'release ok') { throw 'Unexpected package stock native output' }
 
           pwsh -NoProfile -File .\install.ps1 -Version $env:TAG -Prefix "$env:RUNNER_TEMP\wang-prefix" -Mirror github
           $installed = "$env:RUNNER_TEMP\wang-prefix\current\wang.exe"
           if ((& $installed version) -cne "wang $ver") { throw 'Unexpected installed version' }
           if ((& $installed run hello.wang) -cne 'release ok') { throw 'Unexpected installed output' }
+          & $installed build-bin hello.wang --backend native --no-plugins -o stock-installed
+          if ((& ./stock-installed/hello.exe) -cne 'release ok') { throw 'Unexpected installed stock native output' }

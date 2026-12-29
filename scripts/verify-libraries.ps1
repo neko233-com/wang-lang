@@ -16,6 +16,8 @@ param(
     [string]$ErrorLog
 )
 $ErrorActionPreference = 'Stop'
+# Default validation is stock-only; optional hosted controls are separate.
+$env:CWANG = '0'
 $PSNativeCommandUseErrorActionPreference = $true
 $root = Split-Path -Parent $PSScriptRoot
 if (!$LibraryRoot) { $LibraryRoot = Join-Path $root 'libraries' }
