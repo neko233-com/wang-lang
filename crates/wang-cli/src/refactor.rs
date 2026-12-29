@@ -4,7 +4,7 @@ use clap::Subcommand;
 use serde_json::json;
 use wang_core::editor::refactor::{
     find_usages, plan_rename, plan_rename_with_symbol, rename_patch, rename_patch_multi,
-    rename_patch_with_plan, symbol_context, Refusal, ContextReport, FORMAT, USAGES_FORMAT, CONTEXT_FORMAT,
+    rename_patch_with_plan, symbol_context, symbol_context_batch, Refusal, FORMAT, USAGES_FORMAT, CONTEXT_FORMAT,
     DEFAULT_CONTEXT_USAGES, DEFAULT_CONTEXT_SOURCE_BYTES,
 };
 #[cfg(all(windows, target_arch = "x86_64", target_env = "msvc"))]
@@ -180,25 +180,13 @@ fn context_batch(
         if !seen.insert((file, offset)) { return reject(Some(index), input); }
         parsed.push((file, offset));
     }
-    let mut reports: Vec<ContextReport> = Vec::with_capacity(parsed.len());
-    let mut symbol_ids = BTreeSet::new();
-    let mut pin = expected.map(str::to_owned);
-    let mut source_bytes = 0;
-    // Equal shares preserve room for every declaration, including the final
-    // one. Each report verifies its own checked inputs and the common pin.
-    let share = max_source_bytes / parsed.len();
-    for (index, (file, offset)) in parsed.into_iter().enumerate() {
-        let report = match symbol_context(project, file, offset, pin.as_deref(), max_usages, share) {
-            Ok(report) => report,
-            Err(error) => return reject(Some(index), error),
-        };
-        if !symbol_ids.insert(report.snapshot_symbol_id.clone()) {
-            return reject(Some(index), Refusal { code: "E_REFACTOR_DUPLICATE_SYMBOL", message: "selections resolve to the same checked function" });
-        }
-        if pin.is_none() { pin = Some(report.snapshot_sha256.clone()); }
-        source_bytes += report.source_bytes;
-        reports.push(report);
-    }
+    let reports = match symbol_context_batch(project, &parsed, expected, max_usages, max_source_bytes) {
+        Ok(reports) => reports,
+        Err(error) => return reject(error.failure_index, error.error),
+    };
+    let pin = &reports[0].snapshot_sha256;
+    let source_bytes: usize = reports.iter().map(|report| report.source_bytes).sum();
+
     (json!({ "format": BATCH_FORMAT, "ok": true, "report": {
         "snapshot_sha256": pin, "source_bytes": source_bytes,
         "max_source_bytes": max_source_bytes, "symbols": reports

@@ -49,9 +49,9 @@ Select a declaration or direct call by its UTF-8 byte offset. The one compact JS
 wang refactor context-batch . --site Main.wang:42 --site Logic.wang:3 --max-source-bytes 2048 --max-usages 4
 ```
 
-Request 1–16 distinct ordinary functions by exact file and UTF-8 byte offset, in input order. The shared decoded source byte budget is divided equally among selections (at least 128 per selection, total at most 32768); the usage limit applies per symbol. Each selection rechecks the same pinned graph. An optional `--expect-snapshot` pins it from the start. A malformed selector, duplicate function, stale snapshot or unsupported symbol returns one refusal with `report:null` and a zero-based `failure_index` where applicable. No source is rewritten or executed. This reduces agent process round trips and bounds output; it is not a shared incremental compiler cache, method/generic context or cross-package graph.
+Request 1–16 distinct ordinary functions by exact file and UTF-8 byte offset, in input order. The shared decoded source byte budget is divided equally among selections (at least 128 per selection, total at most 32768); the usage limit applies per symbol. The batch constructs exactly one checked graph and call-site map, reuses it for all selectors, and reopens/re-hashes the whole snapshot immediately before publishing. Each symbol still undergoes its own source-coverage and excerpt proof. An optional `--expect-snapshot` pins it from the start. A malformed selector, duplicate function, stale snapshot or unsupported symbol returns one refusal with `report:null` and a zero-based `failure_index` where applicable; a final whole-snapshot change has `failure_index:null`. No source is rewritten or executed. This eliminates repeated checker and call-map construction within one request, without a persistent cross-request cache or stale-cache risk. It does not add method/generic context or cross-package graphs. No elapsed-time performance claim.
 
-按输入顺序查询 1–16 个不同的普通函数，所有结果同一受检快照，均分源码字节预算。任一选择无效、重复符号、快照过期或超限则整批拒绝，不返回部分结果。调用点限额按符号计算。不执行、不改写源码；仍逐项重查，不宣称共享增量检查。
+按输入顺序查询 1–16 个不同的普通函数，所有结果同一受检快照，均分源码字节预算。任一选择无效、重复符号、快照过期或超限则整批拒绝，不返回部分结果。调用点限额按符号计算。一次请求只构建一份受检图与直接调用索引，每项独立验证覆盖/截取；返回前重新读取整个快照并比较哈希，若发生变化则拒绝全部结果（failure_index:null）。不执行、不改写源码，不引入跨请求持久缓存，不宣称耗时倍率。
 
 ### Explain a checked dependency / 查明包为何被引入
 

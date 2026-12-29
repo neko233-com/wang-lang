@@ -176,3 +176,48 @@ fn batch_refuses_all_on_duplicates_invalid_late_selection_stale_or_budget() {
     assert_eq!(stale["failure_index"], 0);
     assert_eq!(stale["diagnostics"][0]["code"], "E_REFACTOR_STALE");
 }
+
+#[test]
+fn batch_sixteen_exact_selectors_have_single_context_parity_and_bound() {
+    let f = Fixture::new();
+    let mut source = String::new();
+    let mut names = Vec::new();
+    let mut sites = Vec::new();
+    for i in 0..16 {
+        let name = format!("Function{i}");
+        sites.push(format!("Logic.wang:{}", source.len() + 3));
+        source.push_str(&format!("fn {name}() -> int32 {{ return {i}; }}\n"));
+        names.push(name);
+    }
+    fs::write(f.0.join("Main.wang"), "import \"Logic.wang\" as logic;\nfn main() { Assert(false); }\n").unwrap();
+    fs::write(f.0.join("Logic.wang"), &source).unwrap();
+    let args: Vec<&str> = sites.iter().map(String::as_str).collect();
+    let output = batch(&f, &args, &["--max-source-bytes", "2048", "--max-usages", "0"], 0);
+    let report = &output["report"];
+    let symbols = report["symbols"].as_array().unwrap();
+    assert_eq!(symbols.len(), 16);
+    let pin = report["snapshot_sha256"].as_str().unwrap();
+    let mut bytes = 0u64;
+    for (i, row) in symbols.iter().enumerate() {
+        assert_eq!(row["name"], names[i]);
+        assert_eq!(row["max_source_bytes"], 128);
+        assert_eq!(row["snapshot_sha256"], pin);
+        bytes += row["source_bytes"].as_u64().unwrap();
+        let offset = sites[i].split_once(':').unwrap().1;
+        let single = Command::new(env!("CARGO_BIN_EXE_wang")).current_dir(&f.0)
+            .args(["refactor", "context", ".", "--file", "Logic.wang", "--at-byte", offset,
+                "--expect-snapshot", pin, "--max-source-bytes", "128", "--max-usages", "0"])
+            .output().unwrap();
+        assert!(single.status.success(), "{single:?}");
+        let single: Value = serde_json::from_slice(&single.stdout).unwrap();
+        assert_eq!(single["report"], *row);
+    }
+    assert!(bytes <= 2048);
+    assert_eq!(report["source_bytes"], bytes);
+    let mut excessive = args;
+    excessive.push("Main.wang:0");
+    let bad = batch(&f, &excessive, &["--max-source-bytes", "32768"], 1);
+    assert!(bad["report"].is_null());
+    assert_eq!(bad["diagnostics"][0]["code"], "E_REFACTOR_LIMIT");
+    assert_eq!(fs::read_to_string(f.0.join("Logic.wang")).unwrap(), source);
+}

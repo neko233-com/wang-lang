@@ -1,6 +1,6 @@
 //! Read-only semantic rename for one checked, explicitly local Wang package.
 
-use std::{collections::{BTreeMap, BTreeSet}, path::{Path, PathBuf}, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, path::{Path, PathBuf}, rc::Rc, sync::Arc};
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -364,8 +364,8 @@ struct SelectedSymbol {
     name: String,
     token: Span,
     is_pub: bool,
-    program: CheckedProject,
-    captured: BTreeMap<ExprId, CallSite>,
+    program: Rc<CheckedProject>,
+    captured: Rc<BTreeMap<ExprId, CallSite>>,
 }
 
 fn is_sha256_pin(value: &str) -> bool {
@@ -452,12 +452,47 @@ fn snapshot_inputs(base: &Snapshot) -> Vec<SnapshotInput> {
     inputs
 }
 
-fn select_symbol(base: &Snapshot, file: &str, offset: usize) -> Result<SelectedSymbol, Refusal> {
+fn selection_input(base: &Snapshot, file: &str, offset: usize) -> Result<usize, Refusal> {
     let input = base.names.iter().position(|path| path == file).ok_or(SITE)?;
+    if !base.loaded.modules[input].source.text.is_char_boundary(offset) { return Err(SITE); }
+    Ok(input)
+}
+
+// Process-local checked graph only. Do not persist/reuse it after the held
+// source snapshot goes away. Every emitted batch performs the final recheck.
+struct CheckedSymbolGraph {
+    program: Rc<CheckedProject>,
+    captured: Rc<BTreeMap<ExprId, CallSite>>,
+}
+
+#[cfg(test)]
+thread_local! {
+    static SYMBOL_GRAPH_CHECKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+impl CheckedSymbolGraph {
+    fn new(base: &Snapshot) -> Result<Self, Refusal> {
+        #[cfg(test)]
+        SYMBOL_GRAPH_CHECKS.with(|count| count.set(count.get() + 1));
+        let modules = &base.loaded.modules;
+        let program = Rc::new(check(modules.clone(), &base.loaded).map_err(|_| CHECK)?);
+        let captured = Rc::new(calls(modules, &program));
+        Ok(Self { program, captured })
+    }
+}
+
+fn select_symbol(base: &Snapshot, file: &str, offset: usize) -> Result<SelectedSymbol, Refusal> {
+    let input = selection_input(base, file, offset)?;
+    let graph = CheckedSymbolGraph::new(base)?;
+    select_symbol_shared(base, input, offset, &graph)
+}
+
+fn select_symbol_shared(
+    base: &Snapshot, input: usize, offset: usize, graph: &CheckedSymbolGraph,
+) -> Result<SelectedSymbol, Refusal> {
     let modules = &base.loaded.modules;
-    if !modules[input].source.text.is_char_boundary(offset) { return Err(SITE); }
-    let program = check(modules.clone(), &base.loaded).map_err(|_| CHECK)?;
-    let captured = calls(modules, &program);
+    let program = &graph.program;
+    let captured = &graph.captured;
     let mut selected = BTreeSet::new();
     for item in &modules[input].ast.items {
         if let Item::Fn(decl) = item {
@@ -486,7 +521,7 @@ fn select_symbol(base: &Snapshot, file: &str, offset: usize) -> Result<SelectedS
     }
     let name = name.to_owned();
     let is_pub = checked.is_pub;
-    Ok(SelectedSymbol { owner, name, token, is_pub, program, captured })
+    Ok(SelectedSymbol { owner, name, token, is_pub, program: Rc::clone(program), captured: Rc::clone(captured) })
 }
 
 fn proven_call_ids(base: &Snapshot, symbol: &SelectedSymbol) -> Result<BTreeSet<ExprId>, Refusal> {
@@ -574,7 +609,15 @@ pub fn symbol_context(
     if path_label(Path::new(file)).as_deref() != Some(file) { return Err(INPUT); }
     let (root, base) = open_snapshot(project, expected)?;
     let symbol = select_symbol(&base, file, offset)?;
-    let (decl_site, use_sites) = usage_sites(&base, &symbol)?;
+    let report = context_report(&base, symbol, max_usages, max_source_bytes)?;
+    ensure_current(project, &root, &base)?;
+    Ok(report)
+}
+
+fn context_report(
+    base: &Snapshot, symbol: SelectedSymbol, max_usages: usize, max_source_bytes: usize,
+) -> Result<ContextReport, Refusal> {
+    let (decl_site, use_sites) = usage_sites(base, &symbol)?;
     let usage_count = use_sites.len();
     let owner = &base.loaded.modules[symbol.owner];
     let extent = owner.ast.items.iter().find_map(|item| {
@@ -609,14 +652,67 @@ pub fn symbol_context(
         source_bytes += row.excerpt.text.len();
         usages.push(row);
     }
-    ensure_current(project, &root, &base)?;
-    let snapshot_symbol_id = snapshot_symbol_id(&base, &symbol);
+    let snapshot_symbol_id = snapshot_symbol_id(base, &symbol);
     Ok(ContextReport {
-        scope: LOCAL_SCOPE, execution: "none", snapshot_sha256: base.sha, snapshot_symbol_id,
+        scope: LOCAL_SCOPE, execution: "none", snapshot_sha256: base.sha.clone(), snapshot_symbol_id,
         name: symbol.name, is_public: symbol.is_pub, snapshot_input_count: base.names.len() + 2,
         declaration, omitted_usage_count: usage_count - usages.len(), usages, usage_count,
         source_bytes, max_source_bytes, max_usages,
     })
+}
+
+/// Atomic batch refusal; a final snapshot change has no individual selector.
+#[derive(Debug)]
+pub struct ContextBatchRefusal {
+    pub failure_index: Option<usize>,
+    pub error: Refusal,
+}
+
+/// One semantically checked local graph and one call-site collection per
+/// batch, plus a fresh whole-snapshot hash before successful publication.
+/// Per-symbol source coverage proof and excerpts remain independently checked.
+pub fn symbol_context_batch(
+    project: &Path, sites: &[(&str, usize)], expected: Option<&str>,
+    max_usages: usize, max_source_bytes: usize,
+) -> Result<Vec<ContextReport>, ContextBatchRefusal> {
+    symbol_context_batch_inner(project, sites, expected, max_usages, max_source_bytes, || {})
+}
+
+fn symbol_context_batch_inner(
+    project: &Path, sites: &[(&str, usize)], expected: Option<&str>,
+    max_usages: usize, max_source_bytes: usize, before_publish: impl FnOnce(),
+) -> Result<Vec<ContextReport>, ContextBatchRefusal> {
+    let refuse = |failure_index, error| ContextBatchRefusal { failure_index, error };
+    if sites.is_empty() || sites.len() > 16 || max_source_bytes > MAX_CONTEXT_SOURCE_BYTES
+        || max_source_bytes < MIN_CONTEXT_SOURCE_BYTES * sites.len() || max_usages > MAX_CONTEXT_USAGES {
+        return Err(refuse(None, BOUNDS));
+    }
+    let first = sites[0];
+    if path_label(Path::new(first.0)).as_deref() != Some(first.0) {
+        return Err(refuse(Some(0), INPUT));
+    }
+    let (root, base) = open_snapshot(project, expected).map_err(|error| refuse(Some(0), error))?;
+    // Keep selection error precedence: the first selector is admitted before
+    // the checker runs. Later selectors reuse this checked graph.
+    selection_input(&base, first.0, first.1).map_err(|error| refuse(Some(0), error))?;
+    let graph = CheckedSymbolGraph::new(&base).map_err(|error| refuse(Some(0), error))?;
+    let share = max_source_bytes / sites.len();
+    let mut reports = Vec::with_capacity(sites.len());
+    let mut identities = BTreeSet::new();
+    for (index, &(file, offset)) in sites.iter().enumerate() {
+        let at = |error| refuse(Some(index), error);
+        if path_label(Path::new(file)).as_deref() != Some(file) { return Err(at(INPUT)); }
+        let input = selection_input(&base, file, offset).map_err(at)?;
+        let symbol = select_symbol_shared(&base, input, offset, &graph).map_err(at)?;
+        let report = context_report(&base, symbol, max_usages, share).map_err(at)?;
+        if !identities.insert(report.snapshot_symbol_id.clone()) {
+            return Err(at(Refusal { code: "E_REFACTOR_DUPLICATE_SYMBOL", message: "selections resolve to the same checked function" }));
+        }
+        reports.push(report);
+    }
+    before_publish();
+    ensure_current(project, &root, &base).map_err(|error| refuse(None, error))?;
+    Ok(reports)
 }
 
 #[derive(Clone, Copy)]
@@ -771,4 +867,63 @@ fn prepare_rename(
         declaration_start: token.start as usize, declaration_end: token.end as usize,
         old: name.to_owned(), replacement: replacement.to_owned(), files,
     }, rendered))
+}
+
+#[cfg(test)]
+mod context_batch_tests {
+    use super::*;
+    use std::{fs, time::{SystemTime, UNIX_EPOCH}};
+
+    struct Fixture(PathBuf);
+    impl Fixture {
+        fn new() -> Self {
+            let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+            let base = std::env::temp_dir().canonicalize().unwrap()
+                .join(format!("wang-refactor-batch-{}-{nonce}", std::process::id()));
+            fs::create_dir(&base).unwrap();
+            let fixture = Self(base);
+            fs::write(fixture.0.join("wang.toml"), "[package]\nname = \"context-batch\"\nentry = \"Main.wang\"\n").unwrap();
+            fs::write(fixture.0.join("Main.wang"), "import \"Logic.wang\" as logic;\nfn main() { Io.Println(logic.First() + logic.Second()); Assert(false); }\n").unwrap();
+            fs::write(fixture.0.join("Logic.wang"), SOURCE).unwrap();
+            fixture
+        }
+    }
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            for file in ["wang.toml", "Main.wang", "Logic.wang", "wang.lock"] {
+                let _ = fs::remove_file(self.0.join(file));
+            }
+            let _ = fs::remove_dir(&self.0);
+        }
+    }
+    const SOURCE: &str = "fn First() -> int32 { return 7; }\nfn Second() -> int32 { return 8; }\n";
+
+    #[test]
+    fn batch_checks_graph_once_and_rechecks_changed_inputs_before_publication() {
+        let f = Fixture::new();
+        let picks = [("Logic.wang", SOURCE.find("First").unwrap()), ("Logic.wang", SOURCE.find("Second").unwrap())];
+        SYMBOL_GRAPH_CHECKS.with(|count| count.set(0));
+        let reports = symbol_context_batch(&f.0, &picks, None, 2, 512).unwrap();
+        assert_eq!(SYMBOL_GRAPH_CHECKS.with(|count| count.get()), 1);
+        assert_eq!(reports.len(), 2);
+        assert_eq!(reports[0].name, "First");
+        assert_eq!(reports[1].name, "Second");
+        assert_eq!(reports[0].snapshot_sha256, reports[1].snapshot_sha256);
+        assert_ne!(reports[0].snapshot_symbol_id, reports[1].snapshot_symbol_id);
+        for (row, (file, offset)) in reports.iter().zip(picks) {
+            let single = symbol_context(&f.0, file, offset, Some(&row.snapshot_sha256), 2, 256).unwrap();
+            assert_eq!(serde_json::to_value(row).unwrap(), serde_json::to_value(single).unwrap());
+        }
+        assert_eq!(SYMBOL_GRAPH_CHECKS.with(|count| count.get()), 3);
+        let stale = symbol_context_batch_inner(&f.0, &picks, Some(&reports[0].snapshot_sha256), 2, 512, || {
+            fs::write(f.0.join("Logic.wang"), format!("{SOURCE}// edit during context collection\n")).unwrap();
+        }).unwrap_err();
+        assert_eq!(SYMBOL_GRAPH_CHECKS.with(|count| count.get()), 4);
+        assert_eq!(stale.failure_index, None);
+        assert_eq!(stale.error.code, "E_REFACTOR_STALE");
+        let stale_pin = symbol_context_batch(&f.0, &picks, Some(&reports[0].snapshot_sha256), 2, 512).unwrap_err();
+        assert_eq!(stale_pin.failure_index, Some(0));
+        assert_eq!(stale_pin.error.code, "E_REFACTOR_STALE");
+        assert_eq!(SYMBOL_GRAPH_CHECKS.with(|count| count.get()), 4);
+    }
 }
