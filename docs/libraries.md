@@ -96,7 +96,7 @@ branches, and local paths, so the parent repository only needs a catalog.
 
 ### Catalog
 
-The current machine-readable catalog has 45 rows; use [libraries.json](../libraries/libraries.json) for current publication metadata. The historical rows below retain older descriptions and labels. This table is not a test report. A `local-only` entry may be absent from a checkout. See the verification section for current working-copy evidence; tags do not include unpublished edits.
+The current machine-readable catalog has 46 rows; use [libraries.json](../libraries/libraries.json) for current publication metadata. The historical rows below retain older descriptions and labels. This table is not a test report. A `local-only` entry may be absent from a checkout. See the verification section for current working-copy evidence; tags do not include unpublished edits.
 
 | Repository | Tag | Status | Interpreter | AOT | Purpose |
 |---|---|---|---|---|---|
@@ -398,7 +398,7 @@ rejections. These are working-tree results, **not** features verified at the tag
 
 These exact source revisions were verified on the Mac arm64 current canonical
 Wang compiler, using the targeted strict VM and native library test suites.
-The catalog now contains 45 rows. Covered older tagged repositories select the
+At that earlier stage the catalog contained 45 rows. Covered older tagged repositories select the
 new exact main snapshot for source admission; historic tags are unchanged.
 This is a reviewed source pin and scoped test record, not a release tag,
 folded cross-platform gate, performance claim or full production sign-off.
@@ -627,3 +627,31 @@ executed, no actual server, hostile BSON completeness, TLS, auth or platforms.
 
 Current exact source pins, historical tags unchanged. None are full
 production or cross-platform sign-off.
+
+### OpenAPI and gRPC strict dependency and flow-control follow-up (2026-12-29)
+
+[wang-openapi 8818647](https://github.com/neko233-com/wang-openapi/commit/88186470c8f445ca5446c60fd7cf91328ad2b38f):
+obsolete wang-json v0.1.0 and lock removed; literal built-in JSON object
+writes, exact route map grouping, no caller-key path interpolation. Strict
+package and both consumers, 9 original and one new VM case plus 10 native;
+independent JSONWire test scans literal dotted routes, numeric status,
+bracket/quote/Unicode property keys, duplicate refusal. Deterministic output
+object ordering can differ from old serializer; no runtime auth/full validator.
+
+[wang-grpc d7a92e4](https://github.com/neko233-com/wang-grpc/commit/d7a92e455911db4348bcbb7b3a0982bd6e4f8224):
+179 canonical const declarations, 32 owner diagnostics fixed, obsolete
+wang-json removed, exact public wang-bytes 44e15f7 pinned in tracked v2 lock.
+Manifest raw JSONWire unique-key bound and exact fields; strict package and
+3 consumer checks, 13 VM/native each (including local h2c mock).
+[fe4e4de](https://github.com/neko233-com/wang-grpc/commit/fe4e4de05d9bdb500abe35adc7eed2e70a6ffd7a)
+adds signed window/stream-ID bounds, no partial flow mutation, all-stream
+atomic SETTINGS and no ACK on invalid server settings. 4 new and 3 affected
+previous VM/native cases each; actual tiny local invalid/valid SETTINGS
+handshake. Strict package/new consumer check. No real server, TLS, full
+HTTP/2, streaming or cross-platform/production acceptance.
+
+The existing public gRPC repository is newly represented in the catalog
+(not a newly created repository). Current catalog: 46 external rows,
+20 reviewed exact public main snapshots; historical 45-row receipts above
+describe prior stages. Catalog test count 17 for gRPC is aggregate inventory,
+not a new complete-platform run. All old tags preserved.
