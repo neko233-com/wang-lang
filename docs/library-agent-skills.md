@@ -30,6 +30,7 @@ Default is audit-only across the catalog and supplemental inventory. Use
 `--catalog-only` to report official coverage separately. Frozen historical
 mirrors are explicitly read-only skill guidance; deferred-source-reconciliation
 entries refuse writes until their source is reconciled and reviewed.
+A recorded remote-only publication is not a local checkout check.
  `--write` requires explicit library selection. Audit
 reports missing, checked, hand-written-review, stale-profile/source, or errors.
 When public API, error semantics, dependencies, test commands or catalog
@@ -50,8 +51,11 @@ not include dirty source files or move historical tags.
 The [machine-readable publication receipt](library-agent-skill-receipts.json)
 records the exact reviewed source, skill-only commit and verified public main
 head for 85 identified external package repositories. 46/46 catalog libraries
-and 38/39 supplemental repositories are published (84 total, including one
-historical frozen mirror). One supplemental repository is explicitly deferred
-for source reconciliation, not counted as published. These counts are agent
-documentation coverage, not runtime production acceptance. Core built-ins,
-GUI/style, gateway and OpenSpine are separate owner tracks.
+and 39/39 supplemental repositories are published (85 total, including one
+historical frozen mirror). The JSON skill was published remotely from exact
+public source by approved additive two-file commit; the divergent local
+checkout was deliberately untouched. Local audit checks 84 repositories and
+records one remote-only publication pending local source reconciliation.
+These counts are agent documentation coverage, not runtime production
+acceptance. Core built-ins, GUI/style, gateway and OpenSpine are separate owner
+tracks.

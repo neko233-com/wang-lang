@@ -6,11 +6,13 @@
     "catalog_total": 46,
     "catalog_published": 46,
     "supplemental_total": 39,
-    "supplemental_published": 38,
+    "supplemental_published": 39,
     "identified_total": 85,
-    "published_total": 84,
+    "published_total": 85,
     "historical_published": 1,
-    "deferred_total": 1
+    "deferred_total": 0,
+    "local_checked_total": 84,
+    "remote_only_total": 1
   },
   "repositories": [
     {
@@ -603,13 +605,15 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "d8ca0e200d60b51785f9d504f363424eb028029d",
+      "verified_remote_head": "2680f8bebe1ade12428bc32a0462652d6b683c09",
       "status": "published",
-      "source_revision": "fe4e4de05d9bdb500abe35adc7eed2e70a6ffd7a",
-      "skill_commit": "d8ca0e200d60b51785f9d504f363424eb028029d",
+      "source_revision": "6fe61174960385afdde13f99cd69a8c9d5db37ad",
+      "skill_commit": "2680f8bebe1ade12428bc32a0462652d6b683c09",
       "skill_path": ".agents/skills/wang-grpc/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "agent_commit": "d8ca0e200d60b51785f9d504f363424eb028029d",
+      "updated_skill_only": true
     },
     {
       "repository": "neko233-com/wang-av",
@@ -694,11 +698,15 @@
       "scope": "supplemental",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "cf8876de050d44fee31eb839b65beb83d1398fbc",
-      "status": "deferred-source-reconciliation",
-      "source_revision": null,
-      "skill_commit": null,
-      "reason": "Existing local source requires reconciliation before documenting a current source revision; no repository mutation performed."
+      "verified_remote_head": "441beeea7ba58fd3bec1c36f7413b5d29b32324c",
+      "status": "published-remote-only",
+      "source_revision": "cf8876de050d44fee31eb839b65beb83d1398fbc",
+      "skill_commit": "441beeea7ba58fd3bec1c36f7413b5d29b32324c",
+      "reason": "Explicitly approved remote-only additive docs commit verified against exact public source and non-force main update; local checkout not accessed or modified.",
+      "skill_path": ".agents/skills/wang-json/SKILL.md",
+      "agent_path": "AGENTS.md",
+      "docs_only": true,
+      "local_checkout_status": "unreconciled-preserved"
     },
     {
       "repository": "neko233-com/wang-jsonc",
@@ -1116,5 +1124,6 @@
       "agent_path": "AGENTS.md",
       "docs_only": true
     }
-  ]
+  ],
+  "updated_at_utc": "2026-12-29T03:11:02+00:00"
 }

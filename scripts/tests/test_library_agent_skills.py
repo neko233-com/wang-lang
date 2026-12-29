@@ -49,6 +49,15 @@ class LibraryAgentSkillFixture(unittest.TestCase):
         self.assertEqual(skills.validate(self.repo, self.row, self.profile), "stale-source")
         self.assertEqual(skills.write(self.repo, self.row, self.profile), "checked")
 
+    def test_new_api_profile_regenerates_from_current_commit(self):
+        self.assertEqual(skills.write(self.repo, self.row, self.profile), "checked")
+        (self.repo / "src/Lib.wang").write_text("pub fn Ping() -> bool { return true; }\npub fn Pong() -> bool { return true; }\n")
+        self.git("add", "src")
+        self.git("commit", "-qm", "new API")
+        self.profile["api"] = ["Ping", "Pong"]
+        self.assertEqual(skills.validate(self.repo, self.row, self.profile), "stale-profile")
+        self.assertEqual(skills.write(self.repo, self.row, self.profile), "checked")
+
     def test_unverified_api_rejected(self):
         self.profile["api"] = ["Missing"]
         with self.assertRaisesRegex(ValueError, "unverified API"):

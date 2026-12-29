@@ -160,7 +160,12 @@ def validate(repo: Path, row: dict, profile: dict) -> str:
     if not match or f"name: {name}\n" not in skill or "description: " not in skill:
         return "invalid"
     revision = match.group(1)
-    expected, _ = render(repo, row, profile, revision)
+    try:
+        expected, _ = render(repo, row, profile, revision)
+    except (ValueError, KeyError, tomllib.TOMLDecodeError):
+        # A newly verified API can be absent from the older reviewed source.
+        # Report drift so explicit write can regenerate from current HEAD.
+        return "stale-profile"
     if expected != skill or f".agents/skills/{name}/SKILL.md" not in agents_path.read_text():
         return "stale-profile"
     if git(repo, "diff", "--name-only", revision, "HEAD", "--", "src", "wang.toml", "wang.lock", "tests"):
