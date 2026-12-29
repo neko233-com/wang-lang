@@ -8,7 +8,7 @@ use wang_core::driver::{Build, SourceWatchSession};
 use wang_core::project::{discover_local_workspace, LocalWorkspaceRoot};
 use wang_core::{Diagnostic, manifest::Project};
 
-use super::{elapsed_us, OwnershipMemo, serve_frames, Frame, Input};
+use super::{elapsed_us, OwnershipMemo, serve_frames, session_checker, Frame, Input};
 
 const FORMAT: &str = "wang-workspace-check/1";
 
@@ -141,7 +141,7 @@ impl WorkspaceSession {
             if current.is_empty() { return Err(invalid()); }
             self.members = current.iter().map(|(path, canonical, _)| MemberCheck {
                 path: path.clone(), canonical: canonical.clone(),
-                checker: SourceWatchSession::local_only_with_body_replay(), last_success: None, ownership_memo: OwnershipMemo::default(),
+                checker: session_checker(), last_success: None, ownership_memo: OwnershipMemo::default(),
             }).collect();
             self.root = Some(root.path().to_owned());
         }

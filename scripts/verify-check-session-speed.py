@@ -193,30 +193,41 @@ def main():
     p.add_argument("--baseline-sha256",required=True)
     p.add_argument("--candidate",type=Path)
     p.add_argument("--candidate-sha256")
+    p.add_argument("--memo-control", action="store_true", help="same exact compiler with only successful ownership memo disabled versus default")
     a=p.parse_args()
     require(os.name=="posix","portable POSIX supervisor only")
     base=a.baseline.resolve(strict=True)
     require(digest(base)==a.baseline_sha256,"baseline hash mismatch")
     require((a.candidate is None)==(a.candidate_sha256 is None),"candidate requires exact hash")
+    require(not a.memo_control or a.candidate is None,"choose explicit candidate or same-compiler memo control")
     with tempfile.TemporaryDirectory(prefix="wang-check-speed-") as tmp:
         work=Path(tmp).resolve()
         env=os.environ.copy();env.update({"WANG_HOME":str(work/"home"),"WANG_WATCH_STATS":"1",
             "WANG_SANDBOX":str(work),"TMPDIR":str(work)})
+        env.pop("WANG_CHECK_OWNERSHIP_MEMO",None);env.pop("WANG_CHECK_BODY_REPLAY",None)
         origin=corpus(work)
-        baseline,replies=experiment(base,work,env,origin)
-        historical, historical_replies=historical_negative(base,work,env)
+        baseline_env=env if not a.memo_control else dict(env,WANG_CHECK_OWNERSHIP_MEMO="0")
+        baseline,replies=experiment(base,work,baseline_env,origin)
+        historical, historical_replies=historical_negative(base,work,baseline_env)
         results={"format":"wang-check-speed/1","fixture":{"modules":5,"functions":4*FUNCTIONS+1,
             "warmFrames":WARM,"sourceSha256":hashlib.sha256("".join(origin[k] for k in sorted(origin)).encode()).hexdigest()},"baseline":baseline, "historicalBaseline":historical}
-        if a.candidate:
-            candidate=a.candidate.resolve(strict=True)
-            require(digest(candidate)==a.candidate_sha256,"candidate hash mismatch")
+        if a.candidate or a.memo_control:
+            candidate=base if a.memo_control else a.candidate.resolve(strict=True)
+            candidate_hash=a.baseline_sha256 if a.memo_control else a.candidate_sha256
+            require(digest(candidate)==candidate_hash,"candidate hash mismatch")
             measured,actual=experiment(candidate,work,env,origin)
             require(actual==replies,"baseline/candidate exact frame bytes diverged")
             results["candidate"]=measured
             history, actual_history=historical_negative(candidate,work,env)
             require(actual_history==historical_replies,"historical baseline/candidate strict diagnostics differ")
             results["historicalCandidate"]=history
-            require(digest(candidate)==a.candidate_sha256,"candidate changed")
+            if a.memo_control:
+                disabled=[x["stats"] for x in baseline["frames"] if x["phase"]=="warm"]
+                enabled=[x["stats"] for x in measured["frames"] if x["phase"]=="warm"]
+                require(all(x.get("ownership_hits")==0 and x.get("ownership_checks")==1 for x in disabled),"disabled memo must perform ownership checks")
+                require(all(x.get("ownership_hits")==1 and x.get("ownership_checks")==0 for x in enabled),"default memo must avoid repeated ownership checks")
+                results["control"]="same-compiler WANG_CHECK_OWNERSHIP_MEMO=0 vs default; all strict checks remain"
+            require(digest(candidate)==candidate_hash,"candidate changed")
         require(digest(base)==a.baseline_sha256,"baseline changed")
         print(json.dumps(results,separators=(",",":")))
 

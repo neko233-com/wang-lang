@@ -281,3 +281,17 @@ fn successful_ownership_memo_requires_same_graph_and_mode_and_never_reuses_failu
     assert_eq!(session.ownership_memo.stats.checks, 7);
     assert_eq!(session.ownership_memo.stats.hits, 3);
 }
+
+#[test]
+fn disabled_ownership_memo_still_runs_full_ownership_check_on_same_graph() {
+    let f = Tree::new();
+    let input = f.input("app");
+    let mut session = Session::new();
+    session.ownership_memo.reuse = false;
+    compare(&mut session, &input, OwnershipMode::Strict, true);
+    compare(&mut session, &input, OwnershipMode::Strict, true);
+    assert_eq!(session.checker.check_stats().hits, 1);
+    assert_eq!(session.ownership_memo.stats.checks, 2);
+    assert_eq!(session.ownership_memo.stats.hits, 0);
+    assert!(session.ownership_memo.remembered.is_none());
+}

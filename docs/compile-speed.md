@@ -119,3 +119,56 @@ nor a native build speed claim. The candidate still checks all 241
 bodies on that class-bearing leaf mutation. Next same-compiler
 cache-disable control and carefully bounded direct imported scalar
 interface reuse must be measured separately.
+
+## Same-compiler controls and checked imported scalar interface replay
+
+Exact Wang 1.0.10 compiler SHA-256
+`fa4ad0eb8b79f538e8a2b9284b0996d23726175225447dc825b601b45eec1efd`.
+Both controls disable only the specific reuse, **never** checking:
+`WANG_CHECK_OWNERSHIP_MEMO=0` and `WANG_CHECK_BODY_REPLAY=0`.
+They are process-local debugging/measurement controls.
+
+- Ownership projection control (241 functions, 5 modules, 12 warm requests):
+  disabled → default warm median **2.365 → 0.754 ms**, max 2.716 → 0.992 ms;
+  ownership passes 1 → 0 and hits 0 → 1 on each warm response. All 21
+  responses match exactly, six unique ordinary cold states per mode and
+  historical strict failures 2/2 each; unchanged initial/cold and changed
+  graph still check. Cold one-shot 37.944 → 29.821 ms and actual leaf
+  14.764 → 14.143 ms are small observations, not cold/build claims.
+- New imported scalar replay: a private, ordinary synchronous signed-i64
+  body may replay exact checked slots for direct source-file-qualified
+  public ordinary i64 calls. The current target module/name/parameter
+  names and types/result, source-file import edge, exact body range and
+  source identity are checked again, with bounded private proofs. The
+  edited leaf always checks from scratch; global effect/ownership checks
+  run on the actual changed graph. Declaration/signature changes, shifted
+  slots, unsupported bodies, import changes and failed admission fall
+  back. No IR, generated code, persistent cache or arbitrary public
+  body/nominal/generic claim. The core regression compares cold checked
+  types/resolutions and actual source VM/WBC output after changed leaf
+  implementation and alias, with signature and invalid-leaf rejection.
+- Actual five-module, 185-function synthetic fixture SHA-256
+  `55de853637cceabc704411ef5a9274a68dece7d01ce3d07e6acac000690716f6`.
+  Eight actual leaf edits with 180 private ordinary lowercase wrappers
+  (initial PascalCase fixture inadvertently made wrappers public, so it
+  correctly had zero hits; it is not the measured workload).
+  Run `python3 scripts/verify-check-interface-speed.py --compiler PATH --compiler-sha256 SHA`.
+  Every response byte matches between the two modes and independent cold
+  checks (11 frames and 11 cold checks per mode).
+  Disabled → default body checks **185 → 5**, replays **0 → 180** on
+  every leaf edit; both run ownership once; signature rejection replays 0.
+
+| Scope | Disabled | Default |
+| --- | ---: | ---: |
+| Leaf wall median (8 edits) | 3.477 ms | 3.280 ms |
+| Leaf wall maximum | 3.776 ms | 3.581 ms |
+| Leaf body phase (raw range) | 1072–1214 μs | 805–845 μs |
+| Initial request | 11.392 ms | 11.873 ms |
+
+The observed leaf median reduction is about 5.7%, not a general build
+speedup. Recording eligibility has an initial cost (body phase 1202 →
+2266 μs); the strict check-session scope benefits only if repeated eligible
+edits amortize it. Public wrappers remain ineligible. A full checked
+interface/export query graph and persisted native build artifacts remain
+separate work. Exact core parse-cache tests 23/23 and CLI check-session
+8/8 both passed on this compiler. No broader frozen production signoff.

@@ -2561,7 +2561,7 @@ impl Checker {
         // checker rows. Reconstruct them from that original source body.
         let scoped_creator=scoped_callable::creator_body(body);
         let replayed = !scoped_creator && typed_outer.is_none() && self.diagnostics.is_empty() && watch.as_deref_mut()
-            .is_some_and(|session| session.replay(f, &mut self.types, &mut self.resolutions));
+            .is_some_and(|session| session.replay(f, &self.modules[f.module], &self.functions, &mut self.types, &mut self.resolutions));
         if !replayed {
             self.check_block(body, true);
             if f.ret != Type::Void
@@ -2581,7 +2581,7 @@ impl Checker {
             if let Some(session) = watch {
                 session.stats.checked += 1;
                 if !scoped_creator&&self.diagnostics.is_empty() {
-                    session.record(f, &self.types, &self.resolutions);
+                    session.record(f, &self.modules[f.module], &self.functions, &self.types, &self.resolutions);
                 }
             }
         }

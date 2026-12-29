@@ -1,5 +1,6 @@
-//! Private source-watch replay. Only checked, closed signed-integer body slots
-//! can be copied; no declaration, diagnostics, IR, or program is cached here.
+//! Private source-watch replay. Only checked signed-i64 body slots with exact
+//! local arithmetic/direct imported scalar interfaces can be copied; no
+//! declaration, diagnostics, IR, or program is cached here.
 use std::ops::Range;
 
 use super::*;
@@ -8,6 +9,7 @@ use crate::ir::{Code, Compute, Integer};
 const MAX_FUNCTIONS: usize = 4096;
 const MAX_DIRTY_DECLARATIONS: usize = 256;
 const MAX_BODY_EXPRESSIONS: usize = 512;
+const MAX_IMPORTED_CALLS: usize = 16;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct WatchBodyStats {
@@ -22,8 +24,36 @@ struct BodyRange {
     span: Span,
 }
 
+#[derive(Clone)]
+struct ImportedCallBoundary {
+    alias: String,
+    key: String,
+    module: usize,
+    name: String,
+    params: Vec<(String, Type)>,
+    ret: Type,
+}
+
+impl ImportedCallBoundary {
+    fn matches(&self, owner: &ModuleUnit, functions: &HashMap<String, FnDef>) -> bool {
+        owner.source_file_aliases.contains(&self.alias)
+            && owner.aliases.get(&self.alias) == Some(&self.module)
+            && functions.get(&self.key).is_some_and(|target| {
+                imported_scalar_target(target) && target.module == self.module
+                    && target.name == self.name && target.params == self.params
+                    && target.ret == self.ret
+            })
+    }
+}
+
+#[derive(Clone)]
+struct BodyProof {
+    range: BodyRange,
+    calls: Vec<ImportedCallBoundary>,
+}
+
 #[derive(Default)]
-pub(crate) struct BodyProofs(HashMap<String, BodyRange>);
+pub(crate) struct BodyProofs(HashMap<String, BodyProof>);
 
 pub(crate) struct WatchBodyCheck<'a> {
     allow_replay: bool,
@@ -70,11 +100,15 @@ impl<'a> WatchBodyCheck<'a> {
         });
     }
 
-    pub(super) fn replay(&mut self, f: &FnDef, types: &mut [Type], res: &mut [Res]) -> bool {
+    pub(super) fn replay(&mut self, f: &FnDef, owner: &ModuleUnit, functions: &HashMap<String, FnDef>,
+        types: &mut [Type], res: &mut [Res]) -> bool {
         let Some((old, receipts, dirty)) = self.prior else { return false };
         if f.module == dirty || !is_candidate(f) { return false; }
         let Some(current) = self.ranges.get(&f.key) else { return false };
-        if receipts.0.get(&f.key) != Some(current) { return false; }
+        let Some(proof) = receipts.0.get(&f.key) else { return false };
+        if &proof.range != current || !proof.calls.iter().all(|call| call.matches(owner, functions)) {
+            return false;
+        }
         let Some(before) = old.functions.get(&f.key) else { return false };
         if f.module != before.module || f.params != before.params || f.ret != before.ret
             || f.span != before.span || !is_candidate(before) {
@@ -91,26 +125,59 @@ impl<'a> WatchBodyCheck<'a> {
         }
         new_types.clone_from_slice(old_types);
         new_res.clone_from_slice(old_res);
-        self.proven.0.insert(f.key.clone(), current.clone());
+        self.proven.0.insert(f.key.clone(), proof.clone());
         self.stats.replayed += 1;
         true
     }
 
-    pub(super) fn record(&mut self, f: &FnDef, types: &[Type], res: &[Res]) {
+    pub(super) fn record(&mut self, f: &FnDef, owner: &ModuleUnit, functions: &HashMap<String, FnDef>,
+        types: &[Type], res: &[Res]) {
         if !self.allow_replay || !is_candidate(f) { return; }
         let Some(range) = self.ranges.get(&f.key) else { return };
+        let Some(sites) = closed(f) else { return };
+        if sites.len() > MAX_IMPORTED_CALLS { return; }
+        let mut calls = Vec::with_capacity(sites.len());
+        let mut call_slots = HashSet::new();
+        let mut qualification_slots = HashSet::new();
+        for site in sites {
+            let call = site.call as usize;
+            let qualifiers = [site.callee as usize, site.base as usize];
+            if !range.slots.contains(&call) || !call_slots.insert(call)
+                || !qualifiers.iter().all(|slot| range.slots.contains(slot) && qualification_slots.insert(*slot)) {
+                return;
+            }
+            let Some(Res::Fn { module, name, is_extern: false, dll: None, take_params, mutable_params }) = res.get(call)
+                else { return };
+            if *module == f.module || name != &site.name || !take_params.is_empty() || !mutable_params.is_empty()
+                || !owner.source_file_aliases.contains(&site.alias)
+                || owner.aliases.get(&site.alias) != Some(module) { return; }
+            if site.alias.len() > 128 || name.len() > 128 { return; }
+            let key = format!("m{module}::{name}");
+            let Some(target) = functions.get(&key) else { return };
+            if !imported_scalar_target(target) || target.module != *module || target.name.as_str() != name.as_str()
+                || target.params.len() != site.arity { return; }
+            calls.push(ImportedCallBoundary { alias: site.alias, key, module: *module, name: name.clone(),
+                params: target.params.clone(), ret: target.ret.clone() });
+        }
         let (Some(types), Some(res)) = (types.get(range.slots.clone()), res.get(range.slots.clone()))
             else { return };
-        if closed(f) && types.iter().all(|ty| matches!(ty, Type::Int(IntTy::I64) | Type::LitInt(_)))
-            && res.iter().all(|res| matches!(
-                res, Res::None | Res::Compute { op: Compute {
-                    code: Code::Constant(_) | Code::Binary(BinOp::Add | BinOp::Sub | BinOp::Mul),
-                    integer: Some(Integer::Signed(IntTy::I64)),
-                    ..
-                }}
-            )) {
-            self.proven.0.insert(f.key.clone(), range.clone());
+        for (i, (ty, resolution)) in types.iter().zip(res).enumerate() {
+            let slot = range.slots.start + i;
+            if qualification_slots.contains(&slot) {
+                // A module alias and its qualified callee are syntax-only,
+                // not values, methods, captures or separately evaluated expressions.
+                if *ty != Type::Void || !matches!(resolution, Res::None) { return; }
+                continue;
+            }
+            if !matches!(ty, Type::Int(IntTy::I64) | Type::LitInt(_)) { return; }
+            if call_slots.contains(&slot) {
+                if !matches!(resolution, Res::Fn { .. }) { return; }
+            } else if !matches!(resolution, Res::None | Res::Compute { op: Compute {
+                code: Code::Constant(_) | Code::Binary(BinOp::Add | BinOp::Sub | BinOp::Mul),
+                integer: Some(Integer::Signed(IntTy::I64)), ..
+            }}) { return; }
         }
+        self.proven.0.insert(f.key.clone(), BodyProof { range: range.clone(), calls });
     }
 
     pub(crate) fn into_proofs(self) -> Option<BodyProofs> {
@@ -143,35 +210,65 @@ fn is_candidate(f: &FnDef) -> bool {
         && f.ret == Type::Int(IntTy::I64)
 }
 
-fn closed(f: &FnDef) -> bool {
-    let Some((last, leading)) = f.body.as_ref()
-        .filter(|body| body.stmts.len() <= 64).and_then(|body| body.stmts.split_last()) else {
-        return false;
-    };
+// Direct calls are proven separately against the checked resolution and
+// exact current target boundary. Restrict them to imported public ordinary
+// free i64 functions; no dynamic/nominal/generic/async or ownership effects.
+fn imported_scalar_target(f: &FnDef) -> bool {
+    f.is_pub && f.key == format!("m{}::{}", f.module, f.name) && f.body.is_some()
+        && !f.is_async && !f.is_extern && f.dll.is_none()
+        && f.generic_instance.is_none() && f.type_params.is_empty() && f.annotations.is_empty()
+        && f.take_params.is_empty() && f.mutable_params.is_empty()
+        && f.params.len() <= 16 && f.params.iter().all(|(name, ty)| name.len() <= 128 && *ty == Type::Int(IntTy::I64))
+        && f.ret == Type::Int(IntTy::I64)
+}
+
+struct CallSite {
+    call: ExprId,
+    callee: ExprId,
+    base: ExprId,
+    alias: String,
+    name: String,
+    arity: usize,
+}
+
+fn closed(f: &FnDef) -> Option<Vec<CallSite>> {
+    let (last, leading) = f.body.as_ref()
+        .filter(|body| body.stmts.len() <= 64)?.stmts.split_last()?;
     let mut locals: HashMap<&str, bool> = f.params.iter().map(|(name, _)| (name.as_str(), false)).collect();
+    let mut calls = Vec::new();
     for stmt in leading {
         match stmt {
             Stmt::Let { name, mutable, ty: None, init, .. }
-                if expression(init, &locals) && !locals.contains_key(name.as_str()) =>
+                if expression(init, &locals, &mut calls) && !locals.contains_key(name.as_str()) =>
             {
                 locals.insert(name, *mutable);
             }
             Stmt::Assign { target, op: AssignOp::Set, value, .. }
                 if matches!(&target.kind, ExprKind::Ident(name)
                     if locals.get(name.as_str()) == Some(&true))
-                    && expression(value, &locals) => {}
-            _ => return false,
+                    && expression(value, &locals, &mut calls) => {}
+            _ => return None,
         }
     }
-    matches!(last, Stmt::Return { value: Some(value), .. } if expression(value, &locals))
+    matches!(last, Stmt::Return { value: Some(value), .. } if expression(value, &locals, &mut calls))
+        .then_some(calls)
 }
 
-fn expression(expr: &Expr, locals: &HashMap<&str, bool>) -> bool {
+fn expression(expr: &Expr, locals: &HashMap<&str, bool>, calls: &mut Vec<CallSite>) -> bool {
     match &expr.kind {
         ExprKind::Int(_) => true,
         ExprKind::Ident(name) => locals.contains_key(name.as_str()),
         ExprKind::Binary { op: BinOp::Add | BinOp::Sub | BinOp::Mul, left, right } =>
-            expression(left, locals) && expression(right, locals),
+            expression(left, locals, calls) && expression(right, locals, calls),
+        ExprKind::Call { callee, args } => {
+            let ExprKind::Field { base, name } = &callee.kind else { return false };
+            let ExprKind::Ident(alias) = &base.kind else { return false };
+            if locals.contains_key(alias.as_str()) || args.len() > 16
+                || !args.iter().all(|arg| expression(arg, locals, calls)) { return false; }
+            calls.push(CallSite { call: expr.id, callee: callee.id, base: base.id,
+                alias: alias.clone(), name: name.clone(), arity: args.len() });
+            true
+        }
         _ => false,
     }
 }

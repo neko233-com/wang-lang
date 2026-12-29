@@ -39,10 +39,24 @@ struct OwnershipMemoStats {
 // reused. The loader/graph/lock/profile admission always precedes this lookup.
 // Weak identity prevents retaining obsolete checked generations or reusing an
 // allocator address after the graph dies. Ownership mode is part of the key.
-#[derive(Default)]
 struct OwnershipMemo {
+    reuse: bool,
     remembered: Option<(Weak<CheckedProject>, super::OwnershipMode, Value)>,
     stats: OwnershipMemoStats,
+}
+
+impl Default for OwnershipMemo {
+    fn default() -> Self {
+        Self { reuse: reuse_enabled("WANG_CHECK_OWNERSHIP_MEMO"), remembered: None, stats: OwnershipMemoStats::default() }
+    }
+}
+
+fn reuse_enabled(name: &str) -> bool {
+    std::env::var_os(name).as_deref() != Some(std::ffi::OsStr::new("0"))
+}
+
+fn session_checker() -> SourceWatchSession {
+    SourceWatchSession::local_only_with_body_replay_mode(reuse_enabled("WANG_CHECK_BODY_REPLAY"))
 }
 
 impl OwnershipMemo {
@@ -51,7 +65,7 @@ impl OwnershipMemo {
     fn check(&mut self, program: &Arc<CheckedProject>, mode: super::OwnershipMode) -> Result<Value, Vec<Diagnostic>> {
         let generation = Arc::downgrade(program);
         if let Some((previous, previous_mode, value)) = &self.remembered {
-            if *previous_mode == mode && previous.ptr_eq(&generation) {
+            if self.reuse && *previous_mode == mode && previous.ptr_eq(&generation) {
                 self.stats.hits = self.stats.hits.saturating_add(1);
                 return Ok(value.clone());
             }
@@ -61,8 +75,8 @@ impl OwnershipMemo {
         let result = check_result(program, mode);
         self.stats.elapsed_us = self.stats.elapsed_us.saturating_add(elapsed_us(start));
         match &result {
-            Ok(value) => self.remembered = Some((generation, mode, value.clone())),
-            Err(_) => self.clear(),
+            Ok(value) if self.reuse => self.remembered = Some((generation, mode, value.clone())),
+            Ok(_) | Err(_) => self.clear(),
         }
         result
     }
@@ -83,7 +97,7 @@ struct Session {
 
 impl Session {
     fn new() -> Self {
-        Self { checker: SourceWatchSession::local_only_with_body_replay(), project: None, last_success: None, ownership_memo: OwnershipMemo::default() }
+        Self { checker: session_checker(), project: None, last_success: None, ownership_memo: OwnershipMemo::default() }
     }
 
     fn check(&mut self, input: &Input, ownership: super::OwnershipMode) -> Result<Value, Vec<Diagnostic>> {

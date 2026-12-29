@@ -926,3 +926,78 @@ fn source_watch_lock_baseline_uses_the_validated_windows_cache_root() {
     assert!(initial.watch_paths.contains(&lock));
     assert_ne!(changed, baseline);
 }
+
+#[test]
+fn exact_imported_scalar_interface_replays_unchanged_caller_and_recompiles_leaf() {
+    use wang_core::hybrid::{build::build_wbc_executable, bytecode::Value as BcValue, vm::HybridRegistry};
+    use wang_core::wanglib::ArchiveTarget;
+    let fixture = Probe::new();
+    let main = r#"
+import "clean.wang" as Clean;
+pub fn Probe(seed: int) -> int { return Clean.Value(seed); }
+fn main() { Io.Println(Probe(1)); }
+"#;
+    let clean = r#"
+import "value.wang" as Leaf;
+fn cached(seed: int) -> int { return Leaf.Get(seed) * 2; }
+pub fn Value(seed: int) -> int { return cached(seed); }
+"#;
+    fixture.write("main.wang", main);
+    fixture.write("clean.wang", clean);
+    fixture.write("value.wang", "pub fn Get(seed: int) -> int { return seed + 3; }");
+    let project = fixture.project();
+    let mut session = SourceWatchSession::local_only_with_body_replay();
+    let first = session.build_project(&project, None).unwrap();
+    assert_eq!(session.body_stats().unwrap().replayed, 0);
+    let execute_wbc = |build: &Build| -> BcValue {
+        let (_, bytes, report) = build_wbc_executable(build, ArchiveTarget::Server).unwrap();
+        assert!(report.aot_only.is_empty(), "{report:?}");
+        let mut registry = HybridRegistry::new();
+        registry.load(&bytes).unwrap();
+        let export = registry.export_names().into_iter().find(|name| name.ends_with(".Probe")).unwrap();
+        registry.call_export(&export, &[BcValue::I64(1)]).unwrap()
+    };
+    assert_eq!(execute_wbc(&first), BcValue::I64(8));
+
+    // Same checked, explicit public leaf boundary and slots. The changed
+    // implementation must be compiled from the new graph, not cached.
+    fixture.write("value.wang", "pub fn Get(seed: int) -> int { return seed + 4; }");
+    let warm = session.build_project(&project, None).unwrap();
+    let cold = build_project(&project, None).unwrap();
+    assert_eq!(session.body_stats().unwrap().replayed, 1);
+    assert!(!Arc::ptr_eq(&first.program, &warm.program));
+    assert_eq!(warm.program.types, cold.program.types);
+    assert_eq!(warm.program.resolutions, cold.program.resolutions);
+    assert_eq!(execute_wbc(&warm), BcValue::I64(10));
+    assert_eq!(execute_wbc(&cold), BcValue::I64(10));
+    let mut vm = Vm::new(BufferHost::new());
+    vm.load(Arc::clone(&warm.program), false).unwrap();
+    assert_eq!(vm.run().unwrap(), 0);
+    assert_eq!(vm.host().take_out(), "10\n");
+    assert_eq!(output(cold), "10\n");
+
+    // ABI/header change invalidates every replay through compare_generation.
+    fixture.write("value.wang", "pub fn Get(seed: int, other: int) -> int { return seed + 4; }");
+    let fail = |e: Vec<wang_core::Diagnostic>| wang_core::source::render_diagnostics(&e);
+    let rejection = fail(session.build_project(&project, None).err().unwrap());
+    assert_eq!(rejection, fail(build_project(&project, None).err().unwrap()));
+    assert_eq!(session.body_stats().unwrap().replayed, 1);
+
+    // Body-only edit to malformed leaf is still rejected (no stale success).
+    fixture.write("value.wang", "pub fn Get(seed: int) -> int { return \"bad\"; }");
+    let rejection = fail(session.build_project(&project, None).err().unwrap());
+    assert_eq!(rejection, fail(build_project(&project, None).err().unwrap()));
+
+    // Alias rebinding to another identical source must not replay stale target.
+    fixture.write("value.wang", "pub fn Get(seed: int) -> int { return seed + 4; }");
+    fixture.write("other.wang", "pub fn Get(seed: int) -> int { return seed + 7; }");
+    fixture.write("clean.wang", &clean.replace("value.wang", "other.wang"));
+    let before = session.body_stats().unwrap().replayed;
+    let changed = session.build_project(&project, None).unwrap();
+    let cold = build_project(&project, None).unwrap();
+    assert_eq!(session.body_stats().unwrap().replayed, before);
+    assert_eq!(changed.program.types, cold.program.types);
+    assert_eq!(changed.program.resolutions, cold.program.resolutions);
+    assert_eq!(execute_wbc(&changed), BcValue::I64(16));
+    assert_eq!(output(changed), "16\n");
+}

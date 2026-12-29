@@ -105,7 +105,13 @@ impl SourceWatchSession {
     /// Enable closed, process-local body replay in trusted local trees.
     /// Import discovery and authority checks still run on each attempt.
     pub fn local_only_with_body_replay() -> Self {
-        Self { local_only: true, ..Self::with_body_replay(true) }
+        Self::local_only_with_body_replay_mode(true)
+    }
+
+    /// Measure/check without replay while retaining exactly the same
+    /// local-only authority and ordinary full body checking.
+    pub fn local_only_with_body_replay_mode(reuse: bool) -> Self {
+        Self { local_only: true, ..Self::with_body_replay(reuse) }
     }
 
 
