@@ -113,7 +113,7 @@
     {
       "id": "ir",
       "status": "implementation-gap",
-      "evidence": "Checked statement/constructor/match/store plans and bounded VM/native control-flow differential.",
+      "evidence": "Checked statement/constructor/match/store plans and bounded VM/native control-flow differential. Scoped scalar snapshot closure 75b8338f and local runtime-selected named scalar delegates d6f585b4, checked exact WBC descriptors/real indirect native calls; actual Mac strict three-lane2/2 for delegates.",
       "gap": "Not all source and WBC/native paths use common typed IR; exceptional edges/unwind, closures, broad generics/task paths and cleanup not unified.",
       "paths": [
         "crates/wang-core/tests/ir_flow_contract.rs",
@@ -122,7 +122,11 @@
         "crates/wang-core/tests/executable_match_plan.rs",
         "crates/wang-cli/tests/scalar_register_vm.rs",
         "crates/wang-cli/tests/fallible_checked_statements.rs",
-        "tests/IrFlowContract.test.wang"
+        "tests/IrFlowContract.test.wang",
+        "crates/wang-core/tests/scoped_scalar_closure.rs",
+        "crates/wang-cli/tests/scoped_scalar_closure.rs",
+        "crates/wang-core/tests/runtime_scalar_delegate.rs",
+        "tests/RuntimeScalarDelegate.test.wang"
       ]
     },
     {
@@ -256,7 +260,7 @@
     {
       "id": "modules",
       "status": "implementation-gap",
-      "evidence": "Pinned Git root/subpackages, paths, semver selection, local graph why, secure HTTPS fixture and pruning support; explicit reachable historical snapshot a1e0a916 and peer exact compatible lock convergence. Agent context-batch single checked local graph 45c41543 is not a persistent/cross-package index.",
+      "evidence": "Pinned Git root/subpackages, paths, semver selection, local graph why, secure HTTPS fixture and pruning support; explicit reachable historical snapshot a1e0a916 and peer exact compatible lock convergence. Agent context-batch single checked local graph 45c41543 is not a persistent/cross-package index. Explicit cold multi-source root/member all-pinned acquisition cc71171a, real HTTPS fixture3/3 and public Redis/jobs cold→offline strict/native/VM consumer b55b8884; no implicit cross-source acquisition or general solver.",
       "gap": "General transitive/monorepo conflict and offline lock restoration on both hosts; private Windows ACL/enterprise Git and consumed-package artifact isolation pending.",
       "paths": [
         "crates/wang-core/tests/ambiguous_git_lock.rs",
@@ -389,7 +393,7 @@
     {
       "id": "capabilities",
       "status": "ready-for-domain-recheck",
-      "evidence": "Checker/host admission, symlink/junction and revoke historical gates; atomic no-replace publish Mac/Linux scope; bounded raw file range 79351c35 actual Mac VM/WBC/native and Linux x64 static; actual NEKO233 exact raw/large read repair 1a4ce97f (no Windows >32-bit sparse proof).",
+      "evidence": "Checker/host admission, symlink/junction and revoke historical gates; atomic no-replace publish Mac/Linux scope; bounded raw file range 79351c35 actual Mac VM/WBC/native and Linux x64 static; actual NEKO233 exact raw/large read repair 1a4ce97f (no Windows >32-bit sparse proof). Held-source same-parent Win64 fixed NTFS no-replace rename 086617a9 actual NEKO233 scoped success/refusal/race, Mac explicit Unsupported1/1; no cross-parent or fallback.",
       "gap": "Repeat checker + runtime deny, path escape and revoke on actual frozen hosts. Windows unknown/current and platform-specific path policy not inferred from PE cross-link.",
       "paths": [
         "crates/wang-core/tests/capability_gate.rs",
@@ -399,7 +403,9 @@
         "crates/wang-core/tests/fs_grants.rs",
         "crates/wang-cli/tests/sandbox_fs.rs",
         "crates/wang-cli/tests/wbc_sys_dominance.rs",
-        "tests/AtomicTextSave.test.wang"
+        "tests/AtomicTextSave.test.wang",
+        "crates/wang-cli/tests/fs_rename_new_atomic.rs",
+        "scripts/verify-fs-rename-new-atomic.ps1"
       ]
     }
   ]

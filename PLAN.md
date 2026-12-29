@@ -57,6 +57,7 @@
 ### 1.4 闭包、委托与函数值
 
 - [x] `75b8338f`：受检局部标量快照闭包，直接作用域调用、精确拒绝逃逸等不支持形态；实际 Mac strict VM/WBC/native 与 Linux x64 静态夹具通过。
+- [x] `d6f585b4` 真实局部运行时具名标量委托：同签名复制/赋值、0–4 个窄/宽整数、bool/浮点实参及标量/void 返回；WBC 代际句柄/规范值校验、native 有类型间接调用。Mac strict+VM/WBC/native 各2/2，核心定向4/4、内部2/2；显式函数参数返回、环境捕获、逃逸、FFI 与全平台仍单独待验（[委托契约](docs/runtime-scalar-delegate.md)）。
 - [ ] 一般匿名函数/闭包、引用捕获、逃逸与跨线程限制、ABI/调用约定、热更换代后的旧闭包寿命。
 - [ ] 命名函数引用之外的一等委托/函数值调用与错误处理；保持 `@NoAlloc` 等证明边界不被静默破坏。
 
@@ -97,6 +98,7 @@
 - [x] 34 包清单指定的每个直接测试文件已有历史 VM/native/WBC 逐例证据；当前 `a5b0787e` + `6b260480` 完成严格 import 修复（34/34），不是当前冻结候选的全库重测。见[审计表](docs/builtin-package-audit.md)、[所有权模型](docs/ownership-model.md)。最终在同一 Rust 工作区门禁使用 `WANG_WBC_STDLIB_FULL=1` 扩大现有 WBC stdlib suite，不重复整套测试；`719fa20b` 已有实际 `wang test --wbc --strict --result-json`（Mac 4/4 + VM 相邻 9/9），稳定检查身份、完整镜像无 fallback、每例子进程限时；Linux 缓存工具链实际离线预检，但确切 CLI 缓存已旧、缺依赖，完整 root 同候选 VM/native/WBC 差分与 Windows/Linux 新 runner 执行仍待。无需因已实现入口虚报全量签收。
 - [x] `129d0d4b`：有界资源虚拟路径/GUID 配对索引，接受精确 32/36 十六进制形式、归一化 32 小写、拒绝 nil/重复/路径冲突，保留原始位置并二分查找；VM/native 各 15/15，实际 CLI VM/WBC/native 1/1；不读取磁盘，不生成 GUID，不宣称 TB 实盘或跨页唯一（[文件规范](docs/fs.md)）。
 - [x] `3fd4e214` 独立 8 MiB 限额完整资产读取（旧 1 MiB 不扩容）；新增原始 `fs.read_byte_range` 非负 int64 偏移、最多 1 MiB、检查溢出及 held-file 路径权限、错误返回稳定完整名称、成功无 JSON/hex；实际 Mac strict VM/WBC/native、WBC import-only、malformed gate 1/1、Linux x64 静态原生通过，>32 位稀疏逻辑 4 GiB 实际 4 KiB。Win64 初次跨主机 PE 真实失败（Types 源标记过期），修复后同一源范围在 NEKO233 两条原生夹具均 exit0；仅小偏移与 1.05 MiB 输入，非 Win64 全量、超 32 位偏移或 WBC/VM 签收。所有宿主 Win64 链接拒绝过期 Types 对象。无跨调用快照、TB 实盘或零拷贝性能签收（[文件规范](docs/fs.md)）。
+- [x] `086617a9` 可恢复持有源的同目录 no-replace rename：Windows x64 默认原生、本地固定 NTFS、write/delete/traverse、源与祖先身份及目标不存在守卫；NEKO233 实际 same-parent/nested cwd/race/negative 通过，Mac 明确 Unsupported 1/1；source VM/WBC/POSIX、跨目录、跨卷、目录移动均拒绝，不以覆盖/copy-delete 回退，非持久事务签收（[文件规范](docs/fs.md)）。
 
 ### 2.2 包与依赖
 
@@ -105,6 +107,7 @@
 - [x] `d63492ab`：`git_package.require` 可在一个仓库的多个直接子目录包之间选最高共同稳定标签（含同来源根包区间依赖）；显式 `--install --commit` 仍核准准确提交，只发布一次不可变 checkout；普通已安装成员图无锁不联网，已有直系区间锁不一致整批拒绝。macOS HTTPS fixture 7/7 + root 稳定选版 3/3，收紧分裂锁定向 1/1；重叠范围选 v1.2.3、两模块锁与离线运行、错误提交/无交集/冲突锁保留。不承诺全图远程自动求解/更新。
 - [x] `64761b89`：只读有界 `wang cache inspect`，可配置 WANG_HOME/pkg 分槽/独立 generation、逻辑字节数（非实际占用或释放估算）、截断/不完整统计；Mac 实际 CLI 小样本 4/4，无删除、无真实用户缓存扫描（[包文档](docs/packages.md)）。
 - [x] `a1e0a916`：明确 `--reachable` 历史分支安装，仅同一授权 origin/named branch；32/128/512 深度加深，校验不变 tip 及真实祖先、全精确 commit，离线再验证；tag/require 仍精确，锁不自动前移，无任意 SHA 获取。实际 HTTPS 正/反及既有回归；`880a9ff1` 验证冷 HTTP/AI 历史依赖重现（[包文档](docs/packages.md)）。深度界限非磁盘/字节配额。
+- [x] `cc71171a` / `b55b8884`：显式 cold multi-source 根包/成员包 1–32 个精确仓库别名及提交，完整检查后单次原子 v3 锁提交，拒绝重复/不可达/冲突、缓存离线显式复用。真实 HTTPS fixture3/3；实际独立公开 Redis/jobs 两仓精确冷缓存→禁网 strict、VM/native lease lifecycle，非隐式跨源拉取或全图 solver/平台签收（[包文档](docs/packages.md)）。
 - [ ] 私有源认证补证：Windows 文件 ACL 验证前显式拒绝该入口；Linux x64 实跑、真实企业 Git 服务、Bearer/OAuth/SSO 等按实际支持范围验证，不把 loopback 合成认证冒充公网私有服务。
 - [ ] manifest/锁校验的剩余边界：已有 `afd2521e` 原子发布根锁/冲突守卫；继续覆盖错误输入、并发锁冲突、离线约束与失败回滚，不能把该提交当完整包管理签收。
 
@@ -124,7 +127,7 @@
 
 - [x] `00bd2dcf`：`wang refactor context-batch` 按输入顺序收集 1–16 个不同普通函数，共享一个源码快照 pin、预算总上限 32768 字节（每项至少 128），各自限制调用点；重复、无效、过期快照或越限则整批拒绝，不写/执行源码。macOS CLI 定向测试 4/4 通过（2 个新批量 + 2 个既有精确上下文测试）；后续批量实现构建一次受检图与调用索引，所有选择共用，最后重新读取整个快照拒绝中途变更。Mac 定向 CLI 5/5（16 项与独立查询完全一致、重复/预算/过期拒绝），core 仪器化测试 1/1（单次检查计数与中途修改）；不宣称跨请求持久增量缓存、泛型、方法或跨包查询（[Agent CLI](docs/agent-cli.md)）。
 - [x] `a559bdc4`：双语 API HTML/JSON 自动生成，该次 1,045 个标准库公开声明索引（25 个有双语语义说明、1,020 个仅结构化条目；未覆盖宿主与外部库）；以 `semanticMetadata` 判断是否仍需阅读实际源码/测试。仓库生成物，不宣称网站已部署（[生成器](docs/api/README.md)）。
-- [x] `75096e01` 后续最新双语 HTML/JSON 1,266 个标准库公开声明索引；424 有双语说明（352 行为 + 72 内部状态/句柄警告）、842 结构化，所有中英稳定锚点与确定性 Preview/Check 通过，退役 SoA wrap 不再列出。不宣称网站部署或全部语义文档完成（[生成器](docs/api/README.md)）。
+- [x] 最新双语 HTML/JSON 1,267 个已注册标准库结构声明索引；579 有双语说明（480 行为 + 99 内部状态/句柄警告）、688 结构化，本阶段新增 155 项 FS/IO/JSON wire（含真实 Win64 同目录 held rename），全部英语/中文 1267 锚点与确定性 Preview/Check 通过。退役 SoA wrap 不再列出，不宣称网站部署或全部语义文档完成（[生成器](docs/api/README.md)）。
 - [x] 核心 35 个已注册 Agent 内置包已更新真实编译器索引（34 历史 implemented + 1 可选 partial tlsraw），外部 85 个独立仓库（46 官方目录、39 补充）均有公开 skill 发行证据；本机 84 个核对、1 个 JSON 精确远程 docs-only 发行，不改分歧本机源码。Agent skill 覆盖不是库生产验收（[skill 策略及收据](docs/library-agent-skills.md)）。
 - [x] `e3706a40`：`wang package-graph --why-package` 按精确相对包根解释本地已检查导入图；最短路径最多 64 跳，声明入边 0–64 与遗漏计数，不运行/改写/联网，同名不猜测。实际 Mac CLI 1/1（双父依赖、同名隔离、限额/拒绝）及环/不可达/歧义投影单测 1/1；非增量全仓索引（[Agent CLI](docs/agent-cli.md)）。
 - [x] `8f6386cc`：`wang explain` 新增 17 个确切私库、包版本、缓存、依赖解释、语法迁移、批量重构拒绝码，注册表 363 项有序唯一快照；不可变绑定修复建议用 `const`。实际 CLI 4/4、内部注册表 4/4；不是全部诊断覆盖（[Agent CLI](docs/agent-cli.md)）。

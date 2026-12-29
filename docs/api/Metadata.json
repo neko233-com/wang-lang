@@ -4664,6 +4664,1711 @@
         "summary": "内部构造时确定的接入截止上限。",
         "details": "Open 保存前置明文协商和 Upgrade 的固定上限；受支持方法不会延长。该字段内部可见，不得直接赋值、重建或修改句柄/状态。"
       }
+    },
+    {
+      "id": "fs::BoundedByteRead",
+      "en": {
+        "summary": "Bounded owned byte-read outcome.",
+        "details": "Check ok before using data; failure provides an empty buffer and error metadata. Use the 1 MiB or explicit large reader rather than constructing this record."
+      },
+      "zh-CN": {
+        "summary": "有界自有字节读取结果。",
+        "details": "先检查 ok 后使用 data；失败为空缓冲及错误元数据。通过 1 MiB 或显式大型读取器创建。"
+      }
+    },
+    {
+      "id": "fs::BoundedByteRead.data",
+      "en": {
+        "summary": "Owned bytes of the admitted file.",
+        "details": "Success returns all bytes; an empty success is distinct from failure by ok."
+      },
+      "zh-CN": {
+        "summary": "准入文件的自有字节。",
+        "details": "成功返回全部字节；通过 ok 区分空文件和失败。"
+      }
+    },
+    {
+      "id": "fs::BoundedByteRead.kind",
+      "en": {
+        "summary": "Stable filesystem error kind.",
+        "details": "Empty on success; failure can include InvalidLimit, LimitExceeded or a path/capability error."
+      },
+      "zh-CN": {
+        "summary": "稳定文件错误分类。",
+        "details": "成功为空；失败可能为 InvalidLimit、LimitExceeded 或路径/权限错误。"
+      }
+    },
+    {
+      "id": "fs::BoundedByteRead.ok",
+      "en": {
+        "summary": "Whether the whole bounded read succeeded.",
+        "details": "No partial data is delivered on a failure."
+      },
+      "zh-CN": {
+        "summary": "有界完整读取是否成功。",
+        "details": "失败不交付部分数据。"
+      }
+    },
+    {
+      "id": "fs::BoundedByteRead.path",
+      "en": {
+        "summary": "Path reported by a failed reader.",
+        "details": "Empty on success; do not treat the returned string as an authorization."
+      },
+      "zh-CN": {
+        "summary": "读取失败时报告的路径。",
+        "details": "成功为空；不能将它作为授权凭据。"
+      }
+    },
+    {
+      "id": "fs::Reader",
+      "en": {
+        "summary": "Text-stream owner facade.",
+        "details": "Create using open_reader; aliases share the cursor and close invalidates the token. Not a binary stream."
+      },
+      "zh-CN": {
+        "summary": "文本流拥有者门面。",
+        "details": "用 open_reader 创建；别名共享游标，关闭使令牌失效；非二进制流。"
+      }
+    },
+    {
+      "id": "fs::Reader.close()",
+      "en": {
+        "summary": "Release the read stream token.",
+        "details": "Does not delete the file; stale or invalid token is refused by the host."
+      },
+      "zh-CN": {
+        "summary": "释放读取流令牌。",
+        "details": "不删除文件；过期或无效令牌由宿主拒绝。"
+      }
+    },
+    {
+      "id": "fs::Reader.eof",
+      "en": {
+        "summary": "Internal last-read EOF flag.",
+        "details": "Use is_eof(); caller assignment cannot change the underlying host stream."
+      },
+      "zh-CN": {
+        "summary": "内部最近一次读取的 EOF 标记。",
+        "details": "使用 is_eof()；调用者赋值不能改变宿主流。"
+      }
+    },
+    {
+      "id": "fs::Reader.handle",
+      "en": {
+        "summary": "Internal opaque stream token.",
+        "details": "Do not save, forge, mutate or treat the number as an OS descriptor."
+      },
+      "zh-CN": {
+        "summary": "内部不透明流令牌。",
+        "details": "不要保存、伪造、修改或当作 OS 描述符。"
+      }
+    },
+    {
+      "id": "fs::Reader.is_eof()",
+      "en": {
+        "summary": "Return the last read's EOF observation.",
+        "details": "Initial value is false; it reflects read_chunk, not an independent filesystem query."
+      },
+      "zh-CN": {
+        "summary": "返回最近一次读取观察到的 EOF。",
+        "details": "初始化为 false；反映 read_chunk，不是独立的文件系统查询。"
+      }
+    },
+    {
+      "id": "fs::Reader.read_chunk(int64)",
+      "en": {
+        "summary": "Read a text chunk and update EOF.",
+        "details": "Request is clamped to 1–1,048,576 bytes; output is text, not binary-safe arbitrary bytes. Errors trap."
+      },
+      "zh-CN": {
+        "summary": "读取文本块并更新 EOF。",
+        "details": "请求限制在 1–1,048,576 字节；输出是文本，不保证任意二进制字节无损。错误 trap。"
+      }
+    },
+    {
+      "id": "fs::TextReadResult",
+      "en": {
+        "summary": "Recoverable whole-file text outcome.",
+        "details": "Use read_text_record or try_read_text and inspect ok; a failed read carries kind/path instead of trapping."
+      },
+      "zh-CN": {
+        "summary": "可恢复整文件文本结果。",
+        "details": "用 read_text_record 或 try_read_text 并检查 ok；失败携带 kind/path 而非 trap。"
+      }
+    },
+    {
+      "id": "fs::TextReadResult.data",
+      "en": {
+        "summary": "Read text or empty failure placeholder.",
+        "details": "Empty file success must be distinguished using ok."
+      },
+      "zh-CN": {
+        "summary": "读取文本或空的失败占位。",
+        "details": "用 ok 区分空文件成功。"
+      }
+    },
+    {
+      "id": "fs::TextReadResult.kind",
+      "en": {
+        "summary": "Failure classification.",
+        "details": "Empty on success; reflects the underlying envelope kind."
+      },
+      "zh-CN": {
+        "summary": "失败类别。",
+        "details": "成功为空；来自底层信封 kind。"
+      }
+    },
+    {
+      "id": "fs::TextReadResult.ok",
+      "en": {
+        "summary": "Whether the read completed successfully.",
+        "details": "No text payload is provided on an error."
+      },
+      "zh-CN": {
+        "summary": "读取是否成功。",
+        "details": "错误时不交付文本。"
+      }
+    },
+    {
+      "id": "fs::TextReadResult.path",
+      "en": {
+        "summary": "Original failure envelope path.",
+        "details": "Empty on success; not a canonical authorized path guarantee."
+      },
+      "zh-CN": {
+        "summary": "原错误信封中的路径。",
+        "details": "成功为空；不保证是已授权规范路径。"
+      }
+    },
+    {
+      "id": "fs::VirtualFileIndex",
+      "en": {
+        "summary": "Bounded lexical file-index outcome.",
+        "details": "Use the index builders; success keys are original input order, failure returns empty keys and input ordinals."
+      },
+      "zh-CN": {
+        "summary": "有界词法文件索引结果。",
+        "details": "用索引构建函数；成功键保持输入顺序，失败返回空键和输入位置。"
+      }
+    },
+    {
+      "id": "fs::VirtualFileIndex.at",
+      "en": {
+        "summary": "Primary zero-based member ordinal.",
+        "details": "-1 for a base/global error or success, otherwise identifies the offending input (file-count limit can report the first excluded ordinal)."
+      },
+      "zh-CN": {
+        "summary": "主要成员的零基序号。",
+        "details": "-1 表示基目录/全局错误或成功，否则标记出错输入（条数上限可报告首个被排除序号）。"
+      }
+    },
+    {
+      "id": "fs::VirtualFileIndex.code",
+      "en": {
+        "summary": "Lexical index failure code.",
+        "details": "Empty on success; duplicate and file-prefix conflicts are distinct from input/key/node limits."
+      },
+      "zh-CN": {
+        "summary": "词法索引失败码。",
+        "details": "成功为空；重复/文件前缀冲突不同于输入、键或节点上限。"
+      }
+    },
+    {
+      "id": "fs::VirtualFileIndex.keys",
+      "en": {
+        "summary": "Read-only normalized file keys.",
+        "details": "Retains input order, original case/spelling after lexical normalization; empty on failure."
+      },
+      "zh-CN": {
+        "summary": "只读规范化文件键。",
+        "details": "顺序同输入，保留词法规整后的原大小写/拼写；失败为空。"
+      }
+    },
+    {
+      "id": "fs::VirtualFileIndex.ok",
+      "en": {
+        "summary": "Whether the complete manifest indexed successfully.",
+        "details": "No partial keys on refusal."
+      },
+      "zh-CN": {
+        "summary": "整个清单是否成功建立索引。",
+        "details": "拒绝不交付部分键。"
+      }
+    },
+    {
+      "id": "fs::VirtualFileIndex.other",
+      "en": {
+        "summary": "Conflicting earlier member ordinal.",
+        "details": "-1 if no partner applies; paired with at for duplicate or prefix/case conflicts."
+      },
+      "zh-CN": {
+        "summary": "较早冲突成员的序号。",
+        "details": "无冲突对方时为 -1；与 at 一起定位重复、前缀或大小写冲突。"
+      }
+    },
+    {
+      "id": "fs::VirtualFileNode",
+      "en": {
+        "summary": "Internal lexical trie node.",
+        "details": "Implementation detail; use index_virtual_files, not the visible helper type directly."
+      },
+      "zh-CN": {
+        "summary": "内部词法前缀树节点。",
+        "details": "实现细节；使用 index_virtual_files，不直接使用可见辅助类型。"
+      }
+    },
+    {
+      "id": "fs::VirtualFileNode.children",
+      "en": {
+        "summary": "Internal component-to-node map.",
+        "details": "Maintained by index construction; modifying it lies outside the public contract."
+      },
+      "zh-CN": {
+        "summary": "内部组件对应节点映射。",
+        "details": "由构建索引维护；修改不属于公开契约。"
+      }
+    },
+    {
+      "id": "fs::VirtualFileNode.file_at",
+      "en": {
+        "summary": "Internal accepted-file ordinal.",
+        "details": "-1 means no file at this node; do not construct or mutate trie state."
+      },
+      "zh-CN": {
+        "summary": "内部已接收文件的序号。",
+        "details": "-1 表示节点没有文件；不要构造或改动前缀树状态。"
+      }
+    },
+    {
+      "id": "fs::VirtualFileNode.first_under",
+      "en": {
+        "summary": "Internal first-descendant ordinal.",
+        "details": "Used for prefix collision reporting; not a public lookup API."
+      },
+      "zh-CN": {
+        "summary": "内部首个后代序号。",
+        "details": "用于报告前缀冲突；不是公开查询 API。"
+      }
+    },
+    {
+      "id": "fs::VirtualPath",
+      "en": {
+        "summary": "Recoverable pure lexical resource-key result.",
+        "details": "No filesystem lookup or permission grant. Success returns a slash-normalized relative key."
+      },
+      "zh-CN": {
+        "summary": "可恢复纯词法资源键结果。",
+        "details": "不查询文件或授予权限；成功返回斜杠规范化的相对键。"
+      }
+    },
+    {
+      "id": "fs::VirtualPath.code",
+      "en": {
+        "summary": "Lexical rejection code.",
+        "details": "Empty on success; examples include rooted_path, parent_escape and reserved_name."
+      },
+      "zh-CN": {
+        "summary": "词法拒绝码。",
+        "details": "成功为空；例如 rooted_path、parent_escape、reserved_name。"
+      }
+    },
+    {
+      "id": "fs::VirtualPath.ok",
+      "en": {
+        "summary": "Whether lexical normalization succeeded.",
+        "details": "Does not establish filesystem existence or containment under a native root."
+      },
+      "zh-CN": {
+        "summary": "词法规范化是否成功。",
+        "details": "不证明文件存在或位于本机根内。"
+      }
+    },
+    {
+      "id": "fs::VirtualPath.value",
+      "en": {
+        "summary": "Normalized key or empty error placeholder.",
+        "details": "A successful empty-component root is '.', not an empty string."
+      },
+      "zh-CN": {
+        "summary": "规范键或空错误占位。",
+        "details": "成功的逻辑根是 '.'，不是空串。"
+      }
+    },
+    {
+      "id": "fs::Writer",
+      "en": {
+        "summary": "Text-writing stream facade.",
+        "details": "Open with open_writer or open_append; aliases share a stream token and closing invalidates them."
+      },
+      "zh-CN": {
+        "summary": "文本写流门面。",
+        "details": "通过 open_writer 或 open_append 打开；别名共享令牌，关闭后全部失效。"
+      }
+    },
+    {
+      "id": "fs::Writer.close()",
+      "en": {
+        "summary": "Release the writer stream.",
+        "details": "Does not delete the target; no fsync guarantee follows from this facade."
+      },
+      "zh-CN": {
+        "summary": "释放写流。",
+        "details": "不删除目标；此门面不承诺 fsync。"
+      }
+    },
+    {
+      "id": "fs::Writer.handle",
+      "en": {
+        "summary": "Internal opaque stream token.",
+        "details": "Do not save, mutate or forge it; it is not the OS descriptor."
+      },
+      "zh-CN": {
+        "summary": "内部不透明流令牌。",
+        "details": "不要保存、修改或伪造；不是 OS 描述符。"
+      }
+    },
+    {
+      "id": "fs::Writer.write_chunk(string)",
+      "en": {
+        "summary": "Write a UTF-8 text segment.",
+        "details": "Returns the byte count as reported by the host; invalid mode or stale token traps."
+      },
+      "zh-CN": {
+        "summary": "写入 UTF-8 文本片段。",
+        "details": "返回宿主报告的字节数；错误模式或过期令牌 trap。"
+      }
+    },
+    {
+      "id": "fs::append_text(string,string)",
+      "en": {
+        "summary": "Append whole text to a file.",
+        "details": "Requires write permission and path admission; not an atomic multi-writer transaction."
+      },
+      "zh-CN": {
+        "summary": "向文件追加完整文本。",
+        "details": "需要写权限及路径准入；不是多写者原子事务。"
+      }
+    },
+    {
+      "id": "fs::caps()",
+      "en": {
+        "summary": "List current filesystem capability tokens.",
+        "details": "Snapshot of token names, not permission to bypass sandbox/host admission."
+      },
+      "zh-CN": {
+        "summary": "列出当前文件能力令牌。",
+        "details": "令牌名快照，不可绕过沙箱/宿主准入。"
+      }
+    },
+    {
+      "id": "fs::copy(string,string)",
+      "en": {
+        "summary": "Copy a filesystem file.",
+        "details": "Requires source read and destination write grants, checks both paths; no exclusive or atomic publish guarantee."
+      },
+      "zh-CN": {
+        "summary": "复制文件。",
+        "details": "需要来源读及目标写授权，两端均检查；不承诺排他或原子发布。"
+      }
+    },
+    {
+      "id": "fs::create_temp(string)",
+      "en": {
+        "summary": "Create a unique empty sandbox temp file.",
+        "details": "Under .wang-tmp; prefix must not contain path separators; caller owns cleanup."
+      },
+      "zh-CN": {
+        "summary": "创建唯一空沙箱临时文件。",
+        "details": "位于 .wang-tmp 下；前缀不含分隔符；调用者负责清理。"
+      }
+    },
+    {
+      "id": "fs::exists(string)",
+      "en": {
+        "summary": "Test admitted path existence.",
+        "details": "Returns false for an admitted absent path; permission/path failures trap rather than imply absence."
+      },
+      "zh-CN": {
+        "summary": "检查准入路径是否存在。",
+        "details": "准入但不存在返回 false；权限/路径失败 trap，不冒充不存在。"
+      }
+    },
+    {
+      "id": "fs::grant(string)",
+      "en": {
+        "summary": "Grant a supported filesystem capability token.",
+        "details": "read/write/delete/traverse/all; cannot exceed the runtime host admission ceiling. Delete starts revoked."
+      },
+      "zh-CN": {
+        "summary": "授予受支持的文件能力令牌。",
+        "details": "read/write/delete/traverse/all；不能超越宿主准入上限。delete 默认撤销。"
+      }
+    },
+    {
+      "id": "fs::index_virtual_files(string,ReadOnlyList<string>,int32,int32,int32)",
+      "en": {
+        "summary": "Build an input-order lexical file manifest.",
+        "details": "Exact case-sensitive normalized key comparison; rejects duplicate or file/directory prefix collisions. Bounds: 4,096 files, 8 MiB input/keys each and 65,536 trie nodes. No disk access."
+      },
+      "zh-CN": {
+        "summary": "构建输入顺序的词法文件清单。",
+        "details": "按精确区分大小写的规范键，拒绝重复或文件/目录前缀冲突。最多 4096 文件，输入/键各 8 MiB，65536 树节点；不访问磁盘。"
+      }
+    },
+    {
+      "id": "fs::is_absolute(string)",
+      "en": {
+        "summary": "Test whether a path is absolute under host policy.",
+        "details": "Does not authorize access or canonicalize an entry."
+      },
+      "zh-CN": {
+        "summary": "按宿主规则判断路径是否为绝对路径。",
+        "details": "不授权访问或规范化文件条目。"
+      }
+    },
+    {
+      "id": "fs::join(string,string)",
+      "en": {
+        "summary": "Lexically join paths with normal host rules.",
+        "details": "Absolute right path replaces the prefix; not a containment or access check."
+      },
+      "zh-CN": {
+        "summary": "按宿主规则词法拼接路径。",
+        "details": "右侧绝对路径替换前缀；不是 containment 或访问检查。"
+      }
+    },
+    {
+      "id": "fs::lock_exclusive(string)",
+      "en": {
+        "summary": "Acquire a nonwaiting companion-file lease.",
+        "details": "Windows local sharing reservation; Linux/macOS flock. Leaves existing bytes untouched; all writers must cooperate and no distributed lock guarantee."
+      },
+      "zh-CN": {
+        "summary": "获取非等待的伴随文件租约。",
+        "details": "Windows 本地共享保留；Linux/macOS flock。不改已有字节；写者必须共同遵守，非分布式锁。"
+      }
+    },
+    {
+      "id": "fs::lstat(string)",
+      "en": {
+        "summary": "Return metadata without following the final symbolic link.",
+        "details": "Same as stat(path,false); traps on error; reports size/kind/modified/permissions according to host."
+      },
+      "zh-CN": {
+        "summary": "返回不跟随最终链接的元数据。",
+        "details": "等同 stat(path,false)；错误 trap；按宿主报告大小/类型/修改时间/权限。"
+      }
+    },
+    {
+      "id": "fs::mkdir(string)",
+      "en": {
+        "summary": "Create one directory.",
+        "details": "Requires admitted write access; an existing target is not silently replaced."
+      },
+      "zh-CN": {
+        "summary": "创建单层目录。",
+        "details": "需要准入写权限；不会静默替换既存目标。"
+      }
+    },
+    {
+      "id": "fs::mkdir_all(string)",
+      "en": {
+        "summary": "Create missing directory ancestors.",
+        "details": "Requires write capability; fails on rejected path or incompatible existing entries."
+      },
+      "zh-CN": {
+        "summary": "递归创建缺失目录。",
+        "details": "需要写权限；路径拒绝或已有不兼容条目时失败。"
+      }
+    },
+    {
+      "id": "fs::normalize(string)",
+      "en": {
+        "summary": "Normalize and admit a sandbox path.",
+        "details": "Returns an absolute normalized path; a later operation must still recheck permissions, links and host policy."
+      },
+      "zh-CN": {
+        "summary": "规范化并准入沙箱路径。",
+        "details": "返回绝对规范路径；后续操作仍需重新检查权限、链接和宿主策略。"
+      }
+    },
+    {
+      "id": "fs::open_append(string)",
+      "en": {
+        "summary": "Open a text writer in append mode.",
+        "details": "Requires write permission; close the issued token explicitly; not a no-replace or transactional writer."
+      },
+      "zh-CN": {
+        "summary": "按追加模式打开文本写流。",
+        "details": "需要写权限；显式关闭令牌；非不替换或事务写者。"
+      }
+    },
+    {
+      "id": "fs::open_reader(string)",
+      "en": {
+        "summary": "Open a text reader.",
+        "details": "Requires read admission; cursor is shared by aliases and initial EOF is false."
+      },
+      "zh-CN": {
+        "summary": "打开文本读取流。",
+        "details": "需要读准入；别名共享游标，初始 EOF 为 false。"
+      }
+    },
+    {
+      "id": "fs::open_writer(string)",
+      "en": {
+        "summary": "Open a truncating text writer.",
+        "details": "Existing admitted file can be truncated at open; use atomic save for replacement semantics."
+      },
+      "zh-CN": {
+        "summary": "打开截断式文本写流。",
+        "details": "现有准入文件可能在打开时截断；需替换提交语义时用原子保存。"
+      }
+    },
+    {
+      "id": "fs::read_byte_buf(string)",
+      "en": {
+        "summary": "Read whole file as owned raw bytes.",
+        "details": "No hex or UTF-8 conversion; no explicit caller byte cap. Prefer read_byte_range for large assets or the bounded variants for complete small files."
+      },
+      "zh-CN": {
+        "summary": "整文件读取为自有原始字节。",
+        "details": "不经 hex 或 UTF-8 转换；无显式调用者字节上限。大资产用 read_byte_range，小文件用有界读取。"
+      }
+    },
+    {
+      "id": "fs::read_bytes(string)",
+      "en": {
+        "summary": "Read a whole file into a lowercase hex string.",
+        "details": "Legacy text carrier expands payload; not text decoding. Prefer raw byte buffer or bounded range for binary data."
+      },
+      "zh-CN": {
+        "summary": "整文件读取为小写 hex 文本。",
+        "details": "旧文本载体放大负载；不是文本解码。二进制优先原始缓冲或有界窗口。"
+      }
+    },
+    {
+      "id": "fs::read_text(string)",
+      "en": {
+        "summary": "Read a whole file as text or trap.",
+        "details": "Requires read admission; use read_text_record or read_text_result if failure is expected."
+      },
+      "zh-CN": {
+        "summary": "整文件读取为文本或 trap。",
+        "details": "需要读准入；预期失败时用 read_text_record 或 read_text_result。"
+      }
+    },
+    {
+      "id": "fs::read_text_record(string)",
+      "en": {
+        "summary": "Recoverably read whole-file text with metadata.",
+        "details": "Returns ok/data on success, kind/path and empty data on failure; does not trap for ordinary filesystem failure."
+      },
+      "zh-CN": {
+        "summary": "可恢复整文件文本读取及元数据。",
+        "details": "成功返回 ok/data，失败返回 kind/path 和空 data；普通文件失败不 trap。"
+      }
+    },
+    {
+      "id": "fs::read_text_result(string)",
+      "en": {
+        "summary": "Read text using the raw JSON filesystem envelope.",
+        "details": "Inspect ok before value; kind/message/path carry failure rather than the facade's panic."
+      },
+      "zh-CN": {
+        "summary": "用原始 JSON 文件信封读取文本。",
+        "details": "先查 ok 再取 value；失败携带 kind/message/path 而非门面 panic。"
+      }
+    },
+    {
+      "id": "fs::read_text_try(string)",
+      "en": {
+        "summary": "Read text with a checked recoverable Result.",
+        "details": "Success is Result.Ok(text); ordinary errors collapse to Result.Error(1), not detailed filesystem classification."
+      },
+      "zh-CN": {
+        "summary": "用受检可恢复 Result 读取文本。",
+        "details": "成功 Result.Ok(text)；普通失败归并为 Result.Error(1)，不含详细分类。"
+      }
+    },
+    {
+      "id": "fs::remove(string)",
+      "en": {
+        "summary": "Delete a file, empty directory or link itself.",
+        "details": "Requires delete token, revoked by default; no recursive traversal."
+      },
+      "zh-CN": {
+        "summary": "删除文件、空目录或链接本身。",
+        "details": "需要默认撤销的 delete 令牌；不递归遍历。"
+      }
+    },
+    {
+      "id": "fs::remove_all(string)",
+      "en": {
+        "summary": "Delete an admitted subtree recursively.",
+        "details": "Requires delete token; refuses root and aliases; symlink leaf is removed rather than its target. Not a recoverable transaction."
+      },
+      "zh-CN": {
+        "summary": "递归删除准入子树。",
+        "details": "需要 delete；拒绝沙箱根及别名；链接叶仅删除自身而非目标。不是可恢复事务。"
+      }
+    },
+    {
+      "id": "fs::rename(string,string)",
+      "en": {
+        "summary": "Rename an admitted filesystem entry.",
+        "details": "Can replace a destination; not the exclusive no-replace publication API."
+      },
+      "zh-CN": {
+        "summary": "重命名准入文件条目。",
+        "details": "可能替换目标；不是排他不替换发布API。"
+      }
+    },
+    {
+      "id": "fs::resolve_virtual(string,string)",
+      "en": {
+        "summary": "Resolve a lexical child key below a lexical base.",
+        "details": "Normalize each independently; child cannot consume the base via '..'. Inputs and combined normalized key each limited to 4,096 UTF-8 bytes; no disk or authorization."
+      },
+      "zh-CN": {
+        "summary": "在词法基目录下解析子键。",
+        "details": "独立规整各参数，子键 '..' 不能消耗基目录。各输入及合并规范键限4096 UTF-8字节；不访问磁盘或授权。"
+      }
+    },
+    {
+      "id": "fs::revoke(string)",
+      "en": {
+        "summary": "Revoke supported filesystem capability tokens.",
+        "details": "read/write/delete/traverse/all; subsequent operations are subject to this policy and host admission."
+      },
+      "zh-CN": {
+        "summary": "撤销支持的文件能力令牌。",
+        "details": "read/write/delete/traverse/all；后续操作受此策略及宿主准入约束。"
+      }
+    },
+    {
+      "id": "fs::root()",
+      "en": {
+        "summary": "Return the current sandbox root.",
+        "details": "Host-specific initialization; does not change cwd or grant access."
+      },
+      "zh-CN": {
+        "summary": "返回当前沙箱根。",
+        "details": "由宿主初始化；不改变 cwd 或授予访问权限。"
+      }
+    },
+    {
+      "id": "fs::set_root_for_test(string)",
+      "en": {
+        "summary": "Internal test/host root hook.",
+        "details": "Not a stable application API; do not repoint a user sandbox with this test helper."
+      },
+      "zh-CN": {
+        "summary": "内部测试/宿主根目录钩子。",
+        "details": "不是稳定业务 API；不要用它重定向用户沙箱。"
+      }
+    },
+    {
+      "id": "fs::stat(string,bool)",
+      "en": {
+        "summary": "Read admitted filesystem metadata.",
+        "details": "follow determines whether the leaf link target is resolved; false reports link itself. Errors trap; metadata is a momentary observation, not a file snapshot."
+      },
+      "zh-CN": {
+        "summary": "读取准入文件元数据。",
+        "details": "follow 决定是否解析末端链接；false 报告链接本身。错误 trap；元数据仅瞬时观察，非文件快照。"
+      }
+    },
+    {
+      "id": "fs::symlink(string,string)",
+      "en": {
+        "summary": "Create a symbolic link subject to host support.",
+        "details": "Both link/target policy are checked; does not grant access to the linked target."
+      },
+      "zh-CN": {
+        "summary": "按宿主支持创建符号链接。",
+        "details": "链接与目标均按策略检查；不授予目标访问权限。"
+      }
+    },
+    {
+      "id": "fs::symlink_result(string,string)",
+      "en": {
+        "summary": "Recoverable symbolic-link creation envelope.",
+        "details": "Inspect ok/kind; unsupported hosts can refuse without creating a link."
+      },
+      "zh-CN": {
+        "summary": "可恢复符号链接创建信封。",
+        "details": "检查 ok/kind；不支持的宿主可拒绝而不创建链接。"
+      }
+    },
+    {
+      "id": "fs::temp_dir(string)",
+      "en": {
+        "summary": "Create a unique sandbox temporary directory.",
+        "details": "Under .wang-tmp; prefix has no path separators, caller removes owned temporary content when finished."
+      },
+      "zh-CN": {
+        "summary": "创建唯一沙箱临时目录。",
+        "details": "位于 .wang-tmp；前缀不含分隔符，用后清理自有临时内容。"
+      }
+    },
+    {
+      "id": "fs::try_exists(string)",
+      "en": {
+        "summary": "Recoverable path existence probe.",
+        "details": "Result.Ok(false) means admitted absence; Result.Error(1) means the underlying envelope failed."
+      },
+      "zh-CN": {
+        "summary": "可恢复路径存在性探测。",
+        "details": "Result.Ok(false) 表示准入且不存在；Result.Error(1) 表示底层信封失败。"
+      }
+    },
+    {
+      "id": "fs::try_read_text(string)",
+      "en": {
+        "summary": "Recoverably read whole-file text with error metadata.",
+        "details": "Alias of read_text_record; inspect ok before data."
+      },
+      "zh-CN": {
+        "summary": "可恢复整文件文本读取及错误元数据。",
+        "details": "read_text_record 的别名；先检查 ok 再用 data。"
+      }
+    },
+    {
+      "id": "fs::try_read_text_result(string)",
+      "en": {
+        "summary": "Recoverably read text through Result.",
+        "details": "Alias of read_text_try; errors are the collapsed status 1."
+      },
+      "zh-CN": {
+        "summary": "通过 Result 可恢复读取文本。",
+        "details": "read_text_try 的别名；错误归并为状态1。"
+      }
+    },
+    {
+      "id": "fs::try_write_text(string,string)",
+      "en": {
+        "summary": "Recoverable text write.",
+        "details": "Result.Ok(true) if the underlying write succeeds, Result.Error(1) on failure; not an atomic save."
+      },
+      "zh-CN": {
+        "summary": "可恢复文本写入。",
+        "details": "底层成功 Result.Ok(true)，失败 Result.Error(1)；非原子保存。"
+      }
+    },
+    {
+      "id": "fs::unlock(int64)",
+      "en": {
+        "summary": "Release an exclusive companion-file lease.",
+        "details": "Closes the exact lock token but does not remove or truncate the companion file; mismatched or stale token is refused."
+      },
+      "zh-CN": {
+        "summary": "释放排他伴随文件租约。",
+        "details": "关闭确切锁令牌，不删除或截断伴随文件；不匹配或过期令牌拒绝。"
+      }
+    },
+    {
+      "id": "fs::virtual_path(string)",
+      "en": {
+        "summary": "Normalize one relative virtual resource key without disk access.",
+        "details": "Both separators accepted; fold dot segments, reject parent escape, rooted/device/invalid names; 4,096 UTF-8 byte cap and no Unicode folding or authorization."
+      },
+      "zh-CN": {
+        "summary": "不访问磁盘地规整相对虚拟资源键。",
+        "details": "接受两种分隔符；折叠点段，拒绝父级逃逸、根路径、设备名和非法名；4096 UTF-8字节上限，无 Unicode 折叠或授权。"
+      }
+    },
+    {
+      "id": "fs::walk(string)",
+      "en": {
+        "summary": "List relative entries recursively below an admitted directory.",
+        "details": "Depth-first, siblings UTF-8 byte sorted and excludes the starting root; no symlink descent or concurrency snapshot. Errors trap."
+      },
+      "zh-CN": {
+        "summary": "递归列出准入目录下相对条目。",
+        "details": "深度优先，每层兄弟按 UTF-8 字节顺序且不列起始根；不下降链接目录，无并发快照。错误 trap。"
+      }
+    },
+    {
+      "id": "fs::write_byte_buf(string,bytes)",
+      "en": {
+        "summary": "Write an owned raw byte buffer.",
+        "details": "No text/hex conversion; NUL and high bytes preserved; ordinary write is not atomic publication."
+      },
+      "zh-CN": {
+        "summary": "写入自有原始字节缓冲。",
+        "details": "无文本/hex 转换，保留 NUL 和高位字节；普通写入非原子发布。"
+      }
+    },
+    {
+      "id": "fs::write_byte_buf_atomic(string,bytes)",
+      "en": {
+        "summary": "Publish a raw byte buffer through atomic replacement.",
+        "details": "Explicit length preserves all bytes; staged replacement can replace existing target. Host-specific durability/race limits still apply."
+      },
+      "zh-CN": {
+        "summary": "以原子替换发布原始字节缓冲。",
+        "details": "显式长度保留全部字节；暂存替换可覆盖既存目标。仍受宿主耐久性/竞争边界约束。"
+      }
+    },
+    {
+      "id": "fs::write_bytes(string,string)",
+      "en": {
+        "summary": "Decode legacy hex and write the resulting bytes.",
+        "details": "Invalid hex is refused; not a text-write or exclusive publication API."
+      },
+      "zh-CN": {
+        "summary": "解码旧 hex 文本并写入字节。",
+        "details": "非法 hex 拒绝；不是文本写入或排他发布 API。"
+      }
+    },
+    {
+      "id": "fs::write_text(string,string)",
+      "en": {
+        "summary": "Write whole text to an admitted file.",
+        "details": "Can replace/truncate existing content; errors trap; no atomic save guarantee."
+      },
+      "zh-CN": {
+        "summary": "向准入文件写入完整文本。",
+        "details": "可能替换/截断既存内容；错误 trap；不承诺原子保存。"
+      }
+    },
+    {
+      "id": "fs::write_text_atomic(string,string)",
+      "en": {
+        "summary": "Publish text through staged atomic replacement.",
+        "details": "Same-directory temporary and rename, may replace target; not no-replace or universal crash-durable save."
+      },
+      "zh-CN": {
+        "summary": "通过暂存原子替换发布文本。",
+        "details": "同目录临时文件与重命名，可替换目标；非排他发布或普遍掉电持久。"
+      }
+    },
+    {
+      "id": "io::Handle",
+      "en": {
+        "summary": "Shared text-stream handle facade.",
+        "details": "Obtained from open; operations use the same sandbox and host tokens as fs Reader/Writer. Closing one alias invalidates the shared token."
+      },
+      "zh-CN": {
+        "summary": "共享文本流句柄门面。",
+        "details": "由 open 获得；与 fs Reader/Writer 共用沙箱和宿主令牌。关闭任一别名使共享令牌失效。"
+      }
+    },
+    {
+      "id": "io::Handle.close()",
+      "en": {
+        "summary": "Close the exact host stream token.",
+        "details": "A stale/invalid token is refused; never closes an unrelated descriptor."
+      },
+      "zh-CN": {
+        "summary": "关闭确切宿主流令牌。",
+        "details": "过期/无效令牌拒绝；不会关闭不相关描述符。"
+      }
+    },
+    {
+      "id": "io::Handle.handle",
+      "en": {
+        "summary": "Internal opaque host token.",
+        "details": "Not an OS descriptor or an application-owned integer; do not set, forge or persist it."
+      },
+      "zh-CN": {
+        "summary": "内部不透明宿主令牌。",
+        "details": "非 OS 描述符或业务自有整数；不可设置、伪造或持久化。"
+      }
+    },
+    {
+      "id": "io::Handle.mode",
+      "en": {
+        "summary": "Internal open-mode label.",
+        "details": "Reports r/w/a from open; changing it cannot alter the actual host access mode."
+      },
+      "zh-CN": {
+        "summary": "内部打开模式标签。",
+        "details": "来自 open 的 r/w/a；改变标签不改变宿主访问模式。"
+      }
+    },
+    {
+      "id": "io::Handle.read(int64)",
+      "en": {
+        "summary": "Read a text segment from the current stream cursor.",
+        "details": "Host applies chunk limits and mode validation; returned text is not a lossless arbitrary-byte buffer."
+      },
+      "zh-CN": {
+        "summary": "从当前流游标读文本片段。",
+        "details": "宿主施加块大小及模式校验；返回文本不是任意字节无损缓冲。"
+      }
+    },
+    {
+      "id": "io::Handle.seek(int64,int64)",
+      "en": {
+        "summary": "Move the host stream cursor.",
+        "details": "whence 0=start, 1=current, 2=end; returns resulting offset or traps on an invalid seek."
+      },
+      "zh-CN": {
+        "summary": "移动宿主流游标。",
+        "details": "whence 0=起点、1=当前位置、2=末尾；返回新偏移，非法定位 trap。"
+      }
+    },
+    {
+      "id": "io::Handle.write(string)",
+      "en": {
+        "summary": "Write text at the stream's current host position/mode.",
+        "details": "Returns bytes written, not character count; invalid/stale or read-only token traps."
+      },
+      "zh-CN": {
+        "summary": "按当前宿主位置/模式写入文本。",
+        "details": "返回字节数非字符数；无效、过期或只读令牌 trap。"
+      }
+    },
+    {
+      "id": "io::async_read(string)",
+      "en": {
+        "summary": "Blocking compatibility alias for read_all.",
+        "details": "Does not spawn a task, create a future or guarantee nonblocking I/O."
+      },
+      "zh-CN": {
+        "summary": "read_all 的阻塞兼容别名。",
+        "details": "不启动任务、构造 future 或承诺非阻塞 IO。"
+      }
+    },
+    {
+      "id": "io::async_read_all(string)",
+      "en": {
+        "summary": "Blocking compatibility alias for read_all.",
+        "details": "Reads whole text and traps on error; despite the name it is synchronous."
+      },
+      "zh-CN": {
+        "summary": "read_all 的阻塞兼容别名。",
+        "details": "整文件读取文本，错误 trap；虽有此前缀但仍同步。"
+      }
+    },
+    {
+      "id": "io::async_write(string,string)",
+      "en": {
+        "summary": "Blocking compatibility alias for write_all.",
+        "details": "Does not schedule an asynchronous or atomic file write."
+      },
+      "zh-CN": {
+        "summary": "write_all 的阻塞兼容别名。",
+        "details": "不调度异步或原子文件写入。"
+      }
+    },
+    {
+      "id": "io::async_write_all(string,string)",
+      "en": {
+        "summary": "Blocking compatibility alias for write_all.",
+        "details": "Synchronous whole-text write, not a future or transaction."
+      },
+      "zh-CN": {
+        "summary": "write_all 的阻塞兼容别名。",
+        "details": "同步整文本写入，非 future 或事务。"
+      }
+    },
+    {
+      "id": "io::close(Handle)",
+      "en": {
+        "summary": "Close the given io stream.",
+        "details": "Equivalent to Handle.close; shared aliases become stale."
+      },
+      "zh-CN": {
+        "summary": "关闭指定 io 流。",
+        "details": "等同 Handle.close；共享别名随之过期。"
+      }
+    },
+    {
+      "id": "io::open(string,string)",
+      "en": {
+        "summary": "Open a text stream using r, w or a.",
+        "details": "r reads, w truncates, a appends. Unknown/read-write modes trap; all opens use the fs sandbox policy."
+      },
+      "zh-CN": {
+        "summary": "按 r、w 或 a 打开文本流。",
+        "details": "r 读、w 截断、a 追加。未知或读写模式 trap；均使用 fs 沙箱策略。"
+      }
+    },
+    {
+      "id": "io::read(Handle,int64)",
+      "en": {
+        "summary": "Read a text chunk through the supplied stream owner.",
+        "details": "Equivalent to Handle.read; advances its cursor, not a separate stream."
+      },
+      "zh-CN": {
+        "summary": "通过所给流拥有者读文本块。",
+        "details": "等同 Handle.read；推进其游标，不建立独立流。"
+      }
+    },
+    {
+      "id": "io::read_all(string)",
+      "en": {
+        "summary": "Synchronously read the whole file as text.",
+        "details": "Same Sys.FsReadText path/capability and panic envelope model as fs.read_text; no caller byte budget."
+      },
+      "zh-CN": {
+        "summary": "同步整文件读取文本。",
+        "details": "与 fs.read_text 共用 Sys.FsReadText 路径/权限及 panic 信封模型；无调用者字节预算。"
+      }
+    },
+    {
+      "id": "io::readv(Handle,List<int64>)",
+      "en": {
+        "summary": "Read ordered text segments using each requested capacity.",
+        "details": "Performs one sequential handle read for each capacity; a segment may be short/empty at EOF. Not a native scatter syscall or atomic operation."
+      },
+      "zh-CN": {
+        "summary": "按每项指定容量顺序读取文本片段。",
+        "details": "逐容量执行一次顺序读；EOF 时片段可短或为空。不是原生 scatter 系统调用或原子操作。"
+      }
+    },
+    {
+      "id": "io::seek(Handle,int64,int64)",
+      "en": {
+        "summary": "Seek a text stream to a relative or absolute location.",
+        "details": "Delegates to Handle.seek; resulting position is a host byte offset, not a text-character index."
+      },
+      "zh-CN": {
+        "summary": "将文本流定位到相对或绝对位置。",
+        "details": "委托 Handle.seek；返回宿主字节偏移，不是文本字符索引。"
+      }
+    },
+    {
+      "id": "io::watch_poll(string,json)",
+      "en": {
+        "summary": "Compare a previous stat snapshot with the current one.",
+        "details": "Returns changed/current based on size, modified and kind; missing or denied path traps. Prefer watch_poll_result for recoverable deletion/root drift."
+      },
+      "zh-CN": {
+        "summary": "将之前 stat 快照与当前快照比较。",
+        "details": "按大小、修改时间及类型返回 changed/current；缺失或拒绝路径 trap。可恢复删除/根变化请用 watch_poll_result。"
+      }
+    },
+    {
+      "id": "io::watch_snapshot(string)",
+      "en": {
+        "summary": "Take a caller-driven lstat metadata snapshot.",
+        "details": "Does not follow the symbolic link target or read contents; traps on missing/denied path. Use watch_snapshot_result to distinguish absence and error."
+      },
+      "zh-CN": {
+        "summary": "获取调用者驱动的 lstat 元数据快照。",
+        "details": "不跟随链接目标、不读内容；路径缺失或拒绝 trap。用 watch_snapshot_result 区分缺失和错误。"
+      }
+    },
+    {
+      "id": "io::write(Handle,string)",
+      "en": {
+        "summary": "Write a text segment to the supplied stream.",
+        "details": "Equivalent to Handle.write; returns byte count, actual access mode is enforced by the host."
+      },
+      "zh-CN": {
+        "summary": "通过指定流写文本片段。",
+        "details": "等同 Handle.write；返回字节数，实际访问模式由宿主执行。"
+      }
+    },
+    {
+      "id": "io::write_all(string,string)",
+      "en": {
+        "summary": "Synchronously write whole-file text.",
+        "details": "Same Sys.FsWriteText path admission and overwrite behavior as fs; errors trap, not atomic publication."
+      },
+      "zh-CN": {
+        "summary": "同步整文件文本写入。",
+        "details": "共用 fs 的 Sys.FsWriteText 路径准入及覆盖行为；错误 trap，非原子发布。"
+      }
+    },
+    {
+      "id": "io::writev(Handle,List<string>)",
+      "en": {
+        "summary": "Write ordered text segments to one stream.",
+        "details": "Sequentially writes each segment and sums host-reported bytes; may have written earlier segments when a later write traps. Not a single gather syscall/transaction."
+      },
+      "zh-CN": {
+        "summary": "向同一流顺序写入文本片段。",
+        "details": "逐个写入并累计宿主报告字节数；后续片段 trap 时前面的可能已写入。不是单次 gather 系统调用或事务。"
+      }
+    },
+    {
+      "id": "jsonwire::DecodedString",
+      "en": {
+        "summary": "Recoverable decoded JSON-string result.",
+        "details": "Use decode_string_window; failure has empty data and a stable code/location."
+      },
+      "zh-CN": {
+        "summary": "可恢复 JSON 字符串解码结果。",
+        "details": "使用 decode_string_window；失败为空数据和稳定代码/位置。"
+      }
+    },
+    {
+      "id": "jsonwire::DecodedString.at",
+      "en": {
+        "summary": "Relative input-byte error location.",
+        "details": "-1 for success or limit/window errors without a specific byte position; never the original buffer's absolute offset."
+      },
+      "zh-CN": {
+        "summary": "相对于输入窗口的字节错误位置。",
+        "details": "成功或没有特定位置的限额/窗口错误为 -1；非原缓冲绝对偏移。"
+      }
+    },
+    {
+      "id": "jsonwire::DecodedString.code",
+      "en": {
+        "summary": "Decode failure classification.",
+        "details": "Empty on success; distinguishes invalid UTF-8, syntax, window or output bounds."
+      },
+      "zh-CN": {
+        "summary": "解码失败类别。",
+        "details": "成功为空；区分非法 UTF-8、语法、窗口或输出越界。"
+      }
+    },
+    {
+      "id": "jsonwire::DecodedString.data",
+      "en": {
+        "summary": "Decoded owned UTF-8 byte payload.",
+        "details": "Escapes are decoded, including NUL; never a lossy text coercion. Empty on failure."
+      },
+      "zh-CN": {
+        "summary": "已解码的自有 UTF-8 字节负载。",
+        "details": "解析转义（包括 NUL），非有损文本转换；失败为空。"
+      }
+    },
+    {
+      "id": "jsonwire::DecodedString.ok",
+      "en": {
+        "summary": "Whether the complete quoted literal decoded.",
+        "details": "No partial output on error, distinguish successful empty string via ok."
+      },
+      "zh-CN": {
+        "summary": "完整引号字面量是否成功解码。",
+        "details": "错误无部分输出，通过 ok 区分空字符串。"
+      }
+    },
+    {
+      "id": "jsonwire::EncodedJson",
+      "en": {
+        "summary": "Recoverable owned JSON-wire output.",
+        "details": "Use quote_string_window or compact_window; all failure outputs are empty."
+      },
+      "zh-CN": {
+        "summary": "可恢复自有 JSON wire 输出。",
+        "details": "使用 quote_string_window 或 compact_window；失败输出为空。"
+      }
+    },
+    {
+      "id": "jsonwire::EncodedJson.at",
+      "en": {
+        "summary": "Relative input-byte failure location.",
+        "details": "-1 if success or not tied to a specific input byte."
+      },
+      "zh-CN": {
+        "summary": "相对输入字节失败位置。",
+        "details": "成功或无法绑定特定输入字节时为 -1。"
+      }
+    },
+    {
+      "id": "jsonwire::EncodedJson.code",
+      "en": {
+        "summary": "Encoding or compaction error code.",
+        "details": "Empty on success; inspect before consuming generated bytes."
+      },
+      "zh-CN": {
+        "summary": "编码或压缩错误码。",
+        "details": "成功为空；消费生成字节前检查。"
+      }
+    },
+    {
+      "id": "jsonwire::EncodedJson.data",
+      "en": {
+        "summary": "Owned encoded or compacted JSON bytes.",
+        "details": "Exact wire bytes, not a DOM; no partial content on refusal."
+      },
+      "zh-CN": {
+        "summary": "自有编码或紧凑 JSON 字节。",
+        "details": "精确 wire 字节而非 DOM；拒绝无部分内容。"
+      }
+    },
+    {
+      "id": "jsonwire::EncodedJson.ok",
+      "en": {
+        "summary": "Whether the complete wire output succeeded.",
+        "details": "Failure data is empty and code identifies the reason."
+      },
+      "zh-CN": {
+        "summary": "完整 wire 输出是否成功。",
+        "details": "失败数据为空且 code 说明原因。"
+      }
+    },
+    {
+      "id": "jsonwire::Integer",
+      "en": {
+        "summary": "Recoverable signed int64 parse result.",
+        "details": "Use read_i64_window; no floating-point approximation."
+      },
+      "zh-CN": {
+        "summary": "可恢复有符号 int64 解析结果。",
+        "details": "使用 read_i64_window；无浮点近似。"
+      }
+    },
+    {
+      "id": "jsonwire::Integer.code",
+      "en": {
+        "summary": "Integer failure classification.",
+        "details": "Empty on success; invalid_window, invalid_integer, integer_width or integer_range are distinct."
+      },
+      "zh-CN": {
+        "summary": "整数失败类别。",
+        "details": "成功为空；invalid_window、invalid_integer、integer_width、integer_range 相互区分。"
+      }
+    },
+    {
+      "id": "jsonwire::Integer.ok",
+      "en": {
+        "summary": "Whether exact signed integer parsing succeeded.",
+        "details": "Failure value zero is only a placeholder, not a valid parsed zero."
+      },
+      "zh-CN": {
+        "summary": "有符号整数精确解析是否成功。",
+        "details": "失败 value=0 仅为占位，非成功解析零值。"
+      }
+    },
+    {
+      "id": "jsonwire::Integer.value",
+      "en": {
+        "summary": "Exact signed 64-bit integer on success.",
+        "details": "Includes INT64_MIN and INT64_MAX; check ok before reading."
+      },
+      "zh-CN": {
+        "summary": "成功时为精确有符号64位整数。",
+        "details": "包含 INT64_MIN/MAX；读取前检查 ok。"
+      }
+    },
+    {
+      "id": "jsonwire::KeyScope",
+      "en": {
+        "summary": "Internal object-key scan state.",
+        "details": "Not a public constructor; use scan_unique_keys_window for per-object checked duplicate policy."
+      },
+      "zh-CN": {
+        "summary": "内部对象键扫描状态。",
+        "details": "不是公开构造器；用 scan_unique_keys_window 执行逐对象重复检查。"
+      }
+    },
+    {
+      "id": "jsonwire::KeyScope.count",
+      "en": {
+        "summary": "Internal keys admitted in the active object.",
+        "details": "Scanner maintains the count and checks per-object limit; do not mutate directly."
+      },
+      "zh-CN": {
+        "summary": "内部活动对象准入键数量。",
+        "details": "扫描器维护计数并检查逐对象上限；勿直接修改。"
+      }
+    },
+    {
+      "id": "jsonwire::KeyScope.keys",
+      "en": {
+        "summary": "Internal decoded-key set.",
+        "details": "Private-by-contract collision-safe key map maintained per object; do not mutate."
+      },
+      "zh-CN": {
+        "summary": "内部已解码键集合。",
+        "details": "按契约内部使用的逐对象键映射，精确比较重复；勿修改。"
+      }
+    },
+    {
+      "id": "jsonwire::QuotePlan",
+      "en": {
+        "summary": "Internal validated JSON string encoding plan.",
+        "details": "Constructed from a bounded captured input before any write; use public quote APIs."
+      },
+      "zh-CN": {
+        "summary": "内部已验证 JSON 字符串编码计划。",
+        "details": "在写前由有界捕获输入构造；使用公开 quote API。"
+      }
+    },
+    {
+      "id": "jsonwire::QuotePlan.at",
+      "en": {
+        "summary": "Internal failure byte location.",
+        "details": "Maintained by quote preflight; not a public mutable field contract."
+      },
+      "zh-CN": {
+        "summary": "内部失败字节位置。",
+        "details": "由 quote 预检维护；非公开可变字段契约。"
+      }
+    },
+    {
+      "id": "jsonwire::QuotePlan.code",
+      "en": {
+        "summary": "Internal preflight failure code.",
+        "details": "Do not forge an apparently successful plan."
+      },
+      "zh-CN": {
+        "summary": "内部预检错误码。",
+        "details": "不可伪造看似成功的计划。"
+      }
+    },
+    {
+      "id": "jsonwire::QuotePlan.size",
+      "en": {
+        "summary": "Internal exact wire output size.",
+        "details": "Computed before output writes, constrained by requested capacity and maximum."
+      },
+      "zh-CN": {
+        "summary": "内部精确 wire 输出大小。",
+        "details": "输出写前计算，受请求容量和上限约束。"
+      }
+    },
+    {
+      "id": "jsonwire::QuotePlan.source",
+      "en": {
+        "summary": "Internal owned capture of input UTF-8 bytes.",
+        "details": "Public quote APIs validate and capture even overlapping windows; do not replace this state."
+      },
+      "zh-CN": {
+        "summary": "内部自有 UTF-8 输入捕获。",
+        "details": "公开 quote API 验证并捕获，即使窗口重叠；不要替换该状态。"
+      }
+    },
+    {
+      "id": "jsonwire::QuoteWrite",
+      "en": {
+        "summary": "Recoverable in-place quote operation result.",
+        "details": "Use quote_string_into; no destination mutation on validation/capacity failure."
+      },
+      "zh-CN": {
+        "summary": "可恢复原地引用编码结果。",
+        "details": "使用 quote_string_into；验证/容量失败不修改目标。"
+      }
+    },
+    {
+      "id": "jsonwire::QuoteWrite.at",
+      "en": {
+        "summary": "Relative source-byte failure location.",
+        "details": "-1 when success or failure lacks a specific source byte (including invalid destination)."
+      },
+      "zh-CN": {
+        "summary": "相对来源字节错误位置。",
+        "details": "成功或无特定源字节位置（含非法目标）时为 -1。"
+      }
+    },
+    {
+      "id": "jsonwire::QuoteWrite.code",
+      "en": {
+        "summary": "Quoting failure classification.",
+        "details": "Empty on complete success; never indicates partial writes."
+      },
+      "zh-CN": {
+        "summary": "引号编码失败分类。",
+        "details": "全部成功时为空；不表示部分写入。"
+      }
+    },
+    {
+      "id": "jsonwire::QuoteWrite.ok",
+      "en": {
+        "summary": "Whether all intended output was written.",
+        "details": "Validation/capacity refusal leaves the destination unchanged."
+      },
+      "zh-CN": {
+        "summary": "预定输出是否完整写入。",
+        "details": "验证/容量拒绝时保持目标不变。"
+      }
+    },
+    {
+      "id": "jsonwire::QuoteWrite.written",
+      "en": {
+        "summary": "Number of destination bytes written.",
+        "details": "Includes both quotes; zero on failure. No bytes outside the written window are modified."
+      },
+      "zh-CN": {
+        "summary": "写入目标的字节数量。",
+        "details": "包括两侧引号，失败为0；不修改写入窗口以外的字节。"
+      }
+    },
+    {
+      "id": "jsonwire::Scan",
+      "en": {
+        "summary": "Bounded JSON-token scan result.",
+        "details": "Owned snapshot, ordered token byte spans, no DOM. Failed scan returns no partial data or tokens."
+      },
+      "zh-CN": {
+        "summary": "有界 JSON token 扫描结果。",
+        "details": "自有快照、有序 token 字节区间，非 DOM；失败不返回部分数据/token。"
+      }
+    },
+    {
+      "id": "jsonwire::Scan.at",
+      "en": {
+        "summary": "Relative failed source-byte location.",
+        "details": "-1 for success or non-positional admission failure; use with the supplied window offset."
+      },
+      "zh-CN": {
+        "summary": "相对失败源字节的位置。",
+        "details": "成功或无位置的准入失败为 -1；结合外部窗口偏移使用。"
+      }
+    },
+    {
+      "id": "jsonwire::Scan.code",
+      "en": {
+        "summary": "Scanner error classification.",
+        "details": "Empty on success, syntax/UTF-8/depth/token bounds distinct; unique-key variant adds duplicate policy."
+      },
+      "zh-CN": {
+        "summary": "扫描错误类别。",
+        "details": "成功为空，语法/UTF-8/深度/token 上限区分；unique-key 变体增加重复策略。"
+      }
+    },
+    {
+      "id": "jsonwire::Scan.data",
+      "en": {
+        "summary": "Owned exact input-window bytes.",
+        "details": "On success token spans refer to this snapshot rather than caller's mutable buffer; empty on failure."
+      },
+      "zh-CN": {
+        "summary": "自有精确输入窗口字节。",
+        "details": "成功时 token 区间指向此快照而非调用者可变缓冲；失败为空。"
+      }
+    },
+    {
+      "id": "jsonwire::Scan.ok",
+      "en": {
+        "summary": "Whether the complete single JSON value was checked.",
+        "details": "No partial snapshot/token list is provided on failure; not a duplicate policy unless using unique variant."
+      },
+      "zh-CN": {
+        "summary": "单一完整 JSON 值是否通过校验。",
+        "details": "失败不返回部分快照/token；除 unique 变体外不限制重复键。"
+      }
+    },
+    {
+      "id": "jsonwire::Scan.tokens",
+      "en": {
+        "summary": "Ordered tokens referencing the owned snapshot.",
+        "details": "Includes framing punctuation, key and value tokens in original order with exact spelling retained in data."
+      },
+      "zh-CN": {
+        "summary": "引用自有快照的有序 token。",
+        "details": "包含框架标点、键和值 token，按原顺序；原词形保留在 data。"
+      }
+    },
+    {
+      "id": "jsonwire::Scanner",
+      "en": {
+        "summary": "Internal bounded scanner state machine.",
+        "details": "Not an application API; construct scans via scan_window instead."
+      },
+      "zh-CN": {
+        "summary": "内部有界扫描状态机。",
+        "details": "非业务 API；用 scan_window 构造扫描结果。"
+      }
+    },
+    {
+      "id": "jsonwire::Scanner.at",
+      "en": {
+        "summary": "Internal current error location.",
+        "details": "Scanner records relative byte position; don't set state manually."
+      },
+      "zh-CN": {
+        "summary": "内部当前错误位置。",
+        "details": "扫描器记录相对字节位置；不要手工赋值。"
+      }
+    },
+    {
+      "id": "jsonwire::Scanner.code",
+      "en": {
+        "summary": "Internal scanner diagnostic code.",
+        "details": "Do not overwrite diagnostics to emulate a successful scan."
+      },
+      "zh-CN": {
+        "summary": "内部扫描诊断码。",
+        "details": "不要覆盖诊断以模拟成功。"
+      }
+    },
+    {
+      "id": "jsonwire::Scanner.data",
+      "en": {
+        "summary": "Internal validated snapshot.",
+        "details": "Caller-facing Scan.data is returned only after acceptance; don't substitute this buffer."
+      },
+      "zh-CN": {
+        "summary": "内部已验证快照。",
+        "details": "准入后才返回业务可见 Scan.data；不要替换此缓冲。"
+      }
+    },
+    {
+      "id": "jsonwire::Scanner.frames",
+      "en": {
+        "summary": "Internal structural parser stack.",
+        "details": "Bounded by admitted max_depth; manually pushing frames is unsupported."
+      },
+      "zh-CN": {
+        "summary": "内部结构解析栈。",
+        "details": "受准入 max_depth 限制；不支持手动压栈。"
+      }
+    },
+    {
+      "id": "jsonwire::Scanner.max_depth",
+      "en": {
+        "summary": "Internal admitted nesting bound.",
+        "details": "Public scan_window validates 0–256; don't adjust state mid-scan."
+      },
+      "zh-CN": {
+        "summary": "内部准入嵌套上限。",
+        "details": "公开 scan_window 验证0–256；扫描中不要修改。"
+      }
+    },
+    {
+      "id": "jsonwire::Scanner.max_tokens",
+      "en": {
+        "summary": "Internal admitted token bound.",
+        "details": "Scanner checks before each emission; don't mutate after admission."
+      },
+      "zh-CN": {
+        "summary": "内部准入 token 上限。",
+        "details": "扫描器每次发出前检查；准入后勿改动。"
+      }
+    },
+    {
+      "id": "jsonwire::Scanner.pos",
+      "en": {
+        "summary": "Internal byte cursor.",
+        "details": "Advances through the owned UTF-8 window, not characters; don't change manually."
+      },
+      "zh-CN": {
+        "summary": "内部字节游标。",
+        "details": "在自有 UTF-8 窗口按字节推进，非字符；勿手工更改。"
+      }
+    },
+    {
+      "id": "jsonwire::Scanner.tokens",
+      "en": {
+        "summary": "Internal incremental token list.",
+        "details": "Published through Scan only after the complete document validates."
+      },
+      "zh-CN": {
+        "summary": "内部增量 token 列表。",
+        "details": "仅完整文档通过校验后经 Scan 发布。"
+      }
+    },
+    {
+      "id": "jsonwire::Token",
+      "en": {
+        "summary": "One scanner-emitted JSON wire token.",
+        "details": "References the owning Scan.data byte window; never trust caller-created coordinates without independent validation."
+      },
+      "zh-CN": {
+        "summary": "扫描器输出的 JSON wire token。",
+        "details": "引用所属 Scan.data 字节窗口；未经独立验证不要信任调用者构造坐标。"
+      }
+    },
+    {
+      "id": "jsonwire::Token.end",
+      "en": {
+        "summary": "Exclusive byte end of the original lexeme.",
+        "details": "Relative to Scan.data; slice start..end preserves original spelling."
+      },
+      "zh-CN": {
+        "summary": "原词形字节尾部（不含）。",
+        "details": "相对于 Scan.data；start..end 切片保留原词形。"
+      }
+    },
+    {
+      "id": "jsonwire::Token.kind",
+      "en": {
+        "summary": "Token's wire category.",
+        "details": "Distinguishes structural punctuation and validated lexeme roles; not a decoded value or dynamic type tag."
+      },
+      "zh-CN": {
+        "summary": "Token 的 wire 类别。",
+        "details": "区分结构标点及受检词形角色；非已解码值或动态类型标签。"
+      }
+    },
+    {
+      "id": "jsonwire::Token.start",
+      "en": {
+        "summary": "Inclusive byte start of the original lexeme.",
+        "details": "Relative to Scan.data, not caller's absolute offset or character index."
+      },
+      "zh-CN": {
+        "summary": "原词形字节起点（含）。",
+        "details": "相对于 Scan.data，非调用者绝对偏移或字符索引。"
+      }
+    },
+    {
+      "id": "jsonwire::compact_window(bytes,int32,int32,int32,int32,int32,int32)",
+      "en": {
+        "summary": "Remove only insignificant JSON whitespace.",
+        "details": "Checks one complete input with UTF-8/depth/token/input limits and output cap; preserves exact number/string/key lexemes and duplicate keys. No DOM reconstruction."
+      },
+      "zh-CN": {
+        "summary": "仅删除无意义 JSON 空白。",
+        "details": "校验单一完整输入及 UTF-8/深度/token/输入和输出上限；保留精确数字/字符串/键词形及重复键，不重建 DOM。"
+      }
+    },
+    {
+      "id": "jsonwire::decode_string_window(bytes,int32,int32,int32,int32)",
+      "en": {
+        "summary": "Decode one exact quoted JSON string literal.",
+        "details": "Rejects surrounding whitespace/BOM, malformed UTF-8/escape/surrogate or bounds; returns exact owned UTF-8 including NUL, no partial output."
+      },
+      "zh-CN": {
+        "summary": "解码一个精确带引号 JSON 字符串字面量。",
+        "details": "拒绝外围空白/BOM、非法 UTF-8/转义/代理对或越界；返回精确自有 UTF-8 含 NUL，无部分输出。"
+      }
+    },
+    {
+      "id": "jsonwire::quote_string_into(bytes,int32,int32,bytes,int32,int32,int32,int32)",
+      "en": {
+        "summary": "Quote a validated UTF-8 window into a caller buffer.",
+        "details": "Snapshot source first even when aliasing destination; validate destination/caps and escaping size before writing; failure leaves whole destination unchanged."
+      },
+      "zh-CN": {
+        "summary": "将已验证 UTF-8 窗口引用编码进调用者缓冲。",
+        "details": "即使来源与目标别名也先捕获；写前验证目标、限额及转义大小；失败保持整个目标不变。"
+      }
+    },
+    {
+      "id": "jsonwire::quote_string_window(bytes,int32,int32,int32,int32)",
+      "en": {
+        "summary": "Encode valid raw UTF-8 bytes as one JSON string.",
+        "details": "Preserves non-ASCII original bytes, escapes controls/quote/backslash and checks both input/output byte caps; no normalization."
+      },
+      "zh-CN": {
+        "summary": "将合法原始 UTF-8 字节编码为单一 JSON 字符串。",
+        "details": "保留非 ASCII 原字节，转义控制字符/引号/反斜杠并检查输入输出字节上限；不规范化 Unicode。"
+      }
+    },
+    {
+      "id": "jsonwire::read_i64_window(bytes,int32,int32)",
+      "en": {
+        "summary": "Parse one exact signed JSON integer spelling.",
+        "details": "At most 20 bytes; syntax independently checked, no leading zero except zero, no plus/decimal/exponent. Exact overflow rejection includes full INT64_MIN range."
+      },
+      "zh-CN": {
+        "summary": "解析一个精确的 JSON 有符号整数词形。",
+        "details": "最多20字节；独立验语法，除零外无前导零，不接受加号、小数、指数；精确拒绝溢出并包含 INT64_MIN。"
+      }
+    },
+    {
+      "id": "jsonwire::scan_window(bytes,int32,int32,int32,int32,int32)",
+      "en": {
+        "summary": "Scan exactly one bounded JSON value without materializing a DOM.",
+        "details": "Reject invalid UTF-8, malformed grammar or trailing input; max depth 0–256, caller input/token caps. Original lexemes retained; duplicate keys are intentionally accepted."
+      },
+      "zh-CN": {
+        "summary": "扫描一个有界完整 JSON 值，不构造 DOM。",
+        "details": "拒绝非法 UTF-8、语法错误或尾随输入；深度0–256、调用者输入/token 限额。保留原词形，默认有意接受重复键。"
+      }
+    },
+    {
+      "id": "fs::rename_new_atomic_result(string,string)",
+      "en": {
+        "summary": "Recoverably rename one held source file without replacing a destination.",
+        "details": "Default Windows x64 native only, same parent on fixed local NTFS; write/delete/traverse grants, exact admitted regular single-link source and absent destination. No copy/delete fallback, no directory/cross-parent move or power-loss durability guarantee. POSIX native, source VM and WBC return Unsupported without mutation; recheck after uncertain completion."
+      },
+      "zh-CN": {
+        "summary": "可恢复地改名一个已持有源文件，不替换目标。",
+        "details": "仅默认 Windows x64 原生且本地固定 NTFS 同目录；需要 write/delete/traverse 权限，精确准入常规单链接源及空缺目标。无复制/删除回退，不支持目录/跨父目录移动或掉电持久保证。POSIX native、source VM 与 WBC 不修改并返回 Unsupported；完成状态不确定时重新检查。"
+      }
     }
   ]
 }
