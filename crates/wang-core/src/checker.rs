@@ -7782,7 +7782,7 @@ impl Checker {
             "Http.Post" => simple(self, args, &[Type::Str, Type::Str], Type::Json),
             "Http.Serve" => simple(self, args, &[Type::Int(IntTy::I32), Type::Str], Type::Void),
             "Sys.FsReadByteBuf" => simple(self, args, &[Type::Str], Type::Bytes),
-            "Sys.FsReadHexLimited" => {
+            "Sys.FsReadHexLimited" | "Sys.FsReadHexLimitedLarge" => {
                 let expected = [Type::Str, Type::Int(IntTy::I64)];
                 if args.len() != expected.len() {
                     simple(self, args, &expected, Type::Error)
@@ -8357,14 +8357,16 @@ fn limited_file_read_requires_exact_arguments_without_io() {
     };
     let valid = check(r#"fn load(path: string, limit: int64) -> json {
         return Sys.FsReadHexLimited(path, limit); }
-        fn main() { Sys.FsReadHexLimited("tiles", 44); }"#).unwrap();
+        fn main() { Sys.FsReadHexLimited("tiles", 44); Sys.FsReadHexLimitedLarge("atlas", 8388608); }"#).unwrap();
     assert!(valid.referenced_capabilities().any(|name| name == "Sys"));
     for (path, limit) in [("any", "int64"), ("bytes", "int64"), ("string", "any"),
                           ("string", "int32"), ("string", "uint64")] {
-        let source = format!("fn load(path: {path}, limit: {limit}) -> json {{
-            return Sys.FsReadHexLimited(path, limit); }} fn main() {{}}");
-        let errors = check(&source).err().unwrap();
-        assert!(errors.iter().any(|error| error.code.as_deref() == Some("E_FS_READ_LIMIT_TYPE")), "{errors:?}");
+        for builtin in ["FsReadHexLimited", "FsReadHexLimitedLarge"] {
+            let source = format!("fn load(path: {path}, limit: {limit}) -> json {{
+                return Sys.{builtin}(path, limit); }} fn main() {{}}");
+            let errors = check(&source).err().unwrap();
+            assert!(errors.iter().any(|error| error.code.as_deref() == Some("E_FS_READ_LIMIT_TYPE")), "{errors:?}");
+        }
     }
 }
 

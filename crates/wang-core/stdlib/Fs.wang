@@ -416,7 +416,17 @@ pub class BoundedByteRead {
 // read or a lossy text stream. Other VMs can return Unsupported and other
 // native backends may reject the bounded primitive during compilation.
 pub fn read_byte_buf_limited(path: string, max_bytes: int64) -> BoundedByteRead {
-    const result = Sys.FsReadHexLimited(path, max_bytes);
+    return DecodeBoundedByteRead(Sys.FsReadHexLimited(path, max_bytes));
+}
+
+// Explicit larger desktop asset read, 0..8388608 bytes inclusive.
+// Same held regular file, no redirects or partial result; temporary hex
+// carrier and decoded bytes are allocated. This is not a streaming API.
+pub fn read_byte_buf_limited_large(path: string, max_bytes: int64) -> BoundedByteRead {
+    return DecodeBoundedByteRead(Sys.FsReadHexLimitedLarge(path, max_bytes));
+}
+
+fn DecodeBoundedByteRead(result: json) -> BoundedByteRead {
     if (!envelope_ok(result)) {
         return new BoundedByteRead {
             ok: false, kind: envelope_kind(result), path: envelope_path(result), data: Bytes.New(0)

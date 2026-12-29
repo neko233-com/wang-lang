@@ -6096,11 +6096,11 @@ extern void *HeapAlloc(void *heap, unsigned long flags, uint64_t bytes);
 extern void *HeapReAlloc(void *heap, unsigned long flags, void *p, uint64_t bytes);
 extern int HeapFree(void *heap, unsigned long flags, void *p);
 
-static slot_t t_sys_read_hex_limited(const TWangStr *arg, int64_t max) {
+static slot_t t_sys_read_hex_limited(const TWangStr *arg, int64_t max, int large) {
     const char *input = arg ? arg->data : "";
     if (!t_sys_cap_read) return t_sys_need(0, input);
-    if (max < 0 || max > 1048576)
-        return t_sys_err("InvalidLimit", "file byte limit must be 0..1048576", input);
+    if (max < 0 || max > (large ? 8388608 : 1048576))
+        return t_sys_err("InvalidLimit", large ? "large file byte limit must be 0..8388608" : "file byte limit must be 0..1048576", input);
 
     slot_t err = 0;
     void *h = t_sys_open_read(arg, &err);
@@ -6355,6 +6355,7 @@ enum {
     T_SYS_FS_WRITE_TEXT_NEW_ATOMIC = 73,
     T_SYS_NET_TRY_SHUTDOWN_WRITE = 74,
     T_SYS_NET_UDP_SET_NONBLOCKING = 75,
+    T_SYS_FS_READ_HEX_LIMITED_LARGE = 76,
     /* Direct legacy `Os.*` / `Fs.*` builtins: raw Wang values, trap on failure. */
     T_DIRECT_OS_PLATFORM = 217,
     T_DIRECT_OS_GETENV,
@@ -7765,8 +7766,8 @@ slot_t wang_win_fs(int64_t op, slot_t a, slot_t b, slot_t c) {
         if (err) return err;
         return t_sys_ok(t_sys_str(t_sys_root, t_sys_len(t_sys_root)));
     }
-    else if (op == T_SYS_FS_READ_HEX_LIMITED) {
-        return t_sys_read_hex_limited(sa, (int64_t)b);
+    else if (op == T_SYS_FS_READ_HEX_LIMITED || op == T_SYS_FS_READ_HEX_LIMITED_LARGE) {
+        return t_sys_read_hex_limited(sa, (int64_t)b, op == T_SYS_FS_READ_HEX_LIMITED_LARGE);
     }
     else if (op == T_SYS_FS_READ_TEXT || op == T_SYS_FS_READ_BYTES) {
         const char *input = sa ? sa->data : "";

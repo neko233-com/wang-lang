@@ -7190,11 +7190,15 @@ fn sys_call_native_values(
                 let bytes = fs::read(&path).map_err(|e| map_io_err(&e, &input))?;
                 Ok(sys_ok(JsonValue::String(hex::encode(bytes))))
             }
-            "Sys.FsReadHexLimited" => {
+            "Sys.FsReadHexLimited" | "Sys.FsReadHexLimitedLarge" => {
                 let input = arg_str(0)?;
                 require_cap(grants, Cap::Read, &input)?;
                 let max = as_i64(&arg(args, 1, module, span)?, module, span)?;
-                let limit = limited_file_read::Limit::checked(max, &input)?;
+                let limit = if op == "Sys.FsReadHexLimitedLarge" {
+                    limited_file_read::Limit::checked_large(max, &input)?
+                } else {
+                    limited_file_read::Limit::checked(max, &input)?
+                };
                 if input.as_bytes().contains(&0) {
                     return Err(SysErr {
                         kind: "InvalidPath", message: "bounded file path contains NUL".into(), path: String::new(),

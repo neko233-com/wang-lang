@@ -108,7 +108,8 @@ fn main() {
 | `read_text_result` | `(path: string) -> json` | 读文本，返回错误信封 |
 | `read_bytes` | `(path: string) -> string` | 整文件读为小写 hex 字符串（旧 hex 通路，保留兼容） |
 | `read_byte_buf` | `(path: string) -> byte[]` | 整文件读为原始字节序列，不经 hex / UTF-8 有损转换 |
-| `read_byte_buf_limited` | `(path: string, max_bytes: int64) -> BoundedByteRead` | Windows 限额读取完整的独立字节缓冲区；失败返回空缓冲区 |
+| `read_byte_buf_limited` | `(path: string, max_bytes: int64) -> BoundedByteRead` | 默认 1 MiB 显式限额；失败返回空缓冲区 |
+| `read_byte_buf_limited_large` | `(path: string, max_bytes: int64) -> BoundedByteRead` | 显式选择最高 8 MiB 资产读取；不扩大默认上限 |
 | `write_text` | `(path: string, text: string) -> void` | 覆盖写文本 |
 | `write_bytes` | `(path: string, hex: string) -> void` | 覆盖写 hex 解码后的字节（旧 hex 通路，保留兼容） |
 | `write_byte_buf` | `(path: string, data: byte[]) -> void` | 覆盖写原始字节序列 |
@@ -120,7 +121,12 @@ fn main() {
 
 `Sys.FsWriteTextAtomic` 返回错误信封；`fs.write_text_atomic` 遇错抛出运行时错误。按同一暂存句柄改名成功才算提交。提交前写入、刷新或改名失败时，旧目标不变，只尝试通过该句柄清理暂存，不回滚已建父目录。清理本身失败时首个错误类别不变，`staging cleanup uncertain` 表示可能残留暂存文件。若收到 `[IoError] atomic replacement committed; close failed`，替换已发生，请先核对实际存档，勿直接重试。以上不保证掉电恢复或并发改动路径时的安全。见[定向验收范围](../openspec/changes/commit-win64-atomic-text/validation.md)。
 
-有界读取返回 `BoundedByteRead`（`ok: bool`、`kind: string`、`path: string`、`data: bytes`）。当前仅支持 Windows VM 和默认 Win64 MSVC 原生后端。它先查读权限，再检查预算；对有效路径还须有遍历权限。同一打开的普通文件最多读取预算内字节，并用最多一个额外字节区分恰好 EOF 和超限。超限返回 `LimitExceeded`，超出 0–1,048,576 的参数返回 `InvalidLimit`；失败没有部分数据。Win64 使用宽字符路径；不提供文件快照或网络文件系统保证。原来的 `read_byte_buf` 不受影响。
+有界读取返回 `BoundedByteRead`（`ok: bool`、`kind: string`、`path: string`、`data: bytes`）。桌面 Windows VM/Win64 MSVC、macOS/Linux VM 与支持的桌面原生后端沿用相同契约；其他目标显式拒绝。它先查读权限，再检查预算；对有效路径还须有遍历权限。同一打开的普通文件最多读取预算内字节，并用最多一个额外字节区分恰好 EOF 和超限。超限返回 `LimitExceeded`，超出 0–1,048,576 的参数返回 `InvalidLimit`；失败没有部分数据。Win64 使用宽字符路径；不提供文件快照或网络文件系统保证。原来的 `read_byte_buf` 不受影响。
+
+`fs.read_byte_buf_limited_large(path, max_bytes)` 是独立 opt-in 入口（`Sys.FsReadHexLimitedLarge`，native op 76），允许 0–8,388,608 字节。旧默认入口仍拒绝大于 1,048,576 的参数。使用同一安全持有的普通文件、路径/遍历/读权限检查、超额单字节探测；拒绝符号链接、目录、越界或权限不足，不输出部分数据。临时 hex/JSON 载体会产生额外内存（hex 本体至多输入两倍，另有信封和解码缓冲）；这不是流式 API、文件快照或 TB 资产支持，较大的项目应另用受证流式分片。读取增长按实际已读数据而非声明的最大预算。
+
+Explicit desktop asset read: `fs.read_byte_buf_limited_large("atlas.png", 8388608)`. Existing 1 MiB API is unchanged. The same checked held regular file, sandbox traversal, capabilities and exact-EOF check apply, with no partial result. Temporary hex/JSON and decoded buffers amplify memory; use only for bounded encoded assets, not large-file streaming. Mac actual strict consumer/VM/native test with 1,048,593 physical bytes and sparse 8,388,609 logical bytes passed; tests reject legacy expansion, excess, symlinks, missing files, directories, traversal and capability violations. Core reader/checker 4/4. The sparse fixture uses a 1 MiB+1 read budget; it does not claim an actual 8 MiB payload benchmark. Linux x64 static native same fixture passed cached Ubuntu 24.04 Kiri (network-none, 1 CPU, 256 MiB, 20s limit); ELF SHA-256 `9c08776a53329e9b461c886f02b09a759dc805ecd36db538d177d94b625c7679`, compiler SHA-256 `546a9c5a0192a0744d10e1406d94ca2b725a31470b21178aa0e72239a69e60d1`. Win64 new-entry execution and Linux VM remain pending; WBC does not silently use the source primitive.
+
 
 `Sys.FsWriteByteBufAtomic` 与 `fs.write_byte_buf_atomic` 复用同一个文件提交点、写权限和路径检查，但只接受自有 `bytes`，不接收视图或原始指针。按显式长度原样写入，含 NUL 或高位字节也不会转换，空缓冲会提交为零长度文件。拒绝写入不会截断旧内容；沿用上文暂存、提交后错误及并发/掉电范围限制。以上先验收普通 VM 与 Windows x64 默认自链接。
 

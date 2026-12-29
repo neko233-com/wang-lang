@@ -5,14 +5,23 @@ use std::path::Path;
 use super::{map_io_err, SysErr};
 
 const MAX_BYTES: i64 = 1_048_576;
+const LARGE_MAX_BYTES: i64 = 8_388_608;
 const HEX: &[u8; 16] = b"0123456789abcdef";
 
 pub(super) struct Limit(usize);
 
 impl Limit {
     pub(super) fn checked(value: i64, path: &str) -> Result<Self, SysErr> {
-        if !(0..=MAX_BYTES).contains(&value) {
-            return Err(failure("InvalidLimit", "file byte limit must be 0..1048576", path));
+        Self::checked_cap(value, path, MAX_BYTES, "file byte limit must be 0..1048576")
+    }
+
+    pub(super) fn checked_large(value: i64, path: &str) -> Result<Self, SysErr> {
+        Self::checked_cap(value, path, LARGE_MAX_BYTES, "large file byte limit must be 0..8388608")
+    }
+
+    fn checked_cap(value: i64, path: &str, cap: i64, message: &str) -> Result<Self, SysErr> {
+        if !(0..=cap).contains(&value) {
+            return Err(failure("InvalidLimit", message, path));
         }
         Ok(Self(value as usize))
     }
@@ -135,9 +144,6 @@ pub(super) fn open(_root: &Path, path: &Path, input: &str) -> Result<File, SysEr
 pub(super) fn read_hex(input: &mut impl Read, limit: Limit, path: &str) -> Result<String, SysErr> {
     let max = limit.0;
     let mut output = String::new();
-    output.try_reserve_exact(max * 2).map_err(|_| {
-        failure("IoError", "bounded file buffer allocation failed", path)
-    })?;
     let mut scratch = [0u8; 4096];
     let mut total = 0;
     while total < max {
@@ -148,6 +154,16 @@ pub(super) fn read_hex(input: &mut impl Read, limit: Limit, path: &str) -> Resul
         }
         if got == 0 {
             return Ok(output);
+        }
+        // Grow from actual bytes, not the caller's declared maximum.
+        // Geometric progress keeps reallocations bounded while the checked
+        // cap bounds every request (including the two-character hex carrier).
+        let need = (total + got) * 2;
+        if need > output.capacity() {
+            let target = need.max(output.capacity().saturating_mul(2)).min(max * 2);
+            output.try_reserve_exact(target - output.len()).map_err(|_| {
+                failure("IoError", "bounded file buffer allocation failed", path)
+            })?;
         }
         for byte in &scratch[..got] {
             output.push(HEX[usize::from(*byte >> 4)] as char);
@@ -204,6 +220,20 @@ mod tests {
         for name in ["角色/alias", "link/data"] {
             assert!(super::open(&root.0, &root.0.join(name), name).is_err());
         }
+    }
+
+    #[test]
+    fn limited_file_read_large_cap_is_distinct_and_allocates_only_actual_data() {
+        assert!(Limit::checked(1_048_577, "asset").is_err());
+        assert!(Limit::checked_large(1_048_577, "asset").is_ok());
+        for bad in [-1, 8_388_609, i64::MAX] {
+            assert!(matches!(Limit::checked_large(bad, "asset"), Err(error) if error.kind == "InvalidLimit"));
+        }
+        let mut tiny = Cursor::new([0xff, 0x00]);
+        let hex = read_hex(&mut tiny, Limit::checked_large(8_388_608, "asset").ok().unwrap(), "asset").ok().unwrap();
+        assert_eq!(hex, "ff00");
+        assert!(hex.capacity() <= 4096, "allocated from unused limit: {}", hex.capacity());
+        assert_eq!(tiny.position(), 2);
     }
 
     #[test]

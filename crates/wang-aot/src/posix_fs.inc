@@ -217,7 +217,7 @@ static slot_t px_read_hex_limited(PXPath p, const char *path, size_t limit) {
         if (!got) break;
         if ((size_t)got > want) { err = EIO; break; }
         if (used == limit) { exceeded = 1; break; }
-        /* Capacity counts input bytes. The caller checked limit <= 1 MiB.
+        /* Capacity counts input bytes. The caller checked the operation-specific 1/8 MiB limit.
          * Allocate only for data actually read, never from st_size. */
         size_t need = used + (size_t)got;
         if (need > capacity) {
@@ -530,7 +530,7 @@ static int px_directory_immediate(PXPath p, slot_t *result) {
 
 static int px_required(int op) {
     switch (op) {
-        case T_SYS_FS_READ_HEX_LIMITED:
+        case T_SYS_FS_READ_HEX_LIMITED: case T_SYS_FS_READ_HEX_LIMITED_LARGE:
         case T_SYS_FS_READ_TEXT: case T_SYS_FS_READ_BYTES: case T_SYS_FS_OPEN_READER:
         case T_SYS_FS_STAT: case T_SYS_FS_EXISTS: case T_FS_EXISTS: case 63: return PX_READ;
         case T_SYS_FS_WALK: case T_DIRECT_FS_LIST_DIR: return PX_WALK;
@@ -672,16 +672,18 @@ static slot_t px_fs_dispatch(int op, slot_t a, slot_t b, slot_t c) {
     if (err) return px_error(err, "");
     if (int_op == T_SYS_FS_ROOT) return t_sys_ok(px_string(px_root));
     const char *path = px_text(int_op == T_SYS_FS_SYMLINK ? b : a);
-    if (!path && int_op != T_SYS_FS_READ_HEX_LIMITED) return px_error(EINVAL, "");
+    int bounded_read = int_op == T_SYS_FS_READ_HEX_LIMITED || int_op == T_SYS_FS_READ_HEX_LIMITED_LARGE;
+    if (!path && !bounded_read) return px_error(EINVAL, "");
     if (int_op == T_SYS_FS_IS_ABS) return t_sys_ok(t_json_bool(*path == '/'));
     int need = px_required(int_op);
     /* Direct Fs.Remove has no Sys capability gate in the VM; default native
      * capability starts without PX_DELETE, so authorize it under PX_WRITE. */
     if (op == T_DIRECT_FS_REMOVE) need = PX_WRITE;
     if ((px_caps & need) != need) return px_error(EACCES, path ? path : "");
-    if (int_op == T_SYS_FS_READ_HEX_LIMITED) {
-        if (b < 0 || b > 1048576)
-            return t_sys_err("InvalidLimit", "file byte limit must be 0..1048576", path ? path : "");
+    if (bounded_read) {
+        int large = int_op == T_SYS_FS_READ_HEX_LIMITED_LARGE;
+        if (b < 0 || b > (large ? 8388608 : 1048576))
+            return t_sys_err("InvalidLimit", large ? "large file byte limit must be 0..8388608" : "file byte limit must be 0..1048576", path ? path : "");
         if (!path) return px_error(EINVAL, "");
         if (!(px_caps & PX_WALK)) return px_error(EACCES, path);
     }
@@ -719,14 +721,14 @@ static slot_t px_fs_dispatch(int op, slot_t a, slot_t b, slot_t c) {
     err = px_normalize(path, full);
     if (err) return px_error(err, path);
     if (int_op == T_SYS_FS_WRITE_TEXT_NEW_ATOMIC && !strcmp(full, px_root)) return px_error(EINVAL, path);
-    if (int_op == T_SYS_FS_READ_HEX_LIMITED && !strcmp(full, px_root)) return px_error(ELOOP, path);
+    if (bounded_read && !strcmp(full, px_root)) return px_error(ELOOP, path);
     PXPath p;
     int allow_link = (int_op == T_SYS_FS_STAT && !b) || int_op == T_SYS_FS_REMOVE || int_op == T_SYS_FS_REMOVE_ALL;
     int mkdirs = int_op == T_SYS_FS_MKDIR_ALL || int_op == T_SYS_FS_WRITE_TEXT_ATOMIC || int_op == T_SYS_FS_WRITE_TEXT_NEW_ATOMIC;
     do { err = px_parent(full, &p, mkdirs, allow_link); }
-    while (int_op == T_SYS_FS_READ_HEX_LIMITED && err == EINTR);
+    while (bounded_read && err == EINTR);
     if (!err) {
-        if (int_op == T_SYS_FS_READ_HEX_LIMITED) {
+        if (bounded_read) {
             slot_t envelope = px_read_hex_limited(p, path, (size_t)b);
             close(p.parent);
             return envelope;
