@@ -125,8 +125,8 @@ pub(super) fn mutated_base<'a>(project: &'a CheckedProject, expr: &'a Expr) -> O
                     | "RemoveValue" | "Clear" | "Swap" | "Reverse" | "Fill" | "Truncate",
                 )
                 | (Type::Map(_, _), "Set" | "Remove" | "Clear" | "AddIfAbsent" | "ReplaceIfPresent" | "RemoveIfPresent" | "GetOrInsert")
-                | (Type::Set(_), "Add" | "Remove" | "Clear")
-                | (Type::Queue(_), "Push" | "Enqueue" | "Pop" | "Dequeue" | "Clear")
+                | (Type::Set(_), "Add" | "Remove" | "Clear" | "AddRange" | "RemoveRange")
+                | (Type::Queue(_), "Push" | "Enqueue" | "Pop" | "Dequeue" | "DequeueOr" | "Clear")
                 | (Type::Json, "Set" | "Put" | "Push" | "Remove")
                 | (Type::Bytes | Type::MemView, "Set") => Some(receiver),
                 _ => None,

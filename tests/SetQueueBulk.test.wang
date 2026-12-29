@@ -1,0 +1,108 @@
+var fallback_calls: int32 = 0;
+fn Fallback(value: int32) -> int32 {
+    fallback_calls += 1;
+    return value;
+}
+
+@Test
+fn SetOrderDetachedResultsAndAliases() {
+    const left: Set<string> = Set.New();
+    const right: Set<string> = Set.New();
+    left.Add("β"); left.Add("α");
+    right.Add("α"); right.Add("γ"); right.Add("δ");
+    const combined = left.Union(right);
+    const common = left.Intersection(right);
+    AssertEq(combined.Len(), 4);
+    const order = combined.Values();
+    AssertEq(order[0], "β"); AssertEq(order[1], "α"); AssertEq(order[2], "γ"); AssertEq(order[3], "δ");
+    AssertEq(common.Len(), 1); Assert(common.Has("α"));
+    AssertEq(left.Len(), 2); AssertEq(right.Len(), 3);
+    combined.Remove("β"); common.Add("x");
+    Assert(left.Has("β")); Assert(!left.Has("x"));
+    const clone = left.Union(left);
+    clone.Clear();
+    AssertEq(left.Len(), 2);
+    AssertEq(left.AddRange(left), 0);
+    AssertEq(left.AddRange(right), 2);
+    AssertEq(left.AddRange(right), 0);
+    const merged = left.Values();
+    AssertEq(merged[0], "β"); AssertEq(merged[1], "α"); AssertEq(merged[2], "γ"); AssertEq(merged[3], "δ");
+    AssertEq(left.RemoveRange(right), 3);
+    AssertEq(left.Len(), 1); Assert(left.Has("β"));
+    AssertEq(right.Len(), 3);
+    AssertEq(left.RemoveRange(left), 1);
+    Assert(left.IsEmpty());
+    AssertEq(left.RemoveRange(left), 0);
+    const left_view: ReadOnlySet<string> = left;
+    const right_view: ReadOnlySet<string> = right;
+    Assert(left_view.IsEmpty());
+    const detached = left_view.Union(right_view);
+    detached.Clear();
+    AssertEq(right_view.Len(), 3);
+    Assert(left_view.Intersection(right_view).IsEmpty());
+    AssertEq(order.Len(), 4); // snapshot stays detached
+}
+
+@Test
+fn SetScalarMembership() {
+    const a: Set<bool> = Set.New();
+    const b: Set<bool> = Set.New();
+    a.Add(false); b.Add(true); b.Add(false);
+    AssertEq(a.AddRange(b), 1);
+    AssertEq(a.Values()[0], false); AssertEq(a.Values()[1], true);
+    AssertEq(a.RemoveRange(b), 2);
+    const wide: Set<int64> = Set.New();
+    const other: Set<int64> = Set.New();
+    wide.Add(4294967297); wide.Add(-8);
+    other.Add(-8);
+    AssertEq(wide.Intersection(other).Values()[0], -8);
+    AssertEq(wide.RemoveRange(other), 1);
+    AssertEq(wide.Values()[0], 4294967297);
+}
+
+@Test
+fn QueueFallbackIsEagerAndPreservesFifo() {
+    const q: Queue<int32> = Queue.New();
+    fallback_calls = 0;
+    AssertEq(q.PeekOr(Fallback(11)), 11);
+    AssertEq(q.DequeueOr(Fallback(12)), 12);
+    q.Enqueue(0); q.Enqueue(-9);
+    AssertEq(q.PeekOr(Fallback(13)), 0);
+    AssertEq(q.Len(), 2);
+    AssertEq(q.DequeueOr(Fallback(14)), 0);
+    AssertEq(q.DequeueOr(Fallback(15)), -9);
+    AssertEq(q.DequeueOr(Fallback(16)), 16);
+    AssertEq(fallback_calls, 6);
+    Assert(q.IsEmpty());
+}
+
+@Test
+fn QueueStringBooleanAndFloatingFallback() {
+    const q: Queue<string> = Queue.New();
+    var text = "猫";
+    q.Enqueue(text);
+    text += "-later";
+    q.Enqueue("");
+    AssertEq(q.PeekOr(text + "-unused"), "猫");
+    AssertEq(q.DequeueOr(text), "猫");
+    AssertEq(q.DequeueOr("not empty"), "");
+    AssertEq(q.DequeueOr(text), "猫-later");
+    const b: Queue<bool> = Queue.New();
+    b.Enqueue(false);
+    Assert(!b.PeekOr(true));
+    Assert(!b.DequeueOr(true));
+    Assert(b.DequeueOr(true));
+    const f: Queue<float64> = Queue.New();
+    f.Enqueue(-3.5);
+    AssertEq(f.PeekOr(1.25), -3.5);
+    AssertEq(f.DequeueOr(1.25), -3.5);
+    AssertEq(f.DequeueOr(1.25), 1.25);
+}
+
+fn main() {
+    SetOrderDetachedResultsAndAliases();
+    SetScalarMembership();
+    QueueFallbackIsEagerAndPreservesFifo();
+    QueueStringBooleanAndFloatingFallback();
+    Io.Println("bulk Set and Queue fallback passed");
+}

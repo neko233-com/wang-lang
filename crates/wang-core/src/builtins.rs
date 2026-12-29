@@ -5309,6 +5309,99 @@ pub(crate) fn value_json_write(v: &Value, out: &mut String, module: usize, span:
     Ok(())
 }
 
+fn ordinary_bulk_value(value: &Value, tag: Option<u32>, permit_float: bool) -> bool {
+    match (tag, value) {
+        (Some(0) | None, Value::Str(_)) | (Some(2) | None, Value::Int(_))
+        | (Some(4) | None, Value::Bool(_)) => true,
+        (Some(1), Value::Int(n)) => i32::try_from(*n).is_ok(),
+        (Some(3) | None, Value::Float(_)) => permit_float,
+        _ => false,
+    }
+}
+
+pub(crate) fn set_bulk_update(
+    op: crate::ir::SetBulkOp, set: &Rc<RefCell<Vec<Value>>>,
+    other: &Rc<RefCell<Vec<Value>>>, tag: Option<u32>,
+) -> Result<Value, &'static str> {
+    use crate::ir::SetBulkOp::*;
+    let alias = Rc::ptr_eq(set, other);
+    {
+        let left = set.borrow();
+        let right = other.borrow();
+        if !op.size_supported(left.len(), right.len(), alias) {
+            return Err(crate::ir::SET_BULK_LIMIT_ERROR);
+        }
+        if !left.iter().all(|item| ordinary_bulk_value(item, tag, false))
+            || (!alias && !right.iter().all(|item| ordinary_bulk_value(item, tag, false))) {
+            return Err("Set bulk operation requires ordinary checked scalar/string elements");
+        }
+    }
+    if alias {
+        return Ok(match op {
+            AddRange => Value::Int(0),
+            RemoveRange => {
+                let mut set = set.borrow_mut();
+                let count = set.len();
+                set.clear();
+                Value::Int(count as i64)
+            }
+            Union | Intersection => Value::set(set.borrow().clone()),
+        });
+    }
+    let other = other.borrow();
+    match op {
+        AddRange => {
+            let mut set = set.borrow_mut();
+            let before = set.len();
+            for item in other.iter() {
+                if !set.iter().any(|existing| values_equal(existing, item)) {
+                    set.push(item.clone());
+                }
+            }
+            Ok(Value::Int((set.len() - before) as i64))
+        }
+        RemoveRange => {
+            let mut set = set.borrow_mut();
+            let before = set.len();
+            set.retain(|item| !other.iter().any(|candidate| values_equal(item, candidate)));
+            Ok(Value::Int((before - set.len()) as i64))
+        }
+        Union => {
+            let mut out = set.borrow().clone();
+            for item in other.iter() {
+                if !out.iter().any(|existing| values_equal(existing, item)) {
+                    out.push(item.clone());
+                }
+            }
+            Ok(Value::set(out))
+        }
+        Intersection => Ok(Value::set(set.borrow().iter()
+            .filter(|item| other.iter().any(|candidate| values_equal(item, candidate)))
+            .cloned().collect())),
+    }
+}
+
+pub(crate) fn queue_fallback_read(
+    op: crate::ir::QueueFallbackOp,
+    queue: &RefCell<std::collections::VecDeque<Value>>, fallback: Value,
+    tag: Option<u32>,
+) -> Result<Value, &'static str> {
+    if !ordinary_bulk_value(&fallback, tag, true) {
+        return Err("Queue fallback requires an ordinary checked scalar/string value");
+    }
+    let mut queue = queue.borrow_mut();
+    if let Some(value) = queue.front() {
+        if !ordinary_bulk_value(value, tag, true) {
+            return Err("Queue fallback encountered an unsupported stored value");
+        }
+        if op.removes() {
+            return queue.pop_front().ok_or("Queue changed unexpectedly");
+        }
+        return Ok(value.clone());
+    }
+    Ok(fallback)
+}
+
 fn call_set_method(
     name: &str,
     set: Rc<RefCell<Vec<Value>>>,
@@ -5316,6 +5409,12 @@ fn call_set_method(
     module: usize,
     span: Span,
 ) -> R<Value> {
+    if let Some(op) = crate::ir::SetBulkOp::from_method(name) {
+        let Value::Set(other) = arg(&args, 0, module, span)? else {
+            return Err(err(module, span, "Set bulk operation expects Set argument"));
+        };
+        return set_bulk_update(op, &set, &other, None).map_err(|message| err(module, span, message));
+    }
     match name {
         "Len" => Ok(Value::Int(set.borrow().len() as i64)),
         "IsEmpty" => Ok(Value::Bool(set.borrow().is_empty())),
@@ -5381,6 +5480,10 @@ fn call_queue_method(
     module: usize,
     span: Span,
 ) -> R<Value> {
+    if let Some(op) = crate::ir::QueueFallbackOp::from_method(name) {
+        let fallback = arg(&args, 0, module, span)?;
+        return queue_fallback_read(op, &queue, fallback, None).map_err(|message| err(module, span, message));
+    }
     if let Some(op) = crate::ir::QueueReadOp::from_method(name) {
         return queue_read(op, &queue, module, span);
     }

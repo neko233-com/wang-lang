@@ -5649,11 +5649,13 @@ impl Checker {
                 _ => return None,
             },
             Type::ReadOnlySet(inner) => match name {
+                "Union" | "Intersection" if crate::ir::SetBulkOp::supports(inner) =>
+                    (vec![Type::ReadOnlySet(inner.clone())], Type::Set(inner.clone())),
                 "Len" => (vec![], Type::Int(IntTy::I32)),
                 "IsEmpty" => (vec![], Type::Bool),
                 "Has" => (vec![(**inner).clone()], Type::Bool),
                 "Values" => (vec![], Type::Array(inner.clone())),
-                "Add" | "Remove" | "Clear" => {
+                "Add" | "Remove" | "Clear" | "AddRange" | "RemoveRange" => {
                     self.error(
                         module,
                         span,
@@ -5795,6 +5797,11 @@ impl Checker {
                 _ => return None,
             },
             Type::Set(inner) => match name {
+                method if crate::ir::SetBulkOp::from_method(method).is_some() && crate::ir::SetBulkOp::supports(inner) => {
+                    let op = crate::ir::SetBulkOp::from_method(method).unwrap();
+                    let ret = if op.mutates() { Type::Int(IntTy::I32) } else { Type::Set(inner.clone()) };
+                    (vec![Type::ReadOnlySet(inner.clone())], ret)
+                }
                 "Len" => (vec![], Type::Int(IntTy::I32)),
                 "IsEmpty" => (vec![], Type::Bool),
                 "Add" => (vec![(**inner).clone()], Type::Bool),
@@ -5805,6 +5812,8 @@ impl Checker {
                 _ => return None,
             },
             Type::Queue(inner) => match name {
+                method if crate::ir::QueueFallbackOp::from_method(method).is_some() && crate::ir::QueueFallbackOp::supports(inner) =>
+                    (vec![(**inner).clone()], (**inner).clone()),
                 "Len" => (vec![], Type::Int(IntTy::I32)),
                 "IsEmpty" => (vec![], Type::Bool),
                 "Push" | "Enqueue" => (vec![(**inner).clone()], Type::Void),

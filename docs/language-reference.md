@@ -324,6 +324,7 @@ fn main() {
 - 判等口径与 `Contains` 一致：`IndexOf` / `CountOf` / `RemoveValue` 不会和 `Contains` 给出互相矛盾的结论。数字、枚举、`string` 按值比较；`class` / `record` 元素在 VM 上按字段值判等（与 `==` 一致），Win64 AOT 对这种元素直接拒绝编译（后端只能做身份比较），不会静默给出与 VM 不同的答案。
 - 这些方法在 VM 与 Win64 AOT 上同语义；AOT 走 `wang_list_*` 运行时，不在解释器里兜底。
 - `Map<K, V>` 可直接赋给相同键值类型的 `ReadOnlyMap<K, V>`，保留 `Len/Get/GetOr/Has/Keys/Values`。`Set<T>` 可赋给同元素类型的 `ReadOnlySet<T>`，保留 `Len/Has/Values`。这两种视图共享原容器，不允许反向赋值或写入。
+- 普通 Set 批量方法 AddRange/RemoveRange 返回新增/删除计数，接收者须可变；Union/Intersection 可用只读接收者，返回独立的 Set。右侧接收相同元素类型的 ReadOnlySet（可直接传 Set）。按插入顺序组合，自 AddRange 不重复，自 RemoveRange 清空；严格所有权中把可变对象绑定至新的只读变量会移动原所有者，不应再用旧变量。当前只支持 string/bool/int32/int64，并集增长预检 int32 长度界。Queue.PeekOr/DequeueOr 为空返回一次求值的备用值，非空遵循 FIFO，支持同类值加 float64（[容器方法](stdlib.md)）。
 - `Map.GetOr(key, fallback)` 仅在键不存在时返回默认值；值为零、空串或 false 仍算命中。`Map.Keys()`、`Map.Values()` 和 `Set.Values()` 按插入顺序生成独立的浅快照，不随原容器增删而改变。`Clear()` 清空原集合，保留可用句柄和别名，队列重新入队仍按 FIFO 读取。
 - 四个条件更新方法：`Map.AddIfAbsent(key, value)`、`ReplaceIfPresent(key, value)`、`RemoveIfPresent(key)` 返回本次是否修改，`GetOrInsert(key, fallback)` 返回已存在值或新插入的备用值；与只读的 GetOr 不同。条件不满足不会产生 Map 更新，不因缺失报错；实参仍一次性按源码顺序求值，副作用不回滚。覆盖保持顺序，删除再插入追加末尾。键限 string/bool/int32/int64；值为同类四种或 float64，暂不支持其他类型、只读 Map 或跨线程原子性。详见[容器方法表](stdlib.md#122-mapk-v-方法)。
 - `bytes` 或 `memview` 作键或元素时，`Map` 的键查找、`Set` 的成员判定以及列表和数组的 `Contains` 按当前范围的长度和字节内容判等，包含零字节；窗口外的数据不参与。等键更新不换键、不挪位置；删除重插排到末尾。快照只固定成员与顺序，底层字节仍共享，不会自动合并后来变成等值的成员。要保持键稳定，请勿在存放期间改写它，必要时先用原缓冲区的 `Slice` 复制对应范围。

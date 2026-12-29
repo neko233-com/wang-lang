@@ -6404,6 +6404,31 @@ impl VmHost for HybridHost<'_> {
                     _ => unreachable!(),
                 }
             }
+            id if super::bytecode::set_bulk_builtin(id).is_some() => {
+                let (op, tag) = super::bytecode::set_bulk_builtin(id).unwrap();
+                let HostValue::Set(set) = ref_arg(handles, 0)? else {
+                    return Err(VmError::Native("Set bulk operation expects receiver".into()));
+                };
+                let HostValue::Set(other) = ref_arg(handles, 1)? else {
+                    return Err(VmError::Native("Set bulk operation expects Set argument".into()));
+                };
+                let result = crate::builtins::set_bulk_update(op, &set, &other, Some(tag))
+                    .map_err(|message| VmError::Native(message.into()))?;
+                typed_elem_to_bc(result, handles, if op.mutates() { 1 } else { 0 })
+            }
+            id if super::bytecode::queue_fallback_builtin(id).is_some() => {
+                let (op, tag) = super::bytecode::queue_fallback_builtin(id).unwrap();
+                let HostValue::Queue(queue) = ref_arg(handles, 0)? else {
+                    return Err(VmError::Native("Queue fallback expects queue".into()));
+                };
+                let fallback = typed_elem_to_host(
+                    args.get(1).ok_or_else(|| VmError::Native("missing Queue fallback".into()))?,
+                    handles, tag,
+                )?;
+                let result = crate::builtins::queue_fallback_read(op, &queue, fallback, Some(tag))
+                    .map_err(|message| VmError::Native(message.into()))?;
+                typed_elem_to_bc(result, handles, tag)
+            }
             id if super::bytecode::conditional_map_builtin(id).is_some() => {
                 let (op, key_tag, value_tag) = super::bytecode::conditional_map_builtin(id).unwrap();
                 let coll = ref_arg(handles, 0)?;
@@ -9412,6 +9437,29 @@ pub fn read() -> int { return active.Get(); }
             .call_builtin(BUILTIN_STRING_TO_F64, &[BcValue::Ref(flt)])
             .unwrap();
         assert_eq!(parsed, BcValue::F64(1.5));
+    }
+
+    #[test]
+    fn set_bulk_queue_fallback_reject_malformed_reference_before_mutation() {
+        use crate::hybrid::bytecode::*;
+        let mut handles = HostHandleTable::new();
+        let call = |handles: &mut HostHandleTable, id, args: &[BcValue]| {
+            HybridHost::new(handles, None, None).call_builtin(id, args)
+        };
+        let set = call(&mut handles, BUILTIN_SET_NEW, &[]).unwrap();
+        let other = call(&mut handles, BUILTIN_SET_NEW, &[]).unwrap();
+        let foreign = call(&mut handles, BUILTIN_LIST_NEW, &[]).unwrap();
+        let word = BcValue::Ref(handles.intern_string("word"));
+        call(&mut handles, BUILTIN_SET_ADD_REF, &[other, word]).unwrap();
+        call(&mut handles, BUILTIN_SET_ADD_REF, &[other, foreign]).unwrap();
+        assert!(call(&mut handles, BUILTIN_SET_ADD_RANGE_BASE, &[set, other]).is_err());
+        assert_eq!(call(&mut handles, BUILTIN_COLLECTION_LEN, &[set]).unwrap(), BcValue::I32(0));
+        let queue = call(&mut handles, BUILTIN_QUEUE_NEW, &[]).unwrap();
+        call(&mut handles, BUILTIN_SEQ_PUSH_REF, &[queue, foreign]).unwrap();
+        assert!(call(&mut handles, BUILTIN_QUEUE_DEQUEUE_OR_BASE, &[queue, word]).is_err());
+        assert_eq!(call(&mut handles, BUILTIN_COLLECTION_LEN, &[queue]).unwrap(), BcValue::I32(1));
+        assert_eq!((BUILTIN_SET_ADD_RANGE_BASE..BUILTIN_QUEUE_FALLBACK_LIMIT)
+            .filter(|id| builtin_sig(*id).is_some()).count(), 26);
     }
 
     #[test]

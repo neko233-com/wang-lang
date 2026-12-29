@@ -6766,6 +6766,14 @@ fn map_method(
         let owned_drop = owned_sum_drop(&element_ty);
         let owned_layout = element_ty.direct_inline_sum();
         let mut vals = self.eval_args(builder, state, args)?;
+        if let Some(op) = wang_core::ir::SetBulkOp::from_method(name) {
+            if !wang_core::ir::SetBulkOp::supports(&element_ty) || vals.len() != 1
+                || (op.mutates() && matches!(recv_ty, Type::ReadOnlySet(_))) {
+                return Err("unsupported ordinary Set bulk type or arity".into());
+            }
+            let tag = builder.ins().iconst(types::I64, Self::coll_key_tag(recv_ty));
+            return self.set_bulk_method(builder, state, receiver, vals[0], tag, op);
+        }
         if let Some(v) = vals.first_mut() {
             *v = self.slot_from_value(builder, *v, &element_ty);
         }
@@ -6861,6 +6869,127 @@ fn map_method(
         }
     }
 
+    // A Set uses the existing WangSeq layout, so these loops read the input
+    // directly instead of allocating a full temporary Values snapshot.
+    fn set_bulk_loop(
+        &mut self, builder: &mut FunctionBuilder, target: Value, source: Value,
+        len: Value, tag: Value, op: wang_core::ir::SetBulkOp, compare: Option<Value>,
+    ) -> Result<Value, String> {
+        use wang_core::ir::SetBulkOp::*;
+        let header = builder.create_block();
+        let body = builder.create_block();
+        let done = builder.create_block();
+        builder.append_block_param(header, types::I64);
+        builder.append_block_param(header, types::I64);
+        builder.append_block_param(done, types::I64);
+        let zero = builder.ins().iconst(types::I64, 0);
+        builder.ins().jump(header, &[BlockArg::Value(zero), BlockArg::Value(zero)]);
+        builder.switch_to_block(header);
+        let index = builder.block_params(header)[0];
+        let count = builder.block_params(header)[1];
+        let finished = builder.ins().icmp(IntCC::SignedGreaterThanOrEqual, index, len);
+        builder.ins().brif(finished, done, &[BlockArg::Value(count)], body, &[]);
+        builder.switch_to_block(body);
+        let slot = self.call_runtime(builder, self.runtime.list_get, &[source, index])
+            .ok_or("AOT Set bulk source read returned no slot")?;
+        let flag = if let Some(other) = compare {
+            let has = self.call_runtime(builder, self.runtime.set_has, &[other, slot, tag])
+                .ok_or("AOT Set intersection membership returned no flag")?;
+            let present = builder.ins().icmp_imm_s(IntCC::NotEqual, has, 0);
+            let include = builder.create_block();
+            let exclude = builder.create_block();
+            let join = builder.create_block();
+            builder.append_block_param(join, types::I64);
+            builder.ins().brif(present, include, &[], exclude, &[]);
+            builder.switch_to_block(include);
+            let inserted = self.call_runtime(builder, self.runtime.set_add, &[target, slot, tag])
+                .ok_or("AOT Set intersection add returned no flag")?;
+            builder.ins().jump(join, &[BlockArg::Value(inserted)]);
+            builder.switch_to_block(exclude);
+            let no = builder.ins().iconst(types::I64, 0);
+            builder.ins().jump(join, &[BlockArg::Value(no)]);
+            builder.switch_to_block(join);
+            builder.block_params(join)[0]
+        } else {
+            let action = if op == RemoveRange { self.runtime.set_remove } else { self.runtime.set_add };
+            self.call_runtime(builder, action, &[target, slot, tag])
+                .ok_or("AOT Set bulk mutation returned no flag")?
+        };
+        let next = builder.ins().iadd_imm_s(index, 1);
+        let count = builder.ins().iadd(count, flag);
+        builder.ins().jump(header, &[BlockArg::Value(next), BlockArg::Value(count)]);
+        builder.switch_to_block(done);
+        Ok(builder.block_params(done)[0])
+    }
+
+    fn set_bulk_method(
+        &mut self, builder: &mut FunctionBuilder, state: &FnState, receiver: Value,
+        other: Value, tag: Value, op: wang_core::ir::SetBulkOp,
+    ) -> Result<Value, String> {
+        use wang_core::ir::SetBulkOp::*;
+        let left_len = self.call_runtime(builder, self.runtime.set_len, &[receiver])
+            .ok_or("AOT Set left length unavailable")?;
+        let right_len = self.call_runtime(builder, self.runtime.set_len, &[other])
+            .ok_or("AOT Set right length unavailable")?;
+        let alias = builder.ins().icmp(IntCC::Equal, receiver, other);
+        let left_bad = builder.ins().icmp_imm_s(IntCC::UnsignedGreaterThan, left_len, i32::MAX as i64);
+        let right_bad = builder.ins().icmp_imm_s(IntCC::UnsignedGreaterThan, right_len, i32::MAX as i64);
+        let mut bad = builder.ins().bor(left_bad, right_bad);
+        if op.grows() {
+            let sum = builder.ins().iadd(left_len, right_len);
+            let sum_bad = builder.ins().icmp_imm_s(IntCC::UnsignedGreaterThan, sum, i32::MAX as i64);
+            let different = builder.ins().icmp_imm_s(IntCC::Equal, alias, 0);
+            let growth_bad = builder.ins().band(different, sum_bad);
+            bad = builder.ins().bor(bad, growth_bad);
+        }
+        let failure = builder.create_block();
+        let ready = builder.create_block();
+        builder.ins().brif(bad, failure, &[], ready, &[]);
+        builder.switch_to_block(failure);
+        let message = self.make_string(builder, wang_core::ir::SET_BULK_LIMIT_ERROR.as_bytes())?;
+        let hook = if state.fallible_task_frame { self.runtime.task_panic_str } else { self.runtime.panic_str };
+        self.call_runtime(builder, hook, &[message]);
+        self.free_rt(builder, message);
+        self.emit_task_failure_check(builder, state)?;
+        self.emit_test_failure_check(builder, state)?;
+        builder.ins().trap(cranelift_codegen::ir::TrapCode::unwrap_user(1));
+        builder.switch_to_block(ready);
+        if op.mutates() {
+            let same = builder.create_block();
+            let distinct = builder.create_block();
+            let done = builder.create_block();
+            builder.append_block_param(done, types::I64);
+            builder.ins().brif(alias, same, &[], distinct, &[]);
+            builder.switch_to_block(same);
+            let count = if op == RemoveRange {
+                self.call_runtime(builder, self.runtime.list_clear, &[receiver]);
+                left_len
+            } else { builder.ins().iconst(types::I64, 0) };
+            builder.ins().jump(done, &[BlockArg::Value(count)]);
+            builder.switch_to_block(distinct);
+            let count = self.set_bulk_loop(builder, receiver, other, right_len, tag, op, None)?;
+            builder.ins().jump(done, &[BlockArg::Value(count)]);
+            builder.switch_to_block(done);
+            Ok(builder.block_params(done)[0])
+        } else {
+            let output = self.call_runtime(builder, self.runtime.set_new, &[])
+                .ok_or("AOT detached Set allocation returned no value")?;
+            if op == Intersection {
+                self.set_bulk_loop(builder, output, receiver, left_len, tag, op, Some(other))?;
+            } else {
+                self.set_bulk_loop(builder, output, receiver, left_len, tag, AddRange, None)?;
+                let skip = builder.create_block();
+                let append = builder.create_block();
+                builder.ins().brif(alias, skip, &[], append, &[]);
+                builder.switch_to_block(append);
+                self.set_bulk_loop(builder, output, other, right_len, tag, AddRange, None)?;
+                builder.ins().jump(skip, &[]);
+                builder.switch_to_block(skip);
+            }
+            Ok(output)
+        }
+    }
+
     fn emit_owned_sum_set_index(
         &mut self,
         builder: &mut FunctionBuilder,
@@ -6940,6 +7069,40 @@ fn map_method(
         let zero = builder.ins().iconst(types::I64, 0);
         let Type::Queue(inner) = recv_ty else { return Err("AOT expected a queue receiver".into()) };
         let owned_drop = owned_sum_drop(inner);
+        if let Some(op) = wang_core::ir::QueueFallbackOp::from_method(name) {
+            if !wang_core::ir::QueueFallbackOp::supports(inner) || vals.len() != 1 {
+                return Err("unsupported ordinary Queue fallback value type or arity".into());
+            }
+            let fallback_temporary = inner.as_ref() == &Type::Str
+                && self.take_materialized_text(state, &args[0], vals[0]);
+            let fallback = self.slot_from_value(builder, vals[0], inner);
+            let fallback = if builder.func.dfg.value_type(fallback) != types::I64 {
+                if inner.as_ref() == &Type::Bool {
+                    builder.ins().uextend(types::I64, fallback)
+                } else {
+                    builder.ins().sextend(types::I64, fallback)
+                }
+            } else { fallback };
+            let len = self.call_runtime(builder, self.runtime.queue_len, &[receiver])
+                .ok_or("AOT Queue fallback length unavailable")?;
+            let present = builder.ins().icmp_imm_s(IntCC::SignedGreaterThan, len, 0);
+            let ready = builder.create_block();
+            let empty = builder.create_block();
+            let done = builder.create_block();
+            builder.append_block_param(done, types::I64);
+            builder.ins().brif(present, ready, &[], empty, &[]);
+            builder.switch_to_block(ready);
+            let reader = if op.removes() { self.runtime.queue_pop } else { self.runtime.queue_peek };
+            let slot = self.call_runtime(builder, reader, &[receiver])
+                .ok_or("AOT Queue fallback read returned no slot")?;
+            if fallback_temporary { self.free_rt(builder, vals[0]); }
+            builder.ins().jump(done, &[BlockArg::Value(slot)]);
+            builder.switch_to_block(empty);
+            builder.ins().jump(done, &[BlockArg::Value(fallback)]);
+            builder.switch_to_block(done);
+            let slot = builder.block_params(done)[0];
+            return Ok(self.value_from_slot(builder, slot, inner));
+        }
         match name {
             "IsEmpty" => {
                 let len = self.call_runtime(builder, self.runtime.queue_len, &[receiver])

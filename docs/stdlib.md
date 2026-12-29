@@ -641,8 +641,12 @@ TCP 服务（源码 VM 每个监听器一个事件循环，原生 AOT 使用平�
 | `Add` | `v: T` | `bool` | 加入元素；已存在 false |
 | `Has` | `v: T` | `bool` | 是否包含 |
 | `Remove` | `v: T` | `bool` | 删除元素；不存在 false |
+| `AddRange` / `RemoveRange` | `other: ReadOnlySet<T>` | `int32` | 新增 / 删除的元素数 |
+| `Union` / `Intersection` | `other: ReadOnlySet<T>` | `Set<T>` | 并集 / 交集，返回独立的新集合 |
 | `Clear` | — | `void` | 清空 |
 | `Values` | — | `[T]` | 按插入顺序生成浅快照 |
+
+四个批量操作仅允许普通 string/bool/int32/int64 元素；可变 Set 的 AddRange/RemoveRange 修改接收者，Union/Intersection 也允许 ReadOnlySet 接收者且创建独立结果。顺序为接收者插入顺序，Union 再追加右侧独有元素，Intersection 保持接收者匹配顺序。自 AddRange 返回 0；自 RemoveRange 清空并返回原长度；自 Union/Intersection 返回独立集合。有效长度均不超过 int32 最大值；对于非同一对象的 AddRange/Union，保守预检两者长度和不超过该值，超限在写入前拒绝。未做巨量分配测试，无隐含跨线程原子或复杂度保障。
 
 ### 12.4 `Queue<T>` 方法
 
@@ -652,7 +656,12 @@ TCP 服务（源码 VM 每个监听器一个事件循环，原生 AOT 使用平�
 | `Push` / `Enqueue` | `v: T` | `void` | 队尾入队 |
 | `Pop` / `Dequeue` | — | `T` | 队首出队；空队列报错 |
 | `Peek` | — | `T` | 查看队首；空队列报错 |
+| `PeekOr` / `DequeueOr` | `fallback: T` | `T` | 查看 / 取出队首，空队列返回备用值 |
 | `Clear` | — | `void` | 清空 |
+
+PeekOr/DequeueOr 支持普通 string/bool/int32/int64/float64 元素，备用值无论是否为空均按普通调用规则求值一次；空时不触发队列读取错误，不把零、false 或空串误作缺失，保持 FIFO。owned Option/Result、其他复杂元素及未验类型暂不开放。
+
+实际 Mac strict + source VM/WBC/native 各 4/4（`tests/SetQueueBulk.test.wang`）；核心类型拒绝和 int32 边界算术 2/2，无巨型数据；直接 WBC 畸形引用拒绝、集合未修改，26 个合法受检签名。无新 C ABI、无同候选平台签收。
 
 ### 12.5 `string` 方法
 

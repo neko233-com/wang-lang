@@ -64,6 +64,8 @@ mod queue_read;
 pub use queue_read::{CheckedQueueRead, QueueReadOp};
 mod queue_equality;
 pub use queue_equality::{QueueEqualityPlan, NATIVE_QUEUE_EQUALITY_ERROR};
+mod collection_bulk;
+pub use collection_bulk::{SetBulkOp, QueueFallbackOp, SET_BULK_LIMIT_ERROR};
 mod map_access;
 pub use map_access::{CheckedMapAccess, MapAccessOp, MapConditionalOp, MAP_KEY_PREFIX, MAP_KEY_SUFFIX, NATIVE_MAP_ACCESS_ERROR};
 mod dense_list;

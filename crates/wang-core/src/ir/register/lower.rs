@@ -6129,6 +6129,14 @@ impl Lower<'_> {
                     Type::Queue(inner) => {
                         let ops = ElemOps::of(inner)?;
                         let elem_kind = ops.kind();
+                        if let Some(op) = crate::ir::QueueFallbackOp::from_method(name) {
+                            use crate::hybrid::bytecode::*;
+                            if !crate::ir::QueueFallbackOp::supports(inner) || call_args.len() != 1 { return None; }
+                            let base = if op.removes() { BUILTIN_QUEUE_DEQUEUE_OR_BASE } else { BUILTIN_QUEUE_PEEK_OR_BASE };
+                            let r = self.expr(receiver)?;
+                            let fallback = self.expr(&call_args[0])?;
+                            return self.emit_builtin_result(dst, kind, base + ops.tag(), vec![r, fallback], elem_kind, expr.span);
+                        }
                         match name.as_str() {
                             "IsEmpty" if call_args.is_empty() => {
                                 let r = self.expr(receiver)?;
@@ -6441,6 +6449,21 @@ impl Lower<'_> {
                     Type::Set(inner) | Type::ReadOnlySet(inner) => {
                         let elem_ops = ElemOps::of(inner)?;
                         let tag = elem_ops.tag();
+                        if let Some(op) = crate::ir::SetBulkOp::from_method(name) {
+                            use crate::hybrid::bytecode::*;
+                            use crate::ir::SetBulkOp::*;
+                            if !crate::ir::SetBulkOp::supports(inner) || call_args.len() != 1
+                                || (op.mutates() && matches!(receiver_ty, Type::ReadOnlySet(_))) { return None; }
+                            let base = match op {
+                                AddRange => BUILTIN_SET_ADD_RANGE_BASE,
+                                RemoveRange => BUILTIN_SET_REMOVE_RANGE_BASE,
+                                Union => BUILTIN_SET_UNION_BASE,
+                                Intersection => BUILTIN_SET_INTERSECTION_BASE,
+                            };
+                            let r = self.expr(receiver)?;
+                            let other = self.expr(&call_args[0])?;
+                            return self.emit_builtin_result(dst, kind, base + tag, vec![r, other], if op.mutates() { i32_kind } else { Kind::Ref }, expr.span);
+                        }
                         match name.as_str() {
                             "Len" if call_args.is_empty() => {
                                 let r = self.expr(receiver)?;
