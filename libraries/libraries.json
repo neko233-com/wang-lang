@@ -364,9 +364,9 @@
       "tag": null,
       "status": "implemented",
       "aot": "partial",
-      "tests": 33,
-      "description": "Ownership-safe RESP2 local ACL AUTH, bounded MULTI/EXEC, pipeline, lease/fencing/idempotency and binary publish/cancellable 1–64 exact channels/partial unsubscribe; actual Redis8 VM/native, no TLS/cluster; fixed bounded authenticated jobs script transport; bounded opaque digest-key session create/read/revoke/rotate, actual ACL; atomic fixed-window weighted distributed quota; preferred bounded named lease full uint64 fencing; bounded fingerprinted request idempotency Pending/Completed and binary-result CAS; bounded raw binary Streams consumer group/ACK/reclaim",
-      "published_main": "577a8a657def6bc3d5d4efb11ad8da601aca0b9b",
+      "tests": 34,
+      "description": "Ownership-safe RESP2 local ACL AUTH and trusted owned wire, bounded MULTI/EXEC, pipeline, lease/fencing/idempotency and binary publish/cancellable 1–64 exact channels/partial unsubscribe; actual Redis8 VM/native, no cluster; optional separately verified TLS child; fixed bounded authenticated jobs script transport; bounded opaque digest-key session create/read/revoke/rotate, actual ACL; atomic fixed-window weighted distributed quota; preferred bounded named lease full uint64 fencing; bounded fingerprinted request idempotency Pending/Completed and binary-result CAS; bounded raw binary Streams consumer group/ACK/reclaim",
+      "published_main": "576630df15364aa86f94143d0d2e4ee4221e226e",
       "local_only": false
     },
     {
@@ -650,8 +650,8 @@
       "status": "partial",
       "aot": "partial",
       "tests": 44,
-      "description": "Bounded HTTP root/client/server and optional native TLS fixed-length PUT, one bodyless100/held stream, strict singular representation metadata; no live service",
-      "published_main": "94b242b6d8e571b53cdffc1791e47a37dfd76d4a"
+      "description": "Bounded HTTP root/client/server and optional native TLS fixed-length PUT, one bodyless100/held stream, strict singular representation metadata; no live service; native explicit loopback single-owner cooperative readiness cohort, actual8 in-flight/one sampled client thread, no coroutine/await claim",
+      "published_main": "9e6b1ca11bd7eab48af78ca009eb92bd754a2e7e"
     },
     {
       "name": "wang-protobuf",
@@ -816,6 +816,18 @@
       "description": "Bounded pure text/tool-call protocol SDK; optional same-repo native HTTPS adapter for completed JSON/SSE with explicit trust, actual Linux x64 synthetic Go TLS peer gate, no live provider, tool execution or paid calls"
     },
     {
+      "name": "adk-wang",
+      "path": "libraries/adk-wang",
+      "remote": "https://github.com/neko233-com/adk-wang.git",
+      "tag": null,
+      "published_main": "ab241bfba28527ad8e6024661f7d3c4d0d8e3768",
+      "local_only": false,
+      "status": "partial",
+      "aot": "partial",
+      "tests": 59,
+      "description": "Bounded transport-agnostic agents, explicit serial batch and real bounded blocking-worker waves with independently owned adapters, stock0 VM/WBC/native synthetic6/6, exact known-usage retention/incomplete and checked overflow; coroutine-first RunParallel reserved, no real provider/async coroutine claim"
+    },
+    {
       "name": "wang-openapi",
       "path": "libraries/wang-openapi",
       "remote": "https://github.com/neko233-com/wang-openapi.git",
@@ -952,12 +964,12 @@
       "path": "libraries/wang-pc-installer",
       "remote": "https://github.com/neko233-com/wang-pc-installer.git",
       "tag": null,
-      "published_main": "258cce7c0090bc4d2c5d6cfb70e81fb4e75e7008",
+      "published_main": "c7b7dcd9766fe8191f7b5af459b2c6a0845bfd63",
       "local_only": false,
       "status": "partial",
       "aot": "partial",
       "tests": 8,
-      "description": "Bounded Windows/macOS signed installer manifest/recovery plan and read-only CLI; MSI typed localized plan, WMSI2, real CAB and physical Windows maintainer COM/NTFS feasibility; native stock0 MSI candidate pending, manifest-bound/signed Mac DMG actual; no installation lifecycle; optional signed Agent dry-run CLI actual, fixed pure MSI sequence only"
+      "description": "Bounded Windows/macOS signed manifest/recovery and read-only CLI; localized MSI/WMSI2/CAB and physical Windows maintainer COM/NTFS reference only, stock0 Win PE link-only pending actual; signed Mac GUI DMG stream actual pinned font+license; experimental unsigned setup pack/inspect failclosed lifecycle, signed setup dual-verified read-only StageOnly; no actual managed install/uninstall/protected activation"
     }
   ]
 }

@@ -50,11 +50,11 @@ not include dirty source files or move historical tags.
 
 The [machine-readable publication receipt](library-agent-skill-receipts.json)
 records the exact reviewed source, skill-only commit and verified public main
-head for 93 identified external package repositories. 53/53 catalog libraries
-and 40/40 supplemental repositories are published (93 total, including one
+head for 94 identified external package repositories. 54/54 catalog libraries
+and 40/40 supplemental repositories are published (94 total, including one
 historical frozen mirror). The JSON skill was published remotely from exact
 public source by approved additive two-file commit; the divergent local
-checkout was deliberately untouched. Local audit checks 92 repositories (including seven immutable manually reviewed skills) and
+checkout was deliberately untouched. Local audit checks 93 repositories (including 12 immutable manually reviewed skills) and
 records one remote-only publication pending local source reconciliation.
 These counts are agent documentation coverage, not runtime production
 acceptance. Core built-ins, GUI/style, gateway and OpenSpine are separate owner
@@ -84,4 +84,6 @@ Prior **18** scoped child skill/AGENTS pairs: add verified native PG pool-tls (s
 
 Prior **21** scoped child skill/AGENTS pairs included Mongo TLS, Spark Connect scalar subset and MySQL bounded stock0 pool. Prior **26** scoped pairs add installer MSI/DMG/trust, nested signed-DMG and signed Agent preview child scopes, one new official installer repository (53+40=93), not three new repository rows. Separate [official stock CWANG0 policy](library-cwang-policy.md): prior verified93/93 repositories,119 root/member files (original v2 mass audit92/112, then MySQL pool +1 and installer root/five children +6),0 pending; six remote-only preserve local user files. No runtime completion implication.
 
-Current **28** scoped child pairs add Elasticsearch HTTPS and gRPC HTTPS, both official stock0 exact cold synthetic native22/22 and20/20 respectively. 93 root repositories, 121 AGENTS root/member files, 10 reviewed manual root skills (adds HTTP/Elasticsearch/gRPC), zero pending for the new narrow audit. No new repository rows or full production claims.
+Previous **28** scoped child pairs added Elasticsearch HTTPS and gRPC HTTPS, both official stock0 exact cold synthetic native22/22 and20/20 respectively. 93 root repositories, 121 AGENTS root/member files, 10 reviewed manual root skills (adds HTTP/Elasticsearch/gRPC), zero pending for the new narrow audit. No new repository rows or full production claims.
+
+Current **31** direct scoped child pairs add Redis TLS and installer setup + signed setup; the new ADK official catalog root makes **54 catalog +40 supplemental =94** public repositories, **94 roots +31 scoped =125 direct AGENTS/skill scopes**, 12 reviewed-manual root skills. The four changed root/manual audits and 13 direct current managed-policy files passed, zero pending; ADK was audited from a separate real clean exact public checkout after its symlink alias was correctly refused by the policy checker. Installer root/eight package roots have exact direct v2 pointers; no fake inherited child count. Actual ADK blocking6/6 VM/WBC/native is not coroutine-first, HTTP cooperative native Mac8 in-flight/one sampled thread is not language async/await; Redis TLS and installer receipts remain scoped. No full runtime revalidation for a docs-only policy audit.

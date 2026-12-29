@@ -3,17 +3,17 @@
   "verified_at_utc": "2026-12-29T02:59:55+00:00",
   "scope_note": "Repository agent documentation publication only; not runtime tests or catalog expansion. Core built-in skills, GUI/style, proxy and OpenSpine are separate owner tracks. Non-package tools are excluded. Historical mirror remains read-only.",
   "summary": {
-    "catalog_total": 53,
-    "catalog_published": 53,
+    "catalog_total": 54,
+    "catalog_published": 54,
     "supplemental_total": 40,
     "supplemental_published": 40,
-    "identified_total": 93,
-    "published_total": 93,
+    "identified_total": 94,
+    "published_total": 94,
     "historical_published": 1,
     "deferred_total": 0,
-    "local_checked_total": 92,
+    "local_checked_total": 93,
     "remote_only_total": 1,
-    "reviewed_manual_total": 10
+    "reviewed_manual_total": 12
   },
   "repositories": [
     {
@@ -21,17 +21,35 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "7ab983b95b0c715f75a6b7e2d4172db2595b44b4",
+      "verified_remote_head": "b1e94e56e60668d13657be53da58ea4949ce6cec",
       "status": "published",
-      "source_revision": "577a8a657def6bc3d5d4efb11ad8da601aca0b9b",
-      "skill_commit": "7ab983b95b0c715f75a6b7e2d4172db2595b44b4",
+      "source_revision": "576630df15364aa86f94143d0d2e4ee4221e226e",
+      "skill_commit": "b1e94e56e60668d13657be53da58ea4949ce6cec",
       "skill_path": ".agents/skills/wang-redis/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": true,
       "agent_commit": "604a85609d9e9b91da2cb60aec0b359b1b71b680",
       "updated_skill_only": true,
       "entropy_guidance": "Explicit desktop Crypto.SecureRandomBytes Result usage and protocol format documentation only; current runtime sources unchanged, no new network/auth proof.",
-      "cwang_policy_verified_remote_head": "63907fa72030a97e306497e2d80288bb0e391a00"
+      "cwang_policy_verified_remote_head": "b1e94e56e60668d13657be53da58ea4949ce6cec",
+      "review_class": "reviewed-manual",
+      "source_test_inventory": 34,
+      "verification_scope": "Bounded shared Redis wire engine strict mock1 +33 adjacent local operations; wire errors redacted, raw secure TryCommand denied. Optional verified stock0 TLS actual disposable Redis7.4.12 and independent7 cases; no real database/TLS subscriber.",
+      "subpackage_skills": [
+        {
+          "package": "wang-redis-tls",
+          "subdir": "tls",
+          "source_revision": "1b482044bf4b1f1aa427778a4f9532ccef9f50a3",
+          "skill_commit": "a9c7b33599b8566da6aae7c44ef34ad5edf8b4de",
+          "skill_path": "tls/.agents/skills/wang-redis-tls/SKILL.md",
+          "agent_path": "tls/AGENTS.md",
+          "verification": "Actual cached synthetic Redis7.4.12 ARM64 TLS1.3-only private namespace, amd64 stock client guest on ARM64 Kiri, typed ACL/pipeline/transaction/Streams/publish, independent counter2 UTF8 stream1 PEL0; seven independent trust/auth/lost/malformed/EXEC negatives, no replay or TLS subscriber. Exact two-row v3 cold strict6/330/47 unchanged.",
+          "cold_lock_sha256": "972e85f065a355f608e631205d24ddd8897550d142161d968dd256cd52714dab",
+          "compiler_sha256": "f7ccb9242241c86021b59973947b904c161ef6453d13c1d9850f3309998db9c6",
+          "native_elf_sha256": "dbfa892cf76e9ec5442ab3b4fe648f3da26bdd0d79abcecc146da5471116d473",
+          "public_receipt": "a9c7b33599b8566da6aae7c44ef34ad5edf8b4de"
+        }
+      ]
     },
     {
       "repository": "neko233-com/wang-mysql",
@@ -606,10 +624,10 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "83a3b00480d69558d0f8848320b2048a3f385263",
+      "verified_remote_head": "2cd849923035502a24c61da619a7f6e31cf16135",
       "status": "published",
-      "source_revision": "94b242b6d8e571b53cdffc1791e47a37dfd76d4a",
-      "skill_commit": "83a3b00480d69558d0f8848320b2048a3f385263",
+      "source_revision": "9e6b1ca11bd7eab48af78ca009eb92bd754a2e7e",
+      "skill_commit": "2cd849923035502a24c61da619a7f6e31cf16135",
       "skill_path": ".agents/skills/wang-http/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": false,
@@ -632,10 +650,18 @@
           "previous_cold_lock_sha256": "256abdd5f4f0bc29f37ca132a7ad04371fff7d04f08f01dc274c39df47b3755e"
         }
       ],
-      "verification_scope": "Root prior fixed/Continue standalone scopes retained. Optional verified native TLS fixed-length PUT with explicit one bodyless100 before strict final, including before streamed body, synthetic actual19/19 including 1MiB+1, strict10/380/54, current exact HDFS/HTTP four-row cold strict12/441/66 and VM no-network; child22/12 API direct provenance. No live service. Exact root94b242b strict new duplicate/malformed/trailer metadata1/1 VM/native each, adjacent4/4 each; historical unchanged 418e0f6 WBC E_VIRTUAL_SIGNATURE reproduced on compiler f7ccb924, no WBC acceptance. Current parser exercised by ES cold native22/22.",
-      "cwang_policy_verified_remote_head": "83a3b00480d69558d0f8848320b2048a3f385263",
+      "verification_scope": "Root prior fixed/Continue standalone scopes retained. Optional verified native TLS fixed-length PUT with explicit one bodyless100 before strict final, including before streamed body, synthetic actual19/19 including 1MiB+1, strict10/380/54, current exact HDFS/HTTP four-row cold strict12/441/66 and VM no-network; child22/12 API direct provenance. No live service. Exact root94b242b strict new duplicate/malformed/trailer metadata1/1 VM/native each, adjacent4/4 each; historical unchanged 418e0f6 WBC E_VIRTUAL_SIGNATURE reproduced on compiler f7ccb924, no WBC acceptance. Current parser exercised by ES cold native22/22.; explicit native local cooperative single-owner cohort, no Task.Launch, actual6 modes Mac arm64 incl8 independent requests in flight/sampled one client OS thread and delayed-read binary4x131073B; no TLS or coroutine/await claim.",
+      "cwang_policy_verified_remote_head": "2cd849923035502a24c61da619a7f6e31cf16135",
       "review_class": "reviewed-manual",
-      "source_test_inventory": 44
+      "source_test_inventory": 44,
+      "cooperative_local_receipt": {
+        "source": "9e6b1ca11bd7eab48af78ca009eb92bd754a2e7e",
+        "public_skill": "2cd849923035502a24c61da619a7f6e31cf16135",
+        "compiler_sha256": "b0b70e536c15cfb93a9718e68f0fd65470ee0edc696f9b744ae5f0246e9d0c5e",
+        "actual_modes": 6,
+        "native_first_five_sha256": "b0f88839f9951715a2072f9bbd1ef1f17948f4155f6291ed58a67eb91a7c30d9",
+        "native_pressure_sha256": "11ad77485bea04c7f1f5de2895f9c024353fc878acf3db3b295b3e10878cb38a"
+      }
     },
     {
       "repository": "neko233-com/wang-protobuf",
@@ -1076,16 +1102,16 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "9d5d0a47626d7db574ceee2ef1bdc1585a994870",
+      "verified_remote_head": "e8541427beb895b6fdeda7d5ef4f2ec2bb3e92c0",
       "status": "published",
-      "source_revision": "258cce7c0090bc4d2c5d6cfb70e81fb4e75e7008",
-      "skill_commit": "258cce7c0090bc4d2c5d6cfb70e81fb4e75e7008",
+      "source_revision": "c7b7dcd9766fe8191f7b5af459b2c6a0845bfd63",
+      "skill_commit": "e8541427beb895b6fdeda7d5ef4f2ec2bb3e92c0",
       "skill_path": ".agents/skills/wang-pc-installer/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": false,
       "review_class": "reviewed-manual",
       "source_test_inventory": 8,
-      "verification_scope": "Reviewed current snapshot, root bounded manifest/dry-run source e56a8b5 and actual historical VM/WBC8/8, CLI VM19/19/Linux guest20/20, Mac scalable. Current signed child and trust recovery scopes below. No real managed apply/rollback/install lifecycle.",
+      "verification_scope": "Eight explicit direct package skills/AGENTS. Root bounded manifest/recovery and read-only CLI; signed GUI Mac DMG actual mounted/detached, no install. MSI localized candidate core stock PE link-only/maintainer physical COM and NTFS reference; Windows actual Wang authoring/lifecycle pending. Unsigned setup pack/inspect only, install/uninstall failclosed; signed setup read-only StageOnly actual and exact cold.",
       "api_reference": {
         "entries": 25,
         "curated_bilingual": 25,
@@ -1121,9 +1147,9 @@
           "subdir": "dmg",
           "skill_path": "dmg/.agents/skills/wang-pc-installer-dmg/SKILL.md",
           "agent_path": "dmg/AGENTS.md",
-          "source_revision": "9d5d0a47626d7db574ceee2ef1bdc1585a994870",
-          "skill_commit": "9d5d0a47626d7db574ceee2ef1bdc1585a994870",
-          "verification": "Actual stock Mac arm64 pure HFSX5/APM and uncompressed UDIF, manifest-bound safe authored image, independent fsck and owned read-only mount/detach; no app execution/install. Large HFSX16/UDIF recipe only, actual stock0 Mac held font 10,559,284B in 41 <=256KiB windows plus OFL, expected SHA independently before/after; strict10/363/64, targeted VM/WBC3/3 and old goldens2/2 each. No image, native publication or incremental digest claim.",
+          "source_revision": "15d192075de9b2819c48956251ecb507e1c8a774",
+          "skill_commit": "15d192075de9b2819c48956251ecb507e1c8a774",
+          "verification": "Actual stock Mac arm64 pure HFSX5/APM and uncompressed UDIF, manifest-bound safe authored image, independent fsck and owned read-only mount/detach; no app execution/install. Large HFSX16/UDIF recipe only, actual stock0 Mac held font 10,559,284B in 41 <=256KiB windows plus OFL, expected SHA independently before/after; strict10/363/64, targeted VM/WBC3/3 and old goldens2/2 each. No image, native publication or incremental digest claim.; latest actual virtual Wang stream74 chunks (45 file,27 zero,metadata+alternate), SHA/CRC independent oracle, no image output, VM/WBC2/2, API34/29.",
           "api_reference": {
             "entries": 25,
             "curated_bilingual": 20,
@@ -1160,9 +1186,9 @@
           "subdir": "dmg/signed",
           "skill_path": "dmg/signed/.agents/skills/wang-pc-installer-signed-dmg/SKILL.md",
           "agent_path": "dmg/signed/AGENTS.md",
-          "source_revision": "8bc789c7e7400430929e6e70ec7f529a6f19cfcb",
-          "skill_commit": "f62cb596c6a9770ae35804e62be054808c41e38e",
-          "verification": "Actual Mac stock0 publisher-verified manifest-bound image and six signature cases, independently mounted owned image, no app execution/install. Exact four-row same-repo cold source strict12/376/65, actual cold byte-identical image. Separate actual exact known developer marker launch f62cb596 exit0 exact stdout, isolated copy, no LaunchServices/register/install or OS trust claim.",
+          "source_revision": "047ff3e53fa79d0ed8cc5258d8fd79e566cccf13",
+          "skill_commit": "047ff3e53fa79d0ed8cc5258d8fd79e566cccf13",
+          "verification": "Actual Mac stock0 publisher-verified manifest-bound image and six signature cases, independently mounted owned image, no app execution/install. Exact four-row same-repo cold source strict12/376/65, actual cold byte-identical image. Separate actual exact known developer marker launch f62cb596 exit0 exact stdout, isolated copy, no LaunchServices/register/install or OS trust claim.; actual signed GUI DMG16814167B with exact Noto font10559284B+OFL, four file digests/modes, readonly mount/detach and cleanup, image SHA4f56826a54f69e9a2d5fbc09e804390bab0f70602fff1768d79e4612d68a3466; no install/launch/protected commit, Mac cooperating writer durable=false. Prior tiny signed cold lock historical.",
           "api_reference": {
             "entries": 8,
             "curated_bilingual": 6,
@@ -1178,9 +1204,9 @@
           "subdir": "trust/cli",
           "skill_path": "trust/cli/.agents/skills/wang-pc-installer-preview/SKILL.md",
           "agent_path": "trust/cli/AGENTS.md",
-          "source_revision": "258cce7c0090bc4d2c5d6cfb70e81fb4e75e7008",
+          "source_revision": "9094a7b1c302858d8ddae37f8a0ad05b136325af",
           "skill_commit": "9094a7b1c302858d8ddae37f8a0ad05b136325af",
-          "verification": "Opt-in signed Agent stage/recovery preview only, no writes. Actual direct strict7/262/49 VM/WBC2/2, Mac JSON38/38 and sh2/2. Cold same-repo three lock rows strict8/263/49 and actual Mac external JSON38/38, unchanged snapshots/lock; no protected authority, managed action or user store. Later Windows Ed slot link-capacity refusal, no output or Windows actual proof.",
+          "verification": "Opt-in signed Agent stage/recovery preview only, no writes. Actual direct strict7/262/49 VM/WBC2/2, Mac JSON38/38 and sh2/2. Cold same-repo three lock rows strict8/263/49 and actual Mac external JSON38/38, unchanged snapshots/lock; no protected authority, managed action or user store. Later Windows Ed slot link-capacity refusal, no output or Windows actual proof.; latest deterministic Agent schema actual Mac native41/41, prior38+schema/new strict flags. Earlier cold258cce7 and Wine4/4 historical distinct.",
           "api_reference": {
             "entries": 2,
             "curated_bilingual": 2,
@@ -1190,9 +1216,29 @@
           },
           "cold_lock_sha256": "ac9aaa357c190c093fe46ade8946997c5584dc74a878f26250d00f4c42c8292b",
           "cold_inventory_sha256": "d60168358349cfe6fdb13ab51a5a0dafad7167abbbaf28ee1a2febc4bf7f5f35"
+        },
+        {
+          "package": "wang-pc-installer-setup",
+          "subdir": "setup",
+          "source_revision": "3e29c9c28929eecce95e916c48545552aedaaae6",
+          "skill_commit": "e8541427beb895b6fdeda7d5ef4f2ec2bb3e92c0",
+          "skill_path": "setup/.agents/skills/wang-pc-installer-setup/SKILL.md",
+          "agent_path": "setup/AGENTS.md",
+          "verification": "Experimental unsigned XPRESS setup pack/inspect only; install/uninstall explicitly failclosed OwnershipAuthorityUnavailable; latest VM/WBC9/9 affected strict5/101/8 stock0, no native current stock/run or managed writes. Direct v2 and skill added docs-only exact e854."
+        },
+        {
+          "package": "wang-pc-installer-signed-setup",
+          "subdir": "setup/signed",
+          "source_revision": "c7b7dcd9766fe8191f7b5af459b2c6a0845bfd63",
+          "skill_commit": "e8541427beb895b6fdeda7d5ef4f2ec2bb3e92c0",
+          "skill_path": "setup/signed/.agents/skills/wang-pc-installer-signed-setup/SKILL.md",
+          "agent_path": "setup/signed/AGENTS.md",
+          "verification": "Actual raw dual-signed WPCI v1 held stream and StageOnly read-only; synthetic270858B, VM/Mac native12 each, WBC1 with same12 cases and default VM/WBC1; no XPRESS/protected ownership/apply/PE execution. Cold three exact same-repo v3 rows, unchanged lock, strict10/309/53 and installed VM actual12 matching prior hashes; no repeat cold native.",
+          "cold_lock_sha256": "2ad4cd210dc5b57818ea1b933aca7373371b1a21a78553dbb4fdbd5c772e0d52",
+          "cold_receipt": "20bdf63688d94486d191eb79cf26e2533a00c8f4"
         }
       ],
-      "cwang_policy_verified_remote_head": "9d5d0a47626d7db574ceee2ef1bdc1585a994870"
+      "cwang_policy_verified_remote_head": "e8541427beb895b6fdeda7d5ef4f2ec2bb3e92c0"
     },
     {
       "repository": "neko233-com/wang-av",
@@ -2018,8 +2064,27 @@
       ],
       "cold_installed_rows": "source9dba1b8+HTTP1043854 root-only v3 lock10a0a831d50bb12555bd40b962cd0cb49841e94d481fcf02606c541170ed60d8, offline nested list and VM/native3/3, docs95700db",
       "cwang_policy_verified_remote_head": "1e3d171671845e2cb40eb21e15067ce4374289fd"
+    },
+    {
+      "repository": "neko233-com/adk-wang",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "5426cb4fa18bccaee138343e0116baf89c832354",
+      "status": "published",
+      "source_revision": "ab241bfba28527ad8e6024661f7d3c4d0d8e3768",
+      "skill_commit": "b85d327aea67f3f145d2c8e307cc9df479ee8784",
+      "skill_path": ".agents/skills/adk-wang/SKILL.md",
+      "agent_path": "AGENTS.md",
+      "docs_only": false,
+      "review_class": "reviewed-manual",
+      "source_test_inventory": 59,
+      "verification_scope": "Current ADK v0.1.3 actual RunParallelBlocking VM/WBC/native6/6, known usage preserved despite discarded content, explicit incomplete/overflow, exact v2 copied envelope; prior serial VM/native8/8, current affected retry/telemetry/sequence/serial VM5/5. Prior source5770576 synthetic128 local20ms jobs width1/8/32/64 peak1/8/27/38 sampled OS thread rows2/9/28/39. ModelAttempts Generate invocations not wire/billing; post-response MaxTotalTokens not spend cap; no real provider or coroutine-first claim.",
+      "api_reference": "docs/API.html",
+      "cwang_policy_verified_remote_head": "5426cb4fa18bccaee138343e0116baf89c832354",
+      "agent_commit": "5426cb4fa18bccaee138343e0116baf89c832354"
     }
   ],
-  "updated_at_utc": "2026-12-29T12:05:08.549323+00:00",
+  "updated_at_utc": "2026-12-29T14:17:41.942700+00:00",
   "cwang_policy_receipt": "docs/library-cwang-policy-receipts.json"
 }

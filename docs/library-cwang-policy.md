@@ -35,9 +35,9 @@ The final read-only audit checked every exact v2 managed marker and current
 public main commit, including formal-owned roots; each v1 publication remains
 historical and was migrated only where the prior managed bytes matched.
 No runtime or dependency files were changed in the mass policy rollout.
-A subsequent scoped MySQL pool package added one v2 AGENTS (113 files, 92 repositories); the new official `wang-pc-installer` root and MSI/DMG/trust/nested signed-DMG/Agent preview children add six v2 AGENTS (born v2, no v1 history). Elasticsearch HTTPS and gRPC HTTPS add two new scoped v2 members. Current incremental verified count **93/93 repositories, 121 AGENTS.md files** (93 roots +28 scoped members), 53 catalog +40 supplemental, 87 local normal publications +6 remote-only, zero pending. The original mass audit count remains historical.
+A subsequent scoped MySQL pool package added one v2 AGENTS (113 files, 92 repositories); the new official `wang-pc-installer` root and MSI/DMG/trust/nested signed-DMG/Agent preview children add six v2 AGENTS (born v2, no v1 history). Elasticsearch HTTPS and gRPC HTTPS add two new scoped v2 members. Previous incremental count was 93/121. Redis TLS, setup and signed setup add three direct v2 scoped members, and ADK adds one new catalog root (its shorter managed v2 block was explicitly harmonized with the universal rule, preserving all other guidance). Current verified count **94/94 repositories, 125 AGENTS.md files** (94 roots +31 scoped members), 54 catalog +40 supplemental, 88 local normal publications +6 remote-only, zero pending. Exact affected audit four repositories/13 direct files passed, including a real clean exact ADK checkout after symlink path refusal. The original mass audit count remains historical.
 
-See [machine receipts](library-cwang-policy-receipts.json) for all 93 exact
+See [machine receipts](library-cwang-policy-receipts.json) for all 94 exact
 public main refs, member paths, managed block hashes, v1/v2 publication refs
 and remote-only boundaries. This count excludes separate core, GUI,
 OpenSpine, proxy, BlackEngine/VBuilder owner tracks; it is not a count of

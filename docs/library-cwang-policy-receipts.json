@@ -1,21 +1,21 @@
 {
   "schema": "wang-library-cwang-policy-receipts/2",
   "verified_at_utc": "2026-12-29T09:55:10.132684+00:00",
-  "scope_note": "Managed AGENTS documentation only, no runtime, platform, or final stock-provider acceptance. All 53 catalog +40 supplemental public repository main refs audited; core/GUI/OpenSpine/proxy/BlackEngine/VBuilder are separate owner tracks. Exact v1 historical publications upgraded to v2 without changing unrelated content. Current external archive1 is transitional only; final official TLS/H2/H3/QUIC/GUI all stock0 using shipped target providers. Historical mass v2 rollout was 92 repos/112 files. Current increment adds MySQL pool and installer root/five scoped children born v2, 93/119; Elasticsearch HTTPS and gRPC HTTPS born v2 add two scoped members, 93/121. Git allowed for acquisition/source custody, not external compiler toolchain.",
+  "scope_note": "Managed AGENTS documentation only, no runtime, platform, or final stock-provider acceptance. All 53 catalog +40 supplemental public repository main refs audited; core/GUI/OpenSpine/proxy/BlackEngine/VBuilder are separate owner tracks. Exact v1 historical publications upgraded to v2 without changing unrelated content. Current external archive1 is transitional only; final official TLS/H2/H3/QUIC/GUI all stock0 using shipped target providers. Historical mass v2 rollout was 92 repos/112 files. Current increment adds MySQL pool and installer root/five scoped children born v2, 93/119; Elasticsearch HTTPS and gRPC HTTPS born v2 add two scoped members, 93/121. Git allowed for acquisition/source custody, not external compiler toolchain. Subsequent exact narrow audit adds Redis TLS, installer setup and signed setup, and ADK root (54 catalog+40 supplemental, 94 roots+31 scoped direct=125).",
   "canonical_policy_sha256_lf": {
     "root_or_pure_member": "d31a7456408daeeb64b7cfe1ae8be9b6960b55b1ad20578cff938ea6e84d8ca2",
     "external_native_member": "31d108890e4722a2fb65fd4cbbe91c1f16ddf5cc757f9c16032b7f6582ba3423",
     "historical_mirror": "1248892c1b18d97f552f40dda8e1973e189dc14a94d199255eb56dc96aac3e17"
   },
   "summary": {
-    "repositories": 93,
-    "catalog": 53,
+    "repositories": 94,
+    "catalog": 54,
     "supplemental": 40,
-    "verified_public": 93,
-    "root_agents": 93,
-    "scoped_child_agents": 28,
-    "total_agents": 121,
-    "local_publications": 87,
+    "verified_public": 94,
+    "root_agents": 94,
+    "scoped_child_agents": 31,
+    "total_agents": 125,
+    "local_publications": 88,
     "remote_only_publications": 6,
     "pending": 0,
     "historical_v1_publications": 92,
@@ -27,13 +27,15 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "9d5d0a47626d7db574ceee2ef1bdc1585a994870",
+      "verified_remote_head": "e8541427beb895b6fdeda7d5ef4f2ec2bb3e92c0",
       "status": "verified-public",
       "agent_paths": [
         "AGENTS.md",
         "dmg/AGENTS.md",
         "dmg/signed/AGENTS.md",
         "msi/AGENTS.md",
+        "setup/AGENTS.md",
+        "setup/signed/AGENTS.md",
         "trust/AGENTS.md",
         "trust/cli/AGENTS.md"
       ],
@@ -43,7 +45,8 @@
       "v2_policy_publication_head": "cb3653704d43c15dfbd3b08244ef902e03239963",
       "born_v2": true,
       "latest_recheck_utc": "2026-12-29T12:28:10.399400+00:00",
-      "latest_audit_mode": "local read-only exact clean scope; no repository writes"
+      "latest_audit_mode": "local read-only exact clean scope; no repository writes",
+      "scoped_increment_head": "e8541427beb895b6fdeda7d5ef4f2ec2bb3e92c0"
     },
     {
       "repository": "neko233-com/hrouter-wang",
@@ -640,7 +643,7 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "83a3b00480d69558d0f8848320b2048a3f385263",
+      "verified_remote_head": "2cd849923035502a24c61da619a7f6e31cf16135",
       "status": "verified-public",
       "agent_paths": [
         "AGENTS.md",
@@ -1269,17 +1272,19 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "63907fa72030a97e306497e2d80288bb0e391a00",
+      "verified_remote_head": "b1e94e56e60668d13657be53da58ea4949ce6cec",
       "status": "verified-public",
       "agent_paths": [
-        "AGENTS.md"
+        "AGENTS.md",
+        "tls/AGENTS.md"
       ],
       "policy_version": 2,
       "exact_managed_block_verified": true,
       "publication_mode": "local",
       "historical_v1_head": "b05f6262fe16b2e2fdad7facfffa2300c9d79218",
       "v2_policy_publication_head": "63907fa72030a97e306497e2d80288bb0e391a00",
-      "pre_v1_public_head": "7ab983b95b0c715f75a6b7e2d4172db2595b44b4"
+      "pre_v1_public_head": "7ab983b95b0c715f75a6b7e2d4172db2595b44b4",
+      "scoped_increment_head": "a9c7b33599b8566da6aae7c44ef34ad5edf8b4de"
     },
     {
       "repository": "neko233-com/wang-regex",
@@ -1641,6 +1646,35 @@
       "historical_v1_head": "8556d909cbf9a525244585577af0751d66102793",
       "v2_policy_publication_head": "7faefcc6f227618305a792b6518f780aeb23ae54",
       "pre_v1_public_head": "b878b1314e749304fdff9452bdf884eecf86ce25"
+    },
+    {
+      "repository": "neko233-com/adk-wang",
+      "scope": "catalog",
+      "visibility": "public",
+      "default_branch": "main",
+      "verified_remote_head": "5426cb4fa18bccaee138343e0116baf89c832354",
+      "status": "verified-public",
+      "agent_paths": [
+        "AGENTS.md"
+      ],
+      "policy_version": 2,
+      "exact_managed_block_verified": true,
+      "publication_mode": "local",
+      "v2_policy_publication_head": "5426cb4fa18bccaee138343e0116baf89c832354",
+      "pre_v2_policy_public_head": "b85d327aea67f3f145d2c8e307cc9df479ee8784"
     }
-  ]
+  ],
+  "updated_at_utc": "2026-12-29T14:17:41.942700+00:00",
+  "latest_scoped_audit": {
+    "at_utc": "2026-12-29T14:25:19.319991+00:00",
+    "repositories": 4,
+    "direct_files": 13,
+    "pending": 0,
+    "exact_heads": {
+      "neko233-com/wang-http": "2cd849923035502a24c61da619a7f6e31cf16135",
+      "neko233-com/wang-pc-installer": "e8541427beb895b6fdeda7d5ef4f2ec2bb3e92c0",
+      "neko233-com/wang-redis": "b1e94e56e60668d13657be53da58ea4949ce6cec",
+      "neko233-com/adk-wang": "5426cb4fa18bccaee138343e0116baf89c832354"
+    }
+  }
 }

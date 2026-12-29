@@ -1,6 +1,6 @@
 {
   "wang-redis": {
-    "description": "Use bounded RESP2 local auth, Redis pipelines, checked transactions and single-primary coordination.",
+    "description": "Bounded Redis local ACL RESP2 and fixed operations with optional verified stock0 TLS shared wire.",
     "api": [
       "Connect",
       "TryCommand",
@@ -50,7 +50,8 @@
       "Prefer bounded named lease over legacy AcquireLease raw-key family: caller CSPRNG32B lower-hex owner digest only, derived reserved scope, exact uint64 decimal fence string (length then lex compare, never int64/float), renew/release require owner+fence, nonshortening expiry and explicit exhaustion. Unknown closes/no replay, enforce fencing downstream. Run integration/RunNamedLeaseAcl.sh only disposable local ACL Redis.",
       "Request idempotency fixed reserve/inspect/complete uses canonical SHA256 fingerprint, CSPRNG32B owner digest and exact uint64 fence; only Reserved grants work, Pending no new work and Completed cached bytes (16KiB cap, 2x hex). Inspect read-only reconciliation; compare-and-set completion current matching owner/fence, expired new explicit reservation not proof of prior effects. Never replay unknown, use integration/RunIdempotencyStoreAcl.sh disposable local ACL Redis.",
       "Redis7+ Streams single payload field reserved stream: AddStreamBinary raw ≤16KiB, CreateStreamGroup explicit beginning/new-only, ReadStreamGroup new COUNT1–32 finite BLOCK (0 omit), AckStream explicit unique IDs, AutoClaimStream bounded idle/cursor and deleted pending IDs; reconcile unknown PEL, never replay/auto trim/ack. Run integration/RunStreamsAcl.sh only disposable local ACL Redis.",
-      "On verified desktop Wang core777b493d generate each fresh session/lease/idempotency owner token explicitly Crypto.SecureRandomBytes(32), check Result then Crypto.HexEncode (64 lowercase hex), entropy error before dispatch. Do not use UUID/seeded Random or automatically retry an attempted operation."
+      "On verified desktop Wang core777b493d generate each fresh session/lease/idempotency owner token explicitly Crypto.SecureRandomBytes(32), check Result then Crypto.HexEncode (64 lowercase hex), entropy error before dispatch. Do not use UUID/seeded Random or automatically retry an attempted operation.",
+      "Use explicit tls child for verified peer-before-AUTH, bounded typed operations and redacted wire-backed server errors. Shared trusted factory is not a TLS proof. No raw TryCommand or TLS subscriber in secure child."
     ],
     "boundaries": [
       "No automatic replay, TLS or cluster/failover guarantee. Pipeline transport uncertainty is not exactly-once delivery.",
@@ -60,8 +61,13 @@
       "Fixed window permits boundary bursts, not smooth token bucket or cross-primary quota. Redis eviction/failover/clock/durability are deployment constraints.",
       "Persistent counter must not be evicted/reset; single-primary scope, no quorum/exactly-once/failover/crash durability. Legacy raw-key lease does not provide bounded hashed owner/fence match.",
       "Idempotency storage is not an exactly-once executor; caller manages external transaction/fencing/reconciliation; preserve namespace counter and TTL, no secrets in result/logs, hex not encryption.",
-      "Streams at-least-once only, XACK group-level not owner fence CAS, external trim may delete pending, retention/storage/consumer liveness and downstream idempotency/fencing caller responsibilities. No automatic retry or cluster/durable guarantee."
-    ]
+      "Streams at-least-once only, XACK group-level not owner fence CAS, external trim may delete pending, retention/storage/consumer liveness and downstream idempotency/fencing caller responsibilities. No automatic retry or cluster/durable guarantee.",
+      "Actual cached synthetic Redis7.4.12 TLS-only ARM64 server and amd64 stock client guest, independent seven negatives, exact cold root/child; no user DB, cluster or TLS PubSub."
+    ],
+    "manual_review": {
+      "source_revision": "576630df15364aa86f94143d0d2e4ee4221e226e",
+      "skill_revision": "b1e94e56e60668d13657be53da58ea4949ce6cec"
+    }
   },
   "wang-mysql": {
     "description": "Build parameterized MySQL statements and use the Wang plaintext MySQL/MariaDB wire client.",
@@ -597,7 +603,8 @@
       "PrepareHttpsFixedLengthPut",
       "FetchPutBytesWithContinueLocal",
       "NewPutContinueFrameScan",
-      "FinishPutContinueFrame"
+      "FinishPutContinueFrame",
+      "FetchManyLocalCooperative"
     ],
     "workflow": [
       "Prefer FetchBounded for exact separately trusted IPv4 with total transport deadline, wire caps and no redirect. Check TransportOk versus HTTP status and UnknownOutcome.",
@@ -609,17 +616,19 @@
       "PrepareHttpsFixedLengthPut exact 64-bit fixed-length PUT head only, 1 byte–6GiB, ≤64KiB head, exact host/CL, reject TE/Trailer/Expect aliases. Optional https.OpenFixedLengthPut private writer, ≤65664-byte windows, one absolute deadline, explicit Finish/Abort, no auto replay. Actual native synthetic14/14 with 1MiB+1 generated stream; exact S3+HTTP four-row cold child API strict and no-network receipt, not real service.",
       "Explicit bounded PUT Continue lane: FetchPutBytesWithContinueLocal or optional verified native https.FetchPutBytesWithContinue; allow exactly one bodyless HTTP/1.1 100 before strict final, no Expect header, generic 1xx/interim forwarding, redirect/retry, duplicate Location rejects. Ordinary Fetch remains strict. Actual local10/10 each VM/native and independent synthetic TLS12/12, exact current HDFS/HTTP four-row cold strict12/441/66, VM oversized declaration refusal, lock unchanged.",
       "Optional HTTPS OpenFixedLengthPutWithContinue: private fixed 1B–6GiB logical writer, one explicit bodyless100 before strict final including before streamed body, windows≤65664 and one deadline; ordinary strict writer unchanged. Actual synthetic19/19 native Linux x64 target in Kiri, 1MiB+1 generated, no redirect/replay/Expect. Exact HDFS four-row cold strict12/441/66 and installed child22/12 API provenance.",
-      "Reject repeated Content-Type/Content-Encoding case-insensitive, even equal, and those fields in trailers; adjacent valid cases retained."
+      "Reject repeated Content-Type/Content-Encoding case-insensitive, even equal, and those fields in trailers; adjacent valid cases retained.",
+      "Use explicit FetchManyLocalCooperative only for local native single-owner readiness; actual8 in-flight with sampled one OS thread, six independent modes, no Task.Launch or fallback; no coroutine/await claim."
     ],
     "boundaries": [
       "No TLS in bounded client, no full production server. Legacy Fetch/FetchFollow have different redirect contracts; never automatically replay writes.",
       "Existing bounded binary call remains 4 MiB total wire/1 MiB request, separate opt-in fixed-length PUT window writer only verified native Linux x64, no generic streaming or connection reuse; text FetchBounded retains EOF/UTF-8 semantics.",
       "Root remains TLS-free. Child verified official stock0 Linux amd64 guest on physical AArch64 Kiri with compiler-owned provider and DER CA; no DNS, VM/WBC, system CA bundle, other platforms or insecure fallback.",
-      "Service I/O verified only explicit local service-enabled VM; pure response policy native tested, no native server transport, general request body streaming, concurrent production or external service claim."
+      "Service I/O verified only explicit local service-enabled VM; pure response policy native tested, no native server transport, general request body streaming, concurrent production or external service claim.",
+      "Cooperative cohort only actual Mac arm64 native. No Windows/Linux current cohort, TLS/provider or full coroutine claim."
     ],
     "manual_review": {
-      "source_revision": "94b242b6d8e571b53cdffc1791e47a37dfd76d4a",
-      "skill_revision": "83a3b00480d69558d0f8848320b2048a3f385263"
+      "source_revision": "9e6b1ca11bd7eab48af78ca009eb92bd754a2e7e",
+      "skill_revision": "2cd849923035502a24c61da619a7f6e31cf16135"
     }
   },
   "wang-protobuf": {
@@ -1771,12 +1780,35 @@
       "Use exact reviewed repository-local manual skill for root dry-run, child source/pins and actual proof boundaries."
     ],
     "boundaries": [
-      "No production or install/repair/uninstall acceptance; child MSI authoring plan/CAB and actual OS maintainer feasibility are not Wang-generated executable MSI."
+      "No production or install/repair/uninstall acceptance; child MSI authoring plan/CAB and actual OS maintainer feasibility are not Wang-generated executable MSI.",
+      "Eight scoped roots. Signed GUI Mac DMG actual readonly mounted and detached; unsigned experimental setup pack/inspect explicitly failclosed install/uninstall and signed setup read-only StageOnly only. No managed install or protected generation acceptance."
     ],
     "manual_review": {
-      "source_revision": "258cce7c0090bc4d2c5d6cfb70e81fb4e75e7008",
-      "skill_revision": "258cce7c0090bc4d2c5d6cfb70e81fb4e75e7008",
+      "source_revision": "c7b7dcd9766fe8191f7b5af459b2c6a0845bfd63",
+      "skill_revision": "e8541427beb895b6fdeda7d5ef4f2ec2bb3e92c0",
       "package_name": "wang-pc-installer"
+    }
+  },
+  "adk-wang": {
+    "description": "Use bounded transport-agnostic agents, explicit serial or independently owned blocking-worker batches; coroutine-first API reserved.",
+    "api": [
+      "NewParallelTask",
+      "DefaultParallelConfig",
+      "RunSerialBatch",
+      "RunSerialBatchGuarded",
+      "ExecuteBlockingParallelJob",
+      "RunParallelBlocking"
+    ],
+    "workflow": [
+      "Use trusted coordinator-local launcher that starts one checked scoped Task; each worker constructs its own model/toolset/policy/session and copies one indexed bounded job/result. No arbitrary interface capture.",
+      "Use MaxAgents as batch cap, MaxWorkers 1–64 as active blocking jobs, default8; join/drain each admitted wave, explicit cancel/unknown/no replay; StopOnError stops later waves."
+    ],
+    "boundaries": [
+      "Actual blocking VM/WBC/native6/6 current, prior serial VM/native8/8 and affected adjacent VM5/5; known accounting survives discarded content, incomplete/overflow explicit; not coroutine-first RunParallel, provider billing or real external calls."
+    ],
+    "manual_review": {
+      "source_revision": "ab241bfba28527ad8e6024661f7d3c4d0d8e3768",
+      "skill_revision": "5426cb4fa18bccaee138343e0116baf89c832354"
     }
   }
 }
