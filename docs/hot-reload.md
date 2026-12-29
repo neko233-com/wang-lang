@@ -140,7 +140,7 @@ WBC 装载语义（`Vm::reload_hybrid_module` / `HybridRegistry::load`）：
 
 - 新代方法表绑定新 WBC 实现，导出名映射重建到当前代；旧代库归档至在途 WBC 帧退出后由 `drain_archived` 回收，旧代导出不再作为新调用目标。
 - 候选全局按新代入口/初始化表达式建立；旧代 `hot var` 按 `(module, name)` 与精确 `RegType` 从旧 `GlobalStorage` 复制（`copy_hot_from`），同 `image_id` 才复制；非 hot 全局不保留。
-- WBC 路径按归档 section 13 的持久 `SchemaId`/`FieldId` 对带 `@WangSchema` 的类实例执行字段级迁移：保留字段编号按字段 ID 迁移（改名/重排稳定），新增编号取类型零值（`0`/`0.0`/空串/空 bytes/JSON null），退役编号必须声明 `@WangReservedField`；同版本仅允许重排，换名/增删/墓碑复用/删除/类型或类/模块变更/降级/标记切换/热全局类型变化在候选初始化前以 `E_HOT_SCHEMA_INCOMPATIBLE` 拒绝整代，旧库、旧全局、句柄表与代际保持不变，同一旧对象在多个 hot 全局中的别名在迁移后仍共享一个新对象。WBC 归档通过可选 section 14 携带 `@WangSchema` 活动字段的已解析 `@Default` 布尔/整数/浮点（含 float32 规范化）/字符串字面量（`Lib2Image.schema_defaults`、`LoadedLib.schema_defaults()`）；新增字段有默认值时按该值迁移，无默认值或未携带 section 14 时取类型零值，非法 `@Default` 注解在迁移实际构造新字段时以 `E_HOT_SCHEMA_INCOMPATIBLE` 拒绝整代。`@WangSchema` 字段类型本身不含枚举或 class，`@Default(member = ...)` 与嵌套 class 默认构造仍仅源码热更路径支持。无标记类与普通 `hot var` 继续按原逻辑复制或回退默认值。
+- WBC 路径按归档 section 13 的持久 `SchemaId`/`FieldId` 对带 `@WangSchema` 的类实例执行字段级迁移：保留字段编号按字段 ID 迁移（改名/重排稳定），新增编号取类型零值（`0`/`0.0`/空串/空 bytes/JSON null），退役编号必须声明 `@WangReservedField`；同版本仅允许重排，换名/增删/墓碑复用/删除/类型或类/模块变更/降级/标记切换/热全局类型变化在候选初始化前以 `E_HOT_SCHEMA_INCOMPATIBLE` 拒绝整代，旧库、旧全局、句柄表与代际保持不变，同一旧对象在多个 hot 全局中的别名在迁移后仍共享一个新对象。WBC 归档通过可选 section 14 携带 `@WangSchema` 活动字段的已解析 `@Default` 布尔/整数/浮点（含 float32 规范化）/字符串字面量（`Lib2Image.schema_defaults`、`LoadedLib.schema_defaults()`）；新增字段有默认值时按该值迁移，无默认值或未携带 section 14 时取类型零值，非法 `@Default` 注解在迁移实际构造新字段时以 `E_HOT_SCHEMA_INCOMPATIBLE` 拒绝整代。`@WangSchema` 字段不含枚举；可保留同模块已标记的直接 class 字段（见下文 DAG 契约）。新增嵌套 class 字段缺少显式对象默认迁移时源码与 WBC 均拒绝，`@Default(member = ...)` 与一般非标记类的嵌套默认仍仅源码热更路径支持。无标记类与普通 `hot var` 继续按原逻辑复制或回退默认值。
 - 方法表提交失败恢复已改绑槽位快照；句柄表跨 reload 不清空，旧句柄/旧代载荷按代际规则拒绝。不做 C# `partial` 式新旧同名类型共存。
 
 回归测试 `crates/wang-core/tests/language.rs::reload_unloads_old_module_code` 验证：第一版源码定义 `old_only` 与 `hot var generation = 1`，运行输出 `a:1:1`；第二版源码定义 `new_only` 与 `generation = 2`，替换后输出 `b:1:2`（hot 值保留 1、新代码执行 2），并断言 `old_only` 已从 `project.functions` 消失、`new_only` 存在。
@@ -219,7 +219,7 @@ class Room {
 ```
 
 - `health` 读取旧 ID 1 的值，不读取新版初始式；新 ID 3 取默认值 3；ID 2 退役且后续版本必须持续声明为保留。
-- 标记限于非泛型 `class`，字段必须有唯一 ID，且限于布尔、整数、标量浮点、字符串、自有 bytes 和 JSON。同一工程的 schema ID 必须唯一，使用 1–128 个 ASCII 字母、数字、点、下划线或连字符；版本和字段 ID 均为正 uint32。用普通 `wang check` 可发现无效声明（`E_HOT_SCHEMA_INVALID`）。
+- 标记限于非泛型 `class`，字段必须有唯一 ID，支持布尔、整数、标量浮点、字符串、自有 bytes、JSON 及同模块非泛型已标记的直接 class 字段。同一工程的 schema ID 必须唯一，使用 1–128 个 ASCII 字母、数字、点、下划线或连字符；版本和字段 ID 均为正 uint32。用普通 `wang check` 可发现无效声明（`E_HOT_SCHEMA_INVALID`）。
 - 字段换名、增删、新增保留 ID 需要提高版本；只重排不需要。已保留的 ID 不得再用或移除。相同 ID 的字段类型必须保持一致，不支持自动类型转换。已安装的类不能在热更中删除、整类改名、更改依赖路径、换 schema ID，或由有标记切换为无标记（反之亦然）。
 - 即使当前没有这个类的实例，也会在运行候选初始化器之前拒绝不兼容换装（`E_HOT_SCHEMA_INCOMPATIBLE`）。无标记的类继续按旧规则迁移。冷加载开启新一段历史；不能保证跨进程持久化，也不生成持久化格式或原生 ABI，不支持用户迁移钩子。
 
@@ -419,3 +419,12 @@ tick = 2, log = edited
 ## 归档发布
 
 打包到现有归档路径时，构建器先独占创建同目录临时文件，完整写入后再替换。目标被占用或无法替换时，旧产物仍可用；构建器只清理自己创建的临时文件。多个发布者的版本顺序仍需外部协调。
+
+
+### 有界标记类 DAG 迁移
+
+同一模块内 `@WangSchema` 的直接 class 字段以目标持久 SchemaId 标识（section 13 的类型文本 `schema:wsch1:…`，不是类显示名或运行期类型序号）。保留编号可改名/重排，内层类可新增标量/字符串默认字段、移除且声明墓碑；修改目标类型、缺失/错误名义标识或新增嵌套引用（尚无显式对象默认迁移）拒绝。源码 VM 与 WBC 以旧对象地址为在途别名见证，迁移出独立新代有界 DAG：深度 32、4096 个标记节点、65536 条字段边，旧节点/自有 bytes、JSON 不原地改写，多个字段或 hot 全局共享的对象/缓冲仍共享一个新代副本。WBC 再验证旧/新镜像名义标签、每个字段的类型与精确目标；已加载图中环形、过深、超预算、借用冲突、无稳定标记、模糊同名类均拒绝。旧对象与句柄的原数据仍保留，不将旧标签解释为新代类型；未承诺通过当前代导出执行旧对象。失败不提交新代，普通 load 的句柄表在准备或安装失败后恢复。
+
+包含嵌套 schema 的归档必须携带 append-only section 15，固定 payload `wang.hot-graph.dag/1`。旧读取器拒绝未知 section 15；新读取器拒绝缺/多/损坏标记及非规范持久 SchemaId/FieldId。旧仅标量 section 13/14 归档不增加 section 15，保持既有字节契约，不改变 WBC / C ABI。此为热更 DAG，不是 `@WangRecord` 的新持久 wire 格式，不支持一般嵌套集合图、对象默认、跨模块同名图、循环迁移、签名安全 epoch / 原生嵌入宿主或跨进程持久化的全量验收。
+
+证据：`cargo test -p wang-core --test nested_hot_schema` 6/6（实际源码 VM / WBC 两代，内层字段 ID 改名/墓碑/默认、对象及 bytes 别名、旧对象不变、晚期错误字段回滚和原句柄保留、添加嵌套引用拒绝、缺/错/多标记拒绝、仅标量归档字节往返与实际旧迁移）。运行时独立的 tagged self-cycle 单测 1/1 确认不是构造半提交节点再留下 Rc 环。Mac 实测；未外推 Windows/Linux 或原生引擎热更。

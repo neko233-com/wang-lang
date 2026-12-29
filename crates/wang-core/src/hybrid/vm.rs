@@ -10,6 +10,7 @@
 //! - [`HybridHost`]：真实 [`VmHost`] 适配，操作主 VM 堆对象/字段表，Ref 返回值经句柄表
 //!   映射回主 VM 引用；外部原生方法经闭包/钩子回跳。
 
+mod hot_graph;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
@@ -2362,7 +2363,7 @@ impl GlobalStorage {
                         .map(|def| def.name.clone())
                 })
         };
-        let mut migrated: HashMap<u64, u64> = HashMap::new();
+        let mut migrated=hot_graph::Migration::default();
         for new in new_lib.globals() {
             if !new.hot {
                 continue;
@@ -2555,6 +2556,11 @@ fn validate_hot_schema_evolution(old_lib: &LoadedLib, new_lib: &LoadedLib) -> Re
                 None => {}
             }
         }
+        for (id,(_,ty)) in &new_active {
+            if !old_active.contains_key(id)&&ty.starts_with("schema:"){
+                return Err(hot_schema_bad(format!("hot schema `{}` added nested field {id} requires explicit object default migration",old.declared_id)));
+            }
+        }
         for (id, old_wire) in &old_reserved {
             if new_active.contains_key(id) {
                 return Err(hot_schema_bad(format!(
@@ -2605,7 +2611,7 @@ fn validate_hot_schema_evolution(old_lib: &LoadedLib, new_lib: &LoadedLib) -> Re
 #[allow(clippy::too_many_arguments)]
 fn migrate_wbc_hot_ref(
     handles: &mut HostHandleTable,
-    migrated: &mut HashMap<u64, u64>,
+    migrated: &mut hot_graph::Migration,
     old_value: BcValue,
     new_default: BcValue,
     old_lib: &LoadedLib,
@@ -2632,6 +2638,11 @@ fn migrate_wbc_hot_ref(
         _ => Some(Err("non-reference value".into())),
     };
     let HostValue::Obj(old_obj_rc) = &old_host else {
+        if matches!(old_host,HostValue::Bytes(_)|HostValue::Json(_)) {
+            let candidate=match new_default { BcValue::Ref(handle)=>handles.resolve(handle).cloned(), _=>None }
+                .ok_or_else(||hot_schema_bad(format!("`{path}`: hot owned buffer default missing")))?;
+            if let Some(value)=migrated.buffer_root(handles,&old_host,&candidate,path)? {return Ok(value);}
+        }
         if let Some(Ok(new_class)) = &new_default_class {
             if new_lib
                 .schema_identities()
@@ -2645,10 +2656,7 @@ fn migrate_wbc_hot_ref(
         }
         return Ok(old_value);
     };
-    let (old_key, old_fields) = {
-        let old_obj = old_obj_rc.borrow();
-        (old_obj.name.clone(), old_obj.clone())
-    };
+    let old_key=old_obj_rc.try_borrow().map_err(|_|hot_schema_bad(format!("`{path}`: borrowed hot object")))?.name.clone();
     let Some(old_schema) = hot_schema_for_class(old_lib, &old_key, old_module)? else {
         if new_lib
             .schema_identities()
@@ -2697,75 +2705,11 @@ fn migrate_wbc_hot_ref(
             )));
         }
     }
-    if let Some(&handle) = migrated.get(&old_handle) {
-        return Ok(BcValue::Ref(handle));
-    }
-    let def = {
-        let matches: Vec<_> = new_lib
-            .image()
-            .types
-            .iter()
-            .filter(|ty| ty.kind == crate::hybrid::image::TypeKind::Class && ty.name == new_schema.class)
-            .collect();
-        match matches.as_slice() {
-            [only] => (*only).clone(),
-            _ => {
-                return Err(hot_schema_bad(format!(
-                    "`{path}`: new hot class `{}` is missing or ambiguous in the image",
-                    new_schema.class
-                )));
-            }
-        }
-    };
-    let mut fields = Vec::with_capacity(new_schema.fields.len());
-    for field in &new_schema.fields {
-        let name = field.name.as_deref().ok_or_else(|| {
-            hot_schema_bad(format!("`{path}`: active schema field {} has no name", field.declared_id))
-        })?;
-        let value = if let Some(old_field) = old_schema
-            .fields
-            .iter()
-            .find(|old| old.declared_id == field.declared_id)
-        {
-            let old_name = old_field.name.as_deref().ok_or_else(|| {
-                hot_schema_bad(format!(
-                    "`{path}`: old schema field {} has no name",
-                    old_field.declared_id
-                ))
-            })?;
-            old_fields.get(old_name).cloned().ok_or_else(|| {
-                hot_schema_bad(format!(
-                    "`{path}`: missing retained hot field `{old_name}`"
-                ))
-            })?
-        } else {
-            let ty = field.ty.as_deref().unwrap_or("");
-            if let Some(entry) = new_lib.schema_defaults().iter().find(|entry| {
-                entry.schema_id == new_schema.schema_id
-                    && entry.declared_id == field.declared_id
-            }) {
-                let field_path = format!("{path}.{name}");
-                wbc_schema_default_to_host(&entry.value, &field_path)?
-            } else {
-                wbc_schema_default(ty).ok_or_else(|| {
-                    hot_schema_bad(format!(
-                        "`{path}`: new hot field `{name}` has no implicit default for `{ty}`"
-                    ))
-                })?
-            }
-        };
-        fields.push((name.to_string(), value));
-    }
-    let handle = handles.insert(
-        HostValue::wbc_obj(crate::value::Obj {
-            key: new_schema.class.clone(),
-            name: new_schema.class.clone(),
-            fields,
-        }, new_lib.symbols().nominal_namespace.clone(), def.id.0),
-        def.id,
-    );
-    migrated.insert(old_handle, handle);
-    Ok(BcValue::Ref(handle))
+    let new_def=hot_graph::schema_type(new_lib,new_schema,path)?;
+    let BcValue::Ref(candidate)=new_default else { return Err(hot_schema_bad(format!("`{path}`: missing candidate schema object"))); };
+    let Some(HostValue::Obj(candidate))=handles.resolve(candidate) else {return Err(hot_schema_bad(format!("`{path}`: missing candidate schema object")));};
+    hot_graph::validate_object(candidate,new_lib,new_def,path)?;
+    migrated.root(handles,old_obj_rc,old_lib,new_lib,old_schema,new_schema,path)
 }
 
 // ------------------------- 宿主适配 -------------------------
@@ -8087,14 +8031,21 @@ impl HybridRegistry {
 
     /// 冷加载一个库：首次加载 `bind`，替换时按代际 `rebind` 但重置 hot 全局。
     pub fn load_cold(&mut self, bytes: &[u8]) -> Result<LoadSummary, VmModuleError> {
-        let prepared = self.prepare_load(bytes, false)?;
-        self.install_prepared(prepared)
+        self.load_unsigned(bytes,false)
     }
 
     /// 加载或重新加载一个库并保留兼容的 hot 全局。首次加载 `bind`，后续同槽 `rebind`（代际严格递增）。
     pub fn load(&mut self, bytes: &[u8]) -> Result<LoadSummary, VmModuleError> {
-        let prepared = self.prepare_load(bytes, true)?;
-        self.install_prepared(prepared)
+        self.load_unsigned(bytes,true)
+    }
+
+    fn load_unsigned(&mut self,bytes:&[u8],preserve_hot:bool)->Result<LoadSummary,VmModuleError>{
+        let lib=LoadedLib::decode(bytes)?;
+        let handles_before=self.handles.clone();
+        let result=self.prepare_load_inner(lib,preserve_hot,self.natives.clone())
+            .and_then(|prepared|self.install_prepared(prepared));
+        if result.is_err(){self.handles=handles_before;}
+        result
     }
 
     fn resolve_lib(&self, image_id: u32) -> Option<&LoadedLib> {

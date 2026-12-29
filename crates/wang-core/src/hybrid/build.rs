@@ -511,7 +511,7 @@ fn collect_wbc_schema_metadata(build: &Build) -> (Vec<WbcSchemaIdentity>, Vec<Wb
                     field_id: crate::stable_symbols::field_identity_id(&schema_id, *id),
                     declared_id: *id,
                     name: Some(field.name.to_string()),
-                    ty: Some(field.ty.to_string()),
+                    ty: Some(if kind=="hot" {crate::hot_schema::field_identity_type(project,&namespace,field.ty)} else {field.ty.to_string()}),
                     wire: None,
                 })
                 .collect();

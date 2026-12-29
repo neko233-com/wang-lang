@@ -17,6 +17,11 @@ mod interface_state;
 pub(crate) mod pod_state;
 pub(crate) use interface_state::InterfaceState;
 
+// Shared bounded acceptance lane for marked object graph migration.
+pub(crate) const MAX_SCHEMA_GRAPH_DEPTH:usize=32;
+pub(crate) const MAX_SCHEMA_GRAPH_NODES:usize=4096;
+pub(crate) const MAX_SCHEMA_GRAPH_EDGES:usize=65536;
+
 const SCHEMA: &str = "WangSchema";
 const RECORD: &str = "WangRecord";
 const RECORD_INVALID: &str = "E_RECORD_SCHEMA_INVALID";
@@ -256,7 +261,7 @@ fn read_schema<'a>(
             return Err(declaration_error(anno, format!("duplicate field id {id}")));
         }
         let scalar = RecordWire::from_type(ty).is_some();
-        if !(scalar || marker == SCHEMA && matches!(ty, Type::Bytes | Type::Json)) {
+        if !(scalar || marker == SCHEMA && matches!(ty, Type::Bytes | Type::Json | Type::Struct(_))) {
             return Err(declaration_error(
                 anno,
                 format!(
@@ -267,6 +272,18 @@ fn read_schema<'a>(
         }
     }
     Ok(Some(schema))
+}
+
+/// Nested marked class fields carry a persistent target schema identity,
+/// never a display name or a loader's module/type ordinal. Only same-module
+/// marked classes pass the declaration check above; both share the package namespace.
+pub(crate) fn field_identity_type(project:&CheckedProject,namespace:&str,ty:&Type)->String {
+    if let Type::Struct(key)=ty {
+        if let Some(schema)=project.structs.get(key).and_then(|def|read(def).ok().flatten()) {
+            return format!("schema:{}",crate::stable_symbols::schema_identity_id(namespace,"hot",schema.id));
+        }
+    }
+    ty.to_string()
 }
 
 fn diag(
@@ -292,6 +309,18 @@ pub(crate) fn check(project: &CheckedProject) -> Vec<Diagnostic> {
     for def in types {
         match read(def) {
             Ok(Some(schema)) => {
+                for field in schema.fields.values() {
+                    if let Type::Struct(key)=field.ty {
+                        let target=project.structs.get(key);
+                        let valid=target.is_some_and(|target| target.module==def.module
+                            && !target.is_value && target.type_params.is_empty()
+                            && target.generic_instance.is_none() && matches!(read(target),Ok(Some(_))));
+                        if !valid {
+                            diagnostics.push(diag(project,def.module,schema.span,INVALID,
+                                format!("{}.{} requires a same-module concrete @WangSchema class field",def.name,field.name)));
+                        }
+                    }
+                }
                 if let Some(first) = ids.insert(schema.id, def) {
                     diagnostics.push(diag(
                         project,
@@ -405,7 +434,17 @@ pub(crate) struct FieldMapping<'a> {
     pub(crate) retained: BTreeSet<&'a str>,
 }
 
-fn transition<'a>(from: &Schema<'a>, to: &Schema<'a>) -> Result<FieldMapping<'a>, String> {
+fn transition<'a>(
+    from: &Schema<'a>, to: &Schema<'a>, previous:&CheckedProject, next:&CheckedProject,
+    modules:&identity::Identity<'_>,
+) -> Result<FieldMapping<'a>, String> {
+    let same_type=|old:&Type,new:&Type| match (old,new) {
+        (Type::Struct(a),Type::Struct(b)) => previous.structs.get(a).zip(next.structs.get(b))
+            .is_some_and(|(a,b)| a.name==b.name && modules.old[a.module]==modules.new[b.module]
+                && read(a).ok().flatten().zip(read(b).ok().flatten()).is_some_and(|(s,t)|s.id==t.id)),
+        (Type::Struct(_),_)|(_,Type::Struct(_))=>false,
+        _=>old==new,
+    };
     if to.id != from.id {
         return Err(format!(
             "schema id changed from `{}` to `{}`",
@@ -430,7 +469,7 @@ fn transition<'a>(from: &Schema<'a>, to: &Schema<'a>) -> Result<FieldMapping<'a>
     for (id, prior) in &from.fields {
         match to.fields.get(id) {
             Some(next) => {
-                if next.ty != prior.ty {
+                if !same_type(prior.ty,next.ty) {
                     return Err(format!(
                         "field id {id} (`{}`) changed type from {} to {}",
                         next.name, prior.ty, next.ty
@@ -445,7 +484,14 @@ fn transition<'a>(from: &Schema<'a>, to: &Schema<'a>) -> Result<FieldMapping<'a>
             None => {}
         }
     }
-    if to.version == from.version && (to.fields != from.fields || to.reserved != from.reserved) {
+    for (id,field) in &to.fields {
+        if !from.fields.contains_key(id) && matches!(field.ty,Type::Struct(_)) {
+            return Err(format!("added nested schema field id {id} requires explicit object default migration; load cold"));
+        }
+    }
+    let same_fields=to.fields.len()==from.fields.len() && from.fields.iter().all(|(id,prior)|
+        to.fields.get(id).is_some_and(|next|prior.name==next.name&&same_type(prior.ty,next.ty)));
+    if to.version == from.version && (!same_fields || to.reserved != from.reserved) {
         return Err(format!(
             "field schema changed without increasing version {}",
             from.version
@@ -501,7 +547,7 @@ pub(crate) fn preflight<'a>(
         let mapping = match (from_schema, to_schema) {
             (None, None) => continue,
             (Some(from_schema), Some(to_schema)) => {
-                transition(&from_schema, &to_schema).map_err(|message| {
+                transition(&from_schema, &to_schema,previous,next,&reload.modules).map_err(|message| {
                     diag(
                         next,
                         to.module,

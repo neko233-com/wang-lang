@@ -41,6 +41,10 @@ const SECTION_STATIC_PATHS: u8 = 12;
 const SECTION_IDENTITY: u8 = 13;
 /// 可选 schema 字段默认值段（用于 WBC 热更新增字段按源码 `@Default`/默认构造迁移）。
 const SECTION_SCHEMA_DEFAULTS: u8 = 14;
+// Required feature marker for nested graph semantics. Older readers reject
+// unknown section 15 instead of shallow-copying a new graph's field values.
+const SECTION_HOT_GRAPH: u8 = 15;
+const HOT_GRAPH_MARKER:&[u8]=b"wang.hot-graph.dag/1";
 const MAX_SCHEMA_IDENTITIES: usize = 4096;
 const MAX_SCHEMA_FIELDS: usize = 4096;
 const MAX_SCHEMA_DEFAULTS: usize = 65_536;
@@ -372,6 +376,11 @@ impl WbcSchemaDefaultEntry {
     }
 }
 
+fn has_nested_hot_graph(entries:&[WbcSchemaIdentity])->bool{
+    entries.iter().any(|entry|entry.fields.iter().any(|field|
+        field.ty.as_deref().is_some_and(|ty|ty.starts_with("schema:"))))
+}
+
 fn validate_schema_identities(entries: &[WbcSchemaIdentity]) -> Result<(), Lib2Error> {
     if entries.len() > MAX_SCHEMA_IDENTITIES {
         return Err(Lib2Error::InvalidSchemaIdentities(format!(
@@ -388,6 +397,29 @@ fn validate_schema_identities(entries: &[WbcSchemaIdentity]) -> Result<(), Lib2E
             ));
         }
         prior = Some(entry.schema_id.as_str());
+    }
+    for entry in entries {
+        for field in &entry.fields {
+            let Some(target)=field.ty.as_deref().and_then(|ty|ty.strip_prefix("schema:")) else { continue; };
+            if entry.kind!="hot" || !valid_identity_hex_id(target,"wsch1:")
+                || entries.binary_search_by(|child|child.schema_id.as_str().cmp(target)).ok()
+                    .and_then(|index|entries.get(index)).is_none_or(|child|child.kind!="hot"
+                        ||child.package_namespace!=entry.package_namespace||child.module!=entry.module) {
+                return Err(Lib2Error::InvalidSchemaIdentities("nested hot field has no exact same-module target schema".into()));
+            }
+        }
+    }
+    // Graph-enabled images authenticate the persistent IDs themselves, not
+    // merely their printable shape. Legacy scalar-only section13 encoding
+    // remains byte-compatible and does not acquire this new feature requirement.
+    if has_nested_hot_graph(entries) {
+        for entry in entries.iter().filter(|entry|entry.kind=="hot") {
+            if entry.schema_id!=crate::stable_symbols::schema_identity_id(&entry.package_namespace,&entry.kind,&entry.declared_id)
+                ||entry.fields.iter().chain(&entry.reserved).any(|field|
+                    field.field_id!=crate::stable_symbols::field_identity_id(&entry.schema_id,field.declared_id)){
+                return Err(Lib2Error::InvalidSchemaIdentities("nested hot graph has noncanonical persistent schema or field identity".into()));
+            }
+        }
     }
     Ok(())
 }
@@ -689,6 +721,10 @@ impl Lib2Image {
             sections.push((SECTION_SCHEMA_DEFAULTS, payload.buf));
         }
 
+        if has_nested_hot_graph(&self.schema_identities) {
+            sections.push((SECTION_HOT_GRAPH,HOT_GRAPH_MARKER.to_vec()));
+        }
+
         let mut out = Vec::new();
         out.extend_from_slice(WBC_MAGIC);
         out.extend_from_slice(&self.image.abi_version.to_le_bytes());
@@ -752,7 +788,8 @@ impl Lib2Image {
         let mut static_paths_bytes: Option<Vec<u8>> = None;
         let mut identity_bytes: Option<Vec<u8>> = None;
         let mut defaults_bytes: Option<Vec<u8>> = None;
-        let mut seen = [false; 15];
+        let mut graph_marker: Option<Vec<u8>> = None;
+        let mut seen = [false; 16];
         while r.remaining() > 0 {
             let id = r.u8()?;
             if id == 0 || id as usize >= seen.len() {
@@ -783,6 +820,7 @@ impl Lib2Image {
                 SECTION_STATIC_PATHS => static_paths_bytes = Some(payload.to_vec()),
                 SECTION_IDENTITY => identity_bytes = Some(payload.to_vec()),
                 SECTION_SCHEMA_DEFAULTS => defaults_bytes = Some(payload.to_vec()),
+                SECTION_HOT_GRAPH => graph_marker=Some(payload.to_vec()),
                 // 可选段：assets 未识别时跳过，不参与校验。
                 SECTION_ASSETS => {}
                 _ => return Err(Lib2Error::UnknownSection(id)),
@@ -899,6 +937,11 @@ impl Lib2Image {
             }
             validate_schema_identities(&entries)?;
             lib.schema_identities = entries;
+        }
+        let nested=has_nested_hot_graph(&lib.schema_identities);
+        if (nested&&graph_marker.as_deref()!=Some(HOT_GRAPH_MARKER))
+            ||(!nested&&graph_marker.is_some()){
+            return Err(Lib2Error::InvalidSchemaIdentities("required nested hot graph feature marker missing, invalid or unexpected".into()));
         }
         if let Some(bytes) = defaults_bytes {
             let mut dr = Reader::new(&bytes);

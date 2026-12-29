@@ -5142,6 +5142,8 @@ struct HotMigration<'a> {
     // An address is only an identity within the live source graph. Neither
     // these keys nor the checked type IDs are written into archives.
     copies: HashMap<(usize, Type, Type), Value>,
+    schema_nodes:usize,
+    schema_edges:usize,
     dropped: Vec<String>,
     defaults: usize,
 }
@@ -5161,6 +5163,8 @@ impl<'a> HotMigration<'a> {
             class_owners: Default::default(),
             arena_owners: Default::default(),
             copies: HashMap::new(),
+            schema_nodes:0,
+            schema_edges:0,
             dropped: Vec::new(),
             defaults: 0,
         }
@@ -5468,6 +5472,14 @@ impl<'a> HotMigration<'a> {
             || self.schemas.modules.old[from.module] != self.schemas.modules.new[def.module]
         {
             return Err(incompatible());
+        }
+        if self.schemas.by_class.contains_key(key) {
+            self.schema_nodes+=1;
+            self.schema_edges+=def.fields.len();
+            if depth>crate::hot_schema::MAX_SCHEMA_GRAPH_DEPTH||self.schema_nodes>crate::hot_schema::MAX_SCHEMA_GRAPH_NODES
+                ||self.schema_edges>crate::hot_schema::MAX_SCHEMA_GRAPH_EDGES {
+                return Err(format!("`{path}`: nested hot schema graph exceeds depth, node or edge budget"));
+            }
         }
         let mut fields = Vec::with_capacity(def.fields.len());
         for (name, fty, annos) in &def.fields {

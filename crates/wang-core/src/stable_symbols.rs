@@ -751,7 +751,7 @@ fn collect_schemas_checked(
                     field_id: field_id(*id),
                     declared_id: *id,
                     name: Some(field.name.to_string()),
-                    ty: Some(field.ty.to_string()),
+                    ty: Some(if kind=="hot" {crate::hot_schema::field_identity_type(checked,&pkg.namespace,field.ty)} else {field.ty.to_string()}),
                     wire: None,
                 })
                 .collect();
