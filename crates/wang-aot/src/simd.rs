@@ -76,6 +76,21 @@ pub(super) fn canonical_float32_lanes(builder: &mut FunctionBuilder, vector: Val
     builder.ins().bitcast(types::F32X4, MemFlagsData::new(), result)
 }
 
+// Only ordinary hosted native targets with the shared little-endian 64-bit
+// WangStr byte header and real SIMD128 register ABI are admitted. The
+// existing default Win64 self-link path is checked separately.
+pub(super) fn hosted_extended_simd(target: &target_lexicon::Triple) -> bool {
+    use target_lexicon::{Architecture, Endianness, Environment, OperatingSystem};
+    if target.endianness().ok() != Some(Endianness::Little) {
+        return false;
+    }
+    match (target.architecture, target.operating_system, target.environment) {
+        (Architecture::X86_64, OperatingSystem::Linux, Environment::Musl | Environment::Gnu) => true,
+        (Architecture::Aarch64(_), OperatingSystem::Darwin(_) | OperatingSystem::MacOSX(_), _) => true,
+        _ => false,
+    }
+}
+
 impl AotCompiler<'_> {
     // Current runtime globals and object fields are fixed-width 8-byte slots.
     // Reject before allocating them, even if there is no explicit initializer.
@@ -154,9 +169,12 @@ impl AotCompiler<'_> {
                 }
             }
         }
+        let extended_sync = !state.fallible_task_frame
+            && self.module.target_config().pointer_type() == types::I64
+            && (self.self_link_win64 || hosted_extended_simd(self.module.isa().triple()));
         if op.is_tail() {
-            if !self.self_link_win64 || state.fallible_task_frame {
-                return Err(format!("AOT {} requires the ordinary default Win64 backend", op.name()));
+            if !extended_sync {
+                return Err(format!("AOT {} requires the ordinary default Win64 or supported hosted x64 Linux/Apple arm64 synchronous backend", op.name()));
             }
             for (arg, expected) in args.iter().zip(op.signature().0) {
                 if self.expr_type(arg.id)? != *expected {
@@ -165,8 +183,8 @@ impl AotCompiler<'_> {
             }
         }
         if op.canonical_float32_arithmetic() {
-            if !self.self_link_win64 || state.fallible_task_frame {
-                return Err(format!("AOT {} requires the ordinary default Win64 backend", op.name()));
+            if !extended_sync {
+                return Err(format!("AOT {} requires the ordinary default Win64 or supported hosted x64 Linux/Apple arm64 synchronous backend", op.name()));
             }
             for (arg, expected) in args.iter().zip(op.signature().0) {
                 if self.expr_type(arg.id)? != *expected {
@@ -175,24 +193,24 @@ impl AotCompiler<'_> {
             }
         }
         if op.float32x4_raw_transport() {
-            if !self.self_link_win64 || state.fallible_task_frame {
-                return Err(format!("AOT {} requires the ordinary default Win64 backend", op.name()));
+            if !extended_sync {
+                return Err(format!("AOT {} requires the ordinary default Win64 or supported hosted x64 Linux/Apple arm64 synchronous backend", op.name()));
             }
             if self.expr_type(args[0].id)? != op.signature().0[0] {
                 return Err(format!("AOT {} requires the exact checked vector operand", op.name()));
             }
         }
         if op.lane_permutation().is_some() {
-            if !self.self_link_win64 || state.fallible_task_frame {
-                return Err(format!("AOT {} requires the ordinary default Win64 backend", op.name()));
+            if !extended_sync {
+                return Err(format!("AOT {} requires the ordinary default Win64 or supported hosted x64 Linux/Apple arm64 synchronous backend", op.name()));
             }
             if self.expr_type(args[0].id)? != op.signature().0[0] {
                 return Err(format!("AOT {} requires the exact checked vector operand", op.name()));
             }
         }
         if op.int32_word_op() {
-            if !self.self_link_win64 || state.fallible_task_frame {
-                return Err(format!("AOT {} requires the ordinary default Win64 backend", op.name()));
+            if !extended_sync {
+                return Err(format!("AOT {} requires the ordinary default Win64 or supported hosted x64 Linux/Apple arm64 synchronous backend", op.name()));
             }
             for (arg, expected) in args.iter().zip(op.signature().0) {
                 if self.expr_type(arg.id)? != *expected {
@@ -487,6 +505,9 @@ impl AotCompiler<'_> {
         name: &str,
         operands: &[Value],
     ) -> Result<Value, String> {
+        if self.module.target_config().pointer_type() != types::I64 {
+            return Err("AOT SIMD tail memory requires a 64-bit byte buffer ABI".into());
+        }
         let (data, offset, count, input) = match (memory.writes, operands) {
             (false, &[data, offset, count]) => (data, offset, count, None),
             (true, &[data, offset, count, value]) => (data, offset, count, Some(value)),

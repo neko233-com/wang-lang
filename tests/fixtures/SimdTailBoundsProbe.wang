@@ -1,0 +1,36 @@
+// Tiny exact tail bounds and zero-width controls; this is a standalone probe.
+fn DynamicCount(value: int32) -> int32 { return value; }
+
+fn main() {
+    const args = Os.Args();
+    const data = Bytes.New(5);
+    data[0] = 0xA5;
+    data[4] = 0x5A;
+    if (args.Len() == 0) {
+        Assert(Simd.LoadInt32Tail(data, 5, 0) == Simd.Int32x4(0, 0, 0, 0));
+        Simd.StoreFloat32Tail(data, 5, 0, Simd.Float32x4(1.0, 2.0, 3.0, 4.0));
+        AssertEq(Crypto.HexEncode(data), "a50000005a");
+        Io.Println("tail bounds positive");
+        return;
+    }
+    AssertEq(args.Len(), 1);
+    const mode = args[0];
+    if (mode == "negative-offset") {
+        Simd.LoadInt32Tail(data, -1, 0);
+    } else if (mode == "zero-past-end") {
+        Simd.LoadInt32Tail(data, 6, 0);
+    } else if (mode == "negative-count") {
+        Simd.LoadFloat32Tail(data, 0, DynamicCount(-1));
+    } else if (mode == "count-five") {
+        Simd.LoadFloat32Tail(data, 0, DynamicCount(5));
+    } else if (mode == "short-int-store") {
+        Simd.StoreInt32Tail(data, 2, 1, Simd.Int32x4(1, 2, 3, 4));
+    } else if (mode == "short-float-store") {
+        Simd.StoreFloat32Tail(data, 1, 2, Simd.Float32x4(1.0, 2.0, 3.0, 4.0));
+    } else if (mode == "high-offset") {
+        Simd.LoadInt32Tail(data, 2147483647, 1);
+    } else {
+        Panic("unknown tail probe mode");
+    }
+    Io.Println("unexpected continuation");
+}

@@ -113,7 +113,7 @@
     {
       "id": "ir",
       "status": "implementation-gap",
-      "evidence": "Checked statement/constructor/match/store plans and bounded VM/native control-flow differential. Scoped scalar snapshot closure 75b8338f and local runtime-selected named scalar delegates d6f585b4, checked exact WBC descriptors/real indirect native calls; actual Mac strict three-lane2/2 for delegates. Private explicit scalar fn type and parameter/return ABI 7aac7092 (section19 and wrong-signature verifier guards, direct runtime-selected calls), Mac three lanes1/1.",
+      "evidence": "Checked statement/constructor/match/store plans and bounded VM/native control-flow differential. Scoped scalar snapshot closure 75b8338f and local runtime-selected named scalar delegates d6f585b4, checked exact WBC descriptors/real indirect native calls; actual Mac strict three-lane2/2 for delegates. Private explicit scalar fn type and parameter/return ABI 7aac7092 (section19 and wrong-signature verifier guards, direct runtime-selected calls), Mac three lanes1/1. Scoped checked borrowed callable environments 99c44b42, exact merged1.0.10 scoped/adjacent/core9+2 and strict source VM/WBC/native1/1, no general escaping/runtime ABI claim.",
       "gap": "Not all source and WBC/native paths use common typed IR; exceptional edges/unwind, closures, broad generics/task paths and cleanup not unified.",
       "paths": [
         "crates/wang-core/tests/ir_flow_contract.rs",
@@ -128,7 +128,9 @@
         "crates/wang-core/tests/runtime_scalar_delegate.rs",
         "tests/RuntimeScalarDelegate.test.wang",
         "crates/wang-core/tests/typed_delegate_boundary.rs",
-        "tests/TypedDelegateBoundary.test.wang"
+        "tests/TypedDelegateBoundary.test.wang",
+        "crates/wang-core/tests/scoped_callable_boundary.rs",
+        "tests/ScopedCallableBoundary.test.wang"
       ]
     },
     {
@@ -196,7 +198,7 @@
     {
       "id": "runtime",
       "status": "implementation-gap",
-      "evidence": "Shared stdlib/pruning and incremental host capability stages; opt-in raw file range 79351c35, stale Win64 asset refusal/actual focused repair 1a4ce97f, native H2/H3 and raw TLS scoped gates, 35 registered builtins (34 prior implemented + tlsraw partial d9bab37d); conditional Map 6bcff4ed and Set/Queue 1bdac1c8 actual Mac three lanes. Checked held regular binary reader 74698fc1, same-descriptor raw windows/size and revocation/stale/cap; actual Mac strict VM/WBC/native and NEKO233 Win64 probe 4fdf71a0, no Linux executed exact held fixture.",
+      "evidence": "Shared stdlib/pruning and incremental host capability stages; opt-in raw file range 79351c35, stale Win64 asset refusal/actual focused repair 1a4ce97f, native H2/H3 and raw TLS scoped gates, 35 registered builtins (34 prior implemented + tlsraw partial d9bab37d); conditional Map 6bcff4ed and Set/Queue 1bdac1c8 actual Mac three lanes. Checked held regular binary reader 74698fc1, same-descriptor raw windows/size and revocation/stale/cap; actual Mac strict VM/WBC/native and NEKO233 Win64 probe 4fdf71a0, no Linux executed exact held fixture. Held reader exact merged1.0.10 recheck strict source VM/WBC/native and five negative types passed; previous actual Win scope bound to c992.",
       "gap": "Common strings/containers/tasks/errors runtime and module-specific native/VM/WBC parity still contain separate implementations; full WBC builtins and unsupported reports needed.",
       "paths": [
         "crates/wang-core/tests/module_policy_artifact.rs",
@@ -322,9 +324,9 @@
     },
     {
       "id": "simd",
-      "status": "implementation-gap",
-      "evidence": "Scalar tails, float raw/canonical bits, masks, extrema, stable reductions and layout probes historically verified. Five old main fixtures repaired to strict explicit byte ownership; Mac source VM/WBC5/5 exact outputs and actual NEKO233 native Win64 PE5/5 from the same c9920faa compiler, replayed PE crosslink hashes5/5. Mac hosted native explicitly 0 passed/5 unsupported (not acceptance).",
-      "gap": "AOT simd.rs gates tail, canonical float32 arithmetic, raw vector bit transport, permutation and integer-word ops on self_link_win64. Required Linux x64 hosted native implementation and same-source bounds/ABI/trap/lane parity remain open. No whole SIMD or platform signoff; do not bypass exact type/ownership/fallible-frame guards.",
+      "status": "ready-for-domain-recheck",
+      "evidence": "Scalar tails, float raw/canonical bits, masks, extrema, stable reductions and layout probes historically verified. Five old main fixtures repaired to strict explicit byte ownership; Mac source VM/WBC5/5 exact outputs and actual NEKO233 native Win64 PE5/5 from the same c9920faa compiler, replayed PE crosslink hashes5/5. Mac hosted native explicitly 0 passed/5 unsupported (not acceptance). Merged1.0.10 narrow hosted ordinary Linux x64 GNU/musl and Apple arm64 restores implementation: exact object targets2/2, Mac strict VM/WBC/native7/7 and runtime bounds8/8 each, Linux musl ELF8/8 crosslink/no PT_INTERP.",
+      "gap": "Same frozen Linux x64 actual exact native positive/negative execution and Windows x64 recheck. Hosted admission and Mac actual exist; no task/FFI/unknown target promise or cross-link-as-execution.",
       "paths": [
         "crates/wang-core/tests/simd_float32_canonical.rs",
         "crates/wang-core/tests/simd_float32_raw_bits.rs",
@@ -340,7 +342,11 @@
         "tests/SimdLanePermutation.test.wang",
         "scripts/verify-simd-corpus.py",
         "scripts/prepare-simd-win-proof.py",
-        "scripts/verify-simd-win-proof.ps1"
+        "scripts/verify-simd-win-proof.ps1",
+        "tests/SimdInt32Words.test.wang",
+        "tests/SimdHostedCanonicalSpecials.test.wang",
+        "tests/fixtures/SimdTailBoundsProbe.wang",
+        "scripts/verify-simd-tail-bounds.py"
       ]
     },
     {

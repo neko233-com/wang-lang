@@ -10,13 +10,13 @@
 4. **目录与验证分开记录。** 2026-12-27 历史内置包 34 项均为 implemented，该次逐包 VM / native / WBC 各 350 项通过，见[审计表](docs/builtin-package-audit.md)。当前 35 项注册（另有 d9bab37d 可选 partial tlsraw，非此前全量证据）。外部库作为独立仓库验收。
 5. **最近已落地的新能力不在旧计划中：** 原生 trap 位置可移植（`7d7f4a07`）、有界桌面文件操作/深路径/并行 HTTP 包导入/`wang-fetch`/Zlib 与 JsonWire 数字处理（`2dc64018`）、Linux glibc dlopen 链接修正（`bd2822e5`）。锁的原子发布及冲突守卫已在 `afd2521e` 落地；私有 Git 鉴权、manifest/锁校验的完整拒绝与回滚仍单独验收。
 
-6. **最新独立阶段与证据索引：** `f3247b22` 固化[最终候选 21 P0 矩阵](docs/final-candidate-matrix.md)及只读脚本（历史 7 项复审候选；本轮查明 hosted AOT SIMD 缺口，当前 6 个领域可优先复审、15 个实施缺口，非 6/21 完成）。`6b260480` 解除最后 SoA 持久借用逃逸，34 个内置包显式 strict import 全通过；`57455f8c` 受限对齐混合宽度值记录；`c7d6ba01` 受限宽标量多 await 真挂起；`a1e0a916` 显式可达历史分支快照；`ff66de5f` / `31984c20` 原生 Linux x64 musl 独立可选 H2C / TLS1.3 ALPN H2 实跑；`719fa20b` 真实 WBC 测试入口、`75b8338f` 局部标量捕获闭包、`ec92720d` 受限热 schema DAG、`3fd4e214` 显式大资产读取，`79351c35` 原始窗口与 `1a4ce97f` 实际 Win64 COFF 防陈旧；`77ad0c48` / `0af1d295` 受限热集合与跨模块身份，`bb76d1d6` 严格签名热更新，`48d8ade9` WNGR2 有界递归快照；`04dbe12a` 完成感知 Once，`6bcff4ed` / `1bdac1c8` 普通集合方法，`45c41543` Agent 上下文复用受检图。范围、失败拒绝及剩余条件见下方对应行；外部生态和网关独立接受，不将源解释器 `--service`、可选 native 传输或单机样例当作通用生产网络/运行时签收。
+6. **最新独立阶段与证据索引：** `f3247b22` 固化[最终候选 21 P0 矩阵](docs/final-candidate-matrix.md)及只读脚本（历史 7 项复审候选；曾查明 hosted AOT SIMD 缺口为 6/15，本轮已实现同步 hosted 并 Mac 实跑，当前 7 项可复审、14 项实施缺口，非 7/21 完成）。`6b260480` 解除最后 SoA 持久借用逃逸，34 个内置包显式 strict import 全通过；`57455f8c` 受限对齐混合宽度值记录；`c7d6ba01` 受限宽标量多 await 真挂起；`a1e0a916` 显式可达历史分支快照；`ff66de5f` / `31984c20` 原生 Linux x64 musl 独立可选 H2C / TLS1.3 ALPN H2 实跑；`719fa20b` 真实 WBC 测试入口、`75b8338f` 局部标量捕获闭包、`ec92720d` 受限热 schema DAG、`3fd4e214` 显式大资产读取，`79351c35` 原始窗口与 `1a4ce97f` 实际 Win64 COFF 防陈旧；`77ad0c48` / `0af1d295` 受限热集合与跨模块身份，`bb76d1d6` 严格签名热更新，`48d8ade9` WNGR2 有界递归快照；`04dbe12a` 完成感知 Once，`6bcff4ed` / `1bdac1c8` 普通集合方法，`45c41543` Agent 上下文复用受检图。范围、失败拒绝及剩余条件见下方对应行；外部生态和网关独立接受，不将源解释器 `--service`、可选 native 传输或单机样例当作通用生产网络/运行时签收。
 
 ### 0.1 当前进度与验收口径
 
 | 量表 | 分母 / 计算方式 | 当前证据状态 |
 |---|---|---|
-| 语言必要契约 | [基础契约](docs/foundation.md) 21 个 P0 领域；只计完成全部退出条件且有当前证据的领域，N/21 × 100%。 | [只读矩阵](docs/final-candidate-matrix.md)：21 项中 6 项可优先进入逐领域复审、15 项仍有明确实施缺口（SIMD 实查 hosted AOT 仅 Win64 guard，新增缺口）。当前同一冻结候选的签收数为未核实（null），百分比不可据此计算。 |
+| 语言必要契约 | [基础契约](docs/foundation.md) 21 个 P0 领域；只计完成全部退出条件且有当前证据的领域，N/21 × 100%。 | [只读矩阵](docs/final-candidate-matrix.md)：21 项中 7 项可优先进入逐领域复审、14 项仍有明确实施缺口（SIMD 原 hosted 缺口已实现且 Mac 实跑，Linux x64 实跑仍待）。当前同一冻结候选的签收数为未核实（null），百分比不可据此计算。 |
 | 加分契约 | 3 个 P1 领域独立统计，不阻塞 P0。 | 保留已有局部证据；不增加语言必要契约分子。 |
 | 主验与跨平台阶段 | 当前用户约定 Win x64 主验、Linux x64 跨平台验收，两条分别记账；以同一冻结候选的实跑全部门禁为通过（分别 0/1 或 1/1，合计 P/2 × 100%）。 | 当前冻结候选完整平台门禁 0/2 有签收记录；历史 Windows 与 Linux x64/Kiri 定向证据各绑定原提交。Mac arm64、NEKO233 Windows GUI/Dev adapter 定向实跑单独记，不替代两条语言全量验收。 |
 | 定向功能验证 | 对每个阶段公布精确提交、测试选择、实跑平台/后端、通过/失败/unsupported 与未覆盖边界。 | 详见各阶段及证据链接；不同范围的通过数不相加计算语言完成率。 |
@@ -59,6 +59,7 @@
 - [x] `75b8338f`：受检局部标量快照闭包，直接作用域调用、精确拒绝逃逸等不支持形态；实际 Mac strict VM/WBC/native 与 Linux x64 静态夹具通过。
 - [x] `d6f585b4` 真实局部运行时具名标量委托：同签名复制/赋值、0–4 个窄/宽整数、bool/浮点实参及标量/void 返回；WBC 代际句柄/规范值校验、native 有类型间接调用。Mac strict+VM/WBC/native 各2/2，核心定向4/4、内部2/2；显式函数参数返回、环境捕获、逃逸、FFI 与全平台仍单独待验（[委托契约](docs/runtime-scalar-delegate.md)）。
 - [x] `7aac7092` 私有普通同步函数显式标量 `fn(...)->...` 型变量/参数/返回及受检调用边界；WBC section19 必需标记和真实错误签名/代际拒绝、Cranelift 内部有类型 ABI。Mac strict VM/WBC/native 各1/1，core3/3 + prior4/4；公开宿主 ABI、闭包捕获/容器/任务等未泛化（[委托契约](docs/runtime-scalar-delegate.md)）。
+- [x] `99c44b42` 受检局部借用捕获 callable 环境及私有调用边界，合并1.0.10后重建精确 CLI `35f2e625`，Rust 作用域/相邻9/9、私有2/2，strict source VM/WBC/native各1/1；仍拒绝通用逃逸/跨 ABI/任务环境（[作用域 callable](docs/scoped-callable.md)）。
 - [ ] 一般匿名函数/闭包、引用捕获、逃逸与跨线程限制、ABI/调用约定、热更换代后的旧闭包寿命。
 - [ ] 命名函数引用之外的一等委托/函数值调用与错误处理；保持 `@NoAlloc` 等证明边界不被静默破坏。
 
@@ -141,12 +142,12 @@
 
 ### 2.5 验收门禁
 
-- [x] `f3247b22` 只读 [21 P0 最终矩阵](docs/final-candidate-matrix.md)：所有领域与实际 tracked 测试入口对应，当前 6 项优先复审、15 项仍有实施缺口；main-only 夹具与 @Test suite 分列，禁止空测试冒充签收；`python3 scripts/final-candidate-plan.py --check-markdown` 可验证，给定精确 commit/CLI SHA 且干净源码才判 frozen preflight。Windows 已有单次 `verify-main.ps1 -Stable`，Linux Kiri 离线工具链/资源上限与结构化收据仍需预检，不把规划脚本当作执行结果。
+- [x] `f3247b22` 只读 [21 P0 最终矩阵](docs/final-candidate-matrix.md)：所有领域与实际 tracked 测试入口对应，当前 7 项优先复审、14 项仍有实施缺口；main-only 夹具与 @Test suite 分列，禁止空测试冒充签收；`python3 scripts/final-candidate-plan.py --check-markdown` 可验证，给定精确 commit/CLI SHA 且干净源码才判 frozen preflight。Windows 已有单次 `verify-main.ps1 -Stable`，Linux Kiri 离线工具链/资源上限与结构化收据仍需预检，不把规划脚本当作执行结果。
 - [x] 10,000 帧纯整数独立 oracle：逐帧状态与 rolling 摘要、最终 state=192/digest=18430，注入首帧/第 2500/末帧偏差精确定位；Mac strict source check、source VM/WBC/native 各 2/2。最终矩阵新增只读 `--recheck-plan ready|all`，按 Cargo package 去重并分隔 Wang 夹具、平台脚本和延后的全量目标；仍需同候选 Windows x64/Linux x64 实跑，不把局部结果计入签收。
 - [x] 复用旧 UTF8 Windows corpus 与独立 298 字节 golden，新增 POSIX 有界验收脚本：Mac strict、source VM/WBC/native 各 24/24（1 精确输出、23 应拒绝），组合字符、NUL、ZWJ、UTF-8 相对字节位置和边界，首分歧字节诊断；Linux x64 Kiri 忙暂缓，同候选 Windows/Linux 仍未签收（[UTF-8 门禁](docs/utf8.md)）。
 - [x] 复用旧 IEEE28+有符号最小值 golden 与三个已有小型 FMA/固定归约/整数回绕及失败任务测试组，新增 POSIX 有界验收脚本；Mac 四文件 strict、source VM/WBC/native 各14/14，零 unsupported，golden 输出 29 行精确。同冻结 Windows/Linux 及全数值回归仍待（[数值验收](docs/binary-float.md)）。
-- [x] 五个旧 SIMD main 夹具 strict 所有权修复：3 个显式 var bytes、2 个独立新建 marker scratch 验实参求值及直接同拥有者读写验尾部/防护字节；Mac source VM/WBC 各5/5，NEKO233 默认 Win64 真实5个 PE逐字节输出一致且重复交叉生成哈希5/5。Mac hosted native 明确 0 passed/5 unsupported，Linux hosted 同 Win64-only guard；SIMD 迁回 implementation-gap、不是已完成契约下降（[SIMD 定向收据](docs/simd-portable-verification.md)）。
-- [ ] Hosted native SIMD 完成 tail/canonical/raw/permutation/int32-word 精确 lowering、64位字节载体 ABI、越界/拒绝、float/lane 语义；保留类型、所有权和不支持 fallible 帧守卫，Linux x64 对拍后再复审。
+- [x] 五个旧 SIMD main 夹具 strict 所有权修复：3 个显式 var bytes、2 个独立新建 marker scratch 验实参求值及直接同拥有者读写验尾部/防护字节；Mac source VM/WBC 各5/5，NEKO233 默认 Win64 真实5个 PE逐字节输出一致且重复交叉生成哈希5/5。当时 Mac hosted native 明确 0 passed/5 unsupported，Linux hosted 同 Win64-only guard；当时 SIMD 迁回 implementation-gap、不是已完成契约下降（[SIMD 定向收据](docs/simd-portable-verification.md)）。
+- [x] 1.0.10 普通同步 hosted SIMD 精确准入 Linux x64 GNU/musl 及 Apple arm64 小端64位，Win64 默认不变，保留类型/所有权及 fallible/未知目标拒绝。AOT 对象/目标2/2、Mac strict source VM/WBC/native 各7/7，动态 tail 边界各8/8，Linux x64 musl ELF8/8结构链接无 PT_INTERP；Kiri 独立CI饱和未实跑。实现缺口已闭、恢复可复审，仍需同冻结候选 Linux/Win 实跑，不是签收（[定向证据](docs/simd-portable-verification.md)）。
 - [ ] 冻结候选上的完整 VM/native/WBC 对拍（正例、边界、拒绝、恢复），各平台分别留证；不为单平台结果冒充全平台。
 - [ ] 长稳与性能：解析/装载变异输入、并发取消、热更回滚、服务长跑、固定输入回放；记录吞吐/延迟/峰值/产物大小。
 - [ ] 文档、规格、测试与实现同步；发布资产/安装脚本/校验和/许可证一致，禁止覆盖历史资产。

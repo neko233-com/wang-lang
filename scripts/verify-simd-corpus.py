@@ -15,9 +15,9 @@ H=runpy.run_path(str(ROOT/"scripts/verify-utf8-corpus.py"))
 require,run,check_bytes,digest_file,digest=(H[k] for k in ("require","run","check_bytes","digest_file","digest"))
 
 
-def selected_result(result,label):
+def selected_result(result,label,fixtures):
     require(result["format"]=="wang-tests-result/1","unexpected result format")
-    expected={name+".test.wang":"Exact"+name for name in FIXTURES}
+    expected={name+".test.wang":"Exact"+name for name in fixtures}
     selected={}
     for row in result["files"]:
         file=Path(row["file"]).name
@@ -56,9 +56,10 @@ def main():
     a=p.parse_args(); cli=a.compiler.resolve(strict=True)
     require(os.name=="posix","Windows uses the existing native entry probes")
     require(digest_file(cli)==a.compiler_sha256,"compiler SHA mismatch")
+    fixtures=FIXTURES if a.expect_limited_hosted else FIXTURES+["SimdInt32Words","SimdHostedCanonicalSpecials"]
     with tempfile.TemporaryDirectory(prefix="wang-simd-corpus-") as tmp:
         work=Path(tmp).resolve()
-        for fixture in FIXTURES:
+        for fixture in fixtures:
             name=fixture+".test.wang"
             source=(ROOT/"tests"/name).read_text()
             marker="fn main() {"
@@ -68,15 +69,15 @@ def main():
             # assertion, operands or built-in literal expected values.
             (work/name).write_text(source.replace(marker,"@Test\nfn Exact"+fixture+"() {"),encoding="utf-8")
         env=os.environ.copy(); env.update({"WANG_HOME":str(work/"home"),"WANG_SANDBOX":str(work),"TMPDIR":str(work)})
-        for fixture in FIXTURES:
+        for fixture in fixtures:
             code,out,err=run([str(cli),"check",fixture+".test.wang"],work,env)
             require(code==0,f"strict check {fixture}: {err[:400]!r}")
         code,out,err=run([str(cli),"test",".","--strict","--result-json","-j","1"],work,env,90)
-        source=selected_result(json.loads(out),"source VM")
+        source=selected_result(json.loads(out),"source VM",fixtures)
         require(code==0,f"source VM exit {code}: {err[:400]!r}")
         print(f"source VM: {len(source)}/{len(source)} checked SIMD entries PASS",flush=True)
         code,out,err=run([str(cli),"test",".","--strict","--wbc","--wbc-timeout-ms","5000","--result-json","-j","1"],work,env,90)
-        wbc=selected_result(json.loads(out),"WBC")
+        wbc=selected_result(json.loads(out),"WBC",fixtures)
         require(code==0,f"WBC exit {code}: {err[:400]!r}")
         for name,row in source.items():
             require((row["module"],row["name"])==(wbc[name]["module"],wbc[name]["name"]),"WBC identity mismatch "+name)
@@ -84,7 +85,7 @@ def main():
         print(f"WBC: {len(wbc)}/{len(wbc)} exact identities/output PASS",flush=True)
         code,out,err=run([str(cli),"test",".","--strict","--native","--verbose","-j","1"],work,env,90)
         if a.expect_limited_hosted:
-            wanted={name+".test.wang" for name in FIXTURES}
+            wanted={name+".test.wang" for name in fixtures}
             actual={Path(name.decode()).name for name in re.findall(
                 rb"^native: ([^\n]+?) unsupported: AOT [^\n]+ requires the ordinary default Win64 backend$",out,re.MULTILINE)}
             require(code==1 and actual==wanted and

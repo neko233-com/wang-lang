@@ -170,29 +170,56 @@ fn main() { exercise(); }
     }
 }
 
-#[cfg(not(windows))]
 #[test]
-fn win64_only_canonical_float_arithmetic_is_rejected_on_hosted_backend() {
+fn hosted_extended_simd_target_admission_is_exact() {
+    for raw in ["x86_64-unknown-linux-musl", "x86_64-unknown-linux-gnu", "aarch64-apple-darwin"] {
+        let target = raw.parse::<target_lexicon::Triple>().unwrap();
+        assert!(crate::simd::hosted_extended_simd(&target), "{raw}");
+    }
+    for raw in ["x86_64-pc-windows-msvc", "aarch64-unknown-linux-musl", "aarch64-apple-ios",
+        "aarch64-linux-android", "wasm32-unknown-unknown"] {
+        let target = raw.parse::<target_lexicon::Triple>().unwrap();
+        assert!(!crate::simd::hosted_extended_simd(&target), "{raw}");
+    }
+}
+
+#[test]
+fn hosted_extended_simd_builds_exact_object_targets() {
+    // Keep real register operations reachable and preserve the checked
+    // 64-bit byte window ABI; object compilation is not execution.
     let build = crate::tests::in_memory_build(
         r#"
-fn kernel(a: float32x4, b: float32x4) -> float32x4 {
-    return Simd.AddFloat32Canonical(a, b);
+fn calculate(a: float32x4, b: float32x4) -> float32x4 {
+    const s = Simd.AddFloat32Canonical(a, b);
+    const d = Simd.SubFloat32Canonical(s, b);
+    const m = Simd.MulFloat32Canonical(d, a);
+    return Simd.DivFloat32Canonical(m, b);
 }
 fn main() {
-    const v = Simd.Float32x4(1.0, 2.0, 3.0, 4.0);
-    Io.Println(Simd.LaneFloat32(kernel(v, v), 0));
+    const data = Bytes.New(17);
+    const a = Simd.LoadFloat32Tail(data, 1, 3);
+    const b = Simd.Float32x4(1.0, 2.0, 3.0, 4.0);
+    const words = Simd.Float32x4ToRawBits(calculate(a, b));
+    const mask = Simd.ShiftRightLogicalInt32(Simd.BitNotInt32(words), 31);
+    const mixed = Simd.PermuteInt32(Simd.BitSelectInt32(mask, words, Simd.LoadInt32Tail(data, 1, 3)), 2, 0, 3, 1);
+    Simd.StoreInt32Tail(data, 1, 3, mixed);
+    const v = Simd.PermuteFloat32(Simd.Float32x4FromRawBits(mixed), 1, 3, 2, 0);
+    Simd.StoreFloat32Tail(data, 1, 3, v);
+    Io.Println(data.Get(1));
 }
 "#,
     );
-    let compiler = crate::AotCompiler::new(&build, false, None, Vec::new(), false)
-        .expect("checked source must construct a compiler");
-    let err = compiler
-        .compile()
-        .expect_err("canonical float math must not lower on the hosted backend");
-    assert!(
-        err.contains("requires the ordinary default Win64 backend"),
-        "unexpected rejection: {err}"
-    );
+    for (target, arch) in [
+        ("x86_64-unknown-linux-musl", object::Architecture::X86_64),
+        ("x86_64-unknown-linux-gnu", object::Architecture::X86_64),
+        ("aarch64-apple-darwin", object::Architecture::Aarch64),
+    ] {
+        let compiler = crate::AotCompiler::new(&build, false, Some(target), Vec::new(), false)
+            .unwrap_or_else(|err| panic!("{target}: {err}"));
+        let (bytes, ..) = compiler.compile().unwrap_or_else(|err| panic!("{target}: {err}"));
+        let object = object::File::parse(bytes.as_slice()).unwrap();
+        assert_eq!(object::Object::architecture(&object), arch, "{target}");
+    }
 }
 
 #[test]
