@@ -352,9 +352,9 @@
       "tag": null,
       "status": "implemented",
       "aot": "partial",
-      "tests": 14,
-      "description": "Ownership-safe RESP2 client, bounded deadline pipeline and single-primary leases/fencing/idempotency; real Redis8 VM/native fixtures, no TLS or cluster/failover",
-      "published_main": "c9b0811202bae01f45d86691a7221a3214296a75",
+      "tests": 15,
+      "description": "Ownership-safe RESP2 client, bounded localhost ACL AUTH, transactional MULTI/EXEC, deadline pipeline and single-primary lease/fencing/idempotency; actual Redis8 VM/native proof, no TLS or cluster/failover",
+      "published_main": "368c25807c661b1b6fad2db806f1ede9b69ab849",
       "local_only": false
     },
     {
