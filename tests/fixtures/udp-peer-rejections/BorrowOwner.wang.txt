@@ -1,0 +1,2 @@
+fn Bad(owner: bytes) { const peer = Bytes.New(8); Net.TryUdpRecvFrom(1, owner, 0, 1, peer); }
+fn main() { const owner = Bytes.New(8); Bad(owner); }

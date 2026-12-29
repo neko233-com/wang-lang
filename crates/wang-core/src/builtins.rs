@@ -3492,7 +3492,7 @@ pub fn call_builtin<H: Host>(
         | "Net.TcpSendHex" | "Net.TcpRecv" | "Net.TcpRecvHex" | "Net.UdpBind"
         | "Net.UdpSend" | "Net.UdpRecv" | "Net.Close" | "Net.SetTimeout" | "Net.LocalAddr"
         | "Net.PeerAddr" | "Net.TcpSendBytes" | "Net.TcpRecvInto" | "Net.UdpSendBytes"
-        | "Net.UdpRecvInto" | "Net.TcpSetNonblocking" | "Net.TryTcpOpen" | "Net.TryTcpRecvInto" | "Net.TryTcpSendWindow" | "Net.TcpPoll" | "Net.TryTcpOpenStart" | "Net.TryTcpOpenFinish" | "Net.TryTcpShutdownWrite" => net_call(vm, name, &args, module, span),
+        | "Net.UdpRecvInto" | "Net.TcpSetNonblocking" | "Net.TryTcpOpen" | "Net.TryTcpRecvInto" | "Net.TryTcpSendWindow" | "Net.TcpPoll" | "Net.TryTcpOpenStart" | "Net.TryTcpOpenFinish" | "Net.TryTcpShutdownWrite" | "Net.UdpSetNonblocking" | "Net.UdpPoll" | "Net.TryUdpRecvFrom" | "Net.TryUdpSendTo" => net_call(vm, name, &args, module, span),
         "WebsocketConnect" | "WebsocketListen" | "WebsocketAccept" | "WebsocketSend" | "WebsocketRecv" | "WebsocketDisconnect" => {
             net_call(vm, name, &args, module, span)
         }
@@ -8122,10 +8122,11 @@ pub(crate) fn net_call_registry(
             let addr = as_str(&arg(args, 0, module, span)?, module, span)?;
             Ok(Value::Int(net.tcp_listen(&addr).map_err(map_err)?))
         }
-        "Net.TcpSetNonblocking" => {
+        "Net.TcpSetNonblocking" | "Net.UdpSetNonblocking" => {
             let handle = as_i64(&arg(args, 0, module, span)?, module, span)?;
             let enabled = as_bool(&arg(args, 1, module, span)?, module, span)?;
-            net.tcp_nonblocking(handle, enabled).map_err(map_err)?;
+            if name == "Net.TcpSetNonblocking" { net.tcp_nonblocking(handle, enabled).map_err(map_err)?; }
+            else { net.udp_nonblocking(handle, enabled).map_err(map_err)?; }
             Ok(Value::Void)
         }
         "Net.TcpAccept" => {
@@ -8136,7 +8137,7 @@ pub(crate) fn net_call_registry(
             let addr = as_str(&arg(args, 0, module, span)?, module, span)?;
             Ok(Value::Int(net.tcp_connect(&addr).map_err(map_err)?))
         }
-        "Net.TcpPoll" => {
+        "Net.TcpPoll" | "Net.UdpPoll" => {
             let Value::Bytes(owner) = arg(args, 0, module, span)? else { return Ok(Value::Int(-2)); };
             let offset = as_i64(&arg(args, 1, module, span)?, module, span)?;
             let count = as_i64(&arg(args, 2, module, span)?, module, span)?;
@@ -8146,7 +8147,7 @@ pub(crate) fn net_call_registry(
             let Some(end) = start.checked_add(count as usize * 16) else { return Ok(Value::Int(-2)); };
             let Ok(mut data) = owner.try_borrow_mut() else { return Ok(Value::Int(-2)); };
             let Some(window) = data.get_mut(start..end) else { return Ok(Value::Int(-2)); };
-            Ok(Value::Int(i64::from(net.tcp_poll(window, timeout as i32))))
+            Ok(Value::Int(i64::from(if name == "Net.UdpPoll" { net.udp_poll(window, timeout as i32) } else { net.tcp_poll(window, timeout as i32) })))
         }
         "Net.TryTcpOpenStart" => {
             let addr = as_str(&arg(args, 0, module, span)?, module, span)?;
@@ -8166,6 +8167,29 @@ pub(crate) fn net_call_registry(
             let ms = as_i64(&arg(args, 1, module, span)?, module, span)?;
             Ok(Value::Int(i32::try_from(ms).ok()
                 .and_then(|ms| net.tcp_open_timeout(&addr, ms).ok()).unwrap_or(-2)))
+        }
+        "Net.TryUdpRecvFrom" | "Net.TryUdpSendTo" => {
+            let handle = as_i64(&arg(args, 0, module, span)?, module, span)?;
+            let Value::Bytes(owner) = arg(args, 1, module, span)? else { return Ok(Value::Int(-2)); };
+            let Value::Bytes(peer) = arg(args, 4, module, span)? else { return Ok(Value::Int(-2)); };
+            if Rc::ptr_eq(&owner, &peer) { return Ok(Value::Int(-2)); }
+            let off = as_i64(&arg(args, 2, module, span)?, module, span)?;
+            let len = as_i64(&arg(args, 3, module, span)?, module, span)?;
+            let (Ok(start), Ok(count)) = (usize::try_from(off), usize::try_from(len)) else { return Ok(Value::Int(-2)); };
+            if count > 65_507 { return Ok(Value::Int(-2)); }
+            let Some(end) = start.checked_add(count) else { return Ok(Value::Int(-2)); };
+            let result = if name == "Net.TryUdpRecvFrom" {
+                let Ok(mut data) = owner.try_borrow_mut() else { return Ok(Value::Int(-2)); };
+                let Ok(mut endpoint) = peer.try_borrow_mut() else { return Ok(Value::Int(-2)); };
+                let (Some(window), Ok(endpoint)) = (data.get_mut(start..end), <&mut [u8;8]>::try_from(endpoint.as_mut_slice())) else { return Ok(Value::Int(-2)); };
+                net.udp_try_recv_from(handle, window, endpoint)
+            } else {
+                let Ok(data) = owner.try_borrow() else { return Ok(Value::Int(-2)); };
+                let Ok(endpoint) = peer.try_borrow() else { return Ok(Value::Int(-2)); };
+                let (Some(window), Ok(endpoint)) = (data.get(start..end), <&[u8;8]>::try_from(endpoint.as_slice())) else { return Ok(Value::Int(-2)); };
+                net.udp_try_send_to(handle, window, endpoint)
+            };
+            Ok(Value::Int(i64::from(result)))
         }
         "Net.TryTcpRecvInto" | "Net.TryTcpSendWindow" => {
             let handle = as_i64(&arg(args, 0, module, span)?, module, span)?;

@@ -31,6 +31,7 @@ pub struct NetRegistry {
     handles: HashMap<i64, NetHandle>,
     nonblocking: std::collections::HashSet<i64>,
     write_shutdown: std::collections::HashSet<i64>,
+    udp_ipv4: std::collections::HashSet<i64>,
 }
 
 impl Default for NetRegistry {
@@ -50,6 +51,7 @@ impl NetRegistry {
             handles: HashMap::new(),
             nonblocking: Default::default(),
             write_shutdown: Default::default(),
+            udp_ipv4: Default::default(),
         }
     }
 
@@ -63,6 +65,7 @@ impl NetRegistry {
     pub fn close(&mut self, id: i64) -> Result<(), String> {
         self.nonblocking.remove(&id);
         self.write_shutdown.remove(&id);
+        self.udp_ipv4.remove(&id);
         self.handles
             .remove(&id)
             .map(|_| ())
@@ -202,6 +205,14 @@ impl NetRegistry {
     /// Bounded advisory readiness for caller-owned 16-byte records.
     #[cfg(any(unix, windows))]
     pub(crate) fn tcp_poll(&self, window: &mut [u8], timeout_ms: i32) -> i32 {
+        self.socket_poll(window, timeout_ms, false)
+    }
+    #[cfg(any(unix, windows))]
+    pub(crate) fn udp_poll(&self, window: &mut [u8], timeout_ms: i32) -> i32 {
+        self.socket_poll(window, timeout_ms, true)
+    }
+    #[cfg(any(unix, windows))]
+    fn socket_poll(&self, window: &mut [u8], timeout_ms: i32, udp: bool) -> i32 {
         #[cfg(unix)]
         use std::os::fd::AsRawFd;
         #[cfg(windows)]
@@ -234,17 +245,21 @@ impl NetRegistry {
             if handle == 0 || interests == 0 { continue; }
             let raw = match self.handles.get(&handle) {
                 #[cfg(unix)]
-                Some(NetHandle::TcpStream(s)) => Some(s.as_raw_fd()),
+                Some(NetHandle::TcpStream(s)) if !udp => Some(s.as_raw_fd()),
                 #[cfg(unix)]
-                Some(NetHandle::TcpListener(s)) => Some(s.as_raw_fd()),
+                Some(NetHandle::Udp(s)) if udp && self.udp_ipv4.contains(&handle) => Some(s.as_raw_fd()),
                 #[cfg(unix)]
-                Some(NetHandle::TcpPending { stream, failed: false, .. }) if interests == 2 => Some(stream.as_raw_fd()),
+                Some(NetHandle::TcpListener(s)) if !udp => Some(s.as_raw_fd()),
+                #[cfg(unix)]
+                Some(NetHandle::TcpPending { stream, failed: false, .. }) if !udp && interests == 2 => Some(stream.as_raw_fd()),
                 #[cfg(windows)]
-                Some(NetHandle::TcpStream(s)) => Some(s.as_raw_socket() as usize),
+                Some(NetHandle::TcpStream(s)) if !udp => Some(s.as_raw_socket() as usize),
                 #[cfg(windows)]
-                Some(NetHandle::TcpListener(s)) => Some(s.as_raw_socket() as usize),
+                Some(NetHandle::Udp(s)) if udp && self.udp_ipv4.contains(&handle) => Some(s.as_raw_socket() as usize),
                 #[cfg(windows)]
-                Some(NetHandle::TcpPending { stream, failed: false, .. }) if interests == 2 => Some(stream.as_raw_socket() as usize),
+                Some(NetHandle::TcpListener(s)) if !udp => Some(s.as_raw_socket() as usize),
+                #[cfg(windows)]
+                Some(NetHandle::TcpPending { stream, failed: false, .. }) if !udp && interests == 2 => Some(stream.as_raw_socket() as usize),
                 _ => None,
             };
             if let Some(fd) = raw.filter(|_| interests & !3 == 0) {
@@ -306,6 +321,8 @@ impl NetRegistry {
     }
     #[cfg(not(any(unix, windows)))]
     pub(crate) fn tcp_poll(&self, _window: &mut [u8], _timeout_ms: i32) -> i32 { -2 }
+    #[cfg(not(any(unix, windows)))]
+    pub(crate) fn udp_poll(&self, _window: &mut [u8], _timeout_ms: i32) -> i32 { -2 }
 
     pub fn tcp_connect(&mut self, addr: &str) -> Result<i64, String> {
         let stream = TcpStream::connect(addr).map_err(|e| format!("connect {}: {}", addr, e))?;
@@ -382,7 +399,88 @@ impl NetRegistry {
 
     pub fn udp_bind(&mut self, addr: &str) -> Result<i64, String> {
         let socket = UdpSocket::bind(addr).map_err(|e| format!("bind udp {}: {}", addr, e))?;
-        Ok(self.insert(NetHandle::Udp(socket)))
+        let ipv4 = socket.local_addr().map_err(|e| e.to_string())?.is_ipv4();
+        let id = self.insert(NetHandle::Udp(socket));
+        if ipv4 { self.udp_ipv4.insert(id); }
+        Ok(id)
+    }
+
+    pub(crate) fn udp_nonblocking(&mut self, id: i64, enabled: bool) -> Result<(), String> {
+        let Some(NetHandle::Udp(socket)) = self.handles.get(&id) else { return Err(format!("expected an IPv4 UDP handle, got {id}")); };
+        if !self.udp_ipv4.contains(&id) { return Err(format!("expected an IPv4 UDP handle, got {id}")); }
+        socket.set_nonblocking(enabled).map_err(|e| e.to_string())?;
+        if enabled { self.nonblocking.insert(id); } else { self.nonblocking.remove(&id); }
+        Ok(())
+    }
+    /// Fixed peer descriptor: network-order IPv4 octets, big-endian port,
+    /// two zero reserved bytes. No text lookup or implicit address reuse.
+    pub(crate) fn udp_try_send_to(&self, id: i64, data: &[u8], peer: &[u8;8]) -> i32 {
+        let Some(NetHandle::Udp(socket)) = self.handles.get(&id) else { return -2; };
+        if !self.udp_ipv4.contains(&id) || !self.nonblocking.contains(&id) || data.len() > 65_507 || peer[6..] != [0, 0] { return -2; }
+        let port = u16::from_be_bytes([peer[4], peer[5]]);
+        if port == 0 { return -2; }
+        let address = std::net::SocketAddrV4::new(std::net::Ipv4Addr::new(peer[0], peer[1], peer[2], peer[3]), port);
+        match socket.send_to(data, address) {
+            Ok(n) if n == data.len() => n as i32,
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => -1,
+            _ => -2,
+        }
+    }
+    /// Return -3 for a consumed truncated datagram, without modifying peer.
+    /// The payload window may contain a prefix in that case and is not usable.
+    pub(crate) fn udp_try_recv_from(&self, id: i64, data: &mut [u8], peer: &mut [u8;8]) -> i32 {
+        let Some(NetHandle::Udp(socket)) = self.handles.get(&id) else { return -2; };
+        if !self.udp_ipv4.contains(&id) || !self.nonblocking.contains(&id) || data.len() > 65_507 { return -2; }
+        #[cfg(unix)]
+        {
+            use std::os::fd::AsRawFd;
+            let mut address: libc::sockaddr_storage = unsafe { std::mem::zeroed() };
+            let mut probe = [0u8; 1];
+            // macOS may mark a zero-size iovec truncated even for an empty
+            // packet. Receive into a private one-byte probe when capacity is
+            // zero; any positive count still means consumed truncation.
+            let (base, capacity) = if data.is_empty() { (probe.as_mut_ptr(), 1) } else { (data.as_mut_ptr(), data.len()) };
+            let mut iov = libc::iovec { iov_base: base.cast(), iov_len: capacity };
+            let mut msg: libc::msghdr = unsafe { std::mem::zeroed() };
+            msg.msg_name = (&mut address as *mut libc::sockaddr_storage).cast();
+            msg.msg_namelen = std::mem::size_of::<libc::sockaddr_storage>() as libc::socklen_t;
+            msg.msg_iov = &mut iov;
+            msg.msg_iovlen = 1;
+            let n = loop {
+                let n = unsafe { libc::recvmsg(socket.as_raw_fd(), &mut msg, 0) };
+                if n >= 0 { break n; }
+                let error = std::io::Error::last_os_error();
+                if error.kind() == std::io::ErrorKind::Interrupted { continue; }
+                return if error.kind() == std::io::ErrorKind::WouldBlock { -1 } else { -2 };
+            };
+            if msg.msg_flags & libc::MSG_TRUNC != 0 || n as usize > data.len() { return -3; }
+            if address.ss_family as i32 != libc::AF_INET || (msg.msg_namelen as usize) < std::mem::size_of::<libc::sockaddr_in>() { return -2; }
+            let address = unsafe { &*((&address as *const libc::sockaddr_storage).cast::<libc::sockaddr_in>()) };
+            peer[..4].copy_from_slice(&address.sin_addr.s_addr.to_ne_bytes());
+            peer[4..6].copy_from_slice(&address.sin_port.to_ne_bytes());
+            peer[6..].fill(0);
+            n as i32
+        }
+        #[cfg(windows)]
+        {
+            let capacity = data.len();
+            let mut probe = [0u8; 1];
+            let window = if capacity == 0 { &mut probe[..] } else { data };
+            match socket.recv_from(window) {
+                Ok((n, _)) if n > capacity => -3,
+                Ok((n, std::net::SocketAddr::V4(address))) => {
+                    peer[..4].copy_from_slice(&address.ip().octets());
+                    peer[4..6].copy_from_slice(&address.port().to_be_bytes());
+                    peer[6..].fill(0);
+                    n as i32
+                }
+                Err(e) if e.raw_os_error() == Some(10040) => -3, // WSAEMSGSIZE consumed.
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => -1,
+                _ => -2,
+            }
+        }
+        #[cfg(not(any(unix, windows)))]
+        { let _ = (socket, data, peer); -2 }
     }
 
     pub fn udp_send(&mut self, id: i64, addr: &str, data: &str) -> Result<i32, String> {

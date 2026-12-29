@@ -6354,6 +6354,7 @@ enum {
     T_SYS_NET_TRY_OPEN_FINISH = 72,
     T_SYS_FS_WRITE_TEXT_NEW_ATOMIC = 73,
     T_SYS_NET_TRY_SHUTDOWN_WRITE = 74,
+    T_SYS_NET_UDP_SET_NONBLOCKING = 75,
     /* Direct legacy `Os.*` / `Fs.*` builtins: raw Wang values, trap on failure. */
     T_DIRECT_OS_PLATFORM = 217,
     T_DIRECT_OS_GETENV,
@@ -6547,14 +6548,14 @@ static t_u64 t_net_lookup(int64_t id, enum TNetKind expected, enum TNetKind *act
 
 /* Opt-in per owned logical handle. Mode changes and socket close/use must
  * be serialized by the handle's owner. Never reinterpret blocking timeouts. */
-static slot_t t_net_set_nonblocking(int64_t id, int enabled) {
+static slot_t t_net_set_nonblocking(int64_t id, int enabled, int udp) {
     AcquireSRWLockExclusive(&t_net_lock);
     TNetHandle *entry = t_net_handles;
     while (entry && entry->id != id) entry = entry->next;
     enum TNetKind kind = entry ? entry->kind : TN_ANY;
-    if (kind != TN_STREAM && kind != TN_LISTENER) {
+    if (udp ? kind != TN_UDP : (kind != TN_STREAM && kind != TN_LISTENER)) {
         ReleaseSRWLockExclusive(&t_net_lock);
-        t_net_handle_error(id, kind == TN_ANY ? 0 : " is not a TCP handle");
+        t_net_handle_error(id, kind == TN_ANY ? 0 : udp ? " is not a UDP handle" : " is not a TCP handle");
         return 0;
     }
     unsigned long mode = enabled != 0;
@@ -8397,6 +8398,7 @@ slot_t wang_win_net(int64_t op, slot_t a, slot_t b, slot_t c) {
     t_sys_wstr *sa = t_sys_arg_str(a);
     t_sys_wstr *sb = t_sys_arg_str(b);
     t_sys_wstr *sc = t_sys_arg_str(c);
+    if (op == T_SYS_NET_UDP_SET_NONBLOCKING) return t_net_set_nonblocking(a, b != 0, 1);
     if (op == T_SYS_NET_TRY_SHUTDOWN_WRITE) {
         AcquireSRWLockExclusive(&t_net_lock);
         TNetHandle *entry = t_net_handles;
@@ -8604,7 +8606,7 @@ open_finish:
         return wang_result_new(1, 1);
     }
     else if (op == T_SYS_NET_SET_NONBLOCKING) {
-        return t_net_set_nonblocking(a, b != 0);
+        return t_net_set_nonblocking(a, b != 0, 0);
     }
     else if (op == T_SYS_NET_ACCEPT) {
         {

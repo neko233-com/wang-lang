@@ -55,13 +55,58 @@ static void wang_view_require_fresh(const TWangStr *v) {
     }
 }
 #if defined(_WIN32)
+/* New UDP windows require explicit nonblocking mode. Hold the registry lock
+ * across this one bounded Winsock operation so close cannot recycle a socket. */
+int64_t wang_win_udp_window(int64_t op, int64_t id, int64_t owner, int64_t offset, int64_t length, int64_t endpoint) {
+    TWangStr *buf = (TWangStr *)(intptr_t)owner;
+    TWangStr *peer = (TWangStr *)(intptr_t)endpoint;
+    if ((op != 0 && op != 1) || !buf || !peer || buf == peer || buf->owner != buf || peer->owner != peer || peer->len != 8 ||
+        offset < 0 || length < 0 || length > 65507 || (t_u64)offset > buf->len || (t_u64)length > buf->len - (t_u64)offset) return -2;
+    char unused = 0;
+    char *data = length ? buf->data + offset : &unused;
+    char address[16] = {0};
+    int64_t result = -2;
+    AcquireSRWLockExclusive(&t_net_lock);
+    TNetHandle *entry = t_net_handles;
+    while (entry && entry->id != id) entry = entry->next;
+    if (!entry || entry->kind != TN_UDP || !entry->nonblocking) goto udp_done;
+    if (op == 1) {
+        if (peer->data[6] || peer->data[7] || !(peer->data[4] || peer->data[5])) goto udp_done;
+        address[0] = T_AF_INET;
+        t_copy(address + 2, peer->data + 4, 2);
+        t_copy(address + 4, peer->data, 4);
+        int n = sendto(entry->socket, data, (int)length, 0, address, 16);
+        if (n < 0 && WSAGetLastError() == T_WSAEWOULDBLOCK) result = -1;
+        else if (n == length) result = n;
+    } else {
+        int size = 16;
+        int n = recvfrom(entry->socket, data, length ? (int)length : 1, 0, address, &size);
+        if (n < 0) {
+            int error = WSAGetLastError();
+            if (error == T_WSAEWOULDBLOCK) result = -1;
+            else if (error == T_WSAEMSGSIZE) result = -3;
+        } else if (n > length) result = -3;
+        else if (size >= 16 && address[0] == T_AF_INET && address[1] == 0) {
+            t_copy(peer->data, address + 4, 4);
+            t_copy(peer->data + 4, address + 2, 2);
+            peer->data[6] = peer->data[7] = 0;
+            result = n;
+        }
+    }
+udp_done:
+    ReleaseSRWLockExclusive(&t_net_lock);
+    return result;
+}
 int64_t wang_win_recv_into(int64_t op, int64_t a, int64_t b, int64_t c, int64_t d) {
-    if (op == 19) {
+    if (op == 19 || op == 20) {
+        int udp = op == 20;
         TWangStr *buf = (TWangStr *)(intptr_t)a;
         if (!buf || (buf->owner && buf->owner != buf) || b < 0 || c < 0 || c > 256 || d < 0 || d > 1000 ||
             (t_u64)b > buf->len || (t_u64)c * 16 > buf->len - (t_u64)b) return -2;
         RpcPollFd fds[256];
-        unsigned short indices[256];
+        int64_t ids[256];
+        unsigned short unique_slots[512] = {0};
+        unsigned short record_slots[256] = {0};
         unsigned used = 0;
         int ready_count = 0;
         char *base = buf->data + b;
@@ -73,21 +118,34 @@ int64_t wang_win_recv_into(int64_t op, int64_t a, int64_t b, int64_t c, int64_t 
             if (!handle || !interests) continue;
             enum TNetKind kind = TN_ANY;
             t_u64 sock = t_net_lookup_mode(handle, TN_ANY, &kind, 0, 0);
-            if (!sock || (kind != TN_LISTENER && kind != TN_STREAM && !(kind == TN_PENDING && interests == 2)) || (interests & ~3U)) {
+            if (!sock || (udp ? kind != TN_UDP : (kind != TN_LISTENER && kind != TN_STREAM && !(kind == TN_PENDING && interests == 2))) || (interests & ~3U)) {
                 rpc_store(record+12, 16, 4); ++ready_count; continue;
             }
-            fds[used] = (RpcPollFd){sock, (short)((interests & 1 ? 0x0100 : 0) | (interests & 2 ? 0x0010 : 0)), 0};
-            indices[used++] = (unsigned short)i;
+            unsigned bucket = (t_u64)handle & 511U;
+            while (unique_slots[bucket] && ids[unique_slots[bucket] - 1] != handle) bucket = (bucket + 1) & 511U;
+            unsigned entry = unique_slots[bucket];
+            short events = (short)((interests & 1 ? 0x0100 : 0) | (interests & 2 ? 0x0010 : 0));
+            if (entry) fds[entry - 1].events |= events;
+            else {
+                fds[used] = (RpcPollFd){sock, events, 0};
+                ids[used] = handle;
+                entry = unique_slots[bucket] = (unsigned short)(++used);
+            }
+            record_slots[i] = (unsigned short)entry;
         }
         if (!used) return ready_count;
         int status = WSAPoll(fds, used, ready_count ? 0 : (int)d);
         if (status < 0) return -2;
         if (!status) return ready_count;
-        for (unsigned i = 0; i < used; ++i) {
-            short event = fds[i].revents;
-            unsigned ready = (event & 0x0100 ? 1 : 0) | (event & 0x0010 ? 2 : 0) |
-                (event & 0x0002 ? 4 : 0) | (event & 0x0001 ? 8 : 0) | (event & 0x0004 ? 16 : 0);
-            rpc_store(base+indices[i]*16+12, ready, 4);
+        for (int i = 0; i < c; ++i) {
+            unsigned entry = record_slots[i];
+            if (!entry) continue;
+            char *record = base + i*16;
+            unsigned interests = (unsigned)rpc_load(record+8, 4);
+            short event = fds[entry - 1].revents;
+            unsigned ready = ((event & 0x0100 ? 1 : 0) | (event & 0x0010 ? 2 : 0) |
+                (event & 0x0002 ? 4 : 0) | (event & 0x0001 ? 8 : 0) | (event & 0x0004 ? 16 : 0)) & (interests | 28U);
+            rpc_store(record+12, ready, 4);
             if (ready) ++ready_count;
         }
         return ready_count;

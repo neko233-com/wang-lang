@@ -1,0 +1,129 @@
+// Explicit nonblocking IPv4 UDP exact source identity and datagram boundaries.
+fn PeerFor(socket: int64) -> bytes {
+    const parts = Net.LocalAddr(socket).Split(":");
+    AssertEq(parts[0], "127.0.0.1");
+    const port = parts[1].ToInt();
+    Assert(port > 0 && port <= 65535);
+    const peer = Bytes.New(8);
+    peer[0] = 127;
+    peer[3] = 1;
+    peer[4] = port / 256;
+    peer[5] = port % 256;
+    return peer;
+}
+fn PollRecord(socket: int64, interest: int32) -> bytes {
+    const record = Bytes.New(16);
+    var handle = socket;
+    var field = 0;
+    while (field < 8) {
+        record[field] = (handle % 256) as int32;
+        handle /= 256;
+        field += 1;
+    }
+    record[8] = interest;
+    return record;
+}
+fn SamePeer(actual: bytes, expected: bytes) {
+    AssertEq(actual.Len(), 8);
+    AssertEq(expected.Len(), 8);
+    var i = 0;
+    while (i < 8) { AssertEq(actual[i], expected[i]); i += 1; }
+}
+@Test
+fn DatagramPeerIdentityAndBoundaries() {
+    const first = Net.UdpBind("127.0.0.1:0");
+    const second = Net.UdpBind("127.0.0.1:0");
+    const receiver = Net.UdpBind("127.0.0.1:0");
+    const firstPeer = PeerFor(first);
+    const secondPeer = PeerFor(second);
+    const destination = PeerFor(receiver);
+    Assert(firstPeer[4] != secondPeer[4] || firstPeer[5] != secondPeer[5]);
+    const actual = Bytes.New(8);
+    const data = Bytes.New(8);
+    const buffer = Bytes.New(8);
+    var index = 0;
+    while (index < 8) { actual[index] = 99; buffer[index] = 77; index += 1; }
+    data[2] = 0;
+    data[3] = 255;
+    data[4] = 17;
+    data[5] = 128;
+    AssertEq(Net.TryUdpSendTo(first, data, 2, 4, destination), -2);
+    AssertEq(Net.TryUdpRecvFrom(receiver, buffer, 2, 4, actual), -2);
+    Net.UdpSetNonblocking(first, true);
+    Net.UdpSetNonblocking(second, true);
+    Net.UdpSetNonblocking(receiver, true);
+    const poll = PollRecord(receiver, 1);
+    AssertEq(Net.TcpPoll(poll, 0, 1, 0), 1);
+    AssertEq(poll[12], 16);
+    AssertEq(Net.UdpPoll(poll, 0, 1, 0), 0);
+    AssertEq(Net.TryUdpRecvFrom(receiver, buffer, 2, 4, actual), -1);
+    AssertEq(Net.TryUdpRecvFrom(receiver, actual, 0, 4, actual), -2);
+    const shortPeer = Bytes.New(7);
+    AssertEq(Net.TryUdpRecvFrom(receiver, buffer, 0, 1, shortPeer), -2);
+    AssertEq(Net.TryUdpSendTo(first, data, 0, 1, shortPeer), -2);
+    AssertEq(Net.TryUdpSendTo(first, data, 0, 65508, destination), -2);
+    AssertEq(Net.TryUdpSendTo(first, data, 2, 4, data), -2);
+    AssertEq(Net.TryUdpRecvFrom(receiver, buffer, -1, 4, actual), -2);
+    AssertEq(Net.TryUdpRecvFrom(receiver, buffer, 7, 4, actual), -2);
+    index = 0;
+    while (index < 8) { AssertEq(actual[index], 99); AssertEq(buffer[index], 77); index += 1; }
+    const invalid = PeerFor(receiver);
+    invalid[6] = 1;
+    AssertEq(Net.TryUdpSendTo(first, data, 2, 4, invalid), -2);
+    invalid[6] = 0;
+    invalid[4] = 0;
+    invalid[5] = 0;
+    AssertEq(Net.TryUdpSendTo(first, data, 2, 4, invalid), -2);
+    AssertEq(Net.TryUdpSendTo(first, data, 2, 4, destination), 4);
+    const duplicate = Bytes.New(32);
+    index = 0;
+    while (index < 16) { duplicate[index] = poll[index]; duplicate[index + 16] = poll[index]; index += 1; }
+    AssertEq(Net.UdpPoll(duplicate, 0, 2, 1000), 2);
+    AssertEq(duplicate[12], 1);
+    AssertEq(duplicate[28], 1);
+    AssertEq(Net.UdpPoll(poll, 0, 1, 1000), 1);
+    AssertEq(poll[12], 1);
+    AssertEq(Net.TryUdpRecvFrom(receiver, buffer, 2, 4, actual), 4);
+    SamePeer(actual, firstPeer);
+    AssertEq(buffer[1], 77);
+    AssertEq(buffer[2], 0);
+    AssertEq(buffer[3], 255);
+    AssertEq(buffer[4], 17);
+    AssertEq(buffer[5], 128);
+    AssertEq(buffer[6], 77);
+    // Zero-byte datagrams are messages, not EOF or would-block.
+    const empty = Bytes.New(0);
+    AssertEq(Net.TryUdpSendTo(second, empty, 0, 0, destination), 0);
+    AssertEq(Net.UdpPoll(poll, 0, 1, 1000), 1);
+    AssertEq(Net.TryUdpRecvFrom(receiver, empty, 0, 0, actual), 0);
+    SamePeer(actual, secondPeer);
+    AssertEq(Net.TryUdpRecvFrom(receiver, empty, 0, 0, actual), -1);
+    SamePeer(actual, secondPeer);
+    // Truncation consumes exactly one full datagram, never reports progress.
+    AssertEq(Net.TryUdpSendTo(first, data, 2, 4, destination), 4);
+    AssertEq(Net.UdpPoll(poll, 0, 1, 1000), 1);
+    AssertEq(Net.TryUdpRecvFrom(receiver, buffer, 2, 2, actual), -3);
+    SamePeer(actual, secondPeer);
+    AssertEq(Net.TryUdpRecvFrom(receiver, buffer, 2, 4, actual), -1);
+    AssertEq(Net.TryUdpSendTo(first, data, 2, 1, destination), 1);
+    AssertEq(Net.UdpPoll(poll, 0, 1, 1000), 1);
+    AssertEq(Net.TryUdpRecvFrom(receiver, empty, 0, 0, actual), -3);
+    SamePeer(actual, secondPeer);
+    AssertEq(Net.TryUdpRecvFrom(receiver, buffer, 2, 4, actual), -1);
+    const tcp = Net.TcpListen("127.0.0.1:0");
+    const wrong = PollRecord(tcp, 1);
+    AssertEq(Net.UdpPoll(wrong, 0, 1, 0), 1);
+    AssertEq(wrong[12], 16);
+    AssertEq(Net.TryUdpRecvFrom(tcp, buffer, 0, 1, actual), -2);
+    Net.Close(tcp);
+    Net.UdpSetNonblocking(receiver, false);
+    AssertEq(Net.TryUdpRecvFrom(receiver, buffer, 0, 1, actual), -2);
+    Net.Close(receiver);
+    AssertEq(Net.UdpPoll(poll, 0, 1, 0), 1);
+    AssertEq(poll[12], 16);
+    AssertEq(Net.TryUdpRecvFrom(receiver, buffer, 0, 1, actual), -2);
+    SamePeer(actual, secondPeer);
+    Net.Close(first);
+    Net.Close(second);
+}
+fn main() { DatagramPeerIdentityAndBoundaries(); Io.Println("UDP exact peer windows passed"); }

@@ -325,7 +325,8 @@ static ssize_t pn_read(int64_t id, int udp, char *dst, size_t size, int allow_wo
 }
 
 slot_t wang_posix_recv_into(int64_t op, slot_t id, slot_t bytes, slot_t offset, slot_t length) {
-    if (op == 19) {
+    if (op == 19 || op == 20) {
+        int udp = op == 20;
         TWangStr *buf = (TWangStr *)(intptr_t)id;
         if (!buf || (buf->owner && buf->owner != buf) || bytes < 0 || offset < 0 || offset > 256 ||
             length < 0 || length > 1000 || (uint64_t)bytes > buf->len ||
@@ -348,8 +349,8 @@ slot_t wang_posix_recv_into(int64_t op, slot_t id, slot_t bytes, slot_t offset, 
             unsigned bucket = (uint64_t)handle & 511U;
             while (unique_slots[bucket] && pins[unique_slots[bucket] - 1]->id != handle) bucket = (bucket + 1) & 511U;
             unsigned entry = unique_slots[bucket];
-            PxSocket *pin = entry ? pins[entry - 1] : pn_pin_poll_locked(handle, interests);
-            if (!pn_poll_valid(pin, interests)) {
+            PxSocket *pin = entry ? pins[entry - 1] : pn_pin_socket_poll_locked(handle, interests, udp);
+            if (!pn_poll_valid(pin, interests, udp)) {
                 rpc_store(record+12, 16, 4); ++ready_count; continue;
             }
             short events = (short)((interests & 1 ? POLLIN : 0) | (interests & 2 ? POLLOUT : 0));
@@ -408,16 +409,16 @@ slot_t wang_posix_recv_into(int64_t op, slot_t id, slot_t bytes, slot_t offset, 
         int nonblocking = 0;
         PxSocket *pin = pn_pin_stream(id, &nonblocking);
         if (!pin) return -2;
-        if (!length) { pn_unpin_stream(pin); return 0; }
+        if (!length) { pn_unpin_io(pin); return 0; }
         if (op == 18) {
             int error = 0;
             ssize_t count = pn_send_count_mode(pin->fd, buf->data + offset, (size_t)length, &error, nonblocking);
-            pn_unpin_stream(pin);
+            pn_unpin_io(pin);
             return error || !count ? -2 : count;
         }
         ssize_t count = pn_recv(pin->fd, buf->data + offset, (size_t)length);
         int error = errno;
-        pn_unpin_stream(pin);
+        pn_unpin_io(pin);
         if (count < 0) return nonblocking && pn_would_block(error) ? -1 : -2;
         return count;
     }
@@ -428,6 +429,54 @@ slot_t wang_posix_recv_into(int64_t op, slot_t id, slot_t bytes, slot_t offset, 
     }
     ssize_t n = pn_read(id, op == 11, buf->data + offset, (size_t)length, 1);
     return n;
+}
+
+/* Fixed owner/peer windows, IPv4 only. No allocation or DNS in the hot path. */
+slot_t wang_posix_udp_window(int64_t op, slot_t id, slot_t owner, slot_t offset, slot_t length, slot_t endpoint) {
+    TWangStr *buf = (TWangStr *)(intptr_t)owner;
+    TWangStr *peer = (TWangStr *)(intptr_t)endpoint;
+    if ((op != 0 && op != 1) || !buf || !peer || buf == peer || buf->owner != buf || peer->owner != peer || peer->len != 8 ||
+        offset < 0 || length < 0 || length > 65507 || (uint64_t)offset > buf->len || (uint64_t)length > buf->len - (uint64_t)offset) return -2;
+    int nonblocking = 0;
+    PxSocket *pin = pn_pin_socket(id, PX_UDP, &nonblocking);
+    if (!pin) return -2;
+    char unused = 0;
+    char *data = length ? buf->data + offset : &unused;
+    struct sockaddr_in address = {0};
+    ssize_t count;
+    slot_t result = -2;
+    if (op == 1) {
+        if (peer->data[6] || peer->data[7] || !(peer->data[4] || peer->data[5])) goto done;
+        address.sin_family = AF_INET;
+#if defined(__APPLE__)
+        address.sin_len = sizeof(address);
+#endif
+        memcpy(&address.sin_addr.s_addr, peer->data, 4);
+        memcpy(&address.sin_port, peer->data + 4, 2);
+        do { count = sendto(pin->fd, data, (size_t)length, 0, (struct sockaddr *)&address, sizeof(address)); }
+        while (count < 0 && errno == EINTR);
+        if (count < 0 && pn_would_block(errno)) result = -1;
+        else if (count == length) result = count;
+    } else {
+        struct iovec iov = {data, length ? (size_t)length : 1U};
+        struct msghdr msg = {0};
+        msg.msg_name = &address;
+        msg.msg_namelen = sizeof(address);
+        msg.msg_iov = &iov;
+        msg.msg_iovlen = 1;
+        do { count = recvmsg(pin->fd, &msg, 0); } while (count < 0 && errno == EINTR);
+        if (count < 0) { if (pn_would_block(errno)) result = -1; }
+        else if ((msg.msg_flags & MSG_TRUNC) || count > length) result = -3;
+        else if (address.sin_family == AF_INET && msg.msg_namelen >= sizeof(address)) {
+            memcpy(peer->data, &address.sin_addr.s_addr, 4);
+            memcpy(peer->data + 4, &address.sin_port, 2);
+            peer->data[6] = peer->data[7] = 0;
+            result = count;
+        }
+    }
+done:
+    pn_unpin_io(pin);
+    return result;
 }
 
 static slot_t pn_tcp_send(int64_t id, int hex, TWangStr *buf) {
@@ -581,6 +630,7 @@ slot_t wang_posix_net(int64_t op, slot_t a, slot_t b, slot_t c) {
             return wang_result_new(0, reply);
         }
         case T_SYS_NET_SET_NONBLOCKING: return pn_set_handle_mode(a, b != 0);
+        case T_SYS_NET_UDP_SET_NONBLOCKING: return pn_set_handle_mode_kind(a, b != 0, 1);
         case T_SYS_NET_ACCEPT: {
             int fd = pn_borrow(a, PX_LISTENER, NULL, 1);
             if (fd < 0) return 0;

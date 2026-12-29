@@ -1483,7 +1483,7 @@ fn wbc_host_call_values(
         // Bool registers use the WBC integer lane; recover this exact checked
         // parameter before dispatch, not arbitrary integer-to-bool coercions.
         let mut normalized;
-        let args = if op == "Net.TcpSetNonblocking" {
+        let args = if matches!(op, "Net.TcpSetNonblocking" | "Net.UdpSetNonblocking") {
             normalized = args.to_vec();
             if let Some(HostValue::Int(v @ (0 | 1))) = normalized.get(1) {
                 normalized[1] = HostValue::Bool(*v != 0);

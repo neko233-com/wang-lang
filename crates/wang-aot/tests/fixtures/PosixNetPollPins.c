@@ -82,7 +82,7 @@ static void stream_io_pin_race(void) {
     REQUIRE(fcntl(fd, F_GETFL) & O_NONBLOCK);
     char byte;
     REQUIRE(recv(fd, &byte, 1, 0) == -1 && (errno == EAGAIN || errno == EWOULDBLOCK));
-    pn_unpin_stream(pin);
+    pn_unpin_io(pin);
     REQUIRE(pn_set_handle_mode(id, 0) == 0);
     REQUIRE(!(fcntl(fd, F_GETFL) & O_NONBLOCK));
     pin = pn_pin_stream(id, &mode);
@@ -97,7 +97,7 @@ static void stream_io_pin_race(void) {
     REQUIRE(fcntl(fd, F_GETFD) >= 0);
     REQUIRE(socketpair(AF_UNIX, SOCK_STREAM, 0, fresh) == 0);
     REQUIRE(fresh[0] != fd && fresh[1] != fd);
-    pn_unpin_stream(pin);
+    pn_unpin_io(pin);
     REQUIRE(fcntl(fd, F_GETFD) == -1 && errno == EBADF);
     REQUIRE(send(fresh[1], "x", 1, 0) == 1);
     REQUIRE(recv(fresh[0], &byte, 1, 0) == 1 && byte == 'x');

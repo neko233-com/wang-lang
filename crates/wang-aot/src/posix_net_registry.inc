@@ -13,6 +13,7 @@ typedef struct PxSocket {
     unsigned pins;
     unsigned io_pins;
     int nonblocking;
+    int ipv4_udp;
     int removed;
 } PxSocket;
 #define PN_BUCKET_COUNT 2048U
@@ -33,6 +34,12 @@ static PxSocket *pn_find_locked(int64_t id) {
 static int64_t pn_register_deadline(int fd, enum PxSocketKind kind, int trap, int64_t deadline_ms) {
     int flags = fcntl(fd, F_GETFL);
     if (flags < 0) { close(fd); return trap ? pn_fail("net: cannot read socket mode") : -2; }
+    int ipv4_udp = 0;
+    if (kind == PX_UDP) {
+        struct sockaddr_storage address;
+        socklen_t size = sizeof(address);
+        ipv4_udp = !getsockname(fd, (struct sockaddr *)&address, &size) && address.ss_family == AF_INET;
+    }
     PxSocket *s = malloc(sizeof(*s));
     if (!s) { close(fd); return trap ? pn_fail("net: cannot allocate handle") : -2; }
     pthread_mutex_lock(&pn_guard);
@@ -43,7 +50,7 @@ static int64_t pn_register_deadline(int fd, enum PxSocketKind kind, int trap, in
     }
     int64_t id = ++pn_next;
     PxSocket **bucket = pn_bucket(id);
-    *s = (PxSocket){*bucket, id, fd, kind, deadline_ms, 0, 0, 0, !!(flags & O_NONBLOCK), 0};
+    *s = (PxSocket){*bucket, id, fd, kind, deadline_ms, 0, 0, 0, !!(flags & O_NONBLOCK), ipv4_udp, 0};
     *bucket = s;
     pthread_mutex_unlock(&pn_guard);
     return id;
@@ -72,15 +79,19 @@ static int pn_borrow(int64_t id, enum PxSocketKind expected, enum PxSocketKind *
     return fd;
 }
 
-static int pn_poll_valid(PxSocket *s, unsigned interests) {
+static int pn_poll_valid(PxSocket *s, unsigned interests, int udp) {
     return s && !(interests & ~3U) && interests &&
-        (s->kind == PX_LISTENER || s->kind == PX_STREAM || (s->kind == PX_PENDING && interests == 2));
+        (udp ? (s->kind == PX_UDP && s->ipv4_udp) :
+            (s->kind == PX_LISTENER || s->kind == PX_STREAM || (s->kind == PX_PENDING && interests == 2)));
 }
-static PxSocket *pn_pin_poll_locked(int64_t id, unsigned interests) {
+static PxSocket *pn_pin_socket_poll_locked(int64_t id, unsigned interests, int udp) {
     PxSocket *s = pn_find_locked(id);
-    if (!pn_poll_valid(s, interests) || s->pins == UINT_MAX) return NULL;
+    if (!pn_poll_valid(s, interests, udp) || s->pins == UINT_MAX) return NULL;
     ++s->pins;
     return s;
+}
+static PxSocket *pn_pin_poll_locked(int64_t id, unsigned interests) {
+    return pn_pin_socket_poll_locked(id, interests, 0);
 }
 /* Returns whether this logical ID expired while pinned. Every distinct
  * batch socket or independent I/O window owns one pin; last unpin frees. */
@@ -92,10 +103,10 @@ static int pn_unpin_locked(PxSocket *s) {
 }
 /* A recoverable byte window pins the same owned descriptor and snapshots
  * its exact OS-acknowledged mode. Closing the logical ID cannot redirect it. */
-static PxSocket *pn_pin_stream(int64_t id, int *nonblocking) {
+static PxSocket *pn_pin_socket(int64_t id, enum PxSocketKind kind, int *nonblocking) {
     pthread_mutex_lock(&pn_guard);
     PxSocket *s = pn_find_locked(id);
-    if (!s || s->kind != PX_STREAM || s->pins == UINT_MAX || s->io_pins == UINT_MAX) s = NULL;
+    if (!s || s->kind != kind || (kind == PX_UDP && (!s->ipv4_udp || !s->nonblocking)) || s->pins == UINT_MAX || s->io_pins == UINT_MAX) s = NULL;
     if (s) {
         ++s->pins;
         ++s->io_pins;
@@ -104,7 +115,10 @@ static PxSocket *pn_pin_stream(int64_t id, int *nonblocking) {
     pthread_mutex_unlock(&pn_guard);
     return s;
 }
-static void pn_unpin_stream(PxSocket *s) {
+static PxSocket *pn_pin_stream(int64_t id, int *nonblocking) {
+    return pn_pin_socket(id, PX_STREAM, nonblocking);
+}
+static void pn_unpin_io(PxSocket *s) {
     pthread_mutex_lock(&pn_guard);
     --s->io_pins;
     pn_unpin_locked(s);
@@ -115,13 +129,13 @@ static int pn_set_mode(int fd, int enabled) {
     if (flags < 0) return -1;
     return fcntl(fd, F_SETFL, enabled ? flags | O_NONBLOCK : flags & ~O_NONBLOCK);
 }
-static slot_t pn_set_handle_mode(int64_t id, int enabled) {
+static slot_t pn_set_handle_mode_kind(int64_t id, int enabled, int udp) {
     pthread_mutex_lock(&pn_guard);
     PxSocket *s = pn_find_locked(id);
-    if (!s || (s->kind != PX_STREAM && s->kind != PX_LISTENER)) {
+    if (!s || (udp ? (s->kind != PX_UDP || !s->ipv4_udp) : (s->kind != PX_STREAM && s->kind != PX_LISTENER))) {
         int missing = !s;
         pthread_mutex_unlock(&pn_guard);
-        return pn_fail(missing ? "unknown network handle %lld" : "expected TCP handle, got %lld", (long long)id);
+        return pn_fail(missing ? "unknown network handle %lld" : udp ? "expected IPv4 UDP handle, got %lld" : "expected TCP handle, got %lld", (long long)id);
     }
     // Mode changes on the same logical socket are owner-serialized. Refuse
     // a racing mode change while a pinned recoverable read/write is in flight.
@@ -133,6 +147,9 @@ static slot_t pn_set_handle_mode(int64_t id, int enabled) {
     if (!error) s->nonblocking = enabled;
     pthread_mutex_unlock(&pn_guard);
     return error ? pn_fail("set_nonblocking on handle %lld: %s", (long long)id, strerror(error)) : 0;
+}
+static slot_t pn_set_handle_mode(int64_t id, int enabled) {
+    return pn_set_handle_mode_kind(id, enabled, 0);
 }
 static slot_t pn_close(int64_t id) {
     pthread_mutex_lock(&pn_guard);

@@ -326,6 +326,7 @@ fn sys_op(name: &str) -> Option<(i64, usize)> {
         "Net.TryTcpOpenStart" => (71, 2),
         "Net.TryTcpOpenFinish" => (72, 1),
         "Net.TryTcpShutdownWrite" => (74, 1),
+        "Net.UdpSetNonblocking" => (75, 2),
         "Net.LocalAddr" => (55, 1),
         "Net.PeerAddr" => (56, 1),
         "Net.UdpBind" => (57, 1),
@@ -4648,7 +4649,7 @@ impl<'a> AotCompiler<'a> {
         }
         // Routing socket windows through bytes_op would retain the socket
         // runtime even in a program that only indexes a byte array.
-        let entry = if matches!(op, 10 | 11 | 17 | 18 | 19) {
+        let entry = if matches!(op, 10 | 11 | 17 | 18 | 19 | 20) {
             let name = if self.module.isa().triple().operating_system == OperatingSystem::Windows {
                 "wang_win_recv_into"
             } else {
@@ -7353,11 +7354,27 @@ fn map_method(
             let entry = self.hosted_import("wang_tls_op", &[types::I64; 5], &[types::I64])?;
             return self.call_runtime(builder, entry, &call_args).ok_or_else(|| "invalid TLS operation".into());
         }
+        if matches!(name, "Net.TryUdpRecvFrom" | "Net.TryUdpSendTo") {
+            let values = self.eval_args(builder, state, args)?;
+            if values.len() != 5 { return Err("UDP peer window needs five checked operands".into()); }
+            let zero = builder.ins().iconst(types::I64, 0);
+            let mut call_args = [zero; 6];
+            call_args[0] = builder.ins().iconst(types::I64, i64::from(name == "Net.TryUdpSendTo"));
+            for (slot, value) in call_args[1..].iter_mut().zip(values) {
+                *slot = self.coerce_sig_arg(builder, value, types::I64);
+            }
+            let symbol = if self.module.isa().triple().operating_system == OperatingSystem::Windows {
+                "wang_win_udp_window"
+            } else { "wang_posix_udp_window" };
+            let dispatch = self.hosted_import(symbol, &[types::I64; 6], &[types::I64])?;
+            self.emit_fail_loc(builder, state)?;
+            return self.call_runtime(builder, dispatch, &call_args).ok_or_else(|| "invalid UDP peer window operation".into());
+        }
         let byte_op = match name {
             "Bytes.New" => Some(0), "Bytes.FromString" => Some(7),
             "Crypto.HexDecodeBytes" => Some(8),
             "Net.TcpRecvInto" => Some(10), "Net.UdpRecvInto" => Some(11),
-            "Net.TryTcpRecvInto" => Some(17), "Net.TryTcpSendWindow" => Some(18), "Net.TcpPoll" => Some(19),
+            "Net.TryTcpRecvInto" => Some(17), "Net.TryTcpSendWindow" => Some(18), "Net.TcpPoll" => Some(19), "Net.UdpPoll" => Some(20),
             _ => None,
         };
         if let Some(op) = byte_op {
@@ -7644,7 +7661,7 @@ fn map_method(
                 206..=209 => "wang_frame_codec",
                 200..=205 => if windows { "wang_win_server" } else { "wang_posix_server" },
                 100..=133 => if windows { "wang_win_sync" } else { "wang_posix_sync" },
-                46..=59 | 65..=72 | 74 => if windows { "wang_win_net" } else { "wang_posix_net" },
+                46..=59 | 65..=72 | 74..=75 => if windows { "wang_win_net" } else { "wang_posix_net" },
                 61 if windows => "wang_win_exec",
                 61 if platform == OperatingSystem::Linux => "wang_linux_exec",
                 61 if matches!(platform, OperatingSystem::Darwin(_) | OperatingSystem::MacOSX(_)) => "wang_darwin_exec",

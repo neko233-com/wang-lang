@@ -1,0 +1,2 @@
+fn Bad(records: bytes) { Net.UdpPoll(records, 0, 1, 0); }
+fn main() { const records = Bytes.New(16); Bad(records); }

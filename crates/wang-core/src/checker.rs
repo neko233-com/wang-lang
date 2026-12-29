@@ -7374,12 +7374,15 @@ impl Checker {
                 &[Type::Int(IntTy::I64), Type::Bytes, Type::Int(IntTy::I64), Type::Int(IntTy::I64)], Type::Int(IntTy::I32)),
             "Net.TlsCloseConfig" | "Net.TlsStatus" | "Net.TlsCloseNotify" | "Net.TlsTransportEof" | "Net.TlsCloseSession" => simple(self, args,
                 &[Type::Int(IntTy::I64)], Type::Int(IntTy::I32)),
-            "Net.TcpPoll" => simple(
+            "Net.TcpPoll" | "Net.UdpPoll" => simple(
                 self, args, &[Type::Bytes, Type::Int(IntTy::I64), Type::Int(IntTy::I32), Type::Int(IntTy::I32)],
                 Type::Int(IntTy::I32)),
             "Net.TryTcpOpen" | "Net.TryTcpOpenStart" => simple(
                 self, args, &[Type::Str, Type::Int(IntTy::I32)], Type::Int(IntTy::I64)),
             "Net.TryTcpOpenFinish" | "Net.TryTcpShutdownWrite" => simple(self, args, &[Type::Int(IntTy::I64)], Type::Int(IntTy::I32)),
+            "Net.TryUdpRecvFrom" | "Net.TryUdpSendTo" => simple(
+                self, args, &[Type::Int(IntTy::I64), Type::Bytes, Type::Int(IntTy::I64), Type::Int(IntTy::I64), Type::Bytes],
+                Type::Int(IntTy::I32)),
             "Net.TryTcpRecvInto" | "Net.TryTcpSendWindow" => simple(
                 self, args, &[Type::Int(IntTy::I64), Type::Bytes, Type::Int(IntTy::I64), Type::Int(IntTy::I64)],
                 Type::Int(IntTy::I32)),
@@ -7420,7 +7423,7 @@ impl Checker {
                 )),
             ),
             "Net.TcpAccept" => simple(self, args, &[Type::Int(IntTy::I64)], Type::Int(IntTy::I64)),
-            "Net.TcpSetNonblocking" => simple(self, args, &[Type::Int(IntTy::I64), Type::Bool], Type::Void),
+            "Net.TcpSetNonblocking" | "Net.UdpSetNonblocking" => simple(self, args, &[Type::Int(IntTy::I64), Type::Bool], Type::Void),
             "Net.TcpSend" | "Net.TcpSendHex" | "Net.UdpSend" => {
                 let params = if name == "Net.UdpSend" {
                     vec![Type::Int(IntTy::I64), Type::Str, Type::Str]

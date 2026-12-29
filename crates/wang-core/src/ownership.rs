@@ -477,7 +477,7 @@ impl Analysis<'_> {
                     self.expression(arg, state, false);
                 }
                 if self.check_writes {
-                    if let Some(base) = read_only::mutated_base(self.project, expr) {
+                    for base in [read_only::mutated_base(self.project, expr), read_only::second_mutated_base(self.project, expr)].into_iter().flatten() {
                         if read_only::origin(self.project, state, base).here {
                             self.report_borrow_write(base);
                         }
