@@ -8316,6 +8316,897 @@
         "summary": "无覆盖原子发布完整新原始二进制文件。",
         "details": "最多8 MiB，具体拥有 bytes，不转 UTF-8/十六进制。检查写权限及路径、无覆盖提交；冲突可恢复，超预算先拒绝不创建父目录；非断电持久性或恶意祖先并发替换保证。"
       }
+    },
+    {
+      "id": "baseenc::Codec",
+      "en": {
+        "summary": "Immutable codec configuration for raw bytes to canonical ASCII.",
+        "details": "Use base64/base64url/base32/base32hex factory with explicit padding. Not encryption/authentication; strict alphabet."
+      },
+      "zh-CN": {
+        "summary": "原始字节与规范 ASCII 的不可变编码配置。",
+        "details": "使用 base64/base64url/base32/base32hex 工厂指定填充；非加密/鉴权，严格字母表。"
+      }
+    },
+    {
+      "id": "baseenc::Codec.alternate",
+      "en": {
+        "summary": "Internal readonly alternate alphabet selector.",
+        "details": "Select via factory, not direct representation; URL and base32hex differ by radix."
+      },
+      "zh-CN": {
+        "summary": "内部只读替代字母表选择器。",
+        "details": "通过工厂选择，不直接依赖表示；URL 与 base32hex 随进制不同。"
+      }
+    },
+    {
+      "id": "baseenc::Codec.decode(string)",
+      "en": {
+        "summary": "Decode canonical text to independent bytes.",
+        "details": "Uses int32 maximum output budget; input string converted to UTF-8 bytes, no whitespace or case normalization."
+      },
+      "zh-CN": {
+        "summary": "规范文本解码为独立字节。",
+        "details": "输出上限为 int32 最大值，字符串转 UTF-8 字节；不忽略空白或转换大小写。"
+      }
+    },
+    {
+      "id": "baseenc::Codec.decode_limited(string,int32)",
+      "en": {
+        "summary": "Decode text with an explicit output limit.",
+        "details": "Copies text to UTF-8 bytes then validates exact alphabet/padding/unused bits. Limit is decoded bytes, not incoming text length."
+      },
+      "zh-CN": {
+        "summary": "显式输出上限解码文本。",
+        "details": "复制文本为 UTF-8 后校验精确字母表、填充和未用位；限制解码字节，不限制输入文本长度。"
+      }
+    },
+    {
+      "id": "baseenc::Codec.decode_window(bytes,int32,int32,int32)",
+      "en": {
+        "summary": "Decode a bounded raw ASCII byte window.",
+        "details": "Offset/length checked, output byte budget before allocation, rejects malformed/noncanonical encoding. Error at absolute input byte; no partial output or input copy."
+      },
+      "zh-CN": {
+        "summary": "解码有界原始 ASCII 字节窗口。",
+        "details": "检查偏移/长度、分配前检查输出预算，拒绝非法/非规范编码；错误位置是输入绝对字节，无部分输出或输入复制。"
+      }
+    },
+    {
+      "id": "baseenc::Codec.decoder(int32,int32)",
+      "en": {
+        "summary": "Create a sequential bounded raw decoder.",
+        "details": "Explicit cumulative wire and decoded byte budgets; negative limit becomes sticky invalid_limit. Single ordered consumer, no implicit reset."
+      },
+      "zh-CN": {
+        "summary": "创建顺序有界原始解码器。",
+        "details": "显式累计输入及解码字节预算；负上限为粘滞 invalid_limit；单顺序消费者，不自动重置。"
+      }
+    },
+    {
+      "id": "baseenc::Codec.encode(bytes)",
+      "en": {
+        "summary": "Encode complete raw byte buffer to canonical ASCII.",
+        "details": "Panics if encoded length exceeds int32; use encode_window for recoverable error. No newline or UTF-8 conversion."
+      },
+      "zh-CN": {
+        "summary": "完整原始字节编码为规范 ASCII。",
+        "details": "编码长度超 int32 时 Panic；可恢复用 encode_window，不换行或转换 UTF-8。"
+      }
+    },
+    {
+      "id": "baseenc::Codec.encode_window(bytes,int32,int32)",
+      "en": {
+        "summary": "Encode one checked byte window.",
+        "details": "Zero-length terminal window legal; returns exact ASCII, invalid_window or too_large with empty text; excludes surrounding bytes."
+      },
+      "zh-CN": {
+        "summary": "编码一个已检查字节窗口。",
+        "details": "末尾空窗口合法；返回精确 ASCII，越界或过大时错误与空文本；排除周围字节。"
+      }
+    },
+    {
+      "id": "baseenc::Codec.encoded_len(int32)",
+      "en": {
+        "summary": "Calculate encoded ASCII length before allocation.",
+        "details": "Includes configured padding; -1 for negative input or int32 overflow."
+      },
+      "zh-CN": {
+        "summary": "分配前计算编码 ASCII 长度。",
+        "details": "含配置填充；负输入或 int32 溢出返回-1。"
+      }
+    },
+    {
+      "id": "baseenc::Codec.encoder(int32,int32)",
+      "en": {
+        "summary": "Create a sequential bounded encoder.",
+        "details": "Limits source and total wire bytes including eventual finish padding; negative limits sticky invalid_limit. Single ordered consumer."
+      },
+      "zh-CN": {
+        "summary": "创建顺序有界编码器。",
+        "details": "限原始及总编码字节，包含最终填充；负上限为粘滞 invalid_limit；单顺序消费者。"
+      }
+    },
+    {
+      "id": "baseenc::Codec.padded",
+      "en": {
+        "summary": "Internal readonly padding policy.",
+        "details": "Configured by factory; requires canonical padding when true and forbids equals when false."
+      },
+      "zh-CN": {
+        "summary": "内部只读填充策略。",
+        "details": "工厂配置；true 要求规范填充，false 禁止等号。"
+      }
+    },
+    {
+      "id": "baseenc::Codec.six",
+      "en": {
+        "summary": "Internal readonly alphabet width flag.",
+        "details": "Six bits for Base64, five for Base32; use factories rather than field layout."
+      },
+      "zh-CN": {
+        "summary": "内部只读字母宽度标志。",
+        "details": "Base64 六位、Base32 五位；使用工厂而非字段布局。"
+      }
+    },
+    {
+      "id": "baseenc::DecodeCursor",
+      "en": {
+        "summary": "Internal transactional decoder cursor.",
+        "details": "Private trial snapshot committed only after whole push validates. Never construct as a public API."
+      },
+      "zh-CN": {
+        "summary": "内部事务解码游标。",
+        "details": "整次 push 校验后才提交私有试算快照；非公开构造 API。"
+      }
+    },
+    {
+      "id": "baseenc::DecodeCursor.digits",
+      "en": {
+        "summary": "Internal pending significant ASCII digit count.",
+        "details": "Tracks partial quantum; not decoded output length."
+      },
+      "zh-CN": {
+        "summary": "内部待处理有效 ASCII 字符数。",
+        "details": "跟踪未完成组，非解码输出长度。"
+      }
+    },
+    {
+      "id": "baseenc::DecodeCursor.emitted",
+      "en": {
+        "summary": "Internal accepted decoded byte count.",
+        "details": "Committed only on successful push/finish; use output_count."
+      },
+      "zh-CN": {
+        "summary": "内部已接受解码字节计数。",
+        "details": "仅成功 push/finish 提交；使用 output_count。"
+      }
+    },
+    {
+      "id": "baseenc::DecodeCursor.pads",
+      "en": {
+        "summary": "Internal pending equals padding count.",
+        "details": "Checked against alphabet quantum at completion."
+      },
+      "zh-CN": {
+        "summary": "内部待处理等号填充计数。",
+        "details": "完成时按字母分组校验。"
+      }
+    },
+    {
+      "id": "baseenc::DecodeCursor.value",
+      "en": {
+        "summary": "Internal pending quantum integer.",
+        "details": "Holds at most 40 meaningful bits, not an input byte buffer."
+      },
+      "zh-CN": {
+        "summary": "内部待处理分组整数。",
+        "details": "最多40个有效位，不是输入字节缓冲。"
+      }
+    },
+    {
+      "id": "baseenc::DecodeCursor.wire",
+      "en": {
+        "summary": "Internal cumulative input position.",
+        "details": "Used for stream-relative error positions and wire budget; use input_count."
+      },
+      "zh-CN": {
+        "summary": "内部累计输入位置。",
+        "details": "用于流相对错误位置及输入预算；使用 input_count。"
+      }
+    },
+    {
+      "id": "baseenc::Decoded",
+      "en": {
+        "summary": "Owned canonical decoding result.",
+        "details": "Check ok; failure always empty data, success at=-1. Window at absolute source, streaming at cumulative byte position."
+      },
+      "zh-CN": {
+        "summary": "独立规范解码结果。",
+        "details": "检查 ok；失败数据为空，成功 at=-1；窗口位置为源绝对字节，流式为累计字节。"
+      }
+    },
+    {
+      "id": "baseenc::Decoded.at",
+      "en": {
+        "summary": "First error byte position.",
+        "details": "-1 for success or non-positional error; window positions absolute, stream relative to complete input, may point just after missing tail."
+      },
+      "zh-CN": {
+        "summary": "首错误字节位置。",
+        "details": "成功或非位置错误为-1；窗口为绝对字节，流相对完整输入，缺尾可指向其后。"
+      }
+    },
+    {
+      "id": "baseenc::Decoded.code",
+      "en": {
+        "summary": "Stable decoding failure code.",
+        "details": "Empty when successful; distinguish invalid character, padding, length, noncanonical tail and budget errors."
+      },
+      "zh-CN": {
+        "summary": "稳定解码失败类别。",
+        "details": "成功为空；区分非法字符、填充、长度、非规范尾及预算。"
+      }
+    },
+    {
+      "id": "baseenc::Decoded.data",
+      "en": {
+        "summary": "Independent decoded output bytes.",
+        "details": "Empty on failure or valid empty output; use ok, not length alone. Stream returns only completed bytes from that call."
+      },
+      "zh-CN": {
+        "summary": "独立解码输出字节。",
+        "details": "失败或合法空输出均为空，使用 ok 而非仅长度；流式仅返回本次完成的字节。"
+      }
+    },
+    {
+      "id": "baseenc::Decoded.ok",
+      "en": {
+        "summary": "Complete call accepted.",
+        "details": "Streaming success may return empty while retaining a short tail; later failures do not retract prior valid groups."
+      },
+      "zh-CN": {
+        "summary": "完整调用通过。",
+        "details": "流式成功可空输出并保留短尾；后续失败不撤销先前合法组。"
+      }
+    },
+    {
+      "id": "baseenc::Decoder",
+      "en": {
+        "summary": "Bounded sequential canonical decoder state.",
+        "details": "Use decoder factory, push ordered windows then finish. Single consumer; input snapshot per accepted push, independent output."
+      },
+      "zh-CN": {
+        "summary": "有界顺序规范解码器状态。",
+        "details": "用 decoder 工厂，顺序 push 后 finish；单消费者，每次已接受 push 获取输入快照，输出独立。"
+      }
+    },
+    {
+      "id": "baseenc::Decoder.failure",
+      "en": {
+        "summary": "Internal sticky first stream error.",
+        "details": "Unchanged after malformed wire or exceeded limits; create new decoder to recover."
+      },
+      "zh-CN": {
+        "summary": "内部粘滞首流错误。",
+        "details": "非法输入或超限后保持不变；新建解码器恢复。"
+      }
+    },
+    {
+      "id": "baseenc::Decoder.failure_at",
+      "en": {
+        "summary": "Internal sticky error byte position.",
+        "details": "Retained with first stream error; consume Decoded.at instead."
+      },
+      "zh-CN": {
+        "summary": "内部粘滞错误字节位置。",
+        "details": "随首流错误保留；使用 Decoded.at。"
+      }
+    },
+    {
+      "id": "baseenc::Decoder.finish()",
+      "en": {
+        "summary": "Validate and emit the remaining final group once.",
+        "details": "Checks canonical length/padding/unused bits. Repeated successful finish returns empty; failure remains sticky; further push refused."
+      },
+      "zh-CN": {
+        "summary": "一次校验并输出最终剩余组。",
+        "details": "检查规范长度、填充及未用位；重复成功 finish 返回空，失败保持，之后 push 拒绝。"
+      }
+    },
+    {
+      "id": "baseenc::Decoder.finished",
+      "en": {
+        "summary": "Internal successful completion marker.",
+        "details": "Do not reopen a completed state; use new decoder."
+      },
+      "zh-CN": {
+        "summary": "内部成功完成标志。",
+        "details": "不重开完成状态；使用新解码器。"
+      }
+    },
+    {
+      "id": "baseenc::Decoder.input_count()",
+      "en": {
+        "summary": "Return committed wire input byte count.",
+        "details": "Does not advance on a failed push; includes accepted padding characters."
+      },
+      "zh-CN": {
+        "summary": "返回已提交编码输入字节数。",
+        "details": "失败 push 不推进；含接受的填充字符。"
+      }
+    },
+    {
+      "id": "baseenc::Decoder.lookup",
+      "en": {
+        "summary": "Internal readonly 256-byte alphabet lookup.",
+        "details": "Factory derives exact accepted ASCII; not an extensibility hook."
+      },
+      "zh-CN": {
+        "summary": "内部只读256字节字母表查找。",
+        "details": "工厂导出精确接受的 ASCII；非扩展钩子。"
+      }
+    },
+    {
+      "id": "baseenc::Decoder.output_count()",
+      "en": {
+        "summary": "Return committed decoded output bytes.",
+        "details": "Includes emitted finish tail, excludes pending partial group."
+      },
+      "zh-CN": {
+        "summary": "返回已提交解码输出字节数。",
+        "details": "包含 finish 尾部，不含待处理未完成组。"
+      }
+    },
+    {
+      "id": "baseenc::Decoder.output_limit",
+      "en": {
+        "summary": "Internal readonly cumulative decoded byte ceiling.",
+        "details": "Chosen at construction; not changed after failure."
+      },
+      "zh-CN": {
+        "summary": "内部只读累计解码字节上限。",
+        "details": "构造时选择，失败后不修改。"
+      }
+    },
+    {
+      "id": "baseenc::Decoder.padded",
+      "en": {
+        "summary": "Internal readonly exact padding policy.",
+        "details": "Set by codec factory; no MIME-tolerant mode."
+      },
+      "zh-CN": {
+        "summary": "内部只读精确填充策略。",
+        "details": "codec 工厂设置；无 MIME 宽松模式。"
+      }
+    },
+    {
+      "id": "baseenc::Decoder.push(bytes,int32,int32)",
+      "en": {
+        "summary": "Accept one ordered byte window and emit complete groups.",
+        "details": "Checks cumulative wire limit before snapshot, validates trial state and only commits on success. Invalid window retryable; invalid contents/budgets sticky, no partial current output."
+      },
+      "zh-CN": {
+        "summary": "接受一个顺序字节窗口并输出完整组。",
+        "details": "快照前检查累计输入预算、校验试算状态，成功才提交。坏窗口可重试，非法内容/超限粘滞，本次无部分输出。"
+      }
+    },
+    {
+      "id": "baseenc::Decoder.quantum",
+      "en": {
+        "summary": "Internal readonly encoded digits per full group.",
+        "details": "4 for Base64, 8 for Base32; used to check final padding."
+      },
+      "zh-CN": {
+        "summary": "内部只读完整组编码字符数。",
+        "details": "Base64 为4，Base32 为8，用于最终填充检查。"
+      }
+    },
+    {
+      "id": "baseenc::Decoder.radix",
+      "en": {
+        "summary": "Internal readonly digit radix.",
+        "details": "64 or 32, derived from codec; not custom alphabet support."
+      },
+      "zh-CN": {
+        "summary": "内部只读字符进制。",
+        "details": "64或32，由 codec 派生；不支持自定义字母表。"
+      }
+    },
+    {
+      "id": "baseenc::Decoder.state",
+      "en": {
+        "summary": "Internal committed decode cursor.",
+        "details": "Never expose or modify trial/committed fields directly."
+      },
+      "zh-CN": {
+        "summary": "内部已提交解码游标。",
+        "details": "不直接公开或修改试算/提交字段。"
+      }
+    },
+    {
+      "id": "baseenc::Decoder.width",
+      "en": {
+        "summary": "Internal readonly bit width per digit.",
+        "details": "Six or five; used for canonical tail checks."
+      },
+      "zh-CN": {
+        "summary": "内部只读每字符位宽。",
+        "details": "6或5，用于规范尾部检查。"
+      }
+    },
+    {
+      "id": "baseenc::Decoder.wire_limit",
+      "en": {
+        "summary": "Internal readonly cumulative wire byte ceiling.",
+        "details": "Chosen at construction, not maximum decoded bytes."
+      },
+      "zh-CN": {
+        "summary": "内部只读累计编码输入字节上限。",
+        "details": "构造时选择，并非解码字节上限。"
+      }
+    },
+    {
+      "id": "baseenc::EncodeCarry",
+      "en": {
+        "summary": "Internal short partial encoding group.",
+        "details": "Stores remaining raw bits as integer, not retained input alias."
+      },
+      "zh-CN": {
+        "summary": "内部短编码分组。",
+        "details": "以整数存原始剩余位，不保留输入别名。"
+      }
+    },
+    {
+      "id": "baseenc::EncodeCarry.count",
+      "en": {
+        "summary": "Internal pending raw byte count.",
+        "details": "Bounded by current group size; use Encoder.input_count for cumulative input."
+      },
+      "zh-CN": {
+        "summary": "内部待处理原始字节计数。",
+        "details": "受当前组尺寸约束；累计输入使用 Encoder.input_count。"
+      }
+    },
+    {
+      "id": "baseenc::EncodeCarry.value",
+      "en": {
+        "summary": "Internal pending group integer.",
+        "details": "Carries raw bits between pushes; not an encoded string."
+      },
+      "zh-CN": {
+        "summary": "内部待处理分组整数。",
+        "details": "跨 push 保留原始位，不是编码字符串。"
+      }
+    },
+    {
+      "id": "baseenc::Encoded",
+      "en": {
+        "summary": "Recoverable canonical ASCII encoding result.",
+        "details": "Success has exact text, failure empty text and stable code; no partial current-call output."
+      },
+      "zh-CN": {
+        "summary": "可恢复规范 ASCII 编码结果。",
+        "details": "成功精确文本，失败空文本及稳定码；本次无部分输出。"
+      }
+    },
+    {
+      "id": "baseenc::Encoded.code",
+      "en": {
+        "summary": "Stable encode error code.",
+        "details": "Empty when successful; window and budget failures distinguishable."
+      },
+      "zh-CN": {
+        "summary": "稳定编码错误码。",
+        "details": "成功为空；区分窗口和预算错误。"
+      }
+    },
+    {
+      "id": "baseenc::Encoded.ok",
+      "en": {
+        "summary": "Complete encode call admitted.",
+        "details": "Streaming accepted short groups may yield empty text; use ok, not text length."
+      },
+      "zh-CN": {
+        "summary": "完整编码调用通过。",
+        "details": "流式接受短组可能返回空文本；使用 ok 而非文本长度。"
+      }
+    },
+    {
+      "id": "baseenc::Encoded.text",
+      "en": {
+        "summary": "Canonical ASCII text for this call.",
+        "details": "Includes any configured final padding on finish; empty on failure or no complete group."
+      },
+      "zh-CN": {
+        "summary": "本次规范 ASCII 文本。",
+        "details": "finish 含配置的最终填充；失败或无完整组为空。"
+      }
+    },
+    {
+      "id": "baseenc::Encoder",
+      "en": {
+        "summary": "Bounded sequential canonical encoder state.",
+        "details": "Use encoder factory, ordered push then finish; no retained input alias and no automatic reset."
+      },
+      "zh-CN": {
+        "summary": "有界顺序规范编码器状态。",
+        "details": "用 encoder 工厂、顺序 push 后 finish；不保留输入别名、不自动重置。"
+      }
+    },
+    {
+      "id": "baseenc::Encoder.accepted",
+      "en": {
+        "summary": "Internal committed source byte counter.",
+        "details": "Update after accepted push only; use input_count."
+      },
+      "zh-CN": {
+        "summary": "内部已提交源字节计数。",
+        "details": "仅成功 push 后更新；使用 input_count。"
+      }
+    },
+    {
+      "id": "baseenc::Encoder.alternate",
+      "en": {
+        "summary": "Internal readonly alternate alphabet flag.",
+        "details": "Derived from codec; not a runtime alphabet override."
+      },
+      "zh-CN": {
+        "summary": "内部只读替代字母表标志。",
+        "details": "由 codec 派生，非运行时字母表覆盖。"
+      }
+    },
+    {
+      "id": "baseenc::Encoder.carry",
+      "en": {
+        "summary": "Internal short group state.",
+        "details": "Only pending integer bits/count, not a reference to input. Do not mutate."
+      },
+      "zh-CN": {
+        "summary": "内部短分组状态。",
+        "details": "仅剩余整数位/计数，非输入引用；不修改。"
+      }
+    },
+    {
+      "id": "baseenc::Encoder.emitted",
+      "en": {
+        "summary": "Internal delivered ASCII byte count.",
+        "details": "Includes finish padding, not all accepted input's predicted size; use output_count."
+      },
+      "zh-CN": {
+        "summary": "内部已交付 ASCII 字节计数。",
+        "details": "含 finish 填充，非全部接受输入的预计尺寸；使用 output_count。"
+      }
+    },
+    {
+      "id": "baseenc::Encoder.failure",
+      "en": {
+        "summary": "Internal sticky first budget error.",
+        "details": "Invalid construction/over-budget errors latch; invalid caller window is retryable."
+      },
+      "zh-CN": {
+        "summary": "内部粘滞首预算错误。",
+        "details": "构造非法/超预算锁存；调用者窗口非法可重试。"
+      }
+    },
+    {
+      "id": "baseenc::Encoder.finish()",
+      "en": {
+        "summary": "Emit the final canonical group at most once.",
+        "details": "Configured padding already budgeted at push. Repeated successful finish returns empty; push after finish refused."
+      },
+      "zh-CN": {
+        "summary": "最多一次输出最终规范组。",
+        "details": "push 时已预算配置填充；重复成功 finish 返回空，完成后 push 拒绝。"
+      }
+    },
+    {
+      "id": "baseenc::Encoder.finished",
+      "en": {
+        "summary": "Internal successful finish marker.",
+        "details": "Do not reset manually; create a new encoder."
+      },
+      "zh-CN": {
+        "summary": "内部成功完成标志。",
+        "details": "不手工重置；创建新编码器。"
+      }
+    },
+    {
+      "id": "baseenc::Encoder.input_count()",
+      "en": {
+        "summary": "Return accepted raw source byte count.",
+        "details": "Does not advance on rejected window or sticky budget failure."
+      },
+      "zh-CN": {
+        "summary": "返回已接受原始源字节数。",
+        "details": "拒绝窗口或粘滞预算失败不推进。"
+      }
+    },
+    {
+      "id": "baseenc::Encoder.input_limit",
+      "en": {
+        "summary": "Internal readonly cumulative source byte ceiling.",
+        "details": "Chosen at construction; no mutation/automatic expansion."
+      },
+      "zh-CN": {
+        "summary": "内部只读累计源字节上限。",
+        "details": "构造时选择，不修改或自动扩展。"
+      }
+    },
+    {
+      "id": "baseenc::Encoder.output_count()",
+      "en": {
+        "summary": "Return delivered wire ASCII bytes.",
+        "details": "Counts complete push groups and emitted finish tail, including padding."
+      },
+      "zh-CN": {
+        "summary": "返回已交付编码 ASCII 字节。",
+        "details": "计完整 push 组和已输出 finish 尾部，含填充。"
+      }
+    },
+    {
+      "id": "baseenc::Encoder.padded",
+      "en": {
+        "summary": "Internal readonly final padding policy.",
+        "details": "Configured via codec, not editable midway through stream."
+      },
+      "zh-CN": {
+        "summary": "内部只读最终填充策略。",
+        "details": "由 codec 配置，流中不可修改。"
+      }
+    },
+    {
+      "id": "baseenc::Encoder.push(bytes,int32,int32)",
+      "en": {
+        "summary": "Encode ordered raw input window, returning complete groups only.",
+        "details": "Validates window and cumulative input/ultimate wire budgets before reading. Bad window retryable, exceeded budgets sticky; no partial failed-call output or input alias."
+      },
+      "zh-CN": {
+        "summary": "编码顺序原始输入窗口，仅返回完整组。",
+        "details": "读取前检查窗口、累计输入/最终编码预算；坏窗口可重试，超限粘滞；失败本次无部分输出或输入别名。"
+      }
+    },
+    {
+      "id": "baseenc::Encoder.six",
+      "en": {
+        "summary": "Internal readonly six-bit vs five-bit alphabet flag.",
+        "details": "Derived from codec; not a custom encoding control."
+      },
+      "zh-CN": {
+        "summary": "内部只读六位/五位字母表标志。",
+        "details": "由 codec 派生，不是自定义编码控制。"
+      }
+    },
+    {
+      "id": "baseenc::Encoder.wire_limit",
+      "en": {
+        "summary": "Internal readonly total output ASCII byte ceiling.",
+        "details": "Includes future finish padding at admission; not source length."
+      },
+      "zh-CN": {
+        "summary": "内部只读总编码 ASCII 字节上限。",
+        "details": "接受时计入未来 finish 填充，非源长度。"
+      }
+    },
+    {
+      "id": "baseenc::base32(bool)",
+      "en": {
+        "summary": "Create standard Base32 codec.",
+        "details": "Uppercase A–Z and 2–7; exact optional equals padding, no whitespace/case folding, raw bytes not Unicode text."
+      },
+      "zh-CN": {
+        "summary": "创建标准 Base32 codec。",
+        "details": "大写 A–Z 与2–7；精确可选等号填充，不忽略空白或大小写折叠，处理原始字节。"
+      }
+    },
+    {
+      "id": "baseenc::base32hex(bool)",
+      "en": {
+        "summary": "Create Base32hex codec.",
+        "details": "Digits 0–9 then A–V; exact padding flag, distinct from Base16. No case folding."
+      },
+      "zh-CN": {
+        "summary": "创建 Base32hex codec。",
+        "details": "0–9 后接 A–V；精确填充标志，与 Base16 不同；不转换大小写。"
+      }
+    },
+    {
+      "id": "baseenc::base64(bool)",
+      "en": {
+        "summary": "Create standard Base64 codec.",
+        "details": "A–Z/a–z/0–9/+ and slash, exact padding flag. Strict canonical raw bytes encoding, not encryption."
+      },
+      "zh-CN": {
+        "summary": "创建标准 Base64 codec。",
+        "details": "A–Z/a–z/0–9/+ 与斜杠，精确填充标志；严格规范原始字节编码，不是加密。"
+      }
+    },
+    {
+      "id": "baseenc::base64url(bool)",
+      "en": {
+        "summary": "Create URL-safe Base64 codec.",
+        "details": "Uses dash and underscore in place of plus and slash; exact padding policy, no implicit URL decoding."
+      },
+      "zh-CN": {
+        "summary": "创建 URL 安全 Base64 codec。",
+        "details": "以短横线和下划线替代加号斜杠；精确填充策略，不自动 URL 解码。"
+      }
+    },
+    {
+      "id": "baseenc::hex_decode_window(bytes,int32,int32,int32)",
+      "en": {
+        "summary": "Decode strict Base16 byte window with decoded-byte limit.",
+        "details": "Accepts mixed case, no prefix/whitespace/separator/padding; checks window/limit, even length, output bound then characters. Absolute error byte, no partial data."
+      },
+      "zh-CN": {
+        "summary": "严格 Base16 字节窗口解码及输出字节上限。",
+        "details": "接受混合大小写，不接受前缀/空白/分隔/填充；先窗口/预算、偶数长度、输出界，再字符；绝对错误字节，无部分数据。"
+      }
+    },
+    {
+      "id": "baseenc::hex_encode_window(bytes,int32,int32,int32)",
+      "en": {
+        "summary": "Encode raw byte window as lowercase Base16.",
+        "details": "Output budget in ASCII bytes; checks 2*length against limit before allocation, allows empty end window. No separators/prefix."
+      },
+      "zh-CN": {
+        "summary": "原始字节窗口编码为小写 Base16。",
+        "details": "ASCII 字节输出预算，分配前检查2*length，允许末尾空窗口；无分隔或前缀。"
+      }
+    },
+    {
+      "id": "binary_float::read_float16_be(bytes,int32)",
+      "en": {
+        "summary": "Read IEEE binary16 in big-endian order.",
+        "details": "Read 2 bytes at byte offset and exactly expand to float32; preserve signed zero, finite/subnormal and infinities; any NaN becomes 0x7fc00000. Invalid window traps; no alignment needed."
+      },
+      "zh-CN": {
+        "summary": "大端读取 IEEE binary16。",
+        "details": "从字节偏移读取2字节并精确扩展 float32；保留有符号零、有限/次正规、无穷，任意 NaN 规范为0x7fc00000。窗口非法 trap，无对齐要求。"
+      }
+    },
+    {
+      "id": "binary_float::write_float16_be(bytes,int32,float32)",
+      "en": {
+        "summary": "Write IEEE binary16 in big-endian order.",
+        "details": "Round float32 to binary16 nearest ties-to-even, including underflow/overflow and signed zero; canonical 0x7e00 NaN. Valid window writes exactly 2 bytes; invalid window traps before mutation."
+      },
+      "zh-CN": {
+        "summary": "大端写入 IEEE binary16。",
+        "details": "float32 舍入到 binary16，最接近、中点偶数，含下溢/上溢及有符号零；NaN 规范为0x7e00。有效窗口恰写2字节，非法窗口修改前 trap。"
+      }
+    },
+    {
+      "id": "binary_float::put_float16_be(bytes,int32,float32)",
+      "en": {
+        "summary": "Recoverably write one big-endian binary16 field.",
+        "details": "float32 nearest ties-to-even, canonical 0x7e00 NaN, signed zero and overflow to signed infinity. Returns 2 even if rounded; invalid window returns 0 and leaves target unchanged."
+      },
+      "zh-CN": {
+        "summary": "大端可恢复写一个 binary16 字段。",
+        "details": "float32 最接近、中点偶数，NaN 规范0x7e00、有符号零、上溢到同号无穷。即使舍入也返回2；窗口非法返回0且目标不变。"
+      }
+    },
+    {
+      "id": "binary_float::read_float16_le(bytes,int32)",
+      "en": {
+        "summary": "Read IEEE binary16 in little-endian order.",
+        "details": "Read 2 bytes at byte offset and exactly expand to float32; preserve signed zero, finite/subnormal and infinities; any NaN becomes 0x7fc00000. Invalid window traps; no alignment needed."
+      },
+      "zh-CN": {
+        "summary": "小端读取 IEEE binary16。",
+        "details": "从字节偏移读取2字节并精确扩展 float32；保留有符号零、有限/次正规、无穷，任意 NaN 规范为0x7fc00000。窗口非法 trap，无对齐要求。"
+      }
+    },
+    {
+      "id": "binary_float::write_float16_le(bytes,int32,float32)",
+      "en": {
+        "summary": "Write IEEE binary16 in little-endian order.",
+        "details": "Round float32 to binary16 nearest ties-to-even, including underflow/overflow and signed zero; canonical 0x7e00 NaN. Valid window writes exactly 2 bytes; invalid window traps before mutation."
+      },
+      "zh-CN": {
+        "summary": "小端写入 IEEE binary16。",
+        "details": "float32 舍入到 binary16，最接近、中点偶数，含下溢/上溢及有符号零；NaN 规范为0x7e00。有效窗口恰写2字节，非法窗口修改前 trap。"
+      }
+    },
+    {
+      "id": "binary_float::put_float16_le(bytes,int32,float32)",
+      "en": {
+        "summary": "Recoverably write one little-endian binary16 field.",
+        "details": "float32 nearest ties-to-even, canonical 0x7e00 NaN, signed zero and overflow to signed infinity. Returns 2 even if rounded; invalid window returns 0 and leaves target unchanged."
+      },
+      "zh-CN": {
+        "summary": "小端可恢复写一个 binary16 字段。",
+        "details": "float32 最接近、中点偶数，NaN 规范0x7e00、有符号零、上溢到同号无穷。即使舍入也返回2；窗口非法返回0且目标不变。"
+      }
+    },
+    {
+      "id": "binary_float::read_float32_be(bytes,int32)",
+      "en": {
+        "summary": "Read IEEE binary32 in big-endian order.",
+        "details": "Read 4 bytes at byte offset as float32; preserve finite/subnormal, signed zero and infinities, canonical positive quiet NaN. Invalid window traps; no alignment needed."
+      },
+      "zh-CN": {
+        "summary": "大端读取 IEEE binary32。",
+        "details": "从字节偏移读取4字节为float32；保留有限/次正规、有符号零、无穷，正静默 NaN 规范化；窗口非法 trap，无对齐要求。"
+      }
+    },
+    {
+      "id": "binary_float::write_float32_be(bytes,int32,float32)",
+      "en": {
+        "summary": "Write IEEE binary32 in big-endian order.",
+        "details": "Write exactly 4 bytes from float32, preserve finite/subnormal, infinities and signed zero; canonical quiet NaN, invalid window traps before mutation."
+      },
+      "zh-CN": {
+        "summary": "大端写入 IEEE binary32。",
+        "details": "从float32恰写4字节，保留有限/次正规、无穷、有符号零；规范静默 NaN，非法窗口修改前 trap。"
+      }
+    },
+    {
+      "id": "binary_float::read_float32_le(bytes,int32)",
+      "en": {
+        "summary": "Read IEEE binary32 in little-endian order.",
+        "details": "Read 4 bytes at byte offset as float32; preserve finite/subnormal, signed zero and infinities, canonical positive quiet NaN. Invalid window traps; no alignment needed."
+      },
+      "zh-CN": {
+        "summary": "小端读取 IEEE binary32。",
+        "details": "从字节偏移读取4字节为float32；保留有限/次正规、有符号零、无穷，正静默 NaN 规范化；窗口非法 trap，无对齐要求。"
+      }
+    },
+    {
+      "id": "binary_float::write_float32_le(bytes,int32,float32)",
+      "en": {
+        "summary": "Write IEEE binary32 in little-endian order.",
+        "details": "Write exactly 4 bytes from float32, preserve finite/subnormal, infinities and signed zero; canonical quiet NaN, invalid window traps before mutation."
+      },
+      "zh-CN": {
+        "summary": "小端写入 IEEE binary32。",
+        "details": "从float32恰写4字节，保留有限/次正规、无穷、有符号零；规范静默 NaN，非法窗口修改前 trap。"
+      }
+    },
+    {
+      "id": "binary_float::read_float64_be(bytes,int32)",
+      "en": {
+        "summary": "Read IEEE binary64 in big-endian order.",
+        "details": "Read 8 bytes at byte offset as float64; preserve finite/subnormal, signed zero and infinities, canonical positive quiet NaN. Invalid window traps; no alignment needed."
+      },
+      "zh-CN": {
+        "summary": "大端读取 IEEE binary64。",
+        "details": "从字节偏移读取8字节为float64；保留有限/次正规、有符号零、无穷，正静默 NaN 规范化；窗口非法 trap，无对齐要求。"
+      }
+    },
+    {
+      "id": "binary_float::write_float64_be(bytes,int32,float64)",
+      "en": {
+        "summary": "Write IEEE binary64 in big-endian order.",
+        "details": "Write exactly 8 bytes from float64, preserve finite/subnormal, infinities and signed zero; canonical quiet NaN, invalid window traps before mutation."
+      },
+      "zh-CN": {
+        "summary": "大端写入 IEEE binary64。",
+        "details": "从float64恰写8字节，保留有限/次正规、无穷、有符号零；规范静默 NaN，非法窗口修改前 trap。"
+      }
+    },
+    {
+      "id": "binary_float::read_float64_le(bytes,int32)",
+      "en": {
+        "summary": "Read IEEE binary64 in little-endian order.",
+        "details": "Read 8 bytes at byte offset as float64; preserve finite/subnormal, signed zero and infinities, canonical positive quiet NaN. Invalid window traps; no alignment needed."
+      },
+      "zh-CN": {
+        "summary": "小端读取 IEEE binary64。",
+        "details": "从字节偏移读取8字节为float64；保留有限/次正规、有符号零、无穷，正静默 NaN 规范化；窗口非法 trap，无对齐要求。"
+      }
+    },
+    {
+      "id": "binary_float::write_float64_le(bytes,int32,float64)",
+      "en": {
+        "summary": "Write IEEE binary64 in little-endian order.",
+        "details": "Write exactly 8 bytes from float64, preserve finite/subnormal, infinities and signed zero; canonical quiet NaN, invalid window traps before mutation."
+      },
+      "zh-CN": {
+        "summary": "小端写入 IEEE binary64。",
+        "details": "从float64恰写8字节，保留有限/次正规、无穷、有符号零；规范静默 NaN，非法窗口修改前 trap。"
+      }
     }
   ]
 }
