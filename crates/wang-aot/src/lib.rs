@@ -7502,7 +7502,8 @@ fn map_method(
             let zero=builder.ins().iconst(types::I64,0);
             let mut call_args=[zero;7];call_args[0]=builder.ins().iconst(types::I64,op.code);
             for (slot,value) in call_args[1..].iter_mut().zip(values){*slot=self.coerce_sig_arg(builder,value,types::I64);}
-            let entry=self.hosted_import("wang_h3_op",&[types::I64;7],&[types::I64])?;
+            let symbol=if op.code==14{"wang_h3_drain_op"}else{"wang_h3_op"};
+            let entry=self.hosted_import(symbol,&[types::I64;7],&[types::I64])?;
             return self.call_runtime(builder,entry,&call_args).ok_or_else(||"invalid H3 operation".into());
         }
         if matches!(name, "Net.TryUdpRecvFrom" | "Net.TryUdpSendTo") {

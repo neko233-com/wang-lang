@@ -57,3 +57,14 @@ int64_t wang_h3_op(int64_t op,int64_t a,int64_t b,int64_t c,int64_t d,int64_t e,
         default:return -2;
     }
 }
+
+
+#ifdef WANG_H3_DRAIN
+/* Optional distinct symbol: existing standalone H3 imports/archives do not
+ * need the drain export unless caller explicitly requests GOAWAY. */
+extern int32_t wang_h3_begin_drain(int64_t);
+int64_t wang_h3_drain_op(int64_t op,int64_t a,int64_t b,int64_t c,int64_t d,int64_t e,int64_t f){
+    (void)b;(void)c;(void)d;(void)e;(void)f;
+    return op==14&&a>0?wang_h3_begin_drain(a):-2;
+}
+#endif

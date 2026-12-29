@@ -1,0 +1,37 @@
+// Native H3 mature GOAWAY and admission gate over actual local QUIC endpoints.
+// All DER inputs are generated inside isolated test container.
+fn Meta(names:List<string>,values:List<string>)->bytes{
+    var size:int32=2;for i in 0..names.Len(){size+=4+names.Get(i).Len()+values.Get(i).Len();}
+    const b=Bytes.New(size);b[1]=names.Len();var p:int32=2;
+    for i in 0..names.Len(){const n=names.Get(i).AsBytes();const v=values.Get(i).AsBytes();b[p]=n.Len()/256;b[p+1]=n.Len()%256;b[p+2]=v.Len()/256;b[p+3]=v.Len()%256;p+=4;for j in 0..n.Len(){b[p]=n[j];p+=1;}for j in 0..v.Len(){b[p]=v[j];p+=1;}}return b;
+}
+fn Request()->bytes{const n:List<string> =List.New();const v:List<string> =List.New();n.Push(":method");v.Push("GET");n.Push(":scheme");v.Push("https");n.Push(":authority");v.Push("localhost");n.Push(":path");v.Push("/active");return Meta(n,v);}
+fn Pair(name:string,value:string)->bytes{const n:List<string> =List.New();const v:List<string> =List.New();n.Push(name);v.Push(value);return Meta(n,v);}
+fn I64(b:bytes,p:int32)->int64{var n:int64=0;for i in 0..8{n=n*256+b[p+i];}return n;}
+fn Step(a:int64,b:int64){const x=Net.H3Drive(a,1);const y=Net.H3Drive(b,1);Assert(x>=0&&y>=0&&x%8<4&&y%8<4);}
+fn main(){
+    const cert=Sys.FsReadByteBuf("/tmp/h3-test-certs/server.der");const key=Sys.FsReadByteBuf("/tmp/h3-test-certs/server-key.der");const ca=Sys.FsReadByteBuf("/tmp/h3-test-certs/ca.der");
+    const s=Net.H3Listen(cert,key,"127.0.0.1:0");Assert(s>0);const addr=Bytes.New(64);const m=Net.H3LocalAddr(s,addr,0,64);Assert(m>0);
+    const address=addr.Slice(0,m).AsString();const c=Net.H3Connect(ca,"localhost",address);Assert(c>s);
+    const ev=Bytes.New(16416);var sc:int64=0;var cc:int64=0;const until=Time.NowUs()/1000+10000;
+    while(Time.NowUs()/1000<until&&(sc==0||cc==0)){Step(s,c);if(Net.H3NextEvent(s,ev,0,16416)>0){AssertEq(ev[0],1);sc=I64(ev,8);}if(Net.H3NextEvent(c,ev,0,16416)>0){AssertEq(ev[0],1);cc=I64(ev,8);}}
+    Assert(sc>0&&cc>0);const req=Request();const active=Net.H3Request(c,cc,req,0,req.Len(),true);Assert(active>0);
+    var sid:int64=0;while(Time.NowUs()/1000<until&&sid==0){Step(s,c);while(Net.H3NextEvent(s,ev,0,16416)>0){if(ev[0]==2){sid=I64(ev,16);}}}
+    Assert(sid>0);AssertEq(Net.H3BeginDrain(c),-2);AssertEq(Net.H3BeginDrain(s),1);AssertEq(Net.H3BeginDrain(s),1);Assert(Net.H3Status(s)%32>=16);
+    for i in 0..20{Step(s,c);while(Net.H3NextEvent(s,ev,0,16416)>0){Assert(ev[0]!=2);}}
+    const denied=Net.H3Request(c,cc,req,0,req.Len(),true);const late=Net.H3Connect(ca,"localhost",address);Assert(late>0);
+    var lateFailed=false;var deniedDone=denied<0;var sent:int32=0;var got:int32=0;var header=false;var end=false;var trailer=false;
+    const ok=Pair(":status","200");const mark=Pair("x-drain-proof","complete");const window=Bytes.New(8192);
+    while(Time.NowUs()/1000<until&&!(end&&lateFailed&&deniedDone)){
+        Step(s,c);const failed=Net.H3Drive(late,1);while(Net.H3NextEvent(late,ev,0,16416)>0){AssertEq(ev[0],9);lateFailed=true;}if(failed%8>=4){Assert(lateFailed);}
+        while(Net.H3NextEvent(s,ev,0,16416)>0){Assert(ev[0]!=2);}
+        if(!header){const r=Net.H3Response(s,sid,ok,0,ok.Len(),false);if(r==1){header=true;}else{AssertEq(r,-1);}}
+        if(header&&sent<32768){for i in 0..8192{window[i]=(sent+i)%251;}const r=Net.H3Data(s,sid,window,0,8192,false);if(r>0){sent+=r;}else{AssertEq(r,-1);}}
+        if(sent==32768&&!trailer){const r=Net.H3Trailers(s,sid,mark,0,mark.Len());if(r==1){trailer=true;}else{AssertEq(r,-1);}}
+        while(true){const n=Net.H3NextEvent(c,ev,0,16416);if(n==-1){break;}Assert(n>=32);const id=I64(ev,16);if(id==denied&&denied>0){AssertEq(ev[0],7);deniedDone=true;continue;}
+            AssertEq(id,active);if(ev[0]==4){for i in 32..n{AssertEq(ev[i],got%251);got+=1;}AssertEq(Net.H3Consume(c,active,n-32),1);}if(ev[0]==6){end=true;}}
+    }
+    Assert(end&&lateFailed&&deniedDone&&got==32768&&trailer);AssertEq(Net.H3Close(late),1);AssertEq(Net.H3CloseConnection(c,cc),1);AssertEq(Net.H3Close(c),1);
+    var closed=false;while(Time.NowUs()/1000<until&&!closed){Net.H3Drive(s,1);while(Net.H3NextEvent(s,ev,0,16416)>0){if(ev[0]==8){closed=true;}}}
+    Assert(closed);AssertEq(Net.H3Close(s),1);Io.Println("Wang native H3 BeginDrain GOAWAY, no new streams/conns, active 32KiB/trailer and cooperative close PASS");
+}

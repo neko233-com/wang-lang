@@ -552,6 +552,134 @@ fn connection_cap(cert: &[u8], key: &[u8], ca: &[u8]) {
     drop(rt);
     println!("H3 API four authenticated connections / fifth refused PASS");
 }
+fn drain(cert: &[u8], key: &[u8], ca: &[u8]) {
+    let s = listen(cert, key);
+    let addr = address(s);
+    let auth = format!("localhost:{}", addr.rsplit_once(':').unwrap().1);
+    let c = connect(ca, "localhost", &addr);
+    assert!(s > 0 && c > s);
+    let until = Instant::now() + Duration::from_secs(8);
+    let (mut sc, mut cc) = (0, 0);
+    while Instant::now() < until && (sc == 0 || cc == 0) {
+        drive(s, c);
+        while let Some(e) = event(s) {
+            assert_eq!(e.kind, 1);
+            sc = e.conn;
+        }
+        while let Some(e) = event(c) {
+            assert_eq!(e.kind, 1);
+            cc = e.conn;
+        }
+    }
+    assert!(sc > 0 && cc > 0);
+    let active = request(c, cc, &auth, "GET", "/active", true);
+    assert!(active > 0);
+    let mut active_s = 0;
+    while Instant::now() < until && active_s == 0 {
+        drive(s, c);
+        while let Some(e) = event(s) {
+            if e.kind == 2 {
+                active_s = e.id;
+                assert_eq!(get_field(&e.data, ":path"), "/active");
+            }
+        }
+    }
+    assert!(active_s > 0);
+    assert_eq!(wang_h3_begin_drain(c), -2);
+    assert_eq!(wang_h3_begin_drain(s), 1);
+    assert_eq!(wang_h3_begin_drain(s), 1);
+    assert!(wang_h3_status(s) & 16 != 0);
+    for _ in 0..20 {
+        drive(s, c);
+        while let Some(e) = event(s) {
+            assert_ne!(e.kind, 2);
+        }
+    }
+    let denied = request(c, cc, &auth, "GET", "/must-not", true);
+    let late = connect(ca, "localhost", &addr);
+    assert!(late > 0);
+    let mut late_failed = false;
+    let mut denied_done = denied < 0;
+    let mut received = 0;
+    let mut sent = 0;
+    let mut header = false;
+    let mut end = false;
+    let mut trailer_sent = false;
+    let mut trailer_seen = false;
+    while Instant::now() < until && !(end && late_failed && denied_done) {
+        drive(s, c);
+        let late_status = wang_h3_drive(late, 1);
+        while let Some(e) = event(late) {
+            assert_eq!(e.kind, 9);
+            late_failed = true;
+        }
+        if late_status & 4 != 0 {
+            assert!(late_failed);
+        }
+        while let Some(e) = event(s) {
+            assert_ne!(e.kind, 2, "admitted after drain");
+        }
+        if !header {
+            let n = response(s, active_s, false);
+            if n == 1 {
+                header = true;
+            } else {
+                assert_eq!(n, -1);
+            }
+        }
+        if header && sent < 32768 {
+            let n = data(s, active_s, &pattern(sent), false);
+            if n > 0 {
+                sent += n as usize;
+            } else {
+                assert_eq!(n, -1);
+            }
+        }
+        if sent == 32768 && !trailer_sent {
+            let n = trailers(s, active_s, "x-drain-proof");
+            if n == 1 {
+                trailer_sent = true;
+            } else {
+                assert_eq!(n, -1);
+            }
+        }
+        while let Some(e) = event(c) {
+            if e.id == denied && denied > 0 {
+                assert_eq!(e.kind, 7);
+                denied_done = true;
+                continue;
+            }
+            assert_eq!(e.id, active);
+            if e.kind == 4 {
+                verify(&e.data, &mut received);
+                assert_eq!(wang_h3_consume(c, e.id, e.data.len() as i32), 1);
+            }
+            if e.kind == 5 {
+                assert_eq!(get_field(&e.data, "x-drain-proof"), "complete");
+                trailer_seen = true;
+            }
+            if e.kind == 6 {
+                end = true;
+            }
+        }
+    }
+    assert!(end && late_failed && denied_done && trailer_seen && received == 32768 && trailer_sent);
+    assert_eq!(wang_h3_close(late), 1);
+    assert_eq!(wang_h3_close_connection(c, cc), 1);
+    assert_eq!(wang_h3_close(c), 1);
+    let mut closed = false;
+    while Instant::now() < until && !closed {
+        wang_h3_drive(s, 1);
+        while let Some(e) = event(s) {
+            if e.kind == 8 {
+                closed = true;
+            }
+        }
+    }
+    assert!(closed);
+    assert_eq!(wang_h3_close(s), 1);
+    println!("H3 begin drain rejects new conns/streams, mature GOAWAY, active 32KiB/trailer and cooperative peer close PASS");
+}
 fn main() {
     let args: Vec<_> = std::env::args().collect();
     assert_eq!(args.len(), 2);
@@ -562,6 +690,7 @@ fn main() {
     let wrong = fs::read(d.join("untrusted.der")).unwrap();
     positive(&cert, &key, &ca);
     connection_cap(&cert, &key, &ca);
+    drain(&cert, &key, &ca);
     negative(&cert, &key, &wrong, "localhost");
     negative(&cert, &key, &ca, "wrong.invalid");
     println!("H3 API endpoint cap and CA/name negatives PASS");

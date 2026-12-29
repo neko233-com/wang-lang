@@ -74,6 +74,7 @@ struct OpenCmd {
 struct Connection {
     transport: quinn::Connection,
     requests: Option<mpsc::Sender<OpenCmd>>,
+    drain: Option<watch::Sender<bool>>,
     opened: usize,
 }
 struct Stream {
@@ -98,6 +99,7 @@ struct State {
     space: Arc<Notify>,
     failed: bool,
     closed: bool,
+    accepting: bool,
 }
 impl State {
     fn new() -> Self {
@@ -110,6 +112,7 @@ impl State {
             space: Arc::new(Notify::new()),
             failed: false,
             closed: false,
+            accepting: true,
         }
     }
     fn id(&mut self) -> Option<i64> {
@@ -131,10 +134,14 @@ impl State {
     fn add_conn(
         &mut self,
         t: quinn::Connection,
-        _server: bool,
+        drain: Option<watch::Sender<bool>>,
         requests: Option<mpsc::Sender<OpenCmd>>,
     ) -> Option<i64> {
-        if self.closed || self.failed || self.connections.len() >= MAX_CONN {
+        if self.closed
+            || self.failed
+            || (drain.is_some() && !self.accepting)
+            || self.connections.len() >= MAX_CONN
+        {
             return None;
         }
         let id = self.id()?;
@@ -143,6 +150,7 @@ impl State {
             Connection {
                 transport: t,
                 requests,
+                drain,
                 opened: 0,
             },
         );
@@ -163,6 +171,9 @@ impl State {
             return None;
         }
         let c = self.connections.get(&conn)?;
+        if c.drain.is_some() && !self.accepting {
+            return None;
+        }
         if c.opened >= MAX_LIFETIME
             || self.streams.values().filter(|s| s.conn == conn).count() >= MAX_STREAMS
         {
@@ -306,11 +317,24 @@ impl State {
         self.reap(id);
         1
     }
+    fn begin_drain(&mut self) -> i32 {
+        if self.failed || self.closed {
+            return ERROR;
+        }
+        self.accepting = false;
+        for c in self.connections.values() {
+            if let Some(drain) = &c.drain {
+                let _ = drain.send(true);
+            }
+        }
+        1
+    }
     fn status(&self) -> i32 {
         (if self.events.is_empty() { 0 } else { 1 })
             | (if self.connections.is_empty() { 0 } else { 2 })
             | (if self.failed { 4 } else { 0 })
             | (if self.closed { 8 } else { 0 })
+            | (if !self.accepting { 16 } else { 0 })
     }
 }
 async fn publish(state: &Shared, event: Event) -> bool {
@@ -613,7 +637,7 @@ async fn client_conn(connection: quinn::Connection, state: Shared) {
         let Ok(mut s) = state.lock() else {
             return;
         };
-        s.add_conn(connection.clone(), false, Some(tx))
+        s.add_conn(connection.clone(), None, Some(tx))
     };
     let Some(id) = id else {
         connection.close(0u32.into(), b"connection cap");
@@ -658,11 +682,12 @@ async fn server_conn(connection: quinn::Connection, state: Shared) {
     else {
         return;
     };
+    let (drain_tx, mut drain_rx) = watch::channel(false);
     let id = {
         let Ok(mut s) = state.lock() else {
             return;
         };
-        s.add_conn(connection.clone(), true, None)
+        s.add_conn(connection.clone(), Some(drain_tx), None)
     };
     let Some(conn) = id else {
         connection.close(0u32.into(), b"connection cap");
@@ -683,7 +708,29 @@ async fn server_conn(connection: quinn::Connection, state: Shared) {
         return;
     }
     let resolving = Arc::new(Semaphore::new(MAX_STREAMS));
-    while let Ok(Some(resolver)) = engine.accept().await {
+    let mut draining = false;
+    let mut graceful_end = false;
+    loop {
+        let next = if !draining {
+            tokio::select! {
+                _=cancelled(&mut drain_rx)=>{
+                    draining=true;
+                    if engine.shutdown(0).await.is_err(){break;}
+                    continue;
+                }
+                next=engine.accept()=>next,
+            }
+        } else {
+            engine.accept().await
+        };
+        let resolver = match next {
+            Ok(Some(r)) => r,
+            Ok(None) => {
+                graceful_end = draining;
+                break;
+            }
+            Err(_) => break,
+        };
         let Ok(permit) = resolving.clone().try_acquire_owned() else {
             drop(resolver);
             continue;
@@ -746,6 +793,11 @@ async fn server_conn(connection: quinn::Connection, state: Shared) {
             tokio::spawn(server_recv(recv, state, conn, id, credit, cancel));
         });
     }
+    // GOAWAY does not prove every QUIC byte acknowledged. Retain the
+    // transport until the peer cooperatively closes; gateway bounds force.
+    if graceful_end {
+        let _ = connection.closed().await;
+    }
     finish_connection(&state, conn);
 }
 struct Endpoint {
@@ -754,6 +806,7 @@ struct Endpoint {
     state: Shared,
     owner: ThreadId,
     local: SocketAddr,
+    server: bool,
 }
 struct Registry {
     next: i64,
@@ -768,7 +821,7 @@ fn registry() -> &'static Mutex<Registry> {
         })
     })
 }
-fn add_endpoint(runtime: Runtime, udp: quinn::Endpoint, state: Shared) -> i64 {
+fn add_endpoint(runtime: Runtime, udp: quinn::Endpoint, state: Shared, server: bool) -> i64 {
     let Ok(local) = udp.local_addr() else {
         return ERROR as i64;
     };
@@ -788,6 +841,7 @@ fn add_endpoint(runtime: Runtime, udp: quinn::Endpoint, state: Shared) -> i64 {
             state,
             owner: std::thread::current().id(),
             local,
+            server,
         },
     );
     id
@@ -878,6 +932,13 @@ pub unsafe extern "C" fn wang_h3_listen(
     rt.spawn(async move {
         let slots = Arc::new(Semaphore::new(MAX_CONN));
         while let Some(incoming) = accept.accept().await {
+            if !state2
+                .lock()
+                .is_ok_and(|s| s.accepting && !s.failed && !s.closed)
+            {
+                incoming.refuse();
+                continue;
+            }
             let Ok(permit) = slots.clone().try_acquire_owned() else {
                 incoming.refuse();
                 continue;
@@ -891,7 +952,7 @@ pub unsafe extern "C" fn wang_h3_listen(
             });
         }
     });
-    add_endpoint(rt, udp, state)
+    add_endpoint(rt, udp, state, true)
 }
 #[no_mangle]
 pub unsafe extern "C" fn wang_h3_connect(
@@ -936,7 +997,7 @@ pub unsafe extern "C" fn wang_h3_connect(
             Err(_) => fail(&state2, INTERNAL_CODE),
         }
     });
-    add_endpoint(rt, udp, state)
+    add_endpoint(rt, udp, state, false)
 }
 #[no_mangle]
 pub extern "C" fn wang_h3_drive(h: i64, millis: i32) -> i32 {
@@ -1144,6 +1205,18 @@ pub extern "C" fn wang_h3_cancel(h: i64, id: i64) -> i32 {
 #[no_mangle]
 pub extern "C" fn wang_h3_close_connection(h: i64, id: i64) -> i32 {
     with_state(h, ERROR, |s| s.close_conn(id, 0))
+}
+#[no_mangle]
+pub extern "C" fn wang_h3_begin_drain(h: i64) -> i32 {
+    with_endpoint(h, ERROR, |ep| {
+        if !ep.server {
+            return ERROR;
+        }
+        ep.state
+            .lock()
+            .map(|mut s| s.begin_drain())
+            .unwrap_or(ERROR)
+    })
 }
 #[no_mangle]
 pub extern "C" fn wang_h3_close(h: i64) -> i32 {

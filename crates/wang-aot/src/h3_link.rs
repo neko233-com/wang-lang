@@ -7,14 +7,20 @@ pub(super) fn supported(target: &Triple) -> bool {
         && target.environment == Environment::Musl
         && target.architecture == target_lexicon::Architecture::X86_64
 }
-pub(super) fn required(obj: &Path) -> Result<bool, AotError> {
+fn imported(obj: &Path, symbol: &str) -> Result<bool, AotError> {
     let bytes =
         fs::read(obj).map_err(|e| AotError::config(format!("cannot inspect H3 imports: {e}")))?;
     let file = object::File::parse(bytes.as_slice())
         .map_err(|e| AotError::config(format!("cannot inspect H3 object imports: {e}")))?;
     Ok(file
         .symbols()
-        .any(|s| s.is_undefined() && s.name().is_ok_and(|n| n == "wang_h3_op")))
+        .any(|s| s.is_undefined() && s.name().is_ok_and(|n| n == symbol)))
+}
+pub(super) fn drain_required(obj: &Path) -> Result<bool, AotError> {
+    imported(obj, "wang_h3_drain_op")
+}
+pub(super) fn required(obj: &Path) -> Result<bool, AotError> {
+    Ok(imported(obj, "wang_h3_op")? || drain_required(obj)?)
 }
 #[derive(Clone, Copy)]
 pub(super) enum Operand {
@@ -54,6 +60,7 @@ pub(super) fn operation(name: &str) -> Option<Operation> {
         "Net.H3Cancel" => (11, &[Integer, Integer]),
         "Net.H3CloseConnection" => (12, &[Integer, Integer]),
         "Net.H3Close" => (13, &[Integer]),
+        "Net.H3BeginDrain" => (14, &[Integer]),
         _ => return None,
     };
     Some(Operation { code, operands })
@@ -106,13 +113,18 @@ impl Inputs {
         }
         let archive = archive_env("WANG_H3_STATIC_ARCHIVE")?;
         let unwind = archive_env("WANG_H3_UNWIND_ARCHIVE")?;
-        let source=concat!("#include <stdint.h>\n#include <stddef.h>\n#include <limits.h>\n","typedef struct TWangStr { char *data; size_t len, cap, owner_len; struct TWangStr *owner; } TWangStr;\n",include_str!("h3_runtime.inc"));
+        let plain=concat!("#include <stdint.h>\n#include <stddef.h>\n#include <limits.h>\n","typedef struct TWangStr { char *data; size_t len, cap, owner_len; struct TWangStr *owner; } TWangStr;\n",include_str!("h3_runtime.inc"));
+        let source = if drain_required(obj)? {
+            format!("#define WANG_H3_DRAIN 1\n{plain}")
+        } else {
+            plain.to_string()
+        };
         let mut hash = DefaultHasher::new();
         source.hash(&mut hash);
         target.to_string().hash(&mut hash);
         runtime_c_flags(target).hash(&mut hash);
         let shim = cache.join(format!("runtime_h3_{:016x}.o", hash.finish()));
-        runtime_cache::materialize(&shim, source, |from, to| {
+        runtime_cache::materialize(&shim, &source, |from, to| {
             compile_c(from, to, &[], target, cross, "")
         })?;
         Ok(Some(Self {

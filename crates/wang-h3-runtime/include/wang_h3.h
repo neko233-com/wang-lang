@@ -21,6 +21,8 @@ int32_t wang_h3_trailers(int64_t endpoint,int64_t stream,const uint8_t *metadata
 int32_t wang_h3_consume(int64_t endpoint,int64_t stream,int32_t count);
 int32_t wang_h3_cancel(int64_t endpoint,int64_t stream);
 int32_t wang_h3_close_connection(int64_t endpoint,int64_t connection);
+/* Server endpoint stop admission + mature GOAWAY; caller bounds peer wait. */
+int32_t wang_h3_begin_drain(int64_t endpoint);
 int32_t wang_h3_close(int64_t endpoint);
 #ifdef __cplusplus
 }

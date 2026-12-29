@@ -7439,7 +7439,7 @@ impl Checker {
             "Net.H3Listen" => simple(self,args,&[Type::Bytes,Type::Bytes,Type::Str],Type::Int(IntTy::I64)),
             "Net.H3Connect" => simple(self,args,&[Type::Bytes,Type::Str,Type::Str],Type::Int(IntTy::I64)),
             "Net.H3Drive" => simple(self,args,&[Type::Int(IntTy::I64),Type::Int(IntTy::I32)],Type::Int(IntTy::I32)),
-            "Net.H3Status" | "Net.H3Close" => simple(self,args,&[Type::Int(IntTy::I64)],Type::Int(IntTy::I32)),
+            "Net.H3Status" | "Net.H3Close" | "Net.H3BeginDrain" => simple(self,args,&[Type::Int(IntTy::I64)],Type::Int(IntTy::I32)),
             "Net.H3LocalAddr" | "Net.H3NextEvent" => simple(self,args,&[Type::Int(IntTy::I64),Type::Bytes,Type::Int(IntTy::I64),Type::Int(IntTy::I64)],Type::Int(IntTy::I32)),
             "Net.H3Request" => simple(self,args,&[Type::Int(IntTy::I64),Type::Int(IntTy::I64),Type::Bytes,Type::Int(IntTy::I64),Type::Int(IntTy::I64),Type::Bool],Type::Int(IntTy::I64)),
             "Net.H3Response" | "Net.H3Data" => simple(self,args,&[Type::Int(IntTy::I64),Type::Int(IntTy::I64),Type::Bytes,Type::Int(IntTy::I64),Type::Int(IntTy::I64),Type::Bool],Type::Int(IntTy::I32)),
