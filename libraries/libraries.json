@@ -745,12 +745,12 @@
       "path": "libraries/wang-nats",
       "remote": "https://github.com/neko233-com/wang-nats.git",
       "tag": null,
-      "published_main": "ce43f5a6b7bfdc7a03e8a52c6a1bd1d00489abb8",
+      "published_main": "18cc6cdcf55b4fda8ac370b01bb53cef18429f9d",
       "local_only": false,
       "status": "partial",
       "aot": "partial",
-      "tests": 10,
-      "description": "Bounded synchronous Core NATS client with 8 KiB carry and binary-safe frames; local TCP peer only, no real broker, TLS/auth or JetStream"
+      "tests": 19,
+      "description": "Bounded synchronous Core NATS, nonblocking deadline transport, publisher flush, subscription identity and absolute delivery limits; local TCP fake peer, no live broker/TLS/auth/JetStream"
     },
     {
       "name": "wang-elasticsearch",

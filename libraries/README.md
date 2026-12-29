@@ -227,3 +227,18 @@ was left untouched.
 | [wang-bytes 44e15f7](https://github.com/neko233-com/wang-bytes/commit/44e15f7b388dbb69010033fe22d0ef0464b548de) | 1 / 1 | Pure Wang hex byte readers/writers with signed and unsigned endian helpers. |
 | [wang-protobuf 804bfc3](https://github.com/neko233-com/wang-protobuf/commit/804bfc3f65f86f2b2292c3a4b2f49edf7e25feae) | 9 / 9 | Proto3 wire codec, full unsigned/signed bit preservation, malformed wire rejection; dependency locked at canonical wang-bytes commit, no schema compiler. |
 | [wang-jobs dffe464](https://github.com/neko233-com/wang-jobs/commit/dffe464d843431ff461396d123cc2dc33677598a) | 7 / 7 | Single-owner memory queue with lease heartbeat, fencing tokens, idempotency and retry limits; no durable/distributed scheduler. |
+
+### NATS transport and subscription follow-up (2026-12-29)
+
+Three separately pushed verified main stages after the earlier canonical table:
+
+| NATS stage | Strict VM/native cases each | Boundary |
+|---|---:|---|
+| [3a7eba9](https://github.com/neko233-com/wang-nats/commit/3a7eba925683a4b5eb3ffb11d91ba98dafc883a6) | 14 | Bounded IPv4 connect, monotonic nonblocking operation deadlines, fail-close with no replay. |
+| [a652aed](https://github.com/neko233-com/wang-nats/commit/a652aed715918f1ff79d5d8923110b6bb96d6630) | 16 | Publisher-only PING/PONG flush barrier; fake TCP peer, not subscriber delivery. |
+| [18cc6cd](https://github.com/neko233-com/wang-nats/commit/18cc6cdcf55b4fda8ac370b01bb53cef18429f9d) | 19 | Bounded subscription identity, strictly increasing IDs, absolute message count, mismatch and late-cancel fail-close. |
+
+Latest catalog NATS source pin is 18cc6cd. The Mac arm64 local TCP fixtures
+are not a real broker, TLS, authentication, graceful subscription drain,
+concurrent dispatch, reconnect or Linux/Windows gate. The 4,096 active
+subscription cap is a source constraint, not a measured load claim.
