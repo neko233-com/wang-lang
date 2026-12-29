@@ -14,6 +14,8 @@ use crate::hybrid::slab::{NativeSlab, SlabError};
 use crate::hybrid::stackmap::{StackMap, StackMapError};
 use crate::hybrid::wire::{Reader, WireError, Writer};
 use crate::wanglib::ArchiveTarget;
+pub(crate) mod schema_type_map;
+pub use schema_type_map::{SchemaTypeMap,SchemaTypeEntry};
 
 /// 最终 WBC 线格式魔数（`WANGWBC1`）。
 pub const WBC_MAGIC: &[u8; 8] = b"WANGWBC1";
@@ -46,6 +48,7 @@ const SECTION_SCHEMA_DEFAULTS: u8 = 14;
 const SECTION_HOT_GRAPH: u8 = 15;
 const HOT_GRAPH_MARKER:&[u8]=b"wang.hot-graph.dag/1";
 const SECTION_HOT_GRAPH_COLLECTIONS:u8=16;
+const SECTION_HOT_SCHEMA_TYPE_MAP:u8=17;
 const HOT_COLLECTION_MARKER:&str="wang.hot-graph.collections/1";
 const MAX_HOT_GRAPH_GLOBALS:usize=4096;
 const MAX_SCHEMA_IDENTITIES: usize = 4096;
@@ -408,7 +411,7 @@ pub struct HotGraphGlobalEntry {
     /// Canonical collection descriptor, never an erased Ref tag.
     pub ty:String,
 }
-fn validate_graph_globals(globals:&[HotGraphGlobalEntry],entries:&[WbcSchemaIdentity],program:Option<&WbcProgram>)->Result<(),Lib2Error>{
+fn validate_graph_globals(globals:&[HotGraphGlobalEntry],entries:&[WbcSchemaIdentity],program:Option<&WbcProgram>,type_map:Option<&SchemaTypeMap>)->Result<(),Lib2Error>{
     if globals.len()>MAX_HOT_GRAPH_GLOBALS{
         return Err(Lib2Error::InvalidSchemaIdentities("typed hot collection global limit exceeded".into()));
     }
@@ -428,8 +431,8 @@ fn validate_graph_globals(globals:&[HotGraphGlobalEntry],entries:&[WbcSchemaIden
         if let Some(id)=shape.schema_id(){
             let module=modules.get(&global.module)
                 .ok_or_else(||Lib2Error::InvalidSchemaIdentities("typed hot collection module missing".into()))?;
-            if exact_graph_target(entries,id).is_none_or(|schema|schema.module!=*module){
-                return Err(Lib2Error::InvalidSchemaIdentities("typed hot collection root has no exact same-module target schema".into()));
+            if exact_graph_target(entries,id).is_none_or(|schema|schema.module!=*module && !type_map.is_some_and(|map|map.module_path(global.module)==Some(*module)&&map.namespace==schema.package_namespace)){
+                return Err(Lib2Error::InvalidSchemaIdentities("typed hot collection root has no exact same-package target schema".into()));
             }
         }
     }
@@ -460,8 +463,8 @@ fn validate_schema_identities(entries: &[WbcSchemaIdentity]) -> Result<(), Lib2E
             let shape=crate::hot_schema::graph::parse(text).ok_or_else(||
                 Lib2Error::InvalidSchemaIdentities("invalid nested hot field descriptor".into()))?;
             if entry.kind!="hot" || shape.schema_id().is_some_and(|target|
-                exact_graph_target(entries,target).is_none_or(|child|child.package_namespace!=entry.package_namespace||child.module!=entry.module)){
-                return Err(Lib2Error::InvalidSchemaIdentities("nested hot field has no exact same-module target schema".into()));
+                exact_graph_target(entries,target).is_none_or(|child|child.package_namespace!=entry.package_namespace)){
+                return Err(Lib2Error::InvalidSchemaIdentities("nested hot field has no exact same-package target schema".into()));
             }
         }
     }
@@ -601,9 +604,15 @@ pub struct Lib2Image {
     /// 与持久 schema 字段对应的已解析默认值（用于 WBC 热更新增字段迁移）。
     pub schema_defaults: Vec<WbcSchemaDefaultEntry>,
     pub hot_graph_globals:Vec<HotGraphGlobalEntry>,
+    pub schema_type_map:Option<SchemaTypeMap>,
 }
 
 impl Lib2Image {
+    pub(crate) fn validate_schema_type_map(&self)->Result<(),Lib2Error>{
+        schema_type_map::validate(self.schema_type_map.as_ref(),&self.schema_identities,&self.hot_graph_globals,self.program.as_ref(),&self.image)?;
+        validate_graph_globals(&self.hot_graph_globals,&self.schema_identities,self.program.as_ref(),self.schema_type_map.as_ref())
+    }
+
     /// 构造并校验。栈图数量必须等于字节码方法数量；程序段按下标边界校验。
     pub fn new(
         target: ArchiveTarget,
@@ -638,6 +647,7 @@ impl Lib2Image {
             schema_identities: Vec::new(),
             schema_defaults: Vec::new(),
             hot_graph_globals:Vec::new(),
+            schema_type_map:None,
         })
     }
 
@@ -770,7 +780,7 @@ impl Lib2Image {
             sections.push((SECTION_SCHEMA_DEFAULTS, payload.buf));
         }
 
-        validate_graph_globals(&self.hot_graph_globals,&self.schema_identities,self.program.as_ref())?;
+        self.validate_schema_type_map()?;
         let collections=collection_graph_fields(&self.schema_identities)||!self.hot_graph_globals.is_empty();
         if has_nested_hot_graph(&self.schema_identities)||collections{
             sections.push((SECTION_HOT_GRAPH,HOT_GRAPH_MARKER.to_vec()));
@@ -782,6 +792,7 @@ impl Lib2Image {
             for entry in &self.hot_graph_globals{payload.u32(entry.slot);payload.str(&entry.ty);}
             sections.push((SECTION_HOT_GRAPH_COLLECTIONS,payload.buf));
         }
+        if let Some(map)=&self.schema_type_map{sections.push((SECTION_HOT_SCHEMA_TYPE_MAP,map.encode()));}
 
         let mut out = Vec::new();
         out.extend_from_slice(WBC_MAGIC);
@@ -848,7 +859,8 @@ impl Lib2Image {
         let mut defaults_bytes: Option<Vec<u8>> = None;
         let mut graph_marker: Option<Vec<u8>> = None;
         let mut collection_bytes:Option<Vec<u8>>=None;
-        let mut seen = [false; 17];
+        let mut type_map_bytes:Option<Vec<u8>>=None;
+        let mut seen = [false; 18];
         while r.remaining() > 0 {
             let id = r.u8()?;
             if id == 0 || id as usize >= seen.len() {
@@ -881,6 +893,7 @@ impl Lib2Image {
                 SECTION_SCHEMA_DEFAULTS => defaults_bytes = Some(payload.to_vec()),
                 SECTION_HOT_GRAPH => graph_marker=Some(payload.to_vec()),
                 SECTION_HOT_GRAPH_COLLECTIONS=>collection_bytes=Some(payload.to_vec()),
+                SECTION_HOT_SCHEMA_TYPE_MAP=>type_map_bytes=Some(payload.to_vec()),
                 // 可选段：assets 未识别时跳过，不参与校验。
                 SECTION_ASSETS => {}
                 _ => return Err(Lib2Error::UnknownSection(id)),
@@ -1017,9 +1030,10 @@ impl Lib2Image {
             let mut entries=Vec::with_capacity(count.min(64));
             for _ in 0..count{entries.push(HotGraphGlobalEntry{slot:cr.u32()?,ty:cr.str()?});}
             if cr.remaining()!=0{return Err(Lib2Error::InvalidSchemaIdentities("trailing typed hot collection section bytes".into()));}
-            validate_graph_globals(&entries,&lib.schema_identities,lib.program.as_ref())?;
             lib.hot_graph_globals=entries;
         }
+        lib.schema_type_map=type_map_bytes.as_deref().map(SchemaTypeMap::decode).transpose()?;
+        lib.validate_schema_type_map()?;
         let collections=collection_graph_fields(&lib.schema_identities)||!lib.hot_graph_globals.is_empty();
         if collections!=has_collection_section{
             return Err(Lib2Error::InvalidSchemaIdentities("required typed hot collection feature section missing or unexpected".into()));

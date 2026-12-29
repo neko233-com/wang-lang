@@ -276,7 +276,7 @@ fn read_schema<'a>(
 }
 
 /// Nested marked class fields carry a persistent target schema identity,
-/// never a display name or a loader's module/type ordinal. Only same-module
+/// never a display name or a loader's module/type ordinal. Only same-package
 /// marked classes pass the declaration check above; both share the package namespace.
 pub(crate) fn field_identity_type(project:&CheckedProject,namespace:&str,ty:&Type)->String {
     match ty {
@@ -318,7 +318,7 @@ pub(crate) fn check(project: &CheckedProject) -> Vec<Diagnostic> {
                 for field in schema.fields.values() {
                     if !graph::valid_field(project,def.module,field.ty) {
                         diagnostics.push(diag(project,def.module,schema.span,INVALID,
-                            format!("{}.{} requires supported scalar or List/Map<string,...> with same-module concrete @WangSchema class leaves",def.name,field.name)));
+                            format!("{}.{} requires supported scalar or List/Map<string,...> with same-package concrete @WangSchema class leaves",def.name,field.name)));
                     }
                 }
                 if let Some(first) = ids.insert(schema.id, def) {

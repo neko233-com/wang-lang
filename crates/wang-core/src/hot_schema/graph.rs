@@ -70,11 +70,22 @@ pub(crate) fn target(ty:&Type)->Option<&str>{
 }
 pub(crate) fn valid_field(project:&CheckedProject,module:usize,ty:&Type)->bool{
     supported(ty)&&target(ty).is_none_or(|key|project.structs.get(key).is_some_and(|def|
-        def.module==module&&!def.is_value&&def.type_params.is_empty()&&def.generic_instance.is_none()
+        project.modules[def.module].package_root==project.modules[module].package_root&&!def.is_value&&def.type_params.is_empty()&&def.generic_instance.is_none()
             &&matches!(super::read(def),Ok(Some(_)))))
 }
 pub(crate) fn collection_feature(project:&CheckedProject)->bool{
     project.structs.values().any(|def|super::read(def).ok().flatten().is_some_and(|schema|
         schema.fields.values().any(|field|collection(field.ty))))
     ||project.globals.values().any(|g|g.hot&&collection(&g.ty)&&target(&g.ty).is_some()&&valid_field(project,g.module,&g.ty))
+}
+
+/// The WBC exact type map is needed when the old simple-name graph identity
+/// cannot distinguish module ownership, including direct hot global roots.
+pub(crate) fn type_map_feature(project:&CheckedProject)->bool{
+    let cross=|module,ty:&Type|target(ty).and_then(|key|project.structs.get(key)).is_some_and(|def|def.module!=module&&valid_field(project,module,ty));
+    let mut counts=std::collections::BTreeMap::new();
+    for def in project.structs.values(){*counts.entry(def.name.as_str()).or_insert(0usize)+=1;}
+    project.structs.values().any(|def|super::read(def).ok().flatten().is_some_and(|schema|
+        counts.get(def.name.as_str()).copied().unwrap_or(0)>1||schema.fields.values().any(|field|cross(def.module,field.ty))))
+        ||project.globals.values().any(|g|g.hot&&cross(g.module,&g.ty))
 }

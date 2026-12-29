@@ -21,7 +21,8 @@ pub(super) struct Migration {
     edges:usize,
 }
 pub(super) fn schema_type<'a>(lib:&'a LoadedLib,schema:&WbcSchemaIdentity,path:&str)->Result<&'a TypeDef,VmModuleError>{
-    let Some(def)=lib.symbols().type_by_name(&schema.class).and_then(|id|lib.symbols().type_def(id))
+    let handle=if let Some(map)=&lib.schema_type_map {map.handle(&schema.schema_id)}else{lib.symbols().type_by_name(&schema.class)};
+    let Some(def)=handle.and_then(|id|lib.symbols().type_def(id))
         else {return Err(hot_schema_bad(format!("`{path}`: schema class missing or ambiguous in image")));};
     if def.kind!=TypeKind::Class || def.fields.len()!=schema.fields.len() {
         return Err(hot_schema_bad(format!("`{path}`: schema class is ambiguous or field metadata incomplete")));
@@ -188,7 +189,7 @@ impl Migration{
                 };
                 out.push((name.to_string(),value));
             }
-            Ok(HostValue::wbc_obj(crate::value::Obj{key:new_schema.class.clone(),name:new_schema.class.clone(),fields:out},
+            Ok(HostValue::wbc_obj(crate::value::Obj{key:new_def.name.clone(),name:new_schema.class.clone(),fields:out},
                 new.symbols().nominal_namespace.clone(),new_def.id.0))
         })();
         self.active.remove(&id);

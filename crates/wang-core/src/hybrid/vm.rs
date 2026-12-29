@@ -407,12 +407,11 @@ impl LoadedSymbols {
         let mut types_by_name = HashMap::new();
         let mut ambiguous = HashSet::new();
         for ty in &image.types {
-            if ambiguous.contains(&ty.name) {
-                continue;
-            }
-            if types_by_name.insert(ty.name.clone(), ty.id).is_some() {
-                types_by_name.remove(&ty.name);
-                ambiguous.insert(ty.name.clone());
+            let display=crate::hybrid::container::schema_type_map::display(&ty.name);
+            if display!=ty.name{types_by_name.insert(ty.name.clone(),ty.id);}
+            if ambiguous.contains(display){continue;}
+            if types_by_name.insert(display.to_owned(),ty.id).is_some(){
+                types_by_name.remove(display);ambiguous.insert(display.to_owned());
             }
         }
         Self {
@@ -487,7 +486,7 @@ impl LoadedSymbols {
             if !receiver_def.interfaces.contains(&owner) {
                 return Err(VmError::Native(format!(
                     "virtual dispatch: type `{}` does not implement interface {}",
-                    receiver_def.name, owner.0
+                    crate::hybrid::container::schema_type_map::display(&receiver_def.name), owner.0
                 )));
             }
             return self
@@ -497,7 +496,7 @@ impl LoadedSymbols {
                 .ok_or_else(|| {
                     VmError::Native(format!(
                         "virtual dispatch: type `{}` has no method `{method_name}`",
-                        receiver_def.name
+                        crate::hybrid::container::schema_type_map::display(&receiver_def.name)
                     ))
                 });
         }
@@ -1679,6 +1678,7 @@ pub struct LoadedLib {
     /// 与持久 schema 字段对应的已解析默认值（来自可选 section 14）。
     schema_defaults: Vec<crate::hybrid::container::WbcSchemaDefaultEntry>,
     hot_graph_globals:Vec<crate::hybrid::container::HotGraphGlobalEntry>,
+    schema_type_map:Option<crate::hybrid::container::SchemaTypeMap>,
     collection_graph:bool,
     /// 可选首发包 native slab（热更准入拒绝携带 slab 的包）。
     native_slab: Option<NativeSlab>,
@@ -1948,6 +1948,7 @@ impl LoadedLib {
     }
 
     pub fn from_image(lib: Lib2Image) -> Result<Self, VmModuleError> {
+        lib.validate_schema_type_map().map_err(VmModuleError::Load)?;
         // 导出表自洽：方法导出必须能在方法表中解析。
         let mut exports = HashMap::new();
         for e in &lib.image.exports {
@@ -2069,6 +2070,7 @@ impl LoadedLib {
         let schema_defaults = lib.schema_defaults.clone();
         let collection_graph=crate::hybrid::container::collection_graph_fields(&lib.schema_identities)||!lib.hot_graph_globals.is_empty();
         let hot_graph_globals=lib.hot_graph_globals.clone();
+        let schema_type_map=lib.schema_type_map.clone();
         Ok(Self {
             target: lib.target,
             image: lib.image,
@@ -2082,6 +2084,7 @@ impl LoadedLib {
             schema_identities,
             schema_defaults,
             hot_graph_globals,
+            schema_type_map,
             collection_graph,
             native_slab: lib.native_slab,
             fallback,
@@ -2609,7 +2612,7 @@ fn validate_hot_schema_evolution(old_lib: &LoadedLib, new_lib: &LoadedLib) -> Re
             .image()
             .types
             .iter()
-            .any(|ty| ty.kind == crate::hybrid::image::TypeKind::Class && ty.name == new.class)
+            .any(|ty| ty.kind == crate::hybrid::image::TypeKind::Class && crate::hybrid::container::schema_type_map::display(&ty.name) == new.class)
         {
             return Err(hot_schema_bad(format!(
                 "hot schema marking cannot be added to existing class `{}`; load cold",
@@ -2685,7 +2688,12 @@ fn migrate_wbc_hot_ref(
         return Ok(old_value);
     };
     let old_key=old_obj_rc.try_borrow().map_err(|_|hot_schema_bad(format!("`{path}`: borrowed hot object")))?.name.clone();
-    let Some(old_schema) = hot_schema_for_class(old_lib, &old_key, old_module)? else {
+    let exact_schema=if let Some(map)=old_lib.schema_type_map.as_ref(){
+        let tag=old_obj_rc.wbc_nominal.as_ref().filter(|(namespace,_)|Arc::ptr_eq(namespace,&old_lib.symbols().nominal_namespace));
+        tag.and_then(|(_,handle)|map.types.iter().find(|entry|entry.handle.0==*handle))
+            .and_then(|entry|old_lib.schema_identities().iter().find(|schema|schema.schema_id==entry.schema_id))
+    }else{hot_schema_for_class(old_lib,&old_key,old_module)?};
+    let Some(old_schema) = exact_schema else {
         if new_lib
             .schema_identities()
             .iter()
@@ -3528,7 +3536,7 @@ impl VmHost for HybridHost<'_> {
             .collect();
         let obj = Obj {
             key: def.name.clone(),
-            name: def.name.clone(),
+            name: crate::hybrid::container::schema_type_map::display(&def.name).to_owned(),
             fields,
         };
         let namespace = self.symbols.expect("checked object symbols").nominal_namespace.clone();
@@ -3966,7 +3974,7 @@ impl VmHost for HybridHost<'_> {
                                         {
                                             if let Some(def) = symbols.type_def(actual_handle) {
                                                 matches = def.interfaces.contains(&target_handle)
-                                                    || def.name == target.as_ref();
+                                                    || crate::hybrid::container::schema_type_map::display(&def.name) == target.as_ref();
                                             }
                                         }
                                     }

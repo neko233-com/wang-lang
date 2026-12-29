@@ -592,6 +592,21 @@ fn build_lib2_inner(
 ) -> Result<(Lib2Image, Vec<u8>, BuildReport), String> {
     let project = build.program.as_ref();
     let mut report = BuildReport::default();
+    let mut schema_type_map=if crate::hot_schema::graph::type_map_feature(project){
+        let root=&project.modules[project.entry].package_root;
+        let namespace=crate::manifest::Manifest::load(root).ok().and_then(|manifest|manifest.package.stable_id)
+            .filter(|id|crate::hot_schema::valid_id(id)).ok_or("E_HOT_SCHEMA_INVALID: nominal schema map requires package stable_id")?;
+        let mut modules=Vec::new();
+        for module in &project.modules{
+            if &module.package_root!=root{continue;}
+            let path=crate::stable_symbols::module_path(module)?;
+            if path!=logical_module_path(build,module){return Err("E_HOT_SCHEMA_INVALID: cross-package nominal graph requires root-local module provenance".into());}
+            modules.push((module.id as u32,path));
+        }
+        modules.sort_by_key(|module|module.0);
+        Some(crate::hybrid::container::SchemaTypeMap{namespace,modules,types:Vec::new()})
+    }else{None};
+
 
     let mut image = WangImage::new(ImageId(1), 1, WANGMETA_VERSION);
     for module in &project.modules {
@@ -705,10 +720,22 @@ fn build_lib2_inner(
             .iter()
             .filter_map(|ikey| type_handles.get(ikey).copied())
             .collect();
-        let hash = layout_hash(&def.name, TypeKind::Class, &layout, &fields_def);
+        let mapped=if let Some(map)=schema_type_map.as_ref(){
+            if let Ok(Some(schema))=crate::hot_schema::read(def){
+                let path=map.module_path(def.module as u32).ok_or("E_HOT_SCHEMA_INVALID: external package nominal schema map not supported")?;
+                let id=crate::stable_symbols::schema_identity_id(&map.namespace,"hot",schema.id);
+                let name=crate::hybrid::container::schema_type_map::qualified(&id,path,&def.name);
+                Some((id,name))
+            }else{None}
+        }else{None};
+        let name=mapped.as_ref().map(|(_,name)|name.clone()).unwrap_or_else(||def.name.clone());
+        let hash = layout_hash(&name, TypeKind::Class, &layout, &fields_def);
+        if let (Some(map),Some((schema_id,_)))=(schema_type_map.as_mut(),mapped){
+            map.types.push(crate::hybrid::container::SchemaTypeEntry{schema_id,module:def.module as u32,handle:type_handles[key],layout_hash:hash});
+        }
         image.types.push(TypeDef {
             id: type_handles[key],
-            name: def.name.clone(),
+            name,
             kind: TypeKind::Class,
             generic_params: 0,
             fields: fields_def,
@@ -1237,6 +1264,8 @@ fn build_lib2_inner(
     let (schema_identities, schema_defaults) = collect_wbc_schema_metadata(build);
     lib.schema_identities = schema_identities;
     lib.schema_defaults = schema_defaults;
+    if let Some(map)=schema_type_map.as_mut(){map.types.sort_by(|a,b|a.schema_id.cmp(&b.schema_id));}
+    lib.schema_type_map=schema_type_map;
     if crate::hot_schema::graph::collection_feature(project) {
         let mut namespaces:HashMap<PathBuf,Option<String>>=HashMap::new();
         let mut namespace=|module:usize|{

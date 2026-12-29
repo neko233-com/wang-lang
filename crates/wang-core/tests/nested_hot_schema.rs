@@ -191,7 +191,7 @@ fn nested_schema_metadata_requires_existing_target_identity(){
     let parent=forged.schema_identities.iter_mut().find(|s|s.declared_id=="game.room").unwrap();
     parent.fields[0].ty=Some(format!("schema:wsch1:{}","0".repeat(64)));
     let error=format!("{:?}",forged.encode().unwrap_err());
-    assert!(error.contains("nested hot field has no exact same-module target schema"),"{error}");
+    assert!(error.contains("nested hot field has no exact same-package target schema"),"{error}");
     let mut forged=wang_core::hybrid::container::Lib2Image::decode(&bytes).unwrap();
     let parent=forged.schema_identities.iter_mut().find(|s|s.declared_id=="game.room").unwrap();
     parent.fields[0].field_id=format!("wfld1:{}","0".repeat(64));

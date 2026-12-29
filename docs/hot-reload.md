@@ -423,9 +423,9 @@ tick = 2, log = edited
 
 ### 有界标记类 DAG 迁移
 
-同一模块内 `@WangSchema` 的直接 class 字段以目标持久 SchemaId 标识（section 13 的类型文本 `schema:wsch1:…`，不是类显示名或运行期类型序号）。保留编号可改名/重排，内层类可新增标量/字符串默认字段、移除且声明墓碑；修改目标类型、缺失/错误名义标识或新增嵌套引用（尚无显式对象默认迁移）拒绝。源码 VM 与 WBC 以旧对象地址为在途别名见证，迁移出独立新代有界 DAG：深度 32、4096 个标记节点、65536 条字段边，旧节点/自有 bytes、JSON 不原地改写，多个字段或 hot 全局共享的对象/缓冲仍共享一个新代副本。WBC 再验证旧/新镜像名义标签、每个字段的类型与精确目标；已加载图中环形、过深、超预算、借用冲突、无稳定标记、模糊同名类均拒绝。旧对象与句柄的原数据仍保留，不将旧标签解释为新代类型；未承诺通过当前代导出执行旧对象。失败不提交新代，普通 load 的句柄表在准备或安装失败后恢复。
+同一模块内 `@WangSchema` 的直接 class 字段以目标持久 SchemaId 标识（section 13 的类型文本 `schema:wsch1:…`，不是类显示名或运行期类型序号）。保留编号可改名/重排，内层类可新增标量/字符串默认字段、移除且声明墓碑；修改目标类型、缺失/错误名义标识或新增嵌套引用（尚无显式对象默认迁移）拒绝。源码 VM 与 WBC 以旧对象地址为在途别名见证，迁移出独立新代有界 DAG：深度 32、4096 个标记节点、65536 条字段边，旧节点/自有 bytes、JSON 不原地改写，多个字段或 hot 全局共享的对象/缓冲仍共享一个新代副本。WBC 再验证旧/新镜像名义标签、每个字段的类型与精确目标；已加载图中环形、过深、超预算、借用冲突、无稳定标记、旧式无精确映射的模糊同名类均拒绝。旧对象与句柄的原数据仍保留，不将旧标签解释为新代类型；未承诺通过当前代导出执行旧对象。失败不提交新代，普通 load 的句柄表在准备或安装失败后恢复。
 
-包含嵌套 schema 的归档必须携带 append-only section 15，固定 payload `wang.hot-graph.dag/1`。旧读取器拒绝未知 section 15；新读取器拒绝缺/多/损坏标记及非规范持久 SchemaId/FieldId。旧仅标量 section 13/14 归档不增加 section 15，保持既有字节契约，不改变 WBC / C ABI。此为热更 DAG，不是 `@WangRecord` 的新持久 wire 格式，不支持任意擦除类型的集合图、对象默认、跨模块同名图、循环迁移、签名安全 epoch / 原生嵌入宿主或跨进程持久化的全量验收。
+包含嵌套 schema 的归档必须携带 append-only section 15，固定 payload `wang.hot-graph.dag/1`。旧读取器拒绝未知 section 15；新读取器拒绝缺/多/损坏标记及非规范持久 SchemaId/FieldId。旧仅标量 section 13/14 归档不增加 section 15，保持既有字节契约，不改变 WBC / C ABI。此为热更 DAG，不是 `@WangRecord` 的新持久 wire 格式，section15 单独不支持任意擦除类型的集合图、对象默认、跨模块同名图（见 section17 扩展）、循环迁移、签名安全 epoch / 原生嵌入宿主或跨进程持久化的全量验收。
 
 证据：`cargo test -p wang-core --test nested_hot_schema` 6/6（实际源码 VM / WBC 两代，内层字段 ID 改名/墓碑/默认、对象及 bytes 别名、旧对象不变、晚期错误字段回滚和原句柄保留、添加嵌套引用拒绝、缺/错/多标记拒绝、仅标量归档字节往返与实际旧迁移）。运行时独立的 tagged self-cycle 单测 1/1 确认不是构造半提交节点再留下 Rc 环。Mac 实测；未外推 Windows/Linux 或原生引擎热更。
 
@@ -433,6 +433,14 @@ tick = 2, log = edited
 
 在上述同模块标记类 DAG 内，保留字段和 hot 全局现可使用递归 `List<T>`、`Map<string,T>`，其中 T 为布尔/数值/字符串/bytes/JSON、同模块标记类或上述有类型集合，描述符深度上限 8。全局 slot 的声明类型与稳定根身份核对后迁移，不从运行时擦除集合或显示名猜测元素类型；新增加的集合字段确定性地初始化为空，新增 class 引用仍拒绝。图迁移共享对象及集合别名备忘录，保留 Map 插入顺序，旧代不变；沿用深度 32、4096 节点、65536 边预算（Map 键和值均计入）。混合环、错误元素/重复键、描述符不一致或无描述符的擦除根拒绝且回滚。
 
-使用集合图的 WBC 必须携带 section 15 和 append-only section 16 `wang.hot-graph.collections/1`，后者以严格升序唯一 slot 绑定精确类型描述符（最多 4096 根）。旧读取器拒绝未知 section 16；新读取器拒绝缺失、损坏、额外标记，以及错误根 slot/类型/非规范身份，不改变既有 WBC/C ABI。旧直接 DAG 无 section 16 的归档仍可字节往返并实际迁移。此范围不等于跨模块、任意集合/对象图、持久 wire、原生签名宿主或跨进程热更完成。
+使用集合图的 WBC 必须携带 section 15 和 append-only section 16 `wang.hot-graph.collections/1`，后者以严格升序唯一 slot 绑定精确类型描述符（最多 4096 根）。旧读取器拒绝未知 section 16；新读取器拒绝缺失、损坏、额外标记，以及错误根 slot/类型/非规范身份，不改变既有 WBC/C ABI。旧直接 DAG 无 section 16 的归档仍可字节往返并实际迁移。section16 单独不等于跨模块（见 section17 扩展）、任意集合/对象图、持久 wire、原生签名宿主或跨进程热更完成。
 
 本机证据：`cargo test --locked -j1 -p wang-core --test typed_hot_schema_collections --test nested_hot_schema`：5/5 + 6/6。实际源码 VM/WBC 两代迁移覆盖 List/Map/嵌套集合、共享根和字段、顺序、字段新增空集合及标量默认、旧代句柄、伪造元素/重复键后的回滚、混合环、描述符和 section16 缺/错/多标记、旧直接 DAG 字节往返。未外推 Windows/Linux 或原生宿主。
+
+#### 同包跨模块精确名义图（section 17）
+
+同一根工程包内不同源模块可声明 `@WangSchema`，相互引用的直接字段、有类型 List/Map 与 hot 根保留精确持久目标。同名、相同字段布局的两个类也按各自 SchemaId 区分；模块导入重排产生不同的镜像内 ModuleId/TypeHandle 不影响已持久的目标身份。源码 VM 使用检查器的完整名义 key；WBC 使用必需 section 17 `wang.hot-schema.type-map/1` 将每个标记 SchemaId 一对一映射到候选镜像内的 TypeHandle、声明模块、布局哈希。构建器在对应 TypeDef 的内部名义名称中独立编码 SchemaId、稳定包相对模块路径、原显示名；布局哈希覆盖该名称，program 类型镜像同样绑定该名称和句柄。因此交换同名同布局的映射句柄、复制另一个布局哈希、伪造模块或移除映射（即使重算归档摘要）均拒绝。实际对象显示名仍为业务类名；只有内部类型元数据与名义 key 带限定身份。映射存在时不按显示名回退。
+
+Section 17 不改变 C ABI；旧仅简单唯一名称的归档不含该段、可字节往返，旧读取器拒绝未知 section 17。跨包/安装依赖的映射、任意擦除集合、环形迁移、可移植 @WangRecord 嵌套 wire、跨进程/签名宿主与原生引擎热更仍为独立门禁。此处验证的是归档内部一致性和迁移名义，不代替对任意重写整个归档/代码的签名认证。当前映射限制于根工程内的稳定包 ID 与精确包相对模块路径，不用宿主绝对路径作身份。
+
+本机证据：`cargo test --locked -j1 -p wang-core --test cross_module_hot_schema --test nested_hot_schema --test typed_hot_schema_collections --test wbc_hot_schema`，3/3 + 6/6 + 5/5 + 10/10 = 24/24。真实源码 VM/WBC 两代跨模块同名同布局、导入模块实际 ID 变化、字段 ID 迁移、集合/直接根别名、同名错误对象拒绝及旧句柄保持；section17 的实际线格式交换两个类型句柄和布局摘要并重算双重摘要后，解码/运行时装载均拒绝，原代继续读取；相邻旧格式与原迁移门禁通过。仅本机 Mac 的所列范围，不宣称 Windows/Linux 或原生宿主的完整热更验收。
