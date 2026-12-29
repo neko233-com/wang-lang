@@ -2145,6 +2145,985 @@
         "summary": "按受检有符号 64 位偏移读取一个原始文件窗口。",
         "details": "单窗最多 1 MiB，检查非负偏移及有符号加法溢出。短/空成功表示观察到 EOF，错误无部分数据，成功字节不走 JSON/hex。Result.Error 返回完整稳定错误类别。每次独立持有普通文件，无跨调用快照或零拷贝承诺。"
       }
+    },
+    {
+      "id": "sync::AtomicBool",
+      "en": {
+        "summary": "Checked atomic Boolean slot.",
+        "details": "Use atomic_bool; explicit memory order. Process-local atomicity, not a general mutable-object publication mechanism. Hosted POSIX uses a locked implementation rather than a proven weak-order benchmark."
+      },
+      "zh-CN": {
+        "summary": "受检布尔原子槽。",
+        "details": "用 atomic_bool 建立；内存序显式。进程内原子性，不是任意可变对象发布机制。POSIX 宿主实现采用锁，不据此承诺弱序性能。"
+      }
+    },
+    {
+      "id": "sync::AtomicBool.handle",
+      "en": {
+        "summary": "Internal AtomicBool runtime handle.",
+        "details": "Process-local registry token. Do not fabricate, modify, persist, or transfer it across processes; use the constructor and checked operations."
+      },
+      "zh-CN": {
+        "summary": "内部 AtomicBool 运行时句柄。",
+        "details": "进程内注册表标记。不要伪造、修改、持久化或跨进程传输；使用构造函数和受检操作。"
+      }
+    },
+    {
+      "id": "sync::AtomicI64",
+      "en": {
+        "summary": "Checked signed 64-bit atomic slot.",
+        "details": "Use atomic_i64; add/sub return the previous value. Explicit memory orders; process-local, no lock-free throughput promise."
+      },
+      "zh-CN": {
+        "summary": "受检有符号 64 位原子槽。",
+        "details": "用 atomic_i64 建立；add/sub 返回旧值。显式内存序，进程内，不承诺无锁吞吐。"
+      }
+    },
+    {
+      "id": "sync::AtomicI64.handle",
+      "en": {
+        "summary": "Internal AtomicI64 runtime handle.",
+        "details": "Process-local registry token. Do not fabricate, modify, persist, or transfer it across processes; use the constructor and checked operations."
+      },
+      "zh-CN": {
+        "summary": "内部 AtomicI64 运行时句柄。",
+        "details": "进程内注册表标记。不要伪造、修改、持久化或跨进程传输；使用构造函数和受检操作。"
+      }
+    },
+    {
+      "id": "sync::Barrier",
+      "en": {
+        "summary": "Reusable generational barrier.",
+        "details": "Construct with a positive participant count. Each generation releases together; timeout removes that arrival rather than contributing to a later generation."
+      },
+      "zh-CN": {
+        "summary": "可复用的代际屏障。",
+        "details": "以正的参与者数量创建。每轮同时放行；超时到达者不计入后续代际。"
+      }
+    },
+    {
+      "id": "sync::Barrier.handle",
+      "en": {
+        "summary": "Internal Barrier runtime handle.",
+        "details": "Process-local registry token. Do not fabricate, modify, persist, or transfer it across processes; use the constructor and checked operations."
+      },
+      "zh-CN": {
+        "summary": "内部 Barrier 运行时句柄。",
+        "details": "进程内注册表标记。不要伪造、修改、持久化或跨进程传输；使用构造函数和受检操作。"
+      }
+    },
+    {
+      "id": "sync::CondVar",
+      "en": {
+        "summary": "Condition notification associated with a held mutex.",
+        "details": "There is no accumulated notification credit; callers check the business predicate in a loop under the mutex. This is a host wait and occupies a worker."
+      },
+      "zh-CN": {
+        "summary": "与已持有互斥锁配合的条件通知。",
+        "details": "没有积累的通知额度，调用者须在锁内循环检查业务条件。宿主等待会占住 worker。"
+      }
+    },
+    {
+      "id": "sync::CondVar.handle",
+      "en": {
+        "summary": "Internal CondVar runtime handle.",
+        "details": "Process-local registry token. Do not fabricate, modify, persist, or transfer it across processes; use the constructor and checked operations."
+      },
+      "zh-CN": {
+        "summary": "内部 CondVar 运行时句柄。",
+        "details": "进程内注册表标记。不要伪造、修改、持久化或跨进程传输；使用构造函数和受检操作。"
+      }
+    },
+    {
+      "id": "sync::Mutex",
+      "en": {
+        "summary": "Non-reentrant process-local mutex.",
+        "details": "Use mutex() to create. Actual timed acquisition returns false instead of waiting indefinitely when budget expires; release the held mutex after the protected section."
+      },
+      "zh-CN": {
+        "summary": "不可重入的进程内互斥锁。",
+        "details": "使用 mutex() 创建。等待预算耗尽则返回 false；临界区结束后释放已持有的锁。"
+      }
+    },
+    {
+      "id": "sync::Mutex.handle",
+      "en": {
+        "summary": "Internal Mutex runtime handle.",
+        "details": "Process-local registry token. Do not fabricate, modify, persist, or transfer it across processes; use the constructor and checked operations."
+      },
+      "zh-CN": {
+        "summary": "内部 Mutex 运行时句柄。",
+        "details": "进程内注册表标记。不要伪造、修改、持久化或跨进程传输；使用构造函数和受检操作。"
+      }
+    },
+    {
+      "id": "sync::Once",
+      "en": {
+        "summary": "One-time claim flag, not an initialization-completion barrier.",
+        "details": "enter atomically claims the flag before the caller runs its body. Other callers do not wait for completion; done reports the claim. Arrange separate publication if data must be seen safely."
+      },
+      "zh-CN": {
+        "summary": "一次性认领标志，不是初始化完成屏障。",
+        "details": "enter 在调用者执行初始化体之前立即认领；其他调用者不等待完成；done 仅查看认领标志，需另行保证数据安全发布。"
+      }
+    },
+    {
+      "id": "sync::Once.handle",
+      "en": {
+        "summary": "Internal Once runtime handle.",
+        "details": "Process-local registry token. Do not fabricate, modify, persist, or transfer it across processes; use the constructor and checked operations."
+      },
+      "zh-CN": {
+        "summary": "内部 Once 运行时句柄。",
+        "details": "进程内注册表标记。不要伪造、修改、持久化或跨进程传输；使用构造函数和受检操作。"
+      }
+    },
+    {
+      "id": "sync::RwLock",
+      "en": {
+        "summary": "Reader/writer lock with waiting-writer admission priority.",
+        "details": "Multiple readers may hold it, writes are exclusive; registered waiting writers block new readers. No FIFO guarantee between writers."
+      },
+      "zh-CN": {
+        "summary": "写者等待优先的读写锁。",
+        "details": "可并发持有读锁，写锁独占；已登记的等待写者阻止新读者进入，不承诺写者 FIFO。"
+      }
+    },
+    {
+      "id": "sync::RwLock.handle",
+      "en": {
+        "summary": "Internal RwLock runtime handle.",
+        "details": "Process-local registry token. Do not fabricate, modify, persist, or transfer it across processes; use the constructor and checked operations."
+      },
+      "zh-CN": {
+        "summary": "内部 RwLock 运行时句柄。",
+        "details": "进程内注册表标记。不要伪造、修改、持久化或跨进程传输；使用构造函数和受检操作。"
+      }
+    },
+    {
+      "id": "sync::Semaphore",
+      "en": {
+        "summary": "Process-local counted permit primitive.",
+        "details": "Create with a nonnegative application-governed permit balance. acquire consumes one permit, release replenishes; do not use negative releases or rely on unproven overflow handling."
+      },
+      "zh-CN": {
+        "summary": "进程内计数许可原语。",
+        "details": "以非负许可数创建；acquire 消耗一个许可，release 补充许可。调用者不得负数归还或依赖未受证溢出行为。"
+      }
+    },
+    {
+      "id": "sync::Semaphore.handle",
+      "en": {
+        "summary": "Internal Semaphore runtime handle.",
+        "details": "Process-local registry token. Do not fabricate, modify, persist, or transfer it across processes; use the constructor and checked operations."
+      },
+      "zh-CN": {
+        "summary": "内部 Semaphore 运行时句柄。",
+        "details": "进程内注册表标记。不要伪造、修改、持久化或跨进程传输；使用构造函数和受检操作。"
+      }
+    },
+    {
+      "id": "sync::WaitGroup",
+      "en": {
+        "summary": "Reusable count-to-zero wait primitive.",
+        "details": "Register work before launching tasks, done decrements after work, all waiters observe count zero. Reuse only after prior observers return; not a general cross-thread mutable-object transfer."
+      },
+      "zh-CN": {
+        "summary": "可复用的归零等待组。",
+        "details": "先登记再启动任务，工作结束后 done，等待者观察计数归零。上一轮观察者返回后才复用，不直接跨线程传递可变对象。"
+      }
+    },
+    {
+      "id": "sync::WaitGroup.handle",
+      "en": {
+        "summary": "Internal WaitGroup runtime handle.",
+        "details": "Process-local registry token. Do not fabricate, modify, persist, or transfer it across processes; use the constructor and checked operations."
+      },
+      "zh-CN": {
+        "summary": "内部 WaitGroup 运行时句柄。",
+        "details": "进程内注册表标记。不要伪造、修改、持久化或跨进程传输；使用构造函数和受检操作。"
+      }
+    },
+    {
+      "id": "sync::Mutex.lock(int64)",
+      "en": {
+        "summary": "Acquire this non-reentrant mutex.",
+        "details": "Returns true on acquisition, false on timeout; timeout_ms<=0 polls once. Reacquiring one's own held lock does not mean recursive ownership."
+      },
+      "zh-CN": {
+        "summary": "获取不可重入互斥锁。",
+        "details": "获取返回 true，超时 false；timeout_ms<=0 只尝试一次。已持锁再次获取不代表递归所有权。"
+      }
+    },
+    {
+      "id": "sync::Mutex.unlock()",
+      "en": {
+        "summary": "Release the mutex held by the caller.",
+        "details": "Use only for a successful acquisition; invalid handle or invalid host state is reported through the facade error/panic."
+      },
+      "zh-CN": {
+        "summary": "释放调用者已持有的互斥锁。",
+        "details": "仅在成功获取后调用；无效句柄或宿主状态通过门面错误/panic 报告。"
+      }
+    },
+    {
+      "id": "sync::RwLock.read_lock(int64)",
+      "en": {
+        "summary": "Acquire a read share.",
+        "details": "Returns false when the time budget expires; nonpositive is a single poll. Waiting writers block admission of new readers."
+      },
+      "zh-CN": {
+        "summary": "获取共享读锁。",
+        "details": "超时 false，非正预算只轮询一次；已登记等待写者阻止新读者入场。"
+      }
+    },
+    {
+      "id": "sync::RwLock.write_lock(int64)",
+      "en": {
+        "summary": "Acquire exclusive write access.",
+        "details": "Waits for existing readers/writers to leave. A timed-out writer withdraws its waiting registration and cannot block future readers."
+      },
+      "zh-CN": {
+        "summary": "获取独占写锁。",
+        "details": "等待现有读者/写者退出；超时写者撤销等待登记，不能继续阻挡后续读者。"
+      }
+    },
+    {
+      "id": "sync::RwLock.read_unlock()",
+      "en": {
+        "summary": "Release one held read share.",
+        "details": "This matches read_lock; do not use write_unlock for a read acquisition."
+      },
+      "zh-CN": {
+        "summary": "释放已持有的一份读锁。",
+        "details": "与 read_lock 配对，不要对读锁使用 write_unlock。"
+      }
+    },
+    {
+      "id": "sync::RwLock.write_unlock()",
+      "en": {
+        "summary": "Release held exclusive write access.",
+        "details": "This matches write_lock and allows pending eligible admissions; no fabricated ownership or FIFO promise."
+      },
+      "zh-CN": {
+        "summary": "释放已持有的独占写锁。",
+        "details": "与 write_lock 配对，使合格等待者可继续竞争；不伪造持锁状态，不承诺 FIFO。"
+      }
+    },
+    {
+      "id": "sync::Semaphore.acquire(int64)",
+      "en": {
+        "summary": "Acquire one available permit.",
+        "details": "On true the count is decremented once; false on timeout leaves the count unchanged. Nonpositive budget polls once."
+      },
+      "zh-CN": {
+        "summary": "获取一个可用许可。",
+        "details": "成功 true 且计数减一；超时 false 保持计数不变。非正预算只轮询一次。"
+      }
+    },
+    {
+      "id": "sync::Semaphore.release(int64)",
+      "en": {
+        "summary": "Return the supplied number of permits.",
+        "details": "Caller supplies a valid positive count and balances its own acquisitions; wakes eligible waiters, no FIFO guarantee."
+      },
+      "zh-CN": {
+        "summary": "归还指定数量的许可。",
+        "details": "调用者传有效正数并维持自身获取/归还平衡；通知等待者，不承诺 FIFO。"
+      }
+    },
+    {
+      "id": "sync::CondVar.wait(Mutex,int64)",
+      "en": {
+        "summary": "Wait on a condition while using the supplied mutex.",
+        "details": "Caller must hold the mutex. The wait releases it atomically and reacquires it before returning; true notification or false timeout. Recheck the predicate."
+      },
+      "zh-CN": {
+        "summary": "使用给定互斥锁进行条件等待。",
+        "details": "必须先持锁；等待时原子释放，返回前重新获取。true 表示通知，false 超时；重新核对业务条件。"
+      }
+    },
+    {
+      "id": "sync::CondVar.signal()",
+      "en": {
+        "summary": "Notify one registered waiter.",
+        "details": "No waiter means no saved notification. Protect the associated predicate with the same mutex, not signal alone."
+      },
+      "zh-CN": {
+        "summary": "通知一名已登记等待者。",
+        "details": "没有等待者时不积累信号。应使用同一互斥锁保护业务条件，不能只依赖 signal。"
+      }
+    },
+    {
+      "id": "sync::CondVar.broadcast()",
+      "en": {
+        "summary": "Notify all currently registered waiters.",
+        "details": "Each waiter reacquires the mutex and must recheck its predicate. It is not a future subscription or durable event."
+      },
+      "zh-CN": {
+        "summary": "通知当前全部已登记等待者。",
+        "details": "每名等待者重新获取锁并核对条件；不是未来订阅或持久事件。"
+      }
+    },
+    {
+      "id": "sync::Once.enter()",
+      "en": {
+        "summary": "Try to claim the once flag.",
+        "details": "Exactly one first caller gets true, marks the claim immediately, and must run its own body. Others get false without waiting for that body."
+      },
+      "zh-CN": {
+        "summary": "尝试认领一次性标志。",
+        "details": "只有首个调用者 true，立即设置认领标志，须自己执行初始化；其他调用者 false，不等待初始化结束。"
+      }
+    },
+    {
+      "id": "sync::Once.done()",
+      "en": {
+        "summary": "Check whether once has been claimed.",
+        "details": "The name is historical: it does not prove initialization completed or establish publication of the caller's later writes. Use separate synchronization for completion."
+      },
+      "zh-CN": {
+        "summary": "查看一次性标志是否已认领。",
+        "details": "名称为历史约定，不证明初始化完成，也不会发布认领者之后的写入；完成需要独立同步。"
+      }
+    },
+    {
+      "id": "sync::WaitGroup.add(int64)",
+      "en": {
+        "summary": "Adjust this group's work count.",
+        "details": "Register work before launching workers. Keep application-managed count nonnegative; do not assume invalid balance/overflow is rejected identically by every backend."
+      },
+      "zh-CN": {
+        "summary": "调整等待组工作计数。",
+        "details": "启动 worker 前先登记工作量；保证计数非负，不假设各后端同样拒绝非法平衡/溢出。"
+      }
+    },
+    {
+      "id": "sync::WaitGroup.done()",
+      "en": {
+        "summary": "Mark one registered work item finished.",
+        "details": "Decrements by one and enables zero-count observers when applicable. Call exactly once per completed registered item; never over-complete."
+      },
+      "zh-CN": {
+        "summary": "标记一个已登记工作项完成。",
+        "details": "计数减一，归零时使观察者可返回。每个已登记项完成后只调用一次，不得超额完成。"
+      }
+    },
+    {
+      "id": "sync::WaitGroup.wait(int64)",
+      "en": {
+        "summary": "Observe work count reaching zero.",
+        "details": "True at zero, false on timeout; nonpositive polls without changing count. Multiple waiters can observe the same generation; reuse after they return."
+      },
+      "zh-CN": {
+        "summary": "观察工作计数归零。",
+        "details": "归零 true，超时 false；非正预算只轮询，不改计数。多观察者可以观察同一轮，均返回后再复用。"
+      }
+    },
+    {
+      "id": "sync::Barrier.wait(int64)",
+      "en": {
+        "summary": "Arrive at the current barrier generation.",
+        "details": "Returns 0 when the generation releases, -1 on timeout. Timed-out arrival is withdrawn; nonpositive budget polls once."
+      },
+      "zh-CN": {
+        "summary": "到达当前屏障代际。",
+        "details": "放行返回 0，超时 -1。超时到达撤销，不计入下一轮；非正预算只尝试。"
+      }
+    },
+    {
+      "id": "sync::AtomicI64.load(string)",
+      "en": {
+        "summary": "Read the current 64-bit value atomically.",
+        "details": "In checked VM/Win64 use relaxed, acquire or seq_cst; invalid order panics through the facade. Acquire observes qualifying release publication, not arbitrary shared-object safety."
+      },
+      "zh-CN": {
+        "summary": "原子读取当前 64 位值。",
+        "details": "受检 VM/Win64 支持 relaxed、acquire、seq_cst；非法内存序经门面 panic。acquire 可观察符合条件的 release 发布，不保证任意共享对象安全。"
+      }
+    },
+    {
+      "id": "sync::AtomicI64.store(int64,string)",
+      "en": {
+        "summary": "Atomically replace the signed 64-bit value.",
+        "details": "In checked VM/Win64 allow relaxed, release or seq_cst. Release publication pairs with an acquiring read of the written value."
+      },
+      "zh-CN": {
+        "summary": "原子替换有符号 64 位值。",
+        "details": "受检 VM/Win64 支持 relaxed、release、seq_cst。release 发布需与观察到该值的 acquire 读取配对。"
+      }
+    },
+    {
+      "id": "sync::AtomicI64.add(int64,string)",
+      "en": {
+        "summary": "Fetch-add the signed 64-bit slot.",
+        "details": "Returns the value before this read-modify-write. Checked VM/Win64 supports relaxed/acquire/release/acq_rel/seq_cst; no lock-free throughput claim."
+      },
+      "zh-CN": {
+        "summary": "对有符号 64 位槽执行 fetch-add。",
+        "details": "返回读改写之前的旧值。受检 VM/Win64 支持 relaxed/acquire/release/acq_rel/seq_cst，不声称无锁吞吐。"
+      }
+    },
+    {
+      "id": "sync::AtomicI64.sub(int64,string)",
+      "en": {
+        "summary": "Fetch-subtract the signed 64-bit slot.",
+        "details": "Returns the old value before subtraction; same explicit read-modify-write orders as add."
+      },
+      "zh-CN": {
+        "summary": "对有符号 64 位槽执行 fetch-sub。",
+        "details": "返回减法前的旧值；显式读改写内存序与 add 相同。"
+      }
+    },
+    {
+      "id": "sync::AtomicI64.cas(int64,int64,string)",
+      "en": {
+        "summary": "Strong compare-and-swap on the signed slot.",
+        "details": "Returns true only when expected matched and desired was installed. Checked failure order downgrades release to relaxed and acq_rel to acquire; failures do not write."
+      },
+      "zh-CN": {
+        "summary": "对有符号槽执行强比较交换。",
+        "details": "仅 expected 匹配且写入 desired 时 true。受检失败序 release 降为 relaxed、acq_rel 降为 acquire；失败不写入。"
+      }
+    },
+    {
+      "id": "sync::AtomicBool.load(string)",
+      "en": {
+        "summary": "Read the Boolean slot atomically.",
+        "details": "Checked VM/Win64 load orders: relaxed, acquire, seq_cst. Invalid operation/order combinations report a facade error."
+      },
+      "zh-CN": {
+        "summary": "原子读取布尔槽。",
+        "details": "受检 VM/Win64 读取支持 relaxed、acquire、seq_cst；非法操作/序组合通过门面报告错误。"
+      }
+    },
+    {
+      "id": "sync::AtomicBool.store(bool,string)",
+      "en": {
+        "summary": "Atomically store a Boolean.",
+        "details": "Checked VM/Win64 store orders: relaxed, release, seq_cst. Use release/acquire for an explicitly synchronized publication relation."
+      },
+      "zh-CN": {
+        "summary": "原子存储布尔值。",
+        "details": "受检 VM/Win64 写入支持 relaxed、release、seq_cst。显式同步发布使用 release/acquire 配对。"
+      }
+    },
+    {
+      "id": "sync::AtomicBool.cas(bool,bool,string)",
+      "en": {
+        "summary": "Strong Boolean compare-and-swap.",
+        "details": "True only if the expected value matched and replacement succeeded; same checked CAS failure-order downgrade as AtomicI64."
+      },
+      "zh-CN": {
+        "summary": "布尔强比较交换。",
+        "details": "expected 匹配且替换成功才 true；受检失败序降级规则与 AtomicI64 相同。"
+      }
+    },
+    {
+      "id": "sync::atomic_bool(bool)",
+      "en": {
+        "summary": "Create a process-local atomic Boolean initialized to the supplied value.",
+        "details": "Use explicit order for later operations; seq_cst is the recommended general default."
+      },
+      "zh-CN": {
+        "summary": "按给定初值创建进程内布尔原子量。",
+        "details": "后续操作显式给出内存序，常规默认推荐 seq_cst。"
+      }
+    },
+    {
+      "id": "sync::atomic_i64(int64)",
+      "en": {
+        "summary": "Create a process-local signed 64-bit atomic initialized to the supplied value.",
+        "details": "Use explicit ordering; fetch add/sub return previous values, not totals."
+      },
+      "zh-CN": {
+        "summary": "按给定初值创建进程内有符号 64 位原子量。",
+        "details": "显式内存序，fetch add/sub 返回旧值而非结果。"
+      }
+    },
+    {
+      "id": "sync::barrier(int64)",
+      "en": {
+        "summary": "Create a reusable barrier for a fixed positive participant count.",
+        "details": "Each successful generation releases after that many arrivals; timed-out arrivals do not count toward future generations."
+      },
+      "zh-CN": {
+        "summary": "创建固定正参与者数量的可复用屏障。",
+        "details": "成功代际在指定数量到达后放行；超时到达不计入后续轮。"
+      }
+    },
+    {
+      "id": "sync::condvar()",
+      "en": {
+        "summary": "Create a condition notification handle.",
+        "details": "Pair wait with a caller-held mutex and protected predicate; notifications are not stored credits."
+      },
+      "zh-CN": {
+        "summary": "创建条件通知句柄。",
+        "details": "wait 配合调用者已持有的互斥锁和受保护条件；通知不保存额度。"
+      }
+    },
+    {
+      "id": "sync::mutex()",
+      "en": {
+        "summary": "Create an unlocked non-reentrant mutex.",
+        "details": "Use a bounded timeout and release only after acquisition; process-local host handle."
+      },
+      "zh-CN": {
+        "summary": "创建未锁定的不可重入互斥锁。",
+        "details": "使用限时获取，仅成功后释放；进程内宿主句柄。"
+      }
+    },
+    {
+      "id": "sync::once()",
+      "en": {
+        "summary": "Create an initially unclaimed once flag.",
+        "details": "A successful enter claims the flag before initialization runs; no completion waiting mechanism is provided."
+      },
+      "zh-CN": {
+        "summary": "创建初始未认领的一次性标志。",
+        "details": "成功 enter 在初始化前认领；不提供等待完成机制。"
+      }
+    },
+    {
+      "id": "sync::rwlock()",
+      "en": {
+        "summary": "Create a reader/writer lock.",
+        "details": "Shared reads, exclusive writes, waiting-writer admission priority; no strict FIFO promise."
+      },
+      "zh-CN": {
+        "summary": "创建读写锁。",
+        "details": "共享读、独占写，等待写者入场优先；不承诺严格 FIFO。"
+      }
+    },
+    {
+      "id": "sync::semaphore(int64)",
+      "en": {
+        "summary": "Create a counted permit handle.",
+        "details": "Start with valid nonnegative application-managed permits; each acquire consumes one and release replenishes."
+      },
+      "zh-CN": {
+        "summary": "创建计数许可句柄。",
+        "details": "以调用者管理的有效非负许可数开始；每次获取消耗一份，归还补充。"
+      }
+    },
+    {
+      "id": "sync::wait_group()",
+      "en": {
+        "summary": "Create a wait group with zero initial count.",
+        "details": "Zero can be observed immediately; register work before scheduling and reuse only after previous waiters return."
+      },
+      "zh-CN": {
+        "summary": "创建初始计数为零的等待组。",
+        "details": "零可立即观察；调度前登记工作，旧等待者返回后才复用。"
+      }
+    },
+    {
+      "id": "framing::Decoder",
+      "en": {
+        "summary": "Stateful bounded length-prefix decoder.",
+        "details": "Select le, be or varint and a nonnegative max_payload. Holds partial header/payload across input chunks; no socket, no unbounded frame or caller-buffer retention."
+      },
+      "zh-CN": {
+        "summary": "有界长度前缀状态解码器。",
+        "details": "选择 le、be 或 varint 和非负 max_payload；跨输入块保留部分头/载荷，不是 socket 接口、不保留调用者缓冲区或无界帧。"
+      }
+    },
+    {
+      "id": "framing::Decoder.next(bytes,int32)",
+      "en": {
+        "summary": "Consume from an offset to the physical end of this chunk.",
+        "details": "Returns at most one owned completed frame; use Step.next to continue. Negative/out-of-range offset poisons this decoder. Prefer next_window when capacity exceeds logical bytes."
+      },
+      "zh-CN": {
+        "summary": "从偏移消费到该输入块实际末尾。",
+        "details": "最多返回一个独立完整帧；用 Step.next 继续。非法 offset 使解码器失败；容量大于有效字节时优先 next_window。"
+      }
+    },
+    {
+      "id": "framing::Decoder.next_window(bytes,int32,int32)",
+      "en": {
+        "summary": "Consume at most a logical input window.",
+        "details": "Offset+count are checked before consumption. Caller window failure is retryable and preserves partial state; malformed wire/oversize is sticky. One ready payload at most."
+      },
+      "zh-CN": {
+        "summary": "消费一个有界有效输入窗口。",
+        "details": "预检 offset+count；调用者窗口错误可重试且保留部分状态，非法线格式/超限则粘滞失败；最多一个就绪载荷。"
+      }
+    },
+    {
+      "id": "framing::Decoder.finish()",
+      "en": {
+        "summary": "Finish the stream and report remaining error code.",
+        "details": "Empty string means clean EOF; partial prefix/payload gives truncated_header/truncated_payload, prior failure remains sticky. Finishing prevents additional consumption."
+      },
+      "zh-CN": {
+        "summary": "结束输入并返回剩余错误码。",
+        "details": "空串表示干净 EOF；部分头/载荷返回 truncated_header/truncated_payload，既有错误保持；结束后不再消费输入。"
+      }
+    },
+    {
+      "id": "framing::FrameWindow",
+      "en": {
+        "summary": "Scalar description of one complete or incomplete caller window.",
+        "details": "No input reference is retained and no payload is copied. It describes the exact observed bytes only, not later mutations or ownership."
+      },
+      "zh-CN": {
+        "summary": "单个调用者窗口的标量完整/不完整描述。",
+        "details": "不保留输入引用，也不复制载荷。只描述观测字节，不承诺之后修改或所有权。"
+      }
+    },
+    {
+      "id": "framing::FrameWindow.ok",
+      "en": {
+        "summary": "Whether the observed window and framing state are accepted.",
+        "details": "True includes a valid but incomplete header/payload; consult ready before reading offsets."
+      },
+      "zh-CN": {
+        "summary": "观测窗口及帧状态是否接受。",
+        "details": "true 也涵盖合法但不完整的头/载荷；读取偏移前先查看 ready。"
+      }
+    },
+    {
+      "id": "framing::FrameWindow.ready",
+      "en": {
+        "summary": "Whether a complete bounded payload is present.",
+        "details": "True means payload_offset/count are immediately usable against the original caller buffer. False does not expose partial data."
+      },
+      "zh-CN": {
+        "summary": "完整有界载荷是否存在。",
+        "details": "true 时 payload_offset/count 可立即用于原调用者缓冲；false 不暴露部分载荷。"
+      }
+    },
+    {
+      "id": "framing::FrameWindow.code",
+      "en": {
+        "summary": "Stable reason string for non-ready/error states.",
+        "details": "Empty for a ready frame; incomplete_header/payload are retryable with more bytes, invalid window/limit/format or malformed prefix/too_large are rejection reasons."
+      },
+      "zh-CN": {
+        "summary": "非就绪/错误状态的原因码。",
+        "details": "完整帧为空串；incomplete_header/payload 在有更多字节时可重试，非法窗口/限额/格式、前缀错误或 too_large 则拒绝。"
+      }
+    },
+    {
+      "id": "framing::FrameWindow.next",
+      "en": {
+        "summary": "Absolute position following a ready frame.",
+        "details": "For ready frames it advances past header and payload; for other states remains the submitted offset. Do not treat incomplete as consumed."
+      },
+      "zh-CN": {
+        "summary": "完整帧后的绝对位置。",
+        "details": "ready 时越过头和载荷；否则为提交的原 offset。勿将不完整误作已消费。"
+      }
+    },
+    {
+      "id": "framing::FrameWindow.payload_offset",
+      "en": {
+        "summary": "Absolute payload start in the caller's original buffer.",
+        "details": "Only valid when ready. Read before changing/reusing the buffer; no borrowed view or retained reference is returned."
+      },
+      "zh-CN": {
+        "summary": "调用者原缓冲区中的载荷绝对起点。",
+        "details": "仅 ready 时有效。修改/复用缓冲前读取；不返回借用视图或保留引用。"
+      }
+    },
+    {
+      "id": "framing::FrameWindow.payload_count",
+      "en": {
+        "summary": "Complete payload byte count, excluding the prefix.",
+        "details": "Only meaningful when ready; may be zero for an empty valid frame. Unavailable result gives zero."
+      },
+      "zh-CN": {
+        "summary": "完整载荷字节数，不含前缀。",
+        "details": "仅 ready 时有意义；合法空帧可为零，不可用结果返回零。"
+      }
+    },
+    {
+      "id": "framing::Step",
+      "en": {
+        "summary": "Result from one stateful decoder consumption.",
+        "details": "Check ok then ready. next identifies the first unconsumed index in this chunk; a ready payload is independently owned."
+      },
+      "zh-CN": {
+        "summary": "一次状态解码消费的结果。",
+        "details": "先检查 ok 再检查 ready；next 标记当前输入未消费起点，ready 载荷独立所有。"
+      }
+    },
+    {
+      "id": "framing::Step.ok",
+      "en": {
+        "summary": "Whether this decoder step has no error.",
+        "details": "True for pending as well as ready; false means code explains caller error, finished state or sticky wire error."
+      },
+      "zh-CN": {
+        "summary": "该解码步骤是否无错误。",
+        "details": "pending 与 ready 都可为 true；false 时 code 描述调用者错误、结束或粘滞线错误。"
+      }
+    },
+    {
+      "id": "framing::Step.ready",
+      "en": {
+        "summary": "Whether exactly one complete frame payload is delivered.",
+        "details": "Empty frames can be ready with zero-byte payload. Pending steps must not be counted as complete."
+      },
+      "zh-CN": {
+        "summary": "是否交付恰好一个完整帧。",
+        "details": "空帧也可 ready 且载荷零字节；pending 不应计入完成。"
+      }
+    },
+    {
+      "id": "framing::Step.code",
+      "en": {
+        "summary": "Current decode error or empty string.",
+        "details": "Invalid caller window can be corrected; malformed wire/limit failures remain sticky, and calls after a clean finish return finished."
+      },
+      "zh-CN": {
+        "summary": "当前解码错误码或空串。",
+        "details": "非法调用窗口可纠正；非法线格式/超限保持粘滞，干净结束后的调用返回 finished。"
+      }
+    },
+    {
+      "id": "framing::Step.next",
+      "en": {
+        "summary": "First unconsumed byte index in this input chunk.",
+        "details": "Feed the remaining logical range from next for another frame; pending may have consumed part of its header/body."
+      },
+      "zh-CN": {
+        "summary": "当前输入块未消费的首字节索引。",
+        "details": "用 next 继续投递剩余有效窗口；pending 可能已消费部分头或载荷。"
+      }
+    },
+    {
+      "id": "framing::Step.payload",
+      "en": {
+        "summary": "Independent completed raw payload bytes.",
+        "details": "Read only when ready; no previous caller-buffer ownership retained. Pending/error uses an empty buffer, not partial payload."
+      },
+      "zh-CN": {
+        "summary": "完整独立原始载荷字节。",
+        "details": "仅 ready 时读取；不保留之前调用者缓冲的所有权。pending/error 为空缓冲而非部分载荷。"
+      }
+    },
+    {
+      "id": "framing::decoder(string,int32)",
+      "en": {
+        "summary": "Create a bounded incremental frame decoder.",
+        "details": "Accepts exactly le, be or varint and nonnegative max_payload; invalid configuration panics. Allocation for fragmented payload begins only on actual payload input."
+      },
+      "zh-CN": {
+        "summary": "创建有界增量帧解码器。",
+        "details": "只接受 le、be 或 varint 和非负 max_payload，配置错误 panic。碎片载荷在实际收到数据时才分配。"
+      }
+    },
+    {
+      "id": "framing::inspect_window(string,bytes,int32,int32,int32)",
+      "en": {
+        "summary": "Inspect one bounded length-prefixed frame without copying the payload.",
+        "details": "Checks caller range and max_payload; reads 4-byte LE/BE or up to 10-byte unsigned varint prefix. Valid incomplete returns ok=true ready=false without progress; retry same offset."
+      },
+      "zh-CN": {
+        "summary": "无载荷复制地检查一个有界长度前缀帧。",
+        "details": "检查调用窗口及 max_payload；读取四字节 LE/BE 或最多十字节无符号 varint 前缀。合法不完整返回 ok=true ready=false 且不前进，重试同 offset。"
+      }
+    },
+    {
+      "id": "framing::Decoder.body",
+      "en": {
+        "summary": "Partial owned payload storage.",
+        "details": "Filled only after actual fragmented payload input; do not replace or expose it; use delivered Step.payload."
+      },
+      "zh-CN": {
+        "summary": "部分载荷内部所有缓冲。",
+        "details": "实际碎片载荷到来后才填充；不要替换或暴露，使用交付的 Step.payload。"
+      }
+    },
+    {
+      "id": "framing::Decoder.closed",
+      "en": {
+        "summary": "Internal stream-finished marker.",
+        "details": "Set by finish; do not reopen by mutating the field."
+      },
+      "zh-CN": {
+        "summary": "内部流结束标志。",
+        "details": "由 finish 设置，不要通过修改此字段重新打开。"
+      }
+    },
+    {
+      "id": "framing::Decoder.expected",
+      "en": {
+        "summary": "Internal decoded expected payload length.",
+        "details": "Negative means still reading prefix; otherwise bounded payload count. Do not edit parser state."
+      },
+      "zh-CN": {
+        "summary": "内部预期载荷长度。",
+        "details": "负值表示仍读取前缀，否则为受限载荷字节数。不要修改解析状态。"
+      }
+    },
+    {
+      "id": "framing::Decoder.failure",
+      "en": {
+        "summary": "Internal sticky wire-failure code.",
+        "details": "Use Step.code or finish to observe; do not clear failures by mutating the field."
+      },
+      "zh-CN": {
+        "summary": "内部粘滞线错误码。",
+        "details": "通过 Step.code 或 finish 观察，不要改字段清除失败。"
+      }
+    },
+    {
+      "id": "framing::Decoder.filled",
+      "en": {
+        "summary": "Internal number of payload bytes retained.",
+        "details": "Do not alter; decoder tracks actual fragment progress."
+      },
+      "zh-CN": {
+        "summary": "内部已保存载荷字节数。",
+        "details": "不要修改；由解码器跟踪实际碎片进度。"
+      }
+    },
+    {
+      "id": "framing::Decoder.format",
+      "en": {
+        "summary": "Internal selected prefix format.",
+        "details": "Set by decoder at construction; do not change mid-frame."
+      },
+      "zh-CN": {
+        "summary": "内部前缀格式。",
+        "details": "由 decoder 构造时设置，不要在帧中途修改。"
+      }
+    },
+    {
+      "id": "framing::Decoder.header",
+      "en": {
+        "summary": "Internal ten-byte prefix scratch.",
+        "details": "No caller ownership contract; let decoder maintain the header."
+      },
+      "zh-CN": {
+        "summary": "内部十字节前缀暂存。",
+        "details": "不构成调用者所有权约定；头部由 decoder 维护。"
+      }
+    },
+    {
+      "id": "framing::Decoder.limit",
+      "en": {
+        "summary": "Internal payload length ceiling.",
+        "details": "Set using decoder max_payload and enforced before payload allocation; do not mutate midstream."
+      },
+      "zh-CN": {
+        "summary": "内部载荷长度上限。",
+        "details": "由 decoder max_payload 设置，在载荷分配前强制执行；勿中途修改。"
+      }
+    },
+    {
+      "id": "framing::Decoder.used",
+      "en": {
+        "summary": "Internal count of prefix bytes accumulated.",
+        "details": "Tracks fragmented prefixes; do not modify to resume a parser."
+      },
+      "zh-CN": {
+        "summary": "内部已累计前缀字节数。",
+        "details": "跟踪碎片前缀；不要通过改值恢复解析器。"
+      }
+    },
+    {
+      "id": "framing::frame_le(bytes)",
+      "en": {
+        "summary": "Build an independent four-byte little-endian length-prefixed frame.",
+        "details": "Prefix counts payload bytes only. Allocates prefix plus payload; total length overflow panics, no socket or text conversion."
+      },
+      "zh-CN": {
+        "summary": "构建独立四字节小端长度前缀帧。",
+        "details": "前缀只计算载荷字节。分配前缀加载荷；总长溢出 panic，不进行 socket 或文本转换。"
+      }
+    },
+    {
+      "id": "framing::put_frame_le_window(bytes,int32,bytes,int32,int32)",
+      "en": {
+        "summary": "Write a four-byte little-endian frame from one caller-owned source window.",
+        "details": "Preflights both source range and entire destination including prefix; returns total bytes written, or 0 without mutation on invalid capacity/window. Copies payload overlap-safely before prefix stores."
+      },
+      "zh-CN": {
+        "summary": "由调用者源窗口写入四字节小端帧。",
+        "details": "预检源范围及含前缀的完整目标；返回总写入字节数，窗口/容量无效返回 0 且不修改。先支持重叠地复制载荷，再写前缀。"
+      }
+    },
+    {
+      "id": "framing::put_frame_le(bytes,int32,bytes)",
+      "en": {
+        "summary": "Write a full payload using a four-byte little-endian length prefix.",
+        "details": "Same checked window writer with source offset 0 and full length; total header+payload count or 0 without mutation on invalid destination."
+      },
+      "zh-CN": {
+        "summary": "使用四字节小端长度前缀写入完整载荷。",
+        "details": "调用同一受检窗口写入器，源偏移 0 且使用全长；返回头加载荷总数，目标非法则 0 且不修改。"
+      }
+    },
+    {
+      "id": "framing::frame_be(bytes)",
+      "en": {
+        "summary": "Build an independent four-byte big-endian length-prefixed frame.",
+        "details": "Prefix counts payload bytes only. Allocates prefix plus payload; total length overflow panics, no socket or text conversion."
+      },
+      "zh-CN": {
+        "summary": "构建独立四字节大端长度前缀帧。",
+        "details": "前缀只计算载荷字节。分配前缀加载荷；总长溢出 panic，不进行 socket 或文本转换。"
+      }
+    },
+    {
+      "id": "framing::put_frame_be_window(bytes,int32,bytes,int32,int32)",
+      "en": {
+        "summary": "Write a four-byte big-endian frame from one caller-owned source window.",
+        "details": "Preflights both source range and entire destination including prefix; returns total bytes written, or 0 without mutation on invalid capacity/window. Copies payload overlap-safely before prefix stores."
+      },
+      "zh-CN": {
+        "summary": "由调用者源窗口写入四字节大端帧。",
+        "details": "预检源范围及含前缀的完整目标；返回总写入字节数，窗口/容量无效返回 0 且不修改。先支持重叠地复制载荷，再写前缀。"
+      }
+    },
+    {
+      "id": "framing::put_frame_be(bytes,int32,bytes)",
+      "en": {
+        "summary": "Write a full payload using a four-byte big-endian length prefix.",
+        "details": "Same checked window writer with source offset 0 and full length; total header+payload count or 0 without mutation on invalid destination."
+      },
+      "zh-CN": {
+        "summary": "使用四字节大端长度前缀写入完整载荷。",
+        "details": "调用同一受检窗口写入器，源偏移 0 且使用全长；返回头加载荷总数，目标非法则 0 且不修改。"
+      }
+    },
+    {
+      "id": "framing::frame_varint(bytes)",
+      "en": {
+        "summary": "Build an independent canonical unsigned varint length-prefixed frame.",
+        "details": "Prefix counts payload bytes only. Allocates prefix plus payload; total length overflow panics, no socket or text conversion."
+      },
+      "zh-CN": {
+        "summary": "构建独立规范无符号 varint长度前缀帧。",
+        "details": "前缀只计算载荷字节。分配前缀加载荷；总长溢出 panic，不进行 socket 或文本转换。"
+      }
+    },
+    {
+      "id": "framing::put_frame_varint_window(bytes,int32,bytes,int32,int32)",
+      "en": {
+        "summary": "Write a canonical unsigned varint frame from one caller-owned source window.",
+        "details": "Preflights both source range and entire destination including prefix; returns total bytes written, or 0 without mutation on invalid capacity/window. Copies payload overlap-safely before prefix stores."
+      },
+      "zh-CN": {
+        "summary": "由调用者源窗口写入规范无符号 varint帧。",
+        "details": "预检源范围及含前缀的完整目标；返回总写入字节数，窗口/容量无效返回 0 且不修改。先支持重叠地复制载荷，再写前缀。"
+      }
+    },
+    {
+      "id": "framing::put_frame_varint(bytes,int32,bytes)",
+      "en": {
+        "summary": "Write a full payload using a canonical unsigned varint length prefix.",
+        "details": "Same checked window writer with source offset 0 and full length; total header+payload count or 0 without mutation on invalid destination."
+      },
+      "zh-CN": {
+        "summary": "使用规范无符号 varint长度前缀写入完整载荷。",
+        "details": "调用同一受检窗口写入器，源偏移 0 且使用全长；返回头加载荷总数，目标非法则 0 且不修改。"
+      }
     }
   ]
 }

@@ -105,7 +105,7 @@
   ],
   "sync": [
     "sync::mutex()",
-    "Synchronization handles; verify actual backend scope and cleanup rules."
+    "Synchronization handles, explicit ordering and bounded waits. Once.enter claims immediately; done is not completion/publication. Verify actual backend scope and cleanup rules."
   ],
   "ticktrace": [
     "ticktrace::first_difference(ReadOnlyList<int64>,ReadOnlyList<int64>,int32)",

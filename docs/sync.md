@@ -98,8 +98,13 @@ cv.broadcast()                      // void
 ```wang
 const once = sync.once();
 once.enter()  // bool：仅首个调用方返回 true（须执行一次性初始化体）；其后返回 false
-once.done()   // bool：是否已完成初始化
+once.done()   // bool：认领标志是否已设置（不是初始化完成）
 ```
+
+**当前实际语义必须区别认领与完成。** `enter()` 在宿主 CAS/锁中立即把标志置为 true，然后首个调用者才执行初始化体；`done()` 查看同一标志，而不是等待、验证或发布初始化体随后发生的写入。其他调用者不会自动等待初始化完成。需要安全发布时另用已验证的同步协议；不可用 `done()` 推断初始化完成。通用真正 Once 完成/失败/重试语义另验。
+
+This is a one-time claim flag, not a completed-initialization barrier. The winning call marks the flag before application initialization runs, other callers do not wait for completion, and `done()` reads that claim. A separate synchronization/publication protocol is required. Do not use it as a concurrent initialization-completion guarantee.
+
 
 ### 2.6 `WaitGroup`
 
