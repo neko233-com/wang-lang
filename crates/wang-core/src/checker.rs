@@ -74,10 +74,10 @@ fn direct_call_result(f: &FnDef) -> Type {
         }
         if matches!(
             f.ret,
-            Type::Int(IntTy::I8 | IntTy::I16 | IntTy::I32)
-                | Type::UInt(crate::types::UIntTy::U8 | crate::types::UIntTy::U16 | crate::types::UIntTy::U32)
+            Type::Int(IntTy::I8 | IntTy::I16 | IntTy::I32 | IntTy::I64)
+                | Type::UInt(crate::types::UIntTy::U8 | crate::types::UIntTy::U16 | crate::types::UIntTy::U32 | crate::types::UIntTy::U64)
                 | Type::Bool
-                | Type::Float(crate::types::FloatTy::F32)
+                | Type::Float(crate::types::FloatTy::F32 | crate::types::FloatTy::F64)
         ) {
             return Type::AsyncTask(Box::new(f.ret.clone()));
         }

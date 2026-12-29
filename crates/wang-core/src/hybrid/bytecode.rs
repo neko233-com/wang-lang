@@ -802,6 +802,14 @@ pub const BUILTIN_NET_TRY_TCP_CONNECT: u32 = 641;
 pub const BUILTIN_NET_TRY_TCP_EXCHANGE: u32 = 642;
 pub const BUILTIN_NET_TRY_TCP_SEND: u32 = 643;
 pub const BUILTIN_NET_TRY_TCP_RECV: u32 = 644;
+/// Private exact wide scalar task outcome, separate from Result and narrow enum words.
+pub const BUILTIN_TASK_WIDE_AWAIT_I64: u32 = 645;
+pub const BUILTIN_TASK_WIDE_AWAIT_U64: u32 = 646;
+pub const BUILTIN_TASK_WIDE_AWAIT_F64: u32 = 647;
+pub const BUILTIN_TASK_WIDE_TAG: u32 = 648;
+pub const BUILTIN_TASK_WIDE_READ_I64: u32 = 649;
+pub const BUILTIN_TASK_WIDE_READ_U64: u32 = 650;
+pub const BUILTIN_TASK_WIDE_READ_F64: u32 = 651;
 /// Target tag values for `BUILTIN_ANY_CAST_INT`: 0..=3 signed i8/i16/i32/i64,
 /// 4..=7 unsigned u8/u16/u32/u64.
 pub const ANY_CAST_INT_TAG_I8: i32 = 0;
@@ -991,6 +999,10 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         }
         BUILTIN_TASK_AWAIT_F64 => BuiltinSig { params: R1, ret: F64 },
         BUILTIN_TASK_AWAIT_REF => BuiltinSig { params: R1, ret: R },
+        BUILTIN_TASK_WIDE_AWAIT_I64 | BUILTIN_TASK_WIDE_AWAIT_U64 | BUILTIN_TASK_WIDE_AWAIT_F64 => BuiltinSig { params: R1, ret: R },
+        BUILTIN_TASK_WIDE_TAG => BuiltinSig { params: &[R, I64], ret: I64 },
+        BUILTIN_TASK_WIDE_READ_I64 | BUILTIN_TASK_WIDE_READ_U64 => BuiltinSig { params: R1, ret: I64 },
+        BUILTIN_TASK_WIDE_READ_F64 => BuiltinSig { params: R1, ret: F64 },
         BUILTIN_CANCEL_TOKEN => BuiltinSig { params: R0, ret: R },
         BUILTIN_CANCEL_WITH_TIMEOUT => BuiltinSig { params: &[I32], ret: R },
         BUILTIN_CANCEL_CANCEL | BUILTIN_CANCEL_IS_CANCELLED
@@ -1829,6 +1841,10 @@ pub trait VmHost {
     /// explicit scheduler may override this independently of linked launch.
     /// Exact result kind, when the host has checked source method metadata.
     fn task_outcome_kind(&self, _method: u64) -> Option<TaskOutcomeKind> { None }
+
+    fn make_wide_task_outcome(&mut self, _value: crate::ir::WideTaskOutcome) -> Result<Value, VmError> {
+        Err(VmError::Native("wide TaskOutcome requires an exact host adapter".into()))
+    }
 
     fn spawn_detached_task(
         &mut self,
@@ -3157,7 +3173,7 @@ enum WbcTaskState {
 /// runtime-only; the existing WBC instruction and register ABI is unchanged.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TaskOutcomeKind {
-    Unit, Bool, Int8, Int16, Int32, UInt8, UInt16, UInt32, Float32, Unsupported,
+    Unit, Bool, Int8, Int16, Int32, UInt8, UInt16, UInt32, Float32, Int64, UInt64, Float64, Unsupported,
 }
 impl TaskOutcomeKind {
     fn from_builtin(builtin: u32) -> Option<Self> {
@@ -3171,8 +3187,24 @@ impl TaskOutcomeKind {
             BUILTIN_TASK_AWAIT_OUTCOME_UINT16 => Self::UInt16,
             BUILTIN_TASK_AWAIT_OUTCOME_UINT32 => Self::UInt32,
             BUILTIN_TASK_AWAIT_OUTCOME_FLOAT32 => Self::Float32,
+            BUILTIN_TASK_WIDE_AWAIT_I64 => Self::Int64,
+            BUILTIN_TASK_WIDE_AWAIT_U64 => Self::UInt64,
+            BUILTIN_TASK_WIDE_AWAIT_F64 => Self::Float64,
             _ => return None,
         })
+    }
+    fn wide_kind(self) -> Option<crate::ir::WideTaskKind> {
+        use crate::ir::WideTaskKind;
+        match self { Self::Int64 => Some(WideTaskKind::Int64), Self::UInt64 => Some(WideTaskKind::UInt64), Self::Float64 => Some(WideTaskKind::Float64), _ => None }
+    }
+    fn encode_wide_ready(self, result: Option<Value>) -> Result<crate::ir::WideTaskOutcome, VmError> {
+        let kind = self.wide_kind().ok_or_else(|| VmError::Native("not a wide TaskOutcome kind".into()))?;
+        let bits = match (self, result) {
+            (Self::Int64 | Self::UInt64, Some(Value::I64(value))) => value as u64,
+            (Self::Float64, Some(Value::F64(value))) => value.to_bits(),
+            _ => return Err(VmError::Native("wide TaskOutcome ready payload has the wrong kind or is missing".into())),
+        };
+        Ok(crate::ir::WideTaskOutcome::ready(kind, bits))
     }
     fn encode_ready(self, result: Option<Value>) -> Result<u64, VmError> {
         let raw = match (self, result) {
@@ -3190,6 +3222,20 @@ impl TaskOutcomeKind {
         };
         Ok((1u64 << 32) | raw)
     }
+}
+
+#[test]
+fn wide_task_outcome_ready_rejects_wrong_register_and_missing() {
+    use TaskOutcomeKind::*;
+    for (kind, input, bits) in [(Int64, Value::I64(i64::MIN), 1u64 << 63), (UInt64, Value::I64(-1), u64::MAX), (Float64, Value::F64(-0.0), 1u64 << 63)] {
+        let expected = kind.wide_kind().unwrap();
+        assert_eq!(kind.encode_wide_ready(Some(input)).unwrap().payload(expected), Some(bits));
+        assert!(kind.encode_wide_ready(None).is_err());
+        assert!(kind.encode_wide_ready(Some(Value::I32(0))).is_err());
+        assert!(kind.encode_wide_ready(Some(Value::Ref(0))).is_err());
+    }
+    assert!(Int64.encode_wide_ready(Some(Value::F64(0.0))).is_err());
+    assert!(Float64.encode_wide_ready(Some(Value::I64(0))).is_err());
 }
 
 #[test]
@@ -3738,6 +3784,7 @@ fn is_suspendable_await(builtin: u32) -> bool {
             | BUILTIN_TASK_AWAIT_OUTCOME_UINT16
             | BUILTIN_TASK_AWAIT_OUTCOME_UINT32
             | BUILTIN_TASK_AWAIT_OUTCOME_FLOAT32
+            | BUILTIN_TASK_WIDE_AWAIT_I64 | BUILTIN_TASK_WIDE_AWAIT_U64 | BUILTIN_TASK_WIDE_AWAIT_F64
             | BUILTIN_TASK_AWAIT_I32
             | BUILTIN_TASK_AWAIT_I64
             | BUILTIN_TASK_AWAIT_F64
@@ -4484,6 +4531,22 @@ fn run_wbc_task_builtin(
                 }
             }
         }
+        BUILTIN_TASK_WIDE_AWAIT_I64 | BUILTIN_TASK_WIDE_AWAIT_U64 | BUILTIN_TASK_WIDE_AWAIT_F64 => {
+            use crate::ir::{WideTaskOutcome, WideTaskState};
+            let id = task_arg(0)?;
+            let expected = TaskOutcomeKind::from_builtin(builtin).expect("checked wide builtin");
+            let kind = expected.wide_kind().expect("checked wide kind");
+            let actual = wbc_task_table().lock().expect("task table poisoned").get(&id)
+                .ok_or_else(|| VmError::Native(format!("unknown task id {id}")))?.outcome_kind;
+            if actual != Some(expected) { return Err(VmError::Native("wide TaskOutcome target has the wrong checked result kind".into())); }
+            let outcome = match join_wbc_task(id, unit, host, ctx, method_codes, depth)? {
+                WbcJoined::Cycle => return Err(VmError::Native("awaiting an ancestor Task is not allowed".into())),
+                WbcJoined::Ready(WbcTaskState::Completed, result, _) => expected.encode_wide_ready(result)?,
+                WbcJoined::Ready(WbcTaskState::Cancelled, _, _) => WideTaskOutcome::terminal(kind, WideTaskState::Cancelled).expect("inactive state"),
+                WbcJoined::Ready(WbcTaskState::Failed | WbcTaskState::Pending, _, _) => WideTaskOutcome::terminal(kind, WideTaskState::Failed).expect("inactive state"),
+            };
+            host.make_wide_task_outcome(outcome)
+        }
         BUILTIN_TASK_AWAIT_OUTCOME
         | BUILTIN_TASK_AWAIT_OUTCOME_I32
         | BUILTIN_TASK_AWAIT_OUTCOME_BOOL
@@ -4626,7 +4689,7 @@ fn run_builtin_with_callbacks(
             | BUILTIN_TASK_AWAIT_OUTCOME_UINT8
             | BUILTIN_TASK_AWAIT_OUTCOME_UINT16
             | BUILTIN_TASK_AWAIT_OUTCOME_UINT32
-            | BUILTIN_TASK_AWAIT_OUTCOME_FLOAT32)
+            | BUILTIN_TASK_AWAIT_OUTCOME_FLOAT32 | BUILTIN_TASK_WIDE_AWAIT_I64 | BUILTIN_TASK_WIDE_AWAIT_U64 | BUILTIN_TASK_WIDE_AWAIT_F64)
     {
         return run_wbc_task_builtin(unit, builtin, args, host, ctx, method_codes, depth);
     }

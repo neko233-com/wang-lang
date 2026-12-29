@@ -374,6 +374,9 @@ impl LoadedSymbols {
                 TypeRef::U16 => TaskOutcomeKind::UInt16,
                 TypeRef::U32 => TaskOutcomeKind::UInt32,
                 TypeRef::F32 => TaskOutcomeKind::Float32,
+                TypeRef::I64 => TaskOutcomeKind::Int64,
+                TypeRef::U64 => TaskOutcomeKind::UInt64,
+                TypeRef::F64 => TaskOutcomeKind::Float64,
                 _ => TaskOutcomeKind::Unsupported,
             });
             method_owners.insert(m.handle, m.owner);
@@ -533,7 +536,7 @@ fn scoped_owner(value: &HostValue) -> bool {
     matches!(
         value,
         HostValue::Rc(_) | HostValue::Arc(_) | HostValue::RcFromArc(_)
-            | HostValue::WeakRc(_) | HostValue::WeakArc(_) | HostValue::LocalRcOption(_)
+            | HostValue::WeakRc(_) | HostValue::WeakArc(_) | HostValue::LocalRcOption(_) | HostValue::WideTaskOutcome(_)
     )
 }
 
@@ -3714,6 +3717,7 @@ impl VmHost for HybridHost<'_> {
                         | HostValue::Int(_)
                         | HostValue::UInt(_)
                         | HostValue::Float(_)
+                        | HostValue::WideTaskOutcome(_)
                         | HostValue::Str(_)
                         | HostValue::Arc(_)
                         | HostValue::CancellationToken(_)
@@ -3724,6 +3728,25 @@ impl VmHost for HybridHost<'_> {
     }
 
     fn call_builtin(&mut self, builtin: u32, args: &[BcValue]) -> Result<BcValue, VmError> {
+        use crate::hybrid::bytecode::{BUILTIN_TASK_WIDE_TAG, BUILTIN_TASK_WIDE_READ_I64, BUILTIN_TASK_WIDE_READ_U64, BUILTIN_TASK_WIDE_READ_F64};
+        if matches!(builtin, BUILTIN_TASK_WIDE_TAG | BUILTIN_TASK_WIDE_READ_I64 | BUILTIN_TASK_WIDE_READ_U64 | BUILTIN_TASK_WIDE_READ_F64) {
+            use crate::ir::{WideTaskKind, WideTaskState};
+            let Some(BcValue::Ref(handle)) = args.first() else { return Err(VmError::Native("wide TaskOutcome requires a reference".into())); };
+            let Some(HostValue::WideTaskOutcome(outcome)) = self.handles.resolve(*handle) else { return Err(VmError::Native("wide TaskOutcome exact descriptor required".into())); };
+            let (outcome, kind) = (*outcome, outcome.kind());
+            if builtin == BUILTIN_TASK_WIDE_TAG {
+                let [_, BcValue::I64(selector)] = args else { return Err(VmError::Native("wide TaskOutcome tag requires two operands".into())); };
+                let selector = u8::try_from(*selector).map_err(|_| VmError::Native("invalid wide TaskOutcome selector".into()))?;
+                let expected = WideTaskKind::from_code(selector / 4).ok_or_else(|| VmError::Native("invalid wide TaskOutcome kind".into()))?;
+                let tag = WideTaskState::from_tag(selector % 4).ok_or_else(|| VmError::Native("invalid wide TaskOutcome tag".into()))?;
+                if expected != kind { return Err(VmError::Native("wide TaskOutcome kind mismatch".into())); }
+                return Ok(BcValue::I64(i64::from(outcome.state() == tag)));
+            }
+            if args.len() != 1 { return Err(VmError::Native("wide TaskOutcome payload requires one operand".into())); }
+            let expected = match builtin { BUILTIN_TASK_WIDE_READ_I64 => WideTaskKind::Int64, BUILTIN_TASK_WIDE_READ_U64 => WideTaskKind::UInt64, _ => WideTaskKind::Float64 };
+            let bits = outcome.payload(expected).ok_or_else(|| VmError::Native("wide TaskOutcome payload not Ready or wrong kind".into()))?;
+            return Ok(if expected == WideTaskKind::Float64 { BcValue::F64(f64::from_bits(bits)) } else { BcValue::I64(bits as i64) });
+        }
         if matches!(builtin, BUILTIN_OWNER_BIND | BUILTIN_OWNER_RELEASE) {
             let [BcValue::Ref(handle)] = args else {
                 return Err(VmError::Native("WBC ownership requires one reference".into()));
@@ -7250,6 +7273,10 @@ impl VmHost for HybridHost<'_> {
         storage.set(slot, value)
     }
 
+    fn make_wide_task_outcome(&mut self, value: crate::ir::WideTaskOutcome) -> Result<BcValue, VmError> {
+        Ok(BcValue::Ref(self.handles.insert(HostValue::WideTaskOutcome(value), TypeHandle(0))))
+    }
+
     fn inline_sum_make(
         &mut self,
         layout_code: u32,
@@ -8192,6 +8219,28 @@ impl HybridRegistry {
 mod tests {
     use super::*;
     use crate::hybrid::bytecode::{Instruction, MethodCode, Op};
+
+    #[test]
+    fn wide_task_outcome_host_rejects_other_kind_result_and_inactive_payload() {
+        use crate::hybrid::bytecode::{BUILTIN_TASK_WIDE_TAG, BUILTIN_TASK_WIDE_READ_I64, BUILTIN_TASK_WIDE_READ_U64, BUILTIN_TASK_WIDE_READ_F64};
+        use crate::ir::{WideTaskKind, WideTaskOutcome, WideTaskState};
+        let mut handles = HostHandleTable::new();
+        let mut host = HybridHost::new(&mut handles, None, None);
+        let ready = host.make_wide_task_outcome(WideTaskOutcome::ready(WideTaskKind::UInt64, u64::MAX)).unwrap();
+        let cancelled = host.make_wide_task_outcome(WideTaskOutcome::terminal(WideTaskKind::UInt64, WideTaskState::Cancelled).unwrap()).unwrap();
+        let good = i64::from(WideTaskKind::UInt64.code()) * 4 + 1;
+        assert_eq!(host.call_builtin(BUILTIN_TASK_WIDE_TAG, &[ready, BcValue::I64(good)]).unwrap(), BcValue::I64(1));
+        assert_eq!(host.call_builtin(BUILTIN_TASK_WIDE_READ_U64, &[ready]).unwrap(), BcValue::I64(-1));
+        assert!(host.call_builtin(BUILTIN_TASK_WIDE_READ_I64, &[ready]).is_err());
+        assert!(host.call_builtin(BUILTIN_TASK_WIDE_READ_F64, &[ready]).is_err());
+        assert!(host.call_builtin(BUILTIN_TASK_WIDE_READ_U64, &[cancelled]).is_err());
+        for selector in [0, 4, 5, 255, 256, -1] {
+            assert!(host.call_builtin(BUILTIN_TASK_WIDE_TAG, &[ready, BcValue::I64(selector)]).is_err());
+        }
+        let ordinary_result = host.inline_sum_make(InlineSum::Result(SumPayload::Unsigned(SumWidth::W64), SumPayload::Signed(SumWidth::W32)).code(), 0, Some(BcValue::I64(-1))).unwrap();
+        assert!(host.call_builtin(BUILTIN_TASK_WIDE_READ_U64, &[ordinary_result]).is_err());
+        assert!(host.call_builtin(BUILTIN_TASK_WIDE_TAG, &[ordinary_result, BcValue::I64(good)]).is_err());
+    }
 
     #[test]
     fn wide_local_record_rejects_unsealed_wrong_nominal_and_mutated_image() {

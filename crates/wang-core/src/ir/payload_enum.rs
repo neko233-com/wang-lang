@@ -17,6 +17,7 @@ pub enum PayloadLane {
     UInt16,
     UInt32,
     Float32,
+    Int64, UInt64, Float64,
 }
 
 impl PayloadLane {
@@ -30,13 +31,16 @@ impl PayloadLane {
             Self::UInt8 => Some(SumPayload::Unsigned(SumWidth::W8)),
             Self::UInt16 => Some(SumPayload::Unsigned(SumWidth::W16)),
             Self::UInt32 => Some(SumPayload::Unsigned(SumWidth::W32)),
-            Self::Float32 => None,
+            Self::Float32 | Self::Int64 | Self::UInt64 | Self::Float64 => None,
         }
     }
 
     pub fn ty(self) -> Option<Type> {
         match self {
             Self::Float32 => Some(Type::Float(crate::types::FloatTy::F32)),
+            Self::Int64 => Some(super::WideTaskKind::Int64.payload_type()),
+            Self::UInt64 => Some(super::WideTaskKind::UInt64.payload_type()),
+            Self::Float64 => Some(super::WideTaskKind::Float64.payload_type()),
             other => other.scalar().map(SumPayload::ty),
         }
     }
@@ -44,6 +48,7 @@ impl PayloadLane {
     pub fn mask(self) -> u64 {
         match self {
             Self::Float32 => 0xffff_ffff,
+            Self::Int64 | Self::UInt64 | Self::Float64 => u64::MAX,
             other => other.scalar().map_or(0, SumPayload::mask),
         }
     }
@@ -67,6 +72,14 @@ impl PayloadCase {
         ordinal: usize,
         lane: PayloadLane,
     ) -> Option<Self> {
+        let wide = super::WideTaskKind::from_key(enum_key);
+        let wide_lane = matches!(lane, PayloadLane::Int64 | PayloadLane::UInt64 | PayloadLane::Float64);
+        if wide_lane && (ordinal != 0 || wide.map(|kind| kind.payload_type()) != lane.ty()) {
+            return None;
+        }
+        if wide.is_some() && (ordinal > 2 || (ordinal == 0) != wide_lane) {
+            return None;
+        }
         if ordinal >= Self::MAX_CASES {
             return None;
         }
@@ -124,11 +137,25 @@ impl PayloadCase {
     }
 
     pub(crate) fn matches(&self, value: &Value) -> bool {
+        if let Some(kind) = super::WideTaskKind::from_key(&self.enum_key) {
+            return matches!(value, Value::WideTaskOutcome(outcome) if outcome.kind() == kind
+                && outcome.state() as u8 == self.ordinal + 1);
+        }
         matches!(value, Value::PayloadEnum(key, word) if key == &self.enum_key
             && *word & self.tag_mask() == self.tag_word())
     }
 
     pub(crate) fn payload(&self, value: &Value) -> Option<Value> {
+        if let Some(kind) = super::WideTaskKind::from_key(&self.enum_key) {
+            let Value::WideTaskOutcome(outcome) = value else { return None; };
+            if !self.matches(value) || self.ordinal != 0 { return None; }
+            let bits = outcome.payload(kind)?;
+            return Some(match kind {
+                super::WideTaskKind::Int64 => Value::Int(bits as i64),
+                super::WideTaskKind::UInt64 => Value::UInt(bits),
+                super::WideTaskKind::Float64 => Value::Float(f64::from_bits(bits)),
+            });
+        }
         let Value::PayloadEnum(_, word) = value else {
             return None;
         };
@@ -144,6 +171,7 @@ impl PayloadCase {
             PayloadLane::Int32 => Value::Int(i64::from(bits as u32 as i32)),
             PayloadLane::UInt8 | PayloadLane::UInt16 | PayloadLane::UInt32 => Value::UInt(bits),
             PayloadLane::Float32 => Value::Float(f64::from(f32::from_bits(bits as u32))),
+            PayloadLane::Int64 | PayloadLane::UInt64 | PayloadLane::Float64 => return None,
         })
     }
 }

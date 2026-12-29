@@ -328,6 +328,11 @@ fn builtin_signature(id: u32) -> Option<(Vec<Kind>, Kind)> {
         BUILTIN_TASK_AWAIT_I64 => (vec![r], i64k),
         BUILTIN_TASK_AWAIT_F64 => (vec![r], f64k),
         BUILTIN_TASK_AWAIT_REF => (vec![r], r),
+        crate::hybrid::bytecode::BUILTIN_TASK_WIDE_AWAIT_I64 | crate::hybrid::bytecode::BUILTIN_TASK_WIDE_AWAIT_U64 | crate::hybrid::bytecode::BUILTIN_TASK_WIDE_AWAIT_F64 => (vec![r], r),
+        crate::hybrid::bytecode::BUILTIN_TASK_WIDE_TAG => (vec![r, i64k], b),
+        crate::hybrid::bytecode::BUILTIN_TASK_WIDE_READ_I64 => (vec![r], i64k),
+        crate::hybrid::bytecode::BUILTIN_TASK_WIDE_READ_U64 => (vec![r], Kind::Integer(Integer::Unsigned(crate::types::UIntTy::U64))),
+        crate::hybrid::bytecode::BUILTIN_TASK_WIDE_READ_F64 => (vec![r], f64k),
         BUILTIN_TASK_AWAIT_BOOL => (vec![r], b),
         BUILTIN_TASK_AWAIT_OUTCOME
         | BUILTIN_TASK_AWAIT_OUTCOME_I32

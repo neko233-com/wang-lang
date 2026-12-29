@@ -471,6 +471,8 @@ pub enum Value {
     #[doc(hidden)]
     PayloadEnum(Arc<str>, u64),
     #[doc(hidden)]
+    WideTaskOutcome(crate::ir::WideTaskOutcome),
+    #[doc(hidden)]
     LocalRcOption(LocalRcOption),
     Int(i64),
     Int32x4(Int32x4),
@@ -695,6 +697,7 @@ impl Value {
             Value::InlineSum(value) => value.layout().to_string(),
             Value::OwnedResult(value) => value.layout().to_string(),
             Value::PayloadEnum(key, _) => format!("enum {}", key.rsplit("::").next().unwrap_or(key)),
+            Value::WideTaskOutcome(outcome) => format!("TaskOutcome<{}>", outcome.kind().payload_type()),
             Value::LocalRcOption(_) => InlineSum::RcOptionI64.to_string(),
             Value::Int(_) => "int".to_string(),
             Value::Int32x4(_) => "int32x4".to_string(),
@@ -731,6 +734,7 @@ impl Value {
             Value::Void => String::new(),
             Value::Bool(v) => v.to_string(),
             Value::PayloadEnum(key, _) => format!("enum {}", key.rsplit("::").next().unwrap_or(key)),
+            Value::WideTaskOutcome(outcome) => format!("TaskOutcome<{}>", outcome.kind().payload_type()),
             Value::InlineSum(value) => {
                 let family = match value.layout().family() { InlineFamily::Option => "Option", InlineFamily::Result => "Result" };
                 let variant = value.variant();

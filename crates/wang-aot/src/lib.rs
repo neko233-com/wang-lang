@@ -110,6 +110,7 @@ mod register_cfg;
 mod simd;
 mod value_struct;
 mod inline_sum;
+mod wide_task_outcome;
 mod float_literal;
 mod linq;
 mod aot_entry;
@@ -462,6 +463,7 @@ fn cl_type(ty: &Type) -> Result<Option<ClTy>, String> {
         | Type::PackedInt32List | Type::PackedInt32Read | Type::PackedInt32Write
         | Type::PackedUInt32List | Type::PackedUInt32Read | Type::PackedUInt32Write =>
             return Err("packed lists and spans have no standalone ABI slot".into()),
+        Type::PayloadEnum(key) if wang_core::ir::WideTaskKind::from_key(key).is_some() => ClTy::I32x4,
         Type::Int(_) | Type::UInt(_) | Type::LitInt(_) | Type::Enum(_) | Type::PayloadEnum(_) => ClTy::I64,
         Type::Float(_) | Type::LitFloat(_) => ClTy::F64,
         Type::Str | Type::Ptr => ClTy::I64,
@@ -2022,11 +2024,13 @@ impl<'a> AotCompiler<'a> {
                             wang_core::types::IntTy::I8
                                 | wang_core::types::IntTy::I16
                                 | wang_core::types::IntTy::I32
+                                | wang_core::types::IntTy::I64
                         ) | Type::UInt(
                             wang_core::types::UIntTy::U8
                                 | wang_core::types::UIntTy::U16
                                 | wang_core::types::UIntTy::U32
-                        ) | Type::Bool | Type::Float(wang_core::types::FloatTy::F32)
+                                | wang_core::types::UIntTy::U64
+                        ) | Type::Bool | Type::Float(wang_core::types::FloatTy::F32 | wang_core::types::FloatTy::F64)
                     )));
         if let Some(plan) = &self.typed_plan {
             if f.key == plan.launch.worker {
@@ -2690,6 +2694,11 @@ impl<'a> AotCompiler<'a> {
                 let bits = builder.ins().bitcast(types::I32, MemFlagsData::new(), single);
                 let wide = builder.ins().uextend(types::I64, bits);
                 self.call_runtime(&mut builder, self.runtime.task_store_result, &[wide]);
+            } else if let Some(kind) = wang_core::ir::WideTaskKind::from_payload(&f.ret) {
+                let result = builder.inst_results(call).first().copied().ok_or("AOT wide task thunk missing result")?;
+                let bits = if kind == wang_core::ir::WideTaskKind::Float64 { builder.ins().bitcast(types::I64, MemFlagsData::new(), result) } else { result };
+                if builder.func.dfg.value_type(bits) != types::I64 { return Err("AOT wide task thunk invalid result register".into()); }
+                self.call_runtime(&mut builder, self.runtime.task_store_result, &[bits]);
             } else if matches!(
                 f.ret,
                 Type::Int(
@@ -4091,7 +4100,7 @@ impl<'a> AotCompiler<'a> {
         let vector = match &ty {
             Type::Float32x4 => Some(types::F32X4),
             Type::Int32x4 => Some(types::I32X4),
-            _ if (self.is_value_type(&ty) && self.wide_local_words(&ty).is_none()) || inline_sum::uses_split_carrier(&ty) => Some(types::I32X4),
+            _ if (self.is_value_type(&ty) && self.wide_local_words(&ty).is_none()) || inline_sum::uses_split_carrier(&ty) || wang_core::ir::WideTaskKind::from_outcome(&ty).is_some() => Some(types::I32X4),
             _ => None,
         };
         let single = matches!(ty, Type::Float(wang_core::types::FloatTy::F32));
@@ -4196,6 +4205,26 @@ impl<'a> AotCompiler<'a> {
                     Inputs::Constant(bits) => builder.ins().iconst(types::I64, bits),
                     Inputs::AwaitSync(inner) => self.expr(builder, state, inner)?,
                     Inputs::AwaitOutcome(inner) => {
+                        if let Some(kind) = wang_core::ir::WideTaskKind::from_outcome(&ty) {
+                            if state.ready_await.is_some_and(|(id, _)| id == expr.id) {
+                                return Err("AOT wide TaskOutcome requires ordinary checked wait".into());
+                            }
+                            if !matches!(self.expr_type(inner.id)?, Type::AsyncTask(payload) if *payload == kind.payload_type()) {
+                                return Err("AOT wide TaskOutcome target type mismatch".into());
+                            }
+                            let task = self.expr(builder, state, inner)?;
+                            let joined = self.call_runtime(builder, self.runtime.task_join, &[task]).ok_or("AOT task_join returned no status")?;
+                            let failed = self.call_runtime(builder, self.runtime.task_failed, &[task]).ok_or("AOT task_failed returned no status")?;
+                            let raw = self.call_runtime(builder, self.runtime.task_result, &[task]).ok_or("AOT task_result returned no value")?;
+                            let ready_tag = builder.ins().iconst(types::I32, 1);
+                            let cancelled_tag = builder.ins().iconst(types::I32, 2);
+                            let failed_tag = builder.ins().iconst(types::I32, 3);
+                            let failed_check = builder.ins().icmp_imm_s(IntCC::NotEqual, failed, 0);
+                            let non_ready = builder.ins().select(failed_check, failed_tag, cancelled_tag);
+                            let joined_check = builder.ins().icmp_imm_s(IntCC::NotEqual, joined, 0);
+                            let tag = builder.ins().select(joined_check, ready_tag, non_ready);
+                            return Ok(wide_task_outcome::pack(builder, raw, tag));
+                        }
                         if let Some((_, result)) = state.ready_await.filter(|(id, _)| *id == expr.id) {
                             self.emit_cancel_check(builder, state)?;
                             if ty != wang_core::types::task_outcome_type(&Type::Void) {
@@ -5265,11 +5294,13 @@ impl<'a> AotCompiler<'a> {
                                 wang_core::types::IntTy::I8
                                     | wang_core::types::IntTy::I16
                                     | wang_core::types::IntTy::I32
+                                    | wang_core::types::IntTy::I64
                             ) | Type::UInt(
                                 wang_core::types::UIntTy::U8
                                     | wang_core::types::UIntTy::U16
                                     | wang_core::types::UIntTy::U32
-                            ) | Type::Bool | Type::Float(wang_core::types::FloatTy::F32)
+                                    | wang_core::types::UIntTy::U64
+                            ) | Type::Bool | Type::Float(wang_core::types::FloatTy::F32 | wang_core::types::FloatTy::F64)
                         )))
                 {
                     if self.program.functions.get(&key).is_some_and(|f| {

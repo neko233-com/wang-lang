@@ -181,6 +181,9 @@ impl Checker {
             "uint16" => PayloadLane::UInt16,
             "uint32" => PayloadLane::UInt32,
             "float32" => PayloadLane::Float32,
+            "int64" => PayloadLane::Int64,
+            "uint64" => PayloadLane::UInt64,
+            "float64" => PayloadLane::Float64,
             _ => return invalid(self, expression.span,
                 "TaskOutcome pattern requires the matching TaskOutcome payload type"),
         };
@@ -213,7 +216,7 @@ impl Checker {
                 | PayloadLane::UInt8
                 | PayloadLane::UInt16
                 | PayloadLane::UInt32
-                | PayloadLane::Float32 => {
+                | PayloadLane::Float32 | PayloadLane::Int64 | PayloadLane::UInt64 | PayloadLane::Float64 => {
                     let lane = ready_lane;
                     let [arg] = args.as_slice() else {
                         return invalid(self, expression.span,

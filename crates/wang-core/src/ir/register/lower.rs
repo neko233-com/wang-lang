@@ -463,7 +463,7 @@ struct LoopEdges {
 }
 
 fn is_scoped_owner(ty: &Type) -> bool {
-    matches!(ty, Type::Rc(_) | Type::Arc(_) | Type::Weak(_) | Type::RcOption(_))
+    matches!(ty, Type::Rc(_) | Type::Arc(_) | Type::Weak(_) | Type::RcOption(_)) || crate::ir::WideTaskKind::from_outcome(ty).is_some()
 }
 
 fn record_slot_kind(kind: ValueFieldKind) -> Option<Kind> {
@@ -1483,7 +1483,8 @@ impl Lower<'_> {
             return None;
         }
         let subject = self.expr(plan.subject)?;
-        if self.kinds[subject.index()] != Kind::PayloadEnum {
+        let wide = crate::ir::WideTaskKind::from_outcome(subject_ty);
+        if self.kinds[subject.index()] != if wide.is_some() { Kind::Ref } else { Kind::PayloadEnum } {
             return None;
         }
         let arms: Vec<_> = plan.arms().collect();
@@ -1504,13 +1505,17 @@ impl Lower<'_> {
                 PatternPlan::PayloadCase(case, binding) => {
                     if !is_last {
                         let test = self.reg(Kind::Bool)?;
-                        self.emit(Op::PayloadTest {
+                        if let Some(kind) = wide {
+                            let selector = self.reg(Kind::SIGNED64)?;
+                            self.emit(Op::Const(selector, i64::from(kind.code()) * 4 + i64::from(case.ordinal() + 1)))?;
+                            self.emit(Op::Builtin { dst: test, builtin: crate::hybrid::bytecode::BUILTIN_TASK_WIDE_TAG, args: vec![subject, selector].into_boxed_slice(), span: arm.result.span })?;
+                        } else { self.emit(Op::PayloadTest {
                             dst: test,
                             input: subject,
                             tag_word: case.tag_word() as i64,
                             mask: case.tag_mask() as i64,
                             span: arm.result.span,
-                        })?;
+                        })?; }
                         misses_pattern = Some(self.emit(Op::If {
                             input: test,
                             equals: false,
@@ -1521,12 +1526,20 @@ impl Lower<'_> {
                         let payload_ty = case.lane().ty()?;
                         let payload_kind = Kind::of(&payload_ty)?;
                         let payload_reg = self.reg(payload_kind)?;
-                        self.emit(Op::PayloadExtract {
+                        if let Some(kind) = wide {
+                            use crate::hybrid::bytecode::{BUILTIN_TASK_WIDE_READ_I64, BUILTIN_TASK_WIDE_READ_U64, BUILTIN_TASK_WIDE_READ_F64};
+                            let builtin = match kind {
+                                crate::ir::WideTaskKind::Int64 => BUILTIN_TASK_WIDE_READ_I64,
+                                crate::ir::WideTaskKind::UInt64 => BUILTIN_TASK_WIDE_READ_U64,
+                                crate::ir::WideTaskKind::Float64 => BUILTIN_TASK_WIDE_READ_F64,
+                            };
+                            self.emit(Op::Builtin { dst: payload_reg, builtin, args: vec![subject].into_boxed_slice(), span: arm.result.span })?;
+                        } else { self.emit(Op::PayloadExtract {
                             dst: payload_reg,
                             input: subject,
                             mask: case.lane().mask() as i64,
                             span: arm.result.span,
-                        })?;
+                        })?; }
                         binding_reg = Some((name.to_owned(), payload_reg));
                     }
                 }
@@ -3547,6 +3560,9 @@ impl Lower<'_> {
                             Type::Float(crate::types::FloatTy::F32) => {
                                 BUILTIN_TASK_AWAIT_OUTCOME_FLOAT32
                             }
+                            Type::Int(IntTy::I64) => crate::hybrid::bytecode::BUILTIN_TASK_WIDE_AWAIT_I64,
+                            Type::UInt(crate::types::UIntTy::U64) => crate::hybrid::bytecode::BUILTIN_TASK_WIDE_AWAIT_U64,
+                            Type::Float(crate::types::FloatTy::F64) => crate::hybrid::bytecode::BUILTIN_TASK_WIDE_AWAIT_F64,
                             _ => return None,
                         },
                         _ => BUILTIN_TASK_AWAIT_OUTCOME,
@@ -3560,7 +3576,7 @@ impl Lower<'_> {
                         kind,
                         builtin,
                         vec![task_reg],
-                        Kind::PayloadEnum,
+                        if crate::ir::WideTaskKind::from_outcome(project.types.get(expr.id as usize)?).is_some() { Kind::Ref } else { Kind::PayloadEnum },
                         expr.span,
                     );
                 }
@@ -6737,10 +6753,10 @@ impl Lower<'_> {
                     && (target.ret == Type::Void
                         || matches!(
                             target.ret,
-                            Type::Int(IntTy::I8 | IntTy::I16 | IntTy::I32)
-                                | Type::UInt(crate::types::UIntTy::U8 | crate::types::UIntTy::U16 | crate::types::UIntTy::U32)
+                            Type::Int(IntTy::I8 | IntTy::I16 | IntTy::I32 | IntTy::I64)
+                                | Type::UInt(crate::types::UIntTy::U8 | crate::types::UIntTy::U16 | crate::types::UIntTy::U32 | crate::types::UIntTy::U64)
                                 | Type::Bool
-                                | Type::Float(crate::types::FloatTy::F32)
+                                | Type::Float(crate::types::FloatTy::F32 | crate::types::FloatTy::F64)
                         ))
                 {
                     if !kind_same(kind, Kind::Ref) {

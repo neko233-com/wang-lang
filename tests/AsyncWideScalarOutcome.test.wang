@@ -1,0 +1,50 @@
+// Wide ordinary TaskOutcome uses a distinct private carrier, not the old 32-bit payload word.
+async fn signedWide() -> int64 { Time.SleepMs(10); return -9223372036854775808; }
+async fn unsignedWide() -> uint64 { return 18446744073709551615; }
+async fn floatWide(bits:uint64) -> float64 { return Math.Float64FromBits(bits); }
+async fn gatedWide(ready:Channel<int>, gate:Channel<int>) -> uint64 {
+    ready.Send(1);
+    gate.Receive();
+    return 18446744073709551615;
+}
+async fn failedWide() -> int64 { Panic("expected wide task failure"); return 0; }
+async fn observeWide(ready:Channel<int>, gate:Channel<int>, observed:Channel<int>) {
+    const signedTask = signedWide();
+    const signedOutcome = await signedTask;
+    const signedAgain = await signedTask;
+    AssertEq(match (signedOutcome) {
+        TaskOutcome.Ready(v) if (v < 0) => v,
+        TaskOutcome.Ready(_) => 1 as int64,
+        TaskOutcome.Cancelled() => 2 as int64,
+        TaskOutcome.Failed() => 3 as int64,
+    }, -9223372036854775808);
+    AssertEq(match (signedAgain) { TaskOutcome.Ready(v) => v, TaskOutcome.Cancelled() => 0 as int64, TaskOutcome.Failed() => 0 as int64 }, -9223372036854775808);
+    const unsignedOutcome = await unsignedWide();
+    AssertEq(match (unsignedOutcome) { TaskOutcome.Ready(v) => v, TaskOutcome.Cancelled() => 0 as uint64, TaskOutcome.Failed() => 0 as uint64 }, 18446744073709551615);
+    const negativeZero = await floatWide(9223372036854775808);
+    AssertEq(match (negativeZero) { TaskOutcome.Ready(v) => Math.Float64ToBits(v), TaskOutcome.Cancelled() => 0 as uint64, TaskOutcome.Failed() => 0 as uint64 }, 9223372036854775808);
+    const nan = await floatWide(9221120237041090560);
+    AssertEq(match (nan) { TaskOutcome.Ready(v) => Math.Float64ToBits(v), TaskOutcome.Cancelled() => 0 as uint64, TaskOutcome.Failed() => 0 as uint64 }, 9221120237041090560);
+    const pending = gatedWide(ready, gate);
+    AssertEq(ready.Receive(), 1);
+    Assert(pending.Cancel());
+    const cancelled = await pending;
+    const cancelledAgain = await pending;
+    AssertEq(match (cancelled) { TaskOutcome.Ready(_) => 1, TaskOutcome.Cancelled() => 2, TaskOutcome.Failed() => 3 }, 2);
+    AssertEq(match (cancelledAgain) { TaskOutcome.Ready(_) => 1, TaskOutcome.Cancelled() => 2, TaskOutcome.Failed() => 3 }, 2);
+    gate.TrySend(1);
+    const failed = await failedWide();
+    AssertEq(match (failed) { TaskOutcome.Ready(_) => 1, TaskOutcome.Cancelled() => 2, TaskOutcome.Failed() => 3 }, 3);
+    observed.Send(1);
+}
+@Test
+fn WideOutcomePreservesBitsAndState() {
+    const ready:Channel<int> = Channel.Create(1);
+    const gate:Channel<int> = Channel.Create(1);
+    const observed:Channel<int> = Channel.Create(1);
+    const worker = observeWide(ready, gate, observed);
+    AssertEq(observed.Receive(), 1);
+    Assert(!worker.Join());
+    Assert(worker.IsFailed());
+}
+fn main() { WideOutcomePreservesBitsAndState(); Io.Println("wide scalar task outcomes passed"); }

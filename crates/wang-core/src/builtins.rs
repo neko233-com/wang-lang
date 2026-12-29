@@ -578,6 +578,7 @@ pub(crate) enum ResumeJoin {
 pub(crate) enum TaskValue {
     Bool(bool),
     Bits(u64),
+    Wide(crate::ir::WideTaskKind, u64),
     I32(i32),
     I64(i64),
     #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
@@ -1740,6 +1741,27 @@ pub(crate) fn task_await_outcome<H: Host>(
         std::sync::Arc::from(crate::types::TASK_OUTCOME_VOID_KEY),
         (ordinal + 1) << 32,
     ))
+}
+
+pub(crate) fn task_await_outcome_wide<H: Host>(
+    vm: &mut Vm<H>, receiver: &Value, module: usize, span: Span,
+    kind: crate::ir::WideTaskKind,
+) -> R<Value> {
+    use crate::ir::{WideTaskOutcome, WideTaskState};
+    let id = handle_id(receiver, "Task")
+        .ok_or_else(|| err(module, span, "expected a Task receiver"))?;
+    let _ = task_join(vm, id, module, span)?;
+    let slot = task_slot(id, module, span)?;
+    let state = slot.state.lock().expect("task state poisoned");
+    let outcome = match state.terminal {
+        Some(TaskOutcome::Completed) => match state.return_value {
+            Some(TaskValue::Wide(actual, bits)) if actual == kind => WideTaskOutcome::ready(kind, bits),
+            _ => return Err(err(module, span, "wide TaskOutcome ready payload has the wrong kind or is missing")),
+        },
+        Some(TaskOutcome::Cancelled) => WideTaskOutcome::terminal(kind, WideTaskState::Cancelled).expect("inactive state"),
+        Some(TaskOutcome::Failed) | None => WideTaskOutcome::terminal(kind, WideTaskState::Failed).expect("inactive state"),
+    };
+    Ok(Value::WideTaskOutcome(outcome))
 }
 
 pub(crate) fn task_await_outcome_lane<H: Host>(

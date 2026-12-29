@@ -50,6 +50,7 @@ impl Kind {
             Type::Float(FloatTy::F64) => Some(Self::Float(FloatTy::F64)),
             Type::Bool => Some(Self::Bool),
             Type::Enum(_) => Some(Self::Integer(Integer::Signed(IntTy::I64))),
+            Type::PayloadEnum(key) if crate::ir::WideTaskKind::from_key(key).is_some() => Some(Self::Ref),
             Type::PayloadEnum(_) => Some(Self::PayloadEnum),
             Type::InlineSum(_) | Type::RcOption(_) => Some(Self::InlineSum),
             Type::Str => Some(Self::Str),

@@ -30,6 +30,8 @@ mod field;
 mod matching;
 mod payload_enum;
 pub use payload_enum::{PayloadCase, PayloadLane};
+mod wide_task_outcome;
+pub use wide_task_outcome::{WideTaskKind, WideTaskOutcome, WideTaskState};
 mod numeric;
 mod integer_shift;
 mod fma32;

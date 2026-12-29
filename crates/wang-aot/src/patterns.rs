@@ -76,6 +76,11 @@ impl AotCompiler<'_> {
                 if !matches!(ty, Type::PayloadEnum(key) if key == case.enum_key()) {
                     return Err("invalid checked named enum case".into());
                 }
+                if wang_core::ir::WideTaskKind::from_outcome(ty).is_some() {
+                    let matched = wide_task_outcome::is_tag(builder, subject, case.ordinal() + 1);
+                    require(builder, matched, miss);
+                    return Ok(());
+                }
                 let tag = builder.ins().band_imm_u(subject, case.tag_mask() as i64);
                 let matched = builder.ins().icmp_imm_s(IntCC::Equal, tag, case.tag_word() as i64);
                 require(builder, matched, miss);
@@ -171,7 +176,10 @@ impl AotCompiler<'_> {
             } else if let PatternPlan::PayloadCase(case, Some(name)) = arm.pattern {
                 let ty = case.lane().ty().ok_or("checked unit case has no payload")?;
                 let ct = cl_type(&ty)?.ok_or("checked named case has no payload register")?;
-                let payload = if ty == Type::Bool {
+                let payload = if let Some(kind) = wang_core::ir::WideTaskKind::from_key(case.enum_key()) {
+                    if case.ordinal() != 0 || kind.payload_type() != ty { return Err("AOT invalid wide TaskOutcome extraction".into()); }
+                    wide_task_outcome::ready_payload(builder, input, kind)
+                } else if ty == Type::Bool {
                     // The matched case has proved that the low byte is 0 or 1.
                     builder.ins().ireduce(types::I8, input)
                 } else if ty == Type::Float(wang_core::types::FloatTy::F32) {

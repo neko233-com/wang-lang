@@ -198,6 +198,7 @@ pub(crate) enum SendValue {
     Int(i64),
     UInt(u64),
     Float(f64),
+    WideTaskOutcome(crate::ir::WideTaskOutcome),
     Str(String),
     Array(Vec<SendValue>),
     List(Vec<SendValue>),
@@ -226,6 +227,7 @@ impl SendValue {
             Value::Int(v) => Self::Int(v),
             Value::UInt(v) => Self::UInt(v),
             Value::Float(v) => Self::Float(v),
+            Value::WideTaskOutcome(v) => Self::WideTaskOutcome(v),
             Value::Str(v) => Self::Str(v.to_string()),
             Value::CancellationToken(token) => Self::CancellationToken(token),
             Value::Arc(inner) => Self::Arc(inner),
@@ -358,6 +360,7 @@ impl SendValue {
             SendValue::Int(v) => Value::Int(v),
             SendValue::UInt(v) => Value::UInt(v),
             SendValue::Float(v) => Value::Float(v),
+            SendValue::WideTaskOutcome(v) => Value::WideTaskOutcome(v),
             SendValue::Str(v) => Value::str(v),
             SendValue::Array(items) => {
                 Value::array(items.into_iter().map(SendValue::into_value).collect())
@@ -1819,7 +1822,7 @@ impl<H: Host> Vm<H> {
         let Some(project) = self.project.clone() else {
             return Err(vec![Diagnostic::error_plain("no program loaded")]);
         };
-        if args.iter().any(|value| matches!(value, Value::PayloadEnum(..)))
+        if args.iter().any(|value| matches!(value, Value::PayloadEnum(..) | Value::WideTaskOutcome(_)))
             || project.functions.get(&format!("m{module}::{name}")).is_some_and(FnDef::has_payload_signature)
         {
             return Err(vec![Diagnostic::error_plain("named payload enum signatures require a checked Wang source call")]);
@@ -3491,6 +3494,10 @@ impl<H: Host> Vm<H> {
                             Some(Type::Bool) => {
                                 crate::builtins::task_await_outcome_bool(self, &task, module, expr.span)
                             }
+                            Some(ty) if crate::ir::WideTaskKind::from_payload(ty).is_some() => {
+                                crate::builtins::task_await_outcome_wide(self, &task, module, expr.span,
+                                    crate::ir::WideTaskKind::from_payload(ty).expect("checked wide type"))
+                            }
                             Some(ty) => {
                                 let lane = match ty {
                                     Type::Int(crate::types::IntTy::I8) => crate::ir::PayloadLane::Int8,
@@ -3867,7 +3874,10 @@ impl<H: Host> Vm<H> {
             return Err(RuntimeError::new(module, span, "invalid checked optional-reference layout"));
         }
         if let Type::PayloadEnum(key) = subject_type {
-            if !matches!(&subject, Value::PayloadEnum(actual, _) if actual.as_ref() == key) {
+            let valid = if let Some(kind) = crate::ir::WideTaskKind::from_key(&key) {
+                matches!(&subject, Value::WideTaskOutcome(outcome) if outcome.kind() == kind)
+            } else { matches!(&subject, Value::PayloadEnum(actual, _) if actual.as_ref() == key) };
+            if !valid {
                 return Err(RuntimeError::new(module, span, "invalid checked named enum identity"));
             }
         }
@@ -4024,10 +4034,10 @@ impl<H: Host> Vm<H> {
                             && (f.ret == Type::Void
                                 || matches!(
                                     f.ret,
-                                    Type::Int(crate::types::IntTy::I8 | crate::types::IntTy::I16 | crate::types::IntTy::I32)
-                                        | Type::UInt(crate::types::UIntTy::U8 | crate::types::UIntTy::U16 | crate::types::UIntTy::U32)
+                                    Type::Int(crate::types::IntTy::I8 | crate::types::IntTy::I16 | crate::types::IntTy::I32 | crate::types::IntTy::I64)
+                                        | Type::UInt(crate::types::UIntTy::U8 | crate::types::UIntTy::U16 | crate::types::UIntTy::U32 | crate::types::UIntTy::U64)
                                         | Type::Bool
-                                        | Type::Float(crate::types::FloatTy::F32)
+                                        | Type::Float(crate::types::FloatTy::F32 | crate::types::FloatTy::F64)
                                 )))
                 });
                 if async_worker {

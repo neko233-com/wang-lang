@@ -1295,6 +1295,10 @@ impl TaskFinishGuard {
         self.value = Some(crate::builtins::TaskValue::Bool(value));
     }
 
+    fn set_result_wide(&mut self, kind: crate::ir::WideTaskKind, value: u64) {
+        self.value = Some(crate::builtins::TaskValue::Wide(kind, value));
+    }
+
     fn set_result_bits(&mut self, value: u64) {
         self.value = Some(crate::builtins::TaskValue::Bits(value));
     }
@@ -1514,6 +1518,7 @@ fn worker_loop(receive: impl Fn() -> Result<Work, mpsc::RecvError>, _state: Arc<
             Signed,
             Unsigned,
         }
+        let wide_result = result_ret.as_ref().and_then(crate::ir::WideTaskKind::from_payload);
         let narrow_result = match result_ret {
             Some(crate::types::Type::Int(crate::types::IntTy::I8 | crate::types::IntTy::I16)) => {
                 Some(NarrowResult::Signed)
@@ -1526,6 +1531,7 @@ fn worker_loop(receive: impl Fn() -> Result<Work, mpsc::RecvError>, _state: Arc<
         let mut returned_i32: Option<i32> = None;
         let mut returned_bool: Option<bool> = None;
         let mut returned_bits: Option<u64> = None;
+        let mut returned_wide: Option<(crate::ir::WideTaskKind, u64)> = None;
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let mut owner = body.map(|body| body.start());
             // Preserve the real accepted/running receipt, but never build the
@@ -1610,6 +1616,15 @@ fn worker_loop(receive: impl Fn() -> Result<Work, mpsc::RecvError>, _state: Arc<
                             }
                             _ => return Next::Failed,
                         }
+                    } else if let Some(kind) = wide_result {
+                        use crate::ir::WideTaskKind;
+                        let bits = match (kind, value) {
+                            (WideTaskKind::Int64, crate::Value::Int(n)) => n as u64,
+                            (WideTaskKind::UInt64, crate::Value::UInt(n)) => n,
+                            (WideTaskKind::Float64, crate::Value::Float(n)) => n.to_bits(),
+                            _ => return Next::Failed,
+                        };
+                        returned_wide = Some((kind, bits));
                     } else if let Some(kind) = narrow_result {
                         match (kind, value) {
                             (NarrowResult::Signed, crate::Value::Int(n)) => {
@@ -1652,6 +1667,7 @@ fn worker_loop(receive: impl Fn() -> Result<Work, mpsc::RecvError>, _state: Arc<
                 if let Some(value) = returned_bits {
                     task_guard.set_result_bits(value);
                 }
+                if let Some((kind, bits)) = returned_wide { task_guard.set_result_wide(kind, bits); }
             }
             Ok(Next::Failed) => task_guard.mark_failed(),
             #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
