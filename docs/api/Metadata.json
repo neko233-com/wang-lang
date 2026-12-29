@@ -3234,6 +3234,457 @@
         "summary": "创建待初始化的完成感知 Once。",
         "details": "仅匹配的 begin 租约能提交成功或失败。进程内使用；不支持分布式或重置初始化。"
       }
+    },
+    {
+      "id": "tlsraw::Open(string,string,bytes,int64)",
+      "en": {
+        "summary": "Open an explicit raw-TLS client transport candidate.",
+        "details": "Requires canonical IPv4:port, trusted certificate name, DER bytes 1..16384 and positive remaining absolute Time.NowUs deadline up to 60,000,000µs. Creates native config/socket but does not authenticate until Upgrade. Invalid preflight returns a closed Pipe; no DNS or insecure fallback."
+      },
+      "zh-CN": {
+        "summary": "打开显式原始 TLS 客户端候选传输。",
+        "details": "要求规范 IPv4:port、受信证书名称、1..16384 DER 字节及 Time.NowUs 绝对截止剩余 1..60000000 微秒。创建原生配置/套接字，但须 Upgrade 才验证身份；预检无效返回已关闭 Pipe，不做 DNS 或不安全回退。"
+      }
+    },
+    {
+      "id": "tlsraw::Pipe",
+      "en": {
+        "summary": "Single-owner optional raw no-ALPN TLS transport.",
+        "details": "The current native path is opt-in; pass an explicit trust anchor and name, use Upgrade before application I/O, and always Close. Pure policy tests are not a complete TLS/DB/platform proof. Internal fields are not trusted external state."
+      },
+      "zh-CN": {
+        "summary": "单所有者的可选无 ALPN 原始 TLS 传输。",
+        "details": "当前原生路径需显式启用；提供信任锚与名称、Upgrade 后才能传输应用数据并显式 Close。纯策略测试不是完整 TLS/数据库/平台证明；内部字段不是可信外部状态。"
+      }
+    },
+    {
+      "id": "tlsraw::Pipe.Close()",
+      "en": {
+        "summary": "Close owned session, socket and configuration handles.",
+        "details": "Best-effort close-notify only while verified, before deadline and no prior error; release all active handles, mark unverified. No guarantee the peer acknowledged graceful closure."
+      },
+      "zh-CN": {
+        "summary": "关闭所有者的会话、套接字和配置句柄。",
+        "details": "仅在已验证、未到截止且未出错时尽力发送 close-notify；释放所有活动句柄，标记未验证。不保证对端已确认优雅关闭。"
+      }
+    },
+    {
+      "id": "tlsraw::Pipe.IsOpen()",
+      "en": {
+        "summary": "Check whether this object records a positive socket handle.",
+        "details": "This does not probe peer liveness or authenticate TLS."
+      },
+      "zh-CN": {
+        "summary": "查看对象是否记录正的套接字句柄。",
+        "details": "不探测对端存活，也不代表 TLS 验证完成。"
+      }
+    },
+    {
+      "id": "tlsraw::Pipe.IsVerified()",
+      "en": {
+        "summary": "Check whether Upgrade recorded verification and the local socket remains open.",
+        "details": "Use only constructor-owned untampered state; this is not an independent certificate re-verification or transport liveness probe."
+      },
+      "zh-CN": {
+        "summary": "查看 Upgrade 记录的验证状态及本地套接字是否仍打开。",
+        "details": "仅用于构造函数持有、未被篡改的状态；不是独立证书复核或传输存活探测。"
+      }
+    },
+    {
+      "id": "tlsraw::Pipe.Upgrade(int64)",
+      "en": {
+        "summary": "Attempt TLS handshake once per transport.",
+        "details": "Accepts absolute Time.NowUs deadline; success records verified handshake, failures after an attempted upgrade close the candidate. Repeated upgrade is rejected; no plaintext application fallback."
+      },
+      "zh-CN": {
+        "summary": "对传输尝试一次 TLS 握手。",
+        "details": "参数为 Time.NowUs 绝对截止；成功记录已验证握手，实际尝试失败关闭候选。重复 Upgrade 被拒绝，不回退明文应用数据。"
+      }
+    },
+    {
+      "id": "tlsraw::Pipe.ReadPlainPrelude(int32,int64)",
+      "en": {
+        "summary": "Read an exact explicit pre-TLS negotiation window.",
+        "details": "Only before any upgrade attempt, cumulative 4096 bytes maximum. Returns detached data on success; partial failure closes and returns empty data. Not for sending or reading application secrets."
+      },
+      "zh-CN": {
+        "summary": "读取明确的 TLS 前置协商窗口。",
+        "details": "仅在任何升级尝试之前使用，累计最多 4096 字节。成功返回独立数据；部分失败关闭并返回空数据。不可用于传输应用敏感数据。"
+      }
+    },
+    {
+      "id": "tlsraw::Pipe.WritePlainPrelude(bytes,int64)",
+      "en": {
+        "summary": "Write explicit pre-TLS negotiation bytes.",
+        "details": "Only before any upgrade attempt; nonempty data, cumulative 4096-byte maximum. Partial send failure closes the candidate; no application secrets."
+      },
+      "zh-CN": {
+        "summary": "写入明确的 TLS 前置协商字节。",
+        "details": "仅升级尝试前使用；数据非空、累计最多 4096 字节。部分发送失败关闭候选，不可发送应用敏感数据。"
+      }
+    },
+    {
+      "id": "tlsraw::Pipe.ReadExact(int32,int64)",
+      "en": {
+        "summary": "Read exactly requested authenticated application bytes.",
+        "details": "Requires verified active session; count 0..4194304, deadline absolute Time.NowUs. No partial data published after a failed transfer, close on transport failure. No streaming beyond this window."
+      },
+      "zh-CN": {
+        "summary": "精确读取已认证的应用字节。",
+        "details": "要求已验证活动会话，count 0..4194304，Time.NowUs 绝对截止。传输失败不返回部分数据并关闭连接，不代表支持更大窗口的流式读取。"
+      }
+    },
+    {
+      "id": "tlsraw::Pipe.WriteAll(bytes,int64)",
+      "en": {
+        "summary": "Write authenticated application data with an explicit deadline.",
+        "details": "Requires verified active session, at most 4194304 bytes; drains ciphertext, closes on transport failure. Success does not confirm remote application receipt."
+      },
+      "zh-CN": {
+        "summary": "按明确截止写入已认证应用数据。",
+        "details": "要求已验证活动会话，最多 4194304 字节；排空密文，传输失败关闭连接。成功不代表远端应用已确认接收。"
+      }
+    },
+    {
+      "id": "tlsraw::RawRead",
+      "en": {
+        "summary": "Checked transport read result.",
+        "details": "Inspect Ok and Error; failure carries empty Data rather than a partial read."
+      },
+      "zh-CN": {
+        "summary": "受检的传输读取结果。",
+        "details": "查看 Ok 和 Error；失败时 Data 为空，不交付部分读取。"
+      }
+    },
+    {
+      "id": "tlsraw::RawRead.Ok",
+      "en": {
+        "summary": "Whether the requested read completed.",
+        "details": "True only for successful exact operation."
+      },
+      "zh-CN": {
+        "summary": "请求的读取是否完成。",
+        "details": "仅精确操作成功时为 true。"
+      }
+    },
+    {
+      "id": "tlsraw::RawRead.Data",
+      "en": {
+        "summary": "Returned byte buffer.",
+        "details": "Detached requested bytes on success; empty on failure. Check Ok to distinguish a valid zero-byte request."
+      },
+      "zh-CN": {
+        "summary": "返回的字节缓冲区。",
+        "details": "成功时为独立请求字节，失败时为空；须检查 Ok 区分合法零字节请求。"
+      }
+    },
+    {
+      "id": "tlsraw::RawRead.Error",
+      "en": {
+        "summary": "Read error kind.",
+        "details": "Empty on success; otherwise a transport or preflight error code."
+      },
+      "zh-CN": {
+        "summary": "读取错误种类。",
+        "details": "成功时为空；否则为传输或预检错误码。"
+      }
+    },
+    {
+      "id": "tlsraw::RawWrite",
+      "en": {
+        "summary": "Checked transport write/upgrade result.",
+        "details": "Inspect Ok and Error; success means the requested local operation finished, not remote application acknowledgment."
+      },
+      "zh-CN": {
+        "summary": "受检的传输写入/升级结果。",
+        "details": "查看 Ok 和 Error；成功表示本地请求操作完成，不是远端应用确认。"
+      }
+    },
+    {
+      "id": "tlsraw::RawWrite.Ok",
+      "en": {
+        "summary": "Whether the requested local operation succeeded.",
+        "details": "Handshake and write use the same result carrier; check the operation context."
+      },
+      "zh-CN": {
+        "summary": "请求的本地操作是否成功。",
+        "details": "握手和写入共用结果载体，须结合具体操作理解。"
+      }
+    },
+    {
+      "id": "tlsraw::RawWrite.Error",
+      "en": {
+        "summary": "Operation error kind.",
+        "details": "Empty on success; otherwise a transport or preflight error code."
+      },
+      "zh-CN": {
+        "summary": "操作错误种类。",
+        "details": "成功为空；否则为传输或预检错误码。"
+      }
+    },
+    {
+      "id": "tlsraw::ValidEndpoint(string)",
+      "en": {
+        "summary": "Validate canonical IPv4 and decimal port syntax.",
+        "details": "Four decimal octets 0..255 and port 1..65535; no leading zeroes, whitespace, hostname or IPv6. This is pure syntax, not reachability or network authorization."
+      },
+      "zh-CN": {
+        "summary": "验证规范 IPv4 与十进制端口语法。",
+        "details": "四个 0..255 十进制段，端口 1..65535；不接受前导零、空白、主机名或 IPv6。仅语法校验，不代表可达或授权。"
+      }
+    },
+    {
+      "id": "tlsraw::ValidName(string)",
+      "en": {
+        "summary": "Perform initial certificate name input-policy check.",
+        "details": "Accept 1..253 ASCII letters, digits, hyphen and dot only. This is not full DNS grammar, certificate identity verification or reachability; native TLS validates actual certificate."
+      },
+      "zh-CN": {
+        "summary": "执行证书名称输入策略初检。",
+        "details": "仅接受 1..253 个 ASCII 字母、数字、连字符和点。不代表完整 DNS 语法、证书身份验证或可达；原生 TLS 核实实际证书。"
+      }
+    },
+    {
+      "id": "tlsraw::ClosedPipe(string)",
+      "en": {
+        "summary": "Internal implementation surface; not a supported caller API.",
+        "details": "Constructs closed error sentinel. Visible because PascalCase declarations are exported. Do not invoke or mutate directly, persist handles, or treat as a security boundary."
+      },
+      "zh-CN": {
+        "summary": "内部实现面，不是受支持的调用者 API。",
+        "details": "构造已关闭错误哨兵。 因 PascalCase 声明规则而可见；不得直接调用或修改、持久化句柄，也不可视为安全边界。"
+      }
+    },
+    {
+      "id": "tlsraw::Window",
+      "en": {
+        "summary": "Internal implementation surface; not a supported caller API.",
+        "details": "Fixed 16384-byte internal ciphertext/plaintext pump window. Visible because PascalCase declarations are exported. Do not invoke or mutate directly, persist handles, or treat as a security boundary."
+      },
+      "zh-CN": {
+        "summary": "内部实现面，不是受支持的调用者 API。",
+        "details": "固定 16384 字节的内部密文/明文处理窗口。 因 PascalCase 声明规则而可见；不得直接调用或修改、持久化句柄，也不可视为安全边界。"
+      }
+    },
+    {
+      "id": "tlsraw::Pipe.Config",
+      "en": {
+        "summary": "Internal implementation surface; not a supported caller API.",
+        "details": "Process-local TLS configuration handle. Visible because PascalCase declarations are exported. Do not invoke or mutate directly, persist handles, or treat as a security boundary."
+      },
+      "zh-CN": {
+        "summary": "内部实现面，不是受支持的调用者 API。",
+        "details": "进程内 TLS 配置句柄。 因 PascalCase 声明规则而可见；不得直接调用或修改、持久化句柄，也不可视为安全边界。"
+      }
+    },
+    {
+      "id": "tlsraw::Pipe.Deadline",
+      "en": {
+        "summary": "Internal implementation surface; not a supported caller API.",
+        "details": "Current internal absolute deadline in Time.NowUs units. Visible because PascalCase declarations are exported. Do not invoke or mutate directly, persist handles, or treat as a security boundary."
+      },
+      "zh-CN": {
+        "summary": "内部实现面，不是受支持的调用者 API。",
+        "details": "以 Time.NowUs 为单位的当前内部绝对截止。 因 PascalCase 声明规则而可见；不得直接调用或修改、持久化句柄，也不可视为安全边界。"
+      }
+    },
+    {
+      "id": "tlsraw::Pipe.End",
+      "en": {
+        "summary": "Internal implementation surface; not a supported caller API.",
+        "details": "Exclusive buffered ciphertext end. Visible because PascalCase declarations are exported. Do not invoke or mutate directly, persist handles, or treat as a security boundary."
+      },
+      "zh-CN": {
+        "summary": "内部实现面，不是受支持的调用者 API。",
+        "details": "缓冲密文结束位置（不含）。 因 PascalCase 声明规则而可见；不得直接调用或修改、持久化句柄，也不可视为安全边界。"
+      }
+    },
+    {
+      "id": "tlsraw::Pipe.Error",
+      "en": {
+        "summary": "Internal implementation surface; not a supported caller API.",
+        "details": "Current internal transport error. Visible because PascalCase declarations are exported. Do not invoke or mutate directly, persist handles, or treat as a security boundary."
+      },
+      "zh-CN": {
+        "summary": "内部实现面，不是受支持的调用者 API。",
+        "details": "内部传输错误。 因 PascalCase 声明规则而可见；不得直接调用或修改、持久化句柄，也不可视为安全边界。"
+      }
+    },
+    {
+      "id": "tlsraw::Pipe.Feed()",
+      "en": {
+        "summary": "Internal implementation surface; not a supported caller API.",
+        "details": "Internal ciphertext receive/feed state machine. Visible because PascalCase declarations are exported. Do not invoke or mutate directly, persist handles, or treat as a security boundary."
+      },
+      "zh-CN": {
+        "summary": "内部实现面，不是受支持的调用者 API。",
+        "details": "内部密文接收/输入状态机。 因 PascalCase 声明规则而可见；不得直接调用或修改、持久化句柄，也不可视为安全边界。"
+      }
+    },
+    {
+      "id": "tlsraw::Pipe.Flush()",
+      "en": {
+        "summary": "Internal implementation surface; not a supported caller API.",
+        "details": "Internal ciphertext drain/send state machine. Visible because PascalCase declarations are exported. Do not invoke or mutate directly, persist handles, or treat as a security boundary."
+      },
+      "zh-CN": {
+        "summary": "内部实现面，不是受支持的调用者 API。",
+        "details": "内部密文排空/发送状态机。 因 PascalCase 声明规则而可见；不得直接调用或修改、持久化句柄，也不可视为安全边界。"
+      }
+    },
+    {
+      "id": "tlsraw::Pipe.Input",
+      "en": {
+        "summary": "Internal implementation surface; not a supported caller API.",
+        "details": "Internal bounded incoming ciphertext scratch buffer. Visible because PascalCase declarations are exported. Do not invoke or mutate directly, persist handles, or treat as a security boundary."
+      },
+      "zh-CN": {
+        "summary": "内部实现面，不是受支持的调用者 API。",
+        "details": "内部有界入向密文缓冲区。 因 PascalCase 声明规则而可见；不得直接调用或修改、持久化句柄，也不可视为安全边界。"
+      }
+    },
+    {
+      "id": "tlsraw::Pipe.Name",
+      "en": {
+        "summary": "Internal implementation surface; not a supported caller API.",
+        "details": "Internal trusted certificate candidate name. Visible because PascalCase declarations are exported. Do not invoke or mutate directly, persist handles, or treat as a security boundary."
+      },
+      "zh-CN": {
+        "summary": "内部实现面，不是受支持的调用者 API。",
+        "details": "内部受信证书候选名称。 因 PascalCase 声明规则而可见；不得直接调用或修改、持久化句柄，也不可视为安全边界。"
+      }
+    },
+    {
+      "id": "tlsraw::Pipe.Output",
+      "en": {
+        "summary": "Internal implementation surface; not a supported caller API.",
+        "details": "Internal bounded outgoing ciphertext scratch buffer. Visible because PascalCase declarations are exported. Do not invoke or mutate directly, persist handles, or treat as a security boundary."
+      },
+      "zh-CN": {
+        "summary": "内部实现面，不是受支持的调用者 API。",
+        "details": "内部有界出向密文缓冲区。 因 PascalCase 声明规则而可见；不得直接调用或修改、持久化句柄，也不可视为安全边界。"
+      }
+    },
+    {
+      "id": "tlsraw::Pipe.Poll",
+      "en": {
+        "summary": "Internal implementation surface; not a supported caller API.",
+        "details": "Internal one-socket polling record. Visible because PascalCase declarations are exported. Do not invoke or mutate directly, persist handles, or treat as a security boundary."
+      },
+      "zh-CN": {
+        "summary": "内部实现面，不是受支持的调用者 API。",
+        "details": "内部单套接字轮询记录。 因 PascalCase 声明规则而可见；不得直接调用或修改、持久化句柄，也不可视为安全边界。"
+      }
+    },
+    {
+      "id": "tlsraw::Pipe.PreludeReadBytes",
+      "en": {
+        "summary": "Internal implementation surface; not a supported caller API.",
+        "details": "Cumulative admitted negotiation read bytes. Visible because PascalCase declarations are exported. Do not invoke or mutate directly, persist handles, or treat as a security boundary."
+      },
+      "zh-CN": {
+        "summary": "内部实现面，不是受支持的调用者 API。",
+        "details": "已接收协商数据累计字节数。 因 PascalCase 声明规则而可见；不得直接调用或修改、持久化句柄，也不可视为安全边界。"
+      }
+    },
+    {
+      "id": "tlsraw::Pipe.PreludeWriteBytes",
+      "en": {
+        "summary": "Internal implementation surface; not a supported caller API.",
+        "details": "Cumulative admitted negotiation write bytes. Visible because PascalCase declarations are exported. Do not invoke or mutate directly, persist handles, or treat as a security boundary."
+      },
+      "zh-CN": {
+        "summary": "内部实现面，不是受支持的调用者 API。",
+        "details": "已发送协商数据累计字节数。 因 PascalCase 声明规则而可见；不得直接调用或修改、持久化句柄，也不可视为安全边界。"
+      }
+    },
+    {
+      "id": "tlsraw::Pipe.SendCipher(bytes,int32,int32)",
+      "en": {
+        "summary": "Internal implementation surface; not a supported caller API.",
+        "details": "Internal transport ciphertext send loop. Visible because PascalCase declarations are exported. Do not invoke or mutate directly, persist handles, or treat as a security boundary."
+      },
+      "zh-CN": {
+        "summary": "内部实现面，不是受支持的调用者 API。",
+        "details": "内部密文发送循环。 因 PascalCase 声明规则而可见；不得直接调用或修改、持久化句柄，也不可视为安全边界。"
+      }
+    },
+    {
+      "id": "tlsraw::Pipe.Session",
+      "en": {
+        "summary": "Internal implementation surface; not a supported caller API.",
+        "details": "Process-local native TLS session handle. Visible because PascalCase declarations are exported. Do not invoke or mutate directly, persist handles, or treat as a security boundary."
+      },
+      "zh-CN": {
+        "summary": "内部实现面，不是受支持的调用者 API。",
+        "details": "进程内原生 TLS 会话句柄。 因 PascalCase 声明规则而可见；不得直接调用或修改、持久化句柄，也不可视为安全边界。"
+      }
+    },
+    {
+      "id": "tlsraw::Pipe.Socket",
+      "en": {
+        "summary": "Internal implementation surface; not a supported caller API.",
+        "details": "Process-local native socket handle. Visible because PascalCase declarations are exported. Do not invoke or mutate directly, persist handles, or treat as a security boundary."
+      },
+      "zh-CN": {
+        "summary": "内部实现面，不是受支持的调用者 API。",
+        "details": "进程内原生套接字句柄。 因 PascalCase 声明规则而可见；不得直接调用或修改、持久化句柄，也不可视为安全边界。"
+      }
+    },
+    {
+      "id": "tlsraw::Pipe.Start",
+      "en": {
+        "summary": "Internal implementation surface; not a supported caller API.",
+        "details": "First buffered ciphertext byte not yet fed. Visible because PascalCase declarations are exported. Do not invoke or mutate directly, persist handles, or treat as a security boundary."
+      },
+      "zh-CN": {
+        "summary": "内部实现面，不是受支持的调用者 API。",
+        "details": "尚未输入 TLS 的首个缓冲密文字节位置。 因 PascalCase 声明规则而可见；不得直接调用或修改、持久化句柄，也不可视为安全边界。"
+      }
+    },
+    {
+      "id": "tlsraw::Pipe.UpgradeAttempted",
+      "en": {
+        "summary": "Internal implementation surface; not a supported caller API.",
+        "details": "Internal one-shot upgrade flag. Visible because PascalCase declarations are exported. Do not invoke or mutate directly, persist handles, or treat as a security boundary."
+      },
+      "zh-CN": {
+        "summary": "内部实现面，不是受支持的调用者 API。",
+        "details": "内部一次性升级标志。 因 PascalCase 声明规则而可见；不得直接调用或修改、持久化句柄，也不可视为安全边界。"
+      }
+    },
+    {
+      "id": "tlsraw::Pipe.Verified",
+      "en": {
+        "summary": "Internal implementation surface; not a supported caller API.",
+        "details": "Internal successful handshake latch. Visible because PascalCase declarations are exported. Do not invoke or mutate directly, persist handles, or treat as a security boundary."
+      },
+      "zh-CN": {
+        "summary": "内部实现面，不是受支持的调用者 API。",
+        "details": "内部成功握手标志。 因 PascalCase 声明规则而可见；不得直接调用或修改、持久化句柄，也不可视为安全边界。"
+      }
+    },
+    {
+      "id": "tlsraw::Pipe.Wait(int32)",
+      "en": {
+        "summary": "Internal implementation surface; not a supported caller API.",
+        "details": "Internal bounded poll loop. Visible because PascalCase declarations are exported. Do not invoke or mutate directly, persist handles, or treat as a security boundary."
+      },
+      "zh-CN": {
+        "summary": "内部实现面，不是受支持的调用者 API。",
+        "details": "内部有界轮询循环。 因 PascalCase 声明规则而可见；不得直接调用或修改、持久化句柄，也不可视为安全边界。"
+      }
+    },
+    {
+      "id": "tlsraw::Pipe.Within()",
+      "en": {
+        "summary": "Internal implementation surface; not a supported caller API.",
+        "details": "Internal deadline check and error setter. Visible because PascalCase declarations are exported. Do not invoke or mutate directly, persist handles, or treat as a security boundary."
+      },
+      "zh-CN": {
+        "summary": "内部实现面，不是受支持的调用者 API。",
+        "details": "内部截止检查及错误设置。 因 PascalCase 声明规则而可见；不得直接调用或修改、持久化句柄，也不可视为安全边界。"
+      }
     }
   ]
 }

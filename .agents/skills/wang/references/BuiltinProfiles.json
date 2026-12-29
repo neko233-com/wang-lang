@@ -115,6 +115,10 @@
     "timer::schedule(int64,int32)",
     "Single-owner logical timer queue; bounded snapshot/atomic restore, no serialized callbacks."
   ],
+  "tlsraw": [
+    "tlsraw::Open(string,string,bytes,int64)",
+    "Explicit optional no-ALPN certificate TLS candidate. Pure policy and adapter compile verified; full real transport/DB/platform pending. Upgrade before app data, close handles; do not mutate internal state."
+  ],
   "uri": [
     "uri::origin(string,int32)",
     "Strict URI/HTTP origin textual checks; no DNS, SSRF, authorization or IDNA guarantee."
