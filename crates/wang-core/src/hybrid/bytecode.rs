@@ -1827,6 +1827,9 @@ pub trait VmHost {
 
     /// A detached invocation has no parent obligation. Hosts with an
     /// explicit scheduler may override this independently of linked launch.
+    /// Exact result kind, when the host has checked source method metadata.
+    fn task_outcome_kind(&self, _method: u64) -> Option<TaskOutcomeKind> { None }
+
     fn spawn_detached_task(
         &mut self,
         method: u64,
@@ -3150,7 +3153,71 @@ enum WbcTaskState {
     Cancelled,
 }
 
+/// Exact source result kind retained from checked method metadata. This is
+/// runtime-only; the existing WBC instruction and register ABI is unchanged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TaskOutcomeKind {
+    Unit, Bool, Int8, Int16, Int32, UInt8, UInt16, UInt32, Float32, Unsupported,
+}
+impl TaskOutcomeKind {
+    fn from_builtin(builtin: u32) -> Option<Self> {
+        Some(match builtin {
+            BUILTIN_TASK_AWAIT_OUTCOME => Self::Unit,
+            BUILTIN_TASK_AWAIT_OUTCOME_BOOL => Self::Bool,
+            BUILTIN_TASK_AWAIT_OUTCOME_INT8 => Self::Int8,
+            BUILTIN_TASK_AWAIT_OUTCOME_INT16 => Self::Int16,
+            BUILTIN_TASK_AWAIT_OUTCOME_I32 => Self::Int32,
+            BUILTIN_TASK_AWAIT_OUTCOME_UINT8 => Self::UInt8,
+            BUILTIN_TASK_AWAIT_OUTCOME_UINT16 => Self::UInt16,
+            BUILTIN_TASK_AWAIT_OUTCOME_UINT32 => Self::UInt32,
+            BUILTIN_TASK_AWAIT_OUTCOME_FLOAT32 => Self::Float32,
+            _ => return None,
+        })
+    }
+    fn encode_ready(self, result: Option<Value>) -> Result<u64, VmError> {
+        let raw = match (self, result) {
+            // Unit task launches discard the callback return by definition.
+            (Self::Unit, _) => 0,
+            (Self::Bool, Some(Value::Bool(value))) => u64::from(value),
+            (Self::Bool, Some(Value::I64(value @ (0 | 1)))) => value as u64,
+            (Self::Int8, Some(Value::I32(value))) if i8::try_from(value).is_ok() => u64::from(value as u8),
+            (Self::Int16, Some(Value::I32(value))) if i16::try_from(value).is_ok() => u64::from(value as u16),
+            (Self::Int32 | Self::UInt32, Some(Value::I32(value))) => u64::from(value as u32),
+            (Self::UInt8, Some(Value::I32(value))) if u8::try_from(value).is_ok() => value as u64,
+            (Self::UInt16, Some(Value::I32(value))) if u16::try_from(value).is_ok() => value as u64,
+            (Self::Float32, Some(Value::F64(value))) => u64::from(crate::builtins::numeric_f32_bits(value)),
+            _ => return Err(VmError::Native("TaskOutcome ready payload has the wrong kind, range or is missing".into())),
+        };
+        Ok((1u64 << 32) | raw)
+    }
+}
+
+#[test]
+fn task_outcome_ready_payload_rejects_missing_wrong_kind_and_range() {
+    use TaskOutcomeKind::*;
+    let tag = 1u64 << 32;
+    for (kind, value, expected) in [
+        (Bool, Value::I64(0), 0), (Bool, Value::I64(1), 1),
+        (Int8, Value::I32(-128), 128), (Int16, Value::I32(-32768), 32768),
+        (Int32, Value::I32(i32::MIN), 2147483648),
+        (UInt8, Value::I32(255), 255), (UInt16, Value::I32(65535), 65535),
+        (UInt32, Value::I32(-1), 4294967295),
+        (Float32, Value::F64(-0.0), 2147483648),
+    ] {
+        assert_eq!(kind.encode_ready(Some(value)).unwrap(), tag | expected);
+        assert!(kind.encode_ready(None).is_err());
+        assert!(kind.encode_ready(Some(Value::Ref(0))).is_err());
+    }
+    for (kind, value) in [
+        (Bool, Value::I64(2)), (Int8, Value::I32(128)), (Int16, Value::I32(-32769)),
+        (UInt8, Value::I32(-1)), (UInt16, Value::I32(65536)),
+        (Int32, Value::I64(7)), (UInt32, Value::F64(7.0)), (Float32, Value::I32(0)),
+        (Unsupported, Value::I64(0)),
+    ] { assert!(kind.encode_ready(Some(value)).is_err(), "{kind:?} {value:?}"); }
+}
+
 struct WbcTask {
+    outcome_kind: Option<TaskOutcomeKind>,
     detached: bool,
     retire_on_terminal: bool,
     captures: Vec<Pin>,
@@ -3447,6 +3514,7 @@ fn wbc_resumable_capacity_available(table: &HashMap<u64, WbcTask>) -> bool {
 
 fn create_wbc_task(
     function: u64,
+    outcome_kind: Option<TaskOutcomeKind>,
     args: Vec<Value>,
     token: Option<u64>,
     resumable: bool,
@@ -3461,6 +3529,7 @@ fn create_wbc_task(
         table.insert(
             id,
             WbcTask {
+                    outcome_kind,
                 detached, retire_on_terminal: false,
                 captures: Vec::new(),
                 result_pin: None,
@@ -3495,6 +3564,7 @@ fn create_wbc_task(
     table.insert(
         id,
         WbcTask {
+                    outcome_kind,
             detached, retire_on_terminal: false,
             captures: argument_pins(&args, token),
             result_pin: None,
@@ -3532,6 +3602,7 @@ fn next_task_id()->Result<u64,VmError>{
 
 pub(crate) fn spawn_wbc_task_with<F>(
     method: u64,
+    outcome_kind: Option<TaskOutcomeKind>,
     args: Vec<Value>,
     token: Option<u64>,
     runner: F,
@@ -3553,6 +3624,7 @@ where
             table.insert(
                 id,
                 WbcTask {
+                    outcome_kind,
                     detached, retire_on_terminal: false,
                     captures: Vec::new(),
                     result_pin: None,
@@ -3589,6 +3661,7 @@ where
         table.insert(
             id,
             WbcTask {
+                    outcome_kind,
                 detached, retire_on_terminal: false,
                 captures: argument_pins(&args, token),
                 result_pin: None,
@@ -3937,6 +4010,7 @@ fn create_wbc_after_ms_task(delay_ms: i64) -> Result<u64,VmError> {
         table.insert(
             id,
             WbcTask {
+                    outcome_kind: Some(TaskOutcomeKind::Unit),
                 detached, retire_on_terminal: false,
                 captures: Vec::new(),
                 result_pin: None,
@@ -3972,6 +4046,7 @@ fn create_wbc_after_ms_task(delay_ms: i64) -> Result<u64,VmError> {
         table.insert(
             id,
             WbcTask {
+                    outcome_kind: Some(TaskOutcomeKind::Unit),
                 detached, retire_on_terminal: false,
                 captures: Vec::new(),
                 result_pin: None,
@@ -4419,6 +4494,12 @@ fn run_wbc_task_builtin(
         | BUILTIN_TASK_AWAIT_OUTCOME_UINT32
         | BUILTIN_TASK_AWAIT_OUTCOME_FLOAT32 => {
             let id = task_arg(0)?;
+            let expected = TaskOutcomeKind::from_builtin(builtin).expect("checked TaskOutcome builtin");
+            let actual = wbc_task_table().lock().expect("task table poisoned").get(&id)
+                .ok_or_else(|| VmError::Native(format!("unknown task id {id}")))?.outcome_kind;
+            if actual.is_some_and(|kind| kind != expected) {
+                return Err(VmError::Native("TaskOutcome target has the wrong checked result kind".into()));
+            }
             let (state, result) = match join_wbc_task(id, unit, host, ctx, method_codes, depth)? {
                 WbcJoined::Cycle => {
                     return Err(VmError::Native(
@@ -4428,35 +4509,7 @@ fn run_wbc_task_builtin(
                 WbcJoined::Ready(state, result, _) => (state, result),
             };
             let word: u64 = match state {
-                WbcTaskState::Completed => {
-                    let raw = match result {
-                        Some(Value::I32(v)) => u64::from(v as u32),
-                        Some(Value::I64(v)) => v as u64,
-                        _ => 0,
-                    };
-                    let payload = match builtin {
-                        BUILTIN_TASK_AWAIT_OUTCOME_I32 => raw & 0xffff_ffff,
-                        BUILTIN_TASK_AWAIT_OUTCOME_BOOL => match result {
-                            Some(Value::Bool(v)) => u64::from(v),
-                            Some(Value::I64(v)) => u64::from(v != 0),
-                            Some(Value::I32(v)) => u64::from(v != 0),
-                            _ => 0,
-                        },
-                        BUILTIN_TASK_AWAIT_OUTCOME_INT8
-                        | BUILTIN_TASK_AWAIT_OUTCOME_UINT8 => raw & 0xff,
-                        BUILTIN_TASK_AWAIT_OUTCOME_INT16
-                        | BUILTIN_TASK_AWAIT_OUTCOME_UINT16 => raw & 0xffff,
-                        BUILTIN_TASK_AWAIT_OUTCOME_UINT32 => raw & 0xffff_ffff,
-                        BUILTIN_TASK_AWAIT_OUTCOME_FLOAT32 => match result {
-                            Some(Value::F64(v)) => {
-                                u64::from(crate::builtins::numeric_f32_bits(v))
-                            }
-                            _ => 0,
-                        },
-                        _ => 0,
-                    };
-                    (1u64 << 32) | payload
-                }
+                WbcTaskState::Completed => expected.encode_ready(result)?,
                 WbcTaskState::Cancelled => 2u64 << 32,
                 WbcTaskState::Failed | WbcTaskState::Pending => 3u64 << 32,
             };
@@ -5242,7 +5295,10 @@ fn run_body(
                 };
                 regs[a] = Value::Ref(match handle {
                     Some(handle) => handle,
-                    None => create_wbc_task(function, worker_args, token, resumable, detached)?,
+                    None => {
+                        let outcome_kind = if resumable { host.task_outcome_kind(function) } else { Some(TaskOutcomeKind::Unit) };
+                        create_wbc_task(function, outcome_kind, worker_args, token, resumable, detached)?
+                    },
                 });
             }
             Op::GetGlobalI32 => {

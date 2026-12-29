@@ -1757,12 +1757,18 @@ pub(crate) fn task_await_outcome_lane<H: Host>(
     let state = slot.state.lock().expect("task state poisoned");
     let word = match state.terminal {
         Some(TaskOutcome::Completed) => {
-            let payload = match state.return_value {
-                Some(TaskValue::Bits(bits)) => bits & lane.mask(),
-                Some(TaskValue::I64(bits)) => (bits as u64) & lane.mask(),
-                Some(TaskValue::I32(value)) => (value as u32 as u64) & lane.mask(),
-                _ => 0,
+            use crate::ir::PayloadLane;
+            let Some(TaskValue::Bits(bits)) = state.return_value else {
+                return Err(err(module, span, "TaskOutcome ready payload has the wrong kind or is missing"));
             };
+            let valid = match lane {
+                PayloadLane::Int8 => i8::try_from(bits as i64).is_ok(),
+                PayloadLane::Int16 => i16::try_from(bits as i64).is_ok(),
+                PayloadLane::UInt8 | PayloadLane::UInt16 | PayloadLane::UInt32 | PayloadLane::Float32 => bits <= lane.mask(),
+                _ => false,
+            };
+            if !valid { return Err(err(module, span, "TaskOutcome ready payload outside its checked lane")); }
+            let payload = bits & lane.mask();
             (1u64 << 32) | payload
         }
         Some(TaskOutcome::Cancelled) => 2u64 << 32,
@@ -1787,7 +1793,7 @@ pub(crate) fn task_await_outcome_bool<H: Host>(
         Some(TaskOutcome::Completed) => {
             let payload = match state.return_value {
                 Some(TaskValue::Bool(value)) => u64::from(value),
-                _ => 0,
+                _ => return Err(err(module, span, "TaskOutcome bool payload has the wrong kind or is missing")),
             };
             (1u64 << 32) | payload
         }
@@ -1813,7 +1819,7 @@ pub(crate) fn task_await_outcome_i32<H: Host>(
         Some(TaskOutcome::Completed) => {
             let payload = match state.return_value {
                 Some(TaskValue::I32(value)) => u64::from(value as u32),
-                _ => 0,
+                _ => return Err(err(module, span, "TaskOutcome int32 payload has the wrong kind or is missing")),
             };
             (1u64 << 32) | payload
         }

@@ -22,7 +22,7 @@ use crate::hybrid::abi::{
     MethodTable, TypeHandle, WY_ABI_VERSION,
 };
 use crate::hybrid::bytecode::{
-    BytecodeError, CodeUnit, MethodSig, RegType, Value as BcValue, VmError, VmHost, VerifyContext,
+    BytecodeError, CodeUnit, MethodSig, RegType, Value as BcValue, VmError, VmHost, VerifyContext, TaskOutcomeKind,
     BUILTIN_ARRAY_NEW, BUILTIN_BYTES_AS_STRING, BUILTIN_BYTES_GET, BUILTIN_BYTES_LEN,
     BUILTIN_COLLECTION_CLEAR, BUILTIN_COLLECTION_LEN, BUILTIN_LIST_NEW, BUILTIN_MAP_GET_REF,
     BUILTIN_MAP_GETOR_REF, BUILTIN_MAP_HAS_REF, BUILTIN_MAP_NEW, BUILTIN_MAP_REMOVE_REF,
@@ -340,6 +340,7 @@ pub struct LoadedSymbols {
     fields: HashMap<FieldHandle, RegType>,
     field_names: HashMap<FieldHandle, (TypeHandle, String)>,
     method_names: HashMap<MethodHandle, String>,
+    method_outcomes: HashMap<MethodHandle, TaskOutcomeKind>,
     method_owners: HashMap<MethodHandle, TypeHandle>,
     concrete_methods: HashMap<(TypeHandle, String), MethodHandle>,
     types: HashMap<TypeHandle, TypeDef>,
@@ -350,6 +351,7 @@ impl LoadedSymbols {
     pub(crate) fn from_image(image: &WangImage) -> Self {
         let mut natives = HashMap::new();
         let mut method_names = HashMap::new();
+        let mut method_outcomes = HashMap::new();
         let mut method_owners = HashMap::new();
         let mut concrete_methods = HashMap::new();
         let type_kinds: HashMap<TypeHandle, TypeKind> =
@@ -359,6 +361,18 @@ impl LoadedSymbols {
             let ret = abi_type_to_reg(m.abi.ret);
             natives.insert(m.handle, MethodSig::new(params, ret));
             method_names.insert(m.handle, m.name.clone());
+            method_outcomes.insert(m.handle, match &m.ret {
+                TypeRef::Void => TaskOutcomeKind::Unit,
+                TypeRef::Bool => TaskOutcomeKind::Bool,
+                TypeRef::I8 => TaskOutcomeKind::Int8,
+                TypeRef::I16 => TaskOutcomeKind::Int16,
+                TypeRef::I32 => TaskOutcomeKind::Int32,
+                TypeRef::U8 => TaskOutcomeKind::UInt8,
+                TypeRef::U16 => TaskOutcomeKind::UInt16,
+                TypeRef::U32 => TaskOutcomeKind::UInt32,
+                TypeRef::F32 => TaskOutcomeKind::Float32,
+                _ => TaskOutcomeKind::Unsupported,
+            });
             method_owners.insert(m.handle, m.owner);
             if matches!(type_kinds.get(&m.owner), Some(TypeKind::Class)) {
                 if let Some((_, simple)) = m.name.rsplit_once('.') {
@@ -388,6 +402,7 @@ impl LoadedSymbols {
             fields,
             field_names,
             method_names,
+            method_outcomes,
             method_owners,
             concrete_methods,
             types,
@@ -3183,6 +3198,9 @@ impl HybridHost<'_> {
         let Some(&local) = method_codes.get(&MethodHandle(method as u32)) else {
             return None;
         };
+        let outcome_kind = if resumable {
+            symbols.method_outcomes.get(&MethodHandle(method as u32)).copied()
+        } else { Some(TaskOutcomeKind::Unit) };
         enum WorkerInput {
             Scalar(BcValue),
             Null,
@@ -3283,6 +3301,7 @@ impl HybridHost<'_> {
         };
         crate::hybrid::bytecode::spawn_wbc_task_with(
             method,
+            outcome_kind,
             args,
             token,
             move || {
@@ -3337,6 +3356,11 @@ impl HybridHost<'_> {
 }
 
 impl VmHost for HybridHost<'_> {
+    fn task_outcome_kind(&self, method: u64) -> Option<TaskOutcomeKind> {
+        let key = MethodHandle(u32::try_from(method).ok()?);
+        self.symbols?.method_outcomes.get(&key).copied()
+    }
+
     fn enter_owner_frame(&mut self, _resumed: bool) {
         self.handles.owner_depth += 1;
     }
@@ -8346,6 +8370,34 @@ pub fn launch() -> int {
     }
 
     // ---- 句柄表：稳定、代际回收、跨 reload 不悬垂 ----
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn task_outcome_rejects_wrong_checked_kind_in_hosted_archive() {
+        use crate::hybrid::bytecode::{BUILTIN_TASK_AWAIT_OUTCOME_INT8, BUILTIN_TASK_AWAIT_OUTCOME_UINT8};
+        let source = r#"
+async fn signed() -> int8 { return -1; }
+async fn observe() {
+    const result = await signed();
+    AssertEq(match (result) { TaskOutcome.Ready(v) => v as int, TaskOutcome.Cancelled() => 0, TaskOutcome.Failed() => 0 }, -1);
+}
+pub fn run() -> bool { const task = observe(); return task.Join(); }
+"#;
+        let project = crate::driver::build_sources("main.wang", &[("main.wang".into(), source.into())]).unwrap();
+        let (_, bytes, report) = crate::hybrid::build::build_lib2_project(project, "task-outcome").unwrap();
+        assert!(report.aot_only.is_empty(), "{report:?}");
+        let mut registry = HybridRegistry::new();
+        let summary = registry.load(&bytes).unwrap();
+        let export = summary.exports.iter().find(|name| name.ends_with(".run")).unwrap();
+        assert_eq!(registry.call_export(export, &[]).unwrap(), BcValue::I64(1));
+        // Same wire arity and register width, but wrong exact signed/unsigned result kind.
+        let mut image = Lib2Image::decode(&bytes).unwrap();
+        let call = image.code.methods.iter_mut().flat_map(|method| &mut method.code)
+            .find(|ins| ins.op == Op::CallBuiltin && ins.imm == BUILTIN_TASK_AWAIT_OUTCOME_INT8).unwrap();
+        call.imm = BUILTIN_TASK_AWAIT_OUTCOME_UINT8;
+        registry.load(&image.encode().unwrap()).unwrap();
+        assert_eq!(registry.call_export(export, &[]).unwrap(), BcValue::I64(0));
+    }
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]

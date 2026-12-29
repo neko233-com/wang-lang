@@ -218,6 +218,7 @@ fn lock_held_final_release_and_task_worker_panic_settle() {
     let _scope = resource::TransferScope::enter();
     let handle = spawn_wbc_task_with(
         1,
+        Some(TaskOutcomeKind::Unit),
         vec![],
         None,
         || panic!("fixture panic"),

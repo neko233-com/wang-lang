@@ -4624,7 +4624,10 @@ impl Checker {
 
     fn check_equality(&mut self, span: Span, lt: &Type, rt: &Type, left: &Expr, right: &Expr) {
         if lt.contains_payload_enum() || rt.contains_payload_enum() {
-            if !matches!((lt, rt), (Type::PayloadEnum(left), Type::PayloadEnum(right)) if left == right) {
+            if matches!((lt, rt), (Type::PayloadEnum(left), Type::PayloadEnum(right))
+                if crate::types::is_task_outcome_key(left) || crate::types::is_task_outcome_key(right)) {
+                self.reject_payload_context(span, "match TaskOutcome Ready, Failed or Cancelled instead of comparing whole outcomes");
+            } else if !matches!((lt, rt), (Type::PayloadEnum(left), Type::PayloadEnum(right)) if left == right) {
                 self.reject_payload_context(span, "named payload enum equality requires the same exact nominal declaration");
             }
             return;

@@ -42,6 +42,10 @@ fn task_outcome_patterns_and_await_scope_are_checked() {
 
     for (source, code, message) in [
         (
+            "async fn work() {} async fn wait() { const a = await work(); const b = await work(); const equal = a == b; } fn main() {}",
+            Some("E_PAYLOAD_ENUM_CONTEXT"), "instead of comparing whole outcomes",
+        ),
+        (
             "async fn work() {} fn main() { const t = work(); const o = await t; }",
             None, "`await` is only allowed inside an `async fn`",
         ),
