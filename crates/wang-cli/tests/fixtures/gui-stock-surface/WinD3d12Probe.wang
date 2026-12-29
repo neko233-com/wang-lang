@@ -1,0 +1,9 @@
+fn main(){
+    // Native v1 only; no automatic fallback from hardware to WARP.
+    Assert(!Result.IsOk(Sys.GuiSurfaceOpen(8,8,1,0)));
+    const result=Sys.GuiSurfaceOpen(8,8,2,0);Assert(Result.IsOk(result));const h=Result.UnwrapOr(result,0 as int64);
+    const data=Bytes.New(32);data[0]=87;data[1]=71;data[2]=68;data[3]=76;data[4]=1;data[6]=32;data[8]=8;data[12]=8;data[20]=48;data[21]=32;data[22]=16;
+    Assert(Result.UnwrapOr(Sys.GuiSubmitFrame(h,data),false));const raw=Result.UnwrapOr(Sys.GuiReadback(h,256),Bytes.New(0));AssertEq(raw.Len(),256);AssertEq(raw[0],16);AssertEq(raw[1],32);AssertEq(raw[2],48);AssertEq(raw[3],255);
+    Assert(Result.UnwrapOr(Sys.GuiSurfaceClose(h),false));Assert(!Result.IsOk(Sys.GuiSurfaceClose(h)));
+    Io.Println("D3D12 stock surface v1");
+}

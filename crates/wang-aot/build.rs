@@ -22,6 +22,8 @@ mod apple_gui_secure_stock_asset;
 mod secure_stock_asset;
 #[path = "build_support/win_ed_stock_asset.rs"]
 mod win_ed_stock_asset;
+#[path = "build_support/win_d3d12_stock_asset.rs"]
+mod win_d3d12_stock_asset;
 #[path = "build_support/win64_deadline_production_assets.rs"]
 mod win64_deadline_production_assets;
 
@@ -86,6 +88,8 @@ fn main() {
     generated.push_str(&format!("pub const SECURE_STOCK_VALIDATION_ERROR: Option<&str> = {:?};\n",secure_stock_error.as_deref()));
     let apple_secure_error=secure_stock_asset::validate_apple(&package).err();
     generated.push_str(&format!("pub const APPLE_SECURE_STOCK_VALIDATION_ERROR: Option<&str> = {:?};\n",apple_secure_error.as_deref()));
+    let win_gui_error=win_d3d12_stock_asset::validate(&package).err();
+    generated.push_str(&format!("pub const WIN_D3D12_STOCK_VALIDATION_ERROR: Option<&str> = {:?};\n",win_gui_error.as_deref()));
     let win_ed_error=win_ed_stock_asset::validate(&package).err();
     generated.push_str(&format!("pub const WIN_ED_STOCK_VALIDATION_ERROR: Option<&str> = {:?};\n",win_ed_error.as_deref()));
     let apple_combined_error=apple_gui_secure_stock_asset::validate(&package).err();

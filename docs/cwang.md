@@ -437,3 +437,90 @@ premultiplied-linear actual tiny texture readback, exact regenerated GUI and
 combined secure profile (285 exports) plus Reader WBC IDs retained. Ordinary
 and secure-only assets unchanged; actual combined RFC8032+GPU v2 same
 process. No full window/IME/material v3/OpenSpine or all platforms claim.
+
+## Windows x64 D3D12/WARP stock0 surface-v1 provider (scoped crosslink)
+
+The dedicated AMD64 PE provider is selected only by checked typed
+`Sys.GuiSurfaceOpen/GuiSubmitFrame/GuiReadback/GuiSurfaceClose` imports.
+Backend 2 explicitly requests hardware D3D12; backend 4 explicitly requests
+the DXGI WARP software adapter. Neither falls back to the other. This is
+offscreen WGDL/v1 (integer rectangle/triangle, half-open scissor, straight
+source-over, opaque clear and tightly packed top-left RGBA8 readback), not a
+window/present/input/text/texture implementation. Windows texture v2,
+mixed GUI/secure/MSI profiles and non-console/staged/typed native publication
+are explicitly unsupported before output; ordinary stock PE and lean Ed25519
+profiles are unchanged. VM/WBC still refuse the physical GUI surface.
+
+Limits: four process surfaces, 2,097,152 pixels per surface and 8,388,608
+aggregate pixels, 4,096 commands/196,640 packet bytes, 8 MiB readback. The
+provider validates the complete WGDL packet before any submit, uses a
+nonreused generation and owner-thread token rather than a reusable thread
+ID, and bounds the device fence wait. Failed pending GPU work remains
+quarantined in the capacity limit until safe release; no stale frame is
+returned. No raw Wang pointers, arbitrary DLL resolution or runtime shader
+compiler.
+
+Release asset `runtime-x64-windows-d3d12.exe` is 61,952 bytes, SHA-256
+`c99cd6ef1c61a84e9433acbb4bffcd8ffce84700da13dab7e5e7f86fff464172`.
+The source manifest binds 39 exact canonical inputs, 20 named runtime
+exports and 56 exact named Windows OS imports, including DXGI/D3D12 and
+BCrypt; no D3DCompile or proprietary SDK stubs. The fixed Wang-owned
+HLSL and exact VS/PS/root-signature bytes are tracked with individual
+SHA-256 and the compiler validates the source closure and shader arrays.
+Wang MIT, exact Zig 0.14.1 and MinGW CRT notices accompany the asset and
+linked image. Maintainer-only release builds used Zig 0.14.1 GNU x64
+Windows COFF, LLD static linking, per-function/data section dead-strip,
+`--dynamicbase --nxcompat`, and the audited exact runtime translation units,
+`D3d12Slots.S`, named map and fixed D3D12 C adapter. The linker first
+reserved four 4 MiB virtual sections; canonicalization removed the zero
+raw tails to 4 KiB seeds, retained their RVAs, repacked raw file offsets
+on 512-byte boundaries, preserved runtime import/IAT/unwind/TLS/base-reloc
+records, zeroed COFF timestamp/checksum and recomputed code/initialized
+data totals. Two raw release links canonicalized to byte-identical
+templates. These are release inputs, never a consumer toolchain requirement.
+
+Unlike the previous fixed 64 KiB Ed-only writer, the new profile admits
+up to 4 MiB per RX/RO/RW/relocation virtual reservation and materializes
+only actual bounded payload, not its full reservation. Runtime RVAs,
+named imports, unwind/TLS/IAT and original DIR64 fixups remain exact;
+the generated COFF uses the existing strict AMD64 relocation set and
+rejects out-of-range, overlapping or crossing-page absolute targets.
+This is not unlimited/general runtime linking: additional unexported
+runtime symbols and unsupported relocations fail explicitly; Ed-only
+scaling and larger installer application closure remain separate work.
+
+**Physical OS feasibility, not integrated typed-runtime signoff:** on
+Windows x64 build 26300.10075, an independently bounded maintainer D3D12
+probe rendered 16x16 RGBA on an actual NVIDIA GeForce RTX 5070 Ti
+(10de:2c05, hardware flags 0) and separately the DXGI WARP Microsoft
+Basic Render Driver (1414:008c, software flags 2). The clear and clipped
+rectangle probe passed on both; the fixed shader rectangle+triangle
+straight-alpha/scissor probe independently matched all 256 pixels exactly
+on both (clear 163, rectangle 42, triangle 29, overlap 22, maximum channel
+delta 0, alpha 255 at every pixel, row pitch 256, fence 1). No fallback
+occurred. This used the installed OS API in an isolated maintainer
+diagnostic and generated the exact bundled shader bytecode; it does not
+prove that the current typed Wang PE has run physically. Physical
+typed runtime, GPU lifecycle stress, texture/text, native windows,
+performance, and production release qualification remain open.
+
+Final exact compiler SHA-256
+`2574e48de603dd4fda95a8ba49db9922d2d9322a3d7fb1df4acb31c7370b9af5`
+passed strict checked-source ownership and targeted AOT native crosslink
+with fresh HOME, absent PATH, poisoned compiler overrides, denied network,
+absolute child execution and pre-existing user compiler caches. The hardware
+fixture PE was 53,962 bytes SHA `de3c6b856632cf7dfcf31f2d33b5b7f0db6f09fd52aafe0c4aed4a1d4eac3b26`;
+the separate explicit WARP variant was 53,962 bytes SHA
+`46bd670dbd2901bbd74fc18eb325ebda6da95e07c80630586b9eb1e1d18e1b29`.
+A real typed surface program with an 80 KiB source string emitted a
+134,346-byte PE SHA
+`66c7d77496bcb6b1a7f968a62a9ce7b2a1a88d9fe7042a86ed79c451e0b0a4ec`
+(ordinary genuine AMD64 COFF RO section ≥81,920 bytes). Repeated native
+object links were byte-identical; the focused AOT test and the existing
+Ed-only adjacent AOT test passed. Unknown typed dispatcher/altered template
+and Windows texture/mixed Ed+GUI cases refused; the latter two created no
+output path. A larger historical Metal fixture remains outside this exact
+profile's admitted runtime/relocation subset (unexported hex/cancellation
+and a generated cross-page absolute relocation); no safety guard was
+relaxed to pass it. All three new Windows images are crosslink/structure
+evidence only, not actual typed Windows execution.

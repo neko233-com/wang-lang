@@ -368,17 +368,112 @@ pub(super) fn prepare(bytes: &[u8]) -> Result<Vec<u8>, String> {
     }
     prepare_inner(TEMPLATE, bytes)
 }
+pub(super) struct Profile<'a> {
+    pub template: &'a [u8],
+    pub sha: &'a str,
+    pub exports: &'a str,
+    pub imports: &'a str,
+    pub notices: &'a [u8],
+    pub capacity: usize,
+    pub seed: usize,
+    pub scalable: bool,
+}
 fn prepare_inner(template: &[u8], bytes: &[u8]) -> Result<Vec<u8>, String> {
-    if format!("{:x}", Sha256::digest(template)) != SHA.trim() {
+    prepare_profile(
+        Profile {
+            template,
+            sha: SHA,
+            exports: EXPORTS,
+            imports: IMPORTS,
+            notices: NOTICES,
+            capacity: SLOT,
+            seed: SLOT,
+            scalable: false,
+        },
+        bytes,
+    )
+}
+// Preserve verified runtime RVAs; relocate only file payload offsets. Never
+// materialize the entire virtual reserve or write an unbounded output.
+fn repack(
+    p: &Pe<'_>,
+    payloads: &[Vec<u8>; 3],
+    relocs: &[u8],
+    cap: usize,
+) -> Result<Vec<u8>, String> {
+    let header = u32at(p.b, p.opt + 60)?;
+    let mut out = rng(p.b, 0, header)?.to_vec();
+    let mut code = 0usize;
+    let mut initialized = 0usize;
+    for (i, s) in p.sections.iter().enumerate() {
+        let at = p.opt + 240 + i * 40;
+        let replaced = match s.name.as_str() {
+            ".wangrx" => Some(payloads[0].as_slice()),
+            ".wangro" => Some(payloads[1].as_slice()),
+            ".wangrw" => Some(payloads[2].as_slice()),
+            ".wangrel" => Some(relocs),
+            _ => None,
+        };
+        let data = if let Some(data) = replaced {
+            let virtual_len = align(data.len().max(1), PAGE)?;
+            if virtual_len > cap {
+                return Err(bad("scalable virtual slot capacity"));
+            }
+            p32(&mut out, at + 8, virtual_len)?;
+            data
+        } else {
+            rng(p.b, s.raw, s.len)?
+        };
+        let len = if replaced.is_some() {
+            align(data.len().max(1), 512)?
+        } else {
+            s.len
+        };
+        if len == 0 {
+            p32(&mut out, at + 20, 0)?;
+            continue;
+        }
+        let off = align(out.len(), 512)?;
+        let end = add(off, len)?;
+        if end > MAX {
+            return Err(bad("scalable PE size"));
+        }
+        out.resize(end, 0);
+        put(&mut out, off, data)?;
+        p32(&mut out, at + 16, len)?;
+        p32(&mut out, at + 20, off)?;
+        if s.ch & 0x20 != 0 {
+            code = add(code, len)?;
+        }
+        if s.ch & 0x40 != 0 {
+            initialized = add(initialized, len)?;
+        }
+    }
+    p32(&mut out, p.opt + 4, code)?;
+    p32(&mut out, p.opt + 8, initialized)?;
+    Ok(out)
+}
+pub(super) fn prepare_profile(profile: Profile<'_>, bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let template = profile.template;
+    let capacity = profile.capacity;
+    if capacity > 4 * 1024 * 1024
+        || profile.seed < PAGE
+        || profile.seed > capacity
+        || capacity % PAGE != 0
+        || profile.seed % PAGE != 0
+    {
+        return Err(bad("invalid profile slot bound"));
+    }
+    if format!("{:x}", Sha256::digest(template)) != profile.sha.trim() {
         return Err(bad("template digest mismatch"));
     }
     let p = Pe::parse(template)?;
-    let allowed: BTreeSet<_> = IMPORTS.lines().map(str::to_owned).collect();
+    let allowed: BTreeSet<_> = profile.imports.lines().map(str::to_owned).collect();
     if p.imports()? != allowed {
         return Err(bad("OS named import allowlist mismatch"));
     }
     let map = p.sec(".wangmap")?;
-    let names: Vec<_> = EXPORTS.lines().collect();
+    let names: Vec<_> = profile.exports.lines().collect();
     if names.is_empty()
         || names.len() > 256
         || map.ch & 0xe0000000 != 0x40000000
@@ -404,8 +499,8 @@ fn prepare_inner(template: &[u8], bytes: &[u8]) -> Result<Vec<u8>, String> {
     let slots = [p.sec(".wangrx")?, p.sec(".wangro")?, p.sec(".wangrw")?];
     for (i, s) in slots.iter().enumerate() {
         if s.ch & 0xe0000000 != [0x60000000, 0x40000000, 0xc0000000][i]
-            || s.virtual_len != SLOT
-            || s.len != SLOT
+            || s.virtual_len != capacity
+            || s.len != profile.seed
         {
             return Err(bad("slot authority/capacity"));
         }
@@ -429,6 +524,7 @@ fn prepare_inner(template: &[u8], bytes: &[u8]) -> Result<Vec<u8>, String> {
         return Err(bad("expected native AMD64 COFF"));
     }
     let mut out = template.to_vec();
+    let mut payloads: [Vec<u8>; 3] = [vec![0; 16], Vec::new(), Vec::new()];
     let mut layouts = HashMap::<SectionIndex, Place>::new();
     let mut cursor = [16usize, 0, 0];
     for s in f.sections() {
@@ -453,16 +549,25 @@ fn prepare_inner(template: &[u8], bytes: &[u8]) -> Result<Vec<u8>, String> {
         let start = align(cursor[kind], a)?;
         let size = usize::try_from(s.size()).map_err(|_| bad("section size"))?;
         let data = s.data().map_err(|e| bad(e.to_string()))?;
-        if size != data.len() || add(start, size)? > SLOT {
+        if size != data.len() || add(start, size)? > capacity {
             return Err(bad("fixed user slot capacity exceeded"));
         }
         let place = Place {
             va: slots[kind].va + start,
-            raw: slots[kind].raw + start,
+            raw: if profile.scalable {
+                start
+            } else {
+                slots[kind].raw + start
+            },
             len: size,
             kind,
         };
-        put(&mut out, place.raw, data)?;
+        if profile.scalable {
+            payloads[kind].resize(start + size, 0);
+            put(&mut payloads[kind], place.raw, data)?;
+        } else {
+            put(&mut out, place.raw, data)?;
+        }
         cursor[kind] = start + size;
         if layouts.insert(s.index(), place).is_some() {
             return Err(bad("duplicate section"));
@@ -545,6 +650,11 @@ fn prepare_inner(template: &[u8], bytes: &[u8]) -> Result<Vec<u8>, String> {
                 .ok_or_else(|| bad("unresolved relocation target"))?;
             let at = add(place.va, off)?;
             let loc = add(place.raw, off)?;
+            let payload = if profile.scalable {
+                &mut payloads[place.kind]
+            } else {
+                &mut out
+            };
             match typ {
                 1 => {
                     let a = i64::from_le_bytes(rng(data, off, 8)?.try_into().unwrap()) as i128;
@@ -558,19 +668,19 @@ fn prepare_inner(template: &[u8], bytes: &[u8]) -> Result<Vec<u8>, String> {
                     {
                         return Err(bad("base relocation crossing/duplicate"));
                     }
-                    put(&mut out, loc, &v.to_le_bytes())?
+                    put(payload, loc, &v.to_le_bytes())?
                 }
                 3 => {
                     let a = i32::from_le_bytes(rng(data, off, 4)?.try_into().unwrap()) as i64;
                     let v = u32::try_from(effective(target, a as i128)?)
                         .map_err(|_| bad("image relative relocation width"))?;
-                    put(&mut out, loc, &v.to_le_bytes())?
+                    put(payload, loc, &v.to_le_bytes())?
                 }
                 4 => {
                     let a = i32::from_le_bytes(rng(data, off, 4)?.try_into().unwrap()) as i64;
                     let v = i32::try_from(effective(target, a as i128)? as i64 - at as i64 - 4)
                         .map_err(|_| bad("relative relocation width"))?;
-                    put(&mut out, loc, &v.to_le_bytes())?
+                    put(payload, loc, &v.to_le_bytes())?
                 }
                 _ => unreachable!(),
             }
@@ -579,8 +689,13 @@ fn prepare_inner(template: &[u8], bytes: &[u8]) -> Result<Vec<u8>, String> {
     let main = main.ok_or_else(|| bad("missing generated main"))?;
     let jump =
         i32::try_from(main as i64 - slots[0].va as i64 - 5).map_err(|_| bad("trampoline range"))?;
-    put(&mut out, slots[0].raw, &[0xe9])?;
-    put(&mut out, slots[0].raw + 1, &jump.to_le_bytes())?;
+    if profile.scalable {
+        put(&mut payloads[0], 0, &[0xe9])?;
+        put(&mut payloads[0], 1, &jump.to_le_bytes())?;
+    } else {
+        put(&mut out, slots[0].raw, &[0xe9])?;
+        put(&mut out, slots[0].raw + 1, &jump.to_le_bytes())?;
+    }
     let mut table = Vec::new();
     for (page, entries) in &fixes {
         let padded = (entries.len() + 1) & !1;
@@ -595,14 +710,20 @@ fn prepare_inner(template: &[u8], bytes: &[u8]) -> Result<Vec<u8>, String> {
     }
     let dest = p.sec(".wangrel")?;
     if dest.ch & 0xe0000000 != 0x40000000
-        || dest.len != SLOT
-        || dest.virtual_len != SLOT
-        || table.len() > SLOT
-        || rng(template, dest.raw, SLOT)?.iter().any(|x| *x != 0)
+        || dest.len != profile.seed
+        || dest.virtual_len != capacity
+        || table.len() > capacity
+        || rng(template, dest.raw, profile.seed)?
+            .iter()
+            .any(|x| *x != 0)
     {
         return Err(bad("relocation slot capacity/authority"));
     }
-    put(&mut out, dest.raw, &table)?;
+    if profile.scalable {
+        out = repack(&p, &payloads, &table, capacity)?;
+    } else {
+        put(&mut out, dest.raw, &table)?;
+    }
     p32(&mut out, p.opt + 112 + 8 * 5, dest.va)?;
     p32(&mut out, p.opt + 116 + 8 * 5, table.len())?;
     p32(&mut out, p.opt + 64, 0)?;
@@ -612,14 +733,14 @@ fn prepare_inner(template: &[u8], bytes: &[u8]) -> Result<Vec<u8>, String> {
     }
     for i in [1, 3, 9, 12] {
         let (r, n) = p.dir(i)?;
-        if q.dir(i)? != (r, n) || rng(&out, p.off(r, n)?, n)? != rng(template, p.off(r, n)?, n)? {
+        if q.dir(i)? != (r, n) || rng(&out, q.off(r, n)?, n)? != rng(template, p.off(r, n)?, n)? {
             return Err(bad("changed runtime import/unwind/TLS/IAT"));
         }
     }
-    if NOTICES.is_empty() || NOTICES.len() > 4 * 1024 * 1024 {
+    if profile.notices.is_empty() || profile.notices.len() > 4 * 1024 * 1024 {
         return Err(bad("notice bounds"));
     }
-    let notice = std::str::from_utf8(NOTICES)
+    let notice = std::str::from_utf8(profile.notices)
         .map_err(|_| bad("notice UTF8"))?
         .replace("\r\n", "\n");
     out.extend_from_slice(notice.as_bytes());

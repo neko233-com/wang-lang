@@ -7,3 +7,6 @@ secure_stock_abi.txt text eol=lf
 
 GuiMetalProvider.m text eol=lf
 gui_stock_abi.txt text eol=lf
+
+D3d12Exports.txt text eol=lf
+D3d12Imports.txt text eol=lf
