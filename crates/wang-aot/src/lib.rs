@@ -551,6 +551,9 @@ fn is_method_key(key: &str) -> bool {
 }
 
 fn signature_for(f: &FnDef, compiler: &AotCompiler<'_>) -> Result<Signature, String> {
+    if compiler.wide_local_words(&f.ret).is_some() || f.params.iter().any(|(_, ty)| compiler.wide_local_words(ty).is_some()) {
+        return Err(format!("AOT rejects wide local records in function boundary `{}`", f.key));
+    }
     if f.is_extern && (compiler.is_value_type(&f.ret) || f.params.iter().any(|(_, t)| compiler.is_value_type(t))) {
         return Err(format!("AOT does not support value structs in extern function `{}`", f.key));
     }
@@ -3213,6 +3216,14 @@ impl<'a> AotCompiler<'a> {
         state: &mut FnState,
         store: &Store,
     ) -> Result<(), String> {
+        if let Some(words) = self.wide_local_words(&store.ty) {
+            let Place::Local(name) = store.destination() else { return Err("wide value records cannot escape local storage".into()); };
+            let StoreValue::Set(rhs) = store.value_plan() else { return Err("wide local records require whole-value assignment".into()); };
+            let var = state.lookup(name).ok_or("unknown wide local record")?;
+            let destination = builder.use_var(var);
+            let source = self.expr(builder, state, rhs)?;
+            return Self::copy_wide_local(builder, destination, source, words);
+        }
         self.mark_escape_expr(state, &store.rhs);
         if let Place::Local(name) = store.destination() {
             if let Some(var) = state.lookup(name) {
@@ -3473,6 +3484,15 @@ impl<'a> AotCompiler<'a> {
             Statement::Bind { name, init } => {
                 if !matches!(state.typed_phase, typed_root::Phase::Outside) {
                     return self.typed_bind(builder, state, name, init);
+                }
+                let wide_type = self.expr_type(init.id)?;
+                if let Some(words) = self.wide_local_words(&wide_type) {
+                    let source = self.expr(builder, state, init)?;
+                    let destination = self.wide_local_slot(builder, words)?;
+                    Self::copy_wide_local(builder, destination, source, words)?;
+                    let var = state.bind_typed(builder, name, ClTy::I64, wide_type);
+                    builder.def_var(var, destination);
+                    return Ok(());
                 }
                 if state.local_strong.as_ref().is_some_and(|plan| plan.owns(init.id)) {
                     return self.bind_local_strong(builder, state, name, init);
@@ -4071,7 +4091,7 @@ impl<'a> AotCompiler<'a> {
         let vector = match &ty {
             Type::Float32x4 => Some(types::F32X4),
             Type::Int32x4 => Some(types::I32X4),
-            _ if self.is_value_type(&ty) || inline_sum::uses_split_carrier(&ty) => Some(types::I32X4),
+            _ if (self.is_value_type(&ty) && self.wide_local_words(&ty).is_none()) || inline_sum::uses_split_carrier(&ty) => Some(types::I32X4),
             _ => None,
         };
         let single = matches!(ty, Type::Float(wang_core::types::FloatTy::F32));
@@ -4140,7 +4160,7 @@ impl<'a> AotCompiler<'a> {
                 Ok(value)
             }
             ExprKind::Ident(name) => {
-                if matches!(&ty, Type::Struct(k) if self.program.value_layout(k).is_some_and(|l| !l.is_pod())) {
+                if matches!(&ty, Type::Struct(k) if self.program.value_layout(k).is_some_and(|l| !l.is_pod() && !l.is_local_wide())) {
                     return Err("unproved owning record read".into());
                 }
                 if let Some(var) = state.lookup(name) {
@@ -4527,7 +4547,7 @@ impl<'a> AotCompiler<'a> {
             ));
         }
         if plan.definition.is_value {
-            if self.program.value_layout(&plan.definition.key).is_some_and(|l| !l.is_pod()) {
+            if self.program.value_layout(&plan.definition.key).is_some_and(|l| !l.is_pod() && !l.is_local_wide()) {
                 return Err("unproved owning record construction".into());
             }
             return self.value_literal(builder, state, plan);

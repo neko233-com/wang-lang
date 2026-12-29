@@ -433,6 +433,32 @@ impl CancellationToken {
     pub(crate) fn state(&self) -> &Arc<CancellationState> { &self.state }
 }
 
+/// Separate boxed local record for the 20–32 byte lane. Construction seals
+/// each field exactly once; a copy owns its private words, never an alias.
+#[derive(Clone, Debug)]
+pub struct WideLocalRecord {
+    words: [u32; 8],
+    initialized: u16,
+    count: u8,
+}
+impl WideLocalRecord {
+    pub(crate) fn new(count: usize) -> Option<Self> {
+        (5..=8).contains(&count).then_some(Self { words: [0; 8], initialized: 0, count: count as u8 })
+    }
+    pub(crate) fn set(&mut self, index: usize, word: u32) -> Option<()> {
+        if index >= self.count as usize { return None; }
+        let bit = 1u16 << index;
+        if self.initialized & bit != 0 { return None; }
+        self.words[index] = word;
+        self.initialized |= bit;
+        Some(())
+    }
+    pub(crate) fn complete(&self) -> bool { self.initialized == (1u16 << self.count) - 1 }
+    pub(crate) fn get(&self, index: usize) -> Option<u32> {
+        (self.complete() && index < self.count as usize).then(|| self.words[index])
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum Value {
     Void,
@@ -450,6 +476,8 @@ pub enum Value {
     /// Inline field bits in declaration order. The checked expression carries
     /// the nominal type; these values never escape to erased or object slots.
     Record([u32; 4]),
+    #[doc(hidden)]
+    WideRecord(Box<WideLocalRecord>),
     #[doc(hidden)]
     OwnedRecord(OwnedRecord),
     UInt(u64),
@@ -657,7 +685,7 @@ impl Value {
             Value::Int(_) => "int".to_string(),
             Value::Int32x4(_) => "int32x4".to_string(),
             Value::Float32x4(_) => "float32x4".to_string(),
-            Value::Record(_) | Value::OwnedRecord(_) => "value struct".to_string(),
+            Value::Record(_) | Value::WideRecord(_) | Value::OwnedRecord(_) => "value struct".to_string(),
             Value::UInt(_) => "uint".to_string(),
             Value::Float(_) => "float64".to_string(),
             Value::Str(_) => "string".to_string(),
@@ -706,7 +734,7 @@ impl Value {
             Value::Int(v) => v.to_string(),
             Value::Int32x4(Int32x4([a, b, c, d])) => format!("int32x4({a}, {b}, {c}, {d})"),
             Value::Float32x4(Float32x4(lanes)) => format!("float32x4({lanes:?})"),
-            Value::Record(_) | Value::OwnedRecord(_) => "<value struct>".to_string(),
+            Value::Record(_) | Value::WideRecord(_) | Value::OwnedRecord(_) => "<value struct>".to_string(),
             Value::UInt(v) => v.to_string(),
             Value::Float(v) => format_float(*v),
             Value::Str(s) => s.to_string(),

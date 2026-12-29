@@ -11,7 +11,7 @@ type Check = Result<(), Error>;
 
 pub(crate) fn check_owned_records(p: &CheckedProject) -> Result<OwnedRecords, Vec<Diagnostic>> {
     let mut scan = Scan::default();
-    if p.value_layouts.values().all(|l| l.is_pod()) {
+    if p.value_layouts.values().all(|l| l.is_pod() || l.is_local_wide()) {
         return Ok(scan.plans);
     }
     let reject = |module: usize, (span, why): Error| {
@@ -55,7 +55,7 @@ pub(crate) fn check_owned_records(p: &CheckedProject) -> Result<OwnedRecords, Ve
     // escape the lexical proof by changing its contextual result type.
     for (index, res) in p.resolutions.iter().enumerate() {
         match res {
-            Res::StructCtor { key } if p.value_layout(key).is_some_and(|l| !l.is_pod())
+            Res::StructCtor { key } if p.value_layout(key).is_some_and(|l| !l.is_pod() && !l.is_local_wide())
                 && !scan.plans.writes.contains_key(&(index as ExprId)) =>
             {
                 let d = &p.structs[key];

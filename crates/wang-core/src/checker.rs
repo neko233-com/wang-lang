@@ -1757,8 +1757,8 @@ impl Checker {
             return;
         }
         if decl.is_value {
-            if !(1..=4).contains(&decl.fields.len()) {
-                self.error(module, decl.span, "value struct requires 1 to 4 fields");
+            if !(1..=8).contains(&decl.fields.len()) {
+                self.error(module, decl.span, "value struct requires 1 to 8 fields (1 to 4 for the small carrier)");
             }
             if !decl.methods.is_empty() || !decl.implements.is_empty() {
                 self.error(module, decl.span, "value struct cannot have methods or interfaces");
@@ -3582,6 +3582,13 @@ impl Checker {
         }
         if let Some(op) = crate::ir::Compute::lower(e, &actual, &self.types, &self.resolutions) {
             self.set_res(e.id, Res::Compute { op });
+        }
+        if (self.async_depth > 0 || self.in_global_init) && matches!(&actual, Type::Struct(key)
+            if self.structs.get(key).is_some_and(|d| d.is_value && d.fields.len() > 4))
+        {
+            self.error_code(self.current_module, e.span, "E_VALUE_LAYOUT", "wide local value structs require ordinary synchronous local storage");
+            self.set_type(e.id, Type::Error);
+            return Type::Error;
         }
         if self.async_depth > 0 && matches!(&actual, Type::Struct(key)
             if self.structs.get(key).is_some_and(|d| d.is_value

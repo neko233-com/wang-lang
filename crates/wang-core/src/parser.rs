@@ -741,10 +741,16 @@ impl Parser {
         let end = self
             .expect(&TokenKind::RBrace, "expected `}` after class body")
             .span;
+        // The wide local value lane has no callable/storage export. Preserve
+        // the normal PascalCase spelling without implicitly exporting it.
+        let wide_local = is_value && fields.len() > 4;
+        if wide_local && is_pub {
+            self.error(start, "wide local value structs cannot be explicitly exported");
+        }
         StructDecl {
             name: name.clone(),
             is_value,
-            is_pub: exported_name(&name, is_pub),
+            is_pub: !wide_local && exported_name(&name, is_pub),
             annotations,
             type_params,
             implements,

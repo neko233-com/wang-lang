@@ -645,7 +645,7 @@ fn build_lib2_inner(
         .filter(|(key, def)| {
             def.is_value
                 && def.type_params.is_empty()
-                && project.value_layout(key).is_some_and(|layout| layout.is_pod())
+                && project.value_layout(key).is_some_and(|layout| layout.is_pod() || layout.is_local_wide())
         })
         .map(|(key, _)| key.clone())
         .collect();

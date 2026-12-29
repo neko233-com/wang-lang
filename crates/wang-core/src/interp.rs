@@ -3661,6 +3661,17 @@ impl<H: Host> Vm<H> {
                         // evaluation, never a stale project definition.
                         let (base, name, slot) = (member.receiver, member.name, member.record_slot());
                         match self.eval(module, scopes, base)? {
+                            Value::WideRecord(record) => {
+                                let slot = slot.ok_or_else(|| RuntimeError::new(module, expr.span, "missing wide record field"))?;
+                                if slot.words().len() != 1 { return Err(RuntimeError::new(module, expr.span, "invalid wide record field interval")); }
+                                let word = record.get(slot.words().start).ok_or_else(|| RuntimeError::new(module, expr.span, "invalid or unsealed wide record field"))?;
+                                match slot.kind {
+                                    ValueFieldKind::Int32 => Ok(Value::Int(i64::from(word as i32))),
+                                    ValueFieldKind::UInt32 => Ok(Value::UInt(u64::from(word))),
+                                    ValueFieldKind::Float32 => Ok(Value::Float(f64::from(f32::from_bits(word)))),
+                                    _ => Err(RuntimeError::new(module, expr.span, "invalid wide record field kind")),
+                                }
+                            },
                             Value::Record(bits) => {
                                 let slot = slot.ok_or_else(|| RuntimeError::new(
                                     module, expr.span, format!("invalid value struct field `{name}`"),
@@ -3776,6 +3787,25 @@ impl<H: Host> Vm<H> {
                 let plan = ConstructorPlan::lower(&project, expr)
                     .map_err(|e| RuntimeError::new(module, expr.span, e))?;
                 let definition = plan.definition;
+                if let Some(layout) = project.value_layout(&definition.key).filter(|l| l.is_local_wide()) {
+                    let invalid = || RuntimeError::new(module, expr.span, "invalid wide local record construction");
+                    let mut record = crate::value::WideLocalRecord::new(layout.fields.len()).ok_or_else(invalid)?;
+                    for field in plan.initializers() {
+                        let field = field.map_err(|e| RuntimeError::new(module, expr.span, e))?;
+                        let slot = field.register.ok_or_else(invalid)?;
+                        if slot.words().len() != 1 { return Err(invalid()); }
+                        let value = self.eval(module, scopes, field.expression)?;
+                        let word = match (slot.kind, value) {
+                            (ValueFieldKind::Int32, Value::Int(value)) => i32::try_from(value).map_err(|_| invalid())? as u32,
+                            (ValueFieldKind::UInt32, Value::UInt(value)) => u32::try_from(value).map_err(|_| invalid())?,
+                            (ValueFieldKind::Float32, Value::Float(value)) => (value as f32).to_bits(),
+                            _ => return Err(invalid()),
+                        };
+                        record.set(slot.words().start, word).ok_or_else(invalid)?;
+                    }
+                    if !record.complete() { return Err(invalid()); }
+                    return Ok(Value::WideRecord(Box::new(record)));
+                }
                 if project.value_layout(&definition.key).is_some_and(|l| !l.is_pod()) {
                     return Err(RuntimeError::new(module, expr.span, "unproved owning record construction"));
                 }

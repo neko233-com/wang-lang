@@ -4,7 +4,7 @@
 //! Unused lanes stay zero. Natural alignment holes and tail padding inside
 //! layout.size are zero too; no address into this carrier is exposed.
 use super::*;
-use cranelift_codegen::ir::TrapCode;
+use cranelift_codegen::ir::{TrapCode, StackSlotData, StackSlotKind};
 use wang_core::layout::ValueSlot;
 
 impl AotCompiler<'_> {
@@ -19,7 +19,35 @@ impl AotCompiler<'_> {
         matches!(ty, Type::Struct(key) if self.is_value_key(key))
     }
 
+    pub(super) fn wide_local_words(&self, ty: &Type) -> Option<usize> {
+        let Type::Struct(key) = ty else { return None; };
+        let layout = self.program.value_layout(key)?;
+        layout.is_local_wide().then_some(layout.fields.len())
+    }
+
+    pub(super) fn wide_local_slot(&self, builder: &mut FunctionBuilder, words: usize) -> Result<Value, String> {
+        if !(5..=8).contains(&words) || self.module.target_config().pointer_type() != types::I64 {
+            return Err("wide local value record requires a checked 64-bit local stack".into());
+        }
+        let slot = builder.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, (words * 4) as u32, 2));
+        Ok(builder.ins().stack_addr(types::I64, slot, 0))
+    }
+
+    pub(super) fn copy_wide_local(builder: &mut FunctionBuilder, destination: Value, source: Value, words: usize) -> Result<(), String> {
+        if !(5..=8).contains(&words) || builder.func.dfg.value_type(destination) != types::I64
+            || builder.func.dfg.value_type(source) != types::I64 {
+            return Err("wide local copy requires checked stack addresses".into());
+        }
+        // All source words are loaded before stores: self-assignment and every
+        // separately reserved local retain ordinary value-copy semantics.
+        let mut values = Vec::with_capacity(words);
+        for word in 0..words { values.push(builder.ins().load(types::I32, MemFlagsData::new(), source, (word * 4) as i32)); }
+        for (word, value) in values.into_iter().enumerate() { builder.ins().store(MemFlagsData::new(), value, destination, (word * 4) as i32); }
+        Ok(())
+    }
+
     pub(super) fn register_type(&self, ty: &Type) -> Result<Option<ClTy>, String> {
+        if self.wide_local_words(ty).is_some() { return Ok(Some(ClTy::I64)); }
         if self.is_value_type(ty) {
             return Ok(Some(ClTy::I32x4));
         }
@@ -33,6 +61,20 @@ impl AotCompiler<'_> {
         plan: ConstructorPlan<'_>,
     ) -> Result<Value, String> {
         let key = &plan.definition.key;
+        if let Some(words) = self.wide_local_words(&Type::Struct(key.clone())) {
+            let address = self.wide_local_slot(builder, words)?;
+            for init in plan.initializers() {
+                let init = init?;
+                let slot = init.register.ok_or("missing checked wide field layout")?;
+                if slot.words().len() != 1 || slot.words().start >= words {
+                    return Err("invalid wide field interval".into());
+                }
+                let value = self.expr(builder, state, init.expression)?;
+                let bits = Self::pack_record_scalar(builder, value, slot.kind)?;
+                builder.ins().store(MemFlagsData::new(), bits, address, (slot.words().start * 4) as i32);
+            }
+            return Ok(address);
+        }
         let mut packed = zero_value(builder, types::I32X4);
         for init in plan.initializers() {
             let init = init?;
@@ -123,6 +165,21 @@ impl AotCompiler<'_> {
                 member.definition.key, member.name
             )
         })?;
+        if let Some(words) = self.wide_local_words(&Type::Struct(member.definition.key.clone())) {
+            if slot.words().len() != 1 || slot.words().start >= words || builder.func.dfg.value_type(packed) != types::I64 {
+                return Err("invalid checked wide field receiver".into());
+            }
+            let bits = builder.ins().load(types::I32, MemFlagsData::new(), packed, (slot.words().start * 4) as i32);
+            return match slot.kind {
+                ValueFieldKind::Int32 => Ok(builder.ins().sextend(types::I64, bits)),
+                ValueFieldKind::UInt32 => Ok(builder.ins().uextend(types::I64, bits)),
+                ValueFieldKind::Float32 => {
+                    let float = builder.ins().bitcast(types::F32, MemFlagsData::new(), bits);
+                    Ok(builder.ins().fpromote(types::F64, float))
+                }
+                _ => Err("invalid wide record field kind".into()),
+            };
+        }
         self.value_part(builder, packed, slot)
     }
 

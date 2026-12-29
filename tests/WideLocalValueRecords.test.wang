@@ -1,0 +1,62 @@
+// Separate 20/32-byte flat local value storage, never the four-word call ABI.
+struct FiveFields {
+    hp: int32;
+    id: uint32;
+    x: float32;
+    y: int32;
+    z: float32;
+}
+struct EightFields {
+    a: int32;
+    b: uint32;
+    c: float32;
+    d: int32;
+    e: uint32;
+    f: float32;
+    g: int32;
+    h: uint32;
+}
+struct SixFields { a:int32; b:int32; c:int32; d:int32; e:int32; f:int32; }
+struct SevenFields { a:int32; b:int32; c:int32; d:int32; e:int32; f:int32; g:int32; }
+@Test
+fn WideLocalCopiesDoNotAliasAcrossLoopAssignments() {
+    const six = new SixFields { a:1, b:2, c:3, d:4, e:5, f:6 };
+    const sixCopy = six;
+    AssertEq(sixCopy.f, 6);
+    const seven = new SevenFields { a:1, b:2, c:3, d:4, e:5, f:6, g:7 };
+    const sevenCopy = seven;
+    AssertEq(sevenCopy.g, 7);
+    const one = new FiveFields { hp:-2147483648, id:4294967295, x:Math.Float32FromBits(2147483648), y:7, z:1.5 };
+    const copy = one;
+    AssertEq(copy.hp, -2147483648);
+    AssertEq(copy.id, 4294967295);
+    AssertEq(Math.Float32ToBits(copy.x), 2147483648);
+    AssertEq(copy.y, 7);
+    AssertEq(copy.z, 1.5);
+    var current = new EightFields { a:-9, b:10, c:2.0, d:3, e:4, f:5.0, g:6, h:7 };
+    var saved = current;
+    var i = 0;
+    while (i < 4) {
+        current = new EightFields { a:i, b:4294967295, c:Math.Float32FromBits(2143289344), d:-1, e:0, f:3.25, g:i+100, h:8 };
+        if (i == 1) { saved = current; }
+        i += 1;
+    }
+    // The same constructor and assignment sites ran repeatedly. Saved must
+    // retain iteration 1, not the final stack contents from iteration 3.
+    AssertEq(saved.a, 1);
+    AssertEq(saved.b, 4294967295);
+    AssertEq(Math.Float32ToBits(saved.c), 2143289344);
+    AssertEq(saved.d, -1);
+    AssertEq(saved.e, 0);
+    AssertEq(saved.f, 3.25);
+    AssertEq(saved.g, 101);
+    AssertEq(saved.h, 8);
+    AssertEq(current.a, 3);
+    AssertEq(current.g, 103);
+    const savedAgain = saved;
+    saved = current;
+    AssertEq(savedAgain.a, 1);
+    AssertEq(saved.a, 3);
+    AssertEq(copy.hp, -2147483648);
+}
+fn main() { WideLocalCopiesDoNotAliasAcrossLoopAssignments(); Io.Println("wide local value records passed"); }

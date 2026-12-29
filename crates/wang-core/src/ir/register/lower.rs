@@ -3060,7 +3060,7 @@ impl Lower<'_> {
                 }
                 if def.is_value {
                     let layout = project.value_layout(key)?;
-                    if !layout.is_pod() {
+                    if !layout.is_pod() && !layout.is_local_wide() {
                         return None;
                     }
                     let plan = ConstructorPlan::lower(project, expr).ok()?;

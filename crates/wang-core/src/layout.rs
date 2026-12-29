@@ -6,6 +6,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 const MAX_WORDS: usize = 4;
+const MAX_LOCAL_WORDS: usize = 8;
 const MAX_RECORD_DEPTH: usize = 16;
 const WORD_BYTES: u32 = 4;
 
@@ -204,6 +205,20 @@ impl ValueLayout {
         }
     }
 
+    /// Separate flat local-only storage. This never authorizes four-word
+    /// carriers, nested records, call ABI, persistent storage or task payloads.
+    pub fn is_local_wide(&self) -> bool {
+        (5..=MAX_LOCAL_WORDS).contains(&self.fields.len())
+            && self.align == WORD_BYTES && self.size == self.fields.len() as u32 * WORD_BYTES
+            && self.fields.iter().enumerate().all(|(index, field)| {
+                field.offset == index as u32 * WORD_BYTES && field.size == WORD_BYTES
+                    && field.align == WORD_BYTES && field.register.words() == (index..index + 1)
+                    && field.checked_slot(&field.declared).is_some()
+                    && matches!(field.register.kind, ValueFieldKind::Int32 | ValueFieldKind::UInt32 | ValueFieldKind::Float32)
+                    && field.nested_pod.is_none() && field.nested_layout_hash.is_none()
+            })
+    }
+
     /// Permission to copy checked fields as plain words, not a storage or ABI
     /// guarantee. New field kinds are non-POD until explicitly proved here.
     pub fn is_pod(&self) -> bool {
@@ -277,7 +292,7 @@ fn resolve_pod<'a>(
     let def = project.structs.get(key).ok_or("missing value record definition")?;
     let child = resolve(project, def, path)?;
     if !child.is_pod() {
-        return Err(format!("field {field} cannot embed an owning record"));
+        return Err(format!("field {field} cannot embed {} record", if child.is_local_wide() { "a wide local" } else { "an owning" }));
     }
     Ok(child)
 }
@@ -325,9 +340,17 @@ fn resolve<'a>(
             "nested value structs exceed {MAX_RECORD_DEPTH} levels"
         ));
     }
-    if !(1..=MAX_WORDS).contains(&def.fields.len()) {
-        return Err("a value struct requires 1 to 4 fields".into());
+    if !(1..=MAX_LOCAL_WORDS).contains(&def.fields.len()) {
+        return Err("a value struct requires 1 to 8 fields (1 to 4 for the small carrier)".into());
     }
+    let wide = def.fields.len() > MAX_WORDS;
+    if wide && (def.is_pub || def.generic_instance.is_some() || !def.type_params.is_empty()
+        || !def.annotations.is_empty() || def.fields.iter().any(|(_, ty, _)|
+            !matches!(ty, Type::Int(IntTy::I32) | Type::UInt(UIntTy::U32) | Type::Float(FloatTy::F32))))
+    {
+        return Err("wide local value struct requires a non-exported flat declaration of 5 to 8 int32/uint32/float32 fields, without annotations, nesting or generics".into());
+    }
+    let max_words = if wide { MAX_LOCAL_WORDS } else { MAX_WORDS };
     path.push(&def.key);
     let mut fields = Vec::with_capacity(def.fields.len());
     let mut next_word: usize = 0;
@@ -383,7 +406,7 @@ fn resolve<'a>(
         align_words = align_words.max(field_align);
         next_word = next_word.next_multiple_of(field_align);
         let end_word = next_word + (size / WORD_BYTES) as usize;
-        if end_word > MAX_WORDS {
+        if end_word > max_words {
             if align_words > 1 {
                 return Err(format!(
                     "value struct {} exceeds 16 bytes including alignment at field {name}",
@@ -438,6 +461,25 @@ pub(crate) fn check(project: &mut CheckedProject) -> Vec<Diagnostic> {
                 "E_VALUE_LAYOUT",
                 message,
             )),
+        }
+    }
+    // A wide record may live in ordinary synchronous locals only. Do not
+    // expose its private stack/box address through a function or global ABI.
+    let wide = |ty: &Type| matches!(ty, Type::Struct(key) if project.value_layout(key).is_some_and(ValueLayout::is_local_wide));
+    let mut functions: Vec<_> = project.functions.values().collect();
+    functions.sort_by(|a, b| a.key.cmp(&b.key));
+    for function in functions {
+        if wide(&function.ret) || function.params.iter().any(|(_, ty)| wide(ty)) {
+            diagnostics.push(Diagnostic::error_code(Some(project.modules[function.module].source.clone()), function.span,
+                "E_VALUE_LAYOUT", "wide local value structs cannot cross function boundaries"));
+        }
+    }
+    let mut globals: Vec<_> = project.globals.iter().collect();
+    globals.sort_by(|(a, _), (b, _)| a.cmp(b));
+    for (_, global) in globals {
+        if wide(&global.ty) {
+            diagnostics.push(Diagnostic::error_code(Some(project.modules[global.module].source.clone()), global.span,
+                "E_VALUE_LAYOUT", "wide local value structs cannot escape into global storage"));
         }
     }
     diagnostics

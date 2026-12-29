@@ -52,8 +52,8 @@ fn record_declarations_and_literals_are_checked() {
     for (decl, message) in [
         ("struct Empty {}", "1 to 4"),
         (
-            "struct Big { a: int32; b: int32; c: int32; d: int32; e: int32; }",
-            "1 to 4",
+            "struct Big { a:int32; b:int32; c:int32; d:int32; e:int32; f:int32; g:int32; h:int32; i:int32; }",
+            "1 to 8",
         ),
         ("struct Bad<T> { n: int32; }", "generic value struct"),
         (

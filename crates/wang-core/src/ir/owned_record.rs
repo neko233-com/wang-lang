@@ -81,7 +81,7 @@ pub enum OwnedProjection {
 }
 
 fn owned(p: &CheckedProject, ty: &Type) -> bool {
-    matches!(ty, Type::Struct(key) if p.value_layout(key).is_some_and(|l| !l.is_pod()))
+    matches!(ty, Type::Struct(key) if p.value_layout(key).is_some_and(|l| !l.is_pod() && !l.is_local_wide()))
 }
 
 fn ty<'a>(p: &'a CheckedProject, e: &Expr) -> Option<&'a Type> {
@@ -196,7 +196,7 @@ pub fn owned_projection(
     member: CheckedMember<'_, '_>,
 ) -> Result<Option<OwnedProjection>, &'static str> {
     if !member.definition.is_value
-        || p.value_layout(&member.definition.key).is_some_and(|l| l.is_pod())
+        || p.value_layout(&member.definition.key).is_some_and(|l| l.is_pod() || l.is_local_wide())
     {
         return Ok(None);
     }

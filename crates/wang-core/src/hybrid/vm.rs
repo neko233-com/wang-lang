@@ -3494,6 +3494,18 @@ impl VmHost for HybridHost<'_> {
             .and_then(|s| s.type_def(ty))
             .ok_or_else(|| VmError::Native(format!("unknown type handle {}", ty.0)))?;
         if def.kind == TypeKind::Struct {
+            if def.layout.size_bytes > 16 {
+                let count = def.fields.len();
+                if !(5..=8).contains(&count) || def.layout.size_bytes != count as u32 * 4
+                    || def.layout.align_bytes != 4 || !def.layout.ref_offsets.is_empty()
+                    || def.generic_params != 0 || !def.interfaces.is_empty()
+                    || !def.fields.iter().enumerate().all(|(index, field)|
+                        field.offset == index as u32 * 4 && field.size == 4
+                            && matches!(field.ty, TypeRef::I32 | TypeRef::U32 | TypeRef::F32))
+                { return Err(VmError::Native("invalid wide local record layout".into())); }
+                let record = crate::value::WideLocalRecord::new(count).expect("checked wide count");
+                return Ok(self.handles.insert(HostValue::WideRecord(Box::new(record)), ty));
+            }
             return Ok(self.handles.insert(HostValue::Record([0u32; 4]), ty));
         }
         let fields = def
@@ -3518,7 +3530,7 @@ impl VmHost for HybridHost<'_> {
             .symbols
             .and_then(|s| s.field_type(field))
             .unwrap_or(RegType::Ref);
-        let (_, name) = self
+        let (field_owner, name) = self
             .symbols
             .and_then(|s| s.field_name(field))
             .ok_or_else(|| VmError::Native(format!("unknown field handle {}", field.0)))?
@@ -3534,6 +3546,22 @@ impl VmHost for HybridHost<'_> {
                     .get(&name)
                     .cloned()
                     .ok_or_else(|| VmError::Native(format!("object has no field `{name}`")))?,
+                HostValue::WideRecord(record) => {
+                    if self.handles.type_of(object) != Some(field_owner) {
+                        return Err(VmError::Native("wide record exact nominal field mismatch".into()));
+                    }
+                    let symbols = self.symbols.ok_or_else(|| VmError::Native("wide record field requires symbols".into()))?;
+                    let definition = field_def_for(symbols, field)?;
+                    if definition.offset % 4 != 0 || definition.size != 4 { return Err(VmError::Native("invalid wide record field interval".into())); }
+                    let word = record.get((definition.offset / 4) as usize)
+                        .ok_or_else(|| VmError::Native("wide record field read before complete initialization".into()))?;
+                    match definition.ty {
+                        TypeRef::I32 => HostValue::Int(i64::from(word as i32)),
+                        TypeRef::U32 => HostValue::UInt(u64::from(word)),
+                        TypeRef::F32 => HostValue::Float(f64::from(f32::from_bits(word))),
+                        _ => return Err(VmError::Native("invalid wide record field kind".into())),
+                    }
+                }
                 HostValue::Record(bits) => {
                     let symbols = self
                         .symbols
@@ -3561,11 +3589,27 @@ impl VmHost for HybridHost<'_> {
         field: FieldHandle,
         value: BcValue,
     ) -> Result<(), VmError> {
-        let (_, name) = self
+        let (field_owner, name) = self
             .symbols
             .and_then(|s| s.field_name(field))
             .ok_or_else(|| VmError::Native(format!("unknown field handle {}", field.0)))?
             .clone();
+        if matches!(self.handles.resolve(object), Some(HostValue::WideRecord(_))) {
+            if self.handles.type_of(object) != Some(field_owner) {
+                return Err(VmError::Native("wide record exact nominal field mismatch".into()));
+            }
+            let symbols = self.symbols.ok_or_else(|| VmError::Native("wide record field requires symbols".into()))?;
+            let definition = field_def_for(symbols, field)?;
+            if definition.offset % 4 != 0 || definition.size != 4 { return Err(VmError::Native("invalid wide record field interval".into())); }
+            let word = match (&definition.ty, value) {
+                (TypeRef::I32 | TypeRef::U32, BcValue::I32(word)) => word as u32,
+                (TypeRef::F32, BcValue::F64(word)) => (word as f32).to_bits(),
+                _ => return Err(VmError::Native("wide record field register kind mismatch".into())),
+            };
+            let Some(HostValue::WideRecord(record)) = self.handles.resolve_mut(object) else { return Err(VmError::NullReference); };
+            record.set((definition.offset / 4) as usize, word).ok_or_else(|| VmError::Native("wide record field already initialized or out of bounds".into()))?;
+            return Ok(());
+        }
         let is_record = matches!(
             self.handles.resolve(object),
             Some(HostValue::Record(_))
@@ -8123,6 +8167,43 @@ impl HybridRegistry {
 mod tests {
     use super::*;
     use crate::hybrid::bytecode::{Instruction, MethodCode, Op};
+
+    #[test]
+    fn wide_local_record_rejects_unsealed_wrong_nominal_and_mutated_image() {
+        use crate::hybrid::image::{ExportEntry, ExportKind, ImageError};
+        let source = "struct First { a:int32; b:int32; c:int32; d:int32; e:int32; } struct Second { a:int32; b:int32; c:int32; d:int32; e:int32; } fn main() {}";
+        let project = crate::driver::build_sources("Main.wang", &[("Main.wang".into(), source.into())]).unwrap();
+        let (lib, _, _) = crate::hybrid::build::build_lib2_project(project, "wide-negative").unwrap();
+        let first = lib.image.types.iter().find(|ty| ty.name == "First").unwrap().id;
+        let second = lib.image.types.iter().find(|ty| ty.name == "Second").unwrap().id;
+        let symbols = LoadedSymbols::from_image(&lib.image);
+        let field = |owner, name: &str| *symbols.field_names.iter().find(|(_, (type_id, field_name))| *type_id == owner && field_name == name).unwrap().0;
+        let a = field(first, "a");
+        let foreign = field(second, "a");
+        let mut handles = HostHandleTable::new();
+        let mut host = HybridHost::new(&mut handles, None, Some(&symbols));
+        let object = host.new_object(first).unwrap();
+        assert!(host.get_field(object, a).is_err());
+        assert!(host.set_field(object, foreign, BcValue::I32(6)).is_err());
+        assert!(host.set_field(object, a, BcValue::F64(1.0)).is_err());
+        host.set_field(object, a, BcValue::I32(-11)).unwrap();
+        assert!(host.set_field(object, a, BcValue::I32(7)).is_err());
+        assert!(host.get_field(object, a).is_err());
+        for name in ["b", "c", "d", "e"] {
+            host.set_field(object, field(first, name), BcValue::I32(2)).unwrap();
+        }
+        assert_eq!(host.get_field(object, a).unwrap(), BcValue::I32(-11));
+        assert!(host.get_field(object, foreign).is_err());
+        assert!(host.set_field(object, a, BcValue::I32(9)).is_err());
+        let mut forged = lib.image.clone();
+        forged.exports.push(ExportEntry { name: "bad-wide-export".into(), kind: ExportKind::Type, handle: first.0 });
+        assert_eq!(forged.validate(), Err(ImageError::WideLocalRecordBoundary(first.0)));
+        let mut forged = lib.image.clone();
+        let method = forged.methods.first_mut().unwrap();
+        let handle = method.handle.0;
+        method.ret = TypeRef::Ref(first);
+        assert_eq!(forged.validate(), Err(ImageError::WideLocalRecordBoundary(handle)));
+    }
 
     fn demo_lib() -> (Vec<u8>, String, String) {
         let source = "pub fn fib(n: int) -> int { if (n < 2) { return n; } return fib(n - 1) + fib(n - 2); }\n\

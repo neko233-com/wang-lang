@@ -32,6 +32,7 @@ pub enum ImageError {
     InvalidAlignment(u32),
     LayoutOverflow,
     LayoutHashMismatch(u32),
+    WideLocalRecordBoundary(u32),
     OwnerMissing(u32),
     ExportMissing(u32),
     TooMany(usize),
@@ -438,7 +439,31 @@ impl WangImage {
                 }
             }
         }
+        let mut wide = std::collections::HashSet::new();
         for t in &self.types {
+            if t.kind == TypeKind::Struct && t.layout.size_bytes > 16 {
+                let count = t.fields.len();
+                if !(5..=8).contains(&count) || t.layout.size_bytes != count as u32 * 4
+                    || t.layout.align_bytes != 4 || !t.layout.ref_offsets.is_empty()
+                    || t.generic_params != 0 || !t.interfaces.is_empty()
+                    || !t.fields.iter().enumerate().all(|(index, field)|
+                        field.offset == index as u32 * 4 && field.size == 4
+                            && matches!(field.ty, TypeRef::I32 | TypeRef::U32 | TypeRef::F32))
+                { return Err(ImageError::WideLocalRecordBoundary(t.id.0)); }
+                wide.insert(t.id);
+            }
+        }
+        fn carries_wide(ty: &TypeRef, wide: &std::collections::HashSet<TypeHandle>) -> bool {
+            match ty {
+                TypeRef::Ref(handle) => wide.contains(handle),
+                TypeRef::Array(inner) | TypeRef::FixedArray(inner, _) => carries_wide(inner, wide),
+                _ => false,
+            }
+        }
+        for t in &self.types {
+            if t.fields.iter().any(|field| carries_wide(&field.ty, &wide)) {
+                return Err(ImageError::WideLocalRecordBoundary(t.id.0));
+            }
             for interface in &t.interfaces {
                 if !seen.contains_key(interface) {
                     return Err(ImageError::InterfaceMissing {
@@ -453,6 +478,9 @@ impl WangImage {
             if seen_methods.insert(m.handle, ()).is_some() {
                 return Err(ImageError::DuplicateMethod(m.handle.0));
             }
+            if wide.contains(&m.owner) || carries_wide(&m.ret, &wide)
+                || m.params.iter().any(|param| carries_wide(param, &wide))
+            { return Err(ImageError::WideLocalRecordBoundary(m.handle.0)); }
             if !seen.contains_key(&m.owner) {
                 return Err(ImageError::OwnerMissing(m.handle.0));
             }
@@ -461,6 +489,9 @@ impl WangImage {
         for e in &self.exports {
             if export_names.insert(e.name.as_str(), ()).is_some() {
                 return Err(ImageError::DuplicateExport(e.name.clone()));
+            }
+            if e.kind == ExportKind::Type && wide.contains(&TypeHandle(e.handle)) {
+                return Err(ImageError::WideLocalRecordBoundary(e.handle));
             }
             let exists = match e.kind {
                 ExportKind::Type => self.types.iter().any(|t| t.id.0 == e.handle),

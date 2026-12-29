@@ -1411,7 +1411,7 @@ impl Program {
                     return None;
                 }
                 if def.is_value
-                    && !project.value_layout(key.as_ref()).is_some_and(|layout| layout.is_pod())
+                    && !project.value_layout(key.as_ref()).is_some_and(|layout| layout.is_pod() || layout.is_local_wide())
                 {
                     return None;
                 }
@@ -1480,7 +1480,7 @@ impl Program {
                     return None;
                 }
                 if def.is_value
-                    && !project.value_layout(owner.as_ref()).is_some_and(|layout| layout.is_pod())
+                    && !project.value_layout(owner.as_ref()).is_some_and(|layout| layout.is_pod() || layout.is_local_wide())
                 {
                     return None;
                 }
@@ -1509,7 +1509,7 @@ impl Program {
                     return None;
                 }
                 if def.is_value
-                    && !project.value_layout(owner.as_ref()).is_some_and(|layout| layout.is_pod())
+                    && !project.value_layout(owner.as_ref()).is_some_and(|layout| layout.is_pod() || layout.is_local_wide())
                 {
                     return None;
                 }
