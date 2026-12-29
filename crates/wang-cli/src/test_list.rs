@@ -1,5 +1,5 @@
 //! Read-only test discovery for IDEs and Wang tools. No lifecycle, VM, or AOT.
-use super::{build_project, validate_profile, Project};
+use super::{validate_profile, Project};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -52,7 +52,7 @@ fn collect(
     profile: Option<&str>,
 ) -> Result<(usize, Vec<Test>, Vec<Excluded>), Vec<Diagnostic>> {
     let selected = catalog_paths(root, group, None)?;
-    collect_checked(selected, filter, profile, build_project)
+    collect_checked(selected, filter, profile, testing::build_test_project)
 }
 
 fn catalog_paths(

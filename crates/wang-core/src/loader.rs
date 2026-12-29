@@ -64,6 +64,14 @@ pub fn load(project: &Project, profile: Option<&str>) -> Result<LoadedProject, V
     load_inner(project, profile, None, None)
 }
 
+/// Only the selected real filesystem test entry can use its application's
+/// installed package owner graph. Ordinary single-file/script/session/watch
+/// entrypoints keep their existing dependency scope.
+pub(crate) fn load_test_file(project: &Project, profile: Option<&str>) -> Result<LoadedProject, Vec<Diagnostic>> {
+    if !project.single_file { return load(project, profile); }
+    load_mode(project, profile, None, None, LoadMode::TestFile, None)
+}
+
 /// Reproduction must never enter cache resolution, even through a path package.
 #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
 pub(crate) fn load_local(project: &Project, profile: Option<&str>) -> Result<LoadedProject, Vec<Diagnostic>> {
@@ -216,6 +224,7 @@ pub(crate) fn local_file_import(base: &Path, request: &Path) -> Option<PathBuf> 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum LoadMode {
     Ordinary,
+    TestFile,
     LocalOnly,
     StableIdentity,
     ConfigSnapshot,
@@ -277,9 +286,12 @@ fn load_mode_with_workspace_reader(
     // An ordinary root-only project adopts the exact installed graph only
     // if its actual lock is v3. Capture it once before selecting the mode;
     // special held/workspace/script modes keep their existing read boundary.
-    let early_root_lock = if !project.manifest.uses_git_packages() && mode == LoadMode::Ordinary
-        && workspace.is_none() && script.is_none() && !project.single_file
-        && explicit_members.is_none() && offline_leaf.is_none()
+    let ordinary_application = mode == LoadMode::Ordinary && !project.single_file;
+    let selected_test_file = mode == LoadMode::TestFile && project.single_file;
+    let exact_filesystem_scope = (ordinary_application || selected_test_file)
+        && workspace.is_none() && script.is_none()
+        && explicit_members.is_none() && offline_leaf.is_none();
+    let early_root_lock = if !project.manifest.uses_git_packages() && exact_filesystem_scope
     {
         Some(manifest::read_lock(&project.root).map_err(|error| {
             vec![Diagnostic::error_code(None, Span::default(), "E_PACKAGE_LOCK", error)]
@@ -288,7 +300,7 @@ fn load_mode_with_workspace_reader(
     let exact_lock = early_root_lock.as_ref().and_then(|read| read.as_ref()).map(|(lock, _)| lock);
     let selections = manifest::Selections::for_application(&project.manifest, exact_lock);
     let member_root = if selections.is_installed_only() {
-        if mode != LoadMode::Ordinary || workspace.is_some() || script.is_some() || project.single_file {
+        if !exact_filesystem_scope {
             return Err(vec![Diagnostic::error_code(None, Span::default(), "E_GIT_PACKAGE_SCOPE",
                 "installed Git packages require an ordinary filesystem source project")]);
         }
@@ -369,7 +381,23 @@ fn load_mode_with_workspace_reader(
     } else {
         let member_entry;
         let entry = if loader.member_root.is_some() {
-            member_entry = project.manifest.entry_path(&root);
+            member_entry = if selected_test_file {
+                // Preserve the lexical path within the attached manifest root,
+                // then use the already admitted canonical application root.
+                // Do NOT canonicalize the selected file (which would hide a
+                // symlink/reparse redirect from the exact source boundary).
+                let selected = std::path::absolute(&project.entry).ok();
+                let project_root = std::path::absolute(&project.root).ok();
+                let relative = selected.as_ref().zip(project_root.as_ref())
+                    .and_then(|(file, base)| file.strip_prefix(base).ok())
+                    .filter(|path| !path.as_os_str().is_empty()
+                        && path.components().all(|piece| matches!(piece, std::path::Component::Normal(_))))
+                    .ok_or_else(|| vec![Diagnostic::error_code(None, Span::default(), "E_GIT_PACKAGE_PATH",
+                        "selected test entry is not an ordinary in-package .wang file")])?;
+                root.join(relative)
+            } else {
+                project.manifest.entry_path(&root)
+            };
             member_entry.as_path()
         } else {
             project.entry.as_path()

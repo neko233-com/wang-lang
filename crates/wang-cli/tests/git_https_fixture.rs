@@ -1245,6 +1245,44 @@ fn https_explicit_multi_source_cold_root_and_member_graph_is_atomic() {
     assert_eq!(fs::read_dir(home.join("pkg/installed-v1")).unwrap().count(),2);
     let before=server.requests.load(Ordering::SeqCst);
     let run=wang(&app,&home,&offline,&["run","."]); assert!(run.status.success(),"{run:?}"); assert_eq!(run.stdout,b"42\n");
+    // The test is not the main manifest entry. Follow its real nested file
+    // path and relative helper with the exact owned root/member graph.
+    fs::create_dir_all(app.join("tests/nested")).unwrap();
+    fs::write(app.join("tests/Helper.wang"), "pub fn local_value() -> int { return 1; }\n").unwrap();
+    fs::write(app.join("tests/nested/Installed.test.wang"), "import jobs; import base; import \"../Helper.wang\" as helper;\n@Test fn InstalledExact() { AssertEq(jobs.value()+helper.local_value(),43); AssertEq(base.answer(),42); }\n").unwrap();
+    let ordinary_file=wang(&app,&home,&offline,&["check","tests/nested/Installed.test.wang"]);
+    assert!(!ordinary_file.status.success() && String::from_utf8_lossy(&ordinary_file.stderr).contains("E_GIT_PACKAGE_SCOPE"),"{ordinary_file:?}");
+    let listed=wang(&app,&home,&offline,&["test","tests/nested","--list","--json"]);
+    assert!(listed.status.success(),"{listed:?}");
+    let doc:serde_json::Value=serde_json::from_slice(&listed.stdout).unwrap();
+    assert_eq!(doc["total"].as_u64(),Some(1)); assert_eq!(doc["tests"][0]["function"].as_str(),Some("InstalledExact"));
+    for args in [vec!["test","tests","--strict","-j","1"],
+        vec!["test","tests/nested/Installed.test.wang","--strict","--native","-j","1"],
+        vec!["test","tests","--strict","--wbc","-j","1"],
+        vec!["test","tests","--strict","--result-json","-j","1"]] {
+        let result=wang(&app,&home,&offline,&args); assert!(result.status.success(),"{args:?}: {result:?}");
+    }
+    // An explicit file argument must not turn a redirected source into a
+    // new package owner or permit an import outside the application tree.
+    let outside=scratch.0.join("Outside.test.wang"); fs::write(&outside,"@Test fn Outside() { Assert(false); }\n").unwrap();
+    std::os::unix::fs::symlink(&outside,app.join("tests/Link.test.wang")).unwrap();
+    let link=wang(&app,&home,&offline,&["test","tests/Link.test.wang","--strict","-j","1"]);
+    assert!(!link.status.success() && (String::from_utf8_lossy(&link.stdout).contains("E_GIT_PACKAGE_PATH") || String::from_utf8_lossy(&link.stderr).contains("E_GIT_PACKAGE_PATH")),"{link:?}");
+    fs::remove_file(app.join("tests/Link.test.wang")).unwrap();
+    fs::write(app.join("tests/OutsideImport.test.wang"),"import \"../../Outside.test.wang\" as outside;\n@Test fn Rejected() {}\n").unwrap();
+    let escape=wang(&app,&home,&offline,&["test","tests/OutsideImport.test.wang","--strict","-j","1"]);
+    assert!(!escape.status.success() && (String::from_utf8_lossy(&escape.stdout).contains("E_GIT_PACKAGE_PATH") || String::from_utf8_lossy(&escape.stderr).contains("E_GIT_PACKAGE_PATH")),"{escape:?}");
+    fs::remove_file(app.join("tests/OutsideImport.test.wang")).unwrap();
+    fs::write(app.join("tests/Undeclared.test.wang"),"import not_a_declared_git_package;\n@Test fn Rejected() {}\n").unwrap();
+    let undeclared=wang(&app,&home,&offline,&["test","tests/Undeclared.test.wang","--strict","-j","1"]);
+    assert!(!undeclared.status.success(),"{undeclared:?}");
+    fs::remove_file(app.join("tests/Undeclared.test.wang")).unwrap();
+    let tampered=String::from_utf8(lock.clone()).unwrap().replace(&base_pin,&tip);
+    assert_ne!(tampered.as_bytes(),lock.as_slice()); fs::write(app.join("wang.lock"),&tampered).unwrap();
+    let wrong_lock=wang(&app,&home,&offline,&["test","tests/nested/Installed.test.wang","--strict","-j","1"]);
+    assert!(!wrong_lock.status.success(),"{wrong_lock:?}"); assert_eq!(fs::read(app.join("wang.lock")).unwrap(),tampered.as_bytes());
+    fs::write(app.join("wang.lock"),&lock).unwrap();
+    assert_eq!(server.requests.load(Ordering::SeqCst),before);
     let get=wang(&app,&home,&offline,&["get","."]); assert!(get.status.success(),"{get:?}");
     let repeat=wang(&app,&home,&offline,&["get",".","--install","jobs","--commit",&jobs_pin,"--install","base","--commit",&base_pin,"--reachable"]); assert!(repeat.status.success(),"{repeat:?}");
     assert_eq!(server.requests.load(Ordering::SeqCst),before); assert_eq!(fs::read(app.join("wang.lock")).unwrap(),lock);
@@ -1317,6 +1355,10 @@ fn https_explicit_root_only_exact_v3_opt_in_preserves_legacy_v2() {
     let before=server.requests.load(Ordering::SeqCst);
     let check=wang(&exact,&home,&offline,&["check","."]); assert!(check.status.success(),"{check:?}");
     let run=wang(&exact,&home,&offline,&["run","."]); assert!(run.status.success(),"{run:?}"); assert_eq!(run.stdout,b"17\n");
+    fs::create_dir_all(exact.join("tests/nested")).unwrap();
+    fs::write(exact.join("tests/nested/Root.test.wang"),"import lib;\n@Test fn HistoricalExact() { AssertEq(lib.answer(),17); }\n").unwrap();
+    let test=wang(&exact,&home,&offline,&["test","tests/nested/Root.test.wang","--strict","-j","1"]);
+    assert!(test.status.success(),"{test:?}");
     assert!(wang(&exact,&home,&offline,&["get","."]).status.success());
     assert!(wang(&exact,&home,&offline,&["get",".","--install","lib","--commit",&old,"--reachable"]).status.success());
     let update=wang(&exact,&home,&env,&["get",".","--update"]); assert!(!update.status.success()&&String::from_utf8_lossy(&update.stderr).contains("E_GIT_PACKAGE_OFFLINE"),"{update:?}");

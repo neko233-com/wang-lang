@@ -19,7 +19,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 use crate::wbc_test::Prepared;
 
-use wang_core::driver::build_project;
+
 use wang_core::host::BufferHost;
 use wang_core::manifest::Project;
 use wang_core::testing::{self, SelectedTestFile};
@@ -226,7 +226,7 @@ fn run_file(
         return (row, true);
     }
 
-    let mut build = match build_project(&project, profile) {
+    let mut build = match testing::build_test_project(&project, profile) {
         Ok(build) => build,
         Err(diagnostics) => {
             let row = FileRow {

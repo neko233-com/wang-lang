@@ -121,3 +121,7 @@ Release CLI、51,968 条、每种模式 3 遍中位数（毫秒），逐例核�
 ## 目录格式检查
 
 `wang format . --check` 同样不跟随目录内的链接。仅格式化遍历读取各目录自身的 `.wangformatignore`，逐行精确列出本级文件名或目录名，不是 glob，不影响测试发现。故意非法的解析器输入可以在此标记；直接传入该文件仍报告错误。
+
+## 已安装 Git v3 应用测试（普通文件入口）
+
+`wang test tests/nested --strict -j 1`、`--native`、`--wbc`、`--list --json`、`--result-json` 现在共用普通已安装 v3 应用的精确锁与声明图；选择真实包内 `.wang` 测试文件，而非将其作为任意单文件脚本入口。根-only v3 与子包/传递依赖均可在已有精确快照下离线测试。拒绝链接、越界、未声明依赖及篡改锁，不联网、不更新锁。显式 local workspace member、单文件 check/run、script/session/watch 不放宽。Mac arm64 实际本地 HTTPS 及公开 ORM 子包冷安装收据见 [packages.md](packages.md#installed-v3-application-test-entry-wang-1010)。没有宣布真实数据库或全平台验收。

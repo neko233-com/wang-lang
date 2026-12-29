@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use crate::driver::{build_project, Build};
+use crate::driver::{check_loaded, Build};
 use crate::host::{BufferHost, Host};
 use crate::manifest::Project;
 use crate::source::render_diagnostics;
@@ -276,7 +276,16 @@ pub fn selected_member_files(
 
 pub fn build_test(path: &Path, profile: Option<&str>) -> Result<Build, String> {
     let project = Project::discover(path)?;
-    build_project(&project, profile).map_err(|diags| render_diagnostics(&diags))
+    build_test_project(&project, profile).map_err(|diags| render_diagnostics(&diags))
+}
+
+/// Build the ordinary selected test file with its exact application owner.
+/// This is the shared route for VM/native/WBC/list and JSON test commands,
+/// not an authority to run arbitrary script or editor/session inputs.
+#[doc(hidden)]
+pub fn build_test_project(project: &Project, profile: Option<&str>) -> Result<Build, Vec<crate::Diagnostic>> {
+    let loaded = crate::loader::load_test_file(project, profile)?;
+    check_loaded(project, profile, loaded)
 }
 
 /// Host selection is shared by VM execution and native test root discovery.
