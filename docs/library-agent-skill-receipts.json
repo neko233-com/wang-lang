@@ -184,10 +184,10 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "a8aeefe4262daf9fb7026545df30fd1f479fd03e",
+      "verified_remote_head": "a5c714b06694c347fd5a00608eb8edf3cd8aa349",
       "status": "published",
-      "source_revision": "6d079526be2438a5bb7c72bd40f890bd50db1381",
-      "skill_commit": "a8aeefe4262daf9fb7026545df30fd1f479fd03e",
+      "source_revision": "ba26c5c73d012407d95d88689b22c99431dbe0b2",
+      "skill_commit": "a5c714b06694c347fd5a00608eb8edf3cd8aa349",
       "skill_path": ".agents/skills/wang-pg/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": true,
@@ -210,11 +210,11 @@
         {
           "package": "wang-pg-pool",
           "subdir": "pool",
-          "source_revision": "6d079526be2438a5bb7c72bd40f890bd50db1381",
-          "skill_commit": "a8aeefe4262daf9fb7026545df30fd1f479fd03e",
+          "source_revision": "ba26c5c73d012407d95d88689b22c99431dbe0b2",
+          "skill_commit": "ba26c5c73d012407d95d88689b22c99431dbe0b2",
           "skill_path": "pool/.agents/skills/wang-pg-pool/SKILL.md",
           "agent_path": "pool/AGENTS.md",
-          "verification": "Actual cached disposable PG16.16 Mac VM/native two bounded slots, same PID verified DISCARD ALL reset, stale/cross distinct pool lease rejection, active transaction hard-close rollback, unknown close and explicit new connection, idle expiry, independent psql committed row per lane/zero residual. Pure1+1 each private overflow/opaque negative3. Single-owner local SCRAM only, no TLS pool or live remote.",
+          "verification": "Shared trusted connector engine, local wrapper retains private fixed configuration, no engine/raw session output or cast. Adjacent actual local cached PG16.16 Mac VM/native both pass exact reset, stale/cross-owner, active rollback, unknown close, idle and zero residual independent SQL. Synthetic2+internal1 each, no hidden retry. Previous two-row cold and API inventory historical; new shared engine verified in four-row cold graph.",
           "reproducibility": "Exact current public same-source two-row v3 lock ordinary strict5/206/33 and nested list1/VM/native1/1, Git disabled unchanged. Source unchanged after docs.",
           "cold_lock_sha256": "4274f7cc79761f857a4ae9992d02f7ef8ad205e308f8a64353efaf4f5707e4a4",
           "compiler_sha256": "2dcb5f22773f6d4a134db167619eaa9b3b5f58f4fabc22b122f50b03136f3882",
@@ -225,11 +225,27 @@
             "structural_only": 0,
             "inventory_sha256": "6f6cd4a25477d013ad0c35f2d1251914306aba2f36a7e824b44b026613ba9066",
             "cold_graph_lock_sha256": "eea3ec06c24f89ee6eec5cb86b8ab0ecbf417a9a66943c9dcc37334634729a57",
-            "deterministic_check": true
-          }
+            "deterministic_check": true,
+            "scope": "Historical pre-shared-engine API inventory, not current exhaustive"
+          },
+          "historical_source_revision": "6d079526be2438a5bb7c72bd40f890bd50db1381",
+          "current_cold_lock_sha256": "6cfd4f1e4f63bc8bf4565fdb8707eed3b3e1b4e7e407e9b37bea78419338997c"
+        },
+        {
+          "package": "wang-pg-pool-tls",
+          "subdir": "pool-tls",
+          "source_revision": "ba26c5c73d012407d95d88689b22c99431dbe0b2",
+          "skill_commit": "7ce2e25acad08643b6c7f6aaba943ea808bb1f88",
+          "skill_path": "pool-tls/.agents/skills/wang-pg-pool-tls/SKILL.md",
+          "agent_path": "pool-tls/AGENTS.md",
+          "verification": "Actual disposable PG16.16 mandatory verified TLS1.3 native Linux x64 target in Kiri, strict8/258/41, wrong CA/name/password and N/X no startup, independent DER snapshot, two PIDs/same PID reset/active rollback/foreign/stale/unknown close/idle, one row and zero residual independently observed. Cold four-row same snapshot strict/native link separate. No other platform/remote claim.",
+          "cold_lock_sha256": "6cfd4f1e4f63bc8bf4565fdb8707eed3b3e1b4e7e407e9b37bea78419338997c",
+          "compiler_sha256": "2dcb5f22773f6d4a134db167619eaa9b3b5f58f4fabc22b122f50b03136f3882",
+          "actual_elf_sha256": "9f99318c6ed76c65ffe1b36dea9446b34f08d375b51302a0c37126d583e2308d",
+          "cold_link_elf_sha256": "d4cd59e525cc0f7be8541f0f7e95f3fe85188b9e1348a13df1915ebb225678ea"
         }
       ],
-      "verification_scope": "Exact current finite timestamp/timestamptz and UUID raw OIDs, root focused2+adjacent2 numeric+3 binary each VM/native, actual isolated PG16.16 Mac VM/native and psql two committed exact rows; optional TLS evidence historical. Optional same-repo private single-owner pool actual PG16.16 and exact offline tests; root runtime unchanged.",
+      "verification_scope": "Previous root actual typed temporal/UUID PG16.16 VM/native intact. Shared private single-owner local and verified TLS pool engine extracted, local adjacent actual Mac VM/native and native Linux x64 guest TLS1.3 actual disposable PG16.16, independent same-backend reset/two slots/rollback/unknown/commit/no residual. Exact new four-row cold strict/native link separate; no external production.",
       "api_reference": {
         "docs_commit": "291b101a521784736530b0794e13271048ebd9ad",
         "entries": 125,
@@ -509,10 +525,10 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "dd78e3e26ee717a10e544abe2e84ad3a8a528399",
+      "verified_remote_head": "369b94e6203daab8cd449a14500f6904bc4c0ea8",
       "status": "published",
-      "source_revision": "9be501bf0fae9df267ceb480c91050b86bba401d",
-      "skill_commit": "dd78e3e26ee717a10e544abe2e84ad3a8a528399",
+      "source_revision": "9697fb051a748dc016437ac3d7295254a0d5a1cb",
+      "skill_commit": "369b94e6203daab8cd449a14500f6904bc4c0ea8",
       "skill_path": ".agents/skills/wang-http/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": true,
@@ -524,18 +540,19 @@
           "subdir": "https",
           "skill_path": "https/.agents/skills/wang-http-https/SKILL.md",
           "agent_path": "https/AGENTS.md",
-          "source_revision": "9be501bf0fae9df267ceb480c91050b86bba401d",
-          "skill_commit": "9be501bf0fae9df267ceb480c91050b86bba401d",
-          "verification": "Verified native TLS1.3 bounded exact one bodyless 100 before final12/12, duplicate Location rejects, no Expect or generic interim, prior fixed-length private writer14/14. Current exact four-row HDFS/HTTP cold strict11/350/56 and actual VM preflight no network; no external service.",
+          "source_revision": "9697fb051a748dc016437ac3d7295254a0d5a1cb",
+          "skill_commit": "8256131006482d9e435421b91d5cdafe757853ac",
+          "verification": "Verified native TLS1.3 private fixed-length writer with explicit one bodyless100 before strict final actual19/19, 1MiB+1, no replay/redirect/Expect; ordinary strict retained. Exact cold HDFS/HTTP four-row strict12/441/66, VM no-network, installed22/12 direct API provenance ebbb992ea3626718249a6ad87da0d9e3e3f5eb2d87e6c8514f7f5c94de120842.",
           "reproducibility": "explicit --reachable on Wang core a1e0a916, max depth 512, same exact snapshot lock",
           "historical_source_revision": "2ed83e615e8d610656d9cceb45221002a0f5397c",
           "historical_skill_commit": "b1b89ca4fe805ac4a7ede1e0072dd90020861dc0",
           "historical_verification": "real installed same-snapshot v3 lock + strict consumer + Linux x64 native Go TLS1.3 gate 12 modes/20 repeat; no VM/WBC/other targets",
-          "cold_lock_sha256": "256abdd5f4f0bc29f37ca132a7ad04371fff7d04f08f01dc274c39df47b3755e",
-          "historical_cold_lock_sha256": "ca082216f73545c5d8c29b5b3940485448320063733a13a26b1c79eb5abb8dca"
+          "cold_lock_sha256": "3e34d032a9c003b7c32ac91ff99725d0af77ff58d13563b7d7ed6d555e49d86c",
+          "historical_cold_lock_sha256": "ca082216f73545c5d8c29b5b3940485448320063733a13a26b1c79eb5abb8dca",
+          "previous_cold_lock_sha256": "256abdd5f4f0bc29f37ca132a7ad04371fff7d04f08f01dc274c39df47b3755e"
         }
       ],
-      "verification_scope": "Root explicit bounded bodyless HTTP/1.1 100 Continue PUT local10/10 each VM/native and separate native TLS synthetic12/12. Ordinary strict framing unchanged, no redirects/replay; current exact cold four-row HDFS/HTTP graph. Previous fixed-length writer actual14/14 retained. No external service."
+      "verification_scope": "Root prior fixed/Continue standalone scopes retained. Optional verified native TLS fixed-length PUT with explicit one bodyless100 before strict final, including before streamed body, synthetic actual19/19 including 1MiB+1, strict10/380/54, current exact HDFS/HTTP four-row cold strict12/441/66 and VM no-network; child22/12 API direct provenance. No live service."
     },
     {
       "repository": "neko233-com/wang-protobuf",
@@ -555,26 +572,55 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "99249a18c7486a83b649816cce8ccddc231e5bdd",
+      "verified_remote_head": "149852e61297027b301e3c4caf4d65f821059635",
       "status": "published",
-      "source_revision": "d67c97cea10bdad5b2ef202df384603c589d0377",
-      "skill_commit": "99249a18c7486a83b649816cce8ccddc231e5bdd",
+      "source_revision": "5b973108a05333c4e3a5d9d9cbcd09b75af23e1f",
+      "skill_commit": "149852e61297027b301e3c4caf4d65f821059635",
       "skill_path": ".agents/skills/wang-mongo/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "verification_scope": "Legacy root unchanged, no production default. Optional recoverable standalone local SCRAM-SHA256 explicit auth, strict BSON/OP_MSG, exact typed bounded CRUD actual cached Mongo7.0.50 ARM64 matching Kiri daemon 512MiB1CPU and Mac VM/native; independent mongosh exact two committed records. Independent Python peer9/9 each, exact cold nested2/2 each. No TLS/remote.",
+      "subpackage_skills": [
+        {
+          "package": "wang-mongo-scram",
+          "subdir": "scram",
+          "source_revision": "5b973108a05333c4e3a5d9d9cbcd09b75af23e1f",
+          "skill_commit": "149852e61297027b301e3c4caf4d65f821059635",
+          "skill_path": "scram/.agents/skills/wang-mongo-scram/SKILL.md",
+          "agent_path": "scram/AGENTS.md",
+          "verification": "Strict source5/189/23; actual Mac VM/native both Mongo7.0.50 disposable SCRAM-SHA256-only user typed CRUD/wrong auth, duplicate write unknown close; independent exact two rows/no residue. Synthetic Python peer9/9 each wrong proof/nonce/conversation/duplicate/fragment/third round/timeout/BSON/correlation. Cold strict6/190/23 nested2/2 each unchanged. Trusted loopback only no TLS, no user database.",
+          "crypto_source": "19bcc762daa36fda8e96c394311f5e5e4b82dc1f",
+          "cold_lock_sha256": "291ff9d96f7154e60ed599c73138cde55a73cec505f33c756dc60e165e626320",
+          "compiler_sha256": "2dcb5f22773f6d4a134db167619eaa9b3b5f58f4fabc22b122f50b03136f3882"
+        }
+      ]
     },
     {
       "repository": "neko233-com/wang-crypto",
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "638a95a9127ffeacd6a78688d2f1a3ba7c77530f",
+      "verified_remote_head": "a6bcac5642ca06af01d22553b72b26f4f9613c62",
       "status": "published",
-      "source_revision": "fd04495487bf9863039bc96673b518f02a63a513",
-      "skill_commit": "638a95a9127ffeacd6a78688d2f1a3ba7c77530f",
+      "source_revision": "19bcc762daa36fda8e96c394311f5e5e4b82dc1f",
+      "skill_commit": "a6bcac5642ca06af01d22553b72b26f4f9613c62",
       "skill_path": ".agents/skills/wang-crypto/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "verification_scope": "Optional pure RFC7677 SCRAM-SHA256 helper, exact vector and malformed challenge strict3/54/9 Mac VM/native2/2 each. Concurrent user canonical root update e5d7379 merged normally, root strict1/38/2; no new root test execution. Legacy RandomHex explicitly not CSPRNG. No network/production.",
+      "subpackage_skills": [
+        {
+          "package": "wang-crypto-scram",
+          "subdir": "scram",
+          "source_revision": "19bcc762daa36fda8e96c394311f5e5e4b82dc1f",
+          "skill_commit": "c4d94899d22bef43274a07b998a3b6b842617c10",
+          "skill_path": "scram/.agents/skills/wang-crypto-scram/SKILL.md",
+          "agent_path": "scram/AGENTS.md",
+          "verification": "Pure standalone helper exact RFC7677 proof/signature, wrong password/signature, nonce/iteration/salt/duplicate/ASCII profile, strict3/54/9 and VM/native2/2 each. No network or external C toolchain, no compiler constant-time certification; exact shared dependency used by Mongo cold graph.",
+          "compiler_sha256": "2dcb5f22773f6d4a134db167619eaa9b3b5f58f4fabc22b122f50b03136f3882",
+          "cold_graph_lock_sha256": "291ff9d96f7154e60ed599c73138cde55a73cec505f33c756dc60e165e626320"
+        }
+      ]
     },
     {
       "repository": "neko233-com/wang-codec",
@@ -1372,29 +1418,30 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "ab1b513b2f6014f02beb123fd0379dc52dd21c9e",
+      "verified_remote_head": "beaa3aa02f59e361fad09c9832d8e4be9e4bacc0",
       "status": "published",
-      "source_revision": "517078f74860ebd267782fb01b676279792a8d9a",
-      "skill_commit": "517078f74860ebd267782fb01b676279792a8d9a",
+      "source_revision": "ea3e23f62935bc6345b2894054b0919e8fc38d1f",
+      "skill_commit": "beaa3aa02f59e361fad09c9832d8e4be9e4bacc0",
       "skill_path": ".agents/skills/wang-s3/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": false,
       "review_class": "reviewed-manual",
       "source_test_inventory": 17,
-      "verification_scope": "Root source API101/76, official SigV4 chunk signer private, bounded held-stream upload and explicit resumable download segment/checkpoint. Actual native synthetic upload9/9 (5MiB+4), download7/7 including high logical offset and two persisted/reconciled windows. Exact four-row cold strict12/522/81, installed child15/13. No live S3/giant disk/power-loss transaction.",
+      "verification_scope": "Root anonymous held assembly source24ee9ca, API111/86, actual unprivileged UID65534 CapEff0 Linux amd64 target on AArch64 Kiri Docker; tiny7B direct/saved and logical1TiB open/abort no allocation, no overwrite/partial visibility. HTTPS child16/14 actual signed native synthetic10/10; cold strict12/540/83 Mac VM Unsupported no network, exact unchanged four-row lock. No external cloud/physical x64 performance.",
       "subpackage_skills": [
         {
           "package": "wang-s3-https",
           "subdir": "https",
-          "source_revision": "517078f74860ebd267782fb01b676279792a8d9a",
-          "skill_commit": "517078f74860ebd267782fb01b676279792a8d9a",
+          "source_revision": "ea3e23f62935bc6345b2894054b0919e8fc38d1f",
+          "skill_commit": "beaa3aa02f59e361fad09c9832d8e4be9e4bacc0",
           "skill_path": "https/.agents/skills/wang-s3-https/SKILL.md",
           "agent_path": "https/AGENTS.md",
-          "reproducibility": "Exact current cold docs ab1b513, child inventory provenance d1322337c2240322c4886d0fcae16546e529c8c2e657bafa1a7172ad20789c62",
-          "verification": "Native verified TLS actual synthetic upload9/9 with exact SigV4 chain and held source, download7/7 bounded persisted/reconciled windows and logical high offset. Prior small range/page/multipart proofs historical. Exact current four-row cold strict12/522/81, installed child15/13 direct provenance.",
-          "cold_lock_sha256": "6c355d92ece65e63e8b446c221bd233f2a7471a70d4e2177b62f8c26ec30e533",
+          "reproducibility": "Exact cold docs beaa3aa; previous resumable segment route retained.",
+          "verification": "Optional verified native TLS signed range direct anonymous held assembly actual10/10, UID65534/CapEff0 amd64 guest on AArch64 Kiri, exact guards/atomic visibility, no external service. Cold strict12/540/83, VM Unsupported no network, child16/14 direct provenance f98732d04d60798d68d4d5fad0228c0c64148247c584818cb22ddacc6aed10d6.",
+          "cold_lock_sha256": "6e366b792175ea0d43f61e6aedf9cdd75b3f00dcd29cbab6f15c4e7d90428997",
           "historical_cold_lock_sha256": "423acefdf33a5812a2cfdecdda259f58316a343d0042a0b5d57d21110265e5f3",
-          "historical_small_multipart_cold_lock_sha256": "46e89eb2d9070a816f66bdc21f45bd9fd3f88201b7c474f14d67ae23dc38db39"
+          "historical_small_multipart_cold_lock_sha256": "46e89eb2d9070a816f66bdc21f45bd9fd3f88201b7c474f14d67ae23dc38db39",
+          "previous_cold_lock_sha256": "6c355d92ece65e63e8b446c221bd233f2a7471a70d4e2177b62f8c26ec30e533"
         }
       ]
     },
@@ -1403,28 +1450,29 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "85251f691fd6b7595e935d055285b69a9f7bd96a",
+      "verified_remote_head": "036ec861a48e653de4495212ff4badb36d186a7e",
       "status": "published",
-      "source_revision": "519a351dc4630ae8c90790beaffeed9e8d47335f",
-      "skill_commit": "519a351dc4630ae8c90790beaffeed9e8d47335f",
+      "source_revision": "82f2e513d2583a97b26a1ff5c895c853a550765b",
+      "skill_commit": "036ec861a48e653de4495212ff4badb36d186a7e",
       "skill_path": ".agents/skills/wang-hdfs/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": false,
       "review_class": "reviewed-manual",
-      "source_test_inventory": 8,
-      "verification_scope": "Bounded WebHDFS CREATE exact two-stage scope, root strict8/314/54, VM/native pure1 plus independent19 modes each; verified TLS child15/15 actual synthetic, strict12/435/65, root44/23 child11/5 API. Exact four-row cold strict11/350/56, VM no-network and unchanged lock. No real HDFS/Kerberos.",
+      "source_test_inventory": 9,
+      "verification_scope": "Current optional held-source CREATE synthetic verified native15/15 (1MiB+1), previous bounded metadata/read/batch/CREATE scopes retained, no real HDFS/Kerberos. Exact four-row cold strict12/441/66, VM no-network oversized refusal, child13/6 direct provenance.",
       "subpackage_skills": [
         {
           "package": "wang-hdfs-https",
           "subdir": "https",
-          "source_revision": "519a351dc4630ae8c90790beaffeed9e8d47335f",
-          "skill_commit": "519a351dc4630ae8c90790beaffeed9e8d47335f",
+          "source_revision": "82f2e513d2583a97b26a1ff5c895c853a550765b",
+          "skill_commit": "036ec861a48e653de4495212ff4badb36d186a7e",
           "skill_path": "https/.agents/skills/wang-hdfs-https/SKILL.md",
           "agent_path": "https/AGENTS.md",
-          "verification": "Actual native TLS1.3 synthetic CREATE15/15, exact scoped redirect and bounded PUT; no credential forwarding or automatic replay. Current exact cold four-row graph strict11/350/56, VM no-network, child11/5 direct provenance.",
-          "cold_lock_sha256": "256abdd5f4f0bc29f37ca132a7ad04371fff7d04f08f01dc274c39df47b3755e",
+          "verification": "Actual native TLS1.3 synthetic held-source CREATE15/15 with 1MiB+1, exact scoped NameNode/DataNode, no automatic redirect/replay. Current exact cold four-row strict12/441/66, VM no-network oversized refusal, child13/6 direct provenance05b96fc9b543aa23f205a854c42a16be3995a0a0c9286bd4e725539c37997058. No real cluster.",
+          "cold_lock_sha256": "3e34d032a9c003b7c32ac91ff99725d0af77ff58d13563b7d7ed6d555e49d86c",
           "historical_cold_lock_sha256": "4783af3bedf257feae6058be9eaeb1ccceffd1c522a153ce23f77763fa7b60a4",
-          "reproducibility": "Exact cold docs85251f69, installed child provenance fa2389427b127c7c28e3ea2e394f86f3993462a0cebb9420e6ee71dff0747149"
+          "reproducibility": "Exact cold docs036ec861, shared HTTP9697fb05.",
+          "previous_cold_lock_sha256": "256abdd5f4f0bc29f37ca132a7ad04371fff7d04f08f01dc274c39df47b3755e"
         }
       ]
     },
@@ -1524,5 +1572,5 @@
       "cold_installed_rows": "source9dba1b8+HTTP1043854 root-only v3 lock10a0a831d50bb12555bd40b962cd0cb49841e94d481fcf02606c541170ed60d8, offline nested list and VM/native3/3, docs95700db"
     }
   ],
-  "updated_at_utc": "2026-12-29T09:03:57.032274+00:00"
+  "updated_at_utc": "2026-12-29T09:31:15.428190+00:00"
 }

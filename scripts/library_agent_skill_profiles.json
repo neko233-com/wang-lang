@@ -220,8 +220,9 @@
       "Use finite Float32Parameter/Float64Parameter and matching BinaryCell typed fields for exact IEEE bits; DateDaysParameter uses signed days since 2000-01-01; NumericParameter/DecodeBinaryNumeric preserve exact decimal Text/NumericScale with ≤1000 expanded digits. Inspect Kind and TypeModifier; server typmod may round independently. Run integration/RunNumericSession.sh against only own disposable cached PG.",
       "Root SessionTransport is a trusted adapter seam. Optional tls child (tls/.agents/skills/wang-pg-tls/SKILL.md) requires exact SSLRequest S, supplied trusted DER CA/name, then SCRAM once, no downgrade. Actual local-source TLS-only PG16.16 passed; new exact cold same-snapshot proof also passed. Root remains plaintext.",
       "Use TimestampMicrosecondsParameter and TimestampWithTimeZoneMicrosecondsParameter for distinct finite naive/UTC signed int64 micros since PostgreSQL2000 epoch, range [-211813488000000000,9223371331200000000). UUID exact canonical text or raw16 snapshot, typed null separate. Inspect BinaryCell.TimestampMicrosecondsSince2000, Kind, UUID Text/Data. Actual isolated PG16.16 VM/native plus independent psql exact rows; RunTemporalSession.sh only own disposable Kiri. New types not rerun on optional TLS.",
-      "Optional pool child (pool/.agents/skills/wang-pg-pool/SKILL.md) single-owner bounded local SCRAM pool 1–64 with immutable private generation lease, caller unique32B identity/fresh nonce, no raw Session or wait/replay. Release only known idle after exact DISCARD ALL or hard-close; explicit Sweep/Close. Actual disposable PG16.16 Mac VM/native plus independent psql zero residual connections; exact public cold root+pool v3 lock and offline installed tests. No TLS pool/multi-thread/remote claim.",
-      "On verified desktop Wang core777b493d generate explicit fresh SCRAM nonce with Crypto.SecureRandomBytes(24) Result then Crypto.HexEncode (48 ASCII hex); pool identity independent32 bytes/64 hex. Stop on entropy failure before dispatch; no seeded UUID/Random or logging."
+      "Optional pool child (pool/.agents/skills/wang-pg-pool/SKILL.md) single-owner bounded local SCRAM pool 1–64 with immutable private generation lease, caller unique32B identity/fresh nonce, no raw Session or wait/replay. Release only known idle after exact DISCARD ALL or hard-close; explicit Sweep/Close. Actual disposable PG16.16 Mac VM/native plus independent psql zero residual connections; exact public cold root+pool v3 lock and offline installed tests. Same lease engine now shared with the verified TLS child; no multi-thread/remote claim.",
+      "On verified desktop Wang core777b493d generate explicit fresh SCRAM nonce with Crypto.SecureRandomBytes(24) Result then Crypto.HexEncode (48 ASCII hex); pool identity independent32 bytes/64 hex. Stop on entropy failure before dispatch; no seeded UUID/Random or logging.",
+      "Optional pool-tls member (pool-tls/.agents/skills/wang-pg-pool-tls/SKILL.md) exact root/pool/tls/pool-tls four-row same-source v3 lock; private DER snapshot and mandatory verified TLS1.3 SCRAM, returns opaque Pool, no raw Session/engine/cast. Actual disposable PostgreSQL16.16 Kiri native x64 guest two slots/reset/rollback/unknown close and independent SQL/no residual; cold strict/native link separately. No fallback, other-platform or live remote claim. TrustedPoolEngine/Connector is explicit trusted integration seam, stable auth policy and fresh unaliased Session, not security sandbox."
     ],
     "boundaries": [
       "Root local trust/SCRAM subset; optional tls child verified native Linux x64 TLS1.3 SSLRequest, no remote external service or other platform guarantee; no SASLprep.",
@@ -603,7 +604,8 @@
       "For verified TLS1.3 use the separate https subpackage (see https/README.md and https/.agents/skills/wang-http-https/SKILL.md); pure root helpers do not authenticate peers. Install child and root at one exact application v3 snapshot.",
       "ParseResponseBytes rejects repeated case-insensitive Content-Range or ETag including equal values. Range consumers must validate requested window, complete response length and exact representation identity separately.",
       "PrepareHttpsFixedLengthPut exact 64-bit fixed-length PUT head only, 1 byte–6GiB, ≤64KiB head, exact host/CL, reject TE/Trailer/Expect aliases. Optional https.OpenFixedLengthPut private writer, ≤65664-byte windows, one absolute deadline, explicit Finish/Abort, no auto replay. Actual native synthetic14/14 with 1MiB+1 generated stream; exact S3+HTTP four-row cold child API strict and no-network receipt, not real service.",
-      "Explicit bounded PUT Continue lane: FetchPutBytesWithContinueLocal or optional verified native https.FetchPutBytesWithContinue; allow exactly one bodyless HTTP/1.1 100 before strict final, no Expect header, generic 1xx/interim forwarding, redirect/retry, duplicate Location rejects. Ordinary Fetch remains strict. Actual local10/10 each VM/native and independent synthetic TLS12/12, current cold child graph pending."
+      "Explicit bounded PUT Continue lane: FetchPutBytesWithContinueLocal or optional verified native https.FetchPutBytesWithContinue; allow exactly one bodyless HTTP/1.1 100 before strict final, no Expect header, generic 1xx/interim forwarding, redirect/retry, duplicate Location rejects. Ordinary Fetch remains strict. Actual local10/10 each VM/native and independent synthetic TLS12/12, exact current HDFS/HTTP four-row cold strict12/441/66, VM oversized declaration refusal, lock unchanged.",
+      "Optional HTTPS OpenFixedLengthPutWithContinue: private fixed 1B–6GiB logical writer, one explicit bodyless100 before strict final including before streamed body, windows≤65664 and one deadline; ordinary strict writer unchanged. Actual synthetic19/19 native Linux x64 target in Kiri, 1MiB+1 generated, no redirect/replay/Expect. Exact HDFS four-row cold strict12/441/66 and installed child22/12 API provenance."
     ],
     "boundaries": [
       "No TLS in bounded client, no full production server. Legacy Fetch/FetchFollow have different redirect contracts; never automatically replay writes.",
@@ -641,10 +643,11 @@
     ],
     "workflow": [
       "Set*/Push* return void and mutate owner; no chaining. Nested insertion and owned Find/GetDoc/GetArray snapshot only at ownership boundary.",
-      "Check command result and close connection on protocol failure; use synthetic local OP_MSG fixtures."
+      "Check command result and close connection on protocol failure; use synthetic local OP_MSG fixtures.",
+      "Prefer optional scram child (scram/.agents/skills/wang-mongo-scram/SKILL.md) OpenLocalScram, recoverable operation-only Ping/InsertOne/FindOne/Count/DeleteOne/Close, strict BSON/OP_MSG, explicit unknown/no replay, exact shared crypto SCRAM member. Actual isolated Mongo7.0.50 ARM64 cached DB on matching aarch64 Kiri and Mac VM/native, independent mongosh exact two rows; synthetic peer9/9 each. Trusted loopback only; no TLS."
     ],
     "boundaries": [
-      "No complete hostile BSON parser, TLS/SCRAM, real server or cursor management beyond firstBatch. Do not form cyclic trees."
+      "Root legacy plaintext/panic-capable permissive BSON is not production default; new optional strict bounded SCRAM subset supports trusted loopback only, no TLS, live external, cursor/multithread/HA or general BSON/driver claim."
     ]
   },
   "wang-crypto": {
@@ -657,7 +660,8 @@
       "EqualHex"
     ],
     "workflow": [
-      "Check exact key/IV lengths and intended mode; use known public vectors, not real credentials, for local tests."
+      "Check exact key/IV lengths and intended mode; use known public vectors, not real credentials, for local tests.",
+      "Optional independent scram member (scram/.agents/skills/wang-crypto-scram/SKILL.md) uses exact RFC7677 SCRAM-SHA256 Start/BuildFinal/VerifyServerFinal, printable ASCII only, canonical salts, nonce and bounded iterations, no network or implicit RNG. Verified Mac VM/native2/2; root current canonical syntax strict1/38/2. Use exact child v3 lock and explicit CSPRNG Result; legacy RandomHex uses Uuid.New and is not secure."
     ],
     "boundaries": [
       "Primitive codec is not audited production cryptosystem; CBC/CTR do not authenticate data. Never use weak random/UUID helpers as key generation proof."
@@ -1610,7 +1614,7 @@
     }
   },
   "wang-s3": {
-    "description": "S3 SigV4 range/pagination/multipart, verified native held-stream upload and resumable bounded download segments; synthetic peer, no live cloud",
+    "description": "S3 SigV4 range/pagination/multipart and bounded upload/download/anonymous held assembly verified native synthetic; no live cloud",
     "api": [
       "Sign",
       "Query",
@@ -1624,12 +1628,12 @@
       "Only the scoped current receipt; no production/platform implication."
     ],
     "manual_review": {
-      "source_revision": "517078f74860ebd267782fb01b676279792a8d9a",
-      "skill_revision": "517078f74860ebd267782fb01b676279792a8d9a"
+      "source_revision": "ea3e23f62935bc6345b2894054b0919e8fc38d1f",
+      "skill_revision": "beaa3aa02f59e361fad09c9832d8e4be9e4bacc0"
     }
   },
   "wang-hdfs": {
-    "description": "Bounded WebHDFS metadata/windows/LISTSTATUS_BATCH and scoped CREATE local or verified native synthetic TLS; no real cluster/Kerberos",
+    "description": "Bounded WebHDFS metadata/windows/LISTSTATUS_BATCH and scoped CREATE/held-source CREATE verified synthetic TLS; no real cluster/Kerberos",
     "api": [
       "DecodeFileStatus",
       "DecodeListStatus",
@@ -1644,8 +1648,8 @@
       "Only the scoped current receipt; no production/platform implication."
     ],
     "manual_review": {
-      "source_revision": "519a351dc4630ae8c90790beaffeed9e8d47335f",
-      "skill_revision": "519a351dc4630ae8c90790beaffeed9e8d47335f"
+      "source_revision": "82f2e513d2583a97b26a1ff5c895c853a550765b",
+      "skill_revision": "036ec861a48e653de4495212ff4badb36d186a7e"
     }
   },
   "wang-spark": {

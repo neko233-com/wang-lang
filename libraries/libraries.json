@@ -422,8 +422,8 @@
       "status": "partial",
       "aot": "partial",
       "tests": 24,
-      "description": "Local SCRAM and bounded typed binary queries, finite IEEE/date/exact NUMERIC, finite timestamp/timestamptz and UUID live PG16; optional verified native TLS1.3 SSLRequest child prior exact live/cold proof, root TLS-free; optional single-owner private lease pool actual disposable PG16 reset/rollback/unknown close",
-      "published_main": "6d079526be2438a5bb7c72bd40f890bd50db1381"
+      "description": "Bounded PostgreSQL SCRAM and exact typed binary queries; optional mandatory verified TLS1.3 transport and shared local/secure single-owner pools, actual disposable PG16.16 scoped",
+      "published_main": "ba26c5c73d012407d95d88689b22c99431dbe0b2"
     },
     {
       "name": "wang-kafka",
@@ -650,8 +650,8 @@
       "status": "partial",
       "aot": "partial",
       "tests": 43,
-      "description": "Bounded HTTP root/client/server and exact fixed-length optional native TLS PUT writer; explicit bounded bodyless 100 Continue PUT local/native synthetic scope, root TLS-free, no external production",
-      "published_main": "9be501bf0fae9df267ceb480c91050b86bba401d"
+      "description": "Bounded HTTP root/client/server and optional native TLS fixed-length PUT writer, explicit one bodyless100 mode also held stream; no live service",
+      "published_main": "9697fb051a748dc016437ac3d7295254a0d5a1cb"
     },
     {
       "name": "wang-protobuf",
@@ -674,19 +674,20 @@
       "status": "partial",
       "aot": "partial",
       "tests": 5,
-      "description": "Signed BSON and plaintext MongoDB OP_MSG correlation, explicit void owner mutators and detached nested snapshots; no hostile BSON completeness, TLS/SCRAM/cursor management",
-      "published_main": "d67c97cea10bdad5b2ef202df384603c589d0377"
+      "description": "Legacy BSON/OP_MSG and optional recoverable bounded local SCRAM-SHA256 standalone typed CRUD, actual disposable MongoDB7; no TLS or general driver",
+      "published_main": "5b973108a05333c4e3a5d9d9cbcd09b75af23e1f"
     },
     {
       "name": "wang-crypto",
       "path": "libraries/wang-crypto",
       "remote": "https://github.com/neko233-com/wang-crypto.git",
-      "tag": "v0.1.0",
+      "tag": null,
       "local_only": false,
       "status": "partial",
       "aot": true,
-      "tests": 6,
-      "description": "Pure Wang AES-128/192/256 ECB/CBC/CTR + PKCS7, HKDF-SHA256, constant-time hex compare and random hex; no GCM or asymmetric crypto"
+      "tests": 9,
+      "description": "Pure Wang AES/HMAC/PBKDF2/HKDF helpers and optional bounded RFC7677 SCRAM-SHA256 pure member; no implicit secure RNG or general audited cryptosystem",
+      "published_main": "19bcc762daa36fda8e96c394311f5e5e4b82dc1f"
     },
     {
       "name": "wang-codec",
@@ -891,24 +892,24 @@
       "path": "libraries/wang-s3",
       "remote": "https://github.com/neko233-com/wang-s3.git",
       "tag": null,
-      "published_main": "517078f74860ebd267782fb01b676279792a8d9a",
+      "published_main": "ea3e23f62935bc6345b2894054b0919e8fc38d1f",
       "local_only": false,
       "status": "partial",
       "aot": "partial",
       "tests": 17,
-      "description": "S3 SigV4 range/pagination/multipart, native verified HTTPS held-stream upload and resumable bounded download segment/checkpoint actual synthetic peers; root TLS-free, no live cloud"
+      "description": "S3 SigV4 bounded range/pagination/multipart, verified held-stream upload/resumable segments and optional anonymous held direct assembly Linux x64 guest, no live cloud"
     },
     {
       "name": "wang-hdfs",
       "path": "libraries/wang-hdfs",
       "remote": "https://github.com/neko233-com/wang-hdfs.git",
       "tag": null,
-      "published_main": "519a351dc4630ae8c90790beaffeed9e8d47335f",
+      "published_main": "82f2e513d2583a97b26a1ff5c895c853a550765b",
       "local_only": false,
       "status": "partial",
       "aot": "partial",
-      "tests": 8,
-      "description": "Bounded WebHDFS metadata/windows/LISTSTATUS_BATCH and scoped CREATE local/verified native TLS1.3 synthetic peers, no real HDFS/Kerberos"
+      "tests": 9,
+      "description": "Bounded WebHDFS metadata, typed LISTSTATUS_BATCH, exact CREATE and held-source CREATE verified native synthetic, no real cluster/Kerberos"
     },
     {
       "name": "wang-spark",
