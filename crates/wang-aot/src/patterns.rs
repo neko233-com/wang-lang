@@ -11,6 +11,48 @@ fn require(builder: &mut FunctionBuilder, test: Value, miss: Block) {
 }
 
 impl AotCompiler<'_> {
+    pub(super) fn payload_enum_equal(
+        &mut self, builder: &mut FunctionBuilder, key: &str,
+        left: Value, right: Value, negate: bool,
+    ) -> Result<Value, String> {
+        let cases = self.program.enums.get(key).and_then(|definition| definition.payload_cases())
+            .ok_or("AOT missing checked nominal case descriptors")?;
+        let done = builder.create_block();
+        builder.append_block_param(done, types::I8);
+        for case in cases {
+            self.require_payload_module(&case)?;
+            let ltag = builder.ins().band_imm_u(left, case.tag_mask() as i64);
+            let rtag = builder.ins().band_imm_u(right, case.tag_mask() as i64);
+            let lmatch = builder.ins().icmp_imm_s(IntCC::Equal, ltag, case.tag_word() as i64);
+            let rmatch = builder.ins().icmp_imm_s(IntCC::Equal, rtag, case.tag_word() as i64);
+            let same = builder.ins().band(lmatch, rmatch);
+            let active = builder.create_block();
+            let next = builder.create_block();
+            builder.ins().brif(same, active, &[], next, &[]);
+            builder.switch_to_block(active);
+            builder.seal_block(active);
+            // Only the shared active variant reaches the payload comparison.
+            let equal = if case.lane() == wang_core::ir::PayloadLane::Float32 {
+                let a = builder.ins().ireduce(types::I32, left);
+                let b = builder.ins().ireduce(types::I32, right);
+                let a = builder.ins().bitcast(types::F32, MemFlagsData::new(), a);
+                let b = builder.ins().bitcast(types::F32, MemFlagsData::new(), b);
+                builder.ins().fcmp(FloatCC::Equal, a, b)
+            } else {
+                builder.ins().icmp(IntCC::Equal, left, right)
+            };
+            let result = if negate { builder.ins().icmp_imm_s(IntCC::Equal, equal, 0) } else { equal };
+            builder.ins().jump(done, &[result.into()]);
+            builder.switch_to_block(next);
+            builder.seal_block(next);
+        }
+        let result = builder.ins().iconst(types::I8, i64::from(negate));
+        builder.ins().jump(done, &[result.into()]);
+        builder.switch_to_block(done);
+        builder.seal_block(done);
+        Ok(builder.block_params(done)[0])
+    }
+
     fn pattern_test(
         &mut self, builder: &mut FunctionBuilder, state: &mut FnState,
         subject: Value, ty: &Type, pattern: PatternPlan<'_>, miss: Block,

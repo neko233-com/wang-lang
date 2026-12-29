@@ -57,6 +57,15 @@ impl EnumDef {
             .iter()
             .any(|variant| variant.case_signature.is_some())
     }
+
+    /// Ordered exact case descriptors from the checked nominal declaration.
+    /// All backends use the same canonical tag, mask and scalar lane.
+    pub fn payload_cases(&self) -> Option<Vec<PayloadCase>> {
+        if !self.is_payload() { return None; }
+        self.variants.iter().enumerate().map(|(ordinal, variant)| {
+            PayloadCase::new(self.module, &self.key, ordinal, payload_lane(variant.case_signature.as_ref())?)
+        }).collect()
+    }
 }
 
 impl FnDef {
@@ -89,13 +98,9 @@ impl Checker {
             || is_builtin_namespace(&decl.name)
             || matches!(decl.name.as_str(), "Option" | "Result")
             || !(2..=PayloadCase::MAX_CASES).contains(&decl.variants.len())
-            || !decl
-                .variants
-                .iter()
-                .any(|v| matches!(v.case_signature, Some(EnumCaseSignature::Unit)))
         {
             self.error_code(module, decl.span, "E_PAYLOAD_ENUM_DECL",
-                "a named value enum needs 2–16 unannotated cases, including a unit and a typed payload case, and a non-intrinsic name");
+                "a named value enum needs 2–16 unannotated cases, including at least one typed payload case, and a non-intrinsic name");
         }
         let mut has_value = false;
         for variant in &decl.variants {

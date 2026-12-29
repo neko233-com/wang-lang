@@ -2493,6 +2493,39 @@ impl Lower<'_> {
         self.coerce_kind(reg, want)
     }
 
+    fn emit_payload_enum_equality(&mut self, dst: Reg, left: Reg, right: Reg, key: &str,
+        negate: bool, span: Span) -> Option<()> {
+        if self.kinds[left.index()] != Kind::PayloadEnum || self.kinds[right.index()] != Kind::PayloadEnum {
+            return None;
+        }
+        let cases = self.project.enums.get(key)?.payload_cases()?;
+        let mut successes = Vec::new();
+        for case in cases {
+            let lmatch = self.reg(Kind::Bool)?;
+            let rmatch = self.reg(Kind::Bool)?;
+            self.emit(Op::PayloadTest { dst:lmatch, input:left, tag_word:case.tag_word() as i64, mask:case.tag_mask() as i64, span })?;
+            let lmiss = self.emit(Op::If { input:lmatch, equals:false, target:usize::MAX })?;
+            self.emit(Op::PayloadTest { dst:rmatch, input:right, tag_word:case.tag_word() as i64, mask:case.tag_mask() as i64, span })?;
+            let rmiss = self.emit(Op::If { input:rmatch, equals:false, target:usize::MAX })?;
+            if let Some(ty) = case.lane().ty() {
+                let kind = Kind::of(&ty)?;
+                let a = self.reg(kind)?;
+                let b = self.reg(kind)?;
+                self.emit(Op::PayloadExtract { dst:a, input:left, mask:case.lane().mask() as i64, span })?;
+                self.emit(Op::PayloadExtract { dst:b, input:right, mask:case.lane().mask() as i64, span })?;
+                self.emit_equality(dst, a, b, negate, span)?;
+            } else {
+                self.emit(Op::Const(dst, i64::from(!negate)))?;
+            }
+            successes.push(self.emit(Op::Jump(usize::MAX))?);
+            self.patch(lmiss);
+            self.patch(rmiss);
+        }
+        self.emit(Op::Const(dst, i64::from(negate)))?;
+        for jump in successes { self.patch(jump); }
+        Some(())
+    }
+
     fn emit_equality(
         &mut self,
         dst: Reg,
@@ -3853,6 +3886,15 @@ impl Lower<'_> {
                     input: self.expr(input)?,
                 },
                 Inputs::Binary(operator, left, right) => {
+                    if matches!(operator, BinOp::Eq | BinOp::Ne) {
+                        if let Some(Type::PayloadEnum(key)) = project.types.get(left.id as usize) {
+                            if project.types.get(right.id as usize) != Some(&Type::PayloadEnum(key.clone())) { return None; }
+                            let left_reg = self.expr(left)?;
+                            let right_reg = self.expr(right)?;
+                            self.emit_payload_enum_equality(dst, left_reg, right_reg, key, operator == BinOp::Ne, expr.span)?;
+                            return Some(dst);
+                        }
+                    }
                     if matches!(operator, BinOp::Eq | BinOp::Ne)
                         && matches!(
                             project.types.get(left.id as usize),

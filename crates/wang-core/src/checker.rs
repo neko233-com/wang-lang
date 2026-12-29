@@ -4624,7 +4624,9 @@ impl Checker {
 
     fn check_equality(&mut self, span: Span, lt: &Type, rt: &Type, left: &Expr, right: &Expr) {
         if lt.contains_payload_enum() || rt.contains_payload_enum() {
-            self.reject_payload_context(span, "match named payload enum cases instead of comparing complete values");
+            if !matches!((lt, rt), (Type::PayloadEnum(left), Type::PayloadEnum(right)) if left == right) {
+                self.reject_payload_context(span, "named payload enum equality requires the same exact nominal declaration");
+            }
             return;
         }
         if [lt, rt].into_iter().any(|ty| ty.owns_rc_handle()) {

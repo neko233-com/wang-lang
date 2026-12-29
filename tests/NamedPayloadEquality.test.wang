@@ -1,0 +1,51 @@
+// All-payload nominal enums and same-declaration equality. No new carrier.
+enum Shape { Circle(float32), Rectangle(int32) }
+enum Motion { Idle(), Moving(int8), Enabled(bool), Count(uint32), Ratio(float32), Tiny(uint8), SignedShort(int16), UnsignedShort(uint16), SignedFull(int32) }
+var calls: int32 = 0;
+fn Make(v: int8) -> Motion { calls += 1; return Motion.Moving(v); }
+fn Score(x: Shape) -> int32 {
+    return match (x) {
+        Shape.Circle(r) if (r > 0.0) => 1,
+        Shape.Circle(_) => 2,
+        Shape.Rectangle(n) => n,
+    };
+}
+fn Same(a: Motion, b: Motion) -> bool { return a == b; }
+fn PayloadEquality() {
+    const one: float32 = 1.0;
+    const zero: float32 = 0.0;
+    AssertEq(Score(Shape.Circle(one)),1);
+    AssertEq(Score(Shape.Circle(zero)),2);
+    AssertEq(Score(Shape.Rectangle(7)),7);
+    Assert(Shape.Circle(one) == Shape.Circle(one));
+    Assert(Shape.Rectangle(1) != Shape.Circle(one));
+    Assert(Shape.Rectangle(-1) == Shape.Rectangle(-1));
+    Assert(Motion.Idle() == Motion.Idle());
+    Assert(Motion.Idle() != Motion.Enabled(false));
+    Assert(Motion.Enabled(true) != Motion.Enabled(false));
+    Assert(Motion.Enabled(false) == Motion.Enabled(false));
+    Assert(Motion.Tiny(255) == Motion.Tiny(255));
+    Assert(Motion.Tiny(255) != Motion.Tiny(0));
+    Assert(Motion.SignedShort(-32768) == Motion.SignedShort(-32768));
+    Assert(Motion.SignedShort(-32768) != Motion.SignedShort(32767));
+    Assert(Motion.UnsignedShort(65535) == Motion.UnsignedShort(65535));
+    Assert(Motion.SignedFull(-2147483648) == Motion.SignedFull(-2147483648));
+    Assert(Same(Motion.Count(4294967295), Motion.Count(4294967295)));
+    Assert(!Same(Motion.Count(4294967295),Motion.Count(0)));
+    const neg = Math.Float32FromBits(0x80000000);
+    const pos = Math.Float32FromBits(0);
+    const nan = Math.Float32FromBits(0x7fc00000);
+    Assert(Motion.Ratio(neg) == Motion.Ratio(pos));
+    Assert(Motion.Ratio(nan) != Motion.Ratio(nan));
+    Assert(Motion.Ratio(pos) != Motion.Idle());
+    Assert(Shape.Circle(neg) == Shape.Circle(pos));
+    Assert(Shape.Circle(nan) != Shape.Circle(nan));
+    calls = 0;
+    Assert(Make(-128) == Make(-128));
+    AssertEq(calls,2);
+    Assert(Make(-128) != Make(127));
+    AssertEq(calls,4);
+}
+@Test
+fn PayloadEqualityTest() { PayloadEquality(); }
+fn main() { PayloadEquality(); Io.Println("named payload equality passed"); }

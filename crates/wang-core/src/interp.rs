@@ -4642,6 +4642,25 @@ impl<H: Host> Vm<H> {
         ty: &Type,
     ) -> Result<Value, RuntimeError> {
         use BinOp::*;
+        if matches!(op, Eq | Ne) {
+            if let (Value::PayloadEnum(left_key, _), Value::PayloadEnum(right_key, _)) = (&left, &right) {
+                let cases = self.project.as_ref()
+                    .and_then(|project| project.enums.get(left_key.as_ref()))
+                    .and_then(|definition| definition.payload_cases())
+                    .filter(|_| left_key == right_key)
+                    .ok_or_else(|| RuntimeError::new(module, span, "invalid nominal payload equality"))?;
+                let left_case = cases.iter().find(|case| case.matches(&left))
+                    .ok_or_else(|| RuntimeError::new(module, span, "invalid named payload enum tag"))?;
+                let right_case = cases.iter().find(|case| case.matches(&right))
+                    .ok_or_else(|| RuntimeError::new(module, span, "invalid named payload enum tag"))?;
+                let equal = left_case == right_case && match (left_case.payload(&left), right_case.payload(&right)) {
+                    (None, None) => true,
+                    (Some(a), Some(b)) => values_equal(&a, &b),
+                    _ => false,
+                };
+                return Ok(Value::Bool(if op == Eq { equal } else { !equal }));
+            }
+        }
         if let (Value::Float(left), Value::Float(right), Some(relation)) =
             (&left, &right, FloatRelation::lower(op))
         {

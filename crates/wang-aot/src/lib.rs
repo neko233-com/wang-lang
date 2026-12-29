@@ -8396,6 +8396,15 @@ fn map_method(
         if self.is_value_type(lhs_ty) || self.is_value_type(rhs_ty) {
             return Err("AOT does not support binary operators on value structs".into());
         }
+        if matches!(lhs_ty, Type::PayloadEnum(_)) || matches!(rhs_ty, Type::PayloadEnum(_)) {
+            let (Type::PayloadEnum(left_key), Type::PayloadEnum(right_key)) = (lhs_ty, rhs_ty) else {
+                return Err("AOT named payload enum equality requires exact nominal operands".into());
+            };
+            if left_key != right_key || !matches!(op, BinOp::Eq | BinOp::Ne) {
+                return Err("AOT named payload enum equality requires exact nominal operands".into());
+            }
+            return self.payload_enum_equal(builder, left_key, lhs, rhs, op == BinOp::Ne);
+        }
         if let Some(layout) = lhs_ty.direct_inline_sum().filter(|layout| layout.float_option().is_some())
             .or_else(|| rhs_ty.direct_inline_sum().filter(|layout| layout.float_option().is_some()))
         {

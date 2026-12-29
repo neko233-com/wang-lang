@@ -373,13 +373,13 @@ fn distance(value: EnumMotion) -> int32 {
 }
 ```
 
-用 `EnumMotion.Idle()`、`EnumMotion.Move(4)` 构造；`EnumMotion.Move(0)` 与无载荷的 `Idle()` 是不同变体。每个声明可有 2–16 个变体，至少一个无载荷、一个恰好含受支持的标量载荷；不能与整数枚举的 `= 值` 声明混写。只能传入准确类型，整数文字也必须适合声明的位宽（如 `int8` 接受 `-128..127`、`uint8` 接受 `0..255`）；`false` 不等于无载荷，`uint32` 可保存 `4294967295`。`float32` 载荷保留精确 binary32 位型（含 ±0、次正规、无穷和规范 NaN），匹配绑定类型为 `float32`。64 位整数、`float64` 和字符串载荷仍不支持。匹配时先检查变体，再把载荷绑定为其准确类型或用 `_` 忽略。见[类型化载荷实机证据](../openspec/changes/type-named-enum-bool-uint32-payloads/verification.md)。守卫为真才会选中分支，带守卫的分支不计入穷尽覆盖；分支类型必须满足原有匹配约束。
+用 `EnumMotion.Idle()`、`EnumMotion.Move(4)` 构造；`EnumMotion.Move(0)` 与无载荷的 `Idle()` 是不同变体。每个声明可有 2–16 个变体，至少一个恰好含受支持的标量载荷；可以全部是载荷变体；不能与整数枚举的 `= 值` 声明混写。只能传入准确类型，整数文字也必须适合声明的位宽（如 `int8` 接受 `-128..127`、`uint8` 接受 `0..255`）；`false` 不等于无载荷，`uint32` 可保存 `4294967295`。`float32` 载荷保留精确 binary32 位型（含 ±0、次正规、无穷和规范 NaN），匹配绑定类型为 `float32`。64 位整数、`float64` 和字符串载荷仍不支持。匹配时先检查变体，再把载荷绑定为其准确类型或用 `_` 忽略。见[类型化载荷实机证据](../openspec/changes/type-named-enum-bool-uint32-payloads/verification.md)。守卫为真才会选中分支，带守卫的分支不计入穷尽覆盖；分支类型必须满足原有匹配约束。
 
 普通同步自由函数可以用局部变量持有枚举。源码可见的顶层同步自由函数也可通过项目内的直接文件导入按值传递命名载荷枚举，其他值槽仅支持布尔值或数字标量。返回标量或无返回值时，参数最多可用两种不同的命名载荷枚举；返回载荷枚举时，整条签名仍只允许一种。调用方和定义函数的模块都必须直接看到签名中每种枚举的声明；即使调用只返回该枚举，也不会隐式转导类型。例如在 `physics.wang` 中声明 `pub fn step(s: model.EnumMotion, delta: int32) -> model.EnumMotion` 后，另一个文件须直接导入 `physics.wang` 和声明 `EnumMotion` 的文件，才可调用 `physics.step(...)`。源码可见不等于宿主或 FFI 导出；函数值、任务及带注解的这类签名仍不支持。见[跨文件调用实机证据](../openspec/changes/call-source-public-payload-enums/verification.md)。
 
 项目中的普通文件可用 `import "motion.wang" as game;` 导入源码可见的枚举（声明名首字母大写或显式 `pub`），写 `game.EnumMotion`、`game.EnumMotion.Move(4)` 或 `game.EnumMotion.Move(speed)` 模式。两个别名指向同一声明时是同一类型；包导入、遮蔽的表达式别名和无法证明的文件边界不支持此用法。原生构建若裁掉定义模块，保留的此枚举构造或模式会报错。见[跨源码模块实机证据](../openspec/changes/import-local-named-payload-enums/verification.md)。
 
-同形不同声明仍是不同类型。不支持装箱、显式类型转化、整值比较、集合、字段、全局、任务捕获、宿主、持久化或 FFI。内部携带方式不是公开 ABI。见 [Windows 实机证据](../openspec/changes/execute-private-named-payload-enums/verification.md)。
+同形不同声明仍是不同类型。完全相同名义声明的值可用 `==` / `!=`（先比较有效标签，再比较该变体的有效载荷；无载荷变体相同标签即相等）。`float32` 使用普通 IEEE 比较，±0 相等，NaN 不等于自身。不同声明、整数、排序比较仍拒绝。见 [Mac VM/WBC/native 对拍夹具](../tests/NamedPayloadEquality.test.wang)。不支持装箱、显式类型转化、集合、字段、全局、任务捕获、宿主、持久化或 FFI；内部携带方式不是公开 ABI。旧子集见 [Windows 实机证据](../openspec/changes/execute-private-named-payload-enums/verification.md)。
 
 ### 4.8 数值网格吸附的惯用写法
 

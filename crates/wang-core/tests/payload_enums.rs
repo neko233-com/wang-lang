@@ -63,7 +63,7 @@ fn named_enum_escape_and_same_shape_identity_are_rejected() {
         ("Io.Println(Motion.Move(7));", "named payload arguments"),
         ("const v = Motion.Move(7); const n = \"{v}\";", "cannot be interpolated"),
         ("const v = Other.Move(7); const m: Motion = v;", "type mismatch"),
-        ("const v = Motion.Move(7); const w = v == v;", "instead of comparing"),
+        ("const v = Motion.Move(7); const w = v == Other.Move(7);", "same exact nominal declaration"),
         ("const v = Option.Some(Motion.Move(7));", "requires bool"),
         ("const code:int16=7; const v = Motion.Move(code);", "exact int32"),
         ("const v = Motion.Move(2147483648);", "does not fit"),
@@ -87,7 +87,7 @@ fn named_enum_declarations_and_public_or_stored_exposure_are_closed() {
         "enum Motion { Empty(), Move(int64) }",
         "enum Motion { Empty(), Move(int32), Code=1 }",
         "enum Motion { Empty(), Rest() }",
-        "enum Motion { Move(int32), Dash(int32) }",
+        "enum Motion { Move(int32) }",
         "enum Motion { Empty(), Empty(int32) }",
         "enum Option { Empty(), Move(int32) }",
     ] {
