@@ -409,9 +409,9 @@
       "local_only": false,
       "status": "partial",
       "aot": "partial",
-      "tests": 11,
-      "description": "PostgreSQL simple and bound extended queries, local trust sessions and transactions; SCRAM vectors only, no authenticated remote or TLS",
-      "published_main": "b77bfee9be3ae77c27917940c68325a1e2414f1c"
+      "tests": 14,
+      "description": "PostgreSQL bound text queries and transactions, local trust and verified SCRAM-SHA-256 startup; real PG16.16 VM/native fixture, no remote/TLS/SASLprep",
+      "published_main": "94f4f3fd3fb192f2aea52ecd28d3f2d554e2915f"
     },
     {
       "name": "wang-kafka",

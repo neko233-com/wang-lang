@@ -255,3 +255,18 @@ ordered server error, UTF-8, null, counter increments and invalid batch with
 no writes proved. Exact owned process and temporary build output removed.
 No transaction, automatic retry, durable delivery, Linux/TLS or throughput
 claim. Latest catalog source pin is df808e4; earlier tags are unchanged.
+
+### PostgreSQL SCRAM follow-up (2026-12-29)
+
+[0457149](https://github.com/neko233-com/wang-pg/commit/045714961bb25404dddf4b6fceb4e9a5b2723a44)
+hardened challenge parsing, nonce extension, salt length and PBKDF2 bounds
+(12/12 strict VM/native each). [94f4f3f](https://github.com/neko233-com/wang-pg/commit/94f4f3fd3fb192f2aea52ecd28d3f2d554e2915f)
+adds explicit local SCRAM startup with verified server signature before
+AuthenticationOk, rejecting downgrade and wrong credentials (14/14 strict
+VM/native each). Standalone VM and native AOT both passed actual cached
+PostgreSQL 16.16 Alpine, disposable loopback TCP (256 MiB/1CPU/128 MiB tmpfs);
+trust API and wrong password rejected; correct fresh synthetic credentials and
+nonce passed, with bound parameters, rollback and commit. Exact container
+and owned build scratch removed. No remote production login, TLS, channel
+binding, Unicode SASLprep, pooling or Linux native execution claim. Latest
+catalog pin is 94f4f3f; older public tags unchanged.
