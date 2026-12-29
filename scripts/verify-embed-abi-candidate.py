@@ -20,6 +20,7 @@ FIXTURES = (
     "embed-handle-abi", "embed-scalar-abi", "embed-string-abi",
     "embed-checked-abi", "embed-checked-package-ceiling",
     "embed-private-callable-abi", "embed-checked-wbc-call", "embed-checked-list-abi",
+    "embed-checked-collections-abi",
 )
 
 def digest(path: Path) -> str:

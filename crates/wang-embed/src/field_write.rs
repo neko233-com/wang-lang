@@ -50,13 +50,13 @@ impl SourceClassWrites{
         if row.private.iter().any(|name|name==key){return Err(WangStatus::Invalid);}
         row.fields.iter().find(|field|field.name==key).map(|field|&field.ty).ok_or(WangStatus::Invalid)
     }
-    pub(crate) fn list_element_supported(&self,ty:&Type)->bool{
+    pub(crate) fn collection_element_supported(&self,ty:&Type)->bool{
         scalar(ty)||matches!(ty,Type::Struct(key) if self.classes.contains_key(key)||self.interfaces.contains(key))
     }
-    pub(crate) fn exact_list_item(&self,ty:&Type,value:&Value)->bool{
+    pub(crate) fn exact_collection_item(&self,ty:&Type,value:&Value)->bool{
         if let Type::Struct(key)=ty{self.accepts_ref(key,value)}else{exact_scalar(ty,value)}
     }
-    pub(crate) fn check_list_item(&self,ty:&Type,arg:&WangValue,value:&mut Value)->Result<(),WangStatus>{
+    pub(crate) fn check_collection_item(&self,ty:&Type,arg:&WangValue,value:&mut Value)->Result<(),WangStatus>{
         if scalar(ty){check_call_argument(ty,arg,value).map_err(|_|WangStatus::Invalid)}
         else if let Type::Struct(key)=ty{
             if arg.kind==WangValueKind::Handle as i32&&self.accepts_ref(key,value){Ok(())}else{Err(WangStatus::Invalid)}
@@ -71,10 +71,12 @@ impl SourceClassWrites{
             Type::Struct(key)=>{
                 if arg.kind!=WangValueKind::Handle as i32||!self.accepts_ref(key,value){return Err(WangStatus::Invalid);}
             }
-            Type::List(element) if self.list_element_supported(element)=>{
-                // The cell registry validates and stages the exact List
-                // contract before the containing field's one-slot commit.
-                if arg.kind!=WangValueKind::Handle as i32||!matches!(value,Value::List(_)){return Err(WangStatus::Invalid);}
+            ty if crate::collection_contract::mutable_source_collection(ty)=>{
+                // Exact element/key and cell custody are staged by the
+                // registry before the containing field's one-slot commit.
+                if arg.kind!=WangValueKind::Handle as i32{return Err(WangStatus::Invalid);}
+                let (shape,_)=crate::collection_contract::source_shape(ty,value)?;
+                if !self.collection_element_supported(&shape.element){return Err(WangStatus::UnsupportedValue);}
             }
             _=>return Err(WangStatus::UnsupportedValue),
         }

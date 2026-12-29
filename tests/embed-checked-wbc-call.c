@@ -109,6 +109,9 @@ static int opaque_results(WangEngine *e,int legacy){
     }
     CHECK(invoke(e,"Snapshot",NULL,0,&out)==WANG_OK&&out.kind==WANG_KIND_ARRAY);
     wang_value_handle_t h=wang_embed_result_handle(e);CHECK(h);
+    WangValue wrong=sint(19);
+    CHECK(wang_embed_value_push(e,h,&wrong)==WANG_ERR_UNSUPPORTED_VALUE);
+    CHECK(wang_embed_value_set_index(e,h,0,&wrong)==WANG_ERR_UNSUPPORTED_VALUE);
     CHECK(wang_embed_value_get_index(e,h,1,&out)==WANG_OK&&out.i==9);
     CHECK(wang_embed_value_release(e,h)==WANG_OK);
     CHECK(calls(e)==prior+1);
@@ -120,8 +123,9 @@ static int opaque_results(WangEngine *e,int legacy){
         if(status!=WANG_OK||out.kind!=kinds[i])fprintf(stderr,"opaque result %s: status %d kind %d expected %d\n",names[i],status,out.kind,kinds[i]);
         CHECK(status==WANG_OK&&out.kind==kinds[i]);
         h=wang_embed_result_handle(e);CHECK(h);
-        if(i==0){
-            WangValue wrong=sint(19);
+        if(i==1){
+            CHECK(wang_embed_value_set_key(e,h,B("a"),&wrong)==WANG_ERR_UNSUPPORTED_VALUE);
+        }else if(i<4){
             CHECK(wang_embed_value_push(e,h,&wrong)==WANG_ERR_UNSUPPORTED_VALUE);
             CHECK(wang_embed_value_set_index(e,h,0,&wrong)==WANG_ERR_UNSUPPORTED_VALUE);
         }

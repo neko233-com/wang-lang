@@ -967,7 +967,7 @@ pub unsafe extern "C" fn wang_embed_value_retain_key(
         // non-null key + 0 is a C string, not necessarily the empty key.
         let name = unsafe { read_str(key, key_len) }?;
         let child=engine.value_get_key(handle,name)?;
-        let key=matches!(&child,Value::List(_)).then(||name.to_owned());
+        let key=crate::collection_contract::is_collection(&child).then(||name.to_owned());
         Ok((child,key))
     })
 }

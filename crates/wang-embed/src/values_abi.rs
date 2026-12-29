@@ -23,7 +23,7 @@ use std::sync::{
 use wang_core::{checker::CheckedProject, value::{values_equal, Obj, Value}};
 
 use crate::abi::{WangStatus, WangValueHandle,WangValue};
-use crate::list_contract::{ListRegistry,ListPlan,Projection};
+use crate::collection_contract::{CollectionRegistry,CollectionPlan,Projection,Mutation,is_collection};
 
 // Only token allocation is shared. Registry data (and access) stays per-engine.
 static LAST_TOKEN: AtomicU64 = AtomicU64::new(0);
@@ -88,7 +88,7 @@ impl ValueOrigin {
 struct Entry {
     value: Value,
     origin: ValueOrigin,
-    list_mutable:bool,
+    collection_mutable:bool,
     host_managed:bool,
 }
 
@@ -96,7 +96,7 @@ struct Entry {
 #[derive(Default)]
 pub struct ValueRegistry {
     entries: HashMap<WangValueHandle, Entry>,
-    lists:ListRegistry,
+    collections:CollectionRegistry,
     // Keep one metadata-only snapshot for the active source generation.
     // Released-object hot loops must not rebuild every class descriptor.
     // Historical children already carry their original strong snapshot.
@@ -188,9 +188,9 @@ impl ValueRegistry {
                 }
             }
         }
-        let list_mutable=self.lists.observe(&value,&origin,projection)?;
+        let collection_mutable=self.collections.observe(&value,&origin,projection)?;
         let handle = issue(&LAST_TOKEN)?;
-        self.entries.insert(handle, Entry { value, origin,list_mutable,host_managed });
+        self.entries.insert(handle, Entry { value, origin,collection_mutable,host_managed });
         Ok(handle)
     }
 
@@ -198,7 +198,7 @@ impl ValueRegistry {
         let entry=self.entries.get(&parent).ok_or(WangStatus::StaleHandle)?;
         let origin=entry.origin.clone();
         let host_managed=entry.host_managed;
-        let declared=if matches!(value,Value::List(_)){
+        let declared=if is_collection(&value){
             match (&entry.value,key,&origin.source_fields){
                 (Value::Obj(obj),Some(key),Some(authority))=>authority.public_type(obj,key).ok().cloned(),
                 _=>None,
@@ -208,25 +208,24 @@ impl ValueRegistry {
             else if host_managed{Projection::HostChild}else{Projection::OpaqueGuest};
         self.register_projected(value,origin,projection,host_managed)
     }
-    pub(crate) fn plan_list(&self,handle:WangValueHandle,element:&wang_core::Type)->Result<ListPlan,WangStatus>{
+    pub(crate) fn plan_collection(&self,handle:WangValueHandle,ty:&wang_core::Type)->Result<CollectionPlan,WangStatus>{
         let entry=self.entries.get(&handle).ok_or(WangStatus::StaleHandle)?;
-        // A read-only or opaque view cannot be used as a mutable owner.
-        // A ReadOnlyList argument may still borrow the already typed cell,
-        // but never promotes a conflicting or unknown contract.
-        self.lists.plan_argument(&entry.value,element,&entry.origin)
+        // A read-only view may borrow an existing exact typed cell, but
+        // cannot promote a conflicting or unknown contract.
+        self.collections.plan_argument(&entry.value,ty,&entry.origin)
     }
-    pub(crate) fn list_mutable(&self,handle:WangValueHandle)->Result<bool,WangStatus>{
-        self.entries.get(&handle).map(|entry|entry.list_mutable).ok_or(WangStatus::StaleHandle)
+    pub(crate) fn collection_mutable(&self,handle:WangValueHandle)->Result<bool,WangStatus>{
+        self.entries.get(&handle).map(|entry|entry.collection_mutable).ok_or(WangStatus::StaleHandle)
     }
-    pub(crate) fn commit_lists(&mut self,plans:Vec<ListPlan>)->Result<(),WangStatus>{self.lists.commit_plans(plans)}
-    pub(crate) fn authorize_list_mutation(&self,handle:WangValueHandle,arg:&WangValue,item:&mut Value)->Result<(),WangStatus>{
+    pub(crate) fn commit_collections(&mut self,plans:Vec<CollectionPlan>)->Result<(),WangStatus>{self.collections.commit_plans(plans)}
+    pub(crate) fn authorize_collection_mutation(&self,handle:WangValueHandle,route:Mutation,arg:&WangValue,item:&mut Value)->Result<(),WangStatus>{
         let entry=self.entries.get(&handle).ok_or(WangStatus::StaleHandle)?;
-        self.lists.authorize_mutation(&entry.value,&entry.origin,entry.list_mutable,arg,item)
+        self.collections.authorize_mutation(&entry.value,&entry.origin,entry.collection_mutable,route,arg,item)
     }
     pub(crate) fn get_index(&self,handle:WangValueHandle,index:usize)->Result<Value,WangStatus>{
         let entry=self.entries.get(&handle).ok_or(WangStatus::StaleHandle)?;
         let value=value_get_index(&entry.value,index)?;
-        self.lists.authorize_read(&entry.value,&value)?;
+        self.collections.authorize_read(&entry.value,None,&value)?;
         Ok(value)
     }
     pub(crate) fn clear_source_cache(&mut self){self.active_source=None;}
@@ -282,6 +281,7 @@ impl ValueRegistry {
         self.authorize_key(handle,key)?;
         let entry=self.entries.get(&handle).ok_or(WangStatus::StaleHandle)?;
         let value=value_get_key(&entry.value,key)?;
+        self.collections.authorize_read(&entry.value,None,&value)?;
         if let Value::Obj(cell)=&entry.value{project_wbc_field(entry,cell,key,value)}else{Ok(value)}
     }
 
@@ -318,7 +318,7 @@ impl ValueRegistry {
             return field.map(|(name,value)|Ok((Value::str(name.clone()),project_wbc_field(entry,cell,name,value.clone())?))).transpose();
         }
         let result=value_next(&entry.value,cursor);
-        if let Some((_,item))=&result{self.lists.authorize_read(&entry.value,item)?;}
+        if let Some((key,item))=&result{self.collections.authorize_read(&entry.value,Some(key),item)?;}
         Ok(result)
     }
 

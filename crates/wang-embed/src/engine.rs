@@ -903,33 +903,29 @@ impl WangEngine {
             }
         }
         // All argument/arity/output/nominal checks above happen before
-        // any List promotion. Collect same-cell plans and reject conflict
+        // any collection promotion. Collect same-cell plans and reject conflict
         // atomically; once guest code starts, keep admitted contracts even
-        // if it traps because the list could have escaped into guest state.
-        let mut list_plans=Vec::new();
+        // if it traps because the collection could have escaped into guest state.
+        use crate::collection_contract::{is_collection,source_collection,mutable_source_collection};
+        let mut collection_plans=Vec::new();
         for (index,(_,ty)) in function.params.iter().enumerate(){
-            use wang_core::Type;
             let arg=&args[index];
             let value=&values[index];
-            let (element,mutable)=match ty{
-                Type::List(element)=>(element,true),
-                Type::ReadOnlyList(element) if matches!(value,Value::List(_))=>(element,false),
-                _ if matches!(value,Value::List(_))=>{
-                    self.report(WangStatus::UnsupportedValue,module.unwrap_or(""),"","erased List argument is not admitted by the exact C List contract");
+            if !source_collection(ty){
+                if is_collection(value){
+                    self.report(WangStatus::UnsupportedValue,module.unwrap_or(""),"","erased collection argument is not admitted by the exact C collection contract");
                     return WangStatus::UnsupportedValue;
                 }
-                _=>continue,
-            };
-            if arg.kind!=crate::abi::WangValueKind::Handle as i32||!matches!(value,Value::List(_)){
-                return WangStatus::Invalid;
+                continue;
             }
-            if mutable&&!self.values.list_mutable(arg.u).unwrap_or(false){return WangStatus::UnsupportedValue;}
-            match self.values.plan_list(arg.u,element){
-                Ok(plan)=>list_plans.push(plan),
-                Err(status)=>{self.report(status,module.unwrap_or(""),"","List argument has incompatible exact element or generation");return status;}
+            if arg.kind!=crate::abi::WangValueKind::Handle as i32||!is_collection(value){return WangStatus::Invalid;}
+            if mutable_source_collection(ty)&&!self.values.collection_mutable(arg.u).unwrap_or(false){return WangStatus::UnsupportedValue;}
+            match self.values.plan_collection(arg.u,ty){
+                Ok(plan)=>collection_plans.push(plan),
+                Err(status)=>{self.report(status,module.unwrap_or(""),"","collection argument has incompatible exact key/element, kind or generation");return status;}
             }
         }
-        if let Err(status)=self.values.commit_lists(list_plans){return status;}
+        if let Err(status)=self.values.commit_collections(collection_plans){return status;}
         match self.vm.run_function(module_id, func, values) {
             Ok(value) => self.write_out(out,&value,Some(&function.ret)),
             Err(diags) => {
@@ -1072,7 +1068,7 @@ impl WangEngine {
             {
                 // Publish the result and its new token together, only after
                 // it has entered the engine-owned registry.
-                let projection=source_type.map(crate::list_contract::Projection::Source).unwrap_or(crate::list_contract::Projection::OpaqueGuest);
+                let projection=source_type.map(crate::collection_contract::Projection::Source).unwrap_or(crate::collection_contract::Projection::OpaqueGuest);
                 let origin=self.current_value_origin();
                 match self.values.register_projected(value.clone(),origin,projection,false) {
                     Ok(handle) => handle,
@@ -1105,7 +1101,7 @@ impl WangEngine {
 
     pub(crate) fn value_register_host(&mut self,value:Value)->Result<WangValueHandle,WangStatus>{
         let origin=self.current_value_origin();
-        self.values.register_projected(value,origin,crate::list_contract::Projection::HostNew,true)
+        self.values.register_projected(value,origin,crate::collection_contract::Projection::HostNew,true)
     }
     pub(crate) fn value_register_child(&mut self,parent:WangValueHandle,child:Value,key:Option<&str>)->Result<WangValueHandle,WangStatus>{
         self.values.register_child(parent,child,key)
@@ -1144,11 +1140,11 @@ impl WangEngine {
 
     pub(crate) fn value_get_index(&self,handle:WangValueHandle,index:usize)->Result<Value,WangStatus>{self.values.get_index(handle,index)}
     pub(crate) fn value_set_index_checked(&mut self,handle:WangValueHandle,index:usize,arg:&WangValue,mut value:Value)->Result<(),WangStatus>{
-        self.values.authorize_list_mutation(handle,arg,&mut value)?;
+        self.values.authorize_collection_mutation(handle,crate::collection_contract::Mutation::Index,arg,&mut value)?;
         crate::values_abi::value_set_index(self.values.get_mut(handle)?,index,value)
     }
     pub(crate) fn value_push_checked(&mut self,handle:WangValueHandle,arg:&WangValue,mut value:Value)->Result<(),WangStatus>{
-        self.values.authorize_list_mutation(handle,arg,&mut value)?;
+        self.values.authorize_collection_mutation(handle,crate::collection_contract::Mutation::Push,arg,&mut value)?;
         crate::values_abi::value_push(self.values.get_mut(handle)?,value)
     }
     pub(crate) fn value_get_key(&self,handle:WangValueHandle,key:&str)->Result<Value,WangStatus>{
@@ -1167,6 +1163,7 @@ impl WangEngine {
         mut value: Value,
     ) -> Result<(), WangStatus> {
         self.values.authorize_key(handle,key)?;
+        self.values.authorize_collection_mutation(handle,crate::collection_contract::Mutation::StringKey,arg,&mut value)?;
         if self.set_checked_class_field(handle, key, arg, &mut value)? {
             return Ok(());
         }
@@ -1187,9 +1184,10 @@ impl WangEngine {
             crate::field_write::authorize_wbc(authority,&obj,key,arg,value)?
         }else if let Some(authority)=&origin.source_fields{
             let slot=authority.authorize(&obj,key,arg,value)?;
-            if let wang_core::Type::List(element)=authority.public_type(&obj,key)?{
-                if !self.values.list_mutable(arg.u)?{return Err(WangStatus::UnsupportedValue);}
-                plans.push(self.values.plan_list(arg.u,element)?);
+            let declared=authority.public_type(&obj,key)?;
+            if crate::collection_contract::mutable_source_collection(declared){
+                if !self.values.collection_mutable(arg.u)?{return Err(WangStatus::UnsupportedValue);}
+                plans.push(self.values.plan_collection(arg.u,declared)?);
             }
             slot
         }else{return Err(WangStatus::UnsupportedValue);};
@@ -1198,7 +1196,7 @@ impl WangEngine {
         // its distinct backing-cell identity and immutable metadata.
         let mut actual=obj.try_borrow_mut().map_err(|_|WangStatus::Invalid)?;
         let field=actual.fields.get_mut(slot).filter(|(name,_)|name==key).ok_or(WangStatus::Invalid)?;
-        self.values.commit_lists(plans)?;
+        self.values.commit_collections(plans)?;
         field.1=std::mem::replace(value,Value::Void);
         Ok(true)
     }

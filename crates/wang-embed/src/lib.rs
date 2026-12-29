@@ -19,7 +19,7 @@ pub mod values_abi;
 
 mod ffi;
 mod field_write;
-mod list_contract;
+mod collection_contract;
 #[cfg(target_arch = "wasm32")]
 mod web_scratch;
 #[cfg(feature = "publisher-archives")]
