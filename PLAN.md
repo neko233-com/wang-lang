@@ -141,6 +141,7 @@
 
 - [x] `f3247b22` 只读 [21 P0 最终矩阵](docs/final-candidate-matrix.md)：所有领域与实际 tracked 测试入口对应，7 项优先复审、14 项仍有实施缺口；`python3 scripts/final-candidate-plan.py --check-markdown` 可验证，给定精确 commit/CLI SHA 且干净源码才判 frozen preflight。Windows 已有单次 `verify-main.ps1 -Stable`，Linux Kiri 离线工具链/资源上限与结构化收据仍需预检，不把规划脚本当作执行结果。
 - [x] 10,000 帧纯整数独立 oracle：逐帧状态与 rolling 摘要、最终 state=192/digest=18430，注入首帧/第 2500/末帧偏差精确定位；Mac strict source check、source VM/WBC/native 各 2/2。最终矩阵新增只读 `--recheck-plan ready|all`，按 Cargo package 去重并分隔 Wang 夹具、平台脚本和延后的全量目标；仍需同候选 Windows x64/Linux x64 实跑，不把局部结果计入签收。
+- [x] 复用旧 UTF8 Windows corpus 与独立 298 字节 golden，新增 POSIX 有界验收脚本：Mac strict、source VM/WBC/native 各 24/24（1 精确输出、23 应拒绝），组合字符、NUL、ZWJ、UTF-8 相对字节位置和边界，首分歧字节诊断；Linux x64 Kiri 忙暂缓，同候选 Windows/Linux 仍未签收（[UTF-8 门禁](docs/utf8.md)）。
 - [ ] 冻结候选上的完整 VM/native/WBC 对拍（正例、边界、拒绝、恢复），各平台分别留证；不为单平台结果冒充全平台。
 - [ ] 长稳与性能：解析/装载变异输入、并发取消、热更回滚、服务长跑、固定输入回放；记录吞吐/延迟/峰值/产物大小。
 - [ ] 文档、规格、测试与实现同步；发布资产/安装脚本/校验和/许可证一致，禁止覆盖历史资产。

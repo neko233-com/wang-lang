@@ -277,14 +277,16 @@
     {
       "id": "strings",
       "status": "ready-for-domain-recheck",
-      "evidence": "UTF-8 invalid offsets, embedded NUL and scalar/combining boundary cases have focused VM/native and source scanner evidence.",
-      "gap": "Repeat invalid UTF-8/combining/NUL/boundary parity in frozen candidate; do not assume grapheme segmentation or every host path from UTF-8 primitive proof.",
+      "evidence": "UTF-8 invalid offsets, embedded NUL and scalar/combining boundary cases have focused VM/native and source scanner evidence. Portable existing UTF8 corpus with combining/NUL/ZWJ/byte-view snapshots: exact Mac source VM/WBC/native each 24/24 (one identical 298-byte golden, 23 deliberate refusals).",
+      "gap": "Run exact portable gate on frozen Linux x64 and existing Job Object corpus on actual Windows x64. Preserve relative byte-offset error, normalization policy, scalar-vs-byte distinctions; no grapheme/normalization claim.",
       "paths": [
         "crates/wang-core/tests/utf8_status.rs",
         "crates/wang-core/tests/utf8_snapshot_window.rs",
         "crates/wang-cli/tests/utf8_byte_offsets.rs",
         "crates/wang-core/tests/wbc_builtin_suites.rs",
-        "crates/wang-core/stdlib/tests/Utf8.test.wang"
+        "crates/wang-core/stdlib/tests/Utf8.test.wang",
+        "scripts/verify-utf8-corpus.py",
+        "tests/StringUnicodeTrim.test.wang"
       ]
     },
     {

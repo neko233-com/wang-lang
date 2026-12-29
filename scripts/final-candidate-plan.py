@@ -79,7 +79,7 @@ def grouped_recheck(data, selection):
             cargo.setdefault(match[1], []).append({**entry,"target":match[2]})
         elif path.endswith(".test.wang"):
             wang.append(entry)
-        elif path.endswith(".ps1"):
+        elif path.endswith((".ps1",".py")):
             scripts.append(entry)
         else:
             raise ValueError("unclassified recheck path: "+path)

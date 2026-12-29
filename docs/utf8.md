@@ -109,3 +109,10 @@ fn main() {
 只适用于**未转换**的字节，不能恢复已经逐块转成字符串时丢失的信息，也不改变 `io.read` 语义。[逐字节 CSV 联测](../crates/wang-core/stdlib/tests/Utf8Stream.test.wang) · [Windows 局部验证](../openspec/changes/decode-strict-utf8-windows/verification.md)。
 
 连续的已验证字节由 `Bytes.SnapshotUtf8Window(data, start, end)` 直接复制成独立的不可变 UTF-8 文本，不先生成一段新的 `bytes`。它沿用 Bytes 权限，接收具体 `bytes` 与有符号的半开边界，选中长度不得超过 int32 上限，可在末尾选空段。先检查窗口，再校验 UTF-8；错误位置从窗口起点计，原样保留窗口里的 BOM 和 NUL。既不产生可保存的视图，也不改变 `Decoder` 的拒绝、重试和剩余字节行为；跨块标量仍可能需要短暂的字节缓冲和拼接。
+
+
+## Portable exact corpus gate
+
+Run `python3 scripts/verify-utf8-corpus.py --compiler /absolute/path/to/wang --compiler-sha256 EXACT_SHA256` on POSIX (Windows retains the existing Job Object Rust fixture). The harness reads the exact existing `crates/wang-cli/tests/support/Utf8StringUnits.wang` and its independent Rust golden. Source VM and one ordinary native package execute the original entry. WBC tests reuse the same entry body with an explicit list of supplied arguments and the actual strict complete-image runner; the 23 intentional failures must have the expected UTF-8 relative byte position or bounds diagnostic and no continuation. This is expected rejection, not an ignored failed suite. Positive bytes must match exactly; first differing byte and short hexadecimal windows are reported. Commands are sequential, timed, with an owned process group and scratch cleanup.
+
+Scoped Mac arm64 proof: strict source check; source VM, WBC and native each accepted the exact positive and rejected 23 negatives (24/24 acceptance per backend). Compiler SHA-256 `d7db03dec328b256bb1a60fd5bfcbe4c1893bf5a8288b46ef862dfa3f72b2fcf`; original corpus `a7c23b500d7d7382648dbd71612cb9d42ee668d721a361d3dc600df6a7bdce1d`; golden 298 bytes `be518481f59dc6c2646ffc6265f04677e49b703da71236a7b3f3d18ba8f6f0df`. Includes combining characters, embedded NUL, ZWJ, U+10FFFF, detached snapshots and clipped/invalid byte windows. Linux x64 exact portable execution deferred due Kiri contention; no new platform-wide or frozen candidate signoff.
