@@ -70,7 +70,17 @@ curl() {{ echo invoked >&2; echo '{{}}'; }}
         assert!(err.contains(&format!("wang-1.2.3-{target}.tar.gz")), "{err}");
     }
     assert!(!root.join("install").exists());
-    fs::remove_dir(root).unwrap();
+    // The x64 translation layer can populate HOME/.cache/rosetta while
+    // running /bin/sh. Still reject any installer files or links in HOME.
+    for entry in fs::read_dir(&root).unwrap() {
+        let entry = entry.unwrap();
+        assert_eq!(entry.file_name(), ".cache");
+        assert!(entry.file_type().unwrap().is_dir());
+        for cache in fs::read_dir(entry.path()).unwrap() {
+            assert_eq!(cache.unwrap().file_name(), "rosetta");
+        }
+    }
+    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
