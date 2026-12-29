@@ -747,7 +747,7 @@ impl Value {
             #[cfg(all(feature = "private-win64-managed-task-vm", target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
             Value::ManagedTask(_) => "Task".to_string(),
             Value::Fn(_) => "fn".to_string(),
-            Value::ScopedCallable(_)=>"closure".to_string(),
+            Value::ScopedCallable(c)=>if c.signature.owned(){"owned closure".into()}else{"closure".into()},
             Value::Bytes(_) => "byte[]".to_string(),
             Value::MemView(_) => "memview".to_string(),
             Value::Ptr(_) => "ptr".to_string(),
@@ -829,7 +829,7 @@ impl Value {
             #[cfg(all(feature = "private-win64-managed-task-vm", target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
             Value::ManagedTask(_) => "<Task>".to_string(),
             Value::Fn(f) => format!("<fn {}>", f.name),
-            Value::ScopedCallable(_)=>"<scoped callable>".into(),
+            Value::ScopedCallable(c)=>if c.signature.owned(){"<owned scalar callable>".into()}else{"<scoped callable>".into()},
             Value::Bytes(b) => crate::ir::BufferText::Bytes.render(&b.borrow()),
             Value::MemView(v) => {
                 let data = v.data.borrow();

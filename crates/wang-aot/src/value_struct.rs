@@ -16,17 +16,20 @@ impl AotCompiler<'_> {
     }
 
     pub(super) fn is_value_type(&self, ty: &Type) -> bool {
-        matches!(ty, Type::Struct(key) if self.is_value_key(key))
+        matches!(ty, Type::OwnedCallable(_))||matches!(ty, Type::Struct(key) if self.is_value_key(key))
     }
 
     pub(super) fn wide_local_words(&self, ty: &Type) -> Option<usize> {
+        if matches!(ty,Type::OwnedCallable(_)){
+            return Some(wang_core::ir::scoped_callable::NATIVE_ENV_BYTES as usize/4);
+        }
         let Type::Struct(key) = ty else { return None; };
         let layout = self.program.value_layout(key)?;
         layout.is_local_wide().then_some(layout.size as usize / 4)
     }
 
     pub(super) fn wide_local_slot(&self, builder: &mut FunctionBuilder, words: usize) -> Result<Value, String> {
-        if !(5..=8).contains(&words) || self.module.target_config().pointer_type() != types::I64 {
+        if !(5..=8).contains(&words) && words!=wang_core::ir::scoped_callable::NATIVE_ENV_BYTES as usize/4 || self.module.target_config().pointer_type() != types::I64 {
             return Err("wide local value record requires a checked 64-bit local stack".into());
         }
         let slot = builder.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, (words * 4) as u32, 3));
@@ -34,7 +37,7 @@ impl AotCompiler<'_> {
     }
 
     pub(super) fn copy_wide_local(builder: &mut FunctionBuilder, destination: Value, source: Value, words: usize) -> Result<(), String> {
-        if !(5..=8).contains(&words) || builder.func.dfg.value_type(destination) != types::I64
+        if !(5..=8).contains(&words) && words!=wang_core::ir::scoped_callable::NATIVE_ENV_BYTES as usize/4 || builder.func.dfg.value_type(destination) != types::I64
             || builder.func.dfg.value_type(source) != types::I64 {
             return Err("wide local copy requires checked stack addresses".into());
         }

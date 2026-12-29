@@ -359,6 +359,7 @@ pub struct LoadedSymbols {
     method_owners: HashMap<MethodHandle, TypeHandle>,
     delegate_boundaries:HashMap<usize,(Vec<(usize,crate::ir::delegate::DelegateSig)>,Option<crate::ir::delegate::DelegateSig>)>,
     scoped_callable_boundaries:HashMap<usize,Vec<(usize,crate::ir::scoped_callable::ScopedCallableSig)>>,
+    owned_callable_results:HashMap<usize,crate::ir::scoped_callable::ScopedCallableSig>,
     wide_pod_boundaries:HashMap<usize,(Vec<(usize,TypeHandle,[u8;32])>,Option<(TypeHandle,[u8;32])>)>,
     private_fields:private_field_scope::PrivateFields,
     private_nominal_bounds:HashMap<usize,Vec<super::nominal_bound_abi::Row>>,
@@ -380,6 +381,7 @@ impl LoadedSymbols {
         let mut method_owners = HashMap::new();
         let mut delegate_boundaries=HashMap::new();
         let mut scoped_callable_boundaries=HashMap::new();
+        let mut owned_callable_results=HashMap::new();
         let mut wide_pod_boundaries=HashMap::new();
         let wide_layouts=if image.methods.iter().any(|m|m.has_private_wide_pod_abi()){image.types.iter().filter(|t|t.layout.size_bytes>16&&t.wide_local_mask().is_some()).map(|t|(t.id,t.layout_hash)).collect::<HashMap<_,_>>()}else{HashMap::new()};
         let mut concrete_methods = HashMap::new();
@@ -393,7 +395,14 @@ impl LoadedSymbols {
             }
             if m.has_scoped_callable_abi(){
                 let args=m.params.iter().enumerate().filter_map(|(i,t)|if let TypeRef::ScopedCallable(code)=t{crate::ir::scoped_callable::ScopedCallableSig::decode(*code).map(|sig|(i,sig))}else{None}).collect();
-                if let Some(code)=m.code{scoped_callable_boundaries.insert(code.method as usize,args);}
+                if let Some(code)=m.code{
+                    scoped_callable_boundaries.insert(code.method as usize,args);
+                    if let TypeRef::ScopedCallable(sig)=m.ret{
+                        if let Some(sig)=crate::ir::scoped_callable::ScopedCallableSig::decode(sig).filter(|sig|sig.owned()){
+                            owned_callable_results.insert(code.method as usize,sig);
+                        }
+                    }
+                }
             }
             if m.has_delegate_abi(){
                 let args=m.params.iter().enumerate().filter_map(|(i,t)|if let TypeRef::Delegate(code)=t{crate::ir::delegate::DelegateSig::decode(*code).map(|sig|(i,sig))}else{None}).collect();
@@ -463,6 +472,7 @@ impl LoadedSymbols {
             method_owners,
             delegate_boundaries,
             scoped_callable_boundaries,
+            owned_callable_results,
             wide_pod_boundaries,
             private_fields:private_field_scope::PrivateFields::from_image(image),
             private_nominal_bounds,
@@ -2893,6 +2903,12 @@ impl<'a> HybridHost<'a> {
             _=>Err(invalid()),
         }
     }
+    fn copy_owned_callable(&mut self,handle:u64,signature:crate::ir::scoped_callable::ScopedCallableSig)->Result<u64,VmError>{
+        if !signature.owned(){return Err(VmError::Native("E_OWNED_CALLABLE_SIGNATURE: borrowed callable cannot be copied as owner".into()));}
+        let (_,_,captures)=self.resolve_scoped_callable(handle,signature)?;
+        let method=self.handles.slot(handle).and_then(|slot|slot.delegate.as_ref()).map(|tag|tag.method).ok_or_else(||VmError::Native("E_OWNED_CALLABLE_SIGNATURE: stale source".into()))?;
+        self.make_scoped_callable(method,&captures)
+    }
     fn copy_private_wide(&mut self,handle:u64,nominal:TypeHandle,layout:[u8;32])->Result<u64,VmError>{
         let symbols=self.symbols.ok_or_else(||VmError::Native("missing pinned private wide POD symbols".into()))?;
         let def=symbols.type_def(nominal).filter(|def|def.layout_hash==layout&&def.wide_local_mask().is_some()).ok_or_else(||VmError::Native("E_WIDE_POD_SIGNATURE: invalid nominal layout descriptor".into()))?;
@@ -3541,14 +3557,21 @@ impl VmHost for HybridHost<'_> {
         Ok(())
     }
     fn prepare_private_wide_args(&mut self,method:usize,args:&[BcValue])->Result<Option<Vec<BcValue>>,VmError>{
+        let scoped=self.symbols.and_then(|s|s.scoped_callable_boundaries.get(&method)).cloned().unwrap_or_default();
+        let mut owned=None;
+        for (i,signature) in scoped.into_iter().filter(|(_,sig)|sig.owned()){
+            let Some(BcValue::Ref(handle))=args.get(i) else{return Err(VmError::Native("E_OWNED_CALLABLE_SIGNATURE: expected exact owned parameter".into()));};
+            let copy=self.copy_owned_callable(*handle,signature)?;
+            owned.get_or_insert_with(||args.to_vec())[i]=BcValue::Ref(copy);
+        }
         let descriptor=self.symbols.and_then(|s|s.wide_pod_boundaries.get(&method)).cloned();
-        if descriptor.is_none()&&self.handles.wide_pod_namespaces.is_empty(){return Ok(None);}
+        if descriptor.is_none()&&self.handles.wide_pod_namespaces.is_empty(){return Ok(owned);}
         let params=descriptor.as_ref().map(|(args,_)|args.as_slice()).unwrap_or(&[]);
         if params.is_empty() {
             if args.iter().any(|v|matches!(v,BcValue::Ref(h) if self.handles.wide_pod_namespaces.contains_key(h))){return Err(VmError::Native("E_WIDE_POD_ESCAPE: private wide record requires exact by-value parameter".into()));}
-            return Ok(None);
+            return Ok(owned);
         }
-        let mut values=args.to_vec();
+        let mut values=owned.unwrap_or_else(||args.to_vec());
         for (i,nominal,layout) in params{
             let Some(BcValue::Ref(handle))=args.get(*i)else{return Err(VmError::Native("E_WIDE_POD_SIGNATURE: expected private wide record parameter".into()));};
             values[*i]=BcValue::Ref(self.copy_private_wide(*handle,*nominal,*layout)?);
@@ -3576,8 +3599,12 @@ impl VmHost for HybridHost<'_> {
     fn make_scoped_callable(&mut self,method:MethodHandle,captures:&[BcValue])->Result<u64,VmError>{
         let lib=self.lib.ok_or_else(||VmError::Native("E_SCOPED_CALLABLE_TARGET: missing pinned library".into()))?;
         let (capture_sig,_)=scoped_callable_definition(lib.image(),lib.program(),method).ok_or_else(||VmError::Native("E_SCOPED_CALLABLE_TARGET: invalid private thunk".into()))?;
-        let signature=crate::ir::scoped_callable::ScopedCallableSig::from_capture_signature(capture_sig).ok_or_else(||VmError::Native("invalid scoped callable result".into()))?;
-        if self.handles.owner_depth==0||self.handles.active_owners().scoped_callables.len()>=crate::ir::scoped_callable::MAX_CREATOR_SITES||captures.len()!=usize::from(capture_sig.arity()){
+        let def=lib.image().method_by_handle(method).ok_or_else(||VmError::Native("missing callable method".into()))?;
+        let owned=def.name.starts_with(crate::ir::scoped_callable::OWNED_THUNK_PREFIX);
+        let signature=(if owned{crate::ir::scoped_callable::ScopedCallableSig::from_owned_return(&capture_sig.ret().ty())}else{crate::ir::scoped_callable::ScopedCallableSig::from_capture_signature(capture_sig)}).ok_or_else(||VmError::Native("invalid scoped callable result".into()))?;
+        let count=self.handles.owner_frames.last().filter(|f|f.depth==self.handles.owner_depth).map_or(0,|f|f.scoped_callables.iter().filter(|h|self.handles.scoped_callables.get(h).is_some_and(|tag|tag.signature.owned()==owned)).count());
+        let limit=if owned{crate::ir::scoped_callable::MAX_OWNED_FRAME_VALUES}else{crate::ir::scoped_callable::MAX_CREATOR_SITES};
+        if self.handles.owner_depth==0||count>=limit||captures.len()!=usize::from(capture_sig.arity()){
             return Err(VmError::Native("E_SCOPED_CALLABLE_CONTEXT: invalid creator frame or capture count".into()));
         }
         let values=captures.iter().copied().zip(capture_sig.params()).map(|(word,lane)|lane.canonical_word(word).ok_or_else(||VmError::Native("E_SCOPED_CALLABLE_CAPTURE: noncanonical captured scalar".into()))).collect::<Result<Vec<_>,_>>()?;
@@ -3596,24 +3623,53 @@ impl VmHost for HybridHost<'_> {
             return Err(VmError::Native("E_SCOPED_CALLABLE_SIGNATURE: expired owner or wrong signature".into()));
         }
         let (actual,code)=scoped_callable_definition(lib.image(),lib.program(),tag.method).ok_or_else(||VmError::Native("missing scoped callable target".into()))?;
-        if actual!=tag.signature{return Err(VmError::Native("E_SCOPED_CALLABLE_TARGET: exact thunk metadata changed".into()));}
+        if actual!=tag.signature||lib.image().method_by_handle(tag.method).is_none_or(|def|!signature.matches_thunk(&def.name)){return Err(VmError::Native("E_SCOPED_CALLABLE_TARGET: exact thunk metadata changed".into()));}
         Ok((code,tag.signature,data.captures.clone()))
     }
+    fn finish_scoped_callable_result(&mut self,method:usize,value:BcValue)->Result<BcValue,VmError>{
+        let expected=self.symbols.and_then(|s|s.owned_callable_results.get(&method)).copied();
+        if let Some(signature)=expected{
+            let BcValue::Ref(handle)=value else{return Err(VmError::Native("E_OWNED_CALLABLE_SIGNATURE: expected owned callable return".into()));};
+            if self.handles.owner_depth<=1{return Err(VmError::Native("E_OWNED_CALLABLE_ESCAPE: host cannot receive a private owning callable".into()));}
+            let parent=self.handles.owner_depth-1;
+            let count=self.handles.owner_frames.iter().find(|f|f.depth==parent).map_or(0,|f|f.scoped_callables.iter().filter(|h|self.handles.scoped_callables.get(h).is_some_and(|tag|tag.signature.owned())).count());
+            if count>=crate::ir::scoped_callable::MAX_OWNED_FRAME_VALUES{return Err(VmError::Native("E_OWNED_CALLABLE_CONTEXT: parent frame value bound".into()));}
+            return Ok(BcValue::Ref(self.copy_owned_callable(handle,signature)?));
+        }
+        self.reject_scoped_callable_escape(value)?;
+        Ok(value)
+    }
     fn reject_scoped_callable_suspend(&mut self)->Result<(),VmError>{if !self.handles.scoped_callables.is_empty()||self.handles.owner_frames.iter().any(|frame|!frame.wide_pod_records.is_empty()){return Err(VmError::Native("E_SCOPED_CALLABLE_ESCAPE: borrowed callable cannot cross suspension".into()));}Ok(())}
+    fn reject_callable_escape_args(&mut self,args:&[BcValue])->Result<(),VmError>{
+        if self.handles.scoped_callables.is_empty(){return Ok(());}
+        for value in args{self.reject_scoped_callable_escape(*value)?;}
+        Ok(())
+    }
     fn reject_scoped_callable_escape(&mut self,value:BcValue)->Result<(),VmError>{
         if matches!(value,BcValue::Ref(h) if self.handles.scoped_callables.contains_key(&h)){return Err(VmError::Native("E_SCOPED_CALLABLE_ESCAPE: borrowed callable cannot return or escape its creator frame".into()));}Ok(())
     }
     fn validate_delegate_args(&mut self,method:usize,args:&[BcValue])->Result<(),VmError>{
         let scoped=self.symbols.and_then(|s|s.scoped_callable_boundaries.get(&method)).cloned().unwrap_or_default();
-        for (i,sig) in scoped{
+        for &(i,sig) in &scoped{
             let Some(BcValue::Ref(handle))=args.get(i) else{return Err(VmError::Native("E_SCOPED_CALLABLE_SIGNATURE: expected typed scoped argument".into()));};
             self.resolve_scoped_callable(*handle,sig)?;
+        }
+        if !self.handles.scoped_callables.is_empty(){
+            for (i,arg) in args.iter().enumerate(){
+                if matches!(arg,BcValue::Ref(h) if self.handles.scoped_callables.contains_key(h))&&!scoped.iter().any(|(slot,_)|*slot==i){
+                    return Err(VmError::Native("E_SCOPED_CALLABLE_ESCAPE: callable in erased argument".into()));
+                }
+            }
         }
         let checked=self.symbols.and_then(|s|s.delegate_boundaries.get(&method)).map(|(args,_)|args.clone()).unwrap_or_default();
         for (i,sig) in checked{let Some(BcValue::Ref(handle))=args.get(i)else{return Err(VmError::Native("E_DELEGATE_SIGNATURE: expected typed argument".into()));};self.resolve_delegate(*handle,sig)?;}
         Ok(())
     }
     fn validate_delegate_return(&mut self,method:usize,value:BcValue)->Result<(),VmError>{
+        if let Some(signature)=self.symbols.and_then(|s|s.owned_callable_results.get(&method)).copied(){
+            let BcValue::Ref(handle)=value else{return Err(VmError::Native("E_OWNED_CALLABLE_SIGNATURE: expected exact return".into()));};
+            self.resolve_scoped_callable(handle,signature)?;
+        }
         if let Some(sig)=self.symbols.and_then(|s|s.delegate_boundaries.get(&method)).and_then(|(_,ret)|*ret){
             let BcValue::Ref(handle)=value else{return Err(VmError::Native("E_DELEGATE_SIGNATURE: expected typed return".into()));};
             self.resolve_delegate(handle,sig)?;
@@ -3655,7 +3711,12 @@ impl VmHost for HybridHost<'_> {
             return;
         }
         let frame = self.handles.owner_frames.pop().unwrap();
-        for handle in frame.scoped_callables{self.handles.remove(handle);}
+        for handle in frame.scoped_callables{
+            if Some(handle)==escape&&self.handles.owner_depth>0&&self.handles.scoped_callables.get(&handle).is_some_and(|tag|tag.signature.owned()){
+                self.handles.scoped_callables.get_mut(&handle).unwrap().creator_depth=self.handles.owner_depth;
+                self.handles.active_owners().scoped_callables.push(handle);
+            }else{self.handles.remove(handle);}
+        }
         for handle in frame.wide_pod_records{
             if Some(handle)==escape&&self.handles.owner_depth>0{
                 self.handles.active_owners().wide_pod_records.push(handle);
@@ -8924,6 +8985,44 @@ mod tests {
         assert!(!values.contains(&fresh));
         assert!(host.resolve_scoped_callable(values[0],sig).is_err());
         host.leave_owner_frame(&Ok(BcValue::I64(9)));
+        assert_eq!(host.handles.live(),0);
+    }
+
+    #[test]
+    fn owned_callable_return_copy_survives_creator_and_rejects_stale_namespace(){
+        use crate::ir::scoped_callable::ScopedCallableSig;
+        let project=crate::driver::build_sources("Main.wang",&[("Main.wang".into(),include_str!("../../../../tests/fixtures/OwnedScalarClosure/Main.wang").into())]).unwrap();
+        let (_,bytes,_)=crate::hybrid::build::build_lib2_project(project,"owned-callable-frame").unwrap();
+        let lib=LoadedLib::decode(&bytes).unwrap();
+        let next=LoadedLib::decode(&bytes).unwrap();
+        let factory=lib.image().methods.iter().find(|m|m.name=="make").unwrap();
+        let method=factory.code.unwrap().method as usize;
+        let thunk=lib.image().methods.iter().find(|m|m.name.starts_with(crate::ir::scoped_callable::OWNED_THUNK_PREFIX)&&m.params.len()==2).unwrap().handle;
+        let sig=ScopedCallableSig::from_owned_return(&crate::types::Type::Int(crate::types::IntTy::I64)).unwrap();
+        let borrowed=ScopedCallableSig::from_return(&crate::types::Type::Int(crate::types::IntTy::I64)).unwrap();
+        let mut table=HostHandleTable::new();
+        let escaped;
+        {
+            let mut host=HybridHost::new(&mut table,None,Some(lib.symbols())).with_lib(&lib);
+            host.enter_owner_frame(false);host.enter_owner_frame(false);
+            let first=host.make_scoped_callable(thunk,&[BcValue::I64(10),BcValue::I64(7)]).unwrap();
+            let result=host.finish_scoped_callable_result(method,BcValue::Ref(first)).unwrap();
+            let BcValue::Ref(output)=result else{panic!("owned result must be reference")};escaped=output;
+            assert_ne!(first,escaped);
+            assert!(host.reject_scoped_callable_escape(BcValue::Ref(escaped)).is_err());
+            host.leave_owner_frame(&Ok(result));
+            assert!(host.resolve_scoped_callable(first,sig).is_err());
+            assert_eq!(host.resolve_scoped_callable(escaped,sig).unwrap().2,vec![BcValue::I64(10),BcValue::I64(7)]);
+            assert!(host.resolve_scoped_callable(escaped,borrowed).is_err());
+            assert!(host.reject_scoped_callable_suspend().is_err());
+        }
+        {
+            let mut host=HybridHost::new(&mut table,None,Some(next.symbols())).with_lib(&next);
+            assert!(host.resolve_scoped_callable(escaped,sig).is_err(),"different pinned image namespace must not reuse callable");
+        }
+        let mut host=HybridHost::new(&mut table,None,Some(lib.symbols())).with_lib(&lib);
+        host.leave_owner_frame(&Ok(BcValue::I64(17)));
+        assert!(host.resolve_scoped_callable(escaped,sig).is_err());
         assert_eq!(host.handles.live(),0);
     }
 

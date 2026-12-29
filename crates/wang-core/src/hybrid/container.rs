@@ -57,6 +57,27 @@ const SECTION_PRIVATE_WIDE_POD:u8=21;
 const SECTION_PRIVATE_FIELD_SCOPE:u8=22;
 const SECTION_PRIVATE_NOMINAL_BOUND:u8=23;
 const SECTION_VERIFIED_VIRTUAL:u8=24;
+const SECTION_OWNED_CALLABLE:u8=25;
+const OWNED_CALLABLE_MARKER:&[u8]=b"wang.owned-callable/1";
+// Canonical method rows bind the new lifetime mode to the exact
+// ABI bytes and private thunk identity rather than just a feature bit.
+fn owned_callable_payload(image:&WangImage)->Option<Vec<u8>>{
+    let mut methods=image.methods.iter().filter(|m|m.has_owned_callable_abi()||m.name.starts_with(crate::ir::scoped_callable::OWNED_THUNK_PREFIX)).collect::<Vec<_>>();
+    if methods.is_empty(){return None;}
+    methods.sort_by_key(|m|m.handle.0);
+    let mut out=OWNED_CALLABLE_MARKER.to_vec();
+    out.extend_from_slice(&(methods.len() as u32).to_le_bytes());
+    for m in methods{
+        out.extend_from_slice(&m.handle.0.to_le_bytes());
+        out.extend_from_slice(&m.owner.0.to_le_bytes());
+        out.extend_from_slice(&m.flags.0.to_le_bytes());
+        out.extend_from_slice(&m.code.map_or(u32::MAX,|c|c.method).to_le_bytes());
+        out.extend_from_slice(&(m.name.len() as u32).to_le_bytes());out.extend_from_slice(m.name.as_bytes());
+        let abi=m.abi.canonical_bytes();
+        out.extend_from_slice(&(abi.len() as u32).to_le_bytes());out.extend_from_slice(&abi);
+    }
+    Some(out)
+}
 const PRIVATE_WIDE_POD_MARKER:&[u8]=b"wang.private-wide-pod/1";
 const SCOPED_CALLABLE_MARKER:&[u8]=b"wang.scoped-callable/1";
 const DELEGATE_ABI_MARKER:&[u8]=b"wang.delegate.abi/1";
@@ -840,6 +861,7 @@ impl Lib2Image {
         self.validate_delegate_abi()?;
         if self.image.methods.iter().any(|m|m.has_delegate_abi()){sections.push((SECTION_DELEGATE_ABI,DELEGATE_ABI_MARKER.to_vec()));}
         if self.image.methods.iter().any(|m|m.has_scoped_callable_abi()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK)){sections.push((SECTION_SCOPED_CALLABLE,SCOPED_CALLABLE_MARKER.to_vec()));}
+        if let Some(payload)=owned_callable_payload(&self.image){sections.push((SECTION_OWNED_CALLABLE,payload));}
         if let Some(payload)=private_wide_pod_section(&self.image)?{sections.push((SECTION_PRIVATE_WIDE_POD,payload));}
         if let Some(payload)=private_field_map::section(&self.image,self.program.as_ref())?{sections.push((SECTION_PRIVATE_FIELD_SCOPE,payload));}
         if let Some(payload)=super::nominal_bound_abi::section(&self.image,self.program.as_ref())?{sections.push((SECTION_PRIVATE_NOMINAL_BOUND,payload));}
@@ -914,11 +936,12 @@ impl Lib2Image {
         let mut record_v2_marker:Option<Vec<u8>>=None;
         let mut delegate_abi_marker=None;
         let mut scoped_callable_marker=None;
+        let mut owned_callable_marker=None;
         let mut private_wide_marker=None;
         let mut private_field_marker=None;
         let mut private_nominal_marker=None;
         let mut verified_virtual_marker=None;
-        let mut seen = [false; 25];
+        let mut seen = [false; 26];
         while r.remaining() > 0 {
             let id = r.u8()?;
             if id == 0 || id as usize >= seen.len() {
@@ -955,6 +978,7 @@ impl Lib2Image {
                 SECTION_RECORD_V2=>record_v2_marker=Some(payload.to_vec()),
                 SECTION_DELEGATE_ABI=>delegate_abi_marker=Some(payload.to_vec()),
                 SECTION_SCOPED_CALLABLE=>scoped_callable_marker=Some(payload.to_vec()),
+                SECTION_OWNED_CALLABLE=>owned_callable_marker=Some(payload.to_vec()),
                 SECTION_PRIVATE_WIDE_POD=>private_wide_marker=Some(payload.to_vec()),
                 SECTION_PRIVATE_FIELD_SCOPE=>private_field_marker=Some(payload.to_vec()),
                 SECTION_PRIVATE_NOMINAL_BOUND=>private_nominal_marker=Some(payload.to_vec()),
@@ -1125,6 +1149,13 @@ impl Lib2Image {
         let scoped=lib.image.methods.iter().any(|m|m.has_scoped_callable_abi()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK));
         if (scoped&&scoped_callable_marker.as_deref()!=Some(SCOPED_CALLABLE_MARKER))||(!scoped&&scoped_callable_marker.is_some()){
             return Err(Lib2Error::InvalidSchemaIdentities("required scoped callable marker missing, invalid or unexpected".into()));
+        }
+        let expected_owned=owned_callable_payload(&lib.image);
+        if owned_callable_marker.as_deref()!=expected_owned.as_deref() {
+            return Err(Lib2Error::InvalidSchemaIdentities("required owned callable feature rows missing, invalid or unexpected".into()));
+        }
+        if expected_owned.is_none()&&lib.code.methods.iter().any(|m|m.code.iter().any(|i|i.op==crate::hybrid::bytecode::Op::CallScopedCallable&&i.imm&crate::ir::scoped_callable::OWNED_SIGNATURE_BIT!=0)){
+            return Err(Lib2Error::InvalidSchemaIdentities("owned callable instruction without typed descriptor".into()));
         }
         let delegate_abi=lib.image.methods.iter().any(|m|m.has_delegate_abi());
         if (delegate_abi&&delegate_abi_marker.as_deref()!=Some(DELEGATE_ABI_MARKER))||(!delegate_abi&&delegate_abi_marker.is_some()){

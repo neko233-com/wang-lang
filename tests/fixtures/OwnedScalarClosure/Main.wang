@@ -1,0 +1,39 @@
+// Distinct owning snapshot value, independent of factory's activation.
+fn make(value:int64,bias:int64)->owned closure() -> int64 {
+    var current:int64=value;
+    const snapshot:owned closure() -> int64 = ()=>current+bias;
+    current=99;
+    return snapshot;
+}
+fn choose(left:owned closure() -> int64,right:owned closure() -> int64,first:bool)->owned closure() -> int64 {
+    if (first) { return left; }
+    return right;
+}
+fn apply(callable:owned closure() -> int64)->int64 { return callable(); }
+fn makeBits(value:uint64)->owned closure() -> uint64 {
+    const snapshot:owned closure() -> uint64 = ()=>value;
+    return snapshot;
+}
+fn makeFloat(value:float64)->owned closure() -> float64 {
+    const snapshot:owned closure() -> float64 = ()=>value;
+    return snapshot;
+}
+pub fn Probe()->int64 {
+    const first:owned closure() -> int64 = make(10,7);
+    const second:owned closure() -> int64 = make(20,3);
+    var current:owned closure() -> int64 = choose(first,second,true);
+    const copy:owned closure() -> int64 = current;
+    AssertEq(apply(current),17);
+    current=choose(first,second,false);
+    AssertEq(current(),23);
+    AssertEq(copy(),17);
+    AssertEq(first(),17);
+    AssertEq(second(),23);
+    const bits:owned closure() -> uint64 = makeBits(18446744073709551615);
+    AssertEq(bits(),18446744073709551615);
+    const floating:owned closure() -> float64 = makeFloat(Math.Float64FromBits(9223372036854775808));
+    AssertEq(Math.Float64ToBits(floating()),9223372036854775808);
+    return copy();
+}
+pub fn BorrowedProbe(seed:int64)->int64 { const local:closure()->int64=()=>seed; return local(); }
+fn main() { AssertEq(Probe(),17); AssertEq(BorrowedProbe(5),5); Io.Println("owned scalar closure passed"); }

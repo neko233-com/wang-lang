@@ -1475,7 +1475,7 @@ impl Program {
                 Some(dst)
             }
             Op::ScopedCallableRef{dst,module,ref name,ref args,signature,capture_signature,..}=>{
-                if kind(dst)?!=Kind::Ref||!name.starts_with(crate::ir::scoped_callable::THUNK_PREFIX){return None;}
+                if kind(dst)?!=Kind::Ref||!signature.matches_thunk(name){return None;}
                 let target=project.functions.get(&format!("m{module}::{name}"))?;
                 if signature.capture_signature(&target.params.iter().map(|(_,t)|t.clone()).collect::<Vec<_>>())!=Some(capture_signature)||target.ret!=signature.result().ty()||args.len()!=usize::from(capture_signature.arity()){return None;}
                 for (&reg,scalar) in args.iter().zip(capture_signature.params()){if !kind_compatible(read(reg)?,Kind::of(&scalar.ty())?){return None;}}

@@ -93,3 +93,26 @@ fn wide_generic_copy_instances_keep_hidden_sret_and_private_symbols(){
         assert!(!meta.entries.entries().iter().any(|e|e.key().name_hash==wang_core::hybrid::abi::fnv1a64(name.as_bytes())));
     }
 }
+
+#[test]
+fn owned_callable_native_stack_copy_sret_and_local_symbols(){
+    let build=crate::tests::in_memory_build(include_str!("../../../tests/fixtures/OwnedScalarClosure/Main.wang"));
+    let compiler=AotCompiler::new(&build,false,None,Vec::new(),false).unwrap();
+    for name in ["make","choose","makeBits","makeFloat"]{
+        let f=&compiler.program.functions[&format!("m0::{name}")];
+        assert_eq!(compiler.wide_local_words(&f.ret),Some(10));
+        let signature=signature_for(f,&compiler).unwrap();
+        assert_eq!(signature.params.len(),f.params.len()+1);
+        assert_eq!(signature.params[0].value_type,types::I64);
+        assert!(signature.returns.is_empty(),"owning closure cannot return an expiring native stack pointer");
+    }
+    let names=compiler.program.functions.values().filter(|f|compiler.has_private_wide_call(f)||wang_core::ir::scoped_callable::thunk_name(&f.name)).map(|f|(f.name.clone(),symbol_for(&f.key))).collect::<Vec<_>>();
+    let (bytes,_,whm)=compiler.compile().unwrap();
+    let file=object::File::parse(bytes.as_slice()).unwrap();
+    let meta=AotHybridMeta::decode(&whm).unwrap();
+    for (name,symbol) in names{
+        let emitted=file.symbols().find(|s|s.name().ok().is_some_and(|n|n.trim_start_matches('_')==symbol)).unwrap();
+        assert!(emitted.is_definition()&&emitted.scope()==SymbolScope::Compilation,"{name}");
+        assert!(!meta.entries.entries().iter().any(|e|e.key().name_hash==wang_core::hybrid::abi::fnv1a64(name.as_bytes())));
+    }
+}

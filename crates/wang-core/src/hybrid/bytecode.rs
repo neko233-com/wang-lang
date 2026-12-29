@@ -1819,6 +1819,8 @@ pub trait VmHost {
     fn make_scoped_callable(&mut self,_method:MethodHandle,_captures:&[Value])->Result<u64,VmError>{Err(VmError::Native("scoped callable host unsupported".into()))}
     fn resolve_scoped_callable(&mut self,_handle:u64,_signature:crate::ir::scoped_callable::ScopedCallableSig)->Result<(usize,crate::ir::delegate::DelegateSig,Vec<Value>),VmError>{Err(VmError::Native("scoped callable host unsupported".into()))}
     fn reject_scoped_callable_escape(&mut self,_value:Value)->Result<(),VmError>{Ok(())}
+    fn reject_callable_escape_args(&mut self,args:&[Value])->Result<(),VmError>{for v in args{self.reject_scoped_callable_escape(*v)?;}Ok(())}
+    fn finish_scoped_callable_result(&mut self,_method:usize,value:Value)->Result<Value,VmError>{self.reject_scoped_callable_escape(value)?;Ok(value)}
     fn reject_scoped_callable_suspend(&mut self)->Result<(),VmError>{Ok(())}
     fn validate_delegate_args(&mut self,_method:usize,_args:&[Value])->Result<(),VmError>{Ok(())}
     fn validate_delegate_return(&mut self,_method:usize,_value:Value)->Result<(),VmError>{Ok(())}
@@ -5036,7 +5038,7 @@ fn run_method_state(
         Err(error)=>Err(error),
     };
     let result=match result{
-        Ok(value@Value::Ref(_))=>host.reject_scoped_callable_escape(value).and_then(|_|host.finish_private_wide_result(method_index,value)),
+        Ok(value@Value::Ref(_))=>host.finish_scoped_callable_result(method_index,value).and_then(|value|host.finish_private_wide_result(method_index,value)),
         Err(VmError::Thrown(value@Value::Ref(_)))=>match host.reject_scoped_callable_escape(value).and_then(|_|host.reject_private_wide_throw(value)){Ok(())=>Err(VmError::Thrown(value)),Err(error)=>Err(error)},
         Err(error@VmError::Suspend(_))=>match host.reject_scoped_callable_suspend(){Ok(())=>Err(error),Err(blocked)=>Err(blocked)},
         other=>other,
@@ -5350,8 +5352,10 @@ fn run_body(
                 regs[a] = Value::I64(i64::from(held));
             }
             Op::CallIndirect => {
+                host.reject_callable_escape_args(&[regs[b]])?;
                 let target = expect_ref_opt(regs[b])?;
                 let call_args = regs[c..c + ins.imm as usize].to_vec();
+                host.reject_callable_escape_args(&call_args)?;
                 let value = host.call_native(MethodHandle(target as u32), &call_args)?;
                 regs[a] = value;
             }
@@ -5401,12 +5405,14 @@ fn run_body(
             }
             Op::CallNative => {
                 let call_args = regs[b..b + c].to_vec();
+                host.reject_callable_escape_args(&call_args)?;
                 let value = host.call_native(MethodHandle(ins.imm), &call_args)?;
                 // 签名已在验证期检查；Void 返回时结果寄存器不会被读取。
                 regs[a] = value;
             }
             Op::CallVirtual => {
                 let call_args = regs[b..b + c].to_vec();
+                host.reject_callable_escape_args(&call_args)?;
                 let receiver = call_args.first().copied().ok_or(VmError::TypeFault {
                     expected: RegType::Ref,
                     found: RegType::Void,
@@ -5454,6 +5460,7 @@ fn run_body(
                     continue;
                 }
                 let call_args = regs[b..b + c].to_vec();
+                host.reject_callable_escape_args(&call_args)?;
                 if resume_skip == Some(pc) {
                     resume_skip = None;
                 } else if *depth == 1 && is_suspendable_await(ins.imm) {
@@ -5564,10 +5571,12 @@ fn run_body(
             Op::TaskLaunch | Op::TaskLaunchAsync | Op::TaskLaunchWith => {
                 let resumable = ins.op == Op::TaskLaunchAsync;
                 let detached = ins.detached_task();
+                host.reject_callable_escape_args(&[regs[b]])?;
                 let function = expect_ref_opt(regs[b])?;
                 let start = ins.task_base();
                 let with_token = ins.op == Op::TaskLaunchWith;
                 let token = if with_token { Some(expect_ref_opt(regs[start])?) } else { None };
+                host.reject_callable_escape_args(&regs[start..start+c])?;
                 let worker_args = regs[start + usize::from(with_token)..start + c].to_vec();
                 let handle = if detached {
                     host.spawn_detached_task(function, worker_args.clone(), token, unit, method_codes)
@@ -5597,7 +5606,7 @@ fn run_body(
             Op::SetGlobalI32 => host.set_global(ins.imm, regs[a])?,
             Op::SetGlobalI64 => host.set_global(ins.imm, regs[a])?,
             Op::SetGlobalF64 => host.set_global(ins.imm, regs[a])?,
-            Op::SetGlobalRef => host.set_global(ins.imm, regs[a])?,
+            Op::SetGlobalRef => {host.reject_callable_escape_args(&[regs[a]])?;host.set_global(ins.imm, regs[a])?;},
             Op::Ret => {
                 if ins.b == 0 {
                     return Ok(Value::I64(0));
@@ -5617,6 +5626,7 @@ fn run_body(
             Op::SetField => {
                 let obj = expect_ref(regs[a])?;
                 host.authorize_field(method_index,obj,FieldHandle(ins.imm))?;
+                host.reject_callable_escape_args(&[regs[b]])?;
                 host.set_field(obj, FieldHandle(ins.imm), regs[b])?;
             }
             Op::IsNull => {
@@ -5632,6 +5642,7 @@ fn run_body(
                 let variant = sum_variant(layout, ins.c)
                     .ok_or(BytecodeError::BadTag(ins.c))?;
                 let payload = sum_payload_reg(layout, variant).map(|_| regs[b]);
+                if let Some(v)=payload{host.reject_callable_escape_args(&[v])?;}
                 regs[a] = host.inline_sum_make(layout.code(), u32::from(ins.c), payload)?;
             }
             Op::SumVariant => {

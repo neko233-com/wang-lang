@@ -345,7 +345,7 @@ fn serialize_type_ref(ty: &TypeRef) -> Value {
             "name": name,
             "args": args.iter().map(serialize_type_ref).collect::<Vec<_>>(),
         }),
-        TypeRefKind::Function { params, ret, scoped } => json!({"kind":if *scoped{"closure"}else{"function"},"params":params.iter().map(serialize_type_ref).collect::<Vec<_>>(),"return":serialize_type_ref(ret)}),
+        TypeRefKind::Function { params, ret, scoped, owned } => json!({"kind":if *owned{"owned_closure"}else if *scoped{"closure"}else{"function"},"params":params.iter().map(serialize_type_ref).collect::<Vec<_>>(),"return":serialize_type_ref(ret)}),
         TypeRefKind::Array(element) => json!({
             "kind": "array",
             "element": serialize_type_ref(element),

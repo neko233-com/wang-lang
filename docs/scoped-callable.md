@@ -58,3 +58,5 @@ The original compiler receipt above preceded the separately merged Wang 1.0.10 i
 - Scoped integration3/3 + typed named-delegate integration3/3, including a forged renamed ordinary method with contradictory program-name mirror refused. Exact final strict scoped fixture passes VM/WBC/native1/1 each (unsupported0), ownership okay. No broad platform or P0-domain claim.
 
 1.0.10 合并后的独立复验通过；随后修复对象符号实际局部链接及 WBC 执行路径的挂起守卫。真实私有句柄创建后注入伪造挂起结果，实际字节码调度拒绝并清理创建帧，旧句柄失效；不是并发调度器真实挂起的性能证明。最终 core callable3/3、AOT 对象符号1/1、相邻集成6/6、strict VM/WBC/native 各1/1。
+
+For explicit owning scalar snapshots that can return through a private factory, see [owned closure](owned-callable.md). This is a distinct lifetime mode; the borrowed creator-frame contract above has not changed.

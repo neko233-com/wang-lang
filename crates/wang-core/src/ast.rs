@@ -288,7 +288,7 @@ pub enum TypeRefKind {
         name: String,
         args: Vec<TypeRef>,
     },
-    Function { params: Vec<TypeRef>, ret: Box<TypeRef>, scoped:bool },
+    Function { params: Vec<TypeRef>, ret: Box<TypeRef>, scoped:bool, owned:bool },
     Array(Box<TypeRef>),
     FixedArray {
         element: Box<TypeRef>,
@@ -337,7 +337,7 @@ impl TypeRef {
                     )
                 }
             }
-            TypeRefKind::Function { params, ret, scoped } => format!("{}({}) -> {}", if *scoped{"closure"}else{"fn"}, params.iter().map(TypeRef::display).collect::<Vec<_>>().join(", "), ret.display()),
+            TypeRefKind::Function { params, ret, scoped, owned } => format!("{}({}) -> {}", if *owned{"owned closure"}else if *scoped{"closure"}else{"fn"}, params.iter().map(TypeRef::display).collect::<Vec<_>>().join(", "), ret.display()),
             TypeRefKind::Array(inner) => format!("[{}]", inner.display()),
             TypeRefKind::FixedArray { element, length, .. } => {
                 format!("[{}; {length}]", element.display())

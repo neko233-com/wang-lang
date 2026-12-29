@@ -443,6 +443,7 @@ fn is_handle_type(ty: &Type) -> bool {
             | Type::TypeParam
             | Type::Fn(_, _)
             | Type::ScopedCallable(_)
+            | Type::OwnedCallable(_)
     )
 }
 
@@ -557,9 +558,9 @@ fn authored_function_linkage(f: &FnDef) -> Linkage {
     let internal_payload = f.has_payload_signature();
     // These signatures carry private compiler-only pointers/borrowed
     // creator environments, never externally callable object symbols.
-    let internal_callable=f.name.starts_with(wang_core::ir::scoped_callable::THUNK_PREFIX)
-        || matches!(f.ret,Type::Fn(..)|Type::ScopedCallable(_))
-        || f.params.iter().any(|(_,ty)|matches!(ty,Type::Fn(..)|Type::ScopedCallable(_)));
+    let internal_callable=wang_core::ir::scoped_callable::thunk_name(&f.name)
+        || matches!(f.ret,Type::Fn(..)|Type::ScopedCallable(_)|Type::OwnedCallable(_))
+        || f.params.iter().any(|(_,ty)|matches!(ty,Type::Fn(..)|Type::ScopedCallable(_)|Type::OwnedCallable(_)));
     let internal_float_vector = f.ret == Type::Float32x4
         || f.params.iter().any(|(_, ty)| *ty == Type::Float32x4);
     if f.take_params.is_empty() && f.mutable_params.is_empty()

@@ -3,7 +3,7 @@
 use super::*;
 use wang_core::ir::{
     delegate::DelegateSig,
-    scoped_callable::{ScopedCallableSig,NATIVE_ENV_BYTES,THUNK_POINTER_OFFSET,CAPTURE_OFFSET,THUNK_PREFIX},
+    scoped_callable::{ScopedCallableSig,NATIVE_ENV_BYTES,THUNK_POINTER_OFFSET,CAPTURE_OFFSET},
 };
 use cranelift_codegen::ir::{StackSlotData,StackSlotKind};
 
@@ -11,7 +11,7 @@ impl AotCompiler<'_>{
     fn callable_env_thunk(&mut self,key:&str,capture_sig:DelegateSig,signature:ScopedCallableSig)->Result<FuncId,String>{
         if let Some(id)=self.closure_thunk_ids.get(key).copied(){return Ok(id);}
         let f=self.program.functions.get(key).ok_or("missing scoped callable function")?;
-        if !f.name.starts_with(THUNK_PREFIX)||signature.capture_signature(&f.params.iter().map(|(_,t)|t.clone()).collect::<Vec<_>>())!=Some(capture_sig)||f.ret!=signature.result().ty(){return Err("invalid exact scoped callable target".into());}
+        if !signature.matches_thunk(&f.name)||signature.capture_signature(&f.params.iter().map(|(_,t)|t.clone()).collect::<Vec<_>>())!=Some(capture_sig)||f.ret!=signature.result().ty(){return Err("invalid exact scoped callable target".into());}
         let (target,target_sig)=self.funcs.get(key).cloned().ok_or("scoped callable target not declared")?;
         let ptr=self.module.target_config().pointer_type();
         if ptr!=types::I64{return Err("scoped callable requires checked 64-bit native target".into());}

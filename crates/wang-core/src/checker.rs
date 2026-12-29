@@ -1016,6 +1016,7 @@ fn check_profile(
         delegate_operand_root:None,
         scoped_callable_operand:None,
         scoped_callable_creations:0,
+        owned_callable_sites:0,
         runtime_delegate_context:false,
         lambda_counter: 0,
         pending_lambdas: Vec::new(),
@@ -1384,6 +1385,7 @@ struct Checker {
     delegate_operand_root:Option<ExprId>,
     scoped_callable_operand:Option<ExprId>,
     scoped_callable_creations:usize,
+    owned_callable_sites:usize,
     runtime_delegate_context:bool,
     lambda_counter: usize,
     pending_lambdas: Vec<String>,
@@ -1860,7 +1862,7 @@ impl Checker {
             } else {
                 self.resolve_type(&field.ty, module)
             };
-            if matches!(ty,Type::ScopedCallable(_)){self.error_code(module,field.span,"E_SCOPED_CALLABLE_ESCAPE","fields cannot contain borrowed callable types");}
+            if matches!(ty,Type::ScopedCallable(_)|Type::OwnedCallable(_)){self.error_code(module,field.span,"E_SCOPED_CALLABLE_ESCAPE","fields cannot contain borrowed callable types");}
             if matches!(ty,Type::Fn(..)){self.error_code(module,field.span,"E_DELEGATE_ABI","fields cannot contain function types");}
             if decl.is_value
                 && !ty.is_error()
@@ -2313,7 +2315,7 @@ impl Checker {
             return;
         }
         let declared = decl.ty.as_ref().map(|t| self.resolve_type(t, module));
-        if declared.as_ref().is_some_and(|ty|matches!(ty,Type::ScopedCallable(_))){self.error_code(module,decl.span,"E_SCOPED_CALLABLE_ESCAPE","globals cannot store borrowed callable types");}
+        if declared.as_ref().is_some_and(|ty|matches!(ty,Type::ScopedCallable(_)|Type::OwnedCallable(_))){self.error_code(module,decl.span,"E_SCOPED_CALLABLE_ESCAPE","globals cannot store borrowed callable types");}
         if declared.as_ref().is_some_and(|ty|matches!(ty,Type::Fn(..))){
             self.error_code(module,decl.span,"E_DELEGATE_ABI","function values cannot be stored in globals");
         }
@@ -2522,6 +2524,7 @@ impl Checker {
         self.delegate_operand_root=None;
         self.scoped_callable_operand=None;
         self.scoped_callable_creations=0;
+        self.owned_callable_sites=0;
         self.runtime_delegate_context=!f.is_async&&!f.is_extern&&f.type_params.is_empty()&&f.generic_instance.is_none()
             &&!f.name.starts_with('$')&&f.key==format!("m{}::{}",f.module,f.name)
             &&f.annotations.iter().all(|annotation|annotation.name=="Test");
@@ -2781,10 +2784,10 @@ impl Checker {
 
     fn resolve_type_inner(&mut self, tr: &TypeRef, module: usize) -> Type {
         match &tr.kind {
-            TypeRefKind::Function { params, ret, scoped } => {
+            TypeRefKind::Function { params, ret, scoped, owned } => {
                 if *scoped{
                     let result=self.resolve_type(ret,module);
-                    if params.is_empty()&&crate::ir::scoped_callable::ScopedCallableSig::from_return(&result).is_some(){return Type::ScopedCallable(Box::new(result));}
+                    if params.is_empty()&&crate::ir::scoped_callable::ScopedCallableSig::from_return(&result).is_some(){return if *owned{Type::OwnedCallable(Box::new(result))}else{Type::ScopedCallable(Box::new(result))};}
                     self.error_code(module,tr.span,"E_SCOPED_CALLABLE_SIGNATURE","closure() requires zero parameters and one exact primitive scalar return");
                     return Type::Error;
                 }
@@ -3322,6 +3325,8 @@ impl Checker {
                         );
                     }
                     self.set_type(target.id, target_ty);
+                } else if matches!(target_ty,Type::OwnedCallable(_)) {
+                    self.check_owned_callable_operand(value,&target_ty);
                 } else {
                     self.check_expr(value, Some(&target_ty));
                 }
@@ -3415,6 +3420,8 @@ impl Checker {
                     let expected = (self.current_ret != Type::Any).then(|| self.current_ret.clone());
                     let actual = if matches!(self.current_ret,Type::Fn(..)){
                         let value=self.check_delegate_operand(v,expected.as_ref());self.mark_delegate_operand(v,&value);value
+                    }else if matches!(self.current_ret,Type::OwnedCallable(_)){
+                        self.check_owned_callable_operand(v,expected.as_ref().unwrap())
                     }else{self.check_expr(v,expected.as_ref())};
                     self.reject_local_view_escape(v, &actual, "returned from a function");
                     if self.current_ret == Type::Any && self.is_record(&actual) {
@@ -3678,6 +3685,15 @@ impl Checker {
 
     fn check_expr_context(&mut self, e: &Expr, expected: Option<&Type>, context: ExprContext) -> Type {
         let actual = self.check_expr_inner(e, expected, context);
+        if matches!(actual,Type::OwnedCallable(_))
+            &&(self.scoped_callable_operand!=Some(e.id)||expected.is_none_or(|t|*t!=actual)||!self.runtime_delegate_context||self.in_global_init||self.loop_depth!=0){
+            self.error_code(self.current_module,e.span,"E_OWNED_CALLABLE_ESCAPE","owned callable values require an exact local binding, direct private parameter or return");
+            self.set_type(e.id,Type::Error);return Type::Error;
+        }
+        if matches!(&actual,Type::Fn(params,ret) if matches!(ret.as_ref(),Type::OwnedCallable(_))||params.iter().any(|t|matches!(t,Type::OwnedCallable(_)))){
+            self.error_code(self.current_module,e.span,"E_OWNED_CALLABLE_ESCAPE","owned callable boundaries are private direct functions, not first-class function targets");
+            self.set_type(e.id,Type::Error);return Type::Error;
+        }
         if matches!(actual,Type::Fn(..))&&matches!(e.kind,ExprKind::Call{..})&&
             (self.delegate_operand_root!=Some(e.id)||expected.is_some_and(|t|*t!=actual)){
             self.error_code(self.current_module,e.span,"E_DELEGATE_ESCAPE","typed delegate results require a checked local, parameter or return boundary");
@@ -3907,7 +3923,7 @@ impl Checker {
                         return Type::Error;
                     }
                     let ty = local.ty.clone();
-                    if matches!(ty,Type::ScopedCallable(_))&&self.scoped_callable_operand!=Some(e.id){
+                    if matches!(ty,Type::ScopedCallable(_)|Type::OwnedCallable(_))&&self.scoped_callable_operand!=Some(e.id){
                         self.error_code(module,e.span,"E_SCOPED_CALLABLE_ESCAPE","scoped callable may only be invoked or synchronously borrowed by an exact private typed parameter");return Type::Error;
                     }
                     if local.runtime_delegate&&self.allow_delegate_read==0{
@@ -5505,7 +5521,8 @@ impl Checker {
         }
         for (i, arg) in args.iter().enumerate() {
             if let Some((_, ty)) = f.params.get(i) {
-                if matches!(ty,Type::ScopedCallable(_)){self.check_callable_arg(arg,ty);}
+                if matches!(ty,Type::OwnedCallable(_)){self.check_owned_callable_operand(arg,ty);}
+                else if matches!(ty,Type::ScopedCallable(_)){self.check_callable_arg(arg,ty);}
                 else if matches!(ty,Type::Fn(..)) {
                     if !self.runtime_delegate_context||self.in_global_init{self.error_code(self.current_module,arg.span,"E_DELEGATE_CONTEXT","typed delegate calls require an ordinary synchronous free function");}
                     let actual=self.check_delegate_operand(arg,Some(ty));
@@ -8790,7 +8807,7 @@ fn assignable(from: &Type, to: &Type) -> bool {
         // needs an explicit checked `as`. Generic erasure is bidirectional
         // only outside the typed boundaries checked above.
         (Void, Any | TypeParam) => false,
-        (ScopedCallable(_),_)|(_,ScopedCallable(_))=>false,
+        (ScopedCallable(_),_)|(_,ScopedCallable(_))|(OwnedCallable(_),_)|(_,OwnedCallable(_))=>false,
         (_, Any) => true,
         (TypeParam, _) | (_, TypeParam) => true,
         (List(inner), ReadOnlyList(view)) | (Array(inner), ReadOnlyList(view)) => {

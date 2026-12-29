@@ -11,23 +11,32 @@ use crate::{
 pub const MAX_CAPTURES:usize=4;
 pub const MAX_CREATOR_SITES:usize=4;
 pub const THUNK_PREFIX:&str="$wang-scoped-callable$";
+pub const OWNED_THUNK_PREFIX:&str="$wang-owned-callable$";
+pub const OWNED_SIGNATURE_BIT:u32=1<<31;
+pub const MAX_OWNED_FRAME_VALUES:usize=64;
+pub fn thunk_name(name:&str)->bool{name.starts_with(THUNK_PREFIX)||name.starts_with(OWNED_THUNK_PREFIX)}
 pub const NATIVE_ENV_BYTES:u32=40; // thunk pointer plus 4 exact scalar lanes
 pub const THUNK_POINTER_OFFSET:i32=0;
 pub const CAPTURE_OFFSET:i32=8;
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq,Hash)]
-pub struct ScopedCallableSig(DelegateSig);
+pub struct ScopedCallableSig(DelegateSig,bool);
 
 impl ScopedCallableSig {
     pub fn from_return(ret:&Type)->Option<Self>{
         let sig=DelegateSig::from_type(&Type::Fn(Vec::new(),Box::new(ret.clone())))?;
-        (sig.ret()!=DelegateScalar::Void).then_some(Self(sig))
+        (sig.ret()!=DelegateScalar::Void).then_some(Self(sig,false))
     }
     pub fn decode(code:u32)->Option<Self>{
-        let sig=DelegateSig::decode(code)?;
-        (sig.arity()==0&&sig.ret()!=DelegateScalar::Void).then_some(Self(sig))
+        let owned=code&OWNED_SIGNATURE_BIT!=0;
+        let sig=DelegateSig::decode(code&!OWNED_SIGNATURE_BIT)?;
+        (sig.arity()==0&&sig.ret()!=DelegateScalar::Void).then_some(Self(sig,owned))
     }
-    pub fn code(self)->u32{self.0.code()}
+    pub fn code(self)->u32{self.0.code()|if self.1{OWNED_SIGNATURE_BIT}else{0}}
+    pub fn owned(self)->bool{self.1}
+    pub fn from_owned_return(ret:&Type)->Option<Self>{Self::from_return(ret).map(|sig|Self(sig.0,true))}
+    pub fn from_type(ty:&Type)->Option<Self>{match ty{Type::ScopedCallable(ret)=>Self::from_return(ret),Type::OwnedCallable(ret)=>Self::from_owned_return(ret),_=>None}}
+    pub fn matches_thunk(self,name:&str)->bool{if self.owned(){name.starts_with(OWNED_THUNK_PREFIX)}else{name.starts_with(THUNK_PREFIX)}}
     pub fn result(self)->DelegateScalar{self.0.ret()}
     pub fn from_capture_signature(signature:DelegateSig)->Option<Self>{
         Self::from_return(&signature.ret().ty())
@@ -42,7 +51,7 @@ impl ScopedCallableSig {
 /// private scalar thunks with the reserved flag and name may own captures.
 /// This predicate will be called by the loaded image and runtime.
 pub fn verified_thunk(def:&MethodDef)->Option<DelegateSig>{
-    if !def.name.starts_with(THUNK_PREFIX)
+    if !thunk_name(&def.name)
         || !def.flags.contains(MethodFlags::SCOPED_CALLABLE_THUNK)
         || !def.flags.contains(MethodFlags::STATIC)
         || def.flags.0&(MethodFlags::EXPORTED|MethodFlags::VIRTUAL|MethodFlags::HOT_UPDATABLE|MethodFlags::SOURCE_ONLY|MethodFlags::NATIVE)!=0

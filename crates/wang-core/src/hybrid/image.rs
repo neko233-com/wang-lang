@@ -375,6 +375,10 @@ pub struct MethodDef {
 impl MethodDef {
     pub fn has_private_nominal_bound(&self)->bool{self.flags.contains(MethodFlags::PRIVATE_NOMINAL_BOUND)}
     pub fn has_private_wide_pod_abi(&self)->bool{matches!(self.abi.ret,AbiType::PrivateWidePod(_))||self.abi.params.iter().any(|a|matches!(a,AbiType::PrivateWidePod(_)))}
+    pub fn has_owned_callable_abi(&self)->bool{
+        std::iter::once(&self.ret).chain(self.params.iter()).any(|t| matches!(t,TypeRef::ScopedCallable(code) if code&crate::ir::scoped_callable::OWNED_SIGNATURE_BIT!=0))
+            ||std::iter::once(&self.abi.ret).chain(self.abi.params.iter()).any(|t|matches!(t,AbiType::ScopedCallable(code) if code&crate::ir::scoped_callable::OWNED_SIGNATURE_BIT!=0))
+    }
     pub fn has_scoped_callable_abi(&self)->bool{
         self.ret.contains_scoped_callable()||self.params.iter().any(TypeRef::contains_scoped_callable)||matches!(self.abi.ret,AbiType::ScopedCallable(_))||self.abi.params.iter().any(|t|matches!(t,AbiType::ScopedCallable(_)))
     }
@@ -517,16 +521,19 @@ impl WangImage {
                 return Err(ImageError::DuplicateMethod(m.handle.0));
             }
             let scoped_thunk=m.flags.contains(MethodFlags::SCOPED_CALLABLE_THUNK);
-            if scoped_thunk||m.name.starts_with(crate::ir::scoped_callable::THUNK_PREFIX){
+            if scoped_thunk||crate::ir::scoped_callable::thunk_name(&m.name){
                 if crate::ir::scoped_callable::verified_thunk(m).is_none()||m.code.is_none_or(|c|c.unit!=0||code_counts.get(&(c.unit,c.method))!=Some(&1))||self.exports.iter().any(|e|e.kind==ExportKind::Method&&e.handle==m.handle.0){
                     return Err(ImageError::DelegateBoundary(m.handle.0));
                 }
             }
             if m.has_scoped_callable_abi(){
                 let scalar=|t:&TypeRef,a:AbiType|matches!((t,a),(TypeRef::Void,AbiType::Void)|(TypeRef::Bool,AbiType::Scalar(AbiScalar::Bool))|(TypeRef::I8,AbiType::Scalar(AbiScalar::I8))|(TypeRef::I16,AbiType::Scalar(AbiScalar::I16))|(TypeRef::I32,AbiType::Scalar(AbiScalar::I32))|(TypeRef::I64,AbiType::Scalar(AbiScalar::I64))|(TypeRef::U8,AbiType::Scalar(AbiScalar::U8))|(TypeRef::U16,AbiType::Scalar(AbiScalar::U16))|(TypeRef::U32,AbiType::Scalar(AbiScalar::U32))|(TypeRef::U64,AbiType::Scalar(AbiScalar::U64))|(TypeRef::F32,AbiType::Scalar(AbiScalar::F32))|(TypeRef::F64,AbiType::Scalar(AbiScalar::F64)));
-                let valid=|t:&TypeRef,a:AbiType|match (t,a){(TypeRef::ScopedCallable(code),AbiType::ScopedCallable(other))=>*code==other&&crate::ir::scoped_callable::ScopedCallableSig::decode(*code).is_some(),_=>*t!=TypeRef::Void&&scalar(t,a)};
+                let owned=m.has_owned_callable_abi();
+                let valid=|t:&TypeRef,a:AbiType|match (t,a){(TypeRef::ScopedCallable(code),AbiType::ScopedCallable(other))=>*code==other&&crate::ir::scoped_callable::ScopedCallableSig::decode(*code).is_some_and(|sig|sig.owned()==owned),_=>*t!=TypeRef::Void&&scalar(t,a)};
+                let valid_ret=scalar(&m.ret,m.abi.ret)||(owned&&matches!(m.ret,TypeRef::ScopedCallable(_))&&valid(&m.ret,m.abi.ret));
+                if owned&&m.params.iter().filter(|t|matches!(t,TypeRef::ScopedCallable(_))).count()>4{return Err(ImageError::DelegateBoundary(m.handle.0));}
                 if scoped_thunk||!m.flags.contains(MethodFlags::STATIC)||m.flags.0&(MethodFlags::EXPORTED|MethodFlags::HOT_UPDATABLE|MethodFlags::NATIVE|MethodFlags::SOURCE_ONLY|MethodFlags::VIRTUAL)!=0||
-                    m.code.is_none_or(|c|c.unit!=0||code_counts.get(&(c.unit,c.method))!=Some(&1))||m.params.len()!=m.abi.params.len()||!scalar(&m.ret,m.abi.ret)||!m.params.iter().zip(&m.abi.params).all(|(t,a)|valid(t,*a))||
+                    m.code.is_none_or(|c|c.unit!=0||code_counts.get(&(c.unit,c.method))!=Some(&1))||m.params.len()!=m.abi.params.len()||!valid_ret||!m.params.iter().zip(&m.abi.params).all(|(t,a)|valid(t,*a))||
                     self.exports.iter().any(|e|e.kind==ExportKind::Method&&e.handle==m.handle.0){return Err(ImageError::DelegateBoundary(m.handle.0));}
             }
             if m.has_delegate_abi(){

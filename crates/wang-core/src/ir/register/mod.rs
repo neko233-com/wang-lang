@@ -54,7 +54,7 @@ impl Kind {
             Type::PayloadEnum(_) => Some(Self::PayloadEnum),
             Type::InlineSum(_) | Type::RcOption(_) => Some(Self::InlineSum),
             Type::Str => Some(Self::Str),
-            Type::Any | Type::Fn(_, _) | Type::ScopedCallable(_) => Some(Self::Ref),
+            Type::Any | Type::Fn(_, _) | Type::ScopedCallable(_) | Type::OwnedCallable(_) => Some(Self::Ref),
             Type::Rc(_) | Type::Arc(_) | Type::Weak(_) => Some(Self::Ref),
             Type::Arena | Type::ArenaRef(_) => Some(Self::Ref),
             Type::Struct(_) => Some(Self::Ref),

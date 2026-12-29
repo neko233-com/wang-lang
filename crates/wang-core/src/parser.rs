@@ -1028,9 +1028,11 @@ impl Parser {
     }
 
     fn parse_type(&mut self) -> TypeRef {
-        let scoped=matches!(self.peek(),TokenKind::Ident(name) if name=="closure")&&matches!(self.tokens.get(self.pos+1).map(|t|&t.kind),Some(TokenKind::LParen));
+        let owned=matches!(self.peek(),TokenKind::Ident(name) if name=="owned")&&matches!(self.tokens.get(self.pos+1).map(|t|&t.kind),Some(TokenKind::Ident(name)) if name=="closure")&&matches!(self.tokens.get(self.pos+2).map(|t|&t.kind),Some(TokenKind::LParen));
+        let scoped=owned||(matches!(self.peek(),TokenKind::Ident(name) if name=="closure")&&matches!(self.tokens.get(self.pos+1).map(|t|&t.kind),Some(TokenKind::LParen)));
         if self.at(&TokenKind::Fn)||scoped {
             let start = self.advance().span;
+            if owned { self.advance(); }
             self.expect(&TokenKind::LParen, "expected `(` after callable type");
             let mut params = Vec::new();
             if !self.at(&TokenKind::RParen) {
@@ -1043,7 +1045,7 @@ impl Parser {
             self.expect(&TokenKind::Arrow, "expected `->` and return type");
             let ret = Box::new(self.nested(Self::parse_type));
             let span = start.join(ret.span);
-            return TypeRef { kind: TypeRefKind::Function { params, ret, scoped }, span };
+            return TypeRef { kind: TypeRefKind::Function { params, ret, scoped, owned }, span };
         }
         if self.at(&TokenKind::LBracket) {
             let start = self.advance().span;
