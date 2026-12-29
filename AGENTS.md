@@ -21,6 +21,8 @@
 
 ## 0.0.1 Language and API reference
 
+- **语言设计与代码规范（必须先读）**：遵守 [Wang 语言设计与代码规范](docs/style-guide.md)。禁止内部类及任何嵌套类型声明；类型定义仅在模块顶层。公开 API、类型、注解与一方文件使用 PascalCase；保留大小写决定的私有可见性，不得批量重命名造成暴露。新增语法、语义或 ABI 必须先明确规格、拒绝边界、受影响后端与迁移，不以编译通过冒充实现。
+
 - Use English-first identifiers, source comments, and diagnostic text for new compiler, standard-library, editor, and tooling code. Preserve intentional localized sample strings, translation assets, Unicode cases, and tests. Do not mass-translate existing fixtures.
 - Generate the English and Simplified Chinese API reference from a single compiler-derived declaration inventory plus keyed bilingual semantic metadata. Signatures and stable IDs belong to the compiler; translations never define an independent signature. Keep metadata gaps explicit and distinguish structural generation from curated semantic descriptions. Run `pwsh -NoProfile -File ./scripts/build-site.ps1 -DocsOnly` locally; `scripts/build-api-reference.ps1 -Audit` reports missing locale entries and strict build/check rejects them. See [API reference guide](docs/api/README.md).
 - GitHub Linguist recognition is a separate upstream review and deployment: keep `source.wang` grammar updated, submit real licensed samples and honest usage evidence in the existing [Linguist PR #8446](https://github.com/github-linguist/linguist/pull/8446). English-first source and bilingual docs are Wang conventions, not Linguist acceptance requirements. Do not count generated references as language adoption.

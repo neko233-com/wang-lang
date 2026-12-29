@@ -1,232 +1,105 @@
-# 代码风格与可读性指南
+# Wang 语言设计与代码规范
 
-> 原则：可读性优先于“写得短”。规则服务于读代码的人，而不是编译器偏好。
-> 语法事实见 [`./language-reference.md`](./language-reference.md)；标准库见 [`./stdlib.md`](./stdlib.md)；包管理见 [`./packages.md`](./packages.md)；热重载边界见 [`./hot-reload.md`](./hot-reload.md)。规格见 [`../openspec/specs/language-core/spec.md`](../openspec/specs/language-core/spec.md)。
+> 本文是 [AGENTS.md](../AGENTS.md) 的强制开发规范：约束设计和新代码，不是另一个语言语法规格。语法事实以 [language-core](../openspec/specs/language-core/spec.md)、[语言参考](language-reference.md) 与实际检查器为准；状态以 [PLAN](../PLAN.md) 的受证范围为准。若三者冲突，记录差异、复现、修正，不自行选择较宽松的一份。规范要求不等于所有后端已实现，任何例外必须由负责人明确批准并注明范围。
 
-## 1. 可读性优先
+## 1. 不变量与反设计漂移
 
-- 先让结构清楚：类型、函数、字段各归其位，再考虑省行数。
-- 命名承担解释职责：名字本身能说清用途，少用无意义的 `a` / `tmp` / `data2`。
-- 复杂表达式先落局部变量，再进入字符串插值或调用参数。
-- 函数只做一件事；过长就按职责拆分。
-
-## 2. 命名约定
-
-| 对象 | 风格 | 示例 |
-|---|---|---|
-| 类型（class / struct） | `PascalCase` | `Player`、`Vec2`、`InventorySlot` |
-| 函数 / 方法 / 字段 / 局部变量 | `snake_case` | `heal`、`player_name`、`current_hp` |
-| 全局常量 | `UPPER_SNAKE_CASE` | `MAX_LEVEL`、`DEFAULT_SPEED` |
-| 注解名 | `PascalCase`；点分名称的每段同样命名 | `@Test`、`@Equals`、自定义 `@App.JsonName` |
-| 一方 Wang 源码文件 | 本仓库统一采用 `PascalCase`；策略或变体可用下划线分隔 `PascalCase` 段 | `DemoController.wang`、`ConditionHandler_Distance.wang`、`DemoController.test.wang` |
-| 导入别名 | `snake_case`，不必与文件名相同 | `import "DemoController.wang" as demo_controller;` |
-
-补充：
-
-- 布尔变量 / 字段用 `is_` / `has_` / `can_` 前缀：`is_alive`、`has_armor`。
-- 集合命名用复数：`tags`、`skills`；队列 / 列表保持类型语义一致。
-- 注解按精确大小写引用，不做大小写折叠。参数键仍用 `snake_case`，既定选项值不改（如 `type = json`）。这是命名约定；内建行为以各实际入口为准。
-- 这是本仓库的命名约定，不是语言限制；`condition_handler_distance.wang` 仍合法。清单显式声明入口；入口和路径导入按实际文件名拼写，包括大小写。工具不自动将旧文件名改写为新名称。
-- 保留工具固定名称（如 `wang.toml`、`wang.project.toml`、`wang.lock`）和约定后缀（如 `.test.wang`、`.script.wang`）。
-
-## 3. 统一用 `class`
-
-Wang 用 `class` 作为唯一的数据类型概念，替代 Go 的 `struct` 理解负担：字段、方法、注解都挂在同一个 `class` 上。`struct` 关键字保留为兼容写法，解析结果与 `class` 相同，但新代码统一写 `class`。
-
-纯数据类（字段以 `;` 结束）：
+- **模块是类型声明边界。** `class`、`struct`、`interface`、`enum` 只放模块顶层；禁止在类、结构、接口、函数、匿名函数或局部块中再定义类型。相关类型使用同一模块的顶层声明，或拆分文件后显式 import。对象包含另一个已声明类型的字段、泛型类型实参和组合不是嵌套类型声明，不应误禁。不得改动 AST、解析、checker、反射、名称解析或其他后端以偷偷引入内部类、局部类型、匿名类型或名称折叠。精准解析诊断及各后端证据由对应规格和测试维护。
+- **一种明确语义，不引入平行语法。** 不因为其他语言有某功能就照搬；不为绕过 checker 增加隐式转换、同义关键字、旧拼写别名、反射逃生口或 unchecked 分支。已有合法语法和公开 ABI 不是可随意删除的旧垃圾。只有明确变更契约才能移除旧设计，且同步 checker、执行链路、CLI、文档、编辑器、迁移及测试。新增功能必须有不可接受的反例。
+- **class 与 struct 语义不同。** `class` 是对象/引用类型，字段和方法归属对象；`struct` 是值结构，按明确的受证布局、值复制及只读字段边界使用。不能把二者说成同义关键字，不能把引用类包装成所谓无分配值。一般值布局、泛型、跨任务和 FFI 的准入范围看[语言参考](language-reference.md) 和 [foundation](foundation.md)。优先组合而不是隐式继承、隐藏转换或依赖全局状态。
+- **概念单一，模块职责内聚。** 类型、函数、字段各归其位；命名解释职责；先读现有内建、官方库及 capability，不重复实现同一机制。对已有能力缺口走受检主路径修复，不能把工作绕到另一套解释器、旧归档、系统脚本或业务私有工具中。
 
 ```wang
-class Vec2 {
-    x: float64;
-    y: float64;
+class PlayerStats {
+    Health: int32;
 }
 
-fn Len(v: Vec2) -> float64 {
-    return Math.Sqrt(v.x * v.x + v.y * v.y);
-}
-```
-
-带行为与注解的类：
-
-```wang
-@Component(priority = 10)
 class Player {
-    name: string;
-    hp: int;
+    Stats: PlayerStats;
+}
 
-    fn heal(amount: int) -> int {
-        self.hp += amount;
-        return self.hp;
-    }
+struct GridPoint {
+    X: int32;
+    Y: int32;
 }
 ```
 
-选择判据只剩一条：**是数据或实体，就用 `class`**。需要方法就加方法，需要框架扫描就加注解；不再在 `class` / `struct` 之间做语义选择。
+反例（设计禁止）：`class Player { class Stats {} }`、`fn main() { class Local {} }`。应提取顶层类型，并保留其模块名义身份；不能用反射字符串或私有编译器扩展模拟内部类。
 
-> 方法形参参与算术已可用；边界见 [`./language-reference.md`](./language-reference.md) §5.5。
+## 2. 命名、可见性与源文件
 
-## 3.1 条件写括号，类型写全称
-
-`if` / `while` 的条件统一加括号，读起来先看到边界，再看条件本身：
-
-```wang
-if (player.hp > 0) {
-    Io.Println("alive");
-}
-
-while (count < limit) {
-    count += 1;
-}
-```
-
-括号是普通表达式括号，解释器与 AOT 都按同一语义处理；不加括号仍兼容，但新代码统一加。
-
-类型只使用 Go 风格全称：`int`、`int8`、`int16`、`int32`、`int64`、`uint`、`uint8`、`uint16`、`uint32`、`uint64`、`byte`、`rune`、`float32`、`float64`。`i8` / `i16` / `i32` / `i64` / `u8` / `u16` / `u32` / `u64` / `f32` / `f64` 等短名不解析，检查期报 `unknown type` 并提示对应全称，不要写短名。
-
-```wang
-const count: int = 0;
-const ratio: float64 = 1.5;
-const token: byte = 255;
-```
-
-指针 `*T` / `&value` 尚未实现，见 [`./language-reference.md`](./language-reference.md) §4.4；不要在文档或库 API 里提前写成可用。
-
-## 4. 注解：Java 风格声明 vs Go 结构体标签
-
-Wang 注解是编译期保留进工程元数据、可被 `reflect.*` 查询的声明式标记；与 Go 依赖结构体标签字符串的做法对比如下。
-
-| 维度 | Wang 注解 | Go 结构体标签 |
+| 对象 | 约定 | 示例 |
 |---|---|---|
-| 表达力 | 支持命名参数与位置参数，值为 int / float / string / bool 字面量 | 单个字符串，约定 `key:"value"`，需自行解析 |
-| 可反射 | 编译期登记进元数据，运行期 `Reflect.Has` / `Reflect.Get` 查询 | 运行期 `reflect.StructTag.Get` 解析字符串 |
-| 可挂载位置 | class / struct、字段、函数、全局变量 | 以字段为主 |
-| 可嵌套 / 叠加 | 同一目标可叠加多个注解；注解名可分层（如自定义 `@App.JsonName`） | 标签内多键值挤在一个字符串里 |
-| 编译期检查 | 检查器登记注解元数据，可在编译期按目标查询 | 标签对编译器透明，拼写错误要到运行期暴露 |
+| 类型、公开函数、公开方法、公开字段、公开模块 API | PascalCase，词义明确 | `PlayerStats`、`ReadWindow`、`CurrentHealth` |
+| 模块私有函数 / 方法 | 与当前 checker 大小写可见性相容，使用清晰小写名；不要通过改首字母泄露权限 | `read_window`、`validate_frame` |
+| 私有字段、参数、局部变量 | 清晰一致，避免含糊缩写；不改变已有可见性 | `currentHealth`、`windowSize`、`isReady` |
+| 注解名 | 每个点分段 PascalCase | `@Test`、`@App.JsonName` |
+| 一方源码文件 | PascalCase；策略可用下划线分隔 PascalCase 段 | `DemoController.wang`、`ConditionHandler_Distance.wang`、`DemoController.test.wang` |
+| import 别名 | 显式、简短且唯一的小写模块标识 | `import "DemoController.wang" as demo_controller;` |
 
-### 4.1 游戏场景实例
+- 这是新代码约定，除明确语法约束之外不把命名规则伪装成编译器错误。当前大小写会决定函数/方法等可见性，`pub` 是明确公开声明，`main` 是固定入口；不能为了 PascalCase 将原私有成员公开。私有字段与私有类型按当前明确语法，不以命名代替访问检查。统一私有 API 命名若需要新的语言可见性规则，单独提出并验证，不能默默更改。
+- 使用完整、有语义的名称。布尔值以 `is`、`has`、`can` 等说明判断；集合用合适复数；避免 `Mgr`、`Cfg`、`tmp2`、`Err` 等不必要缩写。协议/API 已定义的标准标识（如 `SHA256`、`HTTP`、`Id`）和外部固定名称按真实契约，不机械改名。
+- 注解精确区分大小写；每段首字母大写，其余字母或数字，不使用下划线。参数键按现行契约，如 `type = json`。业务自定义注解不能暗示已有框架行为。
+- 文件路径按精确大小写解析。重命名需同步清单、import、反射/生成代码引用和 Linux 区分大小写；不自动折叠文件名。保留工具固定文件（`wang.toml`、`wang.lock`、`wang.project.toml`）和后缀（`.test.wang`、`.script.wang`），保留外部固定入口与老夹具的明确契约；不据风格批量改动不相关文件。
+- 新源代码、注释、诊断英文优先；API 参考由同一编译器声明清单生成 EN/简体中文，如 [API 生成规范](api/README.md)。翻译不是独立签名来源；未审阅语义保留 structural-only。
 
-下面的标签由业务自己定义，仅作命名示例。
+## 3. 基础语法与清晰控制流
 
-```wang
-// 实体组件：标记一个可被场景管理的节点
-@Component
-class Transform {
-    x: float64;
-    y: float64;
-}
-
-// 系统：声明更新阶段与排序顺序
-@System(phase = "update", order = 10)
-fn update_movement(dt: float64) {
-}
-
-// 字段：按固定频率做网络同步
-class Enemy {
-    @Replicated(rate = 20)
-    hp: int;
-}
-```
-
-读取方式：
+- 不可变绑定用 `const`（可运行时初始化），确需重新绑定才用 `var`；不使用已移除的 `let`、`val`。`hot var` 只用于确有热更保存契约的可变全局，不把它作为普通共享变量。
+- `if`、`else if`、`while` 的完整条件必须有外层圆括号；缺失由编译器报 `E_CONDITION_PARENS`。不要靠格式化器猜测优先级、重排或改变短路求值。
+- 数值用内建完整名称（`int`、`int8`、`int16`、`int32`、`int64`、`uint`、`uint8`、`uint16`、`uint32`、`uint64`、`byte`、`rune`、`float`、`float32`、`float64`），不写 `i32` / `u64` / `f32` 等旧短名。明确边界位宽、溢出、转换、字符串单位（UTF-8 bytes 与 Unicode scalar）和值/引用区别，不隐式截断。
+- 支持半开区间 `for index in 0..items.Len()`，也支持受检序列的 `for value in items` 与 `for index, value in items`。序列一次求值、确定初始长度、按下标顺序读取、绑定不可变；不要外推到字符串、Map、Queue 或任意迭代协议。具体支持类型和变更边界见[语言参考 §循环](language-reference.md)。
+- `new T { Field: value, ... }` 初始化条目用逗号；类型字段声明用 `;`。方法通过隐式 `self`，不要写显式接收者参数。正常模块代码明确写 `;`；脚本可省略规则另见 [Wang Script](script.md)，不扩大到任意位置。
 
 ```wang
-Io.Println(Reflect.Has("Player", "Component"));
-Io.Println(Reflect.Get("Player", "Component", "priority"));
-```
-
-## 5. 格式规范
-
-### 5.1 缩进与空白
-
-- 缩进 **4 个空格**，不混用 Tab。
-- 一行只做一件事；运算符两侧留空格，逗号后留空格。
-- 顶层项之间空一行；方法 / 字段在类型体内紧凑排列。
-
-### 5.2 import 置顶
-
-- 所有 `import` 集中在文件顶部，不穿插在函数或类型之间。
-- 文件导入与包导入分开排列；别名遵循 §2 命名。
-- 语句必须以 `;` 结尾：表达式语句、`const` / `var` / `return` / `import` 都不例外（见语言参考 §2.6）。
-
-```wang
-import "Helper.wang" as helper;
-import mylib;
-
-fn main() {
+pub fn SumPositive(values: List<int32>) -> int32 {
+    var total: int32 = 0;
+    for value in values {
+        if (value > 0) {
+            total += value;
+        }
+    }
+    return total;
 }
 ```
 
-### 5.3 注解紧贴目标
+## 4. 错误、资源、并发与内存
 
-注解写在被标注项上一行，**不隔空行**，让归属关系一眼可见：
+- 可恢复失败统一 `Result<T,E>`、`Result.Ok`、`Result.Error` 和受支持的 `?` / `Result.Try`；旧内建 `Result.Err` 明确移除（`E_RESULT_ERR_REMOVED`）。不把业务自定义同名枚举变体误改。不引入源码级 `try/catch/finally` 或异常吞掉错误；`Panic` / `Assert` 是不可恢复 trap。任何 `Result` / `Option` 组合必须依据当前受证载荷及后端，不假定任意嵌套、动态擦除、跨任务支持。
+- 资源/内存必须无 tracing GC、无 stop-the-world、无隐藏生命周期：明确所有权、借用边界、`rc` / `arc` / `weak`、`arena`、显式释放。受检 `using const` 仅用于当前注册的确切资源取得/借用/清理协议，所有权不得复制、逃逸、违规手工关闭或跨代重用。取消和出错保持一次终止与一次释放，拒绝悬垂、重放、重复释放、伪造句柄或旧代际。不要用裸整数/地址冒充所有权；不扩展未受证的指针、任意资源 Dispose 或不可恢复 trap 展开。
+- 协程设计必须真正挂起：有界可复用 OS worker、ready queue、timer/cancel、非阻塞 I/O reactor、背压分开；逻辑排队与实际 in-flight 不等于线程数。普通同步 Task、阻塞 Model/Tool/HTTP 或 CPU 适配器只能明确有界，不得伪装 `async/await`。所有跨任务数据与资源须有精确来源、转移/借用/取消/回收契约，不能通过克隆、全局表、每次恢复创建线程或阻塞等待逃避线性所有权。测试真实 peer 重叠、队列上限、公平性、超时/取消竞态、线程与内存峰值、释放。见 [PLAN](../PLAN.md) 及 [受检资源/异步参考](language-reference.md)，已接受子集不等于完整 M:N。
+- 热更只有受检 AOT + WBC（`WANGWBC1` / `wanglib/1` / `wbc/1`）一条生产格式。共享 CheckedProject/HIR、ABI/布局、精确代际与 safepoint；不添加旧源码归档、不偷换旧布局、不给未知二进制 unchecked 通行。发布及热更前验证签名/权限/兼容及失败回滚，不修改正在加载的 AOT 文件。见 [hot-reload](hot-reload.md) 与 AGENTS §0.1。
 
-```wang
-// 推荐
-@System(phase = "update", order = 10)
-fn tick() {
-}
+## 5. 模块、依赖、构建与产物
 
-// 不推荐：注解和目标之间被空白断开
-@System(phase = "update", order = 10)
+- 官方与业务 Wang 代码默认 `CWANG=0`，无用户 C/C++ 编译器、linker、SDK、外部 archive、第三方原生库或偷偷 fallback。官方 TLS/H2/H3/QUIC、GUI、OS ABI 都走随编译器校验的 provider；不支持须明确拒绝。`CWANG=1` 仅用户显式选择的外部 C ABI/provider；现有历史过渡证据不算 stock0。允许已配置 Git 用于明确锁定源码获取与归属验证，不是代码编译器依赖；不自动安装 Git，不重写缓存。详见 [CWANG](cwang.md) 和 AGENTS §0。
+- 依赖优先 Wang 自带/官方已实现能力。Git 依赖按明确 URL、包/子目录、commit 和 `wang.lock` 固定，更新有目标、验证与回滚；不要假定 tag/branch 永不变，不能绕过归属校验。避免引入 npm、Python、Go、Rust 等作为普通 Wang 应用编译/执行前提。特殊宿主（如官方编辑器 TypeScript 插件）或维护者构建编译器资产有独立明确的依赖/许可/固定版本与验收范围，禁止污染普通用户的工具链。详见 [packages](packages.md)。
+- 发布只包含经验证的运行产物、必需依赖/许可及用户需要的元数据；开发调试日志、调试监听器、未批准源码/符号或临时文件不默认进入 Release。按实际编译器支持选项验证，不发明 `--release`/`--strip` 等参数；必需 runtime 诊断/布局元数据不可误删。开发调试与发布路径隔离，发布不得依赖 debug 或 agent 本地状态。精确记录 backend、目标、编译器、锁和产物哈希；link-only 不是执行验收，不能隐式改模式。
 
-fn tick() {
-}
-```
+## 6. 可读性、格式与 Agent 接口
 
-### 5.4 控制流与嵌套
+- 4 空格、运算符两侧空格、逗号后空格、顶层项空一行；imports 置顶，注解紧贴目标，一行只做一件事。复杂表达式先给清楚名字再插值。方法封装相关字段，复杂业务拆职责清晰的模块；优先提前返回/继续循环而非深层嵌套。
+- `wang format .` / `wang format . --check` 为标准格式化入口，不缩写 `fmt`。格式化前后必须保持合法解析，不改变名称、文本内容、表达式、import 或运行语义；只处理任务范围，不批量改写他人文件。字符串、raw string、嵌套块注释、换行和脚本 shebang 详见[语言参考](language-reference.md)。
+- Agent CLI 优先 `wang capabilities --json` 及 `wang check|layout|symbols|ir <file> --json` 的真实接口，检查 format/ok/退出码/稳定诊断代码/源字节跨度。诊断应说明问题及可执行修复，不靠模糊异常文本、隐藏回退或从 IR 视图推断执行。业务 Agent 工具同样优先有界的结构化输入/输出、稳定语义身份、幂等/显式 dry-run、可拒绝/取消，不开放任意 eval、未授权写入或秘密日志。用户可读名称优先，机器身份独立于文件路径/行号。
+- 避免反复解析同一 JSON、滥用全局变量、无必要复制造成分配、将数组字面量当追加列表、每帧分配热点对象、在低层库偷偷执行网络/文件/进程副作用；测量后优化，不能用理论吞吐替代实际。可读性优于少写几行。
 
-- 避免深层嵌套：能用提前返回 / 继续循环解决的，不要层层 `if` 套 `if`。
-- 分支过长就抽成命名函数，主流程只保留骨架。
-- 循环遍历集合统一用索引区间：**没有 for-each**，写法为 `for i in 0..xs.len()`。
+## 7. 新增语法、公共语义或 ABI 的准入门禁
 
-```wang
-var total: int = 0;
-for i in 0..xs.len() {
-    total += xs[i];
-}
-```
+每次变更前必须明确一项短契约，复用现有规范、测试和实现入口；不把这张表变成另一套审批工具或要求安装额外依赖。内部无语义优化不需新语法提案，但仍保留行为证据。
 
-### 5.5 表达式与插值
+| 检查 | 必要结果 |
+|---|---|
+| 目的与范围 | 用户明确需求、现有能力为何不足、替代设计、明确不做什么；不因 Agent 自己方便添加语法。 |
+| 规格与拒绝 | 同一规范写目标合法形态、名义/类型/所有权/求值/效果/边界；先用最小正例、边界、可失败负例与稳定诊断复现；明确 unsupported。 |
+| 跨执行路径 | parser / checker / typed HIR、VM、WBC encode/load/verify/runtime、native AOT/Hybrid 受影响部分一致；拒绝伪造归档与越权；未完成后端准确标 partial，不用 generic host call、解释器、hosted1 偷换成功。 |
+| ABI/所有权/资源 | 审核布局/调用约定/版本、代际及跨模块身份；新增资源上限、取消/失败/cleanup/回滚；反例覆盖旧代、错 owner、越界和恶意输入。 |
+| 迁移与工具 | 必要时按明确契约删除旧拼写/入口、迁移全部受影响消费者；formatter、symbols/IR、编辑器、诊断、文档、API EN/ZH 和 AGENTS 同步，不能恢复已删除别名。 |
+| 验收与交付 | 先受影响的最小 fixture/定向测试，默认显式 CWANG=0；冻结同一候选后全面验收。真运行区分 crosslink、guest、Wine、物理目标；记录精确提交、编译器、命令、通过/失败及未支持。按 AGENTS 约定正常分阶段提交，不覆盖他人工作。 |
 
-- 插值 `{...}` 内只放简单取值；调用链长或含运算时先算成局部变量：
+**禁止例子**：通过删除验证器检查让非法归档加载；让未使用方法绕过 strict WBC 完整性；以 public 改名公开私有成员；用线程池每任务阻塞声称协程；以宿主 archive1 或静默回退证明 official stock0；未实际验证便把计划改成 `[implemented]`；只改 docs 或示例而不迁移明确需改变的编译器、ABI、消费者或测试。遇到矛盾，暂停对应变更，定位准确根因并形成可复现证据，不在其他地方打掩护。
 
-```wang
-// 推荐
-const label = "level {level}";
-Io.Println("{label}");
+## 8. 权威参考
 
-// 不推荐：插值里塞复杂表达式
-Io.Println("level {player.skills.filter(...)...}");
-```
-
-### 5.6 用 `wang format`
-
-格式化统一使用 `wang format`，不使用 `fmt` 缩写：
-
-```powershell
-wang format .
-wang format . --check
-```
-
-格式化器统一 4 空格缩进、清理行尾空白、折叠连续空行，不重排表达式或 import。跨行字符串、原始字符串与嵌套块注释保留内部空白，包括起始行末尾的空格和制表符。结束标记后的代码仍影响下一行缩进。脚本首行的 shebang 原样保留；混合 LF / CRLF 文件去掉末尾空行时不改上一行的换行符。
-
-安全边界：写回前先用 parser 校验输入；语法错误文件直接拒绝格式化并返回非 0。格式化结果还会再次解析，只有通过才写回。
-
-## 6. 反模式清单
-
-1. **在循环里反复 `Json.Parse` 同一配置**：配置解析一次后存入局部 / 全局，不要每帧、每次请求重复解析文本。
-2. **用 `hot var` 保存不可重建的非幂等状态**：hot 全局用于重载后需要保留、且可安全延续的状态；依赖随机数、外部句柄、单次订阅关系的内容不要标 hot。热更语义见 [`./hot-reload.md`](./hot-reload.md)。
-3. **在方法里做过深计算**：方法只封装字段相关的薄逻辑；复杂规则下沉到全局函数或拆成小步骤。
-4. **依赖 tag 漂移**：不要用分支头或可变 tag 当固定版本；锁定到具体 tag，并让 `wang.lock` 记录 commit，升级时显式换 tag。见 [`./packages.md`](./packages.md) §5。
-5. **滥用可变全局当局部变量**：只在真正跨函数共享的状态上用全局 `var`；函数内临时状态走局部 `const` / `var`，避免全局表膨胀与重载状态混乱。
-6. **单文件堆砌多个不相关类型**：按职责拆成模块文件，用 `import` 引入；一个文件只承载一个内聚的概念。
-7. **深层 `if/else` 链与嵌套回调**：优先提前返回、拆分函数；把分支判断变成查表或独立谓词函数。
-8. **把数组字面量当可变列表用**：`[1, 2, 3]` 是数组字面量；需要追加 / 弹出的动态集合用 `List.New()` 等容器构造器，方法表见 [`./stdlib.md`](./stdlib.md) §12。
-
-## 7. 相关文档
-
-- 语言语法与状态边界：[`./language-reference.md`](./language-reference.md)
-- 包、依赖与锁文件：[`./packages.md`](./packages.md)
-- 标准库函数与方法：[`./stdlib.md`](./stdlib.md)
-- 热重载与 hot 全局：[`./hot-reload.md`](./hot-reload.md)
-- 项目说明：[`../README.md`](../README.md)
+- [语言核心规格](../openspec/specs/language-core/spec.md)、[语言参考](language-reference.md)、[基础契约](foundation.md)
+- [标准库](stdlib.md)、[包与锁文件](packages.md)、[热更](hot-reload.md)、[CWANG](cwang.md)
+- [Agent CLI](agent-cli.md)、[开发门禁](developer-gates.md)、[PLAN](../PLAN.md)、[AGENTS](../AGENTS.md)
