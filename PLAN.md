@@ -36,9 +36,12 @@
 
 ### 1.2 类型系统、泛型与数据模型
 
+- [x] `315ac4f3`：受限局部 POD 泛型值记录支持精确限定类型参数（如 `Envelope<world.Leaf>`），Mac strict、VM/WBC/native 实测，12/8 字节布局、实例复用和同名隔离；仍受 16 字节/既有字段上限，不是通用泛型（[泛型规范](docs/specialized-scalar-generics.md)）。
 - [ ] 泛型：通用约束、显式类型实参、推断失败诊断、泛型数学、静态抽象接口、递归实例化边界与缓存；保持模块隔离与实例上限。
 - [ ] `struct`/布局：突破当前“最多 4 个 int32/float32 标量字段”的受证子集，明确一般值结构、固定数组、嵌套与对齐规则；布局查询、复制、跨 ABI 与拒绝边界同时验收。
+- [x] `2527a63f`：受限名义载荷枚举允许全部变体带载荷；同一精确声明比较有效标签及活跃载荷，浮点按 IEEE；Mac strict/VM/WBC/native 实际夹具通过，跨名义比较、排序、集合/字段/任务/FFI 等仍拒绝（[语言参考](docs/language-reference.md)）。
 - [ ] 枚举/Match/迭代：补齐载荷枚举与模式匹配的完整类型/载荷/穷尽性、解构、列表/切片模式和常规遍历；不把当前有限标量枚举当作完成。
+- [x] `cf94eeb4`、`b80d592f`、`1265562d`：Result 双 owned string/bytes、双标量 float32/float64 与 float/owned 的受检载荷组合；13×13（169）当前原始/owned 类型描述矩阵，338 个有效 tag/register 验证；Mac strict + VM/WBC/native 实际夹具，float-owned 受影响 core 25/25。没有改变 ABI 版本，不扩大到任意 class、嵌套泛型、逃逸/异步或匿名闭包（[基础契约 errors](docs/foundation.md)）。
 - [ ] `Option`/`Result`：补齐通用载荷、组合子和错误传播边界（含 owned string/bytes 载荷、回调/闭包组合），保留不可恢复 Panic 与可恢复错误的单一模型。
 
 ### 1.3 异步、并发与任务
@@ -72,6 +75,10 @@
 - [x] 逐项核对 34 个内置包的真实实现与测试：`libraries.json` 34/34 `implemented`（无 `partial`），逐项源码/测试/文档与历史该次 VM/native 计数见 `docs/builtin-package-audit.md`（历史该次 VM 4326 passed/1 skipped、native 4326 passed/0 unsupported；34 个直接测试逐包通过，不外推到当前冻结候选）；跨平台目标显式屏蔽或宿主桥接矩阵见 `docs/platform-capabilities.md`。
 - [x] `f01a2e38`：`Sys.FsWriteTextNewAtomic` 与 `fs.write_text_new_atomic_result` 提供新建文本的原子无覆盖发布；macOS 源 VM、WBC 归档、native 定向验证，冲突可恢复。Linux x64 静态 native 定向实跑见 `efb18353`；Windows、Linux 源 VM/WBC 与全部文件并发尚待单独验证（[文件规范](docs/fs.md)）。
 - [x] `4d8bb6fd` + `7f0ebf0f`：JsonWire 精确 uint64 十进制读入、有界对象内解码键唯一性；实际内置包 macOS VM/native 各 16/16 通过，本轮 WBC/其他平台另证；不表示全部 JSON/YAML 精度、深度、往返已验（[JsonWire](docs/jsonwire.md)）。
+- [x] `e99b6a3e`：Decimal 精确可恢复限额除法，实际内置包 macOS VM/native 7/7 各；WBC/其他平台与最大预算性能另证（[Decimal](docs/decimal.md)）。
+- [x] `7c94ebd5`：YamlConfig 可恢复有限配置文档解析，macOS VM/native 22/22 各，独立 CLI 配置消费 VM/WBC/native；仍非通用 YAML 读写器（[YamlConfig](docs/yamlconfig.md)）。
+- [x] `6251b1b9` + `da122b0e`：recoverable Io 文件生命周期轮询，内置包 macOS VM/native 15/15 各，独立实际 CLI VM/WBC/native 通过；Linux x64 Kiri 静态 native 真文件树生命周期定向通过，Windows/全部平台另证；不承诺 OS 无损事件订阅（[Io](docs/io.md)）。
+- [x] `d39227c9`：有界严格结构化日志分页扫描，JsonWire 内置包 macOS VM/native 18/18 各，独立实际日志文件消费者各 1/1 与 CLI VM/WBC/native；撕裂末行拒绝，未证明生产日志耐久/轮转（[JsonWire](docs/jsonwire.md)）。
 - [ ] 关闭核心缺口：JSON/YAML 浮点精度/重复键/深度/往返，文件并发与 watch，异步 I/O 命名与真实行为边界，日志滚动/字段/刷新。
 - [x] 34 包清单指定的每个直接测试文件逐例执行 VM、native、WBC，见[审计表](docs/builtin-package-audit.md)及 `cargo test -p wang-core --test wbc_builtin_suites`。其他跨包回归单列。
 
@@ -79,6 +86,8 @@
 
 - [x] F04：真实获准 HTTPS 源从空缓存首装根包/子包（`git_https_fixture` 4/4：根依赖、受准 HTTPS 端口、子包 `--install --commit` Unix/Windows 契约）；传递依赖自动选版与冲突链（HTTPS 传递 `require` 选版/更新 + `git_version_selection` 3/3）；断网按锁 `get`/`run`/`check` 复用、显式升级、失败保留旧锁和回滚（`git_update_rollback` 2/2、`git_package_unix` 2/2）。
 - [x] `e7878f74` + `4bff321a`：显式私有 Git HTTPS 认证文件（Unix 持有者 0600 普通文件、精确 repo scope、Basic/Bearer 值最多 64 组/64 KiB），只通过匹配的 Git 网络子进程环境传递，不写入命令行、manifest、lock 或缓存配置，默认隔离 Git config/askpass/trace 并拒绝重定向。macOS real loopback TLS/smart-HTTP 受影响 6/6 通过，收紧文件/兄弟路径及缓存检查后定向 1/1；合成 Basic 冷安装、tag 选版、子包精确安装、拒绝更新保留旧锁/离线值、有效凭据更新、跨源重定向未触达目标（[包文档](docs/packages.md)）。
+- [x] `d63492ab`：`git_package.require` 可在一个仓库的多个直接子目录包之间选最高共同稳定标签（含同来源根包区间依赖）；显式 `--install --commit` 仍核准准确提交，只发布一次不可变 checkout；普通已安装成员图无锁不联网，已有直系区间锁不一致整批拒绝。macOS HTTPS fixture 7/7 + root 稳定选版 3/3，收紧分裂锁定向 1/1；重叠范围选 v1.2.3、两模块锁与离线运行、错误提交/无交集/冲突锁保留。不承诺全图远程自动求解/更新。
+- [x] `64761b89`：只读有界 `wang cache inspect`，可配置 WANG_HOME/pkg 分槽/独立 generation、逻辑字节数（非实际占用或释放估算）、截断/不完整统计；Mac 实际 CLI 小样本 4/4，无删除、无真实用户缓存扫描（[包文档](docs/packages.md)）。
 - [ ] 私有源认证补证：Windows 文件 ACL 验证前显式拒绝该入口；Linux x64 实跑、真实企业 Git 服务、Bearer/OAuth/SSO 等按实际支持范围验证，不把 loopback 合成认证冒充公网私有服务。
 - [ ] manifest/锁校验的剩余边界：已有 `afd2521e` 原子发布根锁/冲突守卫；继续覆盖错误输入、并发锁冲突、离线约束与失败回滚，不能把该提交当完整包管理签收。
 
@@ -97,7 +106,10 @@
 - [x] Agent 精确符号上下文初始子集：`wang refactor context` 复用受检本地普通函数快照与直接调用证明，返回带哈希、UTF-8 区间、截断与遗漏计数的限额 JSON；后续跨包、泛型/方法、持久索引仍独立待完成（见 [Agent CLI](docs/agent-cli.md)）。
 
 - [x] `00bd2dcf`：`wang refactor context-batch` 按输入顺序收集 1–16 个不同普通函数，共享一个源码快照 pin、预算总上限 32768 字节（每项至少 128），各自限制调用点；重复、无效、过期快照或越限则整批拒绝，不写/执行源码。macOS CLI 定向测试 4/4 通过（2 个新批量 + 2 个既有精确上下文测试）；每项仍重新检查，不宣称实现共享增量缓存、泛型、方法或跨包查询（[Agent CLI](docs/agent-cli.md)）。
-- [x] `a559bdc4`：双语 API HTML/JSON 自动生成，当前 1,045 个标准库公开声明索引（25 个有双语语义说明、1,020 个仅结构化条目；未覆盖宿主与外部库）；以 `semanticMetadata` 判断是否仍需阅读实际源码/测试。仓库生成物，不宣称网站已部署（[生成器](docs/api/README.md)）。
+- [x] `a559bdc4`：双语 API HTML/JSON 自动生成，该次 1,045 个标准库公开声明索引（25 个有双语语义说明、1,020 个仅结构化条目；未覆盖宿主与外部库）；以 `semanticMetadata` 判断是否仍需阅读实际源码/测试。仓库生成物，不宣称网站已部署（[生成器](docs/api/README.md)）。
+- [x] `fb141165`：最新双语 HTML/JSON 1,077 个标准库公开声明索引，57 个有精细双语说明，1,020 个结构化条目；仓库生成物可确定复现，不宣称网站已部署。
+- [x] `e3706a40`：`wang package-graph --why-package` 按精确相对包根解释本地已检查导入图；最短路径最多 64 跳，声明入边 0–64 与遗漏计数，不运行/改写/联网，同名不猜测。实际 Mac CLI 1/1（双父依赖、同名隔离、限额/拒绝）及环/不可达/歧义投影单测 1/1；非增量全仓索引（[Agent CLI](docs/agent-cli.md)）。
+- [x] `8f6386cc`：`wang explain` 新增 17 个确切私库、包版本、缓存、依赖解释、语法迁移、批量重构拒绝码，注册表 363 项有序唯一快照；不可变绑定修复建议用 `const`。实际 CLI 4/4、内部注册表 4/4；不是全部诊断覆盖（[Agent CLI](docs/agent-cli.md)）。
 - [ ] 稳定诊断码/结构化 JSON/源码位置贯穿所有入口；trap/native 位置可移植（`7d7f4a07` 的持续回归）。
 - [ ] 持久化按模块语义索引、真正增量检查/生成/缓存与源码读取量/命中率证据；不全量重查冒充增量。
 - [ ] 重构（应用补丁/跨包/方法/泛型/动态引用）、补全、跳转、调试、覆盖、LSP 与 Rider/IntelliJ、VS Code、OpenIDEA、TS API 同步验证。
