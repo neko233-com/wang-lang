@@ -2,102 +2,80 @@
   "format": "wang-api-metadata/1",
   "entries": [
     {
-      "id": "wang-http::function:FetchBytesBounded",
+      "id": "wang-gui-dev::method:Session.EnableVerifiedCapture",
       "en": {
-        "summary": "Send one bounded binary plaintext HTTP request.",
-        "details": "Uses an exact trusted IPv4 endpoint, bounded response bytes and deadline, with early framing completion. No redirect or automatic retry; an incomplete dispatched operation may have unknown outcome."
+        "summary": "Opt into verified capture before the first publication.",
+        "details": "Requires an open session with zero revision and no pending request. App must confirm actual draw and request stamp; never infer pixel equality solely from semantic metadata."
       },
       "zh-CN": {
-        "summary": "执行一次有界二进制明文 HTTP 请求。",
-        "details": "绑定精确受信任 IPv4 端点、响应字节上限与截止时间，可在帧完整时提前结束。不自动重定向或重试，已派发未完成的操作可能结果未知。"
+        "summary": "首帧发布前选择验证捕获。",
+        "details": "需要已打开会话、版本为零且无待处理请求。应用必须确认实际绘制和请求戳，不得仅凭语义元数据推断像素一致。"
       }
     },
     {
-      "id": "wang-http::function:FetchBounded",
+      "id": "wang-gui-dev::method:Session.PublishStableNumericContext",
       "en": {
-        "summary": "Send one bounded UTF-8 HTTP request.",
-        "details": "Uses the exact caller-trusted IPv4 endpoint and bounded transport; the body and returned response text must be handled as UTF-8. No redirect; transport outcome may be uncertain."
+        "summary": "Publish actual semantic frame and optional typed numeric controls.",
+        "details": "≤4096 controls, context≤4096 bytes, exact IDs/ordinals/roles/states/parent/action/numeric validation. Preserve stamp only on complete identical valid snapshot; mutation invalidates previous publication. Release must not import Dev."
       },
       "zh-CN": {
-        "summary": "执行一次有界 UTF-8 HTTP 请求。",
-        "details": "使用调用方精确信任的 IPv4 端点和有界传输；请求正文与响应文本按 UTF-8 处理。不重定向，传输结果可能未知。"
+        "summary": "发布真实语义帧及可选类型化数值控件。",
+        "details": "控件≤4096、上下文≤4096字节，精确 ID/序号/角色/状态/父链接/动作/数值校验。仅完整合法相同快照保留帧戳，修改使前次发布失效。Release 不导入 Dev。"
       }
     },
     {
-      "id": "wang-http-https::function:FetchBytesBounded",
+      "id": "wang-gui-dev::method:Session.ReplyCapture",
       "en": {
-        "summary": "Send one native TLS bounded binary HTTPS request.",
-        "details": "Explicit trust DER 1–16384 bytes, timeout 1–60000 ms, response 1–4194304 bytes; caller-trusted endpoint and name. No replay after application dispatch; uncertainty is explicit. Optional native package, not a VM TLS support claim."
+        "summary": "Reply with a bounded verified native capture receipt.",
+        "details": "App-confirm actual drawing and current request stamp. Fresh safe BMP basename (≤128 captures/session), dimensions≤2048×1536/2097152 pixels, data≤65536 bytes; stale/unsafe rejects. Supervisor separately validates actual file/hash; no arbitrary path."
       },
       "zh-CN": {
-        "summary": "执行一次原生 TLS 有界二进制 HTTPS 请求。",
-        "details": "显式 DER 信任1–16384字节，超时1–60000毫秒，响应1–4194304字节，调用方信任端点与名称。应用派发后不重放，明确报告结果不确定。可选原生包，并非 VM TLS 支持承诺。"
+        "summary": "回复有界验证原生捕获回执。",
+        "details": "应用确认实际绘制及当前请求戳。新安全 BMP 基名（每会话≤128次）、尺寸≤2048×1536/2097152像素，数据≤65536字节，过期/不安全拒绝。监督器另验真实文件及哈希，无任意路径。"
       }
     },
     {
-      "id": "wang-redis::function:RespDecodeChecked",
+      "id": "wang-gui::function:asset_browser_control",
       "en": {
-        "summary": "Parse exactly one RESP reply offline.",
-        "details": "1–16777216-byte limit, bounded parser node budget, rejects trailing bytes. Server errors stay distinct from parser errors."
+        "summary": "Construct a read-only canonical GUID manifest page.",
+        "details": "Caller members/GUIDs, manifest and projection revisions, file/input/key budgets enforced by Fs; page≤4096. No filesystem enumeration or mutation; asset GUID separate from attachment and visible index."
       },
       "zh-CN": {
-        "summary": "离线解析恰好一条 RESP 响应。",
-        "details": "限制1–16777216字节、解析节点有界，拒绝尾随字节。区分服务端错误和解析错误。"
+        "summary": "构造只读规范 GUID 清单页。",
+        "details": "调用方成员/GUID、清单及投影版本，Fs验证文件/输入/键预算，页≤4096。不枚举或修改文件；资产 GUID 不等于附件和可见序号。"
       }
     },
     {
-      "id": "wang-redis::function:AcquireLease",
+      "id": "wang-gui::function:asset_browser_plan_rename",
       "en": {
-        "summary": "Acquire a named Redis lease with fencing token.",
-        "details": "Atomic script tests absence, increments the separate fence key and sets owner token/expiry. Exact positive Redis INT64 fence; keys must differ. No guarantee of atomic external work."
+        "summary": "Plan an advisory GUID rename with exact affected bindings.",
+        "details": "Exact manifest/binding revision, old key, new member and complete caller binding page≤4096. Reject conflicts/traversal/case aliases; preserve ordered affected IDs. No file mutation, TOCTOU or coupled metadata transaction."
       },
       "zh-CN": {
-        "summary": "获取带围栏令牌的 Redis 命名租约。",
-        "details": "原子脚本检查租约不存在，递增独立围栏键并设置所有者令牌和过期时间。精确正 Redis INT64 围栏值，两键必须不同。不保证外部业务原子执行。"
+        "summary": "规划有精确受影响绑定的建议性 GUID 重命名。",
+        "details": "要求精确清单/绑定版本、旧键、新成员及完整调用方绑定页≤4096。冲突/越界/大小写别名拒绝，保留有序受影响 ID。不修改文件，不保证 TOCTOU 或耦合元数据事务安全。"
       }
     },
     {
-      "id": "wang-redis::function:RenewLease",
+      "id": "wang-gui::function:command_consume",
       "en": {
-        "summary": "Renew only the matching owner lease.",
-        "details": "Compares owner token atomically and extends expiry; stale or replaced owner cannot renew. TTL validated up to 86400000 ms."
+        "summary": "Consume one exact app-owned pending command receipt.",
+        "details": "Revalidate context/catalog, scopes/platform/current record/chord and admission; stale or denied same-session invalidates. Dispatch allowlisted app action once; no callback/eval."
       },
       "zh-CN": {
-        "summary": "仅续租匹配所有者的租约。",
-        "details": "原子比较所有者令牌并延长过期时间，过期或已替换的所有者无法续租。TTL 校验至86400000毫秒。"
+        "summary": "消费一次精确应用自有待处理命令回执。",
+        "details": "复核上下文/目录、作用域/平台/当前记录/按键及许可，过期或同会话拒绝失效。应用一次派发白名单动作，无回调或 eval。"
       }
     },
     {
-      "id": "wang-redis::function:ReleaseLease",
+      "id": "wang-gui::function:command_prepare_shortcut",
       "en": {
-        "summary": "Release only the matching owner lease.",
-        "details": "Atomically compare token and delete matching key; never deletes replacement owner."
+        "summary": "Stage an explicitly scoped local shortcut command.",
+        "details": "Increasing session, exact catalog/context revisions and ordered active scopes; normalized single chord, local disabled shadow never falls back. No execution/global hotkey injection."
       },
       "zh-CN": {
-        "summary": "仅释放匹配所有者的租约。",
-        "details": "原子比较令牌并删除匹配键，不删除已替换的所有者租约。"
-      }
-    },
-    {
-      "id": "wang-redis::function:ClaimOnce",
-      "en": {
-        "summary": "Create an expiring deduplication marker.",
-        "details": "Uses SET NX PX; applied=false if marker exists, bounded TTL. Does not atomically perform external work or guarantee exactly-once delivery."
-      },
-      "zh-CN": {
-        "summary": "创建有过期时间的去重标记。",
-        "details": "使用 SET NX PX，已存在时 applied=false，TTL 有界。不原子执行外部任务，也不保证恰好一次投递。"
-      }
-    },
-    {
-      "id": "wang-gui::function:offscreen_supported",
-      "en": {
-        "summary": "Check support for a bounded no-window GPU surface.",
-        "details": "Metal macOS arm64 and D3D12 Windows x64 native paths, maximum 2048×1536 and 2097152 pixels. A support result is not physical input or actual rendered output proof."
-      },
-      "zh-CN": {
-        "summary": "检查有界无窗口 GPU 表面的支持。",
-        "details": "原生路径为 macOS arm64 Metal 与 Windows x64 D3D12，最大2048×1536及2097152像素。支持结果并非物理输入或实际画面验收证据。"
+        "summary": "暂存显式作用域本地快捷命令。",
+        "details": "递增会话、精确目录/上下文版本及有序活动作用域；规范单组合键，局部禁用屏蔽后备。无执行或系统全局热键注入。"
       }
     },
     {
@@ -112,14 +90,575 @@
       }
     },
     {
-      "id": "wang-gui-dev::method:Session.EnableVerifiedCapture",
+      "id": "wang-gui::function:glass_material",
       "en": {
-        "summary": "Opt into verified capture before the first publication.",
-        "details": "Requires an open session with zero revision and no pending request. App must confirm actual draw and request stamp; never infer pixel equality solely from semantic metadata."
+        "summary": "Draw bounded sampled GPU material over previously drawn content.",
+        "details": "One immutable backdrop/frame; pane4–8192, RGB24, finite opacity0–1, blur1–24, corner1–64, lens0–12. Actual Metal/CGL; unsupported DX12 or reduced transparency requires explicit solid fallback."
       },
       "zh-CN": {
-        "summary": "首帧发布前选择验证捕获。",
-        "details": "需要已打开会话、版本为零且无待处理请求。应用必须确认实际绘制和请求戳，不得仅凭语义元数据推断像素一致。"
+        "summary": "在已绘制内容上绘制有界 GPU 采样材质。",
+        "details": "每帧一份不可变背景，面板4–8192，RGB24，有限透明度0–1，模糊1–24、圆角1–64、透镜0–12。Metal/CGL实测；DX12或减少透明度需显式实色后备。"
+      }
+    },
+    {
+      "id": "wang-gui::function:grid_layout",
+      "en": {
+        "summary": "Compute bounded responsive virtual-grid geometry.",
+        "details": "Logical count≤2^30, admitted visible/overscan cells≤4096, visible priority and explicit truncation. No per-item allocation; iterate [Start,Stop) only."
+      },
+      "zh-CN": {
+        "summary": "计算有界响应式虚拟网格几何。",
+        "details": "逻辑数量≤2^30，准入可见/预加载单元≤4096，可见优先及明确截断。不逐项分配，仅遍历 [Start,Stop)。"
+      }
+    },
+    {
+      "id": "wang-gui::function:grid_register",
+      "en": {
+        "summary": "Register a visible admitted grid cell under a stable caller ID.",
+        "details": "Viewport origin ±32768, ID1–256 bytes without ASCII controls; clips admitted visible rectangle and refuses empty/unavailable/truncated cells. ID is domain identity, not ordinal."
+      },
+      "zh-CN": {
+        "summary": "以调用方稳定 ID 注册准入可见网格单元。",
+        "details": "视口原点±32768，ID1–256字节且无ASCII控制字符；裁剪准入可见矩形，拒绝空/不可用/截断单元。ID为领域身份而非序号。"
+      }
+    },
+    {
+      "id": "wang-gui::function:label_mask_sized",
+      "en": {
+        "summary": "Blend cached glyph coverage without opaque rectangle.",
+        "details": "Uses existing bounded label raster and GPU tint; window-owned cache. Actual Metal/GL, DX12 returns false: choose readable opaque fallback. No extra backdrop copy or new text shaping."
+      },
+      "zh-CN": {
+        "summary": "混合缓存字形覆盖率，不绘制不透明矩形。",
+        "details": "复用有界标签光栅及 GPU 着色，窗口自有缓存。Metal/GL实测，DX12返回 false：选择可读不透明后备。不额外复制背景或提供新文本整形。"
+      }
+    },
+    {
+      "id": "wang-gui::function:numeric_property_consume",
+      "en": {
+        "summary": "Consume one exact staged property receipt.",
+        "details": "Revalidate selected snapshot/session and explicit admission; before/after values provided once, stale/denied/no-op refuse. App owns actual mutation/undo, not a cross-property atomic transaction."
+      },
+      "zh-CN": {
+        "summary": "消费一次精确暂存属性回执。",
+        "details": "复核选择快照、会话及显式许可；一次性提供前后值，过期/拒绝/不变均拒绝。实际修改及撤销归应用，并非跨属性原子事务。"
+      }
+    },
+    {
+      "id": "wang-gui::function:numeric_property_snapshot",
+      "en": {
+        "summary": "Create immutable mixed-property fixed-point snapshot.",
+        "details": "Exact ordered IDs/values/context/property/revision/grid, 1–128 unique IDs, 128-byte IDs, bound ±10^12. Reject invalid grid/duplicate IDs; summary mixed has no meaningful single value."
+      },
+      "zh-CN": {
+        "summary": "创建不可变混合属性定点数快照。",
+        "details": "要求精确有序 ID/值/上下文/属性/版本/网格，1–128唯一 ID、每个≤128字节、单位范围±10^12。非法网格或重复拒绝；混合无有意义单值。"
+      }
+    },
+    {
+      "id": "wang-gui::function:offscreen_supported",
+      "en": {
+        "summary": "Check support for a bounded no-window GPU surface.",
+        "details": "Metal macOS arm64 and D3D12 Windows x64 native paths, maximum 2048×1536 and 2097152 pixels. A support result is not physical input or actual rendered output proof."
+      },
+      "zh-CN": {
+        "summary": "检查有界无窗口 GPU 表面的支持。",
+        "details": "原生路径为 macOS arm64 Metal 与 Windows x64 D3D12，最大2048×1536及2097152像素。支持结果并非物理输入或实际画面验收证据。"
+      }
+    },
+    {
+      "id": "wang-gui::function:selection_control",
+      "en": {
+        "summary": "Create sparse multi-selection for an exact order revision.",
+        "details": "Logical count≤2^30 and max spans1–1024; nonnegative revision, initially empty. Caller owns stable identity mapping; select-all means one interval."
+      },
+      "zh-CN": {
+        "summary": "创建精确顺序版本的稀疏多选。",
+        "details": "逻辑数量≤2^30，区间上限1–1024，非负版本，初始空。稳定身份映射归调用方；全选仅一个区间。"
+      }
+    },
+    {
+      "id": "wang-gui::function:selection_rebase_items",
+      "en": {
+        "summary": "Rebase selection through bounded explicit identity mapping.",
+        "details": "≤4096 complete selected mappings, survivors ordered by unique increasing new position, removed NewIndex=-1; exact old/new revisions and anchor/focus identity. Stale/duplicate/fragment cap refuses without change. No arbitrary billion-item permutation."
+      },
+      "zh-CN": {
+        "summary": "通过有界显式身份映射重建选择。",
+        "details": "≤4096项完整已选映射，存续项按唯一递增新位置排序，移除项 NewIndex=-1；精确旧/新版本及锚点焦点身份。过期/重复/区间碎片超限拒绝且不变更。不推断十亿项任意重排。"
+      }
+    },
+    {
+      "id": "wang-http-https::function:FetchBytesBounded",
+      "en": {
+        "summary": "Send one native TLS bounded binary HTTPS request.",
+        "details": "Explicit trust DER 1–16384 bytes, timeout 1–60000 ms, response 1–4194304 bytes; caller-trusted endpoint and name. No replay after application dispatch; uncertainty is explicit. Optional native package, not a VM TLS support claim."
+      },
+      "zh-CN": {
+        "summary": "执行一次原生 TLS 有界二进制 HTTPS 请求。",
+        "details": "显式 DER 信任1–16384字节，超时1–60000毫秒，响应1–4194304字节，调用方信任端点与名称。应用派发后不重放，明确报告结果不确定。可选原生包，并非 VM TLS 支持承诺。"
+      }
+    },
+    {
+      "id": "wang-http::function:EncodeForm",
+      "en": {
+        "summary": "Encode form fields deterministically.",
+        "details": "Sorts keys; spaces become plus and remaining non-unreserved bytes are percent encoded. Does not send the form."
+      },
+      "zh-CN": {
+        "summary": "确定性编码表单。",
+        "details": "键排序，空格转加号；ASCII 字母、数字及 - _ . ~ 原样保留，其他字节用百分号编码。不发送表单。"
+      }
+    },
+    {
+      "id": "wang-http::function:EncodeMultipart",
+      "en": {
+        "summary": "Construct multipart/form-data text.",
+        "details": "Fields sorted, files input order; quote/CR/LF sanitization for names, default boundary/content type. Caller owns safe boundary, content type and text payload; not a streaming binary file reader."
+      },
+      "zh-CN": {
+        "summary": "构造 multipart/form-data 文本。",
+        "details": "字段排序、文件按输入顺序，名称处理引号/回车换行，提供默认边界及类型。边界、类型和文本内容由调用方负责，并非二进制流式文件读取。"
+      }
+    },
+    {
+      "id": "wang-http::function:FetchBounded",
+      "en": {
+        "summary": "Send one bounded UTF-8 HTTP request.",
+        "details": "Uses the exact caller-trusted IPv4 endpoint and bounded transport; the body and returned response text must be handled as UTF-8. No redirect; transport outcome may be uncertain."
+      },
+      "zh-CN": {
+        "summary": "执行一次有界 UTF-8 HTTP 请求。",
+        "details": "使用调用方精确信任的 IPv4 端点和有界传输；请求正文与响应文本按 UTF-8 处理。不重定向，传输结果可能未知。"
+      }
+    },
+    {
+      "id": "wang-http::function:FetchBytesBounded",
+      "en": {
+        "summary": "Send one bounded binary plaintext HTTP request.",
+        "details": "Uses an exact trusted IPv4 endpoint, bounded response bytes and deadline, with early framing completion. No redirect or automatic retry; an incomplete dispatched operation may have unknown outcome."
+      },
+      "zh-CN": {
+        "summary": "执行一次有界二进制明文 HTTP 请求。",
+        "details": "绑定精确受信任 IPv4 端点、响应字节上限与截止时间，可在帧完整时提前结束。不自动重定向或重试，已派发未完成的操作可能结果未知。"
+      }
+    },
+    {
+      "id": "wang-http::function:FetchFollow",
+      "en": {
+        "summary": "Follow explicitly bounded same-origin plaintext redirects.",
+        "details": "301/302/303 become GET except HEAD, discard body/body headers; 307/308 preserve both. Missing location, cross-origin or exhausted hop budget rejects. Not for untrusted arbitrary URLs."
+      },
+      "zh-CN": {
+        "summary": "按显式次数跟随同源明文重定向。",
+        "details": "301/302/303 除 HEAD 外改为 GET 并丢弃正文及相关头部；307/308保留。缺少目标、跨源或超出次数拒绝；勿用于任意不可信 URL。"
+      }
+    },
+    {
+      "id": "wang-http::function:NewRequest",
+      "en": {
+        "summary": "Construct an empty request.",
+        "details": "Stores method/target and creates independent empty headers/body; validation happens during rendering, not construction."
+      },
+      "zh-CN": {
+        "summary": "构造空请求。",
+        "details": "保存方法和目标，创建独立空头部及正文；在渲染时校验，而非构造时。"
+      }
+    },
+    {
+      "id": "wang-http::function:ParseResponseBytes",
+      "en": {
+        "summary": "Parse one complete binary HTTP response.",
+        "details": "Input ≤4 MiB, headers≤64 KiB; rejects conflicting framing, declared length mismatch or malformed chunking. For close-delimited body, takes remaining bytes; chunked data decoded byte-exact. No transport."
+      },
+      "zh-CN": {
+        "summary": "解析一条完整二进制 HTTP 响应。",
+        "details": "输入≤4 MiB、头部≤64 KiB；拒绝冲突报文边界、声明长度不匹配或非法分块。关闭定界正文使用剩余字节，分块数据按字节精确解码。不执行传输。"
+      }
+    },
+    {
+      "id": "wang-http::function:ParseTarget",
+      "en": {
+        "summary": "Extract raw query pairs.",
+        "details": "Splits on question mark, ampersand and first equals; last duplicate wins, missing value empty, no percent or plus decoding."
+      },
+      "zh-CN": {
+        "summary": "提取原始查询键值。",
+        "details": "按问号、&及首个等号分割，重复键以后者为准，无值视为空，不进行百分号或加号解码。"
+      }
+    },
+    {
+      "id": "wang-http::function:PrepareHttpsBytesRequest",
+      "en": {
+        "summary": "Prepare one binary HTTPS request without networking.",
+        "details": "URL ≤4096 bytes, body ≤1 MiB, ≤128 headers and total wire ≤1 MiB. Exact trusted name and numeric IPv4 destination/port must agree; no DNS or dispatch."
+      },
+      "zh-CN": {
+        "summary": "离线准备二进制 HTTPS 请求。",
+        "details": "URL≤4096字节，正文≤1 MiB、头部≤128项，完整报文≤1 MiB。独立可信主机名与数值 IPv4 目标/端口须匹配，不执行 DNS 或发送。"
+      }
+    },
+    {
+      "id": "wang-http::function:RenderRequest",
+      "en": {
+        "summary": "Render validated HTTP/1.1 request text.",
+        "details": "Origin-form target, valid method/header tokens, no duplicate case aliases or transfer-encoding/trailer; recomputes Content-Length from UTF-8 bytes. Empty on invalid input."
+      },
+      "zh-CN": {
+        "summary": "生成已校验 HTTP/1.1 请求文本。",
+        "details": "仅原点形式目标、合法方法及头部，不允许大小写重复别名或 transfer-encoding/trailer；按 UTF-8 字节重算 Content-Length，非法返回空。"
+      }
+    },
+    {
+      "id": "wang-http::function:RenderResponse",
+      "en": {
+        "summary": "Render validated HTTP/1.1 response text.",
+        "details": "Status 100–599, valid reason/headers; 1xx/204/304 require empty body. Computes byte Content-Length for body-bearing responses; invalid yields empty text."
+      },
+      "zh-CN": {
+        "summary": "生成已校验 HTTP/1.1 响应文本。",
+        "details": "状态100–599，校验原因及头部；1xx/204/304要求空正文。其他响应按字节重算 Content-Length，非法返回空。"
+      }
+    },
+    {
+      "id": "wang-http::function:SetHeader",
+      "en": {
+        "summary": "Replace a header case-insensitively.",
+        "details": "Mutates the input request header map and returns a request with an independent copied map; re-render to validate names/values."
+      },
+      "zh-CN": {
+        "summary": "不区分大小写替换请求头。",
+        "details": "修改输入请求头映射，并返回具有独立头部副本的请求；渲染时校验名称和值。"
+      }
+    },
+    {
+      "id": "wang-redis::function:AcquireLease",
+      "en": {
+        "summary": "Acquire a named Redis lease with fencing token.",
+        "details": "Atomic script tests absence, increments the separate fence key and sets owner token/expiry. Exact positive Redis INT64 fence; keys must differ. No guarantee of atomic external work."
+      },
+      "zh-CN": {
+        "summary": "获取带围栏令牌的 Redis 命名租约。",
+        "details": "原子脚本检查租约不存在，递增独立围栏键并设置所有者令牌和过期时间。精确正 Redis INT64 围栏值，两键必须不同。不保证外部业务原子执行。"
+      }
+    },
+    {
+      "id": "wang-redis::function:ClaimOnce",
+      "en": {
+        "summary": "Create an expiring deduplication marker.",
+        "details": "Uses SET NX PX; applied=false if marker exists, bounded TTL. Does not atomically perform external work or guarantee exactly-once delivery."
+      },
+      "zh-CN": {
+        "summary": "创建有过期时间的去重标记。",
+        "details": "使用 SET NX PX，已存在时 applied=false，TTL 有界。不原子执行外部任务，也不保证恰好一次投递。"
+      }
+    },
+    {
+      "id": "wang-redis::function:ConnectLocalAuthenticated",
+      "en": {
+        "summary": "Open one explicit trusted-loopback RESP2 ACL connection.",
+        "details": "Canonical 127.0.0.1:port only, password1–4096 bytes, username≤256, timeout1–60000ms, reply cap1–16MiB. AUTH with optional username; failure closes/redacts. Not remote TLS."
+      },
+      "zh-CN": {
+        "summary": "打开一条显式可信本地回环 RESP2 ACL 连接。",
+        "details": "仅规范127.0.0.1:端口，密码1–4096字节、用户名≤256、超时1–60000毫秒、响应上限1字节至16 MiB。可带用户名 AUTH；失败关闭并脱敏，非远程 TLS。"
+      }
+    },
+    {
+      "id": "wang-redis::function:ConnectLocalSubscribedMany",
+      "en": {
+        "summary": "Open a dedicated bounded authenticated subscriber.",
+        "details": "Trusted explicit loopback ACL only; 1–64 unique valid UTF8 channels, each1–1024 bytes, frame cap64 bytes–16MiB. Subscription acknowledgments ordered, separate from ordinary command connections."
+      },
+      "zh-CN": {
+        "summary": "打开专用有界已认证订阅连接。",
+        "details": "仅显式可信回环 ACL；1–64个唯一合法UTF-8频道，每个1–1024字节，帧上限64字节–16 MiB。订阅确认有序，与普通命令连接分离。"
+      }
+    },
+    {
+      "id": "wang-redis::function:ReleaseLease",
+      "en": {
+        "summary": "Release only the matching owner lease.",
+        "details": "Atomically compare token and delete matching key; never deletes replacement owner."
+      },
+      "zh-CN": {
+        "summary": "仅释放匹配所有者的租约。",
+        "details": "原子比较令牌并删除匹配键，不删除已替换的所有者租约。"
+      }
+    },
+    {
+      "id": "wang-redis::function:RenewLease",
+      "en": {
+        "summary": "Renew only the matching owner lease.",
+        "details": "Compares owner token atomically and extends expiry; stale or replaced owner cannot renew. TTL validated up to 86400000 ms."
+      },
+      "zh-CN": {
+        "summary": "仅续租匹配所有者的租约。",
+        "details": "原子比较所有者令牌并延长过期时间，过期或已替换的所有者无法续租。TTL 校验至86400000毫秒。"
+      }
+    },
+    {
+      "id": "wang-redis::function:RespDecodeChecked",
+      "en": {
+        "summary": "Parse exactly one RESP reply offline.",
+        "details": "1–16777216-byte limit, bounded parser node budget, rejects trailing bytes. Server errors stay distinct from parser errors."
+      },
+      "zh-CN": {
+        "summary": "离线解析恰好一条 RESP 响应。",
+        "details": "限制1–16777216字节、解析节点有界，拒绝尾随字节。区分服务端错误和解析错误。"
+      }
+    },
+    {
+      "id": "wang-redis::method:RedisClient.AckStream",
+      "en": {
+        "summary": "Explicitly acknowledge unique group event IDs.",
+        "details": "1–64 canonical nonzero IDs, exact acknowledged count. XACK is group-level, not owner/fence CAS: reclaimed event can be acknowledged by stale worker; coordinate downstream idempotency/fencing first."
+      },
+      "zh-CN": {
+        "summary": "显式确认唯一消费组事件 ID。",
+        "details": "1–64个规范非零 ID，返回准确确认数。XACK 为组级，不是所有者/围栏 CAS：过期工作者可能确认已被重领事件，先协调下游幂等及围栏。"
+      }
+    },
+    {
+      "id": "wang-redis::method:RedisClient.AcquireNamedLease",
+      "en": {
+        "summary": "Acquire a scoped single-primary lease with exact fencing.",
+        "details": "Redis7+, digest-only fresh owner token, TTL1ms–24h. Persistent positive uint64 decimal fence never wraps; busy/exhaustion known. Downstream writes must enforce fence; not quorum/durability."
+      },
+      "zh-CN": {
+        "summary": "获取有精确围栏的作用域单主租约。",
+        "details": "Redis7+，新鲜所有者令牌仅摘要，TTL1毫秒–24小时。持久正 uint64 十进制围栏不回绕；忙/耗尽明确。下游写入须强制围栏，不保证仲裁或持久性。"
+      }
+    },
+    {
+      "id": "wang-redis::method:RedisClient.AddStreamBinary",
+      "en": {
+        "summary": "Append one raw binary Streams event.",
+        "details": "XADD auto ID, payload≤16KiB incl empty/NUL/nonUTF8, exact canonical uint64 decimal ms-seq returned. No trim/retention deletion; unknown dispatch closes."
+      },
+      "zh-CN": {
+        "summary": "追加一条原始二进制 Streams 事件。",
+        "details": "XADD 自动 ID，负载≤16 KiB，支持空/NUL/非UTF-8，返回精确规范 uint64 十进制 ms-seq。无裁剪或保留期删除，不确定派发关闭。"
+      }
+    },
+    {
+      "id": "wang-redis::method:RedisClient.AutoClaimStream",
+      "en": {
+        "summary": "Reclaim idle pending events with exact cursor.",
+        "details": "Redis7+, min idle1ms–24h, COUNT1–32, canonical cursor and explicit next cursor, claimed payloads and ≤10×count deleted pending IDs. Deleted payload loss not hidden; caller decides replay/recovery, no auto trim."
+      },
+      "zh-CN": {
+        "summary": "按精确游标重领空闲待确认事件。",
+        "details": "Redis7+，最小空闲1毫秒–24小时，COUNT1–32，规范游标、显式下一游标、重领负载及≤10倍count已删除待确认 ID。不隐藏已删负载损失，由调用方选择重放/恢复，无自动裁剪。"
+      }
+    },
+    {
+      "id": "wang-redis::method:RedisClient.CompleteRequest",
+      "en": {
+        "summary": "Complete current pending request by exact identity CAS.",
+        "details": "Requires current fingerprint/owner digest/uint64 fence, result bytes≤16KiB, TTL1ms–7d. Same completion result retry is read-only/no TTL extension; stale/mismatch refused. External work/transaction caller-owned, no auto replay."
+      },
+      "zh-CN": {
+        "summary": "按精确身份比较交换完成当前请求。",
+        "details": "要求当前指纹/所有者摘要/uint64围栏，结果≤16 KiB，TTL1毫秒–7天。相同完成结果重复提交只读且不延长 TTL，过期或不匹配拒绝。外部工作及事务由调用方负责，不自动重放。"
+      }
+    },
+    {
+      "id": "wang-redis::method:RedisClient.ConsumeFixedWindowQuota",
+      "en": {
+        "summary": "Consume an atomic single-primary fixed-window quota.",
+        "details": "Redis7+ server clock; namespace≤96 and subject≤128 identifier bytes, limit1–1,000,000, cost1–limit, window1ms–24h, timeout1–60s. Denied/config mismatch no debit. Adjacent-window bursts possible; not token bucket/quorum."
+      },
+      "zh-CN": {
+        "summary": "消耗单主原子固定窗口配额。",
+        "details": "Redis7+服务端时钟；命名空间≤96、主体≤128标识字节，限额1–100万、成本1–限额，窗口1毫秒–24小时，超时1–60秒。拒绝或配置不匹配不扣减；相邻窗口可突发，不是令牌桶或仲裁。"
+      }
+    },
+    {
+      "id": "wang-redis::method:RedisClient.CreateSession",
+      "en": {
+        "summary": "Create an expiring opaque session record without overwrite.",
+        "details": "Fresh caller CSPRNG token 64 lowercase hex; only digest reaches Redis. UTF-8 payload≤16KiB, TTL1ms–7days, timeout1–60s; SET NX conflict known. Attempted-dispatch uncertainty closes; no implicit authentication."
+      },
+      "zh-CN": {
+        "summary": "无覆盖创建带过期时间的不透明会话记录。",
+        "details": "调用方新鲜 CSPRNG 令牌为64位小写十六进制，仅摘要进入 Redis。UTF-8负载≤16 KiB，TTL1毫秒–7天，超时1–60秒；SET NX 冲突明确。派发不确定则关闭，不隐式认证。"
+      }
+    },
+    {
+      "id": "wang-redis::method:RedisClient.CreateStreamGroup",
+      "en": {
+        "summary": "Create a consumer group with explicit cursor.",
+        "details": "XGROUP CREATE MKSTREAM start 0 or new-only $, existing group returns already_exists without reset. Trusted single owner, timeout1–60s, no automatic replay."
+      },
+      "zh-CN": {
+        "summary": "按显式游标创建消费组。",
+        "details": "XGROUP CREATE MKSTREAM 从0或仅新项$开始，已存在返回 already_exists 且不重置游标。可信单所有者，超时1–60秒，不自动重放。"
+      }
+    },
+    {
+      "id": "wang-redis::method:RedisClient.InspectRequest",
+      "en": {
+        "summary": "Reconcile a scoped request record without reservation.",
+        "details": "Read-only exact fingerprint check; returns retained pending/completed or missing/conflict. Does not grant work or prove external mutation absent; use fresh connection after uncertainty."
+      },
+      "zh-CN": {
+        "summary": "只读对账作用域请求记录，不预留。",
+        "details": "精确指纹检查并返回保留待处理/完成或缺失/冲突。不授予工作或证明外部修改未发生；不确定后使用新连接。"
+      }
+    },
+    {
+      "id": "wang-redis::method:RedisClient.PublishBytesBounded",
+      "en": {
+        "summary": "Publish one raw binary RESP2 message.",
+        "details": "UTF8 channel1–1024 bytes, total wire≤1MiB, timeout1–60s; exact nonnegative subscriber count is fanout, not delivery acknowledgment. Partial/malformed transport outcome closes, no replay."
+      },
+      "zh-CN": {
+        "summary": "发布一条原始二进制 RESP2 消息。",
+        "details": "UTF-8频道1–1024字节，完整报文≤1 MiB，超时1–60秒；精确非负订阅者数是扇出人数而非送达确认。部分或非法传输结果关闭，不重放。"
+      }
+    },
+    {
+      "id": "wang-redis::method:RedisClient.ReadSession",
+      "en": {
+        "summary": "Read a live bounded session record.",
+        "details": "Exact token digest/key, payload and remaining TTL only for a valid live record; empty distinct from missing. Never treats uncertain state or found record as authorization."
+      },
+      "zh-CN": {
+        "summary": "读取存活的有界会话记录。",
+        "details": "精确令牌摘要/键，仅合法存活记录返回负载与剩余 TTL；空负载区别于缺失。不把不确定状态或找到记录视为授权。"
+      }
+    },
+    {
+      "id": "wang-redis::method:RedisClient.ReadStreamGroup",
+      "en": {
+        "summary": "Read bounded new group events, leaving them pending.",
+        "details": "XREADGROUP >, COUNT1–32, block0 omits BLOCK, block < timeout1–60s. Reply≤1MiB and connection cap. Complete null known empty; partial/timeouts after dispatch unknown may create pending entries. No NOACK."
+      },
+      "zh-CN": {
+        "summary": "有界读取消费组新事件，保留待确认。",
+        "details": "XREADGROUP >，COUNT1–32，block0省略 BLOCK，block小于超时1–60秒。响应≤1 MiB且受连接上限约束，完整空响应明确；派发后部分或超时未知可能已生成待确认项。无 NOACK。"
+      }
+    },
+    {
+      "id": "wang-redis::method:RedisClient.ReleaseNamedLease",
+      "en": {
+        "summary": "Release exactly the matching owner and fence.",
+        "details": "Stale owner/fence cannot delete replacement lease, even same token reused after expiry. Persistent fence history retained; uncertainty closes, explicit reconciliation."
+      },
+      "zh-CN": {
+        "summary": "仅释放匹配所有者及围栏的租约。",
+        "details": "过期所有者/围栏不能删除替代租约，即使过期后复用同一令牌。保留持久围栏历史，不确定则关闭并显式对账。"
+      }
+    },
+    {
+      "id": "wang-redis::method:RedisClient.RenewNamedLease",
+      "en": {
+        "summary": "Renew exactly the current named lease owner and fence.",
+        "details": "Requires matching digest and uint64 decimal fence, TTL1ms–24h; never shortens expiry. Missing/stale/shortening refusal known, transport/script uncertainty closes; no replay."
+      },
+      "zh-CN": {
+        "summary": "仅续租当前命名租约的所有者及围栏。",
+        "details": "要求摘要和 uint64 十进制围栏均匹配，TTL1毫秒–24小时；不缩短有效期。缺失/过期/缩短拒绝明确，传输或脚本不确定则关闭，不重放。"
+      }
+    },
+    {
+      "id": "wang-redis::method:RedisClient.ReserveRequest",
+      "en": {
+        "summary": "Reserve a scoped request idempotency record.",
+        "details": "Exact canonical request SHA-256 fingerprint, digest-only owner token, pending TTL1ms–24h. Only new pending returns work grant/fence; same fingerprint retained pending/completed does not grant new work, different fingerprint conflicts. Not exactly-once execution."
+      },
+      "zh-CN": {
+        "summary": "预留作用域请求幂等记录。",
+        "details": "精确规范请求 SHA-256 指纹、仅摘要所有者令牌，待处理 TTL1毫秒–24小时。仅新记录授予工作及围栏；保留同指纹待处理/已完成不授新工作，异指纹冲突。非恰好一次执行。"
+      }
+    },
+    {
+      "id": "wang-redis::method:RedisClient.RevokeSession",
+      "en": {
+        "summary": "Revoke one exact opaque token record.",
+        "details": "Fixed single-primary operation, known revoked/missing outcomes; raw token is not sent. Attempted-dispatch errors redact/close; reconcile explicitly, no automatic replay."
+      },
+      "zh-CN": {
+        "summary": "撤销一个精确不透明令牌记录。",
+        "details": "固定单主操作，已撤销/缺失结果明确；不发送原始令牌。派发后错误脱敏关闭，显式对账，不自动重放。"
+      }
+    },
+    {
+      "id": "wang-redis::method:RedisClient.RotateSession",
+      "en": {
+        "summary": "Rotate an opaque bearer without extending remaining expiry.",
+        "details": "Distinct fresh token; reject collision, preserve payload, cap TTL at remaining and requested max1ms–7d. Exactly one old-key rotation wins on single primary; old removed first, partial failure may lose both. Never authenticate uncertain state."
+      },
+      "zh-CN": {
+        "summary": "轮换不透明令牌且不延长剩余有效期。",
+        "details": "使用不同新鲜令牌，拒绝冲突并保留负载，TTL取剩余及请求上限1毫秒–7天。单主旧键仅一个轮换成功；先删旧键，部分故障可能两键均无。不确定状态不得认证。"
+      }
+    },
+    {
+      "id": "wang-redis::method:RedisClient.TryCommand",
+      "en": {
+        "summary": "Send one RESP2 text command and parse one reply.",
+        "details": "1–4096 arguments, estimated request ≤16 MiB; reply uses connection cap and 4096 nodes. Server error is distinct; malformed response/send failure closes. No retry."
+      },
+      "zh-CN": {
+        "summary": "发送一条 RESP2 文本命令并解析一条响应。",
+        "details": "参数1–4096个，估算请求≤16 MiB；响应受连接上限和4096节点约束。区分服务端错误，解析/发送故障关闭连接，不重试。"
+      }
+    },
+    {
+      "id": "wang-redis::method:RedisClient.TryJobOperation",
+      "en": {
+        "summary": "Invoke only the canonical bounded job state machine.",
+        "details": "Prefer typed wang-jobs/redis. Fixed seven keys/six operations, capacity1–4096, attempts1–1000; 64 KiB request/reply, 32 reply nodes, deadline1–60s. Script errors can be partial writes: redacted unknown and close, no arbitrary Lua/replay."
+      },
+      "zh-CN": {
+        "summary": "仅调用规范有界作业状态机。",
+        "details": "优先使用 wang-jobs/redis 类型接口。固定七键六操作，容量1–4096、尝试1–1000；请求/响应64 KiB、32响应节点、截止1–60秒。脚本错误可能部分写入，脱敏未知并关闭，无任意 Lua 或重放。"
+      }
+    },
+    {
+      "id": "wang-redis::method:RedisClient.TryPipeline",
+      "en": {
+        "summary": "Dispatch a bounded ordered pipeline.",
+        "details": "1–64 allowlisted commands, ≤4096 arguments each, ≤1 MiB request, cumulative reply bytes/nodes 4096; timeout 1–60000 ms. Ordered server errors retained; uncertain failure closes, no replay."
+      },
+      "zh-CN": {
+        "summary": "发送有界有序流水线。",
+        "details": "1–64条白名单命令，每条参数≤4096，请求≤1 MiB，响应字节及4096节点累计限制；超时1–60000毫秒。保留有序服务端错误，不确定故障关闭且不重放。"
+      }
+    },
+    {
+      "id": "wang-redis::method:RedisClient.TryTransaction",
+      "en": {
+        "summary": "Execute one bounded MULTI/EXEC transaction.",
+        "details": "1–64 prevalidated allowlisted commands, ≤1 MiB wire, timeout 1–60000 ms. Failure before attempted EXEC closes without dispatching mutations; after EXEC uncertainty closes. Runtime command errors do not roll back other items."
+      },
+      "zh-CN": {
+        "summary": "执行一次有界 MULTI/EXEC 事务。",
+        "details": "1–64条预校验白名单命令，报文≤1 MiB，超时1–60000毫秒。尝试 EXEC 前失败关闭且未派发修改；之后不确定则关闭。运行时命令错误不回滚其他项。"
+      }
+    },
+    {
+      "id": "wang-redis::method:RedisSubscriber.BeginUnsubscribeChannels",
+      "en": {
+        "summary": "Start ordered subset unsubscribe.",
+        "details": "Unique active subset and timeout1–60s; validates all before dispatch, pending channels remain active until exact ACK. Other channels stay live, final channel closes after ACK. No implicit message loss."
+      },
+      "zh-CN": {
+        "summary": "开始有序子集取消订阅。",
+        "details": "唯一活动子集、超时1–60秒，发送前全部校验，待取消频道保持活动直至各自准确确认。其他频道持续活动，最后频道确认后关闭，不隐式丢消息。"
+      }
+    },
+    {
+      "id": "wang-redis::method:RedisSubscriber.ReceiveWithCancellation",
+      "en": {
+        "summary": "Receive one ordered subscription event.",
+        "details": "Deadline1–60s, bounded frame; idle is distinct from error. Cancellation, malformed identity/frame closes; ordered active-channel messages before unsubscribe ACK not dropped. Payload bytes retained with UTF8 flag."
+      },
+      "zh-CN": {
+        "summary": "接收一条有序订阅事件。",
+        "details": "截止1–60秒，有界帧；空闲区别于错误。取消、非法身份/帧关闭；取消订阅确认前活动频道消息不丢弃。保留负载字节及 UTF-8 标记。"
       }
     }
   ]
