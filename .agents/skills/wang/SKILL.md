@@ -83,3 +83,5 @@ Regenerate/validate guide: `pwsh -NoProfile -File scripts/build-builtin-agent-in
   Ed25519 RFC/bounds, Metal 24×16 GPU readback/owner/caps and independent Go
   TLS1.3 H1 32KiB/trust/recovery; combined H2/H3 runtime, visible UI/texture,
   production and other target acceptance remain separate. See [exact receipt](../../../docs/cwang.md#official-combined-apple-arm64-gui--secure-stock0-provider).
+
+- Stock0 official font-only Apple arm64 `Sys.FontFaceBegin/Append/Finish/Abort/Close/Info/Shape/Raster`: exact authorized raw SHA256 + face, held sequential ≤1MiB owned chunks, WFI1/WFS1/WFM1 typed records, explicit physical quarter ppem/phase/hint, no system font/archives. See `docs/font-stock-provider.md`. Actual two licensed TTFs + own synthetic CFF native, direct TTC; VM/WBC Unsupported, mixed/other targets fail closed. Complex fallback and renderer atlas generation remain separate.

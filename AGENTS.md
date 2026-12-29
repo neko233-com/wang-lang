@@ -99,3 +99,5 @@
 - **必须保留账号密码登录**。优先使用 SSH 自带的交互式密码提示，允许用户直接输入密码；已有公钥作为后备，禁止擅自改成仅密钥登录。密码不写入仓库、命令行、配置、环境变量或日志。工具不能交互时，由用户在自己的终端输入。
 - **默认只连接，不改 SSH。** 未经用户针对具体主机和变更项明确授权，不得改动客户端或服务端 SSH 配置、账号、端口、认证策略、密钥、`authorized_keys`、`known_hosts`、文件权限或 SSH 服务状态。不得以调试、自动化或加固为由顺带修改。若目标不支持密码登录，只报告现状，不自行开启或关闭任何认证方式。
 - 沿用已核验的主机身份。认证成功后，远端命令缺失、PATH、编译及 Docker 错误分别排查，不把它们误判为登录失败，不反复尝试密码。内网测试目录与清理规则见下文「日常跨平台冒烟」。
+
+- 官方字体 provider 当前 Apple arm64 stock0 font-only 独立 scope 见 [font-stock-provider](docs/font-stock-provider.md)：只允许明确授权的 held bytes + 原始 SHA256/face，内部 owner/有界资源、真实 hinted grayscale/typed shape；其他目标/profile、复杂 fallback/atlas/frame 不得冒充已验收。

@@ -52,6 +52,7 @@ mod win_ed_stock;
 mod win_d3d12_stock;
 mod secure_stock_abi;
 mod gui_stock_abi;
+mod font_stock_abi;
 mod msi_stock_abi;
 #[cfg(test)]
 #[path="../build_support/secure_stock_asset.rs"]
@@ -2341,6 +2342,9 @@ impl<'a> AotCompiler<'a> {
         }
         if msi_stock_abi::expected_arity(symbol).is_some() && !msi_stock_abi::matches_physical(symbol,params,returns) {
             return Err(format!("official MSI provider ABI signature mismatch: {symbol}"));
+        }
+        if font_stock_abi::expected_arity(symbol).is_some() && !font_stock_abi::matches_physical(symbol,params,returns) {
+            return Err(format!("official font provider ABI signature mismatch: {symbol}"));
         }
         if gui_stock_abi::expected_arity(symbol).is_some() && !gui_stock_abi::matches_physical(symbol,params,returns) {
             return Err(format!("official GUI provider ABI signature mismatch: {symbol}"));
@@ -8340,6 +8344,25 @@ fn map_method(
             let entry=self.hosted_import("wang_msi_authoring_database",&[types::I64;2],&[types::I64])?;
             return self.call_runtime(builder,entry,&values).ok_or_else(||"invalid MSI provider result".into());
         }
+        if matches!(name,"Sys.FontFaceBegin"|"Sys.FontFaceAppend"|"Sys.FontFaceFinish"|"Sys.FontFaceAbort"|"Sys.FontFaceClose"|"Sys.FontFaceInfo"|"Sys.FontFaceShape"|"Sys.FontFaceRaster") {
+            if !self.stock_no_external_ffi||!targets::is_stock_apple(self.module.isa().triple()){return Err(FONT_NATIVE_UNSUPPORTED.into());}
+            let i32ty=Type::Int(wang_core::types::IntTy::I32);let i64ty=Type::Int(wang_core::types::IntTy::I64);
+            let (symbol,expected)=match name{
+                "Sys.FontFaceBegin"=>("wang_font_face_begin",vec![i64ty.clone(),Type::Str,i32ty.clone()]),
+                "Sys.FontFaceAppend"=>("wang_font_face_append",vec![i64ty.clone(),i64ty.clone(),Type::Bytes]),
+                "Sys.FontFaceFinish"=>("wang_font_face_finish",vec![i64ty.clone()]),
+                "Sys.FontFaceAbort"=>("wang_font_face_abort",vec![i64ty.clone()]),
+                "Sys.FontFaceClose"=>("wang_font_face_close",vec![i64ty.clone()]),
+                "Sys.FontFaceInfo"=>("wang_font_face_info",vec![i64ty.clone()]),
+                "Sys.FontFaceShape"=>("wang_font_face_shape",vec![i64ty.clone(),i32ty.clone(),i32ty.clone(),i32ty.clone(),Type::Str,Type::Bytes,Type::Str,i32ty.clone()]),
+                _=>("wang_font_face_raster",vec![i64ty,i32ty.clone(),i32ty.clone(),i32ty.clone(),i32ty.clone(),i32ty]),
+            };
+            if args.len()!=expected.len(){return Err("invalid font provider arity".into());}
+            for(arg,ty)in args.iter().zip(expected){if self.expr_type(arg.id)?!=ty{return Err("invalid font provider exact argument type".into());}}
+            let values=self.eval_args(builder,state,args)?;let mut operands=Vec::with_capacity(values.len());for value in values{operands.push(self.coerce_sig_arg(builder,value,types::I64));}
+            let entry=self.hosted_import(symbol,&vec![types::I64;args.len()],&[types::I64])?;
+            return self.call_runtime(builder,entry,&operands).ok_or_else(||"invalid font provider result".into());
+        }
         if matches!(name,"Sys.GuiSurfaceOpen"|"Sys.GuiSubmitFrame"|"Sys.GuiReadback"|"Sys.GuiSurfaceClose"|"Sys.GuiTextureUpload"|"Sys.GuiTextureClose") {
             let target=self.module.isa().triple();
             if !self.stock_no_external_ffi||!(targets::is_stock_apple(target)||targets::is_win64_msvc(target)&&!matches!(name,"Sys.GuiTextureUpload"|"Sys.GuiTextureClose")){return Err(GUI_NATIVE_UNSUPPORTED.into());}
@@ -10511,7 +10534,18 @@ const MSI_NATIVE_UNSUPPORTED:&str="Sys.MsiAuthoringDatabase is only available fo
 fn require_msi_native_target(program:&CheckedProject,stock_win:bool)->Result<(),AotError>{
     if !stock_win&&program.resolutions.iter().any(|r|matches!(r,Res::Builtin{name} if name=="Sys.MsiAuthoringDatabase")){return Err(AotError::unsupported(MSI_NATIVE_UNSUPPORTED));}Ok(())
 }
+const FONT_NATIVE_UNSUPPORTED:&str="Sys.FontFace* is only available for CWANG=0 Apple arm64 text profile; no fallback";
+fn require_font_native_target(program:&CheckedProject,stock_apple:bool)->Result<(),AotError>{
+    if !stock_apple&&program.resolutions.iter().any(|r|matches!(r,Res::Builtin{name} if name.starts_with("Sys.FontFace"))){return Err(AotError::unsupported(FONT_NATIVE_UNSUPPORTED));}Ok(())
+}
 fn require_stock_official_provider(object:&[u8],stock_linux:bool,stock_apple:bool,stock_win:bool)->Result<(),AotError>{
+    let font=font_stock_abi::provider_imports(object).map_err(AotError::unsupported)?;
+    if font {
+        if !stock_apple{return Err(AotError::unsupported(FONT_NATIVE_UNSUPPORTED));}
+        if gui_stock_abi::provider_imports(object).map_err(AotError::unsupported)?||elf_stock::official_provider_imports(object).map_err(AotError::unsupported)?||msi_stock_abi::provider_imports(object).map_err(AotError::unsupported)?{return Err(AotError::unsupported("CWANG=0 font mixed provider profile is not yet bundled; no fallback"));}
+        if let Some(e)=linker::APPLE_FONT_STOCK_VALIDATION_ERROR{return Err(AotError::unsupported(format!("CWANG=0 official font provider asset invalid: {e}")));}return Ok(());
+    }
+
     if msi_stock_abi::provider_imports(object).map_err(AotError::unsupported)?&&!stock_win{return Err(AotError::unsupported(MSI_NATIVE_UNSUPPORTED));}
     let gui=gui_stock_abi::provider_imports(object).map_err(AotError::unsupported)?;
     if gui&&stock_win {
@@ -10572,6 +10606,7 @@ fn build_bin_impl_symbols(
     let stock_win=mode==targets::CwangMode::Stock&&targets::is_win64_msvc(&triple);
     require_ed25519_native_target(&build.program,stock_linux||stock_apple||stock_win)?;
     require_gui_native_target(&build.program,stock_apple,stock_win)?;
+    require_font_native_target(&build.program,stock_apple)?;
     require_msi_native_target(&build.program,stock_win)?;
     let stock_ffi=mode==targets::CwangMode::Stock;
     if stock_ffi && cache.is_some() {return Err(AotError::unsupported("CWANG=0 incremental native cache is not mode-keyed; use a cold build"));}
@@ -10841,6 +10876,7 @@ fn build_selected_tests_impl(
     let stock_win=mode==targets::CwangMode::Stock&&targets::is_win64_msvc(&triple);
     require_ed25519_native_target(&build.program,stock_linux||stock_apple||stock_win)?;
     require_gui_native_target(&build.program,stock_apple,stock_win)?;
+    require_font_native_target(&build.program,stock_apple)?;
     require_msi_native_target(&build.program,stock_win)?;
     let target=triple.to_string();
     let mut compiler = AotCompiler::new(build, false, (stock_linux||stock_apple).then_some(target.as_str()), entries, false)

@@ -851,6 +851,16 @@ pub const BUILTIN_USING_READER_RANGE:u32=821;
 pub const BUILTIN_GUI_TEXTURE_UPLOAD: u32 = 822;
 pub const BUILTIN_GUI_TEXTURE_CLOSE: u32 = 823;
 // IDs 824..=851 are reserved by ir::packed_wbc, exact lexical owner/span family.
+// Compiler-owned font capability; append-only after packed lexical family.
+pub const BUILTIN_FONT_FACE_BEGIN:u32=852;
+pub const BUILTIN_FONT_FACE_APPEND:u32=853;
+pub const BUILTIN_FONT_FACE_FINISH:u32=854;
+pub const BUILTIN_FONT_FACE_ABORT:u32=855;
+pub const BUILTIN_FONT_FACE_CLOSE:u32=856;
+pub const BUILTIN_FONT_FACE_INFO:u32=857;
+pub const BUILTIN_FONT_FACE_SHAPE:u32=858;
+pub const BUILTIN_FONT_FACE_RASTER:u32=859;
+const _:()=assert!(BUILTIN_FONT_FACE_BEGIN>crate::ir::packed_wbc::LAST && BUILTIN_FONT_FACE_RASTER==859);
 pub const BUILTIN_FS_READ_BYTE_RANGE: u32 = 652;
 // Append-only ordinary conditional Maps. Each family uses key_tag * 5 + value_tag.
 pub const BUILTIN_MAP_ADD_IF_ABSENT_BASE: u32 = 653;
@@ -1227,6 +1237,14 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_GUI_SURFACE_CLOSE => BuiltinSig { params:&[I64],ret:R },
         BUILTIN_GUI_TEXTURE_UPLOAD => BuiltinSig { params:&[I64,I32,I32,R],ret:R },
         BUILTIN_GUI_TEXTURE_CLOSE => BuiltinSig { params:&[I64,I64],ret:R },
+        BUILTIN_FONT_FACE_BEGIN => BuiltinSig {params:&[I64,R,I32],ret:R},
+        BUILTIN_FONT_FACE_APPEND => BuiltinSig {params:&[I64,I64,R],ret:R},
+        BUILTIN_FONT_FACE_FINISH => BuiltinSig {params:&[I64],ret:R},
+        BUILTIN_FONT_FACE_ABORT => BuiltinSig {params:&[I64],ret:R},
+        BUILTIN_FONT_FACE_CLOSE => BuiltinSig {params:&[I64],ret:R},
+        BUILTIN_FONT_FACE_INFO => BuiltinSig {params:&[I64],ret:R},
+        BUILTIN_FONT_FACE_SHAPE => BuiltinSig {params:&[I64,I32,I32,I32,R,R,R,I32],ret:R},
+        BUILTIN_FONT_FACE_RASTER => BuiltinSig {params:&[I64,I32,I32,I32,I32,I32],ret:R},
         BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC => BuiltinSig { params: R2, ret: R },
         BUILTIN_FS_OPEN_NEW_BYTE_WRITER => BuiltinSig { params: &[R,I64], ret:R },
         BUILTIN_FS_APPEND_BYTE_WRITER => BuiltinSig { params: &[I64,I64,R], ret:R },

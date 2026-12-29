@@ -8188,6 +8188,26 @@ impl Checker {
                     if valid{Type::InlineSum(InlineSum::Result(SumPayload::OwnedBytes,SumPayload::OwnedStr))}else{Type::Error}
                 }
             }
+            "Sys.FontFaceBegin" | "Sys.FontFaceAppend" | "Sys.FontFaceFinish" | "Sys.FontFaceAbort" | "Sys.FontFaceClose" | "Sys.FontFaceInfo" | "Sys.FontFaceShape" | "Sys.FontFaceRaster" => {
+                let i32ty=Type::Int(IntTy::I32);let i64ty=Type::Int(IntTy::I64);
+                let (expected,payload)=match name {
+                    "Sys.FontFaceBegin"=>(vec![i64ty.clone(),Type::Str,i32ty.clone()],SumPayload::Signed(SumWidth::W64)),
+                    "Sys.FontFaceAppend"=>(vec![i64ty.clone(),i64ty.clone(),Type::Bytes],SumPayload::Bool),
+                    "Sys.FontFaceFinish"=>(vec![i64ty.clone()],SumPayload::Signed(SumWidth::W64)),
+                    "Sys.FontFaceAbort"=>(vec![i64ty.clone()],SumPayload::Bool),
+                    "Sys.FontFaceClose"=>(vec![i64ty.clone()],SumPayload::Bool),
+                    "Sys.FontFaceInfo"=>(vec![i64ty.clone()],SumPayload::OwnedBytes),
+                    "Sys.FontFaceShape"=>(vec![i64ty.clone(),i32ty.clone(),i32ty.clone(),i32ty.clone(),Type::Str,Type::Bytes,Type::Str,i32ty.clone()],SumPayload::OwnedBytes),
+                    "Sys.FontFaceRaster"=>(vec![i64ty.clone(),i32ty.clone(),i32ty.clone(),i32ty.clone(),i32ty.clone(),i32ty.clone()],SumPayload::OwnedBytes),
+                    _=>unreachable!(),
+                };
+                if args.len()!=expected.len(){simple(self,args,&expected,Type::Error)}else{
+                    let mut valid=true;for(arg,ty)in args.iter().zip(expected){let actual=self.check_expr(arg,None);
+                        if matches!(ty,Type::Int(_))&&matches!(&actual,Type::LitInt(_)){valid &= !self.coerce(arg,actual,&ty).is_error();}
+                        else if actual!=ty{if !actual.is_error(){self.error_code(module,arg.span,"E_FONT_FACE_TYPE","typed font operation requires exact signed integer, owned bytes or string carriers");}valid=false;}
+                    }if valid{Type::InlineSum(InlineSum::Result(payload,SumPayload::OwnedStr))}else{Type::Error}
+                }
+            }
             "Sys.GuiSurfaceOpen" | "Sys.GuiSubmitFrame" | "Sys.GuiReadback" | "Sys.GuiSurfaceClose" | "Sys.GuiTextureUpload" | "Sys.GuiTextureClose" => {
                 let i32ty=Type::Int(IntTy::I32);let i64ty=Type::Int(IntTy::I64);
                 let (expected,payload)=match name {

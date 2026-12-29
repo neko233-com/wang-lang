@@ -1,0 +1,22 @@
+// Run from wang-gui repository root with two existing public licensed inputs.
+@Version("1")
+fn U32(data:bytes,at:int32)->int64{return data[at] as int64+(data[at+1] as int64)*256+(data[at+2] as int64)*65536+(data[at+3] as int64)*16777216;}
+fn OpenHeld(path:string,pin:string,expected:int64)->int64{
+    const r=Result.UnwrapOr(Sys.FsOpenByteReader(path),0 as int64);Assert(r>0);const size=Result.UnwrapOr(Sys.FsByteReaderSize(r),0 as int64);AssertEq(size,expected);
+    const up=Result.UnwrapOr(Sys.FontFaceBegin(size,pin,0),0 as int64);Assert(up>0);var at:int64=0;while(at<size){var n=size-at;if(n>1048576){n=1048576;}const data=Result.UnwrapOr(Sys.FsReadByteReaderRange(r,at,n),Bytes.New(0));AssertEq(data.Len() as int64,n);Assert(Result.UnwrapOr(Sys.FontFaceAppend(up,at,data),false));at+=n;}
+    AssertEq(Result.UnwrapOr(Sys.FsByteReaderSize(r),0 as int64),size);Assert(Result.UnwrapOr(Sys.FsCloseByteReader(r),false));const face=Result.UnwrapOr(Sys.FontFaceFinish(up),0 as int64);Assert(face>0&&face!=up);return face;
+}
+fn Shape(face:int64,text:string,script:int32,language:string)->bytes{
+    const result=Result.UnwrapOr(Sys.FontFaceShape(face,48,1,script,language,Bytes.New(0),text,0),Bytes.New(0));Assert(result.Len()>=44);AssertEq(result.Len() as int64,16+U32(result,4)*28);return result;
+}
+fn Mask(face:int64)->string{const shaped=Shape(face,"中",1214344809,"zh-cn");AssertEq(U32(shaped,4),1);const glyph=U32(shaped,16) as int32;const mask=Result.UnwrapOr(Sys.FontFaceRaster(face,glyph,50,1,0,0),Bytes.New(0));Assert(mask.Len()>28);AssertEq(mask.Len() as int64,28+U32(mask,24));return Crypto.Sha256Hex(Crypto.HexEncode(mask.Slice(28,mask.Len())));}
+fn main(){
+    const sansPin="d45f67f0a7c0ca3f256950777ce6a61cc7ce5f9696d02900cbbaac25f8aa7d16";const serifPin="c358a69de3df5f423a8946a7b03e3126fb6ba116f1130a463455b4e39e1f0742";
+    const old=OpenHeld("fonts/NotoSansSC-Regular.ttf",sansPin,10559284);var active=old;
+    const oldInfo=Result.UnwrapOr(Sys.FontFaceInfo(old),Bytes.New(0));AssertEq(Crypto.HexEncode(oldInfo.Slice(4,36)),sansPin);AssertEq(U32(oldInfo,44),30898);
+    const oldMask=Mask(old);AssertEq(oldMask,"950489d5c5b1939289c58259ca9dc80f86216492ef590066e36279da60ab9220");const latin=Shape(old,"Il1 AV To Á",1281455214,"en");const han=Shape(old,"资源管理器 骨骼网格",1214344809,"zh-cn");
+    const candidate=OpenHeld("fonts/NotoSerifSC-Regular.ttf",serifPin,14807636);Assert(candidate!=old);const newInfo=Result.UnwrapOr(Sys.FontFaceInfo(candidate),Bytes.New(0));AssertEq(Crypto.HexEncode(newInfo.Slice(4,36)),serifPin);
+    const newMask=Mask(candidate);AssertEq(newMask,"4e8fa64f4ae9a5070a588c52bad8a1028d083035d9469c4e71dc621916cb498b");Assert(Crypto.HexEncode(Shape(candidate,"Il1 AV To Á",1281455214,"en"))!=Crypto.HexEncode(latin));Assert(Crypto.HexEncode(Shape(candidate,"资源管理器 骨骼网格",1214344809,"zh-cn"))!=Crypto.HexEncode(han));
+    active=candidate;AssertEq(Mask(old),oldMask);AssertEq(Mask(active),newMask);Assert(Result.UnwrapOr(Sys.FontFaceClose(old),false));Assert(!Result.IsOk(Sys.FontFaceInfo(old)));AssertEq(Mask(active),newMask);Assert(Result.UnwrapOr(Sys.FontFaceClose(active),false));
+    Io.Println("stock0 licensed held Sans/Serif custom face switch and old-face exact mask PASS");
+}

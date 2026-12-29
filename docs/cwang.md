@@ -524,3 +524,13 @@ profile's admitted runtime/relocation subset (unexported hex/cancellation
 and a generated cross-page absolute relocation); no safety guard was
 relaxed to pass it. All three new Windows images are crosslink/structure
 evidence only, not actual typed Windows execution.
+
+### Official Apple stock0 font-only profile (scoped)
+
+[Exact typed font provider](font-stock-provider.md): compiler-owned verified
+FreeType2.15.0/HarfBuzz15.2.0 with only OS libc++/libSystem, explicit
+bounded held upload/digest/face/shape/hinted grayscale, actual native two
+licensed fonts and synthetic CFF, TTC direct native engine. No user SDK,
+compiler or archives; ordinary stock image unchanged. Font+Metal/secure,
+Windows/Linux font, full custom GUI frame/atlas and complex Unicode fallback
+remain separate gates. VM/WBC explicit Unsupported.

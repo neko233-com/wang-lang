@@ -12,3 +12,5 @@ stock-linux-secure-NOTICES.txt -text -diff
 stock-apple-secure-NOTICES.txt -text -diff
 
 stock-apple-gui-secure-NOTICES.txt -text -diff
+
+stock-apple-font-NOTICES.txt -text
