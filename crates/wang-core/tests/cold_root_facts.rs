@@ -65,8 +65,8 @@ fn qualified_bool_identity_and_ready_rank_are_independent() {
     // Deliberately not an adjacency witness; the two roots use qualified facts.
     order(&true_gate, flags(&true_gate).unwrap_err(), "Leaf.get", "later");
     let ready = true_gate.replace(
-        "const result = inspect();\nlet later = new Number { n: 7 };",
-        "const later = new Number { n: 7 };\nlet result = inspect();",
+        "const result = inspect();\nconst later = new Number { n: 7 };",
+        "const later = new Number { n: 7 };\nconst result = inspect();",
     );
     flags(&ready).unwrap();
 }

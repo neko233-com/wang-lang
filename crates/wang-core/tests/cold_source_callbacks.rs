@@ -152,8 +152,8 @@ fn main() {}
     assert_eq!(&source[span.start as usize..span.end as usize], "probe()");
     assert!(issue.notes[0].contains("unproven call in `probe`"));
     let ready = source.replace(
-        "const observed = probe();\nlet later_src = b\"ready\";\nlet later: memview = later_src.View();",
-        "const later_src = b\"ready\";\nlet later: memview = later_src.View();\nlet observed = probe();",
+        "const observed = probe();\nconst later_src = b\"ready\";\nconst later: memview = later_src.View();",
+        "const later_src = b\"ready\";\nconst later: memview = later_src.View();\nconst observed = probe();",
     );
     assert_ne!(ready, source);
     check(&ready).unwrap();
@@ -215,8 +215,8 @@ fn finite_callback_choices_keep_unreachable_and_noninvoked_bodies_lazy() {
     check(&held).unwrap();
 
     let ready = src.replace(
-        "const observed = probe();\nlet later_src = b\"ready\";\nlet later: memview = later_src.View();",
-        "const later_src = b\"ready\";\nlet later: memview = later_src.View();\nlet observed = probe();",
+        "const observed = probe();\nconst later_src = b\"ready\";\nconst later: memview = later_src.View();",
+        "const later_src = b\"ready\";\nconst later: memview = later_src.View();\nconst observed = probe();",
     );
     assert_ne!(ready, src);
     check(&ready).unwrap();

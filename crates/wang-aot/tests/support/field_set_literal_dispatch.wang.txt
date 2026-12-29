@@ -1,14 +1,17 @@
-class Score { points: int32; }
+class Score {
+    points: int32;
+
+    @ReturnsSelf
+    fn target() -> Score {
+        Io.Println(2);
+        return self;
+    }
+}
 
 fn select_field(route: int32) -> string {
     Io.Println(1);
     if (route == 0) { return "points"; }
     return "absent";
-}
-
-fn target(score: Score) -> Score {
-    Io.Println(2);
-    return score;
 }
 
 fn payload() -> int32 {
@@ -18,13 +21,13 @@ fn payload() -> int32 {
 
 fn store(score: Score, field: string) -> bool {
     if (field == "points") {
-        return Reflect.FieldSet(target(score), "points", payload());
+        return Reflect.FieldSet(score.target(), "points", payload());
     }
-    return Reflect.FieldSet(target(score), "absent", payload());
+    return Reflect.FieldSet(score.target(), "absent", payload());
 }
 
 fn main() {
-    let score = new Score { points: 1 };
+    const score = new Score { points: 1 };
     Io.Println(store(score, select_field(0)));
     Io.Println(score.points);
     Io.Println(store(score, select_field(1)));

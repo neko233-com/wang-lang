@@ -8,6 +8,6 @@ class Entry<K, V> {
 }
 
 fn main() {
-    let wrong = new Entry { key: 44, payload: 45 };
+    const wrong = new Entry { key: 44, payload: 45 };
     Io.Println(wrong.GetKey());
 }

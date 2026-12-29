@@ -171,9 +171,9 @@ fn readonly_pairs_share_the_class_budget_and_reuse_duplicate_tuples() {
     for i in 0..32 {
         decls.push_str(&format!("class Duo{i}<A,B> {{ readonly x:A; readonly y:B; }} "));
         body.push_str(&format!(
-            "let a{i} = new Duo{i} {{ x:1, y:true }}; \
-             let b{i} = new Duo{i} {{ x:true, y:1 }}; \
-             let c{i} = new Duo{i} {{ y:false, x:2 }}; "
+            "const a{i} = new Duo{i} {{ x:1, y:true }}; \
+             const b{i} = new Duo{i} {{ x:true, y:1 }}; \
+             const c{i} = new Duo{i} {{ y:false, x:2 }}; "
         ));
     }
     check(&format!("{decls} fn main() {{ {body} }}")).unwrap();

@@ -92,7 +92,7 @@ mod tests {
     const SOURCE: &str = include_str!("../../../../../tests/fixtures/ColdReadonlyInterfaceField.wang");
 
     fn has_exact_field_proof(text: &str) -> bool {
-        let later = "const later_src = b\"four\";\nlet later: memview = later_src.View();\n";
+        let later = "const later_src = b\"four\";\nconst later: memview = later_src.View();\n";
         let normalized = text.replacen(later, "", 1)
             .replacen("const direct =", &format!("{later}const direct ="), 1);
         let project = crate::driver::build_sources(
@@ -113,10 +113,10 @@ mod tests {
         assert!(!has_exact_field_proof(&SOURCE.replacen("const holder =", "var holder =", 1)));
         assert!(!has_exact_field_proof(&SOURCE.replacen("readonly reader:", "reader:", 1)));
         assert!(!has_exact_field_proof(&SOURCE.replacen("const direct = holder.reader",
-            "const alias = holder;\nlet direct = alias.reader", 1)));
+            "const alias = holder;\nconst direct = alias.reader", 1)));
         assert!(!has_exact_field_proof(&SOURCE.replacen(
             "const holder = new Holder { spare: new Deferred { bias: 50 }, reader: new Early { bias: 10 } };",
-            "fn build_holder()->Holder { return new Holder { spare: new Deferred { bias: 50 }, reader: new Early { bias: 10 } }; }\nlet holder = build_holder();",
+            "fn build_holder()->Holder { return new Holder { spare: new Deferred { bias: 50 }, reader: new Early { bias: 10 } }; }\nconst holder = build_holder();",
             1,
         )));
     }

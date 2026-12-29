@@ -141,8 +141,8 @@ fn assert_read_and_earlier_rank(source: String) {
     assert!(error.notes[1].starts_with("`later` has no valid default;"));
 
     let earlier = source.replace(
-        "const result = inspect();\nlet later = new Data { n: 30 };",
-        "const later = new Data { n: 30 };\nlet result = inspect();",
+        "const result = inspect();\nconst later = new Data { n: 30 };",
+        "const later = new Data { n: 30 };\nconst result = inspect();",
     );
     checked(&earlier);
 }
@@ -161,8 +161,8 @@ fn an_unproved_range_does_not_publish_earlier_stores() {
     for tail in cases {
         let source = proving(&format!("current = new NeedsLater {{ n: 99 }}; {tail}"));
         let source = source.replacen(
-            "const result = inspect();\nlet later = new Data { n: 30 };",
-            "const later = new Data { n: 30 };\nlet result = inspect();",
+            "const result = inspect();\nconst later = new Data { n: 30 };",
+            "const later = new Data { n: 30 };\nconst result = inspect();",
             1,
         );
         let project = checked(&source);

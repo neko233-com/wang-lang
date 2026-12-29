@@ -1,0 +1,39 @@
+diff --git a/src/lib.rs b/src/lib.rs
+index fd524de..c1c4f06 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -308,7 +308,7 @@ mod tests {
+     fn reports_syntax_diagnostics_with_utf16_ranges() {
+         let doc = Document {
+             path: "/project/main.wang".into(),
+-            text: "// 🐾\nfn main() {\n    let n = ;\n}".into(),
++            text: "// 🐾\nfn main() {\n    const n = ;\n}".into(),
+             ..Default::default()
+         };
+         let diagnostics = Wang.diagnostics(&doc);
+@@ -340,7 +340,7 @@ mod tests {
+     #[test]
+     fn offsets_and_formatting() {
+         let mut doc = Document {
+-            text: "fn main() {\r\nlet n = 1;\r\n} //🐾".into(),
++            text: "fn main() {\r\nconst n = 1;\r\n} //🐾".into(),
+             ..Default::default()
+         };
+         let options = FormatOptions {
+@@ -349,14 +349,14 @@ mod tests {
+         };
+         let edits = Wang.format(&doc, None, options.clone()).unwrap();
+         assert_eq!(edits[0].range.end, Position::new(2, 6));
+-        assert_eq!(edits[0].text, "fn main() {\r\n    let n = 1;\r\n} //🐾");
++        assert_eq!(edits[0].text, "fn main() {\r\n    const n = 1;\r\n} //🐾");
+         assert!(
+             Wang.format(&doc, Some(edits[0].range), options.clone())
+                 .is_err()
+         );
+         doc.text = edits[0].text.clone();
+         assert!(Wang.format(&doc, None, options.clone()).unwrap().is_empty());
+-        doc.text = "fn main() { let a = ; }".into();
++        doc.text = "fn main() { const a = ; }".into();
+         assert!(Wang.format(&doc, None, options).is_err());
+         let text = "// 汪\nfn main() {}";
+         let tokens = Wang.highlights("wang", text);

@@ -43,7 +43,7 @@ static const char source[] =
     "fn bump() -> int { state += 1; return state; }\n"
     "extern fn host_echo(text: string) -> string;\n"
     "fn relay(text: string) -> string { return host_echo(text); }\n"
-    "fn item() -> List<int> { let out: List<int> = List.New(); out.Push(37); return out; }\n";
+    "fn item() -> List<int> { const out: List<int> = List.New(); out.Push(37); return out; }\n";
 
 static int text_matches(const WangValue* v) {
     return v->kind == WANG_KIND_STR && v->s && v->s_len == sizeof(payload) - 1u

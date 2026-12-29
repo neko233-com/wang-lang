@@ -110,12 +110,12 @@ static const char writer[] =
     "fn identity(text:string)->string { return text; }"
     "fn document()->json { return Json.Array(); }"
     "fn documents()->List<json> {"
-    "  let docs:List<json> = List.New(); docs.Push(Json.Array()); return docs;"
+    "  const docs:List<json> = List.New(); docs.Push(Json.Array()); return docs;"
     "}"
     "class Hero { bag:List<int>; }"
     "fn party()->List<Hero> {"
-    "  let items:List<int> = List.New(); items.Push(21);"
-    "  let heroes:List<Hero> = List.New(); heroes.Push(new Hero { bag:items }); return heroes;"
+    "  const items:List<int> = List.New(); items.Push(21);"
+    "  const heroes:List<Hero> = List.New(); heroes.Push(new Hero { bag:items }); return heroes;"
     "}"
     "fn equipped(hero:Hero)->int { return hero.bag.Get(0); }";
 static const char reader[] =

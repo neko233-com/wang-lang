@@ -28,7 +28,7 @@ fn only_the_selected_implementation_is_reached_before_the_view() {
 fn stable_alias_chain_reaches_the_actual_reader_through_a_helper() {
     let source = HEALTHY.replace(
         "const early = ready.sample(2);",
-        "fn inspect() -> int32 { return replica.sample(2); }\nlet early = inspect();",
+        "fn inspect() -> int32 { return replica.sample(2); }\nconst early = inspect();",
     );
     let issue = order_error(&source, "inspect()");
     assert!(issue.notes[0].contains("read in `Deferred.sample` at "));
@@ -39,14 +39,14 @@ fn stable_alias_chain_reaches_the_actual_reader_through_a_helper() {
 fn operands_still_win_before_reading_inside_the_implementation() {
     let argument = HEALTHY.replace(
         "const early = ready.sample(2);",
-        "const early = replica.sample(input.Len());\nlet view_backing = b\"x\"; const input: memview = view_backing.View();",
+        "const early = replica.sample(input.Len());\nconst view_backing = b\"x\"; const input: memview = view_backing.View();",
     );
     let issue = order_error(&argument, "input");
     assert!(issue.notes[0].contains("`input` has no valid default"));
 
     let receiver = HEALTHY.replace(
         "const early = ready.sample(2);",
-        "const early = future.sample(1);\nlet future: Reader = replica;",
+        "const early = future.sample(1);\nconst future: Reader = replica;",
     );
     let issue = order_error(&receiver, "future");
     assert!(issue.notes[0].contains("`future` has no valid default"));
@@ -130,7 +130,7 @@ fn readonly_interface_field_keeps_holder_and_argument_readiness_first() {
     assert!(error.notes[0].contains("`holder` has no valid default"));
 
     let before_argument = READONLY_FIELD.replacen(regular,
-        "const direct = holder.spare.sample(future.Len());\nlet backing_x = b\"x\"; const future: memview = backing_x.View();", 1);
+        "const direct = holder.spare.sample(future.Len());\nconst backing_x = b\"x\"; const future: memview = backing_x.View();", 1);
     let error = order_error(&before_argument, "future");
     assert!(error.notes[0].contains("`future` has no valid default"));
 

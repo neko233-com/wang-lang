@@ -138,7 +138,7 @@ fn valid_quoted_text(s: string) -> bool {
                 return false;
             }
         } else if (!(escape == 34 || escape == 92 || escape == 47 || escape == 98 ||
-            escape == 102 || escape == 110 || escape == 114 || escape == 116)) {
+        escape == 102 || escape == 110 || escape == 114 || escape == 116)) {
             return false;
         }
     }

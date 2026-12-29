@@ -924,7 +924,7 @@ pub fn try_parse_rfc3339(text: string) -> TimestampResult {
     const month = iso_digits(data, 5, 2);
     const day = iso_digits(data, 8, 2);
     if ((data[4] as int32) != 45 || (data[7] as int32) != 45 || year < 0 ||
-        month < 1 || month > 12 || day < 1 || day > days_in_month(year, month)) {
+    month < 1 || month > 12 || day < 1 || day > days_in_month(year, month)) {
         return timestamp_failure("invalid_date");
     }
     if ((data[10] as int32) != 84) { return timestamp_failure("invalid_separator"); }
@@ -932,7 +932,7 @@ pub fn try_parse_rfc3339(text: string) -> TimestampResult {
     const minute = iso_digits(data, 14, 2);
     const second = iso_digits(data, 17, 2);
     if ((data[13] as int32) != 58 || (data[16] as int32) != 58 ||
-        hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59) {
+    hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59) {
         return timestamp_failure("invalid_time");
     }
     var milli: int64 = 0;
@@ -960,7 +960,7 @@ pub fn try_parse_rfc3339(text: string) -> TimestampResult {
         const hours = iso_digits(data, i + 1, 2);
         const minutes = iso_digits(data, i + 4, 2);
         if ((sign != 43 && sign != 45) || (data[i + 3] as int32) != 58 ||
-            hours < 0 || hours > 23 || minutes < 0 || minutes > 59) {
+        hours < 0 || hours > 23 || minutes < 0 || minutes > 59) {
             return timestamp_failure("invalid_offset");
         }
         offset = (hours * 60 + minutes) as int32;

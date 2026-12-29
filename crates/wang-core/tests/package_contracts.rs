@@ -97,7 +97,7 @@ package!(cli, r#"$.visible_len($.red("ok")) == 2"#);
 package!(stopwatch, "$.create().elapsed_ms() == 0");
 package!(os, "$.platform().Len() > 0");
 package!(fs, r#"$.is_absolute($.normalize("."))"#);
-package!(sync, "$.once().enter()");
+package!(sync, "$.once_claim().try_claim() && !$.once().is_completed()");
 package!(
     io,
     r#"Json.AsBool(Json.Get($.watch_snapshot("."), "is_dir"))"#

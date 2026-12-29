@@ -11,7 +11,7 @@ fn nested_child_proof() {
 }
 
 fn ordinary_proof() {
-    let child = Task.LaunchScoped(nested_child_proof);
+    const child = Task.LaunchScoped(nested_child_proof);
     Assert(child.Join());
 }
 
@@ -20,7 +20,7 @@ fn detached_proof() {
 }
 
 fn main() {
-    let task = Task.Launch(ordinary_proof);
+    const task = Task.Launch(ordinary_proof);
     Assert(task.Join());
     wang func detached_proof();
 }

@@ -12,7 +12,13 @@ Wang is a game-first programming language for **clients, backends, and game engi
 - [Editor plugins and TypeScript API](editors/README.md): Rider / IntelliJ IDEA, VS Code, OpenIDEA and a browser library. Use `git submodule update --init --recursive` to fetch the pinned sources. Single-file navigation and local rename are partial; this is not a project-wide LSP.
 - [Change log](CHANGELOG.md), [change & audit records](docs/change-records.md), and [OpenIDEA marketplace guide](docs/openidea-marketplace.md): released changes, compatibility notes, verification evidence, and clean-room plugin distribution. Agent-oriented CLI queries are indexed in [docs/agent-cli.md](docs/agent-cli.md).
 
-> Language and toolchain: **1.0.9** (patch release). Remaining stability gaps are tracked in [PLAN.md](PLAN.md). The interpreter, native AOT, `.wanglib`, Git packages, annotations/reflection, interfaces, logging, TCP/UDP/WebSocket, JSON/YAML, containers, parallel tests, workspace projects, embedded C ABI, tasks, Docker scaffolding, `pprof`, and `analysis` are real and exercised. The Wasm bundle is an optional experimental target (`[experimental]`), not maintained as a primary path this cycle. Anything marked `[planned]`, `[partial]`, or `[blocked]` is not production-ready. Do not treat this README as a promise that every target is complete.
+> Language and toolchain: **1.0.10** (patch release). Remaining stability gaps are tracked in [PLAN.md](PLAN.md). The interpreter, native AOT, `.wanglib`, Git packages, annotations/reflection, interfaces, logging, TCP/UDP/WebSocket, JSON/YAML, containers, parallel tests, workspace projects, embedded C ABI, tasks, Docker scaffolding, `pprof`, and `analysis` are real and exercised. The Wasm bundle is an optional experimental target (`[experimental]`), not maintained as a primary path this cycle. Anything marked `[planned]`, `[partial]`, or `[blocked]` is not production-ready. Do not treat this README as a promise that every target is complete.
+
+## Migrate to Wang 1.0.10
+
+Use `const` for immutable bindings, including values computed at runtime. Use `var` for values you reassign. Use PascalCase for each dot-separated annotation segment. Start with an uppercase letter. Use only letters and digits, as in `@Version("1")`, `@Test` and `@Editor.Button`.
+
+Run `wang refactor migrate-syntax Main.wang` to preview the changes on stdout. Review generated code and case-sensitive reflection keys in strings separately. After applying the changes to dependencies and callers, run `wang check Main.wang --ownership`, `wang test tests --strict` and `wang test tests --strict --native`. See the [migration example](docs/language-reference.md#源码迁移--source-migration).
 
 ## Why Wang exists
 
@@ -458,7 +464,7 @@ full tables and caveats are in `docs/benchmarks.md`.
 
 ## UI and GPU
 
-The UI layer is deliberately not in `wang-core`. The sibling package `../wang-gui` implements controls, events, virtual search and its GPU backend in Wang, calling Win32 and OpenGL through system FFI. macOS and Linux backends are [planned]. This is distinct from the older Rust experiment. [`wangui`](https://github.com/neko233-com/wangui) is a separate Rust crate with a 32-bit framebuffer, immediate-mode primitives, buttons, labels, and a 60 fps window loop. It has a demo and CI on Windows/Linux/macOS. Wang host binding and a wgpu/WebGPU backend are `[planned]`.
+The standalone [`wang-gui`](https://github.com/neko233-com/wang-gui) package implements controls, window events and GPU backends in Wang. BlackEngine pins it separately from the compiler. Use a GUI release that supports the same language syntax and verify its commit in `wang.lock`. Platform coverage is documented in the GUI repository.
 
 The goal is a small, hackable official UI/GPU library in the spirit of MyGo: enough to build tools and game UI, without turning the language runtime into an engine.
 
@@ -498,7 +504,7 @@ Platform compliance is a hard design constraint:
 
 **Published downloads:** See [GitHub Releases](https://github.com/neko233-com/wang/releases). The published [v0.1.0](https://github.com/neko233-com/wang/releases/tag/v0.1.0) uses the former backend. Use its [version-matched guide](https://github.com/neko233-com/wang/blob/v0.1.0/README.md), and verify the package against that release's SHA256SUMS before unpacking. Its Windows x64 package is a ZIP, not an MSI.
 
-**Current toolchain release:** **1.0.9** (patch). Build this checkout from [source](#build-from-source) or use the matching release assets. You can [package a local Windows MSI](docs/install.md#3-msi-本地出包) without GitHub Actions; the historical v1.0.0 extraction checks in that guide do not establish an installation, upgrade, or rollback pass for 1.0.9.
+**Current toolchain release:** **1.0.10** (patch). Build this checkout from [source](#build-from-source) or use the matching release assets. You can [package a local Windows MSI](docs/install.md#3-msi-本地出包) without GitHub Actions; the historical v1.0.0 extraction checks in that guide do not establish an installation, upgrade, or rollback pass for 1.0.10.
 
 ## Build from source
 
@@ -678,7 +684,7 @@ Language extensions and engine work are separate from the stability decision.
 
 ## Known limitations (do not ignore)
 
-- The `1.0.9` workspace contains the interpreter, AOT subset, embed ABI, and toolchain described here; it is not a production engine and several backend surfaces below are still `[planned]` / `[partial]`.
+- The `1.0.10` workspace contains the interpreter, AOT subset, embed ABI, and toolchain described here; it is not a production engine and several backend surfaces below are still `[planned]` / `[partial]`.
 - Native network coverage is partial. Do not infer WebSocket or TLS support from interpreter results. Check the target-specific [AOT notes](docs/aot-cranelift.md) before deploying.
 - Wasm has no networking and no parallel scheduling. `wang func` is a single-threaded FIFO task queue; `time.sleep_ms` is a cooperative yield point, not a real delay.
 - `.wanglib` replacement is whole-module, not per-function. The AOT host interpreter is embedded in the executable by default; `--no-plugins` removes it.

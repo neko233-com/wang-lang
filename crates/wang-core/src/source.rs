@@ -303,9 +303,9 @@ mod tests {
 
     #[test]
     fn diagnostic_render_and_json_accept_mid_char_spans() {
-        let file = SourceFile::new("中文.wang", "const 名字 = 1\nlet 的二 = 2\n");
+        let file = SourceFile::new("中文.wang", "const 名字 = 1\nconst 的二 = 2\n");
         let bytes = file.text.as_bytes();
-        let char_start = 5; // inside '名' (bytes 4..7)
+        let char_start = 7; // inside '名' (bytes 6..9)
         assert!(!file.text.is_char_boundary(char_start));
         let diag = Diagnostic::error(Some(file.clone()), Span::new(char_start, char_start + 1), "坏字符边界");
         let rendered = diag.render();
@@ -313,7 +313,7 @@ mod tests {
         assert!(rendered.contains("坏字符边界"));
         let json = diag.json_line();
         assert!(json.contains("\"line\":1"));
-        assert!(json.contains("\"column\":5"));
+        assert!(json.contains("\"column\":7"));
     }
 
     #[test]

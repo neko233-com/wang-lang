@@ -6198,6 +6198,7 @@ enum Cap {
 // Only scheduled workers inherit their parent VM's grants. Stream handles
 // and advisory locks remain in the process I/O registry.
 #[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug)]
 pub(crate) struct FsGrants(std::sync::atomic::AtomicU8);
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -7387,7 +7388,7 @@ fn sys_call_native<H: Host>(
 pub(crate) fn sys_native_call_values(
     op: &str,
     args: &[Value],
-    grants: &std::sync::atomic::AtomicU8,
+    grants: &FsGrants,
 ) -> R<Value> {
     if op == "Sys.Exec" {
         return sys_exec(args, 0, Span::default());
@@ -7408,7 +7409,7 @@ pub(crate) fn sys_native_call_values(
             let _ = std::io::stdout().flush();
         }
     };
-    sys_call_native_values(op, args, grants, &mut stdio, 0, Span::default())
+    sys_call_native_values(op, args, &grants.0, &mut stdio, 0, Span::default())
 }
 
 /// Typed WBC host-call entry: same native table as [`sys_native_call_values`],
@@ -7417,7 +7418,7 @@ pub(crate) fn sys_native_call_values(
 pub(crate) fn sys_host_call_values(
     op: &str,
     args: &[Value],
-    grants: &std::sync::atomic::AtomicU8,
+    grants: &FsGrants,
     host_args: Option<&[String]>,
 ) -> R<Value> {
     if op == "Sys.Exec" {
@@ -7444,7 +7445,7 @@ pub(crate) fn sys_host_call_values(
             let _ = std::io::stdout().flush();
         }
     };
-    sys_call_native_values(op, args, grants, &mut stdio, 0, Span::default())
+    sys_call_native_values(op, args, &grants.0, &mut stdio, 0, Span::default())
 }
 
 #[cfg(not(target_arch = "wasm32"))]

@@ -4,6 +4,6 @@ struct pair {
 }
 
 fn main() {
-    let value = new pair { left: Arc.New(4000000000), right: Arc.New(5000000000) };
-    let escaped = value.left;
+    const value = new pair { left: Arc.New(4000000000), right: Arc.New(5000000000) };
+    const escaped = value.left;
 }

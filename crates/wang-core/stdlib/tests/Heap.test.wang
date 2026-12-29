@@ -149,7 +149,6 @@ fn scalar_priority_has_no_reserved_value_or_snapshot_alias() {
     AssertEq(urgent.priority_or(-1), -1);
 }
 
-
 @Test
 fn HeapRegistrationSnapshotIsBoundedStableAndDetached() {
     const q = heap.max_queue();

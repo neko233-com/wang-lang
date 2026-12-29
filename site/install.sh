@@ -4,8 +4,9 @@
 # versions stay on disk and can be selected again for rollback.
 set -eu
 
-REPO="neko233-com/wang"
+REPO="neko233-com/wang-mig"
 API="https://api.github.com/repos/$REPO/releases"
+RELEASES="https://github.com/$REPO/releases"
 VERSION="latest"
 MIRROR="auto"
 PREFIX="${WANG_PREFIX:-$HOME/.local/share/wang}"
@@ -47,7 +48,12 @@ done
 
 need() { command -v "$1" >/dev/null 2>&1 || { echo "missing required command: $1" >&2; exit 1; }; }
 
-normalize() { printf '%s' "$1" | sed 's/^[vV]//'; }
+normalize() {
+  # Installed versions may have a suffix, but must be a single directory name.
+  case "$1" in ''|*[!a-zA-Z0-9._+-]*|*..*) echo "Invalid Wang version" >&2; return 2 ;; esac
+  version=${1#[vV]}
+  case "$version" in [a-zA-Z0-9]*) printf '%s' "$version" ;; *) echo "Invalid Wang version" >&2; return 2 ;; esac
+}
 current_version() {
   if [ -L "$PREFIX/current" ]; then
     basename "$(readlink "$PREFIX/current")" | sed 's/^[vV]//'
@@ -130,37 +136,78 @@ fi
 need curl
 need tar
 
-api_get() {
-  if [ -n "${GITHUB_TOKEN:-}" ]; then
-    curl -fsSL --retry 3 --connect-timeout 15 -H "User-Agent: wang-installer" -H "Accept: application/vnd.github+json" -H "Authorization: Bearer $GITHUB_TOKEN" "$1"
-  else
-    curl -fsSL --retry 3 --connect-timeout 15 -H "User-Agent: wang-installer" -H "Accept: application/vnd.github+json" "$1"
-  fi
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/wang-install.XXXXXX")"
+trap 'rm -rf "$TMP"' EXIT
+trap 'exit 1' HUP INT TERM
+
+fetch() {
+  # A transport can report exit status zero after an HTTP error on retry.
+  # Check both the transfer and its final status before reading the file.
+  status="$(curl -q -sS --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 15 \
+    -w '%{http_code}' "$@")" || return 1
+  [ "$status" = 200 ]
 }
 
-TAG=""
+api_get() {
+  # Only the GitHub API receives credentials. Never follow an API redirect
+  # with an authorization header or send a token to a binary mirror.
+  if [ -n "${GITHUB_TOKEN:-}" ]; then
+    set -- -H "Authorization: Bearer $GITHUB_TOKEN" "$1"
+  fi
+  fetch --max-time 60 -o "$TMP/release.json" -H "User-Agent: wang-installer" -H "Accept: application/vnd.github+json" "$@"
+}
+
+release_values() {
+  grep -o "\"$1\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" "$TMP/release.json" | sed 's/^[^:]*:[[:space:]]*"//;s/"$//'
+}
+
+check_tag() {
+  # Reject separators, newlines and extra path components before any request.
+  case "$1" in *[!v0-9.]*) echo "Invalid Wang release tag" >&2; exit 2 ;; esac
+  printf '%s\n' "$1" | grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' ||
+    { echo "Expected a stable Wang release vX.Y.Z" >&2; exit 2; }
+}
+
+metadata=yes
 if [ "$VERSION" = "latest" ]; then
-  json="$(api_get "$API/latest")" || { echo "无法读取最新 Release；GitHub API 可能被限流，请用 --version 指定版本。" >&2; exit 1; }
-  TAG="$(printf '%s' "$json" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n1)"
+  if api_get "$API/latest"; then
+    TAG="$(release_values tag_name)"
+  else
+    # Inspect the first official redirect only. Never request a URL supplied
+    # by the redirect, or treat a malformed successful API reply as an outage.
+    metadata=no
+    redirect="$(curl -q -fsS --proto '=https' --head --connect-timeout 15 --max-time 60 \
+      -o /dev/null -w '%{http_code} %{redirect_url}' "$RELEASES/latest")" ||
+      { echo "Cannot resolve the latest Wang release" >&2; exit 1; }
+    case "${redirect%% *}" in
+      301|302|303|307|308) ;;
+      *) echo "Missing official Wang release redirect" >&2; exit 1 ;;
+    esac
+    destination="${redirect#* }"
+    TAG="${destination#"$RELEASES/tag/"}"
+    [ "$destination" = "$RELEASES/tag/$TAG" ] || { echo "Unexpected Wang release redirect" >&2; exit 1; }
+  fi
+  check_tag "$TAG"
 else
   TAG="v$(normalize "$VERSION")"
+  check_tag "$TAG"
+  if ! api_get "$API/tags/$TAG"; then metadata=no; fi
 fi
-[ -n "$TAG" ] || { echo "无法解析 Release 版本" >&2; exit 1; }
-VER="$(normalize "$TAG")"
+VER="${TAG#v}"
 ASSET="wang-$VER-$TARGET.tar.gz"
 
-json="$(api_get "$API/tags/$TAG")" || { echo "无法读取 Release $TAG" >&2; exit 1; }
-URL="$(printf '%s' "$json" | grep -o '"browser_download_url": *"[^"]*"' | sed 's/.*"\(https[^"]*\)"/\1/' | grep "/$ASSET$" | head -n1)"
-SUM_URL="$(printf '%s' "$json" | grep -o '"browser_download_url": *"[^"]*"' | sed 's/.*"\(https[^"]*\)"/\1/' | grep '/SHA256SUMS$' | head -n1)"
-if [ -z "$URL" ]; then
-  echo "Release $TAG 没有 $ASSET" >&2
-  echo "可用文件：" >&2
-  printf '%s' "$json" | grep -o '"name": *"[^"]*"' | sed 's/.*"name": *"\([^"]*\)".*/\1/' >&2
-  exit 1
+BASE="$RELEASES/download/$TAG"
+URL="$BASE/$ASSET"
+SUM_URL="$BASE/SHA256SUMS"
+if [ "$metadata" = yes ]; then
+  [ "$(release_values tag_name)" = "$TAG" ] || { echo "Release tag mismatch for $ASSET" >&2; exit 1; }
+  urls="$(release_values browser_download_url)"
+  for required in "$URL" "$SUM_URL"; do
+    printf '%s\n' "$urls" | grep -Fxq "$required" || { echo "Missing release asset: $required" >&2; exit 1; }
+  done
+else
+  echo "[wang] GitHub API unavailable; verifying the official release at $BASE" >&2
 fi
-
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/wang-install.XXXXXX")"
-trap 'rm -rf "$TMP"' EXIT INT TERM
 
 try_download() {
   src="$1"; out="$2"
@@ -173,7 +220,7 @@ try_download() {
   esac
   for candidate in $candidates; do
     echo "[wang] downloading $candidate"
-    if curl -fL --retry 3 --connect-timeout 15 --max-time 300 -o "$out" "$candidate"; then
+    if fetch -L --max-time 300 -o "$out" "$candidate"; then
       [ -s "$out" ] && return 0
     fi
     rm -f "$out"
@@ -181,28 +228,37 @@ try_download() {
   return 1
 }
 
+# A mirror may transport a public archive, never the checksum that approves it.
+SUMS="$TMP/SHA256SUMS"
+fetch -L --max-time 120 --max-filesize 1048576 -o "$SUMS" "$SUM_URL" ||
+  { echo "Cannot download SHA256SUMS for $ASSET" >&2; exit 1; }
+expected="$(LC_ALL=C awk -v file="$ASSET" '
+  { sub(/\r$/, "") }
+  $2 == file || $2 == "*" file {
+    if (NF != 2 || length($1) != 64 || $1 !~ /^[0-9A-Fa-f]+$/) exit 1
+    digest = tolower($1)
+    if (seen != "" && seen != digest) exit 1
+    seen = digest
+  }
+  END { if (seen == "") exit 1; print seen }
+' "$SUMS")" || { echo "Missing, invalid or conflicting SHA256SUMS entry for $ASSET" >&2; exit 1; }
+
 ARCHIVE="$TMP/$ASSET"
 try_download "$URL" "$ARCHIVE" || { echo "下载失败：$ASSET" >&2; exit 1; }
-
-if [ -n "$SUM_URL" ]; then
-  SUMS="$TMP/SHA256SUMS"
-  if try_download "$SUM_URL" "$SUMS"; then
-    expected="$(grep "  $ASSET\$" "$SUMS" | awk '{print $1}' | head -n1)"
-    if [ -n "$expected" ]; then
-      if command -v sha256sum >/dev/null 2>&1; then actual="$(sha256sum "$ARCHIVE" | awk '{print $1}')"; else actual="$(shasum -a 256 "$ARCHIVE" | awk '{print $1}')"; fi
-      if [ "$expected" != "$actual" ]; then
-        echo "SHA256 校验失败：期望 $expected，实际 $actual" >&2
-        exit 1
-      fi
-      echo "[wang] sha256 ok"
-    fi
-  fi
+if command -v sha256sum >/dev/null 2>&1; then
+  actual="$(sha256sum < "$ARCHIVE")"
+else
+  need shasum
+  actual="$(shasum -a 256 < "$ARCHIVE")"
 fi
+[ "${actual%% *}" = "$expected" ] || { echo "SHA256 mismatch for $ASSET" >&2; exit 1; }
+echo "[wang] sha256 ok"
 
-mkdir -p "$TMP/extract" "$PREFIX/versions/v$VER"
+mkdir -p "$TMP/extract"
 tar -xzf "$ARCHIVE" -C "$TMP/extract"
 BIN="$(find "$TMP/extract" -type f -name wang | head -n1)"
 [ -n "$BIN" ] || { echo "归档中没有 wang" >&2; exit 1; }
+mkdir -p "$PREFIX/versions/v$VER"
 cp "$BIN" "$PREFIX/versions/v$VER/wang"
 chmod +x "$PREFIX/versions/v$VER/wang"
 HOST_LIB="$(find "$TMP/extract" -type f \( -name 'libwang_host.so' -o -name 'libwang_host.dylib' \) | head -n1)"

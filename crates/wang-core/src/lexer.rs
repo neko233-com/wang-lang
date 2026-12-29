@@ -193,6 +193,13 @@ pub struct Token {
     pub span: Span,
 }
 
+// Only annotation segments use this stricter spelling. Identifiers otherwise
+// keep their usual Unicode and underscore rules.
+pub(crate) fn is_annotation_segment(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(char::is_uppercase) && chars.all(char::is_alphanumeric)
+}
+
 /// Preview migration of legacy source spellings. The lexer deliberately treats
 /// strings (including embedded shaders), comments and identifiers as distinct
 /// from declaration and annotation tokens. No file is written by this helper.
@@ -213,10 +220,23 @@ pub fn canonicalize_legacy_declarations_and_annotations(file: Arc<SourceFile>) -
         if token.kind != TokenKind::At { continue; }
         let mut position = index + 1;
         while let Some(Token { kind: TokenKind::Ident(name), span }) = tokens.get(position) {
-            let mut letters = name.chars();
-            if let Some(first) = letters.next() {
-                let replacement: String = first.to_uppercase().chain(letters).collect();
-                if replacement != *name { changes.push((*span, replacement)); }
+            if !is_annotation_segment(name) {
+                let mut replacement = String::with_capacity(name.len());
+                for word in name.split('_') {
+                    let mut letters = word.chars();
+                    if let Some(first) = letters.next() {
+                        replacement.extend(first.to_uppercase());
+                        replacement.push_str(letters.as_str());
+                    }
+                }
+                if !is_annotation_segment(&replacement) {
+                    return Err(vec![Diagnostic::error(
+                        Some(file.clone()),
+                        *span,
+                        format!("cannot infer a PascalCase annotation segment for `{name}`; choose a name beginning with an uppercase letter"),
+                    )]);
+                }
+                changes.push((*span, replacement));
             }
             if !matches!(tokens.get(position + 1).map(|t| &t.kind), Some(TokenKind::Dot)) { break; }
             position += 2;

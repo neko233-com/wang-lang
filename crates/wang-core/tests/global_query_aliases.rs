@@ -84,8 +84,8 @@ fn inner_mutable_and_early_exits_do_not_leak_targets() {
     assert_eq!(&unproven[span.start as usize..span.end as usize], "inspect()");
     assert!(issue.notes[0].contains("unproven call in `inspect`"));
     let ready = unproven.replace(
-        "const observed = inspect();\nlet later_src = b\"ab\";\nlet later: memview = later_src.View();",
-        "const later_src = b\"ab\";\nlet later: memview = later_src.View();\nlet observed = inspect();",
+        "const observed = inspect();\nconst later_src = b\"ab\";\nconst later: memview = later_src.View();",
+        "const later_src = b\"ab\";\nconst later: memview = later_src.View();\nconst observed = inspect();",
     );
     assert_ne!(ready, unproven);
     accepted(&ready);

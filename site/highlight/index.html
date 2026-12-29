@@ -57,7 +57,7 @@
       <a href="/engine/">游戏引擎</a>
     </nav>
     <div class="header-actions">
-      <a class="version-pill" href="/#download"><span class="dot"></span> v1.0.9</a>
+      <a class="version-pill" href="/#download"><span class="dot"></span> v1.0.10</a>
       <a class="gh-link" href="https://github.com/neko233-com/wang-mig" target="_blank" rel="noreferrer" aria-label="GitHub">GitHub ↗</a>
     </div>
   </header>
@@ -81,78 +81,86 @@
       <div class="theme-grid">
         <div class="theme-card">
           <div class="theme-card-head"><strong>VSCode Dark+ · Kotlin</strong><span>default</span></div>
-          <pre class="hl-demo-code" data-hl-theme="vscode"><code data-lang="wang">@component(priority = 10)
-class Player implements Combat {
+          <pre class="hl-demo-code" data-hl-theme="vscode"><code data-lang="wang">@Component(priority = 10)
+class Player {
     readonly id: int;
-    hp: int = 100;
+    hp: int;
 
-    @command("buff")
+    @Command("buff")
     fn buff(mult: int) -&gt; int {
-        // 热重载后字段值保留
+        // 双倍生命值只用于计算本次加成
         return self.hp * mult;
     }
 }
 
 async fn main() {
     const p = new Player { id: 1, hp: 120 };
-    io.println("player={p.name} hp={p.hp}");
+    var score = p.buff(2);
+    score += 10;
+    Io.Println("player={p.id} score={score}");
 }</code></pre>
         </div>
         <div class="theme-card">
           <div class="theme-card-head"><strong>JetBrains Darcula · Kotlin</strong><span>IDE 经典</span></div>
-          <pre class="hl-demo-code" data-hl-theme="jetbrains"><code data-lang="wang">@component(priority = 10)
-class Player implements Combat {
+          <pre class="hl-demo-code" data-hl-theme="jetbrains"><code data-lang="wang">@Component(priority = 10)
+class Player {
     readonly id: int;
-    hp: int = 100;
+    hp: int;
 
-    @command("buff")
+    @Command("buff")
     fn buff(mult: int) -&gt; int {
-        // 热重载后字段值保留
+        // 双倍生命值只用于计算本次加成
         return self.hp * mult;
     }
 }
 
 async fn main() {
     const p = new Player { id: 1, hp: 120 };
-    io.println("player={p.name} hp={p.hp}");
+    var score = p.buff(2);
+    score += 10;
+    Io.Println("player={p.id} score={score}");
 }</code></pre>
         </div>
         <div class="theme-card">
           <div class="theme-card-head"><strong>Monokai</strong><span>高对比</span></div>
-          <pre class="hl-demo-code" data-hl-theme="monokai"><code data-lang="wang">@component(priority = 10)
-class Player implements Combat {
+          <pre class="hl-demo-code" data-hl-theme="monokai"><code data-lang="wang">@Component(priority = 10)
+class Player {
     readonly id: int;
-    hp: int = 100;
+    hp: int;
 
-    @command("buff")
+    @Command("buff")
     fn buff(mult: int) -&gt; int {
-        // 热重载后字段值保留
+        // 双倍生命值只用于计算本次加成
         return self.hp * mult;
     }
 }
 
 async fn main() {
     const p = new Player { id: 1, hp: 120 };
-    io.println("player={p.name} hp={p.hp}");
+    var score = p.buff(2);
+    score += 10;
+    Io.Println("player={p.id} score={score}");
 }</code></pre>
         </div>
         <div class="theme-card">
           <div class="theme-card-head"><strong>GitHub Dark</strong><span>代码块风格</span></div>
-          <pre class="hl-demo-code" data-hl-theme="github"><code data-lang="wang">@component(priority = 10)
-class Player implements Combat {
+          <pre class="hl-demo-code" data-hl-theme="github"><code data-lang="wang">@Component(priority = 10)
+class Player {
     readonly id: int;
-    hp: int = 100;
+    hp: int;
 
-    @command("buff")
+    @Command("buff")
     fn buff(mult: int) -&gt; int {
-        // 热重载后字段值保留
+        // 双倍生命值只用于计算本次加成
         return self.hp * mult;
     }
 }
 
 async fn main() {
     const p = new Player { id: 1, hp: 120 };
-    io.println("player={p.name} hp={p.hp}");
+    var score = p.buff(2);
+    score += 10;
+    Io.Println("player={p.id} score={score}");
 }</code></pre>
         </div>
       </div>
@@ -165,7 +173,7 @@ async fn main() {
 &lt;script src="/assets/wang-highlight.js" defer&gt;&lt;/script&gt;
 
 &lt;pre&gt;&lt;code data-lang="wang"&gt;fn main() {
-    io.println("hello");
+    Io.Println("hello");
 }&lt;/code&gt;&lt;/pre&gt;</code></pre>
       <p>需要手动控制时，直接调 API：</p>
       <pre data-hl="off"><code>WangHighlight.highlight(source, { lineNumbers: true }); // 返回 HTML
@@ -195,8 +203,8 @@ WangHighlight.themes;                                   // [{ id, label, note },
 
   <footer class="site-footer">
     <div class="footer-brand"><a class="brand" href="/"><svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M3 6l6.5 20L16 10l6.5 16L29 6" fill="none" stroke="currentColor" stroke-width="3.2"/></svg><span>WANG</span></a><p>为游戏客户端与后端设计的一门语言。</p></div>
-    <div class="footer-cols"><div><h4>学习</h4><a href="/tutorial/">快速入门</a><a href="/docs/">语言参考</a><a href="/highlight/">代码高亮</a><a href="/playground/">Playground</a></div><div><h4>项目</h4><a href="https://github.com/neko233-com/wang-mig" target="_blank" rel="noreferrer">Wang 源码</a><a href="https://github.com/neko233-com/wang-mig/releases" target="_blank" rel="noreferrer">Releases</a><a href="https://github.com/neko233-com/wang-migui" target="_blank" rel="noreferrer">wangui UI</a></div></div>
-    <div class="footer-bottom"><span>© 2026 neko233-com</span><span>wang.neko233.com</span><span>v1.0.9</span></div>
+    <div class="footer-cols"><div><h4>学习</h4><a href="/tutorial/">快速入门</a><a href="/docs/">语言参考</a><a href="/highlight/">代码高亮</a><a href="/playground/">Playground</a></div><div><h4>项目</h4><a href="https://github.com/neko233-com/wang-mig" target="_blank" rel="noreferrer">Wang 源码</a><a href="https://github.com/neko233-com/wang-mig/releases" target="_blank" rel="noreferrer">Releases</a><a href="https://github.com/neko233-com/wang-gui" target="_blank" rel="noreferrer">wang-gui</a></div></div>
+    <div class="footer-bottom"><span>© 2026 neko233-com</span><span>wang.neko233.com</span><span>v1.0.10</span></div>
   </footer>
 
   <script src="/assets/wang-highlight.js" defer></script>

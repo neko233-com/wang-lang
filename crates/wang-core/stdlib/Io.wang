@@ -183,20 +183,19 @@ pub fn watch_poll(path: string, prev: json) -> json {
     return out;
 }
 
-
 fn watch_kind_changed(previous: json, current: json) -> bool {
     return Json.AsBool(Json.Get(previous, "is_file")) != Json.AsBool(Json.Get(current, "is_file")) ||
-        Json.AsBool(Json.Get(previous, "is_dir")) != Json.AsBool(Json.Get(current, "is_dir")) ||
-        Json.AsBool(Json.Get(previous, "is_symlink")) != Json.AsBool(Json.Get(current, "is_symlink"));
+    Json.AsBool(Json.Get(previous, "is_dir")) != Json.AsBool(Json.Get(current, "is_dir")) ||
+    Json.AsBool(Json.Get(previous, "is_symlink")) != Json.AsBool(Json.Get(current, "is_symlink"));
 }
 
 fn watch_metadata_valid(value: json) -> bool {
     return Json.Type(value) == "object" &&
-        Json.Type(Json.Get(value, "size")) == "int" &&
-        Json.Type(Json.Get(value, "modified")) == "int" &&
-        Json.Type(Json.Get(value, "is_file")) == "bool" &&
-        Json.Type(Json.Get(value, "is_dir")) == "bool" &&
-        Json.Type(Json.Get(value, "is_symlink")) == "bool";
+    Json.Type(Json.Get(value, "size")) == "int" &&
+    Json.Type(Json.Get(value, "modified")) == "int" &&
+    Json.Type(Json.Get(value, "is_file")) == "bool" &&
+    Json.Type(Json.Get(value, "is_dir")) == "bool" &&
+    Json.Type(Json.Get(value, "is_symlink")) == "bool";
 }
 
 // A recoverable observation of a path in one sandbox root. Absence is
@@ -268,14 +267,14 @@ fn invalid_baseline(previous: WatchSnapshot, message: string) -> WatchPoll {
 // Failed polls must not advance the caller's baseline.
 pub fn watch_poll_result(previous: WatchSnapshot) -> WatchPoll {
     if (!previous.ok || previous.kind != "" || previous.root == "" ||
-        (previous.exists && !watch_metadata_valid(previous.metadata)) ||
-        (!previous.exists && Json.Type(previous.metadata) != "null")) {
+    (previous.exists && !watch_metadata_valid(previous.metadata)) ||
+    (!previous.exists && Json.Type(previous.metadata) != "null")) {
         return invalid_baseline(previous, "invalid prior watch snapshot");
     }
     const root_result = Sys.FsRoot();
     if (!envelope_ok(root_result)) {
         return failed_poll(previous.path, previous.root, Json.AsString(Json.Get(root_result, "kind")),
-            Json.AsString(Json.Get(root_result, "message")));
+        Json.AsString(Json.Get(root_result, "message")));
     }
     const root = Json.AsString(envelope_value(root_result));
     if (root != previous.root) { return invalid_baseline(previous, "sandbox root changed"); }
@@ -290,7 +289,7 @@ pub fn watch_poll_result(previous: WatchSnapshot) -> WatchPoll {
         if (watch_kind_changed(previous.metadata, current.metadata)) {
             event = "type_changed";
         } else if (Json.Stringify(Json.Get(previous.metadata, "size")) != Json.Stringify(Json.Get(current.metadata, "size")) ||
-            Json.Stringify(Json.Get(previous.metadata, "modified")) != Json.Stringify(Json.Get(current.metadata, "modified"))) {
+        Json.Stringify(Json.Get(previous.metadata, "modified")) != Json.Stringify(Json.Get(current.metadata, "modified"))) {
             event = "modified";
         }
     }

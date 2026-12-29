@@ -18,7 +18,7 @@ fn read_samples(column: soa.Float32Column) {
 }
 
 fn main() {
-    let column = make(1000000);
+    const column = make(1000000);
     AssertEq(column.data.Len(), 4000000);
     write_samples(column);
     read_samples(column);

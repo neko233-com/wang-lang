@@ -339,7 +339,7 @@ fn encode_failure(code: string, record: int32) -> EncodeResult {
 // Limits count Unicode scalars, not bytes; row lists require single-owner
 // access throughout preflight and rendering.
 pub fn try_encode_rows_limited(rows: ReadOnlyList<Row>, delimiter: string, max_records: int32,
-                               max_columns: int32, max_chars: int32) -> EncodeResult {
+max_columns: int32, max_chars: int32) -> EncodeResult {
     if (max_records < 0 || max_columns < 1 || max_chars < 0) {
         return encode_failure("invalid_limit", 0);
     }

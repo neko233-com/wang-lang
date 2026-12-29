@@ -568,6 +568,10 @@ fn scoped_owner(value: &HostValue) -> bool {
 /// 句柄表随注册表存活，热更 reload 不清空，已在册句柄跨代际保持有效。
 #[derive(Debug, Default, Clone)]
 pub struct HostHandleTable {
+    // The same root owns all synchronous calls, workers and resumptions.
+    // Reload and handle snapshots must not reset its granted capabilities.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fs_grants: Arc<crate::builtins::FsGrants>,
     // Stable process handles escaping an exported call belong to this host.
     process_roots: HashMap<u64, Pin>,
     slots: Vec<HostSlot>,
@@ -1502,13 +1506,12 @@ fn wbc_mock_call(
 #[cfg(not(target_arch = "wasm32"))]
 fn wbc_host_call_values(
     op: &str,
+    grants: &crate::builtins::FsGrants,
     args: &[HostValue],
     cli_args: Option<&[String]>,
     net: Option<&Arc<Mutex<crate::net::NetRegistry>>>,
 ) -> Result<HostValue, VmError> {
     if op.starts_with("Sys.") {
-        static WBC_HOST_SYS_GRANTS: std::sync::atomic::AtomicU8 =
-            std::sync::atomic::AtomicU8::new(1 | 2 | 8);
         let mut host_args = args.to_vec();
         if op == "Sys.FsStat" {
             if let Some(HostValue::Int(value)) = host_args.get(1).cloned() {
@@ -1518,7 +1521,7 @@ fn wbc_host_call_values(
         return crate::builtins::sys_host_call_values(
             op,
             &host_args,
-            &WBC_HOST_SYS_GRANTS,
+            grants,
             cli_args,
         )
         .map_err(|error| VmError::Native(error.message));
@@ -3281,6 +3284,8 @@ impl HybridHost<'_> {
                 scalar => worker_inputs.push(WorkerInput::Scalar(*scalar)),
             }
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        let fs_grants = self.handles.fs_grants.clone();
         let worker_inputs = Arc::new(Mutex::new(Some(worker_inputs)));
         let runner_inputs = Arc::clone(&worker_inputs);
         let drop_slot = Arc::clone(&worker_inputs);
@@ -3296,6 +3301,8 @@ impl HybridHost<'_> {
             let resume_host_args = host_args.clone();
             let resume_natives = natives.clone();
             let resume_net = net.clone();
+            #[cfg(not(target_arch = "wasm32"))]
+            let resume_fs_grants = fs_grants.clone();
             let resume_unit = unit.clone();
             let resume_method_codes = method_codes.clone();
             Some(Arc::new(move |frame| {
@@ -3305,7 +3312,11 @@ impl HybridHost<'_> {
                 || regs.iter().any(|reg| matches!(reg, WbcFrameValue::MethodRef(method) if !resume_symbols.local_methods.contains(method))) {
                 return crate::hybrid::bytecode::WbcStepOutcome::Done(Err(VmError::Native("WBC resume frame does not belong to the pinned code generation".into())));
             }
-            let mut handles = HostHandleTable::default();
+            let mut handles = HostHandleTable {
+                #[cfg(not(target_arch = "wasm32"))]
+                fs_grants: resume_fs_grants.clone(),
+                ..Default::default()
+            };
             let mut shared_handles = Vec::with_capacity(shared.len());
             for value in shared {
                 shared_handles.push(handles.insert(value.into_value(), TypeHandle(0)));
@@ -3372,7 +3383,11 @@ impl HybridHost<'_> {
                         VmError::Native("operation cancelled".into()),
                     ));
                 };
-                let mut handles = HostHandleTable::default();
+                let mut handles = HostHandleTable {
+                    #[cfg(not(target_arch = "wasm32"))]
+                    fs_grants,
+                    ..Default::default()
+                };
                 let worker_args: Vec<BcValue> = worker_inputs
                     .into_iter()
                     .map(|input| match input {
@@ -4399,7 +4414,7 @@ impl VmHost for HybridHost<'_> {
                             InlineSum::Result(SumPayload::OwnedStr, signed32), vec![HostValue::Int(*id), HostValue::Int(i64::from(*max))]),
                         _ => return Err(VmError::Native("invalid checked TCP Result arguments".into())),
                     };
-                    let result = wbc_host_call_values(op, &values, self.host_args.as_ref().map(|a| a.as_slice()), self.net.as_ref())?;
+                    let result = wbc_host_call_values(op, &handles.fs_grants, &values, self.host_args.as_ref().map(|a| a.as_slice()), self.net.as_ref())?;
                     if result.inline_layout() != Some(layout) {
                         return Err(VmError::Native("checked TCP Result layout mismatch".into()));
                     }
@@ -4436,7 +4451,7 @@ impl VmHost for HybridHost<'_> {
                         }
                     };
                     let layout = InlineSum::Result(payload, SumPayload::OwnedStr);
-                    let result = wbc_host_call_values(name, &values, self.host_args.as_ref().map(|a| a.as_slice()), self.net.as_ref())?;
+                    let result = wbc_host_call_values(name, &handles.fs_grants, &values, self.host_args.as_ref().map(|a| a.as_slice()), self.net.as_ref())?;
                     if result.inline_layout() != Some(layout) { return Err(VmError::Native("held reader Result layout mismatch".into())); }
                     let variant = result.inline_variant().ok_or_else(|| VmError::Native("missing held reader tag".into()))?;
                     let payload = result.inline_payload().ok_or_else(|| VmError::Native("missing held reader payload".into()))?;
@@ -4454,7 +4469,7 @@ impl VmHost for HybridHost<'_> {
                     };
                     let values = [HostValue::Str(str_arg(handles, 0)?), HostValue::Int(*offset), HostValue::Int(*length)];
                     let layout = InlineSum::Result(SumPayload::OwnedBytes, SumPayload::OwnedStr);
-                    let result = wbc_host_call_values("Sys.FsReadByteRange", &values, self.host_args.as_ref().map(|a| a.as_slice()), self.net.as_ref())?;
+                    let result = wbc_host_call_values("Sys.FsReadByteRange", &handles.fs_grants, &values, self.host_args.as_ref().map(|a| a.as_slice()), self.net.as_ref())?;
                     if result.inline_layout() != Some(layout) {
                         return Err(VmError::Native("checked file range Result layout mismatch".into()));
                     }
@@ -4479,6 +4494,7 @@ impl VmHost for HybridHost<'_> {
                     }
                     let result = wbc_host_call_values(
                         &op,
+                        &handles.fs_grants,
                         &values,
                         self.host_args.as_ref().map(|a| a.as_slice()),
                         self.net.as_ref(),
@@ -4693,9 +4709,6 @@ impl VmHost for HybridHost<'_> {
             id if id == BUILTIN_SYS_NATIVE_CALL => {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
-                    // Matches FsGrants::default(): Read | Write | Traverse.
-                    static WBC_SYS_FS_GRANTS: std::sync::atomic::AtomicU8 =
-                        std::sync::atomic::AtomicU8::new(1 | 2 | 8);
                     let op = str_arg(handles, 0)?.to_string();
                     let mut host_args = Vec::with_capacity(args.len().saturating_sub(1));
                     for value in args.iter().skip(1) {
@@ -4709,7 +4722,7 @@ impl VmHost for HybridHost<'_> {
                     let result = crate::builtins::sys_native_call_values(
                         &op,
                         &host_args,
-                        &WBC_SYS_FS_GRANTS,
+                        &handles.fs_grants,
                     )
                     .map_err(|error| VmError::Native(error.message))?;
                     Ok(ret_value(handles, result))
@@ -8998,6 +9011,39 @@ pub fn run() -> bool { const task = observe(); return task.Join(); }
         assert_eq!(host.inline_sum_payload(received, correct.code(), 1).unwrap(), BcValue::I32(3));
         assert!(host.inline_sum_variant(received, wrong.code()).is_err());
         assert!(host.inline_sum_payload(received, correct.code(), 0).is_err());
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn fs_capabilities_are_scoped_to_the_registry_and_survive_reentry() {
+        let source = r#"
+pub fn revoke() -> int32 {
+    Assert(Json.AsBool(Json.Get(Sys.FsRevoke("read"), "ok")));
+    return 1;
+}
+pub fn read_state() -> int32 {
+    const result = Sys.FsReadByteRange("unused", -1, 1);
+    const kind = Result.ErrorOr(result, "");
+    if (kind == "PermissionDenied") { return 0; }
+    if (kind == "InvalidRange") { return 1; }
+    return -1;
+}
+"#;
+        let project = crate::driver::build_sources("main.wang", &[("main.wang".into(), source.into())]).unwrap();
+        let (_, bytes, report) = crate::hybrid::build::build_lib2_project(project, "grants").unwrap();
+        assert!(report.aot_only.is_empty(), "{report:?}");
+        let mut a = HybridRegistry::new();
+        let mut b = HybridRegistry::new();
+        let loaded = a.load(&bytes).unwrap();
+        b.load(&bytes).unwrap();
+        let revoke = loaded.exports.iter().find(|name| name.ends_with(".revoke")).unwrap();
+        let read = loaded.exports.iter().find(|name| name.ends_with(".read_state")).unwrap();
+        assert_eq!(a.call_export(read, &[]).unwrap(), BcValue::I32(1));
+        assert_eq!(a.call_export(revoke, &[]).unwrap(), BcValue::I32(1));
+        assert_eq!(a.call_export(read, &[]).unwrap(), BcValue::I32(0));
+        assert_eq!(b.call_export(read, &[]).unwrap(), BcValue::I32(1));
+        a.load(&bytes).unwrap();
+        assert_eq!(a.call_export(read, &[]).unwrap(), BcValue::I32(0));
     }
 
     #[cfg(not(target_arch = "wasm32"))]

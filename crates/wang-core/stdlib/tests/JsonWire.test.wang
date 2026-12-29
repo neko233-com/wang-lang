@@ -392,7 +392,6 @@ fn JsonWireChecksIndependentObjectScopesAndKeyBudgets() {
     AssertEq(jsonwire.scan_unique_keys_window(nested, 0, nested.Len(), nested.Len(), 8, 1, 4).code, "token_limit");
 }
 
-
 fn log_line_refusal(result: jsonwire.LogLineScan, code: string, at: int32, line: int32) {
     Assert(!result.ok);
     AssertEq(result.code, code);

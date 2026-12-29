@@ -330,7 +330,7 @@ fn peaks_failure(code: string) -> Peaks {
 // A bounded raw PCM window, not a WAVE parser. No sample data is copied or
 // retained; the caller may read a validated resource in pages independently.
 pub fn peak_blocks_pcm16(pcm: bytes, offset: int32, frame_count: int32, channels: int32,
-                         frames_per_block: int32, max_blocks: int32, max_frames: int32) -> Peaks {
+frames_per_block: int32, max_blocks: int32, max_frames: int32) -> Peaks {
     if (frames_per_block < 1 || max_blocks < 0 || max_blocks > 65536 || max_frames < 0) {
         return peaks_failure("invalid_limit");
     }
@@ -416,7 +416,7 @@ pub class PeakAccumulator {
 
     fn valid_state() -> bool {
         if (self.total < 0 || self.total > self.frame_limit || self.pending < 0 ||
-            self.pending >= self.block_frames) { return false; }
+        self.pending >= self.block_frames) { return false; }
         if (self.ended) {
             if (self.pending != 0) { return false; }
         } else if ((self.pending as int64) != self.total % (self.block_frames as int64)) { return false; }
@@ -425,7 +425,7 @@ pub class PeakAccumulator {
         if (reserved > self.block_limit) { return false; }
         if (self.pending > 0) {
             if (self.left_low < -32768 || self.left_high > 32767 || self.left_low > self.left_high ||
-                self.right_low < -32768 || self.right_high > 32767 || self.right_low > self.right_high) { return false; }
+            self.right_low < -32768 || self.right_high > 32767 || self.right_low > self.right_high) { return false; }
             if (self.channels == 1 && (self.right_low != 0 || self.right_high != 0)) { return false; }
         }
         return true;

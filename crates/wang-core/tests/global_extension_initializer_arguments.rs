@@ -5,7 +5,7 @@ use wang_core::{checker::Res, driver::build_sources, CheckedProject, Diagnostic}
 const BASE: &str = include_str!("../../../tests/F2GlobalInterfaceRead.test.wang");
 const ANCHOR: &str = "const early = ready.sample(2);";
 const MARKER: &str = "const audit_label = \"ready\";";
-const VIEW: &str = "const later_src = b\"ab\";\nlet later: memview = later_src.View();";
+const VIEW: &str = "const later_src = b\"ab\";\nconst later: memview = later_src.View();";
 
 fn project(new_initializers: &str) -> String {
     assert_eq!(BASE.matches(ANCHOR).count(), 1);
@@ -75,7 +75,7 @@ fn extension_receiver_is_formal_zero_and_separate_sites_do_not_share_it() {
                   }";
     let safe = "ready.inspect_extension(replica)";
     let premature = "replica.inspect_extension(ready)";
-    accepts(&project(&format!("{helper}\nlet display = {safe};")));
+    accepts(&project(&format!("{helper}\nconst display = {safe};")));
     for calls in [
         format!("const display = {safe} + {premature};"),
         format!("const display = {premature} + {safe};"),

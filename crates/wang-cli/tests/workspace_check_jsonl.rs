@@ -143,9 +143,9 @@ fn workspace_check_jsonl_keeps_sourced_and_setup_failures_in_member_order() {
     let got = rows(&out);
     assert_eq!(got.len(), 2);
     assert_eq!(got[0]["line"], 2);
-    assert_eq!(got[0]["column"], 47);
+    assert_eq!(got[0]["column"], 51);
     assert_eq!(got[0]["end_line"], 2);
-    assert_eq!(got[0]["end_column"], 49);
+    assert_eq!(got[0]["end_column"], 53);
     assert!(got[0]["file"].as_str().unwrap().replace('\\', "/").ends_with("/a-type/main.wang"));
     assert_eq!(got[0]["notes"].as_array().unwrap().last(), Some(&json!("workspace member typing (a-type)")));
 

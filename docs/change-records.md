@@ -10,6 +10,16 @@
 - 发布版本号只允许补丁小版本（`1.0.x`）自动推进；中版本与大版本必须用户事先确认。标签必须与 `Cargo.toml` 版本、`CHANGELOG.md` 当前节、Release 资产一致。
 - 历史边界：`v0.1.0..v1.0.0` 的 3723 个提交与 456 份 OpenSpec 验证/验证记录作为 1.0 基座归档在 Git 与 [EVIDENCE.md](../EVIDENCE.md) / `openspec/changes/*`；从 `1.0.0` 起的每次发布和每个可观察改动逐项登记在本文件。所有提交的权威完整列表始终是 `git log`（可用 `git log --reverse v1.0.0..` 导出）。
 
+## 2026-12-29 · 1.0.10 语言与工具链
+
+- 可见变化。不可变绑定从 `let` / `val` 改为 `const`，可变绑定使用 `var`。支持 `public static const` 和 `public static var`。每段注解从大写字母开始，后续只接受字母和数字。包含下划线、数字起始或小写段的写法会被拒绝。
+- 迁移流程。运行 `wang refactor migrate-syntax File.wang` 查看只读预览，逐文件审核后更新源码、生成器与依赖。预览保留注释和字符串。手动复核字符串中的反射键，尤其是 `@editor.show_if` 改为 `@Editor.ShowIf` 的场景。再执行 `wang check File.wang --ownership` 和相关 VM、native 用例。
+- Apple Silicon 回归。旧版本的 VM 和原生目标曾返回不同的版本。原生运行库版本现在由 workspace 构建时校验。新编译器执行 `wang test tests/RuntimeInfo.test.wang --strict` 与 `--native` 各通过 2 项，版本一致。命令行生成的 ByteMsg233 所有权检查和原始 wire 测试通过。VS Code、TypeScript、Rider 2026.1 和 OpenIDEA 本地打包通过，未发布到扩展市场。
+- 可重现门禁。`cargo test --locked -p wang-core --test canonical_declarations --test const_diagnostic_hints` 的 7 项声明与诊断测试通过。启用 `WANG_WBC_STDLIB_FULL=1` 运行 `cargo test -p wang-core --test wbc_builtin_suites -- --nocapture`，34 个内置库共 387 项直接测试与 3,976 项补充测试通过，另外两个裸指针套件按能力边界被拒绝。执行证据在候选构建的 `build/rc110/`，正式跨平台产物和激活、回退、恢复结果以同一标签的 Release 工作流为准。
+- 更新命令与安装脚本统一使用 `neko233-com/wang-mig` 的正式发行地址。下载镜像仅用于公开归档，校验清单由正式来源提供。Unix 在临时 HOME 下验证真实 1.0.9 归档与候选版本切换、回退、再次激活。生成网页从浏览器运行时加载、执行、编辑到重置的六组 Node 回归通过。AOT 与 VM 比较通过 27 个样例和 32 个工作线程。
+- WBC 文件访问权限改为按宿主注册表隔离。独立实例的授权和撤销互不影响，挂起恢复及工作线程继续继承原权限。新增双注册表回归先复现失败，修复后通过。Apple Silicon 执行 `cargo test --locked -p wang-core --lib` 通过 561 项，按原有条件略过 3 项。
+- 回滚时同时切回上一版工具链及与其语法匹配的源码、依赖和归档。未开启旧语法回退，未改变嵌入 ABI 版本。本次桌面发布不包含移动设备验收。
+
 ## 2026-12-28 · 1.0.9 桌面发行目标
 
 - 1.0.8 候选在 Linux x64 和 Windows x64 上分别生成 36,771,728 与 35,091,456 字节的编译器。原 32 MiB 限制阻止了打包，1.0.8 未公开发布。保留原标签，不重写历史。1.0.9 继承其语言、工具链和测试修复。

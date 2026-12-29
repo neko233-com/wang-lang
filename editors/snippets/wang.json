@@ -1,4 +1,39 @@
 {
+  "Immutable binding": {
+    "prefix": "const",
+    "description": "Bind a value once.",
+    "body": ["const ${1:value} = ${2:1};$0"]
+  },
+  "Mutable binding": {
+    "prefix": "var",
+    "description": "Declare a variable that can be reassigned.",
+    "body": ["var ${1:count} = ${2:0};$0"]
+  },
+  "Public module constant": {
+    "prefix": "wang-public-const",
+    "description": "Export a typed, immutable module field.",
+    "body": ["public static const ${1:Limit}: ${2:int64} = ${3:16};$0"]
+  },
+  "Public module variable": {
+    "prefix": "wang-public-var",
+    "description": "Export a typed module variable.",
+    "body": ["public static var ${1:steps}: ${2:int64} = ${3:0};$0"]
+  },
+  "Module version": {
+    "prefix": "wang-version",
+    "description": "Declare this module's version after imports.",
+    "body": ["@Version(\"${1:1}\")$0"]
+  },
+  "Test case": {
+    "prefix": "wang-test",
+    "description": "Add a runnable test in a .test.wang file.",
+    "body": [
+      "@Test",
+      "fn ${1:Example}() {",
+      "    AssertEq(${2:1 + 1}, ${3:2});$0",
+      "}"
+    ]
+  },
   "Editor inspector entry": {
     "prefix": "wang-inspector",
     "description": "Start an Editor/Extensions.wang entry with the project SDK, a conditional field and a button.",

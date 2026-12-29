@@ -13,7 +13,7 @@ struct Edge {
 }
 
 fn main() {
-    let a = new Left { x: 1, y: 2 };
-    let other = new Right { x: 3, y: 4 };
-    let edge = new Edge { pair: [a, other] };
+    const a = new Left { x: 1, y: 2 };
+    const other = new Right { x: 3, y: 4 };
+    const edge = new Edge { pair: [a, other] };
 }

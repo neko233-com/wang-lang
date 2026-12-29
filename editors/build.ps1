@@ -8,13 +8,16 @@ $PSNativeCommandUseErrorActionPreference = $true
 $IdeHome = (Resolve-Path -LiteralPath $IdeHome).Path
 Set-Location "$PSScriptRoot/.."
 $root = $PWD.Path
+[Environment]::CurrentDirectory = $root
 $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages.Where({ $_.name -eq 'wang-cli' })[0].version
 if ($version -notmatch '^\d+\.\d+\.\d+$' -or ($ReleaseTag -and $ReleaseTag -cne "v$version")) {
     throw "Expected Wang release tag v$version, got $ReleaseTag"
 }
 $stage = "$root/target/editor-stage-$([guid]::NewGuid().ToString('N'))"
 $out = "$root/build/editors/$version"
-$ide = Get-Content "$IdeHome/product-info.json" -Raw | ConvertFrom-Json
+$productInfo = "$IdeHome/product-info.json"
+if ($IsMacOS -and !(Test-Path -LiteralPath $productInfo)) { $productInfo = "$IdeHome/Resources/product-info.json" }
+$ide = Get-Content -LiteralPath $productInfo -Raw | ConvertFrom-Json
 Write-Host "Wang $version / $($ide.name) $($ide.version) ($($ide.buildNumber))"
 $null = New-Item -ItemType Directory -Force -Path $stage, $out
 function Pack([string]$folder, [string]$name, [string[]]$required) {
@@ -29,11 +32,29 @@ function Pack([string]$folder, [string]$name, [string[]]$required) {
     Copy-Item -LiteralPath $file -Destination $out -Force
 }
 
+# Keep pinned submodule sources and locks untouched. Each copy is two
+# levels below the workspace root so its Cargo path dependencies stay valid.
+# Patches update test fixtures only and fail closed on an unexpected source.
+function New-EditorInput([string]$Name, [string[]]$Files) {
+    $dir = "$root/target/editor-$Name-$([guid]::NewGuid().ToString('N'))"
+    $null = New-Item -ItemType Directory -Path $dir
+    foreach ($file in $Files) {
+        $source = Get-Item -LiteralPath "$root/editors/$Name/$file" -Force
+        if ($source.LinkType -or $source.PSIsContainer) { throw "Invalid $Name build input: $file" }
+        $null = New-Item -ItemType Directory -Path (Split-Path "$dir/$file") -Force
+        Copy-Item -LiteralPath $source.FullName -Destination "$dir/$file"
+    }
+    # --no-index also permits building a source archive without .git.
+    git -C $dir --git-dir=.git apply --no-index --whitespace=error-all "$PSScriptRoot/fixtures/$Name.patch"
+    return $dir
+}
+
 # Use the actual Wang CLI, not a separately reimplemented style.
-cargo build -p wang-cli
-$cli = (Resolve-Path "target/debug/$(if ($IsWindows) {'wang.exe'} else {'wang'})").Path
+cargo build --locked -p wang-cli
+$cliRoot = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "$root/target" }
+$cli = (Resolve-Path "$cliRoot/debug/$(if ($IsWindows) {'wang.exe'} else {'wang'})").Path
 $env:CARGO_TARGET_DIR = "$root/target/editor-cargo"
-$ts = "$root/editors/typescript"
+$ts = New-EditorInput 'typescript' @('Cargo.toml','Cargo.lock','src/lib.rs','index.mts','README.md','LICENSE','package.json','test.mjs')
 cargo build --manifest-path "$ts/Cargo.toml" --release --target wasm32-unknown-unknown
 npx --yes --package typescript@5.9.3 tsc "$ts/index.mts" --strict --declaration --target es2022 --module nodenext --outDir "$ts/dist"
 Copy-Item "$env:CARGO_TARGET_DIR/wasm32-unknown-unknown/release/wang_language_api.wasm" "$ts/dist/wang.wasm"
@@ -73,6 +94,16 @@ $pkg.contributes | Add-Member -NotePropertyName snippets -NotePropertyValue @(
 )
 $pkg.version = $version
 $pkg | ConvertTo-Json -Depth 15 | Set-Content "$stage/vscode/package.json"
+# Exercise the delivered grammar under TextMate/Oniguruma. Test dependencies
+# belong to this temporary directory and must not ship in the VSIX or JAR.
+$smoke = "$stage/grammar"
+$null = New-Item -ItemType Directory -Path $smoke
+Copy-Item -LiteralPath 'editors/vscode/package.json','editors/vscode/package-lock.json','editors/vscode/test',"$stage/vscode/syntaxes" -Destination $smoke -Recurse
+Push-Location $smoke
+try {
+    npm ci --ignore-scripts --no-audit --no-fund
+    node test/grammar.cjs
+} finally { Pop-Location }
 node editors/test-vscode.cjs $cli "$ts/dist" "$stage/vscode"
 $vsix = "wang-lang-$version.vsix"
 Push-Location "$stage/vscode"
@@ -94,12 +125,13 @@ $cp = @('lib/*','lib/modules/*','plugins/textmate-plugin/lib/*','plugins/textmat
 $src = (Get-ChildItem editors/jetbrains/src/*.java).FullName
 javac -proc:none --release 21 -encoding UTF-8 -classpath ($cp -join [IO.Path]::PathSeparator) -d $classes @src
 jar --create --file "$plugin/lib/wang.jar" -C $classes .
-javac -proc:none --release 21 -encoding UTF-8 -cp $classes -d $classes editors/jetbrains/test/FormatTest.java
+$formatTest = New-EditorInput 'jetbrains' @('test/FormatTest.java')
+javac -proc:none --release 21 -encoding UTF-8 -cp $classes -d $classes "$formatTest/test/FormatTest.java"
 java -cp $classes com.neko233.wang.FormatTest $cli
 $zip = "wang-jetbrains-$version.zip"
 Pack "$stage/jetbrains" $zip @('Wang/lib/wang.jar','Wang/bundle/package.json','Wang/bundle/syntaxes/wang.tmLanguage.json','Wang/bundle/snippets/wang.json')
 $descriptor = ([xml]$xml).'idea-plugin'
-$download = "https://github.com/neko233-com/wang/releases/download/v$version/$zip"
+$download = "https://github.com/neko233-com/wang-mig/releases/download/v$version/$zip"
 @"
 <plugins>
   <plugin id="$($descriptor.id)" url="$download" version="$version">
@@ -125,7 +157,8 @@ if (!(Test-Path "$sdk/$rev.ready")) {
     New-Item -ItemType File "$sdk/$rev.ready" | Out-Null
 }
 $env:CARGO_TARGET_DIR = "$root/target/editor-cargo"
-$manifest = 'editors/openidea/Cargo.toml'
+$openidea = New-EditorInput 'openidea' @('Cargo.toml','Cargo.lock','src/lib.rs')
+$manifest = "$openidea/Cargo.toml"
 cargo test --manifest-path $manifest
 cargo build --manifest-path $manifest --release --target wasm32-wasip2
 $oi = "$stage/openidea"

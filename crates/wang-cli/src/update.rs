@@ -379,49 +379,136 @@ fn resolve_artifact(
         verify_checksum(&asset_name, &asset, &sums)?;
         return Ok((version, asset_name, asset));
     }
-    let api = std::env::var("WANG_RELEASE_API")
-        .unwrap_or_else(|_| "https://api.github.com/repos/neko233-com/wang/releases".to_owned());
+    let api = std::env::var("WANG_RELEASE_API").unwrap_or_else(|_| RELEASE_API.to_owned());
     let url = if requested == "latest" {
         format!("{api}/latest")
     } else {
         let version = normalize_version(requested)?;
         format!("{api}/tags/v{version}")
     };
-    let body = http_get_text(&url, 2 * 1024 * 1024)?;
+    let body = if api == RELEASE_API {
+        // Metadata requests may carry credentials. Never follow a redirect.
+        let github = ureq::AgentBuilder::new().redirects(0).build();
+        let mut request = github.get(&url);
+        for (name, value) in http_headers(&url) {
+            request = request.set(&name, &value);
+        }
+        match request.call() {
+            Ok(response) if response.status() == 200 => {
+                let bytes = read_limited(response, &url, 2 * 1024 * 1024)?;
+                String::from_utf8(bytes).map_err(|_| "release metadata is not UTF-8".to_owned())?
+            }
+            Err(ureq::Error::Status(403 | 429, _)) => {
+                // Public versioned assets stay available when an anonymous
+                // API quota is exhausted. Never recover from invalid metadata.
+                let version = if requested == "latest" {
+                    let response = github.head("https://github.com/neko233-com/wang-mig/releases/latest")
+                        .set("User-Agent", "wang-updater")
+                        .call()
+                        .map_err(|e| format!("cannot resolve latest Wang release: {e}"))?;
+                    stable_redirect(response.status(), response.header("Location").unwrap_or(""))?
+                } else {
+                    stable_version(&normalize_version(requested)?)?
+                };
+                let name = format!("wang-{version}-{target}.{}", asset_suffix());
+                let base = format!("{RELEASE_DOWNLOAD}/v{version}");
+                return checked_download(&version, &name, &format!("{base}/SHA256SUMS"), &format!("{base}/{name}"));
+            }
+            Ok(response) => return Err(format!("unexpected metadata status {}", response.status())),
+            Err(error) => return Err(format!("cannot read Wang release metadata: {error}")),
+        }
+    } else {
+        http_get_text(&url, 2 * 1024 * 1024)?
+    };
     let release: serde_json::Value =
         serde_json::from_str(&body).map_err(|e| format!("invalid release metadata: {e}"))?;
     let tag = release["tag_name"]
         .as_str()
         .ok_or_else(|| "release metadata has no tag_name".to_owned())?;
     let version = normalize_version(tag)?;
+    if requested != "latest" && normalize_version(requested)? != version {
+        return Err(format!("requested {requested}, release metadata returned {tag}"));
+    }
+    if api == RELEASE_API && (tag != format!("v{version}")
+        || release["draft"].as_bool() != Some(false)
+        || (requested == "latest" && release["prerelease"].as_bool() != Some(false))) {
+        return Err("expected a published Wang release with the requested tag".into());
+    }
     let asset_name = format!("wang-{version}-{target}.{}", asset_suffix());
     let assets = release["assets"]
         .as_array()
         .ok_or_else(|| "release metadata has no assets".to_owned())?;
     let url_for = |name: &str| -> Result<String, String> {
-        assets
-            .iter()
-            .find(|asset| asset["name"].as_str() == Some(name))
+        let mut matching = assets.iter().filter(|asset| asset["name"].as_str() == Some(name));
+        let url = matching.next()
             .and_then(|asset| asset["browser_download_url"].as_str())
-            .map(str::to_owned)
-            .ok_or_else(|| format!("release v{version} has no asset {name}"))
+            .ok_or_else(|| format!("release v{version} has no asset {name}"))?;
+        if matching.next().is_some() {
+            return Err(format!("ambiguous release asset {name}"));
+        }
+        if api == RELEASE_API && url != format!("{RELEASE_DOWNLOAD}/v{version}/{name}") {
+            return Err(format!("unexpected release asset URL for {name}"));
+        }
+        Ok(url.to_owned())
     };
     let sums_url = url_for("SHA256SUMS")?;
     let asset_url = url_for(&asset_name)?;
-    let sums = http_get_text(&sums_url, MAX_SUMS)?;
-    let asset = http_get_bytes(&asset_url, MAX_ARCHIVE)?;
-    verify_checksum(&asset_name, &asset, &sums)?;
-    Ok((version, asset_name, asset))
+    checked_download(&version, &asset_name, &sums_url, &asset_url)
 }
 
-fn http_headers() -> Vec<(String, String)> {
+fn checked_download(
+    version: &str,
+    name: &str,
+    sums_url: &str,
+    asset_url: &str,
+) -> Result<(String, String, Vec<u8>), String> {
+    let sums = http_get_text(sums_url, MAX_SUMS)?;
+    let asset = http_get_bytes(asset_url, MAX_ARCHIVE)?;
+    verify_checksum(name, &asset, &sums)?;
+    Ok((version.to_owned(), name.to_owned(), asset))
+}
+
+fn stable_version(value: &str) -> Result<String, String> {
+    if value.len() <= 78 && value.split('.').count() == 3 && value.split('.').all(|part| {
+        !part.is_empty() && (part.len() == 1 || !part.starts_with('0'))
+            && part.bytes().all(|b| b.is_ascii_digit())
+    }) {
+        return Ok(value.to_owned());
+    }
+    Err("expected a stable Wang release version X.Y.Z".into())
+}
+
+fn stable_redirect(status: u16, location: &str) -> Result<String, String> {
+    if matches!(status, 301 | 302 | 303 | 307 | 308) {
+        if let Some(version) = location.strip_prefix("https://github.com/neko233-com/wang-mig/releases/tag/v") {
+            return stable_version(version);
+        }
+    }
+    Err("expected a redirect to an official Wang release tag".into())
+}
+
+const RELEASE_API: &str = "https://api.github.com/repos/neko233-com/wang-mig/releases";
+const RELEASE_DOWNLOAD: &str = "https://github.com/neko233-com/wang-mig/releases/download";
+
+fn official_metadata(url: &str) -> bool {
+    let Some(suffix) = url.strip_prefix(RELEASE_API) else { return false };
+    suffix == "/latest" || suffix.strip_prefix("/tags/v").is_some_and(|version| {
+        normalize_version(version).is_ok_and(|v| v == version)
+    })
+}
+
+fn http_headers(url: &str) -> Vec<(String, String)> {
     let mut headers = vec![
         ("User-Agent".to_owned(), "wang-updater".to_owned()),
         ("Accept".to_owned(), "application/vnd.github+json".to_owned()),
     ];
-    if let Ok(token) = std::env::var("GITHUB_TOKEN") {
-        if !token.trim().is_empty() {
-            headers.push(("Authorization".to_owned(), format!("Bearer {}", token.trim())));
+    // Only the direct official metadata request may use API authentication.
+    // Public assets, custom endpoints and every proxy must remain anonymous.
+    if official_metadata(url) {
+        if let Ok(token) = std::env::var("GITHUB_TOKEN") {
+            if !token.trim().is_empty() {
+                headers.push(("Authorization".to_owned(), format!("Bearer {}", token.trim())));
+            }
         }
     }
     headers
@@ -445,26 +532,33 @@ fn http_get_text(url: &str, limit: u64) -> Result<String, String> {
     String::from_utf8(bytes).map_err(|_| format!("response from {url} is not UTF-8"))
 }
 
+fn read_limited(response: ureq::Response, url: &str, limit: u64) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    response.into_reader().take(limit + 1).read_to_end(&mut bytes)
+        .map_err(|e| format!("cannot read {url}: {e}"))?;
+    if bytes.len() as u64 > limit {
+        return Err(format!("download from {url} exceeds {limit} bytes"));
+    }
+    Ok(bytes)
+}
+
 fn http_get_bytes(url: &str, limit: u64) -> Result<Vec<u8>, String> {
     let mut last_error = String::new();
-    for candidate in mirror_urls(url) {
+    // Fetch the inventory and checksums directly. A download mirror may
+    // transport a public binary but cannot supply the digest that approves it.
+    let candidates = if url.starts_with(RELEASE_DOWNLOAD) && !url.ends_with("/SHA256SUMS") {
+        mirror_urls(url)
+    } else {
+        vec![url.to_owned()]
+    };
+    for candidate in candidates {
         let mut request = ureq::get(&candidate);
-        for (name, value) in http_headers() {
+        for (name, value) in http_headers(&candidate) {
             request = request.set(&name, &value);
         }
         match request.call() {
-            Ok(response) => {
-                let mut bytes = Vec::new();
-                response
-                    .into_reader()
-                    .take(limit + 1)
-                    .read_to_end(&mut bytes)
-                    .map_err(|e| format!("cannot read {candidate}: {e}"))?;
-                if bytes.len() as u64 > limit {
-                    return Err(format!("download from {candidate} exceeds {limit} bytes"));
-                }
-                return Ok(bytes);
-            }
+            Ok(response) if response.status() == 200 => return read_limited(response, &candidate, limit),
+            Ok(response) => last_error = format!("{candidate}: HTTP {}", response.status()),
             Err(error) => last_error = format!("{candidate}: {error}"),
         }
     }
@@ -473,17 +567,22 @@ fn http_get_bytes(url: &str, limit: u64) -> Result<Vec<u8>, String> {
 
 fn verify_checksum(asset_name: &str, bytes: &[u8], sums: &str) -> Result<(), String> {
     use sha2::{Digest, Sha256};
-    let expected = sums
-        .lines()
-        .filter_map(|line| {
-            let mut parts = line.split_whitespace();
-            let hash = parts.next()?;
-            let name = parts.next()?;
-            (name.trim_start_matches('*') == asset_name && hash.len() == 64)
-                .then(|| hash.to_ascii_lowercase())
-        })
-        .next()
-        .ok_or_else(|| format!("SHA256SUMS has no entry for {asset_name}"))?;
+    let mut expected = None;
+    for line in sums.lines() {
+        let mut parts = line.split_whitespace();
+        let (Some(hash), Some(raw)) = (parts.next(), parts.next()) else { continue };
+        let name = raw.strip_prefix('*').unwrap_or(raw);
+        if name != asset_name { continue; }
+        if parts.next().is_some() || hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(format!("invalid SHA256SUMS entry for {asset_name}"));
+        }
+        let digest = hash.to_ascii_lowercase();
+        if expected.as_ref().is_some_and(|first| first != &digest) {
+            return Err(format!("conflicting SHA256SUMS entries for {asset_name}"));
+        }
+        expected = Some(digest);
+    }
+    let expected = expected.ok_or_else(|| format!("SHA256SUMS has no entry for {asset_name}"))?;
     let actual = Sha256::digest(bytes)
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -729,4 +828,50 @@ fn extract_msi(bytes: &[u8], dest: &Path) -> Result<(), String> {
 #[cfg(not(windows))]
 fn extract_msi(_bytes: &[u8], _dest: &Path) -> Result<(), String> {
     Err("MSI release assets are only supported on Windows".into())
+}
+
+#[cfg(test)]
+mod release_tests {
+    use super::*;
+
+    #[test]
+    fn authenticate_only_the_official_release_metadata() {
+        assert!(official_metadata(&format!("{RELEASE_API}/latest")));
+        assert!(official_metadata(&format!("{RELEASE_API}/tags/v1.0.10")));
+        for url in [
+            format!("https://ghfast.top/{RELEASE_API}/latest"),
+            format!("{RELEASE_DOWNLOAD}/v1.0.10/SHA256SUMS"),
+            format!("{RELEASE_API}.other/latest"),
+            format!("{RELEASE_API}/tags/v1.0.10/elsewhere"),
+            "https://example.org/releases/latest".to_owned(),
+        ] {
+            assert!(!official_metadata(&url), "{url}");
+            assert!(http_headers(&url).iter().all(|(name, _)| name != "Authorization"));
+        }
+    }
+
+    #[test]
+    fn rate_limit_resolution_only_accepts_official_stable_tags() {
+        let base = "https://github.com/neko233-com/wang-mig/releases/tag/v";
+        assert_eq!(stable_redirect(302, &format!("{base}1.0.10")).unwrap(), "1.0.10");
+        assert!(stable_redirect(200, &format!("{base}1.0.10")).is_err());
+        assert!(stable_redirect(302, "https://example.org/releases/tag/v1.0.10").is_err());
+        for bad in ["", "1.", "1..0", "1.0.01", "1.0.10-beta", "1.0.10/../2", "1.0.10?x", "1.0.10\n"] {
+            assert!(stable_redirect(302, &format!("{base}{bad}")).is_err());
+        }
+    }
+
+    #[test]
+    fn require_consistent_exact_release_hashes() {
+        let hash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        let check = |s: &str| verify_checksum("wang.tar.gz", b"abc", s);
+        let valid = format!("{hash}  wang.tar.gz\r\n");
+        assert!(check(&valid).is_ok());
+        assert!(check(&format!("{valid}{} *wang.tar.gz", hash.to_uppercase())).is_ok());
+        assert!(check(&format!("{hash}  wang.tar.gz.old")).is_err());
+        assert!(check(&format!("{valid}{}  wang.tar.gz", "0".repeat(64))).is_err());
+        assert!(check(&format!("{valid}invalid  wang.tar.gz")).is_err());
+        assert!(check(&format!("{hash}  wang.tar.gz extra")).is_err());
+        assert!(check(&format!("{hash}  **wang.tar.gz")).is_err());
+    }
 }

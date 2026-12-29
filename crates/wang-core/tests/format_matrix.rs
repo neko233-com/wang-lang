@@ -126,7 +126,7 @@ fn code_after_multiline_close_updates_indent() {
 fn closing_brace_after_raw_literal_does_not_indent_next_function() {
     golden(
         "case.wang",
-        "fn a() {\nlet x = r#\"a\nb\"#; }\nfn b() {}\n",
+        "fn a() {\nconst x = r#\"a\nb\"#; }\nfn b() {}\n",
         "fn a() {\n    const x = r#\"a\nb\"#; }\nfn b() {}\n",
     );
 }
@@ -258,8 +258,8 @@ fn script_prefix_and_multiline_comment_cannot_steal_literal_spans() {
 fn malformed_literal_recovery_does_not_rewrite_editor_buffer() {
     for broken in [
         "fn main() {\nIo.Println(\"{r#\"甲  \r\n  乙",
-        "fn main() {\nlet b = b\"\\q  \n  x\";\n}\n",
-        "fn main() {\nlet s = r###\"  \n  x\"##;\n}\n",
+        "fn main() {\nconst b = b\"\\q  \n  x\";\n}\n",
+        "fn main() {\nconst s = r###\"  \n  x\"##;\n}\n",
     ] {
         assert!(validate_syntax(Path::new("bad.wang"), broken).is_err());
         let result = format_source(broken);

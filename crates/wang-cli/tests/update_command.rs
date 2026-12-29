@@ -103,6 +103,15 @@ fn unix_offline_activation_preserves_minimal_path_without_download_tools() {
         assert!(output.status.success(), "{action}: {output:?}");
         assert_eq!(current_target(&prefix), "v1.2.3");
     }
+    for requested in ["1.2.3/../v1.2.3", "../elsewhere", "1.2.3\n"] {
+        let output = Command::new("/bin/sh")
+            .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../../scripts/install.sh"))
+            .args(["--use", requested])
+            .env("PATH", &bin).env("HOME", &root).env("WANG_PREFIX", &prefix)
+            .output().unwrap();
+        assert!(!output.status.success(), "unexpected activation of {requested:?}");
+        assert_eq!(fs::read_link(prefix.join("current")).unwrap(), version);
+    }
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -186,6 +195,143 @@ fn current_target(root: &Path) -> String {
         .to_str()
         .unwrap()
         .to_owned()
+}
+
+#[test]
+fn unix_installer_requires_matching_release_and_verified_archive_before_activation() {
+    if host_target() == "unsupported" { return; }
+    const INSTALL: &str = include_str!("../../../scripts/install.sh");
+    assert_eq!(INSTALL, include_str!("../../../site/install.sh"));
+    // A shell function intercepts every request, including mirror retries.
+    // Files and launchers are confined to a unique temporary HOME.
+    let script = [r#"curl() (
+    dest=
+    auth=no
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            -o) dest=$2; shift ;;
+            Authorization:*) auth=yes ;;
+            https://*) endpoint=$1 ;;
+        esac
+        shift
+    done
+    echo "$endpoint" >> "$HOME/requests"
+    if [ "$auth" = yes ]; then
+        case "$endpoint" in https://api.github.com/*) ;; *) exit 23 ;; esac
+    fi
+    case "$endpoint" in
+        https://api.github.com/*)
+            case "$MODE" in api-rate-limit) echo 403; exit 0 ;; api-*|redirect-*) exit 22 ;; esac
+            printf '%s\n' "$METADATA" > "$dest"
+            echo 200 ;;
+        https://github.com/neko233-com/wang-mig/releases/latest)
+            case "$MODE" in
+                redirect-foreign) echo '302 https://example.org/releases/tag/v1.2.3' ;;
+                redirect-unsafe) echo '302 https://github.com/neko233-com/wang-mig/releases/tag/v1.2.3/../v9' ;;
+                redirect-unstable) echo '302 https://github.com/neko233-com/wang-mig/releases/tag/v1.2.3-rc.1' ;;
+                redirect-ok) echo '302 https://github.com/neko233-com/wang-mig/releases/tag/v1.2.3' ;;
+                *) exit 22 ;;
+            esac ;;
+        */SHA256SUMS)
+            printf '%s' "$MANIFEST" > "$dest"
+            case "$MODE" in failed) exit 22 ;; bad-sums-http) echo 403 ;; *) echo 200 ;; esac ;;
+        */"$PACKAGE")
+            if [ "$MODE" = fallback ]; then
+                case "$endpoint" in https://github.com/*) exit 22 ;; esac
+            fi
+            cp "$HOME/archive" "$dest"
+            if [ "$MODE" = bad-package-http ]; then echo 404; else echo 200; fi ;;
+        *) exit 22 ;;
+    esac
+)
+"#, INSTALL].concat();
+    let archive = release_tar_gz(b"#!/bin/sh\necho wang 1.2.3\n", b"host");
+    let hash = format!("{:x}", Sha256::digest(&archive));
+    let asset = format!("wang-1.2.3-{}.tar.gz", host_target());
+    let base = "https://github.com/neko233-com/wang-mig/releases/download/v1.2.3";
+    let check = format!("{hash}  {asset}\n");
+    let mut failures = Vec::new();
+    for mode in ["missing", "failed", "empty", "unlisted", "malformed", "conflict", "mismatch",
+        "wrong-tag", "wrong-package", "wrong-sums", "unsafe-tag", "pinned", "latest", "mirror", "fallback",
+        "api-down", "api-rate-limit", "api-missing-sum", "api-conflict", "redirect-ok", "redirect-foreign", "redirect-unsafe",
+        "redirect-unstable", "latest-invalid", "bad-sums-http", "bad-package-http"] {
+        let root = temp_root(&format!("unix-installer-{mode}"));
+        let prefix = root.join("installed tools");
+        make_install(&prefix, "1.0.0", "untouched");
+        fs::write(root.join("archive"), &archive).unwrap();
+        let mut metadata = serde_json::json!({
+            "tag_name": "v1.2.3",
+            "assets": [
+                {"name": asset, "browser_download_url": format!("{base}/{asset}")},
+                {"name": "SHA256SUMS", "browser_download_url": format!("{base}/SHA256SUMS")}
+            ]
+        });
+        let manifest = match mode {
+            "missing" => { metadata["assets"].as_array_mut().unwrap().pop(); check.clone() }
+            "empty" | "api-missing-sum" => String::new(),
+            "unlisted" => check.replace(".tar.gz", "XtarXgz"),
+            "malformed" => format!("{check}bad  {asset}\n"),
+            "conflict" | "api-conflict" => format!("{check}{}  {asset}\n", "a".repeat(64)),
+            "mismatch" => format!("{}  {asset}\n", "a".repeat(64)),
+            "wrong-tag" => { metadata["tag_name"] = "v1.2.4".into(); check.clone() }
+            "latest-invalid" => { metadata["tag_name"] = "v1.2.3/../v9".into(); check.clone() }
+            "wrong-package" => {
+                metadata["assets"][0]["browser_download_url"] = format!("https://example.org/{asset}").into();
+                check.clone()
+            }
+            "wrong-sums" => {
+                metadata["assets"][1]["browser_download_url"] = format!("{base}/other/SHA256SUMS").into();
+                check.clone()
+            }
+            "latest" => format!("{}  {asset}\r\n", hash.to_ascii_uppercase()),
+            "fallback" => format!("{check}{hash} *{asset}\n"),
+            _ => check.clone(),
+        };
+        let version = match mode {
+            "unsafe-tag" => "1.2.3/../v9",
+            "latest" | "latest-invalid" => "latest",
+            _ if mode.starts_with("redirect-") => "latest",
+            _ => "1.2.3",
+        };
+        let mirror = match mode { "mirror" => "ghproxy", "fallback" => "auto", _ => "github" };
+        let output = Command::new("/bin/sh")
+            .args(["-c", &script, "install.sh", "--version", version, "--mirror", mirror])
+            .env("MODE", mode).env("MANIFEST", manifest).env("METADATA", metadata.to_string())
+            .env("PACKAGE", &asset).env("HOME", &root).env("WANG_PREFIX", &prefix)
+            .env("TMPDIR", &root).env("GITHUB_TOKEN", if mode == "mirror" { "fixture" } else { "" })
+            .output().unwrap();
+        let requests = fs::read_to_string(root.join("requests")).unwrap_or_default();
+        let installed = matches!(mode, "pinned" | "latest" | "mirror" | "fallback" | "api-down" | "api-rate-limit" | "redirect-ok");
+        if output.status.success() != installed
+            || current_target(&prefix) != if installed { "v1.2.3" } else { "v1.0.0" }
+            || prefix.join("versions/v1.2.3").exists() != installed
+            || (mode == "unsafe-tag" && !requests.is_empty())
+            || (!installed && !matches!(mode, "mismatch" | "bad-package-http") && requests.contains(&asset))
+            || (requests.lines().any(|url| url == "https://github.com/neko233-com/wang-mig/releases/latest")
+                != mode.starts_with("redirect-"))
+        {
+            failures.push(format!("{mode}: {}", text(&output.stderr)));
+        }
+        if installed && output.status.success() {
+            let proxy = match mode {
+                "mirror" => "https://gh-proxy.com/",
+                "fallback" => "https://ghfast.top/",
+                _ => "",
+            };
+            let urls = requests.lines().collect::<Vec<_>>();
+            let api = if version == "latest" { "latest" } else { "tags/v1.2.3" };
+            if !urls.contains(&format!("https://api.github.com/repos/neko233-com/wang-mig/releases/{api}").as_str())
+                || !urls.contains(&format!("{proxy}{base}/{asset}").as_str())
+                || !urls.contains(&format!("{base}/SHA256SUMS").as_str())
+                || urls.iter().filter(|url| url.ends_with("/SHA256SUMS")).count() != 1
+            {
+                failures.push(format!("{mode}: unexpected endpoints {requests}"));
+            }
+        }
+        assert_eq!(fs::read(prefix.join("versions/v1.0.0/wang")).unwrap(), b"untouched");
+        fs::remove_dir_all(root).unwrap();
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
 }
 
 #[test]

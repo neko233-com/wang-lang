@@ -6,7 +6,7 @@ use wang_core::{
 };
 
 const READY: &str = include_str!("../../../tests/fixtures/ColdInitializationOpaqueReady.wang");
-const SLOT: &str = "const later_source = b\"four\";\nlet later: memview = later_source.View();\n";
+const SLOT: &str = "const later_source = b\"four\";\nconst later: memview = later_source.View();\n";
 const ROOT: &str = "const observed = invoke(make_reader());\n";
 
 fn check(source: &str) -> Result<Arc<CheckedProject>, Vec<Diagnostic>> {
@@ -77,14 +77,14 @@ fn concrete_operand_and_transitive_reads_precede_the_opaque_diagnostic() {
 
     // The equally opaque receiver cannot eclipse an actual argument read.
     let source = too_early(
-        "fn with_argument(reader: Reader, amount: int32) -> int32 { return reader.sample() + amount; }\nlet observed = with_argument(make_reader(), later.Len());",
+        "fn with_argument(reader: Reader, amount: int32) -> int32 { return reader.sample() + amount; }\nconst observed = with_argument(make_reader(), later.Len());",
     );
     let issue = only_error(&source, "E_GLOBAL_INIT_ORDER", "later");
     assert!(issue.notes[0].contains("`later` has no valid default"));
 
     // An earlier opaque operation cannot eclipse a finite concrete helper read.
     let source = too_early(
-        "fn probe() -> int32 { const called = invoke(make_reader()); return called + later.Len(); }\nlet observed = probe();",
+        "fn probe() -> int32 { const called = invoke(make_reader()); return called + later.Len(); }\nconst observed = probe();",
     );
     let issue = only_error(&source, "E_GLOBAL_INIT_ORDER", "probe()");
     assert!(issue.notes[0].contains("read in `probe`"));

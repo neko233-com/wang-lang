@@ -646,7 +646,6 @@ max_tokens: int32, max_output: int32) -> EncodedJson {
     return new EncodedJson { ok: true, code: "", at: -1, data: output };
 }
 
-
 // A record span is relative to the copied page, excluding LF or CRLF.
 pub class LogLineRecord {
     line: int32;
@@ -675,7 +674,7 @@ fn log_lines_refused(code: string, at: int32, line: int32) -> LogLineScan {
 // on a newline boundary. Reject a malformed page atomically.
 pub fn scan_log_lines_window(data: bytes, offset: int32, length: int32, max_input: int32, max_line_bytes: int32, max_records: int32, max_depth: int32, max_tokens: int32, max_object_keys: int32) -> LogLineScan {
     if (max_input < 0 || max_line_bytes < 0 || max_records < 0 || max_records > 65536 ||
-        max_depth < 0 || max_depth > 256 || max_tokens < 0 || max_object_keys < 0 || max_object_keys > 4096) {
+    max_depth < 0 || max_depth > 256 || max_tokens < 0 || max_object_keys < 0 || max_object_keys > 4096) {
         return log_lines_refused("invalid_limit", -1, 0);
     }
     if (offset < 0 || length < 0 || offset > data.Len() - length) {

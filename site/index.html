@@ -37,7 +37,7 @@
       <a href="/engine/">游戏引擎</a>
     </nav>
     <div class="header-actions">
-      <a class="version-pill" id="headerVersion" href="#download"><span class="dot"></span> v1.0.9</a>
+      <a class="version-pill" id="headerVersion" href="#download"><span class="dot"></span> v1.0.10</a>
       <a class="gh-link" href="https://github.com/neko233-com/wang-mig" target="_blank" rel="noreferrer" aria-label="GitHub 仓库">
         <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path fill="currentColor" d="M12 .5A11.5 11.5 0 0 0 .5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2.17c-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11 11 0 0 1 5.79 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.41-2.7 5.38-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12 11.5 11.5 0 0 0 12 .5Z"/></svg>
       </a>
@@ -48,7 +48,7 @@
   <main>
     <section class="hero">
       <div class="hero-copy">
-        <p class="eyebrow"><span class="eyebrow-line"></span> System language for games · v1.0.9</p>
+        <p class="eyebrow"><span class="eyebrow-line"></span> System language for games · v1.0.10</p>
         <h1><span>WANG</span><br><em>一门语言<br>从客户端跑到后端。</em></h1>
         <p class="hero-sub">为游戏而生的系统语言。开发时用解释器热重载，交付时用 Cranelift 编译原生二进制。用 <code>int32x4</code> 和内置 <code>soa</code> 包批量更新游戏数据。</p>
 
@@ -96,15 +96,15 @@
               <button class="file-tab active" data-file="player" role="tab">player.wang</button>
               <button class="file-tab" data-file="server" role="tab">server.wang</button>
             </div>
-            <span class="window-badge">wang 0.1</span>
+            <span class="window-badge">wang 1.0.10</span>
           </div>
-          <pre class="code" id="codePlayer"><code><span class="ln">1</span><span class="anno">@component</span>(priority = <span class="num">10</span>)
+          <pre class="code" id="codePlayer"><code><span class="ln">1</span><span class="anno">@Component</span>(priority = <span class="num">10</span>)
 <span class="ln">2</span><span class="kw">class</span> <span class="type">Player</span> {
-<span class="ln">3</span>    <span class="anno">@json</span>(name = <span class="str">"player_name"</span>)
+<span class="ln">3</span>    <span class="anno">@Json</span>(name = <span class="str">"player_name"</span>)
 <span class="ln">4</span>    name: <span class="type">string</span>;
 <span class="ln">5</span>    hp: <span class="type">int</span>;
 <span class="ln">6</span>
-<span class="ln">7</span>    <span class="anno">@command</span>(<span class="str">"buff"</span>)
+<span class="ln">7</span>    <span class="anno">@Command</span>(<span class="str">"buff"</span>)
 <span class="ln">8</span>    <span class="kw">fn</span> <span class="fn">buff</span>(mult: <span class="type">int</span>) -&gt; <span class="type">int</span> {
 <span class="ln">9</span>        <span class="kw">return</span> self.hp * mult;
 <span class="ln">10</span>    }
@@ -114,7 +114,7 @@
 <span class="ln">14</span>    <span class="kw">const</span> p = <span class="kw">new</span> <span class="type">Player</span> {
 <span class="ln">15</span>        name: <span class="str">"Neko"</span>, hp: <span class="num">100</span>
 <span class="ln">16</span>    };
-<span class="ln">17</span>    io.println(<span class="str">"buff -&gt; {p.buff(2)}"</span>);
+<span class="ln">17</span>    Io.Println(<span class="str">"buff -&gt; {p.buff(2)}"</span>);
 <span class="ln">18</span>}</code></pre>
           <pre class="code hidden" id="codeServer"><code><span class="ln">1</span><span class="kw">import</span> <span class="str">"room.wang"</span> <span class="kw">as</span> room;
 <span class="ln">2</span>
@@ -122,10 +122,10 @@
 <span class="ln">4</span>
 <span class="ln">5</span><span class="kw">async fn</span> <span class="fn">main</span>() {
 <span class="ln">6</span>    <span class="kw">while</span> (<span class="bool">true</span>) {
-<span class="ln">7</span>        io.println(
+<span class="ln">7</span>        Io.Println(
 <span class="ln">8</span>          <span class="str">"room={room.label()} gen={generation}"</span>
 <span class="ln">9</span>        );
-<span class="ln">10</span>       time.sleep_ms(<span class="num">1000</span>);
+<span class="ln">10</span>       Time.SleepMs(<span class="num">1000</span>);
 <span class="ln">11</span>    }
 <span class="ln">12</span>}</code></pre>
           <div class="terminal">
@@ -231,25 +231,27 @@
       <div class="lang-grid">
         <div class="lang-code reveal">
           <div class="mini-bar"><span>annotations.wang</span><span class="mini-tag">reflect at runtime</span></div>
-          <pre class="code"><code><span class="anno">@component</span>(priority = <span class="num">10</span>)
+          <pre class="code"><code><span class="anno">@Component</span>(priority = <span class="num">10</span>)
 <span class="kw">class</span> <span class="type">Player</span> {
-    <span class="anno">@json</span>(name = <span class="str">"player_name"</span>)
+    <span class="anno">@Json</span>(name = <span class="str">"player_name"</span>)
     name: <span class="type">string</span>;
     hp: <span class="type">int</span>;
 
-    <span class="anno">@command</span>(<span class="str">"buff"</span>)
+    <span class="anno">@Command</span>(<span class="str">"buff"</span>)
     <span class="kw">fn</span> <span class="fn">buff</span>(mult: <span class="type">int</span>) -&gt; <span class="type">int</span> {
         <span class="kw">return</span> self.hp * mult;
     }
 }
 
-reflect.get(<span class="str">"Player.buff"</span>, <span class="str">"command"</span>, <span class="str">"0"</span>)
-<span class="comment">// =&gt; "buff"</span></code></pre>
+fn main() {
+    const name = Reflect.Get("Player.buff", "Command", "0");
+    Io.Println(name); // buff
+}</code></pre>
         </div>
         <div class="lang-points reveal">
           <div class="point">
             <span class="point-icon">@</span>
-            <div><h3>注解，不是注释</h3><p>可标在 class、field、method、global 上，编译期保留、运行期通过 <code>reflect.*</code> 读取。注册系统、序列化、命令表都从同一份元数据长出来。</p></div>
+            <div><h3>注解与反射</h3><p>注解每段都用 PascalCase，例如 <code>@Editor.Button</code>。运行时可用 <code>Reflect.Get</code> 读取标在类型、字段、方法和全局变量上的元数据。</p></div>
           </div>
           <div class="point">
             <span class="point-icon">{ }</span>
@@ -261,20 +263,20 @@ reflect.get(<span class="str">"Player.buff"</span>, <span class="str">"command"<
           </div>
           <div class="point">
             <span class="point-icon">↯</span>
-            <div><h3>协程与 async</h3><p>native 的 <code>go</code> 提交到固定工作线程池（M:N，运行到完成）；Wasm / Unity WebGL 使用单线程 FIFO 协作队列。不开放裸线程创建。<code>async fn</code> / <code>await</code> 先落确定性语义，目标是 C# ETTask 式的无 GC、可池化状态机。</p></div>
+            <div><h3>协程与 async</h3><p>native 的 <code>wang func</code> 提交到固定工作线程池（M:N，运行到完成）；Wasm / Unity WebGL 使用单线程 FIFO 协作队列。不开放裸线程创建。<code>async fn</code> / <code>await</code> 先落确定性语义，目标是 C# ETTask 式的无 GC、可池化状态机。</p></div>
           </div>
           <div class="point">
             <span class="point-icon">→</span>
-            <div><h3>扩展方法与集合查询</h3><p>自由函数首参数即接收者，直接写成 <code>value.method()</code>；<code>where</code> / <code>map</code> / <code>any</code> / <code>all</code> / <code>count</code> / <code>first</code> 用命名函数引用。</p></div>
+            <div><h3>扩展方法与集合查询</h3><p>自由函数首参数即接收者，直接写成 <code>value.method()</code>；<code>Where</code> / <code>Map</code> / <code>Any</code> / <code>All</code> / <code>Count</code> / <code>First</code> 用命名函数引用。</p></div>
           </div>
         </div>
       </div>
 
       <div class="syntax-strip reveal">
         <div><span class="syntax-k">变量</span><code>const hp = 100;  var tick = 0;  hot var gen: int = 1;</code></div>
-        <div><span class="syntax-k">容器</span><code>const xs: List&lt;int&gt; = list.new();  xs.push(1);</code></div>
+        <div><span class="syntax-k">容器</span><code>const xs: List&lt;int&gt; = List.New();  xs.Push(1);</code></div>
         <div><span class="syntax-k">转换</span><code>7 as float64   // 7.0      3.9 as int  // 3</code></div>
-        <div><span class="syntax-k">包</span><code>import "room.wang" as room;   import github.com/neko233-com/ecs;</code></div>
+        <div><span class="syntax-k">包</span><code>import "room.wang" as room;   import ecs;</code></div>
       </div>
     </section>
 
@@ -290,13 +292,13 @@ reflect.get(<span class="str">"Player.buff"</span>, <span class="str">"command"<
           <span class="std-no">01</span>
           <h3>TCP · UDP · WebSocket</h3>
           <p>用 TCP/UDP 构建房间服。WebSocket 回显示例使用解释器，不能据此推断原生后端支持 WebSocket 或 TLS。</p>
-          <code>net.tcp_listen("127.0.0.1:7000")</code>
+          <code>Net.TcpListen("127.0.0.1:7000")</code>
         </article>
         <article class="std-card reveal">
           <span class="std-no">02</span>
           <h3>JSON · YAML</h3>
           <p>配置、存档、协议数据直接解析。JSON 与 YAML 都是内置命名空间，热更包里的配置不用额外依赖。</p>
-          <code>json.parse(r#"{"hp":100}"#)</code>
+          <code>Json.Parse(r#"{"hp":100}"#)</code>
         </article>
         <article class="std-card reveal">
           <span class="std-no">02b</span>
@@ -307,7 +309,7 @@ reflect.get(<span class="str">"Player.buff"</span>, <span class="str">"command"<
         <article class="std-card reveal">
           <span class="std-no">03</span>
           <h3>并行测试</h3>
-          <p>函数上加 <code>@test</code>；<code>wang test &lt;dir&gt;</code> 递归发现 <code>*.test.wang</code>。<code>--native</code> 用 Cranelift 编译同一批测试，无法编译的文件计入 <code>unsupported</code>，不回退解释器。</p>
+          <p>函数上加 <code>@Test</code>；<code>wang test &lt;dir&gt;</code> 递归发现 <code>*.test.wang</code>。<code>--native</code> 用 Cranelift 编译同一批测试，无法编译的文件计入 <code>unsupported</code>，不回退解释器。</p>
           <code>wang test examples -j 8</code>
         </article>
         <article class="std-card reveal">
@@ -320,7 +322,7 @@ reflect.get(<span class="str">"Player.buff"</span>, <span class="str">"command"<
           <span class="std-no">05</span>
           <h3>Git 即包管理</h3>
           <p>任何 public Git tag 都能作为依赖，不需要中心化 registry。内网 Git 同样适用；<code>wang.lock</code> 固定解析后的 commit，<code>wang get --update</code> 刷新锁文件。</p>
-          <code>wang get github.com/you/lib@v1.2.0</code>
+          <code>wang get --update .</code>
         </article>
         <article class="std-card reveal">
           <span class="std-no">06</span>
@@ -337,8 +339,8 @@ reflect.get(<span class="str">"Player.buff"</span>, <span class="str">"command"<
         <article class="std-card reveal">
           <span class="std-no">08</span>
           <h3>官方日志</h3>
-          <p><code>log</code> 是标准库一等命名空间：级别过滤、结构化字段、JSON Lines、按大小滚动。native 与 AOT 都写同一份文件格式。</p>
-          <code>log.info_fields("join", fields)</code>
+          <p><code>Log</code> 是标准库一等命名空间：级别过滤、结构化字段、JSON Lines、按大小滚动。native 与 AOT 都写同一份文件格式。</p>
+          <code>Log.InfoFields("join", fields)</code>
         </article>
         <article class="std-card reveal">
           <span class="std-no">09</span>
@@ -366,15 +368,15 @@ reflect.get(<span class="str">"Player.buff"</span>, <span class="str">"command"<
         </article>
         <article class="std-card reveal">
           <span class="std-no">12</span>
-          <h3>wangui · 原生 UI</h3>
-          <p>GPU/窗口不进语言核心。独立 <code>wangui</code> 仓库提供即时模式 UI 与 framebuffer，Wang 通过宿主绑定接入，保持核心小体积。</p>
-          <code>github.com/neko233-com/wangui</code>
+          <h3>wang-gui · 原生 UI</h3>
+          <p>独立的 <code>wang-gui</code> 库用 Wang 实现窗口、控件和事件，BlackEngine 编辑器使用同一套原生界面。</p>
+          <code>github.com/neko233-com/wang-gui</code>
         </article>
         <article class="std-card reveal">
           <span class="std-no">13</span>
           <h3>UUID · 密码学 · 压缩 · HTTP</h3>
-          <p><code>uuid.new</code> / <code>uuid.v7</code>，SHA-256/512、HMAC、PBKDF2、Base64、Hex，gzip/zlib，以及 <code>http://</code> GET/POST 客户端、<code>http.serve</code> 与 path/header/response 基础路由 helper。解释器与 AOT 覆盖纯计算与 <code>http://</code>；Wasm 覆盖纯计算部分；HTTPS/TLS 显式拒绝。</p>
-          <code>http.get("http://example.com/")</code>
+          <p><code>Uuid.New</code> / <code>Uuid.V7</code>，SHA-256/512、HMAC、PBKDF2、Base64、Hex，gzip/zlib，以及 <code>http://</code> GET/POST 客户端、<code>Http.Serve</code> 与 path/header/response 基础路由 helper。解释器与 AOT 覆盖纯计算与 <code>http://</code>；Wasm 覆盖纯计算部分；HTTPS/TLS 显式拒绝。</p>
+          <code>Http.Get("http://example.com/")</code>
         </article>
       </div>
 
@@ -480,7 +482,7 @@ reflect.get(<span class="str">"Player.buff"</span>, <span class="str">"command"<
               </select>
             </label>
             <label>版本
-              <select id="versionSelect"><option value="v1.0.9">v1.0.9</option></select>
+              <select id="versionSelect"><option value="v1.0.10">v1.0.10</option></select>
             </label>
           </div>
         </div>
@@ -488,7 +490,7 @@ reflect.get(<span class="str">"Player.buff"</span>, <span class="str">"command"<
         <div class="dl-main">
           <div class="dl-info">
             <p class="dl-kicker" id="dlKicker">WINDOWS · X64</p>
-            <h3 id="dlTitle">wang v1.0.9</h3>
+            <h3 id="dlTitle">wang v1.0.10</h3>
             <p id="dlMeta">Windows MSI · 等待发布信息</p>
           </div>
           <a class="btn btn-primary btn-download" id="downloadBtn" href="https://github.com/neko233-com/wang-mig/releases" target="_blank" rel="noreferrer">
@@ -525,13 +527,13 @@ reflect.get(<span class="str">"Player.buff"</span>, <span class="str">"command"<
           <pre id="winInstall"><code># ① install.cmd：CMD 或双击均可（内部单进程 Bypass，不改全局策略）
 install.cmd
 install.cmd -List
-install.cmd -Use v1.0.9
+install.cmd -Use v1.0.10
 
 # ② 已下载脚本：一次性 Bypass 执行
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 
-# ③ MSI：Release 下载 wang-1.0.9-x86_64-pc-windows-msvc.msi
-#    ARM64 包：wang-1.0.9-aarch64-pc-windows-msvc.msi（状态见下载区）</code></pre>
+# ③ MSI：Release 下载 wang-1.0.10-x86_64-pc-windows-msvc.msi
+#    ARM64 包：wang-1.0.10-aarch64-pc-windows-msvc.msi（状态见下载区）</code></pre>
         </div>
         <div class="install-card reveal">
           <div class="install-head"><span>macOS (Apple Silicon) · Linux</span><button class="copy-btn" data-copy="#unixInstall">复制</button></div>
@@ -539,11 +541,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 curl -fsSL https://wang.neko233.com/install.sh | sh
 
 # 回退到旧版本
-curl -fsSL https://wang.neko233.com/install.sh | sh -s -- --version v1.0.9
+curl -fsSL https://wang.neko233.com/install.sh | sh -s -- --version v1.0.10
 
 # 查看 / 切换本机已装版本
 curl -fsSL https://wang.neko233.com/install.sh | sh -s -- --list
-curl -fsSL https://wang.neko233.com/install.sh | sh -s -- --use v1.0.9</code></pre>
+curl -fsSL https://wang.neko233.com/install.sh | sh -s -- --use v1.0.10</code></pre>
         </div>
       </div>
 
@@ -571,12 +573,12 @@ curl -fsSL https://wang.neko233.com/install.sh | sh -s -- --use v1.0.9</code></p
     <div class="footer-cols">
       <div><h4>产品</h4><a href="#runtime">执行模型</a><a href="#reload">热重载</a><a href="#stdlib">标准库</a><a href="#libraries">官方库</a><a href="#download">下载</a><a href="/playground/">Playground</a></div>
       <div><h4>文档</h4><a href="/tutorial/">新手教程</a><a href="/docs/">快速开始</a><a href="/docs/#language">语言参考</a><a href="/docs/#packages">包管理</a><a href="https://github.com/neko233-com/wang-mig/tree/main/openspec" target="_blank" rel="noreferrer">OpenSpec</a></div>
-      <div><h4>项目</h4><a href="https://github.com/neko233-com/wang-mig" target="_blank" rel="noreferrer">Wang 源码</a><a href="https://github.com/neko233-com/wang-migui" target="_blank" rel="noreferrer">wangui UI</a><a href="https://github.com/neko233-com/wang-mig/releases" target="_blank" rel="noreferrer">Releases</a><a href="https://github.com/neko233-com/wang-mig/blob/main/LICENSE" target="_blank" rel="noreferrer">MIT License</a></div>
+      <div><h4>项目</h4><a href="https://github.com/neko233-com/wang-mig" target="_blank" rel="noreferrer">Wang 源码</a><a href="https://github.com/neko233-com/wang-gui" target="_blank" rel="noreferrer">wang-gui</a><a href="https://github.com/neko233-com/wang-mig/releases" target="_blank" rel="noreferrer">Releases</a><a href="https://github.com/neko233-com/wang-mig/blob/main/LICENSE" target="_blank" rel="noreferrer">MIT License</a></div>
     </div>
-    <div class="footer-bottom"><span>© 2026 neko233-com</span><span>made with Rust · 由 Wang 驱动文档与示例</span><span id="footerVersion">v1.0.9</span></div>
+    <div class="footer-bottom"><span>© 2026 neko233-com</span><span>made with Rust · 由 Wang 驱动文档与示例</span><span id="footerVersion">v1.0.10</span></div>
   </footer>
 
-  <script src="/app.js?v=1.0.9" defer></script>
+  <script src="/app.js?v=1.0.10" defer></script>
   <script src="/assets/wang-highlight.js" defer></script>
 </body>
 </html>

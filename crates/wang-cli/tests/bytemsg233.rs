@@ -607,6 +607,8 @@ fn main() {
     Io.Println("bytemsg233-ok");
 }
 "#).unwrap();
+    let checked = fixture.call("check . --ownership");
+    assert_eq!(checked.status.and_then(|status| status.code()), Some(0), "{}", String::from_utf8_lossy(&checked.stderr));
     let run = if native {
         let build = fixture.call("build-bin . --backend native --mode server --no-plugins -o out");
         assert_eq!(build.status.and_then(|status| status.code()), Some(0), "{}", String::from_utf8_lossy(&build.stderr));

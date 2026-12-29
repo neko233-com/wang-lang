@@ -376,7 +376,7 @@ impl Parser {
             };
             if let Some(replacement) = replacement {
                 self.error(name_span, format!("annotation `@{name}` was renamed to `@{replacement}`"));
-            } else if !name.split('.').all(|part| part.chars().next().is_some_and(char::is_uppercase)) {
+            } else if !name.split('.').all(lexer::is_annotation_segment) {
                 self.error(name_span, format!("annotation `@{name}` must use PascalCase in every segment"));
             }
             let mut args = Vec::new();

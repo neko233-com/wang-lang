@@ -33,7 +33,7 @@ fn a_global_pointer_needs_an_explicit_initializer() {
 #[test]
 fn copying_an_unready_pointer_is_rejected_at_the_read() {
     for source in [
-        "const early: ptr = later;\nlet later: ptr = Ptr.Null();\nfn main() {}",
+        "const early: ptr = later;\nconst later: ptr = Ptr.Null();\nfn main() {}",
         "const early: ptr = early;\nfn main() {}",
     ] {
         let name = if source.contains("later") { "later" } else { "early" };

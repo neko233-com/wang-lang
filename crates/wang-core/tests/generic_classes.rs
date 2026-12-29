@@ -117,7 +117,7 @@ fn constructor_instance_budget_is_deterministic() {
     let mut calls = String::new();
     for i in 0..=64 {
         decls.push_str(&format!("class Holder{i}<T> {{ readonly value:T; }} "));
-        calls.push_str(&format!("let value{i} = new Holder{i} {{ value:{i} }}; "));
+        calls.push_str(&format!("const value{i} = new Holder{i} {{ value:{i} }}; "));
     }
     rejects(&format!("{decls} fn main() {{ {calls} }}"), "E_GENERIC_CLASS_BUDGET");
 }

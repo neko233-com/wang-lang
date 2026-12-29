@@ -3,6 +3,6 @@ struct Flags {
 }
 
 fn main() {
-    let wider: uint64 = 7;
-    let invalid = new Flags { mask: wider };
+    const wider: uint64 = 7;
+    const invalid = new Flags { mask: wider };
 }

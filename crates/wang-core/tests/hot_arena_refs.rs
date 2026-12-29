@@ -38,7 +38,7 @@ fn typed_slot_cannot_change_contract_or_lose_original_owner() {
         (LIVE.replace("ArenaRef<int64>", "ArenaRef<string>")
             .replace("41 as int64", "\"replacement\""),
             "incompatible hot arena slot type"),
-        (LIVE.replace("hot var frame", "let frame"), "requires its original direct hot Arena owner"),
+        (LIVE.replace("hot var frame", "const frame"), "requires its original direct hot Arena owner"),
     ] {
         reject(&mut vm, checked(&format!("{CHECK_MARKER}\n{candidate}")), &old, why);
         vm.run().unwrap();

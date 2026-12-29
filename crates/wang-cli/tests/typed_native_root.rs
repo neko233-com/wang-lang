@@ -142,7 +142,7 @@ fn typed_native_returns_observed_int32_with_one_immutable_capture() {
 #[test]
 fn typed_native_rejects_wider_root_capture_and_return_shapes() {
     for source in [
-        LOCAL_RETURN_SOURCE.replace("let input", "var input"),
+        LOCAL_RETURN_SOURCE.replace("const input", "var input"),
         LOCAL_RETURN_SOURCE.replace("echo, input", "echo, input + 1"),
         LOCAL_RETURN_SOURCE.replace("return result;", "return input;"),
         LOCAL_RETURN_SOURCE.replace("return result;", "return result + 1;"),

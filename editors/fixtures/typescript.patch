@@ -1,0 +1,25 @@
+diff --git a/test.mjs b/test.mjs
+index 6de7d1f..dc8ba91 100644
+--- a/test.mjs
++++ b/test.mjs
+@@ -5,3 +5,3 @@ import assert from 'node:assert/strict';
+ const api = await createWang(readFileSync(new URL('./dist/wang.wasm', import.meta.url)));
+-const text = '// 🐾\nfn main() {\nlet n = 2;\nIo.Println("n {n}");\n}\n';
++const text = '// 🐾\nfn main() {\nconst n = 2;\nIo.Println("n {n}");\n}\n';
+ const use = text.lastIndexOf('n}');
+@@ -10,3 +10,3 @@ assert.equal(api.definition(text, use), decl);
+ assert.deepEqual(api.references(text, decl), [use]);
+-assert.equal(api.format(text), text.replace('let', '    let').replace('Io.', '    Io.'));
++assert.equal(api.format(text), text.replace('const', '    const').replace('Io.', '    Io.'));
+ assert.equal(api.highlight(text).find(t => t.kind === 'keyword').start, text.indexOf('fn'));
+@@ -15,3 +15,9 @@ assert.equal(api.rename(text, use, 'score').reduce((s, e) => s.slice(0, e.start)
+ assert.throws(() => api.rename(text, use, 'fn'));
+-assert.throws(() => api.format('fn main() { let n = ; }'));
++assert.throws(() => api.format('fn main() { const n = ; }'));
+ assert.equal(api.highlight('fn main(')[0].kind, 'keyword');
++assert.equal(api.highlight(text).find(t => t.start === text.indexOf('const')).kind, 'keyword');
++assert.equal(api.highlight('var x = 1;')[0].kind, 'keyword');
++assert.match(api.format('@Test fn Example() { var n = 1; n += 1; }'), /@Test/);
++for (const invalid of ['let n = 1;', 'val n = 1;', '@test fn Example() {}', '@Editor.button fn Example() {}']) {
++    assert.throws(() => api.format(invalid), Error);
++}

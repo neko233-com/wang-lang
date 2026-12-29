@@ -2587,7 +2587,7 @@ dependencies = [
 
 [[package]]
 name = "wang-aot"
-version = "1.0.9"
+version = "1.0.10"
 dependencies = [
  "cranelift-codegen",
  "cranelift-frontend",
@@ -2606,7 +2606,7 @@ dependencies = [
 
 [[package]]
 name = "wang-cli"
-version = "1.0.9"
+version = "1.0.10"
 dependencies = [
  "clap",
  "flate2",
@@ -2626,7 +2626,7 @@ dependencies = [
 
 [[package]]
 name = "wang-core"
-version = "1.0.9"
+version = "1.0.10"
 dependencies = [
  "base64 0.22.1",
  "brotli",
@@ -2680,7 +2680,7 @@ dependencies = [
 
 [[package]]
 name = "wang-embed"
-version = "1.0.9"
+version = "1.0.10"
 dependencies = [
  "ring",
  "sha2",
@@ -2689,7 +2689,7 @@ dependencies = [
 
 [[package]]
 name = "wang-host"
-version = "1.0.9"
+version = "1.0.10"
 dependencies = [
  "sha2",
  "wang-core",
@@ -2697,7 +2697,7 @@ dependencies = [
 
 [[package]]
 name = "wang-wasm"
-version = "1.0.9"
+version = "1.0.10"
 dependencies = [
  "serde",
  "serde_json",
