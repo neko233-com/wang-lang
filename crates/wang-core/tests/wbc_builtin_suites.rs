@@ -51,7 +51,7 @@ fn run_suite(path: &Path, package: Option<&str>) -> Result<usize, String> {
     let program = Arc::make_mut(&mut build.program);
     let root = &program.modules[program.entry];
     if let Some(package) = package {
-        if !root.package_imports.iter().any(|(name, _)| name == package) {
+        if !root.package_imports.iter().any(|(name,id)| builtin_packages::lookup(name).is_some_and(|stock|stock.name==package&&program.modules[*id].source.text==stock.source)) {
             return Err(format!("{} does not import {package}", path.display()));
         }
     }

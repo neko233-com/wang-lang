@@ -92,7 +92,7 @@ fn builtin_authorization_applies_to_a_real_package_dependency() {
     let d = &errors[0];
     assert_eq!(d.code.as_deref(), Some("E_MODULE_DENIED"));
     assert!(d.message.contains("bigint"));
-    assert!(d.file.as_ref().unwrap().path.ends_with("decimal.wang"));
+    assert!(d.file.as_ref().unwrap().path.ends_with("Decimal.wang"));
 
     let build = script(src, None).unwrap();
     assert_eq!(capabilities(&build.program), ["decimal", "bigint"]);
@@ -109,8 +109,8 @@ fn aliases_reuse_source_and_unreferenced_packages_do_not_enter_build() {
     assert_eq!(entry.aliases["a"], entry.aliases["b"]);
     assert_eq!(capabilities(&build.program), ["bigint"]);
     let allowed = build.allowed_modules.as_ref().expect("explicit allow list");
-    assert!(allowed.contains("bigint"));
-    assert!(!allowed.contains("cron"));
+    assert!(allowed.contains("package:BigInt"));
+    assert!(!allowed.contains("package:Cron"));
 
     let empty = script("fn main() {}", Some("closed")).unwrap();
     let allowed = empty.allowed_modules.as_ref().expect("explicit closed profile");
@@ -139,7 +139,7 @@ fn runtime_policy_cannot_ignore_a_real_import() {
     vm.set_allowed_modules(Some(&policy.effective_allow(None)));
     let errors = vm.load(program, false).unwrap_err();
     assert!(
-        errors.iter().any(|error| error.message.contains("bigint")),
+        errors.iter().any(|error| error.message.contains("package:BigInt")),
         "{errors:?}"
     );
 }
@@ -175,7 +175,7 @@ fn restricted_reload_checks_transitive_import_before_installing() {
     vm.load(old.clone(), false).unwrap();
     let errors = vm.load(next, true).unwrap_err();
     assert_eq!(errors[0].code.as_deref(), Some("E_MODULE_DENIED"));
-    assert!(errors[0].message.contains("bigint"));
+    assert!(errors[0].message.contains("package:BigInt"));
     assert!(Arc::ptr_eq(vm.project().unwrap(), &old));
     assert_eq!(vm.run().unwrap(), 0);
 }

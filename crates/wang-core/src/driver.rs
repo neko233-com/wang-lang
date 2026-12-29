@@ -100,14 +100,18 @@ impl Build {
     /// Record additional modules to prune from the AOT product. Unioned
     /// with the manifest deny set already captured at build time.
     pub fn prune_modules(&mut self, modules: &HashSet<String>) {
-        self.pruned_modules.extend(modules.iter().cloned());
-        self.explicit_pruned_modules.extend(modules.iter().map(|name| name.to_ascii_lowercase()));
+        // The administrative raw stem/native exclusion is an older
+        // explicit interface, not a source import policy. Only the explicit
+        // package: selector uses canonical embedded-module identity.
+        self.pruned_modules.extend(modules.iter().map(|name|if name.starts_with("package:"){crate::manifest::module_policy_key(name)}else{name.clone()}));
+        self.explicit_pruned_modules.extend(modules.iter().map(|name|if name.starts_with("package:"){crate::manifest::module_policy_key(name)}else{name.to_ascii_lowercase()}));
     }
 
     /// Recognize actual caller-requested native pruning, not profile denial.
     #[doc(hidden)]
     pub fn explicitly_prunes_module(&self, name: &str) -> bool {
-        self.explicit_pruned_modules.contains(&name.to_ascii_lowercase())
+        let key=if name.starts_with("package:"){crate::manifest::module_policy_key(name)}else{name.to_ascii_lowercase()};
+        self.explicit_pruned_modules.contains(&key)
     }
 }
 
@@ -604,11 +608,11 @@ pub struct EmbedPackageCeiling(BTreeSet<String>);
 impl EmbedPackageCeiling {
     pub fn embedded_only(names: BTreeSet<String>) -> Option<Self> {
         (!names.is_empty() && names.iter().all(|name| builtin_package(name).is_some()))
-            .then_some(Self(names))
+            .then(||Self(names.iter().filter_map(|name|builtin_package(name).map(|pkg|pkg.name.to_owned())).collect()))
     }
 
     fn source(&self, name: &str) -> Option<&'static str> {
-        self.0.contains(name).then(|| builtin_package(name)).flatten().map(|pkg| pkg.source)
+        builtin_package(name).filter(|pkg|self.0.contains(pkg.name)).map(|pkg|pkg.source)
     }
 
     /// Independent admission against the actual checked package edges.
@@ -811,6 +815,9 @@ fn build_memory_with_hosted_pod(
         ))]);
     }
 
+    let entry_name=if !available.contains_key(&entry_name)&&!supplied_entry_only{
+        builtin_package(&entry_name).map(|pkg|pkg.name.to_owned()).unwrap_or(entry_name)
+    }else{entry_name};
     let mut modules: Vec<ModuleUnit> = Vec::new();
     // An archive member and a bare implicit stock package can share a name
     // without representing the same module. Legacy memory uses only slot 0.
@@ -849,6 +856,7 @@ fn build_memory_with_hosted_pod(
         // Archive links have already mapped the import to its actual file.
         let embedded = match input {
             Memory::Linked { .. } if archive && member => None,
+            Memory::Linked { .. } if depth==0&&available.contains_key(name)=>None,
             Memory::Linked { embed_packages: Some(_), .. } if available.contains_key(name) => None,
             Memory::Linked { .. } => crate::builtin_packages::lookup(name),
             Memory::Snapshot(_) | Memory::TypedColdSnapshot(..) => None,
@@ -992,6 +1000,13 @@ fn build_memory_with_hosted_pod(
                         ));
                         continue;
                     };
+                    if !archive{
+                        let code_alias=alias.as_deref().unwrap_or(&name);
+                        if let Err(message)=loader::check_canonical_import_alias(&name,code_alias){
+                            diagnostics.push(Diagnostic::error_code(Some(source_for_errors.clone()),span,"E_MODULE_ALIAS_CASE",message));
+                            continue;
+                        }
+                    }
                     // Only supplied modules can own archived package links;
                     // synthetic stock fallback never acquires links from a
                     // supplied member with the same display name.
@@ -1002,17 +1017,26 @@ fn build_memory_with_hosted_pod(
                     };
                     if let Some(ceiling) = embed_packages {
                         let owner = ceiling.source(&name);
+                        let canonical=builtin_package(&name).map(|pkg|pkg.name).unwrap_or(&name);
                         let supplied = match link {
                             Some(target) => available.get(target).copied(),
-                            None => available.get(&name).copied().or(owner),
+                            None => available.get(canonical).copied().or_else(||available.get(&name).copied()).or(owner),
                         };
-                        if owner.is_none() || supplied != owner {
+                        let legacy_collision=link.is_none()&&available.get(&name).is_some_and(|source|Some(*source)!=owner);
+                        if owner.is_none() || supplied != owner || legacy_collision {
                             diagnostics.push(Diagnostic::error_code(
                                 Some(source_for_errors.clone()), span, "E_MODULE_DENIED",
                                 format!("checked host package ceiling does not authorize `{name}`"),
                             ));
                             continue;
                         }
+                    }
+                    if !archive&&link.is_some()&&builtin_package(&name).is_some_and(|pkg|{
+                        pkg.name==name&&link.and_then(|target|available.get(target)).copied()!=Some(pkg.source)
+                    }){
+                        diagnostics.push(Diagnostic::error_code(Some(source_for_errors.clone()),span,"E_MODULE_NAME_RESERVED",
+                            format!("module name `{name}` is reserved for the exact embedded module")));
+                        continue;
                     }
                     let target = if let Some(target) = link {
                         if archive {
@@ -1028,8 +1052,8 @@ fn build_memory_with_hosted_pod(
                         } else {
                             target.clone()
                         }
-                    } else if crate::builtin_packages::lookup(&name).is_some() {
-                        name.clone()
+                    } else if let Some(package)=crate::builtin_packages::lookup(&name) {
+                        package.name.to_owned()
                     } else {
                         diagnostics.push(Diagnostic::error(
                             Some(source_for_errors.clone()),

@@ -1632,13 +1632,20 @@ impl<'a> AotCompiler<'a> {
             if program.uses_typed_tasks() { return Err(typed_root::EXECUTOR.into()); }
             None
         };
+        let pruned_packages:HashSet<_>=build.pruned_modules.iter().filter_map(|name|name.strip_prefix("package:")).collect();
         let pruned_names: HashSet<_> = build.pruned_modules.iter()
-            .map(|name| name.to_ascii_lowercase()).collect();
+            .filter(|name|!name.starts_with("package:")).map(|name| name.to_ascii_lowercase()).collect();
         let prune_implicit_json_defaults = pruned_names.contains("json")
             && build.explicitly_prunes_module("json");
         let mut pruned_modules = program.modules.iter().filter_map(|module| {
-            let name = module.source.path.file_stem()?.to_str()?.to_ascii_lowercase();
-            pruned_names.contains(&name).then_some((module.id, name))
+            let stem=module.source.path.file_stem()?.to_str()?;
+            if let Some(package)=wang_core::builtin_packages::lookup(stem){
+                if pruned_packages.contains(package.name)&&module.source.text==package.source{
+                    return Some((module.id,format!("package:{}",package.name)));
+                }
+            }
+            let name=stem.to_ascii_lowercase();
+            pruned_names.contains(&name).then_some((module.id,name))
         }).collect();
         package_pruning::extend(build, packages, &mut pruned_modules)?;
         let test_mode = !test_entries.is_empty();

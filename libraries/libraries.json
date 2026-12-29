@@ -4,7 +4,7 @@
   "note": "Catalog metadata is not a verification result. Local working copies can differ from tags and local_only entries can be absent. External publication evidence is exclusive: tagged entries have a nonempty tag, public main-snapshot entries have tag:null and an exact published_main commit, and local_only:true entries have tag:null and no published_main. Published main is a reviewed snapshot, not a tag/release; earlier public tags are not moved or deleted; sync clones or pulls the floating default branch. Local-only entries can be absent, and the version lives in each library's own wang.toml. The packages in builtin_packages are built-in packages embedded in the compiler, not external libraries; legacy copies under libraries/wang-datetime, libraries/wang-cron and libraries/wang-cli are frozen mirrors and are not synced.",
   "builtin_packages": [
     {
-      "name": "baseenc",
+      "name": "BaseEnc",
       "source": "crates/wang-core/stdlib/BaseEnc.wang",
       "tests": "crates/wang-core/stdlib/tests/BaseEnc.test.wang",
       "status": "implemented",
@@ -14,7 +14,7 @@
       "description": "Strict padded and raw Base32, Base32hex, Base64 and Base64URL codecs and bounded hex windows on bytes in Wang"
     },
     {
-      "name": "jsonwire",
+      "name": "JsonWire",
       "source": "crates/wang-core/stdlib/JsonWire.wang",
       "tests": "crates/wang-core/stdlib/tests/JsonWire.test.wang",
       "status": "implemented",
@@ -24,7 +24,7 @@
       "description": "Bounded JSON wire scanner, exact signed Int64 window reader, string decode/quote/quote_into and whitespace compaction in Wang"
     },
     {
-      "name": "csvbytes",
+      "name": "CsvBytes",
       "source": "crates/wang-core/stdlib/CsvBytes.wang",
       "tests": "crates/wang-core/stdlib/tests/CsvBytes.test.wang",
       "status": "implemented",
@@ -34,7 +34,7 @@
       "description": "Bounded UTF-8 CSV byte windows and canonical byte batches, including a checked caller-owned output window"
     },
     {
-      "name": "png_compressed",
+      "name": "PngCompressed",
       "source": "crates/wang-core/stdlib/PngCompressed.wang",
       "tests": "crates/wang-core/stdlib/tests/PngCompressed.test.wang",
       "status": "implemented",
@@ -44,7 +44,7 @@
       "description": "Explicit bounded RGBA8 PNG decoding through the Wang zlib package; separate from the stored-DEFLATE png exporter"
     },
     {
-      "name": "ticktrace",
+      "name": "TickTrace",
       "source": "crates/wang-core/stdlib/TickTrace.wang",
       "tests": "crates/wang-core/stdlib/tests/TickTrace.test.wang",
       "status": "implemented",
@@ -54,7 +54,7 @@
       "description": "Exact first unequal or missing frame between bounded ordered signed Int64 state traces"
     },
     {
-      "name": "zlib",
+      "name": "Zlib",
       "source": "crates/wang-core/stdlib/Zlib.wang",
       "tests": "crates/wang-core/stdlib/tests/Zlib.test.wang",
       "status": "implemented",
@@ -64,7 +64,7 @@
       "description": "Bounded single-stream zlib and stored, fixed and dynamic DEFLATE decoding in Wang"
     },
     {
-      "name": "checksum",
+      "name": "Checksum",
       "source": "crates/wang-core/stdlib/Checksum.wang",
       "tests": "crates/wang-core/stdlib/tests/Checksum.test.wang",
       "status": "implemented",
@@ -74,7 +74,7 @@
       "description": "Streaming CRC-32, CRC-32C and Adler-32 with ordered chunk combination in Wang"
     },
     {
-      "name": "utf8",
+      "name": "Utf8",
       "source": "crates/wang-core/stdlib/Utf8.wang",
       "tests": "crates/wang-core/stdlib/tests/Utf8.test.wang",
       "status": "implemented",
@@ -84,7 +84,7 @@
       "description": "Scalar codec, incremental UTF-8 validation and transcoded windows in Wang"
     },
     {
-      "name": "uri",
+      "name": "Uri",
       "source": "crates/wang-core/stdlib/Uri.wang",
       "tests": "crates/wang-core/stdlib/tests/Uri.test.wang",
       "status": "implemented",
@@ -94,7 +94,7 @@
       "description": "HTTP references, resolution, escaped UTF-8 and ordered form pairs in Wang"
     },
     {
-      "name": "csvstream",
+      "name": "CsvStream",
       "source": "crates/wang-core/stdlib/CsvStream.wang",
       "tests": "crates/wang-core/stdlib/tests/CsvStream.test.wang",
       "status": "implemented",
@@ -104,7 +104,7 @@
       "description": "Incremental delimited text decoder with per-record limits and row encoder in Wang"
     },
     {
-      "name": "heap",
+      "name": "Heap",
       "source": "crates/wang-core/stdlib/Heap.wang",
       "tests": "crates/wang-core/stdlib/tests/Heap.test.wang",
       "status": "implemented",
@@ -114,7 +114,7 @@
       "description": "Stable indexed min and max priority queues in Wang"
     },
     {
-      "name": "timer",
+      "name": "Timer",
       "source": "crates/wang-core/stdlib/Timer.wang",
       "tests": "crates/wang-core/stdlib/tests/Timer.test.wang",
       "status": "implemented",
@@ -124,7 +124,17 @@
       "description": "Caller-driven deadlines, cancellation and budgeted periodic events in Wang using heap"
     },
     {
-      "name": "flags",
+      "name": "TimerWheel",
+      "source": "crates/wang-core/stdlib/TimerWheel.wang",
+      "tests": "crates/wang-core/stdlib/tests/TimerWheel.test.wang",
+      "status": "implemented",
+      "aot": true,
+      "native_windows_x64_tests": false,
+      "wasm": false,
+      "description": "Deterministic sparse hierarchical absolute-tick timer wheel with scoped generation tickets, bounded periodic batches and caller clock in Wang"
+    },
+    {
+      "name": "Flags",
       "source": "crates/wang-core/stdlib/Flags.wang",
       "tests": "crates/wang-core/stdlib/tests/Flags.test.wang",
       "status": "implemented",
@@ -134,7 +144,7 @@
       "description": "Wang command-line option parsing, ordered repeated values, positionals, usage and diagnostics"
     },
     {
-      "name": "yamlconfig",
+      "name": "YamlConfig",
       "source": "crates/wang-core/stdlib/YamlConfig.wang",
       "tests": "crates/wang-core/stdlib/tests/YamlConfig.test.wang",
       "status": "implemented",
@@ -144,7 +154,7 @@
       "description": "Single-document indentation-based configuration parser and budgeted number-text-preserving parser written in Wang"
     },
     {
-      "name": "decimal",
+      "name": "Decimal",
       "source": "crates/wang-core/stdlib/Decimal.wang",
       "tests": "crates/wang-core/stdlib/tests/Decimal.test.wang",
       "status": "implemented",
@@ -154,7 +164,7 @@
       "description": "Exact base-ten arithmetic and explicit rounding in Wang, using bigint"
     },
     {
-      "name": "bigint",
+      "name": "BigInt",
       "source": "crates/wang-core/stdlib/BigInt.wang",
       "tests": "crates/wang-core/stdlib/tests/BigInt.test.wang",
       "status": "implemented",
@@ -164,7 +174,7 @@
       "description": "Signed arbitrary-precision arithmetic and radix conversion in Wang"
     },
     {
-      "name": "soa",
+      "name": "Soa",
       "source": "crates/wang-core/stdlib/Soa.wang",
       "tests": "crates/wang-core/stdlib/tests/Soa.test.wang",
       "status": "implemented",
@@ -174,7 +184,7 @@
       "description": "Column-major int32 storage, scalar access and four-lane value loads and stores"
     },
     {
-      "name": "soa_float",
+      "name": "SoaFloat",
       "source": "crates/wang-core/stdlib/SoaFloat.wang",
       "tests": "crates/wang-core/stdlib/tests/SoaFloat.test.wang",
       "status": "implemented",
@@ -184,7 +194,7 @@
       "description": "Opt-in float32 reads, writes and dot products on checked soa columns; Windows backend verification pending"
     },
     {
-      "name": "binary",
+      "name": "Binary",
       "source": "crates/wang-core/stdlib/Binary.wang",
       "tests": "crates/wang-core/stdlib/tests/Binary.test.wang",
       "status": "implemented",
@@ -194,7 +204,7 @@
       "description": "Endian fields, full-width uint64, canonical varints, ZigZag, overlap-safe copies, XOR and bounded byte matchers in Wang"
     },
     {
-      "name": "binary_float",
+      "name": "BinaryFloat",
       "source": "crates/wang-core/stdlib/BinaryFloat.wang",
       "tests": "crates/wang-core/stdlib/tests/BinaryFloat.test.wang",
       "status": "implemented",
@@ -204,7 +214,7 @@
       "description": "Checked little- and big-endian float16, float32 and float64 fields in Wang, verified on Windows x64"
     },
     {
-      "name": "framing",
+      "name": "Framing",
       "source": "crates/wang-core/stdlib/Framing.wang",
       "tests": "crates/wang-core/stdlib/tests/Framing.test.wang",
       "status": "implemented",
@@ -214,7 +224,7 @@
       "description": "Bounded incremental little-endian, big-endian and varint length-prefixed frames in Wang"
     },
     {
-      "name": "datetime",
+      "name": "DateTime",
       "source": "crates/wang-core/stdlib/DateTime.wang",
       "tests": "crates/wang-core/stdlib/tests/DateTime.test.wang",
       "status": "implemented",
@@ -224,7 +234,7 @@
       "description": "Immutable dates, durations and fixed-offset time zones"
     },
     {
-      "name": "cron",
+      "name": "Cron",
       "source": "crates/wang-core/stdlib/Cron.wang",
       "tests": "crates/wang-core/stdlib/tests/Cron.test.wang",
       "status": "implemented",
@@ -234,7 +244,7 @@
       "description": "Five-field schedule parser and matching"
     },
     {
-      "name": "cli",
+      "name": "Cli",
       "source": "crates/wang-core/stdlib/Cli.wang",
       "tests": "crates/wang-core/stdlib/tests/Cli.test.wang",
       "status": "implemented",
@@ -244,7 +254,7 @@
       "description": "Terminal styles, progress bars and tables"
     },
     {
-      "name": "stopwatch",
+      "name": "Stopwatch",
       "source": "crates/wang-core/stdlib/Stopwatch.wang",
       "tests": "crates/wang-core/stdlib/tests/Stopwatch.test.wang",
       "status": "implemented",
@@ -254,7 +264,7 @@
       "description": "Elapsed time and laps"
     },
     {
-      "name": "fs",
+      "name": "FileSystem",
       "source": "crates/wang-core/stdlib/Fs.wang",
       "tests": "crates/wang-core/stdlib/tests/Fs.test.wang",
       "status": "implemented",
@@ -264,7 +274,7 @@
       "description": "Sandbox path helpers, virtual resource keys, text/byte I/O, exclusive locks (Windows share reservation and POSIX flock), stat snapshots, capabilities and Host VFS bridge"
     },
     {
-      "name": "io",
+      "name": "IoStreams",
       "source": "crates/wang-core/stdlib/Io.wang",
       "tests": "crates/wang-core/stdlib/tests/Io.test.wang",
       "status": "implemented",
@@ -274,7 +284,7 @@
       "description": "Stream handles, seeking, ordered gather/scatter, synchronous async_* wrappers and caller-driven watch_* polling over sandboxed sys.fs_*; Web uses the same FS bridge or profile mask"
     },
     {
-      "name": "os",
+      "name": "OperatingSystem",
       "source": "crates/wang-core/stdlib/Os.wang",
       "tests": "crates/wang-core/stdlib/tests/Os.test.wang",
       "status": "implemented",
@@ -284,7 +294,7 @@
       "description": "Process, environment, clocks and stdio bridge; locale is host/environment-injected; native exec is masked/bridged on Web/Wasm"
     },
     {
-      "name": "sync",
+      "name": "Sync",
       "source": "crates/wang-core/stdlib/Sync.wang",
       "tests": "crates/wang-core/stdlib/tests/Sync.test.wang",
       "status": "implemented",
@@ -294,7 +304,7 @@
       "description": "Locks, atomics, wait groups and barriers in Wang; worker-pool dispatch remains planned"
     },
     {
-      "name": "server",
+      "name": "Server",
       "source": "crates/wang-core/stdlib/Server.wang",
       "tests": "crates/wang-core/stdlib/tests/Server.test.wang",
       "status": "implemented",
@@ -304,7 +314,7 @@
       "description": "Thread-per-connection TCP server and length-prefixed Wang RPC client using binary and framing; Web uses host bridge or profile mask"
     },
     {
-      "name": "png",
+      "name": "Png",
       "source": "crates/wang-core/stdlib/Png.wang",
       "tests": "crates/wang-core/stdlib/tests/Png.test.wang",
       "status": "implemented",
@@ -314,7 +324,7 @@
       "description": "Bounded deterministic RGBA8 PNG export with stored DEFLATE blocks in Wang"
     },
     {
-      "name": "minstd",
+      "name": "MinStd",
       "source": "crates/wang-core/stdlib/MinStd.wang",
       "tests": "crates/wang-core/stdlib/tests/MinStd.test.wang",
       "status": "implemented",
@@ -324,7 +334,7 @@
       "description": "Explicit non-secure 48271 replay stream with logarithmic skip-ahead and bounded index draws in Wang"
     },
     {
-      "name": "hit2d",
+      "name": "Hit2D",
       "source": "crates/wang-core/stdlib/Hit2D.wang",
       "tests": "crates/wang-core/stdlib/tests/Hit2D.test.wang",
       "status": "implemented",
@@ -334,7 +344,7 @@
       "description": "Exact int32 orientation, closed segments and bounded odd-even selection over SoA columns in Wang"
     },
     {
-      "name": "wav",
+      "name": "Wav",
       "source": "crates/wang-core/stdlib/Wav.wang",
       "tests": "crates/wang-core/stdlib/tests/Wav.test.wang",
       "status": "implemented",
@@ -344,7 +354,7 @@
       "description": "Bounded mono/stereo RIFF PCM16 window inspection and deterministic WAVE export in Wang"
     },
     {
-      "name": "tlsraw",
+      "name": "TlsRaw",
       "source": "crates/wang-core/stdlib/TlsRaw.wang",
       "tests": "crates/wang-core/stdlib/tests/TlsRaw.test.wang",
       "status": "partial",

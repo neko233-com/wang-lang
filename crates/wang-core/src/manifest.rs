@@ -252,6 +252,17 @@ pub struct ModulePolicy {
     pub profiles: BTreeMap<String, ModuleProfile>,
 }
 
+/// Canonical policy identity for compiler-owned imported modules. Native
+/// capability tokens and external dependency coordinates stay exact. Legacy
+/// stock names map to the same imported-module authority, never a native root.
+pub fn module_policy_key(name:&str)->String{
+    let candidate=name.strip_prefix("package:").unwrap_or(name);
+    if let Some(package)=crate::builtin_packages::lookup(candidate){
+        return format!("package:{}",package.name);
+    }
+    name.to_owned()
+}
+
 impl ModulePolicy {
     /// A policy with no allow/deny/profiles is the open default: it must not
     /// restrict any module, so existing packages keep compiling.
@@ -262,13 +273,13 @@ impl ModulePolicy {
     /// Modules permitted under the selected profile (after deny subtraction).
     pub fn effective_allow(&self, profile: Option<&str>) -> BTreeSet<String> {
         let allow: BTreeSet<String> = match profile.and_then(|name| self.profiles.get(name)) {
-            Some(profile) => profile.allow.iter().cloned().collect(),
-            None => self.allow.iter().cloned().collect(),
+            Some(profile) => profile.allow.iter().map(|name|module_policy_key(name)).collect(),
+            None => self.allow.iter().map(|name|module_policy_key(name)).collect(),
         };
-        let mut deny: BTreeSet<String> = self.deny.iter().cloned().collect();
+        let mut deny: BTreeSet<String> = self.deny.iter().map(|name|module_policy_key(name)).collect();
         if let Some(profile) = profile.and_then(|name| self.profiles.get(name)) {
             for module in &profile.deny {
-                deny.insert(module.clone());
+                deny.insert(module_policy_key(module));
             }
         }
         allow.into_iter().filter(|module| !deny.contains(module)).collect()
@@ -279,10 +290,10 @@ impl ModulePolicy {
     /// must refuse to link; unlike [`effective_allow`] this stays populated
     /// even under an otherwise open policy.
     pub fn effective_deny(&self, profile: Option<&str>) -> BTreeSet<String> {
-        let mut deny: BTreeSet<String> = self.deny.iter().cloned().collect();
+        let mut deny: BTreeSet<String> = self.deny.iter().map(|name|module_policy_key(name)).collect();
         if let Some(profile) = profile.and_then(|name| self.profiles.get(name)) {
             for module in &profile.deny {
-                deny.insert(module.clone());
+                deny.insert(module_policy_key(module));
             }
         }
         deny
@@ -293,7 +304,7 @@ impl ModulePolicy {
         if self.is_default() {
             return true;
         }
-        self.effective_allow(profile).contains(module)
+        self.effective_allow(profile).contains(&module_policy_key(module))
     }
 }
 

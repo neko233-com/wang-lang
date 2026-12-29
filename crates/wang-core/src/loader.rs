@@ -1025,6 +1025,17 @@ impl<'a> Loader<'a> {
                     }
                     // Authorize the declared package, not its local alias or origin.
                     // Do this even if another import has already populated by_path.
+                    let code_alias=import.alias.as_deref().unwrap_or(name);
+                    if let Err(message)=check_canonical_import_alias(name,code_alias){
+                        self.diagnostics.push(Diagnostic::error_code(Some(source.clone()),import.span,"E_MODULE_ALIAS_CASE",message));
+                        continue;
+                    }
+                    if crate::builtin_packages::lookup(name).is_some_and(|p|p.name==name)
+                        &&manifest.dependencies.contains_key(name){
+                        self.diagnostics.push(Diagnostic::error_code(Some(source.clone()),import.span,"E_MODULE_NAME_RESERVED",
+                            format!("module name `{name}` is reserved for an embedded module; declare the external distribution under a distinct PascalCase key")));
+                        continue;
+                    }
                     if !self.project.manifest.modules.is_allowed(name, self.profile) {
                         let allowed = self
                             .project
@@ -1433,6 +1444,22 @@ fn pinned_source_path(root: &Path, file: &Path, canonical: &Path) -> Result<Path
         return Err(invalid());
     }
     Ok(member)
+}
+
+/// Exact PascalCase visible module aliases for newly canonical imports.
+pub(crate) fn is_pascal_module_name(name:&str)->bool{
+    let mut chars=name.chars();
+    chars.next().is_some_and(|c|c.is_ascii_uppercase())&&chars.all(|c|c.is_ascii_alphanumeric())
+}
+pub(crate) fn check_canonical_import_alias(name:&str,alias:&str)->Result<(),String>{
+    // Historic declared external aliases (including a lowercase alias for
+    // a PascalCase dependency key) remain valid until semantic migration.
+    // Only the newly introduced canonical embedded names enforce this now.
+    if crate::builtin_packages::lookup(name).is_some_and(|package|package.name==name)
+        &&(!is_pascal_module_name(alias)||crate::checker::is_builtin_namespace(alias)){
+        return Err(format!("module import `{name}` requires a distinct PascalCase alias; `{alias}` is not admitted"));
+    }
+    Ok(())
 }
 
 pub(crate) fn is_valid_identifier(name: &str) -> bool {

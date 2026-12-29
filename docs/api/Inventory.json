@@ -4,127 +4,127 @@
   "coverage": "fixture",
   "entries": [
     {
-      "id": "checksum::Adler32",
-      "name": "checksum.Adler32",
+      "id": "Checksum::Adler32",
+      "name": "Checksum.Adler32",
       "kind": "class",
       "signature": "pub class Adler32",
       "source": "crates/wang-core/stdlib/Checksum.wang"
     },
     {
-      "id": "checksum::Adler32.reset()",
-      "name": "checksum.Adler32.reset",
+      "id": "Checksum::Adler32.reset()",
+      "name": "Checksum.Adler32.reset",
       "kind": "method",
       "signature": "pub fn reset()",
       "source": "crates/wang-core/stdlib/Checksum.wang"
     },
     {
-      "id": "checksum::Adler32.write_window(bytes,int32,int32)",
-      "name": "checksum.Adler32.write_window",
+      "id": "Checksum::Adler32.write_window(bytes,int32,int32)",
+      "name": "Checksum.Adler32.write_window",
       "kind": "method",
       "signature": "pub fn write_window(data: bytes, offset: int32, length: int32) -> bool",
       "source": "crates/wang-core/stdlib/Checksum.wang"
     },
     {
-      "id": "checksum::Adler32.write(bytes)",
-      "name": "checksum.Adler32.write",
+      "id": "Checksum::Adler32.write(bytes)",
+      "name": "Checksum.Adler32.write",
       "kind": "method",
       "signature": "pub fn write(data: bytes)",
       "source": "crates/wang-core/stdlib/Checksum.wang"
     },
     {
-      "id": "checksum::Adler32.sum()",
-      "name": "checksum.Adler32.sum",
+      "id": "Checksum::Adler32.sum()",
+      "name": "Checksum.Adler32.sum",
       "kind": "method",
       "signature": "pub fn sum() -> int64",
       "source": "crates/wang-core/stdlib/Checksum.wang"
     },
     {
-      "id": "checksum::Adler32.combine(int64,int64)",
-      "name": "checksum.Adler32.combine",
+      "id": "Checksum::Adler32.combine(int64,int64)",
+      "name": "Checksum.Adler32.combine",
       "kind": "method",
       "signature": "pub fn combine(suffix: int64, length: int64) -> int64",
       "source": "crates/wang-core/stdlib/Checksum.wang"
     },
     {
-      "id": "checksum::new_adler32()",
-      "name": "checksum.new_adler32",
+      "id": "Checksum::new_adler32()",
+      "name": "Checksum.new_adler32",
       "kind": "function",
       "signature": "pub fn new_adler32() -> Adler32",
       "source": "crates/wang-core/stdlib/Checksum.wang"
     },
     {
-      "id": "checksum::adler32(bytes)",
-      "name": "checksum.adler32",
+      "id": "Checksum::adler32(bytes)",
+      "name": "Checksum.adler32",
       "kind": "function",
       "signature": "pub fn adler32(data: bytes) -> int64",
       "source": "crates/wang-core/stdlib/Checksum.wang"
     },
     {
-      "id": "checksum::Crc32",
-      "name": "checksum.Crc32",
+      "id": "Checksum::Crc32",
+      "name": "Checksum.Crc32",
       "kind": "class",
       "signature": "pub class Crc32",
       "source": "crates/wang-core/stdlib/Checksum.wang"
     },
     {
-      "id": "checksum::Crc32.reset()",
-      "name": "checksum.Crc32.reset",
+      "id": "Checksum::Crc32.reset()",
+      "name": "Checksum.Crc32.reset",
       "kind": "method",
       "signature": "pub fn reset()",
       "source": "crates/wang-core/stdlib/Checksum.wang"
     },
     {
-      "id": "checksum::Crc32.write_window(bytes,int32,int32)",
-      "name": "checksum.Crc32.write_window",
+      "id": "Checksum::Crc32.write_window(bytes,int32,int32)",
+      "name": "Checksum.Crc32.write_window",
       "kind": "method",
       "signature": "pub fn write_window(data: bytes, offset: int32, length: int32) -> bool",
       "source": "crates/wang-core/stdlib/Checksum.wang"
     },
     {
-      "id": "checksum::Crc32.write(bytes)",
-      "name": "checksum.Crc32.write",
+      "id": "Checksum::Crc32.write(bytes)",
+      "name": "Checksum.Crc32.write",
       "kind": "method",
       "signature": "pub fn write(data: bytes)",
       "source": "crates/wang-core/stdlib/Checksum.wang"
     },
     {
-      "id": "checksum::Crc32.sum()",
-      "name": "checksum.Crc32.sum",
+      "id": "Checksum::Crc32.sum()",
+      "name": "Checksum.Crc32.sum",
       "kind": "method",
       "signature": "pub fn sum() -> int64",
       "source": "crates/wang-core/stdlib/Checksum.wang"
     },
     {
-      "id": "checksum::Crc32.combine(int64,int64)",
-      "name": "checksum.Crc32.combine",
+      "id": "Checksum::Crc32.combine(int64,int64)",
+      "name": "Checksum.Crc32.combine",
       "kind": "method",
       "signature": "pub fn combine(suffix: int64, length: int64) -> int64",
       "source": "crates/wang-core/stdlib/Checksum.wang"
     },
     {
-      "id": "checksum::new_crc32()",
-      "name": "checksum.new_crc32",
+      "id": "Checksum::new_crc32()",
+      "name": "Checksum.new_crc32",
       "kind": "function",
       "signature": "pub fn new_crc32() -> Crc32",
       "source": "crates/wang-core/stdlib/Checksum.wang"
     },
     {
-      "id": "checksum::new_crc32c()",
-      "name": "checksum.new_crc32c",
+      "id": "Checksum::new_crc32c()",
+      "name": "Checksum.new_crc32c",
       "kind": "function",
       "signature": "pub fn new_crc32c() -> Crc32",
       "source": "crates/wang-core/stdlib/Checksum.wang"
     },
     {
-      "id": "checksum::crc32(bytes)",
-      "name": "checksum.crc32",
+      "id": "Checksum::crc32(bytes)",
+      "name": "Checksum.crc32",
       "kind": "function",
       "signature": "pub fn crc32(data: bytes) -> int64",
       "source": "crates/wang-core/stdlib/Checksum.wang"
     },
     {
-      "id": "checksum::crc32c(bytes)",
-      "name": "checksum.crc32c",
+      "id": "Checksum::crc32c(bytes)",
+      "name": "Checksum.crc32c",
       "kind": "function",
       "signature": "pub fn crc32c(data: bytes) -> int64",
       "source": "crates/wang-core/stdlib/Checksum.wang"

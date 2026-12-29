@@ -772,7 +772,7 @@ impl<H: Host> Vm<H> {
     /// Inject the project's permitted module set. `None` leaves the VM
     /// unrestricted (open default policy).
     pub fn set_allowed_modules(&mut self, allowed: Option<&BTreeSet<String>>) {
-        self.allowed_modules = allowed.cloned();
+        self.allowed_modules = allowed.map(|names|names.iter().map(|name|crate::manifest::module_policy_key(name)).collect());
     }
 
     /// Attach the host manifest profile name used for module-denial diagnostics.
@@ -1920,8 +1920,9 @@ impl<H: Host> Vm<H> {
             .map(|policy| policy.effective_allow(None));
         let selected_profile = image.selected_profile.as_deref();
         for capability in &image.required_capabilities {
+            let canonical=crate::manifest::module_policy_key(capability);
             if let Some(allowed) = &self.allowed_modules {
-                if !allowed.contains(capability) {
+                if !allowed.contains(&canonical) {
                     let message = match self.host_profile.as_deref() {
                         Some(profile) => {
                             format!("module `{capability}` not allowed by profile `{profile}`")
@@ -1935,7 +1936,7 @@ impl<H: Host> Vm<H> {
                 }
             }
             if let Some(allowed) = &archive_allow {
-                if !allowed.contains(capability) {
+                if !allowed.contains(&canonical) {
                     let message = match selected_profile {
                         Some(profile) => {
                             format!("module `{capability}` not allowed by profile `{profile}`")

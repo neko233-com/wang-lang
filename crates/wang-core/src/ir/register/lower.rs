@@ -3996,6 +3996,13 @@ impl Lower<'_> {
                         self.emit(Op::Copy(dst,input_reg))?;
                         return Some(dst);
                     }
+                    // Exact, nonowning flat scalar sum identity casts are
+                    // copies, not a representation conversion or Any restore.
+                    if kind==Kind::InlineSum&&from_kind==Kind::InlineSum&&source_ty==ty&&scalar_sum_owner_type(ty){
+                        let input_reg=self.expr(input)?;
+                        if self.kinds[input_reg.index()]!=Kind::InlineSum{return None;}
+                        self.emit(Op::Copy(dst,input_reg))?;return Some(dst);
+                    }
                     if kind == Kind::Ref && from_kind == Kind::Ref && !is_literal {
                         let input_reg = self.expr(input)?;
                         if self.kinds[input_reg.index()] != from_kind {

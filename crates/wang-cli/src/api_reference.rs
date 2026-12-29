@@ -283,6 +283,12 @@ impl Inventory<'_> {
 }
 
 pub fn inventory(package: Option<&str>) -> Result<Value, String> {
+    // Legacy selectors are explicit aliases of one canonical package. Never
+    // emit duplicate inventory identities or accept arbitrary case folding.
+    let package = match package {
+        Some(name) => Some(builtin_packages::lookup(name).ok_or("unknown builtin package")?.name),
+        None => None,
+    };
     let mut rows = BTreeMap::new();
     let mut packages = Vec::new();
     let mut names = HashSet::new();
@@ -343,18 +349,20 @@ mod tests {
 
     #[test]
     fn checksum_inventory_is_deterministic_and_source_backed() {
-        let first = inventory(Some("checksum")).unwrap();
+        let first = inventory(Some("Checksum")).unwrap();
         assert_eq!(first, inventory(Some("checksum")).unwrap());
+        assert!(inventory(Some("CHECKSUM")).is_err());
+        assert_eq!(first["packages"], json!(["Checksum"]));
         assert_eq!(first["coverage"], "stdlib");
         let entries = first["entries"].as_array().unwrap();
         let public = entries
             .iter()
-            .find(|x| x["id"] == "checksum::crc32(bytes)")
+            .find(|x| x["id"] == "Checksum::crc32(bytes)")
             .unwrap();
         assert_eq!(public["signature"], "pub fn crc32(data: bytes) -> int64");
         let field = entries
             .iter()
-            .find(|x| x["id"] == "checksum::Adler32.a")
+            .find(|x| x["id"] == "Checksum::Adler32.a")
             .unwrap();
         assert_eq!(field["kind"], "field");
         assert!(entries
@@ -362,7 +370,7 @@ mod tests {
             .all(|x| x["source"] == "crates/wang-core/stdlib/Checksum.wang"));
         assert!(entries
             .iter()
-            .all(|x| x["id"] != "checksum::nibble_table()"));
+            .all(|x| x["id"] != "Checksum::nibble_table()"));
         let source = builtin_packages::lookup("checksum").unwrap().source;
         let start = public["span"]["start"].as_u64().unwrap() as usize;
         let end = public["span"]["end"].as_u64().unwrap() as usize;

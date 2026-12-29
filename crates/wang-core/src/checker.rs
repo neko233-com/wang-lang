@@ -834,7 +834,7 @@ impl CheckedProject {
             matches!(r, Res::Builtin { name } if matches!(name.as_str(),"Crypto.SecureRandomBytes"|"Crypto.VerifyEd25519"|"Crypto.Sha256Begin"|"Crypto.Sha256Append"|"Crypto.Sha256Finish"|"Crypto.Sha256Abort")));
         let native_ptr = self.resolutions.iter().any(|r|
             matches!(r, Res::Builtin { name } if name.starts_with("Ptr.") || name.starts_with("Lib.")));
-        self.imported_packages().chain(simd.then_some(SimdOp::MODULE))
+        self.imported_packages().map(|name|crate::builtin_packages::lookup(name).map_or(name,|package|package.policy_name)).chain(simd.then_some(SimdOp::MODULE))
             .chain((windows || packed || tcp_window).then_some("Bytes"))
             .chain((packed||task_list).then_some("List")).chain((tcp_window||tcp_await).then_some("Net"))
             .chain((self.uses_typed_tasks()||task_list||self.uses_cooperative_deadlines()||self.resolutions.iter().any(|r|matches!(r,Res::Builtin{name} if name=="Net.TcpAwaitReady"))).then_some("Task"))
@@ -1506,11 +1506,34 @@ impl Checker {
     }
 
     fn collect_signatures(&mut self) {
-        let items: Vec<(usize, Item)> = self
+        let mut items: Vec<(usize, Item)> = self
             .modules
             .iter()
             .flat_map(|m| m.ast.items.iter().cloned().map(move |i| (m.id, i)))
             .collect();
+        // A source file is a module. All four nominal declaration forms
+        // occupy one exact per-module type namespace, in lexical order.
+        // Diagnose a later collision once, before enum-first/skeleton passes
+        // could make another declaration the apparent winner.
+        let mut first_types:HashMap<(usize,String),(Span,&'static str)>=HashMap::new();
+        items.retain(|(module,item)|{
+            let (name,span,kind)=match item{
+                Item::Struct(decl)=>(&decl.name,decl.span,if decl.is_value{"struct"}else{"class"}),
+                Item::Interface(decl)=>(&decl.name,decl.span,"interface"),
+                Item::Enum(decl)=>(&decl.name,decl.span,"enum"),
+                _=>return true,
+            };
+            let key=(*module,name.clone());
+            if let Some((first,first_kind))=first_types.get(&key).copied(){
+                let source=self.modules[*module].source.clone();
+                let (line,column)=source.line_col(first.start);
+                self.diagnostics.push(Diagnostic::error_code(Some(source.clone()),span,"E_DUPLICATE_TYPE",
+                    format!("duplicate type `{name}` in this module ({kind})"))
+                    .with_note(format!("first declaration ({first_kind}) at {}:{line}:{column}, bytes {}..{}",source.path.display(),first.start,first.end)));
+                return false;
+            }
+            first_types.insert(key,(span,kind));true
+        });
 
         // Enum types must be available to every signature, including
         // interfaces and declarations in modules loaded before the owner.
@@ -4658,6 +4681,36 @@ impl Checker {
         Type::Error
     }
 
+    fn qualified_type_diagnostic(&self,module:usize,ty:&Type)->String{
+        let nested=|name:&str,value:&Type|format!("{name}<{}>",self.qualified_type_diagnostic(module,value));
+        let pair=|name:&str,k:&Type,v:&Type|format!("{name}<{}, {}>",self.qualified_type_diagnostic(module,k),self.qualified_type_diagnostic(module,v));
+        let key=match ty{
+            Type::Struct(key)|Type::Enum(key)|Type::PayloadEnum(key)=>key,
+            Type::Array(value)=>return format!("[{}]",self.qualified_type_diagnostic(module,value)),
+            Type::List(value)=>return nested("List",value),
+            Type::ReadOnlyList(value)=>return nested("ReadOnlyList",value),
+            Type::Set(value)=>return nested("Set",value),
+            Type::ReadOnlySet(value)=>return nested("ReadOnlySet",value),
+            Type::Queue(value)=>return nested("Queue",value),
+            Type::Map(k,v)=>return pair("Map",k,v),
+            Type::ReadOnlyMap(k,v)=>return pair("ReadOnlyMap",k,v),
+            Type::Channel(value)=>return nested("Channel",value),
+            Type::Rc(value)=>return nested("Rc",value),
+            Type::Arc(value)=>return nested("Arc",value),
+            Type::Weak(value)=>return nested("Weak",value),
+            Type::RcOption(value)=>return format!("Option<Rc<{}>>",self.qualified_type_diagnostic(module,value)),
+            Type::ArenaRef(value)=>return nested("ArenaRef",value),
+            Type::TaskResult(value)|Type::AsyncTask(value)=>return nested("Task",value),
+            Type::Fn(args,ret)=>return format!("fn({})->{}",args.iter().map(|arg|self.qualified_type_diagnostic(module,arg)).collect::<Vec<_>>().join(", "),self.qualified_type_diagnostic(module,ret)),
+            _=>return ty.to_string(),
+        };
+        let Some((owner,name))=key.strip_prefix('m').and_then(|key|key.split_once("::"))else{return ty.to_string();};
+        let Ok(owner)=owner.parse::<usize>()else{return ty.to_string();};
+        let Some(source)=self.modules.get(owner)else{return key.clone();};
+        let alias=self.modules[module].aliases.iter().filter(|(_,id)|**id==owner).map(|(alias,_)|alias).min();
+        if let Some(alias)=alias{format!("{alias}.{name} ({})",source.source.path.display())}
+        else{format!("{}::{name}",source.source.path.display())}
+    }
     fn coerce(&mut self, e: &Expr, actual: Type, expected: &Type) -> Type {
         let module = self.current_module;
         if actual.is_error() || expected.is_error() {
@@ -4768,11 +4821,10 @@ impl Checker {
             (a, b) if a == b => {}
             (a, b) if self.assignable_to(a, b) => {}
             _ => {
-                self.error(
-                    module,
-                    e.span,
-                    format!("type mismatch: expected `{}`, found `{}`", expected, actual),
-                );
+                let (expected_name,actual_name)=if expected!=&actual&&expected.to_string()==actual.to_string(){
+                    (self.qualified_type_diagnostic(module,expected),self.qualified_type_diagnostic(module,&actual))
+                }else{(expected.to_string(),actual.to_string())};
+                self.error(module,e.span,format!("type mismatch: expected `{expected_name}`, found `{actual_name}`"));
                 self.set_type(e.id, expected.clone());
                 return Type::Error;
             }

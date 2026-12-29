@@ -32,7 +32,9 @@ try {
         $p = $profiles[$name]
         $api = $p[0]
         if (!$api.StartsWith($name + '::', [System.StringComparison]::Ordinal) -or !$ids.Contains($api)) { throw "Unverified API anchor: $api" }
-        $doc = 'docs/' + $name.Replace('_','-') + '.md'
+        if ($p.Count -ne 3) { throw "Profile must declare exact API, hint and contract path: $name" }
+        $doc = [string]$p[2]
+        if ($doc -cnotmatch '^docs/[a-z0-9][a-z0-9-]*\.md$') { throw "Invalid exact contract path: $doc" }
         foreach ($file in @($row.source, $row.tests, $doc)) {
             if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing source/test/contract for $($name): $file" }
         }

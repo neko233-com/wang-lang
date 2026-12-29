@@ -1,142 +1,182 @@
 {
-  "baseenc": [
-    "baseenc::base64(bool)",
-    "Strict encoding/decoding; choose alphabet/padding explicitly and bounded window variants for large buffers."
+  "BaseEnc": [
+    "BaseEnc::base64(bool)",
+    "Strict encoding/decoding; choose alphabet/padding explicitly and bounded window variants for large buffers.",
+    "docs/baseenc.md"
   ],
-  "bigint": [
-    "bigint::try_div_rem_limited(string,string,int32,int64)",
-    "Exact integer text arithmetic; prefer recoverable bounded input/work APIs for untrusted values, not cryptographic constant time."
+  "BigInt": [
+    "BigInt::try_div_rem_limited(string,string,int32,int64)",
+    "Exact integer text arithmetic; prefer recoverable bounded input/work APIs for untrusted values, not cryptographic constant time.",
+    "docs/bigint.md"
   ],
-  "binary": [
-    "binary::copy(bytes,int32,bytes,int32,int32)",
-    "Fixed-width/varints and bounded raw windows; use checked ranges and overlap contracts."
+  "Binary": [
+    "Binary::copy(bytes,int32,bytes,int32,int32)",
+    "Fixed-width/varints and bounded raw windows; use checked ranges and overlap contracts.",
+    "docs/binary.md"
   ],
-  "binary_float": [
-    "binary_float::read_float32_be(bytes,int32)",
-    "Endian IEEE float codecs; check window widths and NaN behavior in the contract."
+  "BinaryFloat": [
+    "BinaryFloat::read_float32_be(bytes,int32)",
+    "Endian IEEE float codecs; check window widths and NaN behavior in the contract.",
+    "docs/binary-float.md"
   ],
-  "checksum": [
-    "checksum::new_crc32()",
-    "Incremental CRC/Adler data integrity, not cryptographic authentication."
+  "Checksum": [
+    "Checksum::new_crc32()",
+    "Incremental CRC/Adler data integrity, not cryptographic authentication.",
+    "docs/checksum.md"
   ],
-  "cli": [
-    "cli::table([string],bool)",
-    "Terminal presentation and progress; preserve machine JSON output separately; headers are owned snapshots."
+  "Cli": [
+    "Cli::table([string],bool)",
+    "Terminal presentation and progress; preserve machine JSON output separately; headers are owned snapshots.",
+    "docs/cli.md"
   ],
-  "cron": [
-    "cron::parse(string)",
-    "Five-field fixed-offset scheduler; use bounded recoverable successor methods on parsed schedule, not IANA/DST."
+  "Cron": [
+    "Cron::parse(string)",
+    "Five-field fixed-offset scheduler; use bounded recoverable successor methods on parsed schedule, not IANA/DST.",
+    "docs/cron.md"
   ],
-  "csvbytes": [
-    "csvbytes::reader(string,int32,int32,int32)",
-    "Streaming UTF-8 byte CSV; bound chunks and records, EOF and sticky diagnostics matter."
+  "CsvBytes": [
+    "CsvBytes::reader(string,int32,int32,int32)",
+    "Streaming UTF-8 byte CSV; bound chunks and records, EOF and sticky diagnostics matter.",
+    "docs/csvbytes.md"
   ],
-  "csvstream": [
-    "csvstream::try_encode_rows_limited(ReadOnlyList<Row>,string,int32,int32,int32)",
-    "Text CSV page export and chunked parsing; limits are Unicode scalars, not wire bytes."
+  "CsvStream": [
+    "CsvStream::try_encode_rows_limited(ReadOnlyList<Row>,string,int32,int32,int32)",
+    "Text CSV page export and chunked parsing; limits are Unicode scalars, not wire bytes.",
+    "docs/csvstream.md"
   ],
-  "datetime": [
-    "datetime::try_parse_rfc3339(string)",
-    "Strict known-offset millisecond wire timestamps; legacy broader ISO parser differs; no DST/locale."
+  "DateTime": [
+    "DateTime::try_parse_rfc3339(string)",
+    "Strict known-offset millisecond wire timestamps; legacy broader ISO parser differs; no DST/locale.",
+    "docs/datetime.md"
   ],
-  "decimal": [
-    "decimal::try_divide_limited(string,string,int32,string,int32)",
-    "Exact decimal coefficient/rounding; select rounding mode and work limit."
+  "Decimal": [
+    "Decimal::try_divide_limited(string,string,int32,string,int32)",
+    "Exact decimal coefficient/rounding; select rounding mode and work limit.",
+    "docs/decimal.md"
   ],
-  "flags": [
-    "flags::parser(string)",
-    "Command flags; inspect actual methods for typed parsing/defaults and diagnostics."
+  "FileSystem": [
+    "FileSystem::index_virtual_assets(string,ReadOnlyList<string>,ReadOnlyList<string>,int32,int32,int32)",
+    "Bounded canonical GUID/path index; no host-equivalence or implicit ID generation. No-replace publish. Raw read_byte_range for 1 MiB pages; opt-in 8 MiB whole-asset reader uses temporary hex/JSON.",
+    "docs/fs.md"
   ],
-  "framing": [
-    "framing::inspect_window(string,bytes,int32,int32,int32)",
-    "Length-prefixed messages; zero-copy descriptor versus owned decoder copy. Fragmented completion has bounded additional copy."
+  "Flags": [
+    "Flags::parser(string)",
+    "Command flags; inspect actual methods for typed parsing/defaults and diagnostics.",
+    "docs/flags.md"
   ],
-  "fs": [
-    "fs::index_virtual_assets(string,ReadOnlyList<string>,ReadOnlyList<string>,int32,int32,int32)",
-    "Bounded canonical GUID/path index; no host-equivalence or implicit ID generation. No-replace publish. Raw read_byte_range for 1 MiB pages; opt-in 8 MiB whole-asset reader uses temporary hex/JSON."
+  "Framing": [
+    "Framing::inspect_window(string,bytes,int32,int32,int32)",
+    "Length-prefixed messages; zero-copy descriptor versus owned decoder copy. Fragmented completion has bounded additional copy.",
+    "docs/framing.md"
   ],
-  "heap": [
-    "heap::min_queue()",
-    "Stable tie order; snapshot bounded entries, no O(1) Map or whole-operation time claim."
+  "Heap": [
+    "Heap::min_queue()",
+    "Stable tie order; snapshot bounded entries, no O(1) Map or whole-operation time claim.",
+    "docs/heap.md"
   ],
-  "hit2d": [
-    "hit2d::orientation(Point,Point,Point)",
-    "Pure deterministic 2D picking/hit math; strict import passes, verify actual consumer and backend."
+  "Hit2D": [
+    "Hit2D::orientation(Point,Point,Point)",
+    "Pure deterministic 2D picking/hit math; strict import passes, verify actual consumer and backend.",
+    "docs/hit2d.md"
   ],
-  "io": [
-    "io::watch_snapshot_result(string)",
-    "Recoverable lstat polling; distinguish absence from denial, no content hash or background events."
+  "IoStreams": [
+    "IoStreams::watch_snapshot_result(string)",
+    "Recoverable lstat polling; distinguish absence from denial, no content hash or background events.",
+    "docs/io.md"
   ],
-  "jsonwire": [
-    "jsonwire::read_i64_window(bytes,int32,int32)",
-    "Bounded byte-window JSON grammar and exact integers; use opt-in duplicate decoded-key scan for strict objects."
+  "JsonWire": [
+    "JsonWire::read_i64_window(bytes,int32,int32)",
+    "Bounded byte-window JSON grammar and exact integers; use opt-in duplicate decoded-key scan for strict objects.",
+    "docs/jsonwire.md"
   ],
-  "minstd": [
-    "minstd::step(int64)",
-    "Deterministic replay PRNG, not security randomness."
+  "MinStd": [
+    "MinStd::step(int64)",
+    "Deterministic replay PRNG, not security randomness.",
+    "docs/minstd.md"
   ],
-  "os": [
-    "os::cwd()",
-    "Host paths/process/environment; no shell actions merely from reading this skill; use only authorized host capabilities."
+  "OperatingSystem": [
+    "OperatingSystem::cwd()",
+    "Host paths/process/environment; no shell actions merely from reading this skill; use only authorized host capabilities.",
+    "docs/os.md"
   ],
-  "png": [
-    "png::encode_rgba8(bytes,int32,int32,int32,int32,int32)",
-    "Bounded deterministic RGBA8 stored PNG subset; no arbitrary PNG decode or color conversion assumption."
+  "Png": [
+    "Png::encode_rgba8(bytes,int32,int32,int32,int32,int32)",
+    "Bounded deterministic RGBA8 stored PNG subset; no arbitrary PNG decode or color conversion assumption.",
+    "docs/png.md"
   ],
-  "png_compressed": [
-    "png_compressed::decode_rgba8(bytes,int32,int32,int32,int32,int64)",
-    "Bounded compressed RGBA8 subset; validate byte, output and work caps."
+  "PngCompressed": [
+    "PngCompressed::decode_rgba8(bytes,int32,int32,int32,int32,int64)",
+    "Bounded compressed RGBA8 subset; validate byte, output and work caps.",
+    "docs/png-compressed.md"
   ],
-  "server": [
-    "server::bind(string)",
-    "Length-framed TCP serving; check current backend/platform and readiness support; no TLS/H2 production extrapolation."
+  "Server": [
+    "Server::bind(string)",
+    "Length-framed TCP serving; check current backend/platform and readiness support; no TLS/H2 production extrapolation.",
+    "docs/server.md"
   ],
-  "soa": [
-    "soa::int32_try_add_scaled(Int32Layout,var bytes,int32,int32,int32,int32,int32)",
-    "Scoped exclusive owner buffer operation; no persistent alias or implicit copy. Use int32_table for owned receiver; raw layout query requires proven owner."
+  "Soa": [
+    "Soa::int32_try_add_scaled(Int32Layout,var bytes,int32,int32,int32,int32,int32)",
+    "Scoped exclusive owner buffer operation; no persistent alias or implicit copy. Use int32_table for owned receiver; raw layout query requires proven owner.",
+    "docs/soa.md"
   ],
-  "soa_float": [
-    "soa_float::dot(soa.Float32Column,int32,soa.Float32Column,int32,int32)",
-    "Packed float columns; strict import passes, check rounding/layout/backend evidence."
+  "SoaFloat": [
+    "SoaFloat::dot(soa.Float32Column,int32,soa.Float32Column,int32,int32)",
+    "Packed float columns; strict import passes, check rounding/layout/backend evidence.",
+    "docs/soa-float.md"
   ],
-  "stopwatch": [
-    "stopwatch::start_new()",
-    "Elapsed timing; not wall-clock calendar time or a scheduler."
+  "Stopwatch": [
+    "Stopwatch::start_new()",
+    "Elapsed timing; not wall-clock calendar time or a scheduler.",
+    "docs/stopwatch.md"
   ],
-  "sync": [
-    "sync::mutex()",
-    "Synchronization handles, explicit ordering and bounded waits. Once publishes explicit terminal success/failure with the matching begin lease; OnceClaim just claims. Verify actual backend scope and cleanup rules."
+  "Sync": [
+    "Sync::mutex()",
+    "Synchronization handles, explicit ordering and bounded waits. Once publishes explicit terminal success/failure with the matching begin lease; OnceClaim just claims. Verify actual backend scope and cleanup rules.",
+    "docs/sync.md"
   ],
-  "ticktrace": [
-    "ticktrace::first_difference(ReadOnlyList<int64>,ReadOnlyList<int64>,int32)",
-    "Bounded deterministic replay trace comparison; not a hash or network protocol."
+  "TickTrace": [
+    "TickTrace::first_difference(ReadOnlyList<int64>,ReadOnlyList<int64>,int32)",
+    "Bounded deterministic replay trace comparison; not a hash or network protocol.",
+    "docs/ticktrace.md"
   ],
-  "timer": [
-    "timer::schedule(int64,int32)",
-    "Single-owner logical timer queue; bounded snapshot/atomic restore, no serialized callbacks."
+  "Timer": [
+    "Timer::schedule(int64,int32)",
+    "Single-owner logical timer queue; bounded snapshot/atomic restore, no serialized callbacks.",
+    "docs/timer.md"
   ],
-  "tlsraw": [
-    "tlsraw::Open(string,string,bytes,int64)",
-    "Explicit optional no-ALPN certificate TLS candidate. Pure policy and adapter compile verified; full real transport/DB/platform pending. Upgrade before app data, close handles; do not mutate internal state."
+  "TimerWheel": [
+    "TimerWheel::New(string,int64,int32,int32,int32)",
+    "Single-owner sparse radix timing wheel; explicit scope + generation ticket, bounded periodic batch, no wall-clock/background task.",
+    "docs/timer-wheel.md"
   ],
-  "uri": [
-    "uri::origin(string,int32)",
-    "Strict URI/HTTP origin textual checks; no DNS, SSRF, authorization or IDNA guarantee."
+  "TlsRaw": [
+    "TlsRaw::Open(string,string,bytes,int64)",
+    "Explicit optional no-ALPN certificate TLS candidate. Pure policy and adapter compile verified; full real transport/DB/platform pending. Upgrade before app data, close handles; do not mutate internal state.",
+    "docs/tlsraw.md"
   ],
-  "utf8": [
-    "utf8::decoder()",
-    "Bounded streaming Unicode validation/transcoding; distinguish scalar count from bytes."
+  "Uri": [
+    "Uri::origin(string,int32)",
+    "Strict URI/HTTP origin textual checks; no DNS, SSRF, authorization or IDNA guarantee.",
+    "docs/uri.md"
   ],
-  "wav": [
-    "wav::new_peak_accumulator(int32,int32,int64,int64)",
-    "Bounded PCM16 asset metadata/peaks; complete-frame chunks, no playback or arbitrary compressed decode."
+  "Utf8": [
+    "Utf8::decoder()",
+    "Bounded streaming Unicode validation/transcoding; distinguish scalar count from bytes.",
+    "docs/utf8.md"
   ],
-  "yamlconfig": [
-    "yamlconfig::try_parse_number_text(string,int32,int32,int32,int32)",
-    "Bounded recoverable supported YAML subset, exact number text, no partial tree or full YAML claim."
+  "Wav": [
+    "Wav::new_peak_accumulator(int32,int32,int64,int64)",
+    "Bounded PCM16 asset metadata/peaks; complete-frame chunks, no playback or arbitrary compressed decode.",
+    "docs/wav.md"
   ],
-  "zlib": [
-    "zlib::DecodePrefix(bytes,int32,int32,int32,int32,int64)",
-    "Bounded zlib decode/prefix with output/work caps; no arbitrary compression capability inferred."
+  "YamlConfig": [
+    "YamlConfig::try_parse_number_text(string,int32,int32,int32,int32)",
+    "Bounded recoverable supported YAML subset, exact number text, no partial tree or full YAML claim.",
+    "docs/yamlconfig.md"
+  ],
+  "Zlib": [
+    "Zlib::DecodePrefix(bytes,int32,int32,int32,int32,int64)",
+    "Bounded zlib decode/prefix with output/work caps; no arbitrary compression capability inferred.",
+    "docs/zlib.md"
   ]
 }

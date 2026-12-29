@@ -351,6 +351,11 @@ impl Parser {
             TokenKind::Const | TokenKind::Var | TokenKind::Hot => {
                 Some(Item::Global(self.parse_global(is_pub, annotations)))
             }
+            TokenKind::Ident(ref name) if name=="package"=>{
+                let span=self.advance().span;
+                self.error_code(span,"E_SOURCE_PACKAGE_DECLARATION","Wang has no source package declaration; each source file is a module");
+                self.synchronize_item();None
+            }
             other => {
                 let span = self.peek_span();
                 self.error(
