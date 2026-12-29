@@ -117,14 +117,27 @@
       "ExecuteParameterized",
       "BeginTransaction",
       "RollbackTransaction",
-      "CloseSession"
+      "CloseSession",
+      "ExecuteBinary",
+      "ExtendedBinaryQuery",
+      "Int16Parameter",
+      "Int32Parameter",
+      "Int64Parameter",
+      "BoolParameter",
+      "BinaryTextParameter",
+      "BytesParameter",
+      "BinaryNullParameter",
+      "DecodeBinaryDescription",
+      "DecodeBinaryRow"
     ],
     "workflow": [
       "Supply a fresh synthetic SCRAM nonce only in isolated tests, verify server result and use bound text/null parameters.",
-      "Check Ready and UnknownOutcome; do not replay a timed-out write or assume server rollback."
+      "Check Ready and UnknownOutcome; do not replay a timed-out write or assume server rollback.",
+      "Use ExecuteBinary with explicitly typed OID parameters, observed UTF8 client encoding and caller column/row/total-byte limits. Inspect BinaryCell.Kind and typed fields; NULL/empty bytes/text differ. Known valid SQLSTATE preserves Ready transaction status; any malformed/unsupported/timeout after dispatch closes and returns UnknownOutcome. Run integration/RunBinarySession.sh only against its own disposable cached PG."
     ],
     "boundaries": [
-      "Local-only trust/SCRAM subset; no remote TLS, SASLprep or full database production guarantee."
+      "Local-only trust/SCRAM subset; no remote TLS, SASLprep or full database production guarantee.",
+      "Explicit typed binary subset only: bool, signed int2/4/8, selected text/varchar/char, bytea and typed null. No implicit conversion of unsupported OID, COPY, statement cache, cursor, multi-results or replays."
     ]
   },
   "wang-kafka": {

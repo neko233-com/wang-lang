@@ -409,9 +409,9 @@
       "local_only": false,
       "status": "partial",
       "aot": "partial",
-      "tests": 16,
-      "description": "PostgreSQL local trust/SCRAM with strict owned state, bound text queries and transactions, monotonic deadlines and unknown outcomes; real PG16.16 VM/native fixture, no remote/TLS/SASLprep",
-      "published_main": "65cef4782d900145de1d14bfd802deab28a97230"
+      "tests": 19,
+      "description": "Local PostgreSQL trust/SCRAM, bound text and explicit binary OID bool/integer/UTF8/bytea/NULL rows, transaction, deadline/unknown outcome; real PG16.16 VM/native, no TLS/remote/general binary types",
+      "published_main": "b4148ed40ea8b49e0afb47c7cad06c8250f1fac7"
     },
     {
       "name": "wang-kafka",
