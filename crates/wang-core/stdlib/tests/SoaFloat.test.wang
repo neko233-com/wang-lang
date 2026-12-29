@@ -1,39 +1,33 @@
 import soa;
 import soa_float;
 
-fn receiver(column: soa.Float32Column) -> soa.Float32Column {
-    AssertEq(column.get_bits(0), 0 as uint32);
-    column.set_bits(0, 1);
-    return column;
+// Evaluation order is checked with a scalar observation; the receiver is
+// freshly owned, never a borrowed class returned as an escaping alias.
+var evaluation_order:int32 = 0;
+fn receiver_once() -> soa.Float32Column {
+    AssertEq(evaluation_order,0);evaluation_order=1;
+    return soa.float32_column(3);
 }
-
-fn index_once(column: soa.Float32Column) -> int32 {
-    AssertEq(column.get_bits(0), 1 as uint32);
-    column.set_bits(0, 2);
-    return 1;
-}
-
-fn value_once(column: soa.Float32Column) -> float32 {
-    AssertEq(column.get_bits(0), 2 as uint32);
-    column.set_bits(0, 3);
-    return -12.5;
-}
+fn index_once() -> int32 { AssertEq(evaluation_order,1);evaluation_order=2;return 1; }
+fn value_once() -> float32 { AssertEq(evaluation_order,2);evaluation_order=3;return -12.5; }
 
 @Test
 fn store_uses_the_existing_row_and_evaluates_arguments_once() {
-    const column = soa.float32_column(3);
-    const backing = column.data;
-    column.set_bits(2, 305419896);
-    receiver(column).set(index_once(column), value_once(column));
-    AssertEq(backing.Len(), 12);
-    AssertEq(column.get_bits(0), 3 as uint32);
-    AssertEq(backing[4], 0);
-    AssertEq(backing[5], 0);
-    AssertEq(backing[6], 72);
-    AssertEq(backing[7], 193);
-    AssertEq(column.get_bits(2), 305419896 as uint32);
-    const expected: float32 = -12.5;
-    AssertEq(soa_float.read(column, 1), expected);
+    evaluation_order=0;
+    receiver_once().set(index_once(),value_once());
+    AssertEq(evaluation_order,3);
+    // Independently prove the existing owned backing, target row, and
+    // neighboring raw bits, without returning the caller's borrowed class.
+    const column=soa.float32_column(3);
+    const backing=column.data;
+    column.set_bits(0,3);
+    column.set_bits(2,305419896);
+    column.set(1,-12.5);
+    AssertEq(backing.Len(),12);
+    AssertEq(column.get_bits(0),3 as uint32);
+    AssertEq(backing[4],0);AssertEq(backing[5],0);AssertEq(backing[6],72);AssertEq(backing[7],193);
+    AssertEq(column.get_bits(2),305419896 as uint32);
+    const expected:float32=-12.5;AssertEq(soa_float.read(column,1),expected);
 }
 
 @Test

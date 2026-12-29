@@ -1,12 +1,14 @@
 import csvstream;
 
-fn append_rows(result: List<string>, batch: csvstream.Batch) {
+fn rendered_rows(batch: csvstream.Batch) -> List<string> {
+    const result:List<string> = List.New();
     Assert(batch.ok);
     var i: int32 = 0;
     while (i < batch.rows.Len()) {
         result.Push(batch.rows.Get(i).fields.Join("|"));
         i += 1;
     }
+    return result;
 }
 
 @Test
@@ -16,12 +18,12 @@ fn csv_every_cut_including_crlf_and_double_quotes() {
     while (i <= text.Len()) {
         const decoder = csvstream.reader(",", 3, 32, 4);
         const result: List<string> = List.New();
-        append_rows(result, decoder.feed(""));
-        append_rows(result, decoder.feed(text.Substr(0, i)));
-        append_rows(result, decoder.feed(""));
-        append_rows(result, decoder.feed(text.Substr(i, text.Len() - i)));
-        append_rows(result, decoder.finish());
-        append_rows(result, decoder.finish());
+        result.AddRange(rendered_rows(decoder.feed("")));
+        result.AddRange(rendered_rows(decoder.feed(text.Substr(0, i))));
+        result.AddRange(rendered_rows(decoder.feed("")));
+        result.AddRange(rendered_rows(decoder.feed(text.Substr(i, text.Len() - i))));
+        result.AddRange(rendered_rows(decoder.finish()));
+        result.AddRange(rendered_rows(decoder.finish()));
         AssertEq(result.Len(), 4);
         AssertEq(result.Get(0), "id|note|");
         AssertEq(result.Get(1), "01|中\"文\r\n🧾|");
@@ -39,10 +41,10 @@ fn csv_feed_one_character_at_a_time() {
     const result: List<string> = List.New();
     var i: int32 = 0;
     while (i < symbols.Len()) {
-        append_rows(result, decoder.feed(symbols[i]));
+        result.AddRange(rendered_rows(decoder.feed(symbols[i])));
         i += 1;
     }
-    append_rows(result, decoder.finish());
+    result.AddRange(rendered_rows(decoder.finish()));
     AssertEq(result.Join("/"), "a|b\"c/|/|");
 }
 

@@ -40,15 +40,12 @@ fn window_vectors() {
     AssertEq("汉字".AsBytes().AsString(), "汉字");
 }
 
-fn alias_buffer(data: byte[]) -> bytes {
-    return data;
-}
-
 @Test
 fn annotated_buffers() {
     const buf: byte[] = b"abc";
     const items: List<byte[]> = List.New();
-    items.Push(alias_buffer(buf));
+    // A local bytes owner may explicitly share its storage in a typed list.
+    items.Push(buf);
     const same: bytes = items.Get(0);
     same[1] = 120;
     AssertEq(buf[1], 120);
@@ -420,7 +417,8 @@ fn main() {
     Io.Println("binary ok");
 }
 
-fn scan_byte_match_window(m: binary.ByteMatcher, data: bytes, from: int32, count: int32, seen: List<int64>) {
+fn scan_byte_match_window(m: binary.ByteMatcher, data: bytes, from: int32, count: int32) -> List<int64> {
+    const seen:List<int64> = List.New();
     var i = from;
     const end = from + count;
     while (i < end) {
@@ -435,6 +433,7 @@ fn scan_byte_match_window(m: binary.ByteMatcher, data: bytes, from: int32, count
         }
         i = event.next;
     }
+    return seen;
 }
 
 fn expected_byte_matches(pattern: bytes, stream: bytes) -> List<int64> {
@@ -455,8 +454,8 @@ fn matcher_oracle(pattern: bytes, stream: bytes) {
     while (split <= stream.Len()) {
         const found: List<int64> = List.New();
         const m = binary.compile_byte_matcher(pattern, 0, pattern.Len(), stream.Len() as int64);
-        scan_byte_match_window(m, stream, 0, split, found);
-        scan_byte_match_window(m, stream, split, stream.Len() - split, found);
+        found.AddRange(scan_byte_match_window(m, stream, 0, split));
+        found.AddRange(scan_byte_match_window(m, stream, split, stream.Len() - split));
         AssertEq(found.Len(), expected.Len());
         var i: int32 = 0;
         while (i < found.Len()) {

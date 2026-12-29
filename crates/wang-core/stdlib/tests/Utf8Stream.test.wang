@@ -123,13 +123,15 @@ fn empty_success_is_distinct_from_a_closed_or_rejected_stream() {
     AssertEq(accepted(d.finish()), "");
 }
 
-fn collect(rows: List<string>, batch: csvstream.Batch) {
+fn rendered_rows(batch: csvstream.Batch) -> List<string> {
+    const rows:List<string> = List.New();
     Assert(batch.ok);
     var i: int32 = 0;
     while (i < batch.rows.Len()) {
         rows.Push(batch.rows.Get(i).fields.Join("|"));
         i += 1;
     }
+    return rows;
 }
 
 @Test
@@ -141,11 +143,11 @@ fn bytewise_game_csv_keeps_quotes_crlf_and_multibyte_fields() {
     var i: int32 = 0;
     while (i < data.Len()) {
         const text = accepted(d.feed_window(data, i, 1, 1));
-        collect(rows, csv.feed_limited(text, 1));
+        rows.AddRange(rendered_rows(csv.feed_limited(text, 1)));
         i += 1;
     }
     AssertEq(accepted(d.finish()), "");
-    collect(rows, csv.finish());
+    rows.AddRange(rendered_rows(csv.finish()));
     AssertEq(rows.Len(), 2);
     AssertEq(rows.Get(0), "0001|Village, east|Report \"ready\"\r\nbring map|");
     AssertEq(rows.Get(1), "0020|林地|🧾");

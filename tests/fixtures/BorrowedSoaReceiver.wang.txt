@@ -1,0 +1,1 @@
+import Soa; fn receiver(column:Soa.Float32Column)->Soa.Float32Column{return column;} fn main(){}

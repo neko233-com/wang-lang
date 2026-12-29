@@ -1,0 +1,1 @@
+fn alias_buffer(data:byte[])->bytes{return data;} fn main(){}
