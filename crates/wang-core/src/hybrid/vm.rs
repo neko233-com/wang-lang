@@ -666,6 +666,7 @@ pub struct HostHandleTable {
     strings: HashMap<String, u64>,
     delegates:HashMap<(usize,u32),u64>,
     scoped_callables:HashMap<u64,ScopedCallableTag>,
+    affine_objects:HashMap<usize,std::rc::Weak<crate::value::ObjectCell>>,
     wide_pod_namespaces:HashMap<u64,Arc<()>>,
     has_nested_sum_values:bool,
     using_leases:HashMap<u64,using_resource::Lease>,
@@ -1124,6 +1125,7 @@ fn serialize_wbc_regs(
     // All byte cells are checked before consuming any host slot; unique
     // ownership makes the move deterministic and leaves no foreign aliases.
     if !host.can_suspend_regs(&suspend.regs){return None;}
+    if affine_frame::can_park(host,&suspend.regs){return affine_frame::park(host,suspend);}
     let mut regs = Vec::with_capacity(suspend.regs.len());
     let mut shared = Vec::new();
     let mut seen = HashMap::new();
@@ -1162,6 +1164,7 @@ fn serialize_wbc_regs(
         }
     }
     Some(WbcResumeFrame {
+        affine:None,
         pins: suspend.pins,
         pc: suspend.pc,
         target: suspend.target,
@@ -2971,6 +2974,9 @@ mod using_resource;
 mod task_list;
 pub use task_list::WbcTaskList;
 mod packed_wbc;
+#[path="affine_frame.rs"]
+mod affine_frame;
+pub(super) fn discard_affine_frame(key:super::bytecode::AffineFrameKey){affine_frame::discard(key);}
 
 pub struct HybridHost<'a> {
     handles: &'a mut HostHandleTable,
@@ -3473,7 +3479,22 @@ impl HybridHost<'_> {
         };
         if symbols.delegate_boundaries.contains_key(&(local as usize))||symbols.scoped_callable_boundaries.contains_key(&(local as usize))||symbols.wide_pod_boundaries.contains_key(&(local as usize))||symbols.private_nominal_bounds.contains_key(&(local as usize))||symbols.nested_sum_boundaries.contains_key(&(local as usize)){return None;}
         let cooperative_preflight = if resumable {
-            crate::hybrid::bytecode::coroutine_preflight(&unit,local as usize)
+            let mut targets:HashMap<MethodHandle,Vec<usize>>=HashMap::new();
+            if symbols.virtual_plan.strict{
+                // Concrete virtual method calls have a single exact class
+                // receiver edge, while interface declarations fan out only
+                // through the verified section24 implementation rows.
+                for &method in &symbols.virtual_plan.methods{
+                    if symbols.method_owners.get(&method).and_then(|owner|symbols.type_def(*owner)).is_some_and(|def|def.kind==TypeKind::Class){
+                        targets.entry(method).or_default().push(method_codes.get(&method).map_or(usize::MAX,|code|*code as usize));
+                    }
+                }
+                for ((_,required),concrete) in &symbols.virtual_plan.targets{
+                    if let Some(&code)=method_codes.get(concrete){targets.entry(*required).or_default().push(code as usize);}
+                    else{targets.entry(*required).or_default().push(usize::MAX);}
+                }
+            }
+            crate::hybrid::bytecode::coroutine_preflight(&unit,local as usize,&targets)
         } else { Ok(()) };
         let outcome_kind = if resumable {
             symbols.method_outcomes.get(&MethodHandle(method as u32)).copied()
@@ -3532,11 +3553,16 @@ impl HybridHost<'_> {
             let resume_method_codes = method_codes.clone();
             Some(Arc::new(move |frame| {
             use crate::hybrid::bytecode::WbcFrameValue;
-            let crate::hybrid::bytecode::WbcResumeFrame { pc, regs, shared, random, nominal_namespace, owners, pins: _pins, .. } = frame;
+            let crate::hybrid::bytecode::WbcResumeFrame { affine,pc,regs,shared,random,nominal_namespace,owners,pins:_pins,.. }=frame;
             if !nominal_namespace.as_ref().is_some_and(|namespace| Arc::ptr_eq(namespace, &resume_symbols.nominal_namespace))
                 || regs.iter().any(|reg| matches!(reg, WbcFrameValue::MethodRef(method) if !resume_symbols.local_methods.contains(method))) {
                 return crate::hybrid::bytecode::WbcStepOutcome::Done(Err(VmError::Native("WBC resume frame does not belong to the pinned code generation".into())));
             }
+            let (mut handles,regs,random,pc,_local_pins)=if let Some(key)=affine{
+                let Some(local)=affine_frame::take(key)else{return crate::hybrid::bytecode::WbcStepOutcome::Done(Err(VmError::Native("E_WBC_AFFINE_FRAME: stale or foreign owner".into())));};
+                let affine_frame::LocalFrame{handles,suspend,random,..}=local;
+                (handles,suspend.regs,random,suspend.pc,suspend.pins)
+            }else{
             let mut handles = HostHandleTable {
                 #[cfg(not(target_arch = "wasm32"))]
                 fs_grants: resume_fs_grants.clone(),
@@ -3568,6 +3594,8 @@ impl HybridHost<'_> {
                     WbcFrameValue::Shared(index) => BcValue::Ref(shared_handles[index]),
                 })
                 .collect();
+            (handles,regs,random,pc,Vec::new())
+            };
             let natives_map = HashMap::new();
             let fields = HashMap::new();
             let ctx = VerifyContext { natives: &natives_map, fields: &fields };
@@ -4097,6 +4125,11 @@ impl VmHost for HybridHost<'_> {
         };
         let namespace = self.symbols.expect("checked object symbols").nominal_namespace.clone();
         let handle = self.handles.insert(HostValue::wbc_obj(obj, namespace, ty.0), ty);
+        if super::bytecode::in_coroutine_worker(){
+            if let Some(HostValue::Obj(cell))=self.handles.resolve(handle){
+                let (key,weak)=(Rc::as_ptr(cell) as usize,Rc::downgrade(cell));self.handles.affine_objects.insert(key,weak);
+            }
+        }
         Ok(handle)
     }
 
@@ -4200,6 +4233,13 @@ impl VmHost for HybridHost<'_> {
     ) -> Result<(), VmError> {
         self.reject_using_escape(value)?;
         self.reject_nested_sum_escape(value)?;
+        if super::bytecode::in_coroutine_worker(){
+            if let (Some(HostValue::Obj(target)),BcValue::Ref(h))=(self.handles.resolve(object),value){
+                if let Some(candidate@HostValue::Obj(_))=self.handles.resolve(h){
+                    if !affine_frame::can_set_object(self,target,candidate){return Err(VmError::Native("E_WBC_AFFINE_FRAME: cyclic, foreign or unproved local object graph".into()));}
+                }
+            }
+        }
         if self.handles.collection_stamps.crosses_boundary(&[value],self.handles){return Err(VmError::Native("E_ANY_COLLECTION_IDENTITY: certified collection cannot enter object field storage".into()));}
         if matches!(value,BcValue::Ref(h) if self.handles.wide_pod_namespaces.contains_key(&h))&&!matches!(self.handles.resolve(object),Some(HostValue::WideRecord(_))){return Err(VmError::Native("E_WIDE_POD_ESCAPE: private POD record cannot be stored in unrelated fields".into()));}
         let (field_owner, name) = self
@@ -4325,6 +4365,7 @@ impl VmHost for HybridHost<'_> {
     fn can_suspend_regs(&self, regs:&[BcValue])->bool{
         if self.packed_live()||!self.handles.using_leases.is_empty()||regs.iter().any(|v|using_resource::is_lease(*v)||packed_wbc::is_private(*v)){return false;}
         if self.handles.has_nested_sum_values&&regs.iter().any(|v|self.reject_nested_sum_escape(*v).is_err()){return false;}
+        if affine_frame::can_park(self,regs){return true;}
         let mut byte_slots=HashSet::new();
         let mut byte_capacity=0usize;
         regs.iter().all(|value| match value {
@@ -9680,6 +9721,22 @@ pub fn launch() -> int {
             suspended >= 2,
             "each await transition must suspend its WBC frame, saw {suspended}"
         );
+    }
+
+    #[test]
+    fn worker_affine_local_class_retains_identity_and_cleans_cancelled_frame(){
+        let source=include_str!("../../../../tests/CheckedWbcAffineClass.test.wang");
+        let project=crate::driver::build_sources("Main.wang",&[("Main.wang".into(),source.into())]).unwrap();
+        let (_,bytes,report)=crate::hybrid::build::build_lib2_project(project,"affine-owned-operation").unwrap();
+        assert!(report.aot_only.is_empty(),"{:?}",report.aot_only);
+        let mut registry=HybridRegistry::new();registry.load(&bytes).unwrap();
+        let name=registry.export_names().into_iter().find(|n|n.ends_with(".RunAffine")).unwrap();
+        let (_,drops,parks)=affine_frame::observations();
+        assert_eq!(registry.call_export(&name,&[]).unwrap(),BcValue::I64(26));
+        let (live,after_drops,after_parks)=affine_frame::observations();
+        assert_eq!(live,0);assert!(after_drops-drops>=1);
+        assert!(after_parks-parks>=65,"actual local class suspension count {}",after_parks-parks);
+        eprintln!("32 actual nested local operations retained identity across two awaits; 8 global pulse jobs complete before second deadline; cancelled affine graph retired; {} exact owner parks, zero frames retained",after_parks-parks);
     }
 
     #[test]

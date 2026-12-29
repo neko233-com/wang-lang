@@ -1,0 +1,66 @@
+interface Operation {
+    fn Step(delta:int64)->int64;
+}
+class Counter {
+    private count:int64;
+    fn Add(delta:int64)->int64{self.count+=delta;return self.count;}
+}
+class LocalOperation implements Operation{
+    private counter:Counter;
+    private total:int64;
+    fn Step(delta:int64)->int64{
+        self.total += self.counter.Add(delta);
+        return self.total;
+    }
+}
+async fn Stateful(first:Task,second:Task,output:Channel<int64>){
+    const child=new Counter{count:0};
+    const concrete=new LocalOperation{counter:child,total:0};
+    const operation:Operation=concrete;
+    AssertEq(operation.Step(2),2);
+    const a=await first;
+    Assert(match(a){TaskOutcome.Ready()=>true,TaskOutcome.Cancelled()=>false,TaskOutcome.Failed()=>false});
+    AssertEq(operation.Step(3),7);
+    const b=await second;
+    Assert(match(b){TaskOutcome.Ready()=>true,TaskOutcome.Cancelled()=>false,TaskOutcome.Failed()=>false});
+    AssertEq(operation.Step(4),16);
+    AssertEq(operation.Step(1),26);
+    Assert(output.TrySend(26));
+}
+async fn CancelStateful(gate:Task,started:Channel<int64>,output:Channel<int64>){
+    const operation:Operation=new LocalOperation{counter:new Counter{count:0},total:0};
+    AssertEq(operation.Step(8),8);
+    Assert(started.TrySend(1));
+    const outcome=await gate;
+    Assert(match(outcome){TaskOutcome.Ready()=>true,TaskOutcome.Cancelled()=>false,TaskOutcome.Failed()=>false});
+    Assert(output.TrySend(operation.Step(1)));
+}
+async fn Pulse(output:Channel<int64>){Assert(output.TrySend(1));}
+pub fn RunAffine()->int64{
+    const output:Channel<int64> = Channel.Create(32);
+    const first=Task.AfterMs(180);
+    const second=Task.AfterMs(360);
+    const active:List<Task> = List.New();
+    for i in 0..32{active.Push(Stateful(first,second,output));}
+    Assert(first.Join());
+    const pulses:Channel<int64> = Channel.Create(8);
+    const ready:List<Task> = List.New();
+    for i in 0..8{ready.Push(Pulse(pulses));}
+    for i in 0..8{Assert(ready.Get(i).Join());}
+    AssertEq(pulses.Len(),8);Assert(!second.IsDone());
+    for i in 0..32{Assert(active.Get(i).Join());}
+    for i in 0..32{AssertEq(output.Receive(),26);}
+    active.Clear();ready.Clear();pulses.Close();
+    const gate=Task.AfterMs(2000);
+    const started:Channel<int64> = Channel.Create(1);
+    const pending=CancelStateful(gate,started,output);
+    AssertEq(started.Receive(),1);
+    Time.SleepMs(20);
+    Assert(pending.Cancel());Assert(!pending.Join());
+    Assert(pending.IsCancelled());AssertEq(output.Len(),0);
+    Assert(gate.Cancel());Assert(!gate.Join());
+    started.Close();output.Close();
+    return 26;
+}
+@Test
+fn WorkerLocalClassAcrossAwait(){AssertEq(RunAffine(),26);}

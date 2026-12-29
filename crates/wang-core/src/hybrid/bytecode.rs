@@ -3436,8 +3436,11 @@ impl WbcFrameOwned {
         match self{Self::Send(value)=>value.into_value(),Self::Bytes(bytes)=>crate::value::Value::bytes(bytes)}
     }
 }
+#[derive(Clone,Copy,Debug,PartialEq,Eq,Hash)]
+pub(crate) struct AffineFrameKey {pub(crate) worker:usize,pub(crate) task:u64,pub(crate) epoch:u64}
 #[derive(Debug)]
 pub(crate) struct WbcResumeFrame {
+    pub(crate) affine:Option<AffineFrameKey>,
     pub(super) pins: Vec<Pin>,
     pub(crate) pc: usize,
     pub(crate) target: u64,
@@ -4072,7 +4075,7 @@ where
             },
         );
     }
-    let job = move || coroutine::execute(id, resumable, runner);
+    let job = move || coroutine::execute(id, resumable, None, runner);
     let spawned = if resumable {
         coroutine::ensure_service() && coroutine::submit(Box::new(job))
     } else {
@@ -4162,7 +4165,11 @@ pub(crate) fn wbc_suspension_count() -> u64 {
 }
 
 pub(super) fn in_coroutine_worker()->bool { coroutine::active() }
-pub(super) fn coroutine_preflight(unit:&CodeUnit,local:usize)->Result<(),VmError>{coroutine::preflight(unit,local)}
+pub(super) fn next_affine_key()->Option<AffineFrameKey>{coroutine::next_affine_key()}
+pub(super) fn matches_affine_key(key:AffineFrameKey)->bool{coroutine::matches_affine_key(key)}
+pub(super) fn coroutine_worker_id()->Option<usize>{coroutine::worker_id()}
+
+pub(super) fn coroutine_preflight(unit:&CodeUnit,local:usize,virtual_targets:&HashMap<MethodHandle,Vec<usize>>)->Result<(),VmError>{coroutine::preflight(unit,local,virtual_targets)}
 
 fn wbc_task_cycle(target: u64) -> bool {
     let Some(current) = WBC_CURRENT_TASK.with(|slot| slot.get()) else {
@@ -4538,7 +4545,7 @@ fn run_wbc_task_builtin(
                 let mut drop_inputs = None;
                 if accepted {
                     task.cancel_requested = true;
-                    if !task.resuming && task.suspended.is_some() {
+                    if !task.resuming && task.suspended.as_ref().is_some_and(|frame|frame.affine.is_none()) {
                         // A dormant frame owns no worker: release its captures
                         // now so cancellation is synchronously observable.
                         task.suspended = None;
@@ -4601,7 +4608,7 @@ fn run_wbc_task_builtin(
                 }
                 if let Some(task) = table.get_mut(&id) {
                     if task.state == WbcTaskState::Pending
-                        && task.suspended.is_some()
+                        && task.suspended.as_ref().is_some_and(|frame|frame.affine.is_none())
                         && !task.resuming
                     {
                         task.suspended = None;
@@ -4675,7 +4682,7 @@ fn run_wbc_task_builtin(
                     if task.state == WbcTaskState::Pending {
                         task.cancel_requested = true;
                         token = if task.detached { task.token } else { None };
-                        if !task.resuming && task.suspended.is_some() {
+                        if !task.resuming && task.suspended.as_ref().is_some_and(|frame|frame.affine.is_none()) {
                             task.suspended = None;
                             task.body_done = true;
                             task.body_cancelled_before_run = true;
@@ -5655,10 +5662,8 @@ fn run_body(
                 };
                 regs[a] = Value::Ref(match handle {
                     Some(handle) => handle,
-                    None => {
-                        let outcome_kind = if resumable { host.task_outcome_kind(function) } else { Some(TaskOutcomeKind::Unit) };
-                        create_wbc_task(function, outcome_kind, worker_args, token, resumable, detached)?
-                    },
+                    None if resumable=>return Err(VmError::Native("E_WBC_COROUTINE_CAPTURE: checked worker admission failed; no synchronous fallback".into())),
+                    None => create_wbc_task(function,Some(TaskOutcomeKind::Unit),worker_args,token,false,detached)?,
                 });
                 host.stamp_task_list_provenance(regs[a])?;
             }
@@ -6007,6 +6012,14 @@ mod tests {
         }
         assert!(check(Op::TaskLaunchWith, 0, TASK_DETACHED).is_err());
         assert!(check(Op::TaskLaunchAsync, 1, TASK_DETACHED | 1).is_err());
+    }
+
+    #[test]
+    fn resumable_host_admission_refusal_never_serializes_execution(){
+        let unit=CodeUnit{methods:vec![MethodCode{sig:MethodSig::new(vec![RegType::Ref,RegType::Ref],RegType::Ref),num_regs:3,pool:vec![],handlers:vec![],code:vec![Instruction::new(Op::TaskLaunchAsync,2,0,1,1),Instruction::new(Op::Ret,2,1,0,0)]}]};
+        let (natives,fields)=empty_ctx();let ctx=VerifyContext{natives:&natives,fields:&fields};let mut host=DummyHost;
+        let error=run(&unit,0,&[Value::Ref(1),Value::Ref(2)],&mut host,&ctx).unwrap_err();
+        assert!(matches!(error,VmError::Native(message) if message.contains("E_WBC_COROUTINE_CAPTURE")));
     }
 
     #[test]

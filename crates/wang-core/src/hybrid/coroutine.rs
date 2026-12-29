@@ -16,25 +16,32 @@ pub(super) fn retire_socket(id:u64){readiness::retire(id);}
 pub(super) fn remove_socket_now(id:u64){readiness::remove_now(id);}
 const WORKERS: usize = 4;
 type Job = Box<dyn FnOnce() + Send>;
-struct Queue { jobs: VecDeque<Job>, closed: bool }
+struct Queue { jobs: VecDeque<Job>, affine:[VecDeque<Job>;WORKERS], closed: bool }
 struct Pool { queue: Mutex<Queue>, wake: Condvar }
 
 fn pool() -> Option<&'static Arc<Pool>> {
     static POOL: OnceLock<Option<Arc<Pool>>> = OnceLock::new();
     POOL.get_or_init(|| {
-        let pool = Arc::new(Pool { queue: Mutex::new(Queue { jobs: VecDeque::new(), closed: false }), wake: Condvar::new() });
+        let pool = Arc::new(Pool { queue: Mutex::new(Queue { jobs: VecDeque::new(), affine:std::array::from_fn(|_|VecDeque::new()), closed: false }), wake: Condvar::new() });
         for index in 0..WORKERS {
             let worker = pool.clone();
-            if std::thread::Builder::new().name(format!("wang-wbc-coroutine-{index}")).spawn(move || loop {
-                let job = {
-                    let mut q = worker.queue.lock().expect("WBC coroutine queue poisoned");
-                    while q.jobs.is_empty() && !q.closed {
-                        q = worker.wake.wait(q).expect("WBC coroutine queue poisoned");
-                    }
-                    if q.closed { return; }
-                    q.jobs.pop_front().expect("nonempty coroutine queue")
-                };
-                job();
+            if std::thread::Builder::new().name(format!("wang-wbc-coroutine-{index}")).spawn(move || {
+                WORKER.with(|slot|slot.set(Some(index)));
+                let mut prefer_affine=true;
+                loop{
+                    let job = {
+                        let mut q = worker.queue.lock().expect("WBC coroutine queue poisoned");
+                        while q.jobs.is_empty()&&q.affine[index].is_empty()&&!q.closed {
+                            q = worker.wake.wait(q).expect("WBC coroutine queue poisoned");
+                        }
+                        if q.closed{return;}
+                        let chosen=if prefer_affine{q.affine[index].pop_front().or_else(||q.jobs.pop_front())}
+                                   else{q.jobs.pop_front().or_else(||q.affine[index].pop_front())};
+                        prefer_affine=!prefer_affine;
+                        chosen.expect("nonempty coroutine queue")
+                    };
+                    job();
+                }
             }).is_err() {
                 pool.queue.lock().unwrap().closed = true;
                 pool.wake.notify_all();
@@ -54,6 +61,27 @@ pub(super) fn submit(job: Job) -> bool {
     pool.wake.notify_one();
     true
 }
+
+// An affine frame already occupies a live resumable admission. Reserve
+// its one exact owner-ready slot separately from initial/migrating work.
+fn submit_affine(owner:usize,job:Job){
+    let pool=pool().expect("affine owner pool is live");
+    let mut q=pool.queue.lock().unwrap();
+    assert!(!q.closed&&owner<WORKERS&&q.affine.iter().map(VecDeque::len).sum::<usize>()<crate::ir::MAX_RESUMABLE_TASKS,"affine ready ownership invariant");
+    q.affine[owner].push_back(job);
+    pool.wake.notify_all();
+}
+thread_local!{
+    static WORKER:Cell<Option<usize>>=const{Cell::new(None)};
+    static EPOCH:Cell<u64>=const{Cell::new(0)};
+}
+pub(super) fn worker_id()->Option<usize>{WORKER.with(|slot|slot.get())}
+pub(super) fn next_affine_key()->Option<AffineFrameKey>{
+    let worker=worker_id()?;let task=wbc_current_task_id()?;
+    let epoch=EPOCH.with(|slot|{let next=slot.get().checked_add(1)?;slot.set(next);Some(next)})?;
+    Some(AffineFrameKey{worker,task,epoch})
+}
+pub(super) fn matches_affine_key(key:AffineFrameKey)->bool{worker_id()==Some(key.worker)&&wbc_current_task_id()==Some(key.task)}
 
 #[derive(Default)]
 pub(super) struct WbcTaskTable {
@@ -225,7 +253,9 @@ fn service() {
                     continue;
                 }
                 if !table.waiting.contains_key(&id) { continue; }
-                if wbc_cancelled_locked(&table,id) {
+                let cancelled=wbc_cancelled_locked(&table,id);
+                let affine=table.get(&id).and_then(|t|t.suspended.as_ref()).and_then(|f|f.affine);
+                if cancelled&&affine.is_none() {
                     table.unpark(id);
                     if let Some(task) = table.get_mut(&id) {
                         task.suspended = None;
@@ -236,7 +266,7 @@ fn service() {
                     continue;
                 }
                 let target = table.waiting[&id];
-                if table.get(&target).is_some_and(|t| t.state == WbcTaskState::Pending) { continue; }
+                if !cancelled&&table.get(&target).is_some_and(|t| t.state == WbcTaskState::Pending) { continue; }
                 table.unpark(id);
                 let entry = table.get_mut(&id).and_then(|t| {
                     t.resuming = true;
@@ -249,7 +279,10 @@ fn service() {
             (jobs, table.next_deadline())
         };
         for (id,frame,resumer) in jobs {
-            if !submit(Box::new(move || execute(id, true, ||resumer(frame)))) {
+            let affine=frame.affine;
+            let job=Box::new(move || execute(id,true,affine,||resumer(frame)));
+            if let Some(key)=affine{submit_affine(key.worker,job);}
+            else if !submit(job) {
                 let mut table = wbc_task_table().lock().unwrap();
                 store_wbc_task_body(&mut table,id,Err(VmError::Native("WBC coroutine ready queue unavailable".into())));
                 wbc_task_condvar().notify_all();
@@ -288,7 +321,7 @@ thread_local! { static FUEL: Cell<Option<usize>> = const { Cell::new(None) }; }
 pub(super) fn active() -> bool { FUEL.with(|f| f.get().is_some()) }
 const STEP_FUEL: usize = 1_000_000;
 fn permitted_builtin(id:u32)->bool {
-    is_suspendable_await(id) || matches!(id,
+    (is_suspendable_await(id)&&id!=BUILTIN_TASK_AWAIT_REF) || matches!(id,
         BUILTIN_MATH_ABS..=BUILTIN_MATH_PI | BUILTIN_FLOAT64_TO_BITS..=BUILTIN_FLOAT32_FROM_BITS
         | BUILTIN_ASSERT_BOOL..=BUILTIN_ASSERT_NE_REF | BUILTIN_PANIC
         | BUILTIN_TIME_NOW_MS | BUILTIN_TIME_NOW_US | BUILTIN_THREAD_ID
@@ -312,14 +345,14 @@ fn permitted_instruction(ins:Instruction)->bool {
         Op::CallBuiltin => permitted_builtin(ins.imm),
         // RegisteredNative/dynamic dispatch and arbitrary shared global
         // effects do not enter the checked cooperative domain.
-        Op::CallNative | Op::CallIndirect | Op::CallVirtual | Op::CallDelegate | Op::CallScopedCallable
+        Op::CallNative | Op::CallIndirect | Op::CallDelegate | Op::CallScopedCallable
         | Op::TaskLaunch | Op::TaskLaunchWith
         | Op::GetGlobalI32 | Op::GetGlobalI64 | Op::GetGlobalF64 | Op::GetGlobalRef
         | Op::SetGlobalI32 | Op::SetGlobalI64 | Op::SetGlobalF64 | Op::SetGlobalRef => false,
         _ => true,
     }
 }
-pub(super) fn preflight(unit:&CodeUnit, local:usize)->Result<(),VmError>{
+pub(super) fn preflight(unit:&CodeUnit, local:usize,virtual_targets:&HashMap<MethodHandle,Vec<usize>>)->Result<(),VmError>{
     let mut visited = BTreeSet::new();
     let mut stack = vec![local];
     let mut instructions = 0usize;
@@ -333,6 +366,10 @@ pub(super) fn preflight(unit:&CodeUnit, local:usize)->Result<(),VmError>{
                 return Err(VmError::Native(format!("E_WBC_COROUTINE_BLOCKING: unsupported cooperative instruction {:?}/{}",instruction.op,instruction.imm)));
             }
             if instruction.op==Op::CallLocal {stack.push(instruction.imm as usize);}
+            if instruction.op==Op::CallVirtual {
+                let targets=virtual_targets.get(&MethodHandle(instruction.imm)).filter(|t|!t.is_empty()).ok_or_else(||VmError::Native("E_WBC_COROUTINE_BLOCKING: unproved virtual target".into()))?;
+                stack.extend(targets.iter().copied());
+            }
         }
     }
     Ok(())
@@ -346,7 +383,7 @@ pub(super) fn step(ins:Instruction)->Result<(),VmError>{
         Ok(())
     })
 }
-pub(super) fn execute(id:u64, pooled:bool, runner: impl FnOnce()->WbcStepOutcome) {
+pub(super) fn execute(id:u64, pooled:bool, affine:Option<AffineFrameKey>, runner: impl FnOnce()->WbcStepOutcome) {
     FUEL.with(|f| f.set(pooled.then_some(STEP_FUEL)));
     #[cfg(test)]
     if pooled{
@@ -359,6 +396,9 @@ pub(super) fn execute(id:u64, pooled:bool, runner: impl FnOnce()->WbcStepOutcome
     let outcome = if wbc_current_task_cancelled() {
         WbcStepOutcome::Done(Err(VmError::Native("operation cancelled".into())))
     } else { run_task_step(runner) };
+    // On cancellation (or a malformed resume that failed before taking its
+    // TLS entry), drop the exact old frame on its owner before publication.
+    if let Some(key)=affine{super::super::vm::discard_affine_frame(key);}
     let mut table = wbc_task_table().lock().expect("task table poisoned");
     if let Some(task) = table.get_mut(&id) { task.resuming = false; }
     match outcome {
@@ -385,7 +425,7 @@ mod tests {
         while !ok(){ assert!(Instant::now()<end,"coroutine did not settle"); std::thread::sleep(Duration::from_millis(1)); }
     }
     fn frame(target:u64,pin:Pin)->WbcResumeFrame {
-        WbcResumeFrame { pins:vec![pin],pc:0,target,random:crate::interp::GameRandom::default(),nominal_namespace:None,regs:vec![],shared:vec![],owners:vec![] }
+        WbcResumeFrame { affine:None,pins:vec![pin],pc:0,target,random:crate::interp::GameRandom::default(),nominal_namespace:None,regs:vec![],shared:vec![],owners:vec![] }
     }
     #[test]
     fn indexed_coroutine_pool_parks_128_and_reuses_four_workers() {
