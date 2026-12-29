@@ -901,3 +901,76 @@ fn twelve_hour(hour: int64) -> int64 {
     }
     return h;
 }
+
+pub class TimestampResult {
+    ok: bool;
+    code: string;
+    epoch_ms: int64;
+    offset_minutes: int32;
+}
+
+fn timestamp_failure(code: string) -> TimestampResult {
+    return new TimestampResult { ok: false, code: code, epoch_ms: 0, offset_minutes: 0 };
+}
+
+// Strict, bounded RFC 3339 millisecond subset for wire/API timestamps.
+// No trimming, implicit zone, leap-second substitution, or precision loss.
+pub fn try_parse_rfc3339(text: string) -> TimestampResult {
+    if (text.Len() < 20 || text.Len() > 29) { return timestamp_failure("input_length"); }
+    const data = Bytes.FromString(text);
+    const size = data.Len();
+    if (size < 20 || size > 29) { return timestamp_failure("input_length"); }
+    const year = iso_digits(data, 0, 4);
+    const month = iso_digits(data, 5, 2);
+    const day = iso_digits(data, 8, 2);
+    if ((data[4] as int32) != 45 || (data[7] as int32) != 45 || year < 0 ||
+        month < 1 || month > 12 || day < 1 || day > days_in_month(year, month)) {
+        return timestamp_failure("invalid_date");
+    }
+    if ((data[10] as int32) != 84) { return timestamp_failure("invalid_separator"); }
+    const hour = iso_digits(data, 11, 2);
+    const minute = iso_digits(data, 14, 2);
+    const second = iso_digits(data, 17, 2);
+    if ((data[13] as int32) != 58 || (data[16] as int32) != 58 ||
+        hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59) {
+        return timestamp_failure("invalid_time");
+    }
+    var milli: int64 = 0;
+    var i: int32 = 19;
+    if ((data[i] as int32) == 46) {
+        i += 1;
+        const first = i;
+        var weight: int64 = 100;
+        while (i < size) {
+            const c = data[i] as int64;
+            if (c < 48 || c > 57) { break; }
+            if (weight == 0) { return timestamp_failure("fraction_precision"); }
+            milli += (c - 48) * weight;
+            weight = weight / 10;
+            i += 1;
+        }
+        if (i == first) { return timestamp_failure("invalid_fraction"); }
+    }
+    const width = size - i;
+    var offset: int32 = 0;
+    if (width == 1 && (data[i] as int32) == 90) {
+        offset = 0;
+    } else if (width == 6) {
+        const sign = data[i] as int32;
+        const hours = iso_digits(data, i + 1, 2);
+        const minutes = iso_digits(data, i + 4, 2);
+        if ((sign != 43 && sign != 45) || (data[i + 3] as int32) != 58 ||
+            hours < 0 || hours > 23 || minutes < 0 || minutes > 59) {
+            return timestamp_failure("invalid_offset");
+        }
+        offset = (hours * 60 + minutes) as int32;
+        if (sign == 45) {
+            if (offset == 0) { return timestamp_failure("unknown_offset"); }
+            offset = -offset;
+        }
+    } else {
+        return timestamp_failure("invalid_offset");
+    }
+    const epoch = epoch_of_at(year, month, day, hour, minute, second, offset) + milli;
+    return new TimestampResult { ok: true, code: "", epoch_ms: epoch, offset_minutes: offset };
+}

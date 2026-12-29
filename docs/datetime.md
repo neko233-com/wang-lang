@@ -162,3 +162,15 @@ wang run examples/StdlibDatetimeCron.wang
 wang test crates/wang-core/stdlib/tests/DateTime.test.wang --strict -j 1
 wang test crates/wang-core/stdlib/tests/DateTime.test.wang --native --strict -j 1
 ```
+
+## Recoverable RFC 3339 millisecond wire subset
+
+`try_parse_rfc3339(text) -> TimestampResult` is a strict fixed-width wire input gate for web/game APIs that require an explicit known offset and exact milliseconds. It does not change the broader, panic-on-invalid `parse_iso` spelling and fraction-truncation contract.
+
+- Accepts exactly `YYYY-MM-DDTHH:MM:SS[.f|.ff|.fff](Z|+HH:MM|-HH:MM)`, uppercase T and Z, ASCII Gregorian date (four-digit year 0000..9999), valid month/day, 00..23 hour and 00..59 minute/second. The optional 1..3 decimal digits are right padded to milliseconds, never rounded or truncated. Offset hours 00..23 and minutes 00..59 are accepted; negative zero offset `-00:00` is rejected as unknown instead of conflating it with UTC.
+- The entire text must be 20..29 UTF-8 bytes/ASCII characters; no trimming, implicit timezone, abbreviated offsets, space or lowercase separators, leap seconds, signed/expanded years, or precision beyond three fractional digits. Non-ASCII input is refused by the exact field checks.
+- `TimestampResult` exposes `ok: bool`, `code: string`, `epoch_ms: int64`, `offset_minutes: int32`. Success has empty code and exact UTC epoch milliseconds plus the supplied known offset; use `from_epoch_ms_at(epoch_ms, offset_minutes)` to obtain a DateTime. Error has zero epoch and offset, so check ok before reading the data (zero is a valid successful epoch).
+- Error codes: `input_length`, `invalid_date`, `invalid_separator`, `invalid_time`, `invalid_fraction`, `fraction_precision`, `invalid_offset`, `unknown_offset`. Length admission precedes field parsing, so an overlong input is rejected as input_length before deeper syntax diagnostics.
+- No system time, locale, DST or named timezone database used. This is an explicitly restricted RFC 3339 profile, not full support for every legal RFC spelling or leap-second representation.
+
+Focused Mac arm64 acceptance: actual embedded DateTime VM/native each passed 21/21, including every proper prefix of an explicit-offset millisecond timestamp, Gregorian/offset boundaries and legacy parse behavior. Actual CLI source VM, WBC archive and native passed the scoped timestamp fixture.

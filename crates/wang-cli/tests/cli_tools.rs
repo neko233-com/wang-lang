@@ -2128,3 +2128,53 @@ fn main() {
 "#).unwrap();
     compare_vm_archive_native(dir, b"csv bounded export\n");
 }
+
+#[test]
+fn calendar_wire_gate_cron_horizon_vm_archive_native() {
+    let scratch = AppScratch(scratch("cron-bounded-horizon"));
+    let dir = &scratch.0;
+    std::fs::write(dir.join("main.wang"), r#"
+import cron;
+fn main() {
+    const every = cron.parse("* * * * *");
+    const first = every.try_next_after(-1, 1);
+    Assert(first.ok && first.epoch_ms == 0);
+    const all = every.try_next_matches(-1, 3, 3);
+    Assert(all.ok && all.times.Len() == 3 && all.times.Get(2) == 120000);
+    const fail = every.try_next_matches(-1, 3, 2);
+    Assert(!fail.ok && fail.code == "no_match_within_horizon" && fail.times.Len() == 0);
+    const last: int64 = 9223372036854720000;
+    Assert(every.try_next_after(last - 1, 1).epoch_ms == last);
+    Assert(every.try_next_after(last, 1).code == "range_exhausted");
+    const weekly = cron.parse_at("15 0 * * 0,SUN,7", 480);
+    Assert(weekly.try_next_after(1704557700000, 10079).code == "no_match_within_horizon");
+    Assert(weekly.try_next_after(1704557700000, 10080).epoch_ms == 1705162500000);
+    Assert(every.next_after(0) == 60000);
+    Io.Println("cron bounded");
+}
+"#).unwrap();
+    compare_vm_archive_native(dir, b"cron bounded\n");
+}
+
+#[test]
+fn calendar_wire_gate_datetime_rfc3339_vm_archive_native() {
+    let scratch = AppScratch(scratch("datetime-strict-rfc3339"));
+    let dir = &scratch.0;
+    std::fs::write(dir.join("main.wang"), r#"
+import datetime;
+fn main() {
+    const east = datetime.try_parse_rfc3339("1970-01-01T05:30:00.987+05:30");
+    Assert(east.ok && east.epoch_ms == 987 && east.offset_minutes == 330);
+    const west = datetime.try_parse_rfc3339("1969-12-31T18:29:59.9-05:30");
+    Assert(west.ok && west.epoch_ms == -100 && west.offset_minutes == -330);
+    Assert(datetime.try_parse_rfc3339("2023-02-29T00:00:00Z").code == "invalid_date");
+    Assert(datetime.try_parse_rfc3339("2024-01-01T00:00:60Z").code == "invalid_time");
+    Assert(datetime.try_parse_rfc3339("2024-01-01T00:00:00.1234Z").code == "fraction_precision");
+    const unknown = datetime.try_parse_rfc3339("2024-01-01T00:00:00-00:00");
+    Assert(!unknown.ok && unknown.code == "unknown_offset" && unknown.epoch_ms == 0);
+    Assert(datetime.parse_iso("1970-01-01 05:30:00.98765+0530").to_epoch_ms() == 987);
+    Io.Println("rfc3339 checked");
+}
+"#).unwrap();
+    compare_vm_archive_native(dir, b"rfc3339 checked\n");
+}

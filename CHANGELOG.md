@@ -8,6 +8,9 @@
 
 ### Added
 
+- `cron.CronSchedule.try_next_after` and `try_next_matches` expose recoverable strict successor/batch searches with one bounded horizon, no partial results and int64 range exhaustion diagnostics.
+- `datetime.try_parse_rfc3339` validates a strict explicit known-offset millisecond wire subset without silent precision truncation or panic.
+
 - `csvstream.try_encode_rows_limited` provides recoverable whole-page scalar budget admission, rejects invalid rows and limits without partial text, and preserves previous CSV formatting.
 
 - `bigint.try_multiply_limited` and `bigint.try_div_rem_limited` provide recoverable bounded exact arithmetic, rejecting malformed operands, zero division and configured work/input limits without partial results.

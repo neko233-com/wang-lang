@@ -96,3 +96,16 @@ wang run examples\StdlibDatetimeCron.wang
 wang test crates/wang-core/stdlib/tests/Cron.test.wang --strict -j 1
 wang test crates/wang-core/stdlib/tests/Cron.test.wang --strict --native -j 1
 ```
+
+## Recoverable bounded successor and match batches
+
+`CronSchedule.try_next_after(epoch_ms, max_minutes) -> NextResult` searches from the first minute strictly after the containing minute, through at most max_minutes successive minute starts (inclusive). Accepted horizon is 1..2,635,201 minutes, preserving the original five-year upper bound when set to its maximum. Calendar/month/day/hour skips use the same algorithm and fixed offset as the existing method.
+
+`CronSchedule.try_next_matches(epoch_ms, count, max_minutes) -> MatchesResult` returns exactly count ordered matches under **one total horizon** from the initial input; it does not reset the horizon for every match. The accepted count is 0..4,096. A zero count returns a successful empty list under a valid horizon. Neither method mutates the schedule. Use a schedule produced by the existing parser; this is not a recoverable cron-expression parser.
+
+- Successful result has `ok=true` and empty code, with epoch_ms or detached times list. Epoch value zero is valid, so always check ok.
+- `invalid_limit` indicates invalid caller configuration; `no_match_within_horizon` indicates the requested successor or all requested matches cannot be found within the specified window; `range_exhausted` means that the window reached/passed the last representable int64 millisecond minute start and no further match occurred.
+- Failure has `ok=false`, epoch_ms zero or empty times. No partial batch is exposed. Search remains in minute arithmetic until a hit so conversion to milliseconds never wraps. Existing `next_after` retains its previous panic behavior and exact horizon.
+- The horizon and output count bound algorithmic search/result scope, not a latency/deadline or CPU reservation. No named IANA timezone or DST behavior is added.
+
+Focused Mac arm64 acceptance: actual embedded Cron VM/native each passed 15/15, including final range, impossible date and whole-batch refusal. Actual CLI source VM, WBC archive and native passed the scoped Cron fixture.

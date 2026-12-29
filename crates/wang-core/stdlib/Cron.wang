@@ -7,6 +7,30 @@
 // The schedule owns a fixed offset in minutes. Named IANA zones and DST
 // transitions will be layered on top of wang-datetime in a later release.
 
+pub class NextResult {
+    ok: bool;
+    code: string;
+    epoch_ms: int64;
+}
+
+pub class MatchesResult {
+    ok: bool;
+    code: string;
+    times: List<int64>;
+}
+
+fn no_next(code: string) -> NextResult {
+    return new NextResult { ok: false, code: code, epoch_ms: 0 };
+}
+
+fn no_matches(code: string) -> MatchesResult {
+    return new MatchesResult { ok: false, code: code, times: List.New() };
+}
+
+fn valid_horizon(max_minutes: int32) -> bool {
+    return max_minutes >= 1 && max_minutes <= 2635201;
+}
+
 pub class CronSchedule {
     expression: string;
     minutes: List<int64>;
@@ -56,42 +80,35 @@ pub class CronSchedule {
     }
 
     pub fn next_after(epoch_ms: int64) -> int64 {
-        const current: int64 = floor_div(epoch_ms, 60000);
-        // The first strict successor is already above the lower int64-ms bound.
-        // Keep the cursor, horizon and calendar skips in minutes until a hit.
-        var candidate: int64 = current + 1;
-        const limit: int64 = candidate + 5 * 366 * 24 * 60;
-        const last_minute: int64 = 9223372036854775807 / 60000;
-        while (candidate <= limit && candidate <= last_minute) {
-            const local: int64 = candidate + (self.offset_minutes as int64);
-            const days: int64 = floor_div(local, 1440);
-            const rest: int64 = floor_mod(local, 1440);
-            const ymd: [int64] = civil_from_days(days);
-            const year: int64 = ymd[0];
-            const month: int64 = ymd[1];
-            const day: int64 = ymd[2];
-            const hour: int64 = rest / 60;
-            const minute: int64 = rest % 60;
-            if (!self.months.Contains(month)) {
-                candidate = minute_at_start_of_next_month(year, month, self.offset_minutes);
-                continue;
-            }
-            if (!matches_day(self, year, month, day)) {
-                candidate = minute_at_start_of_day(days + 1, self.offset_minutes);
-                continue;
-            }
-            if (!self.hours.Contains(hour)) {
-                candidate += 60 - minute;
-                continue;
-            }
-            if (!self.minutes.Contains(minute)) {
-                candidate += 1;
-                continue;
-            }
-            return candidate * 60000;
-        }
+        const candidate = floor_div(epoch_ms, 60000) + 1;
+        const result = find_next(self, candidate, candidate + 5 * 366 * 24 * 60);
+        if (result.ok) { return result.epoch_ms; }
         Panic("cron: no match within five years for " + self.expression);
         return 0;
+    }
+
+    pub fn try_next_after(epoch_ms: int64, max_minutes: int32) -> NextResult {
+        if (!valid_horizon(max_minutes)) { return no_next("invalid_limit"); }
+        const candidate = floor_div(epoch_ms, 60000) + 1;
+        return find_next(self, candidate, candidate + (max_minutes as int64) - 1);
+    }
+
+    pub fn try_next_matches(epoch_ms: int64, count: int32, max_minutes: int32) -> MatchesResult {
+        if (!valid_horizon(max_minutes) || count < 0 || count > 4096) {
+            return no_matches("invalid_limit");
+        }
+        var candidate = floor_div(epoch_ms, 60000) + 1;
+        const limit = candidate + (max_minutes as int64) - 1;
+        const out: List<int64> = List.New();
+        var i: int32 = 0;
+        while (i < count) {
+            const found = find_next(self, candidate, limit);
+            if (!found.ok) { return no_matches(found.code); }
+            out.Push(found.epoch_ms);
+            candidate = found.epoch_ms / 60000 + 1;
+            i += 1;
+        }
+        return new MatchesResult { ok: true, code: "", times: out };
     }
 
     pub fn next_matches(epoch_ms: int64, count: int64) -> List<int64> {
@@ -105,6 +122,41 @@ pub class CronSchedule {
         }
         return out;
     }
+}
+
+fn find_next(schedule: CronSchedule, first: int64, limit: int64) -> NextResult {
+    var candidate = first;
+    const last_minute: int64 = 9223372036854775807 / 60000;
+    while (candidate <= limit && candidate <= last_minute) {
+        const local: int64 = candidate + (schedule.offset_minutes as int64);
+        const days: int64 = floor_div(local, 1440);
+        const rest: int64 = floor_mod(local, 1440);
+        const ymd: [int64] = civil_from_days(days);
+        const year: int64 = ymd[0];
+        const month: int64 = ymd[1];
+        const day: int64 = ymd[2];
+        const hour: int64 = rest / 60;
+        const minute: int64 = rest % 60;
+        if (!schedule.months.Contains(month)) {
+            candidate = minute_at_start_of_next_month(year, month, schedule.offset_minutes);
+            continue;
+        }
+        if (!matches_day(schedule, year, month, day)) {
+            candidate = minute_at_start_of_day(days + 1, schedule.offset_minutes);
+            continue;
+        }
+        if (!schedule.hours.Contains(hour)) {
+            candidate += 60 - minute;
+            continue;
+        }
+        if (!schedule.minutes.Contains(minute)) {
+            candidate += 1;
+            continue;
+        }
+        return new NextResult { ok: true, code: "", epoch_ms: candidate * 60000 };
+    }
+    if (limit >= last_minute) { return no_next("range_exhausted"); }
+    return no_next("no_match_within_horizon");
 }
 
 pub fn parse(expression: string) -> CronSchedule {

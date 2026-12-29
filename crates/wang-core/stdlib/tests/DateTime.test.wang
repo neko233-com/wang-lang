@@ -197,3 +197,44 @@ fn pattern_fraction_floors_before_the_epoch() {
     AssertEq(datetime.parse(value.format(pattern + "S"), pattern + "S").to_epoch_ms(), -10);
     AssertEq(datetime.parse(value.format(pattern + "SS"), pattern + "SS").to_epoch_ms(), -1);
 }
+
+@Test
+fn DateTimeStrictRfc3339KeepsExactMillisecondsAndKnownOffsets() {
+    const epoch = datetime.try_parse_rfc3339("1970-01-01T00:00:00Z");
+    Assert(epoch.ok && epoch.epoch_ms == 0 && epoch.offset_minutes == 0);
+    const east = datetime.try_parse_rfc3339("1970-01-01T05:30:00.987+05:30");
+    Assert(east.ok && east.epoch_ms == 987 && east.offset_minutes == 330);
+    const west = datetime.try_parse_rfc3339("1969-12-31T18:29:59.9-05:30");
+    Assert(west.ok && west.epoch_ms == -100 && west.offset_minutes == -330);
+    AssertEq(datetime.try_parse_rfc3339("1970-01-01T00:00:00.01+00:00").epoch_ms, 10);
+    const leap = datetime.try_parse_rfc3339("2024-02-29T23:59:59.999Z");
+    Assert(leap.ok && leap.epoch_ms == datetime.parse_iso("2024-02-29T23:59:59.999Z").to_epoch_ms());
+    Assert(datetime.try_parse_rfc3339("0000-02-29T00:00:00Z").ok);
+    Assert(datetime.try_parse_rfc3339("9999-12-31T23:59:59.999-23:59").ok);
+}
+
+@Test
+fn DateTimeStrictRfc3339RejectsAmbiguityAndNeverSilentlyTruncates() {
+    AssertEq(datetime.try_parse_rfc3339("2023-02-29T00:00:00Z").code, "invalid_date");
+    AssertEq(datetime.try_parse_rfc3339("2024-04-31T00:00:00Z").code, "invalid_date");
+    AssertEq(datetime.try_parse_rfc3339("2024-01-01 00:00:00Z").code, "invalid_separator");
+    AssertEq(datetime.try_parse_rfc3339("2024-01-01T24:00:00Z").code, "invalid_time");
+    AssertEq(datetime.try_parse_rfc3339("2024-01-01T00:00:60Z").code, "invalid_time");
+    AssertEq(datetime.try_parse_rfc3339("2024-01-01T00:00:00.Z").code, "invalid_fraction");
+    AssertEq(datetime.try_parse_rfc3339("2024-01-01T00:00:00.1234Z").code, "fraction_precision");
+    AssertEq(datetime.try_parse_rfc3339("2024-01-01T00:00:00-00:00").code, "unknown_offset");
+    AssertEq(datetime.try_parse_rfc3339("2024-01-01T00:00:00+24:00").code, "invalid_offset");
+    AssertEq(datetime.try_parse_rfc3339("2024-01-01T00:00:00+0530").code, "invalid_offset");
+    AssertEq(datetime.try_parse_rfc3339("2024-01-01T00:00:00z").code, "invalid_offset");
+    AssertEq(datetime.try_parse_rfc3339("2024-01-01T00:00:00").code, "input_length");
+    const wire = "1970-01-01T05:30:00.987+05:30";
+    var cut: int32 = 0;
+    while (cut < wire.Len()) {
+        Assert(!datetime.try_parse_rfc3339(wire.Substr(0, cut)).ok);
+        cut += 1;
+    }
+    Assert(!datetime.try_parse_rfc3339("1970-01-01T00:00:00🧾").ok);
+    const bad = datetime.try_parse_rfc3339("1970-01-01T00:00:00-00:00");
+    Assert(!bad.ok && bad.epoch_ms == 0 && bad.offset_minutes == 0);
+    AssertEq(datetime.parse_iso("1970-01-01 05:30:00.98765+0530").to_epoch_ms(), 987);
+}

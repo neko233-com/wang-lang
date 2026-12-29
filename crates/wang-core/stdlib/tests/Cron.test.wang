@@ -149,3 +149,50 @@ fn calendar_skips_at_fixed_offsets_near_the_endpoints() {
     AssertEq(cron.next_at("5 9 * MAY MON", low, -480), -9223372036767300000);
     AssertEq(cron.next_at("20 6 * AUG MON", high - 2160000000, 345), 9223372035707700000);
 }
+
+@Test
+fn CronRecoverableHorizonPreservesStrictMinutesAndFixedOffsets() {
+    const every = cron.parse("* * * * *");
+    const first = every.try_next_after(-1, 1);
+    Assert(first.ok && first.epoch_ms == 0 && first.code == "");
+    AssertEq(every.try_next_after(-60001, 1).epoch_ms, -60000);
+    AssertEq(every.try_next_after(0, 1).epoch_ms, 60000);
+    AssertEq(every.try_next_after(0, 0).code, "invalid_limit");
+    AssertEq(every.try_next_after(0, 2635202).code, "invalid_limit");
+    const weekly = cron.parse_at("15 0 * * 0,SUN,7", 480);
+    const when: int64 = 1704557700000;
+    AssertEq(weekly.try_next_after(when - 1, 1).epoch_ms, when);
+    AssertEq(weekly.try_next_after(when, 10079).code, "no_match_within_horizon");
+    AssertEq(weekly.try_next_after(when, 10080).epoch_ms, 1705162500000);
+    const leap = cron.parse("0 0 29 FEB *");
+    Assert(leap.try_next_after(1704067200000, 84960).ok);
+    AssertEq(leap.try_next_after(1704067200000, 84959).code, "no_match_within_horizon");
+    AssertEq(cron.parse("0 0 31 FEB *").try_next_after(1704067200000, 2635201).code, "no_match_within_horizon");
+}
+
+@Test
+fn CronBoundedBatchHasOneTotalHorizonAndNoPartialResults() {
+    const each = cron.parse("* * * * *");
+    const three = each.try_next_matches(-1, 3, 3);
+    Assert(three.ok && three.times.Len() == 3);
+    AssertEq(three.times.Get(0), 0);
+    AssertEq(three.times.Get(1), 60000);
+    AssertEq(three.times.Get(2), 120000);
+    const fail = each.try_next_matches(-1, 3, 2);
+    Assert(!fail.ok && fail.code == "no_match_within_horizon" && fail.times.Len() == 0);
+    Assert(each.try_next_matches(-1, 0, 1).ok);
+    AssertEq(each.try_next_matches(-1, -1, 1).code, "invalid_limit");
+    AssertEq(each.try_next_matches(-1, 4097, 5000).code, "invalid_limit");
+    AssertEq(each.try_next_matches(-1, 4096, 1).code, "no_match_within_horizon");
+    const low: int64 = -9223372036854775807 - 1;
+    const last: int64 = 9223372036854720000;
+    AssertEq(each.try_next_after(low, 1).epoch_ms, -last);
+    AssertEq(each.try_next_after(last - 1, 1).epoch_ms, last);
+    const end = each.try_next_after(last, 1);
+    Assert(!end.ok && end.code == "range_exhausted" && end.epoch_ms == 0);
+    const batch_end = each.try_next_matches(last - 1, 2, 2);
+    Assert(!batch_end.ok && batch_end.code == "range_exhausted" && batch_end.times.Len() == 0);
+    const either = cron.parse("0 9 1 * 7");
+    const first_sunday = either.try_next_after(1704067200000, 7 * 24 * 60);
+    AssertEq(first_sunday.epoch_ms, 1704099600000);
+}
