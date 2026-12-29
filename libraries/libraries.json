@@ -1,7 +1,7 @@
 {
   "version": 2,
   "published": true,
-  "note": "Catalog metadata is not a verification result. Local working copies can differ from tags and local_only entries can be absent. External publication evidence is exclusive: tagged entries have a nonempty tag, main-only public entries have tag:null and an exact published_main commit, and local_only:true entries have tag:null and no published_main. Published main is a reviewed snapshot, not a tag/release; sync clones or pulls the floating default branch. Local-only entries can be absent, and the version lives in each library's own wang.toml. The packages in builtin_packages are built-in packages embedded in the compiler, not external libraries; legacy copies under libraries/wang-datetime, libraries/wang-cron and libraries/wang-cli are frozen mirrors and are not synced.",
+  "note": "Catalog metadata is not a verification result. Local working copies can differ from tags and local_only entries can be absent. External publication evidence is exclusive: tagged entries have a nonempty tag, public main-snapshot entries have tag:null and an exact published_main commit, and local_only:true entries have tag:null and no published_main. Published main is a reviewed snapshot, not a tag/release; earlier public tags are not moved or deleted; sync clones or pulls the floating default branch. Local-only entries can be absent, and the version lives in each library's own wang.toml. The packages in builtin_packages are built-in packages embedded in the compiler, not external libraries; legacy copies under libraries/wang-datetime, libraries/wang-cron and libraries/wang-cli are frozen mirrors and are not synced.",
   "builtin_packages": [
     {
       "name": "baseenc",
@@ -349,21 +349,25 @@
       "name": "wang-redis",
       "path": "libraries/wang-redis",
       "remote": "https://github.com/neko233-com/wang-redis.git",
-      "tag": "v0.1.0",
+      "tag": null,
       "status": "implemented",
-      "aot": true,
-      "tests": 6,
-      "description": "RESP2 Redis client for native Wang: strings, hashes, lists, keys, scan, pipeline, auth, select"
+      "aot": "partial",
+      "tests": 10,
+      "description": "RESP2 client and single-primary lease/fencing/idempotency; no TLS, cluster or automatic failover",
+      "published_main": "11440a708226c9d07c1aa769a7b1ea3dab8c37c8",
+      "local_only": false
     },
     {
       "name": "wang-mysql",
       "path": "libraries/wang-mysql",
       "remote": "https://github.com/neko233-com/wang-mysql.git",
-      "tag": "v0.1.0-alpha.1",
+      "tag": null,
       "status": "partial",
       "aot": "partial",
-      "tests": 8,
-      "description": "Working tree: text queries, prepared statements, transactions and binary results; no TLS or full SHA-2 authentication"
+      "tests": 6,
+      "description": "MySQL text queries, SQL builders, one-shot prepared DML and transactions; real MariaDB VM/native fixture, no binary result sets, Oracle MySQL or TLS",
+      "published_main": "7efb614a481863119a04931adbb7521dcbaf968b",
+      "local_only": false
     },
     {
       "name": "wang-cache",
@@ -389,34 +393,37 @@
       "name": "wang-orm",
       "path": "libraries/wang-orm",
       "remote": "https://github.com/neko233-com/wang-orm.git",
-      "tag": "v0.1.0",
+      "tag": null,
       "local_only": false,
       "status": "partial",
-      "aot": true,
-      "tests": 6,
-      "description": "Metadata-driven ORM: entity metadata, DDL, add-only migrations, CRUD SQL, sessions over wang-pg/wang-mysql, raw SQL"
+      "aot": "partial",
+      "tests": 9,
+      "description": "Metadata SQL builders, add-only migrations and bound statement descriptors; no live DB transaction adapter or relational mapping",
+      "published_main": "a6919c7ea70678f3691739544f9c15e9ba4ba086"
     },
     {
       "name": "wang-pg",
       "path": "libraries/wang-pg",
       "remote": "https://github.com/neko233-com/wang-pg.git",
-      "tag": "v0.1.0",
+      "tag": null,
       "local_only": false,
       "status": "partial",
-      "aot": true,
-      "tests": 6,
-      "description": "PostgreSQL wire client: startup, SCRAM-SHA-256, simple query text results; no TLS or extended protocol"
+      "aot": "partial",
+      "tests": 11,
+      "description": "PostgreSQL simple and bound extended queries, local trust sessions and transactions; SCRAM vectors only, no authenticated remote or TLS",
+      "published_main": "b77bfee9be3ae77c27917940c68325a1e2414f1c"
     },
     {
       "name": "wang-kafka",
       "path": "libraries/wang-kafka",
       "remote": "https://github.com/neko233-com/wang-kafka.git",
-      "tag": "v0.1.0",
+      "tag": null,
       "local_only": false,
       "status": "partial",
-      "aot": true,
-      "tests": 7,
-      "description": "Kafka wire codec: big-endian/varint primitives, CRC32C, request frames (ApiVersions, Metadata, Produce, Fetch), record batch v2, response decoding; no TCP client"
+      "aot": "partial",
+      "tests": 17,
+      "description": "Bounded TCP Kafka v2 record batches, durable produce and typed fetch; loopback wire proof, no real cluster/TLS/idempotent producer",
+      "published_main": "9cfdb5533378f61930b651218ca58e29d3bc54b0"
     },
     {
       "name": "wang-jwt",
@@ -465,12 +472,13 @@
       "name": "wang-prometheus",
       "path": "libraries/wang-prometheus",
       "remote": "https://github.com/neko233-com/wang-prometheus.git",
-      "tag": "v0.1.0",
+      "tag": null,
       "local_only": false,
       "status": "implemented",
-      "aot": true,
-      "tests": 5,
-      "description": "Prometheus text-format registry: counters, gauges, histograms, labels, deterministic render"
+      "aot": "partial",
+      "tests": 11,
+      "description": "Prometheus registry, deterministic families/histograms and scrape response; offline scrape-response test, no distributed collection",
+      "published_main": "fce62f96c9803e8abb5b0cbee929ee320b492c31"
     },
     {
       "name": "wang-bytemsg233",
@@ -591,12 +599,13 @@
       "name": "wang-otel",
       "path": "libraries/wang-otel",
       "remote": "https://github.com/neko233-com/wang-otel.git",
-      "tag": "v0.1.0",
+      "tag": null,
       "local_only": false,
       "status": "partial",
-      "aot": true,
-      "tests": 5,
-      "description": "Minimal OTEL metrics (counter/gauge/histogram) and spans with OTLP-ish JSON serializer; OTLP network export is [partial], no socket opened"
+      "aot": "partial",
+      "tests": 11,
+      "description": "OpenTelemetry metrics/spans, exact Int64 OTLP JSON and loopback HTTP export; no real collector/TLS",
+      "published_main": "4cc0d61ee8d0d4ed36aa3526a57a5bcda2480e8c"
     },
     {
       "name": "wang-timeutil",
@@ -622,34 +631,37 @@
       "name": "wang-http",
       "path": "libraries/wang-http",
       "remote": "https://github.com/neko233-com/wang-http.git",
-      "tag": "v0.1.0",
+      "tag": null,
       "local_only": false,
       "status": "partial",
-      "aot": true,
-      "tests": 5,
-      "description": "HTTP request/response builders, segment router and request descriptors; offline-testable, does not open a live socket"
+      "aot": "partial",
+      "tests": 26,
+      "description": "HTTP client loopback transport, server response/router helpers, strict framing and same-origin redirects; no TLS or complete production server",
+      "published_main": "b416691093e26ec7a33461a2564acf5c4e35e32e"
     },
     {
       "name": "wang-protobuf",
       "path": "libraries/wang-protobuf",
       "remote": "https://github.com/neko233-com/wang-protobuf.git",
-      "tag": "v0.1.0",
+      "tag": null,
       "local_only": false,
       "status": "partial",
-      "aot": true,
-      "tests": 5,
-      "description": "Pure Wang proto3 wire-format codec: varint/zigzag/fixed/length-delimited/message/packed repeated/unknown skip; no schema or float-bit conversion"
+      "aot": "partial",
+      "tests": 9,
+      "description": "Proto3 wire codec, full unsigned/signed bit preservation, malformed wire rejection; dependency locked at canonical wang-bytes commit, no schema compiler",
+      "published_main": "804bfc3f65f86f2b2292c3a4b2f49edf7e25feae"
     },
     {
       "name": "wang-mongo",
       "path": "libraries/wang-mongo",
       "remote": "https://github.com/neko233-com/wang-mongo.git",
-      "tag": "v0.1.0",
+      "tag": null,
       "local_only": false,
       "status": "partial",
-      "aot": true,
-      "tests": 2,
-      "description": "BSON document codec and plaintext MongoDB OP_MSG client (ping/hello/insert/find/count/delete); no TLS/SCRAM/update/cursor"
+      "aot": "partial",
+      "tests": 4,
+      "description": "Signed BSON values and plaintext MongoDB OP_MSG client, correlation checks; no TLS/SCRAM/cursor management",
+      "published_main": "b111274d1e382d21f7f2a6a6bb8c712b62cf6b84"
     },
     {
       "name": "wang-crypto",
@@ -733,12 +745,12 @@
       "path": "libraries/wang-nats",
       "remote": "https://github.com/neko233-com/wang-nats.git",
       "tag": null,
-      "published_main": "f9a90a8e392439523c86c1d9d8cd450e558d1c4e",
+      "published_main": "ce43f5a6b7bfdc7a03e8a52c6a1bd1d00489abb8",
       "local_only": false,
       "status": "partial",
       "aot": "partial",
-      "tests": 8,
-      "description": "Bounded synchronous Core NATS client and binary-safe wire codec; local TCP peer only, no real broker, TLS/auth or JetStream"
+      "tests": 10,
+      "description": "Bounded synchronous Core NATS client with 8 KiB carry and binary-safe frames; local TCP peer only, no real broker, TLS/auth or JetStream"
     },
     {
       "name": "wang-elasticsearch",
@@ -769,12 +781,12 @@
       "path": "libraries/wang-jobs",
       "remote": "https://github.com/neko233-com/wang-jobs.git",
       "tag": null,
-      "published_main": "d480500e283bbf55a2c8a9ff81f73e8891920d55",
+      "published_main": "dffe464d843431ff461396d123cc2dc33677598a",
       "local_only": false,
       "status": "partial",
       "aot": "partial",
-      "tests": 5,
-      "description": "Single-owner in-memory jobs with idempotency, lease and retry limits; no durable/distributed scheduler"
+      "tests": 7,
+      "description": "Single-owner memory queue with lease heartbeat, fencing tokens, idempotency and retry limits; no durable/distributed scheduler"
     },
     {
       "name": "wang-ai",
@@ -811,6 +823,30 @@
       "aot": "partial",
       "tests": 7,
       "description": "Typed HTTP query parameters and bounded TSV column batches; local mock only, no real authenticated server"
+    },
+    {
+      "name": "wang-websocket",
+      "path": "libraries/wang-websocket",
+      "remote": "https://github.com/neko233-com/wang-websocket.git",
+      "tag": null,
+      "published_main": "2528507e7c446e77e8528594f1727f3070dac65a",
+      "local_only": false,
+      "status": "partial",
+      "aot": "partial",
+      "tests": 7,
+      "description": "RFC 6455 handshake key, role-aware frame codec, fragmentation and UTF-8 validation; no production transport/session"
+    },
+    {
+      "name": "wang-bytes",
+      "path": "libraries/wang-bytes",
+      "remote": "https://github.com/neko233-com/wang-bytes.git",
+      "tag": null,
+      "published_main": "44e15f7b388dbb69010033fe22d0ef0464b548de",
+      "local_only": false,
+      "status": "partial",
+      "aot": "partial",
+      "tests": 1,
+      "description": "Pure Wang hex byte readers/writers with signed and unsigned endian helpers"
     }
   ]
 }

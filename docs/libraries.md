@@ -96,7 +96,7 @@ branches, and local paths, so the parent repository only needs a catalog.
 
 ### Catalog
 
-The current machine-readable catalog has 43 rows; use [libraries.json](../libraries/libraries.json) for current publication metadata. The historical rows below retain older descriptions and labels. This table is not a test report. A `local-only` entry may be absent from a checkout. See the verification section for current working-copy evidence; tags do not include unpublished edits.
+The current machine-readable catalog has 45 rows; use [libraries.json](../libraries/libraries.json) for current publication metadata. The historical rows below retain older descriptions and labels. This table is not a test report. A `local-only` entry may be absent from a checkout. See the verification section for current working-copy evidence; tags do not include unpublished edits.
 
 | Repository | Tag | Status | Interpreter | AOT | Purpose |
 |---|---|---|---|---|---|
@@ -166,9 +166,9 @@ fn main() {
 private registry and no opaque protocol; any reachable Git server works,
 including an intranet Gitea/GitLab.
 
-### Current public main-only entries (2026-12-28)
+### Historical first public main-only entries (2026-12-28)
 
-The following seven entries are public, default branch main, with exact
+The following seven entries were first verified public, default branch main, with exact
 reviewed main commit evidence and no published catalog release tag. The
 partial status and partial AOT flag are intentional: scoped macOS VM/native
 unit and localhost receipts are not complete production, standalone AOT
@@ -186,10 +186,10 @@ smoke, actual service or cross-platform gates. See the
 | [wang-clickhouse 218f251c](https://github.com/neko233-com/wang-clickhouse/commit/218f251cf208799a64a1af0f92858c465b7f323f) | 7 / 7 | Typed HTTP parameters, TSV batches and local telemetry mock; no actual authenticated service. |
 
 Catalog publication is exclusive: a tagged row has a nonempty tag and no
-published_main field; a public main-only row has tag:null, local_only:false
+published_main field; a public main-snapshot row has tag:null, local_only:false
 (or omitted) and a nonzero lowercase 40-hex published_main commit; a local-only
 row has local_only:true, tag:null and no published_main. The main-only hash is
-a snapshot, not a tag or release. Existing sync scripts intentionally clone
+a snapshot, not a tag or release. Historical tags are not moved or deleted. Existing sync scripts intentionally clone
 the floating default branch and optionally fast-forward; they do not check
 out the catalog pin. For reproducibility use an explicitly commit-pinned
 dependency/lock or independent reviewed checkout. The source preflight accepts
@@ -392,3 +392,37 @@ rejections. These are working-tree results, **not** features verified at the tag
   provides rendering primitives, not a raw-mode event loop like Bubble Tea's
   `Program`; keyboard/mouse input and alternate-screen lifecycle are planned.
 
+
+
+### Canonical backend main snapshots (2026-12-29)
+
+These exact source revisions were verified on the Mac arm64 current canonical
+Wang compiler, using the targeted strict VM and native library test suites.
+The catalog now contains 45 rows. Covered older tagged repositories select the
+new exact main snapshot for source admission; historic tags are unchanged.
+This is a reviewed source pin and scoped test record, not a release tag,
+folded cross-platform gate, performance claim or full production sign-off.
+There were 139 cases per lane across the 14 changed libraries, plus read-only
+Config 5/5 and AI 8/8 per lane. The separate current MySQL fixture passed both
+VM and standalone native AOT against fresh disposable MariaDB 11.8.10 instances
+(384 MiB/one CPU, dynamic loopback port). Earlier live-service receipts remain
+separate. gRPC is not a current canonical acceptance: its pinned JSON tag still
+uses legacy declarations; an existing local JSON ownership/parser rewrite
+was left untouched.
+
+| Library / verified main pin | Strict VM / native | Boundary |
+|---|---:|---|
+| [wang-nats ce43f5a](https://github.com/neko233-com/wang-nats/commit/ce43f5a6b7bfdc7a03e8a52c6a1bd1d00489abb8) | 10 / 10 | Bounded synchronous Core NATS client with 8 KiB carry and binary-safe frames; local TCP peer only, no real broker, TLS/auth or JetStream. |
+| [wang-mysql 7efb614](https://github.com/neko233-com/wang-mysql/commit/7efb614a481863119a04931adbb7521dcbaf968b) | 6 / 6 | MySQL text queries, SQL builders, one-shot prepared DML and transactions; real MariaDB VM/native fixture, no binary result sets, Oracle MySQL or TLS. |
+| [wang-pg b77bfee](https://github.com/neko233-com/wang-pg/commit/b77bfee9be3ae77c27917940c68325a1e2414f1c) | 11 / 11 | PostgreSQL simple and bound extended queries, local trust sessions and transactions; SCRAM vectors only, no authenticated remote or TLS. |
+| [wang-redis 11440a7](https://github.com/neko233-com/wang-redis/commit/11440a708226c9d07c1aa769a7b1ea3dab8c37c8) | 10 / 10 | RESP2 client and single-primary lease/fencing/idempotency; no TLS, cluster or automatic failover. |
+| [wang-mongo b111274](https://github.com/neko233-com/wang-mongo/commit/b111274d1e382d21f7f2a6a6bb8c712b62cf6b84) | 4 / 4 | Signed BSON values and plaintext MongoDB OP_MSG client, correlation checks; no TLS/SCRAM/cursor management. |
+| [wang-kafka 9cfdb55](https://github.com/neko233-com/wang-kafka/commit/9cfdb5533378f61930b651218ca58e29d3bc54b0) | 17 / 17 | Bounded TCP Kafka v2 record batches, durable produce and typed fetch; loopback wire proof, no real cluster/TLS/idempotent producer. |
+| [wang-http b416691](https://github.com/neko233-com/wang-http/commit/b416691093e26ec7a33461a2564acf5c4e35e32e) | 26 / 26 | HTTP client loopback transport, server response/router helpers, strict framing and same-origin redirects; no TLS or complete production server. |
+| [wang-websocket 2528507](https://github.com/neko233-com/wang-websocket/commit/2528507e7c446e77e8528594f1727f3070dac65a) | 7 / 7 | RFC 6455 handshake key, role-aware frame codec, fragmentation and UTF-8 validation; no production transport/session. |
+| [wang-orm a6919c7](https://github.com/neko233-com/wang-orm/commit/a6919c7ea70678f3691739544f9c15e9ba4ba086) | 9 / 9 | Metadata SQL builders, add-only migrations and bound statement descriptors; no live DB transaction adapter or relational mapping. |
+| [wang-otel 4cc0d61](https://github.com/neko233-com/wang-otel/commit/4cc0d61ee8d0d4ed36aa3526a57a5bcda2480e8c) | 11 / 11 | OpenTelemetry metrics/spans, exact Int64 OTLP JSON and loopback HTTP export; no real collector/TLS. |
+| [wang-prometheus fce62f9](https://github.com/neko233-com/wang-prometheus/commit/fce62f96c9803e8abb5b0cbee929ee320b492c31) | 11 / 11 | Prometheus registry, deterministic families/histograms and scrape response; offline scrape-response test, no distributed collection. |
+| [wang-bytes 44e15f7](https://github.com/neko233-com/wang-bytes/commit/44e15f7b388dbb69010033fe22d0ef0464b548de) | 1 / 1 | Pure Wang hex byte readers/writers with signed and unsigned endian helpers. |
+| [wang-protobuf 804bfc3](https://github.com/neko233-com/wang-protobuf/commit/804bfc3f65f86f2b2292c3a4b2f49edf7e25feae) | 9 / 9 | Proto3 wire codec, full unsigned/signed bit preservation, malformed wire rejection; dependency locked at canonical wang-bytes commit, no schema compiler. |
+| [wang-jobs dffe464](https://github.com/neko233-com/wang-jobs/commit/dffe464d843431ff461396d123cc2dc33677598a) | 7 / 7 | Single-owner memory queue with lease heartbeat, fencing tokens, idempotency and retry limits; no durable/distributed scheduler. |
