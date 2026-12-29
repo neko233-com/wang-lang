@@ -147,13 +147,13 @@ Actual final Wang 1.0.10 CLI SHA-256
   isolated Mongo7 server and independent trust peer. These are separate
   scoped backend receipts, not complete network production proof.
 
-### Apple arm64 stock prototype
+### Historical initial Apple arm64 stock prototype
 
 Exact public source `f9141c3461002a5f1f6a4e245fe933f5b0485180`,
 compiler `037f6ff89647373cc6090660c3b673995d71405ddccaf30f8168ab1c83b58864`,
 asset `37ff281585e9a382f86ddda10a45fb548451cf52104c0a3182ce6081fdecf23d`.
-Current provider is `in-tree-macho-experimental` with a compiler-owned
-template, bounded checked object relocations/import fixups and internal
+At that stage the provider was `in-tree-macho-experimental` with a compiler-owned
+fixed-slot template, bounded checked object relocations/import fixups and internal
 ad-hoc signature, PIE declaration and only OS libSystem. No redistribution
 of proprietary SDK stubs; the maintainer release input is separate from
 user program linking. Actual Mac arm64 macOS 27.3 empty-PATH/fresh-HOME
@@ -252,3 +252,16 @@ no replay (bad CA/name/ALPN/plaintext zero app bytes); H3 same-stack
 one real request/response recovery only on this asset. Full earlier H3
 lifecycle/drain receipt belongs to the initial asset. No duplicate execution
 after exact byte equality, no physical x64 throughput/production claim.
+
+
+## Apple arm64 scalable stock0 provider
+
+The existing `in-tree-macho-experimental` provider now replaces the former fixed 64KiB per-section template (no fallback). The current [arm64 release receipt](../crates/wang-aot/assets/runtime-arm64-macos.release.json) has exact asset SHA-256 `2a63b578d1415d696f40f45d2058e5182b98f1c159987597b9892b2eda5c2da5`, source manifest `0b02731f46721bcf74b9adeaf35e201a9d788f164fa1f12cc4ec5e341038ec66`, renderer `441864e222a207223691b6323fd58a78c3bc25b566a58923a37a9ba8bf423b43`, unchanged exact notice `43330e2385dfeb2b0eb9056889ffee7346dedfa6a990b813ee94857452b11b32`. Maintainer-only Apple clang21.0.0 explicit chained-fixup deployment target macOS12 (declaration, not physical version12 proof); repeat link byte-identical, only OS libSystem import, no redistributed proprietary SDK stubs or private maintainer paths.
+
+Three separate RX/RO/RW user segments start as 16KiB physical placeholder pages at fixed image-relative sparse virtual gaps (4MiB maximum each), with explicit following LinkEdit gap. The template is only 296,752 bytes versus prior 461,808, not a larger fixed padded image. The in-process writer measures actual object sections and notice, grows page-rounded file extents only as needed, checks disjoint file/VM segment ranges/protections, exact load-command kinds and LinkEdit bounds, no dyld fixups in user/LinkEdit segments, valid runtime entry branch, checked BR26 executable targets and paired local GOT page/offset relaxation. Reject unsupported relocations, malformed object/asset/over-capacity before publication. Check original ad-hoc CodeDirectory pages, update exact file/LinkEdit offsets and reconstruct all SHA256 page hashes/CodeDirectory lengths internally; keep runtime __TEXT executable metadata fixed and verify final signature again. No host codesign, linker or SDK use in user build. Still bounded 4MiB per section and existing supported Cranelift relocation subset; not general native objects/absolute-pointer/unwind or complete Apple provider parity.
+
+Actual compiler `4cbf3d6fc4c6be2be0097baa5301ec66750ab8fe5ea922af9f2a20d4e21d5295`: focused AOT3/3 (genuine >80KiB Cranelift section deterministic output and rejection, executable metadata checks); independent clean Mac build sandbox denied arbitrary external exec/network/original caches, zero guard invocations/sample children, Hello/TCP/entropy3/3 and genuine 81,922-byte source literal1/1. Each basic standalone physical arm64 macOS27.3 artifact is 296,752 bytes (72 signed pages; exact hashes a5c08f70 / 91f7f854 / d1c674ae), large literal 379,312B SHA `94c5dbffa091298f3154392629e150cef054342c3595339e2e29c9314fc39151` (92 signed pages, actual user RO96KiB, RX/RW16KiB), all PIE, only OS libSystem, no W+X/NX stack, exact notices and independent `codesign --verify --strict` after linking. Physical actual empty-PATH/fresh-HOME all four outputs correct and targeted native `@Test` arithmetic1/1.
+
+Independent isolated scalable layout feasibility previously exercised actual ASLR two different runtime image slides with fixed relative RX4MiB, genuine Cranelift Noto A/CJK glyph source object (actual text48,076 bytes; dynamic signed result322KiB and exact glyph digests/advance), and explicitly synthetic padding of genuine TCP object across all three sections to final693,040B, exact TCP behavior and RO sentinel. Six malformed fixture rejections (signature hash, W+X, entry, user dyld fixup, unsupported relocation, >4MiB capacity) emitted no output. First too-large virtual spacing caused maintainer ld compact-unwind 24-bit limit and was corrected with scoped 4MiB gaps before release; no false success claimed.
+
+Previously failed real pure application capacity gates now pass on the exact frozen scalable compiler: OpenSpine installed updater [public receipt](https://github.com/neko233-com/wang-gui/blob/fa77fcb8a0524e02698d8486526ca7b7db1cec3d/updater/README.md), exact source-file SHA `905a12d8ffe21aab1510241549682b9b740ff2e271d7a95301c759b983bfacfb`, v3 dependency lock SHA `9733bb682f87c640c71d9ab7287f7dba02a2a60a8b720774a1e35cb935fe5073` (GUI `a2cf06607acd40e45d482858a822c458a0b07142`, installer `cb3653704d43c15dfbd3b08244ef902e03239963`), native5/5 clean HOME/PATH empty, 419KiB Mach-O SHA `7a2712c80ff7657f3308a3aadcfb3c72add9328fed8866f1e2239edaf0beffdd`, exact same draw/hit/dialog/action digests as VM. Independent installer CLI source `e56a8b5`, native read-only synthetic gate20/20 including shell sibling path spaces, input hashes unchanged, arm64 Mach-O `d25a7b4ef4b7c1481c836e479340cdbf5efdc096da6bc7a2265042a862d5629f`. No actual install, OS GUI/GPU, stock secure protocol provider, earlier macOS hardware, or formal all-platform signoff claimed.

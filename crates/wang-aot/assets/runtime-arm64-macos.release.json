@@ -1,13 +1,17 @@
 {
-  "asset_sha256": "37ff281585e9a382f86ddda10a45fb548451cf52104c0a3182ce6081fdecf23d",
+  "asset_sha256": "2a63b578d1415d696f40f45d2058e5182b98f1c159987597b9892b2eda5c2da5",
   "notices_sha256": "43330e2385dfeb2b0eb9056889ffee7346dedfa6a990b813ee94857452b11b32",
-  "source_manifest_sha256": "6bd9e262acebd63b400c29a9f13726425bc74bf4024e31f3d9a000b6b5dcf327",
+  "source_manifest_sha256": "0b02731f46721bcf74b9adeaf35e201a9d788f164fa1f12cc4ec5e341038ec66",
   "toolchain": "Apple clang version 21.0.0 (clang-2100.5.3.3)",
   "minimum_macos": "12.0 (deployment target only; physical earlier versions unverified)",
-  "slots_bytes_each": 65536,
+  "layout": "sparse-virtual-user-segments/1",
+  "slots_bytes_each": 16384,
+  "virtual_slot_capacity_bytes_each": 4194304,
+  "repeat_link_equal": true,
+  "renderer_sha256": "441864e222a207223691b6323fd58a78c3bc25b566a58923a37a9ba8bf423b43",
   "system_imports": [
     "/usr/lib/libSystem.B.dylib"
   ],
   "sdk_stubs_redistributed": false,
-  "scope": "Apple arm64 PIE bounded stock template; no user toolchain dependency; release-time only"
+  "scope": "Apple arm64 PIE scalable sparse virtual slots; file grows only with actual sections; no user toolchain dependency; release-time only"
 }

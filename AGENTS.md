@@ -13,7 +13,7 @@
 - **Git 源码获取例外（2026-12-29 用户明确）**：CWANG=0 禁止的是用户环境的代码编译器、链接器、SDK、工具链及非官方 C 依赖；允许包管理器为显式 Git 依赖使用配置的已安装 Git（包括 `wang build` 对已锁定安装源码的归属校验），按现有 URL／commit／lock／缓存归属与隔离认证契约精确获取源码，不得自动安装 Git、绕过源码校验或把 Git 作为普通本地构建工具链。无依赖本地构建仍无需 Git；安装依赖的验收只按需要显式放行 Git，其他外部编译器、链接器、下载器和工具发现继续禁止。
 - **官方模块全量落地**：用 `scripts/sync-libraries.ps1` 拉取 `libraries/libraries.json` 中可访问的官方外部库到兄弟目录 `libraries/<name>`；所有库迁到最新 Wang 语法（`@Test`、`if (cond)`、PascalCase API、`.test.wang`），并跑 VM、native、AOT 三模式全功能套件；单个数字输出或只跑一个用例不算验收。
 - **无 legacy**：旧写法、旧 API、旧测试命名一律升级；不保留兼容分支。嵌入 C ABI（`wang-embed`）同样只留当前版本（当前 v2），不保留旧版结构/入口/版本探测兼容双轨；直到 1.0.0 第一版正式语言前，不背历史包袱。
-- **Kiri 即真机**：Kiri 容器（`linux/amd64`、MinGW/Wine 等）的验证结果按对应 Linux/Windows x86_64 真机验证记账，不因物理硬件再标“未验证”。
+- **Kiri 以实际 guest 目标作为执行验收**：用户 Linux 跨平台验收目标为 `linux/amd64`（x64），Kiri 实际 ARM64 物理宿主执行 amd64 兼容 guest，真实 guest 执行按目标架构证据记账，不因未使用物理 x64 硬件另作发布阻塞；不得声称物理 x64 真机或本机架构性能。MinGW 交叉构建仅为结构证据，Wine 如实际执行按兼容层 Windows 目标证据记账，不能称为物理 Windows x64。
 - **本机可验证，移动端按需（2026-12-27 修订）**：不要求物理真机、实体设备、Google Play/商店签名或付费云设备。本机、Kiri 容器、Wine、交叉构建结构检查与可复现本地夹具均可作为验收证据。语言开发与后续发布默认不跑 iOS、Android 平台验证，不以此阻塞交付。保留移动平台设计、目标能力和宿主桥接契约，仅在用户要求时另验；按目标平台如实记账，不得以“缺物理设备/缺商店签名”阻塞发布，也不得伪造未执行的证据。物理设备与商店签名如未来具备，只作为额外加固，不是 1.0.0 门禁。
 - **超快编译与并行/SIMD**：workspace 多成员构建默认并行（`WANG_BUILD_JOBS` 可调）；热点字节/字符串扫描优先 SSE2/NEON 等真实 SIMD（解释器 `simd_bytes` 与 AOT C 运行时同步维护）；打包速度改动必须给出实测前后耗时。
 - **100% 落地 PLAN 与引擎能力**：Wang 语言、官方库、BlackEngine 引擎与最新能力配套推进；不以规划代替实测。
@@ -58,7 +58,7 @@
 
 ## 1. 从哪个文档开始
 
-1. [实现策略](docs/implementation-policy.md) → [25 项基础契约](docs/foundation.md) → [当前计划](PLAN.md)。
+1. [实现策略](docs/implementation-policy.md) → [21 项 P0 + 3 项 P1 基础契约](docs/foundation.md) → [当前计划](PLAN.md)。
 2. [README](README.md) 与所改模块的源码、用例和使用文档。需要追溯设计时再查[规格索引](openspec/project.md)。
 3. [语言参考](docs/language-reference.md)、[库边界](docs/libraries.md)、[专项门禁](docs/developer-gates.md)。旧计划、历史变更和 [历史证据与旧版远景](EVIDENCE.md#旧版远景) 只供追溯，不能覆盖当前协议。
 4. 核对实际调用者、解释器、检查器、原生实现和未提交改动。若旧记录与当前行为冲突，结合用户要求和可执行用例判断，说明兼容性影响。

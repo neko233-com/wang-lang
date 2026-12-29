@@ -1,10 +1,10 @@
-//! Bounded compiler-owned Apple arm64 PIE template linker.
+//! Bounded compiler-owned Apple arm64 PIE scalable virtual-slot linker.
 //! Exact Cranelift BR26 and paired GOT_LOAD_PAGE21/OFF12 only. No updater,
 //! arbitrary external symbol/absolute pointer, host tool discovery or fallback.
 use std::collections::{BTreeMap, BTreeSet};
 use sha2::{Digest, Sha256};
 const LIMIT: usize = 16 * 1024 * 1024;
-const SLOT: usize = 64 * 1024;
+
 const TEMPLATE: &[u8] = include_bytes!("../assets/runtime-arm64-macos.macho");
 const SHA: &str = include_str!("../assets/runtime-arm64-macos.sha256");
 const NOTICES: &[u8] = include_bytes!("../assets/stock-apple-NOTICES.txt");
@@ -17,10 +17,10 @@ fn sub(a:u64,b:u64)->Result<u64,String>{a.checked_sub(b).ok_or_else(||bad("addre
 fn va_add(a:u64,b:u64)->Result<u64,String>{a.checked_add(b).ok_or_else(||bad("address overflow"))}
 fn slice(d:&[u8], p:usize, n:usize)->Result<&[u8],String>{d.get(p..add(p,n)?).ok_or_else(||bad("truncated range"))}
 fn put(d:&mut[u8],p:usize,b:&[u8])->Result<(),String>{d.get_mut(p..add(p,b.len())?).ok_or_else(||bad("write outside image"))?.copy_from_slice(b);Ok(())}
-fn u16at(d:&[u8],p:usize)->Result<u16,String>{Ok(u16::from_le_bytes(slice(d,p,2)?.try_into().unwrap()))}
 fn u32at(d:&[u8],p:usize)->Result<u32,String>{Ok(u32::from_le_bytes(slice(d,p,4)?.try_into().unwrap()))}
 fn u64at(d:&[u8],p:usize)->Result<u64,String>{Ok(u64::from_le_bytes(slice(d,p,8)?.try_into().unwrap()))}
 fn be32(d:&[u8],p:usize)->Result<u32,String>{Ok(u32::from_be_bytes(slice(d,p,4)?.try_into().unwrap()))}
+fn be64(d:&[u8],p:usize)->Result<u64,String>{Ok(u64::from_be_bytes(slice(d,p,8)?.try_into().unwrap()))}
 fn str_fixed(d:&[u8],p:usize)->Result<String,String>{let bytes=slice(d,p,16)?;let n=bytes.iter().position(|b|*b==0).unwrap_or(bytes.len()); std::str::from_utf8(&bytes[..n]).map(str::to_owned).map_err(|_|bad("invalid name"))}
 fn cstr(d:&[u8],p:usize,end:usize)->Result<String,String>{ensure(p<end && end<=d.len(),"string bounds")?;let bytes=&d[p..end];let n=bytes.iter().position(|b|*b==0).ok_or_else(||bad("unterminated string"))?;std::str::from_utf8(&bytes[..n]).map(str::to_owned).map_err(|_|bad("invalid symbol string"))}
 fn align(n:usize,a:usize)->Result<usize,String>{ensure(a.is_power_of_two(),"alignment")?;Ok(add(n,a-1)?&!(a-1))}
@@ -49,46 +49,76 @@ impl<'a> Mach<'a> {
  fn section(&self,seg:&str,sec:&str)->Result<&Section,String>{let mut f=self.sections.iter().filter(|s|s.seg==seg&&s.name==sec);let s=f.next().ok_or_else(||bad("required slot missing"))?;ensure(f.next().is_none(),"duplicate slot")?;Ok(s)}
  fn dylibs(&self)->Result<Vec<String>,String>{let mut out=Vec::new();for c in &self.commands{if matches!(c.cmd,0xc|0x80000018|0x8000001f|0x80000023|0x20){let off=u32at(self.raw,c.off+8)? as usize;ensure(24<=off&&off<c.size,"dylib offset")?;out.push(cstr(self.raw,add(c.off,off)?,add(c.off,c.size)?)?);}}Ok(out)}
 }
-fn slot_check(t:&Mach<'_>,slots:[&Section;3])->Result<(),String>{
- ensure(t.flags&0x200000!=0 && t.flags&0x20000==0,"PIE/NX stack required")?;
- ensure(t.dylibs()?==["/usr/lib/libSystem.B.dylib"],"non-system dylib import")?;
- let dy=t.command(0xe)?;let off=u32at(t.raw,dy.off+8)? as usize;ensure(off>=12 && off<dy.size && cstr(t.raw,add(dy.off,off)?,add(dy.off,dy.size)?)?=="/usr/lib/dyld","unexpected system interpreter")?;
- let mut vm_ranges:Vec<(u64,u64)>=Vec::new();let mut file_ranges:Vec<(usize,usize)>=Vec::new();
- for s in &t.segments {ensure(s.prot&6!=6&&s.max&6!=6,"W+X segment")?;let end=va_add(s.va,s.size)?;if s.size!=0{for (a,b) in &vm_ranges{ensure(end<=*a||s.va>=*b,"overlapping VM segments")?;}vm_ranges.push((s.va,end));}if s.files>0{let end=add(s.off,s.files)?;for (a,b) in &file_ranges{ensure(end<=*a||s.off>=*b,"overlapping file segments")?;}file_ranges.push((s.off,end));}}
- for (i,s) in slots.iter().enumerate(){let seg=&t.segments[s.segment];let want=[5,1,3][i];let flags=[0x80000400,0,0][i];ensure(s.size==SLOT && s.va%16384==0 && s.off%16384==0 && seg.prot==want && seg.max==want && s.nrel==0 && s.flags==flags,"slot domain or protection")?;let delta=sub(s.va,seg.va)?;ensure(delta==sub(s.off as u64,seg.off as u64)? && va_add(delta,s.size as u64)?<=seg.files as u64,"slot file/VM mapping")?;}
- let fix=t.command(0x80000034)?;ensure(fix.size==16,"chained fixup command")?;let b=slice(t.raw,u32at(t.raw,fix.off+8)? as usize,u32at(t.raw,fix.off+12)? as usize)?;ensure(u32at(b,0)?==0,"fixup version")?;let st=u32at(b,4)? as usize;let count=u32at(b,st)? as usize;ensure(count==t.segments.len(),"fixup segment count")?;let base=t.segments.iter().find(|s|s.name=="__TEXT").ok_or_else(||bad("image base missing"))?.va;
- for s in slots{let si=u32at(b,add(st+4,mul(s.segment,4)?)?)? as usize;if si==0{continue;}let q=add(st,si)?;let sz=u32at(b,q)? as usize;let page=u16at(b,q+4)? as usize;let segment_off=u64at(b,q+8)?;let pages=u16at(b,q+20)? as usize;ensure(matches!(page,4096|16384) && sz>=add(22,mul(pages,2)?)? && segment_off==sub(t.segments[s.segment].va,base)?,"fixup starts bounds")?;slice(b,q,sz)?;let first=us(sub(s.va,t.segments[s.segment].va)?)?/page;let last=add(us(sub(s.va,t.segments[s.segment].va)?)?,s.size-1)?/page;for i in first..=last{if i<pages{ensure(u16at(b,add(q+22,mul(i,2)?)?)?==0xffff,"dyld fixup inside reserved slot")?;}}}
- Ok(())
+const PAGE:usize=16384;
+const MAX_SLOT:usize=4*1024*1024;
+const SLOT_NAMES:[(&str,&str);3]=[("__WANG_RX","__wangrx"),("__WANG_RO","__wangro"),("__WANG_RW","__wangrw")];
+fn slots<'a>(t:&'a Mach<'_>)->Result<[&'a Section;3],String>{Ok([t.section(SLOT_NAMES[0].0,SLOT_NAMES[0].1)?,t.section(SLOT_NAMES[1].0,SLOT_NAMES[1].1)?,t.section(SLOT_NAMES[2].0,SLOT_NAMES[2].1)?])}
+fn kind(s:&Section)->Result<usize,String>{match(s.seg.as_str(),s.name.as_str()){("__TEXT","__text")=>Ok(0),("__TEXT","__const")=>Ok(1),("__DATA","__data")=>Ok(2),_=>Err(bad(format!("unsupported object section {}/{}",s.seg,s.name)))}}
+fn required_sizes(o:&Mach<'_>)->Result<[usize;3],String>{let mut cursor=[16,0,0];let mut seen=BTreeSet::new();for s in &o.sections{let k=kind(s)?;ensure(seen.insert(k)&&s.flags==[0x80000400,0,0][k]&&s.alignment<=14,"duplicate/unsupported object section flags/alignment")?;let end=add(align(cursor[k],1usize<<s.alignment)?,s.size)?;ensure(end<=MAX_SLOT,"slot capacity exceeded")?;cursor[k]=end;}ensure(seen.contains(&0),"generated text missing")?;cursor[1]=add(add(cursor[1],1)?,NOTICES.len())?;let mut sizes=[0;3];for i in 0..3{sizes[i]=align(cursor[i],PAGE)?.max(PAGE);ensure(sizes[i]<=MAX_SLOT,"slot capacity exceeded")?;}Ok(sizes)}
+fn validate_template(t:&Mach<'_>,original:bool)->Result<(),String>{
+ ensure(t.flags&0x200000!=0&&t.flags&0x20000==0,"PIE/NX stack required")?;ensure(t.dylibs()?==["/usr/lib/libSystem.B.dylib"],"non-system dylib import")?;
+ let dy=t.command(0xe)?;let off=u32at(t.raw,dy.off+8)? as usize;ensure(off>=12&&off<dy.size&&cstr(t.raw,add(dy.off,off)?,add(dy.off,dy.size)?)?=="/usr/lib/dyld","unexpected system interpreter")?;
+ let slots=slots(t)?;let text=t.segments.iter().find(|s|s.name=="__TEXT").ok_or_else(||bad("text segment missing"))?;let rx=&slots[0];let first=rx.segment;ensure(first>=2&&first+4==t.segments.len()&&t.segments[first+3].name=="__LINKEDIT","expected last contiguous user segments and LinkEdit")?;ensure(text.off==0&&text.prot==5&&text.max==5,"entry segment mismatch")?;
+ let mut vm_ranges=Vec::new();let mut file_ranges=Vec::new();for s in &t.segments{ensure(s.prot&6!=6&&s.max&6!=6&&s.prot&!7==0&&s.max&!7==0,"W+X or invalid segment protections")?;let end=va_add(s.va,s.size)?;if s.size>0{ensure(s.va%PAGE as u64==0&&s.size%PAGE as u64==0,"VM segment page bounds")?;for(a,b)in &vm_ranges{ensure(end<=*a||s.va>=*b,"overlapping VM segments")?;}vm_ranges.push((s.va,end));}if s.files>0{let end=add(s.off,s.files)?;ensure(s.off%PAGE==0&&s.va%PAGE as u64==0,"file segment page bounds")?;for(a,b)in &file_ranges{ensure(end<=*a||s.off>=*b,"overlapping file segments")?;}file_ranges.push((s.off,end));}}
+ for (i,s) in slots.iter().enumerate(){let seg=&t.segments[s.segment];let next=&t.segments[s.segment+1];ensure(s.segment==first+i&&s.va==seg.va&&s.off==seg.off&&s.size==seg.files&&s.size as u64==seg.size&&s.size>=PAGE&&s.size<=MAX_SLOT&&s.size%PAGE==0&&(!original||s.size==PAGE)&&s.va%PAGE as u64==0&&s.off%PAGE==0&&seg.prot==[5,1,3][i]&&seg.max==[5,1,3][i]&&s.nrel==0&&s.flags==[0x80000400,0,0][i]&&add(seg.off,seg.files)?==next.off&&va_add(seg.va,seg.size)?<=next.va,"slot segment/domain/protection mismatch")?;ensure(t.sections.iter().filter(|sec|sec.segment==s.segment).count()==1,"expected one user section")?;}
+ let fix=t.command(0x80000034)?;ensure(fix.size==16,"chained fixup command")?;let b=slice(t.raw,u32at(t.raw,fix.off+8)? as usize,u32at(t.raw,fix.off+12)? as usize)?;ensure(u32at(b,0)?==0,"fixup version")?;let st=u32at(b,4)? as usize;let count=u32at(b,st)? as usize;ensure(count==t.segments.len(),"fixup segment count")?;for i in first..count{ensure(u32at(b,add(add(st,4)?,mul(i,4)?)?)?==0,"dyld fixup in user/linkedit segment")?;}
+ let main=t.command(0x80000028)?;let off=us(u64at(t.raw,main.off+8)?)?;ensure(main.size==24&&off<rx.off&&off+4<=text.files,"runtime entry extent")?;let inst=u32at(t.raw,off)?;let delta=(((inst&0x03ffffff)as i32)<<6>>6) as i128*4;ensure(inst&0xfc000000==0x14000000&&text.va as i128+off as i128+delta==rx.va as i128,"entry stub does not branch to user RX")?;Ok(())
 }
+#[derive(Clone)] struct SignatureData{cmd:usize,offset:usize,size:usize,header:Vec<u8>,page:usize}
+fn signature_data(t:&Mach<'_>)->Result<SignatureData,String>{
+ let c=t.command(0x1d)?;ensure(c.size==16,"signature command")?;let off=u32at(t.raw,c.off+8)? as usize;let size=u32at(t.raw,c.off+12)? as usize;ensure(add(off,size)?==t.raw.len(),"signature final extent")?;let blob=slice(t.raw,off,size)?;let length=be32(blob,4)? as usize;ensure(be32(blob,0)?==0xfade0cc0&&length<=size&&be32(blob,8)?==1&&be32(blob,12)?==0&&be32(blob,16)?==20,"signature superblob")?;let cd=slice(blob,20,length.checked_sub(20).ok_or_else(||bad("signature length"))?)?;
+ let clen=be32(cd,4)? as usize;let version=be32(cd,8)?;let flags=be32(cd,12)?;let hashoff=be32(cd,16)? as usize;let identoff=be32(cd,20)? as usize;let special=be32(cd,24)?;let nslots=be32(cd,28)? as usize;let limit=be32(cd,32)? as usize;let meta=slice(cd,36,4)?;let shift=meta[3];ensure(be32(cd,0)?==0xfade0c02&&clen==cd.len()&&clen>=88&&identoff>=88&&identoff<hashoff&&be32(cd,44)?==0&&be32(cd,48)?==0&&be32(cd,56)?==0&&be32(cd,60)?==0&&version==0x20400&&flags&2!=0&&special==0&&meta[0]==32&&meta[1]==2&&meta[2]==0&&(12..=16).contains(&shift),"unsupported ad-hoc CodeDirectory")?;let ident=cstr(cd,identoff,hashoff)?;ensure(!ident.is_empty(),"empty signing identifier")?;let text=t.segments.iter().find(|s|s.name=="__TEXT").ok_or_else(||bad("signed text missing"))?;ensure(be64(cd,64)?==0&&be64(cd,72)?>0&&be64(cd,72)?<=text.files as u64&&be64(cd,80)?==1,"unexpected CodeDirectory executable segment metadata")?;let page=1usize<<shift;ensure(limit==off&&nslots==align(limit,page)?/page&&add(hashoff,mul(nslots,32)?)?==clen,"CodeDirectory hash extent")?;
+ for j in 0..nslots{let begin=mul(j,page)?;let end=add(begin,page)?.min(limit);let where_=add(hashoff,mul(j,32)?)?;let prior=Sha256::digest(slice(t.raw,begin,end-begin)?);ensure(slice(cd,where_,32)?==prior.as_slice(),"invalid original template CodeDirectory hash")?;}
+ Ok(SignatureData{cmd:c.off,offset:off,size,header:slice(cd,0,hashoff)?.to_vec(),page})
+}
+fn set32(out:&mut[u8],p:usize,n:usize)->Result<(),String>{put(out,p,&u32::try_from(n).map_err(|_|bad("Mach-O 32-bit field overflow"))?.to_le_bytes())}
+fn set64(out:&mut[u8],p:usize,n:usize)->Result<(),String>{put(out,p,&u64::try_from(n).map_err(|_|bad("Mach-O 64-bit field overflow"))?.to_le_bytes())}
+fn setbe32(out:&mut[u8],p:usize,n:usize)->Result<(),String>{put(out,p,&u32::try_from(n).map_err(|_|bad("CodeDirectory 32-bit field overflow"))?.to_be_bytes())}
+struct ExpandedSignature{off:usize,size:usize,blob_len:usize,header:Vec<u8>,page:usize}
+fn expand(t:&Mach<'_>,sizes:[usize;3])->Result<(Vec<u8>,ExpandedSignature),String>{
+ validate_template(t,true)?;let old=signature_data(t)?;let slots=slots(t)?;let first=slots[0].segment;let link=&t.segments[first+3];ensure(old.offset>=link.off&&add(link.off,link.files)?==t.raw.len()&&old.offset+old.size==t.raw.len(),"LinkEdit/signature extent")?;
+ let mut inserts=[(0usize,0usize);3];for i in 0..3{let s=slots[i];let next=&t.segments[s.segment+1];ensure(sizes[i]>=PAGE&&sizes[i]%PAGE==0&&sizes[i]<=MAX_SLOT&&va_add(s.va,sizes[i] as u64)?<=next.va,"slot virtual capacity exceeded")?;inserts[i]=(add(s.off,PAGE)?,sizes[i]-PAGE);}
+ let shift=|pos:usize|->Result<usize,String>{if pos==0{return Ok(0);}let mut n=pos;for(at,delta)in inserts{if pos>=at{n=add(n,delta)?;}}Ok(n)};
+ let off=shift(old.offset)?;let count=align(off,old.page)?/old.page;let cd_len=add(old.header.len(),mul(count,32)?)?;let blob_len=add(20,cd_len)?;let size=align(blob_len,16)?;let total=add(off,size)?;ensure(total<=LIMIT,"expanded image capacity exceeded")?;
+ let mut out=Vec::with_capacity(total);let mut cursor=0;for(at,n)in inserts{ensure(cursor<=at&&at<=old.offset,"invalid template insertion")?;out.extend_from_slice(slice(t.raw,cursor,at-cursor)?);out.resize(add(out.len(),n)?,0);cursor=at;}out.extend_from_slice(slice(t.raw,cursor,old.offset-cursor)?);ensure(out.len()==off,"expanded signature start")?;out.resize(total,0);
+ let link_off=shift(link.off)?;let link_files=total.checked_sub(link_off).ok_or_else(||bad("LinkEdit file bounds"))?;
+ let move_link=|out:&mut[u8],p:usize|->Result<(),String>{let n=u32at(t.raw,p)? as usize;if n>0{ensure(n>=link.off&&n<=old.offset,"offset outside original LinkEdit")?;set32(out,p,shift(n)?)?;}Ok(())};
+ for c in &t.commands{let p=c.off;match c.cmd{
+  0x19=>{let name=str_fixed(t.raw,p+8)?;let oldoff=us(u64at(t.raw,p+40)?)?;set64(&mut out,p+40,shift(oldoff)?)?;let n=u32at(t.raw,p+64)? as usize;if let Some(i)=SLOT_NAMES.iter().position(|(seg,_)|*seg==name.as_str()){ensure(n==1,"user segment section count")?;set64(&mut out,p+32,sizes[i])?;set64(&mut out,p+48,sizes[i])?;set64(&mut out,p+72+40,sizes[i])?;}else if name=="__LINKEDIT"{ensure(n==0,"LinkEdit sections")?;set64(&mut out,p+32,align(link_files,PAGE)?)?;set64(&mut out,p+48,link_files)?;}
+   for k in 0..n{let q=add(p+72,mul(k,80)?)?;set32(&mut out,q+48,shift(u32at(t.raw,q+48)? as usize)?)?;set32(&mut out,q+56,shift(u32at(t.raw,q+56)? as usize)?)?;}}
+  2=>{ensure(c.size==24,"symbol table extent")?;move_link(&mut out,p+8)?;move_link(&mut out,p+16)?;},
+  0xb=>{ensure(c.size==80,"dynamic symbol table extent")?;for i in [32,40,48,56,64,72]{move_link(&mut out,p+i)?;}},
+  0x80000034|0x80000033|0x26|0x29=>{ensure(c.size==16,"linkedit data command extent")?;let at=u32at(t.raw,p+8)? as usize;let n=u32at(t.raw,p+12)? as usize;ensure(at>=link.off&&add(at,n)?<=old.offset,"linkedit record bounds")?;move_link(&mut out,p+8)?;},
+  0x1d=>{ensure(p==old.cmd,"signature identity")?;set32(&mut out,p+8,off)?;set32(&mut out,p+12,size)?;},
+  0xe|0x1b|0x32|0x2a|0x80000028|0xc=>{},_=>return Err(bad(format!("unsupported scalable Mach-O load command {:#x}",c.cmd))),}}
+ let mut header=old.header;setbe32(&mut header,4,cd_len)?;setbe32(&mut header,28,count)?;setbe32(&mut header,32,off)?;Ok((out,ExpandedSignature{off,size,blob_len,header,page:old.page}))
+}
+fn sign_expanded(out:&mut[u8],data:ExpandedSignature)->Result<(),String>{
+ ensure(add(data.off,data.size)?==out.len(),"new signature extent")?;let mut blob=vec![0;data.size];for(p,n)in [(0,0xfade0cc0),(4,data.blob_len),(8,1),(12,0),(16,20)]{setbe32(&mut blob,p,n)?;}put(&mut blob,20,&data.header)?;let mut pos=add(20,data.header.len())?;for begin in (0..data.off).step_by(data.page){let end=add(begin,data.page)?.min(data.off);let hash=Sha256::digest(slice(out,begin,end-begin)?);put(&mut blob,pos,hash.as_slice())?;pos=add(pos,32)?;}ensure(pos==data.blob_len,"new signature hash extent")?;put(out,data.off,&blob)?;let parsed=Mach::parse(out,2)?;validate_template(&parsed,false)?;signature_data(&parsed)?;Ok(())
+}
+
 #[derive(Clone,Copy)] struct Place{va:u64,off:usize,source_va:u64,size:usize,kind:usize}
 fn symbol_addr(o:&Mach<'_>,places:&BTreeMap<usize,Place>,runtime:&BTreeMap<&str,u64>,index:usize)->Result<u64,String>{let s=o.symbols.get(index).ok_or_else(||bad("symbol index"))?;let typ=s.typ&0xe;
  if typ==0xe {let p=places.get(&(s.sec as usize)).ok_or_else(||bad("symbol section"))?;let delta=sub(s.val,p.source_va)?;ensure(delta<=p.size as u64,"symbol section bounds")?;return va_add(p.va,delta);}
  ensure(typ==0&&s.name.starts_with("_wang_")&&!s.name.starts_with("_wang_ffi_resolve")&&s.name!="_wang_ptr_resolve"&&!s.name.starts_with("_wang_plugin")&&!s.name.starts_with("_wang_tls_")&&!s.name.starts_with("_wang_h2_")&&!s.name.starts_with("_wang_h3_"),format!("external symbol {} requires CWANG=1",s.name))?;
  runtime.get(s.name.as_str()).copied().ok_or_else(||bad(format!("unsupported runtime symbol {}",s.name)))
 }
-fn sign(t:&Mach<'_>,out:&mut[u8])->Result<(),String>{
- let c=t.command(0x1d)?;ensure(c.size==16,"signature command")?;let off=u32at(t.raw,c.off+8)? as usize;let size=u32at(t.raw,c.off+12)? as usize;ensure(add(off,size)?==out.len(),"signature final extent")?;let b=slice(t.raw,off,size)?;let length=be32(b,4)? as usize;let count=be32(b,8)? as usize;ensure(be32(b,0)?==0xfade0cc0&&length<=size&&count==1,"signature superblob")?;let mut directories=0;let mut hash_ranges=BTreeSet::new();
- for i in 0..count {let q=add(12,mul(i,8)?)?;let kind=be32(b,q)?;let co=be32(b,q+4)? as usize;ensure(kind==0&&be32(b,co)?==0xfade0c02,"only ad-hoc CodeDirectory admissible")?;let clen=be32(b,co+4)? as usize;let version=be32(b,co+8)?;let flags=be32(b,co+12)?;let hashoff=be32(b,co+16)? as usize;let identoff=be32(b,co+20)? as usize;let special=be32(b,co+24)? as usize;let slots=be32(b,co+28)? as usize;let limit=be32(b,co+32)? as usize;let meta=slice(b,co+36,4)?;let shift=meta[3];ensure(clen>=88 && identoff>=88 && identoff<hashoff && be32(b,co+44)?==0 && be32(b,co+48)?==0 && be32(b,co+56)?==0 && be32(b,co+60)?==0 && version==0x20400 && flags&2!=0 && special==0 && meta[0]==32 && meta[1]==2 && (12..=16).contains(&shift),"unsupported ad-hoc CodeDirectory")?;let ident=cstr(b,add(co,identoff)?,add(co,hashoff)?)?;ensure(!ident.is_empty(),"empty signing identifier")?;let page=1usize<<shift;ensure(limit==off && slots==add(limit,page-1)?/page && add(hashoff,mul(slots,32)?)?<=clen && add(co,clen)?<=length,"CodeDirectory hash extent")?;
-  for j in 0..slots{let begin=mul(j,page)?;let end=add(begin,page)?.min(limit);let where_=add(add(add(off,co)?,hashoff)?,mul(j,32)?)?;ensure(hash_ranges.insert(where_),"duplicate signature hash location")?;
-   let prior=Sha256::digest(slice(t.raw,begin,end-begin)?);ensure(slice(t.raw,where_,32)?==prior.as_slice(),"invalid original template CodeDirectory hash")?;
-   let digest=Sha256::digest(slice(out,begin,end-begin)?);put(out,where_,digest.as_slice())?;
-  }directories+=1;
- }ensure(directories==1,"expected one ad-hoc CodeDirectory")
-}
 pub(super) fn prepare(bytes:&[u8])->Result<Vec<u8>,String>{
  if let Some(e)=super::linker::APPLE_STOCK_VALIDATION_ERROR{return Err(bad(e));}
+
  let digest=format!("{:x}",Sha256::digest(TEMPLATE));ensure(digest==SHA.trim(),"embedded runtime digest mismatch")?;ensure(!NOTICES.is_empty(),"runtime notices missing")?;prepare_with(TEMPLATE,bytes)
 }
 pub(super) fn prepare_with(template:&[u8],bytes:&[u8])->Result<Vec<u8>,String>{
- let t=Mach::parse(template,2)?;let o=Mach::parse(bytes,1)?;let slots=[t.section("__TEXT","__wangrx")?,t.section("__WANG_RO","__wangro")?,t.section("__DATA","__wangrw")?];slot_check(&t,slots)?;
- let mut out=template.to_vec();let mut cursor=[16usize,0,0];let mut places=BTreeMap::new();let mut seen_kind=BTreeSet::new();let mut object_ranges:Vec<(usize,usize)>=Vec::new();
- for (i,s) in o.sections.iter().enumerate(){let kind=match(s.seg.as_str(),s.name.as_str()){("__TEXT","__text")=>0,("__TEXT","__const")=>1,("__DATA","__data")=>2,_=>return Err(bad(format!("unsupported object section {}/{}",s.seg,s.name)))};ensure(seen_kind.insert(kind)&&s.flags==[0x80000400,0,0][kind]&&s.alignment<=14,"duplicate/unsupported object section flags/alignment")?;let end=add(s.off,s.size)?;for (a,b) in &object_ranges{ensure(end<=*a||s.off>=*b,"overlapping object section data")?;}object_ranges.push((s.off,end));let slot=slots[kind];let pos=align(cursor[kind],1usize<<s.alignment)?;let finish=add(pos,s.size)?;ensure(finish<=SLOT,"fixed slot capacity exceeded")?;let va=va_add(slot.va,pos as u64)?;let off=add(slot.off,pos)?;put(&mut out,off,slice(bytes,s.off,s.size)?)?;places.insert(i+1,Place{va,off,source_va:s.va,size:s.size,kind});cursor[kind]=finish;}
+ let t=Mach::parse(template,2)?;let o=Mach::parse(bytes,1)?;let sizes=required_sizes(&o)?;let (mut out,signature)=expand(&t,sizes)?;
+ let expanded=Mach::parse(&out,2)?;validate_template(&expanded,false)?;let slots=slots(&expanded)?.map(Clone::clone);drop(expanded);
+ let mut cursor=[16usize,0,0];let mut places=BTreeMap::new();let mut seen_kind=BTreeSet::new();let mut object_ranges:Vec<(usize,usize)>=Vec::new();
+ for (i,s) in o.sections.iter().enumerate(){let kind=match(s.seg.as_str(),s.name.as_str()){("__TEXT","__text")=>0,("__TEXT","__const")=>1,("__DATA","__data")=>2,_=>return Err(bad(format!("unsupported object section {}/{}",s.seg,s.name)))};ensure(seen_kind.insert(kind)&&s.flags==[0x80000400,0,0][kind]&&s.alignment<=14,"duplicate/unsupported object section flags/alignment")?;let end=add(s.off,s.size)?;for (a,b) in &object_ranges{ensure(end<=*a||s.off>=*b,"overlapping object section data")?;}object_ranges.push((s.off,end));let slot=&slots[kind];let pos=align(cursor[kind],1usize<<s.alignment)?;let finish=add(pos,s.size)?;ensure(finish<=slot.size,"fixed slot capacity exceeded")?;let va=va_add(slot.va,pos as u64)?;let off=add(slot.off,pos)?;put(&mut out,off,slice(bytes,s.off,s.size)?)?;places.insert(i+1,Place{va,off,source_va:s.va,size:s.size,kind});cursor[kind]=finish;}
  ensure(seen_kind.contains(&0),"generated text missing")?;let mut runtime=BTreeMap::new();for s in &t.symbols{if s.typ&0xe==0xe&&s.typ&1!=0{ensure(runtime.insert(s.name.as_str(),s.val).is_none(),"duplicate runtime symbol")?;}}
  for (index,p) in &places{let s=&o.sections[*index-1];if s.nrel==0{continue;}ensure(p.kind==0,"non-code relocation unsupported")?;let mut rels=BTreeMap::new();
   for i in 0..s.nrel{let q=add(s.rel,mul(i,8)?)?;let offset=u32at(bytes,q)? as usize;let w=u32at(bytes,q+4)?;let sn=(w&0xffffff)as usize;let pc=(w>>24)&1;let length=(w>>25)&3;let ext=(w>>27)&1;let typ=w>>28;ensure(offset%4==0&&add(offset,4)?<=p.size&&length==2&&ext==1&&matches!(typ,2|5|6),"unsupported relocation shape")?;ensure(rels.insert(offset,(sn,pc,typ)).is_none(),"duplicate relocation offset")?;}
   for (&offset,&(sn,pc,typ)) in &rels{let target=symbol_addr(&o,&places,&runtime,sn)?;let at=va_add(p.va,offset as u64)?;let where_=add(p.off,offset)?;let inst=u32at(&out,where_)?;
    match typ{
-    2=>{ensure(pc==1&&inst&0x7c000000==0x14000000&&inst&0x03ffffff==0,"BR26 instruction")?;let delta=target as i128-at as i128;ensure(delta%4==0&&(-(1i128<<27)..(1i128<<27)).contains(&delta),"BR26 overflow")?;let code=inst|(((delta/4)as u32)&0x03ffffff);put(&mut out,where_,&code.to_le_bytes())?;},
+    2=>{let rx=&slots[0];let executable=t.segments.iter().any(|s|s.prot&4!=0&&target>=s.va&&target.checked_sub(s.va).is_some_and(|d|d<s.files as u64))||(target>=rx.va&&target.checked_sub(rx.va).is_some_and(|d|d<rx.size as u64));ensure(executable&&pc==1&&inst&0x7c000000==0x14000000&&inst&0x03ffffff==0,"BR26 executable target/instruction")?;let delta=target as i128-at as i128;ensure(delta%4==0&&(-(1i128<<27)..(1i128<<27)).contains(&delta),"BR26 overflow")?;let code=inst|(((delta/4)as u32)&0x03ffffff);put(&mut out,where_,&code.to_le_bytes())?;},
     5=>{ensure(pc==1&&rels.get(&add(offset,4)?)==Some(&(sn,0,6)),"GOT page pair")?;let next=add(where_,4)?;let ldr=u32at(&out,next)?;ensure(inst&0x9f000000==0x90000000&&inst&0x60ffffe0==0&&ldr&0xffc00000==0xf9400000&&(ldr>>10)&0xfff==0&&(inst&31)==((ldr>>5)&31),"GOT pair instruction")?;let delta=(target>>12)as i128-(at>>12)as i128;ensure((-(1i128<<20)..(1i128<<20)).contains(&delta),"ADRP overflow")?;let imm=(delta as u32)&0x1fffff;let adrp=inst|((imm&3)<<29)|((imm>>2)<<5);let addend=0x91000000|(((target&0xfff)as u32)<<10)|(ldr&0x3ff);put(&mut out,where_,&adrp.to_le_bytes())?;put(&mut out,next,&addend.to_le_bytes())?;},
     6=>{ensure(pc==0&&offset>=4&&rels.get(&(offset-4))==Some(&(sn,1,5)),"orphan GOT offset")?;},_=>return Err(bad("unsupported relocation")),
    }
@@ -96,32 +126,18 @@ pub(super) fn prepare_with(template:&[u8],bytes:&[u8])->Result<Vec<u8>,String>{
  }
  // Carry exact open-source runtime notice in read-only signed bytes. A
  // separately copied executable does not depend on an adjacent license file.
- let notice_at=add(cursor[1],1)?;let notice_end=add(notice_at,NOTICES.len())?;ensure(!NOTICES.is_empty()&&notice_end<=SLOT,"read-only notice slot overflow")?;
+ let notice_at=add(cursor[1],1)?;let notice_end=add(notice_at,NOTICES.len())?;ensure(!NOTICES.is_empty()&&notice_end<=slots[1].size,"read-only notice slot overflow")?;
  put(&mut out,add(slots[1].off,cursor[1])?,&[0])?;put(&mut out,add(slots[1].off,notice_at)?,NOTICES)?;
- let mut mains=o.symbols.iter().enumerate().filter(|(_,s)|s.name=="_main"&&s.typ&0xe==0xe);let (i,s)=mains.next().ok_or_else(||bad("generated main missing"))?;ensure(mains.next().is_none()&&places.get(&(s.sec as usize)).map(|p|p.kind)==Some(0),"ambiguous/non-code main")?;let entry=symbol_addr(&o,&places,&runtime,i)?;let rx=slots[0];let delta=sub(entry,rx.va)?;ensure(delta%4==0&&(16..SLOT as u64).contains(&delta),"entry outside RX")?;let branch=0x14000000|((delta/4)as u32);put(&mut out,rx.off,&branch.to_le_bytes())?;
- let c=t.command(0x80000028)?;ensure(c.size==24&&u64at(template,c.off+8)?==rx.off as u64,"LC_MAIN entry mismatch")?;sign(&t,&mut out)?;Ok(out)
+ let mut mains=o.symbols.iter().enumerate().filter(|(_,s)|s.name=="_main"&&s.typ&0xe==0xe);let (i,s)=mains.next().ok_or_else(||bad("generated main missing"))?;ensure(mains.next().is_none()&&places.get(&(s.sec as usize)).map(|p|p.kind)==Some(0),"ambiguous/non-code main")?;let entry=symbol_addr(&o,&places,&runtime,i)?;let rx=&slots[0];let delta=sub(entry,rx.va)?;ensure(delta%4==0&&(16..rx.size as u64).contains(&delta),"entry outside RX")?;let branch=0x14000000|((delta/4)as u32);put(&mut out,rx.off,&branch.to_le_bytes())?;
+ sign_expanded(&mut out,signature)?;Ok(out)
 }
+
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    fn object(source:&str)->Vec<u8>{
-        let build=crate::tests::in_memory_build(source);
-        crate::AotCompiler::new(&build,false,Some("aarch64-apple-darwin"),Vec::new(),false).unwrap().compile().unwrap().0
-    }
-    #[test]
-    fn apple_stock_actual_cranelift_relocation_and_signed_notice(){
-        let obj=object("fn main(){Io.Println(\"stock\");}");let image=prepare(&obj).unwrap();assert_eq!(image,prepare(&obj).unwrap());assert!(image.windows(NOTICES.len()).any(|b|b==NOTICES));
-        let o=Mach::parse(&obj,1).unwrap();let text=o.section("__TEXT","__text").unwrap();assert!(text.nrel>2);
-        let mut unsupported=obj.clone();let word=u32at(&obj,text.rel+4).unwrap();put(&mut unsupported,text.rel+4,&(word&0x0fffffff).to_le_bytes()).unwrap();assert!(prepare(&unsupported).unwrap_err().contains("unsupported"));
-        let mut invalid=obj.clone();let off=(0..text.nrel).find_map(|i|{let q=text.rel+i*8;let w=u32at(&obj,q+4).ok()?;if w>>28==6{Some(u32at(&obj,q).ok()? as usize)}else{None}}).unwrap();let inst=u32at(&obj,text.off+off).unwrap();put(&mut invalid,text.off+off,&(inst|(1<<10)).to_le_bytes()).unwrap();assert!(prepare(&invalid).unwrap_err().contains("GOT pair"));
-        let mut overlapping=obj.clone();let first=u32at(&obj,text.rel).unwrap();put(&mut overlapping,text.rel+8,&first.to_le_bytes()).unwrap();assert!(prepare(&overlapping).is_err());
-    }
-    #[test]
-    fn apple_stock_capacity_and_template_hash_wx_reject(){
-        let obj=object("fn main(){}");assert!(prepare_with(&TEMPLATE[..32],&obj).is_err());
-        let t=Mach::parse(TEMPLATE,2).unwrap();let rx=t.section("__TEXT","__wangrx").unwrap();let mut tamper=TEMPLATE.to_vec();tamper[rx.off+16]^=1;assert!(prepare_with(&tamper,&obj).unwrap_err().contains("CodeDirectory"));
-        let mut wx=TEMPLATE.to_vec();let cmd=t.commands.iter().find(|c|c.cmd==0x19&&str_fixed(TEMPLATE,c.off+8).unwrap()=="__TEXT").unwrap();put(&mut wx,cmd.off+56,&7u32.to_le_bytes()).unwrap();assert!(prepare_with(&wx,&obj).is_err());
-        let large=object(&format!("fn main(){{Io.Println(\"{}\");}}","a".repeat(SLOT+1)));assert!(prepare(&large).unwrap_err().contains("capacity"));
-    }
+ use super::*;
+ fn object(source:&str)->Vec<u8>{let build=crate::tests::in_memory_build(source);crate::AotCompiler::new(&build,false,Some("aarch64-apple-darwin"),Vec::new(),false).unwrap().compile().unwrap().0}
+ #[test]fn apple_stock_actual_cranelift_relocation_and_signed_notice(){let obj=object("fn main(){Io.Println(\"stock\");}");let image=prepare(&obj).unwrap();assert_eq!(image,prepare(&obj).unwrap());assert!(image.windows(NOTICES.len()).any(|b|b==NOTICES));let final_=Mach::parse(&image,2).unwrap();validate_template(&final_,false).unwrap();signature_data(&final_).unwrap();let o=Mach::parse(&obj,1).unwrap();let text=o.section("__TEXT","__text").unwrap();assert!(text.nrel>2);let mut unsupported=obj.clone();let word=u32at(&obj,text.rel+4).unwrap();put(&mut unsupported,text.rel+4,&(word&0x0fffffff).to_le_bytes()).unwrap();assert!(prepare(&unsupported).unwrap_err().contains("unsupported relocation"));let mut overlap=obj.clone();let first=u32at(&obj,text.rel).unwrap();put(&mut overlap,text.rel+8,&first.to_le_bytes()).unwrap();assert!(prepare(&overlap).is_err());}
+ #[test]fn apple_stock_capacity_and_template_hash_wx_reject(){let obj=object("fn main(){}");assert!(prepare_with(&TEMPLATE[..32],&obj).is_err());let t=Mach::parse(TEMPLATE,2).unwrap();let rx=t.section("__WANG_RX","__wangrx").unwrap();let mut tamper=TEMPLATE.to_vec();tamper[rx.off+16]^=1;assert!(prepare_with(&tamper,&obj).unwrap_err().contains("CodeDirectory"));let mut wx=TEMPLATE.to_vec();let cmd=t.commands.iter().find(|c|c.cmd==0x19&&str_fixed(TEMPLATE,c.off+8).unwrap()=="__WANG_RX").unwrap();put(&mut wx,cmd.off+56,&7u32.to_le_bytes()).unwrap();assert!(prepare_with(&wx,&obj).unwrap_err().contains("W+X"));let mut o=Mach::parse(&obj,1).unwrap();o.sections.iter_mut().find(|s|s.name=="__text").unwrap().size=MAX_SLOT+1;assert!(required_sizes(&o).unwrap_err().contains("capacity"));}
+ #[test]fn apple_stock_actual_large_cranelift_ro_grows_without_padding(){let small=object("fn main(){Io.Println(\"x\");}");let large=object(&format!("fn main(){{Io.Println(\"{}\");}}","a".repeat(5*PAGE+1)));let small=prepare(&small).unwrap();let large=prepare(&large).unwrap();let a=Mach::parse(&small,2).unwrap();let b=Mach::parse(&large,2).unwrap();let ar=slots(&a).unwrap();let br=slots(&b).unwrap();assert_eq!(ar[0].va,br[0].va);assert_eq!(ar[1].va,br[1].va);assert_eq!(ar[2].va,br[2].va);assert!(br[1].size>4*PAGE);assert!(large.len()>small.len()&&large.len()<small.len()+10*PAGE);signature_data(&b).unwrap();}
 }

@@ -16,14 +16,18 @@ pub fn validate(root:&Path)->Result<(),String>{
     let release=fs::read_to_string(receipt).map_err(|e|e.to_string())?;
     let notice_hash=format!("{:x}",Sha256::digest(fs::read(notice).map_err(|e|e.to_string())?));
     let manifest_hash=format!("{:x}",Sha256::digest(wanted.as_bytes()));
+    let renderer=root.parent().and_then(Path::parent).ok_or("stock Apple source root")?.join("scripts/build-aot-apple-stock.py");println!("cargo:rerun-if-changed={}",renderer.display());let renderer_hash=format!("{:x}",Sha256::digest(fs::read(&renderer).map_err(|e|e.to_string())?));
     // The maintainer renderer emits one exact canonical field per line.
     // Reject ambiguous/mismatched receipt fields; no release-time tool is
     // sought on the user's machine.
-    for (key,value) in [("asset_sha256",&actual),("notices_sha256",&notice_hash),("source_manifest_sha256",&manifest_hash)] {
+    for (key,value) in [("asset_sha256",&actual),("notices_sha256",&notice_hash),("source_manifest_sha256",&manifest_hash),("renderer_sha256",&renderer_hash)] {
         let field=format!("  \"{key}\": ");
         let mut lines=release.lines().filter_map(|l|l.strip_prefix(&field));
         let want=format!("\"{value}\",");
         if lines.next()!=Some(want.as_str()) || lines.next().is_some(){return Err(format!("stock Apple release receipt mismatch: {key}"));}
+    }
+    for (key,value) in [("layout","\"sparse-virtual-user-segments/1\","),("repeat_link_equal","true,"),("sdk_stubs_redistributed","false,"),("slots_bytes_each","16384,"),("virtual_slot_capacity_bytes_each","4194304,")] {
+        let prefix=format!("  \"{key}\": ");let mut fields=release.lines().filter_map(|line|line.strip_prefix(&prefix));if fields.next()!=Some(value)||fields.next().is_some(){return Err(format!("stock Apple scalable receipt mismatch: {key}"));}
     }
     let mut entries=BTreeMap::new();
     for line in wanted.lines(){
