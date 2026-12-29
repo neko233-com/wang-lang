@@ -253,17 +253,23 @@ checked 16 KiB windows, 8 configs/16 session registry cap, no socket calls,
 and explicit ciphertext/plaintext transfer. Raw pointer caller contract
 does not establish safety of a future general Wang FFI boundary.
 
+Corrected assertion-enabled receipt: [1eaa1550](https://github.com/neko233-com/wang-mig/commit/1eaa1550f093935d32cd29dbc4118a28b0647dff).
+Zig 0.17.1 `-O2` defined `NDEBUG` in the original C fixture, so the
+original 65,390-byte observation and purported six checks are superseded,
+not valid independent acceptance. With explicit `-UNDEBUG`, the new fixture
+failed first at the post-close write assertion; the lifecycle fix passed.
 Actual Linux amd64 Kiri static ELF, network disabled, 128 MiB/1 CPU:
 TLS 1.3 DNS and IP SAN verification, ALPN HTTP/1.1, wrong hostname/private
-unknown CA and premature EOF rejected; authenticated close-notify; 32 KiB
-each direction over 97-byte ciphertext fragments; stale IDs rejected and
-registry live count returned to zero. With 64 KiB outgoing buffer limit,
-65,390 plaintext bytes accepted then -1/no progress, exact bytes drained.
-This is a specific backpressure observation, not a bound on every TLS
-internal allocation. Earlier stripped standalone ELF ~1.6 MiB, SHA-256
-8c7a29972287d47e82976c65d1f6d7eda02a65a678eebfbc1fb06b76a2867bc8.
-Offline reproducer rerun 9.82 s, same six checks passed; ~96 MiB temporary
-target cleaned, no private fixture keys, binaries or cache tracked.
+unknown CA and premature EOF rejected; authenticated close-notify and
+reverse half-close; 32 KiB each direction over 97-byte ciphertext fragments;
+stale IDs rejected and registry live count returned to zero. With 64 KiB
+outgoing buffer limit, 65,470 plaintext bytes accepted then -1/no progress,
+exact bytes drained. This is not a bound on every TLS internal allocation.
+Source fixture SHA-256 `ea0ad133e60ac62fd46ae2cec1b07f228b1be12b277f24b973d5451499cbf5a4`;
+stripped static ELF (~1.6 MiB) SHA-256
+`cf4ac04ced40ebd5fd82503a17e9dbcd3127e6fe1fa17d9ad0de34c81a1111e2`.
+Offline build 10.70 s; ~96 MiB temporary target cleaned, no private fixture
+keys, binaries or cache tracked.
 Dependency/license inventory is recorded; final distribution/SBOM review
 is still a separate gate. No actual Wang-native TLS ingress/egress, H2/H3,
 Win/Mac bridge link execution or performance result is implied.
@@ -385,7 +391,7 @@ product need and secure transport contract exist.
   quinn/HTTP/3 host path; Sys.Http2Listen TLS 1.3 ALPN and HTTP/3 fixture are
   host/service evidence, not native AOT, and stdlib docs reject AOT HTTPS.
 - [x] Isolated opt-in static Rustls C-ABI feasibility probe: 693fcbb9,
-  actual Kiri static proof and offline rerun above. Not integrated into
+  actual assertion-enabled Kiri proof corrected by 1eaa1550. Not integrated into
   Wang native AOT or the default build.
 - [ ] Implement the checked Wang-native context/session interface and
   concrete byte windows, C-ABI import/archive selection and native AOT
