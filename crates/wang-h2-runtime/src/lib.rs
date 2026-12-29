@@ -227,6 +227,7 @@ impl Events {
 }
 struct Session {
     wire: Wire,
+    scheme: &'static str,
     engine: Engine,
     streams: BTreeMap<u32, Stream>,
     events: Events,
@@ -246,7 +247,7 @@ fn reason(e: &h2::Error) -> u32 {
         .unwrap_or(u32::from(Reason::INTERNAL_ERROR))
 }
 impl Session {
-    fn new(server_mode: bool) -> Self {
+    fn new(server_mode: bool, scheme: &'static str) -> Self {
         let wire = Wire::default();
         let engine = if server_mode {
             let mut b = server::Builder::new();
@@ -278,6 +279,7 @@ impl Session {
         };
         Self {
             wire,
+            scheme,
             engine,
             streams: BTreeMap::new(),
             events: Events::new(),
@@ -354,7 +356,7 @@ impl Session {
                 || !self.events.room(HEADER)
             {
                 responder.send_reset(Reason::REFUSED_STREAM);
-            } else if let Some(encoded) = request_headers(&request) {
+            } else if let Some(encoded) = request_headers(&request, self.scheme) {
                 self.events.push(REQUEST, id, 0, encoded);
                 self.streams
                     .insert(id, Stream::server(request.into_body(), responder));
@@ -570,7 +572,7 @@ impl Session {
         if self.streams.len() >= MAX_STREAMS {
             return AGAIN;
         }
-        let Some(request) = decode_request(headers) else {
+        let Some(request) = decode_request(headers, self.scheme) else {
             return ERROR;
         };
         let Engine::Client(sender, _) = &mut self.engine else {
@@ -815,12 +817,12 @@ fn map_headers(map: &HeaderMap, mut fields: Fields) -> Option<Vec<u8>> {
 fn pseudo(name: &str, value: &str) -> (Vec<u8>, Vec<u8>) {
     (name.as_bytes().to_vec(), value.as_bytes().to_vec())
 }
-fn request_headers(r: &Request<RecvStream>) -> Option<Vec<u8>> {
+fn request_headers(r: &Request<RecvStream>, expected_scheme: &str) -> Option<Vec<u8>> {
     if r.method() == Method::CONNECT {
         return None;
     }
     let scheme = r.uri().scheme_str()?;
-    if scheme != "http" {
+    if scheme != expected_scheme {
         return None;
     }
     let authority = r.uri().authority()?.as_str();
@@ -845,7 +847,7 @@ fn response_headers(r: &Response<RecvStream>) -> Option<Vec<u8>> {
     }
     map_headers(r.headers(), vec![pseudo(":status", r.status().as_str())])
 }
-fn decode_request(input: &[u8]) -> Option<Request<()>> {
+fn decode_request(input: &[u8], expected_scheme: &str) -> Option<Request<()>> {
     let fields = decode_fields(input)?;
     let mut method = None;
     let mut scheme = None;
@@ -878,7 +880,7 @@ fn decode_request(input: &[u8]) -> Option<Request<()>> {
     if method == Method::CONNECT {
         return None;
     }
-    if scheme?.as_str() != "http" {
+    if scheme?.as_str() != expected_scheme {
         return None;
     }
     let authority = authority?;
@@ -887,7 +889,7 @@ fn decode_request(input: &[u8]) -> Option<Request<()>> {
         return None;
     }
     let uri = Uri::builder()
-        .scheme("http")
+        .scheme(expected_scheme)
         .authority(authority.as_str())
         .path_and_query(path.as_str())
         .build()
@@ -994,6 +996,14 @@ unsafe fn output<'a>(p: *mut u8, n: i32, max: usize) -> Option<&'a mut [u8]> {
 }
 #[no_mangle]
 pub extern "C" fn wang_h2_open(server_mode: i32) -> i64 {
+    open_scheme(server_mode, "http")
+}
+/// HTTPS pseudo-header mode only; caller owns authenticated TLS transport.
+#[no_mangle]
+pub extern "C" fn wang_h2_open_https(server_mode: i32) -> i64 {
+    open_scheme(server_mode, "https")
+}
+fn open_scheme(server_mode: i32, scheme: &'static str) -> i64 {
     catch_unwind(AssertUnwindSafe(|| {
         let Some(server) = boolean(server_mode) else {
             return ERROR as i64;
@@ -1006,7 +1016,7 @@ pub extern "C" fn wang_h2_open(server_mode: i32) -> i64 {
         }
         let id = r.next;
         r.next += 1;
-        r.sessions.insert(id, Session::new(server));
+        r.sessions.insert(id, Session::new(server, scheme));
         id
     }))
     .unwrap_or(ERROR as i64)
@@ -1229,8 +1239,8 @@ mod tests {
     }
     #[test]
     fn multiplex_credit_and_trailers() {
-        let mut c = Session::new(false);
-        let mut s = Session::new(true);
+        let mut c = Session::new(false, "http");
+        let mut s = Session::new(true, "http");
         ready(&mut c, &mut s);
         let a = open(&mut c, &mut s, "POST", "/blocked", false);
         let b = open(&mut c, &mut s, "GET", "/fast", true);
@@ -1303,8 +1313,8 @@ mod tests {
     }
     #[test]
     fn reset_isolated_and_graceful() {
-        let mut c = Session::new(false);
-        let mut s = Session::new(true);
+        let mut c = Session::new(false, "http");
+        let mut s = Session::new(true, "http");
         ready(&mut c, &mut s);
         let a = open(&mut c, &mut s, "GET", "/reset", true);
         let b = open(&mut c, &mut s, "GET", "/survive", true);
@@ -1333,8 +1343,8 @@ mod tests {
     }
     #[test]
     fn repeated_reset_discards_credit_without_connection_leak() {
-        let mut c = Session::new(false);
-        let mut s = Session::new(true);
+        let mut c = Session::new(false, "http");
+        let mut s = Session::new(true, "http");
         ready(&mut c, &mut s);
         let data = vec![9; DATA];
         for i in 0..6 {
@@ -1385,7 +1395,7 @@ mod tests {
             pseudo(":path", "/"),
         ])
         .unwrap();
-        assert!(decode_request(&invalid).is_none());
+        assert!(decode_request(&invalid, "http").is_none());
         assert!(
             decode_response(&encode_fields(vec![pseudo(":status", "0200")]).unwrap()).is_none()
         );

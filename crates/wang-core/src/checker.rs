@@ -7399,15 +7399,15 @@ impl Checker {
             "Net.TcpListen" | "Net.TcpConnect" | "Net.UdpBind" => {
                 simple(self, args, &[Type::Str], Type::Int(IntTy::I64))
             }
-            "Net.TlsClientConfig" => simple(self, args, &[Type::Bytes], Type::Int(IntTy::I64)),
-            "Net.TlsServerConfig" => simple(self, args, &[Type::Bytes, Type::Bytes], Type::Int(IntTy::I64)),
+            "Net.TlsClientConfig" | "Net.TlsH2ClientConfig" => simple(self, args, &[Type::Bytes], Type::Int(IntTy::I64)),
+            "Net.TlsServerConfig" | "Net.TlsH2ServerConfig" => simple(self, args, &[Type::Bytes, Type::Bytes], Type::Int(IntTy::I64)),
             "Net.TlsOpenClient" => simple(self, args, &[Type::Int(IntTy::I64), Type::Str], Type::Int(IntTy::I64)),
             "Net.TlsOpenServer" => simple(self, args, &[Type::Int(IntTy::I64)], Type::Int(IntTy::I64)),
             "Net.TlsFeed" | "Net.TlsDrain" | "Net.TlsWrite" | "Net.TlsRead" => simple(self, args,
                 &[Type::Int(IntTy::I64), Type::Bytes, Type::Int(IntTy::I64), Type::Int(IntTy::I64)], Type::Int(IntTy::I32)),
             "Net.TlsCloseConfig" | "Net.TlsStatus" | "Net.TlsCloseNotify" | "Net.TlsTransportEof" | "Net.TlsCloseSession" => simple(self, args,
                 &[Type::Int(IntTy::I64)], Type::Int(IntTy::I32)),
-            "Net.H2Open" => simple(self, args, &[Type::Bool], Type::Int(IntTy::I64)),
+            "Net.H2Open" | "Net.H2OpenForHttps" => simple(self, args, &[Type::Bool], Type::Int(IntTy::I64)),
             "Net.H2Close" | "Net.H2TransportEof" | "Net.H2Drive" | "Net.H2Status" | "Net.H2GoAway" => simple(self, args,
                 &[Type::Int(IntTy::I64)], Type::Int(IntTy::I32)),
             "Net.H2Feed" | "Net.H2Drain" | "Net.H2NextEvent" => simple(self, args,

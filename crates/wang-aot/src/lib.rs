@@ -7405,6 +7405,29 @@ fn map_method(
             }
             return Ok(out);
         }
+        if name == "Net.TlsH2ClientConfig" || name == "Net.TlsH2ServerConfig" {
+            if !tls_link::supported(self.module.isa().triple()) {
+                return Err("native H2 ALPN currently requires x86_64-unknown-linux-musl".into());
+            }
+            let server = name == "Net.TlsH2ServerConfig";
+            if args.len() != if server { 2 } else { 1 } {
+                return Err("invalid H2 ALPN configuration arity".into());
+            }
+            for arg in args {
+                if self.expr_type(arg.id)? != Type::Bytes {
+                    return Err("H2 ALPN configuration requires concrete byte owners".into());
+                }
+            }
+            let values = self.eval_args(builder, state, args)?;
+            let zero = builder.ins().iconst(types::I64, 0);
+            let mut call_args = [zero; 3];
+            call_args[0] = builder.ins().iconst(types::I64, i64::from(server));
+            for (slot, value) in call_args[1..].iter_mut().zip(values) {
+                *slot = self.coerce_sig_arg(builder, value, types::I64);
+            }
+            let entry = self.hosted_import("wang_tls_h2_config", &[types::I64; 3], &[types::I64])?;
+            return self.call_runtime(builder, entry, &call_args).ok_or_else(|| "invalid H2 ALPN operation".into());
+        }
         let tls_op = match name {
             "Net.TlsClientConfig" => Some(0), "Net.TlsServerConfig" => Some(1),
             "Net.TlsOpenClient" | "Net.TlsOpenServer" => Some(2),
@@ -7427,6 +7450,15 @@ fn map_method(
             }
             let entry = self.hosted_import("wang_tls_op", &[types::I64; 5], &[types::I64])?;
             return self.call_runtime(builder, entry, &call_args).ok_or_else(|| "invalid TLS operation".into());
+        }
+        if name == "Net.H2OpenForHttps" {
+            if !h2_link::supported(self.module.isa().triple()) || args.len() != 1 || self.expr_type(args[0].id)? != Type::Bool {
+                return Err("native H2 HTTPS mode requires x86_64 Linux musl and a concrete bool".into());
+            }
+            let values = self.eval_args(builder, state, args)?;
+            let server = self.coerce_sig_arg(builder, values[0], types::I64);
+            let entry = self.hosted_import("wang_h2_op_https", &[types::I64], &[types::I64])?;
+            return self.call_runtime(builder, entry, &[server]).ok_or_else(|| "invalid H2 HTTPS mode".into());
         }
         if let Some(op) = h2_link::operation(name) {
             if !h2_link::supported(self.module.isa().triple()) {
@@ -10061,11 +10093,11 @@ fn link_hosted(
     let cache = dir.join(".wang-aot");
     fs::create_dir_all(&cache)
         .map_err(|e| AotError::config(format!("cannot create AOT cache {}: {}", cache.display(), e)))?;
-    if tls_link::required(obj)? && h2_link::required(obj)? {
-        return Err(AotError::unsupported("simultaneous TLS and H2 static archives are not yet validated"));
-    }
-    let tls = tls_link::Inputs::resolve(obj, &cache, target, cross)?;
-    let h2 = h2_link::Inputs::resolve(obj, &cache, target, cross)?;
+    // One explicitly selected combined Rust archive, not two independent
+    // staticlibs with duplicate dependency/allocator/unwind symbols.
+    let combined = tls_link::alpn_required(obj)? || h2_link::secure_required(obj)? || (tls_link::required(obj)? && h2_link::required(obj)?);
+    let tls = tls_link::Inputs::resolve(obj, &cache, target, cross, combined)?;
+    let h2 = h2_link::Inputs::resolve(obj, &cache, target, cross, combined)?;
     let source = hosted_runtime_source(target);
     let mut hasher = DefaultHasher::new();
     runtime_c_flags(target).hash(&mut hasher);
@@ -10247,8 +10279,10 @@ fn link_hosted_posix(
     let cc = std::env::var("CC").unwrap_or_else(|_| "cc".to_string());
     let mut command = Command::new(&cc);
     command.args(HOSTED_C_OPTIONS).arg(obj).arg(runtime).arg(types);
-    if let Some(tls) = tls { tls.append(&mut command); }
-    if let Some(h2) = h2 { h2.append(&mut command); }
+    if let Some(tls) = tls { tls.append_shim(&mut command); }
+    if let Some(h2) = h2 { h2.append_shim(&mut command); }
+    if let Some(tls) = tls { tls.append_archive(&mut command); }
+    else if let Some(h2) = h2 { h2.append_archive(&mut command); }
     command.arg("-o").arg(exe);
     if cfg!(target_os = "linux") {
         linux_link_flags(&mut command, target, dynamic_linux);
@@ -10400,8 +10434,10 @@ fn cross_link(
     if let Some(sync) = sync_obj {
         command.arg(sync);
     }
-    if let Some(tls) = tls { tls.append(&mut command); }
-    if let Some(h2) = h2 { h2.append(&mut command); }
+    if let Some(tls) = tls { tls.append_shim(&mut command); }
+    if let Some(h2) = h2 { h2.append_shim(&mut command); }
+    if let Some(tls) = tls { tls.append_archive(&mut command); }
+    else if let Some(h2) = h2 { h2.append_archive(&mut command); }
     command.arg("-o").arg(exe);
     match target.operating_system {
         OperatingSystem::Linux => {

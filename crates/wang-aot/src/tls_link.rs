@@ -8,11 +8,18 @@ pub(super) fn supported(target: &Triple) -> bool {
         && target.architecture == target_lexicon::Architecture::X86_64
 }
 
-pub(super) fn required(obj: &Path) -> Result<bool, AotError> {
+fn imported(obj: &Path, symbol: &str) -> Result<bool, AotError> {
     let bytes = fs::read(obj).map_err(|e| AotError::config(format!("cannot inspect TLS imports: {e}")))?;
     let file = object::File::parse(bytes.as_slice())
         .map_err(|e| AotError::config(format!("cannot inspect native object TLS imports: {e}")))?;
-    Ok(file.symbols().any(|sym| sym.is_undefined() && sym.name().is_ok_and(|name| name == "wang_tls_op")))
+    Ok(file.symbols().any(|sym| sym.is_undefined() && sym.name().is_ok_and(|name| name == symbol)))
+}
+
+pub(super) fn required(obj: &Path) -> Result<bool, AotError> {
+    Ok(imported(obj, "wang_tls_op")? || alpn_required(obj)?)
+}
+pub(super) fn alpn_required(obj: &Path) -> Result<bool, AotError> {
+    imported(obj, "wang_tls_h2_config")
 }
 
 pub(super) struct Inputs {
@@ -36,26 +43,28 @@ fn archive_env(key: &str) -> Result<PathBuf, AotError> {
 }
 
 impl Inputs {
-    pub(super) fn resolve(obj: &Path, cache: &Path, target: &Triple, cross: bool) -> Result<Option<Self>, AotError> {
+    pub(super) fn resolve(obj: &Path, cache: &Path, target: &Triple, cross: bool, combined: bool) -> Result<Option<Self>, AotError> {
         if !required(obj)? { return Ok(None); }
         if !supported(target) {
             return Err(AotError::unsupported("native TLS currently requires x86_64-unknown-linux-musl"));
         }
-        let archive = archive_env("WANG_TLS_STATIC_ARCHIVE")?;
-        let unwind = archive_env("WANG_TLS_UNWIND_ARCHIVE")?;
-        let source = concat!("#include <stdint.h>\n#include <stddef.h>\n",
+        let archive = archive_env(if combined { "WANG_H2_TLS_STATIC_ARCHIVE" } else { "WANG_TLS_STATIC_ARCHIVE" })?;
+        let unwind = archive_env(if combined { "WANG_H2_TLS_UNWIND_ARCHIVE" } else { "WANG_TLS_UNWIND_ARCHIVE" })?;
+        let plain_source = concat!("#include <stdint.h>\n#include <stddef.h>\n",
             "typedef struct TWangStr { char *data; size_t len, cap, owner_len; struct TWangStr *owner; } TWangStr;\n",
             include_str!("tls_runtime.inc"));
+        let source = if combined { format!("#define WANG_TLS_COMBINED 1\n{plain_source}") } else { plain_source.to_string() };
         let mut hash = DefaultHasher::new();
         source.hash(&mut hash);
         target.to_string().hash(&mut hash);
         runtime_c_flags(target).hash(&mut hash);
         let shim = cache.join(format!("runtime_tls_{:016x}.o", hash.finish()));
-        runtime_cache::materialize(&shim, source, |from, to| compile_c(from, to, &[], target, cross, ""))?;
+        runtime_cache::materialize(&shim, &source, |from, to| compile_c(from, to, &[], target, cross, ""))?;
         Ok(Some(Self { shim, archive, unwind }))
     }
 
-    pub(super) fn append(&self, command: &mut Command) {
-        command.arg(&self.shim).arg(&self.archive).arg(&self.unwind);
+    pub(super) fn append_shim(&self, command: &mut Command) { command.arg(&self.shim); }
+    pub(super) fn append_archive(&self, command: &mut Command) {
+        command.arg(&self.archive).arg(&self.unwind);
     }
 }

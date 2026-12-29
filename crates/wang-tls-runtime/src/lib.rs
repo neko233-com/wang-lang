@@ -14,11 +14,12 @@ const TLS_LIMIT: usize = 64 * 1024;
 const ESTABLISHED: i32 = 2;
 const FAILED: i32 = 16;
 enum Config {
-    Client(Arc<ClientConfig>),
-    Server(Arc<ServerConfig>),
+    Client(Arc<ClientConfig>, &'static [u8]),
+    Server(Arc<ServerConfig>, &'static [u8]),
 }
 struct Session {
     conn: Connection,
+    protocol: &'static [u8],
     failed: bool,
     peer_closed: bool,
     local_closed: bool,
@@ -69,6 +70,14 @@ unsafe fn output<'a>(p: *mut u8, n: usize) -> Option<&'a mut [u8]> {
 }
 #[no_mangle]
 pub unsafe extern "C" fn proof_client(ca: *const u8, n: usize) -> i64 {
+    client_config(ca, n, b"http/1.1")
+}
+/// Exact H2 ALPN; no fallback, same authenticated trust semantics.
+#[no_mangle]
+pub unsafe extern "C" fn proof_h2_client(ca: *const u8, n: usize) -> i64 {
+    client_config(ca, n, b"h2")
+}
+unsafe fn client_config(ca: *const u8, n: usize, protocol: &'static [u8]) -> i64 {
     let Some(ca) = input(ca, n, CONFIG_MAX) else {
         return i64::from(ERROR);
     };
@@ -83,12 +92,31 @@ pub unsafe extern "C" fn proof_client(ca: *const u8, n: usize) -> i64 {
         return i64::from(ERROR);
     };
     let mut config = builder.with_root_certificates(roots).with_no_client_auth();
-    config.alpn_protocols = vec![b"http/1.1".to_vec()];
+    config.alpn_protocols = vec![protocol.to_vec()];
     config.enable_early_data = false;
-    add_config(Config::Client(Arc::new(config)))
+    add_config(Config::Client(Arc::new(config), protocol))
 }
 #[no_mangle]
 pub unsafe extern "C" fn proof_server(cert: *const u8, n: usize, key: *const u8, kn: usize) -> i64 {
+    server_config(cert, n, key, kn, b"http/1.1")
+}
+/// Exact H2 ALPN; never negotiates plaintext or HTTP/1.1.
+#[no_mangle]
+pub unsafe extern "C" fn proof_h2_server(
+    cert: *const u8,
+    n: usize,
+    key: *const u8,
+    kn: usize,
+) -> i64 {
+    server_config(cert, n, key, kn, b"h2")
+}
+unsafe fn server_config(
+    cert: *const u8,
+    n: usize,
+    key: *const u8,
+    kn: usize,
+    protocol: &'static [u8],
+) -> i64 {
     let (Some(cert), Some(key)) = (input(cert, n, CONFIG_MAX), input(key, kn, CONFIG_MAX)) else {
         return i64::from(ERROR);
     };
@@ -104,9 +132,9 @@ pub unsafe extern "C" fn proof_server(cert: *const u8, n: usize, key: *const u8,
     ) else {
         return i64::from(ERROR);
     };
-    config.alpn_protocols = vec![b"http/1.1".to_vec()];
+    config.alpn_protocols = vec![protocol.to_vec()];
     config.max_early_data_size = 0;
-    add_config(Config::Server(Arc::new(config)))
+    add_config(Config::Server(Arc::new(config), protocol))
 }
 #[no_mangle]
 pub extern "C" fn proof_config_drop(id: i64) -> i32 {
@@ -127,8 +155,8 @@ pub unsafe extern "C" fn proof_open(config: i64, name: *const u8, n: usize) -> i
     if reg.sessions.len() >= 16 {
         return i64::from(ERROR);
     }
-    let mut conn = match reg.configs.get(&config) {
-        Some(Config::Client(c)) => {
+    let (mut conn, protocol) = match reg.configs.get(&config) {
+        Some(Config::Client(c, protocol)) => {
             let Some(name) = input(name, n, 253) else {
                 return i64::from(ERROR);
             };
@@ -141,16 +169,16 @@ pub unsafe extern "C" fn proof_open(config: i64, name: *const u8, n: usize) -> i
             let Ok(conn) = ClientConnection::new(c.clone(), name) else {
                 return i64::from(ERROR);
             };
-            Connection::Client(conn)
+            (Connection::Client(conn), *protocol)
         }
-        Some(Config::Server(c)) => {
+        Some(Config::Server(c, protocol)) => {
             if n != 0 {
                 return i64::from(ERROR);
             }
             let Ok(conn) = ServerConnection::new(c.clone()) else {
                 return i64::from(ERROR);
             };
-            Connection::Server(conn)
+            (Connection::Server(conn), *protocol)
         }
         None => return i64::from(ERROR),
     };
@@ -162,6 +190,7 @@ pub unsafe extern "C" fn proof_open(config: i64, name: *const u8, n: usize) -> i
         id,
         Session {
             conn,
+            protocol,
             failed: false,
             peer_closed: false,
             local_closed: false,
@@ -232,7 +261,7 @@ pub unsafe extern "C" fn proof_feed(id: i64, p: *const u8, n: usize) -> i32 {
             Ok(state) => s.peer_closed = state.peer_has_closed(),
             Err(_) => return fail(s),
         }
-        if !s.conn.is_handshaking() && s.conn.alpn_protocol() != Some(b"http/1.1") {
+        if !s.conn.is_handshaking() && s.conn.alpn_protocol() != Some(s.protocol) {
             return fail(s);
         }
         if count == 0 {

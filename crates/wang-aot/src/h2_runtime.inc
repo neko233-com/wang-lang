@@ -84,3 +84,13 @@ int64_t wang_h2_op(int64_t op, int64_t a, int64_t b, int64_t c,
         default: return -2;
     }
 }
+
+
+#ifdef WANG_H2_COMBINED
+extern unsigned int wang_h2_tls_archive_version(void);
+extern int64_t wang_h2_open_https(int32_t);
+int64_t wang_h2_op_https(int64_t server) {
+    if (wang_h2_tls_archive_version() != 1 || !wang_h2_bool(server)) return -2;
+    return wang_h2_open_https((int32_t)server);
+}
+#endif

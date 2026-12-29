@@ -1,0 +1,24 @@
+[package]
+name = "wang_h2_tls_static"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "Isolated combined Wang native TLS/H2 static ABI transport"
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+wang_h2_static_proof = { path = "../wang-h2-runtime" }
+wang_tls_static_proof = { path = "../wang-tls-runtime" }
+
+[profile.release]
+panic = "abort"
+debug = false
+incremental = false
+codegen-units = 8
+opt-level = 2
+
+[workspace]
+resolver = "2"

@@ -1,0 +1,190 @@
+// Native TLS ALPN H2 AOT proof fixture. Actual independent Go H2C peers use
+// this same CLI contract as the isolated adapter's proof harness.
+import os;
+const Chunk:int32=16384;
+const Total:int32=262144;
+const Again:int32=-1;
+fn Metadata(names:List<string>,values:List<string>)->bytes{
+    AssertEq(names.Len(),values.Len());var total:int32=2;
+    for i in 0..names.Len(){total+=4+names.Get(i).Len()+values.Get(i).Len();}
+    const out=Bytes.New(total);out[0]=names.Len()/256;out[1]=names.Len()%256;var p:int32=2;
+    for i in 0..names.Len(){
+        const n=names.Get(i).AsBytes();const v=values.Get(i).AsBytes();
+        out[p]=n.Len()/256;out[p+1]=n.Len()%256;out[p+2]=v.Len()/256;out[p+3]=v.Len()%256;p+=4;
+        for j in 0..n.Len(){out[p]=n[j];p+=1;}for j in 0..v.Len(){out[p]=v[j];p+=1;}
+    }AssertEq(p,total);return out;
+}
+fn Pair(name:string,value:string)->bytes{
+    const names:List<string> = List.New();const values:List<string> = List.New();names.Push(name);values.Push(value);return Metadata(names,values);
+}
+fn RequestHeadersWithScheme(method:string,path:string,authority:string,scheme:string)->bytes{
+    const names:List<string> = List.New();const values:List<string> = List.New();
+    names.Push(":method");values.Push(method);names.Push(":scheme");values.Push(scheme);names.Push(":authority");values.Push(authority);names.Push(":path");values.Push(path);
+    return Metadata(names,values);
+}
+fn RequestHeaders(method:string,path:string,authority:string)->bytes{return RequestHeadersWithScheme(method,path,authority,"https");}
+fn GetU32(data:bytes,p:int32)->int32{return data[p]*16777216+data[p+1]*65536+data[p+2]*256+data[p+3];}
+fn EventValue(data:bytes,length:int32,want:string)->string{
+    Assert(length>=2);const count=data[16]*256+data[17];var p:int32=18;
+    for i in 0..count{
+        Assert(p+4<=16+length);const n=data[p]*256+data[p+1];const v=data[p+2]*256+data[p+3];p+=4;Assert(p+n+v<=16+length);
+        const name=data.Slice(p,p+n).AsString();p+=n;if(name==want){return data.Slice(p,p+v).AsString();}p+=v;
+    }return "";
+}
+class Link{
+    socket:int64;handle:int64;tls:int64;cipherIn:bytes;cipherOut:bytes;ciStart:int32;ciEnd:int32;coStart:int32;coEnd:int32;rawEof:bool;
+    input:bytes;output:bytes;event:bytes;
+    inputStart:int32;inputEnd:int32;outputStart:int32;outputEnd:int32;
+    noRead:bool;smallChecked:bool;
+    kind:int32;id:int32;length:int32;
+    fn CipherPump()->bool{
+        var progress=false;const status=Net.TlsStatus(self.tls);Assert(status>=0&&status%32<16);
+        if(self.coStart==self.coEnd){
+            const n=Net.TlsDrain(self.tls,self.cipherOut,0,Chunk);if(n>0){self.coStart=0;self.coEnd=n;}else{AssertEq(n,Again);}
+        }
+        if(self.coStart<self.coEnd){const n=Net.TryTcpSendWindow(self.socket,self.cipherOut,self.coStart,self.coEnd-self.coStart);if(n>0){self.coStart+=n;progress=true;}else{AssertEq(n,Again);}}
+        if(self.ciStart==self.ciEnd&&!self.rawEof){
+            const n=Net.TryTcpRecvInto(self.socket,self.cipherIn,0,Chunk);if(n>0){self.ciStart=0;self.ciEnd=n;progress=true;}
+            else if(n==0){self.rawEof=true;AssertEq(Net.TlsTransportEof(self.tls),1);}else{AssertEq(n,Again);}
+        }
+        if(self.ciStart<self.ciEnd){const n=Net.TlsFeed(self.tls,self.cipherIn,self.ciStart as int64,(self.ciEnd-self.ciStart) as int64);if(n>0){self.ciStart+=n;progress=true;}else{AssertEq(n,Again);}}
+        return progress;
+    }
+    fn Pump()->bool{
+        var progress=self.CipherPump();const authenticated=Net.TlsStatus(self.tls);Assert(authenticated>=0&&authenticated%32<16);
+        if(authenticated%4<2){return progress;}
+        const initial=Net.H2Drive(self.handle);Assert(initial>=0&&initial%32<16);
+        if(self.outputStart==self.outputEnd){const n=Net.H2Drain(self.handle,self.output,0,Chunk);if(n>0){self.outputStart=0;self.outputEnd=n;}else{AssertEq(n,Again);}}
+        if(self.outputStart<self.outputEnd){const n=Net.TlsWrite(self.tls,self.output,self.outputStart as int64,(self.outputEnd-self.outputStart) as int64);if(n>0){self.outputStart+=n;progress=true;}else{AssertEq(n,Again);}}
+        if(self.inputStart==self.inputEnd&&!self.noRead&&initial%64<32){const n=Net.TlsRead(self.tls,self.input,0,Chunk);if(n>0){self.inputStart=0;self.inputEnd=n;progress=true;}
+            else if(n==0){self.noRead=true;AssertEq(Net.H2TransportEof(self.handle),1);progress=true;}else{AssertEq(n,Again);}}
+        if(self.inputStart<self.inputEnd&&initial%64<32){const n=Net.H2Feed(self.handle,self.input,self.inputStart as int64,(self.inputEnd-self.inputStart) as int64);if(n>0){self.inputStart+=n;progress=true;}else{AssertEq(n,Again);}}
+        const final=Net.H2Drive(self.handle);Assert(final>=0&&final%32<16);return progress;
+    }
+    fn Event()->bool{
+        if(!self.smallChecked){
+            const small=Net.H2NextEvent(self.handle,self.event,0,1);
+            if(small==-3){self.smallChecked=true;}else{AssertEq(small,Again);}
+        }
+        const n=Net.H2NextEvent(self.handle,self.event,0,Chunk+16);if(n==Again){return false;}
+        Assert(n>=16);self.kind=self.event[0];AssertEq(self.event[1],0);AssertEq(self.event[2],0);AssertEq(self.event[3],0);
+        self.id=GetU32(self.event,4);self.length=GetU32(self.event,12);AssertEq(n,self.length+16);return true;
+    }
+    fn Closed()->bool{const state=Net.H2Status(self.handle);return state%64>=32&&state%16<8&&self.outputStart==self.outputEnd;}
+    fn Close(){
+        AssertEq(Net.H2Close(self.handle),1);AssertEq(Net.H2Status(self.handle),-2);AssertEq(Net.TlsCloseNotify(self.tls),1);
+        const deadline=Time.NowUs()/1000+500;
+        while(Time.NowUs()/1000<deadline&&(self.coStart!=self.coEnd||Net.TlsStatus(self.tls)%16>=8)){self.CipherPump();}
+        AssertEq(Net.TlsCloseSession(self.tls),1);Net.Close(self.socket);
+    }
+}
+fn NewLink(socket:int64,server:bool,config:int64,name:string)->Link{
+    const h=Net.H2OpenForHttps(server);Assert(h>0);var tls:int64=-1;
+    if(server){tls=Net.TlsOpenServer(config);}else{tls=Net.TlsOpenClient(config,name);}Assert(tls>0);
+    const guard=Bytes.New(8);guard[0]=119;guard[7]=119;
+    AssertEq(Net.H2Feed(h,guard,-1,1),-2);AssertEq(Net.H2Feed(h,guard,7,2),-2);AssertEq(Net.H2Drain(h,guard,7,2),-2);AssertEq(Net.H2Drain(h,guard,0,0),-2);AssertEq(Net.H2NextEvent(h,guard,8,1),-2);
+    AssertEq(guard[0],119);AssertEq(guard[7],119);AssertEq(Net.H2Status(-1),-2);
+    Net.TcpSetNonblocking(socket,true);
+    return new Link{socket:socket,handle:h,tls:tls,cipherIn:Bytes.New(Chunk),cipherOut:Bytes.New(Chunk),ciStart:0,ciEnd:0,coStart:0,coEnd:0,rawEof:false,input:Bytes.New(Chunk),output:Bytes.New(Chunk),event:Bytes.New(Chunk+16),inputStart:0,inputEnd:0,outputStart:0,outputEnd:0,noRead:false,smallChecked:false,kind:0,id:0,length:0};
+}
+class Exchange{
+    id:int32;path:string;received:int32;held:int32;recvEnd:bool;
+    header:bool;sent:int32;done:bool;
+}
+fn Find(streams:List<Exchange>,id:int32)->int32{for i in 0..streams.Len(){if(streams.Get(i).id==id){return i;}}return -1;}
+fn Server(cert:string,key:string){
+    const config=Net.TlsH2ServerConfig(Sys.FsReadByteBuf(cert),Sys.FsReadByteBuf(key));Assert(config>0);
+    const listener=Net.TcpListen("127.0.0.1:0");Net.TcpSetNonblocking(listener,true);
+    Sys.OsStdioWrite("stdout","ready "+Net.LocalAddr(listener)+"\n");
+    const acceptDeadline=Time.NowUs()/1000+5000;var socket:int64=-1;
+    while(socket<=0&&Time.NowUs()/1000<acceptDeadline){socket=Net.TcpAccept(listener);if(socket<=0){Time.SleepMs(1);}}
+    Assert(socket>0);Net.Close(listener);const link=NewLink(socket,true,config,"");AssertEq(Net.TlsCloseConfig(config),1);
+    const streams:List<Exchange> = List.New();const window=Bytes.New(Chunk);
+    const response=Pair(":status","200");const trailer=Pair("x-wang-proof","complete");
+    var heldPrinted=false;var fastSent=false;var holdDone=false;var resets:int32=0;var finalSent=false;var shutdown=false;var checkedCredit=false;
+    const until=Time.NowUs()/1000+15000;
+    while(Time.NowUs()/1000<until){
+        var progress=link.Pump();
+        while(link.Event()){
+            progress=true;
+            if(link.kind==1){
+                const path=EventValue(link.event,link.length,":path");Assert(path=="/hold"||path=="/fast"||path=="/reset"||path=="/shutdown");
+                if(path=="/reset"){AssertEq(Net.H2Reset(link.handle,link.id,8),1);resets+=1;}
+                else{Assert(streams.Len()<8);streams.Push(new Exchange{id:link.id,path:path,received:0,held:0,recvEnd:false,header:false,sent:0,done:false});}
+            }else if(link.kind==3){
+                const index=Find(streams,link.id);Assert(index>=0);const stream=streams.Get(index);Assert(stream.path=="/hold");
+                for i in 0..link.length{AssertEq(link.event[16+i],(stream.received+i)%251);}
+                stream.received+=link.length;Assert(stream.received<=Total);
+                if(!checkedCredit){AssertEq(Net.H2Consume(link.handle,link.id,2147483647),-2);checkedCredit=true;}
+                if(!fastSent){stream.held+=link.length;Assert(stream.held<=65535);if(!heldPrinted&&stream.held>0){Sys.OsStdioWrite("stdout","held\n");heldPrinted=true;}}
+                else{AssertEq(Net.H2Consume(link.handle,link.id,link.length),1);}
+            }else if(link.kind==5){const index=Find(streams,link.id);if(index>=0){streams.Get(index).recvEnd=true;}}
+            else if(link.kind==6){const index=Find(streams,link.id);if(index>=0){Assert(streams.Get(index).path!="/hold");streams.RemoveAt(index);}}
+            else{Assert(link.kind==7||link.kind==8);}
+        }
+        for i in 0..streams.Len(){
+            const stream=streams.Get(i);
+            if(fastSent&&stream.held>0){AssertEq(Net.H2Consume(link.handle,stream.id,stream.held),1);stream.held=0;progress=true;}
+            if(!stream.recvEnd||stream.done){continue;}
+            if(stream.path=="/hold"){AssertEq(stream.received,Total);}
+            if(!stream.header){AssertEq(Net.H2Response(link.handle,stream.id,response,0,response.Len(),false),1);stream.header=true;progress=true;}
+            var want:int32=3;if(stream.path=="/hold"){want=Total;}else if(stream.path=="/fast"){want=4;}
+            if(stream.sent<want){
+                const amount=Math.Imin(Chunk,want-stream.sent) as int32;
+                if(stream.path=="/hold"){for j in 0..amount{window[j]=(stream.sent+j)%251;}}
+                else{var data=b"bye";if(stream.path=="/fast"){data=b"fast";}for j in 0..amount{window[j]=data[stream.sent+j];}}
+                const n=Net.H2Data(link.handle,stream.id,window,0,amount,stream.path!="/hold");
+                if(n>0){stream.sent+=n;progress=true;}else{AssertEq(n,Again);}
+            }
+            if(stream.sent==want&&!stream.done){
+                if(stream.path=="/hold"){AssertEq(Net.H2Trailers(link.handle,stream.id,trailer,0,trailer.Len()),1);holdDone=true;}
+                if(stream.path=="/fast"){fastSent=true;}if(stream.path=="/shutdown"){finalSent=true;}
+                stream.done=true;progress=true;
+            }
+        }
+        var j:int32=streams.Len() as int32-1;while(j>=0){if(streams.Get(j).done){streams.RemoveAt(j);}j-=1;}
+        if(finalSent&&!shutdown){AssertEq(Net.H2GoAway(link.handle),1);shutdown=true;progress=true;}
+        if(link.Closed()){
+            Assert(heldPrinted&&fastSent&&holdDone&&resets==1&&finalSent&&checkedCredit&&link.smallChecked);
+            link.Close();Io.Println("Wang native TLS ALPN H2 server exact multiplex/credit/256KiB/trailers/reset/GOAWAY");return;
+        }
+        if(!progress){Time.SleepMs(1);}
+    }link.Close();Assert(false);
+}
+fn Client(address:string,ca:string,name:string){
+    const config=Net.TlsH2ClientConfig(Sys.FsReadByteBuf(ca));Assert(config>0);
+    Assert(address.StartsWith("127.0.0.1:"));const socket=Net.TryTcpOpen(address,1000);Assert(socket>0);
+    const link=NewLink(socket,false,config,name);AssertEq(Net.TlsCloseConfig(config),1);const echo=RequestHeaders("POST","/echo",address);const fast=RequestHeaders("GET","/fast",address);const window=Bytes.New(Chunk);
+    var echoId:int32=-1;var fastId:int32=-1;var sent:int32=0;var received:int32=0;var fastReceived:int32=0;
+    const expected=b"fast";var echoEnd=false;var fastEnd=false;var trailer=false;var echoHeader=false;var fastHeader=false;
+    const until=Time.NowUs()/1000+15000;
+    while(Time.NowUs()/1000<until){
+        var progress=link.Pump();
+        if(Net.TlsStatus(link.tls)%4>=2&&Net.H2Status(link.handle)%4>=2){
+            if(echoId<0){const wrong=RequestHeadersWithScheme("GET","/must-not-dispatch",address,"http");AssertEq(Net.H2Request(link.handle,wrong,0,wrong.Len(),true),-2);const id=Net.H2Request(link.handle,echo,0,echo.Len(),false);if(id>0){echoId=id;progress=true;}else{AssertEq(id,Again);}}
+            if(echoId>0&&fastId<0){const id=Net.H2Request(link.handle,fast,0,fast.Len(),true);if(id>0){fastId=id;progress=true;}else{AssertEq(id,Again);}}
+        }
+        if(echoId>0&&sent<Total){
+            const amount=Math.Imin(Chunk,Total-sent) as int32;for j in 0..amount{window[j]=(sent+j)%251;}
+            const n=Net.H2Data(link.handle,echoId,window,0,amount,sent+amount==Total);if(n>0){sent+=n;progress=true;}else{AssertEq(n,Again);}
+        }
+        while(link.Event()){
+            progress=true;
+            if(link.kind==2){AssertEq(EventValue(link.event,link.length,":status"),"200");if(link.id==echoId){echoHeader=true;}else{AssertEq(link.id,fastId);fastHeader=true;}}
+            else if(link.kind==3){
+                if(link.id==echoId){for i in 0..link.length{AssertEq(link.event[16+i],(received+i)%251);}received+=link.length;Assert(received<=Total);}
+                else{AssertEq(link.id,fastId);Assert(fastReceived+link.length<=4);for i in 0..link.length{AssertEq(link.event[16+i],expected[fastReceived+i]);}fastReceived+=link.length;}
+                AssertEq(Net.H2Consume(link.handle,link.id,link.length),1);
+            }else if(link.kind==4){AssertEq(link.id,echoId);AssertEq(EventValue(link.event,link.length,"x-wang-proof"),"complete");trailer=true;}
+            else if(link.kind==5){if(link.id==echoId){echoEnd=true;}else{AssertEq(link.id,fastId);fastEnd=true;}}
+            else{Assert(link.kind==7||link.kind==8);}
+        }
+        if(echoEnd&&fastEnd){Assert(echoHeader&&fastHeader&&trailer&&sent==Total&&received==Total&&fastReceived==4&&link.smallChecked);link.Close();Io.Println("Wang native TLS ALPN H2 client two multiplex streams exact 256KiB each way and trailers");return;}
+        Assert(!link.Closed());if(!progress){Time.SleepMs(1);}
+    }link.Close();Assert(false);
+}
+fn main(){
+    const arguments=os.args();Assert(arguments.Len()>0);
+    if(arguments.Get(0)=="server"){AssertEq(arguments.Len(),3);Server(arguments.Get(1),arguments.Get(2));}
+    else{AssertEq(arguments.Get(0),"client");AssertEq(arguments.Len(),4);Client(arguments.Get(1),arguments.Get(2),arguments.Get(3));}
+}

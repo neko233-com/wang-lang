@@ -11,6 +11,8 @@ extern "C" {
  * buffer too small (non-consuming). All pointer windows are caller-owned,
  * accessible during the call only. No pointer is retained. */
 int64_t wang_h2_open(int32_t server_mode);
+/* HTTPS pseudo-header scheme; caller owns strictly authenticated ALPN. */
+int64_t wang_h2_open_https(int32_t server_mode);
 int32_t wang_h2_close(int64_t handle);
 int32_t wang_h2_feed(int64_t handle, const uint8_t *window, int32_t length);
 int32_t wang_h2_drain(int64_t handle, uint8_t *window, int32_t length);

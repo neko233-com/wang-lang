@@ -97,3 +97,7 @@ wrong name, IP SAN, truncation, 32 KiB each direction, and exact 65,470-byte
 backpressure drain. It used explicit enabled C assertions; earlier output with
 `NDEBUG` is not valid evidence. Remaining: actual native nonblocking TCP
 loopback/ingress and egress, VM/WBC implementation and platform qualification.
+
+## Exact H2 ALPN opt-in
+
+Existing HTTP/1.1 TLS constructors retain the same standalone archive and protocol. The explicit combined [TLS/H2 archive](native-h2-tls.md) adds exact h2 ALPN constructors and HTTPS mode, no automatic fallback or default link dependency.

@@ -14,6 +14,11 @@ extern int32_t proof_read(int64_t, uint8_t *, size_t);
 extern int32_t proof_close_notify(int64_t);
 extern int32_t proof_transport_eof(int64_t);
 extern int32_t proof_drop(int64_t);
+#ifdef WANG_TLS_COMBINED
+extern unsigned int wang_h2_tls_archive_version(void);
+extern int64_t proof_h2_client(const uint8_t *, size_t);
+extern int64_t proof_h2_server(const uint8_t *, size_t, const uint8_t *, size_t);
+#endif
 
 static uint8_t *wang_tls_window(int64_t handle, int64_t offset, int64_t length) {
     /* The checked type is byte[]. Constructors may use a self link or the
@@ -31,6 +36,9 @@ static uint8_t *wang_tls_window(int64_t handle, int64_t offset, int64_t length) 
 /* Stable local operation mapping, intentionally private until checked
  * lowering and opt-in archive resolution are implemented. */
 int64_t wang_tls_op(int64_t op, int64_t a, int64_t b, int64_t c, int64_t d) {
+#ifdef WANG_TLS_COMBINED
+    if (wang_h2_tls_archive_version() != 1) return -2;
+#endif
     if (op == 0 || op == 1) {
         TWangStr *first = (TWangStr *)(intptr_t)a;
         if (!first || first->len > 16384) return -2;
@@ -67,3 +75,21 @@ int64_t wang_tls_op(int64_t op, int64_t a, int64_t b, int64_t c, int64_t d) {
         default: return -2;
     }
 }
+
+
+#ifdef WANG_TLS_COMBINED
+/* Separate imported symbol means pure HTTP/1 TLS preserves its existing
+ * archive ABI; H2 ALPN can only resolve via the explicit combined archive. */
+int64_t wang_tls_h2_config(int64_t server, int64_t a, int64_t b) {
+    if (wang_h2_tls_archive_version() != 1 || (server != 0 && server != 1)) return -2;
+    TWangStr *first = (TWangStr *)(intptr_t)a;
+    if (!first || first->len > 16384) return -2;
+    uint8_t *p = wang_tls_window(a, 0, (int64_t)first->len);
+    if (!p) return -2;
+    if (!server) return proof_h2_client(p, first->len);
+    TWangStr *second = (TWangStr *)(intptr_t)b;
+    if (!second || second->len > 16384) return -2;
+    uint8_t *q = wang_tls_window(b, 0, (int64_t)second->len);
+    return q ? proof_h2_server(p, first->len, q, second->len) : -2;
+}
+#endif
