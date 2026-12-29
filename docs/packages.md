@@ -399,7 +399,7 @@ wang clean
 | `wang build-bin [PATH]` | 默认 Cranelift AOT；`--backend native\|vm` 选后端；`--vm` 为 `--backend vm` 别名；`--no-plugins`、`--target <triple>` | `[implemented: core subset]`；见 §8.2 |
 | `wang build-lib [PATH]` | 打包 `.wanglib`（WBC `wanglib/1` 容器 `WANGWBC1`，运行时 `wbc/1`） | `[implemented]`；探测 `target\debug\wang.exe build-lib examples\hotpatch -o build\hotpatch.wanglib`，见 §8.4 |
 | `wang build [PATH] [--all]` | 默认 `--target native` 强制 Cranelift，`--all` 遍历工作区成员并汇总 | native `[partial]`；wasm `[experimental]`，见 §8 |
-| `wang test [PATH] [FILTER] [--all]` | 收集 `@test` 函数，按 `-j/--jobs` 并发执行；`--all` 遍历工作区成员并汇总 | `[implemented]`（基础）；探测 `target\debug\wang.exe test examples\tests.wang -j 2` |
+| `wang test [PATH] [FILTER] [--all]` | 收集 `@Test` 函数，按 `-j/--jobs` 并发执行；`--all` 遍历工作区成员并汇总 | `[implemented]`（基础）；探测 `target\debug\wang.exe test examples\tests.wang -j 2` |
 | `wang task [NAME]` | 读取根目录 `wang.tasks.toml`，支持依赖与 `{{vars}}` 展开 | `[implemented]`（基础）；探测 `target\debug\wang.exe task --list` |
 
 > 仓库根目录当前不是包（无 `wang.toml`、无 `src/main.wang`），对根目录跑 `wang check .` 会失败；检查请直接给文件路径。

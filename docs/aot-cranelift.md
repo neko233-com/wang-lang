@@ -198,7 +198,7 @@ Windows 明确选择托管链接时，按以下顺序定位 MSVC 环境；Window
 
 ### 4.2 `wang test --native`：用原生 AOT 二进制跑测试
 
-解释器测试跑在 VM 里；`--native` 路径把每个 `*.test.wang` 编成**一个**原生测试可执行文件，`main` 依次调用选中的 `@test` 函数，不经过解释器，也不静默回退 VM。
+解释器测试跑在 VM 里；`--native` 路径把每个 `*.test.wang` 编成**一个**原生测试可执行文件，`main` 依次调用选中的 `@Test` 函数，不经过解释器，也不静默回退 VM。
 
 库 API（`crates/wang-aot/src/lib.rs`）：
 
@@ -211,7 +211,7 @@ pub fn build_test_bin(
 
 用例选择规则与解释器测试器一致：
 
-- 注解 `@test` / `@Test`；`@skip` / `@ignore` 排除；
+- 注解 `@Test`；`@Skip` / `@Ignore` 排除；
 - 跳过带参数、`extern`、无函数体的函数；
 - 按函数名排序，只编译从这些用例可达的函数（测试文件不需要 `main`）。
 

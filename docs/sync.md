@@ -173,7 +173,7 @@ NEKO233 的源码 VM 和 MSVC Win64 原生已实测；hosted POSIX 原生的既�
 
 ## 5. 并发压测口径与实测
 
-基准程序：`examples/SyncBench.wang`（解释器）；native 走同一套 `@test` 用例经
+基准程序：`examples/SyncBench.wang`（解释器）；native 走同一套 `@Test` 用例经
 `wang test --native` 编译运行。下列数字来自 **debug 构建**，工作负载为
 8 worker × 20 000 CAS × 5 轮 = 800 000 次 CAS（spec 目标规模 8 × 100 万 × 20 轮
 = 1.6 亿次未在 debug 构建上跑；harness 的 `REPEAT` / `ROUNDS_PER_WORKER` 可调）。

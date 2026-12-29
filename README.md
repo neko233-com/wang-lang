@@ -55,7 +55,7 @@ The long-term goal is not “a scripting language attached to Unity”. It is a 
 
 1. **Small grammar, high readability.** Prefer one obvious way to write a declaration. Avoid C#-level ceremony.
 2. **Make copying explicit in the type.** Classes carry identity and methods. Value structs have read-only fields. Both use `new T { ... }`; there are no `partial` declarations.
-3. **Annotations can carry metadata.** `@Name(key = value)` can decorate classes, fields, methods, and globals; `reflect.*` reads the metadata. Ordinary metadata does not generate code. The built-in `@Equals` and `@ToString(type = text|json)` are a separate opt-in static feature.
+3. **Annotations can carry metadata.** `@Name(key = value)` can decorate classes, fields, methods, and globals; `Reflect.*` reads the metadata. Ordinary metadata does not generate code. The built-in `@Equals` and `@ToString(type = text|json)` are a separate opt-in static feature.
 4. **Open Git dependencies, no private registry required.** A dependency is any Git repository reachable by the machine: public GitHub, internal GitLab, Gitea, or a local path. Tags, branches, and paths are supported.
 5. **Multiple execution backends, one semantics.** The interpreter is the reference. AOT and Wasm must match it; differences are bugs, not “backend-specific behavior”.
 6. **Explicit platform boundaries.** Unsupported language features fail the build. Native build failures never produce VM bundles. Use `build-bin --backend vm` explicitly when you want an interpreter bundle.
@@ -210,12 +210,12 @@ class Player {
 }
 
 fn main() {
-    io.println(reflect.get("Player", "Route", "value")); // /player
-    io.println(reflect.field_type("Player", "id"));       // int64
+    Io.Println(Reflect.Get("Player", "Route", "value")); // /player
+    Io.Println(Reflect.FieldType("Player", "id"));       // int64
 }
 ```
 
-`reflect.get(type, annotation, key)` accepts named keys and the Java-style `"value"` fallback for the first positional argument. Annotation names are case-sensitive. Prefer PascalCase names in business code (for example, `@Route` and `DemoController.wang`); keep conventional project entry files such as `src/main.wang` and `src/lib.wang`.
+`Reflect.Get(type, annotation, key)` accepts named keys and the Java-style `"value"` fallback for the first positional argument. Annotation names are case-sensitive. Each annotation name segment must use PascalCase (for example, `@Route` and `@Editor.Button`); keep conventional project entry files such as `src/main.wang` and `src/lib.wang`.
 
 The initial static derives are supported only in local standalone Win64 MSVC server AOT (`wang build-bin . --backend native --mode server --no-plugins`). They generate ordinary `Equals` or `ToString` methods for concrete classes with direct `bool` or integer fields. An exact handwritten method wins; these derives do not redefine `==`. Class-level `@Default` generates a receiverless `Config.Default()` that creates a fresh object using supported scalar field defaults. A matching handwritten `static fn Default() -> Config` takes precedence. Field-level `@Default` migration is unchanged. VM, archives and client hot reload do not support these class derives.
 

@@ -18,7 +18,7 @@ Owner lane: `selfhost/**`, `tests/SelfhostGate.test.wang`,
 
 ```text
 program   := stmt*
-stmt      := ("let" | "var") IDENT "=" expr ";"
+stmt      := ("const" | "var") IDENT "=" expr ";"
            | IDENT ("=" | "+=" | "-=" | "*=" | "/=" | "%=") expr ";"
            | ("break" | "continue") ";"
            | "return" expr ";"

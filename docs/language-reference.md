@@ -1,6 +1,6 @@
 # Wang 语言参考手册
 
-> **语言版本：1.0.5**，与 [workspace 版本](../Cargo.toml)一致，可用 `wang version` 核对；发布变化见 [CHANGELOG.md](../CHANGELOG.md) 与 `wang changelog`。业务包版本、注解元数据与宿主 ABI 独立编号。版本号不等于所有后端均已验收；见[稳定性计划](../PLAN.md)和[缺口清单](roadmap.md)。
+> **语言版本：1.0.9**，与 [workspace 版本](../Cargo.toml)一致，可用 `wang version` 核对；发布变化见 [CHANGELOG.md](../CHANGELOG.md) 与 `wang changelog`。业务包版本、注解元数据与宿主 ABI 独立编号。版本号不等于所有后端均已验收；见[稳定性计划](../PLAN.md)和[缺口清单](roadmap.md)。
 >
 > 状态口径：`[implemented]` 表示解析、检查、解释执行链路已通并有源码/实机依据；`[partial]` 表示链路部分打通、存在已知缺陷；`[planned]` 表示仅为规划，当前不能编译运行。
 > 状态时间锚点：**截至 2026-12-06 21:25 构建实测**。源码正在并行推进，每条状态后附可复跑的探测命令；不要把当前状态读成永久结论，也不写"稳定 / 生产可用"。
@@ -653,13 +653,13 @@ pub fn lowercase_but_public() -> int { return 3; }
 
 ### 5.8 注解
 
-语法：`@name`、`@name(pos..., k = v, ...)`。注解值只能是 **int / float / string / bool** 四种字面量；注解字符串内不允许插值。
+语法：`@Name`、`@Name(pos..., k = v, ...)`。注解值只能是 **int / float / string / bool** 四种字面量；注解字符串内不允许插值。
 
 ```wang
 @Version("1")
 @System(phase = "update", order = 10)
 class Enemy {
-    @replicated(rate = 20)
+    @Replicated(rate = 20)
     hp: int;
 }
 ```
@@ -1208,8 +1208,8 @@ class Player {
 
 fn main() {
     Io.Println(Reflect.Kind("Player"));              // type
-    Io.Println(Reflect.Get("Player", "component", "priority"));
-    Io.Println(Reflect.Has("Player", "component")); // true
+    Io.Println(Reflect.Get("Player", "Component", "priority"));
+    Io.Println(Reflect.Has("Player", "Component")); // true
 }
 ```
 
@@ -1456,11 +1456,11 @@ error: `await` is only allowed inside an `async fn`
 
 ## 14. 测试与任务运行器（基础）
 
-在 `@test` 函数前可加一个 `@platform("windows")`、`@platform("linux")` 或 `@platform("macos")`。不匹配宿主时，解释器报告 `skipped`，native 与 `@skip` 一样不生成该测试入口。文件仍参与检查；平台拼写错误、重复注解均为测试错误。`--strict` 仍要求至少一个用例实际执行。
+在 `@Test` 函数前可加一个 `@Platform("windows")`、`@Platform("linux")` 或 `@Platform("macos")`。不匹配宿主时，解释器报告 `skipped`，native 与 `@Skip` 一样不生成该测试入口。文件仍参与检查；平台拼写错误、重复注解均为测试错误。`--strict` 仍要求至少一个用例实际执行。
 
-- **`wang test`** `[implemented]`（基础；截至 2026-12-06 21:25 构建实测）：收集挂 `@test` 注解的函数，按 `-j/--jobs` 并发执行。
+- **`wang test`** `[implemented]`（基础；截至 2026-12-06 21:25 构建实测）：收集挂 `@Test` 注解的函数，按 `-j/--jobs` 并发执行。
   - 探测命令：`target\debug\wang.exe test examples\tests.wang -j 2`
-  - 实测输出：`running 12 test(s) with 8 thread(s)`，逐条 `test <name> ... ok (0 ms)`；`@skip` 显示 `skipped`，末尾 `result: 11 passed, 1 skipped, 0 failed, 12 total`。
+  - 实测输出：`running 12 test(s) with 8 thread(s)`，逐条 `test <name> ... ok (0 ms)`；`@Skip` 显示 `skipped`，末尾 `result: 11 passed, 1 skipped, 0 failed, 12 total`。
 - **`wang task`** `[implemented]`（基础）：读取最近的 `wang.tasks.toml`（从当前目录向上查找），支持任务依赖、`{{vars}}` / `{{args}}` 展开与退出码透传；`wang task <name> -- arg1 arg2` 把 `{{args}}` 替换为参数串。
   - 探测命令：`target\debug\wang.exe task --list`
   - 实测输出：列出 `wang.tasks.toml` 中登记的任务名与描述。
@@ -1492,7 +1492,7 @@ error: `await` is only allowed inside an `async fn`
 | `async/await` | `[partial]`（unit 与 int8/int16/int32/uint8/uint16/uint32/bool/float32 普通 async 调用返回 Task<T>、await TaskOutcome）；有界顺序挂起点为实验 | 其他返回值 async 直接调用仍同步；[受限非阻塞 Task Join](resumable-task-join.md) 只通过显式启动；通用状态机、调度、组合子 `[planned]`，见 §13 |
 | Cranelift AOT | `[partial]` | `wang build` 与 `wang build-bin --backend native` 均严格生成原生可执行文件；`build-bin --backend vm` 显式打包解释器。见 [AOT](aot.md)。 |
 | Wasm 目标 | `[experimental]` | `wang build --target wasm` 产出 web bundle（`index.html` / `wang_wasm.wasm` / `bundle.json`） |
-| 并行测试 `wang test` | `[implemented]`（基础） | `@test` 收集 + `-j` 并发，见 §14 |
+| 并行测试 `wang test` | `[implemented]`（基础） | `@Test` 收集 + `-j` 并发，见 §14 |
 | Taskfile 式 `wang task` | `[implemented]`（基础） | 根目录 `wang.tasks.toml` + `{{vars}}` / `{{args}}` 展开，任意子目录向上定位，见 §14 |
 | `as` 类型转换 | `[implemented]` | 解释器 / AOT / Wasm 实测，见 §7.6 |
 | Git tag 包管理 + `wang.lock` | `[implemented]` | `manifest.rs` + `wang get`，见 [`./packages.md`](./packages.md) |

@@ -184,7 +184,7 @@ fn main() {
 | `parse_f64` | `s: string` | `float64` | 解析为浮点 | 失败报错 `cannot parse ... as float64` |
 | `ToString` | `v` | `string` | 将支持的值按显示形式转字符串 | 值结构请逐字段转换；向量可用 `Io.Println` 或插值 |
 
-测试框架：`@test` + `wang test`，支持 `-j` 并行与 `@skip`；断言用 `assert` / `assert_eq` / `assert_ne` / `panic`。mock 当前有两层：`Mock.Set/get/has/clear` 按名称替换显式读取的测试值；接口替身用“接口 + 假类”（`examples/mock.wang`）。自动 mock 生成器仍未实现。
+测试框架：`@Test` + `wang test`，支持 `-j` 并行与 `@Skip`；断言用 `Assert` / `AssertEq` / `AssertNe` / `Panic`。mock 当前有两层：`Mock.Set/Get/Has/Clear` 按名称替换显式读取的测试值；接口替身用“接口 + 假类”（`examples/mock.wang`）。自动 mock 生成器仍未实现。
 
 | 函数 | 参数 | 返回 | 说明 |
 |---|---|---|---|

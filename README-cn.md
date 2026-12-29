@@ -35,7 +35,7 @@ Wang 想做的事情是：保留 Go 那种**简单、好读、低心智负担**�
 
 - 桌面原生二进制配小型运行时；移动宿主打包和设备验证单独验收。
 - 解释器 + `.wanglib` 支撑开发期热重载与业务层热修复。
-- Java 风格注解可标在 class / field / method / global 上，`reflect.*` 在运行时读取，用于对象注册、序列化、UI 绑定、编辑器工具。
+- Java 风格注解可标在 class / field / method / global 上，`Reflect.*` 在运行时读取，用于对象注册、序列化、UI 绑定、编辑器工具。
 - UI/GPU 不进入语言核心。BlackEngine-Editor 使用独立的纯 Wang 库 `wang-gui`，已验证 Windows x64 原生 AOT。
 - iOS/Android 打包目标与平台合规是语言的一级设计约束，不是事后补丁。
 
@@ -55,7 +55,7 @@ Wang 想做的事情是：保留 Go 那种**简单、好读、低心智负担**�
 
 1. **语法小、可读性高。** 一个声明尽量只有一种显然写法，避免 C# 级仪式感。
 2. **从类型判断复制行为。** `class` 保存对象引用，可定义方法；`struct` 按值复制，字段只读。两者都用 `new T { ... }` 构造，不支持 `partial`。
-3. **注解是元数据，不是宏。** `@name(key = value)` 可标 class / field / method / global；`reflect.*` 读取。不做编译期代码生成。
+3. **注解是元数据，不是宏。** `@Name(key = value)` 可标 class / field / method / global；`Reflect.*` 读取。不做编译期代码生成。
 4. **开放 Git 依赖，不需要私人 registry。** 依赖就是机器能访问的 Git 仓库：公网 GitHub、内网 GitLab、Gitea、本地 path 都行；支持 tag / branch / path。
 5. **多后端，一套语义。** 解释器是基准；AOT 与 Wasm 必须对齐。差异是 bug，不是“后端特性”。
 6. **平台边界必须显式。** 原生后端不支持的语言特性直接报错。原生构建失败不生成 VM 包；需要解释器包时显式使用 `build-bin --backend vm`。
@@ -202,12 +202,12 @@ class Player {
 }
 
 fn main() {
-    io.println(reflect.get("Player", "route", "value")); // /player
-    io.println(reflect.field_type("Player", "id"));       // int64
+    Io.Println(Reflect.Get("Player", "Route", "value")); // /player
+    Io.Println(Reflect.FieldType("Player", "id"));       // int64
 }
 ```
 
-`reflect.get(type, annotation, key)` 支持命名参数，也支持 Java 风格的 `"value"` 回退到第一个位置参数。
+`Reflect.Get(type, annotation, key)` 支持命名参数，也支持 Java 风格的 `"value"` 回退到第一个位置参数。
 
 ## 开放的 Git 包管理
 

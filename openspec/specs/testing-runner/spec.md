@@ -1,4 +1,4 @@
-# testing-runner — `@test` 注解与 `wang test` 测试运行器
+# testing-runner — `@Test` 注解与 `wang test` 测试运行器
 
 ## Purpose
 
@@ -11,7 +11,7 @@
 | 需求 | 主题 | 状态 |
 |---|---|---|
 | R1-cli-wiring | `wang test` 命令接线与参数 | [implemented]（2026-12-06 21:21 构建实测） |
-| R2-discovery | `@test` 函数发现与跳过规则 | [implemented]（2026-12-06 21:21 构建实测） |
+| R2-discovery | `@Test` 函数发现与跳过规则 | [implemented]（2026-12-06 21:21 构建实测） |
 | R3-isolation-parallel | 并行度与每测试 VM 隔离 | [implemented]（2026-12-06 21:21 构建实测） |
 | R4-output-exit | 结果输出、汇总与退出码 | [implemented]（2026-12-06 21:21 构建实测） |
 | R5-gaps | 未覆盖能力（超时、夹具、热全局保留） | [planned] |
@@ -44,24 +44,24 @@
 - 约束：`FILTER` 按测试名子串匹配（`contains`），不是正则、不是全等。
 
 #### Scenario: R1-cli-wiring 场景
-- **Given** `examples\Tests.test.wang` 含 14 个 `@test` 函数（其中 1 个 `@skip`），**When** 执行 `.\target\debug\wang.exe test examples\Tests.test.wang -j 8`，**Then** 首行打印 `running 14 test(s) with 8 thread(s)`（可运行测试为 13，线程数钳制到 `-j 8`），13 个用例 `ok`、1 个 `skipped`，汇总 `result: 13 passed, 1 skipped, 0 failed, 14 total`。
+- **Given** `examples\Tests.test.wang` 含 14 个 `@Test` 函数（其中 1 个 `@Skip`），**When** 执行 `.\target\debug\wang.exe test examples\Tests.test.wang -j 8`，**Then** 首行打印 `running 14 test(s) with 8 thread(s)`（可运行测试为 13，线程数钳制到 `-j 8`），13 个用例 `ok`、1 个 `skipped`，汇总 `result: 13 passed, 1 skipped, 0 failed, 14 total`。
 - **Given** 执行 `wang test examples\Tests.test.wang json`，**When** 过滤，**Then** 仅运行名含 `json` 的测试函数。
 
-### Requirement: R2-discovery — `@test` 函数发现与跳过规则 [implemented]（2026-12-06 21:21 构建实测）
+### Requirement: R2-discovery — `@Test` 函数发现与跳过规则 [implemented]（2026-12-06 21:21 构建实测）
 
-运行器 MUST 从 `CheckedProject.reflection.functions` 中收集注解名为 `test` 或 `Test` 的函数；带参数、`extern fn` 或无函数体的候选 MUST 跳过并在 stderr 打印跳过原因。
+运行器 MUST 从 `CheckedProject.reflection.functions` 中收集注解名为 `Test` 的函数；带参数、`extern fn` 或无函数体的候选 MUST 跳过并在 stderr 打印跳过原因。
 
 #### Scenario: R2-discovery 场景
-- **Given** 源码含 `@test fn f(a: i32) { }`，**When** 运行测试，**Then** stderr 含 `test functions must take no parameters`，该函数不计入总数。
-- **Given** 单文件内没有任何 `@test` 函数，**When** 运行 `wang test <file>.test.wang`，**Then** stdout 含 `no \`@test\` functions found`，退出码 0。
-- **Given** 目录内某个 `*.test.wang` 没有 `@test` 函数，**When** 目录模式运行，**Then** 该文件打印 `no tests in <file>`，不计入失败。
+- **Given** 源码含 `@Test fn f(a: i32) { }`，**When** 运行测试，**Then** stderr 含 `test functions must take no parameters`，该函数不计入总数。
+- **Given** 单文件内没有任何 `@Test` 函数，**When** 运行 `wang test <file>.test.wang`，**Then** stdout 含 `no \`@Test\` functions found`，退出码 0。
+- **Given** 目录内某个 `*.test.wang` 没有 `@Test` 函数，**When** 目录模式运行，**Then** 该文件打印 `no tests in <file>`，不计入失败。
 
 **R2-discovery 约束与验证依据**
 
 - 依据：`testing.rs::run_tests`（注解名匹配、`params.is_empty()`、`is_extern || body.is_none()` 分支）
 - 约束 1：跳过提示文案固定为 `` [wang] skipping `{name}`: test functions must take no parameters `` 与 `` [wang] skipping `{name}`: test function has no body ``。
-- 约束 2：无任何候选时 MUST 打印 `no \`@test\` functions found` 并返回成功。
-- 约束 2b：带 `@skip` / `@ignore` 注解的测试 MUST 计入总数、标记为 `skipped`、不计入失败；其函数体不执行。
+- 约束 2：无任何候选时 MUST 打印 `no \`@Test\` functions found` 并返回成功。
+- 约束 2b：带 `@Skip` / `@Ignore` 注解的测试 MUST 计入总数、标记为 `skipped`、不计入失败；其函数体不执行。
 - 约束 3：函数级发现仅依赖反射注解；文件级发现按 R7 的 `*.test.wang` 命名约定递归扫描。单文件入参不校验后缀，直接编译该文件。
 
 ### Requirement: R3-isolation-parallel — 并行度与每测试 VM 隔离 [implemented]（2026-12-06 21:21 构建实测）
@@ -136,9 +136,9 @@
 **R7-file-convention 约束与验证依据**
 
 - 依据：`testing.rs::discover_test_files`（单文件直返、目录递归 `walk_dir`、`skipped_dir` 黑名单、排序 + `dedup`）、`run_tests` 目录模式逐文件编译运行并聚合汇总。
-- 约束 1：单文件入参行为与历史完全一致——不校验后缀，测试名不带文件前缀，空候选打印 `no \`@test\` functions found`。
+- 约束 1：单文件入参行为与历史完全一致——不校验后缀，测试名不带文件前缀，空候选打印 `no \`@Test\` functions found`。
 - 约束 2：目录模式下每个发现文件单独编译运行；测试名输出为 `<相对入参根路径>::<函数名>`；按文件分段输出（段首 `== <relpath> ==`）。
-- 约束 3：目录模式下某文件没有 `@test` 函数 MUST 打印 `no tests in <file>`，不计入失败；目录里没有任何 `*.test.wang` 文件 MUST 打印 `no *.test.wang files found` 且退出码 0。
+- 约束 3：目录模式下某文件没有 `@Test` 函数 MUST 打印 `no tests in <file>`，不计入失败；目录里没有任何 `*.test.wang` 文件 MUST 打印 `no *.test.wang files found` 且退出码 0。
 - 约束 4：目录模式末尾仍打印一行全局汇总 `result: N passed, M skipped, K failed, T total`，计数跨文件聚合；任一文件编译失败或用例失败即退出码非 0。
 - 约束 5：`smoke.wang` 等 AOT 冒烟程序不属于 `*.test.wang`，不被测试运行器发现。
 
@@ -172,7 +172,7 @@
 - **THEN** 内容漂移或重复的测试体报错，运行时无需生成器。
 
 ### Requirement: R11-platform — 平台限定测试
-测试器 MUST 解析 @test 上唯一的 @platform("windows")、@platform("linux") 或 @platform("macos")，根据测试进程的宿主系统选择用例。无效参数和重复注解必须报错，不能静默跳过。
+测试器 MUST 解析 @Test 上唯一的 @Platform("windows")、@Platform("linux") 或 @Platform("macos")，根据测试进程的宿主系统选择用例。无效参数和重复注解必须报错，不能静默跳过。
 
 #### Scenario: Windows 专用系统调用
 - **WHEN** 在 Linux 运行同时包含 Windows 限定和通用测试的文件

@@ -164,7 +164,7 @@ try {
     # --- 5. swap in v2: field-level migration -------------------------------
     Copy-Item (Join-Path $work 'v2.wanglib') $plugin -Force
     Check (Wait-Marker $outLog 'v2 c=\d+ hp=\d+ level=3 label=v2-room extra=7' 5000) `
-        'v2 installed: new field level=3 (@default), reimplemented label, new extra()'
+        'v2 installed: new field level=3 (@Default), reimplemented label, new extra()'
 
     $stillHost = Get-Process -Id $hostPid -ErrorAction SilentlyContinue
     Check ($null -ne $stillHost -and -not $proc.HasExited) 'process did not restart after v2 swap'

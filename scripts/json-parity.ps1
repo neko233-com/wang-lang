@@ -43,32 +43,32 @@ New-Item -ItemType Directory -Force -Path $work | Out-Null
 $sample = @'
 fn main() {
     const src = r#"{"b":1,"nested":{"y":9,"x":8},"tags":["one","two"],"pi":3.14,"ok":true,"quote":"he said \"hi\"","emoji":"你好 🎮"}"#;
-    const o = json.order.parse(src);
-    const keys = json.order.keys(o);
-    for i in 0..keys.len() {
-        io.println("key:" + keys.get(i));
+    const o = Json.Order.Parse(src);
+    const keys = Json.Order.Keys(o);
+    for i in 0..keys.Len() {
+        Io.Println("key:" + keys.Get(i));
     }
-    const once = json.order.stringify(o);
-    io.println("once:" + once);
-    const twice = json.order.stringify(json.order.parse(once));
-    io.println("stable:");
-    io.println(once == twice);
-    const nested = json.order.get(o, "nested");
-    const nk = json.order.keys(nested);
-    io.println("nested:" + nk.get(0) + "," + nk.get(1));
-    io.println("tags:" + json.order.stringify(json.order.get(o, "tags")));
-    io.println("pi:");
-    io.println(json.order.as_f64(json.order.get(o, "pi")));
-    io.println("ok:");
-    io.println(json.order.as_bool(json.order.get(o, "ok")));
+    const once = Json.Order.Stringify(o);
+    Io.Println("once:" + once);
+    const twice = Json.Order.Stringify(Json.Order.Parse(once));
+    Io.Println("stable:");
+    Io.Println(once == twice);
+    const nested = Json.Order.Get(o, "nested");
+    const nk = Json.Order.Keys(nested);
+    Io.Println("nested:" + nk.Get(0) + "," + nk.Get(1));
+    Io.Println("tags:" + Json.Order.Stringify(Json.Order.Get(o, "tags")));
+    Io.Println("pi:");
+    Io.Println(Json.Order.AsF64(Json.Order.Get(o, "pi")));
+    Io.Println("ok:");
+    Io.Println(Json.Order.AsBool(Json.Order.Get(o, "ok")));
 
-    const cfg = json.order.new();
-    json.order.set(cfg, "host", "127.0.0.1");
-    json.order.set(cfg, "port", 7770);
-    json.order.set(cfg, "debug", true);
-    json.order.set(cfg, "port", 7771);
-    json.order.remove(cfg, "debug");
-    io.println("cfg:" + json.order.stringify(cfg));
+    const cfg = Json.Order.New();
+    Json.Order.Set(cfg, "host", "127.0.0.1");
+    Json.Order.Set(cfg, "port", 7770);
+    Json.Order.Set(cfg, "debug", true);
+    Json.Order.Set(cfg, "port", 7771);
+    Json.Order.Remove(cfg, "debug");
+    Io.Println("cfg:" + Json.Order.Stringify(cfg));
 }
 '@
 
