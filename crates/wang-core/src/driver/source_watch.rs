@@ -436,6 +436,9 @@ fn same_module(current: &ModuleUnit, checked: &CheckedModule) -> bool {
 pub struct LocalWbcReadset{content:HashMap<PathBuf,Fingerprint>,digest:[u8;32],namespace:Option<String>,program:Weak<CheckedProject>,root:PathBuf,profile:Option<String>,allowed:Option<std::collections::BTreeSet<String>>,pruned:std::collections::BTreeSet<String>}
 impl LocalWbcReadset{
     pub fn digest(&self)->&[u8;32]{&self.digest}
+    /// A checked artifact consumer must not attach a different checked graph or policy.
+    #[doc(hidden)]
+    pub fn matches_checked_build(&self,build:&Build)->bool{self.schema_namespace(build).is_ok()}
     /// Attach schema metadata only to the exact checked lowering input.
     pub(crate) fn schema_namespace(&self,build:&Build)->Result<Option<&str>,String>{
         if !self.program.ptr_eq(&Arc::downgrade(&build.program))||self.root!=build.root||self.profile!=build.profile||self.allowed!=build.allowed_modules||self.pruned!=build.pruned_modules{return Err("E_WBC_BUILD_SESSION_SCHEMA: readset does not match checked build".into());}

@@ -56,6 +56,8 @@ mod zig_cc;
 mod musl_test_runtime;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 mod macos_test_runtime;
+#[cfg(all(test,target_os="macos",target_arch="aarch64"))]
+mod hosted_object_memo_candidate;
 #[cfg(test)]
 mod class_equality_tests;
 #[cfg(test)]

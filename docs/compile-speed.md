@@ -543,3 +543,66 @@ Hosted selection raises Unsupported instead of producing a misleading
 success. Existing particle-frame hosted prerequisite refusal is unchanged.
 All four PowerShell scripts parse on Mac; no Windows fixture execution
 receipt yet, and this does not close Windows final acceptance.
+
+## Internal Mac arm64 exact checked native object memo experiment
+
+**No public session or default cache.** The ignored AOT test prototype
+uses a single bounded in-memory row with the exact immutable checked
+Arc, consumed local source/config digest, current held readset and actual
+ISA/triple/ABI/flags/retained-function proof. It reruns strict ownership,
+AOT declaration/reachability/ordering and register-storage admission
+for every lookup, then retains the complete Wang object, WHM and metadata.
+Forced-fresh mode only disables lookup/retention; no checks are skipped.
+No persistent artifact, native executable or link result is reused.
+
+Actual exact AOT test binary SHA-256
+`70713c09d8175130d9882739cd24b31595db62dae3541ad631f6400f5d25091c`
+(grouped Wang1.0.10; CLI ba38a379). Build the existing test binary with
+`cargo test --offline --locked -j1 -p wang-aot --lib --no-run`; execute
+the exact reported binary directly with
+`hosted_object_memo_candidate::actual_mac_immutable_checked_object_memo_and_fresh_links --ignored --exact --nocapture`
+and `WANG_AOT_TIMING=1` in the ordinary verified default Apple tool
+environment. The Cargo-launched environment itself refused C runtime
+reuse before codegen; the exact same binary launched directly in the
+ordinary environment passed, with all tool/header/object checks retained.
+No environment override bypass. The test is ignored by normal suites
+since it needs actual Apple toolchain and native execution.
+
+Tiny local two-module fixture, 128 reachable private scalar functions,
+under 16 KiB source, complete object23,192B, WHM14,851B, metadata JSON74B.
+One C runtime verified preparation2.006s with two C compiles; each fresh
+link revalidates these process-private C objects. Cold admission4.705ms,
+codegen31.466ms, fresh link+runtime verification109.877ms. Paired
+alternating same-compiler samples (handler = current held input/ownership/
+AOT admission + codegen or memo lookup; link excludes a separate explicit
+pre-link verifier control, not end-to-end):
+
+| Pair | Mode | Admission ms | Codegen ms | Handler ms | Fresh link + verify ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 0 | Forced fresh | 6.409 | 35.118 | 41.551 | 105.928 |
+| 0 | Memo on | 2.126 | 0 | 2.245 | 104.028 |
+| 1 | Memo on | 2.209 | 0 | 2.345 | 103.640 |
+| 1 | Forced fresh | 2.162 | 29.519 | 31.724 | 102.738 |
+| 2 | Forced fresh | 2.766 | 28.440 | 31.230 | 110.018 |
+| 2 | Memo on | 2.093 | 0 | 2.209 | 109.835 |
+
+Handler median31.724→2.245ms (92.9% in this exact same-graph fixture),
+codegen3→0 in the paired requests. All complete object, WHM and metadata
+bytes match forced-fresh. Eight fresh linked native processes ran the expected results (seven old
+8260, one edited 8261); a real leaf edit gives new object, fresh miss
+codegen35.734ms, fresh link105.398ms, same new object on independent
+forced-fresh and next memo hit. Old/mixed readset refused; invalid public
+signature fails current checking and stale old readset is rejected.
+Actual1/1 passed in 4.47s; owned tiny scratch cleaned. The eight processes
+are private proof outputs, not published application generations.
+
+The current ordinary fresh link is **not** a new trusted-linker admission.
+Actual Apple driver `-###` includes `-L/usr/local/lib`, `-lSystem` and
+absolute selected ld/LTO/clang archive. Current /usr/local/lib is absent
+under root-owned nonwritable /usr/local; this is an observed local condition,
+not a universal guarantee. A later native session must first prove exact
+driver arguments and root-owned nonwritable selected linker/SDK/library
+inputs, refuse writable/custom search paths, link fresh and verify held
+source again before no-replace executable/pack publication. No claim of
+whole build rate, leaf-fragment code reuse, public Mac session, Linux or
+Windows qualification.
