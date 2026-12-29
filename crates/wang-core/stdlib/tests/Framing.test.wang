@@ -1,6 +1,7 @@
 import framing;
 
-fn drain(reader: framing.Decoder, chunk: bytes, seen: List<string>) {
+fn drain(reader: framing.Decoder, chunk: bytes) -> List<string> {
+    const seen: List<string> = List.New();
     var pos: int32 = 0;
     while (pos < chunk.Len()) {
         const part = reader.next(chunk, pos);
@@ -14,6 +15,7 @@ fn drain(reader: framing.Decoder, chunk: bytes, seen: List<string>) {
         }
         pos = part.next;
     }
+    return seen;
 }
 
 fn every_cut(format: string, hex: string) {
@@ -22,10 +24,10 @@ fn every_cut(format: string, hex: string) {
     while (i <= data.Len()) {
         const reader = framing.decoder(format, 3);
         const seen: List<string> = List.New();
-        drain(reader, data.Slice(0, i), seen);
+        seen.AddRange(drain(reader, data.Slice(0, i)));
         const empty = reader.next(Bytes.New(0), 0);
         Assert(empty.ok && !empty.ready);
-        drain(reader, data.Slice(i, data.Len()), seen);
+        seen.AddRange(drain(reader, data.Slice(i, data.Len())));
         AssertEq(seen.Join("|"), "00ff||616263");
         AssertEq(reader.finish(), "");
         AssertEq(reader.finish(), "");
@@ -284,7 +286,8 @@ fn rejected_frame_windows_do_not_write_a_prefix_or_move_bytes() {
     AssertEq(short, before);
 }
 
-fn drain_window(reader: framing.Decoder, chunk: bytes, start: int32, stop: int32, seen: List<string>) {
+fn drain_window(reader: framing.Decoder, chunk: bytes, start: int32, stop: int32) -> List<string> {
+    const seen: List<string> = List.New();
     var pos = start;
     while (pos < stop) {
         const result = reader.next_window(chunk, pos, stop - pos);
@@ -298,6 +301,7 @@ fn drain_window(reader: framing.Decoder, chunk: bytes, start: int32, stop: int32
         }
         pos = result.next;
     }
+    return seen;
 }
 
 fn window_cuts(format: string, stream: bytes, expected: string) {
@@ -306,11 +310,11 @@ fn window_cuts(format: string, stream: bytes, expected: string) {
     while (cut <= stop) {
         const reader = framing.decoder(format, 128);
         const seen: List<string> = List.New();
-        drain_window(reader, stream, 1, cut, seen);
+        seen.AddRange(drain_window(reader, stream, 1, cut));
         const empty = reader.next_window(stream, cut, 0);
         Assert(empty.ok && !empty.ready);
         AssertEq(empty.next, cut);
-        drain_window(reader, stream, cut, stop, seen);
+        seen.AddRange(drain_window(reader, stream, cut, stop));
         AssertEq(seen.Join("|"), expected);
         AssertEq(reader.finish(), "");
         cut += 1;

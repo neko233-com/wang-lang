@@ -96,16 +96,15 @@ fn add_rpc_parameterized_call() {
 }
 
 @Test
-fn rpc_close_is_idempotent_across_aliases() {
+fn rpc_close_is_idempotent_on_same_owner() {
     const srv = server.bind("127.0.0.1:0");
     server.start(srv, "echo");
     const client = server.rpc_client(server.addr(srv));
     Net.SetTimeout(client.handle, 3000);
-    const alias = client;
     const echoed = client.call(b"done");
     client.close();
     server.shutdown(srv, 1000);
-    alias.close();
+    client.close();
     AssertEq(echoed, b"done");
     AssertEq(server.count(srv), 0);
 }
@@ -179,12 +178,11 @@ fn rpc_oversized_reply_closes_only_this_client_and_returns_no_payload() {
     const addr = server.addr(srv);
     const client = server.rpc_client(addr);
     Net.SetTimeout(client.handle, 3000);
-    const alias = client;
     const refused = client.call_limited(b"four", 3);
-    const closed = alias.is_closed();
-    const late = alias.call_limited(b"late", 4);
+    const closed = client.is_closed();
+    const late = client.call_limited(b"late", 4);
     client.close();
-    alias.close();
+    client.close();
 
     const fresh = server.rpc_client(addr);
     Net.SetTimeout(fresh.handle, 3000);

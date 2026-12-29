@@ -338,10 +338,10 @@ fn compare_peak_batches(got: List<wav.StreamPeakBlock>, expected: List<wav.PeakB
     }
 }
 
-fn append_peak_batch(out: List<wav.StreamPeakBlock>, batch: wav.PeakBatch) {
-    Assert(batch.ok);
-    var i: int32 = 0;
-    while (i < batch.blocks.Len()) { out.Push(batch.blocks.Get(i)); i += 1; }
+fn copy_peak_block(block: wav.StreamPeakBlock) -> wav.StreamPeakBlock {
+    return new wav.StreamPeakBlock { frame_offset:block.frame_offset, frames:block.frames,
+        left_minimum:block.left_minimum, left_maximum:block.left_maximum,
+        right_minimum:block.right_minimum, right_maximum:block.right_maximum };
 }
 
 @Test
@@ -353,14 +353,20 @@ fn WavPeakAccumulatorIsInvariantToCompleteFrameChunkBoundaries() {
         const accum = wav.new_peak_accumulator(2, 2, 3, 2);
         AssertEq(accum.configuration_error(), "");
         const out: List<wav.StreamPeakBlock> = List.New();
-        append_peak_batch(out, accum.feed(pcm, 1, cut, 2, 3));
-        append_peak_batch(out, accum.feed(pcm, 1, 0, 0, 0));
-        append_peak_batch(out, accum.feed(pcm, 1 + cut * 4, 3 - cut, 2, 3));
+        const first_batch = accum.feed(pcm, 1, cut, 2, 3);
+        Assert(first_batch.ok);
+        for block in first_batch.blocks { out.Push(copy_peak_block(block)); }
+        const empty_batch = accum.feed(pcm, 1, 0, 0, 0);
+        Assert(empty_batch.ok);
+        for block in empty_batch.blocks { out.Push(copy_peak_block(block)); }
+        const last_batch = accum.feed(pcm, 1 + cut * 4, 3 - cut, 2, 3);
+        Assert(last_batch.ok);
+        for block in last_batch.blocks { out.Push(copy_peak_block(block)); }
         AssertEq(accum.consumed_frames(), 3);
         AssertEq(accum.finish(0).code, "batch_block_limit");
         const final = accum.finish(1);
         Assert(final.ok && final.finished && final.next_frame == 3);
-        append_peak_batch(out, final);
+        for block in final.blocks { out.Push(copy_peak_block(block)); }
         compare_peak_batches(out, expected.blocks);
         const repeat = accum.finish(0);
         Assert(repeat.ok && repeat.finished && repeat.blocks.Len() == 0);

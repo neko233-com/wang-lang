@@ -1,0 +1,1 @@
+import Server; fn main(){const client=Server.rpc_client("127.0.0.1:0");const alias=client;client.close();alias.close();}
