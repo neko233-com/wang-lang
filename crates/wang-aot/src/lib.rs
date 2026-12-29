@@ -1269,6 +1269,7 @@ struct FnState {
     escaped_containers: HashSet<u32>,
     local_strong: Option<Box<local_strong::Plan>>,
     local_arena: Option<Box<local_arena::Plan>>,
+    scoped_classes: wang_core::ir::ScopedClassPlan,
     loops: Vec<(LoopId, LoopTargets)>,
     cancel_block: Option<Block>,
     private_wide_sret:Option<(Value,usize)>,
@@ -1321,6 +1322,7 @@ impl FnState {
             escaped_containers: HashSet::new(),
             local_strong: None,
             local_arena: None,
+            scoped_classes: wang_core::ir::ScopedClassPlan::default(),
             loops: Vec::new(),
             cancel_block: None,
             private_wide_sret:None,
@@ -2071,6 +2073,12 @@ impl<'a> AotCompiler<'a> {
             self.scalar_register_plan(f, &builder.func.signature, resume.is_some())
         };
         state.source_module = Some(f.module);
+        if resume.is_none() && self.runtime.plugin.is_none()
+            && self.module.target_config().pointer_type()==types::I64
+            && self.program.continuation(&f.key).is_none()
+        {
+            state.scoped_classes=wang_core::ir::ScopedClassPlan::checked(self.program,f);
+        }
         if let Some(plan) = scalar {
             return self.emit_scalar_register_graph(builder, state, plan);
         }
@@ -4668,7 +4676,9 @@ impl<'a> AotCompiler<'a> {
             ExprKind::StructLit { .. } => {
                 let program = self.program;
                 let plan = ConstructorPlan::lower(program, expr)?;
-                let value = self.struct_lit(builder, state, plan)?;
+                let value = if state.scoped_classes.constructors.contains_key(&expr.id) {
+                    self.scoped_class_literal(builder,state,expr.id,plan)?
+                }else{self.struct_lit(builder,state,plan)?};
                 if is_win64_msvc(self.module.isa().triple())
                     && ClassEqualityPlan::certifies_constructor(program, expr)
                 {
@@ -4737,6 +4747,47 @@ impl<'a> AotCompiler<'a> {
             Type::Bool => builder.ins().ireduce(types::I8, slot),
             _ => slot,
         }
+    }
+
+    fn scoped_class_literal(&mut self,builder:&mut FunctionBuilder,state:&mut FnState,id:wang_core::ast::ExprId,plan:ConstructorPlan<'_>)->Result<Value,String>{
+        use cranelift_codegen::ir::{StackSlotData,StackSlotKind};
+        let row=state.scoped_classes.constructors.get(&id).ok_or("missing checked scoped class constructor")?.clone();
+        if row.key!=plan.definition.key||row.field_count!=plan.definition.fields.len()
+            ||self.module.target_config().pointer_type()!=types::I64
+            ||self.pruned_modules.contains_key(&plan.definition.module)
+        {return Err("scoped class constructor or target changed".into());}
+        // Exact compiler-owned runtime_types.c WangObj layout for the 64-bit
+        // C ABI: i64 field count, slot_t* slots, i64 nominal ID; eight-byte
+        // aligned slots. No guessed offset on an arbitrary heap pointer.
+        let bytes=row.field_count.checked_mul(8).and_then(|n|n.checked_add(24)).and_then(|n|u32::try_from(n).ok()).ok_or("scoped class stack size overflow")?;
+        let storage=builder.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot,bytes,3));
+        let object=builder.ins().stack_addr(types::I64,storage,0);
+        let slots=builder.ins().iadd_imm(object,24);
+        let count=builder.ins().iconst(types::I64,row.field_count as i64);
+        let nominal=builder.ins().iconst(types::I64,type_id_of(&row.key) as i64);
+        builder.ins().stack_store(types::I64,count,storage,0);
+        builder.ins().stack_store(types::I64,slots,storage,8);
+        builder.ins().stack_store(types::I64,nominal,storage,16);
+        let zero=builder.ins().iconst(types::I64,0);
+        for index in 0..row.field_count{builder.ins().stack_store(types::I64,zero,storage,(24+8*index) as i32);}
+        // Register before evaluating the first possibly fallible initializer;
+        // all unacquired owned slots contain the canonical null Rc option.
+        state.drops.push(Cleanup::ScopedClass{object,constructor:id});
+        for field in plan.initializers(){
+            let field=field?;
+            let mut value=self.expr(builder,state,field.expression)?;
+            let ty=self.expr_type(field.expression.id)?;
+            if &ty!=field.ty{return Err("scoped class field type changed".into());}
+            Self::check_class_slot(field.ty,Some(builder.func.dfg.value_type(value)))?;
+            if row.owned_fields.contains(&field.index){
+                if !matches!(field.ty,Type::RcOption(_)){return Err("scoped class owner shape changed".into());}
+                value=self.own_result(builder,field.expression,value,222)?;
+            }
+            let value=self.slot_from_value(builder,value,&ty);
+            builder.ins().stack_store(types::I64,value,storage,(24+8*field.index) as i32);
+        }
+        state.class_origins.insert(object,row.key);
+        Ok(object)
     }
 
     fn struct_lit(

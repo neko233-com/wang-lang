@@ -1,0 +1,19 @@
+class Child{ value:int32; }
+class Holder{ child:Option<Rc<Child>>; }
+fn AliasOutlivesWrapper(w:Weak<Child>)->Holder {
+ const root=Rc.New(new Holder{child:w.Upgrade()});
+ return root.Get();
+}
+@Test
+fn PayloadAliasLivesAfterWrapper(){
+ const a=Rc.New(new Child{value:7});
+ const w=a.Downgrade();
+ {
+   const alias=AliasOutlivesWrapper(w);
+   AssertEq(w.StrongCount(),2);
+   AssertEq(match(alias.child){Option.Some(x)=>x.Get().value,Option.None()=>-1},7);
+   alias.child=Option.None();
+   AssertEq(w.StrongCount(),1);
+ }
+ AssertEq(w.StrongCount(),1);
+}

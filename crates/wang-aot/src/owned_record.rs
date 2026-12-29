@@ -20,6 +20,8 @@ pub(super) enum Cleanup {
     Fixed(Value, i64),
     /// A lexical binding can hold different owners on different exit edges.
     LocalOwner { variable: Variable, op: i64 },
+    /// Actual private stack class with checked lexical owned-field cleanup.
+    ScopedClass{object:Value,constructor:wang_core::ast::ExprId},
     /// Previously evaluated, still-owned text while a later operand may fail.
     TemporaryText(Value),
     PackedList { owner: PackedPlace, handle: Value },
@@ -112,6 +114,16 @@ impl AotCompiler<'_> {
                 Cleanup::LocalOwner { variable, op } => {
                     let current = builder.use_var(variable);
                     self.own(builder, op, current, None);
+                }
+                Cleanup::ScopedClass{object,constructor}=>{
+                    let row=state.scoped_classes.constructors.get(&constructor).expect("checked scoped class cleanup");
+                    let zero=builder.ins().iconst(types::I64,0);
+                    for &index in row.owned_fields.iter().rev(){
+                        let offset=builder.ins().iconst(types::I64,index as i64);
+                        let current=self.call_runtime(builder,self.runtime.obj_get,&[object,offset]).expect("scoped class slot");
+                        self.call_runtime(builder,self.runtime.obj_set,&[object,offset,zero]);
+                        self.own(builder,222,current,None);
+                    }
                 }
                 Cleanup::LocalArena { handle, .. } => {
                     self.own(builder, local_arena::RELEASE, handle, None);

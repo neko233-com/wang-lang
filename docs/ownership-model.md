@@ -340,3 +340,49 @@ free, cycle collection, tracing GC, or cross-platform native signoff.
 中文：该优化仅覆盖可证明不逃逸的单字段局部类，不是通用类析构机制。
 未获证明的别名、普通类参数等保持现有行为，不宣称字段自动释放已经实现；
 以上实测只覆盖对应的 Mac arm64 源码 VM、WBC 和 stock native 范围。
+
+### Checked native lexical class objects passed through confined borrows
+
+The stock native backend can preserve the actual class object/header and its
+stable address for a confined synchronous lexical region, rather than only
+scalar-replace a direct field. A bounded shared checked proof admits a fresh,
+explicit concrete class constructor tree with `Option<Rc<T>>` owned slots,
+plain scalar fields, and explicitly constructed child classes. It admits
+actual exact direct synchronous callee argument reads/forwards when all uses
+of that formal parameter prove nonescape; it rejects alias/return/container,
+unknown or recursive call, shadowing, class-valued field replacement,
+callback, task or suspension as authority for this confined storage. A
+failure to certify leaves the ordinary class path unchanged. The 64-bit
+native object has its actual checked `WangObj` prefix and slots in bounded
+stack storage, no user C compiler, no new runtime ABI. Native initialization
+zeros unacquired owned slots, installs cleanup before evaluating the first
+initializer, and uses existing retain-before-release for field replacement.
+The cleanup reads and clears the *currently held* optional strong reference,
+including return/branch lexical edges; no arbitrary heap object is freed.
+
+The earlier exact source VM four cases passed while WBC/native all four
+failed because class-field owners outlived lexical scope (counts 2 or 3
+instead of expected 1). The new source checker proof tests accept the direct
+borrow/relay and nested class trees, and reject alias, escaping returns,
+ambiguous shadowing, replacing a nested class path and recursion. An isolated
+maintainer probe of the existing physical Mac arm64 C object ABI (not a
+Wang-generated binary) also passed 16 bounded borrowed/nested/partial-init
+and replacement cases; user builds remain CWANG=0. Final exact grouped compiler SHA-256
+`bf10f793bfeafb4f28db3d052af9cb637e513c56f8fb3096b6a4f0e160fdfaac`, Mac arm64
+stock0: source checked proof 2/2; targeted CLI actual source VM 4/4 and
+native 4/4, zero unsupported. The previous direct local class field fixture
+4/4 native and existing RcOptionFieldStorage borrowed call 1/1 native passed.
+The legal Rc.Get alias-outlives-wrapper fixture passed source/WBC/native 1/1
+each. The general WBC four cases remain an explicit outstanding scope, not
+a passed release gate.
+
+This phase does **not** supply the corresponding general WBC lexical object
+owner marker, nor independent object lifetime accounting for ordinary
+escaping class aliases. In particular `Rc.New(new Holder{child:w.Upgrade()})`
+remains a distinct last-strong class payload destruction gap; source passed
+while WBC/native failed count 2 vs 1 in the earlier exact fixture. The
+existing legal `Rc.Get()` class alias returned from a helper can outlive its
+wrapper and remains supported; blind last-wrapper raw class deallocation
+would violate that contract. Separate typed object ownership/refcount and
+canonical WBC host roots, with old archive compatibility and exact cleanup,
+are still required. No tracing/GC or whole-platform sign-off.

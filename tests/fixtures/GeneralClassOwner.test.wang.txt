@@ -1,0 +1,64 @@
+class Child { value:int32; }
+class Holder { child:Option<Rc<Child>>; }
+class PairHolder { left:Option<Rc<Child>>; right:Option<Rc<Child>>; marker:int32; }
+class OuterHolder { inner:Holder; }
+fn ReadChild(h:Holder)->int32 {
+    return match(h.child){Option.Some(x)=>x.Get().value,Option.None()=>-1};
+}
+fn ReadPair(h:PairHolder)->int32 {
+    return h.marker+match(h.left){Option.Some(x)=>x.Get().value,Option.None()=>-1};
+}
+fn RelayChild(h:Holder)->int32 { return ReadChild(h); }
+fn ReturnEarly(w:Weak<Child>,choose:bool)->int32 {
+    const h=new Holder{child:w.Upgrade()};
+    if (choose) { return RelayChild(h); }
+    return -1;
+}
+@Test
+fn BorrowedReturnAndScope(){
+    const a=Rc.New(new Child{value:7});
+    const w=a.Downgrade();
+    {
+        const h=new Holder{child:w.Upgrade()};
+        AssertEq(w.StrongCount(),2);
+        AssertEq(RelayChild(h),7);
+        AssertEq(w.StrongCount(),2);
+    }
+    AssertEq(w.StrongCount(),1);
+}
+@Test
+fn MultipleOwnedFieldsAndBranch(){
+    const a=Rc.New(new Child{value:7});
+    const w=a.Downgrade();
+    {
+        const h=new PairHolder{left:w.Upgrade(),right:w.Upgrade(),marker:5};
+        AssertEq(w.StrongCount(),3);
+        AssertEq(ReadPair(h),12);
+        if (h.marker==5) { h.right=Option.None(); }
+        AssertEq(w.StrongCount(),2);
+        h.right=w.Upgrade();
+        h.left=h.left;
+        AssertEq(w.StrongCount(),3);
+    }
+    AssertEq(w.StrongCount(),1);
+}
+@Test
+fn NestedTopLevelClassOwner(){
+    const a=Rc.New(new Child{value:7});
+    const w=a.Downgrade();
+    {
+        const parent=new OuterHolder{inner:new Holder{child:w.Upgrade()}};
+        AssertEq(w.StrongCount(),2);
+        AssertEq(ReadChild(parent.inner),7);
+    }
+    AssertEq(w.StrongCount(),1);
+}
+@Test
+fn BorrowedEarlyReturn(){
+    const a=Rc.New(new Child{value:7});
+    const w=a.Downgrade();
+    AssertEq(ReturnEarly(w,true),7);
+    AssertEq(w.StrongCount(),1);
+    AssertEq(ReturnEarly(w,false),-1);
+    AssertEq(w.StrongCount(),1);
+}

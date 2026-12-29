@@ -28,6 +28,8 @@ pub(crate) use constant_call::check_required as check_required_const_eval;
 pub(crate) use constant_call::evaluate_derive_predicate;
 mod constructor;
 mod local_class_owner;
+mod scoped_class_owner;
+pub use scoped_class_owner::{ClassLayout as ScopedClassLayout, ScopedClassPlan};
 mod field;
 mod matching;
 mod payload_enum;
