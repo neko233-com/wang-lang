@@ -374,10 +374,10 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "b1b89ca4fe805ac4a7ede1e0072dd90020861dc0",
+      "verified_remote_head": "69d24835449f46714ec5499bc4818ee0e750e8ac",
       "status": "published",
-      "source_revision": "8d4014a854650e86a0be3452c6bdd2f3750ba225",
-      "skill_commit": "76aa1faa26665c7aea378f7d384d2caf575b30d1",
+      "source_revision": "0db1f40e779fc446e7748ef0ea8d0c22ff6cf3c4",
+      "skill_commit": "69d24835449f46714ec5499bc4818ee0e750e8ac",
       "skill_path": ".agents/skills/wang-http/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": true,
@@ -649,13 +649,14 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "f90ae4d606c41dc795781c0dc1dbd3f4bec6dfc0",
+      "verified_remote_head": "f32dae55157c6f6e428bc43354f5646fec050c9f",
       "status": "published",
-      "source_revision": "550b7aae34020337fbaa6eacbc49d0074ac0ca54",
-      "skill_commit": "f90ae4d606c41dc795781c0dc1dbd3f4bec6dfc0",
+      "source_revision": "f164d0d437a38b4b22b7a500ef130ef9d5f4cebd",
+      "skill_commit": "f32dae55157c6f6e428bc43354f5646fec050c9f",
       "skill_path": ".agents/skills/wang-websocket/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "updated_skill_only": true
     },
     {
       "repository": "neko233-com/wang-bytes",
@@ -1195,5 +1196,5 @@
       "docs_only": true
     }
   ],
-  "updated_at_utc": "2026-12-29T06:06:16.494448+00:00"
+  "updated_at_utc": "2026-12-29T06:27:41+00:00"
 }
