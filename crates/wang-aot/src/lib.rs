@@ -48,6 +48,10 @@ mod any_integer;
 pub mod wbc_backend;
 mod linker;
 mod elf_stock;
+mod secure_stock_abi;
+#[cfg(test)]
+#[path="../build_support/secure_stock_asset.rs"]
+mod secure_stock_asset_test;
 mod macho_stock;
 mod runtime_cache;
 mod tls_link;
@@ -2328,6 +2332,9 @@ impl<'a> AotCompiler<'a> {
     }
 
     fn hosted_import(&mut self, symbol: &str, params: &[ClType], returns: &[ClType]) -> Result<RuntimeId, String> {
+        if secure_stock_abi::expected_arity(symbol).is_some() && !secure_stock_abi::matches_physical(symbol,params,returns) {
+            return Err(format!("official secure provider ABI signature mismatch: {symbol}"));
+        }
         let mut sig = Signature::new(self.call_conv);
         sig.params.extend(params.iter().copied().map(AbiParam::new));
         sig.returns.extend(returns.iter().copied().map(AbiParam::new));
@@ -10409,15 +10416,10 @@ impl LinkRequirement {
     }
 }
 
-fn require_stock_official_provider(object:&[u8])->Result<(),AotError>{
-    use object::{Object,ObjectSymbol};
-    let file=object::File::parse(object).map_err(|e|AotError::unsupported(format!("CWANG=0 invalid native object: {e}")))?;
-    for symbol in file.symbols().filter(|s|s.is_undefined()) {
-        let name=symbol.name().map_err(|_|AotError::unsupported("CWANG=0 invalid native symbol"))?;
-        let name=name.strip_prefix('_').unwrap_or(name);
-        if name.starts_with("wang_tls_") || name.starts_with("wang_h2_") || name.starts_with("wang_h3_") {
-            return Err(AotError::unsupported("CWANG=0 official TLS/HTTP2/HTTP3/QUIC provider is not bundled for this target yet; no fallback (CWANG=1 is a temporary external-provider control only)"));
-        }
+fn require_stock_official_provider(object:&[u8],stock_linux:bool)->Result<(),AotError>{
+    if elf_stock::official_provider_imports(object).map_err(AotError::unsupported)? {
+        if !stock_linux {return Err(AotError::unsupported("CWANG=0 official TLS/HTTP2/HTTP3/QUIC provider is not bundled for this target yet; no fallback"));}
+        if let Some(e)=linker::SECURE_STOCK_VALIDATION_ERROR {return Err(AotError::unsupported(format!("CWANG=0 official secure provider asset invalid: {e}")));}
     }
     Ok(())
 }
@@ -10525,7 +10527,7 @@ fn build_bin_impl_symbols(
             (product, false)
         }
     };
-    if stock_ffi {require_stock_official_provider(&object)?;}
+    if stock_ffi {require_stock_official_provider(&object,stock_linux)?;}
     if let Some(labels) = private_labels {
         if hit {
             return Err(AotError::unsupported(private_symbols::UNSUPPORTED));
@@ -10725,7 +10727,7 @@ fn build_selected_tests_impl(
     compiler.stock_no_external_ffi=mode==targets::CwangMode::Stock;
     let self_link_win64 = compiler.self_link_win64;
     let (object, _, whm) = compiler.compile().map_err(AotError::unsupported)?;
-    if mode==targets::CwangMode::Stock {require_stock_official_provider(&object)?;}
+    if mode==targets::CwangMode::Stock {require_stock_official_provider(&object,stock_linux)?;}
     if std::env::var_os("WANG_AOT_TIMING").is_some() {
         eprintln!("[timing] native-test-codegen-us={}", test_codegen_started.elapsed().as_micros());
     }

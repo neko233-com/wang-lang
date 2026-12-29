@@ -1,0 +1,4 @@
+# Maintainer code hashed into exact release provenance.
+build-aot-linux-stock.py text eol=lf
+build-aot-apple-stock.py text eol=lf
+build-aot-linux-secure-stock.py text eol=lf

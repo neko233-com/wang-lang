@@ -1,0 +1,5 @@
+# Official stock secure transport release graph
+
+Maintainer-only single static library joining the existing typed TLS/H2/H3 adapters and one Rust dependency graph. It is not a user package and is never built or downloaded by an ordinary Wang compilation. The separately validated stock release asset is selected only for exact compiler-emitted official transport imports. The plain runtime remains independent. `CWANG=1` is not a substitute for missing official stock support.
+
+The target lock is committed; all package versions/checksums were present in the respective existing transport locks. The release renderer must be run with explicitly selected cached maintainer tools, with no network fallback. Its receipt binds the runtime inputs/lock/toolchain, provider ABI, static ELF bytes, source manifest and exact notices. The current intended first target is x86_64 Linux musl; Apple/Windows and arbitrary user FFI are separate work. No general H3 interoperability or production performance claim.

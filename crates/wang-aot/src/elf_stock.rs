@@ -12,6 +12,22 @@ const PAGE: usize = 4096;
 const TEMPLATE: &[u8] = include_bytes!("../assets/runtime-x64-linux-musl.elf");
 const SHA: &str = include_str!("../assets/runtime-x64-linux-musl.sha256");
 const NOTICES: &[u8] = include_bytes!("../assets/stock-linux-NOTICES.txt");
+const SECURE_TEMPLATE: &[u8] = include_bytes!("../assets/runtime-x64-linux-secure-musl.elf");
+const SECURE_SHA: &str = include_str!("../assets/runtime-x64-linux-secure-musl.sha256");
+const SECURE_NOTICES: &[u8] = include_bytes!("../assets/stock-linux-secure-NOTICES.txt");
+fn official_symbol(name:&str)->bool { super::secure_stock_abi::expected_arity(name).is_some() }
+/// Only exact compiler-emitted typed dispatcher imports can select the
+/// compiler-owned official provider. Arbitrary raw ABI symbols cannot.
+pub(super) fn official_provider_imports(bytes:&[u8])->Result<bool,String>{
+    let file=object::File::parse(bytes).map_err(|e|bad(&e.to_string()))?;let mut required=false;
+    for sym in file.symbols().filter(|s|s.is_undefined()) {
+        let n=sym.name().map_err(|_|bad("invalid imported symbol"))?;let n=n.strip_prefix('_').unwrap_or(n);
+        if n.starts_with("wang_tls_")||n.starts_with("wang_h2_")||n.starts_with("wang_h3_") {
+            if !official_symbol(n){return Err(bad("unknown official secure provider dispatcher"));}required=true;
+        }
+    }Ok(required)
+}
+
 
 fn bad(s: &str) -> String { format!("stock Linux ELF: {s}") }
 fn u16at(d: &[u8], i: usize) -> Result<u16,String> {
@@ -81,16 +97,24 @@ pub(super) fn prepare(bytes:&[u8])->Result<Vec<u8>,String> {
     if let Some(e)=super::linker::LINUX_STOCK_VALIDATION_ERROR {return Err(bad(e));}
     let digest=format!("{:x}",Sha256::digest(TEMPLATE));
     if digest!=SHA.trim() {return Err(bad("embedded runtime digest mismatch"));}
-    prepare_with(TEMPLATE,bytes)
+    if official_provider_imports(bytes)? {
+        if let Some(e)=super::linker::SECURE_STOCK_VALIDATION_ERROR {return Err(bad(&format!("CWANG=0 official secure provider asset invalid: {e}")));}
+        if format!("{:x}",Sha256::digest(SECURE_TEMPLATE))!=SECURE_SHA.trim(){return Err(bad("official secure provider asset digest mismatch"));}
+        let base=bounded_file(TEMPLATE,2)?;let mut allowed=BTreeSet::new();
+        for sym in base.symbols().filter(|s|s.is_definition()&&s.is_global()) {allowed.insert(sym.name().map_err(|_|bad("invalid base runtime symbol"))?.to_owned());}
+        allowed.extend(super::secure_stock_abi::declarations().map(|(s,_)|s.to_owned()));
+        prepare_with_notices(SECURE_TEMPLATE,bytes,SECURE_NOTICES,Some(&allowed))
+    } else {prepare_with(TEMPLATE,bytes)}
 }
-fn prepare_with(template:&[u8], bytes:&[u8])->Result<Vec<u8>,String> {
+fn prepare_with(template:&[u8], bytes:&[u8])->Result<Vec<u8>,String> {prepare_with_notices(template,bytes,NOTICES,None)}
+fn prepare_with_notices(template:&[u8], bytes:&[u8], notices:&[u8],allowed:Option<&BTreeSet<String>>)->Result<Vec<u8>,String> {
     let tf=bounded_file(template,2)?;
     let ph=headers(template)?;
     let f=bounded_file(bytes,1)?;
     let mut runtime=BTreeMap::new();
     for s in tf.symbols().filter(|s|s.is_definition() && s.is_global()) {
         let name=s.name().map_err(|_|bad("invalid runtime symbol name"))?;
-        if name.is_empty() {continue;}
+        if name.is_empty()||allowed.is_some_and(|a|!a.contains(name)) {continue;}
         let address=s.address();
         if !ph.iter().any(|p|p.kind==1 && address>=p.addr && address<p.addr+p.mem) {continue;}
         if runtime.insert(name,(address,s.size())).is_some() {return Err(bad("duplicate runtime symbol"));}
@@ -171,8 +195,8 @@ fn prepare_with(template:&[u8], bytes:&[u8])->Result<Vec<u8>,String> {
     }
     // Every distributed executable carries the exact third-party notices
     // in its immutable readable segment, even if copied without sidecars.
-    if g[1].len().checked_add(NOTICES.len()+1).is_none_or(|n|n>MAX) {return Err(bad("notice segment exceeds lane bound"));}
-    g[1].push(0); g[1].extend_from_slice(NOTICES);
+    if g[1].len().checked_add(notices.len()+1).is_none_or(|n|n>MAX) {return Err(bad("notice segment exceeds lane bound"));}
+    g[1].push(0); g[1].extend_from_slice(notices);
     let mut entry=None;
     for s in f.symbols().filter(|s|s.is_definition() && s.name().ok()==Some("main")) {
         let idx=s.section_index().ok_or_else(||bad("main section missing"))?;
@@ -237,6 +261,14 @@ mod tests {
             put(&mut overlapping,off as usize+24,&first.to_le_bytes()).unwrap();
             assert!(prepare(&overlapping).is_err());
         }
+    }
+    #[test]
+    fn official_secure_stock_exact_dispatchers_and_no_raw_abi(){
+        let build=crate::tests::in_memory_build("fn main(){Io.Println(Net.TlsStatus(0 as int64));Io.Println(Net.H2Status(0 as int64));Io.Println(Net.H3Status(0 as int64));}");
+        let (obj,_,_)=crate::AotCompiler::new(&build,false,Some("x86_64-unknown-linux-musl"),Vec::new(),false).unwrap().compile().unwrap();
+        assert!(official_provider_imports(&obj).unwrap());let image=prepare(&obj).unwrap();assert!(image.windows(SECURE_NOTICES.len()).any(|w|w==SECURE_NOTICES));assert!(headers(&image).is_ok());assert_eq!(image,prepare(&obj).unwrap());
+        let mut unknown=obj.clone();let at=unknown.windows(b"wang_tls_op\0".len()).position(|w|w==b"wang_tls_op\0").unwrap();put(&mut unknown,at,b"wang_tls_no\0").unwrap();assert!(official_provider_imports(&unknown).unwrap_err().contains("unknown official"));
+        let mut raw=obj.clone();let at=raw.windows(b"wang_h2_op\0".len()).position(|w|w==b"wang_h2_op\0").unwrap();put(&mut raw,at,b"proof_feed\0").unwrap();assert!(official_provider_imports(&raw).unwrap());assert!(prepare(&raw).unwrap_err().contains("unsupported runtime symbol proof_feed"));
     }
     #[test]
     fn stock_template_page_wx_and_truncation_rejected() {

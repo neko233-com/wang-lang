@@ -1,0 +1,10 @@
+# Compiler-owned assets/notices must preserve exact release bytes.
+*.obj binary
+*.elf binary
+*.macho binary
+*.sources text eol=lf
+*.sha256 text eol=lf
+*.release.json text eol=lf
+stock-*-NOTICES.txt -text
+# Release legal text is assembled from exact upstream bytes, not rewritten.
+stock-linux-secure-NOTICES.txt -text -diff

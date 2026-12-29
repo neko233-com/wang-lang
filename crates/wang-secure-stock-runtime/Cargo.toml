@@ -1,0 +1,20 @@
+[package]
+name = "wang_secure_stock_runtime"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+[lib]
+crate-type = ["staticlib"]
+[dependencies]
+wang_h2_static_proof = { path = "../wang-h2-runtime" }
+wang_tls_static_proof = { path = "../wang-tls-runtime" }
+wang_h3_proof = { path = "../wang-h3-runtime" }
+[profile.release]
+panic = "abort"
+debug = false
+incremental = false
+codegen-units = 8
+opt-level = 2
+[workspace]
+resolver = "2"

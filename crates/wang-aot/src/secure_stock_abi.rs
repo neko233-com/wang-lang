@@ -1,0 +1,7 @@
+//! Canonical physical ABI for official secure stock dispatchers. The exact
+//! table bytes are bound to the release receipt and validated against C shims.
+pub(super) const TABLE:&str=include_str!("secure_stock_abi.txt");
+pub(super) fn declarations()->impl Iterator<Item=(&'static str,usize)>{TABLE.lines().map(|line|{let mut f=line.split_ascii_whitespace();let name=f.next().expect("secure ABI symbol");let arity=f.next().expect("secure ABI arity").parse().expect("secure ABI numeric arity");assert_eq!(f.next(),Some("i64"));assert_eq!(f.next(),Some("i64"));assert!(f.next().is_none());(name,arity)})}
+pub(super) fn expected_arity(symbol:&str)->Option<usize>{declarations().find_map(|(s,n)|(s==symbol).then_some(n))}
+pub(super) fn matches_physical(symbol:&str,params:&[cranelift_codegen::ir::Type],returns:&[cranelift_codegen::ir::Type])->bool{let Some(n)=expected_arity(symbol)else{return false;};params.len()==n&&params.iter().all(|p|*p==cranelift_codegen::ir::types::I64)&&returns==[cranelift_codegen::ir::types::I64]}
+#[cfg(test)] mod tests{use super::*;use cranelift_codegen::ir::types::*;#[test]fn secure_stock_signature_width_and_arity(){assert_eq!(declarations().count(),8);assert!(matches_physical("wang_tls_op",&[I64;5],&[I64]));assert!(!matches_physical("wang_tls_op",&[I64;4],&[I64]));assert!(!matches_physical("wang_tls_op",&[I32;5],&[I64]));assert!(!matches_physical("wang_tls_op",&[I64;5],&[I32]));assert!(!matches_physical("proof_feed",&[I64;3],&[I64]));}}
