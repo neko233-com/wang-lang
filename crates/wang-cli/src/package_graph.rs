@@ -15,6 +15,12 @@ pub(crate) struct Options {
     /// Include declarations from checked packages, even when not selected.
     #[arg(long, conflicts_with = "portable")]
     declarations: bool,
+    /// Explain one exact selected package root, relative to the application.
+    #[arg(long, conflicts_with_all = ["portable", "declarations"])]
+    why_package: Option<String>,
+    /// Maximum returned declared incoming edges, 0..=64 (default 16).
+    #[arg(long, requires = "why_package", value_parser = clap::value_parser!(u32).range(0..=64))]
+    max_incoming: Option<u32>,
 }
 
 #[derive(Serialize)]
@@ -26,7 +32,15 @@ struct Document<G> {
 }
 
 pub(crate) fn run(options: Options) {
-    let Options { input, portable, declarations } = options;
+    let Options { input, portable, declarations, why_package, max_incoming } = options;
+    if let Some(root) = why_package {
+        let result = Project::discover(&input.path)
+            .map_err(|_| vec![Issue::discovery()])
+            .and_then(|project| package_graph::query(&project, input.profile.as_deref()))
+            .and_then(|graph| graph.why_package(&root, max_incoming.unwrap_or(16) as usize));
+        render("wang-package-why/1", input.json, result);
+        return;
+    }
     if portable {
         let result = package_graph::query_portable(&input.path, input.profile.as_deref());
         render("wang-package-graph/portable-1", input.json, result);

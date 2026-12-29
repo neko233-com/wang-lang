@@ -11,6 +11,8 @@ use crate::source::{Diagnostic, Severity};
 
 mod portable;
 pub use portable::{query_portable, PortableGraph};
+mod why;
+pub use why::WhyReport;
 
 #[derive(Serialize)]
 pub struct Graph {

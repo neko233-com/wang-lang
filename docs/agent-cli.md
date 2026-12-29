@@ -19,6 +19,7 @@ Wang CLI 默认输出面向人类可读；给 Agent/CI 的操作使用单份带 
 | 语义重命名计划 | `wang refactor find-usages ...`、`rename ...`、`rename-patch ... --multi-file` | `wang-refactor-*/1`；先校验快照摘要，只读计划/补丁，不写源码 |
 | 测试发现/结果 | `wang test PATH --list --json`、`wang test PATH --result-json` | 机器可读测试清单与执行结果 |
 | 性能/分析 | `wang pprof PATH --json`、`wang analysis PATH --json` | `wang-pprof/1` / `wang-analysis/1`（解释器范围） |
+| 包依赖原因 | `wang package-graph . --why-package vendor/Common --max-incoming 16 --json` | `wang-package-why/1`；精确包根、最短导入路径、限额入边；不执行或访问远端 |
 | 包图/构建计划 | `wang package-graph PATH --json`、`wang build . --all --out dist --plan --profile local` | 只读检查，不执行钩子/Git/构建；计划输出 `wang-build-plan/1` |
 | 热更/守护 | `wang run . --watch --error-format json` | stderr `wang-source-watch/1` 单行事件；批次提交协议见 `hot-reload.md` |
 
@@ -50,3 +51,13 @@ wang refactor context-batch . --site Main.wang:42 --site Logic.wang:3 --max-sour
 Request 1–16 distinct ordinary functions by exact file and UTF-8 byte offset, in input order. The shared decoded source byte budget is divided equally among selections (at least 128 per selection, total at most 32768); the usage limit applies per symbol. Each selection rechecks the same pinned graph. An optional `--expect-snapshot` pins it from the start. A malformed selector, duplicate function, stale snapshot or unsupported symbol returns one refusal with `report:null` and a zero-based `failure_index` where applicable. No source is rewritten or executed. This reduces agent process round trips and bounds output; it is not a shared incremental compiler cache, method/generic context or cross-package graph.
 
 按输入顺序查询 1–16 个不同的普通函数，所有结果同一受检快照，均分源码字节预算。任一选择无效、重复符号、快照过期或超限则整批拒绝，不返回部分结果。调用点限额按符号计算。不执行、不改写源码；仍逐项重查，不宣称共享增量检查。
+
+### Explain a checked dependency / 查明包为何被引入
+
+```sh
+wang package-graph . --why-package vendor/Common --max-incoming 16 --json
+```
+
+Select the exact application-relative package root from the existing checked local graph (not the display name). Return one shortest import-hop route from the entry, with deterministic alias ordering on ties, module/package IDs, package-relative files, package name/version and consumed lock hash. Count all incoming declared package edges from other packages while retaining at most 0–64 entries (default 16) with omission counts; a route over 64 hops is explicitly refused. Unknown, ambiguous, unreachable or invalid roots refuse rather than approximate. The graph IDs are query-specific, not persistent identities. No extra source graph is loaded, no code executes, and no remote/package cache is acquired. This is the existing local graph lane, not a whole-repository/external-package semantic index; it cannot be combined with portable/declarations output.
+
+精确按应用相对包根定位，不按同名展示名猜测。输出一条最短受检导入路径（并列按别名排序）、模块/包 ID、文件，以及所有声明入边数量与有限条目。不存在、歧义、不可达或超限均拒绝；不执行、不联网、不改源码或缓存，不把本次图编号当持久身份。
