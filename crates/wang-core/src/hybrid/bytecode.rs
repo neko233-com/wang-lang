@@ -812,6 +812,30 @@ pub const BUILTIN_TASK_WIDE_READ_U64: u32 = 650;
 pub const BUILTIN_TASK_WIDE_READ_F64: u32 = 651;
 // Exact checked desktop raw range host bridge, no operation string.
 pub const BUILTIN_FS_READ_BYTE_RANGE: u32 = 652;
+// Append-only ordinary conditional Maps. Each family uses key_tag * 5 + value_tag.
+pub const BUILTIN_MAP_ADD_IF_ABSENT_BASE: u32 = 653;
+pub const BUILTIN_MAP_REPLACE_IF_PRESENT_BASE: u32 = 678;
+pub const BUILTIN_MAP_REMOVE_IF_PRESENT_BASE: u32 = 703;
+pub const BUILTIN_MAP_GET_OR_INSERT_BASE: u32 = 728;
+pub const BUILTIN_MAP_CONDITIONAL_LIMIT: u32 = 753;
+
+pub(crate) fn conditional_map_builtin(id: u32) -> Option<(crate::ir::MapConditionalOp, u32, u32)> {
+    use crate::ir::MapConditionalOp::*;
+    let offset = id.checked_sub(BUILTIN_MAP_ADD_IF_ABSENT_BASE)?;
+    let op = match offset / 25 {
+        0 => AddIfAbsent,
+        1 => ReplaceIfPresent,
+        2 => RemoveIfPresent,
+        3 => GetOrInsert,
+        _ => return None,
+    };
+    let combo = offset % 25;
+    let key = combo / 5;
+    // No floating-point keys or arbitrary reference values in this lane.
+    if key == 3 { return None; }
+    Some((op, key, combo % 5))
+}
+
 /// Target tag values for `BUILTIN_ANY_CAST_INT`: 0..=3 signed i8/i16/i32/i64,
 /// 4..=7 unsigned u8/u16/u32/u64.
 pub const ANY_CAST_INT_TAG_I8: i32 = 0;
@@ -1255,7 +1279,8 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_F64_TO_STRING => BuiltinSig { params: &[F64], ret: R },
         BUILTIN_BOOL_TO_STRING => BuiltinSig { params: &[I64], ret: R },
         BUILTIN_REF_TO_STRING => BuiltinSig { params: R1, ret: R },
-        id if (BUILTIN_MAP_SET_BASE..BUILTIN_TYPED_LIMIT).contains(&id) => {
+        id if (BUILTIN_MAP_ADD_IF_ABSENT_BASE..BUILTIN_MAP_CONDITIONAL_LIMIT).contains(&id)
+            || (BUILTIN_MAP_SET_BASE..BUILTIN_TYPED_LIMIT).contains(&id) => {
             return typed_builtin_sig(id);
         }
         BUILTIN_JSON_PARSE | BUILTIN_JSON_STRINGIFY | BUILTIN_JSON_PRETTY
@@ -1329,6 +1354,14 @@ fn typed_builtin_sig(id: u32) -> Option<BuiltinSig> {
         [&[R, F, R], &[R, F, A], &[R, F, B], &[R, F, F], &[R, F, E]],
         [&[R, E, R], &[R, E, A], &[R, E, B], &[R, E, F], &[R, E, E]],
     ];
+
+    if let Some((op, key, value)) = conditional_map_builtin(id) {
+        let (k, v) = (key as usize, value as usize);
+        return Some(BuiltinSig {
+            params: if op.has_value() { P2[k][v] } else { P1[k] },
+            ret: if op.returns_value() { REGS[v] } else { RegType::I64 },
+        });
+    }
 
     // Set operations: base + tag.
     for (base, _) in [

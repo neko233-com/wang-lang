@@ -185,7 +185,7 @@ fn ReadName() -> string { return GlobalName; }
 | `Set<T>` | 去重集合，`Set.New()` 构造 |
 | `Queue<T>` | 先进先出队列，`Queue.New()` 构造 |
 | `ReadOnlyList<T>` | 只读列表契约。`List<T>` / `Array<T>` / `[T]` 可赋值进来，支持 `Len/Get/IsEmpty/Last/IndexOf/CountOf/Contains/Join`，拒绝 `Push/Add/Pop/Set/Insert/Remove/RemoveAt/Clear/Fill/Truncate/Swap/Reverse/AddRange/RemoveValue` 等写入 |
-| `ReadOnlyMap<K, V>` | 只读映射契约。`Map<K, V>` 可赋值进来，拒绝 `Set/Remove/Clear` |
+| `ReadOnlyMap<K, V>` | 只读映射契约。`Map<K, V>` 可赋值进来，拒绝 `Set/Remove/Clear/AddIfAbsent/ReplaceIfPresent/RemoveIfPresent/GetOrInsert` |
 | `ReadOnlySet<T>` | 只读集合契约。`Set<T>` 可赋值进来，拒绝 `Add/Remove/Clear` |
 | 类型名 | 用户声明的 `class`、`struct`、接口或枚举，按声明身份区分 |
 
@@ -325,6 +325,7 @@ fn main() {
 - 这些方法在 VM 与 Win64 AOT 上同语义；AOT 走 `wang_list_*` 运行时，不在解释器里兜底。
 - `Map<K, V>` 可直接赋给相同键值类型的 `ReadOnlyMap<K, V>`，保留 `Len/Get/GetOr/Has/Keys/Values`。`Set<T>` 可赋给同元素类型的 `ReadOnlySet<T>`，保留 `Len/Has/Values`。这两种视图共享原容器，不允许反向赋值或写入。
 - `Map.GetOr(key, fallback)` 仅在键不存在时返回默认值；值为零、空串或 false 仍算命中。`Map.Keys()`、`Map.Values()` 和 `Set.Values()` 按插入顺序生成独立的浅快照，不随原容器增删而改变。`Clear()` 清空原集合，保留可用句柄和别名，队列重新入队仍按 FIFO 读取。
+- 四个条件更新方法：`Map.AddIfAbsent(key, value)`、`ReplaceIfPresent(key, value)`、`RemoveIfPresent(key)` 返回本次是否修改，`GetOrInsert(key, fallback)` 返回已存在值或新插入的备用值；与只读的 GetOr 不同。条件不满足不会产生 Map 更新，不因缺失报错；实参仍一次性按源码顺序求值，副作用不回滚。覆盖保持顺序，删除再插入追加末尾。键限 string/bool/int32/int64；值为同类四种或 float64，暂不支持其他类型、只读 Map 或跨线程原子性。详见[容器方法表](stdlib.md#122-mapk-v-方法)。
 - `bytes` 或 `memview` 作键或元素时，`Map` 的键查找、`Set` 的成员判定以及列表和数组的 `Contains` 按当前范围的长度和字节内容判等，包含零字节；窗口外的数据不参与。等键更新不换键、不挪位置；删除重插排到末尾。快照只固定成员与顺序，底层字节仍共享，不会自动合并后来变成等值的成员。要保持键稳定，请勿在存放期间改写它，必要时先用原缓冲区的 `Slice` 复制对应范围。
 
 ```wang

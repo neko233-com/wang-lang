@@ -6320,6 +6320,28 @@ impl Lower<'_> {
                         let value_ops = ElemOps::of(value_ty)?;
                         let value_kind = Kind::of(value_ty)?;
                         let combo = key_ops.tag() * 5 + value_ops.tag();
+                        if let Some(op) = crate::ir::MapConditionalOp::from_method(name) {
+                            use crate::hybrid::bytecode::*;
+                            use crate::ir::MapConditionalOp::*;
+                            if !matches!(receiver_ty, Type::Map(_, _))
+                                || !crate::ir::MapConditionalOp::supports(key_ty, value_ty)
+                                || call_args.len() != if op.has_value() { 2 } else { 1 }
+                            { return None; }
+                            let base = match op {
+                                AddIfAbsent => BUILTIN_MAP_ADD_IF_ABSENT_BASE,
+                                ReplaceIfPresent => BUILTIN_MAP_REPLACE_IF_PRESENT_BASE,
+                                RemoveIfPresent => BUILTIN_MAP_REMOVE_IF_PRESENT_BASE,
+                                GetOrInsert => BUILTIN_MAP_GET_OR_INSERT_BASE,
+                            };
+                            let r = self.expr(receiver)?;
+                            let k = self.expr(&call_args[0])?;
+                            let mut regs = vec![r, k];
+                            if op.has_value() { regs.push(self.expr(&call_args[1])?); }
+                            return self.emit_builtin_result(
+                                dst, kind, base + combo, regs,
+                                if op.returns_value() { value_kind } else { Kind::Bool }, expr.span,
+                            );
+                        }
                         match name.as_str() {
                             "Len" if call_args.is_empty() => {
                                 let r = self.expr(receiver)?;

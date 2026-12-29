@@ -67,3 +67,38 @@ impl<'a> CheckedMapAccess<'a> {
 
     pub const fn native_key_is_proven(self) -> bool { self.native_key }
 }
+
+/// Ordinary conditional Map update. These methods do not execute callbacks.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MapConditionalOp {
+    AddIfAbsent,
+    ReplaceIfPresent,
+    RemoveIfPresent,
+    GetOrInsert,
+}
+
+impl MapConditionalOp {
+    pub fn from_method(name: &str) -> Option<Self> {
+        Some(match name {
+            "AddIfAbsent" => Self::AddIfAbsent,
+            "ReplaceIfPresent" => Self::ReplaceIfPresent,
+            "RemoveIfPresent" => Self::RemoveIfPresent,
+            "GetOrInsert" => Self::GetOrInsert,
+            _ => return None,
+        })
+    }
+
+    pub fn supports(key: &Type, value: &Type) -> bool {
+        use crate::types::{FloatTy, IntTy};
+        let ordinary = |ty: &Type| matches!(ty, Type::Bool | Type::Str | Type::Int(IntTy::I32 | IntTy::I64));
+        ordinary(key) && (ordinary(value) || matches!(value, Type::Float(FloatTy::F64)))
+    }
+
+    pub const fn has_value(self) -> bool {
+        !matches!(self, Self::RemoveIfPresent)
+    }
+
+    pub const fn returns_value(self) -> bool {
+        matches!(self, Self::GetOrInsert)
+    }
+}

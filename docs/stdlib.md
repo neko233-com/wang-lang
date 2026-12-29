@@ -592,56 +592,67 @@ TCP 服务（源码 VM 每个监听器一个事件循环，原生 AOT 使用平�
 
 | 方法 | 参数 | 返回 | 说明 |
 |---|---|---|---|
-| `len` | — | `int64` | 元素个数 |
-| `push` | `v` | `void` | 尾部追加 |
-| `pop` | — | `T` | 弹出尾部元素；空列表报错 |
-| `get` | `index: int32` | `T` | 按下标读取；越界报错 |
-| `set` | `index: int32`, `v` | `void` | 按下标覆盖；越界报错 |
-| `insert` | `index: int32`, `v` | `void` | 在下标处插入；越界报错 |
-| `remove` | `index: int32` | `T` | 按下标删除并返回；越界报错 |
-| `clear` | — | `void` | 清空 |
-| `contains` | `v` | `bool` | 是否包含相等元素 |
-| `join` | `sep: string` | `string` | 用分隔符拼接各元素显示形式 | 检查器当前仅对 `List<string>` 放行；native AOT 已实现 `List<string>` 拼接（一次性预分配、线性构造）；运行时支持任意元素 display 拼接 |
-| `where` | `fn(T) -> bool` | 同容器 `T` | 过滤；谓词必须是命名函数引用 |
-| `map` | `fn(T) -> R` | 同容器 `R` | 逐元素映射 |
-| `any` / `all` | `fn(T) -> bool` | `bool` | 是否存在 / 是否全部满足 |
-| `count` | 无 / `fn(T) -> bool` | `int32` | 长度或匹配数 |
-| `first` | 无 / `fn(T) -> bool` | `T` | 首个元素 / 首个匹配；空或未命中报错 |
+| `Len` / `IsEmpty` | — | `int32` / `bool` | 元素个数 / 是否为空 |
+| `Push` / `Add` | `v: T` | `void` | 尾部追加 |
+| `Pop` / `Last` | — | `T` | 弹出 / 读取尾部；空列表报错 |
+| `Get` | `index: int32` | `T` | 按下标读取；越界报错 |
+| `Set` / `Insert` | `index: int32, v: T` | `void` | 覆盖 / 插入 |
+| `Remove` / `RemoveAt` | `index: int32` | `T` | 删除并返回；越界报错 |
+| `RemoveValue` / `Contains` | `v: T` | `bool` | 删除首个等值元素 / 是否包含 |
+| `IndexOf` / `CountOf` | `v: T` | `int32` | 首次位置（缺失 -1）/ 等值计数 |
+| `AddRange` | `other: List<T>` | `void` | 追加另一列表；self 按调用前长度追加一次 |
+| `Swap` | `a: int32, b: int32` | `void` | 交换下标 |
+| `Reverse` / `Clear` | — | `void` | 原地反转 / 清空 |
+| `Fill` | `v: T` | `void` | 只覆盖现有元素 |
+| `Truncate` | `n: int32` | `void` | 截断；非正清空，超长度不变 |
+| `Join` | `sep: string` | `string` | 仅 List<string> |
+| `Where` | `fn(T) -> bool` | 同容器 T | 按具名谓词过滤 |
+| `Map` | `fn(T) -> R` | 同容器 R | 按具名函数映射 |
+| `Any` / `All` | `fn(T) -> bool` | `bool` | 是否存在 / 是否全部满足 |
+| `Count` | 无 / `fn(T) -> bool` | `int32` | 长度或谓词匹配数，按值请用 CountOf |
+| `First` | 无 / `fn(T) -> bool` | `T` | 首个元素 / 首个匹配；空或未命中报错 |
 
 ### 12.2 `Map<K, V>` 方法
 
 | 方法 | 参数 | 返回 | 说明 |
 |---|---|---|---|
-| `len` | — | `int64` | 键值对数 |
-| `set` | `k`, `v` | `void` | 写入键值；存在则覆盖 |
-| `get` | `k` | `V` | 取值；键缺失报错 |
-| `get_or` | `k`, `fallback` | `V` | 取值；缺失返回 `fallback` |
-| `has` | `k` | `bool` | 键是否存在 |
-| `remove` | `k` | `V` | 删除并返回值；键缺失报错 |
-| `clear` | — | `void` | 清空 |
-| `keys` | — | `[K]` | 键数组 |
-| `values` | — | `[V]` | 值数组 |
+| `Len` / `IsEmpty` | — | `int32` / `bool` | 键值对个数 / 是否为空 |
+| `Set` | `k: K, v: V` | `void` | 写入，已有键覆盖 |
+| `Get` | `k: K` | `V` | 读取，缺失报错 |
+| `GetOr` | `k: K, fallback: V` | `V` | 缺失返回默认值，不插入 |
+| `Has` | `k: K` | `bool` | 是否存在键 |
+| `Remove` | `k: K` | `V` | 删除并返回，缺失报错 |
+| `AddIfAbsent` | `k: K, v: V` | `bool` | 缺失时插入，已存在 false |
+| `ReplaceIfPresent` | `k: K, v: V` | `bool` | 存在时覆盖，缺失 false |
+| `RemoveIfPresent` | `k: K` | `bool` | 存在时删除，缺失 false |
+| `GetOrInsert` | `k: K, fallback: V` | `V` | 已存在返回旧值；缺失插入并返回默认值 |
+| `Clear` | — | `void` | 清空 |
+| `Keys` / `Values` | — | `[K]` / `[V]` | 按插入顺序生成独立浅快照 |
+
+四个新条件更新方法只允许可变普通 Map，键限 `string/bool/int32/int64`，值限上述四种类型及 `float64`。本次不开放浮点键、无符号/窄整数、owned Option/Result、bytes、类或嵌套容器；其他已有 Map 方法的支持范围不变。所有实参包括备用值都会按源码顺序求值一次，不是惰性回调；失败返回 false 时不因本次更新改动 Map，但实参自身副作用不会回滚。零、false、空串均是真实命中。覆盖保持原位置，删除后再次插入追加末尾。它们不是跨线程原子操作，普通 Map 仍遵循现有所有权边界。
+
+实际 Mac strict/source VM/WBC/native 定向测试各 3/3（`tests/ConditionalMap.test.wang`），核心检查器拒绝 7 个只读、类型及实参错误；WBC 直接畸形引用拒绝、未修改集合，80 个合法操作签名与浮点键拒绝。无新 C ABI 或性能/Windows/Linux 同候选签收。
 
 ### 12.3 `Set<T>` 方法
 
 | 方法 | 参数 | 返回 | 说明 |
 |---|---|---|---|
-| `len` | — | `int64` | 元素个数 |
-| `add` | `v` | `bool` | 加入元素；已存在返回 `false` |
-| `has` | `v` | `bool` | 是否包含 |
-| `remove` | `v` | `bool` | 删除元素；不存在返回 `false` |
-| `clear` | — | `void` | 清空 |
-| `values` | — | `[T]` | 元素数组 |
+| `Len` / `IsEmpty` | — | `int32` / `bool` | 元素个数 / 是否为空 |
+| `Add` | `v: T` | `bool` | 加入元素；已存在 false |
+| `Has` | `v: T` | `bool` | 是否包含 |
+| `Remove` | `v: T` | `bool` | 删除元素；不存在 false |
+| `Clear` | — | `void` | 清空 |
+| `Values` | — | `[T]` | 按插入顺序生成浅快照 |
 
 ### 12.4 `Queue<T>` 方法
 
-| 方法 | 参数 | 返回 | 说明 | 别名 |
-|---|---|---|---|---|
-| `len` | — | `int64` | 元素个数 | |
-| `push` | `v` | `void` | 队尾入队 | `enqueue` 同义 |
-| `pop` | — | `T` | 队首出队；空队列报错 | `dequeue` 同义 |
-| `peek` | — | `T` | 查看队首；空队列报错 | |
-| `clear` | — | `void` | 清空 | |
+| 方法 | 参数 | 返回 | 说明 |
+|---|---|---|---|
+| `Len` / `IsEmpty` | — | `int32` / `bool` | 元素个数 / 是否为空 |
+| `Push` / `Enqueue` | `v: T` | `void` | 队尾入队 |
+| `Pop` / `Dequeue` | — | `T` | 队首出队；空队列报错 |
+| `Peek` | — | `T` | 查看队首；空队列报错 |
+| `Clear` | — | `void` | 清空 |
 
 ### 12.5 `string` 方法
 

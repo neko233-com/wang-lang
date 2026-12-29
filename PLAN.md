@@ -60,6 +60,8 @@
 - [ ] 一般匿名函数/闭包、引用捕获、逃逸与跨线程限制、ABI/调用约定、热更换代后的旧闭包寿命。
 - [ ] 命名函数引用之外的一等委托/函数值调用与错误处理；保持 `@NoAlloc` 等证明边界不被静默破坏。
 
+- [x] 普通 Map 条件更新 AddIfAbsent/ReplaceIfPresent/RemoveIfPresent/GetOrInsert：准确 present/empty/zero/false、覆盖/删除重插顺序及一次实参求值；string/bool/int32/int64 键，值同类或 float64。Mac strict + source VM/WBC/native 各 3/3，核心 7 个只读/不支持/参数拒绝及直接 WBC 畸形引用拒绝，80 个受检签名；不宣称 owned/嵌套/其他键值类型、跨线程原子或全平台签收（[容器方法](docs/stdlib.md)）。
+
 ### 1.5 所有权、借用、视图与热更
 
 - [x] `712df933`：受检直接 `var bytes` 仅允许已证明独占本地所有者或同类形参重借，禁止逃逸/重绑/别名重叠/任务捕获；正例实际 strict VM/WBC/native，相关 core 28/28。`6b260480` 退役持久 SoA wrap 别名，改为作用域原缓冲区操作，无整块复制；34 内置包显式 strict import 全过，Soa/SoaFloat/Hit2D VM/native 各 33/33，实际 CLI WBC、错误窗口及布局通过。receiver 字段独占借用、SIMD/记录返回等仍不在该窄证明内（[所有权模型](docs/ownership-model.md)、[SoA 迁移](docs/soa.md)）。

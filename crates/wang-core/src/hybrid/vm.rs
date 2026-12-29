@@ -6404,6 +6404,31 @@ impl VmHost for HybridHost<'_> {
                     _ => unreachable!(),
                 }
             }
+            id if super::bytecode::conditional_map_builtin(id).is_some() => {
+                let (op, key_tag, value_tag) = super::bytecode::conditional_map_builtin(id).unwrap();
+                let coll = ref_arg(handles, 0)?;
+                let key = typed_elem_to_host(
+                    args.get(1).ok_or_else(|| VmError::Native("missing conditional Map key".into()))?,
+                    handles, key_tag,
+                )?;
+                // The source lane only admits ordinary scalar keys or strings,
+                // not arbitrary raw refs disguised as the string key tag.
+                if key_tag == 0 && !matches!(key, HostValue::Str(_)) {
+                    return Err(VmError::Native("conditional Map reference key must be a string".into()));
+                }
+                let value = if op.has_value() {
+                    Some(typed_elem_to_host(
+                        args.get(2).ok_or_else(|| VmError::Native("missing conditional Map value".into()))?,
+                        handles, value_tag,
+                    )?)
+                } else { None };
+                let HostValue::Map(map) = coll else {
+                    return Err(VmError::Native("conditional Map update expects map".into()));
+                };
+                let result = crate::builtins::conditional_map_update(op, &map, key, value, Some(value_tag))
+                    .map_err(|message| VmError::Native(message.into()))?;
+                typed_elem_to_bc(result, handles, if op.returns_value() { value_tag } else { 4 })
+            }
             id if typed_collection_op(id).is_some() => {
                 let (kind, key_tag, val_tag) = typed_collection_op(id).unwrap();
                 let coll = ref_arg(handles, 0)?;
@@ -9387,6 +9412,35 @@ pub fn read() -> int { return active.Get(); }
             .call_builtin(BUILTIN_STRING_TO_F64, &[BcValue::Ref(flt)])
             .unwrap();
         assert_eq!(parsed, BcValue::F64(1.5));
+    }
+
+    #[test]
+    fn conditional_map_typed_host_refuses_forged_reference_without_mutation() {
+        use crate::hybrid::bytecode::*;
+        let mut handles = HostHandleTable::new();
+        let map = HybridHost::new(&mut handles, None, None)
+            .call_builtin(BUILTIN_MAP_NEW, &[]).unwrap();
+        let foreign = HybridHost::new(&mut handles, None, None)
+            .call_builtin(BUILTIN_LIST_NEW, &[]).unwrap();
+        let key = BcValue::Ref(handles.intern_string("key"));
+        let val = BcValue::Ref(handles.intern_string("value"));
+        let call = |handles: &mut HostHandleTable, id, args: &[BcValue]| {
+            HybridHost::new(handles, None, None).call_builtin(id, args)
+        };
+        assert!(call(&mut handles, BUILTIN_MAP_ADD_IF_ABSENT_BASE, &[map, foreign, val]).is_err());
+        assert!(call(&mut handles, BUILTIN_MAP_ADD_IF_ABSENT_BASE, &[map, key, foreign]).is_err());
+        assert_eq!(call(&mut handles, BUILTIN_COLLECTION_LEN, &[map]).unwrap(), BcValue::I32(0));
+        assert_eq!(call(&mut handles, BUILTIN_MAP_ADD_IF_ABSENT_BASE, &[map, key, val]).unwrap(), BcValue::I64(1));
+        assert_eq!(call(&mut handles, BUILTIN_MAP_ADD_IF_ABSENT_BASE, &[map, key, val]).unwrap(), BcValue::I64(0));
+        // A raw legacy reference map can contain arbitrary objects. Do not
+        // remove or return an incompatible touched slot as a string.
+        call(&mut handles, BUILTIN_MAP_SET_REF, &[map, key, foreign]).unwrap();
+        assert!(call(&mut handles, BUILTIN_MAP_REMOVE_IF_PRESENT_BASE, &[map, key]).is_err());
+        assert!(call(&mut handles, BUILTIN_MAP_GET_OR_INSERT_BASE, &[map, key, val]).is_err());
+        assert_eq!(call(&mut handles, BUILTIN_COLLECTION_LEN, &[map]).unwrap(), BcValue::I32(1));
+        assert_eq!((BUILTIN_MAP_ADD_IF_ABSENT_BASE..BUILTIN_MAP_CONDITIONAL_LIMIT)
+            .filter(|id| builtin_sig(*id).is_some()).count(), 80);
+        assert!(builtin_sig(BUILTIN_MAP_ADD_IF_ABSENT_BASE + 15).is_none());
     }
 
     #[test]

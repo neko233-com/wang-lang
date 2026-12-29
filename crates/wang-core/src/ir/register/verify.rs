@@ -565,7 +565,9 @@ fn builtin_signature(id: u32) -> Option<(Vec<Kind>, Kind)> {
         BUILTIN_F64_TO_STRING => (vec![f64k], s),
         BUILTIN_BOOL_TO_STRING => (vec![b], s),
         BUILTIN_REF_TO_STRING => (vec![r], s),
-        id if (BUILTIN_MAP_SET_BASE..BUILTIN_TYPED_LIMIT).contains(&id) => {
+        id if (crate::hybrid::bytecode::BUILTIN_MAP_ADD_IF_ABSENT_BASE..
+            crate::hybrid::bytecode::BUILTIN_MAP_CONDITIONAL_LIMIT).contains(&id)
+            || (BUILTIN_MAP_SET_BASE..BUILTIN_TYPED_LIMIT).contains(&id) => {
             return typed_builtin_signature(id);
         }
         BUILTIN_JSON_PARSE | BUILTIN_JSON_STRINGIFY | BUILTIN_JSON_PRETTY
@@ -650,6 +652,11 @@ fn typed_builtin_signature(id: u32) -> Option<(Vec<Kind>, Kind)> {
             _ => return None,
         })
     };
+    if let Some((op, key, value)) = crate::hybrid::bytecode::conditional_map_builtin(id) {
+        let mut params = vec![r, elem(key)?];
+        if op.has_value() { params.push(elem(value)?); }
+        return Some((params, if op.returns_value() { elem(value)? } else { b }));
+    }
     for (base, _) in [
         (BUILTIN_SET_ADD_BASE, 0u8),
         (BUILTIN_SET_HAS_BASE, 1u8),

@@ -104,7 +104,7 @@ pub(super) fn retains_input(project: &CheckedProject, state: &State, expr: &Expr
                 }
                 (Some(Type::Bytes), "View") | (Some(Type::MemView), "Sub")
                 | (Some(Type::Json), "Get") => carries(base),
-                (Some(Type::Map(_, _) | Type::ReadOnlyMap(_, _)), "GetOr") => {
+                (Some(Type::Map(_, _) | Type::ReadOnlyMap(_, _)), "GetOr" | "GetOrInsert") => {
                     carries(base) || args.get(1).is_some_and(carries)
                 }
                 _ => false,
@@ -147,7 +147,7 @@ pub(super) fn retaining_arguments<'a>(
         | (Some(Type::Set(_)), "Add") => args.get(..1).unwrap_or_default(),
         (Some(Type::Array(_) | Type::List(_)), "Set" | "Insert")
         | (Some(Type::Json), "Set" | "Put") => args.get(1..2).unwrap_or_default(),
-        (Some(Type::Map(_, _)), "Set") => args.get(..2).unwrap_or_default(),
+        (Some(Type::Map(_, _)), "Set" | "AddIfAbsent" | "ReplaceIfPresent" | "GetOrInsert") => args.get(..2).unwrap_or_default(),
         _ => &[],
     }
 }

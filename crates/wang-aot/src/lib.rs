@@ -3400,7 +3400,7 @@ impl<'a> AotCompiler<'a> {
                 if let ExprKind::Field { base, name } = &callee.kind {
                     if let Ok(Type::Map(key_ty, _)) = self.expr_type(base.id) {
                         match name.as_str() {
-                            "Set" => {
+                            "Set" | "AddIfAbsent" | "ReplaceIfPresent" | "GetOrInsert" => {
                                 if let Some(key) = args.first() {
                                     if !matches!(key_ty.as_ref(), Type::Str) {
                                         self.mark_escape_expr(state, key);
@@ -3411,7 +3411,7 @@ impl<'a> AotCompiler<'a> {
                                 }
                                 return;
                             }
-                            "Get" | "Has" | "Remove" => return,
+                            "Get" | "Has" | "Remove" | "RemoveIfPresent" => return,
                             "GetOr" => {
                                 if let Some(fallback) = args.get(1) {
                                     self.mark_escape_expr(state, fallback);
@@ -6608,6 +6608,56 @@ fn map_method(
             Some(v) => self.slot_from_value(builder, *v, key_ty),
             None => zero,
         };
+        if let Some(op) = wang_core::ir::MapConditionalOp::from_method(name) {
+            use wang_core::ir::MapConditionalOp::*;
+            if !matches!(recv_ty, Type::Map(_, _))
+                || !wang_core::ir::MapConditionalOp::supports(key_ty, value_ty)
+                || vals.len() != if op.has_value() { 2 } else { 1 }
+            {
+                return Err("unsupported conditional Map receiver, scalar/string types or arity".into());
+            }
+            let key_temporary = key_ty == &Type::Str
+                && self.take_materialized_text(state, &args[0], vals[0]);
+            let value_temporary = op.has_value() && value_ty == &Type::Str
+                && self.take_materialized_text(state, &args[1], vals[1]);
+            let present = self.call_runtime(builder, self.runtime.map_has, &[receiver, key, tag])
+                .ok_or("AOT conditional Map membership returned no flag")?;
+            let present = builder.ins().icmp_imm_s(IntCC::NotEqual, present, 0);
+            let changed = builder.create_block();
+            let unchanged = builder.create_block();
+            let done = builder.create_block();
+            builder.append_block_param(done, types::I64);
+            if matches!(op, AddIfAbsent | GetOrInsert) {
+                builder.ins().brif(present, unchanged, &[], changed, &[]);
+            } else {
+                builder.ins().brif(present, changed, &[], unchanged, &[]);
+            }
+            builder.switch_to_block(changed);
+            if matches!(op, RemoveIfPresent) {
+                self.call_runtime(builder, self.runtime.map_remove, &[receiver, key, tag]);
+            } else {
+                let slot = self.slot_from_value(builder, vals[1], value_ty);
+                self.call_runtime(builder, self.runtime.map_set_copy, &[receiver, key, slot, tag]);
+            }
+            let yes = builder.ins().iconst(types::I64, 1);
+            builder.ins().jump(done, &[BlockArg::Value(yes)]);
+            builder.switch_to_block(unchanged);
+            // Eager arguments were evaluated even on a rejected update. Only
+            // release a proven new string temporary that the map did not retain.
+            if value_temporary { self.free_rt(builder, vals[1]); }
+            let no = builder.ins().iconst(types::I64, 0);
+            builder.ins().jump(done, &[BlockArg::Value(no)]);
+            builder.switch_to_block(done);
+            let result = if op.returns_value() {
+                let slot = self.call_runtime(builder, self.runtime.map_get, &[receiver, key, tag])
+                    .ok_or("AOT Map.GetOrInsert returned no value")?;
+                self.value_from_slot(builder, slot, value_ty)
+            } else {
+                builder.block_params(done)[0]
+            };
+            if key_temporary { self.free_rt(builder, vals[0]); }
+            return Ok(result);
+        }
         match name {
             "IsEmpty" => {
                 let len = self.call_runtime(builder, self.runtime.map_len, &[receiver])

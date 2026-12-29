@@ -93,7 +93,7 @@ pub(super) fn origin(project: &CheckedProject, state: &State, expr: &Expr) -> Or
                 }
                 (Some(Type::Bytes), "View") | (Some(Type::MemView), "Sub") => source(receiver),
                 (Some(Type::Json), "Get") => source(receiver).projected(),
-                (Some(Type::Map(_, _) | Type::ReadOnlyMap(_, _)), "GetOr") => {
+                (Some(Type::Map(_, _) | Type::ReadOnlyMap(_, _)), "GetOr" | "GetOrInsert") => {
                     let mut result = source(receiver).projected();
                     if let Some(default) = call.arguments().get(1) {
                         result.merge(source(default));
@@ -124,7 +124,7 @@ pub(super) fn mutated_base<'a>(project: &'a CheckedProject, expr: &'a Expr) -> O
                     "Set" | "Push" | "Add" | "AddRange" | "Pop" | "Insert" | "Remove" | "RemoveAt"
                     | "RemoveValue" | "Clear" | "Swap" | "Reverse" | "Fill" | "Truncate",
                 )
-                | (Type::Map(_, _), "Set" | "Remove" | "Clear")
+                | (Type::Map(_, _), "Set" | "Remove" | "Clear" | "AddIfAbsent" | "ReplaceIfPresent" | "RemoveIfPresent" | "GetOrInsert")
                 | (Type::Set(_), "Add" | "Remove" | "Clear")
                 | (Type::Queue(_), "Push" | "Enqueue" | "Pop" | "Dequeue" | "Clear")
                 | (Type::Json, "Set" | "Put" | "Push" | "Remove")

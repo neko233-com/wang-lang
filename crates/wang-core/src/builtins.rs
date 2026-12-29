@@ -5124,6 +5124,62 @@ fn map_access(
     value.ok_or_else(|| err(module, span, op.missing_message(&key.display())))
 }
 
+/// Safe ordinary map updates shared by source execution and WBC. The optional
+/// WBC element tag additionally rejects a mismatched touched slot in a raw image
+/// before any mutation; reference tags in this new lane are strings only.
+pub(crate) fn conditional_map_update(
+    op: crate::ir::MapConditionalOp,
+    map: &RefCell<Vec<(Value, Value)>>,
+    key: Value,
+    value: Option<Value>,
+    value_tag: Option<u32>,
+) -> Result<Value, &'static str> {
+    use crate::ir::MapConditionalOp::*;
+    let ordinary = |value: &Value| matches!(value, Value::Str(_) | Value::Int(_) | Value::Bool(_));
+    let allowed_value = |value: &Value| {
+        if let Some(tag) = value_tag {
+            match (tag, value) {
+                (0, Value::Str(_)) | (2, Value::Int(_)) | (3, Value::Float(_)) | (4, Value::Bool(_)) => true,
+                (1, Value::Int(n)) => i32::try_from(*n).is_ok(),
+                _ => false,
+            }
+        } else {
+            ordinary(value) || matches!(value, Value::Float(_))
+        }
+    };
+    if !ordinary(&key) || value.is_some() != op.has_value()
+        || value.as_ref().is_some_and(|item| !allowed_value(item))
+    {
+        return Err("conditional Map update requires ordinary checked scalar/string elements");
+    }
+    let mut map = map.borrow_mut();
+    let existing = map.iter().position(|(stored, _)| values_equal(stored, &key));
+    if existing.is_some_and(|index| !allowed_value(&map[index].1)) {
+        return Err("conditional Map update encountered an unsupported stored value");
+    }
+    match (op, existing) {
+        (AddIfAbsent, Some(_)) | (ReplaceIfPresent, None) | (RemoveIfPresent, None) => Ok(Value::Bool(false)),
+        (AddIfAbsent, None) => {
+            map.push((key, value.ok_or("missing Map update value")?));
+            Ok(Value::Bool(true))
+        }
+        (ReplaceIfPresent, Some(index)) => {
+            map[index].1 = value.ok_or("missing Map update value")?;
+            Ok(Value::Bool(true))
+        }
+        (RemoveIfPresent, Some(index)) => {
+            map.remove(index);
+            Ok(Value::Bool(true))
+        }
+        (GetOrInsert, Some(index)) => Ok(map[index].1.clone()),
+        (GetOrInsert, None) => {
+            let value = value.ok_or("missing Map update value")?;
+            map.push((key, value.clone()));
+            Ok(value)
+        }
+    }
+}
+
 fn call_map_method(
     name: &str,
     map: Rc<RefCell<Vec<(Value, Value)>>>,
@@ -5134,6 +5190,12 @@ fn call_map_method(
     if let Some(op) = crate::ir::MapAccessOp::from_method(name) {
         let key = arg(&args, 0, module, span)?;
         return map_access(op, &map, key, module, span);
+    }
+    if let Some(op) = crate::ir::MapConditionalOp::from_method(name) {
+        let key = arg(&args, 0, module, span)?;
+        let value = if op.has_value() { Some(arg(&args, 1, module, span)?) } else { None };
+        return conditional_map_update(op, &map, key, value, None)
+            .map_err(|message| err(module, span, message));
     }
     match name {
         "Len" => Ok(Value::Int(map.borrow().len() as i64)),

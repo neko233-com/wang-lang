@@ -5635,7 +5635,7 @@ impl Checker {
                 "Has" => (vec![(**key_ty).clone()], Type::Bool),
                 "Keys" => (vec![], Type::Array(key_ty.clone())),
                 "Values" => (vec![], Type::Array(value_ty.clone())),
-                "Set" | "Remove" | "Clear" => {
+                "Set" | "Remove" | "Clear" | "AddIfAbsent" | "ReplaceIfPresent" | "RemoveIfPresent" | "GetOrInsert" => {
                     self.error(
                         module,
                         span,
@@ -5771,6 +5771,14 @@ impl Checker {
                 _ => return None,
             },
             Type::Map(key_ty, value_ty) => match name {
+                method if crate::ir::MapConditionalOp::from_method(method).is_some()
+                    && crate::ir::MapConditionalOp::supports(key_ty, value_ty) => {
+                    let op = crate::ir::MapConditionalOp::from_method(method).unwrap();
+                    let mut params = vec![(**key_ty).clone()];
+                    if op.has_value() { params.push((**value_ty).clone()); }
+                    let ret = if op.returns_value() { (**value_ty).clone() } else { Type::Bool };
+                    (params, ret)
+                }
                 "Len" => (vec![], Type::Int(IntTy::I32)),
                 "IsEmpty" => (vec![], Type::Bool),
                 "Set" => (vec![(**key_ty).clone(), (**value_ty).clone()], Type::Void),

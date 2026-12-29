@@ -1,0 +1,86 @@
+var evaluations: int32 = 0;
+fn Key() -> string {
+    evaluations += 1;
+    return "α";
+}
+fn Amount(value: int32) -> int32 {
+    evaluations += 10;
+    return value;
+}
+
+@Test
+fn ConditionalMutationOrderAndEagerEvaluation() {
+    const entries: Map<string, int32> = Map.New();
+    evaluations = 0;
+    Assert(entries.AddIfAbsent(Key(), Amount(0)));
+    AssertEq(evaluations, 11);
+    Assert(!entries.AddIfAbsent(Key(), Amount(9)));
+    AssertEq(evaluations, 22);
+    AssertEq(entries.GetOrInsert(Key(), Amount(88)), 0);
+    AssertEq(evaluations, 33);
+    Assert(entries.AddIfAbsent("β", 4));
+    Assert(!entries.ReplaceIfPresent("missing", 11));
+    Assert(entries.ReplaceIfPresent("α", 5));
+    AssertEq(entries.Get("α"), 5);
+    const old_order = entries.Keys();
+    AssertEq(old_order.Len(), 2);
+    AssertEq(old_order[0], "α"); AssertEq(old_order[1], "β");
+    Assert(!entries.RemoveIfPresent("missing"));
+    Assert(entries.RemoveIfPresent("α"));
+    Assert(!entries.RemoveIfPresent("α"));
+    AssertEq(entries.GetOrInsert("α", 9), 9);
+    AssertEq(entries.Len(), 2);
+    const new_order = entries.Keys();
+    AssertEq(new_order[0], "β"); AssertEq(new_order[1], "α");
+    AssertEq(entries.Values()[0], 4);
+    AssertEq(entries.Values()[1], 9);
+    AssertEq(old_order[0], "α"); // detached order snapshot
+}
+
+@Test
+fn BooleanZeroAndNumericValues() {
+    const entries: Map<int32, bool> = Map.New();
+    Assert(entries.AddIfAbsent(0, false));
+    Assert(!entries.AddIfAbsent(0, true));
+    Assert(!entries.GetOrInsert(0, true));
+    Assert(entries.ReplaceIfPresent(0, true));
+    Assert(entries.Get(0));
+    Assert(entries.RemoveIfPresent(0));
+    Assert(!entries.RemoveIfPresent(0));
+    Assert(entries.IsEmpty());
+
+    const wide: Map<int64, int64> = Map.New();
+    const key: int64 = 4294967297;
+    AssertEq(wide.GetOrInsert(key, -9223372036854775807), -9223372036854775807);
+    Assert(wide.ReplaceIfPresent(key, 0));
+    AssertEq(wide.GetOrInsert(key, 8), 0);
+    const floating: Map<bool, float64> = Map.New();
+    AssertEq(floating.GetOrInsert(false, 1.25), 1.25);
+    Assert(floating.ReplaceIfPresent(false, -3.5));
+    AssertEq(floating.GetOrInsert(false, 0.0), -3.5);
+}
+
+@Test
+fn ImmutableStringValueAliasesAndPresentEmptyString() {
+    const entries: Map<string, string> = Map.New();
+    var text = "猫";
+    text += "-初";
+    Assert(entries.AddIfAbsent("name", text));
+    text += "-later";
+    AssertEq(entries.GetOrInsert("name", text + "-unused"), "猫-初");
+    AssertEq(entries.Get("name"), "猫-初");
+    Assert(entries.ReplaceIfPresent("name", text));
+    AssertEq(entries.GetOrInsert("name", "other"), "猫-初-later");
+    Assert(entries.AddIfAbsent("empty", ""));
+    AssertEq(entries.GetOrInsert("empty", "fallback"), "");
+    Assert(!entries.ReplaceIfPresent("missing", "no" + text));
+    Assert(entries.RemoveIfPresent("name"));
+    AssertEq(entries.GetOrInsert("name", "again"), "again");
+}
+
+fn main() {
+    ConditionalMutationOrderAndEagerEvaluation();
+    BooleanZeroAndNumericValues();
+    ImmutableStringValueAliasesAndPresentEmptyString();
+    Io.Println("conditional Map updates passed");
+}
