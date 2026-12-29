@@ -4,6 +4,19 @@
 use std::collections::{BTreeMap, BTreeSet};
 use sha2::{Digest, Sha256};
 const LIMIT: usize = 16 * 1024 * 1024;
+// Exactly one 32-bit relocation per aligned user instruction, and the
+// first 16 RX bytes are the entry trampoline, not object instructions.
+const MAX_USER_RELOCS:usize=(MAX_SLOT-16)/4;
+fn relocation_bound(kind:u32,section:&Section)->Result<(),String>{
+ ensure(section.size<=LIMIT,"section size bound")?;
+ if kind==1 {
+  if section.nrel!=0 {
+   ensure(section.seg=="__TEXT"&&section.name=="__text","non-code relocation unsupported")?;
+   ensure(section.nrel<=section.size/4&&section.nrel<=MAX_USER_RELOCS,"user relocation count bound")?;
+  }
+ }else{ensure(section.nrel<=65536,"template relocation count bound")?;}
+ Ok(())
+}
 
 const TEMPLATE: &[u8] = include_bytes!("../assets/runtime-arm64-macos.macho");
 const SHA: &str = include_str!("../assets/runtime-arm64-macos.sha256");
@@ -59,7 +72,7 @@ impl<'a> Mach<'a> {
    let c=u32at(raw,p)?;let n=u32at(raw,p+4)? as usize;let end=add(p,n)?;ensure(n>=8 && n%8==0 && end<=limit,"load command size")?;x.commands.push(Command{cmd:c,off:p,size:n});
    if c==0x19 {
     ensure(n>=72,"segment command length")?;let seg=Segment{name:str_fixed(raw,p+8)?,va:u64at(raw,p+24)?,size:u64at(raw,p+32)?,off:us(u64at(raw,p+40)?)?,files:us(u64at(raw,p+48)?)?,max:u32at(raw,p+56)?,prot:u32at(raw,p+60)?};let ns=u32at(raw,p+64)? as usize;ensure(ns<=64 && add(72,mul(ns,80)?)?==n,"section count")?;slice(raw,seg.off,seg.files)?;ensure(seg.files as u64<=seg.size || expected==1,"segment file extent")?;let ix=x.segments.len();x.segments.push(seg);
-    for k in 0..ns { let q=add(p+72,mul(k,80)?)?;let s=Section{name:str_fixed(raw,q)?,seg:str_fixed(raw,q+16)?,va:u64at(raw,q+32)?,size:us(u64at(raw,q+40)?)?,off:u32at(raw,q+48)? as usize,alignment:u32at(raw,q+52)?,rel:u32at(raw,q+56)? as usize,nrel:u32at(raw,q+60)? as usize,flags:u32at(raw,q+64)?,segment:ix};ensure(s.nrel<=65536 && s.size<=LIMIT,"section bounds")?;if !matches!(s.flags&0xff,1|0x0c|0x12){slice(raw,s.off,s.size)?;}slice(raw,s.rel,mul(s.nrel,8)?)?;x.sections.push(s);}
+    for k in 0..ns { let q=add(p+72,mul(k,80)?)?;let s=Section{name:str_fixed(raw,q)?,seg:str_fixed(raw,q+16)?,va:u64at(raw,q+32)?,size:us(u64at(raw,q+40)?)?,off:u32at(raw,q+48)? as usize,alignment:u32at(raw,q+52)?,rel:u32at(raw,q+56)? as usize,nrel:u32at(raw,q+60)? as usize,flags:u32at(raw,q+64)?,segment:ix};relocation_bound(expected,&s)?;if !matches!(s.flags&0xff,1|0x0c|0x12){slice(raw,s.off,s.size)?;}slice(raw,s.rel,mul(s.nrel,8)?)?;x.sections.push(s);}
    } else if c==2 { ensure(n==24 && symtab.is_none(),"symbol command")?;symtab=Some((u32at(raw,p+8)? as usize,u32at(raw,p+12)? as usize,u32at(raw,p+16)? as usize,u32at(raw,p+20)? as usize)); }
    p=end;
   }
@@ -185,13 +198,19 @@ fn prepare_with_profile(template:&[u8],bytes:&[u8],profile:Profile)->Result<Vec<
   if !ordinary_exports.contains(s.name.as_str())&&match profile{Profile::Ordinary=>false,Profile::Font=>super::font_stock_abi::expected_arity(n).is_none(),Profile::GuiFont=>super::font_stock_abi::expected_arity(n).is_none()&&super::gui_stock_abi::expected_arity(n).is_none(),Profile::Gui=>super::gui_stock_abi::expected_arity(n).is_none(),Profile::Secure=>super::secure_stock_abi::expected_arity(n).is_none(),Profile::Combined=>super::secure_stock_abi::expected_arity(n).is_none()&&super::gui_stock_abi::expected_arity(n).is_none()}{continue;}
   ensure(runtime.insert(s.name.as_str(),s.val).is_none(),"duplicate runtime symbol")?;
  }}
- for (index,p) in &places{let s=&o.sections[*index-1];if s.nrel==0{continue;}ensure(p.kind==0,"non-code relocation unsupported")?;let mut rels=BTreeMap::new();
-  for i in 0..s.nrel{let q=add(s.rel,mul(i,8)?)?;let offset=u32at(bytes,q)? as usize;let w=u32at(bytes,q+4)?;let sn=(w&0xffffff)as usize;let pc=(w>>24)&1;let length=(w>>25)&3;let ext=(w>>27)&1;let typ=w>>28;ensure(offset%4==0&&add(offset,4)?<=p.size&&length==2&&ext==1&&matches!(typ,2|5|6),"unsupported relocation shape")?;ensure(rels.insert(offset,(sn,pc,typ)).is_none(),"duplicate relocation offset")?;}
-  for (&offset,&(sn,pc,typ)) in &rels{let target=symbol_addr(&o,&places,&runtime,sn)?;let at=va_add(p.va,offset as u64)?;let where_=add(p.off,offset)?;let inst=u32at(&out,where_)?;
+ for (index,p) in &places{let s=&o.sections[*index-1];if s.nrel==0{continue;}ensure(p.kind==0,"non-code relocation unsupported")?;// A compact fallible bounded table: <=1,048,572 entries, 24 bytes
+  // each on the 64-bit compiler (under 24 MiB), no per-entry tree
+  // allocation. Raw relocation bytes remain bounded by LIMIT and slice.
+  let mut rels:Vec<(usize,usize,u32,u32)>=Vec::new();
+  rels.try_reserve_exact(s.nrel).map_err(|_|bad("relocation allocation"))?;
+  for i in 0..s.nrel{let q=add(s.rel,mul(i,8)?)?;let offset=u32at(bytes,q)? as usize;let w=u32at(bytes,q+4)?;let sn=(w&0xffffff)as usize;let pc=(w>>24)&1;let length=(w>>25)&3;let ext=(w>>27)&1;let typ=w>>28;ensure(offset%4==0&&add(offset,4)?<=p.size&&length==2&&ext==1&&matches!(typ,2|5|6),"unsupported relocation shape")?;rels.push((offset,sn,pc,typ));}
+  rels.sort_unstable_by_key(|r|r.0);
+  ensure(rels.windows(2).all(|w|w[0].0!=w[1].0),"duplicate relocation offset")?;
+  for (ri,&(offset,sn,pc,typ)) in rels.iter().enumerate(){let target=symbol_addr(&o,&places,&runtime,sn)?;let at=va_add(p.va,offset as u64)?;let where_=add(p.off,offset)?;let inst=u32at(&out,where_)?;
    match typ{
     2=>{let rx=&slots[0];let executable=t.segments.iter().any(|s|s.prot&4!=0&&target>=s.va&&target.checked_sub(s.va).is_some_and(|d|d<s.files as u64))||(target>=rx.va&&target.checked_sub(rx.va).is_some_and(|d|d<rx.size as u64));ensure(executable&&pc==1&&inst&0x7c000000==0x14000000&&inst&0x03ffffff==0,"BR26 executable target/instruction")?;let delta=target as i128-at as i128;ensure(delta%4==0&&(-(1i128<<27)..(1i128<<27)).contains(&delta),"BR26 overflow")?;let code=inst|(((delta/4)as u32)&0x03ffffff);put(&mut out,where_,&code.to_le_bytes())?;},
-    5=>{ensure(pc==1&&rels.get(&add(offset,4)?)==Some(&(sn,0,6)),"GOT page pair")?;let next=add(where_,4)?;let ldr=u32at(&out,next)?;ensure(inst&0x9f000000==0x90000000&&inst&0x60ffffe0==0&&ldr&0xffc00000==0xf9400000&&(ldr>>10)&0xfff==0&&(inst&31)==((ldr>>5)&31),"GOT pair instruction")?;let delta=(target>>12)as i128-(at>>12)as i128;ensure((-(1i128<<20)..(1i128<<20)).contains(&delta),"ADRP overflow")?;let imm=(delta as u32)&0x1fffff;let adrp=inst|((imm&3)<<29)|((imm>>2)<<5);let addend=0x91000000|(((target&0xfff)as u32)<<10)|(ldr&0x3ff);put(&mut out,where_,&adrp.to_le_bytes())?;put(&mut out,next,&addend.to_le_bytes())?;},
-    6=>{ensure(pc==0&&offset>=4&&rels.get(&(offset-4))==Some(&(sn,1,5)),"orphan GOT offset")?;},_=>return Err(bad("unsupported relocation")),
+    5=>{ensure(pc==1&&rels.get(add(ri,1)?)==Some(&(add(offset,4)?,sn,0,6)),"GOT page pair")?;let next=add(where_,4)?;let ldr=u32at(&out,next)?;ensure(inst&0x9f000000==0x90000000&&inst&0x60ffffe0==0&&ldr&0xffc00000==0xf9400000&&(ldr>>10)&0xfff==0&&(inst&31)==((ldr>>5)&31),"GOT pair instruction")?;let delta=(target>>12)as i128-(at>>12)as i128;ensure((-(1i128<<20)..(1i128<<20)).contains(&delta),"ADRP overflow")?;let imm=(delta as u32)&0x1fffff;let adrp=inst|((imm&3)<<29)|((imm>>2)<<5);let addend=0x91000000|(((target&0xfff)as u32)<<10)|(ldr&0x3ff);put(&mut out,where_,&adrp.to_le_bytes())?;put(&mut out,next,&addend.to_le_bytes())?;},
+    6=>{ensure(pc==0&&offset>=4&&ri.checked_sub(1).and_then(|i|rels.get(i))==Some(&(offset-4,sn,1,5)),"orphan GOT offset")?;},_=>return Err(bad("unsupported relocation")),
    }
   }
  }
@@ -208,6 +227,16 @@ fn prepare_with_profile(template:&[u8],bytes:&[u8],profile:Profile)->Result<Vec<
 mod tests {
  use super::*;
  fn object(source:&str)->Vec<u8>{let build=crate::tests::in_memory_build(source);crate::AotCompiler::new(&build,false,Some("aarch64-apple-darwin"),Vec::new(),false).unwrap().compile().unwrap().0}
+ #[test]fn apple_user_relocation_budget_tracks_instruction_extent(){
+  let mut s=Section{name:"__text".into(),seg:"__TEXT".into(),va:0,size:393256,off:0,alignment:2,rel:0,nrel:65537,flags:0x80000400,segment:0};
+  assert!(relocation_bound(1,&s).is_ok()); // measured Dev-boundary repro
+  s.nrel=s.size/4+1;assert!(relocation_bound(1,&s).unwrap_err().contains("count"));
+  s.size=MAX_SLOT-16;s.nrel=MAX_USER_RELOCS;assert!(relocation_bound(1,&s).is_ok());
+  s.size=MAX_SLOT;s.nrel=MAX_USER_RELOCS+1;assert!(relocation_bound(1,&s).unwrap_err().contains("count"));
+  s.nrel=1;s.name="__const".into();assert!(relocation_bound(1,&s).unwrap_err().contains("non-code"));
+  s.name="__text".into();s.nrel=65537;assert!(relocation_bound(2,&s).unwrap_err().contains("template"));
+  s.nrel=65536;assert!(relocation_bound(2,&s).is_ok());
+ }
  #[test]fn apple_stock_actual_cranelift_relocation_and_signed_notice(){let obj=object("fn main(){Io.Println(\"stock\");}");let image=prepare(&obj).unwrap();assert_eq!(image,prepare(&obj).unwrap());assert!(image.windows(NOTICES.len()).any(|b|b==NOTICES));let final_=Mach::parse(&image,2).unwrap();validate_template(&final_,false).unwrap();signature_data(&final_).unwrap();let o=Mach::parse(&obj,1).unwrap();let text=o.section("__TEXT","__text").unwrap();assert!(text.nrel>2);let mut unsupported=obj.clone();let word=u32at(&obj,text.rel+4).unwrap();put(&mut unsupported,text.rel+4,&(word&0x0fffffff).to_le_bytes()).unwrap();assert!(prepare(&unsupported).unwrap_err().contains("unsupported relocation"));let mut overlap=obj.clone();let first=u32at(&obj,text.rel).unwrap();put(&mut overlap,text.rel+8,&first.to_le_bytes()).unwrap();assert!(prepare(&overlap).is_err());}
  #[test]fn apple_stock_capacity_and_template_hash_wx_reject(){let obj=object("fn main(){}");assert!(prepare_with(&TEMPLATE[..32],&obj).is_err());let t=Mach::parse(TEMPLATE,2).unwrap();let rx=t.section("__WANG_RX","__wangrx").unwrap();let mut tamper=TEMPLATE.to_vec();tamper[rx.off+16]^=1;assert!(prepare_with(&tamper,&obj).unwrap_err().contains("CodeDirectory"));let mut wx=TEMPLATE.to_vec();let cmd=t.commands.iter().find(|c|c.cmd==0x19&&str_fixed(TEMPLATE,c.off+8).unwrap()=="__WANG_RX").unwrap();put(&mut wx,cmd.off+56,&7u32.to_le_bytes()).unwrap();assert!(prepare_with(&wx,&obj).unwrap_err().contains("W+X"));let mut o=Mach::parse(&obj,1).unwrap();o.sections.iter_mut().find(|s|s.name=="__text").unwrap().size=MAX_SLOT+1;assert!(required_sizes(&o).unwrap_err().contains("capacity"));}
  #[test]fn apple_stock_actual_large_cranelift_ro_grows_without_padding(){let small=object("fn main(){Io.Println(\"x\");}");let large=object(&format!("fn main(){{Io.Println(\"{}\");}}","a".repeat(5*PAGE+1)));let small=prepare(&small).unwrap();let large=prepare(&large).unwrap();let a=Mach::parse(&small,2).unwrap();let b=Mach::parse(&large,2).unwrap();let ar=slots(&a).unwrap();let br=slots(&b).unwrap();assert_eq!(ar[0].va,br[0].va);assert_eq!(ar[1].va,br[1].va);assert_eq!(ar[2].va,br[2].va);assert!(br[1].size>4*PAGE);assert!(large.len()>small.len()&&large.len()<small.len()+10*PAGE);signature_data(&b).unwrap();}

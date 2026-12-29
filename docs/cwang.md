@@ -273,6 +273,48 @@ VM/WBC explicit Unsupported and physical/visible GUI, Windows/Linux, texture
 atlas and physical/visible GUI remain separate acceptance gates. The later combined GUI+secure profile is scoped below.
 
 
+### Bounded high-relocation applications
+
+The Apple stock writer now bounds relocations by actual aligned user
+instructions, not an arbitrary 65,536-record cutoff: at most one unique
+32-bit relocation per four bytes of admitted text and at most
+(4 MiB - 16 entry bytes) / 4 = 1,048,572 records. The existing 16 MiB
+raw object/file-range limit, 4 MiB per user section, symbol limits, exact
+BR26 and paired GOT relocation forms, duplicate/overlap/out-of-section
+rejection, segment protection and internal signature checks are unchanged.
+A fallibly reserved compact sorted table (24 bytes per entry on the
+64-bit compiler) bounds relocation lookup storage to under 24 MiB;
+template relocation admission remains 65,536. No additional relocation or
+host-tool fallback is introduced.
+
+Exact grouped compiler
+`09803fa81da7b752a2cfe614bfb803eafa09d39b3b8a08ba068ea1d35592686e`:
+focused relocation budget and real Cranelift/signature tests 2/2.
+The previous actual cutoff fixture (32,763 SHA calls: 65,535
+relocations) accepted while 32,764 refused before publication. The latter
+now builds with explicit CWANG=0, empty PATH, fresh HOME, no plugins:
+actual object 918,432 bytes, text 393,256 bytes, exactly 65,537
+relocations, object SHA
+`077ee843d6280dbdc4b93fe327ec5588bac7e33d1b97ec4bab93c36b54c1c20d`.
+Signed native output SHA
+`3ca732ea63ba74219dae3549f6f3d4f72fcbedfa2d5b6aa9cc955807a8919319`
+passed independent strict codesign verification and actual physical Mac
+execution; final SHA chain matches independent oracle
+`883b5b0c1b1af98c8425cbacf84a09d65683911d626eb439ea6d0370d170ff02`.
+
+The real combined typed OpenSpine Dev application on that exact compiler
+also builds and runs: object 1,932,448 bytes, text 836,524 bytes, 68,726
+relocations, object SHA
+`a278b0494302ac8f636735493bb3cb7826e474ace259894f4d942f5c5a9bade0`,
+native SHA
+`5c264ae63dccceff4b2111b148dd88da83ca77e07ec1069f614999842d6a201c`.
+Release remained 60,383 relocations and the previous native executable
+bytes unchanged. Both actual private project sessions passed PNG/GUID
+reviewed rename, undo/redo, new-only save, scrub and verified BMP with
+seven negative cases per build; old fixture unchanged. This demonstrates
+the bounded real application shape, not arbitrary object support or
+all-platform production qualification.
+
 ## Official Apple arm64 secure stock provider (verified experimental)
 
 The separate compiler-owned secure profile now supports the nine exact typed
