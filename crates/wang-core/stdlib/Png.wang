@@ -1,5 +1,5 @@
 // png: deterministic, non-interlaced RGBA8 with stored DEFLATE blocks.
-import binary;
+import Binary;
 import checksum;
 
 pub class Encoded {
@@ -28,11 +28,11 @@ pub fn encoded_len_rgba8(width: int32, height: int32) -> int32 {
 
 // Frame a completed payload in place. The PNG CRC covers type + data only.
 fn finish_chunk(out: bytes, at: int32, tag: bytes, length: int32, crc: checksum.Crc32) {
-    binary.write_be(out, at, 4, length);
-    binary.copy(out, at + 4, tag, 0, 4);
+    Binary.write_be(out, at, 4, length);
+    Binary.copy(out, at + 4, tag, 0, 4);
     crc.reset();
     crc.write_window(out, at + 4, 4 + length);
-    binary.write_be(out, at + 8 + length, 4, crc.sum());
+    Binary.write_be(out, at + 8 + length, 4, crc.sum());
 }
 
 // The block boundary can land inside a pixel or directly after a filter.
@@ -55,8 +55,8 @@ fn allocate_with_zlib(size: int32, pixels: bytes, offset: int32, row_bytes: int3
         } else {
             out[pos] = 1;
         }
-        binary.write_le(out, pos + 1, 2, count);
-        binary.write_le(out, pos + 3, 2, 65535 - count);
+        Binary.write_le(out, pos + 1, 2, count);
+        Binary.write_le(out, pos + 3, 2, 65535 - count);
         pos += 5;
         const start = pos;
         const end = start + count;
@@ -70,7 +70,7 @@ fn allocate_with_zlib(size: int32, pixels: bytes, offset: int32, row_bytes: int3
             if (take > end - pos) { take = end - pos; }
             if (take > 0) {
                 const src = offset + row * stride + (column - 1);
-                binary.copy(out, pos, pixels, src, take);
+                Binary.copy(out, pos, pixels, src, take);
                 column += take;
                 pos += take;
             }
@@ -82,7 +82,7 @@ fn allocate_with_zlib(size: int32, pixels: bytes, offset: int32, row_bytes: int3
         adler.write_window(out, start, count);
         remaining -= count;
     }
-    binary.write_be(out, pos, 4, adler.sum());
+    Binary.write_be(out, pos, 4, adler.sum());
     return out;
 }
 
@@ -100,9 +100,9 @@ pub fn encode_rgba8(pixels: bytes, offset: int32, width: int32, height: int32, s
     const out = allocate_with_zlib(size, pixels, offset, row_bytes, height, stride);
     const crc = checksum.new_crc32();
     out[0] = 137;
-    binary.copy(out, 1, b"PNG\r\n\u{1a}\n", 0, 7);
-    binary.write_be(out, 16, 4, width);
-    binary.write_be(out, 20, 4, height);
+    Binary.copy(out, 1, b"PNG\r\n\u{1a}\n", 0, 7);
+    Binary.write_be(out, 16, 4, width);
+    Binary.write_be(out, 20, 4, height);
     out[24] = 8;
     out[25] = 6;
     // The remaining IHDR bytes (compression, filter and interlace) are zero.
@@ -131,7 +131,7 @@ fn bad_container(code: string) -> Container {
 fn matching_crc(data: bytes, tag_at: int32, count: int32, crc: checksum.Crc32) -> bool {
     crc.reset();
     if (!crc.write_window(data, tag_at, 4 + count)) { return false; }
-    return crc.sum() == binary.read_be(data, tag_at + 4 + count, 4);
+    return crc.sum() == Binary.read_be(data, tag_at + 4 + count, 4);
 }
 
 // Check the three-chunk RGBA8 container used by the atlas writer. This
@@ -143,18 +143,18 @@ pub fn inspect_rgba8_container(data: bytes, offset: int32, length: int32, max_by
     // 57 fixed bytes plus at least 2 zlib header + 4 trailer bytes.
     if (length < 63) { return bad_container("invalid_structure"); }
 
-    if (binary.read_be(data, offset, 4) != 0x89504e47 || binary.read_be(data, offset + 4, 4) != 0x0d0a1a0a) {
+    if (Binary.read_be(data, offset, 4) != 0x89504e47 || Binary.read_be(data, offset + 4, 4) != 0x0d0a1a0a) {
         return bad_container("invalid_signature");
     }
-    if (binary.read_be(data, offset + 8, 4) != 13 || binary.read_be(data, offset + 12, 4) != 0x49484452) {
+    if (Binary.read_be(data, offset + 8, 4) != 13 || Binary.read_be(data, offset + 12, 4) != 0x49484452) {
         return bad_container("invalid_structure");
     }
     if (data[offset + 24] != 8 || data[offset + 25] != 6 || data[offset + 26] != 0 ||
     data[offset + 27] != 0 || data[offset + 28] != 0) {
         return bad_container("unsupported_format");
     }
-    const width = binary.read_be(data, offset + 16, 4);
-    const height = binary.read_be(data, offset + 20, 4);
+    const width = Binary.read_be(data, offset + 16, 4);
+    const height = Binary.read_be(data, offset + 20, 4);
     if (width < 1 || width > 2147483647 || height < 1 || height > 2147483647) {
         return bad_container("invalid_dimensions");
     }
@@ -166,9 +166,9 @@ pub fn inspect_rgba8_container(data: bytes, offset: int32, length: int32, max_by
     // never use the declared count to form an address before this check.
     const idat_count = length - 57;
     const iend = offset + length - 12;
-    if (binary.read_be(data, offset + 33, 4) != (idat_count as int64) ||
-    binary.read_be(data, offset + 37, 4) != 0x49444154 ||
-    binary.read_be(data, iend, 4) != 0 || binary.read_be(data, iend + 4, 4) != 0x49454e44) {
+    if (Binary.read_be(data, offset + 33, 4) != (idat_count as int64) ||
+    Binary.read_be(data, offset + 37, 4) != 0x49444154 ||
+    Binary.read_be(data, iend, 4) != 0 || Binary.read_be(data, iend + 4, 4) != 0x49454e44) {
         return bad_container("invalid_structure");
     }
 
@@ -255,8 +255,8 @@ fn inflate_rgba8(data: bytes, offset: int32, count: int32, width: int32, height:
         const block = data[input] as int32;
         if (block / 2 % 4 != 0) { return bad_decode("unsupported_deflate"); }
         last = block % 2 == 1;
-        const len = binary.read_le(data, input + 1, 2) as int32;
-        const inverse = binary.read_le(data, input + 3, 2) as int32;
+        const len = Binary.read_le(data, input + 1, 2) as int32;
+        const inverse = Binary.read_le(data, input + 3, 2) as int32;
         input += 5;
         if (len + inverse != 65535 || len > trailer - input) {
             return bad_decode("invalid_deflate_block");
@@ -282,7 +282,7 @@ fn inflate_rgba8(data: bytes, offset: int32, count: int32, width: int32, height:
     }
     if (input != trailer) { return bad_decode("invalid_deflate_block"); }
     if (remaining != 0 || pos != size || col != -1) { return bad_decode("invalid_scanline_length"); }
-    if (binary.read_be(data, trailer, 4) != adler.sum()) { return bad_decode("checksum_mismatch"); }
+    if (Binary.read_be(data, trailer, 4) != adler.sum()) { return bad_decode("checksum_mismatch"); }
     return new Decoded { ok: true, code: "", width: width, height: height, data: image };
 }
 
@@ -306,10 +306,10 @@ fn verified_idat(data: bytes, offset: int32, length: int32, max_bytes: int32, ma
     if (offset < 0 || length < 0 || offset > data.Len() - length) { return bad_idat("invalid_window"); }
     if (length > max_bytes) { return bad_idat("byte_limit"); }
     if (length < 57 + minimum) { return bad_idat("invalid_structure"); }
-    if (binary.read_be(data, offset, 4) != 0x89504e47 || binary.read_be(data, offset + 4, 4) != 0x0d0a1a0a) {
+    if (Binary.read_be(data, offset, 4) != 0x89504e47 || Binary.read_be(data, offset + 4, 4) != 0x0d0a1a0a) {
         return bad_idat("invalid_signature");
     }
-    if (binary.read_be(data, offset + 8, 4) != 13 || binary.read_be(data, offset + 12, 4) != 0x49484452) {
+    if (Binary.read_be(data, offset + 8, 4) != 13 || Binary.read_be(data, offset + 12, 4) != 0x49484452) {
         return bad_idat("invalid_structure");
     }
     const crc = checksum.new_crc32();
@@ -318,15 +318,15 @@ fn verified_idat(data: bytes, offset: int32, length: int32, max_bytes: int32, ma
     data[offset + 27] != 0 || data[offset + 28] != 0) {
         return bad_idat("unsupported_format");
     }
-    const width = binary.read_be(data, offset + 16, 4);
-    const height = binary.read_be(data, offset + 20, 4);
+    const width = Binary.read_be(data, offset + 16, 4);
+    const height = Binary.read_be(data, offset + 20, 4);
     if (width < 1 || width > 2147483647 || height < 1 || height > 2147483647) {
         return bad_idat("invalid_dimensions");
     }
     if (width > (max_output_bytes as int64) / height / 4) { return bad_idat("output_limit"); }
 
     const iend = offset + length - 12;
-    if (binary.read_be(data, iend, 4) != 0 || binary.read_be(data, iend + 4, 4) != 0x49454e44) {
+    if (Binary.read_be(data, iend, 4) != 0 || Binary.read_be(data, iend + 4, 4) != 0x49454e44) {
         return bad_idat("invalid_structure");
     }
     if (!matching_crc(data, iend + 4, 0, crc)) { return bad_idat("checksum_mismatch"); }
@@ -337,8 +337,8 @@ fn verified_idat(data: bytes, offset: int32, length: int32, max_bytes: int32, ma
     var chunks: int32 = 0;
     while (at < iend) {
         if (iend - at < 12) { return bad_idat("invalid_structure"); }
-        const len = binary.read_be(data, at, 4);
-        if (len > (iend - at - 12) as int64 || binary.read_be(data, at + 4, 4) != 0x49444154) {
+        const len = Binary.read_be(data, at, 4);
+        if (len > (iend - at - 12) as int64 || Binary.read_be(data, at + 4, 4) != 0x49444154) {
             return bad_idat("invalid_structure");
         }
         const n = len as int32;
@@ -360,9 +360,9 @@ fn copy_idat(data: bytes, offset: int32, length: int32, joined: int32) -> bytes 
     var at = offset + 33;
     while (at < iend) {
         if (iend - at < 12) { return Bytes.New(0); }
-        const n = binary.read_be(data, at, 4) as int32;
+        const n = Binary.read_be(data, at, 4) as int32;
         if (n < 0 || n > iend - at - 12 || n > joined - copied ||
-        !binary.copy(stream, copied, data, at + 8, n)) { return Bytes.New(0); }
+        !Binary.copy(stream, copied, data, at + 8, n)) { return Bytes.New(0); }
         copied += n;
         at += 12 + n;
     }
@@ -403,7 +403,7 @@ pub fn checked_idat_snapshot(data: bytes, offset: int32, length: int32, max_byte
     if (length > max_bytes) { return snapshot_failure("byte_limit"); }
     if (length < 65) { return snapshot_failure("invalid_structure"); }
     const frozen = Bytes.New(length);
-    binary.copy(frozen, 0, data, offset, length);
+    Binary.copy(frozen, 0, data, offset, length);
     const checked = verified_idat(frozen, 0, length, max_bytes, max_output_bytes, 8);
     if (checked.code != "") { return snapshot_failure(checked.code); }
     const payload = copy_idat(frozen, 0, length, checked.count);

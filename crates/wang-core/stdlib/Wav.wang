@@ -1,5 +1,5 @@
 // wav: a conservative RIFF/WAVE subset for interleaved little-endian PCM16.
-import binary;
+import Binary;
 
 pub class Info {
     ok: bool;
@@ -46,10 +46,10 @@ fn layout_error(code: string) -> PcmLayout {
 fn inspect_pcm(data: bytes, offset: int32, length: int32, max_frames: int32, max_chunks: int32, only_16: bool) -> PcmLayout {
     if (max_frames < 0 || max_chunks < 0) { return layout_error("invalid_limit"); }
     if (offset < 0 || length < 0 || offset > data.Len() - length) { return layout_error("invalid_window"); }
-    if (length < 12 || binary.read_be(data, offset, 4) != 0x52494646 || binary.read_be(data, offset + 8, 4) != 0x57415645) {
+    if (length < 12 || Binary.read_be(data, offset, 4) != 0x52494646 || Binary.read_be(data, offset + 8, 4) != 0x57415645) {
         return layout_error("invalid_riff");
     }
-    if (binary.read_le(data, offset + 4, 4) != ((length - 8) as int64)) { return layout_error("invalid_riff"); }
+    if (Binary.read_le(data, offset + 4, 4) != ((length - 8) as int64)) { return layout_error("invalid_riff"); }
     var pos = offset + 12;
     const end = offset + length;
     var chunks: int32 = 0;
@@ -63,8 +63,8 @@ fn inspect_pcm(data: bytes, offset: int32, length: int32, max_frames: int32, max
         if (chunks == max_chunks) { return layout_error("chunk_limit"); }
         chunks += 1;
         if (end - pos < 8) { return layout_error("truncated_chunk"); }
-        const tag = binary.read_be(data, pos, 4);
-        const declared = binary.read_le(data, pos + 4, 4);
+        const tag = Binary.read_be(data, pos, 4);
+        const declared = Binary.read_le(data, pos + 4, 4);
         pos += 8;
         if (declared > ((end - pos) as int64)) { return layout_error("truncated_chunk"); }
         const n = declared as int32;
@@ -77,18 +77,18 @@ fn inspect_pcm(data: bytes, offset: int32, length: int32, max_frames: int32, max
             // "fmt ": exactly PCM or PCM plus an empty extension.
             if (channels != 0) { return layout_error("duplicate_fmt"); }
             if (n != 16 && n != 18) { return layout_error("unsupported_format"); }
-            if (n == 18 && binary.read_le(data, pos + 16, 2) != 0) { return layout_error("unsupported_format"); }
-            const count = binary.read_le(data, pos + 2, 2);
-            const bits = binary.read_le(data, pos + 14, 2);
+            if (n == 18 && Binary.read_le(data, pos + 16, 2) != 0) { return layout_error("unsupported_format"); }
+            const count = Binary.read_le(data, pos + 2, 2);
+            const bits = Binary.read_le(data, pos + 14, 2);
             const known = bits == 8 || bits == 16 || bits == 24 || bits == 32;
-            if (binary.read_le(data, pos, 2) != 1 || !known || (only_16 && bits != 16) ||
+            if (Binary.read_le(data, pos, 2) != 1 || !known || (only_16 && bits != 16) ||
             (count != 1 && count != 2)) {
                 return layout_error("unsupported_format");
             }
-            const hz = binary.read_le(data, pos + 4, 4);
+            const hz = Binary.read_le(data, pos + 4, 4);
             const align = count * (bits / 8);
             if (hz <= 0 || hz > 2147483647 || hz * align > 4294967295) { return layout_error("invalid_rate"); }
-            if (binary.read_le(data, pos + 12, 2) != align || binary.read_le(data, pos + 8, 4) != hz * align) {
+            if (Binary.read_le(data, pos + 12, 2) != align || Binary.read_le(data, pos + 8, 4) != hz * align) {
                 return layout_error("invalid_alignment");
             }
             sample_bytes = (bits / 8) as int32;
@@ -130,19 +130,19 @@ pub fn encoded_len_pcm16(frames: int32, channels: int32) -> int32 {
 fn new_pcm16_output(total: int32, channels: int32, sample_rate: int32) -> bytes {
     const size = total - 44;
     const out = Bytes.New(total);
-    binary.copy(out, 0, b"RIFF", 0, 4);
-    binary.write_le(out, 4, 4, total - 8);
-    binary.copy(out, 8, b"WAVEfmt ", 0, 8);
-    binary.write_le(out, 16, 4, 16);
-    binary.write_le(out, 20, 2, 1);
-    binary.write_le(out, 22, 2, channels);
-    binary.write_le(out, 24, 4, sample_rate);
+    Binary.copy(out, 0, b"RIFF", 0, 4);
+    Binary.write_le(out, 4, 4, total - 8);
+    Binary.copy(out, 8, b"WAVEfmt ", 0, 8);
+    Binary.write_le(out, 16, 4, 16);
+    Binary.write_le(out, 20, 2, 1);
+    Binary.write_le(out, 22, 2, channels);
+    Binary.write_le(out, 24, 4, sample_rate);
     const width = (channels as int64) * 2;
-    binary.write_le(out, 28, 4, (sample_rate as int64) * width);
-    binary.write_le(out, 32, 2, width);
-    binary.write_le(out, 34, 2, 16);
-    binary.copy(out, 36, b"data", 0, 4);
-    binary.write_le(out, 40, 4, size);
+    Binary.write_le(out, 28, 4, (sample_rate as int64) * width);
+    Binary.write_le(out, 32, 2, width);
+    Binary.write_le(out, 34, 2, 16);
+    Binary.copy(out, 36, b"data", 0, 4);
+    Binary.write_le(out, 40, 4, size);
     return out;
 }
 
@@ -158,7 +158,7 @@ pub fn encode_pcm16(pcm: bytes, offset: int32, frames: int32, channels: int32, s
     if (total > max_bytes) { return rejected("byte_limit"); }
 
     const out = new_pcm16_output(total, channels, sample_rate);
-    binary.copy(out, 44, pcm, offset, size);
+    Binary.copy(out, 44, pcm, offset, size);
     return new Encoded { ok: true, code: "", data: out };
 }
 
@@ -183,7 +183,7 @@ pub fn extract_channel_pcm16(data: bytes, offset: int32, length: int32, first_fr
         // empty clip at the end, especially for channel 1.
         const stride = info.channels * 2;
         const start = info.pcm_offset + first_frame * stride + channel * 2;
-        if (!binary.copy_rows(out, 44, 2, data, start, stride, 2, frames)) {
+        if (!Binary.copy_rows(out, 44, 2, data, start, stride, 2, frames)) {
             return rejected("invalid_window");
         }
     }
@@ -194,7 +194,7 @@ pub fn extract_channel_pcm16(data: bytes, offset: int32, length: int32, first_fr
 // for the signed minimum and rounding addition, never float or host DSP.
 fn pcm16_value(data: bytes, offset: int32, width: int32) -> int64 {
     if (width == 1) { return ((data[offset] as int64) - 128) * 256; }
-    const value = binary.read_signed_le(data, offset, width);
+    const value = Binary.read_signed_le(data, offset, width);
     if (width == 2) { return value; }
     var scale: int64 = 256;
     if (width == 4) { scale = 65536; }
@@ -223,12 +223,12 @@ pub fn transcode_to_pcm16(data: bytes, offset: int32, length: int32, max_input_b
 
     const out = new_pcm16_output(total, info.channels, info.sample_rate);
     if (layout.width == 2) {
-        binary.copy(out, 44, data, info.pcm_offset, info.pcm_bytes);
+        Binary.copy(out, 44, data, info.pcm_offset, info.pcm_bytes);
     } else {
         var src = info.pcm_offset;
         var dst: int32 = 44;
         while (dst < total) {
-            binary.write_signed_le(out, dst, 2, pcm16_value(data, src, layout.width));
+            Binary.write_signed_le(out, dst, 2, pcm16_value(data, src, layout.width));
             src += layout.width;
             dst += 2;
         }
@@ -268,7 +268,7 @@ max_output_frames: int32, max_output_bytes: int32) -> Encoded {
     if (total > max_output_bytes) { return rejected("byte_limit"); }
     const out = new_pcm16_output(total, info.channels, target_rate);
     if (target_rate == info.sample_rate || info.frames == 0) {
-        binary.copy(out, 44, data, info.pcm_offset, info.pcm_bytes);
+        Binary.copy(out, 44, data, info.pcm_offset, info.pcm_bytes);
         return new Encoded { ok: true, code: "", data: out };
     }
 
@@ -287,8 +287,8 @@ max_output_frames: int32, max_output_bytes: int32) -> Encoded {
         var sum_right: int64 = 0;
         while (weight < src_ticks && (available > 0 || src < src_end)) {
             if (available == 0) {
-                left = binary.read_signed_le(data, src, 2);
-                if (info.channels == 2) { right = binary.read_signed_le(data, src + 2, 2); }
+                left = Binary.read_signed_le(data, src, 2);
+                if (info.channels == 2) { right = Binary.read_signed_le(data, src + 2, 2); }
                 src += stride;
                 available = dst_ticks;
             }
@@ -300,8 +300,8 @@ max_output_frames: int32, max_output_bytes: int32) -> Encoded {
             available -= take;
         }
         if (weight == 0) { return rejected("invalid_window"); }
-        binary.write_signed_le(out, dst, 2, rounded_box(sum_left, weight));
-        if (info.channels == 2) { binary.write_signed_le(out, dst + 2, 2, rounded_box(sum_right, weight)); }
+        Binary.write_signed_le(out, dst, 2, rounded_box(sum_left, weight));
+        if (info.channels == 2) { Binary.write_signed_le(out, dst + 2, 2, rounded_box(sum_right, weight)); }
         dst += stride;
     }
     return new Encoded { ok: true, code: "", data: out };

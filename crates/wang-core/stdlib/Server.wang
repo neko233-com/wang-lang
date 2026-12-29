@@ -6,8 +6,8 @@
 // Wire format (binary, length-prefixed, no JSON, no middle string):
 //   frame = u32 LE payload_len | payload
 // Payloads travel as byte[] / memview straight through the zero-copy socket path.
-import binary;
-import framing;
+import Binary;
+import Framing;
 
 // ---- server lifecycle -------------------------------------------------------
 
@@ -41,27 +41,27 @@ pub fn failures(handle: int64) -> int64 {
 
 /// Wrap `payload` in a length-prefixed frame (`u32 LE len | payload`).
 pub fn frame(payload: bytes) -> bytes {
-    return framing.frame_le(payload);
+    return Framing.frame_le(payload);
 }
 
 /// Read the `u32 LE` length from a 4-byte header buffer.
 pub fn frame_len(header: bytes) -> int64 {
     if (header.Len() < 4) { return -1; }
-    return binary.read_le(header, 0, 4);
+    return Binary.read_le(header, 0, 4);
 }
 
 /// Pack two i64 as 16 bytes of little-endian pair (`add` RPC params).
 pub fn pack_i64(a: int64, b: int64) -> bytes {
     const data = Bytes.New(16);
-    binary.write_signed_le(data, 0, 8, a);
-    binary.write_signed_le(data, 8, 8, b);
+    Binary.write_signed_le(data, 0, 8, a);
+    Binary.write_signed_le(data, 8, 8, b);
     return data;
 }
 
 /// Read the first i64 little-endian from a reply buffer; 0 on a short buffer.
 pub fn unpack_i64(reply: bytes) -> int64 {
     if (reply.Len() < 8) { return 0; }
-    return binary.read_signed_le(reply, 0, 8);
+    return Binary.read_signed_le(reply, 0, 8);
 }
 
 // ---- RPC client -------------------------------------------------------------
@@ -119,7 +119,7 @@ pub class RpcClient {
             Net.TcpSendBytes(self.handle, frame(payload));
         } else {
             const prefix = Bytes.New(4);
-            binary.write_le(prefix, 0, 4, payload.Len());
+            Binary.write_le(prefix, 0, 4, payload.Len());
             Net.TcpSendBytes(self.handle, prefix);
             Net.TcpSendBytes(self.handle, payload);
         }

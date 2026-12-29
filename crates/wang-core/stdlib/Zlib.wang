@@ -1,7 +1,7 @@
 // Bounded decoder for a single RFC 1950 stream using RFC 1951 blocks.
 // No preset dictionary, concatenated members, host codec or global state.
-import binary;
-import checksum;
+import Binary;
+import Checksum;
 
 pub class Decoded {
     ok: bool;
@@ -83,7 +83,7 @@ class Output {
     limit: int32;
 
     fn append_stored(input: Input, amount: int32) {
-        binary.copy(self.data, self.filled, input.data, input.pos, amount);
+        Binary.copy(self.data, self.filled, input.data, input.pos, amount);
         input.advance(amount);
         self.filled += amount;
     }
@@ -121,7 +121,7 @@ class Output {
         // Charge zero initialization and copies separately from actual writes.
         if (!input.spend(capacity as int64 + self.filled as int64)) { return false; }
         const grown = Bytes.New(capacity);
-        binary.copy(grown, 0, self.data, 0, self.filled);
+        Binary.copy(grown, 0, self.data, 0, self.filled);
         self.data = grown;
         return true;
     }
@@ -414,16 +414,16 @@ fn decode(data: bytes, offset: int32, length: int32, max_input: int32, max_outpu
     }
     if (!prefix && input.pos != trailer) { return rejected("trailing_deflate"); }
     if (!input.spend(output.filled as int64)) { return rejected(input.code); }
-    const adler = checksum.new_adler32();
+    const adler = Checksum.new_adler32();
     adler.write_window(output.data, 0, output.filled);
-    if (adler.sum() != binary.read_be(data, input.pos, 4)) { return rejected("checksum_mismatch"); }
+    if (adler.sum() != Binary.read_be(data, input.pos, 4)) { return rejected("checksum_mismatch"); }
     if (output.filled == output.data.Len()) {
         bound.complete(input.pos - offset + 4, input.work);
         return new Decoded { ok: true, code: "", data: output.data };
     }
     if (!input.spend(output.filled as int64 * 2)) { return rejected(input.code); }
     const result = Bytes.New(output.filled);
-    binary.copy(result, 0, output.data, 0, output.filled);
+    Binary.copy(result, 0, output.data, 0, output.filled);
     bound.complete(input.pos - offset + 4, input.work);
     return new Decoded { ok: true, code: "", data: result };
 }

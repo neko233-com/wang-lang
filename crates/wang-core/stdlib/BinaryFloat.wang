@@ -1,36 +1,36 @@
 // binary_float opts into numeric binary16, binary32 and binary64; raw binary stays Math-free.
-import binary;
+import Binary;
 
 pub fn read_float32_le(data: bytes, offset: int32) -> float32 {
-    return Math.Float32FromBits(binary.read_le(data, offset, 4) as uint32);
+    return Math.Float32FromBits(Binary.read_le(data, offset, 4) as uint32);
 }
 
 pub fn read_float32_be(data: bytes, offset: int32) -> float32 {
-    return Math.Float32FromBits(binary.read_be(data, offset, 4) as uint32);
+    return Math.Float32FromBits(Binary.read_be(data, offset, 4) as uint32);
 }
 
 pub fn write_float32_le(data: bytes, offset: int32, value: float32) {
-    binary.write_le(data, offset, 4, Math.Float32ToBits(value) as int64);
+    Binary.write_le(data, offset, 4, Math.Float32ToBits(value) as int64);
 }
 
 pub fn write_float32_be(data: bytes, offset: int32, value: float32) {
-    binary.write_be(data, offset, 4, Math.Float32ToBits(value) as int64);
+    Binary.write_be(data, offset, 4, Math.Float32ToBits(value) as int64);
 }
 
 pub fn read_float64_le(data: bytes, offset: int32) -> float64 {
-    return Math.Float64FromBits(binary.read_uint64_le(data, offset));
+    return Math.Float64FromBits(Binary.read_uint64_le(data, offset));
 }
 
 pub fn read_float64_be(data: bytes, offset: int32) -> float64 {
-    return Math.Float64FromBits(binary.read_uint64_be(data, offset));
+    return Math.Float64FromBits(Binary.read_uint64_be(data, offset));
 }
 
 pub fn write_float64_le(data: bytes, offset: int32, value: float64) {
-    binary.write_uint64_le(data, offset, Math.Float64ToBits(value));
+    Binary.write_uint64_le(data, offset, Math.Float64ToBits(value));
 }
 
 pub fn write_float64_be(data: bytes, offset: int32, value: float64) {
-    binary.write_uint64_be(data, offset, Math.Float64ToBits(value));
+    Binary.write_uint64_be(data, offset, Math.Float64ToBits(value));
 }
 
 // IEEE binary16 is a storage format. Convert fields as nonnegative int64
@@ -88,25 +88,25 @@ fn narrow_half(value: float32) -> int64 {
 }
 
 pub fn read_float16_le(data: bytes, offset: int32) -> float32 {
-    return widen_half(binary.read_le(data, offset, 2));
+    return widen_half(Binary.read_le(data, offset, 2));
 }
 
 pub fn read_float16_be(data: bytes, offset: int32) -> float32 {
-    return widen_half(binary.read_be(data, offset, 2));
+    return widen_half(Binary.read_be(data, offset, 2));
 }
 
 pub fn write_float16_le(data: bytes, offset: int32, value: float32) {
-    binary.write_le(data, offset, 2, narrow_half(value));
+    Binary.write_le(data, offset, 2, narrow_half(value));
 }
 
 pub fn write_float16_be(data: bytes, offset: int32, value: float32) {
-    binary.write_be(data, offset, 2, narrow_half(value));
+    Binary.write_be(data, offset, 2, narrow_half(value));
 }
 
 pub fn put_float16_le(data: bytes, offset: int32, value: float32) -> int32 {
-    return binary.put_uint_le(data, offset, 2, narrow_half(value) as uint64);
+    return Binary.put_uint_le(data, offset, 2, narrow_half(value) as uint64);
 }
 
 pub fn put_float16_be(data: bytes, offset: int32, value: float32) -> int32 {
-    return binary.put_uint_be(data, offset, 2, narrow_half(value) as uint64);
+    return Binary.put_uint_be(data, offset, 2, narrow_half(value) as uint64);
 }

@@ -1,5 +1,5 @@
 // ByteMsg233 bymsg/v1 primitives used by generated Wang modules.
-import binary;
+import Binary;
 
 fn bmsg_width(value: uint64) -> int32 {
     // Any set unsigned bit 63 needs exactly ten bytes. The remaining
@@ -134,7 +134,7 @@ fn bmsg_sorted_key_indices(keys: List<bytes>) -> List<int32> {
 fn bmsg_skip(data: bytes, pos: int32, stop: int32, wire: int64) -> int32 {
     const remaining = stop - pos;
     if (wire == 0 || wire == 2) {
-        const item = binary.read_uvarint_window(data, pos, remaining);
+        const item = Binary.read_uvarint_window(data, pos, remaining);
         if (!item.ok) { return -1; }
         if (wire == 0) { return pos + item.size; }
         if (item.value > ((remaining - item.size) as uint64)) { return -1; }

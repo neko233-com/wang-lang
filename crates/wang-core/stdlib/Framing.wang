@@ -1,29 +1,29 @@
 // framing: length prefixes count payload bytes only. No socket or text API.
-import binary;
+import Binary;
 
 fn reserve(payload: bytes, prefix: int32) -> bytes {
     if (payload.Len() > 2147483647 - prefix) { Panic("framing: frame too large"); }
     const data = Bytes.New(prefix + payload.Len());
-    if (!binary.copy(data, prefix, payload, 0, payload.Len())) { Panic("framing: invalid payload window"); }
+    if (!Binary.copy(data, prefix, payload, 0, payload.Len())) { Panic("framing: invalid payload window"); }
     return data;
 }
 
 pub fn frame_le(payload: bytes) -> bytes {
     const data = reserve(payload, 4);
-    binary.write_le(data, 0, 4, payload.Len());
+    Binary.write_le(data, 0, 4, payload.Len());
     return data;
 }
 
 pub fn frame_be(payload: bytes) -> bytes {
     const data = reserve(payload, 4);
-    binary.write_be(data, 0, 4, payload.Len());
+    Binary.write_be(data, 0, 4, payload.Len());
     return data;
 }
 
 pub fn frame_varint(payload: bytes) -> bytes {
-    const header = binary.uvarint(payload.Len() as uint64);
+    const header = Binary.uvarint(payload.Len() as uint64);
     const data = reserve(payload, header.Len());
-    if (!binary.copy(data, 0, header, 0, header.Len())) { Panic("framing: invalid prefix window"); }
+    if (!Binary.copy(data, 0, header, 0, header.Len())) { Panic("framing: invalid prefix window"); }
     return data;
 }
 
@@ -62,7 +62,7 @@ pub fn inspect_window(format: string, data: bytes, offset: int32, count: int32, 
     if (format == "varint") {
         var header_limit = count;
         if (header_limit > 10) { header_limit = 10; }
-        const parsed = binary.read_uvarint_window(data, offset, header_limit);
+        const parsed = Binary.read_uvarint_window(data, offset, header_limit);
         if (!parsed.ok) {
             if (parsed.code == "truncated") { return unavailable_window(offset, true, "incomplete_header"); }
             return unavailable_window(offset, false, parsed.code);
@@ -73,9 +73,9 @@ pub fn inspect_window(format: string, data: bytes, offset: int32, count: int32, 
     } else if (format == "le" || format == "be") {
         if (count < 4) { return unavailable_window(offset, true, "incomplete_header"); }
         if (format == "le") {
-            length = binary.read_le(data, offset, 4);
+            length = Binary.read_le(data, offset, 4);
         } else {
-            length = binary.read_be(data, offset, 4);
+            length = Binary.read_be(data, offset, 4);
         }
     } else {
         return unavailable_window(offset, false, "invalid_format");
@@ -102,21 +102,21 @@ fn put_payload(dst: bytes, offset: int32, src: bytes, src_offset: int32, count: 
     if (!valid_window(src, src_offset, count) || !valid_window(dst, offset, prefix)) { return 0; }
     const start = offset + prefix;
     if (count > dst.Len() - start) { return 0; }
-    if (!binary.copy(dst, start, src, src_offset, count)) { return 0; }
+    if (!Binary.copy(dst, start, src, src_offset, count)) { return 0; }
     return prefix + count;
 }
 
 pub fn put_frame_le_window(dst: bytes, offset: int32, src: bytes, src_offset: int32, count: int32) -> int32 {
     const written = put_payload(dst, offset, src, src_offset, count, 4);
     if (written == 0) { return 0; }
-    binary.write_le(dst, offset, 4, count);
+    Binary.write_le(dst, offset, 4, count);
     return written;
 }
 
 pub fn put_frame_be_window(dst: bytes, offset: int32, src: bytes, src_offset: int32, count: int32) -> int32 {
     const written = put_payload(dst, offset, src, src_offset, count, 4);
     if (written == 0) { return 0; }
-    binary.write_be(dst, offset, 4, count);
+    Binary.write_be(dst, offset, 4, count);
     return written;
 }
 
@@ -129,7 +129,7 @@ pub fn put_frame_varint_window(dst: bytes, offset: int32, src: bytes, src_offset
     }
     const written = put_payload(dst, offset, src, src_offset, count, prefix);
     if (written == 0) { return 0; }
-    binary.put_uvarint(dst, offset, count as uint64);
+    Binary.put_uvarint(dst, offset, count as uint64);
     return written;
 }
 
@@ -207,16 +207,16 @@ pub class Decoder {
             var length: int64 = 0;
             if (self.format == "varint") {
                 if (c >= 128 && self.used < 10) { continue; }
-                const n = binary.read_uvarint_window(self.header, 0, self.used);
+                const n = Binary.read_uvarint_window(self.header, 0, self.used);
                 if (!n.ok) { return self.fail(pos, n.code); }
                 // A negative bit pattern represents a length >= 2^63.
                 length = n.value as int64;
             } else {
                 if (self.used < 4) { continue; }
                 if (self.format == "le") {
-                    length = binary.read_le(self.header, 0, 4);
+                    length = Binary.read_le(self.header, 0, 4);
                 } else {
-                    length = binary.read_be(self.header, 0, 4);
+                    length = Binary.read_be(self.header, 0, 4);
                 }
             }
             if (length < 0 || length > (self.limit as int64)) { return self.fail(pos, "too_large"); }
@@ -237,7 +237,7 @@ pub class Decoder {
         if (self.filled == 0) { self.body = Bytes.New(self.expected); }
         var take = self.expected - self.filled;
         if (take > available) { take = available; }
-        if (!binary.copy(self.body, self.filled, chunk, pos, take)) {
+        if (!Binary.copy(self.body, self.filled, chunk, pos, take)) {
             return self.fail(pos, "invalid_window");
         }
         self.filled += take;

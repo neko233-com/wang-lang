@@ -1,5 +1,5 @@
 // soa: dense int32 columns in a single little-endian buffer.
-import binary;
+import Binary;
 
 pub struct Int32Layout {
     rows: int32;
@@ -52,13 +52,13 @@ pub class Int32Table {
     pub fn get(column: int32, row: int32) -> int32 {
         const at = self.offset(column, row, 1);
         if (at < 0) { return 0; }
-        return binary.read_signed_le(self.data, at, 4) as int32;
+        return Binary.read_signed_le(self.data, at, 4) as int32;
     }
 
     pub fn set(column: int32, row: int32, value: int32) {
         const at = self.offset(column, row, 1);
         if (at < 0) { return; }
-        binary.write_signed_le(self.data, at, 4, value as int64);
+        Binary.write_signed_le(self.data, at, 4, value as int64);
     }
 
     pub fn load4(column: int32, row: int32) -> int32x4 {
@@ -94,7 +94,7 @@ pub class Int32Table {
             at += 16;
         }
         while (at < end) {
-            binary.write_signed_le(self.data, at, 4, value as int64);
+            Binary.write_signed_le(self.data, at, 4, value as int64);
             at += 4;
         }
         return true;
@@ -250,16 +250,16 @@ pub class Int32Table {
             input += 16;
         }
         while (out < end) {
-            const x = binary.read_signed_le(self.data, out, 4);
+            const x = Binary.read_signed_le(self.data, out, 4);
             var y = x;
-            if (!same_column) { y = binary.read_signed_le(self.data, input, 4); }
+            if (!same_column) { y = Binary.read_signed_le(self.data, input, 4); }
             // The full sum fits int64. Normalize a signed remainder to the
             // same two's-complement range as one SIMD lane.
             const stride: int64 = 4294967296;
             var value = (x + y * (scale as int64)) % stride;
             if (value < -2147483648) { value += stride; }
             if (value > 2147483647) { value -= stride; }
-            binary.write_signed_le(self.data, out, 4, value);
+            Binary.write_signed_le(self.data, out, 4, value);
             out += 4;
             input += 4;
         }
@@ -537,13 +537,13 @@ pub class Float32Column {
     pub fn get_bits(row: int32) -> uint32 {
         const at = self.bit_offset(row);
         if (at < 0) { return 0; }
-        return binary.read_le(self.data, at, 4) as uint32;
+        return Binary.read_le(self.data, at, 4) as uint32;
     }
 
     pub fn set_bits(row: int32, bits: uint32) {
         const at = self.bit_offset(row);
         if (at < 0) { return; }
-        binary.write_le(self.data, at, 4, bits as int64);
+        Binary.write_le(self.data, at, 4, bits as int64);
     }
 }
 

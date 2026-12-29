@@ -528,40 +528,40 @@ fn generate_append(out: &mut String, append: &str, name: &str, fields: &[Field],
     out.push_str("    var pos = offset;\n");
     for (i, f) in fields.iter().enumerate() {
         if let Kind::Nested(_) = f.kind {
-            writeln!(out, "    if (bmsg_child_len_{i} != 0) {{\n        pos += binary.put_uvarint(data, pos, {} as uint64);\n        pos += binary.put_uvarint(data, pos, bmsg_child_len_{i} as uint64);\n        if (!binary.copy(data, pos, bmsg_child_{i}, 0, bmsg_child_len_{i})) {{ return -1; }}\n        pos += bmsg_child_len_{i};\n    }}", f.tag * 8 + 2).unwrap();
+            writeln!(out, "    if (bmsg_child_len_{i} != 0) {{\n        pos += Binary.put_uvarint(data, pos, {} as uint64);\n        pos += Binary.put_uvarint(data, pos, bmsg_child_len_{i} as uint64);\n        if (!Binary.copy(data, pos, bmsg_child_{i}, 0, bmsg_child_len_{i})) {{ return -1; }}\n        pos += bmsg_child_len_{i};\n    }}", f.tag * 8 + 2).unwrap();
         } else if matches!(f.kind, Kind::MapTextI32) {
-            writeln!(out, "    if (bmsg_n_{i} != 0) {{\n        pos += binary.put_uvarint(data, pos, {} as uint64);\n        pos += binary.put_uvarint(data, pos, bmsg_body_{i} as uint64);\n        pos += binary.put_uvarint(data, pos, bmsg_n_{i} as uint64);\n        var j: int32 = 0;\n        while (j < bmsg_n_{i}) {{\n            const rank = bmsg_order_{i}.Get(j);\n            const key = bmsg_raw_keys_{i}.Get(rank);\n            pos += binary.put_uvarint(data, pos, key.Len() as uint64);\n            if (!binary.copy(data, pos, key, 0, key.Len())) {{ return -1; }}\n            pos += key.Len();\n            pos += binary.put_uvarint(data, pos, bmsg_zigzag(bmsg_values_{i}.Get(rank)));\n            j += 1;\n        }}\n    }}", f.tag * 8 + 2).unwrap();
+            writeln!(out, "    if (bmsg_n_{i} != 0) {{\n        pos += Binary.put_uvarint(data, pos, {} as uint64);\n        pos += Binary.put_uvarint(data, pos, bmsg_body_{i} as uint64);\n        pos += Binary.put_uvarint(data, pos, bmsg_n_{i} as uint64);\n        var j: int32 = 0;\n        while (j < bmsg_n_{i}) {{\n            const rank = bmsg_order_{i}.Get(j);\n            const key = bmsg_raw_keys_{i}.Get(rank);\n            pos += Binary.put_uvarint(data, pos, key.Len() as uint64);\n            if (!Binary.copy(data, pos, key, 0, key.Len())) {{ return -1; }}\n            pos += key.Len();\n            pos += Binary.put_uvarint(data, pos, bmsg_zigzag(bmsg_values_{i}.Get(rank)));\n            j += 1;\n        }}\n    }}", f.tag * 8 + 2).unwrap();
         } else if matches!(f.kind, Kind::MapU32I32) {
-            writeln!(out, "    if (bmsg_n_{i} != 0) {{\n        pos += binary.put_uvarint(data, pos, {} as uint64);\n        pos += binary.put_uvarint(data, pos, bmsg_body_{i} as uint64);\n        pos += binary.put_uvarint(data, pos, bmsg_n_{i} as uint64);\n        var j: int32 = 0;\n        while (j < bmsg_n_{i}) {{\n            pos += binary.put_uvarint(data, pos, bmsg_keys_{i}.Get(j) as uint64);\n            pos += binary.put_uvarint(data, pos, bmsg_zigzag(bmsg_values_{i}.Get(j)));\n            j += 1;\n        }}\n    }}", f.tag * 8 + 2).unwrap();
+            writeln!(out, "    if (bmsg_n_{i} != 0) {{\n        pos += Binary.put_uvarint(data, pos, {} as uint64);\n        pos += Binary.put_uvarint(data, pos, bmsg_body_{i} as uint64);\n        pos += Binary.put_uvarint(data, pos, bmsg_n_{i} as uint64);\n        var j: int32 = 0;\n        while (j < bmsg_n_{i}) {{\n            pos += Binary.put_uvarint(data, pos, bmsg_keys_{i}.Get(j) as uint64);\n            pos += Binary.put_uvarint(data, pos, bmsg_zigzag(bmsg_values_{i}.Get(j)));\n            j += 1;\n        }}\n    }}", f.tag * 8 + 2).unwrap();
         } else if let Kind::List(item) = f.kind {
             let value = format!("bmsg_list_{i}.Get(j)");
             let write_item = match item {
-                Repeated::Bool => format!("            pos += binary.put_uvarint(data, pos, bmsg_bool_word({value}));\n"),
-                Repeated::Signed | Repeated::OpenEnum => format!("            pos += binary.put_uvarint(data, pos, bmsg_zigzag({value}));\n"),
-                Repeated::Float32 => format!("            binary.write_le(data, pos, 4, bmsg_fixed_{i}.Get(j) as int64);\n            pos += 4;\n"),
-                Repeated::Float64 => format!("            binary.write_uint64_le(data, pos, bmsg_fixed_{i}.Get(j));\n            pos += 8;\n"),
-                Repeated::Unsigned => format!("            pos += binary.put_uvarint(data, pos, {value} as uint64);\n"),
-                Repeated::Signed64 => format!("            pos += binary.put_varint(data, pos, {value});\n"),
-                Repeated::Unsigned64 => format!("            pos += binary.put_uvarint(data, pos, {value});\n"),
+                Repeated::Bool => format!("            pos += Binary.put_uvarint(data, pos, bmsg_bool_word({value}));\n"),
+                Repeated::Signed | Repeated::OpenEnum => format!("            pos += Binary.put_uvarint(data, pos, bmsg_zigzag({value}));\n"),
+                Repeated::Float32 => format!("            Binary.write_le(data, pos, 4, bmsg_fixed_{i}.Get(j) as int64);\n            pos += 4;\n"),
+                Repeated::Float64 => format!("            Binary.write_uint64_le(data, pos, bmsg_fixed_{i}.Get(j));\n            pos += 8;\n"),
+                Repeated::Unsigned => format!("            pos += Binary.put_uvarint(data, pos, {value} as uint64);\n"),
+                Repeated::Signed64 => format!("            pos += Binary.put_varint(data, pos, {value});\n"),
+                Repeated::Unsigned64 => format!("            pos += Binary.put_uvarint(data, pos, {value});\n"),
                 Repeated::Text | Repeated::Bytes | Repeated::Child(_) => format!(
-                    "            const payload = bmsg_payloads_{i}.Get(j);\n            pos += binary.put_uvarint(data, pos, payload.Len() as uint64);\n            if (!binary.copy(data, pos, payload, 0, payload.Len())) {{ return -1; }}\n            pos += payload.Len();\n"
+                    "            const payload = bmsg_payloads_{i}.Get(j);\n            pos += Binary.put_uvarint(data, pos, payload.Len() as uint64);\n            if (!Binary.copy(data, pos, payload, 0, payload.Len())) {{ return -1; }}\n            pos += payload.Len();\n"
                 ),
             };
-            writeln!(out, "    if (bmsg_n_{i} != 0) {{\n        pos += binary.put_uvarint(data, pos, {} as uint64);\n        pos += binary.put_uvarint(data, pos, bmsg_body_{i} as uint64);\n        pos += binary.put_uvarint(data, pos, bmsg_n_{i} as uint64);\n        var j: int32 = 0;\n        while (j < bmsg_n_{i}) {{\n{write_item}            j += 1;\n        }}\n    }}", f.tag * 8 + 2).unwrap();
+            writeln!(out, "    if (bmsg_n_{i} != 0) {{\n        pos += Binary.put_uvarint(data, pos, {} as uint64);\n        pos += Binary.put_uvarint(data, pos, bmsg_body_{i} as uint64);\n        pos += Binary.put_uvarint(data, pos, bmsg_n_{i} as uint64);\n        var j: int32 = 0;\n        while (j < bmsg_n_{i}) {{\n{write_item}            j += 1;\n        }}\n    }}", f.tag * 8 + 2).unwrap();
         } else if f.kind.is_delimited() {
             let storage = if matches!(f.kind, Kind::Bytes) { "owned" } else { "input" };
-            writeln!(out, "    if (bmsg_len_{i} != 0) {{\n        pos += binary.put_uvarint(data, pos, {} as uint64);\n        pos += binary.put_uvarint(data, pos, bmsg_len_{i} as uint64);\n        if (!binary.copy(data, pos, bmsg_{storage}_{i}, 0, bmsg_len_{i})) {{ return -1; }}\n        pos += bmsg_len_{i};\n    }}", f.tag * 8 + 2).unwrap();
+            writeln!(out, "    if (bmsg_len_{i} != 0) {{\n        pos += Binary.put_uvarint(data, pos, {} as uint64);\n        pos += Binary.put_uvarint(data, pos, bmsg_len_{i} as uint64);\n        if (!Binary.copy(data, pos, bmsg_{storage}_{i}, 0, bmsg_len_{i})) {{ return -1; }}\n        pos += bmsg_len_{i};\n    }}", f.tag * 8 + 2).unwrap();
         } else if let Some((wire, width)) = f.kind.fixed() {
-            let store = if width == 4 { format!("binary.write_le(data, pos, 4, bmsg_bits_{i} as int64)") }
-                else { format!("binary.write_uint64_le(data, pos, bmsg_bits_{i})") };
-            writeln!(out, "    if (bmsg_emit_{i}) {{\n        pos += binary.put_uvarint(data, pos, {} as uint64);\n        {store};\n        pos += {width};\n    }}", f.tag * 8 + wire).unwrap();
+            let store = if width == 4 { format!("Binary.write_le(data, pos, 4, bmsg_bits_{i} as int64)") }
+                else { format!("Binary.write_uint64_le(data, pos, bmsg_bits_{i})") };
+            writeln!(out, "    if (bmsg_emit_{i}) {{\n        pos += Binary.put_uvarint(data, pos, {} as uint64);\n        {store};\n        pos += {width};\n    }}", f.tag * 8 + wire).unwrap();
         } else if matches!(f.kind, Kind::Signed64) {
             let field = format!("value.v_{}", f.name);
-            writeln!(out, "    if ({field} != 0) {{\n        pos += binary.put_uvarint(data, pos, {} as uint64);\n        pos += binary.put_varint(data, pos, {field});\n    }}", f.tag * 8).unwrap();
+            writeln!(out, "    if ({field} != 0) {{\n        pos += Binary.put_uvarint(data, pos, {} as uint64);\n        pos += Binary.put_varint(data, pos, {field});\n    }}", f.tag * 8).unwrap();
         } else {
             let field = format!("value.v_{}", f.name);
             let (raw, test) = scalar_write(f.kind, &field);
-            writeln!(out, "    if ({test}) {{\n        pos += binary.put_uvarint(data, pos, {} as uint64);\n        pos += binary.put_uvarint(data, pos, {raw});\n    }}", f.tag * 8).unwrap();
+            writeln!(out, "    if ({test}) {{\n        pos += Binary.put_uvarint(data, pos, {} as uint64);\n        pos += Binary.put_uvarint(data, pos, {raw});\n    }}", f.tag * 8).unwrap();
         }
     }
     out.push_str("    return pos;\n}\n");
@@ -634,18 +634,18 @@ fn generate_message(out: &mut String, message: &Message, named: bool, all: &[Mes
     if message.fields.iter().any(|field| matches!(field.kind, Kind::List(_) | Kind::MapU32I32 | Kind::MapTextI32)) {
         out.push_str("    var bmsg_total_items: int32 = 0;\n");
     }
-    writeln!(out, "    if (offset < 0 || count < 0 || count > 16384 || offset > data.Len() || count > data.Len() - offset) {{ return {bad}(); }}\n    const stop = offset + count;\n    var pos = offset;\n    const value = {empty}();\n    while (pos < stop) {{\n        const header = binary.read_uvarint_window(data, pos, stop - pos);\n        if (!header.ok || header.value < 8 || header.value > 4294967295) {{ return {bad}(); }}\n        pos += header.size;\n        const key = header.value as int64;\n        const tag = key / 8;\n        const wire = key % 8;").unwrap();
+    writeln!(out, "    if (offset < 0 || count < 0 || count > 16384 || offset > data.Len() || count > data.Len() - offset) {{ return {bad}(); }}\n    const stop = offset + count;\n    var pos = offset;\n    const value = {empty}();\n    while (pos < stop) {{\n        const header = Binary.read_uvarint_window(data, pos, stop - pos);\n        if (!header.ok || header.value < 8 || header.value > 4294967295) {{ return {bad}(); }}\n        pos += header.size;\n        const key = header.value as int64;\n        const tag = key / 8;\n        const wire = key % 8;").unwrap();
     for (i, f) in message.fields.iter().enumerate() {
         let lead = if i == 0 { "if" } else { "} else if" };
         if let Kind::Nested(child) = f.kind {
             let leaf = &all[child].name;
-            writeln!(out, "        {lead} (tag == {0}) {{\n            if (wire != 2 || value.Has_{1}) {{ return {bad}(); }}\n            const span = binary.read_uvarint_window(data, pos, stop - pos);\n            if (!span.ok || span.value > {MAX_CHILD_BYTES} || span.value > ((stop - pos - span.size) as uint64)) {{ return {bad}(); }}\n            pos += span.size;\n            const child_size = span.value as int32;\n            const child = Decode_{leaf}(data, pos, child_size);\n            if (!child.ok) {{ return {bad}(); }}\n            value.Has_{1} = true;\n            value.v_{1} = child.value;\n            pos += child_size;", f.tag, f.name).unwrap();
+            writeln!(out, "        {lead} (tag == {0}) {{\n            if (wire != 2 || value.Has_{1}) {{ return {bad}(); }}\n            const span = Binary.read_uvarint_window(data, pos, stop - pos);\n            if (!span.ok || span.value > {MAX_CHILD_BYTES} || span.value > ((stop - pos - span.size) as uint64)) {{ return {bad}(); }}\n            pos += span.size;\n            const child_size = span.value as int32;\n            const child = Decode_{leaf}(data, pos, child_size);\n            if (!child.ok) {{ return {bad}(); }}\n            value.Has_{1} = true;\n            value.v_{1} = child.value;\n            pos += child_size;", f.tag, f.name).unwrap();
             continue;
         }
         if matches!(f.kind, Kind::MapTextI32) {
             // Bound every raw pair and each key window before allocation;
             // identity is its exact valid UTF-8 bytes, never normalized.
-            writeln!(out, "        {lead} (tag == {}) {{\n            if (wire != 2) {{ return {bad}(); }}\n            const span = binary.read_uvarint_window(data, pos, stop - pos);\n            if (!span.ok || span.value > ((stop - pos - span.size) as uint64)) {{ return {bad}(); }}\n            pos += span.size;\n            const sub_end = pos + (span.value as int32);\n            const pairs = binary.read_uvarint_window(data, pos, sub_end - pos);\n            if (!pairs.ok || pairs.value > (({MAX_COLLECTION_ITEMS} - bmsg_total_items) as uint64) || pairs.value > (((sub_end - pos - pairs.size) / 2) as uint64)) {{ return {bad}(); }}\n            pos += pairs.size;\n            const count = pairs.value as int32;\n            bmsg_total_items += count;\n            const map: Map<string, int32> = Map.New();\n            var j: int32 = 0;\n            while (j < count) {{\n                const len = binary.read_uvarint_window(data, pos, sub_end - pos);\n                if (!len.ok || len.value > {MAX_MAP_KEY_BYTES} || len.value > ((sub_end - pos - len.size) as uint64)) {{ return {bad}(); }}\n                pos += len.size;\n                const key = bmsg_copy_payload(data, pos, len.value as int32);\n                if (!Bytes.IsValidUtf8(key)) {{ return {bad}(); }}\n                pos += len.value as int32;\n                const item = binary.read_varint_window(data, pos, sub_end - pos);\n                if (!item.ok || item.value < -2147483648 || item.value > 2147483647) {{ return {bad}(); }}\n                pos += item.size;\n                map.Set(key.AsString(), item.value as int32);\n                j += 1;\n            }}\n            if (pos != sub_end) {{ return {bad}(); }}\n            value.v_{} = map;", f.tag, f.name).unwrap();
+            writeln!(out, "        {lead} (tag == {}) {{\n            if (wire != 2) {{ return {bad}(); }}\n            const span = Binary.read_uvarint_window(data, pos, stop - pos);\n            if (!span.ok || span.value > ((stop - pos - span.size) as uint64)) {{ return {bad}(); }}\n            pos += span.size;\n            const sub_end = pos + (span.value as int32);\n            const pairs = Binary.read_uvarint_window(data, pos, sub_end - pos);\n            if (!pairs.ok || pairs.value > (({MAX_COLLECTION_ITEMS} - bmsg_total_items) as uint64) || pairs.value > (((sub_end - pos - pairs.size) / 2) as uint64)) {{ return {bad}(); }}\n            pos += pairs.size;\n            const count = pairs.value as int32;\n            bmsg_total_items += count;\n            const map: Map<string, int32> = Map.New();\n            var j: int32 = 0;\n            while (j < count) {{\n                const len = Binary.read_uvarint_window(data, pos, sub_end - pos);\n                if (!len.ok || len.value > {MAX_MAP_KEY_BYTES} || len.value > ((sub_end - pos - len.size) as uint64)) {{ return {bad}(); }}\n                pos += len.size;\n                const key = bmsg_copy_payload(data, pos, len.value as int32);\n                if (!Bytes.IsValidUtf8(key)) {{ return {bad}(); }}\n                pos += len.value as int32;\n                const item = Binary.read_varint_window(data, pos, sub_end - pos);\n                if (!item.ok || item.value < -2147483648 || item.value > 2147483647) {{ return {bad}(); }}\n                pos += item.size;\n                map.Set(key.AsString(), item.value as int32);\n                j += 1;\n            }}\n            if (pos != sub_end) {{ return {bad}(); }}\n            value.v_{} = map;", f.tag, f.name).unwrap();
             continue;
         }
         if matches!(f.kind, Kind::MapU32I32) {
@@ -653,12 +653,12 @@ fn generate_message(out: &mut String, message: &Message, named: bool, all: &[Mes
             // including duplicates, is charged before any map allocation.
             // Go updates the last value for duplicate keys and replaces
             // the whole map when another field occurrence arrives.
-            writeln!(out, "        {lead} (tag == {}) {{\n            if (wire != 2) {{ return {bad}(); }}\n            const span = binary.read_uvarint_window(data, pos, stop - pos);\n            if (!span.ok || span.value > ((stop - pos - span.size) as uint64)) {{ return {bad}(); }}\n            pos += span.size;\n            const sub_end = pos + (span.value as int32);\n            const pairs = binary.read_uvarint_window(data, pos, sub_end - pos);\n            if (!pairs.ok || pairs.value > (({MAX_COLLECTION_ITEMS} - bmsg_total_items) as uint64) || pairs.value > (((sub_end - pos - pairs.size) / 2) as uint64)) {{ return {bad}(); }}\n            pos += pairs.size;\n            const count = pairs.value as int32;\n            bmsg_total_items += count;\n            const map: Map<uint32, int32> = Map.New();\n            var j: int32 = 0;\n            while (j < count) {{\n                const key = binary.read_uvarint_window(data, pos, sub_end - pos);\n                if (!key.ok || key.value > 4294967295) {{ return {bad}(); }}\n                pos += key.size;\n                const item = binary.read_varint_window(data, pos, sub_end - pos);\n                if (!item.ok || item.value < -2147483648 || item.value > 2147483647) {{ return {bad}(); }}\n                pos += item.size;\n                map.Set(key.value as uint32, item.value as int32);\n                j += 1;\n            }}\n            if (pos != sub_end) {{ return {bad}(); }}\n            value.v_{} = map;", f.tag, f.name).unwrap();
+            writeln!(out, "        {lead} (tag == {}) {{\n            if (wire != 2) {{ return {bad}(); }}\n            const span = Binary.read_uvarint_window(data, pos, stop - pos);\n            if (!span.ok || span.value > ((stop - pos - span.size) as uint64)) {{ return {bad}(); }}\n            pos += span.size;\n            const sub_end = pos + (span.value as int32);\n            const pairs = Binary.read_uvarint_window(data, pos, sub_end - pos);\n            if (!pairs.ok || pairs.value > (({MAX_COLLECTION_ITEMS} - bmsg_total_items) as uint64) || pairs.value > (((sub_end - pos - pairs.size) / 2) as uint64)) {{ return {bad}(); }}\n            pos += pairs.size;\n            const count = pairs.value as int32;\n            bmsg_total_items += count;\n            const map: Map<uint32, int32> = Map.New();\n            var j: int32 = 0;\n            while (j < count) {{\n                const key = Binary.read_uvarint_window(data, pos, sub_end - pos);\n                if (!key.ok || key.value > 4294967295) {{ return {bad}(); }}\n                pos += key.size;\n                const item = Binary.read_varint_window(data, pos, sub_end - pos);\n                if (!item.ok || item.value < -2147483648 || item.value > 2147483647) {{ return {bad}(); }}\n                pos += item.size;\n                map.Set(key.value as uint32, item.value as int32);\n                j += 1;\n            }}\n            if (pos != sub_end) {{ return {bad}(); }}\n            value.v_{} = map;", f.tag, f.name).unwrap();
             continue;
         }
         if let Kind::List(Repeated::Child(child)) = f.kind {
             let leaf = &all[child].name;
-            writeln!(out, "        {lead} (tag == {}) {{\n            if (wire != 2) {{ return {bad}(); }}\n            const span = binary.read_uvarint_window(data, pos, stop - pos);\n            if (!span.ok || span.value > ((stop - pos - span.size) as uint64)) {{ return {bad}(); }}\n            pos += span.size;\n            const sub_end = pos + (span.value as int32);\n            const items = binary.read_uvarint_window(data, pos, sub_end - pos);\n            if (!items.ok || items.value > (({MAX_COLLECTION_ITEMS} - bmsg_total_items) as uint64) || items.value > ((sub_end - pos - items.size) as uint64)) {{ return {bad}(); }}\n            pos += items.size;\n            const count = items.value as int32;\n            bmsg_total_items += count;\n            const list: List<ByteMsg_{leaf}> = List.New();\n            var j: int32 = 0;\n            while (j < count) {{\n                const span = binary.read_uvarint_window(data, pos, sub_end - pos);\n                if (!span.ok || span.value > {MAX_CHILD_BYTES} || span.value > ((sub_end - pos - span.size) as uint64)) {{ return {bad}(); }}\n                pos += span.size;\n                const len = span.value as int32;\n                const child = Decode_{leaf}(data, pos, len);\n                if (!child.ok) {{ return {bad}(); }}\n                list.Push(child.value);\n                pos += len;\n                j += 1;\n            }}\n            if (pos != sub_end) {{ return {bad}(); }}\n            value.v_{} = list;", f.tag, f.name).unwrap();
+            writeln!(out, "        {lead} (tag == {}) {{\n            if (wire != 2) {{ return {bad}(); }}\n            const span = Binary.read_uvarint_window(data, pos, stop - pos);\n            if (!span.ok || span.value > ((stop - pos - span.size) as uint64)) {{ return {bad}(); }}\n            pos += span.size;\n            const sub_end = pos + (span.value as int32);\n            const items = Binary.read_uvarint_window(data, pos, sub_end - pos);\n            if (!items.ok || items.value > (({MAX_COLLECTION_ITEMS} - bmsg_total_items) as uint64) || items.value > ((sub_end - pos - items.size) as uint64)) {{ return {bad}(); }}\n            pos += items.size;\n            const count = items.value as int32;\n            bmsg_total_items += count;\n            const list: List<ByteMsg_{leaf}> = List.New();\n            var j: int32 = 0;\n            while (j < count) {{\n                const span = Binary.read_uvarint_window(data, pos, sub_end - pos);\n                if (!span.ok || span.value > {MAX_CHILD_BYTES} || span.value > ((sub_end - pos - span.size) as uint64)) {{ return {bad}(); }}\n                pos += span.size;\n                const len = span.value as int32;\n                const child = Decode_{leaf}(data, pos, len);\n                if (!child.ok) {{ return {bad}(); }}\n                list.Push(child.value);\n                pos += len;\n                j += 1;\n            }}\n            if (pos != sub_end) {{ return {bad}(); }}\n            value.v_{} = list;", f.tag, f.name).unwrap();
             continue;
         }
         if let Kind::List(item) = f.kind {
@@ -666,14 +666,14 @@ fn generate_message(out: &mut String, message: &Message, named: bool, all: &[Mes
                 format!("            if (sub_end - pos != count * {width}) {{ return {bad}(); }}\n")
             );
             let read_item = if let Some((bits, width)) = item.fixed() {
-                let reader = if width == 4 { "binary.read_le(data, pos, 4) as uint32" }
-                    else { "binary.read_uint64_le(data, pos)" };
+                let reader = if width == 4 { "Binary.read_le(data, pos, 4) as uint32" }
+                    else { "Binary.read_uint64_le(data, pos)" };
                 format!("                const raw = {reader};\n                if (bmsg_nan{bits}(raw)) {{ return {bad}(); }}\n                list.Push(Math.Float{bits}FromBits(raw));\n                pos += {width};\n")
             } else if item.is_delimited() {
                 let push = if matches!(item, Repeated::Text) {
                     format!("                if (!Bytes.IsValidUtf8(payload)) {{ return {bad}(); }}\n                list.Push(payload.AsString());\n")
                 } else { "                list.Push(payload);\n".to_owned() };
-                format!("                const len = binary.read_uvarint_window(data, pos, sub_end - pos);\n                if (!len.ok || len.value > ((sub_end - pos - len.size) as uint64)) {{ return {bad}(); }}\n                pos += len.size;\n                const payload = bmsg_copy_payload(data, pos, len.value as int32);\n                pos += len.value as int32;\n{push}")
+                format!("                const len = Binary.read_uvarint_window(data, pos, sub_end - pos);\n                if (!len.ok || len.value > ((sub_end - pos - len.size) as uint64)) {{ return {bad}(); }}\n                pos += len.size;\n                const payload = bmsg_copy_payload(data, pos, len.value as int32);\n                pos += len.value as int32;\n{push}")
             } else {
                 let (reader, limit, value) = match item {
                     Repeated::Bool => ("read_uvarint_window", "", "item.value != 0"),
@@ -683,16 +683,16 @@ fn generate_message(out: &mut String, message: &Message, named: bool, all: &[Mes
                     Repeated::Unsigned64 => ("read_uvarint_window", "", "item.value"),
                     Repeated::Text | Repeated::Bytes | Repeated::Float32 | Repeated::Float64 | Repeated::Child(_) => unreachable!("handled above"),
                 };
-                format!("                const item = binary.{reader}(data, pos, sub_end - pos);\n                if (!item.ok{limit}) {{ return {bad}(); }}\n                pos += item.size;\n                list.Push({value});\n")
+                format!("                const item = Binary.{reader}(data, pos, sub_end - pos);\n                if (!item.ok{limit}) {{ return {bad}(); }}\n                pos += item.size;\n                list.Push({value});\n")
             };
             // Count and every item stay inside the proved child window. A
             // repeated occurrence replaces the previous list, as pinned Go
             // does; all occurrences share the same aggregate item budget.
-            writeln!(out, "        {lead} (tag == {}) {{\n            if (wire != 2) {{ return {bad}(); }}\n            const span = binary.read_uvarint_window(data, pos, stop - pos);\n            if (!span.ok || span.value > ((stop - pos - span.size) as uint64)) {{ return {bad}(); }}\n            pos += span.size;\n            const sub_end = pos + (span.value as int32);\n            const items = binary.read_uvarint_window(data, pos, sub_end - pos);\n            if (!items.ok || items.value > (({MAX_COLLECTION_ITEMS} - bmsg_total_items) as uint64) || items.value > ((sub_end - pos - items.size) as uint64)) {{ return {bad}(); }}\n            pos += items.size;\n            const count = items.value as int32;\n            bmsg_total_items += count;\n{fixed_window}            const list: {} = List.New();\n            var j: int32 = 0;\n            while (j < count) {{\n{read_item}                j += 1;\n            }}\n            if (pos != sub_end) {{ return {bad}(); }}\n            value.v_{} = list;", f.tag, item.ty(), f.name).unwrap();
+            writeln!(out, "        {lead} (tag == {}) {{\n            if (wire != 2) {{ return {bad}(); }}\n            const span = Binary.read_uvarint_window(data, pos, stop - pos);\n            if (!span.ok || span.value > ((stop - pos - span.size) as uint64)) {{ return {bad}(); }}\n            pos += span.size;\n            const sub_end = pos + (span.value as int32);\n            const items = Binary.read_uvarint_window(data, pos, sub_end - pos);\n            if (!items.ok || items.value > (({MAX_COLLECTION_ITEMS} - bmsg_total_items) as uint64) || items.value > ((sub_end - pos - items.size) as uint64)) {{ return {bad}(); }}\n            pos += items.size;\n            const count = items.value as int32;\n            bmsg_total_items += count;\n{fixed_window}            const list: {} = List.New();\n            var j: int32 = 0;\n            while (j < count) {{\n{read_item}                j += 1;\n            }}\n            if (pos != sub_end) {{ return {bad}(); }}\n            value.v_{} = list;", f.tag, item.ty(), f.name).unwrap();
             continue;
         }
         if f.kind.is_delimited() {
-            writeln!(out, "        {lead} (tag == {}) {{\n            if (wire != 2) {{ return {bad}(); }}\n            const item = binary.read_uvarint_window(data, pos, stop - pos);\n            if (!item.ok || item.value > ((stop - pos - item.size) as uint64)) {{ return {bad}(); }}\n            pos += item.size;\n            const count = item.value as int32;\n            const payload = bmsg_copy_payload(data, pos, count);\n            pos += count;", f.tag).unwrap();
+            writeln!(out, "        {lead} (tag == {}) {{\n            if (wire != 2) {{ return {bad}(); }}\n            const item = Binary.read_uvarint_window(data, pos, stop - pos);\n            if (!item.ok || item.value > ((stop - pos - item.size) as uint64)) {{ return {bad}(); }}\n            pos += item.size;\n            const count = item.value as int32;\n            const payload = bmsg_copy_payload(data, pos, count);\n            pos += count;", f.tag).unwrap();
             if matches!(f.kind, Kind::Text) {
                 writeln!(out, "            if (!Bytes.IsValidUtf8(payload)) {{ return {bad}(); }}\n            value.v_{} = payload.AsString();", f.name).unwrap();
             } else {
@@ -701,8 +701,8 @@ fn generate_message(out: &mut String, message: &Message, named: bool, all: &[Mes
             continue;
         }
         if let Some((wire, width)) = f.kind.fixed() {
-            let (bits, reader) = if width == 4 { (32, "binary.read_le(data, pos, 4) as uint32") }
-                else { (64, "binary.read_uint64_le(data, pos)") };
+            let (bits, reader) = if width == 4 { (32, "Binary.read_le(data, pos, 4) as uint32") }
+                else { (64, "Binary.read_uint64_le(data, pos)") };
             writeln!(out, "        {lead} (tag == {}) {{\n            if (wire != {wire} || stop - pos < {width}) {{ return {bad}(); }}\n            const raw = {reader};\n            if (bmsg_nan{bits}(raw)) {{ return {bad}(); }}\n            value.v_{} = Math.Float{bits}FromBits(raw);\n            pos += {width};", f.tag, f.name).unwrap();
             continue;
         }
@@ -715,7 +715,7 @@ fn generate_message(out: &mut String, message: &Message, named: bool, all: &[Mes
             Kind::Float32 | Kind::Float64 | Kind::Text | Kind::Bytes | Kind::List(_) | Kind::MapU32I32 | Kind::MapTextI32 | Kind::Nested(_) =>
                 unreachable!("separately lowered field"),
         };
-        writeln!(out, "        {lead} (tag == {}) {{\n            if (wire != 0) {{ return {bad}(); }}\n            const item = binary.{reader}(data, pos, stop - pos);\n            if (!item.ok{limit}) {{ return {bad}(); }}\n            pos += item.size;\n            value.v_{} = {result};", f.tag, f.name).unwrap();
+        writeln!(out, "        {lead} (tag == {}) {{\n            if (wire != 0) {{ return {bad}(); }}\n            const item = Binary.{reader}(data, pos, stop - pos);\n            if (!item.ok{limit}) {{ return {bad}(); }}\n            pos += item.size;\n            value.v_{} = {result};", f.tag, f.name).unwrap();
     }
     writeln!(out, "        }} else {{\n            pos = bmsg_skip(data, pos, stop, wire);\n            if (pos < 0) {{ return {bad}(); }}\n        }}\n    }}\n    return new {decoded} {{ ok: true, value: value }};\n}}").unwrap();
 }
@@ -736,4 +736,20 @@ pub(super) fn run(path: &Path) -> Result<(), String> {
     let value: Json = serde_json::from_slice(&bytes).map_err(|e| refused(&e.to_string()))?;
     let source = generate(schema(value).map_err(refused)?);
     io::stdout().lock().write_all(source.as_bytes()).map_err(|_| refused("cannot write generated Wang source"))
+}
+
+#[cfg(test)]
+mod canonical_import_tests {
+    use super::*;
+
+    #[test]
+    fn generated_binary_calls_use_canonical_import() {
+        let fixture = r#"{"schema":"bymsg/v1","Stamp":{"packetId":12,"Tick":"uint32","Rate":"float32"},"Batch":{"packetId":13,"Values":"list<int64>","Stats":{"map":["uint32","int32"]},"Child":"Stamp"}}"#;
+        let value: Json = serde_json::from_str(fixture).unwrap();
+        let source = generate(schema(value).unwrap());
+        assert!(source.contains("import Binary;"));
+        assert!(source.contains("Binary.put_uvarint(") && source.contains("Binary.read_uvarint_window("));
+        assert!(source.contains("Binary.write_le(") && source.contains("Binary.read_le("));
+        assert!(!source.contains("binary.") && !source.contains("import binary;"));
+    }
 }
