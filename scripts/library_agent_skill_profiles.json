@@ -727,10 +727,12 @@
       "SendBounded"
     ],
     "workflow": [
-      "Build TSV batches under row/byte limits; call SendBounded only on independently trusted literal IPv4 endpoint, verify TransportOk/UnknownOutcome and inspect format."
+      "Build TSV batches under row/byte limits; call SendBounded only on independently trusted literal IPv4 endpoint, verify TransportOk/UnknownOutcome and inspect format.",
+      "Use the separate https child (https/README.md and https/.agents/skills/wang-clickhouse-https/SKILL.md) for explicit Basic credentials over verified TLS1.3, exact endpoint/name/DER CA and bounded typed query or TSV insert; retain both same-source root/child pins and fixed external HTTP/HTTPS snapshot."
     ],
     "boundaries": [
-      "No auth in bounded plaintext transport, no redirects/retry/replay; 2xx does not prove absence of late DB exceptions, atomicity or real ClickHouse acceptance."
+      "No auth in bounded plaintext transport, no redirects/retry/replay; 2xx does not prove absence of late DB exceptions, atomicity or real ClickHouse acceptance.",
+      "Root plaintext SendBounded remains unauthenticated. Child Linux x64 native synthetic HTTPS only; known exception marker/header checks and buffering do not prove all delayed errors, no real server/large data streaming or SQL authorization."
     ]
   },
   "wang-websocket": {

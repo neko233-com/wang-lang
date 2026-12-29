@@ -596,13 +596,26 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "ea7abf6af4333d5b6ac1f151e10fd69ee3e01422",
+      "verified_remote_head": "5a06fdd89cbf09b629f8891c798225647fc6ec99",
       "status": "published",
-      "source_revision": "e816d3557380fb10f7b75ad7706076d9d6a3b901",
-      "skill_commit": "ea7abf6af4333d5b6ac1f151e10fd69ee3e01422",
+      "source_revision": "1dd80777d8a844d5da600aa52d5b421b948debc3",
+      "skill_commit": "5a06fdd89cbf09b629f8891c798225647fc6ec99",
       "skill_path": ".agents/skills/wang-clickhouse/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "agent_commit": "ea7abf6af4333d5b6ac1f151e10fd69ee3e01422",
+      "updated_skill_only": true,
+      "subpackage_skills": [
+        {
+          "package": "wang-clickhouse-https",
+          "subdir": "https",
+          "skill_path": "https/.agents/skills/wang-clickhouse-https/SKILL.md",
+          "agent_path": "https/AGENTS.md",
+          "source_revision": "c3320a7e95637d08d339eada24901e4e242509f7",
+          "skill_commit": "1dd80777d8a844d5da600aa52d5b421b948debc3",
+          "verification": "exact cold installed 4-row v3 graph (HTTP/HTTPS b1b89ca4fe805ac4a7ede1e0072dd90020861dc0), offline strict ordinary native build, actual Kiri Linux x64 independent Go TLS1.3 peer 15 modes; no live database"
+        }
+      ]
     },
     {
       "repository": "neko233-com/wang-websocket",
@@ -1155,5 +1168,5 @@
       "docs_only": true
     }
   ],
-  "updated_at_utc": "2026-12-29T03:53:29+00:00"
+  "updated_at_utc": "2026-12-29T04:00:49+00:00"
 }

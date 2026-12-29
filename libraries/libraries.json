@@ -817,12 +817,12 @@
       "path": "libraries/wang-clickhouse",
       "remote": "https://github.com/neko233-com/wang-clickhouse.git",
       "tag": null,
-      "published_main": "e816d3557380fb10f7b75ad7706076d9d6a3b901",
+      "published_main": "c3320a7e95637d08d339eada24901e4e242509f7",
       "local_only": false,
       "status": "partial",
       "aot": "partial",
       "tests": 11,
-      "description": "Typed HTTP query parameters and bounded TSV column batches, pinned HTTP exact-endpoint plaintext no-replay transport with unknown outcome; local mock only, no real authenticated server"
+      "description": "Typed HTTP query parameters and bounded TSV column batches; exact plaintext client plus optional same-repo verified native HTTPS typed adapter, synthetic TLS peer only, no live ClickHouse or large streaming"
     },
     {
       "name": "wang-websocket",
