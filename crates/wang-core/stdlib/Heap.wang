@@ -64,20 +64,21 @@ pub class PriorityQueue {
         return a.priority < b.priority;
     }
 
-    fn place(index: int32, node: Node) {
-        self.nodes.Set(index, node);
-        node.index = index;
+    // Exchange two existing owner slots; never retain a borrowed Node
+    // argument in another container. The map keeps the same node identities.
+    fn swap_nodes(a: int32, b: int32) {
+        if (a == b) { return; }
+        self.nodes.Swap(a, b);
+        self.nodes.Get(a).index = a;
+        self.nodes.Get(b).index = b;
     }
 
-    // Move the hole instead of swapping at every level. At most one of
-    // the parent and child directions can violate the heap invariant.
-    fn repair(start: int32, node: Node) {
+    fn repair(start: int32) {
         var pos = start;
         while (pos > 0) {
             const parent = (pos - 1) / 2;
-            const up = self.nodes.Get(parent);
-            if (!self.before(node, up)) { break; }
-            self.place(pos, up);
+            if (!self.before(self.nodes.Get(pos), self.nodes.Get(parent))) { break; }
+            self.swap_nodes(pos, parent);
             pos = parent;
         }
         if (pos == start) {
@@ -87,13 +88,11 @@ pub class PriorityQueue {
                 if (child + 1 < size && self.before(self.nodes.Get(child + 1), self.nodes.Get(child))) {
                     child += 1;
                 }
-                const down = self.nodes.Get(child);
-                if (!self.before(down, node)) { break; }
-                self.place(pos, down);
+                if (!self.before(self.nodes.Get(child), self.nodes.Get(pos))) { break; }
+                self.swap_nodes(pos, child);
                 pos = child;
             }
         }
-        self.place(pos, node);
     }
 
     pub fn push(key: string, priority: int64) -> bool {
@@ -105,7 +104,7 @@ pub class PriorityQueue {
         self.serial += 1;
         self.by_key.Set(key, node);
         self.nodes.Push(node);
-        self.repair(index, node);
+        self.repair(index);
         return true;
     }
 
@@ -114,7 +113,7 @@ pub class PriorityQueue {
         const node = self.by_key.Get(key);
         if (node.priority != priority) {
             node.priority = priority;
-            self.repair(node.index, node);
+            self.repair(node.index);
         }
         return true;
     }
@@ -122,8 +121,9 @@ pub class PriorityQueue {
     fn detach(node: Node) -> Item {
         const index = node.index;
         self.by_key.Remove(node.key);
-        const tail = self.nodes.Pop();
-        if (index < self.len()) { self.repair(index, tail); }
+        self.swap_nodes(index, self.len() - 1);
+        self.nodes.Pop();
+        if (index < self.len()) { self.repair(index); }
         if (self.len() == 0) { self.serial = 0; }
         return snapshot(node);
     }

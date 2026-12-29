@@ -219,3 +219,9 @@ fn example() -> int32 {
 | v4 | `#nogc` 模块默认开启，BlackEngine 热路径迁移 | `[planned]` |
 
 默认模式：引用计数即时回收无环值（无收集器），环引用为设计内泄漏。owned 模式是显式选择，不破坏现有代码。
+
+## Embedded library strict import ownership sweep
+
+The strict checker is independent of `wang test --strict`. The grouped Mac arm64 CLI regression imports 31 builtin packages with explicit `wang check --ownership`; the consumer also checks and executes in source VM, executable WBC and native. A separate all-34 import check retains exactly one explicit `E_BORROW_ESCAPE` at `soa.wrap_int32`, whose intentionally shared mutable backing bytes cannot be safely represented under the current strict ownership model. Hence soa, soa_float and hit2d are not signed off for strict import; do not suppress it or silently clone large buffers. Prior io WatchPoll failure was independently repaired and verified with restored gRPC io consumer. This phase fixes the other escapes in yamlconfig, heap, bigint, csvstream, csvbytes, cron, wav, framing and cli by constructing fresh owned results, local result mutation, scalar snapshots or exchanging existing heap slots without node copies. Fragmented framing adds one bounded independent completion copy; unfragmented path retains its single slice, and no copy is added to descriptor-only inspection. See the relevant module docs for the exact semantic and memory boundaries.
+
+Final targeted runtime receipt on frozen compiler SHA-256 `8127c1b4dd42e6ddf46c3a66d0e6edd1f852a616edb261be900a2b6974ebe62b`: 11 directly affected embedded test files passed 136/136 in VM and 136/136 native, zero unsupported. Combined strict source/VM/WBC/native consumer 1/1; exact duplicate nominal class fixture 1/1; runtime negative nominal tag 1/1; WBC hot schema 10/10. All-34 strict import check produced only the one explicitly known SoA diagnostic.

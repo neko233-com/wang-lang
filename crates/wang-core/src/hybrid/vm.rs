@@ -345,6 +345,9 @@ pub struct LoadedSymbols {
     concrete_methods: HashMap<(TypeHandle, String), MethodHandle>,
     types: HashMap<TypeHandle, TypeDef>,
     types_by_name: HashMap<String, TypeHandle>,
+    // Clones of one loaded symbol table share this identity. A different
+    // image cannot reinterpret a runtime-local numeric type handle.
+    nominal_namespace: Arc<()>,
 }
 
 impl LoadedSymbols {
@@ -392,11 +395,19 @@ impl LoadedSymbols {
             }
         }
         let types = image.types.iter().map(|t| (t.id, t.clone())).collect();
-        let types_by_name = image
-            .types
-            .iter()
-            .map(|t| (t.name.clone(), t.id))
-            .collect();
+        // Name lookup exists for legacy host-created untagged objects only.
+        // A duplicate display name cannot choose a nominal owner.
+        let mut types_by_name = HashMap::new();
+        let mut ambiguous = HashSet::new();
+        for ty in &image.types {
+            if ambiguous.contains(&ty.name) {
+                continue;
+            }
+            if types_by_name.insert(ty.name.clone(), ty.id).is_some() {
+                types_by_name.remove(&ty.name);
+                ambiguous.insert(ty.name.clone());
+            }
+        }
         Self {
             natives,
             fields,
@@ -407,6 +418,7 @@ impl LoadedSymbols {
             concrete_methods,
             types,
             types_by_name,
+            nominal_namespace: Arc::new(()),
         }
     }
 
@@ -483,11 +495,6 @@ impl LoadedSymbols {
         }
         if receiver_ty == owner {
             return Ok(method);
-        }
-        if let Some((_, simple)) = method_name.rsplit_once('.') {
-            if let Some(handle) = self.concrete_methods.get(&(receiver_ty, simple.to_string())) {
-                return Ok(*handle);
-            }
         }
         Err(VmError::Native(format!(
             "virtual dispatch: receiver type {} is not owner {}",
@@ -2643,6 +2650,11 @@ fn migrate_wbc_hot_ref(
                 "`{path}`: hot schema marking cannot be added to existing class `{old_key}`; load cold"
             )));
         }
+        if old_obj_rc.wbc_nominal.is_some() {
+            return Err(hot_schema_bad(format!(
+                "`{path}`: WBC object has no stable schema identity for cross-image migration; load cold"
+            )));
+        }
         return Ok(old_value);
     };
     let new_schema = new_lib
@@ -2736,11 +2748,11 @@ fn migrate_wbc_hot_ref(
         fields.push((name.to_string(), value));
     }
     let handle = handles.insert(
-        HostValue::obj(crate::value::Obj {
+        HostValue::wbc_obj(crate::value::Obj {
             key: new_schema.class.clone(),
             name: new_schema.class.clone(),
             fields,
-        }),
+        }, new_lib.symbols().nominal_namespace.clone(), def.id.0),
         def.id,
     );
     migrated.insert(old_handle, handle);
@@ -3470,21 +3482,30 @@ impl VmHost for HybridHost<'_> {
                 found: receiver.reg_type(),
             });
         };
+        let symbols = self.symbols.ok_or_else(|| {
+            VmError::Native("hybrid host: virtual dispatch requires image symbols".into())
+        })?;
         let mut ty = self.handles.type_of(*h).unwrap_or(TypeHandle(0));
-        if ty.0 == 0 {
-            let name = match self.handles.resolve(*h) {
-                Some(HostValue::Obj(obj)) => Some(obj.borrow().name.clone()),
-                _ => None,
-            };
-            if let (Some(symbols), Some(name)) = (self.symbols, name) {
-                if let Some(found) = symbols.type_by_name(&name) {
+        if let Some(HostValue::Obj(obj)) = self.handles.resolve(*h) {
+            if let Some((namespace, type_id)) = &obj.wbc_nominal {
+                if !Arc::ptr_eq(namespace, &symbols.nominal_namespace) {
+                    return Err(VmError::Native("virtual dispatch: stale object nominal identity".into()));
+                }
+                let actual = TypeHandle(*type_id);
+                if symbols.type_def(actual).is_none_or(|def| def.kind != TypeKind::Class)
+                    || (ty.0 != 0 && ty != actual)
+                {
+                    return Err(VmError::Native("virtual dispatch: inconsistent object nominal identity".into()));
+                }
+                ty = actual;
+            } else if ty.0 == 0 {
+                // Only uniquely named, untagged legacy host objects can be
+                // resolved this way; duplicate module names fail closed.
+                if let Some(found) = symbols.type_by_name(&obj.borrow().name) {
                     ty = found;
                 }
             }
         }
-        let symbols = self.symbols.ok_or_else(|| {
-            VmError::Native("hybrid host: virtual dispatch requires image symbols".into())
-        })?;
         symbols.resolve_virtual(ty, method)
     }
 
@@ -3508,6 +3529,9 @@ impl VmHost for HybridHost<'_> {
             }
             return Ok(self.handles.insert(HostValue::Record([0u32; 4]), ty));
         }
+        if def.kind != TypeKind::Class {
+            return Err(VmError::Native("new object requires a class type".into()));
+        }
         let fields = def
             .fields
             .iter()
@@ -3521,7 +3545,8 @@ impl VmHost for HybridHost<'_> {
             name: def.name.clone(),
             fields,
         };
-        let handle = self.handles.insert(HostValue::obj(obj), ty);
+        let namespace = self.symbols.expect("checked object symbols").nominal_namespace.clone();
+        let handle = self.handles.insert(HostValue::wbc_obj(obj, namespace, ty.0), ty);
         Ok(handle)
     }
 
@@ -8798,6 +8823,36 @@ pub fn read() -> int { return active.Get(); }
         assert_eq!(result, BcValue::I64(99));
         // new_object 产生的对象留在句柄表内。
         assert_eq!(handles.live(), 1);
+    }
+
+    #[test]
+    fn wbc_nominal_object_tag_survives_rehydration_and_rejects_forged_or_stale_slots() {
+        let mut handles = HostHandleTable::new();
+        let mut symbols = symbols_with_hero();
+        symbols.types.get_mut(&TypeHandle(3)).unwrap().kind = TypeKind::Class;
+        let method = MethodHandle(700);
+        symbols.method_names.insert(method, "Hero.read".into());
+        symbols.method_owners.insert(method, TypeHandle(3));
+
+        let object = {
+            let mut host = HybridHost::new(&mut handles, None, Some(&symbols));
+            let created = host.new_object(TypeHandle(3)).unwrap();
+            host.handles.resolve(created).unwrap().clone()
+        };
+        // Rehydration through fields/containers inserts a slot without type
+        // metadata. The immutable object tag still supplies the exact owner.
+        let rehydrated = handles.insert(object.clone(), TypeHandle(0));
+        let forged = handles.insert(object, TypeHandle(4));
+        {
+            let mut host = HybridHost::new(&mut handles, None, Some(&symbols));
+            assert_eq!(host.resolve_virtual(&BcValue::Ref(rehydrated), method).unwrap(), method);
+            let error = host.resolve_virtual(&BcValue::Ref(forged), method).unwrap_err();
+            assert!(format!("{error:?}").contains("inconsistent object nominal identity"));
+        }
+        let other_image = symbols_with_hero();
+        let mut host = HybridHost::new(&mut handles, None, Some(&other_image));
+        let error = host.resolve_virtual(&BcValue::Ref(rehydrated), method).unwrap_err();
+        assert!(format!("{error:?}").contains("stale object nominal identity"));
     }
 
     #[test]

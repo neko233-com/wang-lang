@@ -175,11 +175,10 @@ pub class Decoder {
         return pending(pos, code);
     }
 
-    fn deliver(pos: int32, data: bytes) -> Step {
+    fn reset_delivery() {
         self.body = Bytes.New(0);
         self.filled = 0;
         self.expected = -1;
-        return new Step { ok: true, ready: true, code: "", next: pos, payload: data };
     }
 
     pub fn next(chunk: bytes, offset: int32) -> Step {
@@ -228,7 +227,9 @@ pub class Decoder {
         const available = stop - pos;
         if (self.filled == 0 && available >= self.expected) {
             const end = pos + self.expected;
-            return self.deliver(end, chunk.Slice(pos, end));
+            const payload = chunk.Slice(pos, end);
+            self.reset_delivery();
+            return new Step { ok: true, ready: true, code: "", next: end, payload: payload };
         }
         if (available == 0) { return pending(pos, ""); }
         // Do not allocate for a header alone. An in-progress payload owns
@@ -241,7 +242,12 @@ pub class Decoder {
         }
         self.filled += take;
         pos += take;
-        if (self.filled == self.expected) { return self.deliver(pos, self.body); }
+        if (self.filled == self.expected) {
+            // Segmented completion owns an independent bounded payload.
+            const payload = self.body.Slice(0, self.expected);
+            self.reset_delivery();
+            return new Step { ok: true, ready: true, code: "", next: pos, payload: payload };
+        }
         return pending(pos, "");
     }
 

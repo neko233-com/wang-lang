@@ -100,18 +100,17 @@ pub class Reader {
     chars: List<string>;
     fields: List<string>;
 
-    fn report_failure(batch: Batch, code: string) -> Batch {
+    fn report_failure(batch: Batch, code: string) {
         batch.ok = false;
         batch.code = code;
         batch.record = self.number;
         batch.column = (self.fields.Len() as int64) + 1;
         if (code == "too_many_columns") { batch.column += 1; }
-        return batch;
     }
 
-    fn reject(batch: Batch, code: string) -> Batch {
+    fn reject(batch: Batch, code: string) {
         self.failure = code;
-        return self.report_failure(batch, code);
+        self.report_failure(batch, code);
     }
 
     fn end_field() {
@@ -122,10 +121,16 @@ pub class Reader {
 
     fn end_record(batch: Batch) {
         self.end_field();
-        // Move the list to the caller. Clearing it would mutate a delivered row.
-        batch.rows.Push(new Row { fields: self.fields });
-        const fresh: List<string> = List.New();
-        self.fields = fresh;
+        // Copy only the completed row's field references into independently
+        // owned storage. Do not retain the receiver's mutable field list.
+        const completed: List<string> = List.New();
+        var i: int32 = 0;
+        while (i < self.fields.Len()) {
+            completed.Push(self.fields.Get(i));
+            i += 1;
+        }
+        batch.rows.Push(new Row { fields: completed });
+        self.fields.Clear();
         self.width = 0;
         self.number += 1;
     }
@@ -140,13 +145,13 @@ pub class Reader {
 
     fn consume(chunk: string, limited: bool, max_chunk_chars: int32) -> Batch {
         const batch = empty_batch();
-        if (self.failure != "") { return self.reject(batch, self.failure); }
-        if (self.finished) { return self.report_failure(batch, "finished"); }
+        if (self.failure != "") { self.reject(batch, self.failure); return batch; }
+        if (self.finished) { self.report_failure(batch, "finished"); return batch; }
         // A refused chunk consumes nothing. In particular it cannot clear a
         // pending CR, consume the initial BOM or close an open quoted field.
         if (limited) {
-            if (max_chunk_chars < 0) { return self.report_failure(batch, "invalid_chunk_limit"); }
-            if (chunk.Len() > max_chunk_chars) { return self.report_failure(batch, "chunk_too_long"); }
+            if (max_chunk_chars < 0) { self.report_failure(batch, "invalid_chunk_limit"); return batch; }
+            if (chunk.Len() > max_chunk_chars) { self.report_failure(batch, "chunk_too_long"); return batch; }
         }
         const symbols = chunk.Split("");
         var i: int32 = 0;
@@ -161,13 +166,13 @@ pub class Reader {
                 self.skip_lf = false;
                 if (c == "\n") { continue; }
             }
-            if (self.number > self.max_records) { return self.reject(batch, "too_many_records"); }
+            if (self.number > self.max_records) { self.reject(batch, "too_many_records"); return batch; }
             if (self.state != 2 && (c == "\r" || c == "\n")) {
                 self.end_record(batch);
                 self.skip_lf = c == "\r";
                 continue;
             }
-            if (self.width >= self.max_chars) { return self.reject(batch, "record_too_long"); }
+            if (self.width >= self.max_chars) { self.reject(batch, "record_too_long"); return batch; }
             self.width += 1;
             if (self.state == 2) {
                 if (c == "\"") {
@@ -177,15 +182,15 @@ pub class Reader {
                 }
             } else if (c == self.delimiter) {
                 if (self.fields.Len() >= self.max_columns - 1) {
-                    return self.reject(batch, "too_many_columns");
+                    self.reject(batch, "too_many_columns"); return batch;
                 }
                 self.end_field();
             } else if (c == "\"") {
-                if (self.state == 1) { return self.reject(batch, "unexpected_quote"); }
+                if (self.state == 1) { self.reject(batch, "unexpected_quote"); return batch; }
                 if (self.state == 3) { self.chars.Push("\""); }
                 self.state = 2;
             } else {
-                if (self.state == 3) { return self.reject(batch, "after_quote"); }
+                if (self.state == 3) { self.reject(batch, "after_quote"); return batch; }
                 self.state = 1;
                 self.chars.Push(c);
             }
@@ -195,9 +200,9 @@ pub class Reader {
 
     pub fn finish() -> Batch {
         const batch = empty_batch();
-        if (self.failure != "") { return self.reject(batch, self.failure); }
+        if (self.failure != "") { self.reject(batch, self.failure); return batch; }
         if (self.finished) { return batch; }
-        if (self.state == 2) { return self.reject(batch, "unterminated_quote"); }
+        if (self.state == 2) { self.reject(batch, "unterminated_quote"); return batch; }
         if (self.width > 0) { self.end_record(batch); }
         self.finished = true;
         return batch;
@@ -224,18 +229,23 @@ pub fn reader(delimiter: string, max_columns: int32, max_chars: int32, max_recor
     return new_reader(delimiter, max_columns, max_chars, max_records);
 }
 
-fn plain_failure(code: string, number: int64, column: int64) -> Batch {
-    return new Batch { ok: false, code: code, record: number, column: column, rows: List.New() };
+fn plain_failure(batch: Batch, code: string, number: int64, column: int64) {
+    batch.ok = false;
+    batch.code = code;
+    batch.record = number;
+    batch.column = column;
+    // One-shot parse never returns partial rows on failure.
+    batch.rows.Clear();
 }
 
 // A quote-free record has no unescaping. Fields are already independent
 // text values after Split; validate each field and its following separator
 // in source order so a later column limit cannot hide an earlier width limit.
-fn append_plain_row(batch: Batch, raw: string, terminated: bool, number: int64, delimiter: string, max_columns: int32, max_chars: int32, max_records: int64) -> Batch {
+fn append_plain_row(batch: Batch, raw: string, terminated: bool, number: int64, delimiter: string, max_columns: int32, max_chars: int32, max_records: int64) {
     var row = raw;
     if (number == 1 && row.StartsWith("\u{feff}")) { row = row.Substr(1, row.Len() - 1); }
-    if (!terminated && row == "") { return batch; }
-    if (number > max_records) { return plain_failure("too_many_records", number, 1); }
+    if (!terminated && row == "") { return; }
+    if (number > max_records) { plain_failure(batch, "too_many_records", number, 1); return; }
     const parts = row.Split(delimiter);
     const fields: List<string> = List.New();
     var remaining = max_chars;
@@ -245,18 +255,17 @@ fn append_plain_row(batch: Batch, raw: string, terminated: bool, number: int64, 
         const field = parts[i];
         const width = field.Len();
         const column = (i as int64) + 1;
-        if (width > remaining) { return plain_failure("record_too_long", number, column); }
+        if (width > remaining) { plain_failure(batch, "record_too_long", number, column); return; }
         remaining -= width;
         if (i != last) {
-            if (remaining == 0) { return plain_failure("record_too_long", number, column); }
+            if (remaining == 0) { plain_failure(batch, "record_too_long", number, column); return; }
             remaining -= 1;
-            if (i >= max_columns - 1) { return plain_failure("too_many_columns", number, column + 1); }
+            if (i >= max_columns - 1) { plain_failure(batch, "too_many_columns", number, column + 1); return; }
         }
         fields.Push(field);
         i += 1;
     }
     batch.rows.Push(new Row { fields: fields });
-    return batch;
 }
 
 fn parse_plain(text: string, delimiter: string, max_columns: int32, max_chars: int32, max_records: int64) -> Batch {
@@ -269,8 +278,8 @@ fn parse_plain(text: string, delimiter: string, max_columns: int32, max_chars: i
         const line = lines[i];
         const lf = i != last_line;
         if (!line.Contains("\r")) {
-            const step = append_plain_row(batch, line, lf, number, delimiter, max_columns, max_chars, max_records);
-            if (!step.ok) { return step; }
+            append_plain_row(batch, line, lf, number, delimiter, max_columns, max_chars, max_records);
+            if (!batch.ok) { return batch; }
             number += 1;
         } else {
             const fragments = line.Split("\r");
@@ -282,8 +291,8 @@ fn parse_plain(text: string, delimiter: string, max_columns: int32, max_chars: i
                 // A trailing CR already ended its row. Its empty tail is
                 // neither another row at EOF nor another row at the paired LF.
                 if (!cr && fragment == "") { break; }
-                const step = append_plain_row(batch, fragment, cr || lf, number, delimiter, max_columns, max_chars, max_records);
-                if (!step.ok) { return step; }
+                append_plain_row(batch, fragment, cr || lf, number, delimiter, max_columns, max_chars, max_records);
+                if (!batch.ok) { return batch; }
                 number += 1;
                 j += 1;
             }

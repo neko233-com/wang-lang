@@ -2258,3 +2258,121 @@ fn main() {
 "#).unwrap();
     compare_vm_archive_native(dir, b"wav streaming peaks\n");
 }
+
+#[test]
+fn stdlib_ownership_repair_contract_runs_vm_archive_native() {
+    let scratch = AppScratch(scratch("stdlib-ownership-repair"));
+    let dir = &scratch.0;
+    let strict_imports = dir.join("StrictImports.wang");
+    let packages = [
+        "baseenc", "bigint", "binary", "binary_float", "checksum", "cli", "cron",
+        "csvbytes", "csvstream", "datetime", "decimal", "flags", "framing", "fs",
+        "heap", "io", "jsonwire", "minstd", "os", "png", "png_compressed", "server",
+        "stopwatch", "sync", "ticktrace", "timer", "uri", "utf8", "wav", "yamlconfig", "zlib",
+    ];
+    let mut source = packages.iter().map(|name| format!("import {name};\n")).collect::<String>();
+    source.push_str("fn main() {}\n");
+    std::fs::write(&strict_imports, source).unwrap();
+    let strict = wang().current_dir(dir).arg("check").arg(&strict_imports).arg("--ownership").output().unwrap();
+    assert!(strict.status.success(), "31 strict builtin imports: {}", String::from_utf8_lossy(&strict.stderr));
+
+    let soa_source = dir.join("SoaAlias.wang");
+    std::fs::write(&soa_source, "import soa;\nfn main() {}\n").unwrap();
+    let soa = wang().current_dir(dir).arg("check").arg(&soa_source).arg("--ownership").output().unwrap();
+    assert!(!soa.status.success(), "soa shared alias contract must not be silently bypassed");
+    assert!(String::from_utf8_lossy(&soa.stderr).contains("E_BORROW_ESCAPE"), "{soa:?}");
+
+    std::fs::write(dir.join("main.wang"), r#"
+import yamlconfig;
+import heap;
+import wav;
+import cron;
+import bigint;
+import csvstream;
+import csvbytes;
+import framing;
+import cli;
+fn main() {
+    const yaml = yamlconfig.try_parse_number_text("a:\n  b: 2", 12, 10, 2, 2);
+    Assert(yaml.ok);
+    const q = heap.min_queue();
+    Assert(q.push("a", 4) && q.push("b", 2) && q.change("a", 1));
+    Assert(q.pop().key == "a" && q.pop().key == "b");
+    Assert(bigint.add("-17", "5") == "-12" && bigint.add("5", "-17") == "-12");
+    Assert(bigint.gcd("48", "18") == "6" && bigint.lcm("48", "18") == "144");
+    const schedule = cron.parse("5 * * * *");
+    const shifted = schedule.with_offset(60);
+    shifted.minutes.Set(0, 15);
+    Assert(schedule.minutes.Get(0) == 5 && shifted.minutes.Get(0) == 15);
+    const reader = csvstream.reader(",", 2, 32, 3);
+    const batch = reader.feed("a,b\r\nx,\"bad");
+    Assert(batch.ok && batch.rows.Len() == 1 && batch.rows.Get(0).fields.Get(1) == "b");
+    Assert(reader.finish().code == "unterminated_quote");
+    Assert(batch.rows.Get(0).fields.Get(0) == "a");
+    const bad = csvstream.parse("a,b\r\nx,y,z", ",", 2, 32, 3);
+    Assert(!bad.ok && bad.rows.Len() == 0);
+    const byte_reader = csvbytes.reader(",", 2, 32, 3);
+    Assert(byte_reader.feed_window(b"a,b\n", 0, 4, 4).batch.rows.Len() == 1);
+    const frame = framing.decoder("varint", 2);
+    Assert(!frame.next(Crypto.HexDecodeBytes("0200"), 0).ready);
+    const complete = frame.next(Crypto.HexDecodeBytes("ff"), 0);
+    Assert(complete.ready && Crypto.HexEncode(complete.payload) == "00ff");
+    const empty = frame.next(Crypto.HexDecodeBytes("00"), 0);
+    Assert(empty.ready && empty.payload.Len() == 0 && Crypto.HexEncode(complete.payload) == "00ff");
+    const labels: [string] = ["A", "B"];
+    const table = cli.table(labels, true);
+    labels[0] = "changed";
+    Assert(table.headers[0] == "A");
+    const accumulator = wav.new_peak_accumulator(1, 1, 1, 1);
+    const peak = accumulator.feed(Crypto.HexDecodeBytes("0080"), 0, 1, 1, 1);
+    Assert(peak.ok && peak.blocks.Get(0).left_minimum == -32768);
+    Io.Println("stdlib ownership checked");
+}
+"#).unwrap();
+    let strict = wang().current_dir(dir).args(["check", "main.wang", "--ownership"]).output().unwrap();
+    assert!(strict.status.success(), "ownership consumer: {}", String::from_utf8_lossy(&strict.stderr));
+    compare_vm_archive_native(dir, b"stdlib ownership checked\n");
+}
+
+#[test]
+fn wbc_duplicate_module_nominals_survive_field_and_container_rehydration() {
+    let scratch = AppScratch(scratch("wbc-duplicate-nominals"));
+    let dir = &scratch.0;
+    std::fs::write(dir.join("Left.wang"), r#"
+pub class Reader {
+    value: int32;
+    pub fn read() -> int32 { return self.value + 10; }
+    pub fn only_left() -> int32 { return self.value + 100; }
+}
+pub fn make() -> Reader { return new Reader { value: 1 }; }
+"#).unwrap();
+    std::fs::write(dir.join("Right.wang"), r#"
+pub class Reader {
+    value: int32;
+    pub fn read() -> int32 { return self.value + 20; }
+    pub fn only_right() -> int32 { return self.value + 200; }
+}
+pub fn make() -> Reader { return new Reader { value: 2 }; }
+"#).unwrap();
+    std::fs::write(dir.join("main.wang"), r#"
+import "./Left.wang" as left;
+import "./Right.wang" as right;
+class Pair {
+    a: left.Reader;
+    b: right.Reader;
+}
+fn main() {
+    const pair = new Pair { a: left.make(), b: right.make() };
+    Assert(pair.a.read() == 11 && pair.a.only_left() == 101);
+    Assert(pair.b.read() == 22 && pair.b.only_right() == 202);
+    const ls: List<left.Reader> = List.New();
+    const rs: Map<string, right.Reader> = Map.New();
+    ls.Push(left.make());
+    rs.Set("r", right.make());
+    Assert(ls.Get(0).only_left() == 101 && rs.Get("r").only_right() == 202);
+    Assert(ls.Get(0).read() == 11 && rs.Get("r").read() == 22);
+    Io.Println("nominal receivers checked");
+}
+"#).unwrap();
+    compare_vm_archive_native(dir, b"nominal receivers checked\n");
+}

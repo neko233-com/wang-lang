@@ -435,10 +435,6 @@ pub class PeakAccumulator {
         return new PeakBatch { ok: false, code: code, next_frame: self.total, finished: self.ended, blocks: List.New() };
     }
 
-    fn accepted(blocks: List<StreamPeakBlock>) -> PeakBatch {
-        return new PeakBatch { ok: true, code: "", next_frame: self.total, finished: self.ended, blocks: blocks };
-    }
-
     fn detach_block() -> StreamPeakBlock {
         return new StreamPeakBlock { frame_offset: self.total - (self.pending as int64), frames: self.pending,
             left_minimum: self.left_low, left_maximum: self.left_high,
@@ -495,7 +491,7 @@ pub class PeakAccumulator {
             }
             i += 1;
         }
-        return self.accepted(blocks);
+        return new PeakBatch { ok: true, code: "", next_frame: self.total, finished: self.ended, blocks: blocks };
     }
 
     pub fn finish(max_batch_blocks: int32) -> PeakBatch {
@@ -503,14 +499,14 @@ pub class PeakAccumulator {
         if (!self.valid_state()) { return self.rejected("invalid_state"); }
         if (max_batch_blocks < 0 || max_batch_blocks > 65536) { return self.rejected("invalid_limit"); }
         const blocks: List<StreamPeakBlock> = List.New();
-        if (self.ended) { return self.accepted(blocks); }
+        if (self.ended) { return new PeakBatch { ok: true, code: "", next_frame: self.total, finished: self.ended, blocks: blocks }; }
         if (self.pending > 0) {
             if (max_batch_blocks == 0) { return self.rejected("batch_block_limit"); }
             blocks.Push(self.detach_block());
             self.pending = 0;
         }
         self.ended = true;
-        return self.accepted(blocks);
+        return new PeakBatch { ok: true, code: "", next_frame: self.total, finished: self.ended, blocks: blocks };
     }
 }
 

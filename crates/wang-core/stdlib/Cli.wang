@@ -365,7 +365,13 @@ pub class Spinner {
 }
 
 pub fn table(headers: [string], border: bool) -> Table {
-    return new Table { headers: headers, rows: List.New(), border: border };
+    const labels: [string] = [];
+    var i: int32 = 0;
+    while (i < headers.Len()) {
+        labels.Push(headers[i]);
+        i += 1;
+    }
+    return new Table { headers: labels, rows: List.New(), border: border };
 }
 
 pub fn progress(total: int64, width: int64, label: string) -> Progress {

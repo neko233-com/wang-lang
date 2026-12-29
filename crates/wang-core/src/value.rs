@@ -42,6 +42,8 @@ pub struct Obj {
 pub struct ObjectCell {
     inner: RefCell<Obj>,
     pub(crate) lease: Option<Arc<crate::builtins::HandleLease>>,
+    // Private runtime-only identity; not part of Obj fields or serialized data.
+    pub(crate) wbc_nominal: Option<(Arc<()>, u32)>,
 }
 
 impl std::ops::Deref for ObjectCell {
@@ -624,7 +626,19 @@ impl Value {
     }
 
     pub(crate) fn leased_obj(object: Obj, lease: Option<Arc<crate::builtins::HandleLease>>) -> Value {
-        let handle = Rc::new(ObjectCell { inner: RefCell::new(object), lease });
+        let handle = Rc::new(ObjectCell { inner: RefCell::new(object), lease, wbc_nominal: None });
+        track(HeapSlot::Obj(Rc::downgrade(&handle)));
+        Value::Obj(handle)
+    }
+
+    /// Minted only by checked WBC object creation or validated hot migration.
+    /// Rehydrating a field/container handle never changes this identity.
+    pub(crate) fn wbc_obj(object: Obj, image: Arc<()>, type_id: u32) -> Value {
+        let handle = Rc::new(ObjectCell {
+            inner: RefCell::new(object),
+            lease: None,
+            wbc_nominal: Some((image, type_id)),
+        });
         track(HeapSlot::Obj(Rc::downgrade(&handle)));
         Value::Obj(handle)
     }

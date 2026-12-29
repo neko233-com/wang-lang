@@ -26,12 +26,23 @@ pub class Reader {
     records: csvstream.Reader;
     csv_failed: bool;
 
-    fn csv_result(batch: csvstream.Batch) -> Chunk {
-        var stage = "";
+    fn csv_stage(batch: csvstream.Batch) -> string {
         if (!batch.ok) {
             self.csv_failed = true;
-            stage = "csv";
+            return "csv";
         }
+        return "";
+    }
+
+    fn feed_result(text: string) -> Chunk {
+        const batch = self.records.feed(text);
+        const stage = self.csv_stage(batch);
+        return new Chunk { ok: batch.ok, stage: stage, code: batch.code, byte_at: -1, batch: batch };
+    }
+
+    fn finish_result() -> Chunk {
+        const batch = self.records.finish();
+        const stage = self.csv_stage(batch);
         return new Chunk { ok: batch.ok, stage: stage, code: batch.code, byte_at: -1, batch: batch };
     }
 
@@ -39,21 +50,21 @@ pub class Reader {
         if (self.csv_failed) {
             // Its sticky failure precedes reading any more bytes. The CSV
             // reader reports the same location with no replay of old rows.
-            return self.csv_result(self.records.feed(""));
+            return self.feed_result("");
         }
         const decoded = self.decoder.feed_window(data, offset, length, max_chunk_bytes);
         if (!decoded.ok) { return decode_failure(decoded); }
         // A split scalar may have consumed bytes but produced no text. Do not
         // touch the CSV state, including its leading BOM and pending CR.
-        if (decoded.text == "") { return self.csv_result(no_rows()); }
-        return self.csv_result(self.records.feed(decoded.text));
+        if (decoded.text == "") { return new Chunk { ok: true, stage: "", code: "", byte_at: -1, batch: no_rows() }; }
+        return self.feed_result(decoded.text);
     }
 
     pub fn finish() -> Chunk {
-        if (self.csv_failed) { return self.csv_result(self.records.finish()); }
+        if (self.csv_failed) { return self.finish_result(); }
         const decoded = self.decoder.finish();
         if (!decoded.ok) { return decode_failure(decoded); }
-        return self.csv_result(self.records.finish());
+        return self.finish_result();
     }
 }
 

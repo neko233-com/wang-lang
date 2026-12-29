@@ -87,3 +87,5 @@ AOT smoke：
 .\target\debug\wang.exe build examples\StdlibCli.wang -o build\aot-lib-stdlib-cli
 .\build\aot-lib-stdlib-cli\StdlibCli.exe
 ```
+
+Strict ownership: `table(headers, border)` snapshots the header labels into independently owned array storage before constructing the table. The caller's later header-array mutation no longer changes the existing table; header string values are preserved.

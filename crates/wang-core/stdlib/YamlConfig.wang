@@ -239,35 +239,30 @@ fn attach(parent: Frame, item: json) {
     parent.pending = false;
 }
 
-fn top(stack: List<Frame>) -> Frame {
-    return stack.Get(stack.Len() - 1);
-}
-
 fn close_child(stack: List<Frame>) {
     const child = stack.Pop();
     if (child.pending) { attach(child, Json.Null()); }
-    attach(top(stack), child.value);
+    attach(stack.Get(stack.Len() - 1), child.value);
 }
 
-fn begin_item(stack: List<Frame>, indent: int32, sequence: bool, line: int32, status: parseStatus) -> Frame {
-    if (!admit_item(status, line)) { return frame(indent, sequence); }
+fn begin_item(stack: List<Frame>, indent: int32, sequence: bool, line: int32, status: parseStatus) {
+    if (!admit_item(status, line)) { return; }
     if (stack.Len() == 0) {
-        if (indent != 0) { fail(status, line, "indented_root", "indented root"); return frame(indent, sequence); }
-        if (status.max_depth == 0) { fail(status, line, "depth_limit", "nesting budget exceeded"); return frame(indent, sequence); }
+        if (indent != 0) { fail(status, line, "indented_root", "indented root"); return; }
+        if (status.max_depth == 0) { fail(status, line, "depth_limit", "nesting budget exceeded"); return; }
         stack.Push(frame(indent, sequence));
-    } else if (indent > top(stack).indent) {
-        if (!top(stack).pending) { fail(status, line, "unexpected_indentation", "unexpected indentation"); return frame(indent, sequence); }
-        if (stack.Len() >= status.max_depth) { fail(status, line, "depth_limit", "nesting exceeds 64"); return frame(indent, sequence); }
+    } else if (indent > stack.Get(stack.Len() - 1).indent) {
+        if (!stack.Get(stack.Len() - 1).pending) { fail(status, line, "unexpected_indentation", "unexpected indentation"); return; }
+        if (stack.Len() >= status.max_depth) { fail(status, line, "depth_limit", "nesting exceeds 64"); return; }
         stack.Push(frame(indent, sequence));
     } else {
-        while (stack.Len() > 1 && indent < top(stack).indent) { close_child(stack); }
-        if (top(stack).indent != indent) { fail(status, line, "inconsistent_dedent", "inconsistent dedent"); return frame(indent, sequence); }
+        while (stack.Len() > 1 && indent < stack.Get(stack.Len() - 1).indent) { close_child(stack); }
+        if (stack.Get(stack.Len() - 1).indent != indent) { fail(status, line, "inconsistent_dedent", "inconsistent dedent"); return; }
     }
-    const current = top(stack);
-    if (current.sequence != sequence) { fail(status, line, "mixed_container", "mixed mapping and sequence"); return frame(indent, sequence); }
+    const current = stack.Get(stack.Len() - 1);
+    if (current.sequence != sequence) { fail(status, line, "mixed_container", "mixed mapping and sequence"); return; }
     if (current.pending) { attach(current, Json.Null()); }
     current.pending = true;
-    return current;
 }
 
 fn has_dash_separator(s: string) -> bool {
@@ -287,8 +282,9 @@ fn item(stack: List<Frame>, column: int32, text: string, line: int32, number_tex
     // "- key: value" is a sequence item whose mapping starts at key.
     // Keep that column so following keys must align exactly.
     while (dash(rest)) {
-        const list = begin_item(stack, indent, true, line, status);
+        begin_item(stack, indent, true, line, status);
         if (status.code != "") { return; }
+        const list = stack.Get(stack.Len() - 1);
         const tail = layout_slice(rest, chars, 1, chars.Len());
         if (tail == "") { return; }
         chars = tail.Split("");
@@ -310,8 +306,9 @@ fn item(stack: List<Frame>, column: int32, text: string, line: int32, number_tex
     if (split <= 0) { fail(status, line, "expected_mapping_key", "expected mapping key"); return; }
     const key = plain_text(layout_slice(rest, chars, 0, split), line, status);
     if (status.code != "") { return; }
-    const obj = begin_item(stack, indent, false, line, status);
+    begin_item(stack, indent, false, line, status);
     if (status.code != "") { return; }
+    const obj = stack.Get(stack.Len() - 1);
     if (obj.keys.Has(key)) { fail(status, line, "duplicate_key", "duplicate key " + key); return; }
     obj.keys.Set(key, true);
     obj.key = key;
@@ -378,7 +375,7 @@ fn parse_document(text: string, number_text: bool, status: parseStatus) -> json 
     }
     if (stack.Len() == 0) { return result; }
     while (stack.Len() > 1) { close_child(stack); }
-    const root = top(stack);
+    const root = stack.Get(stack.Len() - 1);
     if (root.pending) { attach(root, Json.Null()); }
     return root.value;
 }

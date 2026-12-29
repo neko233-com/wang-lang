@@ -116,3 +116,9 @@ WBC 不能只覆盖算术循环。达到 Tour 和真实游戏逻辑至少需要�
 7. [已完成] 删除公开 format1、section 5 源码载荷和端上二次 parse/typecheck 路径。
 
 当前不能把第 1 步或现有 WBC opcode 集合宣称为“全语言一步到位”；第 2–6 步是编译器、运行时和移动工程的连续迁移专项。
+
+## Exact nominal receiver identity across runtime reference rehydration
+
+A WBC-created class now retains a private immutable runtime nominal tag (loaded image-symbol namespace and exact numeric type handle) on its object cell, independent of public class display name, mutable fields and temporary/persistent reference-table slots. Reading a field or container and rebinding a reference no longer resolves two imported classes with the same simple name as one another. A class owner mismatch no longer falls back to another class's similarly named method; interface dispatch retains its checked implementation lookup. Ambiguous untagged legacy display names are not selected. A stale other-image tag or contradictory explicit slot type rejects dispatch, not a silent numeric-ID reuse. Existing validated @WangSchema migration constructs a new tagged object in the new namespace; top-level tagged non-schema hot class references without a stable schema identity now require cold load. This does not create arbitrary cross-image object migration, new public fields or a wire ABI change.
+
+Focused Mac arm64 evidence: actual duplicate Reader classes in two local modules with distinct methods survived nested class fields and List/Map getters in source VM, executable WBC and native; the prior strict stdlib grouped consumer including csvbytes.Reader also passed all three. Runtime negative forged/stale tag test 1/1; existing WBC schema migration/rollback suite 10/10. No other-platform or performance claim.

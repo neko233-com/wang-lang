@@ -31,6 +31,16 @@ fn valid_horizon(max_minutes: int32) -> bool {
     return max_minutes >= 1 && max_minutes <= 2635201;
 }
 
+fn copy_cron_values(values: List<int64>) -> List<int64> {
+    const out: List<int64> = List.New();
+    var i: int32 = 0;
+    while (i < values.Len()) {
+        out.Push(values.Get(i));
+        i += 1;
+    }
+    return out;
+}
+
 pub class CronSchedule {
     expression: string;
     minutes: List<int64>;
@@ -53,11 +63,11 @@ pub class CronSchedule {
     pub fn with_offset(offset_minutes: int32) -> CronSchedule {
         return new CronSchedule {
             expression: self.expression,
-            minutes: self.minutes,
-            hours: self.hours,
-            days: self.days,
-            months: self.months,
-            weekdays: self.weekdays,
+            minutes: copy_cron_values(self.minutes),
+            hours: copy_cron_values(self.hours),
+            days: copy_cron_values(self.days),
+            months: copy_cron_values(self.months),
+            weekdays: copy_cron_values(self.weekdays),
             dom_star: self.dom_star,
             dow_star: self.dow_star,
             offset_minutes: offset_minutes

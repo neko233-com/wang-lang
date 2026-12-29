@@ -109,3 +109,5 @@ wang test crates/wang-core/stdlib/tests/Cron.test.wang --strict --native -j 1
 - The horizon and output count bound algorithmic search/result scope, not a latency/deadline or CPU reservation. No named IANA timezone or DST behavior is added.
 
 Focused Mac arm64 acceptance: actual embedded Cron VM/native each passed 15/15, including final range, impossible date and whole-batch refusal. Actual CLI source VM, WBC archive and native passed the scoped Cron fixture.
+
+Strict ownership: `with_offset` now returns a fresh snapshot of the five parsed calendar value lists instead of retaining aliases into the original schedule. It preserves expression, exact selected values, day rules and requested fixed offset. Future mutation of exposed implementation lists on one schedule does not alter the other. Normal parsed lists have bounded calendar field cardinalities.

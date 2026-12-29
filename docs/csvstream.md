@@ -106,3 +106,5 @@ fn main() {
 - Inputs are not mutated. Callers must retain single ownership of the page during preflight and render. Preflight can allocate temporary strings to count escapes, and successful rendering allocates full page text; this is not a constant-memory, zero-copy or byte-size guarantee. Bound the input page and underlying I/O separately. Formula-looking text is preserved literally; this is not spreadsheet injection prevention.
 
 Focused Mac arm64 receipt: embedded CSV VM/native passed 17/17 each, including tiny max-int32 budget and exact multiline Unicode/quote overhead; actual CLI fixture passed source VM, WBC archive and native execution. No cross-platform/constant-memory claim.
+
+Strict ownership: completed streaming rows own a fresh list of their field string values before the reader clears its working list; prior delivered batches remain independent. Failure mutates the caller-owned local result rather than returning a borrowed batch; one-shot plain parsing still clears all partial rows on failure. No deep copies of field text or entire prior batches.
