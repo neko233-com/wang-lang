@@ -370,6 +370,7 @@ pub struct MethodDef {
 }
 
 impl MethodDef {
+    pub fn has_private_wide_pod_abi(&self)->bool{matches!(self.abi.ret,AbiType::PrivateWidePod(_))||self.abi.params.iter().any(|a|matches!(a,AbiType::PrivateWidePod(_)))}
     pub fn has_scoped_callable_abi(&self)->bool{
         self.ret.contains_scoped_callable()||self.params.iter().any(TypeRef::contains_scoped_callable)||matches!(self.abi.ret,AbiType::ScopedCallable(_))||self.abi.params.iter().any(|t|matches!(t,AbiType::ScopedCallable(_)))
     }
@@ -538,9 +539,21 @@ impl WangImage {
                     return Err(ImageError::DelegateBoundary(m.handle.0));
                 }
             }
-            if wide.contains(&m.owner) || carries_wide(&m.ret, &wide)
-                || m.params.iter().any(|param| carries_wide(param, &wide))
-            { return Err(ImageError::WideLocalRecordBoundary(m.handle.0)); }
+            let has_wide=carries_wide(&m.ret,&wide)||m.params.iter().any(|p|carries_wide(p,&wide));
+            if wide.contains(&m.owner){return Err(ImageError::WideLocalRecordBoundary(m.handle.0));}
+            if has_wide||m.has_private_wide_pod_abi(){
+                let valid=|ty:&TypeRef,abi:AbiType|match (ty,abi){
+                    (TypeRef::Ref(handle),AbiType::PrivateWidePod(nominal))=> *handle==nominal&&wide.contains(handle),
+                    (TypeRef::Void,AbiType::Void)=>true,
+                    (TypeRef::Bool,AbiType::Scalar(AbiScalar::Bool))|(TypeRef::I8,AbiType::Scalar(AbiScalar::I8))|(TypeRef::I16,AbiType::Scalar(AbiScalar::I16))|(TypeRef::I32,AbiType::Scalar(AbiScalar::I32))|(TypeRef::I64,AbiType::Scalar(AbiScalar::I64))|(TypeRef::U8,AbiType::Scalar(AbiScalar::U8))|(TypeRef::U16,AbiType::Scalar(AbiScalar::U16))|(TypeRef::U32,AbiType::Scalar(AbiScalar::U32))|(TypeRef::U64,AbiType::Scalar(AbiScalar::U64))|(TypeRef::F32,AbiType::Scalar(AbiScalar::F32))|(TypeRef::F64,AbiType::Scalar(AbiScalar::F64))=>true,
+                    _=>false,
+                };
+                if !has_wide||!m.has_private_wide_pod_abi()||!m.flags.contains(MethodFlags::STATIC)||
+                    m.flags.0&(MethodFlags::EXPORTED|MethodFlags::HOT_UPDATABLE|MethodFlags::NATIVE|MethodFlags::SOURCE_ONLY|MethodFlags::VIRTUAL|MethodFlags::SCOPED_CALLABLE_THUNK)!=0||
+                    m.code.is_none_or(|c|c.unit!=0||code_counts.get(&(c.unit,c.method))!=Some(&1))||m.params.len()!=m.abi.params.len()||
+                    !valid(&m.ret,m.abi.ret)||!m.params.iter().zip(&m.abi.params).all(|(t,a)|*t!=TypeRef::Void&&valid(t,*a))||
+                    self.exports.iter().any(|e|e.kind==ExportKind::Method&&e.handle==m.handle.0){return Err(ImageError::WideLocalRecordBoundary(m.handle.0));}
+            }
             if !seen.contains_key(&m.owner) {
                 return Err(ImageError::OwnerMissing(m.handle.0));
             }
@@ -811,6 +824,7 @@ fn encode_abi_type(ty: AbiType, w: &mut Writer) {
         AbiType::Ref => w.u8(2),
         AbiType::Delegate(code)=>{w.u8(4);w.u32(code);},
         AbiType::ScopedCallable(code)=>{w.u8(5);w.u32(code);},
+        AbiType::PrivateWidePod(nominal)=>{w.u8(6);w.u32(nominal.0);},
         AbiType::Aggregate { size, align } => {
             w.u8(3);
             w.u32(size);
@@ -830,6 +844,7 @@ fn decode_abi_type(r: &mut Reader) -> Result<AbiType, ImageError> {
         },
         4=>{let code=r.u32()?;if crate::ir::delegate::DelegateSig::decode(code).is_none(){return Err(ImageError::DelegateBoundary(code));}AbiType::Delegate(code)},
         5=>{let code=r.u32()?;if crate::ir::scoped_callable::ScopedCallableSig::decode(code).is_none(){return Err(ImageError::DelegateBoundary(code));}AbiType::ScopedCallable(code)},
+        6=>AbiType::PrivateWidePod(TypeHandle(r.u32()?)),
         tag => return Err(ImageError::Wire(WireError::BadTag(tag))),
     })
 }

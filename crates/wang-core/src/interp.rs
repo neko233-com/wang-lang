@@ -2233,6 +2233,9 @@ impl<H: Host> Vm<H> {
         if !checked_direct_call && f.has_wide_task_capture() {
             return Err(RuntimeError::new(module, call_span, "wide Task<T> captures require a checked direct continuation call"));
         }
+        if !checked_direct_call&&self.project.as_ref().is_some_and(|p|std::iter::once(&f.ret).chain(f.params.iter().map(|(_,ty)|ty)).any(|ty|matches!(ty,Type::Struct(key) if p.value_layout(key).is_some_and(crate::layout::ValueLayout::is_local_wide)))){
+            return Err(RuntimeError::new(module,call_span,"E_VALUE_LAYOUT: private wide POD requires a direct checked by-value source call"));
+        }
         if f.name.starts_with(crate::ir::scoped_callable::THUNK_PREFIX)&&!checked_direct_call{return Err(RuntimeError::new(module,call_span,"E_SCOPED_CALLABLE_TARGET: private thunk requires checked captured call"));}
         if f.params.iter().any(|(_,t)|matches!(t,Type::ScopedCallable(_))){
             if !checked_direct_call{return Err(RuntimeError::new(module,call_span,"E_SCOPED_CALLABLE_ESCAPE: host cannot invoke scoped callable signatures"));}
@@ -4137,7 +4140,7 @@ impl<H: Host> Vm<H> {
                 }
                 let owns_rc = |operand: &Expr| self.expr_type(operand.id).owns_rc_handle();
                 let checked = plan.requires_checked_direct_call() || owns_rc(expr) || plan.operands().any(owns_rc)
-                    || self.project.as_ref().and_then(|p|p.functions.get(&format!("m{target}::{name}"))).is_some_and(|f|crate::ir::delegate::has_typed_boundary(&f.params,&f.ret)||f.params.iter().any(|(_,ty)|matches!(ty,Type::ScopedCallable(_))))
+                    || self.project.as_ref().and_then(|p|p.functions.get(&format!("m{target}::{name}"))).is_some_and(|f|crate::ir::delegate::has_typed_boundary(&f.params,&f.ret)||f.params.iter().any(|(_,ty)|matches!(ty,Type::ScopedCallable(_)))||self.project.as_ref().is_some_and(|p|std::iter::once(&f.ret).chain(f.params.iter().map(|(_,ty)|ty)).any(|ty|matches!(ty,Type::Struct(key) if p.value_layout(key).is_some_and(crate::layout::ValueLayout::is_local_wide)))))
                     || self.project.as_ref().is_some_and(|project| {
                         plan.carries_direct_payload(expr.id, &project.types)
                     });

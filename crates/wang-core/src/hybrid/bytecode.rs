@@ -1808,6 +1808,9 @@ pub trait VmHost {
     }
     fn call_native(&mut self, method: MethodHandle, args: &[Value]) -> Result<Value, VmError>;
     fn make_delegate(&mut self,_method:MethodHandle)->Result<u64,VmError>{Err(VmError::Native("E_DELEGATE_TARGET: host does not support typed delegates".into()))}
+    fn prepare_private_wide_args(&mut self,_method:usize,_args:&[Value])->Result<Option<Vec<Value>>,VmError>{Ok(None)}
+    fn finish_private_wide_result(&mut self,_method:usize,value:Value)->Result<Value,VmError>{Ok(value)}
+    fn reject_private_wide_throw(&mut self,_value:Value)->Result<(),VmError>{Ok(())}
     fn make_scoped_callable(&mut self,_method:MethodHandle,_captures:&[Value])->Result<u64,VmError>{Err(VmError::Native("scoped callable host unsupported".into()))}
     fn resolve_scoped_callable(&mut self,_handle:u64,_signature:crate::ir::scoped_callable::ScopedCallableSig)->Result<(usize,crate::ir::delegate::DelegateSig,Vec<Value>),VmError>{Err(VmError::Native("scoped callable host unsupported".into()))}
     fn reject_scoped_callable_escape(&mut self,_value:Value)->Result<(),VmError>{Ok(())}
@@ -5016,10 +5019,14 @@ fn run_method_state(
     }
     host.enter_owner_frame(resumed.is_some());
     let mut pins = resource::Registers::default();
-    let result = run_body(unit, method_index, args, resumed, host, ctx, method_codes, depth, &mut pins);
+    let prepared=if resumed.is_none()&&unit.methods[method_index].sig.params.contains(&RegType::Ref){host.prepare_private_wide_args(method_index,args)}else{Ok(None)};
+    let result=match prepared{
+        Ok(copies)=>run_body(unit,method_index,copies.as_deref().unwrap_or(args),resumed,host,ctx,method_codes,depth,&mut pins),
+        Err(error)=>Err(error),
+    };
     let result=match result{
-        Ok(value@Value::Ref(_))=>host.reject_scoped_callable_escape(value).map(|_|value),
-        Err(VmError::Thrown(value@Value::Ref(_)))=>match host.reject_scoped_callable_escape(value){Ok(())=>Err(VmError::Thrown(value)),Err(error)=>Err(error)},
+        Ok(value@Value::Ref(_))=>host.reject_scoped_callable_escape(value).and_then(|_|host.finish_private_wide_result(method_index,value)),
+        Err(VmError::Thrown(value@Value::Ref(_)))=>match host.reject_scoped_callable_escape(value).and_then(|_|host.reject_private_wide_throw(value)){Ok(())=>Err(VmError::Thrown(value)),Err(error)=>Err(error)},
         Err(error@VmError::Suspend(_))=>match host.reject_scoped_callable_suspend(){Ok(())=>Err(error),Err(blocked)=>Err(blocked)},
         other=>other,
     };

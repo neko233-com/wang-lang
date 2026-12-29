@@ -21,13 +21,13 @@ fn wide_local_layout_and_value_copy_execute() {
     assert_eq!(vm.host().take_out(), "wide local value records passed\n");
 }
 #[test]
-fn wide_local_rejects_exports_calls_storage_async_and_nested_carriers() {
+fn wide_local_rejects_public_calls_storage_async_and_nested_carriers() {
     let declaration = "struct Wide { a:int32; b:int32; c:int32; d:int32; e:int32; }";
     let make = "new Wide {a:1,b:2,c:3,d:4,e:5}";
     for case in [
         format!("pub {declaration} fn main() {{}}"),
         format!("{declaration} fn ConsumeWide(x:Wide) {{}} fn main() {{}}"),
-        format!("{declaration} fn ret()->Wide {{ return {make}; }} fn main() {{}}"),
+        format!("{declaration} pub fn ret()->Wide {{ return {make}; }} fn main() {{}}"),
         format!("{declaration} var globalSlot:Wide = {make}; fn main() {{}}"),
         format!("{declaration} class Box {{ item:Wide; }} fn main() {{}}"),
         format!("{declaration} struct Nested {{ item:Wide; }} fn main() {{}}"),

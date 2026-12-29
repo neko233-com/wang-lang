@@ -1,0 +1,48 @@
+// Private ordinary by-value POD call boundary; public API never exposes the wide carrier.
+struct WideAligned {
+    head:int32;
+    signed:int64;
+    scalar:float32;
+    unsigned:uint64;
+}
+struct WideTail {
+    signed:int64;
+    unsigned:uint64;
+    tail:int32;
+}
+fn identity(value:WideAligned)->WideAligned { return value; }
+fn change(value:WideAligned, next:int32)->WideAligned {
+    var copy=value;
+    copy=new WideAligned {head:next,signed:copy.signed,scalar:copy.scalar,unsigned:copy.unsigned};
+    return copy;
+}
+fn select(first:WideAligned,second:WideAligned,choose:bool)->WideAligned {
+    if (choose) {return first;}
+    return second;
+}
+fn echoTail(value:WideTail)->WideTail {return value;}
+fn score(value:WideAligned,other:WideAligned)->int64 { return value.signed+other.signed; }
+@Test fn PrivateAlignedValueCallCopiesAndReturn() {
+    var original=new WideAligned {head:-7,signed:-9223372036854775808,scalar:-0.0,unsigned:18446744073709551615};
+    const snapshot=identity(original);
+    const changed=change(original,19);
+    AssertEq(original.head,-7);
+    AssertEq(changed.head,19);
+    AssertEq(changed.signed,-9223372036854775808);
+    AssertEq(changed.unsigned,18446744073709551615);
+    AssertEq(Math.Float32ToBits(changed.scalar),2147483648);
+    original=change(original,88);
+    AssertEq(snapshot.head,-7);
+    AssertEq(changed.head,19);
+    AssertEq(original.head,88);
+    const selected=select(original,changed,false);
+    AssertEq(selected.head,19);
+    const small=new WideTail {signed:9007199254740993,unsigned:18446744073709551615,tail:3};
+    const returned=echoTail(small);
+    AssertEq(returned.signed,9007199254740993);
+    AssertEq(returned.unsigned,18446744073709551615);
+    AssertEq(returned.tail,3);
+    const left=new WideAligned {head:1,signed:9007199254740993,scalar:1.5,unsigned:4};
+    const right=new WideAligned {head:2,signed:7,scalar:2.5,unsigned:5};
+    AssertEq(score(left,right),9007199254741000);
+}

@@ -312,7 +312,7 @@ fn abi_type_to_reg(ty: AbiType) -> RegType {
             | AbiScalar::U32,
         ) => RegType::I32,
         AbiType::Scalar(_) => RegType::I64,
-        AbiType::Ref | AbiType::Delegate(_) | AbiType::ScopedCallable(_) | AbiType::Aggregate { .. } => RegType::Ref,
+        AbiType::Ref | AbiType::Delegate(_) | AbiType::ScopedCallable(_) | AbiType::PrivateWidePod(_) | AbiType::Aggregate { .. } => RegType::Ref,
     }
 }
 
@@ -359,6 +359,7 @@ pub struct LoadedSymbols {
     method_owners: HashMap<MethodHandle, TypeHandle>,
     delegate_boundaries:HashMap<usize,(Vec<(usize,crate::ir::delegate::DelegateSig)>,Option<crate::ir::delegate::DelegateSig>)>,
     scoped_callable_boundaries:HashMap<usize,Vec<(usize,crate::ir::scoped_callable::ScopedCallableSig)>>,
+    wide_pod_boundaries:HashMap<usize,(Vec<(usize,TypeHandle,[u8;32])>,Option<(TypeHandle,[u8;32])>)>,
     concrete_methods: HashMap<(TypeHandle, String), MethodHandle>,
     types: HashMap<TypeHandle, TypeDef>,
     types_by_name: HashMap<String, TypeHandle>,
@@ -376,10 +377,17 @@ impl LoadedSymbols {
         let mut method_owners = HashMap::new();
         let mut delegate_boundaries=HashMap::new();
         let mut scoped_callable_boundaries=HashMap::new();
+        let mut wide_pod_boundaries=HashMap::new();
+        let wide_layouts=if image.methods.iter().any(|m|m.has_private_wide_pod_abi()){image.types.iter().filter(|t|t.layout.size_bytes>16&&t.wide_local_mask().is_some()).map(|t|(t.id,t.layout_hash)).collect::<HashMap<_,_>>()}else{HashMap::new()};
         let mut concrete_methods = HashMap::new();
         let type_kinds: HashMap<TypeHandle, TypeKind> =
             image.types.iter().map(|t| (t.id, t.kind)).collect();
         for m in &image.methods {
+            if m.has_private_wide_pod_abi(){
+                let args=m.abi.params.iter().enumerate().filter_map(|(i,a)|if let AbiType::PrivateWidePod(nominal)=a{wide_layouts.get(nominal).map(|hash|(i,*nominal,*hash))}else{None}).collect();
+                let ret=if let AbiType::PrivateWidePod(nominal)=m.abi.ret{wide_layouts.get(&nominal).map(|hash|(nominal,*hash))}else{None};
+                if let Some(code)=m.code{wide_pod_boundaries.insert(code.method as usize,(args,ret));}
+            }
             if m.has_scoped_callable_abi(){
                 let args=m.params.iter().enumerate().filter_map(|(i,t)|if let TypeRef::ScopedCallable(code)=t{crate::ir::scoped_callable::ScopedCallableSig::decode(*code).map(|sig|(i,sig))}else{None}).collect();
                 if let Some(code)=m.code{scoped_callable_boundaries.insert(code.method as usize,args);}
@@ -450,6 +458,7 @@ impl LoadedSymbols {
             method_owners,
             delegate_boundaries,
             scoped_callable_boundaries,
+            wide_pod_boundaries,
             concrete_methods,
             types,
             types_by_name,
@@ -568,6 +577,7 @@ struct OwnerFrame {
     temps: HashSet<u64>,
     locals: HashSet<u64>,
     scoped_callables:Vec<u64>,
+    wide_pod_records:Vec<u64>,
 }
 
 fn scoped_owner(value: &HostValue) -> bool {
@@ -597,6 +607,7 @@ pub struct HostHandleTable {
     strings: HashMap<String, u64>,
     delegates:HashMap<(usize,u32),u64>,
     scoped_callables:HashMap<u64,ScopedCallableTag>,
+    wide_pod_namespaces:HashMap<u64,Arc<()>>,
     /// Test-only mock registry backing WBC `Mock.*` builtins.
     mocks: HashMap<String, HostValue>,
     owner_frames: Vec<OwnerFrame>,
@@ -722,6 +733,7 @@ impl HostHandleTable {
         let value = std::mem::replace(&mut slot.value, HostValue::Void);
         self.live -= 1;
         self.free.push(index);
+        self.wide_pod_namespaces.remove(&handle);
         self.strings.retain(|_, cached| *cached != handle);
         Some(value)
     }
@@ -764,6 +776,7 @@ impl HostHandleTable {
         slot.value = HostValue::Void;
         if let Some(tag)=slot.delegate.take(){self.delegates.remove(&(Arc::as_ptr(&tag.namespace) as usize,tag.method.0));}
         self.scoped_callables.remove(&handle);
+        self.wide_pod_namespaces.remove(&handle);
         self.free.push(index);
         self.live -= 1;
         self.strings.retain(|_, cached| *cached != handle);
@@ -2036,7 +2049,7 @@ impl LoadedLib {
                         lib.code.methods.len()
                     )));
                 }
-                if m.has_delegate_abi()||m.has_scoped_callable_abi()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK){
+                if m.has_delegate_abi()||m.has_scoped_callable_abi()||m.has_private_wide_pod_abi()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK){
                     let sig=MethodSig::new(m.abi.params.iter().copied().map(abi_type_to_reg).collect(),abi_type_to_reg(m.abi.ret));
                     if lib.code.methods[code.method as usize].sig!=sig{return Err(VmModuleError::BadImage("E_DELEGATE_ABI: method code signature does not match exact typed boundary".into()));}
                 }
@@ -2275,7 +2288,7 @@ impl LoadedLib {
         if method.flags.contains(crate::hybrid::image::MethodFlags::SOURCE_ONLY) {
             return Err(VmModuleError::SourceOnlyMethod(handle));
         }
-        if method.has_delegate_abi()||method.has_scoped_callable_abi()||method.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK){return Err(VmModuleError::BadImage("E_DELEGATE_ABI: host cannot invoke internal callable signature".into()));}
+        if method.has_delegate_abi()||method.has_scoped_callable_abi()||method.has_private_wide_pod_abi()||method.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK){return Err(VmModuleError::BadImage("E_DELEGATE_ABI: host cannot invoke internal callable signature".into()));}
         let code_ref = method.code.ok_or(VmModuleError::NoCode(handle))?;
         let method_index = code_ref.method as usize;
         let mc = self
@@ -2842,6 +2855,21 @@ pub struct HybridHost<'a> {
 }
 
 impl<'a> HybridHost<'a> {
+    fn copy_private_wide(&mut self,handle:u64,nominal:TypeHandle,layout:[u8;32])->Result<u64,VmError>{
+        let symbols=self.symbols.ok_or_else(||VmError::Native("missing pinned private wide POD symbols".into()))?;
+        let def=symbols.type_def(nominal).filter(|def|def.layout_hash==layout&&def.wide_local_mask().is_some()).ok_or_else(||VmError::Native("E_WIDE_POD_SIGNATURE: invalid nominal layout descriptor".into()))?;
+        if self.handles.owner_depth==0||self.handles.type_of(handle)!=Some(nominal)||self.handles.wide_pod_namespaces.get(&handle).is_none_or(|ns|!Arc::ptr_eq(ns,&symbols.nominal_namespace)){
+            return Err(VmError::Native("E_WIDE_POD_SIGNATURE: wrong nominal wide record or stale namespace".into()));
+        }
+        let Some(HostValue::WideRecord(record))=self.handles.resolve(handle) else{return Err(VmError::Native("E_WIDE_POD_SIGNATURE: expected real wide record storage".into()));};
+        if !record.complete()||def.wide_local_mask().is_none_or(|shape|!record.matches_shape(shape)){return Err(VmError::Native("E_WIDE_POD_SIGNATURE: unsealed or mismatched wide record".into()));}
+        let copy=record.clone();
+        let namespace=symbols.nominal_namespace.clone();
+        let out=self.handles.insert(HostValue::WideRecord(copy),nominal);
+        self.handles.wide_pod_namespaces.insert(out,namespace);
+        self.handles.active_owners().wide_pod_records.push(out);
+        Ok(out)
+    }
     fn release_scoped_owner(&mut self, handle: u64) {
         // Fields and containers hold cloned host values. A global slot holds
         // the handle itself and keeps it live beyond this method invocation.
@@ -3276,7 +3304,7 @@ impl HybridHost<'_> {
         let Some(&local) = method_codes.get(&MethodHandle(method as u32)) else {
             return None;
         };
-        if symbols.delegate_boundaries.contains_key(&(local as usize))||symbols.scoped_callable_boundaries.contains_key(&(local as usize)){return None;}
+        if symbols.delegate_boundaries.contains_key(&(local as usize))||symbols.scoped_callable_boundaries.contains_key(&(local as usize))||symbols.wide_pod_boundaries.contains_key(&(local as usize)){return None;}
         let outcome_kind = if resumable {
             symbols.method_outcomes.get(&MethodHandle(method as u32)).copied()
         } else { Some(TaskOutcomeKind::Unit) };
@@ -3459,6 +3487,39 @@ impl VmHost for HybridHost<'_> {
         let (signature,_)=delegate_definition(lib.image(),lib.program(),method).ok_or_else(||VmError::Native("E_DELEGATE_TARGET: invalid scalar delegate".into()))?;
         Ok(self.handles.intern_delegate(namespace,method,signature))
     }
+    fn prepare_private_wide_args(&mut self,method:usize,args:&[BcValue])->Result<Option<Vec<BcValue>>,VmError>{
+        let descriptor=self.symbols.and_then(|s|s.wide_pod_boundaries.get(&method)).cloned();
+        if descriptor.is_none()&&self.handles.wide_pod_namespaces.is_empty(){return Ok(None);}
+        let params=descriptor.as_ref().map(|(args,_)|args.as_slice()).unwrap_or(&[]);
+        if params.is_empty() {
+            if args.iter().any(|v|matches!(v,BcValue::Ref(h) if self.handles.wide_pod_namespaces.contains_key(h))){return Err(VmError::Native("E_WIDE_POD_ESCAPE: private wide record requires exact by-value parameter".into()));}
+            return Ok(None);
+        }
+        let mut values=args.to_vec();
+        for (i,nominal,layout) in params{
+            let Some(BcValue::Ref(handle))=args.get(*i)else{return Err(VmError::Native("E_WIDE_POD_SIGNATURE: expected private wide record parameter".into()));};
+            values[*i]=BcValue::Ref(self.copy_private_wide(*handle,*nominal,*layout)?);
+        }
+        for (i,value) in args.iter().enumerate(){
+            if matches!(value,BcValue::Ref(h) if self.handles.wide_pod_namespaces.contains_key(h))&&!params.iter().any(|(slot,_,_)|*slot==i){
+                return Err(VmError::Native("E_WIDE_POD_ESCAPE: private wide record in untyped parameter".into()));
+            }
+        }
+        Ok(Some(values))
+    }
+    fn finish_private_wide_result(&mut self,method:usize,value:BcValue)->Result<BcValue,VmError>{
+        let expected=self.symbols.and_then(|s|s.wide_pod_boundaries.get(&method)).and_then(|(_,ret)|*ret);
+        match (expected,value){
+            (Some((nominal,layout)),BcValue::Ref(handle))=>Ok(BcValue::Ref(self.copy_private_wide(handle,nominal,layout)?)),
+            (Some(_),_)=>Err(VmError::Native("E_WIDE_POD_SIGNATURE: expected checked private wide return".into())),
+            (None,BcValue::Ref(handle)) if self.handles.wide_pod_namespaces.contains_key(&handle)=>Err(VmError::Native("E_WIDE_POD_ESCAPE: private wide record cannot return through erased/public ABI".into())),
+            _=>Ok(value),
+        }
+    }
+    fn reject_private_wide_throw(&mut self,value:BcValue)->Result<(),VmError>{
+        if matches!(value,BcValue::Ref(h) if self.handles.wide_pod_namespaces.contains_key(&h)){return Err(VmError::Native("E_WIDE_POD_ESCAPE: private wide record cannot throw through erased ABI".into()));}
+        Ok(())
+    }
     fn make_scoped_callable(&mut self,method:MethodHandle,captures:&[BcValue])->Result<u64,VmError>{
         let lib=self.lib.ok_or_else(||VmError::Native("E_SCOPED_CALLABLE_TARGET: missing pinned library".into()))?;
         let (capture_sig,_)=scoped_callable_definition(lib.image(),lib.program(),method).ok_or_else(||VmError::Native("E_SCOPED_CALLABLE_TARGET: invalid private thunk".into()))?;
@@ -3485,7 +3546,7 @@ impl VmHost for HybridHost<'_> {
         if actual!=tag.signature{return Err(VmError::Native("E_SCOPED_CALLABLE_TARGET: exact thunk metadata changed".into()));}
         Ok((code,tag.signature,data.captures.clone()))
     }
-    fn reject_scoped_callable_suspend(&mut self)->Result<(),VmError>{if !self.handles.scoped_callables.is_empty(){return Err(VmError::Native("E_SCOPED_CALLABLE_ESCAPE: borrowed callable cannot cross suspension".into()));}Ok(())}
+    fn reject_scoped_callable_suspend(&mut self)->Result<(),VmError>{if !self.handles.scoped_callables.is_empty()||self.handles.owner_frames.iter().any(|frame|!frame.wide_pod_records.is_empty()){return Err(VmError::Native("E_SCOPED_CALLABLE_ESCAPE: borrowed callable cannot cross suspension".into()));}Ok(())}
     fn reject_scoped_callable_escape(&mut self,value:BcValue)->Result<(),VmError>{
         if matches!(value,BcValue::Ref(h) if self.handles.scoped_callables.contains_key(&h)){return Err(VmError::Native("E_SCOPED_CALLABLE_ESCAPE: borrowed callable cannot return or escape its creator frame".into()));}Ok(())
     }
@@ -3542,6 +3603,11 @@ impl VmHost for HybridHost<'_> {
         }
         let frame = self.handles.owner_frames.pop().unwrap();
         for handle in frame.scoped_callables{self.handles.remove(handle);}
+        for handle in frame.wide_pod_records{
+            if Some(handle)==escape&&self.handles.owner_depth>0{
+                self.handles.active_owners().wide_pod_records.push(handle);
+            }else{self.handles.remove(handle);}
+        }
         for handle in frame.locals.into_iter().chain(frame.temps) {
             if Some(handle) == escape {
                 if self.handles.owner_depth != 0 {
@@ -3576,7 +3642,8 @@ impl VmHost for HybridHost<'_> {
         method: MethodHandle,
         args: &[BcValue],
     ) -> Result<BcValue, VmError> {
-        if self.lib.and_then(|lib|lib.image().method_by_handle(method)).is_some_and(|m|m.has_delegate_abi()||m.has_scoped_callable_abi()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK)){
+        if args.iter().any(|value|matches!(value,BcValue::Ref(h) if self.handles.wide_pod_namespaces.contains_key(h))){return Err(VmError::Native("E_WIDE_POD_ESCAPE: wide POD cannot enter host callback ABI".into()));}
+        if self.lib.and_then(|lib|lib.image().method_by_handle(method)).is_some_and(|m|m.has_delegate_abi()||m.has_scoped_callable_abi()||m.has_private_wide_pod_abi()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK)){
             return Err(VmError::Native("E_DELEGATE_ABI: internal function type cannot cross a native trampoline".into()));
         }
         let Some(natives) = self.natives.as_ref() else {
@@ -3669,7 +3736,11 @@ impl VmHost for HybridHost<'_> {
                     .ok_or_else(|| VmError::Native("invalid wide local record layout".into()))?;
                 let record = crate::value::WideLocalRecord::new(required)
                     .ok_or_else(|| VmError::Native("invalid wide local record size".into()))?;
-                return Ok(self.handles.insert(HostValue::WideRecord(Box::new(record)), ty));
+                let namespace=self.symbols.ok_or_else(||VmError::Native("missing wide POD namespace".into()))?.nominal_namespace.clone();
+                let handle=self.handles.insert(HostValue::WideRecord(Box::new(record)),ty);
+                self.handles.wide_pod_namespaces.insert(handle,namespace);
+                if self.handles.owner_depth>0{self.handles.active_owners().wide_pod_records.push(handle);}
+                return Ok(handle);
             }
             return Ok(self.handles.insert(HostValue::Record([0u32; 4]), ty));
         }
@@ -3716,6 +3787,7 @@ impl VmHost for HybridHost<'_> {
                     .cloned()
                     .ok_or_else(|| VmError::Native(format!("object has no field `{name}`")))?,
                 HostValue::WideRecord(record) => {
+                    if self.symbols.zip(self.handles.wide_pod_namespaces.get(&object)).is_none_or(|(symbols,namespace)|!Arc::ptr_eq(namespace,&symbols.nominal_namespace)){return Err(VmError::Native("E_WIDE_POD_SIGNATURE: foreign wide record namespace".into()));}
                     if self.handles.type_of(object) != Some(field_owner) {
                         return Err(VmError::Native("wide record exact nominal field mismatch".into()));
                     }
@@ -3762,12 +3834,14 @@ impl VmHost for HybridHost<'_> {
         field: FieldHandle,
         value: BcValue,
     ) -> Result<(), VmError> {
+        if matches!(value,BcValue::Ref(h) if self.handles.wide_pod_namespaces.contains_key(&h)){return Err(VmError::Native("E_WIDE_POD_ESCAPE: wide local record cannot be stored in fields".into()));}
         let (field_owner, name) = self
             .symbols
             .and_then(|s| s.field_name(field))
             .ok_or_else(|| VmError::Native(format!("unknown field handle {}", field.0)))?
             .clone();
         if matches!(self.handles.resolve(object), Some(HostValue::WideRecord(_))) {
+            if self.symbols.zip(self.handles.wide_pod_namespaces.get(&object)).is_none_or(|(symbols,namespace)|!Arc::ptr_eq(namespace,&symbols.nominal_namespace)){return Err(VmError::Native("E_WIDE_POD_SIGNATURE: foreign wide record namespace".into()));}
             if self.handles.type_of(object) != Some(field_owner) {
                 return Err(VmError::Native("wide record exact nominal field mismatch".into()));
             }
@@ -3878,6 +3952,11 @@ impl VmHost for HybridHost<'_> {
     }
 
     fn call_builtin(&mut self, builtin: u32, args: &[BcValue]) -> Result<BcValue, VmError> {
+        for (i,arg) in args.iter().enumerate(){
+            if matches!(arg,BcValue::Ref(h) if self.handles.wide_pod_namespaces.contains_key(h))&&!(i==0&&matches!(builtin,BUILTIN_RECORD_GET_I32|BUILTIN_RECORD_GET_I64|BUILTIN_RECORD_GET_F64|BUILTIN_RECORD_SET_I32|BUILTIN_RECORD_SET_I64|BUILTIN_RECORD_SET_F64)){
+                return Err(VmError::Native("E_WIDE_POD_ESCAPE: wide POD cannot enter a generic builtin".into()));
+            }
+        }
         use crate::hybrid::bytecode::{BUILTIN_TASK_WIDE_TAG, BUILTIN_TASK_WIDE_READ_I64, BUILTIN_TASK_WIDE_READ_U64, BUILTIN_TASK_WIDE_READ_F64};
         if matches!(builtin, BUILTIN_TASK_WIDE_TAG | BUILTIN_TASK_WIDE_READ_I64 | BUILTIN_TASK_WIDE_READ_U64 | BUILTIN_TASK_WIDE_READ_F64) {
             use crate::ir::{WideTaskKind, WideTaskState};
@@ -7573,6 +7652,7 @@ impl VmHost for HybridHost<'_> {
 
     fn set_global(&mut self, slot: u32, value: BcValue) -> Result<(), VmError> {
         self.reject_scoped_callable_escape(value)?;
+        if matches!(value,BcValue::Ref(h) if self.handles.wide_pod_namespaces.contains_key(&h)){return Err(VmError::Native("E_WIDE_POD_ESCAPE: private record cannot enter global storage".into()));}
         let Some(globals) = self.globals.as_ref() else {
             return Err(VmError::Native(format!(
                 "hybrid host: global slots are not attached (slot {slot})"
@@ -8445,7 +8525,7 @@ impl HybridRegistry {
         {
             return Err(VmModuleError::SourceOnlyMethod(handle));
         }
-        if lib.image.method_by_handle(handle).is_some_and(|m|m.has_delegate_abi()||m.has_scoped_callable_abi()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK)){return Err(VmModuleError::BadImage("E_DELEGATE_ABI: host cannot invoke internal delegate signature".into()));}
+        if lib.image.method_by_handle(handle).is_some_and(|m|m.has_delegate_abi()||m.has_scoped_callable_abi()||m.has_private_wide_pod_abi()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK)){return Err(VmModuleError::BadImage("E_DELEGATE_ABI: host cannot invoke internal delegate signature".into()));}
         let native_usable = self.native_usable(&lib, handle);
         let dispatch = lib
             .fallback_table()
@@ -8568,6 +8648,36 @@ mod tests {
         let ordinary_result = host.inline_sum_make(InlineSum::Result(SumPayload::Unsigned(SumWidth::W64), SumPayload::Signed(SumWidth::W32)).code(), 0, Some(BcValue::I64(-1))).unwrap();
         assert!(host.call_builtin(BUILTIN_TASK_WIDE_READ_U64, &[ordinary_result]).is_err());
         assert!(host.call_builtin(BUILTIN_TASK_WIDE_TAG, &[ordinary_result, BcValue::I64(good)]).is_err());
+    }
+
+    #[test]
+    fn private_wide_boundary_rejects_unsealed_and_foreign_namespace_actual_call() {
+        let source="struct Wide { a:int32; b:int32; c:int32; d:int32; e:int32; } fn ignore(value:Wide)->int32{return 9;} fn main(){}";
+        let project=crate::driver::build_sources("Main.wang",&[("Main.wang".into(),source.into())]).unwrap();
+        let (_,bytes,_)=crate::hybrid::build::build_lib2_project(project,"private-wide-unsealed").unwrap();
+        let first=LoadedLib::from_image(Lib2Image::decode(&bytes).unwrap()).unwrap();
+        let second=LoadedLib::from_image(Lib2Image::decode(&bytes).unwrap()).unwrap();
+        let nominal=first.image().types.iter().find(|t|t.name=="Wide").unwrap().id;
+        let method=first.image().methods.iter().find(|m|m.name=="ignore").unwrap().code.unwrap().method as usize;
+        let field=|name:&str|*first.symbols().field_names.iter().find(|(_, (owner,n))|*owner==nominal&&n==name).unwrap().0;
+        let mut table=HostHandleTable::new();
+        let sealed;
+        {
+            let mut host=HybridHost::new(&mut table,None,Some(first.symbols())).with_lib(&first);
+            sealed=host.new_object(nominal).unwrap();
+            let err=format!("{:?}",crate::hybrid::bytecode::run(&first.code,method,&[BcValue::Ref(sealed)],&mut host,&first.symbols().verify_context()).unwrap_err());
+            assert!(err.contains("unsealed"),"{err}");
+            for name in ["a","b","c","d","e"]{host.set_field(sealed,field(name),BcValue::I32(1)).unwrap();}
+            assert_eq!(crate::hybrid::bytecode::run(&first.code,method,&[BcValue::Ref(sealed)],&mut host,&first.symbols().verify_context()).unwrap(),BcValue::I32(9));
+        }
+        {
+            let mut host=HybridHost::new(&mut table,None,Some(second.symbols())).with_lib(&second);
+            let err=format!("{:?}",crate::hybrid::bytecode::run(&second.code,method,&[BcValue::Ref(sealed)],&mut host,&second.symbols().verify_context()).unwrap_err());
+            assert!(err.contains("stale namespace"),"{err}");
+        }
+        assert_eq!(table.live(),1,"only explicit caller-owned record remains; all boundary copies released");
+        assert!(table.remove(sealed));
+        assert_eq!(table.live(),0);
     }
 
     #[test]

@@ -110,6 +110,7 @@ mod pointer;
 mod reflection;
 mod register_cfg;
 mod scoped_callable;
+mod private_wide_pod;
 mod simd;
 mod value_struct;
 mod inline_sum;
@@ -571,9 +572,7 @@ fn is_method_key(key: &str) -> bool {
 }
 
 fn signature_for(f: &FnDef, compiler: &AotCompiler<'_>) -> Result<Signature, String> {
-    if compiler.wide_local_words(&f.ret).is_some() || f.params.iter().any(|(_, ty)| compiler.wide_local_words(ty).is_some()) {
-        return Err(format!("AOT rejects wide local records in function boundary `{}`", f.key));
-    }
+    let wide_result=compiler.wide_local_words(&f.ret);
     if f.is_extern && (compiler.is_value_type(&f.ret) || f.params.iter().any(|(_, t)| compiler.is_value_type(t))) {
         return Err(format!("AOT does not support value structs in extern function `{}`", f.key));
     }
@@ -584,6 +583,7 @@ fn signature_for(f: &FnDef, compiler: &AotCompiler<'_>) -> Result<Signature, Str
         return Err(format!("AOT does not expose named payload enums in extern function `{}`", f.key));
     }
     let mut sig = Signature::new(compiler.call_conv);
+    if wide_result.is_some(){sig.params.push(AbiParam::new(types::I64));}
     if is_method_key(&f.key) {
         // The receiver (`self`) is an implicit first parameter.
         sig.params.push(AbiParam::new(types::I64));
@@ -593,9 +593,7 @@ fn signature_for(f: &FnDef, compiler: &AotCompiler<'_>) -> Result<Signature, Str
             .ok_or_else(|| format!("AOT function `{}` has a void parameter `{}`", f.name, name))?;
         sig.params.push(AbiParam::new(ct.ir()));
     }
-    if let Some(ct) = compiler.register_type(&f.ret)? {
-        sig.returns.push(AbiParam::new(ct.ir()));
-    }
+    if wide_result.is_none(){if let Some(ct) = compiler.register_type(&f.ret)? {sig.returns.push(AbiParam::new(ct.ir()));}}
     Ok(sig)
 }
 
@@ -1243,6 +1241,7 @@ struct FnState {
     local_arena: Option<Box<local_arena::Plan>>,
     loops: Vec<(LoopId, LoopTargets)>,
     cancel_block: Option<Block>,
+    private_wide_sret:Option<(Value,usize)>,
     test_init_exit: Option<Block>,
     fallible_task_frame: bool,
     terminal_scalar_numeric: bool,
@@ -1293,6 +1292,7 @@ impl FnState {
             local_arena: None,
             loops: Vec::new(),
             cancel_block: None,
+            private_wide_sret:None,
             test_init_exit: None,
             fallible_task_frame: false,
             terminal_scalar_numeric: false,
@@ -1831,7 +1831,7 @@ impl<'a> AotCompiler<'a> {
         for f in self.reachable.clone() {
             if self.frame_replaces_main(&f.key) { continue; }
             let sig = signature_for(&f, self)?;
-            let linkage = if self.program.is_associated_backing(&f.key) { Linkage::Local } else { authored_function_linkage(&f) };
+            let linkage = if self.program.is_associated_backing(&f.key)||self.has_private_wide_call(&f) { Linkage::Local } else { authored_function_linkage(&f) };
             let label = self.private_symbols.label(&f.key)
                 .map(str::to_owned).unwrap_or_else(|| symbol_for(&f.key));
             let id = self
@@ -1978,9 +1978,10 @@ impl<'a> AotCompiler<'a> {
                 bank.record(key, fragment, true);
                 continue;
             }
-            self.module
-                .define_function(func_id, &mut ctx)
-                .map_err(|e| format!("cannot define AOT function `{}`: {:?}", f.key, e))?;
+            if let Err(error)=self.module.define_function(func_id,&mut ctx){
+                let verifier=cranelift_codegen::verify_function(&ctx.func,self.module.isa()).err().map(|e|format!(": {e}")).unwrap_or_default();
+                return Err(format!("cannot define AOT function `{}`: {error:?}{verifier}",f.key));
+            }
             if let (Some(key), Some(bank)) = (proved, leaves.as_deref_mut()) {
                 if let Some(fragment) = native_cache::fragments::Fragment::from_backend(&ctx) {
                     bank.record(key, fragment, false);
@@ -2018,7 +2019,7 @@ impl<'a> AotCompiler<'a> {
         f: &FnDef,
         resume: Option<(Option<wang_core::ir::ResumePc>, &wang_core::ir::ContinuationPlan)>,
     ) -> Result<(), String> {
-        let scalar = if self.has_typed_owner() { None } else {
+        let scalar = if self.has_typed_owner()||self.has_private_wide_call(f) { None } else {
             self.scalar_register_plan(f, &builder.func.signature, resume.is_some())
         };
         state.source_module = Some(f.module);
@@ -2078,6 +2079,7 @@ impl<'a> AotCompiler<'a> {
             && self.program.continuation(&f.key).is_none();
         let method = is_method_key(&f.key);
         let mut index = 0usize;
+        if let Some(words)=self.wide_local_words(&f.ret){state.private_wide_sret=Some((builder.block_params(entry)[0],words));index=1;}
         if method {
             let self_var = state.bind(builder, "self", ClTy::I64);
             builder.def_var(self_var, builder.block_params(entry)[0]);
@@ -2089,6 +2091,11 @@ impl<'a> AotCompiler<'a> {
             };
             let param = builder.block_params(entry)[index];
             index += 1;
+            let param=if let Some(words)=self.wide_local_words(ty){
+                let local=self.wide_local_slot(builder,words)?;
+                Self::copy_wide_local(builder,local,param,words)?;
+                local
+            }else{param};
             let var = state.bind(builder, name, ct);
             builder.def_var(var, param);
         }
@@ -2287,6 +2294,10 @@ impl<'a> AotCompiler<'a> {
         builder: &mut FunctionBuilder,
         ty: &Type,
     ) -> Result<(), String> {
+        // Private wide results have a hidden caller-owned result slot,
+        // initialized before call. The error/cancel edge has no physical
+        // pointer return; the caller checks failure before consuming it.
+        if self.wide_local_words(ty).is_some(){builder.ins().return_(&[]);return Ok(());}
         if let Some(ct) = self.register_type(ty)? {
             let zero = zero_value(builder, ct.ir());
             builder.ins().return_(&[zero]);
@@ -3823,6 +3834,14 @@ impl<'a> AotCompiler<'a> {
                 }
                 if let Some(value) = value {
                     let value_ty = self.expr_type(value.id)?;
+                    if let Some((destination,words))=state.private_wide_sret{
+                        if self.wide_local_words(&value_ty)!=Some(words){return Err("private wide return shape mismatch".into());}
+                        let source=self.expr(builder,state,value)?;
+                        Self::copy_wide_local(builder,destination,source,words)?;
+                        self.cleanup(builder,state,0);
+                        builder.ins().return_(&[]);
+                        return Ok(());
+                    }
                     let ret = builder.func.signature.returns.first().map(|p| p.value_type);
                     // The checker intentionally keeps the producer concrete
                     // on an `any` return. Do not infer support from that Bool
@@ -5366,6 +5385,7 @@ impl<'a> AotCompiler<'a> {
             CallTarget::Function { module, name, .. }
             | CallTarget::Extension { module, name, .. } => {
                 let key = format!("m{module}::{name}");
+                if self.program.functions.get(&key).is_some_and(|f|self.has_private_wide_call(f)){return self.emit_private_wide_call(builder,state,plan,module,name);}
                 if self.program.functions.get(&key).is_some_and(|f| f.is_async
                     && (f.ret == Type::Void
                         || matches!(

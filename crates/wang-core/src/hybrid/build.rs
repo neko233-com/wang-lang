@@ -801,6 +801,7 @@ fn build_lib2_inner(
         interface_key: Option<String>,
         module: u32,
     }
+    let wide_types=image.types.iter().filter(|t|t.layout.size_bytes>16&&t.wide_local_mask().is_some()).map(|t|t.id).collect::<std::collections::HashSet<_>>();
     let mut plans: Vec<MethodPlan> = Vec::new();
     let mut method_handles: HashMap<String, MethodHandle> = HashMap::new();
 
@@ -815,7 +816,10 @@ fn build_lib2_inner(
     for key in &top_keys {
         let f = &project.functions[key];
         match signature_of(project, &type_handles, f, None) {
-            Some((params, ret, abi)) => {
+            Some((params, ret, mut abi)) => {
+                let private_wide=|ty:&TypeRef|if let TypeRef::Ref(handle)=ty{wide_types.contains(handle).then_some(AbiType::PrivateWidePod(*handle))}else{None};
+                for (ty,lane) in params.iter().zip(&mut abi.params){if let Some(wide)=private_wide(ty){*lane=wide;}}
+                if let Some(wide)=private_wide(&ret){abi.ret=wide;}
                 let scoped_bytes = f.mutable_params.iter().any(|&i| matches!(f.params.get(i), Some((_, Type::Bytes))));
                 let flags = if f.name.starts_with(crate::ir::scoped_callable::THUNK_PREFIX){MethodFlags(MethodFlags::STATIC).with(MethodFlags::SCOPED_CALLABLE_THUNK)}else if f.has_payload_signature() || scoped_bytes || f.has_wide_task_capture() {
                     MethodFlags(MethodFlags::STATIC).with(MethodFlags::SOURCE_ONLY)

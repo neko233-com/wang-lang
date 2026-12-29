@@ -27,3 +27,31 @@ fn main(){AssertEq(PublicProbe(7),16);}
     assert_eq!(wrappers.len(),1);
     assert_eq!(wrappers[0].scope(),SymbolScope::Compilation);
 }
+
+#[test]
+fn private_wide_native_object_symbols_are_local_and_absent_from_host_metadata(){
+    let build=crate::tests::in_memory_build(r#"
+struct Wide { head:int32; signed:int64; scalar:float32; unsigned:uint64; }
+fn echo(value:Wide)->Wide{return value;}
+fn observe(value:Wide)->int64{return value.signed;}
+fn PublicProbe()->int64{
+    const original=new Wide {head:1,signed:9007199254740993,scalar:-0.0,unsigned:18446744073709551615};
+    const result=echo(original);return observe(result);
+}
+fn main(){AssertEq(PublicProbe(),9007199254740993);}
+"#);
+    let compiler=AotCompiler::new(&build,false,None,Vec::new(),false).unwrap();
+    let echo=signature_for(&compiler.program.functions["m0::echo"],&compiler).unwrap();
+    assert_eq!(echo.params.iter().map(|p|p.value_type).collect::<Vec<_>>(),[types::I64,types::I64],"caller-owned sret then by-value source pointer");
+    assert!(echo.returns.is_empty(),"never return a callee stack pointer");
+    let observe=signature_for(&compiler.program.functions["m0::observe"],&compiler).unwrap();
+    assert_eq!(observe.params.len(),1);
+    assert_eq!(observe.returns.len(),1);
+    let (bytes,_,whm)=compiler.compile().unwrap();
+    let file=object::File::parse(bytes.as_slice()).unwrap();
+    let symbol=|name:&str|file.symbols().find(|s|s.name().ok().is_some_and(|symbol|symbol.trim_start_matches('_')==name)).unwrap();
+    for key in ["m0::echo","m0::observe"]{let sym=symbol(&symbol_for(key));assert!(sym.is_definition());assert_eq!(sym.scope(),SymbolScope::Compilation);}
+    assert_ne!(symbol(&symbol_for("m0::PublicProbe")).scope(),SymbolScope::Compilation);
+    let meta=AotHybridMeta::decode(&whm).unwrap();
+    for name in ["echo","observe"]{assert!(!meta.entries.entries().iter().any(|e|e.key().name_hash==wang_core::hybrid::abi::fnv1a64(name.as_bytes())));}
+}

@@ -341,6 +341,7 @@ impl<'a> AotCompiler<'a> {
         // already lower through either existing path, and its extent, drop
         // obligations and ordinary effects remain the callee's responsibility.
         if f.module != module
+            || self.has_private_wide_call(f)
             || f.name != name
             || self.program.continuation(&key).is_some()
             || self.program.may_unwind_fallible_task(&key)

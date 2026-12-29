@@ -480,6 +480,9 @@ impl WideLocalRecord {
         Some(())
     }
     pub(crate) fn complete(&self) -> bool { self.initialized == self.required }
+    pub(crate) fn matches_shape(&self,shape:crate::layout::LocalWideShape)->bool{
+        usize::from(self.count)==shape.words&&self.required==shape.required&&self.pairs==shape.pairs&&self.words.iter().enumerate().all(|(i,w)|self.required&(1u16<<i)!=0||*w==0)
+    }
     pub(crate) fn get(&self, index: usize, width: usize) -> Option<u64> {
         if !self.complete() { return None; }
         self.field_bits(index,width)?;

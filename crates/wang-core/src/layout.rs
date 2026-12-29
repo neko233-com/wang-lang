@@ -519,15 +519,20 @@ pub(crate) fn check(project: &mut CheckedProject) -> Vec<Diagnostic> {
             )),
         }
     }
-    // A wide record may live in ordinary synchronous locals only. Do not
-    // expose its private stack/box address through a function or global ABI.
+    // Wide records can cross only an explicitly checked private ordinary by-value call boundary; never expose the storage address through public/global/foreign ABI.
     let wide = |ty: &Type| matches!(ty, Type::Struct(key) if project.value_layout(key).is_some_and(ValueLayout::is_local_wide));
     let mut functions: Vec<_> = project.functions.values().collect();
     functions.sort_by(|a, b| a.key.cmp(&b.key));
     for function in functions {
         if wide(&function.ret) || function.params.iter().any(|(_, ty)| wide(ty)) {
+            let scalar=|ty:&Type|matches!(ty,Type::Bool|Type::Int(_)|Type::UInt(_)|Type::Float(_));
+            let private= !function.is_pub && !function.is_async && !function.is_extern && function.body.is_some() &&
+                function.key==format!("m{}::{}",function.module,function.name)&&function.name!="main"&&!function.name.starts_with('$')&&
+                function.type_params.is_empty()&&function.generic_instance.is_none()&&function.annotations.is_empty()&&function.take_params.is_empty()&&function.mutable_params.is_empty()&&
+                (function.ret==Type::Void||scalar(&function.ret)||wide(&function.ret))&&function.params.iter().all(|(_,ty)|scalar(ty)||wide(ty));
+            if private{continue;}
             diagnostics.push(Diagnostic::error_code(Some(project.modules[function.module].source.clone()), function.span,
-                "E_VALUE_LAYOUT", "wide local value structs cannot cross function boundaries"));
+                "E_VALUE_LAYOUT", "wide POD structs cross only checked private ordinary synchronous by-value function boundaries with scalar or wide POD arguments and result"));
         }
     }
     let mut globals: Vec<_> = project.globals.iter().collect();
