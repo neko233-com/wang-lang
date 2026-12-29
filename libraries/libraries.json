@@ -397,9 +397,9 @@
       "local_only": false,
       "status": "partial",
       "aot": "partial",
-      "tests": 9,
-      "description": "Metadata SQL builders, add-only migrations and bound statement descriptors; no live DB transaction adapter or relational mapping",
-      "published_main": "a6919c7ea70678f3691739544f9c15e9ba4ba086"
+      "tests": 10,
+      "description": "Metadata SQL builders with owned append and detached compatibility snapshot, add-only migrations and bound statement descriptors; no live DB transaction adapter or relational mapping",
+      "published_main": "16201d8abf51e2768d5dc09344f4d335e32c8e6d"
     },
     {
       "name": "wang-pg",
@@ -410,8 +410,8 @@
       "status": "partial",
       "aot": "partial",
       "tests": 16,
-      "description": "PostgreSQL local trust/SCRAM, bound text queries and transactions, monotonic deadlines and unknown outcomes; real PG16.16 VM/native fixture, no remote/TLS/SASLprep",
-      "published_main": "53fd64ff73b1c3cb83cfacc19e28483a32bbd377"
+      "description": "PostgreSQL local trust/SCRAM with strict owned state, bound text queries and transactions, monotonic deadlines and unknown outcomes; real PG16.16 VM/native fixture, no remote/TLS/SASLprep",
+      "published_main": "65cef4782d900145de1d14bfd802deab28a97230"
     },
     {
       "name": "wang-kafka",
@@ -745,12 +745,12 @@
       "path": "libraries/wang-nats",
       "remote": "https://github.com/neko233-com/wang-nats.git",
       "tag": null,
-      "published_main": "18cc6cdcf55b4fda8ac370b01bb53cef18429f9d",
+      "published_main": "414f0c33058fa53e4d9c4aab2c11d354e839b554",
       "local_only": false,
       "status": "partial",
       "aot": "partial",
       "tests": 19,
-      "description": "Bounded synchronous Core NATS, nonblocking deadline transport, publisher flush, subscription identity and absolute delivery limits; local TCP fake peer, no live broker/TLS/auth/JetStream"
+      "description": "Bounded synchronous Core NATS with strict owned state, nonblocking deadline transport, publisher flush, subscription identity and absolute delivery limits; local TCP fake peer, no live broker/TLS/auth/JetStream"
     },
     {
       "name": "wang-elasticsearch",
@@ -769,12 +769,12 @@
       "path": "libraries/wang-config",
       "remote": "https://github.com/neko233-com/wang-config.git",
       "tag": null,
-      "published_main": "456e5a3ea139d50c34deaeb7408c6f2d528ced01",
+      "published_main": "c9208271492d8df9824ce457b7a2fd3938e45d8e",
       "local_only": false,
       "status": "partial",
       "aot": "partial",
       "tests": 12,
-      "description": "Bounded flat raw JSON and environment policy, strict typed validated layers and explicit redacted diagnostics; supplied snapshots only, no OS environment access"
+      "description": "Bounded flat raw JSON and environment policy with strict owned state, strict typed validated layers and explicit redacted diagnostics; supplied snapshots only, no OS environment access"
     },
     {
       "name": "wang-jobs",
@@ -829,12 +829,12 @@
       "path": "libraries/wang-websocket",
       "remote": "https://github.com/neko233-com/wang-websocket.git",
       "tag": null,
-      "published_main": "91708e02ec94472386a2840022eb0056e2c87df4",
+      "published_main": "550b7aae34020337fbaa6eacbc49d0074ac0ca54",
       "local_only": false,
       "status": "partial",
       "aot": "partial",
       "tests": 11,
-      "description": "RFC6455 strict explicit-policy HTTP upgrade codec, role-aware frame codec, fragmentation and UTF-8 checks; caller-owned loopback proof, no integrated transport/TLS"
+      "description": "RFC6455 strict explicit-policy HTTP upgrade codec with strict owned state, role-aware frame codec, fragmentation and UTF-8 checks; caller-owned loopback proof, no integrated transport/TLS"
     },
     {
       "name": "wang-bytes",

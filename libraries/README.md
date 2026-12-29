@@ -374,3 +374,31 @@ ephemeral local HTTP fixtures (exact UTF-8 telemetry, escaped parameters,
 302/400, timeout/truncation). Eleven cases across two stages; no real DB,
 TLS, authenticated service, transactional delivery or production acceptance.
 Shared package cache retained; compatibility HTTP API is not this contract.
+
+### Strict backend package consumption follow-up (2026-12-29)
+
+Five existing public libraries now pass strict package and actual test
+consumer checks after ownership fixes, no ownership bypass. Stable source
+pins, targeted macOS VM/native receipts per lane:
+
+- [wang-pg 65cef47](https://github.com/neko233-com/wang-pg/commit/65cef4782d900145de1d14bfd802deab28a97230):
+  session-owned monotonic deadline and poll buffer; 5 affected session tests
+  each with local TCP; prior real PG16 proof was not rerun.
+- [wang-config c920827](https://github.com/neko233-com/wang-config/commit/c9208271492d8df9824ce457b7a2fd3938e45d8e):
+  map merge in new owner; policy stores unique key names, not borrowed
+  rules; 12 tests each, synthetic values only.
+- [wang-orm 16201d8](https://github.com/neko233-com/wang-orm/commit/16201d8abf51e2768d5dc09344f4d335e32c8e6d):
+  owner AppendColumn avoids snapshots, legacy AddColumn preserves append
+  but returns detached metadata snapshot; migration index lookup and owned
+  parameter lists, 9 original plus one new isolation VM and 10 native, no DB.
+- [wang-websocket 550b7aa](https://github.com/neko233-com/wang-websocket/commit/550b7aae34020337fbaa6eacbc49d0074ac0ca54):
+  owner buffer/poison state; 7 affected frame tests each, previous 4 upgrade
+  tests not rerun.
+- [wang-nats 414f0c3](https://github.com/neko233-com/wang-nats/commit/414f0c33058fa53e4d9c4aab2c11d354e839b554):
+  client-owned connection, poll, carry, subscription accounting, payload read
+  directly into its owned buffer and no delivery copy; 19 local TCP/codec
+  tests each, no actual broker/TLS/durability.
+
+Current aggregate test inventory counts are not new full-suite receipts,
+and these strict package fixes do not imply production or cross-platform
+sign-off. Existing historical tags remain unchanged.
