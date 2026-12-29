@@ -255,7 +255,7 @@ fn serialize_field(field: &FieldDecl) -> Value {
 
 fn serialize_struct(s: &StructDecl) -> Value {
     let kind = if s.is_value { "struct" } else { "class" };
-    json!({
+    let mut result=json!({
         "kind": kind,
         "span": span_json(s.span),
         "name": s.name,
@@ -266,7 +266,9 @@ fn serialize_struct(s: &StructDecl) -> Value {
         "fields": s.fields.iter().map(serialize_field).collect::<Vec<_>>(),
         "methods": s.methods.iter().map(|f| serialize_fn(f, "method")).collect::<Vec<_>>(),
         "associated": s.associated.iter().map(|f| serialize_fn(f, "associated")).collect::<Vec<_>>(),
-    })
+    });
+    if s.is_private{result["private"]=json!(true);}
+    result
 }
 
 fn serialize_enum(e: &EnumDecl) -> Value {

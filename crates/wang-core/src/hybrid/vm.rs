@@ -365,6 +365,8 @@ pub struct LoadedSymbols {
     scoped_callable_boundaries:HashMap<usize,Vec<(usize,crate::ir::scoped_callable::ScopedCallableSig)>>,
     owned_callable_results:HashMap<usize,crate::ir::scoped_callable::ScopedCallableSig>,
     wide_pod_boundaries:HashMap<usize,(Vec<(usize,TypeHandle,[u8;32])>,Option<(TypeHandle,[u8;32])>)>,
+    private_pod_shapes:HashMap<TypeHandle,crate::layout::LocalWideShape>,
+    private_pod_trees:HashSet<TypeHandle>,
     private_fields:private_field_scope::PrivateFields,
     private_nominal_bounds:HashMap<usize,Vec<super::nominal_bound_abi::Row>>,
     concrete_methods: HashMap<(TypeHandle, String), MethodHandle>,
@@ -388,7 +390,8 @@ impl LoadedSymbols {
         let mut scoped_callable_boundaries=HashMap::new();
         let mut owned_callable_results=HashMap::new();
         let mut wide_pod_boundaries=HashMap::new();
-        let wide_layouts=if image.methods.iter().any(|m|m.has_private_wide_pod_abi()){image.types.iter().filter(|t|t.layout.size_bytes>16&&t.wide_local_mask().is_some()).map(|t|(t.id,t.layout_hash)).collect::<HashMap<_,_>>()}else{HashMap::new()};
+        let (private_pod_shapes,private_pod_trees)=super::pod_tree::shapes(image).map(|s|(s.all,s.tree)).unwrap_or_default();
+        let wide_layouts=if image.methods.iter().any(|m|m.has_private_wide_pod_abi()){image.types.iter().filter(|t|private_pod_shapes.contains_key(&t.id)).map(|t|(t.id,t.layout_hash)).collect::<HashMap<_,_>>()}else{HashMap::new()};
         let mut concrete_methods = HashMap::new();
         let type_kinds: HashMap<TypeHandle, TypeKind> =
             image.types.iter().map(|t| (t.id, t.kind)).collect();
@@ -490,6 +493,8 @@ impl LoadedSymbols {
             scoped_callable_boundaries,
             owned_callable_results,
             wide_pod_boundaries,
+            private_pod_shapes,
+            private_pod_trees,
             private_fields:private_field_scope::PrivateFields::from_image(image),
             private_nominal_bounds,
             concrete_methods,
@@ -2989,12 +2994,13 @@ impl<'a> HybridHost<'a> {
     }
     fn copy_private_wide(&mut self,handle:u64,nominal:TypeHandle,layout:[u8;32])->Result<u64,VmError>{
         let symbols=self.symbols.ok_or_else(||VmError::Native("missing pinned private wide POD symbols".into()))?;
-        let def=symbols.type_def(nominal).filter(|def|def.layout_hash==layout&&def.wide_local_mask().is_some()).ok_or_else(||VmError::Native("E_WIDE_POD_SIGNATURE: invalid nominal layout descriptor".into()))?;
+        let _def=symbols.type_def(nominal).filter(|def|def.layout_hash==layout).ok_or_else(||VmError::Native("E_WIDE_POD_SIGNATURE: invalid nominal layout descriptor".into()))?;
+        let shape=symbols.private_pod_shapes.get(&nominal).copied().ok_or_else(||VmError::Native("E_WIDE_POD_SIGNATURE: missing verified POD shape".into()))?;
         if self.handles.owner_depth==0||self.handles.type_of(handle)!=Some(nominal)||self.handles.wide_pod_namespaces.get(&handle).is_none_or(|ns|!Arc::ptr_eq(ns,&symbols.nominal_namespace)){
             return Err(VmError::Native("E_WIDE_POD_SIGNATURE: wrong nominal wide record or stale namespace".into()));
         }
         let Some(HostValue::WideRecord(record))=self.handles.resolve(handle) else{return Err(VmError::Native("E_WIDE_POD_SIGNATURE: expected real wide record storage".into()));};
-        if !record.complete()||def.wide_local_mask().is_none_or(|shape|!record.matches_shape(shape)){return Err(VmError::Native("E_WIDE_POD_SIGNATURE: unsealed or mismatched wide record".into()));}
+        if !record.complete()||!record.matches_shape(shape){return Err(VmError::Native("E_WIDE_POD_SIGNATURE: unsealed or mismatched wide record".into()));}
         let copy=record.clone();
         let namespace=symbols.nominal_namespace.clone();
         let out=self.handles.insert(HostValue::WideRecord(copy),nominal);
@@ -4012,9 +4018,8 @@ impl VmHost for HybridHost<'_> {
             .and_then(|s| s.type_def(ty))
             .ok_or_else(|| VmError::Native(format!("unknown type handle {}", ty.0)))?;
         if def.kind == TypeKind::Struct {
-            if def.layout.size_bytes > 16 {
-                let required = def.wide_local_mask()
-                    .ok_or_else(|| VmError::Native("invalid wide local record layout".into()))?;
+            if let Some(required)=self.symbols.and_then(|s|s.private_pod_shapes.get(&ty)).copied(){
+                if self.handles.owner_depth==0&&self.symbols.is_some_and(|s|s.private_pod_trees.contains(&ty)){return Err(VmError::Native("E_WIDE_POD_SIGNATURE: private POD construction requires a frame".into()));}
                 let record = crate::value::WideLocalRecord::new(required)
                     .ok_or_else(|| VmError::Native("invalid wide local record size".into()))?;
                 let namespace=self.symbols.ok_or_else(||VmError::Native("missing wide POD namespace".into()))?.nominal_namespace.clone();
@@ -4023,6 +4028,7 @@ impl VmHost for HybridHost<'_> {
                 if self.handles.owner_depth>0{self.handles.active_owners().wide_pod_records.push(handle);}
                 return Ok(handle);
             }
+            if def.layout.size_bytes>16{return Err(VmError::Native("invalid wide local record layout".into()));}
             return Ok(self.handles.insert(HostValue::Record([0u32; 4]), ty));
         }
         if def.kind != TypeKind::Class {
@@ -4066,6 +4072,24 @@ impl VmHost for HybridHost<'_> {
             };
             if self.handles.owner_depth==0{self.handles.process_roots.insert(raw,pin);}else{resource::handoff(Some(pin));}
             return Ok(BcValue::Ref(raw));
+        }
+        if let Some(HostValue::WideRecord(record))=self.handles.resolve(object){
+            let symbols=self.symbols.ok_or_else(||VmError::Native("E_POD_TREE: missing pinned symbols".into()))?;
+            let definition=field_def_for(symbols,field)?;
+            if let TypeRef::Ref(child)=definition.ty{
+                if self.handles.owner_depth==0||self.handles.type_of(object)!=Some(field_owner)||self.handles.wide_pod_namespaces.get(&object).is_none_or(|n|!Arc::ptr_eq(n,&symbols.nominal_namespace)){
+                    return Err(VmError::Native("E_POD_TREE: foreign parent".into()));
+                }
+                let shape=symbols.private_pod_shapes.get(&child).copied().ok_or_else(||VmError::Native("E_POD_TREE: unverified child descriptor".into()))?;
+                let parent=symbols.private_pod_shapes.get(&field_owner).copied().ok_or_else(||VmError::Native("E_POD_TREE: unverified parent descriptor".into()))?;
+                if !record.matches_shape(parent)||definition.size as usize!=shape.words*4||definition.offset%4!=0{return Err(VmError::Native("E_POD_TREE: malformed child interval".into()));}
+                let child_record=record.child((definition.offset/4)as usize,shape).ok_or_else(||VmError::Native("E_POD_TREE: unsealed parent or child interval".into()))?;
+                let ns=symbols.nominal_namespace.clone();
+                let out=self.handles.insert(HostValue::WideRecord(Box::new(child_record)),child);
+                self.handles.wide_pod_namespaces.insert(out,ns);
+                self.handles.active_owners().wide_pod_records.push(out);
+                return Ok(BcValue::Ref(out));
+            }
         }
         let slot = {
             let value = self
@@ -4129,7 +4153,7 @@ impl VmHost for HybridHost<'_> {
         self.reject_using_escape(value)?;
         self.reject_nested_sum_escape(value)?;
         if self.handles.collection_stamps.crosses_boundary(&[value],self.handles){return Err(VmError::Native("E_ANY_COLLECTION_IDENTITY: certified collection cannot enter object field storage".into()));}
-        if matches!(value,BcValue::Ref(h) if self.handles.wide_pod_namespaces.contains_key(&h)){return Err(VmError::Native("E_WIDE_POD_ESCAPE: wide local record cannot be stored in fields".into()));}
+        if matches!(value,BcValue::Ref(h) if self.handles.wide_pod_namespaces.contains_key(&h))&&!matches!(self.handles.resolve(object),Some(HostValue::WideRecord(_))){return Err(VmError::Native("E_WIDE_POD_ESCAPE: private POD record cannot be stored in unrelated fields".into()));}
         let (field_owner, name) = self
             .symbols
             .and_then(|s| s.field_name(field))
@@ -4156,6 +4180,18 @@ impl VmHost for HybridHost<'_> {
             }
             let symbols = self.symbols.ok_or_else(|| VmError::Native("wide record field requires symbols".into()))?;
             let definition = field_def_for(symbols, field)?;
+            if let TypeRef::Ref(child)=definition.ty{
+                let shape=symbols.private_pod_shapes.get(&child).copied().ok_or_else(||VmError::Native("E_POD_TREE: missing child descriptor".into()))?;
+                let BcValue::Ref(handle)=value else{return Err(VmError::Native("E_POD_TREE: expected exact sealed child".into()));};
+                if self.handles.type_of(handle)!=Some(child)||self.handles.wide_pod_namespaces.get(&handle).is_none_or(|ns|!Arc::ptr_eq(ns,&symbols.nominal_namespace))||definition.size as usize!=shape.words*4||definition.offset%4!=0{
+                    return Err(VmError::Native("E_POD_TREE: wrong nominal, foreign or malformed child".into()));
+                }
+                let Some(HostValue::WideRecord(child_record))=self.handles.resolve(handle)else{return Err(VmError::Native("E_POD_TREE: raw equal-size child is not sealed".into()));};
+                let copy=(**child_record).clone();
+                let Some(HostValue::WideRecord(parent))=self.handles.resolve_mut(object)else{return Err(VmError::NullReference);};
+                parent.set_child((definition.offset/4)as usize,shape,&copy).ok_or_else(||VmError::Native("E_POD_TREE: unsealed, duplicate or invalid child initialization".into()))?;
+                return Ok(());
+            }
             if !matches!(definition.size,4|8) || definition.offset % definition.size != 0 {
                 return Err(VmError::Native("invalid wide record field interval".into()));
             }
@@ -11837,4 +11873,46 @@ pub fn read() -> int { return active.Get(); }
         assert!(matches!(&values[1], HostValue::Str(v) if v.is_empty()));
     }
 
+}
+
+#[cfg(test)]
+mod exact_nested_pod_tests{
+    use super::*;
+    #[test]
+    fn nested_pod_raw_or_unsealed_child_and_padding_refused(){
+        let source="private struct Coord{x:int64;y:float32;}private struct Pose{tag:int32;pos:Coord;flags:uint32;}fn main(){}";
+        let project=crate::driver::build_sources("Main.wang",&[("Main.wang".into(),source.into())]).unwrap();
+        let (lib,_,_)=crate::hybrid::build::build_lib2_project(project,"nested-pod-private").unwrap();
+        let symbols=LoadedSymbols::from_image(&lib.image);
+        let ty=|name:&str|lib.image.types.iter().find(|t|t.name==name).unwrap().id;
+        let (coord,pose)=(ty("Coord"),ty("Pose"));
+        let field=|owner,name:&str|*symbols.field_names.iter().find(|(_, (id,n))|*id==owner&&n==name).unwrap().0;
+        let child_shape=symbols.private_pod_shapes[&coord];let outer_shape=symbols.private_pod_shapes[&pose];
+        assert_eq!((child_shape.words,child_shape.required,child_shape.pairs),(4,7,1));
+        let mut words=crate::value::WideLocalRecord::new(outer_shape).unwrap();
+        assert!(words.set_child_words(2,child_shape,&[1,2,3,99]).is_none());
+        assert!(words.set_child_words(2,child_shape,&[1,2,3,0]).is_some());
+        words.set(0,&[5]).unwrap();words.set(6,&[7]).unwrap();
+        assert_eq!(words.child(2,child_shape).unwrap().small_words(),Some([1,2,3,0]));
+        let mut handles=HostHandleTable::new();
+        let raw=handles.insert_pinned(HostValue::Record([0;4]),coord);
+        let mut host=HybridHost::new(&mut handles,None,Some(&symbols));
+        host.enter_owner_frame(false);
+        let parent=host.new_object(pose).unwrap();
+        let child=host.new_object(coord).unwrap();
+        assert!(host.set_field(parent,field(pose,"pos"),BcValue::Ref(raw)).is_err());
+        assert!(host.set_field(parent,field(pose,"pos"),BcValue::Ref(child)).is_err());
+        host.set_field(child,field(coord,"x"),BcValue::I64(9)).unwrap();
+        assert!(host.set_field(parent,field(pose,"pos"),BcValue::Ref(child)).is_err());
+        host.set_field(child,field(coord,"y"),BcValue::F64(-0.0)).unwrap();
+        host.set_field(parent,field(pose,"pos"),BcValue::Ref(child)).unwrap();
+        host.set_field(parent,field(pose,"tag"),BcValue::I32(3)).unwrap();
+        host.set_field(parent,field(pose,"flags"),BcValue::I32(-1)).unwrap();
+        let BcValue::Ref(copy)=host.get_field(parent,field(pose,"pos")).unwrap() else{panic!("typed child copy");};
+        assert_ne!(copy,child);assert_eq!(host.handles.type_of(copy),Some(coord));
+        assert_eq!(host.get_field(copy,field(coord,"x")).unwrap(),BcValue::I64(9));
+        assert!(host.set_field(copy,field(coord,"x"),BcValue::I64(8)).is_err());
+        host.leave_owner_frame(&Ok(BcValue::I64(0)));drop(host);
+        assert_eq!(handles.live(),1);assert!(handles.remove(raw));
+    }
 }

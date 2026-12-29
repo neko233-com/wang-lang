@@ -3,7 +3,8 @@
 use super::*;
 impl AotCompiler<'_>{
     pub(super) fn has_private_wide_call(&self,f:&FnDef)->bool{
-        self.wide_local_words(&f.ret).is_some()||f.params.iter().any(|(_,t)|self.wide_local_words(t).is_some())
+        let private=|t:&Type|self.wide_local_words(t).is_some()||matches!(t,Type::Struct(key) if self.program.is_private_pod_tree(key));
+        private(&f.ret)||f.params.iter().any(|(_,t)|private(t))
     }
     pub(super) fn emit_private_wide_call(&mut self,builder:&mut FunctionBuilder,state:&mut FnState,plan:Call<'_>,module:usize,name:&str)->Result<Value,String>{
         let key=format!("m{module}::{name}");

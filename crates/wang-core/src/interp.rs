@@ -2281,7 +2281,7 @@ impl<H: Host> Vm<H> {
         if !checked_direct_call && f.has_wide_task_capture() {
             return Err(RuntimeError::new(module, call_span, "wide Task<T> captures require a checked direct continuation call"));
         }
-        if !checked_direct_call&&self.project.as_ref().is_some_and(|p|std::iter::once(&f.ret).chain(f.params.iter().map(|(_,ty)|ty)).any(|ty|matches!(ty,Type::Struct(key) if p.value_layout(key).is_some_and(crate::layout::ValueLayout::is_local_wide)))){
+        if !checked_direct_call&&self.project.as_ref().is_some_and(|p|std::iter::once(&f.ret).chain(f.params.iter().map(|(_,ty)|ty)).any(|ty|matches!(ty,Type::Struct(key) if (p.is_private_pod_tree(key)||p.value_layout(key).is_some_and(crate::layout::ValueLayout::is_local_wide))))){
             return Err(RuntimeError::new(module,call_span,"E_VALUE_LAYOUT: private wide POD requires a direct checked by-value source call"));
         }
         if crate::ir::scoped_callable::thunk_name(&f.name)&&!checked_direct_call{return Err(RuntimeError::new(module,call_span,"E_SCOPED_CALLABLE_TARGET: private thunk requires checked captured call"));}
@@ -3827,9 +3827,18 @@ impl<H: Host> Vm<H> {
                         // Keep only the operand and checked lane range across
                         // evaluation, never a stale project definition.
                         let (base, name, slot) = (member.receiver, member.name, member.record_slot());
+                        let child_shape=match member.definition.field_type(name){
+                            Some(Type::Struct(key))=>project.value_layout(key).and_then(crate::layout::ValueLayout::tree_shape),
+                            _=>None,
+                        };
                         match self.eval(module, scopes, base)? {
                             Value::WideRecord(record) => {
                                 let slot = slot.ok_or_else(|| RuntimeError::new(module, expr.span, "missing wide record field"))?;
+                                if slot.kind==ValueFieldKind::Record{
+                                    let invalid=||RuntimeError::new(module,expr.span,"invalid or unsealed nested POD field");
+                                    let child=record.child(slot.words().start,child_shape.ok_or_else(invalid)?).ok_or_else(invalid)?;
+                                    return Ok(match child.small_words(){Some(bits)=>Value::Record(bits),None=>Value::WideRecord(Box::new(child))});
+                                }
                                 let word = record.get(slot.words().start, slot.words().len()).ok_or_else(|| RuntimeError::new(module, expr.span, "invalid or unsealed wide record field"))?;
                                 match slot.kind {
                                     ValueFieldKind::Int32 => Ok(Value::Int(i64::from(word as i32))),
@@ -3962,6 +3971,16 @@ impl<H: Host> Vm<H> {
                         let field = field.map_err(|e| RuntimeError::new(module, expr.span, e))?;
                         let slot = field.register.ok_or_else(invalid)?;
                         let value = self.eval(module, scopes, field.expression)?;
+                        if slot.kind==ValueFieldKind::Record{
+                            let Type::Struct(child)=field.ty else{return Err(invalid());};
+                            let shape=project.value_layout(child).and_then(crate::layout::ValueLayout::tree_shape).ok_or_else(invalid)?;
+                            match value{
+                                Value::Record(words) if shape.words<=4&&words[shape.words..].iter().all(|w|*w==0)=>record.set_child_words(slot.words().start,shape,&words[..shape.words]),
+                                Value::WideRecord(child)=>record.set_child(slot.words().start,shape,&child),
+                                _=>None,
+                            }.ok_or_else(invalid)?;
+                            continue;
+                        }
                         let bits = match (slot.kind, value) {
                             (ValueFieldKind::Int32, Value::Int(value)) => u64::from(i32::try_from(value).map_err(|_| invalid())? as u32),
                             (ValueFieldKind::UInt32, Value::UInt(value)) => u64::from(u32::try_from(value).map_err(|_| invalid())?),
@@ -4236,7 +4255,7 @@ impl<H: Host> Vm<H> {
                 }
                 let owns_rc = |operand: &Expr| self.expr_type(operand.id).owns_rc_handle();
                 let checked = plan.requires_checked_direct_call() || owns_rc(expr) || plan.operands().any(owns_rc)
-                    || self.project.as_ref().and_then(|p|p.functions.get(&format!("m{target}::{name}"))).is_some_and(|f|crate::ir::delegate::has_typed_boundary(&f.params,&f.ret)||std::iter::once(&f.ret).chain(f.params.iter().map(|(_,ty)|ty)).any(|ty|ty.direct_inline_sum().is_some_and(crate::types::InlineSum::has_nested))||std::iter::once(&f.ret).chain(f.params.iter().map(|(_,ty)|ty)).any(|ty|crate::ir::scoped_callable::ScopedCallableSig::from_type(ty).is_some())||self.project.as_ref().is_some_and(|p|std::iter::once(&f.ret).chain(f.params.iter().map(|(_,ty)|ty)).any(|ty|matches!(ty,Type::Struct(key) if p.value_layout(key).is_some_and(crate::layout::ValueLayout::is_local_wide)))))
+                    || self.project.as_ref().and_then(|p|p.functions.get(&format!("m{target}::{name}"))).is_some_and(|f|crate::ir::delegate::has_typed_boundary(&f.params,&f.ret)||std::iter::once(&f.ret).chain(f.params.iter().map(|(_,ty)|ty)).any(|ty|ty.direct_inline_sum().is_some_and(crate::types::InlineSum::has_nested))||std::iter::once(&f.ret).chain(f.params.iter().map(|(_,ty)|ty)).any(|ty|crate::ir::scoped_callable::ScopedCallableSig::from_type(ty).is_some())||self.project.as_ref().is_some_and(|p|std::iter::once(&f.ret).chain(f.params.iter().map(|(_,ty)|ty)).any(|ty|matches!(ty,Type::Struct(key) if (p.is_private_pod_tree(key)||p.value_layout(key).is_some_and(crate::layout::ValueLayout::is_local_wide))))))
                     || self.project.as_ref().is_some_and(|project| {
                         plan.carries_direct_payload(expr.id, &project.types)
                     });

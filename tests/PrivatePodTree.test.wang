@@ -1,0 +1,38 @@
+// Explicit module-private PascalCase recursive data, natural layout and by-value copy.
+private struct Coord { x:int64; y:float32; }
+private struct Pose { tag:int32; pos:Coord; flags:uint32; }
+private struct Pair { x:uint32; y:uint32; }
+private struct Mid { pair:Pair; ticks:int64; weight:float32; }
+private struct Scene { mid:Mid; tag:int32; }
+var order:int32 = 0;
+fn mark_tag(v:int32)->int32{order=order*10+1;return v;}
+fn mark_x(v:int64)->int64{order=order*10+2;return v;}
+fn mark_y(v:float32)->float32{order=order*10+3;return v;}
+fn mark_flags(v:uint32)->uint32{order=order*10+4;return v;}
+fn make_pose(tag:int32,x:int64,y:float32,flags:uint32)->Pose{
+    return new Pose { flags:mark_flags(flags), pos:new Coord{y:mark_y(y),x:mark_x(x)}, tag:mark_tag(tag) };
+}
+fn copy_coord(value:Coord)->Coord{return new Coord{x:value.x,y:5.5};}
+fn transfer(value:Pose)->Pose{return new Pose{tag:value.tag+1,pos:copy_coord(value.pos),flags:value.flags};}
+fn make_scene()->Scene{return new Scene{mid:new Mid{pair:new Pair{x:4294967295,y:2147483648},ticks:9007199254740993,weight:-0.0},tag:19};}
+fn extract_mid(value:Scene)->Mid{return value.mid;}
+fn move_scene(value:Scene)->Scene{return new Scene{mid:extract_mid(value),tag:20};}
+fn check_pose(){
+    order=0;
+    var current=make_pose(7,-9223372036854775808,-0.0,4294967295);
+    AssertEq(order,1234);
+    const old=current;
+    current=transfer(current);
+    AssertEq(old.tag,7);AssertEq(current.tag,8);
+    AssertEq(old.pos.x,-9223372036854775808);
+    AssertEq(current.pos.x,-9223372036854775808);
+    AssertEq(Math.Float32ToBits(old.pos.y),2147483648);
+    AssertEq(current.pos.y,5.5);
+    AssertEq(current.flags,4294967295);
+    const a=make_scene();const b=move_scene(a);const snapshot=extract_mid(a);
+    AssertEq(a.tag,19);AssertEq(b.tag,20);
+    AssertEq(snapshot.pair.x,4294967295);AssertEq(b.mid.pair.y,2147483648);
+    AssertEq(snapshot.ticks,9007199254740993);AssertEq(b.mid.ticks,9007199254740993);
+    AssertEq(Math.Float32ToBits(b.mid.weight),2147483648);
+}
+@Test fn NestedPrivatePod(){check_pose();}

@@ -264,6 +264,11 @@ impl Parser {
         let mut annotations = self.parse_annotations();
         let is_pub = self.consume_public_modifier();
         annotations.extend(self.parse_annotations());
+        if matches!(self.peek(),TokenKind::Ident(name) if name=="private")&&self.tokens.get(self.pos+1).is_some_and(|t|t.kind==TokenKind::Struct){
+            let private=self.advance().span;
+            if is_pub{self.error(private,"struct cannot be both public and private");}
+            return Some(Item::Struct(self.parse_struct(false,Some(private),annotations)));
+        }
         if self.at_static_global_modifier() { self.advance(); }
         match self.peek().clone() {
             TokenKind::Fn => Some(Item::Fn(self.parse_fn(false, is_pub, annotations))),
@@ -321,7 +326,7 @@ impl Parser {
                 Some(Item::Fn(decl))
             }
             TokenKind::Struct | TokenKind::Class => {
-                Some(Item::Struct(self.parse_struct(is_pub, annotations)))
+                Some(Item::Struct(self.parse_struct(is_pub, None, annotations)))
             }
             TokenKind::Enum => {
                 Some(Item::Enum(self.parse_enum(is_pub, annotations)))
@@ -621,7 +626,7 @@ impl Parser {
         }
     }
 
-    fn parse_struct(&mut self, is_pub: bool, annotations: Vec<Annotation>) -> StructDecl {
+    fn parse_struct(&mut self, is_pub: bool, private:Option<Span>, annotations: Vec<Annotation>) -> StructDecl {
         let is_value = self.at(&TokenKind::Struct);
         let start = if self.at(&TokenKind::Class) {
             self.advance().span
@@ -775,7 +780,8 @@ impl Parser {
         StructDecl {
             name: name.clone(),
             is_value,
-            is_pub: !wide_local && exported_name(&name, is_pub),
+            is_pub: private.is_none() && !wide_local && exported_name(&name, is_pub),
+            is_private:private.is_some(),
             annotations,
             type_params,
             implements,
@@ -783,7 +789,7 @@ impl Parser {
             fields,
             methods,
             associated,
-            span: start.join(end),
+            span: private.unwrap_or(start).join(end),
         }
     }
 

@@ -153,6 +153,8 @@ pub struct FieldLayout {
     // Derived while resolving a nominal child, never from a printed type or hash.
     #[serde(skip)]
     nested_pod: Option<bool>,
+    #[serde(skip)]
+    child_shape:Option<LocalWideShape>,
 }
 
 impl FieldLayout {
@@ -210,15 +212,24 @@ impl ValueLayout {
     pub fn is_local_wide(&self) -> bool { self.local_wide_mask().is_some() }
 
     pub(crate) fn local_wide_mask(&self) -> Option<LocalWideShape> {
-        if !self.fields.iter().all(|field| {
-            field.checked_slot(&field.declared).is_some()
-                && matches!(field.register.kind, ValueFieldKind::Int32 | ValueFieldKind::UInt32
-                    | ValueFieldKind::Float32 | ValueFieldKind::Int64 | ValueFieldKind::UInt64)
-                && field.offset == field.register.words().start as u32 * WORD_BYTES
-                && field.size == field.register.words().len() as u32 * WORD_BYTES
-                && field.nested_pod.is_none() && field.nested_layout_hash.is_none()
-        }) { return None; }
-        checked_wide_scalar_mask(self.fields.iter().map(|f| (f.offset, f.size, f.align)), self.size, self.align)
+        (self.size>16).then(||self.tree_shape()).flatten()
+    }
+
+    /// Complete scalar tree, including every nested payload mask and padding.
+    /// Does not grant a public ABI or include fixed arrays / references.
+    pub(crate) fn tree_shape(&self)->Option<LocalWideShape>{
+        let fields=self.fields.iter().map(|f|{
+            f.checked_slot(&f.declared)?;
+            if f.offset!=f.register.words().start as u32*WORD_BYTES||f.size!=f.register.words().len() as u32*WORD_BYTES{return None;}
+            let child=match f.register.kind{
+                ValueFieldKind::Int32|ValueFieldKind::UInt32|ValueFieldKind::Float32 if f.size==4&&f.align==4=>None,
+                ValueFieldKind::Int64|ValueFieldKind::UInt64 if f.size==8&&f.align==8=>None,
+                ValueFieldKind::Record if f.nested_pod==Some(true)&&f.nested_layout_hash.is_some()=>Some(f.child_shape?),
+                _=>return None,
+            };
+            Some((f.offset,f.size,f.align,child))
+        }).collect::<Option<Vec<_>>>()?;
+        checked_pod_tree_shape(fields,self.size,self.align)
     }
 
     /// Permission to copy checked fields as plain words, not a storage or ABI
@@ -293,7 +304,7 @@ fn resolve_pod<'a>(
 ) -> Result<ValueLayout, String> {
     let def = project.structs.get(key).ok_or("missing value record definition")?;
     let child = resolve(project, def, path)?;
-    if !child.is_pod() {
+    if !child.is_pod() && !child.is_local_wide() {
         return Err(format!("field {field} cannot embed {} record", if child.is_local_wide() { "a wide local" } else { "an owning" }));
     }
     Ok(child)
@@ -312,6 +323,7 @@ fn resolve_fixed<'a>(
         FixedArrayElement::Int64 | FixedArrayElement::UInt64 => (8, 8, None),
         FixedArrayElement::Record(key) => {
             let child = resolve_pod(project, key, field, path)?;
+            if child.size>16{return Err(format!("field {field} cannot embed a wide record in an inline array"));}
             (child.size, child.align, Some(child.fingerprint()))
         }
     };
@@ -345,20 +357,15 @@ fn resolve<'a>(
     if !(1..=MAX_LOCAL_WORDS).contains(&def.fields.len()) {
         return Err("a value struct requires 1 to 8 fields (1 to 4 for the small carrier)".into());
     }
-    let wide = declared_wide_local(def);
-    if wide && (def.is_pub || def.generic_instance.is_some() || !def.type_params.is_empty()
-        || !def.annotations.is_empty() || def.fields.iter().any(|(_, ty, _)|
-            !matches!(ty, Type::Int(IntTy::I32 | IntTy::I64) | Type::UInt(UIntTy::U32 | UIntTy::U64) | Type::Float(FloatTy::F32))))
-    {
-        return Err("wide local value struct requires a non-exported flat declaration of int32/uint32/float32/int64/uint64 scalars, without annotations, nesting or generics".into());
-    }
-    let max_words = if wide { MAX_LOCAL_WORDS } else { MAX_WORDS };
+    let may_wide=tree_decl(def);
+    let max_words=if may_wide{MAX_LOCAL_WORDS}else{MAX_WORDS};
     path.push(&def.key);
     let mut fields = Vec::with_capacity(def.fields.len());
     let mut next_word: usize = 0;
     let mut align_words: usize = 1;
     for (name, ty, _) in &def.fields {
         let mut nested_pod = None;
+        let mut child_shape=None;
         let (kind, size, align, nested_layout_hash) = match ty {
             Type::Int(IntTy::I32) => (ValueFieldKind::Int32, WORD_BYTES, WORD_BYTES, None),
             Type::Int(IntTy::I64) => (ValueFieldKind::Int64, 8, 8, None),
@@ -389,6 +396,7 @@ fn resolve<'a>(
             Type::Struct(key) if project.structs.get(key).is_some_and(|d| d.is_value) => {
                 let child = resolve_pod(project, key, name, path)?;
                 nested_pod = Some(true);
+                child_shape=child.tree_shape();
                 (
                     ValueFieldKind::Record,
                     child.size,
@@ -409,7 +417,7 @@ fn resolve<'a>(
         next_word = next_word.next_multiple_of(field_align);
         let end_word = next_word + (size / WORD_BYTES) as usize;
         if end_word > max_words {
-            if wide {
+            if may_wide {
                 return Err(format!("wide local value struct {} exceeds 32 bytes including alignment at field {name}",def.name));
             }
             if align_words > 1 {
@@ -432,6 +440,7 @@ fn resolve<'a>(
             declared: ty.clone(),
             nested_pod,
             nested_layout_hash,
+            child_shape,
             register: ValueSlot {
                 start: next_word,
                 end: end_word,
@@ -441,12 +450,14 @@ fn resolve<'a>(
         next_word = end_word;
     }
     path.pop();
-    Ok(ValueLayout {
-        // MAX_WORDS is a multiple of every admitted field alignment.
-        size: next_word.next_multiple_of(align_words) as u32 * WORD_BYTES,
-        align: align_words as u32 * WORD_BYTES,
-        fields,
-    })
+    let layout=ValueLayout {
+        size:next_word.next_multiple_of(align_words) as u32*WORD_BYTES,
+        align:align_words as u32*WORD_BYTES,fields,
+    };
+    if layout.size>16&&(!may_wide||layout.tree_shape().is_none()){
+        return Err("wide local value struct requires a private concrete all-scalar POD tree within 32 bytes, without inline arrays, ownership, annotations or generics".into());
+    }
+    Ok(layout)
 }
 
 /// Authenticate the natural flat scalar layout, including padding. Required
@@ -457,6 +468,34 @@ pub(crate) struct LocalWideShape {
     pub(crate) words: usize,
     pub(crate) required: u16,
     pub(crate) pairs: u16,
+}
+pub(crate) fn checked_pod_tree_shape(
+    fields:impl IntoIterator<Item=(u32,u32,u32,Option<LocalWideShape>)>,size:u32,align:u32,
+)->Option<LocalWideShape>{
+    if !(4..=32).contains(&size)||size%4!=0||!matches!(align,4|8){return None;}
+    let (mut end,mut max_align,mut count,mut required,mut pairs)=(0u32,4u32,0usize,0u16,0u16);
+    for(offset,width,field_align,child)in fields{
+        count+=1;
+        if count>MAX_LOCAL_WORDS||!matches!(field_align,4|8)||width==0||width%field_align!=0||offset!=end.next_multiple_of(field_align){return None;}
+        end=offset.checked_add(width)?;if end>size{return None;}
+        max_align=max_align.max(field_align);
+        let (mask,pair)=if let Some(child)=child{
+            if child.words!=width as usize/4||child.required==0||child.required&!((1u16<<child.words)-1)!=0{return None;}
+            (child.required,child.pairs)
+        }else{
+            if !matches!((width,field_align),(4,4)|(8,8)){return None;}
+            ((1u16<<(width/4))-1,if width==8{1}else{0})
+        };
+        let shift=offset/4;
+        let m=mask<<shift;let p=pair<<shift;
+        if required&m!=0||p&!0x55!=0{return None;}
+        required|=m;pairs|=p;
+    }
+    (count>0&&max_align==align&&end.next_multiple_of(max_align)==size).then_some(LocalWideShape{words:size as usize/4,required,pairs})
+}
+fn tree_decl(def:&StructDef)->bool{
+    def.is_value&&!def.is_pub&&def.generic_instance.is_none()&&def.type_params.is_empty()&&def.annotations.is_empty()
+        &&def.fields.iter().all(|(_,ty,_)|matches!(ty,Type::Int(IntTy::I32|IntTy::I64)|Type::UInt(UIntTy::U32|UIntTy::U64)|Type::Float(FloatTy::F32)|Type::Struct(_)))
 }
 pub(crate) fn checked_wide_scalar_mask(
     fields: impl IntoIterator<Item=(u32,u32,u32)>, size: u32, align: u32,
@@ -556,11 +595,37 @@ pub(crate) fn check(project: &mut CheckedProject) -> Vec<Diagnostic> {
             )),
         }
     }
+    let roots=project.value_layouts.iter().filter(|(_,l)|l.is_local_wide()&&l.fields.iter().any(|f|f.register.kind==ValueFieldKind::Record)).map(|(k,_)|k.clone()).collect::<Vec<_>>();
+    let mut pending=roots;let mut trees=std::collections::HashSet::new();
+    while let Some(key)=pending.pop(){
+        if !trees.insert(key.clone()){continue;}
+        let def=&project.structs[&key];
+        if !tree_decl(def)||project.value_layout(&key).and_then(ValueLayout::tree_shape).is_none(){
+            diagnostics.push(Diagnostic::error_code(Some(project.modules[def.module].source.clone()),def.span,"E_VALUE_LAYOUT","private nested POD tree requires private concrete scalar-only descendants"));
+        }
+        for (_,ty,_) in &def.fields{if let Type::Struct(child)=ty{pending.push(child.clone());}}
+    }
+    project.private_pod_tree_types=trees;
+    for def in project.structs.values(){
+        if !project.is_private_pod_tree(&def.key)&&def.fields.iter().any(|(_,ty,_)|match ty{
+            Type::Struct(key)=>project.is_private_pod_tree(key),
+            Type::FixedFieldArray(a)=>matches!(&a.element,FixedArrayElement::Record(key) if project.is_private_pod_tree(key)),
+            _=>false,
+        }){
+            diagnostics.push(Diagnostic::error_code(Some(project.modules[def.module].source.clone()),def.span,"E_VALUE_LAYOUT","private POD tree type cannot enter unrelated record storage"));
+        }
+    }
     // Wide records can cross only an explicitly checked private ordinary by-value call boundary; never expose the storage address through public/global/foreign ABI.
-    let wide = |ty: &Type| matches!(ty, Type::Struct(key) if project.value_layout(key).is_some_and(ValueLayout::is_local_wide));
+    let wide = |ty: &Type| matches!(ty, Type::Struct(key) if project.is_private_pod_tree(key)||project.value_layout(key).is_some_and(ValueLayout::is_local_wide));
     let mut functions: Vec<_> = project.functions.values().collect();
     functions.sort_by(|a, b| a.key.cmp(&b.key));
     for function in functions {
+        if function.is_async{
+            if let Some(mut body)=function.body.clone(){
+                let mut used=false;crate::ast::visit_block_mut(&mut body,&mut |expr|{used|=project.types.get(expr.id as usize).is_some_and(|t|matches!(t,Type::Struct(key) if project.is_private_pod_tree(key)));});
+                if used{diagnostics.push(Diagnostic::error_code(Some(project.modules[function.module].source.clone()),function.span,"E_VALUE_LAYOUT","private POD tree cannot enter async storage"));}
+            }
+        }
         if wide(&function.ret) || function.params.iter().any(|(_, ty)| wide(ty)) {
             let scalar=|ty:&Type|matches!(ty,Type::Bool|Type::Int(_)|Type::UInt(_)|Type::Float(_));
             let private= !function.is_pub && !function.is_async && !function.is_extern && function.body.is_some() &&

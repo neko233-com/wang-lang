@@ -80,7 +80,7 @@
     {
       "id": "types",
       "status": "implementation-gap",
-      "evidence": "Cross-module nominal identity and erased-object rejection; WBC duplicate Reader identity repaired in a5b0787e. Explicit module-private fields 008cb9d9 (strict Mac VM/WBC/native3/3, forged owner/mirror/constructor rejection); verified WBC virtual dispatch a893cd02 (same-name nominal receiver/interface and non-erased arguments/return actual rejection, exact section24). Source Any exact primitive collection certificate aebf5bdb: prior actual checker+VM allowed Array<int64>→Any→Array<bool> mutation corrupt original. Fixed actual strict source VM, core18+descriptor1, embed16 and independent C10/10 on f53016a3/lib88ed8650; exact Array/List/Map/Set/Queue key/element and readonly identity, same-cell Array→List, raw/empty/wrong type failure before effects. WBC no longer emits unverified generic Ref Copy, scalar recovery preserved, native explicit CWANG0 refusal; this is not a three-backend generic restore claim. WBC creation-bound descriptor section28 current actual CLI e9cf3000/libc24ab8f2, strict source/WBC1/1 each unsupported0, core5/adjacent12 + descriptor/forged/weak3 + C10: exact five scalar lanes Array/List/Map/Set/Queue, local fresh origin weak stamp (no caller self-assertion), missing/raw/empty wrong width/key/read-only/stale rejects, bounded contents and marked mutation lanes; rehashed missing/altered opcode marker rejected. Registered native callback counter0 and valid unmarked call1, marked field/global/task transfers fail closed. No broad native/erased nested claim.",
+      "evidence": "Cross-module nominal identity and erased-object rejection; WBC duplicate Reader identity repaired in a5b0787e. Explicit module-private fields 008cb9d9 (strict Mac VM/WBC/native3/3, forged owner/mirror/constructor rejection); verified WBC virtual dispatch a893cd02 (same-name nominal receiver/interface and non-erased arguments/return actual rejection, exact section24). Source Any exact primitive collection certificate aebf5bdb: prior actual checker+VM allowed Array<int64>→Any→Array<bool> mutation corrupt original. Fixed actual strict source VM, core18+descriptor1, embed16 and independent C10/10 on f53016a3/lib88ed8650; exact Array/List/Map/Set/Queue key/element and readonly identity, same-cell Array→List, raw/empty/wrong type failure before effects. WBC no longer emits unverified generic Ref Copy, scalar recovery preserved, native explicit CWANG0 refusal; this is not a three-backend generic restore claim. WBC creation-bound descriptor section28 current actual CLI e9cf3000/libc24ab8f2, strict source/WBC1/1 each unsupported0, core5/adjacent12 + descriptor/forged/weak3 + C10: exact five scalar lanes Array/List/Map/Set/Queue, local fresh origin weak stamp (no caller self-assertion), missing/raw/empty wrong width/key/read-only/stale rejects, bounded contents and marked mutation lanes; rehashed missing/altered opcode marker rejected. Registered native callback counter0 and valid unmarked call1, marked field/global/task transfers fail closed. No broad native/erased nested claim. Explicit contextual private struct preserves PascalCase public default, actual parser/formatter/AST and recursive private POD nominal scope f42dc6e6.",
       "gap": "WBC general collection creation/erasure provenance beyond the exact five-lane local origin contract remains; native needs checked lifetime/provenance carrier before generic Any recovery. Remaining dynamic erasure and verified virtual nominal identity through nested containers and migration identity are real gaps; supported exact concrete signatures do not imply erased ones.",
       "paths": [
         "crates/wang-core/tests/nominal_module_isolation.rs",
@@ -90,7 +90,8 @@
         "crates/wang-cli/tests/cli_tools.rs",
         "crates/wang-cli/tests/wbc_class_narrow_fields.rs",
         "crates/wang-core/tests/private_field_boundary.rs",
-        "crates/wang-core/tests/verified_virtual_dispatch.rs"
+        "crates/wang-core/tests/verified_virtual_dispatch.rs",
+        "crates/wang-core/tests/private_pod_tree.rs"
       ]
     },
     {
@@ -116,8 +117,8 @@
     {
       "id": "layout",
       "status": "implementation-gap",
-      "evidence": "Wide local POD 5–8 scalars (6df86d85), private mixed-width naturally aligned records 20–32 bytes align4/8 (57455f8c, Mac three-lane and Linux x64 static), earlier fixed stride/array and explicit generic records. Private aligned wide POD calls 3798858b with current merged recheck090eaf29 (20–32-byte by-value copy, section21 exact nominal, hidden caller-owned sret). Direct wide generic copy 6ee3421a (strict Mac three lanes1/1, exact private local object ABI).",
-      "gap": "No general arbitrary value record/array/reference/public ABI signoff; nesting and non-Copy ownership beyond proven shapes require verifier/native evidence.",
+      "evidence": "Wide local POD 5–8 scalars (6df86d85), private mixed-width naturally aligned records 20–32 bytes align4/8 (57455f8c, Mac three-lane and Linux x64 static), earlier fixed stride/array and explicit generic records. Private aligned wide POD calls 3798858b with current merged recheck090eaf29 (20–32-byte by-value copy, section21 exact nominal, hidden caller-owned sret). Direct wide generic copy 6ee3421a (strict Mac three lanes1/1, exact private local object ABI). Certified private recursive all-scalar POD tree≤32B with explicit private struct PascalCase, exact nominal DAG/child masks and section33; compilerf42dc6e6 actual Pose32/Mid24→Scene32 strict Mac VM/WBC/stock0 native1/1 each and layout/AST, core3/private unit1/legacy core8+unit3/old narrow WBC1. True private nested pre-tree compiler454d33da rejected >16B; sealed raw/foreign nominal/uninit/padding and forged marker refused.",
+      "gap": "No general arbitrary value record/array/reference/public ABI signoff; certified private nested scalar trees≤32B now supported, but broader fixed arrays, larger and non-Copy ownership beyond proven shapes require verifier/native evidence.",
       "paths": [
         "crates/wang-core/tests/wide_local_value_records.rs",
         "crates/wang-core/tests/explicit_generic_value_records.rs",
@@ -125,7 +126,10 @@
         "crates/wang-cli/tests/nested_value_layout.rs",
         "crates/wang-cli/tests/packed_local_records.rs",
         "crates/wang-core/tests/private_wide_record_boundary.rs",
-        "crates/wang-core/tests/wide_pod_generic_specialization.rs"
+        "crates/wang-core/tests/wide_pod_generic_specialization.rs",
+        "tests/PrivatePodTree.test.wang",
+        "crates/wang-core/tests/private_pod_tree.rs",
+        "crates/wang-cli/tests/private_pod_tree.rs"
       ]
     },
     {

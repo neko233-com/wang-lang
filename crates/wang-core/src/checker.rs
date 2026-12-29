@@ -589,6 +589,7 @@ pub struct CheckedProject {
     pub functions: HashMap<String, FnDef>,
     pub structs: HashMap<String, StructDef>,
     pub(crate) value_layouts: HashMap<String, crate::layout::ValueLayout>,
+    pub(crate) private_pod_tree_types: HashSet<String>,
     pub(crate) packed_records: crate::ir::PackedRecords,
     pub(crate) packed_lists: crate::ir::PackedLists,
     pub(crate) dense_lists: crate::ir::DenseLists,
@@ -686,6 +687,7 @@ impl CheckedProject {
     }
 
     /// Layout verified for the current checked project.
+    pub fn is_private_pod_tree(&self,key:&str)->bool{self.private_pod_tree_types.contains(key)}
     pub fn value_layout(&self, key: &str) -> Option<&crate::layout::ValueLayout> {
         self.value_layouts.get(key)
     }
@@ -2734,6 +2736,7 @@ impl Checker {
             functions: self.functions.clone(),
             structs: self.structs.clone(),
             value_layouts: HashMap::new(),
+            private_pod_tree_types: HashSet::new(),
             packed_records: self.packed_records.clone(),
             packed_lists: self.packed_lists.clone(),
             dense_lists: Default::default(),

@@ -869,7 +869,7 @@ fn build_lib2_inner(
         interface_key: Option<String>,
         module: u32,
     }
-    let wide_types=image.types.iter().filter(|t|t.layout.size_bytes>16&&t.wide_local_mask().is_some()).map(|t|t.id).collect::<std::collections::HashSet<_>>();
+    let wide_types=super::pod_tree::shapes(&image).map_err(|e|e.to_string())?.all.keys().copied().collect::<std::collections::HashSet<_>>();
     let mut plans: Vec<MethodPlan> = Vec::new();
     let mut method_handles: HashMap<String, MethodHandle> = HashMap::new();
 

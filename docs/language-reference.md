@@ -1049,6 +1049,10 @@ fn read_page(path: string) -> Result<bytes, string> {
 
 Actual macOS arm64 CWANG=0 compiler SHA-256 `8fd4d459171bbae00f6918177677572b12f1603884183dc150d3069334be2ca8`: core 2/2 (including forged order/marker/capability and semantic refusal), CLI 1/1 actual VM/WBC/stock native, each 130 repeated exits and capacity checks, deliberate two-finalizer invariant failure each. Separate [cancellation fixture](../tests/fixtures/UsingCancellation.test.wang.txt) actual each 1/1 and all 64 slots reopened. No runtime C or stock asset change; Linux/Windows same-frozen execution pending. See [filesystem protocol](fs.md) and [main fixture](../tests/fixtures/UsingHeldReaders.test.wang.txt).
 
+### 7.9.3 显式模块私有值类型与嵌套 POD
+
+使用 `private struct Coord { x: int64; y: float32; }` 明确声明模块私有 PascalCase 值类型；普通 PascalCase 公开名称规则不变。现有平坦宽值结构之外，可将私有同类值结构递归嵌入私有 POD 树，所有叶为受检 32/64 位整数或 float32，自然对齐最多 8 字节，每个值总布局最多 32 字节、最多 16 层。私有同步普通函数以值传递及返回；原生返回使用既有精确向量或独立对齐栈/sret，WBC 对所有认证节点验证名义、完整初始化和填充（必需 section33），不接受裸同宽记录。公开/extern、全局/类/擦除/集合/任务及 owned 引用仍拒绝，不是任意布局或 C ABI。见 [完整规范及实际验证](private-wide-pod.md#certified-nested-private-pod-trees)。
+
 ## 8. 运算符优先级
 
 按解析爬升顺序，由低到高：

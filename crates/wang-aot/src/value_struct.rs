@@ -74,8 +74,19 @@ impl AotCompiler<'_> {
                 let init = init?;
                 let slot = init.register.ok_or("missing checked wide field layout")?;
                 let range = slot.words();
-                if range.end > words || !matches!(range.len(),1|2) { return Err("invalid wide field interval".into()); }
+                if range.end > words { return Err("invalid wide field interval".into()); }
                 let value = self.expr(builder, state, init.expression)?;
+                if slot.kind==ValueFieldKind::Record{
+                    let child_words=range.len();
+                    let raw_ty=builder.func.dfg.value_type(value);
+                    if (child_words<=4&&raw_ty!=types::I32X4)||(child_words>4&&(raw_ty!=types::I64||self.wide_local_words(init.ty)!=Some(child_words))){return Err("invalid nested POD initializer".into());}
+                    for i in 0..child_words{
+                        let bits=if child_words<=4{builder.ins().extractlane(value,i as u8)}else{builder.ins().load(types::I32,MemFlagsData::new(),value,(i*4)as i32)};
+                        builder.ins().store(MemFlagsData::new(),bits,address,((range.start+i)*4)as i32);
+                    }
+                    continue;
+                }
+                if !matches!(range.len(),1|2){return Err("invalid wide scalar field interval".into());}
                 let bits = match (slot.kind,range.len()) {
                     (ValueFieldKind::Int64 | ValueFieldKind::UInt64,2)
                         if range.start % 2 == 0 && builder.func.dfg.value_type(value) == types::I64 => value,
@@ -180,6 +191,23 @@ impl AotCompiler<'_> {
             let range = slot.words();
             if range.end > words || builder.func.dfg.value_type(packed) != types::I64 {
                 return Err("invalid checked wide field receiver".into());
+            }
+            if slot.kind==ValueFieldKind::Record{
+                let n=range.len();
+                if n<=4{
+                    let mut child=zero_value(builder,types::I32X4);
+                    for (i,word) in range.enumerate(){
+                        let bits=builder.ins().load(types::I32,MemFlagsData::new(),packed,(word*4)as i32);
+                        child=builder.ins().insertlane(child,bits,i as u8);
+                    }
+                    return Ok(child)
+                }
+                let child=self.wide_local_slot(builder,n)?;
+                for (i,word) in range.enumerate(){
+                    let bits=builder.ins().load(types::I32,MemFlagsData::new(),packed,(word*4)as i32);
+                    builder.ins().store(MemFlagsData::new(),bits,child,(i*4)as i32);
+                }
+                return Ok(child)
             }
             if matches!(slot.kind,ValueFieldKind::Int64|ValueFieldKind::UInt64) {
                 if range.len()!=2 || range.start % 2 != 0 { return Err("invalid aligned wide field receiver".into()); }

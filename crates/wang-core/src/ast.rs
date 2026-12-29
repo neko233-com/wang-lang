@@ -90,6 +90,8 @@ pub struct StructDecl {
     /// `struct` stores a copyable record; `class` stores an object reference.
     pub is_value: bool,
     pub is_pub: bool,
+    /// Explicit contextual private struct modifier; ordinary identifiers unchanged.
+    pub is_private: bool,
     pub annotations: Vec<Annotation>,
     pub type_params: Vec<String>,
     pub implements: Vec<String>,

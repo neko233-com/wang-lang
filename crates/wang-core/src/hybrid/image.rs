@@ -512,15 +512,8 @@ impl WangImage {
                 }
             }
         }
-        let mut wide = std::collections::HashSet::new();
-        for t in &self.types {
-            if t.kind == TypeKind::Struct && t.layout.size_bytes > 16 {
-                if t.wide_local_mask().is_none() {
-                    return Err(ImageError::WideLocalRecordBoundary(t.id.0));
-                }
-                wide.insert(t.id);
-            }
-        }
+        let shapes=super::pod_tree::shapes(self)?;
+        let wide=shapes.all.keys().copied().collect::<std::collections::HashSet<_>>();
         fn carries_wide(ty: &TypeRef, wide: &std::collections::HashSet<TypeHandle>) -> bool {
             match ty {
                 TypeRef::Ref(handle) => wide.contains(handle),
@@ -529,7 +522,8 @@ impl WangImage {
             }
         }
         for t in &self.types {
-            if t.fields.iter().any(|field| carries_wide(&field.ty, &wide)) {
+            if t.fields.iter().any(|field| carries_wide(&field.ty, &wide)&&
+                !(shapes.tree.contains(&t.id)&&matches!(field.ty,TypeRef::Ref(child) if shapes.tree.contains(&child)))) {
                 return Err(ImageError::WideLocalRecordBoundary(t.id.0));
             }
             for interface in &t.interfaces {

@@ -25,6 +25,7 @@ pub mod embed_fields;
 #[doc(hidden)]
 pub mod embed_call;
 mod nominal_bound_abi;
+mod pod_tree;
 mod virtual_abi;
 pub mod lower;
 pub mod program;

@@ -505,7 +505,7 @@ pub struct WideLocalRecord {
 impl WideLocalRecord {
     pub(crate) fn new(shape: crate::layout::LocalWideShape) -> Option<Self> {
         let crate::layout::LocalWideShape { words: count, required,pairs }=shape;
-        ((5..=8).contains(&count) && required != 0 && required & !((1u16 << count) - 1) == 0
+        ((1..=8).contains(&count) && required != 0 && required & !((1u16 << count) - 1) == 0
             && pairs & !0x55 == 0 && (pairs | pairs<<1) & !required == 0)
             .then_some(Self { words: [0; 8], initialized: 0, required, pairs, count: count as u8 })
     }
@@ -527,6 +527,35 @@ impl WideLocalRecord {
         self.words[index..index + words.len()].copy_from_slice(words);
         self.initialized |= bits;
         Some(())
+    }
+    fn child_mask(&self,index:usize,shape:crate::layout::LocalWideShape)->Option<u16>{
+        if !(1..=8).contains(&shape.words)||index.checked_add(shape.words)?>self.count as usize{return None;}
+        let range=((1u16<<shape.words)-1)<<index;
+        let mask=shape.required<<index;
+        if self.required&range!=mask||self.pairs&range!=shape.pairs<<index{return None;}
+        Some(mask)
+    }
+    pub(crate) fn set_child_words(&mut self,index:usize,shape:crate::layout::LocalWideShape,words:&[u32])->Option<()>{
+        let mask=self.child_mask(index,shape)?;
+        if words.len()!=shape.words||self.initialized&mask!=0||words.iter().enumerate().any(|(i,w)|shape.required&(1u16<<i)==0&&*w!=0){return None;}
+        self.words[index..index+shape.words].copy_from_slice(words);
+        self.initialized|=mask;Some(())
+    }
+    pub(crate) fn set_child(&mut self,index:usize,shape:crate::layout::LocalWideShape,child:&Self)->Option<()>{
+        if !child.complete()||!child.matches_shape(shape){return None;}
+        self.set_child_words(index,shape,&child.words[..shape.words])
+    }
+    pub(crate) fn child(&self,index:usize,shape:crate::layout::LocalWideShape)->Option<Self>{
+        if !self.complete(){return None;}
+        self.child_mask(index,shape)?;
+        let mut out=Self::new(shape)?;
+        out.words[..shape.words].copy_from_slice(&self.words[index..index+shape.words]);
+        out.initialized=shape.required;
+        out.matches_shape(shape).then_some(out)
+    }
+    pub(crate) fn small_words(&self)->Option<[u32;4]>{
+        if !self.complete()||self.count>4{return None;}
+        Some(self.words[..4].try_into().ok()?)
     }
     pub(crate) fn complete(&self) -> bool { self.initialized == self.required }
     pub(crate) fn matches_shape(&self,shape:crate::layout::LocalWideShape)->bool{

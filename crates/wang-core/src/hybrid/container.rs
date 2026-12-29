@@ -93,6 +93,7 @@ fn using_resource_section(image:&WangImage,program:Option<&WbcProgram>,code:&Cod
     Ok(Some(w.buf))
 }
 const SECTION_PACKED_WBC:u8=32;
+const SECTION_POD_TREE:u8=33;
 const PACKED_WBC_MARKER:&[u8]=b"wang.lexical-packed/1";
 fn packed_wbc_section(image:&WangImage,program:Option<&WbcProgram>,code:&CodeUnit)->Result<Option<Vec<u8>>,Lib2Error>{
     use crate::hybrid::bytecode::*;
@@ -755,7 +756,8 @@ pub struct Lib2Image {
 fn private_wide_pod_section(image:&WangImage)->Result<Option<Vec<u8>>,Lib2Error>{
     use crate::hybrid::abi::AbiType;
     if !image.methods.iter().any(|m|m.has_private_wide_pod_abi()){return Ok(None);}
-    let wide_defs=image.types.iter().filter(|t|t.layout.size_bytes>16&&t.wide_local_mask().is_some()).map(|t|(t.id,t)).collect::<std::collections::HashMap<_,_>>();
+    let checked=super::pod_tree::shapes(image).map_err(|e|Lib2Error::InvalidSchemaIdentities(e.to_string()))?;
+    let wide_defs=image.types.iter().filter(|t|checked.all.contains_key(&t.id)).map(|t|(t.id,t)).collect::<std::collections::HashMap<_,_>>();
     let mut rows=Vec::new();
     for method in &image.methods{
         for (i,ty) in method.abi.params.iter().enumerate().map(|(i,t)|(i as u32,*t)).chain(std::iter::once((u32::MAX,method.abi.ret))){
@@ -772,6 +774,22 @@ fn private_wide_pod_section(image:&WangImage)->Result<Option<Vec<u8>>,Lib2Error>
     w.u32(rows.len().try_into().map_err(|_|Lib2Error::InvalidSchemaIdentities("too many private wide POD ABI rows".into()))?);
     for (method,slot,nominal,size,align,layout) in rows{
         w.u32(method);w.u32(slot);w.u32(nominal);w.u32(size);w.u32(align);w.buf.extend_from_slice(&layout);
+    }
+    Ok(Some(w.buf))
+}
+fn private_pod_tree_section(image:&WangImage)->Result<Option<Vec<u8>>,Lib2Error>{
+    let shapes=super::pod_tree::shapes(image).map_err(|e|Lib2Error::InvalidSchemaIdentities(e.to_string()))?;
+    if shapes.tree.is_empty(){return Ok(None);}
+    let mut defs=image.types.iter().filter(|t|shapes.tree.contains(&t.id)).collect::<Vec<_>>();
+    defs.sort_by_key(|t|t.id.0);
+    let mut w=Writer::new();w.bytes(b"wang.private-pod-tree/1");w.u32(defs.len() as u32);
+    for def in defs{
+        let shape=shapes.all[&def.id];
+        w.u32(def.id.0);w.u32(def.layout.size_bytes);w.u32(def.layout.align_bytes);
+        w.u32(shape.required as u32);w.u32(shape.pairs as u32);w.buf.extend_from_slice(&def.layout_hash);
+        let children=def.fields.iter().filter_map(|f|if let crate::hybrid::image::TypeRef::Ref(child)=f.ty{Some((f.offset,child))}else{None}).collect::<Vec<_>>();
+        w.u32(children.len() as u32);
+        for (offset,child) in children{w.u32(offset);w.u32(child.0);}
     }
     Ok(Some(w.buf))
 }
@@ -1009,6 +1027,10 @@ impl Lib2Image {
             sections.push((SECTION_NESTED_SCALAR_SUM,payload));
         }
 
+        if let Some(section)=private_pod_tree_section(&self.image)?{
+            if self.native_slab.is_some(){return Err(Lib2Error::InvalidSchemaIdentities("private POD tree has no external native slab ABI".into()));}
+            sections.push((SECTION_POD_TREE,section));
+        }
         if self.validate_packed_wbc()?{
             sections.push((SECTION_PACKED_WBC,packed_wbc_section(&self.image,self.program.as_ref(),&self.code)?.expect("verified packed section")));
         }
@@ -1095,9 +1117,10 @@ impl Lib2Image {
         let mut nested_sum_marker=None;
         let mut using_resource_marker=None;
         let mut packed_wbc_marker=None;
+        let mut pod_tree_marker=None;
         let mut private_nominal_marker=None;
         let mut verified_virtual_marker=None;
-        let mut seen = [false; SECTION_PACKED_WBC as usize + 1];
+        let mut seen = [false; SECTION_POD_TREE as usize + 1];
         while r.remaining() > 0 {
             let id = r.u8()?;
             if id == 0 || id as usize >= seen.len() {
@@ -1144,6 +1167,7 @@ impl Lib2Image {
                 SECTION_NESTED_SCALAR_SUM=>nested_sum_marker=Some(payload.to_vec()),
                 SECTION_USING_RESOURCE=>using_resource_marker=Some(payload.to_vec()),
                 SECTION_PACKED_WBC=>packed_wbc_marker=Some(payload.to_vec()),
+                SECTION_POD_TREE=>pod_tree_marker=Some(payload.to_vec()),
                 SECTION_PRIVATE_NOMINAL_BOUND=>private_nominal_marker=Some(payload.to_vec()),
                 SECTION_VERIFIED_VIRTUAL=>verified_virtual_marker=Some(payload.to_vec()),
                 // 可选段：assets 未识别时跳过，不参与校验。
@@ -1313,6 +1337,11 @@ impl Lib2Image {
         let expected_packed=packed_wbc_section(&lib.image,lib.program.as_ref(),&lib.code)?;
         if packed_wbc_marker.as_deref()!=expected_packed.as_deref(){return Err(Lib2Error::InvalidSchemaIdentities("E_PACKED_OWNER: required exact lexical packed marker missing, invalid or unexpected".into()));}
         lib.validate_packed_wbc()?;
+        let expected_tree=private_pod_tree_section(&lib.image)?;
+        if pod_tree_marker.as_deref()!=expected_tree.as_deref()||expected_tree.is_some()&&lib.native_slab.is_some(){
+            return Err(Lib2Error::InvalidSchemaIdentities("E_POD_TREE: required exact nested POD marker missing, invalid or unexpected".into()));
+        }
+
         let expected_nested=nested_scalar_sum_section(&lib.image,lib.program.as_ref(),&lib.code)?;
         if nested_sum_marker.as_deref()!=expected_nested.as_deref()||expected_nested.is_some()&&lib.native_slab.is_some(){return Err(Lib2Error::InvalidSchemaIdentities("E_NESTED_SUM_BOUNDARY: required exact nested scalar sum marker missing, invalid or unexpected".into()));}
         let expected_channel=super::channel_field::section(&lib.image,lib.program.as_ref(),&lib.code)?;
