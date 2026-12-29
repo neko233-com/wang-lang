@@ -27,22 +27,23 @@ $plainDir = NewOut "selfhost-prune-plain"
 $keepExe = Join-Path $keepDir "prune_demo.exe"
 $plainExe = Join-Path $plainDir "prune_demo.exe"
 
-# Referenced module kept: os_user imports os -> 2 modules in the product.
+# Referenced module kept: OsUser imports OperatingSystem -> 2 modules in the product.
 $keep = & $WangBin build-bin "$demo\OsUser.wang" -o $keepDir --backend native --no-plugins 2>&1
 $keepCode = $LASTEXITCODE
-Report ($keepCode -eq 0 -and ($keep -join " ") -match "2 module\(s\)") "referenced module kept: os_user builds, 2 module(s) [$($keep -join ' | ')]"
+Report ($keepCode -eq 0 -and ($keep -join " ") -match "2 module\(s\)") "referenced module kept: OsUser builds, 2 module(s) [$($keep -join ' | ')]"
 
-# Unreferenced / pruned module absent: main has no os reference and --prune=os
+# Unreferenced / pruned module absent: main has no os reference and --prune=package:OperatingSystem
 # still builds -> 1 module in the product.
-$plain = & $WangBin build-bin "$demo\Main.wang" -o $plainDir --backend native --no-plugins --prune=os 2>&1
+$plain = & $WangBin build-bin "$demo\Main.wang" -o $plainDir --backend native --no-plugins --prune=package:OperatingSystem 2>&1
 $plainCode = $LASTEXITCODE
-Report ($plainCode -eq 0 -and ($plain -join " ") -match "1 module\(s\)") "unreferenced module absent: main --prune=os builds, 1 module(s) [$($plain -join ' | ')]"
+Report ($plainCode -eq 0 -and ($plain -join " ") -match "1 module\(s\)") "unreferenced module absent: main --prune=package:OperatingSystem builds, 1 module(s) [$($plain -join ' | ')]"
 
-# Reachable reference to a pruned module must be a compile-time error, not a
+# Imported package exclusion is exact and distinct from a raw intrinsic
+# namespace selector. Reachable reference must be a compile-time error, not a
 # silent link or VM fallback.
-$denied = & $WangBin build-bin "$demo\OsUser.wang" -o $keepDir --backend native --no-plugins --prune=os 2>&1
+$denied = & $WangBin build-bin "$demo\OsUser.wang" -o $keepDir --backend native --no-plugins --prune=package:OperatingSystem 2>&1
 $deniedCode = $LASTEXITCODE
-Report ($deniedCode -ne 0 -and ($denied -join " ") -match "is pruned") "reachable pruned module refused: os_user --prune=os [$($denied -join ' | ')]"
+Report ($deniedCode -ne 0 -and ($denied -join " ") -match "is pruned") "reachable pruned module refused: OsUser --prune=package:OperatingSystem [$($denied -join ' | ')]"
 
 # json is a builtin namespace: prune also refuses the reference explicitly.
 $jsonDenied = & $WangBin build-bin "$demo\JsonUser.wang" -o $keepDir --backend native --no-plugins --prune=json 2>&1

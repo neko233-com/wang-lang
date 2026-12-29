@@ -166,6 +166,16 @@ fresh native processes plus one interpreter run agree on six cases. Script:
 - `check JsonUser.wang --profile nojson` → `[E_MODULE_DENIED]` with span.
 - Artifact sizes: keep 126,976 B vs pruned 125,952 B (delta 1,024 B).
 
+Current canonical policy migration: the fixture admits the imported
+`package:OperatingSystem` and `package:FileSystem` authorities, not native
+`Os` or `Fs` grants. The wrapper prune commands in the script now select
+`--prune=package:OperatingSystem`; raw native `--prune=json` remains unchanged.
+Source-only strict ownership checks on the current Mac compiler verified
+the default wrapper and plain nojson profile, and the expected
+`E_MODULE_DENIED` for the noos wrapper and native Json nojson profile.
+The PE sizes and PASS above are historical; the updated Windows native
+script is not re-run by this source-only migration.
+
 Symbol-level artifact proof is **未验证**: the final Cranelift PE exposes no
 `wang_m<id>_<fn>` symbols or Wang-side `os_args` strings, so module count and
 compile-time refusal are the only solid evidence here. `M5` remains `[partial]`

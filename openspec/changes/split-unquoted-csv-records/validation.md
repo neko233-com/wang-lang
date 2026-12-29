@@ -1,9 +1,9 @@
 ## Planned Windows proof, source-only
 
-Use the exact `main.wang` and `wang.toml` under [csv-plain-without-bytes](../../../tests/fixtures/csv-plain-without-bytes/), plus the exact embedded `csvstream` package. The manifest explicitly denies Bytes. The fixture itself uses no Bytes or Crypto and prints escaped controls through ordinary strings. Build and run it only on the same approved default Windows CLI. A rejection or any output discrepancy fails the proof rather than weakening the policy.
+Use the exact `Main.wang` and `wang.toml` under [csv-plain-without-bytes](../../../tests/fixtures/csv-plain-without-bytes/), plus the exact embedded `CsvStream` package, admitted with `package:CsvStream`. The manifest explicitly denies `Bytes`. The fixture itself uses no Bytes or Crypto and prints escaped controls through ordinary strings. Build and run it only on the same approved default Windows CLI. A rejection or any output discrepancy fails the proof rather than weakening the policy.
 
 - Source: `wang run .` in a fresh directory with the fixture source and pinned manifest.
-- Archive: `wang build-lib . -o app.wanglib`. Assert ordinary ABI 2, exact source bodies for `main.wang` and `deps/pkg0/csvstream.wang`, one `main.wang` → `csvstream` import link, csvstream required, explicit Bytes deny retained. Run `wang run app.wanglib` in a different empty home/directory holding only the archive.
+- Archive: `wang build-lib . -o app.wanglib`. For current source-free WBC, verify the declared archive execution contract and exact required `package:CsvStream` authority, explicit `Bytes` deny retained; do not expect historical source-link archive metadata. Run `wang run app.wanglib` in a different empty home/directory holding only the archive.
 - Native: `wang build . --no-plugins -o native`; inspect the resulting AMD64 PE32+ and run it directly in its own otherwise empty directory. No alternate backend or runtime fallback is evidence.
 - Run `openspec validate split-unquoted-csv-records --strict` only when approved. The unchanged [order report](../../../examples/order_report/README.md) can be a separately approved local source control using only the tracked CSV and private output. The focused proof does not execute illegal Wang programs or rely on process time.
 
@@ -43,3 +43,10 @@ row:🍵A
 ## W75 integrated verification
 
 A fixture-only manifest adjustment explicitly added its seven required names while retaining `deny = ["Bytes"]`. The same CLI produced source, truly source-free ABI 2 and a no-plugins standalone Win64 PE; all application streams matched the independent 432-byte/28-line SHA256 `86818E2A95E0189EBDD71371D74369B8AC66F8662AC3A86F46A48D40EF85B26C`. Archive policy retains case-sensitive `Bytes`; native pruning metadata intentionally reports `bytes`. The original link succeeded but the first wrapper stopped before PE execution because it expected the archive casing. The unchanged PE then ran once in a fresh directory with exit 0, both streams closed, Active0. Confirmation `8189734C8722471FC3A42106225835966527CAEDFCB836E9CA8C36650E2F610E`. Dedicated and canonical strict passed. No order-report rerun, allocation benchmark, byte grant, or streaming Reader behavior change.
+
+
+Current canonical policy migration verified a source-only strict
+ownership check for the same fixture on the Mac compiler, with
+`package:CsvStream` allowed and `Bytes` still denied. The W75 Windows
+archive/PE and output hash above are historical evidence; no new
+Windows native build or replay is claimed here.

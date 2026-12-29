@@ -4,5 +4,5 @@ version = "0.1.0"
 entry = "Main.wang"
 
 [modules]
-allow = ["Assert", "AssertEq", "Io", "List", "Panic", "ToString", "csvstream"]
+allow = ["Assert", "AssertEq", "Io", "List", "Panic", "ToString", "package:CsvStream"]
 deny = ["Bytes"]
