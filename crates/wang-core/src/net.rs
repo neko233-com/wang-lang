@@ -31,6 +31,7 @@ pub struct NetRegistry {
     next: i64,
     handles: HashMap<i64, NetHandle>,
     nonblocking: std::collections::HashSet<i64>,
+    write_shutdown: std::collections::HashSet<i64>,
 }
 
 impl NetRegistry {
@@ -45,6 +46,7 @@ impl NetRegistry {
             next: 1,
             handles: HashMap::new(),
             nonblocking: Default::default(),
+            write_shutdown: Default::default(),
         }
     }
 
@@ -57,6 +59,7 @@ impl NetRegistry {
 
     pub fn close(&mut self, id: i64) -> Result<(), String> {
         self.nonblocking.remove(&id);
+        self.write_shutdown.remove(&id);
         self.handles
             .remove(&id)
             .map(|_| ())
@@ -183,6 +186,16 @@ impl NetRegistry {
     #[cfg(not(any(unix, windows)))]
     pub(crate) fn tcp_open_finish(&mut self, _id: i64) -> i32 { -2 }
 
+    /// Half-close only the send direction. Retain the logical handle and
+    /// its receive direction, with a sticky idempotent success state.
+    pub(crate) fn tcp_shutdown_write(&mut self, id: i64) -> i32 {
+        let Some(NetHandle::TcpStream(stream)) = self.handles.get(&id) else { return -2; };
+        if self.write_shutdown.contains(&id) { return 1; }
+        if stream.shutdown(std::net::Shutdown::Write).is_err() { return -2; }
+        self.write_shutdown.insert(id);
+        1
+    }
+
     /// Bounded advisory readiness for caller-owned 16-byte records.
     #[cfg(any(unix, windows))]
     pub(crate) fn tcp_poll(&self, window: &mut [u8], timeout_ms: i32) -> i32 {
@@ -287,6 +300,8 @@ impl NetRegistry {
     pub fn tcp_send_bytes(&mut self, id: i64, data: &[u8]) -> Result<i32, String> {
         match self.handles.get_mut(&id) {
             Some(NetHandle::TcpStream(stream)) => {
+                if data.is_empty() { return Ok(0); }
+                if self.write_shutdown.contains(&id) { return Err(format!("send direction closed on handle {id}")); }
                 if self.nonblocking.contains(&id) {
                     return match stream.write(&data[..data.len().min(i32::MAX as usize)]) {
                         Ok(n) => Ok(n as i32),

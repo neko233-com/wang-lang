@@ -3486,7 +3486,7 @@ pub fn call_builtin<H: Host>(
         | "Net.TcpSendHex" | "Net.TcpRecv" | "Net.TcpRecvHex" | "Net.UdpBind"
         | "Net.UdpSend" | "Net.UdpRecv" | "Net.Close" | "Net.SetTimeout" | "Net.LocalAddr"
         | "Net.PeerAddr" | "Net.TcpSendBytes" | "Net.TcpRecvInto" | "Net.UdpSendBytes"
-        | "Net.UdpRecvInto" | "Net.TcpSetNonblocking" | "Net.TryTcpOpen" | "Net.TryTcpRecvInto" | "Net.TryTcpSendWindow" | "Net.TcpPoll" | "Net.TryTcpOpenStart" | "Net.TryTcpOpenFinish" => net_call(vm, name, &args, module, span),
+        | "Net.UdpRecvInto" | "Net.TcpSetNonblocking" | "Net.TryTcpOpen" | "Net.TryTcpRecvInto" | "Net.TryTcpSendWindow" | "Net.TcpPoll" | "Net.TryTcpOpenStart" | "Net.TryTcpOpenFinish" | "Net.TryTcpShutdownWrite" => net_call(vm, name, &args, module, span),
         "WebsocketConnect" | "WebsocketListen" | "WebsocketAccept" | "WebsocketSend" | "WebsocketRecv" | "WebsocketDisconnect" => {
             net_call(vm, name, &args, module, span)
         }
@@ -8146,6 +8146,10 @@ pub(crate) fn net_call_registry(
             let addr = as_str(&arg(args, 0, module, span)?, module, span)?;
             let ms = as_i64(&arg(args, 1, module, span)?, module, span)?;
             Ok(Value::Int(i32::try_from(ms).map(|ms| net.tcp_open_start(&addr, ms)).unwrap_or(-2)))
+        }
+        "Net.TryTcpShutdownWrite" => {
+            let id = as_i64(&arg(args, 0, module, span)?, module, span)?;
+            Ok(Value::Int(i64::from(net.tcp_shutdown_write(id))))
         }
         "Net.TryTcpOpenFinish" => {
             let id = as_i64(&arg(args, 0, module, span)?, module, span)?;

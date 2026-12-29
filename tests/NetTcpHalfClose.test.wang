@@ -1,0 +1,62 @@
+// Both transport directions remain independent through a graceful write FIN.
+@Test
+fn TcpHalfClose() {
+    const listener = Net.TcpListen("127.0.0.1:0");
+    const address = Net.LocalAddr(listener);
+    AssertEq(Net.TryTcpShutdownWrite(listener), -2);
+    AssertEq(Net.TryTcpShutdownWrite(0), -2);
+    const client = Net.TryTcpOpenStart(address, 2000);
+    Assert(client > 0);
+    AssertEq(Net.TryTcpShutdownWrite(client), -2);
+    var state = 0;
+    var checks = 0;
+    while (state == 0 && checks < 200) {
+        state = Net.TryTcpOpenFinish(client);
+        checks += 1;
+        if (state == 0) { Time.SleepMs(1); }
+    }
+    AssertEq(state, 1);
+    const peer = Net.TcpAccept(listener);
+    Net.SetTimeout(peer, 2000);
+    Net.SetTimeout(client, 2000);
+    const data = Bytes.New(4);
+    data[0] = 65;
+    AssertEq(Net.TryTcpSendWindow(client, data, 0, 1), 1);
+    AssertEq(Net.TryTcpShutdownWrite(client), 1);
+    AssertEq(Net.TryTcpShutdownWrite(client), 1);
+    AssertEq(Net.TryTcpSendWindow(client, data, 0, 1), -2);
+    AssertEq(Net.TryTcpRecvInto(peer, data, 1, 1), 1);
+    AssertEq(data[1], 65);
+    AssertEq(Net.TryTcpRecvInto(peer, data, 1, 1), 0);
+    data[2] = 90;
+    AssertEq(Net.TryTcpSendWindow(peer, data, 2, 1), 1);
+    AssertEq(Net.TryTcpShutdownWrite(peer), 1);
+    AssertEq(Net.TryTcpShutdownWrite(peer), 1);
+    var readCount = -1;
+    checks = 0;
+    while (readCount == -1 && checks < 200) {
+        readCount = Net.TryTcpRecvInto(client, data, 3, 1);
+        checks += 1;
+        if (readCount == -1) { Time.SleepMs(1); }
+    }
+    AssertEq(readCount, 1);
+    AssertEq(data[3], 90);
+    readCount = -1;
+    checks = 0;
+    while (readCount == -1 && checks < 200) {
+        readCount = Net.TryTcpRecvInto(client, data, 3, 1);
+        checks += 1;
+        if (readCount == -1) { Time.SleepMs(1); }
+    }
+    AssertEq(readCount, 0);
+    AssertEq(Net.TryTcpShutdownWrite(client), 1);
+    Net.Close(client);
+    AssertEq(Net.TryTcpShutdownWrite(client), -2);
+    Net.Close(peer);
+    AssertEq(Net.TryTcpShutdownWrite(peer), -2);
+    Net.Close(listener);
+    const udp = Net.UdpBind("127.0.0.1:0");
+    AssertEq(Net.TryTcpShutdownWrite(udp), -2);
+    Net.Close(udp);
+}
+fn main() { TcpHalfClose(); Io.Println("tcp half-close passed"); }

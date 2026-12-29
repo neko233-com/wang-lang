@@ -38,6 +38,12 @@ Focused verification / 定向验证: macOS arm64 VM/native 2/2 each; strict sing
 
 Focused verification / 定向验证: macOS arm64 VM/native 2/2 each, strict ownership check clean; static Linux x64 fixture executes in cached Kiri with no external network; Windows x64 PE cross-link only. [NetAsyncConnect.test.wang](../tests/NetAsyncConnect.test.wang).
 
+## TCP write half-close / TCP 写半关闭
+
+`Net.TryTcpShutdownWrite(handle: int64) -> int32` sends a graceful write-direction FIN on an established TCP stream, leaving its receive direction and owning logical handle intact. `1` is success and is sticky for repeat calls on that handle; `-2` is invalid, pending/failed, non-TCP, closed, or OS failure. Nonempty writes subsequently fail (`TryTcpSendWindow` returns -2); reads can still return peer response data and finally EOF. An empty send is not evidence of liveness. Serialize operations per socket owner, then call `Net.Close` exactly once when both directions are finished. This is TCP half-close, not TLS close-notify.
+
+Mac arm64 strict check + actual source VM/WBC/native fixture [NetTcpHalfClose.test.wang](../tests/NetTcpHalfClose.test.wang) covers pending/listener/UDP/stale IDs, repeated write FIN, post-FIN write refusal, peer EOF, reverse byte transfer and reverse EOF, bounded read waits. Windows x64 PE cross-link uses refreshed source-marked deterministic Types COFF, import `ws2_32.dll!shutdown`; no Win64 execution claim. The separate Result-returning `TryTcpSend` rejection after FIN was checked on source VM/native, not WBC (unrelated current host Result lowering limitation).
+
 ## 文件异步操作
 
 受信任的 `wang run --service` 提供 `Sys.Aio`。传入 JSON 对象，`op` 可取 `read`、`stat` 或 `write`。立即返回含随机 job 的票据，调用方可继续处理其他请求。提交被拒绝时返回 null。

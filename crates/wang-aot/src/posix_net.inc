@@ -21,6 +21,7 @@ typedef struct PxSocket {
     int fd;
     enum PxSocketKind kind;
     int64_t deadline_ms;
+    int write_shutdown;
 } PxSocket;
 static pthread_mutex_t pn_guard = PTHREAD_MUTEX_INITIALIZER;
 static PxSocket *pn_list;
@@ -45,7 +46,7 @@ static int64_t pn_register_deadline(int fd, enum PxSocketKind kind, int trap, in
     if (!s) { close(fd); return trap ? pn_fail("net: cannot allocate handle") : -2; }
     pthread_mutex_lock(&pn_guard);
     int64_t id = ++pn_next;
-    *s = (PxSocket){pn_list, id, fd, kind, deadline_ms};
+    *s = (PxSocket){pn_list, id, fd, kind, deadline_ms, 0};
     pn_list = s;
     pthread_mutex_unlock(&pn_guard);
     return id;
@@ -525,6 +526,18 @@ slot_t wang_posix_net(int64_t op, slot_t a, slot_t b, slot_t c) {
         case T_SYS_NET_TRY_OPEN: return pn_try_open(a, b);
         case T_SYS_NET_TRY_OPEN_START: return pn_try_open_start(a, b);
         case T_SYS_NET_TRY_OPEN_FINISH: return pn_try_open_finish(a);
+        case T_SYS_NET_TRY_SHUTDOWN_WRITE: {
+            pthread_mutex_lock(&pn_guard);
+            PxSocket *s = pn_list;
+            while (s && s->id != a) s = s->next;
+            slot_t result = -2;
+            if (s && s->kind == PX_STREAM && (s->write_shutdown || shutdown(s->fd, SHUT_WR) == 0)) {
+                s->write_shutdown = 1;
+                result = 1;
+            }
+            pthread_mutex_unlock(&pn_guard);
+            return result;
+        }
         case T_SYS_NET_CONNECT: case T_SYS_NET_LISTEN: case T_SYS_NET_UDP_BIND: {
             enum PxSocketKind kind = op == T_SYS_NET_CONNECT ? PX_STREAM :
                 op == T_SYS_NET_LISTEN ? PX_LISTENER : PX_UDP;

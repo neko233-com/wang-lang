@@ -6353,6 +6353,7 @@ enum {
     T_SYS_NET_TRY_OPEN_START = 71,
     T_SYS_NET_TRY_OPEN_FINISH = 72,
     T_SYS_FS_WRITE_TEXT_NEW_ATOMIC = 73,
+    T_SYS_NET_TRY_SHUTDOWN_WRITE = 74,
     /* Direct legacy `Os.*` / `Fs.*` builtins: raw Wang values, trap on failure. */
     T_DIRECT_OS_PLATFORM = 217,
     T_DIRECT_OS_GETENV,
@@ -6428,6 +6429,7 @@ extern int WSAGetLastError(void);
 extern int ioctlsocket(t_u64, long, unsigned long *);
 extern unsigned long long socket(int af, int type, int protocol);
 extern int closesocket(unsigned long long s);
+extern int shutdown(unsigned long long s, int how);
 extern int connect(unsigned long long s, const void *name, int namelen);
 extern int send(unsigned long long s, const char *buf, int len, int flags);
 extern int recv(unsigned long long s, char *buf, int len, int flags);
@@ -6464,6 +6466,7 @@ typedef struct TNetHandle {
     t_u64 socket;
     enum TNetKind kind;
     int nonblocking;
+    int write_shutdown;
     t_u64 deadline_ms;
 } TNetHandle;
 
@@ -6506,6 +6509,7 @@ static int64_t t_net_add_deadline(t_u64 socket, enum TNetKind kind, t_u64 deadli
     entry->socket = socket;
     entry->kind = kind;
     entry->nonblocking = kind == TN_PENDING;
+    entry->write_shutdown = 0;
     entry->deadline_ms = deadline_ms;
     entry->next = t_net_handles;
     t_net_handles = entry;
@@ -8393,6 +8397,19 @@ slot_t wang_win_net(int64_t op, slot_t a, slot_t b, slot_t c) {
     t_sys_wstr *sa = t_sys_arg_str(a);
     t_sys_wstr *sb = t_sys_arg_str(b);
     t_sys_wstr *sc = t_sys_arg_str(c);
+    if (op == T_SYS_NET_TRY_SHUTDOWN_WRITE) {
+        AcquireSRWLockExclusive(&t_net_lock);
+        TNetHandle *entry = t_net_handles;
+        while (entry && entry->id != a) entry = entry->next;
+        slot_t result = -2;
+        if (entry && entry->kind == TN_STREAM &&
+            (entry->write_shutdown || shutdown(entry->socket, 1 /* SD_SEND */) == 0)) {
+            entry->write_shutdown = 1;
+            result = 1;
+        }
+        ReleaseSRWLockExclusive(&t_net_lock);
+        return result;
+    }
     if (op == T_SYS_NET_TRY_OPEN_FINISH) {
         AcquireSRWLockExclusive(&t_net_lock);
         TNetHandle *entry = t_net_handles;
