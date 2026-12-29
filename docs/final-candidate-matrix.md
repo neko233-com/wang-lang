@@ -42,9 +42,9 @@ Command: `pwsh -NoProfile -File scripts/verify-main.ps1 -Stable -Jobs 2 -CargoJo
 
 ### wbc-root-parity
 
-implementation-gap. Existing catalog/full stdlib covers annotated stdlib suites and exact focused WBC executable fixtures; examples corpus includes lowering-only coverage. Raw pointer suites deliberately refuse WBC. No present complete root @Test source/native/WBC differential runner; do not count lowering or VM fallback as strict WBC execution. Extend a checked test-discovery/runner path, retain explicit unsupported evidence.
+runner-implemented-await-frozen-candidate. Existing catalog/full stdlib covers annotated stdlib suites and exact focused WBC executable fixtures; examples corpus includes lowering-only coverage. Raw pointer suites deliberately refuse WBC. Actual `wang test PATH --wbc --strict --result-json` uses checked IDs, complete bytecode only and bounded per-case process isolation; focused Mac CLI 4/4 plus VM JSON 9/9. Root same-candidate whole-corpus VM/native/WBC differential, exact unsupported policy and actual Windows/Linux runner remain pending. Do not count lowering or VM fallback as strict WBC execution.
 
-Evidence: [crates/wang-core/tests/wbc_builtin_suites.rs](../crates/wang-core/tests/wbc_builtin_suites.rs), [crates/wang-cli/tests/wbc_examples_corpus.rs](../crates/wang-cli/tests/wbc_examples_corpus.rs), [crates/wang-cli/tests/cli_tools.rs](../crates/wang-cli/tests/cli_tools.rs)
+Evidence: [crates/wang-cli/tests/wbc_test_runner.rs](../crates/wang-cli/tests/wbc_test_runner.rs), [crates/wang-core/tests/wbc_builtin_suites.rs](../crates/wang-core/tests/wbc_builtin_suites.rs), [crates/wang-cli/tests/wbc_examples_corpus.rs](../crates/wang-cli/tests/wbc_examples_corpus.rs), [crates/wang-cli/tests/cli_tools.rs](../crates/wang-cli/tests/cli_tools.rs)
 
 ### linux-x64
 

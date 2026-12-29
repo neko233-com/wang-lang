@@ -63,6 +63,7 @@ mod run_batch_watch;
 mod run_start;
 mod test_list;
 mod test_result;
+mod wbc_test;
 mod diagnostic_explain;
 mod changelog;
 mod layout_diff;
@@ -524,7 +525,7 @@ enum Command {
         /// Compact output for --list.
         #[arg(long, requires = "list")]
         json: bool,
-        /// Reject empty runs and unsupported native files.
+        /// Reject empty runs and unsupported compiled test cases.
         #[arg(long)]
         strict: bool,
         /// Only print failures and the final summary.
@@ -548,6 +549,12 @@ enum Command {
         /// constructs are counted as unsupported, not failures.
         #[arg(long)]
         native: bool,
+        /// Execute checked tests from complete WBC images (no source or AOT fallback).
+        #[arg(long, conflicts_with_all = ["native", "list", "list_groups", "workspace_member", "all"])]
+        wbc: bool,
+        /// WBC test execution limit per case, excluding compilation (default 60s).
+        #[arg(long, requires = "wbc")]
+        wbc_timeout_ms: Option<std::num::NonZeroU64>,
         /// Win64 native tests only: override the 60-second execution limit per file, excluding queue and AOT.
         #[arg(long, requires = "native", conflicts_with_all = ["list", "list_groups"],
             hide = !cfg!(all(windows, target_arch = "x86_64")))]
@@ -560,10 +567,13 @@ enum Command {
         profile: Option<String>,
         /// Emit one executed-test result document (`wang-tests-result/1`) to
         /// stdout. The existing `--json` flag only lists declarations; this
-        /// flag really runs the selected test functions on the VM.
+        /// flag really runs the selected test functions on the VM or WBC.
         #[arg(long, conflicts_with_all = ["list", "list_groups", "native", "workspace_member", "all"])]
         result_json: bool,
     },
+    /// Internal isolated child for the checked WBC test runner.
+    #[command(hide = true)]
+    WbcTestChild { archive: PathBuf, handle: u32 },
     /// Run a task from wang.tasks.toml (Taskfile-style CI shortcuts).
     Task {
         /// Task name; omit to list tasks.
@@ -1001,6 +1011,18 @@ fn main() {
             }
             Ok(())
         }
+        Command::Test {
+            path, filter, group, profile, wbc: true, wbc_timeout_ms, jobs, strict,
+            result_json, verbose, quiet, ..
+        } => {
+            test_result::run_wbc(
+                &path, filter.as_deref(), group.as_deref(), profile.as_deref(),
+                strict, jobs, Duration::from_millis(wbc_timeout_ms.map_or(60_000, |ms| ms.get())),
+                result_json, verbose, quiet,
+            );
+            Ok(())
+        }
+        Command::WbcTestChild { archive, handle } => wbc_test::run_child(&archive, handle),
         Command::Test {
             path, filter, group, profile, result_json: true, ..
         } => {

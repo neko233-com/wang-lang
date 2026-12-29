@@ -17,7 +17,7 @@ Wang CLI 默认输出面向人类可读；给 Agent/CI 的操作使用单份带 
 | 精确符号上下文 | `wang refactor context . --file Main.wang --at-byte 42` | `wang-refactor-context/1`；单次返回声明与受限直接调用源码、快照 ID、遗漏数量；不执行、不写入 |
 | 批量精确上下文 | `wang refactor context-batch . --site Main.wang:42 --site Logic.wang:3` | `wang-refactor-context-batch/1`；共同快照、共享源码预算、失败不返回部分结果 |
 | 语义重命名计划 | `wang refactor find-usages ...`、`rename ...`、`rename-patch ... --multi-file` | `wang-refactor-*/1`；先校验快照摘要，只读计划/补丁，不写源码 |
-| 测试发现/结果 | `wang test PATH --list --json`、`wang test PATH --result-json` | 机器可读测试清单与执行结果 |
+| 测试发现/结果 | `wang test PATH --list --json`、`wang test PATH --result-json`、`wang test PATH --wbc --strict --result-json` | 同一检查发现身份；实际 VM / WBC 独立执行结果 |
 | 性能/分析 | `wang pprof PATH --json`、`wang analysis PATH --json` | `wang-pprof/1` / `wang-analysis/1`（解释器范围） |
 | 包依赖原因 | `wang package-graph . --why-package vendor/Common --max-incoming 16 --json` | `wang-package-why/1`；精确包根、最短导入路径、限额入边；不执行或访问远端 |
 | 包图/构建计划 | `wang package-graph PATH --json`、`wang build . --all --out dist --plan --profile local` | 只读检查，不执行钩子/Git/构建；计划输出 `wang-build-plan/1` |
@@ -62,3 +62,11 @@ wang package-graph . --why-package vendor/Common --max-incoming 16 --json
 Select the exact application-relative package root from the existing checked local graph (not the display name). Return one shortest import-hop route from the entry, with deterministic alias ordering on ties, module/package IDs, package-relative files, package name/version and consumed lock hash. Count all incoming declared package edges from other packages while retaining at most 0–64 entries (default 16) with omission counts; a route over 64 hops is explicitly refused. Unknown, ambiguous, unreachable or invalid roots refuse rather than approximate. The graph IDs are query-specific, not persistent identities. No extra source graph is loaded, no code executes, and no remote/package cache is acquired. This is the existing local graph lane, not a whole-repository/external-package semantic index; it cannot be combined with portable/declarations output.
 
 精确按应用相对包根定位，不按同名展示名猜测。输出一条最短受检导入路径（并列按别名排序）、模块/包 ID、文件，以及所有声明入边数量与有限条目。不存在、歧义、不可达或超限均拒绝；不执行、不联网、不改源码或缓存，不把本次图编号当持久身份。
+
+## Executed WBC test results / WBC 实际测试
+
+`wang test PATH [FILTER] --wbc --strict --result-json -j 2` checks and discovers the same cases as VM `--result-json`, including module-distinct identical names. It builds one complete WBC archive per selected file, resolves exact checked module/method identities, and executes each runnable case in a fresh CLI child. The JSON scope is `executed-wbc-tests` and the schema stays `wang-tests-result/1`; compare `file + module + name`, not elapsed time. Program `main` and lifecycle hooks are not invoked, matching the existing VM result query. WBC initialization still occurs normally. No source or native carrier/fallback is allowed.
+
+A whole-image `E_WBC_INCOMPLETE` is explicit `unsupported` for runnable selected cases (including when an unselected function blocks a complete image). Other build/verifier/load/runtime failures are failures, not unsupported. `--strict` rejects unsupported cases and zero executed cases; non-strict unsupported is never counted as passed. Files remain ordered by discovery and cases by name/module. Local test file/directory only; workspace member, `--all`, listing and native modes conflict. File-level workers are capped at 8; one WBC image is shared for the cases in each file. Per-case child timeout defaults to 60 seconds (override with `--wbc-timeout-ms`); stdout and stderr each cap at 1 MiB, exceeding the cap fails the case. Captured output is not a separate ordered cross-stream event log. JSON still retains all selected case records: choose affected subsets during development. Win64 uses the existing supervised Job capture; actual new runner evidence is macOS, Windows/Linux runner execution pending. The child is not a security sandbox for untrusted tests.
+
+该命令只执行完整经验证的 WBC；不回退到源码解释器或原生代码。独立子进程隔离直接输出、全局变量和任务，使用相同文件/模块/测试函数身份，对同一候选做差分。原始指针等尚未支持构造如实报告 unsupported，不当通过；严格模式拒绝。仍需在最终冻结候选真实运行完整根测试语料并比较 VM/native/WBC，不能将局部通过当全量签收。

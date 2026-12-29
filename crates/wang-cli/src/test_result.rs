@@ -2,7 +2,7 @@
 //!
 //! Unlike the declaration-only `--list --json` manifest (`wang-tests/1`), this
 //! path really loads each selected `*.test.wang` file and runs its `@Test`
-//! functions on the reference VM. The single result document is written to
+//! functions on the reference VM or strict WBC image. The single result document is written to
 //! stdout; runner progress and captured test output never leak onto stdout
 //! outside the JSON fields. A non-zero exit code reports build errors or
 //! failed cases. Discovery/check diagnostics are serialized through the
@@ -16,7 +16,8 @@
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+use crate::wbc_test::Prepared;
 
 use wang_core::driver::build_project;
 use wang_core::host::BufferHost;
@@ -87,16 +88,53 @@ pub fn run(
     profile: Option<&str>,
     compact: bool,
 ) {
-    let outcome = collect(root, filter, group, profile);
+    let outcome = collect(root, filter, group, profile, None);
     let failed = match &outcome {
         Ok(doc) => doc["ok"] != json!(true),
         Err(_) => true,
     };
-    let doc = outcome.unwrap_or_else(|diagnostics| failure_document(&diagnostics));
+    let doc = outcome.unwrap_or_else(|diagnostics| failure_document(&diagnostics, false));
     print_document(doc, compact);
     if failed {
         std::process::exit(1);
     }
+}
+
+pub fn run_wbc(
+    root: &Path, filter: Option<&str>, group: Option<&str>, profile: Option<&str>,
+    strict: bool, jobs: usize, timeout: Duration, json_output: bool, verbose: bool, quiet: bool,
+) {
+    let outcome = collect(root, filter, group, profile, Some((strict, jobs, timeout)));
+    let failed = outcome.as_ref().map_or(true, |doc| doc["ok"] != json!(true));
+    let doc = outcome.unwrap_or_else(|diags| failure_document(&diags, true));
+    if json_output {
+        print_document(doc, false);
+    } else {
+        if let Some(files) = doc["files"].as_array() {
+            for file in files {
+                for case in file["cases"].as_array().into_iter().flatten() {
+                    if quiet && case["status"] == "pass" && !verbose { continue; }
+                    println!("{} {}::{}: {}", case["status"].as_str().unwrap_or("?"),
+                        file["file"].as_str().unwrap_or("?"), case["name"].as_str().unwrap_or("?"),
+                        if case["status"] == "pass" { "WBC" } else { case["status"].as_str().unwrap_or("?") });
+                    if verbose || case["status"] == "fail" || case["status"] == "unsupported" {
+                        if let Some(output) = case["output"].as_str() { if !output.is_empty() { print!("{output}"); } }
+                        if let Some(diags) = case["diagnostics"].as_array() {
+                            for diag in diags { eprintln!("{}", diag["message"].as_str().unwrap_or("?")); }
+                        }
+                    }
+                }
+                if let Some(diags) = file["diagnostics"].as_array() {
+                    for diag in diags { eprintln!("{}", diag["message"].as_str().unwrap_or("?")); }
+                }
+            }
+        }
+        for diag in doc["diagnostics"].as_array().into_iter().flatten() {
+            eprintln!("{}", diag["message"].as_str().unwrap_or("?"));
+        }
+        println!("WBC test result: {}", doc["counts"]);
+    }
+    if failed { std::process::exit(1); }
 }
 
 fn collect(
@@ -104,6 +142,7 @@ fn collect(
     filter: Option<&str>,
     group: Option<&str>,
     profile: Option<&str>,
+    wbc: Option<(bool, usize, Duration)>,
 ) -> Result<Value, Vec<Diagnostic>> {
     let selected = testing::preflight_test_files(root, None)
         .map_err(|error| plain(error.into_message()))?;
@@ -113,8 +152,16 @@ fn collect(
     let mut totals = Totals { files: selected.len(), ..Totals::default() };
     let mut any_failed = false;
 
-    for entry in selected {
-        let (row, failed) = run_file(&entry, filter, profile);
+    let reports = if let Some((strict, jobs, timeout)) = wbc {
+        let paths: Vec<_> = selected.iter().map(|entry| entry.path.clone()).collect();
+        let entries: std::collections::BTreeMap<_, _> = selected.iter().map(|entry| (entry.path.clone(), entry)).collect();
+        testing::parallel_files(&paths, jobs.clamp(1, 8), |path| {
+            run_file(entries[path], filter, profile, Some((strict, timeout)))
+        }).map_err(plain)?.into_iter().map(|(_, row)| row).collect::<Vec<_>>()
+    } else {
+        selected.iter().map(|entry| run_file(entry, filter, profile, None)).collect()
+    };
+    for (row, failed) in reports {
         any_failed |= failed;
         totals.passed += row.counts.passed;
         totals.failed += row.counts.failed;
@@ -124,17 +171,22 @@ fn collect(
         files.push(row);
     }
 
+    let mut diagnostics = Vec::new();
+    if wbc.is_some_and(|(strict, _, _)| strict) && totals.passed + totals.failed == 0 {
+        any_failed = true;
+        diagnostics = crate::inspect::query_diagnostics(&plain("strict WBC test run has no executed cases"));
+    }
     Ok(json!({
         "format": FORMAT,
         "ok": !any_failed,
         "host": std::env::consts::OS,
-        "scope": "executed-vm-tests",
+        "scope": if wbc.is_some() { "executed-wbc-tests" } else { "executed-vm-tests" },
         "root": root.display().to_string(),
         "filter": filter,
         "group": group,
         "counts": totals,
         "files": files,
-        "diagnostics": [],
+        "diagnostics": diagnostics,
     }))
 }
 
@@ -142,6 +194,7 @@ fn run_file(
     entry: &SelectedTestFile,
     filter: Option<&str>,
     profile: Option<&str>,
+    wbc: Option<(bool, Duration)>,
 ) -> (FileRow, bool) {
     let project = match Project::discover(&entry.path) {
         Ok(project) => project,
@@ -173,7 +226,7 @@ fn run_file(
         return (row, true);
     }
 
-    let build = match build_project(&project, profile) {
+    let mut build = match build_project(&project, profile) {
         Ok(build) => build,
         Err(diagnostics) => {
             let row = FileRow {
@@ -221,8 +274,24 @@ fn run_file(
     let mut counts = CaseCounts::default();
     let mut file_failed = false;
 
+    let prepared = wbc.filter(|_| cases.iter().any(|case| case.skip_reason.is_none()))
+        .map(|_| Prepared::build(&mut build, &cases));
     for case in cases {
-        let row = run_case(&build.program, build.allowed_modules.as_ref(), &case);
+        let row = if case.skip_reason.is_some() || prepared.is_none() {
+            run_case(&build.program, build.allowed_modules.as_ref(), &case)
+        } else {
+            let started = Instant::now();
+            let (status, output, diagnostic) = match prepared.as_ref().unwrap() {
+                Ok(prepared) => prepared.run(&case, wbc.unwrap().1),
+                Err(error) => (if error.unsupported { "unsupported" } else { "fail" },
+                    String::new(), Some(error.message.clone())),
+            };
+            CaseRow {
+                name: case.name.clone(), module: case.module, platform: case.platform.clone(),
+                status, elapsed_ms: started.elapsed().as_millis(), skip_reason: None, output,
+                diagnostics: diagnostic.map(|message| crate::inspect::query_diagnostics(&plain(message))).unwrap_or_default(),
+            }
+        };
         match row.status {
             "pass" => counts.passed += 1,
             "fail" => {
@@ -230,13 +299,17 @@ fn run_file(
                 file_failed = true;
             }
             "skip" => counts.skipped += 1,
-            _ => unreachable!("case status is pass, fail or skip"),
+            "unsupported" => {
+                counts.unsupported += 1;
+                file_failed |= wbc.is_some_and(|(strict, _)| strict);
+            }
+            _ => unreachable!("unknown test case status"),
         }
         counts.total += 1;
         rows.push(row);
     }
 
-    let status = if file_failed { "fail" } else { "pass" };
+    let status = if counts.failed > 0 { "fail" } else if counts.unsupported > 0 { "unsupported" } else if file_failed { "fail" } else { "pass" };
     (
         FileRow {
             file: entry.file.clone(),
@@ -297,12 +370,12 @@ fn run_case(
     }
 }
 
-fn failure_document(diagnostics: &[Diagnostic]) -> Value {
+fn failure_document(diagnostics: &[Diagnostic], wbc: bool) -> Value {
     json!({
         "format": FORMAT,
         "ok": false,
         "host": std::env::consts::OS,
-        "scope": "executed-vm-tests",
+        "scope": if wbc { "executed-wbc-tests" } else { "executed-vm-tests" },
         "root": Value::Null,
         "filter": Value::Null,
         "group": Value::Null,
