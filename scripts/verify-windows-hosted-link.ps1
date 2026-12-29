@@ -4,7 +4,7 @@ param([Parameter(Mandatory)][string]$Wang)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 if (!$IsWindows -or [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -ne 'X64') {
-    throw 'Windows x64 with MSVC and the Windows SDK is required.'
+    throw 'Windows x64 is required.'
 }
 $wangExe = (Resolve-Path -LiteralPath $Wang).Path
 $base = (Resolve-Path -LiteralPath "$PSScriptRoot/..").Path
@@ -18,7 +18,7 @@ function Build([string]$Source, [string]$Destination, [bool]$ExpectSelfLink) {
     }
 }
 
-function Run([string]$Exe, [string[]]$Arguments = @()) {
+function Run([string]$Exe, [string[]]$Arguments = @(), [switch]$ExpectUnsupported) {
     $si = [Diagnostics.ProcessStartInfo]::new($Exe)
     $si.UseShellExecute = $false
     $si.CreateNoWindow = $true
@@ -36,7 +36,11 @@ function Run([string]$Exe, [string[]]$Arguments = @()) {
             $process.Kill()
             throw "Timed out during hosted runtime verification: $Exe"
         }
-        if ($process.ExitCode -ne 0) {
+        if ($ExpectUnsupported) {
+            if ($process.ExitCode -eq 0 -or $stderr.Result -cnotmatch 'hosted C runtime requires verified private stage') {
+                throw "Expected explicit hosted-stage refusal, got $($process.ExitCode): $($stderr.Result)"
+            }
+        } elseif ($process.ExitCode -ne 0) {
             throw "Verification program exited $($process.ExitCode): $($stderr.Result)"
         }
         return @{
@@ -64,21 +68,21 @@ try {
 
     $env:WANG_AOT_CC = '1'
     $hostHello = "$work/hosted-hello"
-    Build $hello $hostHello $false
-    $sync = @(Get-ChildItem -LiteralPath "$hostHello/.wang-aot" -Filter 'runtime_sync_*.obj' -File)
-    if ($sync.Count -ne 1) { throw 'Expected one freshly built hosted sync object.' }
-    $priorTime = $sync[0].LastWriteTimeUtc
-    Check (Run "$hostHello/Hello.exe") $wantHello 'cold hosted hello'
-
-    Build $hello $hostHello $false
-    if ((Get-Item -LiteralPath $sync[0].FullName).LastWriteTimeUtc -ne $priorTime) {
-        throw 'Warm link rebuilt the unchanged synchronization object.'
+    $legacy = [IO.Directory]::CreateDirectory("$hostHello/.wang-aot").FullName
+    $object = Join-Path $legacy 'runtime_old.obj'
+    $receipt = "$object.sha256"
+    $inert = [Text.Encoding]::ASCII.GetBytes('inert old hosted object')
+    $digest = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($inert)).ToLowerInvariant()
+    [IO.File]::WriteAllBytes($object, $inert)
+    [IO.File]::WriteAllText($receipt, $digest)
+    $null = Run $wangExe @('build', $hello, '-o', $hostHello, '--no-plugins') -ExpectUnsupported
+    if ((Test-Path -LiteralPath "$hostHello/Hello.exe") -or
+        (Test-Path -LiteralPath "$hostHello/wang.pack.json") -or
+        @(Get-ChildItem -LiteralPath $legacy -Force).Count -ne 2 -or
+        [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([IO.File]::ReadAllBytes($object))).ToLowerInvariant() -cne $digest -or
+        [IO.File]::ReadAllText($receipt) -cne $digest) {
+        throw 'Hosted refusal produced a linked artifact or touched old cache contents.'
     }
-    Check (Run "$hostHello/Hello.exe") $wantHello 'warm hosted hello'
-
-    $hostPanic = "$work/hosted-panic"
-    Build $panic $hostPanic $false
-    Check (Run "$hostPanic/FalliblePanic.exe") $wantPanic 'hosted fallible task'
 
     $env:WANG_AOT_CC = $null
     $selfHello = "$work/self-linked-hello"
@@ -88,7 +92,7 @@ try {
     $selfPanic = "$work/self-linked-panic"
     Build $panic $selfPanic $true
     Check (Run "$selfPanic/FalliblePanic.exe") $wantPanic 'default self-linked fallible task'
-    'Explicit Win64 hosted link: cold/warm hello, cache reuse and fallible task passed; default self-link unchanged.'
+    'Explicit Win64 hosted diagnostic refused; legacy pair untouched and no executable/pack. Default stock self-link hello and fallible task parity passed.'
 } finally {
     $env:WANG_AOT_CC = $previous
 }

@@ -534,3 +534,12 @@ not separately cross-linked in this wave. All own scratch cleaned.
 No user cache files were deleted. Safe process-local codegen and runtime
 amortization are independent next measurements, not a revival of this
 unverified persistent trust boundary.
+
+The subsequent Windows acceptance-harness update keeps Stable's explicit
+hosted diagnostic as a required refusal (synthetic old object/receipt
+remain intact, no linked executable/pack), plus default stock PE Hello
+and fallible task parity. Resumable task default modes are VM/PE; explicit
+Hosted selection raises Unsupported instead of producing a misleading
+success. Existing particle-frame hosted prerequisite refusal is unchanged.
+All four PowerShell scripts parse on Mac; no Windows fixture execution
+receipt yet, and this does not close Windows final acceptance.

@@ -3,13 +3,16 @@
 param(
     [Parameter(Mandatory)][string]$Wang,
     [ValidateRange(1, 50)][int]$Rounds = 5,
-    [ValidateSet('VM', 'PE', 'Hosted')][string[]]$Modes = @('VM', 'PE', 'Hosted'),
+    [ValidateSet('VM', 'PE', 'Hosted')][string[]]$Modes = @('VM', 'PE'),
     [string[]]$Fixtures
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 if (!$IsWindows -or [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -ne 'X64') {
-    throw 'Windows x64 with MSVC and the Windows SDK is required.'
+    throw 'Windows x64 is required.'
+}
+if ($Modes -contains 'Hosted') {
+    throw 'Hosted runtime unsupported pending a verified private Windows DACL stage; use VM/PE or the focused verify-windows-hosted-link.ps1 refusal fixture.'
 }
 $lf = [string][char]10
 
@@ -366,7 +369,7 @@ $selected = if ($Fixtures) { $suite | Where-Object { $_ -cin $Fixtures } } else 
 $previous = $env:WANG_AOT_CC
 try {
     foreach ($mode in $Modes) {
-        $env:WANG_AOT_CC = if ($mode -eq 'Hosted') { '1' } else { $null }
+        $env:WANG_AOT_CC = $null
         foreach ($spec in $selected) {
             # Keep the selector and receipt id; bare-file build outputs use the physical source stem.
             $caseName = ($spec.Split('_') | ForEach-Object { $_.Substring(0,1).ToUpperInvariant() + $_.Substring(1) }) -join ''
@@ -376,38 +379,10 @@ try {
             $arguments = @('run', $source)
             if ($mode -ne 'VM') {
                 $destination = "$work/$mode-$spec"
-                $buildDestination = $destination
-                if ($mode -eq 'Hosted') {
-                    # Only this invocation's receipt-checked C objects are shared.
-                    # A different runtime source (including thunks) keeps its own key.
-                    $buildDestination = "$work/Hosted-build"
-                    $artifacts = "$stem.exe", "$stem.obj", 'wang.pack.json'
-                    if (Test-Path -LiteralPath $destination) {
-                        throw "Hosted fixture output already exists: $destination"
-                    }
-                    foreach ($artifact in $artifacts) {
-                        if (Test-Path -LiteralPath "$buildDestination/$artifact") {
-                            throw "Hosted stage already contains $artifact"
-                        }
-                    }
-                }
-                Invoke-ResumableBuild $exe @('build', $source, '--out', $buildDestination, '--no-plugins') $root
-                $pack = Get-Content -LiteralPath "$buildDestination/wang.pack.json" -Raw | ConvertFrom-Json -AsHashtable
-                if ($pack.target -cne 'bin-aot' -or [bool]$pack.retention.pe_runtime -ne ($mode -eq 'PE')) {
+                Invoke-ResumableBuild $exe @('build', $source, '--out', $destination, '--no-plugins') $root
+                $pack = Get-Content -LiteralPath "$destination/wang.pack.json" -Raw | ConvertFrom-Json -AsHashtable
+                if ($pack.target -cne 'bin-aot' -or ![bool]$pack.retention.pe_runtime) {
                     throw "Unexpected $mode linker or artifact kind"
-                }
-                if ($mode -eq 'Hosted') {
-                    if ($pack.package -cne $stem) { throw "Unexpected Hosted fixture manifest: $($pack.package)" }
-                    foreach ($artifact in $artifacts) {
-                        if (!(Test-Path -LiteralPath "$buildDestination/$artifact" -PathType Leaf)) {
-                            throw "Hosted build did not create $artifact"
-                        }
-                    }
-                    # Keep exact per-fixture execution and evidence paths.
-                    $null = [IO.Directory]::CreateDirectory($destination)
-                    foreach ($artifact in $artifacts) {
-                        [IO.File]::Move("$buildDestination/$artifact", "$destination/$artifact")
-                    }
                 }
                 $app = "$destination/$stem.exe"
                 $arguments = @()

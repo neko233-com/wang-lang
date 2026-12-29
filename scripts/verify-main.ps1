@@ -295,7 +295,7 @@ try {
         Step 'README' { pwsh -NoProfile -File scripts/check-readmes.ps1 -Wang $cli }
         Step 'VM/native samples' { pwsh -NoProfile -File scripts/verify-aot.ps1 -Wang $cli }
         if ($Deep) { Step 'Repeated conformance' { pwsh -NoProfile -File scripts/verify-conformance.ps1 -Wang $cli -Jobs $Jobs } }
-        Step 'Explicit hosted link' { pwsh -NoProfile -File scripts/verify-windows-hosted-link.ps1 -Wang $cli }
+        Step 'Hosted refusal and stock self-link' { pwsh -NoProfile -File scripts/verify-windows-hosted-link.ps1 -Wang $cli }
         $rounds = if ($Deep) { 5 } else { 1 }
         Step 'Resumable task phases' { pwsh -NoProfile -File scripts/verify-windows-resumable-tasks.ps1 -Wang $cli -Rounds $rounds }
         $embed = (Get-Item -LiteralPath (Join-Path $target 'debug/wang_embed.dll')).FullName
