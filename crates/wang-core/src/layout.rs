@@ -205,18 +205,20 @@ impl ValueLayout {
         }
     }
 
-    /// Separate flat local-only storage. This never authorizes four-word
-    /// carriers, nested records, call ABI, persistent storage or task payloads.
-    pub fn is_local_wide(&self) -> bool {
-        (5..=MAX_LOCAL_WORDS).contains(&self.fields.len())
-            && self.align == WORD_BYTES && self.size == self.fields.len() as u32 * WORD_BYTES
-            && self.fields.iter().enumerate().all(|(index, field)| {
-                field.offset == index as u32 * WORD_BYTES && field.size == WORD_BYTES
-                    && field.align == WORD_BYTES && field.register.words() == (index..index + 1)
-                    && field.checked_slot(&field.declared).is_some()
-                    && matches!(field.register.kind, ValueFieldKind::Int32 | ValueFieldKind::UInt32 | ValueFieldKind::Float32)
-                    && field.nested_pod.is_none() && field.nested_layout_hash.is_none()
-            })
+    /// Separate private 20–32 byte local-only storage. This never
+    /// authorizes the four-word carrier, nesting, call ABI or task payloads.
+    pub fn is_local_wide(&self) -> bool { self.local_wide_mask().is_some() }
+
+    pub(crate) fn local_wide_mask(&self) -> Option<LocalWideShape> {
+        if !self.fields.iter().all(|field| {
+            field.checked_slot(&field.declared).is_some()
+                && matches!(field.register.kind, ValueFieldKind::Int32 | ValueFieldKind::UInt32
+                    | ValueFieldKind::Float32 | ValueFieldKind::Int64 | ValueFieldKind::UInt64)
+                && field.offset == field.register.words().start as u32 * WORD_BYTES
+                && field.size == field.register.words().len() as u32 * WORD_BYTES
+                && field.nested_pod.is_none() && field.nested_layout_hash.is_none()
+        }) { return None; }
+        checked_wide_scalar_mask(self.fields.iter().map(|f| (f.offset, f.size, f.align)), self.size, self.align)
     }
 
     /// Permission to copy checked fields as plain words, not a storage or ABI
@@ -343,12 +345,12 @@ fn resolve<'a>(
     if !(1..=MAX_LOCAL_WORDS).contains(&def.fields.len()) {
         return Err("a value struct requires 1 to 8 fields (1 to 4 for the small carrier)".into());
     }
-    let wide = def.fields.len() > MAX_WORDS;
+    let wide = declared_wide_local(def);
     if wide && (def.is_pub || def.generic_instance.is_some() || !def.type_params.is_empty()
         || !def.annotations.is_empty() || def.fields.iter().any(|(_, ty, _)|
-            !matches!(ty, Type::Int(IntTy::I32) | Type::UInt(UIntTy::U32) | Type::Float(FloatTy::F32))))
+            !matches!(ty, Type::Int(IntTy::I32 | IntTy::I64) | Type::UInt(UIntTy::U32 | UIntTy::U64) | Type::Float(FloatTy::F32))))
     {
-        return Err("wide local value struct requires a non-exported flat declaration of 5 to 8 int32/uint32/float32 fields, without annotations, nesting or generics".into());
+        return Err("wide local value struct requires a non-exported flat declaration of int32/uint32/float32/int64/uint64 scalars, without annotations, nesting or generics".into());
     }
     let max_words = if wide { MAX_LOCAL_WORDS } else { MAX_WORDS };
     path.push(&def.key);
@@ -407,6 +409,9 @@ fn resolve<'a>(
         next_word = next_word.next_multiple_of(field_align);
         let end_word = next_word + (size / WORD_BYTES) as usize;
         if end_word > max_words {
+            if wide {
+                return Err(format!("wide local value struct {} exceeds 32 bytes including alignment at field {name}",def.name));
+            }
             if align_words > 1 {
                 return Err(format!(
                     "value struct {} exceeds 16 bytes including alignment at field {name}",
@@ -442,6 +447,57 @@ fn resolve<'a>(
         align: align_words as u32 * WORD_BYTES,
         fields,
     })
+}
+
+/// Authenticate the natural flat scalar layout, including padding. Required
+/// bits are payload words only: alignment holes and tail padding are zero
+/// and cannot be initialized by a field write.
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub(crate) struct LocalWideShape {
+    pub(crate) words: usize,
+    pub(crate) required: u16,
+    pub(crate) pairs: u16,
+}
+pub(crate) fn checked_wide_scalar_mask(
+    fields: impl IntoIterator<Item=(u32,u32,u32)>, size: u32, align: u32,
+) -> Option<LocalWideShape> {
+    if !(20..=32).contains(&size) || size % 4 != 0 || !matches!(align,4|8) { return None; }
+    let mut end = 0u32;
+    let mut max_align = 4u32;
+    let mut count = 0usize;
+    let mut mask = 0u16;
+    let mut pairs = 0u16;
+    for (offset, width, field_align) in fields {
+        count += 1;
+        if count > MAX_LOCAL_WORDS || !matches!((width,field_align),(4,4)|(8,8)) { return None; }
+        if offset != end.next_multiple_of(field_align) { return None; }
+        end = offset.checked_add(width)?;
+        if end > size { return None; }
+        max_align = max_align.max(field_align);
+        mask |= ((1u16 << (width / 4)) - 1) << (offset / 4);
+        if width==8 { pairs |= 1u16 << (offset/4); }
+    }
+    (count >= 3 && max_align == align && end.next_multiple_of(max_align) == size)
+        .then_some(LocalWideShape { words: size as usize /4, required: mask, pairs })
+}
+
+/// Pre-layout checker guard for exact flat scalar declarations. A malformed
+/// or overlarge declaration is still rejected by full layout resolution.
+pub(crate) fn declared_wide_local(def: &StructDef) -> bool {
+    if !def.is_value { return false; }
+    if def.fields.len() > MAX_WORDS { return true; }
+    let mut end = 0u32;
+    let mut align = 4u32;
+    for (_, ty, _) in &def.fields {
+        let width = match ty {
+            Type::Int(IntTy::I32) | Type::UInt(UIntTy::U32) | Type::Float(FloatTy::F32) => 4,
+            Type::Int(IntTy::I64) | Type::UInt(UIntTy::U64) => 8,
+            _ => return false,
+        };
+        end = end.next_multiple_of(width) + width;
+        align = align.max(width);
+    }
+    end.next_multiple_of(align) > 16
 }
 
 pub(crate) fn check(project: &mut CheckedProject) -> Vec<Diagnostic> {

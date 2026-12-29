@@ -1,0 +1,42 @@
+// Private natural layouts with 64-bit integer fields and zeroed padding.
+struct ThreeLong {
+    signed: int64;
+    unsigned: uint64;
+    tail: int32;
+}
+struct AlignedHoles {
+    head: int32;
+    signed: int64;
+    scalar: float32;
+    unsigned: uint64;
+}
+struct AlignedTail {
+    first: uint64;
+    count: uint32;
+    weight: float32;
+    tail: int32;
+}
+@Test
+fn ExactAlignedValueCopy() {
+    const low:int64 = -9223372036854775808;
+    const high:uint64 = 18446744073709551615;
+    var original = new AlignedHoles { unsigned: high, scalar: -0.0, signed: low, head: -7 };
+    const previous = original;
+    original = new AlignedHoles { head: 19, signed: 9007199254740993, scalar: 1.25, unsigned: 9223372036854775808 };
+    AssertEq(previous.head,-7);
+    AssertEq(previous.signed,low);
+    AssertEq(previous.unsigned,high);
+    AssertEq(Math.Float32ToBits(previous.scalar),2147483648);
+    AssertEq(original.signed,9007199254740993);
+    AssertEq(original.unsigned,9223372036854775808);
+    AssertEq(original.scalar,1.25);
+    const three = new ThreeLong { signed:low, unsigned:high, tail:3 };
+    const threeCopy = three;
+    AssertEq(threeCopy.signed,low); AssertEq(threeCopy.unsigned,high); AssertEq(threeCopy.tail,3);
+    var tail = new AlignedTail {first:high,count:4294967295,weight:2.5,tail:-9};
+    const saved = tail;
+    tail = tail;
+    AssertEq(tail.first,high); AssertEq(saved.count,4294967295);
+    AssertEq(saved.weight,2.5); AssertEq(saved.tail,-9);
+}
+fn main() { ExactAlignedValueCopy(); Io.Println("aligned wide local value records passed"); }

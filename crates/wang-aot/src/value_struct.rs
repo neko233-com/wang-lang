@@ -22,14 +22,14 @@ impl AotCompiler<'_> {
     pub(super) fn wide_local_words(&self, ty: &Type) -> Option<usize> {
         let Type::Struct(key) = ty else { return None; };
         let layout = self.program.value_layout(key)?;
-        layout.is_local_wide().then_some(layout.fields.len())
+        layout.is_local_wide().then_some(layout.size as usize / 4)
     }
 
     pub(super) fn wide_local_slot(&self, builder: &mut FunctionBuilder, words: usize) -> Result<Value, String> {
         if !(5..=8).contains(&words) || self.module.target_config().pointer_type() != types::I64 {
             return Err("wide local value record requires a checked 64-bit local stack".into());
         }
-        let slot = builder.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, (words * 4) as u32, 2));
+        let slot = builder.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, (words * 4) as u32, 3));
         Ok(builder.ins().stack_addr(types::I64, slot, 0))
     }
 
@@ -63,15 +63,23 @@ impl AotCompiler<'_> {
         let key = &plan.definition.key;
         if let Some(words) = self.wide_local_words(&Type::Struct(key.clone())) {
             let address = self.wide_local_slot(builder, words)?;
+            // Padding is not a field; zero every word before evaluating
+            // initializers so whole-value copy never reads uninitialized bits.
+            let zero = builder.ins().iconst(types::I32,0);
+            for word in 0..words { builder.ins().store(MemFlagsData::new(),zero,address,(word*4) as i32); }
             for init in plan.initializers() {
                 let init = init?;
                 let slot = init.register.ok_or("missing checked wide field layout")?;
-                if slot.words().len() != 1 || slot.words().start >= words {
-                    return Err("invalid wide field interval".into());
-                }
+                let range = slot.words();
+                if range.end > words || !matches!(range.len(),1|2) { return Err("invalid wide field interval".into()); }
                 let value = self.expr(builder, state, init.expression)?;
-                let bits = Self::pack_record_scalar(builder, value, slot.kind)?;
-                builder.ins().store(MemFlagsData::new(), bits, address, (slot.words().start * 4) as i32);
+                let bits = match (slot.kind,range.len()) {
+                    (ValueFieldKind::Int64 | ValueFieldKind::UInt64,2)
+                        if range.start % 2 == 0 && builder.func.dfg.value_type(value) == types::I64 => value,
+                    (_,1) => Self::pack_record_scalar(builder, value, slot.kind)?,
+                    _ => return Err("invalid aligned wide field initializer".into()),
+                };
+                builder.ins().store(MemFlagsData::new(), bits, address, (range.start * 4) as i32);
             }
             return Ok(address);
         }
@@ -166,10 +174,16 @@ impl AotCompiler<'_> {
             )
         })?;
         if let Some(words) = self.wide_local_words(&Type::Struct(member.definition.key.clone())) {
-            if slot.words().len() != 1 || slot.words().start >= words || builder.func.dfg.value_type(packed) != types::I64 {
+            let range = slot.words();
+            if range.end > words || builder.func.dfg.value_type(packed) != types::I64 {
                 return Err("invalid checked wide field receiver".into());
             }
-            let bits = builder.ins().load(types::I32, MemFlagsData::new(), packed, (slot.words().start * 4) as i32);
+            if matches!(slot.kind,ValueFieldKind::Int64|ValueFieldKind::UInt64) {
+                if range.len()!=2 || range.start % 2 != 0 { return Err("invalid aligned wide field receiver".into()); }
+                return Ok(builder.ins().load(types::I64,MemFlagsData::new(),packed,(range.start*4) as i32));
+            }
+            if range.len()!=1 { return Err("invalid checked wide field interval".into()); }
+            let bits = builder.ins().load(types::I32, MemFlagsData::new(), packed, (range.start * 4) as i32);
             return match slot.kind {
                 ValueFieldKind::Int32 => Ok(builder.ins().sextend(types::I64, bits)),
                 ValueFieldKind::UInt32 => Ok(builder.ins().uextend(types::I64, bits)),

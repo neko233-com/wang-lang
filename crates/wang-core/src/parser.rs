@@ -743,7 +743,25 @@ impl Parser {
             .span;
         // The wide local value lane has no callable/storage export. Preserve
         // the normal PascalCase spelling without implicitly exporting it.
-        let wide_local = is_value && fields.len() > 4;
+        let wide_local = is_value && (fields.len() > 4 || {
+            // Exact builtin scalar names have known widths before semantic
+            // resolution. Natural padding may exceed 16B even with <5 fields.
+            let mut end=0u32;
+            let mut align=4u32;
+            let flat=fields.iter().all(|field| {
+                let TypeRefKind::Named { module:None,name,args }=&field.ty.kind else { return false; };
+                if !args.is_empty() { return false; }
+                let width=match name.as_str() {
+                    "int32" | "rune" | "uint32" | "float32" => 4,
+                    "int" | "int64" | "uint" | "uint64" => 8,
+                    _ => return false,
+                };
+                end=end.next_multiple_of(width)+width;
+                align=align.max(width);
+                true
+            });
+            flat && end.next_multiple_of(align)>16
+        });
         if wide_local && is_pub {
             self.error(start, "wide local value structs cannot be explicitly exported");
         }

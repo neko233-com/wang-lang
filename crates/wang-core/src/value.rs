@@ -441,23 +441,41 @@ impl CancellationToken {
 pub struct WideLocalRecord {
     words: [u32; 8],
     initialized: u16,
+    required: u16,
+    pairs: u16,
     count: u8,
 }
 impl WideLocalRecord {
-    pub(crate) fn new(count: usize) -> Option<Self> {
-        (5..=8).contains(&count).then_some(Self { words: [0; 8], initialized: 0, count: count as u8 })
+    pub(crate) fn new(shape: crate::layout::LocalWideShape) -> Option<Self> {
+        let crate::layout::LocalWideShape { words: count, required,pairs }=shape;
+        ((5..=8).contains(&count) && required != 0 && required & !((1u16 << count) - 1) == 0
+            && pairs & !0x55 == 0 && (pairs | pairs<<1) & !required == 0)
+            .then_some(Self { words: [0; 8], initialized: 0, required, pairs, count: count as u8 })
     }
-    pub(crate) fn set(&mut self, index: usize, word: u32) -> Option<()> {
-        if index >= self.count as usize { return None; }
-        let bit = 1u16 << index;
-        if self.initialized & bit != 0 { return None; }
-        self.words[index] = word;
-        self.initialized |= bit;
+    fn field_bits(&self,index:usize,width:usize)->Option<u16> {
+        if !matches!(width,1|2) || index.checked_add(width)? > self.count as usize { return None; }
+        let head=1u16<<index;
+        let bits=((1u16<<width)-1)<<index;
+        if self.required & bits != bits { return None; }
+        // The authenticated field is either exactly one scalar word or a
+        // whole aligned pair; neither half nor padding is a valid field.
+        if width==2 {
+            if self.pairs & head == 0 { return None; }
+        } else if (self.pairs | self.pairs<<1) & head != 0 { return None; }
+        Some(bits)
+    }
+    pub(crate) fn set(&mut self, index: usize, words: &[u32]) -> Option<()> {
+        let bits=self.field_bits(index,words.len())?;
+        if self.initialized & bits != 0 { return None; }
+        self.words[index..index + words.len()].copy_from_slice(words);
+        self.initialized |= bits;
         Some(())
     }
-    pub(crate) fn complete(&self) -> bool { self.initialized == (1u16 << self.count) - 1 }
-    pub(crate) fn get(&self, index: usize) -> Option<u32> {
-        (self.complete() && index < self.count as usize).then(|| self.words[index])
+    pub(crate) fn complete(&self) -> bool { self.initialized == self.required }
+    pub(crate) fn get(&self, index: usize, width: usize) -> Option<u64> {
+        if !self.complete() { return None; }
+        self.field_bits(index,width)?;
+        Some(u64::from(self.words[index]) | if width==2 { u64::from(self.words[index+1])<<32 } else { 0 })
     }
 }
 

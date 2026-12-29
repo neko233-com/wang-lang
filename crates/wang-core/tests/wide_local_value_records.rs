@@ -34,11 +34,53 @@ fn wide_local_rejects_exports_calls_storage_async_and_nested_carriers() {
         format!("{declaration} struct ArrayHolder {{ item:[Wide;1]; }} fn main() {{}}"),
         format!("{declaration} async fn hold() {{ const local = {make}; }} fn main() {{}}"),
         format!("{declaration} fn main() {{ const local = [{make}]; }}"),
-        "struct Bad { a:int32; b:int32; c:int32; d:int32; e:int64; } fn main() {}".to_owned(),
+        "struct Bad { a:int64; b:int64; c:int64; d:int64; e:int64; } fn main() {}".to_owned(),
         "struct Bad<T> { a:T; b:T; c:T; d:T; e:T; } fn main() {}".to_owned(),
     ] {
         assert!(build_sources("Main.wang", &[("Main.wang".into(), case.clone())]).is_err(), "{case}");
     }
     let imported = format!("import \"Lib.wang\" as lib; fn main() {{ const local = new lib.Wide {{a:1,b:2,c:3,d:4,e:5}}; }}");
     assert!(build_sources("Main.wang", &[("Main.wang".into(), imported), ("Lib.wang".into(), declaration.into())]).is_err());
+}
+
+#[test]
+fn aligned_wide_natural_layout_and_copy_execute() {
+    let source = include_str!("../../../tests/WideAlignedValueRecords.test.wang");
+    let project = build_sources("Main.wang", &[("Main.wang".into(), source.into())]).unwrap();
+    for (name,size,offsets) in [
+        ("ThreeLong",24,vec![0,8,16]),
+        ("AlignedHoles",32,vec![0,8,16,24]),
+        ("AlignedTail",24,vec![0,8,12,16]),
+    ] {
+        let layout = project.value_layout(&format!("m0::{name}")).unwrap();
+        assert!(layout.is_local_wide());
+        assert!(!layout.is_pod());
+        assert_eq!((layout.size,layout.align),(size,8));
+        assert_eq!(layout.fields.iter().map(|f|f.offset).collect::<Vec<_>>(),offsets);
+    }
+    let mut vm=Vm::new(BufferHost::default());
+    vm.load(project,false).unwrap();
+    assert_eq!(vm.run().unwrap(),0);
+    assert_eq!(vm.host().take_out(),"aligned wide local value records passed\n");
+}
+
+#[test]
+fn aligned_wide_does_not_enter_small_abi_or_escape() {
+    let decl="struct Aligned { head:int32; wide:int64; tail:int32; }";
+    let make="new Aligned {head:1,wide:2,tail:3}";
+    for case in [
+        format!("pub {decl} fn main() {{}}"),
+        format!("{decl} fn Consume(x:Aligned) {{}} fn main() {{}}"),
+        format!("{decl} fn Return()->Aligned {{ return {make}; }} fn main() {{}}"),
+        format!("{decl} var globalSlot:Aligned={make}; fn main() {{}}"),
+        format!("{decl} class Box {{ item:Aligned; }} fn main() {{}}"),
+        format!("{decl} struct Nested {{ item:Aligned; }} fn main() {{}}"),
+        format!("{decl} struct ArrayHolder {{ item:[Aligned;1]; }} fn main() {{}}"),
+        format!("{decl} async fn Hold() {{ const local={make}; }} fn main() {{}}"),
+        format!("{decl} fn main() {{ const items=[{make}]; }}"),
+        "struct TooLarge { a:int64; b:int64; c:int64; d:int64; e:int32; } fn main() {}".to_owned(),
+        "struct MixedOwner { a:int64; b:int64; c:Arc<int64>; } fn main() {}".to_owned(),
+    ] {
+        assert!(build_sources("Main.wang",&[("Main.wang".into(),case.clone())]).is_err(),"{case}");
+    }
 }

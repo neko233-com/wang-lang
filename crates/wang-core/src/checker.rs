@@ -3603,7 +3603,7 @@ impl Checker {
             self.set_res(e.id, Res::Compute { op });
         }
         if (self.async_depth > 0 || self.in_global_init) && matches!(&actual, Type::Struct(key)
-            if self.structs.get(key).is_some_and(|d| d.is_value && d.fields.len() > 4))
+            if self.structs.get(key).is_some_and(crate::layout::declared_wide_local))
         {
             self.error_code(self.current_module, e.span, "E_VALUE_LAYOUT", "wide local value structs require ordinary synchronous local storage");
             self.set_type(e.id, Type::Error);

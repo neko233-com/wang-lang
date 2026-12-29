@@ -296,6 +296,25 @@ pub struct TypeDef {
     pub layout_hash: [u8; 32],
 }
 
+impl TypeDef {
+    /// Only exact naturally aligned flat scalar local records can use the
+    /// private wide storage. Both image admission and host construction call
+    /// the same proof; no descriptor may assign a field to a padding word.
+    pub(crate) fn wide_local_mask(&self) -> Option<crate::layout::LocalWideShape> {
+        if self.kind != TypeKind::Struct || !self.layout.ref_offsets.is_empty()
+            || self.generic_params != 0 || !self.interfaces.is_empty() { return None; }
+        let fields = self.fields.iter().map(|field| {
+            let width = match field.ty {
+                TypeRef::I32 | TypeRef::U32 | TypeRef::F32 => 4,
+                TypeRef::I64 | TypeRef::U64 => 8,
+                _ => return None,
+            };
+            (field.size == width).then_some((field.offset,width,width))
+        }).collect::<Option<Vec<_>>>()?;
+        crate::layout::checked_wide_scalar_mask(fields,self.layout.size_bytes,self.layout.align_bytes)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct MethodFlags(pub u32);
 
@@ -442,14 +461,9 @@ impl WangImage {
         let mut wide = std::collections::HashSet::new();
         for t in &self.types {
             if t.kind == TypeKind::Struct && t.layout.size_bytes > 16 {
-                let count = t.fields.len();
-                if !(5..=8).contains(&count) || t.layout.size_bytes != count as u32 * 4
-                    || t.layout.align_bytes != 4 || !t.layout.ref_offsets.is_empty()
-                    || t.generic_params != 0 || !t.interfaces.is_empty()
-                    || !t.fields.iter().enumerate().all(|(index, field)|
-                        field.offset == index as u32 * 4 && field.size == 4
-                            && matches!(field.ty, TypeRef::I32 | TypeRef::U32 | TypeRef::F32))
-                { return Err(ImageError::WideLocalRecordBoundary(t.id.0)); }
+                if t.wide_local_mask().is_none() {
+                    return Err(ImageError::WideLocalRecordBoundary(t.id.0));
+                }
                 wide.insert(t.id);
             }
         }

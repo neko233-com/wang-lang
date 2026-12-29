@@ -3535,15 +3535,10 @@ impl VmHost for HybridHost<'_> {
             .ok_or_else(|| VmError::Native(format!("unknown type handle {}", ty.0)))?;
         if def.kind == TypeKind::Struct {
             if def.layout.size_bytes > 16 {
-                let count = def.fields.len();
-                if !(5..=8).contains(&count) || def.layout.size_bytes != count as u32 * 4
-                    || def.layout.align_bytes != 4 || !def.layout.ref_offsets.is_empty()
-                    || def.generic_params != 0 || !def.interfaces.is_empty()
-                    || !def.fields.iter().enumerate().all(|(index, field)|
-                        field.offset == index as u32 * 4 && field.size == 4
-                            && matches!(field.ty, TypeRef::I32 | TypeRef::U32 | TypeRef::F32))
-                { return Err(VmError::Native("invalid wide local record layout".into())); }
-                let record = crate::value::WideLocalRecord::new(count).expect("checked wide count");
+                let required = def.wide_local_mask()
+                    .ok_or_else(|| VmError::Native("invalid wide local record layout".into()))?;
+                let record = crate::value::WideLocalRecord::new(required)
+                    .ok_or_else(|| VmError::Native("invalid wide local record size".into()))?;
                 return Ok(self.handles.insert(HostValue::WideRecord(Box::new(record)), ty));
             }
             return Ok(self.handles.insert(HostValue::Record([0u32; 4]), ty));
@@ -3596,13 +3591,17 @@ impl VmHost for HybridHost<'_> {
                     }
                     let symbols = self.symbols.ok_or_else(|| VmError::Native("wide record field requires symbols".into()))?;
                     let definition = field_def_for(symbols, field)?;
-                    if definition.offset % 4 != 0 || definition.size != 4 { return Err(VmError::Native("invalid wide record field interval".into())); }
-                    let word = record.get((definition.offset / 4) as usize)
+                    if !matches!(definition.size,4|8) || definition.offset % definition.size != 0 {
+                        return Err(VmError::Native("invalid wide record field interval".into()));
+                    }
+                    let word = record.get((definition.offset / 4) as usize,(definition.size / 4) as usize)
                         .ok_or_else(|| VmError::Native("wide record field read before complete initialization".into()))?;
-                    match definition.ty {
-                        TypeRef::I32 => HostValue::Int(i64::from(word as i32)),
-                        TypeRef::U32 => HostValue::UInt(u64::from(word)),
-                        TypeRef::F32 => HostValue::Float(f64::from(f32::from_bits(word))),
+                    match (definition.ty,definition.size) {
+                        (TypeRef::I32,4) => HostValue::Int(i64::from(word as i32)),
+                        (TypeRef::U32,4) => HostValue::UInt(word),
+                        (TypeRef::F32,4) => HostValue::Float(f64::from(f32::from_bits(word as u32))),
+                        (TypeRef::I64,8) => HostValue::Int(word as i64),
+                        (TypeRef::U64,8) => HostValue::UInt(word),
                         _ => return Err(VmError::Native("invalid wide record field kind".into())),
                     }
                 }
@@ -3644,14 +3643,19 @@ impl VmHost for HybridHost<'_> {
             }
             let symbols = self.symbols.ok_or_else(|| VmError::Native("wide record field requires symbols".into()))?;
             let definition = field_def_for(symbols, field)?;
-            if definition.offset % 4 != 0 || definition.size != 4 { return Err(VmError::Native("invalid wide record field interval".into())); }
-            let word = match (&definition.ty, value) {
-                (TypeRef::I32 | TypeRef::U32, BcValue::I32(word)) => word as u32,
-                (TypeRef::F32, BcValue::F64(word)) => (word as f32).to_bits(),
+            if !matches!(definition.size,4|8) || definition.offset % definition.size != 0 {
+                return Err(VmError::Native("invalid wide record field interval".into()));
+            }
+            let word = match (&definition.ty,definition.size,value) {
+                (TypeRef::I32 | TypeRef::U32,4,BcValue::I32(word)) => u64::from(word as u32),
+                (TypeRef::F32,4,BcValue::F64(word)) => u64::from((word as f32).to_bits()),
+                (TypeRef::I64 | TypeRef::U64,8,BcValue::I64(word)) => word as u64,
                 _ => return Err(VmError::Native("wide record field register kind mismatch".into())),
             };
             let Some(HostValue::WideRecord(record)) = self.handles.resolve_mut(object) else { return Err(VmError::NullReference); };
-            record.set((definition.offset / 4) as usize, word).ok_or_else(|| VmError::Native("wide record field already initialized or out of bounds".into()))?;
+            let words = [word as u32,(word >> 32) as u32];
+            record.set((definition.offset / 4) as usize,&words[..(definition.size / 4) as usize])
+                .ok_or_else(|| VmError::Native("wide record field already initialized or out of bounds".into()))?;
             return Ok(());
         }
         let is_record = matches!(
@@ -8293,6 +8297,66 @@ mod tests {
         let handle = method.handle.0;
         method.ret = TypeRef::Ref(first);
         assert_eq!(forged.validate(), Err(ImageError::WideLocalRecordBoundary(handle)));
+    }
+
+    #[test]
+    fn aligned_wide_record_rejects_padding_half_pair_and_wrong_nominal() {
+        use crate::hybrid::image::ImageError;
+        let source = "struct First { head:int32; signed:int64; tail:uint64; } struct Second { head:int32; signed:int64; tail:uint64; } fn main() {}";
+        let project=crate::driver::build_sources("Main.wang",&[("Main.wang".into(),source.into())]).unwrap();
+        let (lib,_,_)=crate::hybrid::build::build_lib2_project(project,"wide-aligned-negative").unwrap();
+        let first=lib.image.types.iter().find(|t|t.name=="First").unwrap();
+        let other=lib.image.types.iter().find(|t|t.name=="Second").unwrap().id;
+        let shape=first.wide_local_mask().unwrap();
+        assert_eq!((shape.words,shape.required,shape.pairs),(6,0b111101,0b010100));
+        let mut local=crate::value::WideLocalRecord::new(shape).unwrap();
+        assert!(local.set(1,&[9]).is_none()); // padding
+        assert!(local.set(2,&[1]).is_none()); // partial pair
+        assert!(local.set(3,&[1]).is_none()); // second half
+        assert!(local.set(0,&[1,2]).is_none()); // scalar + hole
+        local.set(0,&[7]).unwrap();
+        local.set(2,&[0,0x80000000]).unwrap();
+        assert!(!local.complete());
+        assert!(local.get(2,2).is_none());
+        local.set(4,&[0xffffffff,0xffffffff]).unwrap();
+        assert!(local.complete());
+        assert_eq!(local.get(2,2),Some(1u64<<63));
+        assert_eq!(local.get(4,2),Some(u64::MAX));
+        assert!(local.get(1,1).is_none());
+        assert!(local.get(2,1).is_none());
+        assert!(local.get(3,1).is_none());
+        assert!(local.set(2,&[9,9]).is_none());
+
+        let mut forged=lib.image.clone();
+        let t=forged.types.iter_mut().find(|t|t.id==first.id).unwrap();
+        t.fields[1].offset=4; // misaligned half intersects padding
+        t.layout_hash=crate::hybrid::image::layout_hash(&t.name,t.kind,&t.layout,&t.fields);
+        assert_eq!(forged.validate(),Err(ImageError::WideLocalRecordBoundary(first.id.0)));
+        let mut forged=lib.image.clone();
+        let t=forged.types.iter_mut().find(|t|t.id==first.id).unwrap();
+        t.fields[1].size=4;
+        t.layout_hash=crate::hybrid::image::layout_hash(&t.name,t.kind,&t.layout,&t.fields);
+        assert_eq!(forged.validate(),Err(ImageError::WideLocalRecordBoundary(first.id.0)));
+        let mut forged=lib.image.clone();
+        let t=forged.types.iter_mut().find(|t|t.id==first.id).unwrap();
+        t.layout.align_bytes=4;
+        t.layout_hash=crate::hybrid::image::layout_hash(&t.name,t.kind,&t.layout,&t.fields);
+        assert_eq!(forged.validate(),Err(ImageError::WideLocalRecordBoundary(first.id.0)));
+
+        let symbols=LoadedSymbols::from_image(&lib.image);
+        let field=|owner,name:&str| *symbols.field_names.iter().find(|(_, (ty,n))|*ty==owner&&n==name).unwrap().0;
+        let mut handles=HostHandleTable::new();
+        let mut host=HybridHost::new(&mut handles,None,Some(&symbols));
+        let obj=host.new_object(first.id).unwrap();
+        assert!(host.set_field(obj,field(other,"signed"),BcValue::I64(7)).is_err());
+        assert!(host.set_field(obj,field(first.id,"signed"),BcValue::I32(7)).is_err());
+        host.set_field(obj,field(first.id,"head"),BcValue::I32(7)).unwrap();
+        host.set_field(obj,field(first.id,"signed"),BcValue::I64(i64::MIN)).unwrap();
+        assert!(host.get_field(obj,field(first.id,"signed")).is_err());
+        host.set_field(obj,field(first.id,"tail"),BcValue::I64(-1)).unwrap();
+        assert_eq!(host.get_field(obj,field(first.id,"signed")).unwrap(),BcValue::I64(i64::MIN));
+        assert_eq!(host.get_field(obj,field(first.id,"tail")).unwrap(),BcValue::I64(-1));
+        assert!(host.get_field(obj,field(other,"signed")).is_err());
     }
 
     fn demo_lib() -> (Vec<u8>, String, String) {
