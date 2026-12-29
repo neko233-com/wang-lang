@@ -80,11 +80,12 @@
     {
       "id": "types",
       "status": "implementation-gap",
-      "evidence": "Cross-module nominal identity and erased-object rejection; WBC duplicate Reader identity repaired in a5b0787e. Explicit module-private fields 008cb9d9 (strict Mac VM/WBC/native3/3, forged owner/mirror/constructor rejection); verified WBC virtual dispatch a893cd02 (same-name nominal receiver/interface and non-erased arguments/return actual rejection, exact section24).",
-      "gap": "Remaining dynamic erasure and verified virtual nominal identity through arbitrary nested containers and migration identity are real gaps; supported exact concrete signatures do not imply erased ones.",
+      "evidence": "Cross-module nominal identity and erased-object rejection; WBC duplicate Reader identity repaired in a5b0787e. Explicit module-private fields 008cb9d9 (strict Mac VM/WBC/native3/3, forged owner/mirror/constructor rejection); verified WBC virtual dispatch a893cd02 (same-name nominal receiver/interface and non-erased arguments/return actual rejection, exact section24). Source Any exact primitive collection certificate aebf5bdb: prior actual checker+VM allowed Array<int64>→Any→Array<bool> mutation corrupt original. Fixed actual strict source VM, core18+descriptor1, embed16 and independent C10/10 on f53016a3/lib88ed8650; exact Array/List/Map/Set/Queue key/element and readonly identity, same-cell Array→List, raw/empty/wrong type failure before effects. WBC no longer emits unverified generic Ref Copy, scalar recovery preserved, native explicit CWANG0 refusal; this is not a three-backend generic restore claim.",
+      "gap": "WBC needs creation-verified typed collection erasure/restore; native needs a checked lifetime/provenance carrier before generic Any recovery. Remaining dynamic erasure and verified virtual nominal identity through nested containers and migration identity are real gaps; supported exact concrete signatures do not imply erased ones.",
       "paths": [
         "crates/wang-core/tests/nominal_module_isolation.rs",
         "crates/wang-core/tests/erased_type_identity.rs",
+        "crates/wang-core/tests/erased_collection_certificate.rs",
         "crates/wang-core/tests/dynamic_reflection_identity.rs",
         "crates/wang-cli/tests/cli_tools.rs",
         "crates/wang-cli/tests/wbc_class_narrow_fields.rs",
