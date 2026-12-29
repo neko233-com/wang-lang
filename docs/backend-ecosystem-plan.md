@@ -271,8 +271,19 @@ stripped static ELF (~1.6 MiB) SHA-256
 Offline build 10.70 s; ~96 MiB temporary target cleaned, no private fixture
 keys, binaries or cache tracked.
 Dependency/license inventory is recorded; final distribution/SBOM review
-is still a separate gate. No actual Wang-native TLS ingress/egress, H2/H3,
-Win/Mac bridge link execution or performance result is implied.
+is still a separate gate.
+
+Subsequent [ab80d74c](https://github.com/neko233-com/wang-mig/commit/ab80d74c1d5a927de72b31fea4d2f4af1062f222)
+adds checked `Net.Tls*` transport calls and explicit opt-in archive resolution
+for Linux x86_64 musl native AOT only. Strict checker and actual Wang CLI-built
+static Kiri ELF SHA-256 `5a380f6da613a97fcc8288fab03e743ace13d552d2a6b25c1b5be8683e49eeaa`
+validated localhost TLS, in-memory record transfer, bounded windows, guard bytes,
+authenticated close-notify/EOF and stale handles; C companion seven groups
+still pass. Missing/invalid archives and unsupported targets reject; VM/WBC
+return explicit unsupported, ordinary programs ignore TLS archive settings.
+See [native TLS API and reproducible evidence](native-tls.md). This still is
+not real TCP ingress/egress, a production gateway, H2/H3, Mac/Win bridge,
+production-scale sessions or performance evidence.
 
 OpenSpine is a distinct local project with its own plan. It is not a backend
 library catalog entry and is not published pending owner visibility approval.
@@ -393,9 +404,10 @@ product need and secure transport contract exist.
 - [x] Isolated opt-in static Rustls C-ABI feasibility probe: 693fcbb9,
   actual assertion-enabled Kiri proof corrected by 1eaa1550. Not integrated into
   Wang native AOT or the default build.
-- [ ] Implement the checked Wang-native context/session interface and
-  concrete byte windows, C-ABI import/archive selection and native AOT
-  link, then real TLS ingress/egress over nonblocking socket readiness with
+- [x] Initial checked Wang-native context/session interface, concrete byte
+  windows and opt-in x64 musl C-ABI/archive link, in-memory TLS gate: ab80d74c.
+  VM/WBC explicitly unsupported; all other targets reject.
+- [ ] Implement real TLS ingress/egress over nonblocking socket readiness with
   cancellation/deadlines and bounded backpressure. Verify certificate
   trust/SNI/ALPN, credential lifecycle, checked ownership and teardown,
   license/SBOM review; Windows COFF and Mac native link/run separate.
@@ -604,8 +616,8 @@ async connect, structured cancellation and deadline tokens: actual parked
 readiness/timer suspension, bounded M:N scheduling, DNS, cancellation
 lifecycle and transport scalability. Extend strict bare chunked acceptance
 only where justified; qualify sustained mixed keep-alive/streaming/pool/rate
-workloads; integrate the isolated static TLS bridge as checked Wang-native
-AOT ABI/link and nonblocking ingress/egress before newer protocols. Extend
+workloads; build real nonblocking TLS ingress/egress on the checked x64 musl
+native AOT bridge before newer protocols, then qualify VM/WBC and platforms. Extend
 server-game-any Web/game P0 with authenticated routing,
 observability, connected typed DB transactions, Redis-fenced state and
 message dedup. Complete high-value validation/pool/telemetry gaps in parallel;
