@@ -31,12 +31,18 @@ struct Graph<'h,'a>{
     text:HashSet<usize>,
     byte_total:usize,
     text_total:usize,
-    fields:usize,
+    memory:usize,
+    over_budget:bool,
     forbidden:Option<usize>,
 }
 impl<'h,'a> Graph<'h,'a>{
     fn new(host:&'h HybridHost<'a>,forbidden:Option<usize>)->Self{
-        Self{host,objects:HashSet::new(),active:HashSet::new(),bytes:HashSet::new(),text:HashSet::new(),byte_total:0,text_total:0,fields:0,forbidden}
+        Self{host,objects:HashSet::new(),active:HashSet::new(),bytes:HashSet::new(),text:HashSet::new(),byte_total:0,text_total:0,memory:0,over_budget:false,forbidden}
+    }
+    fn charge(&mut self, amount:usize)->bool {
+        let Some(next)=self.memory.checked_add(amount)else{self.over_budget=true;return false;};
+        if next>crate::hybrid::bytecode::FRAME_MEMORY_LIMIT{self.over_budget=true;return false;}
+        self.memory=next;true
     }
     fn value(&mut self,value:&HostValue,depth:usize)->bool{
         if depth>16{return false;}
@@ -44,15 +50,15 @@ impl<'h,'a> Graph<'h,'a>{
             HostValue::Void|HostValue::Bool(_)|HostValue::Int(_)|HostValue::UInt(_)|HostValue::Float(_)|HostValue::WideTaskOutcome(_)|HostValue::CancellationToken(_)|HostValue::Arc(_)=>true,
             HostValue::Str(text)=>{
                 let key=Rc::as_ptr(text) as *const () as usize;
-                if self.text.insert(key){self.text_total=self.text_total.saturating_add(text.len());}
-                self.text_total<=1_048_576
+                if self.text.insert(key){self.text_total=self.text_total.saturating_add(text.len());if !self.charge(text.len().saturating_add(64)){return false;}}
+                if self.text_total>1_048_576{self.over_budget=true;return false;}true
             }
             HostValue::Bytes(cell)=>{
                 let key=Rc::as_ptr(cell) as usize;
                 let Ok(bytes)=cell.try_borrow()else{return false;};
-                if bytes.capacity()>1_048_576{return false;}
-                if self.bytes.insert(key){self.byte_total=self.byte_total.saturating_add(bytes.capacity());}
-                self.byte_total<=8*1_048_576
+                if bytes.capacity()>1_048_576{self.over_budget=true;return false;}
+                if self.bytes.insert(key){self.byte_total=self.byte_total.saturating_add(bytes.capacity());if !self.charge(bytes.capacity().saturating_add(96)){return false;}}
+                if self.byte_total>8*1_048_576{self.over_budget=true;return false;}true
             }
             HostValue::Obj(cell)=>{
                 let key=Rc::as_ptr(cell) as usize;
@@ -62,11 +68,15 @@ impl<'h,'a> Graph<'h,'a>{
                 let Some((namespace,ty))=&cell.wbc_nominal else{return false;};
                 if !Arc::ptr_eq(namespace,&symbols.nominal_namespace){return false;}
                 let Some(def)=symbols.type_def(TypeHandle(*ty)).filter(|d|d.kind==TypeKind::Class)else{return false;};
+                if self.objects.contains(&key){return true;}
                 let Ok(obj)=cell.try_borrow()else{return false;};
                 if obj.key!=def.name||obj.fields.len()!=def.fields.len()||!obj.fields.iter().zip(&def.fields).all(|((name,_),field)|name==&field.name){return false;}
-                if !self.objects.insert(key){return true;}
-                self.fields=self.fields.saturating_add(obj.fields.len());
-                if self.objects.len()>128||self.fields>1024{return false;}
+                self.objects.insert(key);
+                // Count unique owned allocations and conservative container/index overhead.
+                let weight=std::mem::size_of::<crate::value::ObjectCell>().saturating_add(128)
+                    .saturating_add(obj.key.capacity()).saturating_add(obj.name.capacity())
+                    .saturating_add(obj.fields.capacity().saturating_mul(std::mem::size_of::<(String,HostValue)>()));
+                if !self.charge(weight)||!obj.fields.iter().all(|(name,_)|self.charge(name.capacity())){return false;}
                 self.active.insert(key);
                 let valid=obj.fields.iter().all(|(_,value)|self.value(value,depth+1));
                 self.active.remove(&key);
@@ -97,13 +107,30 @@ fn roots(host:&HybridHost<'_>,regs:&[BcValue])->Option<HashSet<u64>>{
     }
     Some(keep)
 }
-pub(super) fn can_park(host:&HybridHost<'_>,regs:&[BcValue])->bool{
-    if crate::hybrid::bytecode::coroutine_worker_id().is_none()||host.handles.owner_depth!=1||host.symbols.is_none(){return false;}
-    // Affinity is only granted for genuinely rooted local class state.
-    let Some(keep)=roots(host,regs)else{return false;};
-    if !keep.iter().any(|&h|matches!(host.handles.resolve(h),Some(HostValue::Obj(_)))){return false;}
+pub(super) fn measure(host:&HybridHost<'_>,regs:&[BcValue])->Result<Option<usize>,VmError>{
+    if crate::hybrid::bytecode::coroutine_worker_id().is_none()||host.handles.owner_depth!=1||host.symbols.is_none(){return Ok(None);}
+    let Some(keep)=roots(host,regs)else{return Ok(None);};
+    if !keep.iter().any(|&h|matches!(host.handles.resolve(h),Some(HostValue::Obj(_)))){return Ok(None);}
     let mut graph=Graph::new(host,None);
-    keep.iter().all(|&h|host.handles.resolve(h).is_some_and(|value|graph.value(value,0)))
+    let table=&host.handles;
+    // Even vacant slots and allocator-reserved index buckets remain on the owner.
+    let backing=std::mem::size_of::<HostHandleTable>().saturating_add(4096)
+        .saturating_add(table.slots.capacity().saturating_mul(std::mem::size_of::<HostSlot>()))
+        .saturating_add(table.free.capacity().saturating_mul(4))
+        .saturating_add(table.affine_objects.capacity().saturating_mul(64))
+        .saturating_add(table.strings.capacity().saturating_mul(96))
+        .saturating_add(table.delegates.capacity().saturating_mul(96))
+        .saturating_add(table.owner_frames.capacity().saturating_mul(std::mem::size_of::<OwnerFrame>()))
+        .saturating_add(regs.len().saturating_mul(64));
+    let valid=graph.charge(backing)
+        &&table.strings.keys().all(|key|graph.charge(key.capacity()))
+        &&table.owner_frames.iter().all(|f|graph.charge(f.locals.capacity().saturating_add(f.temps.capacity()).saturating_mul(32)))
+        &&keep.iter().all(|&h|host.handles.resolve(h).is_some_and(|value|graph.value(value,0)));
+    if graph.over_budget{return Err(crate::hybrid::bytecode::frame_admission_error());}
+    Ok(valid.then_some(graph.memory))
+}
+pub(super) fn can_park(host:&HybridHost<'_>,regs:&[BcValue])->bool{
+    measure(host,regs).ok().flatten().is_some()
 }
 pub(super) fn park(host:&mut HybridHost<'_>,suspend:WbcSuspend)->Option<WbcResumeFrame>{
     if !can_park(host,&suspend.regs){return None;}
@@ -131,7 +158,7 @@ pub(super) fn park(host:&mut HybridHost<'_>,suspend:WbcSuspend)->Option<WbcResum
         assert!(take(AffineFrameKey{worker:(key.worker+1)%4,..key}).is_none());
         assert!(take(AffineFrameKey{epoch:key.epoch.wrapping_add(1),..key}).is_none());
     }
-    Some(WbcResumeFrame{affine:Some(key),pins:vec![],pc,target,random,nominal_namespace:Some(namespace),regs:vec![],shared:vec![],owners:vec![]})
+    Some(WbcResumeFrame{charge:None,affine:Some(key),pins:vec![],pc,target,random,nominal_namespace:Some(namespace),regs:vec![],shared:vec![],owners:vec![]})
 }
 pub(super) fn take(key:AffineFrameKey)->Option<LocalFrame>{
     if !crate::hybrid::bytecode::matches_affine_key(key){return None;}

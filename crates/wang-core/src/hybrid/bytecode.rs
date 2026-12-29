@@ -1972,6 +1972,7 @@ pub trait VmHost {
 
     /// Whether all live registers can be copied into a resumable frame.
     fn can_suspend_regs(&self, _regs: &[Value]) -> bool { false }
+    fn suspend_check(&self, regs:&[Value])->Result<bool,VmError>{Ok(self.can_suspend_regs(regs))}
 
     /// 读取数组/列表元素快照并按 WBC 元素标签（0=Ref,1=I32,2=I64,3=F64,4=Bool）
     /// 转换，供解释器执行带回调的 Linq 内置。
@@ -3440,8 +3441,45 @@ impl WbcFrameOwned {
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq,Hash)]
 pub(crate) struct AffineFrameKey {pub(crate) worker:usize,pub(crate) task:u64,pub(crate) epoch:u64}
+pub(super) const FRAME_MEMORY_LIMIT:usize=16*1024*1024;
+const PARKED_MEMORY_LIMIT:usize=64*1024*1024;
+static PARKED_MEMORY:std::sync::atomic::AtomicUsize=std::sync::atomic::AtomicUsize::new(0);
+pub(super) fn frame_admission_error()->VmError {
+    VmError::Native("E_WBC_COROUTINE_ADMISSION: checked parked-frame memory budget exhausted".into())
+}
+fn reserve_frame_memory(counter:&std::sync::atomic::AtomicUsize,amount:usize,limit:usize)->bool{
+    counter.fetch_update(Ordering::AcqRel,Ordering::Acquire,|used|used.checked_add(amount).filter(|&n|n<=limit)).is_ok()
+}
+#[derive(Debug)]
+pub(crate) struct FrameCharge{amount:usize,counter:&'static std::sync::atomic::AtomicUsize}
+impl FrameCharge{
+    pub(super) fn reserve(amount:usize)->Result<Self,VmError>{
+        Self::reserve_on(&PARKED_MEMORY,amount,PARKED_MEMORY_LIMIT)
+    }
+    fn reserve_on(counter:&'static std::sync::atomic::AtomicUsize,amount:usize,limit:usize)->Result<Self,VmError>{
+        if amount>FRAME_MEMORY_LIMIT||!reserve_frame_memory(counter,amount,limit){return Err(frame_admission_error());}
+        Ok(Self{amount,counter})
+    }
+}
+impl Drop for FrameCharge{
+    fn drop(&mut self){let old=self.counter.fetch_sub(self.amount,Ordering::AcqRel);debug_assert!(old>=self.amount);}
+}
+#[cfg(test)]
+#[test]
+fn checked_parked_memory_budget_is_bounded_and_raii(){
+    let c=std::sync::atomic::AtomicUsize::new(0);
+    assert!(reserve_frame_memory(&c,6,8));assert!(!reserve_frame_memory(&c,3,8));
+    assert!(!reserve_frame_memory(&c,usize::MAX,usize::MAX));assert_eq!(c.load(Ordering::Acquire),6);
+    static TEST_BUDGET:std::sync::atomic::AtomicUsize=std::sync::atomic::AtomicUsize::new(0);
+    let charge=FrameCharge::reserve_on(&TEST_BUDGET,6,8).unwrap();
+    assert!(FrameCharge::reserve_on(&TEST_BUDGET,3,8).is_err());
+    assert_eq!(TEST_BUDGET.load(Ordering::Acquire),6);
+    drop(charge);assert_eq!(TEST_BUDGET.load(Ordering::Acquire),0);
+    assert!(FrameCharge::reserve_on(&TEST_BUDGET,8,8).is_ok());
+}
 #[derive(Debug)]
 pub(crate) struct WbcResumeFrame {
+    pub(crate) charge:Option<FrameCharge>,
     pub(crate) affine:Option<AffineFrameKey>,
     pub(super) pins: Vec<Pin>,
     pub(crate) pc: usize,
@@ -3857,7 +3895,7 @@ fn store_wbc_task_body(
     if let Err(error) = &outcome {
         if !wbc_cancelled_locked(table, id) {
             if let Some(message) = wbc_task_panic_message(error) {
-                eprintln!("wang: task panic: {message}");
+                if message.starts_with("E_WBC_COROUTINE_ADMISSION:"){eprintln!("wang: coroutine admission refused: {message}");}else{eprintln!("wang: task panic: {message}");}
             }
         }
     }
@@ -5563,7 +5601,7 @@ fn run_body(
                                 && pending_unwind.is_none()
                                 && wbc_target_can_suspend(target)
                             {
-                                if !host.can_suspend_regs(&regs){
+                                if !host.suspend_check(&regs)?{
                                     if coroutine::active(){return Err(VmError::Native("E_WBC_COROUTINE_FRAME: non-owned, aliased, expired or oversized live value cannot suspend".into()));}
                                 }else{
                                 #[cfg(test)]

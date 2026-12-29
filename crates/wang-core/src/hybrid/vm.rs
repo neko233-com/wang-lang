@@ -1164,7 +1164,7 @@ fn serialize_wbc_regs(
         }
     }
     Some(WbcResumeFrame {
-        affine:None,
+        charge:None,affine:None,
         pins: suspend.pins,
         pc: suspend.pc,
         target: suspend.target,
@@ -1176,18 +1176,41 @@ fn serialize_wbc_regs(
     })
 }
 
+fn parked_frame_memory(host:&HybridHost<'_>,regs:&[BcValue])->Result<usize,VmError>{
+    if let Some(size)=affine_frame::measure(host,regs)?{return Ok(size);}
+    let mut size=4096usize.saturating_add(regs.len().saturating_mul(128));
+    let mut seen=HashSet::new();
+    for value in regs {
+        let BcValue::Ref(handle)=*value else{continue;};
+        if handle==0||wbc_process_handle(handle)||host.is_wbc_method_ref(handle)||!seen.insert(handle){continue;}
+        if let Some(value)=host.handles.resolve(handle){
+            size=size.saturating_add(match value{
+                HostValue::Bytes(cell)=>cell.try_borrow().map_err(|_|super::bytecode::frame_admission_error())?.capacity().saturating_add(96),
+                HostValue::Str(text)=>text.len().saturating_add(64),
+                _=>128,
+            });
+        }
+    }
+    if size>super::bytecode::FRAME_MEMORY_LIMIT{return Err(super::bytecode::frame_admission_error());}
+    Ok(size)
+}
+
 fn wbc_step_outcome(
     host: &mut HybridHost<'_>,
     result: Result<BcValue, VmError>,
 ) -> crate::hybrid::bytecode::WbcStepOutcome {
     use crate::hybrid::bytecode::WbcStepOutcome;
     match result {
-        Err(VmError::Suspend(suspend)) => match serialize_wbc_regs(host, *suspend) {
-            Some(frame) => WbcStepOutcome::Suspended(frame),
+        Err(VmError::Suspend(suspend)) => {
+            let charge=match parked_frame_memory(host,&suspend.regs).and_then(super::bytecode::FrameCharge::reserve){
+                Ok(charge)=>charge,Err(error)=>return WbcStepOutcome::Done(Err(error)),
+            };
+            match serialize_wbc_regs(host, *suspend) {
+            Some(mut frame) => {frame.charge=Some(charge);WbcStepOutcome::Suspended(frame)},
             None => WbcStepOutcome::Done(Err(VmError::Native(
                 "cannot capture resumable WBC frame".into(),
             ))),
-        },
+        }},
         other => WbcStepOutcome::Done(other),
     }
 }
@@ -3553,7 +3576,7 @@ impl HybridHost<'_> {
             let resume_method_codes = method_codes.clone();
             Some(Arc::new(move |frame| {
             use crate::hybrid::bytecode::WbcFrameValue;
-            let crate::hybrid::bytecode::WbcResumeFrame { affine,pc,regs,shared,random,nominal_namespace,owners,pins:_pins,.. }=frame;
+            let crate::hybrid::bytecode::WbcResumeFrame { charge,affine,pc,regs,shared,random,nominal_namespace,owners,pins:_pins,.. }=frame;
             if !nominal_namespace.as_ref().is_some_and(|namespace| Arc::ptr_eq(namespace, &resume_symbols.nominal_namespace))
                 || regs.iter().any(|reg| matches!(reg, WbcFrameValue::MethodRef(method) if !resume_symbols.local_methods.contains(method))) {
                 return crate::hybrid::bytecode::WbcStepOutcome::Done(Err(VmError::Native("WBC resume frame does not belong to the pinned code generation".into())));
@@ -3596,6 +3619,7 @@ impl HybridHost<'_> {
                 .collect();
             (handles,regs,random,pc,Vec::new())
             };
+            drop(charge);
             let natives_map = HashMap::new();
             let fields = HashMap::new();
             let ctx = VerifyContext { natives: &natives_map, fields: &fields };
@@ -4362,6 +4386,10 @@ impl VmHost for HybridHost<'_> {
     }
 
 
+    fn suspend_check(&self,regs:&[BcValue])->Result<bool,VmError>{
+        affine_frame::measure(self,regs)?;
+        Ok(self.can_suspend_regs(regs))
+    }
     fn can_suspend_regs(&self, regs:&[BcValue])->bool{
         if self.packed_live()||!self.handles.using_leases.is_empty()||regs.iter().any(|v|using_resource::is_lease(*v)||packed_wbc::is_private(*v)){return false;}
         if self.handles.has_nested_sum_values&&regs.iter().any(|v|self.reject_nested_sum_escape(*v).is_err()){return false;}

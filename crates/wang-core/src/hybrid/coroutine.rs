@@ -393,12 +393,14 @@ pub(super) fn execute(id:u64, pooled:bool, affine:Option<AffineFrameKey>, runner
     }
     let _transfer = resource::TransferScope::enter();
     WBC_CURRENT_TASK.with(|slot| slot.set(Some(id)));
+    let mut runner=Some(runner);
     let outcome = if wbc_current_task_cancelled() {
         WbcStepOutcome::Done(Err(VmError::Native("operation cancelled".into())))
-    } else { run_task_step(runner) };
+    } else { run_task_step(runner.take().expect("one ready turn")) };
     // On cancellation (or a malformed resume that failed before taking its
     // TLS entry), drop the exact old frame on its owner before publication.
     if let Some(key)=affine{super::super::vm::discard_affine_frame(key);}
+    drop(runner);
     let mut table = wbc_task_table().lock().expect("task table poisoned");
     if let Some(task) = table.get_mut(&id) { task.resuming = false; }
     match outcome {
@@ -425,7 +427,7 @@ mod tests {
         while !ok(){ assert!(Instant::now()<end,"coroutine did not settle"); std::thread::sleep(Duration::from_millis(1)); }
     }
     fn frame(target:u64,pin:Pin)->WbcResumeFrame {
-        WbcResumeFrame { affine:None,pins:vec![pin],pc:0,target,random:crate::interp::GameRandom::default(),nominal_namespace:None,regs:vec![],shared:vec![],owners:vec![] }
+        WbcResumeFrame { charge:None,affine:None,pins:vec![pin],pc:0,target,random:crate::interp::GameRandom::default(),nominal_namespace:None,regs:vec![],shared:vec![],owners:vec![] }
     }
     #[test]
     fn indexed_coroutine_pool_parks_128_and_reuses_four_workers() {
