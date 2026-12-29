@@ -616,7 +616,7 @@ impl Proof<'_> {
                     match plan.target {
                         CallTarget::Builtin("Bytes.TryGrow") => {
                             self.report(expr, "E_BYTES_GROW_SITE",
-                                "growth cannot be nested; bind the result with let");
+                                "growth cannot be nested; bind the result with const");
                             return;
                         }
                         CallTarget::Builtin("Net.TcpSendWindow") => {

@@ -71,7 +71,7 @@ impl Proof<'_> {
         let Some(site) = body.executable_prefix().iter().position(|i|
             matches!(&i.op, Statement::Bind { init, .. } if std::ptr::eq(expr, init)))
         else {
-            self.report(expr, SITE, "bind the TCP send count at function scope with let");
+            self.report(expr, SITE, "bind the TCP send count at function scope with const");
             return;
         };
         let Some(allocation) = body.instructions[..site].iter().position(|i|
@@ -90,7 +90,7 @@ impl Proof<'_> {
             operands: [socket.id, owner.id, start.id, end.id],
         };
         if !proof.matches(self.project, f.module, expr) {
-            self.report(expr, SITE, "bind a TCP send window with let in a plain synchronous free function");
+            self.report(expr, SITE, "bind a TCP send window with const in a plain synchronous free function");
             return;
         }
         self.tcp_send_windows.insert(expr.id, proof);

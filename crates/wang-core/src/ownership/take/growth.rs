@@ -48,7 +48,7 @@ impl Proof<'_> {
         let Some(binding) = body.executable_prefix().iter().position(|i|
             matches!(&i.op, Statement::Bind { init, .. } if std::ptr::eq(expr, init)))
         else {
-            self.report(expr, "E_BYTES_GROW_SITE", "bind growth at function scope with let");
+            self.report(expr, "E_BYTES_GROW_SITE", "bind growth at function scope with const");
             return;
         };
         let Some((allocation, new_id)) = body.instructions[..binding].iter().enumerate()
@@ -74,7 +74,7 @@ impl Proof<'_> {
         };
         if !proof.matches(self.project, f.module, expr) {
             self.report(expr, "E_BYTES_GROW_SITE",
-                "bind growth with let as a bool in a synchronous non-generic free function");
+                "bind growth with const as a bool in a synchronous non-generic free function");
             return;
         }
         self.byte_growth.insert(expr.id, proof);

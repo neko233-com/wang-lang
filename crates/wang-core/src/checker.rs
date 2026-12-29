@@ -1255,7 +1255,7 @@ fn check_profile(
         for (id, module, span) in byte_growth_requests {
             if !byte_growth.contains_key(&id) {
                 diagnostics.push(Diagnostic::error_code(Some(project.modules[module].source.clone()),
-                    span, "E_BYTES_GROW_SITE", "growth must be a reachable top-level let initializer"));
+                    span, "E_BYTES_GROW_SITE", "growth must be a reachable top-level const initializer"));
             }
         }
     }
@@ -1264,7 +1264,7 @@ fn check_profile(
         for (id, module, span) in tcp_send_window_requests {
             if !tcp_send_windows.contains_key(&id) {
                 diagnostics.push(Diagnostic::error_code(Some(project.modules[module].source.clone()),
-                    span, "E_TCP_SEND_WINDOW_SITE", "bind a reachable synchronous TCP send window with let"));
+                    span, "E_TCP_SEND_WINDOW_SITE", "bind a reachable synchronous TCP send window with const"));
             }
         }
     }
@@ -3104,7 +3104,7 @@ impl Checker {
                 };
                 if *mutable && final_ty.owns_rc_handle() {
                     self.error_code(self.current_module, *span, "E_OPTION_RC_MUTABLE",
-                        "use let for Option<rc<int64>>; mutable optional references are not supported");
+                        "use const for Option<rc<int64>>; mutable optional references are not supported");
                 }
                 if final_ty == Type::Void {
                     self.error(

@@ -43,7 +43,7 @@ impl Checker {
             .filter(|_| self.scopes.len() == 2 && !mutable && self.async_depth == 0)
         else {
             self.error_code(m, span, "E_PACKED_LIST_CONTEXT",
-                "use an immutable outer let in an ordinary synchronous free function");
+                "use an immutable outer const in an ordinary synchronous free function");
             return true;
         };
         if self.is_local(name) || self.lookup_global(m, name).is_some() {

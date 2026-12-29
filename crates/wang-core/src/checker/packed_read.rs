@@ -34,7 +34,7 @@ impl Checker {
         let Some(block) = self.packed_region.filter(|_| self.packed_function.is_some()
             && self.scopes.len() > 2 && self.async_depth == 0 && !mutable) else {
             self.packed_span_error(span, mode, "SCOPE",
-                format!("bind a {} with let in a nested synchronous block", mode.label()));
+                format!("bind a {} with const in a nested synchronous block", mode.label()));
             return true;
         };
         if self.is_local(name) || self.lookup_global(m, name).is_some() {
