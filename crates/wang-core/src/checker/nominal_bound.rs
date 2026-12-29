@@ -1,4 +1,4 @@
-//! One inferred nominal bound on an ordinary synchronous free function.
+//! One or two independently inferred/explicit nominal bounds on ordinary synchronous free functions.
 //! Template bodies are checked with the declared interface; only separately
 //! checked class instances are executable. These rows never enter archives.
 use super::{CheckedProject, Checker, FnDef, Res};
@@ -18,14 +18,15 @@ pub(super) struct NominalBounds {
     calls: HashMap<ExprId, ConcreteCall>,
 }
 
+#[derive(Clone)]
+struct BoundSlot {
+    interfaces:Vec<String>,
+    body_interface:String,
+}
 struct Template {
-    /// Real interfaces required by the concrete class, in declaration order.
-    interfaces: Vec<String>,
-    /// Original interface for one bound, or an internal union interface key
-    /// used while checking the template body for multiple bounds.
-    body_interface: String,
-    sites: Vec<ExprId>,
-    proven: bool,
+    slots:Vec<BoundSlot>,
+    sites:Vec<(ExprId,usize)>,
+    proven:bool,
 }
 
 #[derive(Clone)]
@@ -38,11 +39,10 @@ struct ConcreteCall {
 
 impl NominalBounds {
     pub(super) fn interface(&self, key: &str) -> Option<&str> {
-        self.templates.get(key).map(|t| t.body_interface.as_str())
+        self.body_interface(key,0)
     }
-
-    pub(super) fn interfaces(&self, key: &str) -> Option<&[String]> {
-        self.templates.get(key).map(|t| t.interfaces.as_slice())
+    pub(super) fn body_interface(&self,key:&str,ordinal:usize)->Option<&str>{
+        self.templates.get(key)?.slots.get(ordinal).map(|s|s.body_interface.as_str())
     }
 }
 
@@ -55,8 +55,8 @@ fn scalar_spelling(ty: &TypeRef) -> bool {
         && Type::from_name(name).is_some_and(|ty| scalar(&ty)))
 }
 
-fn slot(key: &str, ty: &Type) -> bool {
-    matches!(ty, Type::GenericSlot { declaration, ordinal: 0 } if declaration == key)
+fn slot(key:&str,ty:&Type)->Option<usize>{
+    match ty{Type::GenericSlot{declaration,ordinal} if declaration==key=>Some(*ordinal),_=>None}
 }
 
 fn contract_method(method: &FnDef) -> bool {
@@ -69,19 +69,19 @@ fn contract_method(method: &FnDef) -> bool {
 // recognizer. The ordinary checker still checks every value and all branches.
 // Constrained objects can only be receivers of calls on the declared bound.
 struct BodyShape<'a> {
-    receivers: HashSet<&'a str>,
-    sites: Vec<(ExprId, String, Span)>,
+    receivers: HashMap<&'a str,usize>,
+    sites: Vec<(ExprId,usize,String,Span)>,
     remaining: usize,
 }
 
 impl<'a> BodyShape<'a> {
     fn inspect(key: &str, params: &'a [(String, Type)], block: &Block)
-        -> Result<Vec<(ExprId, String, Span)>, Span>
+        -> Result<Vec<(ExprId,usize,String,Span)>, Span>
     {
-        let mut receivers = HashSet::new();
+        let mut receivers = HashMap::new();
         let mut scalars = HashSet::new();
         for (name, ty) in params {
-            if slot(key, ty) { receivers.insert(name.as_str()); }
+            if let Some(ordinal)=slot(key,ty){receivers.insert(name.as_str(),ordinal); }
             else { scalars.insert(name.clone()); }
         }
         let mut shape = Self { receivers, sites: Vec::new(), remaining: NODE_LIMIT };
@@ -99,7 +99,7 @@ impl<'a> BodyShape<'a> {
             self.node(block.span)?;
             match stmt {
                 Stmt::Let { name, mutable: false, ty, init, .. }
-                    if !self.receivers.contains(name.as_str()) && !names.contains(name)
+                    if !self.receivers.contains_key(name.as_str()) && !names.contains(name)
                         && ty.as_ref().is_none_or(scalar_spelling) =>
                 {
                     self.expr(init, names)?;
@@ -132,10 +132,9 @@ impl<'a> BodyShape<'a> {
             ExprKind::Cast { expr, ty } if scalar_spelling(ty) => self.expr(expr, names),
             ExprKind::Call { callee, args } => {
                 let ExprKind::Field { base, name } = &callee.kind else { return Err(callee.span) };
-                if !matches!(&base.kind, ExprKind::Ident(receiver) if self.receivers.contains(receiver.as_str())) {
-                    return Err(base.span);
-                }
-                self.sites.push((expr.id, name.clone(), callee.span));
+                let ExprKind::Ident(receiver)=&base.kind else{return Err(base.span);};
+                let Some(ordinal)=self.receivers.get(receiver.as_str()) else{return Err(base.span);};
+                self.sites.push((expr.id,*ordinal,name.clone(),callee.span));
                 for arg in args { self.expr(arg, names)?; }
                 Ok(())
             }
@@ -149,95 +148,68 @@ impl Checker {
         &mut self, module: usize, key: &str, decl: &FnDecl,
         params: &[(String, Type)], result: &Type,
     ) -> bool {
-        if decl.type_bounds.is_empty()
-            || decl.type_bounds.iter().any(|(index, bound)|
-                *index != 0 || !matches!(&bound.kind, TypeRefKind::Named { args, .. } if args.is_empty()))
-        {
-            self.error_code(module, decl.span, DECL,
-                "interface bounds must name one or more exact interfaces on the only type parameter");
+        let count=decl.type_params.len();
+        if !(1..=2).contains(&count)||decl.type_bounds.is_empty()
+            || decl.type_bounds.iter().any(|(index,bound)|*index>=count
+                ||!matches!(&bound.kind,TypeRefKind::Named{args,..} if args.is_empty())){
+            self.error_code(module,decl.span,DECL,
+                "interface bounds require one or two independently bounded type parameters with exact interface names");
             return false;
         }
-        if !self.ordinary_nominal_bounds
-            || decl.type_params.len() != 1 || decl.is_async || decl.name == "main"
-            || !decl.annotations.is_empty() || decl.body.is_none()
-            || decl.params.iter().any(|p| p.mode != crate::ast::ParamMode::Borrow)
-            || !scalar(result) || !params.iter().any(|(_, ty)| slot(key, ty))
-            || !params.iter().all(|(_, ty)| slot(key, ty) || scalar(ty))
-        {
-            self.error_code(module, decl.span, DECL,
-                "an interface-bounded function needs a synchronous ordinary body, bare bounded inputs and otherwise concrete scalar signature");
+        if !self.ordinary_nominal_bounds||decl.is_async||decl.name=="main"
+            ||!decl.annotations.is_empty()||decl.body.is_none()
+            ||decl.params.iter().any(|p|p.mode!=crate::ast::ParamMode::Borrow)
+            ||!scalar(result)||!(0..count).all(|ordinal|params.iter().any(|(_,ty)|slot(key,ty)==Some(ordinal)))
+            ||!params.iter().all(|(_,ty)|slot(key,ty).is_some_and(|ordinal|ordinal<count)||scalar(ty)){
+            self.error_code(module,decl.span,DECL,
+                "an interface-bounded function needs a synchronous ordinary body, every bare bounded input and otherwise concrete scalar signature");
             return false;
         }
-        let mut interfaces = Vec::new();
-        for (_, bound) in &decl.type_bounds {
-            let interface = match self.resolve_type(bound, module) {
-                Type::Struct(interface) if self.interfaces.contains_key(&interface) => interface,
-                _ => {
-                    self.error_code(module, bound.span, DECL,
-                        "each bound must resolve to a visible nominal interface");
-                    return false;
-                }
+        let mut all_interfaces=vec![Vec::new();count];
+        for (ordinal,bound) in &decl.type_bounds{
+            let interface=match self.resolve_type(bound,module){
+                Type::Struct(interface) if self.interfaces.contains_key(&interface)=>interface,
+                _=>{self.error_code(module,bound.span,DECL,"each bound must resolve to a visible nominal interface");return false;}
             };
-            if interfaces.contains(&interface) {
-                self.error_code(module, bound.span, DECL,
-                    "duplicate interface bound on the same type parameter");
-                return false;
-            }
+            let interfaces=&mut all_interfaces[*ordinal];
+            if interfaces.contains(&interface){self.error_code(module,bound.span,DECL,"duplicate interface bound on the same type parameter");return false;}
             interfaces.push(interface);
         }
-        // Multiple interfaces are checked through one private union signature.
-        // Duplicate method names would make a template call ambiguous; reject
-        // them at declaration even if the body never calls that method.
-        if interfaces.len() > 1 {
-            let mut seen = HashSet::new();
-            for interface in &interfaces {
-                for method in &self.interfaces[interface].methods {
-                    if !seen.insert(method.name.clone()) {
-                        self.error_code(module, decl.span, DECL,
-                            format!("bounded interfaces declare duplicate method `{}`", method.name));
-                        return false;
+        let mut slots=Vec::with_capacity(count);
+        for (ordinal,interfaces) in all_interfaces.into_iter().enumerate(){
+            if interfaces.is_empty(){self.error_code(module,decl.span,DECL,"each type parameter requires at least one interface bound");return false;}
+            // Independent receiver slots may name the same method spelling.
+            let body_interface=if interfaces.len()==1{interfaces[0].clone()}else{
+                let mut seen=HashSet::new();
+                let mut methods=Vec::new();
+                for interface in &interfaces{
+                    for method in &self.interfaces[interface].methods{
+                        if !seen.insert(method.name.clone()){
+                            self.error_code(module,decl.span,DECL,format!("bounded interfaces declare duplicate method `{}` on one type parameter",method.name));return false;
+                        }
+                        methods.push(method.clone());
                     }
                 }
+                let union_key=format!("{key}#bounds{ordinal}");
+                self.interfaces.insert(union_key.clone(),crate::checker::InterfaceDef{
+                    key:union_key.clone(),module,name:format!("{} bounds {ordinal}",decl.name),
+                    methods,annotations:Vec::new(),span:decl.span,is_pub:false,
+                });
+                union_key
+            };
+            slots.push(BoundSlot{interfaces,body_interface});
+        }
+        let sites=match BodyShape::inspect(key,params,decl.body.as_ref().unwrap()){
+            Ok(sites)=>sites,
+            Err(span)=>{self.error_code(module,span,BODY,"bounded bodies support scalar expressions, immutable scalar locals, branches and calls on a bounded parameter");return false;}
+        };
+        for (_,ordinal,method,span) in &sites{
+            if !self.interfaces[&slots[*ordinal].body_interface].method(method).is_some_and(contract_method){
+                self.error_code(module,*span,BODY,"bounded calls must name a plain scalar method of the receiver's own declared interface");return false;
             }
         }
-        let body_interface = if interfaces.len() == 1 {
-            interfaces[0].clone()
-        } else {
-            let union_key = format!("{key}#bounds");
-            let mut methods = Vec::new();
-            for interface in &interfaces {
-                methods.extend(self.interfaces[interface].methods.iter().cloned());
-            }
-            self.interfaces.insert(union_key.clone(), crate::checker::InterfaceDef {
-                key: union_key.clone(),
-                module,
-                name: format!("{} bounds", decl.name),
-                methods,
-                annotations: Vec::new(),
-                span: decl.span,
-                is_pub: false,
-            });
-            union_key
-        };
-        let sites = match BodyShape::inspect(key, params, decl.body.as_ref().unwrap()) {
-            Ok(sites) => sites,
-            Err(span) => {
-                self.error_code(module, span, BODY,
-                    "bounded bodies support scalar expressions, immutable scalar locals, branches and calls on a bounded parameter");
-                return false;
-            }
-        };
-        for (_, method, span) in &sites {
-            if !self.interfaces[&body_interface].method(method).is_some_and(contract_method) {
-                self.error_code(module, *span, BODY,
-                    "bounded calls must name a plain scalar method of a declared interface");
-                return false;
-            }
-        }
-        let sites = sites.into_iter().map(|(id, _, _)| id).collect();
-        self.nominal_bounds.templates.insert(key.to_owned(), Template {
-            interfaces, body_interface, sites, proven: false,
-        });
+        let sites=sites.into_iter().map(|(id,ordinal,_,_)|(id,ordinal)).collect();
+        self.nominal_bounds.templates.insert(key.to_owned(),Template{slots,sites,proven:false});
         true
     }
 
@@ -255,12 +227,13 @@ impl Checker {
 
     pub(super) fn prove_nominal_bound(&mut self, f: &FnDef, prior_errors: usize) {
         if self.diagnostics.len() != prior_errors { return; }
-        let Some((body_interface, sites)) = self.nominal_bounds.templates.get(&f.key)
-            .map(|template| (template.body_interface.clone(), template.sites.clone()))
-        else { return };
-        let accepted = sites.iter().all(|id| matches!(self.resolutions.get(*id as usize),
-            Some(Res::InterfaceMethod { interface: resolved, method }) if resolved == &body_interface
-                && self.interfaces[&body_interface].method(method).is_some_and(contract_method)));
+        let Some(template)=self.nominal_bounds.templates.get(&f.key) else{return;};
+        let accepted=template.sites.iter().all(|(id,ordinal)|{
+            let body_interface=&template.slots[*ordinal].body_interface;
+            matches!(self.resolutions.get(*id as usize),
+                Some(Res::InterfaceMethod{interface:resolved,method}) if resolved==body_interface
+                    &&self.interfaces[body_interface].method(method).is_some_and(contract_method))
+        });
         if accepted {
             self.nominal_bounds.templates.get_mut(&f.key).unwrap().proven = true;
         } else {
@@ -270,43 +243,42 @@ impl Checker {
     }
 
     pub(super) fn specialize_nominal_bound(
-        &mut self, template: &FnDef, call: ExprId, args: &[Expr], span: Span,
-    ) -> Type {
-        if self.in_global_init || self.async_depth != 0 {
-            self.error_code(self.current_module, span, TARGET,
-                "bounded generics are available only as ordinary synchronous direct calls");
-            return Type::Error;
+        &mut self,template:&FnDef,call:ExprId,args:&[Expr],type_args:Option<&[TypeRef]>,span:Span,
+    )->Type{
+        if self.in_global_init||self.async_depth!=0{
+            self.error_code(self.current_module,span,TARGET,"bounded generics are available only as ordinary synchronous direct calls");return Type::Error;
         }
-        let Some(bound) = self.nominal_bounds.templates.get(&template.key) else { return Type::Error };
-        if !bound.proven { return Type::Error; }
-        let interfaces = bound.interfaces.clone();
-        if args.len() != template.params.len() {
-            self.error_code(self.current_module, span, ARG, "bounded call arity differs from its declaration");
-            return Type::Error;
+        let Some(bound)=self.nominal_bounds.templates.get(&template.key) else{return Type::Error;};
+        if !bound.proven{return Type::Error;}
+        let bound_slots=bound.slots.clone();
+        if args.len()!=template.params.len(){
+            self.error_code(self.current_module,span,ARG,"bounded call arity differs from its declaration");return Type::Error;
         }
-        let mut concrete = None;
-        for (arg, (_, ty)) in args.iter().zip(&template.params) {
-            if !slot(&template.key, ty) {
-                if self.check_expr(arg, Some(ty)).is_error() { return Type::Error; }
-                continue;
+        let valid=|this:&Checker,ty:&Type,ordinal:usize|matches!(ty,Type::Struct(key) if this.structs.get(key).is_some_and(|class|
+            !class.is_value&&class.key==*key&&class.type_params.is_empty()&&class.generic_instance.is_none()
+            &&bound_slots[ordinal].interfaces.iter().all(|interface|class.implements.contains(interface))));
+        let mut concrete=vec![None;bound_slots.len()];
+        if let Some(types)=type_args{
+            if types.len()!=bound_slots.len(){self.error_code(self.current_module,span,ARG,"explicit bounded type argument count differs from declaration");return Type::Error;}
+            for (ordinal,reference) in types.iter().enumerate(){
+                let ty=self.resolve_type(reference,self.current_module);
+                if !valid(self,&ty,ordinal){self.error_code(self.current_module,reference.span,ARG,"explicit bounded type argument must be an exact concrete class declaring that slot's interfaces");return Type::Error;}
+                concrete[ordinal]=Some(ty);
             }
-            let ty = self.check_expr(arg, None);
-            let valid = matches!(&ty, Type::Struct(key) if self.structs.get(key).is_some_and(|class|
-                !class.is_value && class.key == *key && class.type_params.is_empty()
-                    && class.generic_instance.is_none()
-                    && interfaces.iter().all(|interface| class.implements.contains(interface))));
-            if !valid || concrete.as_ref().is_some_and(|other| other != &ty) {
-                self.error_code(self.current_module, arg.span, ARG,
-                    "bounded inputs must be one exact concrete class declaring the required interface");
-                return Type::Error;
-            }
-            concrete = Some(ty);
         }
-        let Some(concrete) = concrete else { return Type::Error };
-        let slots: Vec<_> = template.params.iter().map(|(_, ty)| slot(&template.key, ty).then_some(0)).collect();
-        let Some(name) = self.enqueue_specialization(template, &slots, vec![concrete], &template.ret, span)
-            else { return Type::Error };
-        self.set_res(call, super::specialization::direct_resolution(template.module, name));
+        let slots:Vec<_>=template.params.iter().map(|(_,ty)|slot(&template.key,ty)).collect();
+        for ((arg,(_,ty)),ordinal) in args.iter().zip(&template.params).zip(&slots){
+            let Some(ordinal)=*ordinal else{if self.check_expr(arg,Some(ty)).is_error(){return Type::Error;}continue;};
+            let actual=self.check_expr(arg,None);
+            if !valid(self,&actual,ordinal)||concrete[ordinal].as_ref().is_some_and(|other|other!=&actual){
+                self.error_code(self.current_module,arg.span,ARG,
+                    format!("bounded input `{}` must be its exact concrete class declaring that slot's interfaces",template.type_params[ordinal]));return Type::Error;
+            }
+            concrete[ordinal]=Some(actual);
+        }
+        let Some(concrete)=concrete.into_iter().collect::<Option<Vec<_>>>() else{return Type::Error;};
+        let Some(name)=self.enqueue_specialization(template,&slots,concrete,&template.ret,span) else{return Type::Error;};
+        self.set_res(call,super::specialization::direct_resolution(template.module,name));
         template.ret.clone()
     }
 
@@ -314,24 +286,20 @@ impl Checker {
         &mut self, template: &FnDef, instance: &FnDef, concrete: &[Type], span: Span,
     ) -> bool {
         let Some(bound) = self.nominal_bounds.templates.get(&template.key) else { return true };
-        let [receiver] = concrete else { return false };
-        let body_interface = bound.body_interface.clone();
-        let interfaces = bound.interfaces.clone();
-        let expected = bound.sites.clone();
-        // The compiler just cloned and renumbered this very body. Walk the
-        // same admitted tree in source order; never infer a site by name/span.
-        let rows = BodyShape::inspect(&template.key, &template.params, instance.body.as_ref().unwrap())
-            .ok().filter(|sites| sites.len() == expected.len()).and_then(|sites| {
-                expected.iter().zip(sites).map(|(origin, (fresh, source_name, _))| {
-                    let Res::InterfaceMethod { interface, method } = self.resolutions.get(*origin as usize)?
-                        else { return None };
-                    if *interface != body_interface || *method != source_name { return None; }
-                    let real = interfaces.iter().find(|interface|
-                        self.interfaces.get(*interface).and_then(|def| def.method(method)).is_some())?;
-                    Some((fresh, ConcreteCall {
-                        template: template.key.clone(), interface: real.clone(),
-                        receiver: receiver.clone(), method: method.clone(),
-                    }))
+        if concrete.len()!=bound.slots.len(){return false;}
+        let slots=bound.slots.clone();
+        let expected=bound.sites.clone();
+        // Reconstruct exact renumbered source sites and independently proven
+        // receiver ordinals, never by method name or source span alone.
+        let rows=BodyShape::inspect(&template.key,&template.params,instance.body.as_ref().unwrap())
+            .ok().filter(|sites|sites.len()==expected.len()).and_then(|sites|{
+                expected.iter().zip(sites).map(|((origin,ordinal),(fresh,source_ordinal,source_name,_))|{
+                    if *ordinal!=source_ordinal{return None;}
+                    let slot=&slots[*ordinal];
+                    let Res::InterfaceMethod{interface,method}=self.resolutions.get(*origin as usize)? else{return None;};
+                    if *interface!=slot.body_interface||*method!=source_name{return None;}
+                    let real=slot.interfaces.iter().find(|interface|self.interfaces.get(*interface).and_then(|def|def.method(method)).is_some())?;
+                    Some((fresh,ConcreteCall{template:template.key.clone(),interface:real.clone(),receiver:concrete[*ordinal].clone(),method:method.clone()}))
                 }).collect::<Option<Vec<_>>>()
             });
         let Some(rows) = rows else {

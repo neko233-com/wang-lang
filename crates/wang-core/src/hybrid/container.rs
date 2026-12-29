@@ -55,6 +55,7 @@ const SECTION_DELEGATE_ABI:u8=19;
 const SECTION_SCOPED_CALLABLE:u8=20;
 const SECTION_PRIVATE_WIDE_POD:u8=21;
 const SECTION_PRIVATE_FIELD_SCOPE:u8=22;
+const SECTION_PRIVATE_NOMINAL_BOUND:u8=23;
 const PRIVATE_WIDE_POD_MARKER:&[u8]=b"wang.private-wide-pod/1";
 const SCOPED_CALLABLE_MARKER:&[u8]=b"wang.scoped-callable/1";
 const DELEGATE_ABI_MARKER:&[u8]=b"wang.delegate.abi/1";
@@ -645,7 +646,7 @@ fn private_wide_pod_section(image:&WangImage)->Result<Option<Vec<u8>>,Lib2Error>
 impl Lib2Image {
     pub(crate) fn validate_delegate_abi(&self)->Result<(),Lib2Error>{
         self.image.validate()?;
-        if self.image.methods.iter().any(|m|m.has_delegate_abi()||m.has_scoped_callable_abi()||m.has_private_wide_pod_abi()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK))&&self.native_slab.is_some(){return Err(Lib2Error::InvalidSchemaIdentities("typed delegate ABI is not a native slab boundary".into()));}
+        if self.image.methods.iter().any(|m|m.has_delegate_abi()||m.has_scoped_callable_abi()||m.has_private_wide_pod_abi()||m.has_private_nominal_bound()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK))&&self.native_slab.is_some(){return Err(Lib2Error::InvalidSchemaIdentities("typed delegate ABI is not a native slab boundary".into()));}
         Ok(())
     }
     pub(crate) fn validate_schema_type_map(&self)->Result<(),Lib2Error>{
@@ -840,6 +841,7 @@ impl Lib2Image {
         if self.image.methods.iter().any(|m|m.has_scoped_callable_abi()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK)){sections.push((SECTION_SCOPED_CALLABLE,SCOPED_CALLABLE_MARKER.to_vec()));}
         if let Some(payload)=private_wide_pod_section(&self.image)?{sections.push((SECTION_PRIVATE_WIDE_POD,payload));}
         if let Some(payload)=private_field_map::section(&self.image,self.program.as_ref())?{sections.push((SECTION_PRIVATE_FIELD_SCOPE,payload));}
+        if let Some(payload)=super::nominal_bound_abi::section(&self.image,self.program.as_ref())?{sections.push((SECTION_PRIVATE_NOMINAL_BOUND,payload));}
 
         let mut out = Vec::new();
         out.extend_from_slice(WBC_MAGIC);
@@ -912,7 +914,8 @@ impl Lib2Image {
         let mut scoped_callable_marker=None;
         let mut private_wide_marker=None;
         let mut private_field_marker=None;
-        let mut seen = [false; 23];
+        let mut private_nominal_marker=None;
+        let mut seen = [false; 24];
         while r.remaining() > 0 {
             let id = r.u8()?;
             if id == 0 || id as usize >= seen.len() {
@@ -951,6 +954,7 @@ impl Lib2Image {
                 SECTION_SCOPED_CALLABLE=>scoped_callable_marker=Some(payload.to_vec()),
                 SECTION_PRIVATE_WIDE_POD=>private_wide_marker=Some(payload.to_vec()),
                 SECTION_PRIVATE_FIELD_SCOPE=>private_field_marker=Some(payload.to_vec()),
+                SECTION_PRIVATE_NOMINAL_BOUND=>private_nominal_marker=Some(payload.to_vec()),
                 // 可选段：assets 未识别时跳过，不参与校验。
                 SECTION_ASSETS => {}
                 _ => return Err(Lib2Error::UnknownSection(id)),
@@ -1098,6 +1102,10 @@ impl Lib2Image {
         lib.schema_type_map=type_map_bytes.as_deref().map(SchemaTypeMap::decode).transpose()?;
         lib.validate_schema_type_map()?;
         lib.validate_delegate_abi()?;
+        let expected_nominal=super::nominal_bound_abi::section(&lib.image,lib.program.as_ref())?;
+        if private_nominal_marker.as_deref()!=expected_nominal.as_deref(){
+            return Err(Lib2Error::InvalidSchemaIdentities("E_GENERIC_BOUND_ARGUMENT: required private nominal bound marker missing, invalid or unexpected".into()));
+        }
         let expected_private=private_field_map::section(&lib.image,lib.program.as_ref())?;
         if private_field_marker.as_deref()!=expected_private.as_deref(){
             return Err(Lib2Error::InvalidSchemaIdentities("E_PRIVATE_FIELD_SCOPE: required provenance marker missing, invalid or unexpected".into()));

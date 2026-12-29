@@ -87,7 +87,7 @@ fn bound_generic_parser_and_checker_do_not_admit_erased_or_structural_bindings()
         ("fn main() { Task.Launch(Read, new A {}, new A {}); }", "E_GENERIC_TARGET"),
         ("const g: int32 = Read(new A {}, new A {}); fn main() {}", "E_GENERIC_TARGET"),
         ("fn Lost<T: I>(x: T) -> int32 { return x.ClassOnly(1); } fn main() {}", "E_GENERIC_BOUND_BODY"),
-        ("fn Two<T: I,U: I>(x: T,y: U) -> int32 { return x.Read(1); } fn main() {}", "E_GENERIC_BOUND_DECL"),
+        ("fn Two<T: I,U>(x: T,y: U) -> int32 { return x.Read(1); } fn main() {}", "E_GENERIC_BOUND_DECL"),
         ("fn Invalid<T: A>(x: T) -> int32 { return x.Read(1); } fn main() {}", "E_GENERIC_BOUND_DECL"),
         ("class C { fn Bad<T: I>(x: T) -> int32 { return x.Read(1); } } fn main() {}", "E_GENERIC_BOUND_DECL"),
         ("class C<X> { readonly value: X; fn Bad<T: I>(x: T) -> int32 { return x.Read(1); } } fn main() {}", "E_GENERIC_BOUND_DECL"),

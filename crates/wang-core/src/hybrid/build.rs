@@ -820,7 +820,11 @@ fn build_lib2_inner(
     let mut top_keys: Vec<String> = project
         .functions
         .values()
-        .filter(|f| top_level_key(f))
+        // Checked specialization templates are compile-time certificates,
+        // never executable methods. Their concrete clones are separate
+        // ordinary functions; only genuinely unlowered executable methods
+        // count against strict WBC completeness.
+        .filter(|f| top_level_key(f) && !f.is_specialization_template())
         .map(|f| f.key.clone())
         .collect();
     top_keys.sort();
@@ -833,7 +837,9 @@ fn build_lib2_inner(
                 for (ty,lane) in params.iter().zip(&mut abi.params){if let Some(wide)=private_wide(ty){*lane=wide;}}
                 if let Some(wide)=private_wide(&ret){abi.ret=wide;}
                 let scoped_bytes = f.mutable_params.iter().any(|&i| matches!(f.params.get(i), Some((_, Type::Bytes))));
-                let flags = if f.name.starts_with(crate::ir::scoped_callable::THUNK_PREFIX){MethodFlags(MethodFlags::STATIC).with(MethodFlags::SCOPED_CALLABLE_THUNK)}else if f.has_payload_signature() || scoped_bytes || f.has_wide_task_capture() {
+                let flags = if crate::checker::is_nominal_bound_instance_name(&f.name) {
+                    MethodFlags(MethodFlags::STATIC).with(MethodFlags::PRIVATE_NOMINAL_BOUND)
+                } else if f.name.starts_with(crate::ir::scoped_callable::THUNK_PREFIX){MethodFlags(MethodFlags::STATIC).with(MethodFlags::SCOPED_CALLABLE_THUNK)}else if f.has_payload_signature() || scoped_bytes || f.has_wide_task_capture() {
                     MethodFlags(MethodFlags::STATIC).with(MethodFlags::SOURCE_ONLY)
                 } else if f.is_extern {
                     MethodFlags(MethodFlags::STATIC).with(MethodFlags::NATIVE)

@@ -1,0 +1,3 @@
+pub interface IAdd { fn Add(value:int32)->int32; }
+pub interface IMul { fn Mul(value:int32)->int32; }
+pub interface IScore { fn Score(value:int32)->int32; }

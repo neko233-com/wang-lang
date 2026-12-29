@@ -18,6 +18,7 @@ mod scoped_callable_suspend_test;
 pub mod container;
 pub mod execution;
 pub mod image;
+mod nominal_bound_abi;
 pub mod lower;
 pub mod program;
 mod resource;

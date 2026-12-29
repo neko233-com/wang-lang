@@ -12326,6 +12326,37 @@ mod tests {
     }
 
     #[test]
+    fn dual_nominal_bound_instances_are_real_private_object_symbols() {
+        use cranelift_object::object::{self,Object,ObjectSymbol,SymbolScope};
+        let project=wang_core::driver::build_sources("Main.wang",&[
+            ("Main.wang".into(),include_str!("../../../tests/fixtures/DualBoundGenerics/Main.wang").into()),
+            ("Rules.wang".into(),include_str!("../../../tests/fixtures/DualBoundGenerics/Rules.wang").into()),
+            ("West.wang".into(),include_str!("../../../tests/fixtures/DualBoundGenerics/West.wang").into()),
+            ("East.wang".into(),include_str!("../../../tests/fixtures/DualBoundGenerics/East.wang").into()),
+        ]).unwrap();
+        let build=Build::from_checked(project,std::path::PathBuf::from("."),"dual-bound","0.1.0");
+        let compiler=AotCompiler::new(&build,false,Some("aarch64-apple-darwin"),Vec::new(),false).unwrap();
+        let instances=compiler.program.functions.values().filter(|f|wang_core::checker::is_nominal_bound_instance_name(&f.name)).collect::<Vec<_>>();
+        assert_eq!(instances.len(),4);
+        let mut symbols=Vec::new();
+        for function in instances{
+            assert!(matches!(function.params[0].1,Type::Struct(_))&&matches!(function.params[1].1,Type::Struct(_)));
+            let (id,signature)=&compiler.funcs[&function.key];
+            assert_eq!(signature.params.len(),3);
+            assert_eq!(signature.params[0].value_type,types::I64);
+            assert_eq!(signature.params[1].value_type,types::I64);
+            assert_eq!(compiler.module.declarations().get_function_decl(*id).linkage,Linkage::Local);
+            symbols.push(symbol_for(&function.key));
+        }
+        let (bytes,_,_)=compiler.compile().unwrap();
+        let parsed=object::File::parse(bytes.as_slice()).unwrap();
+        for symbol in symbols{
+            let emitted=parsed.symbols().find(|s|s.name().ok()==Some(symbol.as_str())||s.name().ok().is_some_and(|name|name.strip_prefix('_')==Some(symbol.as_str()))).unwrap();
+            assert!(emitted.is_definition()&&emitted.scope()==SymbolScope::Compilation);
+        }
+    }
+
+    #[test]
     fn concrete_scalar_generic_instances_for_methods_use_checked_receiver_abi() {
         let build = in_memory_build(r#"
             class Choice {

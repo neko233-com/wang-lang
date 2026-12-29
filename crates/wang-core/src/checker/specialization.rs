@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 pub(super) const MARKER: &str = "Specialize";
 const PREFIX: &str = "$wang-specialize$";
+const NOMINAL_PREFIX:&str="$wang-nominal-bound$";
 pub const SCALAR_INSTANCE_LIMIT: usize = 64;
 const TEMPLATE_DEPTH: usize = 16;
 const TEMPLATE_STATEMENTS: usize = 128;
@@ -191,8 +192,9 @@ impl TemplateSlots {
 }
 
 pub fn is_scalar_instance_name(name: &str) -> bool {
-    name.starts_with(PREFIX)
+    name.starts_with(PREFIX)||is_nominal_bound_instance_name(name)
 }
+pub fn is_nominal_bound_instance_name(name:&str)->bool{name.starts_with(NOMINAL_PREFIX)}
 
 fn scalar(ty: &Type) -> bool {
     matches!(ty, Type::Bool | Type::Int(_) | Type::UInt(_) | Type::Float(_))
@@ -595,7 +597,7 @@ impl Checker {
         span: Span,
     ) -> Type {
         if self.nominal_bounds.interface(&template.key).is_some() {
-            return self.specialize_nominal_bound(template, call, args, span);
+            return self.specialize_nominal_bound(template, call, args, None, span);
         }
         let owner_key = method_owner(template);
         let Some(slots) = self.scalar_specialization.verified.get(&template.key).cloned() else {
@@ -721,10 +723,7 @@ impl Checker {
         span: Span,
     ) -> Type {
         if self.nominal_bounds.interface(&template.key).is_some() {
-            self.error_code(self.current_module, span, "E_GENERIC_INFERENCE",
-                "bounded nominal generic calls require argument inference; explicit type arguments are not supported");
-            for arg in args { self.check_expr(arg, None); }
-            return Type::Error;
+            return self.specialize_nominal_bound(template,call,args,Some(type_args),span);
         }
         let owner_key = method_owner(template);
         let Some(slots) = self.scalar_specialization.verified.get(&template.key).cloned() else {
@@ -807,7 +806,8 @@ impl Checker {
         &mut self, template: &FnDef, slots: &[Option<usize>], concrete: Vec<Type>,
         result_type: &Type, span: Span,
     ) -> Option<String> {
-        let mut name = format!("{PREFIX}{}", template.name);
+        let prefix=if self.nominal_bounds.interface(&template.key).is_some(){NOMINAL_PREFIX}else{PREFIX};
+        let mut name = format!("{prefix}{}", template.name);
         for ty in &concrete {
             name.push('$');
             if matches!(ty, Type::Struct(_)) {

@@ -30,12 +30,12 @@ fn main() {
 
 ### 显式类型实参
 
-验证通过的标量/字符串泛型函数与具体类泛型方法可在调用点显式写出类型实参：`identity<int32>(7)`、`pair<int64, string>(x, y)`、`picker.Choose<int32>(a, b)`。实参个数必须与模板类型参数个数一致，每项解析为具体标量或字符串类型并满足模板域（整数算术模板仅接受有符号/无符号整数）；每个调用实参按对应具体形参类型检查与字面量收敛，不再从实参反推槽位。显式实参仍生成同一私有特化实例与实例预算，不改变省略类型实参时的推断语义；非泛型目标、错误个数/域、`T: A + B` 标称接口约束泛型及非支持语境显式报 `E_GENERIC_INFERENCE`。解析器在 `<...>` 后紧跟 `(` 时生成 `type-apply` AST 节点，`wang ast --json` 与引用查询保留该节点/被调用名。具体类泛型方法的实例名保留 `Owner.` 前缀，修复 WBC 标量寄存器图将特化方法误判为非类方法的 lowering 缺口（VM/WBC/native 对拍）。见[显式类型实参回归](../tests/ExplicitTypeArguments.test.wang)、[泛型方法回归](../tests/ExplicitTypeArgumentMethods.test.wang)与 `explicit_type_arguments` 测试。
+验证通过的标量/字符串泛型函数与具体类泛型方法可在调用点显式写出类型实参：`identity<int32>(7)`、`pair<int64, string>(x, y)`、`picker.Choose<int32>(a, b)`。实参个数必须与模板类型参数个数一致，每项解析为具体标量或字符串类型并满足模板域（整数算术模板仅接受有符号/无符号整数）；每个调用实参按对应具体形参类型检查与字面量收敛，不再从实参反推槽位。显式实参仍生成同一私有特化实例与实例预算，不改变省略类型实参时的推断语义；非泛型目标、错误个数/域及非支持语境显式报 `E_GENERIC_INFERENCE`；标称接口约束泛型的独立显式类型实参见下文。解析器在 `<...>` 后紧跟 `(` 时生成 `type-apply` AST 节点，`wang ast --json` 与引用查询保留该节点/被调用名。具体类泛型方法的实例名保留 `Owner.` 前缀，修复 WBC 标量寄存器图将特化方法误判为非类方法的 lowering 缺口（VM/WBC/native 对拍）。见[显式类型实参回归](../tests/ExplicitTypeArguments.test.wang)、[泛型方法回归](../tests/ExplicitTypeArgumentMethods.test.wang)与 `explicit_type_arguments` 测试。
 
 另一个受限形式是用同一类型参数声明两项输入，返回这两项的 `==` 或 `!=`，例如 `fn same<T>(a: T, b: T) -> bool { return a == b; }`。只允许普通同步自由函数或上述具体类方法、单条返回语句及两个不同的形参。不要求注解；每次直接调用必须推断出完全一致的 `bool`、整数或浮点类型。混宽、字符串、容器、泛型类或 `any` 不参与此特化，不回退为擦除比较。具体实例沿用常规比较，因此浮点的正负零相等，NaN 不等于自身。见 [Windows VM、归档与原生证据](../openspec/changes/specialize-checked-scalar-equality/verification.md)。
 
 禁止经函数值、扩展、任务目标、宿主、extern 或全局初始化走此路径。
-返回裸类型参数但无法证明函数体时直接拒绝，不回退为擦除函数。返回另一槽位时，`E_GENERIC_SLOT` 标在错误的返回表达式上。库和归档加载会重新检查源码，既不存储也不复用项目内槽位 ID。
+返回裸类型参数但无法证明函数体时直接拒绝，不回退为擦除函数。返回另一槽位时，`E_GENERIC_SLOT` 标在错误的返回表达式上。源码重新装载会重新检查源码；WBC 归档保存已检查的具体方法，而不是复用项目内源码泛型槽位 ID。
 
 普通检查直接报 `E_GENERIC_DECL`（声明不受支持）、`E_GENERIC_INFERENCE`（
 没有满足模板范围的统一标量类型）、`E_GENERIC_TARGET`（不支持的调用入口）或
@@ -116,6 +116,50 @@ fn main() {
 
 ## 限定接口约束
 
-普通同步自由函数可声明一个或多个接口约束，形如 `T: rules.ICounter` 或 `T: IAdd + IMul`。调用按裸 `T` 形参推断完全相同的具体类；该类必须声明精确的全部接口关系，同名或同签名不能替代。多个约束必须各自命名无类型实参的可见接口、不能重复，且各接口的方法名必须互不冲突（重复方法名在声明期以 `E_GENERIC_BOUND_DECL` 拒绝）。其余形参和返回值只能是普通 bool、整数或浮点。函数体可用这些标量做运算、只读局部绑定和 `if (condition)` 分支，也可直接在受约束的形参上调用任一约束接口的标量方法。
+普通同步自由函数可声明一至两个独立类型参数，每个都必须有一个或多个可见标称接口约束及至少一个裸形参。形如 `T: rules.ICounter`、`T: IAdd + IMul` 或 `T: IAdd + IScore, U: IMul + IScore`。调用可按对应裸形参推断具体类，或显式指定完整限定类型元组，例如 `combine<west.Actor,east.Actor>(a,b,n)`。两者按相同模板与有序具体类型元组复用实例（原有 64 实例预算）；同一槽位的所有实参必须是同一精确具体类，且声明该槽位全部接口。不同槽位可采用不同类或同一类，同名/同布局/同签名不能替代限定身份。同一槽位的多个约束必须互不重复、接口方法名互不冲突；不同独立槽位可拥有同一方法名。其余形参和返回值只能是普通 bool、整数或浮点。函数体可用这些标量做运算、只读局部绑定和 `if (condition)` 分支，也可直接在受约束的形参上调用**该形参自身槽位**的约束接口标量方法。不允许仅由另一个槽位的约束提供方法。
 
 声明即检查，即使从未调用也不能引用仅存在于实现类或约束之外的方法。每个不同的具体类共用原有实例预算，生成私有、受检的直接调用；每个调用点记录其所属真实接口并核对实现类可访问且签名精确匹配，不会改用擦除、动态接口派发表或公开 ABI。现有无约束函数不受影响。见[首个样本](../tests/fixtures/nominal-bounded-generics/main.wang)与[多约束回归](../tests/NominalMultiBound.test.wang)。
+
+
+### Private nominal boundary / 私有标称实例边界
+
+The checked independent receiver role and exact interface method are rebound
+by source expression ID, not by spelling. Explicit arguments and inference
+instantiate the same ordered qualified key; reverse order is a different
+instance even if the modules' class names and physical layout are identical.
+One or two nominal slots are supported; mixed unconstrained slots, class
+generics, owned/escaping references, async, arbitrary generic arithmetic,
+erasure and recursive general instantiation remain outside this contract.
+
+New WBC nominal instances use a reserved private method name and flag and
+required section 23 (`wang.private-nominal-bound/1`). Its canonical rows derive
+from actual method/code and parameter TypeRef/class handle/full layout hash,
+with exact program method/module/type mirror. The loader rejects missing,
+rehashed incorrect or unexpected rows. Before an internal call executes
+its body, each class argument (including an unused argument) must carry
+the exact pinned ObjectCell nominal identity. Raw host, delegate/callback,
+task and native-slab exposure remain rejected; prior unmarked archives
+are not claimed to have this stronger new boundary. No general authentication
+of arbitrary rewritten unsigned archives is implied.
+
+Native specialization retains real typed private function symbols; no
+erased fallback is added. See
+[`DualBoundGenerics`](../tests/fixtures/DualBoundGenerics/Main.wang) and
+[`dual_bound_generic_specialization`](../crates/wang-core/tests/dual_bound_generic_specialization.rs).
+
+
+Exact Mac Wang 1.0.10 scoped receipt: final CLI SHA-256
+`be29526469f4c97b73ea3e7dbdd71bb639321d04e621fac9aeaaed30ddd0a042`.
+Core dual tests 5/5, prior one/multi-bound 4/4; complete executable actual
+main run and strict WBC report 0 unresolved / 0 skipped. For the CLI test
+runner, copy the fixture to a scratch root and replace only its `fn main()`
+entry with an `@Test fn ExplicitAndInferredDualNominalBounds()` entry; body
+and imported modules unchanged. Strict ownership 0 diagnostics; source
+VM/WBC/native 1/1 each (0 unsupported), adjacent existing multi-bound
+WBC 1/1. Actual wrongly swapped ignored class was accepted by the raw
+archive framing/register verifier, then rejected at the invoked private
+boundary with E_GENERIC_BOUND_ARGUMENT. Native AOT object test 1/1
+emitted all four specialized symbols with Compilation scope (Local)
+on the immediately prior compiler; final incremental source correction
+only excludes checker-certified non-executable templates from the WBC
+build report. No Linux/Windows execution or whole generics signoff.

@@ -34,6 +34,7 @@ pub enum ImageError {
     LayoutHashMismatch(u32),
     WideLocalRecordBoundary(u32),
     DelegateBoundary(u32),
+    NominalBoundBoundary(u32),
     OwnerMissing(u32),
     ExportMissing(u32),
     TooMany(usize),
@@ -339,6 +340,7 @@ impl MethodFlags {
     /// Extern declaration supplied by the embedding host (no WBC body).
     pub const NATIVE: u32 = 1 << 5;
     pub const SCOPED_CALLABLE_THUNK:u32=1<<6;
+    pub const PRIVATE_NOMINAL_BOUND:u32=1<<7;
 
     pub fn contains(self, flag: u32) -> bool {
         self.0 & flag == flag
@@ -370,6 +372,7 @@ pub struct MethodDef {
 }
 
 impl MethodDef {
+    pub fn has_private_nominal_bound(&self)->bool{self.flags.contains(MethodFlags::PRIVATE_NOMINAL_BOUND)}
     pub fn has_private_wide_pod_abi(&self)->bool{matches!(self.abi.ret,AbiType::PrivateWidePod(_))||self.abi.params.iter().any(|a|matches!(a,AbiType::PrivateWidePod(_)))}
     pub fn has_scoped_callable_abi(&self)->bool{
         self.ret.contains_scoped_callable()||self.params.iter().any(TypeRef::contains_scoped_callable)||matches!(self.abi.ret,AbiType::ScopedCallable(_))||self.abi.params.iter().any(|t|matches!(t,AbiType::ScopedCallable(_)))
@@ -558,6 +561,7 @@ impl WangImage {
                 return Err(ImageError::OwnerMissing(m.handle.0));
             }
         }
+        super::nominal_bound_abi::rows(self)?;
         let mut export_names = HashMap::with_capacity(self.exports.len());
         for e in &self.exports {
             if export_names.insert(e.name.as_str(), ()).is_some() {

@@ -36,7 +36,7 @@ pub use editor_strip::{is_player_projection, player_source, select_player_projec
 mod sum;
 
 pub use generic_class::is_generic_class_instance_key;
-pub use specialization::{is_scalar_instance_name, GenericInstance, SCALAR_INSTANCE_LIMIT};
+pub use specialization::{is_scalar_instance_name, is_nominal_bound_instance_name, GenericInstance, SCALAR_INSTANCE_LIMIT};
 mod window;
 mod watch_body;
 pub(crate) use watch_body::{BodyProofs, WatchBodyCheck};
@@ -2546,8 +2546,8 @@ impl Checker {
         }
         for (name, ty) in &f.params {
             let body_ty = match (&nominal_bound, ty) {
-                (Some(interface), Type::GenericSlot { declaration, ordinal: 0 }) if *declaration == f.key =>
-                    Type::Struct(interface.clone()),
+                (Some(_), Type::GenericSlot { declaration, ordinal }) if *declaration == f.key =>
+                    self.nominal_bounds.body_interface(&f.key,*ordinal).map_or_else(||ty.clone(),|interface|Type::Struct(interface.to_owned())),
                 _ => ty.clone(),
             };
             self.declare(name, body_ty, false, f.span);

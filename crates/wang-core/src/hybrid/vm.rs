@@ -361,6 +361,7 @@ pub struct LoadedSymbols {
     scoped_callable_boundaries:HashMap<usize,Vec<(usize,crate::ir::scoped_callable::ScopedCallableSig)>>,
     wide_pod_boundaries:HashMap<usize,(Vec<(usize,TypeHandle,[u8;32])>,Option<(TypeHandle,[u8;32])>)>,
     private_fields:private_field_scope::PrivateFields,
+    private_nominal_bounds:HashMap<usize,Vec<super::nominal_bound_abi::Row>>,
     concrete_methods: HashMap<(TypeHandle, String), MethodHandle>,
     types: HashMap<TypeHandle, TypeDef>,
     types_by_name: HashMap<String, TypeHandle>,
@@ -436,6 +437,8 @@ impl LoadedSymbols {
                 fid += 1;
             }
         }
+        let mut private_nominal_bounds=HashMap::<usize,Vec<_>>::new();
+        if let Ok(rows)=super::nominal_bound_abi::rows(image){for row in rows{private_nominal_bounds.entry(row.code).or_default().push(row);}}
         let types = image.types.iter().map(|t| (t.id, t.clone())).collect();
         // Name lookup exists for legacy host-created untagged objects only.
         // A duplicate display name cannot choose a nominal owner.
@@ -461,6 +464,7 @@ impl LoadedSymbols {
             scoped_callable_boundaries,
             wide_pod_boundaries,
             private_fields:private_field_scope::PrivateFields::from_image(image),
+            private_nominal_bounds,
             concrete_methods,
             types,
             types_by_name,
@@ -2024,6 +2028,7 @@ impl LoadedLib {
         lib.validate_schema_type_map().map_err(VmModuleError::Load)?;
         lib.validate_delegate_abi().map_err(VmModuleError::Load)?;
         crate::hybrid::container::private_field_map::section(&lib.image,lib.program.as_ref()).map_err(VmModuleError::Load)?;
+        super::nominal_bound_abi::section(&lib.image,lib.program.as_ref()).map_err(|e|VmModuleError::Load(e.into()))?;
         // 导出表自洽：方法导出必须能在方法表中解析。
         let mut exports = HashMap::new();
         for e in &lib.image.exports {
@@ -2052,7 +2057,7 @@ impl LoadedLib {
                         lib.code.methods.len()
                     )));
                 }
-                if m.has_delegate_abi()||m.has_scoped_callable_abi()||m.has_private_wide_pod_abi()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK){
+                if m.has_delegate_abi()||m.has_scoped_callable_abi()||m.has_private_wide_pod_abi()||m.has_private_nominal_bound()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK){
                     let sig=MethodSig::new(m.abi.params.iter().copied().map(abi_type_to_reg).collect(),abi_type_to_reg(m.abi.ret));
                     if lib.code.methods[code.method as usize].sig!=sig{return Err(VmModuleError::BadImage("E_DELEGATE_ABI: method code signature does not match exact typed boundary".into()));}
                 }
@@ -2291,7 +2296,7 @@ impl LoadedLib {
         if method.flags.contains(crate::hybrid::image::MethodFlags::SOURCE_ONLY) {
             return Err(VmModuleError::SourceOnlyMethod(handle));
         }
-        if method.has_delegate_abi()||method.has_scoped_callable_abi()||method.has_private_wide_pod_abi()||method.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK){return Err(VmModuleError::BadImage("E_DELEGATE_ABI: host cannot invoke internal callable signature".into()));}
+        if method.has_delegate_abi()||method.has_scoped_callable_abi()||method.has_private_wide_pod_abi()||method.has_private_nominal_bound()||method.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK){return Err(VmModuleError::BadImage("E_DELEGATE_ABI: host cannot invoke internal callable signature".into()));}
         let code_ref = method.code.ok_or(VmModuleError::NoCode(handle))?;
         let method_index = code_ref.method as usize;
         let mc = self
@@ -3309,7 +3314,7 @@ impl HybridHost<'_> {
         let Some(&local) = method_codes.get(&MethodHandle(method as u32)) else {
             return None;
         };
-        if symbols.delegate_boundaries.contains_key(&(local as usize))||symbols.scoped_callable_boundaries.contains_key(&(local as usize))||symbols.wide_pod_boundaries.contains_key(&(local as usize)){return None;}
+        if symbols.delegate_boundaries.contains_key(&(local as usize))||symbols.scoped_callable_boundaries.contains_key(&(local as usize))||symbols.wide_pod_boundaries.contains_key(&(local as usize))||symbols.private_nominal_bounds.contains_key(&(local as usize)){return None;}
         let outcome_kind = if resumable {
             symbols.method_outcomes.get(&MethodHandle(method as u32)).copied()
         } else { Some(TaskOutcomeKind::Unit) };
@@ -3492,6 +3497,21 @@ impl VmHost for HybridHost<'_> {
         let (signature,_)=delegate_definition(lib.image(),lib.program(),method).ok_or_else(||VmError::Native("E_DELEGATE_TARGET: invalid scalar delegate".into()))?;
         Ok(self.handles.intern_delegate(namespace,method,signature))
     }
+    fn validate_private_nominal_args(&self,method:usize,args:&[BcValue])->Result<(),VmError>{
+        let Some(symbols)=self.symbols else{return Ok(());};
+        let Some(rows)=symbols.private_nominal_bounds.get(&method) else{return Ok(());};
+        for row in rows{
+            let invalid=||VmError::Native("E_GENERIC_BOUND_ARGUMENT: private nominal specialization requires exact pinned concrete class".into());
+            let Some(BcValue::Ref(handle))=args.get(row.slot) else{return Err(invalid());};
+            let Some(HostValue::Obj(object))=self.handles.resolve(*handle) else{return Err(invalid());};
+            let Some((namespace,id))=object.wbc_nominal.as_ref() else{return Err(invalid());};
+            if !Arc::ptr_eq(namespace,&symbols.nominal_namespace)||TypeHandle(*id)!=row.class
+                ||symbols.type_def(row.class).is_none_or(|def|def.kind!=TypeKind::Class||def.layout_hash!=row.layout){
+                return Err(invalid());
+            }
+        }
+        Ok(())
+    }
     fn prepare_private_wide_args(&mut self,method:usize,args:&[BcValue])->Result<Option<Vec<BcValue>>,VmError>{
         let descriptor=self.symbols.and_then(|s|s.wide_pod_boundaries.get(&method)).cloned();
         if descriptor.is_none()&&self.handles.wide_pod_namespaces.is_empty(){return Ok(None);}
@@ -3648,7 +3668,7 @@ impl VmHost for HybridHost<'_> {
         args: &[BcValue],
     ) -> Result<BcValue, VmError> {
         if args.iter().any(|value|matches!(value,BcValue::Ref(h) if self.handles.wide_pod_namespaces.contains_key(h))){return Err(VmError::Native("E_WIDE_POD_ESCAPE: wide POD cannot enter host callback ABI".into()));}
-        if self.lib.and_then(|lib|lib.image().method_by_handle(method)).is_some_and(|m|m.has_delegate_abi()||m.has_scoped_callable_abi()||m.has_private_wide_pod_abi()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK)){
+        if self.lib.and_then(|lib|lib.image().method_by_handle(method)).is_some_and(|m|m.has_delegate_abi()||m.has_scoped_callable_abi()||m.has_private_wide_pod_abi()||m.has_private_nominal_bound()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK)){
             return Err(VmError::Native("E_DELEGATE_ABI: internal function type cannot cross a native trampoline".into()));
         }
         let Some(natives) = self.natives.as_ref() else {
@@ -8571,7 +8591,7 @@ impl HybridRegistry {
         {
             return Err(VmModuleError::SourceOnlyMethod(handle));
         }
-        if lib.image.method_by_handle(handle).is_some_and(|m|m.has_delegate_abi()||m.has_scoped_callable_abi()||m.has_private_wide_pod_abi()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK)){return Err(VmModuleError::BadImage("E_DELEGATE_ABI: host cannot invoke internal delegate signature".into()));}
+        if lib.image.method_by_handle(handle).is_some_and(|m|m.has_delegate_abi()||m.has_scoped_callable_abi()||m.has_private_wide_pod_abi()||m.has_private_nominal_bound()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK)){return Err(VmModuleError::BadImage("E_DELEGATE_ABI: host cannot invoke internal delegate signature".into()));}
         let native_usable = self.native_usable(&lib, handle);
         let dispatch = lib
             .fallback_table()

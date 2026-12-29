@@ -1,0 +1,21 @@
+import "Rules.wang" as rules;
+import "West.wang" as west;
+import "East.wang" as east;
+fn combine<T:rules.IAdd+rules.IScore,U:rules.IMul+rules.IScore>(left:T,right:U,n:int32)->int32 {
+    const base=left.Add(n);
+    return right.Mul(base)+left.Score(n)-right.Score(n);
+}
+fn ignoreSecond<T:rules.IAdd,U:rules.IMul>(left:T,right:U,n:int32)->int32 {
+    return left.Add(n);
+}
+pub fn Probe()->int32 {
+    const a=new west.Actor {bias:3};
+    const b=new east.Actor {bias:5};
+    AssertEq(combine(a,b,2),21);
+    AssertEq(combine<west.Actor,east.Actor>(a,b,2),21);
+    AssertEq(combine(b,a,2),25);
+    AssertEq(combine<east.Actor,west.Actor>(b,a,2),25);
+    AssertEq(combine<west.Actor,west.Actor>(a,a,2),15);
+    return ignoreSecond<west.Actor,east.Actor>(a,b,2);
+}
+fn main() { AssertEq(Probe(),5); }
