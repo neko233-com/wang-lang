@@ -513,7 +513,7 @@ $env:TARGET_CC = 'x86_64-linux-musl-gcc'
 wang build-bin examples/Hello.wang --backend native -o build/linux --target linux --no-plugins
 ```
 
-实现与支持子集见 [`./aot-cranelift.md`](./aot-cranelift.md)。缓存位于 `<out>/.wang-aot/`：`runtime.c` 与按 triple/插件开关区分的运行时目标文件会复用，用户程序每次重新发射对象文件。
+实现与支持子集见 [`./aot-cranelift.md`](./aot-cranelift.md)。旧 `<out>/.wang-aot/` 项目输出运行时目标与 receipt 不再读写；普通 Unix hosted 每次以 held 私有 stage fresh C 编译，用户程序每次发射目标；已验证的单命令 native-test 进程内复用独立。Windows 宿主外部 C 路径在 owner-only DACL 验证前拒绝，默认 Win64 自链接不变。
 
 VM 包的 trailer 格式为：payload + 8 字节小端 payload 长度 + 16 字节 magic。magic 为 `WANGBIN\x01`（9 字节）后补 7 个零字节，总计 16 字节。原生程序不使用该格式。
 

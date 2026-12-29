@@ -6,11 +6,10 @@
 //! language features fail at build time instead of silently falling back to
 //! the interpreter.
 
-use std::collections::{hash_map::DefaultHasher, BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::error::Error;
 use std::fmt;
 use std::fs;
-use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -10736,7 +10735,7 @@ fn sanitize_file(name: &str) -> String {
 fn link_hosted(
     obj: &Path,
     exe: &Path,
-    dir: &Path,
+    _dir: &Path,
     plugins: bool,
     target: &Triple,
     cross: bool,
@@ -10744,6 +10743,13 @@ fn link_hosted(
     _test_runtime: Option<&NativeTestRuntime>,
     _subsystem: WindowsSubsystem,
 ) -> Result<Option<PeRuntimeSections>, AotError> {
+    #[cfg(not(unix))]
+    {
+        let _=(obj,exe,plugins,target,cross,appended_host);
+        return Err(AotError::unsupported("hosted C runtime requires verified private stage (stock freestanding Win64 self-link is unchanged)"));
+    }
+    #[cfg(unix)]
+    {
     #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "musl"))]
     if !cross && !plugins && !appended_host && !tls_link::required(obj)? && !h2_link::required(obj)? && !h3_link::required(obj)? {
         if let Some((runtime, types)) = _test_runtime.and_then(|session| session.musl.objects(target)) {
@@ -10758,38 +10764,17 @@ fn link_hosted(
             return check_linked_executable(exe);
         }
     }
-    let cache = dir.join(".wang-aot");
-    fs::create_dir_all(&cache)
-        .map_err(|e| AotError::config(format!("cannot create AOT cache {}: {}", cache.display(), e)))?;
-    // One explicitly selected combined Rust archive, not two independent
-    // staticlibs with duplicate dependency/allocator/unwind symbols.
+    // All hosted runtime objects are fresh. Explicit external archives
+    // remain the caller-selected trust input; no project object receipts.
     if h3_link::required(obj)? && (tls_link::required(obj)? || h2_link::required(obj)?) {
         return Err(AotError::unsupported("simultaneous H3 and TLS/H2 archives are not yet validated; use standalone H3"));
     }
-    let h3 = h3_link::Inputs::resolve(obj,&cache,target,cross)?;
+    let h3 = h3_link::Inputs::resolve(obj,target,cross)?;
     let combined = tls_link::alpn_required(obj)? || h2_link::secure_required(obj)? || (tls_link::required(obj)? && h2_link::required(obj)?);
-    let tls = tls_link::Inputs::resolve(obj, &cache, target, cross, combined)?;
-    let h2 = h2_link::Inputs::resolve(obj, &cache, target, cross, combined)?;
+    let tls = tls_link::Inputs::resolve(obj, target, cross, combined)?;
+    let h2 = h2_link::Inputs::resolve(obj, target, cross, combined)?;
     let source = hosted_runtime_source(target);
-    let mut hasher = DefaultHasher::new();
-    runtime_c_flags(target).hash(&mut hasher);
-    target.to_string().hash(&mut hasher);
-    source.hash(&mut hasher);
-    let runtime_hash = hasher.finish();
-
-    let obj_ext = if target.binary_format == BinaryFormat::Coff {
-        "obj"
-    } else {
-        "o"
-    };
-    let runtime_obj = cache.join(format!(
-        "runtime_{}_{}{}_{:016x}.{}",
-        target_label(target),
-        if plugins { "plugins" } else { "noplugins" },
-        if appended_host { "_appended" } else { "" },
-        runtime_hash,
-        obj_ext
-    ));
+    let coff=target.binary_format==BinaryFormat::Coff;
     let mut defines = Vec::new();
     if plugins {
         defines.push("WANG_PLUGINS");
@@ -10797,7 +10782,7 @@ fn link_hosted(
     if appended_host {
         defines.push("WANG_HOST_APPENDED");
     }
-    runtime_cache::materialize(&runtime_obj, &source, |from, to| {
+    let runtime_obj=runtime_cache::materialize(coff, &source, |from, to| {
         let started = std::time::Instant::now();
         compile_c(from, to, &defines, target, cross, "")?;
         if std::env::var_os("WANG_AOT_TIMING").is_some() {
@@ -10807,16 +10792,9 @@ fn link_hosted(
     })?;
     /* Lane-owned type/runtime helpers: separate obj until the in-tree
      * self-linker merges multiple objects. */
-    // Installed CLIs have no source tree: inline the runtime fragments and
-    // invalidate old object files when any fragment or target changes.
+    // Installed CLIs have no source tree: inline the runtime fragments.
     let source = hosted_runtime_types();
-    let mut hash = DefaultHasher::new();
-    source.hash(&mut hash);
-    runtime_c_flags(target).hash(&mut hash);
-    target.to_string().hash(&mut hash);
-    let stem = format!("runtime_types_{:016x}", hash.finish());
-    let rt_types_obj = cache.join(format!("{stem}.{obj_ext}"));
-    runtime_cache::materialize(&rt_types_obj, &source, |from, to| {
+    let rt_types_obj=runtime_cache::materialize(coff,&source, |from, to| {
         let started = std::time::Instant::now();
         compile_c(from, to, &[], target, cross, "")?;
         if std::env::var_os("WANG_AOT_TIMING").is_some() {
@@ -10827,79 +10805,28 @@ fn link_hosted(
 
     let cross_sync_obj = if cross && target.operating_system == OperatingSystem::Windows {
         let source = include_str!("sync_runtime.c");
-        let mut hash = DefaultHasher::new();
-        source.hash(&mut hash);
-        target.to_string().hash(&mut hash);
-        runtime_c_flags(target).hash(&mut hash);
-        let object = cache.join(format!("runtime_sync_{:016x}.{obj_ext}", hash.finish()));
-        runtime_cache::materialize(&object, source, |from, to| {
-            compile_c(from, to, &[], target, cross, "")
-        })?;
-        Some(object)
+        Some(runtime_cache::materialize(coff,source, |from,to| {
+            compile_c(from,to,&[],target,cross,"")
+        })?)
     } else {
         None
     };
     let linux_dynamic = target.operating_system == OperatingSystem::Linux
         && target.environment != Environment::Musl
         && program_needs_dynamic_linux(obj, plugins, appended_host);
+    // Held private objects are required immediately before linking. They
+    // stay alive until the external linker has finished.
+    let runtime_path=runtime_obj.path()?;
+    let types_path=rt_types_obj.path()?;
+    let sync_path=cross_sync_obj.as_ref().map(runtime_cache::FreshObject::path).transpose()?;
     if cross {
-        cross_link(obj, exe, &runtime_obj, &rt_types_obj, cross_sync_obj.as_deref(), target, linux_dynamic, tls.as_ref(), h2.as_ref(), h3.as_ref())?;
+        cross_link(obj, exe, runtime_path, types_path, sync_path, target, linux_dynamic, tls.as_ref(), h2.as_ref(), h3.as_ref())?;
     } else {
-        #[cfg(windows)]
-        {
-            // Only the explicit Win64 diagnostic route gets these hosted
-            // dependencies. Non-Win64 and cross link contracts stay unchanged.
-            let local_pe = !cross && is_win64_msvc(target);
-            let subsystem = if local_pe { _subsystem } else { WindowsSubsystem::Console };
-            let mut link_options = Vec::new();
-            let sync_arg = if local_pe {
-                let sync = windows_sync_object(&cache, target)?;
-                link_options.push("Ws2_32.lib");
-                format!(" \"{}\"", plain(&sync))
-            } else {
-                String::new()
-            };
-            if subsystem == WindowsSubsystem::Gui {
-                // Wang still supplies main, not WinMain. Use the regular
-                // CRT startup so the hosted runtime is initialized normally.
-                link_options.extend(["/SUBSYSTEM:WINDOWS", "/ENTRY:mainCRTStartup"]);
-            }
-            let link_args = if link_options.is_empty() {
-                String::new()
-            } else {
-                format!(" /link {}", link_options.join(" "))
-            };
-            let vcvars = find_vcvars()?;
-            let bat = cache.join("link.bat");
-            let script = format!(
-                "@echo off\r\ncall \"{}\" >nul\r\ncl /nologo /O2 /DNDEBUG \"{}\" \"{}\" \"{}\"{} /Fe:\"{}\"{}\r\n",
-                plain(&vcvars),
-                plain(obj),
-                plain(&runtime_obj),
-                plain(&rt_types_obj),
-                sync_arg,
-                plain(exe),
-                link_args,
-            );
-            fs::write(&bat, script)
-                .map_err(|e| AotError::config(format!("cannot write {}: {}", bat.display(), e)))?;
-            let output = run_msvc_batch(&bat)
-                .map_err(|e| AotError::toolchain_failure(format!("cannot run MSVC linker: {}", e)))?;
-            if !output.status.success() {
-                return Err(AotError::toolchain_failure(format!(
-                    "AOT link failed:\n{}{}",
-                    String::from_utf8_lossy(&output.stdout),
-                    String::from_utf8_lossy(&output.stderr)
-                )));
-            }
-        }
-
-        #[cfg(not(windows))]
-        link_hosted_posix(obj, exe, &runtime_obj, &rt_types_obj, target, linux_dynamic, tls.as_ref(), h2.as_ref(), h3.as_ref())?;
+        link_hosted_posix(obj, exe, runtime_path, types_path, target, linux_dynamic, tls.as_ref(), h2.as_ref(), h3.as_ref())?;
     }
     check_linked_executable(exe)
+    }
 }
-
 fn check_linked_executable(exe: &Path) -> Result<Option<PeRuntimeSections>, AotError> {
     if !exe.is_file() {
         return Err(AotError::toolchain_failure(format!(
@@ -10963,11 +10890,11 @@ fn link_hosted_posix(
     let cc = std::env::var("CC").unwrap_or_else(|_| "cc".to_string());
     let mut command = Command::new(&cc);
     command.args(HOSTED_C_OPTIONS).arg(obj).arg(runtime).arg(types);
-    if let Some(tls) = tls { tls.append_shim(&mut command); }
-    if let Some(h2) = h2 { h2.append_shim(&mut command); }
+    if let Some(tls) = tls { tls.append_shim(&mut command)?; }
+    if let Some(h2) = h2 { h2.append_shim(&mut command)?; }
     if let Some(tls) = tls { tls.append_archive(&mut command); }
     else if let Some(h2) = h2 { h2.append_archive(&mut command); }
-    if let Some(h3) = h3 { h3.append(&mut command); }
+    if let Some(h3) = h3 { h3.append(&mut command)?; }
     command.arg("-o").arg(exe);
     if cfg!(target_os = "linux") {
         linux_link_flags(&mut command, target, dynamic_linux);
@@ -11124,11 +11051,11 @@ fn cross_link(
     if let Some(sync) = sync_obj {
         command.arg(sync);
     }
-    if let Some(tls) = tls { tls.append_shim(&mut command); }
-    if let Some(h2) = h2 { h2.append_shim(&mut command); }
+    if let Some(tls) = tls { tls.append_shim(&mut command)?; }
+    if let Some(h2) = h2 { h2.append_shim(&mut command)?; }
     if let Some(tls) = tls { tls.append_archive(&mut command); }
     else if let Some(h2) = h2 { h2.append_archive(&mut command); }
-    if let Some(h3) = h3 { h3.append(&mut command); }
+    if let Some(h3) = h3 { h3.append(&mut command)?; }
     command.arg("-o").arg(exe);
     match target.operating_system {
         OperatingSystem::Linux => {
@@ -11170,24 +11097,6 @@ fn cross_link(
     Ok(())
 }
 
-#[cfg(windows)]
-const WINDOWS_SYNC_C11: &str = " /std:c11 /experimental:c11atomics";
-
-#[cfg(windows)]
-fn windows_sync_object(cache: &Path, target: &Triple) -> Result<PathBuf, AotError> {
-    let source = include_str!("sync_runtime.c");
-    let mut hash = DefaultHasher::new();
-    source.hash(&mut hash);
-    target.to_string().hash(&mut hash);
-    runtime_c_flags(target).hash(&mut hash);
-    WINDOWS_SYNC_C11.hash(&mut hash);
-    let stem = format!("runtime_sync_{:016x}", hash.finish());
-    let object = cache.join(format!("{stem}.obj"));
-    runtime_cache::materialize(&object, source, |from, to| {
-        compile_c(from, to, &[], target, false, WINDOWS_SYNC_C11)
-    })?;
-    Ok(object)
-}
 
 fn compile_c(
     source: &Path,

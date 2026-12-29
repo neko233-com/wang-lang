@@ -27,7 +27,7 @@ fn raw_required(obj: &Path) -> Result<bool, AotError> {
 }
 
 pub(super) struct Inputs {
-    shim: PathBuf,
+    shim: runtime_cache::FreshObject,
     archive: PathBuf,
     unwind: PathBuf,
 }
@@ -47,7 +47,7 @@ fn archive_env(key: &str) -> Result<PathBuf, AotError> {
 }
 
 impl Inputs {
-    pub(super) fn resolve(obj: &Path, cache: &Path, target: &Triple, cross: bool, combined: bool) -> Result<Option<Self>, AotError> {
+    pub(super) fn resolve(obj: &Path, target: &Triple, cross: bool, combined: bool) -> Result<Option<Self>, AotError> {
         if !required(obj)? { return Ok(None); }
         if !supported(target) {
             return Err(AotError::unsupported("native TLS currently requires x86_64-unknown-linux-musl"));
@@ -61,16 +61,11 @@ impl Inputs {
         if combined { source.push_str("#define WANG_TLS_COMBINED 1\n"); }
         if raw_required(obj)? { source.push_str("#define WANG_TLS_RAW 1\n"); }
         source.push_str(plain_source);
-        let mut hash = DefaultHasher::new();
-        source.hash(&mut hash);
-        target.to_string().hash(&mut hash);
-        runtime_c_flags(target).hash(&mut hash);
-        let shim = cache.join(format!("runtime_tls_{:016x}.o", hash.finish()));
-        runtime_cache::materialize(&shim, &source, |from, to| compile_c(from, to, &[], target, cross, ""))?;
+        let shim=runtime_cache::materialize(false,&source, |from,to| compile_c(from,to,&[],target,cross,""))?;
         Ok(Some(Self { shim, archive, unwind }))
     }
 
-    pub(super) fn append_shim(&self, command: &mut Command) { command.arg(&self.shim); }
+    pub(super) fn append_shim(&self, command: &mut Command) -> Result<(),AotError> { command.arg(self.shim.path()?);Ok(()) }
     pub(super) fn append_archive(&self, command: &mut Command) {
         command.arg(&self.archive).arg(&self.unwind);
     }

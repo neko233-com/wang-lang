@@ -488,3 +488,49 @@ count=2; the new candidate produces the same bytes and accepts the
 record. Missing namespace produces no generation and both earlier
 archives remain unchanged. No automatic activation, signing, arbitrary
 graph support, native build-bin, Linux or Windows session claim.
+
+## Hosted project runtime object cache retirement (correctness before speed)
+
+Actual old 5edf6c74 Mac tiny fixture: default cold runtime C compiled base
+352.612ms + types812.435ms, total aot+link1.242s. Rebuilding the same
+output with a different explicit compiler wrapper called only the linker
+(no C compilation; total .318s). A replaced inert non-object file and
+matching adjacent SHA-256 receipt in its own scratch .wang-aot were
+accepted as a cached link input; linker correctly failed unknown file
+type, no tampered program executed. Source/flags hash and a checksum of
+project-writable bytes do not authenticate the C compiler, SDK/header
+readset, tool environment or object origin.
+
+Exact replacement compiler Wang1.0.10 SHA-256
+`d96b52521219155ef07e0081250776515ac77ad1e186493973f2aef539a770c6`:
+runtime stage unit3/3, adjacent Mac runtime5/5, actual CLI1/1. Hosted C
+base/types/cross-Windows sync and TLS/H2/H3 shims use fresh process-owned
+Unix temp stages with root-owned sticky known parent, held nofollow
+directory custody, exclusive mode0700 child, create-new source, bounded
+ordinary same-owner single-link C object with held descriptor and
+pre-link path/identity/stamp check, and known-leaf-only cleanup. A
+matching old project receipt and an existing occupied .wang-aot path
+remain untouched. No persistent object or executable cache introduced;
+explicit archive inputs remain caller-trusted. Windows host hosted C
+diagnostic/cross tooling fails closed until private DACL qualification;
+default freestanding Win64 self-link is unchanged.
+
+Actual same-size source edit through a custom CC wrapper: both new
+builds invoked two C compiles and one fresh linker, no .wang-aot
+argument, real executable emitted fresh markers1/2, inert legacy
+object/receipt and occupied regular file remained unchanged. Separate
+two default Mac one-shot builds had base286.638/279.154ms,
+types892.781/869.333ms, hosted link29.988/29.679ms, total
+aot+link1.220/1.188s. The old warm .318s is **not** an acceptable speed
+baseline; this deliberately restores the real toolchain cost on each
+ordinary output. One-command native test verified C reuse is unchanged:
+actual 3 files, 3/3 success, two process-private compiles, three hits.
+Linux x64 musl TLS shim with retained explicit trusted archive linked
+static ELF SHA256 6521e64723a9ee9aca8644743468b0d0da576f8383259a7adf73445ddd01bc84,
+stock Windows x64 PE link SHA256 c2415853cc3b57feedd1a4cb086cd0e59f9d2ac00719cfc297aa5cf782f7fc8e;
+link/header evidence only, not runtime execution. H2/H3 Rust archive
+fixtures were already cleaned; their changed Rust linkage code compiled,
+not separately cross-linked in this wave. All own scratch cleaned.
+No user cache files were deleted. Safe process-local codegen and runtime
+amortization are independent next measurements, not a revival of this
+unverified persistent trust boundary.

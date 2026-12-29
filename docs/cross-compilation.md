@@ -113,7 +113,7 @@ wang build examples/Hello.wang --mode lib --target windows -o build/lib
 
 ### 7.3 零预装工具链交叉与指定交叉 C 编译器
 
-Win64 MSVC/GNU 跨宿主默认不读 `TARGET_CC`，使用内嵌运行时对象与 in-tree PE 链接器（零外部工具链）；显式设置 `WANG_AOT_CC` 才切回宿主工具链。
+Win64 MSVC/GNU 跨宿主默认不读 `TARGET_CC`，使用内嵌运行时对象与 in-tree PE 链接器（零外部工具链）；跨宿主继续自链接；Windows 本机显式 `WANG_AOT_CC` 托管诊断在私有 DACL stage 验证前明确拒绝。
 
 Windows ARM64 的纯 AOT 交叉构建可直接运行 `wang build-bin examples/MatchSnapshot.wang --target windows-arm64 --no-plugins -o build/snapshot-win-arm64`。Cranelift 使用 Windows ARM64 MSVC 目标，直接写入 COFF 的页基址和低位偏移重定位。显式 `TARGET_CC` / `CC_aarch64_pc_windows_msvc` 优先。缺少指定驱动时，复用下述 Zig 引导器，以 `aarch64-windows-gnu` 编译宿主 C 运行时并静态链接工具链支持库，最终 PE 依赖 Windows 系统库和系统 CRT。原生 Windows 发布的 CLI 仍由 MSVC 构建。
 

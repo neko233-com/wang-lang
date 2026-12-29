@@ -76,7 +76,7 @@ pub(super) fn operation(name: &str) -> Option<Operation> {
 }
 
 pub(super) struct Inputs {
-    shim: PathBuf,
+    shim: runtime_cache::FreshObject,
     archive: PathBuf,
     unwind: PathBuf,
 }
@@ -105,7 +105,6 @@ fn archive_env(key: &str) -> Result<PathBuf, AotError> {
 impl Inputs {
     pub(super) fn resolve(
         obj: &Path,
-        cache: &Path,
         target: &Triple,
         cross: bool,
         combined: bool,
@@ -128,18 +127,11 @@ impl Inputs {
         let v2_define = if event_v2_required(obj)? { "#define WANG_H2_EVENT_V2 1\n" } else { "" };
         let combined_define = if combined { "#define WANG_H2_COMBINED 1\n" } else { "" };
         let source = format!("{combined_define}{v2_define}{plain_source}");
-        let mut hash = DefaultHasher::new();
-        source.hash(&mut hash);
-        target.to_string().hash(&mut hash);
-        runtime_c_flags(target).hash(&mut hash);
-        let shim = cache.join(format!("runtime_h2_{:016x}.o", hash.finish()));
-        runtime_cache::materialize(&shim, &source, |from, to| {
-            compile_c(from, to, &[], target, cross, "")
-        })?;
+        let shim=runtime_cache::materialize(false,&source, |from,to| compile_c(from,to,&[],target,cross,""))?;
         Ok(Some(Self { shim, archive, unwind }))
     }
 
-    pub(super) fn append_shim(&self, command: &mut Command) { command.arg(&self.shim); }
+    pub(super) fn append_shim(&self, command: &mut Command) -> Result<(),AotError> { command.arg(self.shim.path()?);Ok(()) }
     pub(super) fn append_archive(&self, command: &mut Command) {
         command.arg(&self.archive).arg(&self.unwind);
     }

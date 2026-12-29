@@ -66,7 +66,7 @@ pub(super) fn operation(name: &str) -> Option<Operation> {
     Some(Operation { code, operands })
 }
 pub(super) struct Inputs {
-    shim: PathBuf,
+    shim: runtime_cache::FreshObject,
     archive: PathBuf,
     unwind: PathBuf,
 }
@@ -99,7 +99,6 @@ fn archive_env(key: &str) -> Result<PathBuf, AotError> {
 impl Inputs {
     pub(super) fn resolve(
         obj: &Path,
-        cache: &Path,
         target: &Triple,
         cross: bool,
     ) -> Result<Option<Self>, AotError> {
@@ -119,21 +118,14 @@ impl Inputs {
         } else {
             plain.to_string()
         };
-        let mut hash = DefaultHasher::new();
-        source.hash(&mut hash);
-        target.to_string().hash(&mut hash);
-        runtime_c_flags(target).hash(&mut hash);
-        let shim = cache.join(format!("runtime_h3_{:016x}.o", hash.finish()));
-        runtime_cache::materialize(&shim, &source, |from, to| {
-            compile_c(from, to, &[], target, cross, "")
-        })?;
+        let shim=runtime_cache::materialize(false,&source, |from,to| compile_c(from,to,&[],target,cross,""))?;
         Ok(Some(Self {
             shim,
             archive,
             unwind,
         }))
     }
-    pub(super) fn append(&self, command: &mut Command) {
-        command.arg(&self.shim).arg(&self.archive).arg(&self.unwind);
+    pub(super) fn append(&self, command: &mut Command) -> Result<(),AotError> {
+        command.arg(self.shim.path()?).arg(&self.archive).arg(&self.unwind);Ok(())
     }
 }

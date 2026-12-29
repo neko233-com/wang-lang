@@ -391,30 +391,42 @@ iOS 禁止原生动态库，因此 iOS 上只能走 `.wanglib` 解释模块；�
 当前限制：
 
 - 交叉构建默认即纯 AOT（无插件宿主）；显式 `--plugins` 与交叉 `--target` 同传会被显式拒绝，因为 `wang_host` 是平台相关的；
-- Windows x64 MSVC/GNU 跨宿主默认走仓库内 in-tree PE 链接器 + 内嵌四个 freestanding Win64 COFF 运行时对象，不需要 `TARGET_CC`（显式设置 `WANG_AOT_CC` 才切到宿主工具链）；
+- Windows x64 MSVC/GNU 跨宿主默认走仓库内 in-tree PE 链接器 + 内嵌四个 freestanding Win64 COFF 运行时对象，不需要 `TARGET_CC`（跨宿主不依赖 `WANG_AOT_CC`；Windows 本机显式 hosted 诊断暂拒绝）；
 - Linux musl/gnu 交叉默认无需预装工具链，自动使用 `zig cc` 完成运行时编译与静态/链接，首次下载 Zig 后离线可复用缓存；
 - macOS 目标需要 macOS SDK 与对应 clang。
 
 ## 7. 构建缓存与体积
 
-Windows x64 MSVC/GNU 目标（本机或 macOS/Linux 交叉宿主）默认用内置链接器把 COFF 链成 PE32+，不走下述宿主 C 运行时编译缓存。设置 `WANG_AOT_CC`（例如 `WANG_AOT_CC=1`）会改走托管链接。判断依据是变量是否存在，恢复默认时须取消该变量。链接失败直接报错，不切换后端。
+Windows x64 MSVC/GNU 目标（本机或 macOS/Linux 交叉宿主）默认用内置链接器把 COFF 链成 PE32+，不走下述宿主 C 运行时编译缓存。Windows 本机设置 `WANG_AOT_CC` 会选择托管诊断路线，目前因未验证私有 DACL stage 而明确拒绝；恢复默认时须取消该变量。跨宿主 Win64 仍自链接。链接失败直接报错，不切换后端。
 
-以下为宿主工具链的运行时缓存路径，目录为 `<out>/.wang-aot/`：
+宿主 C 工具链不再信任、读取、更新或删除旧的 `<out>/.wang-aot/`
+目标文件和相邻 SHA-256 receipt。两者来自项目可写目录，匹配不等于
+编译来源认证，旧 key 也不包含有效 C 编译器/SDK/header/env。
 
-- 运行时 C 源按 `runtime_<hash>.c` 写一次；hash 覆盖 `runtime.c`、`runtime_types.c` 与日志运行时，改运行时或改签名会自动失效；任务 thunk 不在 C 源内，不参与该 hash。
-- 运行时目标文件按 `runtime_<triple>_<plugins|noplugins>[_appended]_<hash>.<obj|o>` 缓存，不会每次重编；
-- 宿主以尾部载荷追加，不生成 `host_blob.c` / 巨型目标文件，`.wang-aot` 缓存保持很小；
-- 用户程序每次重新发射 `.obj` / `.o`，再由链接器生成可执行文件；
-- 显式 Windows 托管链接使用 MSVC，Unix 使用 `cc`；交叉使用 `TARGET_CC`。
+- 普通 Unix 宿主每次在固定 root-owned sticky 临时父目录中独占创建
+  mode0700 stage，nofollow held parent/child、create-new 源文件和新编译
+  的有界、普通、单 hardlink、同 owner、非组/其他可写目标；持有并在
+  link 前复验路径/身份/文件戳，完成后仅清理已知 stage 文件。
+- base/types、跨 Windows sync、TLS/H2/H3 shim 均 fresh。显式选择的外部
+  Rust archive 仍由调用方信任，不被这个机制自动认证。无持久 executable
+  或 project object 缓存；用户程序每次实际降低/发射，再调用链接器。
+- 已验收的单命令进程私有 Mac arm64 / Linux x64 musl native-test
+  C runtime reuse 不变，其独立验证失败时走 fresh 路径。
+- Windows 宿主的外部 C 链接诊断/交叉工具链路径暂明确 Unsupported：
+  未实际验证 owner-only DACL 的 fresh stage 前不降级为普通继承权限。
+  默认 in-tree Win64 freestanding self-link（包括在 Windows、Mac、Linux）
+  不受影响；Unix 宿主跨 Windows 的 fresh hosted C 仍按原 target 路径。
+- Unix 使用实际当前 `CC`；交叉使用 `TARGET_CC` 等既有工具选择。
+  私有 stage 不保证抵御同一用户恶意并发进程或不可信显式编译器。
 
-本机实测（Windows x64，debug CLI，2026-12-07，`examples/hello.wang`）：
+历史本机实测（Windows x64，debug CLI，2026-12-07，`examples/hello.wang`）：
 
 | 产物 | 体积 | 说明 |
 |---|---|---|
 | vm bundle `hello.exe` | 25.48 MB | 内嵌整个 debug `wang` 运行时 + `.wanglib` 载荷 |
 | native `hello.exe`（plugins on） | 8.91 MB | 尾部追加 `wang_host.dll`（8.75 MB） |
 | native `hello.exe`（`--no-plugins`） | 0.14 MB | 无宿主、无 CRT 动态依赖 |
-| 缓存内 `runtime_*.obj` | 0.05 MB（53.94 KB） | 基础 C 运行时目标文件，按 hash 复用 |
+| 历史缓存内 `runtime_*.obj` | 0.05 MB（53.94 KB） | 当时基础 C 运行时目标文件；旧持久复用现已退役 |
 
 体积会随程序、优化级别和链接器变化；debug 运行时本身远大于 release，这里只记录本机量级，不作为跨机器承诺。
 
@@ -444,7 +456,7 @@ Windows x64 MSVC/GNU 目标（本机或 macOS/Linux 交叉宿主）默认用内�
 
 ### 8.4 链接路径结论
 
-§8.1–8.3 是早期方案的历史评估。当前 **Windows x64（MSVC 与 GNU）的本机及 macOS/Linux 交叉构建**都默认使用内置 COFF → PE32+ 链接器；它从编译器内嵌的四个运行时对象链接，不调用宿主 MSVC/目标 C 编译器。Windows x64 可显式设 `WANG_AOT_CC=1` 改走托管链路。Linux 和 macOS 的正式原生构建保留宿主工具链，其他交叉目标使用目标 C 工具链。链接错误就报错，不切换到 VM。
+§8.1–8.3 是早期方案的历史评估。当前 **Windows x64（MSVC 与 GNU）的本机及 macOS/Linux 交叉构建**都默认使用内置 COFF → PE32+ 链接器；它从编译器内嵌的四个运行时对象链接，不调用宿主 MSVC/目标 C 编译器。Windows 本机 `WANG_AOT_CC=1` 托管诊断在私有 DACL stage 验证前明确拒绝。Linux 和 macOS 的正式原生构建保留宿主工具链，其他交叉目标使用目标 C 工具链。链接错误就报错，不切换到 VM。
 
 ### 8.5 内置 Windows PE 与托管平台的实际边界
 
@@ -455,7 +467,7 @@ Actual red→green receipt: old selected Types marker `wang_types_input_v1_bb745
 
 | 目标 | Cranelift 目标文件 | 正式链接路径与验收边界 |
 |---|---|---|
-| Windows x64 | COFF | 本机与 macOS/Linux 宿主均默认内置 PE32+ 链接器（MSVC/GNU），显式 `WANG_AOT_CC=1` 使用托管工具链；跨宿主产物已结构验证并在 Windows 真机实跑（Hello/GUI/SIMD/Net 等 7 例 EXIT=0）；Kiri Windows（Wine）已实跑全量 Wang 测试与 symlink 越界拒绝探针。 |
+| Windows x64 | COFF | 本机与 macOS/Linux 宿主均默认内置 PE32+ 链接器（MSVC/GNU），本机显式 `WANG_AOT_CC=1` 托管诊断暂拒绝；跨宿主产物已结构验证并在 Windows 真机实跑（Hello/GUI/SIMD/Net 等 7 例 EXIT=0）；Kiri Windows（Wine）已实跑全量 Wang 测试与 symlink 越界拒绝探针。 |
 | Windows ARM64 | COFF | 不使用内置链接器；所需 ARM64 工具链和实机验证另计。 |
 | Linux x86_64 gnu / musl | ELF64 | 托管 C 工具链链接；`cross_posix` 集成测试在 Linux 宿主构建并执行 gnu/musl 产物，Kiri 本地 CI 另查静态属性与真实执行。 |
 | Linux aarch64-musl | ELF64 | 托管 C 工具链静态链接；需要 aarch64 交叉工具链和独立运行证据，当前宿主未配置。 |
@@ -487,7 +499,7 @@ Windows 的 `wang_win_os`、`wang_win_fs`、`wang_win_exec`、`wang_win_sync`、
 
 **旧运行时对象不适用。** 进入集中验收时，先执行 `pwsh -NoProfile -File scripts/build-aot-runtime.ps1`，再从同一候选构建 CLI；缺少已用的内部入口必须报错，禁止改成系统 DLL 查找或 VM。Windows x64 发布任务也先生成运行时，再用实际 release CLI 自链执行 hello，检查省略统计与导入表。该流程尚未运行，未更新二进制或哈希基线。结果解释见[保留证据](native-retention.md)。
 
-显式 Windows x64 托管诊断继续使用 `WANG_AOT_CC=1`，使用当前 SDK 的 `Ws2_32.lib` 与缓存的 Windows 同步对象。默认仍自链接，失败不换后端。需要 VM 时显式选择 `--backend vm`。
+历史 Windows x64 托管诊断用 `WANG_AOT_CC=1` 与当前 SDK 的 `Ws2_32.lib`；现不再复用同步对象，此诊断路线在私有 DACL stage 实际验证前明确拒绝。默认仍自链接，失败不换后端。需要 VM 时显式选择 `--backend vm`。
 
 ## 9. 测试
 
