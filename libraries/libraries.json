@@ -364,9 +364,9 @@
       "tag": null,
       "status": "implemented",
       "aot": "partial",
-      "tests": 18,
-      "description": "Ownership-safe RESP2 local ACL AUTH, bounded MULTI/EXEC, pipeline, lease/fencing/idempotency and binary publish/cancellable 1–64 exact channels/partial unsubscribe; actual Redis8 VM/native, no TLS/cluster",
-      "published_main": "0093b1ee7352a3cc5de4eaf288487f6a2847759c",
+      "tests": 21,
+      "description": "Ownership-safe RESP2 local ACL AUTH, bounded MULTI/EXEC, pipeline, lease/fencing/idempotency and binary publish/cancellable 1–64 exact channels/partial unsubscribe; actual Redis8 VM/native, no TLS/cluster; fixed bounded authenticated jobs script transport",
+      "published_main": "47ee104c1d51f4fd50249f9159a7f01f062367e6",
       "local_only": false
     },
     {
@@ -793,12 +793,12 @@
       "path": "libraries/wang-jobs",
       "remote": "https://github.com/neko233-com/wang-jobs.git",
       "tag": null,
-      "published_main": "62a7dcb2f8dec092fb6c711ae57c3af537caf548",
+      "published_main": "9e859514dd78da662d1b3683c13a58990ba053c9",
       "local_only": false,
       "status": "partial",
       "aot": "partial",
       "tests": 7,
-      "description": "Single-owner in-memory scheduler and independent opt-in redis/ Git subpackage: atomic delayed jobs, fencing, ack/nack/renew/forget, real single-primary Redis tests; no cluster or durable delivery guarantee"
+      "description": "Single-owner in-memory scheduler and opt-in redis/ exact pinned child: bounded authenticated single-primary jobs, fencing, ack/nack/renew/forget, actual Redis8 ACL race; no cluster/durable/exactly-once guarantee"
     },
     {
       "name": "wang-ai",

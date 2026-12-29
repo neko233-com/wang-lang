@@ -20,10 +20,10 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "edf55f3425abeb1d5cabd9931a3a8ffc7ea73e9b",
+      "verified_remote_head": "949027c4c12f905f54f5165cf59cf783ff97a42b",
       "status": "published",
-      "source_revision": "0093b1ee7352a3cc5de4eaf288487f6a2847759c",
-      "skill_commit": "edf55f3425abeb1d5cabd9931a3a8ffc7ea73e9b",
+      "source_revision": "47ee104c1d51f4fd50249f9159a7f01f062367e6",
+      "skill_commit": "949027c4c12f905f54f5165cf59cf783ff97a42b",
       "skill_path": ".agents/skills/wang-redis/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": true,
@@ -557,13 +557,26 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "d476dc2b804990ad2d765fefcece0a720708f403",
+      "verified_remote_head": "e6f7a6f77324f8c33e2cec25bd002d240b1d9d77",
       "status": "published",
-      "source_revision": "62a7dcb2f8dec092fb6c711ae57c3af537caf548",
-      "skill_commit": "d476dc2b804990ad2d765fefcece0a720708f403",
+      "source_revision": "9e859514dd78da662d1b3683c13a58990ba053c9",
+      "skill_commit": "ef42b972d2bf8043bae24741d183e56c662dee41",
       "skill_path": ".agents/skills/wang-jobs/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "updated_skill_only": true,
+      "subpackage_skills": [
+        {
+          "package": "wang-jobs-redis",
+          "subdir": "redis",
+          "source_revision": "9e859514dd78da662d1b3683c13a58990ba053c9",
+          "skill_commit": "e6f7a6f77324f8c33e2cec25bd002d240b1d9d77",
+          "skill_path": "redis/.agents/skills/wang-jobs-redis/SKILL.md",
+          "agent_path": "redis/AGENTS.md",
+          "verification": "actual Mac VM/native strict3/3 and disposable Redis8 ACL concurrent claim, exact fencing and terminal lifecycle; cold exact external transitive root E_GIT_PACKAGE_PATH not resolved",
+          "reproducibility": "checked child legacy v2 lock exact Redis root 47ee104; no cold transitive acquisition claim"
+        }
+      ]
     },
     {
       "repository": "neko233-com/wang-ai",
@@ -1182,5 +1195,5 @@
       "docs_only": true
     }
   ],
-  "updated_at_utc": "2026-12-29T04:07:53+00:00"
+  "updated_at_utc": "2026-12-29T05:25:43.221460+00:00"
 }

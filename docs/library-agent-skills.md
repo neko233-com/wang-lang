@@ -61,3 +61,5 @@ acceptance. Core built-ins, GUI/style, gateway and OpenSpine are separate owner
 tracks.
 
 For a multi-package repository, maintain an additional scoped skill and `AGENTS.md` in each distinct package. Verified `wang-http/https`, `wang-ai/https`, `wang-clickhouse/https` and `wang-mysql/tls` child skills are recorded under their parent repository receipts, not counted as additional repositories or runtime catalog rows. Their root and child use an exact application v3 snapshot per repository. AI and ClickHouse children additionally pin exact external HTTP/HTTPS snapshots; MySQL tls uses an explicit trusted raw TLS native archive and actual cold same-snapshot TLS-only MariaDB proof.
+
+The additional `wang-jobs/redis` scoped child skill is published (five scoped child skills total); exact Redis root dependency and live local ACL proof are recorded separately from the still-blocked cold transitive install. This does not increase the repository or runtime catalog counts.

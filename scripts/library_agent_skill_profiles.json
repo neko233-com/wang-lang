@@ -18,7 +18,8 @@
       "ConnectLocalSubscribedMany",
       "BeginUnsubscribeChannels",
       "ActiveCount",
-      "IsSubscribed"
+      "IsSubscribed",
+      "TryJobOperation"
     ],
     "workflow": [
       "Use one RedisClient owner per socket. TryPipeline prevalidates its allowlisted single-response commands and returns ordered replies including server errors.",
@@ -26,7 +27,8 @@
       "ConnectLocalAuthenticated requires canonical 127.0.0.1:port and explicit credentials; do not log or expose credentials. TryTransaction validates queue before EXEC; inspect every reply including runtime command errors, WATCH abort and UnknownOutcome, never automatically retry. Use integration/RunAuthTransaction.sh with only disposable local Redis.",
       "Use ConnectLocalSubscribed for a separate single-channel subscriber; Receive or ReceiveWithCancellation returns one bounded binary Payload with Utf8 flag, idle distinct from partial frame/timeout. BeginUnsubscribe then continue receiving until exact ACK, including queued messages, or close explicitly. Run integration/RunSubscription.sh only against its own disposable ACL Redis.",
       "Use PublishBytesBounded on a separate idle ordinary socket; raw binary payload and canonical nonnegative subscriber count, known server error redacted, uncertainty closes. Subscriber count is not acknowledgment; never replay automatically.",
-      "Use ConnectLocalSubscribedMany for an owned snapshot of 1–64 exact channels and checked admission ACKs. BeginUnsubscribeChannels validates a unique active subset; Receive yields messages before each ACK, unsubscribed_channel for partial ACK and unsubscribed for final complete close. Observe State/ActiveCount/IsSubscribed; never mutate owned fields or replay."
+      "Use ConnectLocalSubscribedMany for an owned snapshot of 1–64 exact channels and checked admission ACKs. BeginUnsubscribeChannels validates a unique active subset; Receive yields messages before each ACK, unsubscribed_channel for partial ACK and unsubscribed for final complete close. Observe State/ActiveCount/IsSubscribed; never mutate owned fields or replay.",
+      "TryJobOperation is the fixed bounded queue transport used by wang-jobs/redis; prefer that typed wrapper. Exactly seven namespace keys and six operations; no arbitrary script. Unknown after dispatch closes and is never replayed. Use integration/RunJobScriptAcl.sh only with its disposable Redis."
     ],
     "boundaries": [
       "No automatic replay, TLS or cluster/failover guarantee. Pipeline transport uncertainty is not exactly-once delivery.",
@@ -730,7 +732,8 @@
       "Forget"
     ],
     "workflow": [
-      "Root package is in-memory; use current token to acknowledge, renew or retry. For opt-in distributed single-primary Redis use separate redis/ manifest and lock, read redis/README.md."
+      "Root package is in-memory; use current token to acknowledge, renew or retry. For opt-in distributed single-primary Redis use separate redis/ manifest and lock, read redis/README.md.",
+      "For redis/ use NewStoreBounded or the 5s default, ConnectLocalAuthenticated only for trusted loopback ACL, and inspect UnknownOutcome before explicit reconnect/reconciliation. Read redis/.agents/skills/wang-jobs-redis/SKILL.md; the root package remains independent."
     ],
     "boundaries": [
       "No automatic replay; lease fencing is not exactly-once or durable/HA delivery. Redis integration is single-primary with reserved keys, not cluster/failover."
