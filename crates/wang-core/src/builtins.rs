@@ -3534,6 +3534,8 @@ pub fn call_builtin<H: Host>(
         "Os.Platform" => Ok(Value::str(std::env::consts::OS)),
         name if name.starts_with("Net.Tls") => Err(err(module, span,
             "TLS static transport is currently an explicit native Linux x64 musl capability; VM is unavailable")),
+        name if name.starts_with("Net.H2") => Err(err(module, span,
+            "H2C static transport is currently an explicit native Linux x64 musl capability; VM is unavailable")),
         "Net.TcpListen" | "Net.TcpAccept" | "Net.TcpConnect" | "Net.TryTcpConnect" | "Net.TryTcpExchange" | "Net.TryTcpSend" | "Net.TryTcpRecv" | "Net.TcpSend"
         | "Net.TcpSendHex" | "Net.TcpRecv" | "Net.TcpRecvHex" | "Net.UdpBind"
         | "Net.UdpSend" | "Net.UdpRecv" | "Net.Close" | "Net.SetTimeout" | "Net.LocalAddr"

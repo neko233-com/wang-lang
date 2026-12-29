@@ -1,8 +1,8 @@
 # Isolated Wang H2 transport proof / Wang HTTP/2 传输原型
 
-**Not integrated into Wang or proxysss-wang.** This opt-in static library proves a real mature HTTP/2 (prior-knowledge h2c) protocol engine behind a small, bounded C ABI. It uses pinned Rust h2 0.4.21, Tokio 1.55.0 IO traits (no runtime/thread creation), http 1.6.0 and bytes 1.12.2 with tracked Cargo.lock. It has no root workspace membership, linker modification, Wang builtins, listeners, DNS, certificates or external network. The socket-owning example is a proof harness, not a shipping reverse proxy. Do not advertise HTTP/2 generally merely because this proof works.
+**Opt-in Wang native Linux x64 musl integration verified; not integrated into proxysss-wang.** See [Wang API and native proof](../../docs/native-h2.md). This opt-in static library proves a real mature HTTP/2 (prior-knowledge h2c) protocol engine behind a small, bounded C ABI. It uses pinned Rust h2 0.4.21, Tokio 1.55.0 IO traits (no runtime/thread creation), http 1.6.0 and bytes 1.12.2 with tracked Cargo.lock. The crate has no root workspace membership, default linker dependency, listeners, DNS, certificates or external network; the Wang opt-in linker and checked builtins live outside this crate. The socket-owning example is a proof harness, not a shipping reverse proxy. Do not advertise HTTP/2 generally merely because this proof works.
 
-中文：仅独立静态 H2C 原型；使用成熟 h2 协议栈，不自行重写 HTTP/2。已用独立 Go 客户端与服务端真实验证多路复用、流控、尾部、重置与 GOAWAY，但尚未接入 Wang 编译器、运行时或 proxysss-wang，非公网或生产网关。
+中文：仅独立静态 H2C 原型；使用成熟 h2 协议栈，不自行重写 HTTP/2。已用独立 Go 客户端与服务端真实验证多路复用、流控、尾部、重置与 GOAWAY，已接入 Wang Linux x64 musl 可选 AOT，尚未接入 proxysss-wang，非公网或生产网关。
 
 ## Boundary and limits
 
@@ -14,7 +14,7 @@
 
 ## ABI
 
-Header: [include/wang_h2.h](include/wang_h2.h). C integer widths and signed return values exact. An eventual Wang AOT wrapper must validate owned bytes, offsets, lengths and aliases **before** forming pointers, use the static archive only with explicit feature opt-in, and fail closed in unsupported backends. Pointer windows accessible exclusively during call; the archive never retains caller pointers.
+Header: [include/wang_h2.h](include/wang_h2.h). C integer widths and signed return values exact. The Wang AOT wrapper validates concrete byte types, checked owner windows and numeric bounds **before** forming pointers, uses explicit opt-in archives, and rejects unsupported targets. Pointer windows accessible exclusively during call; the archive never retains caller pointers.
 
 - `open(0 client | 1 server)` positive handle, -2 error; `close(handle)` 1 success or -2 stale. Drive handshake and established connection, explicitly signal underlying EOF. Status bits: 1 handshake, 2 locally established H2 engine, 4 input capacity advisory, 8 pending raw output, 16 failed, 32 terminal closed, 64 closing/no new, 128 events pending. Check terminal/failed before using input capacity; locally established is not peer authentication and h2c has no TLS.
 - `feed/drain` bounded window ≤65536 bytes, partial positive count, -1 AGAIN, -2 invalid. Feed zero bytes is valid 0; drain requires nonempty output window. Drain pending bytes after closing only if policy permits. No pointer or network ownership transferred.
@@ -39,7 +39,7 @@ Linux proof artifact SHA256: peer ELF `01f91d655eec45e0b9fc36848df6988007215ad3a
 
 ## Next actual cut
 
-1. Core owner integrates explicit `WANG_H2_STATIC_ARCHIVE` and unwind archive into opt-in native Linux x64 linking, compile checker and ABI ownership validation; VM/WBC/unsupported target explicitly fail closed. No legacy fallback or unconditional workspace dependency.
-2. Actual Wang-native single-session H2C fixture feeds/drains network windows and exchanges headers/stream credit/reset/trailers on independent peer, verifies exact owner-window guards and no replay. Only then expose APIs as opt-in language features.
-3. Proxysss-wang owns host/path/route/security/pool policy in Wang, maps bounded downstream streams to upstream stream IDs, returns capacity only after downstream consumption/forwarding, validates cancellation/GOAWAY/unknown outcomes and backpressure. Actual fixed prior-knowledge H2C route multiplex and error gate before calling it HTTP/2 proxy.
-4. Opt-in verified TLS ALPN h2 separate transport contract; H3/QUIC mature adapter separate. Final trust/security, malformed fuzz, soak, physical performance and platform coverage remain open.
+1. [x] Core owner integrates explicit `WANG_H2_STATIC_ARCHIVE` and unwind archive into opt-in native Linux x64 linking, compile checker and ABI ownership validation; VM/WBC/unsupported target explicitly fail closed. No legacy fallback or unconditional workspace dependency.
+2. [x] Actual Wang-native single-session H2C fixture feeds/drains network windows and exchanges headers/stream credit/reset/trailers on independent peer, verifies exact owner-window guards and no replay. Only then expose APIs as opt-in language features.
+3. [ ] Proxysss-wang owns host/path/route/security/pool policy in Wang, maps bounded downstream streams to upstream stream IDs, returns capacity only after downstream consumption/forwarding, validates cancellation/GOAWAY/unknown outcomes and backpressure. Actual fixed prior-knowledge H2C route multiplex and error gate before calling it HTTP/2 proxy.
+4. [ ] Opt-in verified TLS ALPN h2 separate transport contract; H3/QUIC mature adapter separate. Final trust/security, malformed fuzz, soak, physical performance and platform coverage remain open.
