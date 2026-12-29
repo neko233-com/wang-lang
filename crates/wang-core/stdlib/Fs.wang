@@ -620,3 +620,185 @@ pub fn caps() -> List<string> {
     }
     return out;
 }
+
+// Stable resource identity is separate from path spelling. These identifiers
+// are opaque nonzero 128-bit hex values, not UUID generation or proof of
+// version, randomness, ownership, or cryptographic uniqueness.
+fn normalize_asset_guid(raw: string) -> string {
+    const chars = raw.Len();
+    if (chars != 32 && chars != 36) { return ""; }
+    const input = Bytes.FromString(raw);
+    if (input.Len() != chars) { return ""; }
+    const out = Bytes.New(32);
+    var i: int32 = 0;
+    var j: int32 = 0;
+    var nonzero = false;
+    while (i < chars) {
+        if (chars == 36 && (i == 8 || i == 13 || i == 18 || i == 23)) {
+            if (input[i] != 45) { return ""; }
+        } else {
+            var c = input[i] as int32;
+            if (c >= 65 && c <= 70) { c += 32; }
+            if ((c < 48 || c > 57) && (c < 97 || c > 102)) { return ""; }
+            if (c != 48) { nonzero = true; }
+            out[j] = c;
+            j += 1;
+        }
+        i += 1;
+    }
+    if (!nonzero) { return ""; }
+    return out.AsString();
+}
+
+// Both inputs are canonical 32-byte GUIDs produced by admission. Compare
+// ordinal ASCII bytes, independent of locale, host paths or hash ordering.
+fn asset_guid_order(a: string, b: string) -> int32 {
+    const x = Bytes.FromString(a);
+    const y = Bytes.FromString(b);
+    var i: int32 = 0;
+    while (i < 32) {
+        if (x[i] < y[i]) { return -1; }
+        if (x[i] > y[i]) { return 1; }
+        i += 1;
+    }
+    return 0;
+}
+
+fn asset_guid_ordinals(ids: ReadOnlyList<string>) -> List<int32> {
+    const count = ids.Len();
+    var current: List<int32> = List.New();
+    var next: List<int32> = List.New();
+    var i: int32 = 0;
+    while (i < count) {
+        current.Push(i);
+        next.Push(0);
+        i += 1;
+    }
+    var width: int32 = 1;
+    while (width < count) {
+        var start: int32 = 0;
+        while (start < count) {
+            var middle = start + width;
+            if (middle > count) { middle = count; }
+            var end = middle + width;
+            if (end > count) { end = count; }
+            var left = start;
+            var right = middle;
+            var dest = start;
+            while (dest < end) {
+                var take_left = right == end;
+                if (left < middle && right < end) {
+                    take_left = asset_guid_order(ids.Get(current.Get(left)), ids.Get(current.Get(right))) <= 0;
+                }
+                if (take_left) {
+                    next.Set(dest, current.Get(left));
+                    left += 1;
+                } else {
+                    next.Set(dest, current.Get(right));
+                    right += 1;
+                }
+                dest += 1;
+            }
+            start = end;
+        }
+        const old = current;
+        current = next;
+        next = old;
+        width *= 2;
+    }
+    return current;
+}
+
+pub class VirtualAssetLookup {
+    readonly ok: bool;
+    readonly code: string;
+    readonly at: int32;
+    readonly guid: string;
+    readonly key: string;
+}
+
+fn missing_asset(code: string) -> VirtualAssetLookup {
+    return new VirtualAssetLookup { ok: false, code: code, at: -1, guid: "", key: "" };
+}
+
+pub class VirtualAssetIndex {
+    readonly ok: bool;
+    readonly code: string;
+    readonly at: int32;
+    readonly other: int32;
+    readonly guids: ReadOnlyList<string>;
+    readonly keys: ReadOnlyList<string>;
+    readonly sorted_ordinals: ReadOnlyList<int32>;
+
+    // The sorted ordinal vector is an implementation detail of a successful
+    // factory-produced index, not a serialization or cross-version ABI.
+    pub fn lookup_guid(raw: string) -> VirtualAssetLookup {
+        if (!self.ok || self.guids.Len() != self.keys.Len() ||
+            self.guids.Len() != self.sorted_ordinals.Len()) { return missing_asset("invalid_index"); }
+        const guid = normalize_asset_guid(raw);
+        if (guid == "") { return missing_asset("invalid_guid"); }
+        var left: int32 = 0;
+        var right = self.sorted_ordinals.Len();
+        while (left < right) {
+            const middle = left + (right - left) / 2;
+            const at = self.sorted_ordinals.Get(middle);
+            if (at < 0 || at >= self.guids.Len()) { return missing_asset("invalid_index"); }
+            const candidate = self.guids.Get(at);
+            if (candidate.Len() != 32 || Bytes.FromString(candidate).Len() != 32) { return missing_asset("invalid_index"); }
+            const order = asset_guid_order(candidate, guid);
+            if (order < 0) { left = middle + 1; }
+            else if (order > 0) { right = middle; }
+            else {
+                return new VirtualAssetLookup { ok: true, code: "", at: at, guid: guid, key: self.keys.Get(at) };
+            }
+        }
+        return missing_asset("not_found");
+    }
+}
+
+fn asset_index_error(code: string, at: int32, other: int32) -> VirtualAssetIndex {
+    const empty: List<string> = List.New();
+    const ordinals: List<int32> = List.New();
+    return new VirtualAssetIndex { ok: false, code: code, at: at, other: other,
+        guids: empty, keys: empty, sorted_ordinals: ordinals };
+}
+
+pub fn index_virtual_assets(base: string, members: ReadOnlyList<string>, guids: ReadOnlyList<string>,
+                            max_files: int32, max_input_bytes: int32, max_key_bytes: int32) -> VirtualAssetIndex {
+    if (members.Len() != guids.Len()) { return asset_index_error("guid_count_mismatch", -1, -1); }
+    const paths = index_virtual_files_ascii_case_consistent(base, members, max_files, max_input_bytes, max_key_bytes);
+    if (!paths.ok) { return asset_index_error(paths.code, paths.at, paths.other); }
+    const ids: List<string> = List.New();
+    var i: int32 = 0;
+    while (i < guids.Len()) {
+        const id = normalize_asset_guid(guids.Get(i));
+        if (id == "") { return asset_index_error("invalid_guid", i, -1); }
+        ids.Push(id);
+        i += 1;
+    }
+    const ordinals = asset_guid_ordinals(ids);
+    // Stable merge order groups identical GUIDs in original input order.
+    // Report the earliest later duplicate across all duplicate groups.
+    var prior: int32 = -1;
+    var duplicate: int32 = -1;
+    i = 0;
+    while (i < ordinals.Len()) {
+        const first = ordinals.Get(i);
+        i += 1;
+        var group = true;
+        while (i < ordinals.Len() && group) {
+            const next = ordinals.Get(i);
+            if (ids.Get(first) != ids.Get(next)) { group = false; }
+            else {
+                if (duplicate < 0 || next < duplicate) {
+                    duplicate = next;
+                    prior = first;
+                }
+                i += 1;
+            }
+        }
+    }
+    if (duplicate >= 0) { return asset_index_error("duplicate_guid", duplicate, prior); }
+    return new VirtualAssetIndex { ok: true, code: "", at: -1, other: -1,
+        guids: ids, keys: paths.keys, sorted_ordinals: ordinals };
+}

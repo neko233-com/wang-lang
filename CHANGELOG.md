@@ -8,6 +8,8 @@
 
 ### Added
 
+- `fs.index_virtual_assets` provides bounded lexical stable GUID-to-path lookup, normalized 32/36 hex identifiers, duplicate diagnostics and detached binary-search ordinals without disk access or implicit GUID generation.
+
 - `wav.new_peak_accumulator` adds bounded complete-frame streaming PCM16 extrema with one block alignment, int64 logical frame positions, recoverable batch/total limits and idempotent final partial completion.
 
 - `wav.peak_blocks_pcm16` summarizes bounded caller-owned interleaved PCM16 windows as signed per-channel extrema, preserving real final block length and rejecting invalid or over-budget requests without partial data.

@@ -236,3 +236,52 @@ fn VirtualAssetIndexCaseConsistentReusesExactNormalizationAndBudgets() {
     reject_manifest(fs.index_virtual_files_ascii_case_consistent("Pack", items, 1, 7, 13), "file_limit_exceeded", 1, -1);
     reject_manifest(fs.index_virtual_files_ascii_case_consistent("Pack", items, 4097, 7, 13), "invalid_limit", -1, -1);
 }
+
+fn reject_asset_index(result: fs.VirtualAssetIndex, code: string, at: int32, other: int32) {
+    Assert(!result.ok);
+    AssertEq(result.code, code);
+    AssertEq(result.at, at);
+    AssertEq(result.other, other);
+    AssertEq(result.keys.Len(), 0);
+    AssertEq(result.guids.Len(), 0);
+    AssertEq(result.sorted_ordinals.Len(), 0);
+    AssertEq(result.lookup_guid("00000000000000000000000000000001").code, "invalid_index");
+}
+
+@Test
+fn VirtualAssetGuidIndexPreservesOrderAndIdentityAcrossRename() {
+    const paths = manifest_members(["Art/Hero.png", "Scene/Main", "Art/图.mesh"]);
+    const ids = manifest_members(["F1234567-89AB-CDEF-0123-456789ABCDEF", "00000000000000000000000000000001", "ABCD0123456789abcdef0123456789ab"]);
+    const index = fs.index_virtual_assets("Pack", paths, ids, 3, 128, 128);
+    Assert(index.ok && index.keys.Len() == 3 && index.guids.Len() == 3);
+    AssertEq(index.guids.Get(0), "f123456789abcdef0123456789abcdef");
+    AssertEq(index.keys.Get(0), "Pack/Art/Hero.png");
+    const found = index.lookup_guid("F123456789ABCDEF0123456789ABCDEF");
+    Assert(found.ok && found.at == 0);
+    AssertEq(found.key, "Pack/Art/Hero.png");
+    AssertEq(index.lookup_guid("00000000-0000-0000-0000-000000000001").at, 1);
+    AssertEq(index.lookup_guid("ABCD0123-4567-89AB-CDEF-0123456789AB").at, 2);
+    AssertEq(index.lookup_guid("00000000000000000000000000000002").code, "not_found");
+    AssertEq(index.lookup_guid("00000000000000000000000000000000").code, "invalid_guid");
+    paths.Set(0, "Art/HeroRenamed.png");
+    const renamed = fs.index_virtual_assets("Pack", paths, ids, 3, 128, 128);
+    Assert(renamed.ok);
+    AssertEq(renamed.lookup_guid(found.guid).key, "Pack/Art/HeroRenamed.png");
+    ids.Set(0, "00000000000000000000000000000004");
+    AssertEq(index.lookup_guid(found.guid).key, "Pack/Art/Hero.png");
+}
+
+@Test
+fn VirtualAssetGuidIndexRejectsDuplicateAliasesAndKeepsPathBudgets() {
+    const ids = manifest_members(["F123456789ABCDEF0123456789ABCDEF", "00000000000000000000000000000001", "F1234567-89AB-CDEF-0123-456789ABCDEF", "00000000-0000-0000-0000-000000000001"]);
+    reject_asset_index(fs.index_virtual_assets(".", manifest_members(["a", "b", "c", "d"]), ids, 4, 32, 32), "duplicate_guid", 2, 0);
+    reject_asset_index(fs.index_virtual_assets(".", manifest_members(["a"]), manifest_members(["00000000000000000000000000000000"]), 1, 32, 32), "invalid_guid", 0, -1);
+    reject_asset_index(fs.index_virtual_assets(".", manifest_members(["a"]), manifest_members(["g123456789abcdef0123456789abcdef"]), 1, 32, 32), "invalid_guid", 0, -1);
+    reject_asset_index(fs.index_virtual_assets(".", manifest_members(["a"]), manifest_members(["f1234567_89ab-cdef-0123-456789abcdef"]), 1, 32, 32), "invalid_guid", 0, -1);
+    reject_asset_index(fs.index_virtual_assets(".", manifest_members(["a"]), manifest_members([]), 1, 32, 32), "guid_count_mismatch", -1, -1);
+    reject_asset_index(fs.index_virtual_assets(".", manifest_members(["Art/a", "art/b"]), manifest_members(["00000000000000000000000000000001", "00000000000000000000000000000002"]), 2, 32, 32), "ascii_case_collision", 1, 0);
+    reject_asset_index(fs.index_virtual_assets("Pack", manifest_members(["a"]), manifest_members(["00000000000000000000000000000001"]), 1, 4, 32), "input_limit_exceeded", 0, -1);
+    const empty = fs.index_virtual_assets(".", manifest_members([]), manifest_members([]), 0, 1, 0);
+    Assert(empty.ok && empty.keys.Len() == 0);
+    AssertEq(empty.lookup_guid("00000000000000000000000000000001").code, "not_found");
+}

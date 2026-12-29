@@ -2376,3 +2376,36 @@ fn main() {
 "#).unwrap();
     compare_vm_archive_native(dir, b"nominal receivers checked\n");
 }
+
+#[test]
+fn virtual_asset_guid_index_contract_runs_vm_archive_native() {
+    let scratch = AppScratch(scratch("virtual-asset-guid-index"));
+    let dir = &scratch.0;
+    std::fs::write(dir.join("main.wang"), r#"
+import fs;
+fn main() {
+    const paths: List<string> = List.New();
+    const ids: List<string> = List.New();
+    paths.Push("Art/Hero.png");
+    ids.Push("F1234567-89AB-CDEF-0123-456789ABCDEF");
+    paths.Push("Scene/Main");
+    ids.Push("00000000000000000000000000000001");
+    const first = fs.index_virtual_assets("Pack", paths, ids, 2, 128, 128);
+    Assert(first.ok && first.keys.Len() == 2);
+    const found = first.lookup_guid("F123456789ABCDEF0123456789ABCDEF");
+    Assert(found.ok && found.at == 0 && found.key == "Pack/Art/Hero.png");
+    Assert(first.lookup_guid("00000000-0000-0000-0000-000000000001").at == 1);
+    paths.Set(0, "Art/HeroRenamed.png");
+    const next = fs.index_virtual_assets("Pack", paths, ids, 2, 128, 128);
+    Assert(next.lookup_guid(found.guid).key == "Pack/Art/HeroRenamed.png");
+    Assert(first.lookup_guid(found.guid).key == "Pack/Art/Hero.png");
+    ids.Set(1, "F123456789ABCDEF0123456789ABCDEF");
+    const rejected = fs.index_virtual_assets("Pack", paths, ids, 2, 128, 128);
+    Assert(!rejected.ok && rejected.code == "duplicate_guid" && rejected.at == 1 && rejected.other == 0 && rejected.keys.Len() == 0);
+    Io.Println("asset guid checked");
+}
+"#).unwrap();
+    let strict = wang().current_dir(dir).args(["check", "main.wang", "--ownership"]).output().unwrap();
+    assert!(strict.status.success(), "GUID strict ownership: {}", String::from_utf8_lossy(&strict.stderr));
+    compare_vm_archive_native(dir, b"asset guid checked\n");
+}
