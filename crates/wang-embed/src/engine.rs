@@ -486,7 +486,7 @@ impl WangEngine {
         if out.is_null() {
             WangStatus::Ok
         } else {
-            self.write_out(out, &result)
+            self.write_out(out,&result,main.map(|function|&function.ret))
         }
     }
 
@@ -902,8 +902,36 @@ impl WangEngine {
                 return WangStatus::Invalid;
             }
         }
+        // All argument/arity/output/nominal checks above happen before
+        // any List promotion. Collect same-cell plans and reject conflict
+        // atomically; once guest code starts, keep admitted contracts even
+        // if it traps because the list could have escaped into guest state.
+        let mut list_plans=Vec::new();
+        for (index,(_,ty)) in function.params.iter().enumerate(){
+            use wang_core::Type;
+            let arg=&args[index];
+            let value=&values[index];
+            let (element,mutable)=match ty{
+                Type::List(element)=>(element,true),
+                Type::ReadOnlyList(element) if matches!(value,Value::List(_))=>(element,false),
+                _ if matches!(value,Value::List(_))=>{
+                    self.report(WangStatus::UnsupportedValue,module.unwrap_or(""),"","erased List argument is not admitted by the exact C List contract");
+                    return WangStatus::UnsupportedValue;
+                }
+                _=>continue,
+            };
+            if arg.kind!=crate::abi::WangValueKind::Handle as i32||!matches!(value,Value::List(_)){
+                return WangStatus::Invalid;
+            }
+            if mutable&&!self.values.list_mutable(arg.u).unwrap_or(false){return WangStatus::UnsupportedValue;}
+            match self.values.plan_list(arg.u,element){
+                Ok(plan)=>list_plans.push(plan),
+                Err(status)=>{self.report(status,module.unwrap_or(""),"","List argument has incompatible exact element or generation");return status;}
+            }
+        }
+        if let Err(status)=self.values.commit_lists(list_plans){return status;}
         match self.vm.run_function(module_id, func, values) {
-            Ok(value) => self.write_out(out, &value),
+            Ok(value) => self.write_out(out,&value,Some(&function.ret)),
             Err(diags) => {
                 self.report_diagnostics(WangStatus::Runtime, &diags);
                 WangStatus::Runtime
@@ -1015,7 +1043,7 @@ impl WangEngine {
                         return WangStatus::Runtime;
                     }
                 }
-                self.write_out(out,&value)
+                self.write_out(out,&value,None)
             }
             Err(error)=>{
                 self.report(WangStatus::Runtime,module,"",error.message);
@@ -1024,7 +1052,7 @@ impl WangEngine {
         }
     }
 
-    fn write_out(&mut self, out: *mut WangValue, value: &Value) -> WangStatus {
+    fn write_out(&mut self,out:*mut WangValue,value:&Value,source_type:Option<&wang_core::Type>)->WangStatus{
         if out.is_null() {
             return WangStatus::Null;
         }
@@ -1044,7 +1072,9 @@ impl WangEngine {
             {
                 // Publish the result and its new token together, only after
                 // it has entered the engine-owned registry.
-                match self.value_register(value.clone()) {
+                let projection=source_type.map(crate::list_contract::Projection::Source).unwrap_or(crate::list_contract::Projection::OpaqueGuest);
+                let origin=self.current_value_origin();
+                match self.values.register_projected(value.clone(),origin,projection,false) {
                     Ok(handle) => handle,
                     Err(status) => return status,
                 }
@@ -1073,13 +1103,12 @@ impl WangEngine {
         self.values.register_from(value, origin)
     }
 
-    pub(crate) fn value_register_child(
-        &mut self,
-        parent: WangValueHandle,
-        child: Value,
-    ) -> Result<WangValueHandle, WangStatus> {
-        let origin = self.values.origin(parent)?.clone();
-        self.values.register_from(child, origin)
+    pub(crate) fn value_register_host(&mut self,value:Value)->Result<WangValueHandle,WangStatus>{
+        let origin=self.current_value_origin();
+        self.values.register_projected(value,origin,crate::list_contract::Projection::HostNew,true)
+    }
+    pub(crate) fn value_register_child(&mut self,parent:WangValueHandle,child:Value,key:Option<&str>)->Result<WangValueHandle,WangStatus>{
+        self.values.register_child(parent,child,key)
     }
 
     pub(crate) fn value_copy_for(
@@ -1113,6 +1142,15 @@ impl WangEngine {
         Ok(())
     }
 
+    pub(crate) fn value_get_index(&self,handle:WangValueHandle,index:usize)->Result<Value,WangStatus>{self.values.get_index(handle,index)}
+    pub(crate) fn value_set_index_checked(&mut self,handle:WangValueHandle,index:usize,arg:&WangValue,mut value:Value)->Result<(),WangStatus>{
+        self.values.authorize_list_mutation(handle,arg,&mut value)?;
+        crate::values_abi::value_set_index(self.values.get_mut(handle)?,index,value)
+    }
+    pub(crate) fn value_push_checked(&mut self,handle:WangValueHandle,arg:&WangValue,mut value:Value)->Result<(),WangStatus>{
+        self.values.authorize_list_mutation(handle,arg,&mut value)?;
+        crate::values_abi::value_push(self.values.get_mut(handle)?,value)
+    }
     pub(crate) fn value_get_key(&self,handle:WangValueHandle,key:&str)->Result<Value,WangStatus>{
         self.values.get_key(handle,key)
     }
@@ -1139,20 +1177,28 @@ impl WangEngine {
     // exact field contract. Only untyped host-created dynamic objects
     // (empty nominal key) use legacy key insertion/replacement.
     fn set_checked_class_field(
-        &self,token:WangValueHandle,key:&str,arg:&WangValue,value:&mut Value,
+        &mut self,token:WangValueHandle,key:&str,arg:&WangValue,value:&mut Value,
     )->Result<bool,WangStatus>{
-        let Value::Obj(obj)=self.values.get(token)? else{return Ok(false)};
+        let Value::Obj(obj)=self.values.get(token)?.clone() else{return Ok(false)};
         if obj.try_borrow().map_err(|_|WangStatus::Invalid)?.key.is_empty(){return Ok(false);}
-        let origin=self.values.origin(token)?;
+        let origin=self.values.origin(token)?.clone();
+        let mut plans=Vec::new();
         let slot=if let Some(authority)=&origin.wbc_fields{
-            crate::field_write::authorize_wbc(authority,obj,key,arg,value)?
+            crate::field_write::authorize_wbc(authority,&obj,key,arg,value)?
         }else if let Some(authority)=&origin.source_fields{
-            authority.authorize(obj,key,arg,value)?
+            let slot=authority.authorize(&obj,key,arg,value)?;
+            if let wang_core::Type::List(element)=authority.public_type(&obj,key)?{
+                if !self.values.list_mutable(arg.u)?{return Err(WangStatus::UnsupportedValue);}
+                plans.push(self.values.plan_list(arg.u,element)?);
+            }
+            slot
         }else{return Err(WangStatus::UnsupportedValue);};
-        // No guest code/callback or mutation occurs between authorization
-        // and this single slot commit.
+        // All exact field and cell admissions precede the one-slot commit.
+        // Holding the object borrow is safe: the List plan touches only
+        // its distinct backing-cell identity and immutable metadata.
         let mut actual=obj.try_borrow_mut().map_err(|_|WangStatus::Invalid)?;
         let field=actual.fields.get_mut(slot).filter(|(name,_)|name==key).ok_or(WangStatus::Invalid)?;
+        self.values.commit_lists(plans)?;
         field.1=std::mem::replace(value,Value::Void);
         Ok(true)
     }

@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = (
     "embed-handle-abi", "embed-scalar-abi", "embed-string-abi",
     "embed-checked-abi", "embed-checked-package-ceiling",
-    "embed-private-callable-abi", "embed-checked-wbc-call",
+    "embed-private-callable-abi", "embed-checked-wbc-call", "embed-checked-list-abi",
 )
 
 def digest(path: Path) -> str:

@@ -45,6 +45,23 @@ impl SourceClassWrites{
         if self.interfaces.contains(key){return actual.implements.iter().any(|interface|interface==key);}
         obj.try_borrow().is_ok_and(|obj|obj.key==key)
     }
+    pub(crate) fn public_type(&self,obj:&ObjectCell,key:&str)->Result<&Type,WangStatus>{
+        let row=self.class(obj)?;
+        if row.private.iter().any(|name|name==key){return Err(WangStatus::Invalid);}
+        row.fields.iter().find(|field|field.name==key).map(|field|&field.ty).ok_or(WangStatus::Invalid)
+    }
+    pub(crate) fn list_element_supported(&self,ty:&Type)->bool{
+        scalar(ty)||matches!(ty,Type::Struct(key) if self.classes.contains_key(key)||self.interfaces.contains(key))
+    }
+    pub(crate) fn exact_list_item(&self,ty:&Type,value:&Value)->bool{
+        if let Type::Struct(key)=ty{self.accepts_ref(key,value)}else{exact_scalar(ty,value)}
+    }
+    pub(crate) fn check_list_item(&self,ty:&Type,arg:&WangValue,value:&mut Value)->Result<(),WangStatus>{
+        if scalar(ty){check_call_argument(ty,arg,value).map_err(|_|WangStatus::Invalid)}
+        else if let Type::Struct(key)=ty{
+            if arg.kind==WangValueKind::Handle as i32&&self.accepts_ref(key,value){Ok(())}else{Err(WangStatus::Invalid)}
+        }else{Err(WangStatus::UnsupportedValue)}
+    }
     pub(crate) fn authorize(&self,obj:&ObjectCell,key:&str,arg:&WangValue,value:&mut Value)->Result<usize,WangStatus>{
         let row=self.class(obj)?;
         let (slot,field)=row.fields.iter().enumerate().find(|(_,field)|field.name==key).ok_or(WangStatus::Invalid)?;
@@ -54,15 +71,10 @@ impl SourceClassWrites{
             Type::Struct(key)=>{
                 if arg.kind!=WangValueKind::Handle as i32||!self.accepts_ref(key,value){return Err(WangStatus::Invalid);}
             }
-            Type::List(element) if scalar(element)=>{
-                // Preserve the existing valid host-created scalar List
-                // replacement without accepting an arbitrary reference
-                // or modifying/copying the incoming list.
-                if arg.kind!=WangValueKind::Handle as i32{return Err(WangStatus::Invalid);}
-                let Value::List(items)=value else{return Err(WangStatus::Invalid)};
-                let items=items.try_borrow().map_err(|_|WangStatus::Invalid)?;
-                if items.len()>1_048_576{return Err(WangStatus::UnsupportedValue);}
-                if !items.iter().all(|item|exact_scalar(element,item)){return Err(WangStatus::Invalid);}
+            Type::List(element) if self.list_element_supported(element)=>{
+                // The cell registry validates and stages the exact List
+                // contract before the containing field's one-slot commit.
+                if arg.kind!=WangValueKind::Handle as i32||!matches!(value,Value::List(_)){return Err(WangStatus::Invalid);}
             }
             _=>return Err(WangStatus::UnsupportedValue),
         }

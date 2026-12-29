@@ -22,7 +22,8 @@ use std::sync::{
 
 use wang_core::{checker::CheckedProject, value::{values_equal, Obj, Value}};
 
-use crate::abi::{WangStatus, WangValueHandle};
+use crate::abi::{WangStatus, WangValueHandle,WangValue};
+use crate::list_contract::{ListRegistry,ListPlan,Projection};
 
 // Only token allocation is shared. Registry data (and access) stays per-engine.
 static LAST_TOKEN: AtomicU64 = AtomicU64::new(0);
@@ -87,12 +88,15 @@ impl ValueOrigin {
 struct Entry {
     value: Value,
     origin: ValueOrigin,
+    list_mutable:bool,
+    host_managed:bool,
 }
 
 /// Engine-owned table of cross-boundary values.
 #[derive(Default)]
 pub struct ValueRegistry {
     entries: HashMap<WangValueHandle, Entry>,
+    lists:ListRegistry,
     // Keep one metadata-only snapshot for the active source generation.
     // Released-object hot loops must not rebuild every class descriptor.
     // Historical children already carry their original strong snapshot.
@@ -147,11 +151,12 @@ impl ValueRegistry {
         self.register_from(value, ValueOrigin::default())
     }
 
-    pub(crate) fn register_from(
-        &mut self,
-        value: Value,
-        mut origin: ValueOrigin,
-    ) -> Result<WangValueHandle, WangStatus> {
+    pub(crate) fn register_from(&mut self,value:Value,origin:ValueOrigin)->Result<WangValueHandle,WangStatus>{
+        self.register_projected(value,origin,Projection::OpaqueGuest,false)
+    }
+    pub(crate) fn register_projected(
+        &mut self,value:Value,mut origin:ValueOrigin,projection:Projection<'_>,host_managed:bool,
+    )->Result<WangValueHandle,WangStatus>{
         // Covers explicit child retention as well as top-level results.
         // Refuse before issuing a token or changing the caller's slot.
         if crate::values::runtime_resource(&value) {
@@ -183,11 +188,47 @@ impl ValueRegistry {
                 }
             }
         }
+        let list_mutable=self.lists.observe(&value,&origin,projection)?;
         let handle = issue(&LAST_TOKEN)?;
-        self.entries.insert(handle, Entry { value, origin });
+        self.entries.insert(handle, Entry { value, origin,list_mutable,host_managed });
         Ok(handle)
     }
 
+    pub(crate) fn register_child(&mut self,parent:WangValueHandle,value:Value,key:Option<&str>)->Result<WangValueHandle,WangStatus>{
+        let entry=self.entries.get(&parent).ok_or(WangStatus::StaleHandle)?;
+        let origin=entry.origin.clone();
+        let host_managed=entry.host_managed;
+        let declared=if matches!(value,Value::List(_)){
+            match (&entry.value,key,&origin.source_fields){
+                (Value::Obj(obj),Some(key),Some(authority))=>authority.public_type(obj,key).ok().cloned(),
+                _=>None,
+            }
+        }else{None};
+        let projection=if let Some(ty)=declared.as_ref(){Projection::Source(ty)}
+            else if host_managed{Projection::HostChild}else{Projection::OpaqueGuest};
+        self.register_projected(value,origin,projection,host_managed)
+    }
+    pub(crate) fn plan_list(&self,handle:WangValueHandle,element:&wang_core::Type)->Result<ListPlan,WangStatus>{
+        let entry=self.entries.get(&handle).ok_or(WangStatus::StaleHandle)?;
+        // A read-only or opaque view cannot be used as a mutable owner.
+        // A ReadOnlyList argument may still borrow the already typed cell,
+        // but never promotes a conflicting or unknown contract.
+        self.lists.plan_argument(&entry.value,element,&entry.origin)
+    }
+    pub(crate) fn list_mutable(&self,handle:WangValueHandle)->Result<bool,WangStatus>{
+        self.entries.get(&handle).map(|entry|entry.list_mutable).ok_or(WangStatus::StaleHandle)
+    }
+    pub(crate) fn commit_lists(&mut self,plans:Vec<ListPlan>)->Result<(),WangStatus>{self.lists.commit_plans(plans)}
+    pub(crate) fn authorize_list_mutation(&self,handle:WangValueHandle,arg:&WangValue,item:&mut Value)->Result<(),WangStatus>{
+        let entry=self.entries.get(&handle).ok_or(WangStatus::StaleHandle)?;
+        self.lists.authorize_mutation(&entry.value,&entry.origin,entry.list_mutable,arg,item)
+    }
+    pub(crate) fn get_index(&self,handle:WangValueHandle,index:usize)->Result<Value,WangStatus>{
+        let entry=self.entries.get(&handle).ok_or(WangStatus::StaleHandle)?;
+        let value=value_get_index(&entry.value,index)?;
+        self.lists.authorize_read(&entry.value,&value)?;
+        Ok(value)
+    }
     pub(crate) fn clear_source_cache(&mut self){self.active_source=None;}
     pub fn get(&self, handle: WangValueHandle) -> Result<&Value, WangStatus> {
         self.entries.get(&handle).map(|entry| &entry.value).ok_or(WangStatus::StaleHandle)
@@ -276,7 +317,9 @@ impl ValueRegistry {
             };
             return field.map(|(name,value)|Ok((Value::str(name.clone()),project_wbc_field(entry,cell,name,value.clone())?))).transpose();
         }
-        Ok(value_next(&entry.value,cursor))
+        let result=value_next(&entry.value,cursor);
+        if let Some((_,item))=&result{self.lists.authorize_read(&entry.value,item)?;}
+        Ok(result)
     }
 
     pub fn live_count(&self) -> usize {

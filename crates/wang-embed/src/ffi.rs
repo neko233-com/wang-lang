@@ -782,7 +782,7 @@ pub extern "C" fn wang_embed_value_new_obj(
 }
 
 fn register_value_out(engine: &mut WangEngine, value: wang_core::value::Value, out: *mut u64) -> i32 {
-    write_handle_out(engine.value_register(value), out)
+    write_handle_out(engine.value_register_host(value),out)
 }
 
 fn write_handle_out(handle: Result<WangValueHandle, WangStatus>, out: *mut u64) -> i32 {
@@ -856,11 +856,7 @@ pub extern "C" fn wang_embed_value_get_index(
     if out.is_null() {
         return WangStatus::Null.as_i32();
     }
-    let value = match engine.value_get(handle) {
-        Ok(value) => value,
-        Err(status) => return status.as_i32(),
-    };
-    match crate::values_abi::value_get_index(value, index) {
+    match engine.value_get_index(handle,index) {
         Ok(item) => write_value_out(engine, out, &item).as_i32(),
         Err(status) => status.as_i32(),
     }
@@ -899,7 +895,7 @@ fn retain_child(
     engine: &mut WangEngine,
     parent: WangValueHandle,
     out: *mut WangValueHandle,
-    select: impl FnOnce(&WangEngine, WangValueHandle) -> Result<Value, WangStatus>,
+    select:impl FnOnce(&WangEngine,WangValueHandle)->Result<(Value,Option<String>),WangStatus>,
 ) -> i32 {
     if out.is_null() {
         return WangStatus::Null.as_i32();
@@ -907,7 +903,7 @@ fn retain_child(
     // Projection clones the selected reference and drops the parent's
     // borrow before registration. The new entry follows the cell, not the
     // slot. Do not infer eligibility from the ABI kind (e.g. JSON is Obj).
-    let child = match select(engine,parent) {
+    let (child,key) = match select(engine,parent) {
         Ok(child) => child,
         Err(status) => return status.as_i32(),
     };
@@ -917,7 +913,7 @@ fn retain_child(
         | Value::Map(_)
         | Value::Set(_)
         | Value::Queue(_)
-        | Value::Obj(_) => write_handle_out(engine.value_register_child(parent, child), out),
+        | Value::Obj(_) => write_handle_out(engine.value_register_child(parent,child,key.as_deref()),out),
         _ => WangStatus::UnsupportedValue.as_i32(),
     }
 }
@@ -940,7 +936,7 @@ pub unsafe extern "C" fn wang_embed_value_retain_index(
     };
     let engine = unsafe { frame.borrow_mut() };
     retain_child(engine, parent, out, |engine,handle| {
-        crate::values_abi::value_get_index(engine.value_get(handle)?, index)
+        engine.value_get_index(handle,index).map(|child|(child,None))
     })
 }
 
@@ -970,7 +966,9 @@ pub unsafe extern "C" fn wang_embed_value_retain_key(
         // Same lookup convention as get_key: NULL + 0 selects ""; a
         // non-null key + 0 is a C string, not necessarily the empty key.
         let name = unsafe { read_str(key, key_len) }?;
-        engine.value_get_key(handle,name)
+        let child=engine.value_get_key(handle,name)?;
+        let key=matches!(&child,Value::List(_)).then(||name.to_owned());
+        Ok((child,key))
     })
 }
 
@@ -990,15 +988,12 @@ pub extern "C" fn wang_embed_value_set_index(
     if item.is_null() {
         return WangStatus::Null.as_i32();
     }
-    let item = match unsafe { resolve_arg(engine, handle, &*item) } {
-        Ok(item) => item,
-        Err(status) => return status.as_i32(),
+    let arg=unsafe{&*item};
+    let item=match unsafe{resolve_arg(engine,handle,arg)}{
+        Ok(item)=>item,
+        Err(status)=>return status.as_i32(),
     };
-    let target = match engine.value_get_mut(handle) {
-        Ok(target) => target,
-        Err(status) => return status.as_i32(),
-    };
-    crate::values_abi::value_set_index(target, index, item)
+    engine.value_set_index_checked(handle,index,arg,item)
         .map_or_else(|s| s.as_i32(), |_| WangStatus::Ok.as_i32())
 }
 
@@ -1047,15 +1042,12 @@ pub extern "C" fn wang_embed_value_push(
     if item.is_null() {
         return WangStatus::Null.as_i32();
     }
-    let item = match unsafe { resolve_arg(engine, handle, &*item) } {
-        Ok(item) => item,
-        Err(status) => return status.as_i32(),
+    let arg=unsafe{&*item};
+    let item=match unsafe{resolve_arg(engine,handle,arg)}{
+        Ok(item)=>item,
+        Err(status)=>return status.as_i32(),
     };
-    let target = match engine.value_get_mut(handle) {
-        Ok(target) => target,
-        Err(status) => return status.as_i32(),
-    };
-    crate::values_abi::value_push(target, item)
+    engine.value_push_checked(handle,arg,item)
         .map_or_else(|s| s.as_i32(), |_| WangStatus::Ok.as_i32())
 }
 
