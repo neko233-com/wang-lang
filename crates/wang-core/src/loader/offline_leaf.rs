@@ -529,7 +529,7 @@ impl<'owner, 'store> PreparedOfflineEnablePreview<'owner, 'store> {
         owner: LocalWorkspaceRoot, profile: Option<&str>, request: ExplicitProjectEnable<'_>,
         approval: &'owner ApprovedGitRelease, tree: &'owner HeldModuleTree<'store>,
     ) -> Result<Self, Failure> {
-        Self::prepare_with_contract(owner, profile, request, approval, tree, ConsumerAliasContract::LegacyV5)
+        Self::prepare_with_contract(owner, profile, request, approval, tree, ConsumerAliasContract::CanonicalV6)
     }
 
     pub(crate) fn prepare_with_contract(

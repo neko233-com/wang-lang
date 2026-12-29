@@ -110,12 +110,12 @@ pub(crate) enum ModuleEnablePlanError {
 }
 
 /// Check one explicitly selected, already imported leaf and render a portable
-/// V5 candidate. No policy, store or project mutation, fetch, execution or
+/// V6 candidate. No policy, store or project mutation, fetch, execution or
 /// activation; the sink runs while audited input custody remains live.
 pub(crate) fn plan_local_module_enable(
     request: ModuleEnablePlan<'_>, output: impl FnOnce(&str) -> std::io::Result<()>,
 ) -> Result<(), ModuleEnablePlanError> {
-    plan_local_module_enable_with_contract(request, output, ConsumerAliasContract::LegacyV5)
+    plan_local_module_enable_with_contract(request, output, ConsumerAliasContract::CanonicalV6)
 }
 
 pub(crate) fn plan_local_module_enable_with_contract(
@@ -185,7 +185,7 @@ pub(crate) fn check_explicit_offline_project(
     project: LocalWorkspaceRoot, profile: Option<&str>, snapshot: ProjectLockSnapshot,
     request: ExplicitProjectEnable<'_>, tree: &HeldModuleTree<'_>,
 ) -> Result<(), OfflineStoreRefusal> {
-    check_explicit_offline_project_with_contract(pending, current, project, profile, snapshot, request, tree, ConsumerAliasContract::LegacyV5)
+    check_explicit_offline_project_with_contract(pending, current, project, profile, snapshot, request, tree, ConsumerAliasContract::CanonicalV6)
 }
 
 pub(crate) fn check_explicit_offline_project_with_contract(
@@ -212,7 +212,7 @@ pub(crate) fn check_locked_offline_project<'lease>(
     project: LocalWorkspaceRoot, profile: Option<&str>, snapshot: ProjectLockSnapshot,
     request: ExplicitProjectEnable<'_>, tree: &HeldModuleTree<'_>,
 ) -> Result<(), OfflineStoreRefusal> {
-    check_locked_offline_project_with_contract(pending, current, reobserve, project, profile, snapshot, request, tree, ConsumerAliasContract::LegacyV5)
+    check_locked_offline_project_with_contract(pending, current, reobserve, project, profile, snapshot, request, tree, ConsumerAliasContract::CanonicalV6)
 }
 
 pub(crate) fn check_locked_offline_project_with_contract<'lease>(
@@ -247,7 +247,7 @@ mod held_enable_boundary_tests {
         let content_id = "3".repeat(64);
         let release_sha256 = "4".repeat(64);
         let request = ModuleEnablePlan { project: std::path::Path::new("not-opened"),
-            alias: "example", profile: None, origin: "https://example.org/studio/mods",
+            alias: "Example", profile: None, origin: "https://example.org/studio/mods",
             subdir: "libs/example", module: "example", version: "1.2.3",
             raw_tag: &raw_tag, commit: &commit, content_id: &content_id,
             release_sha256: &release_sha256 };

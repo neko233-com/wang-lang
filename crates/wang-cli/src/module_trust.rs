@@ -119,7 +119,7 @@ pub(crate) struct Export {
 
 #[derive(Args)]
 pub(crate) struct ExportRange {
-    /// Explicit local leaf with package.metadata.wang_resolve v1 in its wang.toml.
+    /// Explicit local leaf with package.metadata.wang_resolve v2 in its wang.toml.
     root: PathBuf,
 }
 

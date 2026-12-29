@@ -95,7 +95,7 @@ fn independent_provenance_pin_binds_origin_selector_and_content_without_activati
 fn enable_intent_is_per_project_and_stale_lock_or_policy_refuses() {
     let admitted = approved();
     let allowed = admitted.pin().route();
-    let manifest = b"[modules]\nallow=['mathlib']\n";
+    let manifest = b"[modules]\nallow=['MathLibrary']\n";
     let other_manifest = b"[modules]\nallow=[]\n";
     let old_lock = b"existing exact lock bytes\n";
     let request = |alias, exact_route, exact_release_sha256| ExplicitProjectEnable {
@@ -103,9 +103,9 @@ fn enable_intent_is_per_project_and_stale_lock_or_policy_refuses() {
     };
     let plan = ProjectBindingPlan::prepare(
         ProjectLockSnapshot::capture(manifest, Some(old_lock)).unwrap(),
-        request("mathlib", allowed, admitted.pin().release_sha256()), &admitted,
+        request("MathLibrary", allowed, admitted.pin().release_sha256()), &admitted,
     ).unwrap();
-    assert_eq!(plan.alias(), "mathlib");
+    assert_eq!(plan.alias(), "MathLibrary");
     assert_eq!(plan.pin().content_digest(), &TREE);
     assert_eq!(plan.verify_current(manifest, Some(old_lock)), Ok(()));
     assert_eq!(plan.verify_current(other_manifest, Some(old_lock)), Err(Refusal::StaleProject));
@@ -113,13 +113,13 @@ fn enable_intent_is_per_project_and_stale_lock_or_policy_refuses() {
     assert_eq!(plan.verify_current(manifest, None), Err(Refusal::StaleProject));
     let other = ProjectBindingPlan::prepare(
         ProjectLockSnapshot::capture(other_manifest, None).unwrap(),
-        request("numbers", allowed, admitted.pin().release_sha256()), &admitted,
+        request("Numbers", allowed, admitted.pin().release_sha256()), &admitted,
     ).unwrap();
-    assert_eq!(other.alias(), "numbers");
+    assert_eq!(other.alias(), "Numbers");
     assert_eq!(other.pin(), plan.pin());
     assert_eq!(other.verify_current(other_manifest, Some(b"")), Err(Refusal::StaleProject));
     assert_eq!(other.verify_current(other_manifest, None), Ok(()));
-    for alias in ["fs", "minstd", "../math", "math-old"] {
+    for alias in ["fs", "minstd", "mathlib", "../math", "math-old", "TimerWheel", "Io"] {
         assert!(matches!(ProjectBindingPlan::prepare(
             ProjectLockSnapshot::capture(manifest, Some(old_lock)).unwrap(),
             request(alias, allowed, admitted.pin().release_sha256()), &admitted,
@@ -127,7 +127,7 @@ fn enable_intent_is_per_project_and_stale_lock_or_policy_refuses() {
     }
     assert!(matches!(ProjectBindingPlan::prepare(
         ProjectLockSnapshot::capture(manifest, Some(old_lock)).unwrap(),
-        request("mathlib", allowed, &[0x31; 32]), &admitted,
+        request("MathLibrary", allowed, &[0x31; 32]), &admitted,
     ), Err(Refusal::Approval)));
 }
 
@@ -141,24 +141,21 @@ fn canonical_activation_alias_is_separate_from_signed_route_and_wire_version() {
         ProjectLockSnapshot::capture(manifest, None).unwrap(),
         ExplicitProjectEnable { alias, exact_route: route, exact_release_sha256: admitted.pin().release_sha256() },
         &admitted, contract);
-    let old = plan("mathlib", ConsumerAliasContract::LegacyV5).unwrap();
     let new = plan("MathLibrary", ConsumerAliasContract::CanonicalV6).unwrap();
     let expected_v5 = format!("version = 5\n\n[offline_module]\nalias = \"mathlib\"\norigin = \"{SITE}\"\nsubdir = \"libs/math\"\nmodule = \"math\"\nversion = \"1.2.3\"\nfull_ref = \"{TAG}\"\nraw_tag = \"{}\"\npeeled_commit = \"{}\"\ncontent_id = \"{}\"\nrelease_sha256 = \"{APPROVED}\"\n",
         "a".repeat(40), "b".repeat(40), "31".repeat(32));
-    let encoded_old = activation_wire::encode(&old).unwrap();
-    assert_eq!(encoded_old, expected_v5);
-    assert_eq!(old.pin(), new.pin());
-    assert_eq!(old.pin().release_sha256(), &pinned());
+    // The old signed artifact is a negative wire fixture, never re-encoded
+    // or reinterpreted as a V6 binding. Release identity remains exact.
+    assert_eq!(new.pin(), admitted.pin());
+    assert_eq!(new.pin().release_sha256(), &pinned());
     let encoded_new = activation_wire::encode(&new).unwrap();
     assert_eq!(encoded_new, expected_v5.replace("version = 5", "version = 6").replace("alias = \"mathlib\"", "alias = \"MathLibrary\""));
-    assert!(activation_wire::decode(encoded_old.as_bytes(), ConsumerAliasContract::LegacyV5).is_ok());
     assert!(activation_wire::decode(encoded_new.as_bytes(), ConsumerAliasContract::CanonicalV6).is_ok());
-    assert!(matches!(activation_wire::decode(encoded_new.as_bytes(), ConsumerAliasContract::LegacyV5), Err(ActivationLockRefusal::Format)));
-    assert!(matches!(activation_wire::decode(encoded_old.as_bytes(), ConsumerAliasContract::CanonicalV6), Err(ActivationLockRefusal::Format)));
+    assert!(matches!(activation_wire::decode(expected_v5.as_bytes(), ConsumerAliasContract::CanonicalV6), Err(ActivationLockRefusal::Format)));
     for bad in ["mathLibrary", "TimerWheel", "Io", "bad-name", "Math_Library", ""] {
         assert!(matches!(plan(bad, ConsumerAliasContract::CanonicalV6), Err(Refusal::Alias)));
     }
-    assert!(matches!(plan("MathLibrary", ConsumerAliasContract::LegacyV5), Err(Refusal::Alias)));
+    assert!(matches!(plan("mathlib", ConsumerAliasContract::CanonicalV6), Err(Refusal::Alias)));
     let wrong_pin = ExplicitProjectEnable { alias: "MathLibrary", exact_route: route, exact_release_sha256: &[0x32; 32] };
     assert!(matches!(ProjectBindingPlan::prepare_with_contract(
         ProjectLockSnapshot::capture(manifest,None).unwrap(), wrong_pin, &admitted, ConsumerAliasContract::CanonicalV6
@@ -224,19 +221,19 @@ fn canonical_activation_exact_row_and_snapshot_refuses_all_tampering() {
         assert!(matches!(activation_wire::decode(malformed.as_bytes(), plan.contract()),
             Err(ActivationLockRefusal::Format)));
     }
-    // Opening under the current alias cannot reinterpret an existing v5
-    // projection. Legacy wire bytes remain admitted exactly with v5.
-    let legacy = ProjectBindingPlan::prepare(
-        ProjectLockSnapshot::capture(b"[modules]\nallow=['mathlib']\n", None).unwrap(),
-        ExplicitProjectEnable { alias: "mathlib", exact_route: admitted.pin().route(),
-            exact_release_sha256: admitted.pin().release_sha256() }, &admitted,
+    // Normal default selection is canonical V6 only. An exact old V5
+    // projection remains immutable input and fails before any binding.
+    let default = ProjectBindingPlan::prepare(
+        ProjectLockSnapshot::capture(manifest, None).unwrap(), request(), &admitted,
     ).unwrap();
-    let old = activation_wire::encode(&legacy).unwrap();
-    assert!(activation_wire::decode(old.as_bytes(), legacy.contract()).unwrap()
-        == activation_wire::expected_row(&legacy));
+    assert_eq!(activation_wire::encode(&default).unwrap(), golden);
+    let old = golden.replace("version = 6", "version = 5").replace("alias = \"MathLibrary\"", "alias = \"mathlib\"");
     assert!(matches!(activation_wire::decode(old.as_bytes(), plan.contract()), Err(ActivationLockRefusal::Format)));
-    assert!(matches!(activation_wire::decode(golden.as_bytes(), legacy.contract()), Err(ActivationLockRefusal::Format)));
-    assert_eq!(plan.pin(), legacy.pin());
+    let old_alias = ExplicitProjectEnable { alias: "mathlib", exact_route: admitted.pin().route(),
+        exact_release_sha256: admitted.pin().release_sha256() };
+    assert!(matches!(ProjectBindingPlan::prepare(
+        ProjectLockSnapshot::capture(manifest, None).unwrap(), old_alias, &admitted), Err(Refusal::Alias)));
+    assert_eq!(plan.pin(), default.pin());
     assert_eq!(plan.verify_current(b"[dependencies]\nMathlibrary = {}\n[modules]\nallow=['Mathlibrary']\n",
         Some(golden.as_bytes())), Err(Refusal::StaleProject));
 }

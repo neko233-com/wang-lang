@@ -85,7 +85,7 @@ fn stock_ordinary_export_writes_exact_frame_without_project_changes() {
     assert_wire(&out.stdout, &out.stderr, "module", source, ordinary.as_bytes());
     only_original_inputs(root, ordinary.as_bytes(), source);
 
-    let range = format!("{ordinary}\r\n[package.metadata.wang_resolve]\r\nversion=1\r\n");
+    let range = format!("{ordinary}\r\n[package.metadata.wang_resolve]\r\nversion=2\r\n");
     fs::write(root.join("wang.toml"), range.as_bytes()).unwrap();
     let refused = invoke_command(root, "module export .", 1);
     assert!(refused.stdout.is_empty());
@@ -160,7 +160,7 @@ fn stock_verify_checks_exact_ordinary_bundle_payload_without_importing() {
     trailing.push(0);
     refuse(&pin, &trailing, "framing was refused");
 
-    let range = format!("{ordinary}\r\n[package.metadata.wang_resolve]\r\nversion=1\r\n");
+    let range = format!("{ordinary}\r\n[package.metadata.wang_resolve]\r\nversion=2\r\n");
     fs::write(root.join("wang.toml"), &range).unwrap();
     let planned = invoke(root, 0);
     assert_wire(&planned.stdout, &planned.stderr, "range", source, range.as_bytes());
@@ -180,8 +180,8 @@ fn stock_range_export_writes_exact_frame_and_never_writes_project_state() {
     let source = b"pub fn Answer() -> int32 { return 42; }\r\n";
     let ordinary = "[package]\r\nname='tiny'\r\nversion='1.1.0'\r\nentry='Main.wang'\r\n";
     let m = format!("{ordinary}\r\n# bytes must remain original\r\n\
-        [package.metadata.wang_resolve]\r\nversion=1\r\n\
-        [package.metadata.wang_resolve.dependencies.common]\r\n\
+        [package.metadata.wang_resolve]\r\nversion=2\r\n\
+        [package.metadata.wang_resolve.dependencies.Common]\r\n\
         origin='https://example.org/studio/modules'\r\nsubdir='lib/Common'\r\n\
         module='common'\r\nrequirement='^1.2.3'\r\n");
     fs::write(root.join("Main.wang"), source).unwrap();
@@ -190,7 +190,7 @@ fn stock_range_export_writes_exact_frame_and_never_writes_project_state() {
     assert_wire(&out.stdout, &out.stderr, "range", source, m.as_bytes());
     only_original_inputs(root, m.as_bytes(), source);
 
-    for invalid in [ordinary.to_owned(), m.replace("version=1\r\n", "version=2\r\n")] {
+    for invalid in [ordinary.to_owned(), m.replace("version=2\r\n", "version=1\r\n"), m.replace("version=2\r\n", "version=3\r\n"), m.replace("dependencies.Common]", "dependencies.common]")] {
         fs::write(root.join("wang.toml"), invalid.as_bytes()).unwrap();
         let out = invoke(root, 1);
         assert!(out.stdout.is_empty(), "an invalid release escaped the output gate");

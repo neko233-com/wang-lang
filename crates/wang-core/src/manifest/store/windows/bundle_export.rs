@@ -122,13 +122,13 @@ fn hold_module_root(root: &LocalWorkspaceRoot) -> Result<Vec<HeldDir>, Failure> 
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
-enum BundleManifestRole { OrdinaryLeaf, RangePlanningV1 }
+enum BundleManifestRole { OrdinaryLeaf, RangePlanningV2 }
 
 impl BundleManifestRole {
     fn manifest_cap(self) -> u64 {
         match self {
             Self::OrdinaryLeaf => MAX_MANIFEST,
-            Self::RangePlanningV1 => MAX_PLANNING_MANIFEST_BYTES as u64,
+            Self::RangePlanningV2 => MAX_PLANNING_MANIFEST_BYTES as u64,
         }
     }
 }
@@ -142,9 +142,9 @@ fn parse_direct_package(path: &Path, bytes: &[u8], role: BundleManifestRole) -> 
     let package = table.get("package").and_then(toml::Value::as_table).ok_or_else(deny)?;
     if !["name", "version", "entry"].into_iter().all(|key| package.get(key).and_then(toml::Value::as_str).is_some())
         || package.keys().any(|key| !matches!(key.as_str(), "name" | "version" | "entry" | "description" | "authors")
-            && !(key == "metadata" && role == BundleManifestRole::RangePlanningV1))
+            && !(key == "metadata" && role == BundleManifestRole::RangePlanningV2))
     { return Err(deny()); }
-    if role == BundleManifestRole::RangePlanningV1 {
+    if role == BundleManifestRole::RangePlanningV2 {
         validate_authored_range_manifest(bytes)
             .map_err(|_| refused("range preview bundle requires strict package.metadata.wang_resolve v1"))?;
     }
@@ -261,7 +261,7 @@ impl RangeBundleFrame {
     pub(crate) fn bytes(&self) -> &[u8] { self.0.bytes() }
 
     pub(crate) fn from_local_range_leaf(owner: &LocalWorkspaceRoot) -> Result<Self, Failure> {
-        SourceBundleFrame::from_held_source(owner, BundleManifestRole::RangePlanningV1).map(Self)
+        SourceBundleFrame::from_held_source(owner, BundleManifestRole::RangePlanningV2).map(Self)
     }
 }
 
@@ -295,25 +295,25 @@ mod range_authoring_tests {
         let path = Path::new("wang.toml");
         let ordinary = "[package]\r\nname='tiny'\r\nversion='1.1.0'\r\nentry='src/Main.wang'\r\n";
         let explicit = format!("{ordinary}\r\n# This original comment must survive.\r\n\
-            [package.metadata.wang_resolve]\r\nversion=1\r\n\
-            [package.metadata.wang_resolve.dependencies.common]\r\n\
+            [package.metadata.wang_resolve]\r\nversion=2\r\n\
+            [package.metadata.wang_resolve.dependencies.Common]\r\n\
             origin='https://example.org/studio/modules'\r\nsubdir='lib/Common'\r\n\
             module='common'\r\nrequirement='^1.2.3'\r\n");
         let source = &b"pub fn Answer() -> int32 { return 42; }\r\n"[..];
 
         assert!(parse_direct_package(path, ordinary.as_bytes(), BundleManifestRole::OrdinaryLeaf).is_ok());
         assert!(require_ordinary_leaf_without_range_metadata(ordinary.as_bytes()).is_ok());
-        assert!(parse_direct_package(path, ordinary.as_bytes(), BundleManifestRole::RangePlanningV1).is_err());
+        assert!(parse_direct_package(path, ordinary.as_bytes(), BundleManifestRole::RangePlanningV2).is_err());
         assert!(parse_direct_package(path, explicit.as_bytes(), BundleManifestRole::OrdinaryLeaf).is_err());
-        let parsed = parse_direct_package(path, explicit.as_bytes(), BundleManifestRole::RangePlanningV1).unwrap();
+        let parsed = parse_direct_package(path, explicit.as_bytes(), BundleManifestRole::RangePlanningV2).unwrap();
         assert_eq!(parsed.package.entry, "src/Main.wang");
         assert!(parsed.dependencies.is_empty());
         assert!(require_ordinary_leaf_without_range_metadata(explicit.as_bytes()).is_err());
         let malformed = format!("{ordinary}\n[package.metadata]\n\"wang\\u005fresolve\"='invalid'\n");
-        assert!(parse_direct_package(path, malformed.as_bytes(), BundleManifestRole::RangePlanningV1).is_err());
+        assert!(parse_direct_package(path, malformed.as_bytes(), BundleManifestRole::RangePlanningV2).is_err());
         assert!(require_ordinary_leaf_without_range_metadata(malformed.as_bytes()).is_err());
-        let unsupported = explicit.replace("version=1\r\n", "version=2\r\n");
-        assert!(parse_direct_package(path, unsupported.as_bytes(), BundleManifestRole::RangePlanningV1).is_err());
+        let unsupported = explicit.replace("version=2\r\n", "version=1\r\n");
+        assert!(parse_direct_package(path, unsupported.as_bytes(), BundleManifestRole::RangePlanningV2).is_err());
 
         let row = |name: &str, bytes: &[u8]| ModuleTreeEntry {
             path: name.into(), len: bytes.len() as u64, sha256: Sha256::digest(bytes).into(),

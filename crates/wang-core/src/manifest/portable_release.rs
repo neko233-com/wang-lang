@@ -269,26 +269,25 @@ pub(crate) struct ExplicitProjectEnable<'a> {
 /// from a filename, lockfile format, owner mutation, or execution endpoint.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ConsumerAliasContract {
-    LegacyV5,
     CanonicalV6,
 }
 
 impl ConsumerAliasContract {
-    pub(crate) fn lock_version(self) -> u32 {
-        match self { Self::LegacyV5 => 5, Self::CanonicalV6 => 6 }
-    }
+    pub(crate) fn lock_version(self) -> u32 { 6 }
 
     pub(crate) fn accepts(self, alias: &str) -> bool {
-        match self {
-            Self::LegacyV5 => portable_name(alias, false)
-                && crate::builtin_packages::lookup(alias).is_none(),
-            Self::CanonicalV6 => alias.len() <= 64
-                && alias.as_bytes().first().is_some_and(u8::is_ascii_uppercase)
-                && alias.bytes().all(|b| b.is_ascii_alphanumeric())
-                && !crate::builtin_packages::names().any(|known| known.eq_ignore_ascii_case(alias))
-                && !crate::checker::is_builtin_namespace(alias),
-        }
+        canonical_consumer_alias(alias)
     }
+}
+
+/// Canonical consuming code name. Never used as a signed distribution
+/// route/module ID, content identity, or release transcript field.
+fn canonical_consumer_alias(alias: &str) -> bool {
+    alias.len() <= 64
+        && alias.as_bytes().first().is_some_and(u8::is_ascii_uppercase)
+        && alias.bytes().all(|b| b.is_ascii_alphanumeric())
+        && !crate::builtin_packages::names().any(|known| known.eq_ignore_ascii_case(alias))
+        && !crate::checker::is_builtin_namespace(alias)
 }
 
 /// A plan's alias grammar/version is chosen by the explicit typed caller,
@@ -304,7 +303,7 @@ impl ProjectBindingPlan {
     pub(crate) fn prepare(
         snapshot: ProjectLockSnapshot, request: ExplicitProjectEnable<'_>, admitted: &ApprovedGitRelease,
     ) -> Result<Self, Refusal> {
-        Self::prepare_with_contract(snapshot, request, admitted, ConsumerAliasContract::LegacyV5)
+        Self::prepare_with_contract(snapshot, request, admitted, ConsumerAliasContract::CanonicalV6)
     }
 
     pub(crate) fn prepare_with_contract(

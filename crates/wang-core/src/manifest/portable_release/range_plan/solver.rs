@@ -1,7 +1,7 @@
 //! Deterministic stable-version search over already admitted releases.
 //! Only the parent module may assemble the catalog. No I/O, checkout,
 //! host hooks, lock writer or authority is involved in search.
-use super::{portable_name, GitModuleRoute, PortableHttpsOrigin, ReleasePin};
+use super::{check_range_alias, GitModuleRoute, PortableHttpsOrigin, ReleasePin};
 use std::{collections::{BTreeMap, BTreeSet, VecDeque}, fmt, str::FromStr};
 
 pub(super) const MAX_CANDIDATES: usize = 64;
@@ -312,10 +312,10 @@ impl<'a> Search<'a> {
 fn validate_edges(edges: &BTreeMap<String, Edge>, size: &mut usize) -> Result<(), String> {
     *size = size.checked_add(edges.len()).filter(|&n| n <= MAX_EDGES)
         .ok_or("Git module dependency edge limit exceeded")?;
+    let mut seen = BTreeSet::new();
     for alias in edges.keys() {
-        if !portable_name(alias, false) || crate::builtin_packages::lookup(alias).is_some() {
-            return Err("expected a bounded non-builtin offline import alias".into());
-        }
+        check_range_alias(alias, &mut seen)
+            .map_err(|_| "expected a bounded non-builtin canonical offline import alias without collision")?;
     }
     Ok(())
 }

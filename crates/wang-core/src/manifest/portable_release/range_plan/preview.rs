@@ -2,7 +2,7 @@
 //! not open a path, acquire a store handle, or produce approved release
 //! evidence. A response requires the solver's independently admitted plan.
 use super::{bounded_text, convert_ranges, Edge, GitModuleRoute, OfflineRangePlan, PortableHttpsOrigin,
-    RangeDependency, RangeDocument};
+    RangeDependency, RangeDocument, RANGE_VERSION};
 use crate::manifest::{portable_release::GitReleaseClaims, store::ContentId};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -60,7 +60,7 @@ impl PreviewIntent {
     pub(crate) fn parse(bytes: &[u8]) -> Result<Self, String> {
         let wire: WireCapsule = toml::from_str(bounded_text(bytes, MAX_RESOLVE_CAPSULE_BYTES)?)
             .map_err(|_| "invalid offline range capsule")?;
-        if wire.version != 1 || wire.dependencies.is_empty()
+        if wire.version != RANGE_VERSION || wire.dependencies.is_empty()
             || !(1..=MAX_CANDIDATES).contains(&wire.candidates.len())
         {
             return Err("unsupported offline range capsule version or request count".into());
@@ -113,7 +113,7 @@ pub(super) fn requirements_digest(roots: &BTreeMap<String, Edge>) -> [u8; 32] {
         hash.update(text.as_bytes());
     }
     let mut hash = Sha256::new();
-    hash.update(b"wang-offline-range-requirements/1\0");
+    hash.update(b"wang-offline-range-requirements/2\0");
     hash.update((roots.len() as u32).to_be_bytes());
     for (alias, edge) in roots {
         let (origin, subdir, module) = edge.target.coordinates();
@@ -156,6 +156,7 @@ struct PreviewPin {
     content_id: String,
     release_sha256: String,
     package_manifest_sha256: String,
+    authored_range_version: u8,
 }
 
 impl PreviewScope {
@@ -178,9 +179,9 @@ impl PreviewScope {
                 full_ref: release.full_ref().into(), raw_tag: release.raw_tag().into(),
                 peeled_commit: release.commit().into(), content_id: hex::encode(release.content_digest()),
                 release_sha256: hex::encode(release.release_sha256()),
-                package_manifest_sha256: hex::encode(pin.manifest_sha256()) }
+                package_manifest_sha256: hex::encode(pin.manifest_sha256()), authored_range_version: RANGE_VERSION }
         }).collect();
-        let result = PreviewResult { format: "wang-offline-range-preview/1",
+        let result = PreviewResult { format: "wang-offline-range-preview/2",
             scope: "explicit-approved-installed-snapshot", applied: false, writes: false,
             requirements_sha256: hex::encode(plan.requirements_sha256),
             snapshot_sha256: hex::encode(plan.admitted_snapshot_sha256),

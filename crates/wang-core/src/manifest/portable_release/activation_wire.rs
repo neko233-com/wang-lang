@@ -65,7 +65,8 @@ pub(super) fn decode(bytes: &[u8], contract: ConsumerAliasContract) -> Result<Ac
     if bytes.is_empty() || bytes.len() > MAX_LOCK_BYTES { return Err(ActivationLockRefusal::Format); }
     let text = std::str::from_utf8(bytes).map_err(|_| ActivationLockRefusal::Format)?;
     let found: ActivationLock = toml::from_str(text).map_err(|_| ActivationLockRefusal::Format)?;
-    if found.version != contract.lock_version() || (contract == ConsumerAliasContract::CanonicalV6 && !contract.accepts(&found.offline_module.alias)) {
+    // Earlier signed rows are immutable, not implicitly migrated or accepted.
+    if found.version != contract.lock_version() || !contract.accepts(&found.offline_module.alias) {
         return Err(ActivationLockRefusal::Format);
     }
     Ok(found)

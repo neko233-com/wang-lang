@@ -2,10 +2,10 @@
 //! snapshot. No catalog discovery, checkout, network, hook, loading, execution
 //! or dependency/lock/policy writes. Root requirements are a private request;
 //! release metadata is explicitly versioned inside the indexed wang.toml.
-use super::{portable_name, stable_exact_version, GitModuleRoute, PortableHttpsOrigin, ReleasePin};
+use super::{canonical_consumer_alias, portable_name, stable_exact_version, GitModuleRoute, PortableHttpsOrigin, ReleasePin};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) mod preview;
 mod solver;
@@ -16,6 +16,7 @@ use solver::MAX_CANDIDATES;
 
 pub(crate) const MAX_PLANNING_MANIFEST_BYTES: usize = 16 * 1024;
 const RANGE_CAP: usize = 8 * 1024;
+const RANGE_VERSION: u8 = 2;
 const MAX_DOCUMENT_EDGES: usize = 64;
 
 // Ordinary local workspaces use the same stable grammar without receiving
@@ -43,9 +44,9 @@ impl OfflineRangePlan {
     pub(crate) fn selections(&self) -> impl Iterator<Item = (&ModuleKey, &Pin)> { self.selected.iter() }
 }
 
-/// A v1 range input is strict bounded TOML: version = 1 and an optional
+/// Canonical range input is strict bounded TOML: version = 2 and an optional
 /// [dependencies.<alias>] table with origin, [subdir], module, requirement.
-/// A release must explicitly include v1 under package.metadata.wang_resolve
+/// A release must explicitly include v2 under package.metadata.wang_resolve
 /// in its authenticated raw wang.toml, even for an empty leaf graph.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -106,17 +107,25 @@ fn parse_ranges(bytes: &[u8]) -> Result<BTreeMap<String, Edge>, String> {
 }
 
 fn convert_ranges(document: RangeDocument) -> Result<BTreeMap<String, Edge>, String> {
-    if document.version != 1 || document.dependencies.len() > MAX_DOCUMENT_EDGES {
+    if document.version != RANGE_VERSION || document.dependencies.len() > MAX_DOCUMENT_EDGES {
         return Err("unsupported offline range format or edge count".into());
     }
+    let mut seen = BTreeSet::new();
     document.dependencies.into_iter().map(|(alias, row)| {
-        if !portable_name(&alias, false) || crate::builtin_packages::lookup(&alias).is_some() {
-            return Err("invalid offline range import alias".into());
-        }
+        check_range_alias(&alias, &mut seen)?;
         let target = ModuleKey::new(&row.origin, &row.subdir, &row.module)?;
         let requirement = row.requirement.parse()?;
         Ok((alias, Edge { target, requirement }))
     }).collect()
+}
+
+// Detect case-portable collisions only inside an owner's own edge map.
+// Preserve exact alias bytes for keys, lookup and requirement hashing.
+fn check_range_alias(alias: &str, seen: &mut BTreeSet<String>) -> Result<(), String> {
+    if !canonical_consumer_alias(alias) || !seen.insert(alias.to_ascii_lowercase()) {
+        return Err("invalid or colliding canonical offline range import alias".into());
+    }
+    Ok(())
 }
 
 fn read_authored_range_manifest(
@@ -129,7 +138,7 @@ fn read_authored_range_manifest(
     {
         return Err("offline release manifest has invalid coordinates or declares unsupported ordinary edges/hooks".into());
     }
-    let metadata = manifest.package.metadata.ok_or("offline release has no explicit v1 planning metadata")?;
+    let metadata = manifest.package.metadata.ok_or("offline release has no explicit v2 planning metadata")?;
     let dependencies = convert_ranges(metadata.wang_resolve)?;
     Ok((manifest.package.name, manifest.package.version, dependencies))
 }
