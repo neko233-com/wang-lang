@@ -2,10 +2,13 @@
 //! carries no source paths, package settings, commands or program arguments.
 use std::io::{self, BufRead, Read, Write};
 use std::path::PathBuf;
+use std::sync::{Arc, Weak};
+use std::time::Instant;
 
 use serde::Deserialize;
 use serde_json::{json, Value};
 use wang_core::driver::{Build, SourceWatchSession};
+use wang_core::checker::CheckedProject;
 use wang_core::manifest::Project;
 use wang_core::Diagnostic;
 
@@ -25,20 +28,71 @@ struct Request {
     op: String,
 }
 
+#[derive(Clone, Copy, Default)]
+struct OwnershipMemoStats {
+    hits: u64,
+    checks: u64,
+    elapsed_us: u64,
+}
+
+// Only a successful projection over the exact immutable checked Arc may be
+// reused. The loader/graph/lock/profile admission always precedes this lookup.
+// Weak identity prevents retaining obsolete checked generations or reusing an
+// allocator address after the graph dies. Ownership mode is part of the key.
+#[derive(Default)]
+struct OwnershipMemo {
+    remembered: Option<(Weak<CheckedProject>, super::OwnershipMode, Value)>,
+    stats: OwnershipMemoStats,
+}
+
+impl OwnershipMemo {
+    fn clear(&mut self) { self.remembered = None; }
+
+    fn check(&mut self, program: &Arc<CheckedProject>, mode: super::OwnershipMode) -> Result<Value, Vec<Diagnostic>> {
+        let generation = Arc::downgrade(program);
+        if let Some((previous, previous_mode, value)) = &self.remembered {
+            if *previous_mode == mode && previous.ptr_eq(&generation) {
+                self.stats.hits = self.stats.hits.saturating_add(1);
+                return Ok(value.clone());
+            }
+        }
+        self.stats.checks = self.stats.checks.saturating_add(1);
+        let start = Instant::now();
+        let result = check_result(program, mode);
+        self.stats.elapsed_us = self.stats.elapsed_us.saturating_add(elapsed_us(start));
+        match &result {
+            Ok(value) => self.remembered = Some((generation, mode, value.clone())),
+            Err(_) => self.clear(),
+        }
+        result
+    }
+}
+
+fn elapsed_us(start: Instant) -> u64 {
+    start.elapsed().as_micros().min(u64::MAX as u128) as u64
+}
+
 struct Session {
     checker: SourceWatchSession,
     project: Option<(PathBuf, bool)>,
     // The checker's reuse proof is weak. Only keep the last success alive;
     // never read this field to answer a failed or unvalidated request.
     last_success: Option<Build>,
+    ownership_memo: OwnershipMemo,
 }
 
 impl Session {
     fn new() -> Self {
-        Self { checker: SourceWatchSession::local_only_with_body_replay(), project: None, last_success: None }
+        Self { checker: SourceWatchSession::local_only_with_body_replay(), project: None, last_success: None, ownership_memo: OwnershipMemo::default() }
     }
 
     fn check(&mut self, input: &Input, ownership: super::OwnershipMode) -> Result<Value, Vec<Diagnostic>> {
+        let result = self.check_current(input, ownership);
+        if result.is_err() { self.ownership_memo.clear(); }
+        result
+    }
+
+    fn check_current(&mut self, input: &Input, ownership: super::OwnershipMode) -> Result<Value, Vec<Diagnostic>> {
         let plain = |message: String| vec![Diagnostic::error_plain(message)];
         let project = Project::discover(&input.path).map_err(plain)?;
         if project.single_file && !input.path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("wang")) {
@@ -56,7 +110,7 @@ impl Session {
         if build.root != bound.0 {
             return Err(plain("check session project changed during loading".into()));
         }
-        let value = check_result(&build.program, ownership)?;
+        let value = self.ownership_memo.check(&build.program, ownership)?;
         self.last_success = Some(build);
         Ok(value)
     }
@@ -175,13 +229,21 @@ fn serve(
     serve_frames(reader, output, stats, |count, trace| {
         let syntax = session.checker.parse_stats();
         let semantic = session.checker.check_stats();
+        let body = session.checker.body_stats().unwrap_or_default();
+        let ownership_before = session.ownership_memo.stats;
+        let start = Instant::now();
         let result = session.check(input, ownership);
         let log = trace.then(|| {
             let parsed = session.checker.parse_stats();
             let checked = session.checker.check_stats();
-            format!("[wang] check-session n={count} syntax_hits={} syntax_misses={} semantic_hits={} checks={}",
+            let owned = session.ownership_memo.stats;
+            let bodies = session.checker.body_stats().unwrap_or_default();
+            format!("[wang] check-session n={count} syntax_hits={} syntax_misses={} ownership_hits={} ownership_checks={} ownership_us={} body_checks={} body_replays={} body_us={} request_us={} semantic_hits={} checks={}",
                 parsed.hits - syntax.hits, parsed.misses - syntax.misses,
-                checked.hits - semantic.hits, checked.checks - semantic.checks)
+                owned.hits - ownership_before.hits, owned.checks - ownership_before.checks,
+                owned.elapsed_us - ownership_before.elapsed_us,
+                bodies.checked - body.checked, bodies.replayed - body.replayed, bodies.elapsed_us - body.elapsed_us,
+                elapsed_us(start), checked.hits - semantic.hits, checked.checks - semantic.checks)
         });
         Frame { ok: result.is_ok(), doc: document(CHECK_FORMAT, result), log }
     })

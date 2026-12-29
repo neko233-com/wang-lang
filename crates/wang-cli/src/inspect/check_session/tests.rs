@@ -113,7 +113,9 @@ fn exact_frames_are_flushed_one_per_request_and_quit_or_eof_stop() {
     assert_eq!(rows, [expected.clone(), expected]);
     assert_eq!(log.lines().count(), 2);
     assert!(log.lines().next().unwrap().ends_with("semantic_hits=0 checks=1"), "{log}");
+    assert!(log.lines().next().unwrap().contains("ownership_hits=0 ownership_checks=1"), "{log}");
     assert!(log.lines().last().unwrap().ends_with("semantic_hits=1 checks=0"), "{log}");
+    assert!(log.lines().last().unwrap().contains("ownership_hits=1 ownership_checks=0 ownership_us=0"), "{log}");
     assert!(frames(&input, b"", 0).0.is_empty());
     f.put("app/main.wang", "fn main() { unknown(); }");
     let (rows, _) = frames(&input, CHECK.as_bytes(), 1);
@@ -239,4 +241,43 @@ fn ownership_failure_is_not_success_and_repaired_input_recovers() {
     compare(&mut session, &input, OwnershipMode::Strict, true);
     compare(&mut session, &input, OwnershipMode::Strict, true);
     assert_eq!(session.checker.check_stats().hits, 1);
+}
+
+#[test]
+fn successful_ownership_memo_requires_same_graph_and_mode_and_never_reuses_failures() {
+    let f = Tree::new();
+    let input = f.input("app");
+    let mut session = Session::new();
+    compare(&mut session, &input, OwnershipMode::Strict, true);
+    compare(&mut session, &input, OwnershipMode::Strict, true);
+    assert_eq!(session.ownership_memo.stats.checks, 1);
+    assert_eq!(session.ownership_memo.stats.hits, 1);
+    compare(&mut session, &input, OwnershipMode::Relaxed, true);
+    compare(&mut session, &input, OwnershipMode::Relaxed, true);
+    assert_eq!(session.ownership_memo.stats.checks, 2);
+    assert_eq!(session.ownership_memo.stats.hits, 2);
+    compare(&mut session, &input, OwnershipMode::Off, true);
+    assert_eq!(session.ownership_memo.stats.checks, 3);
+
+    let bad = "class Ctx { n: int; }\nfn touch(c: Ctx) -> int { return 1; }\n\
+               fn main() { var a = new Ctx { n: 0 }; var b = a; Io.Println(\"{touch(a)}\"); }";
+    f.put("app/main.wang", bad);
+    compare(&mut session, &input, OwnershipMode::Strict, false);
+    assert!(session.ownership_memo.remembered.is_none());
+    compare(&mut session, &input, OwnershipMode::Strict, false);
+    assert_eq!(session.ownership_memo.stats.checks, 5);
+    assert_eq!(session.ownership_memo.stats.hits, 2);
+    f.put("app/main.wang", "fn main() {}");
+    compare(&mut session, &input, OwnershipMode::Strict, true);
+    compare(&mut session, &input, OwnershipMode::Strict, true);
+    assert_eq!(session.ownership_memo.stats.checks, 6);
+    assert_eq!(session.ownership_memo.stats.hits, 3);
+
+    fs::remove_file(f.0.join("app/main.wang")).unwrap();
+    compare(&mut session, &input, OwnershipMode::Strict, false);
+    assert!(session.ownership_memo.remembered.is_none());
+    f.put("app/main.wang", "fn main() {}");
+    compare(&mut session, &input, OwnershipMode::Strict, true);
+    assert_eq!(session.ownership_memo.stats.checks, 7);
+    assert_eq!(session.ownership_memo.stats.hits, 3);
 }

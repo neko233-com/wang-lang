@@ -2,12 +2,13 @@
 use serde::Serialize;
 use std::io::{self, BufRead, Write};
 use std::path::{Component, Path, PathBuf};
+use std::time::Instant;
 
 use wang_core::driver::{Build, SourceWatchSession};
 use wang_core::project::{discover_local_workspace, LocalWorkspaceRoot};
 use wang_core::{Diagnostic, manifest::Project};
 
-use super::{check_result, serve_frames, Frame, Input};
+use super::{elapsed_us, OwnershipMemo, serve_frames, Frame, Input};
 
 const FORMAT: &str = "wang-workspace-check/1";
 
@@ -22,6 +23,7 @@ struct MemberCheck {
     canonical: PathBuf,
     checker: SourceWatchSession,
     last_success: Option<Build>,
+    ownership_memo: OwnershipMemo,
 }
 
 #[derive(Serialize)]
@@ -139,7 +141,7 @@ impl WorkspaceSession {
             if current.is_empty() { return Err(invalid()); }
             self.members = current.iter().map(|(path, canonical, _)| MemberCheck {
                 path: path.clone(), canonical: canonical.clone(),
-                checker: SourceWatchSession::local_only_with_body_replay(), last_success: None,
+                checker: SourceWatchSession::local_only_with_body_replay(), last_success: None, ownership_memo: OwnershipMemo::default(),
             }).collect();
             self.root = Some(root.path().to_owned());
         }
@@ -147,18 +149,26 @@ impl WorkspaceSession {
     }
 
     fn check(&mut self, input: &Input, ownership: super::super::OwnershipMode, count: usize, trace: bool) -> Frame {
+        let start = Instant::now();
         let (root, current) = match self.discover(input) {
             Ok(current) => current,
-            Err(diagnostic) => return reply(Vec::new(), vec![diagnostic], None),
+            Err(diagnostic) => {
+                for slot in &mut self.members { slot.ownership_memo.clear(); }
+                return reply(Vec::new(), vec![diagnostic], None);
+            }
         };
         let mut rows = Vec::with_capacity(current.len());
         let mut syntax_hits = 0;
         let mut syntax_misses = 0;
         let mut semantic_hits = 0;
         let mut checks = 0;
+        let (mut ownership_hits, mut ownership_checks, mut ownership_us) = (0, 0, 0);
+        let (mut body_checks, mut body_replays, mut body_us) = (0, 0, 0);
         for (slot, (path, _, project)) in self.members.iter_mut().zip(current) {
             let syntax = slot.checker.parse_stats();
             let semantic = slot.checker.check_stats();
+            let body = slot.checker.body_stats().unwrap_or_default();
+            let owned = slot.ownership_memo.stats;
             let checked = project.validate_profile(input.profile.as_deref())
                 .map_err(|_| vec![DiagnosticRow::fixed("E_CHECK_SESSION_PROFILE", "the selected member profile is unavailable")])
                 .and_then(|()| slot.checker.build_workspace_member(&root, &project, input.profile.as_deref())
@@ -168,11 +178,20 @@ impl WorkspaceSession {
                         return Err(vec![DiagnosticRow::fixed("E_CHECK_SESSION_WORKSPACE_CHANGED",
                             "workspace member changed during checking; start a new session")]);
                     }
-                    let value = check_result(&build.program, ownership)
+                    let value = slot.ownership_memo.check(&build.program, ownership)
                         .map_err(|errors| source_rows(root.path(), errors))?;
                     slot.last_success = Some(build);
                     Ok(value)
                 });
+            if checked.is_err() { slot.ownership_memo.clear(); }
+            let now = slot.ownership_memo.stats;
+            ownership_hits += now.hits - owned.hits;
+            ownership_checks += now.checks - owned.checks;
+            ownership_us += now.elapsed_us - owned.elapsed_us;
+            let bodies = slot.checker.body_stats().unwrap_or_default();
+            body_checks += bodies.checked - body.checked;
+            body_replays += bodies.replayed - body.replayed;
+            body_us += bodies.elapsed_us - body.elapsed_us;
             let parsed = slot.checker.parse_stats();
             let stats = slot.checker.check_stats();
             syntax_hits += parsed.hits - syntax.hits;
@@ -184,7 +203,7 @@ impl WorkspaceSession {
                 Err(diagnostics) => MemberReply { path, ok: false, result: None, diagnostics },
             });
         }
-        let log = trace.then(|| format!("[wang] workspace-check-session n={count} syntax_hits={syntax_hits} syntax_misses={syntax_misses} semantic_hits={semantic_hits} checks={checks}"));
+        let log = trace.then(|| format!("[wang] workspace-check-session n={count} syntax_hits={syntax_hits} syntax_misses={syntax_misses} ownership_hits={ownership_hits} ownership_checks={ownership_checks} ownership_us={ownership_us} body_checks={body_checks} body_replays={body_replays} body_us={body_us} request_us={} semantic_hits={semantic_hits} checks={checks}", elapsed_us(start)));
         reply(rows, Vec::new(), log)
     }
 }

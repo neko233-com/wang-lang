@@ -150,7 +150,8 @@
 借鉴 Go 1.28 early export/type-check 后尽早发布接口、构建动作与产物分离指纹及并行关键路径；及 Rust 2026 Fast Builds/check→build 复用、red-green 依赖查询图。Wang 已使用 Cranelift；先减少重复前端/IR/代码生成与链接工作，不为速度牺牲检查/诊断、所有权、路径与权限验证。参考 [Go 1.28](https://go.dev/doc/go1.28)、[rustc incremental](https://rustc-dev-guide.rust-lang.org/queries/incremental-compilation.html)、[Rust Fast Builds](https://goals.rust-lang.org/2026/roadmap-fast-builds.html)。
 
 - [x] 基线实测工具：同一精确 Wang 1.0.10 f8c5daa1，5 模块、241 函数、strict 正例 12 warm、真实叶子实现修改、公开签名拒绝/修复、删除/恢复；同路径 6 个唯一状态冷检查与 session JSON 字节相同。历史 Windows test-plan 当前源码 strict 4 个 E_BORROW_WRITE，独立冷/热错误一致，不放宽检查、不当作成功基准。首轮 Mac warm 中位数 2.29–2.83 ms（短样本）；不宣称大型工程或跨平台收益。
-- [ ] 同进程精确成功检查结果复用：每次正常发现/加载/策略/锁校验后，只有不可变 checked graph 身份与所有权模式相同才复用成功投影；失败、模式/内容/签名/策略/锁变化必须精确拒绝、重新分析或合法验证命中。基线与候选同输入 cold/warm/leaf/API 变化结果逐字节对照，报告 ownership/check/body 计数与耗时。
+- [x] 同进程精确成功检查投影复用：每次正常发现/加载/策略/锁校验后，仅不可变 checked graph Weak 身份+所有权模式命中；失败清空，workspace 按成员独立。实际 session/workspace 7/7。Mac f8c5daa1→020b1af7 合并候选，两轮各12 warm 中位 2.459→0.839 与2.647→1.114 ms，24次 ownership hit1/check0/us0；每轮21 frame 字节相同、6个唯一状态各 cold 对照，历史 strict 失败各2/2。叶子16.603→17.058、17.289→16.934ms；cold 首轮771ms 异常保留、次轮35.239→38.631ms，不宣称冷构建或叶子提速；组合候选非同编译器因果实验。（[原始指标与约束](docs/compile-speed.md)）
+- [ ] 增加仅关闭缓存、永不关闭 ownership 检查的同编译器 A/B control，与下一轮接口复用独立比较。
 - [ ] 接口与实现指纹分离：按安全依赖边发布 checked public export；叶子仅实现变更时复用已证明不变的下游接口查询，真实变更依赖传播；泛型、宏、导入闭包、全局/布局、所有权推断与生成代码指纹按实际语义触发失效。不得将不重跑错误检查或失效代码冒充增量。
 - [ ] check→build/test/Agent 批次复用，严格复用已检查内容+权限+编译器/选项+模块策略；不重做可安全复用的 parse/check/lowering；保持独立 action key 与产物 hash 及 recompute 校验、可删除共享本机缓存、版本无效即冷构建。
 - [ ] 分阶段计时/可回归基准：同一冻结候选及前版在 Mac、Windows x64、Linux x64 各实测小/中型固定语料，冷构建/热重复/叶子实现修改/公开签名变化、失败与恢复；输出 parse/check/ownership/lowering/codegen/object/link 分项、语义/IR/产物缓存 hit/miss 与可观察失效、读量和执行结果。当前 AOT 已有前端聚合、codegen/object/link 局部 timing；真正分解和可移植增量 native 缓存仍需实现。报告原始分布/中位/P95，区分 OS 文件缓存及进程 startup；只使用有界样例，不虚报规模加速或 20%。

@@ -72,3 +72,50 @@ Relevant designs: [Go 1.28 early export/build parallelism](https://go.dev/doc/go
 [Rust 2026 fast builds roadmap](https://goals.rust-lang.org/2026/roadmap-fast-builds.html).
 Wang already uses Cranelift; the point is less redundant work and sound
 invalidation, not another codegen backend or an assumed percentage.
+
+## Exact successful ownership projection reuse (first implementation)
+
+The session still performs ordinary discovery, import/lock/profile policy
+admission and checked source validation before any memo lookup. The last
+successful projection is keyed by a weak identity of the *same immutable*
+checked Arc and exact ownership mode. It stores only successful result JSON,
+not diagnostics or source; it does not keep a checked generation alive.
+Any failed request clears it, including workspace discovery rejection; each
+workspace member is independent. Changed source gets a new graph and passes
+ownership again. No protocol output changes. With `WANG_WATCH_STATS=1`,
+stderr now reports ownership hit/pass count and microseconds, actual body
+checking/replay count and microseconds, and complete request handler
+microseconds; prior syntax/semantic counts remain. Handler time does not
+include child start or stdout transmission; body time is not total frontend
+time.
+
+Combined candidate compiler SHA-256
+`020b1af781a2390c0832f7b4340819d602de5e55c7ffccb4f8662fbb2c92cde3`
+includes the concurrently tested dual nominal-bound source in addition
+to this CLI change. Scoped check-session/workspace tests **7/7** including
+strict/relaxed/off mode changes, failed ownership, deletion, recovered
+input, changed source/layout/profile/lock and independent member checks.
+Two paired actual Mac runs, same five-module fixture and 12 warm frames
+each:
+
+| Run | Warm baseline median / max ms | Warm combined candidate median / max ms | Leaf body baseline → candidate ms | Cold one-shot baseline → candidate ms |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 2.459 / 3.968 | 0.839 / 1.903 | 16.603 → 17.058 | 771.187 → 35.111 |
+| 2 | 2.647 / 5.017 | 1.114 / 1.464 | 17.289 → 16.934 | 35.239 → 38.631 |
+
+Every one of the 24 repeated warm candidate requests had
+`semantic_hits=1 ownership_hits=1 ownership_checks=0 ownership_us=0`;
+first requests and actual changed successful graphs checked ownership
+once. Signature rejection and deleted source made no memo hit. The
+historical strict ownership errors were checked afresh twice each and
+identical to their cold responses. All 21 baseline and candidate frame
+bytes matched per run, with 6 unique ordinary-cold comparisons per
+compiler per run; the historical negative matched separately 2/2.
+The warm median observations are about 66% and 58% lower, **not** a
+same-compiler isolated causal percentage: concurrent source changes and
+system noise differ. The first cold 771 ms outlier is retained, not
+clipped; these samples support neither a cold nor a leaf-edit speedup,
+nor a native build speed claim. The candidate still checks all 241
+bodies on that class-bearing leaf mutation. Next same-compiler
+cache-disable control and carefully bounded direct imported scalar
+interface reuse must be measured separately.

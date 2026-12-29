@@ -126,7 +126,10 @@ fn workspace_session_reports_current_same_name_members_and_recovers_after_edit()
     let stats = std::str::from_utf8(&log).unwrap().lines().collect::<Vec<_>>();
     assert_eq!(stats.len(), 4);
     assert!(stats[0].ends_with("semantic_hits=0 checks=2"), "{log:?}");
+    assert!(stats[0].contains("ownership_hits=0 ownership_checks=2"), "{log:?}");
     assert!(stats[1].ends_with("semantic_hits=2 checks=0"), "{log:?}");
+    assert!(stats[1].contains("ownership_hits=2 ownership_checks=0 ownership_us=0"), "{log:?}");
     assert!(stats[2].ends_with("semantic_hits=1 checks=1"), "{log:?}");
+    assert!(stats[2].contains("ownership_hits=1 ownership_checks=0"), "{log:?}");
     assert_eq!(tree.inventory(), initial);
 }
