@@ -178,3 +178,32 @@ fn actual_virtual_wrong_nominal_argument_and_return_fail_closed(){
     let error=registry.call_export(&export,&[]).unwrap_err().to_string();
     assert!(error.contains("E_VIRTUAL_SIGNATURE"),"{error}");
 }
+
+#[test]
+fn public_virtual_collection_result_does_not_mint_static_embed_authority(){
+    use wang_core::hybrid::{embed_call::{opaque_result,OpaqueResult},image::MethodFlags};
+    let source=r#"
+class Rows {
+    pub fn Values()->List<string> {var out:List<string> = List.New();out.Push("ok");return out;}
+}
+pub fn Snapshot()->List<string> {var out:List<string> = List.New();out.Push("static");return out;}
+pub fn Probe()->int32 {const rows=new Rows{};const out=rows.Values();AssertEq(out.Get(0),"ok");return out.Len() as int32;}
+fn main(){AssertEq(Probe(),1);}
+"#;
+    let project=build_sources("Main.wang",&[("Main.wang".into(),source.into())]).unwrap();
+    let mut vm=Vm::new(BufferHost::default());vm.load(project.clone(),false).unwrap();
+    assert!(matches!(vm.run_function(0,"Probe",vec![]).unwrap(),Value::Int(1)));
+    let (_,bytes,_)=build_lib2_project(project,"virtual-collection").unwrap();
+    let image=Lib2Image::decode(&bytes).unwrap();
+    let method=image.image.methods.iter().find(|m|m.name=="Rows.Values").unwrap();
+    assert_eq!(method.flags.0,MethodFlags::VIRTUAL|MethodFlags::VERIFIED_VIRTUAL);
+    assert_eq!(opaque_result(method),None);
+    let snapshot=image.image.methods.iter().find(|m|m.name=="Snapshot").unwrap();
+    assert_eq!(opaque_result(snapshot),Some(OpaqueResult::List));
+    let mut registry=HybridRegistry::new();registry.load(&bytes).unwrap();
+    let name=registry.export_names().into_iter().find(|n|n.ends_with(".Probe")).unwrap();
+    assert_eq!(registry.call_export(&name,&[]).unwrap(),BcValue::I32(1));
+    let mut forged=image;
+    forged.image.methods.iter_mut().find(|m|m.name=="Rows.Values").unwrap().flags.0|=2<<9;
+    rejected(forged,&bytes);
+}

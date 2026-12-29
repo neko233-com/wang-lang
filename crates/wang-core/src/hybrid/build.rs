@@ -1227,7 +1227,10 @@ fn build_lib2_inner(
             continue;
         }
         let module_name = logical_module_path(build, &project.modules[f.module], checked_paths);
-        if let Some(mode)=super::embed_call::OpaqueResult::from_type(&f.ret){
+        // Opaque embedding results are an explicit static export ABI, not a
+        // virtual method flag. Retain virtual collection returns in their
+        // existing checked Ref carrier without widening host authority.
+        if let Some(mode)=super::embed_call::OpaqueResult::from_type(&f.ret).filter(|_| plan.flags.contains(MethodFlags::STATIC)){
             let method=image.methods.get_mut(plan.handle.0 as usize).ok_or("missing exported method metadata")?;
             if matches!(method.ret,TypeRef::Ref(id) if id.0==0){
                 method.flags=method.flags.with((mode as u32)<<super::embed_call::OPAQUE_SHIFT);
