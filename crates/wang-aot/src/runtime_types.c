@@ -6352,6 +6352,7 @@ enum {
     T_SYS_NET_TRY_OPEN = 70,
     T_SYS_NET_TRY_OPEN_START = 71,
     T_SYS_NET_TRY_OPEN_FINISH = 72,
+    T_SYS_FS_WRITE_TEXT_NEW_ATOMIC = 73,
     /* Direct legacy `Os.*` / `Fs.*` builtins: raw Wang values, trap on failure. */
     T_DIRECT_OS_PLATFORM = 217,
     T_DIRECT_OS_GETENV,
@@ -7203,7 +7204,7 @@ static slot_t t_sys_commit_atomic(const char *raw, TWide *stage, int digit,
     return t_sys_ok(0);
 }
 
-static slot_t t_sys_write_atomic(const char *raw, TSysLocalPath *local, const char *text, int64_t size) {
+static slot_t t_sys_write_atomic(const char *raw, TSysLocalPath *local, const char *text, int64_t size, int new_only) {
     int n = local->length, leaf = n;
     while (leaf > 0 && local->wide[leaf - 1] != '\\') --leaf;
     if (leaf == n) return t_sys_err("InvalidPath", "missing atomic destination", raw);
@@ -7231,7 +7232,7 @@ static slot_t t_sys_write_atomic(const char *raw, TSysLocalPath *local, const ch
     if (!block) return t_sys_err("IoError", "atomic path allocation failed", raw);
     TSysRenameInfo *target = (TSysRenameInfo *)block;
     t_zero(target, info_size);
-    target->replace = 1;
+    target->replace = !new_only;
     target->bytes = (unsigned long)(n * sizeof(TWide));
     t_copy(target->name, local->wide, target->bytes);
     TWide *stage = (TWide *)((char *)block + info_size);
@@ -7779,7 +7780,7 @@ slot_t wang_win_fs(int64_t op, slot_t a, slot_t b, slot_t c) {
         }
         return t_sys_ok((intptr_t)buf);
     }
-    else if (op == T_SYS_FS_WRITE_TEXT || op == T_SYS_FS_APPEND_TEXT || op == T_SYS_FS_WRITE_TEXT_ATOMIC || op == T_SYS_FS_WRITE_BYTES) {
+    else if (op == T_SYS_FS_WRITE_TEXT || op == T_SYS_FS_APPEND_TEXT || op == T_SYS_FS_WRITE_TEXT_ATOMIC || op == T_SYS_FS_WRITE_TEXT_NEW_ATOMIC || op == T_SYS_FS_WRITE_BYTES) {
         const char *raw = sa ? sa->data : "";
         slot_t cap_err = t_sys_need(1, raw);
         if (cap_err) return cap_err;
@@ -7787,8 +7788,8 @@ slot_t wang_win_fs(int64_t op, slot_t a, slot_t b, slot_t c) {
         int64_t size = sb ? (int64_t)sb->len : 0;
         TSysLocalPath local;
         if (!t_sys_local_path(sa, &local, &err, TS_FOLLOW)) return err;
-        if (op == T_SYS_FS_WRITE_TEXT_ATOMIC) {
-            slot_t result = t_sys_write_atomic(raw, &local, text, size);
+        if (op == T_SYS_FS_WRITE_TEXT_ATOMIC || op == T_SYS_FS_WRITE_TEXT_NEW_ATOMIC) {
+            slot_t result = t_sys_write_atomic(raw, &local, text, size, op == T_SYS_FS_WRITE_TEXT_NEW_ATOMIC);
             t_sys_release_local(&local);
             return result;
         }

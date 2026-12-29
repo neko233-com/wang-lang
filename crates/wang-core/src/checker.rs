@@ -7725,6 +7725,7 @@ impl Checker {
                     if valid { Type::Json } else { Type::Error }
                 }
             }
+            "Sys.FsWriteTextNewAtomic" => simple(self, args, &[Type::Str, Type::Str], Type::Json),
             "Sys.FsWriteByteBufAtomic" => {
                 let expected = [Type::Str, Type::Bytes];
                 if args.len() != expected.len() {

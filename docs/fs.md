@@ -261,3 +261,7 @@ wang build tests/NativeArgs.wang --no-plugins -o build/args
 $exe = if ($IsWindows) { './build/args/native_args.exe' } else { './build/args/native_args' }
 & $exe 3306 'a b' ''
 ```
+
+### Exclusive publication
+
+`Sys.FsWriteTextNewAtomic(path, text)` returns the same recoverable JSON envelope as other Sys file operations; `fs.write_text_new_atomic_result` exposes it directly. It stages and flushes the UTF-8 text in a sibling file before an exclusive commit. An existing destination cannot be replaced: racing publishers have at most one winner, and an ordinary existing file returns `AlreadyExists`. On filesystems without the required exclusive operation, publication fails rather than falling back to overwrite. The existing sandbox and write capability gates apply. The destination is complete when published, but directory durability across power loss and concurrent hostile changes to ancestor directories are not guaranteed. As with other atomic writes, a crash or cleanup failure can leave a staging file; the caller must not assume a failed cleanup means a published destination can be erased. Verified on macOS source VM, WBC archive, and native; other target execution requires separate validation.

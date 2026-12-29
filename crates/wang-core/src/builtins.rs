@@ -6719,7 +6719,13 @@ fn sys_call_sync_values(op: &str, args: &[Value], module: usize, span: Span) -> 
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn commit_atomic_file(state: &mut SysState, input: &str, path: &Path, data: &[u8]) -> Result<(), SysErr> {
+fn commit_atomic_file(state: &mut SysState, input: &str, path: &Path, data: &[u8], new_only: bool) -> Result<(), SysErr> {
+    if new_only && (input.as_bytes().contains(&0) || path_starts_with(&canonical_root(&state.root), path)) {
+        return Err(SysErr {
+            kind: "InvalidPath", message: "new-only atomic destination must be a file inside the sandbox root".into(),
+            path: input.to_string(),
+        });
+    }
     let parent = path.parent().ok_or_else(|| SysErr {
         kind: "InvalidPath",
         message: "file has no parent directory".to_string(),
@@ -6770,6 +6776,15 @@ fn commit_atomic_file(state: &mut SysState, input: &str, path: &Path, data: &[u8
         return Err(map_io_err(&e, input));
     }
     drop(file);
+    if new_only {
+        // Exclusive hard-link publication; never replace the destination.
+        fs::hard_link(&tmp, path).map_err(|e| {
+            let _ = fs::remove_file(&tmp);
+            map_io_err(&e, input)
+        })?;
+        let _ = fs::remove_file(&tmp);
+        return Ok(());
+    }
     fs::rename(&tmp, path).map_err(|e| {
         let _ = fs::remove_file(&tmp);
         map_io_err(&e, input)
@@ -7196,12 +7211,12 @@ fn sys_call_native_values(
                 file.write_all(text.as_bytes()).map_err(|e| map_io_err(&e, &input))?;
                 Ok(sys_ok(JsonValue::Null))
             }
-            "Sys.FsWriteTextAtomic" => {
+            "Sys.FsWriteTextAtomic" | "Sys.FsWriteTextNewAtomic" => {
                 let input = arg_str(0)?;
                 let text = arg_str(1)?;
                 require_cap(grants, Cap::Write, &input)?;
                 let path = resolve(&state, &input, true)?;
-                commit_atomic_file(&mut state, &input, &path, text.as_bytes())?;
+                commit_atomic_file(&mut state, &input, &path, text.as_bytes(), op == "Sys.FsWriteTextNewAtomic")?;
                 Ok(sys_ok(JsonValue::Null))
             }
             "Sys.FsWriteByteBufAtomic" => {
@@ -7223,7 +7238,7 @@ fn sys_call_native_values(
                 let data = data.try_borrow().map_err(|_| SysErr {
                     kind: "IoError", message: "atomic byte payload is already mutably borrowed".into(), path: input.clone(),
                 })?;
-                commit_atomic_file(&mut state, &input, &path, data.as_slice())?;
+                commit_atomic_file(&mut state, &input, &path, data.as_slice(), false)?;
                 Ok(sys_ok(JsonValue::Null))
             }
 

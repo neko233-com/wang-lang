@@ -128,7 +128,8 @@ static int px_write_all(int fd, const char *data, size_t n) {
 static int px_store(PXPath p, int op, const char *data, size_t n) {
     char temp[80];
     int fd = -1;
-    if (op == T_SYS_FS_WRITE_TEXT_ATOMIC) {
+    int atomic = op == T_SYS_FS_WRITE_TEXT_ATOMIC || op == T_SYS_FS_WRITE_TEXT_NEW_ATOMIC;
+    if (atomic) {
         for (int tries = 0; tries < 64; ++tries) {
             snprintf(temp, sizeof(temp), ".tmp-%ld-%llu", (long)getpid(), (unsigned long long)++px_sequence);
             if (!strcmp(temp, p.leaf)) continue;
@@ -141,9 +142,14 @@ static int px_store(PXPath p, int op, const char *data, size_t n) {
     }
     if (fd < 0) return errno;
     int error = px_write_all(fd, data, n);
-    if (op == T_SYS_FS_WRITE_TEXT_ATOMIC && !error && fsync(fd)) error = errno;
+    if (atomic && !error && fsync(fd)) error = errno;
     if (close(fd) && !error) error = errno;
-    if (op == T_SYS_FS_WRITE_TEXT_ATOMIC) {
+    if (atomic) {
+        if (!error && op == T_SYS_FS_WRITE_TEXT_NEW_ATOMIC) {
+            if (linkat(p.parent, temp, p.parent, p.leaf, 0)) error = errno;
+            unlinkat(p.parent, temp, 0);
+            return error;
+        }
         if (!error && renameat(p.parent, temp, p.parent, p.leaf)) error = errno;
         if (error) unlinkat(p.parent, temp, 0);
     }
@@ -570,7 +576,7 @@ static int px_operate(int op, PXPath p, const char *full, slot_t a, slot_t b, sl
             break;
         }
         case T_SYS_FS_WRITE_TEXT: case T_SYS_FS_WRITE_BYTES:
-        case T_SYS_FS_APPEND_TEXT: case T_SYS_FS_WRITE_TEXT_ATOMIC: {
+        case T_SYS_FS_APPEND_TEXT: case T_SYS_FS_WRITE_TEXT_ATOMIC: case T_SYS_FS_WRITE_TEXT_NEW_ATOMIC: {
             TWangStr *data = (TWangStr *)(intptr_t)b;
             if (!data) return EINVAL;
             if (op == T_SYS_FS_WRITE_BYTES) {
@@ -712,10 +718,11 @@ static slot_t px_fs_dispatch(int op, slot_t a, slot_t b, slot_t c) {
     }
     err = px_normalize(path, full);
     if (err) return px_error(err, path);
+    if (int_op == T_SYS_FS_WRITE_TEXT_NEW_ATOMIC && !strcmp(full, px_root)) return px_error(EINVAL, path);
     if (int_op == T_SYS_FS_READ_HEX_LIMITED && !strcmp(full, px_root)) return px_error(ELOOP, path);
     PXPath p;
     int allow_link = (int_op == T_SYS_FS_STAT && !b) || int_op == T_SYS_FS_REMOVE || int_op == T_SYS_FS_REMOVE_ALL;
-    int mkdirs = int_op == T_SYS_FS_MKDIR_ALL || int_op == T_SYS_FS_WRITE_TEXT_ATOMIC;
+    int mkdirs = int_op == T_SYS_FS_MKDIR_ALL || int_op == T_SYS_FS_WRITE_TEXT_ATOMIC || int_op == T_SYS_FS_WRITE_TEXT_NEW_ATOMIC;
     do { err = px_parent(full, &p, mkdirs, allow_link); }
     while (int_op == T_SYS_FS_READ_HEX_LIMITED && err == EINTR);
     if (!err) {

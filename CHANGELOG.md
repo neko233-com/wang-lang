@@ -8,6 +8,8 @@
 
 ### Added
 
+- `Sys.FsWriteTextNewAtomic` and `fs.write_text_new_atomic_result` publish complete new text files without replacing an existing destination; conflicting writers receive ordinary recoverable errors. Verified in macOS source VM, WBC archive and native.
+
 - `wang refactor context` returns a bounded checked symbol declaration and direct call excerpts with source byte ranges, SHA-256, snapshot-specific identity, and omitted counts. It is read-only and compatible with pinned rename previews.
 - Agent 精确上下文查询：一次返回带快照、文件校验、字节区间及限额的声明与调用点，不执行或修改源码。
 

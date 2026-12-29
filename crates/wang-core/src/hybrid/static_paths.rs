@@ -87,6 +87,7 @@ fn sys_fs_path_args(name: &str) -> Option<&'static [usize]> {
         | "FsWriteByteBuf"
         | "FsAppendText"
         | "FsWriteTextAtomic"
+        | "FsWriteTextNewAtomic"
         | "FsWriteByteBufAtomic"
         | "FsOpenReader"
         | "FsOpenWriter"

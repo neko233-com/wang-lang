@@ -1859,3 +1859,68 @@ fn ownership_check_flags_use_after_move() {
     assert!(String::from_utf8_lossy(&ok.stdout).contains("ownership: ok"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn atomic_new_text_publish_never_replaces_destination() {
+    use std::fs;
+    let scratch = AppScratch(scratch("atomic-new-text"));
+    let dir = &scratch.0;
+    fs::write(dir.join("Main.wang"), r#"
+import os;
+fn main() {
+    const args = os.args();
+    const result = Sys.FsWriteTextNewAtomic(args.Get(0), args.Get(1));
+    if (Json.AsBool(Json.Get(result, "ok"))) { Io.Println("winner"); }
+    else { Io.Println(Json.AsString(Json.Get(result, "kind"))); }
+}
+"#).unwrap();
+    let build = wang().current_dir(dir)
+        .args(["build-bin", "Main.wang", "--backend=native", "--no-plugins", "-o", "out"])
+        .output().unwrap();
+    assert!(build.status.success(), "{build:?}");
+    let doc: serde_json::Value = serde_json::from_slice(&fs::read(dir.join("out/wang.pack.json")).unwrap()).unwrap();
+    let executable = dir.join("out").join(module_report(&doc)["image"]["file"].as_str().unwrap());
+    support::wbc_archive(dir, "Main.wang", "probe.wanglib");
+    for mode in ["vm", "wbc", "native"] {
+        let invoke = |path: &str, value: &str| {
+            let mut cmd = if mode == "native" { Command::new(&executable) } else {
+                let mut cmd = wang();
+                cmd.args(["run", if mode == "wbc" { "probe.wanglib" } else { "Main.wang" }, "--"]);
+                cmd
+            };
+            cmd.current_dir(dir).args([path, value]).stdout(std::process::Stdio::piped()).spawn().unwrap()
+        };
+        let owned_name = format!("{mode}.txt");
+        let name = owned_name.as_str();
+        let root_rejected = invoke(".", "not-a-file").wait_with_output().unwrap();
+        assert_eq!(String::from_utf8(root_rejected.stdout).unwrap().trim(), "InvalidPath");
+        #[cfg(unix)]
+        {
+            let alias = format!("{name}.alias");
+            let referent = format!("{name}.missing");
+            std::os::unix::fs::symlink(&referent, dir.join(&alias)).unwrap();
+            let rejected = invoke(&alias, "must-not-create").wait_with_output().unwrap();
+            assert_eq!(String::from_utf8(rejected.stdout).unwrap().trim(), "SandboxViolation");
+            assert!(!dir.join(&referent).exists());
+            assert_eq!(fs::read_link(dir.join(&alias)).unwrap(), PathBuf::from(&referent));
+        }
+        let first = invoke(name, "one🙂");
+        let second = invoke(name, "two");
+        let first = first.wait_with_output().unwrap();
+        let second = second.wait_with_output().unwrap();
+        assert!(first.status.success() && second.status.success(), "{first:?} {second:?}");
+        let first = String::from_utf8(first.stdout).unwrap();
+        let second = String::from_utf8(second.stdout).unwrap();
+        assert!((first.trim() == "winner" && second.trim() == "AlreadyExists") ||
+                (second.trim() == "winner" && first.trim() == "AlreadyExists"), "{first:?} {second:?}");
+        let expected = if first.trim() == "winner" { "one🙂" } else { "two" };
+        assert_eq!(fs::read_to_string(dir.join(name)).unwrap(), expected);
+        let rejected = invoke(name, "overwrite").wait_with_output().unwrap();
+        assert_eq!(String::from_utf8(rejected.stdout).unwrap().trim(), "AlreadyExists");
+        assert_eq!(fs::read_to_string(dir.join(name)).unwrap(), expected);
+        assert!(fs::read_dir(dir).unwrap().all(|entry| {
+            let name = entry.unwrap().file_name().to_string_lossy().into_owned();
+            !name.starts_with(".tmp-") && !name.starts_with(".wang-tmp-") && !name.contains(".txt.tmp-")
+        }));
+    }
+}
