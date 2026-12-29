@@ -44,3 +44,14 @@ owned scratch fixtures. Never attach real secrets, private paths, credentials
 or unsupported production claims to a public skill. Review new scripts and
 any source/API changes independently; exact approved docs-only commits should
 not include dirty source files or move historical tags.
+
+## Publication evidence
+
+The [machine-readable publication receipt](library-agent-skill-receipts.json)
+records the exact reviewed source, skill-only commit and verified public main
+head for 85 identified external package repositories. 46/46 catalog libraries
+and 38/39 supplemental repositories are published (84 total, including one
+historical frozen mirror). One supplemental repository is explicitly deferred
+for source reconciliation, not counted as published. These counts are agent
+documentation coverage, not runtime production acceptance. Core built-ins,
+GUI/style, gateway and OpenSpine are separate owner tracks.
