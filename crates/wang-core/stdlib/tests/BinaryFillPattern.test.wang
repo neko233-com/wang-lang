@@ -1,0 +1,59 @@
+import binary;
+
+@Test
+fn FringeAndGuard() {
+    const dst = b"abcdefghijk";
+    const p = b"XYZ";
+    Assert(binary.fill_pattern(dst, 1, 9, p));
+    AssertEq(dst.AsString(), "aXYZXYZXYZk");
+    Assert(binary.fill_pattern(dst, 2, 2, p));
+    AssertEq(dst.AsString(), "aXXYXYZXYZk");
+    Assert(binary.fill_pattern(dst, dst.Len(), 0, p));
+    const before = dst.Slice(0, dst.Len());
+    Assert(!binary.fill_pattern(dst, -1, 0, p));
+    Assert(!binary.fill_pattern(dst, 0, -1, p));
+    Assert(!binary.fill_pattern(dst, 2147483647, 1, p));
+    Assert(!binary.fill_pattern(dst, 1, 2147483647, p));
+    Assert(!binary.fill_pattern(dst, 0, 12, p));
+    Assert(!binary.fill_pattern(dst, 0, 0, Bytes.New(0)));
+    Assert(!binary.fill_pattern(dst, 0, 0, Bytes.New(257)));
+    AssertEq(dst, before);
+}
+@Test
+fn AliasedSeed() {
+    const data = b"abcdefgh";
+    Assert(binary.fill_pattern(data, 2, 6, data));
+    AssertEq(data.AsString(), "ababcdef");
+    Assert(binary.fill_pattern(data, 0, 8, data));
+    AssertEq(data.AsString(), "ababcdef");
+}
+@Test
+fn FullWidthAndPartialTail() {
+    const pattern = Bytes.New(256);
+    for i in 0..256 { pattern[i] = i; }
+    const dst = Bytes.New(775);
+    dst[0] = 201;
+    dst[774] = 202;
+    Assert(binary.fill_pattern(dst, 1, 773, pattern));
+    for i in 0..773 { AssertEq(dst[i + 1], i % 256); }
+    AssertEq(dst[0], 201);
+    AssertEq(dst[774], 202);
+}
+@Test
+fn TileStripe() {
+    const n: int32 = 256 * 1440 * 4;
+    const dst = Bytes.New(n + 2);
+    dst[0] = 211; dst[n + 1] = 213;
+    const rgba = Crypto.HexDecodeBytes("12345678");
+    Assert(binary.fill_pattern(dst, 1, n, rgba));
+    for y in 0..1440 {
+        const i = 1 + y * 256 * 4;
+        AssertEq(dst[i], 18);
+        AssertEq(dst[i+1], 52);
+        AssertEq(dst[i+2], 86);
+        AssertEq(dst[i+3], 120);
+        AssertEq(dst[i+1023], 120);
+    }
+    AssertEq(dst[0], 211);
+    AssertEq(dst[n+1], 213);
+}

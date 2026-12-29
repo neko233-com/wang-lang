@@ -62,6 +62,26 @@ fn main() {
 
 需要直接读写数值 `float32` 或 `float64` 时，另行 `import binary_float;`，见[定宽浮点字段](binary-float.md)。原 `binary` 只处理整数或字节，不依赖 `Math`，保留包括任意 NaN 载荷在内的全部原始位。
 
+## 重复字节模式填充（Repeat a byte pattern）
+
+`fill_pattern(dst: bytes, offset: int32, count: int32, pattern: bytes) -> bool` 将原始 pattern 的字节反复写入指定窗口。模式长度必须为 1–256 字节；不要求窗口对齐，也允许末尾不足一个完整模式。全部参数先验证，错误返回 false 且目标不变。合法的零长度返回 true；偏移可以等于缓冲长度，模式仍必须有效。
+
+```wang
+import binary;
+
+fn main() {
+    const image = Bytes.New(256 * 1440 * 4);
+    const rgba = Crypto.HexDecodeBytes("123456ff");
+    if (!binary.fill_pattern(image, 0, image.Len(), rgba)) {
+        Panic("invalid image window");
+    }
+}
+```
+
+The initial overlap-safe copy preserves the required original pattern bytes even if it aliases the destination. Subsequent copies double the completed prefix, with a partial final copy as needed. The algorithm uses no temporary pattern buffer, takes linear work in the filled bytes and logarithmically many calls to the existing SIMD-aware copy routine. The caller must exclude concurrent mutation; this is a raw byte operation, not a pixel-format conversion or a throughput guarantee.
+
+首段使用支持重叠的 copy，之后利用已完成的前缀倍增，不分配临时 pattern 缓冲；调用者需要排除并发写入。实际测试覆盖非对齐的 256×1440 RGBA 条带、原地别名、256 字节模式、部分尾块、边界和失败无修改。见 `crates/wang-core/stdlib/tests/BinaryFillPattern.test.wang`。 Mac arm64 的同一内置标准库、CWANG=0、严格 VM/WBC/原生各 4/4 通过；无 skipped/unsupported。跨宿主性能未签核。
+
 ## 按行复制像素或交错字段
 
 ```wang

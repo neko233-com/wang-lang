@@ -175,6 +175,26 @@ pub fn copy(dst: bytes, dst_offset: int32, src: bytes, src_offset: int32, length
     return true;
 }
 
+// Repeat the original pattern across exactly the checked destination window.
+// The first overlap-safe move snapshots the required pattern prefix before any
+// store can destroy source bytes. Every subsequent move reads the filled prefix.
+pub fn fill_pattern(dst: bytes, offset: int32, count: int32, pattern: bytes) -> bool {
+    const width = pattern.Len();
+    if (width < 1 || width > 256 || offset < 0 || count < 0) { return false; }
+    if (offset > dst.Len() - count) { return false; }
+    if (count == 0) { return true; }
+    var written = width;
+    if (count < written) { written = count; }
+    Assert(copy(dst, offset, pattern, 0, written));
+    while (written < count) {
+        var chunk = written;
+        if (count - written < chunk) { chunk = count - written; }
+        Assert(copy(dst, offset + written, dst, offset, chunk));
+        written += chunk;
+    }
+    return true;
+}
+
 // Non-empty rows do not overlap within either layout. Prove the entire
 // extent by division before forming any product or indexing a buffer.
 fn rows_fit(size: int32, offset: int32, stride: int32, width: int32, rows: int32) -> bool {
