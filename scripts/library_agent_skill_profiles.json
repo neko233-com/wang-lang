@@ -690,10 +690,11 @@
       "FinishTools"
     ],
     "workflow": [
-      "Feed raw bytes to bounded assembler, require transport EOF plus explicit finish/DONE, then validate completed tool-specific schema and independently authorize."
+      "Feed raw bytes to bounded assembler, require transport EOF plus explicit finish/DONE, then validate completed tool-specific schema and independently authorize.",
+      "Optional HTTPS adapter is a separate same-repo child (https/README.md and https/.agents/skills/wang-ai-https/SKILL.md): install exact HTTP root+HTTPS first then AI root+adapter; retain four-row v3 application lock."
     ],
     "boundaries": [
-      "No provider network, credentials, tool execution or paid calls. Invalid/truncated data yields no completed calls; never execute partial deltas."
+      "Root protocol SDK has no provider network or credentials; optional native Linux x64 HTTPS child requires explicit trusted numeric endpoint, hostname, DER CA and caller-provided bearer, completed response only. No real provider/paid calls or tool execution. Invalid/truncated data yields no completed calls; never execute partial deltas."
     ]
   },
   "wang-openapi": {

@@ -60,4 +60,4 @@ These counts are agent documentation coverage, not runtime production
 acceptance. Core built-ins, GUI/style, gateway and OpenSpine are separate owner
 tracks.
 
-For a multi-package repository, maintain an additional scoped skill and `AGENTS.md` in each distinct package. The verified `wang-http/https` child skill is recorded under its parent repository receipt, not counted as another repository or runtime catalog row. Its root and child use one exact application v3 lock snapshot.
+For a multi-package repository, maintain an additional scoped skill and `AGENTS.md` in each distinct package. Verified `wang-http/https` and `wang-ai/https` child skills are recorded under their parent repository receipts, not counted as additional repositories or runtime catalog rows. Their root and child use an exact application v3 snapshot per repository. AI child additionally pins the external HTTP/HTTPS snapshot.

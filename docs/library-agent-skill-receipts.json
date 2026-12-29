@@ -553,13 +553,26 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "20c90abfc584541650bec3347ffa017a1257b669",
+      "verified_remote_head": "842b2a99073dd890705e0747f3bdf8322b860134",
       "status": "published",
-      "source_revision": "acb86819b9d467fdf020ae98edb0f72a29f2d342",
-      "skill_commit": "20c90abfc584541650bec3347ffa017a1257b669",
+      "source_revision": "4523ab73798e0ccb1d8c60842ddf3cbb9410b618",
+      "skill_commit": "842b2a99073dd890705e0747f3bdf8322b860134",
       "skill_path": ".agents/skills/wang-ai/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "agent_commit": "20c90abfc584541650bec3347ffa017a1257b669",
+      "updated_skill_only": true,
+      "subpackage_skills": [
+        {
+          "package": "wang-ai-https",
+          "subdir": "https",
+          "skill_path": "https/.agents/skills/wang-ai-https/SKILL.md",
+          "agent_path": "https/AGENTS.md",
+          "source_revision": "62e987c5c91697237c8efd83281ca649464bc96d",
+          "skill_commit": "4523ab73798e0ccb1d8c60842ddf3cbb9410b618",
+          "verification": "real installed four-row two-snapshot v3 lock (HTTP/HTTPS 76aa1faa26665c7aea378f7d384d2caf575b30d1), strict consumer and Linux x64 native 13 synthetic Go TLS1.3 modes; no provider/tool execution"
+        }
+      ]
     },
     {
       "repository": "neko233-com/wang-openapi",
@@ -1138,5 +1151,5 @@
       "docs_only": true
     }
   ],
-  "updated_at_utc": "2026-12-29T03:31:43+00:00"
+  "updated_at_utc": "2026-12-29T03:38:52+00:00"
 }

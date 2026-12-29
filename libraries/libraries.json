@@ -793,12 +793,12 @@
       "path": "libraries/wang-ai",
       "remote": "https://github.com/neko233-com/wang-ai.git",
       "tag": null,
-      "published_main": "acb86819b9d467fdf020ae98edb0f72a29f2d342",
+      "published_main": "62e987c5c91697237c8efd83281ca649464bc96d",
       "local_only": false,
       "status": "partial",
       "aot": "partial",
       "tests": 13,
-      "description": "Bounded optional text/tool-call protocol SDK, strict ownership decoder and atomic complete SSE tool-call assembly; no provider transport, tool execution or paid API call"
+      "description": "Bounded pure text/tool-call protocol SDK; optional same-repo native HTTPS adapter for completed JSON/SSE with explicit trust, actual Linux x64 synthetic Go TLS peer gate, no live provider, tool execution or paid calls"
     },
     {
       "name": "wang-openapi",
