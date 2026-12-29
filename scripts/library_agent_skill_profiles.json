@@ -14,19 +14,24 @@
       "Receive",
       "ReceiveWithCancellation",
       "BeginUnsubscribe",
-      "PublishBytesBounded"
+      "PublishBytesBounded",
+      "ConnectLocalSubscribedMany",
+      "BeginUnsubscribeChannels",
+      "ActiveCount",
+      "IsSubscribed"
     ],
     "workflow": [
       "Use one RedisClient owner per socket. TryPipeline prevalidates its allowlisted single-response commands and returns ordered replies including server errors.",
       "Check UnknownOutcome before recovery; return/close the connection on transport failure. Use fixed synthetic keys for disposable tests.",
       "ConnectLocalAuthenticated requires canonical 127.0.0.1:port and explicit credentials; do not log or expose credentials. TryTransaction validates queue before EXEC; inspect every reply including runtime command errors, WATCH abort and UnknownOutcome, never automatically retry. Use integration/RunAuthTransaction.sh with only disposable local Redis.",
       "Use ConnectLocalSubscribed for a separate single-channel subscriber; Receive or ReceiveWithCancellation returns one bounded binary Payload with Utf8 flag, idle distinct from partial frame/timeout. BeginUnsubscribe then continue receiving until exact ACK, including queued messages, or close explicitly. Run integration/RunSubscription.sh only against its own disposable ACL Redis.",
-      "Use PublishBytesBounded on a separate idle ordinary socket; raw binary payload and canonical nonnegative subscriber count, known server error redacted, uncertainty closes. Subscriber count is not acknowledgment; never replay automatically."
+      "Use PublishBytesBounded on a separate idle ordinary socket; raw binary payload and canonical nonnegative subscriber count, known server error redacted, uncertainty closes. Subscriber count is not acknowledgment; never replay automatically.",
+      "Use ConnectLocalSubscribedMany for an owned snapshot of 1–64 exact channels and checked admission ACKs. BeginUnsubscribeChannels validates a unique active subset; Receive yields messages before each ACK, unsubscribed_channel for partial ACK and unsubscribed for final complete close. Observe State/ActiveCount/IsSubscribed; never mutate owned fields or replay."
     ],
     "boundaries": [
       "No automatic replay, TLS or cluster/failover guarantee. Pipeline transport uncertainty is not exactly-once delivery.",
       "Plaintext AUTH only explicit trusted localhost; no TLS/remote auth. MULTI/EXEC has no execution-error rollback or exactly-once guarantee; before EXEC failure sends no transactional writes, after attempt uncertainty must be reconciled.",
-      "Subscription is non-durable, no replay or automatic reconnect; slow reader, malformed/oversized/partial frame and token cancellation fail closed. One channel only, no pattern/multi-channel/RESP3/TLS."
+      "Subscription is non-durable, no replay or automatic reconnect; slow reader, malformed/oversized/partial frame and token cancellation fail closed. 1–64 exact channels with partial unsubscribe, no pattern/RESP3/TLS or same-owner re-subscribe."
     ]
   },
   "wang-mysql": {
