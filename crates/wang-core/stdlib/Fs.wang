@@ -198,6 +198,24 @@ fn virtual_file_node() -> VirtualFileNode {
     return new VirtualFileNode { children: Map.New(), file_at: -1, first_under: -1 };
 }
 
+// Fold ASCII letters only. UTF-8 bytes outside ASCII remain untouched, so
+// this is explicitly not Unicode folding or a native-filesystem comparator.
+fn virtual_ascii_fold(part: string) -> string {
+    const data = Bytes.FromString(part);
+    var changed = false;
+    var i: int32 = 0;
+    while (i < data.Len()) {
+        const c = data[i] as int32;
+        if (c >= 65 && c <= 90) {
+            data[i] = c + 32;
+            changed = true;
+        }
+        i += 1;
+    }
+    if (!changed) { return part; }
+    return data.AsString();
+}
+
 fn virtual_index_error(code: string, at: int32, other: int32) -> VirtualFileIndex {
     const empty: List<string> = List.New();
     return new VirtualFileIndex { ok: false, code: code, at: at, other: other, keys: empty };
@@ -207,6 +225,14 @@ fn virtual_index_error(code: string, at: int32, other: int32) -> VirtualFileInde
 // Parent components in a member may never consume the base. The component
 // trie ignores the common base and compares exact normalized string bytes.
 pub fn index_virtual_files(base: string, members: ReadOnlyList<string>, max_files: int32, max_input_bytes: int32, max_key_bytes: int32) -> VirtualFileIndex {
+    return index_virtual_files_internal(base, members, max_files, max_input_bytes, max_key_bytes, false);
+}
+
+pub fn index_virtual_files_ascii_case_consistent(base: string, members: ReadOnlyList<string>, max_files: int32, max_input_bytes: int32, max_key_bytes: int32) -> VirtualFileIndex {
+    return index_virtual_files_internal(base, members, max_files, max_input_bytes, max_key_bytes, true);
+}
+
+fn index_virtual_files_internal(base: string, members: ReadOnlyList<string>, max_files: int32, max_input_bytes: int32, max_key_bytes: int32, ascii_consistent: bool) -> VirtualFileIndex {
     if (max_files < 0 || max_files > 4096 ||
     max_input_bytes < 0 || max_input_bytes > 8388608 ||
     max_key_bytes < 0 || max_key_bytes > 8388608) {
@@ -233,6 +259,8 @@ pub fn index_virtual_files(base: string, members: ReadOnlyList<string>, max_file
 
     const nodes: List<VirtualFileNode> = List.New();
     nodes.Push(virtual_file_node());
+    const spellings: List<string> = List.New();
+    if (ascii_consistent) { spellings.Push(""); }
     const keys: List<string> = List.New();
     var at: int32 = 0;
     while (at < members.Len()) {
@@ -258,14 +286,25 @@ pub fn index_virtual_files(base: string, members: ReadOnlyList<string>, max_file
             if (node.file_at >= 0) { return virtual_index_error("file_prefix_collision", at, node.file_at); }
             if (node.first_under < 0) { node.first_under = at; }
             const part = parts[i];
-            if (node.children.Has(part)) {
-                node_index = node.children.Get(part);
+            var lookup = part;
+            if (ascii_consistent) { lookup = virtual_ascii_fold(part); }
+            if (node.children.Has(lookup)) {
+                node_index = node.children.Get(lookup);
+                if (ascii_consistent) {
+                    const previous = nodes.Get(node_index);
+                    if (spellings.Get(node_index) != part) {
+                        var first = previous.first_under;
+                        if (previous.file_at >= 0) { first = previous.file_at; }
+                        return virtual_index_error("ascii_case_collision", at, first);
+                    }
+                }
             } else {
                 // Including the root, no more than 65,536 node owners.
                 if (nodes.Len() >= 65536) { return virtual_index_error("component_limit_exceeded", at, -1); }
                 node_index = nodes.Len();
                 nodes.Push(virtual_file_node());
-                node.children.Set(part, node_index);
+                if (ascii_consistent) { spellings.Push(part); }
+                node.children.Set(lookup, node_index);
             }
             i += 1;
         }

@@ -8,6 +8,8 @@
 
 ### Added
 
+- `fs.index_virtual_files_ascii_case_consistent` optionally detects ASCII-case component collisions in bounded virtual asset manifests, including directory spellings, without changing returned keys or existing exact-case behavior.
+
 - `cron.CronSchedule.try_next_after` and `try_next_matches` expose recoverable strict successor/batch searches with one bounded horizon, no partial results and int64 range exhaustion diagnostics.
 - `datetime.try_parse_rfc3339` validates a strict explicit known-offset millisecond wire subset without silent precision truncation or panic.
 

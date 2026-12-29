@@ -2178,3 +2178,27 @@ fn main() {
 "#).unwrap();
     compare_vm_archive_native(dir, b"rfc3339 checked\n");
 }
+
+#[test]
+fn asset_ascii_case_consistent_contract_runs_vm_archive_native() {
+    let scratch = AppScratch(scratch("asset-case-consistent"));
+    let dir = &scratch.0;
+    std::fs::write(dir.join("main.wang"), r#"
+import fs;
+fn main() {
+    const files: List<string> = List.New();
+    files.Push("Art/Hero.png");
+    files.Push("Art/Villain.png");
+    const good = fs.index_virtual_files_ascii_case_consistent("Pack/./Game", files, 2, 128, 128);
+    Assert(good.ok && good.keys.Get(0) == "Pack/Game/Art/Hero.png");
+    files.Push("art/图.mesh");
+    Assert(fs.index_virtual_files("Pack/./Game", files, 3, 128, 128).ok);
+    const refused = fs.index_virtual_files_ascii_case_consistent("Pack/./Game", files, 3, 128, 128);
+    Assert(!refused.ok && refused.code == "ascii_case_collision" && refused.at == 2 && refused.other == 0 && refused.keys.Len() == 0);
+    files.Set(2, "Art/Hero.png");
+    Assert(fs.index_virtual_files_ascii_case_consistent("Pack/./Game", files, 3, 128, 128).code == "duplicate_file");
+    Io.Println("asset case checked");
+}
+"#).unwrap();
+    compare_vm_archive_native(dir, b"asset case checked\n");
+}

@@ -200,3 +200,39 @@ fn index_virtual_file_manifest_applies_raw_and_expanded_byte_budgets() {
     AssertEq(exact_path.keys.Get(0).AsBytes().Len(), 4096);
     reject_manifest(fs.index_virtual_files(prefix, manifest_members(["bc"]), 1, 4096, 4097), "path_too_long", 0, -1);
 }
+
+@Test
+fn VirtualAssetIndexRejectsAsciiCaseAliasesButPreservesSpelling() {
+    const files = manifest_members(["Art/Hero.png", "Art/Villain.png", "Scene/图A.mesh"]);
+    const good = fs.index_virtual_files_ascii_case_consistent("Pack/./Game", files, 3, 128, 128);
+    Assert(good.ok);
+    AssertEq(good.keys.Get(0), "Pack/Game/Art/Hero.png");
+    AssertEq(good.keys.Get(1), "Pack/Game/Art/Villain.png");
+    AssertEq(good.keys.Get(2), "Pack/Game/Scene/图A.mesh");
+    files.Set(0, "Changed");
+    AssertEq(good.keys.Get(0), "Pack/Game/Art/Hero.png");
+
+    const variants = manifest_members(["Art/Hero.png", "Art/hero.png"]);
+    Assert(fs.index_virtual_files(".", variants, 2, 64, 64).ok);
+    reject_manifest(fs.index_virtual_files_ascii_case_consistent(".", variants, 2, 64, 64), "ascii_case_collision", 1, 0);
+    reject_manifest(fs.index_virtual_files_ascii_case_consistent(".", manifest_members(["Art/a", "Other", "art/b"]), 3, 64, 64), "ascii_case_collision", 2, 0);
+    reject_manifest(fs.index_virtual_files_ascii_case_consistent(".", manifest_members(["Scene/图A", "Scene/图a"]), 2, 64, 64), "ascii_case_collision", 1, 0);
+    reject_manifest(fs.index_virtual_files_ascii_case_consistent(".", manifest_members(["File", "file/child"]), 2, 64, 64), "ascii_case_collision", 1, 0);
+    reject_manifest(fs.index_virtual_files_ascii_case_consistent(".", manifest_members(["File/child", "file"]), 2, 64, 64), "ascii_case_collision", 1, 0);
+    Assert(fs.index_virtual_files_ascii_case_consistent(".", manifest_members(["é/a", "É/b", "e\u{301}/c"]), 3, 64, 64).ok);
+}
+
+@Test
+fn VirtualAssetIndexCaseConsistentReusesExactNormalizationAndBudgets() {
+    reject_manifest(fs.index_virtual_files_ascii_case_consistent("Pack", manifest_members(["Art/Hero", "Art\\old/../Hero"]), 2, 128, 128), "duplicate_file", 1, 0);
+    reject_manifest(fs.index_virtual_files_ascii_case_consistent("Pack", manifest_members(["Art", "Art/Hero"]), 2, 128, 128), "file_prefix_collision", 1, 0);
+    reject_manifest(fs.index_virtual_files_ascii_case_consistent("Pack", manifest_members(["Art/Hero", "Art"]), 2, 128, 128), "file_prefix_collision", 1, 0);
+    reject_manifest(fs.index_virtual_files_ascii_case_consistent("Pack", manifest_members(["ok", "../bad"]), 2, 128, 128), "parent_escape", 1, -1);
+    reject_manifest(fs.index_virtual_files_ascii_case_consistent("Pack", manifest_members(["CON.txt"]), 1, 128, 128), "reserved_name", 0, -1);
+    const items = manifest_members(["é", "X"]);
+    Assert(fs.index_virtual_files_ascii_case_consistent("Pack", items, 2, 7, 13).ok);
+    reject_manifest(fs.index_virtual_files_ascii_case_consistent("Pack", items, 2, 6, 13), "input_limit_exceeded", 1, -1);
+    reject_manifest(fs.index_virtual_files_ascii_case_consistent("Pack", items, 2, 7, 12), "key_limit_exceeded", 1, -1);
+    reject_manifest(fs.index_virtual_files_ascii_case_consistent("Pack", items, 1, 7, 13), "file_limit_exceeded", 1, -1);
+    reject_manifest(fs.index_virtual_files_ascii_case_consistent("Pack", items, 4097, 7, 13), "invalid_limit", -1, -1);
+}
