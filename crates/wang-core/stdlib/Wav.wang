@@ -306,3 +306,75 @@ max_output_frames: int32, max_output_bytes: int32) -> Encoded {
     }
     return new Encoded { ok: true, code: "", data: out };
 }
+
+pub class PeakBlock {
+    frame_offset: int32;
+    frames: int32;
+    left_minimum: int32;
+    left_maximum: int32;
+    right_minimum: int32;
+    right_maximum: int32;
+}
+
+pub class Peaks {
+    ok: bool;
+    code: string;
+    channels: int32;
+    blocks: List<PeakBlock>;
+}
+
+fn peaks_failure(code: string) -> Peaks {
+    return new Peaks { ok: false, code: code, channels: 0, blocks: List.New() };
+}
+
+// A bounded raw PCM window, not a WAVE parser. No sample data is copied or
+// retained; the caller may read a validated resource in pages independently.
+pub fn peak_blocks_pcm16(pcm: bytes, offset: int32, frame_count: int32, channels: int32,
+                         frames_per_block: int32, max_blocks: int32, max_frames: int32) -> Peaks {
+    if (frames_per_block < 1 || max_blocks < 0 || max_blocks > 65536 || max_frames < 0) {
+        return peaks_failure("invalid_limit");
+    }
+    if (channels != 1 && channels != 2) { return peaks_failure("unsupported_format"); }
+    if (frame_count < 0) { return peaks_failure("invalid_frames"); }
+    if (frame_count > max_frames) { return peaks_failure("frame_limit"); }
+    const width = channels * 2;
+    if (offset < 0 || offset > pcm.Len() || frame_count > (pcm.Len() - offset) / width) {
+        return peaks_failure("invalid_window");
+    }
+    var block_count = frame_count / frames_per_block;
+    if (frame_count % frames_per_block != 0) { block_count += 1; }
+    if (block_count > max_blocks) { return peaks_failure("block_limit"); }
+
+    const out: List<PeakBlock> = List.New();
+    var first: int32 = 0;
+    while (first < frame_count) {
+        var frames = frames_per_block;
+        if (frames > frame_count - first) { frames = frame_count - first; }
+        const start = offset + first * width;
+        var left_min = pcm16_value(pcm, start, 2) as int32;
+        var left_max = left_min;
+        var right_min: int32 = 0;
+        var right_max: int32 = 0;
+        if (channels == 2) {
+            right_min = pcm16_value(pcm, start + 2, 2) as int32;
+            right_max = right_min;
+        }
+        var i: int32 = 1;
+        while (i < frames) {
+            const pos = start + i * width;
+            const left = pcm16_value(pcm, pos, 2) as int32;
+            if (left < left_min) { left_min = left; }
+            if (left > left_max) { left_max = left; }
+            if (channels == 2) {
+                const right = pcm16_value(pcm, pos + 2, 2) as int32;
+                if (right < right_min) { right_min = right; }
+                if (right > right_max) { right_max = right; }
+            }
+            i += 1;
+        }
+        out.Push(new PeakBlock { frame_offset: first, frames: frames,
+            left_minimum: left_min, left_maximum: left_max, right_minimum: right_min, right_maximum: right_max });
+        first += frames;
+    }
+    return new Peaks { ok: true, code: "", channels: channels, blocks: out };
+}

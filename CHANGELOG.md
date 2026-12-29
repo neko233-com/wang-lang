@@ -8,6 +8,8 @@
 
 ### Added
 
+- `wav.peak_blocks_pcm16` summarizes bounded caller-owned interleaved PCM16 windows as signed per-channel extrema, preserving real final block length and rejecting invalid or over-budget requests without partial data.
+
 - `fs.index_virtual_files_ascii_case_consistent` optionally detects ASCII-case component collisions in bounded virtual asset manifests, including directory spellings, without changing returned keys or existing exact-case behavior.
 
 - `cron.CronSchedule.try_next_after` and `try_next_matches` expose recoverable strict successor/batch searches with one bounded horizon, no partial results and int64 range exhaustion diagnostics.

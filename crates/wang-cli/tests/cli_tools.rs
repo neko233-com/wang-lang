@@ -2202,3 +2202,29 @@ fn main() {
 "#).unwrap();
     compare_vm_archive_native(dir, b"asset case checked\n");
 }
+
+#[test]
+fn wav_bounded_peak_blocks_contract_runs_vm_archive_native() {
+    let scratch = AppScratch(scratch("wav-peak-blocks"));
+    let dir = &scratch.0;
+    std::fs::write(dir.join("main.wang"), r#"
+import wav;
+fn main() {
+    const pcm = Crypto.HexDecodeBytes("ff0080ff7fff7f00801100f7ff55");
+    const before = Crypto.HexEncode(pcm);
+    const accepted = wav.peak_blocks_pcm16(pcm, 1, 3, 2, 2, 2, 3);
+    Assert(accepted.ok && accepted.blocks.Len() == 2 && accepted.channels == 2);
+    const first = accepted.blocks.Get(0);
+    Assert(first.left_minimum == -32768 && first.left_maximum == 32767);
+    Assert(first.right_minimum == -32768 && first.right_maximum == 32767);
+    const last = accepted.blocks.Get(1);
+    Assert(last.frame_offset == 2 && last.frames == 1 && last.left_minimum == 17 && last.right_maximum == -9);
+    const refused = wav.peak_blocks_pcm16(pcm, 1, 3, 2, 2, 1, 3);
+    Assert(!refused.ok && refused.code == "block_limit" && refused.blocks.Len() == 0);
+    Assert(wav.peak_blocks_pcm16(pcm, 0, 2147483647, 2, 1, 2, 2147483647).code == "invalid_window");
+    Assert(Crypto.HexEncode(pcm) == before);
+    Io.Println("wav peak blocks");
+}
+"#).unwrap();
+    compare_vm_archive_native(dir, b"wav peak blocks\n");
+}

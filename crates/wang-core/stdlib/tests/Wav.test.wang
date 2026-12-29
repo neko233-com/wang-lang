@@ -269,3 +269,55 @@ fn downsample_pcm16_box_refuses_budgets_and_invalid_wave() {
     AssertEq(bad.code, "truncated_chunk");
     AssertEq(bad.data.Len(), 0);
 }
+
+@Test
+fn WavPeakBlocksKeepSignedChannelExtremaAndPartialFinalBlock() {
+    // Synthetic sample endpoints, not music: prefix/suffix canaries,
+    // 3 stereo frames: (-32768,32767), (32767,-32768), (17,-9).
+    const pcm = Crypto.HexDecodeBytes("ff0080ff7fff7f00801100f7ff55");
+    const before = Crypto.HexEncode(pcm);
+    const peaks = wav.peak_blocks_pcm16(pcm, 1, 3, 2, 2, 2, 3);
+    Assert(peaks.ok && peaks.channels == 2 && peaks.blocks.Len() == 2);
+    const a = peaks.blocks.Get(0);
+    AssertEq(a.frame_offset, 0);
+    AssertEq(a.frames, 2);
+    AssertEq(a.left_minimum, -32768);
+    AssertEq(a.left_maximum, 32767);
+    AssertEq(a.right_minimum, -32768);
+    AssertEq(a.right_maximum, 32767);
+    const b = peaks.blocks.Get(1);
+    AssertEq(b.frame_offset, 2);
+    AssertEq(b.frames, 1);
+    AssertEq(b.left_minimum, 17);
+    AssertEq(b.left_maximum, 17);
+    AssertEq(b.right_minimum, -9);
+    AssertEq(b.right_maximum, -9);
+    AssertEq(Crypto.HexEncode(pcm), before);
+    pcm[9] = 0;
+    AssertEq(b.left_minimum, 17);
+}
+
+@Test
+fn WavPeakBlocksAdmitWholeWindowAndBoundsWithoutPartialOutput() {
+    const mono = Crypto.HexDecodeBytes("ffff0080ff7f000000");
+    const peaks = wav.peak_blocks_pcm16(mono, 0, 4, 1, 3, 2, 4);
+    Assert(peaks.ok && peaks.channels == 1 && peaks.blocks.Len() == 2);
+    AssertEq(peaks.blocks.Get(0).left_minimum, -32768);
+    AssertEq(peaks.blocks.Get(0).left_maximum, 32767);
+    AssertEq(peaks.blocks.Get(0).right_minimum, 0);
+    AssertEq(peaks.blocks.Get(1).left_minimum, 0);
+    AssertEq(peaks.blocks.Get(1).frames, 1);
+    Assert(wav.peak_blocks_pcm16(mono, mono.Len(), 0, 1, 1, 0, 0).ok);
+    const fail = wav.peak_blocks_pcm16(mono, 0, 4, 1, 3, 1, 4);
+    Assert(!fail.ok && fail.code == "block_limit" && fail.blocks.Len() == 0 && fail.channels == 0);
+    AssertEq(wav.peak_blocks_pcm16(mono, 0, 4, 1, 3, 2, 3).code, "frame_limit");
+    AssertEq(wav.peak_blocks_pcm16(mono, 2, 4, 1, 3, 2, 4).code, "invalid_window");
+    AssertEq(wav.peak_blocks_pcm16(mono, -1, 4, 1, 3, 2, 4).code, "invalid_window");
+    AssertEq(wav.peak_blocks_pcm16(mono, 0, 2147483647, 2, 2147483647, 1, 2147483647).code, "invalid_window");
+    AssertEq(wav.peak_blocks_pcm16(mono, 0, -1, 1, 3, 2, 4).code, "invalid_frames");
+    AssertEq(wav.peak_blocks_pcm16(mono, 0, 4, 3, 3, 2, 4).code, "unsupported_format");
+    AssertEq(wav.peak_blocks_pcm16(mono, 0, 4, 1, 0, 2, 4).code, "invalid_limit");
+    AssertEq(wav.peak_blocks_pcm16(mono, 0, 4, 1, 3, 65537, 4).code, "invalid_limit");
+    const widest = wav.peak_blocks_pcm16(mono, 0, 4, 1, 2147483647, 1, 2147483647);
+    Assert(widest.ok && widest.blocks.Len() == 1 && widest.blocks.Get(0).frames == 4);
+}

@@ -56,3 +56,14 @@ fn main() {
 成功复制各帧的选定样本到同一份最终输出缓冲，不分配片段大小的临时 PCM。样本的两个原字节和采样率不变，输出是独立的标准 PCM16 单声道 WAVE，不保留输入的附加块。不修改或长期持有输入；调用期间不得从其他任务修改它。空片段只写头，不读取样本。此接口不做混音、转换或播放。
 
 新增内置导入名 `wav`。如已有同名外部依赖，修改 `wang.toml` 的依赖键并同步更新导入和限定名。[Windows x64 局部证据](../openspec/changes/exchange-bounded-pcm16-wave/verification.md)，未验其他平台或 Wasm。
+
+## Bounded raw PCM16 waveform peak blocks
+
+`peak_blocks_pcm16(pcm, offset, frame_count, channels, frames_per_block, max_blocks, max_frames) -> Peaks` summarizes a caller-owned interleaved little-endian signed PCM16 window for an audio-asset editor/preview. It takes raw PCM, not an entire WAVE file; callers can use a checked WAVE layout and select a frame window or supply a bounded raw page from their own reader. It never decodes compressed audio, plays audio, or copies the sample window.
+
+- Mono (1) and stereo (2) supported. offset is a byte offset; frame_count is the number of complete frames to read, not bytes. Nonnegative max_frames bounds scan work, frames_per_block must be positive, max_blocks is 0..65,536. The entire source range and exact number of output blocks are admitted before scanning, with division-based range checks before multiplication so oversized int32 arguments cannot wrap. Zero frames may point to the end of a source buffer and yield an empty list.
+- Each block contains its zero-based frame_offset relative to the selected window, the actual frames, and exact signed left_minimum/left_maximum/right_minimum/right_maximum values (−32768..32767). Mono right extrema are zero. The last block can have fewer frames; there is no padding, averaging or normalization. The returned blocks are detached metadata, not sample references.
+- `Peaks` success has ok=true, empty code, channels and blocks. Failure has ok=false, channels zero, empty blocks and a code: invalid_limit, unsupported_format, invalid_frames, frame_limit, invalid_window, or block_limit. No partial blocks or source changes are exposed. Caller must not mutate PCM while scanning.
+- The caller chooses page boundaries; block alignment restarts at the page's first frame. Concatenate pages only when block boundaries align as intended, or merge a partial block with its continuation using min/max and frame counts. No stateful file reader, whole-track decode, peak cache format, playback, exact memory or throughput promise.
+
+Focused Mac arm64 acceptance: embedded Wav VM/native each passed 15/15; real CLI source VM, WBC archive and native passed the one scoped raw peak fixture using tiny synthetic numeric samples. No playback, throughput, or other-platform claim.
