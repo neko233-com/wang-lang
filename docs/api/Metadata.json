@@ -1826,6 +1826,292 @@
         "summary": "将有界原始 PCM16 窗口汇总为精确有符号极值。",
         "details": "扫描前预检声道、完整帧范围、帧预算及块数。最终短块不填充，仅分离元数据；不提供 WAVE 全文件解码、播放或吞吐保证。"
       }
+    },
+    {
+      "id": "fs::VirtualAssetIndex",
+      "en": {
+        "summary": "Detached bounded lexical asset index.",
+        "details": "Factory result pairs canonical GUIDs with normalized keys in original input order; use lookup_guid for binary search. No disk access or cross-version serialization ABI."
+      },
+      "zh-CN": {
+        "summary": "分离的有界词法资源索引。",
+        "details": "工厂结果按输入顺序配对规范 GUID 与归一化键；通过 lookup_guid 二分查询。不访问磁盘，不承诺跨版本序列化 ABI。"
+      }
+    },
+    {
+      "id": "fs::VirtualAssetIndex.at",
+      "en": {
+        "summary": "Original failing input ordinal.",
+        "details": "Zero-based member ordinal for a localized failure; -1 on success or nonlocalized error."
+      },
+      "zh-CN": {
+        "summary": "失败项的原始输入位置。",
+        "details": "可定位失败时为从零计数的成员位置；成功或无法定位错误时为 -1。"
+      }
+    },
+    {
+      "id": "fs::VirtualAssetIndex.code",
+      "en": {
+        "summary": "Stable error code.",
+        "details": "Empty on success; distinguishes path, GUID count, malformed GUID and duplicate GUID failures."
+      },
+      "zh-CN": {
+        "summary": "稳定错误码。",
+        "details": "成功时为空；区分路径、GUID 数量、无效 GUID 与 GUID 重复错误。"
+      }
+    },
+    {
+      "id": "fs::VirtualAssetIndex.guids",
+      "en": {
+        "summary": "Canonical GUIDs in original order.",
+        "details": "Readonly detached list of 32 lowercase hex digits per valid resource, empty on failure."
+      },
+      "zh-CN": {
+        "summary": "按原始顺序保存规范 GUID。",
+        "details": "只读分离列表，每个合法资源为 32 位小写十六进制；失败时为空。"
+      }
+    },
+    {
+      "id": "fs::VirtualAssetIndex.keys",
+      "en": {
+        "summary": "Normalized virtual keys in original order.",
+        "details": "Original normalized spelling is retained; ASCII case consistency checks collisions without rewriting identity. Empty on failure."
+      },
+      "zh-CN": {
+        "summary": "按原始顺序保存归一化虚拟键。",
+        "details": "保留归一化后的原始拼写；ASCII 大小写一致性检查冲突，不重写标识。失败时为空。"
+      }
+    },
+    {
+      "id": "fs::VirtualAssetIndex.lookup_guid(string)",
+      "en": {
+        "summary": "Look up an opaque canonical GUID.",
+        "details": "Accept nonnil 32/36 hex forms, binary search successful factory index and return original ordinal/key. No filesystem lookup or general forged-index validation."
+      },
+      "zh-CN": {
+        "summary": "按不透明规范 GUID 查询。",
+        "details": "接受非零 32/36 位十六进制格式，在成功工厂索引中二分查找，返回原始位置与键。不访问文件系统，不负责一般伪造索引验证。"
+      }
+    },
+    {
+      "id": "fs::VirtualAssetIndex.ok",
+      "en": {
+        "summary": "Whether the whole index was built.",
+        "details": "False exposes no partial GUID/key payload; inspect code and ordinals."
+      },
+      "zh-CN": {
+        "summary": "是否完整构建索引。",
+        "details": "失败不暴露部分 GUID/键结果；查看 code 与位置字段。"
+      }
+    },
+    {
+      "id": "fs::VirtualAssetIndex.other",
+      "en": {
+        "summary": "Original earlier conflicting ordinal.",
+        "details": "Zero-based earlier owner for path/GUID collision, or -1 where unavailable."
+      },
+      "zh-CN": {
+        "summary": "较早发生冲突的原始位置。",
+        "details": "路径或 GUID 冲突时为从零计数的较早所有者位置；不可用时为 -1。"
+      }
+    },
+    {
+      "id": "fs::VirtualAssetIndex.sorted_ordinals",
+      "en": {
+        "summary": "Internal sorted ordinal vector.",
+        "details": "Structurally visible implementation detail, not a stable public serialization ABI or supported caller-built index representation."
+      },
+      "zh-CN": {
+        "summary": "内部排序位置向量。",
+        "details": "结构上可见的实现细节，不是稳定公共序列化 ABI 或受支持的调用者构造索引表示。"
+      }
+    },
+    {
+      "id": "fs::VirtualAssetLookup",
+      "en": {
+        "summary": "Detached GUID lookup result.",
+        "details": "Success has canonical GUID, virtual key and original ordinal; failure has empty strings and at=-1."
+      },
+      "zh-CN": {
+        "summary": "分离的 GUID 查询结果。",
+        "details": "成功包含规范 GUID、虚拟键及原始位置；失败返回空字符串和 at=-1。"
+      }
+    },
+    {
+      "id": "fs::VirtualAssetLookup.at",
+      "en": {
+        "summary": "Original matched member ordinal.",
+        "details": "Zero-based original input order; -1 if lookup failed."
+      },
+      "zh-CN": {
+        "summary": "匹配成员的原始位置。",
+        "details": "从零计数的原始输入顺序；失败时为 -1。"
+      }
+    },
+    {
+      "id": "fs::VirtualAssetLookup.code",
+      "en": {
+        "summary": "Lookup error code.",
+        "details": "Empty on success; invalid_guid, not_found or invalid_index on the documented failure paths."
+      },
+      "zh-CN": {
+        "summary": "查询错误码。",
+        "details": "成功时为空；已说明的失败路径返回 invalid_guid、not_found 或 invalid_index。"
+      }
+    },
+    {
+      "id": "fs::VirtualAssetLookup.guid",
+      "en": {
+        "summary": "Canonical matched GUID.",
+        "details": "32 lowercase ASCII hex digits on success; empty on failure."
+      },
+      "zh-CN": {
+        "summary": "匹配的规范 GUID。",
+        "details": "成功时为 32 位小写 ASCII 十六进制；失败时为空。"
+      }
+    },
+    {
+      "id": "fs::VirtualAssetLookup.key",
+      "en": {
+        "summary": "Normalized virtual key of matched asset.",
+        "details": "Original normalized spelling, not a host filesystem path authorization. Empty on failure."
+      },
+      "zh-CN": {
+        "summary": "匹配资源的归一化虚拟键。",
+        "details": "保留归一化原始拼写，并非主机文件系统路径授权；失败时为空。"
+      }
+    },
+    {
+      "id": "fs::VirtualAssetLookup.ok",
+      "en": {
+        "summary": "Whether a GUID matched.",
+        "details": "False means no usable matched payload."
+      },
+      "zh-CN": {
+        "summary": "是否匹配 GUID。",
+        "details": "失败表示没有可用匹配数据。"
+      }
+    },
+    {
+      "id": "fs::index_virtual_assets(string,ReadOnlyList<string>,ReadOnlyList<string>,int32,int32,int32)",
+      "en": {
+        "summary": "Build bounded lexical GUID-to-resource index.",
+        "details": "Parallel path and GUID lists, strict ASCII case-consistent path validation, nonnil canonical 32/36 hex IDs and duplicate rejection. Preserves original ordinals; no GUID generation, filesystem access, host equivalence or cross-page uniqueness guarantee."
+      },
+      "zh-CN": {
+        "summary": "构建有界词法 GUID 资源索引。",
+        "details": "路径与 GUID 列表等长，严格 ASCII 大小写一致路径检查，非零规范 32/36 位十六进制标识并拒绝重复。保留原始位置；不生成 GUID、不访问文件系统、不承诺主机等价或跨页唯一。"
+      }
+    },
+    {
+      "id": "soa::int32_column_window(Int32Layout,int32,int32,int32,int32)",
+      "en": {
+        "summary": "Validate a descriptor-only column byte window.",
+        "details": "Supply measured actual buffer byte length; validates full shape and half-open in-column range. Returns offsets, never a buffer reference; invalid input panics/fails closed."
+      },
+      "zh-CN": {
+        "summary": "校验仅描述符的一列字节窗口。",
+        "details": "传入实测缓冲区字节数，检查完整形状与列内半开区间。返回偏移，不返回缓冲区引用；无效输入报错并拒绝。"
+      }
+    },
+    {
+      "id": "soa::int32_get(Int32Layout,var bytes,int32,int32)",
+      "en": {
+        "summary": "Read one signed packed int32 from an exclusive owner scope.",
+        "details": "Validates full shape and column/row. Using var bytes even for scalar reads preserves proven owner eligibility for subsequent scoped mutation; no retained alias."
+      },
+      "zh-CN": {
+        "summary": "在独占所有者作用域读取一个打包有符号 int32。",
+        "details": "校验完整形状、列和行；标量读取也使用 var bytes，以保留后续作用域修改的已证明所有权资格。不保留别名。"
+      }
+    },
+    {
+      "id": "soa::int32_is_ordered_rows(Int32Layout,var bytes,int32,int32,int32,int32,bool)",
+      "en": {
+        "summary": "Validate a complete row-index permutation in requested order.",
+        "details": "Checks distinct in-range row indices and strict key/row tie order, without mutation. Uses scoped owner, not a retained table alias."
+      },
+      "zh-CN": {
+        "summary": "校验请求排序中的完整行索引排列。",
+        "details": "检查范围内不重复行索引与严格的键/行平局顺序，不修改数据。使用作用域所有者而非保留表别名。"
+      }
+    },
+    {
+      "id": "soa::int32_lower_bound(Int32Layout,var bytes,int32,int32,int32,int32,bool,int32)",
+      "en": {
+        "summary": "Find first insertion slot in a verified ordered window.",
+        "details": "Absolute slot in requested ascending/descending order, validates visited row probes; -1 for invalid range/probe. Use only unchanged verified order, not an arbitrary unsorted buffer."
+      },
+      "zh-CN": {
+        "summary": "在已验证排序窗口查找首个插入位置。",
+        "details": "返回请求升序/降序的绝对位置，检查访问过的行；范围或探查无效返回 -1。仅用于未变更的已验证排序，而非任意无序缓冲区。"
+      }
+    },
+    {
+      "id": "soa::int32_set(Int32Layout,var bytes,int32,int32,int32)",
+      "en": {
+        "summary": "Set one packed signed int32 in the original owner.",
+        "details": "Complete shape and row/column validation before little-endian mutation; no persistent alias or whole-buffer copy. Invalid arguments panic/fail closed."
+      },
+      "zh-CN": {
+        "summary": "设置原所有者缓冲区中的打包有符号 int32。",
+        "details": "小端修改前校验完整形状、行与列；不保留别名，不复制整块缓冲区。无效参数报错并拒绝。"
+      }
+    },
+    {
+      "id": "soa::int32_store4(Int32Layout,var bytes,int32,int32,int32x4)",
+      "en": {
+        "summary": "Store four signed SIMD lanes in a scoped packed column.",
+        "details": "Validate full shape and complete four-row window before writing original bytes. Does not construct table alias or clone the buffer."
+      },
+      "zh-CN": {
+        "summary": "在作用域打包列中存储四个有符号 SIMD 分量。",
+        "details": "写入原始字节前校验完整形状及四行窗口；不构造表别名或克隆缓冲区。"
+      }
+    },
+    {
+      "id": "soa::int32_try_add_scaled(Int32Layout,var bytes,int32,int32,int32,int32,int32)",
+      "en": {
+        "summary": "Update one column with scaled source rows.",
+        "details": "Validates complete shape and windows before writing; same-column alias arithmetic is legal, SIMD prefix/scalar tail follow signed 32-bit wrap. Invalid input returns false without partial writes."
+      },
+      "zh-CN": {
+        "summary": "使用缩放后的源行更新一列。",
+        "details": "写入前检查完整形状和窗口；允许同列运算，SIMD 前缀和标量尾部遵循有符号 32 位回绕。无效输入返回 false 且无部分写入。"
+      }
+    },
+    {
+      "id": "soa::int32_try_fill(Int32Layout,var bytes,int32,int32,int32,int32)",
+      "en": {
+        "summary": "Fill validated rows in an original owner column.",
+        "details": "Validates shape and complete in-column window before any mutation; supports empty end window, SIMD prefix and scalar tail. False leaves buffer unchanged."
+      },
+      "zh-CN": {
+        "summary": "填充原所有者列内已校验的行。",
+        "details": "修改前校验形状和完整列内窗口；允许列末空窗口，使用 SIMD 前缀及标量尾部。返回 false 时缓冲区不变。"
+      }
+    },
+    {
+      "id": "soa::int32_try_order_rows(Int32Layout,var bytes,int32,int32,int32,int32,bool)",
+      "en": {
+        "summary": "Write a stable absolute row index column.",
+        "details": "Validates shape, distinct key/destination columns and row range before writing. Orders by key and original row tie-break, only modifies index window, no whole-buffer clone."
+      },
+      "zh-CN": {
+        "summary": "写入稳定的绝对行索引列。",
+        "details": "写入前校验形状、不相同的键列和目标列及行范围；按键和原始行解决平局，只修改索引窗口，不克隆整块缓冲区。"
+      }
+    },
+    {
+      "id": "soa::int32_upper_bound(Int32Layout,var bytes,int32,int32,int32,int32,bool,int32)",
+      "en": {
+        "summary": "Find slot after equal keys in a verified ordered window.",
+        "details": "Absolute slot in requested order, validates visited row probes; -1 for invalid range/probe. Does not revalidate all unvisited slots."
+      },
+      "zh-CN": {
+        "summary": "在已验证排序窗口查找相等键之后的位置。",
+        "details": "返回请求排序的绝对位置，校验访问过的行；范围或探查无效返回 -1。不重新校验所有未访问位置。"
+      }
     }
   ]
 }
