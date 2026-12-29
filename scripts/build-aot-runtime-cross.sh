@@ -63,7 +63,7 @@ common=(
 
 clang "${common[@]}" -c "$src/runtime.c" -o "$tmp/runtime-fs-x64-windows.obj"
 clang "${common[@]}" -DWANG_TYPES_SOURCE_MARKER="$marker" \
-    -c "$src/runtime_types.c" -o "$tmp/runtime-types-x64-windows.obj"
+    -std=c11 -c "$src/runtime_types_windows.c" -o "$tmp/runtime-types-x64-windows.obj"
 clang "${common[@]}" -std=c11 -c "$src/sync_runtime.c" -o "$tmp/runtime-sync-x64-windows.obj"
 clang "${common[@]}" -c "$src/log_runtime.c" -o "$tmp/runtime-log-x64-windows.obj"
 clang --target=x86_64-pc-windows-msvc -c "$src/chkstk.gnu.s" -o "$tmp/chkstk.obj"

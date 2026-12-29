@@ -8123,6 +8123,14 @@ impl Checker {
                     if valid{ret}else{Type::Error}
                 }
             }
+            "Sys.MsiAuthoringDatabase" => {
+                let expected=[Type::Bytes,Type::Str];
+                if args.len()!=2 {simple(self,args,&expected,Type::Error)} else {
+                    let mut valid=true;
+                    for(arg,ty)in args.iter().zip(expected){let actual=self.check_expr(arg,None);if actual!=ty {if !actual.is_error(){self.error_code(module,arg.span,"E_MSI_AUTHORING_TYPE","typed MSI authoring requires exact owned bytes and scratch-root string");}valid=false;}}
+                    if valid{Type::InlineSum(InlineSum::Result(SumPayload::OwnedBytes,SumPayload::OwnedStr))}else{Type::Error}
+                }
+            }
             "Sys.GuiSurfaceOpen" | "Sys.GuiSubmitFrame" | "Sys.GuiReadback" | "Sys.GuiSurfaceClose" => {
                 let i32ty=Type::Int(IntTy::I32);let i64ty=Type::Int(IntTy::I64);
                 let (expected,payload)=match name {

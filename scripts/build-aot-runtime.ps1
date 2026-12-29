@@ -42,7 +42,7 @@ $sources = @(
         Object = Join-Path $assetDir 'runtime-fs-x64-windows.obj'
     }
 )
-$typesSource = Join-Path $srcDir 'runtime_types.c'
+$typesSource = Join-Path $srcDir 'runtime_types_windows.c'
 if (Test-Path -LiteralPath $typesSource) {
     $sources += [pscustomobject]@{
         Source = $typesSource
@@ -66,7 +66,7 @@ if (Test-Path -LiteralPath $logSource) {
 
 if ($PSCmdlet.ParameterSetName -eq 'Types') {
     $sources = @($sources | Where-Object { $_.Source -eq $typesSource })
-    if (!$TypesOnly -or $sources.Count -ne 1) { throw 'TypesOnly requires runtime_types.c.' }
+    if (!$TypesOnly -or $sources.Count -ne 1) { throw 'TypesOnly requires runtime_types_windows.c.' }
 }
 
 # Same wire format as build_support/windows_types.rs: each listed filename and
@@ -88,7 +88,7 @@ function Get-TypesMarker {
             $hash.AppendData([BitConverter]::GetBytes([uint64]$data.Length))
             $hash.AppendData($data)
         }
-        if (!$seen.Contains('runtime_types.c')) { throw 'Missing runtime_types.c in Windows types input list.' }
+        if (!$seen.Contains('runtime_types.c') -or !$seen.Contains('runtime_types_windows.c')) { throw 'Missing base or wrapper in Windows types input list.' }
         return 'wang_types_input_v1_' + [Convert]::ToHexString($hash.GetHashAndReset()).ToLowerInvariant()
     } finally {
         $hash.Dispose()
@@ -222,12 +222,12 @@ function Build-Types($entry) {
             # Match the freestanding type lane. No system headers, SDK, CRT
             # or full-runtime assembly step is required to refresh this object.
             $flags = @('--target=x86_64-pc-windows-msvc','-O2','-ffunction-sections','-fdata-sections',
-                '-ffreestanding','-fno-stack-protector','-DWANG_FREESTANDING','-Werror=implicit-function-declaration',
+                '-ffreestanding','-fno-stack-protector','-DWANG_FREESTANDING','-std=c11','-Werror=implicit-function-declaration',
                 "-DWANG_TYPES_SOURCE_MARKER=$marker",'-c',$entry.Source,'-o',$stage)
             & $clang @flags
             if ($LASTEXITCODE -ne 0) { throw "clang failed for Windows x64 types (exit $LASTEXITCODE)" }
         } else {
-            Invoke-RuntimeCompiler $inputFile "$clFlags /DWANG_TYPES_SOURCE_MARKER=$marker"
+            Invoke-RuntimeCompiler $inputFile "$clFlags /std:c11 /DWANG_TYPES_SOURCE_MARKER=$marker"
         }
         $size = (Get-Item -LiteralPath $stage -Force).Length
         if ($size -lt 20 -or $size -gt 16MB) { throw 'Invalid Windows types object size.' }

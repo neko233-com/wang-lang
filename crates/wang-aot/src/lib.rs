@@ -50,6 +50,7 @@ mod linker;
 mod elf_stock;
 mod secure_stock_abi;
 mod gui_stock_abi;
+mod msi_stock_abi;
 #[cfg(test)]
 #[path="../build_support/secure_stock_asset.rs"]
 mod secure_stock_asset_test;
@@ -2335,6 +2336,9 @@ impl<'a> AotCompiler<'a> {
     fn hosted_import(&mut self, symbol: &str, params: &[ClType], returns: &[ClType]) -> Result<RuntimeId, String> {
         if secure_stock_abi::expected_arity(symbol).is_some() && !secure_stock_abi::matches_physical(symbol,params,returns) {
             return Err(format!("official secure provider ABI signature mismatch: {symbol}"));
+        }
+        if msi_stock_abi::expected_arity(symbol).is_some() && !msi_stock_abi::matches_physical(symbol,params,returns) {
+            return Err(format!("official MSI provider ABI signature mismatch: {symbol}"));
         }
         if gui_stock_abi::expected_arity(symbol).is_some() && !gui_stock_abi::matches_physical(symbol,params,returns) {
             return Err(format!("official GUI provider ABI signature mismatch: {symbol}"));
@@ -8305,6 +8309,13 @@ fn map_method(
             let entry=self.hosted_import("wang_posix_private_reader",&[types::I64;3],&[types::I64])?;
             return self.call_runtime(builder,entry,&[op,values[0],maximum]).ok_or_else(||"invalid private held reader operation".into());
         }
+        if name=="Sys.MsiAuthoringDatabase" {
+            if !self.stock_no_external_ffi||!targets::is_win64_msvc(self.module.isa().triple()){return Err(MSI_NATIVE_UNSUPPORTED.into());}
+            if args.len()!=2||self.expr_type(args[0].id)?!=Type::Bytes||self.expr_type(args[1].id)?!=Type::Str{return Err("invalid MSI provider exact argument type".into());}
+            let values=self.eval_args(builder,state,args)?;
+            let entry=self.hosted_import("wang_msi_authoring_database",&[types::I64;2],&[types::I64])?;
+            return self.call_runtime(builder,entry,&values).ok_or_else(||"invalid MSI provider result".into());
+        }
         if matches!(name,"Sys.GuiSurfaceOpen"|"Sys.GuiSubmitFrame"|"Sys.GuiReadback"|"Sys.GuiSurfaceClose") {
             if !self.stock_no_external_ffi||!targets::is_stock_apple(self.module.isa().triple()){return Err(GUI_NATIVE_UNSUPPORTED.into());}
             let i32ty=Type::Int(wang_core::types::IntTy::I32);let i64ty=Type::Int(wang_core::types::IntTy::I64);
@@ -10465,7 +10476,12 @@ fn require_ed25519_native_target(program:&CheckedProject,stock_secure:bool)->Res
     Ok(())
 }
 
-fn require_stock_official_provider(object:&[u8],stock_linux:bool,stock_apple:bool)->Result<(),AotError>{
+const MSI_NATIVE_UNSUPPORTED:&str="Sys.MsiAuthoringDatabase is only available for CWANG=0 Windows x64 MSVC; no fallback";
+fn require_msi_native_target(program:&CheckedProject,stock_win:bool)->Result<(),AotError>{
+    if !stock_win&&program.resolutions.iter().any(|r|matches!(r,Res::Builtin{name} if name=="Sys.MsiAuthoringDatabase")){return Err(AotError::unsupported(MSI_NATIVE_UNSUPPORTED));}Ok(())
+}
+fn require_stock_official_provider(object:&[u8],stock_linux:bool,stock_apple:bool,stock_win:bool)->Result<(),AotError>{
+    if msi_stock_abi::provider_imports(object).map_err(AotError::unsupported)?&&!stock_win{return Err(AotError::unsupported(MSI_NATIVE_UNSUPPORTED));}
     let gui=gui_stock_abi::provider_imports(object).map_err(AotError::unsupported)?;
     if gui{if !stock_apple{return Err(AotError::unsupported(GUI_NATIVE_UNSUPPORTED));}if elf_stock::official_provider_imports(object).map_err(AotError::unsupported)?{return Err(AotError::unsupported("combined GUI and secure stock provider is not bundled; no fallback"));}if let Some(e)=linker::APPLE_GUI_STOCK_VALIDATION_ERROR{return Err(AotError::unsupported(format!("CWANG=0 GUI provider asset invalid: {e}")));}}
 
@@ -10514,6 +10530,8 @@ fn build_bin_impl_symbols(
     let stock_apple=mode==targets::CwangMode::Stock && targets::is_stock_apple(&triple);
     require_ed25519_native_target(&build.program,stock_linux||stock_apple)?;
     require_gui_native_target(&build.program,stock_apple)?;
+    let stock_win=mode==targets::CwangMode::Stock&&targets::is_win64_msvc(&triple);
+    require_msi_native_target(&build.program,stock_win)?;
     let stock_ffi=mode==targets::CwangMode::Stock;
     if stock_ffi && cache.is_some() {return Err(AotError::unsupported("CWANG=0 incremental native cache is not mode-keyed; use a cold build"));}
     let selected=triple.to_string();
@@ -10582,7 +10600,7 @@ fn build_bin_impl_symbols(
             (product, false)
         }
     };
-    if stock_ffi {require_stock_official_provider(&object,stock_linux,stock_apple)?;}
+    if stock_ffi {require_stock_official_provider(&object,stock_linux,stock_apple,stock_win)?;}
     if let Some(labels) = private_labels {
         if hit {
             return Err(AotError::unsupported(private_symbols::UNSUPPORTED));
@@ -10778,13 +10796,15 @@ fn build_selected_tests_impl(
     let stock_apple=mode==targets::CwangMode::Stock && targets::is_stock_apple(&triple);
     require_ed25519_native_target(&build.program,stock_linux||stock_apple)?;
     require_gui_native_target(&build.program,stock_apple)?;
+    let stock_win=mode==targets::CwangMode::Stock&&targets::is_win64_msvc(&triple);
+    require_msi_native_target(&build.program,stock_win)?;
     let target=triple.to_string();
     let mut compiler = AotCompiler::new(build, false, (stock_linux||stock_apple).then_some(target.as_str()), entries, false)
         .map_err(AotError::unsupported)?;
     compiler.stock_no_external_ffi=mode==targets::CwangMode::Stock;
     let self_link_win64 = compiler.self_link_win64;
     let (object, _, whm) = compiler.compile().map_err(AotError::unsupported)?;
-    if mode==targets::CwangMode::Stock {require_stock_official_provider(&object,stock_linux,stock_apple)?;}
+    if mode==targets::CwangMode::Stock {require_stock_official_provider(&object,stock_linux,stock_apple,stock_win)?;}
     if std::env::var_os("WANG_AOT_TIMING").is_some() {
         eprintln!("[timing] native-test-codegen-us={}", test_codegen_started.elapsed().as_micros());
     }

@@ -7571,7 +7571,7 @@ fn sys_call_native_values(
             // VM provider not installed: explicit typed Unsupported, never raw FFI.
             "Sys.GuiSurfaceOpen" => Ok(fs_reader_i64_value(Err("Unsupported"))),
             "Sys.GuiSubmitFrame" | "Sys.GuiSurfaceClose" => Ok(fs_reader_bool_value(Err("Unsupported"))),
-            "Sys.GuiReadback" => Ok(fs_range_value(Err("Unsupported"))),
+            "Sys.GuiReadback" | "Sys.MsiAuthoringDatabase" => Ok(fs_range_value(Err("Unsupported"))),
             "Sys.FsOpenByteReader" => {
                 let result = (|| -> Result<i64, SysErr> {
                     let input = arg_str(0)?;
@@ -8319,7 +8319,7 @@ fn sys_call_wasm<H: Host>(
     match op {
         "Sys.GuiSurfaceOpen" => Ok(fs_reader_i64_value(Err("Unsupported"))),
         "Sys.GuiSubmitFrame" | "Sys.GuiSurfaceClose" => Ok(fs_reader_bool_value(Err("Unsupported"))),
-        "Sys.GuiReadback" => Ok(fs_range_value(Err("Unsupported"))),
+        "Sys.GuiReadback" | "Sys.MsiAuthoringDatabase" => Ok(fs_range_value(Err("Unsupported"))),
         "Sys.FsOpenByteReader" | "Sys.FsByteReaderSize" | "Sys.FsOpenNewByteWriter" | "Sys.FsAppendByteWriter" => Ok(fs_reader_i64_value(Err("Unsupported"))),
         "Sys.FsAbortByteWriter" => Ok(fs_reader_bool_value(Err("Unsupported"))),
         "Sys.FsCommitByteWriter" => Ok(sys_err_value("Unsupported",String::new(),String::new())),

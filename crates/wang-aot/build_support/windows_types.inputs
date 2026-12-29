@@ -1,4 +1,8 @@
 runtime_types.c
+runtime_types_windows.c
+msi_authoring_request.h
+msi_authoring_database.h
+msi_authoring_windows.inc
 bytes_runtime.inc
 compress_runtime.inc
 dense_list_runtime.inc

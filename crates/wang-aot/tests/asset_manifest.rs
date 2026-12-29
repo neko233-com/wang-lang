@@ -153,7 +153,7 @@ fn windows_types_list_covers_the_local_includes_in_this_translation_unit() {
     let inputs = fs::read_to_string(manifest.join("build_support/windows_types.inputs")).unwrap();
     let listed = inputs.lines().collect::<std::collections::BTreeSet<_>>();
     let mut reachable = std::collections::BTreeSet::new();
-    let mut pending = vec!["runtime_types.c".to_owned()];
+    let mut pending = vec!["runtime_types_windows.c".to_owned()];
     while let Some(name) = pending.pop() {
         if !reachable.insert(name.clone()) {
             continue;

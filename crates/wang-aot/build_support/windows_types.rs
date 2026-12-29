@@ -30,8 +30,8 @@ pub fn marker(src: &Path, list: &Path) -> Result<String, String> {
             hash.update(field);
         }
     }
-    if !seen.contains("runtime_types.c") {
-        return Err("Windows types input list must include runtime_types.c".into());
+    if !seen.contains("runtime_types.c") || !seen.contains("runtime_types_windows.c") {
+        return Err("Windows types input list must include runtime_types.c and runtime_types_windows.c".into());
     }
     Ok(format!("{PREFIX}{:x}", hash.finalize()))
 }
