@@ -6,6 +6,15 @@ C compiler, linker, SDK, Zig, Rust toolchain, third-party dynamic library or
 tool download. Operating-system ABI calls are not external C adapters.
 The current implementation has **experimental/native scope limits**, not full all-platform or production security sign-off.
 
+Git is an explicitly permitted source-acquisition tool, not a native code
+compiler or linker. An explicitly declared Git dependency may use configured
+installed Git under CWANG=0, with the existing exact URL/commit/lock, cache
+custody and isolated-auth checks. Never auto-install Git or relax source
+verification. A dependency-free local build requires no Git; its clean gate
+continues denying arbitrary external exec and network. An installed-dependency
+gate may separately allow only the configured Git acquisition process/network
+as needed; it still denies external compilers, linkers, SDKs and tool download.
+
 The owner's default **verification** policy is already explicit `CWANG=0`
 and unset is equivalent to explicit stock0. Do not use hosted fallback or
 `CWANG=1` to obtain a stock pass. A missing provider is a default-gate
