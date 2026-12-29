@@ -39,6 +39,7 @@ mod native_release_publish;
 mod private_symbol_build;
 mod native_test;
 mod package_graph;
+mod cache_info;
 #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
 mod module_trust;
 #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
@@ -624,6 +625,11 @@ enum Command {
         #[arg(long, default_value = ".")]
         project: PathBuf,
     },
+    /// Inspect the configured shared package cache without deleting anything.
+    Cache {
+        #[command(subcommand)]
+        command: cache_info::Command,
+    },
     /// Remove build artifacts.
     Clean {
         #[arg(default_value = ".")]
@@ -1031,6 +1037,7 @@ fn main() {
             path,
             project,
         } => cmd_add(&project, &name, git, tag, path),
+        Command::Cache { command } => return cache_info::run(command),
         Command::Clean { path } => cmd_clean(&path),
         Command::Actions { action } => actions::run(action),
         Command::Docker { action } => match action {

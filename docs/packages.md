@@ -260,6 +260,16 @@ commit = "..."
 - 离线环境：先备好所需缓存和锁定提交，使用普通 `wang get` 或直接装载；离线还原不是显式更新。
 - 清理：`wang clean` 只删工程内的 `build/` 与 `dist/`，**不碰包缓存**；要清缓存需手动删除 `<WANG_HOME>/pkg/` 下对应目录。
 
+只读盘点共享包缓存：
+
+```sh
+wang cache inspect --json
+wang cache inspect --json --max-slots 128 --max-nodes 50000
+```
+
+输出单个 `wang-cache-inspect/1` JSON。使用实际配置的 `WANG_HOME/pkg`，列出普通顶层缓存目录及 `installed-v1` 下各独立 generation；类型仅按目录名识别，不代表已校验 Git checkout。逐文件只读元数据，`logical_bytes_seen` 是已观察的逻辑长度总和（硬链接按目录项重复计数，稀疏文件按逻辑长度），**不是磁盘真实占用/释放估算**。不读取内容、不访问 URL、不启动 Git、不修改或删除任何文件。默认最多 256 条目、100000 个已检查目录项；允许 1–4096/1–1000000，目录深度上限 64。达限时 `truncated=true`，链接、reparse point、非普通文件、Unix 跨设备目录、深度及 I/O 跳过均计数；任何跳过、溢出或截断令 `complete=false`。正常缺失缓存返回空盘点，不创建目录；直接重定向的 pkg 根明确拒绝。盘点用于安静的本机私有缓存，不是抵御恶意并发路径替换的沙箱；截断的部分观察不保证目录迭代顺序。所有路径仅供查看，`safe_to_delete=null`，不知道其他项目是否仍引用同一快照，不推荐自动删缓存。
+
+
 ## 5. 版本策略与 tag 漂移
 
 - 解析时读取工程根 `wang.lock`：对 `git` 依赖，若 lock 中记录了同名、同 URL 的 `commit`，必须把缓存 checkout 到该 commit 才允许编译。
