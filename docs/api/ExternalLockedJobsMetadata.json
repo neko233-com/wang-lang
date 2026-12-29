@@ -1,0 +1,137 @@
+{
+  "format": "wang-api-metadata/1",
+  "entries": [
+    {
+      "id": "wang-jobs-redis::class:Outcome",
+      "en": {
+        "summary": "Typed job operation receipt.",
+        "details": "Ok/Claimed/UnknownOutcome/Code; claimed includes exact key/payload/token, attempts and server expiry. Empty differs from unknown; tokens decimal fencing identities, not credentials. Unknown never automatically replay."
+      },
+      "zh-CN": {
+        "summary": "类型作业操作回执。",
+        "details": "Ok/Claimed/UnknownOutcome/Code；租用返回精确键/负载/令牌、尝试及服务端截止。空区别未知；令牌为十进制围栏身份，非凭据。未知不自动重放。"
+      }
+    },
+    {
+      "id": "wang-jobs-redis::class:Store",
+      "en": {
+        "summary": "Validated scoped Redis job queue policy descriptor.",
+        "details": "Namespace, capacity, max attempts, timeout and Ok; construct via NewStoreBounded. Do not externally mutate backing policy or reserved keys; all callers agree config."
+      },
+      "zh-CN": {
+        "summary": "已校验作用域 Redis 作业队列策略描述符。",
+        "details": "包含命名空间、容量、最大尝试、超时及 Ok；通过 NewStoreBounded 构造。勿外部变更后端策略或保留键，调用方配置一致。"
+      }
+    },
+    {
+      "id": "wang-jobs-redis::function:Ack",
+      "en": {
+        "summary": "Acknowledge exact current unexpired Redis lease.",
+        "details": "Requires current key/token; expiry or replacement refuses. Server script error may be partial writes, unknown closes; never retry blindly."
+      },
+      "zh-CN": {
+        "summary": "确认当前精确未过期 Redis 租约。",
+        "details": "要求当前键/令牌；到期或替换拒绝。服务端脚本错误可能部分写入，不确定关闭，不盲目重试。"
+      }
+    },
+    {
+      "id": "wang-jobs-redis::function:Claim",
+      "en": {
+        "summary": "Claim earliest ready Redis job with bounded expiry maintenance.",
+        "details": "Lease1ms–24h, refresh at most64 expired leases then earliest due/lexical key tie. More expiry returns maintenance; empty known Claimed=false. Exact increasing fence token; downstream enforcement, no exactly-once."
+      },
+      "zh-CN": {
+        "summary": "有界刷新过期后租用最早可执行 Redis 任务。",
+        "details": "租约1毫秒–24小时，最多刷新64条到期后选择最早/同时间键字典序。更多过期返回 maintenance；空队列明确 Claimed=false。精确递增围栏，下游强制，无恰好一次。"
+      }
+    },
+    {
+      "id": "wang-jobs-redis::function:Enqueue",
+      "en": {
+        "summary": "Atomically enqueue same-key idempotent Redis task.",
+        "details": "Key1–128 safe ASCII, UTF8 payload≤16KiB, delay0–7days. Same payload duplicate, different conflict; terminal retains capacity until Forget. Unknown script/transport outcome closes, no automatic replay."
+      },
+      "zh-CN": {
+        "summary": "原子加入同键幂等 Redis 任务。",
+        "details": "键1–128安全ASCII、UTF-8负载≤16 KiB、延迟0–7天。相同负载重复、不同冲突；终态至 Forget 保留容量。脚本/传输未知关闭，不自动重放。"
+      }
+    },
+    {
+      "id": "wang-jobs-redis::function:Forget",
+      "en": {
+        "summary": "Forget terminal Redis job and free its capacity/key.",
+        "details": "Completed/Failed only; persistent queue fencing counter retained. Single-primary store with scoped keys; crash durability depends on deployment, no auto replay."
+      },
+      "zh-CN": {
+        "summary": "忘记终态 Redis 任务，释放容量/键。",
+        "details": "仅 Completed/Failed；保留持久队列围栏计数。单主作用域键存储，崩溃持久性取决部署，不自动重放。"
+      }
+    },
+    {
+      "id": "wang-jobs-redis::function:Invoke",
+      "en": {
+        "summary": "Internal fixed job script transport adapter.",
+        "details": "Per-operation wrappers perform typed validation; Invoke parses known result shapes and delegates only fixed Redis capability. Do not expose raw operation strings to callers or bypass typed Enqueue/Claim/Ack/Nack/Renew/Forget."
+      },
+      "zh-CN": {
+        "summary": "内部固定作业脚本传输适配器。",
+        "details": "各操作包装执行类型校验；Invoke 解析已知结果形状并委托固定 Redis 能力。勿向调用者暴露原始操作字符串或绕过类型化 Enqueue/Claim/Ack/Nack/Renew/Forget。"
+      }
+    },
+    {
+      "id": "wang-jobs-redis::function:Nack",
+      "en": {
+        "summary": "Schedule explicit retry for current Redis lease.",
+        "details": "Requires current unexpired token; retry delay0–7days or terminal Failed at attempt limit. No auto backoff/replay; unknown close."
+      },
+      "zh-CN": {
+        "summary": "为当前 Redis 租约安排显式重试。",
+        "details": "要求当前未过期令牌；重试延迟0–7天，尝试达限进入 Failed。无自动退避/重放，不确定关闭。"
+      }
+    },
+    {
+      "id": "wang-jobs-redis::function:NewStore",
+      "en": {
+        "summary": "Validate a scoped Redis queue with default dispatch deadline.",
+        "details": "Namespace1–96 safe ASCII, capacity1–4096, attempts1–1000, default5000ms; no network until operation. Reserve backing keys and use identical configuration across callers."
+      },
+      "zh-CN": {
+        "summary": "以默认派发期限校验作用域 Redis 队列。",
+        "details": "命名空间1–96安全ASCII、容量1–4096、尝试1–1000，默认5000毫秒；实际操作前不联网。专用后端键，全调用方配置一致。"
+      }
+    },
+    {
+      "id": "wang-jobs-redis::function:NewStoreBounded",
+      "en": {
+        "summary": "Validate queue policy with explicit bounded deadline.",
+        "details": "Same scoped queue config, timeout1–60000ms; checks locally, no contact. One idle single-owner trusted Redis connection per operation; no remote TLS or quorum claim."
+      },
+      "zh-CN": {
+        "summary": "按显式有界截止时间校验队列策略。",
+        "details": "同一作用域队列配置，超时1–60000毫秒；本地校验不联网。每操作用独立空闲单所有者可信 Redis 连接，不保证远程TLS或仲裁。"
+      }
+    },
+    {
+      "id": "wang-jobs-redis::function:Renew",
+      "en": {
+        "summary": "Extend exact Redis lease without shortening expiry.",
+        "details": "Current unexpired token, lease1ms–24h, preserves attempts/token and rejects shortening absolute server expiry. Server time observed monotonically; unknown close."
+      },
+      "zh-CN": {
+        "summary": "延长精确 Redis 租约且不缩短有效期。",
+        "details": "当前未过期令牌，租约1毫秒–24小时，保留尝试及令牌，拒绝缩短绝对服务端截止时间。服务端时间单调观察；未知关闭。"
+      }
+    },
+    {
+      "id": "wang-jobs-redis::function:ValidToken",
+      "en": {
+        "summary": "Internal bounded exact fence token syntax check.",
+        "details": "Positive canonical int64 decimal text, no leading zero/overflow; validates format only, not current lease ownership or authorization."
+      },
+      "zh-CN": {
+        "summary": "内部有界精确围栏令牌语法检查。",
+        "details": "正规范 int64 十进制文本，无前导零/溢出；仅校验格式，不证明当前租约所有权或授权。"
+      }
+    }
+  ]
+}

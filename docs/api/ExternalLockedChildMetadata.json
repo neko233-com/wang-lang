@@ -2,6 +2,28 @@
   "format": "wang-api-metadata/1",
   "entries": [
     {
+      "id": "wang-http-https::class:Pipe",
+      "en": {
+        "summary": "Internal verified HTTPS TLS byte-pipe owner.",
+        "details": "Owns socket/config/session and three 16KiB windows, offset/deadline/error state. No stable application use; prefer FetchBytesBounded and don't construct transport handles directly."
+      },
+      "zh-CN": {
+        "summary": "内部已验证 HTTPS TLS 字节管线所有者。",
+        "details": "拥有套接字/配置/会话及三个16 KiB窗口、偏移/截止/错误状态。非稳定应用API，优先 FetchBytesBounded，不直接构造传输句柄。"
+      }
+    },
+    {
+      "id": "wang-http-https::function:Failure",
+      "en": {
+        "summary": "Internal bounded HTTPS failure result constructor.",
+        "details": "Creates no response body/status/headers with TransportOk=false and explicit UnknownOutcome; not a caller proof of external dispatch or authorization."
+      },
+      "zh-CN": {
+        "summary": "内部有界 HTTPS 失败结果构造器。",
+        "details": "创建无正文/状态/头部且 TransportOk=false、显式 UnknownOutcome 的结果；不证明外部派发或授权。"
+      }
+    },
+    {
       "id": "wang-http-https::function:FetchBytesBounded",
       "en": {
         "summary": "Send one native TLS bounded binary HTTPS request.",
@@ -13,6 +35,72 @@
       }
     },
     {
+      "id": "wang-http-https::method:Pipe.Drop",
+      "en": {
+        "summary": "Internal scoped TLS/socket/config cleanup.",
+        "details": "Optional close-notify within deadline, then release only owned session/socket/configs; not general app handle-management API."
+      },
+      "zh-CN": {
+        "summary": "内部作用域 TLS/套接字/配置清理。",
+        "details": "截止内可选 close-notify，随后仅释放自有会话/套接字/配置；非通用应用句柄管理API。"
+      }
+    },
+    {
+      "id": "wang-http-https::method:Pipe.Feed",
+      "en": {
+        "summary": "Internal ciphertext input pump.",
+        "details": "Uses owned bounded input/offsets, verifies exact TLS feed, distinguishes valid close-notify EOF from truncated stream. Not stable API; do not feed arbitrary sessions."
+      },
+      "zh-CN": {
+        "summary": "内部密文字节输入循环。",
+        "details": "使用自有有界输入/偏移，校验精确 TLS 喂入，区分合法 close-notify EOF 和截断。非稳定API，不向任意会话喂入。"
+      }
+    },
+    {
+      "id": "wang-http-https::method:Pipe.Handshake",
+      "en": {
+        "summary": "Internal TLS handshake pump under existing deadline.",
+        "details": "Flush/feed until completed verified TLS status, fail closed on invalid record/status/timeout/EOF. No retries or application dispatch before handshake success."
+      },
+      "zh-CN": {
+        "summary": "内部既定截止时间 TLS 握手循环。",
+        "details": "刷新/喂入直至验证 TLS 完成，非法记录/状态/超时/EOF拒绝。握手成功前无重试或应用派发。"
+      }
+    },
+    {
+      "id": "wang-http-https::method:Pipe.Read",
+      "en": {
+        "summary": "Internal bounded decrypted receive into owned window.",
+        "details": "At most min(16KiB, requested limit), may return 0 on validated close and -2 on error/truncation; never interpret transport loss as successful full response. Not public HTTP body API."
+      },
+      "zh-CN": {
+        "summary": "内部向自有窗口有界解密读取。",
+        "details": "最多 min(16 KiB, 请求上限)，验证关闭可返回0，错误/截断返回-2；不把传输丢失当完整响应成功。非公共 HTTP 正文 API。"
+      }
+    },
+    {
+      "id": "wang-http-https::method:Pipe.WriteAll",
+      "en": {
+        "summary": "Internal full TLS write and flush.",
+        "details": "Writes existing data in ≤16KiB windows within one deadline; partial attempted send failure uncertain, caller must not replay. Use FetchBytesBounded."
+      },
+      "zh-CN": {
+        "summary": "内部完整 TLS 写入和刷新。",
+        "details": "既定截止内按≤16 KiB窗口写入现有数据；尝试部分发送失败不确定，调用方不得重放。使用 FetchBytesBounded。"
+      }
+    },
+    {
+      "id": "wang-mysql-tls::class:SecureTransport",
+      "en": {
+        "summary": "Internal native TLS transport owner, not stable app API.",
+        "details": "Owns one socket/config/session, 16KiB windows, verification and deadline state; mysql root owns packet/transaction policy. Do not construct/mutate or bypass ConnectTlsNative."
+      },
+      "zh-CN": {
+        "summary": "内部原生 TLS 传输所有者，非稳定应用 API。",
+        "details": "拥有单套接字/配置/会话、16 KiB窗口、验证及截止状态；mysql根管理报文/事务策略。勿构造/修改或绕过 ConnectTlsNative。"
+      }
+    },
+    {
       "id": "wang-mysql-tls::function:ConnectTlsNative",
       "en": {
         "summary": "Open verified native Linux x64 static TLS1.3 MySQL transport.",
@@ -21,6 +109,72 @@
       "zh-CN": {
         "summary": "打开验证过的原生 Linux x64 静态 TLS1.3 MySQL 传输。",
         "details": "规范数值端点、独立可信 SAN 名、一份DER CA≤16 KiB；明文 SSLRequest 不在验证 TLS 前发送凭据。仅 mysql_native_password，超时1–60秒/响应128字节–4 MiB，无DNS/信任绕过/明文回退。原生 x64 musl 配匹配显式归档，VM/WBC/其他目标不支持。"
+      }
+    },
+    {
+      "id": "wang-mysql-tls::function:NumericEndpoint",
+      "en": {
+        "summary": "Internal canonical IPv4:port admission only.",
+        "details": "Exactly four decimal octets0–255 with no leading zeros and port1–65535 canonical; no DNS or authorization by itself. Use ConnectTlsNative with independently trusted name/CA."
+      },
+      "zh-CN": {
+        "summary": "内部规范 IPv4:端口准入。",
+        "details": "严格四段十进制0–255无前导零及规范端口1–65535；自身不做DNS或授权。使用 ConnectTlsNative，另行信任名称及CA。"
+      }
+    },
+    {
+      "id": "wang-mysql-tls::function:ValidName",
+      "en": {
+        "summary": "Internal bounded certificate-name syntax guard.",
+        "details": "ASCII alphanumeric/hyphen/dot length1–253; this is not certificate validation, DNS, or SAN match proof. Use ConnectTlsNative's verified TLS admission."
+      },
+      "zh-CN": {
+        "summary": "内部有界证书名语法守卫。",
+        "details": "ASCII字母数字/连字符/点，长度1–253；并非证书验证、DNS或SAN匹配证明。使用 ConnectTlsNative 已验证 TLS 准入。"
+      }
+    },
+    {
+      "id": "wang-mysql-tls::method:SecureTransport.Close",
+      "en": {
+        "summary": "Internal scoped transport handle teardown.",
+        "details": "Verified clean session may send close-notify within deadline; then closes session/socket/config and clears Verified. Application closes BoundedSession, not this concrete transport."
+      },
+      "zh-CN": {
+        "summary": "内部作用域传输句柄清理。",
+        "details": "干净已验证会话可在截止内发送 close-notify，随后关闭会话/套接字/配置并清除 Verified。应用关闭 BoundedSession，而非具体传输。"
+      }
+    },
+    {
+      "id": "wang-mysql-tls::method:SecureTransport.ReadExact",
+      "en": {
+        "summary": "Internal exact plaintext window read for admitted transport.",
+        "details": "Count0–1MiB, initial greeting exact read avoids overread, after upgrade require verified TLS; failed/truncated count returns empty data and fixed error, no partial packet. Not app I/O API."
+      },
+      "zh-CN": {
+        "summary": "内部准入传输的精确明文字节读取。",
+        "details": "计数0–1 MiB，初始握手精确读不超读，升级后要求已验证 TLS；失败/截断返回空数据及固定错误，无部分报文。非应用 I/O API。"
+      }
+    },
+    {
+      "id": "wang-mysql-tls::method:SecureTransport.UpgradeTls",
+      "en": {
+        "summary": "Internal mandatory verified TLS upgrade boundary.",
+        "details": "One existing socket/config with no established session, flush/feed until verified status under exact deadline; failure not a plaintext fallback. Root sends no credentials until upgrade succeeds; use ConnectTlsNative."
+      },
+      "zh-CN": {
+        "summary": "内部强制已验证 TLS 升级边界。",
+        "details": "要求单现有套接字/配置且无已建会话，精确截止内刷新/喂入至验证状态；失败不回退明文。根仅升级成功后发送凭据；使用 ConnectTlsNative。"
+      }
+    },
+    {
+      "id": "wang-mysql-tls::method:SecureTransport.WriteAll",
+      "en": {
+        "summary": "Internal full packet write under caller-owned deadline.",
+        "details": "Before verification only exact 36-byte SSLRequest framing admitted; verified path flushes and writes TLS windows. Failed attempted send is not replay permission; root handles unknown outcome."
+      },
+      "zh-CN": {
+        "summary": "内部调用方截止时间内完整报文写入。",
+        "details": "验证前仅准入精确36字节 SSLRequest 定界，验证后刷新及写入 TLS 窗口。尝试发送失败不授予重放；根处理不确定结果。"
       }
     }
   ]

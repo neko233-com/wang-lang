@@ -1,0 +1,269 @@
+{
+  "format": "wang-api-metadata/1",
+  "entries": [
+    {
+      "id": "hrouter-wang::class:Match",
+      "en": {
+        "summary": "Detached route lookup receipt.",
+        "details": "Found, trusted handler ID, raw Params, copied middleware Chain ending in handler on hit, sorted unique Allowed on method miss. App dispatches explicitly, checks Found and authorizes exact route identity."
+      },
+      "zh-CN": {
+        "summary": "独立路由查询回执。",
+        "details": "Found、可信处理器ID、原始 Params、命中时末尾含处理器的复制 Chain、方法未命中时排序唯一 Allowed。应用显式派发，检查 Found 并授权精确路由身份。"
+      }
+    },
+    {
+      "id": "hrouter-wang::class:PatternSpec",
+      "en": {
+        "summary": "Internal compiled pattern representation.",
+        "details": "Contains immutable registration ranks/shape/segments/names. Call validated Handle/Lookup, do not manufacture entries or rely on storage layout."
+      },
+      "zh-CN": {
+        "summary": "内部已编译模式表示。",
+        "details": "含不可变注册优先级/形状/路径段/名称。调用已校验 Handle/Lookup，勿伪造条目或依赖存储布局。"
+      }
+    },
+    {
+      "id": "hrouter-wang::class:Route",
+      "en": {
+        "summary": "Registration snapshot representation.",
+        "details": "Stores method/pattern/handler and copied middleware entries for internal index; not a route insertion API. Constructing or changing a Route object does not replace validated Handle."
+      },
+      "zh-CN": {
+        "summary": "注册快照表示。",
+        "details": "存储内部索引用方法/模式/处理器及复制中间件；非插入API。构造或修改 Route 对象不能替代已校验 Handle。"
+      }
+    },
+    {
+      "id": "hrouter-wang::class:RouteRegistry",
+      "en": {
+        "summary": "Internal shared registry/index storage, not public workflow.",
+        "details": "Private implementation owns Items/Exact/LiteralPaths/Dynamic/Shapes/Methods; Rc retains it across groups. Use opaque Router, never mutate these indexes directly."
+      },
+      "zh-CN": {
+        "summary": "内部共享注册与索引存储，非公共工作流。",
+        "details": "私有实现拥有 Items/Exact/LiteralPaths/Dynamic/Shapes/Methods，Rc跨组保留。使用不透明 Router，勿直接修改索引。"
+      }
+    },
+    {
+      "id": "hrouter-wang::function:Add",
+      "en": {
+        "summary": "Register a route without additional route-specific middleware.",
+        "details": "Uses Handle and current group snapshot; the same bounded method/pattern/duplicate/handler checks apply. Returns bool, does not execute handler."
+      },
+      "zh-CN": {
+        "summary": "注册不含额外路由专属中间件的路由。",
+        "details": "通过 Handle 使用当前分组快照，相同有界方法/模式/重复/处理器校验。返回 bool，不执行处理器。"
+      }
+    },
+    {
+      "id": "hrouter-wang::function:CompilePattern",
+      "en": {
+        "summary": "Internal pattern compilation detail, not stable application API.",
+        "details": "Validates normalized root-relative pattern≤8KiB/128 segments and unique identifiers; stores rank/shape and terminal wildcard. Never bypass Handle or derive authorization from its private shape."
+      },
+      "zh-CN": {
+        "summary": "内部模式编译细节，非稳定应用 API。",
+        "details": "校验规范根相对模式≤8 KiB/128段及唯一标识，存储优先级/形状和末段通配。勿绕过 Handle 或依据私有形状授权。"
+      }
+    },
+    {
+      "id": "hrouter-wang::function:DELETE",
+      "en": {
+        "summary": "Register the DELETE method route.",
+        "details": "Delegates to Add, so inherited middleware snapshot and bounded duplicate/invalid pattern rules apply. Returns false on refusal; no method fallthrough or automatic handler execution."
+      },
+      "zh-CN": {
+        "summary": "注册 DELETE 方法路由。",
+        "details": "委托 Add，继承中间件快照及有界重复/非法模式规则；拒绝返回 false，不自动方法回退或执行处理器。"
+      }
+    },
+    {
+      "id": "hrouter-wang::function:GET",
+      "en": {
+        "summary": "Register the GET method route.",
+        "details": "Delegates to Add, so inherited middleware snapshot and bounded duplicate/invalid pattern rules apply. Returns false on refusal; no method fallthrough or automatic handler execution."
+      },
+      "zh-CN": {
+        "summary": "注册 GET 方法路由。",
+        "details": "委托 Add，继承中间件快照及有界重复/非法模式规则；拒绝返回 false，不自动方法回退或执行处理器。"
+      }
+    },
+    {
+      "id": "hrouter-wang::function:Group",
+      "en": {
+        "summary": "Create a nested prefix group sharing the route registry.",
+        "details": "Copies inherited middleware and current fallback at creation; subsequent group changes do not retroactively change existing routes or other groups. Invalid resulting patterns refuse registration; parent may outlive or be released independently."
+      },
+      "zh-CN": {
+        "summary": "创建共享路由注册表的嵌套前缀分组。",
+        "details": "创建时复制继承中间件及当前后备；后续分组变更不追溯既有路由或其他组。非法结果模式拒绝注册；父组可独立保留或释放。"
+      }
+    },
+    {
+      "id": "hrouter-wang::function:Handle",
+      "en": {
+        "summary": "Register one checked method/pattern/handler and middleware snapshot.",
+        "details": "Registry≤16384 routes/128 methods, method token≤32B, pattern≤8KiB/128 segments, param ID≤128B, handler≤512B, middleware≤64. Reject duplicate method/shape or invalid pattern before insertion; terminal wildcard only."
+      },
+      "zh-CN": {
+        "summary": "注册已校验的方法/模式/处理器和中间件快照。",
+        "details": "注册表≤16384路由/128方法，方法词≤32字节，模式≤8 KiB/128段，参数ID≤128字节，处理器≤512字节，中间件≤64。重复方法/形状或非法模式先拒绝，不插入；通配符仅末段。"
+      }
+    },
+    {
+      "id": "hrouter-wang::function:Lookup",
+      "en": {
+        "summary": "Resolve exact literal route first, then ranked dynamic routes.",
+        "details": "Root-relative target≤16KiB, ≤128 segments, query ignored, trailing slash normalized. Reject unsafe decoded separators/dot/control/nested percent. Literal > param > wildcard at earliest difference; on miss sorted unique Allowed. No automatic HEAD/OPTIONS; caller authorizes same route identity."
+      },
+      "zh-CN": {
+        "summary": "先解析精确字面路由，再按优先级动态匹配。",
+        "details": "根相对目标≤16 KiB、≤128段，忽略查询、规范末尾斜杠。拒绝不安全解码分隔符/点段/控制符/嵌套百分号。最先差异处字面>参数>通配，未命中返回排序唯一 Allowed。无自动HEAD/OPTIONS；调用方按同一路由身份授权。"
+      }
+    },
+    {
+      "id": "hrouter-wang::function:Matches",
+      "en": {
+        "summary": "Internal compiled-pattern candidate check.",
+        "details": "Scans precompiled ranks against target segments; wildcard terminal may match empty suffix. Does not allocate captured Match or authorize/dispatch handler; use Lookup."
+      },
+      "zh-CN": {
+        "summary": "内部已编译模式候选检查。",
+        "details": "扫描预编译优先级与目标段匹配；末段通配可匹配空后缀。不分配捕获 Match，也不授权/派发；使用 Lookup。"
+      }
+    },
+    {
+      "id": "hrouter-wang::function:Materialize",
+      "en": {
+        "summary": "Internal winner-only Match creation.",
+        "details": "After validated candidate choice, builds raw captures and copied chain ending with route handler; does not execute any strings. Never construct private IndexedRoute to bypass router validation."
+      },
+      "zh-CN": {
+        "summary": "内部仅为获胜候选构造 Match。",
+        "details": "在候选选择校验后构造原始捕获及末尾含处理器的复制链，不执行字符串。勿构造内部 IndexedRoute 绕过校验。"
+      }
+    },
+    {
+      "id": "hrouter-wang::function:MoreSpecific",
+      "en": {
+        "summary": "Internal deterministic dynamic route comparison.",
+        "details": "Lexicographic ranks literal > parameter > wildcard; exact terminal wins vs zero-length wildcard. Private comparator assumes validated PatternSpec, not general route ordering API."
+      },
+      "zh-CN": {
+        "summary": "内部确定性动态路由比较。",
+        "details": "按优先级字典序：字面>参数>通配；精确终点优于零长通配。内部比较依赖已校验 PatternSpec 非通用排序 API。"
+      }
+    },
+    {
+      "id": "hrouter-wang::function:New",
+      "en": {
+        "summary": "Create an empty operation-only router.",
+        "details": "Registry indexes retained by opaque Router implementation, single owner registers before serving. No sockets or handler execution; use Group/Handle/Lookup."
+      },
+      "zh-CN": {
+        "summary": "创建空的仅操作路由器。",
+        "details": "由不透明 Router 实现保留注册索引，单所有者在服务前注册。不打开套接字或执行处理器；使用 Group/Handle/Lookup。"
+      }
+    },
+    {
+      "id": "hrouter-wang::function:NoRoute",
+      "en": {
+        "summary": "Set the current router/group fallback handler identifier.",
+        "details": "Lookup returns fallback identifier on miss (Found=false), without invoking it. Empty clears; caller must admit trusted handler strings and distinguish miss/Allowed before dispatch."
+      },
+      "zh-CN": {
+        "summary": "设置当前路由器/分组未命中后备处理器标识。",
+        "details": "未命中 Lookup 返回后备标识（Found=false），不执行。空串清除；调用方应准入可信标识，并在派发前区分未命中及 Allowed。"
+      }
+    },
+    {
+      "id": "hrouter-wang::function:POST",
+      "en": {
+        "summary": "Register the POST method route.",
+        "details": "Delegates to Add, so inherited middleware snapshot and bounded duplicate/invalid pattern rules apply. Returns false on refusal; no method fallthrough or automatic handler execution."
+      },
+      "zh-CN": {
+        "summary": "注册 POST 方法路由。",
+        "details": "委托 Add，继承中间件快照及有界重复/非法模式规则；拒绝返回 false，不自动方法回退或执行处理器。"
+      }
+    },
+    {
+      "id": "hrouter-wang::function:PUT",
+      "en": {
+        "summary": "Register the PUT method route.",
+        "details": "Delegates to Add, so inherited middleware snapshot and bounded duplicate/invalid pattern rules apply. Returns false on refusal; no method fallthrough or automatic handler execution."
+      },
+      "zh-CN": {
+        "summary": "注册 PUT 方法路由。",
+        "details": "委托 Add，继承中间件快照及有界重复/非法模式规则；拒绝返回 false，不自动方法回退或执行处理器。"
+      }
+    },
+    {
+      "id": "hrouter-wang::function:Param",
+      "en": {
+        "summary": "Read a raw captured parameter string.",
+        "details": "Missing value returns empty string (zero-length wildcard also possible); no percent decoding. Do not decode and redispatch another target after authorization."
+      },
+      "zh-CN": {
+        "summary": "读取原始捕获参数。",
+        "details": "缺失返回空串（零长度通配亦可能），不进行百分号解码。授权后勿再次解码并派发其他目标。"
+      }
+    },
+    {
+      "id": "hrouter-wang::function:RequestPath",
+      "en": {
+        "summary": "Internal checked lookup target parser.",
+        "details": "Root-relative target≤16KiB, query ignored, normalized trailing slash and safe raw path segments. Not a standalone authorization or percent-decode API; use Lookup."
+      },
+      "zh-CN": {
+        "summary": "内部已校验查询目标解析器。",
+        "details": "根相对目标≤16 KiB，忽略查询，规范末尾斜杠且原始路径段安全。非独立授权或百分号解码 API；使用 Lookup。"
+      }
+    },
+    {
+      "id": "hrouter-wang::function:RouteCount",
+      "en": {
+        "summary": "Count routes retained by the shared registry.",
+        "details": "Root and all groups share one count, up to16384; includes successful registrations only, not current-prefix-only count."
+      },
+      "zh-CN": {
+        "summary": "计数共享注册表保留的路由。",
+        "details": "根与所有组共享同一计数，最多16384；仅成功注册，不是当前前缀专属计数。"
+      }
+    },
+    {
+      "id": "hrouter-wang::function:SafeSegment",
+      "en": {
+        "summary": "Internal segment admission guard.",
+        "details": "Decodes solely to reject dot-segments, escaped separators, nested percent and controls; retains raw matching semantics. Not a generic unescape or route authorization API."
+      },
+      "zh-CN": {
+        "summary": "内部路径段准入守卫。",
+        "details": "解码仅用于拒绝点段、转义分隔符、嵌套百分号和控制字符；匹配保留原始语义。非通用反转义或路由授权 API。"
+      }
+    },
+    {
+      "id": "hrouter-wang::function:Use",
+      "en": {
+        "summary": "Add middleware for future registrations of this router/group.",
+        "details": "Handler nonblank, ≤512 UTF-8 bytes, no ASCII controls; at most64 middleware events per route. Existing route chains stay immutable snapshots. Caller executes chain and stops on rejection."
+      },
+      "zh-CN": {
+        "summary": "为当前路由器/分组未来注册添加中间件。",
+        "details": "处理器非空白、≤512 UTF-8字节且无ASCII控制字符，每路由最多64中间件。既有链为不可变快照；调用方执行且遇拒绝停止。"
+      }
+    },
+    {
+      "id": "hrouter-wang::interface:Router",
+      "en": {
+        "summary": "Operation-only nominal router interface.",
+        "details": "Use New and Group; register/resolve via public operations, no direct private storage fields or concrete construction/cast. Single-owner registration, not concurrent synchronization or security sandbox against unsafe code."
+      },
+      "zh-CN": {
+        "summary": "仅操作的名义 Router 接口。",
+        "details": "使用 New 和 Group，通过公开操作注册/解析，无直接私有存储字段或具体构造/转换。单所有者注册，不提供并发同步或对不安全代码的沙箱。"
+      }
+    }
+  ]
+}
