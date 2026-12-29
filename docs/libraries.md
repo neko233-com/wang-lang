@@ -553,3 +553,23 @@ and EOF, failure with no call publication. Strict package and consumer check,
 no provider credentials/calls, transport, authorization or execution; no
 cross-platform or production signoff. Catalog pin acb8681, 13 total focused
 cases per lane across the two stages, not a full platform run.
+
+### HTTP ownership and bounded ClickHouse transport follow-up (2026-12-29)
+
+[wang-http 30a8fa6](https://github.com/neko233-com/wang-http/commit/30a8fa61a2467e739e7b6a9af4cc455b0afe7732)
+keeps header and poll mutation inside owners and snapshots error headers.
+Strict package and HTTP consumer checks pass, 23 affected VM/native HTTP
+tests each; previous 7 server tests not rerun. Catalog retains 30 total
+focused cases from the prior aggregate, not a new full-suite receipt.
+
+[wang-clickhouse 082e45a](https://github.com/neko233-com/wang-clickhouse/commit/082e45a77026ab219c68352095306b7dccb315c7)
+moves TSV batch mutation inside its owner; strict package check and 7
+original VM/native cases each. [e816d35](https://github.com/neko233-com/wang-clickhouse/commit/e816d3557380fb10f7b75ad7706076d9d6a3b901)
+adds opt-in POST over exact numeric IPv4 plaintext endpoint, pinned HTTP
+30a8fa6 in v2 dependency lock, predispatch query/credential/byte/timeout
+bounds, no redirect/retry/replay, explicit unknown transport outcome.
+Strict package and consumer checks, four new VM/native tests each with
+ephemeral local HTTP fixtures (exact UTF-8 telemetry, escaped parameters,
+302/400, timeout/truncation). Eleven cases across two stages; no real DB,
+TLS, authenticated service, transactional delivery or production acceptance.
+Shared package cache retained; compatibility HTTP API is not this contract.

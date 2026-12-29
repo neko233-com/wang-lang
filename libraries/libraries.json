@@ -636,8 +636,8 @@
       "status": "partial",
       "aot": "partial",
       "tests": 30,
-      "description": "HTTP client and server helpers, exact trusted IPv4 bounded text transport with deadlines, same-origin legacy redirects; local TCP proof, no TLS or full production server",
-      "published_main": "22054c983331c9b403d2f08eab94dd382784ef83"
+      "description": "HTTP client and server helpers, strict owner and consumer check, exact trusted IPv4 bounded text transport with deadlines, same-origin legacy redirects; local TCP proof, no TLS or full production server",
+      "published_main": "30a8fa61a2467e739e7b6a9af4cc455b0afe7732"
     },
     {
       "name": "wang-protobuf",
@@ -817,12 +817,12 @@
       "path": "libraries/wang-clickhouse",
       "remote": "https://github.com/neko233-com/wang-clickhouse.git",
       "tag": null,
-      "published_main": "218f251cf208799a64a1af0f92858c465b7f323f",
+      "published_main": "e816d3557380fb10f7b75ad7706076d9d6a3b901",
       "local_only": false,
       "status": "partial",
       "aot": "partial",
-      "tests": 7,
-      "description": "Typed HTTP query parameters and bounded TSV column batches; local mock only, no real authenticated server"
+      "tests": 11,
+      "description": "Typed HTTP query parameters and bounded TSV column batches, pinned HTTP exact-endpoint plaintext no-replay transport with unknown outcome; local mock only, no real authenticated server"
     },
     {
       "name": "wang-websocket",
