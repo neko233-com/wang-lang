@@ -364,9 +364,9 @@
       "tag": null,
       "status": "implemented",
       "aot": "partial",
-      "tests": 21,
-      "description": "Ownership-safe RESP2 local ACL AUTH, bounded MULTI/EXEC, pipeline, lease/fencing/idempotency and binary publish/cancellable 1–64 exact channels/partial unsubscribe; actual Redis8 VM/native, no TLS/cluster; fixed bounded authenticated jobs script transport",
-      "published_main": "47ee104c1d51f4fd50249f9159a7f01f062367e6",
+      "tests": 23,
+      "description": "Ownership-safe RESP2 local ACL AUTH, bounded MULTI/EXEC, pipeline, lease/fencing/idempotency and binary publish/cancellable 1–64 exact channels/partial unsubscribe; actual Redis8 VM/native, no TLS/cluster; fixed bounded authenticated jobs script transport; bounded opaque digest-key session create/read/revoke/rotate, actual ACL",
+      "published_main": "cb736ba83bb22b3e5231931abcbd6336a7200d3e",
       "local_only": false
     },
     {
