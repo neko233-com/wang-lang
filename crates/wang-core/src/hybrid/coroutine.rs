@@ -1,0 +1,402 @@
+//! Process-wide WBC coroutine executor. Only checked resumable frames use
+//! this pool; ordinary blocking Task.Launch remains a separate adapter.
+use super::*;
+use std::collections::{BTreeSet, VecDeque};
+use std::ops::{Deref, DerefMut};
+use std::time::Instant;
+
+const WORKERS: usize = 4;
+type Job = Box<dyn FnOnce() + Send>;
+struct Queue { jobs: VecDeque<Job>, closed: bool }
+struct Pool { queue: Mutex<Queue>, wake: Condvar }
+
+fn pool() -> Option<&'static Arc<Pool>> {
+    static POOL: OnceLock<Option<Arc<Pool>>> = OnceLock::new();
+    POOL.get_or_init(|| {
+        let pool = Arc::new(Pool { queue: Mutex::new(Queue { jobs: VecDeque::new(), closed: false }), wake: Condvar::new() });
+        for index in 0..WORKERS {
+            let worker = pool.clone();
+            if std::thread::Builder::new().name(format!("wang-wbc-coroutine-{index}")).spawn(move || loop {
+                let job = {
+                    let mut q = worker.queue.lock().expect("WBC coroutine queue poisoned");
+                    while q.jobs.is_empty() && !q.closed {
+                        q = worker.wake.wait(q).expect("WBC coroutine queue poisoned");
+                    }
+                    if q.closed { return; }
+                    q.jobs.pop_front().expect("nonempty coroutine queue")
+                };
+                job();
+            }).is_err() {
+                pool.queue.lock().unwrap().closed = true;
+                pool.wake.notify_all();
+                return None;
+            }
+        }
+        Some(pool)
+    }).as_ref()
+}
+pub(super) fn submit(job: Job) -> bool {
+    let Some(pool) = pool() else { return false };
+    let mut q = pool.queue.lock().expect("WBC coroutine queue poisoned");
+    // Never block a worker submitting a child. Admissions are separately
+    // bounded by MAX_RESUMABLE_TASKS, including parked/running jobs.
+    if q.closed || q.jobs.len() >= crate::ir::MAX_RESUMABLE_TASKS { return false; }
+    q.jobs.push_back(job);
+    pool.wake.notify_one();
+    true
+}
+
+#[derive(Default)]
+pub(super) struct WbcTaskTable {
+    tasks: HashMap<u64, WbcTask>,
+    resumables: usize,
+    pending: usize,
+    lazy: BTreeSet<u64>,
+    timers: BTreeSet<(Instant, u64)>,
+    token_timers: BTreeSet<(Instant, u64)>,
+    children: HashMap<u64, BTreeSet<u64>>,
+    tokens: HashMap<u64, BTreeSet<u64>>,
+    waiters: HashMap<u64, BTreeSet<u64>>,
+    waiting: HashMap<u64, u64>,
+    ready: VecDeque<u64>,
+    ready_set: BTreeSet<u64>,
+}
+impl Deref for WbcTaskTable {
+    type Target = HashMap<u64, WbcTask>;
+    fn deref(&self) -> &Self::Target { &self.tasks }
+}
+impl DerefMut for WbcTaskTable {
+    fn deref_mut(&mut self) -> &mut Self::Target { &mut self.tasks }
+}
+fn remove_edge(map: &mut HashMap<u64, BTreeSet<u64>>, key: u64, value: u64) {
+    if let Some(set) = map.get_mut(&key) {
+        set.remove(&value);
+        if set.is_empty() { map.remove(&key); }
+    }
+}
+impl WbcTaskTable {
+    pub(super) fn insert(&mut self, id: u64, task: WbcTask) {
+        debug_assert!(!self.tasks.contains_key(&id));
+        self.pending += 1;
+        if task.resumable { self.resumables += 1; }
+        if !task.started && !task.spawned && task.deadline_at.is_none() && !task.body_done { self.lazy.insert(id); }
+        if let Some(parent) = task.parent { self.children.entry(parent).or_default().insert(id); }
+        if let Some(raw) = task.token {
+            let token = raw & 0xffff_ffff;
+            self.tokens.entry(token).or_default().insert(id);
+            if let Some(deadline) = wbc_cancel_table().lock().unwrap().get(&token).and_then(|c| c.deadline_at()) {
+                self.token_timers.insert((deadline, token));
+            }
+        }
+        if let Some(deadline) = task.deadline_at { self.timers.insert((deadline, id)); }
+        self.tasks.insert(id, task);
+        signal();
+    }
+    pub(super) fn pending(&self)->usize { self.pending }
+    pub(super) fn lazy_ids(&self)->Vec<u64>{self.lazy.iter().copied().collect()}
+    pub(super) fn mark_started(&mut self,id:u64){self.lazy.remove(&id);}
+    pub(super) fn capacity(&self) -> bool { self.resumables < crate::ir::MAX_RESUMABLE_TASKS }
+    pub(super) fn timer_capacity(&self) -> bool { self.timers.len() < 256 }
+    fn enqueue(&mut self, id: u64) {
+        if self.ready_set.insert(id) { self.ready.push_back(id); }
+    }
+    pub(super) fn park(&mut self, id: u64, frame: WbcResumeFrame) {
+        let target = frame.target;
+        if let Some(task) = self.tasks.get_mut(&id) {
+            if task.body_done { return; }
+            task.suspended = Some(frame);
+            task.resuming = false;
+            self.waiting.insert(id,target);
+            self.waiters.entry(target).or_default().insert(id);
+            if self.tasks.get(&target).is_none_or(|t| t.state != WbcTaskState::Pending)
+                || wbc_cancelled_locked(self, id) { self.enqueue(id); }
+            signal();
+        }
+    }
+    pub(super) fn unpark(&mut self, id: u64) {
+        if let Some(target) = self.waiting.remove(&id) { remove_edge(&mut self.waiters,target,id); }
+        // Stale FIFO entries are consumed and ignored by the event service.
+    }
+    pub(super) fn terminal(&mut self, id: u64) {
+        let Some(task) = self.tasks.get(&id) else { return };
+        let (resumable, deadline, token, parent) = (task.resumable, task.deadline_at, task.token, task.parent);
+        self.pending -= 1;
+        self.lazy.remove(&id);
+        if resumable { self.resumables -= 1; }
+        if let Some(deadline) = deadline { self.timers.remove(&(deadline,id)); }
+        if let Some(raw) = token {
+            let token = raw & 0xffff_ffff;
+            remove_edge(&mut self.tokens,token,id);
+            if !self.tokens.contains_key(&token) {
+                if let Some(deadline) = wbc_cancel_table().lock().unwrap().get(&token).and_then(|c| c.deadline_at()) {
+                    self.token_timers.remove(&(deadline,token));
+                }
+            }
+        }
+        if let Some(parent) = parent { remove_edge(&mut self.children,parent,id); }
+        self.unpark(id);
+        if let Some(waiters) = self.waiters.remove(&id) {
+            for waiter in waiters { self.enqueue(waiter); }
+        }
+        signal();
+    }
+    /// Cancellation walks only the exact parent subtree, never the registry.
+    pub(super) fn cancel_tree(&mut self, root: u64) {
+        let mut stack = vec![root];
+        while let Some(id) = stack.pop() {
+            if self.waiting.contains_key(&id) || self.tasks.get(&id).is_some_and(|t| t.deadline_at.is_some() && !t.body_done) {
+                self.enqueue(id);
+            }
+            if let Some(children) = self.children.get(&id) {
+                stack.extend(children.iter().rev().copied());
+            }
+        }
+        signal();
+    }
+    pub(super) fn cancel_token(&mut self, token: u64) {
+        let affected = self.tokens.get(&token).cloned().unwrap_or_default();
+        for id in affected { self.cancel_tree(id); }
+    }
+    fn due(&mut self) {
+        let now = Instant::now();
+        while let Some(&(deadline, id)) = self.timers.first() {
+            if deadline > now { break; }
+            self.timers.pop_first();
+            self.enqueue(id);
+        }
+        while let Some(&(deadline, token)) = self.token_timers.first() {
+            if deadline > now { break; }
+            self.token_timers.pop_first();
+            self.cancel_token(token);
+        }
+    }
+    fn next_deadline(&self) -> Option<Instant> {
+        self.timers.first().map(|p| p.0).into_iter().chain(self.token_timers.first().map(|p| p.0)).min()
+    }
+}
+
+// Separate notification epoch closes the wake-before-wait race even for
+// recursive resource retirement hooks unable to lock the task table.
+fn event() -> &'static (Mutex<u64>, Condvar) {
+    static EVENT: OnceLock<(Mutex<u64>, Condvar)> = OnceLock::new();
+    EVENT.get_or_init(|| (Mutex::new(0), Condvar::new()))
+}
+pub(super) fn signal() {
+    let (epoch, wake) = event();
+    let mut epoch = epoch.lock().unwrap();
+    *epoch = epoch.wrapping_add(1);
+    wake.notify_one();
+}
+pub(super) fn ensure_service() -> bool {
+    static SERVICE: OnceLock<bool> = OnceLock::new();
+    *SERVICE.get_or_init(|| std::thread::Builder::new().name("wang-wbc-events".into()).spawn(service).is_ok())
+}
+fn service() {
+    let (epoch, wake) = event();
+    loop {
+        let observed = *epoch.lock().unwrap();
+        let (jobs, deadline) = {
+            let mut table = wbc_task_table().lock().expect("task table poisoned");
+            let retired = std::mem::take(&mut *RETIRING.lock().unwrap());
+            for id in retired { retire_task(&mut table,id); }
+            table.due();
+            let mut jobs = Vec::new();
+            while let Some(id) = table.ready.pop_front() {
+                table.ready_set.remove(&id);
+                if table.get(&id).is_none_or(|t| t.body_done || t.state != WbcTaskState::Pending) { continue; }
+                if table.get(&id).is_some_and(|t| t.deadline_at.is_some()) {
+                    refresh_wbc_deadline(&mut table,id);
+                    continue;
+                }
+                if !table.waiting.contains_key(&id) { continue; }
+                if wbc_cancelled_locked(&table,id) {
+                    table.unpark(id);
+                    if let Some(task) = table.get_mut(&id) {
+                        task.suspended = None;
+                        task.body_done = true;
+                        task.body_cancelled_before_run = true;
+                    }
+                    finalize_wbc_tasks(&mut table,id);
+                    continue;
+                }
+                let target = table.waiting[&id];
+                if table.get(&target).is_some_and(|t| t.state == WbcTaskState::Pending) { continue; }
+                table.unpark(id);
+                let entry = table.get_mut(&id).and_then(|t| {
+                    t.resuming = true;
+                    Some((t.suspended.take()?, t.resumer.clone()?))
+                });
+                if let Some((frame,resumer)) = entry { jobs.push((id,frame,resumer)); }
+                else { store_wbc_task_body(&mut table,id,Err(VmError::Native("missing WBC continuation".into()))); }
+            }
+            wbc_task_condvar().notify_all();
+            (jobs, table.next_deadline())
+        };
+        for (id,frame,resumer) in jobs {
+            if !submit(Box::new(move || execute(id, true, ||resumer(frame)))) {
+                let mut table = wbc_task_table().lock().unwrap();
+                store_wbc_task_body(&mut table,id,Err(VmError::Native("WBC coroutine ready queue unavailable".into())));
+                wbc_task_condvar().notify_all();
+            }
+        }
+        let guard = epoch.lock().unwrap();
+        if *guard != observed { continue; }
+        if let Some(deadline) = deadline {
+            let _wait = wake.wait_timeout(guard,deadline.saturating_duration_since(Instant::now())).unwrap();
+        } else {
+            let _wait = wake.wait(guard).unwrap();
+        }
+    }
+}
+thread_local! { static FUEL: Cell<Option<usize>> = const { Cell::new(None) }; }
+pub(super) fn active() -> bool { FUEL.with(|f| f.get().is_some()) }
+const STEP_FUEL: usize = 1_000_000;
+fn permitted_builtin(id:u32)->bool {
+    is_suspendable_await(id) || matches!(id,
+        BUILTIN_MATH_ABS..=BUILTIN_MATH_PI | BUILTIN_FLOAT64_TO_BITS..=BUILTIN_FLOAT32_FROM_BITS
+        | BUILTIN_ASSERT_BOOL..=BUILTIN_ASSERT_NE_REF | BUILTIN_PANIC
+        | BUILTIN_TIME_NOW_MS | BUILTIN_TIME_NOW_US | BUILTIN_THREAD_ID
+        | BUILTIN_TASK_AFTER_MS | BUILTIN_TASK_DEADLINE_FAILURE_CODE | BUILTIN_TASK_CANCEL..=BUILTIN_TASK_IS_FAILED
+        | BUILTIN_CANCEL_TOKEN..=BUILTIN_CANCEL_THROW_IF_CANCELLED | BUILTIN_CANCEL_WITH_TIMEOUT
+        | BUILTIN_CHANNEL_CREATE..=BUILTIN_CHANNEL_TRY_SEND_BOOL
+        | BUILTIN_CHANNEL_CAPACITY | BUILTIN_CHANNEL_CLOSED | BUILTIN_CHANNEL_LENGTH | BUILTIN_CHANNEL_CLOSE
+        | BUILTIN_CHANNEL_TRY_RECEIVE_OPTION_I64 | BUILTIN_CHANNEL_TRY_RECEIVE_OPTION_U64 | BUILTIN_CHANNEL_TRY_RECEIVE_ANY
+        | BUILTIN_CHANNEL_SEND_U32..=BUILTIN_CHANNEL_TRY_SEND_U64
+        | BUILTIN_TASK_WIDE_TAG..=BUILTIN_TASK_WIDE_READ_F64
+        | BUILTIN_OWNER_BIND..=BUILTIN_OWNER_END_TEMPS
+        | BUILTIN_OWNERSHIP_REF..=BUILTIN_OWNERSHIP_F64
+        | BUILTIN_REF_EQUALS | BUILTIN_STRING_COMPARE | BUILTIN_STRING_EQUALS | BUILTIN_STRING_LEN
+        | BUILTIN_TASK_LIST_NEW..=BUILTIN_TASK_LIST_CLEAR)
+}
+fn permitted_instruction(ins:Instruction)->bool {
+    match ins.op {
+        Op::CallBuiltin => permitted_builtin(ins.imm),
+        // RegisteredNative/dynamic dispatch and arbitrary shared global
+        // effects do not enter the checked cooperative domain.
+        Op::CallNative | Op::CallIndirect | Op::CallVirtual | Op::CallDelegate | Op::CallScopedCallable
+        | Op::TaskLaunch | Op::TaskLaunchWith
+        | Op::GetGlobalI32 | Op::GetGlobalI64 | Op::GetGlobalF64 | Op::GetGlobalRef
+        | Op::SetGlobalI32 | Op::SetGlobalI64 | Op::SetGlobalF64 | Op::SetGlobalRef => false,
+        _ => true,
+    }
+}
+pub(super) fn preflight(unit:&CodeUnit, local:usize)->Result<(),VmError>{
+    let mut visited = BTreeSet::new();
+    let mut stack = vec![local];
+    let mut instructions = 0usize;
+    while let Some(local)=stack.pop(){
+        if !visited.insert(local){continue;}
+        let method=unit.methods.get(local).ok_or_else(||VmError::Native("E_WBC_COROUTINE_BLOCKING: missing local method".into()))?;
+        instructions=instructions.saturating_add(method.code.len());
+        if instructions>STEP_FUEL {return Err(VmError::Native("E_WBC_COROUTINE_FUEL: checked graph exceeds budget".into()));}
+        for &instruction in &method.code {
+            if !permitted_instruction(instruction) {
+                return Err(VmError::Native(format!("E_WBC_COROUTINE_BLOCKING: unsupported cooperative instruction {:?}/{}",instruction.op,instruction.imm)));
+            }
+            if instruction.op==Op::CallLocal {stack.push(instruction.imm as usize);}
+        }
+    }
+    Ok(())
+}
+pub(super) fn step(ins:Instruction)->Result<(),VmError>{
+    if !permitted_instruction(ins) { return Err(VmError::Native("E_WBC_COROUTINE_BLOCKING: unproved effect".into())); }
+    FUEL.with(|f| {
+        let remaining=f.get().unwrap_or(0);
+        if remaining==0 {return Err(VmError::Native("E_WBC_COROUTINE_FUEL: non-yielding step exceeded instruction budget".into()));}
+        f.set(Some(remaining-1));
+        Ok(())
+    })
+}
+pub(super) fn execute(id:u64, pooled:bool, runner: impl FnOnce()->WbcStepOutcome) {
+    FUEL.with(|f| f.set(pooled.then_some(STEP_FUEL)));
+    let _transfer = resource::TransferScope::enter();
+    WBC_CURRENT_TASK.with(|slot| slot.set(Some(id)));
+    let outcome = if wbc_current_task_cancelled() {
+        WbcStepOutcome::Done(Err(VmError::Native("operation cancelled".into())))
+    } else { run_task_step(runner) };
+    let mut table = wbc_task_table().lock().expect("task table poisoned");
+    if let Some(task) = table.get_mut(&id) { task.resuming = false; }
+    match outcome {
+        WbcStepOutcome::Done(result) => store_wbc_task_body(&mut table,id,result),
+        WbcStepOutcome::Suspended(frame) => table.park(id,frame),
+    }
+    drop(table);
+    wbc_task_condvar().notify_all();
+    WBC_CURRENT_TASK.with(|slot| slot.set(None));
+    FUEL.with(|f| f.set(None));
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+    use std::time::Duration;
+    fn until(mut ok: impl FnMut()->bool) {
+        let end=Instant::now()+Duration::from_secs(5);
+        while !ok(){ assert!(Instant::now()<end,"coroutine did not settle"); std::thread::sleep(Duration::from_millis(1)); }
+    }
+    fn frame(target:u64,pin:Pin)->WbcResumeFrame {
+        WbcResumeFrame { pins:vec![pin],pc:0,target,random:crate::interp::GameRandom::default(),nominal_namespace:None,regs:vec![],shared:vec![],owners:vec![] }
+    }
+    #[test]
+    fn indexed_coroutine_pool_parks_128_and_reuses_four_workers() {
+        let scope=resource::TransferScope::enter();
+        let workers=Arc::new(Mutex::new(std::collections::HashSet::new()));
+        let active=Arc::new(AtomicUsize::new(0));
+        let peak=Arc::new(AtomicUsize::new(0));
+        let token_id=next_task_id().unwrap();
+        wbc_cancel_table().lock().unwrap().insert(token_id,crate::value::CancellationState::with_timeout(850));
+        let token=resource::publish(WBC_CANCEL_HANDLE_BASE|token_id);
+        let token_pin=resource::claim(Value::Ref(token)).unwrap();
+        let mut handles=Vec::new();
+        for n in 0..128 {
+            let started=(workers.clone(),active.clone(),peak.clone());
+            let resumed=workers.clone();
+            let resumer:WbcResumer=Arc::new(move |_frame|{
+                resumed.lock().unwrap().insert(std::thread::current().id());
+                WbcStepOutcome::Done(Ok(Value::I64(7)))
+            });
+            let raw=spawn_wbc_task_with(1,Some(TaskOutcomeKind::Unit),vec![],(n<32).then_some(token),move ||{
+                started.0.lock().unwrap().insert(std::thread::current().id());
+                let now=started.1.fetch_add(1,Ordering::SeqCst)+1;
+                started.2.fetch_max(now,Ordering::SeqCst);
+                let timer=create_wbc_after_ms_task(1800).unwrap();
+                let pin=resource::claim(Value::Ref(timer)).unwrap();
+                started.1.fetch_sub(1,Ordering::SeqCst);
+                WbcStepOutcome::Suspended(frame(timer&0xffff_ffff,pin))
+            },Some(resumer),true,false,None).unwrap();
+            handles.push((raw&0xffff_ffff,resource::claim(Value::Ref(raw)).unwrap()));
+        }
+        until(|| {
+            let t=wbc_task_table().lock().unwrap();
+            handles.iter().all(|(id,_)|t.waiting.contains_key(id))
+        });
+        {
+            let mut t=wbc_task_table().lock().unwrap();
+            assert_eq!(handles.iter().filter(|(id,_)|t.get(id).is_some_and(|x|x.suspended.is_some())).count(),128);
+            for (id,_) in &handles[32..64] {
+                t.get_mut(id).unwrap().cancel_requested=true;
+                t.cancel_tree(*id);
+            }
+        }
+        until(||{
+            let t=wbc_task_table().lock().unwrap();
+            handles.iter().all(|(id,_)|t.get(id).is_some_and(|x|x.state!=WbcTaskState::Pending))
+        });
+        {
+            let t=wbc_task_table().lock().unwrap();
+            for (n,(id,_)) in handles.iter().enumerate() {
+                assert_eq!(t[id].state,if n<64{WbcTaskState::Cancelled}else{WbcTaskState::Completed});
+                assert!(!t.waiting.contains_key(id));
+                assert!(!t.children.contains_key(id));
+            }
+        }
+        let count=workers.lock().unwrap().len();
+        let peak=peak.load(Ordering::SeqCst);
+        assert!((1..=WORKERS).contains(&count));
+        assert!((1..=WORKERS).contains(&peak));
+        eprintln!("actual 128 parked, 64 cancelled, 64 completed; unique OS worker IDs={count}, peak active={peak}, configured={WORKERS}");
+        let ids=handles.iter().map(|(id,_)|*id).collect::<Vec<_>>();
+        drop(handles);drop(token_pin);drop(scope);
+        until(||{let t=wbc_task_table().lock().unwrap();ids.iter().all(|id|!t.contains_key(id))});
+    }
+}

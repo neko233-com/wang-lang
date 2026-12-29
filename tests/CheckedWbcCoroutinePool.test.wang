@@ -1,0 +1,38 @@
+// WBC deadline tasks are currently the portable WBC-only timer surface.
+async fn WaitFor(deadline:Task,started:Channel<int64>,finished:Channel<int64>){
+    Assert(started.TrySend(1));
+    const outcome=await deadline;
+    const ok=match(outcome){TaskOutcome.Ready()=>true,TaskOutcome.Cancelled()=>false,TaskOutcome.Failed()=>false};
+    Assert(ok);
+    Assert(finished.TrySend(1));
+}
+async fn ForbiddenBlocking(output:Channel<int64>){
+    Assert(output.TrySend(999));
+    Time.SleepMs(1000);
+}
+@Test
+fn AllParkedBeforeDeadline(){
+    const deadline=Task.AfterMs(1400);
+    const started:Channel<int64> = Channel.Create(128);
+    const finished:Channel<int64> = Channel.Create(128);
+    const active:List<Task> = List.New();
+    for i in 0..128{active.Push(WaitFor(deadline,started,finished));}
+    for i in 0..128{AssertEq(started.Receive(),1);}
+    Assert(!deadline.IsDone());
+    for i in 0..32{Assert(active.Get(i).Cancel());}
+    for i in 0..32{Assert(!active.Get(i).Join());}
+    for i in 32..128{Assert(active.Get(i).Join());}
+    AssertEq(finished.Len(),96);
+    active.Clear();
+    started.Close();
+    finished.Close();
+}
+@Test
+fn UnprovedBlockingFailsBeforeBody(){
+    const output:Channel<int64> = Channel.Create(1);
+    const task=ForbiddenBlocking(output);
+    Assert(!task.Join());
+    Assert(task.IsFailed());
+    AssertEq(output.Len(),0);
+    output.Close();
+}

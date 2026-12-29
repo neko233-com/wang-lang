@@ -459,6 +459,12 @@ impl CancellationState {
     pub(crate) fn with_timeout(ms: u64) -> Self {
         Self { requested: AtomicBool::new(false), deadline: Some(std::time::Instant::now() + std::time::Duration::from_millis(ms)) }
     }
+    pub(crate) fn deadline_at(&self) -> Option<std::time::Instant> {
+        #[cfg(not(target_arch = "wasm32"))]
+        { self.deadline }
+        #[cfg(target_arch = "wasm32")]
+        { None }
+    }
     pub(crate) fn has_deadline(&self) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
         { self.deadline.is_some() }

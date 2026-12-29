@@ -3454,6 +3454,9 @@ impl HybridHost<'_> {
             return None;
         };
         if symbols.delegate_boundaries.contains_key(&(local as usize))||symbols.scoped_callable_boundaries.contains_key(&(local as usize))||symbols.wide_pod_boundaries.contains_key(&(local as usize))||symbols.private_nominal_bounds.contains_key(&(local as usize))||symbols.nested_sum_boundaries.contains_key(&(local as usize)){return None;}
+        let cooperative_preflight = if resumable {
+            crate::hybrid::bytecode::coroutine_preflight(&unit,local as usize)
+        } else { Ok(()) };
         let outcome_kind = if resumable {
             symbols.method_outcomes.get(&MethodHandle(method as u32)).copied()
         } else { Some(TaskOutcomeKind::Unit) };
@@ -3578,6 +3581,7 @@ impl HybridHost<'_> {
             args,
             token,
             move || {
+                if let Err(error)=cooperative_preflight {return crate::hybrid::bytecode::WbcStepOutcome::Done(Err(error));}
                 let Some(worker_inputs) = runner_inputs
                     .lock()
                     .ok()
@@ -5267,7 +5271,11 @@ impl VmHost for HybridHost<'_> {
                         );
                         let channel = channel_of(args)?;
                         let value = wbc_channel_send_value(id, args, handles)?;
-                        let accepted = wbc_channel_send(&channel, value, try_only)?;
+                        let cooperative = crate::hybrid::bytecode::in_coroutine_worker();
+                        let accepted = wbc_channel_send(&channel, value, try_only || cooperative)?;
+                        if cooperative && !try_only && !accepted {
+                            return Err(VmError::Native("E_WBC_COROUTINE_BLOCKING: Channel.Send would wait; use TrySend".into()));
+                        }
                         Ok(BcValue::I64(if try_only { i64::from(accepted) } else { 0 }))
                     }
                     id if (BUILTIN_CHANNEL_RECEIVE_REF..=BUILTIN_CHANNEL_RECEIVE_BOOL).contains(&id) => {
