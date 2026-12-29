@@ -71,3 +71,45 @@ fn scale_on_both_sides_of_division() {
     AssertEq(decimal.divide("0.0000125", "0.01", 4, "half_even"), "0.0012");
     AssertEq(decimal.divide("18446744073709551616.25", "0.25", 0, "exact"), "73786976294838206465");
 }
+
+@Test
+fn DecimalLimitedDivisionHasExactSignedRounding() {
+    const halfEven = decimal.try_divide_limited("1", "8", 2, "half_even", 16);
+    Assert(halfEven.ok);
+    AssertEq(halfEven.value, "0.12");
+    const halfUp = decimal.try_divide_limited("-1", "8", 2, "half_up", 16);
+    Assert(halfUp.ok);
+    AssertEq(halfUp.value, "-0.13");
+    AssertEq(decimal.try_divide_limited("1", "-3", 6, "floor", 32).value, "-0.333334");
+    AssertEq(decimal.try_divide_limited("-1", "-3", 6, "ceiling", 32).value, "0.333334");
+    AssertEq(decimal.try_divide_limited("18446744073709551616.25", "0.25", 0, "exact", 64).value, "73786976294838206465");
+    const zero = decimal.try_divide_limited("-0.00", "3", 4, "exact", 8);
+    Assert(zero.ok);
+    AssertEq(zero.value, "0.0000");
+}
+
+fn LimitedDivisionReject(result: decimal.Rounded, code: string) {
+    Assert(!result.ok);
+    AssertEq(result.code, code);
+    AssertEq(result.value, "");
+}
+
+@Test
+fn DecimalLimitedDivisionRefusesMalformedAndExcessWork() {
+    LimitedDivisionReject(decimal.try_divide_limited("1", "0", 2, "half_even", 16), "division_by_zero");
+    LimitedDivisionReject(decimal.try_divide_limited("1", "-00.000", 2, "half_even", 16), "division_by_zero");
+    LimitedDivisionReject(decimal.try_divide_limited("1", "3", 2, "exact", 16), "rounding_required");
+    LimitedDivisionReject(decimal.try_divide_limited(".5", "1", 2, "exact", 16), "invalid_number");
+    LimitedDivisionReject(decimal.try_divide_limited("1", "no", 2, "exact", 16), "invalid_number");
+    LimitedDivisionReject(decimal.try_divide_limited("1", "1", -1, "exact", 16), "invalid_places");
+    LimitedDivisionReject(decimal.try_divide_limited("1", "1", 2, "fake", 16), "invalid_mode");
+    LimitedDivisionReject(decimal.try_divide_limited("1", "1", 2, "exact", 0), "invalid_limit");
+    LimitedDivisionReject(decimal.try_divide_limited("1", "1", 2, "exact", 16385), "invalid_limit");
+    LimitedDivisionReject(decimal.try_divide_limited("123456789", "1", 2, "exact", 8), "input_limit");
+    LimitedDivisionReject(decimal.try_divide_limited("1", "1", 9, "exact", 8), "work_limit");
+    LimitedDivisionReject(decimal.try_divide_limited("1", "0.00001", 4, "exact", 8), "work_limit");
+    LimitedDivisionReject(decimal.try_divide_limited("0.0000001", "12345", 0, "toward_zero", 10), "work_limit");
+    const bound = decimal.try_divide_limited("1", "0.00001", 2, "exact", 8);
+    Assert(bound.ok);
+    AssertEq(bound.value, "100000.00");
+}

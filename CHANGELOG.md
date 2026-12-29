@@ -8,6 +8,8 @@
 
 ### Added
 
+- `decimal.try_divide_limited` provides recoverable exact decimal division with explicit admission bounds before coefficient expansion or bigint division. Legacy `divide` uses the same rounding algorithm and retains its error behavior.
+
 - `jsonwire.scan_unique_keys_window` adds an opt-in bounded decoded duplicate-key policy without changing the original lossless ordered scanner. Object key sets are independent; escaped aliases compare exactly and invalid documents never produce a partial scan.
 
 - `jsonwire.read_u64_window` reads exact unsigned 64-bit decimal JSON lexemes, including IDs above JavaScript number precision and the signed int64 range, with strict grammar and recoverable overflow errors.

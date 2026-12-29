@@ -204,6 +204,14 @@ pub fn divide(a: string, b: string, places: int32, mode: string) -> string {
     const x = parse(a);
     const y = parse(b);
     if (y.coefficient == "0") { Panic("decimal: division by zero"); }
+    const value = divide_fixed(x, y, places, mode);
+    if (value == "") { Panic("decimal: rounding required"); }
+    return value;
+}
+
+// Caller has validated the scales, rounding mode and nonzero divisor.
+// Empty output denotes inexact division when exact rounding is required.
+fn divide_fixed(x: Fixed, y: Fixed, places: int32, mode: string) -> string {
     if (x.coefficient == "0") { return render("0", places, true); }
     const negative = x.coefficient.StartsWith("-") != y.coefficient.StartsWith("-");
     var numerator = bigint.abs(x.coefficient);
@@ -212,6 +220,7 @@ pub fn divide(a: string, b: string, places: int32, mode: string) -> string {
     if (shift > 0) { numerator = extend(numerator, shift); }
     if (shift < 0) { divisor = extend(divisor, -shift); }
     const parts = bigint.div_rem(numerator, divisor);
+    if (mode == "exact" && parts.remainder != "0") { return ""; }
     var q = parts.quotient;
     if (increment(q, parts.remainder, divisor, negative, mode)) { q = bigint.add(q, "1"); }
     if (negative && q != "0") { q = "-" + q; }
@@ -296,4 +305,34 @@ pub fn try_round(s: string, places: int32, mode: string) -> Rounded {
     const rounded = round_coefficient(coefficient, original_places, places, mode);
     if (rounded == "") { return round_error("rounding_required"); }
     return new Rounded { ok: true, code: "", value: rounded };
+}
+
+// Recoverable exact decimal division with explicit, checked work admission.
+// The budget caps raw input characters, requested scale, and both absolute
+// scaled integer coefficients before zero extension or bigint division.
+pub fn try_divide_limited(a: string, b: string, places: int32, mode: string, max_work_digits: int32) -> Rounded {
+    if (max_work_digits < 1 || max_work_digits > 16384) { return round_error("invalid_limit"); }
+    if (!places_valid(places)) { return round_error("invalid_places"); }
+    if (!mode_valid(mode)) { return round_error("invalid_mode"); }
+    if (a.Len() > max_work_digits || b.Len() > max_work_digits) { return round_error("input_limit"); }
+    if (places > max_work_digits) { return round_error("work_limit"); }
+    const x_places = scan(a);
+    const y_places = scan(b);
+    if (x_places < 0 || y_places < 0) { return round_error("invalid_number"); }
+    const x = new Fixed { coefficient: bigint.normalize(a.Replace(".", "")), places: x_places };
+    const y = new Fixed { coefficient: bigint.normalize(b.Replace(".", "")), places: y_places };
+    if (y.coefficient == "0") { return round_error("division_by_zero"); }
+    if (x.coefficient != "0") {
+        var numerator_digits = bigint.abs(x.coefficient).Len();
+        var divisor_digits = bigint.abs(y.coefficient).Len();
+        const shift = places + y.places - x.places;
+        if (shift > 0) { numerator_digits += shift; }
+        if (shift < 0) { divisor_digits -= shift; }
+        if (numerator_digits > max_work_digits || divisor_digits > max_work_digits) {
+            return round_error("work_limit");
+        }
+    }
+    const value = divide_fixed(x, y, places, mode);
+    if (value == "") { return round_error("rounding_required"); }
+    return new Rounded { ok: true, code: "", value: value };
 }
