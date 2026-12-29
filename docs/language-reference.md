@@ -317,9 +317,10 @@ fn main() {
 ```
 
 - `List<T>` / `[T]` 可赋给 `ReadOnlyList<T>`；`ReadOnlyList` 元素类型协变。
-- 支持 `Len/Get/Contains/Join/Where/Map/Any/All/Count/First` 与索引 `values[i]`。
-- 对只读类型调用 `Push/Pop/Set/Insert/Remove/Clear` 会触发编译错误 `mutates a ReadOnlyList`。
+- 支持 `Len/Get/Contains/Join/Where/Map/Any/All/Count/First` 与受支持元素的 `GetRange/LastIndexOf`、索引 `values[i]`。
+- 对只读类型调用 `Push/Pop/Set/Insert/Remove/Clear/InsertRange/RemoveRange` 会触发编译错误 `mutates a ReadOnlyList`。
 - 可变列表的常用面：`Add`（`Push` 的别名）、`AddRange(other)`（把另一列表的元素追加进来，`AddRange(self)` 按调用前的长度追加一趟）、`Insert(i, v)`、`RemoveAt(i)`（`Remove` 的别名）、`RemoveValue(v)`（删除第一个等值元素，返回是否删到）、`Swap(i, j)`、`Reverse()`、`Fill(v)`（只改写已有元素，长度不变）、`Truncate(n)`（`n <= 0` 清空，超过长度是无操作）、`Clear()`。
+- List/动态 Array 的四个范围和反向查找方法：InsertRange(index, ReadOnlyList<T>)、RemoveRange(index, count) 原地保持顺序，GetRange(index,count) 生成独立 List，LastIndexOf(value) 按既有结构相等从尾部定位（缺失 -1）。ReadOnlyList 只允许后两项，普通标量/string 及直接 owned Option/Result 受检布局；源码 index/count 在改写前验证，零长度尾窗合法、增长不超过 int32 最大值；自插入只复制调用前成员，不保留源容器。
 - 与元素无关的读取面：`IsEmpty()`、`Last()`、`IndexOf(v)`（找不到返回 `-1`）、`CountOf(v)`。`First()`、`Count(pred)`、`First(pred)` 仍是查询面语义，`Count` 不接受元素值，按值计数请用 `CountOf`。
 - 判等口径与 `Contains` 一致：`IndexOf` / `CountOf` / `RemoveValue` 不会和 `Contains` 给出互相矛盾的结论。数字、枚举、`string` 按值比较；`class` / `record` 元素在 VM 上按字段值判等（与 `==` 一致），Win64 AOT 对这种元素直接拒绝编译（后端只能做身份比较），不会静默给出与 VM 不同的答案。
 - 这些方法在 VM 与 Win64 AOT 上同语义；AOT 走 `wang_list_*` 运行时，不在解释器里兜底。

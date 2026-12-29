@@ -5662,6 +5662,10 @@ impl Checker {
         }
         let (param_tys, ret): (Vec<Type>, Type) = match &recv {
             Type::ReadOnlyList(inner) => match name {
+                "GetRange" if crate::ir::ListRangeLane::checked(inner).is_some() =>
+                    (vec![Type::Int(IntTy::I32), Type::Int(IntTy::I32)], Type::List(inner.clone())),
+                "LastIndexOf" if crate::ir::ListRangeLane::checked(inner).is_some() =>
+                    (vec![(**inner).clone()], Type::Int(IntTy::I32)),
                 "Len" => (vec![], Type::Int(IntTy::I32)),
                 "Get" => (vec![Type::Int(IntTy::I32)], (**inner).clone()),
                 "IsEmpty" => (vec![], Type::Bool),
@@ -5671,7 +5675,7 @@ impl Checker {
                 }
                 "Contains" => (vec![(**inner).clone()], Type::Bool),
                 "Join" if **inner == Type::Str => (vec![Type::Str], Type::Str),
-                "Push" | "Pop" | "Set" | "Insert" | "Remove" | "Clear" => {
+                "Push" | "Pop" | "Set" | "Insert" | "Remove" | "Clear" | "InsertRange" | "RemoveRange" => {
                     self.error(
                         module,
                         span,
@@ -5808,6 +5812,14 @@ impl Checker {
                 _ => return None,
             },
             Type::Array(inner) | Type::List(inner) => match name {
+                "InsertRange" if crate::ir::ListRangeLane::checked(inner).is_some() =>
+                    (vec![Type::Int(IntTy::I32), Type::ReadOnlyList(inner.clone())], Type::Void),
+                "RemoveRange" if crate::ir::ListRangeLane::checked(inner).is_some() =>
+                    (vec![Type::Int(IntTy::I32), Type::Int(IntTy::I32)], Type::Void),
+                "GetRange" if crate::ir::ListRangeLane::checked(inner).is_some() =>
+                    (vec![Type::Int(IntTy::I32), Type::Int(IntTy::I32)], Type::List(inner.clone())),
+                "LastIndexOf" if crate::ir::ListRangeLane::checked(inner).is_some() =>
+                    (vec![(**inner).clone()], Type::Int(IntTy::I32)),
                 "Len" => (vec![], Type::Int(IntTy::I32)),
                 "Push" | "Add" => (vec![(**inner).clone()], Type::Void),
                 "Pop" => (vec![], (**inner).clone()),

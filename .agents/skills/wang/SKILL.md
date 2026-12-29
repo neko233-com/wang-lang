@@ -13,6 +13,8 @@ description: Develop, inspect, refactor and verify Wang language code and embedd
 - Syntax: `const` immutable, `var` mutable, `@Test` and annotations PascalCase, business filenames/types `DemoController.wang`, full names (`Result.Error`), parentheses on if/while. Match exact existing builtin/import spellings, do not mechanically rename public contracts. See `docs/language-reference.md`, `docs/naming-pascalcase.md`, `docs/ownership-model.md`, `docs/packages.md`.
 - `wang check <entry> --ownership` explicitly checks strict ownership; `wang test --strict` instead rejects empty/unsupported tests. Do not disable ownership or let borrowed aliases escape. The prior 34 implemented embedded packages passed explicit strict import; 35 packages are now registered including optional partial tlsraw (pure policy and adapter compile only); `soa` raw operations use scoped exclusive `var bytes` and caller-owned storage rather than retired persistent wrapping; do not silently clone large buffers.
 
+- Collections use PascalCase methods. List/Array InsertRange(index, ReadOnlyList), RemoveRange(index,count), GetRange(index,count), LastIndexOf(value) use checked bounds and explicit supported element layouts; GetRange is a detached shallow/retained-value list, not a deep clone. Map conditional updates, Set bulk/order and Queue eager fallback are scoped to the documented ordinary types. See `docs/stdlib.md` §12; do not guess nested/owned coverage or lazy fallback.
+
 ## Incremental validation
 
 - Inspect `wang test <path> --list-groups` or `wang test <path> --list --json`, then run affected file/filter only: `wang test <file> --strict -j 1`, then `wang test <file> --strict --native -j 1` where relevant. Reuse compiler/cache and one shared build lane.

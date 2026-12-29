@@ -565,6 +565,13 @@ fn builtin_signature(id: u32) -> Option<(Vec<Kind>, Kind)> {
         BUILTIN_F64_TO_STRING => (vec![f64k], s),
         BUILTIN_BOOL_TO_STRING => (vec![b], s),
         BUILTIN_REF_TO_STRING => (vec![r], s),
+        crate::hybrid::bytecode::BUILTIN_LIST_INSERT_RANGE => (vec![r, i32k, r, i32k], i64k),
+        crate::hybrid::bytecode::BUILTIN_LIST_REMOVE_RANGE => (vec![r, i32k, i32k, i32k], i64k),
+        crate::hybrid::bytecode::BUILTIN_LIST_GET_RANGE => (vec![r, i32k, i32k, i32k], r),
+        id if (crate::hybrid::bytecode::BUILTIN_LIST_LAST_INDEX_OF_BASE..
+            crate::hybrid::bytecode::BUILTIN_LIST_LAST_INDEX_OF_LIMIT).contains(&id) => {
+            return typed_builtin_signature(id);
+        }
         id if (crate::hybrid::bytecode::BUILTIN_MAP_ADD_IF_ABSENT_BASE..
             crate::hybrid::bytecode::BUILTIN_QUEUE_FALLBACK_LIMIT).contains(&id)
             || (BUILTIN_MAP_SET_BASE..BUILTIN_TYPED_LIMIT).contains(&id) => {
@@ -652,6 +659,11 @@ fn typed_builtin_signature(id: u32) -> Option<(Vec<Kind>, Kind)> {
             _ => return None,
         })
     };
+    if (crate::hybrid::bytecode::BUILTIN_LIST_LAST_INDEX_OF_BASE..
+        crate::hybrid::bytecode::BUILTIN_LIST_LAST_INDEX_OF_LIMIT).contains(&id) {
+        let tag = id - crate::hybrid::bytecode::BUILTIN_LIST_LAST_INDEX_OF_BASE;
+        return Some((vec![r, if tag == 5 { r } else { elem(tag)? }, i32k], i32k));
+    }
     if let Some((op, _)) = crate::hybrid::bytecode::set_bulk_builtin(id) {
         return Some((vec![r, r], if op.mutates() { i32k } else { r }));
     }

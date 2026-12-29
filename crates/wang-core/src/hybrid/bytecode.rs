@@ -830,6 +830,12 @@ pub const BUILTIN_SET_BULK_LIMIT: u32 = 773;
 pub const BUILTIN_QUEUE_PEEK_OR_BASE: u32 = 773;
 pub const BUILTIN_QUEUE_DEQUEUE_OR_BASE: u32 = 778;
 pub const BUILTIN_QUEUE_FALLBACK_LIMIT: u32 = 783;
+// Range calls carry an exact ListRangeLane descriptor as final i32.
+pub const BUILTIN_LIST_INSERT_RANGE: u32 = 783;
+pub const BUILTIN_LIST_REMOVE_RANGE: u32 = 784;
+pub const BUILTIN_LIST_GET_RANGE: u32 = 785;
+pub const BUILTIN_LIST_LAST_INDEX_OF_BASE: u32 = 786;
+pub const BUILTIN_LIST_LAST_INDEX_OF_LIMIT: u32 = 792;
 
 pub(crate) fn set_bulk_builtin(id: u32) -> Option<(crate::ir::SetBulkOp, u32)> {
     use crate::ir::SetBulkOp::*;
@@ -1319,6 +1325,12 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_F64_TO_STRING => BuiltinSig { params: &[F64], ret: R },
         BUILTIN_BOOL_TO_STRING => BuiltinSig { params: &[I64], ret: R },
         BUILTIN_REF_TO_STRING => BuiltinSig { params: R1, ret: R },
+        BUILTIN_LIST_INSERT_RANGE => BuiltinSig { params: &[R, I32, R, I32], ret: I64 },
+        BUILTIN_LIST_REMOVE_RANGE => BuiltinSig { params: &[R, I32, I32, I32], ret: I64 },
+        BUILTIN_LIST_GET_RANGE => BuiltinSig { params: &[R, I32, I32, I32], ret: R },
+        id if (BUILTIN_LIST_LAST_INDEX_OF_BASE..BUILTIN_LIST_LAST_INDEX_OF_LIMIT).contains(&id) => {
+            return typed_builtin_sig(id);
+        }
         id if (BUILTIN_MAP_ADD_IF_ABSENT_BASE..BUILTIN_QUEUE_FALLBACK_LIMIT).contains(&id)
             || (BUILTIN_MAP_SET_BASE..BUILTIN_TYPED_LIMIT).contains(&id) => {
             return typed_builtin_sig(id);
@@ -1395,6 +1407,10 @@ fn typed_builtin_sig(id: u32) -> Option<BuiltinSig> {
         [&[R, E, R], &[R, E, A], &[R, E, B], &[R, E, F], &[R, E, E]],
     ];
 
+    if (BUILTIN_LIST_LAST_INDEX_OF_BASE..BUILTIN_LIST_LAST_INDEX_OF_LIMIT).contains(&id) {
+        const NEEDLE: [&[RegType]; 6] = [&[R,R,A], &[R,A,A], &[R,B,A], &[R,F,A], &[R,E,A], &[R,R,A]];
+        return Some(BuiltinSig { params: NEEDLE[(id - BUILTIN_LIST_LAST_INDEX_OF_BASE) as usize], ret: RegType::I32 });
+    }
     if let Some((op, _)) = set_bulk_builtin(id) {
         return Some(BuiltinSig { params: &[R, R], ret: if op.mutates() { RegType::I32 } else { R } });
     }

@@ -3398,6 +3398,16 @@ impl<'a> AotCompiler<'a> {
             }
             ExprKind::Call { callee, args } => {
                 if let ExprKind::Field { base, name } = &callee.kind {
+                    if let Ok(Type::Array(element) | Type::List(element) | Type::ReadOnlyList(element)) = self.expr_type(base.id) {
+                        if wang_core::ir::ListRangeLane::checked(&element).is_some()
+                            && wang_core::ir::ListRangeOp::from_method(name).is_some()
+                        {
+                            // These range methods copy checked values (owned sums
+                            // explicitly retained), not the input list identity.
+                            // LastIndexOf only reads its needle.
+                            return;
+                        }
+                    }
                     if let Ok(Type::Map(key_ty, _)) = self.expr_type(base.id) {
                         match name.as_str() {
                             "Set" | "AddIfAbsent" | "ReplaceIfPresent" | "GetOrInsert" => {
@@ -6215,6 +6225,14 @@ impl<'a> AotCompiler<'a> {
         };
         let owned_drop = owned_element.and_then(owned_sum_drop);
         let owned_layout = owned_element.and_then(|t| t.direct_inline_sum());
+        if let Some(op) = wang_core::ir::ListRangeOp::from_method(name) {
+            let element = owned_element.ok_or("AOT List range receiver type missing")?;
+            if wang_core::ir::ListRangeLane::checked(element).is_none()
+                || (op.mutates() && matches!(recv_ty, Type::ReadOnlyList(_)))
+                || vals.len() != if op == wang_core::ir::ListRangeOp::LastIndexOf { 1 } else { 2 }
+            { return Err("unsupported List range element layout, readonly receiver or arity".into()); }
+            return self.list_range_method(builder, state, receiver, element, args, &vals, op);
+        }
         match name {
             "Join" if matches!(recv_ty, Type::Array(t) | Type::List(t) | Type::ReadOnlyList(t) if **t == Type::Str) => self
                 .call_runtime(builder, self.runtime.list_join, &[receiver, vals[0]])
@@ -6424,6 +6442,204 @@ impl<'a> AotCompiler<'a> {
             }
             other => Err(format!("AOT does not support `List.{}` yet", other)),
         }
+    }
+
+    fn list_range_guard(
+        &mut self, builder: &mut FunctionBuilder, state: &FnState, invalid: Value,
+    ) -> Result<(), String> {
+        let failure = builder.create_block();
+        let ready = builder.create_block();
+        builder.ins().brif(invalid, failure, &[], ready, &[]);
+        builder.switch_to_block(failure);
+        self.emit_checked_task_failure(builder, state, wang_core::ir::LIST_RANGE_BOUNDS)?;
+        self.emit_fail(builder, &format!("[E_TRAP_BOUNDS] {}", wang_core::ir::LIST_RANGE_BOUNDS))?;
+        self.emit_test_failure_check(builder, state)?;
+        builder.ins().trap(cranelift_codegen::ir::TrapCode::unwrap_user(1));
+        builder.switch_to_block(ready);
+        Ok(())
+    }
+
+    // Reverse a checked half-open list segment by exchanging slots, not
+    // retaining/releasing elements. This forms a stable rotation in O(n).
+    fn list_reverse_segment(
+        &mut self, builder: &mut FunctionBuilder, receiver: Value, start: Value, end: Value,
+    ) {
+        let header = builder.create_block();
+        let body = builder.create_block();
+        let done = builder.create_block();
+        builder.append_block_param(header, types::I64);
+        builder.append_block_param(header, types::I64);
+        let last = builder.ins().iadd_imm_s(end, -1);
+        builder.ins().jump(header, &[BlockArg::Value(start), BlockArg::Value(last)]);
+        builder.switch_to_block(header);
+        let lo = builder.block_params(header)[0];
+        let hi = builder.block_params(header)[1];
+        let finished = builder.ins().icmp(IntCC::SignedGreaterThanOrEqual, lo, hi);
+        builder.ins().brif(finished, done, &[], body, &[]);
+        builder.switch_to_block(body);
+        self.call_runtime(builder, self.runtime.list_swap, &[receiver, lo, hi]);
+        let next_lo = builder.ins().iadd_imm_s(lo, 1);
+        let next_hi = builder.ins().iadd_imm_s(hi, -1);
+        builder.ins().jump(header, &[BlockArg::Value(next_lo), BlockArg::Value(next_hi)]);
+        builder.switch_to_block(done);
+    }
+
+    fn list_last_index(
+        &mut self, builder: &mut FunctionBuilder, receiver: Value, len: Value,
+        needle: Value, element: &Type,
+    ) -> Result<Value, String> {
+        let header = builder.create_block();
+        let body = builder.create_block();
+        let done = builder.create_block();
+        builder.append_block_param(header, types::I64);
+        builder.append_block_param(done, types::I64);
+        let missing = builder.ins().iconst(types::I64, -1);
+        let slot = self.slot_from_value(builder, needle, element);
+        let slot = if builder.func.dfg.value_type(slot) != types::I64 {
+            if *element == Type::Bool { builder.ins().uextend(types::I64, slot) }
+            else { builder.ins().sextend(types::I64, slot) }
+        } else { slot };
+        builder.ins().jump(header, &[BlockArg::Value(len)]);
+        builder.switch_to_block(header);
+        let remaining = builder.block_params(header)[0];
+        let empty = builder.ins().icmp_imm_s(IntCC::Equal, remaining, 0);
+        builder.ins().brif(empty, done, &[BlockArg::Value(missing)], body, &[]);
+        builder.switch_to_block(body);
+        let index = builder.ins().iadd_imm_s(remaining, -1);
+        let candidate = self.call_runtime(builder, self.runtime.list_get, &[receiver, index])
+            .ok_or("AOT List.LastIndexOf read unavailable")?;
+        let found = if let Some(layout) = element.direct_inline_sum().filter(|layout| layout.has_owned_payload()) {
+            let equal = self.owned_sum_equal(builder, layout, candidate, slot)?;
+            builder.ins().icmp_imm_s(IntCC::NotEqual, equal, 0)
+        } else if *element == Type::Str {
+            let equal = self.call_runtime(builder, self.runtime.str_eq, &[candidate, slot])
+                .ok_or("AOT LastIndexOf string equality unavailable")?;
+            builder.ins().icmp_imm_s(IntCC::NotEqual, equal, 0)
+        } else if *element == Type::Float(wang_core::types::FloatTy::F64) {
+            let a = self.value_from_slot(builder, candidate, element);
+            let b = self.value_from_slot(builder, slot, element);
+            builder.ins().fcmp(cranelift_codegen::ir::condcodes::FloatCC::Equal, a, b)
+        } else {
+            builder.ins().icmp(IntCC::Equal, candidate, slot)
+        };
+        builder.ins().brif(found, done, &[BlockArg::Value(index)], header, &[BlockArg::Value(index)]);
+        builder.switch_to_block(done);
+        Ok(builder.block_params(done)[0])
+    }
+
+    fn list_range_method(
+        &mut self, builder: &mut FunctionBuilder, state: &mut FnState, receiver: Value,
+        element: &Type, args: &[Expr], vals: &[Value], op: wang_core::ir::ListRangeOp,
+    ) -> Result<Value, String> {
+        use wang_core::ir::ListRangeOp::*;
+        let len = self.call_runtime(builder, self.runtime.list_len, &[receiver])
+            .ok_or("AOT List range length unavailable")?;
+        let len_bad = builder.ins().icmp_imm_s(IntCC::UnsignedGreaterThan, len, i32::MAX as i64);
+        let owned_drop = owned_sum_drop(element);
+        if op == LastIndexOf {
+            self.list_range_guard(builder, state, len_bad)?;
+            let needle = if let Some(drop) = owned_drop {
+                self.own_result(builder, &args[0], vals[0], drop)?
+            } else { vals[0] };
+            let temporary = *element == Type::Str && self.take_materialized_text(state, &args[0], vals[0]);
+            let result = self.list_last_index(builder, receiver, len, needle, element)?;
+            if let Some(drop) = owned_drop { self.own(builder, drop, needle, None); }
+            if temporary { self.free_rt(builder, needle); }
+            return Ok(result);
+        }
+        let index = if builder.func.dfg.value_type(vals[0]) == types::I64 { vals[0] }
+            else { builder.ins().sextend(types::I64, vals[0]) };
+        let index_bad = builder.ins().icmp(IntCC::UnsignedGreaterThan, index, len);
+        let mut invalid = builder.ins().bor(len_bad, index_bad);
+        let count = if op == InsertRange {
+            let count = self.call_runtime(builder, self.runtime.list_len, &[vals[1]])
+                .ok_or("AOT List.InsertRange source length unavailable")?;
+            let count_bad = builder.ins().icmp_imm_s(IntCC::UnsignedGreaterThan, count, i32::MAX as i64);
+            let sum = builder.ins().iadd(len, count);
+            let total_bad = builder.ins().icmp_imm_s(IntCC::UnsignedGreaterThan, sum, i32::MAX as i64);
+            invalid = builder.ins().bor(invalid, count_bad);
+            invalid = builder.ins().bor(invalid, total_bad);
+            count
+        } else {
+            let count = if builder.func.dfg.value_type(vals[1]) == types::I64 { vals[1] }
+                else { builder.ins().sextend(types::I64, vals[1]) };
+            let available = builder.ins().isub(len, index);
+            let count_bad = builder.ins().icmp(IntCC::UnsignedGreaterThan, count, available);
+            invalid = builder.ins().bor(invalid, count_bad);
+            count
+        };
+        self.list_range_guard(builder, state, invalid)?;
+        let zero = builder.ins().iconst(types::I64, 0);
+        if op == GetRange {
+            let end = builder.ins().iadd(index, count);
+            let output = self.call_runtime(builder, self.runtime.list_new, &[])
+                .ok_or("AOT List.GetRange allocation unavailable")?;
+            let header = builder.create_block();
+            let body = builder.create_block();
+            let done = builder.create_block();
+            builder.append_block_param(header, types::I64);
+            builder.ins().jump(header, &[BlockArg::Value(index)]);
+            builder.switch_to_block(header);
+            let at = builder.block_params(header)[0];
+            let finished = builder.ins().icmp(IntCC::SignedGreaterThanOrEqual, at, end);
+            builder.ins().brif(finished, done, &[], body, &[]);
+            builder.switch_to_block(body);
+            let slot = self.call_runtime(builder, self.runtime.list_get, &[receiver, at])
+                .ok_or("AOT List.GetRange source slot unavailable")?;
+            let slot = if owned_drop.is_some() { self.own(builder, 240, slot, None) } else { slot };
+            self.call_runtime(builder, self.runtime.list_push, &[output, slot]);
+            let next = builder.ins().iadd_imm_s(at, 1);
+            builder.ins().jump(header, &[BlockArg::Value(next)]);
+            builder.switch_to_block(done);
+            return Ok(output);
+        }
+
+        let mutate = builder.create_block();
+        let done = builder.create_block();
+        let empty = builder.ins().icmp_imm_s(IntCC::Equal, count, 0);
+        builder.ins().brif(empty, done, &[], mutate, &[]);
+        builder.switch_to_block(mutate);
+        if op == InsertRange {
+            // Existing append captures the old source length; the owned
+            // path retains every copied slot, including direct self append.
+            if owned_drop.is_some() {
+                self.emit_owned_sum_add_range(builder, receiver, vals[1])?;
+            } else {
+                self.call_runtime(builder, self.runtime.list_add_range, &[receiver, vals[1]]);
+            }
+            let total = builder.ins().iadd(len, count);
+            let rotate = builder.create_block();
+            let appended = builder.create_block();
+            let at_end = builder.ins().icmp(IntCC::Equal, index, len);
+            builder.ins().brif(at_end, appended, &[], rotate, &[]);
+            builder.switch_to_block(rotate);
+            self.list_reverse_segment(builder, receiver, index, len);
+            self.list_reverse_segment(builder, receiver, len, total);
+            self.list_reverse_segment(builder, receiver, index, total);
+            builder.ins().jump(appended, &[]);
+            builder.switch_to_block(appended);
+        } else {
+            let end = builder.ins().iadd(index, count);
+            let rotate = builder.create_block();
+            let shifted = builder.create_block();
+            let tail = builder.ins().icmp(IntCC::Equal, end, len);
+            builder.ins().brif(tail, shifted, &[], rotate, &[]);
+            builder.switch_to_block(rotate);
+            self.list_reverse_segment(builder, receiver, index, end);
+            self.list_reverse_segment(builder, receiver, end, len);
+            self.list_reverse_segment(builder, receiver, index, len);
+            builder.ins().jump(shifted, &[]);
+            builder.switch_to_block(shifted);
+            let keep = builder.ins().isub(len, count);
+            if let Some(drop) = owned_drop {
+                self.emit_owned_sum_truncate(builder, receiver, keep, drop)?;
+            } else {
+                self.call_runtime(builder, self.runtime.list_truncate, &[receiver, keep]);
+            }
+        }
+        builder.ins().jump(done, &[]);
+        builder.switch_to_block(done);
+        Ok(zero)
     }
 
     fn emit_owned_sum_retain_all(

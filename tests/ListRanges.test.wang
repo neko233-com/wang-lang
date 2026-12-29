@@ -1,0 +1,130 @@
+fn BorrowedInts(source: ReadOnlyList<int32>) -> List<int32> {
+    const copied: List<int32> = List.New();
+    copied.InsertRange(0, source);
+    return copied.GetRange(1, copied.Len() - 1);
+}
+
+fn BorrowedOwned(source: ReadOnlyList<Option<string>>) -> List<Option<string>> {
+    const copied: List<Option<string>> = List.New();
+    copied.InsertRange(0, source);
+    return copied.GetRange(0, copied.Len());
+}
+
+@Test
+fn ListInsertRemoveRangesPreserveOrderAndSelfAlias() {
+    const values: List<int32> = List.New();
+    values.Add(1); values.Add(2); values.Add(3);
+    values.InsertRange(1, values);
+    AssertEq(values.Len(), 6);
+    AssertEq(values.Get(0), 1); AssertEq(values.Get(1), 1);
+    AssertEq(values.Get(2), 2); AssertEq(values.Get(3), 3);
+    AssertEq(values.Get(4), 2); AssertEq(values.Get(5), 3);
+    const snapshot = values.GetRange(1, 4);
+    values.RemoveRange(1, 4);
+    AssertEq(values.Len(), 2);
+    AssertEq(values.Get(0), 1); AssertEq(values.Get(1), 3);
+    AssertEq(snapshot.Len(), 4); AssertEq(snapshot.Get(0), 1);
+    AssertEq(snapshot.Get(1), 2); AssertEq(snapshot.Get(2), 3); AssertEq(snapshot.Get(3), 2);
+    values.InsertRange(values.Len(), snapshot);
+    AssertEq(values.LastIndexOf(2), 5);
+    AssertEq(values.IndexOf(2), 3);
+    AssertEq(values.CountOf(2), 2);
+    AssertEq(values.LastIndexOf(0), -1);
+    AssertEq(values.First(), 1);
+    AssertEq(values.Count(), 6); // preserve LINQ Count dispatch
+    values.RemoveRange(values.Len(), 0);
+    const empty = values.GetRange(values.Len(), 0);
+    Assert(empty.IsEmpty());
+    values.InsertRange(0, empty);
+    AssertEq(values.Len(), 6);
+    values.RemoveRange(0, values.Len());
+    Assert(values.IsEmpty()); AssertEq(values.LastIndexOf(1), -1);
+}
+
+@Test
+fn ReadOnlyCopyAndArrayRangeAreDetached() {
+    const data: Array<int32> = [7, 8, 9];
+    const copied = data.GetRange(1, 2);
+    data.Set(1, 70);
+    AssertEq(copied.Get(0), 8);
+    const view: ReadOnlyList<int32> = data;
+    AssertEq(view.LastIndexOf(9), 2);
+    const own_copy = BorrowedInts(view);
+    AssertEq(own_copy.Len(), 2);
+    AssertEq(own_copy.Get(0), 70); AssertEq(own_copy.Get(1), 9);
+    own_copy.Set(0, -1);
+    AssertEq(view.Get(1), 70);
+}
+
+@Test
+fn LastIndexUsesExistingStringAndFloatEquality() {
+    const texts: List<string> = List.New();
+    var prefix = "猫";
+    texts.Add(prefix + "-a"); texts.Add(""); texts.Add(prefix + "-a");
+    AssertEq(texts.LastIndexOf(prefix + "-a"), 2);
+    AssertEq(texts.LastIndexOf(""), 1);
+    AssertEq(texts.LastIndexOf("missing"), -1);
+    const floats: List<float64> = List.New();
+    const nan = Math.Float64FromBits(0x7ff8000000000001);
+    floats.Add(0.0); floats.Add(1.5); floats.Add(-0.0); floats.Add(nan);
+    AssertEq(floats.LastIndexOf(0.0), 2);
+    AssertEq(floats.LastIndexOf(1.5), floats.IndexOf(1.5));
+    AssertEq(floats.LastIndexOf(nan), -1);
+    const bools: List<bool> = List.New();
+    bools.Add(false); bools.Add(true); bools.Add(false);
+    AssertEq(bools.LastIndexOf(false), 2);
+}
+
+@Test
+fn OwnedOptionRangeRetainsAndReleasesSlots() {
+    const items: List<Option<string>> = List.New();
+    items.Add(Option.Some("alpha")); items.Add(Option.None()); items.Add(Option.Some("alpha"));
+    items.InsertRange(1, items);
+    AssertEq(items.Len(), 6);
+    AssertEq(items.LastIndexOf(Option.Some("alpha")), 5);
+    AssertEq(items.LastIndexOf(Option.None()), 4);
+    const saved = items.GetRange(1, 3);
+    items.RemoveRange(1, 3);
+    AssertEq(items.Len(), 3);
+    AssertEq(items.LastIndexOf(Option.None()), 1);
+    items.Clear();
+    AssertEq(Option.UnwrapOr(saved.Get(0), "missing"), "alpha");
+    Assert(Option.IsNone(saved.Get(1)));
+    AssertEq(Option.UnwrapOr(saved.Get(2), "missing"), "alpha");
+    const view: ReadOnlyList<Option<string>> = saved;
+    const fresh = BorrowedOwned(view);
+    fresh.Clear();
+    AssertEq(Option.UnwrapOr(view.Get(0), "missing"), "alpha");
+}
+
+@Test
+fn OwnedResultRangeKeepsDiscriminantAndPayload() {
+    const results: List<Result<string,int32>> = List.New();
+    results.Add(Result.Ok("ready")); results.Add(Result.Error(7)); results.Add(Result.Ok("ready"));
+    AssertEq(results.LastIndexOf(Result.Ok("ready")), 2);
+    AssertEq(results.LastIndexOf(Result.Error(8)), -1);
+    const snapshot = results.GetRange(0, 2);
+    results.RemoveRange(0, 3);
+    AssertEq(Result.ErrorOr(snapshot.Get(1), 0), 7);
+    AssertEq(Result.UnwrapOr(snapshot.Get(0), "none"), "ready");
+    results.InsertRange(0, snapshot); snapshot.Clear();
+    AssertEq(Result.UnwrapOr(results.Get(0), "none"), "ready");
+    AssertEq(Result.ErrorOr(results.Get(1), 0), 7);
+    results.Clear();
+    const bytes: List<Result<int32,bytes>> = List.New();
+    bytes.Add(Result.Error(b"data")); bytes.Add(Result.Ok(1)); bytes.Add(Result.Error(b"data"));
+    AssertEq(bytes.LastIndexOf(Result.Error(b"data")), 2);
+    const retained = bytes.GetRange(0, 1);
+    bytes.RemoveRange(0, 3);
+    AssertEq(Result.ErrorOr(retained.Get(0), b"none").AsString(), "data");
+    retained.Clear();
+}
+
+fn main() {
+    ListInsertRemoveRangesPreserveOrderAndSelfAlias();
+    ReadOnlyCopyAndArrayRangeAreDetached();
+    LastIndexUsesExistingStringAndFloatEquality();
+    OwnedOptionRangeRetainsAndReleasesSlots();
+    OwnedResultRangeKeepsDiscriminantAndPayload();
+    Io.Println("checked List ranges passed");
+}

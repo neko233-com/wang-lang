@@ -6445,6 +6445,63 @@ impl VmHost for HybridHost<'_> {
                     _ => unreachable!(),
                 }
             }
+            super::bytecode::BUILTIN_LIST_INSERT_RANGE
+            | super::bytecode::BUILTIN_LIST_REMOVE_RANGE
+            | super::bytecode::BUILTIN_LIST_GET_RANGE => {
+                use super::bytecode::*;
+                let receiver = ref_arg(handles, 0)?;
+                let (HostValue::Array(items) | HostValue::List(items)) = receiver else {
+                    return Err(VmError::Native("List range expects list/array receiver".into()));
+                };
+                let index = int_arg(1)?;
+                let lane = crate::ir::ListRangeLane::decode(int_arg(3)?)
+                    .ok_or_else(|| VmError::Native("invalid List range element descriptor".into()))?;
+                let result = if builtin == BUILTIN_LIST_INSERT_RANGE {
+                    let other = ref_arg(handles, 2)?;
+                    let (HostValue::Array(other) | HostValue::List(other)) = other else {
+                        return Err(VmError::Native("List.InsertRange expects list/array".into()));
+                    };
+                    crate::builtins::list_insert_range(&items, &other, index, Some(lane))
+                        .map(|()| HostValue::Int(0))
+                } else {
+                    let count = int_arg(2)?;
+                    if builtin == BUILTIN_LIST_REMOVE_RANGE {
+                        crate::builtins::list_remove_range(&items, index, count, Some(lane))
+                            .map(|()| HostValue::Int(0))
+                    } else {
+                        crate::builtins::list_get_range(&items, index, count, Some(lane))
+                    }
+                };
+                let result = result.map_err(|message| {
+                    if message == crate::ir::LIST_RANGE_BOUNDS {
+                        VmError::Native(format!("[E_TRAP_BOUNDS] {message}"))
+                    } else { VmError::Native(message.into()) }
+                })?;
+                if builtin == BUILTIN_LIST_GET_RANGE { Ok(ret_value(handles, result)) }
+                else { Ok(BcValue::I64(0)) }
+            }
+            id if (super::bytecode::BUILTIN_LIST_LAST_INDEX_OF_BASE..
+                super::bytecode::BUILTIN_LIST_LAST_INDEX_OF_LIMIT).contains(&id) => {
+                let receiver = ref_arg(handles, 0)?;
+                let (HostValue::Array(items) | HostValue::List(items)) = receiver else {
+                    return Err(VmError::Native("List.LastIndexOf expects list/array receiver".into()));
+                };
+                let lane = crate::ir::ListRangeLane::decode(int_arg(2)?)
+                    .ok_or_else(|| VmError::Native("invalid List range element descriptor".into()))?;
+                let tag = id - super::bytecode::BUILTIN_LIST_LAST_INDEX_OF_BASE;
+                if lane.needle_tag() != tag {
+                    return Err(VmError::Native("List.LastIndexOf descriptor/needle mismatch".into()));
+                }
+                let needle = typed_elem_to_host(args.get(1).ok_or_else(|| VmError::Native("missing List needle".into()))?,
+                    handles, if tag == 5 { 0 } else { tag })?;
+                let result = crate::builtins::list_last_index_of(&items, &needle, Some(lane))
+                    .map_err(|message| {
+                        if message == crate::ir::LIST_RANGE_BOUNDS {
+                            VmError::Native(format!("[E_TRAP_BOUNDS] {message}"))
+                        } else { VmError::Native(message.into()) }
+                    })?;
+                Ok(BcValue::I32(result))
+            }
             id if super::bytecode::set_bulk_builtin(id).is_some() => {
                 let (op, tag) = super::bytecode::set_bulk_builtin(id).unwrap();
                 let HostValue::Set(set) = ref_arg(handles, 0)? else {
@@ -9508,6 +9565,44 @@ pub fn read() -> int { return active.Get(); }
             .call_builtin(BUILTIN_STRING_TO_F64, &[BcValue::Ref(flt)])
             .unwrap();
         assert_eq!(parsed, BcValue::F64(1.5));
+    }
+
+    #[test]
+    fn list_range_descriptor_and_bounds_refuse_before_mutation() {
+        use crate::hybrid::bytecode::*;
+        use crate::ir::ListRangeLane;
+        use crate::types::{InlineSum, InlineVariant, SumPayload};
+        let mut handles = HostHandleTable::new();
+        let call = |handles: &mut HostHandleTable, id, args: &[BcValue]| {
+            HybridHost::new(handles, None, None).call_builtin(id, args)
+        };
+        let dst = call(&mut handles, BUILTIN_LIST_NEW, &[]).unwrap();
+        let src = call(&mut handles, BUILTIN_LIST_NEW, &[]).unwrap();
+        call(&mut handles, BUILTIN_SEQ_PUSH_I32, &[dst, BcValue::I32(7)]).unwrap();
+        let text = BcValue::Ref(handles.intern_string("text"));
+        call(&mut handles, BUILTIN_SEQ_PUSH_REF, &[src, text]).unwrap();
+        assert!(call(&mut handles, BUILTIN_LIST_INSERT_RANGE, &[dst, BcValue::I32(0), src, BcValue::I32(1)]).is_err());
+        assert!(call(&mut handles, BUILTIN_LIST_REMOVE_RANGE, &[dst, BcValue::I32(0), BcValue::I32(2), BcValue::I32(1)]).is_err());
+        assert!(call(&mut handles, BUILTIN_LIST_GET_RANGE, &[dst, BcValue::I32(-1), BcValue::I32(1), BcValue::I32(1)]).is_err());
+        assert!(call(&mut handles, BUILTIN_LIST_LAST_INDEX_OF_BASE + 1, &[dst, BcValue::I32(7), BcValue::I32(0)]).is_err());
+        assert_eq!(call(&mut handles, BUILTIN_COLLECTION_LEN, &[dst]).unwrap(), BcValue::I32(1));
+        assert_eq!(call(&mut handles, BUILTIN_SEQ_GET_I32, &[dst, BcValue::I32(0)]).unwrap(), BcValue::I32(7));
+
+        let layout = InlineSum::Option(SumPayload::OwnedStr);
+        let wrong_layout = InlineSum::Option(SumPayload::OwnedBytes);
+        let payload = HostValue::str("owned");
+        let owned = HostValue::sum_value(layout, InlineVariant::Some, Some(&payload)).unwrap();
+        let wrong = HostValue::sum_value(wrong_layout, InlineVariant::None, None).unwrap();
+        let owned = BcValue::Ref(handles.insert(owned, TypeHandle(0)));
+        let wrong = BcValue::Ref(handles.insert(wrong, TypeHandle(0)));
+        let left = call(&mut handles, BUILTIN_LIST_NEW, &[]).unwrap();
+        let right = call(&mut handles, BUILTIN_LIST_NEW, &[]).unwrap();
+        call(&mut handles, BUILTIN_SEQ_PUSH_REF, &[left, owned]).unwrap();
+        call(&mut handles, BUILTIN_SEQ_PUSH_REF, &[right, wrong]).unwrap();
+        let desc = BcValue::I32(ListRangeLane::Owned(layout).code() as i32);
+        assert!(call(&mut handles, BUILTIN_LIST_INSERT_RANGE, &[left, BcValue::I32(0), right, desc]).is_err());
+        assert_eq!(call(&mut handles, BUILTIN_COLLECTION_LEN, &[left]).unwrap(), BcValue::I32(1));
+        assert_eq!(call(&mut handles, BUILTIN_LIST_LAST_INDEX_OF_BASE + 5, &[left, owned, desc]).unwrap(), BcValue::I32(0));
     }
 
     #[test]

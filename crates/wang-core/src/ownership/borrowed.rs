@@ -39,7 +39,7 @@ pub(super) fn shallow_snapshot_retains_elements(
         (Type::Map(key, _) | Type::ReadOnlyMap(key, _), "Keys") => key,
         (Type::Map(_, value) | Type::ReadOnlyMap(_, value), "Values") => value,
         (Type::Set(value) | Type::ReadOnlySet(value), "Values") => value,
-        (Type::Array(value) | Type::List(value) | Type::ReadOnlyList(value), "Where") => value,
+        (Type::Array(value) | Type::List(value) | Type::ReadOnlyList(value), "Where" | "GetRange") => value,
         _ => return false,
     };
     element_may_alias(project, element)

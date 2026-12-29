@@ -122,7 +122,7 @@ pub(super) fn mutated_base<'a>(project: &'a CheckedProject, expr: &'a Expr) -> O
                 (
                     Type::Array(_) | Type::List(_),
                     "Set" | "Push" | "Add" | "AddRange" | "Pop" | "Insert" | "Remove" | "RemoveAt"
-                    | "RemoveValue" | "Clear" | "Swap" | "Reverse" | "Fill" | "Truncate",
+                    | "RemoveValue" | "Clear" | "Swap" | "Reverse" | "Fill" | "Truncate" | "InsertRange" | "RemoveRange",
                 )
                 | (Type::Map(_, _), "Set" | "Remove" | "Clear" | "AddIfAbsent" | "ReplaceIfPresent" | "RemoveIfPresent" | "GetOrInsert")
                 | (Type::Set(_), "Add" | "Remove" | "Clear" | "AddRange" | "RemoveRange")

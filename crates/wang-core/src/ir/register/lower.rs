@@ -5847,6 +5847,30 @@ impl Lower<'_> {
                     Type::Array(inner)
                     | Type::List(inner)
                     | Type::ReadOnlyList(inner) => {
+                        if let Some(op) = crate::ir::ListRangeOp::from_method(name) {
+                            use crate::hybrid::bytecode::{BUILTIN_LIST_INSERT_RANGE, BUILTIN_LIST_REMOVE_RANGE, BUILTIN_LIST_GET_RANGE, BUILTIN_LIST_LAST_INDEX_OF_BASE};
+                            use crate::ir::ListRangeOp::*;
+                            let lane = crate::ir::ListRangeLane::checked(inner)?;
+                            if op.mutates() && matches!(receiver_ty, Type::ReadOnlyList(_)) { return None; }
+                            let r = self.expr(receiver)?;
+                            let (builtin, mut regs, result) = match op {
+                                InsertRange if call_args.len() == 2 => (
+                                    BUILTIN_LIST_INSERT_RANGE,
+                                    vec![r, self.index_arg(&call_args[0])?, self.expr(&call_args[1])?], i64_kind),
+                                RemoveRange | GetRange if call_args.len() == 2 => (
+                                    if op == RemoveRange { BUILTIN_LIST_REMOVE_RANGE } else { BUILTIN_LIST_GET_RANGE },
+                                    vec![r, self.index_arg(&call_args[0])?, self.index_arg(&call_args[1])?],
+                                    if op == RemoveRange { i64_kind } else { Kind::Ref }),
+                                LastIndexOf if call_args.len() == 1 => (
+                                    BUILTIN_LIST_LAST_INDEX_OF_BASE + lane.needle_tag(),
+                                    vec![r, self.expr(&call_args[0])?], i32_kind),
+                                _ => return None,
+                            };
+                            let descriptor = self.reg(i32_kind)?;
+                            self.emit(Op::Const(descriptor, i64::from(lane.code())))?;
+                            regs.push(descriptor);
+                            return self.emit_builtin_result(dst, kind, builtin, regs, result, expr.span);
+                        }
                         let ops = ElemOps::of(inner)?;
                         let elem_kind = ops.kind();
                         let tag = ops.tag();

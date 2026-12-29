@@ -63,6 +63,7 @@
 - [x] 普通 Map 条件更新 AddIfAbsent/ReplaceIfPresent/RemoveIfPresent/GetOrInsert：准确 present/empty/zero/false、覆盖/删除重插顺序及一次实参求值；string/bool/int32/int64 键，值同类或 float64。Mac strict + source VM/WBC/native 各 3/3，核心 7 个只读/不支持/参数拒绝及直接 WBC 畸形引用拒绝，80 个受检签名；不宣称 owned/嵌套/其他键值类型、跨线程原子或全平台签收（[容器方法](docs/stdlib.md)）。
 
 - [x] 普通 Set.AddRange/RemoveRange/Union/Intersection 与 Queue.PeekOr/DequeueOr：稳定顺序、直接 self/no-alias 增删、只读并集/交集生成独立结果、int32 预检边界，FIFO/eager fallback 精确；Mac strict + source VM/WBC/native 各 4/4，核心类型拒绝/极限算术 2/2、畸形 WBC 引用 1/1 与 26 个受检签名。仅支持普通 string/bool/int32/int64（Queue 另 float64），不含 owned/嵌套/其他类型、原子跨线程、巨大实际分配或全平台签收（[容器方法](docs/stdlib.md)）。
+- [x] 动态 List/Array InsertRange、RemoveRange、GetRange、LastIndexOf：自插入有界、非法范围先拒绝、独立只读结果与结构判等，direct owned Option/Result 保留/释放；Mac strict source check，source VM/WBC/native 各 5/5，核心 2/2、原始 WBC 保护 1/1、CLI 三路径拒绝 1/1。仅 string/bool/int32/int64/float64 和受检 direct owned sums；其余类型/平台以及全容器契约尚未签收（[容器方法](docs/stdlib.md)）。
 
 ### 1.5 所有权、借用、视图与热更
 

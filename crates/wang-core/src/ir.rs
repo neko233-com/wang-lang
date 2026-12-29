@@ -64,6 +64,8 @@ mod queue_read;
 pub use queue_read::{CheckedQueueRead, QueueReadOp};
 mod queue_equality;
 pub use queue_equality::{QueueEqualityPlan, NATIVE_QUEUE_EQUALITY_ERROR};
+mod list_range;
+pub use list_range::{ListRangeOp, ListRangeLane, checked_list_range, checked_list_insert_range, LIST_RANGE_BOUNDS};
 mod collection_bulk;
 pub use collection_bulk::{SetBulkOp, QueueFallbackOp, SET_BULK_LIMIT_ERROR};
 mod map_access;

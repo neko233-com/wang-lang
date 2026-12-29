@@ -600,6 +600,10 @@ TCP 服务（源码 VM 每个监听器一个事件循环，原生 AOT 使用平�
 | `Remove` / `RemoveAt` | `index: int32` | `T` | 删除并返回；越界报错 |
 | `RemoveValue` / `Contains` | `v: T` | `bool` | 删除首个等值元素 / 是否包含 |
 | `IndexOf` / `CountOf` | `v: T` | `int32` | 首次位置（缺失 -1）/ 等值计数 |
+| `LastIndexOf` | `v: T` | `int32` | 最后等值位置（缺失 -1） |
+| `InsertRange` | `index: int32, other: ReadOnlyList<T>` | `void` | 插入对方当时全部元素；自插入有明确复制顺序 |
+| `RemoveRange` | `index: int32, count: int32` | `void` | 删除连续元素，保留其余顺序 |
+| `GetRange` | `index: int32, count: int32` | `List<T>` | 复制所选窗口至独立新列表 |
 | `AddRange` | `other: List<T>` | `void` | 追加另一列表；self 按调用前长度追加一次 |
 | `Swap` | `a: int32, b: int32` | `void` | 交换下标 |
 | `Reverse` / `Clear` | — | `void` | 原地反转 / 清空 |
@@ -611,6 +615,10 @@ TCP 服务（源码 VM 每个监听器一个事件循环，原生 AOT 使用平�
 | `Any` / `All` | `fn(T) -> bool` | `bool` | 是否存在 / 是否全部满足 |
 | `Count` | 无 / `fn(T) -> bool` | `int32` | 长度或谓词匹配数，按值请用 CountOf |
 | `First` | 无 / `fn(T) -> bool` | `T` | 首个元素 / 首个匹配；空或未命中报错 |
+
+四个新方法支持动态 Array/List，GetRange 与 LastIndexOf 也接受 ReadOnlyList。元素限 string/bool/int32/int64/float64 和已受检的 direct owned Option/Result 布局，不扩大到任意 class、raw bytes、嵌套/擦除或未验类型。Index 0..Len，count 非负且不超过 Len-index；尾部零长度合法，插入后长度上限 int32 最大值。非法范围在改写前拒绝。InsertRange 按调用前的源成员顺序，即使源与接收者相同也复制一次；RemoveRange 保留其他成员的相对顺序；GetRange 总返回独立 List（owned sum 明确 retain，非深拷贝嵌套对象）。LastIndexOf 从尾部使用已有结构判等，含字符串、浮点 NaN/负零和活跃 owned 载荷语义，不改变 Count/First 的 LINQ 规则。原生插入用 append 后槽旋转，删除用旋转截断并显式释放移除 owned 槽，没有新 C ABI 或整列表中间副本。
+
+验证：Mac arm64 strict source check，source VM/WBC/native 各 5/5；核心拒绝/边界 2/2，WBC 原始描述符/槽边界无修改 1/1，CLI 三执行路径非法范围拒绝 1/1。其他平台和未列举元素类型没有签收。
 
 ### 12.2 `Map<K, V>` 方法
 

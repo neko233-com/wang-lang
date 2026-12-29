@@ -4859,6 +4859,93 @@ fn call_memview_method(
     }
 }
 
+fn list_range_value(value: &Value, lane: Option<crate::ir::ListRangeLane>) -> bool {
+    use crate::ir::ListRangeLane::*;
+    match lane {
+        Some(String) => matches!(value, Value::Str(_)),
+        Some(Int32) => matches!(value, Value::Int(n) if i32::try_from(*n).is_ok()),
+        Some(Int64) => matches!(value, Value::Int(_)),
+        Some(Float64) => matches!(value, Value::Float(_)),
+        Some(Bool) => matches!(value, Value::Bool(_)),
+        Some(Owned(layout)) => matches!(value, Value::OwnedResult(_)) && value.inline_layout() == Some(layout),
+        None => matches!(value, Value::Str(_) | Value::Int(_) | Value::Float(_) | Value::Bool(_))
+            || matches!(value, Value::OwnedResult(_)) && value.inline_layout().is_some_and(|layout| layout.has_owned_payload()),
+    }
+}
+
+const LIST_RANGE_SHAPE: &str = "List range operation encountered unsupported or mismatched element layout";
+
+pub(crate) fn list_insert_range(
+    items: &Rc<RefCell<Vec<Value>>>, other: &Rc<RefCell<Vec<Value>>>,
+    index: i64, lane: Option<crate::ir::ListRangeLane>,
+) -> Result<(), &'static str> {
+    let alias = Rc::ptr_eq(items, other);
+    let (start, count) = {
+        let items = items.borrow();
+        let other = other.borrow();
+        let start = crate::ir::checked_list_insert_range(items.len(), index, other.len())
+            .ok_or(crate::ir::LIST_RANGE_BOUNDS)?;
+        if !items.iter().all(|v| list_range_value(v, lane))
+            || (!alias && !other.iter().all(|v| list_range_value(v, lane))) {
+            return Err(LIST_RANGE_SHAPE);
+        }
+        (start, other.len())
+    };
+    if count == 0 { return Ok(()); }
+    if alias {
+        let mut items = items.borrow_mut();
+        items.extend_from_within(0..count);
+        items[start..].rotate_right(count);
+    } else {
+        let other = other.borrow();
+        let mut items = items.borrow_mut();
+        items.extend(other.iter().cloned());
+        items[start..].rotate_right(count);
+    }
+    Ok(())
+}
+
+pub(crate) fn list_remove_range(
+    items: &RefCell<Vec<Value>>, index: i64, count: i64,
+    lane: Option<crate::ir::ListRangeLane>,
+) -> Result<(), &'static str> {
+    let mut items = items.borrow_mut();
+    let range = crate::ir::checked_list_range(items.len(), index, count)
+        .ok_or(crate::ir::LIST_RANGE_BOUNDS)?;
+    if range.is_empty() { return Ok(()); }
+    // A raw image must also validate slots shifted by the removal.
+    // Checked source need only verify selected values; the checker proved the receiver.
+    let affected = if lane.is_some() { range.start..items.len() } else { range.clone() };
+    if !items[affected].iter().all(|v| list_range_value(v, lane)) {
+        return Err(LIST_RANGE_SHAPE);
+    }
+    drop(items.drain(range));
+    Ok(())
+}
+
+pub(crate) fn list_get_range(
+    items: &RefCell<Vec<Value>>, index: i64, count: i64,
+    lane: Option<crate::ir::ListRangeLane>,
+) -> Result<Value, &'static str> {
+    let items = items.borrow();
+    let range = crate::ir::checked_list_range(items.len(), index, count)
+        .ok_or(crate::ir::LIST_RANGE_BOUNDS)?;
+    if !items[range.clone()].iter().all(|v| list_range_value(v, lane)) { return Err(LIST_RANGE_SHAPE); }
+    Ok(Value::list(items[range].to_vec()))
+}
+
+pub(crate) fn list_last_index_of(
+    items: &RefCell<Vec<Value>>, needle: &Value,
+    lane: Option<crate::ir::ListRangeLane>,
+) -> Result<i32, &'static str> {
+    let items = items.borrow();
+    if items.len() > i32::MAX as usize { return Err(crate::ir::LIST_RANGE_BOUNDS); }
+    if !list_range_value(needle, lane) || !items.iter().all(|v| list_range_value(v, lane)) {
+        return Err(LIST_RANGE_SHAPE);
+    }
+    Ok(items.iter().rposition(|value| values_equal(value, needle)).map_or(-1, |index| index as i32))
+}
+
 fn call_list_method<H: Host>(
     vm: &mut Vm<H>,
     name: &str,
@@ -4868,6 +4955,36 @@ fn call_list_method<H: Host>(
     span: Span,
     make_list: bool,
 ) -> R<Value> {
+    use crate::ir::ListRangeOp::*;
+    if let Some(op) = crate::ir::ListRangeOp::from_method(name) {
+        let result = match op {
+            InsertRange => {
+                let index = as_i64(&arg(&args, 0, module, span)?, module, span)?;
+                let other = arg(&args, 1, module, span)?;
+                let (Value::Array(other) | Value::List(other)) = other else {
+                    return Err(err(module, span, "List.InsertRange expects a list/array"));
+                };
+                list_insert_range(&items, &other, index, None).map(|()| Value::Void)
+            }
+            RemoveRange | GetRange => {
+                let index = as_i64(&arg(&args, 0, module, span)?, module, span)?;
+                let count = as_i64(&arg(&args, 1, module, span)?, module, span)?;
+                if op == RemoveRange {
+                    list_remove_range(&items, index, count, None).map(|()| Value::Void)
+                } else {
+                    list_get_range(&items, index, count, None)
+                }
+            }
+            LastIndexOf => {
+                let needle = arg(&args, 0, module, span)?;
+                list_last_index_of(&items, &needle, None).map(|index| Value::Int(i64::from(index)))
+            }
+        };
+        return result.map_err(|message| {
+            let e = err(module, span, message);
+            if message == crate::ir::LIST_RANGE_BOUNDS { e.with_code(crate::trap::BOUNDS) } else { e }
+        });
+    }
     let make = |values: Vec<Value>| {
         if make_list {
             Value::list(values)
