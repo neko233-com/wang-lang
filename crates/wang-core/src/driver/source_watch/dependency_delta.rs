@@ -205,7 +205,7 @@ fn capture_node(module: &CheckedModule, modules: &[CheckedModule], budget: &mut 
 fn authority(
     build: &Build, last: &LastCheck, local_only: bool, entry: &Path, budget: &mut usize,
 ) -> Option<[u8; 32]> {
-    let ConfigInputs { root_manifest, locks, path_manifests, pinned_sources } = &last.configs;
+    let ConfigInputs { root_manifest, locks, path_manifests, pinned_sources, local_wbc_namespace: _ } = &last.configs;
     let (manifest, observed) = root_manifest.as_ref()?;
     if !build.root.is_absolute() || *manifest != build.root.join("wang.toml")
         || !locks.contains_key(&build.root.join("wang.lock"))

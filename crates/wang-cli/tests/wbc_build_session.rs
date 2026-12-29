@@ -294,13 +294,13 @@ fn eight_frame_check_build_reuses_current_graph_and_atomically_announces_native_
 }
 
 #[test]
-fn declared_schema_and_unadmitted_options_do_not_publish() {
+fn missing_namespace_and_unadmitted_options_do_not_publish() {
     let scratch = Scratch(support::exclusive_temp_dir("wbc-build-session-negative"));
     fixture(&scratch.0);
     let root = &scratch.0;
     fs::write(
         root.join("wang.toml"),
-        "[package]\nname='local-session'\nentry='Lib.wang'\nstable_id='game.example'\n",
+        "[package]\nname='local-session'\nentry='Lib.wang'\n",
     )
     .unwrap();
     fs::write(root.join("Lib.wang"),"@WangSchema(id=\"ordinary\",version=1) class State { @WangField(id=1) hp:int; } pub fn Probe(seed:int)->int { return seed; }").unwrap();
@@ -321,6 +321,7 @@ fn declared_schema_and_unadmitted_options_do_not_publish() {
     assert_eq!(denied.status.code(), Some(2));
     assert_eq!(fs::read(occupied.join("keep")).unwrap(), b"prior");
     // Existing one-shot build-lib remains unchanged and emits its schema.
+    schema_manifest(root, Some("game.example"));
     let ordinary = Command::new(env!("CARGO_BIN_EXE_wang"))
         .current_dir(root)
         .args(["build-lib", ".", "--out", "ordinary"])
@@ -372,4 +373,115 @@ fn declared_schema_and_unadmitted_options_do_not_publish() {
         assert_eq!(rows.last().unwrap()["code"], code);
         assert!(!root.join(leaf).exists());
     }
+}
+
+fn schema_manifest(root: &Path, namespace: Option<&str>) {
+    let mut content = "[package]\nname='local-session'\nentry='Lib.wang'\n".to_owned();
+    if let Some(ns) = namespace {
+        content.push_str(&format!("stable_id='{ns}'\n"));
+    }
+    fs::write(root.join("wang.toml"), content).unwrap();
+}
+const SCHEMA_V1: &str = r#"
+@WangSchema(id="game.state",version=1)
+@WangRecord(id="save.state",version=1)
+class State { @WangField(id=1) hp:int; }
+hot var state:State=new State{hp:19};
+pub fn Probe(seed:int)->int{return state.hp+seed;}
+"#;
+const SCHEMA_V2: &str = r#"
+@WangSchema(id="game.state",version=2)
+@WangRecord(id="save.state",version=2)
+class State { @WangField(id=1) health:int; @WangField(id=2) @Default(7) level:int; }
+hot var state:State=new State{health:-1,level:99};
+pub fn Probe(seed:int)->int{return state.health+state.level+seed;}
+"#;
+fn probe(registry: &mut HybridRegistry) -> BcValue {
+    let export = registry
+        .export_names()
+        .into_iter()
+        .find(|n| n.ends_with(".Probe"))
+        .unwrap();
+    registry.call_export(&export, &[BcValue::I64(1)]).unwrap()
+}
+#[test]
+fn consumed_scalar_schema_generation_and_registry_rollback() {
+    let scratch = Scratch(support::exclusive_temp_dir("wbc-build-schema-session"));
+    let root = &scratch.0;
+    schema_manifest(root, Some("game.example"));
+    fs::write(root.join("Lib.wang"), SCHEMA_V1).unwrap();
+    let mut session = Session::open(root, "candidate");
+    let v1 = session.request("build");
+    check_ok(&v1, false);
+    let old = artifact(root, &v1, 1, 20);
+    cold_matches(root, &v1, &old);
+    fs::write(root.join("Lib.wang"), SCHEMA_V2).unwrap();
+    let v2 = session.request("build");
+    check_ok(&v2, false);
+    let new = artifact(root, &v2, 2, 99);
+    cold_matches(root, &v2, &new);
+    let decode = |b: &[u8]| wang_core::hybrid::Lib2Image::decode(b).unwrap();
+    let old_image = decode(&old);
+    let new_image = decode(&new);
+    assert_eq!(old_image.schema_identities.len(), 2);
+    assert_eq!(new_image.schema_identities.len(), 2);
+    for entry in &old_image.schema_identities {
+        let after = new_image
+            .schema_identities
+            .iter()
+            .find(|e| e.kind == entry.kind)
+            .unwrap();
+        assert_eq!(entry.package_namespace, "game.example");
+        assert_eq!(entry.module, "Lib.wang");
+        assert_eq!(entry.schema_id, after.schema_id);
+        assert_eq!(after.version, 2);
+        assert_eq!(entry.fields[0].field_id, after.fields[0].field_id);
+        assert_eq!(after.fields[0].name.as_deref(), Some("health"));
+    }
+    let mut registry = HybridRegistry::new();
+    registry.load(&old).unwrap();
+    assert_eq!(probe(&mut registry), BcValue::I64(20));
+    registry.load(&new).unwrap();
+    assert_eq!(probe(&mut registry), BcValue::I64(27));
+    schema_manifest(root, None);
+    let missing = session.request("build");
+    assert_eq!(missing["code"], "E_WBC_BUILD_SESSION_SCHEMA", "{missing}");
+    assert!(!root.join("candidate/generation-0003").exists());
+    schema_manifest(root, Some("game.other"));
+    let other = session.request("build");
+    check_ok(&other, false);
+    let different = artifact(root, &other, 3, 99);
+    cold_matches(root, &other, &different);
+    assert_ne!(
+        decode(&different).schema_identities[0].schema_id,
+        new_image.schema_identities[0].schema_id
+    );
+    assert!(registry.load(&different).is_err());
+    assert_eq!(probe(&mut registry), BcValue::I64(27));
+    schema_manifest(root, Some("game.example"));
+    fs::write(
+        root.join("Lib.wang"),
+        r#"@WangSchema(id="leaf",version=1)
+class Leaf{@WangField(id=1) hp:int;}
+@WangSchema(id="outer",version=1)
+class Outer{@WangField(id=1) leaf:Leaf;}
+pub fn Probe(seed:int)->int{return seed;}"#,
+    )
+    .unwrap();
+    let graph = session.request("build");
+    assert_eq!(graph["code"], "E_WBC_BUILD_SESSION_SCHEMA", "{graph}");
+    assert!(!root.join("candidate/generation-0004").exists());
+    fs::write(root.join("Lib.wang"), SCHEMA_V2).unwrap();
+    let recovery = session.request("build");
+    check_ok(&recovery, false);
+    assert_eq!(artifact(root, &recovery, 4, 99), new);
+    assert_eq!(
+        fs::read(root.join("candidate/generation-0001/program.wanglib")).unwrap(),
+        old
+    );
+    assert_eq!(
+        fs::read(root.join("candidate/generation-0002/program.wanglib")).unwrap(),
+        new
+    );
+    session.finish(1);
 }

@@ -128,9 +128,9 @@ impl Session {
             return Ok(result);
         }
         let started = Instant::now();
-        let (image,bytes,report)=build_lib2_checked_local(build,ArchiveTarget::Server).map_err(|message|{
+        let (image,bytes,report)=build_lib2_checked_local(build,&snapshot,ArchiveTarget::Server).map_err(|message|{
             if message.starts_with("E_WBC_BUILD_SESSION_SCHEMA:"){
-                Failure::new("E_WBC_BUILD_SESSION_SCHEMA","declared hot/record/typed collection schema identity requires ordinary build-lib")
+                Failure::new("E_WBC_BUILD_SESSION_SCHEMA","scalar root-local schema requires valid consumed stable_id; graph/collection schema requires ordinary build-lib")
             }else{Failure::new("E_WBC_BUILD_SESSION_LOWER","current checked source could not lower to WBC")}
         })?;
         let contract = ExecutionContract::for_wbc_build(&report, ArchiveTarget::Server);

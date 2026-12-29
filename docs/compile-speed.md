@@ -395,8 +395,11 @@ generation. No dependencies/hooks, installed v3, network, artifact cache
 or existing generation writes. Actual consumed raw root manifest, optional
 lock absence/bytes and immutable SourceFile text are bound; no fallback
 sample or live schema namespace reread. Checked-path WBC lowering uses
-captured logical paths; explicit persistent hot/record/typed collection
-schema identity requires ordinary build-lib, not stripped semantics.
+captured logical paths. The initial phase refused all explicit persistent
+schema identity; the follow-up admits root-local scalar marked hot/record
+classes from the exact consumed namespace (see the receipt below). Nested
+graphs, typed collections and WNGR2 still require ordinary build-lib,
+not stripped semantics.
 See [protocol, admission and atomic pair publication](query-diagnostics.md#本地-wbc-检查构建候选会话首阶段-mac-arm64).
 
 Actual focused core held-publication/readset 3/3: exclusive directory
@@ -430,3 +433,29 @@ small fixture is dominated by file sync/publication. No end-to-end A/B
 universal speed rate, native build-bin improvement, Linux execution or
 Windows support is claimed. Initial public admission is Mac arm64 only;
 internal Linux x64 implementation awaits actual target qualification.
+
+### Follow-up: consumed scalar hot/record identity, Mac arm64
+
+Actual grouped Wang 1.0.10 compiler SHA-256
+`ceb6cbd04b3e764bc32041e6459ea4fe8f52a338f63c446ff24e36f31e618d21`:
+core held generation tests 4/4, CLI session tests 3/3. The exact parsed
+root manifest stable_id (or observed absence), checked Arc, profile,
+root and policy are bound to the local artifact readset. Scalar marked
+hot and record identities use only that captured namespace and lexical
+checked module paths. No live namespace reread; non-scalar/graph or
+missing namespace fails closed. Ordinary one-shot lowering unchanged.
+
+The new core test edits the manifest namespace after checking: the old
+checked image remains byte-identical with the old namespace, held-input
+verification and its publish precommit refuse, no generation is visible.
+A fresh check produces the new namespace and different schema ID; mixing
+old and new readsets/checked graphs refuses. CLI tests actually compare
+old/new dual-marked schema archive and pack bytes with ordinary one-shot
+build-lib, including stable schema/field IDs and renamed field metadata.
+An independent WBC registry migrates 20→27 via a retained field and new
+default, refuses different namespace while preserving 27; missing
+namespace and nested graph produce no generation; recovery re-emits
+identical candidate bytes, and the two earlier archives remain intact.
+The session does not activate anything; the separate registry test is
+only present scalar migration/rollback evidence, not signed live update
+or full graph identity support. No new Linux or Windows claim.

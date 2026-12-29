@@ -709,6 +709,56 @@ mod tests {
         );
     }
     #[test]
+    fn scalar_schema_origin_is_the_consumed_manifest_not_live_path() {
+        use crate::hybrid::build::build_lib2_checked_local;
+        use crate::wanglib::ArchiveTarget;
+        let t = Temp::new();
+        let root = LocalWorkspaceRoot::open(&t.0).unwrap();
+        let manifest = root.path().join("wang.toml");
+        let config = |namespace: &str| {
+            format!("[package]\nname='held-origin'\nentry='Lib.wang'\nstable_id='{namespace}'\n")
+        };
+        fs::write(&manifest, config("game.old")).unwrap();
+        fs::write(root.path().join("Lib.wang"),"@WangSchema(id=\"state\",version=1) class State{@WangField(id=1) hp:int;} pub fn Probe()->int{return 1;}").unwrap();
+        let mut publisher = WbcGenerationPublisher::new(&root, Path::new("out")).unwrap();
+        let mut checker = crate::driver::SourceWatchSession::local_only_with_body_replay();
+        let old = checker
+            .build_explicit_local_wbc_package(&root, None)
+            .unwrap();
+        let observed = checker.checked_local_wbc_snapshot(&root, &old).unwrap();
+        let (old_image, old_bytes, _) =
+            build_lib2_checked_local(&old, &observed, ArchiveTarget::Server).unwrap();
+        assert_eq!(old_image.schema_identities[0].package_namespace, "game.old");
+        fs::write(&manifest, config("game.new")).unwrap();
+        let (old_again, after_edit, _) =
+            build_lib2_checked_local(&old, &observed, ArchiveTarget::Server).unwrap();
+        assert_eq!(old_again.schema_identities[0].package_namespace, "game.old");
+        assert_eq!(old_bytes, after_edit);
+        assert!(observed.verify_current(&publisher).is_err());
+        assert!(publisher
+            .publish_checked(&old_bytes, b"pack", &observed)
+            .is_err());
+        assert_eq!(fs::read_dir(root.path().join("out")).unwrap().count(), 0);
+        let current = checker
+            .build_explicit_local_wbc_package(&root, None)
+            .unwrap();
+        let fresh = checker.checked_local_wbc_snapshot(&root, &current).unwrap();
+        assert_ne!(fresh.digest(), observed.digest());
+        assert!(build_lib2_checked_local(&current, &observed, ArchiveTarget::Server).is_err());
+        assert!(build_lib2_checked_local(&old, &fresh, ArchiveTarget::Server).is_err());
+        let (new_image, new_bytes, _) =
+            build_lib2_checked_local(&current, &fresh, ArchiveTarget::Server).unwrap();
+        assert_eq!(new_image.schema_identities[0].package_namespace, "game.new");
+        assert_ne!(
+            old_image.schema_identities[0].schema_id,
+            new_image.schema_identities[0].schema_id
+        );
+        fresh.verify_current(&publisher).unwrap();
+        publisher
+            .publish_checked(&new_bytes, b"pack", &fresh)
+            .unwrap();
+    }
+    #[test]
     fn held_readset_rejects_same_length_source_change_before_publish() {
         let t = Temp::new();
         let root = LocalWorkspaceRoot::open(&t.0).unwrap();

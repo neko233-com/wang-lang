@@ -34,6 +34,8 @@ struct ConfigInputs {
     // Only path discovery can attest to root bytes. A supplied Project can
     // be synthetic or have an explicit file overriding its package entry.
     root_manifest: Option<(PathBuf, Fingerprint)>,
+    // Some(None) is an explicitly observed local package without a stable namespace.
+    local_wbc_namespace: Option<Option<String>>,
 }
 
 impl ConfigInputs {
@@ -241,6 +243,7 @@ impl SourceWatchSession {
         if build.root!=root.path(){return Err(setup());}
         let last=self.last.as_mut().ok_or_else(setup)?;
         last.configs.root_manifest=Some((manifest_path,observed));
+        last.configs.local_wbc_namespace=Some(project.manifest.package.stable_id.clone());
         Ok(build)
     }
 
@@ -254,6 +257,9 @@ impl SourceWatchSession {
         let fail=|| "local WBC session cannot prove exact consumed readset".to_owned();
         let configs=self.configs_for_build(build).ok_or_else(fail)?;
         if build.root!=root.path()||configs.root_manifest.is_none(){return Err(fail());}
+        let namespace=configs.local_wbc_namespace.clone().ok_or_else(fail)?;
+        let last=self.last.as_ref().ok_or_else(fail)?;
+        if last.profile!=build.profile||last.policy.allowed!=build.allowed_modules||last.policy.pruned!=build.pruned_modules{return Err(fail());}
         let sources:HashMap<_,_>=build.program.modules.iter().filter(|m|m.source.path.is_absolute())
             .map(|module|(&module.source.path,&module.source.text)).collect();
         if build.watch_paths.len()>512||sources.len()>256||sources.values().map(|text|text.len()).try_fold(0usize,|n,b|n.checked_add(b)).is_none_or(|n|n>16*1024*1024){return Err(fail());}
@@ -279,7 +285,7 @@ impl SourceWatchSession {
                 _=>return Err(fail()),
             }
         }
-        Ok(LocalWbcReadset{content,digest:hash.finalize().into()})
+        Ok(LocalWbcReadset{content,digest:hash.finalize().into(),namespace,program:Arc::downgrade(&build.program),root:build.root.clone(),profile:build.profile.clone(),allowed:build.allowed_modules.clone(),pruned:build.pruned_modules.clone()})
     }
 
     pub fn build_project(
@@ -427,9 +433,14 @@ fn same_module(current: &ModuleUnit, checked: &CheckedModule) -> bool {
 /// Immutable local artifact readset and digest. Only the checked-session
 /// producer can mint it; all paths were admitted in that same local root.
 #[doc(hidden)]
-pub struct LocalWbcReadset{content:HashMap<PathBuf,Fingerprint>,digest:[u8;32]}
+pub struct LocalWbcReadset{content:HashMap<PathBuf,Fingerprint>,digest:[u8;32],namespace:Option<String>,program:Weak<CheckedProject>,root:PathBuf,profile:Option<String>,allowed:Option<std::collections::BTreeSet<String>>,pruned:std::collections::BTreeSet<String>}
 impl LocalWbcReadset{
     pub fn digest(&self)->&[u8;32]{&self.digest}
+    /// Attach schema metadata only to the exact checked lowering input.
+    pub(crate) fn schema_namespace(&self,build:&Build)->Result<Option<&str>,String>{
+        if !self.program.ptr_eq(&Arc::downgrade(&build.program))||self.root!=build.root||self.profile!=build.profile||self.allowed!=build.allowed_modules||self.pruned!=build.pruned_modules{return Err("E_WBC_BUILD_SESSION_SCHEMA: readset does not match checked build".into());}
+        Ok(self.namespace.as_deref())
+    }
     #[cfg(any(all(target_os="macos",target_arch="aarch64"),all(target_os="linux",target_arch="x86_64")))]
     pub fn verify_current(&self,publisher:&crate::project::WbcGenerationPublisher)->Result<(),String>{
         for (path,before) in &self.content{

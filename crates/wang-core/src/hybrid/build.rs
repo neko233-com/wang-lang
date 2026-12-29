@@ -482,7 +482,7 @@ fn schema_field_default(
 /// Collect checked schema/field identities that have an author-declared
 /// package namespace. Builds without a readable manifest or stable_id simply
 /// omit persistent metadata; archive encoding never invents an identity.
-fn collect_wbc_schema_metadata(build: &Build) -> (Vec<WbcSchemaIdentity>, Vec<WbcSchemaDefaultEntry>) {
+fn collect_wbc_schema_metadata(build: &Build, consumed: Option<Option<&str>>) -> (Vec<WbcSchemaIdentity>, Vec<WbcSchemaDefaultEntry>) {
     let project = build.program.as_ref();
     let mut namespaces: HashMap<PathBuf, Option<String>> = HashMap::new();
     let mut defs: Vec<_> = project
@@ -498,10 +498,11 @@ fn collect_wbc_schema_metadata(build: &Build) -> (Vec<WbcSchemaIdentity>, Vec<Wb
         let namespace = namespaces
             .entry(module.package_root.clone())
             .or_insert_with(|| {
-                crate::manifest::Manifest::load(&module.package_root)
-                    .ok()
-                    .and_then(|manifest| manifest.package.stable_id)
-                    .filter(|id| crate::hot_schema::valid_id(id))
+                match consumed {
+                    Some(namespace) => if module.package_root==build.root {namespace.map(str::to_owned)} else {None},
+                    None => crate::manifest::Manifest::load(&module.package_root)
+                        .ok().and_then(|manifest| manifest.package.stable_id),
+                }.filter(|id| crate::hot_schema::valid_id(id))
             })
             .clone();
         let Some(namespace) = namespace else { continue };
@@ -582,7 +583,7 @@ pub fn build_lib2(
     build: &Build,
     target: ArchiveTarget,
 ) -> Result<(Lib2Image, Vec<u8>, BuildReport), String> {
-    build_lib2_inner(build, target, false, false)
+    build_lib2_inner(build, target, false, None)
 }
 
 /// Build a self-contained WBC executable image that includes and exports `main`.
@@ -590,34 +591,44 @@ pub fn build_wbc_executable(
     build: &Build,
     target: ArchiveTarget,
 ) -> Result<(Lib2Image, Vec<u8>, BuildReport), String> {
-    build_lib2_inner(build, target, true, false)
+    build_lib2_inner(build, target, true, None)
 }
 
-/// Strict local-session lowering input. No filesystem path or schema
-/// manifest reread. Persistent nominal schema/record graph metadata is
-/// explicitly outside this first consumed-input lane, never silently omitted.
+/// Strict local-session lowering input. Scalar declared schema identities
+/// derive from the exact consumed manifest, not a live filesystem reread.
+/// Graph and typed collection schemas remain outside this proven lane.
 #[doc(hidden)]
 pub fn build_lib2_checked_local(
     build: &Build,
+    readset: &crate::driver::LocalWbcReadset,
     target: ArchiveTarget,
 ) -> Result<(Lib2Image, Vec<u8>, BuildReport), String> {
-    build_lib2_inner(build, target, false, true)
+    build_lib2_inner(build, target, false, Some(readset.schema_namespace(build)?))
 }
 
 fn build_lib2_inner(
     build: &Build,
     target: ArchiveTarget,
     include_main: bool,
-    checked_paths: bool,
+    consumed: Option<Option<&str>>,
 ) -> Result<(Lib2Image, Vec<u8>, BuildReport), String> {
     let project = build.program.as_ref();
-    if checked_paths && (crate::hot_schema::graph::type_map_feature(project)
-        || crate::hot_schema::graph::collection_feature(project)
-        || project.structs.values().any(|def|
-            !matches!(crate::hot_schema::read(def),Ok(None))
-            || !matches!(crate::hot_schema::read_record(def),Ok(None))))
-    {
-        return Err("E_WBC_BUILD_SESSION_SCHEMA: use ordinary build-lib for declared hot/record/collection schema identity".into());
+    let checked_paths=consumed.is_some();
+    if let Some(namespace)=consumed {
+        let reject=|| "E_WBC_BUILD_SESSION_SCHEMA: scalar root-local schema and valid consumed package stable_id required".to_owned();
+        if crate::hot_schema::graph::type_map_feature(project)||crate::hot_schema::graph::collection_feature(project){return Err(reject());}
+        for def in project.structs.values(){
+            for schema in [crate::hot_schema::read(def),crate::hot_schema::read_record(def)] {
+                let Some(schema)=schema.map_err(|_|reject())? else {continue;};
+                let module=&project.modules[def.module];
+                if !namespace.is_some_and(crate::hot_schema::valid_id)
+                    || def.is_value||!def.type_params.is_empty()||def.generic_instance.is_some()
+                    || module.package_root!=build.root
+                    || crate::stable_symbols::module_path(module).ok().as_deref()!=Some(logical_module_path(build,module,true).as_str())
+                    || schema.fields.values().any(|field|!matches!(field.ty,Type::Bool|Type::Int(_)|Type::UInt(_)|Type::Float(_)|Type::Str))
+                {return Err(reject());}
+            }
+        }
     }
     let mut report = BuildReport::default();
     let mut schema_type_map=if crate::hot_schema::graph::type_map_feature(project){
@@ -1311,7 +1322,7 @@ fn build_lib2_inner(
         .map_err(|e| format!("E_HYBRID_PROGRAM: {e}"))?;
     let mut lib = Lib2Image::new(target, image, code, stackmaps, None, Some(program))
         .map_err(|e: Lib2Error| format!("E_HYBRID_IMAGE: {e}"))?;
-    let (schema_identities, schema_defaults) = if checked_paths { (Vec::new(),Vec::new()) } else { collect_wbc_schema_metadata(build) };
+    let (schema_identities, schema_defaults) = collect_wbc_schema_metadata(build, consumed);
     lib.schema_identities = schema_identities;
     lib.schema_defaults = schema_defaults;
     for def in project.structs.values(){if let Ok(Some(schema))=crate::hot_schema::read_record(def){if crate::record::v2::schema_v2(&schema){
