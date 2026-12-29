@@ -2,6 +2,17 @@
   "format": "wang-api-metadata/1",
   "entries": [
     {
+      "id": "wang-http-https::function:FetchBytesBounded",
+      "en": {
+        "summary": "Send one native TLS bounded binary HTTPS request.",
+        "details": "Explicit trust DER 1–16384 bytes, timeout 1–60000 ms, response 1–4194304 bytes; caller-trusted endpoint and name. No replay after application dispatch; uncertainty is explicit. Optional native package, not a VM TLS support claim."
+      },
+      "zh-CN": {
+        "summary": "执行一次原生 TLS 有界二进制 HTTPS 请求。",
+        "details": "显式 DER 信任1–16384字节，超时1–60000毫秒，响应1–4194304字节，调用方信任端点与名称。应用派发后不重放，明确报告结果不确定。可选原生包，并非 VM TLS 支持承诺。"
+      }
+    },
+    {
       "id": "wang-mysql-tls::function:ConnectTlsNative",
       "en": {
         "summary": "Open verified native Linux x64 static TLS1.3 MySQL transport.",
