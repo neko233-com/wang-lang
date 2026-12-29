@@ -769,12 +769,12 @@
       "path": "libraries/wang-config",
       "remote": "https://github.com/neko233-com/wang-config.git",
       "tag": null,
-      "published_main": "fbd3f9688461b2d218fa9f2eadda56f7678ec4c3",
+      "published_main": "456e5a3ea139d50c34deaeb7408c6f2d528ced01",
       "local_only": false,
       "status": "partial",
       "aot": "partial",
-      "tests": 5,
-      "description": "Deterministic flat typed configuration layers and redacted diagnostics; supplied environment snapshot, no host environment I/O"
+      "tests": 12,
+      "description": "Bounded flat raw JSON and environment policy, strict typed validated layers and explicit redacted diagnostics; supplied snapshots only, no OS environment access"
     },
     {
       "name": "wang-jobs",

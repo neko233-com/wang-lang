@@ -502,3 +502,17 @@ body framing and extensions. Existing frame tests 7/7 and new upgrade tests
 caller-owned actual local TCP upgrade and masked Hello. Generated bilingual
 API HTML documents 12 exports; no integrated socket lifecycle, TLS, remote
 service or cross-platform guarantee. Latest catalog pin is 91708e0.
+
+### Config startup and schema follow-up (2026-12-29)
+
+[wang-config 0974634](https://github.com/neko233-com/wang-config/commit/0974634a9dc06548ca3e0d5f9e3ee475e9ad3a5d)
+adds bounded raw JSON preserving exact Int64 and rejecting decoded duplicate
+keys before DOM conversion, bounded unique allowlisted environment selection
+from supplied snapshots (8/8 strict VM/native).
+[456e5a3](https://github.com/neko233-com/wang-config/commit/456e5a3ea139d50c34deaeb7408c6f2d528ced01)
+adds strict typed flat schema with each layer validated before merge,
+required/unknown/duplicate checks, UTF-8 byte/range/bool rules, empty maps on
+failure and explicitly sensitive redacted diagnostics (4/4 new VM/native,
+startup-style example ran, 13 bilingual generated API rows). Tests used
+synthetic values only; no actual OS environment, credential, deployment or
+other platform acceptance. Current pin 456e5a3 is a main snapshot, not a tag.
