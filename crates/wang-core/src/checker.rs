@@ -3640,9 +3640,10 @@ impl Checker {
                 if let Some(local) = self.lookup_local(name) {
                     let ty = local.ty.clone();
                     if !local.mutable {
-                        self.error(
+                        self.error_code(
                             module,
                             e.span,
+                            "E_IMMUTABLE_BINDING",
                             format!("cannot assign to immutable variable `{}`; use `var`", name),
                         );
                     }
@@ -3653,9 +3654,10 @@ impl Checker {
                     let ty = g.ty.clone();
                     let mutable = g.mutable;
                     if !mutable {
-                        self.error(
+                        self.error_code(
                             module,
                             e.span,
+                            "E_IMMUTABLE_BINDING",
                             format!("cannot assign to immutable global `{}`", name),
                         );
                     }
@@ -3686,9 +3688,10 @@ impl Checker {
                                     );
                                 }
                                 if !g.mutable {
-                                    self.error(
+                                    self.error_code(
                                         module,
                                         e.span,
+                                        "E_IMMUTABLE_BINDING",
                                         format!(
                                             "cannot assign to immutable global `{}.{}`",
                                             alias, name
@@ -5266,8 +5269,8 @@ impl Checker {
                     if let Some(function) = self.functions.get(&method_key).cloned() {
                         if function.is_specialization_template() {
                             if function.module != module && !function.is_pub {
-                                self.error(
-                                    module, callee.span,
+                                self.error_code(
+                                    module, callee.span, "E_PRIVATE_METHOD",
                                     format!("method `{}` is private", name),
                                 );
                                 return Type::Error;
@@ -5475,7 +5478,7 @@ impl Checker {
                 let method_key = format!("{}::{}", key, name);
                 if let Some(f) = self.functions.get(&method_key).cloned() {
                     if f.module != module && !f.is_pub {
-                        self.error(module, callee.span, format!("method `{}` is private", name));
+                        self.error_code(module, callee.span, "E_PRIVATE_METHOD",  format!("method `{}` is private", name));
                     }
                     if f.is_specialization_template() {
                         return self.specialize_call(&f, call.id, args, callee.span);

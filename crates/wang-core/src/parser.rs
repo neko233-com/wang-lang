@@ -243,6 +243,11 @@ impl Parser {
             .push(Diagnostic::error(Some(self.file.clone()), span, message));
     }
 
+    fn error_code(&mut self, span: Span, code: &'static str, message: impl Into<String>) {
+        if self.depth_error() { return; }
+        self.diagnostics.push(Diagnostic::error_code(Some(self.file.clone()), span, code, message));
+    }
+
     fn parse_module(&mut self) -> ModuleAst {
         let mut items = Vec::new();
         while !self.at_eof() {
@@ -380,9 +385,9 @@ impl Parser {
                 test_annotation::replacement_for_retired(&name)
             };
             if let Some(replacement) = replacement {
-                self.error(name_span, format!("annotation `@{name}` was renamed to `@{replacement}`"));
+                self.error_code(name_span, "E_ANNOTATION_RENAMED", format!("annotation `@{name}` was renamed to `@{replacement}`"));
             } else if !name.split('.').all(lexer::is_annotation_segment) {
-                self.error(name_span, format!("annotation `@{name}` must use PascalCase in every segment"));
+                self.error_code(name_span, "E_ANNOTATION_CASE", format!("annotation `@{name}` must use PascalCase in every segment"));
             }
             let mut args = Vec::new();
             if self.eat(&TokenKind::LParen).is_some() {
@@ -1502,9 +1507,19 @@ impl Parser {
                 span,
             }
         } else {
+            // `let` and `val` remain ordinary contextual identifiers. Only
+            // annotate an already-invalid legacy declaration-shaped statement;
+            // retain the original parser message, byte span and recovery.
+            let legacy_binding = matches!(&expr.kind, ExprKind::Ident(name) if name == "let" || name == "val")
+                && matches!(self.peek(), TokenKind::Ident(_))
+                && self.tokens.get(self.pos + 1).is_some_and(|token| matches!(token.kind, TokenKind::Eq | TokenKind::Colon));
+            let before = self.diagnostics.len();
             let end = self
                 .expect(&TokenKind::Semi, "expected `;` after expression")
                 .span;
+            if legacy_binding && self.diagnostics.len() == before + 1 {
+                self.diagnostics[before].code = Some("E_LEGACY_BINDING".into());
+            }
             let mut expr = expr;
             expr.span = expr.span.join(end);
             Stmt::Expr(expr)

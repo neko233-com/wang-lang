@@ -155,3 +155,32 @@ fn contextual_public_and_static_preserve_ordinary_identifiers_and_associated_fun
         }
     "#).unwrap();
 }
+
+#[test]
+fn canonical_rule_diagnostics_keep_exact_source_tokens_without_reserving_identifiers() {
+    let cases = [
+        ("@test fn Probe(){} fn main(){}", "E_ANNOTATION_RENAMED", "test"),
+        ("@App.bad fn Probe(){} fn main(){}", "E_ANNOTATION_CASE", "App.bad"),
+        ("fn main(){ let old = 1; }", "E_LEGACY_BINDING", "old"),
+        ("fn main(){ val old: int32 = 1; }", "E_LEGACY_BINDING", "old"),
+        ("fn main(){ const value = 1; value = 2; }", "E_IMMUTABLE_BINDING", "value"),
+        ("const Value: int32 = 1; fn main(){ Value = 2; }", "E_IMMUTABLE_BINDING", "Value"),
+    ];
+    for (source, code, token) in cases {
+        let errors = build_sources("Main.wang", &[("Main.wang".into(), source.into())]).err().expect(source);
+        let matched = errors.iter().filter(|d| d.code.as_deref() == Some(code)).collect::<Vec<_>>();
+        assert_eq!(matched.len(), 1, "{source}: {errors:?}");
+        let span = matched[0].span.expect("source token span");
+        assert_eq!(&source[span.start as usize..span.end as usize], token, "{source}");
+    }
+    run("fn main(){var let=1;var val=2;let=let+1;val=val+1;AssertEq(let+val,5);}").unwrap();
+    let src = "import \"Holder.wang\" as holder; fn main(){const a=new holder.Holder{Value:1};AssertEq(a.hidden(),1);}";
+    let lib = "class Holder{Value:int32;fn hidden()->int32{return self.Value;}fn Read()->int32{return self.hidden();}}";
+    let sources = vec![("Main.wang".into(),src.into()),("Holder.wang".into(),lib.into())];
+    let errors=build_sources("Main.wang",&sources).err().unwrap();
+    let matched=errors.iter().filter(|d|d.code.as_deref()==Some("E_PRIVATE_METHOD")).collect::<Vec<_>>();
+    assert_eq!(matched.len(),1,"{errors:?}");
+    let span=matched[0].span.unwrap();assert_eq!(&src[span.start as usize..span.end as usize],"a.hidden");
+    let positive=src.replace("a.hidden()","a.Read()");
+    assert!(build_sources("Main.wang",&[("Main.wang".into(),positive),("Holder.wang".into(),lib.into())]).is_ok());
+}

@@ -18,6 +18,8 @@ pub(crate) struct Entry {
 }
 
 const REGISTRY: &[Entry] = &[
+    Entry { code: "E_ANNOTATION_CASE", severity: "error", summary: "annotation name does not use PascalCase in each segment", help: "Use PascalCase for each dot-separated annotation segment; do not change the quoted metadata or unrelated identifiers." },
+    Entry { code: "E_ANNOTATION_RENAMED", severity: "error", summary: "retired annotation spelling is no longer accepted", help: "Use the exact replacement named in the original diagnostic." },
     Entry { code: "E_ARCHIVE_DEPTH", severity: "error", summary: "import into an archive exceeds the module depth limit", help: "The packed archive nests too many imported modules; flatten or reduce the import chain." },
     Entry { code: "E_ARCHIVE_DUPLICATE", severity: "error", summary: "repeated or conflicting source module in the archive", help: "Remove the duplicate module; conflicting spellings or targets must be unified before packing." },
     Entry { code: "E_ARCHIVE_MISSING_MEMBER", severity: "error", summary: "an expected archive member is absent", help: "Rebuild the archive; the referenced member was not packed." },
@@ -144,6 +146,7 @@ const REGISTRY: &[Entry] = &[
     Entry { code: "E_HOT_RELOAD_UNCOMMITTED_TASK", severity: "error", summary: "task ran without committed reload state", help: "Commit state before launching the task at the reload boundary." },
     Entry { code: "E_HOT_SCHEMA_INCOMPATIBLE", severity: "error", summary: "hot schema is incompatible with the running record", help: "Migrate through the version chain; the record layout cannot be upgraded directly." },
     Entry { code: "E_HOT_SCHEMA_INVALID", severity: "error", summary: "hot record schema is invalid", help: "Fix the record field numbering and types to the admitted schema." },
+    Entry { code: "E_IMMUTABLE_BINDING", severity: "error", summary: "assignment targets an immutable binding", help: "Use const for fixed bindings; only use var when the binding truly needs to be reassigned. Do not weaken ownership or readonly fields." },
     Entry { code: "E_IMPORT_DEPTH", severity: "error", summary: "import chain exceeds the maximum active module depth", help: "Flatten the import chain or split the package." },
     Entry { code: "E_INTERFACE_ASYNC_UNSUPPORTED", severity: "error", summary: "interface method must be synchronous", help: "Declare interface methods without async." },
     Entry { code: "E_INTERFACE_GENERIC_UNSUPPORTED", severity: "error", summary: "generic interface methods are unsupported", help: "Use a non-generic interface method." },
@@ -153,6 +156,7 @@ const REGISTRY: &[Entry] = &[
     Entry { code: "E_INTERFACE_IMPL_SIGNATURE", severity: "error", summary: "implementation signature does not match the interface", help: "Match the interface method's parameter and result types exactly." },
     Entry { code: "E_INT_LITERAL_RANGE", severity: "error", summary: "integer literal is too large without a uint64 context", help: "Use a representable literal or annotate a uint64 context." },
     Entry { code: "E_LAMBDA_CONTEXT", severity: "error", summary: "anonymous lambda is outside an admitted callback position", help: "Use x => expr in sequence predicates and Map, Option.Filter/Map/AndThen or Result.Map/MapErr/AndThen/OrElse. Use () => expr in Option.OrElse or Task.Launch/LaunchScoped/LaunchFallible/LaunchWith. Callbacks do not capture. Use a scoped const zero-argument scalar closure for bounded lexical capture, or a named synchronous function for other results." },
+    Entry { code: "E_LEGACY_BINDING", severity: "error", summary: "retired let or val declaration spelling is not accepted", help: "Use const for a fixed binding or var for a mutable binding. Ordinary identifiers called let or val remain legal." },
     Entry { code: "E_LEX_CHARACTER", severity: "error", summary: "unexpected character in source", help: "Remove or replace the invalid source character." },
     Entry { code: "E_LEX_RANGE", severity: "error", summary: "invalid UTF-8 source range", help: "The source range is not valid UTF-8; re-save as UTF-8." },
     Entry { code: "E_MATCH_MISSING", severity: "error", summary: "match does not cover all cases", help: "Add a branch for every case, including a wildcard or default." },
@@ -165,6 +169,7 @@ const REGISTRY: &[Entry] = &[
     Entry { code: "E_MODULE_PROFILE", severity: "error", summary: "selected module profile is unknown", help: "Choose an admitted [modules.profiles] name." },
     Entry { code: "E_MOVE_USE", severity: "error", summary: "moved value is used again", help: "Do not use the value after it was moved; bind a fresh copy if needed." },
     Entry { code: "E_NATIVE_PARTITION_SOURCE", severity: "error", summary: "native partition source is not admitted", help: "Provide the exact admitted checked source for the native partition." },
+    Entry { code: "E_NESTED_TYPE_DECLARATION", severity: "error", summary: "type declaration is outside module scope", help: "Declare class, struct, interface or enum at module top level; compose separately declared types within checked ownership." },
     Entry { code: "E_OPTION_CONSTRUCTOR", severity: "error", summary: "Option constructor shape is invalid", help: "Use Option.Some(value) or Option.None with the admitted payload type." },
     Entry { code: "E_OPTION_CONTEXT", severity: "error", summary: "Option is used in a context that requires a concrete value", help: "Unwrap or match the Option before using it as a value." },
     Entry { code: "E_OPTION_PATTERN_SHADOW", severity: "error", summary: "Option pattern shadows an existing binding", help: "Rename the pattern binding so it does not shadow an outer variable." },
@@ -223,6 +228,7 @@ const REGISTRY: &[Entry] = &[
     Entry { code: "E_PRIVATE_CONTROL", severity: "error", summary: "private control flow preserved the first error", help: "Inspect the first underlying diagnostic; the private control path kept the original error." },
     Entry { code: "E_PRIVATE_FIELD_SCOPE", severity: "error", summary: "private class field access or construction is outside its declaring module", help: "Call a factory or typed operation in the declaring module. Public reflection cannot expose or write private fields; use ordinary concrete non-persisted classes for this feature." },
     Entry { code: "E_PRIVATE_LINKED_I32_SCOPE", severity: "error", summary: "private linked i32 binding is out of scope", help: "Keep the linked i32 source within the admitted private scope." },
+    Entry { code: "E_PRIVATE_METHOD", severity: "error", summary: "method is private to its declaring module", help: "Use an existing public operation in the declaring module. Do not expose a private method merely to bypass this check." },
     Entry { code: "E_PROTECTED_ACTIVATION_EFFECT", severity: "error", summary: "protected activation effect is unproven", help: "Prove the activation effect preconditions before the protected startup." },
     Entry { code: "E_PROTECTED_ACTIVATION_HOT_VALUE", severity: "error", summary: "protected hot value did not match", help: "The protected startup hot value differs; re-verify the committed candidate." },
     Entry { code: "E_PROTECTED_ACTIVATION_OWNER", severity: "error", summary: "protected startup requires a fresh exclusive idle owner", help: "Start protected activation on a fresh exclusive idle VM." },
@@ -457,6 +463,8 @@ mod tests {
     use super::*;
 
     const EXPECTED_CODES: &[&str] = &[
+        "E_ANNOTATION_CASE",
+        "E_ANNOTATION_RENAMED",
         "E_ARCHIVE_DEPTH",
         "E_ARCHIVE_DUPLICATE",
         "E_ARCHIVE_MISSING_MEMBER",
@@ -583,6 +591,7 @@ mod tests {
         "E_HOT_RELOAD_UNCOMMITTED_TASK",
         "E_HOT_SCHEMA_INCOMPATIBLE",
         "E_HOT_SCHEMA_INVALID",
+        "E_IMMUTABLE_BINDING",
         "E_IMPORT_DEPTH",
         "E_INTERFACE_ASYNC_UNSUPPORTED",
         "E_INTERFACE_GENERIC_UNSUPPORTED",
@@ -592,6 +601,7 @@ mod tests {
         "E_INTERFACE_IMPL_SIGNATURE",
         "E_INT_LITERAL_RANGE",
         "E_LAMBDA_CONTEXT",
+        "E_LEGACY_BINDING",
         "E_LEX_CHARACTER",
         "E_LEX_RANGE",
         "E_MATCH_MISSING",
@@ -604,6 +614,7 @@ mod tests {
         "E_MODULE_PROFILE",
         "E_MOVE_USE",
         "E_NATIVE_PARTITION_SOURCE",
+        "E_NESTED_TYPE_DECLARATION",
         "E_OPTION_CONSTRUCTOR",
         "E_OPTION_CONTEXT",
         "E_OPTION_PATTERN_SHADOW",
@@ -662,6 +673,7 @@ mod tests {
         "E_PRIVATE_CONTROL",
         "E_PRIVATE_FIELD_SCOPE",
         "E_PRIVATE_LINKED_I32_SCOPE",
+        "E_PRIVATE_METHOD",
         "E_PROTECTED_ACTIVATION_EFFECT",
         "E_PROTECTED_ACTIVATION_HOT_VALUE",
         "E_PROTECTED_ACTIVATION_OWNER",

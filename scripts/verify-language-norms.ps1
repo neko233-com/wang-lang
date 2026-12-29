@@ -73,11 +73,11 @@ try {
     Check-Fixture 'IfCondition' 'fn main(){if true {}}' 'E_CONDITION_PARENS' 'wrap the entire `if` condition in parentheses' 'true'
     Check-Fixture 'WhileCondition' 'fn main(){while false {}}' 'E_CONDITION_PARENS' 'wrap the entire `while` condition in parentheses' 'false'
     Check-Fixture 'ResultError' 'fn main(){ const bad:Result<int32,int32> = Result.Err(1); }' 'E_RESULT_ERR_REMOVED' 'renamed to `Result.Error`' 'Result.Err'
-    Check-Fixture 'Annotation' '@test fn Probe() {} fn main() {}' '' 'annotation `@test` was renamed to `@Test`' 'test'
-    Check-Fixture 'LegacyLet' 'fn main(){ let old = 1; }' '' 'expected `;` after expression; found identifier `old`' 'old'
-    Check-Fixture 'LegacyVal' 'fn main(){ val old = 1; }' '' 'expected `;` after expression; found identifier `old`' 'old'
-    Check-Fixture 'Immutable' 'fn main(){ const value = 1; value = 2; }' '' 'cannot assign to immutable variable `value`; use `var`' 'value'
-    Check-Fixture 'PrivateMethod' 'import "Holder.wang" as holder; fn main(){const a=new holder.Holder{Value:1};AssertEq(a.hidden(),1);}' '' 'method `hidden` is private' 'a.hidden'
+    Check-Fixture 'Annotation' '@test fn Probe() {} fn main() {}' 'E_ANNOTATION_RENAMED' 'annotation `@test` was renamed to `@Test`' 'test'
+    Check-Fixture 'LegacyLet' 'fn main(){ let old = 1; }' 'E_LEGACY_BINDING' 'expected `;` after expression; found identifier `old`' 'old'
+    Check-Fixture 'LegacyVal' 'fn main(){ val old = 1; }' 'E_LEGACY_BINDING' 'expected `;` after expression; found identifier `old`' 'old'
+    Check-Fixture 'Immutable' 'fn main(){ const value = 1; value = 2; }' 'E_IMMUTABLE_BINDING' 'cannot assign to immutable variable `value`; use `var`' 'value'
+    Check-Fixture 'PrivateMethod' 'import "Holder.wang" as holder; fn main(){const a=new holder.Holder{Value:1};AssertEq(a.hidden(),1);}' 'E_PRIVATE_METHOD' 'method `hidden` is private' 'a.hidden'
     Check-Fixture 'ModuleComposition' 'import "Holder.wang" as holder; class Box { Item:holder.Holder; } fn main(){const box=new Box{Item:new holder.Holder{Value:2}};AssertEq(box.Item.Read(),2);}' '' '' '' -Positive
     Check-Fixture 'CanonicalBindings' 'enum EnumResult { Ok = 0, Err = 1 } @Test fn Probe(){} fn Make(value:int32)->Result<int32,int32>{if (value<0){return Result.Error(value);}return Result.Ok(value);} fn main(){const items=[1,2];var sum:int32=0;for value in items {sum+=value as int32;}while (sum<4){sum+=1;}const result=Make(sum);AssertEq(EnumResult.Err,EnumResult.Err);}' '' '' '' -Positive
     if ($results.Count -ne 11) { throw 'Incomplete fixture inventory' }
