@@ -1739,7 +1739,7 @@
     }
   },
   "wang-pc-installer": {
-    "description": "Bounded Windows/macOS installer manifest, ownership-aware dry-run and optional MSI/CAB, DMG and trusted Ed25519 children.",
+    "description": "Bounded Windows/macOS installer manifest, ownership-aware dry-run/recovery planning, optional localized MSI/CAB, manifest-bound/signed DMG and trusted Ed25519 child.",
     "api": [
       "BuildUserManifest",
       "ParseCanonicalManifest",
@@ -1754,8 +1754,8 @@
       "No production or install/repair/uninstall acceptance; child MSI authoring plan/CAB and actual OS maintainer feasibility are not Wang-generated executable MSI."
     ],
     "manual_review": {
-      "source_revision": "922d638647533e0baa2ac96aa297a2954d64e647",
-      "skill_revision": "922d638647533e0baa2ac96aa297a2954d64e647",
+      "source_revision": "258cce7c0090bc4d2c5d6cfb70e81fb4e75e7008",
+      "skill_revision": "258cce7c0090bc4d2c5d6cfb70e81fb4e75e7008",
       "package_name": "wang-pc-installer"
     }
   }

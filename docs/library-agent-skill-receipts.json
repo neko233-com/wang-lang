@@ -1008,16 +1008,16 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "0ad4c2c2e086f665bd146814b1b5422366b04b9e",
+      "verified_remote_head": "b7ffee92f4619f7198e1589ea78e8ab2a07d7aaa",
       "status": "published",
-      "source_revision": "922d638647533e0baa2ac96aa297a2954d64e647",
-      "skill_commit": "922d638647533e0baa2ac96aa297a2954d64e647",
+      "source_revision": "258cce7c0090bc4d2c5d6cfb70e81fb4e75e7008",
+      "skill_commit": "258cce7c0090bc4d2c5d6cfb70e81fb4e75e7008",
       "skill_path": ".agents/skills/wang-pc-installer/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": false,
       "review_class": "reviewed-manual",
       "source_test_inventory": 8,
-      "verification_scope": "Bounded manifest and ownership dry-run root, strict VM/WBC8/8, CLI VM19/19 and stock Linux amd64 guest20/20, Mac scalable proof, no actual apply/rollback/install lifecycle. Child actual scoped proof below.",
+      "verification_scope": "Reviewed current snapshot, root bounded manifest/dry-run source e56a8b5 and actual historical VM/WBC8/8, CLI VM19/19/Linux guest20/20, Mac scalable. Current signed child and trust recovery scopes below. No real managed apply/rollback/install lifecycle.",
       "api_reference": {
         "entries": 25,
         "curated_bilingual": 25,
@@ -1029,52 +1029,99 @@
           "subdir": "msi",
           "skill_path": "msi/.agents/skills/wang-pc-installer-msi/SKILL.md",
           "agent_path": "msi/AGENTS.md",
-          "source_revision": "aa742873cfa3d5f37a99d3650b1b7c58ad3de1a4",
-          "skill_commit": "aa742873cfa3d5f37a99d3650b1b7c58ad3de1a4",
-          "verification": "Pure typed per-user x64 MSI plan and actual deterministic CAB. Historical initial source4323b7a strict VM/WBC4/4, independent Python+libarchive2/2 and stock0 Linux amd64 guest byte identity (AArch64 Kiri); exact latest envelope/Vital affected2/2 each VM/WBC, Python510B hash f05984ca. Actual Windows built-in COM maintainer-only 20KiB database + exact117B CAB readback source be0c7a8, no complete MSI/native Wang database generation or lifecycle.",
+          "source_revision": "17e1ff68cd9b3cf89253f00e5fe4898d557e82ce",
+          "skill_commit": "17e1ff68cd9b3cf89253f00e5fe4898d557e82ce",
+          "verification": "Localized pure plan VM/WBC/Mac stock0 native4/4 each, legacy5/5 VM/WBC. WMSI2 pure2/2 each, 1297 independent refusals; native WMSI1 rejects2. Physical Windows independent COM codepage936/2052 long Chinese rows/shortcut and CAB117 actual real20KiB database, separate protected owner/inherited ACL exact NTFS handle-only deletion, f18c27d. Compiler candidate8b3b3140 stock0 Win64 crosslinks but Wine ACL actual red, no native MSI output on tested lane, physical stock PE end-to-end open. Historical original CAB actual Linux amd64 guest byte identity and libarchive2/2 retained. Fixed managed 24-row execute sequence, product-only folders, exact profile/preflight requirements and CanExecute=false, VM/WBC/Mac stock0 pure2/2 each; no native sequence or actual lifecycle.",
           "historical_cold_source": "4323b7a35444f1b272ed49db5f5ceb4bcfe18ba8",
           "cold_lock_sha256": "80647eabc00b2145efddc7d8f03c1a363780b16d3269b9750662a33e6e371633",
           "api_reference": {
-            "entries": 21,
-            "curated_bilingual": 21,
+            "entries": 32,
+            "curated_bilingual": 32,
             "structural_only": 0,
-            "deterministic_check": true
-          }
+            "deterministic_check": true,
+            "inventory_sha256": "59d350f574fa5161b673a67945489001fe1b2303811a238918c783eeffd8dd04"
+          },
+          "physical_reference_revision": "f18c27dd856892f84f897dedd18dd9a3748a075c",
+          "wmsi2_source": "91accd32b08cba4751af494021b147d556f2fc6e",
+          "agents_pointer_revision": "9b7e42ee2eee8993f244de42d85cf24d95ade123"
         },
         {
           "package": "wang-pc-installer-dmg",
           "subdir": "dmg",
           "skill_path": "dmg/.agents/skills/wang-pc-installer-dmg/SKILL.md",
           "agent_path": "dmg/AGENTS.md",
-          "source_revision": "51c5926536a4fc7f9c372e51721c4022c7d7c678",
-          "skill_commit": "51c5926536a4fc7f9c372e51721c4022c7d7c678",
-          "verification": "Actual stock Mac arm64 native genuine uncompressed read-only UDIF/APM image, hdiutil verification and owned readonly mount exact bytes/modes then detach, no app execution or installation, HFS source authored by OS fixture not pure HFS writer.",
+          "source_revision": "5530a6052b934b536e6d51048824d67dea414f22",
+          "skill_commit": "036f8e0a0dde2ad4f37cee5429f4a51596c22b2b",
+          "verification": "Actual stock Mac arm64 pure HFSX5/APM and uncompressed UDIF, manifest-bound safe authored image, independent fsck and owned read-only mount/detach; no app execution/install.",
           "api_reference": {
-            "entries": 7,
-            "curated_bilingual": 5,
-            "structural_only": 2
-          }
+            "entries": 17,
+            "curated_bilingual": 13,
+            "structural_only": 4,
+            "inventory_sha256": "152b04a2cdecd8b698d0d137c60f1ab3fb81fe72f16d079602968249fd9adbbb"
+          },
+          "cold_lock_sha256": "13fdb3b1328ed25cfc4dc24b50d4eda83d47b9a09c6f67eaf73ca01216f9063a",
+          "cold_verification": "Fresh exact root+DMG strict9/353/59 and actual byte-identical Mac image, independently mounted direct proof."
         },
         {
           "package": "wang-pc-installer-trust",
           "subdir": "trust",
           "skill_path": "trust/.agents/skills/wang-pc-installer-trust/SKILL.md",
           "agent_path": "trust/AGENTS.md",
-          "source_revision": "922d638647533e0baa2ac96aa297a2954d64e647",
-          "skill_commit": "0ad4c2c2e086f665bd146814b1b5422366b04b9e",
-          "verification": "Explicit publisher policy + Ed25519 signature verification, actual VM/WBC2/2 and stock Linux amd64 guest development native strict5/134/28, exact ELF e5c1aeca, negative mutations. No apply/install/other platforms.",
+          "source_revision": "ecfc8f9c0cc8baa48588e83a70aa66721d2a564b",
+          "skill_commit": "ecfc8f9c0cc8baa48588e83a70aa66721d2a564b",
+          "verification": "Publisher-bound Ed25519, protected journal/immutable generation and StageOnly/recovery planning. Current affected recovery2/2 and prior GenerationPlan2/2 VM/WBC, actual Mac stock0 pure strict7/160/37. No managed writes, external protected-state provider, process/physical crash recovery or lifecycle.",
           "api_reference": {
-            "entries": 6,
-            "curated_bilingual": 6,
-            "structural_only": 0,
-            "inventory_sha256": "d0e5af2e25430ef542c9a3664d1fadbe14c3f746d6bd7667994cd70a22317986",
+            "entries": 25,
+            "curated_bilingual": 24,
+            "structural_only": 1,
+            "inventory_sha256": "ea568cf47ad585c66e462e5b783ebdf70c6cd4e71a282a733503929fdf62c08d",
             "deterministic_check": true
           },
           "cold_lock_sha256": "c5f21498b29189edc1eabe40b3c7ec8562887feb0ed14c5ef94be3b0a9c110dd",
-          "cold_verification": "Fresh exact root+trust, strict5/134/28, actual offline VM valid+negative, clean HOME Git-only custody, stock0 native cross-link cold ELF166b7e43 (distinct from direct actual e5c1aeca), no repeated native execution."
+          "cold_verification": "Fresh exact root+trust, strict5/134/28, actual offline VM valid+negative, clean HOME Git-only custody, stock0 native cross-link cold ELF166b7e43 (distinct from direct actual e5c1aeca), no repeated native execution.",
+          "historical_cold_source": "922d638647533e0baa2ac96aa297a2954d64e647",
+          "journal_cold_source": "66c6a178ce31fd5d6ec76a95c458da7b4f0272df",
+          "journal_cold_lock_sha256": "ec704d21bca25789cec9a385e6671f3242b52a3bd05f54b97453ba2986f09724",
+          "journal_cold_verification": "exact journal strict7/238/42 and installed API17/16; no subsequent generation/recovery cold native repetition."
+        },
+        {
+          "package": "wang-pc-installer-signed-dmg",
+          "subdir": "dmg/signed",
+          "skill_path": "dmg/signed/.agents/skills/wang-pc-installer-signed-dmg/SKILL.md",
+          "agent_path": "dmg/signed/AGENTS.md",
+          "source_revision": "8bc789c7e7400430929e6e70ec7f529a6f19cfcb",
+          "skill_commit": "f62cb596c6a9770ae35804e62be054808c41e38e",
+          "verification": "Actual Mac stock0 publisher-verified manifest-bound image and six signature cases, independently mounted owned image, no app execution/install. Exact four-row same-repo cold source strict12/376/65, actual cold byte-identical image. Separate actual exact known developer marker launch f62cb596 exit0 exact stdout, isolated copy, no LaunchServices/register/install or OS trust claim.",
+          "api_reference": {
+            "entries": 8,
+            "curated_bilingual": 6,
+            "structural_only": 2,
+            "inventory_sha256": "a69a2882e7dcefd4b22bd527edfb6231e8db022a4cd5b1b5b666f37d038b9067",
+            "deterministic_check": true
+          },
+          "cold_lock_sha256": "ccbb823bf240beae024cba46948f76223424b56fbe1209a6f76deedc2a38fbfa",
+          "cold_inventory_sha256": "6155f7ecfcf5edba84756957099fdd043ea5c8ce2e11f11981a3d1cca82488fe"
+        },
+        {
+          "package": "wang-pc-installer-preview",
+          "subdir": "trust/cli",
+          "skill_path": "trust/cli/.agents/skills/wang-pc-installer-preview/SKILL.md",
+          "agent_path": "trust/cli/AGENTS.md",
+          "source_revision": "258cce7c0090bc4d2c5d6cfb70e81fb4e75e7008",
+          "skill_commit": "b7ffee92f4619f7198e1589ea78e8ab2a07d7aaa",
+          "verification": "Opt-in signed Agent stage/recovery preview only, no writes. Actual direct strict7/262/49 VM/WBC2/2, Mac JSON38/38 and sh2/2. Cold same-repo three lock rows strict8/263/49 and actual Mac external JSON38/38, unchanged snapshots/lock; no protected authority, managed action or user store.",
+          "api_reference": {
+            "entries": 2,
+            "curated_bilingual": 2,
+            "structural_only": 0,
+            "inventory_sha256": "f55a30ebde03be967533d0ab5257070b81ec006dbd7a42717c50c5b81c150fc0",
+            "deterministic_check": true
+          },
+          "cold_lock_sha256": "ac9aaa357c190c093fe46ade8946997c5584dc74a878f26250d00f4c42c8292b",
+          "cold_inventory_sha256": "d60168358349cfe6fdb13ab51a5a0dafad7167abbbaf28ee1a2febc4bf7f5f35"
         }
       ],
-      "cwang_policy_verified_remote_head": "0ad4c2c2e086f665bd146814b1b5422366b04b9e"
+      "cwang_policy_verified_remote_head": "b7ffee92f4619f7198e1589ea78e8ab2a07d7aaa"
     },
     {
       "repository": "neko233-com/wang-av",
@@ -1831,6 +1878,6 @@
       "cwang_policy_verified_remote_head": "0f23474d98ff04fc8fd9cb816e41c561a74a8e7b"
     }
   ],
-  "updated_at_utc": "2026-12-29T11:02:59.928993+00:00",
+  "updated_at_utc": "2026-12-29T12:05:08.549323+00:00",
   "cwang_policy_receipt": "docs/library-cwang-policy-receipts.json"
 }

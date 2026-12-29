@@ -1,7 +1,7 @@
 {
   "schema": "wang-library-cwang-policy-receipts/2",
   "verified_at_utc": "2026-12-29T09:55:10.132684+00:00",
-  "scope_note": "Managed AGENTS documentation only, no runtime, platform, or final stock-provider acceptance. All 52 catalog +40 supplemental public repository main refs audited; core/GUI/OpenSpine/proxy/BlackEngine/VBuilder are separate owner tracks. Exact v1 historical publications upgraded to v2 without changing unrelated content. Current external archive1 is transitional only; final official TLS/H2/H3/QUIC/GUI all stock0 using shipped target providers. Historical mass v2 rollout was 92 repos/112 files. Current increment adds MySQL pool and installer root/three scoped children born v2, 93/117. Git allowed for acquisition/source custody, not external compiler toolchain.",
+  "scope_note": "Managed AGENTS documentation only, no runtime, platform, or final stock-provider acceptance. All 53 catalog +40 supplemental public repository main refs audited; core/GUI/OpenSpine/proxy/BlackEngine/VBuilder are separate owner tracks. Exact v1 historical publications upgraded to v2 without changing unrelated content. Current external archive1 is transitional only; final official TLS/H2/H3/QUIC/GUI all stock0 using shipped target providers. Historical mass v2 rollout was 92 repos/112 files. Current increment adds MySQL pool and installer root/five scoped children born v2, 93/119. Git allowed for acquisition/source custody, not external compiler toolchain.",
   "canonical_policy_sha256_lf": {
     "root_or_pure_member": "d31a7456408daeeb64b7cfe1ae8be9b6960b55b1ad20578cff938ea6e84d8ca2",
     "external_native_member": "31d108890e4722a2fb65fd4cbbe91c1f16ddf5cc757f9c16032b7f6582ba3423",
@@ -13,8 +13,8 @@
     "supplemental": 40,
     "verified_public": 93,
     "root_agents": 93,
-    "scoped_child_agents": 24,
-    "total_agents": 117,
+    "scoped_child_agents": 26,
+    "total_agents": 119,
     "local_publications": 87,
     "remote_only_publications": 6,
     "pending": 0,
@@ -27,21 +27,23 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "0ad4c2c2e086f665bd146814b1b5422366b04b9e",
+      "verified_remote_head": "b7ffee92f4619f7198e1589ea78e8ab2a07d7aaa",
       "status": "verified-public",
       "agent_paths": [
         "AGENTS.md",
         "dmg/AGENTS.md",
+        "dmg/signed/AGENTS.md",
         "msi/AGENTS.md",
-        "trust/AGENTS.md"
+        "trust/AGENTS.md",
+        "trust/cli/AGENTS.md"
       ],
       "policy_version": 2,
       "exact_managed_block_verified": true,
       "publication_mode": "local",
       "v2_policy_publication_head": "cb3653704d43c15dfbd3b08244ef902e03239963",
       "born_v2": true,
-      "latest_recheck_utc": "2026-12-29T11:02:00.272376+00:00",
-      "latest_audit_mode": "remote-only read-only (owner source work preserved; initial publication local; no remote writes)"
+      "latest_recheck_utc": "2026-12-29T12:05:08.549323+00:00",
+      "latest_audit_mode": "local read-only exact clean scope; no repository writes"
     },
     {
       "repository": "neko233-com/hrouter-wang",

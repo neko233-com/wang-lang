@@ -952,12 +952,12 @@
       "path": "libraries/wang-pc-installer",
       "remote": "https://github.com/neko233-com/wang-pc-installer.git",
       "tag": null,
-      "published_main": "922d638647533e0baa2ac96aa297a2954d64e647",
+      "published_main": "258cce7c0090bc4d2c5d6cfb70e81fb4e75e7008",
       "local_only": false,
       "status": "partial",
       "aot": "partial",
       "tests": 8,
-      "description": "Bounded Windows/macOS signed installer manifest/dry-run plan and read-only CLI; optional MSI typed plan/real CAB, Mac UDIF read-only image native verified, Ed25519 publisher proof; no complete MSI or install lifecycle"
+      "description": "Bounded Windows/macOS signed installer manifest/recovery plan and read-only CLI; MSI typed localized plan, WMSI2, real CAB and physical Windows maintainer COM/NTFS feasibility; native stock0 MSI candidate pending, manifest-bound/signed Mac DMG actual; no installation lifecycle; optional signed Agent dry-run CLI actual, fixed pure MSI sequence only"
     }
   ]
 }
