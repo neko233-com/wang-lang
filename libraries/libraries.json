@@ -853,12 +853,12 @@
       "path": "libraries/wang-grpc",
       "remote": "https://github.com/neko233-com/wang-grpc.git",
       "tag": null,
-      "published_main": "fe4e4de05d9bdb500abe35adc7eed2e70a6ffd7a",
+      "published_main": "6fe61174960385afdde13f99cd69a8c9d5db37ad",
       "local_only": false,
       "status": "partial",
       "aot": "partial",
-      "tests": 17,
-      "description": "Canonical strict gRPC framing, HPACK, bounded local unary h2c, atomic checked flow windows and SETTINGS; exact bytes lock, no real server/TLS/full HTTP2 or streaming"
+      "tests": 21,
+      "description": "Canonical strict gRPC framing, bounded typed HPACK decoder, local unary h2c, atomic checked flow windows and SETTINGS; exact bytes lock, no real server/TLS/full HTTP2 or streaming"
     }
   ]
 }

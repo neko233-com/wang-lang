@@ -456,3 +456,16 @@ The existing public gRPC repository is newly represented in the catalog
 20 reviewed exact public main snapshots; historical 45-row receipts above
 describe prior stages. Catalog test count 17 for gRPC is aggregate inventory,
 not a new complete-platform run. All old tags preserved.
+
+### Bounded HPACK decoding follow-up (2026-12-29)
+
+[wang-grpc 6fe6117](https://github.com/neko233-com/wang-grpc/commit/6fe61174960385afdde13f99cd69a8c9d5db37ad):
+single owned byte-window admission, block-local Huffman trie, explicit checked
+Huffman result (EOS, invalid padding, UTF-8 and output caps), checked prefix
+integer truncation/overflow and dynamic table update order/limit. 64 KiB
+encoded and decoded list budgets, 256 fields, 4,096-byte block-local table;
+invalid block never publishes partial headers. Strict package and consumer,
+4 new VM/native cases each (VM split runs) plus 5 affected prior RFC/h2c each;
+actual malformed local h2c block closes with no partial response. Current
+aggregate inventory 21 cases; no real service/TLS/full HTTP2 or cross-block
+dynamic compression acceptance.

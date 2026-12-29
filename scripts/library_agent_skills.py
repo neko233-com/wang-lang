@@ -148,7 +148,7 @@ def safe_paths(repo: Path, name: str) -> tuple[Path, Path]:
 
 def validate(repo: Path, row: dict, profile: dict) -> str:
     name = row["name"]
-    if row.get("disposition", "").startswith("deferred"):
+    if row.get("disposition", "").startswith(("deferred","remote-published")):
         return row["disposition"]
     skill_path, agents_path = safe_paths(repo, name)
     if not skill_path.is_file() or not agents_path.is_file():
@@ -170,7 +170,7 @@ def validate(repo: Path, row: dict, profile: dict) -> str:
 
 def write(repo: Path, row: dict, profile: dict) -> str:
     name = row["name"]
-    if row.get("disposition", "").startswith("deferred"):
+    if row.get("disposition", "").startswith(("deferred","remote-published")):
         raise ValueError(row["disposition"])
     skill_path, agents_path = safe_paths(repo, name)
     if validate(repo, row, profile) == "checked":
@@ -209,21 +209,33 @@ def main() -> int:
     if unknown:
         parser.error(f"unknown library: {sorted(unknown)}")
     bad = 0
+    remote_only = 0
     for row in catalog:
         name = row["name"]
         if name not in selected:
             continue
         try:
-            repo = repository(args.workspace, row)
             if name not in profiles:
                 raise ValueError("reviewed profile unavailable")
-            status = write(repo, row, profiles[name]) if args.write else validate(repo, row, profiles[name])
+            disposition = row.get("disposition", "")
+            if disposition.startswith("remote-published"):
+                if args.write:
+                    raise ValueError(disposition)
+                # The remote-only publication receipt is not a local checkout
+                # check; preserve the divergent working copy without reading it.
+                status = disposition
+            else:
+                repo = repository(args.workspace, row)
+                status = write(repo, row, profiles[name]) if args.write else validate(repo, row, profiles[name])
             print(f"{name}\t{status}")
-            bad += status != "checked"
+            if status.startswith("remote-published"):
+                remote_only += 1
+            else:
+                bad += status != "checked"
         except (OSError, ValueError, KeyError, tomllib.TOMLDecodeError) as exc:
             print(f"{name}\terror: {exc}")
             bad += 1
-    print(f"checked={len(selected)-bad} selected={len(selected)} pending={bad}")
+    print(f"checked={len(selected)-bad-remote_only} selected={len(selected)} remote_only_recorded={remote_only} pending={bad}")
     return 1 if bad else 0
 
 

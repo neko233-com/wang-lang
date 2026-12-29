@@ -759,13 +759,16 @@
       "HpackEncode",
       "HpackDecode",
       "NewHttp2Connection",
-      "NewH2cClient"
+      "NewH2cClient",
+      "HpackHuffmanDecodeChecked"
     ],
     "workflow": [
-      "Check frame and status results; use atomic checked connection/stream windows and validate full peer SETTINGS before ACK. Exercise only isolated local h2c fixtures."
+      "Check frame and status results; use atomic checked connection/stream windows and validate full peer SETTINGS before ACK. Exercise only isolated local h2c fixtures.",
+      "Use checked Huffman result for strict decoding; HPACK rejects malformed prefix/string, field names, EOS/padding and table/order/header budgets without partial headers."
     ],
     "boundaries": [
-      "No TLS, full HTTP/2 or streaming/real-server guarantee; retryability metadata is not automatic replay."
+      "No TLS, full HTTP/2 or streaming/real-server guarantee; retryability metadata is not automatic replay.",
+      "Block-local dynamic compression only; 64 KiB wire/list, 256 fields, table <=4096."
     ]
   },
   "wang-av": {
@@ -874,10 +877,11 @@
       "NewObject"
     ],
     "workflow": [
-      "Check Doc.Ok/Error before access; read actual committed ownership semantics and exact key/Pointer contracts."
+      "Reviewed public v0.1.1 shares nested object/array members across insertion and lookup; use HasKey/HasPointer to distinguish null/missing, check Doc.Ok/Error.",
+      "Treat old local source separately; remote-only docs published with exact source revision and no local reconciliation."
     ],
     "boundaries": [
-      "Deferred source reconciliation; older tagged syntax/ownership may fail current compiler. Do not treat pending local edits as released or parse protected secrets."
+      "Published source still has legacy declaration syntax and integer-only/limited Unicode parsing; no current strict runtime proof. Do not treat pending local source changes as released."
     ]
   },
   "wang-jsonc": {

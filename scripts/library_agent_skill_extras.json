@@ -33,7 +33,9 @@
     "name": "wang-json",
     "path": "libraries/wang-json",
     "remote": "https://github.com/neko233-com/wang-json.git",
-    "disposition": "deferred-source-reconciliation"
+    "disposition": "remote-published-local-reconciliation",
+    "remote_source_revision": "cf8876de050d44fee31eb839b65beb83d1398fbc",
+    "remote_skill_commit": "441beeea7ba58fd3bec1c36f7413b5d29b32324c"
   },
   {
     "name": "wang-jsonc",

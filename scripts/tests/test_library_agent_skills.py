@@ -73,6 +73,13 @@ class LibraryAgentSkillFixture(unittest.TestCase):
             skills.write(self.repo, self.row, self.profile)
         self.assertFalse((self.repo / ".agents").exists())
 
+    def test_remote_published_repository_refuses_local_writes(self):
+        self.row["disposition"] = "remote-published-local-reconciliation"
+        self.assertEqual(skills.validate(self.repo, self.row, self.profile), "remote-published-local-reconciliation")
+        with self.assertRaisesRegex(ValueError, "remote-published-local-reconciliation"):
+            skills.write(self.repo, self.row, self.profile)
+        self.assertFalse((self.repo / ".agents").exists())
+
     def test_preserve_existing_agent_guidance(self):
         agent = self.repo / "AGENTS.md"
         agent.write_text("# Existing\nKeep this.\n")
