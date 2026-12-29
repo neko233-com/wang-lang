@@ -457,6 +457,42 @@ pub fn decode_string_window(data: bytes, offset: int32, length: int32, max_input
     return new DecodedString { ok: true, code: "", at: -1, data: output };
 }
 
+class KeyScope {
+    keys: Map<string, bool>;
+    count: int32;
+}
+
+// Validate a complete JSON document before enforcing an opt-in decoded key
+// policy. Each object has its own capped key set; arrays are only containers
+// of values, never keys. Decoded keys cost at most their original byte span.
+pub fn scan_unique_keys_window(data: bytes, offset: int32, length: int32, max_input: int32, max_depth: int32, max_tokens: int32, max_object_keys: int32) -> Scan {
+    if (max_object_keys < 0 || max_object_keys > 4096) { return refused("invalid_limit", -1); }
+    const scan = scan_window(data, offset, length, max_input, max_depth, max_tokens);
+    if (!scan.ok) { return scan; }
+    const objects: List<KeyScope> = List.New();
+    var index: int32 = 0;
+    while (index < scan.tokens.Len()) {
+        const token = scan.tokens.Get(index);
+        if (token.kind == "object_start") {
+            objects.Push(new KeyScope { keys: Map.New(), count: 0 });
+        } else if (token.kind == "object_end") {
+            objects.Pop();
+        } else if (token.kind == "key") {
+            const scope = objects.Get(objects.Len() - 1);
+            const width = token.end - token.start;
+            const key = decode_string_window(scan.data, token.start, width, width, width);
+            if (!key.ok) { return refused(key.code, token.start + key.at); }
+            const name = key.data.AsString();
+            if (scope.keys.Has(name)) { return refused("duplicate_key", token.start); }
+            if (scope.count >= max_object_keys) { return refused("object_key_limit", token.start); }
+            scope.keys.Set(name, true);
+            scope.count += 1;
+        }
+        index += 1;
+    }
+    return scan;
+}
+
 pub class EncodedJson {
     ok: bool;
     code: string;

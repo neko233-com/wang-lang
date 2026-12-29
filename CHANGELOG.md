@@ -8,6 +8,8 @@
 
 ### Added
 
+- `jsonwire.scan_unique_keys_window` adds an opt-in bounded decoded duplicate-key policy without changing the original lossless ordered scanner. Object key sets are independent; escaped aliases compare exactly and invalid documents never produce a partial scan.
+
 - `jsonwire.read_u64_window` reads exact unsigned 64-bit decimal JSON lexemes, including IDs above JavaScript number precision and the signed int64 range, with strict grammar and recoverable overflow errors.
 
 - `Sys.FsWriteTextNewAtomic` and `fs.write_text_new_atomic_result` publish complete new text files without replacing an existing destination; conflicting writers receive ordinary recoverable errors. Verified in macOS source VM, WBC archive and native.

@@ -342,3 +342,52 @@ fn JsonWireUnsignedIntegerRejectsInvalidSpellingAndWindows() {
     AssertEq(jsonwire.read_u64_window(b"99999999999999999999", 0, 20).code, "integer_range");
     AssertEq(jsonwire.read_u64_window(b"184467440737095516150", 0, 21).code, "integer_width");
 }
+
+fn unique_keys(wire: bytes, max_keys: int32) -> jsonwire.Scan {
+    return jsonwire.scan_unique_keys_window(wire, 0, wire.Len(), wire.Len(), 8, 128, max_keys);
+}
+
+@Test
+fn JsonWireRejectsDecodedDuplicateKeysInOneObject() {
+    const wire = b"{\"a\":0,\"\\u0061\":1}";
+    const scan = unique_keys(wire, 4);
+    Assert(!scan.ok);
+    AssertEq(scan.code, "duplicate_key");
+    AssertEq(scan.at, 7);
+    AssertEq(scan.data.Len(), 0);
+    AssertEq(scan.tokens.Len(), 0);
+    const original = jsonwire.scan_window(wire, 0, wire.Len(), wire.Len(), 8, 128);
+    Assert(original.ok);
+    const astral = Bytes.FromString(r##"{"🍵":0,"\uD83C\uDF75":1}"##);
+    AssertEq(unique_keys(astral, 4).code, "duplicate_key");
+    const nul = b"{\"\\u0000\":0,\"\\u0000\":1}";
+    AssertEq(unique_keys(nul, 4).code, "duplicate_key");
+    AssertEq(unique_keys(b"{\"\":0,\"\":1}", 4).code, "duplicate_key");
+    const selected = b"x{\"z\":1,\"z\":2}y";
+    const relative = jsonwire.scan_unique_keys_window(selected, 1, selected.Len() - 2, 30, 4, 32, 4);
+    AssertEq(relative.code, "duplicate_key");
+    AssertEq(relative.at, 7);
+}
+
+@Test
+fn JsonWireChecksIndependentObjectScopesAndKeyBudgets() {
+    const nested = b"{\"x\":[{\"x\":0},{\"x\":1}],\"y\":{\"x\":2}}";
+    const scoped = unique_keys(nested, 2);
+    Assert(scoped.ok);
+    AssertEq(scoped.data, nested);
+    const distinguish = Bytes.FromString(r##"{"é":0,"é":1,"A":2,"a":3,"\u0000x":4,"\u0000y":5}"##);
+    Assert(unique_keys(distinguish, 6).ok);
+    Assert(unique_keys(b"[]", 0).ok);
+    Assert(unique_keys(b"{}", 0).ok);
+    AssertEq(unique_keys(b"{\"x\":0}", 0).code, "object_key_limit");
+    const too_many = unique_keys(b"{\"x\":0,\"y\":1}", 1);
+    AssertEq(too_many.code, "object_key_limit");
+    AssertEq(too_many.at, 7);
+    AssertEq(unique_keys(b"{}", 4097).code, "invalid_limit");
+    AssertEq(unique_keys(b"{}", -1).code, "invalid_limit");
+    const malformed = b"{\"x\":0,\"x\":1,}";
+    AssertEq(unique_keys(malformed, 4).code, "expected_key");
+    AssertEq(jsonwire.scan_unique_keys_window(nested, 0, nested.Len(), 1, 8, 128, 4).code, "input_limit");
+    AssertEq(jsonwire.scan_unique_keys_window(nested, 0, nested.Len(), nested.Len(), 1, 128, 4).code, "depth_limit");
+    AssertEq(jsonwire.scan_unique_keys_window(nested, 0, nested.Len(), nested.Len(), 8, 1, 4).code, "token_limit");
+}
