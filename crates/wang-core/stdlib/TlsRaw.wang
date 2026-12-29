@@ -5,7 +5,7 @@ pub class RawWrite { Ok:bool; Error:string; }
 const Window:int32=16384;
 pub class Pipe {
     Socket:int64; Config:int64; Session:int64; Name:string; Verified:bool; UpgradeAttempted:bool; PreludeReadBytes:int32; PreludeWriteBytes:int32;
-    Input:bytes; Output:bytes; Poll:bytes; Start:int32; End:int32; Deadline:int64; Error:string;
+    Input:bytes; Output:bytes; Poll:bytes; Start:int32; End:int32; AdmissionDeadline:int64; Deadline:int64; Error:string;
     fn Within() -> bool {
         if (Time.NowUs()<self.Deadline) { return true; }
         self.Error="timeout"; return false;
@@ -62,10 +62,10 @@ pub class Pipe {
         return false;
     }
     pub fn Upgrade(deadline:int64) -> RawWrite {
-        self.Deadline=deadline;
         if (self.Socket<=0 || self.UpgradeAttempted || self.Config<=0) { return new RawWrite { Ok:false, Error:"invalid_tls_upgrade_state" }; }
         self.UpgradeAttempted=true;
-        if (!self.Within()) { self.Close(); return new RawWrite { Ok:false, Error:"timeout" }; }
+        if (!ValidDeadline(Time.NowUs(),deadline,self.AdmissionDeadline)) { self.Error="invalid_tls_admission_deadline"; self.Close(); return new RawWrite { Ok:false, Error:self.Error }; }
+        self.Deadline=deadline;
         self.Session=Net.TlsOpenClient(self.Config,self.Name);
         if (self.Session<=0) { self.Error="invalid_tls_session"; self.Close(); return new RawWrite { Ok:false, Error:self.Error }; }
         while (self.Within()) {
@@ -80,8 +80,12 @@ pub class Pipe {
     }
     // Explicit plaintext negotiation only. No use after any upgrade attempt.
     pub fn ReadPlainPrelude(count:int32,deadline:int64) -> RawRead {
-        self.Deadline=deadline;
         if (self.Socket<=0 || self.UpgradeAttempted || count<0 || count>4096-self.PreludeReadBytes) { return new RawRead { Ok:false, Error:"invalid_plaintext_prelude", Data:Bytes.New(0) }; }
+        if (!ValidDeadline(Time.NowUs(),deadline,self.AdmissionDeadline)) {
+            if (Time.NowUs()>=self.AdmissionDeadline) { self.Error="timeout"; self.Close(); }
+            return new RawRead { Ok:false, Error:"invalid_plaintext_deadline", Data:Bytes.New(0) };
+        }
+        self.Deadline=deadline;
         const data=Bytes.New(count); var offset:int32=0;
         while (offset<count && self.Within()) {
             const n=Net.TryTcpRecvInto(self.Socket,data,offset,count-offset);
@@ -96,8 +100,12 @@ pub class Pipe {
         return new RawRead { Ok:true, Error:"", Data:data };
     }
     pub fn WritePlainPrelude(data:bytes,deadline:int64) -> RawWrite {
-        self.Deadline=deadline;
         if (self.Socket<=0 || self.UpgradeAttempted || data.Len()<1 || data.Len()>4096-self.PreludeWriteBytes) { return new RawWrite { Ok:false, Error:"invalid_plaintext_prelude" }; }
+        if (!ValidDeadline(Time.NowUs(),deadline,self.AdmissionDeadline)) {
+            if (Time.NowUs()>=self.AdmissionDeadline) { self.Error="timeout"; self.Close(); }
+            return new RawWrite { Ok:false, Error:"invalid_plaintext_deadline" };
+        }
+        self.Deadline=deadline;
         if (!self.SendCipher(data,0,data.Len())) {
             const reason=self.Error; self.Close(); return new RawWrite { Ok:false, Error:reason };
         }
@@ -106,8 +114,9 @@ pub class Pipe {
     // Application bytes are admitted only inside an established verified TLS
     // session. Partial I/O/certificate failure closes; no plaintext fallback.
     pub fn ReadExact(count:int32,deadline:int64) -> RawRead {
-        self.Deadline=deadline;
         if (count<0 || count>4194304 || self.Socket<=0 || !self.Verified) { return new RawRead { Ok:false, Error:"secure_transport_required", Data:Bytes.New(0) }; }
+        if (!ValidDeadline(Time.NowUs(),deadline,deadline)) { self.Error="invalid_secure_deadline"; self.Close(); return new RawRead { Ok:false, Error:self.Error, Data:Bytes.New(0) }; }
+        self.Deadline=deadline;
         const data=Bytes.New(count); var offset:int32=0;
         while (offset<count && self.Within()) {
             if (!self.Flush()) { break; }
@@ -124,8 +133,9 @@ pub class Pipe {
         return new RawRead { Ok:true, Error:"", Data:data };
     }
     pub fn WriteAll(data:bytes,deadline:int64) -> RawWrite {
-        self.Deadline=deadline;
         if (self.Socket<=0 || !self.Verified || data.Len()>4194304) { return new RawWrite { Ok:false, Error:"secure_transport_required" }; }
+        if (!ValidDeadline(Time.NowUs(),deadline,deadline)) { self.Error="invalid_secure_deadline"; self.Close(); return new RawWrite { Ok:false, Error:self.Error }; }
+        self.Deadline=deadline;
         var offset:int32=0;
         while (offset<data.Len() && self.Within()) {
             if (!self.Flush()) { break; }
@@ -150,6 +160,7 @@ pub class Pipe {
     }
 }
 pub fn ValidEndpoint(address:string) -> bool {
+    if (address.AsBytes().Len()>21) { return false; }
     const split=address.Split(":"); if (split.Len()!=2) { return false; }
     const ip=split[0].Split("."); if (ip.Len()!=4) { return false; }
     for i in 0..4 {
@@ -170,14 +181,18 @@ pub fn ValidName(name:string) -> bool {
     }
     return true;
 }
+// Pure deadline policy; the admission ceiling is never advanced by the pipe.
+// Nonnegative monotonic times make the subtraction safe for all int64 values.
+pub fn ValidDeadline(now:int64,deadline:int64,ceiling:int64) -> bool {
+    return now>=0 && deadline>now && deadline<=ceiling && deadline-now<=60000000;
+}
 fn ClosedPipe(reason:string) -> Pipe {
-    return new Pipe { Socket:-1, Config:-1, Session:-1, Name:"", Verified:false, UpgradeAttempted:false, PreludeReadBytes:0, PreludeWriteBytes:0, Input:Bytes.New(0), Output:Bytes.New(0), Poll:Bytes.New(0), Start:0, End:0, Deadline:0, Error:reason };
+    return new Pipe { Socket:-1, Config:-1, Session:-1, Name:"", Verified:false, UpgradeAttempted:false, PreludeReadBytes:0, PreludeWriteBytes:0, Input:Bytes.New(0), Output:Bytes.New(0), Poll:Bytes.New(0), Start:0, End:0, AdmissionDeadline:0, Deadline:0, Error:reason };
 }
 // Caller supplies an absolute operation deadline (1–60000 ms from now).
 // Endpoint and trusted certificate name are independent explicit inputs.
 pub fn Open(address:string,trustedName:string,caDer:bytes,deadline:int64) -> Pipe {
-    const remaining=deadline-Time.NowUs();
-    if (remaining<1 || remaining>60000000 || !ValidEndpoint(address) || !ValidName(trustedName) || caDer.Len()<1 || caDer.Len()>16384) { return ClosedPipe("invalid_tls_connect_options"); }
+    if (!ValidDeadline(Time.NowUs(),deadline,deadline) || !ValidEndpoint(address) || !ValidName(trustedName) || caDer.Len()<1 || caDer.Len()>16384) { return ClosedPipe("invalid_tls_connect_options"); }
     const config=Net.TlsRawClientConfig(caDer);
     if (config<=0) { return ClosedPipe("invalid_tls_trust"); }
     const timeout=deadline-Time.NowUs();
@@ -187,5 +202,5 @@ pub fn Open(address:string,trustedName:string,caDer:bytes,deadline:int64) -> Pip
     var poll=Bytes.New(16); var handle=socket;
     for i in 0..8 { poll[i]=(handle%256) as int32; handle/=256; }
     Net.TcpSetNonblocking(socket,true);
-    return new Pipe { Socket:socket, Config:config, Session:-1, Name:trustedName, Verified:false, UpgradeAttempted:false, PreludeReadBytes:0, PreludeWriteBytes:0, Input:Bytes.New(Window), Output:Bytes.New(Window), Poll:poll, Start:0, End:0, Deadline:deadline, Error:"" };
+    return new Pipe { Socket:socket, Config:config, Session:-1, Name:trustedName, Verified:false, UpgradeAttempted:false, PreludeReadBytes:0, PreludeWriteBytes:0, Input:Bytes.New(Window), Output:Bytes.New(Window), Poll:poll, Start:0, End:0, AdmissionDeadline:deadline, Deadline:deadline, Error:"" };
 }

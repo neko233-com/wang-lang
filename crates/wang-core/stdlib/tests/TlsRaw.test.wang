@@ -11,3 +11,13 @@ fn RawTlsExplicitTrustedCertificateNamePolicy() {
     for name in ["localhost","127.0.0.1","db.example.test","db-1.example.test"] { Assert(tlsraw.ValidName(name)); }
     for name in ["","*.example.test","db.example.test:443","db example.test","https://db.example.test","数据库"] { Assert(!tlsraw.ValidName(name)); }
 }
+
+@Test
+fn RawTlsDeadlineCannotExtendAdmissionOrSecureBound() {
+    Assert(tlsraw.ValidDeadline(100,101,101)); Assert(tlsraw.ValidDeadline(100,60000100,60000100));
+    Assert(!tlsraw.ValidDeadline(100,60000101,60000101)); Assert(!tlsraw.ValidDeadline(100,200,199));
+    Assert(!tlsraw.ValidDeadline(100,100,200)); Assert(!tlsraw.ValidDeadline(-1,100,200));
+    Assert(tlsraw.ValidDeadline(9223372036854775806,9223372036854775807,9223372036854775807));
+    Assert(!tlsraw.ValidDeadline(0,9223372036854775807,9223372036854775807));
+    Assert(!tlsraw.ValidEndpoint("0000000000000000000000:1"));
+}

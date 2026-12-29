@@ -160,3 +160,5 @@ and `7723a68bcbdd4fa67485a457ae9769f8f9a523f2024b06d5433324f53a499bc8`.
 The earlier independent MySQL actual TLS proof used its original pipe;
 **new shared-pipe live database tests are pending** while unrelated local CI
 uses both Kiri CPUs. No production/platform or full regression claim.
+
+The optional `tlsraw` pipe admission deadline is now immutable across the explicit plaintext protocol prelude and TLS upgrade: callers cannot extend the original ≤60s deadline; independently bounded post-verification secure operations use absolute monotonic deadlines of at most 60s. Exact canonical numeric IPv4 endpoint length is bounded; invalid or extended deadline, invalid endpoint and failed upgrade remain fail-closed (no plaintext downgrade). Focused strict ownership + VM/native/WBC pure policy tests 3/3 each passed using frozen compiler SHA256 `2aa7241d357f2ec864f8c900bb209034dd761345bdf282c3cfbff1259511ee73`. This is pure policy verification, not new live MariaDB/PostgreSQL secure traffic evidence. Shared extracted DB transport remains pending actual disposable TLS-required service validation; default stdlib imports/link profile stay unchanged.
