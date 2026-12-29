@@ -1749,6 +1749,886 @@
         "summary": "发送一条完整有界文本/二进制消息。",
         "details": "单所有者，配置上限1字节–1 MiB，精确掩码方向及客户端新鲜掩码；文本完整合法UTF-8。无自动分片或重发，尝试发送失败未知并关闭。"
       }
+    },
+    {
+      "id": "wang-http::class:Request",
+      "en": {
+        "summary": "HTTP request descriptor.",
+        "details": "Method, target, headers and text body; rendering performs validation, not construction."
+      },
+      "zh-CN": {
+        "summary": "HTTP 请求描述对象。",
+        "details": "方法、目标、头部及文本正文；构造不等于已通过渲染校验。"
+      }
+    },
+    {
+      "id": "wang-http::class:Response",
+      "en": {
+        "summary": "HTTP response descriptor.",
+        "details": "Status, reason, headers and text body; use validated RenderResponse before treating it as wire bytes."
+      },
+      "zh-CN": {
+        "summary": "HTTP 响应描述对象。",
+        "details": "状态、原因、头部及文本正文；成为线上数据前使用 RenderResponse 校验。"
+      }
+    },
+    {
+      "id": "wang-http::class:FetchResult",
+      "en": {
+        "summary": "Text response or failure.",
+        "details": "Ok means HTTP 2xx; Error distinguishes framing or transport failure from an ordinary non-2xx response, whose body may remain useful."
+      },
+      "zh-CN": {
+        "summary": "文本响应或失败。",
+        "details": "Ok 表示 HTTP 2xx；Error 区分报文或传输错误与普通非2xx响应，后者正文仍可能有用。"
+      }
+    },
+    {
+      "id": "wang-http::class:BinaryFetchResponse",
+      "en": {
+        "summary": "Binary response or failure.",
+        "details": "Raw body bytes, headers and status; Ok means HTTP 2xx. Framing failure returns empty body; non-2xx can retain valid bytes."
+      },
+      "zh-CN": {
+        "summary": "二进制响应或失败。",
+        "details": "原始正文字节、头部和状态；Ok 表示 HTTP 2xx。报文错误返回空正文；非2xx可保留有效字节。"
+      }
+    },
+    {
+      "id": "wang-http::class:BoundedBinaryFetchResult",
+      "en": {
+        "summary": "Bounded binary transport receipt.",
+        "details": "TransportOk is separate from Response.Ok and HTTP status; UnknownOutcome means reconcile, not replay."
+      },
+      "zh-CN": {
+        "summary": "有界二进制传输回执。",
+        "details": "TransportOk 与 Response.Ok 和 HTTP 状态独立；结果未知须核对，不自动重放。"
+      }
+    },
+    {
+      "id": "wang-http::class:BoundedFetchResult",
+      "en": {
+        "summary": "Bounded text transport receipt.",
+        "details": "Check transport, response and uncertainty separately; an HTTP error status is not itself proof of transport failure."
+      },
+      "zh-CN": {
+        "summary": "有界文本传输回执。",
+        "details": "分别判断传输、响应和不确定性；HTTP 错误状态本身不证明传输失败。"
+      }
+    },
+    {
+      "id": "wang-http::class:FormFile",
+      "en": {
+        "summary": "In-memory multipart file descriptor.",
+        "details": "Filename, field, media type and text content; not a filesystem handle or binary streaming upload."
+      },
+      "zh-CN": {
+        "summary": "内存 multipart 文件描述对象。",
+        "details": "文件名、字段、媒体类型和文本内容；非文件句柄或二进制流上传。"
+      }
+    },
+    {
+      "id": "wang-http::class:Multipart",
+      "en": {
+        "summary": "Encoded multipart body descriptor.",
+        "details": "Boundary, content type and whole text body; use trusted boundary/content policy."
+      },
+      "zh-CN": {
+        "summary": "编码后的 multipart 正文描述。",
+        "details": "包含分隔符、内容类型和完整文本正文；调用方负责可信分隔符及内容策略。"
+      }
+    },
+    {
+      "id": "wang-http::function:Get",
+      "en": {
+        "summary": "Convenience plaintext GET.",
+        "details": "Empty body and fresh header map delegated to Fetch; use exact-endpoint bounded client for untrusted network policy."
+      },
+      "zh-CN": {
+        "summary": "明文 GET 便捷方法。",
+        "details": "空正文及新头部映射交给 Fetch；不可信网络策略使用精确端点的有界客户端。"
+      }
+    },
+    {
+      "id": "wang-http::function:PostJson",
+      "en": {
+        "summary": "Convenience JSON text POST.",
+        "details": "Sets application/json; body is caller-supplied text, no schema validation or idempotent replay."
+      },
+      "zh-CN": {
+        "summary": "JSON 文本 POST 便捷方法。",
+        "details": "设置 application/json；正文由调用方提供，不验证模式或自动幂等重放。"
+      }
+    },
+    {
+      "id": "wang-http::function:PostForm",
+      "en": {
+        "summary": "Encode and POST form text.",
+        "details": "Uses application/x-www-form-urlencoded and EncodeForm; not multipart or a bounded streaming upload."
+      },
+      "zh-CN": {
+        "summary": "编码并 POST 表单文本。",
+        "details": "使用 application/x-www-form-urlencoded 和 EncodeForm；不属于 multipart 或有界流式上传。"
+      }
+    },
+    {
+      "id": "wang-http::function:PostMultipart",
+      "en": {
+        "summary": "POST multipart text with default boundary.",
+        "details": "Delegates to PostMultipartWithBoundary; not a random boundary or filesystem streaming guarantee."
+      },
+      "zh-CN": {
+        "summary": "使用默认分隔符 POST multipart 文本。",
+        "details": "委托 PostMultipartWithBoundary；不保证随机分隔符或文件流式上传。"
+      }
+    },
+    {
+      "id": "wang-http::function:PostMultipartWithBoundary",
+      "en": {
+        "summary": "POST multipart text using supplied boundary.",
+        "details": "Encodes entire body and passes media type to Fetch; no automatic replay or file streaming."
+      },
+      "zh-CN": {
+        "summary": "使用指定分隔符 POST multipart 文本。",
+        "details": "编码完整正文并向 Fetch 传递媒体类型；无自动重放或文件流式上传。"
+      }
+    },
+    {
+      "id": "wang-http::function:NewResponse",
+      "en": {
+        "summary": "Create an empty response descriptor.",
+        "details": "Initial body and headers empty; status/reason validated at render stage."
+      },
+      "zh-CN": {
+        "summary": "创建空响应对象。",
+        "details": "初始正文及头部为空；状态和原因在渲染阶段校验。"
+      }
+    },
+    {
+      "id": "wang-http::function:SetResponseHeader",
+      "en": {
+        "summary": "Replace a header case-insensitively.",
+        "details": "Updates receiver and returns response with independent header map; final rendering still validates syntax."
+      },
+      "zh-CN": {
+        "summary": "不区分大小写替换响应头。",
+        "details": "更新接收对象并返回独立头部映射的响应；最终渲染仍进行语法校验。"
+      }
+    },
+    {
+      "id": "wang-http::method:Router.Add",
+      "en": {
+        "summary": "Append a route in registration order.",
+        "details": "Uppercases method; this simple list router neither rejects duplicates nor ranks specificity."
+      },
+      "zh-CN": {
+        "summary": "按注册顺序追加路由。",
+        "details": "方法转大写；此简单列表路由不拒绝重复项或按具体性排序。"
+      }
+    },
+    {
+      "id": "wang-http::method:Router.Match",
+      "en": {
+        "summary": "Match method and equal-count path segments.",
+        "details": "First matching registration wins; :name requires nonempty segment, * captures one segment; 405 method miss, 404 path miss."
+      },
+      "zh-CN": {
+        "summary": "匹配方法及相同段数的路径。",
+        "details": "首个匹配注册项优先；:name 要求非空段，* 捕获一段；方法不符405、路径不符404。"
+      }
+    },
+    {
+      "id": "wang-http::class:Match",
+      "en": {
+        "summary": "Result of simple segment route lookup.",
+        "details": "Ok, Status, numeric Handler and captured Params; absence uses handler -1 and empty map."
+      },
+      "zh-CN": {
+        "summary": "简单分段路由查询结果。",
+        "details": "包含 Ok、Status、数字 Handler 和捕获 Params；未命中为句柄-1及空映射。"
+      }
+    },
+    {
+      "id": "wang-http::class:Router",
+      "en": {
+        "summary": "Simple registration-order route container.",
+        "details": "Mutable Routes list and linear Match; not hrouter ranked routing or concurrent registration."
+      },
+      "zh-CN": {
+        "summary": "简单注册顺序路由容器。",
+        "details": "可变 Routes 列表及线性 Match；非 hrouter 优先级路由或并发注册。"
+      }
+    },
+    {
+      "id": "wang-mysql::class:BoundedDmlResult",
+      "en": {
+        "summary": "Prepared DML outcome.",
+        "details": "Exact signed affected count on success, server error code and UnknownOutcome separated; no automatic replay."
+      },
+      "zh-CN": {
+        "summary": "预处理 DML 结果。",
+        "details": "成功时精确有符号影响行数，服务端错误码与未知结果分离；无自动重放。"
+      }
+    },
+    {
+      "id": "wang-mysql::class:BoundedQueryResult",
+      "en": {
+        "summary": "Legacy prepared SELECT result.",
+        "details": "JSON rows, decimal exact text and binary lowercase hex; inspect columns and uncertainty; no partial rows on failure."
+      },
+      "zh-CN": {
+        "summary": "兼容型预处理 SELECT 结果。",
+        "details": "JSON 行、定点十进制文本、二进制小写十六进制；检查列元数据和不确定性，失败无部分行。"
+      }
+    },
+    {
+      "id": "wang-mysql::class:TypedQueryResult",
+      "en": {
+        "summary": "Typed prepared SELECT result.",
+        "details": "Native typed values preserve integer/text/decimal/bytes/null distinctions; result failure has no partial rows."
+      },
+      "zh-CN": {
+        "summary": "类型化预处理 SELECT 结果。",
+        "details": "原生类型化值区分整数、文本、定点十进制、字节和空；失败不返回部分行。"
+      }
+    },
+    {
+      "id": "wang-mysql::class:PreparedValue",
+      "en": {
+        "summary": "One decoded typed cell.",
+        "details": "Use Kind to select Integer, Text or Data; null distinct from empty text or bytes."
+      },
+      "zh-CN": {
+        "summary": "一个解码后的类型化单元。",
+        "details": "按 Kind 选择 Integer、Text 或 Data；null 区别于空文本或字节。"
+      }
+    },
+    {
+      "id": "wang-mysql::class:PreparedColumn",
+      "en": {
+        "summary": "Prepared result metadata.",
+        "details": "Retains original type, flags, charset, width and length plus decimal precision/scale; unsupported kinds rejected by decoder."
+      },
+      "zh-CN": {
+        "summary": "预处理结果元数据。",
+        "details": "保留原始类型、标志、字符集、宽度、长度及十进制精度/标度；解码器拒绝不支持的类型。"
+      }
+    },
+    {
+      "id": "wang-mysql::class:ParsedPreparedTypedRow",
+      "en": {
+        "summary": "Detached typed row decode receipt.",
+        "details": "Ok and Error distinguish valid rows; malformed data yields empty Values."
+      },
+      "zh-CN": {
+        "summary": "独立类型化行解码回执。",
+        "details": "Ok 和 Error 区分有效行；错误数据产生空 Values。"
+      }
+    },
+    {
+      "id": "wang-mysql::class:ParsedPreparedRow",
+      "en": {
+        "summary": "Detached legacy row decode receipt.",
+        "details": "Values are JSON including exact decimal text, lowercase binary hex and null; check Ok first."
+      },
+      "zh-CN": {
+        "summary": "独立兼容型行解码回执。",
+        "details": "Values 为 JSON，包括精确十进制文本、小写二进制十六进制及 null；先检查 Ok。"
+      }
+    },
+    {
+      "id": "wang-mysql::class:ParsedPreparedColumn",
+      "en": {
+        "summary": "Column packet decode receipt.",
+        "details": "Check Ok before reading Column; unsupported or malformed metadata produces explicit Error."
+      },
+      "zh-CN": {
+        "summary": "列数据包解码回执。",
+        "details": "读取 Column 前检查 Ok；不支持或错误元数据返回明确 Error。"
+      }
+    },
+    {
+      "id": "wang-mysql::class:BoundedSession",
+      "en": {
+        "summary": "Single-owner bounded protocol session.",
+        "details": "Use supported local/native TLS adapter constructor; do not overlap I/O or mutate transport/session fields; outcome unknown requires explicit reconciliation."
+      },
+      "zh-CN": {
+        "summary": "单所有者有界协议会话。",
+        "details": "使用受支持的本地或原生 TLS 适配器构造；不重叠 I/O 或直接改字段；结果未知时显式核对。"
+      }
+    },
+    {
+      "id": "wang-mysql::class:PreparedParameter",
+      "en": {
+        "summary": "Prepared binary bind descriptor.",
+        "details": "Prefer typed constructor rather than manually altering Kind/data/scale; packet builder validates admissible values."
+      },
+      "zh-CN": {
+        "summary": "预处理二进制绑定描述。",
+        "details": "优先类型化构造而非直接改 Kind、数据、标度；数据包构造器校验可接受值。"
+      }
+    },
+    {
+      "id": "wang-mysql::function:Int64Parameter",
+      "en": {
+        "summary": "Bind a signed 64-bit integer.",
+        "details": "Prepared integer kind, not SQL string interpolation; full signed width preserved."
+      },
+      "zh-CN": {
+        "summary": "绑定有符号64位整数。",
+        "details": "预处理整数类型，非 SQL 字符串插值；保留完整有符号位宽。"
+      }
+    },
+    {
+      "id": "wang-mysql::function:BoolParameter",
+      "en": {
+        "summary": "Bind a boolean prepared parameter.",
+        "details": "Separate boolean kind encoded by prepared packet builder; not a quoted SQL text literal."
+      },
+      "zh-CN": {
+        "summary": "绑定布尔预处理参数。",
+        "details": "独立布尔类型，由预处理包构造器编码；非带引号 SQL 文本字面量。"
+      }
+    },
+    {
+      "id": "wang-mysql::function:NullParameter",
+      "en": {
+        "summary": "Bind protocol SQL NULL.",
+        "details": "Distinct from zero, empty string or empty byte array; encoded through null bitmap."
+      },
+      "zh-CN": {
+        "summary": "绑定协议 SQL NULL。",
+        "details": "与零、空字符串、空字节数组不同；通过空值位图编码。"
+      }
+    },
+    {
+      "id": "wang-mysql::function:TextParameter",
+      "en": {
+        "summary": "Bind a text prepared parameter.",
+        "details": "No SQL interpolation; packet builder checks text constraints; empty text is not SQL NULL."
+      },
+      "zh-CN": {
+        "summary": "绑定文本预处理参数。",
+        "details": "无 SQL 插值；包构造器检查文本约束；空文本不是 SQL NULL。"
+      }
+    },
+    {
+      "id": "wang-mysql::function:DecodePreparedTypedRow",
+      "en": {
+        "summary": "Decode one bounded binary result row.",
+        "details": "Uses checked declared metadata, exact types/null bitmap and no partial rows; rejects unsupported, malformed or overflowing value."
+      },
+      "zh-CN": {
+        "summary": "解码单个有界二进制结果行。",
+        "details": "使用经校验的声明元数据、精确类型和空值位图；拒绝不支持、错误或溢出值，不产生部分行。"
+      }
+    },
+    {
+      "id": "wang-mysql::function:DecodePreparedRow",
+      "en": {
+        "summary": "Decode one row to legacy JSON scalars.",
+        "details": "Decimal remains exact text, binary lowercase hex and NULL JSON null; use typed decoder for raw bytes."
+      },
+      "zh-CN": {
+        "summary": "解码一行兼容 JSON 标量。",
+        "details": "十进制为精确文本，二进制为小写十六进制，NULL 为 JSON null；原始字节用类型化解码。"
+      }
+    },
+    {
+      "id": "wang-mysql::function:DecodePreparedColumn",
+      "en": {
+        "summary": "Validate one prepared column metadata packet.",
+        "details": "Rejects unsupported kind or malformed length/type metadata before prepared row decoding."
+      },
+      "zh-CN": {
+        "summary": "校验一个预处理列元数据包。",
+        "details": "在预处理行解码前拒绝不支持的类型或错误长度/类型元数据。"
+      }
+    },
+    {
+      "id": "wang-mysql::function:DecodeOkPacket",
+      "en": {
+        "summary": "Decode checked protocol-41 OK packet.",
+        "details": "Exact signed int64 affected count; reject malformed/truncated, reserved/null length tags and overflow."
+      },
+      "zh-CN": {
+        "summary": "解码经校验的协议41 OK包。",
+        "details": "精确有符号 int64 影响行数；拒绝错误、截断、保留或 NULL 长度标签及溢出。"
+      }
+    },
+    {
+      "id": "wang-mysql::interface:BoundedTransport",
+      "en": {
+        "summary": "Trusted owned transport adapter contract.",
+        "details": "Exact reads, whole-deadline writes, authenticated TLS upgrade and close; seam alone is not encryption."
+      },
+      "zh-CN": {
+        "summary": "可信所有权传输适配器契约。",
+        "details": "精确读取、整体截止写入、已认证 TLS 升级和关闭；接口本身不代表加密。"
+      }
+    },
+    {
+      "id": "wang-mysql::method:BoundedSession.AuthenticateNative",
+      "en": {
+        "summary": "Trusted adapter protocol authentication entry.",
+        "details": "When TLS required, send fixed SSLRequest then authenticated upgrade before credentials; no downgrade; not arbitrary transport trust."
+      },
+      "zh-CN": {
+        "summary": "可信适配器协议认证入口。",
+        "details": "要求 TLS 时先发送固定 SSLRequest 并认证升级，再发送凭据；不降级，不信任任意传输实现。"
+      }
+    },
+    {
+      "id": "wang-pg::class:BinaryCell",
+      "en": {
+        "summary": "Typed PostgreSQL binary cell.",
+        "details": "Kind selects exact integer/bool/text/bytes/finite float/date/decimal/null fields, no implicit cast."
+      },
+      "zh-CN": {
+        "summary": "类型化 PostgreSQL 二进制单元。",
+        "details": "Kind 选择精确整数、布尔、文本、字节、有限浮点、日期、十进制或空字段，不隐式转换。"
+      }
+    },
+    {
+      "id": "wang-pg::class:BinaryColumn",
+      "en": {
+        "summary": "PostgreSQL binary result metadata.",
+        "details": "Retains original OID, width, table/attribute and type modifier; decoder rejects unsupported OIDs."
+      },
+      "zh-CN": {
+        "summary": "PostgreSQL 二进制结果元数据。",
+        "details": "保留原始 OID、宽度、表、属性和类型修饰；解码器拒绝不支持的 OID。"
+      }
+    },
+    {
+      "id": "wang-pg::class:BinaryTable",
+      "en": {
+        "summary": "Bounded binary query outcome.",
+        "details": "Includes SQLSTATE, Ready/UnknownOutcome, typed columns and rows; no partial results after failed dispatch."
+      },
+      "zh-CN": {
+        "summary": "有界二进制查询结果。",
+        "details": "包含 SQLSTATE、Ready/UnknownOutcome、类型化列和行；派发失败后不返回部分结果。"
+      }
+    },
+    {
+      "id": "wang-pg::class:BinaryRow",
+      "en": {
+        "summary": "Pure typed row decode outcome.",
+        "details": "Validate Ok before reading Values; malformed or unsupported values reject whole row."
+      },
+      "zh-CN": {
+        "summary": "纯类型化行解码结果。",
+        "details": "读取 Values 前检查 Ok；错误或不支持值使整行失败。"
+      }
+    },
+    {
+      "id": "wang-pg::class:BinaryDescription",
+      "en": {
+        "summary": "Pure typed metadata decode outcome.",
+        "details": "Check Ok before Columns; exact supported binary-format metadata only within configured column count."
+      },
+      "zh-CN": {
+        "summary": "纯类型化元数据解码结果。",
+        "details": "读取 Columns 前检查 Ok；仅支持配置列数内精确二进制格式元数据。"
+      }
+    },
+    {
+      "id": "wang-pg::class:BinaryParameter",
+      "en": {
+        "summary": "Binary typed bind descriptor.",
+        "details": "OID, raw data, null/valid flags; prefer constructors, invalid or unsupported binds are rejected before dispatch."
+      },
+      "zh-CN": {
+        "summary": "二进制类型化绑定描述。",
+        "details": "OID、原始数据、空值和有效标识；优先构造器，不支持或错误绑定在派发前拒绝。"
+      }
+    },
+    {
+      "id": "wang-pg::function:Int16Parameter",
+      "en": {
+        "summary": "Bind PostgreSQL int2 OID21.",
+        "details": "Signed range -32768..32767; out of range returns invalid descriptor, never truncates."
+      },
+      "zh-CN": {
+        "summary": "绑定 PostgreSQL int2 OID21。",
+        "details": "有符号范围-32768..32767；越界返回无效描述，不截断。"
+      }
+    },
+    {
+      "id": "wang-pg::function:Int32Parameter",
+      "en": {
+        "summary": "Bind PostgreSQL int4 OID23.",
+        "details": "Signed 32-bit range checked; out of range invalid, never wraps."
+      },
+      "zh-CN": {
+        "summary": "绑定 PostgreSQL int4 OID23。",
+        "details": "检查有符号32位范围；越界无效，不回绕。"
+      }
+    },
+    {
+      "id": "wang-pg::function:Int64Parameter",
+      "en": {
+        "summary": "Bind PostgreSQL int8 OID20.",
+        "details": "Exact big-endian signed width; no textual SQL interpolation."
+      },
+      "zh-CN": {
+        "summary": "绑定 PostgreSQL int8 OID20。",
+        "details": "精确大端有符号位宽；不进行文本 SQL 插值。"
+      }
+    },
+    {
+      "id": "wang-pg::function:BoolParameter",
+      "en": {
+        "summary": "Bind PostgreSQL bool OID16.",
+        "details": "Exactly one binary byte 0 or 1; distinct from NULL."
+      },
+      "zh-CN": {
+        "summary": "绑定 PostgreSQL bool OID16。",
+        "details": "精确一个二进制字节0或1；区别于 NULL。"
+      }
+    },
+    {
+      "id": "wang-pg::function:BytesParameter",
+      "en": {
+        "summary": "Bind PostgreSQL bytea OID17.",
+        "details": "Copies at most 65536 bytes including non-UTF8 and NUL; empty differs from null."
+      },
+      "zh-CN": {
+        "summary": "绑定 PostgreSQL bytea OID17。",
+        "details": "复制最多65536字节，包括非UTF8及NUL；空字节不同于空值。"
+      }
+    },
+    {
+      "id": "wang-pg::function:BinaryTextParameter",
+      "en": {
+        "summary": "Bind PostgreSQL text OID25.",
+        "details": "Valid UTF8, no NUL, at most 65536 bytes; empty text valid."
+      },
+      "zh-CN": {
+        "summary": "绑定 PostgreSQL text OID25。",
+        "details": "有效UTF8、无NUL、最多65536字节；允许空文本。"
+      }
+    },
+    {
+      "id": "wang-pg::function:BinaryNullParameter",
+      "en": {
+        "summary": "Bind explicit typed SQL NULL.",
+        "details": "Only supported OIDs accepted; empty Data with IsNull true distinct from zero-length nonnull value."
+      },
+      "zh-CN": {
+        "summary": "绑定显式类型化 SQL NULL。",
+        "details": "只接受支持的 OID；空 Data 且 IsNull 为 true，区别于零长度非空值。"
+      }
+    },
+    {
+      "id": "wang-pg::function:Float32Parameter",
+      "en": {
+        "summary": "Bind finite binary float4 OID700.",
+        "details": "Retains signed zero/subnormals and exact bits; no float64 narrowing, NaN/infinity invalid."
+      },
+      "zh-CN": {
+        "summary": "绑定有限二进制 float4 OID700。",
+        "details": "保留有符号零、次正规值及精确位；不从float64缩窄，NaN/无穷无效。"
+      }
+    },
+    {
+      "id": "wang-pg::function:Float64Parameter",
+      "en": {
+        "summary": "Bind finite binary float8 OID701.",
+        "details": "Preserves finite IEEE binary bits; reject NaN/infinity, no server arithmetic guarantee."
+      },
+      "zh-CN": {
+        "summary": "绑定有限二进制 float8 OID701。",
+        "details": "保留有限IEEE二进制位；拒绝NaN及无穷，不保证服务器算术语义。"
+      }
+    },
+    {
+      "id": "wang-pg::class:NumericText",
+      "en": {
+        "summary": "Exact decimal decode receipt.",
+        "details": "Check Ok; Text retains display Scale and trailing fractional zeros; no float conversion."
+      },
+      "zh-CN": {
+        "summary": "精确十进制解码回执。",
+        "details": "检查 Ok；Text 保留显示 Scale 和小数尾零；无浮点转换。"
+      }
+    },
+    {
+      "id": "wang-pg::function:DecodeBinaryDescription",
+      "en": {
+        "summary": "Validate binary result column description.",
+        "details": "Bound count before processing and reject malformed/unsupported OID/format metadata."
+      },
+      "zh-CN": {
+        "summary": "校验二进制结果列描述。",
+        "details": "处理前限制列数，拒绝错误或不支持的 OID、格式元数据。"
+      }
+    },
+    {
+      "id": "wang-pg::function:DecodeBinaryRow",
+      "en": {
+        "summary": "Decode one exact typed data row.",
+        "details": "Uses declared columns, exact field sizes and NULL; validates finite float/date/numeric and rejects unsupported/partial rows."
+      },
+      "zh-CN": {
+        "summary": "解码一行精确类型化数据。",
+        "details": "使用声明列、精确字段长度和 NULL；校验有限浮点、日期及十进制，拒绝不支持或部分行。"
+      }
+    },
+    {
+      "id": "wang-pg::interface:SessionTransport",
+      "en": {
+        "summary": "Trusted owned exact-window transport interface.",
+        "details": "Read/write under absolute deadline, close once; adapter trust and TLS verification are external requirements."
+      },
+      "zh-CN": {
+        "summary": "可信所有权精确窗口传输接口。",
+        "details": "绝对截止内读写及关闭；适配器信任及 TLS 校验是外部要求。"
+      }
+    },
+    {
+      "id": "wang-pg::method:Session.AuthenticateScram",
+      "en": {
+        "summary": "Run SCRAM startup through already-owned transport.",
+        "details": "Trusted adapter completes verified upgrade first when secure; no automatic downgrade or replay; seam not encryption."
+      },
+      "zh-CN": {
+        "summary": "在已持有传输上执行 SCRAM 启动。",
+        "details": "安全适配器须先完成已验证升级；无自动降级或重放，接口本身非加密。"
+      }
+    },
+    {
+      "id": "wang-websocket::class:Frame",
+      "en": {
+        "summary": "One decoded WebSocket frame.",
+        "details": "Consumed counts hex characters, not bytes; check Ok and mask direction with peer-specific decoder."
+      },
+      "zh-CN": {
+        "summary": "一个 WebSocket 解码帧。",
+        "details": "Consumed 计数十六进制字符而非字节；检查 Ok，使用面向对端的解码器判断掩码方向。"
+      }
+    },
+    {
+      "id": "wang-websocket::class:MessageDecoder",
+      "en": {
+        "summary": "Bounded single-owner fragmented message state.",
+        "details": "Complete incoming frames only; validates ordering, assembled UTF8 and total cap; protocol error poisons state."
+      },
+      "zh-CN": {
+        "summary": "有界单所有者分片消息状态。",
+        "details": "仅接入完整帧；检查顺序、组装UTF8及总上限，协议错误使状态失效。"
+      }
+    },
+    {
+      "id": "wang-websocket::class:SocketConnection",
+      "en": {
+        "summary": "Single-owner trusted-loopback socket lifecycle.",
+        "details": "No overlapping operations, automatic pong, replay, TLS or remote authentication; explicit close and per-frame fresh masks required."
+      },
+      "zh-CN": {
+        "summary": "单所有者可信回环套接字生命周期。",
+        "details": "无重叠操作、自动 pong、重放、TLS或远程认证；显式关闭及每个客户端帧新掩码。"
+      }
+    },
+    {
+      "id": "wang-websocket::class:SocketEvent",
+      "en": {
+        "summary": "One socket event receipt.",
+        "details": "Complete messages/controls carry raw Payload; fragment/idle are not complete messages; failure never returns partial data."
+      },
+      "zh-CN": {
+        "summary": "一个套接字事件回执。",
+        "details": "完整消息/控制携带原始 Payload；fragment/idle 非完整消息；失败不返回部分数据。"
+      }
+    },
+    {
+      "id": "wang-websocket::class:SocketOpenResult",
+      "en": {
+        "summary": "Verified loopback upgrade outcome.",
+        "details": "Inspect Ok before Connection; admission failure closes owned socket, no retry."
+      },
+      "zh-CN": {
+        "summary": "已验证回环升级结果。",
+        "details": "读取 Connection 前检查 Ok；准入失败关闭自有套接字，不自动重试。"
+      }
+    },
+    {
+      "id": "wang-websocket::class:SocketSendResult",
+      "en": {
+        "summary": "Explicit socket send receipt.",
+        "details": "UnknownOutcome after attempted transport failure, not permission to retry; local invalid input sends nothing."
+      },
+      "zh-CN": {
+        "summary": "显式套接字发送回执。",
+        "details": "尝试传输后失败结果未知，不可据此重试；本地非法输入不发送。"
+      }
+    },
+    {
+      "id": "wang-websocket::function:EncodeFrame",
+      "en": {
+        "summary": "Encode a complete hex-payload frame.",
+        "details": "Canonical lengths and opcode/control checks; client must supply fresh unpredictable four-byte mask; empty return invalid."
+      },
+      "zh-CN": {
+        "summary": "编码完整十六进制载荷帧。",
+        "details": "规范长度及操作码、控制校验；客户端必须提供全新不可预测四字节掩码；空返回无效。"
+      }
+    },
+    {
+      "id": "wang-websocket::function:DecodeFrame",
+      "en": {
+        "summary": "Decode a single bounded frame from hex.",
+        "details": "Accepts either mask direction; validates protocol and full supplied input cap; use peer decoder for direction enforcement."
+      },
+      "zh-CN": {
+        "summary": "从十六进制解码单个有界帧。",
+        "details": "接受两种掩码方向；校验协议和输入上限，方向约束用对端解码器。"
+      }
+    },
+    {
+      "id": "wang-websocket::function:NewMessageDecoder",
+      "en": {
+        "summary": "Create bounded state for complete frame input.",
+        "details": "Role mask expectation, configurable maximum 16MiB; choose smaller cap on constrained devices."
+      },
+      "zh-CN": {
+        "summary": "建立接入完整帧的有界状态。",
+        "details": "设定角色掩码预期及最多16MiB可配置上限；资源受限设备应降低。"
+      }
+    },
+    {
+      "id": "wang-websocket::function:CloseFrame",
+      "en": {
+        "summary": "Encode empty unmasked close frame.",
+        "details": "Server-side convenience only; client must encode fresh masked close explicitly."
+      },
+      "zh-CN": {
+        "summary": "编码空的未掩码关闭帧。",
+        "details": "仅服务端便捷方法；客户端须显式编码新掩码关闭帧。"
+      }
+    },
+    {
+      "id": "wang-websocket::function:PingFrame",
+      "en": {
+        "summary": "Encode unmasked ping control frame.",
+        "details": "Hex payload at most125 bytes; server-side convenience, client needs fresh mask."
+      },
+      "zh-CN": {
+        "summary": "编码未掩码 ping 控制帧。",
+        "details": "十六进制载荷最多125字节；服务端便捷方法，客户端需新掩码。"
+      }
+    },
+    {
+      "id": "wang-websocket::function:PongFrame",
+      "en": {
+        "summary": "Encode unmasked pong control frame.",
+        "details": "Hex payload at most125 bytes; explicit response, not automatic transport action."
+      },
+      "zh-CN": {
+        "summary": "编码未掩码 pong 控制帧。",
+        "details": "十六进制载荷最多125字节；显式响应，非自动传输动作。"
+      }
+    },
+    {
+      "id": "wang-websocket::method:SocketConnection.Receive",
+      "en": {
+        "summary": "Receive one bounded socket event.",
+        "details": "1–60000ms timeout; idle only before frame bytes and no active fragment/close; partial errors close, no automatic pong."
+      },
+      "zh-CN": {
+        "summary": "接收一个有界套接字事件。",
+        "details": "超时1–60000毫秒；仅帧字节前且无活跃分片/关闭时 idle；部分错误关闭，不自动 pong。"
+      }
+    },
+    {
+      "id": "wang-websocket::method:SocketConnection.SendControl",
+      "en": {
+        "summary": "Explicitly send ping/pong/close.",
+        "details": "Server empty mask, client fresh8 hex chars; validate before dispatch, attempted failure unknown and closes."
+      },
+      "zh-CN": {
+        "summary": "显式发送 ping/pong/close。",
+        "details": "服务端空掩码，客户端8个新十六进制字符；派发前校验，尝试失败结果未知并关闭。"
+      }
+    },
+    {
+      "id": "wang-websocket::method:SocketConnection.Close",
+      "en": {
+        "summary": "Abort or finish owned transport close.",
+        "details": "Idempotent explicit closure; no implicit peer handshake or delivery guarantee."
+      },
+      "zh-CN": {
+        "summary": "中止或完成自有传输关闭。",
+        "details": "幂等显式关闭；不隐含对端握手或送达保证。"
+      }
+    },
+    {
+      "id": "wang-redis::class:RedisSubscriber",
+      "en": {
+        "summary": "Dedicated single-owner subscription transport.",
+        "details": "Separate from ordinary command connection; receive ordered full events, explicit unsubscribe acknowledgments."
+      },
+      "zh-CN": {
+        "summary": "专用单所有者订阅传输。",
+        "details": "与普通命令连接分离；按顺序接收完整事件，显式处理退订确认。"
+      }
+    },
+    {
+      "id": "wang-redis::method:RedisSubscriber.ActiveCount",
+      "en": {
+        "summary": "Count active channels.",
+        "details": "Pending unsubscribe remains active until exact ACK; closed returns zero."
+      },
+      "zh-CN": {
+        "summary": "计算活跃频道数量。",
+        "details": "待退订频道在精确 ACK 前仍活跃；已关闭返回零。"
+      }
+    },
+    {
+      "id": "wang-redis::method:RedisSubscriber.IsSubscribed",
+      "en": {
+        "summary": "Test exact active channel.",
+        "details": "False once closed or exact channel unsubscribe acknowledged."
+      },
+      "zh-CN": {
+        "summary": "测试精确频道是否活跃。",
+        "details": "关闭或该频道精确退订确认后返回 false。"
+      }
+    },
+    {
+      "id": "wang-redis::method:RedisSubscriber.BeginUnsubscribe",
+      "en": {
+        "summary": "Start bounded unsubscribe of all active channels.",
+        "details": "Send request and retain active state until ordered acknowledgments; caller must receive them."
+      },
+      "zh-CN": {
+        "summary": "发起所有活跃频道的有界退订。",
+        "details": "发送请求并在顺序确认前保留活跃状态；调用方须接收确认。"
+      }
+    },
+    {
+      "id": "wang-redis::method:RedisSubscriber.Receive",
+      "en": {
+        "summary": "Receive one subscription event.",
+        "details": "Timeout1–60000ms; payload remains raw and Utf8 flags validity, idle may be safe before any frame byte; partial/malformed closes."
+      },
+      "zh-CN": {
+        "summary": "接收一个订阅事件。",
+        "details": "超时1–60000毫秒；保留原始载荷，Utf8 标识有效性；帧起始前可 idle，部分或错误帧关闭。"
+      }
+    },
+    {
+      "id": "wang-redis::method:RedisSubscriber.Close",
+      "en": {
+        "summary": "Close own subscription socket.",
+        "details": "Clears pending/active channels, repeated closure safe; not implicit unsubscribe delivery acknowledgment."
+      },
+      "zh-CN": {
+        "summary": "关闭自有订阅套接字。",
+        "details": "清空待处理及活跃频道，重复关闭安全；非隐含退订送达确认。"
+      }
     }
   ]
 }
