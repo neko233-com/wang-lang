@@ -751,6 +751,8 @@ pub enum Type {
     ArenaRef(Box<Type>),
     /// Kotlin-style structured concurrency handle.
     Task,
+    /// Lexical coordinator-owned terminal notification queue (WBC).
+    TaskCompletionOwner,
     /// Nominal checked task with a result, never the legacy status handle.
     TaskResult(Box<Type>),
     /// Ordinary async function task carrying a future `TaskOutcome<T>` result.
@@ -817,6 +819,7 @@ impl Type {
             "ptr" => Type::Ptr,
             "any" => Type::Any,
             "Task" => Type::Task,
+            "TaskCompletionOwner" => Type::TaskCompletionOwner,
             "Cancellation" | "CancellationToken" => Type::Cancellation,
             _ => return None,
         })
@@ -914,7 +917,7 @@ impl Type {
         match self {
             Struct(_) | Enum(_) | PayloadEnum(_) | Fn(_, _) | ScopedCallable(_) | OwnedCallable(_) | Rc(_) | Arc(_)
             | Weak(_) | RcOption(_) | ArenaRef(_) | Channel(_) | TaskResult(_) | AsyncTask(_) | Arena | Task
-            | Cancellation | Ptr | MemView => true,
+            | Cancellation | TaskCompletionOwner | Ptr | MemView => true,
             Array(t) | List(t) | ReadOnlyList(t) | Set(t) | ReadOnlySet(t) | Queue(t) => {
                 t.carries_checked_identity()
             }
@@ -1087,6 +1090,7 @@ impl Type {
             MemView => "memview".into(),
             Arena => "arena".into(),
             Task => "task".into(),
+            TaskCompletionOwner => "task-completion-owner".into(),
             TaskResult(t) => unary("task-result", t),
             AsyncTask(t) => unary("async-task", t),
             Cancellation => "cancellation".into(),
@@ -1150,6 +1154,7 @@ impl fmt::Display for Type {
             Type::Arena => write!(f, "arena"),
             Type::ArenaRef(inner) => write!(f, "arenaref<{}>", inner),
             Type::Task => write!(f, "Task"),
+            Type::TaskCompletionOwner => write!(f, "TaskCompletionOwner"),
             Type::TaskResult(result) | Type::AsyncTask(result) => write!(f, "Task<{result}>"),
             Type::Cancellation => write!(f, "Cancellation"),
             Type::Struct(key) => write!(f, "{}", key.rsplit("::").next().unwrap_or(key)),

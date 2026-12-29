@@ -1,0 +1,102 @@
+// Stable submission identities are independent of a bounded resident slot ring.
+async fn Complete(gate:Task){
+    const result=await gate;
+    Assert(match(result){TaskOutcome.Ready()=>true,TaskOutcome.Cancelled()=>false,TaskOutcome.Failed()=>false});
+}
+async fn Fail(gate:Task,denominator:int64){
+    const result=await gate;
+    const q=1 / denominator;
+}
+pub fn RunCompletions()->int32{
+    const owner=Task.Completions(4);
+    const slowGate=Task.AfterMs(1000);
+    const slow=Complete(slowGate);
+    Assert(owner.Track(10,slow));
+    Assert(!owner.Track(11,slow));
+    Assert(!owner.Close());
+    Assert(owner.WaitNext(0)==Task.NoCompletion());
+    const fastGate=Task.AfterMs(30);
+    const fast=Complete(fastGate);
+    const failGate=Task.AfterMs(60);
+    const failed=Fail(failGate,0);
+    const cancelGate=Task.AfterMs(60000);
+    const cancelled=Complete(cancelGate);
+    Assert(owner.Track(11,fast));
+    Assert(owner.Track(12,failed));
+    Assert(owner.Track(13,cancelled));
+    Assert(!owner.Track(14,slow));
+    Assert(cancelled.Cancel());
+    var seen:int32=0;
+    for i in 0..3{
+        const event=owner.WaitNext(2000);
+        Assert(event!=Task.NoCompletion());
+        const id=event;
+        Assert(id!=10);
+        const terminal=owner.Status(id);
+        if(id==11){Assert(match(terminal){TaskOutcome.Ready()=>true,TaskOutcome.Cancelled()=>false,TaskOutcome.Failed()=>false});seen+=1;}
+        if(id==12){Assert(match(terminal){TaskOutcome.Ready()=>false,TaskOutcome.Cancelled()=>false,TaskOutcome.Failed()=>true});seen+=2;}
+        if(id==13){Assert(match(terminal){TaskOutcome.Ready()=>false,TaskOutcome.Cancelled()=>true,TaskOutcome.Failed()=>false});seen+=4;}
+        Assert(owner.Ack(id));Assert(!owner.Ack(id));
+    }
+    AssertEq(seen,7);
+    Assert(!slow.IsDone());
+    // Register an already-terminal task and consume exactly once, using
+    // a fresh submission ID after releasing earlier entries.
+    const done=Task.AfterMs(0);
+    Assert(done.Join());
+    Assert(owner.Track(14,done));
+    Assert(!owner.Track(14,done));
+    AssertEq(owner.WaitNext(0),14);
+    Assert(owner.Ack(14));
+    Assert(!owner.Track(15,done));
+    Assert(!owner.Close());
+    Assert(slow.Cancel());Assert(!slow.Join());
+    AssertEq(owner.WaitNext(2000),10);
+    Assert(owner.Ack(10));
+    Assert(owner.Close());Assert(!owner.Close());
+    Assert(!fastGate.IsCancelled());Assert(fast.Join());
+    Assert(!failed.Join());Assert(!cancelled.Join());
+    Assert(slowGate.Cancel());Assert(!slowGate.Join());
+    Assert(cancelGate.Cancel());Assert(!cancelGate.Join());
+    return seen;
+}
+@Test
+fn TerminalNotificationIncludesFailureAndCancellation(){AssertEq(RunCompletions(),7);}
+pub fn RefillCompletions(count:int32)->int32{
+    const owner=Task.Completions(8);
+    var next:int64=0;
+    for i in 0..8{
+        const job=Complete(Task.AfterMs(10));
+        Assert(owner.Track(next,job));next+=1;
+    }
+    var total:int32=0;
+    for i in 0..count{
+        const id=owner.WaitNext(2000);
+        Assert(id>=0);
+        const status=owner.Status(id);
+        Assert(match(status){TaskOutcome.Ready()=>true,TaskOutcome.Cancelled()=>false,TaskOutcome.Failed()=>false});
+        Assert(owner.Ack(id));total+=1;
+        if(next<(count as int64)){
+            const job=Complete(Task.AfterMs(10));
+            Assert(owner.Track(next,job));next+=1;
+        }
+    }
+    AssertEq(next,count as int64);Assert(owner.WaitNext(0)==Task.NoCompletion());Assert(owner.Close());
+    return total;
+}
+@Test
+fn RefillEightResidentSlots(){AssertEq(RefillCompletions(128),128);}
+
+@Test
+fn SubmissionIdentityNeverWraps(){
+    const owner=Task.Completions(1);
+    const first=Task.AfterMs(0);Assert(first.Join());
+    Assert(owner.Track(9223372036854775806,first));
+    AssertEq(owner.WaitNext(0),9223372036854775806);Assert(owner.Ack(9223372036854775806));
+    const last=Task.AfterMs(0);Assert(last.Join());
+    Assert(owner.Track(9223372036854775807,last));
+    AssertEq(owner.WaitNext(0),9223372036854775807);Assert(owner.Ack(9223372036854775807));
+    const overflow=Task.AfterMs(0);Assert(overflow.Join());
+    Assert(!owner.Track(Task.NoCompletion(),overflow));Assert(!owner.Track(0,overflow));
+    Assert(owner.Close());
+}

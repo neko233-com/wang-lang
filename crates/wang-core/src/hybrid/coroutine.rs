@@ -97,6 +97,7 @@ pub(super) struct WbcTaskTable {
     waiting: HashMap<u64, u64>,
     ready: VecDeque<u64>,
     ready_set: BTreeSet<u64>,
+    completion_watchers:HashMap<u64,std::sync::Weak<completion::CompletionQueue>>,
 }
 impl Deref for WbcTaskTable {
     type Target = HashMap<u64, WbcTask>;
@@ -128,6 +129,15 @@ impl WbcTaskTable {
         if let Some(deadline) = task.deadline_at { self.timers.insert((deadline, id)); }
         self.tasks.insert(id, task);
         signal();
+    }
+    pub(super) fn subscribe_completion(&mut self,id:u64,queue:std::sync::Weak<completion::CompletionQueue>){
+        debug_assert!(!self.completion_watchers.contains_key(&id));self.completion_watchers.insert(id,queue);
+    }
+    pub(super) fn unsubscribe_completion(&mut self,id:u64,owner:&Arc<completion::CompletionQueue>){
+        if self.completion_watchers.get(&id).is_some_and(|weak|weak.ptr_eq(&Arc::downgrade(owner))){self.completion_watchers.remove(&id);}
+    }
+    pub(super) fn publish_completion(&mut self,id:u64,state:WbcTaskState){
+        if let Some(queue)=self.completion_watchers.remove(&id){completion::publish(queue,id,state);}
     }
     pub(super) fn pending(&self)->usize { self.pending }
     pub(super) fn lazy_ids(&self)->Vec<u64>{self.lazy.iter().copied().collect()}

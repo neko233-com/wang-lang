@@ -456,6 +456,8 @@ VM 的 `Yaml.Parse` 通过 serde_yaml 转为 JSON 值；Windows x64 自链接程
 | `Channel.Select` | `[left, right]`，两项为同一种整数 `Channel<T>` | `int32` | Windows x64 MSVC VM 和默认自链接 `--no-plugins`；返回首个就绪下标，不消费，关闭也算就绪；不受检 worker 返回 `-1` 而不等待 |
 | `Task.Launch` | `fn`, `args...` | `Task` | 启动任务 |
 | `Task.AfterMs` | `ms: int32`，0–60,000 | `Task` | 普通源码 VM 定时任务准入 Windows x64 MSVC/macOS arm64/Linux x64，不占每任务 worker；原生仍仅 Windows x64 MSVC 默认自链接；新增 Mac 源 VM 实际验证，见 [定时任务](portable-source-deadline.md) |
+| `Task.Completions` | `capacity: int32`, 1–256 常驻项 | `TaskCompletionOwner` | WBC 协调者专用，Track(int64, Task)/WaitNext(int32)/Status(int64)/Ack(int64)/Close；稳定提交 ID，任务失败或取消同样通知；见 [完成队列](wbc-coroutines.md#stable-indexed-completion-owners) |
+| `Task.NoCompletion` | 无 | `int64` | WaitNext 未交付终态时的命名哨兵（-1）；非负提交 ID 从不复用 |
 | `Task.DeadlineFailureCode` | `Task` | `int32` | 实验性定时任务失败原因：0 无，1 时长越界，2 容量耗尽，3 服务不可用 |
 | `Task.LaunchWith` | `CancellationToken`, `fn`, `args...` | `Task` | 绑定令牌启动 |
 | `Task.Cancel` | `Task` | `bool` | 请求取消 |

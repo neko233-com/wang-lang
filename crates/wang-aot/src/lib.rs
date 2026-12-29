@@ -1679,6 +1679,7 @@ impl<'a> AotCompiler<'a> {
         {
             return Err("Channel.Select requires default self-linked Windows x64 MSVC with --no-plugins; hosted and other targets are unsupported".into());
         }
+        if program.uses_task_completion_owners(){return Err("E_TASK_COMPLETION_TARGET: Task.Completions currently requires WBC".into());}
         if program.uses_cooperative_deadlines(){return Err("E_TASK_COOPERATIVE_TARGET: general local coroutine Task.AfterMs currently requires WBC".into());}
         if program.uses_deadline_tasks() {
             if cross

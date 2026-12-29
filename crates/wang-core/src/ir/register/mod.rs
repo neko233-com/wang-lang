@@ -72,6 +72,7 @@ impl Kind {
             | Type::Queue(_)
             | Type::Json
             | Type::Task
+            | Type::TaskCompletionOwner
             | Type::TaskResult(_)
             | Type::AsyncTask(_)
             | Type::Cancellation

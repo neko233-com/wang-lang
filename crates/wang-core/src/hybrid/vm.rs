@@ -368,6 +368,7 @@ pub struct LoadedSymbols {
     using_resource_enabled:bool,
     packed_wbc_enabled:bool,
     task_list_enabled:bool,
+    task_completion_enabled:bool,
     scoped_callable_boundaries:HashMap<usize,Vec<(usize,crate::ir::scoped_callable::ScopedCallableSig)>>,
     owned_callable_results:HashMap<usize,crate::ir::scoped_callable::ScopedCallableSig>,
     wide_pod_boundaries:HashMap<usize,(Vec<(usize,TypeHandle,[u8;32])>,Option<(TypeHandle,[u8;32])>)>,
@@ -497,6 +498,7 @@ impl LoadedSymbols {
             using_resource_enabled:false,
             packed_wbc_enabled:false,
             task_list_enabled:false,
+            task_completion_enabled:false,
             scoped_callable_boundaries,
             owned_callable_results,
             wide_pod_boundaries,
@@ -2228,6 +2230,7 @@ impl LoadedLib {
         symbols.using_resource_enabled=lib.validate_using_resources().map_err(VmModuleError::Load)?;
         symbols.packed_wbc_enabled=lib.validate_packed_wbc().map_err(VmModuleError::Load)?;
         symbols.task_list_enabled=lib.validate_task_lists().map_err(VmModuleError::Load)?;
+        symbols.task_completion_enabled=lib.validate_task_completions().map_err(VmModuleError::Load)?;
         symbols.virtual_plan=virtual_plan;
         // Reject malformed bytecode before any install/activation. Previously
         // verification only ran on the first call, so a bad candidate could
@@ -3551,7 +3554,7 @@ impl HybridHost<'_> {
         }
         #[cfg(not(target_arch = "wasm32"))]
         let fs_grants = self.handles.fs_grants.clone();
-        if symbols.task_list_enabled{let _=self.handles.task_root.get_or_insert_with(||Arc::new(()));}
+        if symbols.task_list_enabled||symbols.task_completion_enabled{let _=self.handles.task_root.get_or_insert_with(||Arc::new(()));}
         let task_root=self.handles.task_root.clone();
         let worker_inputs = Arc::new(Mutex::new(Some(worker_inputs)));
         let runner_inputs = Arc::clone(&worker_inputs);
@@ -3918,7 +3921,7 @@ impl VmHost for HybridHost<'_> {
         if tag.signature!=signature||actual!=signature{return Err(VmError::Native("E_DELEGATE_SIGNATURE: delegate signature mismatch".into()));}Ok(code)
     }
     fn stamp_task_list_provenance(&mut self,value:BcValue)->Result<(),VmError>{
-        if self.symbols.is_some_and(|s|s.task_list_enabled){
+        if self.symbols.is_some_and(|s|s.task_list_enabled||s.task_completion_enabled){
             let provenance=self.task_list_provenance()?;
             super::bytecode::stamp_task_list_provenance(value,provenance)?;
         }

@@ -305,3 +305,22 @@ fn wbc_task_list_pins_release_after_lexical_clear_and_scope_exit(){
     assert_eq!(ids.len(),256);
     for h in ids{assert!(resource::borrow(Value::Ref(h)).is_none());let id=h&0xffff_ffff;eventually(||!wbc_task_table().lock().unwrap().contains_key(&id));}
 }
+
+#[test]
+fn completion_owner_refill_retires_every_exact_process_pin(){
+    let source=include_str!("../../../../tests/CheckedTaskCompletions.test.wang");
+    let program=crate::driver::build_sources("Main.wang",&[("Main.wang".into(),source.into())]).unwrap();
+    let(_,bytes,report)=crate::hybrid::build::build_lib2_project(program,"completion-pins").unwrap();
+    assert!(report.aot_only.is_empty(),"{report:?}");
+    let mut reg=HybridRegistry::new();let names=reg.load(&bytes).unwrap().exports;
+    let before=reg.handles().live();
+    THIS_CASE.with(|c|c.replace(Some(vec![])));
+    assert_eq!(reg.call_export(name(&names,".RefillCompletions"),&[Value::I32(128)]).unwrap(),Value::I32(128));
+    let ids=THIS_CASE.with(|c|c.take().unwrap());
+    assert_eq!(ids.len(),256);
+    assert_eq!(reg.handles().live(),before);
+    for h in ids{
+        assert!(resource::borrow(Value::Ref(h)).is_none());
+        eventually(||!wbc_task_table().lock().unwrap().contains_key(&(h&0xffff_ffff)));
+    }
+}

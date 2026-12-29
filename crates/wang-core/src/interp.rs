@@ -1386,6 +1386,7 @@ impl<H: Host> Vm<H> {
         preserve_hot: bool,
         policy: &ReloadPolicy,
     ) -> Result<PreparedGlobals, Vec<Diagnostic>> {
+        if project.uses_task_completion_owners(){return Err(vec![Diagnostic::error_code(None,Span::default(),"E_TASK_COMPLETION_TARGET","Task.Completions currently requires WBC")]);}
         if project.uses_cooperative_deadlines(){return Err(vec![Diagnostic::error_code(None,Span::default(),"E_TASK_COOPERATIVE_TARGET","general local coroutine Task.AfterMs currently requires the WBC cooperative executor")]);}
         if !project.is_hosted_source_only() && project.has_direct_value_struct_globals() {
             return Err(vec![Diagnostic::error_code(
@@ -5143,7 +5144,7 @@ fn checked_any_cast(
         Type::Weak(_) => matches!(value, Value::WeakRc(_) | Value::WeakArc(_)),
         Type::Arena => matches!(value, Value::Arena(_)),
         Type::ArenaRef(_) => matches!(value, Value::ArenaRef(_)),
-        Type::TaskResult(_) | Type::AsyncTask(_) => false,
+        Type::TaskResult(_) | Type::AsyncTask(_) | Type::TaskCompletionOwner => false,
         Type::Task => match &value {
             Value::Obj(obj) => obj.borrow().name == "Task",
             _ => false,
@@ -5298,7 +5299,7 @@ fn default_value(ty: &Type) -> Value {
         Type::Map(_, _) => Value::map(Vec::new()),
         Type::Set(_) => Value::set(Vec::new()),
         Type::Queue(_) => Value::queue(std::collections::VecDeque::new()),
-        Type::Channel(_) | Type::Task | Type::TaskResult(_) | Type::AsyncTask(_) | Type::Cancellation => Value::Void,
+        Type::Channel(_) | Type::Task | Type::TaskCompletionOwner | Type::TaskResult(_) | Type::AsyncTask(_) | Type::Cancellation => Value::Void,
         Type::Rc(_) | Type::Arc(_) | Type::Weak(_) | Type::RcOption(_) | Type::Arena | Type::ArenaRef(_) => {
             Value::Void
         }

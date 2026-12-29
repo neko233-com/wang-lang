@@ -892,6 +892,14 @@ pub const BUILTIN_NET_TCP_RECV_INTO:u32=883;
 const _:()=assert!(BUILTIN_NET_MONOTONIC_MS==BUILTIN_TASK_LIST_CLEAR+1&&BUILTIN_NET_TCP_RECV_INTO==883);
 pub const BUILTIN_TASK_COOPERATIVE_AFTER_MS:u32=884;
 const _:()=assert!(BUILTIN_TASK_COOPERATIVE_AFTER_MS==BUILTIN_NET_TCP_RECV_INTO+1);
+pub const BUILTIN_TASK_COMPLETION_NEW:u32=885;
+pub const BUILTIN_TASK_COMPLETION_TRACK:u32=886;
+pub const BUILTIN_TASK_COMPLETION_WAIT:u32=887;
+pub const BUILTIN_TASK_COMPLETION_STATUS:u32=888;
+pub const BUILTIN_TASK_COMPLETION_ACK:u32=889;
+pub const BUILTIN_TASK_COMPLETION_CLOSE:u32=890;
+const _:()=assert!(BUILTIN_TASK_COMPLETION_NEW==BUILTIN_TASK_COOPERATIVE_AFTER_MS+1);
+
 pub const BUILTIN_FS_READ_BYTE_RANGE: u32 = 652;
 // Append-only ordinary conditional Maps. Each family uses key_tag * 5 + value_tag.
 pub const BUILTIN_MAP_ADD_IF_ABSENT_BASE: u32 = 653;
@@ -1269,6 +1277,12 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_TASK_LIST_SET=>BuiltinSig{params:&[R,I32,R],ret:I64},
         BUILTIN_TASK_LIST_POP=>BuiltinSig{params:R1,ret:R},
         BUILTIN_TASK_LIST_CLEAR=>BuiltinSig{params:R1,ret:I64},
+        BUILTIN_TASK_COMPLETION_NEW=>BuiltinSig{params:&[I32],ret:R},
+        BUILTIN_TASK_COMPLETION_TRACK=>BuiltinSig{params:&[R,I64,R],ret:I64},
+        BUILTIN_TASK_COMPLETION_WAIT=>BuiltinSig{params:&[R,I32],ret:I64},
+        BUILTIN_TASK_COMPLETION_STATUS=>BuiltinSig{params:&[R,I64],ret:I64},
+        BUILTIN_TASK_COMPLETION_ACK=>BuiltinSig{params:&[R,I64],ret:I64},
+        BUILTIN_TASK_COMPLETION_CLOSE=>BuiltinSig{params:R1,ret:I64},
         BUILTIN_USING_IS_OK=>BuiltinSig{params:R1,ret:I64},
         BUILTIN_USING_READER_RANGE=>BuiltinSig{params:&[R,I64,I64],ret:R},
         BUILTIN_FS_BYTE_READER_SIZE | BUILTIN_FS_CLOSE_BYTE_READER | BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE => BuiltinSig { params: &[I64], ret: R },
@@ -3509,7 +3523,7 @@ const WBC_CANCEL_HANDLE_BASE: u64 = (WBC_CANCEL_HANDLE_TAG as u64) << 32;
 static WBC_TASK_NEXT: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum WbcTaskState {
+pub(super) enum WbcTaskState {
     Pending,
     Completed,
     Failed,
@@ -3611,11 +3625,14 @@ fn task_outcome_ready_payload_rejects_missing_wrong_kind_and_range() {
 
 #[derive(Debug)]
 pub(super) struct TaskListProvenance{pub(super) root:Arc<()>,pub(super) namespace:Arc<()>}
+#[path = "completion.rs"]
+pub(super) mod completion;
 #[path = "coroutine.rs"]
 mod coroutine;
 use coroutine::WbcTaskTable;
 
 struct WbcTask {
+    completion_claimed:bool,
     #[cfg(any(unix,windows))]
     socket_wait:Option<Arc<crate::net::SocketWait>>,
     task_list_provenance:Option<Arc<TaskListProvenance>>,
@@ -3850,6 +3867,7 @@ fn finalize_wbc_tasks(table: &mut WbcTaskTable, start: u64) {
             }
             task.parent.take()
         };
+        table.publish_completion(id,outcome);
         if table[&id].retire_on_terminal { table.remove(&id); }
         if let Some(parent_id) = parent {
             if let Some(parent) = table.get_mut(&parent_id) {
@@ -3950,7 +3968,7 @@ fn create_wbc_task(
                     socket_wait:None,
                     task_list_provenance:None,
                     outcome_kind,
-                detached, retire_on_terminal: false,
+                detached, retire_on_terminal: false,completion_claimed:false,
                 captures: Vec::new(),
                 result_pin: None,
                 method: function,
@@ -3988,7 +4006,7 @@ fn create_wbc_task(
                     socket_wait:None,
                     task_list_provenance:None,
                     outcome_kind,
-            detached, retire_on_terminal: false,
+            detached, retire_on_terminal: false,completion_claimed:false,
             captures: argument_pins(&args, token),
             result_pin: None,
             method: function,
@@ -4051,7 +4069,7 @@ where
                     socket_wait:None,
                     task_list_provenance:None,
                     outcome_kind,
-                    detached, retire_on_terminal: false,
+                    detached, retire_on_terminal: false,completion_claimed:false,
                     captures: Vec::new(),
                     result_pin: None,
                     method,
@@ -4091,7 +4109,7 @@ where
                     socket_wait:None,
                     task_list_provenance:None,
                     outcome_kind,
-                detached, retire_on_terminal: false,
+                detached, retire_on_terminal: false,completion_claimed:false,
                 captures: argument_pins(&args, token),
                 result_pin: None,
                 method,
@@ -4274,7 +4292,7 @@ fn create_wbc_after_ms_task(delay_ms: i64) -> Result<u64,VmError> {
                     socket_wait:None,
                     task_list_provenance:None,
                     outcome_kind: Some(TaskOutcomeKind::Unit),
-                detached, retire_on_terminal: false,
+                detached, retire_on_terminal: false,completion_claimed:false,
                 captures: Vec::new(),
                 result_pin: None,
                 method: u64::MAX,
@@ -4313,7 +4331,7 @@ fn create_wbc_after_ms_task(delay_ms: i64) -> Result<u64,VmError> {
                     socket_wait:None,
                     task_list_provenance:None,
                     outcome_kind: Some(TaskOutcomeKind::Unit),
-                detached, retire_on_terminal: false,
+                detached, retire_on_terminal: false,completion_claimed:false,
                 captures: Vec::new(),
                 result_pin: None,
                 method: u64::MAX,
@@ -4378,7 +4396,7 @@ pub(super) fn create_socket_readiness(domain:&Arc<crate::net::SocketDomain>,sock
         let parent=wbc_attach_parent(&mut table,wbc_current_task_id());
         table.insert(id,WbcTask{
             socket_wait:Some(lease.clone()),task_list_provenance:None,outcome_kind:Some(TaskOutcomeKind::Int32),
-            detached:false,retire_on_terminal:false,captures:vec![token_pin],result_pin:None,method:u64::MAX,args:vec![],token:Some(expect_ref_opt(token)?),parent,children:0,
+            detached:false,retire_on_terminal:false,completion_claimed:false,captures:vec![token_pin],result_pin:None,method:u64::MAX,args:vec![],token:Some(expect_ref_opt(token)?),parent,children:0,
             child_cancelled:false,child_failed:false,body_done:false,body_error:false,body_cancelled_before_run:false,started:true,state:WbcTaskState::Pending,
             cancel_requested:false,result:None,thrown:None,deadline_at:Some(deadline_at),deadline_failure:0,spawned:true,resumer:None,suspended:None,resuming:false,resumable:false,drop_inputs:None
         });

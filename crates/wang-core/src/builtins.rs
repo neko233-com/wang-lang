@@ -3253,6 +3253,7 @@ pub fn call_builtin<H: Host>(
         }
         "Channel.Unlimited" => Ok(channel_create(1_000_000)),
         "Channel.Select" => Err(err(module, span, "Channel.Select requires a checked direct pair")),
+        "Task.NoCompletion"=>Ok(Value::Int(-1)),
         "Task.CooperativeAfterMs"=>Err(err(module,span,"E_TASK_COOPERATIVE_TARGET: general local coroutine timer requires WBC")),
         "Task.AfterMs" => {
             let delay = as_i64(&arg(&args, 0, module, span)?, module, span)?;

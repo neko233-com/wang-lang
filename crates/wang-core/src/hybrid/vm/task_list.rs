@@ -14,13 +14,14 @@ pub struct WbcTaskList{
     provenance:Arc<super::super::bytecode::TaskListProvenance>,
     depth:usize,
     entries:RefCell<Vec<Entry>>,
+    completion:Option<super::super::bytecode::completion::CompletionOwner>,
 }
 fn invalid()->VmError{VmError::Native("E_TASK_LIST_OWNER: invalid, foreign, expired or unverified Task list or task".into())}
 fn range()->VmError{VmError::Native("E_TASK_LIST_RANGE: index outside Task list".into())}
 fn capacity()->VmError{VmError::Native("E_TASK_LIST_CAPACITY: bounded Task list capacity exceeded".into())}
 pub(super) fn is_builtin(id:u32)->bool{
     use super::super::bytecode::*;
-    (BUILTIN_TASK_LIST_NEW..=BUILTIN_TASK_LIST_CLEAR).contains(&id)
+    (BUILTIN_TASK_LIST_NEW..=BUILTIN_TASK_LIST_CLEAR).contains(&id)||(BUILTIN_TASK_COMPLETION_NEW..=BUILTIN_TASK_COMPLETION_CLOSE).contains(&id)
 }
 fn index(value:BcValue,len:usize)->Result<usize,VmError>{
     let BcValue::I32(i)=value else{return Err(range());};
@@ -41,7 +42,7 @@ impl HybridHost<'_>{
         self.handles.task_list_seen&&matches!(value,BcValue::Ref(h) if matches!(self.handles.resolve(h),Some(HostValue::WbcTaskList(_))))
     }
     pub(super) fn task_list_provenance(&mut self)->Result<Arc<super::super::bytecode::TaskListProvenance>,VmError>{
-        let ns=self.symbols.filter(|s|s.task_list_enabled).ok_or_else(invalid)?.nominal_namespace.clone();
+        let ns=self.symbols.filter(|s|s.task_list_enabled||s.task_completion_enabled).ok_or_else(invalid)?.nominal_namespace.clone();
         let root=self.handles.task_root.get_or_insert_with(||Arc::new(())).clone();
         if let Some(p)=&self.handles.task_list_provenance{
             if Arc::ptr_eq(&p.root,&root)&&Arc::ptr_eq(&p.namespace,&ns){return Ok(p.clone());}
@@ -52,19 +53,52 @@ impl HybridHost<'_>{
     pub(super) fn task_list_resolve(&self,value:BcValue)->Result<Rc<WbcTaskList>,VmError>{
         let BcValue::Ref(handle)=value else{return Err(invalid());};
         let Some(HostValue::WbcTaskList(list))=self.handles.resolve(handle)else{return Err(invalid());};
-        let Some(ns)=self.symbols.filter(|s|s.task_list_enabled).map(|s|&s.nominal_namespace)else{return Err(invalid());};
+        let Some(ns)=self.symbols.filter(|s|s.task_list_enabled||s.task_completion_enabled).map(|s|&s.nominal_namespace)else{return Err(invalid());};
         if !self.handles.task_list_authority.0.as_ref().is_some_and(|a|Arc::ptr_eq(&list.authority,a))||!self.handles.task_root.as_ref().is_some_and(|r|Arc::ptr_eq(&list.provenance.root,r))||!Arc::ptr_eq(&list.provenance.namespace,ns)||list.depth!=self.handles.owner_depth||!self.handles.owner_frames.last().is_some_and(|f|f.depth==list.depth&&(f.locals.contains(&handle)||f.temps.contains(&handle))){return Err(invalid());}
         Ok(list.clone())
     }
     pub(super) fn task_list_builtin(&mut self,id:u32,args:&[BcValue])->Result<BcValue,VmError>{
         use super::super::bytecode::*;
-        if id==BUILTIN_TASK_LIST_NEW{
-            if !args.is_empty()||self.handles.owner_depth==0{return Err(invalid());}
+        if id==BUILTIN_TASK_LIST_NEW||id==BUILTIN_TASK_COMPLETION_NEW{
+            let completion=if id==BUILTIN_TASK_COMPLETION_NEW{
+                if super::super::bytecode::in_coroutine_worker()||!self.symbols.is_some_and(|s|s.task_completion_enabled){return Err(invalid());}
+                let [BcValue::I32(cap)]=args else{return Err(invalid());};
+                Some(super::super::bytecode::completion::CompletionOwner::new(*cap).ok_or_else(capacity)?)
+            }else{
+                if !args.is_empty()||!self.symbols.is_some_and(|s|s.task_list_enabled){return Err(invalid());}
+                None
+            };
+            if self.handles.owner_depth==0{return Err(invalid());}
             let provenance=self.task_list_provenance()?;
-            let cell=Rc::new(WbcTaskList{authority:self.handles.task_list_authority.0.get_or_insert_with(||Arc::new(())).clone(),provenance,depth:self.handles.owner_depth,entries:RefCell::new(Vec::new())});
+            let cell=Rc::new(WbcTaskList{authority:self.handles.task_list_authority.0.get_or_insert_with(||Arc::new(())).clone(),provenance,depth:self.handles.owner_depth,entries:RefCell::new(Vec::new()),completion});
             return Ok(BcValue::Ref(self.handles.insert(HostValue::WbcTaskList(cell),TypeHandle(0))));
         }
         let list=self.task_list_resolve(*args.first().ok_or_else(invalid)?)?;
+        if (BUILTIN_TASK_COMPLETION_TRACK..=BUILTIN_TASK_COMPLETION_CLOSE).contains(&id){
+            use super::super::bytecode::WbcTaskState;
+            if super::super::bytecode::in_coroutine_worker()||!self.symbols.is_some_and(|s|s.task_completion_enabled){return Err(invalid());}
+            let owner=list.completion.as_ref().ok_or_else(invalid)?;
+            return match (id,args){
+                (BUILTIN_TASK_COMPLETION_TRACK,[_,BcValue::I64(slot),task])=>{
+                    let Ok(value)=entry(*task,&list.provenance)else{return Ok(BcValue::I64(0));};
+                    Ok(BcValue::I64(i64::from(owner.track(*slot,*task,value.pin,&list.provenance))))
+                }
+                (BUILTIN_TASK_COMPLETION_WAIT,[_,BcValue::I32(timeout)])=>{
+                    if !(0..=60000).contains(timeout){return Err(range());}
+                    Ok(BcValue::I64(owner.next(*timeout)?.unwrap_or(-1)))
+                }
+                (BUILTIN_TASK_COMPLETION_STATUS,[_,BcValue::I64(slot)])=>{
+                    let status=owner.status(*slot).ok_or_else(invalid)?;
+                    let tag=match status{WbcTaskState::Completed=>1,WbcTaskState::Cancelled=>2,WbcTaskState::Failed=>3,WbcTaskState::Pending=>return Err(invalid())};
+                    Ok(BcValue::I64(tag<<32))
+                }
+                (BUILTIN_TASK_COMPLETION_ACK,[_,BcValue::I64(slot)])=>Ok(BcValue::I64(i64::from(owner.ack(*slot)))),
+                (BUILTIN_TASK_COMPLETION_CLOSE,[_])=>Ok(BcValue::I64(i64::from(owner.close()))),
+                _=>Err(invalid()),
+            };
+        }
+        if list.completion.is_some()||!self.symbols.is_some_and(|s|s.task_list_enabled){return Err(invalid());}
+
         match (id,args){
             (BUILTIN_TASK_LIST_LEN,[_])=>Ok(BcValue::I32(list.entries.try_borrow().map_err(|_|invalid())?.len() as i32)),
             (BUILTIN_TASK_LIST_PUSH,[_,value])=>{

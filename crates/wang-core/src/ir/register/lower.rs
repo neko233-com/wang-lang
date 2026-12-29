@@ -374,7 +374,7 @@ pub(super) fn compile(
     result: Kind,
     wbc_annotations: bool,
 ) -> Option<Program> {
-    if wbc_annotations&&(task_list_type(&f.ret)||f.params.iter().any(|(_,ty)|task_list_type(ty))){return None;}
+    if wbc_annotations&&(task_list_type(&f.ret)||f.ret==Type::TaskCompletionOwner||f.params.iter().any(|(_,ty)|task_list_type(ty)||*ty==Type::TaskCompletionOwner)){return None;}
     let count = params.len();
     let is_method = is_class_method(f);
     let mut scope = HashMap::new();
@@ -515,7 +515,7 @@ struct LoopEdges {
 
 fn task_list_type(ty:&Type)->bool{matches!(ty,Type::List(inner) if **inner==Type::Task)}
 fn is_scoped_owner(ty: &Type) -> bool {
-    matches!(ty, Type::Rc(_) | Type::Arc(_) | Type::Weak(_) | Type::RcOption(_)) || crate::ir::WideTaskKind::from_outcome(ty).is_some()
+    matches!(ty, Type::Rc(_) | Type::Arc(_) | Type::Weak(_) | Type::RcOption(_) | Type::TaskCompletionOwner) || crate::ir::WideTaskKind::from_outcome(ty).is_some()
 }
 
 fn record_slot_kind(kind: ValueFieldKind) -> Option<Kind> {
@@ -5907,6 +5907,16 @@ impl Lower<'_> {
                         expr.span,
                     );
                 }
+                if name=="Task.NoCompletion"{
+                    if !call_args.is_empty()||kind!=Kind::SIGNED64{return None;}
+                    self.emit(Op::Const(dst,-1))?;return Some(dst);
+                }
+                if name=="Task.Completions"{
+                    if !self.wbc_annotations{return None;}
+                    let [cap]=call_args else{return None;};
+                    let cap=self.index_arg(cap)?;
+                    return self.emit_builtin_result(dst,kind,crate::hybrid::bytecode::BUILTIN_TASK_COMPLETION_NEW,vec![cap],Kind::Ref,expr.span);
+                }
                 if matches!(name.as_str(),"Task.AfterMs"|"Task.CooperativeAfterMs") {
                     let [ms] = call_args else { return None; };
                     let ms = self.expr(ms)?;
@@ -6248,6 +6258,19 @@ impl Lower<'_> {
                         ret_kind,
                         expr.span,
                     );
+                }
+                if self.wbc_annotations&&*receiver_ty==Type::TaskCompletionOwner{
+                    use crate::hybrid::bytecode::*;
+                    let r=self.expr(receiver)?;
+                    let (builtin,args,ret)=match (name.as_str(),call_args){
+                        ("Track",[slot,task])=>{let value=self.expr(slot)?;let slot=self.coerce_literal(slot,value,i64_kind)?;(BUILTIN_TASK_COMPLETION_TRACK,vec![r,slot,self.expr(task)?],Kind::Bool)},
+                        ("WaitNext",[timeout])=>(BUILTIN_TASK_COMPLETION_WAIT,vec![r,self.index_arg(timeout)?],i64_kind),
+                        ("Status",[slot])=>{let value=self.expr(slot)?;let slot=self.coerce_literal(slot,value,i64_kind)?;(BUILTIN_TASK_COMPLETION_STATUS,vec![r,slot],Kind::PayloadEnum)},
+                        ("Ack",[slot])=>{let value=self.expr(slot)?;let slot=self.coerce_literal(slot,value,i64_kind)?;(BUILTIN_TASK_COMPLETION_ACK,vec![r,slot],Kind::Bool)},
+                        ("Close",[])=>(BUILTIN_TASK_COMPLETION_CLOSE,vec![r],Kind::Bool),
+                        _=>return None,
+                    };
+                    return self.emit_builtin_result(dst,kind,builtin,args,ret,expr.span);
                 }
                 if self.wbc_annotations&&task_list_type(receiver_ty){
                     use crate::hybrid::bytecode::*;

@@ -712,6 +712,9 @@ impl CheckedProject {
                 if matches!(name.as_str(), "Task.AfterMs" | "Task.DeadlineFailureCode" | "Task.CooperativeAfterMs"))
         })
     }
+    pub fn uses_task_completion_owners(&self)->bool{
+        self.types.iter().any(|ty|*ty==Type::TaskCompletionOwner)
+    }
     pub fn uses_cooperative_deadlines(&self)->bool{
         self.resolutions.iter().any(|res|matches!(res,Res::Builtin{name} if name=="Task.CooperativeAfterMs"))
     }
@@ -6028,6 +6031,20 @@ impl Checker {
                 );
                 (vec![], Type::Error)
             }
+            Type::TaskCompletionOwner => {
+                if self.in_global_init||self.async_depth>0{
+                    self.error_code(module,span,"E_TASK_COMPLETION_CONTEXT","completion owner operations require an ordinary coordinator");
+                }
+                let index=Type::Int(IntTy::I64);
+                match name{
+                    "Track"=>(vec![index,Type::Task],Type::Bool),
+                    "WaitNext"=>(vec![Type::Int(IntTy::I32)],index),
+                    "Status"=>(vec![index],crate::types::task_outcome_type(&Type::Void)),
+                    "Ack"=>(vec![index],Type::Bool),
+                    "Close"=>(vec![],Type::Bool),
+                    _=>return None,
+                }
+            }
             Type::Task | Type::AsyncTask(_) => match name {
                 "Cancel" => (vec![], Type::Bool),
                 "Join" | "Await" => (vec![], Type::Bool),
@@ -7394,6 +7411,11 @@ impl Checker {
                 #[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
                 self.note_arc_task_handoff(id, args);
                 Type::Task
+            }
+            "Task.NoCompletion"=>simple(self,args,&[],Type::Int(IntTy::I64)),
+            "Task.Completions"=>{
+                if self.in_global_init||self.async_depth>0{self.error_code(module,span,"E_TASK_COMPLETION_CONTEXT","completion owner requires an ordinary lexical coordinator");}
+                simple(self,args,&[Type::Int(IntTy::I32)],Type::TaskCompletionOwner)
             }
             "Task.AfterMs" => {
                 let issue = "E_TASK_DEADLINE";
