@@ -5018,9 +5018,10 @@ fn run_method_state(
     let mut pins = resource::Registers::default();
     let result = run_body(unit, method_index, args, resumed, host, ctx, method_codes, depth, &mut pins);
     let result=match result{
-        Ok(value)=>host.reject_scoped_callable_escape(value).map(|_|value),
-        Err(VmError::Thrown(value))=>match host.reject_scoped_callable_escape(value){Ok(())=>Err(VmError::Thrown(value)),Err(error)=>Err(error)},
-        Err(error)=>Err(error),
+        Ok(value@Value::Ref(_))=>host.reject_scoped_callable_escape(value).map(|_|value),
+        Err(VmError::Thrown(value@Value::Ref(_)))=>match host.reject_scoped_callable_escape(value){Ok(())=>Err(VmError::Thrown(value)),Err(error)=>Err(error)},
+        Err(error@VmError::Suspend(_))=>match host.reject_scoped_callable_suspend(){Ok(())=>Err(error),Err(blocked)=>Err(blocked)},
+        other=>other,
     };
     if let Ok(value) | Err(VmError::Thrown(value)) = &result {
         if let Some(pin) = resource::claim(*value) {

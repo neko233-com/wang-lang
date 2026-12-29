@@ -70,6 +70,14 @@ fn forged_scoped_callable_rejects_wrong_target_signature_capture_escape_and_mark
     let bool_thunk=base.code.methods[bool_probe].code[creation(bool_probe)].imm;
     let mut forged=base.clone();forged.code.methods[probe].code[creation(probe)].imm=wrong_named;
     let mut registry=HybridRegistry::new();assert!(registry.load(&forged.encode().unwrap()).is_err());
+    let mut forged=base.clone();
+    let named=forged.image.methods.iter_mut().find(|m|m.name=="Add").unwrap();
+    named.name=format!("{}999",wang_core::ir::scoped_callable::THUNK_PREFIX);
+    named.flags=wang_core::hybrid::image::MethodFlags(
+        wang_core::hybrid::image::MethodFlags::STATIC|wang_core::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK);
+    forged.image.exports.retain(|e|e.kind!=wang_core::hybrid::image::ExportKind::Method||e.handle!=wrong_named);
+    forged.code.methods[probe].code[creation(probe)].imm=wrong_named;
+    assert!(HybridRegistry::new().load(&forged.encode().unwrap()).is_err(),"self-asserted renamed ordinary method contradicts program mirror");
     let mut forged=base.clone();forged.code.methods[probe].code[creation(probe)].imm=bool_thunk;
     let mut registry=HybridRegistry::new();registry.load(&forged.encode().unwrap()).unwrap();
     let name=registry.export_names().into_iter().find(|n|n.ends_with(".Probe")).unwrap();

@@ -337,7 +337,7 @@ fn type_ref_to_reg(ty: &TypeRef) -> RegType {
 fn scoped_callable_definition(image:&WangImage,program:Option<&crate::hybrid::program::WbcProgram>,method:MethodHandle)->Option<(crate::ir::delegate::DelegateSig,usize)>{
     let def=image.method_by_handle(method)?;let signature=crate::ir::scoped_callable::verified_thunk(def)?;let code=def.code?;
     let program=program?;let function=program.functions.get(method.0 as usize)?;
-    if function.id!=method.0||function.module!=def.owner.0||function.code_index!=code.method||code.unit!=0||!program.modules.iter().any(|module|module.id==function.module){return None;}
+    if function.id!=method.0||function.module!=def.owner.0||function.name!=def.name||function.code_index!=code.method||code.unit!=0||!program.modules.iter().any(|module|module.id==function.module){return None;}
     Some((signature,code.method as usize))
 }
 fn delegate_definition(image:&WangImage,program:Option<&crate::hybrid::program::WbcProgram>,method:MethodHandle)->Option<(crate::ir::delegate::DelegateSig,usize)>{

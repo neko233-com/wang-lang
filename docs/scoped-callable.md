@@ -47,3 +47,14 @@ Frozen compiler SHA-256 `87b2e873fc9286d167cb3f1a491cc26bb6ae216989e3d7207ea7af3
 Linux/Windows and general owning closures are not claimed in this stage. No GitHub Actions; bounded scratch removed.
 
 本机定向验收：core 3/3、私有帧与描述符 2/2、相邻两组 6/6，CLI AST/诊断 5/5；strict VM/WBC/native 各 1/1、unsupported=0。实际 64 次创建/退出句柄数不增长，错误签名、伪造返回/非规范捕获、缺失标记、四槽上限和跨挂起拒绝已验证。Linux/Windows 及通用拥有型闭包仍独立。
+
+
+### Wang 1.0.10 exact follow-up
+
+The original compiler receipt above preceded the separately merged Wang 1.0.10 integration; it was not an exact post-merge candidate. The merged scoped tests were independently rerun with frozen SHA-256 `35f2e625b11b2976bb646ea1b2ea1d656bec898b7ce970b9dbd0c335d49573df` (core9 + private2, strict VM/WBC/native1/1 each). The next focused correction uses SHA-256 `433ffe0c37a1d43189145746bbfb9574059799c911e056273d65826657e774c3`:
+
+- AOT actual object symbol test1/1: typed private named-delegate helper, borrowed callable helper, generated scalar capture thunk and native environment thunk use object-local Compilation linkage; ordinary public scalar API remains linked and private callable helpers have no hybrid host entry.
+- WBC actual suspension dispatch now invokes the lifetime guard before retention. A verified hostile test runs real handle creation then injects a synthetic suspend outcome through bytecode CallNative dispatch; the interpreter refuses that suspension, unwinds the creator frame, invalidates the handle and reclaims every slot. This is a synthetic hostile host outcome, not a claim about actual concurrent scheduler parking. Scalar returns avoid the closure-escape host check; only Ref return/throw and suspension need it. Core callable unit3/3.
+- Scoped integration3/3 + typed named-delegate integration3/3, including a forged renamed ordinary method with contradictory program-name mirror refused. Exact final strict scoped fixture passes VM/WBC/native1/1 each (unsupported0), ownership okay. No broad platform or P0-domain claim.
+
+1.0.10 合并后的独立复验通过；随后修复对象符号实际局部链接及 WBC 执行路径的挂起守卫。真实私有句柄创建后注入伪造挂起结果，实际字节码调度拒绝并清理创建帧，旧句柄失效；不是并发调度器真实挂起的性能证明。最终 core callable3/3、AOT 对象符号1/1、相邻集成6/6、strict VM/WBC/native 各1/1。

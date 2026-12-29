@@ -122,6 +122,8 @@ mod aot_hybrid;
 mod hybrid_emit;
 #[cfg(test)]
 mod hybrid_product_tests;
+#[cfg(test)]
+mod internal_callable_linkage_tests;
 pub use aot_entry::{
     AotEntryTable, ENTRY_MAGIC, EntryDecodeError, MethodAotEntry, TrampolineKind,
 };
@@ -548,10 +550,15 @@ fn authored_function_linkage(f: &FnDef) -> Linkage {
     let internal_sum = f.ret.contains_inline_sum()
         || f.params.iter().any(|(_, ty)| ty.contains_inline_sum());
     let internal_payload = f.has_payload_signature();
+    // These signatures carry private compiler-only pointers/borrowed
+    // creator environments, never externally callable object symbols.
+    let internal_callable=f.name.starts_with(wang_core::ir::scoped_callable::THUNK_PREFIX)
+        || matches!(f.ret,Type::Fn(..)|Type::ScopedCallable(_))
+        || f.params.iter().any(|(_,ty)|matches!(ty,Type::Fn(..)|Type::ScopedCallable(_)));
     let internal_float_vector = f.ret == Type::Float32x4
         || f.params.iter().any(|(_, ty)| *ty == Type::Float32x4);
     if f.take_params.is_empty() && f.mutable_params.is_empty()
-        && !internal_sum && !internal_payload && !internal_float_vector && !f.has_wide_task_capture() && f.generic_instance.is_none()
+        && !internal_sum && !internal_payload && !internal_float_vector && !internal_callable && !f.has_wide_task_capture() && f.generic_instance.is_none()
     {
         Linkage::Export
     } else {

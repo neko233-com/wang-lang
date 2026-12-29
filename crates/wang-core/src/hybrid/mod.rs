@@ -13,6 +13,8 @@
 pub mod abi;
 pub mod build;
 pub mod bytecode;
+#[cfg(test)]
+mod scoped_callable_suspend_test;
 pub mod container;
 pub mod execution;
 pub mod image;
