@@ -601,3 +601,29 @@ pins, targeted macOS VM/native receipts per lane:
 Current aggregate test inventory counts are not new full-suite receipts,
 and these strict package fixes do not imply production or cross-platform
 sign-off. Existing historical tags remain unchanged.
+
+### Kafka, Prometheus and Mongo strict consumption follow-up (2026-12-29)
+
+[wang-kafka 921ce46](https://github.com/neko233-com/wang-kafka/commit/921ce46189ea545f055c9c71405fa857415fe52c):
+owned wire cursor and record collector; strict package and consumer check,
+17 VM/native cases each (typed Fetch/CRC, Produce and local TCP correlation).
+No actual Kafka cluster, TLS or idempotent producer.
+
+[wang-prometheus 27e482d](https://github.com/neko233-com/wang-prometheus/commit/27e482daa4705d0eaa61a720664349b91b4e49a2):
+registry/series own updates, no replacement series allocation on existing
+histogram samples, render sorts integer indexes. Strict package and consumer
+check, 11 VM/native each; scrape-response tests, no real scrape deployment.
+
+[wang-mongo d67c97c](https://github.com/neko233-com/wang-mongo/commit/d67c97cea10bdad5b2ef202df384603c589d0377):
+45 prior ownership violations eliminated. Explicit void Set*/Push* owner
+methods and retained statement wrappers intentionally remove borrowed result
+aliases/chaining. Nested insertion and owned Find/GetDoc/GetArray return
+detached tree snapshots; scalar operations avoid subtree copies. Parser owns
+cursor; command encodes $db inline rather than retaining borrowed nodes.
+Strict package, unit consumer and existing integration consumer compile checks;
+5 VM/native cases each, including nested isolation and actual local OP_MSG
+ping/insert/find, signed BSON, $db and mismatch close. Integration not
+executed, no actual server, hostile BSON completeness, TLS, auth or platforms.
+
+Current exact source pins, historical tags unchanged. None are full
+production or cross-platform sign-off.

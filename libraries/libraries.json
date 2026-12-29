@@ -422,8 +422,8 @@
       "status": "partial",
       "aot": "partial",
       "tests": 17,
-      "description": "Bounded TCP Kafka v2 record batches, durable produce and typed fetch; loopback wire proof, no real cluster/TLS/idempotent producer",
-      "published_main": "9cfdb5533378f61930b651218ca58e29d3bc54b0"
+      "description": "Bounded TCP Kafka v2 record batches, durable produce and typed fetch with owned cursor/collector; loopback wire proof, no real cluster/TLS/idempotent producer",
+      "published_main": "921ce46189ea545f055c9c71405fa857415fe52c"
     },
     {
       "name": "wang-jwt",
@@ -477,8 +477,8 @@
       "status": "implemented",
       "aot": "partial",
       "tests": 11,
-      "description": "Prometheus registry, deterministic families/histograms and scrape response; offline scrape-response test, no distributed collection",
-      "published_main": "fce62f96c9803e8abb5b0cbee929ee320b492c31"
+      "description": "Prometheus owned registry, deterministic families/histograms and scrape response; offline scrape-response test, no distributed collection",
+      "published_main": "27e482daa4705d0eaa61a720664349b91b4e49a2"
     },
     {
       "name": "wang-bytemsg233",
@@ -659,9 +659,9 @@
       "local_only": false,
       "status": "partial",
       "aot": "partial",
-      "tests": 4,
-      "description": "Signed BSON values and plaintext MongoDB OP_MSG client, correlation checks; no TLS/SCRAM/cursor management",
-      "published_main": "b111274d1e382d21f7f2a6a6bb8c712b62cf6b84"
+      "tests": 5,
+      "description": "Signed BSON and plaintext MongoDB OP_MSG correlation, explicit void owner mutators and detached nested snapshots; no hostile BSON completeness, TLS/SCRAM/cursor management",
+      "published_main": "d67c97cea10bdad5b2ef202df384603c589d0377"
     },
     {
       "name": "wang-crypto",
