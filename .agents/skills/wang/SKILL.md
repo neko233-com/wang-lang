@@ -29,3 +29,10 @@ description: Develop, inspect, refactor and verify Wang language code and embedd
 ## Maintain
 
 Regenerate/validate guide: `pwsh -NoProfile -File scripts/build-builtin-agent-index.ps1 -Wang <compiler>` and `-Check`. Update reviewed profile only with real source/ABI evidence. English instructions stay concise; authoritative bilingual behavior is the API reference. External repositories maintain `.agents/skills/<repo>/SKILL.md`.
+
+- Native Linux x64 GNU/musl optional `Net.TcpReadyCreate/Set/Wait/Close`
+  persistent epoll owner: exact owned output capacity*16 compact records,
+  READ1/WRITE2/HUP4/ERROR8/INVALID16, max16 owners×256 slots, explicit socket
+  and owner close, no stale FD reuse or silent poll fallback. VM/WBC/Mac/Win
+  unsupported. Actual both Linux native ABIs and integrated C lifetime proof,
+  not scheduler or gateway throughput. See [service I/O](../../../docs/service-io.md).

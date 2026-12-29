@@ -3540,6 +3540,8 @@ pub fn call_builtin<H: Host>(
             "H3 static QUIC transport is currently an explicit native Linux x64 musl capability; VM is unavailable")),
         name if name.starts_with("Net.H2") => Err(err(module, span,
             "H2C static transport is currently an explicit native Linux x64 musl capability; VM is unavailable")),
+        "Net.TcpReadyCreate" | "Net.TcpReadySet" | "Net.TcpReadyWait" | "Net.TcpReadyClose" => Err(err(module, span,
+            "persistent TCP readiness is an explicit native Linux x64 GNU/musl capability; VM is unavailable")),
         "Net.TcpListen" | "Net.TcpAccept" | "Net.TcpConnect" | "Net.TryTcpConnect" | "Net.TryTcpExchange" | "Net.TryTcpSend" | "Net.TryTcpRecv" | "Net.TcpSend"
         | "Net.TcpSendHex" | "Net.TcpRecv" | "Net.TcpRecvHex" | "Net.UdpBind" | "Net.TryUdpBind"
         | "Net.UdpSend" | "Net.UdpRecv" | "Net.Close" | "Net.SetTimeout" | "Net.LocalAddr"
@@ -8569,6 +8571,8 @@ pub(crate) fn net_call_registry(
     match name {
         name if name.starts_with("Net.Tls") || name.starts_with("Net.H2") || name.starts_with("Net.H3") => Err(err(module, span,
             "TLS/H2/H3 static transport is currently an explicit native Linux x64 musl capability; VM/WBC is unavailable")),
+        "Net.TcpReadyCreate" | "Net.TcpReadySet" | "Net.TcpReadyWait" | "Net.TcpReadyClose" => Err(err(module, span,
+            "persistent TCP readiness is an explicit native Linux x64 GNU/musl capability; VM/WBC is unavailable")),
         "Net.TcpListen" => {
             let addr = as_str(&arg(args, 0, module, span)?, module, span)?;
             Ok(Value::Int(net.tcp_listen(&addr).map_err(map_err)?))

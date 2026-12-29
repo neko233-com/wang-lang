@@ -1,0 +1,159 @@
+fn ReadId(output: bytes, record: int32) -> int64 {
+    var value: int64 = 0;
+    var index = 7;
+    while (index >= 0) {
+        value = value * 256 + output[record * 16 + 8 + index] as int64;
+        index -= 1;
+    }
+    return value;
+}
+
+fn AssertRecord(output: bytes, count: int32, slot: int32, id: int64, mask: int32) {
+    var found = 0;
+    var index = 0;
+    while (index < count) {
+        if (output[index * 16] == slot) {
+            AssertEq(ReadId(output, index), id);
+            AssertEq(output[index * 16 + 4] / mask % 2, 1);
+            found += 1;
+        }
+        index += 1;
+    }
+    AssertEq(found, 1);
+}
+
+fn MakeOwner(capacity: int32) -> int64 {
+    const result = Net.TcpReadyCreate(capacity);
+    Assert(Result.IsOk(result));
+    return Result.UnwrapOr(result, 0 as int64);
+}
+
+fn AssertCreateError(capacity: int32, expected: string) {
+    const result = Net.TcpReadyCreate(capacity);
+    Assert(!Result.IsOk(result));
+    AssertEq(Result.ErrorOr(result, ""), expected);
+}
+
+fn main() {
+    AssertCreateError(0, "InvalidCapacity");
+    AssertCreateError(257, "InvalidCapacity");
+    const owner = MakeOwner(2);
+    Assert(owner > 0);
+    const output = Bytes.New(32);
+    output[0] = 231;
+    const bad = Bytes.New(31);
+    AssertEq(Net.TcpReadyWait(owner, bad, 0), -2);
+    AssertEq(Net.TcpReadyWait(owner, output, -1), -2);
+    AssertEq(Net.TcpReadyWait(owner, output, 1001), -2);
+    AssertEq(Net.TcpReadyWait(owner, output, 0), 0);
+    AssertEq(output[0], 231);
+    const listener = Net.TcpListen("127.0.0.1:0");
+    AssertEq(Net.TcpReadySet(owner, 0, listener, 1), -2);
+    Net.TcpSetNonblocking(listener, true);
+    AssertEq(Net.TcpReadySet(owner, 0, listener, 1), 1);
+    AssertEq(Net.TcpReadySet(owner, 0, listener, 1), 1);
+    AssertEq(Net.TcpReadySet(owner, 1, listener, 1), -2);
+    AssertEq(Net.TcpReadySet(owner, 2, listener, 1), -2);
+    AssertEq(Net.TcpReadySet(owner, -1, listener, 1), -2);
+    AssertEq(Net.TcpReadySet(owner, 1, listener, 4), -2);
+    const second = MakeOwner(1);
+    AssertEq(Net.TcpReadySet(second, 0, listener, 1), -2);
+    const udp = Net.UdpBind("127.0.0.1:0");
+    Net.UdpSetNonblocking(udp, true);
+    AssertEq(Net.TcpReadySet(second, 0, udp, 1), -2);
+    Net.Close(udp);
+    AssertEq(Net.TcpReadyWait(owner, output, 15), 0);
+    AssertEq(output[0], 231);
+    const client = Net.TryTcpOpenStart(Net.LocalAddr(listener), 1000);
+    Assert(client > 0);
+    AssertEq(Net.TcpReadySet(owner, 1, client, 1), -2);
+    AssertEq(Net.TcpReadySet(owner, 1, client, 2), 1);
+    var connected = 0;
+    var attempts = 0;
+    while (connected == 0 && attempts < 10) {
+        const count = Net.TcpReadyWait(owner, output, 100);
+        Assert(count >= 0);
+        connected = Net.TryTcpOpenFinish(client);
+        attempts += 1;
+    }
+    AssertEq(connected, 1);
+    const peer = Net.TcpAccept(listener);
+    Assert(peer > 0);
+    Net.TcpSetNonblocking(peer, true);
+    AssertEq(Net.TcpReadySet(owner, 0, peer, 1), 1);
+    Net.Close(listener);
+    AssertEq(Net.TcpReadySet(owner, 1, client, 1), 1);
+    const bytes = Bytes.New(1);
+    bytes[0] = 73;
+    AssertEq(Net.TryTcpSendWindow(client, bytes, 0, 1), 1);
+    bytes[0] = 74;
+    AssertEq(Net.TryTcpSendWindow(peer, bytes, 0, 1), 1);
+    // Readiness is level-triggered. Both unread bytes eventually remain ready
+    // together without another registration or a timing-sensitive one-shot.
+    var count = 0;
+    attempts = 0;
+    while (count != 2 && attempts < 20) {
+        count = Net.TcpReadyWait(owner, output, 50);
+        attempts += 1;
+    }
+    AssertEq(count, 2);
+    AssertRecord(output, count, 0, peer, 1);
+    AssertRecord(output, count, 1, client, 1);
+    AssertEq(Net.TryTcpRecvInto(peer, bytes, 0, 1), 1);
+    AssertEq(bytes[0], 73);
+    AssertEq(Net.TryTcpRecvInto(client, bytes, 0, 1), 1);
+    AssertEq(bytes[0], 74);
+    AssertEq(Net.TcpReadySet(owner, 1, 0, 0), 1);
+    AssertEq(Net.TcpReadySet(owner, 1, 0, 0), 1);
+    AssertEq(Net.TryTcpShutdownWrite(client), 1);
+    AssertEq(Net.TcpReadyWait(owner, output, 100), 1);
+    AssertRecord(output, 1, 0, peer, 1);
+    AssertEq(Net.TryTcpRecvInto(peer, bytes, 0, 1), 0);
+    bytes[0] = 75;
+    AssertEq(Net.TryTcpSendWindow(peer, bytes, 0, 1), 1);
+    AssertEq(Net.TcpReadySet(second, 0, client, 1), 1);
+    const single = Bytes.New(16);
+    AssertEq(Net.TcpReadyWait(second, single, 100), 1);
+    AssertRecord(single, 1, 0, client, 1);
+    AssertEq(Net.TryTcpRecvInto(client, bytes, 0, 1), 1);
+    AssertEq(bytes[0], 75);
+    AssertEq(Net.TryTcpShutdownWrite(peer), 1);
+    // Both FIN directions have completed, full HUP is distinct from EOF.
+    attempts = 0;
+    var hup = false;
+    while (!hup && attempts < 20) {
+        AssertEq(Net.TcpReadyWait(owner, output, 50), 1);
+        hup = output[4] / 4 % 2 == 1;
+        attempts += 1;
+    }
+    Assert(hup);
+    Net.Close(client);
+    AssertEq(Net.TcpReadyWait(second, single, 0), 1);
+    AssertEq(single[4], 16);
+    AssertRecord(single, 1, 0, client, 16);
+    AssertEq(Net.TcpReadyWait(second, single, 0), 0);
+    AssertEq(Net.TcpReadySet(second, 0, client, 1), -2);
+    AssertEq(Net.TcpReadyClose(owner), 1);
+    // Owner closure does not close peer handle.
+    AssertEq(Net.TryTcpRecvInto(peer, bytes, 0, 1), 0);
+    Net.Close(peer);
+    AssertEq(Net.TcpReadyClose(second), 1);
+    AssertEq(Net.TcpReadyClose(owner), -2);
+    AssertEq(Net.TcpReadyWait(owner, output, 0), -2);
+    const caps: List<int64> = List.New();
+    var index = 0;
+    while (index < 16) {
+        caps.Push(MakeOwner(256));
+        index += 1;
+    }
+    AssertCreateError(1, "CapacityExceeded");
+    index = 0;
+    while (index < 16) {
+        AssertEq(Net.TcpReadyClose(caps.Get(index)), 1);
+        index += 1;
+    }
+    const finalOwner = MakeOwner(1);
+    Assert(finalOwner != owner);
+    AssertEq(Net.TcpReadyClose(finalOwner), 1);
+    Io.Println("checked persistent TCP readiness native PASS");
+}

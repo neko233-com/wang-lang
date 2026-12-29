@@ -1,0 +1,1 @@
+fn main() { const owner = Net.TcpReadyCreate(1); Io.Println(Result.IsOk(owner)); }

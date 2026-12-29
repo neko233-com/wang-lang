@@ -4595,6 +4595,11 @@ impl Lower<'_> {
                     for arg in call_args { regs.push(self.expr(arg)?); }
                     return self.emit_builtin_result(dst, kind, builtin, regs, Kind::InlineSum, expr.span);
                 }
+                // Native-only readiness has no WBC opcode or erased
+                // generic host-call fallback. Unsupported lowering fails closed.
+                if matches!(name.as_str(), "Net.TcpReadyCreate" | "Net.TcpReadySet" | "Net.TcpReadyWait" | "Net.TcpReadyClose") {
+                    return None;
+                }
                 if name.starts_with("Net.")
                     || name.starts_with("Http.")
                     || name.starts_with("Websocket")

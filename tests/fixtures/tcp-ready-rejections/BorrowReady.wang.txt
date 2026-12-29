@@ -1,0 +1,2 @@
+fn Bad(output: bytes) { Net.TcpReadyWait(1, output, 0); }
+fn main() { const output = Bytes.New(16); Bad(output); }

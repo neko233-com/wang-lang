@@ -7620,6 +7620,14 @@ impl Checker {
             "Os.Args" => simple(self, args, &[], Type::Array(Box::new(Type::Str))),
             "Os.Platform" => simple(self, args, &[], Type::Str),
             "Net.TryUdpBind" => simple(self, args, &[Type::Str], Type::InlineSum(InlineSum::Result(SumPayload::Signed(SumWidth::W64), SumPayload::OwnedStr))),
+            "Net.TcpReadyCreate" => simple(self, args, &[Type::Int(IntTy::I32)],
+                Type::InlineSum(InlineSum::Result(SumPayload::Signed(SumWidth::W64), SumPayload::OwnedStr))),
+            "Net.TcpReadySet" => simple(self, args,
+                &[Type::Int(IntTy::I64), Type::Int(IntTy::I32), Type::Int(IntTy::I64), Type::Int(IntTy::I32)],
+                Type::Int(IntTy::I32)),
+            "Net.TcpReadyWait" => simple(self, args,
+                &[Type::Int(IntTy::I64), Type::Bytes, Type::Int(IntTy::I32)], Type::Int(IntTy::I32)),
+            "Net.TcpReadyClose" => simple(self, args, &[Type::Int(IntTy::I64)], Type::Int(IntTy::I32)),
             "Net.TcpListen" | "Net.TcpConnect" | "Net.UdpBind" => {
                 simple(self, args, &[Type::Str], Type::Int(IntTy::I64))
             }

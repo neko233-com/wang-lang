@@ -7940,6 +7940,41 @@ fn map_method(
             let entry = self.hosted_import("wang_tls_h2_config", &[types::I64; 3], &[types::I64])?;
             return self.call_runtime(builder, entry, &call_args).ok_or_else(|| "invalid H2 ALPN operation".into());
         }
+        let ready_i64 = Type::Int(wang_core::types::IntTy::I64);
+        let ready_i32 = Type::Int(wang_core::types::IntTy::I32);
+        let ready_op = match name {
+            "Net.TcpReadyCreate" => Some((0, vec![ready_i32.clone()])),
+            "Net.TcpReadySet" => Some((1, vec![ready_i64.clone(), ready_i32.clone(), ready_i64.clone(), ready_i32.clone()])),
+            "Net.TcpReadyWait" => Some((2, vec![ready_i64.clone(), Type::Bytes, ready_i32.clone()])),
+            "Net.TcpReadyClose" => Some((3, vec![ready_i64])),
+            _ => None,
+        };
+        if let Some((op, expected)) = ready_op {
+            let target = self.module.isa().triple();
+            if target.operating_system != OperatingSystem::Linux
+                || target.architecture != target_lexicon::Architecture::X86_64
+                || !matches!(target.environment, target_lexicon::Environment::Gnu | target_lexicon::Environment::Musl)
+            {
+                return Err("persistent TCP readiness requires native Linux x64 GNU/musl".into());
+            }
+            if args.len() != expected.len() {
+                return Err(format!("AOT {name} needs {} checked operands", expected.len()));
+            }
+            for (arg, ty) in args.iter().zip(&expected) {
+                if self.expr_type(arg.id)? != *ty {
+                    return Err(format!("AOT {name} requires exact typed readiness operands ({ty})"));
+                }
+            }
+            let values = self.eval_args(builder, state, args)?;
+            let zero = builder.ins().iconst(types::I64, 0);
+            let mut call_args = [zero; 5];
+            call_args[0] = builder.ins().iconst(types::I64, op);
+            for (slot, value) in call_args[1..].iter_mut().zip(values) {
+                *slot = self.coerce_sig_arg(builder, value, types::I64);
+            }
+            let entry = self.hosted_import("wang_posix_tcp_ready", &[types::I64; 5], &[types::I64])?;
+            return self.call_runtime(builder, entry, &call_args).ok_or_else(|| "invalid persistent TCP readiness operation".into());
+        }
         let tls_op = match name {
             "Net.TlsClientConfig" => Some(0), "Net.TlsServerConfig" => Some(1),
             "Net.TlsOpenClient" | "Net.TlsOpenServer" => Some(2),
@@ -10861,6 +10896,7 @@ fn hosted_runtime_types() -> String {
         .replace("#include \"posix_exec.inc\"", include_str!("posix_exec.inc"))
         .replace("#include \"posix_net.inc\"", include_str!("posix_net.inc"))
         .replace("#include \"posix_net_registry.inc\"", include_str!("posix_net_registry.inc"))
+        .replace("#include \"posix_ready_owner.inc\"", include_str!("posix_ready_owner.inc"))
         .replace("#include \"posix_server.inc\"", include_str!("posix_server.inc"))
         .replace("#include \"json_parse.inc\"", include_str!("json_parse.inc"))
         .replace("#include \"bytes_runtime.inc\"", include_str!("bytes_runtime.inc"))

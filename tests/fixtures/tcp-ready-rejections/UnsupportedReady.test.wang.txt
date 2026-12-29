@@ -1,0 +1,2 @@
+@Test
+fn NativeOnly() { const owner = Net.TcpReadyCreate(1); Assert(Result.IsOk(owner)); }

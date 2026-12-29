@@ -111,7 +111,7 @@ pub(super) fn mutated_base<'a>(project: &'a CheckedProject, expr: &'a Expr) -> O
     let call = Call::lower(expr, project.resolutions.get(expr.id as usize)?)?;
     match call.target {
         CallTarget::Builtin("Net.TcpPoll" | "Net.UdpPoll") => call.arguments().first(),
-        CallTarget::Builtin("Net.TryUdpRecvFrom") => call.arguments().get(1),
+        CallTarget::Builtin("Net.TryUdpRecvFrom" | "Net.TcpReadyWait") => call.arguments().get(1),
         CallTarget::Builtin("Net.TlsDrain" | "Net.TlsRead" | "Net.H2Drain" | "Net.H2NextEvent" | "Net.H2NextEventWithEnd" | "Net.H3LocalAddr" | "Net.H3NextEvent") => call.arguments().get(1),
         CallTarget::Simd(op) if op.memory().is_some_and(|window| window.writes) => {
             call.arguments().first()

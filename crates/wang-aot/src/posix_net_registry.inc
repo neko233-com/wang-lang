@@ -3,6 +3,9 @@
  * completes. Poll and recoverable windows pin; legacy I/O still duplicates. */
 #include <limits.h>
 enum PxSocketKind { PX_ANY, PX_LISTENER, PX_STREAM, PX_UDP, PX_PENDING, PX_FAILED };
+#if defined(__linux__) && defined(__x86_64__)
+#define PN_PERSISTENT_READY 1
+#endif
 typedef struct PxSocket {
     struct PxSocket *next;
     int64_t id;
@@ -15,7 +18,14 @@ typedef struct PxSocket {
     int nonblocking;
     int ipv4_udp;
     int removed;
+#if defined(PN_PERSISTENT_READY)
+    struct PxReadyOwner *ready_owner;
+    unsigned ready_slot;
+#endif
 } PxSocket;
+#if defined(PN_PERSISTENT_READY)
+static void pn_ready_socket_closed_locked(PxSocket *socket);
+#endif
 #define PN_BUCKET_COUNT 2048U
 static pthread_mutex_t pn_guard = PTHREAD_MUTEX_INITIALIZER;
 static PxSocket *pn_buckets[PN_BUCKET_COUNT];
@@ -43,14 +53,15 @@ static int64_t pn_register_deadline(int fd, enum PxSocketKind kind, int trap, in
     PxSocket *s = malloc(sizeof(*s));
     if (!s) { close(fd); return trap ? pn_fail("net: cannot allocate handle") : -2; }
     pthread_mutex_lock(&pn_guard);
-    if (pn_next == INT64_MAX) {
+    if (pn_next == (INT64_C(1) << 61) - 1) {
         pthread_mutex_unlock(&pn_guard);
         close(fd); free(s);
         return trap ? pn_fail("net: logical handles exhausted") : -2;
     }
     int64_t id = ++pn_next;
     PxSocket **bucket = pn_bucket(id);
-    *s = (PxSocket){*bucket, id, fd, kind, deadline_ms, 0, 0, 0, !!(flags & O_NONBLOCK), ipv4_udp, 0};
+    *s = (PxSocket){.next=*bucket, .id=id, .fd=fd, .kind=kind,
+        .deadline_ms=deadline_ms, .nonblocking=!!(flags & O_NONBLOCK), .ipv4_udp=ipv4_udp};
     *bucket = s;
     pthread_mutex_unlock(&pn_guard);
     return id;
@@ -139,7 +150,11 @@ static slot_t pn_set_handle_mode_kind(int64_t id, int enabled, int udp) {
     }
     // Mode changes on the same logical socket are owner-serialized. Refuse
     // a racing mode change while a pinned recoverable read/write is in flight.
-    if (s->io_pins) {
+    if (s->io_pins
+#if defined(PN_PERSISTENT_READY)
+        || (s->ready_owner && !enabled)
+#endif
+    ) {
         pthread_mutex_unlock(&pn_guard);
         return pn_fail("set_nonblocking on handle %lld: active I/O", (long long)id);
     }
@@ -160,6 +175,9 @@ static slot_t pn_close(int64_t id) {
         pthread_mutex_unlock(&pn_guard);
         return pn_fail("unknown network handle %lld", (long long)id);
     }
+#if defined(PN_PERSISTENT_READY)
+    pn_ready_socket_closed_locked(s);
+#endif
     *link = s->next;
     s->removed = 1;
     /* Wake any stream wait and existing duplicate I/O. Listener/pending
@@ -170,3 +188,7 @@ static slot_t pn_close(int64_t id) {
     pthread_mutex_unlock(&pn_guard);
     return 0;
 }
+
+#if defined(PN_PERSISTENT_READY)
+#include "posix_ready_owner.inc"
+#endif

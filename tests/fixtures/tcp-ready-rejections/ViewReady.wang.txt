@@ -1,0 +1,1 @@
+fn main() { const output = Bytes.New(16); Net.TcpReadyWait(1, output.View(), 0); }

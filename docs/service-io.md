@@ -92,3 +92,88 @@ wang build examples/Hello.wang -o build/custom --robots-txt policy/robots.txt --
 ```
 
 `--no-ai` 生成对部分 AI 爬虫的拒绝指令及 Content-Signal。也可通过 `--robots-txt` 提供自己的 robots.txt，二者互斥。`--agent-policy` 将公开条款复制为 AI-USE.txt。文件必须是非空 UTF-8 普通文本，最大 500 KiB，已有不同内容不会被覆盖。部署时仅将声明放到网站根目录，勿公开整个构建目录。离线二进制不受爬虫协议保护。不要嵌入凭据，敏感逻辑留在有鉴权的服务器中。
+
+## Persistent TCP readiness owner (native Linux x64 opt-in)
+
+The existing bounded batch `Net.TcpPoll` API and duplicate-record semantics
+remain unchanged. The following optional level-triggered epoll owner requires
+native AOT Linux x64 GNU or musl. Mac/Windows native lowering explicitly
+rejects it; source VM rejects it, strict WBC compilation is incomplete and
+cannot execute it (a build-lib AOT-only archive is not an executable WBC
+image). A generic WebAssembly bundle is not support. No silent poll fallback,
+scheduler/M:N or automatic ownership transfer.
+
+- `Net.TcpReadyCreate(capacity:int32) -> Result<int64,string>`: capacity1..256,
+  at most16 owners including closing waiters (4096 slots); exact errors
+  InvalidCapacity/CapacityExceeded/IoError. Monotonic separate owner ID
+  namespace 2^61..2^62-1, never a socket ID or raw descriptor.
+- `Net.TcpReadySet(owner:int64, slot:int32, socket:int64, interest:int32) -> int32`:
+  1 success/idempotent; -2 invalid/error. Socket0+interest0 removes a slot.
+  READ1/WRITE2, exact live nonblocking TCP listener/stream or pending WRITE
+  only. Registration doesn't own the socket; one socket may be registered in
+  only one slot/owner, mode may not be changed to blocking while registered.
+  Owner mutation while waiting returns -2. A failed partial kernel update
+  retires the affected owner closed instead of pretending its old interest
+  set is intact. Explicit remove/replacement may discard pending OLD invalid
+  record for that slot.
+- `Net.TcpReadyWait(owner:int64, output:bytes, timeoutMs:int32) -> int32`:
+  exact independently owned mutable output capacity*16 bytes, timeout0..1000
+  monotonic; 0 timeout, -2 error/stale owner. Compact **prefix** of returned
+  record count, each little-endian 16B: slot u32 at byte0, readiness mask u32
+  at byte4, exact logical socket i64 at byte8. READ1/WRITE2/HUP4/ERROR8/INVALID16
+  (same bit meanings as TcpPoll); bits may combine, kernel order unspecified,
+  at most one record per slot. Output unchanged on invalid call/error/zero;
+  tail is not valid returned data. Only one waiter per owner. Level-triggered,
+  not edge-triggered or one-shot. Read EOF doesn't imply reverse write closed.
+- `Net.TcpReadyClose(owner:int64) -> int32`: 1 success/-2 stale; immediately
+  invalidate ID and release its registrations, wake active waiter (-2),
+  do not close live sockets. Explicit Net.Close remains authoritative:
+  unregister before retiring the descriptor, wake active waiter and emit
+  INVALID16 with old exact logical ID. New logical IDs never retarget old
+  readiness even if a descriptor number is recycled.
+
+Owner and socket lifetime transitions use the existing shared POSIX guard;
+epoll/eventfd fds are CLOEXEC, only one owner wait lease, no socket fd duplicate
+or persistent socket pin. Wait releases guard around epoll_wait, then validates
+generation token, exact logical handle and backreference before emitting.
+Timeout recomputes remaining after EINTR; a failed wake cannot extend the 1s
+bound. A close after return may invalidate the reported handle, ordinary
+checked I/O still rejects it. Caller serializes logical socket I/O and
+independently owned output access. No new background worker, public bind,
+TCP scheduler, or throughput claim.
+
+中文：Linux x64 原生可选 epoll 持久就绪集合；最多16个 owner、每个256槽。
+显式注册/更新/释放，不拥有 socket；关闭 socket 唤醒并返回旧逻辑 ID 的
+INVALID，绝不把已复用的描述符当成旧 socket。输出只有返回记录数前缀有效，
+READ/WRITE/HUP/ERROR/INVALID 与现有 TcpPoll 一致；VM/WBC/Mac/Win 不支持，
+不隐式回退。此为局部原生能力，不代表网关生产性能。
+
+### Exact focused evidence
+
+Actual 2026-12-29 Kiri Linux x64 isolated network-none, 1CPU/128MiB,
+pids64, 12s cap, completed four gates in <1s:
+- [Native Wang real socket fixture](../tests/fixtures/NetTcpReadyOwnerProbe.wang)
+  both musl static ELF and separate GNU dynamically linked ELF executed.
+  Bounded idle/cap/invalid windows, exact pending connect finish, listener,
+  two ready identities, modify/remove, real FIN and reverse byte, **full
+  HUP4** after both FIN, old INVALID16, stale owner, live socket after owner
+  close, cap16/recreate all passed.
+- [Integrated C registry lifecycle fixture](../crates/wang-aot/tests/fixtures/PosixTcpReadyOwner.c):
+  socket-close wake64/64, owner-close wake64/64, exact unused owned fd100
+  reuse64/64 with fresh logical IDs, FD10→10; adjacent POSIX poll and I/O
+  pin128 each close races/mode/collision gate passed. Mac ARM64 actual same
+  unchanged adjacent native C gate passed. Mac readiness itself unsupported.
+- Source checker ownership accepted probe. Borrowed destination E_BORROW_WRITE,
+  memview and any erasure denied at source; source VM explicit error,
+  Mac and Win native compile explicit capability error. WBC strict execution
+  rejected unresolved method, unsupported1/1 and zero executed; no fallback.
+  Tiny negative fixtures: `tests/fixtures/tcp-ready-rejections`.
+- Compiler SHA256 `9c37a0ce1e2886d7769869aae94ce58ac96599669b7429c9028bdc2b37442483`
+  (grouped build also contained disjoint wide Task draft; no claim exact
+  public-tree compiler binary), Wang fixture
+  `fb5979ed95cc26267f3b51a92c28990a1a4644e21842ae7c4b73b69184c70fac`,
+  musl ELF `aa8ef537b84f5d95753de24acca7e444908d11aff3fb0210729dd7c53f519c33`,
+  GNU ELF `29a81be406089ce6ff94d641f26008a5d6cd414421e97fbd8e75212f7701a7a6`,
+  integrated C ELF `57def9b67c85ec671d91a97cc12d68fad88cdebe3f94cfb8d8257a45a50ef8fc`,
+  adjacent C ELF `56b84aedaeca4fe695931152fb2fbf4fbcb0c669e0db90c5eb81818cd59bad82`.
+  No claim stock Wang release or current application throughput.

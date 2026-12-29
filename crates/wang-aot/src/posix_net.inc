@@ -30,6 +30,30 @@ static int64_t pn_fail(const char *format, ...) {
 
 #include "posix_net_registry.inc"
 
+#if defined(PN_PERSISTENT_READY)
+slot_t wang_posix_tcp_ready(int64_t op, slot_t a, slot_t b, slot_t c, slot_t d) {
+    if (op == 0) {
+        enum PnrError error=PNR_INVALID_CAPACITY;
+        int64_t id=-2;
+        if (a >= INT32_MIN && a <= INT32_MAX) id=pnr_create((int32_t)a,&error);
+        if (id>0) return wang_result_new(0,id);
+        const char *kind=error==PNR_INVALID_CAPACITY ? "InvalidCapacity" :
+            error==PNR_CAPACITY_EXCEEDED ? "CapacityExceeded" : "IoError";
+        return wang_result_new(1,(slot_t)(intptr_t)t_wstr_new(kind,t_strlen_(kind)));
+    }
+    if (op == 1) {
+        if (b<INT32_MIN || b>INT32_MAX || d<INT32_MIN || d>INT32_MAX) return -2;
+        return pnr_set(a,(int32_t)b,c,(int32_t)d);
+    }
+    if (op == 2) {
+        TWangStr *output=(TWangStr *)(intptr_t)b;
+        if (!output || output->owner!=output || c<0 || c>1000 || output->len>4096U) return -2;
+        return pnr_wait(a,(unsigned char *)output->data,(size_t)output->len,(int32_t)c);
+    }
+    return op==3 ? pnr_close(a) : -2;
+}
+#endif
+
 /* Duplicated descriptors share the owned socket's file status flags; only
  * an explicit mode change on that handle may turn would-block into -1. */
 static int pn_is_nonblocking(int fd) {
