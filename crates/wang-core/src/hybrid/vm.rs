@@ -1663,6 +1663,9 @@ fn wbc_ownership_call(
 pub struct LoadedLib {
     target: ArchiveTarget,
     image: WangImage,
+    // Installation-local generation; the authenticated wire metadata remains
+    // immutable. Ordinary builds may all declare wire generation 1.
+    runtime_generation:u32,
     code: CodeUnit,
     stackmaps: Vec<StackMap>,
     source: Option<String>,
@@ -2071,9 +2074,11 @@ impl LoadedLib {
         let collection_graph=crate::hybrid::container::collection_graph_fields(&lib.schema_identities)||!lib.hot_graph_globals.is_empty();
         let hot_graph_globals=lib.hot_graph_globals.clone();
         let schema_type_map=lib.schema_type_map.clone();
+        let runtime_generation=lib.image.generation;
         Ok(Self {
             target: lib.target,
             image: lib.image,
+            runtime_generation,
             code: lib.code,
             stackmaps: lib.stackmaps,
             source: lib.source,
@@ -2146,7 +2151,7 @@ impl LoadedLib {
     }
 
     pub fn generation(&self) -> u32 {
-        self.image.generation
+        self.runtime_generation
     }
 
     pub fn image_id(&self) -> u32 {
@@ -7837,13 +7842,10 @@ impl HybridRegistry {
         host: crate::hybrid::update::HotUpdateHost,
         store: Option<&dyn crate::hybrid::update::RollbackStore>,
     ) -> Result<LoadSummary, VmModuleError> {
-        use crate::hybrid::update::{admit_wbc_update, HotUpdateFacts, RollbackStore};
+        use crate::hybrid::update::{admit_wbc_update,validate_protected_wbc, HotUpdateFacts, RollbackStore};
         let image = Lib2Image::decode(verified.payload).map_err(VmModuleError::Load)?;
-        if image.native_slab.is_some() {
-            return Err(VmModuleError::BadImage(
-                "E_UPDATE_NATIVE_FORBIDDEN: hot updates contain WBC only".into(),
-            ));
-        }
+        validate_protected_wbc(&image,verified.target,verified.wbc_abi)
+            .map_err(|error|VmModuleError::BadImage(format!("signed update rejected: {error}")))?;
         let contract = crate::hybrid::ExecutionContract {
             requested: crate::hybrid::ExecutionMode::Wbc,
             wbc_methods: image.code.methods.len(),
@@ -7870,8 +7872,11 @@ impl HybridRegistry {
             .map_err(|e| VmModuleError::BadImage(format!("signed update rejected: {e}")))?;
         // Preflight the complete load (decode, imports, global init) before
         // advancing the rollback epoch or touching installed image state.
+        // Reuse the exact validated decoded signed image instead of decoding
+        // the entire payload a second time before preparation.
+        let lib=LoadedLib::from_image(image)?;
         let handles_before = self.handles.clone();
-        let prepared = match self.prepare_load(verified.payload, true) {
+        let prepared = match self.prepare_load_inner(lib,true,self.natives.clone()) {
             Ok(prepared) => prepared,
             Err(error) => {
                 self.handles = handles_before;
@@ -7887,19 +7892,6 @@ impl HybridRegistry {
             }
         }
         self.install_prepared(prepared)
-    }
-
-    /// 解码、解析外部符号并执行全局初始化；不提交方法表或替换当前库代。
-    fn prepare_load(&mut self, bytes: &[u8], preserve_hot: bool) -> Result<PreparedLoad, VmModuleError> {
-        let handles_before = self.handles.clone();
-        let lib = LoadedLib::decode(bytes)?;
-        match self.prepare_load_inner(lib, preserve_hot, self.natives.clone()) {
-            Ok(prepared) => Ok(prepared),
-            Err(error) => {
-                self.handles = handles_before;
-                Err(error)
-            }
-        }
     }
 
     /// Embed binds names in the candidate's own handle space. No callback
@@ -7946,11 +7938,31 @@ impl HybridRegistry {
 
     fn prepare_load_inner(
         &mut self,
-        lib: LoadedLib,
+        mut lib: LoadedLib,
         preserve_hot: bool,
         natives: Arc<Mutex<HashMap<MethodHandle, RegisteredNative>>>,
     ) -> Result<PreparedLoad, VmModuleError> {
         let image_id = lib.image_id();
+        let next_generation=if let Some(old)=self.libs.get(&image_id){
+            old.generation().checked_add(1).ok_or_else(||VmModuleError::BadImage("installation generation exhausted".into()))?
+        }else{1};
+        lib.runtime_generation=lib.image.generation.max(next_generation);
+        // Every method-table failure that can be known in advance must be
+        // refused before initialization or the durable security epoch commit.
+        // The registry is exclusively borrowed for preparation and install.
+        let mut method_keys=HashSet::new();let mut executable_keys=HashSet::new();let mut new_keys=0usize;
+        for method in &lib.image.methods{
+            let key=method.key(ImageId(image_id));
+            let first=method_keys.insert(key);
+            if method.code.is_some()&&!executable_keys.insert(key){return Err(VmModuleError::BadImage("duplicate executable nominal method key in candidate".into()));}
+            if let Some(handle)=self.table.handle_of(&key){
+                let entry=self.table.get(handle)?;
+                if method.code.is_some()&&entry.imp!=MethodImpl::Unresolved&&entry.generation==u32::MAX{
+                    return Err(VmModuleError::BadImage("method generation exhausted".into()));
+                }
+            }else if first{new_keys+=1;}
+        }
+        if self.table.len().checked_add(new_keys).is_none_or(|count|count>u32::MAX as usize){return Err(VmModuleError::BadImage("method table capacity exhausted".into()));}
         if preserve_hot {
             if let Some(old) = self.libs.get(&image_id) {
                 validate_hot_schema_evolution(old, &lib)?;
@@ -8047,7 +8059,7 @@ impl HybridRegistry {
                 if entry.imp == MethodImpl::Unresolved {
                     self.table.bind(handle, imp)?;
                 } else {
-                    let next_generation = entry.generation + 1;
+                    let next_generation = entry.generation.checked_add(1).ok_or_else(||VmModuleError::BadImage("method generation exhausted".into()))?;
                     self.table.rebind(handle, next_generation, imp)?;
                     rebound += 1;
                 }

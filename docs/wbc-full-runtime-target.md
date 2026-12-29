@@ -104,7 +104,7 @@ WBC 不能只覆盖算术循环。达到 Tour 和真实游戏逻辑至少需要�
 
 加载期验证补充：`build.rs` 为每个 lowered 方法生成精确 safepoint 栈图（所有调用/内建/抛出一致性点及异常处理器入口/清理 PC），`LoadedLib::from_image` 在安装前核对栈图版本、pc、帧宽及 Ref/标量槽类型，并要求实际所需 safepoint 集合与栈图完全一致（缺失/多余/重复/非 safepoint 条目均拒绝）；同时校验 WBC program 的异常表与 async resume 表 PC/寄存器边界、函数 exception_table 下标及 catch 类型存在于镜像类型表。额外补齐：模块/类型接口引用、param_regs 范围和重复、num_regs 帧宽与真实 code frame 一致、exception_table 归属函数、resume live slot 不重复、import index 唯一与 target 存在镜像方法表、ProgramConst Type/Func handle 边界、debug_index 与 DebugSection 一致性；`program.rs` 单测与 `program_section_must_align_with_image_methods` 覆盖正例与拒绝。
 
-已实现的补充范围：`hybrid::update` 提供签名 WBC 更新 admission（Ed25519 封套、目标/ABI 精确匹配、严格完整 WBC、禁止 native slab、security epoch 防回滚与原子 rollback store；feature `publisher-archives` 夹具）；`TrustProvider` 多 key 受众绑定与轮换、`FileRollbackStore` fsync 持久化、`ProtectedUpdateSession` 原子验证/预检/提交/安装已落地；平台签收以本机/Kiri/模拟器可复现证据为准；物理设备与商店签名非门禁。
+已实现的补充范围：`hybrid::update` 提供签名 WBC 更新 admission（Ed25519 封套、目标/ABI 精确匹配、严格完整 WBC、禁止 native slab、security epoch 防回滚与原子 rollback store；feature `publisher-archives` 夹具）；`TrustProvider` 多 key 受众绑定与轮换、`FileRollbackStore` fsync 持久化、`ProtectedUpdateSession` 原子验证/预检/提交/安装已落地；共享严格 payload 准入核对外层认证与内层 target/ABI/完整可执行方法，运行安装代际独立于 wire generation，溢出与方法槽准入在 epoch 提交前拒绝；跨模块有类型图的真实签名/文件提交失败回滚及旧代全局 guard 保留已通过本机定向 gate（详见 [热更契约](hot-reload.md)），平台签收以本机/Kiri/模拟器可复现证据为准；物理设备与商店签名非门禁。
 
 ## 7. 推荐实施顺序
 

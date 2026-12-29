@@ -59,7 +59,8 @@ impl Scratch{
         loop{let root=std::env::temp_dir().join(format!("wang-cross-hot-{}-{}",std::process::id(),NEXT.fetch_add(1,Ordering::Relaxed)));
             match fs::create_dir(&root){Ok(())=>{let scratch=Self(root);fs::create_dir(scratch.0.join("src")).unwrap();fs::write(scratch.0.join("wang.toml"),"[package]\nname='app'\nstable_id='test.crosshot'\nversion='1.0.0'\nentry='src/Main.wang'\n").unwrap();return scratch;},Err(e) if e.kind()==std::io::ErrorKind::AlreadyExists=>continue,Err(e)=>panic!("{e}")}}
     }
-    fn archive(&self,new:bool)->Vec<u8>{for (name,text) in sources(new){fs::write(self.0.join("src").join(name),text).unwrap();}let p=Project::discover(&self.0).unwrap();let b=build_project(&p,None).unwrap();let (_,bytes,report)=build_lib2(&b,ArchiveTarget::Server).unwrap();assert!(report.aot_only.iter().all(|item|item.key.ends_with("::main")),"{:?}",report.aot_only);bytes}
+    fn archive(&self,new:bool)->Vec<u8>{self.archive_sources(sources(new))}
+    fn archive_sources(&self,inputs:[(String,String);3])->Vec<u8>{for (name,text) in inputs{fs::write(self.0.join("src").join(name),text).unwrap();}let p=Project::discover(&self.0).unwrap();let b=build_project(&p,None).unwrap();let (_,bytes,report)=build_lib2(&b,ArchiveTarget::Server).unwrap();assert!(report.aot_only.iter().all(|item|item.key.ends_with("::main")),"{:?}",report.aot_only);bytes}
 }
 impl Drop for Scratch{fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
 fn export(r:&mut HybridRegistry,name:&str)->BcValue{let target=r.export_names().into_iter().find(|n|n==name||n.ends_with(&format!(".{name}"))).unwrap();r.call_export(&target,&[]).unwrap()}
@@ -124,4 +125,72 @@ fn section17_forgery_rejects_even_same_display_and_same_layout(){
     let error=format!("{:?}",Lib2Image::decode(&raw).unwrap_err());assert!(error.contains("image type/key/layout/program mirror mismatch"),"{error}");
     let mut registry=HybridRegistry::new();registry.load(&bytes).unwrap();assert_eq!(int(export(&mut registry,"Seed")),1);let count=registry.handle_count();assert!(registry.load(&raw).is_err());assert_eq!(registry.handle_count(),count);assert_eq!(int(export(&mut registry,"Read")),1123);
 
+}
+
+#[cfg(all(feature="publisher-archives",not(target_arch="wasm32")))]
+#[test]
+fn protected_signed_cross_module_graph_and_durable_epoch_transaction(){
+    use ring::{rand::SystemRandom,signature::{Ed25519KeyPair,KeyPair}};
+    use wang_core::hybrid::update::{FileRollbackStore,HotUpdateHost,ProtectedUpdateSession,RollbackStore,VerifiedProtectedArchive,signed::{TrustProvider,TrustedKey,UpdateSigningPolicy}};
+    let scratch=Scratch::new();let old=scratch.archive(false);let new=scratch.archive(true);
+    // Independently generated ephemeral test key; no production or checked-in
+    // private seed. All transcripts are produced over exactly the tested bytes.
+    let keydoc=Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).unwrap();let key=Ed25519KeyPair::from_pkcs8(keydoc.as_ref()).unwrap();
+    let public:[u8;32]=key.public_key().as_ref().try_into().unwrap();
+    let policy=UpdateSigningPolicy::new(public,"hot-cross-fixture","stable",ArchiveTarget::Server).unwrap();
+    let mut trust=TrustProvider::new();trust.add_key(TrustedKey::new(public,"hot-cross-fixture","stable",ArchiveTarget::Server).unwrap()).unwrap();
+    let sign=|bytes:&[u8],epoch:u64|{let mut transcript=policy.transcript(epoch,1,bytes).unwrap();let signature=key.sign(&transcript);transcript.extend_from_slice(signature.as_ref());transcript};
+    let host=HotUpdateHost{target:ArchiveTarget::Server,wbc_abi:1,pure_interpreter_only:false};
+    let old_envelope=sign(&old,5);assert_eq!(VerifiedProtectedArchive::verify(&trust,&old_envelope,ArchiveTarget::Server).unwrap().epoch(),5);
+    // The second entry point uses exactly the same strict payload policy.
+    let mut target_mismatch=Lib2Image::decode(&new).unwrap();target_mismatch.target=ArchiveTarget::Android;
+    assert!(VerifiedProtectedArchive::verify(&trust,&sign(&target_mismatch.encode().unwrap(),6),ArchiveTarget::Server).is_err());
+    let mut no_program=Lib2Image::decode(&new).unwrap();no_program.program=None;
+    // A graph image itself cannot be encoded without its required program map.
+    assert!(no_program.encode().is_err());
+    assert_eq!(Lib2Image::decode(&old).unwrap().image.generation,1);assert_eq!(Lib2Image::decode(&new).unwrap().image.generation,1);
+    let store=FileRollbackStore::new(scratch.0.join("epoch"));let mut session=ProtectedUpdateSession::new(trust,host,Box::new(store.clone())).unwrap();
+    let summary=session.apply(&sign(&old,5)).unwrap();assert_eq!(session.installed_epoch().unwrap(),5);assert_eq!(store.load().unwrap(),5);
+    assert_eq!(int(export(session.registry_mut(),"Seed")),1);let old_handle=handle(export(session.registry_mut(),"GetLeft"));let Some(Value::Obj(old_object))=session.registry().resolve_handle(old_handle)else{panic!("old object")};
+    let count=session.registry().handle_count();
+    assert!(session.apply(&sign(&new,4)).unwrap_err().to_string().contains("ROLLBACK"));
+    let mut tampered=sign(&new,6);*tampered.last_mut().unwrap()^=1;assert!(session.apply(&tampered).unwrap_err().to_string().contains("TRUST"));
+    let mut changed=sources(true);changed[1].1=changed[1].1.replace("game.alpha","game.altered");let wrong_schema=scratch.archive_sources(changed);
+    assert!(session.apply(&sign(&wrong_schema,6)).is_err());
+    let mut wrong_target=Lib2Image::decode(&new).unwrap();wrong_target.target=ArchiveTarget::Android;let wrong_target=wrong_target.encode().unwrap();
+    let error=session.apply(&sign(&wrong_target,6)).expect_err("signed embedded target must match authenticated target");assert!(error.to_string().contains("TARGET"),"{error}");
+    let mut incomplete=Lib2Image::decode(&new).unwrap();incomplete.source=Some("diagnostic source is not strict executable WBC".into());let incomplete=incomplete.encode().unwrap();
+    assert!(session.apply(&sign(&incomplete,6)).is_err());
+    let mut incomplete=Lib2Image::decode(&new).unwrap();
+    let method=incomplete.image.methods.iter_mut().find(|method|method.code.is_some()&&!method.flags.contains(wang_core::hybrid::image::MethodFlags::EXPORTED)).unwrap();method.code=None;
+    let incomplete=incomplete.encode().unwrap();assert!(session.apply(&sign(&incomplete,6)).is_err());
+    let wrapped=Lib2Image::decode(&new).unwrap();let old_image=Lib2Image::decode(&old).unwrap();
+    let existing=wrapped.image.methods.iter().filter(|method|method.code.is_some()).find_map(|method|{let key=method.key(old_image.image.image_id);session.registry().table().handle_of(&key)}).expect("shared method slot");
+    let entry=session.registry().table().get(existing).unwrap();session.registry().table().rebind(existing,u32::MAX,entry.imp).unwrap();
+    let error=session.apply(&sign(&new,6)).unwrap_err();assert!(error.to_string().contains("method generation exhausted"),"{error}");
+    session.registry().table().restore(existing,entry);
+    assert_eq!(session.installed_epoch().unwrap(),5);assert_eq!(session.registry().handle_count(),count);assert_eq!(int(export(session.registry_mut(),"Read")),1123);
+    // Force a real FileRollbackStore write refusal after candidate preflight.
+    let before_commit=session.registry().handle_count();
+    let blocked=scratch.0.join("epoch.tmp");fs::create_dir(&blocked).unwrap();
+    let result=session.apply(&sign(&new,6));fs::remove_dir(&blocked).unwrap();assert!(result.unwrap_err().to_string().contains("ROLLBACK"));
+    assert_eq!(store.load().unwrap(),5);assert_eq!(session.registry().handle_count(),before_commit);assert_eq!(int(export(session.registry_mut(),"Read")),1123);
+    // Actual registry in-flight guard pins the old image/globals while the
+    // authenticated new generation is published. This isn't a claim of a
+    // concurrently executing old bytecode instruction.
+    session.registry_mut().enter_frame();let installed=session.apply(&sign(&new,6)).unwrap();assert!(installed.generation>summary.generation);
+    assert_eq!(store.load().unwrap(),6);assert_eq!(session.installed_epoch().unwrap(),6);
+    assert_eq!(int(export(session.registry_mut(),"Verify")),1);assert_eq!(int(export(session.registry_mut(),"Read")),3723);
+    assert!(matches!(old_object.borrow().get("hp"),Some(Value::Int(11))));assert!(session.registry().resolve_handle(old_handle).is_some());
+    assert!(session.registry().archived_count()>0);assert!(session.registry().handle_referenced_by_globals(old_handle));session.registry_mut().drain_archived();assert!(session.registry().archived_count()>0);assert!(session.registry().handle_referenced_by_globals(old_handle));
+    session.registry_mut().exit_frame();session.registry_mut().drain_archived();assert_eq!(session.registry().archived_count(),0);assert!(!session.registry().handle_referenced_by_globals(old_handle));
+    assert_eq!(std::fs::read_to_string(store.path()).unwrap(),"6\n");
+    assert!(session.apply(&sign(&old,5)).is_err());assert_eq!(store.load().unwrap(),6);assert_eq!(int(export(session.registry_mut(),"Read")),3723);
+    let mut trust=TrustProvider::new();trust.add_key(TrustedKey::new(public,"hot-cross-fixture","stable",ArchiveTarget::Server).unwrap()).unwrap();
+    let cap_store=FileRollbackStore::new(scratch.0.join("cap-epoch"));let mut capped=ProtectedUpdateSession::new(trust,host,Box::new(cap_store.clone())).unwrap();
+    let mut max_wire=Lib2Image::decode(&old).unwrap();max_wire.image.generation=u32::MAX;let max_wire=max_wire.encode().unwrap();
+    let cap=capped.apply(&sign(&max_wire,9)).unwrap();assert_eq!(cap.generation,u32::MAX);
+    assert_eq!(int(export(capped.registry_mut(),"Seed")),1);let cap_handles=capped.registry().handle_count();
+    let overflow=capped.apply(&sign(&new,10)).unwrap_err();assert!(overflow.to_string().contains("installation generation exhausted"),"{overflow}");
+    assert_eq!(cap_store.load().unwrap(),9);assert_eq!(cap_handles,capped.registry().handle_count());assert_eq!(int(export(capped.registry_mut(),"Read")),1123);
 }

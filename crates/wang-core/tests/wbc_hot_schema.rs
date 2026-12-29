@@ -98,13 +98,17 @@ fn hot_schema_class_migrates_field_ids_and_preserves_retained_values() {
     let root = make_root("migrate");
     let v1 = compile(&root, V1);
     let mut registry = HybridRegistry::new();
-    registry.load(&v1).unwrap();
+    let first = registry.load(&v1).unwrap();
+    assert_eq!(first.generation, 1);
     assert_eq!(call_int(&mut registry, "hp"), 41);
     assert_eq!(call_int(&mut registry, "title_ok"), 1);
 
     let v2 = compile(&root, V2);
+    // Ordinary builds still declare wire generation 1; each actual
+    // installation must have its own strictly increasing runtime generation.
+    assert_eq!(wang_core::hybrid::container::Lib2Image::decode(&v2).unwrap().image.generation, 1);
     let loaded = registry.load(&v2).unwrap();
-    assert_eq!(loaded.generation, 1);
+    assert_eq!(loaded.generation, 2);
     assert_eq!(call_int(&mut registry, "hp"), 41);
     assert_eq!(call_int(&mut registry, "title_ok"), 1);
     assert_eq!(call_int(&mut registry, "level"), 0);

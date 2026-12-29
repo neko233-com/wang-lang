@@ -225,30 +225,7 @@ impl<'a> VerifiedProtectedArchive<'a> {
         }
         let image = crate::hybrid::Lib2Image::decode(wire.payload)
             .map_err(|error| HotUpdateError::IncompleteWbc(error.to_string()))?;
-        if image.target != target {
-            return Err(HotUpdateError::WrongTarget { offered: image.target, host: target });
-        }
-        if image.native_slab.is_some() {
-            return Err(HotUpdateError::NativeCodeForbidden);
-        }
-        if image.source.is_some() || image.program.is_none() || image.code.methods.is_empty() {
-            return Err(HotUpdateError::IncompleteWbc("expected executable bytecode and method metadata".into()));
-        }
-        use crate::hybrid::image::{MethodFlags, TypeKind};
-        let interfaces = image.image.types.iter()
-            .filter(|definition| definition.kind == TypeKind::Interface)
-            .map(|definition| definition.id)
-            .collect::<std::collections::BTreeSet<_>>();
-        if image.image.methods.iter().any(|method| {
-            method.code.is_none()
-                && (!interfaces.contains(&method.owner) || method.flags.contains(MethodFlags::EXPORTED))
-        }) {
-            return Err(HotUpdateError::IncompleteWbc("archive has undeclared executable method bodies".into()));
-        }
-        let wbc_abi = crate::hybrid::slab::WBC_ABI_VERSION;
-        if wire.wbc_abi != wbc_abi {
-            return Err(HotUpdateError::WrongAbi { offered: wire.wbc_abi, host: wbc_abi });
-        }
+        validate_protected_wbc(&image,target,wire.wbc_abi)?;
         Ok(Self { wire, image })
     }
 
@@ -267,6 +244,29 @@ impl<'a> VerifiedProtectedArchive<'a> {
     pub(crate) fn envelope(&self) -> &signed::VerifiedEnvelope<'a> {
         &self.wire
     }
+}
+
+/// One strict authenticated payload contract for both archive verification and
+/// direct protected registry installation. The signed header cannot substitute
+/// for the actual inner image target or executable completeness.
+#[cfg(all(feature = "publisher-archives", not(target_arch = "wasm32")))]
+pub(crate) fn validate_protected_wbc(image:&crate::hybrid::Lib2Image,target:ArchiveTarget,wbc_abi:u32)->Result<(),HotUpdateError>{
+    if image.target!=target{return Err(HotUpdateError::WrongTarget{offered:image.target,host:target});}
+    if image.native_slab.is_some(){return Err(HotUpdateError::NativeCodeForbidden);}
+    if image.source.is_some()||image.program.is_none()||image.code.methods.is_empty(){
+        return Err(HotUpdateError::IncompleteWbc("expected executable bytecode and method metadata".into()));
+    }
+    use crate::hybrid::image::{MethodFlags,TypeKind};
+    let interfaces=image.image.types.iter().filter(|definition|definition.kind==TypeKind::Interface)
+        .map(|definition|definition.id).collect::<std::collections::BTreeSet<_>>();
+    if image.image.methods.iter().any(|method|
+        method.flags.contains(MethodFlags::SOURCE_ONLY)||method.flags.contains(MethodFlags::NATIVE)
+        ||method.code.is_none()&&(!interfaces.contains(&method.owner)||method.flags.contains(MethodFlags::EXPORTED))){
+        return Err(HotUpdateError::IncompleteWbc("archive has undeclared executable method bodies".into()));
+    }
+    let actual=crate::hybrid::slab::WBC_ABI_VERSION;
+    if wbc_abi!=actual{return Err(HotUpdateError::WrongAbi{offered:wbc_abi,host:actual});}
+    Ok(())
 }
 
 /// Admit an already authenticated and parsed WBC update against local state.

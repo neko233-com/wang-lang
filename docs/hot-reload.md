@@ -444,3 +444,13 @@ tick = 2, log = edited
 Section 17 不改变 C ABI；旧仅简单唯一名称的归档不含该段、可字节往返，旧读取器拒绝未知 section 17。跨包/安装依赖的映射、任意擦除集合、环形迁移、可移植 @WangRecord 嵌套 wire、跨进程/签名宿主与原生引擎热更仍为独立门禁。此处验证的是归档内部一致性和迁移名义，不代替对任意重写整个归档/代码的签名认证。当前映射限制于根工程内的稳定包 ID 与精确包相对模块路径，不用宿主绝对路径作身份。
 
 本机证据：`cargo test --locked -j1 -p wang-core --test cross_module_hot_schema --test nested_hot_schema --test typed_hot_schema_collections --test wbc_hot_schema`，3/3 + 6/6 + 5/5 + 10/10 = 24/24。真实源码 VM/WBC 两代跨模块同名同布局、导入模块实际 ID 变化、字段 ID 迁移、集合/直接根别名、同名错误对象拒绝及旧句柄保持；section17 的实际线格式交换两个类型句柄和布局摘要并重算双重摘要后，解码/运行时装载均拒绝，原代继续读取；相邻旧格式与原迁移门禁通过。仅本机 Mac 的所列范围，不宣称 Windows/Linux 或原生宿主的完整热更验收。
+
+#### 实际签名更新的代际与 security epoch 提交
+
+`publisher-archives` 的 `VerifiedProtectedArchive` 与 `ProtectedUpdateSession`/直接 registry 签名安装共用严格 payload 准入：验签后仍核对内层镜像 target 与认证 target、WBC ABI、不含 native slab/源码回退、完整 program 与可执行方法（仅非导出接口抽象方法可无代码）。错误 target、未实现或 source-only/native 方法不能借由外层正确签名进入。签名包只解码一次，使用同一已核对的镜像进行安装预检。
+
+安装代际独立于归档签名中的 wire generation：普通构建可继续声明 1，registry 同一 image 的实际安装代际取候选声明和当前运行代际加一的较大值，溢出拒绝。签名字节、归档 ABI 和原 wire generation 不变。方法槽可执行重复 key、容量与代际溢出在初始化及持久 epoch 提交前拒绝。这样旧对象句柄所在的归档全局存储不会被同为 wire generation 1 的新构建覆盖；在途 guard 存活时旧库/全局引用仍可保留，guard 退出并 drain 后才回收归档存储。未承诺跨代任意旧句柄可通过新代方法继续执行。
+
+本机真实 Ed25519（每次测试生成临时密钥，不保存密钥给仓库）对上述 same-package 跨模块 List/标记类 DAG 两代签名，使用 `FileRollbackStore`。旧 epoch 5 → 候选 epoch 6：签名篡改、低 epoch、合法签名但内层 target 不匹配、错误 schema、源码/缺代码、方法/安装代际溢出均拒绝。阻塞同目录 `epoch.tmp` 触发实际文件提交失败，旧代/持久 epoch 与句柄表保持不变；解除后同候选 epoch 6 安装成功，旧根全局引用在显式实际 registry in-flight guard 内保留，退出后 drain 移除旧全局槽引用，旧对象内容不受新代修改。此为本机 Mac 真实签名 session/guard 的证据，不等于实际并发执行旧帧、跨进程回滚存储竞争/故障恢复、iOS/Android/Windows/Linux 物理宿主或签名 native 热更的全量验收。Epoch 表示防降级下限，未宣称同 epoch 的不同合法签名包禁止重放。
+
+本机 `cargo test --locked -j1 -p wang-core --features publisher-archives --test cross_module_hot_schema --test nested_hot_schema --test typed_hot_schema_collections --test wbc_hot_schema`：4/4 + 6/6 + 5/5 + 10/10，25/25。独立签名准入单元 `cargo test --locked -j1 -p wang-core --features publisher-archives --lib hybrid::update::tests` 8/8；合计本阶段受影响范围 33/33。实际红用例曾证明正确 Server 外层签名接受 Android 内层 WBC；修复后拒绝，且持久 epoch 不变。
