@@ -174,7 +174,7 @@ use crate::hybrid::bytecode::{
     BUILTIN_HOST_CALL_REF, BUILTIN_HOST_CALL_STR, BUILTIN_HOST_CALL_I32,
     BUILTIN_HOST_CALL_I64, BUILTIN_HOST_CALL_VOID, BUILTIN_HOST_CALL_F64,
     BUILTIN_NET_TRY_TCP_CONNECT, BUILTIN_NET_TRY_TCP_EXCHANGE,
-    BUILTIN_NET_TRY_TCP_SEND, BUILTIN_NET_TRY_TCP_RECV, BUILTIN_FS_READ_BYTE_RANGE,
+    BUILTIN_NET_TRY_TCP_SEND, BUILTIN_NET_TRY_TCP_RECV, BUILTIN_FS_READ_BYTE_RANGE, BUILTIN_FS_OPEN_BYTE_READER, BUILTIN_FS_BYTE_READER_SIZE, BUILTIN_FS_READ_BYTE_READER_RANGE, BUILTIN_FS_CLOSE_BYTE_READER,
 };
 use crate::hybrid::container::{Lib2Error, Lib2Image};
 use crate::hybrid::image::{ExportKind, FieldDef, TypeDef, TypeKind, TypeRef, WangImage};
@@ -4413,6 +4413,38 @@ impl VmHost for HybridHost<'_> {
                 {
                     Err(VmError::Native("checked TCP Result calls are not available on WebAssembly".into()))
                 }
+            }
+            BUILTIN_FS_OPEN_BYTE_READER | BUILTIN_FS_BYTE_READER_SIZE | BUILTIN_FS_READ_BYTE_READER_RANGE | BUILTIN_FS_CLOSE_BYTE_READER => {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    let (name, payload, values) = match builtin {
+                        BUILTIN_FS_OPEN_BYTE_READER => {
+                            let [BcValue::Ref(_)] = args else { return Err(VmError::Native("invalid held reader open arguments".into())); };
+                            ("Sys.FsOpenByteReader", SumPayload::Signed(SumWidth::W64), vec![HostValue::Str(str_arg(handles, 0)?)])
+                        }
+                        BUILTIN_FS_BYTE_READER_SIZE | BUILTIN_FS_CLOSE_BYTE_READER => {
+                            let [BcValue::I64(handle)] = args else { return Err(VmError::Native("invalid held reader handle".into())); };
+                            if builtin == BUILTIN_FS_BYTE_READER_SIZE {
+                                ("Sys.FsByteReaderSize", SumPayload::Signed(SumWidth::W64), vec![HostValue::Int(*handle)])
+                            } else {
+                                ("Sys.FsCloseByteReader", SumPayload::Bool, vec![HostValue::Int(*handle)])
+                            }
+                        }
+                        _ => {
+                            let [BcValue::I64(handle), BcValue::I64(offset), BcValue::I64(length)] = args else { return Err(VmError::Native("invalid held reader range arguments".into())); };
+                            ("Sys.FsReadByteReaderRange", SumPayload::OwnedBytes, vec![HostValue::Int(*handle), HostValue::Int(*offset), HostValue::Int(*length)])
+                        }
+                    };
+                    let layout = InlineSum::Result(payload, SumPayload::OwnedStr);
+                    let result = wbc_host_call_values(name, &values, self.host_args.as_ref().map(|a| a.as_slice()), self.net.as_ref())?;
+                    if result.inline_layout() != Some(layout) { return Err(VmError::Native("held reader Result layout mismatch".into())); }
+                    let variant = result.inline_variant().ok_or_else(|| VmError::Native("missing held reader tag".into()))?;
+                    let payload = result.inline_payload().ok_or_else(|| VmError::Native("missing held reader payload".into()))?;
+                    let checked = HostValue::sum_value(layout, variant, Some(&payload)).ok_or_else(|| VmError::Native("invalid held reader payload".into()))?;
+                    Ok(ret_value(handles, checked))
+                }
+                #[cfg(target_arch = "wasm32")]
+                { Err(VmError::Native("checked desktop held readers are not available on WebAssembly".into())) }
             }
             BUILTIN_FS_READ_BYTE_RANGE => {
                 #[cfg(not(target_arch = "wasm32"))]
@@ -9005,6 +9037,54 @@ pub fn run() -> bool { const task = observe(); return task.Join(); }
         let result = host.call_builtin(BUILTIN_FS_READ_BYTE_RANGE, &[BcValue::Ref(path), BcValue::I64(-1), BcValue::I64(1)]).unwrap();
         let correct = InlineSum::Result(SumPayload::OwnedBytes, SumPayload::OwnedStr);
         let wrong = InlineSum::Result(SumPayload::OwnedStr, SumPayload::OwnedBytes);
+        assert_eq!(host.inline_sum_variant(result, correct.code()).unwrap(), 1);
+        assert!(matches!(host.inline_sum_payload(result, correct.code(), 1).unwrap(), BcValue::Ref(_)));
+        assert!(host.inline_sum_variant(result, wrong.code()).is_err());
+        assert!(host.inline_sum_payload(result, correct.code(), 0).is_err());
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn checked_held_reader_bridge_refuses_forged_archive_and_host_args() {
+        let source = r#"pub fn run() -> int32 {
+            const open = Sys.FsOpenByteReader("unused-missing");
+            const size = Sys.FsByteReaderSize(0);
+            const read = Sys.FsReadByteReaderRange(0, 0, 1);
+            const close = Sys.FsCloseByteReader(0);
+            if (!Result.IsOk(open) && Result.ErrorOr(size, "") == "InvalidHandle"
+                && Result.ErrorOr(read, "") == "InvalidHandle" && Result.ErrorOr(close, "") == "InvalidHandle") { return 1; }
+            return 0;
+        }"#;
+        let project = crate::driver::build_sources("main.wang", &[("main.wang".into(), source.into())]).unwrap();
+        let (_, bytes, report) = crate::hybrid::build::build_lib2_project(project, "held_reader").unwrap();
+        assert!(report.aot_only.is_empty(), "{report:?}");
+        let mut registry = HybridRegistry::new();
+        let summary = registry.load(&bytes).unwrap();
+        let export = summary.exports.iter().find(|name| name.ends_with(".run")).unwrap();
+        assert_eq!(registry.call_export(export, &[]).unwrap(), BcValue::I32(1));
+        let mut no_cap = Lib2Image::decode(&bytes).unwrap();
+        assert!(no_cap.required_capabilities.iter().any(|cap| cap == "Sys"));
+        no_cap.required_capabilities.retain(|cap| cap != "Sys");
+        assert!(matches!(Lib2Image::decode(&no_cap.encode().unwrap()), Err(crate::hybrid::Lib2Error::InvalidCapabilities(_))));
+        for id in [BUILTIN_FS_OPEN_BYTE_READER, BUILTIN_FS_BYTE_READER_SIZE, BUILTIN_FS_READ_BYTE_READER_RANGE, BUILTIN_FS_CLOSE_BYTE_READER] {
+            let mut image = Lib2Image::decode(&bytes).unwrap();
+            let call = image.code.methods.iter_mut().flat_map(|m| &mut m.code)
+                .find(|i| i.op == Op::CallBuiltin && i.imm == id).unwrap();
+            call.imm = u32::MAX;
+            assert!(registry.load(&image.encode().unwrap()).is_err());
+            assert_eq!(registry.call_export(export, &[]).unwrap(), BcValue::I32(1));
+        }
+        let mut table = HostHandleTable::new();
+        let bogus = table.insert(HostValue::Int(123), TypeHandle(0));
+        let mut host = HybridHost::new(&mut table, None, None);
+        assert!(host.call_builtin(BUILTIN_FS_OPEN_BYTE_READER, &[BcValue::Ref(bogus)]).is_err());
+        assert!(host.call_builtin(BUILTIN_FS_OPEN_BYTE_READER, &[BcValue::Ref(0)]).is_err());
+        assert!(host.call_builtin(BUILTIN_FS_BYTE_READER_SIZE, &[BcValue::I32(0)]).is_err());
+        assert!(host.call_builtin(BUILTIN_FS_CLOSE_BYTE_READER, &[BcValue::I32(0)]).is_err());
+        assert!(host.call_builtin(BUILTIN_FS_READ_BYTE_READER_RANGE, &[BcValue::I64(0), BcValue::I32(0), BcValue::I64(1)]).is_err());
+        let result = host.call_builtin(BUILTIN_FS_READ_BYTE_READER_RANGE, &[BcValue::I64(0), BcValue::I64(0), BcValue::I64(1)]).unwrap();
+        let correct = InlineSum::Result(SumPayload::OwnedBytes, SumPayload::OwnedStr);
+        let wrong = InlineSum::Result(SumPayload::Signed(SumWidth::W64), SumPayload::OwnedStr);
         assert_eq!(host.inline_sum_variant(result, correct.code()).unwrap(), 1);
         assert!(matches!(host.inline_sum_payload(result, correct.code(), 1).unwrap(), BcValue::Ref(_)));
         assert!(host.inline_sum_variant(result, wrong.code()).is_err());

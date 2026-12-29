@@ -341,6 +341,10 @@ fn sys_op(name: &str) -> Option<(i64, usize)> {
         "Fs.Exists" => (62, 1),
         "Sys.FsReadHexLimited" => (64, 2),
         "Sys.FsReadHexLimitedLarge" => (76, 2),
+        "Sys.FsOpenByteReader" => (79, 1),
+        "Sys.FsByteReaderSize" => (80, 1),
+        "Sys.FsReadByteReaderRange" => (81, 3),
+        "Sys.FsCloseByteReader" => (82, 1),
         "Sys.FsReadByteRange" => (77, 3),
         // wang_win_sync in runtime_types.c
         "Sys.SyncMutexNew" => (100, 0),
@@ -8200,6 +8204,20 @@ fn map_method(
                     return Err("AOT new-only atomic publication requires string path and text".into());
                 }
             }
+            if matches!(name, "Sys.FsOpenByteReader" | "Sys.FsByteReaderSize" | "Sys.FsReadByteReaderRange" | "Sys.FsCloseByteReader") {
+                let target = self.module.isa().triple();
+                let posix_desktop = matches!(target.operating_system, OperatingSystem::Darwin(_) | OperatingSystem::MacOSX(_))
+                    || (target.operating_system == OperatingSystem::Linux && matches!(target.environment, target_lexicon::Environment::Musl | target_lexicon::Environment::Gnu));
+                if !targets::is_win64_msvc(target) && !posix_desktop { return Err("AOT checked held readers require supported desktop target".into()); }
+                let i64ty = Type::Int(wang_core::types::IntTy::I64);
+                if name == "Sys.FsOpenByteReader" {
+                    if args.len()!=1 || self.expr_type(args[0].id)? != Type::Str { return Err("AOT checked held reader open requires string path".into()); }
+                } else {
+                    let arity=if name=="Sys.FsReadByteReaderRange" {3} else {1};
+                    if args.len()!=arity { return Err("AOT checked held reader arity".into()); }
+                    for arg in args { if self.expr_type(arg.id)? != i64ty { return Err("AOT checked held reader requires exact signed int64".into()); } }
+                }
+            }
             if matches!(name, "Sys.FsReadHexLimited" | "Sys.FsReadHexLimitedLarge" | "Sys.FsReadByteRange") {
                 let target = self.module.isa().triple();
                 let posix_desktop = matches!(target.operating_system,
@@ -8282,7 +8300,7 @@ fn map_method(
                 61 if platform == OperatingSystem::Linux => "wang_linux_exec",
                 61 if matches!(platform, OperatingSystem::Darwin(_) | OperatingSystem::MacOSX(_)) => "wang_darwin_exec",
                 63 if windows => "wang_win_read_buffer",
-                64 | 73 | 76 | 77 | 78 => if windows { "wang_win_fs" } else { "wang_posix_fs" },
+                64 | 73 | 76 | 77 | 78 | 79..=82 => if windows { "wang_win_fs" } else { "wang_posix_fs" },
                 35..=38 | 40..=45 | 210..=216 => if windows { "wang_win_os" } else { "wang_posix_os" },
                 1..=34 | 39 | 60 | 62 | 63 => if windows { "wang_win_fs" } else { "wang_posix_fs" },
                 _ => return Err(format!("AOT {name} has no hosted POSIX implementation yet")),

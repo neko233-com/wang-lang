@@ -6357,6 +6357,10 @@ enum {
     T_SYS_NET_UDP_SET_NONBLOCKING = 75,
     T_SYS_FS_READ_HEX_LIMITED_LARGE = 76,
     T_SYS_FS_READ_BYTE_RANGE = 77,
+    T_SYS_FS_OPEN_BYTE_READER = 79,
+    T_SYS_FS_BYTE_READER_SIZE = 80,
+    T_SYS_FS_READ_BYTE_READER_RANGE = 81,
+    T_SYS_FS_CLOSE_BYTE_READER = 82,
     T_SYS_FS_RENAME_NEW_ATOMIC = 78,
     /* Direct legacy `Os.*` / `Fs.*` builtins: raw Wang values, trap on failure. */
     T_DIRECT_OS_PLATFORM = 217,
@@ -6843,6 +6847,68 @@ static slot_t t_sys_read_byte_range(const TWangStr *path, int64_t offset, int64_
     if (kind) { t_drop_owned_string(buffer); return t_fs_range_error(kind); }
     return wang_result_new(0, (slot_t)(intptr_t)buffer);
 }
+/* Caller holds new SRW lock; existing opener uses share-delete and checks held
+ * disk type/reparse/directory. No pathname reopen or mutable snapshot promise. */
+#define T_BYTE_READER_CAPACITY 64
+#define T_BYTE_READER_FIRST 4611686018427387904LL
+typedef struct TByteReader { int64_t id; void *handle; } TByteReader;
+static TByteReader t_byte_readers[T_BYTE_READER_CAPACITY];
+static int64_t t_byte_reader_next=T_BYTE_READER_FIRST;
+static int t_byte_reader_exhausted;
+static void *t_byte_reader_guard;
+static TByteReader *t_byte_reader_find(int64_t id) {
+    if(id<T_BYTE_READER_FIRST)return 0;
+    for(int i=0;i<T_BYTE_READER_CAPACITY;i++)if(t_byte_readers[i].id==id)return &t_byte_readers[i];
+    return 0;
+}
+static slot_t t_byte_reader_open(const TWangStr *path) {
+    if(!t_sys_cap_read||!t_sys_cap_traverse)return t_fs_range_error("PermissionDenied");
+    TByteReader *slot=0;for(int i=0;i<T_BYTE_READER_CAPACITY;i++)if(!t_byte_readers[i].id){slot=&t_byte_readers[i];break;}
+    if(!slot||t_byte_reader_exhausted)return t_fs_range_error("CapacityExceeded");
+    slot_t err=0;void *handle=t_sys_open_read(path,&err);if(!handle)return t_fs_range_open_error(err);
+    slot->handle=handle;slot->id=t_byte_reader_next;
+    if(t_byte_reader_next==9223372036854775807LL)t_byte_reader_exhausted=1;else t_byte_reader_next++;
+    return wang_result_new(0,(slot_t)slot->id);
+}
+static slot_t t_byte_reader_size(int64_t id) {
+    if(!t_sys_cap_read)return t_fs_range_error("PermissionDenied");
+    TByteReader *slot=t_byte_reader_find(id);if(!slot)return t_fs_range_error("InvalidHandle");
+    long long size=0;if(!GetFileSizeEx(slot->handle,&size))return t_fs_range_error(t_fs_range_win_kind(GetLastError()));
+    if(size<0)return t_fs_range_error("InvalidRange");return wang_result_new(0,(slot_t)(int64_t)size);
+}
+static slot_t t_byte_reader_read(int64_t id,int64_t offset,int64_t length) {
+    if(!t_sys_cap_read)return t_fs_range_error("PermissionDenied");
+    if(!t_fs_range_valid(offset,length))return t_fs_range_error("InvalidRange");
+    TByteReader *slot=t_byte_reader_find(id);if(!slot)return t_fs_range_error("InvalidHandle");
+    long long actual=0;if(!SetFilePointerEx(slot->handle,(long long)offset,&actual,0))return t_fs_range_error(t_fs_range_win_kind(GetLastError()));
+    if(actual!=offset)return t_fs_range_error("IoError");
+    TWangStr *buffer=t_fs_range_buffer();if(!buffer)return t_fs_range_error("IoError");
+    char scratch[4096];const char *kind=0;
+    while(buffer->len<(t_u64)length){
+        t_u64 left=(t_u64)length-buffer->len;unsigned long want=(unsigned long)(left<sizeof scratch?left:sizeof scratch),got=0;
+        if(!ReadFile(slot->handle,scratch,want,&got,0)){kind=t_fs_range_win_kind(GetLastError());break;}
+        if(!got)break;
+        if(got>want||!t_fs_range_append(buffer,scratch,got,(t_u64)length)){kind="IoError";break;}
+    }
+    if(kind){t_drop_owned_string(buffer);return t_fs_range_error(kind);}
+    return wang_result_new(0,(slot_t)(intptr_t)buffer);
+}
+static slot_t t_byte_reader_close(int64_t id) {
+    TByteReader *slot=t_byte_reader_find(id);if(!slot)return t_fs_range_error("InvalidHandle");
+    void *handle=slot->handle;slot->handle=0;slot->id=0;
+    if(!CloseHandle(handle))return t_fs_range_error(t_fs_range_win_kind(GetLastError()));
+    return wang_result_new(0,1);
+}
+/* Under t_byte_reader_guard, invalidate every ID without reset of allocator. */
+static unsigned long t_byte_reader_clear(void) {
+    unsigned long err=0;
+    for(int i=0;i<T_BYTE_READER_CAPACITY;i++)if(t_byte_readers[i].id){
+        void *handle=t_byte_readers[i].handle;t_byte_readers[i].id=0;t_byte_readers[i].handle=0;
+        if(!CloseHandle(handle)&&!err)err=GetLastError();
+    }
+    return err;
+}
+
 #endif
 #include "server_runtime.inc"
 #include "ownership_runtime.inc"
@@ -8023,22 +8089,33 @@ slot_t wang_win_fs(int64_t op, slot_t a, slot_t b, slot_t c) {
         return t_sys_ok(t_sys_str(root, t_sys_len(root)));
     }
     else if (op == T_SYS_FS_SET_ROOT) {
+        AcquireSRWLockExclusive(&t_byte_reader_guard);
         TSysLocalPath local;
-        if (!t_sys_local_path(sa, &local, &err, TS_SET_ROOT)) return err;
+        if (!t_sys_local_path(sa, &local, &err, TS_SET_ROOT)) { ReleaseSRWLockExclusive(&t_byte_reader_guard); return err; }
         unsigned long attrs = GetFileAttributesW(local.wide);
         if (attrs == T_INVALID_ATTRIBUTES) err = t_sys_io_err(sa->data);
         else if (!(attrs & T_FILE_ATTRIBUTE_DIRECTORY) || (attrs & T_FILE_ATTRIBUTE_REPARSE))
             err = t_sys_err("InvalidPath", "sandbox root must be a directory", sa->data);
         else {
-            t_sys_copy(t_sys_root, T_SYS_WIN_UTF8, local.text);
-            t_sys_root_ready = 1;
+            unsigned long reader_error=t_byte_reader_clear();
+            if(reader_error) err=t_sys_err("IoError","held reader cleanup failed","");
+            else { t_sys_copy(t_sys_root, T_SYS_WIN_UTF8, local.text); t_sys_root_ready = 1; }
         }
         t_sys_release_local(&local);
-        if (err) return err;
-        return t_sys_ok(t_sys_str(t_sys_root, t_sys_len(t_sys_root)));
+        slot_t result=err?err:t_sys_ok(t_sys_str(t_sys_root,t_sys_len(t_sys_root)));
+        ReleaseSRWLockExclusive(&t_byte_reader_guard);return result;
     }
     else if (op == T_SYS_FS_RENAME_NEW_ATOMIC) {
         return t_sys_rename_new_atomic(sa, sb);
+    }
+    else if (op >= T_SYS_FS_OPEN_BYTE_READER && op <= T_SYS_FS_CLOSE_BYTE_READER) {
+        AcquireSRWLockExclusive(&t_byte_reader_guard);
+        slot_t result;
+        if(op == T_SYS_FS_OPEN_BYTE_READER)result=t_byte_reader_open(sa);
+        else if(op == T_SYS_FS_BYTE_READER_SIZE)result=t_byte_reader_size((int64_t)a);
+        else if(op == T_SYS_FS_READ_BYTE_READER_RANGE)result=t_byte_reader_read((int64_t)a,(int64_t)b,(int64_t)c);
+        else result=t_byte_reader_close((int64_t)a);
+        ReleaseSRWLockExclusive(&t_byte_reader_guard);return result;
     }
     else if (op == T_SYS_FS_READ_BYTE_RANGE) {
         return t_sys_read_byte_range(sa, (int64_t)b, (int64_t)c);
@@ -8265,30 +8342,31 @@ slot_t wang_win_fs(int64_t op, slot_t a, slot_t b, slot_t c) {
         {
             const char *cap = sa != 0 ? sa->data : "";
             int on = op == T_SYS_FS_GRANT;
+            AcquireSRWLockExclusive(&t_byte_reader_guard);
             if (t_sys_len(cap) == 3 && cap[0] == 'a' && cap[1] == 'l' && cap[2] == 'l') {
                 t_sys_cap_read = on;
                 t_sys_cap_write = on;
                 t_sys_cap_delete = on;
                 t_sys_cap_traverse = on;
-                return t_sys_ok(0);
+                ReleaseSRWLockExclusive(&t_byte_reader_guard);return t_sys_ok(0);
             }
             if (t_sys_len(cap) == 4 && cap[0] == 'r' && cap[1] == 'e' && cap[2] == 'a' && cap[3] == 'd') {
                 t_sys_cap_read = on;
-                return t_sys_ok(0);
+                ReleaseSRWLockExclusive(&t_byte_reader_guard);return t_sys_ok(0);
             }
             if (t_sys_len(cap) == 5 && cap[0] == 'w') {
                 t_sys_cap_write = on;
-                return t_sys_ok(0);
+                ReleaseSRWLockExclusive(&t_byte_reader_guard);return t_sys_ok(0);
             }
             if (t_sys_len(cap) == 6 && cap[0] == 'd') {
                 t_sys_cap_delete = on;
-                return t_sys_ok(0);
+                ReleaseSRWLockExclusive(&t_byte_reader_guard);return t_sys_ok(0);
             }
             if (t_sys_len(cap) == 8 && cap[0] == 't') {
                 t_sys_cap_traverse = on;
-                return t_sys_ok(0);
+                ReleaseSRWLockExclusive(&t_byte_reader_guard);return t_sys_ok(0);
             }
-            return t_sys_err("InvalidPath", "unknown capability", cap);
+            ReleaseSRWLockExclusive(&t_byte_reader_guard);return t_sys_err("InvalidPath", "unknown capability", cap);
         }
     }
     else if (op == T_SYS_FS_CAPS) {

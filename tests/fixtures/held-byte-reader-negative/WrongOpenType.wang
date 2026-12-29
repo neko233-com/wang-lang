@@ -1,0 +1,2 @@
+fn Bad(path:bytes)->Result<int64,string>{return Sys.FsOpenByteReader(path);}
+fn main(){}

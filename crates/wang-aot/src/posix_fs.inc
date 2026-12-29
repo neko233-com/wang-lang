@@ -311,6 +311,79 @@ static slot_t px_read_byte_range(slot_t path_slot, int64_t offset, int64_t lengt
     return wang_result_new(0, (slot_t)(intptr_t)buffer);
 }
 
+/* Called with px_fs_guard: seek/read/size/close serialized. */
+#define PX_BYTE_READER_CAPACITY 64
+#define PX_BYTE_READER_FIRST 4611686018427387904LL
+typedef struct PXByteReader { int64_t id; int fd; } PXByteReader;
+static PXByteReader px_byte_readers[PX_BYTE_READER_CAPACITY];
+static int64_t px_byte_reader_next=PX_BYTE_READER_FIRST;
+static int px_byte_reader_exhausted;
+static PXByteReader *px_byte_reader_find(int64_t id) {
+    if(id<PX_BYTE_READER_FIRST)return 0;
+    for(int i=0;i<PX_BYTE_READER_CAPACITY;i++)if(px_byte_readers[i].id==id)return &px_byte_readers[i];
+    return 0;
+}
+static slot_t px_byte_reader_open(slot_t input) {
+    int err=px_init();if(err)return px_range_error(err);
+    if(!(px_caps&PX_READ)||!(px_caps&PX_WALK))return t_fs_range_error("PermissionDenied");
+    PXByteReader *slot=0;for(int i=0;i<PX_BYTE_READER_CAPACITY;i++)if(!px_byte_readers[i].id){slot=&px_byte_readers[i];break;}
+    if(!slot||px_byte_reader_exhausted)return t_fs_range_error("CapacityExceeded");
+    const char *path=px_text(input);if(!path)return t_fs_range_error("InvalidPath");
+    char full[PATH_MAX];err=px_normalize(path,full);if(err)return px_range_error(err);
+    if(!strcmp(full,px_root))return t_fs_range_error("InvalidPath");
+    PXPath parent;do{err=px_parent(full,&parent,0,0);}while(err==EINTR);if(err)return px_range_error(err);
+    int fd=-1;err=px_open_bounded(parent,&fd);close(parent.parent);if(err)return px_range_error(err);
+    slot->fd=fd;slot->id=px_byte_reader_next;
+    if(px_byte_reader_next==9223372036854775807LL)px_byte_reader_exhausted=1;else px_byte_reader_next++;
+    return wang_result_new(0,(slot_t)slot->id);
+}
+static slot_t px_byte_reader_size(int64_t id) {
+    int err=px_init();if(err)return px_range_error(err);
+    if(!(px_caps&PX_READ))return t_fs_range_error("PermissionDenied");
+    PXByteReader *slot=px_byte_reader_find(id);if(!slot)return t_fs_range_error("InvalidHandle");
+    struct stat held;int r;do{r=fstat(slot->fd,&held);}while(r&&errno==EINTR);
+    if(r)return px_range_error(errno);if(!S_ISREG(held.st_mode))return t_fs_range_error("InvalidHandle");
+    if(held.st_size<0||sizeof(off_t)<8)return t_fs_range_error("Unsupported");
+    return wang_result_new(0,(slot_t)(int64_t)held.st_size);
+}
+static slot_t px_byte_reader_read(int64_t id,int64_t offset,int64_t length) {
+    int err=px_init();if(err)return px_range_error(err);
+    if(!(px_caps&PX_READ))return t_fs_range_error("PermissionDenied");
+    if(!t_fs_range_valid(offset,length))return t_fs_range_error("InvalidRange");
+    PXByteReader *slot=px_byte_reader_find(id);if(!slot)return t_fs_range_error("InvalidHandle");
+    if(sizeof(off_t)<8)return t_fs_range_error("Unsupported");
+    off_t actual;do{actual=lseek(slot->fd,(off_t)offset,SEEK_SET);}while(actual<0&&errno==EINTR);
+    if(actual!=(off_t)offset)return px_range_error(actual<0?errno:EIO);
+    TWangStr *buffer=t_fs_range_buffer();if(!buffer)return t_fs_range_error("IoError");
+    char scratch[4096];err=0;
+    while(buffer->len<(uint64_t)length){
+        uint64_t left=(uint64_t)length-buffer->len;size_t want=left<sizeof scratch?(size_t)left:sizeof scratch;
+        ssize_t got=read(slot->fd,scratch,want);if(got<0&&errno==EINTR)continue;
+        if(got<0){err=errno;break;}if(!got)break;
+        if((size_t)got>want||!t_fs_range_append(buffer,scratch,(uint64_t)got,(uint64_t)length)){err=EIO;break;}
+    }
+    if(err){t_drop_owned_string(buffer);return px_range_error(err);}
+    return wang_result_new(0,(slot_t)(intptr_t)buffer);
+}
+static slot_t px_byte_reader_close(int64_t id) {
+    PXByteReader *slot=px_byte_reader_find(id);if(!slot)return t_fs_range_error("InvalidHandle");
+    int fd=slot->fd;slot->id=0;slot->fd=-1;
+    /* Never retry an ambiguous close: descriptor may have been released. */
+    if(close(fd))return px_range_error(errno);
+    return wang_result_new(0,1);
+}
+/* Successful root replacement must invalidate all old reader authority.
+ * If close reports an error, keep IDs invalidated; caller refuses root commit
+ * (new root fd closed) and reports first cleanup error. */
+static int px_byte_reader_clear(void) {
+    int err=0;
+    for(int i=0;i<PX_BYTE_READER_CAPACITY;i++)if(px_byte_readers[i].id){
+        int fd=px_byte_readers[i].fd;px_byte_readers[i].id=0;px_byte_readers[i].fd=-1;
+        if(close(fd)&&!err)err=errno;
+    }
+    return err;
+}
+
 /* A handle is a generation-independent token, never the reusable OS fd. */
 typedef struct PXStream {
     int64_t id;
@@ -619,6 +692,7 @@ static int px_operate(int op, PXPath p, const char *full, slot_t a, slot_t b, sl
             if (fd < 0) return errno;
             if (op == T_SYS_FS_SET_ROOT) {
                 if (px_streams) { close(fd); return EBUSY; }
+                int reader_error=px_byte_reader_clear();if(reader_error){close(fd);return reader_error;}
                 close(px_rootfd);
                 px_rootfd = fd;
                 strcpy(px_root, full);
@@ -778,6 +852,7 @@ static slot_t px_fs_dispatch(int op, slot_t a, slot_t b, slot_t c) {
         int rfd = open(resolved, px_dir_flags);
         if (rfd < 0) return px_error(errno, path);
         if (px_streams) { close(rfd); return px_error(EBUSY, path); }
+        int reader_error=px_byte_reader_clear();if(reader_error){close(rfd);return px_error(reader_error,path);}
         close(px_rootfd);
         px_rootfd = rfd;
         strcpy(px_root, resolved);
@@ -811,6 +886,14 @@ slot_t wang_posix_fs(int64_t op, slot_t a, slot_t b, slot_t c) {
     if (op == T_SYS_FS_RENAME_NEW_ATOMIC)
         return t_sys_err("Unsupported", "held-source exclusive rename is unavailable on POSIX", "");
     pthread_mutex_lock(&px_fs_guard);
+    if (op >= T_SYS_FS_OPEN_BYTE_READER && op <= T_SYS_FS_CLOSE_BYTE_READER) {
+        slot_t result;
+        if(op == T_SYS_FS_OPEN_BYTE_READER)result=px_byte_reader_open(a);
+        else if(op == T_SYS_FS_BYTE_READER_SIZE)result=px_byte_reader_size((int64_t)a);
+        else if(op == T_SYS_FS_READ_BYTE_READER_RANGE)result=px_byte_reader_read((int64_t)a,(int64_t)b,(int64_t)c);
+        else result=px_byte_reader_close((int64_t)a);
+        pthread_mutex_unlock(&px_fs_guard);return result;
+    }
     if (op == T_SYS_FS_READ_BYTE_RANGE) {
         slot_t result = px_read_byte_range(a, (int64_t)b, (int64_t)c);
         pthread_mutex_unlock(&px_fs_guard);

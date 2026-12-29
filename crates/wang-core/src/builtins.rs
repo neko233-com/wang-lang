@@ -49,6 +49,8 @@ pub(crate) mod ordinary_observer;
 mod windows_file_lock;
 #[cfg(not(target_arch = "wasm32"))]
 mod limited_file_read;
+#[cfg(not(target_arch = "wasm32"))]
+mod held_byte_reader;
 
 // The numeric lane contract is shared with packed binary32 storage.
 // Raw byte operations remain the way to preserve an arbitrary NaN payload.
@@ -6126,6 +6128,7 @@ fn sync_lookup(id: i64) -> Option<SyncObj> {
 struct SysState {
     root: PathBuf,
     streams: HashMap<i64, StreamSlot>,
+    held_byte_readers: held_byte_reader::HeldByteReaders,
     locks: HashMap<i64, LockSlot>,
     next_id: i64,
 }
@@ -6176,6 +6179,7 @@ fn sys_state() -> &'static Mutex<SysState> {
             // relative input from the same root used for containment checks.
             root: canonical_root(&root),
             streams: HashMap::new(),
+            held_byte_readers: held_byte_reader::HeldByteReaders::default(),
             locks: HashMap::new(),
             next_id: 1,
         })
@@ -6239,6 +6243,33 @@ fn fs_range_value(result: Result<Vec<u8>, &'static str>) -> Value {
         Err(kind) => (InlineVariant::Err, Value::str(kind)),
     };
     Value::sum_value(layout, variant, Some(&payload)).expect("checked Result<bytes,string> layout")
+}
+
+fn fs_reader_i64_value(result: Result<i64, &'static str>) -> Value {
+    use crate::types::{InlineSum, SumPayload, SumWidth};
+    let layout = InlineSum::Result(SumPayload::Signed(SumWidth::W64), SumPayload::OwnedStr);
+    let (variant, payload) = match result {
+        Ok(value) => (InlineVariant::Ok, Value::Int(value)),
+        Err(kind) => (InlineVariant::Err, Value::str(kind)),
+    };
+    Value::sum_value(layout, variant, Some(&payload)).expect("checked reader scalar Result")
+}
+fn fs_reader_bool_value(result: Result<bool, &'static str>) -> Value {
+    use crate::types::{InlineSum, SumPayload};
+    let layout = InlineSum::Result(SumPayload::Bool, SumPayload::OwnedStr);
+    let (variant, payload) = match result {
+        Ok(value) => (InlineVariant::Ok, Value::Bool(value)),
+        Err(kind) => (InlineVariant::Err, Value::str(kind)),
+    };
+    Value::sum_value(layout, variant, Some(&payload)).expect("checked reader bool Result")
+}
+#[cfg(not(target_arch = "wasm32"))]
+fn fs_reader_kind(error: SysErr) -> &'static str {
+    match error.kind {
+        "InvalidHandle" | "CapacityExceeded" | "InvalidRange" | "NotFound" |
+        "PermissionDenied" | "SandboxViolation" | "InvalidPath" | "Unsupported" => error.kind,
+        _ => "IoError",
+    }
 }
 
 fn sys_ok(value: JsonValue) -> Value {
@@ -7466,6 +7497,7 @@ fn sys_call_native_values(
                         path: input,
                     });
                 }
+                state.held_byte_readers.clear();
                 state.root = clean_extended(&p);
                 Ok(sys_ok(JsonValue::String(state.root.to_string_lossy().to_string())))
             }
@@ -7504,6 +7536,45 @@ fn sys_call_native_values(
                 let mut file = limited_file_read::open(&state.root, &path, &input)?;
                 let hex = limited_file_read::read_hex(&mut file, limit, &input)?;
                 Ok(sys_ok(JsonValue::String(hex)))
+            }
+            "Sys.FsOpenByteReader" => {
+                let result = (|| -> Result<i64, SysErr> {
+                    let input = arg_str(0)?;
+                    require_cap(grants, Cap::Read, &input)?;
+                    if input.as_bytes().contains(&0) {
+                        return Err(SysErr { kind: "InvalidPath", message: String::new(), path: String::new() });
+                    }
+                    require_cap(grants, Cap::Traverse, &input)?;
+                    let path = resolve(&state, &input, true)?;
+                    let root = state.root.clone();
+                    state.held_byte_readers.open(&root, &path, &input)
+                })();
+                Ok(fs_reader_i64_value(result.map_err(fs_reader_kind)))
+            }
+            "Sys.FsByteReaderSize" => {
+                let result = (|| -> Result<i64, SysErr> {
+                    require_cap(grants, Cap::Read, "")?;
+                    let id = as_i64(&arg(args, 0, module, span)?, module, span)?;
+                    state.held_byte_readers.size(id)
+                })();
+                Ok(fs_reader_i64_value(result.map_err(fs_reader_kind)))
+            }
+            "Sys.FsReadByteReaderRange" => {
+                let result = (|| -> Result<Vec<u8>, SysErr> {
+                    require_cap(grants, Cap::Read, "")?;
+                    let id = as_i64(&arg(args, 0, module, span)?, module, span)?;
+                    let offset = as_i64(&arg(args, 1, module, span)?, module, span)?;
+                    let length = as_i64(&arg(args, 2, module, span)?, module, span)?;
+                    state.held_byte_readers.read(id, offset, length)
+                })();
+                Ok(fs_range_value(result.map_err(fs_reader_kind)))
+            }
+            "Sys.FsCloseByteReader" => {
+                let result = (|| -> Result<bool, SysErr> {
+                    let id = as_i64(&arg(args, 0, module, span)?, module, span)?;
+                    state.held_byte_readers.close(id)
+                })();
+                Ok(fs_reader_bool_value(result.map_err(fs_reader_kind)))
             }
             "Sys.FsReadByteRange" => {
                 let range_data = (|| -> Result<Vec<u8>, SysErr> {
@@ -8151,6 +8222,9 @@ fn sys_call_wasm<H: Host>(
 ) -> R<Value> {
     let arg_str = |i: usize| -> R<String> { as_str(&arg(args, i, module, span)?, module, span) };
     match op {
+        "Sys.FsOpenByteReader" | "Sys.FsByteReaderSize" => Ok(fs_reader_i64_value(Err("Unsupported"))),
+        "Sys.FsReadByteReaderRange" => Ok(fs_range_value(Err("Unsupported"))),
+        "Sys.FsCloseByteReader" => Ok(fs_reader_bool_value(Err("Unsupported"))),
         "Sys.FsReadByteRange" => Ok(fs_range_value(Err("Unsupported"))),
         "Sys.FsMkdir" | "Sys.FsMkdirAll" => Ok(sys_ok(JsonValue::Null)),
         "Sys.FsExists" => {

@@ -815,6 +815,10 @@ pub const BUILTIN_TASK_WIDE_READ_I64: u32 = 649;
 pub const BUILTIN_TASK_WIDE_READ_U64: u32 = 650;
 pub const BUILTIN_TASK_WIDE_READ_F64: u32 = 651;
 // Exact checked desktop raw range host bridge, no operation string.
+pub const BUILTIN_FS_OPEN_BYTE_READER: u32 = 792;
+pub const BUILTIN_FS_BYTE_READER_SIZE: u32 = 793;
+pub const BUILTIN_FS_READ_BYTE_READER_RANGE: u32 = 794;
+pub const BUILTIN_FS_CLOSE_BYTE_READER: u32 = 795;
 pub const BUILTIN_FS_READ_BYTE_RANGE: u32 = 652;
 // Append-only ordinary conditional Maps. Each family uses key_tag * 5 + value_tag.
 pub const BUILTIN_MAP_ADD_IF_ABSENT_BASE: u32 = 653;
@@ -1172,6 +1176,9 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_NET_TRY_TCP_EXCHANGE => BuiltinSig { params: R2, ret: R },
         BUILTIN_NET_TRY_TCP_SEND => BuiltinSig { params: &[I64, R], ret: R },
         BUILTIN_NET_TRY_TCP_RECV => BuiltinSig { params: &[I64, I32], ret: R },
+        BUILTIN_FS_OPEN_BYTE_READER => BuiltinSig { params: &[R], ret: R },
+        BUILTIN_FS_BYTE_READER_SIZE | BUILTIN_FS_CLOSE_BYTE_READER => BuiltinSig { params: &[I64], ret: R },
+        BUILTIN_FS_READ_BYTE_READER_RANGE => BuiltinSig { params: &[I64, I64, I64], ret: R },
         BUILTIN_FS_READ_BYTE_RANGE => BuiltinSig { params: &[R, I64, I64], ret: R },
         BUILTIN_RUNTIME_PLATFORM
         | BUILTIN_RUNTIME_CPU

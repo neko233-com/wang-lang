@@ -7922,6 +7922,33 @@ impl Checker {
             "Http.Post" => simple(self, args, &[Type::Str, Type::Str], Type::Json),
             "Http.Serve" => simple(self, args, &[Type::Int(IntTy::I32), Type::Str], Type::Void),
             "Sys.FsReadByteBuf" => simple(self, args, &[Type::Str], Type::Bytes),
+            "Sys.FsOpenByteReader" | "Sys.FsByteReaderSize" | "Sys.FsReadByteReaderRange" | "Sys.FsCloseByteReader" => {
+                let i64ty = Type::Int(IntTy::I64);
+                let (expected, payload) = match name {
+                    "Sys.FsOpenByteReader" => (vec![Type::Str], SumPayload::Signed(SumWidth::W64)),
+                    "Sys.FsByteReaderSize" => (vec![i64ty], SumPayload::Signed(SumWidth::W64)),
+                    "Sys.FsReadByteReaderRange" => (vec![i64ty.clone(), i64ty.clone(), i64ty], SumPayload::OwnedBytes),
+                    _ => (vec![i64ty], SumPayload::Bool),
+                };
+                if args.len() != expected.len() {
+                    simple(self, args, &expected, Type::Error)
+                } else {
+                    let mut valid = true;
+                    for (arg, ty) in args.iter().zip(expected) {
+                        let actual = self.check_expr(arg, None);
+                        if ty == Type::Int(IntTy::I64) && matches!(&actual, Type::LitInt(_)) {
+                            valid &= !self.coerce(arg, actual, &ty).is_error();
+                        } else if actual != ty {
+                            if !actual.is_error() {
+                                self.error_code(module, arg.span, "E_FS_BYTE_READER_TYPE",
+                                    "held byte reader requires string path or exact signed int64 handle, offset and length");
+                            }
+                            valid = false;
+                        }
+                    }
+                    if valid { Type::InlineSum(InlineSum::Result(payload, SumPayload::OwnedStr)) } else { Type::Error }
+                }
+            }
             "Sys.FsReadHexLimited" | "Sys.FsReadHexLimitedLarge" | "Sys.FsReadByteRange" => {
                 let range = name == "Sys.FsReadByteRange";
                 let mut expected = vec![Type::Str, Type::Int(IntTy::I64)];

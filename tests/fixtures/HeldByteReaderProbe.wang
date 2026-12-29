@@ -1,0 +1,38 @@
+import os;
+fn Ok(value:json){Assert(Json.AsBool(Json.Get(value,"ok")));}
+fn Open(path:string)->int64{const result=Sys.FsOpenByteReader(path);Assert(Result.IsOk(result));const id=Result.UnwrapOr(result,0 as int64);Assert(id>=4611686018427387904 as int64);return id;}
+fn Size(id:int64)->int64{const result=Sys.FsByteReaderSize(id);Assert(Result.IsOk(result));return Result.UnwrapOr(result,-1 as int64);}
+fn Read(id:int64,offset:int64,length:int64)->bytes{const result=Sys.FsReadByteReaderRange(id,offset,length);Assert(Result.IsOk(result));return Result.UnwrapOr(result,b"");}
+fn Close(id:int64){const result=Sys.FsCloseByteReader(id);Assert(Result.IsOk(result)&&Result.UnwrapOr(result,false));}
+fn ErrorSize(id:int64,kind:string){const result=Sys.FsByteReaderSize(id);Assert(!Result.IsOk(result));AssertEq(Result.ErrorOr(result,""),kind);}
+fn ErrorRead(id:int64,offset:int64,length:int64,kind:string){const result=Sys.FsReadByteReaderRange(id,offset,length);Assert(!Result.IsOk(result));AssertEq(Result.ErrorOr(result,""),kind);}
+fn main(){
+    const args=os.args();Assert(args.Len()>=1);const root=args.Get(0);Ok(Sys.FsSetRoot(root));
+    Ok(Sys.FsGrant("delete"));
+    const bytes=Bytes.New(5);bytes[0]=0;bytes[1]=255;bytes[2]=1;bytes[3]=2;bytes[4]=3;Ok(Sys.FsWriteByteBuf("asset.bin",bytes));
+    const old=Open("asset.bin");AssertEq(Size(old),5);
+    const first=Read(old,0,2);AssertEq(first.Len(),2);AssertEq(first[0],0);AssertEq(first[1],255);
+    Ok(Sys.FsRename("asset.bin","old.bin"));Ok(Sys.FsWriteByteBuf("asset.bin",b"new"));
+    const newer=Open("asset.bin");Assert(newer>old);AssertEq(Size(newer),3);
+    const oldTail=Read(old,2,9);AssertEq(oldTail.Len(),3);AssertEq(oldTail[0],1);AssertEq(oldTail[1],2);AssertEq(oldTail[2],3);
+    AssertEq(Read(newer,0,10).AsString(),"new");AssertEq(Read(old,4294967296,1).Len(),0);
+    AssertEq(Read(old,0,0).Len(),0);
+    // Same held inode content mutation is explicitly not a snapshot.
+    Ok(Sys.FsWriteByteBuf("old.bin",b"x"));AssertEq(Size(old),1);AssertEq(Read(old,0,10).AsString(),"x");
+    ErrorRead(old,-1,1,"InvalidRange");ErrorRead(old,0,1048577,"InvalidRange");ErrorRead(old,9223372036854775807,1,"InvalidRange");
+    Close(old);ErrorSize(old,"InvalidHandle");ErrorRead(old,0,1,"InvalidHandle");
+    const stale=Sys.FsCloseByteReader(old);AssertEq(Result.ErrorOr(stale,""),"InvalidHandle");
+    const legacy=Sys.FsOpenReader("asset.bin");Ok(legacy);const legacyId=Json.AsI64(Json.Get(legacy,"value"));ErrorSize(legacyId,"InvalidHandle");Ok(Sys.FsClose(legacyId));
+    const link=Sys.FsOpenByteReader("link.bin");Assert(!Result.IsOk(link));const missing=Sys.FsOpenByteReader("missing.bin");Assert(!Result.IsOk(missing));const directory=Sys.FsOpenByteReader("child");Assert(!Result.IsOk(directory));
+    const readers:List<int64> =List.New();for i in 0..63{readers.Push(Open("asset.bin"));}
+    const cap=Sys.FsOpenByteReader("asset.bin");AssertEq(Result.ErrorOr(cap,""),"CapacityExceeded");
+    const retired=readers.Get(0);Close(retired);const fresh=Open("asset.bin");Assert(fresh>readers.Get(62));ErrorSize(retired,"InvalidHandle");Close(fresh);
+    for i in 1..63{Close(readers.Get(i));}
+    // Read grant is current, but close is always available for cleanup.
+    Ok(Sys.FsRevoke("read"));ErrorSize(newer,"PermissionDenied");ErrorRead(newer,0,1,"PermissionDenied");Close(newer);Ok(Sys.FsGrant("read"));
+    const beforeRoot=Open("asset.bin");
+    const failedRoot=Sys.FsSetRoot(root+"/missing-root");Assert(!Json.AsBool(Json.Get(failedRoot,"ok")));AssertEq(Size(beforeRoot),3);
+    Ok(Sys.FsSetRoot(root+"/child"));ErrorSize(beforeRoot,"InvalidHandle");ErrorRead(beforeRoot,0,1,"InvalidHandle");AssertEq(Result.ErrorOr(Sys.FsCloseByteReader(beforeRoot),""),"InvalidHandle");
+    const afterRoot=Open("inside.bin");Assert(afterRoot>beforeRoot);AssertEq(Read(afterRoot,0,10).AsString(),"inside");Close(afterRoot);
+    Io.Println("checked held reader binary/rename/truncate/stale/cap/legacy/current grants/root invalidation PASS");
+}

@@ -1,0 +1,2 @@
+fn Bad(handle:int32)->Result<int64,string>{return Sys.FsByteReaderSize(handle);}
+fn main(){}

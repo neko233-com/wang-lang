@@ -444,6 +444,23 @@ pub fn read_byte_range(path: string, offset: int64, max_bytes: int64) -> Result<
     return Sys.FsReadByteRange(path, offset, max_bytes);
 }
 
+/// Open a checked held regular binary reader. Caller must close it.
+pub fn open_byte_reader(path: string) -> Result<int64, string> {
+    return Sys.FsOpenByteReader(path);
+}
+/// Current size of the same held descriptor, not a mutable-content snapshot.
+pub fn byte_reader_size(handle: int64) -> Result<int64, string> {
+    return Sys.FsByteReaderSize(handle);
+}
+/// Explicit offset, at most 1 MiB independent raw bytes; no pathname reopen.
+pub fn read_byte_reader_range(handle: int64, offset: int64, max_bytes: int64) -> Result<bytes, string> {
+    return Sys.FsReadByteReaderRange(handle, offset, max_bytes);
+}
+/// Invalidate and close a held reader; stale tokens fail.
+pub fn close_byte_reader(handle: int64) -> Result<bool, string> {
+    return Sys.FsCloseByteReader(handle);
+}
+
 pub fn write_byte_buf(path: string, data: bytes) -> void {
     expect_ok(Sys.FsWriteByteBuf(path, data));
 }

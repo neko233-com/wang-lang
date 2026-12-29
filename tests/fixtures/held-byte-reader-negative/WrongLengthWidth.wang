@@ -1,0 +1,2 @@
+fn Bad(handle:int64,length:uint64)->Result<bytes,string>{return Sys.FsReadByteReaderRange(handle,0,length);}
+fn main(){}

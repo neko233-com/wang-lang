@@ -973,7 +973,7 @@ impl Lib2Image {
         // a checked source call requires. Admission then enforces host/profile.
         if lib.code.methods.iter().flat_map(|method| &method.code).any(|instruction| {
             instruction.op == crate::hybrid::bytecode::Op::CallBuiltin
-                && instruction.imm == crate::hybrid::bytecode::BUILTIN_FS_READ_BYTE_RANGE
+                && matches!(instruction.imm, crate::hybrid::bytecode::BUILTIN_FS_READ_BYTE_RANGE | crate::hybrid::bytecode::BUILTIN_FS_OPEN_BYTE_READER | crate::hybrid::bytecode::BUILTIN_FS_BYTE_READER_SIZE | crate::hybrid::bytecode::BUILTIN_FS_READ_BYTE_READER_RANGE | crate::hybrid::bytecode::BUILTIN_FS_CLOSE_BYTE_READER)
         }) && !lib.required_capabilities.iter().any(|cap| cap == "Sys") {
             return Err(Lib2Error::InvalidCapabilities("raw file range requires declared Sys capability".into()));
         }

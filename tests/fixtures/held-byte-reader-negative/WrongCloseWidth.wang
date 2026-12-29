@@ -1,0 +1,2 @@
+fn Bad(handle:int32)->Result<bool,string>{return Sys.FsCloseByteReader(handle);}
+fn main(){}
