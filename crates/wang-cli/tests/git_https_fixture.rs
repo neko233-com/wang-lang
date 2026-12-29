@@ -13,7 +13,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc,
     },
     thread,
@@ -62,6 +62,7 @@ struct Server {
     port: u16,
     stop: Arc<AtomicBool>,
     thread: Option<thread::JoinHandle<()>>,
+    auth_denials: Arc<AtomicUsize>,
 }
 
 impl Drop for Server {
@@ -183,6 +184,10 @@ fn handle_request(
 }
 
 fn start_server(root: PathBuf) -> Server {
+    start_server_with_auth(root, Arc::new(AtomicBool::new(false)))
+}
+
+fn start_server_with_auth(root: PathBuf, require_auth: Arc<AtomicBool>) -> Server {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let cert = CertificateDer::from(SERVER_DER.to_vec());
     let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(SERVER_KEY_DER.to_vec()));
@@ -200,6 +205,8 @@ fn start_server(root: PathBuf) -> Server {
     let port = listener.local_addr().unwrap().port();
     let stop = Arc::new(AtomicBool::new(false));
     let stop_thread = Arc::clone(&stop);
+    let auth_denials = Arc::new(AtomicUsize::new(0));
+    let denial_count = Arc::clone(&auth_denials);
     let thread = thread::spawn(move || {
         while !stop_thread.load(Ordering::SeqCst) {
             let (tcp, _) = match listener.accept() {
@@ -216,13 +223,22 @@ fn start_server(root: PathBuf) -> Server {
             let Ok(conn) = rustls::ServerConnection::new(Arc::clone(&config)) else { continue };
             let mut stream = rustls::StreamOwned::new(conn, tcp);
             let Some((method, target, headers, body)) = read_request(&mut stream) else { continue };
+            // Synthetic fixture credential only. Never log Authorization headers.
+            if require_auth.load(Ordering::SeqCst)
+                && headers.get("authorization").map(String::as_str) != Some("Basic Zml4dHVyZTp3YW5nLWZpeHR1cmUtc2VjcmV0")
+            {
+                denial_count.fetch_add(1, Ordering::SeqCst);
+                let _ = stream.write_all(b"HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"fixture\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                let _ = stream.flush();
+                continue;
+            }
             let Ok((response_head, response_body)) = handle_request(&root, &method, &target, &headers, &body) else { continue };
             let _ = stream.write_all(response_head.as_bytes());
             let _ = stream.write_all(&response_body);
             let _ = stream.flush();
         }
     });
-    Server { port, stop, thread: Some(thread) }
+    Server { port, stop, thread: Some(thread), auth_denials }
 }
 
 fn wang(app: &Path, home: &Path, extra_env: &[(&str, &str)], args: &[&str]) -> Output {
@@ -634,4 +650,87 @@ fn https_subpackage_first_install_and_offline_lock_reuse() {
     assert_eq!(fs::read(app.join("wang.lock")).unwrap(), lock);
     let check = wang(&app, &home, &[("GIT_ALLOW_PROTOCOL", "none")], &["check", "."]);
     assert!(check.status.success(), "{check:?}");
+}
+
+#[test]
+fn private_https_auth_denial_preserves_lock_and_ignores_inherited_git_config() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let scratch = Scratch::new();
+    fs::write(scratch.0.join("empty.gitconfig"), "").unwrap();
+    let origin = scratch.0.join("origin");
+    fs::create_dir_all(&origin).unwrap();
+    git(&scratch.0, &["init", "-q", "--initial-branch=main", "--template=", origin.to_str().unwrap()]);
+    fs::write(origin.join("wang.toml"), "[package]\nname='library'\nentry='lib.wang'\n").unwrap();
+    fs::write(origin.join("lib.wang"), "pub fn answer() -> int { return 7; }\n").unwrap();
+    git(&origin, &["add", "wang.toml", "lib.wang"]);
+    git(&origin, &["commit", "-qm", "v1"]);
+    let served = scratch.0.join("served");
+    fs::create_dir_all(&served).unwrap();
+    let bare = served.join("repo.git");
+    git(&scratch.0, &["clone", "-q", "--bare", origin.to_str().unwrap(), bare.to_str().unwrap()]);
+    let private = Arc::new(AtomicBool::new(true));
+    let server = start_server_with_auth(served, Arc::clone(&private));
+    let ca = scratch.0.join("ca.pem");
+    fs::write(&ca, CA_PEM).unwrap();
+    let url = format!("https://127.0.0.1:{}/repo.git", server.port);
+    let app = scratch.0.join("app");
+    let home = scratch.0.join("home");
+    write_app(&app, &url);
+
+    // No user keychain/helper is consulted. The fixture deliberately supplies
+    // synthetic inherited credentials via untrusted configuration and askpass.
+    // The Wang subprocess must scrub these, refuse non-interactively, and
+    // preserve existing state instead of leaking the credentials in errors.
+    let marker = scratch.0.join("helper-ran");
+    let helper = scratch.0.join("askpass.sh");
+    fs::write(&helper, "#!/bin/sh\nprintf 'ran' > \"$WANG_FIXTURE_MARKER\"\nprintf 'username=fixture\\npassword=wang-fixture-secret\\n'\n").unwrap();
+    fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+    let config = scratch.0.join("inherited.gitconfig");
+    fs::write(&config, "[http]\nextraHeader = Authorization: Basic Zml4dHVyZTp3YW5nLWZpeHR1cmUtc2VjcmV0\n").unwrap();
+    let extra = [
+        ("GIT_ALLOW_PROTOCOL", "https"),
+        ("GIT_SSL_CAINFO", ca.to_str().unwrap()),
+        ("GIT_CONFIG_GLOBAL", config.to_str().unwrap()),
+        ("GIT_CONFIG_COUNT", "1"),
+        ("GIT_CONFIG_KEY_0", "http.extraHeader"),
+        ("GIT_CONFIG_VALUE_0", "Authorization: Basic Zml4dHVyZTp3YW5nLWZpeHR1cmUtc2VjcmV0"),
+        ("GIT_ASKPASS", helper.to_str().unwrap()),
+        ("SSH_ASKPASS", helper.to_str().unwrap()),
+        ("WANG_FIXTURE_MARKER", marker.to_str().unwrap()),
+    ];
+    let verify_denial = |output: Output| {
+        assert!(!output.status.success(), "{output:?}");
+        for bytes in [&output.stdout, &output.stderr] {
+            let text = String::from_utf8_lossy(bytes);
+            assert!(!text.contains("wang-fixture-secret"));
+            assert!(!text.contains("Zml4dHVyZTp3YW5nLWZpeHR1cmUtc2VjcmV0"));
+        }
+        assert!(!marker.exists(), "untrusted inherited askpass executed");
+    };
+    verify_denial(wang(&app, &home, &extra, &["get", ".", "--update"]));
+    assert!(!app.join("wang.lock").exists(), "authentication denial wrote a new lock");
+    let cold_denials = server.auth_denials.load(Ordering::SeqCst);
+    assert!(cold_denials > 0, "server never returned an authentication challenge");
+
+    // Public baseline creates an actual lock; the same origin then becomes
+    // private while publishing a new commit. Denied update cannot move the pin.
+    private.store(false, Ordering::SeqCst);
+    let ordinary = [("GIT_ALLOW_PROTOCOL", "https"), ("GIT_SSL_CAINFO", ca.to_str().unwrap())];
+    let initial = wang(&app, &home, &ordinary, &["get", ".", "--update"]);
+    assert!(initial.status.success(), "{initial:?}");
+    let lock = fs::read(app.join("wang.lock")).unwrap();
+    let source = fs::read(app.join("wang.toml")).unwrap();
+    fs::write(origin.join("lib.wang"), "pub fn answer() -> int { return 9; }\n").unwrap();
+    git(&origin, &["add", "lib.wang"]);
+    git(&origin, &["commit", "-qm", "v2"]);
+    git(&scratch.0, &["--git-dir", bare.to_str().unwrap(), "fetch", "-q", "--no-tags", "origin", "+refs/heads/main:refs/heads/main"]);
+    private.store(true, Ordering::SeqCst);
+    verify_denial(wang(&app, &home, &extra, &["get", ".", "--update"]));
+    assert!(server.auth_denials.load(Ordering::SeqCst) > cold_denials);
+    assert_eq!(fs::read(app.join("wang.lock")).unwrap(), lock);
+    assert_eq!(fs::read(app.join("wang.toml")).unwrap(), source);
+    let offline = wang(&app, &home, &[("GIT_ALLOW_PROTOCOL", "none")], &["run", "main.wang"]);
+    assert!(offline.status.success(), "{offline:?}");
+    assert_eq!(offline.stdout, b"7\n");
 }
