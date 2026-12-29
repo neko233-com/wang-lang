@@ -2101,3 +2101,30 @@ fn main() {
 "#).unwrap();
     compare_vm_archive_native(dir, b"bigint bounded\n");
 }
+
+#[test]
+fn csv_bounded_export_contract_runs_vm_archive_native() {
+    let scratch = AppScratch(scratch("csv-bounded-export"));
+    let dir = &scratch.0;
+    std::fs::write(dir.join("main.wang"), r#"
+import csvstream;
+fn main() {
+    const rows: List<csvstream.Row> = List.New();
+    const fields: List<string> = List.New();
+    fields.Push("\"🧾\r\n");
+    fields.Push("中");
+    rows.Push(new csvstream.Row { fields: fields });
+    const empty: List<string> = List.New();
+    empty.Push("");
+    rows.Push(new csvstream.Row { fields: empty });
+    const accepted = csvstream.try_encode_rows_limited(rows, "界", 2, 2, 17);
+    Assert(accepted.ok && accepted.chars == 17 && accepted.text == csvstream.encode_rows(rows, "界"));
+    const refused = csvstream.try_encode_rows_limited(rows, "界", 2, 2, 16);
+    Assert(!refused.ok && refused.code == "output_limit" && refused.record == 2 && refused.text == "");
+    Assert(csvstream.try_encode_rows_limited(rows, "\r", 2, 2, 17).code == "invalid_delimiter");
+    Assert(csvstream.try_encode_rows_limited(rows, ",", 1, 2, 17).code == "record_limit");
+    Io.Println("csv bounded export");
+}
+"#).unwrap();
+    compare_vm_archive_native(dir, b"csv bounded export\n");
+}

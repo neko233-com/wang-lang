@@ -8,6 +8,8 @@
 
 ### Added
 
+- `csvstream.try_encode_rows_limited` provides recoverable whole-page scalar budget admission, rejects invalid rows and limits without partial text, and preserves previous CSV formatting.
+
 - `bigint.try_multiply_limited` and `bigint.try_div_rem_limited` provide recoverable bounded exact arithmetic, rejecting malformed operands, zero division and configured work/input limits without partial results.
 
 - `uri.origin` and `uri.same_origin` provide bounded canonical textual HTTP/S origin comparison, including numeric/default ports, validated IPv6 spellings, and explicit ambiguous numeric host refusal. They do not perform DNS or authorize a network destination.

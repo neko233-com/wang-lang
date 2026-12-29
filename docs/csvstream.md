@@ -95,3 +95,14 @@ fn main() {
 同一份 [Wang 源码](../crates/wang-core/stdlib/CsvStream.wang) 使用列表、字符串和 Panic，没有其他包依赖、全局初始化副作用、反射根、文件或网络权限。未导入不进入应用模块图；这不代表 VM 宿主或原生链接符号已裁净。整体验收与其他平台验证另计。
 
 读取器每个字符处理一次，以列表拼接字段；通过单块预算检查后会将该块拆为字符列表，因此峰值还取决于块大小和本次交付的行。请限制单块文本大小。整段 `parse` 会保留整个输入的拆分和结果，不等于恒定内存的文件读取。见[订单报表](../examples/order_report/README.md)和[边界用例](../crates/wang-core/stdlib/tests/CsvStream.test.wang)。
+
+## Recoverable bounded export pages
+
+`try_encode_rows_limited(rows, delimiter, max_records, max_columns, max_chars) -> EncodeResult` validates a caller-owned page before constructing encoded records. Use successive bounded pages for bulk export rather than passing an unbounded whole table. It shares the previous single-row scalar-size admission logic and preserves all existing quoting, escaped quote and CRLF rules.
+
+- Limits: max_records and max_chars must be nonnegative, max_columns positive. Empty pages are valid even with zero record/character budget; empty individual rows are refused. Invalid delimiter and limit return `invalid_delimiter` or `invalid_limit`; caller record budget is checked before enumerating.
+- The output character budget is Unicode scalar count (not UTF-8 bytes), including each row's CRLF, inter-field delimiters, enclosing quotes, and doubled quote escapes. Division-based field-count admission prevents an int32 overflow before computing fixed overhead. Exact limit is accepted. If a row does not fit the remaining budget the entire page is refused, without truncation or partial text.
+- `EncodeResult` reports `ok`, `code`, `record`, `chars`, `text`. Failures return empty text and zero chars: `record_limit`, `column_limit`, `empty_record` or `output_limit` in addition to invalid configuration codes. The record number is one-based for a row-local failure and zero for global failure or success. Successful output is identical to `encode_rows`, with empty code.
+- Inputs are not mutated. Callers must retain single ownership of the page during preflight and render. Preflight can allocate temporary strings to count escapes, and successful rendering allocates full page text; this is not a constant-memory, zero-copy or byte-size guarantee. Bound the input page and underlying I/O separately. Formula-looking text is preserved literally; this is not spreadsheet injection prevention.
+
+Focused Mac arm64 receipt: embedded CSV VM/native passed 17/17 each, including tiny max-int32 budget and exact multiline Unicode/quote overhead; actual CLI fixture passed source VM, WBC archive and native execution. No cross-platform/constant-memory claim.

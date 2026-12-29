@@ -306,3 +306,61 @@ fn csv_output_budget_empty_field_and_quote_only() {
     AssertEq(csvstream.encode_row_limited(["", ""], ",", 6), "");
     AssertEq(csvstream.encode_row_limited(["", ""], ",", 7), "\"\",\"\"\r\n");
 }
+
+@Test
+fn CsvBoundedExportAdmitsWholePageAndExactScalarCost() {
+    const rows: List<csvstream.Row> = List.New();
+    const first: List<string> = List.New();
+    first.Push("\"🧾\r\n");
+    first.Push("中");
+    rows.Push(new csvstream.Row { fields: first });
+    const second: List<string> = List.New();
+    second.Push("");
+    rows.Push(new csvstream.Row { fields: second });
+    const expected = csvstream.encode_rows(rows, "界");
+    AssertEq(expected, "\"\"\"🧾\r\n\"界\"中\"\r\n\"\"\r\n");
+    AssertEq(expected.Len(), 17);
+    const ok = csvstream.try_encode_rows_limited(rows, "界", 2, 2, 17);
+    Assert(ok.ok);
+    AssertEq(ok.text, expected);
+    AssertEq(ok.chars, 17);
+    AssertEq(ok.record, 0);
+    const widest = csvstream.try_encode_rows_limited(rows, "界", 2147483647, 2147483647, 2147483647);
+    Assert(widest.ok);
+    AssertEq(widest.chars, 17);
+    AssertEq(widest.text, expected);
+    const fail = csvstream.try_encode_rows_limited(rows, "界", 2, 2, 16);
+    Assert(!fail.ok);
+    AssertEq(fail.code, "output_limit");
+    AssertEq(fail.record, 2);
+    AssertEq(fail.chars, 0);
+    AssertEq(fail.text, "");
+    AssertEq(rows.Get(0).fields.Get(0), "\"🧾\r\n");
+    AssertEq(csvstream.try_encode_rows_limited(rows, "界", 1, 2, 17).code, "record_limit");
+    AssertEq(csvstream.try_encode_rows_limited(rows, "界", 2, 1, 17).code, "column_limit");
+    const back = csvstream.parse(ok.text, "界", 2, 17, 2);
+    Assert(back.ok);
+    AssertEq(back.rows.Get(0).fields.Get(0), "\"🧾\r\n");
+}
+
+@Test
+fn CsvBoundedExportRejectsBadStructureWithoutLegacyTraps() {
+    const rows: List<csvstream.Row> = List.New();
+    Assert(csvstream.try_encode_rows_limited(rows, ",", 0, 1, 0).ok);
+    AssertEq(csvstream.try_encode_rows_limited(rows, "", 0, 1, 0).code, "invalid_delimiter");
+    AssertEq(csvstream.try_encode_rows_limited(rows, "\r", 0, 1, 0).code, "invalid_delimiter");
+    AssertEq(csvstream.try_encode_rows_limited(rows, "\u{feff}", 0, 1, 0).code, "invalid_delimiter");
+    AssertEq(csvstream.try_encode_rows_limited(rows, ",", -1, 1, 0).code, "invalid_limit");
+    AssertEq(csvstream.try_encode_rows_limited(rows, ",", 1, 0, 0).code, "invalid_limit");
+    AssertEq(csvstream.try_encode_rows_limited(rows, ",", 1, 1, -1).code, "invalid_limit");
+    const fields: List<string> = List.New();
+    fields.Push("=1+1");
+    rows.Push(new csvstream.Row { fields: fields });
+    AssertEq(csvstream.try_encode_rows_limited(rows, ",", 1, 1, 8).text, "\"=1+1\"\r\n");
+    rows.Push(new csvstream.Row { fields: List.New() });
+    const bad = csvstream.try_encode_rows_limited(rows, ",", 2, 1, 12);
+    Assert(!bad.ok);
+    AssertEq(bad.code, "empty_record");
+    AssertEq(bad.record, 2);
+    AssertEq(bad.text, "");
+}
