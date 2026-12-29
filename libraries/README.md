@@ -317,3 +317,27 @@ failure and explicitly sensitive redacted diagnostics (4/4 new VM/native,
 startup-style example ran, 13 bilingual generated API rows). Tests used
 synthetic values only; no actual OS environment, credential, deployment or
 other platform acceptance. Current pin 456e5a3 is a main snapshot, not a tag.
+
+### Redis strict ownership and multi-module jobs follow-up (2026-12-29)
+
+[wang-redis c9b0811](https://github.com/neko233-com/wang-redis/commit/c9b0811202bae01f45d86691a7221a3214296a75)
+constructs replies from local owned storage and moves reader/poll mutation
+into owner methods. Strict single-owner wang check and 14/14 VM/native;
+actual disposable Redis8 pipeline fixture reran VM/native, no ownership bypass.
+
+[wang-jobs 26913af](https://github.com/neko233-com/wang-jobs/commit/26913afa6eddbb5e1948a060f8a24b32a8d60e8f)
+adds independent opt-in redis/ package with its own manifest/lock (Redis
+c9b0811). Fresh remote Git subpackage consumer installed that exact commit,
+produced v3 lock containing subdir redis and transitive exact c9b0811, strict
+check plus VM/native AOT smoke passed. Root dependency-free manifest unchanged.
+[62a7dcb](https://github.com/neko233-com/wang-jobs/commit/62a7dcb2f8dec092fb6c711ae57c3af537caf548)
+extends current-token nack/renew and terminal forget. Subpackage strict
+ownership check, 2/2 local VM/native, two actual tiny PID-verified Redis8.0.2
+fixtures VM/native each validated competing independent workers one winner,
+expiry/retry and attempts, exact fence above 2^53, corruption rejection,
+renewal/stale tokens and terminal capacity release/key reuse. Child bilingual
+HTML seven functions generated. Root 7/7 earlier in-memory receipt remains
+separate; catalog count 7 is for the root suite only. Source snapshot pin
+62a7dcb contains both modules. Exact service and temporary output removed;
+shared dependency cache retained. No cluster/consensus, durable delivery or
+crash-restart, TLS, external service, full-platform or production claim.

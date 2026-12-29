@@ -353,8 +353,8 @@
       "status": "implemented",
       "aot": "partial",
       "tests": 14,
-      "description": "RESP2 client, bounded deadline pipeline with ordered outcomes, single-primary lease/fencing/idempotency; real Redis 8.0.2 VM/native fixture; no TLS, cluster or automatic failover",
-      "published_main": "df808e42eb3d4cf064dd02a1d28b63099f84428d",
+      "description": "Ownership-safe RESP2 client, bounded deadline pipeline and single-primary leases/fencing/idempotency; real Redis8 VM/native fixtures, no TLS or cluster/failover",
+      "published_main": "c9b0811202bae01f45d86691a7221a3214296a75",
       "local_only": false
     },
     {
@@ -781,12 +781,12 @@
       "path": "libraries/wang-jobs",
       "remote": "https://github.com/neko233-com/wang-jobs.git",
       "tag": null,
-      "published_main": "dffe464d843431ff461396d123cc2dc33677598a",
+      "published_main": "62a7dcb2f8dec092fb6c711ae57c3af537caf548",
       "local_only": false,
       "status": "partial",
       "aot": "partial",
       "tests": 7,
-      "description": "Single-owner memory queue with lease heartbeat, fencing tokens, idempotency and retry limits; no durable/distributed scheduler"
+      "description": "Single-owner in-memory scheduler and independent opt-in redis/ Git subpackage: atomic delayed jobs, fencing, ack/nack/renew/forget, real single-primary Redis tests; no cluster or durable delivery guarantee"
     },
     {
       "name": "wang-ai",
