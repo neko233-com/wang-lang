@@ -2,6 +2,12 @@
 
 Five existing standalone SIMD main probes now satisfy strict ownership. The canonical float32, raw bits and lane permutation fixtures use explicit `var bytes` for in-place little-endian word writes. The float and integer tail probes use a separate fresh owned marker buffer for eager argument order; direct operations on the original source/destination independently verify value detachment, exact same-owner bytes, zero-filled inactive lanes and preserved sentinel/guard bytes. No borrowed buffer is returned, no destination is silently copied, and the original expected output/assertions remain. The previous five sources were strictly rejected by `E_BORROW_WRITE` (both tails also `E_BORROW_ESCAPE`).
 
+## Optional byte-scan acceleration
+
+This switch applies to builds from main after 1.0.10. Byte search and UTF-8 counting automatically select supported SIMD paths. Set `WANG_SIMD=off` before starting the VM or a newly built hosted native program to use scalar loops. A new process with the variable unset or set to `auto` restores capability detection. `on`, `true`, `yes`, and `1` also request automatic detection. Unknown settings select scalar code. The process caches its choice. A setting cannot enable instructions outside the target baseline and runtime CPU checks.
+
+This policy covers optional runtime optimizations. Explicit `Simd.*` operations still use their declared backend contracts. Code intended for other targets needs a scalar implementation when their backend lacks the operation. BlackEngine applies the same opt-out to its optional decompression and texture upload loops.
+
 ## Reproduce
 
 - POSIX: `python3 scripts/verify-simd-corpus.py --compiler /absolute/wang --compiler-sha256 EXACT_SHA256`. The harness copies the exact five bodies, changes only each main into a test entry, verifies strict and executes bounded VM/WBC/native groups. Complete WBC only; compare exact output and identity. Default requires native success, not an empty or unsupported test. The separate `--expect-limited-hosted` flag verifies the current known explicit native refusal, reports zero native passes and is not a native acceptance gate.

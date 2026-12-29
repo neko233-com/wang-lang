@@ -1,7 +1,68 @@
 //! Small SIMD byte-search helpers shared by string builtins.
 //!
 //! AVX2/SSE2 on x86_64 and NEON on aarch64 accelerate the common byte scan and
-//! UTF-8 scalar count. Everything falls back to a scalar loop elsewhere.
+//! UTF-8 scalar count. WANG_SIMD is sampled on the first vector-sized scan;
+//! it can disable accelerated paths but cannot override hardware detection.
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Backend {
+    Scalar,
+    #[cfg(target_arch = "x86_64")]
+    Avx2,
+    #[cfg(target_arch = "x86_64")]
+    Sse2,
+    #[cfg(target_arch = "aarch64")]
+    Neon,
+}
+
+#[cfg(any(test, target_arch = "x86_64", target_arch = "aarch64"))]
+fn detect_backend() -> Backend {
+    #[cfg(target_arch = "x86_64")]
+    {
+        if std::arch::is_x86_feature_detected!("avx2") {
+            return Backend::Avx2;
+        }
+        if std::arch::is_x86_feature_detected!("sse2") {
+            return Backend::Sse2;
+        }
+    }
+    #[cfg(target_arch = "aarch64")]
+    if std::arch::is_aarch64_feature_detected!("neon") {
+        return Backend::Neon;
+    }
+    Backend::Scalar
+}
+
+#[cfg(any(test, target_arch = "x86_64", target_arch = "aarch64"))]
+fn choose_backend(setting: Option<&std::ffi::OsStr>, detect: impl FnOnce() -> Backend) -> Backend {
+    // An absent or empty setting means auto. Off, 0, false, no, disabled,
+    // scalar and unknown or malformed values all select the scalar path.
+    if let Some(value) = setting {
+        let Some(mode) = value.to_str() else { return Backend::Scalar };
+        let mode = mode.trim_ascii();
+        if !["", "auto", "on", "1", "true", "yes"].iter().any(|s| mode.eq_ignore_ascii_case(s)) {
+            return Backend::Scalar;
+        }
+    }
+    detect()
+}
+
+#[inline]
+fn backend(len: usize) -> Backend {
+    if len < 16 {
+        return Backend::Scalar;
+    }
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+    {
+        static BACKEND: std::sync::OnceLock<Backend> = std::sync::OnceLock::new();
+        *BACKEND.get_or_init(|| choose_backend(std::env::var_os("WANG_SIMD").as_deref(), detect_backend))
+    }
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    {
+        // No environment access or SIMD imports on unsupported targets, including Wasm.
+        Backend::Scalar
+    }
+}
 
 #[inline]
 fn count_utf8_scalar(bytes: &[u8]) -> usize {
@@ -73,21 +134,16 @@ unsafe fn count_utf8_neon(bytes: &[u8]) -> usize {
 
 #[inline]
 pub fn count_utf8_chars(bytes: &[u8]) -> usize {
-    #[cfg(target_arch = "x86_64")]
-    {
-        if std::arch::is_x86_feature_detected!("avx2") {
-            return unsafe { count_utf8_avx2(bytes) };
-        }
-        if std::arch::is_x86_feature_detected!("sse2") {
-            return unsafe { count_utf8_sse2(bytes) };
-        }
+    // SAFETY: only detect_backend can select a vector path for this process.
+    match backend(bytes.len()) {
+        Backend::Scalar => count_utf8_scalar(bytes),
+        #[cfg(target_arch = "x86_64")]
+        Backend::Avx2 => unsafe { count_utf8_avx2(bytes) },
+        #[cfg(target_arch = "x86_64")]
+        Backend::Sse2 => unsafe { count_utf8_sse2(bytes) },
+        #[cfg(target_arch = "aarch64")]
+        Backend::Neon => unsafe { count_utf8_neon(bytes) },
     }
-    #[cfg(target_arch = "aarch64")]
-    {
-        return unsafe { count_utf8_neon(bytes) };
-    }
-    #[allow(unreachable_code)]
-    count_utf8_scalar(bytes)
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -179,21 +235,16 @@ fn find_byte_scalar(hay: &[u8], needle: u8) -> Option<usize> {
 
 #[inline]
 pub fn find_byte(hay: &[u8], needle: u8) -> Option<usize> {
-    #[cfg(target_arch = "x86_64")]
-    {
-        if std::arch::is_x86_feature_detected!("avx2") {
-            return unsafe { find_byte_avx2(hay, needle) };
-        }
-        if std::arch::is_x86_feature_detected!("sse2") {
-            return unsafe { find_byte_sse2(hay, needle) };
-        }
+    // SAFETY: only detect_backend can select a vector path for this process.
+    match backend(hay.len()) {
+        Backend::Scalar => find_byte_scalar(hay, needle),
+        #[cfg(target_arch = "x86_64")]
+        Backend::Avx2 => unsafe { find_byte_avx2(hay, needle) },
+        #[cfg(target_arch = "x86_64")]
+        Backend::Sse2 => unsafe { find_byte_sse2(hay, needle) },
+        #[cfg(target_arch = "aarch64")]
+        Backend::Neon => unsafe { find_byte_neon(hay, needle) },
     }
-    #[cfg(target_arch = "aarch64")]
-    {
-        return unsafe { find_byte_neon(hay, needle) };
-    }
-    #[allow(unreachable_code)]
-    find_byte_scalar(hay, needle)
 }
 
 /// Byte offset of the first occurrence of `needle` in `hay`.
@@ -224,6 +275,52 @@ pub fn find_subslice(hay: &[u8], needle: &[u8]) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn configuration_never_forces_an_unsupported_backend() {
+        use std::ffi::OsStr;
+
+        let available = detect_backend();
+        assert_eq!(choose_backend(None, detect_backend), available);
+        for value in ["", "  ", "auto", "On", "1", "TRUE", "\tyEs\n"] {
+            let setting = Some(OsStr::new(value));
+            assert_eq!(choose_backend(setting, detect_backend), available);
+            assert_eq!(choose_backend(setting, || Backend::Scalar), Backend::Scalar);
+        }
+        for value in ["off", "0", "FALSE", "No", "disabled", " scalar ", "avx2", "-1", "tru", "on!"] {
+            let selected = choose_backend(Some(OsStr::new(value)), || panic!("unexpected CPU probe"));
+            assert_eq!(selected, Backend::Scalar);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            let invalid = OsStr::from_bytes(&[0xff]);
+            assert_eq!(choose_backend(Some(invalid), detect_backend), Backend::Scalar);
+        }
+    }
+
+    #[test]
+    fn process_dispatch_matches_scalar_for_unaligned_inputs_and_tails() {
+        let selected = choose_backend(std::env::var_os("WANG_SIMD").as_deref(), detect_backend);
+        assert_eq!(backend(15), Backend::Scalar);
+        assert_eq!(backend(16), selected);
+        assert_eq!(backend(32), selected);
+
+        let data = "中文🦀 A\u{0}Ωz".repeat(10);
+        for offset in 0..32 {
+            for len in 0..=96 {
+                let hay = &data.as_bytes()[offset..offset + len];
+                assert_eq!(count_utf8_chars(hay), count_utf8_scalar(hay));
+                for needle in [0, b'A', 0x80, 0xe4, 0xf0, 0xff] {
+                    assert_eq!(find_byte(hay, needle), find_byte_scalar(hay, needle));
+                }
+                for needle in [&b"A\0"[..], "文🦀".as_bytes(), b"Az"] {
+                    let expected = hay.windows(needle.len()).position(|window| window == needle);
+                    assert_eq!(find_subslice(hay, needle), expected);
+                }
+            }
+        }
+    }
 
     #[test]
     fn utf8_char_counts_match_scalar() {

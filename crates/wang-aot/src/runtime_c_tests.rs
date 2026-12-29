@@ -286,6 +286,14 @@ static void rc_view_stale_contracts(void) {
 }
 
 int main(void) {
+    const char *expect = getenv("WANG_TEST_SIMD");
+    if (expect) {
+#if defined(T_HAVE_SSE2) || defined(T_HAVE_NEON)
+        rc_check(t_simd_enabled() == (*expect == '1'), "SIMD host setting");
+#else
+        rc_check(!t_simd_enabled(), "no vector baseline");
+#endif
+    }
     rc_utf8_contracts();
     rc_json_contracts();
     rc_atomic_contracts();
@@ -367,7 +375,11 @@ fn build_and_run(scalar_only: bool) {
     }
     run(&mut link, "link runtime C contract harness");
 
-    let stdout = run(&mut Command::new(&exe), "run runtime C contract harness");
+    for (value, expected) in [("off", "0"), (" 0", "0"), ("invalid", "0"), (" On ", "1"), ("auto", "1")] {
+        run(Command::new(&exe).env("WANG_SIMD", value).env("WANG_TEST_SIMD", expected),
+            "run configured runtime C contract harness");
+    }
+    let stdout = run(Command::new(&exe).env_remove("WANG_SIMD").env("WANG_TEST_SIMD", "1"), "run runtime C contract harness");
     assert!(
         stdout.contains("runtime c contracts ok"),
         "missing harness receipt: {stdout:?}"

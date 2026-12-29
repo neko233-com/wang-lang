@@ -2763,8 +2763,8 @@ static int64_t t_slen(TWangStr *s) { return s == 0 ? 0 : (int64_t)s->len; }
    malloc.h). Keep the portable scalar path there; GCC/Clang and NEON targets
    still use the SIMD paths below. WANG_RUNTIME_SCALAR_ONLY is a test-only
    switch that exercises the same fallback on SIMD-capable hosts. */
-#if !defined(WANG_RUNTIME_SCALAR_ONLY)
-#if defined(__SSE2__) && !defined(_MSC_VER)
+#if !defined(WANG_RUNTIME_SCALAR_ONLY) && !defined(WANG_FREESTANDING)
+#if defined(__SSE2__) && defined(__x86_64__) && !defined(_MSC_VER)
 #include <emmintrin.h>
 #define T_HAVE_SSE2 1
 #if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(_M_X64))
@@ -2774,11 +2774,45 @@ static int64_t t_slen(TWangStr *s) { return s == 0 ? 0 : (int64_t)s->len; }
 #endif
 #define T_HAVE_AVX2 1
 #endif
-#elif defined(__ARM_NEON) || defined(__ARM_NEON__)
+#elif defined(__aarch64__) && (defined(__ARM_NEON) || defined(__ARM_NEON__)) && !defined(_MSC_VER)
 #include <arm_neon.h>
 #define T_HAVE_NEON 1
 #endif
 #endif
+
+/* Only hosted targets with a guaranteed instruction baseline get this
+   dispatch. An environment setting can turn acceleration off, never force it. */
+static int t_simd_enabled(void) {
+#if defined(T_HAVE_SSE2) || defined(T_HAVE_NEON)
+    static int state;
+    int cached = __atomic_load_n(&state, __ATOMIC_ACQUIRE);
+    if (!cached) {
+        const char *value = getenv("WANG_SIMD");
+        if (!value) value = "";
+        const char *space = " \t\r\n\f\v";
+        value += strspn(value, space);
+        size_t n = strcspn(value, space);
+        int allowed = value[n + strspn(value + n, space)] == 0 && n <= 4;
+        if (allowed) {
+            char mode[5];
+            for (size_t i = 0; i < n; ++i) {
+                char ch = value[i];
+                mode[i] = ch >= 'A' && ch <= 'Z' ? (char)(ch + ('a' - 'A')) : ch;
+            }
+            mode[n] = 0;
+            allowed = !n || !strcmp(mode, "auto") || !strcmp(mode, "on") ||
+                      !strcmp(mode, "yes") || !strcmp(mode, "true") || !strcmp(mode, "1");
+        }
+        int expected = 0;
+        cached = allowed ? 1 : -1;
+        if (!__atomic_compare_exchange_n(&state, &expected, cached, 0,
+                                         __ATOMIC_RELEASE, __ATOMIC_RELAXED)) cached = expected;
+    }
+    return cached == 1;
+#else
+    return 0;
+#endif
+}
 
 static int t_ctz32(unsigned v) {
 #if !defined(_MSC_VER) && (defined(__GNUC__) || defined(__clang__))
@@ -2874,7 +2908,8 @@ static int64_t t_cp_count_avx2(const char *d, int64_t n) {
 }
 
 static int t_have_avx2(void) {
-    static int cached = -1;
+    static int state = -1;
+    int cached = __atomic_load_n(&state, __ATOMIC_RELAXED);
     if (cached < 0) {
 #if defined(__clang__)
         /* zig cc / clang compiler-rt does not export GCC's __cpu_model symbols
@@ -2895,6 +2930,7 @@ static int t_have_avx2(void) {
         __builtin_cpu_init();
         cached = __builtin_cpu_supports("avx2") ? 1 : 0;
 #endif
+        __atomic_store_n(&state, cached, __ATOMIC_RELAXED);
     }
     return cached;
 }
@@ -2904,6 +2940,7 @@ static int t_have_avx2(void) {
 static int64_t t_find_byte(const char *hay, int64_t from, int64_t limit,
                            char c) {
     int64_t i = from;
+    if (limit - from >= 16 && t_simd_enabled()) {
 #if defined(T_HAVE_AVX2)
     if (t_have_avx2()) {
         return t_find_byte_avx2(hay, from, limit, c);
@@ -2937,6 +2974,7 @@ static int64_t t_find_byte(const char *hay, int64_t from, int64_t limit,
         i += 16;
     }
 #endif
+    }
     while (i < limit) {
         if (hay[i] == c) {
             return i;
@@ -2992,13 +3030,14 @@ static int t_cp_len(unsigned char c) {
 
 static int64_t t_cp_count(const char *d, int64_t n) {
     /* Valid UTF-8 scalar count: every byte that is not a continuation byte. */
+    int64_t c = 0;
+    int64_t i = 0;
+    if (n >= 16 && t_simd_enabled()) {
 #if defined(T_HAVE_AVX2)
     if (t_have_avx2()) {
         return t_cp_count_avx2(d, n);
     }
 #endif
-    int64_t c = 0;
-    int64_t i = 0;
 #if defined(T_HAVE_SSE2)
     __m128i class_mask = _mm_set1_epi8((char)0xC0);
     __m128i cont_mask = _mm_set1_epi8((char)0x80);
@@ -3017,6 +3056,7 @@ static int64_t t_cp_count(const char *d, int64_t n) {
         c += 16 - (int64_t)vaddvq_u8(vshrq_n_u8(is_cont, 7));
     }
 #endif
+    }
     /* A partial vector chunk can end inside a multibyte scalar; finish its
        continuation bytes without counting another scalar. */
     while (i < n && (((unsigned char)d[i]) & 0xC0) == 0x80) {
