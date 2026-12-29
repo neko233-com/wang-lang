@@ -288,6 +288,49 @@ pub fn build_test_project(project: &Project, profile: Option<&str>) -> Result<Bu
     check_loaded(project, profile, loaded)
 }
 
+/// Local worker cache for exact test syntax only. Source retention budgets
+/// are divided over actual worker count; no worker can retain another
+/// worker's graph. High parallelism and one-wave batches keep zero retention.
+#[doc(hidden)]
+pub fn test_syntax_worker_cache(files: usize, jobs: usize) -> crate::loader::ParseCache {
+    const ENTRIES: usize = 128;
+    const SOURCE_BYTES: usize = 4 * 1024 * 1024;
+    let workers = jobs.clamp(1, 256).min(files);
+    if workers == 0 || workers >= files || workers > 16
+        || std::env::var_os("WANG_TEST_SYNTAX_REUSE").as_deref() == Some(std::ffi::OsStr::new("0"))
+    {
+        return crate::loader::ParseCache::new(0, 0);
+    }
+    crate::loader::ParseCache::new(ENTRIES / workers, SOURCE_BYTES / workers)
+}
+
+#[doc(hidden)]
+pub fn build_test_cached(path: &Path, profile: Option<&str>, cache: &mut crate::loader::ParseCache) -> Result<Build, String> {
+    let project = Project::discover(path)?;
+    build_test_project_cached(&project, profile, cache).map_err(|diags| render_diagnostics(&diags))
+}
+
+/// Re-read all current source and resolve the real test owner graph with
+/// the ordinary TestFile loader. Only byte-identical parsed ASTs are reused;
+/// every resulting module graph, types, effects and diagnostics are checked.
+#[doc(hidden)]
+pub fn build_test_project_cached(project: &Project, profile: Option<&str>, cache: &mut crate::loader::ParseCache) -> Result<Build, Vec<crate::Diagnostic>> {
+    let stats = cache.stats();
+    let started = Instant::now();
+    let loaded = crate::loader::load_test_file_with_cache(project, profile, Some(cache));
+    let loader_us = started.elapsed().as_micros();
+    let check_started = Instant::now();
+    let did_check = loaded.is_ok();
+    let result = loaded.and_then(|loaded| check_loaded(project, profile, loaded));
+    if std::env::var_os("WANG_AOT_TIMING").is_some() {
+        let now = cache.stats();
+        eprintln!("[timing] test-syntax hits={} misses={} loader-us={} check-us={} checked={}",
+            now.hits.saturating_sub(stats.hits), now.misses.saturating_sub(stats.misses), loader_us,
+            if did_check { check_started.elapsed().as_micros() } else { 0 }, u8::from(did_check));
+    }
+    result
+}
+
 /// Host selection is shared by VM execution and native test root discovery.
 pub fn test_platform_matches(name: &str, annotations: &[crate::ast::Annotation]) -> Result<bool, String> {
     Ok(test_platform(name, annotations)?.is_none_or(|os| os == std::env::consts::OS))
@@ -377,6 +420,18 @@ pub fn parallel_files<T: Send>(
     jobs: usize,
     run: impl Fn(&Path) -> T + Sync,
 ) -> Result<Vec<(usize, T)>, String> {
+    parallel_files_with_state(files, jobs, || (), |_, file| run(file))
+}
+
+/// Create bounded state inside each worker, never behind a loader-wide
+/// mutex. The same worker retains its state between selected files.
+#[doc(hidden)]
+pub fn parallel_files_with_state<T: Send, S>(
+    files: &[PathBuf],
+    jobs: usize,
+    make_state: impl Fn() -> S + Sync,
+    run: impl Fn(&mut S, &Path) -> T + Sync,
+) -> Result<Vec<(usize, T)>, String> {
     use std::sync::atomic::{AtomicUsize, Ordering};
     let next = AtomicUsize::new(0);
     let mut reports = std::thread::scope(|scope| {
@@ -387,10 +442,11 @@ pub fn parallel_files<T: Send>(
                     .stack_size(TEST_WORKER_STACK_BYTES)
                     .spawn_scoped(scope, || {
                         let mut batch = Vec::new();
+                        let mut state = make_state();
                         loop {
                             let index = next.fetch_add(1, Ordering::Relaxed);
                             let Some(file) = files.get(index) else { break };
-                            batch.push((index, run(file)));
+                            batch.push((index, run(&mut state, file)));
                         }
                         batch
                     })

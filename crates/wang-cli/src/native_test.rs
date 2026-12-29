@@ -246,9 +246,10 @@ fn run_file(
     runtime: &wang_aot::NativeTestRuntime,
     budget: Option<Duration>,
     cache_dir: Option<&Path>,
+    syntax: &mut wang_core::loader::ParseCache,
 ) -> Result<Report, String> {
     let test_frontend_started = std::time::Instant::now();
-    let build = testing::build_test(file, options.profile)?;
+    let build = testing::build_test_cached(file, options.profile, syntax)?;
     if std::env::var_os("WANG_AOT_TIMING").is_some() {
         eprintln!("[timing] native-test-frontend-us={}", test_frontend_started.elapsed().as_micros());
     }
@@ -386,8 +387,9 @@ pub fn run(
         return Ok(());
     }
     let runtime = wang_aot::NativeTestRuntime::for_batch(files.len(), jobs);
-    let results = testing::parallel_files(files, jobs, |file| {
-        run_file(file, filter, verbose, options, &runtime, budget, cache_dir)
+    let results = testing::parallel_files_with_state(files, jobs,
+        || testing::test_syntax_worker_cache(files.len(), jobs), |syntax, file| {
+            run_file(file, filter, verbose, options, &runtime, budget, cache_dir, syntax)
     })?;
     let (mut passed, mut failed, mut unsupported, mut attempted) = (0, 0, 0, 0);
     let mut file_errors = 0;

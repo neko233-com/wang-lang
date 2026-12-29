@@ -244,3 +244,57 @@ All intermediate private temp outputs were cleaned. Reproduce with
 and `--expect-fallback --files 3 --jobs 4`. These are small Mac native
 test observations, not universal build-bin, Linux/Windows, or production
 signoff. Persistent artifact and checked IR build reuse remain separate.
+
+## Native TestFile worker-local syntax reuse
+
+Each ordinary selected native test previously parsed its entire import
+closure independently. New worker-local bounded ParseCache retains only
+byte-identical canonical-file syntax (cloned AST/source diagnostics), with
+aggregate retention budgets across effective workers of 128 modules and
+4 MiB *source bytes* (not an RSS bound). One-wave batches and over 16
+workers retain nothing. No global loader mutex or checked graph cache:
+every file re-discovers its actual TestFile owner, reads current source,
+resolves its current imports and admitted package locks/profile, and checks
+the new graph with ordinary existing semantics. The full native codegen,
+runtime/link handling and execution are unchanged; this is not
+cross-process or arbitrary semantic reuse. `WANG_TEST_SYNTAX_REUSE=0`
+only disables retention, never source/authority/checking.
+With `WANG_AOT_TIMING=1`, exact per-file syntax hit/miss counts and loader
+aggregate/check times supplement prior native frontend/codegen/object/link
+timing. Loader time includes discovery of imports, actual reads and parsing
+or AST copies; it is not pure parser CPU. Worker phase sums are not wall.
+
+Exact compiler SHA-256
+`16d90d10f827f457a0c9c04cace0355a275d4e4da490a84887ae202b360f34a5`.
+Actual fixture eight files, four shared import modules, 720 private
+scalar helpers plus four public entry functions, 72,127 bytes, SHA-256
+`be7eb8fa04538bcee0065cd4bb73838969bd7efcdf903488395d02ac76da3665`.
+Native test IDs, values and complete stdout identical 8/8 in each mode;
+all eight graphs freshly checked in both modes. Both use the same
+ordinary/shared C runtime lane admission and no persistent executable
+cache. Measured same-compiler disable→default:
+
+| Workers | Actual parse misses / hits | Loader aggregate ms | Fresh check aggregate ms | Native frontend median ms | End-to-end wall s |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | 40/0 → 12/28 | 169.932 → 22.379 | 127.586 → 124.452 | 38.560 → 16.031 | 5.100 → 3.264 |
+| 2 (reversed order) | 40/0 → 16/24 | 132.732 → 41.842 | 148.739 → 142.197 | 35.835 → 19.902 | 2.847 → 2.451 |
+
+The observed native frontend median drops ~58.4% / 44.5% on this
+shared-import fixture. End-to-end observations ~36% / 14% are small
+samples including process/tool OS cache and startup variation (especially
+the one-worker first run), not universal build speed. Fresh checks remain
+8/8, and the first imported syntax load still misses. Actual warm loader
+~1.0–1.7 ms here versus fresh parse/load ~14–25 ms.
+The focused core tests 2/2 verify exact changed same-length source, current
+semantic/lexical errors, deletion and new alias, unknown profile refusal
+without parse, checked types/resolutions and actual source VM results,
+plus worker-state retention and ordered reports. Actual installed HTTPS
+fixture 1/1 installs exact root+member v3 lock, tests two nested selected
+native files with shared local helper and package syntax (0→3 hits);
+identical output, cold/cached malformed helper failure same, existing
+outside/redirect/unknown/lock refusals preserved and no server requests
+after install. VM and WBC runner use their prior entry path in this
+native-only stage; further shared worker scope needs targeted proof.
+
+Reproduce using `scripts/verify-test-syntax-speed.py --compiler PATH
+--compiler-sha256 SHA --compare --jobs 1` or `--reverse --jobs 2`.

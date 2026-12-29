@@ -1262,6 +1262,28 @@ fn https_explicit_multi_source_cold_root_and_member_graph_is_atomic() {
         vec!["test","tests","--strict","--result-json","-j","1"]] {
         let result=wang(&app,&home,&offline,&args); assert!(result.status.success(),"{args:?}: {result:?}");
     }
+    // Two actual native TestFile entries share local + exact installed
+    // syntax within one worker, never a checked graph or a lock grant.
+    let second_test=app.join("tests/nested/Second.test.wang");
+    fs::write(&second_test, "import jobs; import base; import \"../Helper.wang\" as helper;\n@Test fn SecondExact() { AssertEq(jobs.value()+helper.local_value(),43); AssertEq(base.answer(),42); }\n").unwrap();
+    let native_batch=|reuse| wang(&app,&home,&[("GIT_ALLOW_PROTOCOL","none"),("WANG_AOT_TIMING","1"),("WANG_TEST_SYNTAX_REUSE",reuse)],&["test","tests/nested","--strict","--native","--verbose","-j","1"]);
+    let disabled=native_batch("0"); let enabled=native_batch("1");
+    assert!(disabled.status.success() && enabled.status.success(),"{disabled:?} / {enabled:?}");
+    assert_eq!(disabled.stdout,enabled.stdout);
+    let traces=|result:&Output| String::from_utf8_lossy(&result.stderr).lines()
+        .filter(|line|line.starts_with("[timing] test-syntax "))
+        .map(|line|line.split_whitespace().find_map(|field|field.strip_prefix("hits=").and_then(|v|v.parse::<u64>().ok())).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(traces(&disabled),[0,0]);
+    assert_eq!(traces(&enabled),[0,3],"{enabled:?}");
+    fs::write(app.join("tests/Helper.wang"),"pub fn local_value() -> int { return @; }\n").unwrap();
+    let cold_bad=native_batch("0"); let cache_bad=native_batch("1");
+    assert!(!cold_bad.status.success() && !cache_bad.status.success(),"{cold_bad:?}/{cache_bad:?}");
+    assert_eq!(cold_bad.stdout,cache_bad.stdout);
+    let diagnostics=|result:&Output| String::from_utf8_lossy(&result.stderr).lines().filter(|line|!line.starts_with("[timing]")).map(str::to_owned).collect::<Vec<_>>();
+    assert_eq!(diagnostics(&cold_bad),diagnostics(&cache_bad));
+    fs::write(app.join("tests/Helper.wang"),"pub fn local_value() -> int { return 1; }\n").unwrap();
+    fs::remove_file(&second_test).unwrap();
     // An explicit file argument must not turn a redirected source into a
     // new package owner or permit an import outside the application tree.
     let outside=scratch.0.join("Outside.test.wang"); fs::write(&outside,"@Test fn Outside() { Assert(false); }\n").unwrap();

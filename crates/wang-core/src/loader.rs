@@ -68,8 +68,14 @@ pub fn load(project: &Project, profile: Option<&str>) -> Result<LoadedProject, V
 /// installed package owner graph. Ordinary single-file/script/session/watch
 /// entrypoints keep their existing dependency scope.
 pub(crate) fn load_test_file(project: &Project, profile: Option<&str>) -> Result<LoadedProject, Vec<Diagnostic>> {
-    if !project.single_file { return load(project, profile); }
-    load_mode(project, profile, None, None, LoadMode::TestFile, None)
+    load_test_file_with_cache(project, profile, None)
+}
+
+/// The selected real filesystem test entry retains exact TestFile authority;
+/// an admitted parse receipt is not a resolved package/owner/lock receipt.
+pub(crate) fn load_test_file_with_cache(project: &Project, profile: Option<&str>, cache: Option<&mut ParseCache>) -> Result<LoadedProject, Vec<Diagnostic>> {
+    if !project.single_file { return load_inner(project, profile, None, cache); }
+    load_mode(project, profile, None, cache, LoadMode::TestFile, None)
 }
 
 /// Reproduction must never enter cache resolution, even through a path package.
