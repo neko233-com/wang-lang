@@ -21,7 +21,7 @@ fn main() {
 }
 ~~~
 
-- **目标范围。** 源代码 VM 在全部宿主可用；原生 AOT 在 Windows x64 MSVC 与本地 hosted macOS/Linux-glibc 宿主使用同一 `runtime.c` 调度池（`task_spawn_resumable`/`WResume`）执行，跨目标与 Linux musl 仍显式拒绝。`Task.AfterMs` 仍仅 Windows x64 MSVC 默认自链接。`resumable_task_parity` 在 unix hosted 宿主同时构建并运行同一批 WM/native 续体夹具（正例、失败、取消、作用域、条件、循环与容量排空）。
+- **目标范围。** 源代码 VM 在全部宿主可用；原生 AOT 在 Windows x64 MSVC 与本地 hosted macOS/Linux-glibc 宿主使用同一 `runtime.c` 调度池（`task_spawn_resumable`/`WResume`）执行，另已支持经过实际验证的跨目标 Linux x64 静态 musl；Linux ARM64、跨 glibc、Android/iOS 等其他跨目标仍显式拒绝。`Task.AfterMs` 仍仅 Windows x64 MSVC 默认自链接。`resumable_task_parity` 在 unix hosted 宿主同时构建并运行同一批 WM/native 续体夹具（正例、失败、取消、作用域、条件、循环与容量排空）。
 - **运行语义。** 等待中的续体不占 worker、不进 ready 队列。目标终态尚未发布时注册；已完成目标则立即安排恢复。结果为成功 `true`，取消或失败 `false`。同一受检的 await 指令恢复时直接读取该 `bool`，不重新执行 Join。只有 ready 的工作由 VM/显式 Windows 宿主池调度，默认 Windows x64 PE 在 ready 时才创建线程。
 - **结果交接。** VM 和默认 Windows x64 PE 对已完成和休眠后唤醒两条路径都保留目标的成功、取消、失败终态，单独标记依赖环拒绝；在受检 Join 消费时才转为布尔值。等待者自身取消不改写目标状态。这不是普通异步函数的类型化返回值。
 - **作用域、取消与失败。** 从有句柄任务内启动，和 `Task.LaunchScoped` 一样挂接父作用域；顶层/无句柄的 `wang func` 启动仍形成根。父任务在所有后代清理完成并发布终态以后才结束。父任务直接取消或继承的绑定令牌被取消时，休眠后代不等被等待目标就能撤销；目标不会被顺带取消，已就绪任务在递交检查点撤销，已经发生的副作用不撤回。子任务失败按现有规则向上汇总为失败，不取消兄弟。等待目标失败只注入 `false`；若目标是自己或祖先，也立即注入 `false`，不注册等待。
@@ -31,7 +31,7 @@ fn main() {
 - **受检计数循环。** 支持一个顶层 `for i in 0..N`，`N` 是 1 至 8 的有符号整数字面量。循环体首句为受检捕获 Task await，其余只用不可变绑定、受检直线表达式、受检累加器写入，以及一个直接的 `if (条件) { break; }`，之后必须立即接一个顶层 await。条件为真时先释放本轮局部量，再进入原汇合，不执行剩余语句或后续迭代。循环前同一步可声明一个推断类型的外层标量 `var` 做累加器；循环只准写该未被遮蔽的局部槽。普通赋值和复合赋值沿用已检查的顺序和宽度；回边或守卫退出只保存实际完成的更新，不改变帧布局。每次成功迭代推进同一 PC 的归纳槽，离开循环时清除该槽；每次迭代的 Arc 等局部量在原有清理路径释放，不跨回边。运行时对同一回边独立核减预算，和静态挂起位置的八个上限分别计算。动态/零次或越限、嵌套范围、循环内额外挂起、其他提前转移、守卫 break 的 else 或额外语句、归纳变量遮蔽均拒绝。
 - **计数迭代的有限选择。** 次数至少为二时，首个 await 可用 `await Task.Join(match (!(i < 2) && i <= 3) { true => left, false => right, })`。检查器只接受同一范围的受检有符号归纳变量、同宽整数字面量的比较、布尔逻辑，以及对正整数字面量取余；按已检查的 1–8 次范围预先证明每一轮的选择。恰好两个无守卫布尔分支都要在范围内可选，且绑定两个不同的捕获 Task 参数和实际认证句柄。每轮只注册选中的一个目标，共用原 PC、帧、作用域和预算。原 `i % 2 == 0` 写法不变；不允许运行时谓词、计时器或任意等待表达式。
 - **资源边界。** 每个调度器/原生进程最多 256 个在途固定帧；所有阶段共用一个容量及排空票据。超限返回已失败的、没有运行副作用的 Task。首次分配失败不能返回有效句柄，直接报告运行错误；Win64 线程/队列 admission 失败会清理已交接捕获后发布失败。任务句柄登记仍保留到进程结束；这不是 Task/Channel 句柄回收、零分配池，或任意等待环检测。
-- **目标。** 多线程 VM 与 Windows x64 MSVC Cranelift（默认独立 PE 及显式宿主）。WebAssembly、其他原生目标和热更新实验入口显式拒绝，不回退到阻塞。普通 `await`、调用 async 函数及其他 Task 启动方式均不变。任意悬挂点、通用跨点活局部值、任意作用域组合与单线程异步调度仍为计划。
+- **目标。** 多线程 VM、Windows x64 MSVC Cranelift（默认独立 PE 及显式宿主）、本地 hosted 和 Linux x64 静态 musl。WebAssembly、其他跨原生目标和热更新实验入口显式拒绝，不回退到阻塞。普通 `await`、调用 async 函数及其他 Task 启动方式均不变。任意悬挂点、通用跨点活局部值、任意作用域组合与单线程异步调度仍为计划。
 
 ## 宽标量捕获续体
 
@@ -55,7 +55,8 @@ async fn Observe(target: Task<uint64>, output: Channel<int>) {
 - [WideTaskContinuation.test.wang](../tests/WideTaskContinuation.test.wang)：Mac strict/source VM/WBC/native 均通过，两个观察者同一目标，最小有符号 64 位整数、最大无符号 64 位整数、64 位浮点负零、取消及失败。
 - `wide_captured_continuation_releases_single_worker_and_cleans_delivery`：仅一个源码 VM worker 时休眠观察者不妨碍独立工作执行，目标取消/观察者取消/错误 kind 均清理登记且无重复尾部。
 - `wide_wbc_continuation_parks_twice_and_retains_exact_prior_outcome`：动态本地生产任务的两处宽等待真实挂起计数至少 2；跨第二次挂起保留第一次结果，未知方法引用不能保存。
-- [ObserverPressure.wang](../tests/fixtures/wide-task-resume/ObserverPressure.wang)：Mac native 一个门控生产者加 32 个休眠观察者，`ps -M -p PID` 采样真实线程数，基线 2、休眠阶段峰值 2，全部 32 个尾部各执行一次。仅本轮 Mac hosted 原生执行证据；跨目标 Linux x64 WResume 仍由已有平台门禁拒绝，Windows 本轮未运行。
+- [ObserverPressure.wang](../tests/fixtures/wide-task-resume/ObserverPressure.wang)：Mac native 一个门控生产者加 32 个休眠观察者，`ps -M -p PID` 采样真实线程数，基线 2、休眠阶段峰值 2，全部 32 个尾部各执行一次。本轮 Mac hosted 原生证据如上，Linux x64 静态 musl 同样实测通过；Windows 本轮未运行。
+- Linux x64 独立平台门禁：本机缓存 Ubuntu 24.04 amd64 Kiri（network none、1 CPU、128 MiB）运行静态 ELF 的宽任务捕获续体与原有 `ResumableTaskCountedLoop.wang`（Arc 强引用恢复、失败迭代清理、正常图排空），输出全部通过。压力夹具提供可选的调用方自有 phase-marker 文件（避免重定向 stdout 缓冲）：在 `/proc/PID/status` 读取真实线程数，32 个休眠观察者前后基线 2、峰值 2，全部各恢复一次。ELF SHA-256：wide `c66a11f137acdd87eebea4f3521062ddadc289a8de9cfef8f48e1d81b86f3fc0`，counted `200188dada8f46e0857fb5a4f3b2036b56d2c30bcaea4a89731050ad9b6aec5c`，pressure `730008d37ff3c905db03d839d1a31ddcfa732367c02eb374509313086658387b`。目标分类单测 1/1；跨 Linux ARM64 与 Linux `Task.AfterMs` 构建均保持拒绝。本轮不扩展其他目标、不外推至任意异步或物理平台全量生产验收。
 
 ## 受检定时任务
 

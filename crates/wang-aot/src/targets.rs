@@ -98,9 +98,13 @@ pub fn parse_target(raw: &str) -> Result<Triple, String> {
 }
 
 pub(crate) fn supports_resumable_tasks(host: &Triple, target: &Triple) -> bool {
-    // A local static musl link uses the same pthread WResume runtime as
-    // other hosted POSIX builds. Cross builds need the proven MSVC route.
+    // The x64 static Linux link uses the same pthread WResume runtime and
+    // fixed i64 slots as hosted POSIX. Do not infer Android/ARM64/glibc
+    // cross-support from this exact musl lane.
     target == host || (is_win64_msvc(target) && target.environment == Environment::Msvc)
+        || (target.architecture == Architecture::X86_64
+            && target.operating_system == OperatingSystem::Linux
+            && target.environment == Environment::Musl)
 }
 
 pub(crate) fn is_win64_msvc(target: &Triple) -> bool {
@@ -190,7 +194,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn resumable_tasks_use_the_actual_host_or_the_windows_x64_runtime() {
+    fn resumable_tasks_use_actual_host_windows_x64_or_static_linux_x64() {
         let linux = parse_target("x86_64-unknown-linux-musl").unwrap();
         let arm = parse_target("aarch64-unknown-linux-musl").unwrap();
         let glibc = parse_target("x86_64-unknown-linux-gnu").unwrap();
@@ -200,14 +204,18 @@ mod tests {
         for host in [&linux, &arm, &glibc, &darwin] {
             assert!(supports_resumable_tasks(host, host), "{host}");
             assert!(supports_resumable_tasks(host, &win));
+            assert!(supports_resumable_tasks(host, &linux));
         }
+        assert!(supports_resumable_tasks(&win, &linux));
+        let android = parse_target("android-x64").unwrap();
+        let ios = parse_target("ios").unwrap();
         for (host, target) in [
             (&linux, &arm),
-            (&arm, &linux),
             (&linux, &glibc),
-            (&glibc, &linux),
-            (&darwin, &linux),
+            (&darwin, &glibc),
             (&win, &win_arm),
+            (&darwin, &android),
+            (&darwin, &ios),
         ] {
             assert!(!supports_resumable_tasks(host, target), "{host} -> {target}");
         }

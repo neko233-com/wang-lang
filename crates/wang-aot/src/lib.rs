@@ -1595,7 +1595,7 @@ impl<'a> AotCompiler<'a> {
             None => host.clone(),
         };
         if program.uses_resumable_tasks() && !targets::supports_resumable_tasks(&host, &target) {
-            return Err("Task.LaunchResumable native execution is only supported on Windows x64 MSVC or the local hosted target".into());
+            return Err("Task.LaunchResumable native execution requires Windows x64 MSVC, static Linux x64 musl, or the local hosted target".into());
         }
         let cross = target != host;
         let local_win64 = !cross && is_win64_msvc(&target);

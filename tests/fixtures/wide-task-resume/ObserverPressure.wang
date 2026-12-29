@@ -16,16 +16,19 @@ async fn Observer(target:Task<uint64>, output:Channel<int>) {
     output.TrySend(code);
 }
 fn main() {
+    const args = Os.Args(); // optional caller-owned marker path for non-terminal stdout
     const ready:Channel<int> = Channel.Create(1);
     const gate:Channel<int> = Channel.Create(1);
     const output:Channel<int> = Channel.Create(32);
     const target = Producer(ready,gate);
     AssertEq(ready.Receive(),1);
     Io.Println("baseline");
-    Time.SleepMs(400);
+    if (args.Len() == 1) { Assert(Json.AsBool(Json.Get(Sys.FsWriteText(args[0], "baseline"), "ok"))); }
+    Time.SleepMs(600);
     for i in 0..32 { Observer(target,output); }
     Io.Println("parked");
-    Time.SleepMs(400);
+    if (args.Len() == 1) { Assert(Json.AsBool(Json.Get(Sys.FsWriteText(args[0], "parked"), "ok"))); }
+    Time.SleepMs(600);
     gate.Send(1);
     Assert(target.Join());
     for i in 0..32 { AssertEq(output.Receive(),1); }
