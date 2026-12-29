@@ -409,9 +409,9 @@
       "local_only": false,
       "status": "partial",
       "aot": "partial",
-      "tests": 14,
-      "description": "PostgreSQL bound text queries and transactions, local trust and verified SCRAM-SHA-256 startup; real PG16.16 VM/native fixture, no remote/TLS/SASLprep",
-      "published_main": "94f4f3fd3fb192f2aea52ecd28d3f2d554e2915f"
+      "tests": 16,
+      "description": "PostgreSQL local trust/SCRAM, bound text queries and transactions, monotonic deadlines and unknown outcomes; real PG16.16 VM/native fixture, no remote/TLS/SASLprep",
+      "published_main": "53fd64ff73b1c3cb83cfacc19e28483a32bbd377"
     },
     {
       "name": "wang-kafka",
@@ -635,9 +635,9 @@
       "local_only": false,
       "status": "partial",
       "aot": "partial",
-      "tests": 26,
-      "description": "HTTP client loopback transport, server response/router helpers, strict framing and same-origin redirects; no TLS or complete production server",
-      "published_main": "b416691093e26ec7a33461a2564acf5c4e35e32e"
+      "tests": 30,
+      "description": "HTTP client and server helpers, exact trusted IPv4 bounded text transport with deadlines, same-origin legacy redirects; local TCP proof, no TLS or full production server",
+      "published_main": "22054c983331c9b403d2f08eab94dd382784ef83"
     },
     {
       "name": "wang-protobuf",

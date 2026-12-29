@@ -270,3 +270,25 @@ nonce passed, with bound parameters, rollback and commit. Exact container
 and owned build scratch removed. No remote production login, TLS, channel
 binding, Unicode SASLprep, pooling or Linux native execution claim. Latest
 catalog pin is 94f4f3f; older public tags unchanged.
+
+### PostgreSQL and HTTP transport reliability follow-up (2026-12-29)
+
+[wang-pg 53fd64f](https://github.com/neko233-com/wang-pg/commit/53fd64ff73b1c3cb83cfacc19e28483a32bbd377)
+adds monotonic startup/query deadlines, explicit unknown outcomes after
+dispatch failure, no replay, strict UTF-8, and rejects ReadyForQuery without
+a completion. Strict VM/native 16/16 each. Actual disposable PostgreSQL
+16.16 Alpine (256 MiB/1CPU/128 MiB tmpfs, loopback) VM/native AOT rerun
+verified SCRAM and bound transactions, real known duplicate-key error,
+failed-transaction recovery, and a 3-second query with 1-second client
+deadline yielding unknown outcome and closed connection. No server rollback
+or cancellation assumption. Exact owned container and scratch removed.
+
+[wang-http 22054c9](https://github.com/neko233-com/wang-http/commit/22054c983331c9b403d2f08eab94dd382784ef83)
+adds explicit trusted numeric IPv4 endpoint admission with byte limits and
+whole transport deadline, preserves complete split UTF-8 bytes, rejects
+binary/truncated/oversize responses, reports unknown outcomes after dispatch
+without retry, and leaves prior DNS Fetch unchanged. Strict VM/native 30/30
+each; real local TCP fixtures, 29 bilingual API entries regenerated.
+No TLS, redirect in bounded API, external service or throughput guarantee.
+
+Both pins are exact main snapshots, not new tags or releases. No Actions.
