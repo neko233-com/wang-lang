@@ -439,3 +439,10 @@ live `268b345f0ee2f2a2aebc241f6cf6a779da8c7c4091f8c6e90eb2adec1a1835f9`,
 ACL helper `6ce00ee20557aa992fa4e672ea41f0a24a7ae903ccf64ed458004a11a6bd87f0`.
 See `tests/fixtures/private-byte-reader` for exact reproducible local and
 guest-only fixture scripts; no user credential files or host chown.
+
+Additional exact targeted WBC malformed-admission unit
+`checked_private_held_reader_bridge_rejects_forged_capability_and_carriers`
+executed 1/1 (592 filtered, 0.08s) in the grouped core test binary
+`adcbf45d3c0d0684`: missing Sys capability, unknown forged opcode, stale
+registry image preservation, wrong carrier/arity and Result layout all
+rejected. No extra full regression.

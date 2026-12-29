@@ -9620,6 +9620,46 @@ pub fn read_state() -> int32 {
         assert!(host.inline_sum_payload(result, correct.code(), 0).is_err());
     }
 
+    #[cfg(any(all(target_os="linux",target_arch="x86_64"),all(target_os="macos",target_arch="aarch64")))]
+    #[test]
+    fn checked_private_held_reader_bridge_rejects_forged_capability_and_carriers() {
+        let source=r#"pub fn run()->int32 {
+            const validate=Sys.FsByteReaderValidatePrivate(0);
+            const read=Sys.FsReadPrivateByteReader(0,16);
+            if(Result.ErrorOr(validate,"")=="InvalidHandle"&&Result.ErrorOr(read,"")=="InvalidHandle"){return 1;}
+            return 0;
+        }"#;
+        let project=crate::driver::build_sources("main.wang",&[("main.wang".into(),source.into())]).unwrap();
+        let (_,bytes,report)=crate::hybrid::build::build_lib2_project(project,"private_reader").unwrap();
+        assert!(report.aot_only.is_empty(),"{report:?}");
+        let mut registry=HybridRegistry::new();
+        let summary=registry.load(&bytes).unwrap();
+        let export=summary.exports.iter().find(|name|name.ends_with(".run")).unwrap();
+        assert_eq!(registry.call_export(export,&[]).unwrap(),BcValue::I32(1));
+        let mut denied=Lib2Image::decode(&bytes).unwrap();
+        assert!(denied.required_capabilities.iter().any(|cap|cap=="Sys"));
+        denied.required_capabilities.retain(|cap|cap!="Sys");
+        assert!(matches!(Lib2Image::decode(&denied.encode().unwrap()),Err(crate::hybrid::Lib2Error::InvalidCapabilities(_))));
+        for id in [BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE,BUILTIN_FS_READ_PRIVATE_BYTE_READER] {
+            let mut forged=Lib2Image::decode(&bytes).unwrap();
+            let call=forged.code.methods.iter_mut().flat_map(|m|&mut m.code)
+                .find(|i|i.op==Op::CallBuiltin&&i.imm==id).unwrap();
+            call.imm=u32::MAX;
+            assert!(registry.load(&forged.encode().unwrap()).is_err());
+            assert_eq!(registry.call_export(export,&[]).unwrap(),BcValue::I32(1));
+        }
+        let mut table=HostHandleTable::new();
+        let mut host=HybridHost::new(&mut table,None,None);
+        assert!(host.call_builtin(BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE,&[BcValue::I32(0)]).is_err());
+        assert!(host.call_builtin(BUILTIN_FS_READ_PRIVATE_BYTE_READER,&[BcValue::I64(0)]).is_err());
+        assert!(host.call_builtin(BUILTIN_FS_READ_PRIVATE_BYTE_READER,&[BcValue::I64(0),BcValue::I32(16)]).is_err());
+        let result=host.call_builtin(BUILTIN_FS_READ_PRIVATE_BYTE_READER,&[BcValue::I64(0),BcValue::I64(16)]).unwrap();
+        let correct=InlineSum::Result(SumPayload::OwnedBytes,SumPayload::OwnedStr);
+        let wrong=InlineSum::Result(SumPayload::Bool,SumPayload::OwnedStr);
+        assert_eq!(host.inline_sum_variant(result,correct.code()).unwrap(),1);
+        assert!(host.inline_sum_variant(result,wrong.code()).is_err());
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn checked_binary_publication_bridge_rejects_forged_capabilities_and_carriers() {
