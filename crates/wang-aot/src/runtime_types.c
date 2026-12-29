@@ -6405,6 +6405,10 @@ enum {
     T_SYS_FS_WRITE_BYTE_BUF_NEW_ATOMIC = 83,
     T_SYS_NET_TRY_UDP_BIND = 84,
     T_SYS_NET_TRY_TCP_LISTEN = 85,
+    T_SYS_FS_OPEN_NEW_BYTE_WRITER = 86,
+    T_SYS_FS_APPEND_BYTE_WRITER = 87,
+    T_SYS_FS_COMMIT_BYTE_WRITER = 88,
+    T_SYS_FS_ABORT_BYTE_WRITER = 89,
     T_SYS_FS_RENAME_NEW_ATOMIC = 78,
     /* Direct legacy `Os.*` / `Fs.*` builtins: raw Wang values, trap on failure. */
     T_DIRECT_OS_PLATFORM = 217,
@@ -8095,6 +8099,8 @@ static slot_t t_sys_symlink(const TWangStr *source, const TWangStr *link) {
 }
 
 slot_t wang_win_fs(int64_t op, slot_t a, slot_t b, slot_t c) {
+    if(op==T_SYS_FS_COMMIT_BYTE_WRITER)return t_sys_err("Unsupported","","");
+    if(op==T_SYS_FS_OPEN_NEW_BYTE_WRITER||op==T_SYS_FS_APPEND_BYTE_WRITER||op==T_SYS_FS_ABORT_BYTE_WRITER)return t_fs_range_error("Unsupported");
     if (op >= T_DIRECT_FS_READ_TO_STRING && op <= T_DIRECT_FS_CANONICALIZE) {
         if (op == T_DIRECT_FS_CANONICALIZE) {
             static const char unsupported[] =

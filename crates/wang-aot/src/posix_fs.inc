@@ -735,6 +735,8 @@ static int px_directory_immediate(PXPath p, slot_t *result) {
     return error;
 }
 
+#include "held_byte_writer.inc"
+
 static int px_required(int op) {
     switch (op) {
         case T_SYS_FS_READ_HEX_LIMITED: case T_SYS_FS_READ_HEX_LIMITED_LARGE:
@@ -762,6 +764,7 @@ static int px_operate(int op, PXPath p, const char *full, slot_t a, slot_t b, sl
             if (op == T_SYS_FS_SET_ROOT) {
                 if (px_streams) { close(fd); return EBUSY; }
                 int reader_error=px_byte_reader_clear();if(reader_error){close(fd);return reader_error;}
+                px_writer_clear();
                 close(px_rootfd);
                 px_rootfd = fd;
                 strcpy(px_root, full);
@@ -929,6 +932,7 @@ static slot_t px_fs_dispatch(int op, slot_t a, slot_t b, slot_t c) {
         if (rfd < 0) return px_error(errno, path);
         if (px_streams) { close(rfd); return px_error(EBUSY, path); }
         int reader_error=px_byte_reader_clear();if(reader_error){close(rfd);return px_error(reader_error,path);}
+        px_writer_clear();
         close(px_rootfd);
         px_rootfd = rfd;
         strcpy(px_root, resolved);
@@ -962,6 +966,14 @@ slot_t wang_posix_fs(int64_t op, slot_t a, slot_t b, slot_t c) {
     if (op == T_SYS_FS_RENAME_NEW_ATOMIC)
         return t_sys_err("Unsupported", "held-source exclusive rename is unavailable on POSIX", "");
     pthread_mutex_lock(&px_fs_guard);
+    if(op>=T_SYS_FS_OPEN_NEW_BYTE_WRITER&&op<=T_SYS_FS_ABORT_BYTE_WRITER){
+        slot_t result;
+        if(op==T_SYS_FS_OPEN_NEW_BYTE_WRITER)result=px_writer_open(a,(int64_t)b);
+        else if(op==T_SYS_FS_APPEND_BYTE_WRITER)result=px_writer_append((int64_t)a,(int64_t)b,c);
+        else if(op==T_SYS_FS_COMMIT_BYTE_WRITER)result=px_writer_commit((int64_t)a);
+        else result=px_writer_abort((int64_t)a);
+        pthread_mutex_unlock(&px_fs_guard);return result;
+    }
     if (op >= T_SYS_FS_OPEN_BYTE_READER && op <= T_SYS_FS_CLOSE_BYTE_READER) {
         slot_t result;
         if(op == T_SYS_FS_OPEN_BYTE_READER)result=px_byte_reader_open(a);

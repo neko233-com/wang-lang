@@ -174,7 +174,7 @@ use crate::hybrid::bytecode::{
     BUILTIN_HOST_CALL_REF, BUILTIN_HOST_CALL_STR, BUILTIN_HOST_CALL_I32,
     BUILTIN_HOST_CALL_I64, BUILTIN_HOST_CALL_VOID, BUILTIN_HOST_CALL_F64,
     BUILTIN_NET_TRY_UDP_BIND, BUILTIN_NET_TRY_TCP_LISTEN, BUILTIN_NET_TRY_TCP_CONNECT, BUILTIN_NET_TRY_TCP_EXCHANGE,
-    BUILTIN_NET_TRY_TCP_SEND, BUILTIN_NET_TRY_TCP_RECV, BUILTIN_FS_READ_BYTE_RANGE, BUILTIN_FS_OPEN_BYTE_READER, BUILTIN_FS_BYTE_READER_SIZE, BUILTIN_FS_READ_BYTE_READER_RANGE, BUILTIN_FS_CLOSE_BYTE_READER, BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE, BUILTIN_FS_READ_PRIVATE_BYTE_READER, BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC, BUILTIN_CRYPTO_SECURE_RANDOM_BYTES,
+    BUILTIN_NET_TRY_TCP_SEND, BUILTIN_NET_TRY_TCP_RECV, BUILTIN_FS_READ_BYTE_RANGE, BUILTIN_FS_OPEN_BYTE_READER, BUILTIN_FS_BYTE_READER_SIZE, BUILTIN_FS_READ_BYTE_READER_RANGE, BUILTIN_FS_CLOSE_BYTE_READER, BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE, BUILTIN_FS_READ_PRIVATE_BYTE_READER, BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC, BUILTIN_CRYPTO_SECURE_RANDOM_BYTES, BUILTIN_FS_OPEN_NEW_BYTE_WRITER, BUILTIN_FS_APPEND_BYTE_WRITER, BUILTIN_FS_COMMIT_BYTE_WRITER, BUILTIN_FS_ABORT_BYTE_WRITER,
 };
 use crate::hybrid::container::{Lib2Error, Lib2Image};
 use crate::hybrid::image::{ExportKind, FieldDef, TypeDef, TypeKind, TypeRef, WangImage};
@@ -4773,6 +4773,43 @@ impl VmHost for HybridHost<'_> {
                 }
                 #[cfg(target_arch = "wasm32")]
                 { Err(VmError::Native("checked desktop held readers are not available on WebAssembly".into())) }
+            }
+            BUILTIN_FS_OPEN_NEW_BYTE_WRITER | BUILTIN_FS_APPEND_BYTE_WRITER | BUILTIN_FS_COMMIT_BYTE_WRITER | BUILTIN_FS_ABORT_BYTE_WRITER => {
+                #[cfg(not(target_arch="wasm32"))]
+                {
+                    let (name,values,layout)=match builtin {
+                        BUILTIN_FS_OPEN_NEW_BYTE_WRITER=>{
+                            let [BcValue::Ref(_),BcValue::I64(total)]=args else{return Err(VmError::Native("invalid held writer open arguments".into()));};
+                            ("Sys.FsOpenNewByteWriter",vec![HostValue::Str(str_arg(handles,0)?),HostValue::Int(*total)],Some(InlineSum::Result(SumPayload::Signed(SumWidth::W64),SumPayload::OwnedStr)))
+                        }
+                        BUILTIN_FS_APPEND_BYTE_WRITER=>{
+                            let [BcValue::I64(id),BcValue::I64(offset),BcValue::Ref(_)] =args else{return Err(VmError::Native("invalid held writer append arguments".into()));};
+                            let data=match ref_arg(handles,2)?{data@HostValue::Bytes(_)=>data,_=>return Err(VmError::Native("held writer requires owned bytes".into()))};
+                            ("Sys.FsAppendByteWriter",vec![HostValue::Int(*id),HostValue::Int(*offset),data],Some(InlineSum::Result(SumPayload::Signed(SumWidth::W64),SumPayload::OwnedStr)))
+                        }
+                        BUILTIN_FS_ABORT_BYTE_WRITER=>{
+                            let [BcValue::I64(id)]=args else{return Err(VmError::Native("invalid held writer abort arguments".into()));};
+                            ("Sys.FsAbortByteWriter",vec![HostValue::Int(*id)],Some(InlineSum::Result(SumPayload::Bool,SumPayload::OwnedStr)))
+                        }
+                        _=>{
+                            let [BcValue::I64(id)]=args else{return Err(VmError::Native("invalid held writer commit arguments".into()));};
+                            ("Sys.FsCommitByteWriter",vec![HostValue::Int(*id)],None)
+                        }
+                    };
+                    let result=wbc_host_call_values(name,&handles.fs_grants,&values,self.host_args.as_ref().map(|a|a.as_slice()),self.net.as_ref())?;
+                    if let Some(layout)=layout{
+                        if result.inline_layout()!=Some(layout){return Err(VmError::Native("held writer Result layout mismatch".into()));}
+                        let variant=result.inline_variant().ok_or_else(||VmError::Native("missing held writer tag".into()))?;
+                        let payload=result.inline_payload().ok_or_else(||VmError::Native("missing held writer payload".into()))?;
+                        let checked=HostValue::sum_value(layout,variant,Some(&payload)).ok_or_else(||VmError::Native("invalid held writer payload".into()))?;
+                        Ok(ret_value(handles,checked))
+                    }else{
+                        if !matches!(result,HostValue::Json(_)){return Err(VmError::Native("held writer commit result is not JSON".into()));}
+                        Ok(ret_value(handles,result))
+                    }
+                }
+                #[cfg(target_arch="wasm32")]
+                {Err(VmError::Native("checked desktop held writer unavailable on WebAssembly".into()))}
             }
             BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC => {
                 #[cfg(not(target_arch = "wasm32"))]

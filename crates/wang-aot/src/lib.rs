@@ -352,6 +352,10 @@ fn sys_op(name: &str) -> Option<(i64, usize)> {
         "Sys.FsReadHexLimited" => (64, 2),
         "Sys.FsReadHexLimitedLarge" => (76, 2),
         "Sys.FsOpenByteReader" => (79, 1),
+        "Sys.FsOpenNewByteWriter" => (86, 2),
+        "Sys.FsAppendByteWriter" => (87, 3),
+        "Sys.FsCommitByteWriter" => (88, 1),
+        "Sys.FsAbortByteWriter" => (89, 1),
         "Sys.FsByteReaderSize" => (80, 1),
         "Sys.FsReadByteReaderRange" => (81, 3),
         "Sys.FsCloseByteReader" => (82, 1),
@@ -8301,6 +8305,14 @@ fn map_method(
                     return Err("AOT atomic byte writes require a string path and owned bytes".into());
                 }
             }
+            if matches!(name,"Sys.FsOpenNewByteWriter"|"Sys.FsAppendByteWriter"|"Sys.FsCommitByteWriter"|"Sys.FsAbortByteWriter"){
+                let target=self.module.isa().triple();
+                let supported=targets::is_win64_msvc(target)||(matches!(target.operating_system,OperatingSystem::Darwin(_)|OperatingSystem::MacOSX(_))&&target.architecture==target_lexicon::Architecture::Aarch64(target_lexicon::Aarch64Architecture::Aarch64))||(target.operating_system==OperatingSystem::Linux&&target.architecture==target_lexicon::Architecture::X86_64&&matches!(target.environment,target_lexicon::Environment::Musl|target_lexicon::Environment::Gnu));
+                if !supported{return Err("AOT held byte writer is only admitted on hosted Linux x64, Mac arm64 and Win64 (explicit Unsupported on Mac/Win)".into());}
+                let i64ty=Type::Int(wang_core::types::IntTy::I64);
+                let expected=match name{"Sys.FsOpenNewByteWriter"=>vec![Type::Str,i64ty],"Sys.FsAppendByteWriter"=>vec![i64ty.clone(),i64ty,Type::Bytes],_=>vec![i64ty]};
+                for (arg,ty) in args.iter().zip(expected){if self.expr_type(arg.id)?!=ty{return Err("AOT held byte writer requires exact signed int64 and owned bytes".into());}}
+            }
             if name == "Sys.FsWriteByteBufNewAtomic" {
                 let target = self.module.isa().triple();
                 let supported = (matches!(target.operating_system, OperatingSystem::Darwin(_) | OperatingSystem::MacOSX(_))
@@ -8434,7 +8446,7 @@ fn map_method(
                 61 if platform == OperatingSystem::Linux => "wang_linux_exec",
                 61 if matches!(platform, OperatingSystem::Darwin(_) | OperatingSystem::MacOSX(_)) => "wang_darwin_exec",
                 63 if windows => "wang_win_read_buffer",
-                64 | 73 | 76 | 77 | 78 | 79..=83 => if windows { "wang_win_fs" } else { "wang_posix_fs" },
+                64 | 73 | 76 | 77 | 78 | 79..=83 | 86..=89 => if windows { "wang_win_fs" } else { "wang_posix_fs" },
                 35..=38 | 40..=45 | 210..=216 => if windows { "wang_win_os" } else { "wang_posix_os" },
                 1..=34 | 39 | 60 | 62 | 63 => if windows { "wang_win_fs" } else { "wang_posix_fs" },
                 _ => return Err(format!("AOT {name} has no hosted POSIX implementation yet")),
@@ -10856,6 +10868,7 @@ fn hosted_runtime_types() -> String {
         .replace("#include \"posix_sync.inc\"", include_str!("posix_sync.inc"))
         .replace("#include \"posix_os.inc\"", include_str!("posix_os.inc"))
         .replace("#include \"posix_fs.inc\"", include_str!("posix_fs.inc"))
+        .replace("#include \"held_byte_writer.inc\"", include_str!("held_byte_writer.inc"))
         .replace("#include \"posix_exec.inc\"", include_str!("posix_exec.inc"))
         .replace("#include \"posix_net.inc\"", include_str!("posix_net.inc"))
         .replace("#include \"posix_net_registry.inc\"", include_str!("posix_net_registry.inc"))

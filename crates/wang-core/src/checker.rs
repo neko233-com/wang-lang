@@ -8048,6 +8048,24 @@ impl Checker {
             "Http.Post" => simple(self, args, &[Type::Str, Type::Str], Type::Json),
             "Http.Serve" => simple(self, args, &[Type::Int(IntTy::I32), Type::Str], Type::Void),
             "Sys.FsReadByteBuf" => simple(self, args, &[Type::Str], Type::Bytes),
+            "Sys.FsOpenNewByteWriter" | "Sys.FsAppendByteWriter" | "Sys.FsAbortByteWriter" | "Sys.FsCommitByteWriter" => {
+                let i64ty=Type::Int(IntTy::I64);
+                let (expected,ret)=match name {
+                    "Sys.FsOpenNewByteWriter"=>(vec![Type::Str,i64ty],Type::InlineSum(InlineSum::Result(SumPayload::Signed(SumWidth::W64),SumPayload::OwnedStr))),
+                    "Sys.FsAppendByteWriter"=>(vec![i64ty.clone(),i64ty,Type::Bytes],Type::InlineSum(InlineSum::Result(SumPayload::Signed(SumWidth::W64),SumPayload::OwnedStr))),
+                    "Sys.FsAbortByteWriter"=>(vec![i64ty],Type::InlineSum(InlineSum::Result(SumPayload::Bool,SumPayload::OwnedStr))),
+                    _=>(vec![i64ty],Type::Json),
+                };
+                if args.len()!=expected.len(){simple(self,args,&expected,Type::Error)}else{
+                    let mut valid=true;
+                    for (arg,ty) in args.iter().zip(expected){
+                        let actual=self.check_expr(arg,None);
+                        if ty==Type::Int(IntTy::I64)&&matches!(&actual,Type::LitInt(_)){valid &= !self.coerce(arg,actual,&ty).is_error();}
+                        else if actual!=ty{if !actual.is_error(){self.error_code(module,arg.span,"E_FS_BYTE_WRITER_TYPE","held byte writer requires exact string path, signed int64 handle/offset/length and owned bytes");}valid=false;}
+                    }
+                    if valid{ret}else{Type::Error}
+                }
+            }
             "Sys.FsOpenByteReader" | "Sys.FsByteReaderSize" | "Sys.FsReadByteReaderRange" | "Sys.FsCloseByteReader" | "Sys.FsByteReaderValidatePrivate" | "Sys.FsReadPrivateByteReader" => {
                 let i64ty = Type::Int(IntTy::I64);
                 let (expected, payload) = match name {

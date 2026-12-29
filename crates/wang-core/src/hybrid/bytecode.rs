@@ -827,6 +827,10 @@ pub const BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE: u32 = 798;
 pub const BUILTIN_FS_READ_PRIVATE_BYTE_READER: u32 = 799;
 pub const BUILTIN_CRYPTO_SECURE_RANDOM_BYTES: u32 = 800;
 pub const BUILTIN_NET_TRY_TCP_LISTEN: u32 = 801;
+pub const BUILTIN_FS_OPEN_NEW_BYTE_WRITER: u32 = 802;
+pub const BUILTIN_FS_APPEND_BYTE_WRITER: u32 = 803;
+pub const BUILTIN_FS_COMMIT_BYTE_WRITER: u32 = 804;
+pub const BUILTIN_FS_ABORT_BYTE_WRITER: u32 = 805;
 pub const BUILTIN_FS_READ_BYTE_RANGE: u32 = 652;
 // Append-only ordinary conditional Maps. Each family uses key_tag * 5 + value_tag.
 pub const BUILTIN_MAP_ADD_IF_ABSENT_BASE: u32 = 653;
@@ -1192,6 +1196,9 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_FS_READ_BYTE_RANGE => BuiltinSig { params: &[R, I64, I64], ret: R },
         BUILTIN_CRYPTO_SECURE_RANDOM_BYTES => BuiltinSig { params: &[I64], ret: R },
         BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC => BuiltinSig { params: R2, ret: R },
+        BUILTIN_FS_OPEN_NEW_BYTE_WRITER => BuiltinSig { params: &[R,I64], ret:R },
+        BUILTIN_FS_APPEND_BYTE_WRITER => BuiltinSig { params: &[I64,I64,R], ret:R },
+        BUILTIN_FS_COMMIT_BYTE_WRITER | BUILTIN_FS_ABORT_BYTE_WRITER => BuiltinSig { params:&[I64],ret:R },
         BUILTIN_RUNTIME_PLATFORM
         | BUILTIN_RUNTIME_CPU
         | BUILTIN_RUNTIME_MEMORY

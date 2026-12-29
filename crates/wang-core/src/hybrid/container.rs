@@ -1053,7 +1053,7 @@ impl Lib2Image {
         // a checked source call requires. Admission then enforces host/profile.
         if lib.code.methods.iter().flat_map(|method| &method.code).any(|instruction| {
             instruction.op == crate::hybrid::bytecode::Op::CallBuiltin
-                && matches!(instruction.imm, crate::hybrid::bytecode::BUILTIN_FS_READ_BYTE_RANGE | crate::hybrid::bytecode::BUILTIN_FS_OPEN_BYTE_READER | crate::hybrid::bytecode::BUILTIN_FS_BYTE_READER_SIZE | crate::hybrid::bytecode::BUILTIN_FS_READ_BYTE_READER_RANGE | crate::hybrid::bytecode::BUILTIN_FS_CLOSE_BYTE_READER | crate::hybrid::bytecode::BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE | crate::hybrid::bytecode::BUILTIN_FS_READ_PRIVATE_BYTE_READER | crate::hybrid::bytecode::BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC)
+                && matches!(instruction.imm, crate::hybrid::bytecode::BUILTIN_FS_READ_BYTE_RANGE | crate::hybrid::bytecode::BUILTIN_FS_OPEN_BYTE_READER | crate::hybrid::bytecode::BUILTIN_FS_BYTE_READER_SIZE | crate::hybrid::bytecode::BUILTIN_FS_READ_BYTE_READER_RANGE | crate::hybrid::bytecode::BUILTIN_FS_CLOSE_BYTE_READER | crate::hybrid::bytecode::BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE | crate::hybrid::bytecode::BUILTIN_FS_READ_PRIVATE_BYTE_READER | crate::hybrid::bytecode::BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC | crate::hybrid::bytecode::BUILTIN_FS_OPEN_NEW_BYTE_WRITER | crate::hybrid::bytecode::BUILTIN_FS_APPEND_BYTE_WRITER | crate::hybrid::bytecode::BUILTIN_FS_COMMIT_BYTE_WRITER | crate::hybrid::bytecode::BUILTIN_FS_ABORT_BYTE_WRITER)
         }) && !lib.required_capabilities.iter().any(|cap| cap == "Sys") {
             return Err(Lib2Error::InvalidCapabilities("checked file operation requires declared Sys capability".into()));
         }

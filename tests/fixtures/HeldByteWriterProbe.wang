@@ -1,0 +1,27 @@
+import fs;
+fn ok(value:json){Assert(Json.AsBool(Json.Get(value,"ok")));}
+fn open(path:string,total:int64)->int64{const r=fs.open_new_byte_writer(path,total);Assert(Result.IsOk(r));const id=Result.UnwrapOr(r,0 as int64);Assert(id>=2305843009213693952 as int64&&id<4611686018427387904 as int64);return id;}
+fn append(id:int64,offset:int64,data:bytes)->int64{const r=fs.append_byte_writer(id,offset,data);Assert(Result.IsOk(r));return Result.UnwrapOr(r,-1 as int64);}
+fn abort(id:int64){Assert(Result.UnwrapOr(fs.abort_byte_writer(id),false));}
+fn kind(value:json)->string{return Json.AsString(Json.Get(value,"kind"));}
+fn receipt(id:int64,bytesText:string){const r=fs.commit_byte_writer(id);ok(r);const value=Json.Get(r,"value");Assert(Json.AsBool(Json.Get(value,"committed"))&&Json.AsBool(Json.Get(value,"visibilityKnown"))&&Json.AsBool(Json.Get(value,"pathStable")));AssertEq(Json.AsString(Json.Get(value,"acceptedBytes")),bytesText);Assert(!Json.AsBool(Json.Get(value,"durable")));AssertEq(Json.AsString(Json.Get(value,"warning")),"DurabilityUnconfirmed");}
+fn main(){
+ const args=Os.Args();AssertEq(args.Len(),1);
+ if(args[0]=="unsupported"){AssertEq(Result.ErrorOr(fs.open_new_byte_writer("asset",4),""),"Unsupported");AssertEq(Result.ErrorOr(fs.append_byte_writer(1,0,b"x"),""),"Unsupported");AssertEq(kind(fs.commit_byte_writer(1)),"Unsupported");AssertEq(Result.ErrorOr(fs.abort_byte_writer(1),""),"Unsupported");Io.Println("held writer explicit Unsupported PASS");return;}
+ const first=open("private/asset",4);AssertEq(append(first,0,Crypto.HexDecodeBytes("00ff")),2);Assert(!fs.exists("private/asset"));AssertEq(append(first,2,Crypto.HexDecodeBytes("807f")),4);receipt(first,"4");AssertEq(Crypto.HexEncode(Result.UnwrapOr(fs.read_byte_range("private/asset",0,4),b"")),"00ff807f");
+ AssertEq(Result.ErrorOr(fs.abort_byte_writer(first),""),"InvalidHandle");AssertEq(Result.ErrorOr(fs.open_new_byte_writer("private/asset",4),""),"AlreadyExists");
+ const empty=open("private/empty",0);receipt(empty,"0");Assert(fs.exists("private/empty"));
+ const occupied=open("private/occupied",1);AssertEq(append(occupied,0,b"a"),1);fs.write_byte_buf("private/occupied",b"b");AssertEq(kind(fs.commit_byte_writer(occupied)),"AlreadyExists");AssertEq(Crypto.HexEncode(Result.UnwrapOr(fs.read_byte_range("private/occupied",0,1),b"")),"62");
+ const partial=open("private/partial",4);AssertEq(append(partial,0,b"x"),1);AssertEq(kind(fs.commit_byte_writer(partial)),"InvalidRange");Assert(!fs.exists("private/partial"));
+ const wrong=open("private/wrong",2);AssertEq(Result.ErrorOr(fs.append_byte_writer(wrong,1,b"x"),""),"InvalidRange");AssertEq(Result.ErrorOr(fs.abort_byte_writer(wrong),""),"InvalidHandle");
+ const huge=open("private/huge",9223372036854775807 as int64);AssertEq(Result.ErrorOr(fs.append_byte_writer(huge,9223372036854775807 as int64,b"x"),""),"InvalidRange");Assert(!fs.exists("private/huge"));
+ const oversized=open("private/oversized",1048577);AssertEq(Result.ErrorOr(fs.append_byte_writer(oversized,0,Bytes.New(1048577)),""),"InvalidRange");Assert(!fs.exists("private/oversized"));
+ AssertEq(Result.ErrorOr(fs.open_new_byte_writer("../escape",1),""),"InvalidPath");AssertEq(Result.ErrorOr(fs.open_new_byte_writer("private//x",1),""),"InvalidPath");AssertEq(Result.ErrorOr(fs.open_new_byte_writer("public/x",1),""),"PermissionDenied");
+ const held=open("private/revoke",1);ok(Sys.FsRevoke("write"));abort(held);ok(Sys.FsGrant("write"));Assert(!fs.exists("private/revoke"));
+ const denied=open("private/denied",1);ok(Sys.FsRevoke("traverse"));AssertEq(Result.ErrorOr(fs.append_byte_writer(denied,0,b"x"),""),"PermissionDenied");ok(Sys.FsGrant("traverse"));AssertEq(Result.ErrorOr(fs.abort_byte_writer(denied),""),"InvalidHandle");
+ const deniedCommit=open("private/denyCommit",1);AssertEq(append(deniedCommit,0,b"z"),1);ok(Sys.FsRevoke("write"));AssertEq(kind(fs.commit_byte_writer(deniedCommit)),"PermissionDenied");ok(Sys.FsGrant("write"));Assert(!fs.exists("private/denyCommit"));
+ const ids:List<int64> = List.New();for i in 0..32{ids.Push(open("private/capacity",0));}AssertEq(Result.ErrorOr(fs.open_new_byte_writer("private/capacity",0),""),"CapacityExceeded");for i in 0..ids.Len(){abort(ids.Get(i));}
+ const move=open("moving/published",1);AssertEq(append(move,0,b"m"),1);ok(Sys.FsGrant("delete"));ok(Sys.FsRename("moving","moved"));ok(Sys.FsMkdir("moving"));AssertEq(kind(fs.commit_byte_writer(move)),"SandboxViolation");Assert(!fs.exists("moving/published")&&!fs.exists("moved/published"));ok(Sys.FsRevoke("delete"));
+ const before=open("private/rootInvalidated",0);const root=Json.AsString(Json.Get(Sys.FsRoot(),"value"));ok(Sys.FsSetRoot(root+"/child"));AssertEq(Result.ErrorOr(fs.abort_byte_writer(before),""),"InvalidHandle");const after=open("childAsset",1);Assert(after>before);AssertEq(append(after,0,b"r"),1);receipt(after,"1");
+ Io.Println("Linux held anonymous writer positive/empty/occupied/range/cap/revoke/moved parent/root PASS");
+}

@@ -446,3 +446,70 @@ executed 1/1 (592 filtered, 0.08s) in the grouped core test binary
 `adcbf45d3c0d0684`: missing Sys capability, unknown forged opcode, stale
 registry image preservation, wrong carrier/arity and Result layout all
 rejected. No extra full regression.
+
+### Linux x64 anonymous held-byte writer (new-only)
+
+Explicit opt-in for large project asset finalization without a named staging
+file or a whole-file allocation:
+
+- `fs.open_new_byte_writer(path, total:int64) -> Result<int64,string>`:
+  relative canonical path (no empty/dot/dotdot/control/backslash components,
+  at most 17 components, 4095 UTF-8 bytes, per-component 255 bytes);
+  existing directory, nonnegative exact total, at most 32 open writers.
+- `fs.append_byte_writer(handle, offset, bytes) -> Result<int64,string>`:
+  exact next offset, 1–1,048,576 bytes, checked signed int64 total and
+  returned next offset. Any invalid/failed write consumes the handle; no retry
+  or partial success. No large allocation until caller supplies windows.
+- `fs.commit_byte_writer(handle) -> json`: consumes handle, exact total
+  required, sync held file, verify current write/traverse grants and held
+  root/ancestor identities, then one `linkat(AT_EMPTY_PATH)` from anonymous
+  `O_TMPFILE` inode into held parent. Never replaces an existing leaf
+  (including symlink), and never copies/deletes or falls back to pathname
+  staging. Missing/denied/occupied or invalid state returns an error envelope.
+  A successful envelope is a **receipt**, not an unconditional success:
+  `value.committed`, `visibilityKnown`, `pathStable`, `durable`,
+  `acceptedBytes` (exact nonnegative int64 decimal string), `warning`.
+  Unknown visibility returns `committed=false, visibilityKnown=false`;
+  successful link returns `committed=true, visibilityKnown=true` even if
+  post-link identity/flush confirmation fails. Never retry or delete after
+  unknown/committed. `pathStable` is the post-check observation, **not** a
+  guarantee against concurrent same-owner rename after pre-check. Held parent
+  cannot be renamed to a different inode by this operation, but the directory
+  itself may move; publication can occur inside the held moved directory.
+  `durable` means file+directory fsync acknowledged on recognized non-tmpfs
+  storage, not verified power-loss or physical-media persistence. tmpfs
+  always reports `durable=false`.
+- `fs.abort_byte_writer(handle) -> Result<bool,string>`: closes anonymous
+  uncommitted inode even after grant revocation. Root changes invalidate
+  all writer handles without reuse. Write/commit grant rejection also consumes
+  existing handle and does not publish. No background workers.
+
+Scope: Linux x64 GNU/musl hosted local tmpfs/ext4/xfs/btrfs type admission,
+actual FS must support anonymous link. Root and each root-relative held
+ancestor must be effective UID-owned, owner rwx, no group/other write or
+special bits or extended access/default POSIX ACL, no symlink or cross-device
+hop; final parent must have no group/other permissions. System ancestors
+outside authorized root are only no-follow traversed, not claimed caller-owned.
+No remote/overlay/other FS fallback. Mac/Win return explicit Unsupported
+(initial scope); Windows held rename remains separate. No unconditional
+namespace-sandbox invariant under hostile same-user ancestry moves; callers
+must keep their authorized private directory stable. No two-file application
+metadata transaction, retry journal, post-link rollback, or named temp cleanup.
+
+Scoped evidence: compiler 1.0.10 SHA256
+`c2c478f36b688c67527d631694a0358ee41656d6d3d3e941f99ae9c191710292`,
+strict fixture 2 modules/98 functions/9 structs; actual Linux x64 static native
+ELF `46cdff3fbd0426fa6a38a93de5ab70373c69065573ca2f64ffe564bc73279a28`
+and exact isolated Rust module ELF
+`9296a91d0e72a43e3cab3dff92cb66cfe7b46367ce7669ca87f80d3a54f0eaf4`
+both passed in Kiri ordinary UID65534, `CapEff=0`, no network, 8MiB disposable
+tmpfs, tested tiny binary/zero bytes, occupied unchanged, incomplete/offset/
+logical int64 max/oversize denial, cap32, revoked grants and abort, moved
+parent/root invalidation. tmpfs receipts correctly no durability claim.
+Mac actual VM/WBC/native Unsupported; Win64 cross-linked PE only (not
+executed), runtime Types object regenerated. Linux native and isolated Rust
+module are separate evidence; integrated Linux VM/WBC and ext4/xfs/btrfs,
+real crash durability, Windows NTFS and sustained throughput not yet proven.
+Reproduce Linux narrow gate with
+`WANG_GATE_COMPILER=<reviewed-compiler> scripts/verify-held-byte-writer.sh`;
+no GitHub Actions, no real files or giant payloads.

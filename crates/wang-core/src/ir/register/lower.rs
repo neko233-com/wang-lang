@@ -144,7 +144,7 @@ use crate::hybrid::bytecode::{
     BUILTIN_HOST_CALL_REF, BUILTIN_HOST_CALL_STR, BUILTIN_HOST_CALL_I32,
     BUILTIN_HOST_CALL_I64, BUILTIN_HOST_CALL_VOID, BUILTIN_HOST_CALL_F64,
     BUILTIN_NET_TRY_UDP_BIND, BUILTIN_NET_TRY_TCP_LISTEN, BUILTIN_NET_TRY_TCP_CONNECT, BUILTIN_NET_TRY_TCP_EXCHANGE,
-    BUILTIN_NET_TRY_TCP_SEND, BUILTIN_NET_TRY_TCP_RECV, BUILTIN_FS_READ_BYTE_RANGE, BUILTIN_FS_OPEN_BYTE_READER, BUILTIN_FS_BYTE_READER_SIZE, BUILTIN_FS_READ_BYTE_READER_RANGE, BUILTIN_FS_CLOSE_BYTE_READER, BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE, BUILTIN_FS_READ_PRIVATE_BYTE_READER, BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC, BUILTIN_CRYPTO_SECURE_RANDOM_BYTES,
+    BUILTIN_NET_TRY_TCP_SEND, BUILTIN_NET_TRY_TCP_RECV, BUILTIN_FS_READ_BYTE_RANGE, BUILTIN_FS_OPEN_BYTE_READER, BUILTIN_FS_BYTE_READER_SIZE, BUILTIN_FS_READ_BYTE_READER_RANGE, BUILTIN_FS_CLOSE_BYTE_READER, BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE, BUILTIN_FS_READ_PRIVATE_BYTE_READER, BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC, BUILTIN_CRYPTO_SECURE_RANDOM_BYTES, BUILTIN_FS_OPEN_NEW_BYTE_WRITER, BUILTIN_FS_APPEND_BYTE_WRITER, BUILTIN_FS_COMMIT_BYTE_WRITER, BUILTIN_FS_ABORT_BYTE_WRITER,
     BUILTIN_I32_TO_STRING, BUILTIN_I64_TO_STRING,
     BUILTIN_F64_TO_STRING, BUILTIN_BOOL_TO_STRING, BUILTIN_U32_TO_STRING,
     BUILTIN_U64_TO_STRING, BUILTIN_REF_TO_STRING, BUILTIN_MAP_SET_BASE,
@@ -4532,6 +4532,19 @@ impl Lower<'_> {
                 }
                 if matches!(name.as_str(), "Rc.New" | "Arc.New" | "Weak.New" | "Arena.Begin") {
                     return self.ownership_call(name, call_args, kind, expr.span);
+                }
+                if matches!(name.as_str(),"Sys.FsOpenNewByteWriter"|"Sys.FsAppendByteWriter"|"Sys.FsCommitByteWriter"|"Sys.FsAbortByteWriter"){
+                    let i64ty=crate::types::Type::Int(crate::types::IntTy::I64);
+                    let (builtin,expected,ret,payload)=match name.as_str(){
+                        "Sys.FsOpenNewByteWriter"=>(BUILTIN_FS_OPEN_NEW_BYTE_WRITER,vec![crate::types::Type::Str,i64ty],Kind::InlineSum,Some(SumPayload::Signed(SumWidth::W64))),
+                        "Sys.FsAppendByteWriter"=>(BUILTIN_FS_APPEND_BYTE_WRITER,vec![i64ty.clone(),i64ty,crate::types::Type::Bytes],Kind::InlineSum,Some(SumPayload::Signed(SumWidth::W64))),
+                        "Sys.FsAbortByteWriter"=>(BUILTIN_FS_ABORT_BYTE_WRITER,vec![i64ty],Kind::InlineSum,Some(SumPayload::Bool)),
+                        _=>(BUILTIN_FS_COMMIT_BYTE_WRITER,vec![i64ty],Kind::Ref,None),
+                    };
+                    if kind!=ret||call_args.len()!=expected.len()||call_args.iter().zip(expected).any(|(arg,ty)|self.project.types.get(arg.id as usize)!=Some(&ty)){return None;}
+                    if let Some(payload)=payload{if self.project.types.get(expr.id as usize)?.inline_sum()!=Some(InlineSum::Result(payload,SumPayload::OwnedStr)){return None;}}
+                    let mut regs=Vec::with_capacity(call_args.len());for arg in call_args{regs.push(self.expr(arg)?);}
+                    return self.emit_builtin_result(dst,kind,builtin,regs,ret,expr.span);
                 }
                 if name == "Sys.FsWriteByteBufNewAtomic" {
                     if kind != Kind::Ref || call_args.len() != 2

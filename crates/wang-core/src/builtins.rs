@@ -51,6 +51,8 @@ mod windows_file_lock;
 mod limited_file_read;
 #[cfg(not(target_arch = "wasm32"))]
 mod held_byte_reader;
+#[cfg(not(target_arch = "wasm32"))]
+mod held_byte_writer;
 
 // The numeric lane contract is shared with packed binary32 storage.
 // Raw byte operations remain the way to preserve an arbitrary NaN payload.
@@ -6135,6 +6137,7 @@ struct SysState {
     root: PathBuf,
     streams: HashMap<i64, StreamSlot>,
     held_byte_readers: held_byte_reader::HeldByteReaders,
+    held_byte_writers: held_byte_writer::HeldByteWriters,
     locks: HashMap<i64, LockSlot>,
     next_id: i64,
 }
@@ -6180,12 +6183,15 @@ fn sys_state() -> &'static Mutex<SysState> {
             .map(PathBuf::from)
             .or_else(|| std::env::current_dir().ok())
             .unwrap_or_else(|| PathBuf::from("."));
+        let root = canonical_root(&root);
+        let held_byte_writers = held_byte_writer::HeldByteWriters::new(&root);
         Mutex::new(SysState {
             // In particular, Windows TEMP may use an 8.3 alias. Resolve
             // relative input from the same root used for containment checks.
-            root: canonical_root(&root),
+            root,
             streams: HashMap::new(),
             held_byte_readers: held_byte_reader::HeldByteReaders::default(),
+            held_byte_writers,
             locks: HashMap::new(),
             next_id: 1,
         })
@@ -6277,6 +6283,11 @@ fn fs_reader_kind(error: SysErr) -> &'static str {
         "PermissionDenied" | "SandboxViolation" | "InvalidPath" | "Unsupported" | "LimitExceeded" | "FileChanged" => error.kind,
         _ => "IoError",
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn fs_writer_kind(error: SysErr) -> &'static str {
+    if error.kind=="AlreadyExists"{error.kind}else{fs_reader_kind(error)}
 }
 
 fn sys_ok(value: JsonValue) -> Value {
@@ -7506,6 +7517,8 @@ fn sys_call_native_values(
                 }
                 state.held_byte_readers.clear();
                 state.root = clean_extended(&p);
+                let root = state.root.clone();
+                state.held_byte_writers.set_root(&root);
                 Ok(sys_ok(JsonValue::String(state.root.to_string_lossy().to_string())))
             }
 
@@ -7565,6 +7578,45 @@ fn sys_call_native_values(
                     state.held_byte_readers.size(id)
                 })();
                 Ok(fs_reader_i64_value(result.map_err(fs_reader_kind)))
+            }
+            "Sys.FsOpenNewByteWriter" => {
+                let result=(||->Result<i64,SysErr>{
+                    let input=arg_str(0)?;
+                    let total=as_i64(&arg(args,1,module,span)?,module,span)?;
+                    require_cap(grants,Cap::Write,"")?;require_cap(grants,Cap::Traverse,"")?;
+                    let root=state.root.clone();
+                    state.held_byte_writers.open(&root,&input,total)
+                })();
+                Ok(fs_reader_i64_value(result.map_err(fs_writer_kind)))
+            }
+            "Sys.FsAppendByteWriter" => {
+                let result=(||->Result<i64,SysErr>{
+                    let id=as_i64(&arg(args,0,module,span)?,module,span)?;
+                    let offset=as_i64(&arg(args,1,module,span)?,module,span)?;
+                    if let Err(e)=require_cap(grants,Cap::Write,"").and_then(|_|require_cap(grants,Cap::Traverse,"")){
+                        let _=state.held_byte_writers.abort(id);return Err(e);
+                    }
+                    let Some(Value::Bytes(data))=args.get(2) else{let _=state.held_byte_writers.abort(id);return Err(SysErr{kind:"InvalidRange",message:String::new(),path:String::new()});};
+                    let data=match data.try_borrow(){Ok(d)=>d,Err(_)=>{let _=state.held_byte_writers.abort(id);return Err(SysErr{kind:"IoError",message:String::new(),path:String::new()});}};
+                    let root=state.root.clone();state.held_byte_writers.append(&root,id,offset,data.as_slice())
+                })();
+                Ok(fs_reader_i64_value(result.map_err(fs_writer_kind)))
+            }
+            "Sys.FsCommitByteWriter" => {
+                let id=as_i64(&arg(args,0,module,span)?,module,span)?;
+                if let Err(e)=require_cap(grants,Cap::Write,"").and_then(|_|require_cap(grants,Cap::Traverse,"")){
+                    let _=state.held_byte_writers.abort(id);return Err(e);
+                }
+                let root=state.root.clone();let r=state.held_byte_writers.commit(&root,id)?;
+                Ok(sys_ok(json_obj(vec![
+                    ("committed",JsonValue::Bool(r.committed)),("visibilityKnown",JsonValue::Bool(r.visibility_known)),
+                    ("pathStable",JsonValue::Bool(r.path_stable)),("durable",JsonValue::Bool(r.durable)),
+                    ("acceptedBytes",JsonValue::String(r.accepted_bytes.to_string())),("warning",JsonValue::String(r.warning.into()))
+                ])))
+            }
+            "Sys.FsAbortByteWriter" => {
+                let id=as_i64(&arg(args,0,module,span)?,module,span)?;
+                Ok(fs_reader_bool_value(state.held_byte_writers.abort(id).map_err(fs_writer_kind)))
             }
             "Sys.FsReadByteReaderRange" => {
                 let result = (|| -> Result<Vec<u8>, SysErr> {
@@ -8250,7 +8302,9 @@ fn sys_call_wasm<H: Host>(
 ) -> R<Value> {
     let arg_str = |i: usize| -> R<String> { as_str(&arg(args, i, module, span)?, module, span) };
     match op {
-        "Sys.FsOpenByteReader" | "Sys.FsByteReaderSize" => Ok(fs_reader_i64_value(Err("Unsupported"))),
+        "Sys.FsOpenByteReader" | "Sys.FsByteReaderSize" | "Sys.FsOpenNewByteWriter" | "Sys.FsAppendByteWriter" => Ok(fs_reader_i64_value(Err("Unsupported"))),
+        "Sys.FsAbortByteWriter" => Ok(fs_reader_bool_value(Err("Unsupported"))),
+        "Sys.FsCommitByteWriter" => Ok(sys_err_value("Unsupported",String::new(),String::new())),
         "Sys.FsReadByteReaderRange" | "Sys.FsReadPrivateByteReader" => Ok(fs_range_value(Err("Unsupported"))),
         "Sys.FsCloseByteReader" | "Sys.FsByteReaderValidatePrivate" => Ok(fs_reader_bool_value(Err("Unsupported"))),
         "Sys.FsReadByteRange" => Ok(fs_range_value(Err("Unsupported"))),
