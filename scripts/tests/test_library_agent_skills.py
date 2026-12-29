@@ -1,0 +1,78 @@
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import library_agent_skills as skills
+
+
+class LibraryAgentSkillFixture(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="wang-skill-fixture-")
+        self.repo = Path(self.temp.name)
+        self.git("init", "-q")
+        self.git("config", "user.name", "Synthetic Test")
+        self.git("config", "user.email", "fixture@example.invalid")
+        (self.repo / "src").mkdir()
+        (self.repo / "tests").mkdir()
+        (self.repo / "src/Lib.wang").write_text("pub fn Ping() -> bool { return true; }\n")
+        (self.repo / "tests/Ping.test.wang").write_text("@Test\nfn TestPing() {}\n")
+        (self.repo / "wang.toml").write_text('[package]\nname="wang-fixture"\nversion="1.0.0"\nentry="src/Lib.wang"\n[dependencies]\n')
+        self.git("add", "src", "tests", "wang.toml")
+        self.git("commit", "-qm", "fixture")
+        self.row = {"name": "wang-fixture", "remote": "https://example.invalid/wang-fixture.git", "tag": "v1"}
+        self.profile = {"description": "Verify synthetic Ping.", "api": ["Ping"],
+                        "workflow": ["Call Ping."], "boundaries": ["Synthetic fixture only."]}
+
+    def git(self, *args):
+        subprocess.run(["git", "-C", str(self.repo), *args], check=True, capture_output=True)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_write_checked_and_source_drift(self):
+        self.assertEqual(skills.validate(self.repo, self.row, self.profile), "missing")
+        self.assertEqual(skills.write(self.repo, self.row, self.profile), "checked")
+        path = self.repo / ".agents/skills/wang-fixture/SKILL.md"
+        old = path.read_text()
+        self.git("add", "AGENTS.md", ".agents")
+        self.git("commit", "-qm", "docs only")
+        self.assertEqual(skills.write(self.repo, self.row, self.profile), "checked")
+        self.assertEqual(path.read_text(), old)
+        (self.repo / "src/Lib.wang").write_text("pub fn Ping() -> bool { return false; }\n")
+        self.git("add", "src")
+        self.git("commit", "-qm", "source changes")
+        self.assertEqual(skills.validate(self.repo, self.row, self.profile), "stale-source")
+        self.assertEqual(skills.write(self.repo, self.row, self.profile), "checked")
+
+    def test_unverified_api_rejected(self):
+        self.profile["api"] = ["Missing"]
+        with self.assertRaisesRegex(ValueError, "unverified API"):
+            skills.write(self.repo, self.row, self.profile)
+        self.assertFalse((self.repo / ".agents").exists())
+
+    def test_preserve_handwritten_and_no_symlink(self):
+        path = self.repo / ".agents/skills/wang-fixture/SKILL.md"
+        path.parent.mkdir(parents=True)
+        path.write_text("hand-written")
+        with self.assertRaisesRegex(ValueError, "hand-written"):
+            skills.write(self.repo, self.row, self.profile)
+        self.assertEqual(path.read_text(), "hand-written")
+        (self.repo / "AGENTS.md").symlink_to(self.repo / "wang.toml")
+        with self.assertRaisesRegex(ValueError, "symlink"):
+            skills.write(self.repo, self.row, self.profile)
+
+    def test_preserve_existing_agent_guidance(self):
+        agent = self.repo / "AGENTS.md"
+        agent.write_text("# Existing\nKeep this.\n")
+        self.assertEqual(skills.write(self.repo, self.row, self.profile), "checked")
+        self.assertTrue(agent.read_text().startswith("# Existing\nKeep this."))
+        self.assertEqual(agent.read_text().count(".agents/skills/wang-fixture/SKILL.md"), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

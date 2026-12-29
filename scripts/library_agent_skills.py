@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+"""Review/generate repo-local agent skills from explicit library profiles.
+
+Default is read-only audit. --write is intentionally local-only, no Git
+commit/fetch/push. It reads committed source, never an uncommitted diff.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+CORE = Path(__file__).resolve().parents[1]
+MARKER = "<!-- wang-library-agent-skill:v1 -->"
+SHA = re.compile(r"[0-9a-f]{40}")
+NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+
+
+def git(repo: Path, *args: str) -> str:
+    run = subprocess.run(["git", "-C", str(repo), *args], text=True,
+                         capture_output=True, check=False)
+    if run.returncode != 0:
+        raise ValueError(f"git {' '.join(args)}: {run.stderr.strip()}")
+    return run.stdout.strip()
+
+
+def read_tree(repo: Path, revision: str, path: str) -> str:
+    if Path(path).is_absolute() or ".." in Path(path).parts:
+        raise ValueError(f"unsafe source path {path!r}")
+    return git(repo, "show", f"{revision}:{path}")
+
+
+def repository(workspace: Path, row: dict) -> Path:
+    for candidate in [workspace / row["name"], workspace / "wang" / row["path"]]:
+        if (candidate / ".git").exists():
+            expected = row["remote"].removesuffix(".git")
+            actual = git(candidate, "remote", "get-url", "origin").removesuffix(".git")
+            if actual != expected:
+                raise ValueError(f"unexpected remote: {actual}")
+            return candidate
+    raise ValueError("checkout unavailable")
+
+
+def render(repo: Path, row: dict, profile: dict, revision: str) -> tuple[str, str]:
+    name = row["name"]
+    if not NAME.fullmatch(name) or not SHA.fullmatch(revision):
+        raise ValueError("invalid name/revision")
+    manifest = tomllib.loads(read_tree(repo, revision, "wang.toml"))
+    package = manifest["package"]
+    if package["name"].lower() != name:
+        raise ValueError(f"manifest name mismatch: {package['name']}")
+    entry = package["entry"]
+    source = read_tree(repo, revision, entry)
+    for api in profile["api"]:
+        if not re.search(r"(?m)^\s*pub\s+(?:fn|class)\s+" + re.escape(api) + r"\b", source):
+            raise ValueError(f"unverified API {api} in {entry}")
+    files = git(repo, "ls-tree", "-r", "--name-only", revision).splitlines()
+    tests = sorted(p for p in files if p.startswith("tests/") and p.endswith(".test.wang"))
+    if not tests:
+        raise ValueError("no committed targeted tests")
+    alias = name.removeprefix("wang-").replace("-", "_")
+    reviewed = row.get("published_main") or row.get("tag") or "local-only (not a release proof)"
+    profile_api = ", ".join(f"`{api}`" for api in profile["api"])
+    deps = ", ".join(manifest.get("dependencies", {}).keys()) or "none"
+    remote = row["remote"].removesuffix(".git")
+    workflow = "\n".join("- " + line for line in profile["workflow"])
+    boundaries = "\n".join("- " + line for line in profile["boundaries"])
+    test_paths = ", ".join(f"`{path}`" for path in tests)
+    skill = f"""---
+name: {name}
+description: {json.dumps(profile['description'], ensure_ascii=False)}
+---
+
+{MARKER}
+# {name}
+
+Use the exact package API, not a guessed standard-library equivalent.
+
+- Package: `{package['name']}`, manifest version `{package['version']}`, entry `{entry}`.
+- Source revision: `{revision}` (reviewed source, not a release tag).
+- Catalog source evidence: `{reviewed}` (historical proof may differ from the source revision).
+- Declared dependency aliases: {deps}. Preserve a checked lock and the configured shared cache.
+- Read `wang.toml`, `{entry}`, and `README.md` before implementing a consumer; exact signatures and limitations live there. Relative imports are case-sensitive.
+- For a new consumer, the named-ref descriptor is `{alias} = {{ git = "{remote}", branch = "main" }}` under `[dependencies]`. Verify the resolved commit against the source you reviewed and retain its exact lock. Import with `import {alias};`. Do not silently update an existing lock.
+
+## Choose the API
+
+{profile_api}
+
+{workflow}
+
+## Boundaries
+
+{boundaries}
+
+## Local validation
+
+- Start with `wang check .`; run only the affected existing test group(s): {test_paths}.
+- Example from repo root: `wang test {tests[0]} --strict -j 1` and `wang test {tests[0]} --strict --native -j 1`. These are commands, not new verification receipts. Use only the changed test group during development; use explicit synthetic/local service fixtures and remove only owned scratch processes/files.
+- If the checked compiler or dependency rejects older syntax, migrate intentionally with tests; never disable ownership to hide a diagnostic. Do not claim TLS, live service, platform or production acceptance beyond actual evidence.
+"""
+    agent = f"""# {name} agent guidance
+
+- Load [the repository skill](.agents/skills/{name}/SKILL.md) before changing or consuming this library. It contains exact API routing, known bounds, source pin and targeted validation.
+- Follow Wang canonical `const` / `var`, `@Test`, PascalCase names and exact import paths where the current compiler supports them.
+- Prefer local incremental checks; reuse the configured shared dependency cache. Keep logs, temporary fixtures and generated build data out of commits. Do not assume authority to contact an external service or push unrelated files.
+- Update the skill when public APIs, failure semantics, dependencies, or verification commands change.
+"""
+    return skill, agent
+
+
+def safe_paths(repo: Path, name: str) -> tuple[Path, Path]:
+    if not NAME.fullmatch(name):
+        raise ValueError("invalid skill name")
+    skill = repo / ".agents" / "skills" / name / "SKILL.md"
+    agents = repo / "AGENTS.md"
+    for part in [repo / ".agents", repo / ".agents" / "skills", skill.parent, skill, agents]:
+        if part.is_symlink():
+            raise ValueError(f"refuse symlink: {part.relative_to(repo)}")
+    return skill, agents
+
+
+def validate(repo: Path, row: dict, profile: dict) -> str:
+    name = row["name"]
+    skill_path, agents_path = safe_paths(repo, name)
+    if not skill_path.is_file() or not agents_path.is_file():
+        return "missing"
+    skill = skill_path.read_text()
+    match = re.search(r"(?m)^- Source revision: `([0-9a-f]{40})`", skill)
+    if MARKER not in skill:
+        return "existing-review"
+    if not match or f"name: {name}\n" not in skill or "description: " not in skill:
+        return "invalid"
+    revision = match.group(1)
+    expected, _ = render(repo, row, profile, revision)
+    if expected != skill or f".agents/skills/{name}/SKILL.md" not in agents_path.read_text():
+        return "stale-profile"
+    if git(repo, "diff", "--name-only", revision, "HEAD", "--", "src", "wang.toml", "wang.lock", "tests"):
+        return "stale-source"
+    return "checked"
+
+
+def write(repo: Path, row: dict, profile: dict) -> str:
+    name = row["name"]
+    skill_path, agents_path = safe_paths(repo, name)
+    if validate(repo, row, profile) == "checked":
+        return "checked"
+    if skill_path.exists() and MARKER not in skill_path.read_text():
+        raise ValueError("existing hand-written skill: review rather than overwrite")
+    revision = git(repo, "rev-parse", "HEAD")
+    skill, agent = render(repo, row, profile, revision)
+    skill_path.parent.mkdir(parents=True, exist_ok=True)
+    skill_path.write_text(skill)
+    if agents_path.exists():
+        old = agents_path.read_text()
+        if f".agents/skills/{name}/SKILL.md" not in old:
+            agents_path.write_text(old.rstrip() + "\n\n" + agent)
+    else:
+        agents_path.write_text(agent)
+    return validate(repo, row, profile)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--workspace", type=Path, default=CORE.parent)
+    parser.add_argument("--name", action="append", help="exact catalog library; repeat to select")
+    parser.add_argument("--write", action="store_true", help="write local skill/docs only")
+    args = parser.parse_args()
+    catalog = json.loads((CORE / "libraries/libraries.json").read_text())["libraries"]
+    profiles = json.loads((CORE / "scripts/library_agent_skill_profiles.json").read_text())
+    selected = set(args.name or [r["name"] for r in catalog])
+    if args.write and not args.name:
+        parser.error("--write requires exact --name selection")
+    unknown = selected - {r["name"] for r in catalog}
+    if unknown:
+        parser.error(f"unknown catalog library: {sorted(unknown)}")
+    bad = 0
+    for row in catalog:
+        name = row["name"]
+        if name not in selected:
+            continue
+        try:
+            repo = repository(args.workspace, row)
+            if name not in profiles:
+                raise ValueError("reviewed profile unavailable")
+            status = write(repo, row, profiles[name]) if args.write else validate(repo, row, profiles[name])
+            print(f"{name}\t{status}")
+            bad += status != "checked"
+        except (OSError, ValueError, KeyError, tomllib.TOMLDecodeError) as exc:
+            print(f"{name}\terror: {exc}")
+            bad += 1
+    print(f"checked={len(selected)-bad} selected={len(selected)} pending={bad}")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

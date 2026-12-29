@@ -1,0 +1,771 @@
+{
+  "wang-redis": {
+    "description": "Use the Wang RESP2 Redis client for cache operations, bounded pipelines, and single-primary leases.",
+    "api": [
+      "Connect",
+      "TryCommand",
+      "TryPipeline",
+      "AcquireLease",
+      "ClaimOnce",
+      "Close"
+    ],
+    "workflow": [
+      "Use one RedisClient owner per socket. TryPipeline prevalidates its allowlisted single-response commands and returns ordered replies including server errors.",
+      "Check UnknownOutcome before recovery; return/close the connection on transport failure. Use fixed synthetic keys for disposable tests."
+    ],
+    "boundaries": [
+      "No automatic replay, TLS or cluster/failover guarantee. Pipeline transport uncertainty is not exactly-once delivery."
+    ]
+  },
+  "wang-mysql": {
+    "description": "Build parameterized MySQL statements and use the Wang plaintext MySQL/MariaDB wire client.",
+    "api": [
+      "Config",
+      "Connect",
+      "BuildPreparedExecute",
+      "TextParameter",
+      "NullParameter",
+      "Select"
+    ],
+    "workflow": [
+      "Use trusted SQL templates and prepared parameters for untrusted values; keep SQL and parameter descriptors separate.",
+      "Read connection, transaction and error contracts from source before dispatch."
+    ],
+    "boundaries": [
+      "No TLS or full SHA-2 interoperability claim; previous MariaDB local proof is scoped, not arbitrary production server acceptance."
+    ]
+  },
+  "wang-cache": {
+    "description": "Build a bounded in-process TTL/LRU cache for Wang game or Web backend state.",
+    "api": [
+      "NewBounded",
+      "NewCache",
+      "SetManualNow",
+      "SetForever",
+      "Get",
+      "Has"
+    ],
+    "workflow": [
+      "Prefer NewBounded for long-lived caches; deterministic manual clock is useful for TTL tests. Use Has to distinguish missing values from defaults."
+    ],
+    "boundaries": [
+      "Single-process cache only, no shared locking or persistence. Expired entries reclaimed before LRU eviction."
+    ]
+  },
+  "wang-guava": {
+    "description": "Use small deterministic Wang string, collection, precondition and token bucket helpers.",
+    "api": [
+      "IsBlank",
+      "Distinct",
+      "CheckArg",
+      "StartStopwatch",
+      "NewRateLimiterAt",
+      "TryAcquireAt"
+    ],
+    "workflow": [
+      "Use explicit clock token-bucket methods for deterministic game-loop tests; inspect signatures before choosing string case conversions."
+    ],
+    "boundaries": [
+      "No hidden shared distributed rate limiter; preconditions may fail rather than return business validation errors."
+    ]
+  },
+  "wang-orm": {
+    "description": "Build metadata-driven SQL and bound CRUD descriptors with additive migration planning.",
+    "api": [
+      "NewEntity",
+      "AppendColumn",
+      "PlanAddOnly",
+      "BuildBoundInsert",
+      "BuildBoundUpdate",
+      "BuildBoundDelete"
+    ],
+    "workflow": [
+      "AppendColumn mutates owned metadata efficiently. Legacy AddColumn returns an independent snapshot.",
+      "Pass bound SQL and parameter list separately to a real driver; no value interpolation for untrusted data."
+    ],
+    "boundaries": [
+      "No actual DB transaction driver or relational mapping. Legacy literal CRUD only for trusted values."
+    ]
+  },
+  "wang-pg": {
+    "description": "Use PostgreSQL local wire protocol, bounded SCRAM startup, parameterized queries and transactions.",
+    "api": [
+      "ConnectLocalTrust",
+      "ConnectLocalScram",
+      "ExecuteParameterized",
+      "BeginTransaction",
+      "RollbackTransaction",
+      "CloseSession"
+    ],
+    "workflow": [
+      "Supply a fresh synthetic SCRAM nonce only in isolated tests, verify server result and use bound text/null parameters.",
+      "Check Ready and UnknownOutcome; do not replay a timed-out write or assume server rollback."
+    ],
+    "boundaries": [
+      "Local-only trust/SCRAM subset; no remote TLS, SASLprep or full database production guarantee."
+    ]
+  },
+  "wang-kafka": {
+    "description": "Use bounded Kafka request/response wire frames, typed Produce and Fetch record batches.",
+    "api": [
+      "Connect",
+      "ProduceDurable",
+      "FetchRecords",
+      "DecodeProduceV3",
+      "DecodeFetchV4",
+      "Close"
+    ],
+    "workflow": [
+      "Check topic/partition identity, response correlation and typed record results; distinguish nullable keys/values.",
+      "ProduceDurable uses all-in-sync-replica ACK request; preserve unknown transport outcomes."
+    ],
+    "boundaries": [
+      "No real Kafka cluster acceptance, TLS/SASL, consumer groups or idempotent producer. Fetch supports uncompressed nontransactional v2 batches only."
+    ]
+  },
+  "wang-jwt": {
+    "description": "Sign and verify bounded HS256 JWTs with explicit policy checks.",
+    "api": [
+      "SignHs256Hex",
+      "Decode",
+      "VerifyHs256PolicyHex",
+      "VerifyHs256At",
+      "ClaimI64"
+    ],
+    "workflow": [
+      "Use binary key APIs with strong CSPRNG-generated keys; Decode is parsing only. Verify signature and issuer/audience/time policy before trusting claims."
+    ],
+    "boundaries": [
+      "Strict HS256 subset, no full JOSE or independently audited auth stack; never reuse public fixture secrets."
+    ]
+  },
+  "wang-id": {
+    "description": "Generate Snowflake identifiers and Base62 text in deterministic Wang services.",
+    "api": [
+      "New",
+      "NextAt",
+      "Next",
+      "Parse",
+      "ToBase62",
+      "FromBase62"
+    ],
+    "workflow": [
+      "Assign each worker a unique ID and use injected millisecond timestamps for rollback/sequence tests. Decode identifiers explicitly to inspect components."
+    ],
+    "boundaries": [
+      "No distributed worker allocation or global persistence; caller owns clock and uniqueness policy."
+    ]
+  },
+  "wang-csv": {
+    "description": "Parse and generate CSV/TSV with strict bounded object rows for analytics.",
+    "api": [
+      "ParseObjectsStrict",
+      "ProjectStrict",
+      "ParseAuto",
+      "StringifyWith"
+    ],
+    "workflow": [
+      "For untrusted analytics input select explicit delimiter and size/row/column bounds; check Ok and retain exact string fields.",
+      "Use ProjectStrict for fixed projected columns after validated headers."
+    ],
+    "boundaries": [
+      "Strict import rejects duplicate/empty headers, width mismatch and partial rows; no arbitrary numeric type guessing or giant allocation test."
+    ]
+  },
+  "wang-mail": {
+    "description": "Construct MIME email and exercise plaintext SMTP against caller-owned fixtures.",
+    "api": [
+      "BuildMessage",
+      "DotStuff",
+      "ParseReply",
+      "SmtpSend",
+      "SmtpSendAuth"
+    ],
+    "workflow": [
+      "Prepare MIME text and UTF-8 subject before transport; check reply/result for each operation. Use ephemeral local SMTP mocks and synthetic data."
+    ],
+    "boundaries": [
+      "Plaintext SMTP only; never send real credentials over it. No TLS/STARTTLS; do not send mail without explicit authorization."
+    ]
+  },
+  "wang-prometheus": {
+    "description": "Maintain deterministic single-owner metrics and render Prometheus scrape responses.",
+    "api": [
+      "NewRegistry",
+      "CounterAdd",
+      "GaugeSet",
+      "HistogramObserve",
+      "Render",
+      "HandleScrape"
+    ],
+    "workflow": [
+      "Choose stable family names/help/labels; histogram boundaries must be consistent and ordered. Check mutation bool and render only after accepted updates."
+    ],
+    "boundaries": [
+      "No collector deployment or distributed storage; Render/HandleScrape are exposition, not automatic server setup."
+    ]
+  },
+  "wang-bytemsg233": {
+    "description": "Encode checked ByteMsg233 wire fields with full-width integer support.",
+    "api": [
+      "NewWriter",
+      "NewReader",
+      "WriteUnsignedVarint",
+      "ReadUnsignedVarint",
+      "WriteSint64",
+      "ReaderOk"
+    ],
+    "workflow": [
+      "Use unsigned APIs for full uint64, signed ZigZag for int64, and always inspect WriterOk/ReaderOk before trusting values."
+    ],
+    "boundaries": [
+      "Wire subset only; no general schema compiler or automatic protocol interoperability claim. Sticky invalid field errors."
+    ]
+  },
+  "wang-qcp": {
+    "description": "Use bounded QCP UDP frames and stop-and-wait ARQ state.",
+    "api": [
+      "NewPacket",
+      "Encode",
+      "Decode",
+      "OpenSession",
+      "QueueData",
+      "AcceptAck",
+      "Retransmit"
+    ],
+    "workflow": [
+      "Check checksum/frame decode before ACK and maintain per-session retransmit/expiry state with explicit time inputs."
+    ],
+    "boundaries": [
+      "No congestion control, fragmentation, TLS or public-network reliability guarantee. Use small local tests only."
+    ]
+  },
+  "wang-url": {
+    "description": "Parse and encode URL components and deterministic query pairs.",
+    "api": [
+      "Parse",
+      "Stringify",
+      "PercentEncode",
+      "PercentDecode",
+      "QueryPairs",
+      "Resolve"
+    ],
+    "workflow": [
+      "Separate structure from percent decoding; use QueryPairs when duplicate/order matters and explicit base resolution for relative URLs."
+    ],
+    "boundaries": [
+      "Parsing is not authorization or SSRF defense. Never treat arbitrary resolved destinations as trusted endpoints."
+    ]
+  },
+  "wang-base64": {
+    "description": "Encode and strictly decode standard or URL-safe Base64 data.",
+    "api": [
+      "Encode",
+      "EncodeUrlSafe",
+      "EncodeUnpaddedUrlSafe",
+      "Decode",
+      "DecodeUrlSafe"
+    ],
+    "workflow": [
+      "Choose standard versus URL-safe alphabet intentionally and inspect Decoded.Ok before using bytes."
+    ],
+    "boundaries": [
+      "Encoding is not encryption or authentication; malformed padding/alphabet must be rejected."
+    ]
+  },
+  "wang-semver": {
+    "description": "Parse semantic versions and evaluate deterministic dependency constraints.",
+    "api": [
+      "Parse",
+      "CompareText",
+      "Satisfies",
+      "SatisfiesAny",
+      "Format"
+    ],
+    "workflow": [
+      "Use exact comparator and constraint APIs for compatibility; include prerelease tuple tests, OR and wildcard cases."
+    ],
+    "boundaries": [
+      "Version satisfaction is not package resolution or supply-chain verification; preserve exact source lock."
+    ]
+  },
+  "wang-retry": {
+    "description": "Plan caller-bounded deterministic linear/exponential retry delays with jitter.",
+    "api": [
+      "Exponential",
+      "Linear",
+      "WithJitter",
+      "DelayMs",
+      "ScheduleBounded"
+    ],
+    "workflow": [
+      "Validate policy then calculate a 1-based attempt delay with explicit jitter sample. Materialize only a bounded prefix via ScheduleBounded."
+    ],
+    "boundaries": [
+      "No sleep/network/retry execution; never apply automatically to uncertain non-idempotent operations."
+    ]
+  },
+  "wang-pool": {
+    "description": "Use bounded generation-checked ID leases for reusable game and connection slots.",
+    "api": [
+      "NewLeaseIdPool",
+      "AcquireLease",
+      "IsActive",
+      "ReleaseLease"
+    ],
+    "workflow": [
+      "Supply a unique pool lifetime key and bounded capacity. Releasing a stale lease must fail after ID reuse."
+    ],
+    "boundaries": [
+      "Single-owner local resource accounting; no thread-safe distributed lease or global uniqueness."
+    ]
+  },
+  "wang-ringbuffer": {
+    "description": "Use a fixed-capacity overwrite FIFO ring for bounded event histories.",
+    "api": [
+      "New",
+      "Push",
+      "Pop",
+      "Peek",
+      "Len",
+      "IsFull"
+    ],
+    "workflow": [
+      "Check capacity and IsEmpty before consuming; verify overwrite ordering with a small deterministic sequence."
+    ],
+    "boundaries": [
+      "Overwrite discards the oldest item by design, not a lossless queue or synchronized ring."
+    ]
+  },
+  "wang-bloom": {
+    "description": "Build approximate membership filters with explicit capacity and error estimates.",
+    "api": [
+      "New",
+      "Add",
+      "Contains",
+      "EstimatedFalsePositiveRate",
+      "Union"
+    ],
+    "workflow": [
+      "Size from expected population and false-positive target, test union compatibility and approximate hit behavior."
+    ],
+    "boundaries": [
+      "False positives are expected; not an exact set, authorization check or durable deduplication store."
+    ]
+  },
+  "wang-validation": {
+    "description": "Use structured field-level input validation in Wang application handlers.",
+    "api": [
+      "IsEmail",
+      "IsIPv4",
+      "InRange",
+      "NonEmptyField",
+      "ErrorsNew",
+      "AddResult"
+    ],
+    "workflow": [
+      "Accumulate ValidationResult records, keep user error fields separate from internal errors, and validate before business mutation."
+    ],
+    "boundaries": [
+      "Validation helpers are not full RFC parser, identity proof, authorization or endpoint trust."
+    ]
+  },
+  "wang-log": {
+    "description": "Build structured in-memory logs with levels and contextual fields.",
+    "api": [
+      "New",
+      "Field",
+      "WithField",
+      "FormatJson",
+      "SetLevel",
+      "Last"
+    ],
+    "workflow": [
+      "Attach explicit structured fields and filter levels; serialize only appropriate safe records."
+    ],
+    "boundaries": [
+      "In-memory logger, no durable collector guarantee; redact credentials, personal data and raw provider replies."
+    ]
+  },
+  "wang-otel": {
+    "description": "Build OTLP JSON metrics/traces and bounded HTTP export descriptors.",
+    "api": [
+      "CounterJson",
+      "HistogramJson",
+      "SpanJson",
+      "BuildHttpPost",
+      "ExportMetrics",
+      "ParseTraceparent"
+    ],
+    "workflow": [
+      "Validate trace/span IDs and context, construct metrics/traces payload, use local synthetic collector fixture and check export result."
+    ],
+    "boundaries": [
+      "No authenticated production collector, HTTPS/full OTLP transport or delivery guarantee from local mock alone."
+    ]
+  },
+  "wang-timeutil": {
+    "description": "Parse and format durations and civil dates deterministically.",
+    "api": [
+      "ParseDuration",
+      "FormatDuration",
+      "IsValidDate",
+      "DaysFromCivil",
+      "CivilFromDays",
+      "Weekday"
+    ],
+    "workflow": [
+      "Use strict date validation and test leap-year boundaries/civil roundtrips. Keep caller time zone separate from civil conversion."
+    ],
+    "boundaries": [
+      "Not timezone database, wall-clock scheduler or DST resolver."
+    ]
+  },
+  "wang-uuid": {
+    "description": "Generate and validate UUID v4/v7 values with explicit version checks.",
+    "api": [
+      "New",
+      "V7",
+      "IsValid",
+      "Version",
+      "Variant",
+      "Normalize"
+    ],
+    "workflow": [
+      "Use IsValid before inspection and choose appropriate version for ID ordering needs."
+    ],
+    "boundaries": [
+      "UUIDs are identifiers, not authentication tokens or proof of CSPRNG quality."
+    ]
+  },
+  "wang-http": {
+    "description": "Use bounded HTTP/1.1 request/response helpers, router and local streaming server APIs.",
+    "api": [
+      "NewRequest",
+      "RenderRequest",
+      "FetchBounded",
+      "ParseResponse",
+      "Listen",
+      "Reply"
+    ],
+    "workflow": [
+      "Prefer FetchBounded for exact separately trusted IPv4 with total transport deadline, wire caps and no redirect. Check TransportOk versus HTTP status and UnknownOutcome.",
+      "Use caller-owned local socket fixtures for framing and server tests."
+    ],
+    "boundaries": [
+      "No TLS in bounded client, no full production server. Legacy Fetch/FetchFollow have different redirect contracts; never automatically replay writes."
+    ]
+  },
+  "wang-protobuf": {
+    "description": "Encode/decode checked proto3 wire fields using bounded hex windows.",
+    "api": [
+      "NewWriter",
+      "NewReader",
+      "ReaderOk",
+      "WriteTag",
+      "WriteInt64",
+      "WriteBytesRaw"
+    ],
+    "workflow": [
+      "Check ReaderOk before treating zero/empty defaults as data; stop on sticky malformed/truncated input and preserve unknown-field handling."
+    ],
+    "boundaries": [
+      "No schema/descriptor compiler, float/double conversion or groups. Hex buffers are not streaming large binary transport."
+    ]
+  },
+  "wang-mongo": {
+    "description": "Use BSON tree ownership and bounded local MongoDB OP_MSG client helpers.",
+    "api": [
+      "NewDoc",
+      "SetString",
+      "SetDoc",
+      "PushDoc",
+      "Find",
+      "Connect"
+    ],
+    "workflow": [
+      "Set*/Push* return void and mutate owner; no chaining. Nested insertion and owned Find/GetDoc/GetArray snapshot only at ownership boundary.",
+      "Check command result and close connection on protocol failure; use synthetic local OP_MSG fixtures."
+    ],
+    "boundaries": [
+      "No complete hostile BSON parser, TLS/SCRAM, real server or cursor management beyond firstBatch. Do not form cyclic trees."
+    ]
+  },
+  "wang-crypto": {
+    "description": "Use pure Wang hex-byte cryptographic primitives and conformance test vectors.",
+    "api": [
+      "AesEncryptBlockHex",
+      "AesCbcEncryptHex",
+      "AesCtrHex",
+      "HkdfSha256Hex",
+      "EqualHex"
+    ],
+    "workflow": [
+      "Check exact key/IV lengths and intended mode; use known public vectors, not real credentials, for local tests."
+    ],
+    "boundaries": [
+      "Primitive codec is not audited production cryptosystem; CBC/CTR do not authenticate data. Never use weak random/UUID helpers as key generation proof."
+    ]
+  },
+  "wang-codec": {
+    "description": "Encode LEB128/ZigZag/Base58/Base62 values with exact error positions.",
+    "api": [
+      "Uleb128Hex",
+      "DecodeUleb128Hex",
+      "Sleb128Hex",
+      "Base58EncodeHex",
+      "Base62Decode"
+    ],
+    "workflow": [
+      "Inspect decoder Ok/ErrorAt and Next, distinguish leading zero bytes and bounded integer ranges."
+    ],
+    "boundaries": [
+      "Signed ten-byte int64 extremes have documented limits; BaseX quadratic cost unsuitable for large blobs."
+    ]
+  },
+  "wang-obj": {
+    "description": "Load Wavefront OBJ geometry and triangulate convex polygon faces for Wang importers.",
+    "api": [
+      "Parse",
+      "TriangulateIndices",
+      "TriangleCount",
+      "BoundsMin",
+      "BoundsMax"
+    ],
+    "workflow": [
+      "Resolve face corner index lists and missing -1 attributes, triangulate only suitable polygons and inspect bounds."
+    ],
+    "boundaries": [
+      "No MTL, smoothing normals, tangents or binary OBJ; fan triangulation assumes convex polygons."
+    ]
+  },
+  "wang-tiled": {
+    "description": "Load Tiled JSON map metadata, tile layers and object groups.",
+    "api": [
+      "Parse",
+      "TileGid",
+      "TileLayer",
+      "TiledObject"
+    ],
+    "workflow": [
+      "Use TileGid bounds checking and handle missing values; consume only documented JSON map structures."
+    ],
+    "boundaries": [
+      "No TMX/XML, external TSX, infinite chunks or animation/terrain metadata."
+    ]
+  },
+  "wang-lz4": {
+    "description": "Compress and decompress bounded raw LZ4 blocks in Wang.",
+    "api": [
+      "Compress",
+      "Decompress",
+      "CompressHex",
+      "DecompressHex"
+    ],
+    "workflow": [
+      "Supply an explicit caller-selected maxOutput and check Decoded.Ok; use small malformed-offset/output-limit fixtures."
+    ],
+    "boundaries": [
+      "Raw blocks only; no frame headers, checksum, dictionaries or streaming parser. Never allocate untrusted declared output size without a cap."
+    ]
+  },
+  "wang-gltf": {
+    "description": "Load glTF JSON/GLB metadata, accessor and transform data in Wang importers.",
+    "api": [
+      "Parse",
+      "ParseGlb",
+      "DecodeAccessor",
+      "ResolveBuffers",
+      "WorldMatrices"
+    ],
+    "workflow": [
+      "Resolve buffers under an explicitly trusted resource root, inspect accessor error/bounds and handle sparse/layout cases."
+    ],
+    "boundaries": [
+      "Resource loader is not a renderer or universal glTF extension implementation; avoid external URI fetch or huge fixture creation."
+    ]
+  },
+  "wang-aseprite": {
+    "description": "Load ASEprite sprite metadata and supported RGBA8 layer/cel composites.",
+    "api": [
+      "Parse",
+      "CompositeFrame",
+      "TagByName",
+      "BlendModeSupported"
+    ],
+    "workflow": [
+      "Check parsed document/cel validity and blend mode support, select frame/tag explicitly and clip according to document dimensions."
+    ],
+    "boundaries": [
+      "No complete tilemap host tileset lookup or every blend mode; supported compositing only, not full editor/import parity."
+    ]
+  },
+  "wang-nats": {
+    "description": "Use Core NATS bounded synchronous wire session, publisher flush and subscription identity.",
+    "api": [
+      "Connect",
+      "Publish",
+      "Subscribe",
+      "Receive",
+      "Flush",
+      "Request"
+    ],
+    "workflow": [
+      "One owner per socket; positive monotonic subscription IDs, exact wildcard subject matching and absolute delivery maxima. Dedicated Request uses unique inbox; Flush publisher-only."
+    ],
+    "boundaries": [
+      "PING/PONG is preceding connection command processing, not persistence or remote delivery; no real broker/TLS/auth/JetStream acceptance."
+    ]
+  },
+  "wang-elasticsearch": {
+    "description": "Build and send bounded Elasticsearch HTTP request descriptors.",
+    "api": [
+      "NewClient",
+      "BuildGet",
+      "BuildIndex",
+      "BuildSearch",
+      "Search",
+      "GetOnSocket"
+    ],
+    "workflow": [
+      "Use trusted endpoint and explicit index/document/query arguments; distinguish transport result and HTTP/server error before interpreting JSON."
+    ],
+    "boundaries": [
+      "Plain HTTP local peer proof only, no authenticated real cluster/TLS or distributed performance acceptance."
+    ]
+  },
+  "wang-config": {
+    "description": "Validate typed flat configuration layers and redacted diagnostics.",
+    "api": [
+      "FromJsonText",
+      "SelectEnvironment",
+      "StringRule",
+      "Int32Rule",
+      "MergeValidated",
+      "ValidateSchema"
+    ],
+    "workflow": [
+      "Supply explicit environment snapshot and allowlist; validate each layer before merge so overridden bad values remain errors. Use RedactedValues for diagnostics."
+    ],
+    "boundaries": [
+      "Flat bounded inputs only; no OS environment access, secret logging or nested arbitrary formats."
+    ]
+  },
+  "wang-jobs": {
+    "description": "Use bounded single-owner job scheduling and optional Redis fenced queue.",
+    "api": [
+      "NewQueue",
+      "Enqueue",
+      "Dequeue",
+      "Renew",
+      "Ack",
+      "Nack",
+      "Forget"
+    ],
+    "workflow": [
+      "Root package is in-memory; use current token to acknowledge, renew or retry. For opt-in distributed single-primary Redis use separate redis/ manifest and lock, read redis/README.md."
+    ],
+    "boundaries": [
+      "No automatic replay; lease fencing is not exactly-once or durable/HA delivery. Redis integration is single-primary with reserved keys, not cluster/failover."
+    ]
+  },
+  "wang-ai": {
+    "description": "Build bounded compatible Chat Completions payloads and assemble SSE tool calls.",
+    "api": [
+      "BuildChat",
+      "ParseChatResponse",
+      "ValidateToolArguments",
+      "NewToolAssembler",
+      "FeedTools",
+      "FinishTools"
+    ],
+    "workflow": [
+      "Feed raw bytes to bounded assembler, require transport EOF plus explicit finish/DONE, then validate completed tool-specific schema and independently authorize."
+    ],
+    "boundaries": [
+      "No provider network, credentials, tool execution or paid calls. Invalid/truncated data yields no completed calls; never execute partial deltas."
+    ]
+  },
+  "wang-openapi": {
+    "description": "Generate deterministic OpenAPI 3.1 request/response and security descriptors.",
+    "api": [
+      "NewDocument",
+      "NewOperation",
+      "NewSchemaProperty",
+      "NewBearerSecurity",
+      "Generate"
+    ],
+    "workflow": [
+      "Construct explicit path/operation and schema metadata; preserve literal route/property/status keys and validate Generate.Ok."
+    ],
+    "boundaries": [
+      "Flat primitive/object schemas only; auth metadata is not runtime authorization, router inference or full OpenAPI validation."
+    ]
+  },
+  "wang-clickhouse": {
+    "description": "Build bounded ClickHouse query/TSV telemetry requests and exact endpoint POST.",
+    "api": [
+      "BuildRequest",
+      "NewTsvReader",
+      "EncodeTsvBatch",
+      "BuildTsvInsert",
+      "SendBounded"
+    ],
+    "workflow": [
+      "Build TSV batches under row/byte limits; call SendBounded only on independently trusted literal IPv4 endpoint, verify TransportOk/UnknownOutcome and inspect format."
+    ],
+    "boundaries": [
+      "No auth in bounded plaintext transport, no redirects/retry/replay; 2xx does not prove absence of late DB exceptions, atomicity or real ClickHouse acceptance."
+    ]
+  },
+  "wang-websocket": {
+    "description": "Validate strict RFC6455 upgrade and decode bounded role-aware frames/reassembled messages.",
+    "api": [
+      "ValidateUpgradeRequest",
+      "ValidateUpgradeResponse",
+      "DecodeFrameForPeer",
+      "NewMessageDecoder",
+      "DecodeMessagePart"
+    ],
+    "workflow": [
+      "Validate exact expected host/origin/subprotocol; feed complete frames to single-owner decoder with direction and message-size caps."
+    ],
+    "boundaries": [
+      "No integrated socket/TLS, implicit extension negotiation or origin trust; protocol failure poisons decoder."
+    ]
+  },
+  "wang-bytes": {
+    "description": "Read and write byte-oriented hex windows with explicit endian choice.",
+    "api": [
+      "ByteAt",
+      "ReadU16BE",
+      "ReadU32LE",
+      "WriteU32BE",
+      "SliceBytes",
+      "IsHex"
+    ],
+    "workflow": [
+      "Validate hex shape and byte ranges before reads; choose signed/unsigned and endian-specific helpers for wire formats."
+    ],
+    "boundaries": [
+      "Hex helpers are not large streaming or memory-mapped buffers; callers own protocol length/overflow admission."
+    ]
+  },
+  "wang-grpc": {
+    "description": "Use gRPC wire framing, HPACK and bounded unary cleartext HTTP/2 helpers.",
+    "api": [
+      "EncodeFrame",
+      "DecodeFrame",
+      "HpackEncode",
+      "HpackDecode",
+      "NewHttp2Connection",
+      "NewH2cClient"
+    ],
+    "workflow": [
+      "Check frame and status results; use atomic checked connection/stream windows and validate full peer SETTINGS before ACK. Exercise only isolated local h2c fixtures."
+    ],
+    "boundaries": [
+      "No TLS, full HTTP/2 or streaming/real-server guarantee; retryability metadata is not automatic replay."
+    ]
+  }
+}

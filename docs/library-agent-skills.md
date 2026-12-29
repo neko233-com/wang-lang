@@ -1,0 +1,37 @@
+# Wang library agent skill maintenance
+
+Each external library should carry its own concise `.agents/skills/<library>/SKILL.md`
+and an `AGENTS.md` link at repository root. They help an agent choose real
+APIs, understand failure and ownership boundaries, and execute affected local
+checks. They are not a generic prompt or runtime acceptance declaration.
+
+The reviewed profiles in `scripts/library_agent_skill_profiles.json` describe
+actual entrypoint APIs, workflows and current limitations. The helper reads
+the **committed source** and manifest, verifies profile API identifiers and
+actual test groups, records a source revision distinct from catalog runtime
+evidence, and refuses to overwrite hand-written skills or follow symlink paths.
+It does not fetch, commit, push, install, run runtime tests or change visibility.
+
+From Wang root:
+
+```sh
+python3 scripts/library_agent_skills.py
+python3 scripts/library_agent_skills.py --name wang-http --name wang-redis
+python3 scripts/library_agent_skills.py --write --name wang-http
+python3 scripts/tests/test_library_agent_skills.py
+```
+
+Default is audit-only. `--write` requires explicit library selection. Audit
+reports missing, checked, hand-written-review, stale-profile/source, or errors.
+When public API, error semantics, dependencies, test commands or catalog
+evidence change, update the reviewed profile and regenerate that one skill
+after source verification. An already checked skill is not rewritten merely
+because a docs-only commit advanced main. Existing AGENTS guidance is preserved.
+
+Read actual package manifests and source before modifying APIs. Use targeted
+checks and test commands printed in the skill; distinguish commands from
+previously executed receipts. Keep the shared package cache and clean only
+owned scratch fixtures. Never attach real secrets, private paths, credentials
+or unsupported production claims to a public skill. Review new scripts and
+any source/API changes independently; exact approved docs-only commits should
+not include dirty source files or move historical tags.
