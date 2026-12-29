@@ -8,6 +8,8 @@
 
 ### Added
 
+- `wav.new_peak_accumulator` adds bounded complete-frame streaming PCM16 extrema with one block alignment, int64 logical frame positions, recoverable batch/total limits and idempotent final partial completion.
+
 - `wav.peak_blocks_pcm16` summarizes bounded caller-owned interleaved PCM16 windows as signed per-channel extrema, preserving real final block length and rejecting invalid or over-budget requests without partial data.
 
 - `fs.index_virtual_files_ascii_case_consistent` optionally detects ASCII-case component collisions in bounded virtual asset manifests, including directory spellings, without changing returned keys or existing exact-case behavior.

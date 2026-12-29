@@ -378,3 +378,149 @@ pub fn peak_blocks_pcm16(pcm: bytes, offset: int32, frame_count: int32, channels
     }
     return new Peaks { ok: true, code: "", channels: channels, blocks: out };
 }
+
+pub class StreamPeakBlock {
+    frame_offset: int64;
+    frames: int32;
+    left_minimum: int32;
+    left_maximum: int32;
+    right_minimum: int32;
+    right_maximum: int32;
+}
+
+pub class PeakBatch {
+    ok: bool;
+    code: string;
+    next_frame: int64;
+    finished: bool;
+    blocks: List<StreamPeakBlock>;
+}
+
+pub class PeakAccumulator {
+    readonly channels: int32;
+    readonly block_frames: int32;
+    readonly frame_limit: int64;
+    readonly block_limit: int64;
+    readonly config_error: string;
+    total: int64;
+    pending: int32;
+    left_low: int32;
+    left_high: int32;
+    right_low: int32;
+    right_high: int32;
+    ended: bool;
+
+    pub fn configuration_error() -> string { return self.config_error; }
+
+    pub fn consumed_frames() -> int64 { return self.total; }
+
+    fn valid_state() -> bool {
+        if (self.total < 0 || self.total > self.frame_limit || self.pending < 0 ||
+            self.pending >= self.block_frames) { return false; }
+        if (self.ended) {
+            if (self.pending != 0) { return false; }
+        } else if ((self.pending as int64) != self.total % (self.block_frames as int64)) { return false; }
+        var reserved = self.total / (self.block_frames as int64);
+        if (self.total % (self.block_frames as int64) != 0) { reserved += 1; }
+        if (reserved > self.block_limit) { return false; }
+        if (self.pending > 0) {
+            if (self.left_low < -32768 || self.left_high > 32767 || self.left_low > self.left_high ||
+                self.right_low < -32768 || self.right_high > 32767 || self.right_low > self.right_high) { return false; }
+            if (self.channels == 1 && (self.right_low != 0 || self.right_high != 0)) { return false; }
+        }
+        return true;
+    }
+
+    fn rejected(code: string) -> PeakBatch {
+        return new PeakBatch { ok: false, code: code, next_frame: self.total, finished: self.ended, blocks: List.New() };
+    }
+
+    fn accepted(blocks: List<StreamPeakBlock>) -> PeakBatch {
+        return new PeakBatch { ok: true, code: "", next_frame: self.total, finished: self.ended, blocks: blocks };
+    }
+
+    fn detach_block() -> StreamPeakBlock {
+        return new StreamPeakBlock { frame_offset: self.total - (self.pending as int64), frames: self.pending,
+            left_minimum: self.left_low, left_maximum: self.left_high,
+            right_minimum: self.right_low, right_maximum: self.right_high };
+    }
+
+    pub fn feed(pcm: bytes, offset: int32, frame_count: int32, max_batch_blocks: int32, max_batch_frames: int32) -> PeakBatch {
+        if (self.config_error != "") { return self.rejected(self.config_error); }
+        if (!self.valid_state()) { return self.rejected("invalid_state"); }
+        if (self.ended) { return self.rejected("finished"); }
+        if (max_batch_blocks < 0 || max_batch_blocks > 65536 || max_batch_frames < 0) {
+            return self.rejected("invalid_limit");
+        }
+        if (frame_count < 0) { return self.rejected("invalid_frames"); }
+        if (frame_count > max_batch_frames) { return self.rejected("batch_frame_limit"); }
+        if ((frame_count as int64) > self.frame_limit - self.total) { return self.rejected("frame_limit"); }
+        const width = self.channels * 2;
+        if (offset < 0 || offset > pcm.Len() || frame_count > (pcm.Len() - offset) / width) {
+            return self.rejected("invalid_window");
+        }
+        const next_total = self.total + (frame_count as int64);
+        const block_width = self.block_frames as int64;
+        const completed = next_total / block_width;
+        var reserved = completed;
+        if (next_total % block_width != 0) { reserved += 1; }
+        if (reserved > self.block_limit) { return self.rejected("block_limit"); }
+        if (completed - self.total / block_width > (max_batch_blocks as int64)) {
+            return self.rejected("batch_block_limit");
+        }
+
+        const blocks: List<StreamPeakBlock> = List.New();
+        var i: int32 = 0;
+        while (i < frame_count) {
+            const pos = offset + i * width;
+            const left = pcm16_value(pcm, pos, 2) as int32;
+            var right: int32 = 0;
+            if (self.channels == 2) { right = pcm16_value(pcm, pos + 2, 2) as int32; }
+            if (self.pending == 0) {
+                self.left_low = left;
+                self.left_high = left;
+                self.right_low = right;
+                self.right_high = right;
+            } else {
+                if (left < self.left_low) { self.left_low = left; }
+                if (left > self.left_high) { self.left_high = left; }
+                if (right < self.right_low) { self.right_low = right; }
+                if (right > self.right_high) { self.right_high = right; }
+            }
+            self.pending += 1;
+            self.total += 1;
+            if (self.pending == self.block_frames) {
+                blocks.Push(self.detach_block());
+                self.pending = 0;
+            }
+            i += 1;
+        }
+        return self.accepted(blocks);
+    }
+
+    pub fn finish(max_batch_blocks: int32) -> PeakBatch {
+        if (self.config_error != "") { return self.rejected(self.config_error); }
+        if (!self.valid_state()) { return self.rejected("invalid_state"); }
+        if (max_batch_blocks < 0 || max_batch_blocks > 65536) { return self.rejected("invalid_limit"); }
+        const blocks: List<StreamPeakBlock> = List.New();
+        if (self.ended) { return self.accepted(blocks); }
+        if (self.pending > 0) {
+            if (max_batch_blocks == 0) { return self.rejected("batch_block_limit"); }
+            blocks.Push(self.detach_block());
+            self.pending = 0;
+        }
+        self.ended = true;
+        return self.accepted(blocks);
+    }
+}
+
+// The configured block limit reserves space for a possible final partial
+// block before accepting new frames. Every emitted batch has its own cap.
+pub fn new_peak_accumulator(channels: int32, frames_per_block: int32, max_frames: int64, max_blocks: int64) -> PeakAccumulator {
+    var code = "";
+    if (frames_per_block < 1 || max_frames < 0 || max_blocks < 0) { code = "invalid_limit"; }
+    else if (channels != 1 && channels != 2) { code = "unsupported_format"; }
+    return new PeakAccumulator { channels: channels, block_frames: frames_per_block,
+        frame_limit: max_frames, block_limit: max_blocks, config_error: code,
+        total: 0, pending: 0, left_low: 0, left_high: 0, right_low: 0, right_high: 0, ended: false };
+}

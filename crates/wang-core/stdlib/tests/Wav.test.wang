@@ -321,3 +321,85 @@ fn WavPeakBlocksAdmitWholeWindowAndBoundsWithoutPartialOutput() {
     const widest = wav.peak_blocks_pcm16(mono, 0, 4, 1, 2147483647, 1, 2147483647);
     Assert(widest.ok && widest.blocks.Len() == 1 && widest.blocks.Get(0).frames == 4);
 }
+
+fn compare_peak_batches(got: List<wav.StreamPeakBlock>, expected: List<wav.PeakBlock>) {
+    AssertEq(got.Len(), expected.Len());
+    var i: int32 = 0;
+    while (i < got.Len()) {
+        const a = got.Get(i);
+        const b = expected.Get(i);
+        AssertEq(a.frame_offset, b.frame_offset as int64);
+        AssertEq(a.frames, b.frames);
+        AssertEq(a.left_minimum, b.left_minimum);
+        AssertEq(a.left_maximum, b.left_maximum);
+        AssertEq(a.right_minimum, b.right_minimum);
+        AssertEq(a.right_maximum, b.right_maximum);
+        i += 1;
+    }
+}
+
+fn append_peak_batch(out: List<wav.StreamPeakBlock>, batch: wav.PeakBatch) {
+    Assert(batch.ok);
+    var i: int32 = 0;
+    while (i < batch.blocks.Len()) { out.Push(batch.blocks.Get(i)); i += 1; }
+}
+
+@Test
+fn WavPeakAccumulatorIsInvariantToCompleteFrameChunkBoundaries() {
+    const pcm = Crypto.HexDecodeBytes("ff0080ff7fff7f00801100f7ff55");
+    const expected = wav.peak_blocks_pcm16(pcm, 1, 3, 2, 2, 2, 3);
+    var cut: int32 = 0;
+    while (cut <= 3) {
+        const accum = wav.new_peak_accumulator(2, 2, 3, 2);
+        AssertEq(accum.configuration_error(), "");
+        const out: List<wav.StreamPeakBlock> = List.New();
+        append_peak_batch(out, accum.feed(pcm, 1, cut, 2, 3));
+        append_peak_batch(out, accum.feed(pcm, 1, 0, 0, 0));
+        append_peak_batch(out, accum.feed(pcm, 1 + cut * 4, 3 - cut, 2, 3));
+        AssertEq(accum.consumed_frames(), 3);
+        AssertEq(accum.finish(0).code, "batch_block_limit");
+        const final = accum.finish(1);
+        Assert(final.ok && final.finished && final.next_frame == 3);
+        append_peak_batch(out, final);
+        compare_peak_batches(out, expected.blocks);
+        const repeat = accum.finish(0);
+        Assert(repeat.ok && repeat.finished && repeat.blocks.Len() == 0);
+        AssertEq(accum.feed(pcm, 1, 1, 1, 1).code, "finished");
+        cut += 1;
+    }
+}
+
+@Test
+fn WavPeakAccumulatorRefusedFeedsAreAtomicAndRetryable() {
+    const pcm = Crypto.HexDecodeBytes("0100ffff0080");
+    const accum = wav.new_peak_accumulator(1, 2, 3, 1);
+    Assert(accum.feed(pcm, 0, 1, 0, 1).ok);
+    const no_room = accum.feed(pcm, 2, 2, 1, 2);
+    Assert(!no_room.ok && no_room.code == "block_limit" && no_room.next_frame == 1 && no_room.blocks.Len() == 0);
+    AssertEq(accum.feed(pcm, 2, 1, 0, 1).code, "batch_block_limit");
+    AssertEq(accum.feed(pcm, 2, 1, 1, 0).code, "batch_frame_limit");
+    AssertEq(accum.feed(pcm, 5, 1, 1, 1).code, "invalid_window");
+    AssertEq(accum.feed(pcm, 0, 3, 2, 3).code, "frame_limit");
+    AssertEq(accum.consumed_frames(), 1);
+    const accepted = accum.feed(pcm, 2, 1, 1, 1);
+    Assert(accepted.ok && accepted.next_frame == 2 && accepted.blocks.Len() == 1);
+    const block = accepted.blocks.Get(0);
+    AssertEq(block.frame_offset, 0);
+    AssertEq(block.frames, 2);
+    AssertEq(block.left_minimum, -1);
+    AssertEq(block.left_maximum, 1);
+    pcm[0] = 0;
+    AssertEq(block.left_maximum, 1);
+    Assert(accum.finish(0).ok);
+    const invalid = wav.new_peak_accumulator(1, 0, 3, 3);
+    AssertEq(invalid.configuration_error(), "invalid_limit");
+    AssertEq(invalid.feed(pcm, 0, 1, 1, 1).code, "invalid_limit");
+    AssertEq(wav.new_peak_accumulator(3, 1, 1, 1).configuration_error(), "unsupported_format");
+    const corrupt = wav.new_peak_accumulator(1, 2, 3, 2);
+    corrupt.pending = 1;
+    AssertEq(corrupt.feed(pcm, 0, 1, 1, 1).code, "invalid_state");
+    AssertEq(corrupt.finish(1).code, "invalid_state");
+    const wide = wav.new_peak_accumulator(1, 2147483647, 9223372036854775807, 9223372036854775807);
+    Assert(wide.feed(pcm, 0, 3, 0, 3).ok);
+    Assert(wide.finish(1).ok);
+}

@@ -2228,3 +2228,31 @@ fn main() {
 "#).unwrap();
     compare_vm_archive_native(dir, b"wav peak blocks\n");
 }
+
+#[test]
+fn wav_stream_peaks_contract_runs_vm_archive_native() {
+    let scratch = AppScratch(scratch("wav-stream-peaks"));
+    let dir = &scratch.0;
+    std::fs::write(dir.join("main.wang"), r#"
+import wav;
+fn main() {
+    const pcm = Crypto.HexDecodeBytes("ff0080ff7fff7f00801100f7ff55");
+    const accum = wav.new_peak_accumulator(2, 2, 3, 2);
+    Assert(accum.feed(pcm, 1, 1, 0, 1).ok);
+    const refused = accum.feed(pcm, 5, 2, 0, 2);
+    Assert(!refused.ok && refused.code == "batch_block_limit" && refused.next_frame == 1 && refused.blocks.Len() == 0);
+    const accepted = accum.feed(pcm, 5, 2, 1, 2);
+    Assert(accepted.ok && accepted.blocks.Len() == 1 && accepted.next_frame == 3);
+    const first = accepted.blocks.Get(0);
+    Assert(first.frame_offset == 0 && first.frames == 2 && first.left_minimum == -32768 && first.right_maximum == 32767);
+    Assert(accum.finish(0).code == "batch_block_limit");
+    const final = accum.finish(1);
+    Assert(final.ok && final.finished && final.blocks.Len() == 1);
+    Assert(final.blocks.Get(0).frame_offset == 2 && final.blocks.Get(0).right_minimum == -9);
+    Assert(accum.finish(0).blocks.Len() == 0);
+    Assert(accum.feed(pcm, 1, 1, 1, 1).code == "finished");
+    Io.Println("wav streaming peaks");
+}
+"#).unwrap();
+    compare_vm_archive_native(dir, b"wav streaming peaks\n");
+}
