@@ -13,6 +13,12 @@ pub class Item {
     priority: int64;
 }
 
+pub class Entries {
+    ok: bool;
+    code: string;
+    items: List<Item>;
+}
+
 fn missing() -> Item {
     return new Item { ok: false, key: "", priority: 0 };
 }
@@ -130,6 +136,21 @@ pub class PriorityQueue {
     pub fn pop() -> Item {
         if (self.len() == 0) { return missing(); }
         return self.detach(self.nodes.Get(0));
+    }
+
+    // Map.Values follows insertion order (remove/reinsert appends). Copy
+    // each item, not the mutable indexed node, without sorting or mutation.
+    pub fn entries_in_registration_order(max_items: int32) -> Entries {
+        const items: List<Item> = List.New();
+        if (max_items < 0) { return new Entries { ok: false, code: "invalid_limit", items: items }; }
+        if (self.len() > max_items) { return new Entries { ok: false, code: "item_limit", items: items }; }
+        const ordered = self.by_key.Values();
+        var i: int32 = 0;
+        while (i < ordered.Len()) {
+            items.Push(snapshot(ordered[i]));
+            i += 1;
+        }
+        return new Entries { ok: true, code: "", items: items };
     }
 
     pub fn clear() {

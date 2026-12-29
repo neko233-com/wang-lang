@@ -8,6 +8,8 @@
 
 ### Added
 
+- Stable bounded heap registration snapshots and data-only timer schedule snapshot/restore preserve equal-deadline order, logical clock and periodic phase. Restore validates a private candidate before changing any receiver state.
+
 - `jsonwire.scan_log_lines_window` indexes bounded complete LF/CRLF JSON object log pages with exact byte spans, aggregate token and per-record limits, strict duplicate keys, and atomic torn/malformed-page rejection.
 
 - `io.watch_snapshot_result` and `io.watch_poll_result` support recoverable, caller-driven file lifecycle polling without content reads or background work. Missing observations, create/delete/kind/metadata changes, sandbox-root drift and permission errors are distinct. Legacy watch polling now compares file kind as documented.

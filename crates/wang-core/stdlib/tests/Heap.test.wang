@@ -148,3 +148,34 @@ fn scalar_priority_has_no_reserved_value_or_snapshot_alias() {
     urgent.clear();
     AssertEq(urgent.priority_or(-1), -1);
 }
+
+
+@Test
+fn HeapRegistrationSnapshotIsBoundedStableAndDetached() {
+    const q = heap.max_queue();
+    Assert(q.push("a", 1));
+    Assert(q.push("b", 9));
+    Assert(q.push("c", 3));
+    Assert(q.change("a", 20));
+    AssertEq(q.remove("b").key, "b");
+    Assert(q.push("b", 20));
+    const refused = q.entries_in_registration_order(2);
+    Assert(!refused.ok);
+    AssertEq(refused.code, "item_limit");
+    AssertEq(refused.items.Len(), 0);
+    AssertEq(q.entries_in_registration_order(-1).code, "invalid_limit");
+    const entries = q.entries_in_registration_order(3);
+    Assert(entries.ok);
+    AssertEq(entries.items.Get(0).key, "a");
+    AssertEq(entries.items.Get(1).key, "c");
+    AssertEq(entries.items.Get(2).key, "b");
+    AssertEq(entries.items.Get(0).priority, 20);
+    entries.items.Get(0).priority = -1;
+    entries.items.Get(0).key = "other";
+    AssertEq(q.peek().key, "a");
+    AssertEq(q.peek().priority, 20);
+    AssertEq(q.pop().key, "a");
+    AssertEq(q.pop().key, "b");
+    AssertEq(q.pop().key, "c");
+    Assert(q.entries_in_registration_order(0).ok);
+}

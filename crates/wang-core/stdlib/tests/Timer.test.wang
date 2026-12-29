@@ -161,3 +161,120 @@ fn polling_keeps_heap_order_and_rechecks_after_dispatch() {
     AssertEq(s.wait_ms(), -1);
     AssertEq(first.events.Get(0).due_ms, 0);
 }
+
+
+@Test
+fn TimerSnapshotRestorePreservesPhaseAndTieOrder() {
+    const s = timer.schedule(100, 5);
+    Assert(s.at("a", 120));
+    Assert(s.every("b", 20, 7));
+    Assert(s.at("c", 119));
+    Assert(s.move_to("c", 120));
+    Assert(s.cancel("b"));
+    Assert(s.every("b", 20, 7));
+    Assert(s.advance(110, 0).ok);
+    const limited = s.snapshot(2);
+    Assert(!limited.ok);
+    AssertEq(limited.code, "item_limit");
+    AssertEq(limited.entries.Len(), 0);
+    AssertEq(s.snapshot(-1).code, "invalid_limit");
+    const detached = s.snapshot(3);
+    Assert(detached.ok);
+    AssertEq(detached.clock_ms, 110);
+    AssertEq(detached.capacity, 5);
+    AssertEq(detached.entries.Get(0).key, "a");
+    AssertEq(detached.entries.Get(1).key, "c");
+    AssertEq(detached.entries.Get(2).key, "b");
+    AssertEq(detached.entries.Get(2).period_ms, 7);
+    detached.entries.Get(0).due_ms = 1;
+    AssertEq(s.next_due_ms(), 120);
+    const saved = s.snapshot(3);
+    const restored = timer.schedule(1, 1);
+    Assert(restored.at("unrelated", 2));
+    const result = restored.restore(saved, 8, 4);
+    Assert(result.ok);
+    AssertEq(restored.now_ms(), 110);
+    AssertEq(restored.len(), 3);
+    Assert(!restored.has("unrelated"));
+    saved.entries.Get(1).key = "changed";
+    Assert(restored.has("c"));
+    Assert(!restored.has("changed"));
+    Assert(restored.at("new", 120));
+    const first_events = restored.advance(120, 4);
+    AssertEq(first_events.events.Get(0).key, "a");
+    AssertEq(first_events.events.Get(1).key, "c");
+    AssertEq(first_events.events.Get(2).key, "b");
+    AssertEq(first_events.events.Get(2).next_ms, 127);
+    AssertEq(first_events.events.Get(3).key, "new");
+    AssertEq(restored.advance(150, 1).events.Get(0).skipped, 3);
+    AssertEq(restored.next_due_ms(), 155);
+    const original = s.advance(120, 3);
+    AssertEq(original.events.Get(0).key, "a");
+    AssertEq(original.events.Get(1).key, "c");
+    AssertEq(original.events.Get(2).key, "b");
+}
+
+fn RejectRestoreWithoutMutating(s: timer.Schedule, saved: timer.Snapshot, max_capacity: int32, max_items: int32, code: string, at: int32) {
+    const result = s.restore(saved, max_capacity, max_items);
+    Assert(!result.ok);
+    AssertEq(result.code, code);
+    AssertEq(result.at, at);
+    AssertEq(s.now_ms(), 7);
+    AssertEq(s.len(), 1);
+    Assert(s.has("keep"));
+    AssertEq(s.next_due_ms(), 9);
+}
+
+@Test
+fn TimerRestoreRejectsInvalidAndOverBudgetDataAtomically() {
+    const source = timer.schedule(100, 4);
+    Assert(source.at("a", 200));
+    Assert(source.every("b", 1, 7));
+    const receiver = timer.schedule(7, 1);
+    Assert(receiver.at("keep", 9));
+    RejectRestoreWithoutMutating(receiver, source.snapshot(2), 0, 2, "invalid_limit", -1);
+    RejectRestoreWithoutMutating(receiver, source.snapshot(2), 3, 2, "capacity_limit", -1);
+    RejectRestoreWithoutMutating(receiver, source.snapshot(2), 4, 1, "item_limit", -1);
+    const bad_clock = source.snapshot(2);
+    bad_clock.clock_ms = -1;
+    RejectRestoreWithoutMutating(receiver, bad_clock, 4, 2, "invalid_snapshot", -1);
+    const bad_capacity = source.snapshot(2);
+    bad_capacity.capacity = 1;
+    RejectRestoreWithoutMutating(receiver, bad_capacity, 4, 2, "invalid_snapshot", -1);
+    const invalid_due = source.snapshot(2);
+    invalid_due.entries.Get(1).due_ms = -1;
+    RejectRestoreWithoutMutating(receiver, invalid_due, 4, 2, "invalid_entry", 1);
+    const invalid_period = source.snapshot(2);
+    invalid_period.entries.Get(1).period_ms = -1;
+    RejectRestoreWithoutMutating(receiver, invalid_period, 4, 2, "invalid_entry", 1);
+    const invalid_key = source.snapshot(2);
+    invalid_key.entries.Get(1).key = " ";
+    RejectRestoreWithoutMutating(receiver, invalid_key, 4, 2, "invalid_entry", 1);
+    const duplicate = source.snapshot(2);
+    duplicate.entries.Get(1).key = "a";
+    RejectRestoreWithoutMutating(receiver, duplicate, 4, 2, "duplicate_key", 1);
+    RejectRestoreWithoutMutating(receiver, source.snapshot(0), 4, 2, "invalid_snapshot", -1);
+    const high: int64 = 9223372036854775807;
+    const nearing_end = timer.schedule(high - 1, 1);
+    Assert(nearing_end.every("periodic", 1, 1));
+    Assert(receiver.restore(nearing_end.snapshot(1), 1, 1).ok);
+    const final_events = receiver.advance(high, 1);
+    AssertEq(final_events.events.Get(0).next_ms, -1);
+    AssertEq(receiver.len(), 0);
+    const empty = timer.schedule(8, 2);
+    const empty_state = empty.snapshot(0);
+    Assert(receiver.restore(empty_state, 2, 0).ok);
+    AssertEq(receiver.now_ms(), 8);
+    AssertEq(receiver.len(), 0);
+}
+
+@Test
+fn TimerSnapshotDoesNotSilentlyLoseInvalidPeriodIndex() {
+    const inconsistent = timer.schedule(0, 2);
+    Assert(inconsistent.at("one", 1));
+    inconsistent.periods.Set("orphan", 2);
+    const failed = inconsistent.snapshot(2);
+    Assert(!failed.ok);
+    AssertEq(failed.code, "invalid_state");
+    AssertEq(failed.entries.Len(), 0);
+}

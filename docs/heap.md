@@ -38,3 +38,7 @@ fn main() {
 二叉堆用 List 存节点，Map 按键指向同一节点。移动时只修复下标，节点不反向引用队列。查看首项不遍历；一次调整沿树高移动，最多 O(log n) 次比较。**这不是整个操作的复杂度承诺**：解释器 Map 目前线性查找，含键查找或删除的操作最坏仍为 O(n)。队列占用 O(n) 空间。
 
 单所有者使用，不提供线程同步。仅依赖字符串、整数、List 和 Map。没有平台权限、初始化副作用、反射保留项或其他包依赖。仅导入 heap 时不应装入 timer。见[边界与排列用例](../crates/wang-core/stdlib/tests/Heap.test.wang)。[Windows 局部轮询对照](../openspec/changes/avoid-timer-poll-snapshots/verification.md) 不代表跨平台、裁剪或发布验收。
+
+### Registration-order enumeration
+
+`PriorityQueue.entries_in_registration_order(max_items: int32) -> Entries` returns detached `Item` snapshots ordered by live registration, independent of the current heap-priority order. Priority changes preserve position in this order; remove and reinsert appends. It uses the insertion-order `Map.Values()` shallow snapshot then copies item fields, without sorting or mutating the queue. Negative limits return `invalid_limit`; if current length exceeds the caller's limit, return `item_limit` with an empty list. Zero permits only an empty queue. The result does not expose mutable heap nodes or internal serial counters. This is an O(n) enumeration with O(n) temporary space, not a promise about arbitrary Map lookup cost.

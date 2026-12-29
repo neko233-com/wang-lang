@@ -2020,3 +2020,40 @@ fn main() {
 "###).unwrap();
     compare_vm_archive_native(dir, b"structured log page\n");
 }
+
+#[test]
+fn timer_snapshot_restore_contract_runs_vm_archive_native() {
+    let scratch = AppScratch(scratch("timer-snapshot"));
+    let dir = &scratch.0;
+    std::fs::write(dir.join("main.wang"), r#"
+import timer;
+fn main() {
+    const source = timer.schedule(0, 4);
+    Assert(source.at("a", 5));
+    Assert(source.every("b", 5, 10));
+    Assert(source.at("c", 6));
+    Assert(source.move_to("c", 5));
+    Assert(source.cancel("b"));
+    Assert(source.every("b", 5, 10));
+    const saved = source.snapshot(3);
+    Assert(saved.ok);
+    Assert(saved.entries.Get(0).key == "a");
+    Assert(saved.entries.Get(1).key == "c");
+    Assert(saved.entries.Get(2).key == "b");
+    const receiver = timer.schedule(1, 1);
+    Assert(receiver.at("keep", 2));
+    Assert(!receiver.restore(saved, 3, 3).ok);
+    Assert(receiver.has("keep") && receiver.len() == 1);
+    Assert(receiver.restore(saved, 4, 3).ok);
+    Assert(receiver.at("new", 5));
+    const events = receiver.advance(5, 4).events;
+    Assert(events.Get(0).key == "a");
+    Assert(events.Get(1).key == "c");
+    Assert(events.Get(2).key == "b");
+    Assert(events.Get(2).next_ms == 15);
+    Assert(events.Get(3).key == "new");
+    Io.Println("timer snapshot");
+}
+"#).unwrap();
+    compare_vm_archive_native(dir, b"timer snapshot\n");
+}

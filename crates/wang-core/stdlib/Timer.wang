@@ -17,6 +17,35 @@ pub class Batch {
     events: List<Event>;
 }
 
+// Detached schedule data: keys only, never callbacks or native handles.
+pub class ScheduleEntry {
+    key: string;
+    due_ms: int64;
+    period_ms: int64;
+}
+
+pub class Snapshot {
+    ok: bool;
+    code: string;
+    clock_ms: int64;
+    capacity: int32;
+    entries: List<ScheduleEntry>;
+}
+
+pub class RestoreResult {
+    ok: bool;
+    code: string;
+    at: int32;
+}
+
+fn refused_snapshot(code: string) -> Snapshot {
+    return new Snapshot { ok: false, code: code, clock_ms: 0, capacity: 0, entries: List.New() };
+}
+
+fn restore_result(code: string, at: int32) -> RestoreResult {
+    return new RestoreResult { ok: code == "", code: code, at: at };
+}
+
 fn batch(code: string) -> Batch {
     return new Batch { ok: code == "", code: code, more: false, events: List.New() };
 }
@@ -88,6 +117,66 @@ pub class Schedule {
     pub fn clear() {
         self.deadlines.clear();
         self.periods.Clear();
+    }
+
+    // Preserve semantic registration order, exact deadlines and periods.
+    // The queue's private serial counter is deliberately not serialized.
+    pub fn snapshot(max_items: int32) -> Snapshot {
+        const ordered = self.deadlines.entries_in_registration_order(max_items);
+        if (!ordered.ok) { return refused_snapshot(ordered.code); }
+        if (self.periods.Len() > self.deadlines.len()) { return refused_snapshot("invalid_state"); }
+        // Periodic registrations are a subsequence of all registrations:
+        // both maps append on registration and remove on cancellation.
+        // Merge their ordered snapshots rather than doing N Map lookups.
+        const periodic_keys = self.periods.Keys();
+        const periodic_values = self.periods.Values();
+        const entries: List<ScheduleEntry> = List.New();
+        var periodic: int32 = 0;
+        var i: int32 = 0;
+        while (i < ordered.items.Len()) {
+            const item = ordered.items.Get(i);
+            var period: int64 = 0;
+            if (periodic < periodic_keys.Len() && periodic_keys[periodic] == item.key) {
+                period = periodic_values[periodic];
+                if (period <= 0) { return refused_snapshot("invalid_state"); }
+                periodic += 1;
+            }
+            entries.Push(new ScheduleEntry { key: item.key, due_ms: item.priority, period_ms: period });
+            i += 1;
+        }
+        if (periodic != periodic_keys.Len()) { return refused_snapshot("invalid_state"); }
+        return new Snapshot { ok: true, code: "", clock_ms: self.clock,
+            capacity: self.capacity, entries: entries };
+    }
+
+    // Construct a private candidate. Only the final assignments publish it.
+    // Input list order defines restored equal-deadline registration order.
+    pub fn restore(saved: Snapshot, max_capacity: int32, max_items: int32) -> RestoreResult {
+        if (max_capacity <= 0 || max_items < 0) { return restore_result("invalid_limit", -1); }
+        if (!saved.ok || saved.code != "" || saved.clock_ms < 0 || saved.capacity <= 0) {
+            return restore_result("invalid_snapshot", -1);
+        }
+        if (saved.capacity > max_capacity) { return restore_result("capacity_limit", -1); }
+        if (saved.entries.Len() > max_items) { return restore_result("item_limit", -1); }
+        if (saved.entries.Len() > saved.capacity) { return restore_result("invalid_snapshot", -1); }
+        const candidate = schedule(saved.clock_ms, saved.capacity);
+        var i: int32 = 0;
+        while (i < saved.entries.Len()) {
+            const entry = saved.entries.Get(i);
+            if (entry.key.Trim() == "" || entry.due_ms < 0 || entry.period_ms < 0) {
+                return restore_result("invalid_entry", i);
+            }
+            if (candidate.has(entry.key)) { return restore_result("duplicate_key", i); }
+            if (!candidate.register(entry.key, entry.due_ms, entry.period_ms)) {
+                return restore_result("invalid_entry", i);
+            }
+            i += 1;
+        }
+        self.clock = candidate.clock;
+        self.capacity = candidate.capacity;
+        self.deadlines = candidate.deadlines;
+        self.periods = candidate.periods;
+        return restore_result("", -1);
     }
 
     pub fn advance(now_ms: int64, budget: int32) -> Batch {

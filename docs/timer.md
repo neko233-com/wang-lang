@@ -57,3 +57,18 @@ fn main() {
 ## 消费和验收
 
 [房间示例](../examples/room_timers/README.md) 处理重连与分帧清理。[回归用例](../crates/wang-core/stdlib/tests/Timer.test.wang) 覆盖预算、时钟、改期、容量、溢出和周期合并。无系统权限、初始化副作用或反射保留项；归档只需 timer 和 heap，拒绝 heap 将导致传递导入失败。未使用时两包均可不导入。解释器、native、归档、最终产物裁剪和五个发布目标待集中验收；Wasm 为实验目标。
+
+## Data-only schedule snapshot and restore
+
+`Schedule.snapshot(max_items: int32) -> Snapshot` captures the current logical clock, capacity and detached ordered entries (`key`, absolute `due_ms`, `period_ms`; zero period denotes a one-shot). Order is the surviving registration sequence, not current priority order, and therefore preserves tie order after priority changes and remove/reinsert. The private heap serial counter is compacted on restoration; it has no serialized identity. No callbacks, native handles, host clock reads, or business objects are captured. The returned typed data is not a persistent file-format/ABI guarantee; callers own serialization and callback-ID mapping.
+
+`Schedule.restore(saved: Snapshot, max_capacity: int32, max_items: int32) -> RestoreResult` constructs a private candidate from the saved ordered entries and replaces the receiver only after complete success. Capacity/entry limits apply before candidate construction. It may set the logical clock back to the snapshot's recorded time explicitly, unlike `advance`. Existing one-shot and periodic due/overflow behavior is unchanged.
+
+- `snapshot` rejects negative or too-small item limits with `invalid_limit` or `item_limit`, and returns no partial entries. An inconsistent underlying periodic index returns `invalid_state` rather than silently dropping a period.
+- `restore` returns `{ok, code, at}`. Invalid caller limits, failed/invalid snapshots, insufficient capacity/item budget, malformed entries and duplicate keys are refused with `invalid_limit`, `invalid_snapshot`, `capacity_limit`, `item_limit`, `invalid_entry`, or `duplicate_key`. The index is zero-based for an offending entry and -1 for global errors or success. Negative clock/deadline/period, nonpositive capacity and blank keys are invalid; zero period, overdue nonnegative deadlines, and an empty valid snapshot are allowed.
+- The receiver and original snapshot remain unchanged on failure. A successful restore owns new queue/period state so later caller-side snapshot edits cannot mutate it.
+- Caller-selected limits bound restored capacity and current entry count; restoration is not a constant-time or exact memory guarantee. The current interpreter Map lookup is linear, so callers with latency-sensitive workloads should choose suitably small max_items. Snapshot uses a linear merge of the heap's insertion-order entries and the insertion-ordered periodic key/value snapshots, avoiding repeated Map lookups. Only live periodic registrations form that subsequence.
+
+Only single-owner schedules are supported; this does not serialize external work or solve distributed transaction/commit semantics.
+
+2026-12-29 scoped receipt: actual embedded Heap VM/native tests passed 7/7 each; Timer VM/native passed 9/9 each, including registration-order independence, invalid periodic-index refusal, periodic phase, restore failure atomicity and the final int64 tick. A separate CLI fixture passed source VM, executable WBC archive and native with restored order after move/cancel/reinsert and rejected insufficient capacity. No cross-platform timing or durable file-format guarantee is inferred.
