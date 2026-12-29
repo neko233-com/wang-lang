@@ -358,15 +358,26 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "5672225dc9f1311b4bee23e5be5cbd7c7cd49cac",
+      "verified_remote_head": "76aa1faa26665c7aea378f7d384d2caf575b30d1",
       "status": "published",
-      "source_revision": "c21fd64cfbe6cdd7110302319ff10c2a67733dfd",
-      "skill_commit": "5672225dc9f1311b4bee23e5be5cbd7c7cd49cac",
+      "source_revision": "8d4014a854650e86a0be3452c6bdd2f3750ba225",
+      "skill_commit": "76aa1faa26665c7aea378f7d384d2caf575b30d1",
       "skill_path": ".agents/skills/wang-http/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": true,
       "agent_commit": "61685053d15964f704c3dd246e4717c401a22361",
-      "updated_skill_only": true
+      "updated_skill_only": true,
+      "subpackage_skills": [
+        {
+          "package": "wang-http-https",
+          "subdir": "https",
+          "skill_path": "https/.agents/skills/wang-http-https/SKILL.md",
+          "agent_path": "https/AGENTS.md",
+          "source_revision": "2ed83e615e8d610656d9cceb45221002a0f5397c",
+          "skill_commit": "8d4014a854650e86a0be3452c6bdd2f3750ba225",
+          "verification": "real installed same-snapshot v3 lock + strict consumer + Linux x64 native Go TLS1.3 gate 12 modes/20 repeat; no VM/WBC/other targets"
+        }
+      ]
     },
     {
       "repository": "neko233-com/wang-protobuf",
@@ -1127,5 +1138,5 @@
       "docs_only": true
     }
   ],
-  "updated_at_utc": "2026-12-29T03:20:55+00:00"
+  "updated_at_utc": "2026-12-29T03:31:43+00:00"
 }

@@ -59,3 +59,5 @@ records one remote-only publication pending local source reconciliation.
 These counts are agent documentation coverage, not runtime production
 acceptance. Core built-ins, GUI/style, gateway and OpenSpine are separate owner
 tracks.
+
+For a multi-package repository, maintain an additional scoped skill and `AGENTS.md` in each distinct package. The verified `wang-http/https` child skill is recorded under its parent repository receipt, not counted as another repository or runtime catalog row. Its root and child use one exact application v3 lock snapshot.

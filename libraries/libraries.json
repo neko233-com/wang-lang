@@ -635,9 +635,9 @@
       "local_only": false,
       "status": "partial",
       "aot": "partial",
-      "tests": 33,
-      "description": "HTTP client/server helpers, strict ownership, trusted numeric IPv4 bounded text and raw binary transport, incremental CL/chunk completion and no auto replay; local TCP proof, no TLS or full production server",
-      "published_main": "c21fd64cfbe6cdd7110302319ff10c2a67733dfd"
+      "tests": 35,
+      "description": "HTTP client/server helpers, strict bounded text/binary framing and pure HTTPS admission; optional same-repo native TLS1.3 https child has actual Linux x64 Go peer gate; root TLS-free, no other platform or full production proof",
+      "published_main": "2ed83e615e8d610656d9cceb45221002a0f5397c"
     },
     {
       "name": "wang-protobuf",

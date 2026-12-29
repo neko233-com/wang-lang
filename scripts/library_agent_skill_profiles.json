@@ -448,16 +448,22 @@
       "Listen",
       "Reply",
       "FetchBytesBounded",
-      "ParseResponseBytes"
+      "ParseResponseBytes",
+      "PrepareHttpsBytesRequest",
+      "NewBinaryFrameScan",
+      "AdvanceBinaryFrame",
+      "FinishBinaryFrame"
     ],
     "workflow": [
       "Prefer FetchBounded for exact separately trusted IPv4 with total transport deadline, wire caps and no redirect. Check TransportOk versus HTTP status and UnknownOutcome.",
       "Use caller-owned local socket fixtures for framing and server tests.",
-      "For binary bodies use FetchBytesBounded and owned Response.Body bytes; known fixed/chunked responses complete before EOF and the connection closes. ParseResponseBytes validates an already complete binary message."
+      "For binary bodies use FetchBytesBounded and owned Response.Body bytes; known fixed/chunked responses complete before EOF and the connection closes. ParseResponseBytes validates an already complete binary message.",
+      "For verified TLS1.3 use the separate https subpackage (see https/README.md and https/.agents/skills/wang-http-https/SKILL.md); pure root helpers do not authenticate peers. Install child and root at one exact application v3 snapshot."
     ],
     "boundaries": [
       "No TLS in bounded client, no full production server. Legacy Fetch/FetchFollow have different redirect contracts; never automatically replay writes.",
-      "Binary response cap is 4 MiB total wire, no large-asset streaming or connection reuse; text FetchBounded retains EOF/UTF-8 semantics."
+      "Binary response cap is 4 MiB total wire, no large-asset streaming or connection reuse; text FetchBounded retains EOF/UTF-8 semantics.",
+      "Root remains TLS-free. Child HTTPS only verified Linux x64 native musl with explicitly linked trusted archive and DER CA; no DNS, VM/WBC, system CA bundle, other platforms or insecure fallback."
     ]
   },
   "wang-protobuf": {
