@@ -7,6 +7,7 @@ use crate::{Type, Value};
 pub enum FieldWriteSlot<'a> {
     Missing,
     Readonly(&'a str),
+    Private(&'a str),
     /// Excluded from reflected writes even when a dynamic name later
     /// identifies this exact checked class and physical slot.
     ExplicitOnly(&'a str),
@@ -38,6 +39,7 @@ impl<'a> FieldWrite<'a> {
             .enumerate()
             .find(|(_, (field, _, _))| field == name)
         {
+            Some((_, (field, _, _))) if definition.private_fields.contains(field) => FieldWriteSlot::Private(field),
             Some((_, (field, _, _))) if definition.readonly_fields.contains(field) => {
                 FieldWriteSlot::Readonly(field)
             }
@@ -93,7 +95,7 @@ impl<'a> FieldWrite<'a> {
             return Err("Reflect.FieldSet receiver has a different nominal class".into());
         }
         let (index, name, ty) = match self.slot {
-            FieldWriteSlot::Missing => return Ok(Value::Bool(false)),
+            FieldWriteSlot::Missing | FieldWriteSlot::Private(_) => return Ok(Value::Bool(false)),
             FieldWriteSlot::Readonly(name) => return Err(format!("field `{name}` is readonly")),
             FieldWriteSlot::ExplicitOnly(name) => return Err(Self::explicit_only_error(name)),
             FieldWriteSlot::Writable { index, name, ty } => (index, name, ty),

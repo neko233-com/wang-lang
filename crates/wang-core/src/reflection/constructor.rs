@@ -49,6 +49,7 @@ pub enum ConstructorError {
     AmbiguousClass(String),
     ValueStruct,
     GenericClass(String),
+    PrivateClass(String),
     RequiredField {
         class: String,
         field: String,
@@ -67,6 +68,7 @@ impl fmt::Display for ConstructorError {
             Self::GenericClass(name) => {
                 write!(f, "Reflect.New requires a concrete class; use explicit construction for `{name}`")
             }
+            Self::PrivateClass(name) => write!(f,"Reflect.New cannot construct private-bearing class `{name}`; call its declaring-module factory"),
             Self::RequiredField { class, field, ty } => write!(
                 f, "Reflect.New cannot initialize `{class}.{field}` of type `{ty}`; construct `{class}` with explicit fields"
             ),
@@ -104,6 +106,7 @@ impl<'a> DefaultConstructor<'a> {
         if !definition.type_params.is_empty() {
             return Err(ConstructorError::GenericClass(target.into()));
         }
+        if !definition.private_fields.is_empty(){return Err(ConstructorError::PrivateClass(target.into()));}
         for (field, ty, _) in &definition.fields {
             if FieldDefault::check(ty).is_none() {
                 return Err(ConstructorError::RequiredField {

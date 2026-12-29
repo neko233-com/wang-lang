@@ -1825,6 +1825,9 @@ pub trait VmHost {
     fn new_object(&mut self, ty: TypeHandle) -> Result<u64, VmError>;
     fn get_field(&mut self, object: u64, field: FieldHandle) -> Result<Value, VmError>;
     fn set_field(&mut self, object: u64, field: FieldHandle, value: Value) -> Result<(), VmError>;
+    /// Method index is the actual executing register frame, never an operand.
+    fn authorize_new_object(&self,_method:usize,_ty:TypeHandle)->Result<(),VmError>{Ok(())}
+    fn authorize_field(&self,_method:usize,_object:u64,_field:FieldHandle)->Result<(),VmError>{Ok(())}
 
     /// 驻留字符串常量。生产宿主应按模块/常量索引缓存句柄，避免重复分配。
     fn intern_string(&mut self, _value: &str) -> Result<u64, VmError> {
@@ -5593,15 +5596,18 @@ fn run_body(
                 return Ok(regs[a]);
             }
             Op::NewObj => {
+                host.authorize_new_object(method_index,TypeHandle(ins.imm))?;
                 let r = host.new_object(TypeHandle(ins.imm))?;
                 regs[a] = Value::Ref(r);
             }
             Op::GetField => {
                 let obj = expect_ref(regs[b])?;
+                host.authorize_field(method_index,obj,FieldHandle(ins.imm))?;
                 regs[a] = host.get_field(obj, FieldHandle(ins.imm))?;
             }
             Op::SetField => {
                 let obj = expect_ref(regs[a])?;
+                host.authorize_field(method_index,obj,FieldHandle(ins.imm))?;
                 host.set_field(obj, FieldHandle(ins.imm), regs[b])?;
             }
             Op::IsNull => {

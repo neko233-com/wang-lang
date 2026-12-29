@@ -8106,6 +8106,7 @@ fn map_method(
                 let value = self.expr(builder, state, &args[2])?;
                 match write.slot {
                     FieldWriteSlot::Missing => return Ok(builder.ins().iconst(types::I8, 0)),
+                    FieldWriteSlot::Private(field) => return Err(format!("private field `{field}` cannot be written reflectively")),
                     FieldWriteSlot::Readonly(field) => {
                         return Err(format!("field `{field}` is readonly"));
                     }
@@ -8143,6 +8144,9 @@ fn map_method(
                     return Err("inferred generic classes cannot be mutated through reflection".into());
                 }
                 if let Ok(idx) = self.struct_field_index(key, field) {
+                    if self.program.structs.get(key).is_some_and(|def|def.private_fields.contains(field)) {
+                        return Ok(builder.ins().iconst(types::I8, 0));
+                    }
                     // A recovered local spelling is not a checked write
                     // plan for an explicit-only slot or a nominal reference.
                     if let Some((_, ty, _)) = self.program.structs.get(key).and_then(|def| def.fields.get(idx)) {

@@ -360,6 +360,7 @@ pub struct LoadedSymbols {
     delegate_boundaries:HashMap<usize,(Vec<(usize,crate::ir::delegate::DelegateSig)>,Option<crate::ir::delegate::DelegateSig>)>,
     scoped_callable_boundaries:HashMap<usize,Vec<(usize,crate::ir::scoped_callable::ScopedCallableSig)>>,
     wide_pod_boundaries:HashMap<usize,(Vec<(usize,TypeHandle,[u8;32])>,Option<(TypeHandle,[u8;32])>)>,
+    private_fields:private_field_scope::PrivateFields,
     concrete_methods: HashMap<(TypeHandle, String), MethodHandle>,
     types: HashMap<TypeHandle, TypeDef>,
     types_by_name: HashMap<String, TypeHandle>,
@@ -459,6 +460,7 @@ impl LoadedSymbols {
             delegate_boundaries,
             scoped_callable_boundaries,
             wide_pod_boundaries,
+            private_fields:private_field_scope::PrivateFields::from_image(image),
             concrete_methods,
             types,
             types_by_name,
@@ -2021,6 +2023,7 @@ impl LoadedLib {
     pub fn from_image(lib: Lib2Image) -> Result<Self, VmModuleError> {
         lib.validate_schema_type_map().map_err(VmModuleError::Load)?;
         lib.validate_delegate_abi().map_err(VmModuleError::Load)?;
+        crate::hybrid::container::private_field_map::section(&lib.image,lib.program.as_ref()).map_err(VmModuleError::Load)?;
         // 导出表自洽：方法导出必须能在方法表中解析。
         let mut exports = HashMap::new();
         for e in &lib.image.exports {
@@ -2838,6 +2841,8 @@ fn migrate_wbc_hot_ref(
 /// 真实 [`VmHost`] 适配：操作主 VM 堆对象/字段表，外部原生方法经注册表闭包回跳。
 /// Shared mailbox for validated WBC replacement images.
 pub type WbcReloadSlot = Arc<Mutex<Option<Vec<u8>>>>;
+
+mod private_field_scope;
 
 pub struct HybridHost<'a> {
     handles: &'a mut HostHandleTable,
@@ -3723,6 +3728,14 @@ impl VmHost for HybridHost<'_> {
             }
         }
         symbols.resolve_virtual(ty, method)
+    }
+
+    fn authorize_new_object(&self,method:usize,ty:TypeHandle)->Result<(),VmError>{
+        if let Some(symbols)=self.symbols { symbols.private_fields.check_constructor(method,ty)?; }
+        Ok(())
+    }
+    fn authorize_field(&self,method:usize,object:u64,field:FieldHandle)->Result<(),VmError>{
+        self.authorize_class_field(method,object,field)
     }
 
     fn new_object(&mut self, ty: TypeHandle) -> Result<u64, VmError> {
@@ -5354,6 +5367,9 @@ impl VmHost for HybridHost<'_> {
             }
             BUILTIN_REFLECT_NEW => {
                 let target = str_arg(handles, 0)?.to_string();
+                if symbols.is_some_and(|s|s.private_fields.cannot_reflect_construct(&target)){
+                    return Err(VmError::Native("E_PRIVATE_FIELD_SCOPE: Reflect.New cannot construct private-bearing class".into()));
+                }
                 let table_text = str_arg(handles, 1)?;
                 let table: serde_json::Value = serde_json::from_str(&table_text)
                     .map_err(|e| VmError::Native(format!("invalid reflection constructor table: {e}")))?;
@@ -5380,6 +5396,10 @@ impl VmHost for HybridHost<'_> {
                     .and_then(|value| value.as_str())
                     .unwrap_or(&target)
                     .to_string();
+                if key.starts_with(crate::hybrid::container::private_field_map::PREFIX)||symbols.is_some_and(|s|s.private_fields.cannot_reflect_construct(&name)
+                    || s.private_fields.cannot_reflect_construct(key.rsplit("::").next().unwrap_or(&key))){
+                    return Err(VmError::Native("E_PRIVATE_FIELD_SCOPE: reflected class table cannot construct private-bearing class".into()));
+                }
                 let mut fields = Vec::new();
                 for field in entry
                     .get("fields")
@@ -5443,6 +5463,9 @@ impl VmHost for HybridHost<'_> {
                 let HostValue::Obj(object) = receiver else {
                     return Err(VmError::Native("Reflect.FieldSet expects a class instance".into()));
                 };
+                if symbols.is_some_and(|s|s.private_fields.check_reflected_write(s,&object,field.as_ref()).is_err()){
+                    return Ok(BcValue::I64(0));
+                }
                 let mut borrowed = object
                     .try_borrow_mut()
                     .map_err(|_| VmError::Native("Reflect.FieldSet receiver is borrowed".into()))?;

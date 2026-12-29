@@ -1,0 +1,25 @@
+pub class Vault {
+    @Member("private")
+    private secret: int32;
+    private readonly serial: int32;
+    visible: int32;
+
+    fn Change(value:int32) {
+        self.secret=value;
+    }
+}
+
+pub fn Create(value:int32) -> Vault {
+    return new Vault {secret:value, serial:17, visible:3};
+}
+
+pub fn Read(vault:Vault) -> int32 {
+    return vault.secret + vault.serial;
+}
+
+pub class Inspector {
+    factor:int32;
+    fn Inspect(vault:Vault)->int32 {
+        return self.factor+vault.secret;
+    }
+}

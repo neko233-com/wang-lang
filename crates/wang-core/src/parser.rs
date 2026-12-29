@@ -714,6 +714,12 @@ impl Parser {
                     "fields are public; `pub` is only allowed on classes, functions and globals",
                 );
             }
+            // Contextual: `private: int32` remains an ordinary public field
+            // named "private"; only a following field name / readonly opts in.
+            let is_private = matches!(self.peek(), TokenKind::Ident(name) if name == "private")
+                && matches!(self.tokens.get(self.pos + 1).map(|token| &token.kind),
+                    Some(TokenKind::Ident(_) | TokenKind::Readonly));
+            if is_private { self.advance(); }
             let readonly = self.eat(&TokenKind::Readonly).is_some();
             let (fname, fspan) = self.expect_ident("field name");
             self.expect(&TokenKind::Colon, "expected `:` after field name");
@@ -721,6 +727,7 @@ impl Parser {
             fields.push(FieldDecl {
                 name: fname,
                 readonly,
+                is_private,
                 annotations: member_annotations,
                 ty,
                 span: fspan,

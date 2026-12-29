@@ -692,6 +692,7 @@ fn build_lib2_inner(
             layout_hash: hash,
         });
     }
+    let private_modules=project.structs.values().filter_map(|def|(!def.private_fields.is_empty()).then_some(def.module)).collect::<std::collections::HashSet<_>>();
     let mut field_handles: HashMap<(String, String), FieldHandle> = HashMap::new();
     let mut next_field = 0u32;
     for key in &class_keys {
@@ -730,7 +731,18 @@ fn build_lib2_inner(
                 Some((id,name))
             }else{None}
         }else{None};
-        let name=mapped.as_ref().map(|(_,name)|name.clone()).unwrap_or_else(||def.name.clone());
+        let name=mapped.as_ref().map(|(_,name)|name.clone()).unwrap_or_else(||{
+            // Ordinary sibling classes carry the declaring module as well,
+            // so their methods can prove authority without trusting a
+            // forged Program.module row or a same-spelled class.
+            if private_modules.contains(&def.module)&&def.generic_instance.is_none()
+                && !def.annotations.iter().any(|anno|matches!(anno.name.as_str(),"WangSchema"|"WangRecord")) {
+                let indices=def.fields.iter().enumerate().filter_map(|(index,(name,_,_))|
+                    def.private_fields.contains(name).then_some(index as u32)).collect::<Vec<_>>();
+                crate::hybrid::container::private_field_map::qualified(def.module as u32,
+                    &logical_module_path(build,&project.modules[def.module]),&def.name,&indices)
+            }else{def.name.clone()}
+        });
         let hash = layout_hash(&name, TypeKind::Class, &layout, &fields_def);
         if let (Some(map),Some((schema_id,_)))=(schema_type_map.as_mut(),mapped){
             map.types.push(crate::hybrid::container::SchemaTypeEntry{schema_id,module:def.module as u32,handle:type_handles[key],layout_hash:hash});

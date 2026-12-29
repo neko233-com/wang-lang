@@ -25,7 +25,7 @@ pub(crate) fn qualified(schema_id:&str,module:&str,class:&str)->String{
     format!("{PREFIX}{schema_id}:{module}:{class}")
 }
 pub(crate) fn display(name:&str)->&str{
-    if name.starts_with(PREFIX){name.rsplit_once(':').map_or(name,|(_,display)|display)}else{name}
+    if name.starts_with(PREFIX){name.rsplit_once(':').map_or(name,|(_,display)|display)}else{super::private_field_map::display(name)}
 }
 fn bad(message:&str)->Lib2Error{Lib2Error::InvalidSchemaIdentities(message.into())}
 impl SchemaTypeMap {

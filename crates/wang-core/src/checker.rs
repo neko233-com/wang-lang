@@ -242,6 +242,7 @@ pub struct StructDef {
     pub implements: Vec<String>,
     pub fields: Vec<(String, Type, Vec<Annotation>)>,
     pub readonly_fields: Vec<String>,
+    pub private_fields: Vec<String>,
     pub annotations: Vec<Annotation>,
     pub span: Span,
     pub is_pub: bool,
@@ -1043,6 +1044,7 @@ fn check_profile(
         current_ret: Type::Void,
         loop_depth: 0,
         in_global_init: false,
+        private_field_context: false,
         failure_roots: Vec::new(),
         resume_roots: Vec::new(),
         resume_target_operands: std::collections::BTreeSet::new(),
@@ -1355,6 +1357,7 @@ struct Checker {
     current_ret: Type,
     loop_depth: usize,
     in_global_init: bool,
+    private_field_context: bool,
     failure_roots: Vec<crate::scoped_failure::Root>,
     resume_roots: Vec<crate::scoped_failure::Root>,
     resume_target_operands: std::collections::BTreeSet<ExprId>,
@@ -1742,6 +1745,7 @@ impl Checker {
                 implements: Vec::new(),
                 fields: Vec::new(),
                 readonly_fields: Vec::new(),
+                private_fields: Vec::new(),
                 annotations: decl.annotations.clone(),
                 span: decl.span,
                 is_pub: decl.is_pub,
@@ -1750,6 +1754,13 @@ impl Checker {
     }
 
     fn register_struct(&mut self, module: usize, decl: StructDecl) {
+        if let Some(field)=decl.fields.iter().find(|field|field.is_private) {
+            if decl.is_value || !decl.type_params.is_empty() || decl.annotations.iter().any(|anno|matches!(anno.name.as_str(),"WangSchema"|"WangRecord")) {
+                self.error_code(module,field.span,"E_PRIVATE_FIELD_SCOPE",
+                    "private fields require an ordinary concrete non-persisted class");
+                return;
+            }
+        }
         // Reject the new syntax before the generic-class declaration can
         // remain an unmaterialized template and skip method registration.
         if let Some(method) = decl.methods.iter().find(|method| !method.type_bounds.is_empty()) {
@@ -1777,6 +1788,7 @@ impl Checker {
                     implements: Vec::new(),
                     fields: Vec::new(),
                     readonly_fields: Vec::new(),
+                private_fields: Vec::new(),
                     annotations: decl.annotations.clone(),
                     span: decl.span,
                     is_pub: decl.is_pub,
@@ -1819,6 +1831,7 @@ impl Checker {
                 implements: Vec::new(),
                 fields: Vec::new(),
                 readonly_fields: Vec::new(),
+                private_fields: Vec::new(),
                 annotations: decl.annotations.clone(),
                 span: decl.span,
                 is_pub: decl.is_pub,
@@ -1827,6 +1840,7 @@ impl Checker {
         self.generic_params = decl.type_params.iter().cloned().collect();
         let mut fields = Vec::new();
         let mut readonly_fields = Vec::new();
+        let mut private_fields = Vec::new();
         for field in &decl.fields {
             if fields.iter().any(|(n, _, _)| n == &field.name) {
                 self.error(
@@ -1839,6 +1853,7 @@ impl Checker {
             if decl.is_value || field.readonly {
                 readonly_fields.push(field.name.clone());
             }
+            if field.is_private { private_fields.push(field.name.clone()); }
             let ty = if decl.is_value {
                 self.fixed_array_field(&field.ty, module)
             } else {
@@ -1897,6 +1912,7 @@ impl Checker {
                 implements: implements.clone(),
                 fields,
                 readonly_fields,
+                private_fields,
                 annotations: decl.annotations.clone(),
                 span: decl.span,
                 is_pub: decl.is_pub,
@@ -2492,6 +2508,10 @@ impl Checker {
         }
         let prior_errors = self.diagnostics.len();
         self.current_module = f.module;
+        self.private_field_context = f.key.rsplit_once("::").is_some_and(|(owner,_)|
+            !owner.contains("::") || self.structs.get(owner).is_some_and(|class|
+                !class.is_value && class.type_params.is_empty() && class.generic_instance.is_none()
+                && !class.annotations.iter().any(|anno|matches!(anno.name.as_str(),"WangSchema"|"WangRecord"))));
         self.current_ret = f.ret.clone();
         self.generic_params = f.type_params.iter().cloned().collect();
         self.loop_depth = 0;
@@ -2590,6 +2610,7 @@ impl Checker {
                 fields: s
                     .fields
                     .iter()
+                    .filter(|(name,_,_)|!s.private_fields.contains(name))
                     .map(|(n, t, a)| MetaField {
                         name: n.clone(),
                         ty: t.clone(),
@@ -3565,6 +3586,7 @@ impl Checker {
                         .and_then(|s| s.field_type(name))
                         .cloned()
                     {
+                        if self.reject_private_field_access(key,name,e.span) { return Type::Error; }
                         if self
                             .lookup_struct(key)
                             .map(|s| s.readonly_fields.iter().any(|f| f == name))
@@ -3628,6 +3650,17 @@ impl Checker {
     // ------------------------------------------------------------------
     // Expressions
     // ------------------------------------------------------------------
+
+    fn reject_private_field_access(&mut self,key:&str,name:&str,span:Span)->bool {
+        let module=self.current_module;
+        if self.lookup_struct(key).is_some_and(|def|def.private_fields.iter().any(|field|field==name)
+            &&(def.module!=module||self.in_global_init||!self.private_field_context)) {
+            self.error_code(module,span,"E_PRIVATE_FIELD_SCOPE",
+                format!("private field `{name}` requires a function in its declaring module"));
+            return true;
+        }
+        false
+    }
 
     fn check_expr(&mut self, e: &Expr, expected: Option<&Type>) -> Type {
         self.check_expr_context(e, expected, ExprContext::Value)
@@ -4161,6 +4194,7 @@ impl Checker {
                         .and_then(|s| s.field_type(name))
                         .cloned()
                     {
+                        if self.reject_private_field_access(key,name,e.span) { return Type::Error; }
                         return field;
                     }
                     self.error(
@@ -4295,6 +4329,10 @@ impl Checker {
                         "explicit constructor type arguments require a supported readonly generic class");
                 }
                 let def = self.structs.get(&key).cloned().unwrap();
+                if !def.private_fields.is_empty() && (def.module!=module||self.in_global_init||!self.private_field_context) {
+                    self.error_code(module,e.span,"E_PRIVATE_FIELD_SCOPE","private-bearing class construction requires a function in its declaring module");
+                    return Type::Error;
+                }
                 let mut seen = Vec::new();
                 for (fname, value) in fields {
                     if seen.contains(fname) {
@@ -7501,6 +7539,9 @@ impl Checker {
                             Err(err @ ConstructorError::AmbiguousClass(_)) => self.error_code(
                                 module, arg.span, "E_REFLECT_AMBIGUOUS_TYPE", err.to_string(),
                             ),
+                            Err(err @ ConstructorError::PrivateClass(_)) => self.error_code(
+                                module, arg.span, "E_PRIVATE_FIELD_SCOPE", err.to_string(),
+                            ),
                             Err(err @ ConstructorError::ValueStruct) => {
                                 self.error(module, arg.span, err.to_string());
                             }
@@ -7537,6 +7578,11 @@ impl Checker {
                             self.error_code(module, field.span, "E_REFLECT_FIELD_WRITE", message);
                             // Check nested source without asking it to erase its value.
                             self.check_expr(value, None);
+                        }
+                        Some(FieldWriteSlot::Private(name)) => {
+                            let message=format!("private field `{name}` cannot be written reflectively");
+                            self.error_code(module,field.span,"E_PRIVATE_FIELD_SCOPE",message);
+                            self.check_expr(value,None);
                         }
                         Some(FieldWriteSlot::Readonly(name)) => {
                             let message = format!("field `{name}` is readonly");

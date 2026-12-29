@@ -115,6 +115,8 @@ pub struct InterfaceDecl {
 pub struct FieldDecl {
     pub name: String,
     pub readonly: bool,
+    /// Explicit module-private class field; spelling alone never changes visibility.
+    pub is_private: bool,
     pub annotations: Vec<Annotation>,
     pub ty: TypeRef,
     pub span: Span,

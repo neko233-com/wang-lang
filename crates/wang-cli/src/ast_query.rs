@@ -247,6 +247,7 @@ fn serialize_field(field: &FieldDecl) -> Value {
         "span": span_json(field.span),
         "name": field.name,
         "readonly": field.readonly,
+        "private": field.is_private,
         "annotations": field.annotations.iter().map(serialize_annotation).collect::<Vec<_>>(),
         "type": serialize_type_ref(&field.ty),
     })

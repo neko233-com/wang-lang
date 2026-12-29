@@ -224,7 +224,7 @@ fn declarations(project: &CheckedProject) -> Vec<Decl<'_>> {
                 name,
                 module: def.module,
                 public_top_level: false,
-                member_public: true,
+                member_public: !def.private_fields.contains(name),
                 owner: Some(owner),
                 annotations,
             });

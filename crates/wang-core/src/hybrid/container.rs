@@ -15,6 +15,7 @@ use crate::hybrid::stackmap::{StackMap, StackMapError};
 use crate::hybrid::wire::{Reader, WireError, Writer};
 use crate::wanglib::ArchiveTarget;
 pub(crate) mod schema_type_map;
+pub(crate) mod private_field_map;
 pub use schema_type_map::{SchemaTypeMap,SchemaTypeEntry};
 
 /// 最终 WBC 线格式魔数（`WANGWBC1`）。
@@ -53,6 +54,7 @@ const SECTION_RECORD_V2:u8=18;
 const SECTION_DELEGATE_ABI:u8=19;
 const SECTION_SCOPED_CALLABLE:u8=20;
 const SECTION_PRIVATE_WIDE_POD:u8=21;
+const SECTION_PRIVATE_FIELD_SCOPE:u8=22;
 const PRIVATE_WIDE_POD_MARKER:&[u8]=b"wang.private-wide-pod/1";
 const SCOPED_CALLABLE_MARKER:&[u8]=b"wang.scoped-callable/1";
 const DELEGATE_ABI_MARKER:&[u8]=b"wang.delegate.abi/1";
@@ -837,6 +839,7 @@ impl Lib2Image {
         if self.image.methods.iter().any(|m|m.has_delegate_abi()){sections.push((SECTION_DELEGATE_ABI,DELEGATE_ABI_MARKER.to_vec()));}
         if self.image.methods.iter().any(|m|m.has_scoped_callable_abi()||m.flags.contains(crate::hybrid::image::MethodFlags::SCOPED_CALLABLE_THUNK)){sections.push((SECTION_SCOPED_CALLABLE,SCOPED_CALLABLE_MARKER.to_vec()));}
         if let Some(payload)=private_wide_pod_section(&self.image)?{sections.push((SECTION_PRIVATE_WIDE_POD,payload));}
+        if let Some(payload)=private_field_map::section(&self.image,self.program.as_ref())?{sections.push((SECTION_PRIVATE_FIELD_SCOPE,payload));}
 
         let mut out = Vec::new();
         out.extend_from_slice(WBC_MAGIC);
@@ -908,7 +911,8 @@ impl Lib2Image {
         let mut delegate_abi_marker=None;
         let mut scoped_callable_marker=None;
         let mut private_wide_marker=None;
-        let mut seen = [false; 22];
+        let mut private_field_marker=None;
+        let mut seen = [false; 23];
         while r.remaining() > 0 {
             let id = r.u8()?;
             if id == 0 || id as usize >= seen.len() {
@@ -946,6 +950,7 @@ impl Lib2Image {
                 SECTION_DELEGATE_ABI=>delegate_abi_marker=Some(payload.to_vec()),
                 SECTION_SCOPED_CALLABLE=>scoped_callable_marker=Some(payload.to_vec()),
                 SECTION_PRIVATE_WIDE_POD=>private_wide_marker=Some(payload.to_vec()),
+                SECTION_PRIVATE_FIELD_SCOPE=>private_field_marker=Some(payload.to_vec()),
                 // 可选段：assets 未识别时跳过，不参与校验。
                 SECTION_ASSETS => {}
                 _ => return Err(Lib2Error::UnknownSection(id)),
@@ -1093,6 +1098,10 @@ impl Lib2Image {
         lib.schema_type_map=type_map_bytes.as_deref().map(SchemaTypeMap::decode).transpose()?;
         lib.validate_schema_type_map()?;
         lib.validate_delegate_abi()?;
+        let expected_private=private_field_map::section(&lib.image,lib.program.as_ref())?;
+        if private_field_marker.as_deref()!=expected_private.as_deref(){
+            return Err(Lib2Error::InvalidSchemaIdentities("E_PRIVATE_FIELD_SCOPE: required provenance marker missing, invalid or unexpected".into()));
+        }
         let expected_wide=private_wide_pod_section(&lib.image)?;
         if private_wide_marker.as_deref()!=expected_wide.as_deref(){
             return Err(Lib2Error::InvalidSchemaIdentities("required private wide POD feature marker missing, invalid or unexpected".into()));
