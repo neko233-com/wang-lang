@@ -1008,6 +1008,12 @@ pub fn install_reachable_git_member_source(
     graph::collect_install(project, alias, commit, true)
 }
 
+/// Acquire an explicitly reviewed set of direct named root/member sources,
+/// validate one complete installed member graph, then publish one exact lock.
+pub fn install_git_sources(project: &Project, requested: &[(&str, &str)], reachable: bool) -> Result<Vec<PathBuf>, String> {
+    graph::collect_install_sources(project, requested, reachable)
+}
+
 #[cfg(test)]
 mod git_isolation_tests {
     use super::*;

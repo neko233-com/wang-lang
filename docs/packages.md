@@ -94,11 +94,28 @@ input  = { git_package = { origin = "https://example.org/studio/game", branch = 
 
 每个子包读自己的 `[package].entry`、声明的依赖和绑定的锁。相同仓库和命名引用可以共享一份精确 checkout，但不会把仓库根清单、其他包源码或本地路径当成子包。必须在 `branch`、`tag`、`require` 中三选一，没有默认 HEAD。根项目显式声明子包后，该依赖图中的 Git 引用都必须已安装并且是命名引用；锁定后不自动取得或切换 checkout。该已安装 Git 图目前不混用 `path` 依赖；普通本地工作区仍可独立使用本地 `path`。源码导入前先验证图中所有声明的包；即使还没有按名字导入某个子包，也不能用文件相对路径跨入它。
 
-Windows、macOS 与 Linux 上的首次安装可以显式选择一个当前包直接声明的 `git_package`，并提供该命名引用应指向的完整提交 ID。例如 `wang get . --install render --commit <完整提交 ID>`。这个入口也支持没有根 `wang.toml` 的仓库，只要求实际选中的子包各自有清单。同一仓库和命名引用下的其他子包可以使用这份 checkout；不同仓库或引用需要已有精确锁来选择可用快照，或使用已有的旧式命名缓存。命令只取得这一个引用；实际提交不符、依赖图不完整或应用清单发生改变时，不替换已有锁。安装不会前移已经锁定的提交，也不接受默认 HEAD。当前可用的获取入口仅接收普通 HTTPS 地址或显式允许的本机文件来源，不承诺交互式私库认证、全图自动首次安装或网络传输配额。
+Windows、macOS 与 Linux 上的首次安装可以显式选择一个当前包直接声明的 `git_package`，并提供该命名引用应指向的完整提交 ID。例如 `wang get . --install render --commit <完整提交 ID>`。这个入口也支持没有根 `wang.toml` 的仓库，只要求实际选中的子包各自有清单。同一仓库和命名引用下的其他子包可以使用这份 checkout；不同仓库或引用需要已有精确锁来选择可用快照，或显式传入下述多个已声明直接依赖的 alias/commit 对。单对命令只取得这一个引用；实际提交不符、依赖图不完整或应用清单发生改变时，不替换已有锁。安装不会前移已经锁定的提交，也不接受默认 HEAD。当前可用的获取入口仅接收普通 HTTPS 地址或显式允许的本机文件来源，不承诺交互式私库认证、全图自动首次安装或网络传输配额。
 
-**显式历史分支快照（`--reachable`）。** 仅限 `git_package.branch`，对 tag/require 仍严格匹配命名版本，默认 `--install --commit` 仍只取得当前命名引用精确提交（或已有批准快照）。若调用方明确需要旧锁对应的历史提交，可使用 `wang get . --install render --commit <完整提交 ID> --reachable`。Git 仅获取清单中同一受准 origin 与 named branch，初始 depth=1，不匹配时最多按 32、128、512 深度加深，校验取得的命名分支 tip 不变且请求对象为其真实祖先；不会直接从任意 SHA 获取对象。历史深度不是对象数量、磁盘或传输字节配额。若不可达或完整证明超出 512 深度，则分别拒绝；获取期间命名分支发生变化也拒绝。历史缓存单独保存已取得命名引用 raw 对象与 detached 精确提交，离线读重新验证祖先关系，拒绝 grafts/替换对象及变更的证明。已有锁绝不自动前移，根/子包同 origin/同 selector 仍必须选择同一精确快照，失败不替换锁或发布部分 checkout。
+**显式历史分支快照（`--reachable`）。** 仅限已声明直接命名 branch（含 v3 成员图中的根 Git 别名），对 tag/require 仍严格匹配命名版本，默认 `--install --commit` 仍只取得当前命名引用精确提交（或已有批准快照）。若调用方明确需要旧锁对应的历史提交，可使用 `wang get . --install render --commit <完整提交 ID> --reachable`。Git 仅获取清单中同一受准 origin 与 named branch，初始 depth=1，不匹配时最多按 32、128、512 深度加深，校验取得的命名分支 tip 不变且请求对象为其真实祖先；不会直接从任意 SHA 获取对象。历史深度不是对象数量、磁盘或传输字节配额。若不可达或完整证明超出 512 深度，则分别拒绝；获取期间命名分支发生变化也拒绝。历史缓存单独保存已取得命名引用 raw 对象与 detached 精确提交，离线读重新验证祖先关系，拒绝 grafts/替换对象及变更的证明。已有锁绝不自动前移，根/子包同 origin/同 selector 仍必须选择同一精确快照，失败不替换锁或发布部分 checkout。
 
 For a cold cache that needs an older pinned commit, explicitly use `--reachable` on the authorized named branch. Fetches are depth-bounded (32/128/512 after the tip), not byte- or disk-budgeted; the requested full commit must be proven an actual ancestor of the unchanged acquired tip. Tags and semantic-version selectors remain exact, ordinary locked `get/check/run` remain offline, and no arbitrary commit fetch, automatic repin or same-source conflict bypass is introduced. Prefer an immutable reviewed tag or already admitted snapshot for deeper history.
+
+**Explicit cold mixed root/member graph.** A v3 application with a Git member may declare the member and its independently pinned external repository root as direct aliases, then pass 1–32 ordered `--install ALIAS --commit FULL_ID` pairs in one command. For example:
+
+```toml
+[dependencies]
+jobs = { git_package = { origin = "https://github.com/neko233-com/wang-jobs", branch = "main", subdir = "redis" } }
+redis = { git = "https://github.com/neko233-com/wang-redis", branch = "main" }
+```
+
+```sh
+wang get . --install jobs --commit <reviewed-jobs-commit> --install redis --commit <reviewed-redis-commit> --reachable
+```
+
+Use `--reachable` only when all supplied aliases explicitly name a branch; omit it for exact current ref/tag installs. A root alias requires a named tag/branch and a v3 member-containing application; root-only legacy graphs keep existing `get` behavior. Aliases must be distinct and declared; multiple requested aliases of the same origin must select the same ref and commit. All local declarations are validated, each reviewed snapshot prepared, the complete graph checked against declaring/application locks before publication, then verified again against actual immutable installed checkouts before a single atomic v3 lock publication. A failed acquisition/graph validation does not replace the application lock; complete immutable snapshots already published if a later publication/lock fails are reusable, never delete a concurrent cache generation. No implicit transitive network acquisition, no arbitrary SHA/ref drift. Ordinary and explicit cached reads remain offline with no live transport permission or origin directory requirement; new file acquisition still requires explicit file transport and exact source custody, HTTPS trust is unchanged.
+
+中文：含 Git 子包的 v3 应用可一次显式传入 1–32 个已声明直接依赖 alias/commit 对，包括独立仓库根包与成员包。仅分支可用 `--reachable`；同源请求必须同引用同提交，声明/精确旧锁冲突拒绝。全部准备并验证依赖图后一次原子写锁，失败不替换锁。不隐式联网取得未声明的传递依赖，也不自动更新旧锁。已安装精确快照可在断网或本机源目录移动后继续复用，新获取仍严格校验传输和本机源路径。根包独立旧式应用流程不变。
+
 
 验证（Mac arm64，2026-12-29）：本地真实 TLS Git smart-HTTP 小型夹具证明冷缓存旧提交成功、默认 tip-exact 拒绝、根/子包同快照 v3 锁、离线运行、锁前移拒绝、raw ref/历史模式/graft 篡改拒绝、非祖先和 512 深度上限拒绝、tag 模式提前拒绝及失败不发布快照。较长 Git RPC 的 gzip 压缩由夹具有界解压，不涉及运行时行为改变。另在独立空缓存真实公开仓库安装 HTTP/HTTPS `76aa1faa26665c7aea378f7d384d2caf575b30d1` 及已非 main tip 的 AI/adapter `62e987c5c91697237c8efd83281ca649464bc96d`，四条锁记录 SHA-256 `c388e806894f24cc830c935edc9c2aa2cefcd43643d914e967377e0f45b456bf` 离线 strict check 与纯入参拒绝运行前后一致，900 KiB 自有缓存清除。未发起 AI 服务商请求，不代表 Windows/Linux 或任意网络规模验证。
 
@@ -567,3 +584,7 @@ WANG_GIT_HTTPS_AUTH_FILE="$HOME/.config/wang/private-repos.auth" wang get . --up
 每次 HTTPS 网络操作仅给与声明 origin **字节完全相同**的那一组凭据；Git 子进程通过隔离环境接收该仓库范围的 HTTP header，允许其 smart-HTTP 路径，不写进命令行、本地 Git 配置、manifest 或 lock，不打开 Git trace，不允许重定向。子模块递归获取仍禁止；传递依赖须各有匹配的授权组，不会继承父模块凭据。错误仅报告固定提示；认证失败不前移已锁定的 commit，已安装且锁定的依赖仍可离线用。此机制不替代 Git 服务端权限、证书验证、凭据轮换或密码管理器；仅向已经获准的私有源使用最小范围的读取 token。
 
 验收入口：`cargo test --locked -j 1 -p wang-cli --test git_https_fixture`。macOS 真实 loopback TLS/smart-HTTP 使用合成 Basic 凭据验证首次安装、tag 选版、子包精确提交、拒绝更新并保留旧锁、同主机不同路径隔离、跨源重定向拒绝及缓存配置不含凭据。Windows 的凭据文件 ACL 与真实企业服务端另行验收；不等于公网连通或 OAuth/SSO 支持。
+
+### Explicit mixed graph acceptance receipt
+
+Mac arm64 exact targeted `git_https_fixture` tests 3/3: cold two local HTTPS repositories with a historical root and current member, wrong/unreachable/conflicting pins and undeclared/duplicate aliases, offline re-install and lock identity; cached explicit file-origin reinstall after moving its source and disabling transport (actual old-vs-initial-preflight red, fixed); prior bounded 512-depth historical proof/mutation guard. Final compiler SHA256 `0cf58e4e6eaface4b2efcdf5170d82c671f40d6db3d50ecd458b576900914248` also verified fresh separate public application/cache with Wang jobs Redis member `e6f7a6f77324f8c33e2cec25bd002d240b1d9d77` and its independently declared historical Redis root `47ee104c1d51f4fd50249f9159a7f01f062367e6` using two explicit `--reachable` pairs. v3 exact lock SHA256 `d747927336d1cc04a387840283dd35dba451395aa6f02ce311dbb60f36ba5cc1`; offline with Git transport disabled strict ownership (4 modules/140 functions/25 structs), native AOT, VM/native actual disposable Redis8.0.2 ACL concurrent lease lifecycle passed. Owned cache/app/process removed. No implicit dependency acquisition, private remote authentication, root-only v3 migration, all-platform acceptance or graph-wide automatic version solver claim.

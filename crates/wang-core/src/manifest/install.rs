@@ -193,12 +193,7 @@ impl ExactSource {
         }
     }
 
-    pub(super) fn acquisition_protocol(&self) -> Result<&'static str, String> {
-        let policy = std::env::var_os("GIT_ALLOW_PROTOCOL");
-        let allowed = |protocol: &str| {
-            policy.as_deref().and_then(|value| value.to_str())
-                .is_some_and(|value| value.split(':').any(|entry| entry == protocol))
-        };
+    pub(super) fn validate_origin_shape(&self) -> Result<&'static str, String> {
         if let Some(url) = self.origin.strip_prefix("https://") {
             let (host, path) = url.split_once('/').ok_or("E_GIT_INSTALL_ORIGIN: invalid HTTPS Git origin")?;
             // Allow an explicit decimal port for loopback/self-hosted HTTPS.
@@ -217,20 +212,37 @@ impl ExactSource {
                 || !hostname.bytes().all(|byte| byte.is_ascii_alphanumeric() || b".-".contains(&byte))
                 || path.split('/').any(|segment| segment.is_empty() || segment == "." || segment == ".."
                     || !segment.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte)))
-                || (policy.is_some() && !allowed("https"))
             {
                 return Err("E_GIT_INSTALL_ORIGIN: HTTPS Git origin is not admitted by the transport policy".into());
             }
             return Ok("https");
         }
-        if let Some(file) = self.origin.strip_prefix("file:///").filter(|_| allowed("file")) {
-            let path = exact_local_url_path(file)?;
-            LocalWorkspaceRoot::open(&path)
-                .map_err(|_| "E_GIT_INSTALL_ORIGIN: local Git source path is redirected or not an ordinary directory")?;
+        if let Some(file) = self.origin.strip_prefix("file:///") {
+            exact_local_url_path(file)?;
             return Ok("file");
         }
         Err("E_GIT_INSTALL_ORIGIN: use an admitted HTTPS origin or explicitly allow a local file Git source".into())
     }
+    // Transport permission and live file-source custody apply only when a new
+    // snapshot must actually be acquired. Installed exact snapshots remain
+    // usable offline even if their original source has been moved or disabled.
+    pub(super) fn acquisition_protocol(&self) -> Result<&'static str, String> {
+        let protocol = self.validate_origin_shape()?;
+        let policy = std::env::var_os("GIT_ALLOW_PROTOCOL");
+        let allowed = |name: &str| policy.as_deref().and_then(|value| value.to_str())
+            .is_some_and(|value| value.split(':').any(|entry| entry == name));
+        if protocol == "https" {
+            if policy.is_some() && !allowed("https") { return Err("E_GIT_INSTALL_ORIGIN: HTTPS Git origin is not admitted by the transport policy".into()); }
+        } else {
+            if !allowed("file") { return Err("E_GIT_INSTALL_ORIGIN: use an admitted HTTPS origin or explicitly allow a local file Git source".into()); }
+            let file = self.origin.strip_prefix("file:///").expect("validated file origin");
+            let path = exact_local_url_path(file)?;
+            LocalWorkspaceRoot::open(&path)
+                .map_err(|_| "E_GIT_INSTALL_ORIGIN: local Git source path is redirected or not an ordinary directory")?;
+        }
+        Ok(protocol)
+    }
+
 }
 
 fn exact_local_url_path(encoded: &str) -> Result<PathBuf, String> {

@@ -616,12 +616,12 @@ enum Command {
         /// Refresh legacy root lock revisions to the current tag/branch tip.
         #[arg(long)]
         update: bool,
-        /// Install one direct git_package source at its exact named-ref commit.
+        /// Install a direct named root/member source in a Git member graph; repeat with matching --commit.
         #[arg(long, value_name = "ALIAS", requires = "commit", conflicts_with = "update")]
-        install: Option<String>,
-        /// Full expected commit ID; never request a lock pin update.
+        install: Vec<String>,
+        /// Full expected commit ID for each --install alias, in order; never update a lock pin.
         #[arg(long, value_name = "FULL_COMMIT", requires = "install")]
-        commit: Option<String>,
+        commit: Vec<String>,
         /// Explicitly admit an exact historical ancestor of the named branch (bounded depth 512).
         #[arg(long, requires_all = ["install", "commit"], conflicts_with = "update")]
         reachable: bool,
@@ -1050,10 +1050,10 @@ fn main() {
         Command::New { path, lib, template } => cmd_new(&path, lib, template.as_deref()),
         Command::Init { path, lib, template } => cmd_init(&path, lib, template.as_deref()),
         Command::Targets { json } => cmd_targets(json),
-        Command::Get { path, update, install, commit, reachable } => match (install.as_deref(), commit.as_deref()) {
-            (Some(alias), Some(commit)) => cmd_install_git_member(&path, alias, commit, reachable),
-            (None, None) => cmd_get(&path, update),
-            _ => Err("--install and --commit must be used together".into()),
+        Command::Get { path, update, install, commit, reachable } => {
+            if install.is_empty() && commit.is_empty() { cmd_get(&path, update) }
+            else if install.len() == commit.len() { cmd_install_git_sources(&path, &install, &commit, reachable) }
+            else { Err("--install and --commit must have the same number of ordered pairs".into()) }
         },
         Command::Add {
             name,
@@ -3406,14 +3406,10 @@ fn cmd_get(path: &Path, update: bool) -> Result<(), String> {
     Ok(())
 }
 
-fn cmd_install_git_member(path: &Path, alias: &str, commit: &str, reachable: bool) -> Result<(), String> {
+fn cmd_install_git_sources(path: &Path, aliases: &[String], commits: &[String], reachable: bool) -> Result<(), String> {
     let project = Project::discover(path)?;
-    let packages = if reachable {
-        manifest::install_reachable_git_member_source(&project, alias, commit)?
-    } else {
-        manifest::install_git_member_source(&project, alias, commit)?
-    };
-    print_git_resolution(packages);
+    let requested = aliases.iter().zip(commits).map(|(alias, commit)| (alias.as_str(), commit.as_str())).collect::<Vec<_>>();
+    print_git_resolution(manifest::install_git_sources(&project, &requested, reachable)?);
     Ok(())
 }
 

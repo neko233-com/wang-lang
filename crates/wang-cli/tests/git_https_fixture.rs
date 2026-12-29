@@ -1183,3 +1183,99 @@ fn https_explicit_reachable_branch_installs_only_proven_bounded_history() {
     assert!(!tag_app.join("wang.lock").exists());
     assert_eq!(server.requests.load(Ordering::SeqCst), before);
 }
+
+#[test]
+fn https_explicit_multi_source_cold_root_and_member_graph_is_atomic() {
+    let scratch = Scratch::new();
+    fs::write(scratch.0.join("empty.gitconfig"), "").unwrap();
+    let served = scratch.0.join("served"); fs::create_dir(&served).unwrap();
+    let server = start_server(served.clone());
+    let base_url = format!("https://127.0.0.1:{}/base.git", server.port);
+    let jobs_url = format!("https://127.0.0.1:{}/jobs.git", server.port);
+    let base = scratch.0.join("base");
+    git(&scratch.0, &["init", "-q", "--initial-branch=main", "--template=", base.to_str().unwrap()]);
+    fs::write(base.join("wang.toml"), "[package]\nname='base'\nentry='Lib.wang'\n").unwrap();
+    fs::write(base.join("Lib.wang"), "pub fn answer() -> int { return 42; }\n").unwrap();
+    git(&base, &["add", "wang.toml", "Lib.wang"]); git(&base, &["commit", "-qm", "reviewed"]);
+    let base_pin=git(&base,&["rev-parse","HEAD"]);
+    git(&base,&["checkout","-qb","side"]);
+    fs::write(base.join("Lib.wang"),"pub fn answer() -> int { return 99; }\n").unwrap();
+    git(&base,&["commit","-qam","unrelated"]); let side=git(&base,&["rev-parse","HEAD"]);
+    git(&base,&["checkout","-q","main"]);
+    fs::write(base.join("Lib.wang"),"pub fn answer() -> int { return 77; }\n").unwrap();
+    git(&base,&["commit","-qam","later"]); let tip=git(&base,&["rev-parse","HEAD"]);
+    git(&scratch.0,&["clone","-q","--bare",base.to_str().unwrap(),served.join("base.git").to_str().unwrap()]);
+    let jobs=scratch.0.join("jobs");
+    git(&scratch.0,&["init","-q","--initial-branch=main","--template=",jobs.to_str().unwrap()]);
+    fs::write(jobs.join("wang.toml"),"[package]\nname='jobsroot'\nentry='Lib.wang'\n").unwrap();
+    fs::write(jobs.join("Lib.wang"),"pub fn root() -> int { return 0; }\n").unwrap();
+    let child=jobs.join("redis"); fs::create_dir(&child).unwrap();
+    fs::write(child.join("wang.toml"),format!("[package]\nname='child'\nentry='Lib.wang'\n[dependencies]\nbase={{git='{base_url}',branch='main'}}\n")).unwrap();
+    fs::write(child.join("wang.lock"),format!("version = 2\n[[packages]]\nname='base'\ngit='{base_url}'\nselector='branch'\ntag='main'\ncommit='{base_pin}'\n")).unwrap();
+    fs::write(child.join("Lib.wang"),"import base;\npub fn value() -> int { return base.answer(); }\n").unwrap();
+    git(&jobs,&["add","wang.toml","Lib.wang","redis"]); git(&jobs,&["commit","-qm","child exact dependency"]);
+    let jobs_pin=git(&jobs,&["rev-parse","HEAD"]);
+    git(&scratch.0,&["clone","-q","--bare",jobs.to_str().unwrap(),served.join("jobs.git").to_str().unwrap()]);
+    let ca=scratch.0.join("ca.pem"); fs::write(&ca,CA_PEM).unwrap();
+    let env=[("GIT_ALLOW_PROTOCOL","https"),("GIT_SSL_CAINFO",ca.to_str().unwrap())]; let offline=[("GIT_ALLOW_PROTOCOL","none")];
+    let app_for=|name:&str| { let app=scratch.0.join(name); fs::create_dir(&app).unwrap();
+        fs::write(app.join("wang.toml"),format!("[package]\nname='{name}'\nentry='Main.wang'\n[dependencies]\nbase={{git='{base_url}',branch='main'}}\njobs={{git_package={{origin='{jobs_url}',branch='main',subdir='redis'}}}}\n")).unwrap();
+        fs::write(app.join("Main.wang"),"import jobs;\nfn main() { Io.Println(jobs.value()); }\n").unwrap(); app };
+    let app=app_for("cold"); let home=scratch.0.join("cold-home");
+    let install=|app:&Path, home:&Path, base_commit:&str| wang(app,home,&env,&["get",".","--install","jobs","--commit",&jobs_pin,"--install","base","--commit",base_commit,"--reachable"]);
+    let missing=wang(&app,&home,&env,&["get",".","--install","jobs","--commit",&jobs_pin]);
+    assert!(!missing.status.success() && String::from_utf8_lossy(&missing.stderr).contains("E_GIT_PACKAGE_PATH"),"{missing:?}");
+    assert!(!app.join("wang.lock").exists());
+    let before=server.requests.load(Ordering::SeqCst);
+    let duplicate=wang(&app,&home,&env,&["get",".","--install","jobs","--commit",&jobs_pin,"--install","jobs","--commit",&jobs_pin]);
+    assert!(!duplicate.status.success() && String::from_utf8_lossy(&duplicate.stderr).contains("duplicate exact install alias"),"{duplicate:?}");
+    assert_eq!(server.requests.load(Ordering::SeqCst),before);
+    let invalid=wang(&app,&home,&env,&["get",".","--install","jobs","--commit",&jobs_pin,"--install","missing","--commit",&base_pin]);
+    assert!(!invalid.status.success()); assert_eq!(server.requests.load(Ordering::SeqCst),before);
+    let refused=install(&app,&home,&side);
+    assert!(!refused.status.success() && String::from_utf8_lossy(&refused.stderr).contains("E_GIT_INSTALL_UNREACHABLE"),"{refused:?}");
+    assert!(!app.join("wang.lock").exists()); assert!(!home.join("pkg/installed-v1").exists());
+    let wrong=install(&app,&home,&tip); assert!(!wrong.status.success() && String::from_utf8_lossy(&wrong.stderr).contains("conflicting wang.lock pins"),"{wrong:?}");
+    assert!(!app.join("wang.lock").exists()); assert!(!home.join("pkg/installed-v1").exists());
+    let installed=install(&app,&home,&base_pin); assert!(installed.status.success(),"{installed:?}");
+    let lock=fs::read(app.join("wang.lock")).unwrap(); let parsed=toml::from_str::<toml::Value>(std::str::from_utf8(&lock).unwrap()).unwrap();
+    assert_eq!(parsed["version"].as_integer(),Some(3)); let rows=parsed["packages"].as_array().unwrap(); assert_eq!(rows.len(),2);
+    assert_eq!(rows.iter().find(|r|r["name"].as_str()==Some("base")).unwrap()["commit"].as_str(),Some(base_pin.as_str()));
+    assert_eq!(rows.iter().find(|r|r["name"].as_str()==Some("jobs")).unwrap()["commit"].as_str(),Some(jobs_pin.as_str()));
+    assert_eq!(fs::read_dir(home.join("pkg/installed-v1")).unwrap().count(),2);
+    let before=server.requests.load(Ordering::SeqCst);
+    let run=wang(&app,&home,&offline,&["run","."]); assert!(run.status.success(),"{run:?}"); assert_eq!(run.stdout,b"42\n");
+    let get=wang(&app,&home,&offline,&["get","."]); assert!(get.status.success(),"{get:?}");
+    let repeat=wang(&app,&home,&offline,&["get",".","--install","jobs","--commit",&jobs_pin,"--install","base","--commit",&base_pin,"--reachable"]); assert!(repeat.status.success(),"{repeat:?}");
+    assert_eq!(server.requests.load(Ordering::SeqCst),before); assert_eq!(fs::read(app.join("wang.lock")).unwrap(),lock);
+    let conflict=install(&app,&home,&tip); assert!(!conflict.status.success());
+    assert_eq!(server.requests.load(Ordering::SeqCst),before); assert_eq!(fs::read(app.join("wang.lock")).unwrap(),lock);
+}
+
+#[cfg(unix)]
+#[test]
+fn exact_file_member_cached_reinstall_is_offline_after_origin_moves() {
+    let scratch=Scratch::new(); fs::write(scratch.0.join("empty.gitconfig"),"").unwrap();
+    let origin=scratch.0.join("source");
+    git(&scratch.0,&["init","-q","--initial-branch=main","--template=",origin.to_str().unwrap()]);
+    let child=origin.join("member"); fs::create_dir(&child).unwrap();
+    fs::write(child.join("wang.toml"),"[package]\nname='member'\nentry='Lib.wang'\n").unwrap();
+    fs::write(child.join("Lib.wang"),"pub fn answer() -> int { return 12; }\n").unwrap();
+    git(&origin,&["add","member"]); git(&origin,&["commit","-qm","reviewed"]);
+    let pin=git(&origin,&["rev-parse","HEAD"]);
+    let canonical=origin.canonicalize().unwrap(); let url=format!("file://{}",canonical.display());
+    let app=scratch.0.join("application"); fs::create_dir(&app).unwrap();
+    fs::write(app.join("wang.toml"),format!("[package]\nname='application'\nentry='Main.wang'\n[dependencies]\nmember={{git_package={{origin='{url}',branch='main',subdir='member'}}}}\n")).unwrap();
+    fs::write(app.join("Main.wang"),"import member;\nfn main() { Io.Println(member.answer()); }\n").unwrap();
+    let home=scratch.0.join("home"); let offline=[("GIT_ALLOW_PROTOCOL","none")];
+    let args=["get",".","--install","member","--commit",pin.as_str()];
+    let refused=wang(&app,&home,&offline,&args); assert!(!refused.status.success()); assert!(!app.join("wang.lock").exists());
+    let installed=wang(&app,&home,&[("GIT_ALLOW_PROTOCOL","file")],&args); assert!(installed.status.success(),"{installed:?}");
+    let lock=fs::read(app.join("wang.lock")).unwrap();
+    fs::rename(&origin,scratch.0.join("moved-source")).unwrap();
+    let repeated=wang(&app,&home,&offline,&args); assert!(repeated.status.success(),"{repeated:?}");
+    let run=wang(&app,&home,&offline,&["run","."]); assert!(run.status.success(),"{run:?}"); assert_eq!(run.stdout,b"12\n");
+    assert_eq!(fs::read(app.join("wang.lock")).unwrap(),lock);
+    let cold=scratch.0.join("cold"); let still_refused=wang(&app,&cold,&[("GIT_ALLOW_PROTOCOL","file")],&args); assert!(!still_refused.status.success());
+    assert_eq!(fs::read(app.join("wang.lock")).unwrap(),lock);
+}

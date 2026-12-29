@@ -46,7 +46,7 @@ pub(crate) struct Selections {
     by_location: HashMap<PathBuf, Checkout>,
     by_key: HashMap<(String, String, Option<String>), PathBuf>,
     member_locations: HashMap<MemberKey, PathBuf>,
-    prepared_source: Option<(ExactSource, PathBuf)>,
+    prepared_sources: Vec<(ExactSource, PathBuf)>,
     updates: update::UpdateRollback,
 }
 
@@ -179,7 +179,7 @@ impl Selections {
                 selection = Some((tag, commit));
             }
             if selection.is_none() {
-                if let Some((source, _)) = &self.prepared_source {
+                if let Some((source, _)) = self.prepared_sources.iter().find(|(source, _)| source.selected_tag(origin).is_some()) {
                     if let Some(tag) = source.selected_tag(origin) {
                         record(tag, &source.commit)?;
                         selection = Some((tag, source.commit.as_str()));
@@ -218,7 +218,7 @@ impl Selections {
             // An explicit acquisition has selected a single exact source. A
             // transitive range may reuse that tag only when it is compatible.
             // Ordinary installed graph load/get must never query remote tags.
-            let tag = self.prepared_source.as_ref().and_then(|(source, _)| source.selected_tag(origin))
+            let tag = self.prepared_sources.iter().find_map(|(source, _)| source.selected_tag(origin))
                 .ok_or_else(|| format!("E_GIT_PACKAGE_PIN: dependency {name} has no locked compatible Git package tag; install it explicitly"))?;
             super::version_select::locked_tag_matches(name, requirement, tag)?;
             return Ok(tag.to_owned());
@@ -297,7 +297,7 @@ impl Selections {
         };
         let tag = dep.tag.as_deref();
         let branch = dep.branch.as_deref();
-        let prepared = self.prepared_source.as_ref().filter(|(source, _)| source.matches(origin, tag, branch));
+        let prepared = self.prepared_sources.iter().find(|(source, _)| source.matches(origin, tag, branch));
         let required = match prepared {
             Some((source, _)) if required.is_some_and(|pin| pin != source.commit.as_str()) => {
                 return Err(conflict(name));
@@ -788,72 +788,89 @@ fn install_shared_tag(
 }
 
 pub(super) fn collect_install(project: &Project, alias: &str, commit: &str, reachable: bool) -> Result<Vec<PathBuf>, String> {
+    collect_install_sources(project, &[(alias, commit)], reachable)
+}
+
+// Explicit bounded, reviewed source pairs. Each alias must be direct and
+// declared in the exact application manifest; no transitive source acquisition.
+pub(super) fn collect_install_sources(project: &Project, requested: &[(&str, &str)], reachable: bool) -> Result<Vec<PathBuf>, String> {
     install::require_stage_platform()?;
+    if requested.is_empty() || requested.len() > 32 { return Err("E_GIT_INSTALL_SCOPE: provide 1 to 32 exact install alias/commit pairs".into()); }
     let application = LocalWorkspaceRoot::open(&project.root)
         .map_err(|_| "E_GIT_INSTALL_PATH: invalid application directory")?;
     let root = application.path();
-    // The graph uses the same exact raw manifest captured for the publication
-    // check, not potentially older discovery-time parsed metadata.
     let manifest_bytes = read_install_manifest(root)?;
     let manifest = Manifest::parse(&root.join("wang.toml"), std::str::from_utf8(&manifest_bytes)
         .map_err(|_| "E_GIT_INSTALL_PATH: application manifest is not UTF-8")?)?;
     require_legacy_owner(&manifest)?;
-    let member = manifest.dependencies.get(alias).and_then(|dependency| dependency.git_package.as_ref())
-        .ok_or("E_GIT_INSTALL_SCOPE: install must select a direct git_package alias")?;
-    if reachable && (member.branch.is_none() || member.tag.is_some() || member.require.is_some()) {
-        return Err("E_GIT_INSTALL_SCOPE: --reachable requires an explicit named branch, never a tag or version range".into());
-    }
+    // A v3 member graph owns exact snapshots. Root-only legacy projects retain
+    // their existing resolver behavior; this path supports their root aliases
+    // as explicit direct prerequisites inside that v3 graph.
+    if !manifest.uses_git_packages() { return Err("E_GIT_INSTALL_SCOPE: exact root aliases require an application Git member graph".into()); }
     let before = super::read_lock(root)?;
     let lock = before.as_ref().map(|(lock, _)| lock);
-    let tag = if member.require.is_some() {
-        Some(install_shared_tag(&manifest, alias, &member.origin, commit, lock)?)
-    } else {
-        member.tag.clone()
-    };
-    let source = ExactSource::new(&member.origin, tag.as_deref(), member.branch.as_deref(), commit)?;
-    if let Some(pin) = select_at(lock, alias, &member.origin, Some(&member.subdir))? {
-        let expected = if tag.is_some() { LockSelector::Tag } else { LockSelector::Branch };
-        if pin.selector != Some(expected) || pin.tag.as_deref() != tag.as_deref().or(member.branch.as_deref())
-            || pin.commit.as_deref() != Some(commit)
-        {
-            return Err(conflict(alias));
+    let mut aliases = HashSet::new();
+    let mut descriptors = Vec::with_capacity(requested.len());
+    // Validate all local pair shapes and declarations before even tag discovery.
+    for &(alias, commit) in requested {
+        if !aliases.insert(alias) { return Err("E_GIT_INSTALL_SCOPE: duplicate exact install alias".into()); }
+        let dep = manifest.dependencies.get(alias).ok_or("E_GIT_INSTALL_SCOPE: install must select a direct named Git alias")?;
+        let (origin, subdir, branch, declared_tag, requirement) = if let Some(member) = &dep.git_package {
+            (member.origin.as_str(), Some(member.subdir.as_str()), member.branch.as_deref(), member.tag.as_deref(), member.require.as_deref())
+        } else if let Some(origin) = dep.git.as_deref().filter(|_| dep.path.is_none() && dep.require.is_none()) {
+            (origin, None, dep.branch.as_deref(), dep.tag.as_deref(), None)
+        } else { return Err("E_GIT_INSTALL_SCOPE: install must select a direct named Git alias".into()); };
+        if reachable && (branch.is_none() || declared_tag.is_some() || requirement.is_some()) {
+            return Err("E_GIT_INSTALL_SCOPE: --reachable requires an explicit named branch, never a tag or version range".into());
         }
+        if !super::is_commit_id(commit) || commit.bytes().any(|byte| byte.is_ascii_uppercase()) {
+            return Err("E_GIT_INSTALL_PIN: supply a full lowercase commit ID".into());
+        }
+        // Validate the lexical origin shape without requiring live transport or file custody.
+        let validation_tag = if requirement.is_some() { Some("v0.0.0") } else { declared_tag };
+        ExactSource::new(origin, validation_tag, branch, commit)?.validate_origin_shape()?;
+        descriptors.push((alias, commit, origin, subdir, branch, declared_tag, requirement));
+    }
+    let mut sources: Vec<(&str, &str, ExactSource)> = Vec::new();
+    for (alias, commit, origin, subdir, branch, declared_tag, requirement) in descriptors {
+        let tag = if requirement.is_some() { Some(install_shared_tag(&manifest, alias, origin, commit, lock)?) } else { declared_tag.map(str::to_owned) };
+        let source = ExactSource::new(origin, tag.as_deref(), branch, commit)?;
+        if let Some(pin) = select_at(lock, alias, origin, subdir)? {
+            let expected = if tag.is_some() { LockSelector::Tag } else { LockSelector::Branch };
+            if pin.selector != Some(expected) || pin.tag.as_deref() != tag.as_deref().or(branch)
+                || pin.commit.as_deref() != Some(commit) { return Err(conflict(alias)); }
+        }
+        // Within one requested graph, aliases of one repository must agree on
+        // exact named ref and commit; avoid ambiguous range peer selection.
+        if let Some((_, _, existing)) = sources.iter().find(|(_, prior_origin, _)| *prior_origin == origin) {
+            if !existing.matches(origin, tag.as_deref(), branch) || existing.commit != commit { return Err(conflict(alias)); }
+        } else { sources.push((alias, origin, source)); }
     }
     let pkg = install::bootstrap_cache(&project.root)?;
     if installed_application_root(&project.root)?.path() != root {
         return Err("E_GIT_INSTALL_PATH: application package directory changed before installation".into());
     }
-
-    let prepared = PreparedSource::prepare(pkg, source, alias, reachable)?;
-    let validate = |repo: &Path| -> Result<(Vec<PathBuf>, String), String> {
+    let mut prepared = Vec::with_capacity(sources.len());
+    for (alias, _, source) in sources { prepared.push((alias, PreparedSource::prepare(pkg.clone(), source, alias, reachable)?)); }
+    let validate = |locations: &[(ExactSource, PathBuf)]| -> Result<(Vec<PathBuf>, String), String> {
         let mut selections = Selections::for_application(&manifest);
-        selections.prepared_source = Some((prepared.source.clone(), repo.to_owned()));
+        selections.prepared_sources = locations.to_vec();
         let mut walk = Walk::new(root, selections, Mode::Get, lock);
         walk.visit(root, &manifest, None, false)?;
         walk.verify_installed_entries()?;
         let encoded = LockFile { version: MEMBER_LOCK_VERSION, packages: walk.rows }.encode()?;
         Ok((walk.packages, encoded))
     };
-    let (packages, encoded) = validate(&prepared.repo)?;
-
-    // A whole verified generation is published without replacing a target.
-    // If a separate process won, validate its actual member graph before
-    // replacing the lock. If locking fails, a complete snapshot is reusable.
+    let staging = prepared.iter().map(|(_, item)| (item.source.clone(), item.repo.clone())).collect::<Vec<_>>();
+    let (_, encoded) = validate(&staging)?;
+    // No partial graph lock. Complete immutable snapshots may become reusable
+    // if another process wins or a later publication fails; never delete a
+    // concurrently shared generation. Verify the entire published graph again.
     verify_install_manifest(root, &manifest_bytes)?;
-    let (published, concurrent) = prepared.publish(alias)?;
-    let packages = if concurrent {
-        let (packages, winner_lock) = validate(&published)?;
-        if winner_lock != encoded {
-            return Err("E_GIT_INSTALL_PIN: installed snapshot resolves a different package graph".into());
-        }
-        packages
-    } else {
-        packages.into_iter().map(|path| match path.strip_prefix(&prepared.repo) {
-            Ok(part) if part.as_os_str().is_empty() => published.clone(),
-            Ok(part) => published.join(part),
-            Err(_) => path,
-        }).collect()
-    };
+    let mut published = Vec::with_capacity(prepared.len());
+    for (alias, item) in &prepared { let (repo, _) = item.publish(alias)?; published.push((item.source.clone(), repo)); }
+    let (packages, actual) = validate(&published)?;
+    if actual != encoded { return Err("E_GIT_INSTALL_PIN: installed snapshots resolve a different package graph".into()); }
     write_member_lock(root, before.as_ref().map(|(_, text)| text.as_bytes()), &encoded, Some(&manifest_bytes))?;
     Ok(packages)
 }
