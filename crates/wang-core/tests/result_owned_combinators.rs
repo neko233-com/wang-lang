@@ -58,14 +58,6 @@ fn invalid_owned_result_combinators_are_rejected_at_check_time() {
             "callback returns unsupported Result payload",
         ),
         (
-            "fn f(v: int32) -> string { return \"x\"; } fn main() { const r: Result<int32, string> = Result.Ok(1); const x = Result.Map(r, f); }",
-            "callback returns unsupported Result payload",
-        ),
-        (
-            "fn f(v: int32) -> string { return \"x\"; } fn main() { const r: Result<string, int32> = Result.Error(1); const x = Result.MapErr(r, f); }",
-            "callback returns unsupported Result payload",
-        ),
-        (
             "fn f(v: int32) -> Result<int32, int32> { return Result.Ok(v); } fn main() { const r: Result<int32, string> = Result.Ok(1); const x = Result.AndThen(r, f); }",
             "must preserve the input Error payload type",
         ),

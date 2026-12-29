@@ -1,0 +1,86 @@
+// Dual owned Result arms: both payloads are cloned on extraction and exactly
+// the active arm is released. Test both success/failure and short-circuit paths.
+var callback_calls: int32 = 0;
+var global_result: Result<string, bytes> = Result.Ok("initial");
+class DualOwner {
+    value: Result<string, bytes>;
+}
+fn IntText(n: int32) -> string { return "number"; }
+fn Suffix(s: string) -> string { callback_calls += 1; return s + "!"; }
+fn BytesCopy(b: bytes) -> bytes { callback_calls += 1; return b.Slice(0, b.Len()); }
+fn ToBytes(s: string) -> Result<bytes, bytes> {
+    callback_calls += 1;
+    if (s.Len() == 0) { return Result.Error(b"empty"); }
+    return Result.Ok(b"converted");
+}
+fn Recover(b: bytes) -> Result<string, string> {
+    callback_calls += 1;
+    if (b.Len() == 0) { return Result.Error("empty"); }
+    return Result.Ok("recovered");
+}
+fn Propagate(r: Result<string, bytes>) -> Result<string, bytes> {
+    const text = Result.Try(r);
+    return Result.Ok(text + "?");
+}
+@Test
+fn DualOwnedResults() {
+    callback_calls = 0;
+    const ok: Result<string, bytes> = Result.Ok("a");
+    const error: Result<string, bytes> = Result.Error(Crypto.HexDecodeBytes("00ff"));
+    Assert(Result.IsOk(ok));
+    Assert(Result.IsErr(error));
+    AssertEq(Result.UnwrapOr(ok, "fallback"), "a");
+    AssertEq(Result.UnwrapOr(error, "fallback"), "fallback");
+    AssertEq(Result.ErrorOr(error, b"fallback").Len(), 2);
+    AssertEq(Result.ErrorOr(error, b"fallback")[1], 255);
+    const reversed_ok: Result<bytes, string> = Result.Ok(b"");
+    const reversed_error: Result<bytes, string> = Result.Error("");
+    Assert(Result.IsOk(reversed_ok));
+    AssertEq(Result.UnwrapOr(reversed_ok, b"fallback").Len(), 0);
+    Assert(Result.IsErr(reversed_error));
+    AssertEq(Result.ErrorOr(reversed_error, "fallback"), "");
+    AssertEq(Result.ErrorOr(ok, b"fallback").AsString(), "fallback");
+    AssertEq(Result.UnwrapOr(Result.Map(ok, Suffix), "none"), "a!");
+    AssertEq(Result.ErrorOr(Result.Map(error, Suffix), b"").Len(), 2);
+    AssertEq(callback_calls, 1);
+    AssertEq(Result.ErrorOr(Result.MapErr(error, BytesCopy), b"").Len(), 2);
+    AssertEq(Result.UnwrapOr(Result.MapErr(ok, BytesCopy), "none"), "a");
+    AssertEq(callback_calls, 2);
+    AssertEq(Result.UnwrapOr(Result.AndThen(ok, ToBytes), b"").AsString(), "converted");
+    AssertEq(Result.ErrorOr(Result.AndThen(error, ToBytes), b"").Len(), 2);
+    AssertEq(callback_calls, 3);
+    AssertEq(Result.UnwrapOr(Result.OrElse(error, Recover), "none"), "recovered");
+    AssertEq(Result.UnwrapOr(Result.OrElse(ok, Recover), "none"), "a");
+    AssertEq(callback_calls, 4);
+    AssertEq(Result.UnwrapOr(Propagate(ok), "none"), "a?");
+    AssertEq(Result.ErrorOr(Propagate(error), b"").Len(), 2);
+    AssertEq(Option.UnwrapOr(Result.ToOption(ok), "none"), "a");
+    Assert(Option.IsNone(Result.ToOption(error)));
+    const some: Option<string> = Option.Some("option");
+    const none: Option<string> = Option.None();
+    AssertEq(Result.UnwrapOr(Option.OkOr(some, b"empty"), "none"), "option");
+    AssertEq(Result.ErrorOr(Option.OkOr(none, b"empty"), b"").AsString(), "empty");
+    const single_ok: Result<int32, string> = Result.Ok(7);
+    const single_error: Result<string, int32> = Result.Error(8);
+    AssertEq(Result.UnwrapOr(Result.Map(single_ok, IntText), "none"), "number");
+    AssertEq(Result.ErrorOr(Result.MapErr(single_error, IntText), "none"), "number");
+    const box = new DualOwner {value: ok};
+    const saved = box.value;
+    box.value = error;
+    box.value = box.value;
+    AssertEq(Result.ErrorOr(box.value, b"").Len(), 2);
+    AssertEq(Result.UnwrapOr(saved, "none"), "a");
+    global_result = error;
+    global_result = global_result;
+    AssertEq(Result.ErrorOr(global_result, b"").Len(), 2);
+    global_result = ok;
+    const list: List<Result<string, bytes>> = List.New();
+    list.Add(ok);
+    list.Add(error);
+    Assert(list.Contains(error));
+    const retained = list.Get(1);
+    list.Set(1, ok);
+    list.Clear();
+    AssertEq(Result.ErrorOr(retained, b"").Len(), 2);
+}
+fn main() { DualOwnedResults(); Io.Println("dual owned result passed"); }

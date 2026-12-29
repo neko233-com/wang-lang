@@ -351,11 +351,8 @@ impl InlineSum {
             SumPayload::from_result_payload(ok),
             SumPayload::from_result_payload(err),
         ) {
-            // Owned handles are admitted only in the boxed Result carrier;
-            // exactly one owned arm keeps payload ownership unambiguous.
-            if ok.is_owned() && err.is_owned() {
-                return None;
-            }
+            // The boxed carrier records its active tag. Both arms can own
+            // string/bytes; only the active payload is released.
             return Some(Self::Result(ok, err));
         }
         None
@@ -385,10 +382,12 @@ impl InlineSum {
         ))
     }
 
-    /// Which Result tag owns a heap payload (0 = Ok, 1 = Err), if any.
+    /// Heap payload ownership selector: 0 = Ok/Some, 1 = Error,
+    /// 2 = both Result tags (release the active tag), None = no heap payload.
     pub const fn owned_payload_tag(self) -> Option<i64> {
         match self {
             Self::Option(payload) if payload.is_owned() => Some(0),
+            Self::Result(ok, err) if ok.is_owned() && err.is_owned() => Some(2),
             Self::Result(ok, _) if ok.is_owned() => Some(0),
             Self::Result(_, err) if err.is_owned() => Some(1),
             _ => None,
@@ -487,9 +486,6 @@ impl InlineSum {
         let Some(err) = SumPayload::from_code(packed % 13) else {
             return None;
         };
-        if ok.is_owned() && err.is_owned() {
-            return None;
-        }
         let has_float = matches!(ok, SumPayload::Float(_)) || matches!(err, SumPayload::Float(_));
         if has_float
             && !matches!(

@@ -430,7 +430,7 @@ fn drop_op(ty: &Type) -> Option<i64> {
     match ty {
         Type::Rc(_) | Type::Arc(_) | Type::RcOption(_) => Some(222),
         Type::InlineSum(layout) if layout.owns_rc() => Some(222),
-        Type::InlineSum(layout) if layout.has_owned_payload() => layout.owned_payload_tag().map(|tag| if tag == 0 { 241 } else { 242 }),
+        Type::InlineSum(layout) if layout.has_owned_payload() => layout.owned_payload_tag().map(|tag| 241 + tag),
         Type::Weak(_) => Some(224),
         Type::ArenaRef(_) => Some(233),
         Type::Arena => Some(local_arena::RELEASE),
@@ -2451,8 +2451,15 @@ impl<'a> AotCompiler<'a> {
             return self.call_runtime(builder, self.runtime.result_retain, &[handle])
                 .expect("result_retain returns a handle");
         }
-        if op == 241 || op == 242 {
-            let free_tag = builder.ins().iconst(types::I64, i64::from(op == 242));
+        if matches!(op, 241..=243) {
+            // Dual-owned Results have no scalar arm; query the active tag
+            // and pass it to the existing release ABI (including null-safe release).
+            let free_tag = if op == 243 {
+                self.call_runtime(builder, self.runtime.result_tag, &[handle])
+                    .expect("result_tag returns a tag")
+            } else {
+                builder.ins().iconst(types::I64, op - 241)
+            };
             self.call_runtime(builder, self.runtime.result_release, &[handle, free_tag]);
             return zero;
         }
@@ -2486,7 +2493,7 @@ impl<'a> AotCompiler<'a> {
                 });
             }
         }
-        if op == 241 || op == 242 {
+        if matches!(op, 241..=243) {
             return match &expr.kind {
                 ExprKind::Call { .. } | ExprKind::Match { .. } => Ok(value),
                 _ => Ok(self.own(builder, 240, value, None)),

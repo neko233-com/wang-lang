@@ -8115,7 +8115,7 @@ impl Checker {
                         let et = settle_literal(et);
                         let Some(output) = InlineSum::from_result_types(&okp.ty(), &et) else {
                             self.error_code(module, error.span, "E_OPTION_OK_OR_PAYLOAD",
-                                format!("`{name}` requires supported scalar/string/bytes Ok and Err payloads (at most one owned arm), found `{et}`"));
+                                format!("`{name}` requires supported scalar/string/bytes Ok and Error payloads, found `{et}`"));
                             return Some(Type::Error);
                         };
                         if !matches!(et, Type::Bool | Type::Int(_) | Type::UInt(_) | Type::Str | Type::Bytes) {
