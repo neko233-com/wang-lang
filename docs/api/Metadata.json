@@ -1331,6 +1331,501 @@
         "summary": "解析严格可恢复的 RFC 3339 毫秒子集。",
         "details": "显式已知 Z 或 ±HH:MM、格里高利日期、大写 T/Z，可选 1..3 小数位且不截断。拒绝未知 -00:00、闰秒、非法或超长输入；不使用区域设置、时区数据库或 DST。"
       }
+    },
+    {
+      "id": "fs::index_virtual_files_ascii_case_consistent(string,ReadOnlyList<string>,int32,int32,int32)",
+      "en": {
+        "summary": "Index a bounded virtual file manifest with one ASCII-case spelling per sibling component.",
+        "details": "Reject ASCII case aliases for directories or files with first-owner ordinals, retain exact normalized keys/order and prior limits. Lexical only; not full Unicode or host filesystem equivalence."
+      },
+      "zh-CN": {
+        "summary": "以同级路径分量 ASCII 大小写一致规则索引有界虚拟文件清单。",
+        "details": "拒绝目录或文件的 ASCII 大小写别名并返回首个声明序号；保留规范键原文、顺序及原有限额。仅词法，不保证完整 Unicode 或宿主文件系统等价。"
+      }
+    },
+    {
+      "id": "wav::PeakAccumulator",
+      "en": {
+        "summary": "Single-owner bounded streaming raw PCM16 peak accumulator.",
+        "details": "Immutable configuration; use feed/finish and consumed_frames, do not edit internal state or use concurrently. No file reader, byte-fragment decoder or playback."
+      },
+      "zh-CN": {
+        "summary": "单所有者的有界原始 PCM16 流式峰值累积器。",
+        "details": "配置只读；使用 feed/finish 和 consumed_frames，不修改内部状态或并发操作。不提供文件读取、拆分字节解码或播放。"
+      }
+    },
+    {
+      "id": "wav::PeakAccumulator.block_frames",
+      "en": {
+        "summary": "Read-only configured frames per peak block.",
+        "details": "Positive; one alignment starts at stream frame zero."
+      },
+      "zh-CN": {
+        "summary": "只读配置的每个峰值块帧数。",
+        "details": "正值；整个流从零帧统一对齐。"
+      }
+    },
+    {
+      "id": "wav::PeakAccumulator.block_limit",
+      "en": {
+        "summary": "Read-only total block admission budget.",
+        "details": "Includes one reserved possible final partial block."
+      },
+      "zh-CN": {
+        "summary": "只读总块数准入预算。",
+        "details": "包含为最终不足一块预留的可能块。"
+      }
+    },
+    {
+      "id": "wav::PeakAccumulator.channels",
+      "en": {
+        "summary": "Read-only configured PCM channel count.",
+        "details": "One or two channels."
+      },
+      "zh-CN": {
+        "summary": "只读 PCM 声道数配置。",
+        "details": "一个或两个声道。"
+      }
+    },
+    {
+      "id": "wav::PeakAccumulator.config_error",
+      "en": {
+        "summary": "Read-only configuration refusal code.",
+        "details": "Use configuration_error() for immediate validation; empty if valid."
+      },
+      "zh-CN": {
+        "summary": "只读配置拒绝代码。",
+        "details": "使用 configuration_error() 立即验证；有效时为空。"
+      }
+    },
+    {
+      "id": "wav::PeakAccumulator.configuration_error()",
+      "en": {
+        "summary": "Read configuration validation status.",
+        "details": "Empty means valid configuration, otherwise invalid_limit or unsupported_format."
+      },
+      "zh-CN": {
+        "summary": "获取配置验证状态。",
+        "details": "空表示有效；否则为 invalid_limit 或 unsupported_format。"
+      }
+    },
+    {
+      "id": "wav::PeakAccumulator.consumed_frames()",
+      "en": {
+        "summary": "Return total accepted frame count.",
+        "details": "Int64 stream position; rejected feeds do not advance it."
+      },
+      "zh-CN": {
+        "summary": "返回已接收总帧数。",
+        "details": "int64 流位置；拒绝输入不推进。"
+      }
+    },
+    {
+      "id": "wav::PeakAccumulator.ended",
+      "en": {
+        "summary": "Completion flag.",
+        "details": "Internal implementation state exposed by current field rules. Do not assign, persist, or rely on layout; use the public methods."
+      },
+      "zh-CN": {
+        "summary": "完成标记。",
+        "details": "当前字段规则暴露的内部实现状态。不要赋值、持久化或依赖布局；请使用公共方法。"
+      }
+    },
+    {
+      "id": "wav::PeakAccumulator.feed(bytes,int32,int32,int32,int32)",
+      "en": {
+        "summary": "Feed a bounded complete-frame PCM16 window into one stream alignment.",
+        "details": "Preflight source window, total frame/block reservation and per-batch frame/block caps. Return complete detached blocks only; rejection leaves state unchanged."
+      },
+      "zh-CN": {
+        "summary": "向统一流对齐输入有界完整帧 PCM16 窗口。",
+        "details": "预检源窗口、总帧/块预留及每批帧/块上限。仅返回分离的完整峰值块；拒绝不修改状态。"
+      }
+    },
+    {
+      "id": "wav::PeakAccumulator.finish(int32)",
+      "en": {
+        "summary": "Complete stream and emit final partial block once.",
+        "details": "Valid repeated finish returns empty success. If pending and zero batch capacity, reject without ending so caller can retry."
+      },
+      "zh-CN": {
+        "summary": "完成流并仅一次输出最终不足一块。",
+        "details": "合法重复完成返回空成功；仍有待处理数据且批容量为零则拒绝并保留可重试状态。"
+      }
+    },
+    {
+      "id": "wav::PeakAccumulator.frame_limit",
+      "en": {
+        "summary": "Read-only total frame admission budget.",
+        "details": "Nonnegative int64; admission avoids overflowing total position."
+      },
+      "zh-CN": {
+        "summary": "只读总帧准入预算。",
+        "details": "非负 int64；准入检查避免总位置溢出。"
+      }
+    },
+    {
+      "id": "wav::PeakAccumulator.left_high",
+      "en": {
+        "summary": "Pending left-channel upper extremum.",
+        "details": "Internal implementation state exposed by current field rules. Do not assign, persist, or rely on layout; use the public methods."
+      },
+      "zh-CN": {
+        "summary": "待处理左声道上极值。",
+        "details": "当前字段规则暴露的内部实现状态。不要赋值、持久化或依赖布局；请使用公共方法。"
+      }
+    },
+    {
+      "id": "wav::PeakAccumulator.left_low",
+      "en": {
+        "summary": "Pending left-channel lower extremum.",
+        "details": "Internal implementation state exposed by current field rules. Do not assign, persist, or rely on layout; use the public methods."
+      },
+      "zh-CN": {
+        "summary": "待处理左声道下极值。",
+        "details": "当前字段规则暴露的内部实现状态。不要赋值、持久化或依赖布局；请使用公共方法。"
+      }
+    },
+    {
+      "id": "wav::PeakAccumulator.pending",
+      "en": {
+        "summary": "Pending un-emitted frame count.",
+        "details": "Internal implementation state exposed by current field rules. Do not assign, persist, or rely on layout; use the public methods."
+      },
+      "zh-CN": {
+        "summary": "待输出帧数。",
+        "details": "当前字段规则暴露的内部实现状态。不要赋值、持久化或依赖布局；请使用公共方法。"
+      }
+    },
+    {
+      "id": "wav::PeakAccumulator.right_high",
+      "en": {
+        "summary": "Pending right-channel upper extremum.",
+        "details": "Internal implementation state exposed by current field rules. Do not assign, persist, or rely on layout; use the public methods."
+      },
+      "zh-CN": {
+        "summary": "待处理右声道上极值。",
+        "details": "当前字段规则暴露的内部实现状态。不要赋值、持久化或依赖布局；请使用公共方法。"
+      }
+    },
+    {
+      "id": "wav::PeakAccumulator.right_low",
+      "en": {
+        "summary": "Pending right-channel lower extremum.",
+        "details": "Internal implementation state exposed by current field rules. Do not assign, persist, or rely on layout; use the public methods."
+      },
+      "zh-CN": {
+        "summary": "待处理右声道下极值。",
+        "details": "当前字段规则暴露的内部实现状态。不要赋值、持久化或依赖布局；请使用公共方法。"
+      }
+    },
+    {
+      "id": "wav::PeakAccumulator.total",
+      "en": {
+        "summary": "Internal consumed-frame counter.",
+        "details": "Internal implementation state exposed by current field rules. Do not assign, persist, or rely on layout; use the public methods."
+      },
+      "zh-CN": {
+        "summary": "内部已消费帧计数。",
+        "details": "当前字段规则暴露的内部实现状态。不要赋值、持久化或依赖布局；请使用公共方法。"
+      }
+    },
+    {
+      "id": "wav::PeakBatch",
+      "en": {
+        "summary": "A recoverable detached streaming peak batch.",
+        "details": "See ok/code, consumed frame position and completion status; failure never returns partial blocks."
+      },
+      "zh-CN": {
+        "summary": "可恢复、分离的流式峰值批次。",
+        "details": "检查 ok/code、消费帧位置和完成状态；失败不返回部分峰值块。"
+      }
+    },
+    {
+      "id": "wav::PeakBatch.blocks",
+      "en": {
+        "summary": "Detached emitted metadata blocks.",
+        "details": "Complete blocks during feed, optional final short block at finish; empty on rejection."
+      },
+      "zh-CN": {
+        "summary": "分离的已输出元数据块。",
+        "details": "feed 返回完整块，finish 可返回最终短块；拒绝时为空。"
+      }
+    },
+    {
+      "id": "wav::PeakBatch.code",
+      "en": {
+        "summary": "Recoverable accumulator refusal code.",
+        "details": "Empty on success; documented window, configuration, state, batch/total budget or finished diagnostics otherwise."
+      },
+      "zh-CN": {
+        "summary": "可恢复累积器拒绝代码。",
+        "details": "成功为空；否则为窗口、配置、状态、批/总预算或 finished 诊断。"
+      }
+    },
+    {
+      "id": "wav::PeakBatch.finished",
+      "en": {
+        "summary": "Whether the accumulator has completed.",
+        "details": "Only true after successful finish or on later results from a completed accumulator."
+      },
+      "zh-CN": {
+        "summary": "累积器是否已完成。",
+        "details": "仅在 finish 成功后或已完成累积器的后续结果中为真。"
+      }
+    },
+    {
+      "id": "wav::PeakBatch.next_frame",
+      "en": {
+        "summary": "Int64 consumed stream position.",
+        "details": "Current consumed frame count even on rejection; rejected feed does not advance."
+      },
+      "zh-CN": {
+        "summary": "int64 已消费流位置。",
+        "details": "拒绝时也表示当前消费帧数；拒绝输入不推进。"
+      }
+    },
+    {
+      "id": "wav::PeakBatch.ok",
+      "en": {
+        "summary": "Whether batch operation succeeded.",
+        "details": "Check before using emitted blocks."
+      },
+      "zh-CN": {
+        "summary": "批操作是否成功。",
+        "details": "使用输出块前检查。"
+      }
+    },
+    {
+      "id": "wav::PeakBlock",
+      "en": {
+        "summary": "Detached stateless PCM16 peak summary block.",
+        "details": "Frame offset is relative to selected raw window, not a stream position."
+      },
+      "zh-CN": {
+        "summary": "分离的无状态 PCM16 峰值摘要块。",
+        "details": "帧偏移相对于选定原始窗口，而非流位置。"
+      }
+    },
+    {
+      "id": "wav::PeakBlock.frame_offset",
+      "en": {
+        "summary": "Zero-based frame offset within selected PCM window.",
+        "details": "Int32 frame count, not a byte index."
+      },
+      "zh-CN": {
+        "summary": "选定 PCM 窗口内的零基帧偏移。",
+        "details": "int32 帧数，不是字节索引。"
+      }
+    },
+    {
+      "id": "wav::PeakBlock.frames",
+      "en": {
+        "summary": "Actual samples-per-channel frame count in block.",
+        "details": "The final block may be shorter; no padding."
+      },
+      "zh-CN": {
+        "summary": "块内每声道的实际帧数。",
+        "details": "最终块可以更短；无填充。"
+      }
+    },
+    {
+      "id": "wav::PeakBlock.left_maximum",
+      "en": {
+        "summary": "Exact signed maximum for left/mono channel.",
+        "details": "PCM16 range -32768..32767, no normalization."
+      },
+      "zh-CN": {
+        "summary": "左/单声道精确有符号最大值。",
+        "details": "PCM16 范围 -32768..32767，不归一化。"
+      }
+    },
+    {
+      "id": "wav::PeakBlock.left_minimum",
+      "en": {
+        "summary": "Exact signed minimum for left/mono channel.",
+        "details": "PCM16 range -32768..32767, no normalization."
+      },
+      "zh-CN": {
+        "summary": "左/单声道精确有符号最小值。",
+        "details": "PCM16 范围 -32768..32767，不归一化。"
+      }
+    },
+    {
+      "id": "wav::PeakBlock.right_maximum",
+      "en": {
+        "summary": "Exact signed maximum for right channel.",
+        "details": "Zero for mono input."
+      },
+      "zh-CN": {
+        "summary": "右声道精确有符号最大值。",
+        "details": "单声道输入时为零。"
+      }
+    },
+    {
+      "id": "wav::PeakBlock.right_minimum",
+      "en": {
+        "summary": "Exact signed minimum for right channel.",
+        "details": "Zero for mono input."
+      },
+      "zh-CN": {
+        "summary": "右声道精确有符号最小值。",
+        "details": "单声道输入时为零。"
+      }
+    },
+    {
+      "id": "wav::Peaks",
+      "en": {
+        "summary": "Recoverable bounded stateless waveform summary result.",
+        "details": "Success returns channels and detached blocks; failure returns zero channels and empty blocks."
+      },
+      "zh-CN": {
+        "summary": "可恢复的有界无状态波形摘要结果。",
+        "details": "成功返回声道数及分离块；失败返回零声道和空块。"
+      }
+    },
+    {
+      "id": "wav::Peaks.blocks",
+      "en": {
+        "summary": "Detached stateless peak blocks in input order.",
+        "details": "Final short block uses actual frame count; empty on failure."
+      },
+      "zh-CN": {
+        "summary": "按输入顺序分离的无状态峰值块。",
+        "details": "最终短块采用实际帧数；失败为空。"
+      }
+    },
+    {
+      "id": "wav::Peaks.channels",
+      "en": {
+        "summary": "Input PCM channel count on success.",
+        "details": "One or two; zero on rejection."
+      },
+      "zh-CN": {
+        "summary": "成功时的 PCM 输入声道数。",
+        "details": "一个或两个；拒绝时为零。"
+      }
+    },
+    {
+      "id": "wav::Peaks.code",
+      "en": {
+        "summary": "Stateless peak scan refusal code.",
+        "details": "Empty on success; invalid_limit, unsupported_format, invalid_frames, frame_limit, invalid_window or block_limit."
+      },
+      "zh-CN": {
+        "summary": "无状态峰值扫描拒绝代码。",
+        "details": "成功为空；拒绝为 invalid_limit、unsupported_format、invalid_frames、frame_limit、invalid_window 或 block_limit。"
+      }
+    },
+    {
+      "id": "wav::Peaks.ok",
+      "en": {
+        "summary": "Whether whole raw window was summarized.",
+        "details": "False means no partial blocks are available."
+      },
+      "zh-CN": {
+        "summary": "是否完成整个原始窗口摘要。",
+        "details": "false 表示无部分块可用。"
+      }
+    },
+    {
+      "id": "wav::StreamPeakBlock",
+      "en": {
+        "summary": "Detached peak metadata block from streaming accumulator.",
+        "details": "Unlike stateless PeakBlock, frame offset is int64 stream position."
+      },
+      "zh-CN": {
+        "summary": "流式累积器输出的分离峰值元数据块。",
+        "details": "不同于无状态 PeakBlock，帧偏移为 int64 流位置。"
+      }
+    },
+    {
+      "id": "wav::StreamPeakBlock.frame_offset",
+      "en": {
+        "summary": "Zero-based int64 stream frame offset.",
+        "details": "Relative to accumulator start, not individual feed window or byte index."
+      },
+      "zh-CN": {
+        "summary": "零基 int64 流帧偏移。",
+        "details": "相对于累积器起点，而非单次输入窗口或字节索引。"
+      }
+    },
+    {
+      "id": "wav::StreamPeakBlock.frames",
+      "en": {
+        "summary": "Actual complete-frame count in this block.",
+        "details": "Feed returns full blocks; finish may emit one short block."
+      },
+      "zh-CN": {
+        "summary": "此块实际完整帧数。",
+        "details": "feed 返回完整块；finish 可返回一个短块。"
+      }
+    },
+    {
+      "id": "wav::StreamPeakBlock.left_maximum",
+      "en": {
+        "summary": "Exact signed maximum for left/mono channel.",
+        "details": "PCM16 range -32768..32767 without normalization."
+      },
+      "zh-CN": {
+        "summary": "左/单声道精确有符号最大值。",
+        "details": "PCM16 范围 -32768..32767，不归一化。"
+      }
+    },
+    {
+      "id": "wav::StreamPeakBlock.left_minimum",
+      "en": {
+        "summary": "Exact signed minimum for left/mono channel.",
+        "details": "PCM16 range -32768..32767 without normalization."
+      },
+      "zh-CN": {
+        "summary": "左/单声道精确有符号最小值。",
+        "details": "PCM16 范围 -32768..32767，不归一化。"
+      }
+    },
+    {
+      "id": "wav::StreamPeakBlock.right_maximum",
+      "en": {
+        "summary": "Exact signed maximum for right channel.",
+        "details": "Zero for mono input."
+      },
+      "zh-CN": {
+        "summary": "右声道精确有符号最大值。",
+        "details": "单声道输入时为零。"
+      }
+    },
+    {
+      "id": "wav::StreamPeakBlock.right_minimum",
+      "en": {
+        "summary": "Exact signed minimum for right channel.",
+        "details": "Zero for mono input."
+      },
+      "zh-CN": {
+        "summary": "右声道精确有符号最小值。",
+        "details": "单声道输入时为零。"
+      }
+    },
+    {
+      "id": "wav::new_peak_accumulator(int32,int32,int64,int64)",
+      "en": {
+        "summary": "Create a bounded complete-frame PCM16 peak accumulator.",
+        "details": "Readonly channel/block width config, int64 total frame/block budgets including possible final partial. Validate configuration_error before feed; no input storage or file ownership."
+      },
+      "zh-CN": {
+        "summary": "创建有界完整帧 PCM16 峰值累积器。",
+        "details": "声道/块宽度配置只读，int64 总帧/块预算包含可能的最终短块。feed 前验证 configuration_error；不持有输入或文件。"
+      }
+    },
+    {
+      "id": "wav::peak_blocks_pcm16(bytes,int32,int32,int32,int32,int32,int32)",
+      "en": {
+        "summary": "Summarize bounded raw PCM16 window as exact signed extrema.",
+        "details": "Preflight channels, complete frame range, frame budget and block count before scanning. Final partial block unpadded, detached metadata only; no full WAVE decode, playback or throughput guarantee."
+      },
+      "zh-CN": {
+        "summary": "将有界原始 PCM16 窗口汇总为精确有符号极值。",
+        "details": "扫描前预检声道、完整帧范围、帧预算及块数。最终短块不填充，仅分离元数据；不提供 WAVE 全文件解码、播放或吞吐保证。"
+      }
     }
   ]
 }
