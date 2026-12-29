@@ -88,13 +88,14 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "044af49737dfd40d7cf7aba987cd4502ec706054",
+      "verified_remote_head": "583bf84bce5e28e31b91172d084466870cdb8ac7",
       "status": "published",
-      "source_revision": "16201d8abf51e2768d5dc09344f4d335e32c8e6d",
-      "skill_commit": "044af49737dfd40d7cf7aba987cd4502ec706054",
+      "source_revision": "aa738e9b353ce5a11a1e465c450a7c202ddddf67",
+      "skill_commit": "583bf84bce5e28e31b91172d084466870cdb8ac7",
       "skill_path": ".agents/skills/wang-orm/SKILL.md",
       "agent_path": "AGENTS.md",
-      "docs_only": true
+      "docs_only": true,
+      "updated_skill_only": true
     },
     {
       "repository": "neko233-com/wang-pg",
@@ -1209,5 +1210,5 @@
       "docs_only": true
     }
   ],
-  "updated_at_utc": "2026-12-29T06:34:16+00:00"
+  "updated_at_utc": "2026-12-29T06:42:19+00:00"
 }

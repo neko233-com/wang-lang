@@ -134,21 +134,37 @@
     ]
   },
   "wang-orm": {
-    "description": "Build metadata-driven SQL and bound CRUD descriptors with additive migration planning.",
+    "description": "Build metadata-driven SQL, exact typed bound CRUD and additive migration planning.",
     "api": [
       "NewEntity",
       "AppendColumn",
       "PlanAddOnly",
       "BuildBoundInsert",
       "BuildBoundUpdate",
-      "BuildBoundDelete"
+      "BuildBoundDelete",
+      "BuildTypedInsert",
+      "BuildTypedUpdate",
+      "BuildTypedFindByPk",
+      "BuildTypedDelete",
+      "TypeInt16",
+      "TypeInt32",
+      "TypeInt64",
+      "TypeBoolean",
+      "TypeText",
+      "TypeBytes",
+      "TypeDecimal",
+      "NullValue",
+      "BytesValue",
+      "DecimalValue"
     ],
     "workflow": [
       "AppendColumn mutates owned metadata efficiently. Legacy AddColumn returns an independent snapshot.",
-      "Pass bound SQL and parameter list separately to a real driver; no value interpolation for untrusted data."
+      "Pass bound SQL and parameter list separately to a real driver; no value interpolation for untrusted data.",
+      "Typed CRUD uses complete exact column BindingType schema and TypedValue factories; TypeInt16/32/64, Boolean, Text, Bytes, Decimal precision/scale and explicit NullValue. Check Ok, typed order, detached Data; never interpolate values or trust arbitrary user SQL. Input schema must agree with actual database columns.",
+      "PG/MySQL codecs have independent exact source wire-byte fixture WANG_GATE_COMPILER=wang python3 -B integration/CheckDriverShape.py using existing reviewed driver checkouts; no DB execution."
     ],
     "boundaries": [
-      "No actual DB transaction driver or relational mapping. Legacy literal CRUD only for trusted values."
+      "No executing ORM adapter/live DB transaction/relational mapping; legacy literal CRUD only trusted values. Typed plan max128 params,64KiB each raw bytes/text,512KiB budget; no implicit numeric/text coercion, DDL introspection, raw SQL interpolation, SQLite wire or production platform claim."
     ]
   },
   "wang-pg": {

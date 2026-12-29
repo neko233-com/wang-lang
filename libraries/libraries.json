@@ -409,9 +409,9 @@
       "local_only": false,
       "status": "partial",
       "aot": "partial",
-      "tests": 10,
-      "description": "Metadata SQL builders with owned append and detached compatibility snapshot, add-only migrations and bound statement descriptors; no live DB transaction adapter or relational mapping",
-      "published_main": "16201d8abf51e2768d5dc09344f4d335e32c8e6d"
+      "tests": 14,
+      "description": "Metadata SQL builders, owned append and add-only migrations, bounded exact typed CRUD descriptors with explicit schema/nullable/raw bytes/decimal and actual PG/MySQL wire codec proof; no executing ORM adapter/live transaction or relational mapping",
+      "published_main": "aa738e9b353ce5a11a1e465c450a7c202ddddf67"
     },
     {
       "name": "wang-pg",
