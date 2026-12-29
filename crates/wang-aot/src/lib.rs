@@ -712,6 +712,7 @@ struct Runtime {
     random_int: RuntimeId,
     math: HashMap<&'static str, RuntimeId>,
     list_join: RuntimeId,
+    secure_random_bytes: RuntimeId,
     sha256_text: RuntimeId,
     sha1_text: RuntimeId,
     sha512_text: RuntimeId,
@@ -1026,6 +1027,7 @@ impl Runtime {
                 functions
             },
             list_join: declare("wang_list_join", &[ptr, ptr], &[ptr])?,
+            secure_random_bytes: declare("wang_crypto_secure_random_bytes", &[types::I64], &[ptr])?,
             sha256_text: declare("wang_sha256_hex", &[ptr], &[ptr])?,
             sha1_text: declare("wang_sha1_hex", &[ptr], &[ptr])?,
             sha512_text: declare("wang_sha512_hex", &[ptr], &[ptr])?,
@@ -8932,6 +8934,14 @@ fn map_method(
             }
             return self.call_runtime(builder, id, &operands)
                 .ok_or_else(|| format!("AOT {name} returned no value"));
+        }
+        if name=="Crypto.SecureRandomBytes" {
+            if args.len()!=1 || self.expr_type(args[0].id)? != Type::Int(wang_core::types::IntTy::I64) {
+                return Err("AOT Crypto.SecureRandomBytes requires exact signed int64".into());
+            }
+            let count=self.expr(builder,state,&args[0])?;
+            return self.call_runtime(builder,self.runtime.secure_random_bytes,&[count])
+                .ok_or_else(|| "AOT secure random returned no Result".to_string());
         }
         if matches!(
             name,

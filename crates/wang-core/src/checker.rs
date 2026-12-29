@@ -816,6 +816,8 @@ impl CheckedProject {
         let packed = !self.packed_lists.owners.is_empty();
         let tcp_window = self.resolutions.iter().any(|r|
             matches!(r, Res::Builtin { name } if name == "Net.TcpSendWindow"));
+        let secure_random = self.resolutions.iter().any(|r|
+            matches!(r, Res::Builtin { name } if name == "Crypto.SecureRandomBytes"));
         let native_ptr = self.resolutions.iter().any(|r|
             matches!(r, Res::Builtin { name } if name.starts_with("Ptr.") || name.starts_with("Lib.")));
         self.imported_packages().chain(simd.then_some(SimdOp::MODULE))
@@ -825,6 +827,7 @@ impl CheckedProject {
             .chain(self.functions.values().any(|f| f.is_extern)
                 .then_some(crate::ffi::FFI_CAPABILITY))
             .chain(native_ptr.then_some(crate::ffi::NATIVE_POINTER_CAPABILITY))
+            .chain(secure_random.then_some("Crypto"))
     }
 
     /// Admission checks also cover resolved builtins, not just wire metadata.
@@ -7987,6 +7990,26 @@ impl Checker {
             "Mock.GetBool" => simple(self, args, &[Type::Str], Type::Bool),
             "Mock.Has" => simple(self, args, &[Type::Str], Type::Bool),
             "Mock.Clear" => simple(self, args, &[], Type::Void),
+            "Crypto.SecureRandomBytes" => {
+                let expected = Type::Int(IntTy::I64);
+                if args.len()!=1 {
+                    simple(self,args,&[expected],Type::Error)
+                } else {
+                    let arg=&args[0];
+                    let actual=self.check_expr(arg,None);
+                    let valid=if matches!(&actual,Type::LitInt(_)) {
+                        !self.coerce(arg,actual,&expected).is_error()
+                    } else if actual==expected { true } else {
+                        if !actual.is_error() {
+                            self.error_code(module,arg.span,"E_SECURE_RANDOM_LENGTH_TYPE",
+                                "Crypto.SecureRandomBytes requires exact signed int64 count");
+                        }
+                        false
+                    };
+                    if valid { Type::InlineSum(InlineSum::Result(SumPayload::OwnedBytes,SumPayload::OwnedStr)) }
+                    else { Type::Error }
+                }
+            }
             "Crypto.Sha256"
             | "Crypto.Sha512"
             | "Crypto.Sha1"
@@ -8621,6 +8644,19 @@ impl Checker {
             self.set_res(id, Res::Builtin { name: name.to_owned() });
         }
         Some(ret)
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn secure_random_requires_exact_signed_count_and_capability() {
+    let check=|source:&str| crate::driver::build_sources("main.wang",&[("main.wang".into(),source.into())]);
+    let valid=check("fn random(count:int64)->Result<bytes,string>{return Crypto.SecureRandomBytes(count);} fn main(){Crypto.SecureRandomBytes(32);}").unwrap();
+    assert!(valid.required_capabilities().any(|name|name=="Crypto"));
+    for ty in ["int32","uint64","float64","any","string"] {
+        let source=format!("fn random(count:{ty})->Result<bytes,string>{{return Crypto.SecureRandomBytes(count);}} fn main(){{}}");
+        let errors=check(&source).err().unwrap();
+        assert!(errors.iter().any(|error|error.code.as_deref()==Some("E_SECURE_RANDOM_LENGTH_TYPE")),"{errors:?}");
     }
 }
 

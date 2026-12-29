@@ -46,3 +46,10 @@ Regenerate/validate guide: `pwsh -NoProfile -File scripts/build-builtin-agent-in
   handoff, always close handle; no path-stat fallback, immutable snapshot
   or all-memory/Windows ACL claim. Actual Mac VM/WBC/native and Linux
   x64 static guest synthetic ACL/foreign UID. See [filesystem](../../../docs/fs.md).
+
+- Security entropy: use `Crypto.SecureRandomBytes(count:int64)` (1–65536,
+  `Result<bytes,string>`, no partial/weak fallback) for fresh secrets/nonces.
+  Do not use Random/Math.Random or legacy Uuid for keys, tokens, salt.
+  Checked Mac VM/WBC/native and actual Linux x64 native; Win64 link-only,
+  unsupported targets refuse. See [secure-random](../../../docs/secure-random.md),
+  always check Result, never log secret bytes.

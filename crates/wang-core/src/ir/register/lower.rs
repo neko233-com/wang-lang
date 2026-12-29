@@ -144,7 +144,7 @@ use crate::hybrid::bytecode::{
     BUILTIN_HOST_CALL_REF, BUILTIN_HOST_CALL_STR, BUILTIN_HOST_CALL_I32,
     BUILTIN_HOST_CALL_I64, BUILTIN_HOST_CALL_VOID, BUILTIN_HOST_CALL_F64,
     BUILTIN_NET_TRY_UDP_BIND, BUILTIN_NET_TRY_TCP_CONNECT, BUILTIN_NET_TRY_TCP_EXCHANGE,
-    BUILTIN_NET_TRY_TCP_SEND, BUILTIN_NET_TRY_TCP_RECV, BUILTIN_FS_READ_BYTE_RANGE, BUILTIN_FS_OPEN_BYTE_READER, BUILTIN_FS_BYTE_READER_SIZE, BUILTIN_FS_READ_BYTE_READER_RANGE, BUILTIN_FS_CLOSE_BYTE_READER, BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE, BUILTIN_FS_READ_PRIVATE_BYTE_READER, BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC,
+    BUILTIN_NET_TRY_TCP_SEND, BUILTIN_NET_TRY_TCP_RECV, BUILTIN_FS_READ_BYTE_RANGE, BUILTIN_FS_OPEN_BYTE_READER, BUILTIN_FS_BYTE_READER_SIZE, BUILTIN_FS_READ_BYTE_READER_RANGE, BUILTIN_FS_CLOSE_BYTE_READER, BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE, BUILTIN_FS_READ_PRIVATE_BYTE_READER, BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC, BUILTIN_CRYPTO_SECURE_RANDOM_BYTES,
     BUILTIN_I32_TO_STRING, BUILTIN_I64_TO_STRING,
     BUILTIN_F64_TO_STRING, BUILTIN_BOOL_TO_STRING, BUILTIN_U32_TO_STRING,
     BUILTIN_U64_TO_STRING, BUILTIN_REF_TO_STRING, BUILTIN_MAP_SET_BASE,
@@ -4559,6 +4559,15 @@ impl Lower<'_> {
                     let mut regs = Vec::with_capacity(arity);
                     for arg in call_args { regs.push(self.expr(arg)?); }
                     return self.emit_builtin_result(dst, kind, op, regs, Kind::InlineSum, expr.span);
+                }
+                if name == "Crypto.SecureRandomBytes" {
+                    let layout=InlineSum::Result(SumPayload::OwnedBytes,SumPayload::OwnedStr);
+                    if kind!=Kind::InlineSum || call_args.len()!=1
+                        || self.project.types.get(expr.id as usize)?.inline_sum()!=Some(layout)
+                        || self.project.types.get(call_args[0].id as usize)!=Some(&crate::types::Type::Int(crate::types::IntTy::I64))
+                    { return None; }
+                    let count=self.expr(&call_args[0])?;
+                    return self.emit_builtin_result(dst,kind,BUILTIN_CRYPTO_SECURE_RANDOM_BYTES,vec![count],Kind::InlineSum,expr.span);
                 }
                 if name == "Sys.FsReadByteRange" {
                     let layout = InlineSum::Result(SumPayload::OwnedBytes, SumPayload::OwnedStr);

@@ -174,7 +174,7 @@ use crate::hybrid::bytecode::{
     BUILTIN_HOST_CALL_REF, BUILTIN_HOST_CALL_STR, BUILTIN_HOST_CALL_I32,
     BUILTIN_HOST_CALL_I64, BUILTIN_HOST_CALL_VOID, BUILTIN_HOST_CALL_F64,
     BUILTIN_NET_TRY_UDP_BIND, BUILTIN_NET_TRY_TCP_CONNECT, BUILTIN_NET_TRY_TCP_EXCHANGE,
-    BUILTIN_NET_TRY_TCP_SEND, BUILTIN_NET_TRY_TCP_RECV, BUILTIN_FS_READ_BYTE_RANGE, BUILTIN_FS_OPEN_BYTE_READER, BUILTIN_FS_BYTE_READER_SIZE, BUILTIN_FS_READ_BYTE_READER_RANGE, BUILTIN_FS_CLOSE_BYTE_READER, BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE, BUILTIN_FS_READ_PRIVATE_BYTE_READER, BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC,
+    BUILTIN_NET_TRY_TCP_SEND, BUILTIN_NET_TRY_TCP_RECV, BUILTIN_FS_READ_BYTE_RANGE, BUILTIN_FS_OPEN_BYTE_READER, BUILTIN_FS_BYTE_READER_SIZE, BUILTIN_FS_READ_BYTE_READER_RANGE, BUILTIN_FS_CLOSE_BYTE_READER, BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE, BUILTIN_FS_READ_PRIVATE_BYTE_READER, BUILTIN_FS_WRITE_BYTE_BUF_NEW_ATOMIC, BUILTIN_CRYPTO_SECURE_RANDOM_BYTES,
 };
 use crate::hybrid::container::{Lib2Error, Lib2Image};
 use crate::hybrid::image::{ExportKind, FieldDef, TypeDef, TypeKind, TypeRef, WangImage};
@@ -4770,6 +4770,13 @@ impl VmHost for HybridHost<'_> {
                 }
                 #[cfg(target_arch = "wasm32")]
                 { Err(VmError::Native("checked atomic byte publication is unavailable on WebAssembly".into())) }
+            }
+            BUILTIN_CRYPTO_SECURE_RANDOM_BYTES => {
+                let [BcValue::I64(count)] = args else {
+                    return Err(VmError::Native("invalid secure random count arguments".into()));
+                };
+                let result=crate::secure_random::secure_random_value(*count);
+                Ok(ret_value(handles,result))
             }
             BUILTIN_FS_READ_BYTE_RANGE => {
                 #[cfg(not(target_arch = "wasm32"))]
@@ -9658,6 +9665,43 @@ pub fn read_state() -> int32 {
         let wrong=InlineSum::Result(SumPayload::Bool,SumPayload::OwnedStr);
         assert_eq!(host.inline_sum_variant(result,correct.code()).unwrap(),1);
         assert!(host.inline_sum_variant(result,wrong.code()).is_err());
+    }
+
+    #[cfg(not(target_arch="wasm32"))]
+    #[test]
+    fn secure_random_bridge_rejects_forged_capability_and_carriers() {
+        let source=r#"pub fn run()->int32 {
+            const result=Crypto.SecureRandomBytes(0);
+            if(Result.ErrorOr(result,"")=="InvalidLength"){return 1;}
+            return 0;
+        }"#;
+        let project=crate::driver::build_sources("main.wang",&[("main.wang".into(),source.into())]).unwrap();
+        let (_,bytes,report)=crate::hybrid::build::build_lib2_project(project,"secure_random").unwrap();
+        assert!(report.aot_only.is_empty(),"{report:?}");
+        let mut registry=HybridRegistry::new();
+        let summary=registry.load(&bytes).unwrap();
+        let export=summary.exports.iter().find(|name|name.ends_with(".run")).unwrap();
+        assert_eq!(registry.call_export(export,&[]).unwrap(),BcValue::I32(1));
+        let mut denied=Lib2Image::decode(&bytes).unwrap();
+        assert!(denied.required_capabilities.iter().any(|cap|cap=="Crypto"));
+        denied.required_capabilities.retain(|cap|cap!="Crypto");
+        assert!(matches!(Lib2Image::decode(&denied.encode().unwrap()),Err(crate::hybrid::Lib2Error::InvalidCapabilities(_))));
+        let mut forged=Lib2Image::decode(&bytes).unwrap();
+        let call=forged.code.methods.iter_mut().flat_map(|m|&mut m.code)
+            .find(|i|i.op==Op::CallBuiltin&&i.imm==BUILTIN_CRYPTO_SECURE_RANDOM_BYTES).unwrap();
+        call.imm=u32::MAX;
+        assert!(registry.load(&forged.encode().unwrap()).is_err());
+        assert_eq!(registry.call_export(export,&[]).unwrap(),BcValue::I32(1));
+        let mut table=HostHandleTable::new();
+        let mut host=HybridHost::new(&mut table,None,None);
+        assert!(host.call_builtin(BUILTIN_CRYPTO_SECURE_RANDOM_BYTES,&[BcValue::I32(0)]).is_err());
+        assert!(host.call_builtin(BUILTIN_CRYPTO_SECURE_RANDOM_BYTES,&[]).is_err());
+        let result=host.call_builtin(BUILTIN_CRYPTO_SECURE_RANDOM_BYTES,&[BcValue::I64(0)]).unwrap();
+        let right=InlineSum::Result(SumPayload::OwnedBytes,SumPayload::OwnedStr);
+        let wrong=InlineSum::Result(SumPayload::Bool,SumPayload::OwnedStr);
+        assert_eq!(host.inline_sum_variant(result,right.code()).unwrap(),1);
+        assert!(host.inline_sum_variant(result,wrong.code()).is_err());
+        assert!(host.inline_sum_payload(result,right.code(),0).is_err());
     }
 
     #[cfg(not(target_arch = "wasm32"))]

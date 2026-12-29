@@ -413,7 +413,7 @@ product need and secure transport contract exist.
   license/SBOM review; Windows COFF and Mac native link/run separate.
   HTTP/2 and HTTP/3 interoperability use established protocol stacks only.
   No homemade cryptography or production claim from the feasibility probe.
-- [ ] Establish CSPRNG and secure credential/secret retrieval/redaction;
+- [ ] Establish CSPRNG and secure credential/secret retrieval/redaction; current bounded OS entropy API [Crypto.SecureRandomBytes](secure-random.md) actual Mac VM/WBC/native and Linux x64 native, Win64 linked only; credential retrieval/redaction and other target gates remain separate.
   never derive salts, session tokens or keys from replay/UUID helpers unless
   explicitly audited cryptographic randomness is guaranteed. Use established
   crypto primitives; do not invent encryption/authentication. Verify no

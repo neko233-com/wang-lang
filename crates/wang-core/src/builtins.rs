@@ -4118,6 +4118,10 @@ pub fn call_builtin<H: Host>(
             vm.mock_clear();
             Ok(Value::Void)
         }
+        "Crypto.SecureRandomBytes" => {
+            let count=as_i64(&arg(&args,0,module,span)?,module,span)?;
+            Ok(crate::secure_random::secure_random_value(count))
+        }
         "Crypto.Sha256" => {
             let text = as_str(&arg(&args, 0, module, span)?, module, span)?;
             Ok(Value::str(hex::encode(Sha256::digest(text.as_bytes()))))

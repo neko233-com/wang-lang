@@ -5033,12 +5033,12 @@ extern int FreeLibrary(void *);
 /* Borrow no caller state. A successful load owns exactly one reference, even
  * if the symbol is absent or the random provider fails. Do not cache a pointer
  * past FreeLibrary, or fall back to fabricated ID bytes. */
-static int t_uuid_fill(unsigned char bytes[16]) {
+static int t_windows_system_random(unsigned char *bytes, unsigned long count) {
     typedef long (*GenRandom)(void *, unsigned char *, unsigned long, unsigned long);
     void *lib = LoadLibraryExW(L"bcrypt.dll", 0, 0x800u /* LOAD_LIBRARY_SEARCH_SYSTEM32 */);
     if (!lib) return 0;
     GenRandom generate = (GenRandom)GetProcAddress(lib, "BCryptGenRandom");
-    int ok = generate && generate(0, bytes, 16, 2u /* BCRYPT_USE_SYSTEM_PREFERRED_RNG */) == 0;
+    int ok = generate && generate(0, bytes, count, 2u /* BCRYPT_USE_SYSTEM_PREFERRED_RNG */) == 0;
     if (!FreeLibrary(lib)) return 0;
     return ok;
 }
@@ -5047,7 +5047,7 @@ static int t_uuid_fill(unsigned char bytes[16]) {
 static int64_t t_uuid(int version) {
     unsigned char u[16];
 #if defined(_WIN64) && defined(WANG_FREESTANDING)
-    if (!t_uuid_fill(u)) {
+    if (!t_windows_system_random(u,16)) {
         const char message[] = "uuid: system random source unavailable";
         wang_fail(message, sizeof(message) - 1);
         return 0;
@@ -6786,6 +6786,78 @@ static char *t_net_hex_decode(const char *src, int64_t *len) {
 slot_t wang_win_net(int64_t op, slot_t a, slot_t b, slot_t c);
 #endif
 int64_t wang_result_new(int64_t tag, slot_t payload);
+
+/* Exact typed bounded OS entropy. Include after result and byte ownership ABI
+ * declarations. No fabricated random bytes on unsupported/failed sources. */
+#if defined(__linux__) && !defined(WANG_FREESTANDING)
+#include <sys/random.h>
+static int t_entropy_provider(unsigned char *bytes, t_u64 length) {
+    t_u64 offset=0;
+    unsigned interrupted=0;
+    while (offset<length) {
+        ssize_t got=getrandom(bytes+offset,(size_t)(length-offset),0);
+        if (got<0 && errno==EINTR && interrupted++<64u) continue;
+        if (got<=0 || (t_u64)got>length-offset) return 0;
+        offset+=(t_u64)got;
+    }
+    return 1;
+}
+#define T_ENTROPY_SUPPORTED 1
+#elif defined(__APPLE__) && !defined(WANG_FREESTANDING)
+#include <sys/random.h>
+static int t_entropy_provider(unsigned char *bytes, t_u64 length) {
+    t_u64 offset=0;
+    unsigned interrupted=0;
+    while (offset<length) {
+        size_t want=(size_t)((length-offset)>256u?256u:(length-offset));
+        if (getentropy(bytes+offset,want)!=0) {
+            if (errno==EINTR && interrupted++<64u) continue;
+            return 0;
+        }
+        offset+=(t_u64)want;
+    }
+    return 1;
+}
+#define T_ENTROPY_SUPPORTED 1
+#elif defined(_WIN64) && defined(WANG_FREESTANDING)
+static int t_entropy_provider(unsigned char *bytes,t_u64 length) {
+    return t_windows_system_random(bytes,(unsigned long)length);
+}
+#define T_ENTROPY_SUPPORTED 1
+#else
+#define T_ENTROPY_SUPPORTED 0
+#endif
+
+static slot_t t_secure_random_error(const char *kind) {
+    return wang_result_new(1,(slot_t)(intptr_t)t_wstr_new(kind,t_strlen_(kind)));
+}
+#if T_ENTROPY_SUPPORTED
+static slot_t t_secure_random_with(int64_t count,int (*provider)(unsigned char *,t_u64)) {
+    if (count<1 || count>65536) return t_secure_random_error("InvalidLength");
+    TWangStr *buffer=(TWangStr *)t_alloc(sizeof(TWangStr));
+    if (!buffer) return t_secure_random_error("EntropyUnavailable");
+    buffer->data=(char *)t_alloc((t_u64)count+1u);
+    if (!buffer->data) { t_free(buffer); return t_secure_random_error("EntropyUnavailable"); }
+    buffer->len=(t_u64)count;buffer->cap=(t_u64)count;
+    buffer->owner=buffer;buffer->owner_len=0;buffer->data[count]='\0';
+    if (!provider((unsigned char *)buffer->data,(t_u64)count)) {
+        /* No partial result. No guaranteed physical memory zeroization. */
+        for (int64_t i=0;i<count;++i) buffer->data[i]=0;
+        t_free(buffer->data);t_free(buffer);
+        return t_secure_random_error("EntropyUnavailable");
+    }
+    return wang_result_new(0,(slot_t)(intptr_t)buffer);
+}
+#endif
+int64_t wang_crypto_secure_random_bytes(int64_t count) {
+    if (count<1 || count>65536) return t_secure_random_error("InvalidLength");
+#if T_ENTROPY_SUPPORTED
+    return t_secure_random_with(count,t_entropy_provider);
+#else
+    return t_secure_random_error("Unsupported");
+#endif
+}
+#undef T_ENTROPY_SUPPORTED
 
 /* Direct owned range result; only checked error names cross the public ABI. */
 static int t_fs_range_valid(int64_t offset, int64_t length) {
