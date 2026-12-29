@@ -29,14 +29,22 @@
       "BuildPreparedExecute",
       "TextParameter",
       "NullParameter",
-      "Select"
+      "Select",
+      "ConnectLocalNative",
+      "ExecPrepared",
+      "Begin",
+      "Commit",
+      "Rollback",
+      "Close"
     ],
     "workflow": [
       "Use trusted SQL templates and prepared parameters for untrusted values; keep SQL and parameter descriptors separate.",
-      "Read connection, transaction and error contracts from source before dispatch."
+      "Read connection, transaction and error contracts from source before dispatch.",
+      "Prefer ConnectLocalNative on a trusted literal 127.0.0.1:port for bounded checked native-password DML; inspect Connected/Error/State and BoundedDmlResult.UnknownOutcome or numerical ServerErrorCode. Explicit Begin/Commit/Rollback require verified status; never replay an uncertain COMMIT or EXECUTE. Run disposable integration/RunBoundedDml.sh only."
     ],
     "boundaries": [
-      "No TLS or full SHA-2 interoperability claim; previous MariaDB local proof is scoped, not arbitrary production server acceptance."
+      "No TLS or full SHA-2 interoperability claim; previous MariaDB local proof is scoped, not arbitrary production server acceptance.",
+      "Local weak native-password challenge only, no TLS/server identity or modern Oracle auth. Legacy DNS/query APIs can trap; bounded session does not implement prepared result sets, implicit commit/rollback guarantees or exactly-once."
     ]
   },
   "wang-cache": {

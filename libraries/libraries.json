@@ -364,9 +364,9 @@
       "tag": null,
       "status": "partial",
       "aot": "partial",
-      "tests": 6,
-      "description": "MySQL text queries, SQL builders, one-shot prepared DML and transactions; real MariaDB VM/native fixture, no binary result sets, Oracle MySQL or TLS",
-      "published_main": "7efb614a481863119a04931adbb7521dcbaf968b",
+      "tests": 8,
+      "description": "SQL builders and recoverable bounded local mysql_native_password prepared DML/transaction state with explicit unknown outcome/no replay; actual MariaDB11 VM/native, no Oracle modern auth/TLS or binary results",
+      "published_main": "cc832c6ec34205ca97277fe2047d7d3aef6ab748",
       "local_only": false
     },
     {
