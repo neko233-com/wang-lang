@@ -6369,6 +6369,578 @@
         "summary": "可恢复地改名一个已持有源文件，不替换目标。",
         "details": "仅默认 Windows x64 原生且本地固定 NTFS 同目录；需要 write/delete/traverse 权限，精确准入常规单链接源及空缺目标。无复制/删除回退，不支持目录/跨父目录移动或掉电持久保证。POSIX native、source VM 与 WBC 不修改并返回 Unsupported；完成状态不确定时重新检查。"
       }
+    },
+    {
+      "id": "utf8::Decoded",
+      "en": {
+        "summary": "Recoverable decoded UTF-8 chunk result.",
+        "details": "Use Decoder.feed_window/finish; ok is separate from an empty successful text prefix, no partial text on invalid chunk."
+      },
+      "zh-CN": {
+        "summary": "可恢复 UTF-8 分块解码结果。",
+        "details": "使用 Decoder.feed_window/finish；ok 区分空成功前缀，非法块不交付部分文本。"
+      }
+    },
+    {
+      "id": "utf8::Decoded.at",
+      "en": {
+        "summary": "Logical zero-based UTF-8 stream error offset.",
+        "details": "Invalid UTF-8 points to the sequence start across chunk cuts; -1 for success or nonpositional errors."
+      },
+      "zh-CN": {
+        "summary": "UTF-8 流逻辑零基错误偏移。",
+        "details": "非法 UTF-8 指向跨块序列起点；成功或无位置错误为 -1。"
+      }
+    },
+    {
+      "id": "utf8::Decoded.code",
+      "en": {
+        "summary": "Decoder outcome classification.",
+        "details": "Empty on success; invalid_utf8 is sticky, while invalid_window/invalid_limit/chunk_too_long are recoverable admission refusals."
+      },
+      "zh-CN": {
+        "summary": "解码结果类别。",
+        "details": "成功为空；invalid_utf8 锁定，invalid_window/invalid_limit/chunk_too_long 为可恢复准入拒绝。"
+      }
+    },
+    {
+      "id": "utf8::Decoded.ok",
+      "en": {
+        "summary": "Whether this entire decode operation was accepted.",
+        "details": "No text from a malformed call; a valid incomplete scalar can yield empty success."
+      },
+      "zh-CN": {
+        "summary": "本次完整解码操作是否准入。",
+        "details": "非法调用不交付文本；合法未完整标量可返回空成功。"
+      }
+    },
+    {
+      "id": "utf8::Decoded.text",
+      "en": {
+        "summary": "Decoded complete Unicode scalar prefix.",
+        "details": "Only present on success; preserves original UTF-8, including NUL, without replacement or normalization."
+      },
+      "zh-CN": {
+        "summary": "已解码完整 Unicode 标量前缀。",
+        "details": "仅成功时有值；保留原 UTF-8 含 NUL，无替换或规范化。"
+      }
+    },
+    {
+      "id": "utf8::Decoder",
+      "en": {
+        "summary": "Stateful bounded UTF-8 stream decoder.",
+        "details": "Create with decoder(); at most three pending bytes between feeds, only complete scalars delivered, terminal invalid UTF-8 and finish state."
+      },
+      "zh-CN": {
+        "summary": "有状态有界 UTF-8 流解码器。",
+        "details": "由 decoder() 创建；块间最多暂存3字节，只交付完整标量；非法 UTF-8 和结束状态为终态。"
+      }
+    },
+    {
+      "id": "utf8::Decoder.closed",
+      "en": {
+        "summary": "Internal successful finish flag.",
+        "details": "Use finish; changing flags does not constitute a supported reset."
+      },
+      "zh-CN": {
+        "summary": "内部成功结束标记。",
+        "details": "使用 finish；改动标记不是受支持重置。"
+      }
+    },
+    {
+      "id": "utf8::Decoder.failed_at",
+      "en": {
+        "summary": "Internal sticky invalid sequence position.",
+        "details": "-1 until failure, then logical byte start; use returned Decoded.at rather than write state."
+      },
+      "zh-CN": {
+        "summary": "内部锁定非法序列位置。",
+        "details": "-1 表示尚未失败，失败后为逻辑字节起点；用返回的 Decoded.at，不修改状态。"
+      }
+    },
+    {
+      "id": "utf8::Decoder.feed_window(bytes,int32,int32,int32)",
+      "en": {
+        "summary": "Decode one bounded input byte window.",
+        "details": "Admit valid window and chunk limit, accept at most three pending bytes from prior chunk. Invalid UTF-8 returns no partial text and sticks; invalid admission preserves state. No normalization."
+      },
+      "zh-CN": {
+        "summary": "解码一个有界输入字节窗口。",
+        "details": "先准入窗口与块上限；接受上块最多3待续字节。非法 UTF-8 无部分文本并锁定错误；非法准入保留状态。无规范化。"
+      }
+    },
+    {
+      "id": "utf8::Decoder.finish()",
+      "en": {
+        "summary": "Finalize the UTF-8 stream.",
+        "details": "Incomplete final scalar becomes sticky invalid_utf8 at its start. Success is empty and idempotent; later feed is refused."
+      },
+      "zh-CN": {
+        "summary": "结束 UTF-8 流。",
+        "details": "未完整尾标量变为锁定 invalid_utf8，位置为起点。成功为空且幂等；之后 feed 拒绝。"
+      }
+    },
+    {
+      "id": "utf8::Decoder.pending",
+      "en": {
+        "summary": "Internal pending byte buffer.",
+        "details": "Retains at most three bytes of a split scalar; do not replace or mutate it."
+      },
+      "zh-CN": {
+        "summary": "内部待续字节缓冲。",
+        "details": "最多保留一个分割标量的3字节；勿替换或修改。"
+      }
+    },
+    {
+      "id": "utf8::Decoder.position",
+      "en": {
+        "summary": "Internal length of admitted stream in bytes.",
+        "details": "Used for global error offsets and signed overflow checks; do not mutate."
+      },
+      "zh-CN": {
+        "summary": "内部已准入流字节长度。",
+        "details": "用于全局错误偏移及有符号溢出检查；不修改。"
+      }
+    },
+    {
+      "id": "utf8::Decoder.used",
+      "en": {
+        "summary": "Internal produced pending-byte count.",
+        "details": "Tracks the active suffix in pending, not output text length."
+      },
+      "zh-CN": {
+        "summary": "内部有效待续字节数。",
+        "details": "标记 pending 中活动后缀，而非输出文本长度。"
+      }
+    },
+    {
+      "id": "utf8::Scalar",
+      "en": {
+        "summary": "One strict Unicode scalar decoding result.",
+        "details": "point=-1 and size=0 for malformed/incomplete/outside-window input. Valid U+0000 is not empty."
+      },
+      "zh-CN": {
+        "summary": "单一严格 Unicode 标量读取结果。",
+        "details": "非法、不完整或窗口外点值=-1且大小=0。合法 U+0000 非空。"
+      }
+    },
+    {
+      "id": "utf8::Scalar.point",
+      "en": {
+        "summary": "Decoded Unicode scalar value.",
+        "details": "-1 denotes failure; valid range excludes surrogate code points."
+      },
+      "zh-CN": {
+        "summary": "已解码 Unicode 标量。",
+        "details": "-1 表示失败；合法范围排除代理代码点。"
+      }
+    },
+    {
+      "id": "utf8::Scalar.size",
+      "en": {
+        "summary": "Consumed UTF-8 bytes for one scalar.",
+        "details": "1–4 on success, zero on invalid window or sequence."
+      },
+      "zh-CN": {
+        "summary": "单一标量消费的 UTF-8 字节数。",
+        "details": "成功1–4，非法窗口或序列为0。"
+      }
+    },
+    {
+      "id": "utf8::Transcoded",
+      "en": {
+        "summary": "Recoverable explicitly-endian UTF-8/UTF-16 result.",
+        "details": "Sized byte fields, no automatic BOM or NUL termination. No partial bytes on error."
+      },
+      "zh-CN": {
+        "summary": "可恢复显式字节序 UTF-8/UTF-16 结果。",
+        "details": "按长度处理字段，无自动 BOM 或 NUL 终止。错误无部分字节。"
+      }
+    },
+    {
+      "id": "utf8::Transcoded.at",
+      "en": {
+        "summary": "Absolute input-buffer byte offset for invalid encoding.",
+        "details": "Unlike decoder stream positions, malformed scalar starts are original input-buffer indices; -1 for other failures or success."
+      },
+      "zh-CN": {
+        "summary": "原输入缓冲的非法编码绝对字节偏移。",
+        "details": "不同于解码流位置，无效标量起点为原输入索引；其他失败或成功为 -1。"
+      }
+    },
+    {
+      "id": "utf8::Transcoded.code",
+      "en": {
+        "summary": "Conversion failure code.",
+        "details": "Empty on success, invalid_window/invalid_limit/invalid_utf8/invalid_utf16/byte_limit/input_changed distinguish outcomes."
+      },
+      "zh-CN": {
+        "summary": "转换失败码。",
+        "details": "成功为空；invalid_window/invalid_limit/invalid_utf8/invalid_utf16/byte_limit/input_changed 分别指示结果。"
+      }
+    },
+    {
+      "id": "utf8::Transcoded.data",
+      "en": {
+        "summary": "Owned transcoded bytes.",
+        "details": "Empty on failure. Successful zero-length conversion and embedded NUL are valid; inspect ok."
+      },
+      "zh-CN": {
+        "summary": "自有转码字节。",
+        "details": "失败为空；成功零长度及嵌入 NUL 合法，检查 ok。"
+      }
+    },
+    {
+      "id": "utf8::Transcoded.ok",
+      "en": {
+        "summary": "Whether the complete conversion succeeded.",
+        "details": "A rejected input or limit never returns partial data."
+      },
+      "zh-CN": {
+        "summary": "完整转换是否成功。",
+        "details": "拒绝输入或限额不返回部分数据。"
+      }
+    },
+    {
+      "id": "utf8::Validator",
+      "en": {
+        "summary": "Incremental strict UTF-8 validation state.",
+        "details": "Create with validator(); checkpoints complete scalar count and logical first error, accepts split sequences then closes on finish."
+      },
+      "zh-CN": {
+        "summary": "增量严格 UTF-8 校验状态。",
+        "details": "通过 validator() 创建；维护完整标量数量和逻辑首错误，接受分割序列并由 finish 关闭。"
+      }
+    },
+    {
+      "id": "utf8::Validator.closed",
+      "en": {
+        "summary": "Internal finished flag.",
+        "details": "Use finish; do not reopen by mutating state."
+      },
+      "zh-CN": {
+        "summary": "内部已结束标记。",
+        "details": "使用 finish；不要改动状态重新打开。"
+      }
+    },
+    {
+      "id": "utf8::Validator.completed()",
+      "en": {
+        "summary": "Count of fully validated scalars so far.",
+        "details": "Incomplete suffix does not count; returns count before malformed sequence even on failure."
+      },
+      "zh-CN": {
+        "summary": "截至当前完整校验的标量数。",
+        "details": "未完成后缀不计；失败仍返回非法序列前的标量数。"
+      }
+    },
+    {
+      "id": "utf8::Validator.error_at()",
+      "en": {
+        "summary": "First invalid sequence's logical byte offset.",
+        "details": "-1 when no invalid/incomplete-final sequence has been diagnosed; reports sequence start, not bad continuation position."
+      },
+      "zh-CN": {
+        "summary": "首个非法序列逻辑字节偏移。",
+        "details": "尚未诊断非法或未完整尾序列时为 -1；报告序列起点而非错误续字节。"
+      }
+    },
+    {
+      "id": "utf8::Validator.failed",
+      "en": {
+        "summary": "Internal sticky malformed-state flag.",
+        "details": "Malformed sequence or incomplete final scalar sets it; use error_at rather than change it."
+      },
+      "zh-CN": {
+        "summary": "内部锁定非法状态标记。",
+        "details": "非法序列或未完整尾标量置位；用 error_at，不改动。"
+      }
+    },
+    {
+      "id": "utf8::Validator.feed(bytes)",
+      "en": {
+        "summary": "Validate a complete input chunk incrementally.",
+        "details": "May end mid-scalar and await next chunk. Returns false if malformed or closed; completed and logical offsets survive calls."
+      },
+      "zh-CN": {
+        "summary": "增量校验完整输入块。",
+        "details": "可在标量中间结束等待下块；非法或关闭返回 false，计数及逻辑偏移跨调用保留。"
+      }
+    },
+    {
+      "id": "utf8::Validator.feed_window(bytes,int32,int32)",
+      "en": {
+        "summary": "Validate one bounded byte window of a stream.",
+        "details": "Invalid window returns false without advancing; malformed bytes latch first sequence-start position. Empty admitted window succeeds while open."
+      },
+      "zh-CN": {
+        "summary": "校验流的一个有界字节窗口。",
+        "details": "非法窗口返回 false 不前进；非法字节锁定首序列起点。打开时准入空窗口成功。"
+      }
+    },
+    {
+      "id": "utf8::Validator.finish()",
+      "en": {
+        "summary": "Close validation and refuse an incomplete suffix.",
+        "details": "Repeated finish returns same success/failure, subsequent feeds refused."
+      },
+      "zh-CN": {
+        "summary": "关闭校验并拒绝未完整后缀。",
+        "details": "重复 finish 返回相同成功/失败，后续 feed 拒绝。"
+      }
+    },
+    {
+      "id": "utf8::Validator.lead",
+      "en": {
+        "summary": "Internal preceding lead-byte constraint.",
+        "details": "Tracks range restrictions for first continuation; do not modify."
+      },
+      "zh-CN": {
+        "summary": "内部前导字节限制。",
+        "details": "跟踪首续字节范围限制；勿修改。"
+      }
+    },
+    {
+      "id": "utf8::Validator.position",
+      "en": {
+        "summary": "Internal logical admitted position.",
+        "details": "Tracks accepted bytes across windows rather than offsets within each caller buffer."
+      },
+      "zh-CN": {
+        "summary": "内部逻辑准入位置。",
+        "details": "跟踪跨窗口接收字节数，而非每调用者缓冲偏移。"
+      }
+    },
+    {
+      "id": "utf8::Validator.remaining",
+      "en": {
+        "summary": "Internal continuation bytes still required.",
+        "details": "Incomplete final nonzero count makes finish fail; do not mutate."
+      },
+      "zh-CN": {
+        "summary": "内部尚需续字节数。",
+        "details": "尾部非零导致 finish 失败；勿修改。"
+      }
+    },
+    {
+      "id": "utf8::Validator.scalars",
+      "en": {
+        "summary": "Internal count of complete scalars.",
+        "details": "Read via completed(), not state mutation."
+      },
+      "zh-CN": {
+        "summary": "内部完整标量计数。",
+        "details": "通过 completed() 读取，不更改状态。"
+      }
+    },
+    {
+      "id": "utf8::Validator.start",
+      "en": {
+        "summary": "Internal current or failed sequence start.",
+        "details": "Logical stream byte offset retained across split windows; inspect error_at."
+      },
+      "zh-CN": {
+        "summary": "内部当前或失败序列起点。",
+        "details": "跨分割窗口保存逻辑字节偏移；查看 error_at。"
+      }
+    },
+    {
+      "id": "utf8::count(bytes)",
+      "en": {
+        "summary": "Count strict UTF-8 scalars including NUL.",
+        "details": "Returns -1 on malformed/incomplete encoding, not a grapheme count."
+      },
+      "zh-CN": {
+        "summary": "统计严格 UTF-8 标量含 NUL。",
+        "details": "非法/不完整编码返回 -1，非字素簇计数。"
+      }
+    },
+    {
+      "id": "utf8::decoder()",
+      "en": {
+        "summary": "Create a fresh decoder for one stream.",
+        "details": "Zero logical position, three-byte pending buffer; create a new one after sticky failure or finish."
+      },
+      "zh-CN": {
+        "summary": "为一个流创建新解码器。",
+        "details": "逻辑位置0、3字节待续缓冲；失败锁定或结束后创建新实例。"
+      }
+    },
+    {
+      "id": "utf8::encode(int32)",
+      "en": {
+        "summary": "Encode one Unicode scalar into owned UTF-8 bytes.",
+        "details": "Reject invalid scalar with zero length; U+0000 returns one NUL byte."
+      },
+      "zh-CN": {
+        "summary": "将单一 Unicode 标量编码为自有 UTF-8 字节。",
+        "details": "非法标量返回长度0；U+0000 返回一个 NUL 字节。"
+      }
+    },
+    {
+      "id": "utf8::first_error(bytes)",
+      "en": {
+        "summary": "Locate first invalid UTF-8 sequence start.",
+        "details": "Zero-based original byte offset; -1 for valid complete encoding, including empty input."
+      },
+      "zh-CN": {
+        "summary": "定位首个非法 UTF-8 序列起点。",
+        "details": "原字节零基偏移；合法完整编码为 -1，含空输入。"
+      }
+    },
+    {
+      "id": "utf8::from_utf16_be(bytes,int32,int32,int32)",
+      "en": {
+        "summary": "Convert a sized UTF-16 big-endian window to UTF-8 bytes.",
+        "details": "Validate surrogate pairs and entire window before bounded output, no automatic BOM or NUL stripping. Input must stay stable; no partial output."
+      },
+      "zh-CN": {
+        "summary": "将定长 UTF-16 大端窗口转为 UTF-8 字节。",
+        "details": "先校验代理对和整个窗口再有界输出，不自动剥 BOM/NUL；输入须保持稳定，无部分输出。"
+      }
+    },
+    {
+      "id": "utf8::from_utf16_le(bytes,int32,int32,int32)",
+      "en": {
+        "summary": "Convert a sized UTF-16 little-endian window to UTF-8 bytes.",
+        "details": "Reject odd/truncated/malformed units, check output byte cap; NUL/BOM are scalar data, no normalization. Caller keeps input stable."
+      },
+      "zh-CN": {
+        "summary": "将定长 UTF-16 小端窗口转为 UTF-8 字节。",
+        "details": "拒绝奇数/截断/非法单元，检查输出字节上限；NUL/BOM 为标量数据，无规范化。调用者保持输入稳定。"
+      }
+    },
+    {
+      "id": "utf8::put_scalar(bytes,int32,int32)",
+      "en": {
+        "summary": "Encode one scalar into an existing byte buffer.",
+        "details": "Preflight the whole window and valid scalar; returns written bytes 1–4 or zero with destination unchanged."
+      },
+      "zh-CN": {
+        "summary": "在既有字节缓冲中编码单一标量。",
+        "details": "预检完整窗口和合法标量；返回写入1–4字节，失败0且目标不变。"
+      }
+    },
+    {
+      "id": "utf8::read(bytes,int32)",
+      "en": {
+        "summary": "Decode one UTF-8 scalar from a byte offset.",
+        "details": "Reads only the sequence at offset; point=-1 and size=0 on malformed, incomplete or out-of-range."
+      },
+      "zh-CN": {
+        "summary": "从字节偏移解码一个 UTF-8 标量。",
+        "details": "仅读取偏移处序列；非法、不完整或越界时 point=-1/size=0。"
+      }
+    },
+    {
+      "id": "utf8::read_window(bytes,int32,int32)",
+      "en": {
+        "summary": "Decode one scalar entirely inside an explicit window.",
+        "details": "Never uses bytes beyond the window to complete a scalar; empty/invalid window returns failure result."
+      },
+      "zh-CN": {
+        "summary": "在显式窗口内完整解码一个标量。",
+        "details": "不使用窗口外字节补全标量；空/非法窗口返回失败结果。"
+      }
+    },
+    {
+      "id": "utf8::to_utf16_be(bytes,int32,int32,int32)",
+      "en": {
+        "summary": "Convert a strict UTF-8 byte window to UTF-16 big endian.",
+        "details": "Sized output, validate full input and byte limit before allocation; no added BOM/terminator. Caller keeps input stable; no partial output."
+      },
+      "zh-CN": {
+        "summary": "将严格 UTF-8 字节窗口转为 UTF-16 大端。",
+        "details": "按长度输出，分配前验证全输入和字节上限；不加 BOM/终止符。输入需稳定，无部分输出。"
+      }
+    },
+    {
+      "id": "utf8::to_utf16_le(bytes,int32,int32,int32)",
+      "en": {
+        "summary": "Convert a strict UTF-8 byte window to UTF-16 little endian.",
+        "details": "Exact scalar-to-unit conversion including surrogate pairs and NUL; byte-capped allocation, no added BOM/terminator or normalization. Stable source required."
+      },
+      "zh-CN": {
+        "summary": "将严格 UTF-8 字节窗口转为 UTF-16 小端。",
+        "details": "精确标量转单元含代理对及 NUL；有界字节分配，不加 BOM、终止符或规范化。要求来源稳定。"
+      }
+    },
+    {
+      "id": "utf8::valid(bytes)",
+      "en": {
+        "summary": "Test whether all bytes form complete strict UTF-8.",
+        "details": "Rejects malformed, overlong, surrogate, out-of-range and incomplete sequences; no normalization requirement."
+      },
+      "zh-CN": {
+        "summary": "检查全部字节是否为完整严格 UTF-8。",
+        "details": "拒绝非法、过长编码、代理、越界和未完整序列；不要求规范化。"
+      }
+    },
+    {
+      "id": "utf8::validator()",
+      "en": {
+        "summary": "Create a fresh streaming validation state.",
+        "details": "Zero logical position and completed count, no pending bytes or failure; finish closes this state."
+      },
+      "zh-CN": {
+        "summary": "创建新流式校验状态。",
+        "details": "逻辑位置和完整计数0，无待续字节或失败；finish 关闭该状态。"
+      }
+    },
+    {
+      "id": "utf8::width(int32)",
+      "en": {
+        "summary": "Return strict UTF-8 byte width of a Unicode scalar.",
+        "details": "1–4 for valid scalar including NUL, zero for out-of-range or surrogate."
+      },
+      "zh-CN": {
+        "summary": "返回 Unicode 标量的严格 UTF-8 字节宽。",
+        "details": "合法标量含 NUL 为1–4，越界或代理返回0。"
+      }
+    },
+    {
+      "id": "fs::open_byte_reader(string)",
+      "en": {
+        "summary": "Open one checked regular binary reader on an admitted path.",
+        "details": "Returns an opaque monotonically allocated handle with a 64-open cap. Uses read capability and held file descriptor, never text decoding. No immutable snapshot guarantee."
+      },
+      "zh-CN": {
+        "summary": "在准入路径打开受检常规二进制读取器。",
+        "details": "返回不透明单调句柄，最多64个打开。使用读权限与持有描述符，不进行文本解码；无不可变快照保证。"
+      }
+    },
+    {
+      "id": "fs::byte_reader_size(int64)",
+      "en": {
+        "summary": "Query current size of the same held file.",
+        "details": "Rechecks read capability and live token/root, never reopens a path. In-place truncation may change observed length."
+      },
+      "zh-CN": {
+        "summary": "查询同一持有文件的当前大小。",
+        "details": "重新检查读权限和活跃令牌/根，不按路径重新打开；原地截断可改变长度。"
+      }
+    },
+    {
+      "id": "fs::read_byte_reader_range(int64,int64,int64)",
+      "en": {
+        "summary": "Read an independent raw byte page from the held file.",
+        "details": "Nonnegative signed offset, 0–1 MiB length, no overflow; short/empty success at EOF. Rechecks read capability and handle, no partial bytes on failure or reopen/immutable snapshot."
+      },
+      "zh-CN": {
+        "summary": "从持有文件读取独立原始字节页。",
+        "details": "非负有符号偏移、长度0–1 MiB、无溢出；EOF 成功短/空。重查读权限及句柄，失败无部分字节，不重新打开或承诺不可变快照。"
+      }
+    },
+    {
+      "id": "fs::close_byte_reader(int64)",
+      "en": {
+        "summary": "Close the exact held binary-reader token recoverably.",
+        "details": "Allows cleanup after read revoke; stale/legacy token rejected. Root change invalidates old handles, IDs never reused."
+      },
+      "zh-CN": {
+        "summary": "可恢复关闭确切持有二进制读取器令牌。",
+        "details": "撤销读权限后仍可清理；过期/旧文本令牌拒绝。根变化令旧句柄失效，ID 不复用。"
+      }
     }
   ]
 }
