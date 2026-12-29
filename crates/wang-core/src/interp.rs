@@ -3399,7 +3399,7 @@ impl<H: Host> Vm<H> {
                 if let Some(value) = self.globals.get(&key) {
                     return Ok(value.clone());
                 }
-                if let Res::FnRef { module, name } = self.resolution(expr.id) {
+                if let Res::FnRef { module, name } | Res::DelegateRef { module,name,.. } = self.resolution(expr.id) {
                     return Ok(Value::fn_ref(module, name));
                 }
                 Err(RuntimeError::new(
@@ -3409,7 +3409,7 @@ impl<H: Host> Vm<H> {
                 ))
             }
             ExprKind::Lambda { .. } => match self.resolution(expr.id) {
-                Res::FnRef { module, name } => Ok(Value::fn_ref(module, name)),
+                Res::FnRef { module, name } | Res::DelegateRef { module,name,.. } => Ok(Value::fn_ref(module, name)),
                 _ => Err(RuntimeError::new(module, expr.span, "unchecked lambda expression")),
             },
             ExprKind::TypeApply { .. } => Err(RuntimeError::new(
@@ -4033,6 +4033,13 @@ impl<H: Host> Vm<H> {
             return crate::builtins::apply_assertion(self, assertion.failure, &values, class_equal, module, span);
         }
         match plan.target {
+            CallTarget::Delegate {callee,signature}=>{
+                let Value::Fn(target)=self.eval(module,scopes,callee)? else{return Err(RuntimeError::new(module,span,"invalid runtime delegate value"));};
+                let exact=self.project.as_deref().and_then(|project|project.functions.get(&format!("m{}::{}",target.module,target.name))).and_then(crate::ir::delegate::DelegateSig::from_def);
+                if exact!=Some(signature){return Err(RuntimeError::new(module,span,"runtime delegate target signature mismatch").with_code("E_DELEGATE_SIGNATURE"));}
+                let values=self.eval_args(module,scopes,plan.arguments())?;
+                self.invoke_function(target.module,&target.name,values,span,false)
+            }
             CallTarget::Function { module: target, name, .. }
             | CallTarget::Extension { module: target, name, .. } => {
                 let operands = plan.operands();

@@ -3505,6 +3505,7 @@ impl Lower<'_> {
             {
                 Op::Const(dst, *value)
             }
+            Res::DelegateRef {module,name,signature} if kind==Kind::Ref=>Op::DelegateRef{dst,module:*module,name:name.clone().into_boxed_str(),signature:*signature,span:expr.span},
             Res::FnRef { module, name } if kind == Kind::Ref => Op::FnRef {
                 dst,
                 module: *module,
@@ -6760,6 +6761,16 @@ impl Lower<'_> {
                     }
                     _ => return None,
                 }
+            }
+            Res::DelegateCall {signature}=>{
+                let ExprKind::Call{callee,args}=&expr.kind else{return None;};
+                if args.len()!=signature.arity() as usize{return None;}
+                let ret=Kind::of(&signature.ret().ty())?;
+                let widened=if ret==kind{None}else if kind==Kind::SIGNED64&&ret==Kind::Integer(Integer::Signed(IntTy::I32)){Some(self.reg(ret)?)}else{return None;};
+                let target=self.expr(callee)?;if self.kinds[target.index()]!=Kind::Ref{return None;}
+                let mut values=Vec::new();for (arg,scalar) in args.iter().zip(signature.params()){let value=self.expr(arg)?;values.push(self.coerce_literal(arg,value,Kind::of(&scalar.ty())?)?);}
+                self.emit(Op::DelegateCall{dst:widened.unwrap_or(dst),target,args:values.into_boxed_slice(),signature:*signature,span:expr.span})?;
+                if let Some(input)=widened{self.emit(Op::CastInteger{dst,input})?;}return Some(dst);
             }
             Res::Extension { module, name } => {
                 let ExprKind::Call { callee, args } = &expr.kind else {

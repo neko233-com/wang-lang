@@ -1098,7 +1098,7 @@ impl Program {
                                 | Op::CallMethod { .. }
                                 | Op::CallInterface { .. }
                                 | Op::Builtin { .. }
-                                | Op::FnRef { .. }
+                                | Op::FnRef { .. } | Op::DelegateRef { .. } | Op::DelegateCall { .. }
                                 | Op::GlobalGet { .. }
                                 | Op::GetField { .. }
                                 | Op::RecordGetLane { .. }
@@ -1455,6 +1455,15 @@ impl Program {
                 for arg in args.iter() {
                     read(*arg)?;
                 }
+                Some(dst)
+            }
+            Op::DelegateRef {dst,module,ref name,signature,..}=>{
+                if kind(dst)?!=Kind::Ref{return None;}let target=project.functions.get(&format!("m{module}::{name}"))?;
+                if crate::ir::delegate::DelegateSig::from_def(target)!=Some(signature){return None;}Some(dst)
+            }
+            Op::DelegateCall {dst,target,ref args,signature,..}=>{
+                if read(target)?!=Kind::Ref||args.len()!=signature.arity() as usize||kind(dst)?!=Kind::of(&signature.ret().ty())?{return None;}
+                for (&reg,scalar) in args.iter().zip(signature.params()){if !kind_compatible(read(reg)?,Kind::of(&scalar.ty())?){return None;}}
                 Some(dst)
             }
             Op::FnRef {

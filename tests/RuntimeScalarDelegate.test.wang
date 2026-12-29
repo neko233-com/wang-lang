@@ -1,0 +1,65 @@
+fn Add(left:int32,right:int32)->int32 { return left+right; }
+fn Subtract(left:int32,right:int32)->int32 { return left-right; }
+fn UnsignedSubtract(left:uint64,right:uint64)->uint64 { return left-right; }
+fn UnsignedKeep(left:uint64,right:uint64)->uint64 { return left; }
+fn TrueValue()->bool { return true; }
+fn FalseValue()->bool { return false; }
+fn Multiply(left:float64,right:float64)->float64 { return left*right; }
+fn Divide(left:float64,right:float64)->float64 { return left/right; }
+fn NarrowNext(value:int8)->int8 { return value+1; }
+fn NarrowPrevious(value:int8)->int8 { return value-1; }
+fn Four(a:int32,b:int64,c:float64,d:bool)->int64 { if (d) { return a as int64+b+c as int64; } return 0; }
+fn FourOther(a:int32,b:int64,c:float64,d:bool)->int64 { if (d) { return b-a as int64-c as int64; } return 0; }
+var State:int32=0;
+fn CountUp(value:int32) { State=State+value; }
+fn CountDown(value:int32) { State=State-value; }
+fn Pick(flag:bool)->int32 {
+    var selected=Add;
+    if (flag) { selected=Subtract; }
+    const saved=selected;
+    selected=Add;
+    AssertEq(selected(10,3),13);
+    return saved(10,3);
+}
+fn Wide()->uint64 {
+    var selected=UnsignedSubtract;
+    const first=selected;
+    selected=UnsignedKeep;
+    const top:uint64=18446744073709551615;
+    AssertEq(first(top,1),18446744073709551614);
+    return selected(top,1);
+}
+fn OtherScalars()->int32 {
+    var truth=TrueValue;truth=FalseValue;Assert(!truth());
+    var floating=Multiply;floating=Divide;AssertEq(floating(9.0,2.0),4.5);
+    var narrow=NarrowNext;narrow=NarrowPrevious;AssertEq(narrow(7),6);
+    var mixed=Four;mixed=FourOther;AssertEq(mixed(2,100,3.0,true),95);
+    var action=CountUp;action(7);action=CountDown;action(2);AssertEq(State,5);
+    return 1;
+}
+@Test fn RuntimeSelectedNamedScalarDelegate() {
+    AssertEq(Pick(false),13);
+    AssertEq(Pick(true),7);
+    AssertEq(Wide(),18446744073709551615);
+    AssertEq(OtherScalars(),1);
+    const direct=Add;AssertEq(direct(1,2),3);
+}
+
+fn Int16Identity(value:int16)->int16 { return value; }
+fn Int64Identity(value:int64)->int64 { return value; }
+fn UInt8Identity(value:uint8)->uint8 { return value; }
+fn UInt16Identity(value:uint16)->uint16 { return value; }
+fn UInt32Identity(value:uint32)->uint32 { return value; }
+fn Float32Identity(value:float32)->float32 { return value; }
+fn ExactPrimitiveWords()->int32 {
+    var signed=Int16Identity;const minimum:int16=-32768;AssertEq(signed(minimum),minimum);
+    var signedWide=Int64Identity;const wideMinimum:int64=-9223372036854775808;AssertEq(signedWide(wideMinimum),wideMinimum);
+    var octet=UInt8Identity;const maximumByte:uint8=255;AssertEq(octet(maximumByte),maximumByte);
+    var shortUnsigned=UInt16Identity;const maximumShort:uint16=65535;AssertEq(shortUnsigned(maximumShort),maximumShort);
+    var word=UInt32Identity;const maximumWord:uint32=0xffffffff;AssertEq(word(maximumWord),maximumWord);
+    var floatWord=Float32Identity;const negativeZero=Math.Float32FromBits(0x80000000);
+    AssertEq(Math.Float32ToBits(floatWord(negativeZero)),0x80000000);
+    const qnan=Math.Float32FromBits(0x7fc00000);AssertEq(Math.Float32ToBits(floatWord(qnan)),0x7fc00000);
+    return 1;
+}
+@Test fn ExactPrimitiveDelegateWords() { AssertEq(ExactPrimitiveWords(),1); }

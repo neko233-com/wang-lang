@@ -178,6 +178,8 @@ pub enum Op {
         name: Box<str>,
         span: Span,
     },
+    DelegateRef {dst:Reg,module:usize,name:Box<str>,signature:crate::ir::delegate::DelegateSig,span:Span},
+    DelegateCall {dst:Reg,target:Reg,args:Box<[Reg]>,signature:crate::ir::delegate::DelegateSig,span:Span},
     /// 启动 Task：`func` 是函数值寄存器，`args` 是工作参数。
     TaskLaunch {
         dst: Reg,

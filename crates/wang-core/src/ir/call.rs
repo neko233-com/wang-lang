@@ -9,6 +9,7 @@ use crate::types::{InlineSum, InlineVariant, Type};
 
 #[derive(Clone, Copy, Debug)]
 pub enum CallTarget<'a> {
+    Delegate { callee:&'a Expr,signature:super::delegate::DelegateSig },
     Function {
         module: usize,
         name: &'a str,
@@ -103,6 +104,7 @@ impl<'a> Call<'a> {
             _ => None,
         };
         let target = match resolution {
+            Res::DelegateCall{signature}=>CallTarget::Delegate{callee,signature:*signature},
             Res::Fn { module, name, is_extern, .. } => CallTarget::Function {
                 module: *module,
                 name,
@@ -176,7 +178,8 @@ impl<'a> Call<'a> {
     /// This excludes an intrinsic's immediate argument.
     pub fn operands(self) -> impl Iterator<Item = &'a Expr> {
         let receiver = match self.target {
-            CallTarget::Extension { receiver, .. }
+            CallTarget::Delegate { callee:receiver,.. }
+            | CallTarget::Extension { receiver, .. }
             | CallTarget::BuiltinMethod { receiver, .. }
             | CallTarget::UserMethod { receiver, .. }
             | CallTarget::InterfaceMethod { receiver, .. } => Some(receiver),

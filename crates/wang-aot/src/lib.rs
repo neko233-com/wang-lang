@@ -4143,6 +4143,14 @@ impl<'a> AotCompiler<'a> {
         expr: &Expr,
         ty: Type,
     ) -> Result<Value, String> {
+        if let Some(Res::DelegateRef{module,name,signature})=self.program.resolutions.get(expr.id as usize){
+            let key=format!("m{module}::{name}");
+            if self.program.functions.get(&key).and_then(wang_core::ir::delegate::DelegateSig::from_def)!=Some(*signature){return Err("E_DELEGATE_SIGNATURE: inconsistent native target".into());}
+            let (function,_)=self.funcs.get(&key).cloned().ok_or("AOT delegate target not declared")?;
+            let pointer=self.module.target_config().pointer_type();if pointer!=types::I64{return Err("native scalar delegate requires 64-bit pointer ABI".into());}
+            let reference=self.module.declare_func_in_func(function,builder.func);
+            return Ok(builder.ins().func_addr(pointer,reference));
+        }
         match &expr.kind {
             ExprKind::Lambda { .. } | ExprKind::TypeApply { .. } => Ok(builder.ins().iconst(types::I64, 0)),
             ExprKind::Int(value) => Ok(match ty {
@@ -5029,6 +5037,19 @@ impl<'a> AotCompiler<'a> {
         let plan = self.call_plan(call_expr)?;
         let args = plan.arguments();
         match plan.target {
+            CallTarget::Delegate{callee,signature}=>{
+                if args.len()!=signature.arity() as usize{return Err("E_DELEGATE_SIGNATURE: native call arity mismatch".into());}
+                let pointer=self.expr(builder,state,callee)?;
+                if builder.func.dfg.value_type(pointer)!=self.module.target_config().pointer_type(){return Err("E_DELEGATE_TARGET: invalid native pointer".into());}
+                let mut sig=self.module.make_signature();let mut values=Vec::new();
+                for (arg,scalar) in args.iter().zip(signature.params()){
+                    let expected=cl_type(&scalar.ty())?.ok_or("void delegate argument")?.ir();sig.params.push(AbiParam::new(expected));
+                    let value=self.expr(builder,state,arg)?;values.push(self.coerce_sig_arg(builder,value,expected));
+                }
+                if let Some(ret)=cl_type(&signature.ret().ty())?{sig.returns.push(AbiParam::new(ret.ir()));}
+                let sig_ref=builder.import_signature(sig);let call=builder.ins().call_indirect(sig_ref,pointer,&values);
+                Ok(builder.inst_results(call).first().copied().unwrap_or_else(||builder.ins().iconst(types::I64,0)))
+            }
             CallTarget::OptionOkOr { input, output } => {
                 use wang_core::types::{InlineSum, InlineVariant};
                 let [receiver, error] = args else {
@@ -9735,7 +9756,7 @@ fn collect_calls_block(block: &Body, program: &CheckedProject, calls: &mut BTree
 
 fn collect_calls_expr(expr: &Expr, program: &CheckedProject, calls: &mut BTreeSet<String>) {
     // A named query callback is an identifier, not a Call expression.
-    if let Some(Res::FnRef { module, name }) = program.resolutions.get(expr.id as usize) {
+    if let Some(Res::FnRef { module, name } | Res::DelegateRef {module,name,..}) = program.resolutions.get(expr.id as usize) {
         calls.insert(format!("m{}::{}", module, name));
     }
     match &expr.kind {
@@ -9766,7 +9787,7 @@ fn collect_calls_expr(expr: &Expr, program: &CheckedProject, calls: &mut BTreeSe
                         }
                     }
                 }
-                CallTarget::Builtin(_) | CallTarget::ResultCombinator { .. }
+                CallTarget::Delegate { .. } | CallTarget::Builtin(_) | CallTarget::ResultCombinator { .. }
                 | CallTarget::OptionCombinator { .. } | CallTarget::OptionOkOr { .. }
                 | CallTarget::BuiltinMethod { .. }
                 | CallTarget::IntegerShift(_) | CallTarget::Fma32

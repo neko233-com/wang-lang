@@ -74,6 +74,7 @@ pub use dense_list::{
     DenseListOp, DenseListPlace,
 };
 pub(crate) use dense_list::{collect_dense_lists, DenseLists};
+pub mod delegate;
 pub(crate) mod register;
 mod statement;
 mod store;

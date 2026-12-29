@@ -280,6 +280,10 @@ pub enum Op {
     TaskLaunchWith = 110,
     /// Async/resumable task launch (no token slot; same operands as TaskLaunch).
     TaskLaunchAsync = 111,
+    /// Mint a private current-generation typed delegate handle, not raw MakeFn.
+    MakeDelegate = 112,
+    /// a=dst,b=delegate,c=arity,imm=canonical exact signature + arg base.
+    CallDelegate = 113,
 }
 
 /// 宿主内置（字符串/集合等）静态签名，供验证器检查调用点。
@@ -1560,6 +1564,8 @@ impl Op {
             109 => Op::FinallyEnd,
             110 => Op::TaskLaunchWith,
             111 => Op::TaskLaunchAsync,
+            112 => Op::MakeDelegate,
+            113 => Op::CallDelegate,
             _ => return None,
         })
     }
@@ -1578,6 +1584,7 @@ impl Op {
             Op::CallNative
                 | Op::CallVirtual
                 | Op::CallIndirect
+                | Op::MakeDelegate | Op::CallDelegate
                 | Op::CallBuiltin
                 | Op::Throw
                 | Op::Rethrow
@@ -1714,6 +1721,7 @@ pub enum BytecodeError {
     UnknownNative { method: usize, pc: usize, handle: u32 },
     UnknownField { method: usize, pc: usize, handle: u32 },
     UnknownBuiltin { method: usize, pc: usize, id: u32 },
+    InvalidDelegate { method:usize,pc:usize },
     ReturnTypeMismatch { method: usize, pc: usize },
     HandlerOutOfRange { method: usize, pc: usize },
     BadRetFlag { method: usize, pc: usize },
@@ -1772,6 +1780,8 @@ pub trait VmHost {
         Err(VmError::Native("WBC host does not support scoped owners".into()))
     }
     fn call_native(&mut self, method: MethodHandle, args: &[Value]) -> Result<Value, VmError>;
+    fn make_delegate(&mut self,_method:MethodHandle)->Result<u64,VmError>{Err(VmError::Native("E_DELEGATE_TARGET: host does not support typed delegates".into()))}
+    fn resolve_delegate(&mut self,_handle:u64,_signature:crate::ir::delegate::DelegateSig)->Result<usize,VmError>{Err(VmError::Native("E_DELEGATE_TARGET: host does not support typed delegates".into()))}
     fn new_object(&mut self, ty: TypeHandle) -> Result<u64, VmError>;
     fn get_field(&mut self, object: u64, field: FieldHandle) -> Result<Value, VmError>;
     fn set_field(&mut self, object: u64, field: FieldHandle, value: Value) -> Result<(), VmError>;
@@ -2043,6 +2053,12 @@ pub fn verify_method_types(
             Op::Const32 | Op::NewObj | Op::GetGlobalI32 | Op::GetGlobalI64
             | Op::GetGlobalF64 | Op::GetGlobalRef => reg(ins.a, pc)?,
             Op::MakeFn => reg(ins.a, pc)?,
+            Op::MakeDelegate=>{reg(ins.a,pc)?;if ins.b!=0||ins.c!=0{return Err(BytecodeError::InvalidDelegate{method,pc});}},
+            Op::CallDelegate=>{
+                reg(ins.a,pc)?;reg(ins.b,pc)?;
+                let (_,base)=crate::ir::delegate::DelegateSig::decode_call(ins.imm,ins.c).ok_or(BytecodeError::InvalidDelegate{method,pc})?;
+                if base as usize+ins.c as usize>regs{return Err(BytecodeError::ArgWindowOutOfRange{method,pc});}
+            },
             Op::TaskLaunch | Op::TaskLaunchAsync => {
                 reg(ins.a, pc)?;
                 reg(ins.b, pc)?;
@@ -2472,7 +2488,13 @@ pub fn verify_method_types(
                 }
             }
             Op::NewObj => write(&mut out, ins.a, RegType::Ref),
-            Op::MakeFn => write(&mut out, ins.a, RegType::Ref),
+            Op::MakeFn | Op::MakeDelegate => write(&mut out, ins.a, RegType::Ref),
+            Op::CallDelegate=>{
+                let (signature,base)=crate::ir::delegate::DelegateSig::decode_call(ins.imm,ins.c).ok_or(BytecodeError::InvalidDelegate{method,pc})?;
+                read(&state,ins.b,RegType::Ref,pc)?;
+                for (i,scalar) in signature.params().iter().enumerate(){read(&state,base+i as u8,scalar.register(),pc)?;}
+                if signature.ret().register()!=RegType::Void{write(&mut out,ins.a,signature.ret().register());}
+            },
             Op::TaskLaunch | Op::TaskLaunchAsync => {
                 read(&state, ins.b, RegType::Ref, pc)?;
                 let start = ins.task_base();
@@ -2660,6 +2682,7 @@ pub fn verify_method_types(
                     check(r as u8)?;
                 }
             }
+            Op::CallDelegate=>{check(ins.b)?;let (_,base)=crate::ir::delegate::DelegateSig::decode_call(ins.imm,ins.c).ok_or(BytecodeError::InvalidDelegate{method,pc})?;for r in base as usize..base as usize+ins.c as usize{check(r as u8)?;}},
             Op::CallIndirect => {
                 check(ins.b)?;
                 for r in ins.c as usize..ins.c as usize + ins.imm as usize {
@@ -2787,10 +2810,10 @@ fn writes_reg(ins: Instruction) -> Option<u8> {
         | Op::EqI32 | Op::NeI32 | Op::LtI32 | Op::LeI32 | Op::GtI32 | Op::GeI32
         | Op::LtU32 | Op::LeU32 | Op::GtU32 | Op::GeU32
         | Op::LtU64 | Op::LeU64 | Op::GtU64 | Op::GeU64
-        | Op::NewObj | Op::MakeFn | Op::TaskLaunch | Op::TaskLaunchWith | Op::TaskLaunchAsync
+        | Op::NewObj | Op::MakeFn | Op::MakeDelegate | Op::TaskLaunch | Op::TaskLaunchWith | Op::TaskLaunchAsync
         | Op::GetGlobalI32 | Op::GetGlobalI64 | Op::GetGlobalF64
         | Op::GetGlobalRef | Op::GetField | Op::IsNull
-        | Op::CallLocal | Op::CallNative | Op::CallIndirect | Op::CallBuiltin | Op::CallVirtual
+        | Op::CallLocal | Op::CallNative | Op::CallIndirect | Op::CallDelegate | Op::CallBuiltin | Op::CallVirtual
         | Op::XorI64 | Op::ShlI64 | Op::ShrSI64 | Op::ShrUI64
         | Op::XorI32 | Op::ShlI32 | Op::ShrSI32 | Op::ShrUI32
         | Op::EqRef | Op::NeRef
@@ -5424,6 +5447,21 @@ fn run_body(
             }
             Op::MakeFn => {
                 regs[a] = Value::Ref(ins.imm as u64);
+            }
+            Op::MakeDelegate=>{regs[a]=Value::Ref(host.make_delegate(MethodHandle(ins.imm))?);}
+            Op::CallDelegate=>{
+                let (signature,base)=crate::ir::delegate::DelegateSig::decode_call(ins.imm,ins.c).ok_or_else(||VmError::Native("E_DELEGATE_SIGNATURE: invalid descriptor".into()))?;
+                let target=expect_ref_opt(regs[b])?;
+                let callee=host.resolve_delegate(target,signature)?;
+                let target_code=unit.methods.get(callee).ok_or_else(||VmError::Native("E_DELEGATE_TARGET: code index missing".into()))?;
+                if target_code.sig.params.iter().copied().ne(signature.params().iter().map(|scalar|scalar.register()))||target_code.sig.ret!=signature.ret().register(){return Err(VmError::Native("E_DELEGATE_SIGNATURE: code signature mismatch".into()));}
+                let start=base as usize;
+                let call_args=signature.params().iter().zip(regs[start..start+ins.c as usize].iter().copied()).map(|(scalar,word)|scalar.canonical_word(word).ok_or_else(||VmError::Native("E_DELEGATE_SIGNATURE: noncanonical scalar argument".into()))).collect::<Result<Vec<_>,_>>()?;
+                match run_method(unit,callee,&call_args,host,ctx,method_codes,depth){
+                    Ok(value)=>{if signature.ret().register()!=RegType::Void{regs[a]=signature.ret().canonical_word(value).ok_or_else(||VmError::Native("E_DELEGATE_SIGNATURE: noncanonical scalar result".into()))?;}},
+                    Err(VmError::Thrown(thrown))=>{if dispatch_thrown(mc,pc,thrown,host,&mut regs,&mut pc,&mut pending_unwind,pins){continue;}return Err(VmError::Thrown(thrown));},
+                    Err(error)=>return Err(error),
+                }
             }
             Op::TaskLaunch | Op::TaskLaunchAsync | Op::TaskLaunchWith => {
                 let resumable = ins.op == Op::TaskLaunchAsync;

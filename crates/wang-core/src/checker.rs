@@ -335,6 +335,9 @@ pub enum Res {
         module: usize,
         name: String,
     },
+    /// Runtime-selected, lexically local named scalar callable.
+    DelegateRef { module:usize,name:String,signature:crate::ir::delegate::DelegateSig },
+    DelegateCall { signature:crate::ir::delegate::DelegateSig },
     Extension {
         module: usize,
         name: String,
@@ -866,6 +869,7 @@ struct VarInfo {
     view_origin: Option<ViewOrigin>,
     // Immutable binding holding a direct module function reference.
     fn_ref: Option<(usize, String)>,
+    runtime_delegate:bool,
 }
 
 pub fn check(
@@ -1003,6 +1007,8 @@ fn check_profile(
         ordinary_nominal_bounds: profile == ExecutorProfile::Ordinary || stock_ordinary_branch,
         typed_tasks: Default::default(),
         allow_result_fn_ref: 0,
+        allow_delegate_read:0,
+        runtime_delegate_context:false,
         lambda_counter: 0,
         pending_lambdas: Vec::new(),
         modules,
@@ -1364,6 +1370,8 @@ struct Checker {
     class_specialization: generic_class::ClassSpecialization,
     checking_channel_payload: bool,
     allow_result_fn_ref: usize,
+    allow_delegate_read:usize,
+    runtime_delegate_context:bool,
     lambda_counter: usize,
     pending_lambdas: Vec<String>,
 }
@@ -2461,6 +2469,10 @@ impl Checker {
         self.loop_depth = 0;
         self.in_global_init = false;
         self.async_depth = usize::from(f.is_async);
+        self.allow_delegate_read=0;
+        self.runtime_delegate_context=!f.is_async&&!f.is_extern&&f.type_params.is_empty()&&f.generic_instance.is_none()
+            &&!f.name.starts_with('$')&&f.key==format!("m{}::{}",f.module,f.name)
+            &&f.annotations.iter().all(|annotation|annotation.name=="Test");
         let plain_free = !f.is_async && !f.is_extern && f.type_params.is_empty()
             && f.generic_instance.is_none() && f.annotations.is_empty()
             && f.key == format!("m{}::{}", f.module, f.name);
@@ -2978,7 +2990,7 @@ impl Checker {
             }
             scope.insert(name.to_string(), VarInfo {
                 ty, mutable, packed: None, class_constructor: None, async_view_origin: None,
-                view_origin: None, fn_ref: None,
+                view_origin: None, fn_ref: None, runtime_delegate:false,
             });
         }
     }
@@ -3076,6 +3088,27 @@ impl Checker {
                 if tail.id == expr.id && *span == tail.span)
     }
 
+    fn is_runtime_delegate(&self,expr:&Expr)->bool{
+        matches!(&expr.kind,ExprKind::Ident(name) if self.lookup_local(name).is_some_and(|local|local.runtime_delegate))
+    }
+    fn check_delegate_operand(&mut self,expr:&Expr,expected:Option<&Type>)->Type{
+        if self.is_runtime_delegate(expr){self.allow_delegate_read+=1;let result=self.check_expr(expr,expected);self.allow_delegate_read-=1;result}
+        else{self.check_expr(expr,expected)}
+    }
+    fn mark_delegate_operand(&mut self,expr:&Expr,ty:&Type)->bool{
+        use crate::ir::delegate::DelegateSig;
+        let Some(signature)=DelegateSig::from_type(ty)else{
+            self.error_code(self.current_module,expr.span,"E_DELEGATE_SIGNATURE","runtime delegates require up to four exact primitive scalar parameters and a scalar or void return");return false;};
+        if self.is_runtime_delegate(expr){return true;}
+        match self.resolutions.get(expr.id as usize).cloned(){
+            Some(Res::DelegateRef{signature:existing,..}) if existing==signature=>true,
+            Some(Res::FnRef{module,name}) if self.functions.get(&format!("m{module}::{name}")).and_then(DelegateSig::from_def)==Some(signature)=>{
+                self.set_res(expr.id,Res::DelegateRef{module,name,signature});true
+            },
+            _=>{self.error_code(self.current_module,expr.span,"E_DELEGATE_TARGET","runtime delegates require a concrete synchronous named free Wang function with the exact signature");false},
+        }
+    }
+
     fn check_stmt(&mut self, stmt: &Stmt) {
         match stmt {
             Stmt::Let {
@@ -3103,6 +3136,7 @@ impl Checker {
                         && self.async_depth == 0 && self.result_try_args(init).is_none()
                         && self.is_readonly_generic_local_annotation(annotation)
                 });
+                let runtime_copy=self.is_runtime_delegate(init);
                 let final_ty = if let Some(annotation) = readonly_nominal {
                     self.check_readonly_generic_local(annotation, init)
                 } else {
@@ -3119,7 +3153,7 @@ impl Checker {
                     let inferred = if let Some(args) = self.result_try_args(init) {
                         self.check_result_try(init, args, declared.as_ref())
                     } else {
-                        self.check_expr(init, declared.as_ref())
+                        self.check_delegate_operand(init, declared.as_ref())
                     };
                     settle_literal(declared.unwrap_or(inferred))
                 };
@@ -3163,7 +3197,13 @@ impl Checker {
                     && self.async_views.has_operand_origin(init.id)).then_some(init.id);
                 let view_origin = (final_ty == Type::MemView || final_ty == Type::Bytes)
                     .then(|| self.classify_view_origin(init));
-                let fn_ref = (!*mutable && matches!(final_ty, Type::Fn(..)))
+                let runtime_delegate=matches!(final_ty,Type::Fn(..))&&(*mutable||runtime_copy);
+                if runtime_copy&&!runtime_delegate{self.error_code(self.current_module,*span,"E_DELEGATE_ESCAPE","runtime delegates may only be copied into another exact local binding");}
+                if runtime_delegate{
+                    if !self.runtime_delegate_context||self.in_global_init{self.error_code(self.current_module,*span,"E_DELEGATE_CONTEXT","runtime delegate locals require an ordinary non-effect-annotated synchronous free function");}
+                    self.mark_delegate_operand(init,&final_ty);
+                }
+                let fn_ref = (!runtime_delegate && !*mutable && matches!(final_ty, Type::Fn(..)))
                     .then(|| match self.resolutions.get(init.id as usize) {
                         Some(Res::FnRef { module, name }) => Some((*module, name.clone())),
                         _ => None,
@@ -3175,6 +3215,7 @@ impl Checker {
                     local.async_view_origin = async_view_origin;
                     local.view_origin = view_origin;
                     local.fn_ref = fn_ref;
+                    local.runtime_delegate=runtime_delegate;
                 }
             }
             Stmt::Assign {
@@ -3187,6 +3228,13 @@ impl Checker {
                     return;
                 }
                 let target_ty = self.check_lvalue(target);
+                if self.is_runtime_delegate(target){
+                    if crate::ir::compound(*op).is_some(){self.error_code(self.current_module,*span,"E_DELEGATE_SIGNATURE","runtime delegate assignment is simple assignment only");return;}
+                    let actual=self.check_delegate_operand(value,Some(&target_ty));
+                    if actual!=target_ty{self.error_code(self.current_module,*span,"E_DELEGATE_SIGNATURE","runtime delegate reassignment requires identical scalar signature");}
+                    else{self.mark_delegate_operand(value,&target_ty);}
+                    return;
+                }
                 if let Some(operator) = crate::ir::compound(*op) {
                     self.check_compound_rhs(&target_ty, operator, value, *span);
                     if !target_ty.is_numeric() && target_ty != Type::Str {
@@ -3763,6 +3811,9 @@ impl Checker {
                         return Type::Error;
                     }
                     let ty = local.ty.clone();
+                    if local.runtime_delegate&&self.allow_delegate_read==0{
+                        self.error_code(module,e.span,"E_DELEGATE_ESCAPE","runtime delegate may only be directly called or copied to an exact local binding");return Type::Error;
+                    }
                     let fn_ref = local.fn_ref.clone();
                     if let Some(origin) = local.class_constructor {
                         self.class_equality_origins.insert(e.id, origin);
@@ -5029,6 +5080,15 @@ impl Checker {
                     return direct_call_result(&f);
                 }
             }
+        }
+        if self.is_runtime_delegate(callee){
+            use crate::ir::delegate::DelegateSig;
+            let ExprKind::Ident(name)=&callee.kind else{unreachable!()};
+            let ty=self.lookup_local(name).expect("checked local delegate").ty.clone();self.set_type(callee.id,ty.clone());
+            let Some(signature)=DelegateSig::from_type(&ty)else{self.error_code(module,callee.span,"E_DELEGATE_SIGNATURE","invalid runtime scalar delegate signature");return Type::Error;};
+            if args.len()!=signature.arity() as usize{self.error_code(module,call.span,"E_DELEGATE_SIGNATURE","runtime delegate argument count does not match its signature");return Type::Error;}
+            for (arg,scalar) in args.iter().zip(signature.params()) {self.check_slot_expr(arg,Some(&scalar.ty()));}
+            self.set_res(call.id,Res::DelegateCall{signature});return signature.ret().ty();
         }
         if let Some(result) = self.check_payload_constructor(call, callee, args) {
             return result;

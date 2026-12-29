@@ -334,6 +334,13 @@ fn type_ref_to_reg(ty: &TypeRef) -> RegType {
     }
 }
 
+fn delegate_definition(image:&WangImage,program:Option<&crate::hybrid::program::WbcProgram>,method:MethodHandle)->Option<(crate::ir::delegate::DelegateSig,usize)>{
+    let def=image.method_by_handle(method)?;let signature=crate::ir::delegate::DelegateSig::from_method(def)?;let code=def.code?;
+    let program=program?;let function=program.functions.get(method.0 as usize)?;
+    if function.id!=method.0||function.module!=def.owner.0||function.code_index!=code.method||code.unit!=0||!program.modules.iter().any(|module|module.id==function.module){return None;}
+    Some((signature,code.method as usize))
+}
+
 /// 从镜像派生的验证/运行期符号表：外部方法签名、字段类型、字段名与类型定义解析。
 #[derive(Debug, Clone, Default)]
 pub struct LoadedSymbols {
@@ -520,6 +527,8 @@ fn unpack_handle(handle: u64) -> (u32, u32) {
     (handle as u32, (handle >> 32) as u32)
 }
 
+#[derive(Debug,Clone)]
+struct DelegateTag{namespace:Arc<()>,method:MethodHandle,signature:crate::ir::delegate::DelegateSig}
 #[derive(Debug, Clone)]
 struct HostSlot {
     generation: u32,
@@ -527,6 +536,7 @@ struct HostSlot {
     pinned: bool,
     value: HostValue,
     ty: TypeHandle,
+    delegate:Option<DelegateTag>,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -557,6 +567,7 @@ pub struct HostHandleTable {
     live: usize,
     /// 字符串常量驻留缓存；句柄失效后惰性重建。
     strings: HashMap<String, u64>,
+    delegates:HashMap<(usize,u32),u64>,
     /// Test-only mock registry backing WBC `Mock.*` builtins.
     mocks: HashMap<String, HostValue>,
     owner_frames: Vec<OwnerFrame>,
@@ -597,6 +608,7 @@ impl HostHandleTable {
             slot.pinned = pinned;
             slot.value = value;
             slot.ty = ty;
+            slot.delegate=None;
             return pack_handle(index, slot.generation);
         }
         let index = self.slots.len() as u32;
@@ -606,6 +618,7 @@ impl HostHandleTable {
             pinned,
             value,
             ty,
+            delegate:None,
         });
         pack_handle(index, 1)
     }
@@ -653,14 +666,26 @@ impl HostHandleTable {
     }
 
     pub fn resolve(&self, handle: u64) -> Option<&HostValue> {
-        self.slot(handle).map(|slot| &slot.value)
+        self.slot(handle).filter(|slot|slot.delegate.is_none()).map(|slot| &slot.value)
+    }
+
+    fn intern_delegate(&mut self,namespace:Arc<()>,method:MethodHandle,signature:crate::ir::delegate::DelegateSig)->u64{
+        let key=(Arc::as_ptr(&namespace) as usize,method.0);
+        if let Some(handle)=self.delegates.get(&key).copied(){if self.slot(handle).and_then(|slot|slot.delegate.as_ref()).is_some_and(|tag|Arc::ptr_eq(&tag.namespace,&namespace)&&tag.method==method&&tag.signature==signature){return handle;}}
+        let handle=self.insert_slot(HostValue::Void,TypeHandle(0),false);
+        self.slots[unpack_handle(handle).0 as usize].delegate=Some(DelegateTag{namespace,method,signature});
+        self.delegates.insert(key,handle);handle
+    }
+    fn drain_delegates(&mut self,live:&HashSet<usize>){
+        let stale:Vec<_>=self.delegates.iter().filter(|((namespace,_),_)|!live.contains(namespace)).map(|(_,handle)|*handle).collect();
+        for handle in stale{self.remove(handle);}
     }
 
     /// Remove a slot and transfer ownership of its value to the caller.
     fn take(&mut self, handle: u64) -> Option<HostValue> {
         let (index, generation) = unpack_handle(handle);
         let slot = self.slots.get_mut(index as usize)?;
-        if !slot.occupied || slot.generation != generation {
+        if !slot.occupied || slot.generation != generation || slot.delegate.is_some() {
             return None;
         }
         slot.occupied = false;
@@ -674,7 +699,7 @@ impl HostHandleTable {
 
     /// 返回有效句柄登记时的静态类型。
     pub fn type_of(&self, handle: u64) -> Option<TypeHandle> {
-        self.slot(handle).map(|slot| slot.ty)
+        self.slot(handle).filter(|slot|slot.delegate.is_none()).map(|slot| slot.ty)
     }
 
     fn slot(&self, handle: u64) -> Option<&HostSlot> {
@@ -689,7 +714,7 @@ impl HostHandleTable {
     pub fn resolve_mut(&mut self, handle: u64) -> Option<&mut HostValue> {
         let (index, generation) = unpack_handle(handle);
         let slot = self.slots.get_mut(index as usize)?;
-        if !slot.occupied || slot.generation != generation {
+        if !slot.occupied || slot.generation != generation || slot.delegate.is_some() {
             return None;
         }
         Some(&mut slot.value)
@@ -708,6 +733,7 @@ impl HostHandleTable {
         slot.occupied = false;
         slot.pinned = false;
         slot.value = HostValue::Void;
+        if let Some(tag)=slot.delegate.take(){self.delegates.remove(&(Arc::as_ptr(&tag.namespace) as usize,tag.method.0));}
         self.free.push(index);
         self.live -= 1;
         self.strings.retain(|_, cached| *cached != handle);
@@ -2016,6 +2042,7 @@ impl LoadedLib {
                 }
             }
         }
+        for method in &lib.code.methods{for ins in &method.code{if ins.op==crate::hybrid::bytecode::Op::MakeDelegate&&delegate_definition(&lib.image,lib.program.as_ref(),MethodHandle(ins.imm)).is_none(){return Err(VmModuleError::BadImage("E_DELEGATE_TARGET: invalid typed delegate creation target".into()));}}}
         let symbols = LoadedSymbols::from_image(&lib.image);
         // Reject malformed bytecode before any install/activation. Previously
         // verification only ran on the first call, so a bad candidate could
@@ -3372,6 +3399,20 @@ impl HybridHost<'_> {
 }
 
 impl VmHost for HybridHost<'_> {
+    fn make_delegate(&mut self,method:MethodHandle)->Result<u64,VmError>{
+        let lib=self.lib.ok_or_else(||VmError::Native("E_DELEGATE_TARGET: missing pinned library".into()))?;
+        let namespace=lib.symbols().nominal_namespace.clone();
+        if self.symbols.is_none_or(|symbols|!Arc::ptr_eq(&symbols.nominal_namespace,&namespace)){return Err(VmError::Native("E_DELEGATE_TARGET: mismatched pinned library".into()));}
+        let (signature,_)=delegate_definition(lib.image(),lib.program(),method).ok_or_else(||VmError::Native("E_DELEGATE_TARGET: invalid scalar delegate".into()))?;
+        Ok(self.handles.intern_delegate(namespace,method,signature))
+    }
+    fn resolve_delegate(&mut self,handle:u64,signature:crate::ir::delegate::DelegateSig)->Result<usize,VmError>{
+        let lib=self.lib.ok_or_else(||VmError::Native("E_DELEGATE_TARGET: missing pinned library".into()))?;
+        let tag=self.handles.slot(handle).and_then(|slot|slot.delegate.as_ref()).ok_or_else(||VmError::Native("E_DELEGATE_TARGET: not a current typed delegate handle".into()))?;
+        if !Arc::ptr_eq(&tag.namespace,&lib.symbols().nominal_namespace)||self.symbols.is_none_or(|symbols|!Arc::ptr_eq(&symbols.nominal_namespace,&tag.namespace)){return Err(VmError::Native("E_DELEGATE_TARGET: stale delegate generation".into()));}
+        let (actual,code)=delegate_definition(lib.image(),lib.program(),tag.method).ok_or_else(||VmError::Native("E_DELEGATE_TARGET: delegate target missing".into()))?;
+        if tag.signature!=signature||actual!=signature{return Err(VmError::Native("E_DELEGATE_SIGNATURE: delegate signature mismatch".into()));}Ok(code)
+    }
     fn task_outcome_kind(&self, method: u64) -> Option<TaskOutcomeKind> {
         let key = MethodHandle(u32::try_from(method).ok()?);
         self.symbols?.method_outcomes.get(&key).copied()
@@ -7864,6 +7905,8 @@ impl HybridRegistry {
                 .map(|(id, lib)| (*id, lib.generation()))
                 .collect();
             self.globals.retain(|key, _| live.contains(key));
+            let namespaces=self.libs.values().map(|lib|Arc::as_ptr(&lib.symbols().nominal_namespace) as usize).collect();
+            self.handles.drain_delegates(&namespaces);
         }
     }
 
@@ -8429,6 +8472,34 @@ mod tests {
         assert_eq!(host.get_field(obj,field(first.id,"signed")).unwrap(),BcValue::I64(i64::MIN));
         assert_eq!(host.get_field(obj,field(first.id,"tail")).unwrap(),BcValue::I64(-1));
         assert!(host.get_field(obj,field(other,"signed")).is_err());
+    }
+
+    #[test]
+    fn runtime_delegate_private_handles_reject_raw_wrong_signature_and_stale_image(){
+        use crate::ir::delegate::DelegateSig;
+        let (bytes,_,_)=demo_lib();let old=LoadedLib::decode(&bytes).unwrap();let next=LoadedLib::decode(&bytes).unwrap();
+        let method=old.image().methods.iter().find(|method|method.name=="add").unwrap();let method_id=method.handle;let signature=DelegateSig::from_method(method).unwrap();
+        let wrong=DelegateSig::from_type(&crate::types::Type::Fn(vec![crate::types::Type::UInt(crate::types::UIntTy::U64);2],Box::new(crate::types::Type::UInt(crate::types::UIntTy::U64)))).unwrap();
+        let mut handles=HostHandleTable::new();let handle;
+        {
+            let mut host=HybridHost::new(&mut handles,None,Some(old.symbols())).with_lib(&old);
+            handle=host.make_delegate(method_id).unwrap();
+            assert_eq!(host.resolve_delegate(handle,signature).unwrap(),method.code.unwrap().method as usize);
+            assert!(format!("{:?}",host.resolve_delegate(handle,wrong).unwrap_err()).contains("signature"));
+            assert!(host.resolve_delegate(u64::from(method_id.0),signature).is_err());
+            for _ in 0..64{assert_eq!(host.make_delegate(method_id).unwrap(),handle);}
+        }
+        assert_eq!(handles.live(),1);assert!(handles.resolve(handle).is_none());assert!(handles.resolve_mut(handle).is_none());
+        {
+            let mut host=HybridHost::new(&mut handles,None,Some(next.symbols())).with_lib(&next);
+            assert!(format!("{:?}",host.resolve_delegate(handle,signature).unwrap_err()).contains("stale"));
+        }
+        assert!(handles.remove(handle));
+        {
+            let mut host=HybridHost::new(&mut handles,None,Some(old.symbols())).with_lib(&old);
+            let replacement=host.make_delegate(method_id).unwrap();assert_ne!(handle,replacement);assert!(host.resolve_delegate(handle,signature).is_err());
+        }
+        let live=HashSet::new();handles.drain_delegates(&live);assert_eq!(handles.live(),0);
     }
 
     fn demo_lib() -> (Vec<u8>, String, String) {
