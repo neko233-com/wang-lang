@@ -130,3 +130,5 @@ unavailable. Frozen CLI SHA-256
 archive `9bda5bfc1e5182466f9e6c549024d1f9ea379581528a81cf1ae3f8aca7ab0292`.
 Run `WANG_TLS_TEST_WANG=/absolute/path/to/wang crates/wang-tls-runtime/run-raw-proof.sh`.
 No portable TLS or production guarantee.
+
+Frozen raw follow-up: WBC wrapper explicitly failed TLS/H2/H3 capability, unsupported aarch64 Linux musl native lowering explicitly rejected. Actual raw C static ELF SHA-256 `b087bd8a7f3929fb18e4bd6bfe3e01e22dab1b490a3b4e5604a5e79db6529428`, native config ELF `b55b892cfc3efda62c82153d7e92a98cc83393142266fc3ed784157deb6d3392`. The exact public MySQL tls child a separate protocol-level [actual TLS-only MariaDB receipt](libraries.md) uses this raw client.

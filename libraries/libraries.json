@@ -364,9 +364,9 @@
       "tag": null,
       "status": "partial",
       "aot": "partial",
-      "tests": 13,
-      "description": "Bounded local native-password MySQL prepared DML/transaction, typed SELECT exact integer/UTF8/DECIMAL/raw BLOB/NULL; actual MariaDB11 VM/native, no Oracle modern auth/TLS/general types",
-      "published_main": "fcc01ba823f7bb498413afe1b55e785828f21a7a",
+      "tests": 14,
+      "description": "Root bounded local native-password typed prepared DML/SELECT raw BLOB/DECIMAL/int/UTF8, optional same-repo verified native TLS1.3 SSLRequest child actual MariaDB11 x64 client; root TLS-free, no modern Oracle/other platforms",
+      "published_main": "af0be60a5d17c67b7bbae1f50db364ef97c73a4f",
       "local_only": false
     },
     {

@@ -30,6 +30,15 @@ if env -u WANG_TLS_STATIC_ARCHIVE -u WANG_TLS_UNWIND_ARCHIVE "$wang" build-bin T
 grep -F WANG_TLS_STATIC_ARCHIVE missing.log
 if "$wang" run TlsRawConfigProbe.wang > vm.log 2>&1; then exit 1; fi
 grep -F 'VM is unavailable' vm.log
+printf 'fn main() { Io.Println(Net.TlsRawClientConfig(Bytes.New(1))); }\n' > RawUnavailable.wang
+if "$wang" build-bin RawUnavailable.wang --backend vm -o wbc > wbc.log 2>&1; then
+ if wbc/RawUnavailable > wbc.log 2>&1; then exit 1; fi
+ grep -F 'VM/WBC is unavailable' wbc.log
+else
+ grep -F Net.TlsRawClientConfig wbc.log
+fi
+if "$wang" build-bin RawUnavailable.wang --backend native --target aarch64-unknown-linux-musl -o unsupported > unsupported.log 2>&1; then exit 1; fi
+grep -F 'native raw TLS currently requires x86_64-unknown-linux-musl' unsupported.log
 WANG_TLS_STATIC_ARCHIVE="$archive" WANG_TLS_UNWIND_ARCHIVE="$unwind" "$wang" build-bin TlsRawConfigProbe.wang --backend native --no-plugins --target x86_64-unknown-linux-musl -o run/native
 docker --context kiri run --rm --pull never --platform linux/amd64 --network none --memory 128m --cpus 1 \
  -v "$scratch/run:/proof:ro" --workdir /proof --entrypoint /proof/raw-proof blackengine-kiri-linux:local

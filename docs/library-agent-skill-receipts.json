@@ -35,15 +35,27 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "a9a4eeefa9b61045b2c0c2323e9e574d94d0a432",
+      "verified_remote_head": "464f9b69493947c60fa78052114ff968a860ad7e",
       "status": "published",
-      "source_revision": "fcc01ba823f7bb498413afe1b55e785828f21a7a",
-      "skill_commit": "a9a4eeefa9b61045b2c0c2323e9e574d94d0a432",
+      "source_revision": "11b78a1fd8c7b7333ca4be93c431636458b8c621",
+      "skill_commit": "464f9b69493947c60fa78052114ff968a860ad7e",
       "skill_path": ".agents/skills/wang-mysql/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": true,
       "agent_commit": "da8e09a63d65c5920e32e5ec51a8ae6fbbbe018f",
-      "updated_skill_only": true
+      "updated_skill_only": true,
+      "subpackage_skills": [
+        {
+          "package": "wang-mysql-tls",
+          "subdir": "tls",
+          "skill_path": "tls/.agents/skills/wang-mysql-tls/SKILL.md",
+          "agent_path": "tls/AGENTS.md",
+          "source_revision": "af0be60a5d17c67b7bbae1f50db364ef97c73a4f",
+          "skill_commit": "11b78a1fd8c7b7333ca4be93c431636458b8c621",
+          "verification": "actual cold same-snapshot v3 root+tls lock strict consumer native Linux x64, TLS-required MariaDB11.8.10 private Kiri network, TLSv1.3, wrong CA/name/password, 10 fresh sessions, independent plaintext rejection and committed typed row; no VM/WBC/other native target",
+          "reproducibility": "exact --reachable source, one child alias install resolves both same-source rows, raw native core 96b4a7a7 or later"
+        }
+      ]
     },
     {
       "repository": "neko233-com/wang-cache",
