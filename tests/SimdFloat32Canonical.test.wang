@@ -17,7 +17,7 @@ fn separate(a: float32x4, b: float32x4, c: float32x4) -> float32x4 {
     return Simd.AddFloat32Canonical(Simd.MulFloat32Canonical(a, b), c);
 }
 
-fn write_word(data: bytes, start: int32, word: uint32) {
+fn write_word(var data: bytes, start: int32, word: uint32) {
     data[start] = (word % 256) as int32;
     data[start + 1] = (word / 256 % 256) as int32;
     data[start + 2] = (word / 65536 % 256) as int32;

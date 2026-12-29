@@ -65,6 +65,7 @@ def grouped_recheck(data, selection):
             coverage.setdefault(path, []).append(row["id"])
     cargo={}
     wang=[]
+    entry_fixtures=[]
     scripts=[]
     deferred=[]
     for path, domains in sorted(coverage.items()):
@@ -77,8 +78,13 @@ def grouped_recheck(data, selection):
         match=re.fullmatch(r"crates/(wang-[a-z0-9-]+)/tests/([A-Za-z0-9_]+)\.rs",path)
         if match:
             cargo.setdefault(match[1], []).append({**entry,"target":match[2]})
-        elif path.endswith(".test.wang"):
-            wang.append(entry)
+        elif path.endswith(".wang"):
+            # Filename suffix alone is not discovery: old main-only
+            # .test.wang probes require their explicit entry/receipt driver.
+            if re.search(r"(?m)^\s*@Test\b",(ROOT/path).read_text()):
+                wang.append(entry)
+            else:
+                entry_fixtures.append(entry)
         elif path.endswith((".ps1",".py")):
             scripts.append(entry)
         else:
@@ -92,8 +98,9 @@ def grouped_recheck(data, selection):
         commands.append({"package":package,"argv":args,"targets":targets})
     return {"selection":selection,"domains":[r["id"] for r in selected],
             "uniqueEntryPoints":len(coverage),"cargoGroups":commands,
-            "wangSuites":wang,"manualPlatformScripts":scripts,"deferredBroadTargets":deferred,
+            "wangSuites":wang,"entryFixtures":entry_fixtures,"manualPlatformScripts":scripts,"deferredBroadTargets":deferred,
             "wangInvocation":"Use the exact verified compiler: test PATH --strict -j 1; add --wbc or --native for independent backends. No fallback or unsupported result counts as pass.",
+            "entryInvocation":"Standalone main probes require their explicit entry/receipt driver and known arguments. Never run an empty wang test on a main-only fixture.",
             "executionPolicy":"Planning only. This deduplicated review is a targeted batch, not another full gate. Do not repeat it after the one-shot stable gate; cfg/host exclusions and zero-test outcomes are not passes. No script is auto-run.",
             "signedOffCurrentCandidate":None}
 
@@ -124,7 +131,7 @@ def markdown(data):
             "python3 scripts/final-candidate-plan.py --recheck-plan ready",
             "python3 scripts/final-candidate-plan.py --candidate EXACT_COMMIT --compiler /path/to/wang --compiler-sha256 EXACT_SHA256",
             "```","",
-            "Without explicit candidate inputs, only validate the 21-domain map, exact tracked test paths and readiness counts. --recheck-plan ready (or all) emits a deduplicated targeted review selection grouped by Cargo package, Wang fixture, manual platform script and deferred broad target. It does not execute or replace the frozen full gate; zero-test/cfg exclusions are not passes. With all three inputs, fail closed unless the checkout is clean and HEAD/compiler bytes exactly match; this preflight does not prove the compiler was built from the commit. A separately generated Windows stable result may be supplied via `--windows-receipt`, validating receipt identity and matched cases only. Never counts any domain as signed or runs a suite, GitHub Action, remote deployment, new download, or cleanup; the caller separately schedules the single frozen gate sequence after features close.",
+            "Without explicit candidate inputs, only validate the 21-domain map, exact tracked test paths and readiness counts. --recheck-plan ready (or all) emits a deduplicated targeted review selection grouped by Cargo package, annotated Wang suite, standalone main probe, manual platform script and deferred broad target. It does not execute or replace the frozen full gate; zero-test/cfg exclusions are not passes. With all three inputs, fail closed unless the checkout is clean and HEAD/compiler bytes exactly match; this preflight does not prove the compiler was built from the commit. A separately generated Windows stable result may be supplied via `--windows-receipt`, validating receipt identity and matched cases only. Never counts any domain as signed or runs a suite, GitHub Action, remote deployment, new download, or cleanup; the caller separately schedules the single frozen gate sequence after features close.",
             ""]
     return "\n".join(out)
 

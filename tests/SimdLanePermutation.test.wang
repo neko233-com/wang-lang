@@ -22,7 +22,7 @@ fn print_int(v: int32x4, a: int32, b: int32, c: int32, d: int32) {
     show_i(Simd.Lane(v, 3), d);
 }
 
-fn write_word(data: bytes, start: int32, word: uint32) {
+fn write_word(var data: bytes, start: int32, word: uint32) {
     data[start] = (word % 256) as int32;
     data[start + 1] = (word / 256 % 256) as int32;
     data[start + 2] = (word / 65536 % 256) as int32;

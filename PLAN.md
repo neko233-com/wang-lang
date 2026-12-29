@@ -10,13 +10,13 @@
 4. **目录与验证分开记录。** 2026-12-27 历史内置包 34 项均为 implemented，该次逐包 VM / native / WBC 各 350 项通过，见[审计表](docs/builtin-package-audit.md)。当前 35 项注册（另有 d9bab37d 可选 partial tlsraw，非此前全量证据）。外部库作为独立仓库验收。
 5. **最近已落地的新能力不在旧计划中：** 原生 trap 位置可移植（`7d7f4a07`）、有界桌面文件操作/深路径/并行 HTTP 包导入/`wang-fetch`/Zlib 与 JsonWire 数字处理（`2dc64018`）、Linux glibc dlopen 链接修正（`bd2822e5`）。锁的原子发布及冲突守卫已在 `afd2521e` 落地；私有 Git 鉴权、manifest/锁校验的完整拒绝与回滚仍单独验收。
 
-6. **最新独立阶段与证据索引：** `f3247b22` 固化[最终候选 21 P0 矩阵](docs/final-candidate-matrix.md)及只读脚本（7 个领域可优先进入同候选复审、14 个仍有实施缺口，非 7/21 完成）。`6b260480` 解除最后 SoA 持久借用逃逸，34 个内置包显式 strict import 全通过；`57455f8c` 受限对齐混合宽度值记录；`c7d6ba01` 受限宽标量多 await 真挂起；`a1e0a916` 显式可达历史分支快照；`ff66de5f` / `31984c20` 原生 Linux x64 musl 独立可选 H2C / TLS1.3 ALPN H2 实跑；`719fa20b` 真实 WBC 测试入口、`75b8338f` 局部标量捕获闭包、`ec92720d` 受限热 schema DAG、`3fd4e214` 显式大资产读取，`79351c35` 原始窗口与 `1a4ce97f` 实际 Win64 COFF 防陈旧；`77ad0c48` / `0af1d295` 受限热集合与跨模块身份，`bb76d1d6` 严格签名热更新，`48d8ade9` WNGR2 有界递归快照；`04dbe12a` 完成感知 Once，`6bcff4ed` / `1bdac1c8` 普通集合方法，`45c41543` Agent 上下文复用受检图。范围、失败拒绝及剩余条件见下方对应行；外部生态和网关独立接受，不将源解释器 `--service`、可选 native 传输或单机样例当作通用生产网络/运行时签收。
+6. **最新独立阶段与证据索引：** `f3247b22` 固化[最终候选 21 P0 矩阵](docs/final-candidate-matrix.md)及只读脚本（历史 7 项复审候选；本轮查明 hosted AOT SIMD 缺口，当前 6 个领域可优先复审、15 个实施缺口，非 6/21 完成）。`6b260480` 解除最后 SoA 持久借用逃逸，34 个内置包显式 strict import 全通过；`57455f8c` 受限对齐混合宽度值记录；`c7d6ba01` 受限宽标量多 await 真挂起；`a1e0a916` 显式可达历史分支快照；`ff66de5f` / `31984c20` 原生 Linux x64 musl 独立可选 H2C / TLS1.3 ALPN H2 实跑；`719fa20b` 真实 WBC 测试入口、`75b8338f` 局部标量捕获闭包、`ec92720d` 受限热 schema DAG、`3fd4e214` 显式大资产读取，`79351c35` 原始窗口与 `1a4ce97f` 实际 Win64 COFF 防陈旧；`77ad0c48` / `0af1d295` 受限热集合与跨模块身份，`bb76d1d6` 严格签名热更新，`48d8ade9` WNGR2 有界递归快照；`04dbe12a` 完成感知 Once，`6bcff4ed` / `1bdac1c8` 普通集合方法，`45c41543` Agent 上下文复用受检图。范围、失败拒绝及剩余条件见下方对应行；外部生态和网关独立接受，不将源解释器 `--service`、可选 native 传输或单机样例当作通用生产网络/运行时签收。
 
 ### 0.1 当前进度与验收口径
 
 | 量表 | 分母 / 计算方式 | 当前证据状态 |
 |---|---|---|
-| 语言必要契约 | [基础契约](docs/foundation.md) 21 个 P0 领域；只计完成全部退出条件且有当前证据的领域，N/21 × 100%。 | [只读矩阵](docs/final-candidate-matrix.md)：21 项中 7 项可优先进入逐领域复审、14 项仍有明确实施缺口。当前同一冻结候选的签收数为未核实（null），百分比不可据此计算。 |
+| 语言必要契约 | [基础契约](docs/foundation.md) 21 个 P0 领域；只计完成全部退出条件且有当前证据的领域，N/21 × 100%。 | [只读矩阵](docs/final-candidate-matrix.md)：21 项中 6 项可优先进入逐领域复审、15 项仍有明确实施缺口（SIMD 实查 hosted AOT 仅 Win64 guard，新增缺口）。当前同一冻结候选的签收数为未核实（null），百分比不可据此计算。 |
 | 加分契约 | 3 个 P1 领域独立统计，不阻塞 P0。 | 保留已有局部证据；不增加语言必要契约分子。 |
 | 主验与跨平台阶段 | 当前用户约定 Win x64 主验、Linux x64 跨平台验收，两条分别记账；以同一冻结候选的实跑全部门禁为通过（分别 0/1 或 1/1，合计 P/2 × 100%）。 | 当前冻结候选完整平台门禁 0/2 有签收记录；历史 Windows 与 Linux x64/Kiri 定向证据各绑定原提交。Mac arm64、NEKO233 Windows GUI/Dev adapter 定向实跑单独记，不替代两条语言全量验收。 |
 | 定向功能验证 | 对每个阶段公布精确提交、测试选择、实跑平台/后端、通过/失败/unsupported 与未覆盖边界。 | 详见各阶段及证据链接；不同范围的通过数不相加计算语言完成率。 |
@@ -100,6 +100,7 @@
 - [x] `129d0d4b`：有界资源虚拟路径/GUID 配对索引，接受精确 32/36 十六进制形式、归一化 32 小写、拒绝 nil/重复/路径冲突，保留原始位置并二分查找；VM/native 各 15/15，实际 CLI VM/WBC/native 1/1；不读取磁盘，不生成 GUID，不宣称 TB 实盘或跨页唯一（[文件规范](docs/fs.md)）。
 - [x] `3fd4e214` 独立 8 MiB 限额完整资产读取（旧 1 MiB 不扩容）；新增原始 `fs.read_byte_range` 非负 int64 偏移、最多 1 MiB、检查溢出及 held-file 路径权限、错误返回稳定完整名称、成功无 JSON/hex；实际 Mac strict VM/WBC/native、WBC import-only、malformed gate 1/1、Linux x64 静态原生通过，>32 位稀疏逻辑 4 GiB 实际 4 KiB。Win64 初次跨主机 PE 真实失败（Types 源标记过期），修复后同一源范围在 NEKO233 两条原生夹具均 exit0；仅小偏移与 1.05 MiB 输入，非 Win64 全量、超 32 位偏移或 WBC/VM 签收。所有宿主 Win64 链接拒绝过期 Types 对象。无跨调用快照、TB 实盘或零拷贝性能签收（[文件规范](docs/fs.md)）。
 - [x] `086617a9` 可恢复持有源的同目录 no-replace rename：Windows x64 默认原生、本地固定 NTFS、write/delete/traverse、源与祖先身份及目标不存在守卫；NEKO233 实际 same-parent/nested cwd/race/negative 通过，Mac 明确 Unsupported 1/1；source VM/WBC/POSIX、跨目录、跨卷、目录移动均拒绝，不以覆盖/copy-delete 回退，非持久事务签收（[文件规范](docs/fs.md)）。
+- [x] `74698fc1` / `4fdf71a0` 持有普通文件二进制 reader，按同一已准入描述符的 size/raw window/close，受限令牌、权限撤销/根变化/失效拒绝；Mac strict VM/WBC/native 与 NEKO233 实际 Win64 生命周期夹具通过，Linux 原生确证仍待，不作事务快照或跨线程签收（[FS](docs/fs.md)）。
 
 ### 2.2 包与依赖
 
@@ -140,10 +141,12 @@
 
 ### 2.5 验收门禁
 
-- [x] `f3247b22` 只读 [21 P0 最终矩阵](docs/final-candidate-matrix.md)：所有领域与实际 tracked 测试入口对应，7 项优先复审、14 项仍有实施缺口；`python3 scripts/final-candidate-plan.py --check-markdown` 可验证，给定精确 commit/CLI SHA 且干净源码才判 frozen preflight。Windows 已有单次 `verify-main.ps1 -Stable`，Linux Kiri 离线工具链/资源上限与结构化收据仍需预检，不把规划脚本当作执行结果。
+- [x] `f3247b22` 只读 [21 P0 最终矩阵](docs/final-candidate-matrix.md)：所有领域与实际 tracked 测试入口对应，当前 6 项优先复审、15 项仍有实施缺口；main-only 夹具与 @Test suite 分列，禁止空测试冒充签收；`python3 scripts/final-candidate-plan.py --check-markdown` 可验证，给定精确 commit/CLI SHA 且干净源码才判 frozen preflight。Windows 已有单次 `verify-main.ps1 -Stable`，Linux Kiri 离线工具链/资源上限与结构化收据仍需预检，不把规划脚本当作执行结果。
 - [x] 10,000 帧纯整数独立 oracle：逐帧状态与 rolling 摘要、最终 state=192/digest=18430，注入首帧/第 2500/末帧偏差精确定位；Mac strict source check、source VM/WBC/native 各 2/2。最终矩阵新增只读 `--recheck-plan ready|all`，按 Cargo package 去重并分隔 Wang 夹具、平台脚本和延后的全量目标；仍需同候选 Windows x64/Linux x64 实跑，不把局部结果计入签收。
 - [x] 复用旧 UTF8 Windows corpus 与独立 298 字节 golden，新增 POSIX 有界验收脚本：Mac strict、source VM/WBC/native 各 24/24（1 精确输出、23 应拒绝），组合字符、NUL、ZWJ、UTF-8 相对字节位置和边界，首分歧字节诊断；Linux x64 Kiri 忙暂缓，同候选 Windows/Linux 仍未签收（[UTF-8 门禁](docs/utf8.md)）。
 - [x] 复用旧 IEEE28+有符号最小值 golden 与三个已有小型 FMA/固定归约/整数回绕及失败任务测试组，新增 POSIX 有界验收脚本；Mac 四文件 strict、source VM/WBC/native 各14/14，零 unsupported，golden 输出 29 行精确。同冻结 Windows/Linux 及全数值回归仍待（[数值验收](docs/binary-float.md)）。
+- [x] 五个旧 SIMD main 夹具 strict 所有权修复：3 个显式 var bytes、2 个独立新建 marker scratch 验实参求值及直接同拥有者读写验尾部/防护字节；Mac source VM/WBC 各5/5，NEKO233 默认 Win64 真实5个 PE逐字节输出一致且重复交叉生成哈希5/5。Mac hosted native 明确 0 passed/5 unsupported，Linux hosted 同 Win64-only guard；SIMD 迁回 implementation-gap、不是已完成契约下降（[SIMD 定向收据](docs/simd-portable-verification.md)）。
+- [ ] Hosted native SIMD 完成 tail/canonical/raw/permutation/int32-word 精确 lowering、64位字节载体 ABI、越界/拒绝、float/lane 语义；保留类型、所有权和不支持 fallible 帧守卫，Linux x64 对拍后再复审。
 - [ ] 冻结候选上的完整 VM/native/WBC 对拍（正例、边界、拒绝、恢复），各平台分别留证；不为单平台结果冒充全平台。
 - [ ] 长稳与性能：解析/装载变异输入、并发取消、热更回滚、服务长跑、固定输入回放；记录吞吐/延迟/峰值/产物大小。
 - [ ] 文档、规格、测试与实现同步；发布资产/安装脚本/校验和/许可证一致，禁止覆盖历史资产。

@@ -1,22 +1,22 @@
-class TailOrder {
-    step: int32;
+// Eager operand order and caller-owned buffer updates are proved separately.
+// Marker buffers are freshly owned scratch, never returned borrowed aliases.
+var step: int32 = 0;
+
+fn buffer_arg(tag: int32, size: int32) -> bytes {
+    AssertEq(step, tag);
+    step += 1;
+    return Bytes.New(size);
 }
 
-fn buffer_arg(state: TailOrder, tag: int32, value: bytes) -> bytes {
-    AssertEq(state.step, tag);
-    state.step += 1;
+fn scalar_arg(tag: int32, value: int32) -> int32 {
+    AssertEq(step, tag);
+    step += 1;
     return value;
 }
 
-fn scalar_arg(state: TailOrder, tag: int32, value: int32) -> int32 {
-    AssertEq(state.step, tag);
-    state.step += 1;
-    return value;
-}
-
-fn vector_arg(state: TailOrder, tag: int32, value: float32x4) -> float32x4 {
-    AssertEq(state.step, tag);
-    state.step += 1;
+fn vector_arg(tag: int32, value: float32x4) -> float32x4 {
+    AssertEq(step, tag);
+    step += 1;
     return value;
 }
 
@@ -36,7 +36,7 @@ fn exercise_tail(count: int32) {
     const dest = Bytes.New(21);
     const exact = Bytes.New(3 + length);
     const unpack = Bytes.New(17);
-    const state = new TailOrder { step: 0 };
+    step = 0;
     source[0] = 204;
     exact[2] = 119;
     for i in 0..length {
@@ -46,18 +46,21 @@ fn exercise_tail(count: int32) {
         dest[i] = 165;
     }
 
-    const v = Simd.LoadFloat32Tail(
-    buffer_arg(state, 0, source), scalar_arg(state, 1, 1), scalar_arg(state, 2, count)
+    const ordered = Simd.LoadFloat32Tail(
+    buffer_arg(0, 1 + length), scalar_arg(1, 1), scalar_arg(2, count)
     );
+    AssertEq(Math.Float32ToBits(Simd.LaneFloat32(ordered, 0)), 0);
+    const v = Simd.LoadFloat32Tail(source, 1, count);
     if (length != 0) {
         source[1] = 199;
     }
     Simd.StoreFloat32Tail(
-    buffer_arg(state, 3, dest), scalar_arg(state, 4, 3), scalar_arg(state, 5, count), vector_arg(state, 6, v)
+    buffer_arg(3, 21), scalar_arg(4, 3), scalar_arg(5, count), vector_arg(6, v)
     );
+    Simd.StoreFloat32Tail(dest, 3, count, v);
     Simd.StoreFloat32Tail(exact, 3, count, v);
     Simd.StoreFloat32(unpack, 1, v);
-    AssertEq(state.step, 7);
+    AssertEq(step, 7);
     AssertEq(source[0], 204);
     AssertEq(exact[2], 119);
     for i in 0..21 {

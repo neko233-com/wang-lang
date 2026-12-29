@@ -1,19 +1,19 @@
-class OperandOrder {
-    trace: int32;
+// Eager operand order uses fresh marker scratch; direct packet operations
+// separately prove original source bytes, same-owner writes and guard bytes.
+var trace: int32 = 0;
+
+fn mark_buffer(id: int32, size: int32) -> bytes {
+    trace = trace * 10 + id;
+    return Bytes.New(size);
 }
 
-fn mark_buffer(state: OperandOrder, id: int32, value: bytes) -> bytes {
-    state.trace = state.trace * 10 + id;
+fn mark_int(id: int32, value: int32) -> int32 {
+    trace = trace * 10 + id;
     return value;
 }
 
-fn mark_int(state: OperandOrder, id: int32, value: int32) -> int32 {
-    state.trace = state.trace * 10 + id;
-    return value;
-}
-
-fn mark_lanes(state: OperandOrder, id: int32, value: int32x4) -> int32x4 {
-    state.trace = state.trace * 10 + id;
+fn mark_lanes(id: int32, value: int32x4) -> int32x4 {
+    trace = trace * 10 + id;
     return value;
 }
 
@@ -24,15 +24,18 @@ fn clamp_packet(count: int32, incoming: string, result: string, loaded: int32x4,
     const output = Crypto.HexDecodeBytes(result);
     var base: int32 = 1;
     if (count == 0) { base = packet.Len(); }
-    const state = new OperandOrder { trace: 0 };
-    const lanes = Simd.LoadInt32Tail(mark_buffer(state, 1, packet),
-    mark_int(state, 2, base), mark_int(state, 3, count));
+    trace = 0;
+    const ordered = Simd.LoadInt32Tail(mark_buffer(1, packet.Len()),
+    mark_int(2, base), mark_int(3, count));
+    Assert(ordered == Simd.Int32x4(0, 0, 0, 0));
+    const lanes = Simd.LoadInt32Tail(packet, base, count);
     Assert(lanes == loaded);
 
     const bounded = Simd.ClampInt32(lanes, Simd.Int32x4(-7, -2, -3, 0), Simd.Int32x4(7, -1, 11, 123));
-    Simd.StoreInt32Tail(mark_buffer(state, 4, output), mark_int(state, 5, base),
-    mark_int(state, 6, count), mark_lanes(state, 7, bounded));
-    AssertEq(state.trace, 1234567);
+    Simd.StoreInt32Tail(mark_buffer(4, output.Len()), mark_int(5, base),
+    mark_int(6, count), mark_lanes(7, bounded));
+    Simd.StoreInt32Tail(output, base, count, bounded);
+    AssertEq(trace, 1234567);
     AssertEq(Crypto.HexEncode(packet), incoming);
     AssertEq(Crypto.HexEncode(output), expected);
     Io.Println(Crypto.HexEncode(output));

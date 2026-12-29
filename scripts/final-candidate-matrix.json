@@ -196,7 +196,7 @@
     {
       "id": "runtime",
       "status": "implementation-gap",
-      "evidence": "Shared stdlib/pruning and incremental host capability stages; opt-in raw file range 79351c35, stale Win64 asset refusal/actual focused repair 1a4ce97f, native H2/H3 and raw TLS scoped gates, 35 registered builtins (34 prior implemented + tlsraw partial d9bab37d); conditional Map 6bcff4ed and Set/Queue 1bdac1c8 actual Mac three lanes.",
+      "evidence": "Shared stdlib/pruning and incremental host capability stages; opt-in raw file range 79351c35, stale Win64 asset refusal/actual focused repair 1a4ce97f, native H2/H3 and raw TLS scoped gates, 35 registered builtins (34 prior implemented + tlsraw partial d9bab37d); conditional Map 6bcff4ed and Set/Queue 1bdac1c8 actual Mac three lanes. Checked held regular binary reader 74698fc1, same-descriptor raw windows/size and revocation/stale/cap; actual Mac strict VM/WBC/native and NEKO233 Win64 probe 4fdf71a0, no Linux executed exact held fixture.",
       "gap": "Common strings/containers/tasks/errors runtime and module-specific native/VM/WBC parity still contain separate implementations; full WBC builtins and unsupported reports needed.",
       "paths": [
         "crates/wang-core/tests/module_policy_artifact.rs",
@@ -207,7 +207,8 @@
         "crates/wang-cli/tests/wbc_examples_corpus.rs",
         "tests/ConditionalMap.test.wang",
         "tests/SetQueueBulk.test.wang",
-        "crates/wang-core/stdlib/tests/TlsRaw.test.wang"
+        "crates/wang-core/stdlib/tests/TlsRaw.test.wang",
+        "tests/fixtures/HeldByteReaderProbe.wang"
       ]
     },
     {
@@ -266,7 +267,7 @@
     {
       "id": "modules",
       "status": "implementation-gap",
-      "evidence": "Pinned Git root/subpackages, paths, semver selection, local graph why, secure HTTPS fixture and pruning support; explicit reachable historical snapshot a1e0a916 and peer exact compatible lock convergence. Agent context-batch single checked local graph 45c41543 is not a persistent/cross-package index. Explicit cold multi-source root/member all-pinned acquisition cc71171a, real HTTPS fixture3/3 and public Redis/jobs cold→offline strict/native/VM consumer b55b8884; no implicit cross-source acquisition or general solver.",
+      "evidence": "Pinned Git root/subpackages, paths, semver selection, local graph why, secure HTTPS fixture and pruning support; explicit reachable historical snapshot a1e0a916 and peer exact compatible lock convergence. Agent context-batch single checked local graph 45c41543 is not a persistent/cross-package index. Explicit cold multi-source root/member all-pinned acquisition cc71171a, real HTTPS fixture3/3 and public Redis/jobs cold→offline strict/native/VM consumer b55b8884; no implicit cross-source acquisition or general solver. Explicit root-only v3 pinned package opt-in 12169475, no implicit remote solve.",
       "gap": "General transitive/monorepo conflict and offline lock restoration on both hosts; private Windows ACL/enterprise Git and consumed-package artifact isolation pending.",
       "paths": [
         "crates/wang-core/tests/ambiguous_git_lock.rs",
@@ -321,9 +322,9 @@
     },
     {
       "id": "simd",
-      "status": "ready-for-domain-recheck",
-      "evidence": "Scalar tails, float raw/canonical bits, masks, extrema, stable reductions and layout probes historically verified.",
-      "gap": "Same-source goldens and lane/tail no-overrun on actual final native host platforms; no FFI/task or changed float environment extrapolation.",
+      "status": "implementation-gap",
+      "evidence": "Scalar tails, float raw/canonical bits, masks, extrema, stable reductions and layout probes historically verified. Five old main fixtures repaired to strict explicit byte ownership; Mac source VM/WBC5/5 exact outputs and actual NEKO233 native Win64 PE5/5 from the same c9920faa compiler, replayed PE crosslink hashes5/5. Mac hosted native explicitly 0 passed/5 unsupported (not acceptance).",
+      "gap": "AOT simd.rs gates tail, canonical float32 arithmetic, raw vector bit transport, permutation and integer-word ops on self_link_win64. Required Linux x64 hosted native implementation and same-source bounds/ABI/trap/lane parity remain open. No whole SIMD or platform signoff; do not bypass exact type/ownership/fallible-frame guards.",
       "paths": [
         "crates/wang-core/tests/simd_float32_canonical.rs",
         "crates/wang-core/tests/simd_float32_raw_bits.rs",
@@ -332,7 +333,14 @@
         "crates/wang-core/tests/simd_int32_extrema.rs",
         "crates/wang-core/tests/simd_wide_int32_sum.rs",
         "crates/wang-cli/tests/simd_compare_select.rs",
-        "tests/SimdInt32TailPackets.test.wang"
+        "tests/SimdInt32TailPackets.test.wang",
+        "tests/SimdFloat32Canonical.test.wang",
+        "tests/SimdFloat32RawBits.test.wang",
+        "tests/SimdFloat32TailWindows.test.wang",
+        "tests/SimdLanePermutation.test.wang",
+        "scripts/verify-simd-corpus.py",
+        "scripts/prepare-simd-win-proof.py",
+        "scripts/verify-simd-win-proof.ps1"
       ]
     },
     {
@@ -401,7 +409,7 @@
     {
       "id": "capabilities",
       "status": "ready-for-domain-recheck",
-      "evidence": "Checker/host admission, symlink/junction and revoke historical gates; atomic no-replace publish Mac/Linux scope; bounded raw file range 79351c35 actual Mac VM/WBC/native and Linux x64 static; actual NEKO233 exact raw/large read repair 1a4ce97f (no Windows >32-bit sparse proof). Held-source same-parent Win64 fixed NTFS no-replace rename 086617a9 actual NEKO233 scoped success/refusal/race, Mac explicit Unsupported1/1; no cross-parent or fallback.",
+      "evidence": "Checker/host admission, symlink/junction and revoke historical gates; atomic no-replace publish Mac/Linux scope; bounded raw file range 79351c35 actual Mac VM/WBC/native and Linux x64 static; actual NEKO233 exact raw/large read repair 1a4ce97f (no Windows >32-bit sparse proof). Held-source same-parent Win64 fixed NTFS no-replace rename 086617a9 actual NEKO233 scoped success/refusal/race, Mac explicit Unsupported1/1; no cross-parent or fallback. Held reader 74698fc1/4fdf71a0 actual Win64 same handle/rename/truncate/stale/current grant/root invalidation probe; not a universal snapshot or cross-thread promise.",
       "gap": "Repeat checker + runtime deny, path escape and revoke on actual frozen hosts. Windows unknown/current and platform-specific path policy not inferred from PE cross-link.",
       "paths": [
         "crates/wang-core/tests/capability_gate.rs",
@@ -413,7 +421,8 @@
         "crates/wang-cli/tests/wbc_sys_dominance.rs",
         "tests/AtomicTextSave.test.wang",
         "crates/wang-cli/tests/fs_rename_new_atomic.rs",
-        "scripts/verify-fs-rename-new-atomic.ps1"
+        "scripts/verify-fs-rename-new-atomic.ps1",
+        "tests/fixtures/HeldByteReaderProbe.wang"
       ]
     }
   ]
