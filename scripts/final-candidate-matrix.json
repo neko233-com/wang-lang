@@ -183,7 +183,7 @@
     {
       "id": "memory-order",
       "status": "ready-for-domain-recheck",
-      "evidence": "Declared scalar atomic order, invalid combinations, channel/checked capture publication historical evidence; completion-aware Once with explicit winning lease, terminal failure and acquire-visible success (04dbe12a, actual Mac VM/WBC/native 4/4).",
+      "evidence": "Declared scalar atomic order, invalid combinations, channel/checked capture publication historical evidence; completion-aware Once with explicit winning lease, terminal failure and acquire-visible success (04dbe12a, actual Mac VM/WBC/native 4/4). Mac Wang 1.0.10 (433ffe0c) strict five sources and exact source VM/WBC/native 11/11; CAS failed-acquire observation before Join and exact operand order, 16 gated publications, default and explicit orders, checked channel/Once.",
       "gap": "Re-run in same frozen candidate on actual Windows x64 and Linux x64; verify cancellation and visibility, not extrapolate arbitrary shared mutation.",
       "paths": [
         "crates/wang-cli/tests/checked_atomic_order.rs",
@@ -192,7 +192,10 @@
         "crates/wang-core/tests/channel_ingress.rs",
         "tests/CheckedAtomicOrders.test.wang",
         "tests/ChannelCheckedIngress.test.wang",
-        "tests/OnceCompletion.test.wang"
+        "tests/OnceCompletion.test.wang",
+        "tests/F2MemoryOrderDefaultSeqCst.test.wang",
+        "tests/fixtures/CheckedAtomicCasPublication.wang",
+        "scripts/verify-memory-order-corpus.py"
       ]
     },
     {

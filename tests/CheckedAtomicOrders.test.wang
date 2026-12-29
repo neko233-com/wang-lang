@@ -83,12 +83,9 @@ fn reject_for_all_atoms(a: int64, b: int64, order: string) {
     AssertEq(bool_value(Sys.SyncAtomBoolLoad(b, "seq_cst")), false);
 }
 
-class OrderReads {
-    calls: int;
-}
-
-fn mark_order(counter: OrderReads, order: string) -> string {
-    counter.calls += 1;
+// Explicit atomic handle avoids mutation through a read-only class parameter.
+fn mark_order(counter: int64, order: string) -> string {
+    Assert(ok(Sys.SyncAtomI64Add(counter, 1, "relaxed")));
     return order;
 }
 
@@ -102,10 +99,10 @@ fn unknown_order_is_not_a_silent_seq_cst_fallback() {
     reject_for_all_atoms(a, b, "relaxed ");
     reject_for_all_atoms(a, b, "seq_cst\0");
 
-    const counter = new OrderReads { calls: 0 };
+    const counter = int_value(Sys.SyncAtomI64New(0));
     reject(Sys.SyncAtomI64Cas(a, 11, 23, mark_order(counter, "bad")), "read-modify-write");
     AssertEq(bool_value(Sys.SyncAtomBoolCas(b, false, true, mark_order(counter, "release"))), true);
-    AssertEq(counter.calls, 2);
+    AssertEq(int_value(Sys.SyncAtomI64Load(counter, "relaxed")), 2);
     AssertEq(int_value(Sys.SyncAtomI64Load(a, "seq_cst")), 11);
     AssertEq(bool_value(Sys.SyncAtomBoolLoad(b, "seq_cst")), true);
 }

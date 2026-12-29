@@ -279,3 +279,9 @@ while (k < w) { total += ch.receive(); k += 1; }
   `crates/wang-aot/src/runtime_types.c`（信封桥接）
 - 测试：`crates/wang-core/stdlib/tests/Sync.test.wang`
 - 规格：`openspec/specs/stdlib-sync/spec.md`
+
+## Portable checked memory-order corpus
+
+`scripts/verify-memory-order-corpus.py --compiler <exact Wang path> --compiler-sha256 <sha256>` runs only eleven existing checked cases: legal and invalid explicit scalar atomic orders, eager order-carrier evaluation exactly once, 16 gated release/acquire payload observations before Join, wrapper defaults, checked channel ingress and completion-aware Once. The existing standalone CAS publication probe becomes one annotated test in owned scratch. Its independent exact output is 10, 20, 30, 40, true, 37, true (each followed by LF): operand evaluation order, successful control CAS, payload after failed acquiring CAS before Join, and successful Join. The legacy class-marker borrowed mutation is replaced by an explicit relaxed atomic counter, preserving the two evaluations rather than suppressing the strict checker.
+
+Mac arm64 Wang 1.0.10 compiler SHA-256 `433ffe0c37a1d43189145746bbfb9574059799c911e056273d65826657e774c3`: all five exact strict source checks; source VM, executable WBC and ordinary native each 11/11 with identical selected case identities and exact CAS output, zero unsupported. The cases test these declared synchronization edges on this host; they are not an exhaustive memory-model stress test, guarantee for arbitrary shared mutable aliases, or frozen Windows/Linux platform acceptance.

@@ -72,6 +72,7 @@
 
 - [x] `712df933`：受检直接 `var bytes` 仅允许已证明独占本地所有者或同类形参重借，禁止逃逸/重绑/别名重叠/任务捕获；正例实际 strict VM/WBC/native，相关 core 28/28。`6b260480` 退役持久 SoA wrap 别名，改为作用域原缓冲区操作，无整块复制；34 内置包显式 strict import 全过，Soa/SoaFloat/Hit2D VM/native 各 33/33，实际 CLI WBC、错误窗口及布局通过。receiver 字段独占借用、SIMD/记录返回等仍不在该窄证明内（[所有权模型](docs/ownership-model.md)、[SoA 迁移](docs/soa.md)）。
 - [x] `sync.Once` 改为一次性初始化终态发布：唯一 begin 租约、complete/fail release 发布、acquire 查询/有界等待、外实例/重复拒绝；旧认领语义迁移至明确的 OnceClaim/once_claim。Mac strict + VM/native/WBC 各 4/4（3 个屏障门控竞争者、2 个成功/失败观察者、超时及租约拒绝），既有迁移用例 VM 1/1；不含自动异常清理/重试/进程崩溃恢复或同候选跨平台全签收（[Sync](docs/sync.md)）。
+- [x] 1.0.10（433ffe0c）便携内存序复审夹具：五个原始源 strict check，source VM/WBC/native 各 11/11 精确身份，零 unsupported；16 次 release/acquire Join 前观察、失败 CAS acquire 观测及实参顺序 10/20/30/40,true,37,true，合法/非法内存序、默认 SeqCst、checked channel 与 Once。历史借用类计数器改显式 atomic；非任意共享别名或跨平台最终签收（[Sync](docs/sync.md)）。
 - [x] Wang 1.0.10（433ffe0c 精确编译器）便携视图生命周期：同作用域读写穿透、独立 Slice、Clear 后新空视图；旧 Get/Set/Sub/AsString 各自拒绝且无后续执行，Mac source VM/WBC/native 各 5/5（含预期拒绝）；迁移参数/稳定全局所有者作用域读取各 1/1，返回参数借用静态 E_BORROW_ESCAPE。不是任意生命周期返回或跨平台签收（[所有权](docs/ownership-model.md)）。
 - [ ] 补齐借用/所有权剩余边界：复杂别名与逃逸、泛型/擦除视图、跨 ABI 布局、致命 trap 前后清理、Arena/Weak/Arc 长期内存曲线。
 - [ ] 开发期热更：在途帧安全换代、旧代回收、迁移钩子与状态保留；发布期继续使用签名、epoch、防回滚和原子提交。
