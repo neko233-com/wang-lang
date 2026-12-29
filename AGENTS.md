@@ -23,7 +23,7 @@
 
 ## 0.0.1 Language and API reference
 
-- **语言设计与代码规范（必须先读）**：遵守 [Wang 语言设计与代码规范](docs/style-guide.md)。禁止内部类及任何嵌套类型声明；类型定义仅在模块顶层。公开 API、类型、注解与一方文件使用 PascalCase；保留大小写决定的私有可见性，不得批量重命名造成暴露。新增语法、语义或 ABI 必须先明确规格、拒绝边界、受影响后端与迁移，不以编译通过冒充实现。
+- **语言设计与代码规范（必须先读）**：遵守 [Wang 语言设计与代码规范](docs/style-guide.md)。禁止内部类及任何嵌套类型声明；类型定义仅在模块顶层。公开 API、类型、注解、一方文件、源码可见包名/模块名、`[dependencies]` key 与 `import` alias 一律 PascalCase（2026-12-30 用户硬规范）；新逻辑 `[package].name` 在结构允许分离发行身份时同样 PascalCase。已有受签名发行坐标、Git URL/subdir/commit、锁来源与文件路径必须精确保留或按明确版本迁移，禁止统一 casefold/隐式别名；旧内置拼写只按显式兼容映射归属同一 canonical identity，不作为新源码规范。保留大小写决定的私有可见性，不得批量重命名造成暴露。新增语法、语义或 ABI 必须先明确规格、拒绝边界、受影响后端与迁移，不以编译通过冒充实现。
 
 - Use English-first identifiers, source comments, and diagnostic text for new compiler, standard-library, editor, and tooling code. Preserve intentional localized sample strings, translation assets, Unicode cases, and tests. Do not mass-translate existing fixtures.
 - Generate the English and Simplified Chinese API reference from a single compiler-derived declaration inventory plus keyed bilingual semantic metadata. Signatures and stable IDs belong to the compiler; translations never define an independent signature. Keep metadata gaps explicit and distinguish structural generation from curated semantic descriptions. Run `pwsh -NoProfile -File ./scripts/build-site.ps1 -DocsOnly` locally; `scripts/build-api-reference.ps1 -Audit` reports missing locale entries and strict build/check rejects them. See [API reference guide](docs/api/README.md).
