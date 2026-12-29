@@ -10,15 +10,15 @@
 4. **目录与验证分开记录。** 2026-12-27 内置包 34 项均为 implemented，逐包 VM / native / WBC 各 350 项通过，见[审计表](docs/builtin-package-audit.md)。外部库作为独立仓库验收。
 5. **最近已落地的新能力不在旧计划中：** 原生 trap 位置可移植（`7d7f4a07`）、有界桌面文件操作/深路径/并行 HTTP 包导入/`wang-fetch`/Zlib 与 JsonWire 数字处理（`2dc64018`）、Linux glibc dlopen 链接修正（`bd2822e5`）。锁的原子发布及冲突守卫已在 `afd2521e` 落地；私有 Git 鉴权、manifest/锁校验的完整拒绝与回滚仍单独验收。
 
-6. **最新独立阶段：** `00bd2dcf` 新增 `wang refactor context-batch`；`f01a2e38` 新增无覆盖的新文件原子发布（参见 §2.1、§2.4）。后端非阻塞 TCP、任务树/取消超时及隔离静态 TLS 桥的精确证据见[后端生态生产计划](docs/backend-ecosystem-plan.md)，不将源解释器 `--service` 的 HTTP/2、HTTP/3、QUIC 与 TLS 当作原生 AOT/WBC 网络栈已交付。`917cc2ea` 的隔离 C 桥已启用断言实跑七组；`ab80d74c` 已推进到受检 Wang 原生 Linux x64 musl 可选静态链接，真实 Kiri 内存 TLS 对端通过（非 TCP）。无默认链接依赖；VM/WBC/其他 native 目标明确拒绝，真实 TCP readiness 与网关、完整 TLS 生产验收仍待（[Native TLS](docs/native-tls.md)）。
+6. **最新独立阶段与证据索引：** `f3247b22` 固化[最终候选 21 P0 矩阵](docs/final-candidate-matrix.md)及只读脚本（7 个领域可优先进入同候选复审、14 个仍有实施缺口，非 7/21 完成）。`6b260480` 解除最后 SoA 持久借用逃逸，34 个内置包显式 strict import 全通过；`57455f8c` 受限对齐混合宽度值记录；`c7d6ba01` 受限宽标量多 await 真挂起；`a1e0a916` 显式可达历史分支快照；`ff66de5f` / `31984c20` 原生 Linux x64 musl 独立可选 H2C / TLS1.3 ALPN H2 实跑。范围、失败拒绝及剩余条件见下方对应行；外部生态和网关独立接受，不将源解释器 `--service`、可选 native 传输或单机样例当作通用生产网络/运行时签收。
 
 ### 0.1 当前进度与验收口径
 
 | 量表 | 分母 / 计算方式 | 当前证据状态 |
 |---|---|---|
-| 语言必要契约 | [基础契约](docs/foundation.md) 21 个 P0 领域；只计完成全部退出条件且有当前证据的领域，N/21 × 100%。 | 尚未在同一冻结主线候选上完成逐领域重审；N 与百分比待核实。受证子集不算整行签收。 |
+| 语言必要契约 | [基础契约](docs/foundation.md) 21 个 P0 领域；只计完成全部退出条件且有当前证据的领域，N/21 × 100%。 | [只读矩阵](docs/final-candidate-matrix.md)：21 项中 7 项可优先进入逐领域复审、14 项仍有明确实施缺口。当前同一冻结候选的签收数为未核实（null），百分比不可据此计算。 |
 | 加分契约 | 3 个 P1 领域独立统计，不阻塞 P0。 | 保留已有局部证据；不增加语言必要契约分子。 |
-| 主验与跨平台阶段 | 当前用户约定 Win x64 主验、Linux x64 跨平台验收，两条分别记账；以同一冻结候选的实跑全部门禁为通过（分别 0/1 或 1/1，合计 P/2 × 100%）。 | 尚无当前冻结候选的两条完整签收记录；历史 Windows 与 Linux x64 / Kiri 证据各绑定原提交。当前 Mac arm64 定向测试单独记，不替代这两条。 |
+| 主验与跨平台阶段 | 当前用户约定 Win x64 主验、Linux x64 跨平台验收，两条分别记账；以同一冻结候选的实跑全部门禁为通过（分别 0/1 或 1/1，合计 P/2 × 100%）。 | 当前冻结候选完整平台门禁 0/2 有签收记录；历史 Windows 与 Linux x64/Kiri 定向证据各绑定原提交。Mac arm64、NEKO233 Windows GUI/Dev adapter 定向实跑单独记，不替代两条语言全量验收。 |
 | 定向功能验证 | 对每个阶段公布精确提交、测试选择、实跑平台/后端、通过/失败/unsupported 与未覆盖边界。 | 详见各阶段及证据链接；不同范围的通过数不相加计算语言完成率。 |
 
 完整签收必须能从精确提交复现正例、边界、拒绝与恢复；涉及 VM、WBC、native 的功能须逐端核对，平台限定另注。每个稳定阶段先按影响范围增量编译/定向验证再正常推 main，保留可复用缓存，清理该阶段的临时文件与本次测试进程；功能收齐后才冻结候选、批量跑完整回归。优先本机及 Kiri Linux x64，不依赖 GitHub Actions 预算。历史 Foshan 13/25、历史加权百分比、旧 Linux 计数仅属当时的现场，不混入当前主线分母。下方复选框含跨领域工作项，彼此重叠，不能以勾选比例作为形式契约完成率。
@@ -30,6 +30,7 @@
 - [ ] 补齐 IR → WBC 的剩余语言路径：类字段/继承对象、接口虚调用、闭包/upvalue、异常表与 unwind、泛型实例化、真 async/Task/调度、跨模块和标准库绑定。
 - [ ] WBC 加载期验证器补齐虚调用、异常边、泛型实参类型、跳转/栈图/常量池边界；不降低即显式失败。
 - [ ] 全量差分门禁：Tour、错误、堆栈/源码位置、取消、确定性、热更状态在同语料上 VM ↔ WBC ↔ Cranelift 逐字节/逐事件一致。
+- [x] `a5b0787e`：WBC 对同名跨模块类使用受检对象创建时的精确名义身份（镜像命名空间与类型标识），字段/容器重新载入不再按 DisplayName 猜测，过期/伪造身份拒绝。同名 Reader 实际 VM/WBC/native、受影响 stdlib 严格消费者及 WBC 热 schema 10/10；仍非任意动态擦除/对象图迁移签收。
 - [x] WBC 热更已覆盖 `@WangSchema` 类按持久字段编号迁移、字面量默认值、旧帧存活和失败回滚，见[受证范围](docs/hot-reload.md)。
 - [ ] 一般嵌套对象与容器图的热迁移仍须证明布局兼容和失败清理。
 - [ ] WBC 基准：包体、启动、解释吞吐、AOT 命中、内存峰值，和 VM/Cranelift 同机同输入对照。
@@ -38,7 +39,9 @@
 
 - [x] `315ac4f3`：受限局部 POD 泛型值记录支持精确限定类型参数（如 `Envelope<world.Leaf>`），Mac strict、VM/WBC/native 实测，12/8 字节布局、实例复用和同名隔离；仍受 16 字节/既有字段上限，不是通用泛型（[泛型规范](docs/specialized-scalar-generics.md)）。
 - [ ] 泛型：通用约束、显式类型实参、推断失败诊断、泛型数学、静态抽象接口、递归实例化边界与缓存；保持模块隔离与实例上限。
-- [ ] `struct`/布局：突破当前“最多 4 个 int32/float32 标量字段”的受证子集，明确一般值结构、固定数组、嵌套与对齐规则；布局查询、复制、跨 ABI 与拒绝边界同时验收。
+- [x] `6df86d85`：受限局部宽 POD 5–8 标量字段支持、布局/复制/真实 VM/WBC/native 夹具通过，core 定向 9/9。不扩展任意引用、公共 ABI 或通用布局。
+- [x] `57455f8c`：受限私有局部 3–8 个 i32/u32/f32/i64/u64 标量字段，20–32 字节自然对齐 4/8；core 4/4、旧/新非法镜像各 1/1、Mac strict/layout VM/WBC/native 实际夹具及 Linux x64 静态实跑。通用布局、嵌套与 ABI 不在此签收。
+- [ ] `struct`/布局：继续拓展受证局部 POD 之外的一般值结构、固定数组、嵌套及对齐规则；布局查询、复制、跨 ABI 与拒绝边界同时验收。
 - [x] `2527a63f`：受限名义载荷枚举允许全部变体带载荷；同一精确声明比较有效标签及活跃载荷，浮点按 IEEE；Mac strict/VM/WBC/native 实际夹具通过，跨名义比较、排序、集合/字段/任务/FFI 等仍拒绝（[语言参考](docs/language-reference.md)）。
 - [ ] 枚举/Match/迭代：补齐载荷枚举与模式匹配的完整类型/载荷/穷尽性、解构、列表/切片模式和常规遍历；不把当前有限标量枚举当作完成。
 - [x] `cf94eeb4`、`b80d592f`、`1265562d`：Result 双 owned string/bytes、双标量 float32/float64 与 float/owned 的受检载荷组合；13×13（169）当前原始/owned 类型描述矩阵，338 个有效 tag/register 验证；Mac strict + VM/WBC/native 实际夹具，float-owned 受影响 core 25/25。没有改变 ABI 版本，不扩大到任意 class、嵌套泛型、逃逸/异步或匿名闭包（[基础契约 errors](docs/foundation.md)）。
@@ -46,6 +49,7 @@
 
 ### 1.3 异步、并发与任务
 
+- [x] `2f9ec303` / `7ec2bbcd` / `c7d6ba01`：受检宽标量捕获续体最多 8 个直线 await、4 个固定捕获、12 个标量 spill；实际三处挂起，保留 int64/uint64 极值与 float64 负零。core 计划 4/4、单 worker 独立 Probe 可运行、WBC 实际挂起计数至少 3；Mac VM/WBC/hosted native 和 Linux x64 Kiri 静态 ELF 四种终态输出一致。32 个休眠观察者 Mac/Linux 线程基线/峰值均 2/2（先前独立压力夹具）。Windows 本轮未实跑；循环/分支挂起、整体引用结果逃逸、通用 async 和任意结构化并发仍未开放（[续体证据](docs/resumable-task-join.md)）。
 - [ ] 真 `async/await` 状态机与挂起/恢复，不再把普通 `async fn` 同步求值当作异步完成。
 - [ ] 结构化并发：任务组/父子树、取消传播、超时、通道选择/背压/关闭、线程局部、锁与原子内存序；等待不占 worker，退出/失败/取消资源清理可证。
 - [ ] 与 WBC、Cranelift 和宿主嵌入一一对拍；不引入 tracing GC、源码级 `try/catch/finally` 或第二套并发语法。
@@ -57,12 +61,14 @@
 
 ### 1.5 所有权、借用、视图与热更
 
+- [x] `712df933`：受检直接 `var bytes` 仅允许已证明独占本地所有者或同类形参重借，禁止逃逸/重绑/别名重叠/任务捕获；正例实际 strict VM/WBC/native，相关 core 28/28。`6b260480` 退役持久 SoA wrap 别名，改为作用域原缓冲区操作，无整块复制；34 内置包显式 strict import 全过，Soa/SoaFloat/Hit2D VM/native 各 33/33，实际 CLI WBC、错误窗口及布局通过。receiver 字段独占借用、SIMD/记录返回等仍不在该窄证明内（[所有权模型](docs/ownership-model.md)、[SoA 迁移](docs/soa.md)）。
 - [ ] 补齐借用/所有权剩余边界：复杂别名与逃逸、泛型/擦除视图、跨 ABI 布局、致命 trap 前后清理、Arena/Weak/Arc 长期内存曲线。
 - [ ] 开发期热更：在途帧安全换代、旧代回收、迁移钩子与状态保留；发布期继续使用签名、epoch、防回滚和原子提交。
 - [ ] 持久身份与迁移：公开持久 `SymbolId`、`SchemaId`/`FieldId` 及跨版本/跨进程迁移边界；禁止把加载序号、内存偏移或 DisplayName 当持久身份。
 
 ### 1.6 原生后端与标准库语义一致性
 
+- [x] `ff66de5f`、`31984c20`：Linux x64 musl 可选静态 H2C 与独立组合 TLS1.3 ALPN H2，成熟 pin 归档，不增加默认链接依赖。真实 Kiri/Go 双侧，单连接多 stream、256 KiB 双向、消费归还 credit、trailers/reset/GOAWAY；严格 CA/SAN/ALPN、错误 scheme 和缺归档拒绝。VM 实跑拒绝；WBC 共享拒绝路径未独立运行。非公网网关、H3、生产压测或其他平台签收（[H2C](docs/native-h2.md)、[TLS H2](docs/native-h2-tls.md)）。
 - [x] `Math.Random`、`Random.Int`、`Random.Float` 三后端区间语义与 VM/WBC 实例种子重放。原生进程仍独立播种，见[定向验证](openspec/changes/isolate-wbc-random-streams/tasks.md)。
 - [ ] Cranelift AOT 与 VM 的剩余差异逐项清零或明确拒绝，包括闭包、泛型、异步、接口、反射与动态入口、日志和容器视图边界。
 - [ ] 每个拒绝路径有稳定错误码/诊断，不静默退回 VM，不把 unsupported 算通过。
@@ -80,7 +86,8 @@
 - [x] `6251b1b9` + `da122b0e`：recoverable Io 文件生命周期轮询，内置包 macOS VM/native 15/15 各，独立实际 CLI VM/WBC/native 通过；Linux x64 Kiri 静态 native 真文件树生命周期定向通过，Windows/全部平台另证；不承诺 OS 无损事件订阅（[Io](docs/io.md)）。
 - [x] `d39227c9`：有界严格结构化日志分页扫描，JsonWire 内置包 macOS VM/native 18/18 各，独立实际日志文件消费者各 1/1 与 CLI VM/WBC/native；撕裂末行拒绝，未证明生产日志耐久/轮转（[JsonWire](docs/jsonwire.md)）。
 - [ ] 关闭核心缺口：JSON/YAML 浮点精度/重复键/深度/往返，文件并发与 watch，异步 I/O 命名与真实行为边界，日志滚动/字段/刷新。
-- [x] 34 包清单指定的每个直接测试文件逐例执行 VM、native、WBC，见[审计表](docs/builtin-package-audit.md)及 `cargo test -p wang-core --test wbc_builtin_suites`。其他跨包回归单列。
+- [x] 34 包清单指定的每个直接测试文件已有历史 VM/native/WBC 逐例证据；当前 `a5b0787e` + `6b260480` 完成严格 import 修复（34/34），不是当前冻结候选的全库重测。见[审计表](docs/builtin-package-audit.md)、[所有权模型](docs/ownership-model.md)。最终在同一 Rust 工作区门禁使用 `WANG_WBC_STDLIB_FULL=1` 扩大现有 WBC stdlib suite，不重复整套测试；完整 root @Test WBC 差分仍待补齐。
+- [x] `129d0d4b`：有界资源虚拟路径/GUID 配对索引，接受精确 32/36 十六进制形式、归一化 32 小写、拒绝 nil/重复/路径冲突，保留原始位置并二分查找；VM/native 各 15/15，实际 CLI VM/WBC/native 1/1；不读取磁盘，不生成 GUID，不宣称 TB 实盘或跨页唯一（[文件规范](docs/fs.md)）。
 
 ### 2.2 包与依赖
 
@@ -88,6 +95,7 @@
 - [x] `e7878f74` + `4bff321a`：显式私有 Git HTTPS 认证文件（Unix 持有者 0600 普通文件、精确 repo scope、Basic/Bearer 值最多 64 组/64 KiB），只通过匹配的 Git 网络子进程环境传递，不写入命令行、manifest、lock 或缓存配置，默认隔离 Git config/askpass/trace 并拒绝重定向。macOS real loopback TLS/smart-HTTP 受影响 6/6 通过，收紧文件/兄弟路径及缓存检查后定向 1/1；合成 Basic 冷安装、tag 选版、子包精确安装、拒绝更新保留旧锁/离线值、有效凭据更新、跨源重定向未触达目标（[包文档](docs/packages.md)）。
 - [x] `d63492ab`：`git_package.require` 可在一个仓库的多个直接子目录包之间选最高共同稳定标签（含同来源根包区间依赖）；显式 `--install --commit` 仍核准准确提交，只发布一次不可变 checkout；普通已安装成员图无锁不联网，已有直系区间锁不一致整批拒绝。macOS HTTPS fixture 7/7 + root 稳定选版 3/3，收紧分裂锁定向 1/1；重叠范围选 v1.2.3、两模块锁与离线运行、错误提交/无交集/冲突锁保留。不承诺全图远程自动求解/更新。
 - [x] `64761b89`：只读有界 `wang cache inspect`，可配置 WANG_HOME/pkg 分槽/独立 generation、逻辑字节数（非实际占用或释放估算）、截断/不完整统计；Mac 实际 CLI 小样本 4/4，无删除、无真实用户缓存扫描（[包文档](docs/packages.md)）。
+- [x] `a1e0a916`：明确 `--reachable` 历史分支安装，仅同一授权 origin/named branch；32/128/512 深度加深，校验不变 tip 及真实祖先、全精确 commit，离线再验证；tag/require 仍精确，锁不自动前移，无任意 SHA 获取。实际 HTTPS 正/反及既有回归；`880a9ff1` 验证冷 HTTP/AI 历史依赖重现（[包文档](docs/packages.md)）。深度界限非磁盘/字节配额。
 - [ ] 私有源认证补证：Windows 文件 ACL 验证前显式拒绝该入口；Linux x64 实跑、真实企业 Git 服务、Bearer/OAuth/SSO 等按实际支持范围验证，不把 loopback 合成认证冒充公网私有服务。
 - [ ] manifest/锁校验的剩余边界：已有 `afd2521e` 原子发布根锁/冲突守卫；继续覆盖错误输入、并发锁冲突、离线约束与失败回滚，不能把该提交当完整包管理签收。
 
@@ -107,7 +115,8 @@
 
 - [x] `00bd2dcf`：`wang refactor context-batch` 按输入顺序收集 1–16 个不同普通函数，共享一个源码快照 pin、预算总上限 32768 字节（每项至少 128），各自限制调用点；重复、无效、过期快照或越限则整批拒绝，不写/执行源码。macOS CLI 定向测试 4/4 通过（2 个新批量 + 2 个既有精确上下文测试）；每项仍重新检查，不宣称实现共享增量缓存、泛型、方法或跨包查询（[Agent CLI](docs/agent-cli.md)）。
 - [x] `a559bdc4`：双语 API HTML/JSON 自动生成，该次 1,045 个标准库公开声明索引（25 个有双语语义说明、1,020 个仅结构化条目；未覆盖宿主与外部库）；以 `semanticMetadata` 判断是否仍需阅读实际源码/测试。仓库生成物，不宣称网站已部署（[生成器](docs/api/README.md)）。
-- [x] `fb141165`：最新双语 HTML/JSON 1,077 个标准库公开声明索引，57 个有精细双语说明，1,020 个结构化条目；仓库生成物可确定复现，不宣称网站已部署。
+- [x] `75096e01`：最新双语 HTML/JSON 1,211 个标准库公开声明索引；192 有双语说明（184 行为 + 8 内部状态警告）、1,019 结构化，所有中英稳定锚点与确定性 Preview/Check 通过，退役 SoA wrap 不再列出。不宣称网站部署或全部语义文档完成（[生成器](docs/api/README.md)）。
+- [x] 核心 34 个 Agent 内置包已更新真实编译器索引，外部 85 个独立仓库（46 官方目录、39 补充）均有公开 skill 发行证据；本机 84 个核对、1 个 JSON 精确远程 docs-only 发行，不改分歧本机源码。Agent skill 覆盖不是库生产验收（[skill 策略及收据](docs/library-agent-skills.md)）。
 - [x] `e3706a40`：`wang package-graph --why-package` 按精确相对包根解释本地已检查导入图；最短路径最多 64 跳，声明入边 0–64 与遗漏计数，不运行/改写/联网，同名不猜测。实际 Mac CLI 1/1（双父依赖、同名隔离、限额/拒绝）及环/不可达/歧义投影单测 1/1；非增量全仓索引（[Agent CLI](docs/agent-cli.md)）。
 - [x] `8f6386cc`：`wang explain` 新增 17 个确切私库、包版本、缓存、依赖解释、语法迁移、批量重构拒绝码，注册表 363 项有序唯一快照；不可变绑定修复建议用 `const`。实际 CLI 4/4、内部注册表 4/4；不是全部诊断覆盖（[Agent CLI](docs/agent-cli.md)）。
 - [ ] 稳定诊断码/结构化 JSON/源码位置贯穿所有入口；trap/native 位置可移植（`7d7f4a07` 的持续回归）。
@@ -118,6 +127,7 @@
 
 ### 2.5 验收门禁
 
+- [x] `f3247b22` 只读 [21 P0 最终矩阵](docs/final-candidate-matrix.md)：所有领域与实际 tracked 测试入口对应，7 项优先复审、14 项仍有实施缺口；`python3 scripts/final-candidate-plan.py --check-markdown` 可验证，给定精确 commit/CLI SHA 且干净源码才判 frozen preflight。Windows 已有单次 `verify-main.ps1 -Stable`，Linux Kiri 离线工具链/资源上限与结构化收据仍需预检，不把规划脚本当作执行结果。
 - [ ] 冻结候选上的完整 VM/native/WBC 对拍（正例、边界、拒绝、恢复），各平台分别留证；不为单平台结果冒充全平台。
 - [ ] 长稳与性能：解析/装载变异输入、并发取消、热更回滚、服务长跑、固定输入回放；记录吞吐/延迟/峰值/产物大小。
 - [ ] 文档、规格、测试与实现同步；发布资产/安装脚本/校验和/许可证一致，禁止覆盖历史资产。
@@ -130,7 +140,8 @@
 - **D08 大型游戏工程**（百 GB/TB 目标、资源分片、分区增量发布）：规模性能轨道；沿用 KB/MB 与虚拟偏移验证边界。
 - **WBC native slab / 热点 native 化 / 额外 JIT**：性能可选轨道；不进入语言正确性或下载型热更包。
 - **46 个外部官方库**（目录标记 19 implemented / 27 partial，以 `libraries/libraries.json` 为准；见[后端生态生产计划](docs/backend-ecosystem-plan.md)）与 F04 之外的服务生态：独立仓库逐库验收；不把库清单当语言核心完成度。
-- **BlackEngine / BlackEngine-Editor / wang-gui / OpenSpine / 应用模板**：独立项目；语言发布不等待引擎功能；不再维护独立 BlackEngine-Hub。
+- **proxysss-wang**：`b3bdd663` / `3061ccd4` 固定 loopback 双侧 H2C / TLS1.3 ALPN H2 网关，Linux x64 静态 Kiri/Go 实跑；单 TCP 每侧、多流、96 KiB 方向队列、256 KiB 双向、trailers、取消后同连接存活；拒绝非法转发字段及错误证书/名称/ALPN，无重放。限定 4 双向会话；未签收公网、持续饱和、优雅 drain 或 H3。
+- **BlackEngine / BlackEngine-Editor / wang-gui / OpenSpine / 应用模板**：独立项目；语言发布不等待引擎功能；不再维护独立 BlackEngine-Hub。GUI 已有 Mac 独立 Dev/Release 构建、失败重建保留、原生截图与安全退出；`wang-gui e969db2` 在 NEKO233 实测 Windows NTFS owner DACL、私有 Job、原生 headless inspector action、独立失败候选/进程清理。Windows 当前兼容编译器完整 Dev/Release 构建及真正窗口输入仍另验，不能代替语言平台全量门禁。
 - **Wasm 实验后端、物理设备商店签名、真实 OTel collector、网站/编辑器插件/ci 格式治理**：按产品需要单列。
 
 ## 4. 建议执行顺序
