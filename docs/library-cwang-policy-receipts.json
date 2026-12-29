@@ -67,7 +67,7 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "c256fcb77f72d356202702203f55292cdc51d30a",
+      "verified_remote_head": "8f399788638d2e9a82cd90e50114d86f3473a4e4",
       "status": "verified-public",
       "agent_paths": [
         "AGENTS.md",
@@ -274,7 +274,7 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "5f4f0c0c326e54f45a4f2a359ce21c0f0bcc7dac",
+      "verified_remote_head": "f82d1d8d015b1af0c683349607dbefe2a1d8ddad",
       "status": "verified-public",
       "agent_paths": [
         "AGENTS.md",
@@ -429,7 +429,7 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "ba23c0e5a4f509ce3210bb29e2870155fc010999",
+      "verified_remote_head": "c1b3c1684210a98d325213f4ecf74099695aca02",
       "status": "verified-public",
       "agent_paths": [
         "AGENTS.md",
@@ -498,7 +498,7 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "0f23474d98ff04fc8fd9cb816e41c561a74a8e7b",
+      "verified_remote_head": "1e3d171671845e2cb40eb21e15067ce4374289fd",
       "status": "verified-public",
       "agent_paths": [
         "AGENTS.md",

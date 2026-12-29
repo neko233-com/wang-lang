@@ -1697,7 +1697,7 @@
     ],
     "manual_review": {
       "source_revision": "6d315c7569e5ec9349e26e58db328db7e86d6edd",
-      "skill_revision": "ba23c0e5a4f509ce3210bb29e2870155fc010999"
+      "skill_revision": "c1b3c1684210a98d325213f4ecf74099695aca02"
     }
   },
   "wang-flink": {
@@ -1735,7 +1735,7 @@
     ],
     "manual_review": {
       "source_revision": "6756500f59b76df3aa8deb219072e679fd021da6",
-      "skill_revision": "0f23474d98ff04fc8fd9cb816e41c561a74a8e7b"
+      "skill_revision": "1e3d171671845e2cb40eb21e15067ce4374289fd"
     }
   },
   "wang-pc-installer": {

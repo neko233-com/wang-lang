@@ -892,7 +892,7 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "d2b1e6f9c3c7b08668e14f31f6e0a7de9ae27762",
+      "verified_remote_head": "8f399788638d2e9a82cd90e50114d86f3473a4e4",
       "status": "published",
       "source_revision": "4523ab73798e0ccb1d8c60842ddf3cbb9410b618",
       "skill_commit": "842b2a99073dd890705e0747f3bdf8322b860134",
@@ -908,12 +908,26 @@
           "skill_path": "https/.agents/skills/wang-ai-https/SKILL.md",
           "agent_path": "https/AGENTS.md",
           "source_revision": "62e987c5c91697237c8efd83281ca649464bc96d",
-          "skill_commit": "d2b1e6f9c3c7b08668e14f31f6e0a7de9ae27762",
+          "skill_commit": "8f399788638d2e9a82cd90e50114d86f3473a4e4",
           "verification": "real installed four-row two-snapshot v3 lock (HTTP/HTTPS 76aa1faa26665c7aea378f7d384d2caf575b30d1), strict consumer and Linux x64 native 13 synthetic Go TLS1.3 modes; no provider/tool execution",
-          "reproducibility": "actual cold public historical four-row v3 lock on new --reachable core a1e0a916; offline strict and pure admission, unchanged lock SHA256 c388e806894f24cc830c935edc9c2aa2cefcd43643d914e967377e0f45b456bf"
+          "reproducibility": "actual cold public historical four-row v3 lock on new --reachable core a1e0a916; offline strict and pure admission, unchanged lock SHA256 c388e806894f24cc830c935edc9c2aa2cefcd43643d914e967377e0f45b456bf",
+          "official_stock0_receipt": {
+            "source_snapshot": "c256fcb77f72d356202702203f55292cdc51d30a",
+            "http_source_snapshot": "76aa1faa26665c7aea378f7d384d2caf575b30d1",
+            "public_receipt": "8f399788638d2e9a82cd90e50114d86f3473a4e4",
+            "compiler_sha256": "f7ccb9242241c86021b59973947b904c161ef6453d13c1d9850f3309998db9c6",
+            "compiler_core_revision": "8b3b314023df0a2fff2bd960edaa42ee7736539c",
+            "elf_sha256": "29f327eb99e93da6b16b58e710494b235e3d06352f8562089549489344120303",
+            "peer_sha256": "fcbc9629edf87a732ad09eb887e782dd4b0d5a4fde613ff5f18e1a4d8e5706a3",
+            "strict_modules_functions_structs": "12/405/63",
+            "cold_lock_sha256": "85a9c5b8152bbd1025ed063e948505d72375dc9cce22657e884e24597e5b0ab3",
+            "actual": "13/13 JSON chat, complete SSE tools, missing DONE/argument budget/media/bad JSON, status/redirect no replay, wrong CA/name, invalid token, oversize/stall; no tool execution, provider or billing",
+            "source_custody": "Four v3 root/member rows, fresh clean HOME Git-only PATH, Git network disabled after acquisition, unchanged lock/compiler, no external archive/toolchain.",
+            "platform": "Linux amd64 target guest on physical AArch64 Kiri, network-none, 1 CPU/256MiB synthetic, no real cluster/provider or physical x64 throughput."
+          }
         }
       ],
-      "cwang_policy_verified_remote_head": "c256fcb77f72d356202702203f55292cdc51d30a"
+      "cwang_policy_verified_remote_head": "8f399788638d2e9a82cd90e50114d86f3473a4e4"
     },
     {
       "repository": "neko233-com/wang-openapi",
@@ -934,7 +948,7 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "5a06fdd89cbf09b629f8891c798225647fc6ec99",
+      "verified_remote_head": "f82d1d8d015b1af0c683349607dbefe2a1d8ddad",
       "status": "published",
       "source_revision": "1dd80777d8a844d5da600aa52d5b421b948debc3",
       "skill_commit": "5a06fdd89cbf09b629f8891c798225647fc6ec99",
@@ -950,11 +964,25 @@
           "skill_path": "https/.agents/skills/wang-clickhouse-https/SKILL.md",
           "agent_path": "https/AGENTS.md",
           "source_revision": "c3320a7e95637d08d339eada24901e4e242509f7",
-          "skill_commit": "1dd80777d8a844d5da600aa52d5b421b948debc3",
-          "verification": "exact cold installed 4-row v3 graph (HTTP/HTTPS b1b89ca4fe805ac4a7ede1e0072dd90020861dc0), offline strict ordinary native build, actual Kiri Linux x64 independent Go TLS1.3 peer 15 modes; no live database"
+          "skill_commit": "f82d1d8d015b1af0c683349607dbefe2a1d8ddad",
+          "verification": "exact cold installed 4-row v3 graph (HTTP/HTTPS b1b89ca4fe805ac4a7ede1e0072dd90020861dc0), offline strict ordinary native build, actual Kiri Linux x64 independent Go TLS1.3 peer 15 modes; no live database",
+          "official_stock0_receipt": {
+            "source_snapshot": "5f4f0c0c326e54f45a4f2a359ce21c0f0bcc7dac",
+            "http_source_snapshot": "b1b89ca4fe805ac4a7ede1e0072dd90020861dc0",
+            "public_receipt": "f82d1d8d015b1af0c683349607dbefe2a1d8ddad",
+            "compiler_sha256": "f7ccb9242241c86021b59973947b904c161ef6453d13c1d9850f3309998db9c6",
+            "compiler_core_revision": "8b3b314023df0a2fff2bd960edaa42ee7736539c",
+            "elf_sha256": "8641fc99e5e627c79ea6ffabbcb897f487bcd1d0043d9a7861ddf4d29479b54b",
+            "peer_sha256": "37f2efeee2cc5a47dd91c8ceeff55189c40b4663aad94fb3bf4fcba10707da24",
+            "strict_modules_functions_structs": "11/350/48",
+            "cold_lock_sha256": "99e9abb5738400c79d5ff96bdc0269ae1742361d1cd8a2d8f2ecd41ac701fda4",
+            "actual": "15/15 typed query/insert, unexpected body, delayed exception header/marker, status/redirect no replay, wrong CA/name, invalid auth/insecure/bad table, size/stall/truncation; no real database",
+            "source_custody": "Four v3 root/member rows, fresh clean HOME Git-only PATH, Git network disabled after acquisition, unchanged lock/compiler, no external archive/toolchain.",
+            "platform": "Linux amd64 target guest on physical AArch64 Kiri, network-none, 1 CPU/256MiB synthetic, no real cluster/provider or physical x64 throughput."
+          }
         }
       ],
-      "cwang_policy_verified_remote_head": "5f4f0c0c326e54f45a4f2a359ce21c0f0bcc7dac"
+      "cwang_policy_verified_remote_head": "f82d1d8d015b1af0c683349607dbefe2a1d8ddad"
     },
     {
       "repository": "neko233-com/wang-websocket",
@@ -1869,10 +1897,10 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "1d66928ede618c3c2ee1885667f0ed55a77a8022",
+      "verified_remote_head": "c1b3c1684210a98d325213f4ecf74099695aca02",
       "status": "published",
       "source_revision": "6d315c7569e5ec9349e26e58db328db7e86d6edd",
-      "skill_commit": "6d315c7569e5ec9349e26e58db328db7e86d6edd",
+      "skill_commit": "c1b3c1684210a98d325213f4ecf74099695aca02",
       "skill_path": ".agents/skills/wang-doris/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": true,
@@ -1884,24 +1912,38 @@
           "package": "wang-doris-https",
           "subdir": "https",
           "source_revision": "6d315c7569e5ec9349e26e58db328db7e86d6edd",
-          "skill_commit": "1d66928ede618c3c2ee1885667f0ed55a77a8022",
+          "skill_commit": "c1b3c1684210a98d325213f4ecf74099695aca02",
           "skill_path": "https/.agents/skills/wang-doris-https/SKILL.md",
           "agent_path": "https/AGENTS.md",
           "verification": "Actual native synthetic TLS1.3 direct BE14/14, trust/auth/unknown/no replay, cold four-row strict12/369/54 offline unchanged. No real Doris.",
-          "cold_lock_sha256": "5f5df6512d1eab67d4eb8b1c827b11c055abdc1204b3dae091a7abd0c2f1cfa7"
+          "cold_lock_sha256": "5f5df6512d1eab67d4eb8b1c827b11c055abdc1204b3dae091a7abd0c2f1cfa7",
+          "official_stock0_receipt": {
+            "source_snapshot": "ba23c0e5a4f509ce3210bb29e2870155fc010999",
+            "http_source_snapshot": "10438542735efc1cada32c6839fe6da36e35032d",
+            "public_receipt": "c1b3c1684210a98d325213f4ecf74099695aca02",
+            "compiler_sha256": "13d2b4c4cded37d5eb0b22e5f315c7496b8c3f7ef8d158d824357cf8a46dfec4",
+            "compiler_core_revision": "495e8e7f76ecd032b55dab9fe83c44a9ecd8f020",
+            "elf_sha256": "84b34de937513d88aca3b2676389bd7b26ce29947785042b3491291a9aa03017",
+            "peer_sha256": "9bd2a0e18b62d299972234c4c2860cd3b2b1d8618a3f9dc7ca5320fd6dd79efc",
+            "strict_modules_functions_structs": "12/375/54",
+            "cold_lock_sha256": "a6d8368e0741b852476caf36380d728ab2fdc14c3c32f21ee4e8585935a7402b",
+            "actual": "14/14 typed direct BE Stream Load with trust/auth/status/framing refusal and no replay; no real Doris",
+            "source_custody": "Four v3 root/member rows, fresh clean HOME Git-only PATH, Git network disabled after acquisition, unchanged lock/compiler, no external archive/toolchain.",
+            "platform": "Linux amd64 target guest on physical AArch64 Kiri, network-none, 1 CPU/256MiB synthetic, no real cluster/provider or physical x64 throughput."
+          }
         }
       ],
-      "cwang_policy_verified_remote_head": "ba23c0e5a4f509ce3210bb29e2870155fc010999"
+      "cwang_policy_verified_remote_head": "c1b3c1684210a98d325213f4ecf74099695aca02"
     },
     {
       "repository": "neko233-com/wang-flink",
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "ffed6adddfba247c9c85f4b993c2a212198b7c3c",
+      "verified_remote_head": "1e3d171671845e2cb40eb21e15067ce4374289fd",
       "status": "published",
       "source_revision": "6756500f59b76df3aa8deb219072e679fd021da6",
-      "skill_commit": "6756500f59b76df3aa8deb219072e679fd021da6",
+      "skill_commit": "1e3d171671845e2cb40eb21e15067ce4374289fd",
       "skill_path": ".agents/skills/wang-flink/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": false,
@@ -1913,15 +1955,29 @@
           "package": "wang-flink-https",
           "subdir": "https",
           "source_revision": "6756500f59b76df3aa8deb219072e679fd021da6",
-          "skill_commit": "ffed6adddfba247c9c85f4b993c2a212198b7c3c",
+          "skill_commit": "1e3d171671845e2cb40eb21e15067ce4374289fd",
           "skill_path": "https/.agents/skills/wang-flink-https/SKILL.md",
           "agent_path": "https/AGENTS.md",
           "verification": "Actual native TLS1.3 synthetic monitor/SQL Gateway v2 lifecycle19/19, external raw dispatch private rejections, cold strict13/427/69 + both private checks unchanged lock. No real SQL execution/cluster.",
-          "cold_lock_sha256": "88acfe1944c0cac158c9ed36475f092b5ec2616515efd53fd181339378a5d36f"
+          "cold_lock_sha256": "88acfe1944c0cac158c9ed36475f092b5ec2616515efd53fd181339378a5d36f",
+          "official_stock0_receipt": {
+            "source_snapshot": "0f23474d98ff04fc8fd9cb816e41c561a74a8e7b",
+            "http_source_snapshot": "10438542735efc1cada32c6839fe6da36e35032d",
+            "public_receipt": "1e3d171671845e2cb40eb21e15067ce4374289fd",
+            "compiler_sha256": "13d2b4c4cded37d5eb0b22e5f315c7496b8c3f7ef8d158d824357cf8a46dfec4",
+            "compiler_core_revision": "495e8e7f76ecd032b55dab9fe83c44a9ecd8f020",
+            "elf_sha256": "f09811ece93a2b2031664f3b447fda9be7ea6fe25a5d6fd6dcacbbbc4297df4b",
+            "peer_sha256": "4a03e2f624f8accb282d7c34aa99700e942e9983a0056c230d03d615d3fb9ba9",
+            "strict_modules_functions_structs": "13/433/69",
+            "cold_lock_sha256": "85f1c6315e52c30653e8cf1f771c82b4daf90eeffae7d9016fc629f0222c3fe3",
+            "actual": "19/19 full synthetic lifecycle and typed monitor with two private dispatcher checks; no real cluster or remote SQL",
+            "source_custody": "Four v3 root/member rows, fresh clean HOME Git-only PATH, Git network disabled after acquisition, unchanged lock/compiler, no external archive/toolchain.",
+            "platform": "Linux amd64 target guest on physical AArch64 Kiri, network-none, 1 CPU/256MiB synthetic, no real cluster/provider or physical x64 throughput."
+          }
         }
       ],
       "cold_installed_rows": "source9dba1b8+HTTP1043854 root-only v3 lock10a0a831d50bb12555bd40b962cd0cb49841e94d481fcf02606c541170ed60d8, offline nested list and VM/native3/3, docs95700db",
-      "cwang_policy_verified_remote_head": "0f23474d98ff04fc8fd9cb816e41c561a74a8e7b"
+      "cwang_policy_verified_remote_head": "1e3d171671845e2cb40eb21e15067ce4374289fd"
     }
   ],
   "updated_at_utc": "2026-12-29T12:05:08.549323+00:00",
