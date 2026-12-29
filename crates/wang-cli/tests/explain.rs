@@ -82,3 +82,46 @@ fn explain_does_not_require_a_project_or_source_file() {
     assert_eq!(doc["ok"], true);
     assert_eq!(doc["registered"], true);
 }
+
+#[test]
+fn recent_agent_package_cache_codes_have_actionable_canonical_guidance() {
+    let suite = Suite::new("agent-guidance");
+    let cases = [
+        ("E_CACHE_INSPECT_READ", "no deletion"),
+        ("E_CACHE_INSPECT_ROOT", "ordinary local"),
+        ("E_GIT_AUTH_CONFIG", "0600"),
+        ("E_GIT_ORIGIN", "credential-free"),
+        ("E_GIT_TRANSPORT", "GIT_ALLOW_PROTOCOL"),
+        ("E_GIT_VERSION_AMBIGUOUS", "exact named tag"),
+        ("E_GIT_VERSION_CONFLICT", "lock-owning package"),
+        ("E_GIT_VERSION_NO_MATCH", "intersection"),
+        ("E_GIT_VERSION_QUERY", "CA"),
+        ("E_GIT_VERSION_REQUIREMENT", "do not auto-advance"),
+        ("E_MIGRATE_SOURCE", "read-only preview"),
+        ("E_PACKAGE_GRAPH_AMBIGUOUS_PACKAGE", "duplicate root"),
+        ("E_PACKAGE_GRAPH_ROUTE_LIMIT", "64 import hops"),
+        ("E_PACKAGE_GRAPH_TARGET", "application-relative"),
+        ("E_PACKAGE_GRAPH_UNKNOWN_PACKAGE", "exact"),
+        ("E_PACKAGE_GRAPH_UNREACHABLE", "reachable import route"),
+        ("E_REFACTOR_DUPLICATE_SYMBOL", "failure_index"),
+        ("E_BYTES_GROW_SITE", "const"),
+        ("E_TCP_SEND_WINDOW_SITE", "const"),
+        ("E_OPTION_RC_MUTABLE", "const"),
+        ("E_GIT_PACKAGE_DECLARATION", "require range"),
+        ("E_GIT_PACKAGE_PIN", "offline"),
+        ("E_REFACTOR_LIMIT", "128 decoded source bytes"),
+    ];
+    for (code, expected) in cases {
+        let output = suite.run(code);
+        assert!(output.status.success(), "{code}: {output:?}");
+        assert!(output.stderr.is_empty());
+        let doc: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(doc["format"], "wang-explain/1");
+        assert_eq!(doc["code"], code);
+        assert_eq!(doc["registered"], true);
+        let help = doc["help"].as_str().unwrap();
+        assert!(help.contains(expected), "{code}: {help:?}");
+        if expected == "const" { assert!(!help.split_whitespace().any(|word| word == "let")); }
+    }
+    assert_eq!(fs::read_dir(&suite.0).unwrap().count(), 0);
+}
