@@ -20,10 +20,10 @@
       "scope": "catalog",
       "visibility": "public",
       "default_branch": "main",
-      "verified_remote_head": "971bea1c31dfd5b0043ec18b47db87a3be7427c2",
+      "verified_remote_head": "363c3716e8324495c87410d570846fae721074f3",
       "status": "published",
-      "source_revision": "82ac63e6b2a1ca1b827b17972e5b610b76a5d67e",
-      "skill_commit": "971bea1c31dfd5b0043ec18b47db87a3be7427c2",
+      "source_revision": "46d4d137651ef24f1287c3c965de9097fb376fca",
+      "skill_commit": "363c3716e8324495c87410d570846fae721074f3",
       "skill_path": ".agents/skills/wang-redis/SKILL.md",
       "agent_path": "AGENTS.md",
       "docs_only": true,
@@ -1195,5 +1195,5 @@
       "docs_only": true
     }
   ],
-  "updated_at_utc": "2026-12-29T05:43:00.441219+00:00"
+  "updated_at_utc": "2026-12-29T05:49:12.357707+00:00"
 }
