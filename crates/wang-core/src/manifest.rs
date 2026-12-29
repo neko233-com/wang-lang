@@ -604,7 +604,7 @@ fn configure_named_git(command: &mut Command) {
         "GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE",
         "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE",
         "GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_SYSTEM",
-        "GIT_REPLACE_REF_BASE", "GIT_TEMPLATE_DIR", "GIT_SHALLOW_FILE",
+        "GIT_REPLACE_REF_BASE", "GIT_TEMPLATE_DIR", "GIT_SHALLOW_FILE", "GIT_GRAFT_FILE",
         git_auth::FILE_ENV, "GIT_TRACE", "GIT_TRACE_PACKET", "GIT_TRACE_PACKFILE",
         "GIT_TRACE_CURL", "GIT_CURL_VERBOSE", "GIT_TRACE_CURL_NO_DATA",
         "GIT_TRACE2_CONFIG_PARAMS", "GIT_TRACE2_ENV_VARS",
@@ -997,7 +997,15 @@ pub fn resolve_all(project: &Project, update: bool) -> Result<Vec<PathBuf>, Stri
 pub fn install_git_member_source(
     project: &Project, alias: &str, commit: &str,
 ) -> Result<Vec<PathBuf>, String> {
-    graph::collect_install(project, alias, commit)
+    graph::collect_install(project, alias, commit, false)
+}
+
+/// Explicitly acquire a bounded historical ancestor of one authorized branch.
+/// Exact source installation never changes an existing application lock pin.
+pub fn install_reachable_git_member_source(
+    project: &Project, alias: &str, commit: &str,
+) -> Result<Vec<PathBuf>, String> {
+    graph::collect_install(project, alias, commit, true)
 }
 
 #[cfg(test)]

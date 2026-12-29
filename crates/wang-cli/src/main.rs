@@ -612,6 +612,9 @@ enum Command {
         /// Full expected commit ID; never request a lock pin update.
         #[arg(long, value_name = "FULL_COMMIT", requires = "install")]
         commit: Option<String>,
+        /// Explicitly admit an exact historical ancestor of the named branch (bounded depth 512).
+        #[arg(long, requires_all = ["install", "commit"], conflicts_with = "update")]
+        reachable: bool,
     },
     /// Add a git tag dependency to wang.toml.
     Add {
@@ -1025,8 +1028,8 @@ fn main() {
         Command::New { path, lib, template } => cmd_new(&path, lib, template.as_deref()),
         Command::Init { path, lib, template } => cmd_init(&path, lib, template.as_deref()),
         Command::Targets { json } => cmd_targets(json),
-        Command::Get { path, update, install, commit } => match (install.as_deref(), commit.as_deref()) {
-            (Some(alias), Some(commit)) => cmd_install_git_member(&path, alias, commit),
+        Command::Get { path, update, install, commit, reachable } => match (install.as_deref(), commit.as_deref()) {
+            (Some(alias), Some(commit)) => cmd_install_git_member(&path, alias, commit, reachable),
             (None, None) => cmd_get(&path, update),
             _ => Err("--install and --commit must be used together".into()),
         },
@@ -3381,9 +3384,14 @@ fn cmd_get(path: &Path, update: bool) -> Result<(), String> {
     Ok(())
 }
 
-fn cmd_install_git_member(path: &Path, alias: &str, commit: &str) -> Result<(), String> {
+fn cmd_install_git_member(path: &Path, alias: &str, commit: &str, reachable: bool) -> Result<(), String> {
     let project = Project::discover(path)?;
-    print_git_resolution(manifest::install_git_member_source(&project, alias, commit)?);
+    let packages = if reachable {
+        manifest::install_reachable_git_member_source(&project, alias, commit)?
+    } else {
+        manifest::install_git_member_source(&project, alias, commit)?
+    };
+    print_git_resolution(packages);
     Ok(())
 }
 

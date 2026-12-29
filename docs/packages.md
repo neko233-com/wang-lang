@@ -96,6 +96,12 @@ input  = { git_package = { origin = "https://example.org/studio/game", branch = 
 
 Windows、macOS 与 Linux 上的首次安装可以显式选择一个当前包直接声明的 `git_package`，并提供该命名引用应指向的完整提交 ID。例如 `wang get . --install render --commit <完整提交 ID>`。这个入口也支持没有根 `wang.toml` 的仓库，只要求实际选中的子包各自有清单。同一仓库和命名引用下的其他子包可以使用这份 checkout；不同仓库或引用需要已有精确锁来选择可用快照，或使用已有的旧式命名缓存。命令只取得这一个引用；实际提交不符、依赖图不完整或应用清单发生改变时，不替换已有锁。安装不会前移已经锁定的提交，也不接受默认 HEAD。当前可用的获取入口仅接收普通 HTTPS 地址或显式允许的本机文件来源，不承诺交互式私库认证、全图自动首次安装或网络传输配额。
 
+**显式历史分支快照（`--reachable`）。** 仅限 `git_package.branch`，对 tag/require 仍严格匹配命名版本，默认 `--install --commit` 仍只取得当前命名引用精确提交（或已有批准快照）。若调用方明确需要旧锁对应的历史提交，可使用 `wang get . --install render --commit <完整提交 ID> --reachable`。Git 仅获取清单中同一受准 origin 与 named branch，初始 depth=1，不匹配时最多按 32、128、512 深度加深，校验取得的命名分支 tip 不变且请求对象为其真实祖先；不会直接从任意 SHA 获取对象。历史深度不是对象数量、磁盘或传输字节配额。若不可达或完整证明超出 512 深度，则分别拒绝；获取期间命名分支发生变化也拒绝。历史缓存单独保存已取得命名引用 raw 对象与 detached 精确提交，离线读重新验证祖先关系，拒绝 grafts/替换对象及变更的证明。已有锁绝不自动前移，根/子包同 origin/同 selector 仍必须选择同一精确快照，失败不替换锁或发布部分 checkout。
+
+For a cold cache that needs an older pinned commit, explicitly use `--reachable` on the authorized named branch. Fetches are depth-bounded (32/128/512 after the tip), not byte- or disk-budgeted; the requested full commit must be proven an actual ancestor of the unchanged acquired tip. Tags and semantic-version selectors remain exact, ordinary locked `get/check/run` remain offline, and no arbitrary commit fetch, automatic repin or same-source conflict bypass is introduced. Prefer an immutable reviewed tag or already admitted snapshot for deeper history.
+
+验证（Mac arm64，2026-12-29）：本地真实 TLS Git smart-HTTP 小型夹具证明冷缓存旧提交成功、默认 tip-exact 拒绝、根/子包同快照 v3 锁、离线运行、锁前移拒绝、raw ref/历史模式/graft 篡改拒绝、非祖先和 512 深度上限拒绝、tag 模式提前拒绝及失败不发布快照。较长 Git RPC 的 gzip 压缩由夹具有界解压，不涉及运行时行为改变。另在独立空缓存真实公开仓库安装 HTTP/HTTPS `76aa1faa26665c7aea378f7d384d2caf575b30d1` 及已非 main tip 的 AI/adapter `62e987c5c91697237c8efd83281ca649464bc96d`，四条锁记录 SHA-256 `c388e806894f24cc830c935edc9c2aa2cefcd43643d914e967377e0f45b456bf` 离线 strict check 与纯入参拒绝运行前后一致，900 KiB 自有缓存清除。未发起 AI 服务商请求，不代表 Windows/Linux 或任意网络规模验证。
+
 若已有旧式根包流程准备好的精确 checkout，也可以直接使用同一个 `WANG_HOME`，无需重新安装。在应用里运行：
 
 ```sh

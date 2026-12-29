@@ -173,7 +173,20 @@ fn handle_request(
         )?);
         ("application/x-git-upload-pack-advertisement", advert)
     } else if method == "POST" && action == "git-upload-pack" {
-        let output = run_git(&["upload-pack", "--stateless-rpc", repo.to_str().unwrap()], Some(body))?;
+        // Git may compress a longer shallow-fetch negotiation request. The
+        // small local fixture accepts only identity/gzip and bounds expansion.
+        let mut decoded = Vec::new();
+        let rpc = match headers.get("content-encoding").map(String::as_str) {
+            None | Some("identity") => body,
+            Some("gzip") => {
+                flate2::read::GzDecoder::new(body).take(1_048_577)
+                    .read_to_end(&mut decoded).map_err(|_| "invalid fixture gzip RPC")?;
+                if decoded.len() > 1_048_576 { return Err("fixture gzip RPC exceeds limit".into()); }
+                decoded.as_slice()
+            }
+            Some(_) => return Err("unsupported fixture RPC encoding".into()),
+        };
+        let output = run_git(&["upload-pack", "--stateless-rpc", repo.to_str().unwrap()], Some(rpc))?;
         ("application/x-git-upload-pack-result", output)
     } else {
         return Err(format!("unsupported request {method} {target}"));
@@ -1031,4 +1044,142 @@ fn https_monorepo_required_ranges_share_highest_compatible_exact_checkout() {
     assert!(String::from_utf8_lossy(&rejected.stderr).contains("E_GIT_VERSION_NO_MATCH"));
     assert!(!incompatible.join("wang.lock").exists());
     assert_eq!(fs::read_dir(home.join("pkg/installed-v1")).unwrap().count(), 1);
+}
+
+#[test]
+fn https_explicit_reachable_branch_installs_only_proven_bounded_history() {
+    let scratch = Scratch::new();
+    fs::write(scratch.0.join("empty.gitconfig"), "").unwrap();
+    let served = scratch.0.join("served");
+    fs::create_dir(&served).unwrap();
+    let server = start_server(served.clone());
+    let url = format!("https://127.0.0.1:{}/repo.git", server.port);
+    let ca = scratch.0.join("ca.pem");
+    fs::write(&ca, CA_PEM).unwrap();
+    let env = [("GIT_ALLOW_PROTOCOL", "https"), ("GIT_SSL_CAINFO", ca.to_str().unwrap())];
+    let offline = [("GIT_ALLOW_PROTOCOL", "none")];
+    let origin = scratch.0.join("origin");
+    git(&scratch.0, &["init", "-q", "--initial-branch=main", "--template=", origin.to_str().unwrap()]);
+    fs::write(origin.join("wang.toml"), "[package]\nname='root'\nentry='lib.wang'\n").unwrap();
+    fs::write(origin.join("lib.wang"), "pub fn answer() -> int { return 7; }\n").unwrap();
+    let member = origin.join("libs/render");
+    fs::create_dir_all(&member).unwrap();
+    fs::write(member.join("wang.toml"), format!("[package]\nname='render'\nentry='lib.wang'\n[dependencies]\nrootlib={{git='{url}', branch='main'}}\n")).unwrap();
+    fs::write(member.join("lib.wang"), "import rootlib;\npub fn render() -> int { return rootlib.answer(); }\n").unwrap();
+    git(&origin, &["add", "wang.toml", "lib.wang", "libs"]);
+    git(&origin, &["commit", "-qm", "ancestor"]);
+    let ancestor = git(&origin, &["rev-parse", "HEAD"]);
+    git(&origin, &["checkout", "-qb", "side"]);
+    fs::write(origin.join("lib.wang"), "pub fn answer() -> int { return 99; }\n").unwrap();
+    git(&origin, &["commit", "-qam", "unrelated side commit"]);
+    let side = git(&origin, &["rev-parse", "HEAD"]);
+    git(&origin, &["checkout", "-q", "main"]);
+    fs::write(origin.join("lib.wang"), "pub fn answer() -> int { return 9; }\n").unwrap();
+    git(&origin, &["commit", "-qam", "current named tip"]);
+    let tip = git(&origin, &["rev-parse", "HEAD"]);
+    git(&origin, &["tag", "stable", &tip]);
+
+    // Generate a shallow-limit fixture with no new tree blobs and only one
+    // Git process, not hundreds of checkouts or real project data.
+    let mut fast = Command::new("git");
+    fast.current_dir(&origin).env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", scratch.0.join("empty.gitconfig"))
+        .env("GIT_CONFIG_COUNT", "0").arg("fast-import").arg("--quiet")
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = fast.spawn().unwrap();
+    let mut stream = String::new();
+    for mark in 1..=513 {
+        let parent = if mark == 1 { tip.clone() } else { format!(":{}", mark - 1) };
+        stream.push_str(&format!("commit refs/heads/deep\nmark :{mark}\ncommitter fixture <fixture@example.invalid> 1700000000 +0000\ndata 1\nx\nfrom {parent}\n\n"));
+    }
+    stream.push_str("done\n");
+    child.stdin.take().unwrap().write_all(stream.as_bytes()).unwrap();
+    let imported = child.wait_with_output().unwrap();
+    assert!(imported.status.success(), "fast-import failed: {imported:?}");
+    git(&scratch.0, &["clone", "-q", "--bare", origin.to_str().unwrap(), served.join("repo.git").to_str().unwrap()]);
+
+    let app_for = |name: &str, selector: &str| {
+        let app = scratch.0.join(name);
+        fs::create_dir(&app).unwrap();
+        fs::write(app.join("wang.toml"), format!("[package]\nname='{name}'\nentry='main.wang'\n[dependencies]\nrender={{git_package={{origin='{url}', {selector}, subdir='libs/render'}}}}\n")).unwrap();
+        fs::write(app.join("main.wang"), "import render;\nfn main() { Io.Println(render.render()); }\n").unwrap();
+        app
+    };
+    let install = |app: &Path, home: &Path, commit: &str, reachable: bool| {
+        let mut args = vec!["get", ".", "--install", "render", "--commit", commit];
+        if reachable { args.push("--reachable"); }
+        wang(app, home, &env, &args)
+    };
+    let app = app_for("historical", "branch='main'");
+    let home = scratch.0.join("historical-home");
+    let refused = install(&app, &home, &ancestor, false);
+    assert!(!refused.status.success() && String::from_utf8_lossy(&refused.stderr).contains("exact named Git ref does not match"), "{refused:?}");
+    assert!(!app.join("wang.lock").exists());
+    let installed = install(&app, &home, &ancestor, true);
+    assert!(installed.status.success(), "{installed:?}");
+    let lock_path = app.join("wang.lock");
+    let lock = fs::read(&lock_path).unwrap();
+    let text = toml::from_str::<toml::Value>(std::str::from_utf8(&lock).unwrap()).unwrap();
+    assert_eq!(text["version"].as_integer(), Some(3));
+    let rows = text["packages"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|row| row["commit"].as_str()==Some(ancestor.as_str())));
+    assert_eq!(rows.iter().find(|row| row["name"].as_str()==Some("render")).unwrap()["subdir"].as_str(), Some("libs/render"));
+    let generation = fs::read_dir(home.join("pkg/installed-v1")).unwrap().next().unwrap().unwrap().path();
+    let cache = generation.join("repo");
+    assert_eq!(git(&cache, &["rev-parse", "HEAD"]), ancestor);
+    assert_eq!(git(&cache, &["rev-parse", "refs/wang/install-selected"]), tip);
+    assert_eq!(git(&cache, &["config", "--local", "--get", "wang.install-history-mode"]), "reachable-branch-v1");
+    let before = server.requests.load(Ordering::SeqCst);
+    let run = wang(&app, &home, &offline, &["run", "."]);
+    assert!(run.status.success(), "{run:?}"); assert_eq!(run.stdout, b"7\n");
+    assert!(wang(&app, &home, &offline, &["get", "."]).status.success());
+    assert_eq!(fs::read(&lock_path).unwrap(), lock);
+    assert_eq!(server.requests.load(Ordering::SeqCst), before);
+    // An existing application lock cannot be silently advanced by reachable.
+    let conflict = install(&app, &home, &tip, true);
+    assert!(!conflict.status.success() && String::from_utf8_lossy(&conflict.stderr).contains("conflicting wang.lock pins"), "{conflict:?}");
+    assert_eq!(server.requests.load(Ordering::SeqCst), before);
+    assert_eq!(fs::read(&lock_path).unwrap(), lock);
+
+    // Cache provenance tampering is rejected offline, without changing the lock.
+    git(&cache, &["config", "--local", "wang.install-history-mode", "wrong"]);
+    assert!(!wang(&app, &home, &offline, &["check", "."]).status.success());
+    git(&cache, &["config", "--local", "wang.install-history-mode", "reachable-branch-v1"]);
+    git(&cache, &["update-ref", "refs/wang/install-selected", &ancestor]);
+    assert!(!wang(&app, &home, &offline, &["check", "."]).status.success());
+    git(&cache, &["update-ref", "refs/wang/install-selected", &tip]);
+    let graft = cache.join(".git/info/grafts");
+    fs::create_dir_all(graft.parent().unwrap()).unwrap();
+    fs::write(&graft, "").unwrap();
+    assert!(!wang(&app, &home, &offline, &["check", "."]).status.success());
+    fs::remove_file(graft).unwrap();
+    let inherited_graft = scratch.0.join("inherited-graft");
+    fs::write(&inherited_graft, format!("{tip}\n")).unwrap();
+    assert!(wang(&app, &home, &[("GIT_ALLOW_PROTOCOL", "none"), ("GIT_GRAFT_FILE", inherited_graft.to_str().unwrap())], &["check", "."]).status.success());
+    assert!(wang(&app, &home, &offline, &["check", "."]).status.success());
+    assert_eq!(fs::read(&lock_path).unwrap(), lock);
+    assert_eq!(server.requests.load(Ordering::SeqCst), before);
+
+    // Each negative case has a genuinely cold cache. No published checkout
+    // or lock should survive a failed historical acquisition.
+    let unrelated_app = app_for("unrelated", "branch='main'");
+    let unrelated_home = scratch.0.join("unrelated-home");
+    let unrelated = install(&unrelated_app, &unrelated_home, &side, true);
+    assert!(!unrelated.status.success() && String::from_utf8_lossy(&unrelated.stderr).contains("E_GIT_INSTALL_UNREACHABLE"), "{unrelated:?}");
+    assert!(!unrelated_app.join("wang.lock").exists());
+    assert!(fs::read_dir(unrelated_home.join("pkg")).unwrap().all(|entry| entry.unwrap().file_name()=="empty-gitconfig"));
+    let deep_app = app_for("deep_history", "branch='deep'");
+    let deep_home = scratch.0.join("deep-home");
+    let deep = install(&deep_app, &deep_home, &ancestor, true);
+    assert!(!deep.status.success() && String::from_utf8_lossy(&deep.stderr).contains("E_GIT_INSTALL_HISTORY_LIMIT"), "{deep:?}");
+    assert!(!deep_app.join("wang.lock").exists());
+    assert!(fs::read_dir(deep_home.join("pkg")).unwrap().all(|entry| entry.unwrap().file_name()=="empty-gitconfig"));
+    let tag_app = app_for("tag_scope", "tag='stable'");
+    let tag_home = scratch.0.join("tag-home");
+    let before = server.requests.load(Ordering::SeqCst);
+    let tag = install(&tag_app, &tag_home, &tip, true);
+    assert!(!tag.status.success() && String::from_utf8_lossy(&tag.stderr).contains("requires an explicit named branch"), "{tag:?}");
+    assert!(!tag_app.join("wang.lock").exists());
+    assert_eq!(server.requests.load(Ordering::SeqCst), before);
 }

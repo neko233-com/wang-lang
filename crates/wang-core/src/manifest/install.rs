@@ -19,6 +19,8 @@ const SNAPSHOTS: &str = "installed-v1";
 // 76-character selector as the checkout leaf can exceed Git for Windows'
 // fixed working-directory buffer before ordinary long-path handling applies.
 const CHECKOUT: &str = "repo";
+const HISTORICAL_MODE: &str = "reachable-branch-v1";
+const HISTORICAL_DEPTHS: [&str; 3] = ["--depth=32", "--depth=128", "--depth=512"];
 
 #[derive(Clone)]
 pub(super) struct ExactSource {
@@ -113,7 +115,9 @@ impl ExactSource {
         Ok(canonical)
     }
 
-    fn verify_selected_ref(&self, repo: &Path) -> Result<String, String> {
+    // Validate the captured named ref's raw object independently of the
+    // requested detached commit. Annotated tag identity remains exact.
+    fn selected_ref(&self, repo: &Path) -> Result<(String, String), String> {
         let raw = read_git(repo, &["rev-parse", "--verify", PRIVATE_REF])?;
         if raw.len() != self.commit.len() || !is_commit_id(&raw) {
             return Err("E_GIT_INSTALL_PIN: selected Git ref is not a full object ID".into());
@@ -123,10 +127,70 @@ impl ExactSource {
             return Err("E_GIT_INSTALL_PIN: selected Git ref does not name the required object kind".into());
         }
         let peeled = format!("{PRIVATE_REF}^{{commit}}");
-        if read_git(repo, &["rev-parse", "--verify", &peeled])? != self.commit {
-            return Err("E_GIT_INSTALL_PIN: exact named Git ref does not match the requested commit".into());
+        let tip = read_git(repo, &["rev-parse", "--verify", &peeled])?;
+        if tip.len() != self.commit.len() || !is_commit_id(&tip) {
+            return Err("E_GIT_INSTALL_PIN: selected Git ref has invalid peeled commit".into());
+        }
+        Ok((raw, tip))
+    }
+
+    fn is_ancestor(&self, repo: &Path, tip: &str) -> Result<bool, String> {
+        // Refuse grafts (even empty/symlinked ones) and disable commit-graph
+        // acceleration so proof follows the actual commit objects. Named
+        // reads disable replacement refs, lazy fetch and injected Git config.
+        let info = repo.join(".git/info");
+        if !matches!(fs::symlink_metadata(info.join("grafts")), Err(error) if error.kind() == ErrorKind::NotFound)
+            || fs::symlink_metadata(&info).is_ok_and(|metadata| !metadata.is_dir())
+        {
+            return Err("E_GIT_INSTALL_PIN: Git ancestry grafts or redirected history metadata are not admitted".into());
+        }
+        if read_git(repo, &["cat-file", "-t", &self.commit]).ok().as_deref() != Some("commit") {
+            return Ok(false);
+        }
+        Ok(update::named_read(repo, &["-c", "core.commitGraph=false", "merge-base", "--is-ancestor", &self.commit, tip]).is_ok())
+    }
+
+    fn verify_selected_ref(&self, repo: &Path) -> Result<String, String> {
+        let (raw, tip) = self.selected_ref(repo)?;
+        if tip != self.commit {
+            if self.branch.is_none() || self.tag.is_some()
+                || read_git(repo, &["config", "--local", "--no-includes", "--get-all", "wang.install-history-mode"]).ok().as_deref() != Some(HISTORICAL_MODE)
+                || !self.is_ancestor(repo, &tip)?
+            {
+                return Err("E_GIT_INSTALL_PIN: exact named Git ref does not match the requested commit or verified historical branch ancestry".into());
+            }
         }
         Ok(raw)
+    }
+
+    fn acquire_selected_ref(&self, repo: &Path, protocol: &str, refspec: &str, reachable: bool) -> Result<(String, bool), String> {
+        let (raw, tip) = self.selected_ref(repo)?;
+        if tip == self.commit { return Ok((raw, false)); }
+        if !reachable || self.branch.is_none() || self.tag.is_some() {
+            return Err("E_GIT_INSTALL_PIN: exact named Git ref does not match the requested commit".into());
+        }
+        if self.is_ancestor(repo, &tip)? { return Ok((raw, true)); }
+        for depth in HISTORICAL_DEPTHS {
+            if read_git(repo, &["rev-parse", "--is-shallow-repository"])? == "false" {
+                return Err("E_GIT_INSTALL_UNREACHABLE: requested commit is not an ancestor of the authorized named branch".into());
+            }
+            // Re-fetch only the authorized named branch, with a fixed total
+            // history depth. Never use a requester-supplied SHA as a refspec.
+            invoke_git(repo, protocol, &self.origin, true,
+                &["fetch", "--quiet", depth, "--no-tags", "--no-recurse-submodules",
+                  "--no-write-fetch-head", "--refmap=", "origin", refspec],
+                "deepen the selected Git branch within the history limit")?;
+            let (next_raw, next_tip) = self.selected_ref(repo)?;
+            if next_raw != raw || next_tip != tip {
+                return Err("E_GIT_INSTALL_HISTORY_CHANGED: authorized named branch moved during bounded historical acquisition".into());
+            }
+            if self.is_ancestor(repo, &tip)? { return Ok((raw, true)); }
+        }
+        if read_git(repo, &["rev-parse", "--is-shallow-repository"])? == "false" {
+            Err("E_GIT_INSTALL_UNREACHABLE: requested commit is not an ancestor of the authorized named branch".into())
+        } else {
+            Err("E_GIT_INSTALL_HISTORY_LIMIT: requested commit not proven within 512 commits of the authorized named branch".into())
+        }
     }
 
     pub(super) fn acquisition_protocol(&self) -> Result<&'static str, String> {
@@ -293,7 +357,7 @@ pub(super) struct PreparedSource {
 }
 
 impl PreparedSource {
-    pub(super) fn prepare(pkg: LocalWorkspaceRoot, source: ExactSource, name: &str) -> Result<Self, String> {
+    pub(super) fn prepare(pkg: LocalWorkspaceRoot, source: ExactSource, name: &str, reachable: bool) -> Result<Self, String> {
         if let Some(repo) = source.lookup_under(&pkg, name, None)? {
             return Ok(Self { source, repo, pkg, stage: None });
         }
@@ -316,7 +380,7 @@ impl PreparedSource {
             &["fetch", "--quiet", "--depth=1", "--no-tags", "--no-recurse-submodules",
                 "--no-write-fetch-head", "--refmap=", "origin", &refspec],
             "fetch the one selected Git ref")?;
-        let raw = source.verify_selected_ref(&repo)?;
+        let (raw, historical) = source.acquire_selected_ref(&repo, protocol, &refspec, reachable)?;
         invoke_git(&repo, protocol, &source.origin, true,
             &["checkout", "--quiet", "--no-recurse-submodules", "--detach", &source.commit],
             "materialize the exact detached commit")?;
@@ -328,6 +392,11 @@ impl PreparedSource {
         ] {
             invoke_git(&repo, protocol, &source.origin, true, &["config", "--local", "--add", key, value],
                 "record the exact Git source identity")?;
+        }
+        if historical {
+            invoke_git(&repo, protocol, &source.origin, true,
+                &["config", "--local", "--add", "wang.install-history-mode", HISTORICAL_MODE],
+                "record bounded historical branch proof")?;
         }
         let repo = source.verify_checkout(&repo, name, Some(&raw))?;
         Ok(Self { source, repo, pkg, stage: Some((stage, raw)) })

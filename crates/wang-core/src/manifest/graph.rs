@@ -787,7 +787,7 @@ fn install_shared_tag(
     super::version_select::select_shared_tag(alias, origin, &requirements)
 }
 
-pub(super) fn collect_install(project: &Project, alias: &str, commit: &str) -> Result<Vec<PathBuf>, String> {
+pub(super) fn collect_install(project: &Project, alias: &str, commit: &str, reachable: bool) -> Result<Vec<PathBuf>, String> {
     install::require_stage_platform()?;
     let application = LocalWorkspaceRoot::open(&project.root)
         .map_err(|_| "E_GIT_INSTALL_PATH: invalid application directory")?;
@@ -800,6 +800,9 @@ pub(super) fn collect_install(project: &Project, alias: &str, commit: &str) -> R
     require_legacy_owner(&manifest)?;
     let member = manifest.dependencies.get(alias).and_then(|dependency| dependency.git_package.as_ref())
         .ok_or("E_GIT_INSTALL_SCOPE: install must select a direct git_package alias")?;
+    if reachable && (member.branch.is_none() || member.tag.is_some() || member.require.is_some()) {
+        return Err("E_GIT_INSTALL_SCOPE: --reachable requires an explicit named branch, never a tag or version range".into());
+    }
     let before = super::read_lock(root)?;
     let lock = before.as_ref().map(|(lock, _)| lock);
     let tag = if member.require.is_some() {
@@ -821,7 +824,7 @@ pub(super) fn collect_install(project: &Project, alias: &str, commit: &str) -> R
         return Err("E_GIT_INSTALL_PATH: application package directory changed before installation".into());
     }
 
-    let prepared = PreparedSource::prepare(pkg, source, alias)?;
+    let prepared = PreparedSource::prepare(pkg, source, alias, reachable)?;
     let validate = |repo: &Path| -> Result<(Vec<PathBuf>, String), String> {
         let mut selections = Selections::for_application(&manifest);
         selections.prepared_source = Some((prepared.source.clone(), repo.to_owned()));
