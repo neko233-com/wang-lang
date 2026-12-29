@@ -2057,3 +2057,25 @@ fn main() {
 "#).unwrap();
     compare_vm_archive_native(dir, b"timer snapshot\n");
 }
+
+#[test]
+fn uri_origin_contract_runs_vm_archive_native() {
+    let scratch = AppScratch(scratch("uri-origin"));
+    let dir = &scratch.0;
+    std::fs::write(dir.join("main.wang"), r#"
+import uri;
+fn main() {
+    Assert(uri.same_origin("HTTPS://EXAMPLE.TEST:00443/path", "https://example.test", 128));
+    Assert(uri.same_origin("http://[::ffff:192.0.2.1]", "http://[0:0:0:0:0:ffff:c000:0201]", 128));
+    Assert(!uri.same_origin("http://[::ffff:192.0.2.1]", "http://192.0.2.1", 128));
+    Assert(!uri.same_origin("http://example.test.", "http://example.test", 128));
+    const refused = uri.origin("http://0x7f000001", 128);
+    Assert(!refused.ok && refused.code == "ambiguous_numeric_host");
+    Assert(uri.parse("http://0x7f000001").ok);
+    Assert(uri.origin("http://user@example.test", 128).code == "userinfo");
+    Assert(uri.origin("http://[::1::2]", 128).code == "bad_host");
+    Io.Println("origin checked");
+}
+"#).unwrap();
+    compare_vm_archive_native(dir, b"origin checked\n");
+}

@@ -132,3 +132,78 @@ fn uri_merge_and_dot_segments() {
     AssertEq(uri.resolve("a/b", "c").code, "bad_base");
     AssertEq(uri.resolve("https://a", "%").code, "bad_escape");
 }
+
+
+@Test
+fn UriOriginCanonicalizesAsciiSchemeHostAndEffectivePort() {
+    const first = uri.origin("HTTPS://Example.Test:00443/a?b=c#d", 128);
+    Assert(first.ok);
+    AssertEq(first.scheme, "https");
+    AssertEq(first.host, "example.test");
+    AssertEq(first.port, 443);
+    AssertEq(first.key, "https://example.test:443");
+    Assert(uri.same_origin("http://Example.Test:00080/a", "HTTP://example.test/b", 128));
+    Assert(uri.same_origin("https://example.test", "https://EXAMPLE.TEST:443", 128));
+    Assert(!uri.same_origin("http://example.test", "https://example.test", 128));
+    Assert(!uri.same_origin("http://example.test:81", "http://example.test", 128));
+    Assert(!uri.same_origin("http://example.test.", "http://example.test", 128));
+    AssertEq(uri.origin("http://EXAMPLE.TEST.", 128).key, "http://example.test.:80");
+    AssertEq(uri.origin("http://127.0.0.1:000", 128).key, "http://127.0.0.1:0");
+    AssertEq(uri.parse("HTTPS://Example.Test:00443/a?b=c#d").text(), "HTTPS://Example.Test:00443/a?b=c#d");
+}
+
+@Test
+fn UriOriginNormalizesEquivalentBracketedIPv6AndIPv4Tail() {
+    const a = uri.origin("https://[2001:DB8::1]", 128);
+    Assert(a.ok);
+    AssertEq(a.host, "[2001:0db8:0000:0000:0000:0000:0000:0001]");
+    AssertEq(a.key, "https://[2001:0db8:0000:0000:0000:0000:0000:0001]:443");
+    Assert(uri.same_origin("https://[2001:DB8::1]", "https://[2001:0db8:0:0:0:0:0:1]:0443", 128));
+    Assert(uri.same_origin("http://[::]", "http://[0:0:0:0:0:0:0:0]", 128));
+    Assert(uri.same_origin("http://[1:2:3:4:5:6:7::]", "http://[1:2:3:4:5:6:7:0]", 128));
+    Assert(uri.same_origin("http://[::ffff:192.0.2.1]", "http://[0:0:0:0:0:FFFF:c000:0201]", 128));
+    AssertEq(uri.origin("http://[2001:db8::192.0.2.1]", 128).host, "[2001:0db8:0000:0000:0000:0000:c000:0201]");
+    Assert(!uri.same_origin("http://[::ffff:192.0.2.1]", "http://192.0.2.1", 128));
+    Assert(!uri.same_origin("https://[::1]", "https://[::2]", 128));
+}
+
+fn origin_rejected(raw: string, code: string) {
+    const result = uri.origin(raw, 128);
+    Assert(!result.ok);
+    AssertEq(result.code, code);
+    AssertEq(result.key, "");
+    AssertEq(result.host, "");
+}
+
+@Test
+fn UriOriginRejectsAmbiguityAndMalformedInputWithoutChangingParse() {
+    origin_rejected("//example.test", "absolute_required");
+    origin_rejected("/path", "absolute_required");
+    origin_rejected("ftp://example.test", "unsupported_scheme");
+    origin_rejected("http://user@example.test", "userinfo");
+    origin_rejected("http://茶.test", "bad_host");
+    origin_rejected("http://exa\tmple.test", "bad_host");
+    origin_rejected("http://%65xample.test", "bad_host");
+    origin_rejected("http://example.test:", "bad_port");
+    origin_rejected("http://example.test:65536", "bad_port");
+    origin_rejected("http://example.test:8a", "bad_port");
+    origin_rejected("http://[::1::2]", "bad_host");
+    origin_rejected("http://[::ffff:192.0.2.256]", "bad_host");
+    origin_rejected("http://127.1", "bad_host");
+    origin_rejected("http://0177.0.0.1", "bad_host");
+    origin_rejected("http://0x7f000001", "ambiguous_numeric_host");
+    origin_rejected("http://0X7F.0x0.0x0.0x1", "ambiguous_numeric_host");
+    origin_rejected("http://example.123", "ambiguous_numeric_host");
+    origin_rejected("http://example.0x1.", "ambiguous_numeric_host");
+    Assert(uri.parse("http://0x7f000001").ok);
+    Assert(uri.parse("http://example.123").ok);
+    Assert(uri.origin("http://0x7f.example", 128).ok);
+    Assert(uri.origin("http://xn--bcher-kva.test", 128).ok);
+    Assert(!uri.same_origin("http://example.test:65536", "http://example.test:65536", 128));
+    AssertEq(uri.origin("", -1).code, "invalid_limit");
+    const raw = "https://example.test";
+    Assert(uri.origin(raw, raw.Len()).ok);
+    AssertEq(uri.origin(raw, raw.Len() - 1).code, "input_limit");
+    const unicode = "http://茶.test";
+    AssertEq(uri.origin(unicode, unicode.Len()).code, "input_limit");
+}

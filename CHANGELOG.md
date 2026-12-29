@@ -8,6 +8,8 @@
 
 ### Added
 
+- `uri.origin` and `uri.same_origin` provide bounded canonical textual HTTP/S origin comparison, including numeric/default ports, validated IPv6 spellings, and explicit ambiguous numeric host refusal. They do not perform DNS or authorize a network destination.
+
 - Stable bounded heap registration snapshots and data-only timer schedule snapshot/restore preserve equal-deadline order, logical clock and periodic phase. Restore validates a private candidate before changing any receiver state.
 
 - `jsonwire.scan_log_lines_window` indexes bounded complete LF/CRLF JSON object log pages with exact byte spans, aggregate token and per-record limits, strict duplicate keys, and atomic torn/malformed-page rejection.

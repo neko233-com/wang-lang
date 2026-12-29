@@ -40,3 +40,15 @@ fn main() {
 - 错误码：bad_base、unsupported_scheme、missing_authority、userinfo、bad_host、bad_port（必须为 0–65535 的十进制数字）、bad_character、bad_escape。解析通过不代表允许跳转或请求；应用需按自身规则限制来源、请求字节数及字段数量。
 
 [Wang 实现](../crates/wang-core/stdlib/Uri.wang) · [边界用例](../crates/wang-core/stdlib/tests/Uri.test.wang)。只依赖 [utf8](utf8.md) 及 Bytes、List、Panic 等原语，无全局初始化副作用、反射根、文件或网络权限。输入与输出占用随文本长度增长，并非流式请求读取器。模块策略须允许传递导入 utf8；不导入 uri 不应保留其模块，实际链接体积另验。解释器、归档、native 和五个发行目标待集中验收，Wasm 为实验项。
+
+## Bounded textual HTTP/S origin comparison
+
+`origin(raw: string, max_bytes: int32) -> Origin` validates the whole supplied absolute HTTP/S URI using the existing strict parser, then returns a canonical textual origin (`scheme`, `host`, numeric effective `port`, `key`). It strips path/query/fragment from the key, not from validation. `same_origin(first, second, max_bytes) -> bool` returns false if either input is invalid or the canonical keys differ; call `origin` directly for refusal codes. The byte budget applies separately to each complete input and rejects a negative limit or over-budget input before parsing. The existing `parse` and `text()` spelling-preservation contract is unchanged.
+
+- Lowercase ASCII HTTP/S scheme and DNS labels; an omitted port becomes 80 (HTTP) or 443 (HTTPS). Explicit decimal port text maps to its numeric value, including port 0; key always contains the effective port. Invalid ports remain rejected by the URI parser.
+- Canonical dotted-decimal IPv4 is accepted. Other all-numeric final labels or hexadecimal numeric final labels (for example `0x7f000001`, `example.123` or `example.0x1`) are rejected as `ambiguous_numeric_host`, rather than accepting host spellings that other URL parsers might interpret as IP addresses.
+- Valid bracketed IPv6 is normalized to eight lowercase four-digit hex groups, including embedded IPv4 tails, so compressed/full spelling and equivalent embedded-IPv4 forms compare equal. Bare IPv4 and IPv4-mapped IPv6 remain distinct origins.
+- A trailing DNS root dot is preserved intentionally and remains distinct from the unrooted spelling. Unicode host input is refused by the underlying strict parser; ASCII punycode labels are compared as literal labels, not decoded or resolved. Userinfo, raw control characters, invalid escapes, unsupported schemes and malformed bracketed literals retain existing parser error codes. Relative references return `absolute_required`.
+- Failure returns an empty key and host; check `ok`. A successful textual key is not DNS canonicalization, an SSRF defense, actual reachability, certificate validation, or authorization to redirect/request. No host resolution, DNS, URL fetching, socket, or ambient network action occurs. Perform destination and connection security checks separately.
+
+Focused Mac arm64 acceptance: the embedded URI test file passed 8/8 in VM and native modes; the CLI contract passed source VM, bytecode archive, and native execution. No network or other-platform claim.

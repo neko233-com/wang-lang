@@ -464,3 +464,161 @@ pub fn resolve(base: string, reference: string) -> Address {
     result.path = clean_path(result.path);
     return result;
 }
+
+
+// A canonical textual HTTP/S origin, not a DNS result or network decision.
+pub class Origin {
+    ok: bool;
+    code: string;
+    scheme: string;
+    host: string;
+    port: int32;
+    key: string;
+}
+
+fn refused_origin(code: string) -> Origin {
+    return new Origin { ok: false, code: code, scheme: "", host: "", port: 0, key: "" };
+}
+
+// A DNS name ending in an all-digit label or hexadecimal IPv4 number
+// can be interpreted differently by browser URL parsers. Only an already
+// validated canonical dotted decimal IPv4 spelling is admitted in that case.
+fn ambiguous_numeric_host(host: string) -> bool {
+    const data = Bytes.FromString(host);
+    var end = data.Len();
+    if (end > 0 && data[end - 1] == 46) { end -= 1; }
+    var start = end;
+    while (start > 0 && data[start - 1] != 46) { start -= 1; }
+    var i = start;
+    var numeric = true;
+    while (i < end) {
+        if (!digit(data[i] as int32)) { numeric = false; break; }
+        i += 1;
+    }
+    if (numeric) { return !ipv4(data, 0, data.Len()); }
+    if (end - start >= 2 && data[start] == 48 && (data[start + 1] == 120 || data[start + 1] == 88)) {
+        i = start + 2;
+        while (i < end) {
+            if (hex_digit(data[i] as int32) < 0) { return false; }
+            i += 1;
+        }
+        return true;
+    }
+    return false;
+}
+
+fn append_ipv4_groups(data: bytes, start: int32, end: int32, groups: List<int32>) {
+    var pos = start;
+    var index: int32 = 0;
+    var word: int32 = 0;
+    // Caller has already admitted four canonical IPv4 octets.
+    while (pos < end) {
+        const stop = find(data, pos, end, 46);
+        var value: int32 = 0;
+        while (pos < stop) {
+            value = value * 10 + (data[pos] as int32) - 48;
+            pos += 1;
+        }
+        word = word * 256 + value;
+        if (index % 2 == 1) { groups.Push(word); word = 0; }
+        index += 1;
+        if (pos == end) { break; }
+        pos += 1;
+    }
+}
+
+fn hex_group(value: int32) -> string {
+    const alphabet = b"0123456789abcdef";
+    const result = Bytes.New(4);
+    var remaining = value;
+    var i: int32 = 3;
+    while (i >= 0) {
+        result[i] = alphabet[remaining % 16] as int32;
+        remaining /= 16;
+        i -= 1;
+    }
+    return result.AsString();
+}
+
+// The normal URI parser has already validated bracketed IPv6. Normalize
+// equivalent compressed/full spellings and embedded IPv4 to eight groups.
+fn canonical_ipv6(host: string) -> string {
+    const data = Bytes.FromString(host);
+    const end = data.Len() - 1;
+    var pos: int32 = 1;
+    var compression: int32 = -1;
+    const groups: List<int32> = List.New();
+    if (data[pos] == 58) { compression = 0; pos += 2; }
+    while (pos < end) {
+        const stop = find(data, pos, end, 58);
+        if (stop == end && find(data, pos, end, 46) < end) {
+            append_ipv4_groups(data, pos, end, groups);
+            break;
+        }
+        var value: int32 = 0;
+        while (pos < stop) {
+            value = value * 16 + hex_digit(data[pos] as int32);
+            pos += 1;
+        }
+        groups.Push(value);
+        if (pos == end) { break; }
+        pos += 1;
+        if (pos < end && data[pos] == 58) {
+            compression = groups.Len() as int32;
+            pos += 1;
+        }
+    }
+    const omitted = 8 - (groups.Len() as int32);
+    const words: List<string> = List.New();
+    var i: int32 = 0;
+    while (i < 8) {
+        var word: int32 = 0;
+        if (compression < 0 || i < compression) {
+            word = groups.Get(i);
+        } else if (i >= compression + omitted) {
+            word = groups.Get(i - omitted);
+        }
+        words.Push(hex_group(word));
+        i += 1;
+    }
+    return "[" + words.Join(":") + "]";
+}
+
+// Bounded textual origin extraction. The URI parser retains original
+// path/query/fragment spelling and validates the entire absolute reference.
+pub fn origin(raw: string, max_bytes: int32) -> Origin {
+    if (max_bytes < 0) { return refused_origin("invalid_limit"); }
+    if (raw.Len() > max_bytes || Bytes.FromString(raw).Len() > max_bytes) {
+        return refused_origin("input_limit");
+    }
+    const ref = parse(raw);
+    if (!ref.ok) { return refused_origin(ref.code); }
+    if (ref.scheme == "" || ref.host == "") { return refused_origin("absolute_required"); }
+    const scheme = ref.scheme.ToLower();
+    var host = ref.host.ToLower();
+    if (host.StartsWith("[")) {
+        host = canonical_ipv6(host);
+    } else if (ambiguous_numeric_host(host)) {
+        return refused_origin("ambiguous_numeric_host");
+    }
+    var port: int32 = 80;
+    if (scheme == "https") { port = 443; }
+    if (ref.port != "") {
+        port = 0;
+        const digits = Bytes.FromString(ref.port);
+        var i: int32 = 0;
+        while (i < digits.Len()) {
+            port = port * 10 + (digits[i] as int32) - 48;
+            i += 1;
+        }
+    }
+    return new Origin { ok: true, code: "", scheme: scheme, host: host, port: port,
+        key: scheme + "://" + host + ":" + ToString(port) };
+}
+
+pub fn same_origin(first: string, second: string, max_bytes: int32) -> bool {
+    const a = origin(first, max_bytes);
+    if (!a.ok) { return false; }
+    const b = origin(second, max_bytes);
+    return b.ok && a.key == b.key;
+}
