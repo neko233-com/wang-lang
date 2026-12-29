@@ -9207,6 +9207,413 @@
         "summary": "小端写入 IEEE binary64。",
         "details": "从float64恰写8字节，保留有限/次正规、无穷、有符号零；规范静默 NaN，非法窗口修改前 trap。"
       }
+    },
+    {
+      "id": "fs::validate_private_byte_reader(int64)",
+      "en": {
+        "summary": "Validate the current private-file boundary on a held binary reader.",
+        "details": "Same live descriptor; current read grant, regular file, effective UID owner, readable owner mode, no group/other/special mode or detected access ACL. Linux x64/Apple arm64 only, fail closed on ACL query failure; no general ACL or immutable-content guarantee."
+      },
+      "zh-CN": {
+        "summary": "校验已持有二进制读取器当前私有文件边界。",
+        "details": "同一活体描述符；检查当前读取授权、普通文件、有效 UID 所有者、所有者可读、无组/其他/特殊权限位及无检测到的访问 ACL。仅 Linux x64/Apple arm64，ACL 查询失败拒绝；非通用 ACL 或内容不可变保证。"
+      }
+    },
+    {
+      "id": "fs::read_private_byte_reader(int64,int64)",
+      "en": {
+        "summary": "Read one complete nonempty private binary file from a held descriptor.",
+        "details": "Maximum 1..16384 bytes, offset zero, private checks before/after and size plus EOF sentinel; returns owned bytes or stable error, failed allocation wiped. Caller must wipe success and close handle. Linux x64/Apple arm64 only; no same-size concurrent rewrite detection or all-memory zeroization."
+      },
+      "zh-CN": {
+        "summary": "从已持有描述符读取完整非空私有二进制文件。",
+        "details": "上限1..16384字节、从零偏移、前后私有校验及大小和 EOF 哨兵；成功为独立拥有 bytes，失败稳定错误且擦除临时分配。调用方擦除成功缓冲并关闭句柄。仅 Linux x64/Apple arm64；不保证检测同长度并发改写或全内存清零。"
+      }
+    },
+    {
+      "id": "os::args()",
+      "en": {
+        "summary": "Collect host-provided arguments in a new list.",
+        "details": "Copies the returned JSON array into ordered strings; argument source is the host, not a shell split."
+      },
+      "zh-CN": {
+        "summary": "将宿主提供的命令行参数收集到新列表。",
+        "details": "把返回 JSON 数组按序转换为字符串，参数来自宿主而非 shell 切分。"
+      }
+    },
+    {
+      "id": "os::cwd()",
+      "en": {
+        "summary": "Read the current process working directory.",
+        "details": "Host result; desktop source returns canonicalized current directory or empty when unavailable. Not a sandbox authority grant."
+      },
+      "zh-CN": {
+        "summary": "读取当前进程工作目录。",
+        "details": "宿主返回值；桌面源码获取规范化工作目录，不可用时为空。不代表沙箱授权。"
+      }
+    },
+    {
+      "id": "os::env(string)",
+      "en": {
+        "summary": "Read a named environment variable through the host.",
+        "details": "Desktop source returns empty for missing/empty values, so absence cannot be distinguished. Do not log secrets."
+      },
+      "zh-CN": {
+        "summary": "通过宿主读取指定环境变量。",
+        "details": "桌面源码对缺失或空值均返回空字符串，无法区分；不要记录秘密变量。"
+      }
+    },
+    {
+      "id": "os::env_all()",
+      "en": {
+        "summary": "Return environment key/value pairs as JSON.",
+        "details": "Desktop reads process environment, filters empty keys and pseudo-keys containing equals; no ordering promise, can include secrets. Do not persist/log wholesale."
+      },
+      "zh-CN": {
+        "summary": "以 JSON 返回环境变量键值对。",
+        "details": "桌面读取进程环境，排除空键及含等号伪键；无排序保证，可能含秘密，不要整批存盘或记录。"
+      }
+    },
+    {
+      "id": "os::exec(string,List<string>,string)",
+      "en": {
+        "summary": "Run a host child process using an explicit argument list.",
+        "details": "Source desktop Command uses no implicit shell, null stdin, captured lossy UTF-8 output, synchronous wait; optional cwd and code=-1 on spawn failure. No bounded output/time or sandbox claim; native/wasm support not promised."
+      },
+      "zh-CN": {
+        "summary": "以明确参数列表运行宿主子进程。",
+        "details": "桌面源码 Command 不隐式调用 shell，stdin为空、同步等待、输出有损 UTF-8 捕获；可选工作目录，启动失败 code=-1。无输出/耗时边界或沙箱保证，不承诺 native/wasm。"
+      }
+    },
+    {
+      "id": "os::exit(int64)",
+      "en": {
+        "summary": "Terminate the host process with an exit code.",
+        "details": "For owned CLI entry points only; does not return and must not be called by ordinary tests or reusable library code."
+      },
+      "zh-CN": {
+        "summary": "以退出码终止宿主进程。",
+        "details": "仅用于自有 CLI 入口，不返回，普通测试或可复用库不可调用。"
+      }
+    },
+    {
+      "id": "os::locale()",
+      "en": {
+        "summary": "Read host locale text.",
+        "details": "Desktop source uses first existing LC_ALL, LC_MESSAGES, LANG, else C; no normalization or locale installation promise."
+      },
+      "zh-CN": {
+        "summary": "读取宿主区域设置文本。",
+        "details": "桌面源码依次查 LC_ALL、LC_MESSAGES、LANG，缺失为 C；不保证规范化或已安装区域。"
+      }
+    },
+    {
+      "id": "os::monotonic_ms()",
+      "en": {
+        "summary": "Read a host monotonic millisecond clock.",
+        "details": "Use differences for elapsed time, not a calendar timestamp or cross-process absolute origin."
+      },
+      "zh-CN": {
+        "summary": "读取宿主单调毫秒时钟。",
+        "details": "用于差值计算耗时，并非日历时间戳或跨进程绝对原点。"
+      }
+    },
+    {
+      "id": "os::now_ms()",
+      "en": {
+        "summary": "Read host wall clock milliseconds.",
+        "details": "Not monotonic or suitable for timeout/replay sequencing; wall time may change."
+      },
+      "zh-CN": {
+        "summary": "读取宿主墙上时钟毫秒。",
+        "details": "不具单调性，不适宜超时或回放排序；墙上时间可变。"
+      }
+    },
+    {
+      "id": "os::platform()",
+      "en": {
+        "summary": "Read the host platform identifier.",
+        "details": "Desktop source uses the Rust OS identifier. Do not infer CPU architecture, available host capabilities or platform acceptance from it."
+      },
+      "zh-CN": {
+        "summary": "读取宿主平台标识。",
+        "details": "桌面源码使用 Rust 系统标识；不可据此推断 CPU 架构、宿主能力或平台验收。"
+      }
+    },
+    {
+      "id": "os::set_cwd(string)",
+      "en": {
+        "summary": "Request a sandbox-checked change of process working directory.",
+        "details": "Host validates current fs root, wrapper panics on failed envelope. Changes process state; not a per-task virtual cwd."
+      },
+      "zh-CN": {
+        "summary": "请求经沙箱检查的进程工作目录修改。",
+        "details": "宿主校验当前文件沙箱根；失败封装引发 Panic。改变进程状态，不是每任务虚拟 cwd。"
+      }
+    },
+    {
+      "id": "os::stdio_write(string,string)",
+      "en": {
+        "summary": "Write text to host stdout or stderr.",
+        "details": "Desktop source selects stderr only for exact stderr, otherwise stdout. No newline added by wrapper; output host semantics apply."
+      },
+      "zh-CN": {
+        "summary": "向宿主标准输出或错误流写文本。",
+        "details": "桌面源码仅精确 stderr 选择错误流，其余为标准输出；包装不追加换行，遵循宿主输出语义。"
+      }
+    },
+    {
+      "id": "server::RpcClient",
+      "en": {
+        "summary": "Single-caller TCP length-prefixed binary RPC client.",
+        "details": "Create using rpc_client. Own and close one connection; no concurrent callers, automatic replay or TLS policy."
+      },
+      "zh-CN": {
+        "summary": "单调用者 TCP 长度前缀二进制 RPC 客户端。",
+        "details": "通过 rpc_client 创建并拥有/关闭一条连接；无并发调用、自动重放或 TLS 策略。"
+      }
+    },
+    {
+      "id": "server::RpcClient.call(bytes)",
+      "en": {
+        "summary": "Send one nonempty bounded binary request and read a complete response.",
+        "details": "Request and reply ceiling 16 MiB. Panics on closed/invalid/truncated/oversized; closes on truncated/oversized stream. No replay or deadline guarantee."
+      },
+      "zh-CN": {
+        "summary": "发送一个非空有界二进制请求并读取完整应答。",
+        "details": "请求/回复上限16 MiB，已关闭/无效/截断/超限引发 Panic；截断/超限关闭流；无重放或截止时间保证。"
+      }
+    },
+    {
+      "id": "server::RpcClient.call_limited(bytes,int32)",
+      "en": {
+        "summary": "Send one request with an explicit reply allocation limit.",
+        "details": "Request 1..16 MiB and reply cap 0..16 MiB. Invalid admission returns error before send; complete header before payload allocation, oversized/truncated closes; no partial reply. Transport panics are not universally converted."
+      },
+      "zh-CN": {
+        "summary": "发送一个请求并指定应答分配上限。",
+        "details": "请求1..16 MiB、应答上限0..16 MiB；准入无效在发送前返回错误，完整头之后才分配，超限/截断关闭，不返回部分回复；非所有传输 Panic 均转换。"
+      }
+    },
+    {
+      "id": "server::RpcClient.close()",
+      "en": {
+        "summary": "Close the owned TCP handle and mark client closed.",
+        "details": "Already closed is a no-op; do not reuse underlying handle or mutate internal state."
+      },
+      "zh-CN": {
+        "summary": "关闭拥有的 TCP 句柄并标记客户端关闭。",
+        "details": "已关闭为空操作；不可复用底层句柄或修改内部状态。"
+      }
+    },
+    {
+      "id": "server::RpcClient.handle",
+      "en": {
+        "summary": "Internal owned TCP handle.",
+        "details": "Managed by rpc_client and close; -1 denotes closed. Not a supported mutable field."
+      },
+      "zh-CN": {
+        "summary": "内部拥有的 TCP 句柄。",
+        "details": "由 rpc_client/close 管理，-1为关闭，不是受支持可变字段。"
+      }
+    },
+    {
+      "id": "server::RpcClient.head",
+      "en": {
+        "summary": "Internal four-byte response header scratch.",
+        "details": "Reused per request; do not modify, share or rely on its prior contents."
+      },
+      "zh-CN": {
+        "summary": "内部四字节应答头临时缓冲。",
+        "details": "每请求复用，不要修改、共享或依赖旧内容。"
+      }
+    },
+    {
+      "id": "server::RpcClient.is_closed()",
+      "en": {
+        "summary": "Check the client's closed marker.",
+        "details": "True only when internal handle is -1; does not probe peer liveness."
+      },
+      "zh-CN": {
+        "summary": "检查客户端关闭标志。",
+        "details": "仅内部句柄为-1时 true，不探测远端活跃性。"
+      }
+    },
+    {
+      "id": "server::RpcReply",
+      "en": {
+        "summary": "Result of bounded binary RPC request.",
+        "details": "Inspect ok before reading payload; error payload is empty and code identifies wrapper failure."
+      },
+      "zh-CN": {
+        "summary": "有界二进制 RPC 请求结果。",
+        "details": "先检查 ok，错误负载为空，code 标识包装层失败。"
+      }
+    },
+    {
+      "id": "server::RpcReply.code",
+      "en": {
+        "summary": "Wrapper-level failure code.",
+        "details": "Empty on success; closed/invalid_limit/invalid_request_size/truncated_header/reply_too_large/truncated_reply on covered errors."
+      },
+      "zh-CN": {
+        "summary": "包装层失败码。",
+        "details": "成功为空；覆盖错误为 closed/invalid_limit/invalid_request_size/truncated_header/reply_too_large/truncated_reply。"
+      }
+    },
+    {
+      "id": "server::RpcReply.length",
+      "en": {
+        "summary": "Advertised reply length when known.",
+        "details": "-1 before valid reply header; oversized or truncated payload preserves advertised length, not completed bytes."
+      },
+      "zh-CN": {
+        "summary": "已知时为对端声明的应答长度。",
+        "details": "有效头之前为-1；超限或截断保留声明长度，非完成字节数。"
+      }
+    },
+    {
+      "id": "server::RpcReply.ok",
+      "en": {
+        "summary": "Whether a complete in-budget reply was read.",
+        "details": "False on wrapper failure, never a partial success."
+      },
+      "zh-CN": {
+        "summary": "是否读到完整且未超预算应答。",
+        "details": "包装失败为 false，不存在部分成功。"
+      }
+    },
+    {
+      "id": "server::RpcReply.payload",
+      "en": {
+        "summary": "Owned reply bytes on success.",
+        "details": "Length matches reply length; failures contain an independent empty buffer."
+      },
+      "zh-CN": {
+        "summary": "成功时为拥有的应答字节。",
+        "details": "长度等于应答长度；失败为独立空缓冲。"
+      }
+    },
+    {
+      "id": "server::addr(int64)",
+      "en": {
+        "summary": "Read the bound local address of a server handle.",
+        "details": "Useful after port zero bind to discover assigned port; not a readiness or public reachability guarantee."
+      },
+      "zh-CN": {
+        "summary": "读取服务端句柄绑定的本地地址。",
+        "details": "绑定端口0后可发现分配端口；非就绪或公网可达保证。"
+      }
+    },
+    {
+      "id": "server::bind(string)",
+      "en": {
+        "summary": "Bind a TCP server and return its handle.",
+        "details": "Separate start runs the listener; host errors propagate. Address determines exposure; no TLS or auth admission implied."
+      },
+      "zh-CN": {
+        "summary": "绑定 TCP 服务端并返回句柄。",
+        "details": "通过单独 start 运行监听；宿主错误传播。地址决定暴露范围，不隐含 TLS 或鉴权。"
+      }
+    },
+    {
+      "id": "server::count(int64)",
+      "en": {
+        "summary": "Read the host server active-connection count.",
+        "details": "Desktop source counts active connections, not cumulative accepted requests or QPS."
+      },
+      "zh-CN": {
+        "summary": "读取宿主服务端活跃连接数量。",
+        "details": "桌面源码统计活跃连接，非累计请求或 QPS。"
+      }
+    },
+    {
+      "id": "server::failures(int64)",
+      "en": {
+        "summary": "Read the server connection failure counter.",
+        "details": "Host tracks resource-limit refusals/listener failures, not all application errors."
+      },
+      "zh-CN": {
+        "summary": "读取服务端连接失败计数。",
+        "details": "宿主统计资源限制拒绝/监听错误，非所有业务失败。"
+      }
+    },
+    {
+      "id": "server::frame(bytes)",
+      "en": {
+        "summary": "Wrap raw bytes in u32 little-endian length prefix.",
+        "details": "Delegates to framing.frame_le for complete newly allocated frame; no JSON/text conversion."
+      },
+      "zh-CN": {
+        "summary": "将原始字节封装为 u32 小端长度前缀。",
+        "details": "委托 framing.frame_le 分配完整新帧；无 JSON/文本转换。"
+      }
+    },
+    {
+      "id": "server::frame_len(bytes)",
+      "en": {
+        "summary": "Read the little-endian u32 length prefix.",
+        "details": "Returns -1 if fewer than four bytes; ignores trailing header bytes; no payload completeness or length admission."
+      },
+      "zh-CN": {
+        "summary": "读取小端 u32 长度前缀。",
+        "details": "不足四字节返回-1，忽略后续头字节；不验证负载完整性或长度准入。"
+      }
+    },
+    {
+      "id": "server::pack_i64(int64,int64)",
+      "en": {
+        "summary": "Pack two signed 64-bit little-endian values.",
+        "details": "Allocates exactly 16 bytes; first at offset zero, second at eight."
+      },
+      "zh-CN": {
+        "summary": "打包两个有符号64位小端整数。",
+        "details": "精确分配16字节，首个偏移0，第二个偏移8。"
+      }
+    },
+    {
+      "id": "server::rpc_client(string)",
+      "en": {
+        "summary": "Connect to a TCP address and create one binary RPC client.",
+        "details": "Owns connection and four-byte scratch; caller must close. No retries or TLS behavior implied."
+      },
+      "zh-CN": {
+        "summary": "连接 TCP 地址并创建一个二进制 RPC 客户端。",
+        "details": "拥有连接和四字节缓冲，调用者关闭；不隐含重试或 TLS 行为。"
+      }
+    },
+    {
+      "id": "server::shutdown(int64,int64)",
+      "en": {
+        "summary": "Request listener shutdown with a drain period.",
+        "details": "Desktop source clamps negative milliseconds to zero, waits for its worker and returns elapsed microseconds; no global cancellation or strict wall-time guarantee."
+      },
+      "zh-CN": {
+        "summary": "按排空时段请求关闭监听器。",
+        "details": "桌面源码负毫秒按零处理，等待自身 worker，返回耗时微秒；非全局取消或严格耗时保证。"
+      }
+    },
+    {
+      "id": "server::start(int64,string)",
+      "en": {
+        "summary": "Start the bound server using the host mode.",
+        "details": "Desktop source exact add selects signed-pair add RPC; other mode uses echo path, cannot start same consumed listener again. No arbitrary application callback API."
+      },
+      "zh-CN": {
+        "summary": "按宿主模式启动已绑定服务。",
+        "details": "桌面源码精确 add 选择有符号整数对加法 RPC，其余走回声路径；已消费监听不可再启动，不是任意业务回调 API。"
+      }
+    },
+    {
+      "id": "server::unpack_i64(bytes)",
+      "en": {
+        "summary": "Read the first signed little-endian 64-bit integer.",
+        "details": "Returns zero when shorter than eight bytes, indistinguishable from a valid zero. Ignores trailing bytes."
+      },
+      "zh-CN": {
+        "summary": "读取首个有符号小端64位整数。",
+        "details": "不足八字节返回零，与合法零无法区分；忽略尾字节。"
+      }
     }
   ]
 }
