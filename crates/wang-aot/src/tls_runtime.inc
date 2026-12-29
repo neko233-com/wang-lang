@@ -14,6 +14,10 @@ extern int32_t proof_read(int64_t, uint8_t *, size_t);
 extern int32_t proof_close_notify(int64_t);
 extern int32_t proof_transport_eof(int64_t);
 extern int32_t proof_drop(int64_t);
+#ifdef WANG_TLS_RAW
+extern int64_t proof_raw_client(const uint8_t *, size_t);
+#endif
+
 #ifdef WANG_TLS_COMBINED
 extern unsigned int wang_h2_tls_archive_version(void);
 extern int64_t proof_h2_client(const uint8_t *, size_t);
@@ -91,5 +95,19 @@ int64_t wang_tls_h2_config(int64_t server, int64_t a, int64_t b) {
     if (!second || second->len > 16384) return -2;
     uint8_t *q = wang_tls_window(b, 0, (int64_t)second->len);
     return q ? proof_h2_server(p, first->len, q, second->len) : -2;
+}
+#endif
+
+#ifdef WANG_TLS_RAW
+/* Link this symbol only when the native object explicitly requests raw TLS.
+ * Existing HTTP/H2-only builds do not need the new archive symbol. */
+int64_t wang_tls_raw_config(int64_t a) {
+#ifdef WANG_TLS_COMBINED
+    if (wang_h2_tls_archive_version() != 1) return -2;
+#endif
+    TWangStr *first = (TWangStr *)(intptr_t)a;
+    if (!first || first->len > 16384) return -2;
+    uint8_t *p = wang_tls_window(a, 0, (int64_t)first->len);
+    return p ? proof_raw_client(p, first->len) : -2;
 }
 #endif

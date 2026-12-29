@@ -16,10 +16,14 @@ fn imported(obj: &Path, symbol: &str) -> Result<bool, AotError> {
 }
 
 pub(super) fn required(obj: &Path) -> Result<bool, AotError> {
-    Ok(imported(obj, "wang_tls_op")? || alpn_required(obj)?)
+    Ok(imported(obj, "wang_tls_op")? || alpn_required(obj)? || raw_required(obj)?)
 }
 pub(super) fn alpn_required(obj: &Path) -> Result<bool, AotError> {
     imported(obj, "wang_tls_h2_config")
+}
+
+fn raw_required(obj: &Path) -> Result<bool, AotError> {
+    imported(obj, "wang_tls_raw_config")
 }
 
 pub(super) struct Inputs {
@@ -53,7 +57,10 @@ impl Inputs {
         let plain_source = concat!("#include <stdint.h>\n#include <stddef.h>\n",
             "typedef struct TWangStr { char *data; size_t len, cap, owner_len; struct TWangStr *owner; } TWangStr;\n",
             include_str!("tls_runtime.inc"));
-        let source = if combined { format!("#define WANG_TLS_COMBINED 1\n{plain_source}") } else { plain_source.to_string() };
+        let mut source = String::new();
+        if combined { source.push_str("#define WANG_TLS_COMBINED 1\n"); }
+        if raw_required(obj)? { source.push_str("#define WANG_TLS_RAW 1\n"); }
+        source.push_str(plain_source);
         let mut hash = DefaultHasher::new();
         source.hash(&mut hash);
         target.to_string().hash(&mut hash);

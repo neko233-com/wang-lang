@@ -7408,6 +7408,18 @@ fn map_method(
             }
             return Ok(out);
         }
+        if name == "Net.TlsRawClientConfig" {
+            if !tls_link::supported(self.module.isa().triple()) {
+                return Err("native raw TLS currently requires x86_64-unknown-linux-musl".into());
+            }
+            if args.len() != 1 || self.expr_type(args[0].id)? != Type::Bytes {
+                return Err("raw TLS configuration requires a concrete byte owner".into());
+            }
+            let values = self.eval_args(builder, state, args)?;
+            let ca = self.coerce_sig_arg(builder, values[0], types::I64);
+            let entry = self.hosted_import("wang_tls_raw_config", &[types::I64], &[types::I64])?;
+            return self.call_runtime(builder, entry, &[ca]).ok_or_else(|| "invalid raw TLS operation".into());
+        }
         if name == "Net.TlsH2ClientConfig" || name == "Net.TlsH2ServerConfig" {
             if !tls_link::supported(self.module.isa().triple()) {
                 return Err("native H2 ALPN currently requires x86_64-unknown-linux-musl".into());

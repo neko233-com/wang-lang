@@ -77,6 +77,11 @@ pub unsafe extern "C" fn proof_client(ca: *const u8, n: usize) -> i64 {
 pub unsafe extern "C" fn proof_h2_client(ca: *const u8, n: usize) -> i64 {
     client_config(ca, n, b"h2")
 }
+/// Exact raw TLS transport for protocols that do not negotiate ALPN.
+#[no_mangle]
+pub unsafe extern "C" fn proof_raw_client(ca: *const u8, n: usize) -> i64 {
+    client_config(ca, n, b"")
+}
 unsafe fn client_config(ca: *const u8, n: usize, protocol: &'static [u8]) -> i64 {
     let Some(ca) = input(ca, n, CONFIG_MAX) else {
         return i64::from(ERROR);
@@ -92,7 +97,7 @@ unsafe fn client_config(ca: *const u8, n: usize, protocol: &'static [u8]) -> i64
         return i64::from(ERROR);
     };
     let mut config = builder.with_root_certificates(roots).with_no_client_auth();
-    config.alpn_protocols = vec![protocol.to_vec()];
+    if !protocol.is_empty() { config.alpn_protocols = vec![protocol.to_vec()]; }
     config.enable_early_data = false;
     add_config(Config::Client(Arc::new(config), protocol))
 }
@@ -109,6 +114,11 @@ pub unsafe extern "C" fn proof_h2_server(
     kn: usize,
 ) -> i64 {
     server_config(cert, n, key, kn, b"h2")
+}
+/// Raw server is used by the assertion-enabled isolated record proof only.
+#[no_mangle]
+pub unsafe extern "C" fn proof_raw_server(cert: *const u8, n: usize, key: *const u8, kn: usize) -> i64 {
+    server_config(cert, n, key, kn, b"")
 }
 unsafe fn server_config(
     cert: *const u8,
@@ -132,7 +142,7 @@ unsafe fn server_config(
     ) else {
         return i64::from(ERROR);
     };
-    config.alpn_protocols = vec![protocol.to_vec()];
+    if !protocol.is_empty() { config.alpn_protocols = vec![protocol.to_vec()]; }
     config.max_early_data_size = 0;
     add_config(Config::Server(Arc::new(config), protocol))
 }
@@ -261,7 +271,7 @@ pub unsafe extern "C" fn proof_feed(id: i64, p: *const u8, n: usize) -> i32 {
             Ok(state) => s.peer_closed = state.peer_has_closed(),
             Err(_) => return fail(s),
         }
-        if !s.conn.is_handshaking() && s.conn.alpn_protocol() != Some(s.protocol) {
+        if !s.conn.is_handshaking() && s.conn.alpn_protocol() != if s.protocol.is_empty() { None } else { Some(s.protocol) } {
             return fail(s);
         }
         if count == 0 {

@@ -127,3 +127,13 @@ musl archive resolution, unavailable build/VM/WBC rejection and ordinary
 non-TLS static build. See the exact [native receipt](../../docs/native-tls.md).
 Native TCP/socket readiness and full production API remain next. Default
 runtime/libraries do not link the TLS archive.
+
+### Explicit raw/no-ALPN client
+
+The separate native `Net.TlsRawClientConfig` uses `proof_raw_client` with
+no advertised ALPN and requires no negotiated ALPN after authenticated TLS1.3.
+Existing HTTP1/H2 exact ALPN modes are unchanged. The native shim references
+the raw symbol only for a raw-importing object. Run the cached/offline
+`run-raw-proof.sh` with `WANG_TLS_TEST_WANG` to check raw/HTTP mismatch,
+bad trust/name, DNS/IP, binary transfer and zero registry handles plus actual
+native config admission. See [native TLS contract](../../docs/native-tls.md).

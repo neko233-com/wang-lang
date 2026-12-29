@@ -101,3 +101,32 @@ loopback/ingress and egress, VM/WBC implementation and platform qualification.
 ## Exact H2 ALPN opt-in
 
 Existing HTTP/1.1 TLS constructors retain the same standalone archive and protocol. The explicit combined [TLS/H2 archive](native-h2-tls.md) adds exact h2 ALPN constructors and HTTPS mode, no automatic fallback or default link dependency.
+
+## Exact raw TLS (no ALPN) client opt-in
+
+`Net.TlsRawClientConfig(ca: bytes) -> int64` explicitly offers no ALPN
+protocol and accepts an established TLS1.3 session only when no ALPN was
+negotiated; this is for application protocols such as a mandatory database
+SSLRequest upgrade, not HTTP. It retains the same supplied DER CA and exact
+DNS/IP SAN verification as the existing TLS client. No trust bypass, plaintext
+fallback, TLS1.2, system roots, early data or automatic retry. Use the same
+checked window/handle APIs and a separate protocol-level transport deadline.
+A user-selected DB protocol must perform its own negotiation before wrapping
+the socket; the raw config does not send or receive credentials itself.
+
+The native object imports a separate `wang_tls_raw_config` symbol. The C
+shim references its new raw archive symbol only when the object imports it,
+so existing HTTP/1.1 and H2-only imports/ALPN contract are unchanged. Use the
+matching trusted static archive, not a random binary. VM/WBC and other AOT
+targets remain explicitly unsupported.
+
+Actual isolated Linux x64 Kiri assertion-enabled C raw proof verified
+raw no-ALPN DNS/IP connection, exact binary transfer, bad CA/name rejection,
+both raw/HTTP ALPN mismatch directions rejected, existing HTTP1 pair still
+works, registry zero. Actual native Wang config/handle lifecycle fixture
+strict owner and Linux x64 passed; missing archive rejected, VM explicitly
+unavailable. Frozen CLI SHA-256
+`abd2cf4a27d82b7b302a1d3ef65206443a989156a9d6f833920939f9d02309a3`,
+archive `9bda5bfc1e5182466f9e6c549024d1f9ea379581528a81cf1ae3f8aca7ab0292`.
+Run `WANG_TLS_TEST_WANG=/absolute/path/to/wang crates/wang-tls-runtime/run-raw-proof.sh`.
+No portable TLS or production guarantee.

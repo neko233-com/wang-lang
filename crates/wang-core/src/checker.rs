@@ -7415,7 +7415,7 @@ impl Checker {
             "Net.TcpListen" | "Net.TcpConnect" | "Net.UdpBind" => {
                 simple(self, args, &[Type::Str], Type::Int(IntTy::I64))
             }
-            "Net.TlsClientConfig" | "Net.TlsH2ClientConfig" => simple(self, args, &[Type::Bytes], Type::Int(IntTy::I64)),
+            "Net.TlsClientConfig" | "Net.TlsH2ClientConfig" | "Net.TlsRawClientConfig" => simple(self, args, &[Type::Bytes], Type::Int(IntTy::I64)),
             "Net.TlsServerConfig" | "Net.TlsH2ServerConfig" => simple(self, args, &[Type::Bytes, Type::Bytes], Type::Int(IntTy::I64)),
             "Net.TlsOpenClient" => simple(self, args, &[Type::Int(IntTy::I64), Type::Str], Type::Int(IntTy::I64)),
             "Net.TlsOpenServer" => simple(self, args, &[Type::Int(IntTy::I64)], Type::Int(IntTy::I64)),

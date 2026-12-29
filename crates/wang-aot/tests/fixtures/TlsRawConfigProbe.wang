@@ -1,0 +1,12 @@
+// Native raw-config lowering and owner/stale-handle admission only.
+// The independent assertion-enabled C proof exercises actual handshake.
+fn main() {
+    const ca=Sys.FsReadByteBuf("ca.der");
+    Assert(Net.TlsRawClientConfig(Bytes.New(1))==-2);
+    const config=Net.TlsRawClientConfig(ca); Assert(config>0);
+    const session=Net.TlsOpenClient(config,"localhost"); Assert(session>0);
+    Assert(Net.TlsStatus(session)%2==1);
+    Assert(Net.TlsCloseConfig(config)==1); Assert(Net.TlsOpenClient(config,"localhost")==-2);
+    Assert(Net.TlsCloseSession(session)==1); Assert(Net.TlsCloseSession(session)==-2);
+    Io.Println("raw TLS config native admission and exact close passed");
+}
