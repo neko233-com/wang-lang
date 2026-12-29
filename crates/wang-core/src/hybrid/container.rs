@@ -1287,6 +1287,9 @@ impl Lib2Image {
         }) && !lib.required_capabilities.iter().any(|cap| cap == "Sys") {
             return Err(Lib2Error::InvalidCapabilities("checked file operation requires declared Sys capability".into()));
         }
+        if lib.code.methods.iter().flat_map(|m|&m.code).any(|i|i.op==crate::hybrid::bytecode::Op::CallBuiltin&&i.imm==crate::hybrid::bytecode::BUILTIN_TASK_COOPERATIVE_AFTER_MS)&&!lib.required_capabilities.iter().any(|c|c=="Task"){
+            return Err(Lib2Error::InvalidCapabilities("cooperative local timer requires Task capability".into()));
+        }
         if lib.code.methods.iter().flat_map(|method|&method.code).any(|i|i.op==crate::hybrid::bytecode::Op::CallBuiltin && (crate::hybrid::bytecode::BUILTIN_NET_MONOTONIC_MS..=crate::hybrid::bytecode::BUILTIN_NET_TCP_RECV_INTO).contains(&i.imm)) {
             if !lib.required_capabilities.iter().any(|c|c=="Net"){return Err(Lib2Error::InvalidCapabilities("exact network readiness requires Net capability".into()));}
             if lib.code.methods.iter().flat_map(|m|&m.code).any(|i|i.op==crate::hybrid::bytecode::Op::CallBuiltin&&i.imm==crate::hybrid::bytecode::BUILTIN_NET_TCP_AWAIT_READY)&&!lib.required_capabilities.iter().any(|c|c=="Task"){return Err(Lib2Error::InvalidCapabilities("TCP readiness Task requires Task capability".into()));}

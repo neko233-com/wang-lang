@@ -709,8 +709,11 @@ impl CheckedProject {
     pub fn uses_deadline_tasks(&self) -> bool {
         self.resolutions.iter().any(|res| {
             matches!(res, Res::Builtin { name }
-                if matches!(name.as_str(), "Task.AfterMs" | "Task.DeadlineFailureCode"))
+                if matches!(name.as_str(), "Task.AfterMs" | "Task.DeadlineFailureCode" | "Task.CooperativeAfterMs"))
         })
+    }
+    pub fn uses_cooperative_deadlines(&self)->bool{
+        self.resolutions.iter().any(|res|matches!(res,Res::Builtin{name} if name=="Task.CooperativeAfterMs"))
     }
     /// Checked free-function frames that can receive a scoped Panic return.
     pub fn may_unwind_fallible_task(&self, key: &str) -> bool {
@@ -831,7 +834,7 @@ impl CheckedProject {
         self.imported_packages().chain(simd.then_some(SimdOp::MODULE))
             .chain((windows || packed || tcp_window).then_some("Bytes"))
             .chain((packed||task_list).then_some("List")).chain((tcp_window||tcp_await).then_some("Net"))
-            .chain((self.uses_typed_tasks()||task_list||self.resolutions.iter().any(|r|matches!(r,Res::Builtin{name} if name=="Net.TcpAwaitReady"))).then_some("Task"))
+            .chain((self.uses_typed_tasks()||task_list||self.uses_cooperative_deadlines()||self.resolutions.iter().any(|r|matches!(r,Res::Builtin{name} if name=="Net.TcpAwaitReady"))).then_some("Task"))
             .chain(self.functions.values().any(|f| f.is_extern)
                 .then_some(crate::ffi::FFI_CAPABILITY))
             .chain(native_ptr.then_some(crate::ffi::NATIVE_POINTER_CAPABILITY))
@@ -887,6 +890,41 @@ struct VarInfo {
     fn_ref: Option<(usize, String)>,
     runtime_delegate:bool,
     using_resource:Option<crate::ir::resource_using::ResourceKind>,
+}
+
+/// General WBC coroutine timer admission: a fresh immutable local is
+/// immediately awaited in the same lexical block, exactly once. Existing
+/// native/proven continuation sites are kept unchanged by the caller.
+fn cooperative_deadline_sites(project:&CheckedProject)->std::collections::BTreeSet<ExprId>{
+    use std::collections::BTreeSet;
+    fn scan(block:&Block,project:&CheckedProject,uses:&HashMap<String,usize>,sites:&mut BTreeSet<ExprId>){
+        for pair in block.stmts.windows(2){
+            let [Stmt::Let{name,mutable:false,using_resource:false,init,..},Stmt::Let{mutable:false,init:wait,..}]=pair else{continue;};
+            if !matches!(project.resolutions.get(init.id as usize),Some(Res::Builtin{name}) if name=="Task.AfterMs"){continue;}
+            let ExprKind::Await(inner)=&wait.kind else{continue;};
+            let direct=matches!(&inner.kind,ExprKind::Ident(ident) if ident==name)||
+                matches!(&inner.kind,ExprKind::Call{callee,args} if args.is_empty()&&matches!(&callee.kind,ExprKind::Field{base,name:member} if member=="Join"&&matches!(&base.kind,ExprKind::Ident(ident) if ident==name)));
+            if !direct{continue;}
+            if uses.get(name)==Some(&1){sites.insert(init.id);}
+        }
+        for statement in &block.stmts{
+            match statement{
+                Stmt::If{then_block,else_block,..}=>{scan(then_block,project,uses,sites);if let Some(other)=else_block{scan(other,project,uses,sites);}}
+                Stmt::While{body:inner,..}|Stmt::For{body:inner,..}|Stmt::Block(inner)=>scan(inner,project,uses,sites),
+                _=>{}
+            }
+        }
+    }
+    let mut sites=BTreeSet::new();
+    for worker in project.functions.values(){
+        if !worker.is_async||worker.is_extern||worker.key.split("::").count()!=2||worker.name=="main"||worker.annotations.iter().any(|a|a.name==crate::ast::test_annotation::TEST){continue;}
+        if let Some(body)=&worker.body{
+            let mut copy=body.clone();let mut uses=HashMap::new();
+            crate::ast::visit_block_mut(&mut copy,&mut |expr|{if let ExprKind::Ident(ident)=&expr.kind{*uses.entry(ident.clone()).or_insert(0)+=1;}});
+            scan(body,project,&uses,&mut sites);
+        }
+    }
+    sites
 }
 
 pub fn check(
@@ -1217,8 +1255,15 @@ fn check_profile(
             producers.extend(checker.checked_deadline_producer(&project));
             producers
         };
+        let cooperative=cooperative_deadline_sites(&project);
         for (operand, module, span) in deferred_async_deadlines {
             if !producers.contains(&operand) {
+                if cooperative.contains(&operand){
+                    // The same user syntax is resolved to an explicit WBC
+                    // cooperative-only timer, never native/blocking fallback.
+                    project.resolutions[operand as usize]=Res::Builtin{name:"Task.CooperativeAfterMs".into()};
+                    continue;
+                }
                 resume_errors.push(Diagnostic::error_code(
                     Some(project.modules[module].source.clone()), span, "E_TASK_DEADLINE",
                     "Task.AfterMs is only allowed directly inside ordinary non-initializer functions or a proven local deadline continuation",

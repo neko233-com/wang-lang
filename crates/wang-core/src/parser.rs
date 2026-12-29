@@ -626,6 +626,30 @@ impl Parser {
         }
     }
 
+    /// Type declarations are module items only. Diagnose the forbidden
+    /// syntax explicitly and recover past its balanced body without adding
+    /// a nested AST declaration or confusing the containing closing brace.
+    fn reject_nested_type_declaration(&mut self)->bool{
+        let is_type=|kind:&TokenKind|matches!(kind,TokenKind::Class|TokenKind::Struct|TokenKind::Interface|TokenKind::Enum);
+        if !is_type(self.peek()){
+            let modifier=matches!(self.peek(),TokenKind::Pub)||matches!(self.peek(),TokenKind::Ident(name) if name=="private"||name=="public");
+            if !modifier||!self.tokens.get(self.pos+1).is_some_and(|token|is_type(&token.kind)){return false;}
+            self.advance();
+        }
+        let span=self.advance().span;
+        self.diagnostics.push(Diagnostic::error_code(Some(self.file.clone()),span,"E_NESTED_TYPE_DECLARATION",
+            "classes, structs, interfaces and enums may only be declared at module scope; use a separate top-level type and compose instances through fields"));
+        while !self.at_eof()&&!self.at(&TokenKind::LBrace)&&!self.at(&TokenKind::RBrace)&&!self.at(&TokenKind::Semi){self.advance();}
+        if self.eat(&TokenKind::LBrace).is_some(){
+            let mut depth=1usize;
+            while depth!=0&&!self.at_eof(){
+                match self.advance().kind{TokenKind::LBrace=>depth=depth.saturating_add(1),TokenKind::RBrace=>depth-=1,_=>{}}
+            }
+        }
+        self.eat(&TokenKind::Semi);
+        true
+    }
+
     fn parse_struct(&mut self, is_pub: bool, private:Option<Span>, annotations: Vec<Annotation>) -> StructDecl {
         let is_value = self.at(&TokenKind::Struct);
         let start = if self.at(&TokenKind::Class) {
@@ -674,6 +698,7 @@ impl Parser {
         while !self.at(&TokenKind::RBrace) && !self.at_eof() {
             let member_annotations = self.parse_annotations();
             let member_pub = self.consume_public_modifier();
+            if self.reject_nested_type_declaration(){continue;}
             if matches!(self.peek(), TokenKind::Ident(name) if name == "static")
                 && self.tokens.get(self.pos + 1).is_some_and(|token| token.kind == TokenKind::Fn)
             {
@@ -801,6 +826,7 @@ impl Parser {
         self.expect(&TokenKind::LBrace, "expected `{` after enum name");
         let mut variants = Vec::new();
         while !self.at(&TokenKind::RBrace) && !self.at_eof() {
+            if self.reject_nested_type_declaration(){continue;}
             let annotations = self.parse_annotations();
             let (variant_name, variant_span) = self.expect_ident("enum variant name");
             let (value, case_signature) = if self.eat(&TokenKind::Eq).is_some() {
@@ -903,6 +929,7 @@ impl Parser {
         while !self.at(&TokenKind::RBrace) && !self.at_eof() {
             let member_annotations = self.parse_annotations();
             let member_pub = self.consume_public_modifier();
+            if self.reject_nested_type_declaration(){continue;}
             if self.at(&TokenKind::Async) {
                 let span = self.advance().span;
                 self.diagnostics.push(Diagnostic::error_code(
@@ -1142,6 +1169,7 @@ impl Parser {
     }
 
     fn parse_statement(&mut self) -> Option<Stmt> {
+        if self.reject_nested_type_declaration(){return None;}
         match self.peek().clone() {
             TokenKind::Ident(name) if name=="using" && self.tokens.get(self.pos+1).is_some_and(|token|matches!(token.kind,TokenKind::Const|TokenKind::Var)) => {
                 let start=self.advance().span;

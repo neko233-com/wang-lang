@@ -1,0 +1,7 @@
+class ChildValue { value:int32; }
+class ParentValue { Child:ChildValue; }
+@Test
+fn TopLevelClassFieldComposition(){
+    const parent=new ParentValue{Child:new ChildValue{value:7}};
+    AssertEq(parent.Child.value,7);
+}

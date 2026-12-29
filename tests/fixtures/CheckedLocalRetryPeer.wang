@@ -1,0 +1,55 @@
+class RetryOperation{
+    private count:int64;
+    fn Step(delta:int64)->int64{self.count+=delta;return self.count;}
+}
+fn ConnectRetry(addr:string)->int64{
+    const id=Net.TryTcpOpenStart(addr,3000);Assert(id>0);
+    const deadline=Net.MonotonicMs()+3000;
+    var status=Net.TryTcpOpenFinish(id);
+    while(status==0&&Net.MonotonicMs()<deadline){Time.SleepMs(1);status=Net.TryTcpOpenFinish(id);}
+    AssertEq(status,1);return id;
+}
+fn InitialRequest(socket:int64){
+    const data=Bytes.New(1);data[0]=65;
+    AssertEq(Net.TryTcpSendWindow(socket,data,0,1),1);
+}
+async fn Retry(socket:int64,token:CancellationToken,deadline:int64,phase:Channel<int64>,out:Channel<int64>){
+    const state=new RetryOperation{count:0};
+    const data=Bytes.New(1);
+    const ready=Net.TcpAwaitReady(socket,Net.ReadyRead(),deadline,token);
+    const first=await ready;
+    Assert(match(first){TaskOutcome.Ready(mask)=>mask>0&&mask%2==1,TaskOutcome.Cancelled()=>false,TaskOutcome.Failed()=>false});
+    AssertEq(Net.TryTcpRecvInto(socket,data,0,1),1);AssertEq(data[0],82);
+    AssertEq(state.Step(5),5);Assert(phase.TrySend(1));
+    const delay=Task.AfterMs(140);
+    const after=await delay;
+    Assert(match(after){TaskOutcome.Ready()=>true,TaskOutcome.Cancelled()=>false,TaskOutcome.Failed()=>false});
+    AssertEq(state.Step(7),12);data[0]=66;
+    AssertEq(Net.TryTcpSendWindow(socket,data,0,1),1);
+    const again=Net.TcpAwaitReady(socket,Net.ReadyRead(),deadline,token);
+    const second=await again;
+    Assert(match(second){TaskOutcome.Ready(mask)=>mask>0&&mask%2==1,TaskOutcome.Cancelled()=>false,TaskOutcome.Failed()=>false});
+    AssertEq(Net.TryTcpRecvInto(socket,data,0,1),1);AssertEq(data[0],90);
+    Assert(out.TrySend(state.Step(11)));
+}
+pub fn RunRetry()->int64{
+    const addr="127.0.0.1:__PEER_PORT__";
+    const token=Cancel.Token();
+    const phase:Channel<int64> = Channel.Create(2);
+    const out:Channel<int64> = Channel.Create(2);
+    const successSocket=ConnectRetry(addr);InitialRequest(successSocket);
+    const cancelSocket=ConnectRetry(addr);InitialRequest(cancelSocket);
+    const deadline=Net.MonotonicMs()+5000;
+    const success=Retry(successSocket,token,deadline,phase,out);
+    const cancelled=Retry(cancelSocket,token,deadline,phase,out);
+    const barrier=Net.MonotonicMs()+2500;
+    while(phase.Len()<2&&Net.MonotonicMs()<barrier){Time.SleepMs(1);}
+    AssertEq(phase.Len(),2);
+    Time.SleepMs(20);
+    Assert(cancelled.Cancel());Assert(!cancelled.Join());
+    Assert(Result.IsOk(Net.TryClose(cancelSocket)));
+    Assert(success.Join());AssertEq(out.Len(),1);AssertEq(out.Receive(),23);
+    Assert(Result.IsOk(Net.TryClose(successSocket)));
+    phase.Close();out.Close();
+    return 23;
+}

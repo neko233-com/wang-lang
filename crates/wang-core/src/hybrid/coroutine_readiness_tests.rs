@@ -103,3 +103,50 @@ fn exact_readiness_timeout_cancel_close_duplicate_foreign_and_stale(){
     assert!(create_socket_readiness(&owner_domain,id,1,monotonic_ms()+1000,token).is_err(),"stale socket");
     assert_eq!(readiness::live(),0);
 }
+
+#[test]
+fn exact_affine_socket_retry_uses_locally_admitted_timer_and_no_replay_on_cancel(){
+    let listener=TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let address=listener.local_addr().unwrap();
+    let source=include_str!("../../../../tests/fixtures/CheckedLocalRetryPeer.wang").replace("__PEER_PORT__",&address.port().to_string());
+    let project=build_sources("Main.wang",&[("Main.wang".into(),source)]).unwrap();
+    assert!(project.uses_cooperative_deadlines());
+    let (_,bytes,report)=build_lib2_project(project,"local-retry").unwrap();
+    assert!(report.aot_only.is_empty(),"{:?}",report.aot_only);
+    let image=Lib2Image::decode(&bytes).unwrap();
+    assert!(image.code.methods.iter().flat_map(|m|&m.code).any(|i|i.op==Op::CallBuiltin&&i.imm==BUILTIN_TASK_COOPERATIVE_AFTER_MS));
+    let peer=thread::spawn(move ||{
+        let mut success=accept(&listener);let mut byte=[0];success.read_exact(&mut byte).unwrap();assert_eq!(byte,[65]);
+        let mut cancel=accept(&listener);cancel.read_exact(&mut byte).unwrap();assert_eq!(byte,[65]);
+        let first=Instant::now();
+        success.write_all(b"R").unwrap();cancel.write_all(b"R").unwrap();
+        success.read_exact(&mut byte).unwrap();assert_eq!(byte,[66]);
+        let elapsed=first.elapsed();assert!(elapsed>=Duration::from_millis(140),"deadline shortened: {elapsed:?}");
+        success.write_all(b"Z").unwrap();
+        assert_eq!(cancel.read(&mut byte).unwrap(),0,"cancelled operation replayed a request");
+        elapsed
+    });
+    let mut registry=HybridRegistry::new();registry.load(&bytes).unwrap();
+    let name=registry.export_names().into_iter().find(|n|n.ends_with(".RunRetry")).unwrap();
+    let before=wbc_suspension_count();
+    assert_eq!(registry.call_export(&name,&[]).unwrap(),Value::I64(23));
+    let elapsed=peer.join().unwrap();
+    assert!(wbc_suspension_count()-before>=4,"actual readiness and timer suspensions");
+    assert_eq!(readiness::live(),0);
+    eprintln!("actual independent peer retry elapsed {elapsed:?}; cancelled during local delay, no second request; exact owned class state and zero registrations");
+}
+
+#[test]
+fn local_cooperative_timer_admission_requires_immediate_single_immutable_await(){
+    for source in [
+        "async fn Later(){Task.AfterMs(0);} fn main(){}",
+        "async fn Later(){const t=Task.AfterMs(10);const alias=t;const result=await alias;} fn main(){}",
+        "async fn Later(){var t=Task.AfterMs(10);const result=await t;} fn main(){}",
+        "async fn Later(){const t=Task.AfterMs(10);const result=await t;t.Join();} fn main(){}",
+        "const deadline=Task.AfterMs(10);fn main(){}",
+    ]{
+        let errors=build_sources("Main.wang",&[("Main.wang".into(),source.into())]).err().expect(source);
+        assert!(errors.iter().any(|d|d.code.as_deref()==Some("E_TASK_DEADLINE")),"{source}: {errors:?}");
+    }
+}

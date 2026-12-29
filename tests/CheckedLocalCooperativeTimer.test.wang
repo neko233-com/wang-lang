@@ -1,0 +1,12 @@
+async fn LocalDelay(output:Channel<int64>){
+    const delay=Task.AfterMs(40);
+    const outcome=await delay;
+    Assert(match(outcome){TaskOutcome.Ready()=>true,TaskOutcome.Cancelled()=>false,TaskOutcome.Failed()=>false});
+    Assert(output.TrySend(1));
+}
+@Test
+fn CheckedLocalCooperativeTimer(){
+    const output:Channel<int64> = Channel.Create(1);
+    const task=LocalDelay(output);
+    Assert(task.Join());AssertEq(output.Receive(),1);output.Close();
+}

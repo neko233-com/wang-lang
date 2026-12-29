@@ -318,7 +318,7 @@ fn builtin_signature(id: u32) -> Option<(Vec<Kind>, Kind)> {
         BUILTIN_PARSE_I64 => (vec![s], i64k),
         BUILTIN_PARSE_F64 => (vec![s], f64k),
         BUILTIN_PANIC => (vec![s], i64k),
-        BUILTIN_TASK_AFTER_MS => (vec![i32k], r),
+        BUILTIN_TASK_AFTER_MS|crate::hybrid::bytecode::BUILTIN_TASK_COOPERATIVE_AFTER_MS => (vec![i32k], r),
         BUILTIN_TASK_DEADLINE_FAILURE_CODE => (vec![r], i32k),
         BUILTIN_TASK_JOIN | BUILTIN_TASK_CANCEL | BUILTIN_TASK_IS_DONE
         | BUILTIN_TASK_IS_CANCELLED | BUILTIN_TASK_IS_COMPLETED

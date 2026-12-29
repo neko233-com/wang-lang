@@ -1386,6 +1386,7 @@ impl<H: Host> Vm<H> {
         preserve_hot: bool,
         policy: &ReloadPolicy,
     ) -> Result<PreparedGlobals, Vec<Diagnostic>> {
+        if project.uses_cooperative_deadlines(){return Err(vec![Diagnostic::error_code(None,Span::default(),"E_TASK_COOPERATIVE_TARGET","general local coroutine Task.AfterMs currently requires the WBC cooperative executor")]);}
         if !project.is_hosted_source_only() && project.has_direct_value_struct_globals() {
             return Err(vec![Diagnostic::error_code(
                 None, Span::default(), "E_HOSTED_SOURCE_ADMISSION",

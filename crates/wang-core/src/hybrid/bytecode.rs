@@ -890,6 +890,8 @@ pub const BUILTIN_NET_TCP_OPEN_FINISH:u32=881;
 pub const BUILTIN_NET_TCP_SEND_WINDOW:u32=882;
 pub const BUILTIN_NET_TCP_RECV_INTO:u32=883;
 const _:()=assert!(BUILTIN_NET_MONOTONIC_MS==BUILTIN_TASK_LIST_CLEAR+1&&BUILTIN_NET_TCP_RECV_INTO==883);
+pub const BUILTIN_TASK_COOPERATIVE_AFTER_MS:u32=884;
+const _:()=assert!(BUILTIN_TASK_COOPERATIVE_AFTER_MS==BUILTIN_NET_TCP_RECV_INTO+1);
 pub const BUILTIN_FS_READ_BYTE_RANGE: u32 = 652;
 // Append-only ordinary conditional Maps. Each family uses key_tag * 5 + value_tag.
 pub const BUILTIN_MAP_ADD_IF_ABSENT_BASE: u32 = 653;
@@ -1125,7 +1127,7 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_PARSE_I64 => BuiltinSig { params: R1, ret: I64 },
         BUILTIN_PARSE_F64 => BuiltinSig { params: R1, ret: F64 },
         BUILTIN_PANIC => BuiltinSig { params: R1, ret: I64 },
-        BUILTIN_TASK_AFTER_MS => BuiltinSig { params: &[I32], ret: R },
+        BUILTIN_TASK_AFTER_MS|BUILTIN_TASK_COOPERATIVE_AFTER_MS => BuiltinSig { params: &[I32], ret: R },
         BUILTIN_TASK_DEADLINE_FAILURE_CODE => BuiltinSig { params: R1, ret: I32 },
         BUILTIN_TASK_JOIN | BUILTIN_TASK_CANCEL | BUILTIN_TASK_IS_DONE
         | BUILTIN_TASK_IS_CANCELLED | BUILTIN_TASK_IS_COMPLETED
@@ -4517,6 +4519,10 @@ fn run_wbc_task_builtin(
     };
     match builtin {
         BUILTIN_TASK_AFTER_MS => Ok(Value::Ref(create_wbc_after_ms_task(int_arg(0)?)?)),
+        BUILTIN_TASK_COOPERATIVE_AFTER_MS=>{
+            if !in_coroutine_worker(){return Err(VmError::Native("E_TASK_COOPERATIVE_TARGET: local timer requires active checked coroutine".into()));}
+            Ok(Value::Ref(create_wbc_after_ms_task(int_arg(0)?)?))
+        }
         BUILTIN_TASK_DEADLINE_FAILURE_CODE => {
             let id = task_arg(0)?;
             let table = wbc_task_table().lock().expect("task table poisoned");
@@ -4919,7 +4925,7 @@ fn run_builtin_with_callbacks(
     method_codes: &HashMap<MethodHandle, u32>,
     depth: &mut usize,
 ) -> Result<Value, VmError> {
-    if builtin == BUILTIN_CANCEL_WITH_TIMEOUT || (BUILTIN_TASK_AFTER_MS..=BUILTIN_TASK_JOIN_ALL).contains(&builtin)
+    if matches!(builtin,BUILTIN_CANCEL_WITH_TIMEOUT|BUILTIN_TASK_COOPERATIVE_AFTER_MS) || (BUILTIN_TASK_AFTER_MS..=BUILTIN_TASK_JOIN_ALL).contains(&builtin)
         || matches!(builtin, BUILTIN_TASK_AWAIT_OUTCOME
             | BUILTIN_TASK_AWAIT_OUTCOME_I32
             | BUILTIN_TASK_AWAIT_OUTCOME_BOOL
@@ -4931,7 +4937,7 @@ fn run_builtin_with_callbacks(
             | BUILTIN_TASK_AWAIT_OUTCOME_FLOAT32 | BUILTIN_TASK_WIDE_AWAIT_I64 | BUILTIN_TASK_WIDE_AWAIT_U64 | BUILTIN_TASK_WIDE_AWAIT_F64)
     {
         let value=run_wbc_task_builtin(unit, builtin, args, host, ctx, method_codes, depth)?;
-        if builtin==BUILTIN_TASK_AFTER_MS{host.stamp_task_list_provenance(value)?;}
+        if matches!(builtin,BUILTIN_TASK_AFTER_MS|BUILTIN_TASK_COOPERATIVE_AFTER_MS){host.stamp_task_list_provenance(value)?;}
         return Ok(value);
     }
     let Some((shape, input_tag, output_tag)) = linq_builtin_shape(builtin) else {

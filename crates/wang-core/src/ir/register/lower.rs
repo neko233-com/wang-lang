@@ -5898,7 +5898,7 @@ impl Lower<'_> {
                         expr.span,
                     );
                 }
-                if name == "Task.AfterMs" {
+                if matches!(name.as_str(),"Task.AfterMs"|"Task.CooperativeAfterMs") {
                     let [ms] = call_args else { return None; };
                     let ms = self.expr(ms)?;
                     let ms = self.coerce_literal(&call_args[0], ms, i32_kind)?;
@@ -5908,7 +5908,7 @@ impl Lower<'_> {
                     return self.emit_builtin_result(
                         dst,
                         kind,
-                        BUILTIN_TASK_AFTER_MS,
+                        if name=="Task.CooperativeAfterMs"{crate::hybrid::bytecode::BUILTIN_TASK_COOPERATIVE_AFTER_MS}else{BUILTIN_TASK_AFTER_MS},
                         vec![ms],
                         Kind::Ref,
                         expr.span,
