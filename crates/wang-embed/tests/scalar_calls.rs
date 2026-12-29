@@ -125,9 +125,12 @@ fn arity_and_scalar_kinds_are_checked_before_effects_without_retiring_results() 
     }
     assert_eq!(engine.call("seen", &[], WangStatus::Ok).i, 0);
     assert_eq!(engine.call("first", &[handle], WangStatus::Ok).i, 73);
-    for item in [signed(8), unsigned(3), yes, label, handle] {
+    for item in [signed(8), unsigned(3), yes, label] {
         assert_eq!(engine.call("dynamic", &[item], WangStatus::Ok).i, 17);
     }
+    // Any cannot restore the exact generic element of an erased mutable
+    // collection; preserve the successful typed Array call above.
+    engine.call("dynamic", &[handle], WangStatus::UnsupportedValue);
     assert_eq!(engine.call("truth", &[yes], WangStatus::Ok).i, 1);
     assert_eq!(engine.call("mark", &valid, WangStatus::Ok).i, 1);
     assert_eq!(

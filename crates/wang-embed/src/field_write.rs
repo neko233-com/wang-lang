@@ -85,7 +85,7 @@ impl SourceClassWrites{
 }
 
 fn scalar(ty:&Type)->bool{matches!(ty,Type::Bool|Type::Int(_)|Type::UInt(_)|Type::Float(_)|Type::Str)}
-fn exact_scalar(ty:&Type,value:&Value)->bool{
+pub(crate) fn exact_scalar(ty:&Type,value:&Value)->bool{
     match (ty,value){
         (Type::Bool,Value::Bool(_))|(Type::Str,Value::Str(_))|(Type::Float(FloatTy::F64),Value::Float(_))=>true,
         (Type::Int(width),Value::Int(v))=>(width.min()..=width.max()).contains(v),

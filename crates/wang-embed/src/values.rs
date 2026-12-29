@@ -29,6 +29,55 @@ pub(crate) fn private_callable_signature(f:&wang_core::checker::FnDef)->bool{
         .any(|ty|matches!(ty,Type::Fn(..)|Type::ScopedCallable(_)|Type::OwnedCallable(_)))
 }
 
+/// Exact ordinary source types that can have a checked direct C signature.
+/// An explicit Any return retains its historical dynamic projection; unknown
+/// concrete carriers do not acquire permission merely by ignoring an arg.
+pub(crate) fn source_signature_supported(project:&wang_core::checker::CheckedProject,ty:&Type)->bool{
+    match ty{
+        Type::Void|Type::Bool|Type::Int(_)|Type::UInt(_)|Type::Float(_)|Type::Str|Type::Json|Type::Any=>true,
+        Type::Struct(key)=>project.interfaces.contains_key(key)||project.structs.get(key).is_some_and(ordinary_class),
+        ty=>crate::collection_contract::source_collection(ty),
+    }
+}
+fn ordinary_class(class:&wang_core::checker::StructDef)->bool{
+    !class.is_value&&class.type_params.is_empty()&&class.generic_instance.is_none()
+}
+fn source_ref(project:&wang_core::checker::CheckedProject,value:&Value,expected:Option<&str>)->bool{
+    let Value::Obj(obj)=value else{return false};
+    let Ok(obj)=obj.try_borrow()else{return false};
+    if obj.is_runtime_resource(){return false;}
+    let Some(class)=project.structs.get(&obj.key).filter(|class|ordinary_class(class))else{return false};
+    if class.fields.len()!=obj.fields.len()||class.fields.iter().zip(&obj.fields).any(|((name,_,_),(actual,_))|name!=actual){return false;}
+    expected.is_none_or(|key|if project.interfaces.contains_key(key){class.implements.iter().any(|edge|edge==key)}else{obj.key==key})
+}
+/// Concrete categories and dynamic values admitted after normal ABI decode.
+/// Collections have their own transactional backing-cell admission. An Any
+/// argument cannot lend an erased generic collection to a typed guest cast.
+pub(crate) fn source_argument_matches(project:&wang_core::checker::CheckedProject,ty:&Type,arg:&WangValue,value:&Value)->bool{
+    match ty{
+        Type::Void=>arg.kind==WangValueKind::Void as i32&&matches!(value,Value::Void),
+        Type::Json=>arg.kind==WangValueKind::Handle as i32&&matches!(value,Value::Json(_)),
+        Type::Struct(key)=>arg.kind==WangValueKind::Handle as i32&&source_ref(project,value,Some(key)),
+        Type::Any=>matches!(value,Value::Void|Value::Bool(_)|Value::Int(_)|Value::UInt(_)|Value::Float(_)|Value::Str(_)|Value::Json(_))||source_ref(project,value,None),
+        _=>true, // width/kind preflight or exact transactional collection plan
+    }
+}
+pub(crate) fn source_result_matches(project:&wang_core::checker::CheckedProject,ty:&Type,value:&Value)->bool{
+    match ty{
+        Type::Any=>true, // runtime projection may still fail closed for the actual value
+        Type::Void=>matches!(value,Value::Void),
+        Type::Json=>matches!(value,Value::Json(_)),
+        Type::Struct(key)=>source_ref(project,value,Some(key)),
+        Type::Bool|Type::Int(_)|Type::UInt(_)|Type::Float(_)|Type::Str=>crate::field_write::exact_scalar(ty,value),
+        Type::Array(_)=>matches!(value,Value::Array(_)),Type::List(_)=>matches!(value,Value::List(_)),
+        Type::Set(_)|Type::ReadOnlySet(_)=>matches!(value,Value::Set(_)),
+        Type::Queue(_)=>matches!(value,Value::Queue(_)),
+        Type::Map(..)|Type::ReadOnlyMap(..)=>matches!(value,Value::Map(_)),
+        Type::ReadOnlyList(_)=>matches!(value,Value::Array(_)|Value::List(_)),
+        _=>false,
+    }
+}
+
 /// Convert one outbound value. The caller must leave `scratch` untouched
 /// while its returned string is in use; use separate storage for each slot.
 pub fn value_to_abi(value: &Value, scratch: &mut String) -> WangValue {

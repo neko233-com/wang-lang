@@ -877,28 +877,23 @@ impl WangEngine {
         if out.is_null() {
             return WangStatus::Null;
         }
-        // An exact view result cannot be exported. Keep the call's existing
-        // lookup, argument and null-output errors ahead of this refusal.
-        if matches!(&function.ret, wang_core::types::Type::MemView) {
+        // Reject unrepresentable concrete signatures before guest execution.
+        // Preserve established lookup, decoding, arity, width and null-output
+        // error order (including the existing memview result refusal).
+        use crate::values::{source_signature_supported,source_argument_matches,source_result_matches};
+        if function.is_async||!function.take_params.is_empty()||!function.mutable_params.is_empty()||
+            !source_signature_supported(&project,&function.ret)||function.params.iter().any(|(_,ty)|!source_signature_supported(&project,ty)){
             return WangStatus::UnsupportedValue;
         }
-        // A current-generation token proves custody, not the concrete class.
-        // Keep existing lookup, handle, arity, scalar, and output-slot errors
-        // ahead of this independent nominal argument check.
-        for (index, (_, ty)) in function.params.iter().enumerate() {
-            let wang_core::types::Type::Struct(key) = ty else { continue; };
-            let Some(class) = project.structs.get(key) else { continue; };
-            if class.is_value || !class.type_params.is_empty() || class.generic_instance.is_some() {
-                continue;
+        // Exact nominal/interface and JSON categories, with no generic
+        // struct fallback or C integer impersonating a reference.
+        for (index,(_,ty)) in function.params.iter().enumerate(){
+            let value=&values[index];
+            if matches!(ty,wang_core::Type::Any)&&crate::collection_contract::is_collection(value){
+                return WangStatus::UnsupportedValue;
             }
-            let exact_class = args[index].kind == crate::abi::WangValueKind::Handle as i32
-                && matches!(&values[index], Value::Obj(object)
-                    if object.try_borrow().is_ok_and(|object|
-                        object.key.as_str() == key.as_str() && !object.is_runtime_resource()));
-            if !exact_class {
-                self.report(WangStatus::Invalid, module.unwrap_or(""), "", format!(
-                    "function {func} argument {} needs the exact declared class", index + 1
-                ));
+            if !source_argument_matches(&project,ty,&args[index],value){
+                self.report(WangStatus::Invalid,module.unwrap_or(""),"",format!("function {func} argument {} has incompatible exact source category",index+1));
                 return WangStatus::Invalid;
             }
         }
@@ -927,7 +922,13 @@ impl WangEngine {
         }
         if let Err(status)=self.values.commit_collections(collection_plans){return status;}
         match self.vm.run_function(module_id, func, values) {
-            Ok(value) => self.write_out(out,&value,Some(&function.ret)),
+            Ok(value) => {
+                if !source_result_matches(&project,&function.ret,&value){
+                    self.report(WangStatus::Runtime,module.unwrap_or(""),"","source result has incompatible exact declared category");
+                    return WangStatus::Runtime;
+                }
+                self.write_out(out,&value,Some(&function.ret))
+            },
             Err(diags) => {
                 self.report_diagnostics(WangStatus::Runtime, &diags);
                 WangStatus::Runtime
