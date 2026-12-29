@@ -93,3 +93,58 @@ wang check path/to/project --json --session
 请求沿用检查会话的有限逐行 JSON 形状，每帧最多 256 字节；版本为 `wang-build-session/1`，操作为 `build` 或 `quit`，最多八次构建请求。每次先校验当前源码、导入、锁和权限。回复 `wang-native-build/1` 包含实际检查图是否复用、PE 与 `wang.pack.json` 的相对路径及 SHA-256。输入未变时可复用检查图，但仍走正式代码生成和自链接；不会启动产物。出现过构建拒绝时，正常结束退出 1；选项、协议和流 I/O 拒绝退出 2。
 
 普通类型错误发生在创建临时目录或链接之前，保留上一份产物原字节。通过检查后在独占临时目录生成产物，仅发布 PE 和清单；两次重命名不是事务，系统发布或清理故障可能留下已更新的文件，随后会话停止发布，不能被当成可自动重试。不要在会话中外部改写、重定向或挂载选定路径；这不是文件系统沙箱。普通 `build-bin` 和检查会话不变。
+
+## 本地 WBC 检查→构建候选会话（首阶段 Mac arm64）
+
+`wang build-lib <明确本地包目录> --session --out <新直接子目录名> [--profile NAME]`
+是独立于 Win64 PE 会话的开发工具入口。当前仅实际通过的 Mac arm64
+公开启用；Linux x64 的内部 held-relative/no-replace 实现尚未目标机验收，
+Windows 及其他目标明确 `E_WBC_BUILD_SESSION_PLATFORM` 拒绝，不回退
+普通构建或其他后端。仅 `--target server`，不接纳签名/provenance 选项。
+必须有普通本地 `wang.toml`，无声明依赖（普通本地相对源码 import
+与内置模块仍可检查）、无生命周期钩子；不联网、不安装/改写锁，
+每帧固定 profile 并重新验证当前源码、manifest、lock 与严格所有权。
+新的会话拒绝已有、重定向、绝对或多层输出路径。
+
+仍使用既有严格逐 LF JSON 对象帧（最大 256 字节、无其他字段）。
+本入口版本为 `wang-wbc-build-session/1`，最多八次 `check`/`build`
+（两种操作共用限额）；`quit` 不产生构建或回复。例如：
+
+```json
+{"format":"wang-wbc-build-session/1","op":"check"}
+{"format":"wang-wbc-build-session/1","op":"build"}
+{"format":"wang-wbc-build-session/1","op":"quit"}
+```
+
+回复版本 `wang-wbc-build/1`。成功含 `op`、`checked`（严格所有权）、
+`checked_source_sha256`（该本地 consumed readset 证据，不是跨进程编译器
+缓存 key）、`checked_reused` 和 `ownership_reused`。成功 check 不创建
+输出目录、不降低代码；build 仍从该次已验证图执行实际完整 WBC 降低
+及容器校验，明确拒绝 unresolved/skipped/native slab/source fallback。
+首阶段不接纳需要活体 manifest/schema namespace 重读的显式
+hot/record/typed collection schema 身份；返回 `E_WBC_BUILD_SESSION_SCHEMA`，
+不要移除业务 schema 来掩盖拒绝，使用原普通 build-lib。普通未标注
+类仍按实际完整 WBC lowering 判定。
+
+首次有效 build 才独占创建 output root。每次成功生成
+`<leaf>/generation-000N/program.wanglib` 与 `program.pack.json`；
+生产只写本进程私有 held-directory 中的两个新文件，sync/readback
+SHA 后立即用 held root 相对 nofollow 文件读取复验实际 consumed
+源/manifest/lock（含 absence），在同一 held parent 执行一个
+no-replace directory rename 使完整 pair 同时可见。旧 generation
+从不改写或激活、不覆盖冲突目录、不递归删除他人路径。输出
+`artifact` 含两者相对路径、SHA-256、字节数、generation、
+`wbc_complete:true` 与 `activated:false`。调用者只能在收到成功回复
+后，自行按正常宿主验证/激活流程消费候选；不是签名或热更授权。
+内部读取上限 256 local modules/512 readset paths/16 MiB local source；
+单份 archive 32 MiB、sidecar 2 MiB、会话总发布 64 MiB。源变化拒绝
+候选、可修复重试；output identity 或事务故障停止后续发布。不能证明
+身份的异常 scratch 保留而不删除。新生成目录/file只读权限用于防误写，
+不是对同一用户恶意修改或断电目录持久性的保证。
+
+失败含稳定 code、固定简述和有界相对 source diagnostic rows；构建
+拒绝后正常退出 1，选项、协议和 I/O 拒绝退出 2。可选
+`WANG_WATCH_STATS=1` stderr 每帧分列实际语法/语义/ownership 命中和
+降低/发布/request 微秒；既有 check/Win64 build frame 行为不变。
+此入口不执行生成产物。实际 Mac 8 帧、4 份完成候选、旧版仍可实际执行，
+及两份普通 cold archive+pack 字节一致见 [编译速度阶段证据](compile-speed.md)。

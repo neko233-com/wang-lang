@@ -435,8 +435,14 @@ enum Command {
         #[arg(long, default_value = "server")]
         target: String,
         /// Include independently verifiable source claims in the pack sidecar (server only; no build hooks).
-        #[arg(long)]
+        #[arg(long, conflicts_with = "session")]
         provenance: bool,
+        /// Bounded local check/build session; complete WBC candidate generations, no existing output replacement.
+        #[arg(long)]
+        session: bool,
+        /// Fixed module profile for the local WBC session.
+        #[arg(long, requires = "session")]
+        profile: Option<String>,
     },
     /// Build with Cranelift or generate an experimental WebAssembly bundle.
     Build {
@@ -938,7 +944,8 @@ fn main() {
                 derive_selector.as_deref().zip(derive_selector_sha256.as_deref()),
             ))
         }
-        Command::BuildLib { path, out, target, provenance } => {
+        Command::BuildLib { path, out, target, provenance, session, profile } => {
+            if session {exit(inspect::check_session::run_wbc_build(&path,out.as_deref(),&target,profile,provenance));}
             cmd_build_lib(&path, out.as_deref(), &target, provenance)
         }
         Command::Build {

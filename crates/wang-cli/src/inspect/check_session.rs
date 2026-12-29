@@ -15,6 +15,19 @@ use wang_core::Diagnostic;
 use super::{check_result, document, Input, CHECK_FORMAT};
 
 mod workspace;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+mod wbc_build;
+
+pub(crate) fn run_wbc_build(path:&std::path::Path,out:Option<&std::path::Path>,target:&str,profile:Option<String>,provenance:bool)->i32{
+    if target!="server"||provenance{
+        eprintln!("E_WBC_BUILD_SESSION_OPTIONS: use --session --target server with a new direct-child --out; no provenance signing options");
+        return 2;
+    }
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    {return wbc_build::run(path,out,profile);}
+    #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+    {let _=(path,out,profile);eprintln!("E_WBC_BUILD_SESSION_PLATFORM: held no-replace WBC generation publication unavailable on this target");2}
+}
 pub(crate) use workspace::bounded_source_diagnostics;
 
 const FORMAT: &str = "wang-check-session/1";
@@ -138,7 +151,7 @@ fn send(output: &mut impl Write, value: Value) -> io::Result<()> {
 #[derive(Clone, Copy)]
 struct Protocol {
     format: &'static str,
-    operation: &'static str,
+    operations: &'static [&'static str],
     limit: usize,
     frame_error: &'static str,
     version_error: &'static str,
@@ -146,13 +159,13 @@ struct Protocol {
 }
 
 const CHECK_PROTOCOL: Protocol = Protocol {
-    format: FORMAT, operation: "check", limit: MAX_CHECKS,
+    format: FORMAT, operations: &["check"], limit: MAX_CHECKS,
     frame_error: "E_CHECK_SESSION_FRAME", version_error: "E_CHECK_SESSION_VERSION",
     limit_error: "E_CHECK_SESSION_LIMIT",
 };
 
 const BUILD_PROTOCOL: Protocol = Protocol {
-    format: "wang-build-session/1", operation: "build", limit: 8,
+    format: "wang-build-session/1", operations: &["build"], limit: 8,
     frame_error: "E_NATIVE_BUILD_SESSION_FRAME", version_error: "E_NATIVE_BUILD_SESSION_VERSION",
     limit_error: "E_NATIVE_BUILD_SESSION_LIMIT",
 };
@@ -172,17 +185,17 @@ fn serve_frames(
     reader: impl BufRead,
     output: impl Write,
     stats: Option<&mut dyn Write>,
-    check: impl FnMut(usize, bool) -> Frame,
+    mut check: impl FnMut(usize, bool) -> Frame,
 ) -> io::Result<i32> {
-    serve_protocol(CHECK_PROTOCOL, reader, output, stats, check)
+    serve_protocol(CHECK_PROTOCOL, reader, output, stats, |_,count,trace|check(count,trace))
 }
 
 pub(crate) fn serve_build_frames(
     reader: impl BufRead,
     output: impl Write,
-    build: impl FnMut(usize, bool) -> Frame,
+    mut build: impl FnMut(usize, bool) -> Frame,
 ) -> io::Result<i32> {
-    serve_protocol(BUILD_PROTOCOL, reader, output, None, build)
+    serve_protocol(BUILD_PROTOCOL, reader, output, None, |_,count,trace|build(count,trace))
 }
 
 fn serve_protocol(
@@ -190,7 +203,7 @@ fn serve_protocol(
     mut reader: impl BufRead,
     mut output: impl Write,
     mut stats: Option<&mut dyn Write>,
-    mut check: impl FnMut(usize, bool) -> Frame,
+    mut check: impl FnMut(&str, usize, bool) -> Frame,
 ) -> io::Result<i32> {
     let mut status = 0;
     let mut count = 0;
@@ -216,12 +229,12 @@ fn serve_protocol(
         }
         match request.op.as_str() {
             "quit" => return Ok(status),
-            op if op == protocol.operation && count < protocol.limit => count += 1,
-            op if op == protocol.operation => return refuse(&mut output, protocol.format, protocol.limit_error),
+            op if protocol.operations.contains(&op) && count < protocol.limit => count += 1,
+            op if protocol.operations.contains(&op) => return refuse(&mut output, protocol.format, protocol.limit_error),
             _ => return refuse(&mut output, protocol.format, protocol.frame_error),
         }
 
-        let frame = check(count, stats.is_some());
+        let frame = check(request.op.as_str(), count, stats.is_some());
         if !frame.ok {
             status = 1;
         }

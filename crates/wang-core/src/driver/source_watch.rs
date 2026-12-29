@@ -206,6 +206,82 @@ impl SourceWatchSession {
         result
     }
 
+    /// Explicit bounded local WBC build-session producer. Keep the raw
+    /// root manifest observation from the actual discovery, never a later
+    /// reread. This first lane admits ordinary file imports, no declared
+    /// dependencies or lifecycle hooks, and no installed package authority.
+    #[doc(hidden)]
+    pub fn build_explicit_local_wbc_package(
+        &mut self, root:&crate::project::LocalWorkspaceRoot, profile:Option<&str>,
+    ) -> Result<Build, SourceWatchError> {
+        self.failed_watch=None;
+        let setup=|| SourceWatchError::Setup("explicit local WBC session requires ordinary package, no declared dependencies or hooks".into());
+        if !self.local_only {return Err(setup());}
+        let manifest_path=root.path().join("wang.toml");
+        if root.admit_file(&manifest_path).ok().as_deref()!=Some(manifest_path.as_path())
+            || !std::fs::symlink_metadata(&manifest_path).is_ok_and(|m|m.file_type().is_file())
+        {return Err(setup());}
+        let mut receipt=None;
+        let mut observe=|observed_root:&Path,bytes:Option<&[u8]>|{
+            if observed_root==root.path(){
+                receipt=bytes.map(|bytes|Fingerprint::Bytes(Sha256::digest(bytes).into()));
+            }
+        };
+        let project=Project::discover_observed(root.path(),Some(&mut observe)).map_err(SourceWatchError::Setup)?;
+        let observed=receipt.ok_or_else(setup)?;
+        if project.single_file||project.root!=root.path()||!project.manifest.dependencies.is_empty()
+            ||project.manifest.build.is_some(){return Err(setup());}
+        project.validate_profile(profile).map_err(SourceWatchError::Setup)?;
+        if self.last.as_ref().is_some_and(|last|last.configs.root_manifest.as_ref()!=Some(&(manifest_path.clone(),observed))) {
+            // Raw manifest changes are a fresh semantic generation for this
+            // artifact lane even when ordinary editor comments would be a hit.
+            self.last=None;
+        }
+        let build=self.build_workspace_member(root,&project,profile).map_err(SourceWatchError::Checked)?;
+        if build.root!=root.path(){return Err(setup());}
+        let last=self.last.as_mut().ok_or_else(setup)?;
+        last.configs.root_manifest=Some((manifest_path,observed));
+        Ok(build)
+    }
+
+    /// Exact consumed local readset of this latest checked artifact origin,
+    /// unlike a general watch snapshot this never fills unknown paths with
+    /// samples taken after checking. Not a persistent cache grant.
+    #[doc(hidden)]
+    pub fn checked_local_wbc_snapshot(&self,root:&crate::project::LocalWorkspaceRoot,build:&Build)
+        -> Result<LocalWbcReadset,String>
+    {
+        let fail=|| "local WBC session cannot prove exact consumed readset".to_owned();
+        let configs=self.configs_for_build(build).ok_or_else(fail)?;
+        if build.root!=root.path()||configs.root_manifest.is_none(){return Err(fail());}
+        let sources:HashMap<_,_>=build.program.modules.iter().filter(|m|m.source.path.is_absolute())
+            .map(|module|(&module.source.path,&module.source.text)).collect();
+        if build.watch_paths.len()>512||sources.len()>256||sources.values().map(|text|text.len()).try_fold(0usize,|n,b|n.checked_add(b)).is_none_or(|n|n>16*1024*1024){return Err(fail());}
+        let mut content=HashMap::new();
+        for path in &build.watch_paths{
+            if root.admit_file(path).ok().as_deref()!=Some(path.as_path()){return Err(fail());}
+            let consumed=configs.get(path).copied().or_else(||sources.get(path).map(|text|Fingerprint::Bytes(Sha256::digest(text.as_bytes()).into()))).ok_or_else(fail)?;
+            if !matches!(consumed,Fingerprint::Bytes(_)|Fingerprint::Unavailable(io::ErrorKind::NotFound)){return Err(fail());}
+            content.insert(path.clone(),consumed);
+        }
+        if !content.contains_key(&root.path().join("wang.toml"))||!content.contains_key(&root.path().join("wang.lock"))
+            ||sources.keys().any(|path|!content.contains_key(*path)){return Err(fail());}
+        let mut items:Vec<_>=content.iter().collect();items.sort_by(|a,b|a.0.cmp(b.0));
+        let mut hash=Sha256::new();let mut field=|bytes:&[u8]|{hash.update((bytes.len() as u64).to_le_bytes());hash.update(bytes);};
+        field(b"wang-local-wbc-readset/1");
+        field(root.path().as_os_str().as_encoded_bytes());
+        if let Some(profile)=&build.profile{field(b"profile");field(profile.as_bytes());}else{field(b"no-profile");}
+        for (path,value) in items{
+            field(path.as_os_str().as_encoded_bytes());
+            match value{
+                Fingerprint::Bytes(digest)=>{field(b"bytes");field(digest);}
+                Fingerprint::Unavailable(io::ErrorKind::NotFound)=>field(b"absent"),
+                _=>return Err(fail()),
+            }
+        }
+        Ok(LocalWbcReadset{content,digest:hash.finalize().into()})
+    }
+
     pub fn build_project(
         &mut self,
         project: &Project,
@@ -346,6 +422,23 @@ fn same_module(current: &ModuleUnit, checked: &CheckedModule) -> bool {
         && *source_file_aliases == checked.source_file_aliases
         && (Arc::ptr_eq(source, &checked.source)
             || (source.path == checked.source.path && source.text == checked.source.text))
+}
+
+/// Immutable local artifact readset and digest. Only the checked-session
+/// producer can mint it; all paths were admitted in that same local root.
+#[doc(hidden)]
+pub struct LocalWbcReadset{content:HashMap<PathBuf,Fingerprint>,digest:[u8;32]}
+impl LocalWbcReadset{
+    pub fn digest(&self)->&[u8;32]{&self.digest}
+    #[cfg(any(all(target_os="macos",target_arch="aarch64"),all(target_os="linux",target_arch="x86_64")))]
+    pub fn verify_current(&self,publisher:&crate::project::WbcGenerationPublisher)->Result<(),String>{
+        for (path,before) in &self.content{
+            let actual=publisher.read_consumed(path).map_err(|_|"local WBC artifact input custody changed before publication".to_owned())?;
+            let current=actual.map_or(Fingerprint::Unavailable(io::ErrorKind::NotFound),Fingerprint::Bytes);
+            if current!=*before{return Err("local WBC artifact inputs changed before publication".into());}
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

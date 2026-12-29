@@ -379,3 +379,54 @@ after installation. Reproduce with `scripts/verify-test-syntax-speed.py
 --reverse`, or `--backend vm-json --jobs 1`, or `--backend wbc --jobs 2
 --reverse`. This is process-local syntax reuse, not general build-bin
 or whole-language production acceptance.
+
+## Local check→complete WBC candidate build session
+
+Actual Mac arm64 compiler SHA-256
+`895a2d1d756af2bba35c6ec1a589e2892118e27ef78c41a3d250e9a0096516e1`,
+combined with the independently gated private reader source. The subsequent
+platform admission restriction only disables unqualified Linux/other
+host startup, not the actual Mac branch. A bounded new
+`wang build-lib --session` uses the same exact process-local checked graph
+and successful strict ownership memo across a check→build sequence.
+Always rediscover the explicit local package, current manifest/profile,
+local imports and validated lock; raw manifest edits force a new semantic
+generation. No dependencies/hooks, installed v3, network, artifact cache
+or existing generation writes. Actual consumed raw root manifest, optional
+lock absence/bytes and immutable SourceFile text are bound; no fallback
+sample or live schema namespace reread. Checked-path WBC lowering uses
+captured logical paths; explicit persistent hot/record/typed collection
+schema identity requires ordinary build-lib, not stripped semantics.
+See [protocol, admission and atomic pair publication](query-diagnostics.md#本地-wbc-检查构建候选会话首阶段-mac-arm64).
+
+Actual focused core held-publication/readset 3/3: exclusive directory
+rename conflict leaves prior bytes; held output redirect/refusal; bounded
+readset, same-length source and optional lock appearance invalidation;
+changed checked source at precommit makes no generation, cleans owned
+stage and recovers current input. CLI 2/2: session and negative/schema
+ordinary-path proof. Existing check-session protocol 7/7. Actual eight
+frames, strict ownership, current archive+pack cold byte equality before
+and after a real edit, independent WBC registry call (not VM/source
+fallback) values 4→5→6, unchanged earlier generation remains 4. Actual
+observer saw final generation only with both files. Four immutable
+generation pairs, rejected source emitted none, raw manifest comment
+forces a fresh check. Unknown frame fields and ninth request rejected
+before output. All fixture outputs cleaned.
+
+| Frame | Operation | Semantic hit / fresh check | Ownership hit / pass | Lowering+verification μs | Publication μs | Handler μs |
+| --- | --- | --- | --- | ---: | ---: | ---: |
+| 1 | Cold check | 0/1 | 0/1 | 0 | 0 | 8427 |
+| 2 | Build after check | 1/0 | 1/0 | 1716 | 10265 | 12540 |
+| 3 | Same input build | 1/0 | 1/0 | 609 | 11119 | 12299 |
+| 4 | Real leaf edit check | 0/1 | 0/1 | 0 | 0 | 1111 |
+| 5 | Build after edited check | 1/0 | 1/0 | 865 | 8713 | 10152 |
+| 6 | Invalid leaf build | 0/1 | 0/0 | 0 | 0 | 689 |
+| 7 | Recovered build | 0/1 | 0/1 | 792 | 10776 | 12310 |
+| 8 | Raw manifest change check | 0/1 | 0/1 | 0 | 0 | 868 |
+
+Unchanged build requests eliminate duplicate semantic/ownership work,
+but still lower/verify and publish a fresh complete WBC candidate; the
+small fixture is dominated by file sync/publication. No end-to-end A/B
+universal speed rate, native build-bin improvement, Linux execution or
+Windows support is claimed. Initial public admission is Mac arm64 only;
+internal Linux x64 implementation awaits actual target qualification.

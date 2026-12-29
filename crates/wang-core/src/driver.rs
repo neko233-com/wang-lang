@@ -47,7 +47,7 @@ pub use native_source::{build_native_partition_source, NativePartitionSource};
 pub use native_source::{build_win64_backend_source, build_win64_backend_with_derive_selector, Win64BackendSource, DerivedWin64BackendSource};
 pub use source_watch::{
     SourceDependencyImpact, SourceDependencyScope, SourceDependencySnapshot, SourceWatchError,
-    SourceWatchSession, SourceWatchSnapshot, WatchCheckStats,
+    SourceWatchSession, SourceWatchSnapshot, WatchCheckStats, LocalWbcReadset,
 };
 
 pub struct Build {

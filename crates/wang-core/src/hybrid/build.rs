@@ -387,14 +387,20 @@ fn lexical_relative(base: &Path, path: &Path) -> Option<PathBuf> {
 /// WANGMETA module names are logical project-relative paths. They never embed
 /// a host checkout root, so the same project produces identical wanglib/2
 /// bytes on macOS, Linux and Windows.
-fn logical_module_path(build: &Build, module: &crate::checker::CheckedModule) -> String {
+fn logical_module_path(build: &Build, module: &crate::checker::CheckedModule, checked_paths: bool) -> String {
     let raw = Path::new(&module.path);
     let root = Path::new(&build.root);
-    let relative = match (root.canonicalize(), raw.canonicalize()) {
-        (Ok(canonical_root), Ok(canonical_path)) => {
-            lexical_relative(&canonical_root, &canonical_path)
+    let relative = if checked_paths {
+        // The scoped loader already admitted this immutable SourceFile path.
+        // Artifact production must not reinterpret a live redirected path.
+        lexical_relative(root, &module.source.path)
+    } else {
+        match (root.canonicalize(), raw.canonicalize()) {
+            (Ok(canonical_root), Ok(canonical_path)) => {
+                lexical_relative(&canonical_root, &canonical_path)
+            }
+            _ => lexical_relative(root, raw),
         }
-        _ => lexical_relative(root, raw),
     }
     .or_else(|| raw.file_name().map(PathBuf::from))
     .unwrap_or_else(|| raw.to_path_buf());
@@ -576,7 +582,7 @@ pub fn build_lib2(
     build: &Build,
     target: ArchiveTarget,
 ) -> Result<(Lib2Image, Vec<u8>, BuildReport), String> {
-    build_lib2_inner(build, target, false)
+    build_lib2_inner(build, target, false, false)
 }
 
 /// Build a self-contained WBC executable image that includes and exports `main`.
@@ -584,15 +590,35 @@ pub fn build_wbc_executable(
     build: &Build,
     target: ArchiveTarget,
 ) -> Result<(Lib2Image, Vec<u8>, BuildReport), String> {
-    build_lib2_inner(build, target, true)
+    build_lib2_inner(build, target, true, false)
+}
+
+/// Strict local-session lowering input. No filesystem path or schema
+/// manifest reread. Persistent nominal schema/record graph metadata is
+/// explicitly outside this first consumed-input lane, never silently omitted.
+#[doc(hidden)]
+pub fn build_lib2_checked_local(
+    build: &Build,
+    target: ArchiveTarget,
+) -> Result<(Lib2Image, Vec<u8>, BuildReport), String> {
+    build_lib2_inner(build, target, false, true)
 }
 
 fn build_lib2_inner(
     build: &Build,
     target: ArchiveTarget,
     include_main: bool,
+    checked_paths: bool,
 ) -> Result<(Lib2Image, Vec<u8>, BuildReport), String> {
     let project = build.program.as_ref();
+    if checked_paths && (crate::hot_schema::graph::type_map_feature(project)
+        || crate::hot_schema::graph::collection_feature(project)
+        || project.structs.values().any(|def|
+            !matches!(crate::hot_schema::read(def),Ok(None))
+            || !matches!(crate::hot_schema::read_record(def),Ok(None))))
+    {
+        return Err("E_WBC_BUILD_SESSION_SCHEMA: use ordinary build-lib for declared hot/record/collection schema identity".into());
+    }
     let mut report = BuildReport::default();
     let mut schema_type_map=if crate::hot_schema::graph::type_map_feature(project){
         let root=&project.modules[project.entry].package_root;
@@ -602,7 +628,7 @@ fn build_lib2_inner(
         for module in &project.modules{
             if &module.package_root!=root{continue;}
             let path=crate::stable_symbols::module_path(module)?;
-            if path!=logical_module_path(build,module){return Err("E_HOT_SCHEMA_INVALID: cross-package nominal graph requires root-local module provenance".into());}
+            if path!=logical_module_path(build,module,checked_paths){return Err("E_HOT_SCHEMA_INVALID: cross-package nominal graph requires root-local module provenance".into());}
             modules.push((module.id as u32,path));
         }
         modules.sort_by_key(|module|module.0);
@@ -614,7 +640,7 @@ fn build_lib2_inner(
     for module in &project.modules {
         let layout = compute_struct_layout(&[]).map_err(|e| e.to_string())?;
         let fields: Vec<FieldDef> = Vec::new();
-        let name = logical_module_path(build, module);
+        let name = logical_module_path(build, module, checked_paths);
         let hash = layout_hash(&name, TypeKind::Interface, &layout, &fields);
         image.types.push(TypeDef {
             id: TypeHandle(module.id as u32),
@@ -740,7 +766,7 @@ fn build_lib2_inner(
                 let indices=def.fields.iter().enumerate().filter_map(|(index,(name,_,_))|
                     def.private_fields.contains(name).then_some(index as u32)).collect::<Vec<_>>();
                 crate::hybrid::container::private_field_map::qualified(def.module as u32,
-                    &logical_module_path(build,&project.modules[def.module]),&def.name,&indices)
+                    &logical_module_path(build,&project.modules[def.module],checked_paths),&def.name,&indices)
             }else{def.name.clone()}
         });
         let hash = layout_hash(&name, TypeKind::Class, &layout, &fields_def);
@@ -1170,7 +1196,7 @@ fn build_lib2_inner(
         if (!f.is_pub && !entry) || plan.flags.contains(MethodFlags::SOURCE_ONLY) || !provision.contains(key) {
             continue;
         }
-        let module_name = logical_module_path(build, &project.modules[f.module]);
+        let module_name = logical_module_path(build, &project.modules[f.module], checked_paths);
         image.exports.push(ExportEntry {
             name: format!("{}.{}", module_name, f.name),
             kind: ExportKind::Method,
@@ -1217,7 +1243,7 @@ fn build_lib2_inner(
     for module in &project.modules {
         modules.push(ModuleEntry {
             id: module.id as u32,
-            name: logical_module_path(build, module),
+            name: logical_module_path(build, module, checked_paths),
             is_entry: module.id == 0,
             imports: Vec::new(),
             policy_hash: [0u8; 32],
@@ -1285,7 +1311,7 @@ fn build_lib2_inner(
         .map_err(|e| format!("E_HYBRID_PROGRAM: {e}"))?;
     let mut lib = Lib2Image::new(target, image, code, stackmaps, None, Some(program))
         .map_err(|e: Lib2Error| format!("E_HYBRID_IMAGE: {e}"))?;
-    let (schema_identities, schema_defaults) = collect_wbc_schema_metadata(build);
+    let (schema_identities, schema_defaults) = if checked_paths { (Vec::new(),Vec::new()) } else { collect_wbc_schema_metadata(build) };
     lib.schema_identities = schema_identities;
     lib.schema_defaults = schema_defaults;
     for def in project.structs.values(){if let Ok(Some(schema))=crate::hot_schema::read_record(def){if crate::record::v2::schema_v2(&schema){

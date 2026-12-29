@@ -18,6 +18,11 @@ mod local_boundary;
 pub mod local_plan;
 use local_boundary::ordinary_metadata;
 pub use local_boundary::LocalWorkspaceRoot;
+#[cfg(any(all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64")))]
+mod wbc_generation;
+#[cfg(any(all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64")))]
+#[doc(hidden)]
+pub use wbc_generation::{WbcGenerationPublisher,WbcGenerationReceipt};
 
 /// File name that marks a workspace root.
 pub const PROJECT_FILE: &str = "wang.project.toml";
