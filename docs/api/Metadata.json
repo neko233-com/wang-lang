@@ -275,6 +275,358 @@
         "summary": "扫描有界 JSON 文档并拒绝解码后的重复对象键。",
         "details": "成功时保留原始字节及 token 顺序。调用者为各独立对象设置 0–4096 个键上限。转义别名按原文精确比较，不做 Unicode 归一化。在违规键位置返回 duplicate_key 或 object_key_limit；优先拒绝 JSON 语法错误，失败无 token 或缓冲区。"
       }
+    },
+    {
+      "id": "decimal::try_divide_limited(string,string,int32,string,int32)",
+      "en": {
+        "summary": "Divide exact decimal text with recoverable errors and work admission.",
+        "details": "Uses the same one-step rounding algorithm as divide. Limits raw input lengths, requested places and scaled integer coefficients before expansion or bigint division (max_work_digits is 1–16384). A rejected result has an empty value; no constant-time or memory claim is made."
+      },
+      "zh-CN": {
+        "summary": "在明确工作预算内进行可恢复的精确十进制除法。",
+        "details": "与 divide 共用一次商余舍入算法；扩展系数与任意精度除法之前限制原始输入长度、目标位及缩放整数系数（max_work_digits 为 1–16384）。拒绝时 value 为空；不承诺恒定时间或内存。"
+      }
+    },
+    {
+      "id": "io::WatchPoll",
+      "en": {
+        "summary": "Result of one recoverable path observation compared to a previous snapshot.",
+        "details": "On failure the previous baseline is unchanged; check ok before advancing it. Observation is metadata-only, not an OS event stream or inode identity."
+      },
+      "zh-CN": {
+        "summary": "与上一快照比较的一次可恢复路径观察结果。",
+        "details": "失败时旧基线不变；必须检查 ok 再推进基线。仅比较元数据，不是系统事件流或 inode 身份。"
+      }
+    },
+    {
+      "id": "io::WatchPoll.changed",
+      "en": {
+        "summary": "Whether an observable lifecycle or metadata change occurred.",
+        "details": "False on failure or unchanged observations; always check ok to distinguish an error."
+      },
+      "zh-CN": {
+        "summary": "是否观察到生命周期或元数据变化。",
+        "details": "失败或无变化时为 false；必须检查 ok 以区分错误。"
+      }
+    },
+    {
+      "id": "io::WatchPoll.current",
+      "en": {
+        "summary": "The new observation, or an error snapshot.",
+        "details": "Use as the next baseline only after a successful poll. Failed results retain error information without mutating the previous baseline."
+      },
+      "zh-CN": {
+        "summary": "新观察结果或错误快照。",
+        "details": "仅在轮询成功后用作下一基线。失败结果保留错误信息，不修改旧基线。"
+      }
+    },
+    {
+      "id": "io::WatchPoll.event",
+      "en": {
+        "summary": "Classifies a successful polling change.",
+        "details": "One of created, deleted, type_changed, modified or unchanged; empty on failure. Same-size, same-timestamp replacements may be missed."
+      },
+      "zh-CN": {
+        "summary": "分类成功的轮询变化。",
+        "details": "created、deleted、type_changed、modified、unchanged 之一；失败时为空。相同长度与时间戳的替换可能漏报。"
+      }
+    },
+    {
+      "id": "io::WatchPoll.kind",
+      "en": {
+        "summary": "Recoverable polling failure kind.",
+        "details": "Empty for successful polls; otherwise includes InvalidSnapshot or the underlying filesystem failure kind."
+      },
+      "zh-CN": {
+        "summary": "可恢复轮询失败类别。",
+        "details": "成功时为空；否则为 InvalidSnapshot 或底层文件系统错误类别。"
+      }
+    },
+    {
+      "id": "io::WatchPoll.ok",
+      "en": {
+        "summary": "Whether the current observation is valid for comparison.",
+        "details": "False on malformed baseline, root drift or I/O failure; absence alone is not an error."
+      },
+      "zh-CN": {
+        "summary": "本次观察是否可用于比较。",
+        "details": "基线无效、根目录变化或 IO 失败时为 false；文件不存在本身不算错误。"
+      }
+    },
+    {
+      "id": "io::WatchSnapshot",
+      "en": {
+        "summary": "Non-following path metadata snapshot bound to a sandbox root.",
+        "details": "An absent path is successful only for NotFound. Fields are observation results, not editable watch configuration; use a newly captured snapshot to switch path."
+      },
+      "zh-CN": {
+        "summary": "绑定沙箱根目录的非跟随路径元数据快照。",
+        "details": "仅 NotFound 被视为成功的不存在状态。字段是观察结果而非可编辑配置；切换路径时重新获取快照。"
+      }
+    },
+    {
+      "id": "io::WatchSnapshot.exists",
+      "en": {
+        "summary": "Whether the path itself exists.",
+        "details": "Meaningful only when ok is true. A dangling symbolic link itself exists even if its referent is absent."
+      },
+      "zh-CN": {
+        "summary": "路径自身是否存在。",
+        "details": "仅 ok 为 true 时有意义。悬空符号链接自身存在，即使其目标不存在。"
+      }
+    },
+    {
+      "id": "io::WatchSnapshot.kind",
+      "en": {
+        "summary": "Recoverable filesystem observation failure kind.",
+        "details": "Empty on success, including ordinary absence; otherwise includes PermissionDenied, SandboxViolation or InvalidMetadata where applicable."
+      },
+      "zh-CN": {
+        "summary": "可恢复文件系统观察错误类别。",
+        "details": "成功时为空，包括普通不存在；失败时可能是 PermissionDenied、SandboxViolation 或 InvalidMetadata。"
+      }
+    },
+    {
+      "id": "io::WatchSnapshot.message",
+      "en": {
+        "summary": "Diagnostic message accompanying a failed observation.",
+        "details": "Empty on success; informational error text is not a stable comparison key."
+      },
+      "zh-CN": {
+        "summary": "观察失败时的诊断说明。",
+        "details": "成功时为空；诊断文字仅用于说明，不是稳定比较键。"
+      }
+    },
+    {
+      "id": "io::WatchSnapshot.metadata",
+      "en": {
+        "summary": "The lstat envelope's metadata value.",
+        "details": "On existing paths includes size, modified and type flags; null for absent or failed observations. The metadata does not include a content hash or inode identity."
+      },
+      "zh-CN": {
+        "summary": "lstat 结果中的元数据值。",
+        "details": "存在时包含 size、modified 与类型标志；不存在或失败时为 null。不包含内容散列或 inode 身份。"
+      }
+    },
+    {
+      "id": "io::WatchSnapshot.ok",
+      "en": {
+        "summary": "Whether this snapshot is a valid observation.",
+        "details": "True for an existing path or a NotFound observation, false for permission, sandbox or other errors."
+      },
+      "zh-CN": {
+        "summary": "快照是否为有效观察。",
+        "details": "路径存在或返回 NotFound 时为 true；权限、沙箱及其他错误时为 false。"
+      }
+    },
+    {
+      "id": "io::WatchSnapshot.path",
+      "en": {
+        "summary": "Original path spelling captured at observation time.",
+        "details": "Used again for subsequent lstat within the captured sandbox root. Do not edit to retarget an existing baseline."
+      },
+      "zh-CN": {
+        "summary": "捕获观察时的原始路径拼写。",
+        "details": "后续在捕获的沙箱根目录内再次进行 lstat；不要修改此字段以改变旧基线的目标。"
+      }
+    },
+    {
+      "id": "io::WatchSnapshot.root",
+      "en": {
+        "summary": "Sandbox root spelling captured with the path.",
+        "details": "Used to refuse sequential sandbox-root drift; does not establish inode identity or guarantee concurrent root changes."
+      },
+      "zh-CN": {
+        "summary": "与路径一起捕获的沙箱根目录拼写。",
+        "details": "用于拒绝顺序操作中的根目录变化；不代表 inode 身份，也不保证并发修改根目录。"
+      }
+    },
+    {
+      "id": "io::watch_poll_result(WatchSnapshot)",
+      "en": {
+        "summary": "Poll a prior successful path snapshot without following symbolic links.",
+        "details": "Returns lifecycle and observable type/size/timestamp changes. Root drift and failures never advance the prior baseline. No background work or file content read is performed."
+      },
+      "zh-CN": {
+        "summary": "对上一成功路径快照执行非跟随轮询。",
+        "details": "返回生命周期及可观察的类型、大小或时间戳变化。根目录变化或失败不会推进旧基线；不执行后台任务或读取文件内容。"
+      }
+    },
+    {
+      "id": "io::watch_snapshot_result(string)",
+      "en": {
+        "summary": "Capture a recoverable non-following path snapshot.",
+        "details": "Only NotFound produces a successful missing observation. Other filesystem errors are retained separately; path and root spelling are captured for later polling."
+      },
+      "zh-CN": {
+        "summary": "捕获可恢复的非跟随路径快照。",
+        "details": "只有 NotFound 产生成功的不存在观察。其他文件系统错误分别保留；记录路径及根目录拼写以供后续轮询。"
+      }
+    },
+    {
+      "id": "jsonwire::LogLineRecord",
+      "en": {
+        "summary": "Byte span and token count for one complete JSON object log record.",
+        "details": "Offsets are relative to the copied page and exclude the LF or CRLF terminator; the original record bytes are retained."
+      },
+      "zh-CN": {
+        "summary": "一条完整 JSON 对象日志记录的字节区间与 token 数。",
+        "details": "位置相对于复制后的页，不含 LF 或 CRLF 终止符；原始记录字节保留。"
+      }
+    },
+    {
+      "id": "jsonwire::LogLineRecord.end",
+      "en": {
+        "summary": "Exclusive byte offset of the end of the record.",
+        "details": "Excludes LF or CRLF; leading/trailing JSON layout within the record is otherwise retained."
+      },
+      "zh-CN": {
+        "summary": "记录结束的半开字节偏移。",
+        "details": "不含 LF 或 CRLF；其余记录内首尾 JSON 排版字节保留。"
+      }
+    },
+    {
+      "id": "jsonwire::LogLineRecord.line",
+      "en": {
+        "summary": "One-based physical line number within the page.",
+        "details": "Each LF or CRLF terminator advances the line number by one."
+      },
+      "zh-CN": {
+        "summary": "页内从 1 开始的物理行号。",
+        "details": "每个 LF 或 CRLF 终止符使行号递增一。"
+      }
+    },
+    {
+      "id": "jsonwire::LogLineRecord.start",
+      "en": {
+        "summary": "Inclusive byte offset of the record start.",
+        "details": "Relative to the page snapshot, not the surrounding caller buffer."
+      },
+      "zh-CN": {
+        "summary": "记录起始的含端点字节偏移。",
+        "details": "相对于页快照，不是外层调用者缓冲区的绝对索引。"
+      }
+    },
+    {
+      "id": "jsonwire::LogLineRecord.token_count",
+      "en": {
+        "summary": "Count of JSON tokens in this record.",
+        "details": "Uses the strict wire scanner's token model including punctuation and structural delimiters; contributes to the aggregate page token budget."
+      },
+      "zh-CN": {
+        "summary": "该记录的 JSON token 数量。",
+        "details": "采用严格字节扫描器的 token 模型，包括标点及结构分隔符；计入整页 token 预算。"
+      }
+    },
+    {
+      "id": "jsonwire::LogLineScan",
+      "en": {
+        "summary": "Result of scanning a complete bounded structured log page.",
+        "details": "A rejected page returns no data, records or token count. Success retains exact bytes and indexed spans without converting numbers or building a DOM."
+      },
+      "zh-CN": {
+        "summary": "完整有界结构化日志页扫描结果。",
+        "details": "拒绝时不返回数据、记录或 token 数。成功保留精确原始字节及索引区间，不转换数字也不生成 DOM。"
+      }
+    },
+    {
+      "id": "jsonwire::LogLineScan.at",
+      "en": {
+        "summary": "Offending byte offset on failure.",
+        "details": "Relative to the supplied window; -1 for page-level admission failures or successful scans."
+      },
+      "zh-CN": {
+        "summary": "失败时问题字节位置。",
+        "details": "相对于提供的窗口；页级准入失败或成功扫描时为 -1。"
+      }
+    },
+    {
+      "id": "jsonwire::LogLineScan.code",
+      "en": {
+        "summary": "Stable page or strict JSON scanner error code.",
+        "details": "Empty on success; identifies admission, framing, malformed JSON or per-object key limit failures."
+      },
+      "zh-CN": {
+        "summary": "稳定的页或严格 JSON 扫描错误代码。",
+        "details": "成功时为空；区分页准入、分帧、非法 JSON 或对象键预算失败。"
+      }
+    },
+    {
+      "id": "jsonwire::LogLineScan.data",
+      "en": {
+        "summary": "Owned exact page snapshot.",
+        "details": "Contains the original bytes including line terminators on success; empty on rejection."
+      },
+      "zh-CN": {
+        "summary": "自有的精确页快照。",
+        "details": "成功时包含原始字节及行终止符；拒绝时为空。"
+      }
+    },
+    {
+      "id": "jsonwire::LogLineScan.line",
+      "en": {
+        "summary": "One-based offending physical line on failure.",
+        "details": "Zero for page-level errors with no record location or for successful completion."
+      },
+      "zh-CN": {
+        "summary": "失败时从 1 开始的问题物理行号。",
+        "details": "无记录位置的页级错误或成功结束时为 0。"
+      }
+    },
+    {
+      "id": "jsonwire::LogLineScan.ok",
+      "en": {
+        "summary": "Whether the entire bounded page was accepted.",
+        "details": "False for malformed, duplicate, incomplete or over-budget records; no partial success is returned."
+      },
+      "zh-CN": {
+        "summary": "完整有界页是否被接受。",
+        "details": "非法、重复键、不完整或超预算记录返回 false；不返回部分成功。"
+      }
+    },
+    {
+      "id": "jsonwire::LogLineScan.records",
+      "en": {
+        "summary": "Ordered record spans for the exact accepted page.",
+        "details": "Each record indexes the returned data snapshot. The list is empty on failure."
+      },
+      "zh-CN": {
+        "summary": "精确通过页中的有序记录区间。",
+        "details": "每条记录索引返回的数据快照；失败时列表为空。"
+      }
+    },
+    {
+      "id": "jsonwire::LogLineScan.token_count",
+      "en": {
+        "summary": "Aggregate strict JSON token count of the page.",
+        "details": "Includes tokens from every accepted record and is at most max_tokens; zero on failure."
+      },
+      "zh-CN": {
+        "summary": "页的严格 JSON token 总量。",
+        "details": "包含所有通过记录的 token，不超过 max_tokens；失败时为零。"
+      }
+    },
+    {
+      "id": "jsonwire::scan_log_lines_window(bytes,int32,int32,int32,int32,int32,int32,int32,int32)",
+      "en": {
+        "summary": "Index a strict bounded LF/CRLF JSON object log page.",
+        "details": "Caller supplies complete newline-delimited byte windows. Whole-page, raw-line, record, depth, aggregate token and object key caps are enforced. Torn lines, non-object roots and decoded duplicate keys reject the whole page. No file read, DOM or numeric conversion is implicit."
+      },
+      "zh-CN": {
+        "summary": "索引严格有界的 LF/CRLF JSON 对象日志页。",
+        "details": "调用者提供以换行结束的完整字节窗口。执行整页、原始行、记录数、深度、token 总量及对象键预算。尾行截断、非对象根或解码重复键拒绝整页。不隐式读文件、构建 DOM 或转换数字。"
+      }
+    },
+    {
+      "id": "yamlconfig::try_parse_number_text(string,int32,int32,int32,int32)",
+      "en": {
+        "summary": "Parse a bounded single-document YAML configuration subset without syntax traps.",
+        "details": "Preserves decimal number spelling as text. Checks raw document and line size, container depth and item count, then returns stable syntax/budget errors with a line and null value on failure. Duplicate decoded keys and unsupported YAML features are refused; no partial document is returned."
+      },
+      "zh-CN": {
+        "summary": "无语法崩溃地解析有界单文档 YAML 配置子集。",
+        "details": "将十进制数字原文保留为文本。检查原始文档及行长度、容器深度、条目数，失败返回稳定语法/预算代码、行号及 null 值。拒绝解码重复键及未支持的 YAML 特性；不返回部分文档。"
+      }
     }
   ]
 }
