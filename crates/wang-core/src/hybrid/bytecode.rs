@@ -841,6 +841,13 @@ pub const BUILTIN_GUI_SUBMIT_FRAME: u32 = 812;
 pub const BUILTIN_GUI_READBACK: u32 = 813;
 pub const BUILTIN_GUI_SURFACE_CLOSE: u32 = 814;
 pub const BUILTIN_MSI_AUTHORING_DATABASE: u32 = 815;
+// Required lexical resource feature section31; IDs append-only.
+pub const BUILTIN_USING_ACQUIRE_READER:u32=816;
+pub const BUILTIN_USING_IS_OK:u32=817;
+pub const BUILTIN_USING_ERROR:u32=818;
+pub const BUILTIN_USING_RELEASE:u32=819;
+pub const BUILTIN_USING_READER_SIZE:u32=820;
+pub const BUILTIN_USING_READER_RANGE:u32=821;
 pub const BUILTIN_FS_READ_BYTE_RANGE: u32 = 652;
 // Append-only ordinary conditional Maps. Each family uses key_tag * 5 + value_tag.
 pub const BUILTIN_MAP_ADD_IF_ABSENT_BASE: u32 = 653;
@@ -1200,6 +1207,9 @@ pub fn builtin_sig(id: u32) -> Option<BuiltinSig> {
         BUILTIN_NET_TRY_TCP_SEND => BuiltinSig { params: &[I64, R], ret: R },
         BUILTIN_NET_TRY_TCP_RECV => BuiltinSig { params: &[I64, I32], ret: R },
         BUILTIN_FS_OPEN_BYTE_READER => BuiltinSig { params: &[R], ret: R },
+        BUILTIN_USING_ACQUIRE_READER|BUILTIN_USING_ERROR|BUILTIN_USING_RELEASE|BUILTIN_USING_READER_SIZE=>BuiltinSig{params:R1,ret:R},
+        BUILTIN_USING_IS_OK=>BuiltinSig{params:R1,ret:I64},
+        BUILTIN_USING_READER_RANGE=>BuiltinSig{params:&[R,I64,I64],ret:R},
         BUILTIN_FS_BYTE_READER_SIZE | BUILTIN_FS_CLOSE_BYTE_READER | BUILTIN_FS_BYTE_READER_VALIDATE_PRIVATE => BuiltinSig { params: &[I64], ret: R },
         BUILTIN_FS_READ_PRIVATE_BYTE_READER => BuiltinSig { params: &[I64,I64], ret: R },
         BUILTIN_FS_READ_BYTE_READER_RANGE => BuiltinSig { params: &[I64, I64, I64], ret: R },
@@ -1851,6 +1861,9 @@ pub trait VmHost {
     fn resolve_scoped_callable(&mut self,_handle:u64,_signature:crate::ir::scoped_callable::ScopedCallableSig)->Result<(usize,crate::ir::delegate::DelegateSig,Vec<Value>),VmError>{Err(VmError::Native("scoped callable host unsupported".into()))}
     fn reject_scoped_callable_escape(&mut self,_value:Value)->Result<(),VmError>{Ok(())}
     fn reject_callable_escape_args(&mut self,args:&[Value])->Result<(),VmError>{for v in args{self.reject_scoped_callable_escape(*v)?;}Ok(())}
+    fn validate_builtin_resource_args(&mut self,_builtin:u32,args:&[Value])->Result<(),VmError>{self.reject_callable_escape_args(args)}
+    fn reject_using_value(&self,_value:Value)->Result<(),VmError>{Ok(())}
+    fn finish_using_owner_frame(&mut self,result:Result<Value,VmError>)->Result<Value,VmError>{result}
     fn finish_scoped_callable_result(&mut self,_method:usize,value:Value)->Result<Value,VmError>{self.reject_scoped_callable_escape(value)?;Ok(value)}
     fn reject_scoped_callable_suspend(&mut self)->Result<(),VmError>{Ok(())}
     fn validate_delegate_args(&mut self,_method:usize,_args:&[Value])->Result<(),VmError>{Ok(())}
@@ -5074,6 +5087,7 @@ fn run_method_state(
         Err(error@VmError::Suspend(_))=>match host.reject_scoped_callable_suspend(){Ok(())=>Err(error),Err(blocked)=>Err(blocked)},
         other=>other,
     };
+    let result=host.finish_using_owner_frame(result);
     if let Ok(value) | Err(VmError::Thrown(value)) = &result {
         if let Some(pin) = resource::claim(*value) {
             resource::handoff(Some(pin));
@@ -5377,6 +5391,7 @@ fn run_body(
                 regs[a] = Value::I32(v);
             }
             Op::EqRef | Op::NeRef => {
+                host.reject_using_value(regs[b])?;host.reject_using_value(regs[c])?;
                 let x = expect_ref_opt(regs[b])?;
                 let y = expect_ref_opt(regs[c])?;
                 let held = if ins.op == Op::EqRef { x == y } else { x != y };
@@ -5490,9 +5505,9 @@ fn run_body(
                     pc += 1;
                     continue;
                 }
-                let call_args = regs[b..b + c].to_vec();
-                host.reject_callable_escape_args(&call_args)?;
-                if resume_skip == Some(pc) {
+                let call_args = regs[b..b+c].to_vec();
+                host.validate_builtin_resource_args(ins.imm,&call_args)?;
+                if resume_skip==Some(pc){
                     resume_skip = None;
                 } else if *depth == 1 && is_suspendable_await(ins.imm) {
                     if let Some(Value::Ref(handle)) = call_args.first().copied() {
@@ -5661,6 +5676,7 @@ fn run_body(
                 host.set_field(obj, FieldHandle(ins.imm), regs[b])?;
             }
             Op::IsNull => {
+                host.reject_using_value(regs[b])?;
                 let r = regs[b].as_ref().ok_or(VmError::TypeFault {
                     expected: RegType::Ref,
                     found: regs[b].reg_type(),

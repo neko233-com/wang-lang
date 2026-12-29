@@ -70,6 +70,7 @@ pub enum Statement {
 #[derive(Debug)]
 pub enum ResultSuccess {
     Bind(String),
+    BindResource { name:String,kind:super::resource_using::ResourceKind },
     ReturnOk,
 }
 
@@ -369,10 +370,18 @@ impl Lowerer<'_> {
     ) -> Result<Instruction, LowerError> {
         use ast::Stmt;
         let (span, op) = match source {
-            Stmt::Let { name, init, span, .. } => {
-                let op = self.propagation(init, ResultSuccess::Bind(name.clone()))?
-                    .unwrap_or_else(|| Statement::Bind { name: name.clone(), init: init.clone() });
-                (*span, op)
+            Stmt::Let { name, init, span, using_resource, .. } => {
+                if *using_resource{
+                    let ast::ExprKind::Call{args,..}=&init.kind else{return Err(LowerError{span:*span,message:"using requires checked Result.Try"});};
+                    let [operand]=args.as_slice()else{return Err(LowerError{span:*span,message:"using acquisition operand missing"});};
+                    let Some(Res::Builtin{name:acquire})=self.resolutions.get(operand.id as usize)else{return Err(LowerError{span:*span,message:"using acquisition must be exact checked builtin"});};
+                    let kind=super::resource_using::ResourceKind::from_acquire(acquire).ok_or(LowerError{span:*span,message:"using acquisition protocol missing"})?;
+                    let op=self.propagation(init,ResultSuccess::BindResource{name:name.clone(),kind})?.ok_or(LowerError{span:*span,message:"using requires checked propagation"})?;
+                    (*span,op)
+                }else{
+                    let op=self.propagation(init,ResultSuccess::Bind(name.clone()))?.unwrap_or_else(||Statement::Bind{name:name.clone(),init:init.clone()});
+                    (*span,op)
+                }
             }
             Stmt::Assign { target, op, value, span } => (
                 *span,

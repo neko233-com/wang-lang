@@ -363,6 +363,10 @@ Stable errors: `InvalidHandle`, `CapacityExceeded`, `InvalidRange`, `PermissionD
 
 **Actual Win64 held-reader receipt (NEKO233, 2026-12-29).** The exact PE SHA `944b37180ba928bf89bd53c48fcb303e030c8df3a6847c7ff2317e54b10819b7` from the above fresh Types/runtime/compiler was transferred and executed on the actual Windows x64 host, exit code 0, empty stderr, exact stdout `checked held reader binary/rename/truncate/stale/cap/legacy/current grants/root invalidation PASS`. A tiny temporary root with `child/inside.bin` exact ASCII `inside`; no optional dangling symlink was created on Windows (missing-path refusal still checked). The same source tests prior descriptor survives pathname rename/replacement, in-place truncation visible, stale/legacy/capacity and current grants/root invalidation. High offset EOF seek, no large file. Exact disposable test files/transfer removed; no host installation or system permission change. This is scoped Win64 native proof, not Windows VM/WBC or all filesystem guarantees.
 
+### Checked lexical held reader
+
+For a private synchronous helper returning a compatible Result, use `using const reader = Result.Try(Sys.FsOpenByteReader(path));`. Only direct `Sys.FsByteReaderSize(reader)` and `Sys.FsReadByteReaderRange(reader, offset, count)` borrows are admitted. The compiler closes the owner; do not manually close or expose it. This avoids leaking the 64 process slots on recoverable exits. See [checked lexical resource semantics and limits](language-reference.md#792-受检词法资源-using-const).
+
 ### Private held binary reader (bounded credential material)
 
 `fs.validate_private_byte_reader(handle:int64) -> Result<bool,string>` /

@@ -136,7 +136,7 @@ impl Scan {
                 }
                 Statement::PropagateResult { success, operand, .. } => {
                     self.expression(p, operand, false)?;
-                    if let ResultSuccess::Bind(name) = success {
+                    if let ResultSuccess::Bind(name)|ResultSuccess::BindResource{name,..}=success {
                         self.locals.push((name.clone(), None));
                     }
                 }

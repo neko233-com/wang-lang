@@ -161,7 +161,7 @@ impl<'a> Check<'a> {
                 }
                 Statement::PropagateResult { success, operand, .. } => {
                     self.ordinary(operand)?;
-                    if let ResultSuccess::Bind(name) = success {
+                    if let ResultSuccess::Bind(name)|ResultSuccess::BindResource{name,..}=success {
                         self.bind(name, Origin::Ordinary);
                     }
                 }

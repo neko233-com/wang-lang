@@ -14,6 +14,8 @@ pub(super) enum ContainerKind {
 pub(super) enum Cleanup {
     /// Last use proved across the full lexical suffix, including all exits.
     ScopedResource { variable: Variable, dispose: RuntimeId },
+    /// Exact checked acquisition; raw owner never escapes the lexical slot.
+    CheckedUsingReader {variable:Variable,dispatch:RuntimeId,failure_message:Value},
     /// An acquired temporary that cannot be reassigned.
     Fixed(Value, i64),
     /// A lexical binding can hold different owners on different exit edges.
@@ -81,12 +83,30 @@ impl AotCompiler<'_> {
         }
     }
 
-    pub(super) fn cleanup(&mut self, builder: &mut FunctionBuilder, state: &FnState, start: usize) {
-        for &entry in state.drops[start..].iter().rev() {
+    fn cleanup_range(&mut self,builder:&mut FunctionBuilder,state:&FnState,start:usize,end:usize)->Option<(Value,Value)>{
+        let mut cleanup_failure:Option<(Value,Value)>=None;
+        for &entry in state.drops[start..end].iter().rev() {
             match entry {
                 Cleanup::ScopedResource { variable, dispose } => {
                     let current = builder.use_var(variable);
                     self.call_runtime(builder, dispose, &[current]);
+                }
+                Cleanup::CheckedUsingReader{variable,dispatch,failure_message}=>{
+                    let raw=builder.use_var(variable);
+                    let op=builder.ins().iconst(types::I64,82);
+                    let zero=builder.ins().iconst(types::I64,0);
+                    let result=self.call_runtime(builder,dispatch,&[op,raw,zero,zero]).expect("checked held reader close returns Result");
+                    let tag=self.call_runtime(builder,self.runtime.result_tag,&[result]).expect("checked Result tag");
+                    let payload=self.call_runtime(builder,self.runtime.result_payload,&[result]).expect("checked Result payload");
+                    let wrong_tag=builder.ins().icmp_imm_s(IntCC::NotEqual,tag,0);
+                    let wrong_payload=builder.ins().icmp_imm_s(IntCC::NotEqual,payload,1);
+                    let failed=builder.ins().bor(wrong_tag,wrong_payload);
+                    let count=builder.ins().uextend(types::I64,failed);
+                    self.own(builder,242,result,None);
+                    cleanup_failure=Some(match cleanup_failure{
+                        Some((earlier,message))=>(builder.ins().iadd(earlier,count),message),
+                        None=>(count,failure_message),
+                    });
                 }
                 Cleanup::Fixed(value, op) => { self.own(builder, op, value, None); }
                 Cleanup::LocalOwner { variable, op } => {
@@ -124,6 +144,38 @@ impl AotCompiler<'_> {
                     self.release_record(builder, current, paired);
                 }
             }
+        }
+        cleanup_failure
+    }
+
+    pub(super) fn cleanup(&mut self,builder:&mut FunctionBuilder,state:&FnState,start:usize){
+        if let Some((count,message))=self.cleanup_range(builder,state,start,state.drops.len()){
+            let failure=builder.create_block();let next=builder.create_block();
+            let failed=builder.ins().icmp_imm_s(IntCC::NotEqual,count,0);
+            builder.ins().brif(failed,failure,&[],next,&[]);
+            builder.switch_to_block(failure);builder.seal_block(failure);
+            // The failure edge exits this frame, not its lexical child alone.
+            // Attempt still-live outer owners in reverse order without ever
+            // closing the already-consumed range twice.
+            let count=if start!=0{
+                if let Some((outer,_))=self.cleanup_range(builder,state,0,start){builder.ins().iadd(count,outer)}else{count}
+            }else{count};
+            // Build the precise finalizer-failure count only on the failure
+            // edge; the successful cleanup path adds no string allocation.
+            let len=builder.ins().iconst(self.module.target_config().pointer_type(),"E_RESOURCE_CLEANUP: failed lexical finalizers=".len() as i64);
+            let prefix=self.call_runtime(builder,self.runtime.str_new,&[message,len]).expect("cleanup diagnostic prefix");
+            let number=self.call_runtime(builder,self.runtime.str_from_int,&[count]).expect("cleanup diagnostic count");
+            let diagnostic=self.call_runtime(builder,self.runtime.str_concat,&[prefix,number]).expect("cleanup diagnostic text");
+            self.free_rt(builder,number);
+            self.call_runtime(builder,self.runtime.panic_str,&[diagnostic]);
+            self.free_rt(builder,diagnostic);
+            // Native test-mode fail records the diagnostic and returns. Use
+            // the existing test exit so the harness can report it; standalone
+            // fail terminates, with a defensive trap if it unexpectedly returns.
+            if let Some(exit)=state.cancel_block.or(state.test_init_exit).filter(|_|self.test_mode){
+                builder.ins().jump(exit,&[]);
+            }else{builder.ins().trap(cranelift_codegen::ir::TrapCode::unwrap_user(1));}
+            builder.switch_to_block(next);builder.seal_block(next);
         }
     }
 

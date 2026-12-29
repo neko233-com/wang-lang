@@ -31,7 +31,7 @@ impl Checker{
         if *nodes>128{return Err((expr.span,"scoped callable expression exceeds 128 nodes"));}
         match &expr.kind{
             ExprKind::Ident(name)=>{
-                let ty=self.lookup_local(name).map(|l|l.ty.clone()).ok_or((expr.span,"capture must be a lexical local or parameter"))?;
+                let ty=self.lookup_local(name).filter(|l|l.using_resource.is_none()).map(|l|l.ty.clone()).ok_or((expr.span,"capture must be a lexical local or parameter, not a using resource owner"))?;
                 if !super::scoped_closure::scalar(&ty){return Err((expr.span,"capture must have an exact concrete primitive scalar type"));}
                 if !out.iter().any(|(n,_)|n==name){
                     if out.len()>=MAX_CAPTURES{return Err((expr.span,"at most four lexical scalar captures"));}

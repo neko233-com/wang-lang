@@ -628,13 +628,16 @@ impl GameRandom {
     }
 }
 
-pub struct Vm<H: Host> {
+#[derive(Clone,Copy)]
+struct UsingOwner { kind:crate::ir::resource_using::ResourceKind, raw:i64, module:usize, span:Span }
+pub struct Vm<H:Host>{
     project: Option<Arc<CheckedProject>>,
     host: H,
     globals: HashMap<String, Value>,
     mocks: HashMap<String, Value>,
     call_depth: usize,
-    register_words: Vec<i64>,
+    register_words:Vec<i64>,
+    using_owners:Vec<UsingOwner>,
     packed_local_words: packed_local::PackedLocalWords,
     packed_lists: packed_list::Frame,
     dense_list: dense_list::Frame,
@@ -709,7 +712,8 @@ impl<H: Host> Vm<H> {
             globals: HashMap::new(),
             mocks: HashMap::new(),
             call_depth: 0,
-            register_words: Vec::new(),
+            register_words:Vec::new(),
+            using_owners:Vec::new(),
             packed_local_words: Default::default(),
             packed_lists: Default::default(),
             dense_list: Default::default(),
@@ -2580,7 +2584,8 @@ impl<H: Host> Vm<H> {
             scopes.push(HashMap::new());
         }
         let prior_loans = self.packed_loan_state();
-        let result = (|| {
+        let using_start=self.using_owners.len();
+        let result:Result<Flow,RuntimeError> = (|| {
             for instruction in block.executable_prefix() {
                 self.check_cancelled(module, block.span)?;
                 match self.exec_stmt_with_caller(module, scopes, instruction, caller)? {
@@ -2591,9 +2596,20 @@ impl<H: Host> Vm<H> {
             }
             Ok(Flow::Normal)
         })();
+        let mut errors=Vec::new();
+        while self.using_owners.len()>using_start{
+            let owner=self.using_owners.pop().expect("checked lexical resource stack");
+            if let Err(error)=crate::builtins::release_using_resource(owner.kind,owner.raw){errors.push((owner,error));}
+        }
         self.restore_packed_loans(prior_loans);
-        if push_scope {
-            scopes.pop();
+        if push_scope{scopes.pop();}
+        if let Some((owner,error))=errors.first(){
+            let primary=match &result{
+                Err(error)=>format!("; primary: {}",error.message),
+                Ok(Flow::Return(value)) if value.inline_variant()==Some(crate::types::InlineVariant::Err)=>format!("; primary: {}",value.display()),
+                _=>String::new(),
+            };
+            return Err(RuntimeError::new(owner.module,owner.span,format!("E_RESOURCE_CLEANUP: {} finalizer(s) failed: {}{}",errors.len(),error,primary)).with_code("E_RESOURCE_CLEANUP"));
         }
         result
     }
@@ -2879,10 +2895,20 @@ impl<H: Host> Vm<H> {
                 }
                 let payload = raw.inline_payload().expect("checked Result arms carry a payload");
                 let variant = raw.inline_variant().expect("checked Result has a variant");
-                if let (InlineVariant::Ok, ResultSuccess::Bind(name)) = (variant, success) {
-                    scopes.last_mut().expect("scope stack is never empty")
-                        .insert(name.clone(), payload);
-                    return Ok(Flow::Normal);
+                if variant==InlineVariant::Ok{
+                    match success{
+                        ResultSuccess::Bind(name)=>{
+                            scopes.last_mut().expect("scope stack is never empty").insert(name.clone(),payload);
+                            return Ok(Flow::Normal);
+                        }
+                        ResultSuccess::BindResource{name,kind}=>{
+                            let Value::Int(raw)=payload else{return Err(RuntimeError::new(module,span,"E_RESOURCE_ACQUIRE: owner handle has wrong carrier"));};
+                            self.using_owners.push(UsingOwner{kind:*kind,raw,module,span});
+                            scopes.last_mut().expect("scope stack is never empty").insert(name.clone(),Value::Int(raw));
+                            return Ok(Flow::Normal);
+                        }
+                        ResultSuccess::ReturnOk=>{},
+                    }
                 }
                 let returned = Value::sum_value(plan.output(), variant, Some(&payload))
                     .ok_or_else(|| RuntimeError::new(module, operand.span, "incompatible checked Result return payload"))?;

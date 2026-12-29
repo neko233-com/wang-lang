@@ -1137,6 +1137,16 @@ impl Parser {
 
     fn parse_statement(&mut self) -> Option<Stmt> {
         match self.peek().clone() {
+            TokenKind::Ident(name) if name=="using" && self.tokens.get(self.pos+1).is_some_and(|token|matches!(token.kind,TokenKind::Const|TokenKind::Var)) => {
+                let start=self.advance().span;
+                let mutable=self.at(&TokenKind::Var);
+                let mut binding=self.parse_let(mutable);
+                if let Stmt::Let{using_resource,span,..}=&mut binding{
+                    *using_resource=true;
+                    *span=start.join(*span);
+                }
+                Some(binding)
+            },
             TokenKind::Const => Some(self.parse_let(false)),
             TokenKind::Var => Some(self.parse_let(true)),
             TokenKind::If => Some(self.parse_if()),
@@ -1199,9 +1209,10 @@ impl Parser {
         Stmt::Let {
             name,
             mutable,
+            using_resource:false,
             ty,
             init,
-            span: start.join(end),
+            span:start.join(end),
         }
     }
 
@@ -1365,16 +1376,18 @@ impl Parser {
                 if let Some((name, span)) = index {
                     stmts.push(Stmt::Let {
                         name,
-                        mutable: false,
-                        ty: None,
+                        mutable:false,
+                        using_resource:false,
+                        ty:None,
                         init: index_ident(self, span),
                         span,
                     });
                 }
                 stmts.push(Stmt::Let {
                     name: var,
-                    mutable: false,
-                    ty: None,
+                    mutable:false,
+                    using_resource:false,
+                    ty:None,
                     init: element,
                     span: var_span,
                 });
@@ -1392,8 +1405,9 @@ impl Parser {
                 };
                 let bind_iterable = Stmt::Let {
                     name: iter_name,
-                    mutable: false,
-                    ty: None,
+                    mutable:false,
+                    using_resource:false,
+                    ty:None,
                     init: iterable,
                     span: iter_span,
                 };

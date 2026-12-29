@@ -1,5 +1,6 @@
 use super::*;
 use crate::ast::{Expr, ExprKind, StrSeg};
+use crate::hybrid::bytecode::{BUILTIN_USING_ACQUIRE_READER,BUILTIN_USING_IS_OK,BUILTIN_USING_ERROR,BUILTIN_USING_RELEASE,BUILTIN_USING_READER_SIZE,BUILTIN_USING_READER_RANGE};
 use crate::hybrid::bytecode::{
     BUILTIN_ARRAY_NEW, BUILTIN_BYTES_AS_STRING, BUILTIN_BYTES_CLEAR,
     BUILTIN_BYTES_FROM_STRING, BUILTIN_BYTES_GET, BUILTIN_BYTES_LEN, BUILTIN_BYTES_NEW,
@@ -391,7 +392,8 @@ pub(super) fn compile(
         scopes: vec![scope],
         packed_rows: HashMap::new(),
         scope_pinned: vec![Vec::new()],
-        owners: vec![Vec::new()],
+        owners:vec![Vec::new()],
+        using_scopes:vec![Vec::new()],
         owner_expressions: 0,
         ops: Vec::new(),
         loops: Vec::new(),
@@ -481,7 +483,8 @@ struct Lower<'a> {
     packed_rows: HashMap<crate::ast::ExprId, Vec<Reg>>,
     /// Pinned binding registers introduced in each lexical scope, released on pop.
     scope_pinned: Vec<Vec<Reg>>,
-    owners: Vec<Vec<Reg>>,
+    owners:Vec<Vec<Reg>>,
+    using_scopes:Vec<Vec<Reg>>,
     owner_expressions: usize,
     ops: Vec<Op>,
     loops: Vec<LoopEdges>,
@@ -552,7 +555,8 @@ pub(crate) fn compile_global_inits(
         scopes: vec![HashMap::new()],
         packed_rows: HashMap::new(),
         scope_pinned: vec![Vec::new()],
-        owners: vec![Vec::new()],
+        owners:vec![Vec::new()],
+        using_scopes:vec![Vec::new()],
         owner_expressions: 0,
         ops: Vec::new(),
         loops: Vec::new(),
@@ -664,11 +668,13 @@ impl Lower<'_> {
         self.scopes.push(HashMap::new());
         self.scope_pinned.push(Vec::new());
         self.owners.push(Vec::new());
+        self.using_scopes.push(Vec::new());
     }
 
     fn pop_scope(&mut self) -> Option<()> {
         self.scopes.pop()?;
         self.owners.pop()?;
+        self.using_scopes.pop()?;
         for reg in self.scope_pinned.pop()? {
             if let Some(pinned) = self.pinned.get_mut(reg.index()) {
                 if *pinned {
@@ -692,8 +698,9 @@ impl Lower<'_> {
     }
 
     fn end_scopes(&mut self, from: usize, span: Span) -> Option<()> {
-        for i in (from..self.owners.len()).rev() {
-            for j in (0..self.owners[i].len()).rev() {
+        for i in (from..self.owners.len()).rev(){
+            for j in (0..self.using_scopes[i].len()).rev(){self.owner_op(BUILTIN_USING_RELEASE,self.using_scopes[i][j],span)?;}
+            for j in (0..self.owners[i].len()).rev(){
                 self.owner_op(BUILTIN_OWNER_RELEASE, self.owners[i][j], span)?;
             }
         }
@@ -2297,6 +2304,34 @@ impl Lower<'_> {
         None
     }
 
+    fn propagate_using(&mut self,name:&str,kind:crate::ir::resource_using::ResourceKind,operand:&Expr,plan:crate::ir::ResultPropagation,span:Span)->Option<bool>{
+        // The structured source runner owns lexical scopes itself. WBC uses
+        // opaque lease handles, never the underlying integer resource token.
+        if !self.wbc_annotations{return None;}
+        let crate::checker::Res::Builtin{name:acquire}=self.project.resolutions.get(operand.id as usize)? else{return None;};
+        if acquire!=kind.acquire(){return None;}
+        let ExprKind::Call{args,..}=&operand.kind else{return None;};
+        let [path]=args.as_slice()else{return None;};
+        let path=self.expr(path)?;
+        let outcome=self.reg(Kind::Ref)?;
+        let acquisition=match kind{crate::ir::resource_using::ResourceKind::HeldByteReader=>BUILTIN_USING_ACQUIRE_READER};
+        self.emit(Op::Builtin{dst:outcome,builtin:acquisition,args:Box::new([path]),span})?;
+        let test=self.reg(Kind::Bool)?;
+        self.emit(Op::Builtin{dst:test,builtin:BUILTIN_USING_IS_OK,args:Box::new([outcome]),span})?;
+        let err_jump=self.emit(Op::If{input:test,equals:false,target:usize::MAX})?;
+        self.pin(outcome);self.scope_pinned.last_mut()?.push(outcome);
+        self.using_scopes.last_mut()?.push(outcome);
+        self.scopes.last_mut()?.insert(name.to_owned(),outcome);
+        let join=self.emit(Op::Jump(usize::MAX))?;
+        self.patch(err_jump);
+        let error=self.reg(Kind::Str)?;
+        self.emit(Op::Builtin{dst:error,builtin:BUILTIN_USING_ERROR,args:Box::new([outcome]),span})?;
+        let packed=self.reg(Kind::InlineSum)?;
+        self.emit(Op::InlineSumPack{dst:packed,variant:InlineVariant::Err,layout:plan.output(),input:Some(error),span})?;
+        self.emit(Op::Return(packed))?;
+        self.patch(join);
+        Some(true)
+    }
     fn propagate_result(
         &mut self,
         success: &ResultSuccess,
@@ -2304,9 +2339,10 @@ impl Lower<'_> {
         plan: crate::ir::ResultPropagation,
         span: Span,
     ) -> Option<bool> {
-        let input = plan.input();
-        let output = plan.output();
-        let raw = self.expr(operand)?;
+        if let ResultSuccess::BindResource{name,kind}=success{return self.propagate_using(name,*kind,operand,plan,span);}
+        let input=plan.input();
+        let output=plan.output();
+        let raw=self.expr(operand)?;
         if self.kinds[raw.index()] != Kind::InlineSum {
             return None;
         }
@@ -2341,6 +2377,7 @@ impl Lower<'_> {
                 join = Some(self.emit(Op::Jump(usize::MAX))?);
                 true
             }
+            ResultSuccess::BindResource{..}=>return None,
             ResultSuccess::ReturnOk => {
                 let payload = self.inline_extract(raw, input, InlineVariant::Ok, span)?;
                 let expected = Kind::of(&output.payload(InlineVariant::Ok)?.ty())?;
@@ -4631,12 +4668,23 @@ impl Lower<'_> {
                         "Sys.FsReadPrivateByteReader" => (BUILTIN_FS_READ_PRIVATE_BYTE_READER, 2, SumPayload::OwnedBytes),
                         _ => (BUILTIN_FS_CLOSE_BYTE_READER, 1, SumPayload::Bool),
                     };
-                    let layout = InlineSum::Result(payload, SumPayload::OwnedStr);
-                    if kind != Kind::InlineSum || call_args.len() != arity
-                        || self.project.types.get(expr.id as usize)?.inline_sum() != Some(layout) { return None; }
-                    let mut regs = Vec::with_capacity(arity);
-                    for arg in call_args { regs.push(self.expr(arg)?); }
-                    return self.emit_builtin_result(dst, kind, op, regs, Kind::InlineSum, expr.span);
+                    let layout = InlineSum::Result(payload,SumPayload::OwnedStr);
+                    if kind!=Kind::InlineSum||call_args.len()!=arity||self.project.types.get(expr.id as usize)?.inline_sum()!=Some(layout){return None;}
+                    if let Some(Expr{kind:ExprKind::Ident(local),..})=call_args.first(){
+                        if let Some(lease)=self.local(local).filter(|reg|self.using_scopes.iter().flatten().any(|r|r==reg)){
+                            let borrow=match name.as_str(){
+                                "Sys.FsByteReaderSize"=>BUILTIN_USING_READER_SIZE,
+                                "Sys.FsReadByteReaderRange"=>BUILTIN_USING_READER_RANGE,
+                                _=>return None,
+                            };
+                            let mut regs=vec![lease];
+                            for arg in &call_args[1..]{regs.push(self.expr(arg)?);}
+                            return self.emit_builtin_result(dst,kind,borrow,regs,Kind::InlineSum,expr.span);
+                        }
+                    }
+                    let mut regs=Vec::with_capacity(arity);
+                    for arg in call_args{regs.push(self.expr(arg)?);}
+                    return self.emit_builtin_result(dst,kind,op,regs,Kind::InlineSum,expr.span);
                 }
                 if name=="Sys.MsiAuthoringDatabase" {
                     let layout=InlineSum::Result(SumPayload::OwnedBytes,SumPayload::OwnedStr);

@@ -218,7 +218,7 @@ impl<'a> Proof<'a, '_> {
                 self.root(operand, &state, record);
                 match success {
                     ResultSuccess::ReturnOk => return Exits::default(),
-                    ResultSuccess::Bind(name) => state.declare(name, None, Candidates::Untracked),
+                    ResultSuccess::Bind(name)|ResultSuccess::BindResource{name,..} => state.declare(name,None,Candidates::Untracked),
                 }
             }
             Statement::Assign(store) => {

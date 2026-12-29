@@ -1,0 +1,52 @@
+// Harness creates a synthetic one-byte asset.bin in a dedicated WANG_SANDBOX.
+fn reader_result(fail:bool) -> Result<int64,string> {
+    using const reader = Result.Try(Sys.FsOpenByteReader("asset.bin"));
+    const size = Result.Try(Sys.FsByteReaderSize(reader));
+    if (fail) { return Result.Error("intentional"); }
+    const bytes = Result.Try(Sys.FsReadByteReaderRange(reader,0 as int64,1 as int64));
+    AssertEq(bytes[0],120);
+    return Result.Ok(size);
+}
+fn propagation_result() -> Result<int64,string> {
+    using const first = Result.Try(Sys.FsOpenByteReader("asset.bin"));
+    using const second = Result.Try(Sys.FsOpenByteReader("asset.bin"));
+    // Native/VM/WBC cleanup must close both on the Result.Try Error edge.
+    const bytes = Result.Try(Sys.FsReadByteReaderRange(second,-1 as int64,1 as int64));
+    return Result.Ok(bytes.Len() as int64);
+}
+fn acquire_failure() -> Result<int64,string> {
+    using const first = Result.Try(Sys.FsOpenByteReader("asset.bin"));
+    using const missing = Result.Try(Sys.FsOpenByteReader("missing.bin"));
+    return Result.Ok(0 as int64);
+}
+fn loop_result() -> Result<int64,string> {
+    var count:int64 = 0;
+    for i in 0..130 {
+        using const reader = Result.Try(Sys.FsOpenByteReader("asset.bin"));
+        const size = Result.Try(Sys.FsByteReaderSize(reader));
+        count += size;
+        if (i%2==0) { continue; }
+    }
+    while (true) {
+        using const reader = Result.Try(Sys.FsOpenByteReader("asset.bin"));
+        const size = Result.Try(Sys.FsByteReaderSize(reader));
+        count += size;
+        break;
+    }
+    {
+        using const reader = Result.Try(Sys.FsOpenByteReader("asset.bin"));
+        const size = Result.Try(Sys.FsByteReaderSize(reader));
+        count += size;
+    }
+    return Result.Ok(count);
+}
+@Test
+fn UsingClosesEveryExit() {
+    for i in 0..130 {
+        AssertEq(Result.ErrorOr(reader_result(true),""),"intentional");
+        AssertEq(Result.UnwrapOr(reader_result(false),-1 as int64),1 as int64);
+        AssertEq(Result.ErrorOr(propagation_result(),""),"InvalidRange");
+        AssertEq(Result.ErrorOr(acquire_failure(),""),"NotFound");
+    }
+    AssertEq(Result.UnwrapOr(loop_result(),-1 as int64),132 as int64);
+}

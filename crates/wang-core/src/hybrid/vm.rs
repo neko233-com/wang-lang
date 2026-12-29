@@ -360,6 +360,7 @@ pub struct LoadedSymbols {
     method_owners: HashMap<MethodHandle, TypeHandle>,
     delegate_boundaries:HashMap<usize,(Vec<(usize,crate::ir::delegate::DelegateSig)>,Option<crate::ir::delegate::DelegateSig>)>,
     nested_sum_boundaries:HashMap<usize,(Vec<(usize,InlineSum)>,Option<InlineSum>)>,
+    using_resource_enabled:bool,
     scoped_callable_boundaries:HashMap<usize,Vec<(usize,crate::ir::scoped_callable::ScopedCallableSig)>>,
     owned_callable_results:HashMap<usize,crate::ir::scoped_callable::ScopedCallableSig>,
     wide_pod_boundaries:HashMap<usize,(Vec<(usize,TypeHandle,[u8;32])>,Option<(TypeHandle,[u8;32])>)>,
@@ -483,6 +484,7 @@ impl LoadedSymbols {
             method_owners,
             delegate_boundaries,
             nested_sum_boundaries,
+            using_resource_enabled:false,
             scoped_callable_boundaries,
             owned_callable_results,
             wide_pod_boundaries,
@@ -614,6 +616,8 @@ struct OwnerFrame {
     locals: HashSet<u64>,
     scoped_callables:Vec<u64>,
     wide_pod_records:Vec<u64>,
+    using_leases:Vec<u64>,
+    using_failures:Vec<String>,
 }
 
 fn scoped_owner(value: &HostValue) -> bool {
@@ -645,6 +649,7 @@ pub struct HostHandleTable {
     scoped_callables:HashMap<u64,ScopedCallableTag>,
     wide_pod_namespaces:HashMap<u64,Arc<()>>,
     has_nested_sum_values:bool,
+    using_leases:HashMap<u64,using_resource::Lease>,
     collection_stamps:super::collection_erasure::Stamps,
     /// Test-only mock registry backing WBC `Mock.*` builtins.
     mocks: HashMap<String, HostValue>,
@@ -681,7 +686,7 @@ impl HostHandleTable {
         self.live += 1;
         while let Some(index) = self.free.pop() {
             let slot = &mut self.slots[index as usize];
-            if slot.generation >= WBC_CHANNEL_HANDLE_TAG - 1 { continue; }
+            if slot.generation >= using_resource::USING_TAG - 1 { continue; }
             slot.generation += 1;
             slot.occupied = true;
             slot.pinned = pinned;
@@ -2168,7 +2173,8 @@ impl LoadedLib {
             }
         }}
         let virtual_plan=super::virtual_abi::plan(&lib.image,lib.program.as_ref(),&lib.code).map_err(VmModuleError::Load)?;
-        let mut symbols = LoadedSymbols::from_image(&lib.image);
+        let mut symbols=LoadedSymbols::from_image(&lib.image);
+        symbols.using_resource_enabled=lib.validate_using_resources().map_err(VmModuleError::Load)?;
         symbols.virtual_plan=virtual_plan;
         // Reject malformed bytecode before any install/activation. Previously
         // verification only ran on the first call, so a bad candidate could
@@ -2934,6 +2940,7 @@ fn migrate_wbc_hot_ref(
 pub type WbcReloadSlot = Arc<Mutex<Option<Vec<u8>>>>;
 
 mod private_field_scope;
+mod using_resource;
 
 pub struct HybridHost<'a> {
     handles: &'a mut HostHandleTable,
@@ -3414,7 +3421,7 @@ impl HybridHost<'_> {
         resumable: bool,
         detached: bool,
     ) -> Option<u64> {
-        if self.handles.collection_stamps.crosses_boundary(&args,self.handles)||args.iter().any(|v|self.reject_nested_sum_escape(*v).is_err()){return None;}
+        if self.handles.collection_stamps.crosses_boundary(&args,self.handles)||args.iter().any(|v|self.reject_nested_sum_escape(*v).is_err()||self.reject_using_escape(*v).is_err()){return None;}
         let symbols = self.symbols?.clone();
         let globals = self.globals.clone();
         let host_args = self.host_args.clone();
@@ -3696,6 +3703,7 @@ impl VmHost for HybridHost<'_> {
         }
     }
     fn reject_private_wide_throw(&mut self,value:BcValue)->Result<(),VmError>{
+        self.reject_using_escape(value)?;
         self.reject_nested_sum_escape(value)?;
         if matches!(value,BcValue::Ref(h) if self.handles.wide_pod_namespaces.contains_key(&h)){return Err(VmError::Native("E_WIDE_POD_ESCAPE: private wide record cannot throw through erased ABI".into()));}
         Ok(())
@@ -3743,8 +3751,16 @@ impl VmHost for HybridHost<'_> {
         self.reject_scoped_callable_escape(value)?;
         Ok(value)
     }
-    fn reject_scoped_callable_suspend(&mut self)->Result<(),VmError>{if !self.handles.scoped_callables.is_empty()||self.handles.owner_frames.iter().any(|frame|!frame.wide_pod_records.is_empty()){return Err(VmError::Native("E_SCOPED_CALLABLE_ESCAPE: borrowed callable cannot cross suspension".into()));}Ok(())}
+    fn reject_scoped_callable_suspend(&mut self)->Result<(),VmError>{if !self.handles.using_leases.is_empty(){return Err(VmError::Native("E_RESOURCE_ESCAPE: using owner cannot cross suspension".into()));}if !self.handles.scoped_callables.is_empty()||self.handles.owner_frames.iter().any(|frame|!frame.wide_pod_records.is_empty()){return Err(VmError::Native("E_SCOPED_CALLABLE_ESCAPE: borrowed callable cannot cross suspension".into()));}Ok(())}
+    fn reject_using_value(&self,value:BcValue)->Result<(),VmError>{self.reject_using_escape(value)}
+    fn finish_using_owner_frame(&mut self,result:Result<BcValue,VmError>)->Result<BcValue,VmError>{self.finish_using_owners(result)}
+    fn validate_builtin_resource_args(&mut self,builtin:u32,args:&[BcValue])->Result<(),VmError>{
+        if using_resource::is_builtin(builtin)&&builtin!=super::bytecode::BUILTIN_USING_ACQUIRE_READER{
+            self.reject_callable_escape_args(args.get(1..).unwrap_or(&[]))
+        }else{self.reject_callable_escape_args(args)}
+    }
     fn reject_callable_escape_args(&mut self,args:&[BcValue])->Result<(),VmError>{
+        for &value in args{self.reject_using_escape(value)?;}
         if self.handles.has_nested_sum_values{for value in args{self.reject_nested_sum_escape(*value)?;}}
         if self.handles.scoped_callables.is_empty(){return Ok(());}
         for value in args{self.reject_scoped_callable_escape(*value)?;}
@@ -3754,6 +3770,7 @@ impl VmHost for HybridHost<'_> {
         if matches!(value,BcValue::Ref(h) if self.handles.scoped_callables.contains_key(&h)){return Err(VmError::Native("E_SCOPED_CALLABLE_ESCAPE: borrowed callable cannot return or escape its creator frame".into()));}Ok(())
     }
     fn validate_delegate_args(&mut self,method:usize,args:&[BcValue])->Result<(),VmError>{
+        for &value in args{self.reject_using_escape(value)?;}
         self.validate_nested_sum_args(method,args)?;
         let scoped=self.symbols.and_then(|s|s.scoped_callable_boundaries.get(&method)).cloned().unwrap_or_default();
         for &(i,sig) in &scoped{
@@ -3772,6 +3789,7 @@ impl VmHost for HybridHost<'_> {
         Ok(())
     }
     fn validate_delegate_return(&mut self,method:usize,value:BcValue)->Result<(),VmError>{
+        self.reject_using_escape(value)?;
         self.validate_nested_sum_return(method,value)?;
         if let Some(signature)=self.symbols.and_then(|s|s.owned_callable_results.get(&method)).copied(){
             let BcValue::Ref(handle)=value else{return Err(VmError::Native("E_OWNED_CALLABLE_SIGNATURE: expected exact return".into()));};
@@ -3863,6 +3881,7 @@ impl VmHost for HybridHost<'_> {
         method: MethodHandle,
         args: &[BcValue],
     ) -> Result<BcValue, VmError> {
+        for &value in args{self.reject_using_escape(value)?;}
         if self.handles.has_nested_sum_values{for value in args{self.reject_nested_sum_escape(*value)?;}}
         if self.handles.collection_stamps.crosses_boundary(args,self.handles){return Err(VmError::Native("E_ANY_COLLECTION_IDENTITY: certified collection cannot enter native callback ABI".into()));}
         if args.iter().any(|value|matches!(value,BcValue::Ref(h) if self.handles.wide_pod_namespaces.contains_key(h))){return Err(VmError::Native("E_WIDE_POD_ESCAPE: wide POD cannot enter host callback ABI".into()));}
@@ -4097,6 +4116,7 @@ impl VmHost for HybridHost<'_> {
         field: FieldHandle,
         value: BcValue,
     ) -> Result<(), VmError> {
+        self.reject_using_escape(value)?;
         self.reject_nested_sum_escape(value)?;
         if self.handles.collection_stamps.crosses_boundary(&[value],self.handles){return Err(VmError::Native("E_ANY_COLLECTION_IDENTITY: certified collection cannot enter object field storage".into()));}
         if matches!(value,BcValue::Ref(h) if self.handles.wide_pod_namespaces.contains_key(&h)){return Err(VmError::Native("E_WIDE_POD_ESCAPE: wide local record cannot be stored in fields".into()));}
@@ -4208,7 +4228,8 @@ impl VmHost for HybridHost<'_> {
     }
 
 
-    fn can_suspend_regs(&self, regs: &[BcValue]) -> bool {
+    fn can_suspend_regs(&self, regs:&[BcValue])->bool{
+        if !self.handles.using_leases.is_empty()||regs.iter().any(|v|using_resource::is_lease(*v)){return false;}
         if self.handles.has_nested_sum_values&&regs.iter().any(|v|self.reject_nested_sum_escape(*v).is_err()){return false;}
         regs.iter().all(|value| match value {
             BcValue::Ref(0) => true,
@@ -4231,7 +4252,9 @@ impl VmHost for HybridHost<'_> {
         })
     }
 
-    fn call_builtin(&mut self, builtin: u32, args: &[BcValue]) -> Result<BcValue, VmError> {
+    fn call_builtin(&mut self,builtin:u32,args:&[BcValue])->Result<BcValue,VmError>{
+        if using_resource::is_builtin(builtin){return self.using_builtin(builtin,args);}
+        for &value in args{self.reject_using_escape(value)?;}
         if self.handles.has_nested_sum_values{for value in args{self.reject_nested_sum_escape(*value)?;}}
         use super::bytecode::{BUILTIN_TYPED_COLLECTION_NEW,BUILTIN_TYPED_COLLECTION_ERASE,BUILTIN_TYPED_COLLECTION_RESTORE};
         if builtin==super::bytecode::BUILTIN_CHANNEL_CREATE_FIELD_I64{
@@ -8078,7 +8101,8 @@ impl VmHost for HybridHost<'_> {
         Ok(value)
     }
 
-    fn set_global(&mut self, slot: u32, value: BcValue) -> Result<(), VmError> {
+    fn set_global(&mut self, slot:u32,value:BcValue)->Result<(),VmError>{
+        self.reject_using_escape(value)?;
         self.reject_nested_sum_escape(value)?;
         self.reject_scoped_callable_escape(value)?;
         if self.handles.collection_stamps.crosses_boundary(&[value],self.handles){return Err(VmError::Native("E_ANY_COLLECTION_IDENTITY: certified collection cannot enter global storage".into()));}

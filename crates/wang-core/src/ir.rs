@@ -79,6 +79,7 @@ pub use dense_list::{
 pub(crate) use dense_list::{collect_dense_lists, DenseLists};
 pub mod delegate;
 pub mod scoped_callable;
+pub mod resource_using;
 pub(crate) mod register;
 mod statement;
 mod store;

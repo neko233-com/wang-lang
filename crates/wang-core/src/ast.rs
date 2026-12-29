@@ -365,6 +365,8 @@ pub enum Stmt {
     Let {
         name: String,
         mutable: bool,
+        /// Contextual lexical owner modifier, valid only for checked acquire.
+        using_resource: bool,
         ty: Option<TypeRef>,
         init: Expr,
         span: Span,

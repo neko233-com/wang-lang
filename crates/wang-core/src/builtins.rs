@@ -6184,6 +6184,20 @@ struct LockSlot {
     _file: File,
 }
 
+/// Release one previously verified lexical owner. No read grant is needed:
+/// the exact held descriptor has already been acquired under the normal
+/// capability policy. No arbitrary Wang caller can reach this entry point.
+pub(crate) fn release_using_resource(kind:crate::ir::resource_using::ResourceKind,raw:i64)->Result<(),String>{
+    #[cfg(target_arch="wasm32")]
+    {let _=(kind,raw);return Err("Unsupported".into());}
+    #[cfg(not(target_arch="wasm32"))]
+    match kind{
+        crate::ir::resource_using::ResourceKind::HeldByteReader=>{
+            let mut state=sys_state().lock().map_err(|_|"held reader registry poisoned".to_owned())?;
+            match state.held_byte_readers.close(raw){Ok(true)=>Ok(()),Ok(false)=>Err("InvalidHandle".into()),Err(error)=>Err(fs_reader_kind(error).to_owned())}
+        }
+    }
+}
 #[cfg(not(target_arch = "wasm32"))]
 fn sys_state() -> &'static Mutex<SysState> {
     static SYS: OnceLock<Mutex<SysState>> = OnceLock::new();

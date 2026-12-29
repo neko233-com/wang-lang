@@ -882,6 +882,7 @@ struct VarInfo {
     // Immutable binding holding a direct module function reference.
     fn_ref: Option<(usize, String)>,
     runtime_delegate:bool,
+    using_resource:Option<crate::ir::resource_using::ResourceKind>,
 }
 
 pub fn check(
@@ -1040,7 +1041,8 @@ fn check_profile(
         globals: HashMap::new(),
         diagnostics: Vec::new(),
         current_module: entry,
-        scopes: Vec::new(),
+        scopes:Vec::new(),
+        using_operand:None,
         packed_records: Default::default(),
         packed_lists: Default::default(),
         packed_function: None,
@@ -1356,7 +1358,8 @@ struct Checker {
     diagnostics: Vec<Diagnostic>,
     allowed: Option<std::collections::BTreeSet<String>>,
     current_module: usize,
-    scopes: Vec<HashMap<String, VarInfo>>,
+    scopes:Vec<HashMap<String,VarInfo>>,
+    using_operand:Option<ExprId>,
     packed_records: crate::ir::PackedRecords,
     packed_lists: crate::ir::PackedLists,
     packed_function: Option<String>,
@@ -3085,7 +3088,7 @@ impl Checker {
             }
             scope.insert(name.to_string(), VarInfo {
                 ty, mutable, packed: None, class_constructor: None, async_view_origin: None,
-                view_origin: None, fn_ref: None, runtime_delegate:false,
+                view_origin:None, fn_ref:None, runtime_delegate:false,using_resource:None,
             });
         }
     }
@@ -3208,15 +3211,53 @@ impl Checker {
         }
     }
 
+    fn check_using_binding(&mut self,name:&str,mutable:bool,annotation:Option<&TypeRef>,init:&Expr,span:Span){
+        use crate::ir::resource_using::ResourceKind;
+        let module=self.current_module;
+        let expected=Type::Int(IntTy::I64);
+        if !self.runtime_delegate_context{
+            self.error_code(module,span,"E_RESOURCE_OWNER","using requires an ordinary concrete synchronous Wang free function");return;
+        }
+        if mutable{
+            self.error_code(module,span,"E_RESOURCE_OWNER","using requires immutable const binding");return;
+        }
+        if let Some(t)=annotation{
+            if self.resolve_type(t,module)!=expected {
+                self.error_code(module,span,"E_RESOURCE_OWNER","using requires exact checked int64 resource owner");return;
+            }
+        }
+        let Some([operand])=self.result_try_args(init)else{
+            self.error_code(module,span,"E_RESOURCE_ACQUIRE","using requires a direct checked Result.Try resource acquisition");return;
+        };
+        let ty=self.check_result_try(init,std::slice::from_ref(operand),Some(&expected));
+        if ty.is_error(){return;}
+        let kind=match self.resolutions.get(operand.id as usize){
+            Some(Res::Builtin{name}) if matches!(operand.kind,ExprKind::Call{..})=>ResourceKind::from_acquire(name),
+            _=>None,
+        };
+        let Some(kind)=kind else{
+            self.error_code(module,span,"E_RESOURCE_ACQUIRE","using requires an exact supported acquisition protocol, not a raw handle or arbitrary return");return;
+        };
+        if ty!=expected{
+            self.error_code(module,span,"E_RESOURCE_OWNER","using acquisition must return exact owned resource handle");return;
+        }
+        self.declare(name,ty,false,span);
+        if let Some(local)=self.scopes.last_mut().and_then(|scope|scope.get_mut(name)){local.using_resource=Some(kind);}
+    }
     fn check_stmt(&mut self, stmt: &Stmt) {
         match stmt {
             Stmt::Let {
                 name,
                 mutable,
+                using_resource,
                 ty,
                 init,
                 span,
             } => {
+                if *using_resource {
+                    self.check_using_binding(name,*mutable,ty.as_ref(),init,*span);
+                    return;
+                }
                 if self.check_callable_binding(name,*mutable,ty.as_ref(),init,*span){return;}
                 if self.check_typed_task_binding(name, *mutable, ty.as_ref(), init, *span) {
                     return;
@@ -3949,6 +3990,9 @@ impl Checker {
             ExprKind::BytesLit(_) => Type::Bytes,
             ExprKind::Ident(name) => {
                 if let Some(local) = self.lookup_local(name) {
+                    if local.using_resource.is_some()&&self.using_operand!=Some(e.id){
+                        self.error_code(module,e.span,"E_RESOURCE_ESCAPE","using owner may only be synchronously borrowed by an exact permitted operation");return Type::Error;
+                    }
                     if local.packed.is_some() {
                         return self.reject_packed_use(e);
                     }
@@ -6752,7 +6796,17 @@ impl Checker {
         ty
     }
 
-    fn check_builtin(&mut self, id: ExprId, name: &str, args: &[Expr], span: Span) -> Option<Type> {
+    fn check_builtin(&mut self,id:ExprId,name:&str,args:&[Expr],span:Span)->Option<Type>{
+        let permit=args.first().and_then(|arg|match &arg.kind{
+            ExprKind::Ident(local)=>self.lookup_local(local).and_then(|v|v.using_resource).filter(|kind|kind.permits_borrow(name,0)).map(|_|arg.id),
+            _=>None,
+        });
+        let prior=std::mem::replace(&mut self.using_operand,permit);
+        let result=self.check_builtin_inner(id,name,args,span);
+        self.using_operand=prior;
+        result
+    }
+    fn check_builtin_inner(&mut self,id:ExprId,name:&str,args:&[Expr],span:Span)->Option<Type>{
         if self.profile == ExecutorProfile::HostedHotPod && name.starts_with("Task.") {
             self.error_code(self.current_module, span, "E_HOSTED_SOURCE_TASK",
                 "hosted POD source does not admit Task operations");

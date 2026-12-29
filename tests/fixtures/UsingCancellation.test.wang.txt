@@ -1,0 +1,31 @@
+fn blocked_reader(ready:Channel<int>,release:Channel<int>)->Result<int64,string>{
+    using const reader=Result.Try(Sys.FsOpenByteReader("asset.bin"));
+    const size=Result.Try(Sys.FsByteReaderSize(reader));
+    AssertEq(size,1 as int64);
+    ready.Send(1);
+    const value=release.Receive();
+    return Result.Ok(value);
+}
+fn worker(ready:Channel<int>,release:Channel<int>){
+    const ignored=blocked_reader(ready,release);
+}
+@Test
+fn UsingTaskCancellationReleasesReader(){
+    const ready:Channel<int> = Channel.Create(1);
+    const release:Channel<int> = Channel.Create(1);
+    const task=Task.LaunchScoped(worker,ready,release);
+    AssertEq(ready.Receive(),1);
+    Assert(task.Cancel());
+    Assert(!task.Join());
+    Assert(task.IsCancelled());
+    const handles:List<int64> = List.New();
+    for i in 0..64{
+        const opened=Sys.FsOpenByteReader("asset.bin");
+        Assert(Result.IsOk(opened));
+        handles.Push(Result.UnwrapOr(opened,0 as int64));
+    }
+    for i in 0..64{
+        const closed=Sys.FsCloseByteReader(handles.Get(i));
+        Assert(Result.IsOk(closed)&&Result.UnwrapOr(closed,false));
+    }
+}

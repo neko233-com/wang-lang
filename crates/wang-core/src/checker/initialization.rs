@@ -468,7 +468,7 @@ impl<'a, 'm> Scan<'a, 'm> {
                     self.expr(operand);
                     match success {
                         ResultSuccess::ReturnOk => return false,
-                        ResultSuccess::Bind(name) => self.shadow(name),
+                        ResultSuccess::Bind(name)|ResultSuccess::BindResource{name,..} => self.shadow(name),
                     }
                 }
                 Statement::Assign(store) => {

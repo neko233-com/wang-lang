@@ -382,8 +382,8 @@ fn assign_op(op: AssignOp) -> &'static str {
 
 fn serialize_stmt(stmt: &Stmt) -> Value {
     match stmt {
-        Stmt::Let { name, mutable, ty, init, span } => json!({
-            "kind": "let",
+        Stmt::Let{name,mutable,ty,init,span,using_resource}=>json!({
+            "kind": if *using_resource {"using"} else {"let"},
             "span": span_json(*span),
             "name": name,
             "mutable": mutable,

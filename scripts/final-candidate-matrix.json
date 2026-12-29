@@ -96,8 +96,8 @@
     {
       "id": "memory",
       "status": "implementation-gap",
-      "evidence": "Strict ownership, weak rings, scoped byte owner and all 34 bare builtin imports; exclusive byte borrow 712df933 and SoA migration 6b260480. Exclusive direct unique local private readonly byte field projection 95b805a8 (strict Mac three lanes1/1, core3/3 and 16 exact refusal plus three task/capture cases).",
-      "gap": "General mutable/borrowed receiver fields and escaped/captured borrows; arena/weak/Arc release on all admitted panic/cancel paths and long-lived cross-thread curves remain scoped.",
+      "evidence": "Strict ownership, weak rings, scoped byte owner and all 34 bare builtin imports; exclusive byte borrow 712df933 and SoA migration 6b260480. Exclusive direct unique local private readonly byte field projection 95b805a8 (strict Mac three lanes1/1, core3/3 and 16 exact refusal plus three task/capture cases). Checked held-reader lexical using (compiler8fd4d459, core2/2, actual stock0 VM/WBC/native1/1 each and scoped cancellation1/1 each; 130 repeated exits and all 64 slots reopened, exact opaque section31 and forged order/capability refusal).",
+      "gap": "General mutable/borrowed receiver fields and escaped/captured borrows; arena/weak/Arc release on all admitted panic/cancel paths and long-lived cross-thread curves remain scoped. Reader scope only; other recoverable resource protocols, native pending Result.Error text during cleanup failure, and general unwind/async lifetimes remain unproven.",
       "paths": [
         "crates/wang-core/tests/ownership_mode_boundary.rs",
         "crates/wang-core/tests/exclusive_bytes_borrow.rs",
@@ -106,7 +106,11 @@
         "crates/wang-core/tests/wbc_memory_lifecycle.rs",
         "crates/wang-cli/tests/wbc_ownership.rs",
         "crates/wang-cli/tests/cli_tools.rs",
-        "crates/wang-core/tests/private_field_byte_reborrow.rs"
+        "crates/wang-core/tests/private_field_byte_reborrow.rs",
+        "crates/wang-core/tests/using_resources.rs",
+        "crates/wang-cli/tests/using_resources.rs",
+        "tests/fixtures/UsingHeldReaders.test.wang.txt",
+        "tests/fixtures/UsingCancellation.test.wang.txt"
       ]
     },
     {
@@ -127,8 +131,8 @@
     {
       "id": "ir",
       "status": "implementation-gap",
-      "evidence": "Checked statement/constructor/match/store plans and bounded VM/native control-flow differential. Scoped scalar snapshot closure 75b8338f and local runtime-selected named scalar delegates d6f585b4, checked exact WBC descriptors/real indirect native calls; actual Mac strict three-lane2/2 for delegates. Private explicit scalar fn type and parameter/return ABI 7aac7092 (section19 and wrong-signature verifier guards, direct runtime-selected calls), Mac three lanes1/1. Scoped checked borrowed callable environments 99c44b42, exact merged1.0.10 scoped/adjacent/core9+2 and strict source VM/WBC/native1/1, no general escaping/runtime ABI claim. Owning scalar callable value-copy stage (compiler2dcb5f22): private factory return/copy/reassignment/branch, deterministic frame cleanup and pinned section25 exact callable lifetime/ABI; actual strict Mac VM/WBC/native1/1, core3/3+adjacent6, stale/foreign and native object hidden sret1/1 each, no arbitrary heap closure.",
-      "gap": "Not all source/WBC/native paths use common typed IR; general owned captures, aggregate/task boundaries, explicit recoverable error/unwind cleanup and broad generic/task paths not unified. Source try/catch/finally is not the specified error model.",
+      "evidence": "Checked statement/constructor/match/store plans and bounded VM/native control-flow differential. Scoped scalar snapshot closure 75b8338f and local runtime-selected named scalar delegates d6f585b4, checked exact WBC descriptors/real indirect native calls; actual Mac strict three-lane2/2 for delegates. Private explicit scalar fn type and parameter/return ABI 7aac7092 (section19 and wrong-signature verifier guards, direct runtime-selected calls), Mac three lanes1/1. Scoped checked borrowed callable environments 99c44b42, exact merged1.0.10 scoped/adjacent/core9+2 and strict source VM/WBC/native1/1, no general escaping/runtime ABI claim. Owning scalar callable value-copy stage (compiler2dcb5f22): private factory return/copy/reassignment/branch, deterministic frame cleanup and pinned section25 exact callable lifetime/ABI; actual strict Mac VM/WBC/native1/1, core3/3+adjacent6, stale/foreign and native object hidden sret1/1 each, no arbitrary heap closure. Checked held-reader lexical using (compiler8fd4d459, core2/2, actual stock0 VM/WBC/native1/1 each and scoped cancellation1/1 each; 130 repeated exits and all 64 slots reopened, exact opaque section31 and forged order/capability refusal).",
+      "gap": "Not all source/WBC/native paths use common typed IR; general owned captures, aggregate/task boundaries, explicit recoverable error/unwind cleanup and broad generic/task paths not unified. Source try/catch/finally is not the specified error model. Reader scope only; other recoverable resource protocols, native pending Result.Error text during cleanup failure, and general unwind/async lifetimes remain unproven.",
       "paths": [
         "crates/wang-core/tests/ir_flow_contract.rs",
         "crates/wang-core/tests/executable_statement_flow.rs",
@@ -145,7 +149,11 @@
         "tests/TypedDelegateBoundary.test.wang",
         "crates/wang-core/tests/scoped_callable_boundary.rs",
         "tests/ScopedCallableBoundary.test.wang",
-        "crates/wang-core/tests/owned_callable_boundary.rs"
+        "crates/wang-core/tests/owned_callable_boundary.rs",
+        "crates/wang-core/tests/using_resources.rs",
+        "crates/wang-cli/tests/using_resources.rs",
+        "tests/fixtures/UsingHeldReaders.test.wang.txt",
+        "tests/fixtures/UsingCancellation.test.wang.txt"
       ]
     },
     {
@@ -186,8 +194,8 @@
     {
       "id": "errors",
       "status": "implementation-gap",
-      "evidence": "Scalar/float/owned dual Result, Entry/native diagnostics, recoverable Net and file error contracts. Normative source model remains explicit recoverable Result and process trap (source try/catch/finally deliberately absent). Depth-two non-owning scalar Option/Result exact private sums≤32bit leaves, section30 verified Program/code/shape, checked nested Try/match/equality. Compiler92a88219 stock0 Mac strict VM/WBC/native1/1 each, new core4+canonical1/1 and adjacent flat16/16; wrong same-register arguments/returns before effects and legacy flat IDs1–183 preserved.",
-      "gap": "General nested wide/owned/reference sums and callback/recoverable resource/structured task cleanup across actual backends remain; native trap/failure attribution parity needs evidence, not arbitrary source exception syntax.",
+      "evidence": "Scalar/float/owned dual Result, Entry/native diagnostics, recoverable Net and file error contracts. Normative source model remains explicit recoverable Result and process trap (source try/catch/finally deliberately absent). Depth-two non-owning scalar Option/Result exact private sums≤32bit leaves, section30 verified Program/code/shape, checked nested Try/match/equality. Compiler92a88219 stock0 Mac strict VM/WBC/native1/1 each, new core4+canonical1/1 and adjacent flat16/16; wrong same-register arguments/returns before effects and legacy flat IDs1–183 preserved. Checked held-reader lexical using (compiler8fd4d459, core2/2, actual stock0 VM/WBC/native1/1 each and scoped cancellation1/1 each; 130 repeated exits and all 64 slots reopened, exact opaque section31 and forged order/capability refusal).",
+      "gap": "General nested wide/owned/reference sums and callback/recoverable resource/structured task cleanup across actual backends remain; native trap/failure attribution parity needs evidence, not arbitrary source exception syntax. Reader scope only; other recoverable resource protocols, native pending Result.Error text during cleanup failure, and general unwind/async lifetimes remain unproven.",
       "paths": [
         "crates/wang-core/tests/errors_result_combinators.rs",
         "crates/wang-core/tests/dual_owned_result.rs",
@@ -198,7 +206,11 @@
         "crates/wang-cli/tests/fallible_task_parity.rs",
         "tests/NetTypedResult.test.wang",
         "tests/NestedScalarSums.test.wang",
-        "crates/wang-core/tests/nested_scalar_sums.rs"
+        "crates/wang-core/tests/nested_scalar_sums.rs",
+        "crates/wang-core/tests/using_resources.rs",
+        "crates/wang-cli/tests/using_resources.rs",
+        "tests/fixtures/UsingHeldReaders.test.wang.txt",
+        "tests/fixtures/UsingCancellation.test.wang.txt"
       ]
     },
     {

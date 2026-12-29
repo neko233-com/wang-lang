@@ -227,9 +227,10 @@ impl At {
     }
     fn bind(self, name: &str, init: Expr) -> Stmt {
         Stmt::Let {
-            name: name.to_owned(),
-            mutable: false,
-            ty: None,
+            name:name.to_owned(),
+            mutable:false,
+            using_resource:false,
+            ty:None,
             init,
             span: self.0,
         }

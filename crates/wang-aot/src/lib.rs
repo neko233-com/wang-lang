@@ -3699,7 +3699,17 @@ impl<'a> AotCompiler<'a> {
                 } else {
                     inline_sum::payload(builder, plan.input(), raw, InlineVariant::Err)?
                 };
-                self.emit_propagated_return(builder, state, plan.output(), InlineVariant::Err, error)?;
+                if matches!(success,ResultSuccess::BindResource{..}){
+                    // The acquisition always produced a fresh owned Result;
+                    // clone its active error into the returned cell, then
+                    // discharge it before cleanup (success owns only raw id).
+                    let returned=self.result_pack(builder,plan.output(),InlineVariant::Err,Some(error))?;
+                    self.own(builder,242,raw,None);
+                    self.cleanup(builder,state,0);
+                    builder.ins().return_(&[returned]);
+                }else{
+                    self.emit_propagated_return(builder,state,plan.output(),InlineVariant::Err,error)?;
+                }
 
                 builder.switch_to_block(ok);
                 let (payload, codec) = if owned {
@@ -3719,8 +3729,20 @@ impl<'a> AotCompiler<'a> {
                         let stored = self.coerce(builder, payload, register);
                         builder.def_var(var, stored);
                     }
+                    ResultSuccess::BindResource{name,kind}=>{
+                        if *kind!=wang_core::ir::resource_using::ResourceKind::HeldByteReader||ty!=Type::Int(wang_core::types::IntTy::I64)||!owned{
+                            return Err("AOT invalid checked using acquisition".into());
+                        }
+                        let var=state.bind_typed(builder,name,ClTy::I64,ty);
+                        builder.def_var(var,payload);
+                        self.own(builder,242,raw,None);
+                        let symbol=if targets::is_win64_msvc(self.module.isa().triple()){"wang_win_fs"}else{"wang_posix_fs"};
+                        let dispatch=self.hosted_import(symbol,&[types::I64;4],&[types::I64])?;
+                        let message=self.make_c_str(builder,b"E_RESOURCE_CLEANUP: failed lexical finalizers=")?;
+                        state.drops.push(Cleanup::CheckedUsingReader{variable:var,dispatch,failure_message:message});
+                    }
                     ResultSuccess::ReturnOk => {
-                        self.emit_propagated_return(builder, state, plan.output(), InlineVariant::Ok, payload)?;
+                        self.emit_propagated_return(builder,state,plan.output(),InlineVariant::Ok,payload)?;
                     }
                 }
             }

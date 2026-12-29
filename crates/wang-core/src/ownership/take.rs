@@ -402,7 +402,7 @@ impl Proof<'_> {
                 }
                 self.expression(operand, &mut state);
                 match success {
-                    crate::ir::ResultSuccess::Bind(name) => state.declare(name, Binding::default()),
+                    crate::ir::ResultSuccess::Bind(name)|crate::ir::ResultSuccess::BindResource{name,..}=>state.declare(name,Binding::default()),
                     crate::ir::ResultSuccess::ReturnOk => return Edges::default(),
                 }
             }

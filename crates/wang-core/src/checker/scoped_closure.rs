@@ -89,7 +89,7 @@ impl Expander<'_> {
         self.scopes.push(HashMap::new());
         let mut next=Vec::new();
         for mut stmt in std::mem::take(&mut block.stmts) {
-            if let Stmt::Let{name,mutable,ty,init,span}=&mut stmt {
+            if let Stmt::Let{name,mutable,ty,init,span,using_resource:false}=&mut stmt {
                 if let ExprKind::Lambda{param,body}=&init.kind {
                     if param.is_empty() {
                         if ty.as_ref().is_some_and(super::scoped_callable::explicit_annotation){self.declare(name,Binding::Local,*span)?;next.push(stmt);continue;}
@@ -104,7 +104,7 @@ impl Expander<'_> {
                             return Err(self.error(*span,"E_SCOPED_CLOSURE_CONTEXT","scoped closure must snapshot at least one lexical scalar"));
                         }
                         for (original,snapshot,location) in captures {
-                            next.push(Stmt::Let{name:snapshot,mutable:false,ty:None,init:Expr{
+                            next.push(Stmt::Let{name:snapshot,mutable:false,using_resource:false,ty:None,init:Expr{
                                 id:0,kind:ExprKind::Ident(original),span:location,
                             },span:*span});
                         }

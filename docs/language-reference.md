@@ -1034,6 +1034,21 @@ fn relay(found: bool, valid: bool) -> Result<Option<int32>, int32> {
 
 实际 macOS arm64 `CWANG=0` strict VM/WBC/stock native 各 1/1，无 skip/unsupported，编译器 SHA-256 `92a88219011cecc204fd10abd077c952ab3f463bd7abf80e297e5ea8536735a0`，fixture SHA-256 `d8ded7dbf45418a516b274c9ebf14b7221c2ede2dd1664edf40c46adc6735f61`。新 core 4/4（伪造同寄存器布局错误参数/返回、错误子布局、模块镜像/section 检查、语义负例），相邻扁平 16/16，canonical 位型与当前类型大小 1/1（SumPayload 2、InlineSum 4、InlineSumValue 16、Value 32 byte；不是历史对比或总分配声明）。CLI 与嵌入库编译通过。未执行同一冻结候选的 Linux/Windows，errors/nullability 正式 domain 仍有实现缺口。见 [差分 fixture](../tests/NestedScalarSums.test.wang) 和 [core 反例](../crates/wang-core/tests/nested_scalar_sums.rs)。
 
+### 7.9.2 受检词法资源 `using const`
+
+```wang
+fn read_page(path: string) -> Result<bytes, string> {
+    using const reader = Result.Try(Sys.FsOpenByteReader(path));
+    return Sys.FsReadByteReaderRange(reader, 0 as int64, 64 as int64);
+}
+```
+
+`using` 是上下文修饰符，仍可作普通标识符。当前受检协议注册 held binary reader，初始化必须直接来自确切的取得资源操作及 Result.Try，所有者是不可重绑定的词法绑定；只可用于已注册的直接借用操作（读取范围/大小），不可复制、存储、返回、手工关闭、捕获或传入任意函数。普通同步自由函数支持正常离开、return、Result.Try 失败、break/continue 的 LIFO 清理；取得失败前已取得的资源也关闭。WBC 使用不透明的确切帧和模块 lease 及必需 section 31（816–821），不把裸 int64 令牌暴露为可复制值。无任意异步/泛型、其他资源类型或用户定义 Dispose 准入。不能保证不可恢复进程 trap 的栈展开。
+
+**English:** checked lexical ownership closes each successfully acquired held reader exactly once, in reverse order, including recoverable early exits and scoped cancellation in the supported synchronous helper shape. A failed close is an invariant diagnostic E_RESOURCE_CLEANUP: remaining active owners are still attempted. Source/WBC preserve the pending primary Result.Error; native test mode reports the count and preserves an already-recorded runtime diagnostic, but does not yet append a pending Result.Error string. Standalone native invariant failure remains a hard failure. No general exception unwind, listener, arbitrary host resource or GC claim.
+
+Actual macOS arm64 CWANG=0 compiler SHA-256 `8fd4d459171bbae00f6918177677572b12f1603884183dc150d3069334be2ca8`: core 2/2 (including forged order/marker/capability and semantic refusal), CLI 1/1 actual VM/WBC/stock native, each 130 repeated exits and capacity checks, deliberate two-finalizer invariant failure each. Separate [cancellation fixture](../tests/fixtures/UsingCancellation.test.wang.txt) actual each 1/1 and all 64 slots reopened. No runtime C or stock asset change; Linux/Windows same-frozen execution pending. See [filesystem protocol](fs.md) and [main fixture](../tests/fixtures/UsingHeldReaders.test.wang.txt).
+
 ## 8. 运算符优先级
 
 按解析爬升顺序，由低到高：
