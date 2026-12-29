@@ -352,9 +352,9 @@
       "tag": null,
       "status": "implemented",
       "aot": "partial",
-      "tests": 10,
-      "description": "RESP2 client and single-primary lease/fencing/idempotency; no TLS, cluster or automatic failover",
-      "published_main": "11440a708226c9d07c1aa769a7b1ea3dab8c37c8",
+      "tests": 14,
+      "description": "RESP2 client, bounded deadline pipeline with ordered outcomes, single-primary lease/fencing/idempotency; real Redis 8.0.2 VM/native fixture; no TLS, cluster or automatic failover",
+      "published_main": "df808e42eb3d4cf064dd02a1d28b63099f84428d",
       "local_only": false
     },
     {

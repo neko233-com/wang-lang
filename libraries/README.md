@@ -242,3 +242,16 @@ Latest catalog NATS source pin is 18cc6cd. The Mac arm64 local TCP fixtures
 are not a real broker, TLS, authentication, graceful subscription drain,
 concurrent dispatch, reconnect or Linux/Windows gate. The 4,096 active
 subscription cap is a source constraint, not a measured load claim.
+
+### Redis bounded pipeline follow-up (2026-12-29)
+
+[wang-redis df808e4](https://github.com/neko233-com/wang-redis/commit/df808e42eb3d4cf064dd02a1d28b63099f84428d)
+adds an allowlisted 1–64-command pipeline, cumulative byte/node limits, a
+monotonic transport deadline, ordered Redis server errors, and explicit
+unknown outcome/fail-close after partial send or response. Strict Mac arm64
+VM/native test suites passed 14/14 each. A tiny standalone VM and native AOT
+fixture both passed against an isolated PID-verified Redis 8.0.2 process;
+ordered server error, UTF-8, null, counter increments and invalid batch with
+no writes proved. Exact owned process and temporary build output removed.
+No transaction, automatic retry, durable delivery, Linux/TLS or throughput
+claim. Latest catalog source pin is df808e4; earlier tags are unchanged.
